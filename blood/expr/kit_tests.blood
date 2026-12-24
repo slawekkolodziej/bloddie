@@ -21,13 +21,21 @@ priv fn mk_comp(json: str) -> model.Comp fails { parse.Error } {
     move comp
 }
 
+/// The text that the first expression holds.
+priv fn said(s: Script) -> str {
+    let x = s.spots[0]
+    let b: Vec<u8> = []
+    for i in x.held..x.held + x.len { b.push(s.held[i].to_u8()) }
+    std.text.from_utf8_lossy(b)
+}
+
 /// What `x` comes to in frame `t`, as text; `hello` if it fails.
 priv fn at(x: str, t: f32) -> str fails { parse.Error } {
     let c = mk_comp(scene(x))?
     let s = Script.new()
     compile(mut s, mut c)
     settle(mut s, mut c, 0, t)
-    if s.outs[0].kind == .Text { std.text.from_utf8_lossy(s.texts[0]) } else { "hello" }
+    if s.outs[0].kind == .Text { said(s) } else { "hello" }
 }
 
 /// The value of expression `x`, which is not a statement.

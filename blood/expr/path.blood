@@ -24,9 +24,9 @@ priv fn trace(mut s: Script, comp: model.Comp, v: Value) -> Value {
     if v.kind() != K_PATH { return v }
     let o = resolve_path(mut s, comp, v)
     if o.kind == .Drawn {
-        let n = s.drawn[o.source].len()
-        let l = new_list(mut s, n.to_u32())
-        for i in 0..n { let x = s.drawn[o.source][i].to_f64(); append(mut s, l, number(x)) }
+        let n = s.spots[o.source].len
+        let l = new_list(mut s, n)
+        for i in 0..n { append(mut s, l, number(held_number(s, o.source, i))) }
         return val(K_DRAWN, l.a(), if o.closed { 1 } else { 0 })
     }
     if o.kind != .Track { return oops(mut s) }

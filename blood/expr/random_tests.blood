@@ -129,5 +129,5 @@ test "the same frame gives the same answer, whatever was drawn before" (seed: u6
     for t in [1.0f32, 7.0, 2.0] { settle(mut a, mut c, 0, t) }
     settle(mut b, mut c, 0, 2.0)
     assert a.outs[0].kind == b.outs[0].kind
-    if a.outs[0].kind == .Text { assert a.texts[0] == b.texts[0] }
+    if a.outs[0].kind == .Text { assert said(a) == said(b) }
 }

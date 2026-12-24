@@ -300,8 +300,8 @@ priv fn pick(mut s: Script, comp: model.Comp, of: Value, by: Value) -> Value {
 /// The property of `node` with this number or role.
 @inline(never) @overflow(wrap)
 priv fn by_role(mut s: Script, comp: model.Comp, node: Value, i: u32, name: u32) -> Value {
-    let roles = roles_of(comp, node)
-    let role = if i > 0 && i.to_u64() <= roles.len() { roles[i - 1].to_u32() } else { name }
+    let row = roles_of(comp, node)
+    let role = if i > 0 && i <= 10 { role_in(row, i - 1) } else { name }
     if role == 0 { thing(K_NULL, 0) } else { node_member(mut s, comp, node, role) }
 }
 

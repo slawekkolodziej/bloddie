@@ -10,7 +10,7 @@ priv fn words(mut s: Script, comp: model.Comp, i: u32) -> Value {
         let e = r.p.expr
         if s.outs[e].kind == .Text {
             let from = s.bytes.len()
-            for k in 0..s.texts[e].len() { let c = s.texts[e][k]; put_byte(mut s, c) }
+            put_held(mut s, e)
             return text_since(s, from)
         }
     }

@@ -28,7 +28,7 @@ priv struct Out {
     /// For `Track`, a path property and the frame it is at.
     p: model.Prop
     frame: f32
-    /// For `Drawn`: `Script.drawn[source]`.
+    /// For `Drawn`: the expression that holds its numbers.
     source: u32
     closed: bool
 }
@@ -90,8 +90,9 @@ pub struct Script {
     priv spots: Vec<Spot>
     /// The names after these are texts of the frame.
     priv kept_names: u64
-    priv texts: Vec<Vec<u8>>
-    priv drawn: Vec<Vec<f32>>
+    /// What expressions came to that does not fit an `Out`, each at its [[Spot]]: the bytes of a text, or the
+    /// bits of a path's numbers.
+    priv held: Vec<u32>
 
     // What is being evaluated.
     /// Counts the frames.
@@ -111,16 +112,16 @@ pub struct Script {
     priv seeded: bool
 }
 
-/// One that has nothing to do.
+/// One that has nothing to do. All zeros, since every engine has the code for it.
 @inline(never)
 pub fn Script.new() -> Script {
     Script {
         code: [], consts: [], funcs: [], entry: [], names: [], table: [], kept_bytes: 0
         stack: [], cells: [], lists: [], bytes: [], scopes: [], frames: [], handlers: [], refs: [], kept_refs: 0
-        thrown: UNDEFINED, fault: .None, fuel: 0, depth: 0
+        thrown: number(0.0), fault: .None, fuel: 0, depth: 0
         comp_of: [], home: [], above: [], layer_with: [], owner: [], wanted: [], sites: [], lists_of: []
-        outs: [], spots: [], kept_names: 0, texts: [], drawn: []
-        turn: 1, root_at: std.f64.NAN, here: model.NONE, here_at: 0.0, clocks: [], site: 0, layer: 0, time: 0.0, now: 0.0, moves: false, seed: 0, seeded: false
+        outs: [], spots: [], kept_names: 0, held: []
+        turn: 0, root_at: 0.0, here: 0, here_at: 0.0, clocks: [], site: 0, layer: 0, time: 0.0, now: 0.0, moves: false, seed: 0, seeded: false
     }
 }
 
@@ -276,17 +277,15 @@ priv fn outcome(mut s: Script, comp: model.Comp, e: u32, v: Value) -> Out {
     if r.role == N_PATH || r.role == N_MASK_PATH {
         if v.kind() == K_PATH { return resolve_path(mut s, comp, v) }
         if v.kind() != K_DRAWN { return NO_OUT }
-        while s.drawn.len() <= e.to_u64() { s.drawn.push([]) }
-        s.drawn[e].clear()
-        for i in 0..len_of(s, v.as_kind(K_LIST)) { let x = coord(s, v, i).to_f32(); put(mut s.drawn[e], x) }
+        let at = hold(mut s, e, len_of(s, v.as_kind(K_LIST)))
+        for i in 0..s.spots[e].len { s.held[at + i] = coord(s, v, i).to_f32().to_bits() }
         return Out { kind: .Drawn, source: e, closed: v.b() != 0, ..NO_OUT }
     }
     if v.kind() == K_UNDEFINED || v.kind() == K_NULL { return NO_OUT }
     if r.role == N_SOURCE_TEXT {
         let t = to_text(mut s, comp, v)
-        while s.texts.len() <= e.to_u64() { s.texts.push([]) }
-        s.texts[e].clear()
-        for i in 0..bytes_of(s, t).len() { let c = bytes_of(s, t)[i]; put(mut s.texts[e], c) }
+        let at = hold(mut s, e, t.b())
+        for i in 0..t.b() { s.held[at + i] = byte(bytes_of(s, t), i).to_u32() }
         return Out { kind: .Text, ..NO_OUT }
     }
     let x = nums_of(mut s, comp, v)
@@ -348,17 +347,16 @@ pub fn inspect(mut s: Script, comp: model.Comp, e: u32, t: f32) -> str {
             if i > 0 { put_byte(mut s, ',') }
             put_number(mut s, o.x.v[i])
         }
-        .Text => for i in 0..s.texts[e].len() { let c = s.texts[e][i]; put_byte(mut s, c) }
+        .Text => put_held(mut s, e)
         .Track => {
             put_bytes(mut s, "path at ")
             put_number(mut s, o.frame.to_f64())
         }
         .Drawn => {
             put_bytes(mut s, "path")
-            for i in 0..s.drawn[o.source].len() {
+            for i in 0..s.spots[o.source].len {
                 put_byte(mut s, ' ')
-                let x = s.drawn[o.source][i].to_f64()
-                put_number(mut s, x)
+                put_number(mut s, held_number(s, o.source, i))
             }
         }
     }

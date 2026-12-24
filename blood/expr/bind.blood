@@ -11,6 +11,7 @@ priv fn bind(mut s: Script, comp: model.Comp) {
     s.spots.clear()
     s.turn += 1
     s.root_at = std.f64.NAN
+    s.here = model.NONE
     let none = Ref { p: model.Prop.absent(), layer: 0, node: UNDEFINED, role: 0, frame: std.f64.NAN }
     for _ in 0..comp.exprs.len() {
         s.refs.push(none)
@@ -71,8 +72,9 @@ priv fn note_pose(mut s: Script, comp: model.Comp, layer: u32, transform: u32) {
 /// Notes the properties of a mask or shape.
 @inline(never)
 priv fn note_roles(mut s: Script, comp: model.Comp, layer: u32, node: Value) {
-    for r in roles_of(comp, node) {
-        let role = r.to_u32()
+    let row = roles_of(comp, node)
+    for i in 0..10u32 {
+        let role = role_in(row, i)
         if role != 0 { note(mut s, layer, node, role, prop_of(comp, node, role), true) }
     }
 }

@@ -12,9 +12,38 @@ priv struct Spot {
     /// For paths, where their numbers go in `Comp.nums`, and how many there is room for.
     nums: u32
     room: u32
+    /// What the expression holds in `Script.held`: where, how much, and how much there is room for.
+    held: u32
+    len: u32
+    cap: u32
 }
 
-priv const NO_SPOT: Spot = Spot { at: model.NONE, nums: 0, room: 0 }
+priv const NO_SPOT: Spot = Spot { at: model.NONE, nums: 0, room: 0, held: 0, len: 0, cap: 0 }
+
+/// Makes room for `n` numbers of expression `e`, and answers where. There is twice as much as it takes, so that a
+/// path that keeps growing does not leave more behind than it has.
+@inline(never) @overflow(wrap)
+priv fn hold(mut s: Script, e: u32, n: u32) -> u32 {
+    let x = s.spots[e]
+    x.len = n
+    if n > x.cap {
+        x.held = s.held.len().to_u32()
+        x.cap = n * 2
+        for _ in 0..x.cap { put(mut s.held, 0) }
+    }
+    s.spots[e] = x
+    x.held
+}
+
+@inline(never) @overflow(wrap)
+priv fn held_number(s: Script, e: u32, i: u32) -> f64 { std.f32.from_bits(s.held[s.spots[e].held + i]).to_f64() }
+
+/// Appends the text that expression `e` holds.
+@inline(never) @overflow(wrap)
+priv fn put_held(mut s: Script, e: u32) {
+    let x = s.spots[e]
+    for i in x.held..x.held + x.len { put_byte(mut s, s.held[i].to_u8()) }
+}
 
 /// The property as it is in the file, before an expression.
 @inline(never)
@@ -66,7 +95,7 @@ priv fn claim(mut s: Script, mut comp: model.Comp, e: u32) {
         at = copy
     }
     s.refs[e] = r
-    s.spots[e] = Spot { at, ..NO_SPOT }
+    s.spots[e].at = at
 }
 
 /// Puts what expression `e` came to at frame `t` in its place. If it failed, that is what the keyframes say.
@@ -78,10 +107,11 @@ priv fn show(mut s: Script, mut comp: model.Comp, e: u32, t: f64) {
     if is_path(r.role) { return show_path(mut s, mut comp, e, if o.kind == .None { Out { kind: .Track, p: r.p, frame: t.to_f32(), ..NO_OUT } } else { o }) }
     if r.role == N_SOURCE_TEXT {
         let d = comp.docs[document(comp, r.p, t)]
-        if o.kind == .Text && s.fuel > s.texts[e].len() {
-            s.fuel -= s.texts[e].len()
+        if o.kind == .Text && s.fuel > spot.len.to_u64() {
+            s.fuel -= spot.len.to_u64()
             d.text = comp.names.len().to_u32()
-            comp.names.push(s.texts[e])
+            for i in spot.held..spot.held + spot.len { put(mut comp.names.bytes, s.held[i].to_u8()) }
+            comp.names.end()
         }
         comp.docs[spot.at] = d
         return
@@ -117,21 +147,20 @@ priv fn heading(comp: model.Comp, p: model.Prop, t: f64) -> Nums {
 @inline(never) @overflow(wrap)
 priv fn show_path(mut s: Script, mut comp: model.Comp, e: u32, o: Out) {
     let spot = s.spots[e]
-    let w = if o.kind == .Track { halfway(comp, o.p, o.frame.to_f64()) } else { Between { a: NO_PATH, b: NO_PATH, u: 1.0, n: (s.drawn[o.source].len() / 6).to_u32() } }
+    let w = if o.kind == .Track { halfway(comp, o.p, o.frame.to_f64()) } else { Between { a: NO_PATH, b: NO_PATH, u: 1.0, n: s.spots[o.source].len / 6 } }
     if o.kind == .Track && w.u == 0.0 {
         comp.beziers[spot.at] = w.a
         return
     }
     let size = w.n * 6
     if size > spot.room {
-        // Twice as much, so that a path that keeps growing does not leave more than it takes.
         spot.nums = comp.nums.len().to_u32()
         spot.room = size * 2
         for _ in 0..spot.room { put(mut comp.nums, 0.0) }
         s.spots[e] = spot
     }
     for i in 0..size {
-        comp.nums[spot.nums + i] = if o.kind == .Track { blended(comp, w, i).to_f32() } else { s.drawn[o.source][i] }
+        comp.nums[spot.nums + i] = if o.kind == .Track { blended(comp, w, i).to_f32() } else { held_number(s, o.source, i).to_f32() }
     }
     comp.beziers[spot.at] = model.Bezier { at: spot.nums, len: w.n, closed: if o.kind == .Track { w.a.closed } else { o.closed } }
 }
