@@ -52,20 +52,26 @@ priv fn stencil_row(mut out: [u8], s: Stencil, inv: geom.Mat, color: u32, x: i32
 
 /// Bilinear, with nothing outside.
 @inline
+@overflow(wrap)
 priv fn blend_texels(s: Stencil, x: f32, y: f32) -> f32 {
-    let (u, v) = (x.floor(), y.floor())
-    if !(u >= -1.0 && v >= -1.0 && u < s.w.to_f32() && v < s.h.to_f32()) { return 0.0 }
-    let (fx, fy) = (x - u, y - v)
-    let (i, j) = (u.to_i32(), v.to_i32())
-    let top = texel(s, i, j) * (1.0 - fx) + texel(s, i + 1, j) * fx
-    let low = texel(s, i, j + 1) * (1.0 - fx) + texel(s, i + 1, j + 1) * fx
-    top * (1.0 - fy) + low * fy
+    // One texel of margin on each side, so that whole numbers can be cut off instead of rounded down.
+    let (u, v) = (x + 1.0, y + 1.0)
+    if !(u >= 0.0 && v >= 0.0 && u < (s.w + 1).to_f32() && v < (s.h + 1).to_f32()) { return 0.0 }
+    let (i, j) = (u.to_u32().to_u64(), v.to_u32().to_u64())
+    let (fx, fy) = (u - i.to_f32(), v - j.to_f32())
+    let top = if j > 0 { pair(s, i, j - 1, fx) } else { 0.0 }
+    let low = if j < s.h { pair(s, i, j, fx) } else { 0.0 }
+    top + (low - top) * fy
 }
 
+/// Between texels `i - 1` and `i` of row `j`.
 @inline
-priv fn texel(s: Stencil, i: i32, j: i32) -> f32 {
-    if i < 0 || j < 0 || i.to_u64() >= s.w || j.to_u64() >= s.h { return 0.0 }
-    s.cov[j.to_u64() * s.w + i.to_u64()].to_f32()
+@overflow(wrap)
+priv fn pair(s: Stencil, i: u64, j: u64, f: f32) -> f32 {
+    let row = j * s.w + i
+    let a = if i > 0 { s.cov[row - 1].to_f32() } else { 0.0 }
+    let b = if i < s.w { s.cov[row].to_f32() } else { 0.0 }
+    a + (b - a) * f
 }
 
 /// Texels `from..to` along one axis: the first and the last count only for the part that is inside.
