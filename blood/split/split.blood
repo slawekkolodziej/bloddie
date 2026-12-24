@@ -1,0 +1,159 @@
+/// Works out modules from the call graph: a module is whatever can only be reached through its entries.
+namespace split
+
+pub struct Graph {
+    names: Vec<str>
+    /// Names as in the source, `package.function`, by function.
+    short: Vec<str>
+    index: Map<str, u64>
+    calls: Vec<Vec<u64>>
+    /// Reached from outside or through a table, so they are in the core whatever they do.
+    roots: Vec<u64>
+}
+
+pub struct Rule { name: str, entries: Vec<str> }
+
+/// The name of a section of `modules.txt` that is not a module.
+priv const CORE: str = "core"
+
+pub fn read_rules(text: str) -> Vec<Rule> {
+    let rules: Vec<Rule> = []
+    for line in std.text.lines(text) {
+        if line.starts_with("#") { continue }
+        let words = std.text.split_whitespace(line)
+        if words.len() > 0 { rules.push(Rule { name: words[0].clone(), entries: [w.clone() for w in words[1..]] }) }
+    }
+    rules
+}
+
+/// Reads the text form of a module, one instruction to a line, as `wasm-opt -S` writes it.
+pub fn read_graph(wat: str) -> Graph {
+    let g = Graph { names: [], short: [], index: Map.new(), calls: [], roots: [] }
+    let at: Option<u64> = .None
+    for line in std.text.lines_views(wat) {
+        let code = line.trim_start()
+        if code.starts_with("(func ") {
+            at = .Some(g.function(name_in(code)))
+        } else if code.starts_with("(call ") || code.starts_with("(return_call ") {
+            if at is .Some(caller) {
+                let callee = g.function(name_in(code))
+                g.calls[caller].push(callee)
+            }
+        } else if code.starts_with("(export ") || code.starts_with("(elem ") || code.starts_with("(start ") || code.starts_with("(ref.func ") {
+            // Exports of memories and tables have names too; those match no function and call nothing.
+            for word in std.text.split_whitespace(code) {
+                if word.starts_with("$") { g.roots.push(g.function(name_in(word))) }
+            }
+        }
+    }
+    g
+}
+
+priv fn name_in(code: str) -> str {
+    let from = (code.find("$") catch { _ => return "" }) + 1
+    let to = from
+    let b: [u8] = code
+    while to < b.len() && b[to] != ' ' && b[to] != ')' { to += 1 }
+    code[from..to].clone()
+}
+
+priv fn Graph.function(mut g: Graph, move name: str) -> u64 {
+    if g.index.get_cloned(name) is .Some(i) { return i }
+    let i = g.names.len()
+    g.short.push(source_name(name))
+    g.index.insert(name.clone(), i)
+    g.names.push(move name)
+    g.calls.push([])
+    i
+}
+
+/// `blood$eval_eval.walk$<hash>` is `eval.walk`.
+priv fn source_name(name: str) -> str {
+    let parts = std.text.split(name, "$")
+    if parts.len() < 2 { return name.clone() }
+    let from = parts[1].find("_") catch { _ => return name.clone() }
+    parts[1][from + 1..].clone()
+}
+
+/// Marks what `from` reaches without passing through a function in `banned`.
+priv fn Graph.reach(g: Graph, from: Vec<u64>, banned: Vec<bool>) -> Vec<bool> {
+    let seen = Vec.filled<bool>(g.names.len(), false)
+    let queue: Vec<u64> = []
+    for f in from { if !banned[f] && !seen[f] { seen[f] = true; queue.push(f) } }
+    while queue.len() > 0 {
+        let f = queue[queue.len() - 1]
+        queue.truncate(queue.len() - 1)
+        for c in g.calls[f] { if !banned[c] && !seen[c] { seen[c] = true; queue.push(c) } }
+    }
+    seen
+}
+
+pub struct Problem { message: str }
+
+/// The manifest for `wasm-split --multi-split`.
+pub fn manifest(g: Graph, rules: Vec<Rule>) -> str fails { Problem } {
+    let entries = Vec.filled<bool>(g.names.len(), false)
+    let starts: Vec<Vec<u64>> = []
+    for r in rules {
+        let own: Vec<u64> = []
+        for e in r.entries {
+            let found = false
+            for i in 0..g.names.len() { if g.short[i] == e { own.push(i); found = true } }
+            if !found { fail Problem { message: "${r.name}: there is no function ${e}, or it was inlined" } }
+        }
+        if r.name != CORE { for i in own { entries[i] = true } }
+        starts.push(move own)
+    }
+    let core = g.reach(g.roots, entries)
+
+    // Something two modules share is in the core: neither may count on the other being there.
+    let owners = Vec.filled<u32>(g.names.len(), 0)
+    for k in 0..rules.len() {
+        if rules[k].name == CORE { continue }
+        let others = entries.clone()
+        for i in starts[k] { others[i] = false }
+        let inside = g.reach(starts[k], others)
+        for i in 0..inside.len() { if inside[i] && !core[i] { owners[i] += 1 } }
+    }
+    let out = ""
+    for k in 0..rules.len() {
+        if rules[k].name == CORE {
+            for i in starts[k] { if !core[i] { fail Problem { message: "${g.short[i]} has to be in the core, but only a module reaches it" } } }
+            continue
+        }
+        let others = entries.clone()
+        for i in starts[k] {
+            others[i] = false
+            if owners[i] != 1 { fail Problem { message: "${g.short[i]} is an entry of two modules" } }
+        }
+        let inside = g.reach(starts[k], others)
+        out.push("${rules[k].name}:\n")
+        for i in 0..inside.len() { if inside[i] && owners[i] == 1 { out.push("${g.names[i]}\n") } }
+        out.push("\n")
+    }
+    out
+}
+
+/// `split modules.txt engine.wat` prints the manifest.
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+    let args = std.os.args()
+    if args.len() != 2 {
+        std.sys.Stdio.eprintln("usage: split RULES WAT")
+        return 2
+    }
+    try {
+        let text = manifest(read_graph(read_text(args[1])?), read_rules(read_text(args[0])?))?
+        std.sys.Stdio.write_out(text)?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1
+        Problem { message } => {
+            std.sys.Stdio.eprintln("split: $message")
+            1
+        }
+    }
+}
+
+priv fn read_text(path: str) -> str needs { std.sys.Fs } fails { Problem } {
+    std.sys.Fs.read_text(path) catch { _ => fail Problem { message: "cannot read $path" } }
+}

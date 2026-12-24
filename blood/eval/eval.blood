@@ -29,6 +29,9 @@ pub struct Evaluator {
     priv ramp: Vec<f32>
     priv pattern: Vec<f32>
 
+    /// Which parts of the engine are there; see `dlist.SHAPES`.
+    pub modules: u32
+
     /// What text layers need, or nothing before the first one; see [[Letters]].
     pub letters: Vec<Letters>
 }
@@ -59,7 +62,7 @@ pub fn Evaluator.new() -> Evaluator {
         worlds: [], chain: [], visit: 0, budget: 0, spilled: false
         geo: geom.Path.new(), items: [], draws: [], uses: []
         src: geom.Path.new(), dst: geom.Path.new(), next: geom.Path.new(), work: geom.Scratch.new()
-        memo: new_memo(), ramp: [], pattern: [], letters: []
+        memo: new_memo(), ramp: [], pattern: [], modules: dlist.ALL_MODULES, letters: []
     }
 }
 
@@ -75,6 +78,9 @@ pub fn Evaluator.frame(mut ev: Evaluator, comp: model.Comp, frame: f32, view: ge
     let scene = Scene { view, clip: canvas, t: frame, depth: 0, visit: 0, camera: .None }
     composition(mut ev, comp, 0, comp.width, comp.height, scene, mut out)
 }
+
+@inline
+priv fn has(ev: Evaluator, module: u32) -> bool { ev.modules & module != 0 }
 
 /// Takes `n` units of work, or answers false when the frame has used its share.
 @inline

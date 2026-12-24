@@ -10,6 +10,8 @@ priv const MAX_ENTRIES: u32 = 4096
 @derive(Copy)
 priv struct Entry { name: u32, name_len: u32, method: u32, packed: u32, size: u32, header: u32 }
 
+/// Whether the bytes are an archive or compressed, rather than JSON.
+pub fn is_packed(src: [u8]) -> bool { is_zip(src) || is_gzip(src) }
 priv fn is_zip(src: [u8]) -> bool { src.len() >= 22 && src[0] == 'P' && src[1] == 'K' }
 priv fn is_gzip(src: [u8]) -> bool { src.len() >= 18 && src[0] == 0x1F && src[1] == 0x8B && src[2] == 8 }
 

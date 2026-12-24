@@ -7,7 +7,16 @@ priv const NEEDS_RENDER: u32 = 1
 
 pub fn engine_new() -> u64 { engine_open() }
 
+/// The host has loaded these modules. Until then the features in them are left out.
+pub fn have(h: u64, modules: u32) -> i32 {
+    lend<Engine, i32>(h, ENGINE) { mut e =>
+        e.modules |= modules
+        0
+    } ?? BAD_ID
+}
+
 pub fn load(h: u64, data: [u8]) -> i32 {
+    if parse.is_packed(data) && modules_of(h) & dlist.ZIP == 0 { return NEEDS_ZIP }
     let anim = try { Anim.load(data)? } catch { e => return error_code(e) }
     anim_add(h, move anim)
 }
@@ -18,6 +27,9 @@ pub fn error_code(e: parse.Error) -> i32 {
         .Limits => TOO_BIG,
     }
 }
+
+/// The modules an animation takes to be drawn in full.
+pub fn needs(h: u64, id: u32) -> i32 { with_anim(h, id) { mut a => eval.needs(a.comp).to_i32() } }
 
 pub fn unload(h: u64, id: u32) -> i32 { anim_remove(h, id) }
 

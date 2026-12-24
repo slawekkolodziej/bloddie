@@ -11,8 +11,14 @@ priv fn modify(mut ev: Evaluator, comp: model.Comp, kind: model.ShapeKind, t: f3
             offset: num_at(comp, offset, t, 0.0) / 360.0
         }
         trim_items(mut ev, window, each, first)
-        return
+    } else if has(ev, dlist.SHAPES) {
+        reshape(mut ev, comp, kind, t, first)
     }
+}
+
+/// The modifiers other than trim.
+@inline(never)
+priv fn reshape(mut ev: Evaluator, comp: model.Comp, kind: model.ShapeKind, t: f32, first: u64) {
     for i in first..ev.items.len() {
         let scale = ev.items[i].mat.mean_scale()
         // A path squashed flat cannot be seen, and has no size to scale lengths by.
@@ -71,7 +77,7 @@ priv fn trim_items(mut ev: Evaluator, w: Trim, each: bool, first: u64) {
 /// Combines every path since `first` into one, in the group's space.
 priv fn merge(mut ev: Evaluator, mode: model.MergeMode, first: u64) {
     if ev.items.len() == first { return }
-    if mode == .Merge {
+    if mode == .Merge || !has(ev, dlist.SHAPES) {
         ev.dst.clear()
         for i in first..ev.items.len() { append_run(mut ev.dst, ev.geo, ev.items[i].path, ev.items[i].mat) }
     } else {
@@ -84,6 +90,7 @@ priv fn merge(mut ev: Evaluator, mode: model.MergeMode, first: u64) {
 
 /// Writes the boolean combination of every path since `first` to `ev.dst`. By far the slowest path
 /// operation, and most of its operands only move together with their group, so it is remembered.
+@inline(never)
 priv fn combine(mut ev: Evaluator, op: geom.MergeOp, first: u64) {
     let h = mix(2, match op { .Merge | .Union => 0u64, .Subtract => 1, .Intersect => 2, .Exclude => 3 })
     for i in first..ev.items.len() {

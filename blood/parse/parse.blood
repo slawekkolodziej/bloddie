@@ -27,12 +27,15 @@ pub fn load(data: [u8]) -> Loaded fails { Error } { load_animation(data, "")? }
 
 /// `load`, choosing one of `Loaded.animations`.
 pub fn load_animation(data: [u8], id: str) -> Loaded fails { Error } {
+    if is_packed(data) { load_packed(data, id)? } else { load_json(data)? }
+}
+
+/// All of the unpacking code is reached from here.
+@inline(never)
+priv fn load_packed(data: [u8], id: str) -> Loaded fails { Error } {
     if is_zip(data) { return load_archive(data, id)? }
-    if is_gzip(data) {
-        let json = gunzip(data)?
-        return load_json(json)?
-    }
-    load_json(data)?
+    let json = gunzip(data)?
+    load_json(json)?
 }
 
 /// Frame numbers stay small enough that adding one frame makes a difference in an `f32`.

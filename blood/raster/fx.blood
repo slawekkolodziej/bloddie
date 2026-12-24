@@ -73,8 +73,8 @@ priv fn nums_at(nums: Vec<f32>, s: dlist.Span, n: u64) -> Option<[f32]> {
     .Some(nums.view_of()[at..at + n])
 }
 
-/// Applies one effect. `bounds` is the layer's own extent, `spread` how far earlier effects took it.
-@overflow(wrap)
+/// Applies one effect. All of them are reached from here. `bounds` is the layer's own extent, `spread` how far earlier effects took it.
+@inline(never) @overflow(wrap)
 priv fn apply_fx(mut l: Layer, mut s: FxScratch, f: dlist.Fx, nums: Vec<f32>, bounds: Area, spread: Reach) {
     // Not just `touched`: how far that goes depends on the content, and pixels must not.
     if fx_fills(f, nums) { l.touched = area_intersect(area_spread(bounds, spread), l.area) }

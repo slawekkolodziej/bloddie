@@ -122,6 +122,7 @@ priv fn less_twice(s: simd<u8, 32>, d: simd<u8, 32>, c: simd<u8, 32>) -> simd<u8
 /// Three channels of eight pixels, straight and 0..1.
 priv struct Rgb { priv r: simd<f32, 8>, priv g: simd<f32, 8>, priv b: simd<f32, 8> }
 
+@inline(never)
 priv fn blend_floats(mode: dlist.Blend, mut dst: [u8], src: [u8]) {
     each_8(mut dst, src) { d, s => floats_8(mode, d, s) }
 }

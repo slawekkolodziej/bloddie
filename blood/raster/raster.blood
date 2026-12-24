@@ -13,6 +13,8 @@ pub struct Renderer {
     priv old: Scopes
     priv new: Scopes
     priv marks: Marks
+    /// Which parts of the engine are there; see `dlist.FX`.
+    pub modules: u32
 }
 
 /// What one animation keeps between frames.
@@ -65,7 +67,7 @@ pub fn Renderer.trim(mut r: Renderer) { r = Renderer.new() }
 pub fn Renderer.new() -> Renderer {
     Renderer {
         scratch: new_scratch(), layers: Layers { list: [], depth: 0 }, old: new_scopes(), new: new_scopes()
-        marks: new_marks()
+        marks: new_marks(), modules: dlist.ALL_MODULES
     }
 }
 
@@ -85,6 +87,7 @@ pub fn Renderer.render(mut r: Renderer, mut s: Surface, list: dlist.List, mut px
     if area_is_empty(area) { return nothing }
     remember(mut s.last, list)
     r.scratch.scan.work = 0
+    r.scratch.has_fx = r.modules & dlist.FX != 0
     let opaque = replay(mut r.scratch, mut r.layers, list, r.new, s.images, mut px, area)
     if !opaque {
         let view = view_of(canvas)
