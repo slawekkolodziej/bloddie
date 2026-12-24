@@ -123,7 +123,7 @@ priv fn clip(mut s: Writer, start: str, inside: Vec<Element>) fails { Unfit } {
         for e in inside { append(mut s, e.text, e.blend) }
         return
     }
-    let at = start.find("<g ") catch { _ => return }
+    let at = start.find("<g ") ?? 0
     let shape = start[..at].clone()
     let group = start[at..start.len() - 1].clone()
     let run = ""

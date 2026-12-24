@@ -7,7 +7,8 @@ export async function get(url: string): Promise<Response> {
     if (early) delete bloddieEarly![key]
     response = await early?.catch(() => undefined)
   }
-  response ??= await fetch(url)
+  // Whatever else the page is waiting for matters more.
+  response ??= await (COMPILED ? fetch(url, { priority: 'low' }) : fetch(url))
   if (!response.ok) throw new Error(`${url} answered ${response.status}`)
   return response
 }

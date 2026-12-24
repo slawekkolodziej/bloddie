@@ -101,7 +101,7 @@ lottie.loadAnimation({ container: document.querySelector('.box'), renderer: 'svg
   await build({ root, base: './', logLevel: 'error', build: { assetsInlineLimit: 0 }, plugins })
   // Hints that ask to be sent before or after everything else, whatever the plugin has decided.
   const html = join(root, 'dist/index.html')
-  if (/-(low|high)$/.test(variant)) writeFileSync(html, readFileSync(html, 'utf8').replace(/\(u(,{priority:"low"})?\)<\/script>/, variant.endsWith('low') ? '(u,{priority:"low"})</script>' : '(u)</script>'))
+  if (/-(low|high)$/.test(variant)) writeFileSync(html, readFileSync(html, 'utf8').replaceAll(',{priority:"low"})', ')').replace(/<script>fetch.*?<\/script>/, (script) => (variant.endsWith('low') ? script.replace(/\)(;b|<)/g, ',{priority:"low"})$1') : script)))
   if (variant === 'live') copyFileSync(file, join(root, 'dist/file-as-it-is.json'))
 }
 
@@ -264,6 +264,7 @@ try {
   const chrome = () => slowly(() => launch({ chromePath: chromium.executablePath(), chromeFlags: ['--headless=new', '--no-sandbox', ...trust] })) as Promise<{ port: number; kill(): void }>
   const browser = LIGHTHOUSE ? undefined : await slowly(() => chromium.launch({ args: trust }))
   const rows = new Map<string, Row[]>()
+  let repeated = 0
   for (let i = 0; i < RUNS; i++) {
     for (const file of files) {
       const again = [...variants]
@@ -273,8 +274,8 @@ try {
         bytes = 0
         const row = await (LIGHTHOUSE ? lighthouse(url, chrome) : own(url, variant, browser!)).catch((error: Error) => {
           // Somebody else's container came or went on this machine, and Chromium dropped all its requests.
-          if (/NETWORK_CHANGED/.test(error.message)) return undefined
-          throw error
+          if (!/NETWORK_CHANGED|Failed to fetch/.test(error.message) || ++repeated > 20) throw error
+          return undefined
         })
         if (!row) {
           again.push(variant)
@@ -293,6 +294,7 @@ try {
       console.log(`  ${variant.padEnd(13)}${cells.map((cell) => cell.padEnd(12)).join('')}`)
     }
   }
+  if (repeated) console.log(`\n${repeated} runs repeated because of the network`)
   await browser?.close()
 } finally {
   for (const child of busy) child.kill()

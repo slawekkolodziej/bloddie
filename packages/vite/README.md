@@ -43,11 +43,21 @@ the query: `loop`, `segment=10,60`, `direction=-1`, or a frame itself, `still=42
 
 | On the element | |
 |---|---|
-| `priority` | For an animation that is visible at once and should move at once. Writes preload hints for all it takes. |
+| `priority` | For an animation that is visible at once and should move at once: its downloads start in the head of the page. See below. |
 | `still="42"`, `still="none"` | Which frame the picture shows, or no picture. |
 
 `bloddie({ still: false })` leaves out all pictures. `bloddie({ still: { inline, most } })` sets up to how many bytes
 of gzip a picture goes into the page itself (4,096), and up to how many there is one at all (40,000).
+
+### When to use `priority`
+
+It is a trade, so it is never on by itself. On a page with little else, or a host that sends what is urgent first
+(HTTP/2 or HTTP/3 done well), the animation moves 140 to 500 ms sooner. On a host that shares the line evenly, a page
+with a stylesheet, scripts and photos of its own shows its first content 180 to 320 ms later, and the animation hardly
+starts sooner: at best 240 ms, and without a picture not at all. With a picture the downloads ask to come last, and most animations need no more than the
+picture. It takes a small inline script; where a Content-Security-Policy forbids that, everything loads as usual.
+
+Not `<link rel="preload" as="fetch">`: Safari does not use those for `fetch()` and downloads the file again.
 
 ## The server
 
@@ -61,8 +71,5 @@ brotli on;
 brotli_types application/wasm text/javascript text/css image/svg+xml;
 location /assets/ { add_header Cache-Control "public, max-age=31536000, immutable"; }
 ```
-
-`priority` depends on that `Cache-Control`: the worker finds what the page has preloaded in the HTTP cache. Without
-it everything is downloaded twice.
 
 Pictures are `data:` URLs, so a Content-Security-Policy needs `img-src data:`, or `still: { inline: 0 }` for files.

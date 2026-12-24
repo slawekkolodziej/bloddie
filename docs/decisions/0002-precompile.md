@@ -1,7 +1,7 @@
 # 0002: Compile animations at build time, next to the live player
 
-Experiment, 2026-12-24. Steps A (the format) and the measurements are done; the plugin, the still first
-picture, more work at build time and SVG layers are not.
+Experiment, 2026-12-24. The format, the first picture and the Vite plugin are done; more work at build time and
+SVG layers are not.
 
 ## Decision
 
@@ -81,3 +81,53 @@ The live player pays 0.5 KB in the core and 0.3 KB in the worker for both kinds 
 The core is the floor of about 70 KB that this format cannot go below. What gets under it is a first picture
 that needs no engine, and SVG layers for simple files. Before that, expressions turned into keyframes save
 the most of any build step: `expr` is 34 KB for files that often only loop.
+
+## The first picture
+
+`blood/still` writes the display list of one frame as SVG, and the plugin puts it into the page as an `<img>` in the
+element. An `<img>` and not inline `<svg>`: `object-fit` and `object-position` are exactly the player's `fit` and `align`,
+it is one node, its ids cannot clash, and it counts for LCP, which a canvas and inline SVG do not.
+
+- **264 of 352** website files get one; the median is 1.0 KB gzip, p75 4.7, p90 15.0. The others have images above
+  30,000 bytes (74), images elsewhere (8), an effect SVG lacks (5) or text in a font (1). Two are above 40,000 bytes,
+  which is the limit. Up to 4,096 bytes it is part of the HTML, above that a file.
+- **It matches**: at 500 px the mean difference to the engine is 0.18 of 255 at the median and 0.74 at p95. That is
+  antialiasing. Over all 2,600 pictures of the corpus no file is visibly off in Chromium.
+- **The swap**: the canvas lies over the picture and draws the same frame, standing still. The worker says when that
+  frame is presented, two animation frames later the picture is hidden, and only then the animation plays. Without
+  the two frames 8 of 80 runs flickered; with them none of 80.
+- **Less motion**: with a picture there, nothing is downloaded until `play()`.
+- `none` and `scale-down` count device pixels in the player and CSS pixels in `object-fit`, so on dense screens those
+  two differ from the picture.
+
+The runtime for this is the player built once more with `COMPILED` set (`packages/vite/dist/runtime`), and the plugin
+makes it the only player of the page. So all animations share one worker and one core: `lean.wasm` if everything
+near the viewport is compiled when the worker starts, which gets the parser as a module if something else comes later,
+and `engine.wasm` otherwise.
+
+## What it does to a page
+
+`packages/vite/test/page-cost.ts`: a page with 28 KB of its own code and a 70 KB photo above the animation, 4x CPU,
+1.6 Mbps, 150 ms, medians of 5 to 7. "Prioritized" is an HTTP/2 host that sends what is urgent first, "even" shares the line.
+
+| p25 file (2 KB) | LCP, prioritized | moves | LCP, even | moves | main thread |
+|---|---|---|---|---|---|
+| no animation | 772 ms | | 796 | | 16 ms |
+| live | 1192 | 1430 | 820 | 1207 | 43 |
+| compiled | 812 | 1382 | 828 | 1193 | 39 |
+| compiled, picture | 772 | 1718 | 792 | 1593 | 54 |
+| picture, `priority` | 848 | 1285 | 1236 | 1356 | 52 |
+| lottie-web | 1192 | 1076 | 1192 | 1485 | 92 |
+| lottie-web light | 1040 | 905 | 1044 | 1177 | 76 |
+
+- The picture is there with the first paint of the page, 470 to 630 ms. The animation then starts later than without
+  one, because it waits for the page to be idle.
+- 310 ms of LCP on prioritized hosts come from one word: the player asks for its files with `priority: 'low'`. The live
+  player does not yet, so its engine goes before the photos of the page.
+- Lighthouse (mobile) gives all of them 100 on this page, and 98 to lottie-web when the slowness is real. The score
+  does not tell these apart; LCP and the main thread do.
+- Layout shift is 0 everywhere.
+
+`priority` starts the downloads with an inline script instead of preload links, and the page hands the responses to
+the worker. Safari does not give `as=fetch` preloads to `fetch()`: with links, WebKit made 14 requests instead of 7.
+`worker.js` is among them because browsers ask for worker scripts last: without it the p25 file moves 390 ms later.

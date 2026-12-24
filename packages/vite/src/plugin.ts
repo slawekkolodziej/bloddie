@@ -146,6 +146,8 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
         const url = (name: string) => (config.base === './' || !config.base ? relative(dirname(relative(config.root, filename)), name) || name : config.base + name)
         /** A file of the player, which Vite has given another name. */
         const part = (name: string) => {
+          // Vite bundles the worker once more, so its content is not that of ours.
+          if (name === 'worker.js') return Object.keys(bundle ?? {}).filter((name) => /\bworker-[\w-]+\.js$/.test(name)).map(url)[0]
           const source = readFileSync(runtime + name)
           const same = Object.values(bundle ?? {}).find((file) => file.type === 'asset' && source.equals(Buffer.from(file.source)))
           return same && url(same.fileName)
@@ -186,7 +188,10 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
         // With a picture there already, what the rest of the page still needs comes first.
         const rank = urgent ? '' : ',{priority:"low"}'
         // Before any stylesheet, which scripts wait for. See `bloddieEarly` in the player's flags.d.ts.
-        const early = hints.size ? `<script>bloddieEarly={};for(let u of${urls})bloddieEarly[u=new URL(u,document.baseURI).href]=fetch(u${rank})</script>` : ''
+        // The worker's script can only come from the HTTP cache. Browsers ask for it last, and all else waits for it.
+        const worker = part('worker.js')
+        const first = worker ? `fetch(${JSON.stringify(worker)}${rank});` : ''
+        const early = hints.size ? `<script>${first}bloddieEarly={};for(let u of${urls})bloddieEarly[u=new URL(u,document.baseURI).href]=fetch(u${rank})</script>` : ''
         const style = `${early}<style>${css}</style>`
         result += html.slice(at)
         // Early, so that every style of the page wins, but the charset has to be within the first kilobyte.
