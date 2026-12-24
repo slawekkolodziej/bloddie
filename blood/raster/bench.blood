@@ -51,7 +51,7 @@ priv fn put_layer(mut l: dlist.List, side: f32, alpha: f32, fx: [dlist.Fx]) {
 }
 
 @derive(Copy)
-priv enum Scene { Opaque, Glass, Paths, Linear, Radial, Fade, Blur, FullHd, FullHdMove }
+priv enum Scene { Opaque, Glass, Paths, Linear, Radial, Fade, Blur, Outline, Satin, Hsl, Tile, FullHd, FullHdMove }
 
 /// `step` moves whatever moves.
 priv fn scene(kind: Scene, step: u64) -> dlist.List {
@@ -79,6 +79,17 @@ priv fn scene(kind: Scene, step: u64) -> dlist.List {
         }
         .Fade => put_layer(mut l, 512.0, 0.5, [])
         .Blur => put_layer(mut l, 512.0, 1.0, [.Blur { sigma_x: 10.0, sigma_y: 10.0, repeat_edge: false }])
+        .Outline => put_layer(mut l, 512.0, 1.0, [.Outline { color: tint(2, 1.0), width: 6.0 }])
+        .Satin => put_layer(mut l, 512.0, 1.0, [.Satin { color: tint(2, 1.0), dx: 9.0, dy: 5.0, sigma: 6.0, invert: false }])
+        .Hsl => {
+            for x in [1.0f32, 0.2, 1.0, 0.1, 1.0, 0.0, 1.0] { l.nums.push(x) }
+            put_layer(mut l, 512.0, 1.0, [.Hsl { m: dlist.Span { at: 0, len: 7 } }])
+        }
+        .Tile => {
+            for x in [1.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 4.0] { l.nums.push(x) }
+            for x in [0.0f32, 0.0, 128.0, 128.0, 512.0, 512.0, 0.0, 0.0, 512.0, 512.0, 1.0, 0.0, 0.0] { l.nums.push(x) }
+            put_layer(mut l, 512.0, 1.0, [.Warp { kind: .Tile, m: dlist.Span { at: 0, len: 26 } }])
+        }
         .FullHd | .FullHdMove => {
             put(mut l, full, .Solid(tint(1, 1.0)))
             let stops = two_stops(mut l)
@@ -119,6 +130,10 @@ pub fn bench_linear_512(mut b: std.perf.Bencher) -> u64 { time_scene(mut b, .Lin
 pub fn bench_radial_512(mut b: std.perf.Bencher) -> u64 { time_scene(mut b, .Radial, true) }
 pub fn bench_fade_512(mut b: std.perf.Bencher) -> u64 { time_scene(mut b, .Fade, true) }
 pub fn bench_blur_512(mut b: std.perf.Bencher) -> u64 { time_scene(mut b, .Blur, true) }
+pub fn bench_outline_512(mut b: std.perf.Bencher) -> u64 { time_scene(mut b, .Outline, true) }
+pub fn bench_satin_512(mut b: std.perf.Bencher) -> u64 { time_scene(mut b, .Satin, true) }
+pub fn bench_hsl_512(mut b: std.perf.Bencher) -> u64 { time_scene(mut b, .Hsl, true) }
+pub fn bench_tile_512(mut b: std.perf.Bencher) -> u64 { time_scene(mut b, .Tile, true) }
 pub fn bench_full_hd(mut b: std.perf.Bencher) -> u64 { time_scene(mut b, .FullHd, true) }
 pub fn bench_full_hd_move(mut b: std.perf.Bencher) -> u64 { time_scene(mut b, .FullHdMove, false) }
 

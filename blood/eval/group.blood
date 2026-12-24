@@ -33,7 +33,7 @@ priv fn survey(l: dlist.List, from: u64) -> Survey {
                 depth += 1
                 continue
             }
-            .PopMatte { .. } => {
+            .PopMatte { .. } | .PopMap { .. } => {
                 depth -= 1
                 continue
             }
@@ -75,7 +75,7 @@ priv fn fold(mut l: dlist.List, from: u64, alpha: f32, blend: dlist.Blend) {
                 if depth == 0 { l.ops[i] = .Image { image, mat, alpha: own * alpha, blend, bounds } }
             }
             .Push { .. } => { depth += 1 }
-            .PopMatte { .. } => { depth -= 1 }
+            .PopMatte { .. } | .PopMap { .. } => { depth -= 1 }
             .Pop { alpha: own, fx, bounds, .. } => {
                 depth -= 1
                 if depth == 0 { l.ops[i] = .Pop { alpha: own * alpha, blend, fx, bounds } }
@@ -132,7 +132,8 @@ priv fn spread(l: dlist.List, fx: dlist.Span, drawn: geom.Rect) -> geom.Rect {
                 let s = soften(r, sigma, sigma)
                 r.union(geom.Rect { x0: s.x0 + dx, y0: s.y0 + dy, x1: s.x1 + dx, y1: s.y1 + dy })
             }
-            .InnerShadow { .. } | .ColorMatrix { .. } | .Lut { .. } | .Tritone { .. } => r
+            .Outline { width, .. } => r.inflate(width.ceil() + 1.0)
+            _ => r
         }
     }
     r

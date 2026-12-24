@@ -1,79 +1,74 @@
 namespace parse
 
-priv fn field_text(j: Json, o: Obj, name: str) -> str { j.text(j.get(o, key(name))) }
+/// Member `name` of the root.
+priv fn at(l: Loader, name: str) -> u32 { get(l, ROOT, key(name)) }
+priv fn text_of(l: Loader, name: str) -> str { text(l, at(l, name)) }
 
 test "fields are found in any order and the last duplicate wins" {
-    let j = Json.new("\u{feff} {\"b\" : [1,{\"x\":2}], \"a\":3,\n\"longkeyname\":true,\"a\":4 } trailing")?
-    let o = j.open(j.root())
-    assert j.num(j.get(o, key("a")), 0.0) == 4.0
-    assert j.flag(j.get(o, key("longkeyname")))
-    assert !j.get(o, key("longkeynames")).exists()
-    let it = j.items(j.get(o, key("b")))
-    assert j.num(j.next(mut it), 0.0) == 1.0
-    let inner = j.open(j.next(mut it))
-    assert j.num(j.get(inner, key("x")), 0.0) == 2.0
-    j.close(inner)
-    assert !j.next(mut it).exists()
-    assert j.num(j.get(o, key("a")), 0.0) == 4.0
+    let l = new_loader("\u{feff} {\"b\" : [1,{\"x\":2}], \"a\":3,\n\"longkeyname\":true,\"a\":4 } trailing")?
+    assert num(l, at(l, "a"), 0.0) == 4.0
+    assert flag(l, at(l, "longkeyname"))
+    assert at(l, "longkeynames") == 0
+    let b = at(l, "b")
+    let one = items(l, b)
+    assert num(l, one, 0.0) == 1.0
+    let two = after(l, b, one)
+    assert num(l, get(l, two, 'x'), 0.0) == 2.0
+    assert after(l, b, two) == 0
 }
 
 test "brackets and quotes inside strings do not count" {
-    let j = Json.new("{\"a\":\"}]\\\"{[\\\\\",\"b\":\"0123456789012345678901234567890123456789\\\\\\\"\",\"c\":7}")?
-    let o = j.open(j.root())
-    assert field_text(j, o, "a") == "}]\"{[\\"
-    assert j.num(j.get(o, key("c")), 0.0) == 7.0
+    let l = new_loader("{\"a\":\"}]\\\"{[\\\\\",\"b\":\"0123456789012345678901234567890123456789\\\\\\\"\",\"c\":7}")?
+    assert text_of(l, "a") == "}]\"{[\\"
+    assert num(l, at(l, "c"), 0.0) == 7.0
 }
 
 test "strings unescape, including surrogate pairs" {
-    let j = Json.new("{\"a\":\"x\\n\\u00e9\\ud83d\\ude00\\/\",\"b\":\"\\ud83d!\",\"c\":\"\\u12\"}")?
-    let o = j.open(j.root())
-    assert field_text(j, o, "a") == "x\n\u{e9}\u{1f600}/"
-    assert field_text(j, o, "b") == "\u{fffd}!"
-    assert field_text(j, o, "c") == "\u{fffd}"
-    assert j.key_text(j.field(o.from + 1)) == "b"
+    let l = new_loader("{\"a\":\"x\\n\\u00e9\\ud83d\\ude00\\/\",\"b\":\"\\ud83d!\",\"c\":\"\\u12\",\"d\":\"\\u20ac\"}")?
+    assert text_of(l, "a") == "x\n\u{e9}\u{1f600}/"
+    assert text_of(l, "b") == "\u{fffd}!"
+    assert text_of(l, "c") == "\u{fffd}"
+    assert text_of(l, "d") == "\u{20ac}"
+}
+
+test "text that is not UTF-8 keeps its ASCII" {
+    let l = new_loader(b"{\"a\":\"x\xffy\xc3\"}")?
+    assert text_of(l, "a") == "x?y?"
 }
 
 test "numbers hide in strings, arrays and booleans" {
-    let j = Json.new("{\"a\":\"12\",\"b\":[ 3],\"c\":true,\"d\":null,\"e\":NaN,\"f\":{},\"g\":[]}")?
-    let o = j.open(j.root())
-    assert j.num(j.get(o, key("a")), 9.0) == 12.0
-    assert j.num(j.get(o, key("b")), 9.0) == 3.0
-    assert j.num(j.get(o, key("c")), 9.0) == 1.0
-    assert j.num(j.get(o, key("d")), 9.0) == 9.0
-    assert j.num(j.get(o, key("e")), 9.0) == 9.0
-    assert j.num(j.get(o, key("f")), 9.0) == 9.0
-    assert j.num(j.get(o, key("g")), 9.0) == 9.0
-    assert j.num(MISSING, 9.0) == 9.0
+    let l = new_loader("{\"a\":\"12\",\"b\":[ 3],\"c\":true,\"d\":null,\"e\":NaN,\"f\":{},\"g\":[]}")?
+    assert num(l, at(l, "a"), 9.0) == 12.0
+    assert num(l, at(l, "b"), 9.0) == 3.0
+    assert num(l, at(l, "c"), 9.0) == 1.0
+    for other in ["d", "e", "f", "g", "missing"] { assert num(l, at(l, other), 9.0) == 9.0 }
 }
 
 test "a lone value walks like an array of one" {
-    let j = Json.new("{\"a\":5,\"b\":[1,NaN,-3 , 4]}")?
-    let o = j.open(j.root())
-    let x: f32 = 0.0
-    let it = j.items(j.get(o, key("a")))
-    assert j.next_num(mut it, mut x) && x == 5.0
-    assert !j.next_num(mut it, mut x)
-    let sum: f32 = 0.0
-    let more = j.items(j.get(o, key("b")))
-    while j.next_num(mut more, mut x) { sum += x }
-    assert sum == 2.0
-    let none = j.items(MISSING)
-    assert !j.next_num(mut none, mut x)
+    let l = new_loader("{\"a\":5,\"b\":[1,NaN,-3 , 4]}")?
+    assert numbers(mut l, at(l, "a"), 9) == 1 && l.x[0] == 5.0
+    assert numbers(mut l, at(l, "b"), 9) == 4 && l.x[0] + l.x[1] + l.x[2] + l.x[3] == 2.0
+    assert numbers(mut l, at(l, "b"), 2) == 2
+    assert numbers(mut l, 0, 9) == 0
 }
 
 test "broken structure is refused" {
     for bad in ["", "   ", "[1]", "{", "{\"a\":[}", "{\"a\":\"}", "{\"a\":1]", "{\"a\\\":1}"] {
-        assert (try Json.new(bad)) is .Err(_)
+        assert (try parse_tree(bad)) is .Err(_)
     }
     let deep = "{\"a\":"
     for _ in 0..200u64 { deep.push("[") }
-    assert (try Json.new(deep)) is .Err(.Limits)
+    assert (try parse_tree(deep)) is .Err(.Limits)
 }
 
-test "malformed members end an object early instead of looping" {
-    for odd in ["{\"a\"}", "{\"a\":}", "{\"a\":1,,\"b\"::2}", "{a:1}", "{\"a\":1 2 3}", "{\"\\\"\":1}", "{:}", "{\"a\":,}"] {
-        let j = Json.new(odd)?
-        let o = j.open(j.root())
-        assert o.to - o.from <= 2
+test "malformed members are dropped instead of looping" {
+    for odd in ["{\"a\"}", "{\"a\":}", "{\"a\":1,,\"b\"::2}", "{a:1}", "{\"a\":1 2 3}", "{\"\\\"\":1}", "{:}", "{\"a\":,}", "{\"\":\"x\",\"b\":2}"] {
+        assert parse_tree(odd)?.len() <= 4
     }
+    assert num(new_loader("{\"\":\"x\",\"b\":2}")?, 3, 0.0) == 2.0
+}
+
+test "style keys turn back into text" {
+    let l = new_loader("{}")?
+    for k in ["c", "gf", "bm2", "abcd"] { assert l.c.names[key_name(mut l, key(k))] == k }
 }

@@ -136,6 +136,7 @@ priv fn shape_of(l: dlist.List) -> str {
             .Push { .. } => "["
             .Pop { .. } => "]"
             .PopMatte { .. } => "M"
+            .PopMap { .. } => "D"
         })
     }
     s
@@ -147,7 +148,7 @@ priv fn mk_rect(x0: f32, y0: f32, x1: f32, y1: f32) -> geom.Rect { geom.Rect { x
 priv fn bounds_at(l: dlist.List, i: u64) -> geom.Rect {
     match l.ops[i] {
         .Fill { bounds, .. } | .Image { bounds, .. } | .PushClip { bounds, .. } | .Push { bounds } | .Pop { bounds, .. } => bounds
-        .PopClip | .PopMatte { .. } => geom.NOWHERE
+        .PopClip | .PopMatte { .. } | .PopMap { .. } => geom.NOWHERE
     }
 }
 

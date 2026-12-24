@@ -2,115 +2,89 @@
 /// again: that takes a fraction of a frame, and one path through the parser sets up every property.
 namespace parse
 
+/// Nodes that looking up slots may visit in total. A value is parsed once per use, so a small file
+/// could otherwise ask for a lot of work.
+priv const MAX_SLOT_WORK: u64 = 32 << 20
+
 /// The state behind `Loaded.comp`'s slots. Keep it next to the composition it came with.
 pub struct Slots {
     /// The JSON the composition came from; empty when it has no slots.
     priv src: Vec<u8>
-    /// Slots that properties and images refer to, in the order the parser meets them, and the
-    /// property that overrides each, or nothing.
-    priv ids: Vec<str>
+    /// Where in `src` each slot id is that a property or image refers to, and the property that
+    /// overrides it, or nothing.
+    priv uses: Vec<u32>
     priv given: Vec<Vec<u8>>
 }
 
-/// The key that carries overrides into the parser: an array with one entry per `Slots.ids`.
-priv const K_GIVEN: u64 = key("~given~")
-
-priv fn new_slots(src: [u8], l: Loader) -> Slots {
-    let s = Slots { src: [], ids: [], given: [] }
-    let listed: Vec<bool> = Vec.filled<bool>(l.c.names.len(), false)
-    for at in l.sids {
-        if listed[at] { continue }
-        listed[at] = true
-        s.ids.push(l.c.names[at].clone())
-        s.given.push([])
-    }
-    if s.ids.len() > 0 { s.src = src.to_vec() }
+@cold @overflow(wrap)
+priv fn new_slots(mut l: Loader) -> Slots {
+    let s = Slots { src: [], uses: [], given: [] }
+    std.mem.swap(mut s.uses, mut l.slot_uses)
+    for _ in s.uses { put(mut s.given, []) }
+    if !s.uses.is_empty() { append(mut s.src, l.src) }
     s
 }
 
 /// Overrides slot `slot` with a Lottie property such as `{"k": [1, 0, 0]}`, static or animated; empty
 /// `json` brings the original back. Answers whether anything uses the slot. On failure nothing
 /// changes. Images, fonts and layers keep their indices.
+@cold
 pub fn Slots.set(mut s: Slots, mut comp: model.Comp, slot: str, json: [u8]) -> bool fails { Error } {
-    // Exactly one object, so that it cannot break out of the array below.
-    let end: u64 = if json.len() > 0 { index_json(json)?[0].end.to_u64() + 1 } else { 0 }
-    let at: u64 = 0
-    while at < s.ids.len() && s.ids[at] != slot { at += 1 }
-    if at == s.ids.len() { return false }
-    let before = s.given[at].clone()
-    s.given[at] = json[0..end].to_vec()
+    // Exactly one object, so that it cannot break out of the one in `with_given`.
+    let end: u32 = if json.len() > 0 { parse_tree(json)?[0].at } else { 0 }
+    let i = use_of(s, slot)
+    if i == s.uses.len() { return false }
+    reload(mut comp, with_given(s, i, json[0..end]))?
+    s.given[i] = copy(json[0..end])
+    true
+}
 
-    let text: Vec<u8> = Vec.with_capacity(s.src.len() + 64)
-    text.push_bytes(b"{\"~given~\":[")
-    for g in s.given {
-        // A number is no property, and keeps the place of one.
-        if g.len() == 0 { text.push('0') }
-        text.push_bytes(g)
-        text.push(',')
+/// The first use of slot `id`, or the number of uses.
+@cold @overflow(wrap)
+priv fn use_of(s: Slots, id: str) -> u64 {
+    for i in 0..s.uses.len() { if equal(unescape(raw_at(s.src, s.uses[i])), id) { return i } }
+    s.uses.len()
+}
+
+/// The source with the overrides as its first member, which `Loader.given` finds. The one of slot
+/// `changed` is `json`.
+@cold @overflow(wrap)
+priv fn with_given(s: Slots, changed: u64, json: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    append(mut out, "{\"~given~\":{")
+    for i in 0..s.uses.len() {
+        let given: [u8] = if i == changed { json } else { s.given[i] }
+        if given.is_empty() { continue }
+        append(mut out, "\"")
+        append(mut out, raw_at(s.src, s.uses[i]))
+        append(mut out, "\":")
+        append(mut out, given)
+        append(mut out, ",")
     }
-    text.push_bytes(b"],")
+    append(mut out, "},")
     // The rest of the root object, after its brace.
-    text.push_bytes(s.src.view_of()[find(s.src, '{') + 1..])
-    match (try map_json(text, s.ids)) {
-        .Ok(l) => {
-            let Loader { c, .. } = move l
-            comp = move c
-            true
-        }
-        .Err(e) => {
-            s.given[at] = move before
-            fail e
-        }
-    }
+    append(mut out, s.src.view_of()[find(s.src, '{') + 1..])
+    out
 }
 
-/// Puts the overrides into the slot table.
-priv fn override_slots(mut l: Loader, v: Val, ids: [str]) {
-    let it = l.j.items(v)
-    for id in ids {
-        let given = l.j.next(mut it)
-        let o = l.j.open(given)
-        let valued = get(l, o, 'k').exists()
-        l.j.close(o)
-        // Without a value the slot stays as the file has it.
-        if valued { set_slot(mut l, id.clone(), given) }
-    }
+@cold
+priv fn reload(mut comp: model.Comp, src: [u8]) fails { Error } {
+    let l = new_loader(src)?
+    map_file(mut l)?
+    std.mem.swap(mut comp, mut l.c)
 }
 
-/// Registers the property that slot `id` holds.
-priv fn set_slot(mut l: Loader, move id: str, v: Val) {
-    let at = intern(mut l, move id)
-    while l.slots.len() <= at.to_u64() { l.slots.push(MISSING) }
-    l.slots[at] = v
-}
-
-/// The slots of the file.
-priv fn slot_table(mut l: Loader, v: Val) {
-    let o = l.j.open(v)
-    for i in o.from..o.to {
-        let f = l.j.field(i)
-        let entry = l.j.open(f.val)
-        let value = get(l, entry, 'p')
-        l.j.close(entry)
-        let id = l.j.key_text(f)
-        set_slot(mut l, move id, value)
-    }
-    l.j.close(o)
-}
-
-/// The value of the slot that `sid` names, or `MISSING`: it has none, or the budget for expanding
-/// slots is used up. `slot` becomes the name's index.
-priv fn slot_value(mut l: Loader, sid: Val, mut slot: u32) -> Val {
-    slot = id_name(mut l, sid)
-    if slot == 0 {
-        slot = model.NONE
-        return MISSING
-    }
-    l.sids.push(slot)
-    if slot.to_u64() >= l.slots.len() { return MISSING }
-    let v = l.slots[slot]
-    l.slot_bytes += l.j.weight(v)
-    if l.slot_bytes <= MAX_SLOT_BYTES { return v }
+/// The property in the slot that `sid` names, or 0: there is none, or `MAX_SLOT_WORK` is used up.
+@inline(never) @overflow(wrap)
+priv fn slot_value(mut l: Loader, sid: u32) -> u32 {
+    if sid == 0 { return 0 }
+    put(mut l.slot_uses, l.nodes[sid].at)
+    let id = key(raw(l, sid))
+    let given = get(l, l.given, id)
+    // Without a value the slot stays as the file has it.
+    let v = if get(l, given, 'k') != 0 { given } else { get(l, get(l, l.slots, id), 'p') }
+    l.slot_work += l.slot_nodes
+    if l.slot_work <= MAX_SLOT_WORK { return v }
     warn(mut l, WARN_LARGE_SLOTS)
-    MISSING
+    0
 }

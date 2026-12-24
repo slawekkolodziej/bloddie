@@ -51,9 +51,9 @@ priv fn walk(mut ev: Evaluator, comp: model.Comp, list: model.Span, t: f32, dept
                 leave_group(mut ev, comp, comp.transforms[transform.to_u64()], t, item, draw)
             }
             .Path { .. } | .Rect { .. } | .Ellipse { .. } | .Star { .. } => {
-                let from = mark(ev.geo)
+                let from = end_of(ev.geo)
                 outline(comp, s.kind, t, mut ev.geo)
-                let path = since(ev.geo, from)
+                let path = run_from(ev.geo, from)
                 if path.pts.len > 0 && spend(mut ev, path.pts.len.to_u64()) {
                     ev.items.push(Item { path, mat: geom.IDENTITY })
                 }
@@ -151,7 +151,7 @@ priv fn paint(mut ev: Evaluator, comp: model.Comp, d: Draw, m: geom.Mat, scene: 
 }
 
 priv fn fill(mut ev: Evaluator, d: Draw, own: geom.Mat, clip: geom.Rect, rule: model.FillRule, p: dlist.Paint, blend: u8, mut out: dlist.List) {
-    let from = mark(out.path)
+    let from = mark(out)
     let at = d.uses.at.to_u64()
     for i in at..at + d.uses.len.to_u64() {
         let u = ev.uses[i]

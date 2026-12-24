@@ -23,7 +23,7 @@ priv fn line(mut ev: Evaluator, comp: model.Comp, d: Draw, own: geom.Mat, scene:
     let first = s.dashes.at.to_u64()
     for i in first..first + s.dashes.len.to_u64() { ev.pattern.push(num_at(comp, comp.dashes[i], t, 0.0)) }
     outline_of(mut ev, pen, num_at(comp, s.dash_offset, t, 0.0), coarse(stretch))
-    let from = mark(out.path)
+    let from = mark(out)
     out.path.append(ev.dst, own)
     let _ = fill_since(mut ev, scene.clip, from, .NonZero, p, blend_of(blend), mut out)
 }

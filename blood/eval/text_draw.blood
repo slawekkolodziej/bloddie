@@ -11,7 +11,7 @@ priv fn draw_plain(mut ev: Evaluator, w: Typing, comp: model.Comp, doc: model.Te
         if !(if filling { doc.has_fill } else { doc.has_stroke && doc.stroke_width > 0.0 }) { continue }
         let color = if filling { fill } else { stroke }
         let width = if filling { 0.0 } else { doc.stroke_width }
-        let from = mark(out.path)
+        let from = mark(out)
         for u in w.units {
             if u.space || u.glyph == model.NONE { continue }
             add_outline(mut ev, comp, u, m.mul(geom.Mat.translate(u.x, u.y)), width, scene, mut out)
@@ -76,7 +76,7 @@ priv fn draw_unit(mut ev: Evaluator, comp: model.Comp, u: Unit, look: Look, doc:
             stamp(mut ev, u, mat, width, color, scene.clip, mut out)
             continue
         }
-        let from = mark(out.path)
+        let from = mark(out)
         add_outline(mut ev, comp, u, mat, width, scene, mut out)
         let _ = fill_since(mut ev, scene.clip, from, .NonZero, solid(color, 1.0), .Normal, mut out)
     }
@@ -171,7 +171,7 @@ priv fn stamp(mut ev: Evaluator, u: Unit, mat: geom.Mat, width: f32, color: dlis
         if !bounds.is_empty() { out.ops.push(.Image { image: dlist.GLYPH_IMAGES + k, mat: place, alpha: color.a, blend: .Normal, bounds }) }
         return
     }
-    let from = mark(out.path)
+    let from = mark(out)
     // A pixel of margin keeps the soft edge of this box off the picture.
     let pad = 1.0 / stretch_of(place).max(1e-6)
     out.path.move_to(place.apply(geom.vec2(-pad, -pad)))

@@ -95,3 +95,20 @@ test "damaged archives fail or lose files, but never trap" {
     }
     assert load(data)?.comp.width == 1.0
 }
+
+test "a stored file that lies about its size is refused" {
+    let data = zip_of([("a/a.json", sized(1)), ("i/a.png", "PNG!")])
+    let e = entry(data, entry(data, directory(data)?).next)
+    assert unpack(data, e, 4)? == b"PNG!"
+    assert (try unpack(data, e, 3)) is .Err(.Limits)
+    e.size = 0
+    assert (try unpack(data, e, 4)) is .Err(.NotLottie)
+}
+
+test "images that share a big file cannot unpack more than the limit" {
+    let big = " ".repeat(20 << 20)
+    let images = ""
+    for i in 0..10u32 { images.push("{\"id\":\"$i\",\"w\":1,\"u\":\"$i/\",\"p\":\"a.png\"},") }
+    let r = load(zip_of([("i/a.png", big), ("x.txt", ""), ("a/a.json", "{\"layers\":[],\"assets\":[$images{}]}")]))?
+    assert r.comp.images.len() == 10 && r.assets.len() == 3
+}

@@ -1,49 +1,40 @@
 namespace parse
 
-priv fn read(s: str) -> f32 {
-    let at: u32 = 0
-    read_number(s, mut at)
-}
+priv fn parsed(s: str) -> f32 { read_number(s, 0) }
 
 test "numbers in every JSON notation parse" {
-    assert read("0") == 0.0
-    assert read("-12") == -12.0
-    assert read("0.5") == 0.5
-    assert read(".25") == 0.25
-    assert read("1e3") == 1000.0
-    assert read("-1.5E-2") == -0.015
-    assert read("+7") == 7.0
-    assert read("100.") == 100.0
+    assert parsed("0") == 0.0
+    assert parsed("-12") == -12.0
+    assert parsed("0.5") == 0.5
+    assert parsed(".25") == 0.25
+    assert parsed("1e3") == 1000.0
+    assert parsed("-1.5E-2") == -0.015
+    assert parsed("+7") == 7.0
+    assert parsed("100.") == 100.0
 }
 
 test "a long mantissa rounds once, to the nearest float" {
-    assert read("0.833333333333333333333333333333") == 0.8333333
-    assert read("-0.40999999999999998") == -0.41
-    assert read("123456789012345678901234567890e-20") == 1234567890.1234567
+    assert parsed("0.833333333333333333333333333333") == 0.8333333
+    assert parsed("-0.40999999999999998") == -0.41
+    assert parsed("123456789012345678901234567890e-20") == 1234567890.1234567
     // Halfway between 1 + 2^-23 and its neighbours: ties go to the even mantissa.
-    assert read("16777217") == 16777216.0
-    assert read("16777217.000001") == 16777218.0
-    assert read("16777218.999999") == 16777218.0
-    assert read("16777219") == 16777220.0
-    assert read("0.00390625023283064365") == 0.00390625
-    assert read("0.00390625023283064366") == std.f32.from_bits((0.00390625f32).to_bits() + 1)
+    assert parsed("16777217") == 16777216.0
+    assert parsed("16777217.000001") == 16777218.0
+    assert parsed("16777218.999999") == 16777218.0
+    assert parsed("16777219") == 16777220.0
+    assert parsed("0.00390625023283064365") == 0.00390625
+    assert parsed("0.00390625023283064366") == std.f32.from_bits((0.00390625f32).to_bits() + 1)
 }
 
 test "out of range and non-numbers stay finite" {
-    assert read("1e999") == HUGE
-    assert read("-1e40") == -HUGE
-    assert read("1e-999") == 0.0
-    assert read("1e99999999999999999999") == HUGE
-    assert read("NaN") == 0.0
-    assert read("-Infinity") == 0.0
-    assert read("") == 0.0
-    assert read("-") == 0.0
-}
-
-test "the cursor stops on the byte after the number" {
-    let at: u32 = 1
-    let _ = read_number("[12.123456789012,3]", mut at)
-    assert at == 16
+    assert parsed("1e999") == HUGE
+    assert parsed("-1e40") == -HUGE
+    assert parsed("1e-999") == 0.0
+    assert parsed("1e99999999999999999999") == HUGE
+    assert parsed("NaN") == 0.0
+    assert parsed("-Infinity") == 0.0
+    assert parsed("") == 0.0
+    assert parsed("-") == 0.0
 }
 
 test "agrees with the exact std parser on shortest and long decimals" (seed: u64) {
@@ -58,6 +49,6 @@ test "agrees with the exact std parser on shortest and long decimals" (seed: u64
         s.push_u64((rng >> 13) % 100_000_000_000_000_000)
         if rng & 0x700 == 0 { s.push("e-7") }
         let want = std.num.parse_f32(s)?
-        assert read(s) == want
+        assert parsed(s) == want
     }
 }
