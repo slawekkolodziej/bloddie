@@ -1,0 +1,71 @@
+namespace raster
+
+/// Largest canvas side, and how far off-canvas (blurs, shadows) a layer may still reach.
+priv const MAX_SIDE: u32 = 16384
+priv const MAX_REACH: i32 = 4096
+
+/// Half-open rectangle of whole pixels in device space. Off-canvas layers go negative.
+@derive(Copy, Eq, Show)
+priv struct Area { priv x0: i32, priv y0: i32, priv x1: i32, priv y1: i32 }
+
+priv const NO_AREA: Area = Area { x0: 0, y0: 0, x1: 0, y1: 0 }
+
+@inline priv fn area_is_empty(a: Area) -> bool { a.x0 >= a.x1 || a.y0 >= a.y1 }
+@inline priv fn area_width(a: Area) -> u64 { if a.x1 > a.x0 { (a.x1 - a.x0).to_u64() } else { 0 } }
+@inline priv fn area_height(a: Area) -> u64 { if a.y1 > a.y0 { (a.y1 - a.y0).to_u64() } else { 0 } }
+@inline priv fn area_pixels(a: Area) -> u64 { area_width(a) * area_height(a) }
+
+@inline
+priv fn area_intersect(a: Area, b: Area) -> Area {
+    let r = Area {
+        x0: std.num.max(a.x0, b.x0)
+        y0: std.num.max(a.y0, b.y0)
+        x1: std.num.min(a.x1, b.x1)
+        y1: std.num.min(a.y1, b.y1)
+    }
+    if area_is_empty(r) { NO_AREA } else { r }
+}
+
+@inline
+priv fn area_union(a: Area, b: Area) -> Area {
+    if area_is_empty(a) { return b }
+    if area_is_empty(b) { return a }
+    Area {
+        x0: std.num.min(a.x0, b.x0)
+        y0: std.num.min(a.y0, b.y0)
+        x1: std.num.max(a.x1, b.x1)
+        y1: std.num.max(a.y1, b.y1)
+    }
+}
+
+/// How far an effect spreads pixels past each side.
+@derive(Copy, Eq, Show)
+priv struct Reach { priv left: i32, priv top: i32, priv right: i32, priv bottom: i32 }
+
+priv const NO_REACH: Reach = Reach { left: 0, top: 0, right: 0, bottom: 0 }
+
+/// Where pixels of `a` can end up.
+@inline
+priv fn area_spread(a: Area, r: Reach) -> Area {
+    if area_is_empty(a) { return a }
+    Area { x0: a.x0 - r.left, y0: a.y0 - r.top, x1: a.x1 + r.right, y1: a.y1 + r.bottom }
+}
+
+/// Which pixels can influence `a`.
+@inline
+priv fn area_sources(a: Area, r: Reach) -> Area {
+    if area_is_empty(a) { return a }
+    Area { x0: a.x0 - r.right, y0: a.y0 - r.bottom, x1: a.x1 + r.left, y1: a.y1 + r.top }
+}
+
+/// Smallest area holding `r`. Any NaN gives nothing; far edges stop just past the layer limits.
+priv fn area_around(r: geom.Rect) -> Area {
+    if !(r.x0 < r.x1 && r.y0 < r.y1) { return NO_AREA }
+    let far = 40000.0
+    Area {
+        x0: r.x0.max(-far).min(far).floor().to_i32()
+        y0: r.y0.max(-far).min(far).floor().to_i32()
+        x1: r.x1.max(-far).min(far).ceil().to_i32()
+        y1: r.y1.max(-far).min(far).ceil().to_i32()
+    }
+}
