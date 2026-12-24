@@ -95,11 +95,14 @@ priv fn fade(mut p: dlist.Paint, by: f32) {
 }
 
 /// Starts a layer in front of the ops drawn since `from`.
-priv fn wrap(mut l: dlist.List, from: u64, bounds: geom.Rect) {
-    let n = l.ops.len() - from
-    l.ops.push(.Push { bounds })
-    l.ops.copy_within(from + 1, from, n)
-    l.ops[from] = .Push { bounds }
+priv fn wrap(mut l: dlist.List, from: u64, bounds: geom.Rect) { put_before(mut l, from, .Push { bounds }) }
+
+/// Inserts `op` at `at`.
+priv fn put_before(mut l: dlist.List, at: u64, op: dlist.Op) {
+    let n = l.ops.len() - at
+    emit(mut l, op)
+    l.ops.copy_within(at + 1, at, n)
+    l.ops[at] = op
 }
 
 /// Composites everything since `from` as one picture.
@@ -113,7 +116,7 @@ priv fn finish(mut l: dlist.List, from: u64, alpha: f32, blend: dlist.Blend) {
         return
     }
     wrap(mut l, from, s.bounds)
-    l.ops.push(.Pop { alpha, blend, fx: NO_FX, bounds: s.bounds })
+    emit(mut l, .Pop { alpha, blend, fx: NO_FX, bounds: s.bounds })
 }
 
 priv const NO_FX: dlist.Span = dlist.Span { at: 0, len: 0 }
@@ -125,11 +128,14 @@ priv fn spread(l: dlist.List, fx: dlist.Span, drawn: geom.Rect) -> geom.Rect {
     for i in at..at + fx.len.to_u64() {
         r = match l.fx[i] {
             .Blur { sigma_x, sigma_y, .. } => soften(r, sigma_x, sigma_y)
-            .DropShadow { dx, dy, sigma, .. } => {
-                let s = soften(r, sigma, sigma)
-                r.union(geom.Rect { x0: s.x0 + dx, y0: s.y0 + dy, x1: s.x1 + dx, y1: s.y1 + dy })
+            .Shadow { kind, dx, dy, size, .. } => match kind {
+                .Under | .Alone => {
+                    let s = soften(r, size, size)
+                    r.union(geom.Rect { x0: s.x0 + dx, y0: s.y0 + dy, x1: s.x1 + dx, y1: s.y1 + dy })
+                }
+                .Outline | .Choke => r.inflate(size.abs().ceil() + 1.0)
+                _ => r
             }
-            .Outline { width, .. } => r.inflate(width.ceil() + 1.0)
             _ => r
         }
     }

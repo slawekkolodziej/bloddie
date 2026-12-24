@@ -5,7 +5,8 @@
 # An entry has to be `@inline(never)`, and every call to it has to look first whether the module is there:
 # see blood/dlist/modules.blood.
 shapes eval.modify eval.expand eval.pose eval.look eval.filmed
-fx     eval.affected raster.run_fx raster.fx_total raster.move_pixels raster.map_reach raster.mix_rare
+fx     eval.apply_effect eval.add_styles eval.after_effect eval.reaching raster.apply_fx raster.fx_reach raster.mix_rare
+warp   eval.apply_mover raster.apply_warp raster.move_pixels
 text   eval.text_layer engine.begin_text engine.read_want engine.take_glyph raster.stencil_row
 zip    parse.load_packed
 

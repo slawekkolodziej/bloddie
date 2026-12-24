@@ -1,6 +1,6 @@
 #!/bin/sh
-# Test animations from four open-source projects, at pinned commits, into the git-ignored corpus/.
-# Not redistributed: some files carry their own licences.
+# Test animations into the git-ignored corpus/: whole folders of four open-source projects at pinned commits,
+# then the files listed in corpus.tsv. Not redistributed: some files carry their own licences.
 set -eu
 out="$(cd "$(dirname "$0")/.." && pwd)/corpus"
 tmp="$(mktemp -d)"
@@ -21,4 +21,5 @@ fetch lottiefiles https://github.com/LottieFiles/test-files ba025450fad1441f4194
 fetch skottie https://github.com/google/skia d77bfb535da0c7a6b43770ffcbfb4b7f19eea8f9 resources/skottie
 fetch android https://github.com/airbnb/lottie-android 05ea92e90381eb8a8ae06855ea2b74f322bebbec snapshot-tests/src/main/assets
 fetch web https://github.com/airbnb/lottie-web bede03d25d232826e0c9dca1733d542d8a7754fb demo
-echo "corpus ready: $(find "$out" -name '*.json' -o -name '*.lottie' | wc -l) files"
+"$(dirname "$0")/fetch-corpus-wild.sh"
+echo "corpus ready: $(find "$out" -name '*.json' -o -name '*.lottie' -o -name '*.tgs' | wc -l) files"

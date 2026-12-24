@@ -16,8 +16,8 @@ priv struct Scratch {
     /// Buffers of closed layers, all clear.
     priv spare: Vec<Vec<u8>>
     priv fx: FxScratch
-    /// Without the module `dlist.FX` effects are skipped and rare blend modes draw normally.
-    priv has_fx: bool
+    /// Which parts of the engine are there; see `dlist.FX`.
+    priv modules: u32
     priv ramp: [u32; 1024]
     /// One row of paint or of a layer on its way to the target.
     priv row: Vec<u8>
@@ -29,13 +29,13 @@ priv struct Scratch {
 
 priv fn new_scratch() -> Scratch {
     Scratch {
-        scan: new_scanner(), masks: [], masked: 0, spare: [], fx: new_fx_scratch(), has_fx: true, ramp: [0u32; 1024], row: []
+        scan: new_scanner(), masks: [], masked: 0, spare: [], fx: new_fx_scratch(), modules: dlist.ALL_MODULES, ramp: [0u32; 1024], row: []
         quad: geom.Path.new(), held: 0, depth: 0
     }
 }
 
 @inline
-priv fn usable(s: Scratch, b: dlist.Blend) -> dlist.Blend { if s.has_fx || !b.is_rare() { b } else { .Normal } }
+priv fn usable(s: Scratch, b: dlist.Blend) -> dlist.Blend { if s.modules & dlist.FX != 0 || !b.is_rare() { b } else { .Normal } }
 
 /// Books work about to be done and bytes to be held along with it, or answers false.
 @overflow(wrap)
@@ -83,7 +83,7 @@ priv fn replay(
             }
             .PushClip { path, rule, bounds } => {
                 if s.depth >= MAX_DEPTH {
-                    i = scope_of(list, i, s.has_fx).end
+                    i = scope_of(list, i, s.modules).end
                 } else {
                     let masked = s.masked
                     let held = s.held
@@ -96,7 +96,7 @@ priv fn replay(
                 }
             }
             .Push(bounds) => {
-                let Extent { end, reach } = scope_of(list, i, s.has_fx)
+                let Extent { end, reach } = scope_of(list, i, s.modules)
                 let own = area_around(bounds)
                 // What it draws, spread by its effects, as far as that can still reach the clip.
                 let area = area_spread(own, reach)
@@ -111,11 +111,11 @@ priv fn replay(
                 }
                 match list.ops[end] {
                     .Pop { alpha, blend, fx, .. } => {
-                        if s.has_fx && fx.len > 0 { run_fx(mut s, mut layer, list, fx, own) }
+                        if fx.len > 0 { run_fx(mut s, mut layer, list, fx, own) }
                         composite(mut s, layer, usable(s, blend), .Alpha, unit_byte(alpha), clip, mut dst, home, mut touched)
                     }
                     .PopMatte(mode) => composite(mut s, layer, .DstIn, mode, 255, clip, mut dst, home, mut touched)
-                    .PopMap(m) => if s.has_fx { move_pixels(mut s, layer, list, m, clip.layer, mut dst, home, mut touched) }
+                    .PopMap(m) => if s.modules & dlist.WARP != 0 { move_pixels(mut s, layer, list, m, clip.layer, mut dst, home, mut touched) }
                     _ => {}
                 }
                 close_layer(mut s, move layer)
@@ -135,7 +135,7 @@ priv struct Extent { priv end: u64, priv reach: Reach }
 
 /// Looks at the scope opened by op `i`.
 @overflow(wrap)
-priv fn scope_of(list: dlist.List, i: u64, has_fx: bool) -> Extent {
+priv fn scope_of(list: dlist.List, i: u64, modules: u32) -> Extent {
     let layers: u32 = 0
     let clips: u32 = 0
     let reach = NO_REACH
@@ -146,12 +146,12 @@ priv fn scope_of(list: dlist.List, i: u64, has_fx: bool) -> Extent {
             .PopClip => { clips -= 1 }
             .Pop { fx, .. } => {
                 layers -= 1
-                if layers + clips == 0 && has_fx && fx.len > 0 { reach = add_reach(reach, fx_total(list, fx)) }
+                if layers + clips == 0 { reach = add_reach(reach, fx_total(list, fx, modules)) }
             }
             .PopMatte(_) => { layers -= 1 }
-            .PopMap(m) => {
+            .PopMap(_) => {
                 layers -= 1
-                if layers == 1 && has_fx { reach = add_reach(reach, map_reach(list.nums, m)) }
+                if layers == 1 { reach = add_reach(reach, WHOLE_LAYER) }
             }
             _ => {}
         }
@@ -161,22 +161,26 @@ priv fn scope_of(list: dlist.List, i: u64, has_fx: bool) -> Extent {
 }
 
 /// Applies a run of effects to a finished layer. `bounds` is what the layer may draw on.
-@inline(never)
 @overflow(wrap)
 priv fn run_fx(mut s: Scratch, mut l: Layer, list: dlist.List, fx: dlist.Span, bounds: Area) {
     let spread = NO_REACH
     for f in run_of(list.fx, fx) {
         if !reserve_work(mut s, area_pixels(l.area) * 4, 0) { return }
-        apply_fx(mut l, mut s.fx, f, list.nums, bounds, spread)
-        spread = add_reach(spread, fx_reach(f))
+        if f is .Warp { kind, m } {
+            if s.modules & dlist.WARP != 0 {
+                apply_warp(mut l, Layer { px: [], area: NO_AREA, touched: NO_AREA }, mut s.fx, kind, list.nums, m, area_spread(bounds, spread))
+            }
+        } else if s.modules & dlist.FX != 0 {
+            apply_fx(mut l, mut s.fx, f, list.nums, bounds, spread)
+        }
+        spread = add_reach(spread, carried_by(f, s.modules))
     }
 }
 
 /// How far a run of effects carries pixels.
-@inline(never)
-priv fn fx_total(list: dlist.List, fx: dlist.Span) -> Reach {
+priv fn fx_total(list: dlist.List, fx: dlist.Span, modules: u32) -> Reach {
     let sum = NO_REACH
-    for f in run_of(list.fx, fx) { sum = add_reach(sum, fx_reach(f)) }
+    for f in run_of(list.fx, fx) { sum = add_reach(sum, carried_by(f, modules)) }
     sum
 }
 
@@ -193,7 +197,7 @@ priv fn move_pixels(
     if reserve_work(mut s, area_pixels(l.area) * 8, 0) && !area_is_empty(l.area) {
         l.touched = touched
         copy_area(mut l.px.view_of_mut(), dst, home, touched)
-        displace(mut l, map, mut s.fx, list.nums, m, bounds)
+        apply_warp(mut l, map, mut s.fx, .Map, list.nums, m, bounds)
         touched = l.touched
         copy_area(mut dst, l.px, home, touched)
     }

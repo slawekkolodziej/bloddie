@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 
 const root = new URL('../../../', import.meta.url)
 const file = process.argv[2] ?? new URL('corpus/lottiefiles/shapes/ellipse.json', root)
-const parts = ['shapes', 'fx', 'text', 'zip']
+const parts = ['shapes', 'fx', 'text', 'zip', 'warp']
 const compile = (name) => new WebAssembly.Module(readFileSync(new URL(`packages/player/dist/${name}.wasm`, root)))
 const module = compile('engine')
 assert.deepEqual(WebAssembly.Module.imports(module), [], 'the engine must not import anything')

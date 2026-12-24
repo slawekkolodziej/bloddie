@@ -10,18 +10,6 @@ priv fn mat_at(v: [f32], at: u64) -> geom.Mat {
     geom.Mat { a: v[at], b: v[at + 1], c: v[at + 2], d: v[at + 3], tx: v[at + 4], ty: v[at + 5] }
 }
 
-/// How far a displacement map moves pixels.
-@inline(never)
-@overflow(wrap)
-priv fn map_reach(nums: Vec<f32>, m: dlist.Span) -> Reach {
-    let .Some(v) = nums_at(nums, m, warp_nums(.Map)) else { return NO_REACH }
-    let to = mat_at(v, 6)
-    let x = v[15].abs()
-    let y = v[16].abs()
-    let far = ((to.a * x).abs() + (to.c * y).abs()).max((to.b * x).abs() + (to.d * y).abs())
-    Reach { whole: v[19] != 0.0, ..even_reach(if far < 10000.0 { far.ceil().to_i32() + 1 } else { 10000 }) }
-}
-
 /// Copies the layer, averaged down until `sources` pixels per result pixel become about one.
 /// Clear pixels around it stand for everything outside. Returns what the copy covers.
 @overflow(wrap)
@@ -56,8 +44,10 @@ priv fn copy_layer(l: Layer, mut b: Bitmap, sources: f32) -> Area {
 }
 
 /// Redraws all of `bounds` from the layer as it was. `map` is the layer a displacement map reads.
+@inline(never)
 @overflow(wrap)
-priv fn warp(mut l: Layer, mut s: FxScratch, kind: dlist.Warp, v: [f32], bounds: Area, map: Vec<u8>, map_view: View, map_area: Area) {
+priv fn apply_warp(mut l: Layer, map: Layer, mut s: FxScratch, kind: dlist.Warp, nums: Vec<f32>, m: dlist.Span, bounds: Area) {
+    let .Some(v) = nums_at(nums, m, warp_nums(kind)) else { return }
     if area_is_empty(l.touched) { return }
     let to = area_union(l.touched, area_intersect(bounds, l.area))
     // Averages depend on where they start, and a map's layer may be cut to what is redrawn.
@@ -83,8 +73,9 @@ priv fn warp(mut l: Layer, mut s: FxScratch, kind: dlist.Warp, v: [f32], bounds:
                     .Tile => tiled(own, p)
                     .Bulge => bulged(own, p)
                     .Map => {
-                        let on = x >= map_area.x0 && x < map_area.x1 && y >= map_area.y0 && y < map_area.y1
-                        mapped(own, p, if on { std.bytes.load_u32_le(map, offset_in(map_view, x, y)) } else { 0 })
+                        let t = map.touched
+                        let on = x >= t.x0 && x < t.x1 && y >= t.y0 && y < t.y1
+                        mapped(own, p, if on { std.bytes.load_u32_le(map.px, offset_in(view_of(map.area), x, y)) } else { 0 })
                     }
                 })
                 us[i] = texel_at((q.x - from.x0.to_f32()) * scale, level.w)
@@ -96,13 +87,6 @@ priv fn warp(mut l: Layer, mut s: FxScratch, kind: dlist.Warp, v: [f32], bounds:
         }
     }
     l.touched = to
-}
-
-/// Moves the pixels of a layer as another one, `map`, says.
-@inline(never)
-@overflow(wrap)
-priv fn displace(mut l: Layer, map: Layer, mut s: FxScratch, nums: Vec<f32>, m: dlist.Span, bounds: Area) {
-    if nums_at(nums, m, warp_nums(.Map)) is .Some(v) { warp(mut l, mut s, .Map, v, bounds, map.px, view_of(map.area), map.touched) }
 }
 
 /// 24.8 fixed point, counted from the first texel's center. Anything outside, and NaN, lands on the clear rim.
@@ -156,7 +140,7 @@ priv fn bulged(v: [f32], p: geom.Vec2) -> geom.Vec2 {
     let square = x * x + y * y
     if !(square > 0.0 && square < 1.0) { return p }
     let len = square.sqrt()
-    let k = 1.0 + ((len * v[4]).asin() * v[5] / len + square.pow(v[6]) - 2.0) * v[7]
+    let k = 1.0 + (geom.arc_sine(len * v[4]) * v[5] / len + geom.power(square, v[6]) - 2.0) * v[7]
     geom.vec2(v[0] + x * k * v[2], v[1] + y * k * v[3])
 }
 

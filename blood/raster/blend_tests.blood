@@ -1,8 +1,8 @@
 namespace raster
 
-priv const ALL_BLENDS: [dlist.Blend; 20] = [
+priv const ALL_BLENDS: [dlist.Blend; 21] = [
     .Normal, .Multiply, .Screen, .Overlay, .Darken, .Lighten, .ColorDodge, .ColorBurn, .HardLight, .SoftLight,
-    .Difference, .Exclusion, .Hue, .Saturation, .Color, .Luminosity, .Add, .HardMix, .DstOut, .Xor,
+    .Difference, .Exclusion, .Hue, .Saturation, .Color, .Luminosity, .Add, .HardMix, .DstOut, .Xor, .Unfade,
 ]
 
 /// `B(cb, cs)` of the separable modes, word for word from the specification.
@@ -84,6 +84,7 @@ priv fn ref_blend(mode: dlist.Blend, dst: u32, src: u32) -> [f64; 4] {
             .Add => (sp + dp).min(1.0)
             .DstOut => dp * (1.0 - sa)
             .Xor => sp * (1.0 - da) + dp * (1.0 - sa)
+            .Unfade => if sa > 0.0 { (dp / sa).min(1.0) } else { dp }
             .Atop => sp * da + dp * (1.0 - sa)
             _ => if k == 3 { sa + da - sa * da } else { sp * (1.0 - da) + dp * (1.0 - sa) + sa * da * m[k] }
         }

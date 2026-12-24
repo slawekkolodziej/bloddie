@@ -140,8 +140,8 @@ priv fn each_row(mut px: [u8], canvas: Area, area: Area, job: RowJob) {
 pub fn Renderer.render(mut r: Renderer, mut s: Surface, list: dlist.List, mut px: [u8], fresh: bool) -> Damage {
     let canvas = canvas_area(list.width, list.height)
     if list.width > MAX_SIDE || list.height > MAX_SIDE || px.len < area_pixels(canvas) * 4 { canvas = NO_AREA }
-    r.scratch.has_fx = r.modules & dlist.FX != 0
-    mark_ops(mut r.marks, mut r.scopes, list, r.scratch.has_fx)
+    r.scratch.modules = r.modules
+    mark_ops(mut r.marks, mut r.scopes, list, r.modules)
     let known = !fresh && s.width == list.width && s.height == list.height
     let area = if known { changed(s.marks, r.marks) } else { canvas }
     if area_is_empty(area) { return Damage { x: 0, y: 0, w: 0, h: 0 } }

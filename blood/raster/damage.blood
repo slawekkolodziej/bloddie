@@ -54,9 +54,9 @@ priv fn mix_paint(h: u64, l: dlist.List, paint: dlist.Paint) -> u64 {
 
 /// Describes every op of a list, in order.
 @overflow(wrap)
-priv fn mark_ops(mut marks: Vec<Mark>, mut scopes: Vec<Scope>, l: dlist.List, has_fx: bool) {
+priv fn mark_ops(mut marks: Vec<Mark>, mut scopes: Vec<Scope>, l: dlist.List, modules: u32) {
     let canvas = canvas_area(l.width, l.height)
-    let now = Scope { hash: if has_fx { 1 } else { 2 }, clip: canvas, reach: NO_REACH, layer: canvas, whole: NO_AREA }
+    let now = Scope { hash: modules.to_u64(), clip: canvas, reach: NO_REACH, layer: canvas, whole: NO_AREA }
     // Tables are rare, so a change in any of them counts for every effect.
     let nums: u64 = 0
     for x in l.nums { nums = mix_f(nums, x, 0.0) }
@@ -85,7 +85,7 @@ priv fn mark_ops(mut marks: Vec<Mark>, mut scopes: Vec<Scope>, l: dlist.List, ha
             }
             .Push(bounds) => {
                 scopes.push(now)
-                let reach = scope_of(l, i, has_fx).reach
+                let reach = scope_of(l, i, modules).reach
                 let layer = area_around(bounds)
                 // Any source counts for a layer that moves pixels, not just those close to the clip.
                 let clip = if reach.whole && !area_is_empty(now.clip) { layer } else { area_intersect(layer, area_sources(now.clip, reach)) }
@@ -104,11 +104,11 @@ priv fn mark_ops(mut marks: Vec<Mark>, mut scopes: Vec<Scope>, l: dlist.List, ha
                 h = mix_f(now.hash, alpha, 0.0)
                 own = layer
                 mode = blend
-                if has_fx && fx.len > 0 {
+                if fx.len > 0 {
                     // Effects read the layer's edges.
                     for f in run_of(l.fx, fx) { h = mix(h, f.hash()) }
                     h = mix_area(mix(h, nums), layer)
-                    own = area_spread(layer, fx_total(l, fx))
+                    own = area_spread(layer, fx_total(l, fx, modules))
                 }
             }
             .PopMatte(matte) => {

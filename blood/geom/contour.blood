@@ -49,7 +49,7 @@ pub fn Path.next_contour(p: Path, mut at: Cursor, mut out: Contour) -> bool {
             .Line => {
                 drawn = true
                 let to = p.pts[i]
-                if to != pos { out.segs.push(Seg { c: Cubic.line(pos, to), line: true }) }
+                add_line(mut out.segs, pos, to)
                 pos = to
             }
             .Cubic => {
@@ -60,7 +60,7 @@ pub fn Path.next_contour(p: Path, mut at: Cursor, mut out: Contour) -> bool {
             }
             .Close => {
                 out.closed = true
-                if pos != out.start { out.segs.push(Seg { c: Cubic.line(pos, out.start), line: true }) }
+                add_line(mut out.segs, pos, out.start)
                 pos = out.start
                 drawn = true
                 break
@@ -75,10 +75,15 @@ pub fn Path.next_contour(p: Path, mut at: Cursor, mut out: Contour) -> bool {
 /// Lottie writes straight edges as cubics whose controls sit on the end points.
 priv fn push_cubic(mut segs: Vec<Seg>, c: Cubic) {
     if c.p1 == c.p0 && c.p2 == c.p3 {
-        if c.p0 != c.p3 { segs.push(Seg { c: Cubic.line(c.p0, c.p3), line: true }) }
+        add_line(mut segs, c.p0, c.p3)
     } else {
         segs.push(Seg { c, line: false })
     }
+}
+
+@inline(never)
+priv fn add_line(mut segs: Vec<Seg>, a: Vec2, b: Vec2) {
+    if a != b { segs.push(Seg { c: Cubic.line(a, b), line: true }) }
 }
 
 /// Continues the current contour of `p`, which must be at `s.c.p0`.

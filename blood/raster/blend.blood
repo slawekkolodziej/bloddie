@@ -35,6 +35,7 @@ priv fn blend_px(mode: dlist.Blend, dst: u32, src: u32) -> u32 {
     let sa = all_4(std.simd.f32x4.lane(s, 3))
     let cb = std.simd.f32x4.select(da > zero, d / da, zero)
     let cs = s / sa
+    if mode is .Unfade { return pack(d / sa) }
     let mixed = match mode {
         .Multiply => cb * cs
         .Screen => cb + cs - cb * cs

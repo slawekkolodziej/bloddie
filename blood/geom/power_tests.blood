@@ -1,0 +1,12 @@
+namespace geom
+
+test "power and arc_sine follow the exact functions" {
+    for x in [1e-6f32, 0.01, 0.3, 0.7071, 1.0, 1.5, 2.0, 100.0, 1e6] {
+        for n in [-2.0f32, -0.3, 0.0, 0.2, 1.0, 2.2, 3.0] {
+            let want = std.f32.pow(x, n)
+            assert (power(x, n) - want).abs() <= want * 1e-4
+        }
+    }
+    for i in 0..101 { assert (arc_sine(i.to_f32() / 100.0) - (i.to_f32() / 100.0).asin()).abs() < 1.5e-4 }
+    assert power(0.0, 2.0) == 0.0 && power(-1.0, 2.0) == 0.0 && power(std.f32.NAN, 1.0) == 0.0
+}
