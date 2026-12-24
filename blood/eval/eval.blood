@@ -35,7 +35,6 @@ pub struct Evaluator {
 priv struct World { visit: u64, space: Space }
 
 /// One layer list being drawn at one time.
-@derive(Copy)
 priv struct Scene {
     /// Composition to device space.
     view: geom.Mat
