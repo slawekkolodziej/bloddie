@@ -81,6 +81,8 @@ pub fn command(h: u64, id: u32, cmd: u32, a: f32, b: f32) -> i32 {
     defer put_back_anim(move held)
     let anim = held.anim.view_of_mut()
     if cmd == LEAVE { anim[0].album.away = true }
+    // Other frames may come next.
+    anim[0].album.calm = 0.0
     if apply(mut anim[0].player, cmd, a, b) { 0 } else { BAD_ARGUMENT }
 }
 
