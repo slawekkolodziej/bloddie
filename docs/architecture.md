@@ -44,8 +44,9 @@ everything `<- engine`.
 ## Rules that keep it fast
 
 - **No allocation per frame** once warm. Buffers are cleared and reused.
-- **Same list, no work.** `raster` diffs each list against the previous one. Equal lists skip the
-  frame; otherwise only the union of changed op bounds is cleared, redrawn and uploaded.
+- **Same list, no work.** `raster` reduces every op to a hash of all that decides its look, and keeps
+  those of the last frame. Equal lists skip the frame; otherwise only the union of changed op bounds is
+  cleared, redrawn and uploaded.
 - **Layers are the expensive op.** `eval` emits `Push` only when opacity, blend, matte or effects
   need isolation, and uses `PushClip` for plain masks.
 - **The page pays nothing up front.** The worker and wasm load only when the first animation nears
@@ -89,7 +90,7 @@ Each saves a round trip.
 
 ## Size budget (gzip)
 
-Main-thread entry 3 KB, worker 6 KB, core 92 KB. Modules have their limits next to their names in
+Main-thread entry 3 KB, worker 6 KB, core 82 KB. Modules have their limits next to their names in
 `scripts/modules.txt`, about 5% above their size: raise one on purpose, or make two of it. Text without
 embedded glyphs loads another 2 KB (`fonts.js`) next to the worker, and files with images 1 KB
 (`images.js`). `pnpm build` prints all of them, also with brotli. `std.json` is not used in the engine: its

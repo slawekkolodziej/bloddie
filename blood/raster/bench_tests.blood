@@ -112,7 +112,7 @@ priv fn time_scene(mut b: std.perf.Bencher, kind: Scene, fresh: bool) -> u64 {
     let r = Renderer.new()
     let s = Surface.new()
     let px: Vec<u8> = []
-    px.resize_u8(area_pixels(canvas_area(lists[0])) * 4, 0)
+    px.resize_u8(area_pixels(canvas_area(lists[0].width, lists[0].height)) * 4, 0)
     let _ = r.render(mut s, lists[1], mut px.view_of_mut(), true)
     let sum: u64 = 0
     let k: u64 = 0

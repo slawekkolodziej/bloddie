@@ -4,7 +4,7 @@ import { PACKAGE } from "./paths.ts"
 import type { FileResult, Verdict } from "./verdict.ts"
 
 const FILE = join(PACKAGE, "baseline.json")
-/** A score has to get worse by more than this many points, and by a tenth, to count. */
+/** A score has to get worse by more than this, and by a tenth, to count. */
 const SLACK = 0.5
 const RANK: Verdict[] = ["pass", "unjudged", "disputed", "fail"]
 
@@ -35,7 +35,7 @@ export function compareToBaseline(results: FileResult[]): Changes {
     const [verdict, score] = before
     const step = RANK.indexOf(r.verdict) - RANK.indexOf(verdict)
     const worse = r.score > score + SLACK && r.score > score * 1.1
-    if (step > 0 || (step === 0 && worse)) changes.regressions.push(`${r.path}: ${verdict} ${score}% -> ${r.verdict} ${r.score}%${r.error ? ` (${r.error})` : ""}`)
+    if (step > 0 || (step === 0 && worse)) changes.regressions.push(`${r.path}: ${verdict} ${score} -> ${r.verdict} ${r.score}${r.error ? ` (${r.error})` : ""}`)
     else if (step < 0) changes.improvements++
   }
   return changes

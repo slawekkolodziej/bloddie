@@ -9,11 +9,20 @@ import { writeHtml } from "./html.ts"
 import { ORACLES, type Renderer, RENDERERS, renderMissing } from "./oracles.ts"
 import { ENGINE_WASM, ensureDir, OUT, ROOT } from "./paths.ts"
 import { buildScorer } from "./score.ts"
-import { printReport } from "./table.ts"
+import { printReport, printTotals } from "./table.ts"
 import { judgeAll } from "./verdict.ts"
 
 const USAGE = `usage: pnpm visual [filter] [options]
   filter              part of a path, or a feature tag such as shape:trim
+
+Which files (see docs/corpus.md); without any of these, the older folders plus the --quick files:
+  --quick             a fixed 200 of the files in real use, some of every category
+  --all               everything but the hold-out
+  --kind K            real or suite
+  --category C        website, icon, loader, ...
+  --pick P            broad or targeted
+  --holdout           the hold-out files, as totals only
+
   --oracles           compare the oracles with each other, without the engine
   --baseline          fail if a file got worse than baseline.json says
   --update-baseline   record the results in baseline.json
@@ -25,6 +34,12 @@ const USAGE = `usage: pnpm visual [filter] [options]
 const { values: options, positionals } = parseArgs({
   allowPositionals: true,
   options: {
+    quick: { type: "boolean", default: false },
+    all: { type: "boolean", default: false },
+    holdout: { type: "boolean", default: false },
+    kind: { type: "string" },
+    category: { type: "string" },
+    pick: { type: "string" },
     oracles: { type: "boolean", default: false },
     baseline: { type: "boolean", default: false },
     "update-baseline": { type: "boolean", default: false },
@@ -40,9 +55,14 @@ if (options.help) console.log(USAGE)
 else process.exitCode = await main()
 
 async function main(): Promise<number> {
-  const files = listCorpus(positionals[0])
+  const { quick, all, holdout, kind, category, pick } = options
+  if (holdout && (quick || all || positionals.length)) throw new Error("--holdout takes no filter but --kind, --category and --pick")
+  const scope = holdout ? "holdout" : quick ? "quick" : all ? "all" : "usual"
+  const { files, unreadable, absent } = listCorpus({ filter: positionals[0], scope, kind, category, pick })
+  if (absent) console.log(`${absent} listed files are not here; scripts/fetch-corpus.sh gets them`)
+  if (unreadable.length) console.log(`${unreadable.length} files are not readable${holdout ? "" : `:\n  ${unreadable.join("\n  ")}`}\n`)
   if (!files.length) {
-    console.error(`nothing in the corpus matches ${positionals[0]}`)
+    console.error("nothing in the corpus matches")
     return 2
   }
   const workers = Number(options.workers)
@@ -53,6 +73,10 @@ async function main(): Promise<number> {
   if (engine) await renderMissing(engine, files, { ...pool, timeoutMs: 20_000 })
 
   const results = await judgeAll(files, engine, workers)
+  if (holdout) {
+    printTotals(results)
+    return 0
+  }
   printReport(results, Number(options.limit))
   writeFileSync(join(ensureDir(OUT), "results.json"), JSON.stringify(results, null, 1))
   console.log(`${join(OUT, "results.json")}\n${writeHtml(results)}`)
