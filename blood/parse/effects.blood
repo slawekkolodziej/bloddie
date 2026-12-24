@@ -3,21 +3,19 @@ namespace parse
 
 priv const EFFECT: [Row; 3] = [plain(K_TY, 0.0), plain(K_EN, 1.0), opt('v', .Free)]
 
-@overflow(wrap)
 priv fn effect(mut l: Loader, v: u32) {
     let params = list(mut l, get(l, v, K_EF), .Param)
     read(mut l, v, EFFECT)
     let effect = model.Effect {
         ty: l.n[0].to_u32(), name: name(mut l, v, K_NM), match_name: name(mut l, v, K_MN), enabled: l.n[1] != 0.0, params
     }
-    l.c.effects.push(effect)
+    put(mut l.c.effects, effect)
 }
 
 /// The parameter type that refers to a layer.
 priv const LAYER_PARAM: u32 = 10
 
 /// Parameter groups are flattened into the list, in file order.
-@overflow(wrap)
 priv fn param(mut l: Loader, v: u32) {
     let nested = get(l, v, K_EF)
     if nested != 0 {
@@ -26,9 +24,9 @@ priv fn param(mut l: Loader, v: u32) {
     }
     read(mut l, v, EFFECT)
     let kind = l.n[0].to_u32()
-    if kind == LAYER_PARAM { l.layer_params.push(l.c.params.len().to_u32()) }
+    if kind == LAYER_PARAM { put(mut l.layer_params, l.c.params.len().to_u32()) }
     let param = model.Param { name: name(mut l, v, K_NM), match_name: name(mut l, v, K_MN), kind, value: l.p[2] }
-    l.c.params.push(param)
+    put(mut l.c.params, param)
 }
 
 /// Every property of a layer style becomes a parameter named after its key. The number of color
@@ -45,11 +43,11 @@ priv fn style(mut l: Loader, v: u32) {
             let value = prop(mut l, if stops != 0 { get(l, f, 'k') } else { f }, if stops != 0 { .Ramp } else { .Free })
             if stops != 0 { kind = fit_ramp(l, mut value, stops) }
             let name = key_name(mut l, k)
-            l.c.params.push(model.Param { name, match_name: 0, kind, value })
+            put(mut l.c.params, model.Param { name, match_name: 0, kind, value })
         }
         f = l.nodes[f].next
     }
-    l.c.styles.push(model.Style { ty: num(l, get(l, v, K_TY), 0.0).to_u32(), params: model.Span { at, len: l.c.params.len().to_u32() - at } })
+    put(mut l.c.styles, model.Style { ty: num(l, get(l, v, K_TY), 0.0).to_u32(), params: model.Span { at, len: l.c.params.len().to_u32() - at } })
 }
 
 /// The text of a key from its number: exact up to four letters, and those of styles have two.

@@ -24,13 +24,11 @@ priv enum Kind {
 }
 
 /// Fewer numbers than this are padded.
-@overflow(wrap)
 priv fn min_dims(kind: Kind) -> u32 {
     match kind { .Ramp => 0, .Point | .Position | .Scale => 2, .Angles | .Color | .ShapeColor => 3, _ => 1 }
 }
 
 /// More numbers than this are cut.
-@overflow(wrap)
 priv fn max_dims(kind: Kind) -> u32 {
     match kind { .Ramp => 1200, .Scalar | .Path | .Doc => 1, .Point => 2, .Position | .Scale | .Angles => 3, _ => 4 }
 }
@@ -51,8 +49,8 @@ priv fn fixed(mut l: Loader, x: f32, kind: Kind) -> model.Prop {
     model.Prop { at, dims, ..NOTHING }
 }
 
-@inline(never) @overflow(wrap)
-priv fn push_num(mut l: Loader, x: f32) { l.c.nums.push(x) }
+@inline(never)
+priv fn push_num(mut l: Loader, x: f32) { put(mut l.c.nums, x) }
 
 /// Out of line, because every use as `l.c.nums[i]` carries its own bounds check, and every write to
 /// an element of a `Vec` 70 bytes that copy a shared buffer first.
@@ -81,7 +79,7 @@ priv fn prop(mut l: Loader, v: u32, kind: Kind) -> model.Prop {
     let x = get(l, v, 'x')
     if is_text(l, x) && !p.is_absent() {
         p.expr = l.c.exprs.len().to_u32()
-        l.c.exprs.push(text(l, x))
+        put(mut l.c.exprs, text(l, x))
     }
     if sid != 0 { p.slot = id_name(mut l, sid) }
     p
@@ -157,7 +155,7 @@ priv fn keyframes(mut l: Loader, k: u32, kind: Kind) -> model.Prop {
                 if curved { still = false }
                 if to != from || curved { ease(mut l, r.v, if curved { 1 } else { p.dims }, mut key) }
             }
-            l.c.keys.push(key)
+            put(mut l.c.keys, key)
         }
         from = to
     }
@@ -187,14 +185,14 @@ priv fn read_keys(mut l: Loader, k: u32) {
             let b = num(l, get(l, v, 't'), 0.0).to_bits()
             // As an integer that sorts like the float: flip negative numbers, put positive ones above.
             let rank = if b >> 31 == 1 { ~b } else { b | 0x8000_0000 }
-            order.push(rank.to_u64() << 32 | v.to_u64())
+            put(mut order, rank.to_u64() << 32 | v.to_u64())
         }
         v = after(l, k, v)
     }
     sort_u64(mut order)
     for x in order {
         let v = x.to_u32()
-        l.keys.push(RawKey { t: num(l, get(l, v, 't'), 0.0), v })
+        put(mut l.keys, RawKey { t: num(l, get(l, v, 't'), 0.0), v })
     }
 }
 
@@ -220,7 +218,7 @@ priv fn sort_u64(mut v: Vec<u64>) {
     }
 }
 
-@inline(never) @overflow(wrap)
+@inline(never)
 priv fn swap(mut v: Vec<u64>, a: u64, b: u64) {
     let x = v[a]
     v[a] = v[b]
@@ -228,7 +226,6 @@ priv fn swap(mut v: Vec<u64>, a: u64, b: u64) {
 }
 
 /// Takes the newest value back out of its pool.
-@overflow(wrap)
 priv fn unpush(mut l: Loader, at: u32, kind: Kind) {
     let nums = at
     if kind == .Path {
@@ -288,14 +285,14 @@ priv fn ease(mut l: Loader, v: u32, dims: u32, mut key: model.Key) {
 priv fn clamp(x: f32, low: f32, high: f32) -> f32 { if x < low { low } else if x > high { high } else { x } }
 
 /// Number `d` of an easing axis. Dimensions without one of their own follow the first.
-@inline(never) @overflow(wrap)
+@inline(never)
 priv fn lane(mut l: Loader, v: u32, k: u32, d: u32, default: f32) -> f32 {
     let n = numbers(mut l, get(l, v, k), 4)
     if n == 0 { default } else { l.x[if d < n { d } else { 0 }] }
 }
 
 /// The first two numbers of a list, 0 where there is none.
-@inline(never) @overflow(wrap)
+@inline(never)
 priv fn pair(mut l: Loader, v: u32) -> (f32, f32) {
     let n = numbers(mut l, v, 2)
     (if n > 0 { l.x[0] } else { 0.0 }, if n > 1 { l.x[1] } else { 0.0 })
@@ -334,7 +331,7 @@ priv fn motion_path(mut l: Loader, v: u32, from: u32, to: u32) -> u32 {
 }
 
 /// A cubic from 0 over `a` and `b` to `d`.
-@inline(never) @overflow(wrap)
+@inline(never)
 priv fn along(a: f32, b: f32, d: f32, t: f32) -> f32 {
     let s = 1.0 - t
     3.0 * s * t * (s * a + t * b) + t * t * t * d
@@ -364,7 +361,7 @@ priv fn bezier(mut l: Loader, v: u32) -> u32 {
         o = after(l, os, o)
     }
     let len = ((l.c.nums.len() - at) / 6).to_u32()
-    l.c.beziers.push(model.Bezier { at: at.to_u32(), len, closed: flag(l, get(l, v, 'c')) })
+    put(mut l.c.beziers, model.Bezier { at: at.to_u32(), len, closed: flag(l, get(l, v, 'c')) })
     l.c.beziers.len().to_u32() - 1
 }
 

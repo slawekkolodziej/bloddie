@@ -21,13 +21,13 @@ priv fn asset(mut l: Loader, v: u32) {
     let def: u32 = 0
     if layers != 0 {
         def = l.c.comps.len().to_u32() * 2
-        l.c.comps.push(model.CompRef { layers: model.Span { at: layers, len: 0 } })
+        put(mut l.c.comps, model.CompRef { layers: model.Span { at: layers, len: 0 } })
     } else {
         // An image can come from a slot instead. Sounds have no size and are not images.
         def = image(mut l, v, slot_value(mut l, get(l, v, K_SID)))
         if def == 0 { def = image(mut l, v, v) }
     }
-    while l.defs.len() <= id { l.defs.push(0) }
+    while l.defs.len() <= id { put(mut l.defs, 0) }
     // The first asset with an id wins, as in lottie-web.
     if l.defs[id] == 0 { l.defs[id] = def }
 }
@@ -43,7 +43,7 @@ priv fn image(mut l: Loader, asset: u32, v: u32) -> u32 {
     let image = model.Image {
         name: name(mut l, asset, K_ID), width: num(l, get(l, v, 'w'), 0.0), height: num(l, get(l, v, 'h'), 0.0), src: intern(mut l, to_text(src))
     }
-    l.c.images.push(image)
+    put(mut l.c.images, image)
     l.c.images.len().to_u32() * 2 - 1
 }
 
@@ -58,7 +58,7 @@ priv enum State { New, Open, Done }
 @cold @overflow(wrap)
 priv fn check_graph(mut l: Loader) {
     let seen: Vec<Visit> = []
-    for _ in l.c.comps { seen.push(Visit { state: .New, height: 0, layers: 0, has_text: false }) }
+    for _ in l.c.comps { put(mut seen, Visit { state: .New, height: 0, layers: 0, has_text: false }) }
     for i in 0..l.c.comps.len().to_u32() { if seen[i].state == .New { visit(mut l, mut seen, i, 0) } }
     // A glyph drawn from a composition with text in it could contain itself.
     for i in 0..l.c.glyphs.len() {

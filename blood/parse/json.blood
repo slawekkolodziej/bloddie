@@ -20,7 +20,7 @@ priv const ROOT: u32 = 1
 
 /// A key as a number. Up to four ASCII letters are told apart exactly, so one-letter keys can be
 /// written as character literals.
-@overflow(wrap)
+@inline(never) @overflow(wrap)
 priv fn key(name: [u8]) -> u32 {
     let k: u32 = 0
     for c in name { k = k * 131 + c.to_u32() }
@@ -28,11 +28,18 @@ priv fn key(name: [u8]) -> u32 {
 }
 
 /// The nodes of the object that `src` starts with. Whatever follows that object is ignored.
-@overflow(wrap)
+@cold @overflow(wrap)
 priv fn parse_tree(src: [u8]) -> Vec<Node> fails { Error } {
     if src.len() > MAX_JSON { fail .Limits }
     let nodes: Vec<Node> = Vec.with_capacity(src.len() / 8 + 2)
-    nodes.push(Node { key: 0, at: 0, next: 0, child: 0 })
+    put(mut nodes, Node { key: 0, at: 0, next: 0, child: 0 })
+    add_nodes(mut nodes, src)?
+    nodes
+}
+
+/// The work of `parse_tree`. A function that owns `nodes` would free it separately at every `fail`.
+@inline(never) @overflow(wrap)
+priv fn add_nodes(mut nodes: Vec<Node>, src: [u8]) fails { Error } {
     // The open containers, and the last value seen in each.
     let open: [u32; 129] = [0; 129]
     let last: [u32; 129] = [0; 129]
@@ -55,7 +62,7 @@ priv fn parse_tree(src: [u8]) -> Vec<Node> fails { Error } {
             i += 1
             if depth == 0 {
                 nodes[0].at = i
-                return nodes
+                return
             }
             k = 0
             continue
@@ -84,7 +91,7 @@ priv fn parse_tree(src: [u8]) -> Vec<Node> fails { Error } {
 
         let id = nodes.len().to_u32()
         if nodes.len() == MAX_NODES || depth == MAX_DEPTH { fail .Limits }
-        nodes.push(Node { key: k, at, next: 0, child: 0 })
+        put(mut nodes, Node { key: k, at, next: 0, child: 0 })
         k = 0
         if last[depth] > 0 { nodes[last[depth]].next = id } else if depth > 0 { nodes[open[depth]].child = id }
         last[depth] = id
@@ -97,25 +104,21 @@ priv fn parse_tree(src: [u8]) -> Vec<Node> fails { Error } {
 }
 
 /// The byte at `i`, or 0 past the end.
-@overflow(wrap)
+@inline(never)
 priv fn byte(src: [u8], i: u32) -> u8 { if i.to_u64() < src.len() { src[i] } else { 0 } }
 
 /// Quotes and brackets end one too, which keeps broken input in step.
-@overflow(wrap)
 priv fn ends_scalar(c: u8) -> bool { c <= ' ' || c == ',' || c == '"' || (c | 0x20) == 0x7B || (c | 0x20) == 0x7D }
 
 /// The first byte of a value, which tells its type; 0 when it is missing.
-@inline(never) @overflow(wrap)
+@inline(never)
 priv fn first(l: Loader, v: u32) -> u8 { if v == 0 { 0 } else { byte(l.src, l.nodes[v].at) } }
-@overflow(wrap)
 priv fn is_object(l: Loader, v: u32) -> bool { first(l, v) == '{' }
-@overflow(wrap)
 priv fn is_array(l: Loader, v: u32) -> bool { first(l, v) == '[' }
-@overflow(wrap)
 priv fn is_text(l: Loader, v: u32) -> bool { first(l, v) == '"' }
 
 /// The last member with this key, as `JSON.parse` would keep, or 0.
-@inline(never) @overflow(wrap)
+@inline(never)
 priv fn get(l: Loader, v: u32, k: u32) -> u32 {
     let found: u32 = 0
     let i = l.nodes[v].child
@@ -128,11 +131,11 @@ priv fn get(l: Loader, v: u32, k: u32) -> u32 {
 }
 
 /// The first value to visit in a list. A single value counts as a list of one: see `after`.
-@inline(never) @overflow(wrap)
+@inline(never)
 priv fn items(l: Loader, v: u32) -> u32 { if is_array(l, v) { l.nodes[v].child } else { v } }
 
 /// The one after `item` in list `v`, or 0.
-@inline(never) @overflow(wrap)
+@inline(never)
 priv fn after(l: Loader, v: u32, item: u32) -> u32 { if item == v { 0 } else { l.nodes[item].next } }
 
 /// A number, wherever it hides: `5`, `"5"`, `[5]`, `true`.
@@ -149,7 +152,6 @@ priv fn num(l: Loader, v: u32, default: f32) -> f32 {
     if c == 't' { 1.0 } else if c == 'f' { 0.0 } else { default }
 }
 
-@overflow(wrap)
 priv fn flag(l: Loader, v: u32) -> bool { num(l, v, 0.0) != 0.0 }
 
 /// Reads up to `max` numbers into `l.x` and answers how many there were.
@@ -177,14 +179,15 @@ priv fn raw_at(src: [u8], start: u32) -> [u8] {
     } else { while !ends_scalar(byte(src, end)) { end += 1 } }
     src[at..end]
 }
-@overflow(wrap)
+@inline(never)
 priv fn raw(l: Loader, v: u32) -> [u8] { if v == 0 { b"" } else { raw_at(l.src, l.nodes[v].at) } }
 
 /// A short string as a number, like `key`.
-@inline(never) @overflow(wrap)
+@inline(never)
 priv fn word(l: Loader, v: u32) -> u32 { if is_text(l, v) { key(raw(l, v)) } else { 0 } }
 
 /// The unescaped string, "" for anything else. Lone surrogates become U+FFFD.
+@inline(never)
 priv fn text(l: Loader, v: u32) -> str { if is_text(l, v) { unescape(raw(l, v)) } else { "" } }
 
 @inline(never)
@@ -215,7 +218,7 @@ priv fn push_unescaped(mut out: Vec<u8>, s: [u8]) {
                 continue
             }
         }
-        out.push(c.to_u8())
+        put(mut out, c.to_u8())
     }
 }
 
@@ -246,7 +249,7 @@ priv fn push_code(mut out: Vec<u8>, code: u32) {
     let more: u32 = if c < 0x80 { 0 } else if c < 0x800 { 1 } else if c < 0x10000 { 2 } else { 3 }
     let mark: u32 = match more { 0 => 0, 1 => 0xC0, 2 => 0xE0, _ => 0xF0 }
     loop {
-        out.push((mark | c >> more * 6 & if mark == 0x80 { 63 } else { 0x7F }).to_u8())
+        put(mut out, (mark | c >> more * 6 & if mark == 0x80 { 63 } else { 0x7F }).to_u8())
         if more == 0 { return }
         more -= 1
         mark = 0x80
@@ -267,12 +270,19 @@ priv fn to_text(s: [u8]) -> str {
     try { std.text.from_utf8_slice(s)? } catch {
         std.Malformed { .. } => {
             let ascii: Vec<u8> = []
-            for c in s { ascii.push(if c < 0x80 { c } else { '?' }) }
+            for c in s { put(mut ascii, if c < 0x80 { c } else { '?' }) }
             std.text.from_utf8_slice(ascii) ?? ""
         }
     }
 }
 
-/// `push_bytes` is a kilobyte of copying loops wherever it is used.
+/// `push_bytes` and `to_vec` bring in a kilobyte of copying loops.
 @inline(never) @overflow(wrap)
-priv fn append(mut out: Vec<u8>, s: [u8]) { out.push_bytes(s) }
+priv fn append(mut out: Vec<u8>, s: [u8]) { for c in s { put(mut out, c) } }
+
+@inline(never)
+priv fn copy(s: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    append(mut out, s)
+    out
+}

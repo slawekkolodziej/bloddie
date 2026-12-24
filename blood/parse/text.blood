@@ -23,7 +23,7 @@ priv const SELECTOR: [Row; 11] = [
     plain('b', 1.0), plain(K_SH, 1.0), plain('r', 1.0), plain(K_RN, 0.0)
 ]
 
-@cold @overflow(wrap)
+@cold
 priv fn listed_font(mut l: Loader, v: u32) {
     if l.c.fonts.len() == MAX_FONTS { return }
     let font = model.Font {
@@ -31,7 +31,7 @@ priv fn listed_font(mut l: Loader, v: u32) {
         ascent: num(l, get(l, v, K_ASCENT), 75.0)
         weight: font_weight(raw(l, get(l, v, K_FSTYLE)), num(l, get(l, v, K_FWEIGHT), 0.0).to_u32())
     }
-    l.c.fonts.push(font)
+    put(mut l.c.fonts, font)
 }
 
 /// CSS weight from a style name like "Semi Bold Italic", else what the file says, else 400. Looks
@@ -55,7 +55,7 @@ priv fn font_weight(style: [u8], given: u32) -> u32 {
 }
 
 /// Four letters as `font_weight` collects them.
-@overflow(wrap)
+@inline(never) @overflow(wrap)
 priv fn ending(s: [u8]) -> u32 { s[0].to_u32() << 24 | s[1].to_u32() << 16 | s[2].to_u32() << 8 | s[3].to_u32() }
 
 /// The font a document names. One that is missing from the list is added by family name, so the
@@ -73,7 +73,7 @@ priv fn font(mut l: Loader, name: u32) -> u32 {
     let weight = font_weight(tail, 0)
     let family = intern(mut l, to_text(b.view_of()[0..dash]))
     let style = intern(mut l, to_text(tail))
-    l.c.fonts.push(model.Font { name, family, style, src: 0, ascent: 75.0, weight })
+    put(mut l.c.fonts, model.Font { name, family, style, src: 0, ascent: 75.0, weight })
     l.c.fonts.len().to_u32() - 1
 }
 
@@ -106,7 +106,7 @@ priv fn document(mut l: Loader, v: u32) -> u32 {
         has_box: is_array(l, box_size)
         box_x, box_y, box_w, box_h
     }
-    l.c.docs.push(doc)
+    put(mut l.c.docs, doc)
     l.c.docs.len().to_u32() - 1
 }
 
@@ -131,7 +131,7 @@ priv fn text_layer(mut l: Loader, v: u32, masks: u32) -> u32 {
     let alignment = l.p[1]
     read(mut l, get(l, v, 'p'), ON_PATH)
     let mask = l.n[0]
-    l.c.texts.push(model.TextLayer {
+    put(mut l.c.texts, model.TextLayer {
         doc, animators, grouping, alignment
         path_mask: if mask >= 0.0 && mask.to_u32() < masks { mask.to_u32() } else { model.NONE }
         path_first_margin: l.p[1], path_last_margin: l.p[2]
@@ -151,16 +151,16 @@ priv fn animator(mut l: Loader, v: u32) {
     let a = get(l, v, 'a')
     let transform = transform(mut l, a)
     read(mut l, a, ANIMATOR)
-    l.c.animators.push(model.Animator {
+    put(mut l.c.animators, model.Animator {
         selector: first, transform, fill: l.p[0], fill_opacity: l.p[1], fill_hue: l.p[2], fill_sat: l.p[3], fill_bright: l.p[4]
         stroke: l.p[5], stroke_opacity: l.p[6], stroke_width: l.p[7], tracking: l.p[8], line_spacing: l.p[9], blur: l.p[10], more_selectors: more
     })
 }
 
-@cold @overflow(wrap)
+@cold
 priv fn selector(mut l: Loader, v: u32) {
     read(mut l, v, SELECTOR)
-    l.c.selectors.push(model.Selector {
+    put(mut l.c.selectors, model.Selector {
         start: l.p[0], end: l.p[1], offset: l.p[2], amount: l.p[3], ease_high: l.p[4], ease_low: l.p[5], smooth: l.p[6]
         based_on: l.n[7].to_u32(), shape: l.n[8].to_u32(), index_units: l.n[9] == 2.0, randomize: l.n[10] != 0.0
     })
@@ -182,7 +182,7 @@ priv fn first_char(s: str) -> u32 {
 }
 
 /// An embedded glyph. Precomp glyphs refer to assets, so those are known by now.
-@cold @overflow(wrap)
+@cold
 priv fn glyph(mut l: Loader, v: u32) {
     let data = get(l, v, K_DATA)
     let id = id_name(mut l, get(l, data, K_REF_ID)).to_u64()
@@ -199,5 +199,5 @@ priv fn glyph(mut l: Loader, v: u32) {
         comp: if def != 0 && def & 1 == 0 { def / 2 } else { model.NONE }
         transform: if placed == 0 { 0 } else { transform(mut l, placed) }
     }
-    l.c.glyphs.push(glyph)
+    put(mut l.c.glyphs, glyph)
 }

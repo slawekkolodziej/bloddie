@@ -29,14 +29,16 @@ priv fn choose(src: [u8], start: u32, id: str, mut ids: Vec<str>, mut active: u3
     // The JSON files in `a/` (version 2) or `animations/` (version 1). Other folders hold themes and
     // state machines, unless this is a plain zip without either; then every JSON file counts.
     let filed = false
+    let manifest: Option<Entry> = .None
     let e = entry(src, start)
     while e.header != model.NONE {
         let path = path_of(src, e)
-        // A damaged manifest is as good as none: the files are still there.
-        if equal(path, "manifest.json") { initial = (try initial_id(src, e)).ok() ?? "" }
+        if equal(path, "manifest.json") { manifest = .Some(e) }
         filed = filed || in_folder(path)
         e = entry(src, e.next)
     }
+    // A damaged manifest is as good as none: the files are still there.
+    if manifest is .Some(m) { initial = (try initial_id(src, m)).ok() ?? "" }
     let pick = e
     e = entry(src, start)
     while e.header != model.NONE {
@@ -44,11 +46,11 @@ priv fn choose(src: [u8], start: u32, id: str, mut ids: Vec<str>, mut active: u3
         if ends(path, ".json") && !equal(path, "manifest.json") && in_folder(path) == filed && !starts(path, "__MACOSX/") {
             let name = to_text(stem(path, 5))
             // The one asked for beats the initial one, which beats the first.
-            if pick.header == model.NONE || name == id || name == initial && ids[active] != id {
+            if pick.header == model.NONE || equal(name, id) || equal(name, initial) && !equal(ids[active], id) {
                 pick = e
                 active = ids.len().to_u32()
             }
-            ids.push(move name)
+            put(mut ids, move name)
         }
         e = entry(src, e.next)
     }
@@ -60,7 +62,7 @@ priv fn in_folder(path: [u8]) -> bool { starts(path, "a/") || starts(path, "anim
 
 /// The animation to start with: version 2 names it in `initial.animation`, version 1 in
 /// `activeAnimationId`, and without either it is the first one listed.
-@cold @overflow(wrap)
+@cold
 priv fn initial_id(src: [u8], manifest: Entry) -> str fails { Error } {
     let json = unpack(src, manifest, MAX_JSON)?
     let l = new_loader(json)?
@@ -106,19 +108,22 @@ priv fn add_asset(
 ) {
     if starts(file, "data:") { return }
     let e = entry(src, start)
+    let n: u32 = 0
     while !matches(path_of(src, e), base_name(file), family) {
-        if e.header == model.NONE { return }
+        n += 1
+        if e.header == model.NONE || n == MAX_ENTRIES { return }
         e = entry(src, e.next)
     }
-    if (try unpack(src, e, room)).ok() is .Some(data) {
-        room -= data.len()
-        out.push(Asset { kind, index, path: to_text(path_of(src, e)), data })
-    }
+    let size = e.size.to_u64()
+    if size > room { return }
+    // Damaged files count as well, or many images could each ask for the same one.
+    room -= size
+    if (try unpack(src, e, size)).ok() is .Some(data) { put(mut out, Asset { kind, index, path: to_text(path_of(src, e)), data }) }
 }
 
 /// Goes by the file name alone, because folders differ between versions and exporters. A font can
 /// also be named after its `family`.
-@cold @overflow(wrap)
+@cold
 priv fn matches(path: [u8], file: [u8], family: [u8]) -> bool {
     file.len() > 0 && equal(base_name(path), file) || (ends(path, ".ttf") || ends(path, ".otf")) && equal(stem(path, 4), family)
 }
