@@ -98,7 +98,8 @@ that is not the player itself: its time is for a different animation. Every mean
 players draw right.
 
 The machine is rarely idle, and other work only ever adds time. So players take turns, every figure is the best
-of three rounds (seven for page loads), and the report says how high the load was.
+of three rounds (seven for page loads), and the report says how high the load was and
+where the best two rounds disagree.
 
 Nothing can hang it: a player gets 30 s per file and round, then the browser is killed and a new one started, and
 the cell says `failed`. After `--minutes` (60) the remaining files are left out, which the report says too. Results

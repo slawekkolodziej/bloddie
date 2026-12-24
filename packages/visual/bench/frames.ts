@@ -14,6 +14,8 @@ export interface FrameCost {
   cpu: number
   /** The same for the GPU. */
   gpu: number
+  /** `cpu` of every round, best first. If the first two are far apart, something disturbed them, and the best may still be too high. */
+  rounds?: number[]
   /** Clearly wrong pixels in a middle frame against the closest oracle of another make, in percent. */
   wrong?: number
   /** For a player with a worker: how often it woke up and how often it showed something new, per frame asked for. */
@@ -34,7 +36,7 @@ const WARM = 0.9
 /** For one player and file, page load included. */
 const LIMIT_MS = 30_000
 
-type Measured = Busy & { script: number; woken?: number; shown?: number }
+type Measured = Busy & { script: number; rounds?: number[]; woken?: number; shown?: number }
 
 /** Players take turns, so that a busy minute hits all of them and not one. */
 export async function frameCosts(browsers: Browsers, origin: string, file: CorpusFile, size: Size, names: string[]): Promise<Record<string, FrameCost>> {
@@ -48,7 +50,7 @@ export async function frameCosts(browsers: Browsers, origin: string, file: Corpu
       try {
         const m = await browsers.limited(LIMIT_MS, (b) => measure(b, browsers.mode, origin, file, size, name, round === 0 ? middle : undefined))
         const known = best.get(name) ?? m
-        best.set(name, { script: Math.min(known.script, m.script), cpu: Math.min(known.cpu, m.cpu), gpu: Math.min(known.gpu, m.gpu), woken: m.woken, shown: m.shown })
+        best.set(name, { rounds: [...(known.rounds ?? []), m.cpu], script: Math.min(known.script, m.script), cpu: Math.min(known.cpu, m.cpu), gpu: Math.min(known.gpu, m.gpu), woken: m.woken, shown: m.shown })
       } catch (e) {
         errors.set(name, (e as Error).message.split("\n")[0])
       }
@@ -60,7 +62,7 @@ export async function frameCosts(browsers: Browsers, origin: string, file: Corpu
     names.map((name): [string, FrameCost] => {
       const m = best.get(name)
       if (!m || errors.has(name)) return [name, { script: NaN, cpu: NaN, gpu: NaN, error: errors.get(name) ?? "not measured" }]
-      return [name, { script: m.script, cpu: Math.max(0, m.cpu - idle.cpu), gpu: Math.max(0, m.gpu - idle.gpu), wrong: wrong[name], woken: m.woken, shown: m.shown }]
+      return [name, { script: m.script, cpu: Math.max(0, m.cpu - idle.cpu), gpu: Math.max(0, m.gpu - idle.gpu), rounds: m.rounds?.map((cpu) => cpu - idle.cpu).sort((a, b) => a - b), wrong: wrong[name], woken: m.woken, shown: m.shown }]
     }),
   )
 }
