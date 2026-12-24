@@ -6,6 +6,15 @@ pub fn bench_static_strokes(mut b: std.perf.Bencher) -> u64 { play(mut b, turnin
 /// The same with a trim path running along each star.
 pub fn bench_animated_trims(mut b: std.perf.Bencher) -> u64 { play(mut b, turning(true)) }
 
+/// 128 embedded letters in a box, first still, then under two animators.
+pub fn bench_plain_text(mut b: std.perf.Bencher) -> u64 {
+    let c = mk_moving(true)
+    c.texts[0].animators = NO_SPAN
+    play(mut b, c)
+}
+
+pub fn bench_animated_text(mut b: std.perf.Bencher) -> u64 { play(mut b, mk_moving(true)) }
+
 // `blood bench` grants no file access, so real files are timed by a test:
 // blood test -k "heavy corpus" --release --show-output
 test "timing heavy corpus files" {

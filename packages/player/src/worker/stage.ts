@@ -98,7 +98,7 @@ export class Stage {
     let surface = this.#surfaces.get(key)
     if (!surface) this.#surfaces.set(key, (surface = { canvas, context: undefined }))
     options.loop ??= false
-    const animation = new Animation(id, key, surface, source, options)
+    const animation = new Animation(id, key, surface, source, options, () => this.#wake())
     this.#animations.set(id, animation)
     const bytes = animation.bytes()
     bytes.catch(() => {})

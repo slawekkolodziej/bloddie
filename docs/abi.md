@@ -20,6 +20,8 @@ Every function answers a negative `i32` on failure: `-1` bad handle or id, `-2` 
 | `bl_command(h, id, cmd: u32, a: f32, b: f32) -> i32` | See below. |
 | `bl_tick(h, id, now_ms: f64, mut out: [f32]) -> i32` | Advances the clock. Answers event bits: 1 needs a render, 2 looped, 4 completed, 8 still playing. `out` = `frame, loops done`. |
 | `bl_render(h, id, fresh: u32, mut px: [u8], mut rect: [i32]) -> i32` | Draws the current frame as straight RGBA8 into `px` (`w * h * 4`), which must hold the previous frame unless `fresh`. Answers 1 if anything changed, with `rect = x, y, w, h`; else 0. |
+| `bl_glyph_want(h, id, index: u32, mut out: [u8], mut nums: [f32]) -> i32` | Request `index` for text the last render lacked: byte length of its UTF-8, copied if it fits, with `nums = slot, font, font size, line width` in pixels of the picture. `-5` past the last one. |
+| `bl_glyph(h, id, slot: u32, w: u32, height: u32, pixels: [u8], nums: [f32]) -> i32` | Answers a request; `nums = advance, left, top`. Answers 1, or 0 if nobody waits for it any more. See below. |
 | `bl_slot(h, id, name: [u8], json: [u8]) -> i32` | Overrides a slot with a Lottie property value (`{"k": ...}`). Empty `json` resets it. |
 
 Commands: 0 pause, 1 play, 2 stop, 3 seek to frame `a`, 4 speed `a` (negative is reverse), 5 loop
@@ -39,6 +41,24 @@ count `a` (0 forever), 6 segment `a..b` (equal values reset), 7 bounce `a != 0`,
 
 The clock belongs to the caller: a paused or off-screen animation is simply not ticked, and the gap
 is not counted when ticking resumes after `play`, or after a jump of more than 250 ms.
+
+## Text without embedded glyphs
+
+The engine lays text out and draws it, but only the browser can read fonts. So `bl_render` leaves out
+text whose glyphs are not in the file and lists what it needs: single characters or, where nothing
+moves inside them, whole words. Supply all of the list, then render again before showing the frame;
+that render can ask for more once everything is measured.
+
+- `font` is an index for `bl_string` kinds 2, 4 and 5. A line width above 0 asks for the outline
+  alone, stroked that wide with miter joins (limit 4); 0 asks for a filled glyph.
+- `pixels` is one byte of coverage each (`w * height`), or straight RGBA8 (`w * height * 4`) for glyphs
+  with colors of their own, such as emoji. Those are drawn as they are and never stroked.
+- `advance` is how far the text moves the pen. `left` and `top` go from the origin on the baseline to
+  the corner of the picture, so `top` is usually negative.
+- An empty picture (`w = height = 0`) is an answer: spaces need their advance, and a request without an
+  answer comes back with every render.
+- Sizes are about twice the size on the canvas and are reused while text grows or shrinks, so an
+  animated scale asks a few times, not every frame.
 
 ## Traps
 

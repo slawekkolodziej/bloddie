@@ -178,6 +178,8 @@ export function fakeEngine(): Exports {
       new Int32Array(memory.buffer, rect, 4).set([0, 0, a.width, a.height])
       return 1
     },
+    bl_glyph_want: () => -5,
+    bl_glyph: () => 0,
     bl_slot: (_, id, _name, _nameLen, _json, len) => (!get(id) ? -1 : len > 8 ? -5 : 0),
   }
 }
