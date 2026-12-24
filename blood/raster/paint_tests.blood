@@ -4,7 +4,7 @@ priv fn stop(at: f32, color: dlist.Color) -> dlist.Stop { dlist.Stop { at, color
 
 priv fn ramp_of(stops: [dlist.Stop], alpha: f32) -> [u32; 1024] {
     let r: [u32; 1024] = [0u32; 1024]
-    build_ramp(mut r, stops, alpha)
+    build_ramp(mut r, 1024, stops, alpha)
     r
 }
 

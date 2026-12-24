@@ -116,16 +116,27 @@ priv fn blend_row(mode: dlist.Blend, mut dst: [u8], src: [u8]) {
     }
 }
 
+/// Whether the eight pixels at `i` are all clear. Tests on four lanes are one instruction, on eight half a
+/// dozen.
+@inline(always)
+priv fn clear_8(px: [u8], i: u64) -> bool {
+    ((std.simd.u32x4.load(px, i) | std.simd.u32x4.load(px, i + 16)) == std.simd.u32x4.splat(0u32)).all()
+}
+
+/// Whether the eight pixels at `i` are all opaque.
+@inline(always)
+priv fn solid_8(px: [u8], i: u64) -> bool {
+    ((std.simd.u32x4.load(px, i) & std.simd.u32x4.load(px, i + 16)) >= std.simd.u32x4.splat(0xFF00_0000u32)).all()
+}
+
 @overflow(wrap)
 priv fn over_row(mut dst: [u8], src: [u8]) {
-    let zero = std.simd.u32x8.splat(0u32)
-    let full = std.simd.u32x8.splat(255u32)
     let i: u64 = 0
     while i + 32 <= dst.len {
-        let s = std.simd.u32x8.load(src, i)
         // Layers are mostly empty or solid.
-        if (s != zero).any() {
-            if !((s >> 24u32) == full).all() {
+        if !clear_8(src, i) {
+            let s = std.simd.u32x8.load(src, i)
+            if !solid_8(src, i) {
                 s = as_words(as_halves(s) + mul_halves(as_halves(std.simd.u32x8.load(dst, i)), alpha_halves(s) ^ std.simd.u16x16.splat(255u16)))
             }
             std.simd.u32x8.store(s, mut dst, i)
@@ -265,11 +276,10 @@ priv fn unpremultiply_row(mut px: [u8]) {
     // Flat translucent areas repeat, and the division costs more than the comparison.
     let last = zero
     let answer = zero
-    let opaque = std.simd.u32x8.splat(0xFF00_0000u32)
     let i: u64 = 0
     while i + 32 <= px.len {
-        let v = std.simd.u32x8.load(px, i)
-        if !((v >= opaque) | (v == zero)).all() {
+        if !clear_8(px, i) && !solid_8(px, i) {
+            let v = std.simd.u32x8.load(px, i)
             if (v != last).any() {
                 last = v
                 answer = unpremultiply_8(v)

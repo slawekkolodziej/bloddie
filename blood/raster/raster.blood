@@ -150,11 +150,11 @@ pub fn Renderer.render(mut r: Renderer, mut s: Surface, list: dlist.List, mut px
     s.height = list.height
 
     r.scratch.scan.work = 0
-    let touched = area
+    let touched = NO_AREA
     let base = background(list, area)
     let clip = Clip { layer: NO_AREA, ..plain_clip(area) }
     if base == NO_OP { each_row(mut px, canvas, area, .Clear) }
     let _ = replay(mut r.scratch, list, s.images, if base == NO_OP { 0 } else { base }, clip, mut px, canvas, mut touched)
-    if base == NO_OP { each_row(mut px, canvas, area, .Finish) }
+    if base == NO_OP { each_row(mut px, canvas, touched, .Finish) }
     Damage { x: area.x0.to_u32(), y: area.y0.to_u32(), w: area_width(area).to_u32(), h: area_height(area).to_u32() }
 }

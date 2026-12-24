@@ -108,27 +108,43 @@ priv fn bitmap_row(mut out: [u8], b: Bitmap, level: u64, inv: geom.Mat, x: i32, 
 @overflow(wrap)
 priv fn twin(v: simd<u32, 8>) -> simd<u16, 16> { as_halves(v | (v << 16u32)) }
 
+/// The texel at `at` and the one after it, or itself once more at the end of a row.
+@inline(always)
+@overflow(wrap)
+priv fn two_texels(texels: [u8], at: u64, more: bool) -> u64 {
+    if more { std.bytes.load_u64_le(texels, at) } else { std.bytes.load_u32_le(texels, at).to_u64() * 0x1_0000_0001 }
+}
+
+/// The first and the second pixels of eight pairs.
+@inline(always)
+priv fn unzip(pairs: [u8; 64]) -> (simd<u16, 16>, simd<u16, 16>) {
+    let p = std.simd.u32x8.to_array(std.simd.u32x8.load(pairs, 0))
+    let q = std.simd.u32x8.to_array(std.simd.u32x8.load(pairs, 32))
+    (
+        as_halves(std.simd.u32x8.from_array([p[0], p[2], p[4], p[6], q[0], q[2], q[4], q[6]])),
+        as_halves(std.simd.u32x8.from_array([p[1], p[3], p[5], p[7], q[1], q[3], q[5], q[7]])),
+    )
+}
+
 @inline(always)
 @overflow(wrap)
 priv fn sample_8(texels: [u8], l: Level, u: simd<u32, 8>, v: simd<u32, 8>) -> simd<u32, 8> {
     let us = std.simd.u32x8.to_array(u >> 8u32)
     let vs = std.simd.u32x8.to_array(v >> 8u32)
-    let tl: [u32; 8] = [0, 0, 0, 0, 0, 0, 0, 0]
-    let tr: [u32; 8] = [0, 0, 0, 0, 0, 0, 0, 0]
-    let bl: [u32; 8] = [0, 0, 0, 0, 0, 0, 0, 0]
-    let br: [u32; 8] = [0, 0, 0, 0, 0, 0, 0, 0]
+    // Left and right neighbours, side by side.
+    let top: [u8; 64] = [0u8; 64]
+    let under: [u8; 64] = [0u8; 64]
     let stride = l.w * 4
     for i in 0u64..8 {
         let cu = us[i].to_u64()
         let cv = vs[i].to_u64()
-        let right: u64 = if cu + 1 < l.w { 4 } else { 0 }
-        let down: u64 = if cv + 1 < l.h { stride } else { 0 }
         let at = cv * stride + cu * 4
-        tl[i] = std.bytes.load_u32_le(texels, at)
-        tr[i] = std.bytes.load_u32_le(texels, at + right)
-        bl[i] = std.bytes.load_u32_le(texels, at + down)
-        br[i] = std.bytes.load_u32_le(texels, at + down + right)
+        let down: u64 = if cv + 1 < l.h { stride } else { 0 }
+        std.bytes.store_u64_le_slice(mut top, i * 8, two_texels(texels, at, cu + 1 < l.w))
+        std.bytes.store_u64_le_slice(mut under, i * 8, two_texels(texels, at + down, cu + 1 < l.w))
     }
+    let (a, b) = unzip(top)
+    let (c, d) = unzip(under)
     let low = std.simd.u32x8.splat(255u32)
     let fu = twin(u & low)
     let fv = twin(v & low)
@@ -137,10 +153,6 @@ priv fn sample_8(texels: [u8], l: Level, u: simd<u32, 8>, v: simd<u32, 8>) -> si
     let w10 = fu - w11
     let w01 = fv - w11
     let w00 = std.simd.u16x16.splat(256u16) - fu - w01
-    let a = as_halves(std.simd.u32x8.from_array(tl))
-    let b = as_halves(std.simd.u32x8.from_array(tr))
-    let c = as_halves(std.simd.u32x8.from_array(bl))
-    let d = as_halves(std.simd.u32x8.from_array(br))
     let m = std.simd.u16x16.splat(255u16)
     let half = std.simd.u16x16.splat(128u16)
     let lo = (a & m) * w00 + (b & m) * w10 + (c & m) * w01 + (d & m) * w11 + half
