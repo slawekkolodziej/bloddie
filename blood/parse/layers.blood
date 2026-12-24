@@ -96,12 +96,11 @@ priv fn chain(layers: [model.Layer], base: u32, i: u64, mattes: bool) -> u32 {
     n
 }
 
-@overflow(wrap)
 priv fn layer(mut l: Loader, v: u32) {
     read(mut l, v, LAYER)
     let n = l.n
     let masks = list(mut l, if n[12] == 0.0 { 0 } else { get(l, v, K_MASKS) }, .Mask)
-    if n[10] != ABSENT { l.inds.push(ind_key(n[10]) | l.c.layers.len()) }
+    if n[10] != ABSENT { put(mut l.inds, ind_key(n[10]) | l.c.layers.len()) }
     let ks = get(l, v, K_KS)
     let layer = model.Layer {
         kind: layer_kind(mut l, v, masks.len)
@@ -124,11 +123,10 @@ priv fn layer(mut l: Loader, v: u32) {
         effects: list(mut l, get(l, v, K_EF), .Effect)
         styles: list(mut l, get(l, v, K_SY), .Style)
     }
-    l.c.layers.push(layer)
+    put(mut l.c.layers, layer)
 }
 
 /// `masks` is the number of masks on the layer.
-@overflow(wrap)
 priv fn layer_kind(mut l: Loader, v: u32, masks: u32) -> model.LayerKind {
     read(mut l, v, CONTENT)
     let ty = l.n[6]
@@ -169,11 +167,10 @@ priv fn hex_color(b: [u8]) -> u32 {
     if n == 3 { ((v & 0xF00) << 8 | (v & 0xF0) << 4 | v & 15) * 0x11 } else { 0 }
 }
 
-@overflow(wrap)
 priv fn mask(mut l: Loader, v: u32) {
     let path = path_prop(mut l, get(l, v, K_PT), get(l, v, K_CL))
     read(mut l, v, MASK)
-    l.c.masks.push(model.Mask {
+    put(mut l.c.masks, model.Mask {
         mode: match word(l, get(l, v, K_MODE)) {
             'n' => .None, 's' => .Subtract, 'i' => .Intersect, 'l' => .Lighten, 'd' => .Darken, 'f' => .Difference, _ => .Add
         }

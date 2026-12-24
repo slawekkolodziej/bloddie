@@ -10,9 +10,7 @@ priv const MAX_ENTRIES: u32 = 4096
 @derive(Copy)
 priv struct Entry { name: u32, name_len: u32, method: u32, packed: u32, size: u32, header: u32, next: u32 }
 
-@overflow(wrap)
 priv fn is_zip(src: [u8]) -> bool { src.len() >= 22 && src[0] == 'P' && src[1] == 'K' }
-@overflow(wrap)
 priv fn is_gzip(src: [u8]) -> bool { src.len() >= 18 && src[0] == 0x1F && src[1] == 0x8B && src[2] == 8 }
 
 /// Little-endian reads that answer 0 past the end.
@@ -56,7 +54,6 @@ priv fn starts(s: [u8], with: [u8]) -> bool {
     true
 }
 
-@overflow(wrap)
 priv fn equal(a: [u8], b: [u8]) -> bool { a.len() == b.len() && starts(a, b) }
 
 @overflow(wrap)
@@ -70,7 +67,7 @@ priv fn unpack(src: [u8], e: Entry, limit: u64) -> Vec<u8> fails { Error } {
     if from > src.len() || e.packed.to_u64() > src.len() - from { fail .NotLottie }
     if e.size.to_u64() > limit { fail .Limits }
     let body = src[from..from + e.packed.to_u64()]
-    if e.method == 0 { return body.to_vec() }
+    if e.method == 0 && e.packed == e.size { return copy(body) }
     if e.method != 8 { fail .NotLottie }
     inflate(body, e.size.to_u64())?
 }

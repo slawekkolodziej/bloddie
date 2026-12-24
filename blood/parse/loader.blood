@@ -15,18 +15,14 @@ priv const WARN_LARGE_SLOTS: u32 = 6
 priv const HEADS: u32 = 4096
 priv const MAX_PROBES: u32 = 64
 
-/// Fields that one `read` can take in, and numbers that one value can have.
-priv const MAX_ROWS: u64 = 16
-priv const MAX_NUMBERS: u64 = 1200
-
 priv struct Loader {
     src: [u8]
     nodes: Vec<Node>
     c: model.Comp
-    /// What `read` found, by row, until the next `read`.
+    /// What `read` found, by row, until the next `read`; 16 is the longest table of fields.
     p: [model.Prop; 16]
     n: [f32; 16]
-    /// What `numbers` found, until the next one.
+    /// What `numbers` found, until the next one; 1200 is the most `max_dims` answers.
     x: [f32; 1200]
     /// The `WARN_` bits.
     warned: u32
@@ -89,7 +85,7 @@ priv fn warnings(l: Loader) -> Vec<str> {
     let bits = l.warned
     let w: u32 = 0
     while bits != 0 {
-        if bits & 1 == 1 { out.push(warning(w)) }
+        if bits & 1 == 1 { put(mut out, warning(w)) }
         bits = bits >> 1
         w += 1
     }
@@ -111,11 +107,8 @@ priv struct Row { key: u32, kind: Kind, default: f32 }
 /// The default that leaves a missing property absent.
 priv const ABSENT: f32 = -1e9
 
-@overflow(wrap)
 priv fn opt(key: u32, kind: Kind) -> Row { Row { key, kind, default: ABSENT } }
-@overflow(wrap)
 priv fn val(key: u32, default: f32) -> Row { Row { key, kind: .Scalar, default } }
-@overflow(wrap)
 priv fn plain(key: u32, default: f32) -> Row { Row { key, kind: .Number, default } }
 
 /// Reads the fields of object `v` that `rows` lists. Row `i` lands in `l.n[i]` when its kind is
@@ -130,7 +123,7 @@ priv fn read(mut l: Loader, v: u32, rows: [Row]) {
             if p.is_absent() && r.default != ABSENT { p = fixed(mut l, r.default, r.kind) }
             l.p[i] = p
         }
-        i = i.wrapping_add(1)
+        i += 1
     }
 }
 
@@ -167,14 +160,14 @@ priv fn list(mut l: Loader, v: u32, what: Item) -> model.Span {
     if what == .Shape {
         // Groups inside finish first, so a list waits on the stack until all of it is there.
         at = l.c.shapes.len()
-        for s in base..l.shapes.len() { l.c.shapes.push(l.shapes[s]) }
+        for s in base..l.shapes.len() { put(mut l.c.shapes, l.shapes[s]) }
         l.shapes.truncate(base)
     }
     model.Span { at: at.to_u32(), len: (count(l, what) - at).to_u32() }
 }
 
 /// Entries in the pool that `what` goes to.
-@inline(never) @overflow(wrap)
+@inline(never)
 priv fn count(l: Loader, what: Item) -> u64 {
     match what {
         .Layer => l.c.layers.len()
@@ -191,14 +184,14 @@ priv fn count(l: Loader, what: Item) -> u64 {
 }
 
 /// The index of a string field in `Comp.names`; 0, the empty string, when it is missing.
-@inline(never) @overflow(wrap)
+@inline(never)
 priv fn name(mut l: Loader, v: u32, k: u32) -> u32 {
     let s = text(l, get(l, v, k))
     intern(mut l, move s)
 }
 
 /// The index of an id, which some exporters write as a number.
-@inline(never) @overflow(wrap)
+@inline(never)
 priv fn id_name(mut l: Loader, v: u32) -> u32 {
     let s = unescape(raw(l, v))
     intern(mut l, move s)
@@ -208,23 +201,25 @@ priv fn id_name(mut l: Loader, v: u32) -> u32 {
 @inline(never) @overflow(wrap)
 priv fn intern(mut l: Loader, move s: str) -> u32 {
     if s.is_empty() { return 0 }
-    let slot = hash(s)
+    let k = key(s)
+    let slot = (k ^ k >> 15) % HEADS
     let i = l.heads[slot]
     for _ in 0..MAX_PROBES {
         if i == 0 { break }
-        if l.c.names[i] == s { return i }
+        if is_name(l, i, s) { return i }
         i = l.chain[i]
     }
-    l.chain.push(l.heads[slot])
+    put(mut l.chain, l.heads[slot])
     l.heads[slot] = l.c.names.len().to_u32()
-    l.c.names.push(move s)
+    put(mut l.c.names, move s)
     l.heads[slot]
 }
 
-/// FNV-1a.
-@overflow(wrap)
-priv fn hash(s: [u8]) -> u32 {
-    let h: u32 = 0x811C_9DC5
-    for c in s { h = (h ^ c.to_u32()) * 0x0100_0193 }
-    (h ^ h >> 15) % HEADS
-}
+/// Out of line, or LLVM doubles the loop around it to check bounds only once.
+@inline(never)
+priv fn is_name(l: Loader, i: u32, s: [u8]) -> bool { equal(l.c.names[i], s) }
+
+/// `push`, out of line. Inline it costs 60 to 100 bytes, more for big structs, whose fields all go
+/// through locals; LLVM merges the copies of this one, so another type of `T` costs 22.
+@inline(never) @overflow(wrap)
+priv fn put<T>(mut pool: Vec<T>, move x: T) { pool.push(move x) }

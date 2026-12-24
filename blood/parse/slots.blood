@@ -17,45 +17,48 @@ pub struct Slots {
 }
 
 @cold @overflow(wrap)
-priv fn new_slots(l: Loader) -> Slots {
-    let given: Vec<Vec<u8>> = []
-    for _ in l.slot_uses { given.push([]) }
-    Slots { src: if given.len() > 0 { l.src.to_vec() } else { [] }, uses: l.slot_uses.clone(), given }
+priv fn new_slots(mut l: Loader) -> Slots {
+    let s = Slots { src: [], uses: [], given: [] }
+    std.mem.swap(mut s.uses, mut l.slot_uses)
+    for _ in s.uses { put(mut s.given, []) }
+    if !s.uses.is_empty() { append(mut s.src, l.src) }
+    s
 }
 
 /// Overrides slot `slot` with a Lottie property such as `{"k": [1, 0, 0]}`, static or animated; empty
 /// `json` brings the original back. Answers whether anything uses the slot. On failure nothing
 /// changes. Images, fonts and layers keep their indices.
-@cold @overflow(wrap)
+@cold
 pub fn Slots.set(mut s: Slots, mut comp: model.Comp, slot: str, json: [u8]) -> bool fails { Error } {
     // Exactly one object, so that it cannot break out of the one in `with_given`.
     let end: u32 = if json.len() > 0 { parse_tree(json)?[0].at } else { 0 }
-    let i: u64 = 0
-    while i < s.uses.len() && unescape(raw_at(s.src, s.uses[i])) != slot { i += 1 }
+    let i = use_of(s, slot)
     if i == s.uses.len() { return false }
-    let other: Vec<u8> = []
-    append(mut other, json[0..end])
-    std.mem.swap(mut other, mut s.given[i])
-    match (try reload(mut comp, with_given(s))) {
-        .Ok(_) => true
-        .Err(e) => {
-            std.mem.swap(mut other, mut s.given[i])
-            fail e
-        }
-    }
+    reload(mut comp, with_given(s, i, json[0..end]))?
+    s.given[i] = copy(json[0..end])
+    true
 }
 
-/// The source with the overrides as its first member, which `Loader.given` finds.
+/// The first use of slot `id`, or the number of uses.
 @cold @overflow(wrap)
-priv fn with_given(s: Slots) -> Vec<u8> {
+priv fn use_of(s: Slots, id: str) -> u64 {
+    for i in 0..s.uses.len() { if equal(unescape(raw_at(s.src, s.uses[i])), id) { return i } }
+    s.uses.len()
+}
+
+/// The source with the overrides as its first member, which `Loader.given` finds. The one of slot
+/// `changed` is `json`.
+@cold @overflow(wrap)
+priv fn with_given(s: Slots, changed: u64, json: [u8]) -> Vec<u8> {
     let out: Vec<u8> = []
     append(mut out, "{\"~given~\":{")
     for i in 0..s.uses.len() {
-        if s.given[i].is_empty() { continue }
+        let given: [u8] = if i == changed { json } else { s.given[i] }
+        if given.is_empty() { continue }
         append(mut out, "\"")
         append(mut out, raw_at(s.src, s.uses[i]))
         append(mut out, "\":")
-        append(mut out, s.given[i])
+        append(mut out, given)
         append(mut out, ",")
     }
     append(mut out, "},")
@@ -75,7 +78,7 @@ priv fn reload(mut comp: model.Comp, src: [u8]) fails { Error } {
 @inline(never) @overflow(wrap)
 priv fn slot_value(mut l: Loader, sid: u32) -> u32 {
     if sid == 0 { return 0 }
-    l.slot_uses.push(l.nodes[sid].at)
+    put(mut l.slot_uses, l.nodes[sid].at)
     let id = key(raw(l, sid))
     let given = get(l, l.given, id)
     // Without a value the slot stays as the file has it.
