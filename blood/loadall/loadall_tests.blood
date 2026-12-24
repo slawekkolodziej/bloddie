@@ -1,0 +1,108 @@
+namespace loadall
+
+/// A few real files that cover text, precomps, masks, effects, old versions, slots and archives.
+priv const SAMPLES: [str; 12] = [
+    "skottie/skottie-text-animator-8.json", "skottie/skottie-slots.json", "skottie/skottie-text-perchar-3d.json"
+    "lottiefiles/layers/precomp-nested.json", "lottiefiles/layers/matte-above.json", "lottiefiles/layers/mask-multiple.json"
+    "lottiefiles/shape-modifiers/trim-group.json", "lottiefiles/properties/position-path-ease.json"
+    "android/Tests/ill_onb_processing_full.lottie", "android/Tests/winners.tgs", "android/Tests/august_view_pulse.zip"
+    "web/adrock/data.json"
+]
+
+/// The file, or nothing when the corpus has not been fetched.
+priv fn sample(name: str) -> Vec<u8> needs { std.sys.Fs } {
+    try { std.sys.Fs.read("corpus/$name")? } catch { std.sys.IoError { .. } => [] }
+}
+
+/// Loads damaged data: any answer is fine as long as what loads is consistent.
+priv fn check_damaged(data: [u8]) {
+    if (try parse.load(data)).ok() is .Some(l) {
+        let why = problem(l.comp) ?? ""
+        assert why == ""
+    }
+}
+
+test "real files load without breaking a promise" {
+    provide { std.sys.Host } {
+        for name in SAMPLES {
+            let data = sample(name)
+            if data.len() == 0 { continue }
+            let l = parse.load(data)?
+            let why = problem(l.comp) ?? ""
+            assert why == ""
+        }
+    }
+}
+
+test "truncated and bit-flipped files never trap or break a promise" (seed: u64) {
+    provide { std.sys.Host } {
+        let rng = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1
+        for name in SAMPLES {
+            let data = sample(name)
+            // A big file takes long per round and is no more varied than a small one.
+            if data.len() == 0 || data.len() > 200_000 { continue }
+            for round in 0..40u64 {
+                rng ^= rng << 13
+                rng ^= rng >> 7
+                rng ^= rng << 17
+                if round % 8 == 0 { check_damaged(data.view_of()[0..rng % data.len()]) }
+                let hurt = data.clone()
+                for i in 0..1 + round % 12 {
+                    let at = (rng >> i * 3) % hurt.len()
+                    // Swapping in a byte from elsewhere keeps more of the structure than a random bit.
+                    hurt[at] = if round % 2 == 0 { hurt[at] ^ (1u8 << (rng >> i & 7).to_u8()) } else { data[(rng >> i * 5) % data.len()] }
+                }
+                check_damaged(hurt)
+            }
+        }
+    }
+}
+
+test "a file with a few numbers replaced by nonsense still loads consistently" (seed: u64) {
+    provide { std.sys.Host } {
+        let rng = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1
+        for name in SAMPLES {
+            let data = sample(name)
+            if data.len() == 0 || data.len() > 200_000 || data[0] != '{' { continue }
+            for _ in 0..20u64 {
+                let hurt: Vec<u8> = []
+                for c in data {
+                    rng ^= rng << 13
+                    rng ^= rng >> 7
+                    rng ^= rng << 17
+                    if c < '0' || c > '9' || rng % 200 != 0 { hurt.push(c) } else {
+                        hurt.push_str(match rng >> 32 & 7 { 0 => "-1", 1 => "99999", 2 => "1e300", 3 => "null", 4 => "[]", 5 => "{}", 6 => "\"x\"", _ => "0" })
+                    }
+                }
+                check_damaged(hurt)
+            }
+        }
+    }
+}
+
+test "slot overrides of any shape leave a consistent composition" (seed: u64) {
+    provide { std.sys.Host } {
+        let data = sample("skottie/skottie-slots.json")
+        if data.len() == 0 { return }
+        let parse.Loaded { comp: c, slots: s, .. } = parse.load(data)?
+        let ids: Vec<str> = [n.clone() for n in c.names]
+        let values: [str; 8] = [
+            "", "5", "{}", "{\"k\":[1,0,0]}", "{\"p\":3,\"k\":{\"k\":[0,1,1,1,1,0,0,0]}}", "{\"k\":[{\"t\":0,\"s\":[1,2,3]},{\"t\":9,\"s\":[4]}]}"
+            "{\"k\":[{\"t\":2,\"s\":{\"t\":\"x\",\"f\":\"New\"}}]}", "{\"k\":{\"v\":[[1,2]],\"i\":[[0,0]],\"o\":[[0,0]],\"c\":true}}"
+        ]
+        let rng = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1
+        for _ in 0..200u64 {
+            rng ^= rng << 13
+            rng ^= rng >> 7
+            rng ^= rng << 17
+            // A bare number is not a property and is refused.
+            let _ = try s.set(mut c, ids[rng % ids.len()], values[rng >> 40 & 7])
+            let why = problem(c) ?? ""
+            assert why == ""
+        }
+        for id in ids { let _ = s.set(mut c, id, "")? }
+        let fresh = parse.load(data)?.comp
+        assert c.shapes == fresh.shapes && c.transforms == fresh.transforms && c.gradients == fresh.gradients
+        assert c.nums == fresh.nums && c.docs == fresh.docs && c.names == fresh.names
+    }
+}

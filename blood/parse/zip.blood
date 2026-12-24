@@ -52,17 +52,18 @@ priv fn list_entries(src: [u8]) -> Vec<Entry> fails { Error } {
 @inline @overflow(wrap)
 priv fn path_of(src: [u8], e: Entry) -> [u8] { src[e.name..e.name + e.name_len] }
 
-@overflow(wrap)
-priv fn starts(s: [u8], with: str) -> bool {
-    let w: [u8] = with
-    s.len() >= w.len() && s[0..w.len()] == w
+/// Byte by byte: comparing slices with `==` brings in 5 KB of vector code.
+@inline(never)
+priv fn starts(s: [u8], with: [u8]) -> bool {
+    if s.len() < with.len() { return false }
+    for i in 0..with.len() { if s[i] != with[i] { return false } }
+    true
 }
 
+priv fn equal(a: [u8], b: [u8]) -> bool { a.len() == b.len() && starts(a, b) }
+
 @overflow(wrap)
-priv fn ends(s: [u8], with: str) -> bool {
-    let w: [u8] = with
-    s.len() >= w.len() && s[s.len() - w.len()..] == w
-}
+priv fn ends(s: [u8], with: [u8]) -> bool { s.len() >= with.len() && starts(s[s.len() - with.len()..], with) }
 
 @overflow(wrap)
 priv fn unpack(src: [u8], e: Entry, limit: u64) -> Vec<u8> fails { Error } {
@@ -84,7 +85,7 @@ priv fn gunzip(src: [u8]) -> Vec<u8> fails { Error } {
     let at: u64 = 10
     if flags & 4 != 0 { at += 2 + u16_at(src, at).to_u64() }
     // Name and comment, each ended by a zero.
-    for bit in [8u8, 16] { if flags & bit != 0 { at = if at < n { std.bytes.find_byte(src, at, n, 0) + 1 } else { n } } }
+    for bit in [8u8, 16] { if flags & bit != 0 { at = if at < n { at + find(src[at..], 0) + 1 } else { n } } }
     if flags & 2 != 0 { at += 2 }
     if at + 8 > n { fail .NotLottie }
     let size = u32_at(src, n - 4).to_u64()

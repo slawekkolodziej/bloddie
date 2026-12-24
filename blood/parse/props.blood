@@ -33,15 +33,17 @@ priv const RAMP: Spec = Spec { kind: .Nums, min: 0, max: 1200 }
 priv const PATH: Spec = Spec { kind: .Path, min: 1, max: 1 }
 priv const DOC: Spec = Spec { kind: .Doc, min: 1, max: 1 }
 
-@inline
+@inline(never)
 priv fn field(mut l: Loader, o: Obj, k: u64, spec: Spec) -> model.Prop { prop(mut l, get(l, o, k), spec) }
 
 /// `field`, or a static `default` when it is missing.
+@inline(never)
 priv fn field_or(mut l: Loader, o: Obj, k: u64, default: f32) -> model.Prop {
     let p = field(mut l, o, k, SCALAR)
     if p.is_absent() { fixed(mut l, default) } else { p }
 }
 
+@inline(never)
 priv fn fixed(mut l: Loader, x: f32) -> model.Prop {
     l.c.nums.push(x)
     model.Prop { at: l.c.nums.len().to_u32() - 1, ..constant(1) }
@@ -50,6 +52,7 @@ priv fn fixed(mut l: Loader, x: f32) -> model.Prop {
 @inline
 priv fn constant(dims: u32) -> model.Prop { model.Prop { at: 0, keys: model.Span { at: 0, len: 0 }, dims } }
 
+@inline(never)
 priv fn prop(mut l: Loader, v: Val, spec: Spec) -> model.Prop {
     if !v.exists() { return model.Prop.absent() }
     if !l.j.is_object(v) { return animatable(mut l, v, spec) }
@@ -83,6 +86,7 @@ priv fn prop(mut l: Loader, v: Val, spec: Spec) -> model.Prop {
 }
 
 /// The property a slot holds, within the budget for expanding slots.
+@inline(never)
 priv fn slot_value(mut l: Loader, slot: u32) -> Val {
     if slot.to_u64() >= l.slots.len() { return MISSING }
     let v = l.slots[slot]
@@ -94,6 +98,7 @@ priv fn slot_value(mut l: Loader, slot: u32) -> Val {
     v
 }
 
+@inline(never)
 priv fn animatable(mut l: Loader, k: Val, spec: Spec) -> model.Prop {
     if !k.exists() { return model.Prop.absent() }
     if l.j.is_array(k) {
@@ -115,7 +120,7 @@ priv fn animatable(mut l: Loader, k: Val, spec: Spec) -> model.Prop {
 
 /// Appends one value to its pool and answers its index. `dims` 0 is filled in from the value;
 /// otherwise the value is cut or padded to it.
-@overflow(wrap)
+@inline(never) @overflow(wrap)
 priv fn value(mut l: Loader, v: Val, spec: Spec, mut dims: u32) -> u32 {
     if spec.kind == .Path {
         dims = 1
@@ -251,6 +256,7 @@ priv fn sort_keys(mut keys: Vec<RawKey>) {
 }
 
 /// Takes the newest value back out of its pool.
+@inline(never)
 priv fn unpush(mut l: Loader, at: u32, kind: Kind) {
     if kind == .Nums { l.c.nums.truncate(at.to_u64()) } else if kind == .Doc { l.c.docs.truncate(at.to_u64()) } else {
         l.c.nums.truncate(l.c.beziers[at].at.to_u64())
@@ -258,6 +264,7 @@ priv fn unpush(mut l: Loader, at: u32, kind: Kind) {
     }
 }
 
+@inline(never)
 priv fn same(l: Loader, a: u32, b: u32, dims: u32, kind: Kind) -> bool {
     if kind == .Doc { return l.c.docs[a] == l.c.docs[b] }
     if kind == .Nums { return same_nums(l.c.nums, a, b, dims) }
@@ -275,6 +282,7 @@ priv fn same_nums(nums: Vec<f32>, a: u32, b: u32, len: u32) -> bool {
 @derive(Copy)
 priv struct Axis { x: [f32; 4], len: u32 }
 
+@inline(never)
 priv fn axis(l: Loader, v: Val, default: f32) -> Axis {
     let a = Axis { x: [default; 4], len: 0 }
     let it = l.j.items(v)
@@ -400,7 +408,7 @@ priv fn bezier(mut l: Loader, v: Val) -> u32 {
     l.c.beziers.len().to_u32() - 1
 }
 
-@inline
+@inline(never)
 priv fn pair(j: Json, v: Val) -> (f32, f32) {
     let x: f32 = 0.0
     let y: f32 = 0.0
@@ -411,6 +419,7 @@ priv fn pair(j: Json, v: Val) -> (f32, f32) {
 }
 
 /// A path property. Before version 4.4.18 the closed flag sat next to the property, not in it.
+@inline(never)
 priv fn path_prop(mut l: Loader, v: Val, closed: Val) -> model.Prop {
     let first = l.c.beziers.len()
     let p = prop(mut l, v, PATH)

@@ -26,19 +26,30 @@ priv fn font_list(mut l: Loader, v: Val) {
     }
 }
 
-/// CSS weight from a style name like "Semi Bold Italic", else what the file says, else 400.
+/// CSS weight from a style name like "Semi Bold Italic", else what the file says, else 400. Looks
+/// at the last four letters of each word, which tell all the names apart.
+@overflow(wrap)
 priv fn font_weight(style: str, given: u32) -> u32 {
-    let s: Vec<u8> = []
     let b: [u8] = style
-    for c in b { if c > ' ' && c != '-' { s.push(c | 0x20) } }
-    let n = s.len()
-    // Longer names first: "semibold" also contains "bold".
-    for (word, weight) in [
-        ("extrabold", 800u32), ("ultrabold", 800), ("semibold", 600), ("demibold", 600), ("extralight", 200)
-        ("ultralight", 200), ("black", 900), ("heavy", 900), ("bold", 700), ("medium", 500), ("light", 300), ("thin", 100)
-    ] { if std.bytes.find(s, 0, n, word) < n { return weight } }
+    let last: u32 = 0
+    let step: u32 = 0
+    for c in b {
+        if c <= ' ' || c == '-' { continue }
+        last = last << 8 | (c | 0x20).to_u32()
+        if last == ending("xtra") || last == ending("ltra") { step = 100 }
+        if last == ending("semi") || last == ending("demi") { step = std.u32.MAX - 99 }
+        if last == ending("bold") { return 700 + step }
+        if last == ending("ight") { return 300 - step }
+        if last == ending("lack") || last == ending("eavy") { return 900 }
+        if last == ending("dium") { return 500 }
+        if last == ending("thin") { return 100 }
+    }
     if given >= 1 && given <= 1000 { given } else { 400 }
 }
+
+/// Four letters as `font_weight` collects them.
+@overflow(wrap)
+priv fn ending(s: str) -> u32 { key(s).to_u32().swap_bytes() }
 
 /// The font a document names. One that is missing from the list is added by family name, so the
 /// host still learns about it.
@@ -48,7 +59,7 @@ priv fn font(mut l: Loader, name: str) -> u32 {
     if l.c.fonts.len() == MAX_FONTS { return model.NONE }
     let at = intern(mut l, name.clone())
     let b: [u8] = name
-    let dash = std.bytes.find_byte(b, 0, b.len(), '-')
+    let dash = find(b, '-')
     let family = intern(mut l, name[0..dash].clone())
     let style = if dash < b.len() { name[dash + 1..].clone() } else { "" }
     let weight = font_weight(style, 0)

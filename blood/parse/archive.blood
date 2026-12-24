@@ -30,19 +30,15 @@ priv fn load_archive(src: [u8], id: str) -> Loaded fails { Error } {
 priv fn contents(src: [u8], entries: Vec<Entry>) -> Contents {
     let out = Contents { ids: [], files: [], initial: "" }
     for e in entries {
-        if path_of(src, e) == b"manifest.json" {
-            try {
-                let json = unpack(src, e, MAX_JSON)?
-                read_manifest(src, entries, json, mut out)?
-            } catch { _ => () }
-        }
+        if !equal(path_of(src, e), "manifest.json") { continue }
+        // An unreadable manifest leaves the list empty, and the files speak for themselves below.
+        if (try unpack(src, e, MAX_JSON)).ok() is .Some(json) { let _ = try read_manifest(src, entries, json, mut out) }
     }
     if out.files.len() > 0 { return out }
     for e in entries {
         let path = path_of(src, e)
-        if !ends(path, ".json") || path == b"manifest.json" { continue }
-        let file = base_name(path)
-        out.ids.push(std.text.from_utf8_lossy(file[0..file.len() - 5]))
+        if !ends(path, ".json") || equal(path, "manifest.json") { continue }
+        out.ids.push(to_text(stem(path)))
         out.files.push(e)
     }
     out
@@ -63,11 +59,9 @@ priv fn read_manifest(src: [u8], entries: Vec<Entry>, json: [u8], mut out: Conte
         let o = j.open(v)
         let id = j.text(j.get(o, K_ID))
         j.close(o)
-        let file = "$id.json"
-        let name: [u8] = file
         for e in entries {
             let path = path_of(src, e)
-            if (starts(path, "a/") || starts(path, "animations/")) && base_name(path) == name {
+            if (starts(path, "a/") || starts(path, "animations/")) && ends(path, ".json") && equal(stem(path), id) {
                 out.ids.push(move id)
                 out.files.push(e)
                 break
@@ -81,6 +75,13 @@ priv fn base_name(path: [u8]) -> [u8] {
     let i = path.len()
     while i > 0 && path[i - 1] != '/' { i -= 1 }
     path[i..]
+}
+
+/// The file name without its four-letter extension and the dot.
+@overflow(wrap)
+priv fn stem(path: [u8]) -> [u8] {
+    let file = base_name(path)
+    file[0..file.len() - 5]
 }
 
 /// Unpacks what the composition uses. Files that are missing or damaged are left out, and the host
@@ -111,13 +112,13 @@ priv fn add_asset(
     for e in entries {
         let path = path_of(src, e)
         let have = base_name(path)
-        let named = want.len() > 0 && have == want
-        let by_family = !family.is_empty() && (ends(have, ".ttf") || ends(have, ".otf")) && have[0..have.len() - 4] == font
+        let named = want.len() > 0 && equal(have, want)
+        let by_family = !family.is_empty() && (ends(have, ".ttf") || ends(have, ".otf")) && equal(have[0..have.len() - 4], font)
         if !named && !by_family { continue }
         let data = (try unpack(src, e, room)).ok()
         if move data is .Some(bytes) {
             room -= bytes.len()
-            out.push(Asset { kind, index, path: std.text.from_utf8_lossy(path), data: move bytes })
+            out.push(Asset { kind, index, path: to_text(path), data: move bytes })
         }
         return
     }
