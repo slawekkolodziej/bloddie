@@ -113,7 +113,7 @@ export class Animation implements Paced {
     const [skipped, missing] = await Promise.all([
       images
         ? loadImages().then(
-            (it) => it.supplyImages(engine, handle, images, this.#url, alive),
+            (it) => it.supplyImages(engine, handle, images, data, this.#url, alive),
             (error) => [`Images were left out: ${error.message}`],
           )
         : [],

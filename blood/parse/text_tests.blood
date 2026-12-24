@@ -69,3 +69,12 @@ test "weights come from style names" {
     }
     assert font_weight("Regular", 550) == 550
 }
+
+test "glyphs in converted files lose the transform that lottie-web gave them" {
+    let glyph = "{\"ch\":\"B\",\"data\":{\"shapes\":[{\"ty\":\"gr\",\"it\":[{\"ty\":\"tr\",\"s\":{\"k\":[50,50]}}]},{\"ty\":\"no\"}]}}"
+    for converted in [true, false] {
+        let c = load("{\"__complete\":$converted,\"layers\":[],\"chars\":[$glyph]}")?.comp
+        let .Group { transform, .. } = c.shapes[c.glyphs[0].items.at].kind else { assert false; return }
+        assert (transform == 0) == converted
+    }
+}

@@ -68,7 +68,9 @@ function entries(b: Buffer): Entry[] {
   const end = b.lastIndexOf(Buffer.from("PK\x05\x06", "latin1"), b.length - 22)
   if (end < 0) throw new Error("a damaged archive")
   const found: Entry[] = []
-  let at = b.readUInt32LE(end + 16)
+  // The directory comes right before the end record, whose word for its place can be wrong.
+  let at = end - b.readUInt32LE(end + 12)
+  if (at < 0 || b.readUInt32LE(at) !== 0x02014b50) at = b.readUInt32LE(end + 16)
   while (at + 46 <= b.length && b.readUInt32LE(at) === 0x02014b50) {
     if (found.length === MAX_ENTRIES) throw new Error("too many files in the archive")
     const nameLength = b.readUInt16LE(at + 28)

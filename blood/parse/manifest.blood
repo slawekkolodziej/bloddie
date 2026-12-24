@@ -1,0 +1,36 @@
+/// What the manifest of a dotLottie archive says about its animations, https://dotlottie.io/spec/.
+namespace parse
+
+/// The animation to start with: version 2 names it in `initial.animation`, version 1 in
+/// `activeAnimationId`, and without either it is the first one listed.
+@cold
+priv fn initial_id(m: Loader) -> str {
+    let id = get(m, get(m, ROOT, K_INITIAL), K_ANIMATION)
+    if id == 0 { id = get(m, ROOT, K_ACTIVE) }
+    if id == 0 { id = get(m, items(m, get(m, ROOT, K_ANIMATIONS)), K_ID) }
+    text(m, id)
+}
+
+/// The object with this `id` in `list`, or the string itself in a list of ids; 0 when there is none.
+@cold
+priv fn find_id(l: Loader, list: u32, id: [u8]) -> u32 {
+    let i = items(l, list)
+    while i != 0 && !says(l.src, l.nodes[if is_object(l, i) { get(l, i, K_ID) } else { i }].at, id) { i = after(l, list, i) }
+    i
+}
+
+/// What the manifest says in entry `v`. Only version 1 has the first four, only version 2 the last.
+@cold @overflow(wrap)
+priv fn settings(m: Loader, v: u32) -> Settings {
+    let loops = get(m, v, K_LOOP)
+    // As a whole number, because an `f32` would lose the last bits.
+    let background: u32 = 0
+    for c in raw(m, get(m, v, K_BACKGROUND)) { background = background * 10 + (c - '0').to_u32() }
+    Settings {
+        autoplay: flag(m, get(m, v, K_AUTOPLAY))
+        loops: if first(m, loops) == 't' { 0 } else { num(m, loops, 1.0).max(1.0).to_u32() }
+        speed: num(m, get(m, v, K_SPEED), 1.0) * if num(m, get(m, v, K_DIRECTION), 1.0) < 0.0 { -1.0 } else { 1.0 }
+        bounce: word(m, get(m, v, K_PLAY_MODE)) == K_BOUNCE || word(m, get(m, v, K_MODE)) == K_BOUNCE
+        background
+    }
+}

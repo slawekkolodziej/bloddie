@@ -11,66 +11,62 @@ pub struct Asset { pub kind: AssetKind, pub index: u32, pub path: str, pub data:
 @cold @overflow(wrap)
 priv fn load_archive(src: [u8], id: str) -> Loaded fails { Error } {
     let start = directory(src)?
+    let text = manifest(src, start)
+    let m = new_loader(text)?
     let ids: Vec<str> = []
     let active: u32 = 0
-    let pick = choose(src, start, id, mut ids, mut active)
-    if pick.header == model.NONE { fail .NotLottie }
-    let json = unpack(src, pick, MAX_JSON)?
-    let r = load_json(json)?
+    let pick = choose(src, start, id, initial_id(m), mut ids, mut active)
+    let r = load_entry(src, pick)?
     std.mem.swap(mut r.animations, mut ids)
     r.active = active
+    let listed = find_id(m, get(m, ROOT, K_ANIMATIONS), r.animations[active])
+    r.settings = settings(m, listed)
+    find_themes(src, start, m, listed, mut r)
     find_assets(src, start, mut r)
     r
 }
 
+@cold
+priv fn load_entry(src: [u8], e: Entry) -> Loaded fails { Error } {
+    let json = unpack(src, e, MAX_JSON)?
+    load_json(json, model.NONE)?
+}
+
+/// The text of the manifest. A damaged one is as good as none: the files are still there.
+@cold
+priv fn manifest(src: [u8], start: u32) -> Vec<u8> {
+    let e = before(start)
+    while walk(src, mut e) && !equal(path_of(src, e), "manifest.json") { }
+    if (try unpack(src, e, MAX_JSON)).ok() is .Some(text) { if (try parse_tree(text)).ok() is .Some(_) { return text } }
+    copy("{}")
+}
+
+/// Finds the entry of the animation to load, and the ids of all.
 @cold @overflow(wrap)
-priv fn choose(src: [u8], start: u32, id: str, mut ids: Vec<str>, mut active: u32) -> Entry {
-    let initial = ""
+priv fn choose(src: [u8], start: u32, id: str, initial: str, mut ids: Vec<str>, mut active: u32) -> Entry {
     // The JSON files in `a/` (version 2) or `animations/` (version 1). Other folders hold themes and
     // state machines, unless this is a plain zip without either; then every JSON file counts.
     let filed = false
-    let manifest: Option<Entry> = .None
-    let e = entry(src, start)
-    while e.header != model.NONE {
-        let path = path_of(src, e)
-        if equal(path, "manifest.json") { manifest = .Some(e) }
-        filed = filed || in_folder(path)
-        e = entry(src, e.next)
-    }
-    // A damaged manifest is as good as none: the files are still there.
-    if manifest is .Some(m) { initial = (try initial_id(src, m)).ok() ?? "" }
+    let e = before(start)
+    while walk(src, mut e) { filed = filed || in_folder(path_of(src, e)) }
     let pick = e
-    e = entry(src, start)
-    while e.header != model.NONE {
+    e = before(start)
+    while walk(src, mut e) {
         let path = path_of(src, e)
-        if ends(path, ".json") && !equal(path, "manifest.json") && in_folder(path) == filed && !starts(path, "__MACOSX/") {
-            let name = to_text(stem(path, 5))
-            // The one asked for beats the initial one, which beats the first.
-            if pick.header == model.NONE || equal(name, id) || equal(name, initial) && !equal(ids[active], id) {
-                pick = e
-                active = ids.len().to_u32()
-            }
-            put(mut ids, move name)
+        if !ends(path, ".json") || equal(path, "manifest.json") || in_folder(path) != filed || starts(path, "__MACOSX/") { continue }
+        let name = to_text(stem(path, 5))
+        // The one asked for beats the initial one, which beats the first.
+        if pick.header == model.NONE || equal(name, id) || equal(name, initial) && !equal(ids[active], id) {
+            pick = e
+            active = ids.len().to_u32()
         }
-        e = entry(src, e.next)
+        put(mut ids, move name)
     }
     pick
 }
 
 @cold
 priv fn in_folder(path: [u8]) -> bool { starts(path, "a/") || starts(path, "animations/") }
-
-/// The animation to start with: version 2 names it in `initial.animation`, version 1 in
-/// `activeAnimationId`, and without either it is the first one listed.
-@cold
-priv fn initial_id(src: [u8], manifest: Entry) -> str fails { Error } {
-    let json = unpack(src, manifest, MAX_JSON)?
-    let l = new_loader(json)?
-    let id = get(l, get(l, ROOT, K_INITIAL), K_ANIMATION)
-    if id == 0 { id = get(l, ROOT, K_ACTIVE) }
-    if id == 0 { id = get(l, items(l, get(l, ROOT, K_ANIMATIONS)), K_ID) }
-    text(l, id)
-}
 
 /// What follows the last slash.
 @inline(never) @overflow(wrap)
@@ -107,12 +103,11 @@ priv fn add_asset(
     src: [u8], start: u32, kind: AssetKind, index: u32, file: str, family: str, mut room: u64, mut out: Vec<Asset>
 ) {
     if starts(file, "data:") { return }
-    let e = entry(src, start)
+    let e = before(start)
     let n: u32 = 0
     while !matches(path_of(src, e), base_name(file), family) {
         n += 1
-        if e.header == model.NONE || n == MAX_ENTRIES { return }
-        e = entry(src, e.next)
+        if n == MAX_ENTRIES || !walk(src, mut e) { return }
     }
     let size = e.size.to_u64()
     if size > room { return }

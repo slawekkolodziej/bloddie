@@ -54,7 +54,7 @@ export class Engine {
     this.bytes(data).set(json)
     const id = this.call("bl_load", data.ptr, data.len)
     this.#x.blood_free(data.ptr, data.len)
-    return new Animation(this, id)
+    return new Animation(this, id, json)
   }
 
   /** Calls an export with the engine handle in front, and throws its error code as words. */
@@ -100,7 +100,10 @@ export class Animation {
   #rect: Buffer_
   #changed = false
 
-  constructor(engine: Engine, id: number) {
+  #file: Uint8Array
+
+  constructor(engine: Engine, id: number, file: Uint8Array) {
+    this.#file = file
     this.#engine = engine
     this.#id = id
     this.#rect = engine.alloc(16)
@@ -121,8 +124,8 @@ export class Animation {
     const count = this.info()[5]
     if (!count || !e.has("bl_string")) return []
     let text = e.alloc(1 << 20)
-    const nums = e.alloc(8)
-    const read = (i: number) => e.call("bl_string", this.#id, 0, i, text.ptr, text.len, nums.ptr, 2)
+    const nums = e.alloc(16)
+    const read = (i: number) => e.call("bl_string", this.#id, 0, i, text.ptr, text.len, nums.ptr, 4)
     const sources = Array.from({ length: count }, (_, i) => {
       const length = read(i)
       if (length > text.len) {
@@ -130,6 +133,9 @@ export class Animation {
         text = e.alloc(length)
         read(i)
       }
+      // Embedded ones are read from the file.
+      const [, , at, size] = new Uint32Array(e.bytes(nums).slice().buffer)
+      if (size) return JSON.parse(`"${new TextDecoder().decode(this.#file.subarray(at, at! + size))}"`)
       return new TextDecoder().decode(e.bytes(text).slice(0, length))
     })
     e.free(text)

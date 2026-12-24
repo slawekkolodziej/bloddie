@@ -6,6 +6,9 @@ namespace parse
 priv const MAX_ASSET_BYTES: u64 = 64 << 20
 priv const MAX_ENTRIES: u32 = 4096
 
+/// What every entry of the central directory starts with.
+priv const DIRECTORY: u32 = 0x0201_4B50
+
 /// A file in the archive. `name` is where its path sits in the archive.
 @derive(Copy)
 priv struct Entry { name: u32, name_len: u32, method: u32, packed: u32, size: u32, header: u32, next: u32 }
@@ -18,12 +21,14 @@ priv fn is_gzip(src: [u8]) -> bool { src.len() >= 18 && src[0] == 0x1F && src[1]
 /// Little-endian reads that answer 0 past the end.
 @inline(never) @overflow(wrap)
 priv fn u16_at(src: [u8], at: u64) -> u32 {
-    if at + 2 > src.len() { 0 } else { src[at].to_u32() | src[at + 1].to_u32() << 8 }
+    if at >= src.len() - 1 { 0 } else { src[at].to_u32() | src[at + 1].to_u32() << 8 }
 }
 @inline(never) @overflow(wrap)
 priv fn u32_at(src: [u8], at: u64) -> u32 { u16_at(src, at) | u16_at(src, at + 2) << 16 }
 
-/// Where the central directory starts. The end record is last, before a comment of up to 64 KB.
+/// Where the central directory starts. The end record is last, before a comment of up to 64 KB, and
+/// the directory comes right before it. The offset in the record is wrong in files that lost or gained
+/// bytes on their way, so it only counts when something else sits in between.
 @cold @overflow(wrap)
 priv fn directory(src: [u8]) -> u32 fails { Error } {
     let end = src.len() - 22
@@ -32,17 +37,24 @@ priv fn directory(src: [u8]) -> u32 fails { Error } {
         if end == floor { fail .NotLottie }
         end -= 1
     }
-    u32_at(src, end + 16)
+    let start = end - u32_at(src, end + 12).to_u64()
+    if u32_at(src, start) == DIRECTORY { start.to_u32() } else { u32_at(src, end + 16) }
 }
 
-/// The entry at `at` in the central directory; its `header` is `NONE` after the last one.
+/// Stands before the first entry of the directory at `start`. As a file it cannot be unpacked.
+@inline
+priv fn before(start: u32) -> Entry { Entry { name: 0, name_len: 0, method: 0, packed: 0, size: 0, header: model.NONE, next: start } }
+
+/// Moves on to the next entry. Answers whether there is one; past the last, `e` is like `before`.
 @cold @overflow(wrap)
-priv fn entry(src: [u8], at: u32) -> Entry {
+priv fn walk(src: [u8], mut e: Entry) -> bool {
+    let at = e.next
     let i = at.to_u64()
-    let e = Entry { name: at + 46, name_len: u16_at(src, i + 28), method: u16_at(src, i + 10), packed: u32_at(src, i + 20), size: u32_at(src, i + 24), header: u32_at(src, i + 42), next: 0 }
+    e = Entry { name: at + 46, name_len: u16_at(src, i + 28), method: u16_at(src, i + 10), packed: u32_at(src, i + 20), size: u32_at(src, i + 24), header: u32_at(src, i + 42), next: 0 }
     e.next = e.name + e.name_len + u16_at(src, i + 30) + u16_at(src, i + 32)
-    if u32_at(src, i) != 0x0201_4B50 || e.next.to_u64() > src.len() || e.next < at { e = Entry { header: model.NONE, name_len: 0, name: 0, ..e } }
-    e
+    if u32_at(src, i) == DIRECTORY && e.next.to_u64() <= src.len() && e.next > at { return true }
+    e = before(at)
+    false
 }
 
 @inline @overflow(wrap)
