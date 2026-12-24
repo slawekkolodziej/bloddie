@@ -14,7 +14,7 @@ priv const FULL: u64 = 1_000_000_000_000_000_000
 
 /// Digits after the 19th are ignored. Reads the number at `at` and leaves `at` on the first byte after it. Text that is not a number
 /// (`NaN`, `Infinity`, `null`) reads as 0 without moving past its first letter.
-@overflow(wrap)
+@inline(never) @overflow(wrap)
 priv fn read_number(src: [u8], mut at: u32) -> f32 {
     let n = src.len()
     let i = at.to_u64()

@@ -12,7 +12,7 @@ priv struct Bits { src: [u8], at: u64, word: u64, held: u32 }
 /// Indexed by the next `bits` bits of input: symbol << 4 | code length, or 0 for no such code.
 priv struct Codes { table: Vec<u16>, bits: u32 }
 
-@inline @overflow(wrap)
+@inline(never) @overflow(wrap)
 priv fn refill(mut b: Bits) {
     while b.held <= 56 && b.at < b.src.len() {
         b.word |= b.src[b.at].to_u64() << b.held.to_u64()
@@ -22,7 +22,7 @@ priv fn refill(mut b: Bits) {
 }
 
 /// The next `n` bits, at most 16.
-@inline @overflow(wrap)
+@inline(never) @overflow(wrap)
 priv fn take_bits(mut b: Bits, n: u32) -> u32 fails { Error } {
     if b.held < n { refill(mut b) }
     if b.held < n { fail .NotLottie }
@@ -32,7 +32,7 @@ priv fn take_bits(mut b: Bits, n: u32) -> u32 fails { Error } {
     v.to_u32()
 }
 
-@inline @overflow(wrap)
+@inline(never) @overflow(wrap)
 priv fn take_symbol(mut b: Bits, c: Codes) -> u32 fails { Error } {
     if b.held < 15 { refill(mut b) }
     let e = c.table[b.word & (1u64 << c.bits.to_u64()) - 1].to_u32()
@@ -44,7 +44,7 @@ priv fn take_symbol(mut b: Bits, c: Codes) -> u32 fails { Error } {
 }
 
 /// Builds the canonical code for `lengths`. Incomplete codes are legal and simply have holes.
-@overflow(wrap)
+@inline(never) @overflow(wrap)
 priv fn set_codes(mut c: Codes, lengths: [u8]) fails { Error } {
     let next: [u32; 16] = [0; 16]
     let max: u64 = 1

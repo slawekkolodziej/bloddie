@@ -45,9 +45,10 @@ priv fn image(mut l: Loader, o: Obj) -> Def {
 priv fn image_source(mut l: Loader, o: Obj) -> Def {
     let file = text(l, o, 'p')
     if file.is_empty() || !get(l, o, 'w').exists() { return .None }
-    let src = if file.starts_with("data:") { "" } else { text(l, o, 'u') }
-    src.push(file)
-    let image = model.Image { name: name(mut l, o, K_ID), width: num(l, o, 'w', 0.0), height: num(l, o, 'h', 0.0), src: intern(mut l, move src) }
+    let src: Vec<u8> = []
+    if !starts(file, "data:") { src.push_bytes(text(l, o, 'u')) }
+    src.push_bytes(file)
+    let image = model.Image { name: name(mut l, o, K_ID), width: num(l, o, 'w', 0.0), height: num(l, o, 'h', 0.0), src: intern(mut l, to_text(src)) }
     l.c.images.push(image)
     .Image { index: l.c.images.len().to_u32() - 1 }
 }

@@ -58,20 +58,19 @@ pub fn Json.weight(j: Json, v: Val) -> u64 {
     if j.is_object(v) || j.is_array(v) { (j.marks[v.mark].end - v.at).to_u64() } else { 0 }
 }
 
-/// The closing quote of the string that opens at `at`.
-@overflow(wrap)
+/// The closing quote of the string that opens at `at`. Indexing proved that there is one.
+@inline(never) @overflow(wrap)
 priv fn text_end(src: [u8], at: u32) -> u32 {
-    let n = src.len()
-    let i = at.to_u64() + 1
+    let i = at + 1
     loop {
-        i = std.bytes.find_byte2(src, std.num.min<u64>(i, n), n, '"', '\\')
-        if i >= n || src[i] == '"' { return std.num.min<u64>(i, n - 1).to_u32() }
-        i += 2
+        let c = src[i]
+        if c == '"' { return i }
+        i += if c == '\\' { 2 } else { 1 }
     }
 }
 
 /// Steps over the value at `at` and answers it. `mark` counts brackets along the way.
-@inline @overflow(wrap)
+@inline(never) @overflow(wrap)
 priv fn step_value(j: Json, mut at: u32, mut mark: u32) -> Val {
     let v = Val { at, mark }
     let c = j.src[at]
@@ -92,7 +91,7 @@ priv fn step_value(j: Json, mut at: u32, mut mark: u32) -> Val {
 priv fn ends_scalar(c: u8) -> bool { c <= ' ' || c == ',' || c == '"' || (c | 0x20) == 0x7B || (c | 0x20) == 0x7D }
 
 /// Lists the fields of an object; anything else has none. Pair with `close`.
-@overflow(wrap)
+@inline(never) @overflow(wrap)
 pub fn Json.open(mut j: Json, v: Val) -> Obj {
     let from = j.fields.len().to_u32()
     if !j.is_object(v) { return Obj { from, to: from } }
@@ -123,7 +122,7 @@ pub fn Json.open(mut j: Json, v: Val) -> Obj {
 pub fn Json.close(mut j: Json, o: Obj) { j.fields.truncate(o.from.to_u64()) }
 
 /// The last field with this key, as `JSON.parse` would keep, or `MISSING`.
-@overflow(wrap)
+@inline(never) @overflow(wrap)
 pub fn Json.get(j: Json, o: Obj, k: u64) -> Val {
     let i = o.to
     while i > o.from {
@@ -139,13 +138,14 @@ pub fn Json.get(j: Json, o: Obj, k: u64) -> Val {
 pub fn Json.key_text(j: Json, f: Field) -> str { j.text(Val { at: f.name, mark: 0 }) }
 
 /// Walks an array. A single value counts as an array of one, a missing one as empty.
+@inline(never)
 pub fn Json.items(j: Json, v: Val) -> Items {
     if j.is_array(v) { return Items { at: v.at + 1, end: j.marks[v.mark].end, mark: v.mark + 1, single: false } }
     Items { at: v.at, end: if v.exists() { v.at + 1 } else { v.at }, mark: v.mark, single: true }
 }
 
 /// The next element, or `MISSING` at the end.
-@inline @overflow(wrap)
+@inline(never) @overflow(wrap)
 pub fn Json.next(j: Json, mut it: Items) -> Val {
     if it.single {
         if it.at >= it.end { return MISSING }
@@ -159,7 +159,7 @@ pub fn Json.next(j: Json, mut it: Items) -> Val {
 }
 
 /// The next element as a number, without looking at it twice.
-@inline @overflow(wrap)
+@inline(never) @overflow(wrap)
 pub fn Json.next_num(j: Json, mut it: Items, mut out: f32) -> bool {
     if it.single {
         let v = j.next(mut it)
@@ -180,7 +180,7 @@ pub fn Json.next_num(j: Json, mut it: Items, mut out: f32) -> bool {
 }
 
 /// A number, wherever it hides: `5`, `"5"`, `[5]`, `true`.
-@overflow(wrap)
+@inline(never) @overflow(wrap)
 pub fn Json.num(j: Json, v: Val, default: f32) -> f32 {
     let c = j.first(v)
     let at = v.at
@@ -197,18 +197,21 @@ pub fn Json.num(j: Json, v: Val, default: f32) -> f32 {
 }
 
 /// A small non-negative integer.
+@inline(never)
 pub fn Json.int(j: Json, v: Val, default: u32) -> u32 { if v.exists() { j.num(v, default.to_f32()).to_u32() } else { default } }
 
+@inline(never)
 pub fn Json.flag(j: Json, v: Val) -> bool { j.num(v, 0.0) != 0.0 }
 
 /// The unescaped string, "" for anything else. Broken UTF-8 and lone surrogates become U+FFFD.
-@overflow(wrap)
+@inline(never) @overflow(wrap)
 pub fn Json.text(j: Json, v: Val) -> str {
     if !j.is_text(v) { return "" }
     let raw = j.src[v.at + 1..text_end(j.src, v.at)]
-    if std.bytes.find_byte(raw, 0, raw.len(), '\\') == raw.len() { return std.text.from_utf8_lossy(raw) }
-    let out: Vec<u8> = []
-    let i: u64 = 0
+    let i = find(raw, '\\')
+    if i == raw.len() { return to_text(raw) }
+    let out: Vec<u8> = Vec.with_capacity(raw.len())
+    out.push_bytes(raw[0..i])
     while i < raw.len() {
         let c = raw[i]
         i += 1
@@ -233,11 +236,31 @@ pub fn Json.text(j: Json, v: Val) -> str {
             out.push(8)
         } else if e == 'f' { out.push(12) } else { out.push(e) }
     }
-    std.text.from_utf8_lossy(out)
+    to_text(out)
+}
+
+/// Where `c` is first, or the length.
+@inline(never) @overflow(wrap)
+priv fn find(s: [u8], c: u8) -> u64 {
+    let i: u64 = 0
+    while i < s.len() && s[i] != c { i += 1 }
+    i
+}
+
+/// Text that is not UTF-8 keeps its ASCII and gets question marks for the rest.
+@inline(never)
+priv fn to_text(s: [u8]) -> str {
+    try { std.text.from_utf8_slice(s)? } catch {
+        std.Malformed { .. } => {
+            let ascii: Vec<u8> = []
+            for c in s { ascii.push(if c < 0x80 { c } else { '?' }) }
+            std.text.from_utf8_slice(ascii) ?? ""
+        }
+    }
 }
 
 /// Four hex digits, or U+FFFD.
-@overflow(wrap)
+@inline(never) @overflow(wrap)
 priv fn hex4(raw: [u8], at: u64) -> u32 {
     if at + 4 > raw.len() { return 0xFFFD }
     let v: u32 = 0
@@ -250,7 +273,7 @@ priv fn hex4(raw: [u8], at: u64) -> u32 {
     v
 }
 
-@overflow(wrap)
+@inline(never) @overflow(wrap)
 priv fn push_code(mut out: Vec<u8>, code: u32) {
     let c = if code >> 11 == 0x1B { 0xFFFD } else { code }
     if c < 0x80 {
