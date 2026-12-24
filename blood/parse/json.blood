@@ -190,6 +190,10 @@ priv fn word(l: Loader, v: u32) -> u32 { if is_text(l, v) { key(raw(l, v)) } els
 @inline(never)
 priv fn text(l: Loader, v: u32) -> str { if is_text(l, v) { unescape(raw(l, v)) } else { "" } }
 
+/// Whether the string at `start` is `s`.
+@inline(never)
+priv fn says(src: [u8], start: u32, s: [u8]) -> bool { equal(unescape(raw_at(src, start)), s) }
+
 @inline(never)
 priv fn unescape(s: [u8]) -> str {
     let out: Vec<u8> = []

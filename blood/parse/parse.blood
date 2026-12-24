@@ -20,6 +20,21 @@ pub struct Loaded {
     pub animations: Vec<str>
     pub active: u32
     pub slots: Slots
+    pub settings: Settings
+}
+
+/// How an archive wants its animation played. What it does not say, and plain JSON never does, is as
+/// in the defaults: once, forwards, over nothing.
+@derive(Copy, Eq, Show)
+pub struct Settings {
+    pub autoplay: bool
+    /// Times to play; 0 is for ever.
+    pub loops: u32
+    /// Negative is reverse.
+    pub speed: f32
+    pub bounce: bool
+    /// `0xRRGGBBAA`
+    pub background: u32
 }
 
 /// Loads Lottie JSON, a `.lottie` archive (its initial animation) or a gzipped or zipped JSON file.
@@ -45,7 +60,7 @@ priv const MAX_FRAME: f32 = 1e6
 priv fn load_json(src: [u8]) -> Loaded fails { Error } {
     let l = new_loader(src)?
     map_file(mut l)?
-    let r = Loaded { comp: model.Comp.new(), warnings: warnings(l), assets: [], animations: [], active: 0, slots: new_slots(mut l) }
+    let r = Loaded { comp: model.Comp.new(), warnings: warnings(l), assets: [], animations: [], active: 0, slots: new_slots(mut l), settings: Settings { autoplay: false, loops: 1, speed: 1.0, bounce: false, background: 0 } }
     // Taking `l` apart instead would drop its other fields one by one.
     std.mem.swap(mut r.comp, mut l.c)
     r

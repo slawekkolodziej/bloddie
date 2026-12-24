@@ -84,6 +84,20 @@ test "gzipped JSON loads, with and without a name in the header" {
     }
 }
 
+test "a wrong directory offset is found out" {
+    let data = zip_of([("a/a.json", sized(4))])
+    // The end record is 25 bytes with its comment, and the offset 16 bytes into it.
+    data[data.len() - 9] += 16
+    assert load(data)?.comp.width == 4.0
+    // Bytes between the directory and the end record: then it is the offset that is right.
+    let gap = zip_of([("a/a.json", sized(5))])
+    let end = gap.len() - 25
+    let moved = gap.view_of()[0..end].to_vec()
+    moved.push_str("gap")
+    moved.push_bytes(gap.view_of()[end..])
+    assert load(moved)?.comp.width == 5.0
+}
+
 test "damaged archives fail or lose files, but never trap" {
     let data = zip_of([("a/a.json", sized(1)), ("i/a.png", "PNG!"), ("manifest.json", "{\"animations\":[{\"id\":\"a\"}]}")])
     for n in 0..data.len() { let _ = try load(data.view_of()[0..n]) }
@@ -98,7 +112,8 @@ test "damaged archives fail or lose files, but never trap" {
 
 test "a stored file that lies about its size is refused" {
     let data = zip_of([("a/a.json", sized(1)), ("i/a.png", "PNG!")])
-    let e = entry(data, entry(data, directory(data)?).next)
+    let e = before(directory(data)?)
+    assert walk(data, mut e) && walk(data, mut e)
     assert unpack(data, e, 4)? == b"PNG!"
     assert (try unpack(data, e, 3)) is .Err(.Limits)
     e.size = 0
