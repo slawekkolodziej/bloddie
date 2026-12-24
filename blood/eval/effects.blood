@@ -80,13 +80,13 @@ priv fn effect_space(l: model.Layer, m: geom.Mat, scene: Scene) -> geom.Mat {
 }
 
 /// Draws the layer's content through its effects and styles.
-priv fn affected(mut ev: Evaluator, mut c: Chain, comp: model.Comp, l: model.Layer, m: geom.Mat, scene: Scene, mut out: dlist.List) {
+priv fn affected(mut ev: Evaluator, mut c: Chain, mut comp: model.Comp, l: model.Layer, m: geom.Mat, scene: Scene, mut out: dlist.List) {
     let base = effect_space(l, m, scene)
     let fx = has(ev, dlist.FX)
     // Blurs and shadows bring in what lies outside the clip.
     c.clip = clip_before(fx, comp, l, 0, base, scene)
     let place = if fx { carried(m, base, after_effect(comp, l, 0, base, scene.t)) } else { m }
-    c.open = masked(mut ev, comp, l, place, Scene { clip: c.clip, ..scene }, mut out)
+    c.open = masked(mut ev, mut comp, l, place, Scene { clip: c.clip, ..scene }, mut out)
     c.fx = out.fx.len()
     let at = l.effects.at.to_u64()
     for i in 0..effect_count(l) {
@@ -98,12 +98,12 @@ priv fn affected(mut ev: Evaluator, mut c: Chain, comp: model.Comp, l: model.Lay
         let own = if fx { after_effect(comp, l, i + 1, base, scene.t) } else { base }
         let a = args_of(comp, e.params, scene.t, false, own)
         if module == dlist.FX {
-            apply_effect(mut ev, mut c, kind, a, comp, l, scene, mut out)
+            apply_effect(mut ev, mut c, kind, a, mut comp, l, scene, mut out)
             continue
         }
         // These bring the picture in from anywhere, but only what the rest can use matters now.
         if kind is .Pin || kind is .Tile { c.clip_next(clip_before(fx, comp, l, i + 1, base, scene), mut out) }
-        apply_mover(mut ev, mut c, kind, a, comp, l, carried(m, base, own), scene, mut out)
+        apply_mover(mut ev, mut c, kind, a, mut comp, l, carried(m, base, own), scene, mut out)
     }
     if l.styles.len > 0 && has(ev, dlist.WARP) { add_gradients(mut ev, mut c, comp, l, m, scene, mut out) }
     if fx && l.styles.len > 0 { add_styles(mut c, comp, l, scene, mut out) }

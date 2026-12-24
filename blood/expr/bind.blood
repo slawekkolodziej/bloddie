@@ -8,12 +8,14 @@ priv fn bind(mut s: Script, comp: model.Comp) {
     s.lists_of.clear()
     s.refs.clear()
     s.outs.clear()
+    s.spots.clear()
     s.turn += 1
     s.root_at = std.f64.NAN
     let none = Ref { p: model.Prop.absent(), layer: 0, node: UNDEFINED, role: 0, frame: std.f64.NAN }
     for _ in comp.exprs {
         s.refs.push(none)
         s.outs.push(NO_OUT)
+        s.spots.push(NO_SPOT)
     }
     s.kept_refs = s.refs.len()
     fill(mut s.comp_of, comp.layers.len(), 0)
@@ -54,7 +56,8 @@ priv fn fill(mut v: Vec<u32>, n: u64, x: u32) {
 priv fn note(mut s: Script, layer: u32, node: Value, role: u32, p: model.Prop, drawn: bool) {
     if p.expr.to_u64() >= s.kept_refs { return }
     s.refs[p.expr] = Ref { p, layer, node, role, frame: std.f64.NAN }
-    if drawn { s.sites.push(Site { layer, expr: p.expr, pose: node.kind() == K_POSE && s.owner[node.a()] == model.NONE }) }
+    // Of more than four numbers, like those of a gradient, an expression would only have the first ones.
+    if drawn && s.entry[p.expr] != model.NONE && p.dims <= 4 { s.sites.push(Site { layer, expr: p.expr, pose: node.kind() == K_POSE && s.owner[node.a()] == model.NONE }) }
 }
 
 @inline(never)

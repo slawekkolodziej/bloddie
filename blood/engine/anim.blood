@@ -30,7 +30,7 @@ pub struct Anim {
     pub image_scale: Vec<geom.Vec2>
     /// The state of its text, if it has any; see glyphs.blood.
     pub letters: Vec<eval.Letters>
-    /// Its expressions, once they are compiled, if it has any.
+    /// Its expressions, if it has any; `expr.settle` fills it.
     pub script: expr.Script
     pub width: u32
     pub height: u32
@@ -73,10 +73,9 @@ pub fn Anim.evaluate(mut a: Anim, mut s: Shared) {
     let live = a.comp.exprs.len() > 0 && s.evaluator.modules & dlist.EXPR != 0
     if texts { begin_text(mut a, mut s) }
     if live {
-        if !a.script.is_ready() { expr.compile(mut a.script, mut a.comp) }
         std.mem.swap(mut a.script, mut s.evaluator.script)
     }
-    s.evaluator.frame(a.comp, a.player.frame(), a.mat, a.width, a.height, mut s.list)
+    s.evaluator.frame(mut a.comp, a.player.frame(), a.mat, a.width, a.height, mut s.list)
     if texts { std.mem.swap(mut a.letters, mut s.evaluator.letters) }
     if live { std.mem.swap(mut a.script, mut s.evaluator.script) }
     if a.image_scale.len() == 0 { return }

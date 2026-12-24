@@ -30,28 +30,13 @@ priv fn trace(mut s: Script, comp: model.Comp, v: Value) -> Value {
         return val(K_DRAWN, l.a(), if o.closed { 1 } else { 0 })
     }
     if o.kind != .Track { return oops(mut s) }
-    let a = o.p.at
-    let b = a
-    let u: f64 = 0.0
-    if o.p.keys.len > 0 {
-        let seg = locate(comp, o.p.keys, o.frame.to_f64())
-        let k = comp.keys[seg.key]
-        a = k.from
-        if seg.u > 0.0 {
-            b = k.to
-            u = eased(comp, k, 0, seg.u)
-        } else { b = a }
-    }
-    let p = comp.beziers[a]
-    let q = comp.beziers[b]
-    let n = if p.len == 0 || q.len == 0 { 0 } else { std.num.max<u32>(p.len, q.len) }
-    let l = new_list(mut s, std.num.min<u32>(n, 1 << 14) * 6)
-    for i in 0..n * 6 {
+    let w = halfway(comp, o.p, o.frame.to_f64())
+    let l = new_list(mut s, std.num.min<u32>(w.n, 1 << 14) * 6)
+    for i in 0..w.n * 6 {
         if s.fault != .None { return UNDEFINED }
-        let x = corner(comp, p, i)
-        append(mut s, l, number(x + (corner(comp, q, i) - x) * u))
+        append(mut s, l, number(blended(comp, w, i)))
     }
-    val(K_DRAWN, l.a(), if p.closed { 1 } else { 0 })
+    val(K_DRAWN, l.a(), if w.a.closed { 1 } else { 0 })
 }
 
 /// Number `i` of a path's list. Past the end it is the last point again.

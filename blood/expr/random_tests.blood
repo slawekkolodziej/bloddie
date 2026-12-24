@@ -94,7 +94,7 @@ priv fn endure(x: str) fails { parse.Error } {
     compile(mut s, mut c)
     let bytes = s.bytes.len()
     for t in [0.0f32, 3.5, 3.5, -1e9, 1e30] {
-        settle(mut s, c, 0, t)
+        settle(mut s, mut c, 0, t)
         assert s.fuel <= FUEL && s.depth == 0
         assert s.cells.len() == 0 && s.lists.len() == 0 && s.scopes.len() == 0 && s.stack.len() == 0 && s.frames.len() == 0 && s.handlers.len() == 0
         assert s.bytes.len() == bytes && s.refs.len() == s.kept_refs
@@ -126,8 +126,8 @@ test "the same frame gives the same answer, whatever was drawn before" (seed: u6
     let (a, b) = (Script.new(), Script.new())
     compile(mut a, mut c)
     compile(mut b, mut c)
-    for t in [1.0f32, 7.0, 2.0] { settle(mut a, c, 0, t) }
-    settle(mut b, c, 0, 2.0)
+    for t in [1.0f32, 7.0, 2.0] { settle(mut a, mut c, 0, t) }
+    settle(mut b, mut c, 0, 2.0)
     assert a.outs[0].kind == b.outs[0].kind
     if a.outs[0].kind == .Text { assert a.texts[0] == b.texts[0] }
 }

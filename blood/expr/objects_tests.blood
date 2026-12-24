@@ -98,11 +98,11 @@ test "a value that changes is not taken for a constant because it also reads one
         c.transforms[c.layers[2].transform].rot.expr = 1
         let s = Script.new()
         compile(mut s, mut c)
-        settle(mut s, c, 0, 2.0)
+        settle(mut s, mut c, 0, 2.0)
         assert s.outs[0].kind == .Text
         let first = s.texts[0].clone()
         assert s.outs[1].still && !s.outs[0].still
-        settle(mut s, c, 0, 7.0)
+        settle(mut s, mut c, 0, 7.0)
         assert s.texts[0] != first
     }
 }

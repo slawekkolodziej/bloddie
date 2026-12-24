@@ -302,8 +302,8 @@ test "effects stop allocating once warm" {
     let _ = mk_list(mut c, [l])
     let ev = Evaluator.new()
     let out = dlist.List.new()
-    ev.frame(c, 0.0, geom.IDENTITY, 100, 100, mut out)
+    ev.frame(mut c, 0.0, geom.IDENTITY, 100, 100, mut out)
     let held = [out.ops.cap(), out.nums.cap(), out.fx.cap(), out.path.pts.cap(), out.stops.cap()]
-    for _ in 0..5 { ev.frame(c, 0.0, geom.IDENTITY, 100, 100, mut out) }
+    for _ in 0..5 { ev.frame(mut c, 0.0, geom.IDENTITY, 100, 100, mut out) }
     assert held == [out.ops.cap(), out.nums.cap(), out.fx.cap(), out.path.pts.cap(), out.stops.cap()]
 }

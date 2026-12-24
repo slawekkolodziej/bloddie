@@ -39,7 +39,7 @@ priv fn source_rect(mut s: Script, comp: model.Comp, layer: u32) -> Value {
         .Solid { width, height, .. } => (0.0f64, 0.0f64, width.to_f64(), height.to_f64())
         .Precomp { width, height, .. } => (0.0f64, 0.0f64, width.to_f64(), height.to_f64())
         .Image { image } => (0.0f64, 0.0f64, comp.images[image].width.to_f64(), comp.images[image].height.to_f64())
-        .Text { text } => text_rect(mut s, comp, layer, comp.texts[text].doc)
+        .Text { text } => text_rect(mut s, comp, layer, original(s, comp.texts[text].doc))
         _ => (0.0f64, 0.0f64, 100.0f64, 100.0f64)
     }
     let out = new_list(mut s, 8)

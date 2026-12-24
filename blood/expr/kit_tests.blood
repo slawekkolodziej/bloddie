@@ -26,7 +26,7 @@ priv fn at(x: str, t: f32) -> str fails { parse.Error } {
     let c = mk_comp(scene(x))?
     let s = Script.new()
     compile(mut s, mut c)
-    settle(mut s, c, 0, t)
+    settle(mut s, mut c, 0, t)
     if s.outs[0].kind == .Text { std.text.from_utf8_lossy(s.texts[0]) } else { "hello" }
 }
 

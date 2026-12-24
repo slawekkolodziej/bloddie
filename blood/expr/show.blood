@@ -1,0 +1,170 @@
+/// Results go where the evaluator finds the values of keyframes: into the composition itself. So it knows
+/// nothing about expressions, and draws a property with one like any other.
+///
+/// The parser gives every property values and keyframes of its own. [[claim]] moves those of a property with
+/// an expression aside, for the expressions to read, and [[show]] puts a value for the frame in their place.
+namespace expr
+
+/// The place of a result: an index in `Comp.nums`, `beziers` or `docs`, like `Prop.at`.
+@derive(Copy)
+priv struct Spot {
+    at: u32
+    /// For paths, where their numbers go in `Comp.nums`, and how many there is room for.
+    nums: u32
+    room: u32
+}
+
+priv const NO_SPOT: Spot = Spot { at: model.NONE, nums: 0, room: 0 }
+
+/// The property as it is in the file, before an expression.
+@inline(never)
+priv fn original(s: Script, p: model.Prop) -> model.Prop {
+    if p.expr.to_u64() < s.kept_refs && !s.refs[p.expr].p.is_absent() { s.refs[p.expr].p } else { p }
+}
+
+/// Adds a copy of value `at` of a property to the end of its pool, and answers where that is.
+@inline(never) @overflow(wrap)
+priv fn copied(mut comp: model.Comp, role: u32, at: u32, dims: u32) -> u32 {
+    if is_path(role) {
+        let b = comp.beziers[at]
+        comp.beziers.push(b)
+        return comp.beziers.len().to_u32() - 1
+    }
+    if role == N_SOURCE_TEXT {
+        let d = comp.docs[at]
+        comp.docs.push(d)
+        return comp.docs.len().to_u32() - 1
+    }
+    let to = comp.nums.len().to_u32()
+    for i in at..at + dims {
+        let x = comp.nums[i]
+        put(mut comp.nums, x)
+    }
+    to
+}
+
+@inline
+priv fn is_path(role: u32) -> bool { role == N_PATH || role == N_MASK_PATH }
+
+@inline(never) @overflow(wrap)
+priv fn claim(mut s: Script, mut comp: model.Comp, e: u32) {
+    let r = s.refs[e]
+    if s.spots[e].at != model.NONE { return }
+    let at = r.p.at
+    let copy = copied(mut comp, r.role, at, r.p.dims)
+    if r.p.keys.len == 0 { r.p.at = copy } else {
+        // Before the first key, whatever the time is. Between it and the next one is the direction in which
+        // a layer turns that follows its path.
+        let to = if is_path(r.role) || r.role == N_SOURCE_TEXT { copy } else { copied(mut comp, r.role, at, r.p.dims) }
+        let from = r.p.keys.at
+        r.p.keys.at = comp.keys.len().to_u32()
+        for i in from..from + r.p.keys.len {
+            let k = comp.keys[i]
+            comp.keys.push(k)
+            comp.keys[i] = model.Key { t: std.f32.INFINITY, from: copy, to, ease: 0, ease_dims: 0, hold: false, spatial: model.NONE }
+        }
+        at = copy
+    }
+    s.refs[e] = r
+    s.spots[e] = Spot { at, ..NO_SPOT }
+}
+
+/// Puts what expression `e` came to at frame `t` in its place. If it failed, that is what the keyframes say.
+@inline(never) @overflow(wrap)
+priv fn show(mut s: Script, mut comp: model.Comp, e: u32, t: f64) {
+    let r = s.refs[e]
+    let o = s.outs[e]
+    let spot = s.spots[e]
+    if is_path(r.role) { return show_path(mut s, mut comp, e, if o.kind == .None { Out { kind: .Track, p: r.p, frame: t.to_f32(), ..NO_OUT } } else { o }) }
+    if r.role == N_SOURCE_TEXT {
+        let d = comp.docs[document(comp, r.p, t)]
+        if o.kind == .Text && s.fuel > s.texts[e].len() {
+            s.fuel -= s.texts[e].len()
+            d.text = comp.names.len().to_u32()
+            comp.names.push(std.text.from_utf8_lossy(s.texts[e]))
+        }
+        comp.docs[spot.at] = d
+        return
+    }
+    let x = sample(comp, r.p, t)
+    for i in 0..std.num.min<u32>(r.p.dims, 4) {
+        if o.kind == .Numbers && i < o.x.n && o.x.v[i] == o.x.v[i] { x.v[i] = o.x.v[i] }
+        comp.nums[spot.at + i] = x.v[i].to_f32()
+    }
+    if r.role == N_POSITION && r.p.keys.len > 1 && comp.layers[r.layer].auto_orient {
+        let d = heading(comp, r.p, t)
+        for i in 0..2u32 { comp.nums[spot.at + r.p.dims + i] = (x.v[i] + d.v[i]).to_f32() }
+    }
+}
+
+/// Where a property was going at frame `t`, or before that if it stands still. Like in lottie-web, the
+/// direction is that of the keyframes, also under an expression.
+@overflow(wrap)
+priv fn heading(comp: model.Comp, p: model.Prop, t: f64) -> Nums {
+    let last = p.keys.at + p.keys.len - 1
+    let at = limit(t, comp.keys[p.keys.at].t.to_f64(), comp.keys[last].t.to_f64() - 0.01)
+    let i = locate(comp, p.keys, at).key
+    loop {
+        let a = sample(comp, p, at)
+        let b = sample(comp, p, at + 0.01)
+        for k in 0..2u64 { b.v[k] -= a.v[k] }
+        if b.v[0] != 0.0 || b.v[1] != 0.0 || i <= p.keys.at { return b }
+        at = comp.keys[i].t.to_f64() - 0.01
+        i -= 1
+    }
+}
+
+@inline(never) @overflow(wrap)
+priv fn show_path(mut s: Script, mut comp: model.Comp, e: u32, o: Out) {
+    let spot = s.spots[e]
+    let w = if o.kind == .Track { halfway(comp, o.p, o.frame.to_f64()) } else { Between { a: NO_PATH, b: NO_PATH, u: 1.0, n: (s.drawn[o.source].len() / 6).to_u32() } }
+    if o.kind == .Track && w.u == 0.0 {
+        comp.beziers[spot.at] = w.a
+        return
+    }
+    let size = w.n * 6
+    if size > spot.room {
+        // Twice as much, so that a path that keeps growing does not leave more than it takes.
+        spot.nums = comp.nums.len().to_u32()
+        spot.room = size * 2
+        for _ in 0..spot.room { put(mut comp.nums, 0.0) }
+        s.spots[e] = spot
+    }
+    for i in 0..size {
+        comp.nums[spot.nums + i] = if o.kind == .Track { blended(comp, w, i).to_f32() } else { s.drawn[o.source][i] }
+    }
+    comp.beziers[spot.at] = model.Bezier { at: spot.nums, len: w.n, closed: if o.kind == .Track { w.a.closed } else { o.closed } }
+}
+
+priv const NO_PATH: model.Bezier = model.Bezier { at: 0, len: 0, closed: false }
+
+/// A path `u` of the way from `a` to `b`, with `n` vertices.
+@derive(Copy)
+priv struct Between { a: model.Bezier, b: model.Bezier, u: f64, n: u32 }
+
+/// Path property `p` at frame `t`.
+@inline(never) @overflow(wrap)
+priv fn halfway(comp: model.Comp, p: model.Prop, t: f64) -> Between {
+    let a = p.at
+    let b = a
+    let u: f64 = 0.0
+    if p.keys.len > 0 {
+        let seg = locate(comp, p.keys, t)
+        let k = comp.keys[seg.key]
+        a = k.from
+        b = a
+        if seg.u > 0.0 {
+            b = k.to
+            u = eased(comp, k, 0, seg.u)
+        }
+    }
+    let (from, to) = (comp.beziers[a], comp.beziers[b])
+    Between { a: from, b: to, u, n: if from.len == 0 || to.len == 0 { 0 } else { std.num.max<u32>(from.len, to.len) } }
+}
+
+/// One of its six numbers for each vertex.
+@inline(never)
+priv fn blended(comp: model.Comp, w: Between, i: u32) -> f64 {
+    let x = corner(comp, w.a, i)
+    x + (corner(comp, w.b, i) - x) * w.u
+}

@@ -183,7 +183,7 @@ priv fn mention(mut s: Script, comp: model.Comp, layer: u32, node: Value, role: 
         halt(mut s)
         return UNDEFINED
     }
-    put(mut s.refs, Ref { p, layer, node, role, frame: std.f64.NAN })
+    put(mut s.refs, Ref { p: original(s, p), layer, node, role, frame: std.f64.NAN })
     let a = s.refs.len().to_u32() - 1
     if role == N_PATH || role == N_MASK_PATH { return thing(K_PATH, a) }
     if role == N_SOURCE_TEXT { return words(mut s, comp, a) }

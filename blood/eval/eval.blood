@@ -37,7 +37,8 @@ pub struct Evaluator {
     /// What text layers need, or nothing before the first one; see [[Letters]].
     pub letters: Vec<Letters>
 
-    /// The expressions of the composition being drawn, which is not ready if it has none.
+    /// The expressions of the composition being drawn, if it has any. Whoever has several compositions puts
+    /// the right one in before a frame.
     pub script: expr.Script
 }
 
@@ -72,7 +73,7 @@ pub fn Evaluator.new() -> Evaluator {
 }
 
 /// Replaces `out` with `comp` at `frame`. `view` maps composition units to device pixels.
-pub fn Evaluator.frame(mut ev: Evaluator, comp: model.Comp, frame: f32, view: geom.Mat, width: u32, height: u32, mut out: dlist.List) {
+pub fn Evaluator.frame(mut ev: Evaluator, mut comp: model.Comp, frame: f32, view: geom.Mat, width: u32, height: u32, mut out: dlist.List) {
     out.begin(width, height)
     ev.budget = BUDGET
     ev.spilled = false
@@ -81,7 +82,7 @@ pub fn Evaluator.frame(mut ev: Evaluator, comp: model.Comp, frame: f32, view: ge
     let canvas = geom.Rect { x0: 0.0, y0: 0.0, x1: width.to_f32(), y1: height.to_f32() }
     if canvas.is_empty() || comp.comps.len() == 0 { return }
     let scene = Scene { view, clip: canvas, t: frame, depth: 0, visit: 0, camera: .None }
-    composition(mut ev, comp, 0, comp.width, comp.height, scene, mut out)
+    composition(mut ev, mut comp, 0, comp.width, comp.height, scene, mut out)
 }
 
 @inline
@@ -99,7 +100,7 @@ priv fn spend(mut ev: Evaluator, n: u64) -> bool {
 }
 
 /// Draws layer list `index` cut to its size. `scene` carries the place and time.
-priv fn composition(mut ev: Evaluator, comp: model.Comp, index: u32, width: f32, height: f32, scene: Scene, mut out: dlist.List) {
+priv fn composition(mut ev: Evaluator, mut comp: model.Comp, index: u32, width: f32, height: f32, scene: Scene, mut out: dlist.List) {
     if index.to_u64() >= comp.comps.len() || scene.depth > MAX_DEPTH { return }
     let quad = corners(scene.view, width, height)
     let .Some(frame) = quad_bounds(quad) else { return }
@@ -109,7 +110,7 @@ priv fn composition(mut ev: Evaluator, comp: model.Comp, index: u32, width: f32,
     let start = out.ops.len()
     let outer_spilled = ev.spilled
     ev.spilled = false
-    layers(mut ev, comp, index, width, height, Scene { clip: inner, ..scene }, mut out)
+    layers(mut ev, mut comp, index, width, height, Scene { clip: inner, ..scene }, mut out)
     // Content that stays inside an upright frame needs no clip. `inner` is whole pixels, so an edge
     // between pixels still clips.
     let upright = scene.view.b == 0.0 && scene.view.c == 0.0
@@ -145,10 +146,10 @@ priv fn clip_ops(mut out: dlist.List, from: u64, quad: [geom.Vec2; 4], bounds: g
 }
 
 /// Draws layer list `index` bottom to top.
-priv fn layers(mut ev: Evaluator, comp: model.Comp, index: u32, width: f32, height: f32, outer: Scene, mut out: dlist.List) {
+priv fn layers(mut ev: Evaluator, mut comp: model.Comp, index: u32, width: f32, height: f32, outer: Scene, mut out: dlist.List) {
     let list = comp.comps[index].layers
     if !spend(mut ev, list.len.to_u64()) { return }
-    if ev.script.is_ready() { expr.settle(mut ev.script, comp, index, outer.t) }
+    if comp.exprs.len() > 0 && has(ev, dlist.EXPR) { expr.settle(mut ev.script, mut comp, index, outer.t) }
     ev.visit += 1
     let scene = Scene { visit: ev.visit, camera: .None, ..outer }
     scene.camera = camera(mut ev, comp, list, width, height, scene)
@@ -157,6 +158,6 @@ priv fn layers(mut ev: Evaluator, comp: model.Comp, index: u32, width: f32, heig
     while i > at {
         i -= 1
         let l = comp.layers[i]
-        if !l.hidden && !l.matte_source { layer(mut ev, comp, i, scene, mut out) }
+        if !l.hidden && !l.matte_source { layer(mut ev, mut comp, i, scene, mut out) }
     }
 }

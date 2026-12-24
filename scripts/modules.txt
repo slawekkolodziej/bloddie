@@ -46,6 +46,6 @@ warp   9.2  eval.apply_mover eval.add_gradients raster.apply_warp raster.move_pi
 ? "ty":\s*(8|2[267])\b|"ADBE (Ramp|Stroke|Linear|Ven|Corner|Tile|Bulge)
 
 # After Effects expressions.
-expr   35   expr.compile expr.settle eval.made_path
+expr   35   expr.settle
 ? "x":\s*"[^"]
 > 'var let const' 'position2 object number string boolean'

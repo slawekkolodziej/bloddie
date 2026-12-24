@@ -86,6 +86,10 @@ pub struct Script {
     priv lists_of: Vec<model.Span>
 
     priv outs: Vec<Out>
+    /// Where the result of each expression goes; see show.blood.
+    priv spots: Vec<Spot>
+    /// The names after these are texts of the frame.
+    priv kept_names: u64
     priv texts: Vec<Vec<u8>>
     priv drawn: Vec<Vec<f32>>
 
@@ -115,20 +119,17 @@ pub fn Script.new() -> Script {
         stack: [], cells: [], lists: [], bytes: [], scopes: [], frames: [], handlers: [], refs: [], kept_refs: 0
         thrown: UNDEFINED, fault: .None, fuel: 0, depth: 0
         comp_of: [], home: [], above: [], layer_with: [], owner: [], wanted: [], sites: [], lists_of: []
-        outs: [], texts: [], drawn: []
+        outs: [], spots: [], kept_names: 0, texts: [], drawn: []
         turn: 1, root_at: std.f64.NAN, here: model.NONE, here_at: 0.0, clocks: [], site: 0, layer: 0, time: 0.0, now: 0.0, moves: false, seed: 0, seeded: false
     }
 }
 
-/// Whether it has been compiled.
-pub fn Script.is_ready(s: Script) -> bool { s.names.len() > 0 }
-
-/// Compiles the expressions of `comp` into a new script. One that cannot be compiled leaves its
+/// Makes `s` a script for `comp`, which has none yet. An expression that cannot be compiled leaves its
 /// property alone.
 @inline(never) @overflow(wrap)
 pub fn compile(mut s: Script, mut comp: model.Comp) {
-    comp.live.clear()
-    for _ in comp.exprs { comp.live.push(std.cell.Cell.new([std.f32.NAN; 4])) }
+    comp.bound = true
+    s = Script.new()
     let from: u64 = 0
     let words: [u8] = WORDS
     for i in 0..=words.len() {
@@ -158,6 +159,8 @@ pub fn compile(mut s: Script, mut comp: model.Comp) {
     std.mem.swap(mut p.out, mut s)
     s.kept_bytes = s.bytes.len()
     bind(mut s, comp)
+    s.kept_names = comp.names.len()
+    for i in 0..s.sites.len() { claim(mut s, mut comp, s.sites[i].expr) }
 }
 
 // Names.
@@ -292,11 +295,13 @@ priv fn outcome(mut s: Script, comp: model.Comp, e: u32, v: Value) -> Out {
     Out { kind: .Numbers, x, ..NO_OUT }
 }
 
-/// Evaluates what drawing list `list` at `frame` takes, and puts the numbers in `Comp.live`. Lists
-/// come in the order they are drawn in: each after the one that shows it, and the root, which is 0,
+/// Works out what drawing list `list` at `frame` takes, and puts it into the composition, which `s` belongs to.
+/// Lists come in the order they are drawn in: each after the one that shows it, and the root, which is 0,
 /// first in every frame.
 @inline(never) @overflow(wrap)
-pub fn settle(mut s: Script, comp: model.Comp, list: u32, frame: f32) {
+pub fn settle(mut s: Script, mut comp: model.Comp, list: u32, frame: f32) {
+    if !comp.bound { compile(mut s, mut comp) }
+    if s.entry.len() != comp.exprs.len() { return }
     let t = frame.to_f64()
     if list == 0 {
         // Nothing but the time can have changed.
@@ -305,6 +310,7 @@ pub fn settle(mut s: Script, comp: model.Comp, list: u32, frame: f32) {
             s.fuel = FUEL
             s.root_at = t
         }
+        comp.names.truncate(s.kept_names)
     }
     if list.to_u64() >= s.lists_of.len() { return }
     s.here = list
@@ -319,41 +325,9 @@ pub fn settle(mut s: Script, comp: model.Comp, list: u32, frame: f32) {
         let shown = (!l.hidden || wanted & 2 != 0) && t >= l.in_point.to_f64() && t < l.out_point.to_f64()
         if !shown && !(site.pose && wanted & 1 != 0) { continue }
         evaluate(mut s, comp, site.expr)
-        let o = s.outs[site.expr]
-        let x = [std.f32.NAN; 4]
-        if o.kind == .Numbers { for k in 0..o.x.n { x[k] = o.x.v[k].to_f32() } }
-        comp.live[site.expr].set(x)
+        show(mut s, mut comp, site.expr, t)
     }
 }
-
-/// What the expression of a path came to.
-@derive(Copy)
-pub enum Answer {
-    /// Nothing, or no path: the keyframes hold.
-    None
-    /// Another path property, at a frame of its own.
-    Track { p: model.Prop, frame: f32 }
-    /// See [[Script.path]].
-    Path { closed: bool }
-}
-
-pub fn Script.answer(s: Script, e: u32) -> Answer {
-    if e >= s.outs.len() { return .None }
-    let o = s.outs[e]
-    match o.kind {
-        .Track => .Track { p: o.p, frame: o.frame }
-        .Drawn => .Path { closed: o.closed }
-        _ => .None
-    }
-}
-
-/// Six numbers for each vertex, as `Comp.beziers` has them.
-pub fn Script.path(s: Script, e: u32) -> [f32] { s.drawn[s.outs[e].source] }
-
-/// Whether expression `e` came to a text, which [[Script.text]] has.
-pub fn Script.says(s: Script, e: u32) -> bool { e < s.outs.len() && s.outs[e].kind == .Text }
-
-pub fn Script.text(s: Script, e: u32) -> [u8] { s.texts[e] }
 
 /// What expression `e` comes to at frame `t` of the root, as text, whether it is drawn or not.
 pub fn inspect(mut s: Script, comp: model.Comp, e: u32, t: f32) -> str {

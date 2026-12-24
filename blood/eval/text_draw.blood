@@ -2,7 +2,7 @@ namespace eval
 
 /// Text without animators. All outlines go into one path, which is cheaper to fill and to compare
 /// than one per character.
-priv fn draw_plain(mut ev: Evaluator, w: Typing, comp: model.Comp, doc: model.TextDoc, m: geom.Mat, scene: Scene, mut out: dlist.List) {
+priv fn draw_plain(mut ev: Evaluator, w: Typing, mut comp: model.Comp, doc: model.TextDoc, m: geom.Mat, scene: Scene, mut out: dlist.List) {
     let fill = color_of_doc(doc.fill)
     let stroke = color_of_doc(doc.stroke)
     for pass in 0u32..2 {
@@ -22,11 +22,11 @@ priv fn draw_plain(mut ev: Evaluator, w: Typing, comp: model.Comp, doc: model.Te
             stamp(mut ev, u, m.mul(geom.Mat.translate(u.x, u.y)), width, color, scene.clip, mut out)
         }
     }
-    for u in w.units { if u.glyph != model.NONE { picture_glyph(mut ev, comp, u, m.mul(geom.Mat.translate(u.x, u.y)), 1.0, scene, mut out) } }
+    for u in w.units { if u.glyph != model.NONE { picture_glyph(mut ev, mut comp, u, m.mul(geom.Mat.translate(u.x, u.y)), 1.0, scene, mut out) } }
 }
 
 /// Text whose characters each go their own way.
-priv fn draw_animated(mut ev: Evaluator, w: Typing, comp: model.Comp, doc: model.TextDoc, grouping: u32, align: geom.Vec2, rise: f32, rail: Option<Rail>, m: geom.Mat, scene: Scene, mut out: dlist.List) {
+priv fn draw_animated(mut ev: Evaluator, w: Typing, mut comp: model.Comp, doc: model.TextDoc, grouping: u32, align: geom.Vec2, rise: f32, rail: Option<Rail>, m: geom.Mat, scene: Scene, mut out: dlist.List) {
     let word: u64 = 0
     let line: u64 = 0
     for i in 0..w.units.len() {
@@ -55,14 +55,14 @@ priv fn draw_animated(mut ev: Evaluator, w: Typing, comp: model.Comp, doc: model
         }
         if !(mat.det().abs() > 1e-12) || !mat.det().is_finite() { continue }
         let start = out.ops.len()
-        draw_unit(mut ev, comp, u, look, doc, mat, scene, mut out)
+        draw_unit(mut ev, mut comp, u, look, doc, mat, scene, mut out)
         blur_since(mut ev, look, m, scene.clip, start, mut out)
     }
 }
 
-priv fn draw_unit(mut ev: Evaluator, comp: model.Comp, u: Unit, look: Look, doc: model.TextDoc, mat: geom.Mat, scene: Scene, mut out: dlist.List) {
+priv fn draw_unit(mut ev: Evaluator, mut comp: model.Comp, u: Unit, look: Look, doc: model.TextDoc, mat: geom.Mat, scene: Scene, mut out: dlist.List) {
     if u.glyph != model.NONE && comp.glyphs[u.glyph.to_u64()].comp != model.NONE {
-        picture_glyph(mut ev, comp, u, mat, look.alpha.max(0.0).min(1.0), scene, mut out)
+        picture_glyph(mut ev, mut comp, u, mat, look.alpha.max(0.0).min(1.0), scene, mut out)
         return
     }
     for pass in 0u32..2 {
@@ -134,7 +134,7 @@ priv fn glyph_path(mut ev: Evaluator, comp: model.Comp, items: model.Span, t: f3
             }
             .Path { .. } | .Rect { .. } | .Ellipse { .. } | .Star { .. } => {
                 let from = path.pts.len()
-                outline(ev.script, comp, s.kind, t, mut path)
+                outline(comp, s.kind, t, mut path)
                 if !spend(mut ev, path.pts.len() - from) { return }
                 for k in from..path.pts.len() { path.pts[k] = m.apply(path.pts[k]) }
             }
@@ -144,14 +144,14 @@ priv fn glyph_path(mut ev: Evaluator, comp: model.Comp, items: model.Span, t: f3
 }
 
 /// Draws a glyph that is a composition of its own. It keeps its colors.
-priv fn picture_glyph(mut ev: Evaluator, comp: model.Comp, u: Unit, mat: geom.Mat, alpha: f32, scene: Scene, mut out: dlist.List) {
+priv fn picture_glyph(mut ev: Evaluator, mut comp: model.Comp, u: Unit, mat: geom.Mat, alpha: f32, scene: Scene, mut out: dlist.List) {
     let g = comp.glyphs[u.glyph.to_u64()]
     if g.comp == model.NONE || scene.depth > MAX_DEPTH { return }
     let own = matrix_at(comp, comp.transforms[g.transform.to_u64()], scene.t, 0.0)
     let view = mat.mul(geom.Mat.scaling(u.size * 0.01, u.size * 0.01)).mul(own)
     let start = out.ops.len()
     // Not cut to a size: glyphs hang over theirs.
-    layers(mut ev, comp, g.comp, comp.width, comp.height, Scene { view, depth: scene.depth + 1, ..scene }, mut out)
+    layers(mut ev, mut comp, g.comp, comp.width, comp.height, Scene { view, depth: scene.depth + 1, ..scene }, mut out)
     finish(mut out, start, alpha, .Normal)
 }
 
