@@ -27,7 +27,12 @@ priv struct FxScratch {
 
 priv fn new_fx_scratch() -> FxScratch { FxScratch { lines: new_lines(), turned: [], plane: [], row: [], base: [], cov: [], far: new_distances(), copy: Bitmap { id: 0, px: [], levels: [] } } }
 
-/// How far one effect moves or spreads pixels.
+/// How far one effect moves or spreads pixels, if its module is there.
+priv fn carried_by(f: dlist.Fx, modules: u32) -> Reach {
+    if f is .Warp { .. } { return WHOLE_LAYER }
+    if modules & dlist.FX != 0 { fx_reach(f) } else { NO_REACH }
+}
+
 @inline(never)
 @overflow(wrap)
 priv fn fx_reach(f: dlist.Fx) -> Reach {
@@ -37,12 +42,15 @@ priv fn fx_reach(f: dlist.Fx) -> Reach {
             let y = boxes_radius(boxes_for(sigma_y, 0.0))
             Reach { left: x, top: y, right: x, bottom: y }
         }
-        .DropShadow { dx, dy, sigma, .. } => shadow_reach(dx, dy, sigma)
-        .InnerShadow { dx, dy, sigma, .. } => shadow_reach(dx, dy, sigma)
-        .Satin { dx, dy, sigma, .. } => mirrored(shadow_reach(satin_shift(dx).abs().to_f32(), satin_shift(dy).abs().to_f32(), sigma))
-        .Outline { width, .. } => even_reach(edge_reach(width))
-        .Shrink { by } => even_reach(edge_reach(by))
-        .Warp { .. } => Reach { whole: true, ..NO_REACH }
+        .Shadow { kind, dx, dy, size, .. } => match kind {
+            .Outline => even_reach(edge_reach(size))
+            .Choke => {
+                let edge = even_reach(edge_reach(size.abs()))
+                if size < 0.0 { add_reach(edge, shadow_reach(0.0, 0.0, grow_width(-size))) } else { edge }
+            }
+            .Satin | .SatinInverted => mirrored(shadow_reach(satin_shift(dx).abs().to_f32(), satin_shift(dy).abs().to_f32(), size))
+            _ => shadow_reach(dx, dy, size)
+        }
         _ => NO_REACH
     }
 }
@@ -62,11 +70,9 @@ priv fn shadow_reach(dx: f32, dy: f32, sigma: f32) -> Reach {
 
 /// True when the effect gives color to clear pixels, so it paints all of the layer's bounds.
 priv fn fx_fills(f: dlist.Fx, nums: Vec<f32>) -> bool {
-    match f {
-        .ColorMatrix(m) => if nums_at(nums, m, 20) is .Some(v) { v[19] > 0.0 } else { false }
-        .Lut(tables) => if nums_at(nums, tables, 1024) is .Some(v) { v[768] > 0.0 } else { false }
-        _ => false
-    }
+    let .Recolor { kind, m } = f else { return false }
+    let at: u64 = match kind { .Matrix => 19, .Table => 768, _ => return false }
+    if nums_at(nums, m, at + 1) is .Some(v) { v[at] > 0.0 } else { false }
 }
 
 /// `n` numbers of a span, or nothing when it is too short or points outside the pool.
@@ -86,32 +92,21 @@ priv fn apply_fx(mut l: Layer, mut s: FxScratch, f: dlist.Fx, nums: Vec<f32>, bo
     if area_is_empty(l.touched) { return }
     match f {
         .Blur { sigma_x, sigma_y, repeat_edge } => blur_layer(mut l, mut s, sigma_x, sigma_y, repeat_edge, bounds)
-        .DropShadow { color, dx, dy, sigma, only, gain } => {
-            let to = cast_shadow(l, mut s, dx, dy, sigma)
-            amplify(mut s.plane, to, gain)
-            lay_under(mut l, mut s, to, pack_color(color, 1.0), only)
+        .Shadow { kind, color, dx, dy, size, gain, blend } => {
+            let ink = pack_color(color, 1.0)
+            if kind is .Outline { surround(mut l, mut s, size, .Some(ink), bounds) } else if kind is .Choke {
+                if size < 0.0 { surround(mut l, mut s, -size, .None, bounds) } else { shrink(mut l, mut s, size) }
+            } else {
+                let satin = kind is .Satin || kind is .SatinInverted
+                let to = cast_shadow(l, mut s, if satin { 0.0 } else { dx }, if satin { 0.0 } else { dy }, size)
+                if kind is .Under || kind is .Alone { lay_under(mut l, mut s, to, ink, gain, kind is .Alone) } else {
+                    shade(mut l, mut s, kind, to, ink, dx, dy, gain, blend)
+                }
+            }
         }
-        .InnerShadow { color, dx, dy, sigma, blend, gain, center } => {
-            let to = cast_shadow(l, mut s, dx, dy, sigma)
-            inner_shadow(mut l, mut s, to, pack_color(color, 1.0), blend, gain, center)
-        }
-        .Satin { color, dx, dy, sigma, invert } => satin(mut l, mut s, pack_color(color, 1.0), dx, dy, sigma, invert)
-        .Outline { color, width } => outline(mut l, mut s, pack_color(color, 1.0), width)
-        .Shrink { by } => shrink(mut l, mut s, by)
-        .Warp { kind, m } => if nums_at(nums, m, warp_nums(kind)) is .Some(v) {
-            warp(mut l, mut s, kind, v, area_spread(bounds, spread), [], view_of(NO_AREA), NO_AREA)
-        }
-        .ColorMatrix(m) => if nums_at(nums, m, 20) is .Some(v) { recolor(mut l, .Matrix, v) }
-        .Lut(tables) => if nums_at(nums, tables, 1024) is .Some(v) { recolor(mut l, .Table, v) }
-        .Hsl(m) => if nums_at(nums, m, 7) is .Some(v) { recolor(mut l, .Hsl, v) }
-        .Mono(m) => if nums_at(nums, m, 6) is .Some(v) { recolor(mut l, .Mono, v) }
-        .Tritone { shadows, mids, highlights, amount } => {
-            let v: [f32; 10] = [
-                shadows.r, shadows.g, shadows.b, mids.r, mids.g, mids.b, highlights.r, highlights.g, highlights.b,
-                finite_unit(amount),
-            ]
-            recolor(mut l, .Tritone, v)
-        }
+        .Recolor { kind, m } => if nums_at(nums, m, recolor_nums(kind)) is .Some(v) { recolor(mut l, kind, v) }
+        // Someone else's: see `apply_warp`.
+        .Warp { .. } => {}
     }
 }
 
@@ -202,11 +197,16 @@ priv fn cast_shadow(l: Layer, mut s: FxScratch, dx: f32, dy: f32, sigma: f32) ->
     to
 }
 
+/// Where in `FxScratch.plane` the coverage of a pixel is, if the plane covers `to`.
+@inline
+@overflow(wrap)
+priv fn plane_at(to: Area, x: i32, y: i32) -> u64 { (y - to.y0).to_u64() * padded(area_width(to), 1) + (x - to.x0).to_u64() }
+
 /// The shadow's coverage in row `y` of `to`, which must hold that row.
 @inline
 @overflow(wrap)
 priv fn shadow_row(plane: Vec<u8>, to: Area, y: i32) -> [u8] {
-    let at = (y - to.y0).to_u64() * padded(area_width(to), 1)
+    let at = plane_at(to, to.x0, y)
     plane.view_of()[at..at + area_width(to)]
 }
 
@@ -228,114 +228,4 @@ priv fn ink_row(mut row: Vec<u8>, cov: [u8], color: u32) {
     let out = row.slice_mut(0, n)
     fill_row(mut out, color)
     mask_row(mut out, cov)
-}
-
-/// Paints the coverage of `to` in `s.plane` under the layer, or in its place.
-@overflow(wrap)
-priv fn lay_under(mut l: Layer, mut s: FxScratch, to: Area, color: u32, only: bool) {
-    if only {
-        clear_area(mut l, l.touched)
-        l.touched = NO_AREA
-    }
-    let n = area_width(to) * 4
-    for y in to.y0..to.y1 {
-        let at = offset_in(view_of(l.area), to.x0, y)
-        ink_row(mut s.row, shadow_row(s.plane, to, y), color)
-        let row = s.row.slice_mut(0, n)
-        over_row(mut row, l.px.view_of()[at..at + n])
-        let _ = std.slice.copy_bytes(mut l.px.slice_mut(at, at + n), row)
-    }
-    l.touched = area_union(l.touched, to)
-}
-
-@derive(Copy)
-priv enum Recolor { Matrix, Table, Tritone, Hsl, Mono }
-
-/// Pixel-by-pixel color effects. Flat art repeats colors, so the last answer is kept.
-@overflow(wrap)
-priv fn recolor(mut l: Layer, how: Recolor, v: [f32]) {
-    let t = l.touched
-    let last: u32 = 0
-    let answer = recolor_px(how, v, last)
-    for y in t.y0..t.y1 {
-        let at = offset_in(view_of(l.area), t.x0, y)
-        for _ in 0..area_width(t) {
-            let px = std.bytes.load_u32_le(l.px, at)
-            if px != last {
-                last = px
-                answer = recolor_px(how, v, px)
-            }
-            std.bytes.store_u32_le(mut l.px.items, at, answer)
-            at += 4
-        }
-    }
-}
-
-@overflow(wrap)
-priv fn recolor_px(how: Recolor, v: [f32], px: u32) -> u32 {
-    let c = straight(px)
-    let out = match how {
-        .Matrix => dlist.Color {
-            r: matrix_row(v[0..5], c)
-            g: matrix_row(v[5..10], c)
-            b: matrix_row(v[10..15], c)
-            a: matrix_row(v[15..20], c)
-        }
-        .Table => dlist.Color {
-            r: v[unit_byte(c.r).to_u64()]
-            g: v[256 + unit_byte(c.g).to_u64()]
-            b: v[512 + unit_byte(c.b).to_u64()]
-            a: v[768 + unit_byte(c.a).to_u64()]
-        }
-        .Tritone => tritone(v, c)
-        .Hsl => shift_hsl(v, c)
-        .Mono => mono(v, c)
-    }
-    pack_color(out, 1.0)
-}
-
-@inline
-@overflow(wrap)
-priv fn straight(px: u32) -> dlist.Color {
-    let a = px >> 24u32
-    let k = if a == 0 { 0.0 } else { 1.0 / a.to_f32() }
-    dlist.Color {
-        r: (px & 255).to_f32() * k
-        g: ((px >> 8u32) & 255).to_f32() * k
-        b: ((px >> 16u32) & 255).to_f32() * k
-        a: a.to_f32() / 255.0
-    }
-}
-
-@inline
-@overflow(wrap)
-priv fn luma_of(c: dlist.Color) -> f32 { 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b }
-
-@inline
-@overflow(wrap)
-priv fn matrix_row(m: [f32], c: dlist.Color) -> f32 { m[0] * c.r + m[1] * c.g + m[2] * c.b + m[3] * c.a + m[4] }
-
-@overflow(wrap)
-priv fn tritone(v: [f32], c: dlist.Color) -> dlist.Color {
-    let l = luma_of(c) * 2.0
-    let from: u64 = if l < 1.0 { 0 } else { 3 }
-    let k = if l < 1.0 { l } else { l - 1.0 }
-    let ramp = dlist.Color {
-        r: v[from] + (v[from + 3] - v[from]) * k
-        g: v[from + 1] + (v[from + 4] - v[from + 1]) * k
-        b: v[from + 2] + (v[from + 5] - v[from + 2]) * k
-        a: c.a
-    }
-    mix_color(c, ramp, v[9])
-}
-
-@inline
-@overflow(wrap)
-priv fn mix_color(a: dlist.Color, b: dlist.Color, k: f32) -> dlist.Color {
-    dlist.Color {
-        r: a.r + (b.r - a.r) * k
-        g: a.g + (b.g - a.g) * k
-        b: a.b + (b.b - a.b) * k
-        a: a.a + (b.a - a.a) * k
-    }
 }

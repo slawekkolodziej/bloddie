@@ -1,12 +1,14 @@
 // Generated from scripts/modules.txt by scripts/modules.sh.
 /** Path booleans, all modifiers but trims, repeaters, mask expansion, 3D layers, cameras and auto-orient. */
 export const SHAPES = 1
-/** Effects, layer styles, blurs and the blend modes that need floats. */
+/** Common effects, layer styles, blurs and the blend modes that need floats. */
 export const FX = 2
 /** Text layers. */
 export const TEXT = 4
 /** Archives and compressed files. */
 export const ZIP = 8
+/** Rare effects: those that move pixels, and wipes. */
+export const WARP = 16
 
 /** In the order of their bits, and written out one by one: bundlers look for exactly this expression. */
 export const moduleUrls = {
@@ -14,12 +16,14 @@ export const moduleUrls = {
   fx: new URL('./fx.wasm', import.meta.url),
   text: new URL('./text.wasm', import.meta.url),
   zip: new URL('./zip.wasm', import.meta.url),
+  warp: new URL('./warp.wasm', import.meta.url),
 }
 
 /** What a file that needs the module seems to have in it, or in its URL. */
 export const hints: { [K in keyof typeof moduleUrls]?: RegExp } = {
   shapes: /"ty":\s*"(r[dp]|pb|zz|op|tw)"|"mm":\s*[2-5]|"ddd":\s*1|"ao":\s*1/,
-  fx: /"ty":\s*(2\d|3[0-3])\b|"sy":\s*\[\s*\{|"bm":\s*([36-9]|1[0-57])\b/,
+  fx: /"ty":\s*2[0-589]\b|"sy":\s*\[\s*\{|"bm":\s*([36-9]|1[0-57])\b|"ADBE (Geometry2|Ramp|HUE|Bright|Inv|Black|Thr|Shift|Simple)/,
   text: /"t":\s*\{\s*"d":/,
   zip: /^PK|\.lottie([?#]|$)/,
+  warp: /"ty":\s*2[67]\b|"ADBE (Linear|Ven|Corner|Tile|Bulge)/,
 }

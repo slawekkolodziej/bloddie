@@ -20,15 +20,15 @@
 # core needs cannot end up in a module. Those of the core are kernels that have to be fast for every file:
 # the build fails if one of them is found in a module.
 
-core   92   raster.step_row raster.cover_row raster.over_row raster.draw_into eval.walk geom.stroke geom.trim_run parse.map_file
+core   90   raster.step_row raster.cover_row raster.over_row raster.draw_into eval.walk geom.stroke geom.trim_run parse.map_file
 
 # Path booleans, all modifiers but trims, repeaters, mask expansion, 3D layers, cameras and auto-orient.
 shapes 16.5 eval.modify eval.expand eval.pose eval.look eval.filmed
 ? "ty":\s*"(r[dp]|pb|zz|op|tw)"|"mm":\s*[2-5]|"ddd":\s*1|"ao":\s*1
 
-# Effects, layer styles, blurs and the blend modes that need floats.
-fx     30.2 eval.affected raster.apply_fx raster.fx_reach raster.displace raster.map_reach raster.blend_floats
-? "ty":\s*(2\d|3[0-3])\b|"sy":\s*\[\s*\{|"bm":\s*([36-9]|1[0-57])\b
+# Common effects, layer styles, blurs and the blend modes that need floats.
+fx     20.7 eval.apply_effect eval.add_styles eval.after_effect eval.reaching raster.apply_fx raster.fx_reach raster.blend_floats
+? "ty":\s*2[0-589]\b|"sy":\s*\[\s*\{|"bm":\s*([36-9]|1[0-57])\b|"ADBE (Geometry2|Ramp|HUE|Bright|Inv|Black|Thr|Shift|Simple)
 
 # Text layers.
 text   20.2 eval.text_layer engine.begin_text engine.read_want engine.take_glyph raster.stencil_row
@@ -37,3 +37,7 @@ text   20.2 eval.text_layer engine.begin_text engine.read_want engine.take_glyph
 # Archives and compressed files.
 zip    4.1  parse.load_packed
 ? ^PK|\.lottie([?#]|$)
+
+# Rare effects: those that move pixels, and wipes.
+warp   6.7  eval.apply_mover raster.apply_warp
+? "ty":\s*2[67]\b|"ADBE (Linear|Ven|Corner|Tile|Bulge)

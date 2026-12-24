@@ -164,6 +164,7 @@ priv fn fill_margins(mut a: [i32], margin: u64, repeat: bool) {
 
 /// `to[i]` becomes the sum of `from[i - r ..= i + r]`, dropping `drop` low bits. The ends, whose
 /// windows don't fit, become 0.
+@inline(never)
 @overflow(wrap)
 priv fn box_pass(from: [i32], mut to: [i32], r: u64, drop: i32) {
     let zero = std.simd.i32x8.splat(0i32)

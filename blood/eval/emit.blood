@@ -9,18 +9,24 @@ priv const FAINT: f32 = 0.002
 @derive(Copy)
 priv struct Mark { verbs: u64, pts: u64 }
 
-@inline priv fn mark(l: dlist.List) -> Mark { Mark { verbs: l.path.verbs.len(), pts: l.path.pts.len() } }
+@inline priv fn mark(l: dlist.List) -> Mark { end_of(l.path) }
+@inline priv fn end_of(p: geom.Path) -> Mark { Mark { verbs: p.verbs.len(), pts: p.pts.len() } }
+
+/// Pushing grows a vector, which is a lot of code to repeat for every op.
+@inline(never)
+priv fn emit(mut l: dlist.List, op: dlist.Op) { l.ops.push(op) }
 
 priv fn rewind(mut l: dlist.List, m: Mark) {
     l.path.verbs.truncate(m.verbs)
     l.path.pts.truncate(m.pts)
 }
 
-@inline
-priv fn since(l: dlist.List, m: Mark) -> dlist.PathRef {
+@inline priv fn since(l: dlist.List, m: Mark) -> dlist.PathRef { run_from(l.path, m) }
+
+priv fn run_from(p: geom.Path, m: Mark) -> dlist.PathRef {
     dlist.PathRef {
-        verbs: dlist.Span { at: m.verbs.to_u32(), len: (l.path.verbs.len() - m.verbs).to_u32() }
-        pts: dlist.Span { at: m.pts.to_u32(), len: (l.path.pts.len() - m.pts).to_u32() }
+        verbs: dlist.Span { at: m.verbs.to_u32(), len: (p.verbs.len() - m.verbs).to_u32() }
+        pts: dlist.Span { at: m.pts.to_u32(), len: (p.pts.len() - m.pts).to_u32() }
     }
 }
 
@@ -73,7 +79,7 @@ priv fn fill_since(mut ev: Evaluator, clip: geom.Rect, m: Mark, rule: dlist.Fill
         return false
     }
     let path = since(out, m)
-    out.ops.push(.Fill { path, rule, paint: out.add_paint(paint), blend, bounds })
+    emit(mut out, .Fill { path, rule, paint: out.add_paint(paint), blend, bounds })
     true
 }
 

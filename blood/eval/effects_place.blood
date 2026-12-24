@@ -1,0 +1,72 @@
+namespace eval
+
+// Where effects work, and how far they reach. In the FX module.
+
+/// Device space seen from the layer before the Transform effects from `first` on. Working there, no
+/// length and no picture needs resampling.
+@inline(never)
+priv fn after_effect(comp: model.Comp, l: model.Layer, first: u64, m: geom.Mat, t: f32) -> geom.Mat {
+    let at = l.effects.at.to_u64()
+    let own = m
+    let k = effect_count(l)
+    while k > first {
+        k -= 1
+        let e = comp.effects[at + k]
+        if kind_of(comp, e) is .Transform { own = own.mul(moved(comp, e.params, t)) }
+    }
+    own
+}
+
+/// The layer's place `m` after Transform effects turned `base` into `own`.
+priv fn carried(m: geom.Mat, base: geom.Mat, own: geom.Mat) -> geom.Mat {
+    if own == base { return m }
+    let .Some(back) = base.invert() else { return m }
+    own.mul(back.mul(m))
+}
+
+/// The matrix of a Transform effect.
+priv fn moved(comp: model.Comp, params: model.Span, t: f32) -> geom.Mat {
+    let a = args_of(comp, params, t, false, geom.IDENTITY)
+    let high = a.or(3, 100.0) * 0.01
+    let wide = if a.on(2) { high } else { a.or(4, 100.0) * 0.01 }
+    let pos = a.point(1)
+    let anchor = a.point(0)
+    geom.Mat.translate(pos.x, pos.y).mul(geom.Mat.rotation(a.num(7))).mul(skew_by(a.num(5), a.num(6)))
+        .mul(geom.Mat.scaling(wide, high)).mul(geom.Mat.translate(-anchor.x, -anchor.y))
+}
+
+/// The clip and all around it that styles and effects from `first` on may take pixels from. Effects
+/// measure in layer units and styles in the composition's: this takes whichever is larger, with room
+/// for skew, which can stretch a diagonal by the square root of two.
+@inline(never)
+priv fn reaching(comp: model.Comp, l: model.Layer, first: u64, base: geom.Mat, scene: Scene) -> geom.Rect {
+    let far: f32 = 0.0
+    let at = l.effects.at.to_u64()
+    for i in first..effect_count(l) {
+        let e = comp.effects[at + i]
+        let a = args_of(comp, e.params, scene.t, false, base)
+        far += match kind_of(comp, e) {
+            .Blur => a.num(0).abs()
+            .Shadow => a.num(3).abs() + a.num(4).abs()
+            .Choke => 4.0 * a.num(1).abs()
+            .MatteChoker => a.num(0).abs() + a.num(3).abs()
+            .Bulge => 2.0 * (a.num(0).abs() + a.num(1).abs())
+            .Displace => if a.on(6) { ANYWHERE } else { a.num(2).abs() + a.num(4).abs() }
+            .Pin | .Tile => ANYWHERE
+            _ => 0.0
+        }
+    }
+    let styles = l.styles.at.to_u64()
+    for i in styles..styles + l.styles.len.to_u64() {
+        let a = args_of(comp, comp.styles[i].params, scene.t, true, base)
+        far += 2.0 * (a.num(DISTANCE).abs() + a.num(SIZE).abs())
+    }
+    scene.clip.inflate(geom.min(far, HUGE) * 1.415 * geom.max(stretch_of(base), stretch_of(scene.view)))
+}
+
+/// The device pixels of a layer that has a size.
+priv fn frame_of(comp: model.Comp, l: model.Layer, m: geom.Mat) -> geom.Rect {
+    if l.kind is .Shape { .. } || l.kind is .Text { .. } { return geom.NOWHERE }
+    let size = size_of(comp, l)
+    if quad_bounds(corners(m, size.x, size.y)) is .Some(r) { pixels(r) } else { geom.NOWHERE }
+}

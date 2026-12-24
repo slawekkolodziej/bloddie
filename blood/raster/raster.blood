@@ -79,9 +79,9 @@ pub fn Renderer.render(mut r: Renderer, mut s: Surface, list: dlist.List, mut px
     if list.width == 0 || list.height == 0 || list.width > MAX_SIDE || list.height > MAX_SIDE { return nothing }
     let canvas = canvas_area(list)
     if px.len < area_pixels(canvas) * 4 { return nothing }
-    r.scratch.has_fx = r.modules & dlist.FX != 0
-    r.new.has_fx = r.scratch.has_fx
-    r.old.has_fx = r.scratch.has_fx
+    r.scratch.modules = r.modules
+    r.new.modules = r.modules
+    r.old.modules = r.modules
     find_scopes(mut r.new, list)
     let known = s.drawn && !fresh && s.seen == s.images.version && s.last.width == list.width && s.last.height == list.height
     let area = if known { find_damage(s.last, list, mut r.old, r.new, mut r.marks) } else { canvas }
