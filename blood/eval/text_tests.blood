@@ -166,7 +166,8 @@ test "a glyph that contains itself ends" {
     let c = mk_sign("aaaa")
     let text = c.layers[0]
     c.glyphs[0].comp = mk_list(mut c, [text, text])
-    let _ = mk_frame(c, 0.0)
+    c.glyphs[0].items = NO_SPAN
+    assert mk_frame(c, 0.0).ops.len() == 0
 }
 
 test "text on a path turns with it and goes straight on past its ends" {
@@ -278,6 +279,7 @@ test "random numbers in documents and animators never trap" (seed: u64) {
             let slots = [ev.letters[0].glyphs.want(i).slot for i in 0..ev.letters[0].glyphs.wanted()]
             for s in slots { let _ = ev.letters[0].glyphs.supply(s, 4, 4, false, wild_num(mut t), wild_num(mut t), wild_num(mut t)) }
         }
+        for op in out.ops { if op is .Fill { bounds, .. } { assert !bounds.is_empty() } }
         ev.letters.clear()
     }
 }

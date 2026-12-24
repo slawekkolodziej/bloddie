@@ -258,8 +258,7 @@ export class Animation implements Paced {
   }
 
   async #hire(engine: Engine) {
-    const url = './fonts.js'
-    const { Letterer }: typeof import('./fonts.ts') = await import(url)
+    const { Letterer } = await import('./fonts.js')
     if (this.engine !== engine) return
     const letterer = new Letterer(engine, this.#handle)
     await letterer.open(this.#url)

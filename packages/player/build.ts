@@ -27,7 +27,7 @@ await Promise.all([
   build({ ...common, entryPoints: ['src/index.ts'], external: ['./fallback.js'] }),
   build({ ...common, entryPoints: ['src/fallback.ts'] }),
   build({ ...common, entryPoints: ['src/element.ts'], external: ['./index.js'] }),
-  build({ ...common, entryPoints: { worker: 'src/worker/main.ts' } }),
+  build({ ...common, entryPoints: { worker: 'src/worker/main.ts' }, external: ['./fonts.js'] }),
   // The worker loads it when a file needs the browser's fonts.
   build({ ...common, entryPoints: { fonts: 'src/worker/fonts.ts' } }),
 ])
