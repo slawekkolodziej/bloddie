@@ -249,6 +249,32 @@ pub fn Player.frame(p: Player) -> f32 {
     frame.max(p.lo.to_f32())
 }
 
+/// The frame to draw when playback moved on by this many frames.
+pub fn Player.later(p: Player, frames: u64) -> f32 {
+    Player { at: (p.at + frames.to_f64()) % period(p), ..p }.frame()
+}
+
+/// How many frames pass in `ms`, but not all of a file that is made to play very fast.
+pub fn Player.frames_in(p: Player, ms: f64) -> u64 { (ms * pace(p)).ceil().min(1000.0).to_u64() }
+
+/// Milliseconds until playback comes to one of the frames `from` to `to`, going around at the end; 0 if it
+/// is among them. With `bounce` it is the shorter way, whatever the direction is.
+pub fn Player.until(p: Player, from: f32, to: f32) -> f64 {
+    let first = (from.to_f64() - p.lo).max(0.0)
+    let last = (to.to_f64() - p.lo).min(travel(p))
+    if last < first { return NEVER }
+    let x = offset(p)
+    if x >= first && x < last + 1.0 { return 0.0 }
+    let way = if p.bounce { (first - x).max(x - last) } else if p.reverse { x - last } else { first - x }
+    (if way < 0.0 { way + period(p) } else { way }) / pace(p)
+}
+
+/// Of frames outside of the segment.
+pub const NEVER: f64 = 1.0e9
+
+/// Frames per millisecond, as if it played.
+priv fn pace(p: Player) -> f64 { p.frames_per_ms * if p.speed > 0.0 { p.speed } else { 1.0 } }
+
 /// Frames between the first and the final held frame.
 @inline
 priv fn travel(p: Player) -> f64 { (p.hi - p.lo - 1.0).max(0.0) }

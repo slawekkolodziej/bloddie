@@ -54,11 +54,11 @@ pub fn open(data: [u8]) -> u64 {
 /// 0, or why the file could not be opened.
 pub fn problem(h: u64) -> i32 { with_job(h) { mut j => j.problem } }
 
-/// Width, height, frame rate, first and last frame, the modules it takes to draw it, and its images.
+/// Width, height, frame rate, first and last frame, and the modules it takes to draw it.
 pub fn info(h: u64, mut out: [f32]) -> i32 {
     with_job(h) { mut j =>
         let c = j.comp
-        let all = [c.width, c.height, c.fps, c.in_point, c.out_point, eval.needs(c).to_f32(), c.images.len().to_f32()]
+        let all = [c.width, c.height, c.fps, c.in_point, c.out_point, eval.needs(c).to_f32()]
         for i in 0..std.num.min(all.len(), out.len()) { out[i] = all[i] }
         0
     }

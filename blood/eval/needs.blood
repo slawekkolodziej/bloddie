@@ -35,6 +35,7 @@ pub fn needs(comp: model.Comp) -> u32 {
         if feather < e.params.len && is_ever(comp, comp.params[(e.params.at + feather).to_u64()].value) { m |= dlist.FX }
     }
     if comp.exprs.len() > 0 { m |= dlist.EXPR }
+    if comp.images.len() > 0 { m |= dlist.IMAGES }
     for a in comp.animators { if is_ever(comp, a.blur) { m |= dlist.FX } }
     m
 }

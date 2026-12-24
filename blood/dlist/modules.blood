@@ -18,6 +18,8 @@ pub const ZIP: u32 = 24
 pub const WARP: u32 = 32
 /// After Effects expressions.
 pub const EXPR: u32 = 64
+/// Decoded images: which are needed, how large, and what they are drawn with.
+pub const IMAGES: u32 = 128
 /// Compiled animations.
-pub const BINARY: u32 = 128
-pub const ALL_MODULES: u32 = 255
+pub const BINARY: u32 = 256
+pub const ALL_MODULES: u32 = 511

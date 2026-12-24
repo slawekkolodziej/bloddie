@@ -54,6 +54,10 @@ expr   35   expr.compile expr.settle eval.made_path
 ? "x":\s*"[^"]
 > 'var let const' 'position2 object number string boolean'
 
+# Decoded images: which are needed, how large, and what they are drawn with.
+images 7.0  engine.look_ahead engine.hang engine.take_down engine.choose engine.supply engine.clear_album
+? "p":\s*"[^"]
+
 # Compiled animations.
 binary 7.9 binary.read
 ? ^[\xb1\xb2]|\.blo([?#]|$)

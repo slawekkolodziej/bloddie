@@ -142,6 +142,14 @@ priv fn anim_handle(h: u64, id: u32, remove: bool) -> u64 {
     raw
 }
 
+/// One more than the highest id in use.
+priv fn anim_count(h: u64) -> u32 {
+    let .Some(held) = check_out(h) else { return 0 }
+    let count = held.part.anims.len()
+    put_back(move held)
+    count.to_u32()
+}
+
 /// Frees the id at once. The memory of an animation that trapped cannot be reclaimed.
 priv fn anim_remove(h: u64, id: u32) -> i32 {
     let raw = anim_handle(h, id, true)
@@ -201,6 +209,7 @@ priv fn open_shared(raw: u64, modules: u32) -> Option<HeldShared> {
     match move part.buffers {
         .Some(buffers) => {
             let s = buffers.view_of_mut()
+            s[0].home = raw
             s[0].evaluator.modules = modules
             s[0].renderer.modules = modules
             .Some(HeldShared { lease: move lease, buffers: move buffers })

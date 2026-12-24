@@ -91,17 +91,26 @@ Passes where the oracles disagree are marked `contested` and counted under the t
 
 ## Benchmark
 
-Ten corpus files that both oracles agree on, every player at the same size, one after the other, each in a
-page of its own. A `*` marks a player whose picture of a middle frame is more than 5% wrong: its time is for
-a different animation.
+The 25 website files in `bench/files.json`: the ones with the lowest hashes that have more than one frame, not
+picked by how well anyone draws them. Every player gets the same plain JSON, pictures inlined, at the same size, in a
+page of its own. A `*` marks a player whose picture of a middle frame is more than 5% wrong: its time is for a different
+animation. The second mean leaves out files that any player draws wrong or not at all.
+
+The machine is rarely idle, and other work only ever adds time. So players take turns, every figure is the best
+of three rounds (seven for page loads), and the report says how high the load was.
+
+Nothing can hang it: a player gets 30 s per file and round, then the browser is killed and a new one started, and
+the cell says `failed`. After `--minutes` (60) the remaining files are left out, which the report says too. Results
+are saved after every file, and Ctrl-C prints what there is.
 
 - **CPU of the whole browser** is the number to compare. It adds up the scheduler's run time of every
-  Chromium process while one frame is drawn per `requestAnimationFrame`, less an idle page. Players that
+  Chromium process while one frame is drawn per `requestAnimationFrame`, in five stretches of 15 frames spread
+  over the file, less an idle page. Players that
   hand work to the raster threads or the GPU process pay for it here. GPU time itself is not included.
 - **Script** is the time of the draw call alone, with nothing presented in between. It flatters lottie-web
   and WebGL, whose real work comes after it.
 - **The engine alone** is `cli time` for the native build, and the wasm in Node.
-- **Page load** is a fresh browser context, the median of five. Sizes are gzip level 9. First frame, main
+- **Page load** is a fresh browser context, for the file of median size. Sizes are gzip level 9. First frame, main
   thread and blocking time run until the first frame is drawn. Files come from loopback, so download time is
   not in there: judge that by the kilobytes. 4x is Chrome's CPU throttling, which slows the main thread
   but not workers, so it favors players that use one.
@@ -116,4 +125,5 @@ Caveats:
 - Chromium draws in software here by default, which would make Canvas2D and WebGL players look slow. The
   benchmark runs it headed under Xvfb with flags that enable the GPU, reads `chrome://gpu`, and prints
   whether canvas, rasterization and WebGL are really accelerated. `--software` skips that and says so.
-- Nothing isolates the machine. Rerun when a difference is small, and don't build meanwhile.
+- The best of a few rounds removes most noise, not all of it: caches and clock speed still suffer under load.
+  Rerun when a difference is small.

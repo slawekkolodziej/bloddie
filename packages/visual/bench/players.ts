@@ -3,7 +3,7 @@
  * frame at a time. `draw` ends when the player's script is done; the browser may still have work left,
  * which `cpu` in frames.ts accounts for.
  */
-import { Engine } from "../src/engine.ts"
+import { Engine, type EngineImage } from "../src/engine.ts"
 
 export interface Drawing {
   draw(frame: number): void | Promise<void>
@@ -24,6 +24,7 @@ export const players: Record<string, Adapter> = {
   async bloddie({ url, w, h, first, stage }) {
     const engine = new Engine(await WebAssembly.compileStreaming(fetch("/player/engine.whole.wasm")))
     const animation = engine.load(await bytes(url))
+    for (const [index, source] of animation.imageSources().entries()) if (source.startsWith("data:")) animation.supply(index, await decode(source))
     animation.resize({ w, h })
     const context = canvas(stage, w, h).getContext("2d")!
     let fresh = true
@@ -42,6 +43,8 @@ export const players: Record<string, Adapter> = {
     await load("/player/element.js")
     const player = document.createElement("bloddie-player") as any
     player.setAttribute("src", url)
+    // A player that stands still reports no frames.
+    player.setAttribute("autoplay", "")
     size(player, w, h)
     const drawn = new Promise((resolve, reject) => {
       player.addEventListener("frame", resolve, { once: true })
@@ -117,6 +120,14 @@ async function thorvg({ url, w, h, stage }: Subject, build: string): Promise<Dra
   await player.load(await (await fetch(url)).json())
   await loaded
   return { draw: (frame) => player.seek(frame) }
+}
+
+async function decode(source: string): Promise<EngineImage> {
+  const bitmap = await createImageBitmap(await (await fetch(source)).blob())
+  const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!
+  context.drawImage(bitmap, 0, 0)
+  const { width, height, data } = context.getImageData(0, 0, bitmap.width, bitmap.height)
+  return { w: width, h: height, rgba: new Uint8Array(data.buffer) }
 }
 
 function canvas(stage: HTMLElement, width: number, height: number): HTMLCanvasElement {

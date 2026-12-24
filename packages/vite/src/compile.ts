@@ -3,9 +3,6 @@ import { readFileSync } from 'node:fs'
 import { deflateRawSync } from 'node:zlib'
 import { BINARY } from '../../player/src/worker/modules.ts'
 
-/** The same as in the player's worker/load.ts. */
-const IMAGES = 1 << 16
-
 interface Exports {
   memory: WebAssembly.Memory
   blood_alloc(len: number, align: number): number
@@ -84,9 +81,9 @@ export async function compile(source: Uint8Array, { load, pack = true }: Compile
     const data = await load!({ kind: kind === '0' ? 'image' : 'font', index: Number(index), path })
     if (data) x.bc_asset(h, Number(kind), Number(index), ...put(data))
   }
-  const [info] = put(new Uint8Array(28))
-  x.bc_info(h, info, 7)
-  const [width, height, frameRate, firstFrame, lastFrame, modules, images] = new Float32Array(x.memory.buffer, info, 7)
+  const [info] = put(new Uint8Array(24))
+  x.bc_info(h, info, 6)
+  const [width, height, frameRate, firstFrame, lastFrame, modules] = new Float32Array(x.memory.buffer, info, 6)
   const warnings = lines(x.bc_warnings(h))
   const length = x.bc_write(h)
   if (length < 0) throw new UnfitError(new TextDecoder().decode(output(x.bc_out(h, 0, 0))))
@@ -95,6 +92,6 @@ export async function compile(source: Uint8Array, { load, pack = true }: Compile
     const packed = deflateRawSync(data, { level: 9, memLevel: 9 })
     data = Buffer.concat([Buffer.of(PACKED), packed])
   }
-  const needs = modules! | BINARY | (images ? IMAGES : 0)
+  const needs = modules! | BINARY
   return { data, modules: modules!, needs, width: width!, height: height!, frameRate: frameRate!, firstFrame: firstFrame!, lastFrame: lastFrame!, warnings }
 }

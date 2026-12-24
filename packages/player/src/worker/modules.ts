@@ -13,8 +13,10 @@ export const ZIP = 24
 export const WARP = 32
 /** After Effects expressions. */
 export const EXPR = 64
+/** Decoded images: which are needed, how large, and what they are drawn with. */
+export const IMAGES = 128
 /** Compiled animations. */
-export const BINARY = 128
+export const BINARY = 256
 
 /** In the order of their bits, and written out one by one: bundlers look for exactly this expression. */
 export const moduleUrls = {
@@ -25,6 +27,7 @@ export const moduleUrls = {
   zip: new URL('./zip.wasm', import.meta.url),
   warp: new URL('./warp.wasm', import.meta.url),
   expr: new URL('./expr.wasm', import.meta.url),
+  images: new URL('./images.wasm', import.meta.url),
   binary: new URL('./binary.wasm', import.meta.url),
 }
 
@@ -37,5 +40,6 @@ export const hints: { [K in keyof typeof moduleUrls]?: RegExp } = {
   zip: /^PK|\.lottie([?#]|$)/,
   warp: /"ty":\s*(8|2[267])\b|"ADBE (Ramp|Stroke|Linear|Ven|Corner|Tile|Bulge)/,
   expr: /"x":\s*"[^"]/,
+  images: /"p":\s*"[^"]/,
   binary: /^[\xb1\xb2]|\.blo([?#]|$)/,
 }

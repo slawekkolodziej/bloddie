@@ -1,7 +1,7 @@
 /** Downloads: the engine, the animations and the code only some of them need. */
 import { compile, get } from '../download.ts'
 import type { Core, Exports } from './engine.ts'
-import { hints, moduleUrls, PARSE, TEXT } from './modules.ts'
+import { hints, IMAGES, moduleUrls, PARSE, TEXT } from './modules.ts'
 
 const coreUrl = new URL('./engine.wasm', import.meta.url)
 
@@ -16,9 +16,6 @@ export const loadImages = (): Promise<typeof import('./images.ts')> => script(ne
 
 export type Part = keyof typeof moduleUrls
 export const parts = Object.keys(moduleUrls) as Part[]
-
-/** Follows the bits of the modules in what a compiled animation says it takes. */
-const IMAGES = 1 << 16
 
 /** A file without a module it needs is better than one that keeps waiting for it. */
 const MODULE_TIMEOUT_MS = 10_000
@@ -56,7 +53,7 @@ export function foresee(content: string, wasmUrl: string | undefined, lean: bool
   })
   // Most text needs both.
   if (known & TEXT || hints.text!.test(content)) loadFonts().catch(() => {})
-  if (known & IMAGES || /"p":\s*"[^"]/.test(content)) loadImages().catch(() => {})
+  if (known & IMAGES || hints.images!.test(content)) loadImages().catch(() => {})
 }
 
 /** A new engine instance. */

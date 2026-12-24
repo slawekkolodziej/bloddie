@@ -4,6 +4,12 @@ namespace engine
 
 /// Bit 1 of [[tick]]; the others are `playback`'s.
 priv const NEEDS_RENDER: u32 = 1
+/// The current frame shows an image that is not there yet.
+priv const WAITS_FOR_IMAGES: u32 = 16
+/// More answers of `render`, next to 1 for a changed picture: it did not draw because of such an image, and
+/// `image_want` has something.
+priv const WAITS: i32 = 2
+priv const WANTS: i32 = 4
 
 pub fn engine_new() -> u64 { engine_open() }
 
@@ -37,7 +43,21 @@ pub fn needs(h: u64, id: u32) -> i32 {
     eval.needs(held.anim.view().comp).to_i32()
 }
 
-pub fn unload(h: u64, id: u32) -> i32 { anim_remove(h, id) }
+pub fn unload(h: u64, id: u32) -> i32 {
+    if has_images(h) && check_out_shared(h) is .Some(shared) {
+        if check_out_anim(h, id) is .Some(held) {
+            let a = held.anim.view_of_mut()
+            let s = shared.buffers.view_of_mut()
+            clear_album(mut a[0], mut s[0])
+            put_back_anim(move held)
+        }
+        put_back_shared(move shared)
+    }
+    anim_remove(h, id)
+}
+
+/// Whether the module that manages images is there.
+priv fn has_images(h: u64) -> bool { (add_modules(h, 0) ?? 0) & dlist.IMAGES != 0 }
 
 pub fn info(h: u64, id: u32, mut out: [f32]) -> i32 {
     let .Some(held) = check_out_anim(h, id) else { return BAD_ID }
@@ -67,8 +87,11 @@ pub fn command(h: u64, id: u32, cmd: u32, a: f32, b: f32) -> i32 {
     let .Some(held) = check_out_anim(h, id) else { return BAD_ID }
     defer put_back_anim(move held)
     let anim = held.anim.view_of_mut()
+    if cmd == LEAVE { anim[0].album.away = true }
     if apply(mut anim[0].player, cmd, a, b) { 0 } else { BAD_ARGUMENT }
 }
+
+priv const LEAVE: u32 = 9
 
 priv fn apply(mut p: playback.Player, cmd: u32, a: f32, b: f32) -> bool {
     match cmd {
@@ -81,7 +104,7 @@ priv fn apply(mut p: playback.Player, cmd: u32, a: f32, b: f32) -> bool {
         6 => return p.set_segment(a, b),
         7 => p.set_bounce(a != 0.0),
         8 => return p.set_cap(a),
-        9 => p.leave(a != 0.0),
+        LEAVE => p.leave(a != 0.0),
         10 => return p.seek_part(a),
         _ => return false,
     }
@@ -92,8 +115,12 @@ pub fn tick(h: u64, id: u32, now_ms: f64, mut out: [f32]) -> i32 {
     let .Some(held) = check_out_anim(h, id) else { return BAD_ID }
     defer put_back_anim(move held)
     let a = held.anim.view_of_mut()
+    // Time stands still instead of passing images that nobody gets to see.
+    let waits = a[0].album.waits
+    if waits { a[0].player.leave(false) }
+    a[0].album.away = false
     let events = a[0].player.tick(now_ms)
-    if a[0].needs_render() { events |= NEEDS_RENDER }
+    if waits { events |= WAITS_FOR_IMAGES } else if a[0].needs_render() { events |= NEEDS_RENDER }
     if out.len() >= 2 {
         out[0] = a[0].player.frame()
         out[1] = a[0].player.loops_done().to_f32()
@@ -110,11 +137,26 @@ pub fn render(h: u64, id: u32, fresh: u32, mut px: [u8], mut rect: [i32]) -> i32
     let .Some(shared) = check_out_shared(h) else { return BAD_ID }
     let s = shared.buffers.view_of_mut()
     let area: [i32; 4] = [0, 0, 0, 0]
-    let changed = a[0].render(mut s[0], fresh != 0, mut px, mut area)
+    let answer = draw_frame(mut a[0], mut s[0], fresh != 0, mut px, mut area)
     put_back_shared(move shared)
-    if !changed { return 0 }
-    for i in 0..std.num.min(rect.len(), 4) { rect[i] = area[i] }
-    1
+    if answer & 1 != 0 { for i in 0..std.num.min(rect.len(), 4) { rect[i] = area[i] } }
+    answer
+}
+
+priv fn draw_frame(mut a: Anim, mut s: Shared, fresh: bool, mut px: [u8], mut area: [i32; 4]) -> i32 {
+    let images = a.images.len() > 0 && s.evaluator.modules & dlist.IMAGES != 0
+    let answer = 0
+    if images { look_ahead(mut a, mut s) }
+    a.evaluate(mut s)
+    if images {
+        answer = hang(mut a, mut s)
+        if answer & WAITS != 0 { return answer }
+    }
+    if a.paint(mut s, fresh, mut px, mut area) { answer |= 1 }
+    if images { take_down(mut a, mut s) }
+    a.dirty = false
+    a.drawn = a.player.frame()
+    answer
 }
 
 /// A slot nothing refers to is a mistake worth hearing about, hence `BAD_ARGUMENT`.
@@ -128,7 +170,7 @@ pub fn slot(h: u64, id: u32, name: [u8], json: [u8]) -> i32 {
 priv fn set_slot(mut a: Anim, name: [u8], json: [u8]) -> i32 {
     // The code for them is only there if there can be some.
     if !a.slots.any() { return BAD_ARGUMENT }
-    a.dirty = true
+    a.change()
     match (try a.slots.set(mut a.comp, name, json)) {
         .Ok(used) => {
             // It is another composition now, with expressions of its own.
@@ -151,7 +193,7 @@ pub fn theme(h: u64, id: u32, name: [u8]) -> i32 {
 /// Only archives have themes, so this is in the module that unpacks them.
 @inline(never)
 priv fn wear(mut a: Anim, name: [u8]) -> i32 {
-    a.dirty = true
+    a.change()
     match (try a.slots.wear(mut a.comp, name)) {
         .Ok(known) => {
             a.script = expr.Script.new()
@@ -162,8 +204,24 @@ priv fn wear(mut a: Anim, name: [u8]) -> i32 {
 }
 
 pub fn image(h: u64, id: u32, index: u32, w: u32, height: u32, rgba: [u8]) -> i32 {
+    if !has_images(h) { return BAD_ARGUMENT }
     let .Some(held) = check_out_anim(h, id) else { return BAD_ID }
     defer put_back_anim(move held)
     let a = held.anim.view_of_mut()
-    if a[0].set_image(index, w, height, rgba) { 0 } else { BAD_ARGUMENT }
+    let .Some(shared) = check_out_shared(h) else { return BAD_ID }
+    let s = shared.buffers.view_of_mut()
+    let answer = supply(mut a[0], mut s[0], index, w, height, rgba)
+    put_back_shared(move shared)
+    answer
+}
+
+/// What to decode next: `DECODE`, `ASK_AGAIN` or 0; see [[choose]].
+pub fn image_want(h: u64, now_ms: f64, mut out: [f32]) -> i32 {
+    if out.len() < 6 { return BAD_ARGUMENT }
+    if !has_images(h) { return 0 }
+    let .Some(shared) = check_out_shared(h) else { return BAD_ID }
+    let s = shared.buffers.view_of_mut()
+    let answer = choose(h, mut s[0], now_ms, mut out)
+    put_back_shared(move shared)
+    answer
 }

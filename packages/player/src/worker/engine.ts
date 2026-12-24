@@ -14,6 +14,7 @@ export interface Exports {
   bl_info(h: bigint, id: number, out: number, n: number): number
   bl_string(h: bigint, id: number, kind: number, index: number, out: number, n: number, nums: number, m: number): number
   bl_image(h: bigint, id: number, index: number, w: number, height: number, rgba: number, len: number): number
+  bl_image_want(h: bigint, now: number, out: number, n: number): number
   bl_view(h: bigint, id: number, w: number, height: number, fit: number, ax: number, ay: number): number
   bl_command(h: bigint, id: number, cmd: number, a: number, b: number): number
   bl_tick(h: bigint, id: number, now: number, out: number, n: number): number
@@ -50,6 +51,8 @@ export const enum Tick {
   Looped = 2,
   Completed = 4,
   Playing = 8,
+  /** Its images are not there yet. Time stands still until they are. */
+  Waits = 16,
 }
 
 /** An answer of the engine, as opposed to a trap: the engine is fine, the input is not. */
@@ -75,6 +78,10 @@ export class Engine {
   readonly rect = new Int32Array(4)
   frame = 0
   loops = 0
+  /** The last frame was not drawn because an image is not there yet. */
+  waits = 0
+  /** Has the images decoded that `render` finds it should have. */
+  pump: (() => void) | undefined
   /** Bits of the modules that are there. */
   modules = 0
   #x: Exports
@@ -232,9 +239,11 @@ export class Engine {
 
   /** Draws into `size` bytes at `px`. Answers whether anything changed and sets `rect`. */
   render(id: number, fresh: boolean, px: number, size: number): boolean {
-    const changed = check(this.#x.bl_render(this.#h, id, +fresh, px, size, this.#scratch, 4))
+    const bits = check(this.#x.bl_render(this.#h, id, +fresh, px, size, this.#scratch, 4))
     this.rect.set(new Int32Array(this.#x.memory.buffer, this.#scratch, 4))
-    return changed > 0
+    this.waits = bits & 2
+    if (bits & 4) this.pump?.()
+    return !!(bits & 1)
   }
 
   /** The first numbers of the last answer. */
