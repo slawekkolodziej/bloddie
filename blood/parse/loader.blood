@@ -1,7 +1,7 @@
 /// State shared by every part of the mapping from JSON to `model.Comp`.
 namespace parse
 
-/// What can be wrong with a file that still loads, as an index in `WARNINGS`. Each is reported once.
+/// What can be wrong with a file that still loads, as a bit in `Loader.warned`. Each is reported once.
 priv const WARN_CIRCULAR_PRECOMP: u32 = 0
 priv const WARN_DEEP_PRECOMP: u32 = 1
 priv const WARN_MISSING_PRECOMP: u32 = 2
@@ -10,143 +10,221 @@ priv const WARN_CIRCULAR_LAYERS: u32 = 4
 priv const WARN_UNKNOWN_SHAPE: u32 = 5
 priv const WARN_LARGE_SLOTS: u32 = 6
 
-priv const WARNINGS: [str; 7] = [
-    "circular precomp", "precomps nest too deeply", "missing precomp", "missing image", "circular layer references"
-    "unknown shape type", "too many uses of large slots"
-]
+/// Lists that interned strings are spread over, and how far one is searched before the string is
+/// stored again. The two allow for 200,000 names, and crafted ones cannot make it slow.
+priv const HEADS: u32 = 4096
+priv const MAX_PROBES: u32 = 64
 
-/// Collisions an intern lookup tolerates before it gives up and stores the string again, so
-/// crafted names cost time linear in their number.
-priv const MAX_PROBES: u64 = 64
-/// Slot values are parsed once per use; this bounds the bytes all uses add up to.
-priv const MAX_SLOT_BYTES: u64 = 64 << 20
-
-/// Where a definition with an id lives, by index in `Comp.names`.
-@derive(Copy)
-priv enum Def {
-    None
-    Comp { index: u32 }
-    Image { index: u32 }
-}
-
-/// One entry of a keyframe array, not yet resolved against its neighbours.
-@derive(Copy)
-priv struct RawKey { t: f32, hold: bool, s: Val, e: Val, i: Val, o: Val, to: Val, ti: Val }
+/// Fields that one `read` can take in, and numbers that one value can have.
+priv const MAX_ROWS: u64 = 16
+priv const MAX_NUMBERS: u64 = 1200
 
 priv struct Loader {
-    j: Json
+    src: [u8]
+    nodes: Vec<Node>
     c: model.Comp
-    /// Bits, numbered as in `WARNINGS`.
+    /// What `read` found, by row, until the next `read`.
+    p: [model.Prop; 16]
+    n: [f32; 16]
+    /// What `numbers` found, until the next one.
+    x: [f32; 1200]
+    /// The `WARN_` bits.
     warned: u32
-    /// Open addressing over `c.names`: index + 1, 0 is free.
-    table: Vec<u32>
-    /// Slot values and assets, by name index.
-    slots: Vec<Val>
-    /// Names of the slots that properties and images refer to.
-    sids: Vec<u32>
-    slot_bytes: u64
-    defs: Vec<Def>
-    raw: Vec<RawKey>
+    /// The last string in `c.names` with each hash, and for every string the one before it; 0 ends.
+    heads: [u32; 4096]
+    chain: Vec<u32>
+    /// What an asset id stands for, by index in `c.names`: 0 nothing, else twice the index of a
+    /// composition, or twice that of an image plus 1.
+    defs: Vec<u32>
+    /// The file's `slots`, the overrides from `Slots.set`, and how many nodes both have.
+    slots: u32
+    given: u32
+    slot_nodes: u64
+    slot_work: u64
+    /// Where in the text the id is, for every use of a slot.
+    slot_uses: Vec<u32>
+    keys: Vec<RawKey>
     shapes: Vec<model.Shape>
-    /// Bodymovin version, packed; see `parse_version`.
-    version: u32
+    /// The offset entry of the dash pattern read last.
+    dash_offset: model.Prop
+    /// Entries for the layers of the composition being read: `ind` above, index in `c.layers` below.
+    inds: Vec<u64>
     /// Position in `c.params` of effect parameters that name a layer by `ind`.
     layer_params: Vec<u32>
+    /// Bodymovin version, packed; see `parse_version`.
+    version: u32
 }
 
-/// `marks` is the index of `src`.
-priv fn new_loader(src: [u8], move marks: Vec<Mark>, move c: model.Comp) -> Loader {
-    Loader {
-        j: Json.indexed(src, move marks), c, warned: 0, table: Vec.filled<u32>(256, 0), slots: [], sids: [], slot_bytes: 0, defs: [], raw: [], shapes: []
-        version: std.u32.MAX, layer_params: []
+priv const NOTHING: model.Prop = model.Prop { at: 0, keys: model.Span { at: 0, len: 0 }, dims: 0 }
+
+/// Zeros are one `memory.fill`; an array of anything else is written out element by element.
+priv const ZERO: model.Prop = model.Prop { at: 0, keys: model.Span { at: 0, len: 0 }, dims: 0, expr: 0, slot: 0 }
+
+@overflow(wrap)
+priv fn new_loader(src: [u8]) -> Loader fails { Error } {
+    let l = Loader {
+        src, nodes: parse_tree(src)?, c: model.Comp.new(), p: [ZERO; 16], n: [0.0; 16], x: [0.0; 1200], warned: 0, heads: [0; 4096], chain: [0]
+        defs: [], slots: 0, given: 0, slot_nodes: 0, slot_work: 0, slot_uses: [], keys: [], shapes: [], dash_offset: NOTHING, inds: []
+        layer_params: [], version: 0
     }
+    l.slots = get(l, ROOT, K_SLOTS)
+    l.given = get(l, ROOT, K_GIVEN)
+    l.slot_nodes = size_of(l, l.slots) + size_of(l, l.given)
+    l
 }
 
-/// The entries of a pool from `from` up to its present length.
-@inline(never) @overflow(wrap)
-priv fn span(from: u64, to: u64) -> model.Span { model.Span { at: from.to_u32(), len: (to - from).to_u32() } }
-
-@inline(never)
-priv fn push_num(mut l: Loader, x: f32) { l.c.nums.push(x) }
+/// Nodes from `v` up to the value after it, which are the ones inside it.
+@overflow(wrap)
+priv fn size_of(l: Loader, v: u32) -> u64 {
+    let next = l.nodes[v].next
+    if v == 0 { 0 } else if next == 0 { l.nodes.len() } else { (next - v).to_u64() }
+}
 
 @overflow(wrap)
 priv fn warn(mut l: Loader, w: u32) { l.warned |= 1u32 << w }
 
-@overflow(wrap)
+@inline(never) @overflow(wrap)
 priv fn warnings(l: Loader) -> Vec<str> {
     let out: Vec<str> = []
-    for i in 0..WARNINGS.len() { if l.warned >> i.to_u32() & 1 == 1 { out.push(WARNINGS[i].clone()) } }
+    let bits = l.warned
+    let w: u32 = 0
+    while bits != 0 {
+        if bits & 1 == 1 { out.push(warning(w)) }
+        bits = bits >> 1
+        w += 1
+    }
     out
 }
 
-@inline(never) priv fn get(l: Loader, o: Obj, k: u64) -> Val { l.j.get(o, k) }
-@inline(never) priv fn num(l: Loader, o: Obj, k: u64, default: f32) -> f32 { l.j.num(l.j.get(o, k), default) }
-@inline(never) priv fn int(l: Loader, o: Obj, k: u64, default: u32) -> u32 { l.j.int(l.j.get(o, k), default) }
-@inline(never) priv fn flag(l: Loader, o: Obj, k: u64) -> bool { l.j.flag(l.j.get(o, k)) }
-@inline(never) priv fn text(l: Loader, o: Obj, k: u64) -> str { l.j.text(l.j.get(o, k)) }
+@inline(never)
+priv fn warning(w: u32) -> str {
+    match w {
+        0 => "circular precomp", 1 => "precomps nest too deeply", 2 => "missing precomp", 3 => "missing image"
+        4 => "circular layer references", 5 => "unknown shape type", _ => "too many uses of large slots"
+    }
+}
+
+/// One field to `read`: `kind` says how, `default` stands in when it is missing.
+@derive(Copy)
+priv struct Row { key: u32, kind: Kind, default: f32 }
+
+/// The default that leaves a missing property absent.
+priv const ABSENT: f32 = -1e9
+
+@overflow(wrap)
+priv fn opt(key: u32, kind: Kind) -> Row { Row { key, kind, default: ABSENT } }
+@overflow(wrap)
+priv fn val(key: u32, default: f32) -> Row { Row { key, kind: .Scalar, default } }
+@overflow(wrap)
+priv fn plain(key: u32, default: f32) -> Row { Row { key, kind: .Number, default } }
+
+/// Reads the fields of object `v` that `rows` lists. Row `i` lands in `l.n[i]` when its kind is
+/// `Number` and in `l.p[i]` otherwise.
+@inline(never) @overflow(wrap)
+priv fn read(mut l: Loader, v: u32, rows: [Row]) {
+    let i: u64 = 0
+    for r in rows {
+        let f = get(l, v, r.key)
+        if r.kind == .Number { l.n[i] = num(l, f, r.default) } else {
+            let p = prop(mut l, f, r.kind)
+            if p.is_absent() && r.default != ABSENT { p = fixed(mut l, r.default, r.kind) }
+            l.p[i] = p
+        }
+        i = i.wrapping_add(1)
+    }
+}
+
+/// A list of things that each fill one entry of a pool in `Comp`.
+@derive(Copy, Eq)
+priv enum Item { Layer, Shape, Mask, Effect, Param, Style, Animator, Selector, Dash, Asset, Font, Glyph, Marker }
+
+/// Reads every object in list `v` and answers the pool entries they became.
+@inline(never) @overflow(wrap)
+priv fn list(mut l: Loader, v: u32, what: Item) -> model.Span {
+    let at = count(l, what)
+    let base = l.shapes.len()
+    let i = items(l, v)
+    while i != 0 {
+        if is_object(l, i) {
+            match what {
+                .Layer => layer(mut l, i)
+                .Shape => shape(mut l, i)
+                .Mask => mask(mut l, i)
+                .Effect => effect(mut l, i)
+                .Param => param(mut l, i)
+                .Style => style(mut l, i)
+                .Animator => animator(mut l, i)
+                .Selector => selector(mut l, i)
+                .Dash => dash(mut l, i)
+                .Asset => asset(mut l, i)
+                .Font => listed_font(mut l, i)
+                .Glyph => glyph(mut l, i)
+                .Marker => marker(mut l, i)
+            }
+        }
+        i = after(l, v, i)
+    }
+    if what == .Shape {
+        // Groups inside finish first, so a list waits on the stack until all of it is there.
+        at = l.c.shapes.len()
+        for s in base..l.shapes.len() { l.c.shapes.push(l.shapes[s]) }
+        l.shapes.truncate(base)
+    }
+    model.Span { at: at.to_u32(), len: (count(l, what) - at).to_u32() }
+}
+
+/// Entries in the pool that `what` goes to.
+@inline(never) @overflow(wrap)
+priv fn count(l: Loader, what: Item) -> u64 {
+    match what {
+        .Layer => l.c.layers.len()
+        .Shape => l.c.shapes.len()
+        .Mask => l.c.masks.len()
+        .Effect => l.c.effects.len()
+        .Param => l.c.params.len()
+        .Style => l.c.styles.len()
+        .Animator => l.c.animators.len()
+        .Selector => l.c.selectors.len()
+        .Dash => l.c.dashes.len()
+        _ => 0
+    }
+}
 
 /// The index of a string field in `Comp.names`; 0, the empty string, when it is missing.
-@inline(never)
-priv fn name(mut l: Loader, o: Obj, k: u64) -> u32 {
-    let s = text(l, o, k)
+@inline(never) @overflow(wrap)
+priv fn name(mut l: Loader, v: u32, k: u32) -> u32 {
+    let s = text(l, get(l, v, k))
     intern(mut l, move s)
 }
 
 /// The index of an id, which some exporters write as a number.
-@inline(never)
-priv fn id_name(mut l: Loader, v: Val) -> u32 {
-    if l.j.is_text(v) || !v.exists() {
-        let s = l.j.text(v)
-        return intern(mut l, move s)
-    }
-    let s: Vec<u8> = []
-    push_int(mut s, l.j.int(v, 0))
-    intern(mut l, to_text(s))
+@inline(never) @overflow(wrap)
+priv fn id_name(mut l: Loader, v: u32) -> u32 {
+    let s = unescape(raw(l, v))
+    intern(mut l, move s)
 }
 
-@overflow(wrap)
-priv fn push_int(mut s: Vec<u8>, n: u32) {
-    if n > 9 { push_int(mut s, n / 10) }
-    s.push('0' + (n % 10).to_u8())
+/// Every distinct string is stored once, so equal ids have equal indices.
+@inline(never) @overflow(wrap)
+priv fn intern(mut l: Loader, move s: str) -> u32 {
+    if s.is_empty() { return 0 }
+    let slot = hash(s)
+    let i = l.heads[slot]
+    for _ in 0..MAX_PROBES {
+        if i == 0 { break }
+        if l.c.names[i] == s { return i }
+        i = l.chain[i]
+    }
+    l.chain.push(l.heads[slot])
+    l.heads[slot] = l.c.names.len().to_u32()
+    l.c.names.push(move s)
+    l.heads[slot]
 }
 
 /// FNV-1a.
 @overflow(wrap)
-priv fn hash(s: str) -> u64 {
+priv fn hash(s: [u8]) -> u32 {
     let h: u32 = 0x811C_9DC5
-    let b: [u8] = s
-    for c in b { h = (h ^ c.to_u32()) * 0x0100_0193 }
-    (h ^ h >> 15).to_u64()
-}
-
-@inline(never) @overflow(wrap)
-priv fn intern(mut l: Loader, move s: str) -> u32 {
-    if s.is_empty() { return 0 }
-    let slot = probe(l, s)
-    if slot != NO_SLOT && l.table[slot] != 0 { return l.table[slot] - 1 }
-    let at = l.c.names.len()
-    l.c.names.push(move s)
-    if slot != NO_SLOT { l.table[slot] = at.to_u32() + 1 }
-    if at * 2 >= l.table.len() {
-        l.table = Vec.filled<u32>(l.table.len() * 2, 0)
-        for i in 1..=at {
-            let to = probe(l, l.c.names[i])
-            if to != NO_SLOT { l.table[to] = i.to_u32() + 1 }
-        }
-    }
-    at.to_u32()
-}
-
-priv const NO_SLOT: u64 = 0xFFFF_FFFF
-
-/// The table slot that holds `s`, or a free one for it, or `NO_SLOT` when it takes too long to find.
-@inline(never) @overflow(wrap)
-priv fn probe(l: Loader, s: str) -> u64 {
-    let slot = hash(s)
-    for _ in 0..MAX_PROBES {
-        slot &= l.table.len() - 1
-        if l.table[slot] == 0 || l.c.names[l.table[slot] - 1] == s { return slot }
-        slot += 1
-    }
-    NO_SLOT
+    for c in s { h = (h ^ c.to_u32()) * 0x0100_0193 }
+    (h ^ h >> 15) % HEADS
 }

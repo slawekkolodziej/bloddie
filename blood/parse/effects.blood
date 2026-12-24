@@ -1,98 +1,67 @@
 /// Layer effects and layer styles.
 namespace parse
 
-priv fn effect_list(mut l: Loader, v: Val) -> model.Span {
-    let at = l.c.effects.len()
-    let it = l.j.items(v)
-    loop {
-        let item = l.j.next(mut it)
-        if !item.exists() { break }
-        let o = l.j.open(item)
-        let params_at = l.c.params.len()
-        effect_params(mut l, get(l, o, K_EF))
-        let en = get(l, o, K_EN)
-        let effect = model.Effect {
-            ty: int(l, o, K_TY, 0)
-            name: name(mut l, o, K_NM)
-            match_name: name(mut l, o, K_MN)
-            enabled: !en.exists() || l.j.flag(en)
-            params: span(params_at, l.c.params.len())
-        }
-        l.c.effects.push(effect)
-        l.j.close(o)
-    }
-    span(at, l.c.effects.len())
-}
+priv const EFFECT: [Row; 3] = [plain(K_TY, 0.0), plain(K_EN, 1.0), opt('v', .Free)]
 
-/// Parameter groups are flattened into the list, in file order.
-priv fn effect_params(mut l: Loader, v: Val) {
-    let it = l.j.items(v)
-    loop {
-        let item = l.j.next(mut it)
-        if !item.exists() { return }
-        let o = l.j.open(item)
-        let nested = get(l, o, K_EF)
-        if nested.exists() { effect_params(mut l, nested) } else {
-            let kind = int(l, o, K_TY, 0)
-            if kind == LAYER_PARAM { l.layer_params.push(l.c.params.len().to_u32()) }
-            let param = model.Param { name: name(mut l, o, K_NM), match_name: name(mut l, o, K_MN), kind, value: field(mut l, o, 'v', FREE) }
-            l.c.params.push(param)
-        }
-        l.j.close(o)
+@overflow(wrap)
+priv fn effect(mut l: Loader, v: u32) {
+    let params = list(mut l, get(l, v, K_EF), .Param)
+    read(mut l, v, EFFECT)
+    let effect = model.Effect {
+        ty: l.n[0].to_u32(), name: name(mut l, v, K_NM), match_name: name(mut l, v, K_MN), enabled: l.n[1] != 0.0, params
     }
+    l.c.effects.push(effect)
 }
 
 /// The parameter type that refers to a layer.
 priv const LAYER_PARAM: u32 = 10
 
-/// Layer references in the parameters of one composition become indices in `Comp.layers`, or -1.
-priv fn resolve_layer_params(mut l: Loader, inds: Inds) {
-    for n in 0..l.layer_params.len() {
-        let i = l.layer_params[n]
-        if l.c.params[i].value.is_absent() { continue }
-        let at = l.c.params[i].value.at.to_u64()
-        let target = find_layer(inds, l.c.nums[at])
-        l.c.nums[at] = if target == model.NONE { -1.0 } else { target.to_f32() }
-        l.c.params[i].value.keys.len = 0
-    }
-    l.layer_params.clear()
-}
-
-/// Every property of a layer style becomes a parameter named after its key.
+/// Parameter groups are flattened into the list, in file order.
 @overflow(wrap)
-priv fn style_list(mut l: Loader, v: Val) -> model.Span {
-    let at = l.c.styles.len()
-    let it = l.j.items(v)
-    loop {
-        let item = l.j.next(mut it)
-        if !item.exists() { break }
-        let o = l.j.open(item)
-        let params_at = l.c.params.len()
-        for i in o.from..o.to {
-            let f = l.j.field(i)
-            if f.key == K_TY || l.j.is_text(f.val) { continue }
-            let param = style_param(mut l, f)
-            l.c.params.push(param)
-        }
-        let params = span(params_at, l.c.params.len())
-        l.c.styles.push(model.Style { ty: int(l, o, K_TY, 0), params })
-        l.j.close(o)
+priv fn param(mut l: Loader, v: u32) {
+    let nested = get(l, v, K_EF)
+    if nested != 0 {
+        let _ = list(mut l, nested, .Param)
+        return
     }
-    span(at, l.c.styles.len())
+    read(mut l, v, EFFECT)
+    let kind = l.n[0].to_u32()
+    if kind == LAYER_PARAM { l.layer_params.push(l.c.params.len().to_u32()) }
+    let param = model.Param { name: name(mut l, v, K_NM), match_name: name(mut l, v, K_MN), kind, value: l.p[2] }
+    l.c.params.push(param)
 }
 
-/// A gradient (`{"p": stops, "k": ramp}`) keeps its number of color stops as `kind`.
-priv fn style_param(mut l: Loader, f: Field) -> model.Param {
-    let o = l.j.open(f.val)
-    let stops = get(l, o, 'p')
-    let kind: u32 = 0
-    let value = if stops.exists() {
-        let ramp = field(mut l, o, 'k', RAMP)
-        kind = fit_ramp(mut ramp, l.j.int(stops, 0))
-        ramp
-    } else { prop(mut l, f.val, FREE) }
-    l.j.close(o)
-    let label = l.j.key_text(f)
-    let name = intern(mut l, move label)
-    model.Param { name, match_name: 0, kind, value }
+/// Every property of a layer style becomes a parameter named after its key. The number of color
+/// stops of a gradient (`{"p": stops, "k": ramp}`) becomes its `kind`.
+@overflow(wrap)
+priv fn style(mut l: Loader, v: u32) {
+    let at = l.c.params.len().to_u32()
+    let f = l.nodes[v].child
+    while f != 0 {
+        let k = l.nodes[f].key
+        if k != K_TY && !is_text(l, f) {
+            let stops = get(l, f, 'p')
+            let kind: u32 = 0
+            let value = prop(mut l, if stops != 0 { get(l, f, 'k') } else { f }, if stops != 0 { .Ramp } else { .Free })
+            if stops != 0 { kind = fit_ramp(l, mut value, stops) }
+            let name = key_name(mut l, k)
+            l.c.params.push(model.Param { name, match_name: 0, kind, value })
+        }
+        f = l.nodes[f].next
+    }
+    l.c.styles.push(model.Style { ty: num(l, get(l, v, K_TY), 0.0).to_u32(), params: model.Span { at, len: l.c.params.len().to_u32() - at } })
+}
+
+/// The text of a key from its number: exact up to four letters, and those of styles have two.
+@overflow(wrap)
+priv fn key_name(mut l: Loader, key: u32) -> u32 {
+    let s: [u8; 8] = [0; 8]
+    let at: u64 = 8
+    let k = key
+    while k > 0 {
+        at -= 1
+        s[at] = (k % 131).to_u8()
+        k /= 131
+    }
+    intern(mut l, to_text(s[at..8]))
 }
