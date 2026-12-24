@@ -7,8 +7,6 @@ priv struct Layer {
     priv px: Vec<u8>
     priv area: Area
     priv touched: Area
-    /// Clip depth to return to when the layer closes.
-    priv clips: u64
 }
 
 priv struct FxScratch {
@@ -31,7 +29,7 @@ priv struct FxScratch {
 priv fn new_fx_scratch() -> FxScratch {
     FxScratch {
         soft: Soft { now: [], next: [] }, plane: [], cast: NO_CAST, row: [], base: [], cov: [], line: [], far: new_distances()
-        aside: Layer { px: [], area: NO_AREA, touched: NO_AREA, clips: 0 }, copy: Bitmap { id: 0, px: [], levels: [] }
+        aside: Layer { px: [], area: NO_AREA, touched: NO_AREA }, copy: Bitmap { id: 0, px: [], levels: [] }
     }
 }
 

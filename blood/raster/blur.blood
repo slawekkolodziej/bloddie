@@ -74,7 +74,7 @@ priv struct Plane { priv at: u64, priv stride: u64, priv step: u64 }
 @overflow(wrap)
 priv fn padded(n: u64) -> u64 { (n + 63) / 32 * 32 }
 
-/// Rounds up to what [[mix_rows]] can write. Rows always have room for it.
+/// Rounds up to what [[lerp_rows]] can write. Rows always have room for it.
 @inline
 @overflow(wrap)
 priv fn words(n: u64) -> u64 { (n + 3) / 4 * 4 }
@@ -120,7 +120,7 @@ priv fn blur(mut s: Soft, src: [u8], source: Plane, from: Area, step: u64, to: A
         for i in 0..h {
             let at = i * p.stride
             let row = s.next.slice_mut(at, at + words(w * step))
-            if turn < y.halved { mix_rows(mut row, s.now, at * 2, p.stride, 128) } else { resample_row(mut row, s.now, at, 128, 512, step) }
+            if turn < y.halved { lerp_rows(mut row, s.now, at * 2, p.stride, 128) } else { resample_row(mut row, s.now, at, 128, 512, step) }
         }
         std.mem.swap(mut s.now, mut s.next)
     }
@@ -154,7 +154,7 @@ priv fn put_rows(mut dst: Vec<u8>, target: Plane, s: Soft, r: Rows, to: Area) {
     for line in to.y0..to.y1 {
         let at = target.at + (line - to.y0).to_u64() * target.stride
         let from = among_cells(line, r.halved)
-        mix_rows(mut dst.slice_mut(at, at + wide), s.now, ((from >> 8) - r.first).to_u64() * r.stride, r.stride, (from & 255).to_u32())
+        lerp_rows(mut dst.slice_mut(at, at + wide), s.now, ((from >> 8) - r.first).to_u64() * r.stride, r.stride, (from & 255).to_u32())
     }
 }
 
@@ -236,20 +236,10 @@ priv fn smooth_row(src: [u8], mut dst: [u8], at: u64, n: u64, step: u64, taps: [
     }
 }
 
-/// `f` of 256 parts `b`, the rest `a`.
-@inline(always)
-@overflow(wrap)
-priv fn mix_px(a: u32, b: u32, f: u32) -> u32 {
-    let m: u32 = 0x00FF_00FF
-    let even = (a & m) * (256 - f) + (b & m) * f + 0x0080_0080
-    let odd = ((a >> 8u32) & m) * (256 - f) + ((b >> 8u32) & m) * f + 0x0080_0080
-    ((even >> 8u32) & m) | (odd & 0xFF00_FF00)
-}
-
 /// `f` of 256 parts the bytes `stride` after those at `at`, the rest those. Writes whole words.
 @inline(never)
 @overflow(wrap)
-priv fn mix_rows(mut out: [u8], rows: [u8], at: u64, stride: u64, f: u32) {
+priv fn lerp_rows(mut out: [u8], rows: [u8], at: u64, stride: u64, f: u32) {
     if f == 0 {
         let _ = std.slice.copy_bytes(mut out, rows[at..at + out.len])
         return

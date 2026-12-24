@@ -70,8 +70,8 @@ priv fn look_up(mut cov: Vec<u8>, mut line: Vec<u8>, plane: [u8], to: Area, part
     if row < to.y0 || row >= to.y1 - 1 { end = from }
     if end > from {
         let n = words((end - from).to_u64())
-        mix_rows(mut line.slice_mut(0, n + 4), plane, plane_at(to, x0 + from, row), padded(area_width(to)), part_of(d.y))
-        mix_rows(mut cov.slice_mut(from.to_u64(), from.to_u64() + n), line, 0, 1, part_of(d.x))
+        lerp_rows(mut line.slice_mut(0, n + 4), plane, plane_at(to, x0 + from, row), padded(area_width(to)), part_of(d.y))
+        lerp_rows(mut cov.slice_mut(from.to_u64(), from.to_u64() + n), line, 0, 1, part_of(d.x))
     }
     let n = padded(area_width(part))
     for i in 0..std.num.min(from.to_u64(), n) { cov[i] = 0 }
@@ -129,10 +129,10 @@ priv fn tint_row(mut px: [u8], cov: [u8], flip: u32, less: u32, more: u32, side:
             let v = as_halves(d)
             let left = v - mul_both(v, mul_halves(less, k))
             let added = mul_halves(mul_halves(more, k), (alpha_halves(d) & own) ^ clear)
-            let sum = std.simd.u8x32.sat_add(as_bytes(left), as_bytes(added))
+            let sum = as_halves(add_bytes(left, added))
             // Rounding must not lift a color over its alpha.
-            let a = alpha_halves(as_words(from_bytes(sum)))
-            let out = std.simd.u8x32.min(sum, as_bytes(a | (a << std.simd.u16x16.splat(8u16))))
+            let a = alpha_halves(as_words(sum))
+            let out = std.simd.u8x32.min(as_bytes(sum), as_bytes(a | (a << std.simd.u16x16.splat(8u16))))
             if whole { std.simd.u8x32.store(out, mut px, i) } else {
                 std.simd.u8x32.store(out, mut end, 0)
                 let _ = std.slice.copy_bytes(mut px[i..], end[0..rest])
@@ -140,6 +140,25 @@ priv fn tint_row(mut px: [u8], cov: [u8], flip: u32, less: u32, more: u32, side:
         }
         i += 32
     }
+}
+
+@inline(always)
+priv fn as_bytes(v: simd<u16, 16>) -> simd<u8, 32> {
+    let b: [u8; 32] = [0u8; 32]
+    std.simd.u16x16.store(v, mut b, 0)
+    std.simd.u8x32.load(b, 0)
+}
+
+/// Byte-wise product of two pixels' channels over 255.
+@inline(always)
+@overflow(wrap)
+priv fn mul_both(a: simd<u16, 16>, b: simd<u16, 16>) -> simd<u16, 16> {
+    let low = std.simd.u16x16.splat(255u16)
+    let half = std.simd.u16x16.splat(128u16)
+    let s8 = std.simd.u16x16.splat(8u16)
+    let lo = (a & low) * (b & low) + half
+    let hi = (a >> s8) * (b >> s8) + half
+    ((lo + (lo >> s8)) >> s8) | ((hi + (hi >> s8)) & std.simd.u16x16.splat(0xFF00u16))
 }
 
 /// The colors of a row as they are where nothing shines through.

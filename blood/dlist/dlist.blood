@@ -4,7 +4,7 @@
 namespace dlist
 
 /// A run `[at, at + len)` in one of the list's pools.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, Hash)
 pub struct Span { pub at: u32, pub len: u32 }
 
 /// A run of `List.path`: verbs and points are separate pools.
@@ -15,7 +15,7 @@ pub struct PathRef { pub verbs: Span, pub pts: Span }
 pub enum FillRule { NonZero, EvenOdd }
 
 /// Straight (not premultiplied) sRGB, each channel 0..1.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, Hash)
 pub struct Color { pub r: f32, pub g: f32, pub b: f32, pub a: f32 }
 
 @derive(Copy, Eq, Show)
@@ -35,7 +35,7 @@ pub enum Paint {
 }
 
 /// The first sixteen are the Lottie `bm` values in order. The rest only appear on mask layers.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, Hash)
 @repr(u8)
 pub enum Blend {
     Normal, Multiply, Screen, Overlay, Darken, Lighten, ColorDodge, ColorBurn,
@@ -55,12 +55,12 @@ pub enum Blend {
 }
 
 /// How a finished mask layer multiplies the layer below it.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, Hash)
 @repr(u8)
 pub enum Matte { Alpha, AlphaInverted, Luma, LumaInverted }
 
 /// Pixel effects on a finished layer, in application order. Lengths are device pixels.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, Hash)
 pub enum Fx {
     Blur { sigma_x: f32, sigma_y: f32, repeat_edge: bool }
     /// Shape or light made from the layer's alpha: blurred by `size` as a standard deviation and moved by
@@ -74,7 +74,7 @@ pub enum Fx {
     Warp { kind: Warp, m: Span }
 }
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, Hash)
 @repr(u8)
 pub enum Shadow {
     /// Beneath the layer.
@@ -97,7 +97,7 @@ pub enum Shadow {
     Choke
 }
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, Hash)
 @repr(u8)
 pub enum Recolor {
     /// Row-major 4x5, offsets 0..1.
@@ -115,7 +115,7 @@ pub enum Recolor {
 
 /// Where each pixel comes from. All start with thirteen numbers: the matrices from device to layer
 /// space and back, and how many source pixels become one (not for `Map`). Their own follow, in layer space.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, Hash)
 @repr(u8)
 pub enum Warp {
     /// A row-major 3x3 projective map from result to source.
@@ -133,6 +133,9 @@ pub enum Warp {
 /// Images from this number on are glyphs with colors of their own, such as emoji.
 pub const GLYPH_IMAGES: u32 = 1 << 24
 
+/// Whoever writes a list keeps it well formed, and `raster` relies on that: every `Push` and `PushClip`
+/// has its own end, spans lie inside their pools, and what erases or moves pixels of the layer below
+/// (`DstIn`, `PopMatte`, `PopMap`) comes right inside that layer, not in a `PushClip`.
 @derive(Copy, Eq, Show)
 pub enum Op {
     Fill { path: PathRef, rule: FillRule, paint: u32, blend: Blend, bounds: geom.Rect }

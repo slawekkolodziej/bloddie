@@ -120,11 +120,17 @@ export class Animation {
     const e = this.#engine
     const count = this.info()[5]
     if (!count || !e.has("bl_string")) return []
-    const text = e.alloc(1 << 20)
+    let text = e.alloc(1 << 20)
     const nums = e.alloc(8)
+    const read = (i: number) => e.call("bl_string", this.#id, 0, i, text.ptr, text.len, nums.ptr, 2)
     const sources = Array.from({ length: count }, (_, i) => {
-      const length = e.call("bl_string", this.#id, 0, i, text.ptr, text.len, nums.ptr, 2)
-      return length > text.len ? "" : new TextDecoder().decode(e.bytes(text).slice(0, length))
+      const length = read(i)
+      if (length > text.len) {
+        e.free(text)
+        text = e.alloc(length)
+        read(i)
+      }
+      return new TextDecoder().decode(e.bytes(text).slice(0, length))
     })
     e.free(text)
     e.free(nums)

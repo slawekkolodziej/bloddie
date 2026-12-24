@@ -2,63 +2,46 @@
 /// a row that starts elsewhere because of clipping comes out identical.
 namespace raster
 
-/// Entries for gradients that stay small on screen, and for the rest.
-priv const RAMP_SMALL: u64 = 256
-priv const RAMP_LARGE: u64 = 1024
+/// Colors in a gradient's ramp: a hard stop lands within a pixel on a wide canvas.
+priv const RAMP: u64 = 1024
 
-/// A paint resolved for one fill. Gradients read the ramp in `Scratch`.
+/// A paint resolved for one fill. Gradients look their colors up in `Scratch.ramp`.
 @derive(Copy)
 priv enum Shade {
     Solid { color: u32 }
-    Linear { inv: geom.Mat }
-    Radial { inv: geom.Mat, focal: f32 }
+    /// Along `x` of the mapped point, or around the origin when `radial`.
+    Gradient { inv: geom.Mat, radial: bool, focal: f32 }
     Bitmap { inv: geom.Mat, image: u64, level: u64 }
     Stencil { inv: geom.Mat, image: u64, color: u32 }
 }
 
-/// Colors of a gradient by offset. The last one repeats to the end, and past it there is room for
-/// a whole vector of writes. A fixed length keeps bounds checks out of the lookups.
-priv struct Ramp { priv px: [u32; 1032], priv size: u64 }
-
-priv fn new_ramp() -> Ramp { Ramp { px: [0u32; 1032], size: RAMP_SMALL } }
-
-/// Fills `ramp` with `size` premultiplied colors. Stops are interpolated in straight color, as the
-/// canvas specification asks ("without premultiplying the alpha value").
+/// Fills `ramp` with premultiplied colors by offset. Stops are interpolated in straight color, as
+/// the canvas specification asks ("without premultiplying the alpha value").
 @overflow(wrap)
-priv fn build_ramp(mut ramp: Ramp, stops: [dlist.Stop], alpha: f32, size: u64) {
-    ramp.size = size
-    let last = (size - 1).to_f32()
+priv fn build_ramp(mut ramp: [u32; 1024], stops: [dlist.Stop], alpha: f32) {
     let next: u64 = 0
-    let i: u64 = 0
-    while i < size {
-        while next < stops.len && !(stops[next].at * last > i.to_f32()) { next += 1 }
-        // Before the first stop and after the last, both ends are the same.
-        let from = if stops.len == 0 { NO_STOP } else { stops[if next == 0 { 0 } else { next - 1 }] }
-        let to = if next == stops.len { from } else { stops[next] }
-        let end = if next == stops.len { size } else { std.num.min((to.at * last).min(last).ceil().to_u64(), size) }
-        // Always forward, whatever the stops say.
-        end = std.num.max(end, i + 1)
-        let c = clean(from.color)
-        let d = clean(to.color)
-        let per = if to.at > from.at { 1.0 / ((to.at - from.at) * last) } else { 0.0 }
-        while i < end {
-            let k = (centers(i.to_i32()) - all_f32(from.at * last + 0.5)) * all_f32(per)
-            let a = (all_f32(c.a) + all_f32(d.a - c.a) * k) * all_f32(255.0 * finite_unit(alpha))
-            let r = lanes_u32((all_f32(c.r) + all_f32(d.r - c.r) * k) * a)
-            let g = lanes_u32((all_f32(c.g) + all_f32(d.g - c.g) * k) * a)
-            let b = lanes_u32((all_f32(c.b) + all_f32(d.b - c.b) * k) * a)
-            std.simd.u32x8.store_slice(r | (g << 8u32) | (b << 16u32) | (lanes_u32(a) << 24u32), mut ramp.px, i)
-            i += 8
+    let from = stops[0]
+    // The color at entry 0, and what to add per entry.
+    let base = lanes_of(from.color)
+    let step = all_4(0.0)
+    for i in 0..RAMP {
+        let at = i.to_f32() / (RAMP - 1).to_f32()
+        let moved = false
+        while next < stops.len && !(stops[next].at > at) {
+            from = stops[next]
+            next += 1
+            moved = true
         }
-        i = end
+        if moved {
+            // Before the first stop and after the last the color stays.
+            let to = if next < stops.len { stops[next] } else { from }
+            let start = lanes_of(from.color)
+            let per = if to.at > from.at { 1.0 / (to.at - from.at) } else { 0.0 }
+            step = (lanes_of(to.color) - start) * all_4(per)
+            base = start - step * all_4(from.at)
+        }
+        ramp[i] = premultiply(base + step * all_4(at), alpha)
     }
-}
-
-priv const NO_STOP: dlist.Stop = dlist.Stop { at: 0.0, color: dlist.Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 } }
-
-@inline
-priv fn clean(c: dlist.Color) -> dlist.Color {
-    dlist.Color { r: finite_unit(c.r), g: finite_unit(c.g), b: finite_unit(c.b), a: finite_unit(c.a) }
 }
 
 /// The centers of eight pixels starting at `x`.
@@ -67,82 +50,58 @@ priv fn centers(x: i32) -> simd<f32, 8> {
     std.simd.f32x8.splat(x.to_f32()) + std.simd.f32x8.from_array([0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5])
 }
 
-/// Eight ramp colors at `t`, clamped to the ends. NaN reads the first.
+/// Stores eight pixels, or as many as there is room for.
 @inline(always)
-priv fn ramp_8(ramp: Ramp, t: simd<f32, 8>, last: simd<f32, 8>) -> simd<u32, 8> {
-    let zero = std.simd.f32x8.splat(0.0)
-    let scaled = std.simd.f32x8.max(std.simd.f32x8.min(t * last, last), zero)
-    let at = std.simd.u32x8.to_array(lanes_u32(scaled) & std.simd.u32x8.splat(1023u32))
-    std.simd.u32x8.from_array([
-        ramp.px[at[0].to_u64()], ramp.px[at[1].to_u64()], ramp.px[at[2].to_u64()], ramp.px[at[3].to_u64()],
-        ramp.px[at[4].to_u64()], ramp.px[at[5].to_u64()], ramp.px[at[6].to_u64()], ramp.px[at[7].to_u64()],
-    ])
-}
-
-/// Stores eight pixels, or as many as still fit.
-@inline(always)
-priv fn put_8(mut out: [u8], at: u64, v: simd<u32, 8>) {
-    if at + 32 <= out.len {
-        std.simd.u32x8.store(v, mut out, at)
+@overflow(wrap)
+priv fn put_8(mut out: [u8], i: u64, v: simd<u32, 8>) {
+    if i + 32 <= out.len {
+        std.simd.u32x8.store(v, mut out, i)
     } else {
         let b: [u8; 32] = [0u8; 32]
         std.simd.u32x8.store(v, mut b, 0)
-        let rest = out.len - at
-        let _ = std.slice.copy_bytes(mut out[at..], b[0..rest])
+        put_last(mut out, i, b)
     }
 }
 
-/// Offset along the axis is linear in `x`; the row's part is the same for all pixels.
+/// The offset is `x` in gradient space or, for a radial gradient, the size of the circle through
+/// the pixel, whose center slides from the focal point to the origin.
 @overflow(wrap)
-priv fn linear_row(mut out: [u8], ramp: Ramp, inv: geom.Mat, x: i32, y: i32) {
-    let last = std.simd.f32x8.splat((ramp.size - 1).to_f32())
-    let base = std.simd.f32x8.splat(inv.c * (y.to_f32() + 0.5) + inv.tx)
-    if inv.a == 0.0 {
-        fill_row(mut out, std.simd.u32x8.lane(ramp_8(ramp, base, last), 0))
-        return
-    }
-    let step = std.simd.f32x8.splat(inv.a)
-    let at: u64 = 0
-    let px = x
-    while at < out.len {
-        put_8(mut out, at, ramp_8(ramp, step * centers(px) + base, last))
-        at += 32
-        px += 8
-    }
-}
-
-/// Solves for the circle through each pixel, whose center slides from the focal point to the origin.
-@overflow(wrap)
-priv fn radial_row(mut out: [u8], ramp: Ramp, inv: geom.Mat, focal: f32, x: i32, y: i32) {
-    let last = std.simd.f32x8.splat((ramp.size - 1).to_f32())
+priv fn gradient_row(mut out: [u8], ramp: [u32; 1024], inv: geom.Mat, radial: bool, focal: f32, x: i32, y: i32) {
     let cy = y.to_f32() + 0.5
-    let base_x = std.simd.f32x8.splat(inv.c * cy + inv.tx - focal)
-    let base_y = std.simd.f32x8.splat(inv.d * cy + inv.ty)
-    let step_x = std.simd.f32x8.splat(inv.a)
-    let step_y = std.simd.f32x8.splat(inv.b)
+    let last = std.simd.f32x8.splat((RAMP - 1).to_f32())
+    let zero = std.simd.f32x8.splat(0.0)
+    let base_u = std.simd.f32x8.splat(inv.c * cy + inv.tx - focal)
+    let base_v = std.simd.f32x8.splat(inv.d * cy + inv.ty)
+    let step_u = std.simd.f32x8.splat(inv.a)
+    let step_v = std.simd.f32x8.splat(inv.b)
     let rest = 1.0 - focal * focal
-    let f = std.simd.f32x8.splat(focal)
-    let squash = std.simd.f32x8.splat(rest)
-    let k = std.simd.f32x8.splat(1.0 / rest)
-    let at: u64 = 0
-    let px = x
-    while at < out.len {
-        let c = centers(px)
-        let u = step_x * c + base_x
-        let v = step_y * c + base_y
-        let t = (u * f + std.simd.f32x8.sqrt(u * u + squash * v * v)) * k
-        put_8(mut out, at, ramp_8(ramp, t, last))
-        at += 32
-        px += 8
+    let i: u64 = 0
+    while i < out.len {
+        let c = centers(x + (i / 4).to_i32())
+        let t = step_u * c + base_u
+        if radial {
+            let v = step_v * c + base_v
+            let root = std.simd.f32x8.sqrt(t * t + std.simd.f32x8.splat(rest) * v * v)
+            t = (t * std.simd.f32x8.splat(focal) + root) * std.simd.f32x8.splat(1.0 / rest)
+        }
+        // NaN reads the first color.
+        let at = std.simd.u32x8.to_array(
+            lanes_u32(std.simd.f32x8.max(std.simd.f32x8.min(t * last, last), zero)) & std.simd.u32x8.splat(1023u32),
+        )
+        let colors = std.simd.u32x8.from_array([
+            ramp[at[0].to_u64()], ramp[at[1].to_u64()], ramp[at[2].to_u64()], ramp[at[3].to_u64()],
+            ramp[at[4].to_u64()], ramp[at[5].to_u64()], ramp[at[6].to_u64()], ramp[at[7].to_u64()],
+        ])
+        put_8(mut out, i, colors)
+        i += 32
     }
 }
 
 /// Writes the paint's pixels starting at device pixel `(x, y)`.
-priv fn shade_row(shade: Shade, ramp: Ramp, images: Images, mut out: [u8], x: i32, y: i32) {
+priv fn shade_row(shade: Shade, ramp: [u32; 1024], images: Images, mut out: [u8], x: i32, y: i32) {
     match shade {
         .Solid(color) => fill_row(mut out, color)
-        .Linear(inv) => linear_row(mut out, ramp, inv, x, y)
-        .Radial { inv, focal } => radial_row(mut out, ramp, inv, focal, x, y)
+        .Gradient { inv, radial, focal } => gradient_row(mut out, ramp, inv, radial, focal, x, y)
         .Bitmap { inv, image, level } => bitmap_row(mut out, images.list[image], level, inv, x, y)
         .Stencil { inv, image, color } => stencil_row(mut out, images.stencils[image], inv, color, x, y)
     }

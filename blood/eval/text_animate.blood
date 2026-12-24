@@ -138,9 +138,7 @@ priv fn anchor_of(g: Group, first: Unit, u: Unit, rise: f32, align: geom.Vec2) -
 priv fn look_matrix(l: Look, anchor: geom.Vec2) -> geom.Mat {
     let m = geom.Mat.scaling(l.scale.x, l.scale.y)
     if l.skew != 0.0 {
-        let angle = l.skew.max(-MAX_SKEW).min(MAX_SKEW)
-        let shear = geom.Mat { c: -(angle * (std.f32.PI / 180.0)).tan(), ..geom.IDENTITY }
-        m = geom.Mat.rotation(-l.skew_axis).mul(shear).mul(geom.Mat.rotation(l.skew_axis)).mul(m)
+        m = skew_by(l.skew, l.skew_axis).mul(m)
     }
     if l.rot_x != 0.0 || l.rot_y != 0.0 {
         m = flatten(turn(l.rot_x, l.rot_y, l.rot)).mul(m)

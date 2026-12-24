@@ -144,9 +144,8 @@ priv fn surround(mut l: Layer, mut s: FxScratch, width: f32, color: Option<u32>,
     let w = area_width(t)
     for y in t.y0..t.y1 {
         shape_row(l, y, t, mut s.cov)
-        for i in 0..w { s.cov[i] = 255 - s.cov[i] }
-        let at = plane_at(to, t.x0, y)
-        mask_cov(mut s.plane.slice_mut(at, at + w), s.cov)
+        let line = s.plane.slice_mut(plane_at(to, t.x0, y), plane_at(to, t.x0, y) + w)
+        for i in 0..w { line[i] = mul_byte(line[i].to_u32(), 255 - s.cov[i].to_u32()).to_u8() }
     }
     if color is .Some(ink) {
         l.touched = area_union(l.touched, to)

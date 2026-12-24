@@ -21,7 +21,13 @@ export interface StaticServer {
 const ISOLATED = { "cross-origin-opener-policy": "same-origin", "cross-origin-embedder-policy": "require-corp" }
 
 /**
- * Serves folders and in-memory pages on a loopback port of its own. TypeScript goes out as JavaScript.
+ * Expressions in corpus files are scripts from strangers. They may talk to this server, which has nothing
+ * but the corpus and the players, and to nobody else on this machine or beyond.
+ */
+const CONFINED = { "content-security-policy": "default-src 'self' data: blob: 'unsafe-inline' 'unsafe-eval'" }
+
+/**
+ * Serves folders, or single files, and in-memory pages on a loopback port of its own. TypeScript goes out as JavaScript.
  * With `gzip` files are compressed like a CDN would, so `sent` holds transfer sizes.
  */
 export async function serveStatic(
@@ -34,12 +40,12 @@ export async function serveStatic(
   const server: Server = createServer((request, response) => {
     const path = decodeURIComponent(new URL(request.url!, "http://x").pathname)
     if (path in pages) {
-      response.writeHead(200, { "content-type": "text/html", ...ISOLATED }).end(pages[path])
+      response.writeHead(200, { "content-type": path.endsWith(".json") ? "application/json" : "text/html", ...ISOLATED, ...CONFINED }).end(pages[path])
       return
     }
     const mount = Object.keys(mounts).find((m) => path.startsWith(m))
     const file = mount && normalize(join(mounts[mount], path.slice(mount.length)))
-    const inside = file?.startsWith(join(mounts[mount!], sep))
+    const inside = path === mount || file?.startsWith(join(mounts[mount!], sep))
     const stat = inside ? statSync(file!, { throwIfNoEntry: false }) : undefined
     if (!file || !stat?.isFile()) {
       response.writeHead(404).end()
