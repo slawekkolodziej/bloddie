@@ -95,7 +95,7 @@ export class Stage {
   #add([, id, key, canvas, source, options]: ToWorker & { 0: Op.Add }) {
     let surface = this.#surfaces.get(key)
     if (!surface) this.#surfaces.set(key, (surface = { canvas: canvas!, context: undefined }))
-    const animation = new Animation(id, key, surface, source, options, () => this.#wake())
+    const animation = new Animation(id, surface, source, options, () => this.#wake())
     this.#animations.set(id, animation)
     const bytes = animation.bytes()
     const look = (content: string) => foresee(content, this.#wasmUrl)
@@ -166,13 +166,11 @@ export class Stage {
     setTimeout(() => {
       this.#sweeping = false
       const now = performance.now()
-      let left = false
       for (const animation of this.#animations.values()) {
         if (!animation.framebuffer || this.#active(animation)) continue
         if (now - animation.seen >= EVICT_MS) animation.evict()
-        else left = true
+        else this.#sweep()
       }
-      if (left) this.#sweep()
     }, EVICT_MS + 100)
   }
 
@@ -257,7 +255,7 @@ export class Stage {
   #fail(animation: Animation, error: unknown) {
     animation.failed = true
     animation.playing = false
-    this.#emit(animation, 'error', error instanceof Error ? error.message : String(error))
+    this.#emit(animation, 'error', (error as Error).message)
     if (error instanceof WebAssembly.RuntimeError || error instanceof LostError) this.#recover(animation, error)
   }
 
@@ -305,7 +303,7 @@ export class Stage {
       loaded: count((a) => a.engine),
       visible: count((a) => a.engine && a.visible),
       playing: count((a) => a.playing && this.#active(a)),
-      memory: engine?.memory ?? 0,
+      memory: engine?.bytes.length ?? 0,
       framebuffers: all.reduce((sum, a) => sum + a.framebuffer, 0),
     }
     postMessage([[0, 'stats', stats]] satisfies FromWorker[])
