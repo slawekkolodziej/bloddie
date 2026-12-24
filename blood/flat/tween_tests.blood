@@ -1,0 +1,28 @@
+namespace flat
+
+priv const EASE: Ease = .Curve { x1: 0.333, y1: 0.0, x2: 0.667, y2: 1.0 }
+
+/// Two samples a frame of something that goes from 0 to 6 in frames 3 to 6.
+priv fn film(d: u64) -> Values {
+    let a = Values.new(d, 0.01)
+    for i in 0..28 {
+        for part in [0.0f32, 0.95] {
+            let t = i.to_f32() + part
+            let x = if t < 3.0 { 0.0 } else if t >= 6.0 { 1.0 } else { eased(EASE, (t - 3.0) / 3.0) }
+            a.put(t, [x * 6.0 * (k + 1).to_f32() for k in 0..d])
+        }
+    }
+    a
+}
+
+test "keys of the file are kept" {
+    for d in 1..3u64 {
+        let t = tween(film(d), [Hint { from: 3.0, to: 6.0, ease: EASE }])
+        assert t.keys == [Key { t: 0.0, ease: .Hold }, Key { t: 3.0, ease: EASE }, Key { t: 6.0, ease: .Hold }]
+    }
+}
+
+test "without them a curve is found that is as good" {
+    let t = tween(film(1), [])
+    assert t.keys.len() <= 5
+}

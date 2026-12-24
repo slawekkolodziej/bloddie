@@ -58,7 +58,7 @@ priv fn mixed(h: u64, x: u64) -> u64 {
 pub fn Stage.new(comp: model.Comp, move takes: Vec<Take>) -> Stage {
     let size = geom.max(comp.width, comp.height)
     let s = Stage {
-        takes: move takes, size, tol: size / 4000.0, canvas: geom.vec2(comp.width, comp.height)
+        takes: move takes, size, tol: size / 8000.0, canvas: geom.vec2(comp.width, comp.height)
         images: [geom.vec2(m.width, m.height) for m in comp.images], clocks: Map.new(), hints: [[]], clock_ids: Map.new(), moves: Map.new()
     }
     for i in 0..s.takes.len() { survey(mut s.clocks, mut s.moves, s.takes[i]) }

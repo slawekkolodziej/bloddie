@@ -250,8 +250,9 @@ export function read(bytes: Uint8Array<ArrayBuffer>): Scene {
         const n = long!()[0]!
         const slack = every * 1e-3
         const begin = from()[0]! - Math.floor((from()[0]! + slack) / every) * every
-        if (n < slack || begin > whole - slack) return false
-        if (n < every - slack) dash = [n, begin + n > every + slack ? every - n : 1e5]
+        const wraps = begin + n > every + slack
+        if (n < slack || (begin > whole - slack && !wraps)) return false
+        if (n < every - slack) dash = [n, wraps ? every - n : 1e5]
         c.lineDashOffset = -begin
       }
       c.setLineDash(dash)
