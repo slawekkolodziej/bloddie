@@ -43,9 +43,27 @@ priv fn area_union(a: Area, b: Area) -> Area {
 
 /// How far an effect spreads pixels past each side.
 @derive(Copy, Eq, Show)
-priv struct Reach { priv left: i32, priv top: i32, priv right: i32, priv bottom: i32 }
+priv struct Reach {
+    priv left: i32
+    priv top: i32
+    priv right: i32
+    priv bottom: i32
+    /// Any pixel of the layer can end up anywhere in it, on top of the distances.
+    priv whole: bool = false
+}
+
+@inline priv fn even_reach(by: i32) -> Reach { Reach { left: by, top: by, right: by, bottom: by } }
+
+/// The farther side of each axis, both ways.
+priv fn mirrored(r: Reach) -> Reach {
+    let x = std.num.max(r.left, r.right)
+    let y = std.num.max(r.top, r.bottom)
+    Reach { left: x, top: y, right: x, bottom: y }
+}
 
 priv const NO_REACH: Reach = Reach { left: 0, top: 0, right: 0, bottom: 0 }
+/// Takes pixels from anywhere in the layer.
+priv const WHOLE_LAYER: Reach = Reach { left: 0, top: 0, right: 0, bottom: 0, whole: true }
 
 /// Where pixels of `a` can end up.
 @inline

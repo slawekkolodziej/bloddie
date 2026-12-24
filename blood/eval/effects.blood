@@ -1,14 +1,144 @@
 namespace eval
 
-/// The layer's effects and then its styles, in application order. Runs once per visible layer,
-/// before it is composited.
-priv fn layer_fx(comp: model.Comp, l: model.Layer, m: geom.Mat, t: f32, mut out: dlist.List) -> dlist.Span {
-    let at = out.fx.len().to_u32()
-    add_effects(comp, l, m, t, mut out)
-    add_styles(comp, l, m, t, mut out)
-    dlist.Span { at, len: out.fx.len().to_u32() - at }
+// What every layer with effects goes through, whatever they are. This part always loads, so it is
+// small. Module FX is behind `apply_effect`, `add_styles`, `reaching` and `after_effect`, module WARP
+// behind `apply_mover`. Neither may call the other: what both use ends up in the core.
+
+/// More effects than this on one layer are ignored.
+priv const MAX_EFFECTS: u32 = 64
+
+@derive(Copy)
+priv enum EffectKind {
+    Unknown
+    // In module FX.
+    Transform, Fill, Tint, Tritone, Stroke, Levels, EasyLevels, Shadow, Blur, Matte, Brightness, Hue
+    Invert, Gray, Ramp, Threshold, Shift, Choke, MatteChoker
+    // In module WARP.
+    RadialWipe, LinearWipe, Blinds, Pin, Tile, Bulge, Displace
 }
 
-/// Appends the layer's effects to `out.fx`, with lengths in device pixels (`m` is layer to device
-/// space).
-priv fn add_effects(comp: model.Comp, l: model.Layer, m: geom.Mat, t: f32, mut out: dlist.List) {}
+/// By match name, and for files without one by the number bodymovin gives it.
+priv fn kind_of(comp: model.Comp, e: model.Effect) -> EffectKind {
+    if !e.enabled { return .Unknown }
+    match comp.names[e.match_name.to_u64()] {
+        "ADBE Fill" => .Fill
+        "ADBE Tint" => .Tint
+        "ADBE Tritone" => .Tritone
+        "ADBE Stroke" => .Stroke
+        "ADBE Pro Levels2" => .Levels
+        "ADBE Easy Levels2" => .EasyLevels
+        "ADBE Drop Shadow" => .Shadow
+        "ADBE Gaussian Blur 2" => .Blur
+        "ADBE Gaussian Blur" => .Blur
+        "ADBE Radial Wipe" => .RadialWipe
+        "ADBE Set Matte3" => .Matte
+        "ADBE Brightness & Contrast 2" => .Brightness
+        "ADBE HUE SATURATION" => .Hue
+        "ADBE Invert" => .Invert
+        "ADBE Black&White" => .Gray
+        "ADBE Ramp" => .Ramp
+        "ADBE Geometry2" => .Transform
+        "ADBE Threshold2" => .Threshold
+        "ADBE Shift Channels" => .Shift
+        "ADBE Linear Wipe" => .LinearWipe
+        "ADBE Venetian Blinds" => .Blinds
+        "ADBE Simple Choker" => .Choke
+        "ADBE Matte Choker" => .MatteChoker
+        "ADBE Corner Pin" => .Pin
+        "ADBE Tile" => .Tile
+        "ADBE Bulge" => .Bulge
+        "ADBE Displacement Map" => .Displace
+        _ => match e.ty {
+            20 => .Tint
+            21 => .Fill
+            22 => .Stroke
+            23 => .Tritone
+            24 => .Levels
+            25 => .Shadow
+            26 => .RadialWipe
+            27 => .Displace
+            28 => .Matte
+            29 => .Blur
+            _ => .Unknown
+        }
+    }
+}
+
+/// The module that has the effect, or 0 if it takes none.
+priv fn module_of(kind: EffectKind) -> u32 {
+    match kind {
+        .Unknown => 0
+        .RadialWipe | .LinearWipe | .Blinds | .Pin | .Tile | .Bulge | .Displace => dlist.WARP
+        _ => dlist.FX
+    }
+}
+
+/// The space effects measure in, as a matrix to device space. After Effects moves vector layers
+/// before it applies effects, so theirs is the composition's.
+priv fn effect_space(l: model.Layer, m: geom.Mat, scene: Scene) -> geom.Mat {
+    if l.kind is .Shape { .. } || l.kind is .Text { .. } { scene.view } else { m }
+}
+
+/// Draws the layer's content through its effects and styles.
+priv fn affected(mut ev: Evaluator, mut c: Chain, comp: model.Comp, l: model.Layer, m: geom.Mat, scene: Scene, mut out: dlist.List) {
+    let base = effect_space(l, m, scene)
+    let fx = has(ev, dlist.FX)
+    // Blurs and shadows bring in what lies outside the clip.
+    c.clip = clip_before(fx, comp, l, 0, base, scene)
+    let place = if fx { carried(m, base, after_effect(comp, l, 0, base, scene.t)) } else { m }
+    c.open = masked(mut ev, comp, l, place, Scene { clip: c.clip, ..scene }, mut out)
+    c.fx = out.fx.len()
+    let at = l.effects.at.to_u64()
+    for i in 0..effect_count(l) {
+        let e = comp.effects[at + i]
+        let kind = kind_of(comp, e)
+        let module = module_of(kind)
+        if module == 0 || !has(ev, module) { continue }
+        // Where the effect works: device space seen from the layer before the Transform effects that follow.
+        let own = if fx { after_effect(comp, l, i + 1, base, scene.t) } else { base }
+        let a = args_of(comp, e.params, scene.t, false, own)
+        if module == dlist.FX {
+            apply_effect(mut ev, mut c, kind, a, comp, l, m, base, scene, mut out)
+            continue
+        }
+        // These bring the picture in from anywhere, but only what the rest can use matters now.
+        if kind is .Pin || kind is .Tile { c.clip_next(clip_before(fx, comp, l, i + 1, base, scene), mut out) }
+        apply_mover(mut ev, mut c, kind, a, comp, l, scene, mut out)
+    }
+    if fx && l.styles.len > 0 { add_styles(mut ev, mut c, comp, l, m, scene, mut out) }
+    if !c.open && c.pending(out).len == 0 && out.ops.len() > c.start {
+        let _ = clipped(mut ev, scene.clip, survey(out, c.start).bounds)
+    }
+}
+
+/// How much of a layer beyond the clip, in its units, effects that may bring any of it in can use.
+priv const ANYWHERE: f32 = 4096.0
+
+/// The part of the picture that effects from `first` on can use.
+priv fn clip_before(fx: bool, comp: model.Comp, l: model.Layer, first: u64, base: geom.Mat, scene: Scene) -> geom.Rect {
+    if fx { return reaching(comp, l, first, base, scene) }
+    if first == effect_count(l) { scene.clip } else { scene.clip.inflate(ANYWHERE * stretch_of(base)) }
+}
+
+/// The layer's own size, or the composition's for layers without one.
+priv fn size_of(comp: model.Comp, l: model.Layer) -> geom.Vec2 {
+    match l.kind {
+        .Precomp { width, height, .. } | .Solid { width, height, .. } => geom.vec2(width, height)
+        .Image { image } => geom.vec2(comp.images[image.to_u64()].width, comp.images[image.to_u64()].height)
+        _ => geom.vec2(comp.width, comp.height)
+    }
+}
+
+@inline
+priv fn effect_count(l: model.Layer) -> u64 { std.num.min(l.effects.len, MAX_EFFECTS).to_u64() }
+
+/// A direction and length through the matrix, without its translation.
+priv fn turned(m: geom.Mat, v: geom.Vec2) -> geom.Vec2 { geom.vec2(m.a * v.x + m.c * v.y, m.b * v.x + m.d * v.y) }
+
+/// Standard deviations along the device's axes of a blur given along the layer's.
+priv fn spread_along(m: geom.Mat, x: f32, y: f32) -> geom.Vec2 {
+    geom.vec2(geom.vec2(m.a * x, m.c * y).len(), geom.vec2(m.b * x, m.d * y).len())
+}
+
+/// Blurs narrower than this change nothing visible.
+priv const NO_BLUR: f32 = 0.05

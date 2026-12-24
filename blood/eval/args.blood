@@ -1,0 +1,89 @@
+namespace eval
+
+/// More parameters than this are ignored. Levels has the most, 39.
+priv const MAX_ARGS: u64 = 40
+
+/// The parameters of one effect or style at one time, four numbers for each. Missing ones are NaN.
+pub struct Args {
+    v: [f32; 160]
+    /// The space its lengths and points are in, to device space.
+    m: geom.Mat
+}
+
+/// Where a style's parameters go, by JSON key.
+priv const STYLE_KEYS: [str; 13] = ["c", "o", "a", "s", "d", "ch", "bm", "in", "sr", "re", "gt", "of", "so"]
+priv const COLOR: u64 = 0
+priv const OPACITY: u64 = 1
+priv const ANGLE: u64 = 2
+priv const SIZE: u64 = 3
+priv const DISTANCE: u64 = 4
+priv const CHOKE: u64 = 5
+priv const MODE: u64 = 6
+priv const INVERT: u64 = 7
+priv const SOURCE: u64 = 8
+priv const REVERSE: u64 = 9
+priv const FORM: u64 = 10
+priv const OFFSET: u64 = 11
+/// What a color overlay calls its opacity.
+priv const OWN_OPACITY: u64 = 12
+
+/// Reads the parameters `s` at `t`: an effect's by position, a style's by key.
+@overflow(wrap)
+priv fn args_of(comp: model.Comp, s: model.Span, t: f32, styled: bool, m: geom.Mat) -> Args {
+    let a = Args { v: [0.0f32; 160], m }
+    a.v.fill(std.f32.NAN)
+    for i in 0..std.num.min(s.len.to_u64(), MAX_ARGS) {
+        let p = comp.params[s.at.to_u64() + i]
+        let slot = if styled { style_slot(comp.names[p.name.to_u64()]) } else { i }
+        if slot < MAX_ARGS { read_arg(comp, p.value, t, mut a.v[slot * 4..slot * 4 + 4]) }
+    }
+    a
+}
+
+priv fn style_slot(key: str) -> u64 {
+    for i in 0..STYLE_KEYS.len() { if STYLE_KEYS[i] == key { return i } }
+    MAX_ARGS
+}
+
+/// Numbers from files, tamed so that no later step can overflow.
+priv const HUGE: f32 = 1e6
+
+priv fn read_arg(comp: model.Comp, p: model.Prop, t: f32, mut out: [f32]) {
+    if p.dims == 0 { return }
+    // Only points have motion paths.
+    let at = vec2_at(comp, p, t, geom.ORIGIN)
+    out[0] = geom.clamp(at.x, -HUGE, HUGE)
+    if p.dims > 1 { out[1] = geom.clamp(at.y, -HUGE, HUGE) }
+    for d in 2..std.num.min(p.dims, 4) { out[d.to_u64()] = geom.clamp(dim_at(comp, p, d, t), -HUGE, HUGE) }
+}
+
+@overflow(wrap)
+pub fn Args.or(a: Args, i: u64, missing: f32) -> f32 {
+    let x = a.v[i * 4]
+    if x == x { x } else { missing }
+}
+
+pub fn Args.num(a: Args, i: u64) -> f32 { a.or(i, 0.0) }
+
+pub fn Args.on(a: Args, i: u64) -> bool { a.num(i) != 0.0 }
+
+/// A percentage as 0..1.
+pub fn Args.share(a: Args, i: u64, missing: f32) -> f32 { unit(a.or(i, missing) * 0.01) }
+
+/// The sine and cosine of an angle in degrees.
+pub fn Args.turn(a: Args, i: u64, missing: f32) -> geom.Vec2 {
+    let (s, k) = (a.or(i, missing) * (std.f32.PI / 180.0)).sin_cos()
+    geom.vec2(s, k)
+}
+
+@overflow(wrap)
+pub fn Args.point(a: Args, i: u64) -> geom.Vec2 { geom.vec2(a.num(i), if a.v[i * 4 + 1] == a.v[i * 4 + 1] { a.v[i * 4 + 1] } else { 0.0 }) }
+
+/// Black when missing. Some exporters write 0..255.
+@overflow(wrap)
+pub fn Args.color(a: Args, i: u64) -> dlist.Color {
+    let (r, g, b) = (a.v[i * 4], a.v[i * 4 + 1], a.v[i * 4 + 2])
+    if !(b == b) { return rgb(0) }
+    let by = if r > 1.5 || g > 1.5 || b > 1.5 { 1.0 / 255.0 } else { 1.0 }
+    dlist.Color { r: unit(r * by), g: unit(g * by), b: unit(b * by), a: 1.0 }
+}

@@ -1,0 +1,174 @@
+namespace eval
+
+// The entry of the FX module, and effects that draw: beneath the picture, over it, or to keep a part.
+
+/// Applies one effect of the layer, which `m` places. Effects measure in `base`, or after the Transform
+/// effects that follow in `a.m`.
+@inline(never)
+priv fn apply_effect(mut ev: Evaluator, mut c: Chain, kind: EffectKind, a: Args, comp: model.Comp, l: model.Layer, m: geom.Mat, base: geom.Mat, scene: Scene, mut out: dlist.List) {
+    match kind {
+        // How the content was drawn has the rest of it.
+        .Transform => c.alpha *= a.share(8, 100.0)
+        .Fill => {
+            c.recolor(two_tone(a.color(2), a.color(2)), 1.0, mut out)
+            c.alpha *= unit(a.or(6, 1.0))
+        }
+        .Tint => c.recolor(two_tone(a.color(0), a.color(1)), a.share(2, 0.0), mut out)
+        .Tritone => tritone(mut c, a, mut out)
+        .Levels => levels(mut c, a, mut out)
+        .EasyLevels => easy_levels(mut c, a, mut out)
+        .Brightness => brightness(mut c, a, mut out)
+        .Hue => hue(mut c, a, mut out)
+        .Invert => invert(mut c, a, mut out)
+        .Gray => gray(mut c, a, mut out)
+        .Threshold => threshold(mut c, a.num(0), mut out)
+        .Shift => shift_channels(mut c, a, mut out)
+        .Shadow => {
+            let t = a.turn(2, 0.0)
+            let color = dlist.Color { a: unit(a.or(1, 255.0) / 255.0), ..a.color(0) }
+            shadow(mut c, if a.on(5) { .Alone } else { .Under }, color, geom.vec2(t.x, -t.y).scale(a.num(3)), a.num(4), 1.0, .Normal, a.m, mut out)
+        }
+        .Blur => blur(mut c, comp, l, a, mut out)
+        .Choke => choke(mut c, a.num(1), a.m, mut out)
+        // Softens over a distance, then cuts into that by a share, twice. The edge ends up as far off.
+        .MatteChoker => choke(mut c, (a.num(0) * a.num(1) + a.num(3) * a.num(4)) / 127.0 * geom.clamp(a.or(6, 1.0), 0.0, 100.0), a.m, mut out)
+        .Ramp => ramp(mut c, a, mut out)
+        .Stroke => stroke_masks(mut ev, mut c, comp, l, a, carried(m, base, a.m), scene.t, mut out)
+        .Matte => set_matte(mut ev, mut c, comp, a, scene, mut out)
+        _ => {}
+    }
+    if c.colors_nothing(out) { c.widen(frame_of(comp, l, a.m), mut out) }
+}
+
+priv fn blur(mut c: Chain, comp: model.Comp, l: model.Layer, a: Args, mut out: dlist.List) {
+    let size = geom.max(a.num(0), 0.0) * BLUR_SIGMA
+    // Both ways, across only, or down only.
+    let ways = a.num(1)
+    let s = spread_along(a.m, if ways == 3.0 { 0.0 } else { size }, if ways == 2.0 { 0.0 } else { size })
+    if s.x < NO_BLUR && s.y < NO_BLUR { return }
+    let straight = (a.m.b == 0.0 && a.m.c == 0.0) || frame_of(comp, l, a.m).is_empty()
+    if a.on(2) && !straight {
+        let size = size_of(comp, l)
+        blur_within(mut c, corners(a.m, size.x, size.y), s, mut out)
+        return
+    }
+    // Blurring commutes with opacity.
+    out.fx.push(.Blur { sigma_x: s.x, sigma_y: s.y, repeat_edge: a.on(2) })
+}
+
+/// Blurs a turned layer as if its edge repeated forever. Blurring its frame `q` as well tells how much
+/// the edge has faded; dividing by that brings it back, and what went over the edge is cut off.
+priv fn blur_within(mut c: Chain, q: [geom.Vec2; 4], s: geom.Vec2, mut out: dlist.List) {
+    let r = c.settle(mut out)
+    if r.is_empty() { return }
+    r = soften(r, s.x, s.y)
+    let fx = dlist.Span { at: out.fx.len().to_u32(), len: 1 }
+    out.fx.push(.Blur { sigma_x: s.x, sigma_y: s.y, repeat_edge: false })
+    out.ops.push(.Pop { alpha: 1.0, blend: .Normal, fx, bounds: r })
+    wrap(mut out, c.start, r)
+    let from = mark(out)
+    add_quad(q, mut out)
+    let path = since(out, from)
+    let paint = out.add_paint(solid(rgb(0), 1.0))
+    out.ops.push(.Push { bounds: r })
+    out.ops.push(.Fill { path, rule: .NonZero, paint, blend: .Normal, bounds: r })
+    out.ops.push(.Pop { alpha: 1.0, blend: .Unfade, fx, bounds: r })
+    out.ops.push(.Fill { path, rule: .NonZero, paint, blend: .DstIn, bounds: r })
+    c.drawn(r, mut out)
+}
+
+/// Moves the picture's edge inward, or outward if `by` is negative.
+priv fn choke(mut c: Chain, by: f32, m: geom.Mat, mut out: dlist.List) {
+    let size = by * m.mean_scale()
+    if size != 0.0 { c.add(.Shadow { kind: .Choke, color: rgb(0), size }, mut out) }
+}
+
+/// A shadow or glow of the picture, `by` away and `size` soft, both in the space `m` maps from.
+priv fn shadow(mut c: Chain, kind: dlist.Shadow, color: dlist.Color, by: geom.Vec2, size: f32, gain: f32, blend: dlist.Blend, m: geom.Mat, mut out: dlist.List) {
+    if color.a < FAINT && !(kind is .Alone) { return }
+    let d = turned(m, by)
+    c.add(.Shadow { kind, color, dx: d.x, dy: d.y, size: geom.max(size, 0.0) * BLUR_SIGMA * m.mean_scale(), gain, blend }, mut out)
+}
+
+/// Paints `p` over all of the picture, inside its shape.
+@overflow(wrap)
+priv fn paint_over(mut c: Chain, p: dlist.Paint, mut out: dlist.List) {
+    let r = c.settle(mut out)
+    if !r.is_empty() { flood(r, p, .Atop, mut out) }
+}
+
+@overflow(wrap)
+priv fn ramp(mut c: Chain, a: Args, mut out: dlist.List) {
+    let start = a.point(0)
+    let (from, to) = (a.color(1), a.color(3))
+    let alpha = 1.0 - unit(a.num(6))
+    if alpha < FAINT { return }
+    let .Some(inv) = along(a.m, start, a.point(2).sub(start)) else {
+        paint_over(mut c, solid(to, alpha), mut out)
+        return
+    }
+    let r = c.settle(mut out)
+    if r.is_empty() { return }
+    let stops = add_two_stops(from, to, mut out)
+    flood(r, if a.or(4, 1.0) == 1.0 { .Linear { inv, stops, alpha } } else { .Radial { inv, stops, alpha, focal: 0.0 } }, .Atop, mut out)
+}
+
+/// Draws along the layer's masks: over the picture, instead of it, or to reveal it.
+@overflow(wrap)
+priv fn stroke_masks(mut ev: Evaluator, mut c: Chain, comp: model.Comp, l: model.Layer, a: Args, m: geom.Mat, t: f32, mut out: dlist.List) {
+    let count = l.masks.len.to_u64()
+    let all = a.on(1)
+    let one = geom.max(a.or(0, 1.0), 1.0).to_u64() - 1
+    let style = a.or(10, 1.0)
+    // The brush size is a radius.
+    let pen = geom.Pen { width: 2.0 * a.or(4, 2.0), cap: .Round, join: .Round, miter: 4.0 }
+    let alpha = unit(a.or(6, 1.0))
+    let from = mark(out)
+    if pen.width > 0.0 && alpha >= FAINT {
+        for i in (if all { 0 } else { one })..(if all { count } else { std.num.min(one + 1, count) }) {
+            ev.src.clear()
+            path_at(comp, comp.masks[l.masks.at.to_u64() + i].path, t, false, mut ev.src)
+            if !spend(mut ev, ev.src.pts.len()) { break }
+            let (start, end) = (geom.min(a.share(7, 0.0), a.share(8, 100.0)), geom.max(a.share(7, 0.0), a.share(8, 100.0)))
+            if start > 0.0 || end < 1.0 {
+                geom.trim(ev.src, start, end, 0.0, true, mut ev.work, mut ev.dst)
+                std.mem.swap(mut ev.src, mut ev.dst)
+            }
+            ev.pattern.clear()
+            outline_of(mut ev, pen, 0.0, coarse(stretch_of(m)))
+            out.path.append(ev.dst, m)
+        }
+    }
+    let line = pixels(measure(out, from)).intersect(c.clip)
+    if line.is_empty() {
+        rewind(mut out, from)
+        if style != 1.0 { c.vanish(mut out) }
+        return
+    }
+    if style == 2.0 { c.vanish(mut out) }
+    let r = c.settle(mut out)
+    let reveal = style == 3.0
+    let path = since(out, from)
+    let paint = out.add_paint(solid(if reveal { rgb(0) } else { a.color(3) }, alpha))
+    out.ops.push(.Fill { path, rule: .NonZero, paint, blend: if reveal { .DstIn } else { .Normal }, bounds: if reveal { r } else { line } })
+    if !reveal { c.drawn(r.union(line), mut out) }
+}
+
+/// Keeps the picture where another layer is. Like lottie-web, places that layer where it stands in
+/// the composition.
+@overflow(wrap)
+priv fn set_matte(mut ev: Evaluator, mut c: Chain, comp: model.Comp, a: Args, scene: Scene, mut out: dlist.List) {
+    let index = a.or(0, -1.0)
+    let bright = a.or(1, 4.0) == 5.0
+    let mode: dlist.Matte = if a.on(2) {
+        if bright { .LumaInverted } else { .AlphaInverted }
+    } else if bright { .Luma } else { .Alpha }
+    let r = c.settle(mut out)
+    if r.is_empty() || !lend(mut ev, comp, index) { return }
+    if keep_under(mut ev, comp, index.to_u32(), mode, r, scene, mut out) is .Some(_) {
+        c.drawn(r, mut out)
+    } else {
+        c.vanish(mut out)
+    }
+    ev.lent.truncate(ev.lent.len() - 1)
+}

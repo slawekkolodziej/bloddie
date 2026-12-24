@@ -15,5 +15,5 @@ export function ensureDir(dir: string): string {
   return dir
 }
 
-/** `pnpm build:wasm` puts it there. */
-export const ENGINE_WASM = join(ROOT, "packages/player/dist/engine.wasm")
+/** The engine with its modules in one file, which `pnpm build:wasm` makes besides the shipped ones. */
+export const ENGINE_WASM = join(ROOT, "packages/player/dist/engine.whole.wasm")

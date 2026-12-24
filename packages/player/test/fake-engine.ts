@@ -62,6 +62,8 @@ export function fakeEngine(): Exports {
     blood_alloc: alloc,
     blood_free: (ptr, len) => void free.set(len, [...(free.get(len) ?? []), ptr]),
     bl_engine_new: () => 1n,
+    bl_have: () => 0,
+    bl_needs: (_, id) => (get(id) ? 0 : -1),
     bl_load(_, ptr, len) {
       let json: any
       try {
@@ -178,6 +180,8 @@ export function fakeEngine(): Exports {
       new Int32Array(memory.buffer, rect, 4).set([0, 0, a.width, a.height])
       return 1
     },
+    bl_glyph_want: () => -5,
+    bl_glyph: () => 0,
     bl_slot: (_, id, _name, _nameLen, _json, len) => (!get(id) ? -1 : len > 8 ? -5 : 0),
   }
 }

@@ -13,7 +13,7 @@ export interface Client {
 export interface Config {
   /** Where `worker.js` is served from. Needed only when a bundler or CDN moved it. */
   workerUrl?: string | URL
-  /** Where `engine.wasm` is served from. */
+  /** Where `engine.wasm` is served from, with the other `.wasm` files next to it. */
   wasmUrl?: string | URL
 }
 

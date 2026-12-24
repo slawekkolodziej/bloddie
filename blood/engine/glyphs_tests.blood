@@ -1,0 +1,86 @@
+namespace engine
+
+priv const SIGN: str = r##"{"v":"5.7.0","fr":60,"ip":0,"op":60,"w":40,"h":40,"fonts":{"list":[{"fName":"F","fFamily":"Lato"}]},"layers":[{"ty":5,"ip":0,"op":60,"st":0,"ks":{"p":{"a":0,"k":[4,30]}},"t":{"d":{"k":[{"t":0,"s":{"t":"Hi yo","f":"F","s":10,"fc":[1,0,0]}}]}}}]}"##
+
+priv fn sign(h: u64) -> u32 {
+    let id = load(h, SIGN)
+    assert id >= 0 && view_size(h, id.to_u32(), 40, 40, 0, 0.5, 0.5) == 0
+    id.to_u32()
+}
+
+priv fn draw(h: u64, id: u32, mut px: Vec<u8>) -> i32 {
+    let r: [i32; 4] = [0; 4]
+    render(h, id, 0, mut px, mut r)
+}
+
+priv fn spot(px: Vec<u8>, x: u64, y: u64) -> u32 { std.bytes.load_u32_le(px, (y * 40 + x) * 4) }
+
+/// Answers request `i` with a full square of 8 by 8, an em of 10 being 20 pixels.
+priv fn give(h: u64, id: u32, i: u32, depth: u64) -> i32 {
+    let text: [u8; 64] = [0; 64]
+    let n: [f32; 4] = [0.0; 4]
+    assert glyph_want(h, id, i, mut text, mut n) >= 0
+    glyph(h, id, n[0].to_u32(), 8, 8, Vec.filled<u8>(64 * depth, 255), [12.0, 0.0, -8.0])
+}
+
+test "a render lists the words it lacks, and drawing them makes them show" {
+    let h = ready()
+    let id = sign(h)
+    let px = std.Vec.zeroed_u8(40 * 40 * 4)
+    assert draw(h, id, mut px) == 1
+
+    let text: [u8; 64] = [0; 64]
+    let n: [f32; 4] = [0.0; 4]
+    assert glyph_want(h, id, 0, mut text, mut n) == 2 && text[0] == 'H' && text[1] == 'i'
+    assert n[1] == 0.0 && n[2] == 20.0 && n[3] == 0.0
+    // The space is asked for too, since only the font knows how wide it is.
+    assert glyph_want(h, id, 1, mut text, mut n) == 1 && text[0] == ' '
+    assert glyph_want(h, id, 2, mut text, mut n) == 2 && glyph_want(h, id, 3, mut text, mut n) == BAD_ARGUMENT
+
+    for i in 0u32..3 { assert give(h, id, i, 1) == 1 }
+    let out: [f32; 2] = [0.0; 2]
+    assert tick(h, id, 0.0, mut out) == 1 && draw(h, id, mut px) == 1
+    assert glyph_want(h, id, 0, mut text, mut n) == BAD_ARGUMENT
+    // 4 by 4 pixels on the baseline y = 30, in the color of the text.
+    assert spot(px, 4, 29) == 0xFF00_00FF && spot(px, 7, 26) == 0xFF00_00FF && spot(px, 8, 29) == 0 && spot(px, 4, 30) == 0
+    assert tick(h, id, 0.0, mut out) == 0
+}
+
+test "a glyph with colors of its own keeps them" {
+    let h = ready()
+    let id = sign(h)
+    let px = std.Vec.zeroed_u8(40 * 40 * 4)
+    let _ = draw(h, id, mut px)
+    for i in 0u32..3 { assert give(h, id, i, 4) == 1 }
+    assert draw(h, id, mut px) == 1
+    assert spot(px, 5, 28) == 0xFFFF_FFFF
+}
+
+test "pictures that do not add up are refused, and late ones ignored" {
+    let h = ready()
+    let id = sign(h)
+    let n = [1.0f32, 0.0, 0.0]
+    let one = [255u8]
+    assert glyph(h, id, 0, 1, 1, one, n) == 0
+    let px = std.Vec.zeroed_u8(40 * 40 * 4)
+    let _ = draw(h, id, mut px)
+    assert glyph(h, id, 0, 2, 2, one, n) == BAD_ARGUMENT
+    assert glyph(h, id, 0, 0xFFFF_FFFF, 0xFFFF_FFFF, one, n) == BAD_ARGUMENT
+    assert glyph(h, id, 0, 1, 1, one, n[0..2]) == BAD_ARGUMENT
+    assert glyph(h, id, 999, 1, 1, one, n) == 0
+    assert glyph(h, 99, 0, 1, 1, one, n) == BAD_ID
+    assert give(h, id, 0, 1) == 1
+    assert glyph(h, id, 0, 1, 1, one, n) == 0
+}
+
+test "two animations do not share glyphs" {
+    let h = ready()
+    let (a, b) = (sign(h), sign(h))
+    let px = std.Vec.zeroed_u8(40 * 40 * 4)
+    let _ = draw(h, a, mut px)
+    for i in 0u32..3 { assert give(h, a, i, 1) == 1 }
+    let _ = draw(h, b, mut px)
+    let text: [u8; 64] = [0; 64]
+    let n: [f32; 4] = [0.0; 4]
+    assert glyph_want(h, b, 2, mut text, mut n) == 2
+}

@@ -9,6 +9,8 @@ priv struct Scratch {
     priv scan: Scanner
     priv clips: Clips
     priv fx: FxScratch
+    /// Which parts of the engine are there; see `dlist.FX`.
+    priv modules: u32
     priv ramp: Ramp
     /// One row of paint on its way to the target, and mask coverage for a row.
     priv row: Vec<u8>
@@ -19,12 +21,17 @@ priv struct Scratch {
 
 priv struct Layers { priv list: Vec<Layer>, priv depth: u64 }
 
+@inline
+priv fn usable(s: Scratch, b: dlist.Blend) -> dlist.Blend { if s.modules & dlist.FX != 0 || !b.is_rare() { b } else { .Normal } }
+
 priv fn new_scratch() -> Scratch {
     Scratch {
-        scan: new_scanner(), clips: new_clips(), fx: new_fx_scratch(), ramp: new_ramp(), row: [], cov: []
+        scan: new_scanner(), clips: new_clips(), fx: new_fx_scratch(), modules: dlist.ALL_MODULES, ramp: new_ramp(), row: [], cov: []
         quad: geom.Path.new()
     }
 }
+
+priv fn no_layer() -> Layer { Layer { px: [], area: NO_AREA, touched: NO_AREA, clips: 0 } }
 
 /// What to draw and how, ready for the target.
 priv struct Job {
@@ -59,15 +66,15 @@ priv fn replay(
             .Fill { path, rule, paint, blend, bounds } => {
                 let part = area_intersect(area_around(bounds), clip_area(s.clips))
                 if !area_is_empty(part) || blend is .DstIn {
-                    if load_paint(mut s.ramp, list, paint, bounds) is .Some(shade) {
-                        let job = Job { path, even_odd: rule is .EvenOdd, shade, alpha: 255, blend, area: part }
+                    if load_paint(mut s.ramp, list, images, paint, bounds) is .Some(shade) {
+                        let job = Job { path, even_odd: rule is .EvenOdd, shade, alpha: 255, blend: usable(s, blend), area: part }
                         draw(mut s, mut l, list, images, list.path, job, mut px)
                     }
                 }
             }
             .Image { image, mat, alpha, blend, bounds } => {
                 let part = area_intersect(area_around(bounds), clip_area(s.clips))
-                if !area_is_empty(part) || blend is .DstIn { draw_image(mut s, mut l, list, images, image, mat, alpha, blend, part, mut px) }
+                if !area_is_empty(part) || blend is .DstIn { draw_image(mut s, mut l, list, images, image, mat, alpha, usable(s, blend), part, mut px) }
             }
             .PushClip { path, rule, bounds } => {
                 if scopes.mate[i] != NO_OP {
@@ -101,14 +108,19 @@ priv fn replay(
                     let spread = NO_REACH
                     for f in fx_of(list, fx) {
                         s.scan.work += area_pixels(l.list[top].touched) * 4
-                        if s.scan.work < MAX_WORK { apply_fx(mut l.list[top], mut s.fx, f, list.nums, bounds, spread) }
-                        spread = add_reach(spread, fx_reach(f))
+                        if s.scan.work >= MAX_WORK { break }
+                        if f is .Warp { kind, m } {
+                            if s.modules & dlist.WARP != 0 {
+                                apply_warp(mut l.list[top], no_layer(), mut s.fx, kind, list.nums, m, area_spread(bounds, spread))
+                            }
+                        } else if s.modules & dlist.FX != 0 { apply_fx(mut l.list[top], mut s.fx, f, list.nums, bounds, spread) }
+                        spread = add_reach(spread, carried_by(f, s.modules))
                     }
                     s.clips.depth = l.list[top].clips
                     if blend is .DstIn {
                         keep_under(mut s, mut l, list, .Alpha, unit_byte(alpha), mut px)
                     } else {
-                        merge_layer(mut s, mut l, list, unit_byte(alpha), blend, mut px)
+                        merge_layer(mut s, mut l, list, unit_byte(alpha), usable(s, blend), mut px)
                     }
                     close_top(mut l)
                 }
@@ -117,6 +129,20 @@ priv fn replay(
                 if scopes.mate[i] != NO_OP {
                     s.clips.depth = l.list[l.depth - 1].clips
                     keep_under(mut s, mut l, list, mode, 255, mut px)
+                    close_top(mut l)
+                }
+            }
+            .PopMap(m) => {
+                if scopes.mate[i] != NO_OP {
+                    s.clips.depth = l.list[l.depth - 1].clips
+                    if l.depth > 1 && s.modules & dlist.WARP != 0 {
+                        let top = l.depth - 1
+                        s.scan.work += area_pixels(l.list[top - 1].area) * 8
+                        let map = Layer { px: std.mem.take(mut l.list[top].px), ..l.list[top] }
+                        apply_warp(mut l.list[top - 1], map, mut s.fx, .Map, list.nums, m, layer_area(list, scopes, scopes.parent[i], NO_AREA))
+                        let Layer { px: buffer, .. } = move map
+                        l.list[top].px = move buffer
+                    }
                     close_top(mut l)
                 }
             }
@@ -184,7 +210,8 @@ priv fn clear_rows(mut px: [u8], view: View, a: Area) {
 @overflow(wrap)
 priv fn layer_region(l: Layers, bounds: Area, reach: Reach, clip: Area) -> Area {
     if area_is_empty(clip) { return NO_AREA }
-    let part = area_intersect(area_spread(bounds, reach), area_sources(clip, reach))
+    let part = area_spread(bounds, reach)
+    if !reach.whole { part = area_intersect(part, area_sources(clip, reach)) }
     let used = area_pixels(part)
     for i in 0..l.depth { used += area_pixels(l.list[i].area) }
     if used > MAX_LAYER_PIXELS { NO_AREA } else { part }
@@ -193,7 +220,7 @@ priv fn layer_region(l: Layers, bounds: Area, reach: Reach, clip: Area) -> Area 
 /// Starts a clear layer of size `area`, drawn into only inside `clip`.
 @overflow(wrap)
 priv fn open_layer(mut l: Layers, mut clips: Clips, area: Area, clip: Area) {
-    if l.depth == l.list.len() { l.list.push(Layer { px: [], area, touched: NO_AREA, clips: 0 }) }
+    if l.depth == l.list.len() { l.list.push(no_layer()) }
     let size = area_pixels(area) * 4
     grow_bytes(mut l.list[l.depth].px, size)
     l.list[l.depth].area = area

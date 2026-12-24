@@ -1,0 +1,3 @@
+/// Developer tool: decides which functions of the engine leave the core for a module that is
+/// downloaded on demand. Used by scripts/build-wasm.sh, never shipped.
+Package { name: "split", entry: "split.main" }

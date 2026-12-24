@@ -234,6 +234,8 @@ pub struct TextDoc {
     pub stroke_width: f32
     pub has_stroke: bool
     pub stroke_over: bool
+    /// The paragraph runs right to left. Letters know their own direction; this places what is between.
+    pub rtl: bool = false
     /// Paragraph box; `has_box` false means point text.
     pub has_box: bool
     pub box_x: f32
@@ -299,9 +301,9 @@ pub struct TextLayer {
 @derive(Copy, Eq, Show)
 pub struct Font { pub name: u32, pub family: u32, pub style: u32, pub src: u32, pub ascent: f32, pub weight: u32 }
 
-/// An embedded glyph (`chars`): outlines at size 100, or a precomp glyph.
+/// An embedded glyph (`chars`): outlines at size 100, or a precomp glyph placed by `transform`.
 @derive(Copy, Eq, Show)
-pub struct Glyph { pub ch: u32, pub family: u32, pub style: u32, pub size: f32, pub width: f32, pub items: Span, pub comp: u32 }
+pub struct Glyph { pub ch: u32, pub family: u32, pub style: u32, pub size: f32, pub width: f32, pub items: Span, pub comp: u32, pub transform: u32 = 0 }
 
 pub struct Comp {
     pub width: f32
@@ -341,6 +343,7 @@ pub fn Prop.absent() -> Prop { Prop { at: 0, keys: Span { at: 0, len: 0 }, dims:
 @inline pub fn Prop.is_absent(p: Prop) -> bool { p.dims == 0 }
 @inline pub fn Prop.is_static(p: Prop) -> bool { p.keys.len == 0 && p.expr == NONE }
 
+@inline(never)
 pub fn Comp.new() -> Comp {
     Comp {
         width: 0.0, height: 0.0, fps: 30.0, in_point: 0.0, out_point: 0.0

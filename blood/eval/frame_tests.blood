@@ -78,7 +78,7 @@ test "every op stays on the canvas and inside the layer that holds it" {
             match l.ops[k] {
                 .Fill { bounds, .. } | .Image { bounds, .. } => assert holds(open[open.len() - 1], bounds)
                 .Push { bounds } => open.push(bounds)
-                .Pop { .. } | .PopMatte { .. } => open.truncate(open.len() - 1)
+                .Pop { .. } | .PopMatte { .. } | .PopMap { .. } => open.truncate(open.len() - 1)
                 _ => {}
             }
         }

@@ -2,7 +2,7 @@
 import { spawnSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { gzipSync } from 'node:zlib'
+import { brotliCompressSync, gzipSync } from 'node:zlib'
 import { build, type BuildOptions } from 'esbuild'
 
 const dist = new URL('./dist/', import.meta.url)
@@ -28,7 +28,13 @@ await Promise.all([
   build({ ...common, entryPoints: ['src/fallback.ts'] }),
   build({ ...common, entryPoints: ['src/element.ts'], external: ['./index.js'] }),
   build({ ...common, entryPoints: { worker: 'src/worker/main.ts' } }),
+  // The worker loads these for files with text that needs the browser's fonts, and with images.
+  build({ ...common, entryPoints: { fonts: 'src/worker/fonts.ts', images: 'src/worker/images.ts' } }),
 ])
+
+// Minifying removes the comments that keep bundlers from resolving these imports themselves.
+const worker = new URL('worker.js', dist)
+writeFileSync(worker, readFileSync(worker, 'utf8').replace(/\bimport\((?!\.)/g, 'import(/*webpackIgnore:true*//*@vite-ignore*/'))
 
 const types = spawnSync('node_modules/.bin/tsc', ['-p', 'tsconfig.build.json'], { cwd: root, stdio: 'inherit' })
 if (types.error) throw types.error
@@ -39,7 +45,10 @@ for (const name of readdirSync(dist).filter((name) => name.endsWith('.d.ts'))) {
   writeFileSync(file, readFileSync(file, 'utf8').replace(/(from '\.\/[\w-]+)\.ts'/g, "$1.js'"))
 }
 
-const budgets: Record<string, number> = { 'index.js': 3, 'element.js': 1.5, 'worker.js': 6, 'engine.wasm': 110 }
+const budgets: Record<string, number> = { 'index.js': 3, 'element.js': 1.5, 'worker.js': 6, 'fonts.js': 2.25, 'images.js': 1, 'engine.wasm': 110 }
+/** Each of the engine's modules, which only some files need. One that outgrows this should be two. */
+const MODULE_BUDGET = 30
+for (const name of readdirSync(dist)) if (/^(?!engine\.).*\.wasm$/.test(name)) budgets[name] = MODULE_BUDGET
 let over = false
 for (const [name, limit] of Object.entries(budgets)) {
   const file = new URL(name, dist)
@@ -47,9 +56,11 @@ for (const [name, limit] of Object.entries(budgets)) {
     console.log(`${name.padEnd(12)} missing; run pnpm build:wasm`)
     continue
   }
-  const size = gzipSync(readFileSync(file), { level: 9 }).length / 1024
+  const data = readFileSync(file)
+  const size = gzipSync(data, { level: 9 }).length / 1024
+  const brotli = (brotliCompressSync(data).length / 1024).toFixed(2).padStart(7)
   const verdict = size > limit ? 'OVER BUDGET' : 'ok'
   over ||= size > limit
-  console.log(`${name.padEnd(12)} ${size.toFixed(2).padStart(7)} KB gzip of ${limit} ${verdict}`)
+  console.log(`${name.padEnd(12)} ${size.toFixed(2).padStart(7)} KB gzip of ${limit}, ${brotli} KB brotli ${verdict}`)
 }
 if (over) process.exit(1)

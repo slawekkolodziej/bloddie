@@ -12,13 +12,32 @@ interface Buffer_ {
   len: number
 }
 
+/** A piece of text the engine cannot draw by itself, and how it wants it: `size` is pixels per em. */
+export interface GlyphWant {
+  slot: number
+  font: number
+  size: number
+  stroke: number
+  text: string
+}
+
+/** 8-bit coverage. `left` and `top` go from the origin on the baseline to the corner of the picture. */
+export interface GlyphPicture {
+  w: number
+  h: number
+  coverage: Uint8Array
+  advance: number
+  left: number
+  top: number
+}
+
 export interface EngineImage {
   w: number
   h: number
   rgba: Uint8Array
 }
 
-/** Drives engine.wasm through docs/abi.md, as the player's worker does, but frame by frame. Runs in Node and in pages. */
+/** Drives engine.whole.wasm through docs/abi.md, as the player's worker does, but frame by frame. Runs in Node and in pages. */
 export class Engine {
   #x: Exports
   #handle: bigint
@@ -26,6 +45,8 @@ export class Engine {
   constructor(module: WebAssembly.Module) {
     this.#x = new WebAssembly.Instance(module, {}).exports as unknown as Exports
     this.#handle = this.#x.bl_engine_new()
+    // Every module there is or will be: they are all in the file, so nothing has to be fetched.
+    this.#x.bl_have(this.#handle, -1)
   }
 
   load(json: Uint8Array): Animation {
@@ -41,6 +62,11 @@ export class Engine {
     const answer: number = this.#x[name](this.#handle, ...args)
     if (answer < 0) throw new Error(`${name}: ${ERRORS[answer] ?? answer}`)
     return answer
+  }
+
+  /** `call` for exports whose errors are answers. */
+  ask(name: string, ...args: number[]): number {
+    return this.#x[name](this.#handle, ...args)
   }
 
   has(name: string): boolean {
@@ -110,6 +136,35 @@ export class Animation {
     this.#engine.bytes(data).set(image.rgba)
     this.#engine.call("bl_image", this.#id, index, image.w, image.h, data.ptr, data.len)
     this.#engine.free(data)
+  }
+
+  /** What the last `draw` had to leave out. Supply it all and draw again. */
+  glyphWants(): GlyphWant[] {
+    const e = this.#engine
+    const wants: GlyphWant[] = []
+    if (!e.has("bl_glyph_want")) return wants
+    const text = e.alloc(1024)
+    const nums = e.alloc(16)
+    for (;;) {
+      const length = e.ask("bl_glyph_want", this.#id, wants.length, text.ptr, text.len, nums.ptr, 4)
+      if (length < 0) break
+      const [slot, font, size, stroke] = e.floats(nums)
+      wants.push({ slot, font, size, stroke, text: new TextDecoder().decode(e.bytes(text).slice(0, length)) })
+    }
+    e.free(text)
+    e.free(nums)
+    return wants
+  }
+
+  supplyGlyph(slot: number, { w, h, coverage, advance, left, top }: GlyphPicture): void {
+    const e = this.#engine
+    const data = e.alloc(coverage.length)
+    const nums = e.alloc(12)
+    e.bytes(data).set(coverage)
+    e.floats(nums).set([advance, left, top])
+    e.call("bl_glyph", this.#id, slot, w, h, data.ptr, coverage.length, nums.ptr, 3)
+    e.free(data)
+    e.free(nums)
   }
 
   resize(size: Size): void {

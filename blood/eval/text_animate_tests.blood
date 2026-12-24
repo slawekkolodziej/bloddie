@@ -1,0 +1,115 @@
+namespace eval
+
+test "position moves the covered characters only" {
+    let c = mk_sign("ab")
+    let pos = mk_vec(mut c, 0.0, -20.0)
+    let a = mk_animator(mut c, model.Transform { pos, ..mk_transform() })
+    a.selector.end = mk_num(mut c, 50.0)
+    add_animator(mut c, a)
+    let all = boxes(c)
+    assert near_box(all[0], 0.0, 25.0, 5.0, 30.0) && near_box(all[1], 6.0, 45.0, 11.0, 50.0)
+}
+
+test "scale and rotation go around the middle of the advance, on the baseline" {
+    let c = mk_sign("a")
+    let scale = mk_vec(mut c, 200.0, 200.0)
+    let a = mk_animator(mut c, model.Transform { scale, ..mk_transform() })
+    add_animator(mut c, a)
+    // The advance is 6, so x = 3 stays.
+    assert near_box(boxes(c)[0], -3.0, 40.0, 7.0, 50.0)
+
+    let c = mk_sign("a")
+    let rot = mk_num(mut c, 180.0)
+    let a = mk_animator(mut c, model.Transform { rot, ..mk_transform() })
+    add_animator(mut c, a)
+    assert near_box(boxes(c)[0], 1.0, 50.0, 6.0, 55.0)
+}
+
+test "grouping turns words around one point, and alignment moves that point" {
+    let c = mk_sign("ab")
+    let rot = mk_num(mut c, 180.0)
+    let a = mk_animator(mut c, model.Transform { rot, ..mk_transform() })
+    add_animator(mut c, a)
+    c.texts[0].grouping = 2
+    let all = boxes(c)
+    assert near_box(all[0], 7.0, 50.0, 12.0, 55.0) && near_box(all[1], 1.0, 50.0, 6.0, 55.0)
+    // All the way to the right, and to the ascent below.
+    c.texts[0].alignment = mk_vec(mut c, 100.0, 100.0)
+    let all = boxes(c)
+    assert near_box(all[0], 19.0, 65.0, 24.0, 70.0) && near_box(all[1], 13.0, 65.0, 18.0, 70.0)
+}
+
+test "colors and opacities move towards the animator's by its amount" {
+    let c = mk_sign("a")
+    let opacity = mk_num(mut c, 0.0)
+    let a = mk_animator(mut c, model.Transform { opacity, ..mk_transform() })
+    a.fill = mk_prop(mut c, [0.0, 1.0, 0.0])
+    a.selector.amount = mk_num(mut c, 50.0)
+    add_animator(mut c, a)
+    let got = color_of(mk_frame(c, 0.0), 0)
+    assert near(got.r, 0.5, 1e-3) && near(got.g, 0.5, 1e-3) && near(got.a, 0.5, 1e-3)
+}
+
+test "an animator without opacity leaves the opacity of another alone" {
+    let c = mk_sign("a")
+    let opacity = mk_num(mut c, 25.0)
+    let a = mk_animator(mut c, model.Transform { opacity, ..mk_transform() })
+    add_animator(mut c, a)
+    let b = mk_animator(mut c, mk_transform())
+    add_animator(mut c, b)
+    assert near(color_of(mk_frame(c, 0.0), 0).a, 0.25, 1e-3)
+}
+
+test "hue, saturation and brightness shift the fill" {
+    let red = dlist.Color { r: 1.0, g: 0.0, b: 0.0, a: 0.5 }
+    let green = shift_hsv(red, 1.0 / 3.0, 0.0, 0.0)
+    assert near(green.r, 0.0, 1e-4) && near(green.g, 1.0, 1e-4) && near(green.b, 0.0, 1e-4) && green.a == 0.5
+    let around = shift_hsv(red, -5.0, 0.0, 0.0)
+    assert near(around.r, 1.0, 1e-4) && near(around.g, 0.0, 1e-4)
+    let pale = shift_hsv(red, 0.0, -0.5, -0.5)
+    assert near(pale.r, 0.5, 1e-4) && near(pale.g, 0.25, 1e-4)
+}
+
+test "tracking pushes the rest of the line and keeps its alignment" {
+    let c = mk_sign("aaa")
+    let a = mk_animator(mut c, mk_transform())
+    a.tracking = mk_num(mut c, 4.0)
+    add_animator(mut c, a)
+    assert [r.x0.round() for r in boxes(c)] == [0.0, 10.0, 20.0]
+    // Centred, the line grows by 8 to both sides alike.
+    c.docs[0].justify = 2
+    assert [r.x0.round() for r in boxes(c)] == [-13.0, -3.0, 7.0]
+}
+
+test "line spacing moves the lines after the first" {
+    let c = mk_sign("a\ra\ra")
+    let a = mk_animator(mut c, mk_transform())
+    a.line_spacing = mk_vec(mut c, 1.0, 5.0)
+    add_animator(mut c, a)
+    let all = boxes(c)
+    assert near_box(all[0], 0.0, 45.0, 5.0, 50.0) && near_box(all[1], 1.0, 62.0, 6.0, 67.0) && near_box(all[2], 2.0, 79.0, 7.0, 84.0)
+}
+
+test "blur puts a character on its own layer" {
+    let c = mk_sign("ab")
+    let a = mk_animator(mut c, mk_transform())
+    a.blur = mk_vec(mut c, 10.0, 0.0)
+    a.selector.end = mk_num(mut c, 50.0)
+    add_animator(mut c, a)
+    let l = mk_frame(c, 0.0)
+    assert shape_of(l) == "[F]F" && l.fx.len() == 1
+    let .Blur { sigma_x, sigma_y, .. } = l.fx[0] else { assert false; return }
+    assert near(sigma_x, 3.0, 1e-3) && sigma_y == 0.0
+}
+
+test "stroke width adds up and nothing is stroked at zero" {
+    let c = mk_sign("a")
+    c.docs[0].has_fill = false
+    c.docs[0].has_stroke = true
+    let a = mk_animator(mut c, mk_transform())
+    a.stroke_width = mk_num(mut c, 1.0)
+    add_animator(mut c, a)
+    assert near(boxes(c)[0].y0, 44.0, 0.02)
+    c.nums[a.stroke_width.at.to_u64()] = -1.0
+    assert mk_frame(c, 0.0).ops.len() == 0
+}
