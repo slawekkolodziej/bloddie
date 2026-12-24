@@ -4,7 +4,7 @@ namespace parse
 /// Documents look their font up by name, so the list has to stay short.
 priv const MAX_FONTS: u64 = 256
 
-// After Effects draws the stroke on top unless told otherwise, and old exports do not say.
+/// After Effects draws the stroke on top (`of`) unless told otherwise, and old exports do not say.
 priv const DOCUMENT: [Row; 9] = [
     plain('s', 0.0), plain(K_LH, ABSENT), plain(K_LS, 0.0), plain(K_TR, 0.0), plain('j', 0.0), plain(K_CA, 0.0), plain(K_SW, 0.0), plain(K_OF, 1.0)
     plain('d', 0.0)
@@ -187,8 +187,9 @@ priv fn glyph(mut l: Loader, v: u32) {
     let data = get(l, v, K_DATA)
     let id = id_name(mut l, get(l, data, K_REF_ID)).to_u64()
     let def: u32 = if id < l.defs.len() { l.defs[id] } else { 0 }
+    let ks = get(l, data, K_KS)
+    let transform = if ks != 0 { transform(mut l, ks) } else { 0u32 }
     let ch = text(l, get(l, v, K_CH))
-    let placed = get(l, data, K_KS)
     let glyph = model.Glyph {
         ch: first_char(ch)
         family: name(mut l, v, K_FFAMILY)
@@ -197,7 +198,7 @@ priv fn glyph(mut l: Loader, v: u32) {
         width: num(l, get(l, v, 'w'), 0.0)
         items: list(mut l, get(l, data, K_SHAPES), .Shape)
         comp: if def != 0 && def & 1 == 0 { def / 2 } else { model.NONE }
-        transform: if placed == 0 { 0 } else { transform(mut l, placed) }
+        transform
     }
     put(mut l.c.glyphs, glyph)
 }
