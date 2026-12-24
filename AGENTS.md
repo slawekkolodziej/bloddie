@@ -42,3 +42,9 @@ pnpm test               # browser tests
 - Input files are untrusted: bad JSON must give an error or a skipped feature, never a trap, and
   sizes and recursion are bounded.
 - Per-frame code doesn't allocate once warm.
+
+## Parallel work
+
+Give each agent that needs its own checkout a fast copy (`fast-copy-generic create feat/NAME`, lands in
+`../bloddie.copies/feat/NAME`), not a git worktree. Copies are independent repositories: integrate with
+`git fetch ../bloddie.copies/feat/NAME feat/NAME && git merge FETCH_HEAD`.
