@@ -108,7 +108,7 @@ priv fn leave_group(mut ev: Evaluator, comp: model.Comp, tr: model.Transform, t:
 
 priv fn outline(comp: model.Comp, kind: model.ShapeKind, t: f32, mut out: geom.Path) {
     match kind {
-        .Path { bezier, reversed } => path_at(comp, bezier, t, reversed, mut out)
+        .Path { bezier } => path_at(comp, bezier, t, mut out)
         .Rect { center, size, round, reversed } =>
             out.add_rect(vec2_at(comp, center, t, geom.ORIGIN), vec2_at(comp, size, t, geom.ORIGIN), num_at(comp, round, t, 0.0), reversed)
         .Ellipse { center, size, reversed } =>

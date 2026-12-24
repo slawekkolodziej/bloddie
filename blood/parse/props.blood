@@ -262,10 +262,9 @@ priv fn ease(mut l: Loader, v: u32, dims: u32, mut key: model.Key) {
     let linear = true
     let shared = true
     for d in 0..groups {
-        // x is time, which only runs forward; y may overshoot.
-        let a = clamp(lane(mut l, o, 'x', d, 0.0), 0.0, 1.0)
+        let a = lane(mut l, o, 'x', d, 0.0)
         let b = lane(mut l, o, 'y', d, 0.0)
-        let c = clamp(lane(mut l, i, 'x', d, 1.0), 0.0, 1.0)
+        let c = lane(mut l, i, 'x', d, 1.0)
         let e = lane(mut l, i, 'y', d, 1.0)
         linear = linear && a == b && c == e
         push_num(mut l, a)

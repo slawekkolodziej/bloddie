@@ -16,17 +16,17 @@ test "groups nest, whatever order their keys come in" {
     assert top.len == 2 && c.names[c.shapes[top.at].name] == "outer"
     let .Group { items, transform } = c.shapes[top.at].kind else { assert false; return }
     assert items.len == 2 && value_of(c, c.transforms[transform].rot) == [45.0]
-    let .Group { items: inner, transform: none } = c.shapes[items.at].kind else { assert false; return }
+    let .Group { items: inner, transform: none, .. } = c.shapes[items.at].kind else { assert false; return }
     assert inner.len == 2 && none == 0
     let .Round(radius) = c.shapes[inner.at + 1].kind else { assert false; return }
     assert value_of(c, radius) == [2.0]
 }
 
 test "path tangents become absolute" {
-    let c = with_shapes("{\"ty\":\"sh\",\"d\":3,\"ks\":{\"k\":$SQUARE}}")?
-    let .Path { bezier, reversed } = first_shape(c) else { assert false; return }
+    let c = with_shapes("{\"ty\":\"sh\",\"ks\":{\"k\":$SQUARE}}")?
+    let .Path { bezier } = first_shape(c) else { assert false; return }
     let b = c.beziers[bezier.at]
-    assert reversed && b.closed && b.len == 3 && bezier.dims == 1
+    assert b.closed && b.len == 3 && bezier.dims == 1
     assert nums_at(c, b.at + 6, 6) == [10.0, 0.0, 9.0, 0.0, 10.0, 2.0]
 }
 
@@ -34,7 +34,7 @@ test "paths animate with values in or out of arrays" {
     let c = with_shapes(
         "{\"ty\":\"sh\",\"ks\":{\"k\":[{\"t\":0,\"s\":[$SQUARE],\"e\":[{\"v\":[[5,5]],\"i\":[],\"o\":[]}]},{\"t\":8,\"s\":{\"v\":[[7,7]]}},{\"t\":9}]}}"
     )?
-    let .Path { bezier, .. } = first_shape(c) else { assert false; return }
+    let .Path { bezier } = first_shape(c) else { assert false; return }
     assert bezier.keys.len == 3
     let last = c.beziers[c.keys[bezier.keys.at + 2].from]
     assert last.len == 1 && nums_at(c, last.at, 6) == [7.0, 7.0, 7.0, 7.0, 7.0, 7.0]
@@ -42,7 +42,7 @@ test "paths animate with values in or out of arrays" {
 
 test "an unchanging path track is static" {
     let c = with_shapes("{\"ty\":\"sh\",\"ks\":{\"a\":1,\"k\":[{\"t\":0,\"s\":[$SQUARE]},{\"t\":8,\"s\":[$SQUARE]}]}}")?
-    let .Path { bezier, .. } = first_shape(c) else { assert false; return }
+    let .Path { bezier } = first_shape(c) else { assert false; return }
     assert bezier.is_static() && c.beziers.len() == 1 && c.beziers[bezier.at].len == 3
 }
 

@@ -101,7 +101,7 @@ pub struct Gradient {
 @derive(Copy, Eq, Show)
 pub enum ShapeKind {
     Group { items: Span, transform: u32 }
-    Path { bezier: Prop, reversed: bool }
+    Path { bezier: Prop }
     Rect { center: Prop, size: Prop, round: Prop, reversed: bool }
     Ellipse { center: Prop, size: Prop, reversed: bool }
     Star { center: Prop, points: Prop, rot: Prop, outer: Prop, outer_round: Prop, inner: Prop, inner_round: Prop, polygon: bool, reversed: bool }

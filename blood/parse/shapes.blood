@@ -36,7 +36,7 @@ priv fn shape(mut l: Loader, v: u32) {
         add(mut l, v, .Group { items, transform })
     } else if ty == TY_PATH {
         let bezier = path_prop(mut l, get(l, v, K_KS), get(l, v, K_CLOSED))
-        if !bezier.is_absent() { add(mut l, v, .Path { bezier, reversed }) }
+        if !bezier.is_absent() { add(mut l, v, .Path { bezier }) }
     } else if ty == TY_FILL || ty == TY_STROKE { paint(mut l, v, ty == TY_STROKE, model.NONE) } else if ty == TY_GRAD_FILL || ty == TY_GRAD_STROKE {
         let colors = gradient(mut l, v)
         if colors != model.NONE { paint(mut l, v, ty == TY_GRAD_STROKE, colors) }
