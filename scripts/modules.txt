@@ -32,7 +32,7 @@ fx     19.7 eval.apply_effect eval.add_styles eval.after_effect eval.reaching ra
 
 # Text layers.
 text   18.6 eval.text_layer engine.begin_text engine.read_want engine.take_glyph raster.stencil_row
-? "t":\s*\{\s*"d":
+? "t":\s*\{\s*"[adpm]":\s*[\[{]
 
 # Archives and compressed files.
 zip    4.1  parse.load_packed

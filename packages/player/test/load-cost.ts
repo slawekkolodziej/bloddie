@@ -25,6 +25,9 @@ const CORES = 4
 const HEAD = 300
 
 const root = fileURLToPath(new URL('..', import.meta.url))
+/** Another checkout's to compare with, or to borrow the corpus of. */
+const dist = process.env.DIST ?? `${root}dist`
+const corpus = process.env.CORPUS ?? `${root}../../corpus`
 const types: Record<string, string> = { js: 'text/javascript', wasm: 'application/wasm', json: 'application/json' }
 
 const files = Object.fromEntries(
@@ -101,7 +104,8 @@ const server = createServer(async (request, response: ServerResponse) => {
   const from = Date.now()
   const { pathname } = new URL(request.url!, 'http://x')
   if (pathname === '/') return void response.setHeader('content-type', 'text/html').end(page)
-  const file = pathname.startsWith('/corpus/') ? `${root}../..${decodeURIComponent(pathname)}` : root + pathname.slice(1)
+  const [, folder, ...rest] = decodeURIComponent(pathname).split('/')
+  const file = [folder === 'corpus' ? corpus : dist, ...rest].join('/')
   if (!existsSync(file)) return void response.writeHead(404).end()
   if (!packed.has(file)) packed.set(file, gzipSync(readFileSync(file), { level: 9 }))
   const body = packed.get(file)!
@@ -165,7 +169,7 @@ try {
       const session = await context.newCDPSession(tab)
       await session.send('Performance.enable')
       log = []
-      await tab.goto(`${origin}/?src=/corpus/${path}`)
+      await tab.goto(`${origin}/?src=/corpus/${encodeURIComponent(path)}`)
       const times = await tab.waitForFunction(() => {
         const { times } = window as any
         return (times?.shown || times?.error) && times

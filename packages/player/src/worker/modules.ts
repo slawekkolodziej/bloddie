@@ -23,7 +23,7 @@ export const moduleUrls = {
 export const hints: { [K in keyof typeof moduleUrls]?: RegExp } = {
   shapes: /"ty":\s*"(r[dp]|pb|zz|op|tw)"|"mm":\s*[2-5]|"ddd":\s*1|"ao":\s*1/,
   fx: /"ty":\s*2[0-589]\b|"sy":\s*\[\s*\{|"bm":\s*([36-9]|1[0-57])\b|"ADBE (Geometry2|Ramp|HUE|Bright|Inv|Black|Thr|Shift|Simple)/,
-  text: /"t":\s*\{\s*"d":/,
+  text: /"t":\s*\{\s*"[adpm]":\s*[\[{]/,
   zip: /^PK|\.lottie([?#]|$)/,
   warp: /"ty":\s*2[67]\b|"ADBE (Linear|Ven|Corner|Tile|Bulge)/,
 }
