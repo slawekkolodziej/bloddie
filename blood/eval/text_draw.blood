@@ -3,12 +3,13 @@ namespace eval
 /// Text without animators. All outlines go into one path, which is cheaper to fill and to compare
 /// than one per character.
 priv fn draw_plain(mut ev: Evaluator, w: Typing, mut comp: model.Comp, doc: model.TextDoc, m: geom.Mat, scene: Scene, mut out: dlist.List) {
+    if is_plain(ev) { plain_glyphs(mut ev, w, comp, doc, m, scene, mut out) }
     let fill = color_of_doc(doc.fill)
     let stroke = color_of_doc(doc.stroke)
     for pass in 0u32..2 {
         // The first pass is what ends up underneath.
         let filling = (pass == 0) == doc.stroke_over
-        if !(if filling { doc.has_fill } else { doc.has_stroke && doc.stroke_width > 0.0 }) { continue }
+        if is_plain(ev) || !(if filling { doc.has_fill } else { doc.has_stroke && doc.stroke_width > 0.0 }) { continue }
         let color = if filling { fill } else { stroke }
         let width = if filling { 0.0 } else { doc.stroke_width }
         let from = mark(out)
@@ -55,12 +56,12 @@ priv fn draw_animated(mut ev: Evaluator, w: Typing, mut comp: model.Comp, doc: m
         }
         if !(mat.det().abs() > 1e-12) || !mat.det().is_finite() { continue }
         let start = out.ops.len()
-        draw_unit(mut ev, mut comp, u, look, doc, mat, scene, mut out)
+        draw_unit(mut ev, mut comp, u, look, doc, mat, scene, i.to_u32(), mut out)
         blur_since(mut ev, look, m, scene.clip, start, mut out)
     }
 }
 
-priv fn draw_unit(mut ev: Evaluator, mut comp: model.Comp, u: Unit, look: Look, doc: model.TextDoc, mat: geom.Mat, scene: Scene, mut out: dlist.List) {
+priv fn draw_unit(mut ev: Evaluator, mut comp: model.Comp, u: Unit, look: Look, doc: model.TextDoc, mat: geom.Mat, scene: Scene, id: u32, mut out: dlist.List) {
     if u.glyph != model.NONE && comp.glyphs[u.glyph.to_u64()].comp != model.NONE {
         picture_glyph(mut ev, mut comp, u, mat, look.alpha.max(0.0).min(1.0), scene, mut out)
         return
@@ -77,6 +78,11 @@ priv fn draw_unit(mut ev: Evaluator, mut comp: model.Comp, u: Unit, look: Look, 
             continue
         }
         let from = mark(out)
+        if is_plain(ev) {
+            glyph_path(mut ev, comp, comp.glyphs[u.glyph].items, scene.t, geom.Mat.scaling(u.size * 0.01, u.size * 0.01), 0, mut out.path)
+            plain_unit(mut ev, from, id * 2 + pass, mat, width, solid(color, 1.0), mut out)
+            continue
+        }
         add_outline(mut ev, comp, u, mat, width, scene, mut out)
         let _ = fill_since(mut ev, scene.clip, from, .NonZero, solid(color, 1.0), .Normal, mut out)
     }

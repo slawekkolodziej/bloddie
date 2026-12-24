@@ -6,12 +6,12 @@ namespace eval
 
 /// One path: a run of `Evaluator.geo` in its own space. `mat` maps that to the group being walked.
 @derive(Copy)
-priv struct Item { path: dlist.PathRef, mat: geom.Mat }
+priv struct Item { path: dlist.PathRef, mat: geom.Mat, cut: u32 = model.NONE }
 
 /// One paint, with the paths it covers. `mat` maps the paint's group to the group being walked.
 /// Or, with a `blend`, the end of a group: the `shape` entries before this one blend as one picture.
 @derive(Copy)
-priv struct Draw { shape: u32, uses: model.Span, mat: geom.Mat, alpha: f32, blend: u8 = 0 }
+priv struct Draw { shape: u32, uses: model.Span, mat: geom.Mat, alpha: f32, blend: u8 = 0, trail: model.Span = model.Span { at: 0, len: 0 } }
 
 /// A path as one paint sees it: `mat` maps the path's space to the paint's.
 @derive(Copy)
@@ -24,6 +24,11 @@ priv fn shape_layer(mut ev: Evaluator, comp: model.Comp, items: model.Span, m: g
     ev.items.clear()
     ev.draws.clear()
     ev.uses.clear()
+    if dlist.PENS {
+        ev.cuts.clear()
+        ev.trail.clear()
+        ev.trails.clear()
+    }
     walk(mut ev, comp, items, scene.t, 0)
     let end = ev.draws.len()
     paint_all(mut ev, comp, 0, end, m, scene, mut out)
@@ -61,7 +66,9 @@ priv fn walk(mut ev: Evaluator, comp: model.Comp, list: model.Span, t: f32, dept
             .Group { items, transform, blend } => {
                 let item = ev.items.len()
                 let draw = ev.draws.len()
+                if dlist.PENS { ev.trail.push(transform) }
                 walk(mut ev, comp, items, t, depth + 1)
+                if dlist.PENS { ev.trail.truncate(ev.trail.len() - 1) }
                 leave_group(mut ev, comp, comp.transforms[transform.to_u64()], t, item, draw)
                 let n = (ev.draws.len() - draw).to_u32()
                 if blend != 0 && n > 0 {
@@ -81,7 +88,12 @@ priv fn walk(mut ev: Evaluator, comp: model.Comp, list: model.Span, t: f32, dept
                 if !spend(mut ev, ev.items.len() - first_item) { return }
                 for k in first_item..ev.items.len() { ev.uses.push(Use { item: k.to_u32(), mat: ev.items[k].mat }) }
                 let uses = model.Span { at: from.to_u32(), len: (ev.uses.len() - from).to_u32() }
-                if uses.len > 0 { ev.draws.push(Draw { shape: i.to_u32(), uses, mat: geom.IDENTITY, alpha: 1.0 }) }
+                let trail = model.Span { at: 0, len: 0 }
+                if dlist.PENS {
+                    trail = model.Span { at: ev.trails.len().to_u32(), len: ev.trail.len().to_u32() }
+                    for k in ev.trail { ev.trails.push(k) }
+                }
+                if uses.len > 0 { ev.draws.push(Draw { shape: i.to_u32(), uses, mat: geom.IDENTITY, alpha: 1.0, trail }) }
             }
             .Trim { start, end, offset, each } => trim_since(mut ev, comp, start, end, offset, each, t, first_item)
             .Merge { mode: .Merge } => join(mut ev, first_item, first_draw)
@@ -98,6 +110,7 @@ priv fn walk(mut ev: Evaluator, comp: model.Comp, list: model.Span, t: f32, dept
 priv fn join(mut ev: Evaluator, first: u64, first_draw: u64) {
     ev.draws.truncate(first_draw)
     if ev.items.len() == first { return }
+    if is_plain(ev) { settle_cuts(mut ev, first) }
     ev.dst.clear()
     for i in first..ev.items.len() { append_run(mut ev.dst, ev.geo, ev.items[i].path, ev.items[i].mat) }
     collapse(mut ev, first)
@@ -157,18 +170,19 @@ priv fn append_run(mut out: geom.Path, src: geom.Path, r: dlist.PathRef, m: geom
 priv fn paint(mut ev: Evaluator, comp: model.Comp, d: Draw, m: geom.Mat, scene: Scene, mut out: dlist.List) {
     let t = scene.t
     let own = m.mul(d.mat)
+    let paper = if is_plain(ev) { geom.IDENTITY } else { own }
     if !(own.det().abs() > 1e-12) || !own.det().is_finite() { return }
     match comp.shapes[d.shape.to_u64()].kind {
         .Fill { color, opacity, rule, blend } => {
             let alpha = opacity_at(comp, opacity, t) * d.alpha
             if alpha < FAINT { return }
-            fill(mut ev, d, own, scene.clip, rule, solid(color_at(comp, color, t), alpha), blend, mut out)
+            fill(mut ev, comp, d, own, scene, rule, solid(color_at(comp, color, t), alpha), blend, mut out)
         }
         .GradFill { gradient: g, opacity, rule, blend } => {
             let alpha = opacity_at(comp, opacity, t) * d.alpha
             if alpha < FAINT { return }
-            let .Some(p) = gradient(mut ev, comp, comp.gradients[g.to_u64()], t, own, alpha, mut out) else { return }
-            fill(mut ev, d, own, scene.clip, rule, p, blend, mut out)
+            let .Some(p) = gradient(mut ev, comp, comp.gradients[g.to_u64()], t, paper, alpha, mut out) else { return }
+            fill(mut ev, comp, d, own, scene, rule, p, blend, mut out)
         }
         .Stroke { color, opacity, stroke, blend } => {
             let alpha = opacity_at(comp, opacity, t) * d.alpha
@@ -179,19 +193,23 @@ priv fn paint(mut ev: Evaluator, comp: model.Comp, d: Draw, m: geom.Mat, scene: 
         .GradStroke { gradient: g, opacity, stroke, blend } => {
             let alpha = opacity_at(comp, opacity, t) * d.alpha
             if alpha < FAINT { return }
-            let .Some(p) = gradient(mut ev, comp, comp.gradients[g.to_u64()], t, own, alpha, mut out) else { return }
+            let .Some(p) = gradient(mut ev, comp, comp.gradients[g.to_u64()], t, paper, alpha, mut out) else { return }
             line(mut ev, comp, d, own, scene, comp.strokes[stroke.to_u64()], p, blend, mut out)
         }
         _ => {}
     }
 }
 
-priv fn fill(mut ev: Evaluator, d: Draw, own: geom.Mat, clip: geom.Rect, rule: model.FillRule, p: dlist.Paint, blend: u8, mut out: dlist.List) {
+priv fn fill(mut ev: Evaluator, comp: model.Comp, d: Draw, own: geom.Mat, scene: Scene, rule: model.FillRule, p: dlist.Paint, blend: u8, mut out: dlist.List) {
+    if is_plain(ev) {
+        plain_fill(mut ev, comp, d, own, scene.t, rule, p, blend, mut out)
+        return
+    }
     let from = mark(out)
     let at = d.uses.at.to_u64()
     for i in at..at + d.uses.len.to_u64() {
         let u = ev.uses[i]
         append_run(mut out.path, ev.geo, ev.items[u.item.to_u64()].path, own.mul(u.mat))
     }
-    let _ = fill_since(mut ev, clip, from, if rule == .EvenOdd { .EvenOdd } else { .NonZero }, p, blend_of(blend), mut out)
+    let _ = fill_since(mut ev, scene.clip, from, if rule == .EvenOdd { .EvenOdd } else { .NonZero }, p, blend_of(blend), mut out)
 }

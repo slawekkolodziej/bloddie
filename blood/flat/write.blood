@@ -1,0 +1,288 @@
+/// The file. Numbers of a kind are together, because they are alike then and pack better: what there is, when,
+/// how much, and points. All of them are LEB128; those that can be negative are folded.
+namespace flat
+
+pub struct Writer { what: Vec<u8>, when: Vec<u8>, much: Vec<u8>, dots: Vec<u8>, times: Vec<i32>, eases: Vec<Ease>, links: Vec<u32>, paths: Vec<u32> }
+
+/// How many units of time are in a frame.
+priv const TICKS: f32 = 64.0
+
+@overflow(wrap)
+priv fn whole(mut to: Vec<u8>, x: u32) {
+    let x = x
+    while x > 127 { to.push((x & 127 | 128).to_u8()); x >>= 7 }
+    to.push(x.to_u8())
+}
+
+@overflow(wrap)
+priv fn signed(mut to: Vec<u8>, x: i32) { whole(mut to, if x < 0 { (-x).to_u32() * 2 - 1 } else { x.to_u32() * 2 }) }
+
+priv fn steps(x: f32, grid: f32) -> i32 { geom.clamp((x / grid).round(), -1e9, 1e9).to_i32() }
+priv fn ticks(t: f32) -> i32 { (geom.clamp(t, -1e6, 1e6) * TICKS).round().to_i32() }
+
+pub fn write(s: Scene) -> Vec<u8> {
+    let w = Writer { what: [], when: [], much: [], dots: [], times: [], eases: [], links: [], paths: [] }
+    note_times(mut w, s)
+    w.times.sort()
+    let kept: Vec<i32> = []
+    for t in w.times { if kept.len() == 0 || kept[kept.len() - 1] != t { kept.push(t) } }
+    w.times = kept
+    for x in [s.width, s.height, s.fps, s.first, s.last] { signed(mut w.what, steps(x, 0.0078125)) }
+    whole(mut w.what, w.times.len().to_u32())
+    let before: i32 = 0
+    for t in w.times { signed(mut w.when, t - before); before = t }
+    whole(mut w.what, w.eases.len().to_u32())
+    for e in w.eases { if e is .Curve { x1, y1, x2, y2 } { for x in [x1, y1, x2, y2] { signed(mut w.when, steps(x, 0.001)) } } }
+    for n in s.nodes { put_node(mut w, s, n) }
+    whole(mut w.what, 0)
+    let out: Vec<u8> = []
+    for part in [w.what.len(), w.when.len(), w.much.len()] { whole(mut out, part.to_u32()) }
+    for x in w.what { out.push(x) }
+    for x in w.when { out.push(x) }
+    for x in w.much { out.push(x) }
+    for x in w.dots { out.push(x) }
+    out
+}
+
+priv fn note_track(mut w: Writer, t: Track) {
+    if t.is_fixed() { return }
+    for k in t.keys {
+        w.times.push(ticks(k.t))
+        if k.ease is .Curve { .. } && !w.eases.contains(k.ease) { w.eases.push(k.ease) }
+    }
+}
+
+priv fn note_times(mut w: Writer, s: Scene) {
+    for l in s.links { for g in [l.anchor.clone(), l.pos.clone(), l.scale.clone(), l.turn.clone(), l.skew.clone()] { for t in g.all { note_track(mut w, t) } } }
+    for p in s.paths { note_track(mut w, p.pts) }
+    for n in s.nodes { note_node(mut w, n) }
+}
+
+priv fn note_all(mut w: Writer, g: Tracks) { for t in g.all { note_track(mut w, t) } }
+
+priv fn note_node(mut w: Writer, n: Node) {
+    match n {
+        .Show { at, inside } => { for t in at { if t.abs() < 1e8 { w.times.push(ticks(t)) } }; for x in inside { note_node(mut w, x) } }
+        .Place { inside, .. } | .Clip { inside, .. } | .Matte { inside, .. } => for x in inside { note_node(mut w, x) }
+        .Group { alpha, fx, inside, .. } => {
+            note_all(mut w, alpha)
+            for f in fx {
+                match f {
+                    .Blur { size } => note_all(mut w, size)
+                    .Shadow { color, by, size, .. } => { note_all(mut w, color); note_all(mut w, by); note_all(mut w, size) }
+                }
+            }
+            for x in inside { note_node(mut w, x) }
+        }
+        .Draw { paint, alpha, pen, .. } => {
+            note_all(mut w, alpha)
+            match paint {
+                .Solid { color } => note_all(mut w, color)
+                .Ramp { ends, focal, stops, .. } => { note_all(mut w, ends); note_all(mut w, focal); note_all(mut w, stops) }
+            }
+            if pen is .Some(p) {
+                note_all(mut w, p.width)
+                note_all(mut w, p.offset)
+                note_all(mut w, p.dashes)
+                if p.trim is .Some(t) { note_all(mut w, t.from); note_all(mut w, t.len); note_all(mut w, t.all) }
+            }
+        }
+        .Image { alpha, .. } => note_all(mut w, alpha)
+    }
+}
+
+/// How many keys, their moments and curves; the numbers of the first and what changes until each of the others.
+priv fn put_track(mut w: Writer, t: Track) {
+    let n = t.keys.len()
+    if n > 1 { put_keys(mut w, t) }
+    for i in 0..n { for k in 0..t.d {
+        signed(mut w.much, steps(t.v[i * t.d + k], t.grid) - if i > 0 { steps(t.v[(i - 1) * t.d + k], t.grid) } else { 0 })
+    } }
+}
+
+priv fn put_keys(mut w: Writer, t: Track) {
+    let before: u32 = 0
+    for k in t.keys {
+        let at = place_of(w.times, ticks(k.t))
+        whole(mut w.when, at - before)
+        before = at
+    }
+    for i in 0..t.keys.len() - 1 { whole(mut w.when, ease_code(w, t.keys[i].ease)) }
+}
+
+priv fn place_of(times: Vec<i32>, t: i32) -> u32 {
+    let (lo, hi) = (0u64, times.len())
+    while lo < hi { let mid = (lo + hi) / 2; if times[mid] < t { lo = mid + 1 } else { hi = mid } }
+    lo.to_u32()
+}
+
+priv fn ease_code(w: Writer, e: Ease) -> u32 {
+    match e {
+        .Hold => 0
+        .Linear => 1
+        _ => { for i in 0..w.eases.len() { if w.eases[i] == e { return i.to_u32() + 2 } }; 1 }
+    }
+}
+
+priv fn grid_code(g: f32) -> u32 {
+    if g == BYTE { return 0 }
+    // From 64 down.
+    let (code, x) = (1u32, 64.0f32)
+    while x > g * 1.01 { x *= 0.5; code += 1 }
+    code
+}
+
+/// The number of keys times 2, or 1 and then that of each number by itself.
+priv fn put_plain(mut w: Writer, g: Tracks) {
+    if g.all.len() == 1 {
+        whole(mut w.what, g.all[0].keys.len().to_u32() * 2)
+        put_track(mut w, g.all[0])
+        return
+    }
+    whole(mut w.what, 1)
+    for t in g.all { whole(mut w.what, t.keys.len().to_u32()); put_track(mut w, t) }
+}
+
+/// With its grid before it.
+priv fn put_on(mut w: Writer, g: Tracks) {
+    whole(mut w.what, grid_code(g.all[0].grid))
+    put_plain(mut w, g)
+}
+
+priv fn is_all(g: Tracks, x: f32) -> bool {
+    for t in g.all { if !t.is_fixed() || !t.is_always(x, 1e-6) { return false } }
+    true
+}
+
+/// 0 and then what it is if it is new, else how many before the last one.
+priv fn put_step(mut w: Writer, s: Scene, x: Step) {
+    match x {
+        .Fixed { m } => {
+            let flat = m.b == 0.0 && m.c == 0.0
+            let same = m.a == 1.0 && m.d == 1.0
+            whole(mut w.what, if flat && same { 2 } else if flat { 3 } else { 4 })
+            let grid: f32 = 0.0009765625 * 0.25
+            if !(flat && same) { for v in [m.a, m.d] { signed(mut w.much, steps(v, grid)) } }
+            if !flat { for v in [m.b, m.c] { signed(mut w.much, steps(v, grid)) } }
+            for v in [m.tx, m.ty] { signed(mut w.much, steps(v, 0.0625)) }
+        }
+        .Moving { link } => {
+            for i in 0..w.links.len() { if w.links[i] == link { whole(mut w.what, (w.links.len() - i).to_u32() + 4); return } }
+            w.links.push(link)
+            whole(mut w.what, 1)
+            let l = s.links[link]
+            let has = [!is_all(l.anchor, 0.0), !is_all(l.pos, 0.0), !is_all(l.scale, 1.0), !is_all(l.turn, 0.0), !is_all(l.skew, 0.0)]
+            let flags: u32 = 0
+            for i in 0..5u32 { if has[i] { flags |= 1 << i } }
+            whole(mut w.what, flags)
+            if has[0] { put_on(mut w, l.anchor) }
+            if has[1] { put_on(mut w, l.pos) }
+            if has[2] { put_on(mut w, l.scale) }
+            if has[3] { put_on(mut w, l.turn) }
+            if has[4] { put_on(mut w, l.skew) }
+        }
+    }
+}
+
+priv fn put_steps(mut w: Writer, s: Scene, all: Vec<Step>) {
+    for x in all { put_step(mut w, s, x) }
+    whole(mut w.what, 0)
+}
+
+priv fn put_path(mut w: Writer, s: Scene, id: u32) {
+    for i in 0..w.paths.len() { if w.paths[i] == id { whole(mut w.what, (w.paths.len() - i).to_u32()); return } }
+    w.paths.push(id)
+    whole(mut w.what, 0)
+    let p = s.paths[id]
+    whole(mut w.what, grid_code(p.pts.grid))
+    whole(mut w.what, p.pts.keys.len().to_u32())
+    // Runs of the same verb.
+    let i: u64 = 0
+    while i < p.verbs.len() {
+        let j = i
+        while j < p.verbs.len() && p.verbs[j] == p.verbs[i] { j += 1 }
+        whole(mut w.what, (j - i).to_u32() * 4 + match p.verbs[i] { .Move => 0, .Line => 1, .Cubic => 2, .Close => 3 })
+        i = j
+    }
+    whole(mut w.what, 0)
+    // Points from the one before, and then what changes about that.
+    let n = p.pts.d
+    for k in 0..n { signed(mut w.dots, steps(p.pts.v[k], p.pts.grid) - if k > 1 { steps(p.pts.v[k - 2], p.pts.grid) } else { 0 }) }
+    if p.pts.is_fixed() { return }
+    put_keys(mut w, p.pts)
+    for i in 1..p.pts.keys.len() { for k in 0..n { signed(mut w.dots, steps(p.pts.v[i * n + k], p.pts.grid) - steps(p.pts.v[(i - 1) * n + k], p.pts.grid)) } }
+}
+
+priv fn put_nodes(mut w: Writer, s: Scene, all: Vec<Node>) {
+    for x in all { put_node(mut w, s, x) }
+    whole(mut w.what, 0)
+}
+
+priv fn put_node(mut w: Writer, s: Scene, n: Node) {
+    match n {
+        .Show { at, inside } => {
+            whole(mut w.what, 1)
+            whole(mut w.what, at.len().to_u32())
+            for t in at { whole(mut w.when, if t < -1e8 { 0 } else if t > 1e8 { w.times.len().to_u32() } else { place_of(w.times, ticks(t)) }) }
+            put_nodes(mut w, s, inside)
+        }
+        .Place { steps, inside } => { whole(mut w.what, 2); put_steps(mut w, s, steps); put_nodes(mut w, s, inside) }
+        .Group { alpha, blend, whole: solid, fx, inside } => {
+            whole(mut w.what, 3)
+            whole(mut w.what, (if solid { 1 } else { 0 }) + (if blend != 0 { 2 } else { 0 }) + fx.len().to_u32() * 4)
+            if blend != 0 { whole(mut w.what, blend.to_u32()) }
+            put_plain(mut w, alpha)
+            for f in fx {
+                match f {
+                    .Blur { size } => { whole(mut w.what, 0); put_on(mut w, size) }
+                    .Shadow { alone, color, by, size, .. } => { whole(mut w.what, if alone { 1 } else { 2 }); put_on(mut w, size); put_on(mut w, by); put_plain(mut w, color) }
+                }
+            }
+            put_nodes(mut w, s, inside)
+        }
+        .Clip { steps, path, even_odd, inside } => { whole(mut w.what, if even_odd { 5 } else { 4 }); put_steps(mut w, s, steps); put_path(mut w, s, path); put_nodes(mut w, s, inside) }
+        .Matte { mode, inside } => { whole(mut w.what, 6); whole(mut w.what, mode.to_u32()); put_nodes(mut w, s, inside) }
+        .Draw { path, even_odd, blend, paint, alpha, pen } => {
+            let flags: u32 = 0
+            if even_odd { flags |= 1 }
+            if blend != 0 { flags |= 2 }
+            if !is_all(alpha, 1.0) { flags |= 4 }
+            if paint is .Ramp { radial, .. } { flags |= if radial { 24 } else { 8 } }
+            if pen is .Some(p) {
+                flags |= 32
+                if p.trim is .Some(_) { flags |= 64 }
+                if !p.dashes.all.is_empty() { flags |= 128 }
+            }
+            whole(mut w.what, 7)
+            whole(mut w.what, flags)
+            put_path(mut w, s, path)
+            if blend != 0 { whole(mut w.what, blend.to_u32()) }
+            if flags & 4 != 0 { put_plain(mut w, alpha) }
+            match paint {
+                .Solid { color } => put_plain(mut w, color)
+                .Ramp { radial, ends, focal, stops } => {
+                    let count: u32 = 0
+                    for t in stops.all { count += t.d.to_u32() }
+                    whole(mut w.what, count)
+                    put_plain(mut w, stops)
+                    put_on(mut w, ends)
+                    if radial { put_on(mut w, focal) }
+                }
+            }
+            if pen is .Some(p) {
+                whole(mut w.what, p.cap.to_u32() + p.join.to_u32() * 3)
+                whole(mut w.what, steps(p.miter, 0.0625).to_u32())
+                put_on(mut w, p.width)
+                if p.trim is .Some(t) { put_on(mut w, t.from); put_on(mut w, t.len); put_on(mut w, t.all) }
+                if flags & 128 != 0 {
+                    let count: u32 = 0
+                    for t in p.dashes.all { count += t.d.to_u32() }
+                    whole(mut w.what, count)
+                    put_on(mut w, p.dashes)
+                    put_on(mut w, p.offset)
+                }
+            }
+        }
+        .Image { image, blend, alpha } => { whole(mut w.what, 8); whole(mut w.what, image); whole(mut w.what, blend.to_u32()); put_plain(mut w, alpha) }
+    }
+}

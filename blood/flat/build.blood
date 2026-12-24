@@ -1,0 +1,154 @@
+/// Finds what is the same in all moments, and how the rest changes.
+namespace flat
+
+/// More than this is not small any more.
+priv const MOST: u64 = 6000
+
+/// What is made on the way.
+priv struct Out { links: Vec<Link>, made: Map<u64, u32>, paths: Vec<Shape>, known: Map<u64, Vec<u32>>, nodes: u64 }
+
+/// Where a run is: from there to the picture, at each moment.
+priv struct Here { maps: Vec<geom.Mat>, outer: u64, chain: u64 }
+
+pub fn compile(comp: model.Comp, move takes: Vec<Take>, last: f32) -> Scene fails { Unfit } {
+    let first = if takes.is_empty() { fail Unfit { reason: "it does not move" } } else { takes[0].at }
+    let s = Stage.new(comp, move takes)
+    let out = Out { links: [], made: Map.new(), paths: [], known: Map.new(), nodes: 0 }
+    let runs = [Run { from: 0, to: t.list.ops.len() } for t in s.takes]
+    let nodes = build(s, mut out, runs, Here { maps: Vec.filled<geom.Mat>(runs.len(), geom.IDENTITY), outer: 0, chain: 1 }, 0)?
+    let Out { links, paths, .. } = move out
+    Scene { width: comp.width, height: comp.height, fps: comp.fps, first, last, links: move links, paths: move paths, nodes: move nodes }
+}
+
+priv fn hash_path(h: u64, l: dlist.List, path: dlist.PathRef) -> u64 {
+    let h = h
+    for i in path.verbs.at..path.verbs.at + path.verbs.len { h = mixed(h, match l.path.verbs[i] { .Move => 11, .Line => 12, .Cubic => 13, .Close => 14 }) }
+    h
+}
+
+priv fn code_of(b: dlist.Blend) -> u8 {
+    let all = [dlist.Blend.Normal, .Multiply, .Screen, .Overlay, .Darken, .Lighten, .ColorDodge, .ColorBurn, .HardLight, .SoftLight, .Difference, .Exclusion
+        .Hue, .Saturation, .Color, .Luminosity, .Add, .DstOut, .DstIn, .Xor, .Atop, .HardMix, .Unfade]
+    for i in 0..all.len() { if all[i] == b { return i.to_u8() } }
+    0
+}
+/// From here on they change what the picture has already.
+priv const CUTS: u8 = 17
+
+/// What does not change about an op, or it is another thing.
+priv fn key_of(take: Take, i: u64) -> u64 {
+    let l = take.list
+    match l.ops[i] {
+        .Fill { path, rule, paint, blend, .. } => {
+            let h = mixed(mixed(12, code_of(blend).to_u64()), if rule == .EvenOdd { 1 } else { 0 })
+            h = mixed(h, match l.paints[paint] { .Solid { .. } => 1, .Linear { stops, .. } => stops.len.to_u64() * 4 + 2, .Radial { stops, .. } => stops.len.to_u64() * 4 + 3, .Stencil { .. } => 4 })
+            hash_path(h, l, path)
+        }
+        .Image { image, blend, .. } => mixed(mixed(13, image.to_u64()), code_of(blend).to_u64())
+        .PushClip { path, rule, .. } => {
+            let .Some(n) = note_at(l, i) else { return hash_path(if rule == .EvenOdd { 8 } else { 9 }, l, path) }
+            let kind = l.nums[n.at]
+            if kind >= 0.0 { return mixed(mixed(mixed(21, n.len.to_u64()), (l.nums[n.at + 1] * 3.0 + l.nums[n.at + 2]).to_u64()), key_of(take, i + 1)) }
+            let h = mixed(20, (-kind).to_u64())
+            if kind == dlist.NOTE_LAYER || kind == dlist.NOTE_MASK { return mixed(h, l.nums[n.at + 1].to_u64()) }
+            if kind == dlist.NOTE_DRAW || kind == dlist.NOTE_GLYPH { return mixed(mixed(h, l.nums[n.at + 7].to_u64()), key_of(take, i + 1)) }
+            if kind == dlist.NOTE_TRIM { return mixed(h, key_of(take, i + 1)) }
+            h
+        }
+        .Push { .. } => match l.ops[take.ends[i]] {
+            .Pop { blend, fx, .. } => {
+                let h = mixed(15, code_of(blend).to_u64())
+                for k in fx.at..fx.at + fx.len { h = mixed(h, match l.fx[k] { .Blur { .. } => 1, .Shadow { kind, .. } => 10 + kind.to_u64_tag(), .Recolor { .. } => 2, .Warp { .. } => 3 }) }
+                h
+            }
+            .PopMatte { mode } => mixed(16, matte_code(mode).to_u64())
+            _ => 17
+        }
+        _ => 18
+    }
+}
+
+priv fn dlist.Shadow.to_u64_tag(k: dlist.Shadow) -> u64 { match k { .Under => 0, .Alone => 1, _ => 2 } }
+priv fn matte_code(m: dlist.Matte) -> u8 { match m { .Alpha => 0, .AlphaInverted => 1, .Luma => 2, .LumaInverted => 3 } }
+
+/// Takes runs apart: the things of all moments in one order, and where each of them is in each.
+priv fn split(s: Stage, runs: [Run]) -> Vec<Vec<Run>> fails { Unfit } {
+    let keys: Vec<u64> = []
+    let parts: Vec<Vec<Run>> = []
+    for i in 0..runs.len() {
+        let (at, op) = (0u64, runs[i].from)
+        while op < runs[i].to {
+            let next = s.takes[i].ends[op].to_u64() + 1
+            let key = key_of(s.takes[i], op)
+            let k = at
+            while k < keys.len() && keys[k] != key { k += 1 }
+            if k == keys.len() {
+                k = at
+                keys.insert(k, key) ?? ()
+                parts.insert(k, Vec.filled<Run>(runs.len(), NOTHING)) ?? ()
+                if keys.len() > MOST { fail Unfit { reason: "its shapes are others all the time" } }
+            }
+            parts[k][i] = Run { from: op, to: next }
+            at = k + 1
+            op = next
+        }
+    }
+    parts
+}
+
+priv fn first_of(runs: [Run]) -> u64 {
+    for i in 0..runs.len() { if !gone(runs[i]) { return i } }
+    0
+}
+
+priv fn build(s: Stage, mut out: Out, runs: [Run], here: Here, depth: u32) -> Vec<Node> fails { Unfit } {
+    if depth > 200 { fail Unfit { reason: "it is nested too deeply" } }
+    let nodes: Vec<Node> = []
+    for part in split(s, runs)? {
+        out.nodes += 1
+        if out.nodes > MOST { fail Unfit { reason: "it has too many parts" } }
+        let made = one(s, mut out, part, here, depth)?
+        if made.is_empty() { continue }
+        let at = shown(s, runs, part)
+        if at.is_empty() { for n in move made { put(mut nodes, move n) } } else { nodes.push(.Show { at, inside: move made }) }
+    }
+    nodes
+}
+
+/// When a part is there, or nothing if it is whenever the rest is.
+priv fn shown(s: Stage, runs: [Run], part: [Run]) -> Vec<f32> {
+    let at: Vec<f32> = []
+    let (on, always) = (false, true)
+    for i in 0..part.len() {
+        let now = if gone(runs[i]) { on } else { !gone(part[i]) }
+        always = always && (now || gone(runs[i]))
+        if now != on { at.push(if i == 0 { -1e9 } else { s.takes[i].at }) }
+        on = now
+    }
+    if on { at.push(1e9) }
+    if always { [] } else { at }
+}
+
+/// Adds a node, into the one before if that goes to the same place.
+priv fn put(mut all: Vec<Node>, move n: Node) {
+    match move n {
+        .Place { steps, inside } => {
+            let last = all.len()
+            if last > 0 && all[last - 1] is .Place { steps: before, .. } && steps.len() >= before.len() && steps[0..before.len()] == before {
+                let old = all.pop() ?? Node.Matte { mode: 0, inside: [] }
+                if move old is .Place { steps: a, inside: b } {
+                    if steps.len() == a.len() { for x in move inside { put(mut b, move x) } } else { put(mut b, .Place { steps: std.slice.to_vec(steps[a.len()..]), inside: move inside }) }
+                    all.push(.Place { steps: a, inside: b })
+                }
+                return
+            }
+            all.push(.Place { steps: move steps, inside: move inside })
+        }
+        .Show { at, inside } => all.push(.Show { at: move at, inside: move inside })
+        .Group { alpha, blend, whole, fx, inside } => all.push(.Group { alpha: move alpha, blend, whole, fx: move fx, inside: move inside })
+        .Clip { steps, path, even_odd, inside } => all.push(.Clip { steps: move steps, path, even_odd, inside: move inside })
+        .Matte { mode, inside } => all.push(.Matte { mode, inside: move inside })
+        .Draw { path, even_odd, blend, paint, alpha, pen } => all.push(.Draw { path, even_odd, blend, paint: move paint, alpha: move alpha, pen: move pen })
+        .Image { image, blend, alpha } => all.push(.Image { image, blend, alpha: move alpha })
+    }
+}

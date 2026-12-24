@@ -1,0 +1,14 @@
+/// Developer tool: writes animations as `flat` has them, and says what is in them. Needs a build with `dlist.PENS`.
+Package {
+    name: "flatcli"
+    entry: "flatcli.main"
+    deps: [
+        Dep { name: "geom", caps: [] }
+        Dep { name: "dlist", caps: [] }
+        Dep { name: "model", caps: [] }
+        Dep { name: "parse", caps: [] }
+        Dep { name: "eval", caps: [] }
+        Dep { name: "engine", caps: [], allow_ffi: true }
+        Dep { name: "flat", caps: [] }
+    ]
+}

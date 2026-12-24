@@ -15,6 +15,13 @@ priv fn line(mut ev: Evaluator, comp: model.Comp, d: Draw, own: geom.Mat, scene:
         let u = ev.uses[i]
         append_run(mut ev.src, ev.geo, ev.items[u.item.to_u64()].path, u.mat)
     }
+    if is_plain(ev) {
+        ev.pattern.clear()
+        for i in s.dashes.at..s.dashes.at + s.dashes.len { ev.pattern.push(num_at(comp, comp.dashes[i], t, 0.0)) }
+        let pen = geom.Pen { width, cap: cap_of(s.cap), join: join_of(s.join), miter: num_at(comp, s.miter, t, 4.0) }
+        plain_line(mut ev, comp, d, own, t, pen, num_at(comp, s.dash_offset, t, 0.0), p, blend, mut out)
+        return
+    }
     let pen = geom.Pen { width, cap: cap_of(s.cap), join: join_of(s.join), miter: num_at(comp, s.miter, t, 4.0) }
     let stretch = geom.max(geom.vec2(own.a, own.b).len(), geom.vec2(own.c, own.d).len())
     if !near_clip(ev.src, own, reach(pen) * stretch, scene.clip) { return }

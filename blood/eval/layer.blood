@@ -9,6 +9,10 @@ priv fn layer(mut ev: Evaluator, mut comp: model.Comp, index: u64, scene: Scene,
     if alpha < FAINT { return }
     let .Some(m) = placed(mut ev, comp, index, scene) else { return }
 
+    if is_plain(ev) {
+        plain_layer(mut ev, mut comp, index, alpha, m, scene, mut out)
+        return
+    }
     let blend = blend_of(l.blend)
     let c = Chain.start(out)
     if l.effects.len == 0 && l.styles.len == 0 {

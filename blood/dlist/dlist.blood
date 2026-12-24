@@ -174,6 +174,27 @@ pub const PENS: bool = false
 /// losing the paths that nobody can see.
 pub const BEYOND: u32 = 1 << 16
 
+/// For the compiler too: lists of the kind that `eval.plain` describes. Its notes are lines as above, whose first number
+/// is one of these.
+pub const PLAIN: u32 = 1 << 17
+/// The ops of a layer: its number, and the time in its composition.
+pub const NOTE_LAYER: f32 = -1.0
+/// A path of a shape: a matrix, the shape's number and then links, or -1 if they do not say all.
+pub const NOTE_DRAW: f32 = -2.0
+/// A mask as a clip: its place among the masks of the layer, and whether it hides what is inside.
+pub const NOTE_MASK: f32 = -3.0
+/// The place of a layer in its composition: a matrix and then links, if they come to the same.
+pub const NOTE_PLACE: f32 = -4.0
+/// Letters: a matrix, and which they are.
+pub const NOTE_GLYPH: f32 = -5.0
+/// What is cut to a composition's frame: width, height and a matrix.
+pub const NOTE_FRAME: f32 = -6.0
+/// A line that is trimmed: where it begins and how long it is, the length after which that repeats, and the
+/// length of the path.
+pub const NOTE_TRIM: f32 = -7.0
+/// Numbers in a link: a transform, its anchor, position, scale, rotation, skew and the axis of that.
+pub const LINK: u32 = 10
+
 /// Buffers are cleared and refilled every frame; after the first frames nothing allocates.
 pub struct List {
     pub width: u32

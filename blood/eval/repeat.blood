@@ -53,6 +53,7 @@ priv fn repeat(mut ev: Evaluator, comp: model.Comp, tr: model.Transform, r: Repe
             let k = first_draw + i
             ev.draws[k].mat = m.mul(ev.draws[k].mat)
             ev.draws[k].alpha *= alpha
+            if dlist.PENS { ev.draws[k].trail.len = model.NONE }
         }
     }
 }

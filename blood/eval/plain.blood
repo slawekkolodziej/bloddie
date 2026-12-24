@@ -1,0 +1,302 @@
+namespace eval
+
+// The display list as the compiler of blood/tiny wants it: every path in its own space, with a note of the
+// transforms it goes through, and always built the same way, whatever is faded, hidden or outside of the picture
+// right now. So the lists of two moments differ only in numbers. See `dlist.PLAIN`. The engine has none of this.
+
+@inline
+priv fn is_plain(ev: Evaluator) -> bool { dlist.PENS && ev.modules & dlist.PLAIN != 0 }
+
+/// Bounds mean nothing here, because every path is in a space of its own. Nothing may be left out for them.
+priv const WHOLE: geom.Rect = geom.Rect { x0: -FAR, y0: -FAR, x1: FAR, y1: FAR }
+
+/// Puts the ops since `from` into a clip that hides nothing, but says `about`.
+priv fn note(mut out: dlist.List, from: u64, about: [f32]) {
+    let at = out.nums.len().to_u32()
+    for x in about { out.nums.push(x) }
+    close_note(mut out, from, at)
+}
+
+priv fn close_note(mut out: dlist.List, from: u64, at: u32) {
+    let verbs = dlist.Span { at, len: out.nums.len().to_u32() - at }
+    put_before(mut out, from, .PushClip { path: dlist.PathRef { verbs, pts: dlist.Span { at: 0, len: 0 } }, rule: .NonZero, bounds: geom.NOWHERE })
+    emit(mut out, .PopClip)
+}
+
+priv fn note_mat(mut out: dlist.List, m: geom.Mat) { for x in [m.a, m.b, m.c, m.d, m.tx, m.ty] { out.nums.push(x) } }
+
+/// What a transform is made of, for whoever wants to keep it as it is: see `dlist.NOTE_LINK`.
+priv fn note_link(mut out: dlist.List, comp: model.Comp, index: u32, t: f32) {
+    let tr = comp.transforms[index]
+    let anchor = vec2_at(comp, tr.anchor, t, geom.ORIGIN)
+    let pos = position_at(comp, tr, t)
+    let s = scale_at(comp, tr.scale, t)
+    let skew = geom.clamp(num_at(comp, tr.skew, t, 0.0), -MAX_SKEW, MAX_SKEW)
+    let turn = num_at(comp, tr.rot, t, 0.0)
+    for x in [index.to_f32(), anchor.x, anchor.y, pos.x, pos.y, s.a, s.d, turn, skew, num_at(comp, tr.skew_axis, t, 0.0)] { out.nums.push(x) }
+}
+
+priv fn acts(comp: model.Comp, l: model.Layer) -> bool {
+    if l.styles.len > 0 { return true }
+    for i in 0..effect_count(l) { if module_of(kind_of(comp, comp.effects[l.effects.at.to_u64() + i])) != 0 { return true } }
+    false
+}
+
+/// [[layer]], after it has found that the layer is on.
+priv fn plain_layer(mut ev: Evaluator, mut comp: model.Comp, index: u64, alpha: f32, m: geom.Mat, outer: Scene, mut out: dlist.List) {
+    let l = comp.layers[index]
+    let scene = Scene { clip: WHOLE, ..outer }
+    let start = out.ops.len()
+    let vector = l.kind is .Shape { .. } || l.kind is .Text { .. }
+    let alpha = alpha
+    // Effects on vector layers measure in the composition's space, so there the layer's place goes into every path.
+    let own = acts(comp, l)
+    if own {
+        let c = Chain.start(out)
+        affected(mut ev, mut c, mut comp, l, if vector { m } else { geom.IDENTITY }, Scene { view: if vector { scene.view } else { geom.IDENTITY }, ..scene }, mut out)
+        if out.ops.len() == start { return }
+        let fx = c.pending(out)
+        if c.open || fx.len > 0 {
+            let _ = seal(mut out, start, c.open)
+            emit(mut out, .Pop { alpha: c.alpha, blend: .Normal, fx, bounds: WHOLE })
+        } else { alpha *= c.alpha }
+    } else {
+        plain_masked(mut ev, mut comp, l, geom.IDENTITY, Scene { view: geom.IDENTITY, ..scene }, mut out)
+    }
+    if out.ops.len() == start { return }
+    if !own || !vector {
+        let at = out.nums.len().to_u32()
+        out.nums.push(dlist.NOTE_PLACE)
+        note_mat(mut out, m)
+        let flat = scene.view == geom.IDENTITY
+        let i = index.to_u32()
+        while i != model.NONE {
+            flat = flat && !is_deep(comp.layers[i])
+            i = comp.layers[i].parent
+        }
+        i = index.to_u32()
+        let links: Vec<u32> = []
+        while flat && i != model.NONE {
+            links.push(comp.layers[i].transform)
+            i = comp.layers[i].parent
+        }
+        links.reverse()
+        for k in links { note_link(mut out, comp, k, scene.t) }
+        close_note(mut out, start, at)
+    }
+    if l.matte != .None && l.matte_layer != model.NONE {
+        let mode = matte_mode(l.matte)
+        let at = out.ops.len()
+        layer(mut ev, mut comp, l.matte_layer.to_u64(), Scene { depth: scene.depth + 1, ..scene }, mut out)
+        if out.ops.len() > at {
+            wrap(mut out, at, WHOLE)
+            emit(mut out, .PopMatte { mode })
+        } else if mode == .Alpha || mode == .Luma {
+            out.ops.truncate(start)
+            return
+        }
+    }
+    wrap(mut out, start, WHOLE)
+    emit(mut out, .Pop { alpha, blend: blend_of(l.blend), fx: NO_FX, bounds: WHOLE })
+}
+
+/// The composition's frame around the ops since `from`.
+priv fn plain_frame(mut out: dlist.List, from: u64, view: geom.Mat, width: f32, height: f32) {
+    let at = out.nums.len().to_u32()
+    for x in [dlist.NOTE_FRAME, width, height] { out.nums.push(x) }
+    note_mat(mut out, view)
+    close_note(mut out, from, at)
+}
+
+/// Whether the mask is a plain cut in every frame, so that a clip can do it.
+priv fn always_hard(comp: model.Comp, k: model.Mask, first: bool) -> bool {
+    k.expand.is_static() && k.feather.is_static() && k.opacity.is_static() && is_hard(comp, k, 0.0, first)
+}
+
+priv fn plain_masked(mut ev: Evaluator, mut comp: model.Comp, l: model.Layer, m: geom.Mat, scene: Scene, mut out: dlist.List) {
+    let start = out.ops.len()
+    content(mut ev, mut comp, l, m, scene, mut out)
+    if out.ops.len() == start { return }
+    let (hard, first) = (true, true)
+    let at = l.masks.at.to_u64()
+    let end = at + l.masks.len.to_u64()
+    for i in at..end {
+        let k = comp.masks[i]
+        if k.mode == .None { continue }
+        hard = hard && always_hard(comp, k, first)
+        first = false
+    }
+    if first { return }
+    if !hard {
+        wrap(mut out, start, WHOLE)
+        mask_layer(mut ev, comp, l, m, WHOLE, scene.t, mut out)
+        emit(mut out, .Pop { alpha: 1.0, blend: .Normal, fx: NO_FX, bounds: WHOLE })
+        return
+    }
+    for i in at..end {
+        let k = comp.masks[i]
+        if k.mode == .None { continue }
+        let from = mark(out)
+        mask_outline(mut ev, comp, k, scene.t, m, mut out)
+        put_before(mut out, start, .PushClip { path: since(out, from), rule: .NonZero, bounds: WHOLE })
+        emit(mut out, .PopClip)
+        note(mut out, start, [dlist.NOTE_MASK, (i - at).to_f32(), if cuts_away(k) { 1.0 } else { 0.0 }])
+    }
+}
+
+/// Fills or strokes what was added since `from`, and says which shape it is and where it goes.
+priv fn plain_draw(mut ev: Evaluator, comp: model.Comp, d: Draw, own: geom.Mat, t: f32, from: Mark, pen: Option<geom.Pen>, offset: f32, window: [f32], rule: dlist.FillRule, p: dlist.Paint, blend: u8, mut out: dlist.List) {
+    let start = out.ops.len()
+    let path = since(out, from)
+    if path.pts.len == 0 { return }
+    emit(mut out, .Fill { path, rule, paint: out.add_paint(p), blend: blend_of(blend), bounds: WHOLE })
+    if pen is .Some(q) { note_pen(mut out, start, q, offset, ev.pattern) }
+    if window.len() > 0 { note(mut out, start, window) }
+    let at = out.nums.len().to_u32()
+    out.nums.push(dlist.NOTE_DRAW)
+    note_mat(mut out, own)
+    out.nums.push(d.shape.to_f32())
+    if d.trail.len != model.NONE { for i in d.trail.at..d.trail.at + d.trail.len { note_link(mut out, comp, ev.trails[i], t) } } else { out.nums.push(-1.0) }
+    close_note(mut out, start, at)
+}
+
+priv fn note_pen(mut out: dlist.List, from: u64, pen: geom.Pen, offset: f32, pattern: Vec<f32>) {
+    let at = out.nums.len().to_u32()
+    let cap: f32 = match pen.cap { .Butt => 0.0, .Round => 1.0, .Square => 2.0 }
+    let join: f32 = match pen.join { .Miter => 0.0, .Round => 1.0, .Bevel => 2.0 }
+    for x in [pen.width, cap, join, pen.miter, offset] { out.nums.push(x) }
+    let total: f32 = 0.0
+    for x in pattern { total += geom.max(x, 0.0) }
+    if total > 0.0 { for x in pattern { out.nums.push(geom.max(x, 0.0)) } }
+    close_note(mut out, from, at)
+}
+
+priv fn plain_fill(mut ev: Evaluator, comp: model.Comp, d: Draw, own: geom.Mat, t: f32, rule: model.FillRule, p: dlist.Paint, blend: u8, mut out: dlist.List) {
+    let from = mark(out)
+    let at = d.uses.at.to_u64()
+    for i in at..at + d.uses.len.to_u64() {
+        let u = ev.uses[i]
+        load_item(mut ev, u.item.to_u64())
+        apply_cut(mut ev, u.item.to_u64())
+        out.path.append(ev.src, u.mat)
+    }
+    plain_draw(mut ev, comp, d, own, t, from, .None, 0.0, [], if rule == .EvenOdd { .EvenOdd } else { .NonZero }, p, blend, mut out)
+}
+
+/// A line for all paths together, or where they are trimmed one for each contour, whose dashes do the trimming.
+priv fn plain_line(mut ev: Evaluator, comp: model.Comp, d: Draw, own: geom.Mat, t: f32, pen: geom.Pen, offset: f32, p: dlist.Paint, blend: u8, mut out: dlist.List) {
+    let at = d.uses.at.to_u64()
+    let end = at + d.uses.len.to_u64()
+    let from = mark(out)
+    let any = false
+    for i in at..end {
+        let u = ev.uses[i]
+        let k = u.item.to_u64()
+        load_item(mut ev, k)
+        if ev.pattern.len() == 0 && ev.items[k].cut != model.NONE && is_even(u.mat) {
+            any = true
+            continue
+        }
+        apply_cut(mut ev, k)
+        out.path.append(ev.src, u.mat)
+    }
+    plain_draw(mut ev, comp, d, own, t, from, .Some(pen), offset, [], .NonZero, p, blend, mut out)
+    if !any { return }
+    for i in at..end {
+        let u = ev.uses[i]
+        let k = u.item.to_u64()
+        if ev.items[k].cut == model.NONE || !is_even(u.mat) { continue }
+        load_item(mut ev, k)
+        let cut = ev.cuts[ev.items[k].cut]
+        let scale = u.mat.mean_scale()
+        let base = cut.before
+        let c = geom.Cursor {}
+        while ev.src.next_contour(mut c, mut ev.work.contour) {
+            let len: f32 = 0.0
+            for s in ev.work.contour.segs { len += s.length() }
+            if !(len > 0.0) { continue }
+            let all = if cut.total > 0.0 { cut.total } else { len }
+            let (s, e) = (unit(cut.window.start), unit(cut.window.end))
+            let from = mark(out)
+            ev.next.clear()
+            ev.next.push_contour(ev.work.contour)
+            out.path.append(ev.next, u.mat)
+            let about: [f32; 5] = [dlist.NOTE_TRIM, ((geom.min(s, e) + cut.window.offset) * all - base) * scale, (e - s).abs() * all * scale, all * scale, len * scale]
+            plain_draw(mut ev, comp, d, own, t, from, .Some(pen), 0.0, about, .NonZero, p, blend, mut out)
+            if cut.total > 0.0 { base += len }
+        }
+    }
+}
+
+/// A trim that waits: strokes can do it with dashes, and then their paths stay as they are.
+@derive(Copy)
+priv struct Cut { window: Trim, before: f32, total: f32 }
+
+priv fn plan_cuts(mut ev: Evaluator, w: Trim, each: bool, first: u64) {
+    settle_cuts(mut ev, first)
+    let total: f32 = 0.0
+    if !each {
+        for i in first..ev.items.len() {
+            load_item(mut ev, i)
+            total += ev.src.length(mut ev.work) * ev.items[i].mat.mean_scale()
+        }
+    }
+    let before: f32 = 0.0
+    for i in first..ev.items.len() {
+        let scale = ev.items[i].mat.mean_scale()
+        if !(scale > 1e-6) { continue }
+        ev.items[i].cut = ev.cuts.len().to_u32()
+        ev.cuts.push(if each { Cut { window: w, before: 0.0, total: 0.0 } } else { Cut { window: w, before: before / scale, total: total / scale } })
+        load_item(mut ev, i)
+        if !each { before += ev.src.length(mut ev.work) * scale }
+    }
+}
+
+/// Trims `ev.src`, which is item `i`, if it still waits for that.
+priv fn apply_cut(mut ev: Evaluator, i: u64) {
+    if ev.items[i].cut == model.NONE { return }
+    let c = ev.cuts[ev.items[i].cut]
+    geom.trim_run(ev.src, c.window.start, c.window.end, c.window.offset, c.before, c.total, mut ev.work, mut ev.dst)
+    std.mem.swap(mut ev.src, mut ev.dst)
+}
+
+/// Trims for good what later modifiers have to see trimmed.
+priv fn settle_cuts(mut ev: Evaluator, first: u64) {
+    for i in first..ev.items.len() {
+        if ev.items[i].cut == model.NONE { continue }
+        load_item(mut ev, i)
+        apply_cut(mut ev, i)
+        std.mem.swap(mut ev.src, mut ev.dst)
+        ev.items[i].cut = model.NONE
+        store_item(mut ev, i)
+    }
+}
+
+/// A glyph with a matrix of its own, or all of a text that has none.
+priv fn plain_glyphs(mut ev: Evaluator, w: Typing, comp: model.Comp, doc: model.TextDoc, m: geom.Mat, scene: Scene, mut out: dlist.List) {
+    for pass in 0u32..2 {
+        let filling = (pass == 0) == doc.stroke_over
+        if !(if filling { doc.has_fill } else { doc.has_stroke && doc.stroke_width > 0.0 }) { continue }
+        let from = mark(out)
+        for u in w.units {
+            if u.space || u.glyph == model.NONE { continue }
+            glyph_path(mut ev, comp, comp.glyphs[u.glyph].items, scene.t, geom.Mat.translate(u.x, u.y).mul(geom.Mat.scaling(u.size * 0.01, u.size * 0.01)), 0, mut out.path)
+        }
+        plain_unit(mut ev, from, pass, m, if filling { 0.0 } else { doc.stroke_width }, solid(color_of_doc(if filling { doc.fill } else { doc.stroke }), 1.0), mut out)
+    }
+}
+
+/// Fills what was added since `from`, or strokes it if there is a `width`. `id` tells it from others in the text.
+priv fn plain_unit(mut ev: Evaluator, from: Mark, id: u32, m: geom.Mat, width: f32, p: dlist.Paint, mut out: dlist.List) {
+    let path = since(out, from)
+    if path.pts.len == 0 { return }
+    let start = out.ops.len()
+    emit(mut out, .Fill { path, rule: .NonZero, paint: out.add_paint(p), blend: .Normal, bounds: WHOLE })
+    ev.pattern.clear()
+    if width > 0.0 { note_pen(mut out, start, geom.Pen { width, cap: .Butt, join: .Miter, miter: 4.0 }, 0.0, ev.pattern) }
+    let at = out.nums.len().to_u32()
+    out.nums.push(dlist.NOTE_GLYPH)
+    note_mat(mut out, m)
+    out.nums.push(id.to_f32())
+    close_note(mut out, start, at)
+}

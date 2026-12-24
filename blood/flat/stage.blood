@@ -1,0 +1,152 @@
+/// The display lists of all moments, and what they have in common.
+namespace flat
+
+/// The picture at a moment, in frames, from an evaluator with `dlist.PLAIN`.
+pub struct Take { pub at: f32, pub list: dlist.List, priv ends: Vec<u32> }
+
+pub fn Take.new(at: f32, move list: dlist.List) -> Take {
+    let ends = Vec.filled<u32>(list.ops.len(), 0)
+    let open: Vec<u32> = []
+    for i in 0..list.ops.len() {
+        ends[i] = i.to_u32()
+        match list.ops[i] {
+            .PushClip { .. } | .Push { .. } => open.push(i.to_u32())
+            .PopClip | .Pop { .. } | .PopMatte { .. } | .PopMap { .. } => { ends[open.pop() ?? 0] = i.to_u32() }
+            _ => {}
+        }
+    }
+    Take { at, list: move list, ends: move ends }
+}
+
+@derive(Copy, Eq, Show)
+priv struct Run { from: u64, to: u64 }
+priv const NOTHING: Run = Run { from: 0, to: 0 }
+@inline priv fn gone(r: Run) -> bool { r.to == r.from }
+
+/// The numbers of a note, if the op is one.
+priv fn note_at(l: dlist.List, i: u64) -> Option<dlist.Span> {
+    if l.ops[i] is .PushClip { path, .. } && path.pts.len == 0 && path.verbs.len > 0 { .Some(path.verbs) } else { .None }
+}
+
+/// The time in a composition for that of the picture: `t * k + c`. `k` is 0 if it is not that simple.
+priv struct Clock { t: Vec<geom.Vec2>, k: f32, c: f32, hints: Vec<Hint> }
+
+/// What the numbers of a transform are while somebody uses them.
+priv struct Moves { a: Values, outer: f32, inner: f32 }
+
+priv struct Stage {
+    takes: Vec<Take>
+    size: f32
+    /// How far something may be off, in units of the picture.
+    tol: f32
+    canvas: geom.Vec2
+    images: Vec<geom.Vec2>
+    clocks: Map<u64, Clock>
+    /// The curves of the file for each clock; the first is for those that have none.
+    hints: Vec<Vec<Hint>>
+    clock_ids: Map<u64, u64>
+    moves: Map<u64, Moves>
+}
+
+@inline @overflow(wrap)
+priv fn mixed(h: u64, x: u64) -> u64 {
+    let k = (h ^ x) * 0x9E3779B97F4A7C15
+    k ^ (k >> 29)
+}
+
+pub fn Stage.new(comp: model.Comp, move takes: Vec<Take>) -> Stage {
+    let size = geom.max(comp.width, comp.height)
+    let s = Stage {
+        takes: move takes, size, tol: size / 4000.0, canvas: geom.vec2(comp.width, comp.height)
+        images: [geom.vec2(m.width, m.height) for m in comp.images], clocks: Map.new(), hints: [[]], clock_ids: Map.new(), moves: Map.new()
+    }
+    for i in 0..s.takes.len() { survey(mut s.clocks, mut s.moves, s.takes[i]) }
+    let all = hints_of(comp)
+    let keys = std.slice.to_vec(s.clocks.keys_view())
+    for key in keys {
+        let .Some(c) = s.clocks.remove(key) else { continue }
+        settle(mut c, all)
+        s.clock_ids.insert(key, s.hints.len())
+        s.hints.push(std.mem.take(mut c.hints))
+    }
+    s
+}
+
+priv struct Level { end: u64, outer: u64, chain: u64, at: f32, scale: f32 }
+
+priv fn size_of(m: geom.Mat) -> f32 { geom.max(geom.vec2(m.a, m.b).len(), geom.vec2(m.c, m.d).len()) }
+priv fn mat_at(l: dlist.List, i: u64) -> geom.Mat { geom.Mat { a: l.nums[i], b: l.nums[i + 1], c: l.nums[i + 2], d: l.nums[i + 3], tx: l.nums[i + 4], ty: l.nums[i + 5] } }
+
+/// Notes when the layers are at what time, and what their transforms do.
+priv fn survey(mut clocks: Map<u64, Clock>, mut moves: Map<u64, Moves>, take: Take) {
+    let l = take.list
+    let up: Vec<Level> = [Level { end: l.ops.len(), outer: 0, chain: 1, at: 0.0, scale: 1.0 }]
+    for i in 0..l.ops.len() {
+        while up.len() > 1 && up[up.len() - 1].end <= i { let _ = up.pop() ?? break }
+        let .Some(n) = note_at(l, i) else { continue }
+        let kind = l.nums[n.at]
+        let now = up[up.len() - 1]
+        let end = take.ends[i].to_u64()
+        if kind == dlist.NOTE_LAYER {
+            let t = l.nums[n.at + 2]
+            let c = clocks.remove(now.chain) ?? Clock { t: [], k: 0.0, c: 0.0, hints: [] }
+            if c.t.is_empty() || c.t[c.t.len() - 1].x != take.at { c.t.push(geom.vec2(take.at, t)) }
+            clocks.insert(now.chain, move c)
+            up.push(Level { end, outer: now.chain, chain: mixed(now.chain, l.nums[n.at + 1].to_u64()), at: t, scale: now.scale })
+            continue
+        }
+        let first = if kind == dlist.NOTE_DRAW { n.at + 8 } else if kind == dlist.NOTE_PLACE { n.at + 7 } else { continue }
+        let scale = now.scale
+        let k = first
+        while k + dlist.LINK <= n.at + n.len {
+            let key = mixed(now.outer, l.nums[k].to_u64())
+            let m = moves.remove(key) ?? Moves { a: Values.new(9, 0.0), outer: 0.0, inner: 0.0 }
+            let v = l.nums.view_of()[k.to_u64() + 1..k.to_u64() + dlist.LINK.to_u64()]
+            if m.a.t.is_empty() || m.a.t[m.a.t.len() - 1] != take.at { m.a.put(take.at, v) }
+            m.outer = geom.max(m.outer, scale)
+            scale *= geom.max(v[4].abs(), v[5].abs())
+            m.inner = geom.max(m.inner, scale)
+            moves.insert(key, move m)
+            k += dlist.LINK
+        }
+        if kind == dlist.NOTE_PLACE { up.push(Level { end, outer: now.outer, chain: now.chain, at: now.at, scale: now.scale * size_of(mat_at(l, n.at.to_u64() + 1)) }) }
+    }
+}
+
+/// The curves of the file, in its own time.
+priv fn hints_of(comp: model.Comp) -> Vec<Hint> {
+    let all: Vec<Hint> = []
+    let seen: Set<u64> = Set.new()
+    for i in 0..comp.keys.len() {
+        if i + 1 == comp.keys.len() || !(comp.keys[i + 1].t > comp.keys[i].t) || comp.keys[i].hold { continue }
+        let k = comp.keys[i]
+        let (from, to) = (k.t, comp.keys[i + 1].t)
+        for d in 0..std.num.max(k.ease_dims, 1) {
+            let ease = Ease.Linear
+            if k.ease_dims > 0 {
+                let at = (k.ease + d * 4).to_u64()
+                let v = [round_to(comp.nums[at + j], 1000.0) for j in 0..4u64]
+                if v[0] != v[1] || v[2] != v[3] { ease = .Curve { x1: geom.clamp(v[0], 0.0, 1.0), y1: v[1], x2: geom.clamp(v[2], 0.0, 1.0), y2: v[3] } }
+            }
+            let id = mixed(mixed(7, from.to_bits().to_u64()), to.to_bits().to_u64())
+            if ease is .Curve { x1, y1, x2, y2 } { for x in [x1, y1, x2, y2] { id = mixed(id, x.to_bits().to_u64()) } }
+            if seen.insert(id) { all.push(Hint { from, to, ease }) }
+        }
+    }
+    all.sort_by { a, b => if a.from < b.from { .Less } else if a.from > b.from { .Greater } else { .Equal } }
+    all
+}
+
+priv fn round_to(x: f32, k: f32) -> f32 { (x * k).round() / k }
+
+priv fn settle(mut c: Clock, all: Vec<Hint>) {
+    if c.t.len() < 2 { return }
+    let (a, b) = (c.t[0], c.t[c.t.len() - 1])
+    let k = (b.y - a.y) / (b.x - a.x)
+    if !(k > 0.001) { return }
+    for p in c.t { if (a.y + (p.x - a.x) * k - p.y).abs() > 0.02 { return } }
+    if (k - 1.0).abs() < 0.0001 { k = 1.0 }
+    c.k = k
+    c.c = a.y - a.x * k
+    for h in all { c.hints.push(Hint { from: (h.from - c.c) / k, to: (h.to - c.c) / k, ease: h.ease }) }
+}
