@@ -216,39 +216,63 @@ pub fn Json.raw(j: Json, v: Val) -> [u8] {
 @inline(never)
 pub fn Json.word(j: Json, v: Val) -> u64 { key(j.raw(v)) }
 
-/// The unescaped string, "" for anything else. Broken UTF-8 and lone surrogates become U+FFFD.
+/// The unescaped string, "" for anything else. Lone surrogates become U+FFFD.
 @inline(never) @overflow(wrap)
 pub fn Json.text(j: Json, v: Val) -> str {
     let raw = j.raw(v)
-    let i = find(raw, '\\')
-    if i == raw.len() { return to_text(raw) }
-    let out: Vec<u8> = Vec.with_capacity(raw.len())
-    out.push_bytes(raw[0..i])
-    while i < raw.len() {
-        let c = raw[i]
-        i += 1
-        if c != '\\' || i == raw.len() {
-            out.push(c)
-            continue
-        }
-        let e = raw[i]
-        i += 1
+    let out: Vec<u8> = []
+    loop {
+        let plain = find(raw, '\\')
+        out.push_bytes(raw[0..plain])
+        if plain + 1 >= raw.len() { return to_text(out) }
+        let e = raw[plain + 1]
+        raw = raw[plain + 2..]
+        let code = match e { 'n' => 10, 'r' => 13, 't' => 9, 'b' => 8, 'f' => 12, _ => e.to_u32() }
         if e == 'u' {
-            let code = hex4(raw, i)
-            i += 4
-            if code >> 10 == 0x36 && i + 6 <= raw.len() && raw[i] == '\\' && raw[i + 1] == 'u' {
-                let low = hex4(raw, i + 2)
-                if low >> 10 == 0x37 {
-                    code = 0x10000 + ((code & 0x3FF) << 10) + (low & 0x3FF)
-                    i += 6
-                }
+            code = hex4(raw)
+            raw = raw[std.num.min<u64>(4, raw.len())..]
+            if code >> 10 == 0x36 && raw.len() >= 6 && raw[0] == '\\' && raw[1] == 'u' && hex4(raw[2..]) >> 10 == 0x37 {
+                code = 0x10000 + ((code & 0x3FF) << 10) + (hex4(raw[2..]) & 0x3FF)
+                raw = raw[6..]
             }
-            push_code(mut out, code)
-        } else if e == 'n' { out.push('\n') } else if e == 'r' { out.push('\r') } else if e == 't' { out.push('\t') } else if e == 'b' {
-            out.push(8)
-        } else if e == 'f' { out.push(12) } else { out.push(e) }
+        }
+        push_code(mut out, code)
     }
-    to_text(out)
+}
+
+/// The first four hex digits, or U+FFFD.
+@inline(never) @overflow(wrap)
+priv fn hex4(raw: [u8]) -> u32 {
+    if raw.len() < 4 { return 0xFFFD }
+    let v: u32 = 0
+    for i in 0..4u64 {
+        let d = hex_digit(raw[i])
+        if d > 15 { return 0xFFFD }
+        v = v << 4 | d
+    }
+    v
+}
+
+/// The value of a hex digit, or more than 15.
+@inline(never) @overflow(wrap)
+priv fn hex_digit(c: u8) -> u32 {
+    let letter = (c | 0x20) - 'a'
+    if c - '0' <= 9 { (c - '0').to_u32() } else if letter < 6 { letter.to_u32() + 10 } else { 16 }
+}
+
+/// Appends a code point as UTF-8.
+@inline(never) @overflow(wrap)
+priv fn push_code(mut out: Vec<u8>, code: u32) {
+    let c = if code >> 11 == 0x1B { 0xFFFD } else { code }
+    // Bytes after the first, six bits each.
+    let more: u32 = if c < 0x80 { 0 } else if c < 0x800 { 1 } else if c < 0x10000 { 2 } else { 3 }
+    let mark: u32 = match more { 0 => 0, 1 => 0xC0, 2 => 0xE0, _ => 0xF0 }
+    loop {
+        out.push((mark | c >> more * 6 & if mark == 0x80 { 63 } else { 0x7F }).to_u8())
+        if more == 0 { return }
+        more -= 1
+        mark = 0x80
+    }
 }
 
 /// Where `c` is first, or the length.
@@ -269,35 +293,4 @@ priv fn to_text(s: [u8]) -> str {
             std.text.from_utf8_slice(ascii) ?? ""
         }
     }
-}
-
-/// Four hex digits, or U+FFFD.
-@inline(never) @overflow(wrap)
-priv fn hex4(raw: [u8], at: u64) -> u32 {
-    if at + 4 > raw.len() { return 0xFFFD }
-    let v: u32 = 0
-    for i in 0..4u64 {
-        let c = raw[at + i]
-        let lower = c | 0x20
-        let d: u8 = if c - '0' <= 9 { c - '0' } else if lower - 'a' < 6 { lower - 'a' + 10 } else { return 0xFFFD }
-        v = v << 4 | d.to_u32()
-    }
-    v
-}
-
-@inline(never) @overflow(wrap)
-priv fn push_code(mut out: Vec<u8>, code: u32) {
-    let c = if code >> 11 == 0x1B { 0xFFFD } else { code }
-    if c < 0x80 {
-        out.push(c.to_u8())
-        return
-    }
-    if c < 0x800 { out.push((0xC0 | c >> 6).to_u8()) } else {
-        if c < 0x10000 { out.push((0xE0 | c >> 12).to_u8()) } else {
-            out.push((0xF0 | c >> 18).to_u8())
-            out.push((0x80 | c >> 12 & 63).to_u8())
-        }
-        out.push((0x80 | c >> 6 & 63).to_u8())
-    }
-    out.push((0x80 | c & 63).to_u8())
 }

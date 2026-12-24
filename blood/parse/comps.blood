@@ -86,7 +86,7 @@ priv fn check_graph(mut l: Loader) {
                     continue
                 }
                 if sub.state == 1 || sub.height + 1 >= MAX_NESTING || sub.layers + v.layers > MAX_EXPANDED {
-                    warn(mut l, if sub.state == 1 { "circular precomp" } else { "precomps nest too deeply" })
+                    warn(mut l, if sub.state == 1 { WARN_CIRCULAR_PRECOMP } else { WARN_DEEP_PRECOMP })
                     l.c.layers[at].kind = .Null
                 } else {
                     v.height = std.num.max<u32>(v.height, sub.height + 1)

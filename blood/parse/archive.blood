@@ -7,67 +7,61 @@ pub enum AssetKind { Image, Font }
 /// A file from the archive that the composition refers to. `index` is in `Comp.images` or `Comp.fonts`.
 pub struct Asset { pub kind: AssetKind, pub index: u32, pub path: str, pub data: Vec<u8> }
 
-/// The animations of an archive: ids, and the entry each one lives in.
-priv struct Contents { ids: Vec<str>, files: Vec<Entry>, initial: str }
-
 /// `id` picks an animation; "" or an unknown one gives the archive's initial or first animation.
 priv fn load_archive(src: [u8], id: str) -> Loaded fails { Error } {
     let entries = list_entries(src)?
-    let found = contents(src, entries)
-    if found.files.len() == 0 { fail .NotLottie }
+    let files = animation_files(src, entries)
+    if files.len() == 0 { fail .NotLottie }
+    let ids = [to_text(stem(path_of(src, e))) for e in files]
+    let initial = initial_id(src, entries)
     let active: u64 = 0
-    for i in 0..found.ids.len() { if found.ids[i] == found.initial { active = i } }
-    for i in 0..found.ids.len() { if found.ids[i] == id { active = i } }
-    let json = unpack(src, found.files[active], MAX_JSON)?
+    for i in 0..ids.len() { if ids[i] == initial { active = i } }
+    for i in 0..ids.len() { if ids[i] == id { active = i } }
+    let json = unpack(src, files[active], MAX_JSON)?
     let r = load_json(json)?
     r.assets = assets(src, entries, r.comp)
-    let Contents { ids, .. } = move found
     r.animations = move ids
     r.active = active.to_u32()
     r
 }
 
-priv fn contents(src: [u8], entries: Vec<Entry>) -> Contents {
-    let out = Contents { ids: [], files: [], initial: "" }
-    for e in entries {
-        if !equal(path_of(src, e), "manifest.json") { continue }
-        // An unreadable manifest leaves the list empty, and the files speak for themselves below.
-        if (try unpack(src, e, MAX_JSON)).ok() is .Some(json) { let _ = try read_manifest(src, entries, json, mut out) }
-    }
-    if out.files.len() > 0 { return out }
-    for e in entries {
-        let path = path_of(src, e)
-        if !ends(path, ".json") || equal(path, "manifest.json") { continue }
-        out.ids.push(to_text(stem(path)))
-        out.files.push(e)
+/// The JSON files in `a/` (version 2) or `animations/` (version 1). Other folders hold themes and
+/// state machines, unless this is a plain zip without either; then every JSON file counts.
+priv fn animation_files(src: [u8], entries: Vec<Entry>) -> Vec<Entry> {
+    let out: Vec<Entry> = []
+    for strict in [true, false] {
+        for e in entries {
+            let path = path_of(src, e)
+            if !ends(path, ".json") || equal(path, "manifest.json") { continue }
+            if strict && !starts(path, "a/") && !starts(path, "animations/") { continue }
+            out.push(e)
+        }
+        if out.len() > 0 { break }
     }
     out
 }
 
-/// The listed animations that exist, in the manifest's order. Version 1 names the first one to play
-/// `activeAnimationId`, version 2 `initial.animation`.
-priv fn read_manifest(src: [u8], entries: Vec<Entry>, json: [u8], mut out: Contents) fails { Error } {
+/// The animation to start with: version 2 names it in `initial.animation`, version 1 in
+/// `activeAnimationId`, and without either it is the first one listed.
+priv fn initial_id(src: [u8], entries: Vec<Entry>) -> str {
+    for e in entries {
+        if equal(path_of(src, e), "manifest.json") { return try { read_manifest(unpack(src, e, MAX_JSON)?)? } catch { _ => "" } }
+    }
+    ""
+}
+
+priv fn read_manifest(json: [u8]) -> str fails { Error } {
     let j = Json.new(json)?
     let root = j.open(j.root())
-    let initial = j.open(j.get(root, key("initial")))
-    let first = j.get(initial, key("animation"))
-    out.initial = j.text(if first.exists() { first } else { j.get(root, key("activeAnimationId")) })
-    let it = j.items(j.get(root, key("animations")))
-    while out.files.len() < entries.len() {
-        let v = j.next(mut it)
-        if !v.exists() { return }
-        let o = j.open(v)
-        let id = j.text(j.get(o, K_ID))
-        j.close(o)
-        for e in entries {
-            let path = path_of(src, e)
-            if (starts(path, "a/") || starts(path, "animations/")) && ends(path, ".json") && equal(stem(path), id) {
-                out.ids.push(move id)
-                out.files.push(e)
-                break
-            }
-        }
+    let initial = j.open(j.get(root, K_INITIAL))
+    let id = j.get(initial, K_ANIMATION)
+    if !id.exists() { id = j.get(root, K_ACTIVE) }
+    if !id.exists() {
+        let it = j.items(j.get(root, K_ANIMATIONS))
+        let first = j.open(j.next(mut it))
+        id = j.get(first, K_ID)
     }
+    j.text(id)
 }
 
 @overflow(wrap)
@@ -92,7 +86,7 @@ priv fn assets(src: [u8], entries: Vec<Entry>, comp: model.Comp) -> Vec<Asset> {
     for i in 0..comp.images.len() {
         if i >= MAX_ENTRIES.to_u64() { break }
         let file = comp.names[comp.images[i].src].clone()
-        if file.starts_with("data:") { continue }
+        if starts(file, "data:") { continue }
         add_asset(src, entries, .Image, i.to_u32(), file, "", mut room, mut out)
     }
     for i in 0..comp.fonts.len() {

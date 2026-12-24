@@ -88,7 +88,7 @@ priv fn shape_kind(mut l: Loader, o: Obj) -> Option<model.ShapeKind> {
         let angle = field_or(mut l, o, 'a', 0.0)
         return .Some(.Twist { angle, center: field(mut l, o, 'c', POINT) })
     }
-    if ty != TY_TRANSFORM && ty != TY_NONE { warn(mut l, "unknown shape type") }
+    if ty != TY_TRANSFORM && ty != TY_NONE { warn(mut l, WARN_UNKNOWN_SHAPE) }
     .None
 }
 

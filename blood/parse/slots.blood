@@ -111,6 +111,6 @@ priv fn slot_value(mut l: Loader, sid: Val, mut slot: u32) -> Val {
     let v = l.slots[slot]
     l.slot_bytes += l.j.weight(v)
     if l.slot_bytes <= MAX_SLOT_BYTES { return v }
-    warn(mut l, "too many uses of large slots")
+    warn(mut l, WARN_LARGE_SLOTS)
     MISSING
 }

@@ -41,8 +41,9 @@ priv const MAX_FRAME: f32 = 1e6
 priv fn load_json(src: [u8]) -> Loaded fails { Error } {
     let l = map_json(src, [])?
     let slots = new_slots(src, l)
-    let Loader { c, warnings, .. } = move l
-    Loaded { comp: move c, warnings: move warnings, assets: [], animations: [], active: 0, slots: move slots }
+    let warned = warnings(l)
+    let Loader { c, .. } = move l
+    Loaded { comp: move c, warnings: move warned, assets: [], animations: [], active: 0, slots: move slots }
 }
 
 /// Reads a whole file. `ids` names the slots that `K_GIVEN` overrides, in order.
