@@ -31,15 +31,18 @@ budget per canvas, and skipping frames that evaluate to the same display list.
 | `geom` | vectors, paths | flattened, stroked, trimmed, offset, merged paths |
 | `model` | | the immutable composition: flat pools, `u32` indices |
 | `parse` | Lottie JSON, dotLottie | `model.Comp` |
+| `binary` | a compiled animation, `.blo` | `model.Comp` |
 | `expr` | After Effects expressions + frame | the values of their properties; see [expressions.md](expressions.md) |
 | `eval` | `Comp` + frame + view matrix | `dlist.List` |
 | `dlist` | | the display list contract |
 | `raster` | `dlist.List` | straight RGBA8, plus the damaged rectangle |
 | `playback` | clock ticks, commands | current frame, events |
 | `engine` | the C ABI in [abi.md](abi.md) | calls into all of the above; the only package with FFI |
+| `compile` | `model.Comp` | a compiled animation; build time only |
+| `precompile` | Lottie | a compiled animation, as wasm for Node; build time only |
 | `cli` | a file and a frame | PNG, timings; developer tool, never shipped |
 
-Dependencies only point down: `geom <- dlist <- raster`, `model <- {parse, expr}`, `{geom, dlist, model, expr} <- eval`,
+Dependencies only point down: `geom <- dlist <- raster`, `model <- {parse, expr}`, `parse <- binary <- compile <- precompile`, `{geom, dlist, model, expr} <- eval`,
 everything `<- engine`.
 
 ## Rules that keep it fast
@@ -70,6 +73,9 @@ parallel and shows the first frame when they are there.
   module. Under about 2 KB it is not worth the request.
 - **Constants stay in the core**, whoever reads them. A line that starts with `>` moves a long text into the
   module above it, if nothing else reads that text.
+- **The parser is a module, but `engine.wasm` has it built in**, since a page with Lottie files needs it at once.
+  `lean.wasm` is the core without it, for pages that only have compiled animations
+  ([decision 0002](decisions/0002-precompile.md)).
 - **Gates, not lazy loading.** The core checks a mask before it calls into a module. Loading at the first
   call would have to be synchronous, which stalls every animation on the page, and a failed download would
   leave a call half done.
