@@ -2,7 +2,7 @@
 namespace still
 
 /// `x` with at most `digits` decimals.
-priv fn put_num(mut s: str, x: f32, digits: u32) {
+pub fn put_num(mut s: str, x: f32, digits: u32) {
     let scale: i64 = 1
     for _ in 0..digits { scale *= 10 }
     let n = if x.is_finite() && x.abs() < 1e12 { (x.to_f64() * scale.to_f64()).round().to_i64() } else { 0 }
@@ -24,7 +24,7 @@ priv fn put_num(mut s: str, x: f32, digits: u32) {
 priv const FINE: u32 = 6
 
 /// Numbers with only the separators that they need.
-priv fn put_nums(mut s: str, all: [f32], digits: u32) {
+pub fn put_nums(mut s: str, all: [f32], digits: u32) {
     for i in 0..all.len() {
         let one = ""
         put_num(mut one, all[i], digits)
@@ -33,7 +33,7 @@ priv fn put_nums(mut s: str, all: [f32], digits: u32) {
     }
 }
 
-priv fn put_mat(mut s: str, m: geom.Mat) {
+pub fn put_mat(mut s: str, m: geom.Mat) {
     s.push("matrix(")
     put_nums(mut s, [m.a, m.b, m.c, m.d, m.tx, m.ty], FINE)
     s.push(")")

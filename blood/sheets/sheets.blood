@@ -1,0 +1,285 @@
+/// Finds what moves as one piece.
+namespace sheets
+
+pub struct Unfit { pub reason: str }
+
+/// The picture at a moment, in frames.
+pub struct Shot { pub at: f32, pub list: dlist.List }
+
+/// Something that keeps its look. All vectors have an entry for each shot.
+priv struct Sheet {
+    /// The shot its coordinates are those of.
+    shot: u64
+    parts: Vec<Part>
+    /// From where it is in that shot to where it is in others.
+    moves: Vec<geom.Mat>
+    /// 0 where it is not there.
+    fade: Vec<f32>
+    /// What it covers in that shot.
+    bounds: geom.Rect
+}
+
+/// Ops of a shot, and how they get to where they belong.
+@derive(Copy)
+priv struct Part { shot: u64, run: Run, place: geom.Mat, gain: f32 }
+
+priv enum Node {
+    One { sheet: Sheet }
+    /// Several with an opacity of their own, or cut to an upright rectangle.
+    Many { clip: Option<geom.Rect>, fade: Vec<f32>, inside: Vec<Node> }
+}
+
+/// More elements than this cost more than an engine.
+priv const MOST: u64 = 80
+
+priv fn present(runs: Vec<Run>) -> u64 {
+    for i in 0..runs.len() { if runs[i].to > runs[i].from { return i } }
+    0
+}
+
+/// What is in `runs`, one of each shot, as elements.
+priv fn nodes(shots: Vec<Shot>, runs: Vec<Run>, depth: u32) -> Vec<Node> fails { Unfit } {
+    let inner: Vec<Run> = [r for r in runs]
+    let fade = peel(shots, mut inner)
+    let grouped = false
+    for i in 0..shots.len() { if inner[i].to > inner[i].from && fade[i] != 1.0 { grouped = true } }
+    let first = present(inner)
+    if inner[first].to == inner[first].from { return [] }
+    match (move try piece(shots, inner, fade)) {
+        .Ok(sheet) => return [.One { sheet }]
+        .Err(Unfit { reason }) => if !reason.is_empty() { fail Unfit { reason } }
+    }
+    if depth > 24 { fail Unfit { reason: "it is nested too deeply" } }
+
+    // A clip that stays where it is while things move behind it.
+    let l = shots[first].list
+    if l.ops[inner[first].from] is .PushClip { path, .. } && clip_kind(l, path) == .Real && end_of(l, inner[first].from) == inner[first].to - 1 {
+        let .Some(clip) = upright(l, path) else { fail Unfit { reason: "something moves behind a mask" } }
+        let within: Vec<Run> = []
+        for i in 0..shots.len() {
+            let r = inner[i]
+            if r.to == r.from { within.push(NOTHING); continue }
+            let l = shots[i].list
+            let .PushClip { path, .. } = l.ops[r.from] else { fail Unfit { reason: "something moves behind a mask" } }
+            let .Some(c) = upright(l, path) else { fail Unfit { reason: "something moves behind a mask" } }
+            if !same_box(c, clip) || end_of(l, r.from) != r.to - 1 { fail Unfit { reason: "something moves behind a mask that moves" } }
+            within.push(Run { from: r.from + 1, to: r.to - 1 })
+        }
+        return [.Many { clip: .Some(clip), fade, inside: nodes(shots, within, depth + 1)? }]
+    }
+
+    for i in 0..shots.len() { if is_cut(shots[i].list, inner[i]) { fail Unfit { reason: "something moves behind a matte" } } }
+    let (keys, parts) = split(shots, inner)?
+    if keys.len() == 1 { fail Unfit { reason: why(shots, parts[0]) } }
+    let inside: Vec<Node> = []
+    for p in parts { for n in move nodes(shots, p, depth + 1)? { put(mut inside, move n) } }
+    if inside.len() > MOST { fail Unfit { reason: "it takes too many elements" } }
+    if grouped { [.Many { clip: .None, fade, inside }] } else { inside }
+}
+
+priv fn same_box(a: geom.Rect, b: geom.Rect) -> bool {
+    (a.x0 - b.x0).abs() < OFF && (a.y0 - b.y0).abs() < OFF && (a.x1 - b.x1).abs() < OFF && (a.y1 - b.y1).abs() < OFF
+}
+
+/// What a single thing does that no element can.
+priv fn why(shots: Vec<Shot>, runs: Vec<Run>) -> str {
+    let first = present(runs)
+    let l = shots[first].list
+    match l.ops[runs[first].from] {
+        .Fill { path, .. } => {
+            let a = sign(l, runs[first])
+            for i in 0..shots.len() {
+                let r = runs[i]
+                if r.to == r.from { continue }
+                let b = sign(shots[i].list, r)
+                if a.pts.len() == b.pts.len() && fit(a.pts, b.pts) is .Some(_) { continue }
+                return "a shape changes"
+            }
+            "a color or a width changes"
+        }
+        .Push { .. } => {
+            if l.ops[runs[first].to - 1] is .Pop { blend, .. } && blend != .Normal { "it has a blend mode" } else { "a matte or an effect changes" }
+        }
+        .PushClip { path, .. } => if clip_kind(l, path) == .Pen { "a line changes" } else { "something moves behind a mask" }
+        _ => "an image changes"
+    }
+}
+
+/// `runs` as one sheet. Fails without a reason if it is not one thing.
+priv fn piece(shots: Vec<Shot>, runs: Vec<Run>, groups: Vec<f32>) -> Sheet fails { Unfit } {
+    let (shot, most) = (0u64, -1.0f32)
+    let hash: u64 = 0
+    for i in 0..shots.len() {
+        if runs[i].to == runs[i].from { continue }
+        let s = sign(shots[i].list, runs[i])
+        if !s.problem.is_empty() { fail Unfit { reason: s.problem.clone() } }
+        if s.blends { fail Unfit { reason: "it has a blend mode" } }
+        if hash == 0 { hash = s.hash } else if hash != s.hash { fail Unfit { reason: "" } }
+        let size = spread_of(s)
+        // A bit larger is not worth being another one.
+        if size > most * 1.001 + 0.5 { shot = i; most = size }
+    }
+    piece_from(shots, runs, groups, shot)?
+}
+
+priv fn piece_from(shots: Vec<Shot>, runs: Vec<Run>, groups: Vec<f32>, shot: u64) -> Sheet fails { Unfit } {
+    let a = sign(shots[shot].list, runs[shot])
+    let (moves, fade): (Vec<geom.Mat>, Vec<f32>) = ([], [])
+    let gain: f32 = 0.0
+    for i in 0..shots.len() {
+        if runs[i].to == runs[i].from {
+            moves.push(geom.IDENTITY)
+            fade.push(0.0)
+            continue
+        }
+        let .Some((m, g)) = moved(a, sign(shots[i].list, runs[i])) else { fail Unfit { reason: "" } }
+        moves.push(m)
+        fade.push(g * groups[i])
+        gain = geom.max(gain, g)
+    }
+    // Elements cannot be more than there, so what is written is the brightest it gets.
+    for f in mut fade { f /= gain }
+    Sheet { shot, parts: [Part { shot, run: runs[shot], place: geom.IDENTITY, gain }], moves, fade, bounds: covered(shots[shot].list, runs[shot]) }
+}
+
+/// The bounds of what the ops draw, also where that is outside of the picture.
+priv fn covered(l: dlist.List, run: Run) -> geom.Rect {
+    let r = geom.NOWHERE
+    let pen: f32 = 0.0
+    for i in run.from..run.to {
+        match l.ops[i] {
+            .Fill { path, .. } => {
+                let b = geom.NOWHERE
+                for k in path.pts.at..path.pts.at + path.pts.len { b = b.include(l.path.pts[k]) }
+                if !(b.x0 > b.x1) { r = r.union(b.inflate(pen)) }
+            }
+            .Image { bounds, .. } => r = r.union(bounds)
+            .PushClip { path, .. } => {
+                if clip_kind(l, path) == .Pen {
+                    let at = path.verbs.at
+                    pen = l.nums[at] * 0.5 * geom.max(1.4143, if l.nums[at + 2] == 0.0 { geom.min(l.nums[at + 3], 4.0) } else { 1.0 })
+                }
+            }
+            .PopClip => pen = 0.0
+            .Pop { fx, .. } => for k in fx.at..fx.at + fx.len { if l.fx[k] is .Blur { sigma_x, sigma_y, .. } { r = r.inflate(geom.max(sigma_x, sigma_y) * 3.0) } }
+            _ => {}
+        }
+    }
+    r.inflate(2.0)
+}
+
+@derive(Copy)
+priv struct Item { key: u64, run: Run }
+
+/// The things in a run, each with something to know it by in other shots.
+priv fn items(l: dlist.List, run: Run) -> Vec<Item> {
+    let out: Vec<Item> = []
+    let i = run.from
+    while i < run.to {
+        let to = end_of(l, i) + 1
+        match l.ops[i] {
+            .PushClip { path, .. } => match clip_kind(l, path) {
+                .Layer => out.push(Item { key: l.nums[path.verbs.at + 1].to_u64() + 1, run: Run { from: i, to } })
+                .Open => {
+                    for it in items(l, Run { from: i + 1, to: to - 1 }) { out.push(it) }
+                }
+                .Pen => out.push(Item { key: sign(l, Run { from: i, to }).hash | (1 << 63), run: Run { from: i, to } })
+                .Real => out.push(Item { key: 1 << 62, run: Run { from: i, to } })
+            }
+            .Push { .. } => out.push(Item { key: 1 << 61, run: Run { from: i, to } })
+            _ => out.push(Item { key: sign(l, Run { from: i, to }).hash | (1 << 63), run: Run { from: i, to } })
+        }
+        i = to
+    }
+    out
+}
+
+/// Takes runs apart. The things of all shots in one order, and where each of them is in every shot.
+priv fn split(shots: Vec<Shot>, runs: Vec<Run>) -> (Vec<u64>, Vec<Vec<Run>>) fails { Unfit } {
+    let keys: Vec<u64> = []
+    let parts: Vec<Vec<Run>> = []
+    for i in 0..shots.len() {
+        let at: u64 = 0
+        for it in items(shots[i].list, runs[i]) {
+            let k = at
+            while k < keys.len() && keys[k] != it.key { k += 1 }
+            if k == keys.len() {
+                k = at
+                // Layers are drawn from the last to the first.
+                if it.key < 1 << 61 { while k < keys.len() && keys[k] > it.key { k += 1 } }
+                keys.insert(k, it.key) ?? ()
+                parts.insert(k, Vec.filled<Run>(shots.len(), NOTHING)) ?? ()
+                if keys.len() > MOST * 4 { fail Unfit { reason: "it takes too many elements" } }
+            }
+            parts[k][i] = it.run
+            at = k + 1
+        }
+    }
+    (keys, parts)
+}
+
+/// Adds `n`, or makes it part of the one before if both do the same.
+priv fn put(mut all: Vec<Node>, move n: Node) {
+    match move n {
+        .One { sheet } => {
+            let last = all.len()
+            if last > 0 && all[last - 1] is .One { sheet: before } && are_one(before, sheet) {
+                let .One { sheet: a } = all.pop() ?? Node.Many { clip: .None, fade: [], inside: [] } else { return }
+                let place = sheet.moves[a.shot]
+                for p in sheet.parts { a.parts.push(Part { shot: p.shot, run: p.run, place: place.mul(p.place), gain: p.gain }) }
+                for q in ends(sheet.bounds) { a.bounds = a.bounds.include(place.apply(q)) }
+                all.push(.One { sheet: a })
+                return
+            }
+            all.push(.One { sheet })
+        }
+        .Many { clip, fade, inside } => all.push(.Many { clip, fade, inside })
+    }
+}
+
+priv fn ends(r: geom.Rect) -> [geom.Vec2; 4] { [geom.vec2(r.x0, r.y0), geom.vec2(r.x1, r.y0), geom.vec2(r.x1, r.y1), geom.vec2(r.x0, r.y1)] }
+
+priv fn are_one(a: Sheet, b: Sheet) -> bool {
+    // Together they fade differently than each by itself, unless they are either there or not.
+    for i in 0..a.fade.len() { if a.fade[i] != b.fade[i] || a.fade[i] != 0.0 && (a.fade[i] - 1.0).abs() > 0.002 { return false } }
+    if a.fade[a.shot] == 0.0 { return false }
+    let place = b.moves[a.shot]
+    let .Some(back) = place.invert() else { return false }
+    for i in 0..a.moves.len() {
+        if a.fade[i] == 0.0 { continue }
+        let m = b.moves[i].mul(back)
+        for r in [a.bounds, b.bounds] {
+            for p in ends(r) {
+                let d = m.apply(p).sub(a.moves[i].apply(p))
+                if !(d.x.abs() <= OFF && d.y.abs() <= OFF) { return false }
+            }
+        }
+    }
+    true
+}
+
+/// Multiplies the opacity of all in a run that is in no group.
+priv fn brighten(mut l: dlist.List, run: Run, by: f32) {
+    let depth: u32 = 0
+    for i in run.from..run.to {
+        match l.ops[i] {
+            .Fill { paint, .. } => {
+                if depth > 0 { continue }
+                l.paints[paint] = match l.paints[paint] {
+                    .Solid { color } => .Solid { color: dlist.Color { a: color.a * by, ..color } }
+                    .Linear { inv, stops, alpha } => .Linear { inv, stops, alpha: alpha * by }
+                    .Radial { inv, stops, alpha, focal } => .Radial { inv, stops, alpha: alpha * by, focal }
+                    .Stencil { image, inv, color } => .Stencil { image, inv, color }
+                }
+            }
+            .Image { image, mat, alpha, blend, bounds } => { if depth == 0 { l.ops[i] = .Image { image, mat, alpha: alpha * by, blend, bounds } } }
+            .Push { .. } => depth += 1
+            .PopMatte { .. } | .PopMap { .. } => depth -= 1
+            .Pop { alpha, blend, fx, bounds } => {
+                depth -= 1
+                if depth == 0 { l.ops[i] = .Pop { alpha: alpha * by, blend, fx, bounds } }
+            }
+            .PushClip { .. } | .PopClip => {}
+        }
+    }
+}

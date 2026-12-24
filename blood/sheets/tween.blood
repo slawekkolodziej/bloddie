@@ -1,0 +1,170 @@
+/// Keyframes for a value that is known at many moments, as few as follow it closely.
+namespace sheets
+
+/// The value at sample `at` and how to get to the next one.
+priv struct Stop { at: u64, ease: Ease }
+
+@derive(Copy, Eq, Show)
+priv enum Ease { Linear, Curve { x1: f32, y1: f32, x2: f32, y2: f32 } }
+
+/// `d` numbers for each of the `t.len()` moments. `tol` is how far each of them may be off.
+priv struct Values { t: Vec<f32>, v: Vec<f32>, d: u64, tol: Vec<f32> }
+
+@inline priv fn Values.at(a: Values, i: u64, k: u64) -> f32 { a.v[i * a.d + k] }
+
+priv fn Values.close(a: Values, i: u64, j: u64) -> bool {
+    for k in 0..a.d { if !((a.at(i, k) - a.at(j, k)).abs() <= a.tol[k]) { return false } }
+    true
+}
+
+priv fn is_still(a: Values) -> bool {
+    for i in 1..a.t.len() { if !a.close(0, i) { return false } }
+    true
+}
+
+/// Whether the value jumps after sample `i`. Every other sample is right before a whole frame, and what moves
+/// steadily does not get far from there.
+priv fn Values.jumps(a: Values, i: u64) -> bool {
+    if i == 0 || i + 1 >= a.t.len() || a.close(i, i + 1) { return false }
+    let (near, before) = (a.t[i + 1] - a.t[i], a.t[i] - a.t[i - 1])
+    if near > before * 0.2 { return false }
+    for k in 0..a.d {
+        let usual = (a.at(i, k) - a.at(i - 1, k)).abs() * near / before
+        if (a.at(i + 1, k) - a.at(i, k)).abs() > usual * 4.0 + a.tol[k] { return true }
+    }
+    false
+}
+
+priv fn tween(a: Values) -> Vec<Stop> {
+    let n = a.t.len()
+    let out: Vec<Stop> = []
+    let i: u64 = 0
+    while i + 1 < n {
+        if a.jumps(i) {
+            out.push(Stop { at: i, ease: .Linear })
+            i += 1
+            continue
+        }
+        let last = i + 1
+        while last + 1 < n && !a.jumps(last) { last += 1 }
+        // The longest way one curve can go: ever farther, until that has failed a few times, and then back.
+        let (good, best) = (i + 1, Ease.Linear)
+        let bad = last + 1
+        let (step, misses) = (2u64, 0u32)
+        while good < last && misses < 3 {
+            let j = std.num.min(i + step, last)
+            if a.curve(i, j) is .Some(e) { good = j; best = e; bad = last + 1; misses = 0 } else { if misses == 0 { bad = j }; misses += 1 }
+            if j == last { break }
+            step = step * 3 / 2 + 1
+        }
+        while bad - good > 1 && good < last {
+            let j = (good + bad) / 2
+            if a.curve(i, j) is .Some(e) { good = j; best = e } else { bad = j }
+        }
+        out.push(Stop { at: i, ease: best })
+        i = good
+    }
+    out.push(Stop { at: n - 1, ease: .Linear })
+    out
+}
+
+/// A curve from sample `i` to sample `j` that meets all between.
+priv fn Values.curve(a: Values, i: u64, j: u64) -> Option<Ease> {
+    if meets(a, i, j, .Linear) { return .Some(.Linear) }
+    // How far along each sample is, by all numbers together.
+    let whole: f32 = 0.0
+    for k in 0..a.d {
+        let way = (a.at(j, k) - a.at(i, k)) / a.tol[k]
+        whole += way * way
+    }
+    if whole < 1.0 { return .None }
+    let part: Vec<geom.Vec2> = []
+    let every = (j - i) / 24 + 1
+    let s = i + 1
+    while s < j {
+        let p: f32 = 0.0
+        for k in 0..a.d { p += (a.at(j, k) - a.at(i, k)) * (a.at(s, k) - a.at(i, k)) / (a.tol[k] * a.tol[k]) }
+        part.push(geom.vec2((a.t[s] - a.t[i]) / (a.t[j] - a.t[i]), p / whole))
+        s += every
+    }
+    let (best, least) = (geom.vec2(0.5, 0.5), 1e30f32)
+    for x in 0..11u64 { for y in 0..11u64 { try_curve(part, geom.vec2(x.to_f32() * 0.1, y.to_f32() * 0.1), mut best, mut least) } }
+    for step in [0.05f32, 0.02, 0.01] {
+        let c = best
+        for dx in [-1.0f32, 0.0, 1.0] { for dy in [-1.0f32, 0.0, 1.0] {
+            try_curve(part, geom.vec2(geom.clamp(c.x + dx * step, 0.0, 1.0), geom.clamp(c.y + dy * step, 0.0, 1.0)), mut best, mut least)
+        } }
+    }
+    let x = geom.vec2((best.x * 100.0).round() / 100.0, (best.y * 100.0).round() / 100.0)
+    let (y1, y2, _) = heights(part, x)
+    let e: Ease = .Curve { x1: x.x, y1: (y1 * 1000.0).round() / 1000.0, x2: x.y, y2: (y2 * 1000.0).round() / 1000.0 }
+    if meets(a, i, j, e) { .Some(e) } else { .None }
+}
+
+priv fn try_curve(part: Vec<geom.Vec2>, x: geom.Vec2, mut best: geom.Vec2, mut least: f32) {
+    let (_, _, off) = heights(part, x)
+    if off < least { least = off; best = x }
+}
+
+/// The best heights of the control points when they are at `x`, and how far off that is.
+priv fn heights(part: Vec<geom.Vec2>, x: geom.Vec2) -> (f32, f32, f32) {
+    let (aa, ab, bb, ac, bc, cc) = (0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
+    for p in part {
+        let s = along(x.x, x.y, p.x)
+        let r = 1.0 - s
+        let (a, b, c) = (3.0 * r * r * s, 3.0 * r * s * s, p.y - s * s * s)
+        aa += a * a
+        ab += a * b
+        bb += b * b
+        ac += a * c
+        bc += b * c
+        cc += c * c
+    }
+    // Where the samples do not say enough, it stays near a straight line.
+    let little: f32 = 1e-5
+    aa += little
+    bb += little
+    ac += little * x.x
+    bc += little * x.y
+    cc += little * (x.x * x.x + x.y * x.y)
+    let det = aa * bb - ab * ab
+    let (y1, y2) = ((ac * bb - bc * ab) / det, (bc * aa - ac * ab) / det)
+    (y1, y2, cc - y1 * ac - y2 * bc)
+}
+
+/// The parameter at which a curve with these control points has gone `x` of the way in time.
+priv fn along(x1: f32, x2: f32, x: f32) -> f32 {
+    let (lo, hi, s) = (0.0f32, 1.0f32, x)
+    for _ in 0..14 {
+        let r = 1.0 - s
+        let now = 3.0 * r * r * s * x1 + 3.0 * r * s * s * x2 + s * s * s
+        if (now - x).abs() < 1e-5 { break }
+        if now < x { lo = s } else { hi = s }
+        let slope = 3.0 * r * r * x1 + 6.0 * r * s * (x2 - x1) + 3.0 * s * s * (1.0 - x2)
+        let next = s - (now - x) / slope
+        s = if slope > 1e-4 && next > lo && next < hi { next } else { (lo + hi) * 0.5 }
+    }
+    s
+}
+
+priv fn eased(e: Ease, x: f32) -> f32 {
+    match e {
+        .Linear => x
+        .Curve { x1, y1, x2, y2 } => {
+            let s = along(x1, x2, x)
+            let r = 1.0 - s
+            3.0 * r * r * s * y1 + 3.0 * r * s * s * y2 + s * s * s
+        }
+    }
+}
+
+priv fn meets(a: Values, i: u64, j: u64, e: Ease) -> bool {
+    for s in i + 1..j {
+        let x = eased(e, (a.t[s] - a.t[i]) / (a.t[j] - a.t[i]))
+        for k in 0..a.d {
+            let v = a.at(i, k) + (a.at(j, k) - a.at(i, k)) * x
+            if !((v - a.at(s, k)).abs() <= a.tol[k]) { return false }
+        }
+    }
+    true
+}

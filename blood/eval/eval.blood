@@ -145,6 +145,16 @@ priv fn clip_ops(mut out: dlist.List, from: u64, quad: [geom.Vec2; 4], bounds: g
     emit(mut out, .PopClip)
 }
 
+/// Says which layer the ops since `from` are; see `dlist.PENS`.
+priv fn name_ops(mut out: dlist.List, from: u64, index: u64) {
+    let at = out.nums.len().to_u32()
+    out.nums.push(-1.0)
+    out.nums.push(index.to_f32())
+    let none = dlist.Span { at: 0, len: 0 }
+    put_before(mut out, from, .PushClip { path: dlist.PathRef { verbs: dlist.Span { at, len: 2 }, pts: none }, rule: .NonZero, bounds: geom.NOWHERE })
+    emit(mut out, .PopClip)
+}
+
 /// Draws layer list `index` bottom to top.
 priv fn layers(mut ev: Evaluator, mut comp: model.Comp, index: u32, width: f32, height: f32, outer: Scene, mut out: dlist.List) {
     let list = comp.comps[index].layers
@@ -158,6 +168,9 @@ priv fn layers(mut ev: Evaluator, mut comp: model.Comp, index: u32, width: f32, 
     while i > at {
         i -= 1
         let l = comp.layers[i]
-        if !l.hidden && !l.matte_source { layer(mut ev, mut comp, i, scene, mut out) }
+        if l.hidden || l.matte_source { continue }
+        let start = out.ops.len()
+        layer(mut ev, mut comp, i, scene, mut out)
+        if dlist.PENS && out.ops.len() > start { name_ops(mut out, start, i) }
     }
 }

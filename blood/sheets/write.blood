@@ -1,0 +1,328 @@
+/// The elements and their CSS.
+///
+/// Every length is a part of the box it is in, so all of it is as large as the page makes the outermost box. What
+/// moves counts in parts of that one: WebKit rounds an element to whole pixels before it takes parts of it. What moves is a `<div>` around a still `<svg>`: Chrome moves an
+/// `<svg>`, or a part of one, by `translate`, `rotate` and `scale` on the main thread.
+namespace sheets
+
+priv struct Writer {
+    /// What all names start with, since a page can have several of these.
+    name: str
+    shots: Vec<Shot>
+    images: Vec<str>
+    css: str
+    count: u32
+    /// Names in the SVG images, which are all in one document.
+    ids: u32
+    /// Keyframes that are there already.
+    known: Map<str, u32>
+    t: Vec<f32>
+    /// Of the picture.
+    width: f32
+}
+
+pub struct Page { pub html: str, pub css: str, pub elements: u32 }
+
+/// `shots` are in order, in pairs: at a frame, and right before the next or the end. `end` is when it starts over.
+pub fn page(move shots: Vec<Shot>, end: f32, fps: f32, name: str, move images: Vec<str>) -> Page fails { Unfit } {
+    let runs: Vec<Run> = [Run { from: 0, to: s.list.ops.len() } for s in shots]
+    let all = nodes(shots, runs, 0)?
+    let (w, h) = (shots[0].list.width.to_f32(), shots[0].list.height.to_f32())
+    let (first, last) = (shots[0].at, end)
+    let t: Vec<f32> = [(s.at - first) / (last - first) for s in shots]
+    t[t.len() - 1] = 1.0
+    let s = Writer { name: name.clone(), shots, images, css: "", count: 0, ids: 0, known: Map.new(), t, width: w }
+    let html = ""
+    write(mut s, move all, geom.Rect { x0: 0.0, y0: 0.0, x1: w, y1: h }, mut html)?
+    let css = ".$name{position:relative;overflow:hidden;container-type:inline-size;aspect-ratio:"
+    still.put_num(mut css, w, 0)
+    css.push("/")
+    still.put_num(mut css, h, 0)
+    css.push("}.$name *{position:absolute}.$name svg{width:100%;height:100%}.$name :where(div){animation:")
+    still.put_num(mut css, (last - first) / fps, 3)
+    css.push("s linear infinite}@media(prefers-reduced-motion:reduce){.$name :where(div){animation-play-state:paused}}")
+    css.push(s.css)
+    Page { html: "<div class=\"$name\">$html</div>", css, elements: s.count }
+}
+
+priv fn write(mut s: Writer, move all: Vec<Node>, frame: geom.Rect, mut html: str) fails { Unfit } {
+    for n in move all {
+        let id = "${s.name}${s.count}"
+        s.count += 1
+        if s.count > MOST.to_u32() { fail Unfit { reason: "it takes too many elements" } }
+        match move n {
+            .One { sheet } => {
+                let rule = place(sheet.bounds, frame)
+                motion(mut s, sheet, mut rule)
+                html.push("<div class=\"$id\"><svg preserveAspectRatio=\"none\" viewBox=\"")
+                let b = sheet.bounds
+                // Firefox wants something between them, also before a minus sign.
+                still.put_num(mut html, b.x0, 0)
+                for x in [b.y0, b.x1 - b.x0, b.y1 - b.y0] { html.push(" "); still.put_num(mut html, x, 0) }
+                html.push("\">")
+                for p in sheet.parts { html.push(content(mut s, p)?) }
+                html.push("</svg></div>")
+                s.css.push(".$id{$rule}")
+            }
+            .Many { clip, fade, inside } => {
+                let box = clip ?? frame
+                let rule = place(box, frame)
+                let names: Vec<str> = []
+                fading(mut s, fade, mut rule, mut names)
+                rule.push(named(names))
+                if clip is .Some(_) { rule.push(";overflow:hidden") }
+                html.push("<div class=\"$id\">")
+                write(mut s, move inside, box, mut html)?
+                html.push("</div>")
+                s.css.push(".$id{$rule}")
+            }
+        }
+    }
+}
+
+priv fn content(mut s: Writer, p: Part) -> str fails { Unfit } {
+    if p.gain != 1.0 { brighten(mut s.shots[p.shot].list, p.run, p.gain) }
+    let body = still.part(s.shots[p.shot].list, p.run.from, p.run.to, covered(s.shots[p.shot].list, p.run), s.images, mut s.ids) catch { still.Unfit { reason } => fail Unfit { reason } }
+    if near(p.place, geom.IDENTITY, 0.0001) { return body }
+    let g = "<g transform=\""
+    still.put_mat(mut g, p.place)
+    "$g\">$body</g>"
+}
+
+priv fn near(a: geom.Mat, b: geom.Mat, by: f32) -> bool {
+    (a.a - b.a).abs() < by && (a.b - b.b).abs() < by && (a.c - b.c).abs() < by && (a.d - b.d).abs() < by && (a.tx - b.tx).abs() < OFF * 0.5 && (a.ty - b.ty).abs() < OFF * 0.5
+}
+
+priv fn place(b: geom.Rect, frame: geom.Rect) -> str {
+    let (w, h) = ((frame.x1 - frame.x0) / 100.0, (frame.y1 - frame.y0) / 100.0)
+    let r = ""
+    side(mut r, "left", (b.x0.floor() - frame.x0) / w)
+    side(mut r, "top", (b.y0.floor() - frame.y0) / h)
+    side(mut r, "width", (b.x1.ceil() - b.x0.floor()) / w)
+    side(mut r, "height", (b.y1.ceil() - b.y0.floor()) / h)
+    r
+}
+
+priv fn side(mut r: str, name: str, x: f32) {
+    r.push("$name:")
+    still.put_num(mut r, x, 3)
+    r.push("%;")
+}
+
+priv fn motion(mut s: Writer, a: Sheet, mut rule: str) {
+    let b = a.bounds
+    let n = a.moves.len()
+    // While it cannot be seen it is where it comes back.
+    let m: Vec<geom.Mat> = [x for x in a.moves]
+    let next: Option<geom.Mat> = .None
+    for k in 0..n {
+        let i = n - 1 - k
+        if a.fade[i] > 0.0 { next = .Some(m[i]) } else if next is .Some(x) { m[i] = x }
+    }
+    let before = m[a.shot]
+    for i in 0..n { if a.fade[i] > 0.0 { before = m[i] } else if later(a.fade, i) { continue } else { m[i] = before } }
+
+    let middle = geom.vec2((b.x0 + b.x1) * 0.5, (b.y0 + b.y1) * 0.5)
+    let c = middle
+    let least = way(s, m, c)
+    for steady in [false, true] {
+        let p = pivot(m, middle, b, steady)
+        // As exact as it is written.
+        let unit = s.width / 10000.0
+        let q = geom.vec2(b.x0 + ((p.x - b.x0) / unit).round() * unit, b.y0 + ((p.y - b.y0) / unit).round() * unit)
+        let stops = way(s, m, q)
+        if stops < least { c = q; least = stops }
+    }
+    // From there to the farthest corner.
+    let far: f32 = 1.0
+    for q in ends(b) { far = geom.max(far, q.sub(c).len()) }
+
+    let turns = turned(m, a.shot)
+    let (go, turn, grow, skew) = (series(s, 2, [OFF, OFF]), series(s, 1, [OFF / far]), series(s, 2, [OFF / far, OFF / far]), series(s, 4, [OFF / far, OFF / far, OFF / far, OFF / far]))
+    let slanted = false
+    for i in 0..n {
+        let o = m[i].apply(c).sub(c)
+        go.v.push(o.x)
+        go.v.push(o.y)
+        turn.v.push(turns[i].angle)
+        grow.v.push(turns[i].x)
+        grow.v.push(turns[i].y)
+        for v in [m[i].a, m[i].b, m[i].c, m[i].d] { skew.v.push(v) }
+        if turns[i].slant.abs() * far > OFF { slanted = true }
+    }
+    let names: Vec<str> = []
+    let wide = s.width
+    if !is_still(go) || !stays(go, 0.0) {
+        channel(mut s, go, "translate", mut rule, mut names) { mut r, v =>
+            part_of(mut r, v[0] / wide)
+            r.push(" ")
+            part_of(mut r, v[1] / wide)
+        }
+    }
+    if slanted {
+        channel(mut s, skew, "transform", mut rule, mut names) { mut r, v =>
+            r.push("matrix(")
+            for x in v { still.put_num(mut r, x, 4); r.push(",") }
+            r.push("0,0)")
+        }
+    } else {
+        if !stays(turn, 0.0) {
+            channel(mut s, turn, "rotate", mut rule, mut names) { mut r, v =>
+                still.put_num(mut r, v[0] * 57.29578, 2)
+                r.push("deg")
+            }
+        }
+        if !stays(grow, 1.0) {
+            channel(mut s, grow, "scale", mut rule, mut names) { mut r, v =>
+                still.put_num(mut r, v[0], 4)
+                if (v[0] - v[1]).abs() > 0.0001 { r.push(" "); still.put_num(mut r, v[1], 4) }
+            }
+        }
+    }
+    if names.len() > 0 || rule.contains("translate") || rule.contains("rotate") || rule.contains("scale") || rule.contains("matrix") {
+        if c != middle {
+            rule.push("transform-origin:")
+            part_of(mut rule, (c.x - b.x0) / wide)
+            rule.push(" ")
+            part_of(mut rule, (c.y - b.y0) / wide)
+            rule.push(";")
+        }
+    }
+    fading(mut s, a.fade, mut rule, mut names)
+    rule.push(named(names))
+}
+
+priv fn later(fade: Vec<f32>, i: u64) -> bool {
+    for k in i..fade.len() { if fade[k] > 0.0 { return true } }
+    false
+}
+
+/// Of the width of all of it.
+priv fn part_of(mut r: str, x: f32) {
+    still.put_num(mut r, x * 100.0, 2)
+    r.push("cqw")
+}
+
+/// How many keyframes it takes to move the point `c` along.
+priv fn way(s: Writer, m: Vec<geom.Mat>, c: geom.Vec2) -> u64 {
+    let go = series(s, 2, [OFF, OFF])
+    for x in m {
+        let o = x.apply(c).sub(c)
+        go.v.push(o.x)
+        go.v.push(o.y)
+    }
+    if stays(go, 0.0) { 0 } else if is_still(go) { 1 } else { tween(go).len() }
+}
+
+priv fn named(names: Vec<str>) -> str {
+    if names.is_empty() { return "" }
+    let r = "animation-name:"
+    for i in 0..names.len() { if i > 0 { r.push(",") }; r.push(names[i]) }
+    r
+}
+
+priv fn series(s: Writer, d: u64, tol: [f32]) -> Values { Values { t: s.t.clone(), v: [], d, tol: std.slice.to_vec(tol) } }
+
+priv fn stays(a: Values, x: f32) -> bool {
+    for i in 0..a.v.len() { if (a.v[i] - x).abs() > a.tol[i % a.d] { return false } }
+    true
+}
+
+priv fn fading(mut s: Writer, fade: Vec<f32>, mut rule: str, mut names: Vec<str>) {
+    let a = series(s, 1, [0.004])
+    for f in fade { a.v.push(f) }
+    if stays(a, 1.0) { return }
+    channel(mut s, a, "opacity", mut rule, mut names) { mut r, v => still.put_num(mut r, v[0], 3) }
+}
+
+/// Writes a value that stays into the rule, and keyframes for one that does not.
+priv fn channel(mut s: Writer, a: Values, what: str, mut rule: str, mut names: Vec<str>, value: (mut str, [f32]) -> ()) {
+    let text = ""
+    if is_still(a) {
+        value(mut text, a.v.view_of()[0..a.d])
+        rule.push("$what:$text;")
+        return
+    }
+    let stops = tween(a)
+    for i in 0..stops.len() {
+        let k = stops[i]
+        still.put_num(mut text, a.t[k.at] * 100.0, 3)
+        text.push("%{$what:")
+        value(mut text, a.v.view_of()[k.at * a.d..(k.at + 1) * a.d])
+        if k.ease is .Curve { x1, y1, x2, y2 } {
+            text.push(";animation-timing-function:cubic-bezier(")
+            for x in [x1, y1, x2] { still.put_num(mut text, x, 3); text.push(",") }
+            still.put_num(mut text, y2, 3)
+            text.push(")")
+        }
+        text.push("}")
+    }
+    let n = s.known.len().to_u32()
+    let id = s.known.get_cloned(text) ?? n
+    if id == n {
+        s.css.push("@keyframes ${s.name}k$n{$text}")
+        s.known.insert(text, n)
+    }
+    names.push("${s.name}k$id")
+}
+
+/// A guess of the point about which it turns and grows: the one that moves least, or if `steady` the one whose
+/// movement changes least.
+priv fn pivot(m: Vec<geom.Mat>, middle: geom.Vec2, b: geom.Rect, steady: bool) -> geom.Vec2 {
+    let (xx, xy, yy, xu, yu) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64)
+    // Every other shot is a whole frame, and those are equally far apart.
+    let back: u64 = if steady { 4 } else { 1 }
+    let i = back
+    while i < m.len() {
+        let (q, p, o) = (m[i], m[i - (back + 1) / 2], m[i - back])
+        // How it moved here, or how that differs from before.
+        let (a, bb, c, d) = (change(q.a, p.a, o.a, steady), change(q.b, p.b, o.b, steady), change(q.c, p.c, o.c, steady), change(q.d, p.d, o.d, steady))
+        let (u, v) = (-change(q.tx, p.tx, o.tx, steady), -change(q.ty, p.ty, o.ty, steady))
+        i += if steady { 2 } else { 1 }
+        xx += a * a + bb * bb
+        xy += a * c + bb * d
+        yy += c * c + d * d
+        xu += a * u + bb * v
+        yu += c * u + d * v
+    }
+    let det = xx * yy - xy * xy
+    if !(det > (xx + yy) * (xx + yy) * 1e-6) || xx + yy < 1e-9 { return middle }
+    let c = geom.vec2(((xu * yy - yu * xy) / det).to_f32(), ((yu * xx - xu * xy) / det).to_f32())
+    let room = geom.max(b.x1 - b.x0, b.y1 - b.y0) * 20.0
+    if c.x.is_finite() && c.y.is_finite() && c.sub(middle).len() < room { c } else { middle }
+}
+
+priv fn change(x: f32, y: f32, z: f32, steady: bool) -> f64 {
+    let now = (x - y).to_f64()
+    if steady { now - (y - z).to_f64() } else { now }
+}
+
+/// A map as a turn after growing after a slant.
+@derive(Copy)
+priv struct Turn { angle: f32, x: f32, y: f32, slant: f32 }
+
+priv fn turn_of(m: geom.Mat, near: f32) -> Turn {
+    let x = geom.vec2(m.a, m.b).len()
+    let y = geom.vec2(m.c, m.d).len()
+    // From whichever side says more about it.
+    let angle = if x >= y * 0.02 { m.b.atan2(m.a) } else if y > 0.0 { (-m.c).atan2(m.d) } else { near }
+    let half = std.f32.PI
+    // The same picture is there half a turn later with both sides mirrored, and any number of whole turns later.
+    angle += ((near - angle) / half).round() * half
+    let (s, c) = angle.sin_cos()
+    Turn { angle, x: m.a * c + m.b * s, y: m.d * c - m.c * s, slant: m.c * c + m.d * s }
+}
+
+/// All of them without jumps, going out from shot `from`, where nothing is turned.
+priv fn turned(m: Vec<geom.Mat>, from: u64) -> Vec<Turn> {
+    let out = Vec.filled<Turn>(m.len(), Turn { angle: 0.0, x: 1.0, y: 1.0, slant: 0.0 })
+    let near: f32 = 0.0
+    for i in from..m.len() { out[i] = turn_of(m[i], near); near = out[i].angle }
+    near = 0.0
+    for k in 0..from {
+        let i = from - 1 - k
+        out[i] = turn_of(m[i], near)
+        near = out[i].angle
+    }
+    out
+}

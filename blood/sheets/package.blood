@@ -1,0 +1,7 @@
+/// An animation as elements that CSS moves, for files in which things only move, turn, grow and fade. It reads the
+/// display lists of all frames and not the file, so it does not matter how the file makes them move. Build time only.
+Package {
+    name: "sheets"
+    caps: []
+    deps: [Dep { name: "geom", caps: [] }, Dep { name: "dlist", caps: [] }, Dep { name: "still", caps: [] }]
+}

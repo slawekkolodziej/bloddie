@@ -166,7 +166,8 @@ pub enum Op {
 /// Whether evenly scaled strokes stay lines instead of becoming outlines, for who writes them down and does not
 /// draw them. scripts/build-compiler.sh turns this on for the compiler alone, so the engine has no code for it.
 /// Such a line is a `Fill` of the path itself in a `PushClip`, whose path has no points but, as its verbs, a
-/// span of `List.nums`: width, cap, join, miter limit, dash offset, dashes.
+/// span of `List.nums`: width, cap, join, miter limit, dash offset, dashes. A negative width stands for no line:
+/// the ops in it are those of the layer whose number follows.
 pub const PENS: bool = false
 
 /// Buffers are cleared and refilled every frame; after the first frames nothing allocates.

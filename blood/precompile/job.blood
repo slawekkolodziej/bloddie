@@ -128,39 +128,102 @@ pub fn asset(h: u64, kind: u32, index: u32, data: [u8]) -> i32 {
     }
 }
 
+/// What the list writers need besides the display lists: a view, and images as text if they are not larger than
+/// `most` bytes in all. `used` says which. Answers why not.
+priv fn prepared(mut j: Job) -> Option<str> {
+    let c = j.anim.comp
+    if !(c.width > 0.0 && c.height > 0.0) { return .Some("it has no size") }
+    if c.texts.len() > 0 && c.fonts.len() > 0 && c.glyphs.is_empty() { return .Some("it has text in a font") }
+    let k = still.SIDE / std.num.max<f32>(c.width, c.height)
+    if !j.anim.set_view(side(c.width * k), side(c.height * k), .Fill, 0.5, 0.5, 1.0) { return .Some("it has no size") }
+    if j.anim.comp.styles.len() > 0 { eval.drop_untouched(mut j.anim.comp) }
+    .None
+}
+
+priv fn note_images(l: dlist.List, mut used: Vec<bool>) {
+    for op in l.ops { if op is .Image { image, .. } && image < used.len() { used[image] = true } }
+}
+
+/// Gives images the bounds of all of them. Those from the engine end where the picture does.
+priv fn show_whole(mut l: dlist.List, images: Vec<model.Image>) {
+    for i in 0..l.ops.len() {
+        if l.ops[i] is .Image { image, mat, alpha, blend, .. } && image < images.len() {
+            let (w, h) = (images[image].width, images[image].height)
+            let all = geom.NOWHERE
+            for p in [geom.ORIGIN, geom.vec2(w, 0.0), geom.vec2(w, h), geom.vec2(0.0, h)] { all = all.include(mat.apply(p)) }
+            l.ops[i] = .Image { image, mat, alpha, blend, bounds: all }
+        }
+    }
+}
+
+/// The attributes of an `<image>` for each that is used.
+priv fn image_texts(j: Job, used: Vec<bool>, most: u32) -> Vec<str> fails { still.Unfit } {
+    let total: u64 = 0
+    for p in j.pictures { if used[p.index] { total += p.data.len() } }
+    if total > most { fail still.Unfit { reason: "its images are too large for it" } }
+    let images: Vec<str> = []
+    for i in 0..used.len() {
+        if !used[i] {
+            images.push("")
+            continue
+        }
+        let m = j.anim.comp.images[i]
+        let href = ""
+        for p in j.pictures { if p.index == i.to_u32() { href = "data:${kind_of(p.data)};base64,${std.enc.base64_str(p.data, .Standard)}" } }
+        if href.is_empty() { fail still.Unfit { reason: "it has an image that is not part of it" } }
+        images.push(" href=\"$href\" width=\"${m.width}\" height=\"${m.height}\" preserveAspectRatio=\"xMidYMid slice\"")
+    }
+    images
+}
+
 /// The picture of a frame as SVG, without images larger than `most` bytes in all. 0 when it is empty.
 pub fn picture(h: u64, frame: f32, most: u32) -> i32 {
     with_job(h) { mut j =>
-        let c = j.anim.comp
-        if !(c.width > 0.0 && c.height > 0.0) { return unfit(mut j, "it has no size") }
-        if c.texts.len() > 0 && c.fonts.len() > 0 && c.glyphs.is_empty() { return unfit(mut j, "it has text in a font") }
-        let (w, h) = (c.width, c.height)
-        let k = still.SIDE / std.num.max<f32>(w, h)
-        if !j.anim.set_view(side(w * k), side(h * k), .Fill, 0.5, 0.5, 1.0) { return unfit(mut j, "it has no size") }
+        if prepared(mut j) is .Some(reason) { return unfit(mut j, reason) }
         let shared = engine.Shared.new()
-        if j.anim.comp.styles.len() > 0 { eval.drop_untouched(mut j.anim.comp) }
         j.anim.list_at(mut shared, frame)
         let used: Vec<bool> = [false for _ in j.anim.comp.images]
-        for op in shared.list.ops { if op is .Image { image, .. } && image < used.len() { used[image] = true } }
-        let total: u64 = 0
-        for p in j.pictures { if used[p.index] { total += p.data.len() } }
-        if total > most { return unfit(mut j, "its images are too large for it") }
-        let images: Vec<str> = []
-        for i in 0..used.len() {
-            if !used[i] {
-                images.push("")
-                continue
-            }
-            let m = j.anim.comp.images[i]
-            let href = ""
-            for p in j.pictures { if p.index == i.to_u32() { href = "data:${kind_of(p.data)};base64,${std.enc.base64_str(p.data, .Standard)}" } }
-            if href.is_empty() { return unfit(mut j, "it has an image that is not part of it") }
-            images.push(" href=\"$href\" width=\"${m.width}\" height=\"${m.height}\" preserveAspectRatio=\"xMidYMid slice\"")
-        }
-        match (move try still.svg(shared.list, images, w, h)) {
+        note_images(shared.list, mut used)
+        let text = try { still.svg(shared.list, image_texts(j, used, most)?, j.anim.comp.width, j.anim.comp.height)? }
+        match move text {
             .Ok(s) => answer(mut j, s)
             .Err(still.Unfit { reason }) => unfit(mut j, reason)
         }
+    }
+}
+
+/// All frames of more than this many points together would not fit into memory.
+priv const MOST_POINTS: u64 = 100_000_000
+
+/// The animation as elements and their CSS, with a line break after the elements. All names in it start with `name`.
+pub fn sheet(h: u64, name: [u8], most: u32) -> i32 {
+    with_job(h) { mut j =>
+        if prepared(mut j) is .Some(reason) { return unfit(mut j, reason) }
+        let shared = engine.Shared.new()
+        let used: Vec<bool> = [false for _ in j.anim.comp.images]
+        let shots: Vec<sheets.Shot> = []
+        let points: u64 = 0
+        let (first, last) = (j.anim.comp.in_point, j.anim.comp.out_point)
+        let frame = first
+        while frame < last {
+            for part in [0.0f32, 0.95] {
+                // The end is what the last keyframe has.
+                let at = if part > 0.0 && frame + 1.0 >= last { last - 0.002 } else { frame + part }
+                if at <= frame && part > 0.0 { break }
+                j.anim.list_at(mut shared, at)
+                note_images(shared.list, mut used)
+                points += shared.list.path.pts.len() + shared.list.ops.len()
+                if points > MOST_POINTS { return unfit(mut j, "it is too large to compare all frames") }
+                let l = std.mem.replace(mut shared.list, dlist.List.new())
+                show_whole(mut l, j.anim.comp.images)
+                shots.push(sheets.Shot { at, list: move l })
+            }
+            frame += 1.0
+        }
+        if shots.len() < 4 { return unfit(mut j, "it does not move") }
+        let images = image_texts(j, used, most) catch { still.Unfit { reason } => return unfit(mut j, reason) }
+        let page = sheets.page(move shots, last, j.anim.comp.fps, std.text.from_utf8_lossy(name), move images) catch { sheets.Unfit { reason } => return unfit(mut j, reason) }
+        answer(mut j, "${page.html}\n${page.css}")
     }
 }
 

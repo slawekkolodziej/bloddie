@@ -21,14 +21,31 @@ priv struct Writer {
     clips: Vec<str>
     ids: u32
     pen: Option<dlist.Span>
-    width: u32
-    height: u32
+    /// Where masks and filters have to work.
+    area: geom.Rect
 }
 
 /// The picture of `l`, `w` by `h` large. `images` are URIs. Empty when there is nothing to see.
 pub fn svg(l: dlist.List, images: [str], w: f32, h: f32) -> str fails { Unfit } {
-    let s = Writer { open: [[]], clips: [""], ids: 0, pen: .None, width: l.width, height: l.height }
-    for op in l.ops {
+    let ids: u32 = 0
+    // A bit more than the picture, so that what a blur brings in from outside is there.
+    let (w1, h1) = (l.width.to_f32(), l.height.to_f32())
+    let area = geom.Rect { x0: -0.25 * w1, y0: -0.25 * h1, x1: 1.25 * w1, y1: 1.25 * h1 }
+    let body = part(l, 0, l.ops.len(), area, images, mut ids)?
+    if body.is_empty() { return "" }
+    let size = ""
+    put_num(mut size, w, 3)
+    size.push("\" height=\"")
+    put_num(mut size, h, 3)
+    "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"$size\" viewBox=\"0 0 ${l.width} ${l.height}\" preserveAspectRatio=\"none\">$body</svg>"
+}
+
+/// The elements for the ops from `from` to `to`, whose groups and clips all end in there. `ids` counts the names
+/// that are taken, and nothing outside of `area` shows.
+pub fn part(l: dlist.List, from: u64, to: u64, area: geom.Rect, images: [str], mut ids: u32) -> str fails { Unfit } {
+    let s = Writer { open: [[]], clips: [""], ids, pen: .None, area }
+    for i in from..to {
+        let op = l.ops[i]
         match op {
             .Fill { path, rule, paint, blend, .. } => {
                 let e = shape(mut s, l, path, rule, l.paints[paint])?
@@ -43,7 +60,9 @@ pub fn svg(l: dlist.List, images: [str], w: f32, h: f32) -> str fails { Unfit } 
             }
             .PushClip { path, rule, .. } => {
                 let start = ""
-                if path.pts.len == 0 && path.verbs.len > 0 { s.pen = .Some(path.verbs) } else {
+                if path.pts.len == 0 && path.verbs.len > 0 {
+                    if l.nums[path.verbs.at] >= 0.0 { s.pen = .Some(path.verbs) }
+                } else {
                     let d = data(l, path, false)
                     let id = name(mut s)
                     let even = if rule == .EvenOdd { " clip-rule=\"evenodd\"" } else { "" }
@@ -69,7 +88,7 @@ pub fn svg(l: dlist.List, images: [str], w: f32, h: f32) -> str fails { Unfit } 
                 let start = ""
                 if fx.len > 0 {
                     let id = name(mut s)
-                    start = "<filter id=\"$id\" $EVERYWHERE color-interpolation-filters=\"sRGB\">${filter(l, fx)?}</filter>"
+                    start = "<filter id=\"$id\" ${everywhere(s)} color-interpolation-filters=\"sRGB\">${filter(l, fx)?}</filter>"
                     let how = "${opacity(alpha)}$MARK"
                     add(mut s, "$start<g filter=\"url(#$id)\"$how>$inside</g>", blend)?
                     continue
@@ -84,17 +103,26 @@ pub fn svg(l: dlist.List, images: [str], w: f32, h: f32) -> str fails { Unfit } 
             .PopMap { .. } => fail Unfit { reason: "it moves pixels by the colors of another layer" }
         }
     }
-    let body = joined(s.open.pop() ?? [])?
-    if body.is_empty() { return "" }
-    let size = ""
-    put_num(mut size, w, 3)
-    size.push("\" height=\"")
-    put_num(mut size, h, 3)
-    "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"$size\" viewBox=\"0 0 ${l.width} ${l.height}\" preserveAspectRatio=\"none\">$body</svg>"
+    ids = s.ids
+    joined(s.open.pop() ?? [])?
 }
 
-/// A bit more than the picture, so that what a blur brings in from outside is there.
-priv const EVERYWHERE: str = "filterUnits=\"userSpaceOnUse\" x=\"-25%\" y=\"-25%\" width=\"150%\" height=\"150%\""
+priv fn everywhere(s: Writer) -> str { "filterUnits=\"userSpaceOnUse\" ${sides(s)}" }
+
+priv fn sides(s: Writer) -> str {
+    let a = s.area
+    let r = "x=\""
+    put_num(mut r, a.x0.floor(), 0)
+    r.push("\" y=\"")
+    put_num(mut r, a.y0.floor(), 0)
+    r.push("\" width=\"")
+    put_num(mut r, a.x1.ceil() - a.x0.floor(), 0)
+    r.push("\" height=\"")
+    put_num(mut r, a.y1.ceil() - a.y0.floor(), 0)
+    r.push("\"")
+    r
+}
+
 priv const LETTERS: str = "abcdefghijklmnopqrstuvwxyz"
 
 priv fn name(mut s: Writer) -> str {
@@ -154,8 +182,16 @@ priv fn add(mut s: Writer, e: str, blend: dlist.Blend) fails { Unfit } {
     }
 }
 
-priv fn whole(s: Writer) -> str { "maskUnits=\"userSpaceOnUse\" x=\"0\" y=\"0\" width=\"${s.width}\" height=\"${s.height}\"" }
-priv fn white(s: Writer) -> str { "<path fill=\"#fff\" d=\"M0 0h${s.width}v${s.height}h-${s.width}\"/>" }
+priv fn whole(s: Writer) -> str { "maskUnits=\"userSpaceOnUse\" ${sides(s)}" }
+priv fn white(s: Writer) -> str { "<path fill=\"#fff\"${all_of(s)}/>" }
+
+priv fn all_of(s: Writer) -> str {
+    let a = s.area
+    let r = " d=\"M"
+    put_nums(mut r, [a.x0.floor(), a.y0.floor()], 0)
+    r.push("H${a.x1.ceil().to_i64()}V${a.y1.ceil().to_i64()}H${a.x0.floor().to_i64()}\"")
+    r
+}
 
 /// Leaves what `top` allows of the elements before it.
 priv fn cut(mut s: Writer, top: str, mode: dlist.Matte) fails { Unfit } {
@@ -171,12 +207,12 @@ priv fn cut(mut s: Writer, top: str, mode: dlist.Matte) fails { Unfit } {
         .Luma => "$start>$top"
         .AlphaInverted => {
             let f = name(mut s)
-            "$start><filter id=\"$f\" color-interpolation-filters=\"sRGB\" $EVERYWHERE><feColorMatrix values=\"0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0\"/></filter>${white(s)}<g filter=\"url(#$f)\">$top</g>"
+            "$start><filter id=\"$f\" color-interpolation-filters=\"sRGB\" ${everywhere(s)}><feColorMatrix values=\"0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0\"/></filter>${white(s)}<g filter=\"url(#$f)\">$top</g>"
         }
         .LumaInverted => {
             let f = name(mut s)
-            let black = "<path d=\"M0 0h${s.width}v${s.height}h-${s.width}\"/>"
-            "$start><filter id=\"$f\" color-interpolation-filters=\"sRGB\" $EVERYWHERE><feColorMatrix type=\"luminanceToAlpha\"/></filter>${white(s)}<g filter=\"url(#$f)\">$black$top</g>"
+            let black = "<path${all_of(s)}/>"
+            "$start><filter id=\"$f\" color-interpolation-filters=\"sRGB\" ${everywhere(s)}><feColorMatrix type=\"luminanceToAlpha\"/></filter>${white(s)}<g filter=\"url(#$f)\">$black$top</g>"
         }
     }
     s.open.push([])

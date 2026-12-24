@@ -13,6 +13,7 @@ interface Exports {
   bc_warnings(h: bigint): number
   bc_asset(h: bigint, kind: number, index: number, ptr: number, len: number): number
   bc_picture(h: bigint, frame: number, most: number): number
+  bc_sheets(h: bigint, name: number, nameLen: number, most: number): number
   bc_write(h: bigint): number
   bc_out(h: bigint, ptr: number, len: number): number
 }
@@ -32,6 +33,11 @@ export interface CompileOptions {
    * a loop that starts empty one from its middle.
    */
   still?: Moment
+  /**
+   * Also as elements that only CSS moves, all names in them starting with this. An experiment: the plugin does not
+   * use it. Images are in it whatever their size.
+   */
+  elements?: string
   /** Deflate the result, for hosts that only compress files they know. The player inflates it. On by default. */
   pack?: boolean
 }
@@ -52,10 +58,20 @@ export interface Still {
   frame: number
 }
 
+/** An animation in which things only move, turn, grow and fade, without an engine or any other script. */
+export interface Elements {
+  /** One element, as wide as what it is in and as high as it has to be for that. */
+  html: string
+  css: string
+}
+
 export interface Compiled {
   still: Still | undefined
   /** Why there is no still, if one was asked for. */
   stillProblem: string | undefined
+  elements: Elements | undefined
+  /** Why there are none, if they were asked for. */
+  elementsProblem: string | undefined
   data: Uint8Array
   /** Bits of the engine's modules that it takes to draw it, without the one that reads it. */
   modules: number
@@ -83,7 +99,7 @@ const PACKED = 0xb2
 
 let compiler: WebAssembly.Module | undefined
 
-export async function compile(source: Uint8Array, { load, still: moment, pack = true }: CompileOptions = {}): Promise<Compiled> {
+export async function compile(source: Uint8Array, { load, still: moment, elements: name, pack = true }: CompileOptions = {}): Promise<Compiled> {
   compiler ??= new WebAssembly.Module(readFileSync(new URL('../dist/compiler.wasm', import.meta.url)))
   // An instance for each file: a trap leaves nothing behind, and memory is freed as a whole.
   const x = new WebAssembly.Instance(compiler).exports as unknown as Exports
@@ -136,6 +152,15 @@ export async function compile(source: Uint8Array, { load, still: moment, pack = 
       if (length) break
     }
   }
+  let elements: Elements | undefined
+  let elementsProblem: string | undefined
+  if (name) {
+    const length = x.bc_sheets(h, ...put(new TextEncoder().encode(name)), 0xffffffff)
+    const text = new TextDecoder().decode(output(x.bc_out(h, 0, 0)))
+    const end = text.lastIndexOf('\n')
+    if (length < 0) elementsProblem = text
+    else elements = { html: text.slice(0, end), css: text.slice(end + 1) }
+  }
   const needs = modules! | BINARY
-  return { data, still, stillProblem, modules: modules!, needs, width: width!, height: height!, frameRate: frameRate!, firstFrame: firstFrame!, lastFrame: lastFrame!, warnings }
+  return { data, elements, elementsProblem, still, stillProblem, modules: modules!, needs, width: width!, height: height!, frameRate: frameRate!, firstFrame: firstFrame!, lastFrame: lastFrame!, warnings }
 }
