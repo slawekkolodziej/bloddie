@@ -23,6 +23,7 @@ export interface Exports {
   bl_slot(h: bigint, id: number, name: number, nameLen: number, json: number, jsonLen: number): number
 }
 
+export const TEXT = 4
 export const ZIP = 8
 const NEEDS_ZIP = -6
 

@@ -31,22 +31,21 @@ priv fn load_walk(mut ev: Evaluator, mut k: Walk, comp: model.Comp, shape: model
 /// Where the path is after `d`, and its direction there. Closed paths go round again, open ones
 /// continue straight on at both ends.
 priv fn walk_to(k: Walk, d: f32) -> (geom.Vec2, geom.Vec2) {
-    let d = if k.reversed { k.total - d } else { d }
-    if k.line.closed { d -= (d / k.total).floor() * k.total }
+    let at = if k.reversed { k.total - d } else { d }
+    if k.line.closed { at -= (at / k.total).floor() * k.total }
     let lo: u64 = 0
     let hi = k.ends.len()
     while hi - lo > 1 {
         let mid = lo + (hi - lo) / 2
-        if k.ends[mid - 1] <= d { lo = mid } else { hi = mid }
+        if k.ends[mid - 1] <= at { lo = mid } else { hi = mid }
     }
     let s = k.line.segs[lo]
     let before = if lo == 0 { 0.0 } else { k.ends[lo - 1] }
     let len = k.ends[lo] - before
-    let along = (d - before).max(0.0).min(len)
+    let along = (at - before).max(0.0).min(len)
     let u = if len > 0.0 { s.t_after(0.0, along, len) } else { 0.0 }
     let dir = s.c.dir(u)
-    let at = s.c.at(u).add(dir.scale(d - before - along))
-    (at, if k.reversed { dir.scale(-1.0) } else { dir })
+    (s.c.at(u).add(dir.scale(at - before - along)), if k.reversed { dir.scale(-1.0) } else { dir })
 }
 
 /// How a text layer sits on its path, the same for all of its units.

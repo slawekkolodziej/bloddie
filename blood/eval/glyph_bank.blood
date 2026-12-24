@@ -16,7 +16,7 @@ pub struct GlyphBank {
     priv shots: Vec<Shot>
     /// Shots the host still owes, in the order they were first needed.
     priv wanted: Vec<u32>
-    /// Counts frames, to tell what is in use.
+    /// Counts frames, to tell what is in use. Starts at 1, since 0 marks what never was.
     priv clock: u32
     priv live: u64
     /// Bytes the rasterizer holds for this bank, and how many of them the current frame draws.
@@ -69,7 +69,7 @@ priv const MIN_SHOT_SIZE: f32 = 8.0
 priv const MAX_WANTED: u64 = 1024
 
 pub fn GlyphBank.new() -> GlyphBank {
-    GlyphBank { entries: [], table: [], shots: [], wanted: [], clock: 0, live: 0, bytes: 0, live_bytes: 0, round: 0 }
+    GlyphBank { entries: [], table: [], shots: [], wanted: [], clock: 1, live: 0, bytes: 0, live_bytes: 0, round: 0 }
 }
 
 /// Starts a frame. Answers true when every picture was dropped, so the rasterizer can do the same.

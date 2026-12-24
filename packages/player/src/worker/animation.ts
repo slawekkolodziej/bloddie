@@ -2,7 +2,7 @@
 import { Cmd, type Source } from '../protocol.ts'
 import type { AnimationInfo, PlayerOptions } from '../types.ts'
 import type { Paced } from './budget.ts'
-import { EngineError, Tick, ZIP, type Engine } from './engine.ts'
+import { EngineError, TEXT, Tick, ZIP, type Engine } from './engine.ts'
 import type { Letterer } from './fonts.ts'
 import { acquire, loadFonts, loadImages, release } from './load.ts'
 
@@ -108,6 +108,8 @@ export class Animation implements Paced {
     const handle = await engine.load(data)
     const { images, ...info } = engine.info(handle)
     this.#asked = engine.needs(handle)
+    // Most text needs both, and the second would otherwise wait for the first.
+    if (this.#asked & TEXT) loadFonts().catch(() => {})
     const [skipped, missing] = await Promise.all([
       images
         ? loadImages().then(

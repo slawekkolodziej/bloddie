@@ -13,7 +13,8 @@ const moduleUrls = {
 
 /**
  * Parts of the worker itself that are rarely needed. Their addresses go through `new URL` as well, so that
- * bundlers copy the files, and build.ts marks the import so that they leave it alone.
+ * bundlers copy the files, and build.ts marks the import so that they leave it alone. A plain import of the
+ * name is an error in Vite before version 8, which makes a worker one file.
  */
 const load = (url: URL) => import(url.href)
 export const loadFonts = (): Promise<typeof import('./fonts.ts')> => load(new URL('./fonts.js', import.meta.url))

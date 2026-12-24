@@ -25,7 +25,7 @@ priv fn split(mut ev: Evaluator, mut w: Typing, comp: model.Comp, doc: model.Tex
     let flags: u32 = 0
     let joins = false
     let length: u32 = 0
-    while at < text.len() && w.units.len() < MAX_UNITS {
+    while at < text.len() && w.units.len() + w.stops.len() < MAX_UNITS {
         let d = std.text.decode_char(text, at)
         at += d.len
         let c: u32 = d.c
