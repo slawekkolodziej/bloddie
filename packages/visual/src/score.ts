@@ -16,6 +16,8 @@ export interface Pair {
   b: number
   /** Clearly wrong pixels, as a percentage of the pixels where either image has content. */
   wrong: number
+  /** Most clearly wrong pixels in any 32x32 window. */
+  peak: number
   /** Mean error over the same pixels, 0 to 100. */
   mean: number
 }
@@ -64,9 +66,9 @@ function runScorer(input: string[]): Promise<string[]> {
 function parse(line: string, pixels: number): Scores {
   const answer = JSON.parse(line) as { ink: number[]; pairs: number[][]; error?: string }
   if (answer.error) throw new Error(answer.error)
-  const pairs = answer.pairs.map(([a, b, ink, wrong, error]) => {
+  const pairs = answer.pairs.map(([a, b, ink, wrong, peak, error]) => {
     const area = Math.max(ink, pixels * MIN_INK)
-    return { a, b, wrong: round((100 * wrong) / area), mean: round((100 * error) / 255 / area) }
+    return { a, b, wrong: round((100 * wrong) / area), peak, mean: round((100 * error) / 255 / area) }
   })
   return { ink: answer.ink, pairs }
 }

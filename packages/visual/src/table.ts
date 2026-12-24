@@ -39,7 +39,7 @@ export function printReport(results: FileResult[], limit: number): void {
       [title, "files", ...verdicts, "bad", "avg score"],
       ...groups.map((g) => [
         g.name, `${g.total}`, ...verdicts.map((v) => `${g.counts[v] ?? ""}`),
-        `${Math.round((100 * g.bad) / g.total)}%`, g.bad ? `${g.score.toFixed(1)}%` : "",
+        `${Math.round((100 * g.bad) / g.total)}%`, g.bad ? g.score.toFixed(1) : "",
       ]),
     ])
   }
@@ -50,9 +50,11 @@ export function printReport(results: FileResult[], limit: number): void {
   const worst = results.filter((r) => BAD.includes(r.verdict)).sort((a, b) => b.score - a.score)
   print([
     ["worst files", "verdict", "score", "closest", "why"],
-    ...worst.slice(0, limit).map((r) => [r.path, r.verdict, `${r.score.toFixed(1)}%`, r.closest ?? "", r.error?.split("\n")[0].slice(0, 60) ?? r.features.join(" ").slice(0, 60)]),
+    ...worst.slice(0, limit).map((r) => [r.path, r.verdict, r.score.toFixed(1), r.closest ?? "", r.error?.split("\n")[0].slice(0, 60) ?? r.features.join(" ").slice(0, 60)]),
   ])
   if (worst.length > limit) console.log(`... and ${worst.length - limit} more; see the report\n`)
+  const contested = results.filter((r) => r.contested).length
+  if (contested) console.log(`${contested} of the passes match one oracle while the oracles disagree\n`)
   table("total", groupBy(results, () => ["all"]))
 }
 
