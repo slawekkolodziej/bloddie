@@ -78,6 +78,9 @@ and says so in the `warnings` of `ready`.
 Text without embedded glyphs uses the font files the animation links to or carries, then fonts installed on the device.
 Fonts that the page itself loads do not reach the worker.
 
+SVG images inside an animation are left out, with a warning: browsers do not decode them in a worker.
+Export them as PNG or WebP, or as shapes.
+
 Content-Security-Policy: `script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'`, and `connect-src` for
 the animations. Loading the package from another origin adds `blob:` to `worker-src`. No `unsafe-eval`,
 no inline styles. Vite inlines small files as `data:` URLs, which
