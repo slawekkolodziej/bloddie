@@ -132,10 +132,7 @@ priv fn outline(comp: model.Comp, kind: model.ShapeKind, t: f32, mut out: geom.P
 priv fn append_run(mut out: geom.Path, src: geom.Path, r: dlist.PathRef, m: geom.Mat) {
     let v = r.verbs.at.to_u64()
     let p = r.pts.at.to_u64()
-    out.verbs.reserve(r.verbs.len.to_u64())
-    for x in src.verbs.view_of()[v..v + r.verbs.len.to_u64()] { out.verbs.push(x) }
-    out.pts.reserve(r.pts.len.to_u64())
-    for q in src.pts.view_of()[p..p + r.pts.len.to_u64()] { out.pts.push(m.apply(q)) }
+    out.append_part(src.verbs.view_of()[v..v + r.verbs.len.to_u64()], src.pts.view_of()[p..p + r.pts.len.to_u64()], m)
 }
 
 /// Draws one paint. `m` maps the layer to device space.

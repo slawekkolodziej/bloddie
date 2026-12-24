@@ -44,7 +44,7 @@ count `a` (0 forever), 6 segment `a..b` (equal values reset), 7 bounce `a != 0`,
 | 2 | `fx.wasm` | common effects, layer styles, the rarer blend modes |
 | 4 | `text.wasm` | text |
 | 8 | `zip.wasm` | `.lottie` archives |
-| 16 | `warp.wasm` | rare effects: wipes and those that move pixels |
+| 16 | `warp.wasm` | rare effects: wipes, strokes along masks, gradients and those that move pixels |
 
 To add one, instantiate it once per core and then tell the engine:
 

@@ -34,7 +34,7 @@ wasm-split $features --multi-split "$tmp/whole.wasm" --no-placeholders --manifes
 
 rm -f "$out"/*.wasm
 for part in engine $(awk '/^[a-z]/ && $1 != "core" { print $1 }' $rules); do
-  wasm-opt $features --strip-debug --strip-producers "$tmp/$part.wasm" -o "$out/$part.wasm"
+  wasm-opt $features --strip-debug --strip-producers --strip-target-features "$tmp/$part.wasm" -o "$out/$part.wasm"
 done
 printf '\000\016\005build%s' "$build" >> "$out/engine.wasm"
 node -e '

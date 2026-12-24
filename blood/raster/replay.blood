@@ -111,7 +111,7 @@ priv fn replay(
                 }
                 match list.ops[end] {
                     .Pop { alpha, blend, fx, .. } => {
-                        if fx.len > 0 { run_fx(mut s, mut layer, list, fx, own) }
+                        if fx.len > 0 { run_fx(mut s, mut layer, list, fx, own, unit_byte(alpha), clip, mut dst, home, mut touched) }
                         composite(mut s, layer, usable(s, blend), .Alpha, unit_byte(alpha), clip, mut dst, home, mut touched)
                     }
                     .PopMatte(mode) => composite(mut s, layer, .DstIn, mode, 255, clip, mut dst, home, mut touched)
@@ -160,9 +160,12 @@ priv fn scope_of(list: dlist.List, i: u64, modules: u32) -> Extent {
     Extent { end: list.ops.len() - 1, reach }
 }
 
-/// Applies a run of effects to a finished layer. `bounds` is what the layer may draw on.
+/// Applies a run of effects to a finished layer. `bounds` is what the layer may draw on. A shadow that goes
+/// below it is blended onto `dst` at once, as the layer will be, with `alpha`.
 @overflow(wrap)
-priv fn run_fx(mut s: Scratch, mut l: Layer, list: dlist.List, fx: dlist.Span, bounds: Area) {
+priv fn run_fx(
+    mut s: Scratch, mut l: Layer, list: dlist.List, fx: dlist.Span, bounds: Area, alpha: u32, clip: Clip, mut dst: [u8], home: Area, mut touched: Area,
+) {
     let spread = NO_REACH
     for f in run_of(list.fx, fx) {
         if !reserve_work(mut s, area_pixels(l.area) * 4, 0) { return }
@@ -172,6 +175,10 @@ priv fn run_fx(mut s: Scratch, mut l: Layer, list: dlist.List, fx: dlist.Span, b
             }
         } else if s.modules & dlist.FX != 0 {
             apply_fx(mut l, mut s.fx, f, list.nums, bounds, spread)
+            if f is .Shadow { kind: .Below, blend, .. } {
+                composite(mut s, l, usable(s, blend), .Alpha, alpha, clip, mut dst, home, mut touched)
+                bring_back(mut l, mut s.fx)
+            }
         }
         spread = add_reach(spread, carried_by(f, s.modules))
     }

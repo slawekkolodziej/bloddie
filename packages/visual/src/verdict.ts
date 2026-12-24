@@ -1,6 +1,6 @@
 import { join } from "node:path"
 import type { CorpusFile, Shot } from "./corpus.ts"
-import { LEGACY_COLORS } from "./features.ts"
+import { EXPRESSION, LEGACY_COLORS, PREPARED } from "./features.ts"
 import { ORACLES, type OracleName, type Renderer, RENDERERS, rendering, type Rendering } from "./oracles.ts"
 import { CORPUS, ensureDir, OUT } from "./paths.ts"
 import { type ScoreJob, type Scores, scoreAll } from "./score.ts"
@@ -102,13 +102,13 @@ function judge(file: CorpusFile, engine: Renderer | undefined, scored: Scored[])
 
   const drawn = engine && rendering(engine, file, file.shot.size)
   const failed = drawn?.status !== "ok"
-  const facts = { judges, mutual, ours, ae, failed }
+  const facts = { judges, ours, ae, failed }
   const [closest, best] = Object.entries(judges.length ? ours : { [AE]: ae[ENGINE] })
     .filter(([, d]) => d)
     .sort((a, b) => badness(a[1]) - badness(b[1]))[0] ?? []
-  const between = independent(facts)
+  const between = independent(judges, mutual)
   const measured = engine ? best : between
-  const verdict = engine ? engineVerdict(facts) : oracleVerdict(facts)
+  const verdict = engine ? engineVerdict(facts, main) : oracleVerdict(judges, between)
   return {
     path: file.path, folder: file.folder, features: file.features,
     verdict,
@@ -134,6 +134,12 @@ function judge(file: CorpusFile, engine: Renderer | undefined, scored: Scored[])
   }
 }
 
+/**
+ * Skottie reads the 0..255 colors of early exporters as 0..1 and draws everything white, adds the tangents of
+ * prepared files to their vertices once more, and its web build runs no expressions.
+ */
+const SKOTTIE_LACKS = [LEGACY_COLORS, PREPARED, EXPRESSION]
+
 /** The oracles that may judge a file. */
 function trusted(file: CorpusFile, ink: Record<string, number>, ae: Record<string, Distance>): OracleName[] {
   const anyInk = ORACLES.some((o) => ink[o] > 0)
@@ -141,8 +147,7 @@ function trusted(file: CorpusFile, ink: Record<string, number>, ae: Record<strin
     if (!(o in ink)) return false
     // One that shows nothing where another one shows something doesn't support the file.
     if (anyInk && !ink[o]) return false
-    // Skottie reads the 0..255 colors of early exporters as 0..1 and draws everything white.
-    if (o === "skottie" && file.features.includes(LEGACY_COLORS)) return false
+    if (o === "skottie" && SKOTTIE_LACKS.some((f) => file.features.includes(f))) return false
     // It draws the browser's broken-image icon for images the corpus lacks.
     if (o === "lottie-svg" && file.missingAssets.length) return false
     return !file.ae || (ae[o] && isClose(ae[o]))
@@ -156,29 +161,34 @@ function versus(from: Record<string, Distance>, one: string, others: readonly st
 
 interface Facts {
   judges: readonly OracleName[]
-  mutual: Record<string, Distance>
   ours: Record<string, Distance>
   ae: Record<string, Distance>
   failed: boolean
 }
 
-function engineVerdict(f: Facts): Verdict {
+function engineVerdict(f: Facts, frames: Scored[]): Verdict {
   if (f.failed) return "fail"
   if (Object.values(f.ours).some(isClose)) return "pass"
   // After Effects covers few frames, so it only decides where no oracle matches it.
   if (!f.judges.length) return f.ae[ENGINE] ? (isClose(f.ae[ENGINE]) ? "pass" : "fail") : "unjudged"
-  const between = independent(f)
-  return between && !isClose(between) ? "disputed" : "fail"
+  return frames.some((frame) => aloneAgainstAll(f.judges, frame)) ? "fail" : "disputed"
 }
 
-function oracleVerdict(f: Facts): Verdict {
-  const between = independent(f)
+/** Whether the engine matches no judge in a frame in which the judges match each other. */
+function aloneAgainstAll(judges: readonly OracleName[], frame: Scored): boolean {
+  const distances = worstDistances([frame])
+  if (Object.values(versus(distances, ENGINE, judges)).some(isClose)) return false
+  const between = independent(judges, distances)
+  return !between || isClose(between)
+}
+
+function oracleVerdict(judges: readonly OracleName[], between: Distance | undefined): Verdict {
   if (between) return isClose(between) ? "agree" : "disputed"
-  return f.judges.length ? "lone" : "none"
+  return judges.length ? "lone" : "none"
 }
 
 /** How far lottie-web is from Skottie. Its two renderers share too much code to confirm each other. */
-function independent({ judges, mutual }: Facts): Distance | undefined {
+function independent(judges: readonly OracleName[], mutual: Record<string, Distance>): Distance | undefined {
   return judges
     .filter((o) => o !== "skottie" && judges.includes("skottie"))
     .map((o) => distance(mutual, o, "skottie")!)

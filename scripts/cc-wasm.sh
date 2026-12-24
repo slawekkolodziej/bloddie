@@ -17,7 +17,7 @@ set -eu
 hot='raster\.(scan_row|step_row|start_scan|load_path|walk|snap|near|add_[a-z_]*|coverage|run_of_[0-9a-f]*'
 hot="$hot"'|(mask|over|keep|fill|scale|shade|gradient|bitmap|unpremultiply)_rows?|pack|put_8|put_last|last_8|sample_8'
 hot="$hot"'|mix|mix_f|mix_path|build_ramp|premultiply|unit_byte|clear_area|pack_color|finite_unit|paint_span|over_solid|[a-z]*_px'
-hot="$hot"'|fill_cov|blur_lines|box_pass|load_[a-z]*|store_turned)\$'
+hot="$hot"'|fill_cov|load_[a-z]*|(tint|smooth|resample|lerp|alpha)_rows?|look_up)\$'
 hot="$hot"'|eval\.(measure|append_run|contour)\$|std\.f32\.(min|max)\$'
 
 ir=
@@ -57,7 +57,7 @@ awk -v hot="$hot" '
     label = ""
     next
   }
-  /^  call void @__blood_trap_[a-z_]*_id\(/ { $0 = "  call void @llvm.trap() #1"; traps = 1 }
+  /^  call void @__blood_(rt_trap|trap_[a-z_]*)\(/ { $0 = "  call void @llvm.trap() #1"; traps = 1 }
   # Where an allocation came from, only ever read by a trap message.
   { gsub(/inttoptr \(i32 [0-9]+ to ptr\)/, "null"); print }
   END {
