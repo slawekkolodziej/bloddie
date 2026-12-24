@@ -1,1 +1,118 @@
+/// Lottie JSON and dotLottie archives to `model.Comp`. Every index in the result is valid, parents,
+/// mattes and precomps are free of cycles, and key times strictly increase, so evaluation can trust it.
 namespace parse
+
+@derive(Copy, Eq, Show)
+pub enum Error {
+    /// Not JSON, not a known archive, or JSON without layers.
+    NotLottie
+    /// Too big or too deeply nested.
+    Limits
+}
+
+pub struct Loaded {
+    pub comp: model.Comp
+    /// What was skipped or repaired, for developers.
+    pub warnings: Vec<str>
+    /// Images and fonts that came inside the archive.
+    pub assets: Vec<Asset>
+    /// Ids of the archive's animations, and which one this is. Empty for plain JSON.
+    pub animations: Vec<str>
+    pub active: u32
+    pub slots: Slots
+}
+
+/// Loads Lottie JSON, a `.lottie` archive (its initial animation) or a gzipped or zipped JSON file.
+pub fn load(data: [u8]) -> Loaded fails { Error } { load_animation(data, "")? }
+
+/// `load`, choosing one of `Loaded.animations`.
+pub fn load_animation(data: [u8], id: str) -> Loaded fails { Error } {
+    if is_zip(data) { return load_archive(data, id)? }
+    if is_gzip(data) {
+        let json = gunzip(data)?
+        return load_json(json)?
+    }
+    load_json(data)?
+}
+
+priv fn load_json(src: [u8]) -> Loaded fails { Error } {
+    let l = new_loader(src, index_json(src)?, model.Comp.new())
+    let root = l.j.open(l.j.root())
+    if !l.j.is_array(get(l, root, K_LAYERS)) { fail .NotLottie }
+    l.table = Vec.filled<u32>(256, 0)
+    l.c.transforms.push(blank_transform())
+    l.version = parse_version(text(l, root, 'v'))
+
+    l.c.width = num(l, root, 'w', 0.0)
+    l.c.height = num(l, root, 'h', 0.0)
+    let fps = num(l, root, K_FR, 30.0)
+    l.c.fps = if fps > 0.0 { fps } else { 30.0 }
+    l.c.in_point = num(l, root, K_IP, 0.0)
+    l.c.out_point = num(l, root, K_OP, 0.0)
+    if !(l.c.out_point > l.c.in_point) { l.c.out_point = l.c.in_point + 1.0 }
+    let range = Range { from: l.c.in_point, to: l.c.out_point }
+
+    slot_table(mut l, get(l, root, K_SLOTS))
+    font_list(mut l, get(l, root, K_FONTS))
+    l.c.comps.push(model.CompRef { layers: model.Span { at: 0, len: 0 } })
+    asset_list(mut l, get(l, root, K_ASSETS), range)
+    l.c.comps[0].layers = layer_list(mut l, get(l, root, K_LAYERS), range)
+    glyph_list(mut l, get(l, root, K_CHARS))
+    marker_list(mut l, get(l, root, K_MARKERS))
+    check_graph(mut l)
+
+    let Loader { c, warnings, .. } = move l
+    let slots = new_slots(mut c)
+    Loaded { comp: move c, warnings: move warnings, assets: [], animations: [], active: 0, slots: move slots }
+}
+
+priv fn blank_transform() -> model.Transform {
+    let p = model.Prop.absent()
+    model.Transform {
+        anchor: p, pos: p, split: false, pos_y: p, pos_z: p, scale: p, rot: p, rot_x: p, rot_y: p, orient: p
+        opacity: p, skew: p, skew_axis: p
+    }
+}
+
+@overflow(wrap)
+priv fn version(major: u32, minor: u32, patch: u32) -> u32 { major << 20 | minor << 10 | patch }
+
+/// Files without a version are taken as current.
+@overflow(wrap)
+priv fn parse_version(s: str) -> u32 {
+    let b: [u8] = s
+    let part: [u32; 3] = [0; 3]
+    let i: u64 = 0
+    for c in b {
+        let d: u8 = c - '0'
+        if d <= 9 { part[i] = std.num.min<u32>(part[i] * 10 + d.to_u32(), 1023) } else if c == '.' && i < 2 { i += 1 } else { break }
+    }
+    if i == 0 { std.u32.MAX } else { version(part[0], part[1], part[2]) }
+}
+
+/// Slot ids are the first names, so `slots` stays indexed by name.
+priv fn slot_table(mut l: Loader, v: Val) {
+    let o = l.j.open(v)
+    for i in o.from..o.to {
+        let f = l.j.field(i)
+        let id = l.j.key_text(f)
+        let at = intern(mut l, move id)
+        let entry = l.j.open(f.val)
+        while l.slots.len() <= at.to_u64() { l.slots.push(MISSING) }
+        l.slots[at] = get(l, entry, 'p')
+        l.j.close(entry)
+    }
+    l.j.close(o)
+}
+
+priv fn marker_list(mut l: Loader, v: Val) {
+    let it = l.j.items(v)
+    loop {
+        let item = l.j.next(mut it)
+        if !item.exists() { return }
+        let o = l.j.open(item)
+        let marker = model.Marker { name: name(mut l, o, K_CM), start: num(l, o, K_TM, 0.0), duration: num(l, o, K_DR, 0.0) }
+        l.c.markers.push(marker)
+        l.j.close(o)
+    }
+}

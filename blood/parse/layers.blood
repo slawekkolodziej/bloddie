@@ -1,0 +1,240 @@
+/// Layer lists: the root composition and precomp assets.
+namespace parse
+
+/// Longest chain of parents or mattes that is followed, so evaluation can recurse along them.
+priv const MAX_CHAIN: u32 = 128
+
+/// Layers of one composition by `ind`, sorted: the key in the high half, the index in `Comp.layers`
+/// in the low one.
+priv struct Inds { sorted: Vec<u64> }
+
+/// The first layer with this `ind`.
+@overflow(wrap)
+priv fn find_layer(t: Inds, ind: f32) -> u32 {
+    let want = ind.to_i32().to_u32().to_u64() << 32
+    let lo: u64 = 0
+    let hi = t.sorted.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if t.sorted[mid] < want { lo = mid + 1 } else { hi = mid }
+    }
+    if lo < t.sorted.len() && t.sorted[lo] >> 32 == want >> 32 { t.sorted[lo].to_u32() } else { model.NONE }
+}
+
+/// Frames a layer covers when it does not say.
+@derive(Copy)
+priv struct Range { from: f32, to: f32 }
+
+/// A layer's references by `ind`, until the whole list is known. NaN-free: `ABSENT` when missing.
+@derive(Copy)
+priv struct Refs { parent: f32, matte: f32 }
+priv const ABSENT: f32 = -1e9
+
+priv fn layer_list(mut l: Loader, v: Val, range: Range) -> model.Span {
+    let at = l.c.layers.len()
+    let refs: Vec<Refs> = []
+    let inds = Inds { sorted: [] }
+    let it = l.j.items(v)
+    loop {
+        let item = l.j.next(mut it)
+        if !item.exists() { break }
+        if !l.j.is_object(item) { continue }
+        let o = l.j.open(item)
+        let ind = num(l, o, K_IND, ABSENT)
+        if ind != ABSENT { inds.sorted.push(ind.to_i32().to_u32().to_u64() << 32 | l.c.layers.len()) }
+        refs.push(Refs { parent: num(l, o, K_PARENT, ABSENT), matte: num(l, o, K_TP, ABSENT) })
+        let layer = layer(mut l, o, range)
+        l.c.layers.push(layer)
+        l.j.close(o)
+    }
+    sort_u64(mut inds.sorted)
+    link(mut l, at, refs, inds)
+    resolve_layer_params(mut l, inds)
+    model.Span { at: at.to_u32(), len: (l.c.layers.len() - at).to_u32() }
+}
+
+/// Heap sort: small, in place and never quadratic.
+@overflow(wrap)
+priv fn sort_u64(mut v: Vec<u64>) {
+    let n = v.len()
+    let sorted = true
+    for i in 1..n { sorted = sorted && v[i - 1] <= v[i] }
+    if sorted { return }
+    let start = n / 2
+    let end = n
+    while end > 1 {
+        if start > 0 { start -= 1 } else {
+            end -= 1
+            let top = v[0]
+            v[0] = v[end]
+            v[end] = top
+        }
+        let i = start
+        loop {
+            let c = i * 2 + 1
+            if c >= end { break }
+            if c + 1 < end && v[c + 1] > v[c] { c += 1 }
+            if v[i] >= v[c] { break }
+            let x = v[i]
+            v[i] = v[c]
+            v[c] = x
+            i = c
+        }
+    }
+}
+
+/// Resolves parents and mattes of the layers from `at` on.
+priv fn link(mut l: Loader, at: u64, refs: Vec<Refs>, inds: Inds) {
+    let parents: Vec<u32> = []
+    let mattes: Vec<u32> = []
+    for i in 0..refs.len() {
+        let r = refs[i]
+        parents.push(if r.parent == ABSENT { model.NONE } else { find_layer(inds, r.parent) })
+        let layer = l.c.layers[at + i]
+        mattes.push(if layer.matte == .None { model.NONE } else if r.matte != ABSENT { find_layer(inds, r.matte) } else if i > 0 {
+            // The classic form: the layer above, which then only serves as a matte.
+            l.c.layers[at + i - 1].matte_source = true
+            (at + i - 1).to_u32()
+        } else { model.NONE })
+    }
+    let cut_parent = cut_cycles(mut parents, at)
+    let cut_matte = cut_cycles(mut mattes, at)
+    if cut_parent || cut_matte { warn(mut l, "circular layer references") }
+    for i in 0..refs.len() {
+        let layer = l.c.layers[at + i]
+        layer.parent = parents[i]
+        layer.matte_layer = mattes[i]
+        if mattes[i] == model.NONE { layer.matte = .None }
+        l.c.layers[at + i] = layer
+    }
+}
+
+/// Clears links that close a cycle or make a chain longer than `MAX_CHAIN`. `next[i]` is an index
+/// offset by `base`.
+priv fn cut_cycles(mut next: Vec<u32>, base: u64) -> bool {
+    // Links from each node to the end of its chain, plus one; 0 is not known yet.
+    let depth: Vec<u32> = Vec.filled<u32>(next.len(), 0)
+    let path: Vec<u64> = []
+    let cut = false
+    for i in 0..next.len() {
+        let at = i
+        while depth[at] == 0 {
+            depth[at] = std.u32.MAX
+            path.push(at)
+            if next[at] == model.NONE { break }
+            at = next[at].to_u64() - base
+        }
+        while path.try_pop() is .Some(node) {
+            let after = next[node]
+            let d: u32 = if after == model.NONE { 0 } else { depth[after.to_u64() - base] }
+            if d >= MAX_CHAIN {
+                next[node] = model.NONE
+                cut = true
+                d = 0
+            }
+            depth[node] = d + 1
+        }
+    }
+    cut
+}
+
+priv fn layer(mut l: Loader, o: Obj, range: Range) -> model.Layer {
+    let masks = mask_list(mut l, o)
+    let kind = layer_kind(mut l, o, masks)
+    let ks = l.j.open(get(l, o, K_KS))
+    let transform = if ks.to > ks.from { transform(mut l, ks) } else { 0u32 }
+    l.j.close(ks)
+    let stretch = num(l, o, K_SR, 1.0)
+    let tt = int(l, o, K_TT, 0)
+    model.Layer {
+        kind
+        name: name(mut l, o, K_NM)
+        transform
+        parent: model.NONE
+        in_point: num(l, o, K_IP, range.from)
+        out_point: num(l, o, K_OP, range.to)
+        start: num(l, o, K_ST, 0.0)
+        stretch: if stretch.abs() < 1e-4 { 1.0 } else { stretch }
+        hidden: flag(l, o, K_HD)
+        auto_orient: flag(l, o, K_AO)
+        three_d: flag(l, o, K_DDD)
+        blend: blend(l, o)
+        matte: match tt { 1 => .Alpha, 2 => .AlphaInverted, 3 => .Luma, 4 => .LumaInverted, _ => .None }
+        matte_layer: model.NONE
+        matte_source: flag(l, o, K_TD)
+        masks
+        effects: effect_list(mut l, get(l, o, K_EF))
+        styles: style_list(mut l, get(l, o, K_SY))
+    }
+}
+
+priv fn layer_kind(mut l: Loader, o: Obj, masks: model.Span) -> model.LayerKind {
+    let ty = int(l, o, K_TY, model.NONE)
+    if ty == 0 || ty == 2 {
+        let id = id_name(mut l, get(l, o, K_REF_ID))
+        let def: Def = if id.to_u64() < l.defs.len() { l.defs[id] } else { .None }
+        if ty == 0 && def is .Comp(comp) {
+            return .Precomp { comp, width: num(l, o, 'w', l.c.width), height: num(l, o, 'h', l.c.height), remap: field(mut l, o, K_TM, SCALAR) }
+        }
+        if ty == 2 && def is .Image(image) { return .Image { image } }
+        warn(mut l, if ty == 0 { "missing precomp" } else { "missing image" })
+        return .Null
+    }
+    if ty == 1 { return .Solid { width: num(l, o, K_SW, 0.0), height: num(l, o, K_SH, 0.0), color: hex_color(text(l, o, K_SC)) } }
+    if ty == 3 { return .Null }
+    if ty == 4 { return .Shape { items: shape_list(mut l, get(l, o, K_SHAPES)) } }
+    if ty == 5 { return .Text { text: text_layer(mut l, get(l, o, 't'), masks.len) } }
+    if ty == 13 { return .Camera { perspective: field_or(mut l, o, K_PE, 0.0) } }
+    .Other
+}
+
+/// `#rgb` or `#rrggbb` as `0xRRGGBB`; anything else is black.
+@overflow(wrap)
+priv fn hex_color(s: str) -> u32 {
+    let b: [u8] = s
+    let v: u32 = 0
+    let n: u64 = 0
+    for c in b {
+        if c == '#' { continue }
+        let lower = c | 0x20
+        let d: u8 = if c - '0' <= 9 { c - '0' } else if lower - 'a' < 6 { lower - 'a' + 10 } else { return 0 }
+        v = v << 4 | d.to_u32()
+        n += 1
+        if n == 6 { return v }
+    }
+    if n == 3 { ((v >> 8) * 0x11 << 16) | ((v >> 4 & 15) * 0x11 << 8) | (v & 15) * 0x11 } else { 0 }
+}
+
+priv fn mask_list(mut l: Loader, o: Obj) -> model.Span {
+    let at = l.c.masks.len()
+    let has = get(l, o, K_HAS_MASK)
+    let it = l.j.items(if has.exists() && !l.j.flag(has) { MISSING } else { get(l, o, K_MASKS) })
+    loop {
+        let item = l.j.next(mut it)
+        if !item.exists() { break }
+        let m = l.j.open(item)
+        let mode: str = text(l, m, K_MODE)
+        let path = path_prop(mut l, get(l, m, K_PT), get(l, m, K_CL))
+        let mask = model.Mask {
+            mode: mask_mode(mode)
+            inverted: flag(l, m, K_INV)
+            path
+            opacity: field_or(mut l, m, 'o', 100.0)
+            expand: field(mut l, m, 'x', SCALAR)
+            feather: field(mut l, m, 'f', POINT)
+        }
+        l.c.masks.push(mask)
+        l.j.close(m)
+    }
+    model.Span { at: at.to_u32(), len: (l.c.masks.len() - at).to_u32() }
+}
+
+priv fn mask_mode(s: str) -> model.MaskMode {
+    if s == "n" { return .None }
+    if s == "s" { return .Subtract }
+    if s == "i" { return .Intersect }
+    if s == "l" { return .Lighten }
+    if s == "d" { return .Darken }
+    if s == "f" { return .Difference }
+    .Add
+}
