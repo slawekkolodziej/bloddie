@@ -1,0 +1,50 @@
+namespace eval
+
+priv const LINE: str = "{\"ty\":0,\"nm\":\"Trazo\",\"c\":{\"a\":0,\"k\":[1,0,0,1],\"ix\":2},\"s\":{\"a\":0,\"k\":3,\"ix\":3}}"
+priv const SHADE: str = "{\"ty\":1,\"nm\":\"Drop Shadow\",\"c\":{\"k\":[0,0,0,1]},\"o\":{\"k\":75},\"a\":{\"k\":120},\"s\":{\"k\":5},\"d\":{\"k\":5},\"ch\":{\"k\":0},\"bm\":{\"k\":5},\"no\":{\"k\":0},\"lc\":{\"k\":1}}"
+priv const SHADE_IN: str = "{\"ty\":2,\"c\":{\"k\":[0,0,0,1]},\"o\":{\"k\":75},\"a\":{\"k\":120},\"s\":{\"k\":5},\"d\":{\"k\":5},\"ch\":{\"k\":0},\"bm\":{\"k\":5},\"no\":{\"k\":0}}"
+priv const HALO: str = "{\"ty\":3,\"c\":{\"k\":[1,1,0.745098039216,1]},\"o\":{\"k\":75},\"s\":{\"k\":5},\"r\":{\"k\":50},\"ch\":{\"k\":0},\"bm\":{\"k\":11},\"no\":{\"k\":0},\"j\":{\"k\":0}}"
+priv const GLOW_IN: str = "{\"ty\":4,\"c\":{\"k\":[1,1,0.745098039216,1]},\"o\":{\"k\":75},\"s\":{\"k\":5},\"r\":{\"k\":50},\"sr\":{\"k\":1},\"ch\":{\"k\":0},\"bm\":{\"k\":11},\"no\":{\"k\":0},\"j\":{\"k\":0}}"
+/// What version 5.7.4 added to the exporter.
+priv const REST: str = "{\"ty\":5,\"bs\":{\"k\":2},\"bt\":{\"k\":1},\"sr\":{\"k\":100},\"bd\":{\"k\":1},\"s\":{\"k\":5},\"sf\":{\"k\":0},\"ga\":{\"k\":0},\"a\":{\"k\":120},\"ll\":{\"k\":30},\"hm\":{\"k\":11},\"hc\":{\"k\":[1,1,1,1]},\"ho\":{\"k\":75},\"sm\":{\"k\":5},\"sc\":{\"k\":[0,0,0,1]},\"so\":{\"k\":75}},{\"ty\":6,\"bm\":{\"k\":5},\"c\":{\"k\":[0,0,0,1]},\"o\":{\"k\":50},\"a\":{\"k\":19},\"d\":{\"k\":11},\"s\":{\"k\":14},\"in\":{\"k\":1}},{\"ty\":7,\"bm\":{\"k\":1},\"c\":{\"k\":[1,0,0,1]},\"so\":{\"k\":100}},{\"ty\":8,\"bm\":{\"k\":1},\"o\":{\"k\":100},\"gf\":{\"a\":0},\"gs\":{\"k\":100},\"a\":{\"k\":90},\"gt\":{\"k\":1},\"re\":{\"k\":0},\"al\":{\"k\":1},\"s\":{\"k\":100},\"of\":{\"k\":[0,0]}}"
+
+/// What is left of the styles of each layer, by type.
+priv fn sorted(layers: str) -> Vec<Vec<u32>> fails { parse.Error } {
+    let l = parse.load("{\"v\":\"5.7.0\",\"layers\":[$layers]}")?
+    let parse.Loaded { comp, .. } = move l
+    drop_untouched(mut comp)
+    [[comp.styles[k.to_u64()].ty for k in l.styles.at..l.styles.at + l.styles.len] for l in comp.layers]
+}
+
+priv fn kept(styles: str) -> Vec<u32> fails { parse.Error } { sorted("{\"ty\":3,\"sy\":[$styles]}")?[0].clone() }
+
+test "styles that nobody touched are left out if the layer has them all" {
+    assert kept("$SHADE,$SHADE_IN,$HALO,$GLOW_IN,$LINE")? == []
+    assert kept("$SHADE,$SHADE_IN,$HALO,$GLOW_IN,$REST,$LINE")? == []
+}
+
+test "a style that was chosen stays, even as After Effects made it" {
+    assert kept(SHADE)? == [1u32]
+    assert kept("$HALO,$LINE")? == [3u32, 0]
+    assert kept("$SHADE,$SHADE_IN,$HALO,$LINE")? == [1u32, 2, 3, 0]
+    // Some of the later ones are missing, so somebody switched them off.
+    assert kept("$SHADE,$SHADE_IN,$HALO,$GLOW_IN,$LINE,{\"ty\":7}")? == [1u32, 2, 3, 4, 0, 7]
+    assert kept("$SHADE,$SHADE_IN,$HALO,$GLOW_IN,$LINE,{\"ty\":36}")?.len() == 6
+}
+
+test "one changed value keeps a style, but not those around it" {
+    for changed in [
+        "\"o\":{\"k\":74.5}", "\"s\":{\"k\":0}", "\"c\":{\"k\":[0,0.01,0,1]}", "\"c\":{\"k\":[-1,0,0,1]}", "\"bm\":{\"k\":1}"
+        "\"o\":{\"a\":1,\"k\":[{\"t\":0,\"s\":[75]},{\"t\":9,\"s\":[0]}]}", "\"o\":{\"k\":75,\"x\":\"var $$bm_rt = 5\"}", "\"o\":{\"k\":75,\"sid\":\"a\"}"
+        "\"zz\":{\"k\":0}",
+    ] {
+        let shadow = "{\"ty\":1,\"c\":{\"k\":[0,0,0,1]},\"o\":{\"k\":75},\"s\":{\"k\":5},$changed}"
+        assert kept("$shadow,$SHADE_IN,$HALO,$GLOW_IN,$LINE")? == [1u32]
+        assert kept("$shadow,$SHADE_IN,$HALO,$GLOW_IN,$REST,$LINE")? == [1u32]
+    }
+}
+
+test "each layer is judged by itself" {
+    let all = "$SHADE,$SHADE_IN,$HALO,$GLOW_IN,$LINE"
+    assert sorted("{\"ty\":3,\"sy\":[$all]},{\"ty\":3,\"sy\":[$SHADE]},{\"ty\":3},{\"ty\":3,\"sy\":[$all]}")? == [[], [1u32], [], []]
+}

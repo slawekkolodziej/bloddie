@@ -18,7 +18,7 @@ pub const NEEDS_ZIP: i32 = -6
 priv const MAX_ANIMS: u64 = 4096
 
 /// What a handle leads to: an engine, one of its animations, or its shared buffers. One type for all
-/// three, since every type in std.hot costs half a KB, and small, since it is moved out and back.
+/// three, since every type in std.hot brings its own code, and small, since it is moved out and back.
 pub struct Part {
     /// An engine's animations by id, as handles; 0 is a free id.
     priv anims: Vec<u64>
