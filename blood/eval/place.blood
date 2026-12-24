@@ -40,7 +40,7 @@ priv fn placed(mut ev: Evaluator, comp: model.Comp, index: u64, scene: Scene) ->
     let space = world(mut ev, comp, index, scene)
     let l = comp.layers[index]
     let m = if l.three_d && scene.camera is .Some(cam) {
-        let .Some(p) = seen(cam, space, comp, l, scene.t) else { return .None }
+        let .Some(p) = filmed(cam, space, comp, l, scene.t) else { return .None }
         p
     } else { flatten(space) }
     let m = scene.view.mul(m)
