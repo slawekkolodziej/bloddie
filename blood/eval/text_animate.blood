@@ -98,8 +98,8 @@ priv fn shift_hsv(c: dlist.Color, hue: f32, sat: f32, bright: f32) -> dlist.Colo
 
 /// One channel, `k` sixths of a turn from its darkest point.
 priv fn hsv_channel(k: f32, s: f32, v: f32) -> f32 {
-    let k = k - (k / 6.0).floor() * 6.0
-    v - v * s * unit(k.min(4.0 - k))
+    let turn = k - (k / 6.0).floor() * 6.0
+    v - v * s * unit(turn.min(4.0 - turn))
 }
 
 /// Moves the units for animated tracking and line spacing, which push the rest of the line along.
