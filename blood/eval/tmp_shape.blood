@@ -1,7 +1,0 @@
-namespace eval
-priv fn shape_layer(mut ev: Evaluator, comp: model.Comp, items: model.Span, m: geom.Mat, scene: Scene, mut out: dlist.List) {}
-priv fn path_onto(mut ev: Evaluator, comp: model.Comp, p: model.Prop, t: f32, m: geom.Mat, mut out: dlist.List) {
-    let from = out.path.pts.len()
-    path_at(comp, p, t, false, mut out.path)
-    for i in from..out.path.pts.len() { out.path.pts[i] = m.apply(out.path.pts[i]) }
-}
