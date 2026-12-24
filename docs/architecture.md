@@ -33,7 +33,7 @@ budget per canvas, and skipping frames that evaluate to the same display list.
 | `parse` | Lottie JSON, dotLottie | `model.Comp` |
 | `eval` | `Comp` + frame + view matrix | `dlist.List` |
 | `dlist` | | the display list contract |
-| `raster` | `dlist.List` | premultiplied RGBA8, plus the damaged rectangle |
+| `raster` | `dlist.List` | straight RGBA8, plus the damaged rectangle |
 | `playback` | clock ticks, commands | current frame, events |
 | `engine` | the C ABI in [abi.md](abi.md) | calls into all of the above; the only package with FFI |
 | `cli` | a file and a frame | PNG, timings; developer tool, never shipped |
