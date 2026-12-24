@@ -151,11 +151,10 @@ priv fn floats_8(mode: dlist.Blend, dw: simd<u32, 8>, sw: simd<u32, 8>) -> simd<
     let both = sa * da * all_f32(1.0 / 255.0)
     let only_s = sa - both
     let only_d = da - both
-    let half = all_f32(0.5)
-    let r = lanes_u32(s.r * only_s + d.r * only_d + m.r * both + half)
-    let g = lanes_u32(s.g * only_s + d.g * only_d + m.g * both + half)
-    let b = lanes_u32(s.b * only_s + d.b * only_d + m.b * both + half)
-    let a = lanes_u32(sa + only_d + half)
+    let r = lanes_u32(s.r * only_s + d.r * only_d + m.r * both)
+    let g = lanes_u32(s.g * only_s + d.g * only_d + m.g * both)
+    let b = lanes_u32(s.b * only_s + d.b * only_d + m.b * both)
+    let a = lanes_u32(sa + only_d)
     r | (g << 8u32) | (b << 16u32) | (a << 24u32)
 }
 

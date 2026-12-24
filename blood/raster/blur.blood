@@ -190,7 +190,6 @@ priv fn blur_lines(mut a: [i32], mut b: [i32], box: Boxes) {
     let ends = std.simd.f32x8.splat(box.scale * box.tail)
     let now = std.simd.f32x8.splat(1.0 - box.part)
     let then = std.simd.f32x8.splat(box.part)
-    let half = std.simd.f32x8.splat(0.5)
     let before = std.simd.f32x8.splat(0.0)
     let sum = std.simd.i32x8.splat(0i32)
     for i in 1..r * 2 + 1 { sum = sum + std.simd.i32x8.load_slice(a, i * 8) }
@@ -200,7 +199,7 @@ priv fn blur_lines(mut a: [i32], mut b: [i32], box: Boxes) {
         sum = sum + std.simd.i32x8.load_slice(a, at + span - 8)
         let outer = std.simd.i32x8.load_slice(a, at) + std.simd.i32x8.load_slice(a, at + span)
         let value = std.simd.i32x8.to_f32(sum) * scale + std.simd.i32x8.to_f32(outer) * ends
-        std.simd.i32x8.store_slice(std.simd.f32x8.to_i32(value * now + before * then + half), mut b, at + (r + 1) * 8)
+        std.simd.i32x8.store_slice(round_lanes(value * now + before * then), mut b, at + (r + 1) * 8)
         before = value
         sum = sum - std.simd.i32x8.load_slice(a, at + 8)
         at += 8

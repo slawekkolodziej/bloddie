@@ -200,11 +200,19 @@ priv fn mask_cov(mut cov: [u8], by: [u8]) {
 priv fn unpremultiply_row(mut px: [u8]) {
     let zero = std.simd.u32x8.splat(0u32)
     let full = std.simd.u32x8.splat(0xFFu32)
+    // Flat translucent areas repeat, and the division costs more than the comparison.
+    let last = zero
+    let answer = zero
     let i: u64 = 0
     while i + 32 <= px.len {
         let v = std.simd.u32x8.load(px, i)
-        let a = v >> 24u32
-        if !((a == full) | (v == zero)).all() { std.simd.u32x8.store(unpremultiply_8(v), mut px, i) }
+        if !(((v >> 24u32) == full) | (v == zero)).all() {
+            if (v != last).any() {
+                last = v
+                answer = unpremultiply_8(v)
+            }
+            std.simd.u32x8.store(answer, mut px, i)
+        }
         i += 32
     }
     while i + 4 <= px.len {
@@ -221,10 +229,20 @@ priv fn lanes_f32(v: simd<u32, 8>) -> simd<f32, 8> {
     std.simd.i32x8.to_f32(std.simd.i32x8.load(b, 0))
 }
 
+/// Nearest whole numbers, for lanes within 4 million of zero. `std`'s conversion saturates one lane
+/// at a time, which is several times slower; adding 1.5 * 2^23 leaves the integer in the low bits.
+@inline(always)
+@overflow(wrap)
+priv fn round_lanes(v: simd<f32, 8>) -> simd<i32, 8> {
+    let b: [u8; 32] = [0u8; 32]
+    std.simd.f32x8.store(v + std.simd.f32x8.splat(12582912.0), mut b, 0)
+    std.simd.i32x8.load(b, 0) - std.simd.i32x8.splat(0x4B40_0000i32)
+}
+
 @inline(always)
 priv fn lanes_u32(v: simd<f32, 8>) -> simd<u32, 8> {
     let b: [u8; 32] = [0u8; 32]
-    std.simd.i32x8.store(std.simd.f32x8.to_i32(v), mut b, 0)
+    std.simd.i32x8.store(round_lanes(v), mut b, 0)
     std.simd.u32x8.load(b, 0)
 }
 
@@ -232,13 +250,13 @@ priv fn lanes_u32(v: simd<f32, 8>) -> simd<u32, 8> {
 @overflow(wrap)
 priv fn unpremultiply_8(v: simd<u32, 8>) -> simd<u32, 8> {
     let low = std.simd.u32x8.splat(255u32)
-    // A hair over a half, so that `k` rounded down cannot push an exact tie the wrong way.
-    let half = std.simd.f32x8.splat(0.501)
+    // Ties go up, even when `k` was rounded down.
+    let nudge = std.simd.f32x8.splat(0.001)
     let a = v >> 24u32
     let k = std.simd.f32x8.splat(255.0) / lanes_f32(std.simd.u32x8.max(a, std.simd.u32x8.splat(1u32)))
-    let r = std.simd.u32x8.min(lanes_u32(lanes_f32(v & low) * k + half), low)
-    let g = std.simd.u32x8.min(lanes_u32(lanes_f32((v >> 8u32) & low) * k + half), low)
-    let b = std.simd.u32x8.min(lanes_u32(lanes_f32((v >> 16u32) & low) * k + half), low)
+    let r = std.simd.u32x8.min(lanes_u32(lanes_f32(v & low) * k + nudge), low)
+    let g = std.simd.u32x8.min(lanes_u32(lanes_f32((v >> 8u32) & low) * k + nudge), low)
+    let b = std.simd.u32x8.min(lanes_u32(lanes_f32((v >> 16u32) & low) * k + nudge), low)
     r | (g << 8u32) | (b << 16u32) | (a << 24u32)
 }
 
