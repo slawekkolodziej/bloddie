@@ -79,6 +79,29 @@ test "round strokes cover exactly the points within half the width" (seed: u64) 
     }
 }
 
+test "a bend sharper than the smallest step stays within half the width" {
+    // Both nearly come to a point; the offset swings round it in a tiny part of the curve.
+    for (c, width) in [
+        (Cubic { p0: vec2(19.495504, 24.711514), p1: vec2(99.13802, 15.5064745), p2: vec2(4.4178743, 79.29676), p3: vec2(56.82592, 43.81039) }, 53.80981f32)
+        (Cubic { p0: vec2(58.35682, 41.43481), p1: vec2(74.537704, 13.849757), p2: vec2(1.512358, 99.440926), p3: vec2(96.46338, 6.6451097) }, 48.9511)
+        (Cubic { p0: vec2(56.82592, 43.81039), p1: vec2(56.82592, 43.81039), p2: vec2(91.70544, 20.798334), p3: vec2(77.47088, 63.845184) }, 53.80981)
+        (Cubic { p0: vec2(19.927336, 36.3185), p1: vec2(37.9697, 85.90839), p2: vec2(49.268147, 4.867675), p3: vec2(21.84292, 57.624474) }, 55.961285)
+    ] {
+        let src = Path.new()
+        src.move_to(c.p0)
+        src.cubic_to(c.p1, c.p2, c.p3)
+        let flat = Path.new()
+        let buf = Contour.new()
+        flat.append_flat(src, 0.01, mut buf)
+        let p = stroked(src, Pen { width, cap: .Round, join: .Round })
+        for i in 0..1600u32 {
+            let q = vec2((i % 40).to_f32() * 4.0 - 25.0, (i / 40).to_f32() * 4.0 - 25.0)
+            let off = distance_to(flat, q) - width * 0.5
+            assert if winding_at(p, q) != 0 { off < 0.08 } else { off > -0.08 }
+        }
+    }
+}
+
 test "stroke contours all wind the same way" (seed: u64) {
     let rng = std.rand.seeded(seed)
     for _ in 0..10u32 {

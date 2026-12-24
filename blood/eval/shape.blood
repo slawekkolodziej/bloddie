@@ -51,9 +51,9 @@ priv fn walk(mut ev: Evaluator, comp: model.Comp, list: model.Span, t: f32, dept
                 leave_group(mut ev, comp, comp.transforms[transform.to_u64()], t, item, draw)
             }
             .Path { .. } | .Rect { .. } | .Ellipse { .. } | .Star { .. } => {
-                let from = geo_mark(ev)
+                let from = end_of(ev.geo)
                 outline(comp, s.kind, t, mut ev.geo)
-                let path = geo_since(ev, from)
+                let path = run_from(ev.geo, from)
                 if path.pts.len > 0 && spend(mut ev, path.pts.len.to_u64()) {
                     ev.items.push(Item { path, mat: geom.IDENTITY })
                 }
@@ -125,16 +125,6 @@ priv fn outline(comp: model.Comp, kind: model.ShapeKind, t: f32, mut out: geom.P
             reversed
         })
         _ => {}
-    }
-}
-
-@inline priv fn geo_mark(ev: Evaluator) -> Mark { Mark { verbs: ev.geo.verbs.len(), pts: ev.geo.pts.len() } }
-
-@inline
-priv fn geo_since(ev: Evaluator, m: Mark) -> dlist.PathRef {
-    dlist.PathRef {
-        verbs: dlist.Span { at: m.verbs.to_u32(), len: (ev.geo.verbs.len() - m.verbs).to_u32() }
-        pts: dlist.Span { at: m.pts.to_u32(), len: (ev.geo.pts.len() - m.pts).to_u32() }
     }
 }
 

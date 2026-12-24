@@ -61,8 +61,8 @@ priv fn hermite(a: Node, b: Node, w: f32) -> Cubic {
     Cubic { p0, p1: p0.add(a.u.scale(a.pace(w) * k)), p2: p3.sub(b.u.scale(b.pace(w) * k)), p3 }
 }
 
-const MIN_STEP: f32 = 0.0078125
-const MAX_PIECES: u32 = 96
+const MIN_STEP: f32 = 0.00390625
+const MAX_PIECES: u32 = 128
 
 /// Appends the offset of `c` by `w` along the normal to `out`, whose current point must already
 /// be the offset of the start. `d0` and `d1` are the unit tangents at the ends. Backward
@@ -91,15 +91,24 @@ priv fn offset_curve(c: Cubic, d0: Vec2, d1: Vec2, w: f32, tol: f32, mut out: Pa
             step = (t1 - a.t) * 0.5
             continue
         }
+        // Too tight a bend for a cubic at any step: a fan around it, which stays within the stroke.
+        let sharp = smallest && err > tol
+        let (r0, r1) = (a.u.perp().scale(w), b.u.perp().scale(w))
         if back {
             // The outline goes along the centres of curvature, and the stretch closes on them.
             let (from, to) = (a.pivot(w), b.pivot(w))
             if !behind { out.line_to(from) }
             out.line_to(to)
-            if w > 0.0 { extra.push_strip(q.reversed(), from, to) } else { extra.push_strip(q, to, from) }
+            if sharp {
+                let (first, last) = if w > 0.0 { (r1, r0) } else { (r0, r1) }
+                extra.move_to(b.p.add(first))
+                extra.arc_to(b.p, first, last, b.u)
+                extra.line_to(b.p)
+                extra.close()
+            } else if w > 0.0 { extra.push_strip(q.reversed(), from, to) } else { extra.push_strip(q, to, from) }
         } else {
             if behind { out.line_to(q.p0) }
-            if smallest && err > tol { out.arc_to(b.p, a.u.perp().scale(w), b.u.perp().scale(w), b.u) } else { out.cubic_to(q.p1, q.p2, q.p3) }
+            if sharp { out.arc_to(b.p, r0, r1, b.u) } else { out.cubic_to(q.p1, q.p2, q.p3) }
         }
         behind = back
         a = b
