@@ -1,0 +1,142 @@
+namespace eval
+
+// Turning a run of ops into one picture: opacity, blend modes and effects on a whole layer.
+// A real layer costs the rasterizer a buffer, so it is only used when folding cannot do the job.
+
+/// What a run of ops draws at its own level, not counting ops nested in layers.
+@derive(Copy)
+priv struct Survey {
+    bounds: geom.Rect
+    /// No two draws share a pixel, so each can take the group's opacity and blend mode itself.
+    apart: bool
+    /// Some draw uses a blend mode, which must not see what is under the group.
+    blended: bool
+}
+
+/// Beyond this many draws the pairwise overlap test costs more than it tends to save.
+priv const MAX_APART: u64 = 8
+
+priv fn survey(l: dlist.List, from: u64) -> Survey {
+    let s = Survey { bounds: geom.NOWHERE, apart: true, blended: false }
+    let seen: [geom.Rect; 8] = [geom.NOWHERE; 8]
+    let n: u64 = 0
+    let depth: u32 = 0
+    for i in from..l.ops.len() {
+        let (r, mode) = match l.ops[i] {
+            .Fill { blend, bounds, .. } => (bounds, blend)
+            .Image { blend, bounds, .. } => (bounds, blend)
+            .Pop { blend, bounds, .. } => {
+                depth -= 1
+                (bounds, blend)
+            }
+            .Push { .. } => {
+                depth += 1
+                continue
+            }
+            .PopMatte { .. } => {
+                depth -= 1
+                continue
+            }
+            .PushClip { .. } | .PopClip => continue
+        }
+        if depth > 0 { continue }
+        s.bounds = s.bounds.union(r)
+        s.blended = s.blended || mode != .Normal
+        if n == MAX_APART { s.apart = false }
+        if s.apart {
+            for k in 0..n {
+                if overlaps(seen[k], r) {
+                    s.apart = false
+                    break
+                }
+            }
+            if s.apart {
+                seen[n] = r
+                n += 1
+            }
+        }
+    }
+    s
+}
+
+/// Gives every top-level draw since `from` the group's opacity and blend mode. Its own mode had
+/// nothing under it to blend with.
+priv fn fold(mut l: dlist.List, from: u64, alpha: f32, blend: dlist.Blend) {
+    let depth: u32 = 0
+    for i in from..l.ops.len() {
+        match l.ops[i] {
+            .Fill { path, rule, paint, bounds, .. } => {
+                if depth == 0 {
+                    l.ops[i] = .Fill { path, rule, paint, blend, bounds }
+                    fade(mut l.paints[paint.to_u64()], alpha)
+                }
+            }
+            .Image { image, mat, alpha: own, bounds, .. } => {
+                if depth == 0 { l.ops[i] = .Image { image, mat, alpha: own * alpha, blend, bounds } }
+            }
+            .Push { .. } => { depth += 1 }
+            .PopMatte { .. } => { depth -= 1 }
+            .Pop { alpha: own, fx, bounds, .. } => {
+                depth -= 1
+                if depth == 0 { l.ops[i] = .Pop { alpha: own * alpha, blend, fx, bounds } }
+            }
+            .PushClip { .. } | .PopClip => {}
+        }
+    }
+}
+
+priv fn fade(mut p: dlist.Paint, by: f32) {
+    p = match p {
+        .Solid { color } => .Solid { color: dlist.Color { a: color.a * by, ..color } }
+        .Linear { inv, stops, alpha } => .Linear { inv, stops, alpha: alpha * by }
+        .Radial { inv, stops, alpha, focal } => .Radial { inv, stops, alpha: alpha * by, focal }
+    }
+}
+
+/// Starts a layer in front of the ops drawn since `from`.
+priv fn wrap(mut l: dlist.List, from: u64, bounds: geom.Rect) {
+    let n = l.ops.len() - from
+    l.ops.push(.Push { bounds })
+    l.ops.copy_within(from + 1, from, n)
+    l.ops[from] = .Push { bounds }
+}
+
+/// Composites everything since `from` as one picture.
+priv fn finish(mut l: dlist.List, from: u64, alpha: f32, blend: dlist.Blend) {
+    if l.ops.len() == from { return }
+    let plain = alpha >= 1.0 && blend == .Normal
+    let s = survey(l, from)
+    if plain && !s.blended { return }
+    if s.apart {
+        fold(mut l, from, alpha, blend)
+        return
+    }
+    wrap(mut l, from, s.bounds)
+    l.ops.push(.Pop { alpha, blend, fx: NO_FX, bounds: s.bounds })
+}
+
+priv const NO_FX: dlist.Span = dlist.Span { at: 0, len: 0 }
+
+/// How far `fx` spreads a picture that covers `drawn`.
+priv fn spread(l: dlist.List, fx: dlist.Span, drawn: geom.Rect) -> geom.Rect {
+    let r = drawn
+    let at = fx.at.to_u64()
+    for i in at..at + fx.len.to_u64() {
+        r = match l.fx[i] {
+            .Blur { sigma_x, sigma_y, .. } => soften(r, sigma_x, sigma_y)
+            .DropShadow { dx, dy, sigma, .. } => {
+                let s = soften(r, sigma, sigma)
+                r.union(geom.Rect { x0: s.x0 + dx, y0: s.y0 + dy, x1: s.x1 + dx, y1: s.y1 + dy })
+            }
+            .InnerShadow { .. } | .ColorMatrix { .. } | .Lut { .. } | .Tritone { .. } => r
+        }
+    }
+    r
+}
+
+/// Three sigmas hold all of a Gaussian that 8 bits can show.
+priv fn soften(r: geom.Rect, sx: f32, sy: f32) -> geom.Rect {
+    let x = (sx * 3.0).ceil()
+    let y = (sy * 3.0).ceil()
+    geom.Rect { x0: r.x0 - x, y0: r.y0 - y, x1: r.x1 + x, y1: r.y1 + y }
+}

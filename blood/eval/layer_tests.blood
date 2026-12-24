@@ -1,0 +1,206 @@
+namespace eval
+
+test "layers draw bottom to top, and hidden or finished ones not at all" {
+    let c = mk_comp()
+    let top = mk_solid(mut c, 10.0, 0xFF0000)
+    let hidden = model.Layer { hidden: true, ..mk_solid(mut c, 10.0, 0) }
+    let over = model.Layer { out_point: 5.0, ..mk_solid(mut c, 10.0, 0) }
+    let bottom = mk_solid(mut c, 20.0, 0x0000FF)
+    let _ = mk_list(mut c, [top, hidden, over, bottom])
+    let l = mk_frame(c, 5.0)
+    assert shape_of(l) == "FF"
+    assert color_of(l, 0).b == 1.0 && color_of(l, 1).r == 1.0
+    assert bounds_at(l, 0) == mk_rect(0.0, 0.0, 20.0, 20.0)
+}
+
+test "in is inclusive and out exclusive, the other way round when time is reversed" {
+    let c = mk_comp()
+    let _ = mk_list(mut c, [model.Layer { in_point: 2.0, out_point: 5.0, ..mk_solid(mut c, 10.0, 0) }])
+    assert mk_frame(c, 1.9).ops.len() == 0 && mk_frame(c, 2.0).ops.len() == 1
+    assert mk_frame(c, 4.9).ops.len() == 1 && mk_frame(c, 5.0).ops.len() == 0
+    let c = mk_comp()
+    let _ = mk_list(mut c, [model.Layer { in_point: 5.0, out_point: 2.0, ..mk_solid(mut c, 10.0, 0) }])
+    assert mk_frame(c, 2.0).ops.len() == 0 && mk_frame(c, 5.0).ops.len() == 1
+}
+
+test "parents move their children, even when hidden or finished" {
+    let c = mk_comp()
+    let child = model.Layer { parent: 1, ..mk_solid_at(mut c, 10.0, 0, 5.0, 5.0) }
+    let pos = mk_vec(mut c, 20.0, 30.0)
+    let transform = mk_tr(mut c, model.Transform { pos, ..mk_transform() })
+    let null = model.Layer { transform, hidden: true, out_point: 0.0, ..mk_layer(mut c, .Null) }
+    let _ = mk_list(mut c, [child, null])
+    assert bounds_at(mk_frame(c, 1.0), 0) == mk_rect(25.0, 35.0, 35.0, 45.0)
+}
+
+test "a parent cycle ends" {
+    let c = mk_comp()
+    let a = model.Layer { parent: 1, ..mk_solid(mut c, 10.0, 0) }
+    let b = model.Layer { parent: 0, ..mk_solid(mut c, 10.0, 0) }
+    let _ = mk_list(mut c, [a, b])
+    assert shape_of(mk_frame(c, 0.0)) == "FF"
+}
+
+test "nothing invisible is emitted: off canvas, zero scale, zero opacity, not a number" {
+    let c = mk_comp()
+    let off = mk_solid_at(mut c, 10.0, 0, 200.0, 0.0)
+    let scale = mk_vec(mut c, 0.0, 100.0)
+    let flat = model.Layer { transform: mk_tr(mut c, model.Transform { scale, ..mk_transform() }), ..mk_solid(mut c, 10.0, 0) }
+    let opacity = mk_num(mut c, 0.0)
+    let clear = model.Layer { transform: mk_tr(mut c, model.Transform { opacity, ..mk_transform() }), ..mk_solid(mut c, 10.0, 0) }
+    let nan = mk_solid_at(mut c, 10.0, 0, std.f32.NAN, 0.0)
+    let huge = mk_solid_at(mut c, 10.0, 0, std.f32.MAX, std.f32.INFINITY)
+    let _ = mk_list(mut c, [off, flat, clear, nan, huge])
+    let l = mk_frame(c, 0.0)
+    assert l.ops.len() == 0 && l.path.verbs.len() == 0 && l.paints.len() == 0
+}
+
+priv fn mk_faded(mut c: model.Comp, l: model.Layer, percent: f32) -> model.Layer {
+    let opacity = mk_num(mut c, percent)
+    model.Layer { transform: mk_tr(mut c, model.Transform { opacity, ..mk_transform() }), ..l }
+}
+
+test "opacity and blend of a single draw fold into it" {
+    let c = mk_comp()
+    let l = model.Layer { blend: 1, ..mk_faded(mut c, mk_solid(mut c, 10.0, 0), 50.0) }
+    let _ = mk_list(mut c, [l])
+    let l = mk_frame(c, 0.0)
+    assert shape_of(l) == "F"
+    assert color_of(l, 0).a == 0.5 && blend_at(l, 0) == .Multiply
+}
+
+test "a faded precomp needs a layer only when its content overlaps" {
+    let c = mk_comp()
+    let pre = mk_layer(mut c, .Precomp { comp: 1, width: 100.0, height: 100.0, remap: model.Prop.absent() })
+    let _ = mk_list(mut c, [mk_faded(mut c, pre, 50.0)])
+    let a = mk_solid(mut c, 20.0, 0)
+    let _ = mk_list(mut c, [a, mk_solid_at(mut c, 20.0, 0, 50.0, 50.0)])
+    let l = mk_frame(c, 0.0)
+    assert shape_of(l) == "FF"
+    assert color_of(l, 0).a == 0.5 && color_of(l, 1).a == 0.5
+
+    let c = mk_comp()
+    let pre = mk_layer(mut c, .Precomp { comp: 1, width: 100.0, height: 100.0, remap: model.Prop.absent() })
+    let _ = mk_list(mut c, [mk_faded(mut c, pre, 50.0)])
+    let a = mk_solid(mut c, 20.0, 0)
+    let _ = mk_list(mut c, [a, mk_solid_at(mut c, 20.0, 0, 10.0, 10.0)])
+    let l = mk_frame(c, 0.0)
+    assert shape_of(l) == "[FF]"
+    assert color_of(l, 1).a == 1.0
+    assert bounds_at(l, 0) == mk_rect(0.0, 0.0, 30.0, 30.0)
+    assert alpha_at(l, 3) == 0.5
+}
+
+test "blend modes inside a precomp do not reach what is under it" {
+    let c = mk_comp()
+    let pre = mk_layer(mut c, .Precomp { comp: 1, width: 100.0, height: 100.0, remap: model.Prop.absent() })
+    let _ = mk_list(mut c, [pre, mk_solid(mut c, 100.0, 0xFFFFFF)])
+    let over = model.Layer { blend: 1, ..mk_solid(mut c, 20.0, 0) }
+    let _ = mk_list(mut c, [over, mk_solid(mut c, 20.0, 0)])
+    let l = mk_frame(c, 0.0)
+    assert shape_of(l) == "F[FF]"
+    assert blend_at(l, 3) == .Multiply && blend_at(l, 4) == .Normal
+}
+
+test "a precomp is cut to its size only where something crosses it" {
+    let c = mk_comp()
+    let pre = mk_layer(mut c, .Precomp { comp: 1, width: 50.0, height: 50.0, remap: model.Prop.absent() })
+    let _ = mk_list(mut c, [pre])
+    let _ = mk_list(mut c, [mk_solid(mut c, 50.0, 0)])
+    assert shape_of(mk_frame(c, 0.0)) == "F"
+
+    let c = mk_comp()
+    let pre = mk_layer(mut c, .Precomp { comp: 1, width: 50.0, height: 50.0, remap: model.Prop.absent() })
+    let _ = mk_list(mut c, [pre])
+    let _ = mk_list(mut c, [mk_solid(mut c, 60.0, 0)])
+    let l = mk_frame(c, 0.0)
+    assert shape_of(l) == "(F)"
+    assert bounds_at(l, 1) == mk_rect(0.0, 0.0, 50.0, 50.0)
+}
+
+test "a composition smaller than the canvas does not leak into the margin" {
+    let c = mk_comp()
+    let _ = mk_list(mut c, [mk_solid_at(mut c, 100.0, 0, -50.0, 0.0), mk_solid_at(mut c, 100.0, 0, 50.0, 0.0)])
+    let ev = Evaluator.new()
+    let out = dlist.List.new()
+    ev.frame(c, 0.0, geom.Mat.translate(50.0, 0.0), 200, 100, mut out)
+    assert shape_of(out) == "(FF)"
+    assert bounds_at(out, 0) == mk_rect(50.0, 0.0, 150.0, 100.0)
+    assert bounds_at(out, 1) == mk_rect(100.0, 0.0, 150.0, 100.0)
+}
+
+test "precomp time starts, stretches and remaps" {
+    let c = mk_comp()
+    let none = model.Prop.absent()
+    let l = model.Layer { start: 10.0, stretch: 2.0, ..mk_layer(mut c, .Precomp { comp: 1, width: 1.0, height: 1.0, remap: none }) }
+    assert inner_time(c, l, 20.0) == 5.0
+    assert inner_time(c, model.Layer { stretch: 0.0, ..l }, 20.0) == 10.0
+    let remap = mk_num(mut c, 0.5)
+    let l = model.Layer { kind: .Precomp { comp: 1, width: 1.0, height: 1.0, remap }, ..l }
+    assert inner_time(c, l, 20.0) == 15.0
+    let remap = mk_num(mut c, 2.0)
+    assert inner_time(c, model.Layer { kind: .Precomp { comp: 1, width: 1.0, height: 1.0, remap }, ..l }, 20.0) == 59.0
+}
+
+test "a precomp that contains itself ends, however often" {
+    let c = mk_comp()
+    let pre = mk_layer(mut c, .Precomp { comp: 0, width: 100.0, height: 100.0, remap: model.Prop.absent() })
+    let _ = mk_list(mut c, [pre, pre, pre, pre, mk_solid(mut c, 10.0, 0)])
+    let ev = Evaluator.new()
+    ev.budget = 5000
+    let out = dlist.List.new()
+    let scene = Scene { view: geom.IDENTITY, clip: mk_rect(0.0, 0.0, 100.0, 100.0), t: 0.0, depth: 0, visit: 0, camera: .None }
+    for _ in 0u32..5 { ev.worlds.push(World { visit: 0, space: FLAT }) }
+    composition(mut ev, c, 0, 100.0, 100.0, scene, mut out)
+    assert ev.budget == 0 && out.ops.len() > 0
+}
+
+priv fn mk_matted(kind: model.MatteKind, matte_at: f32) -> dlist.List {
+    let c = mk_comp()
+    let source = model.Layer { matte_source: true, ..mk_solid_at(mut c, 40.0, 0xFFFFFF, matte_at, 0.0) }
+    let _ = mk_list(mut c, [source, model.Layer { matte: kind, matte_layer: 0, ..mk_solid(mut c, 50.0, 0) }])
+    mk_frame(c, 0.0)
+}
+
+test "a matte draws its source once, into the layer" {
+    let l = mk_matted(.Luma, 20.0)
+    assert shape_of(l) == "[F[FM]"
+    assert l.ops[4] is .PopMatte { mode: .Luma }
+    assert bounds_at(l, 5) == mk_rect(20.0, 0.0, 50.0, 40.0)
+}
+
+test "a matte that misses hides the layer, or shows all of it when inverted" {
+    assert shape_of(mk_matted(.Alpha, 200.0)) == ""
+    assert shape_of(mk_matted(.AlphaInverted, 200.0)) == "[F]"
+    assert bounds_at(mk_matted(.AlphaInverted, 20.0), 5) == mk_rect(0.0, 0.0, 50.0, 50.0)
+}
+
+test "layers that are each other's matte end" {
+    let c = mk_comp()
+    let a = model.Layer { matte: .Alpha, matte_layer: 1, ..mk_solid(mut c, 50.0, 0) }
+    let _ = mk_list(mut c, [a, model.Layer { matte_layer: 0, ..a }])
+    assert mk_frame(c, 0.0).ops.len() < 1000
+}
+
+test "images map their pixels and keep their own opacity" {
+    let c = mk_comp()
+    c.images.push(model.Image { name: 0, width: 30.0, height: 20.0, src: 0 })
+    let _ = mk_list(mut c, [mk_faded(mut c, mk_layer(mut c, .Image { image: 0 }), 25.0)])
+    let l = mk_frame(c, 0.0)
+    assert alpha_at(l, 0) == 0.25
+    assert bounds_at(l, 0) == mk_rect(0.0, 0.0, 30.0, 20.0)
+}
+
+test "a camera scales 3D layers by depth and leaves 2D ones alone" {
+    let c = mk_comp()
+    let eye = mk_prop(mut c, [50.0, 50.0, -100.0])
+    let cam = mk_layer(mut c, .Camera { perspective: mk_num(mut c, 100.0) })
+    let cam = model.Layer { transform: mk_tr(mut c, model.Transform { pos: eye, ..mk_transform() }), ..cam }
+    let far = mk_prop(mut c, [0.0, 0.0, 100.0])
+    let deep = model.Transform { pos: far, ..mk_transform() }
+    let deep = model.Layer { three_d: true, transform: mk_tr(mut c, deep), ..mk_solid(mut c, 100.0, 0) }
+    let _ = mk_list(mut c, [cam, deep, mk_solid(mut c, 100.0, 0)])
+    let l = mk_frame(c, 0.0)
+    assert bounds_at(l, 0) == mk_rect(0.0, 0.0, 100.0, 100.0)
+    assert bounds_at(l, 1) == mk_rect(25.0, 25.0, 75.0, 75.0)
+}

@@ -1,0 +1,146 @@
+namespace eval
+
+/// Where a time falls among a property's keyframes: key `key`, `u` of the way to the next one
+/// (0..1, before easing).
+@derive(Copy)
+priv struct Seg { key: u64, u: f32 }
+
+/// The last key at or before `t`; the first when `t` is earlier. `keys` is not empty.
+priv fn locate(comp: model.Comp, keys: model.Span, t: f32) -> Seg {
+    let at = keys.at.to_u64()
+    let lo = at
+    let hi = at + keys.len.to_u64()
+    while hi - lo > 1 {
+        let mid = lo + (hi - lo) / 2
+        if comp.keys[mid].t <= t { lo = mid } else { hi = mid }
+    }
+    let k = comp.keys[lo]
+    if k.hold || lo + 1 >= at + keys.len.to_u64() || !(t > k.t) { return Seg { key: lo, u: 0.0 } }
+    let span = comp.keys[lo + 1].t - k.t
+    Seg { key: lo, u: if span > 0.0 { ((t - k.t) / span).min(1.0) } else { 0.0 } }
+}
+
+/// Eased progress of one dimension. Dimensions past the stored curves share the last one.
+priv fn eased(comp: model.Comp, k: model.Key, dim: u32, u: f32) -> f32 {
+    if k.ease_dims == 0 || u <= 0.0 { return u }
+    let d = if dim < k.ease_dims { dim } else { k.ease_dims - 1 }
+    let e = k.ease.to_u64() + d.to_u64() * 4
+    ease(comp.nums[e], comp.nums[e + 1], comp.nums[e + 2], comp.nums[e + 3], u)
+}
+
+/// Dimension `dim` of `p` at `t`, ignoring any motion path.
+priv fn dim_at(comp: model.Comp, p: model.Prop, dim: u32, t: f32) -> f32 {
+    let d = dim.to_u64()
+    if p.keys.len == 0 { return comp.nums[p.at.to_u64() + d] }
+    let seg = locate(comp, p.keys, t)
+    let k = comp.keys[seg.key]
+    let from = comp.nums[k.from.to_u64() + d]
+    if seg.u <= 0.0 { return from }
+    from + (comp.nums[k.to.to_u64() + d] - from) * eased(comp, k, dim, seg.u)
+}
+
+priv fn num_at(comp: model.Comp, p: model.Prop, t: f32, missing: f32) -> f32 {
+    if p.dims == 0 { missing } else { dim_at(comp, p, 0, t) }
+}
+
+/// `num_at` for the values files give in percent, as a fraction.
+@inline
+priv fn percent_at(comp: model.Comp, p: model.Prop, t: f32, missing: f32) -> f32 {
+    num_at(comp, p, t, missing * 100.0) * 0.01
+}
+
+/// Percent clamped to 0..1. NaN reads as 0.
+@inline
+priv fn opacity_at(comp: model.Comp, p: model.Prop, t: f32) -> f32 {
+    percent_at(comp, p, t, 1.0).max(0.0).min(1.0)
+}
+
+/// A point, following the motion path when the key has one.
+priv fn vec2_at(comp: model.Comp, p: model.Prop, t: f32, missing: geom.Vec2) -> geom.Vec2 {
+    if p.dims == 0 { return missing }
+    if p.dims == 1 { return geom.vec2(dim_at(comp, p, 0, t), missing.y) }
+    if p.keys.len == 0 {
+        let at = p.at.to_u64()
+        return geom.vec2(comp.nums[at], comp.nums[at + 1])
+    }
+    let seg = locate(comp, p.keys, t)
+    let k = comp.keys[seg.key]
+    let from = point(comp, k.from)
+    if seg.u <= 0.0 { return from }
+    let to = point(comp, k.to)
+    if k.spatial != model.NONE {
+        return motion(comp, k, from, to, arc_param(comp, k, eased(comp, k, 0, seg.u)))
+    }
+    let u = eased(comp, k, 0, seg.u)
+    let v = if k.ease_dims > 1 { eased(comp, k, 1, seg.u) } else { u }
+    geom.vec2(from.x + (to.x - from.x) * u, from.y + (to.y - from.y) * v)
+}
+
+/// The third dimension, or `missing` for a 2D value.
+priv fn z_at(comp: model.Comp, p: model.Prop, t: f32, missing: f32) -> f32 {
+    if p.dims < 3 { missing } else { dim_at(comp, p, 2, t) }
+}
+
+@inline
+priv fn point(comp: model.Comp, at: u32) -> geom.Vec2 {
+    let i = at.to_u64()
+    geom.vec2(comp.nums[i], comp.nums[i + 1])
+}
+
+/// Curve parameter at `u` of the arc length, from the key's cumulative table. A motion path has a
+/// speed graph, not a value graph, so it cannot overshoot its ends.
+priv fn arc_param(comp: model.Comp, k: model.Key, u: f32) -> f32 {
+    if !(u > 0.0) { return 0.0 }
+    if u >= 1.0 { return 1.0 }
+    let table = k.spatial.to_u64() + 4
+    let lo: u64 = 0
+    let hi = model.ARC_STEPS.to_u64()
+    while hi - lo > 1 {
+        let mid = lo + (hi - lo) / 2
+        if comp.nums[table + mid] <= u { lo = mid } else { hi = mid }
+    }
+    let a = comp.nums[table + lo]
+    let b = comp.nums[table + lo + 1]
+    let part = if b > a { (u - a) / (b - a) } else { 0.0 }
+    (lo.to_f32() + part) / model.ARC_STEPS.to_f32()
+}
+
+priv fn motion(comp: model.Comp, k: model.Key, from: geom.Vec2, to: geom.Vec2, s: f32) -> geom.Vec2 {
+    if s >= 1.0 { return to }
+    let c1 = from.add(point(comp, k.spatial))
+    let c2 = to.add(point(comp, k.spatial + 2))
+    let r = 1.0 - s
+    from.scale(r * r * r).add(c1.scale(3.0 * r * r * s)).add(c2.scale(3.0 * r * s * s)).add(to.scale(s * s * s))
+}
+
+/// Straight color, clamped because an easing curve may overshoot.
+priv fn color_at(comp: model.Comp, p: model.Prop, t: f32) -> dlist.Color {
+    if p.dims < 3 { return dlist.Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 } }
+    dlist.Color {
+        r: dim_at(comp, p, 0, t).max(0.0).min(1.0)
+        g: dim_at(comp, p, 1, t).max(0.0).min(1.0)
+        b: dim_at(comp, p, 2, t).max(0.0).min(1.0)
+        a: 1.0
+    }
+}
+
+/// All dimensions of `p`, replacing `out`: gradient ramps.
+priv fn nums_at(comp: model.Comp, p: model.Prop, t: f32, mut out: Vec<f32>) {
+    out.clear()
+    if p.dims == 0 { return }
+    let n = p.dims.to_u64()
+    if p.keys.len == 0 {
+        let at = p.at.to_u64()
+        for i in 0..n { out.push(comp.nums[at + i]) }
+        return
+    }
+    let seg = locate(comp, p.keys, t)
+    let k = comp.keys[seg.key]
+    let u = eased(comp, k, 0, seg.u)
+    let from = k.from.to_u64()
+    let to = k.to.to_u64()
+    for i in 0..n {
+        let a = comp.nums[from + i]
+        out.push(if u == 0.0 { a } else { a + (comp.nums[to + i] - a) * u })
+    }
+}
