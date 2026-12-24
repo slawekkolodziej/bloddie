@@ -11,7 +11,10 @@ pub struct Args {
 }
 
 /// Where a style's parameters go, by JSON key.
-priv const STYLE_KEYS: [str; 13] = ["c", "o", "a", "s", "d", "ch", "bm", "in", "sr", "re", "gt", "of", "so"]
+priv const STYLE_KEYS: [u32; 13] = [
+    'c', 'o', 'a', 's', 'd', model.key("ch"), model.key("bm"), model.key("in"), model.key("sr"), model.key("re"), model.key("gt")
+    model.key("of"), model.key("so")
+]
 priv const COLOR: u64 = 0
 priv const OPACITY: u64 = 1
 priv const ANGLE: u64 = 2
@@ -40,8 +43,9 @@ priv fn args_of(comp: model.Comp, s: model.Span, t: f32, styled: bool, m: geom.M
     a
 }
 
-priv fn style_slot(names: model.Strings, key: u32) -> u64 {
-    for i in 0..STYLE_KEYS.len() { if names.is(key, STYLE_KEYS[i]) { return i } }
+priv fn style_slot(names: model.Strings, name: u32) -> u64 {
+    let k = model.key(names.at(name))
+    for i in 0..STYLE_KEYS.len() { if STYLE_KEYS[i] == k { return i } }
     MAX_ARGS
 }
 

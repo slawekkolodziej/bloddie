@@ -3,7 +3,7 @@ namespace eval
 priv fn mk_params(mut c: model.Comp, ps: [(str, model.Prop)]) -> model.Span {
     let at = c.params.len().to_u32()
     for (key, value) in ps {
-        c.names.push(key.clone())
+        c.names.push(key)
         c.params.push(model.Param { name: c.names.len().to_u32() - 1, match_name: 0, kind: 0, value })
     }
     model.Span { at, len: ps.len().to_u32() }
@@ -17,7 +17,7 @@ priv fn mk_effect(mut c: model.Comp, name: str, ps: [[f32]]) {
 
 priv fn mk_named(mut c: model.Comp, name: str, own: [(str, model.Prop)]) {
     let params = mk_params(mut c, own)
-    c.names.push(name.clone())
+    c.names.push(name)
     c.effects.push(model.Effect { ty: 5, name: 0, match_name: c.names.len().to_u32() - 1, enabled: true, params })
 }
 

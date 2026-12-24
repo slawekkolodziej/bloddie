@@ -22,14 +22,9 @@ priv struct Node { key: u32, at: u32, next: u32, child: u32 }
 /// the root object ends.
 priv const ROOT: u32 = 1
 
-/// A key as a number. Up to four ASCII letters are told apart exactly, so one-letter keys can be
-/// written as character literals.
-@inline(never) @overflow(wrap)
-priv fn key(name: [u8]) -> u32 {
-    let k: u32 = 0
-    for c in name { k = k * 131 + c.to_u32() }
-    k
-}
+/// See `model.key`.
+@inline
+priv fn key(name: [u8]) -> u32 { model.key(name) }
 
 /// The nodes of the object that `src` starts with. Whatever follows that object is ignored.
 @cold @overflow(wrap)

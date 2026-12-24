@@ -39,3 +39,12 @@ pub fn Strings.push(mut s: Strings, text: [u8]) {
     for c in text { s.bytes.push(c) }
     s.end()
 }
+
+/// A name as a number, to compare many of them quickly or at compile time. Up to four ASCII letters are
+/// told apart exactly, and names of one letter can be written as character literals.
+@inline(never) @overflow(wrap)
+pub fn key(name: [u8]) -> u32 {
+    let k: u32 = 0
+    for c in name { k = k * 131 + c.to_u32() }
+    k
+}

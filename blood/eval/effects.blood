@@ -17,40 +17,41 @@ priv enum EffectKind {
     RadialWipe, LinearWipe, Blinds, Pin, Tile, Bulge, Displace, Stroke, Ramp
 }
 
-priv const KINDS: [(str, EffectKind); 27] = [
-    ("ADBE Fill", .Fill)
-    ("ADBE Tint", .Tint)
-    ("ADBE Tritone", .Tritone)
-    ("ADBE Stroke", .Stroke)
-    ("ADBE Pro Levels2", .Levels)
-    ("ADBE Easy Levels2", .EasyLevels)
-    ("ADBE Drop Shadow", .Shadow)
-    ("ADBE Gaussian Blur 2", .Blur)
-    ("ADBE Gaussian Blur", .Blur)
-    ("ADBE Radial Wipe", .RadialWipe)
-    ("ADBE Set Matte3", .Matte)
-    ("ADBE Brightness & Contrast 2", .Brightness)
-    ("ADBE HUE SATURATION", .Hue)
-    ("ADBE Invert", .Invert)
-    ("ADBE Black&White", .Gray)
-    ("ADBE Ramp", .Ramp)
-    ("ADBE Geometry2", .Transform)
-    ("ADBE Threshold2", .Threshold)
-    ("ADBE Shift Channels", .Shift)
-    ("ADBE Linear Wipe", .LinearWipe)
-    ("ADBE Venetian Blinds", .Blinds)
-    ("ADBE Simple Choker", .Choke)
-    ("ADBE Matte Choker", .MatteChoker)
-    ("ADBE Corner Pin", .Pin)
-    ("ADBE Tile", .Tile)
-    ("ADBE Bulge", .Bulge)
-    ("ADBE Displacement Map", .Displace)
+priv const KINDS: [(u32, EffectKind); 27] = [
+    (model.key("ADBE Fill"), .Fill)
+    (model.key("ADBE Tint"), .Tint)
+    (model.key("ADBE Tritone"), .Tritone)
+    (model.key("ADBE Stroke"), .Stroke)
+    (model.key("ADBE Pro Levels2"), .Levels)
+    (model.key("ADBE Easy Levels2"), .EasyLevels)
+    (model.key("ADBE Drop Shadow"), .Shadow)
+    (model.key("ADBE Gaussian Blur 2"), .Blur)
+    (model.key("ADBE Gaussian Blur"), .Blur)
+    (model.key("ADBE Radial Wipe"), .RadialWipe)
+    (model.key("ADBE Set Matte3"), .Matte)
+    (model.key("ADBE Brightness & Contrast 2"), .Brightness)
+    (model.key("ADBE HUE SATURATION"), .Hue)
+    (model.key("ADBE Invert"), .Invert)
+    (model.key("ADBE Black&White"), .Gray)
+    (model.key("ADBE Ramp"), .Ramp)
+    (model.key("ADBE Geometry2"), .Transform)
+    (model.key("ADBE Threshold2"), .Threshold)
+    (model.key("ADBE Shift Channels"), .Shift)
+    (model.key("ADBE Linear Wipe"), .LinearWipe)
+    (model.key("ADBE Venetian Blinds"), .Blinds)
+    (model.key("ADBE Simple Choker"), .Choke)
+    (model.key("ADBE Matte Choker"), .MatteChoker)
+    (model.key("ADBE Corner Pin"), .Pin)
+    (model.key("ADBE Tile"), .Tile)
+    (model.key("ADBE Bulge"), .Bulge)
+    (model.key("ADBE Displacement Map"), .Displace)
 ]
 
 /// By match name, and for files without one by the number bodymovin gives it.
 priv fn kind_of(comp: model.Comp, e: model.Effect) -> EffectKind {
     if !e.enabled { return .Unknown }
-    for (name, kind) in KINDS { if comp.names.is(e.match_name, name) { return kind } }
+    let name = model.key(comp.names.at(e.match_name))
+    for (key, kind) in KINDS { if key == name { return kind } }
     match e.ty {
         20 => .Tint
         21 => .Fill

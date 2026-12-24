@@ -187,7 +187,7 @@ test "a slot can be overridden and reset, and unknown ones are bad arguments" {
     assert slot(h, 0, "fade", "") == 0
     assert render(h, 0, 0, mut px, mut r) == 1
     assert px == opaque
-    assert slot(h, 0, "nope", "{\"k\":0}") == BAD_ARGUMENT
+    for name in [b"nope", b"nop\xff"] { assert slot(h, 0, name, "{\"k\":0}") == BAD_ARGUMENT }
     assert slot(h, 0, "fade", "{") < 0
 }
 
@@ -261,7 +261,7 @@ test "a theme changes the picture until it is taken off" {
     assert tick(h, 0, 0.0, mut out) == 1
     assert render(h, 0, 0, mut px, mut r) == 1
     assert px == std.Vec.zeroed_u8(400)
-    assert theme(h, 0, "dusk") == BAD_ARGUMENT
+    for name in [b"dusk", b"dim\xff"] { assert theme(h, 0, name) == BAD_ARGUMENT }
     assert theme(h, 0, "") == 0
     assert render(h, 0, 0, mut px, mut r) == 1
     assert px == plain

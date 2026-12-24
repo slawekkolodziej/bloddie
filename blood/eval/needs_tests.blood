@@ -10,7 +10,7 @@ priv fn needs_with(change: (mut model.Comp, mut model.Layer) -> ()) -> u32 {
 }
 
 priv fn mk_named_effect(mut c: model.Comp, name: str, enabled: bool) -> model.Span {
-    c.names.push(name.clone())
+    c.names.push(name)
     let match_name = c.names.len().to_u32() - 1
     c.effects.push(model.Effect { ty: 5, name: 0, match_name, enabled, params: NO_SPAN })
     model.Span { at: c.effects.len().to_u32() - 1, len: 1 }
