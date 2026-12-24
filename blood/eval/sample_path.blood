@@ -8,13 +8,10 @@ priv struct Vertex { v: geom.Vec2, i: geom.Vec2, o: geom.Vec2 }
 priv fn vertex(comp: model.Comp, b: model.Bezier, n: u32) -> Vertex {
     let inside = n < b.len
     let at = b.at.to_u64() + (if inside { n } else { b.len - 1 }).to_u64() * 6
-    let v = geom.vec2(comp.nums[at], comp.nums[at + 1])
+    let x = comp.nums.view_of()[at..at + 6]
+    let v = geom.vec2(x[0], x[1])
     if !inside { return Vertex { v, i: v, o: v } }
-    Vertex {
-        v
-        i: geom.vec2(comp.nums[at + 2], comp.nums[at + 3])
-        o: geom.vec2(comp.nums[at + 4], comp.nums[at + 5])
-    }
+    Vertex { v, i: geom.vec2(x[2], x[3]), o: geom.vec2(x[4], x[5]) }
 }
 
 /// Appends the path value of `p` at `t` as one contour.
