@@ -54,12 +54,12 @@ export class EngineError extends Error {}
 /** The engine no longer knows an animation it should know, which happens when it trapped before. */
 export class LostError extends Error {}
 
-/** From -2 down. */
+/** From -2 down to -5; `load` deals with -6 itself. */
 const reasons = ['This is not a Lottie file', 'This file needs a feature that is not supported', 'This file is too large or too deeply nested', 'Bad argument']
 
 const check = (code: number) => {
   if (code === -1) throw new LostError('The engine lost this animation')
-  if (code < 0) throw new EngineError(reasons[-code - 2] ?? `Engine error ${code}`)
+  if (code < 0) throw new EngineError(reasons[-code - 2])
   return code
 }
 
@@ -118,7 +118,8 @@ export class Engine {
     const load = () => this.lend(data, (ptr) => this.#x.bl_load(this.#h, ptr, data.length))
     let id = load()
     if (id === NEEDS_ZIP) {
-      if ((await this.extend(ZIP)).length) throw new Error('zip.wasm could not be loaded')
+      const [missing] = await this.extend(ZIP)
+      if (missing) throw new Error(missing)
       id = load()
     }
     return check(id)
@@ -129,11 +130,11 @@ export class Engine {
     return check(this.#x.bl_needs(this.#h, id))
   }
 
-  /** Adds modules, all at once. Answers the names of those that could not be had; features in them stay out. */
-  async extend(modules: number): Promise<Part[]> {
+  /** Adds modules, all at once. Answers what is wrong with those that could not be had; features in them stay out. */
+  async extend(modules: number): Promise<string[]> {
     const missing = parts.filter((_, i) => modules & ~this.modules & (1 << i))
-    const failed = await Promise.all(missing.map((part) => this.#add(part).then(() => [], () => [part])))
-    return failed.flat()
+    const failed = await Promise.all(missing.map((part) => this.#add(part).then(() => '', (error: Error) => error.message)))
+    return failed.filter(Boolean)
   }
 
   #add(part: Part): Promise<void> {
@@ -144,8 +145,9 @@ export class Engine {
         check(this.#x.bl_have(this.#h, bit))
         this.modules |= bit
       } catch (error) {
-        console.warn(`bloddie: ${part}.wasm could not be loaded: ${(error as Error).message}`)
-        throw error
+        const message = `${part}.wasm could not be loaded: ${(error as Error).message}`
+        console.warn('bloddie: ' + message)
+        throw new Error(message)
       }
     })
   }

@@ -141,6 +141,7 @@ export function fakeEngine(): Exports {
       if (cmd === 5) a.loops = x
       if (cmd === 6) [a.lo, a.hi] = x === y ? [a.json.ip, a.json.op] : [x, y]
       if (cmd === 6) a.frame = Math.min(Math.max(a.frame, a.lo), a.hi - 1)
+      if (cmd === 10) a.frame = Math.min(a.lo + (a.hi - a.lo) * x, a.hi - 1)
       if (cmd === 9) a.away = !!x
       if (cmd === 9 && !x) a.last = undefined
       return 0

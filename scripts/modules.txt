@@ -11,6 +11,11 @@
 # of a module puts what it shares with fx there. Its constant then has the bits of both, so that asking for
 # it asks for both; the check before a call is `modules & WARP == WARP`.
 #
+# A line that starts with `?` is a regular expression for what a file that needs the module above it seems
+# to have in its text, or in its URL. The worker downloads the module when it matches, while the core is
+# still on its way. A miss costs a round trip, since `eval.needs` has the last word; a match that is wrong
+# costs a useless download, so rather leave a case out.
+#
 # The functions of a module are the ways into it. Everything that nothing else uses goes along, so code the
 # core needs cannot end up in a module. Those of the core are kernels that have to be fast for every file:
 # the build fails if one of them is found in a module.
@@ -19,12 +24,16 @@ core   92   raster.step_row raster.cover_row raster.over_row raster.draw_into ev
 
 # Path booleans, all modifiers but trims, repeaters, mask expansion, 3D layers, cameras and auto-orient.
 shapes 16.5 eval.modify eval.expand eval.pose eval.look eval.filmed
+? "ty":\s*"(r[dp]|pb|zz|op|tw)"|"mm":\s*[2-5]|"ddd":\s*1|"ao":\s*1
 
 # Effects, layer styles, blurs and the blend modes that need floats.
 fx     30.2 eval.affected raster.apply_fx raster.fx_reach raster.displace raster.map_reach raster.blend_floats
+? "ty":\s*(2\d|3[0-3])\b|"sy":\s*\[\s*\{|"bm":\s*([36-9]|1[0-57])\b
 
 # Text layers.
 text   20.2 eval.text_layer engine.begin_text engine.read_want engine.take_glyph raster.stencil_row
+? "t":\s*\{\s*"d":
 
 # Archives and compressed files.
 zip    4.1  parse.load_packed
+? ^PK|\.lottie([?#]|$)

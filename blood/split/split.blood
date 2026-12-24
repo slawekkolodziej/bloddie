@@ -19,6 +19,8 @@ pub struct Rule {
     limit: f64
     /// The module it builds on, written `+name`: what the two share is there instead of in the core.
     on: Option<str>
+    /// A regular expression for files that seem to need it.
+    hint: str
     entries: Vec<str>
 }
 
@@ -34,6 +36,11 @@ pub fn read_rules(text: str) -> Vec<Rule> fails { Problem } {
             about.push(std.text.trim(line[1..]))
             continue
         }
+        if line.starts_with("?") {
+            if rules.len() == 0 { fail Problem { message: "a hint belongs under its module" } }
+            rules[rules.len() - 1].hint = std.text.trim(line[1..])
+            continue
+        }
         let words = std.text.split_whitespace(line)
         if words.len() > 0 {
             if words.len() < 3 { fail Problem { message: "${words[0]}: expected a size limit and functions" } }
@@ -46,7 +53,7 @@ pub fn read_rules(text: str) -> Vec<Rule> fails { Problem } {
                 if index_of(rules, base) is .None || base == CORE { fail Problem { message: "${words[0]}: there is no module $base above it" } }
                 on = .Some(base)
             }
-            rules.push(Rule { name: words[0].clone(), about: about.clone(), limit, on, entries })
+            rules.push(Rule { name: words[0].clone(), about: about.clone(), limit, on, hint: "", entries })
         }
         about = ""
     }

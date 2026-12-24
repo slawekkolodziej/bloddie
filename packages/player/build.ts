@@ -24,8 +24,7 @@ const common: BuildOptions = {
 }
 await Promise.all([
   // The entries stay separate files that import each other, so nothing is shipped twice.
-  build({ ...common, entryPoints: ['src/index.ts'], external: ['./fallback.js'] }),
-  build({ ...common, entryPoints: ['src/fallback.ts'] }),
+  build({ ...common, entryPoints: ['src/index.ts'] }),
   build({ ...common, entryPoints: ['src/element.ts'], external: ['./index.js'] }),
   build({ ...common, entryPoints: { worker: 'src/worker/main.ts' } }),
   // The worker loads these for files with text that needs the browser's fonts, and with images.

@@ -98,6 +98,11 @@ pub fn Player.seek(mut p: Player, frame: f32) -> bool {
     true
 }
 
+/// Goes to a part of the segment, 0 for its first frame; 1 is the final held frame.
+pub fn Player.seek_part(mut p: Player, part: f32) -> bool {
+    p.seek((p.lo + (p.hi - p.lo) * part.to_f64()).to_f32())
+}
+
 /// Negative plays in reverse, 0 holds the frame. Clamped to `MAX_SPEED`.
 pub fn Player.set_speed(mut p: Player, speed: f32) -> bool {
     if speed.is_nan() { return false }
@@ -169,7 +174,9 @@ pub fn Player.leave(mut p: Player, counts: bool) {
 /// Limits how often the frame changes: 0 follows the display, negative shows whole file frames only.
 pub fn Player.set_cap(mut p: Player, fps: f32) -> bool {
     if fps.is_nan() { return false }
-    p.cap = if fps == 0.0 { .Display } else if fps < 0.0 { .File } else { .Fps(1000.0 / fps.to_f64()) }
+    let cap: Cap = if fps == 0.0 { .Display } else if fps < 0.0 { .File } else { .Fps(1000.0 / fps.to_f64()) }
+    if cap == p.cap { return true }
+    p.cap = cap
     p.cap_ms = 0.0
     true
 }

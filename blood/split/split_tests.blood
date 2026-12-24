@@ -54,7 +54,7 @@ test "mistakes in the rules are reported" {
 }
 
 test "every module gets the next bit and its comment, the core none" {
-    let rules = read_rules("# Header.\n\ncore 9 app.hot\n\n# Rare\n# things.\nrare 9 app.rare\nodd 1.5 app.odd\n")?
+    let rules = read_rules("# Header.\n\ncore 9 app.hot\n\n# Rare\n# things.\nrare 9 app.rare\nodd 1.5 app.odd\n? ^PK|x\n")?
     assert rules[2].limit == 1.5
     let b = in_blood(rules)
     assert b.contains("\n/// Rare things.\npub const RARE: u32 = 1\n") && b.contains("pub const ODD: u32 = 2\n")
@@ -62,4 +62,5 @@ test "every module gets the next bit and its comment, the core none" {
     let t = in_ts(rules)
     assert t.contains("/** Rare things. */\nexport const RARE = 1\n")
     assert t.contains("  odd: new URL('./odd.wasm', import.meta.url),\n") && !t.contains("core")
+    assert t.contains(" = {\n  odd: /^PK|x/,\n}\n")
 }

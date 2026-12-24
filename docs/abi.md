@@ -28,7 +28,8 @@ Every function answers a negative `i32` on failure: `-1` bad handle or id, `-2` 
 
 Commands: 0 pause, 1 play, 2 stop, 3 seek to frame `a`, 4 speed `a` (negative is reverse), 5 loop
 count `a` (0 forever), 6 segment `a..b` (equal values reset), 7 bounce `a != 0`, 8 frame rate cap
-`a` (0 follows the display, negative follows the file), 9 leave: nobody ticks for a while.
+`a` (0 follows the display, negative follows the file), 9 leave: nobody ticks
+for a while, 10 seek to a part of the segment, 0..1.
 
 ## Modules
 

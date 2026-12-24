@@ -5,7 +5,6 @@ import type { Paced } from './budget.ts'
 import { EngineError, Tick, type Engine } from './engine.ts'
 import type { Letterer } from './fonts.ts'
 import { acquire, loadFonts, loadImages, release } from './load.ts'
-import { TEXT, ZIP } from './modules.ts'
 
 const fits = ['contain', 'cover', 'fill', 'none', 'scale-down']
 
@@ -21,7 +20,7 @@ const cpuCanvas = /AppleWebKit(?!.*Chrome)/.test(navigator.userAgent)
 
 /** The canvas side of an animation, kept when a player is destroyed so that the next one can use it. */
 export interface Surface {
-  canvas: OffscreenCanvas | undefined
+  canvas: OffscreenCanvas
   context: OffscreenCanvasRenderingContext2D | undefined
 }
 
@@ -45,8 +44,8 @@ export class Animation implements Paced {
   height = 0
   /** When it was last seen, for freeing its framebuffer. */
   seen = 0
-  /** Frames to try, best first, for a still that is not blank. */
-  stills: number[] = []
+  /** Where to look, best first, for a still that is not blank. */
+  stills: [Cmd, number][] = []
 
   #handle = 0
   #px = 0
@@ -82,13 +81,14 @@ export class Animation implements Paced {
     return this.#pxSize
   }
 
-  get #url() {
+  /** Where it comes from, if not from the page itself. */
+  get url() {
     return typeof this.source === 'string' && this.source[0] !== '{' && !/^\s/.test(this.source) ? this.source : undefined
   }
 
   async bytes(): Promise<Uint8Array> {
     const { source } = this
-    if (this.#url) return (this.#file ??= acquire(this.#url))
+    if (this.url) return (this.#file ??= acquire(this.url))
     if (typeof source === 'string') return new TextEncoder().encode(source)
     // A buffer has no buffer of its own and no offset, which stands for all of it.
     const { buffer = source, byteOffset, byteLength } = source as Uint8Array
@@ -97,25 +97,21 @@ export class Animation implements Paced {
 
   /** Parses the file in `engine`. Answers false if the animation was removed meanwhile. */
   async open(engine: Engine, bytes: Promise<Uint8Array>, alive: () => boolean): Promise<boolean> {
-    // Saves a round trip, since the file itself may still be on its way.
-    if (/\.lottie([?#]|$)/i.test(this.#url ?? '')) engine.extend(ZIP)
     const data = await bytes
     if (!alive()) return false
     const handle = await engine.load(data)
     const { images, ...info } = engine.info(handle)
     this.#asked = engine.needs(handle)
-    // Most text needs both, and the second would otherwise wait for the first.
-    if (this.#asked & TEXT) loadFonts().catch(() => {})
     const [skipped, missing] = await Promise.all([
       images
         ? loadImages().then(
-            (it) => it.supplyImages(engine, handle, images, this.#url, alive),
+            (it) => it.supplyImages(engine, handle, images, this.url, alive),
             (error) => [`Images were left out: ${error.message}`],
           )
         : [],
       engine.extend(this.#asked),
     ])
-    info.warnings.push(...skipped, ...missing.map((part) => `${part}.wasm could not be loaded, so some features are left out`))
+    info.warnings.push(...skipped, ...missing)
     if (!alive()) return engine.unload(handle), false
     this.engine = engine
     this.info = info
@@ -148,17 +144,19 @@ export class Animation implements Paced {
     if (cmd === Cmd.Pause || cmd === Cmd.Stop) this.playing = false
   }
 
-  /** Changes options; ones that were never set are at the engine's own defaults already. */
+  /** Changes options. */
   apply(options: Partial<PlayerOptions>) {
     Object.assign(this.options, options)
     if (!this.engine) return
     const { speed = 1, direction = 1, loop = false, segment, bounce, frameRate = 'display' } = this.options
     const run = (cmd: Cmd, a: number, b?: number) => this.engine!.command(this.#handle, cmd, a, b)
-    if ('speed' in options || 'direction' in options) run(Cmd.Speed, speed * direction)
-    if ('bounce' in options) run(Cmd.Bounce, bounce ? 1 : 0)
-    if ('frameRate' in options) run(Cmd.FrameRate, frameRate === 'display' ? 0 : frameRate === 'file' ? -1 : frameRate)
-    if ('loop' in options) run(Cmd.Loop, loop === true ? 0 : loop || 1)
-    if ('fit' in options || 'align' in options || 'maxPixels' in options || 'maxPixelRatio' in options) this.#resized = true
+    // Repeating what is so already changes nothing.
+    run(Cmd.Speed, speed * direction)
+    run(Cmd.Bounce, +!!bounce)
+    run(Cmd.FrameRate, frameRate === 'display' ? 0 : frameRate === 'file' ? -1 : frameRate)
+    run(Cmd.Loop, loop === true ? 0 : loop || 1)
+    // `fit`, `align`, `maxPixels` and `maxPixelRatio`. The others must not make it draw everything again.
+    if (/fit|align|max/.test(`${Object.keys(options)}`)) this.#resized = true
     this.dirty = true
     // Last, because it is the one that can fail.
     if ('segment' in options) run(Cmd.Segment, ...this.#segment(segment))
@@ -188,13 +186,12 @@ export class Animation implements Paced {
 
   /** Shows a frame that stands for the whole animation instead of playing it. */
   still() {
-    const [start, end] = this.#range()
     const marker = this.info!.markers.find(({ name }) => /^reduced.?motion$/i.test(name))
-    const at = (part: number) => start + (end - start) * part
     this.command(Cmd.Pause)
     // A loop has no end worth showing; something that plays once was made to arrive somewhere.
-    this.stills = this.options.loop ? [at(0.5), at(0.25), at(0.75), at(0)] : [at(1), at(0.5), at(0.75), at(0)]
-    if (marker) this.stills.unshift(marker.start)
+    this.stills = [this.options.loop ? 0.25 : 1, 0.5, 0.75, 0].map((part) => [Cmd.SeekPart, part])
+    if (this.options.loop) this.stills.unshift([Cmd.SeekPart, 0.5])
+    if (marker) this.stills.unshift([Cmd.Seek, marker.start])
     this.#posing = true
   }
 
@@ -231,9 +228,8 @@ export class Animation implements Paced {
     const posed = this.stills.length > 0
     if (posed) {
       let blank = true
-      for (const frame of [...this.stills, this.stills[0]!]) {
-        this.frame = frame
-        engine.command(this.#handle, Cmd.Seek, frame)
+      for (const still of [...this.stills, this.stills[0]!]) {
+        engine.command(this.#handle, ...still)
         this.#render(engine, true)
         const pixels = new Uint32Array(engine.bytes.buffer, this.#px, this.#pxSize >> 2)
         blank = !pixels.some((pixel) => pixel !== 0)
@@ -241,6 +237,8 @@ export class Animation implements Paced {
       }
       // Text may be all there is to see, so with fonts on their way the search is repeated.
       if (!blank || !this.#lettering) this.stills = []
+      // It stands still, so this only asks for the frame.
+      this.tick(0)
       changed = true
     } else {
       changed = this.#render(engine, fresh)
@@ -279,7 +277,7 @@ export class Animation implements Paced {
   }
 
   async #hire(engine: Engine) {
-    const letterer = await (await loadFonts()).hire(engine, this.#handle, this.#url)
+    const letterer = await (await loadFonts()).hire(engine, this.#handle, this.url)
     if (this.engine === engine) this.#letterer = letterer
     else letterer.close()
   }
@@ -298,7 +296,7 @@ export class Animation implements Paced {
   }
 
   close() {
-    if (this.#file) release(this.#url!)
+    if (this.#file) release(this.url!)
     this.#file = undefined
     const { engine } = this
     this.#dismiss()
@@ -330,14 +328,6 @@ export class Animation implements Paced {
     return segment ? [segment[0], segment[1]] : [0, 0]
   }
 
-  #range(): [number, number] {
-    const { firstFrame, lastFrame, markers } = this.info!
-    const { segment } = this.options
-    const unknown = typeof segment === 'string' && !markers.some(({ name }) => name === segment)
-    const [start, end] = unknown ? [0, 0] : this.#segment(segment)
-    return start === end ? [firstFrame, lastFrame] : [start, end]
-  }
-
   #fit(engine: Engine) {
     const { fit = 'contain', align = [0.5, 0.5], maxPixelRatio = 2, maxPixels = 2_073_600 } = this.options
     const [w, h, ratio] = this.#target as [number, number, number]
@@ -357,19 +347,13 @@ export class Animation implements Paced {
     const { canvas } = surface
     const { buffer } = engine.bytes
     // A view into wasm memory, so presenting copies the damage and nothing else.
-    if (this.#image?.data.buffer !== buffer || this.#image.width !== width || this.#image.height !== height) {
+    if (this.#image?.data.buffer !== buffer) {
       this.#image = new ImageData(new Uint8ClampedArray(buffer as ArrayBuffer, this.#px, this.#pxSize), width, height)
     }
-    if (!canvas) return
     if (canvas.width !== width) canvas.width = width
     if (canvas.height !== height) canvas.height = height
     surface.context ??= canvas.getContext('2d', { willReadFrequently: cpuCanvas })!
     const [x, y, w, h] = engine.rect as unknown as [number, number, number, number]
     surface.context.putImageData(this.#image, 0, 0, x, y, w, h)
-  }
-
-  /** The current pixels as a bitmap, for pages that cannot hand their canvas over. */
-  bitmap(): Promise<ImageBitmap> {
-    return createImageBitmap(this.#image!)
   }
 }

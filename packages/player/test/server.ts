@@ -22,6 +22,8 @@ const folders: Record<string, string> = {
   slow: join(root, 'dist'),
   broken: join(root, 'dist'),
   mixed: join(root, 'dist'),
+  late: join(root, 'dist'),
+  shy: join(root, 'dist'),
 }
 
 const SLOW_MS = 1500
@@ -56,7 +58,12 @@ export function serve(port: number) {
       response.statusCode = 503
       return response.end()
     }
-    if (folder === 'slow' && isModule) return void setTimeout(() => createReadStream(file).pipe(response), SLOW_MS)
+    // Only the worker gets the engine, not the page.
+    if (folder === 'shy' && request.headers.referer?.endsWith('/page')) {
+      response.statusCode = 503
+      return response.end()
+    }
+    if ((folder === 'slow' && isModule) || (folder === 'late' && !isModule)) return void setTimeout(() => createReadStream(file).pipe(response), SLOW_MS)
     if (folder === 'mixed' && !isModule) {
       // The last byte belongs to the name of the build: a core that some cache kept from another one.
       const data = readFileSync(file)

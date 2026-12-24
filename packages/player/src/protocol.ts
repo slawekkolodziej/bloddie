@@ -14,6 +14,7 @@ export const enum Op {
   Remove,
   Forget,
   Stats,
+  Core,
 }
 
 /** Commands of `bl_command`. */
@@ -28,6 +29,7 @@ export const enum Cmd {
   Bounce,
   FrameRate,
   Leave,
+  SeekPart,
 }
 
 /** Events that cost a message each, so the worker only sends them when somebody listens. */
@@ -53,6 +55,8 @@ export type ToWorker =
   | [Op.Remove, id: number]
   | [Op.Forget, key: number]
   | [Op.Stats]
+  /** The engine, or nothing if the page could not get it. */
+  | [Op.Core, core: WebAssembly.Module | undefined]
 
 /** The worker's own additions to the public events; they never reach user handlers. */
 export interface WorkerEvents {
@@ -61,7 +65,6 @@ export interface WorkerEvents {
   complete: undefined
   frame: number
   error: string
-  bitmap: ImageBitmap
   stats: Stats
 }
 

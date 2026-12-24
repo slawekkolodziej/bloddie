@@ -72,12 +72,28 @@ parallel and shows the first frame when they are there.
 - A download that fails leaves features out of the animations that wanted them, with one warning. The next
   animation tries again.
 
+## The first animation
+
+On a slow connection the order of downloads matters more than their size. `node test/load-cost.ts` in
+`packages/player` measures it with 4x slower CPUs, 1.6 Mbps and round trips of 150 ms, from creating the
+player to the first frame: about 0.7 s for a file that needs only the core, of which 0.6 s are the core
+itself, and 0.8 s with a module.
+
+- **The page gets the core, the worker its own code, at the same time.** The page only starts the download
+  and hands over the compiled module; compiling happens on other threads. If that fails, the worker does it.
+- **Modules start from a guess.** As soon as the file is there the worker looks for a few words in it, the
+  lines with `?` in `scripts/modules.txt`, while the core is still arriving. The engine has the last word: a
+  module nobody guessed is loaded later, and one guessed wrong is not used.
+
+Each saves a round trip.
+
 ## Size budget (gzip)
 
 Main-thread entry 3 KB, worker 6 KB, core 92 KB. Modules have their limits next to their names in
-`scripts/modules.txt`, about 5% above their size: raise one on purpose, or make two of it. Text without embedded glyphs loads another 2 KB (`fonts.js`) next to the worker, and files with images
-1 KB (`images.js`). `pnpm build` prints all of them, also with brotli. `std.json` is not used in the engine: its exact
-float tables alone are 33 KB.
+`scripts/modules.txt`, about 5% above their size: raise one on purpose, or make two of it. Text without
+embedded glyphs loads another 2 KB (`fonts.js`) next to the worker, and files with images 1 KB
+(`images.js`). `pnpm build` prints all of them, also with brotli. `std.json` is not used in the engine: its
+exact float tables alone are 33 KB.
 
 ## Failure
 

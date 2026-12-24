@@ -1,4 +1,5 @@
 /** Everything players share on the main thread: the worker, the observers and the page listeners. */
+import { compile } from './download.ts'
 import { Op, type FromWorker, type ToWorker } from './protocol.ts'
 import type { Stats } from './types.ts'
 
@@ -51,6 +52,17 @@ function spawn(): Worker {
   return new Worker(url, { type: 'module' })
 }
 
+/**
+ * Gets the engine while the worker is still being downloaded, which saves a round trip. If that fails, the
+ * worker tries for itself and knows what to say.
+ */
+function sendCore() {
+  const own = absolute(config.wasmUrl ?? (config.workerUrl && new URL('./engine.wasm', absolute(config.workerUrl))))
+  compile(own ?? new URL('./engine.wasm', import.meta.url).href)
+    .catch(() => undefined)
+    .then((core) => worker!.postMessage([[Op.Core, core]] satisfies ToWorker[]))
+}
+
 function fail(reason: string) {
   failure = new Error(`${reason} Check the Content-Security-Policy, or set its URL with configure().`)
   for (const client of [...clients.values()]) client.receive('error', failure)
@@ -72,6 +84,7 @@ export function start() {
     }
   }
   queue.unshift([Op.Init, absolute(config.wasmUrl)])
+  sendCore()
   flush()
 }
 

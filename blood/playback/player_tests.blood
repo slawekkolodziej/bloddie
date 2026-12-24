@@ -447,3 +447,28 @@ test "time away counts in full or not at all" {
     p.leave(true)
     assert p.tick(1.0e9) == COMPLETED | LOOPED
 }
+
+test "saying again what is so already changes nothing" {
+    let p = started(0.0, 60.0)
+    assert p.set_cap(30.0) && p.set_loops(3.0)
+    let now: f64 = 0.0
+    while now < 480.0 {
+        now += 16.0
+        p.set_speed(1.0)
+        p.set_bounce(false)
+        p.set_loops(3.0)
+        p.set_cap(30.0)
+        p.tick(now)
+    }
+    assert p.frame() >= 28.0
+}
+
+test "a part of the segment is a frame in it" {
+    let p = Player.new(0.0, 60.0, RATE)
+    assert p.set_segment(10.0, 30.0)
+    assert p.seek_part(0.0) && p.frame() == 10.0
+    assert p.seek_part(0.5) && p.frame() == 20.0
+    assert p.seek_part(1.0) && p.frame() == 29.0
+    assert p.seek_part(7.0) && p.frame() == 29.0
+    assert !p.seek_part(std.f32.NAN)
+}

@@ -15,3 +15,11 @@ export const moduleUrls = {
   text: new URL('./text.wasm', import.meta.url),
   zip: new URL('./zip.wasm', import.meta.url),
 }
+
+/** What a file that needs the module seems to have in it, or in its URL. */
+export const hints: { [K in keyof typeof moduleUrls]?: RegExp } = {
+  shapes: /"ty":\s*"(r[dp]|pb|zz|op|tw)"|"mm":\s*[2-5]|"ddd":\s*1|"ao":\s*1/,
+  fx: /"ty":\s*(2\d|3[0-3])\b|"sy":\s*\[\s*\{|"bm":\s*([36-9]|1[0-57])\b/,
+  text: /"t":\s*\{\s*"d":/,
+  zip: /^PK|\.lottie([?#]|$)/,
+}

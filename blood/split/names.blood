@@ -23,14 +23,18 @@ pub fn in_blood(rules: Vec<Rule>) -> str {
 pub fn in_ts(rules: Vec<Rule>) -> str {
     let out = "// $ORIGIN\n"
     let urls = ""
+    let hints = ""
     for i in 0..rules.len() {
         let r = rules[i]
         if r.name == CORE { continue }
         out.push("/** ${r.about} */\nexport const ${std.text.upper(r.name)} = ${mask_of(rules, i)}\n")
         urls.push("  ${r.name}: new URL('./${r.name}.wasm', import.meta.url),\n")
+        if r.hint.len() > 0 { hints.push("  ${r.name}: /${r.hint}/,\n") }
     }
     out.push("\n/** In the order of their bits, and written out one by one: bundlers look for exactly this expression. */\n")
     out.push("export const moduleUrls = {\n$urls}\n")
+    out.push("\n/** What a file that needs the module seems to have in it, or in its URL. */\n")
+    out.push("export const hints: { [K in keyof typeof moduleUrls]?: RegExp } = {\n$hints}\n")
     out
 }
 
