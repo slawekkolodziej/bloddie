@@ -104,11 +104,22 @@ priv fn nearest(from: [u16], mut to: [u16], at: u64, n: u64, step: u64, before: 
 @overflow(wrap)
 priv fn shape_row(l: Layer, y: i32, t: Area, mut out: [u8]) {
     let view = view_of(l.area)
-    let at = offset_in(view, t.x0, y) + 3
-    for i in 0..area_width(t) {
-        let a = l.px[at + i * 4]
-        out[i] = a
+    let n = area_width(t)
+    if n == 0 { return }
+    alpha_row(mut out[0..n], l.px, offset_in(view, t.x0, y) + 3)
+    let i: u64 = 0
+    while i < n {
+        // Mostly there is nothing to do for eight pixels at once.
+        if i + 8 <= n {
+            let all = std.bytes.load_u64_le(out, i)
+            if all == 0 || all == 0xFFFF_FFFF_FFFF_FFFF {
+                i += 8
+                continue
+            }
+        }
+        let a = out[i]
         if a != 0 && a != 255 { out[i] = (a.to_u32() * 255 / most_around(l, view, t.x0 + i.to_i32(), y)).to_u8() }
+        i += 1
     }
 }
 
@@ -137,28 +148,28 @@ priv fn surround(mut l: Layer, mut s: FxScratch, width: f32, color: Option<u32>,
         let at = plane_at(to, t.x0, y)
         mask_cov(mut s.plane.slice_mut(at, at + w), s.cov)
     }
-    if color is .None {
-        grow_bytes(mut s.base, l.px.len())
-        let _ = std.slice.copy_bytes(mut s.base.view_of_mut(), l.px)
-        blur_layer(mut l, mut s, grow_width(width), grow_width(width), false, bounds, to)
+    if color is .Some(ink) {
+        l.touched = area_union(l.touched, to)
+        for y in to.y0..to.y1 {
+            let at = offset_in(view_of(l.area), to.x0, y)
+            tint_row(mut l.px.slice_mut(at, at + area_width(to) * 4), shadow_row(s.plane, to, y), 0, 0, ink, .Everywhere)
+        }
+        return
     }
+    grow_bytes(mut s.base, l.px.len())
+    let _ = std.slice.copy_bytes(mut s.base.view_of_mut(), l.px)
+    blur_layer(mut l, mut s, grow_width(width), grow_width(width), false, bounds, to)
     l.touched = area_union(l.touched, to)
-    // Side by side, the two shares of an edge pixel add up; over each other they would not.
-    let ink = color ?? 0
     grow_bytes(mut s.row, area_width(to) * 4)
     for y in to.y0..to.y1 {
         let at = offset_in(view_of(l.area), to.x0, y)
         let end = at + area_width(to) * 4
         let row = s.row.slice_mut(0, end - at)
-        let cov = shadow_row(s.plane, to, y)
-        if color is .None {
-            let _ = std.slice.copy_bytes(mut row, l.px.view_of()[at..end])
-            bare_row(mut row)
-            let _ = std.slice.copy_bytes(mut l.px.slice_mut(at, end), s.base.view_of()[at..end])
-        } else {
-            fill_row(mut row, ink)
-        }
-        mask_row(mut row, cov)
+        let _ = std.slice.copy_bytes(mut row, l.px.view_of()[at..end])
+        bare_row(mut row)
+        let _ = std.slice.copy_bytes(mut l.px.slice_mut(at, end), s.base.view_of()[at..end])
+        mask_row(mut row, shadow_row(s.plane, to, y))
+        // Side by side, the two shares of an edge pixel add up; over each other they would not.
         blend_row(.Add, mut l.px.slice_mut(at, end), row)
     }
 }

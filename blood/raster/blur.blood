@@ -175,13 +175,21 @@ priv fn place(src: [u8], source: Plane, from: Area, mut dst: Vec<u8>, target: Pl
         if step == source.step {
             let _ = std.slice.copy_bytes(mut row[left..end], src[i..i + end - left])
         } else {
-            for k in left..end { row[k] = src[i + (k - left) * 4 + 3] }
+            alpha_row(mut row[left..end], src, i + 3)
         }
         if repeat {
             for k in 0..left { row[left - 1 - k] = row[left + step - 1 - k % step] }
             for k in end..target.stride { row[k] = row[k - step] }
         }
     }
+}
+
+/// Every fourth byte from `at` on.
+@inline(never)
+@overflow(wrap)
+priv fn alpha_row(mut out: [u8], px: [u8], at: u64) {
+    let from = px[at..at + out.len * 4 - 3]
+    for i in 0..out.len { out[i] = from[i * 4] }
 }
 
 /// Reads the row at `at` from `pos` on in strides of `by`, both in 1/256 of a sample.

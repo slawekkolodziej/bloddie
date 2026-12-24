@@ -165,12 +165,12 @@ priv fn cast_shadow(l: Layer, mut s: FxScratch, sigma: f32, d: geom.Vec2, same: 
 @overflow(wrap)
 priv fn plane_at(to: Area, x: i32, y: i32) -> u64 { (y - to.y0).to_u64() * padded(area_width(to)) + (x - to.x0).to_u64() }
 
-/// The shadow's coverage in row `y` of `to`, which must hold that row.
+/// The shadow's coverage in row `y` of `to`, which must hold that row, and the room after it.
 @inline
 @overflow(wrap)
 priv fn shadow_row(plane: Vec<u8>, to: Area, y: i32) -> [u8] {
     let at = plane_at(to, to.x0, y)
-    plane.view_of()[at..at + area_width(to)]
+    plane.view_of()[at..at + padded(area_width(to))]
 }
 
 @overflow(wrap)

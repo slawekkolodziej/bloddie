@@ -37,7 +37,7 @@ priv fn shade(mut l: Layer, mut s: FxScratch, kind: dlist.Shadow, to: Area, ink:
         }
         if k != 256 || !simple { for i in 0..n { s.cov[i] = std.num.min(((s.cov[i].to_u32() ^ flip) * k + 128) >> 8u32, 255).to_u8() } }
         let at = offset_in(view_of(l.area), part.x0, y)
-        if simple { tint_row(mut l.px.slice_mut(at, at + n * 4), s.cov, if k == 256 { flip } else { 0 }, less, more, outside) } else { blend_inside(mut l.px.slice_mut(at, at + n * 4), mut s, ink, blend) }
+        if simple { tint_row(mut l.px.slice_mut(at, at + n * 4), s.cov, if k == 256 { flip } else { 0 }, less, more, if outside { .Outside } else { .Inside }) } else { blend_inside(mut l.px.slice_mut(at, at + n * 4), mut s, ink, blend) }
     }
 }
 
@@ -97,12 +97,18 @@ priv fn inks(blend: dlist.Blend, ink: u32) -> Option<(u32, u32)> {
     })
 }
 
-/// Takes `less` of the pixels where `cov`, or with `flip` of 255 its inverse, says, and adds `more` where they are opaque or, `under` them,
-/// where they are clear. Zeros follow `cov`.
+/// Where a tint goes: on the pixels, in proportion to how clear they are, or wherever its coverage is.
+@derive(Copy)
+priv enum Side { Inside, Outside, Everywhere }
+
+/// Takes `less` of the pixels where `cov`, or with `flip` of 255 its inverse, says, and adds `more`
+/// as far as `side` says. The row in `cov` has room for a whole word.
 @inline(never)
 @overflow(wrap)
-priv fn tint_row(mut px: [u8], cov: [u8], flip: u32, less: u32, more: u32, under: bool) {
-    let clear = std.simd.u16x16.splat(if under { 255u16 } else { 0 })
+priv fn tint_row(mut px: [u8], cov: [u8], flip: u32, less: u32, more: u32, side: Side) {
+    let clear = std.simd.u16x16.splat(if side is .Inside { 0u16 } else { 255 })
+    let own = std.simd.u16x16.splat(if side is .Everywhere { 0u16 } else { 255 })
+    let done = std.simd.u32x8.splat(if side is .Inside { 0u32 } else { 255 })
     let less = as_halves(std.simd.u32x8.splat(less))
     let more = as_halves(std.simd.u32x8.splat(more))
     let i: u64 = 0
@@ -114,10 +120,15 @@ priv fn tint_row(mut px: [u8], cov: [u8], flip: u32, less: u32, more: u32, under
             let rest = px.len - i
             if !whole { let _ = std.slice.copy_bytes(mut end[0..rest], px[i..]) }
             let d = if whole { std.simd.u32x8.load(px, i) } else { std.simd.u32x8.load(end, 0) }
+            // Where the layer is clear there is nothing to shade, and under a solid one nothing shows.
+            if ((d >> 24u32) == done).all() {
+                i += 32
+                continue
+            }
             let k = spread(c)
             let v = as_halves(d)
             let left = v - mul_both(v, mul_halves(less, k))
-            let added = mul_halves(mul_halves(more, k), alpha_halves(d) ^ clear)
+            let added = mul_halves(mul_halves(more, k), (alpha_halves(d) & own) ^ clear)
             let sum = std.simd.u8x32.sat_add(as_bytes(left), as_bytes(added))
             // Rounding must not lift a color over its alpha.
             let a = alpha_halves(as_words(from_bytes(sum)))
