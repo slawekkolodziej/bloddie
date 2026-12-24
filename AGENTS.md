@@ -30,6 +30,8 @@ blood check && blood lint
 blood bench -k NAME     # hot-path numbers
 pnpm build              # wasm + TypeScript into packages/player/dist
 pnpm test               # browser tests
+pnpm visual [FILTER]    # every corpus file against lottie-web, Skottie and After Effects (packages/visual)
+pnpm bench              # frame cost and page load next to other players
 ```
 
 ## Blood conventions
