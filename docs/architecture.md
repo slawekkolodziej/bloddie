@@ -19,7 +19,7 @@ transferControlToOffscreen     putImageData(damage rect)        <---  raster  Li
   golden tests run natively without a browser.
 - Browsers cap WebGL contexts at about 16; a page can hold any number of these canvases.
 - Most Lotties are small. SIMD coverage plus damage tracking fits them in well under a millisecond.
-- `dlist` is the seam: a GPU backend can replay the same list later.
+- `dlist` is the seam: a GPU backend can replay the same list later. See [the decision](decisions/0001-render-backend.md).
 
 Cost grows with pixels. Large canvases are kept affordable by damage rectangles, a device-pixel
 budget per canvas, and skipping frames that evaluate to the same display list.
