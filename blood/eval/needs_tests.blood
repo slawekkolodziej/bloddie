@@ -121,10 +121,9 @@ test "either effect module works without the other" {
     assert shape_of(mk_partly(0)) == "F"
 }
 
-test "styles nobody touched ask for no module, a chosen one does" {
-    let all = "{\"ty\":0,\"s\":{\"k\":3}},{\"ty\":1},{\"ty\":2},{\"ty\":3},{\"ty\":4},{\"ty\":5},{\"ty\":6},{\"ty\":7}"
-    for (styles, modules) in [("$all,{\"ty\":8}", 0u32), (all.clone(), dlist.FX), ("{\"ty\":1}", dlist.FX), ("$all,{\"ty\":8,\"s\":{\"k\":50}}", dlist.FX | dlist.WARP)] {
-        let l = parse.load("{\"layers\":[{\"ty\":3,\"sy\":[$styles]}]}")?
+test "a gradient overlay needs its module only if the file has the gradient" {
+    for (gradient, modules) in [("{\"a\":0,\"ix\":3}", dlist.FX), ("{\"p\":2,\"k\":{\"k\":[0,1,1,1,1,0,0,0]}}", dlist.FX | dlist.WARP)] {
+        let l = parse.load("{\"layers\":[{\"ty\":3,\"sy\":[{\"ty\":8,\"o\":{\"k\":100},\"gf\":$gradient}]}]}")?
         assert needs(l.comp) == modules
     }
 }

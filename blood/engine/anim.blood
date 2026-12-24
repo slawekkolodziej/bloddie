@@ -64,6 +64,7 @@ pub fn Anim.needs_render(a: Anim) -> bool { a.dirty || a.player.frame() != a.dra
 
 /// Writes the display list of the current frame into `s.list`.
 pub fn Anim.evaluate(mut a: Anim, mut s: Shared) {
+    if a.comp.styles.len() > 0 && s.evaluator.modules & dlist.FX != 0 { eval.drop_untouched(mut a.comp) }
     let texts = a.comp.texts.len() > 0 && s.evaluator.modules & dlist.TEXT != 0
     if texts { begin_text(mut a, mut s) }
     s.evaluator.frame(a.comp, a.player.frame(), a.mat, a.width, a.height, mut s.list)
