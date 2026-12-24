@@ -79,7 +79,7 @@ test "feather blurs the mask and lets it spread" {
     let c = mk_comp()
     let feather = mk_vec(mut c, 10.0, 10.0)
     let l = mk_masked(mut c, [model.Mask { feather, ..mk_mask(mut c, .Add, 20.0, 10.0) }])
-    assert shape_of(l) == "[F[[[F]]M]"
+    assert shape_of(l) == "[F[[F]M]"
     assert l.fx.len() == 1
     assert l.fx[0] is .Blur { repeat_edge: false, .. }
     // 3 sigmas of 3.8 px on each side.

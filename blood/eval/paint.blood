@@ -14,18 +14,21 @@ priv fn gradient(mut ev: Evaluator, comp: model.Comp, g: model.Gradient, t: f32,
     let d = end.sub(start)
     let last = out.stops[stops.at.to_u64() + stops.len.to_u64() - 1].color
     if !g.radial {
-        let own = m.mul(geom.Mat { a: d.x, b: d.y, c: -d.y, d: d.x, tx: start.x, ty: start.y })
-        let .Some(inv) = own.invert() else { return .Some(solid(last, alpha)) }
+        let .Some(inv) = along(m, start, d) else { return .Some(solid(last, alpha)) }
         return .Some(.Linear { inv, stops, alpha })
     }
     let angle = num_at(comp, g.highlight_angle, t, 0.0) * (std.f32.PI / 180.0)
     let (s, c) = angle.sin_cos()
     // The x axis runs from the centre through the highlight.
     let x = geom.vec2(d.x * c - d.y * s, d.x * s + d.y * c)
-    let own = m.mul(geom.Mat { a: x.x, b: x.y, c: -x.y, d: x.x, tx: start.x, ty: start.y })
-    let .Some(inv) = own.invert() else { return .Some(solid(last, alpha)) }
+    let .Some(inv) = along(m, start, x) else { return .Some(solid(last, alpha)) }
     let focal = geom.clamp(percent_at(comp, g.highlight, t, 0.0), -MAX_FOCAL, MAX_FOCAL)
     .Some(.Radial { inv, stops, alpha, focal })
+}
+
+/// Device space to a gradient whose unit vector is `x` in the space `m` maps from.
+priv fn along(m: geom.Mat, start: geom.Vec2, x: geom.Vec2) -> Option<geom.Mat> {
+    m.mul(geom.Mat { a: x.x, b: x.y, c: -x.y, d: x.x, tx: start.x, ty: start.y }).invert()
 }
 
 /// Merges the ramp's color stops (`offset, r, g, b`) with its separate opacity stops
