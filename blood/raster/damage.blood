@@ -1,0 +1,136 @@
+/// Finds the pixels that can differ between two frames. Every op is reduced to a hash of all that
+/// decides its look, the clips and layers around it included, and the area it can touch.
+namespace raster
+
+@derive(Copy)
+priv struct Mark { priv hash: u64, priv area: Area }
+
+/// What the ops between a `Push` or `PushClip` and its end have in common.
+@derive(Copy)
+priv struct Scope {
+    priv hash: u64
+    /// Where drawing can still influence the canvas, and how far effects carry it from there.
+    priv clip: Area
+    priv reach: Reach
+    priv layer: Area
+}
+
+@inline
+@overflow(wrap)
+priv fn mix(h: u64, v: u64) -> u64 {
+    let x = (h ^ v) * 0x9E37_79B9_7F4A_7C15
+    x ^ (x >> 32)
+}
+
+@inline
+priv fn mix_f(h: u64, x: f32, y: f32) -> u64 { mix(h, x.to_bits().to_u64() | (y.to_bits().to_u64() << 32)) }
+
+priv fn mix_mat(h: u64, m: geom.Mat) -> u64 { mix_f(mix_f(mix_f(h, m.a, m.b), m.c, m.d), m.tx, m.ty) }
+
+priv fn mix_path(h: u64, l: dlist.List, at: dlist.PathRef, rule: dlist.FillRule) -> u64 {
+    let x = mix(h, if rule is .EvenOdd { 1 } else { 2 })
+    for v in run_of(l.path.verbs, at.verbs) {
+        x = mix(x, match v { .Move => 3, .Line => 4, .Cubic => 5, .Close => 6 })
+    }
+    for p in run_of(l.path.pts, at.pts) { x = mix_f(x, p.x, p.y) }
+    x
+}
+
+priv fn mix_paint(h: u64, l: dlist.List, paint: dlist.Paint) -> u64 {
+    let (inv, stops, alpha, focal): (geom.Mat, dlist.Span, f32, f32) = match paint {
+        .Solid(color) => return mix(h, pack_color(color, 1.0).to_u64())
+        .Linear { inv, stops, alpha } => (inv, stops, alpha, 2.0)
+        .Radial { inv, stops, alpha, focal } => (inv, stops, alpha, focal)
+    }
+    let x = mix_f(mix_mat(h, inv), alpha, focal)
+    for s in run_of(l.stops, stops) { x = mix_f(mix_f(mix_f(x, s.at, s.color.r), s.color.g, s.color.b), s.color.a, 0.0) }
+    x
+}
+
+/// Describes every op of a list, in order.
+@overflow(wrap)
+priv fn mark_ops(mut marks: Vec<Mark>, mut scopes: Vec<Scope>, l: dlist.List) {
+    let canvas = canvas_area(l.width, l.height)
+    let now = Scope { hash: 1, clip: canvas, reach: NO_REACH, layer: canvas }
+    marks.clear()
+    scopes.clear()
+    for i in 0..l.ops.len() {
+        let h = now.hash
+        let own = NO_AREA
+        let mode = dlist.Blend.Normal
+        match l.ops[i] {
+            .Fill { path, rule, paint, blend, bounds } => {
+                h = mix_paint(mix_path(h, l, path, rule), l, l.paints[paint.to_u64()])
+                own = area_around(bounds)
+                mode = blend
+            }
+            .Image { image, mat, alpha, blend, bounds } => {
+                h = mix_f(mix(mix_mat(h, mat), image.to_u64()), alpha, 0.0)
+                own = area_around(bounds)
+                mode = blend
+            }
+            .PushClip { path, rule, bounds } => {
+                scopes.push(now)
+                now.hash = mix_path(h, l, path, rule)
+                now.clip = area_intersect(now.clip, area_around(bounds))
+            }
+            .Push(bounds) => {
+                scopes.push(now)
+                let reach = if l.ops[scope_end(l, i)] is .Pop { fx, .. } && fx.len > 0 { measure_fx(l, fx).reach } else { NO_REACH }
+                let layer = area_around(bounds)
+                now = Scope {
+                    hash: mix(h, 7)
+                    clip: area_intersect(layer, area_sources(now.clip, reach))
+                    reach: add_reach(now.reach, reach)
+                    layer
+                }
+            }
+            .PopClip => { now = scopes.pop() ?? now }
+            .Pop { alpha, blend, fx, .. } => {
+                let layer = now.layer
+                now = scopes.pop() ?? now
+                h = mix_f(now.hash, alpha, 0.0)
+                own = layer
+                mode = blend
+                if fx.len > 0 {
+                    // Effects read the layer's edges.
+                    let about = measure_fx(l, fx)
+                    h = mix(mix(mix(h, about.hash), pack_area(layer.x0, layer.y0)), pack_area(layer.x1, layer.y1))
+                    own = area_spread(layer, about.reach)
+                }
+            }
+            .PopMatte(matte) => {
+                now = scopes.pop() ?? now
+                h = mix(now.hash, matte.hash())
+                mode = .DstIn
+            }
+        }
+        // Erases what it does not cover, as far as the layer goes.
+        if mode is .DstIn { own = now.layer }
+        let area = area_intersect(area_spread(area_intersect(own, now.clip), now.reach), canvas)
+        marks.push(Mark { hash: mix(h, mode.hash()), area })
+    }
+}
+
+@inline
+priv fn pack_area(x: i32, y: i32) -> u64 { (x.to_u32().to_u64() << 32) | y.to_u32().to_u64() }
+
+/// Covers every pixel that changes from `a` to `b`. Ops before the first and after the last
+/// difference are taken as unchanged. What is left is compared in place, or else redrawn whole.
+@overflow(wrap)
+priv fn changed(a: Vec<Mark>, b: Vec<Mark>) -> Area {
+    let na = a.len()
+    let nb = b.len()
+    let least = std.num.min(na, nb)
+    let head: u64 = 0
+    while head < least && a[head].hash == b[head].hash { head += 1 }
+    let tail: u64 = 0
+    while tail < least - head && a[na - 1 - tail].hash == b[nb - 1 - tail].hash { tail += 1 }
+    let sum = NO_AREA
+    for i in head..std.num.max(na, nb) - tail {
+        if na == nb && a[i].hash == b[i].hash { continue }
+        if i < na - tail { sum = area_union(sum, a[i].area) }
+        if i < nb - tail { sum = area_union(sum, b[i].area) }
+    }
+    sum
+}

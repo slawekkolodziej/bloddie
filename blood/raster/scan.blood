@@ -14,47 +14,42 @@ priv struct Scanner {
     priv edges: Edges
     /// Edges crossing the current row, copied out so that a row reads memory in order.
     priv active: Vec<Edge>
-    /// All zero between rows.
+    /// Both all zero between rows.
     priv delta: Vec<i32>
     priv touched: Vec<u64>
-    /// Output of `cover_row`: coverage bytes, valid only inside `runs`.
-    priv cov: Vec<u8>
-    priv runs: Vec<Run>
+    /// Winding that entered at the left border so far.
+    priv left: i32
+    /// Output of `scan_row`: stretches of equal, non-zero coverage from left to right.
+    priv spans: Vec<Span>
 }
 
-/// Columns `[from, to)` of a row, relative to the scanned area.
-@derive(Copy)
-priv struct Run { priv from: u64, priv to: u64 }
+/// Columns `[from, to)` of a row, relative to the scanned area, covered `cov / 255`.
+@derive(Copy, Eq)
+priv struct Span { priv from: u64, priv to: u64, priv cov: u32 }
 
 priv fn new_scanner() -> Scanner {
-    Scanner { work: 0, edges: new_edges(), active: [], delta: [], touched: [], cov: [], runs: [] }
+    Scanner { work: 0, edges: new_edges(), active: [], delta: [], touched: [], left: 0, spans: [] }
 }
 
-/// Prepares to scan a path inside `area`, or nothing if that would take too long. Rows `edges.top..edges.bottom` have something in them.
+/// Prepares to scan a path inside `area`, or nothing if that would take too long. Rows
+/// `edges.top..edges.bottom` have something in them; scan them all, in order.
 priv fn start_scan(mut s: Scanner, path: geom.Path, at: dlist.PathRef, area: Area) {
-    let w = area_width(area)
     // Rounded up to whole bitmap words, so a marked cell is always inside `delta`.
-    let words = (w + 2) / 64 + 1
+    let words = (area_width(area) + 2) / 64 + 1
     grow(mut s.delta, words * 64, 0)
     grow(mut s.touched, words, 0)
-    grow(mut s.cov, w, 0)
     s.active.clear()
+    s.left = 0
     load_path(mut s.edges, path, at, area)
     s.work += at.verbs.len.to_u64() * 20 + area_height(area)
     let cost = s.edges.crossings * 8
-    if s.work + cost > MAX_WORK { unload(mut s.edges) } else { s.work += cost }
-}
-
-priv fn finish_scan(mut s: Scanner) {
-    s.active.clear()
-    unload(mut s.edges)
+    if s.work + cost > MAX_WORK { s.edges.bottom = 0 } else { s.work += cost }
 }
 
 /// Adds up everything crossing row `y`. Returns the winding entering at the left border.
 @overflow(wrap)
 priv fn step_row(mut s: Scanner, y: u64) -> i32 {
     let next = s.edges.heads[y]
-    s.edges.heads[y] = NO_EDGE
     while next != NO_EDGE {
         let e = s.edges.list[next.to_u64()]
         s.active.push(e)
@@ -167,117 +162,34 @@ priv fn coverage(acc: i32, even_odd: bool) -> u32 {
     (v * 255 + 32768) >> 16u32
 }
 
-/// Where a layer or the canvas starts in its buffer.
-@derive(Copy)
-priv struct View { priv x: i32, priv y: i32, priv stride: u64 }
-
-@inline
-priv fn view_of(a: Area) -> View { View { x: a.x0, y: a.y0, stride: area_width(a) * 4 } }
-
-/// Byte offset of a pixel, which must be inside the view.
-@inline
+/// Finds the spans of row `y`.
 @overflow(wrap)
-priv fn offset_in(v: View, x: i32, y: i32) -> u64 { (y - v.y).to_u64() * v.stride + (x - v.x).to_u64() * 4 }
-
-/// The hot path: an unmasked solid color composited source-over straight from the spans.
-@overflow(wrap)
-priv fn fill_solid(mut s: Scanner, mut dst: [u8], view: View, even_odd: bool, color: u32) {
-    let area = s.edges.area
-    let w = area_width(area)
-    let words = (w + 2) / 64 + 1
-    let left: i32 = 0
-    for y in s.edges.top..s.edges.bottom {
-        left += s.edges.left[y]
-        let acc = left * 64
-        acc += step_row(mut s, y)
-        let at = offset_in(view, area.x0, area.y0 + y.to_i32())
-        let delta = s.delta.slice_mut(0, words * 64)
-        let touched = s.touched.slice_mut(0, words)
-        let x: u64 = 0
-        let cov = coverage(acc, even_odd)
-        for k in 0..words {
-            let word = touched[k]
-            if word == 0 { continue }
-            touched[k] = 0
-            while word != 0 {
-                let to = k * 64 + word.trailing_zeros()
-                word &= word - 1
-                if to > x && cov != 0 { paint_span(mut dst, at, x, std.num.min(to, w), color, cov) }
-                acc += delta[to]
-                delta[to] = 0
-                cov = coverage(acc, even_odd)
-                x = to
-            }
-        }
-        if x < w && cov != 0 { paint_span(mut dst, at, x, w, color, cov) }
-    }
-}
-
-@inline(always)
-priv fn paint_span(mut dst: [u8], row: u64, from: u64, to: u64, color: u32, cov: u32) {
-    let src = if cov == 255 { color } else { mul_px(color, cov) }
-    let at = row + from * 4
-    if to == from + 1 {
-        std.bytes.store_u32_le_slice(mut dst, at, over_px(std.bytes.load_u32_le(dst, at), src))
-    } else if from < to {
-        if src >> 24u32 == 255 {
-            fill_row(mut dst[at..row + to * 4], src)
-        } else {
-            over_solid(mut dst[at..row + to * 4], src)
-        }
-    }
-}
-
-/// Coverage of row `y` as bytes in `cov`, with the non-zero stretches listed in `runs`.
-/// `left` carries the winding from the rows above and starts at 0.
-@overflow(wrap)
-priv fn cover_row(mut s: Scanner, y: u64, mut left: i32, even_odd: bool) {
-    s.runs.clear()
-    left += s.edges.left[y]
-    let acc = left * 64
+priv fn scan_row(mut s: Scanner, y: u64, even_odd: bool) {
+    s.spans.clear()
+    s.left += s.edges.left[y]
+    let acc = s.left * 64
     acc += step_row(mut s, y)
     let w = area_width(s.edges.area)
     let words = (w + 2) / 64 + 1
     let delta = s.delta.slice_mut(0, words * 64)
     let touched = s.touched.slice_mut(0, words)
-    let cov = s.cov.slice_mut(0, w)
+    // The right border ends the last span.
+    touched[w >> 6u32] |= 1u64 << (w & 63)
     let x: u64 = 0
-    let value = coverage(acc, even_odd)
     for k in 0..words {
         let word = touched[k]
-        if word == 0 { continue }
         touched[k] = 0
         while word != 0 {
             let to = k * 64 + word.trailing_zeros()
             word &= word - 1
-            if to > x && value != 0 { cover_span(mut cov, mut s.runs, x, std.num.min(to, w), value) }
+            let cov = coverage(acc, even_odd)
+            if cov != 0 && x < std.num.min(to, w) { s.spans.push(Span { from: x, to: std.num.min(to, w), cov }) }
             acc += delta[to]
             delta[to] = 0
-            value = coverage(acc, even_odd)
             x = to
         }
     }
-    if x < w && value != 0 { cover_span(mut cov, mut s.runs, x, w, value) }
-}
-
-@inline(always)
-priv fn cover_span(mut cov: [u8], mut runs: Vec<Run>, from: u64, to: u64, value: u32) {
-    if from >= to { return }
-    fill_cov(mut cov[from..to], value.to_u8())
-    let n = runs.len()
-    if n > 0 && runs[n - 1].to == from { runs[n - 1].to = to } else { runs.push(Run { from, to }) }
 }
 
 @inline
-priv fn fill_cov(mut out: [u8], value: u8) {
-    let i: u64 = 0
-    let v = std.simd.u8x16.splat(value)
-    while i + 16 <= out.len {
-        std.simd.u8x16.store(v, mut out, i)
-        i += 16
-    }
-    while i < out.len {
-        out[i] = value
-        i += 1
-    }
-}
+priv fn fill_cov(mut out: [u8], value: u8) { for i in 0..out.len { out[i] = value } }

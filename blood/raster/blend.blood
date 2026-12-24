@@ -1,269 +1,103 @@
-/// Blend modes, following https://www.w3.org/TR/compositing-1/ :
+/// The blend modes that mix colors, following https://www.w3.org/TR/compositing-1/ :
 /// `co = s*(1-da) + d*(1-sa) + sa*da*B(cb, cs)` with `s` and `d` premultiplied.
-/// Modes whose `sa*da*B` stays polynomial in `s` and `d` run on 16-bit lanes; the rest use floats.
+/// Few files use them, so there is one plain loop for all, and it ships in the fx module.
 namespace raster
 
-/// Blends premultiplied `src` onto `dst`. `DstIn` is not a row operation: see `keep_row`.
-priv fn blend_row(mode: dlist.Blend, mut dst: [u8], src: [u8]) {
-    let n = std.num.min(dst.len, src.len)
-    match mode {
-        .Normal => over_row(mut dst, src)
-        .Multiply | .Screen | .Darken | .Lighten | .Difference | .Exclusion | .DstOut | .Xor | .Add =>
-            blend_lanes(mode, mut dst[0..n], src[0..n])
-        _ => blend_floats(mode, mut dst[0..n], src[0..n])
-    }
-}
-
-/// Runs an eight-pixel kernel over two rows of equal length, padding the last few pixels.
-@inline(always)
-priv fn each_8(mut dst: [u8], src: [u8], f: (simd<u32, 8>, simd<u32, 8>) -> simd<u32, 8>) {
-    let zero = std.simd.u32x8.splat(0u32)
-    let i: u64 = 0
-    while i < dst.len {
-        let n = std.num.min(dst.len, src.len) - i
-        let d: [u8; 32] = [0u8; 32]
-        let s: [u8; 32] = [0u8; 32]
-        if n < 32 {
-            let _ = std.slice.copy_bytes(mut d[0..n], dst[i..i + n])
-            let _ = std.slice.copy_bytes(mut s[0..n], src[i..i + n])
+/// Blends premultiplied `src` onto `dst`, a row of the same length.
+@inline(never)
+@overflow(wrap)
+priv fn blend_rare(mode: dlist.Blend, mut dst: [u8], src: [u8]) {
+    // Flat art repeats colors, so the last answer is kept.
+    let last_d: u32 = 0
+    let last_s: u32 = 0
+    let answer: u32 = 0
+    for i in 0..dst.len / 4 {
+        let d = std.bytes.load_u32_le(dst, i * 4)
+        let s = std.bytes.load_u32_le(src, i * 4)
+        if s == 0 { continue }
+        if s != last_s || d != last_d {
+            last_d = d
+            last_s = s
+            answer = blend_px(mode, d, s)
         }
-        let sv = if n < 32 { std.simd.u32x8.load(s, 0) } else { std.simd.u32x8.load(src, i) }
-        if (sv != zero).any() {
-            let dv = if n < 32 { std.simd.u32x8.load(d, 0) } else { std.simd.u32x8.load(dst, i) }
-            let out = f(dv, sv)
-            if n < 32 {
-                std.simd.u32x8.store(out, mut d, 0)
-                let _ = std.slice.copy_bytes(mut dst[i..i + n], d[0..n])
-            } else {
-                std.simd.u32x8.store(out, mut dst, i)
-            }
-        }
-        i += 32
+        std.bytes.store_u32_le_slice(mut dst, i * 4, answer)
     }
 }
 
-priv fn blend_lanes(mode: dlist.Blend, mut dst: [u8], src: [u8]) {
-    each_8(mut dst, src) { d, s => lanes_8(mode, d, s) }
-}
-
-@inline(always)
-priv fn as_words(v: simd<u16, 16>) -> simd<u32, 8> {
-    let b: [u8; 32] = [0u8; 32]
-    std.simd.u16x16.store(v, mut b, 0)
-    std.simd.u32x8.load(b, 0)
-}
-
-@inline(always)
-priv fn as_bytes(v: simd<u16, 16>) -> simd<u8, 32> {
-    let b: [u8; 32] = [0u8; 32]
-    std.simd.u16x16.store(v, mut b, 0)
-    std.simd.u8x32.load(b, 0)
-}
-
-@inline(always)
-priv fn from_bytes(v: simd<u8, 32>) -> simd<u16, 16> {
-    let b: [u8; 32] = [0u8; 32]
-    std.simd.u8x32.store(v, mut b, 0)
-    std.simd.u16x16.load(b, 0)
-}
-
-/// Byte-wise product of two pixels' channels over 255.
-@inline(always)
 @overflow(wrap)
-priv fn mul_both(a: simd<u16, 16>, b: simd<u16, 16>) -> simd<u16, 16> {
-    let low = std.simd.u16x16.splat(255u16)
-    let half = std.simd.u16x16.splat(128u16)
-    let s8 = std.simd.u16x16.splat(8u16)
-    let lo = (a & low) * (b & low) + half
-    let hi = (a >> s8) * (b >> s8) + half
-    ((lo + (lo >> s8)) >> s8) | ((hi + (hi >> s8)) & std.simd.u16x16.splat(0xFF00u16))
-}
-
-@inline(always)
-@overflow(wrap)
-priv fn lanes_8(mode: dlist.Blend, dw: simd<u32, 8>, sw: simd<u32, 8>) -> simd<u32, 8> {
-    let ones = std.simd.u16x16.splat(255u16)
-    let d = as_halves(dw)
-    let s = as_halves(sw)
-    let da = alpha_halves(dw)
-    let sa = alpha_halves(sw)
-    let db = as_bytes(d)
-    let sb = as_bytes(s)
-    // Every product any mode needs, always: these modes are rare, and one copy of each keeps the
-    // module small.
-    let only_s = as_bytes(mul_halves(s, ones - da))
-    let only_d = as_bytes(mul_halves(d, ones - sa))
-    let s_da = as_bytes(mul_halves(s, da))
-    let d_sa = as_bytes(mul_halves(d, sa))
-    let both = as_bytes(mul_both(s, d))
-    as_words(from_bytes(match mode {
-        .Add => std.simd.u8x32.sat_add(sb, db)
-        .DstOut => only_d
-        .Xor => std.simd.u8x32.sat_add(only_s, only_d)
-        .Multiply => std.simd.u8x32.sat_add(std.simd.u8x32.sat_add(only_s, only_d), both)
-        // Rounding `less` moves these by half a step at most, so the wrapped result is in range.
-        .Screen => sb + db - both
-        .Darken => sb + db - std.simd.u8x32.max(s_da, d_sa)
-        .Lighten => sb + db - std.simd.u8x32.min(s_da, d_sa)
-        .Difference => less_twice(sb, db, std.simd.u8x32.min(s_da, d_sa))
-        _ => less_twice(sb, db, both)
-    }))
-}
-
-/// `s + d - 2c` for color and `s + d - c` for alpha. `c` is at most `s` and at most `d`.
-@inline(always)
-@overflow(wrap)
-priv fn less_twice(s: simd<u8, 32>, d: simd<u8, 32>, c: simd<u8, 32>) -> simd<u8, 32> {
-    let color = as_bytes(as_halves(std.simd.u32x8.splat(0x00FF_FFFFu32)))
-    std.simd.u8x32.sat_add(s - c, d - (c & color))
-}
-
-/// Three channels of eight pixels, straight and 0..1.
-priv struct Rgb { priv r: simd<f32, 8>, priv g: simd<f32, 8>, priv b: simd<f32, 8> }
-
-priv fn blend_floats(mode: dlist.Blend, mut dst: [u8], src: [u8]) {
-    each_8(mut dst, src) { d, s => floats_8(mode, d, s) }
-}
-
-@inline(always)
-priv fn all_f32(x: f32) -> simd<f32, 8> { std.simd.f32x8.splat(x) }
-
-@inline(always)
-@overflow(wrap)
-priv fn channel(v: simd<u32, 8>, shift: u32, k: simd<f32, 8>) -> simd<f32, 8> {
-    lanes_f32((v >> shift) & std.simd.u32x8.splat(255u32)) * k
-}
-
-@inline(always)
-@overflow(wrap)
-priv fn floats_8(mode: dlist.Blend, dw: simd<u32, 8>, sw: simd<u32, 8>) -> simd<u32, 8> {
-    let one = all_f32(1.0)
-    let zero = all_f32(0.0)
-    let sa = lanes_f32(sw >> 24u32)
-    let da = lanes_f32(dw >> 24u32)
-    let to_s = std.simd.f32x8.select(sa > zero, one / sa, zero)
-    let to_d = std.simd.f32x8.select(da > zero, one / da, zero)
-    let s = Rgb { r: channel(sw, 0, to_s), g: channel(sw, 8, to_s), b: channel(sw, 16, to_s) }
-    let d = Rgb { r: channel(dw, 0, to_d), g: channel(dw, 8, to_d), b: channel(dw, 16, to_d) }
-    let m = mix_8(mode, d, s)
-    // Weights of the three terms, scaled back to bytes.
-    let both = sa * da * all_f32(1.0 / 255.0)
-    let only_s = sa - both
-    let only_d = da - both
-    let r = lanes_u32(s.r * only_s + d.r * only_d + m.r * both)
-    let g = lanes_u32(s.g * only_s + d.g * only_d + m.g * both)
-    let b = lanes_u32(s.b * only_s + d.b * only_d + m.b * both)
-    let a = lanes_u32(sa + only_d)
-    r | (g << 8u32) | (b << 16u32) | (a << 24u32)
-}
-
-/// `B(cb, cs)` for the modes without an integer form.
-@inline(always)
-priv fn mix_8(mode: dlist.Blend, d: Rgb, s: Rgb) -> Rgb {
-    if mode is .Hue || mode is .Saturation || mode is .Color || mode is .Luminosity {
-        let c = if mode is .Hue || mode is .Color { s.clone() } else { d.clone() }
-        if mode is .Hue { c = with_saturation(c, saturation(d)) }
-        if mode is .Saturation { c = with_saturation(c, saturation(s)) }
-        return with_luma(c, if mode is .Luminosity { luma(s) } else { luma(d) })
-    }
-    Rgb { r: mix_channel(mode, d.r, s.r), g: mix_channel(mode, d.g, s.g), b: mix_channel(mode, d.b, s.b) }
-}
-
-/// Out of line, so that the module holds these formulas once and not once per channel.
-@cold
-priv fn mix_channel(mode: dlist.Blend, d: simd<f32, 8>, s: simd<f32, 8>) -> simd<f32, 8> {
-    let one = all_f32(1.0)
-    let zero = all_f32(0.0)
-    match mode {
-        .Overlay => hard_light(s, d)
-        .HardLight => hard_light(d, s)
+priv fn blend_px(mode: dlist.Blend, dst: u32, src: u32) -> u32 {
+    let one = all_4(1.0)
+    let zero = all_4(0.0)
+    let d = unpack(dst)
+    let s = unpack(src)
+    let da = all_4(std.simd.f32x4.lane(d, 3))
+    let sa = all_4(std.simd.f32x4.lane(s, 3))
+    let cb = std.simd.f32x4.select(da > zero, d / da, zero)
+    let cs = s / sa
+    let twice = cs + cs
+    let mixed = match mode {
+        .Multiply => cb * cs
+        .Screen => cb + cs - cb * cs
+        .Overlay => hard_light(cs, cb)
+        .Darken => std.simd.f32x4.min(cb, cs)
+        .Lighten => std.simd.f32x4.max(cb, cs)
         // A zero divisor gives infinity, which `min` turns into 1; only 0/0 needs its own case.
-        .ColorDodge => std.simd.f32x8.select(d > zero, std.simd.f32x8.min(d / (one - s), one), zero)
-        .ColorBurn => std.simd.f32x8.select(d < one, one - std.simd.f32x8.min((one - d) / s, one), one)
-        .SoftLight => soft_light(d, s)
-        .HardMix => std.simd.f32x8.select(d + s >= all_f32(0.9999), one, zero)
-        _ => s
+        .ColorDodge => std.simd.f32x4.select(cb > zero, std.simd.f32x4.min(cb / (one - cs), one), zero)
+        .ColorBurn => std.simd.f32x4.select(cb < one, one - std.simd.f32x4.min((one - cb) / cs, one), one)
+        .HardLight => hard_light(cb, cs)
+        .SoftLight => {
+            let curve = ((all_4(16.0) * cb - all_4(12.0)) * cb + all_4(4.0)) * cb
+            let lift = std.simd.f32x4.select(cb <= all_4(0.25), curve, std.simd.f32x4.sqrt(cb))
+            cb + (twice - one) * std.simd.f32x4.select(twice <= one, cb * (one - cb), lift - cb)
+        }
+        .Difference => std.simd.f32x4.max(cb - cs, cs - cb)
+        .Exclusion => cb + cs - twice * cb
+        .HardMix => std.simd.f32x4.select(cb + cs >= all_4(0.9999), one, zero)
+        .Hue => with_luma(with_saturation(cs, saturation(cb)), luma(cb))
+        .Saturation => with_luma(with_saturation(cb, saturation(cs)), luma(cb))
+        .Color => with_luma(cs, luma(cb))
+        .Luminosity => with_luma(cb, luma(cs))
+        _ => cs
     }
+    // With 1 for the mixed alpha, the formula gives the alpha as well.
+    pack(s * (one - da) + d * (one - sa) + with_alpha(mixed, 1.0) * sa * da)
 }
 
-@inline(always)
-priv fn hard_light(d: simd<f32, 8>, s: simd<f32, 8>) -> simd<f32, 8> {
-    let one = all_f32(1.0)
-    let twice = s + s
-    let up = twice - one
-    std.simd.f32x8.select(s <= all_f32(0.5), d * twice, d + up - d * up)
+/// Channels as lanes r, g, b, a of 0..1.
+@inline
+@overflow(wrap)
+priv fn unpack(px: u32) -> simd<f32, 4> {
+    std.simd.f32x4.from_array([
+        (px & 255).to_f32(), ((px >> 8u32) & 255).to_f32(), ((px >> 16u32) & 255).to_f32(), (px >> 24u32).to_f32(),
+    ]) * all_4(1.0 / 255.0)
 }
 
-@inline(always)
-priv fn soft_light(d: simd<f32, 8>, s: simd<f32, 8>) -> simd<f32, 8> {
-    let one = all_f32(1.0)
-    let k = s + s - one
-    let curve = ((all_f32(16.0) * d - all_f32(12.0)) * d + all_f32(4.0)) * d
-    let lift = std.simd.f32x8.select(d <= all_f32(0.25), curve, std.simd.f32x8.sqrt(d))
-    std.simd.f32x8.select(k <= all_f32(0.0), d + k * d * (one - d), d + k * (lift - d))
+@inline
+priv fn hard_light(d: simd<f32, 4>, s: simd<f32, 4>) -> simd<f32, 4> {
+    let up = s + s - all_4(1.0)
+    std.simd.f32x4.select(s <= all_4(0.5), d * (s + s), d + up - d * up)
 }
 
-@inline(always)
-priv fn luma(c: Rgb) -> simd<f32, 8> { c.r * all_f32(0.3) + c.g * all_f32(0.59) + c.b * all_f32(0.11) }
+priv fn luma(c: simd<f32, 4>) -> f32 {
+    std.simd.f32x4.lane(c, 0) * 0.3 + std.simd.f32x4.lane(c, 1) * 0.59 + std.simd.f32x4.lane(c, 2) * 0.11
+}
 
-@inline(always)
-priv fn lowest(c: Rgb) -> simd<f32, 8> { std.simd.f32x8.min(std.simd.f32x8.min(c.r, c.g), c.b) }
-
-@inline(always)
-priv fn highest(c: Rgb) -> simd<f32, 8> { std.simd.f32x8.max(std.simd.f32x8.max(c.r, c.g), c.b) }
-
-@inline(always)
-priv fn saturation(c: Rgb) -> simd<f32, 8> { highest(c) - lowest(c) }
+priv fn lowest(c: simd<f32, 4>) -> f32 { std.simd.f32x4.lane(c, 0).min(std.simd.f32x4.lane(c, 1)).min(std.simd.f32x4.lane(c, 2)) }
+priv fn highest(c: simd<f32, 4>) -> f32 { std.simd.f32x4.lane(c, 0).max(std.simd.f32x4.lane(c, 1)).max(std.simd.f32x4.lane(c, 2)) }
+priv fn saturation(c: simd<f32, 4>) -> f32 { highest(c) - lowest(c) }
 
 /// `SetSat`: stretches the channels to span `0..sat`, which needs no sorting.
-@cold
-priv fn with_saturation(c: Rgb, sat: simd<f32, 8>) -> Rgb {
-    let low = lowest(c)
-    let span = highest(c) - low
-    let k = std.simd.f32x8.select(span > all_f32(0.0), sat / span, all_f32(0.0))
-    Rgb { r: (c.r - low) * k, g: (c.g - low) * k, b: (c.b - low) * k }
+priv fn with_saturation(c: simd<f32, 4>, sat: f32) -> simd<f32, 4> {
+    let span = saturation(c)
+    (c - all_4(lowest(c))) * all_4(if span > 0.0 { sat / span } else { 0.0 })
 }
 
 /// `SetLum`, with `ClipColor` folded in as one scale around the target luma.
-@cold
-priv fn with_luma(c: Rgb, target: simd<f32, 8>) -> Rgb {
-    let one = all_f32(1.0)
-    let zero = all_f32(0.0)
+priv fn with_luma(c: simd<f32, 4>, target: f32) -> simd<f32, 4> {
     let own = luma(c)
     let under = own - lowest(c)
     let over = highest(c) - own
-    let k = std.simd.f32x8.select(under > target, target / under, one)
-    let head = one - target
-    k = std.simd.f32x8.min(k, std.simd.f32x8.select(over > head, head / over, one))
-    Rgb {
-        r: std.simd.f32x8.max(target + (c.r - own) * k, zero)
-        g: std.simd.f32x8.max(target + (c.g - own) * k, zero)
-        b: std.simd.f32x8.max(target + (c.b - own) * k, zero)
-    }
-}
-
-/// How a mask pixel turns into the factor on what it masks.
-@inline(always)
-@overflow(wrap)
-priv fn matte_factor(mode: dlist.Matte, v: u32) -> u32 {
-    match mode {
-        .Alpha => v >> 24u32
-        .AlphaInverted => 255 - (v >> 24u32)
-        .Luma => luma_byte(v)
-        .LumaInverted => 255 - luma_byte(v)
-    }
-}
-
-/// Rec. 601 luma of a premultiplied pixel, so already times its alpha.
-@inline(always)
-@overflow(wrap)
-priv fn luma_byte(v: u32) -> u32 {
-    ((v & 255) * 77 + ((v >> 8u32) & 255) * 151 + ((v >> 16u32) & 255) * 28 + 128) >> 8u32
-}
-
-/// Coverage row from a row of mask pixels.
-priv fn matte_row(mode: dlist.Matte, mut cov: [u8], mask: [u8]) {
-    for i in 0..std.num.min(cov.len, mask.len / 4) {
-        cov[i] = matte_factor(mode, std.bytes.load_u32_le(mask, i * 4)).to_u8()
-    }
+    let k = if under > target { target / under } else { 1.0 }
+    if over > 1.0 - target { k = k.min((1.0 - target) / over) }
+    all_4(target) + (c - all_4(own)) * all_4(k)
 }

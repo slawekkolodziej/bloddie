@@ -2,52 +2,34 @@
 namespace raster
 
 priv struct Bitmap {
-    priv id: u32
     /// Premultiplied pixels of every level, one after another.
     priv px: Vec<u8>
+    /// Empty until the host supplies the image.
     priv levels: Vec<Level>
 }
 
 @derive(Copy)
 priv struct Level { priv at: u64, priv w: u64, priv h: u64 }
 
-priv struct Images {
-    priv list: Vec<Bitmap>
-    /// Grows with every change, so a surface knows its pixels are stale.
-    priv version: u64
-}
-
-priv fn find_image(m: Images, id: u32) -> Option<u64> {
-    for i in 0..m.list.len() { if m.list[i].id == id { return .Some(i) } }
-    .None
-}
-
-/// Copies straight RGBA8. Ignored when the size is zero, too large or more than `rgba` holds.
-priv fn put_image(mut m: Images, id: u32, width: u32, height: u32, rgba: [u8]) {
-    if width == 0 || height == 0 || width > MAX_SIDE || height > MAX_SIDE { return }
-    let w = width.to_u64()
-    let h = height.to_u64()
-    if rgba.len < w * h * 4 { return }
+priv fn new_bitmap(width: u32, height: u32, rgba: [u8]) -> Bitmap {
+    let big = Level { at: 0, w: width.to_u64(), h: height.to_u64() }
     let px: Vec<u8> = []
-    px.reserve(w * h * 4 / 3 * 4 + 64)
-    let i: u64 = 0
-    while i < w * h * 4 {
-        px.push_u32_le(premultiply_px(std.bytes.load_u32_le(rgba, i)))
-        i += 4
+    px.reserve(big.w * big.h * 4 / 3 * 4 + 64)
+    for i in 0..big.w * big.h {
+        let v = std.bytes.load_u32_le(rgba, i * 4)
+        px.push_u32_le((mul_px(v, v >> 24u32) & 0x00FF_FFFF) | (v & 0xFF00_0000))
     }
-    let levels: Vec<Level> = [Level { at: 0, w, h }]
-    let big = levels[0]
+    let levels: Vec<Level> = [big]
     while big.w > 1 || big.h > 1 {
         let small = Level { at: px.len(), w: std.num.max(big.w / 2, 1), h: std.num.max(big.h / 2, 1) }
         halve(mut px, big, small)
         levels.push(small)
         big = small
     }
-    let made = Bitmap { id, px: move px, levels: move levels }
-    m.version += 1
-    if find_image(m, id) is .Some(at) { m.list[at] = move made } else { m.list.push(move made) }
+    Bitmap { px: move px, levels: move levels }
 }
 
+@overflow(wrap)
 priv fn halve(mut px: Vec<u8>, big: Level, small: Level) {
     // A side that is already 1 px long averages its only pixel with itself.
     let dx: u64 = if big.w > 1 { 4 } else { 0 }
@@ -55,28 +37,14 @@ priv fn halve(mut px: Vec<u8>, big: Level, small: Level) {
     for y in 0..small.h {
         for x in 0..small.w {
             let at = big.at + (y * 2 * big.w + x * 2) * 4
-            let a = std.bytes.load_u32_le(px, at)
-            let b = std.bytes.load_u32_le(px, at + dx)
-            let c = std.bytes.load_u32_le(px, at + dy)
-            let d = std.bytes.load_u32_le(px, at + dx + dy)
-            px.push_u32_le(average_4(a, b, c, d))
+            px.push_u32_le(mix_4(px, at, dx, dy, 128, 128))
         }
     }
 }
 
-@inline
-@overflow(wrap)
-priv fn average_4(a: u32, b: u32, c: u32, d: u32) -> u32 {
-    let m: u32 = 0x00FF_00FF
-    let two: u32 = 0x0002_0002
-    let lo = (a & m) + (b & m) + (c & m) + (d & m) + two
-    let hi = ((a >> 8u32) & m) + ((b >> 8u32) & m) + ((c >> 8u32) & m) + ((d >> 8u32) & m) + two
-    ((lo >> 2u32) & m) | (((hi >> 2u32) & m) << 8u32)
-}
-
 /// The level whose pixels come closest to one per device pixel, and the map onto it.
 priv fn pick_level(b: Bitmap, inv: geom.Mat) -> (u64, geom.Mat) {
-    let shrink = inv.det().abs().sqrt()
+    let shrink = inv.mean_scale()
     let level: u64 = 0
     while shrink > 1.5 && level + 1 < b.levels.len() {
         shrink *= 0.5
@@ -158,4 +126,23 @@ priv fn sample_8(texels: [u8], l: Level, u: simd<u32, 8>, v: simd<u32, 8>) -> si
     let lo = (a & m) * w00 + (b & m) * w10 + (c & m) * w01 + (d & m) * w11 + half
     let hi = (a >> 8u16) * w00 + (b >> 8u16) * w10 + (c >> 8u16) * w01 + (d >> 8u16) * w11 + half
     as_words((lo >> 8u16) | (hi & std.simd.u16x16.splat(0xFF00u16)))
+}
+
+/// Mixes four texels; `fx` and `fy` are how much of the right and lower ones, of 256.
+@inline
+@overflow(wrap)
+priv fn mix_4(px: Vec<u8>, at: u64, right: u64, down: u64, fx: u32, fy: u32) -> u32 {
+    let top = mix_px(std.bytes.load_u32_le(px, at), std.bytes.load_u32_le(px, at + right), fx)
+    let low = mix_px(std.bytes.load_u32_le(px, at + down), std.bytes.load_u32_le(px, at + down + right), fx)
+    mix_px(top, low, fy)
+}
+
+/// The weights add up to exactly 256, so equal pixels stay as they are.
+@inline
+@overflow(wrap)
+priv fn mix_px(a: u32, b: u32, f: u32) -> u32 {
+    let m: u32 = 0x00FF_00FF
+    let lo = (a & m) * (256 - f) + (b & m) * f + 0x0080_0080
+    let hi = ((a >> 8u32) & m) * (256 - f) + ((b >> 8u32) & m) * f + 0x0080_0080
+    ((lo >> 8u32) & m) | (hi & 0xFF00_FF00)
 }

@@ -93,7 +93,7 @@ priv fn ref_blend(mode: dlist.Blend, dst: u32, src: u32) -> [f64; 4] {
 test "every blend mode matches its W3C formula within rounding" (seed: u64) {
     let t = std.tape.fresh(seed)
     for mode in ALL_BLENDS {
-        // Three products are rounded separately in the integer modes.
+        // Two products are rounded separately, and `ref` takes no part in that.
         let slack = 1.6
         for n in [1u64, 7, 8, 9, 64] {
             let d = random_row(mut t, n)
@@ -129,11 +129,18 @@ test "blending clear pixels changes nothing" (seed: u64) {
     }
 }
 
-test "matte factors read alpha or luma" {
+test "mattes read alpha or luma" {
     let red: u32 = 0xFF00_00FF
     let half_white: u32 = 0x8080_8080
-    assert matte_factor(.Alpha, half_white) == 128 && matte_factor(.AlphaInverted, half_white) == 127
-    assert matte_factor(.Luma, red) == 77 && matte_factor(.LumaInverted, red) == 178
-    assert matte_factor(.Luma, 0xFFFF_FFFF) == 255 && matte_factor(.Luma, 0) == 0
-    assert matte_factor(.Luma, half_white) == 128
+    for (mode, a, b) in [
+        (dlist.Matte.Alpha, 255u32, 128u32), (dlist.Matte.AlphaInverted, 0, 127)
+        (dlist.Matte.Luma, 77, 128), (dlist.Matte.LumaInverted, 178, 127),
+    ] {
+        let row: Vec<u8> = []
+        let dst = Vec.filled<u8>(8, 255)
+        row.push_u32_le(red)
+        row.push_u32_le(half_white)
+        keep_row(mode, mut dst.view_of_mut(), row)
+        assert px_at(dst, 0) == a * 0x0101_0101 && px_at(dst, 1) == b * 0x0101_0101
+    }
 }

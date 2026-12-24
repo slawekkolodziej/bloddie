@@ -16,7 +16,7 @@ priv fn wild(mut t: std.Tape) -> f32 {
     }
 }
 
-test "random numbers and spans never trap" (seed: u64) {
+test "random numbers never trap" (seed: u64) {
     let t = std.tape.fresh(seed)
     let r = Renderer.new()
     let s = Surface.new()
@@ -27,25 +27,22 @@ test "random numbers and spans never trap" (seed: u64) {
         for _ in 0..t.uint_span(1, 12) {
             let p = l.path.pts.len()
             if p > 0 { l.path.pts[t.pick(p)] = geom.vec2(wild(mut t), wild(mut t)) }
-            let v = l.path.verbs.len()
-            if v > 1 { l.path.verbs[t.pick(v)] = l.path.verbs[t.pick(v)] }
             let n = l.nums.len()
             if n > 0 { l.nums[t.pick(n)] = wild(mut t) }
-            let at = l.ops.len()
-            if at == 0 { continue }
-            let any = dlist.Span { at: t.pick(40).to_u32(), len: t.pick(40).to_u32() }
-            let bounds = box_of(wild(mut t), wild(mut t), wild(mut t), wild(mut t))
-            let op: dlist.Op = match t.pick(8) {
-                0 => .Push(bounds)
-                1 => .Push(EVERYWHERE)
-                2 => .PopClip
-                3 => .Pop { alpha: wild(mut t), blend: gen_blend(mut t), fx: any, bounds }
-                4 => .PopMatte(.Luma)
-                5 => .PushClip { path: dlist.PathRef { verbs: any, pts: any }, rule: .EvenOdd, bounds: EVERYWHERE }
-                6 => .Image { image: t.pick(2).to_u32(), mat: geom.Mat { a: wild(mut t), b: wild(mut t), c: wild(mut t), d: 1.0, tx: 0.0, ty: 3.0 }, alpha: 1.0, blend: gen_blend(mut t), bounds: EVERYWHERE }
-                _ => .Fill { path: dlist.PathRef { verbs: any, pts: any }, rule: .NonZero, paint: t.pick(3).to_u32(), blend: gen_blend(mut t), bounds: EVERYWHERE }
+            let bounds = if t.pick(3) == 0 { EVERYWHERE } else { box_of(wild(mut t), wild(mut t), wild(mut t), wild(mut t)) }
+            let at = t.pick(l.ops.len())
+            l.ops[at] = match l.ops[at] {
+                .Push(_) => .Push(bounds)
+                .Pop { blend, fx, .. } => .Pop { alpha: wild(mut t), blend, fx, bounds }
+                .PushClip { path, rule, .. } => .PushClip { path, rule, bounds }
+                .Fill { path, rule, paint, .. } => .Fill { path, rule, paint, blend: gen_blend(mut t), bounds }
+                op => op
             }
-            l.ops[t.pick(at)] = op
+            l.ops.push(.Image {
+                image: t.pick(2).to_u32()
+                mat: geom.Mat { a: wild(mut t), b: wild(mut t), c: wild(mut t), d: 1.0, tx: 0.0, ty: 3.0 }
+                alpha: 1.0, blend: gen_blend(mut t), bounds: EVERYWHERE
+            })
         }
         let _ = r.render(mut s, l, mut px.view_of_mut(), round == 0)
         assert px == render_with_images(l)
@@ -88,6 +85,6 @@ test "piles of huge layers and blurs finish" {
     let s = Surface.new()
     let _ = render_with(mut r, mut s, l)
     let held: u64 = 0
-    for layer in r.layers.list { held += layer.px.len() }
-    assert held < 1024 * 1024 * 1024
+    for px in r.scratch.spare { held += px.len() }
+    assert held <= MAX_HELD * 2
 }

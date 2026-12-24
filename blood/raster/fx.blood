@@ -7,8 +7,6 @@ priv struct Layer {
     priv px: Vec<u8>
     priv area: Area
     priv touched: Area
-    /// Clip depth to return to when the layer closes.
-    priv clips: u64
 }
 
 priv struct FxScratch {
@@ -22,6 +20,45 @@ priv struct FxScratch {
 }
 
 priv fn new_fx_scratch() -> FxScratch { FxScratch { lines: new_lines(), turned: [], plane: [], row: [], base: [] } }
+
+/// What a run of effects does to a layer: how far it carries pixels, and a hash of all settings.
+priv struct FxInfo { priv reach: Reach, priv hash: u64 }
+
+@inline(never)
+priv fn measure_fx(l: dlist.List, s: dlist.Span) -> FxInfo {
+    let reach = NO_REACH
+    let hash: u64 = 0
+    for f in run_of(l.fx, s) {
+        reach = add_reach(reach, fx_reach(f))
+        hash = mix(hash, f.hash())
+    }
+    // Tables are rare, so a change in any of them counts for every layer with effects.
+    for x in l.nums { hash = mix_f(hash, x, 0.0) }
+    FxInfo { reach, hash }
+}
+
+/// Applies a run of effects to a finished layer. `bounds` is what the layer may draw on.
+@inline(never)
+priv fn run_fx(mut l: Layer, mut s: FxScratch, list: dlist.List, fx: dlist.Span, bounds: Area) {
+    let spread = NO_REACH
+    for f in run_of(list.fx, fx) {
+        apply_fx(mut l, mut s, f, list.nums, bounds, spread)
+        spread = add_reach(spread, fx_reach(f))
+    }
+}
+
+/// Off-canvas reach of one layer, whatever its effects add up to.
+priv const MAX_TOTAL_REACH: i32 = 12000
+
+@overflow(wrap)
+priv fn add_reach(a: Reach, b: Reach) -> Reach {
+    Reach {
+        left: std.num.min(a.left + b.left, MAX_TOTAL_REACH)
+        top: std.num.min(a.top + b.top, MAX_TOTAL_REACH)
+        right: std.num.min(a.right + b.right, MAX_TOTAL_REACH)
+        bottom: std.num.min(a.bottom + b.bottom, MAX_TOTAL_REACH)
+    }
+}
 
 /// How far one effect moves or spreads pixels.
 @overflow(wrap)
@@ -54,18 +91,10 @@ priv fn shadow_reach(dx: f32, dy: f32, sigma: f32) -> Reach {
 /// True when the effect gives color to clear pixels, so it paints all of the layer's bounds.
 priv fn fx_fills(f: dlist.Fx, nums: Vec<f32>) -> bool {
     match f {
-        .ColorMatrix(m) => if nums_at(nums, m, 20) is .Some(v) { v[19] > 0.0 } else { false }
-        .Lut(tables) => if nums_at(nums, tables, 1024) is .Some(v) { v[768] > 0.0 } else { false }
+        .ColorMatrix(m) => run_of(nums, m)[19] > 0.0
+        .Lut(tables) => run_of(nums, tables)[768] > 0.0
         _ => false
     }
-}
-
-/// `n` numbers of a span, or nothing when it is too short or points outside the pool.
-@overflow(wrap)
-priv fn nums_at(nums: Vec<f32>, s: dlist.Span, n: u64) -> Option<[f32]> {
-    let at = s.at.to_u64()
-    if s.len.to_u64() < n || at + n > nums.len() { return .None }
-    .Some(nums.view_of()[at..at + n])
 }
 
 /// Applies one effect. `bounds` is the layer's own extent, `spread` how far earlier effects took it.
@@ -78,8 +107,8 @@ priv fn apply_fx(mut l: Layer, mut s: FxScratch, f: dlist.Fx, nums: Vec<f32>, bo
         .Blur { sigma_x, sigma_y, repeat_edge } => blur_layer(mut l, mut s, sigma_x, sigma_y, repeat_edge, bounds)
         .DropShadow { color, dx, dy, sigma, only } => drop_shadow(mut l, mut s, pack_color(color, 1.0), dx, dy, sigma, only)
         .InnerShadow { color, dx, dy, sigma, blend } => inner_shadow(mut l, mut s, pack_color(color, 1.0), dx, dy, sigma, blend)
-        .ColorMatrix(m) => if nums_at(nums, m, 20) is .Some(v) { recolor(mut l, .Matrix, v) }
-        .Lut(tables) => if nums_at(nums, tables, 1024) is .Some(v) { recolor(mut l, .Table, v) }
+        .ColorMatrix(m) => recolor(mut l, .Matrix, run_of(nums, m))
+        .Lut(tables) => recolor(mut l, .Table, run_of(nums, tables))
         .Tritone { shadows, mids, highlights, amount } => {
             let v: [f32; 10] = [
                 shadows.r, shadows.g, shadows.b, mids.r, mids.g, mids.b, highlights.r, highlights.g, highlights.b,
@@ -236,15 +265,15 @@ priv fn inner_shadow(
                 0
             }
             std.bytes.store_u32_le(mut s.row.items, i * 4, mul_px(color, 255 - lit))
-            let own = std.bytes.load_u32_le(l.px, at + i * 4)
-            std.bytes.store_u32_le(mut s.base.items, i * 4, unpremultiply_px(own) | 0xFF00_0000)
         }
+        let own = l.px.slice_mut(at, at + w * 4)
         let base = s.base.slice_mut(0, w * 4)
+        let _ = std.slice.copy_bytes(mut base, own)
+        unpremultiply_row(mut base)
+        for i in 0..w { base[i * 4 + 3] = 255 }
         blend_row(blend, mut base, s.row.view_of()[0..w * 4])
-        for i in 0..w {
-            let a = l.px[at + i * 4 + 3].to_u32()
-            std.bytes.store_u32_le(mut l.px.items, at + i * 4, mul_px(std.bytes.load_u32_le(base, i * 4), a))
-        }
+        keep_row(.Alpha, mut base, own)
+        let _ = std.slice.copy_bytes(mut own, base)
     }
 }
 

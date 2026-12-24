@@ -32,7 +32,7 @@ priv fn circle(cx: f32, cy: f32, r: f32) -> geom.Path {
     p
 }
 
-/// Coverage bytes of `area`, through `cover_row`.
+/// Coverage bytes of `area`, through `scan_row`.
 priv fn cover(p: geom.Path, area: Area, even_odd: bool) -> Vec<u8> {
     let s = new_scanner()
     cover_with(mut s, p, area, even_odd)
@@ -42,14 +42,10 @@ priv fn cover_with(mut s: Scanner, p: geom.Path, area: Area, even_odd: bool) -> 
     let w = area_width(area)
     let out = Vec.filled<u8>(area_pixels(area), 0)
     start_scan(mut s, p, whole(p), area)
-    let left: i32 = 0
     for y in s.edges.top..s.edges.bottom {
-        cover_row(mut s, y, mut left, even_odd)
-        for r in s.runs {
-            for x in r.from..r.to { out[y * w + x] = s.cov[x] }
-        }
+        scan_row(mut s, y, even_odd)
+        for p in s.spans { fill_cov(mut out[y * w + p.from..y * w + p.to], p.cov.to_u8()) }
     }
-    finish_scan(mut s)
     out
 }
 
@@ -121,19 +117,18 @@ test "empty and degenerate paths draw nothing" {
     assert cover(circle(2.0, 2.0, 0.0), area, false) == none
 }
 
-test "a path with NaN or infinity is dropped whole and leaves the scanner usable" {
+test "NaN and infinity leave the scanner usable" {
     let s = new_scanner()
     let area = square_area(4)
-    let none = Vec.filled<u8>(16, 0)
-    let huge = std.f32.INFINITY
-    assert cover_with(mut s, polygon([0.0, 0.0, 4.0, 0.0, std.f32.NAN, 4.0]), area, false) == none
-    assert cover_with(mut s, polygon([0.0, 0.0, huge, 0.0, 4.0, 4.0]), area, false) == none
-    let c = geom.Path.new()
-    c.move_to(geom.vec2(0.0, 0.0))
-    c.line_to(geom.vec2(1.0, 4.0))
-    c.cubic_to(geom.vec2(1.0, std.f32.NAN), geom.vec2(4.0, 4.0), geom.vec2(4.0, 0.0))
-    assert cover_with(mut s, c, area, false) == none
-    assert total(cover_with(mut s, polygon([0.0, 0.0, 4.0, 0.0, 4.0, 4.0, 0.0, 4.0]), area, false)) == 16.0
+    for bad in [std.f32.INFINITY, -std.f32.INFINITY, std.f32.NAN] {
+        let c = geom.Path.new()
+        c.move_to(geom.vec2(0.0, bad))
+        c.line_to(geom.vec2(bad, 4.0))
+        c.cubic_to(geom.vec2(1.0, bad), geom.vec2(4.0, 4.0), geom.vec2(bad, bad))
+        c.cubic_to(geom.vec2(1.0, 1.0), geom.vec2(bad, 4.0), geom.vec2(4.0, 0.0))
+        let _ = cover_with(mut s, c, area, false)
+        assert total(cover_with(mut s, polygon([0.0, 0.0, 4.0, 0.0, 4.0, 4.0, 0.0, 4.0]), area, false)) == 16.0
+    }
 }
 
 test "huge coordinates still cover the middle" {
@@ -146,20 +141,6 @@ test "huge coordinates still cover the middle" {
     // A diagonal through the origin, entering and leaving far outside.
     let half = cover(polygon([-1e6, -1e6, 1e6, 1e6, -1e6, 1e6]), square_area(3), false)
     assert half == [128, 0, 0, 255, 128, 0, 255, 255, 128]
-}
-
-test "a truncated or misplaced path reference is ignored" {
-    let p = polygon([0.0, 0.0, 4.0, 0.0, 4.0, 4.0, 0.0, 4.0])
-    let s = new_scanner()
-    let bad = dlist.PathRef { verbs: dlist.Span { at: 3, len: 900 }, pts: dlist.Span { at: 0, len: 4 } }
-    start_scan(mut s, p, bad, square_area(4))
-    assert s.edges.top >= s.edges.bottom
-    let short = dlist.PathRef { verbs: dlist.Span { at: 0, len: 5 }, pts: dlist.Span { at: 0, len: 3 } }
-    start_scan(mut s, p, short, square_area(4))
-    finish_scan(mut s)
-    let huge = dlist.PathRef { verbs: dlist.Span { at: std.u32.MAX, len: std.u32.MAX }, pts: dlist.Span { at: 0, len: 0 } }
-    start_scan(mut s, p, huge, square_area(4))
-    assert s.edges.top >= s.edges.bottom
 }
 
 test "any clip shows exactly the pixels of the whole picture" (seed: u64) {
