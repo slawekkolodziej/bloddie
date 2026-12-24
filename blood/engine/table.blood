@@ -22,53 +22,93 @@ pub struct Engine {
     priv shared: u64
 }
 
+// Computed here once: without keys std.hot hashes the type's name with BLAKE3 on every access, which
+// costs more than the access and ships the hash.
+priv const ENGINE: std.hot.BoxKey<Engine> = std.hot.box_key<Engine>()
+priv const SHARED: std.hot.BoxKey<Shared> = std.hot.box_key<Shared>()
+priv const ANIM: std.hot.BoxKey<Anim> = std.hot.box_key<Anim>()
+
+/// Lends out what a box holds. `.None` if the handle is bad or a trap kept the content.
+priv fn lend<T: std.Portable + std.Storable, R>(raw: u64, key: std.hot.BoxKey<T>, f: (mut T) -> R) -> Option<R> {
+    match move std.hot.try_box_ticket<T>(raw, key) {
+        .Claimed(ticket) => {
+            let (lease, value) = std.hot.box_open<T>(move ticket)
+            let answer = f(mut value)
+            std.hot.box_restore<T>(move lease, move value)
+            .Some(answer)
+        },
+        .Busy => .None,
+        .Invalid => .None,
+    }
+}
+
+/// Frees a box and its content.
+priv fn retire<T: std.Portable + std.Storable>(raw: u64, key: std.hot.BoxKey<T>) {
+    match move std.hot.try_box_ticket<T>(raw, key) {
+        .Claimed(ticket) => {
+            let (lease, _value) = std.hot.box_open<T>(move ticket)
+            std.hot.box_retire<T>(move lease)
+        },
+        .Busy => {},
+        .Invalid => {},
+    }
+}
+
+/// 0 when out of memory or box slots, which every later call answers with `BAD_ID`.
+priv fn store<T: std.Portable + std.Storable>(move value: T, key: std.hot.BoxKey<T>) -> u64 {
+    match move std.hot.try_box_new_shared_with_key<T>(move value, key) {
+        .Ok(raw) => raw,
+        .Err(_) => 0,
+    }
+}
+
 priv fn engine_open() -> u64 {
-    std.hot.box_new<Engine>(Engine { anims: [], shared: std.hot.box_new<Shared>(Shared.new()) })
+    store<Engine>(Engine { anims: [], shared: store<Shared>(Shared.new(), SHARED) }, ENGINE)
 }
 
 /// Stores an animation under the first free id.
 priv fn anim_add(h: u64, move anim: Anim) -> i32 {
     // Boxed before the table is held, since boxing allocates.
-    let .Ok(raw) = std.hot.try_box_new<Anim>(move anim) else { return TOO_BIG }
-    let id = std.hot.try_with_box_mut<Engine, i32>(h) { e =>
-        let free: u64 = 0
-        while free < e.anims.len() && e.anims[free] != 0 { free += 1 }
-        if free == MAX_ANIMS {
-            TOO_BIG
-        } else {
-            if free == e.anims.len() { e.anims.push(raw) } else { e.anims[free] = raw }
-            free.to_i32()
-        }
-    } ?? BAD_ID
-    if id < 0 { let _ = std.hot.try_box_drop<Anim>(raw) }
+    let raw = store<Anim>(move anim, ANIM)
+    if raw == 0 { return TOO_BIG }
+    let id = lend<Engine, i32>(h, ENGINE) { mut e => take_id(mut e.anims, raw) } ?? BAD_ID
+    if id < 0 { retire<Anim>(raw, ANIM) }
     id
+}
+
+priv fn take_id(mut anims: Vec<u64>, raw: u64) -> i32 {
+    let free: u64 = 0
+    while free < anims.len() && anims[free] != 0 { free += 1 }
+    if free == MAX_ANIMS { return TOO_BIG }
+    if free == anims.len() { anims.push(raw) } else { anims[free] = raw }
+    free.to_i32()
 }
 
 /// Frees the id at once. The memory of an animation that trapped cannot be reclaimed.
 priv fn anim_remove(h: u64, id: u32) -> i32 {
-    let raw = std.hot.try_with_box_mut<Engine, u64>(h) { e =>
+    let raw = lend<Engine, u64>(h, ENGINE) { mut e =>
         if id < e.anims.len() { std.mem.replace(mut e.anims[id], 0) } else { 0 }
     } ?? 0
     if raw == 0 { return BAD_ID }
-    let _ = std.hot.try_box_drop<Anim>(raw)
+    retire<Anim>(raw, ANIM)
     0
 }
 
 priv fn anim_handle(h: u64, id: u32) -> u64 {
-    std.hot.try_with_box<Engine, u64>(h) { e => if id < e.anims.len() { e.anims[id] } else { 0 } } ?? 0
+    lend<Engine, u64>(h, ENGINE) { mut e => if id < e.anims.len() { e.anims[id] } else { 0 } } ?? 0
 }
 
 priv fn with_anim(h: u64, id: u32, f: (mut Anim) -> i32) -> i32 {
-    std.hot.try_with_box_mut<Anim, i32>(anim_handle(h, id)) { a => f(mut a) } ?? BAD_ID
+    lend<Anim, i32>(anim_handle(h, id), ANIM) { mut a => f(mut a) } ?? BAD_ID
 }
 
 /// The shared buffers are lost with the call that trapped while using them; new ones take over.
 priv fn with_shared(h: u64, f: (mut Shared) -> i32) -> i32 {
-    let raw = std.hot.try_with_box<Engine, u64>(h) { e => e.shared } ?? 0
+    let raw = lend<Engine, u64>(h, ENGINE) { mut e => e.shared } ?? 0
     if raw == 0 { return BAD_ID }
-    let done = std.hot.try_with_box_mut<Shared, i32>(raw) { s => f(mut s) }
+    let done = lend<Shared, i32>(raw, SHARED) { mut s => f(mut s) }
     if done is .Some(answer) { return answer }
-    let fresh = std.hot.box_new<Shared>(Shared.new())
-    std.hot.try_with_box_mut<Engine, ()>(h) { e => e.shared = fresh }
-    std.hot.try_with_box_mut<Shared, i32>(fresh) { s => f(mut s) } ?? BAD_ID
+    let fresh = store<Shared>(Shared.new(), SHARED)
+    let _ = lend<Engine, ()>(h, ENGINE) { mut e => e.shared = fresh }
+    lend<Shared, i32>(fresh, SHARED) { mut s => f(mut s) } ?? BAD_ID
 }

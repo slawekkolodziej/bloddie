@@ -64,6 +64,9 @@ test "bad arguments are refused" {
     let px: [u8; 4] = [0; 4]
     let r: [i32; 4] = [0; 4]
     assert render(h, id, 1, mut px, mut r) == BAD_ARGUMENT
+    // Still there afterwards.
+    let f: [f32; 9] = [0.0; 9]
+    assert info(h, id, mut f) == 0
 }
 
 test "a tick asks for a render only when the picture may differ" {
