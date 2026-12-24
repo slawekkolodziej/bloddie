@@ -58,7 +58,8 @@ export function writeReport(r: BenchResults): string {
   ]
   const others = players.filter((p) => p.startsWith("lottie-web"))
   const lost = fair.filter((f) => r.frames[f].bloddie.cpu > Math.min(...others.map((p) => r.frames[f][p].cpu)))
-  const taken = files.map((f) => r.frames[f].bloddie.taken ?? 0)
+  const woken = files.map((f) => r.frames[f].bloddie.woken ?? 0)
+  const shown = files.map((f) => r.frames[f].bloddie.shown ?? 0)
   const sections: [title: string, rows: string[][]][] = [
     ["CPU of the whole browser, ms per frame at 60 fps (idle page subtracted)", frameTable((c) => c.cpu)],
     ...(files.some((f) => r.frames[f].bloddie.gpu) ? [["GPU, ms per frame, on top of that", frameTable((c) => c.gpu)] as [string, string[][]]] : []),
@@ -80,7 +81,7 @@ export function writeReport(r: BenchResults): string {
     `Load average ${Math.min(...r.load).toFixed(0)} to ${Math.max(...r.load).toFixed(0)} on ${cpus().length} threads. Players took turns; every figure is the best of several rounds.`,
     `Means are over the ${fair.length} of ${files.length} files that every player draws right.`,
     `Bloddie costs more than the better of lottie-web's renderers on ${lost.length} of these ${fair.length}${lost.length ? ": " + lost.map((f) => `${short(f)} (${ms(r.frames[f].bloddie.cpu)} against ${ms(Math.min(...others.map((p) => r.frames[f][p].cpu)))})`).join(", ") : ""}.`,
-    `"bloddie" is the shipped player in its worker. It took on ${(100 * Math.min(...taken)).toFixed(0)}% or more of the frames it was asked for.`,
+    `"bloddie" is the shipped player in its worker. It plays by its own clock: ${(100 * Math.min(...woken)).toFixed(0)}% or more of the frames asked for, of which it showed ${(100 * mean(shown)).toFixed(0)}%, because the others changed nothing.`,
     `* more than ${DIFFERENT}% of the picture is clearly wrong, so the time is for a different animation.`,
   ]
   if (files.length < r.planned) facts.push(`TIME RAN OUT: ${files.length} of ${r.planned} files measured.`)

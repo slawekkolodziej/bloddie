@@ -35,6 +35,8 @@ export interface CorpusFile {
   /** Covers the JSON and the image files it names. */
   hash: string
   inPoint: number
+  /** Frames per second. */
+  rate: number
   /** In frames. */
   length: number
   features: string[]
@@ -47,6 +49,7 @@ export interface Lottie {
   v?: string
   w: number
   h: number
+  fr?: number
   ip: number
   op: number
   layers: any[]
@@ -182,6 +185,7 @@ function describe(path: string, folder: string): CorpusFile {
     folder,
     hash: hash.digest("hex").slice(0, 16),
     inPoint: lottie.ip,
+    rate: lottie.fr || 60,
     length: lottie.op - lottie.ip,
     features: found,
     missingAssets,

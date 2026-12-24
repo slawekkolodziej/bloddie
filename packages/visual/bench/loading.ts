@@ -62,7 +62,7 @@ async function loadOnce(b: BenchBrowser, server: StaticServer, file: CorpusFile,
         await new Promise((resolve) => setTimeout(resolve, 300))
         return { firstFrame, blocking: (window as any).longTasks.reduce((sum: number, ms: number) => sum + ms - 50, 0) }
       },
-      { name, url: "/animation.json", w: size.w, h: size.h, first: file.inPoint },
+      { name, url: "/animation.json", w: size.w, h: size.h, rate: file.rate, first: file.inPoint },
     )
     const mainThread = (await mainThreadSeconds(session)) * 1000
     const files = [...server.sent].filter(([path]) => PLAYER_FILES.test(path))

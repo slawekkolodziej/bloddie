@@ -106,7 +106,8 @@ are saved after every file, and Ctrl-C prints what there is.
 
 - **CPU of the whole browser** is the number to compare. It adds up the scheduler's run time of every
   Chromium process while one frame is drawn per `requestAnimationFrame`, in five stretches of 15 frames spread
-  over the file, less an idle page. Players that
+  over the file, less an idle page. Playing comes first until it no longer gets cheaper, because a sequence of
+  pictures, for one, is decoded the first time around. Players that
   hand work to the raster threads or the GPU process pay for it here. Not a display server's own time.
 - **GPU** is how long the browser kept the GPU busy, as the kernel's driver counts it, on top of that. Without it a
   player that leaves its drawing to the GPU looks cheaper than it is. It depends on the GPU's clock, which is low
@@ -119,9 +120,10 @@ are saved after every file, and Ctrl-C prints what there is.
   not in there: judge that by the kilobytes. 4x is Chrome's CPU throttling, which slows the main thread
   but not workers, so it favors players that use one.
 
-`bloddie` is the shipped player with its worker, told each frame by `seek`, which a page that just plays does not have
-to do. Its script time is that message, so `bloddie page` runs the same engine on the page's main thread, where drawing
-can be timed. The report says if the worker skipped frames. `bloddie element` in the page-load table is the shipped element.
+`bloddie` is the shipped player with its worker. It plays by its own clock, one frame of the file per refresh like the
+others, and the page only starts and stops each stretch: telling it every frame would wake up the page as well, 0.1 to
+0.2 ms. Its script time is the message of a `seek`, so `bloddie page` runs the same engine on the page's main thread,
+where drawing can be timed. The report says if the worker skipped frames, and how many showed something new. `bloddie element` in the page-load table is the shipped element.
 
 ### What the frames are shown on
 

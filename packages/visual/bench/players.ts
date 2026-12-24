@@ -7,12 +7,16 @@ import { Engine, type EngineImage } from "../src/engine.ts"
 
 export interface Drawing {
   draw(frame: number): void | Promise<void>
-  /** For a player that draws in a worker: ends when it has drawn, and answers how many frames it has taken on so far. */
-  settle?(): Promise<number>
+  /** For a player with a clock of its own: plays one frame of the file per display refresh from `frame` on, for `count` of them. */
+  play?(frame: number, count: number): Promise<void>
+  /** For a player that draws in a worker: ends when it has drawn, and answers what it has done so far. */
+  settle?(): Promise<{ wakeups: number; renders: number }>
 }
 
 export interface Subject {
   url: string
+  /** Frames per second of the file. */
+  rate: number
   w: number
   h: number
   /** The file's in point. Players number frames from 0. */
@@ -20,23 +24,32 @@ export interface Subject {
   stage: HTMLElement
 }
 
+/** Of a browser without a display, and of most displays. */
+const REFRESH = 60
+
 type Adapter = (subject: Subject) => Promise<Drawing>
 
 export const players: Record<string, Adapter> = {
-  /** As shipped, in its worker. It is told the frame, as a page that scrubs would, because it cannot be told the time. */
-  async bloddie({ url, w, h, first, stage }) {
+  /** As shipped, in its worker, playing by its own clock. Telling it every frame would wake up the page as well. */
+  async bloddie({ url, rate, w, h, first, stage }) {
     const { Player, stats } = await load("/player/index.js")
     const target = canvas(stage, w, h)
-    const player = new Player(target, { src: url })
+    const player = new Player(target, { src: url, loop: true, speed: REFRESH / rate })
     await new Promise((resolve, reject) => {
       player.on("ready", resolve)
       player.on("error", reject)
     })
     return {
       draw: (frame) => player.seek(first + frame),
+      async play(frame, count) {
+        player.seek(first + frame)
+        player.play()
+        await new Promise((resolve) => setTimeout(resolve, (count * 1000) / REFRESH))
+        player.pause()
+      },
       async settle() {
         for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame)
-        return (await stats()).wakeups
+        return stats()
       },
     }
   },
