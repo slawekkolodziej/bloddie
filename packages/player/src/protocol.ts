@@ -61,6 +61,8 @@ export type ToWorker =
 
 /** The worker's own additions to the public events; they never reach user handlers. */
 export interface WorkerEvents {
+  /** The first frame is on the canvas. Only in the player for compiled animations. */
+  shown: undefined
   ready: AnimationInfo
   loop: number
   complete: undefined

@@ -13,10 +13,14 @@ const types: Record<string, string> = {
   '.blo': 'application/octet-stream',
   '.wasm': 'application/wasm',
   '.png': 'image/png',
+  '.css': 'text/css',
+  '.svg': 'image/svg+xml',
 }
 
 const folders: Record<string, string> = {
   dist: join(root, 'dist'),
+  runtime: join(root, '../vite/dist/runtime'),
+  site: join(root, '../vite/test/.site/dist'),
   fake: join(root, 'test/.build'),
   corpus: join(root, '../../corpus'),
   // The engine with something wrong with its modules: see below.

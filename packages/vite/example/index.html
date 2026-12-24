@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Bloddie, compiled</title>
+    <meta name="description" content="Animations that are there before any script" />
+    <link rel="stylesheet" href="./page.css" />
+  </head>
+  <body>
+    <header>
+      <bloddie-player class="hero" src="./hero.json" autoplay loop fit="cover" align="0.5 1"></bloddie-player>
+      <h1>Animations that are there before any script</h1>
+    </header>
+    <main>
+      <p>The picture above is part of this page. The player replaces it once the page is idle.</p>
+      <p>Everything here follows the size of the window, with and without JavaScript.</p>
+      <section>
+        <bloddie-player src="./check.json" autoplay loop loading="lazy"></bloddie-player>
+        <div id="imported"></div>
+      </section>
+    </main>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

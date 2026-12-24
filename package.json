@@ -8,7 +8,7 @@
     "visual": "pnpm --filter @bloddie/visual -s visual",
     "bench": "pnpm --filter @bloddie/visual -s bench",
     "build:compiler": "scripts/build-compiler.sh",
-    "build": "pnpm build:wasm && pnpm build:compiler && pnpm --filter bloddie build",
+    "build": "pnpm build:wasm && pnpm build:compiler && pnpm --filter bloddie build && pnpm --filter @bloddie/vite build",
     "test": "pnpm --filter bloddie types && pnpm --filter bloddie test",
     "dev": "pnpm --filter bloddie-demo dev"
   }

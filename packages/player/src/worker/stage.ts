@@ -46,7 +46,7 @@ export class Stage {
     switch (message[0]) {
       case Op.Init:
         this.#wasmUrl = message[1]
-        this.#lean = message[2]
+        if (COMPILED) this.#lean = message[2]
         // Downloads next to the first animation instead of after it.
         this.#load().catch(() => {})
         return
@@ -100,7 +100,7 @@ export class Stage {
     const animation = new Animation(id, key, surface, source, options, () => this.#wake())
     this.#animations.set(id, animation)
     const bytes = animation.bytes()
-    const look = (content: string) => foresee(content, this.#wasmUrl, this.#lean)
+    const look = (content: string) => foresee(content, this.#wasmUrl, COMPILED && this.#lean)
     look(animation.url ?? '')
     bytes.then((data) => look(new TextDecoder('latin1').decode(data))).catch(() => {})
     this.#open(animation, bytes, this.#load())
@@ -241,7 +241,9 @@ export class Stage {
       if (animation.listens & Listen.Frame && animation.frame !== frame) this.#emit(animation, 'frame', animation.frame)
       if (animation.listens & Listen.Loop && animation.loops !== loops && bits & Tick.Looped) this.#emit(animation, 'loop', animation.loops)
     }
+    const { painted } = animation
     if ((bits & Tick.Draw || animation.dirty) && animation.draw()) this.#renders++
+    if (COMPILED && !painted && animation.painted) this.#emit(animation, 'shown', undefined)
     if (bits & Tick.Completed) this.#emit(animation, 'complete', undefined)
   }
 

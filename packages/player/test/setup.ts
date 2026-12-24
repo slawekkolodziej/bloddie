@@ -12,6 +12,7 @@ export default async function setup() {
     format: 'esm',
     target: 'es2022',
     outdir: 'test/.build',
+    define: { COMPILED: 'false' },
   })
   mkdirSync(out, { recursive: true })
   for (const [name, file] of Object.entries({ plain: 'android/lottiefiles/clock.json', cut: 'android/lottiefiles/a_mountain.json' })) {

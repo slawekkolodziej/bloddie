@@ -46,14 +46,14 @@ const urlOf = (part: Part, wasmUrl: string | undefined) => (wasmUrl ? new URL(`.
  */
 export function foresee(content: string, wasmUrl: string | undefined, lean: boolean) {
   // The URL of a compiled animation can end with what it takes.
-  const known = Number(/\.blo#(\d+)$/.exec(content)?.[1])
+  const known = COMPILED && Number(/\.blo#(\d+)$/.exec(content)?.[1])
   parts.forEach((part, i) => {
     // Only the lean core lacks the parser.
     if ((part !== 'parse' || lean) && (known ? known & (1 << i) : hints[part]?.test(content))) load(urlOf(part, wasmUrl)).catch(() => {})
   })
   // Most text needs both.
-  if (known & TEXT || hints.text!.test(content)) loadFonts().catch(() => {})
-  if (known & IMAGES || hints.images!.test(content)) loadImages().catch(() => {})
+  if (known && known & TEXT || hints.text!.test(content)) loadFonts().catch(() => {})
+  if (known && known & IMAGES || hints.images!.test(content)) loadImages().catch(() => {})
 }
 
 /** A new engine instance. */
@@ -89,7 +89,10 @@ const users = new Map<string, number>()
 /** The bytes at a URL, downloaded once for all animations that hold them. Pair with `release`. */
 export function acquire(url: string): Promise<Uint8Array> {
   users.set(url, (users.get(url) ?? 0) + 1)
-  return once(files, url, async () => unpack(new Uint8Array(await (await get(url)).arrayBuffer())))
+  return once(files, url, async () => {
+    const bytes = new Uint8Array(await (await get(url)).arrayBuffer())
+    return COMPILED ? unpack(bytes) : bytes
+  })
 }
 
 export function release(url: string) {

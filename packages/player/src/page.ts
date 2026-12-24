@@ -58,8 +58,9 @@ function spawn(): Worker {
  */
 function sendCore(lean: boolean) {
   const own = absolute(config.wasmUrl ?? (config.workerUrl && new URL('./engine.wasm', absolute(config.workerUrl))))
-  const url = own ?? new URL('./engine.wasm', import.meta.url).href
-  compile(lean ? (own ? new URL('./lean.wasm', own) : new URL('./lean.wasm', import.meta.url)).href : url)
+  let url = own ?? new URL('./engine.wasm', import.meta.url).href
+  if (COMPILED && lean) url = (own ? new URL('./lean.wasm', own) : new URL('./lean.wasm', import.meta.url)).href
+  compile(url)
     .catch(() => undefined)
     .then((core) => worker!.postMessage([[Op.Core, core]] satisfies ToWorker[]))
 }
@@ -85,7 +86,7 @@ export function start() {
     }
   }
   // Compiled animations take no parser. One that comes later and does gets it as a module.
-  const lean = queue.every((message) => message[0] !== Op.Add || /\.blo([?#]|$)/.test(`${message[4]}`))
+  const lean = COMPILED && queue.every((message) => message[0] !== Op.Add || /\.blo([?#]|$)/.test(`${message[4]}`))
   queue.unshift([Op.Init, absolute(config.wasmUrl), lean])
   sendCore(lean)
   flush()

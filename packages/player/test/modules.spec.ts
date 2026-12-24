@@ -204,42 +204,42 @@ test('without the page getting the engine the worker does', async ({ stand }) =>
 })
 
 test('a page with nothing but compiled animations loads the lean core and no parser', async ({ stand }) => {
-  await stand.open({ real: true })
+  await stand.open({ real: true, compiled: true })
   await stand.add({ src: '/fake/plain.blo#256', autoplay: true, loop: true })
   const { width, warnings } = await stand.waitFor('ready')
   expect([width > 0, warnings]).toEqual([true, []])
   await expect.poll(async () => (await stand.stats()).renders).toBeGreaterThan(3)
-  expect(wasm(stand)).toEqual(['binary', 'lean'])
+  expect(wasm(stand, 'runtime')).toEqual(['binary', 'lean'])
   // It says itself what it needs when its URL does not.
   await stand.add({ src: '/fake/cut.blo' }, { top: 100 })
   await stand.waitFor('ready', 1)
-  expect(wasm(stand)).toEqual(['binary', 'lean', 'shapes'])
+  expect(wasm(stand, 'runtime')).toEqual(['binary', 'lean', 'shapes'])
 })
 
 test('compiled and other animations share one engine, whichever comes first', async ({ stand }) => {
-  await stand.open({ real: true })
+  await stand.open({ real: true, compiled: true })
   await stand.add({ src: '/fake/plain.blo#256' })
   await stand.waitFor('ready', 0)
   await stand.add({ src: plain }, { top: 100 })
   await stand.waitFor('ready', 1)
-  expect(wasm(stand)).toEqual(['binary', 'lean', 'parse'])
-  await stand.open({ real: true })
+  expect(wasm(stand, 'runtime')).toEqual(['binary', 'lean', 'parse'])
+  await stand.open({ real: true, compiled: true })
   stand.requests.length = 0
   await stand.add({ src: plain })
   await stand.waitFor('ready', 0)
   await stand.add({ src: '/fake/plain.blo#256' }, { top: 100 })
   await stand.waitFor('ready', 1)
-  expect(wasm(stand)).toEqual(['binary', 'engine'])
+  expect(wasm(stand, 'runtime')).toEqual(['binary', 'engine'])
 })
 
 test('a compiled animation of another version is an error', async ({ stand }) => {
-  await stand.open({ real: true })
+  await stand.open({ real: true, compiled: true })
   await stand.add({ src: '/fake/plain-old.blo#256' })
   expect(await stand.waitFor('error')).toContain('another version')
 })
 
 test('the image in a compiled animation is drawn', async ({ stand }) => {
-  await stand.open({ real: true })
+  await stand.open({ real: true, compiled: true })
   await stand.add({ src: '/fake/image.blo#384' })
   expect((await stand.waitFor('ready')).warnings).toEqual([])
   await expect.poll(() => stand.pixel()).toEqual([255, 0, 0, 255])

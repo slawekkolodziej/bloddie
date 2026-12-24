@@ -9,6 +9,6 @@
     "rootDir": "src",
     "outDir": "dist"
   },
-  "files": ["src/index.ts", "src/element.ts"],
+  "files": ["src/flags.d.ts", "src/index.ts", "src/element.ts"],
   "include": []
 }

@@ -92,7 +92,8 @@ export class Animation implements Paced {
     if (typeof source === 'string') return new TextEncoder().encode(source)
     // A buffer has no buffer of its own and no offset, which stands for all of it.
     const { buffer = source, byteOffset, byteLength } = source as Uint8Array
-    return unpack(new Uint8Array(buffer as ArrayBuffer, byteOffset, byteLength))
+    const bytes = new Uint8Array(buffer as ArrayBuffer, byteOffset, byteLength)
+    return COMPILED ? unpack(bytes) : bytes
   }
 
   /** Parses the file in `engine`. Answers false if the animation was removed meanwhile. */
