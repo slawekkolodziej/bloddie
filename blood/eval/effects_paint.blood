@@ -1,184 +1,107 @@
 namespace eval
 
-// Effects that draw over the picture so far or cut parts out of it.
+// The entry of the FX module, and effects that draw: beneath the picture, over it, or to keep a part.
+
+/// Applies one effect of that module. `place` is the layer's own space, `a.m` the one effects measure in.
+@inline(never)
+priv fn apply_effect(mut ev: Evaluator, mut c: Chain, kind: EffectKind, a: Args, comp: model.Comp, l: model.Layer, place: geom.Mat, scene: Scene, mut out: dlist.List) {
+    match kind {
+        .Fill => {
+            c.recolor(two_tone(a.color(2), a.color(2)), 1.0, mut out)
+            c.alpha *= unit(a.or(6, 1.0))
+        }
+        .Tint => c.recolor(two_tone(a.color(0), a.color(1)), a.share(2, 0.0), mut out)
+        .Tritone => tritone(mut c, a, mut out)
+        .Levels => levels(mut c, a, mut out)
+        .EasyLevels => easy_levels(mut c, a, mut out)
+        .Brightness => brightness(mut c, a, mut out)
+        .Hue => hue(mut c, a, mut out)
+        .Invert => invert(mut c, a, mut out)
+        .Gray => gray(mut c, a, mut out)
+        .Threshold => threshold(mut c, a.num(0), mut out)
+        .Shift => shift_channels(mut c, a, mut out)
+        .Shadow => {
+            let t = a.turn(2, 0.0)
+            let color = dlist.Color { a: unit(a.or(1, 255.0) / 255.0), ..a.color(0) }
+            shadow(mut c, if a.on(5) { .Alone } else { .Under }, color, geom.vec2(t.x, -t.y).scale(a.num(3)), a.num(4), 1.0, .Normal, a.m, mut out)
+        }
+        .Blur => blur(mut c, a, mut out)
+        .Choke => choke(mut c, a.num(1), a.m, mut out)
+        // Softens over a distance, then cuts into that by a share, twice. The edge ends up as far off.
+        .MatteChoker => choke(mut c, (a.num(0) * a.num(1) + a.num(3) * a.num(4)) / 127.0 * geom.clamp(a.or(6, 1.0), 0.0, 100.0), a.m, mut out)
+        .Ramp => ramp(mut c, a, mut out)
+        .Stroke => stroke_masks(mut ev, mut c, comp, l, a, place, scene.t, mut out)
+        .Matte => set_matte(mut ev, mut c, comp, a, scene, mut out)
+        _ => {}
+    }
+    if c.colors_nothing(out) { c.widen(frame_of(comp, l, a.m), mut out) }
+}
+
+priv fn blur(mut c: Chain, a: Args, mut out: dlist.List) {
+    let size = geom.max(a.num(0), 0.0) * BLUR_SIGMA
+    // Both ways, across only, or down only.
+    let ways = a.num(1)
+    let s = spread_along(a.m, if ways == 3.0 { 0.0 } else { size }, if ways == 2.0 { 0.0 } else { size })
+    if s.x < NO_BLUR && s.y < NO_BLUR { return }
+    // Blurring commutes with opacity.
+    out.fx.push(.Blur { sigma_x: s.x, sigma_y: s.y, repeat_edge: a.on(2) })
+}
+
+/// Moves the picture's edge inward, or outward if `by` is negative.
+priv fn choke(mut c: Chain, by: f32, m: geom.Mat, mut out: dlist.List) {
+    let size = by * m.mean_scale()
+    if size != 0.0 { c.add(.Shadow { kind: .Choke, color: rgb(0), size }, mut out) }
+}
+
+/// A shadow or glow of the picture, `by` away and `size` soft, both in the space `m` maps from.
+priv fn shadow(mut c: Chain, kind: dlist.Shadow, color: dlist.Color, by: geom.Vec2, size: f32, gain: f32, blend: dlist.Blend, m: geom.Mat, mut out: dlist.List) {
+    if color.a < FAINT && !(kind is .Alone) { return }
+    let d = turned(m, by)
+    c.add(.Shadow { kind, color, dx: d.x, dy: d.y, size: geom.max(size, 0.0) * BLUR_SIGMA * m.mean_scale(), gain, blend }, mut out)
+}
 
 /// Paints `p` over all of the picture, inside its shape.
-@cold
 @overflow(wrap)
 priv fn paint_over(mut c: Chain, p: dlist.Paint, mut out: dlist.List) {
     let r = c.settle(mut out)
     if !r.is_empty() { flood(r, p, .Atop, mut out) }
 }
 
-@cold
-priv fn add_two_stops(from: dlist.Color, to: dlist.Color, mut out: dlist.List) -> dlist.Span {
-    let at = out.stops.len().to_u32()
-    out.stops.push(dlist.Stop { at: 0.0, color: from })
-    out.stops.push(dlist.Stop { at: 1.0, color: to })
-    dlist.Span { at, len: 2 }
-}
-
-@cold
 @overflow(wrap)
-priv fn ramp(mut c: Chain, comp: model.Comp, a: Args, m: geom.Mat, mut out: dlist.List) {
-    let start = a.point(comp, 0)
-    let (from, to) = (a.color(comp, 1), a.color(comp, 3))
-    let alpha = 1.0 - unit(a.num(comp, 6, 0.0))
+priv fn ramp(mut c: Chain, a: Args, mut out: dlist.List) {
+    let start = a.point(0)
+    let (from, to) = (a.color(1), a.color(3))
+    let alpha = 1.0 - unit(a.num(6))
     if alpha < FAINT { return }
-    let .Some(inv) = along(m, start, a.point(comp, 2).sub(start)) else {
+    let .Some(inv) = along(a.m, start, a.point(2).sub(start)) else {
         paint_over(mut c, solid(to, alpha), mut out)
         return
     }
     let r = c.settle(mut out)
     if r.is_empty() { return }
     let stops = add_two_stops(from, to, mut out)
-    flood(r, if a.num(comp, 4, 1.0) == 1.0 { .Linear { inv, stops, alpha } } else { .Radial { inv, stops, alpha, focal: 0.0 } }, .Atop, mut out)
-}
-
-/// The layer's own size, or the composition's for layers without one.
-@cold
-@overflow(wrap)
-priv fn size_of(comp: model.Comp, l: model.Layer) -> geom.Vec2 {
-    match l.kind {
-        .Precomp { width, height, .. } | .Solid { width, height, .. } => geom.vec2(width, height)
-        .Image { image } => geom.vec2(comp.images[image.to_u64()].width, comp.images[image.to_u64()].height)
-        _ => geom.vec2(comp.width, comp.height)
-    }
-}
-
-/// Wipes the layer away towards an angle; `feather` is the width of the soft edge.
-@cold
-@overflow(wrap)
-priv fn linear_wipe(mut c: Chain, comp: model.Comp, l: model.Layer, a: Args, m: geom.Mat, mut out: dlist.List) {
-    let done = a.share(comp, 0, 0.0)
-    if done <= 0.0 { return }
-    if done >= 1.0 {
-        c.vanish(mut out)
-        return
-    }
-    let size = size_of(comp, l)
-    let (s, k) = (a.num(comp, 1, 0.0) * (std.f32.PI / 180.0)).sin_cos()
-    let dir = geom.vec2(s, -k)
-    // Even a hard edge is a pixel wide.
-    let soft = a.num(comp, 2, 0.0).max(1.0 / m.mean_scale())
-    let len = (size.x * s).abs() + (size.y * k).abs()
-    let edge = size.scale(0.5).add(dir.scale(done * (len + soft) - len * 0.5 - soft))
-    let .Some(inv) = along(m, edge, dir.scale(soft)) else { return }
-    let r = c.settle(mut out)
-    if r.is_empty() { return }
-    let stops = add_two_stops(dlist.Color { a: 0.0, ..rgb(0) }, rgb(0), mut out)
-    flood(r, .Linear { inv, stops, alpha: 1.0 }, .DstIn, mut out)
-}
-
-/// Keeps what the geometry since `from` covers, blurred by `soft` device pixels.
-@cold
-@overflow(wrap)
-priv fn keep_inside(mut c: Chain, r: geom.Rect, from: Mark, soft: geom.Vec2, mut out: dlist.List) {
-    let path = since(out, from)
-    let paint = out.add_paint(solid(rgb(0), 1.0))
-    if soft.x < NO_BLUR && soft.y < NO_BLUR {
-        out.ops.push(.Fill { path, rule: .NonZero, paint, blend: .DstIn, bounds: r })
-        return
-    }
-    let shape = soften(r, soft.x, soft.y)
-    let fx = dlist.Span { at: out.fx.len().to_u32(), len: 1 }
-    out.fx.push(.Blur { sigma_x: soft.x, sigma_y: soft.y, repeat_edge: false })
-    out.ops.push(.Push { bounds: shape })
-    out.ops.push(.Fill { path, rule: .NonZero, paint, blend: .Normal, bounds: shape })
-    out.ops.push(.Pop { alpha: 1.0, blend: .DstIn, fx, bounds: r })
-    c.drawn(r, mut out)
-}
-
-/// The farthest any pixel of `r` is from `p`.
-@cold
-@overflow(wrap)
-priv fn farthest(r: geom.Rect, p: geom.Vec2) -> f32 {
-    geom.vec2((r.x0 - p.x).abs().max((r.x1 - p.x).abs()), (r.y0 - p.y).abs().max((r.y1 - p.y).abs())).len()
-}
-
-/// More slats than this cannot be told apart.
-priv const MAX_SLATS: i32 = 2000
-
-@cold
-@overflow(wrap)
-priv fn blinds(mut c: Chain, comp: model.Comp, l: model.Layer, a: Args, m: geom.Mat, mut out: dlist.List) {
-    let done = a.share(comp, 0, 0.0)
-    if done <= 0.0 { return }
-    if done >= 1.0 {
-        c.vanish(mut out)
-        return
-    }
-    let r = c.settle(mut out)
-    if r.is_empty() { return }
-    let (s, k) = (a.num(comp, 1, 0.0) * (std.f32.PI / 180.0)).sin_cos()
-    let width = a.num(comp, 2, 0.0).max(1.0)
-    let across = turned(m, geom.vec2(k, s).scale(width))
-    let middle = m.apply(size_of(comp, l).scale(0.5))
-    // Skottie's feather spans three times the parameter; this Gaussian has the same variance.
-    let soft = spread_along(m, 1.0, 1.0).scale(a.num(comp, 3, 0.0).max(0.0) * 0.87)
-    let far = farthest(soften(r, soft.x, soft.y), middle)
-    let n = (far / across.len().max(1e-3)).min(MAX_SLATS.to_f32()).ceil().to_i32()
-    // Slats run along the layer's other axis, which skewing may bring close to this one.
-    let run = turned(m, geom.vec2(-s, k))
-    let reach = run.scale(4.0 * far / run.len().max(1e-6))
-    let from = mark(out)
-    for i in -n - 1..n + 1 {
-        let near = middle.add(across.scale(i.to_f32() + done))
-        let end = middle.add(across.scale(i.to_f32() + 1.0))
-        add_quad([near.sub(reach), end.sub(reach), end.add(reach), near.add(reach)], mut out)
-    }
-    keep_inside(mut c, r, from, soft, mut out)
-}
-
-@cold
-@overflow(wrap)
-priv fn radial_wipe(mut c: Chain, comp: model.Comp, a: Args, m: geom.Mat, mut out: dlist.List) {
-    let done = a.share(comp, 0, 0.0)
-    if done <= 0.0 { return }
-    if done >= 1.0 {
-        c.vanish(mut out)
-        return
-    }
-    let r = c.settle(mut out)
-    if r.is_empty() { return }
-    let soft = spread_along(m, 1.0, 1.0).scale(a.num(comp, 4, 0.0).max(0.0) * BLUR_SIGMA)
-    let center = m.apply(a.point(comp, 2))
-    let far = 8.0 * farthest(soften(r, soft.x, soft.y), center) + 1.0
-    // Clockwise, the other way, or both at once.
-    let back = match a.num(comp, 3, 1.0).to_i32() { 2 => 1.0, 3 => 0.5, _ => 0.0 }
-    let start = a.num(comp, 1, 0.0) / 360.0 - 0.25 - done * back + done
-    let from = mark(out)
-    out.path.move_to(center)
-    for i in 0u32..9 {
-        let (s, k) = ((start + (1.0 - done) * i.to_f32() / 8.0) * (2.0 * std.f32.PI)).sin_cos()
-        let ray = turned(m, geom.vec2(k, s))
-        out.path.line_to(center.add(ray.scale(far / ray.len().max(1e-6))))
-    }
-    out.path.close()
-    keep_inside(mut c, r, from, soft, mut out)
+    flood(r, if a.or(4, 1.0) == 1.0 { .Linear { inv, stops, alpha } } else { .Radial { inv, stops, alpha, focal: 0.0 } }, .Atop, mut out)
 }
 
 /// Draws along the layer's masks: over the picture, instead of it, or to reveal it.
-@cold
 @overflow(wrap)
-priv fn stroke_masks(mut ev: Evaluator, mut c: Chain, comp: model.Comp, l: model.Layer, a: Args, m: geom.Mat, mut out: dlist.List) {
+priv fn stroke_masks(mut ev: Evaluator, mut c: Chain, comp: model.Comp, l: model.Layer, a: Args, m: geom.Mat, t: f32, mut out: dlist.List) {
     let count = l.masks.len.to_u64()
-    let all = a.num(comp, 1, 0.0) != 0.0
-    let one = a.num(comp, 0, 1.0).max(1.0).to_u64() - 1
-    let style = a.num(comp, 10, 1.0)
+    let all = a.on(1)
+    let one = geom.max(a.or(0, 1.0), 1.0).to_u64() - 1
+    let style = a.or(10, 1.0)
     // The brush size is a radius.
-    let pen = geom.Pen { width: 2.0 * a.num(comp, 4, 2.0), cap: .Round, join: .Round, miter: 4.0 }
-    let alpha = unit(a.num(comp, 6, 1.0))
+    let pen = geom.Pen { width: 2.0 * a.or(4, 2.0), cap: .Round, join: .Round, miter: 4.0 }
+    let alpha = unit(a.or(6, 1.0))
     let from = mark(out)
     if pen.width > 0.0 && alpha >= FAINT {
         for i in (if all { 0 } else { one })..(if all { count } else { std.num.min(one + 1, count) }) {
             ev.src.clear()
-            path_at(comp, comp.masks[l.masks.at.to_u64() + i].path, a.t, false, mut ev.src)
+            path_at(comp, comp.masks[l.masks.at.to_u64() + i].path, t, false, mut ev.src)
             if !spend(mut ev, ev.src.pts.len()) { break }
-            let start = a.share(comp, 7, 0.0)
-            let end = a.share(comp, 8, 100.0)
-            if start.min(end) > 0.0 || start.max(end) < 1.0 {
-                geom.trim(ev.src, start.min(end), start.max(end), 0.0, true, mut ev.work, mut ev.dst)
+            let (start, end) = (geom.min(a.share(7, 0.0), a.share(8, 100.0)), geom.max(a.share(7, 0.0), a.share(8, 100.0)))
+            if start > 0.0 || end < 1.0 {
+                geom.trim(ev.src, start, end, 0.0, true, mut ev.work, mut ev.dst)
                 std.mem.swap(mut ev.src, mut ev.dst)
             }
             ev.pattern.clear()
@@ -196,30 +119,18 @@ priv fn stroke_masks(mut ev: Evaluator, mut c: Chain, comp: model.Comp, l: model
     let r = c.settle(mut out)
     let reveal = style == 3.0
     let path = since(out, from)
-    let paint = out.add_paint(solid(if reveal { rgb(0) } else { a.color(comp, 3) }, alpha))
+    let paint = out.add_paint(solid(if reveal { rgb(0) } else { a.color(3) }, alpha))
     out.ops.push(.Fill { path, rule: .NonZero, paint, blend: if reveal { .DstIn } else { .Normal }, bounds: if reveal { r } else { line } })
     if !reveal { c.drawn(r.union(line), mut out) }
 }
 
-/// Whether an effect may draw layer `index`. If so, `ev.lent` has to lose its last entry after. A layer that
-/// needs itself, however indirectly, does not get it.
-@cold
-@overflow(wrap)
-priv fn lend(mut ev: Evaluator, comp: model.Comp, index: f32) -> bool {
-    if index < 0.0 || index.to_u64() >= comp.layers.len() { return false }
-    for i in ev.lent { if i == index.to_u32() { return false } }
-    ev.lent.push(index.to_u32())
-    true
-}
-
 /// Keeps the picture where another layer is. Like lottie-web, places that layer where it stands in
 /// the composition.
-@cold
 @overflow(wrap)
 priv fn set_matte(mut ev: Evaluator, mut c: Chain, comp: model.Comp, a: Args, scene: Scene, mut out: dlist.List) {
-    let index = a.num(comp, 0, -1.0)
-    let bright = a.num(comp, 1, 4.0) == 5.0
-    let mode: dlist.Matte = if a.num(comp, 2, 0.0) != 0.0 {
+    let index = a.or(0, -1.0)
+    let bright = a.or(1, 4.0) == 5.0
+    let mode: dlist.Matte = if a.on(2) {
         if bright { .LumaInverted } else { .AlphaInverted }
     } else if bright { .Luma } else { .Alpha }
     let r = c.settle(mut out)

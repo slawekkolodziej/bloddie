@@ -33,7 +33,6 @@ pub fn Chain.pending(c: Chain, out: dlist.List) -> dlist.Span {
 }
 
 /// Applies the waiting effects, so that the open layer holds the result, and answers its bounds.
-@cold
 @overflow(wrap)
 pub fn Chain.settle(mut c: Chain, mut out: dlist.List) -> geom.Rect {
     c.fade_now(mut out)
@@ -61,20 +60,18 @@ pub fn Chain.drawn(mut c: Chain, r: geom.Rect, mut out: dlist.List) {
 }
 
 /// Whether the last effect gives color to clear pixels.
-@cold
 @overflow(wrap)
 pub fn Chain.colors_nothing(c: Chain, out: dlist.List) -> bool {
     let n = out.fx.len()
     if n == c.fx { return false }
     match out.fx[n - 1] {
-        .ColorMatrix { m } => out.nums[m.at.to_u64() + 19] > 0.0
-        .Lut { tables } => out.nums[tables.at.to_u64() + 768] > 0.0
+        .Recolor { kind: .Matrix, m } => out.nums[m.at.to_u64() + 19] > 0.0
+        .Recolor { kind: .Table, m } => out.nums[m.at.to_u64() + 768] > 0.0
         _ => false
     }
 }
 
 /// Makes the picture at least as large as `frame`.
-@cold
 @overflow(wrap)
 pub fn Chain.widen(mut c: Chain, frame: geom.Rect, mut out: dlist.List) {
     let r = seal(mut out, c.start, c.open)
@@ -90,7 +87,6 @@ pub fn Chain.vanish(mut c: Chain, mut out: dlist.List) {
 }
 
 /// Adds an effect that works on pixels.
-@cold
 pub fn Chain.add(mut c: Chain, f: dlist.Fx, mut out: dlist.List) {
     c.fade_now(mut out)
     out.fx.push(f)
@@ -110,7 +106,6 @@ priv const SAME_COLOR: [f32; 20] = [
     1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0
 ]
 
-@cold
 @overflow(wrap)
 priv fn push_nums(xs: [f32], mut out: dlist.List) -> dlist.Span {
     let at = out.nums.len().to_u32()
@@ -118,14 +113,22 @@ priv fn push_nums(xs: [f32], mut out: dlist.List) -> dlist.Span {
     dlist.Span { at, len: xs.len.to_u32() }
 }
 
-@cold
+priv fn push_recolor(kind: dlist.Recolor, xs: [f32], mut out: dlist.List) {
+    let m = push_nums(xs, mut out)
+    out.fx.push(.Recolor { kind, m })
+}
+
+/// Adds an effect that maps every color by itself.
+pub fn Chain.map(mut c: Chain, kind: dlist.Recolor, xs: [f32], mut out: dlist.List) {
+    c.fade_now(mut out)
+    push_recolor(kind, xs, mut out)
+}
+
 priv fn push_matrix(m: [f32], mut out: dlist.List) {
-    let at = push_nums(m, mut out)
-    out.fx.push(.ColorMatrix { m: at })
+    push_recolor(.Matrix, m, mut out)
 }
 
 /// Adds a color matrix, mixed with the unchanged color by `k`.
-@cold
 @overflow(wrap)
 pub fn Chain.recolor(mut c: Chain, by: [f32; 20], k: f32, mut out: dlist.List) {
     let m = by
@@ -137,7 +140,7 @@ pub fn Chain.recolor(mut c: Chain, by: [f32; 20], k: f32, mut out: dlist.List) {
     if same { return }
     let n = out.fx.len()
     if n == c.fx && c.repaint(m, mut out) { return }
-    if n > c.fx && out.fx[n - 1] is .ColorMatrix { m: span } {
+    if n > c.fx && out.fx[n - 1] is .Recolor { kind: .Matrix, m: span } {
         let at = span.at.to_u64()
         let before = [0.0f32; 20]
         for i in 0u64..20 { before[i] = out.nums[at + i] }
@@ -157,7 +160,6 @@ pub fn Chain.recolor(mut c: Chain, by: [f32; 20], k: f32, mut out: dlist.List) {
 }
 
 /// Whether every color in 0..1 stays there.
-@cold
 @overflow(wrap)
 priv fn stays_in_range(m: [f32; 20]) -> bool {
     for row in 0u64..4 {
@@ -174,7 +176,6 @@ priv fn stays_in_range(m: [f32; 20]) -> bool {
 
 /// A matrix that keeps alpha is linear in premultiplied color, so coloring the paints gives what
 /// coloring the finished layer would, without the layer.
-@cold
 @overflow(wrap)
 pub fn Chain.repaint(c: Chain, m: [f32; 20], mut out: dlist.List) -> bool {
     if m[15] != 0.0 || m[16] != 0.0 || m[17] != 0.0 || m[18] != 1.0 || m[19] != 0.0 || !stays_in_range(m) { return false }
@@ -206,7 +207,6 @@ priv fn mixes_linearly(b: dlist.Blend) -> bool {
     b == .Normal || b == .DstOut || b == .DstIn || b == .Xor || b == .Atop
 }
 
-@cold
 @overflow(wrap)
 priv fn through(m: [f32; 20], c: dlist.Color) -> dlist.Color {
     dlist.Color {
@@ -219,16 +219,22 @@ priv fn through(m: [f32; 20], c: dlist.Color) -> dlist.Color {
 
 /// Where the tables of a `Lut` at the end of the chain start in `List.nums`. Curves on top of
 /// curves share one.
-@cold
 @overflow(wrap)
 pub fn Chain.tables(mut c: Chain, mut out: dlist.List) -> u64 {
     c.fade_now(mut out)
     let n = out.fx.len()
-    if n > c.fx && out.fx[n - 1] is .Lut { tables } { return tables.at.to_u64() }
+    if n > c.fx && out.fx[n - 1] is .Recolor { kind: .Table, m } { return m.at.to_u64() }
     let at = out.nums.len()
     for _ in 0u32..4 {
         for i in 0u32..256 { out.nums.push(i.to_f32() / 255.0) }
     }
-    out.fx.push(.Lut { tables: dlist.Span { at: at.to_u32(), len: 1024 } })
+    out.fx.push(.Recolor { kind: .Table, m: dlist.Span { at: at.to_u32(), len: 1024 } })
     at
+}
+
+priv fn add_two_stops(from: dlist.Color, to: dlist.Color, mut out: dlist.List) -> dlist.Span {
+    let at = out.stops.len().to_u32()
+    out.stops.push(dlist.Stop { at: 0.0, color: from })
+    out.stops.push(dlist.Stop { at: 1.0, color: to })
+    dlist.Span { at, len: 2 }
 }

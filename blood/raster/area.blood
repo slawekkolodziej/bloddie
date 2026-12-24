@@ -62,6 +62,8 @@ priv fn mirrored(r: Reach) -> Reach {
 }
 
 priv const NO_REACH: Reach = Reach { left: 0, top: 0, right: 0, bottom: 0 }
+/// Takes pixels from anywhere in the layer.
+priv const WHOLE_LAYER: Reach = Reach { left: 0, top: 0, right: 0, bottom: 0, whole: true }
 
 /// Where pixels of `a` can end up.
 @inline

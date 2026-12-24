@@ -11,7 +11,7 @@ priv fn layer(mut ev: Evaluator, comp: model.Comp, index: u64, scene: Scene, mut
 
     let blend = blend_of(l.blend)
     let c = Chain.start(out)
-    if !has(ev, dlist.FX) || (l.effects.len == 0 && l.styles.len == 0) {
+    if l.effects.len == 0 && l.styles.len == 0 {
         c.open = masked(mut ev, comp, l, m, scene, mut out)
         c.fx = out.fx.len()
         if out.ops.len() == c.start { return }

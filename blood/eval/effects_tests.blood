@@ -80,11 +80,11 @@ test "neighbouring matrices and curves become one effect" {
     mk_effect(mut c, "ADBE Tint", [[1.0, 0.0, 0.0], [0.0, 1.0, 1.0], [100.0]])
     let l = mk_affected(mut c)
     assert shape_of(l) == "[F]" && l.fx.len() == 2
-    assert l.fx[0] is .Blur { .. } && l.fx[1] is .ColorMatrix { .. }
+    assert l.fx[0] is .Blur { .. } && l.fx[1] is .Recolor { kind: .Matrix, .. }
     let c = mk_comp()
     for _ in 0..2 { mk_effect(mut c, "ADBE Easy Levels2", [[1.0], [0.0], [0.1], [0.9], [1.0], [0.0], [1.0], [1.0], [1.0]]) }
     let l = mk_affected(mut c)
-    assert l.fx.len() == 1 && l.fx[0] is .Lut { .. } && l.nums.len() == 1024
+    assert l.fx.len() == 1 && l.fx[0] is .Recolor { kind: .Table, .. } && l.nums.len() == 1024
 }
 
 test "blurs and shadows scale and turn with the layer, and widen its bounds" {
@@ -98,7 +98,7 @@ test "blurs and shadows scale and turn with the layer, and widen its bounds" {
     let l = model.Layer { transform, effects: model.Span { at: 0, len: 1 }, ..mk_solid(mut c, 10.0, 0xFF0000) }
     let _ = mk_list(mut c, [l])
     let l = mk_frame(c, 0.0)
-    let .DropShadow { dx, dy, .. } = l.fx[0] else {
+    let .Shadow { kind: .Under, dx, dy, .. } = l.fx[0] else {
         assert false
         return
     }
@@ -174,23 +174,23 @@ test "layers that need themselves as matte or map end" {
 
 test "styles become the effect they are named after" {
     let l = styled(1, [("c", [0.0, 0.0, 1.0]), ("o", [50.0]), ("a", [90.0]), ("s", [10.0]), ("d", [8.0])])
-    let .DropShadow { color, dx, dy, sigma, .. } = l.fx[0] else {
+    let .Shadow { kind: .Under, color, dx, dy, size, .. } = l.fx[0] else {
         assert false
         return
     }
     assert color == dlist.Color { r: 0.0, g: 0.0, b: 1.0, a: 0.5 }
-    assert near(dx, 0.0, 0.01) && near(dy, 8.0, 0.01) && sigma > 0.0
-    assert styled(2, [("c", [1.0, 1.0, 1.0]), ("d", [8.0])]).fx[0] is .InnerShadow { .. }
-    assert styled(0, [("c", [1.0, 1.0, 1.0]), ("s", [3.0])]).fx[0] is .Outline { .. }
+    assert near(dx, 0.0, 0.01) && near(dy, 8.0, 0.01) && size > 0.0
+    assert styled(2, [("c", [1.0, 1.0, 1.0]), ("d", [8.0])]).fx[0] is .Shadow { kind: .Inner, .. }
+    assert styled(0, [("c", [1.0, 1.0, 1.0]), ("s", [3.0])]).fx[0] is .Shadow { kind: .Outline, .. }
     // Colors as 0..255.
     let l = styled(7, [("c", [0.0, 255.0, 0.0]), ("o", [100.0])])
     assert shape_of(l) == "F" && color_of(l, 0) == dlist.Color { r: 0.0, g: 1.0, b: 0.0, a: 1.0 }
 }
 
-priv const EVERY_EFFECT: [str; 25] = [
+priv const EVERY_EFFECT: [str; 26] = [
     "ADBE Fill", "ADBE Tint", "ADBE Tritone", "ADBE Stroke", "ADBE Pro Levels2", "ADBE Easy Levels2", "ADBE Drop Shadow", "ADBE Gaussian Blur 2"
     "ADBE Radial Wipe", "ADBE Set Matte3", "ADBE Brightness & Contrast 2", "ADBE HUE SATURATION", "ADBE Invert", "ADBE Black&White", "ADBE Ramp"
-    "ADBE Geometry2", "ADBE Threshold2", "ADBE Shift Channels", "ADBE Linear Wipe", "ADBE Venetian Blinds", "ADBE Simple Choker"
+    "ADBE Geometry2", "ADBE Threshold2", "ADBE Shift Channels", "ADBE Linear Wipe", "ADBE Venetian Blinds", "ADBE Simple Choker", "ADBE Matte Choker"
     "ADBE Corner Pin", "ADBE Tile", "ADBE Bulge", "ADBE Displacement Map"
 ]
 

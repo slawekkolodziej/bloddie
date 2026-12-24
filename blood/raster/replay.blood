@@ -11,6 +11,8 @@ priv struct Scratch {
     priv fx: FxScratch
     /// Without it effects are skipped and rare blend modes draw normally.
     priv has_fx: bool
+    /// Without it nothing moves pixels.
+    priv has_warp: bool
     priv ramp: Ramp
     /// One row of paint on its way to the target, and mask coverage for a row.
     priv row: Vec<u8>
@@ -26,10 +28,12 @@ priv fn usable(s: Scratch, b: dlist.Blend) -> dlist.Blend { if s.has_fx || !b.is
 
 priv fn new_scratch() -> Scratch {
     Scratch {
-        scan: new_scanner(), clips: new_clips(), fx: new_fx_scratch(), has_fx: true, ramp: new_ramp(), row: [], cov: []
+        scan: new_scanner(), clips: new_clips(), fx: new_fx_scratch(), has_fx: true, has_warp: true, ramp: new_ramp(), row: [], cov: []
         quad: geom.Path.new()
     }
 }
+
+priv fn no_layer() -> Layer { Layer { px: [], area: NO_AREA, touched: NO_AREA, clips: 0 } }
 
 /// What to draw and how, ready for the target.
 priv struct Job {
@@ -106,7 +110,11 @@ priv fn replay(
                     let spread = NO_REACH
                     for f in fx_of(list, fx) {
                         s.scan.work += area_pixels(l.list[top].touched) * 4
-                        if s.has_fx && s.scan.work < MAX_WORK { apply_fx(mut l.list[top], mut s.fx, f, list.nums, bounds, spread) }
+                        if s.scan.work < MAX_WORK {
+                            if f is .Warp { kind, m } {
+                                if s.has_warp { apply_warp(mut l.list[top], no_layer(), mut s.fx, kind, list.nums, m, area_spread(bounds, spread)) }
+                            } else if s.has_fx { apply_fx(mut l.list[top], mut s.fx, f, list.nums, bounds, spread) }
+                        }
                         spread = add_reach(spread, fx_reach(f))
                     }
                     s.clips.depth = l.list[top].clips
@@ -128,9 +136,13 @@ priv fn replay(
             .PopMap(m) => {
                 if scopes.mate[i] != NO_OP {
                     s.clips.depth = l.list[l.depth - 1].clips
-                    if l.depth > 1 {
-                        s.scan.work += area_pixels(l.list[l.depth - 2].area) * 8
-                        displace(mut l, mut s.fx, list.nums, m, layer_area(list, scopes, scopes.parent[i], NO_AREA))
+                    if l.depth > 1 && s.has_warp {
+                        let top = l.depth - 1
+                        s.scan.work += area_pixels(l.list[top - 1].area) * 8
+                        let map = Layer { px: std.mem.take(mut l.list[top].px), ..l.list[top] }
+                        apply_warp(mut l.list[top - 1], map, mut s.fx, .Map, list.nums, m, layer_area(list, scopes, scopes.parent[i], NO_AREA))
+                        let Layer { px, .. } = move map
+                        l.list[top].px = move px
                     }
                     close_top(mut l)
                 }
@@ -209,7 +221,7 @@ priv fn layer_region(l: Layers, bounds: Area, reach: Reach, clip: Area) -> Area 
 /// Starts a clear layer of size `area`, drawn into only inside `clip`.
 @overflow(wrap)
 priv fn open_layer(mut l: Layers, mut clips: Clips, area: Area, clip: Area) {
-    if l.depth == l.list.len() { l.list.push(Layer { px: [], area, touched: NO_AREA, clips: 0 }) }
+    if l.depth == l.list.len() { l.list.push(no_layer()) }
     let size = area_pixels(area) * 4
     grow_bytes(mut l.list[l.depth].px, size)
     l.list[l.depth].area = area

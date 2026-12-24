@@ -57,29 +57,27 @@ priv fn gen_fx(mut t: std.Tape, mut l: dlist.List) -> dlist.Fx {
     let sigma = unit(mut t) * unit(mut t) * 9.0
     let dx = unit(mut t) * 16.0 - 8.0
     let dy = unit(mut t) * 16.0 - 8.0
-    match t.pick(13) {
+    match t.pick(10) {
         0 => .Blur { sigma_x: sigma, sigma_y: if t.pick(2) == 0 { sigma } else { 0.0 }, repeat_edge: t.pick(3) == 0 }
-        1 => .DropShadow { color: gen_color(mut t), dx, dy, sigma, only: t.pick(4) == 0, gain: 1.0 + unit(mut t) }
-        2 => .InnerShadow { color: gen_color(mut t), dx, dy, sigma, blend: gen_blend(mut t), gain: 1.0 + unit(mut t), center: t.pick(3) == 0 }
-        3 => {
+        1 => {
             let at = l.nums.len().to_u32()
             for i in 0..20 { l.nums.push(if i % 6 == 0 { 0.9 } else { unit(mut t) * 0.3 - 0.1 }) }
-            .ColorMatrix(dlist.Span { at, len: 20 })
+            .Recolor { kind: .Matrix, m: dlist.Span { at, len: 20 } }
         }
-        4 => {
+        2 => {
             let at = l.nums.len().to_u32()
             let k = unit(mut t)
             for i in 0..1024 { l.nums.push((1.0 - (i % 256).to_f32() / 255.0) * k) }
-            .Lut(dlist.Span { at, len: 1024 })
+            .Recolor { kind: .Table, m: dlist.Span { at, len: 1024 } }
         }
-        5 => .Satin { color: gen_color(mut t), dx, dy, sigma, invert: t.pick(2) == 0 }
-        6 => .Outline { color: gen_color(mut t), width: sigma }
-        7 => .Shrink { by: sigma * 0.5 }
-        8 => .Hsl { m: gen_nums(mut t, mut l, 7) }
-        9 => .Mono { m: gen_nums(mut t, mut l, 6) }
-        10 => .Warp { kind: .Tile, m: gen_warp(mut t, mut l, .Tile) }
-        11 => .Warp { kind: if t.pick(2) == 0 { .Bulge } else { .Pin }, m: gen_warp(mut t, mut l, .Bulge) }
-        _ => .Tritone { shadows: gen_color(mut t), mids: gen_color(mut t), highlights: gen_color(mut t), amount: unit(mut t) }
+        3 => .Recolor { kind: [dlist.Recolor.Tritone, .Hsl, .Mono][t.pick(3)], m: gen_nums(mut t, mut l, 10) }
+        4 => .Warp { kind: .Tile, m: gen_warp(mut t, mut l, .Tile) }
+        5 => .Warp { kind: if t.pick(2) == 0 { .Bulge } else { .Pin }, m: gen_warp(mut t, mut l, .Bulge) }
+        _ => {
+            let kind = [dlist.Shadow.Under, .Alone, .Inner, .Center, .Satin, .SatinInverted, .Outline, .Choke][t.pick(8)]
+            let size = if kind is .Choke { sigma * (0.8 - unit(mut t)) } else { sigma }
+            .Shadow { kind, color: gen_color(mut t), dx, dy, size, gain: 1.0 + unit(mut t), blend: gen_blend(mut t) }
+        }
     }
 }
 

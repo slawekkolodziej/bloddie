@@ -79,11 +79,11 @@ priv fn scene(kind: Scene, step: u64) -> dlist.List {
         }
         .Fade => put_layer(mut l, 512.0, 0.5, [])
         .Blur => put_layer(mut l, 512.0, 1.0, [.Blur { sigma_x: 10.0, sigma_y: 10.0, repeat_edge: false }])
-        .Outline => put_layer(mut l, 512.0, 1.0, [.Outline { color: tint(2, 1.0), width: 6.0 }])
-        .Satin => put_layer(mut l, 512.0, 1.0, [.Satin { color: tint(2, 1.0), dx: 9.0, dy: 5.0, sigma: 6.0, invert: false }])
+        .Outline => put_layer(mut l, 512.0, 1.0, [.Shadow { kind: .Outline, color: tint(2, 1.0), size: 6.0 }])
+        .Satin => put_layer(mut l, 512.0, 1.0, [.Shadow { kind: .Satin, color: tint(2, 1.0), dx: 9.0, dy: 5.0, size: 6.0 }])
         .Hsl => {
-            for x in [1.0f32, 0.2, 1.0, 0.1, 1.0, 0.0, 1.0] { l.nums.push(x) }
-            put_layer(mut l, 512.0, 1.0, [.Hsl { m: dlist.Span { at: 0, len: 7 } }])
+            for x in [1.0f32, 0.2, 1.0, 0.1, 1.0, 0.0, 1.0, 1.0] { l.nums.push(x) }
+            put_layer(mut l, 512.0, 1.0, [.Recolor { kind: .Hsl, m: dlist.Span { at: 0, len: 8 } }])
         }
         .Tile => {
             for x in [1.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 4.0] { l.nums.push(x) }

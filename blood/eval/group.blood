@@ -125,11 +125,14 @@ priv fn spread(l: dlist.List, fx: dlist.Span, drawn: geom.Rect) -> geom.Rect {
     for i in at..at + fx.len.to_u64() {
         r = match l.fx[i] {
             .Blur { sigma_x, sigma_y, .. } => soften(r, sigma_x, sigma_y)
-            .DropShadow { dx, dy, sigma, .. } => {
-                let s = soften(r, sigma, sigma)
-                r.union(geom.Rect { x0: s.x0 + dx, y0: s.y0 + dy, x1: s.x1 + dx, y1: s.y1 + dy })
+            .Shadow { kind, dx, dy, size, .. } => match kind {
+                .Under | .Alone => {
+                    let s = soften(r, size, size)
+                    r.union(geom.Rect { x0: s.x0 + dx, y0: s.y0 + dy, x1: s.x1 + dx, y1: s.y1 + dy })
+                }
+                .Outline | .Choke => r.inflate(size.abs().ceil() + 1.0)
+                _ => r
             }
-            .Outline { width, .. } => r.inflate(width.ceil() + 1.0)
             _ => r
         }
     }

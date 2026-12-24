@@ -23,7 +23,7 @@ pub fn needs(comp: model.Comp) -> u32 {
         if l.styles.len > 0 { m |= dlist.FX }
     }
     // Most effects in real files are controls for expressions, which draw nothing.
-    for e in comp.effects { if !(kind_of(comp, e) is .Unknown) { m |= dlist.FX } }
+    for e in comp.effects { m |= module_of(kind_of(comp, e)) }
     for a in comp.animators { if is_ever(comp, a.blur) { m |= dlist.FX } }
     m
 }

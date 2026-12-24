@@ -52,10 +52,10 @@ priv fn find_scopes(mut s: Scopes, list: dlist.List) {
                     s.reach[at] = add_reach(s.reach[at], total_reach(list, fx))
                 }
             }
-            .PopMap { m } => {
+            .PopMap { .. } => {
                 if too_deep > 0 { too_deep -= 1 } else if close_layer(mut s, list, i) is .Some(_) {
                     let below = layer_around(list, s, s.parent[i])
-                    if below != NO_OP { s.reach[below.to_u64()] = add_reach(s.reach[below.to_u64()], map_reach(list.nums, m)) }
+                    if below != NO_OP { s.reach[below.to_u64()] = WHOLE_LAYER }
                 }
             }
             .PopMatte(_) => { if too_deep > 0 { too_deep -= 1 } else { let _ = close_layer(mut s, list, i) } }

@@ -88,6 +88,7 @@ pub fn Renderer.render(mut r: Renderer, mut s: Surface, list: dlist.List, mut px
     remember(mut s.last, list)
     r.scratch.scan.work = 0
     r.scratch.has_fx = r.modules & dlist.FX != 0
+    r.scratch.has_warp = r.modules & dlist.WARP != 0
     let opaque = replay(mut r.scratch, mut r.layers, list, r.new, s.images, mut px, area)
     if !opaque {
         let view = view_of(canvas)

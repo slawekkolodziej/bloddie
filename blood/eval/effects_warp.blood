@@ -2,18 +2,35 @@ namespace eval
 
 // Effects that move pixels. They need all of the layer at once, so each gets a layer of its own.
 
-/// How much of a layer beyond the clip, in its units, effects that may bring any of it in can use.
-priv const ANYWHERE: f32 = 4096.0
+/// Applies one effect of the WARP module; its entry.
+@inline(never)
+priv fn apply_mover(mut ev: Evaluator, mut c: Chain, kind: EffectKind, a: Args, comp: model.Comp, l: model.Layer, scene: Scene, mut out: dlist.List) {
+    match kind {
+        .Pin => corner_pin(mut c, comp, l, a, mut out)
+        .Tile => motion_tile(mut c, comp, l, a, mut out)
+        .Bulge => bulge(mut c, a, mut out)
+        .Displace => displacement(mut ev, mut c, comp, l, a, scene, mut out)
+        _ => wipe(mut c, kind, comp, l, a, mut out)
+    }
+}
+
+/// Whether an effect may draw layer `index`. If so, `ev.lent` has to lose its last entry after. A layer that
+/// needs itself, however indirectly, does not get it.
+@overflow(wrap)
+priv fn lend(mut ev: Evaluator, comp: model.Comp, index: f32) -> bool {
+    if index < 0.0 || index.to_u64() >= comp.layers.len() { return false }
+    for i in ev.lent { if i == index.to_u32() { return false } }
+    ev.lent.push(index.to_u32())
+    true
+}
 
 /// The numbers every kind starts with. `shrink` is how many source pixels become one.
-@cold
 @overflow(wrap)
 priv fn warp_head(m: geom.Mat, inv: geom.Mat, shrink: f32) -> [f32; 13] {
-    [inv.a, inv.b, inv.c, inv.d, inv.tx, inv.ty, m.a, m.b, m.c, m.d, m.tx, m.ty, tame(shrink)]
+    [inv.a, inv.b, inv.c, inv.d, inv.tx, inv.ty, m.a, m.b, m.c, m.d, m.tx, m.ty, geom.clamp(shrink, 0.0, HUGE)]
 }
 
 /// Redraws the picture as `rest` says. It ends up inside `target`, or where it was if that is empty.
-@cold
 @overflow(wrap)
 priv fn warp(mut c: Chain, kind: dlist.Warp, m: geom.Mat, shrink: f32, rest: [f32], target: geom.Rect, mut out: dlist.List) {
     let .Some(inv) = m.invert() else { return }
@@ -35,20 +52,18 @@ priv fn warp(mut c: Chain, kind: dlist.Warp, m: geom.Mat, shrink: f32, rest: [f3
 }
 
 /// The rectangle as device pixels.
-@cold
 @overflow(wrap)
 priv fn placed_rect(m: geom.Mat, x: f32, y: f32, w: f32, h: f32) -> geom.Rect {
     quad_bounds(corners(m.mul(geom.Mat.translate(x, y)), w, h)).unwrap_or(geom.NOWHERE)
 }
 
-@cold
 @overflow(wrap)
-priv fn corner_pin(mut c: Chain, comp: model.Comp, l: model.Layer, a: Args, m: geom.Mat, mut out: dlist.List) {
+priv fn corner_pin(mut c: Chain, comp: model.Comp, l: model.Layer, a: Args, mut out: dlist.List) {
     let size = size_of(comp, l)
-    let p = a.point(comp, 0)
-    let u = a.point(comp, 1).sub(p)
-    let v = a.point(comp, 2).sub(p)
-    let far = a.point(comp, 3).sub(p)
+    let p = a.point(0)
+    let u = a.point(1).sub(p)
+    let v = a.point(2).sub(p)
+    let far = a.point(3).sub(p)
     // From the unit square to the corners, after Heckbert: x = (a u + b v) / (g u + h v + 1) + p.x.
     let s = far.sub(u).sub(v)
     let (du, dv) = (u.sub(far), v.sub(far))
@@ -66,25 +81,24 @@ priv fn corner_pin(mut c: Chain, comp: model.Comp, l: model.Layer, a: Args, m: g
     let sign = if (turn > 0.0) == (1.0 + 0.5 * (g + h) > 0.0) { 1.0 } else { -1.0 }
     for i in 0u64..9 { back[i] = back[i] * sign * (if i < 3 { size.x } else if i < 6 { size.y } else { 1.0 }) }
     let area = 0.5 * ((far.x * (v.y - u.y) - far.y * (v.x - u.x)).abs())
-    let to = quad_bounds([m.apply(p), m.apply(p.add(u)), m.apply(p.add(far)), m.apply(p.add(v))]).unwrap_or(geom.NOWHERE)
-    warp(mut c, .Pin, m, (size.x * size.y / area.max(1.0)).sqrt(), back, to, mut out)
+    let to = quad_bounds([a.m.apply(p), a.m.apply(p.add(u)), a.m.apply(p.add(far)), a.m.apply(p.add(v))]).unwrap_or(geom.NOWHERE)
+    warp(mut c, .Pin, a.m, (size.x * size.y / geom.max(area, 1.0)).sqrt(), back, to, mut out)
 }
 
-@cold
 @overflow(wrap)
-priv fn motion_tile(mut c: Chain, comp: model.Comp, l: model.Layer, a: Args, m: geom.Mat, mut out: dlist.List) {
+priv fn motion_tile(mut c: Chain, comp: model.Comp, l: model.Layer, a: Args, mut out: dlist.List) {
     let size = size_of(comp, l)
-    let share = geom.vec2(a.share(comp, 1, 100.0), a.share(comp, 2, 100.0))
-    let result = geom.vec2(a.num(comp, 3, 100.0) * 0.01 * size.x, a.num(comp, 4, 100.0) * 0.01 * size.y)
+    let share = geom.vec2(a.share(1, 100.0), a.share(2, 100.0))
+    let result = geom.vec2(a.or(3, 100.0) * 0.01 * size.x, a.or(4, 100.0) * 0.01 * size.y)
     if (share.x <= 0.0 && share.y <= 0.0) || !(result.x > 0.0 && result.y > 0.0) {
         c.vanish(mut out)
         return
     }
-    let tile = geom.vec2((share.x * size.x).max(1.0), (share.y * size.y).max(1.0))
-    let at = a.point(comp, 0).sub(tile.scale(0.5))
-    let mirrored = a.num(comp, 5, 0.0) != 0.0
-    let phase = a.num(comp, 6, 0.0) / 360.0
-    let across = a.num(comp, 7, 0.0) != 0.0
+    let tile = geom.vec2(geom.max(share.x * size.x, 1.0), geom.max(share.y * size.y, 1.0))
+    let at = a.point(0).sub(tile.scale(0.5))
+    let mirrored = a.on(5)
+    let phase = a.num(6) / 360.0
+    let across = a.on(7)
     let first = size.sub(result).scale(0.5)
     let same = at == geom.ORIGIN && tile == size && result.x <= size.x && result.y <= size.y
     if same && result == size && phase == 0.0 { return }
@@ -92,45 +106,43 @@ priv fn motion_tile(mut c: Chain, comp: model.Comp, l: model.Layer, a: Args, m: 
         at.x, at.y, tile.x, tile.y, size.x, size.y, first.x, first.y, first.x + result.x, first.y + result.y
         if mirrored { 1.0f32 } else { 0.0 }, if across { 0.0 } else { phase }, if across { phase } else { 0.0 }
     ]
-    warp(mut c, .Tile, m, (size.x / tile.x).max(size.y / tile.y), rest, placed_rect(m, first.x, first.y, result.x, result.y), mut out)
+    warp(mut c, .Tile, a.m, geom.max(size.x / tile.x, size.y / tile.y), rest, placed_rect(a.m, first.x, first.y, result.x, result.y), mut out)
 }
 
-@cold
 @overflow(wrap)
-priv fn bulge(mut c: Chain, comp: model.Comp, a: Args, m: geom.Mat, mut out: dlist.List) {
-    let radius = geom.vec2(a.num(comp, 0, 0.0), a.num(comp, 1, 0.0))
-    let center = a.point(comp, 2)
-    let height = a.num(comp, 3, 0.0)
-    let k = (height.abs() * 0.25).min(1.0)
+priv fn bulge(mut c: Chain, a: Args, mut out: dlist.List) {
+    let radius = geom.vec2(a.num(0), a.num(1))
+    let center = a.point(2)
+    let height = a.num(3)
+    let k = geom.min(height.abs() * 0.25, 1.0)
     if k < 1e-4 || !(radius.x > 0.0 && radius.y > 0.0) { return }
     let inner = 2.0 * k.sqrt() / (1.0 + k)
-    let rest = [center.x, center.y, radius.x, radius.y, inner, 1.0 / inner.min(1.0).asin(), k * k * k * 1.3, if height > 0.0 { 1.0f32 } else { -1.0 }]
-    let to = c.settle(mut out).union(placed_rect(m, center.x - radius.x, center.y - radius.y, 2.0 * radius.x, 2.0 * radius.y))
-    warp(mut c, .Bulge, m, 1.0, rest, to, mut out)
+    let rest = [center.x, center.y, radius.x, radius.y, inner, 1.0 / geom.min(inner, 1.0).asin(), k * k * k * 1.3, if height > 0.0 { 1.0f32 } else { -1.0 }]
+    let to = c.settle(mut out).union(placed_rect(a.m, center.x - radius.x, center.y - radius.y, 2.0 * radius.x, 2.0 * radius.y))
+    warp(mut c, .Bulge, a.m, 1.0, rest, to, mut out)
 }
 
 /// Moves pixels by the colors of another layer. Like Skottie, takes that layer as its composition shows it.
-@cold
 @overflow(wrap)
-priv fn displacement(mut ev: Evaluator, mut c: Chain, comp: model.Comp, l: model.Layer, a: Args, m: geom.Mat, scene: Scene, mut out: dlist.List) {
-    let index = a.num(comp, 0, -1.0)
-    let far = geom.vec2(a.num(comp, 2, 0.0), a.num(comp, 4, 0.0))
-    let (x, y) = ((a.num(comp, 1, 1.0) - 1.0).max(0.0).min(10.0), (a.num(comp, 3, 1.0) - 1.0).max(0.0).min(10.0))
+priv fn displacement(mut ev: Evaluator, mut c: Chain, comp: model.Comp, l: model.Layer, a: Args, scene: Scene, mut out: dlist.List) {
+    let index = a.or(0, -1.0)
+    let far = geom.vec2(a.num(2), a.num(4))
+    let (x, y) = (geom.clamp(a.or(1, 1.0) - 1.0, 0.0, 10.0), geom.clamp(a.or(3, 1.0) - 1.0, 0.0, 10.0))
     // Two constant channels move nothing.
     if far == geom.ORIGIN || (x >= 8.0 && y >= 8.0) { return }
-    let .Some(inv) = m.invert() else { return }
+    let .Some(inv) = a.m.invert() else { return }
     let r = c.settle(mut out)
     if r.is_empty() || !lend(mut ev, comp, index) { return }
-    if a.num(comp, 7, 0.0) != 0.0 {
-        let by = placed_rect(geom.Mat { tx: 0.0, ty: 0.0, ..m }, -far.x.abs(), -far.y.abs(), 2.0 * far.x.abs(), 2.0 * far.y.abs())
+    if a.on(7) {
+        let by = placed_rect(geom.Mat { tx: 0.0, ty: 0.0, ..a.m }, -far.x.abs(), -far.y.abs(), 2.0 * far.x.abs(), 2.0 * far.y.abs())
         r = pixels(geom.Rect { x0: r.x0 + by.x0, y0: r.y0 + by.y0, x1: r.x1 + by.x1, y1: r.y1 + by.y1 }).intersect(c.clip)
     }
     let map = comp.layers[index.to_u64()]
     let (size, own) = (size_of(comp, l), size_of(comp, map))
-    let ways = a.num(comp, 5, 1.0)
-    let at = m
-    if ways == 1.0 { at = m.mul(geom.Mat.translate((size.x - own.x) * 0.5, (size.y - own.y) * 0.5)) }
-    if ways == 2.0 { at = m.mul(geom.Mat.scaling(size.x / own.x.max(1.0), size.y / own.y.max(1.0))) }
+    let ways = a.or(5, 1.0)
+    let at = a.m
+    if ways == 1.0 { at = a.m.mul(geom.Mat.translate((size.x - own.x) * 0.5, (size.y - own.y) * 0.5)) }
+    if ways == 2.0 { at = a.m.mul(geom.Mat.scaling(size.x / geom.max(own.x, 1.0), size.y / geom.max(own.y, 1.0))) }
     let first = out.ops.len()
     let tiles = Chain.start(out)
     tiles.clip = if ways == 3.0 { c.clip } else { r }
@@ -146,8 +158,8 @@ priv fn displacement(mut ev: Evaluator, mut c: Chain, comp: model.Comp, l: model
     }
     let _ = seal(mut out, first, tiles.open)
     out.ops[first] = .Push { bounds: r }
-    let span = push_nums(warp_head(m, inv, 1.0), mut out)
-    let _ = push_nums([size.x, size.y, far.x, far.y, x, y, if a.num(comp, 6, 0.0) != 0.0 { 1.0f32 } else { 0.0 }], mut out)
+    let span = push_nums(warp_head(a.m, inv, 1.0), mut out)
+    let _ = push_nums([size.x, size.y, far.x, far.y, x, y, if a.on(6) { 1.0f32 } else { 0.0 }], mut out)
     out.ops.push(.PopMap { m: dlist.Span { len: span.len + 7, ..span } })
     c.drawn(r, mut out)
 }
