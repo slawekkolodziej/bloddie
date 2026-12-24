@@ -1,10 +1,31 @@
-/** Downloads: the engine, the animations and their images. */
-import { Text, type Engine, type Exports } from './engine.ts'
+/** Downloads: the engine, the animations and the code only some of them need. */
+import type { Core, Exports } from './engine.ts'
 
-/** The smallest module that uses a SIMD instruction. */
-const simd = [0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]
+// Written out one by one: bundlers look for exactly this expression.
+const coreUrl = new URL('./engine.wasm', import.meta.url)
+/** The modules only some files need, in the order of their bits in `bl_needs`. */
+const moduleUrls = {
+  shapes: new URL('./shapes.wasm', import.meta.url),
+  fx: new URL('./fx.wasm', import.meta.url),
+  text: new URL('./text.wasm', import.meta.url),
+  zip: new URL('./zip.wasm', import.meta.url),
+}
 
-let compiled: WebAssembly.Module | undefined
+/**
+ * Parts of the worker itself that are rarely needed. Their addresses go through `new URL` as well, so that
+ * bundlers copy the files, and build.ts marks the import so that they leave it alone.
+ */
+const load = (url: URL) => import(url.href)
+export const loadFonts = (): Promise<typeof import('./fonts.ts')> => load(new URL('./fonts.js', import.meta.url))
+export const loadImages = (): Promise<typeof import('./images.ts')> => load(new URL('./images.js', import.meta.url))
+
+export type Part = keyof typeof moduleUrls
+export const parts = Object.keys(moduleUrls) as Part[]
+
+/** A file without a module it needs is better than one that keeps waiting for it. */
+const MODULE_TIMEOUT_MS = 10_000
+
+const compiled = new Map<string, Promise<WebAssembly.Module>>()
 
 async function get(url: string, init?: RequestInit) {
   const response = await fetch(url, init)
@@ -12,17 +33,39 @@ async function get(url: string, init?: RequestInit) {
   return response
 }
 
-/** A new engine instance. The download and compilation happen once. */
-export async function instantiate(url: string): Promise<Exports> {
-  if (!WebAssembly.validate(new Uint8Array(simd))) throw new Error('This browser has no WebAssembly SIMD')
-  if (!compiled) {
-    const response = await get(url)
-    // Compiling while downloading needs the right content type, which not every static host sends.
-    compiled = /^application\/wasm/.test(response.headers.get('content-type') ?? '')
-      ? await WebAssembly.compileStreaming(response)
-      : await WebAssembly.compile(await response.arrayBuffer())
+/** The promise kept under `key`, or a new one. A failed one is forgotten, so that the next caller tries again. */
+export function once<K, V>(kept: Map<K, Promise<V>>, key: K, make: () => Promise<V>): Promise<V> {
+  let promise = kept.get(key)
+  if (!promise) {
+    kept.set(key, (promise = make()))
+    promise.catch(() => kept.delete(key))
   }
-  return (await WebAssembly.instantiate(compiled)).exports as unknown as Exports
+  return promise
+}
+
+const compile = (url: string, init?: RequestInit) =>
+  once(compiled, url, async () => {
+    const response = await get(url, init)
+    // Compiling while downloading needs the right content type, which not every static host sends.
+    return /^application\/wasm/.test(response.headers.get('content-type') ?? '')
+      ? WebAssembly.compileStreaming(response)
+      : WebAssembly.compile(await response.arrayBuffer())
+  })
+
+/** A new engine instance. With a `wasmUrl` of its own, its modules are next to that. */
+export async function instantiate(wasmUrl: string | undefined): Promise<Core> {
+  const core = await compile(wasmUrl ?? coreUrl.href)
+  const { exports } = await WebAssembly.instantiate(core)
+  // Modules import from a namespace named after their build. The names in it are short and mean something
+  // else in every build, so a module from another one, out of some cache, must not fit.
+  const build = new TextDecoder().decode(WebAssembly.Module.customSections(core, 'build')[0])
+  return {
+    exports: exports as unknown as Exports,
+    async extend(part) {
+      const url = wasmUrl ? new URL(`./${part}.wasm`, wasmUrl) : moduleUrls[part]
+      await WebAssembly.instantiate(await compile(url.href, { signal: AbortSignal.timeout(MODULE_TIMEOUT_MS) }), { [build]: exports })
+    },
+  }
 }
 
 interface File {
@@ -47,45 +90,4 @@ export function acquire(url: string): File {
 
 export function release(url: string, file: File) {
   if (!--file.users && files.get(url) === file) files.delete(url)
-}
-
-/** `fetch` of a data URI is subject to connect-src, so they are decoded by hand. */
-export function dataUri(uri: string): Blob {
-  const comma = uri.indexOf(',')
-  const head = uri.slice(5, comma)
-  const body = uri.slice(comma + 1)
-  const text = /;base64/i.test(head) ? atob(body) : decodeURIComponent(body)
-  return new Blob([Uint8Array.from(text, (c) => c.charCodeAt(0))], { type: head.split(';')[0]! })
-}
-
-async function decode(source: string, base: string | undefined, width: number, height: number): Promise<ImageData> {
-  const blob = source.startsWith('data:')
-    ? dataUri(source)
-    : await (await get(new URL(source, base).href, { signal: AbortSignal.timeout(10_000) })).blob()
-  const bitmap = await createImageBitmap(blob)
-  // Never more pixels than the file says the image is shown at.
-  const scale = Math.min(1, Math.max(width / bitmap.width, height / bitmap.height) || 1)
-  const canvas = new OffscreenCanvas(Math.ceil(bitmap.width * scale), Math.ceil(bitmap.height * scale))
-  const context = canvas.getContext('2d', { willReadFrequently: true })!
-  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-  bitmap.close()
-  return context.getImageData(0, 0, canvas.width, canvas.height)
-}
-
-/** Decodes every image of an animation. One that fails is left out and answered as a warning. */
-export async function loadImages(engine: Engine, id: number, count: number, base: string | undefined, alive: () => boolean) {
-  const warnings: string[] = []
-  await Promise.all(
-    Array.from({ length: count }, async (_, index) => {
-      const { text, a, b } = engine.text(id, Text.Image, index)
-      if (!text) return
-      try {
-        const image = await decode(text, base, a, b)
-        if (alive()) engine.image(id, index, image)
-      } catch (error) {
-        warnings.push(`Image ${index} was skipped: ${(error as Error).message}`)
-      }
-    }),
-  )
-  return warnings
 }

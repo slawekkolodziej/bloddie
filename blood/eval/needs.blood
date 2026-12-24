@@ -21,7 +21,8 @@ pub fn needs(comp: model.Comp) -> u32 {
         if l.kind is .Text { .. } { m |= dlist.TEXT }
         if l.styles.len > 0 { m |= dlist.FX }
     }
-    for e in comp.effects { if is_visual(comp, e) { m |= dlist.FX } }
+    // Most effects in real files are controls for expressions, which draw nothing.
+    for e in comp.effects { if !(kind_of(comp, e) is .Unknown) { m |= dlist.FX } }
     for a in comp.animators { if is_ever(comp, a.blur) { m |= dlist.FX } }
     m
 }
@@ -35,10 +36,4 @@ priv fn is_ever(comp: model.Comp, p: model.Prop) -> bool {
     let at = p.at.to_u64()
     for i in at..at + p.dims.to_u64() { if comp.nums[i] != 0.0 { return true } }
     false
-}
-
-/// Most effects in real files are controls for expressions, which draw nothing.
-priv fn is_visual(comp: model.Comp, e: model.Effect) -> bool {
-    let name = comp.names[e.match_name.to_u64()]
-    e.enabled && (e.ty >= 20 || (name.starts_with("ADBE ") && !name.ends_with(" Control")))
 }

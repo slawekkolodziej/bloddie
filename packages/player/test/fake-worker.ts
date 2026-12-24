@@ -6,5 +6,5 @@ let engines = 0
 new BroadcastChannel('fake').onmessage = () => new BroadcastChannel('fake-answer').postMessage(engines)
 new Stage(async () => {
   engines++
-  return fakeEngine()
+  return { exports: fakeEngine(), extend: async () => {} }
 })

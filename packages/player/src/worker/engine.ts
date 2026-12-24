@@ -1,11 +1,14 @@
 /** A typed face for the WebAssembly ABI (docs/abi.md). Nothing here knows about canvases or the page. */
 import type { AnimationInfo } from '../types.ts'
+import { once, parts, type Part } from './load.ts'
 
 export interface Exports {
   memory: WebAssembly.Memory
   blood_alloc(len: number, align: number): number
   blood_free(ptr: number, len: number): void
   bl_engine_new(): bigint
+  bl_have(h: bigint, modules: number): number
+  bl_needs(h: bigint, id: number): number
   bl_load(h: bigint, ptr: number, len: number): number
   bl_unload(h: bigint, id: number): number
   bl_info(h: bigint, id: number, out: number, n: number): number
@@ -18,6 +21,15 @@ export interface Exports {
   bl_glyph_want(h: bigint, id: number, index: number, out: number, n: number, nums: number, m: number): number
   bl_glyph(h: bigint, id: number, slot: number, w: number, height: number, ptr: number, len: number, nums: number, m: number): number
   bl_slot(h: bigint, id: number, name: number, nameLen: number, json: number, jsonLen: number): number
+}
+
+export const ZIP = 8
+const NEEDS_ZIP = -6
+
+/** An instance of the core, and the way to add a module to it. */
+export interface Core {
+  exports: Exports
+  extend(part: Part): Promise<void>
 }
 
 export const enum Text {
@@ -64,15 +76,20 @@ export class Engine {
   readonly rect = new Int32Array(4)
   frame = 0
   loops = 0
+  /** Bits of the modules that are there. */
+  modules = 0
   #x: Exports
+  #extend: Core['extend']
+  #coming = new Map<Part, Promise<void>>()
   #h: bigint
   #scratch: number
   #bytes = new Uint8Array()
   #floats = new Float32Array()
   #ints = new Int32Array()
 
-  constructor(exports: Exports) {
+  constructor({ exports, extend }: Core) {
     this.#x = exports
+    this.#extend = extend
     this.#h = exports.bl_engine_new()
     this.#scratch = this.alloc(SCRATCH)
   }
@@ -102,8 +119,45 @@ export class Engine {
     this.#x.blood_free(ptr, size)
   }
 
-  load(data: Uint8Array): number {
-    return check(this.#with(data, (ptr) => this.#x.bl_load(this.#h, ptr, data.length)))
+  async load(data: Uint8Array): Promise<number> {
+    const load = () => this.lend(data, (ptr) => this.#x.bl_load(this.#h, ptr, data.length))
+    let id = load()
+    if (id === NEEDS_ZIP) {
+      if ((await this.extend(ZIP)).length) throw new Error('zip.wasm could not be loaded')
+      id = load()
+    }
+    return check(id)
+  }
+
+  /** The modules it takes to draw an animation in full. Only a slot can change the answer. */
+  needs(id: number): number {
+    return check(this.#x.bl_needs(this.#h, id))
+  }
+
+  /** Adds modules, all at once. Answers the names of those that could not be had; features in them stay out. */
+  async extend(modules: number): Promise<Part[]> {
+    const missing = parts.filter((_, i) => modules & ~this.modules & (1 << i))
+    const failed = await Promise.all(missing.map((part) => this.#add(part).then(() => [], () => [part])))
+    return failed.flat()
+  }
+
+  #add(part: Part): Promise<void> {
+    return once(this.#coming, part, async () => {
+      try {
+        await this.#extend(part)
+        const bit = 1 << parts.indexOf(part)
+        check(this.#x.bl_have(this.#h, bit))
+        this.modules |= bit
+      } catch (error) {
+        console.warn(`bloddie: ${part}.wasm could not be loaded: ${(error as Error).message}`)
+        throw error
+      }
+    })
+  }
+
+  /** Calls exports that only code loaded on demand uses. The last argument is room for a few numbers. */
+  ask(run: (x: Exports, h: bigint, nums: number) => number): number {
+    return run(this.#x, this.#h, this.#scratch)
   }
 
   unload(id: number) {
@@ -112,7 +166,7 @@ export class Engine {
 
   info(id: number): AnimationInfo & { images: number } {
     check(this.#x.bl_info(this.#h, id, this.#scratch, 9))
-    const [width, height, frameRate, firstFrame, lastFrame, images, markers, , warnings] = this.#numbers(9)
+    const [width, height, frameRate, firstFrame, lastFrame, images, markers, , warnings] = this.numbers(9)
     return {
       width: width!,
       height: height!,
@@ -143,40 +197,13 @@ export class Engine {
     }
     const text = new TextDecoder().decode(this.bytes.subarray(ptr, ptr + length))
     if (large) this.free(ptr, room)
-    const [a, b] = this.#numbers(2)
+    const [a, b] = this.numbers(2)
     return { text, a: a!, b: b! }
-  }
-
-  image(id: number, index: number, { width, height, data }: ImageData) {
-    check(this.#with(data, (ptr) => this.#x.bl_image(this.#h, id, index, width, height, ptr, data.length)))
-  }
-
-  fonts(id: number, limit: number) {
-    check(this.#x.bl_info(this.#h, id, this.#scratch, 9))
-    return Array.from({ length: Math.min(limit, this.#numbers(8)[7]!) }, (_, i) => {
-      const { text: family, a: weight } = this.text(id, Text.Font, i)
-      return { family, weight, style: this.text(id, Text.FontStyle, i).text, source: this.text(id, Text.FontSource, i).text }
-    })
   }
 
   /** Whether the last render had to leave text out because nobody has drawn its glyphs yet. */
   lacks(id: number): boolean {
     return this.#x.bl_glyph_want(this.#h, id, 0, 0, 0, 0, 0) >= 0
-  }
-
-  /** The text's length, slot, font, size and line width of a missing glyph; its text goes to `ptr`. */
-  want(id: number, index: number, ptr: number, room: number): number[] | undefined {
-    const length = this.#x.bl_glyph_want(this.#h, id, index, ptr, room, this.#scratch, 4)
-    return length < 0 ? undefined : [length, ...this.#numbers(4)]
-  }
-
-  glyph(id: number, slot: number, w: number, height: number, pixels: Uint8Array | Uint8ClampedArray, ...nums: [advance: number, left: number, top: number]) {
-    check(
-      this.#with(pixels, (ptr) => {
-        this.#floats.set(nums, this.#scratch >> 2)
-        return this.#x.bl_glyph(this.#h, id, slot, w, height, ptr, pixels.length, this.#scratch, 3)
-      }),
-    )
   }
 
   view(id: number, width: number, height: number, fit: number, x: number, y: number) {
@@ -191,7 +218,7 @@ export class Engine {
     const encoder = new TextEncoder()
     const [n, j] = [encoder.encode(name), encoder.encode(json)]
     check(
-      this.#with(n, (np) => this.#with(j, (jp) => this.#x.bl_slot(this.#h, id, np, n.length, jp, j.length))),
+      this.lend(n, (np) => this.lend(j, (jp) => this.#x.bl_slot(this.#h, id, np, n.length, jp, j.length))),
     )
   }
 
@@ -212,13 +239,14 @@ export class Engine {
     return changed > 0
   }
 
-  #numbers(count: number) {
+  /** The first numbers of the last answer. */
+  numbers(count: number) {
     void this.bytes
     return this.#floats.slice(this.#scratch >> 2, (this.#scratch >> 2) + count)
   }
 
   /** Runs `use` with a copy of `data` in wasm memory. A trap leaks the copy; the engine is replaced then. */
-  #with<T>(data: Uint8Array | Uint8ClampedArray, use: (ptr: number) => T): T {
+  lend<T>(data: Uint8Array | Uint8ClampedArray, use: (ptr: number) => T): T {
     const size = data.length || 1
     const ptr = this.alloc(size)
     this.bytes.set(data, ptr)

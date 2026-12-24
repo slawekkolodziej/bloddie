@@ -17,12 +17,21 @@
     },
     "./worker.js": "./dist/worker.js",
     "./fonts.js": "./dist/fonts.js",
-    "./engine.wasm": "./dist/engine.wasm"
+    "./images.js": "./dist/images.js",
+    "./engine.wasm": "./dist/engine.wasm",
+    "./shapes.wasm": "./dist/shapes.wasm",
+    "./fx.wasm": "./dist/fx.wasm",
+    "./text.wasm": "./dist/text.wasm",
+    "./zip.wasm": "./dist/zip.wasm"
   },
   "files": [
     "dist/*.js",
     "dist/*.d.ts",
-    "dist/engine.wasm"
+    "dist/engine.wasm",
+    "dist/shapes.wasm",
+    "dist/fx.wasm",
+    "dist/text.wasm",
+    "dist/zip.wasm"
   ],
   "scripts": {
     "build": "node build.ts",

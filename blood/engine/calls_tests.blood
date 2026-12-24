@@ -169,3 +169,31 @@ test "a slot can be overridden and reset, and unknown ones are bad arguments" {
     assert slot(h, 0, "nope", "{\"k\":0}") == BAD_ARGUMENT
     assert slot(h, 0, "fade", "{") < 0
 }
+
+test "a packed file asks for the module that unpacks before anything else" {
+    let zip: [u8; 32] = [0; 32]
+    zip[0] = 'P'
+    zip[1] = 'K'
+    let h = engine_new()
+    assert load(h, zip) == NEEDS_ZIP
+    assert load(h, TINY) == 0
+    assert have(h, dlist.ZIP) == 0
+    assert load(h, zip) == NOT_LOTTIE
+}
+
+test "an animation says what it needs, and draws without it" {
+    let h = engine_new()
+    let id = load(h, TINY.replace("\"ty\":1,", "\"ty\":1,\"bm\":12,")).to_u32()
+    assert needs(h, id) == dlist.FX.to_i32()
+    let px = Vec.filled<u8>(100 * 100 * 4, 0)
+    let r: [i32; 4] = [0; 4]
+    assert view_size(h, id, 100, 100, 0, 0.5, 0.5) == 0
+    assert render(h, id, 1, mut px, mut r) == 1
+    assert px[(20 * 100 + 20) * 4 + 3] == 255
+    assert needs(h, loaded(h)) == 0
+}
+
+test "modules are asked for by valid engines and animations only" {
+    assert have(12345, dlist.FX) == BAD_ID
+    assert needs(ready(), 7) == BAD_ID
+}

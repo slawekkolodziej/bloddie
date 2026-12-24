@@ -22,7 +22,7 @@ type Adapter = (subject: Subject) => Promise<Drawing>
 
 export const players: Record<string, Adapter> = {
   async bloddie({ url, w, h, first, stage }) {
-    const engine = new Engine(await WebAssembly.compileStreaming(fetch("/player/engine.wasm")))
+    const engine = new Engine(await WebAssembly.compileStreaming(fetch("/player/engine.whole.wasm")))
     const animation = engine.load(await bytes(url))
     animation.resize({ w, h })
     const context = canvas(stage, w, h).getContext("2d")!
