@@ -117,7 +117,7 @@ priv fn bulge(mut c: Chain, a: Args, mut out: dlist.List) {
     let k = geom.min(height.abs() * 0.25, 1.0)
     if k < 1e-4 || !(radius.x > 0.0 && radius.y > 0.0) { return }
     let inner = 2.0 * k.sqrt() / (1.0 + k)
-    let rest = [center.x, center.y, radius.x, radius.y, inner, 1.0 / geom.min(inner, 1.0).asin(), k * k * k * 1.3, if height > 0.0 { 1.0f32 } else { -1.0 }]
+    let rest = [center.x, center.y, radius.x, radius.y, inner, 1.0 / geom.arc_sine(geom.min(inner, 1.0)), k * k * k * 1.3, if height > 0.0 { 1.0f32 } else { -1.0 }]
     let to = c.settle(mut out).union(placed_rect(a.m, center.x - radius.x, center.y - radius.y, 2.0 * radius.x, 2.0 * radius.y))
     warp(mut c, .Bulge, a.m, 1.0, rest, to, mut out)
 }

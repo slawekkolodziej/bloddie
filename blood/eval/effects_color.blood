@@ -38,35 +38,41 @@ priv fn tritone(mut c: Chain, a: Args, mut out: dlist.List) {
     c.map(.Tritone, [from.r, from.g, from.b, by.r, by.g, by.b, to.r, to.g, to.b, amount], mut out)
 }
 
-/// Bends tables `from` up to `to` (red, green, blue, alpha) by the five parameters at `i`: black and white
-/// going in, gamma, black and white coming out. `clips` is where the two clipping switches are.
+/// What a table does to its values.
+@derive(Copy)
+priv struct Curve { black: f32, white: f32, gamma: f32, low: f32, high: f32, first: f32, last: f32 }
+
+/// Reads the five parameters at `i`: black and white going in, gamma, black and white coming out. `clips`
+/// is where the two clipping switches are.
 @overflow(wrap)
-priv fn bend(mut c: Chain, a: Args, i: u64, clips: u64, from: u64, to: u64, mut out: dlist.List) {
-    let (black, white, gamma) = (a.num(i), a.or(i + 1, 1.0), a.or(i + 2, 1.0))
+priv fn curve_at(a: Args, i: u64, clips: u64) -> Curve {
     let (low, high) = (a.num(i + 3), a.or(i + 4, 1.0))
-    if black == 0.0 && white == 1.0 && gamma == 1.0 && low == 0.0 && high == 1.0 { return }
-    let span = white - black
-    if span.abs() < 1e-4 { span = if span < 0.0 { -1e-4 } else { 1e-4 } }
-    let power = 1.0 / geom.max(gamma, 0.001)
     // 2 is off; 3 is off for 32-bit color only. A curve that goes down clips the other way round.
-    let down = low > high
-    let first = if a.num(clips) != 2.0 { unit(low) } else if down { 1.0 } else { 0.0 }
-    let last = if a.num(clips + 1) != 2.0 { unit(high) } else if down { 0.0 } else { 1.0 }
-    let at = c.tables(mut out)
-    for k in at + from * 256..at + to * 256 {
-        let x = geom.max((out.nums[k] - black) / span, 0.0)
-        out.nums[k] = geom.clamp(low + (high - low) * power_of(x, power), geom.min(first, last), geom.max(first, last))
-    }
+    let first = if a.num(clips) != 2.0 { unit(low) } else if low > high { 1.0 } else { 0.0 }
+    let last = if a.num(clips + 1) != 2.0 { unit(high) } else if low > high { 0.0 } else { 1.0 }
+    Curve { black: a.num(i), white: a.or(i + 1, 1.0), gamma: a.or(i + 2, 1.0), low, high, first, last }
 }
 
-/// `x` to the `n`, for `x` from 0.
-priv fn power_of(x: f32, n: f32) -> f32 { if x <= 0.0 { 0.0 } else { std.f32.exp2(std.f32.log2(x) * n) } }
+/// Bends tables `from` up to `to` (red, green, blue, alpha).
+@overflow(wrap)
+priv fn bend(mut c: Chain, k: Curve, from: u64, to: u64, mut out: dlist.List) {
+    if k.black == 0.0 && k.white == 1.0 && k.gamma == 1.0 && k.low == 0.0 && k.high == 1.0 { return }
+    let span = k.white - k.black
+    if span.abs() < 1e-4 { span = if span < 0.0 { -1e-4 } else { 1e-4 } }
+    let power = 1.0 / geom.max(k.gamma, 0.001)
+    let at = c.tables(mut out)
+    let v = out.nums.slice_mut(at + from * 256, at + to * 256)
+    for i in 0..v.len {
+        let y = k.low + (k.high - k.low) * geom.power((v[i] - k.black) / span, power)
+        v[i] = geom.clamp(y, geom.min(k.first, k.last), geom.max(k.first, k.last))
+    }
+}
 
 /// Each channel's own curve, then the shared one.
 @overflow(wrap)
 priv fn levels(mut c: Chain, a: Args, mut out: dlist.List) {
-    for i in 0u64..4 { bend(mut c, a, 10 + i * 7, 37, i, i + 1, mut out) }
-    bend(mut c, a, 3, 37, 0, 3, mut out)
+    for i in 0u64..4 { bend(mut c, curve_at(a, 10 + i * 7, 37), i, i + 1, mut out) }
+    bend(mut c, curve_at(a, 3, 37), 0, 3, mut out)
 }
 
 @overflow(wrap)
@@ -74,7 +80,7 @@ priv fn easy_levels(mut c: Chain, a: Args, mut out: dlist.List) {
     let channel = a.or(0, 1.0)
     if !(channel >= 1.0 && channel < 6.0) { return }
     let i = channel.to_u64()
-    bend(mut c, a, 2, 7, if i == 1 { 0 } else { i - 2 }, if i == 1 { 3 } else { i - 1 }, mut out)
+    bend(mut c, curve_at(a, 2, 7), if i == 1 { 0 } else { i - 2 }, if i == 1 { 3 } else { i - 1 }, mut out)
 }
 
 @overflow(wrap)
@@ -90,9 +96,10 @@ priv fn brightness(mut c: Chain, a: Args, mut out: dlist.List) {
     let power = std.f32.exp2(geom.clamp(bright, -150.0, 150.0) / 150.0 * 1.8)
     let bend = geom.clamp(contrast, -50.0, 100.0) * 0.01 * std.f32.PI
     let at = c.tables(mut out)
-    for i in at..at + 768 {
-        let x = 1.0 - power_of(1.0 - out.nums[i], power)
-        out.nums[i] = unit(((-2.0 / 3.0 * bend * x + bend) * x + 1.0 - bend / 3.0) * x)
+    let v = out.nums.slice_mut(at, at + 768)
+    for i in 0..v.len {
+        let x = 1.0 - geom.power(1.0 - v[i], power)
+        v[i] = unit(((-2.0 / 3.0 * bend * x + bend) * x + 1.0 - bend / 3.0) * x)
     }
 }
 
@@ -166,19 +173,19 @@ priv fn gray(mut c: Chain, a: Args, mut out: dlist.List) {
     let own = t.r * LUMA[0] + t.g * LUMA[1] + t.b * LUMA[2]
     let (most, least) = (geom.max(geom.max(t.r, t.g), t.b) - own, own - geom.min(geom.min(t.r, t.g), t.b))
     let at = c.tables(mut out)
-    for i in 0u64..768 {
+    let v = out.nums.slice_mut(at, at + 768)
+    for i in 0..v.len {
         // As far from the gray as the tint is from its own, unless that leaves 0..1.
         let l = (i % 256).to_f32() / 255.0
         let k = geom.min(1.0, geom.min((1.0 - l) / geom.max(most, 1e-6), l / geom.max(least, 1e-6)))
-        out.nums[at + i] = l + (tint[i / 256] - own) * k
+        v[i] = l + (tint[i / 256] - own) * k
     }
 }
 
-@overflow(wrap)
 priv fn threshold(mut c: Chain, level: f32, mut out: dlist.List) {
     c.recolor(two_tone(rgb(0), rgb(0xFFFFFF)), 1.0, mut out)
-    let at = c.tables(mut out)
-    for i in at..at + 768 { out.nums[i] = if out.nums[i] >= level { 1.0 } else { 0.0 } }
+    // A curve too steep to have a middle.
+    bend(mut c, Curve { black: level - 1e-3, white: level, gamma: 1.0, low: 0.0, high: 1.0, first: 0.0, last: 1.0 }, 0, 3, mut out)
 }
 
 /// Sources by menu position: alpha, red, green, blue, luminance, then hue, lightness and

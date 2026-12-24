@@ -38,7 +38,7 @@ priv fn add_style(mut ev: Evaluator, mut c: Chain, comp: model.Comp, s: model.St
     let by = geom.vec2(-light.y, light.x).scale(a.num(DISTANCE))
     // How much spread or choke steepens a soft edge: Skottie's match.
     let choke = a.share(CHOKE, 0.0)
-    let gain = if choke > 0.0 && size > 0.0 { 1.0 / geom.max(1.0 - power_of(choke, 0.2), 1e-5) } else { 1.0 }
+    let gain = if choke > 0.0 && size > 0.0 { 1.0 / geom.max(1.0 - geom.power(choke, 0.2), 1e-5) } else { 1.0 }
     let kind: dlist.Shadow = match s.ty {
         DROP_SHADOW => .Under
         OUTER_GLOW => { by = geom.ORIGIN; .Under }
@@ -78,10 +78,12 @@ priv fn gradient_overlay(mut ev: Evaluator, mut c: Chain, comp: model.Comp, s: m
     let stops = add_stops(ev.ramp, colors, mut out.stops)
     if stops.len == 0 { return }
     if a.on(REVERSE) {
-        let first = stops.at.to_u64()
-        let last = first + stops.len.to_u64()
-        for i in first..last { out.stops[i].at = 1.0 - out.stops[i].at }
-        for i in 0..(last - first) / 2 { out.stops.swap(first + i, last - 1 - i) }
+        // The same ones again, from the last.
+        for i in 0..stops.len {
+            let s = out.stops[(stops.at + stops.len - 1 - i).to_u64()]
+            out.stops.push(dlist.Stop { at: 1.0 - s.at, color: s.color })
+        }
+        stops.at += stops.len
     }
     let frame = frame_of(comp, l, own)
     if frame.is_empty() { frame = r }

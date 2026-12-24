@@ -141,17 +141,15 @@ pub fn Chain.recolor(mut c: Chain, by: [f32; 20], k: f32, mut out: dlist.List) {
     let n = out.fx.len()
     if n == c.fx && c.repaint(m, mut out) { return }
     if n > c.fx && out.fx[n - 1] is .Recolor { kind: .Matrix, m: span } {
-        let at = span.at.to_u64()
         let before = [0.0f32; 20]
-        for i in 0u64..20 { before[i] = out.nums[at + i] }
+        let now = out.nums.slice_mut(span.at.to_u64(), span.at.to_u64() + 20)
+        for i in 0u64..20 { before[i] = now[i] }
         // Otherwise the first one clamps, which a single matrix would not.
         if stays_in_range(before) {
-            for row in 0u64..4 {
-                for col in 0u64..5 {
-                    let sum = if col == 4 { m[row * 5 + 4] } else { 0.0 }
-                    for i in 0u64..4 { sum += m[row * 5 + i] * before[i * 5 + col] }
-                    out.nums[at + row * 5 + col] = sum
-                }
+            for i in 0u64..20 {
+                let row = m[i / 5 * 5..i / 5 * 5 + 5]
+                now[i] = if i % 5 == 4 { row[4] } else { 0.0 }
+                for j in 0u64..4 { now[i] += row[j] * before[j * 5 + i % 5] }
             }
             return
         }

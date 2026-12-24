@@ -140,7 +140,7 @@ priv fn bulged(v: [f32], p: geom.Vec2) -> geom.Vec2 {
     let square = x * x + y * y
     if !(square > 0.0 && square < 1.0) { return p }
     let len = square.sqrt()
-    let k = 1.0 + ((len * v[4]).asin() * v[5] / len + square.pow(v[6]) - 2.0) * v[7]
+    let k = 1.0 + (geom.arc_sine(len * v[4]) * v[5] / len + geom.power(square, v[6]) - 2.0) * v[7]
     geom.vec2(v[0] + x * k * v[2], v[1] + y * k * v[3])
 }
 
