@@ -16,12 +16,12 @@ priv fn effect_list(mut l: Loader, v: Val) -> model.Span {
             name: name(mut l, o, K_NM)
             match_name: name(mut l, o, K_MN)
             enabled: !en.exists() || l.j.flag(en)
-            params: model.Span { at: params_at.to_u32(), len: (l.c.params.len() - params_at).to_u32() }
+            params: span(params_at, l.c.params.len())
         }
         l.c.effects.push(effect)
         l.j.close(o)
     }
-    model.Span { at: at.to_u32(), len: (l.c.effects.len() - at).to_u32() }
+    span(at, l.c.effects.len())
 }
 
 /// Parameter groups are flattened into the list, in file order.
@@ -74,11 +74,11 @@ priv fn style_list(mut l: Loader, v: Val) -> model.Span {
             let param = style_param(mut l, f)
             l.c.params.push(param)
         }
-        let params = model.Span { at: params_at.to_u32(), len: (l.c.params.len() - params_at).to_u32() }
+        let params = span(params_at, l.c.params.len())
         l.c.styles.push(model.Style { ty: int(l, o, K_TY, 0), params })
         l.j.close(o)
     }
-    model.Span { at: at.to_u32(), len: (l.c.styles.len() - at).to_u32() }
+    span(at, l.c.styles.len())
 }
 
 /// A gradient (`{"p": stops, "k": ramp}`) keeps its number of color stops as `kind`.

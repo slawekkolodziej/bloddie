@@ -19,19 +19,12 @@ priv fn shape_list(mut l: Loader, v: Val) -> model.Span {
     let at = l.c.shapes.len()
     for i in base..l.shapes.len() { l.c.shapes.push(l.shapes[i]) }
     l.shapes.truncate(base)
-    model.Span { at: at.to_u32(), len: (l.c.shapes.len() - at).to_u32() }
-}
-
-/// The packed `ty` of a shape, or 0.
-priv fn shape_type(l: Loader, o: Obj) -> u64 {
-    let v = get(l, o, K_TY)
-    if !l.j.is_text(v) { return 0 }
-    key(l.j.text(v))
+    span(at, l.c.shapes.len())
 }
 
 /// Recurses into groups; the JSON depth limit bounds that.
 priv fn shape_kind(mut l: Loader, o: Obj) -> Option<model.ShapeKind> {
-    let ty = shape_type(l, o)
+    let ty = l.j.word(get(l, o, K_TY))
     let reversed = num(l, o, 'd', 1.0) == 3.0
     if ty == TY_GROUP {
         let it = get(l, o, K_IT)
@@ -107,7 +100,7 @@ priv fn group_transform(mut l: Loader, items: Val) -> u32 {
         let v = l.j.next(mut it)
         if !v.exists() { return found }
         let o = l.j.open(v)
-        if shape_type(l, o) == TY_TRANSFORM { found = transform(mut l, o) }
+        if l.j.word(get(l, o, K_TY)) == TY_TRANSFORM { found = transform(mut l, o) }
         l.j.close(o)
     }
 }
@@ -150,7 +143,7 @@ priv fn shape_color(mut l: Loader, o: Obj) -> model.Prop {
 
 priv fn prop_of(mut l: Loader, xs: [f32]) -> model.Prop {
     let at = l.c.nums.len().to_u32()
-    for x in xs { l.c.nums.push(x) }
+    for x in xs { push_num(mut l, x) }
     model.Prop { at, ..constant(xs.len().to_u32()) }
 }
 
@@ -184,8 +177,14 @@ priv fn gradient(mut l: Loader, o: Obj) -> model.Gradient {
     let highlight_angle = field(mut l, o, 'a', SCALAR)
     let g = l.j.open(get(l, o, 'g'))
     let ramp = field(mut l, g, 'k', RAMP)
-    let color_stops = fit_ramp(mut ramp, int(l, g, 'p', std.u32.MAX))
+    let stops = int(l, g, 'p', std.u32.MAX)
     l.j.close(g)
+    if ramp.slot.to_u64() < l.slots.len() {
+        let given = l.j.open(l.slots[ramp.slot])
+        stops = int(l, given, 'p', stops)
+        l.j.close(given)
+    }
+    let color_stops = fit_ramp(mut ramp, stops)
     model.Gradient { radial: int(l, o, 't', 1) == 2, start, end, highlight, highlight_angle, ramp, color_stops }
 }
 
@@ -209,13 +208,13 @@ priv fn stroke(mut l: Loader, o: Obj) -> u32 {
         if !l.j.is_object(v) { continue }
         let d = l.j.open(v)
         let p = field(mut l, d, 'v', SCALAR)
-        if !p.is_absent() { if text(l, d, 'n') == "o" { offset = p } else { l.c.dashes.push(p) } }
+        if !p.is_absent() { if l.j.word(get(l, d, 'n')) == 'o' { offset = p } else { l.c.dashes.push(p) } }
         l.j.close(d)
     }
     // An odd pattern repeats with dashes and gaps swapped, as in SVG.
     let n = l.c.dashes.len() - base
     if n % 2 == 1 { for i in 0..n { l.c.dashes.push(l.c.dashes[base + i]) } }
-    let dashes = model.Span { at: base.to_u32(), len: (l.c.dashes.len() - base).to_u32() }
+    let dashes = span(base, l.c.dashes.len())
     let c = int(l, o, K_LC, 2)
     let cap: model.Cap = if c == 1 { .Butt } else if c == 3 { .Square } else { .Round }
     l.c.strokes.push(model.Stroke { width, cap, join: join(l, o), miter, dashes, dash_offset: offset })

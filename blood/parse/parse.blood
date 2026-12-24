@@ -39,12 +39,19 @@ pub fn load_animation(data: [u8], id: str) -> Loaded fails { Error } {
 priv const MAX_FRAME: f32 = 1e6
 
 priv fn load_json(src: [u8]) -> Loaded fails { Error } {
+    let l = map_json(src, [])?
+    let slots = new_slots(src, l)
+    let Loader { c, warnings, .. } = move l
+    Loaded { comp: move c, warnings: move warnings, assets: [], animations: [], active: 0, slots: move slots }
+}
+
+/// Reads a whole file. `ids` names the slots that `K_GIVEN` overrides, in order.
+priv fn map_json(src: [u8], ids: [str]) -> Loader fails { Error } {
     let l = new_loader(src, index_json(src)?, model.Comp.new())
     let root = l.j.open(l.j.root())
     if !l.j.is_array(get(l, root, K_LAYERS)) { fail .NotLottie }
-    l.table = Vec.filled<u32>(256, 0)
     l.c.transforms.push(blank_transform())
-    l.version = parse_version(text(l, root, 'v'))
+    l.version = parse_version(l.j.raw(get(l, root, 'v')))
 
     l.c.width = num(l, root, 'w', 0.0)
     l.c.height = num(l, root, 'h', 0.0)
@@ -56,6 +63,7 @@ priv fn load_json(src: [u8]) -> Loaded fails { Error } {
     let range = Range { from: l.c.in_point, to: l.c.out_point }
 
     slot_table(mut l, get(l, root, K_SLOTS))
+    override_slots(mut l, get(l, root, K_GIVEN), ids)
     font_list(mut l, get(l, root, K_FONTS))
     l.c.comps.push(model.CompRef { layers: model.Span { at: 0, len: 0 } })
     asset_list(mut l, get(l, root, K_ASSETS), range)
@@ -63,10 +71,7 @@ priv fn load_json(src: [u8]) -> Loaded fails { Error } {
     glyph_list(mut l, get(l, root, K_CHARS))
     marker_list(mut l, get(l, root, K_MARKERS))
     check_graph(mut l)
-
-    let Loader { c, warnings, .. } = move l
-    let slots = new_slots(mut c)
-    Loaded { comp: move c, warnings: move warnings, assets: [], animations: [], active: 0, slots: move slots }
+    l
 }
 
 priv fn blank_transform() -> model.Transform {
@@ -82,8 +87,7 @@ priv fn version(major: u32, minor: u32, patch: u32) -> u32 { major << 20 | minor
 
 /// Files without a version are taken as current.
 @overflow(wrap)
-priv fn parse_version(s: str) -> u32 {
-    let b: [u8] = s
+priv fn parse_version(b: [u8]) -> u32 {
     let part: [u32; 3] = [0; 3]
     let i: u64 = 0
     for c in b {
@@ -91,21 +95,6 @@ priv fn parse_version(s: str) -> u32 {
         if d <= 9 { part[i] = std.num.min<u32>(part[i] * 10 + d.to_u32(), 1023) } else if c == '.' && i < 2 { i += 1 } else { break }
     }
     if i == 0 { std.u32.MAX } else { version(part[0], part[1], part[2]) }
-}
-
-/// Slot ids are the first names, so `slots` stays indexed by name.
-priv fn slot_table(mut l: Loader, v: Val) {
-    let o = l.j.open(v)
-    for i in o.from..o.to {
-        let f = l.j.field(i)
-        let id = l.j.key_text(f)
-        let at = intern(mut l, move id)
-        let entry = l.j.open(f.val)
-        while l.slots.len() <= at.to_u64() { l.slots.push(MISSING) }
-        l.slots[at] = get(l, entry, 'p')
-        l.j.close(entry)
-    }
-    l.j.close(o)
 }
 
 priv fn marker_list(mut l: Loader, v: Val) {
