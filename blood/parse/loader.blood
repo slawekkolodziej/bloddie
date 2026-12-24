@@ -1,0 +1,123 @@
+/// State shared by every part of the mapping from JSON to `model.Comp`.
+namespace parse
+
+priv const MAX_WARNINGS: u64 = 32
+/// Collisions an intern lookup tolerates before it gives up and stores the string again, so
+/// crafted names cost time linear in their number.
+priv const MAX_PROBES: u64 = 64
+/// Slot values are parsed once per use; this bounds the bytes all uses add up to.
+priv const MAX_SLOT_BYTES: u64 = 64 << 20
+
+/// Where a definition with an id lives, by index in `Comp.names`.
+@derive(Copy)
+priv enum Def {
+    None
+    Comp { index: u32 }
+    Image { index: u32 }
+}
+
+/// One entry of a keyframe array, not yet resolved against its neighbours.
+@derive(Copy)
+priv struct RawKey { t: f32, hold: bool, s: Val, e: Val, i: Val, o: Val, to: Val, ti: Val }
+
+priv struct Loader {
+    j: Json
+    c: model.Comp
+    warnings: Vec<str>
+    /// Open addressing over `c.names`: index + 1, 0 is free. Empty turns interning off.
+    table: Vec<u32>
+    /// Slot values and assets, by name index.
+    slots: Vec<Val>
+    slot_bytes: u64
+    defs: Vec<Def>
+    raw: Vec<RawKey>
+    shapes: Vec<model.Shape>
+    /// Bodymovin version, packed; see `parse_version`.
+    version: u32
+    /// Position in `c.params` of effect parameters that name a layer by `ind`.
+    layer_params: Vec<u32>
+}
+
+/// `marks` is the index of `src`.
+priv fn new_loader(src: [u8], move marks: Vec<Mark>, move c: model.Comp) -> Loader {
+    Loader {
+        j: Json.indexed(src, move marks), c, warnings: [], table: [], slots: [], slot_bytes: 0, defs: [], raw: [], shapes: []
+        version: std.u32.MAX, layer_params: []
+    }
+}
+
+priv fn warn(mut l: Loader, text: str) {
+    if l.warnings.len() >= MAX_WARNINGS || l.warnings.contains(text) { return }
+    l.warnings.push(text.clone())
+}
+
+@inline priv fn get(l: Loader, o: Obj, k: u64) -> Val { l.j.get(o, k) }
+@inline priv fn num(l: Loader, o: Obj, k: u64, default: f32) -> f32 { l.j.num(l.j.get(o, k), default) }
+@inline priv fn int(l: Loader, o: Obj, k: u64, default: u32) -> u32 { l.j.int(l.j.get(o, k), default) }
+@inline priv fn flag(l: Loader, o: Obj, k: u64) -> bool { l.j.flag(l.j.get(o, k)) }
+priv fn text(l: Loader, o: Obj, k: u64) -> str { l.j.text(l.j.get(o, k)) }
+
+/// The index of a string field in `Comp.names`; 0, the empty string, when it is missing.
+priv fn name(mut l: Loader, o: Obj, k: u64) -> u32 {
+    let s = text(l, o, k)
+    intern(mut l, move s)
+}
+
+/// The index of an id, which some exporters write as a number.
+priv fn id_name(mut l: Loader, v: Val) -> u32 {
+    if l.j.is_text(v) || !v.exists() {
+        let s = l.j.text(v)
+        return intern(mut l, move s)
+    }
+    let s = ""
+    s.push_u64(l.j.int(v, 0).to_u64())
+    intern(mut l, move s)
+}
+
+/// FNV-1a.
+@overflow(wrap)
+priv fn hash(s: str) -> u64 {
+    let h: u32 = 0x811C_9DC5
+    let b: [u8] = s
+    for c in b { h = (h ^ c.to_u32()) * 0x0100_0193 }
+    (h ^ h >> 15).to_u64()
+}
+
+@overflow(wrap)
+priv fn intern(mut l: Loader, move s: str) -> u32 {
+    if s.is_empty() { return 0 }
+    let slot: u64 = 0
+    let size = l.table.len()
+    if size > 0 {
+        slot = hash(s) & size - 1
+        let probes: u64 = 0
+        while probes < MAX_PROBES && l.table[slot] != 0 {
+            let at = l.table[slot] - 1
+            if l.c.names[at] == s { return at }
+            slot = slot + 1 & size - 1
+            probes += 1
+        }
+        if probes == MAX_PROBES { size = 0 }
+    }
+    let at = l.c.names.len().to_u32()
+    l.c.names.push(move s)
+    if size > 0 {
+        l.table[slot] = at + 1
+        if l.c.names.len() * 2 > size { rehash(mut l, size * 2) }
+    }
+    at
+}
+
+@overflow(wrap)
+priv fn rehash(mut l: Loader, size: u64) {
+    l.table = Vec.filled<u32>(size, 0)
+    for i in 1..l.c.names.len() {
+        let slot = hash(l.c.names[i]) & size - 1
+        let probes: u64 = 0
+        while probes < MAX_PROBES && l.table[slot] != 0 {
+            slot = slot + 1 & size - 1
+            probes += 1
+        }
+        if probes < MAX_PROBES { l.table[slot] = i.to_u32() + 1 }
+    }
+}

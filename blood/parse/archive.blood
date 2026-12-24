@@ -1,0 +1,124 @@
+/// Finding the animation, and the images and fonts it uses, inside an archive.
+namespace parse
+
+@derive(Copy, Eq, Show)
+pub enum AssetKind { Image, Font }
+
+/// A file from the archive that the composition refers to. `index` is in `Comp.images` or `Comp.fonts`.
+pub struct Asset { pub kind: AssetKind, pub index: u32, pub path: str, pub data: Vec<u8> }
+
+/// The animations of an archive: ids, and the entry each one lives in.
+priv struct Contents { ids: Vec<str>, files: Vec<Entry>, initial: str }
+
+/// `id` picks an animation; "" or an unknown one gives the archive's initial or first animation.
+priv fn load_archive(src: [u8], id: str) -> Loaded fails { Error } {
+    let entries = list_entries(src)?
+    let found = contents(src, entries)
+    if found.files.len() == 0 { fail .NotLottie }
+    let active: u64 = 0
+    for i in 0..found.ids.len() { if found.ids[i] == found.initial { active = i } }
+    for i in 0..found.ids.len() { if found.ids[i] == id { active = i } }
+    let json = unpack(src, found.files[active], MAX_JSON)?
+    let r = load_json(json)?
+    r.assets = assets(src, entries, r.comp)
+    let Contents { ids, .. } = move found
+    r.animations = move ids
+    r.active = active.to_u32()
+    r
+}
+
+priv fn contents(src: [u8], entries: Vec<Entry>) -> Contents {
+    let out = Contents { ids: [], files: [], initial: "" }
+    for e in entries {
+        if path_of(src, e) == b"manifest.json" {
+            try {
+                let json = unpack(src, e, MAX_JSON)?
+                read_manifest(src, entries, json, mut out)?
+            } catch { _ => () }
+        }
+    }
+    if out.files.len() > 0 { return out }
+    for e in entries {
+        let path = path_of(src, e)
+        if !ends(path, ".json") || path == b"manifest.json" { continue }
+        let file = base_name(path)
+        out.ids.push(std.text.from_utf8_lossy(file[0..file.len() - 5]))
+        out.files.push(e)
+    }
+    out
+}
+
+/// The listed animations that exist, in the manifest's order. Version 1 names the first one to play
+/// `activeAnimationId`, version 2 `initial.animation`.
+priv fn read_manifest(src: [u8], entries: Vec<Entry>, json: [u8], mut out: Contents) fails { Error } {
+    let j = Json.new(json)?
+    let root = j.open(j.root())
+    let initial = j.open(j.get(root, key("initial")))
+    let first = j.get(initial, key("animation"))
+    out.initial = j.text(if first.exists() { first } else { j.get(root, key("activeAnimationId")) })
+    let it = j.items(j.get(root, key("animations")))
+    while out.files.len() < entries.len() {
+        let v = j.next(mut it)
+        if !v.exists() { return }
+        let o = j.open(v)
+        let id = j.text(j.get(o, K_ID))
+        j.close(o)
+        let file = "$id.json"
+        let name: [u8] = file
+        for e in entries {
+            let path = path_of(src, e)
+            if (starts(path, "a/") || starts(path, "animations/")) && base_name(path) == name {
+                out.ids.push(move id)
+                out.files.push(e)
+                break
+            }
+        }
+    }
+}
+
+@overflow(wrap)
+priv fn base_name(path: [u8]) -> [u8] {
+    let i = path.len()
+    while i > 0 && path[i - 1] != '/' { i -= 1 }
+    path[i..]
+}
+
+/// Unpacks what the composition uses. Files that are missing or damaged are left out, and the host
+/// falls back to the source path.
+priv fn assets(src: [u8], entries: Vec<Entry>, comp: model.Comp) -> Vec<Asset> {
+    let out: Vec<Asset> = []
+    let room = MAX_ASSET_BYTES
+    for i in 0..comp.images.len() {
+        if i >= MAX_ENTRIES.to_u64() { break }
+        let file = comp.names[comp.images[i].src].clone()
+        if file.starts_with("data:") { continue }
+        add_asset(src, entries, .Image, i.to_u32(), file, "", mut room, mut out)
+    }
+    for i in 0..comp.fonts.len() {
+        let f = comp.fonts[i]
+        add_asset(src, entries, .Font, i.to_u32(), comp.names[f.src], comp.names[f.family], mut room, mut out)
+    }
+    out
+}
+
+/// Matches on the file name alone: folders differ between versions and exporters. A font also goes
+/// by its family name.
+priv fn add_asset(
+    src: [u8], entries: Vec<Entry>, kind: AssetKind, index: u32, file: str, family: str, mut room: u64, mut out: Vec<Asset>
+) {
+    let want = base_name(file)
+    let font: [u8] = family
+    for e in entries {
+        let path = path_of(src, e)
+        let have = base_name(path)
+        let named = want.len() > 0 && have == want
+        let by_family = !family.is_empty() && (ends(have, ".ttf") || ends(have, ".otf")) && have[0..have.len() - 4] == font
+        if !named && !by_family { continue }
+        let data = (try unpack(src, e, room)).ok()
+        if move data is .Some(bytes) {
+            room -= bytes.len()
+            out.push(Asset { kind, index, path: std.text.from_utf8_lossy(path), data: move bytes })
+        }
+        return
+    }
+}
