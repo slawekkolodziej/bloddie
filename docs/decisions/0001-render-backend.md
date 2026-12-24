@@ -1,6 +1,7 @@
 # 0001: Render with our own software rasterizer
 
-Accepted 2026-12-24. The user's choice, made before the comparison was measured.
+Accepted 2026-12-24. The user's choice, made before the comparison was measured; confirmed by the
+measurements below.
 
 ## Decision
 
@@ -29,8 +30,20 @@ JS call or more per op, and output that differs between browsers. By design revi
 
 ## What we know, and how
 
-There are **no timings, memory figures or size measurements** for A, B or W. The spike was stopped before
-any benchmark ran, so this document does not claim that A is faster or smaller than the others.
+The spike behind this decision was stopped before it measured anything. Two independent prototypes did so
+later: whole-browser CPU per frame, idle subtracted, website files at 1000 px, Chromium 161 with a real AMD
+GPU under Vulkan, players taking turns. Every alternative cost more.
+
+| Compared with raster and `putImageData` | Result |
+|---|---|
+| Display list replayed on a 2D context in the worker, 8 files | slower on all 8: 9.98 ms against 5.73 (geometric mean), though script time all but vanished |
+| Our pixels as a WebGL2 texture, 5 and 6 files | slower on all 5, and on 5 of 6 in the other prototype |
+| Our pixels as a WebGPU texture, 5 files | slower on all 5 |
+| A page of 2x2 or 4x4 smaller canvases | mostly slower |
+
+About 80% of the browser's CPU at 1000 px is upload and compositing, not `raster`. Fewer changed pixels and
+fewer frames help there; another way to present the same pixels did not. Not measured: phones, Safari, and
+a GPU backend that rasterizes in shaders.
 
 | Fact | Source |
 |---|---|
@@ -52,7 +65,8 @@ any benchmark ran, so this document does not claim that A is faster or smaller t
 
 - Large canvases miss the frame budget on real low-end devices, with damage tracking and the pixel
   budget in place.
-- Uploading with `putImageData`, rather than rasterizing, turns out to dominate the frame.
+- Another way to present pixels beats `putImageData` in a browser that matters. It does dominate the frame on
+  large canvases, but textures were slower still (see above).
 - `raster` pushes the wasm past its size budget.
 
 Start then by measuring worker, GPU-process and total browser CPU, since a GPU backend moves work out of

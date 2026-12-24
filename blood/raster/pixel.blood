@@ -313,6 +313,10 @@ priv fn unpremultiply_row(mut px: [u8]) {
                 answer = unpremultiply_8(v)
             }
             std.simd.u32x8.store(answer, mut px, i)
+        } else {
+            i += 32
+            while i + 128 <= px.len && straight_run(px, i) { i += 128 }
+            continue
         }
         i += 32
     }
@@ -321,6 +325,19 @@ priv fn unpremultiply_row(mut px: [u8]) {
         unpremultiply_row(mut d)
         put_last(mut px, i, d)
     }
+}
+
+/// Subtracting one puts zero above every opaque pixel. Thus a single minimum
+/// tests a whole run for any pixel that may need division.
+@inline(always) @overflow(wrap)
+priv fn straight_run(px: [u8], i: u64) -> bool {
+    let one = std.simd.u32x4.splat(1u32)
+    let a = std.simd.u32x4.min(std.simd.u32x4.load(px, i) - one, std.simd.u32x4.load(px, i + 16) - one)
+    let b = std.simd.u32x4.min(std.simd.u32x4.load(px, i + 32) - one, std.simd.u32x4.load(px, i + 48) - one)
+    let c = std.simd.u32x4.min(std.simd.u32x4.load(px, i + 64) - one, std.simd.u32x4.load(px, i + 80) - one)
+    let d = std.simd.u32x4.min(std.simd.u32x4.load(px, i + 96) - one, std.simd.u32x4.load(px, i + 112) - one)
+    let least = std.simd.u32x4.min(std.simd.u32x4.min(a, b), std.simd.u32x4.min(c, d))
+    (least >= std.simd.u32x4.splat(0xFEFF_FFFFu32)).all()
 }
 
 @inline(always)

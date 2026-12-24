@@ -2,6 +2,7 @@
  * What an animation costs on a slow connection and a slow device, from a cold cache:
  *
  *     node test/load-cost.ts [name=path-in-corpus ...]
+ *     PRELOAD=1 node test/load-cost.ts   # also compare preloading the core and the file from HTML
  *
  * Chromium cannot slow a worker down or give it a slow network, so both happen outside of it. The server
  * answers after one round trip and shares its bandwidth between all responses. Connections cost nothing
@@ -21,6 +22,7 @@ const RTT = Number(process.env.RTT ?? 150)
 const KBIT = Number(process.env.KBIT ?? 1600)
 const CPU = Number(process.env.CPU ?? 4)
 const RUNS = Number(process.env.RUNS ?? 9)
+const PRELOAD = process.env.PRELOAD === '1'
 const CORES = 4
 const HEAD = 300
 
@@ -102,8 +104,12 @@ player.on('ready', () => {
 
 const server = createServer(async (request, response: ServerResponse) => {
   const from = Date.now()
-  const { pathname } = new URL(request.url!, 'http://x')
-  if (pathname === '/') return void response.setHeader('content-type', 'text/html').end(page)
+  const { pathname, searchParams } = new URL(request.url!, 'http://x')
+  if (pathname === '/') {
+    const src = searchParams.get('src')?.split('/').map(encodeURIComponent).join('/')
+    const hints = ['/dist/engine.wasm', src].map((href) => `<link rel="preload" href="${href}" as="fetch" crossorigin>`).join('')
+    return void response.setHeader('content-type', 'text/html').end(searchParams.has('preload') ? page.replace('<canvas', hints + '<canvas') : page)
+  }
   const [, folder, ...rest] = decodeURIComponent(pathname).split('/')
   const file = [folder === 'corpus' ? corpus : dist, ...rest].join('/')
   if (!existsSync(file)) return void response.writeHead(404).end()
@@ -162,27 +168,43 @@ const median = (all: number[]) => all.sort((a, b) => a - b)[all.length >> 1]!
 try {
   for (const [name, path] of Object.entries(files)) {
     const runs: Record<string, number>[] = []
+    const hinted: number[] = []
     let sent: Sent[] = []
-    for (let i = 0; i < RUNS; i++) {
+    for (let i = 0; i < (PRELOAD ? 2 * RUNS : RUNS); i++) {
+      // Take turns going first. Each trial has a fresh HTTP cache.
+      const preload = PRELOAD && (i % 4 === 1 || i % 4 === 2)
       const context = await browser.newContext()
       const tab = await context.newPage()
       const session = await context.newCDPSession(tab)
       await session.send('Performance.enable')
       log = []
-      await tab.goto(`${origin}/?src=/corpus/${encodeURIComponent(path)}`)
+      await tab.goto(`${origin}/?src=/corpus/${encodeURIComponent(path)}${preload ? '&preload' : ''}`)
       const times = await tab.waitForFunction(() => {
         const { times } = window as any
         return (times?.shown || times?.error) && times
       }, undefined, { timeout: 60_000 })
       const { start, ready, shown, error } = await times.jsonValue()
       if (error) throw new Error(error)
+      const nav = shown - (await tab.evaluate(() => performance.timeOrigin))
+      if (preload) {
+        for (const file of ['engine.wasm', path.split('/').pop()]) {
+          if (log.filter((s) => s.name === file).length !== 1) throw new Error(`preload not reused for ${file}`)
+        }
+        hinted.push(nav)
+        await context.close()
+        continue
+      }
       const busy = await taskTime(session)
       sent = log.filter((s) => s.name !== 'index.js').map((s) => ({ ...s, from: s.from - start, to: s.to - start }))
-      runs.push({ ready: ready - start, shown: shown - start, busy: busy - (await idle(shown - start)) })
+      runs.push({ nav, ready: ready - start, shown: shown - start, busy: busy - (await idle(shown - start)) })
       await context.close()
     }
     const of = (key: string) => median(runs.map((run) => run[key]!)).toFixed(0).padStart(5)
     const kb = sent.reduce((sum, s) => sum + s.bytes, 0) / 1024
+    if (hinted.length) {
+      const best = (times: number[]) => Math.min(...times).toFixed(0)
+      console.log(`${name} navigation to first frame, default vs preload (ms): best ${best(runs.map((r) => r.nav!))} vs ${best(hinted)}, median ${of('nav')} vs ${median(hinted).toFixed(0)}`)
+    }
     console.log(`${name.padEnd(9)} first frame ${of('shown')} ms, ready ${of('ready')}, main thread ${of('busy')}, ${sent.length} requests, ${kb.toFixed(1)} KB`)
     if (process.env.V) for (const s of sent.sort((a, b) => a.from - b.from)) console.log(`    ${s.name.padEnd(18)} ${s.from.toFixed(0).padStart(5)} to ${s.to.toFixed(0).padStart(5)} ms ${(s.bytes / 1024).toFixed(1).padStart(6)} KB`)
   }
