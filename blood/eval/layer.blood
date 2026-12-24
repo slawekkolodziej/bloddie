@@ -80,7 +80,7 @@ priv fn content(mut ev: Evaluator, comp: model.Comp, l: model.Layer, m: geom.Mat
             composition(mut ev, comp, index, width, height, inner, mut out)
         }
         .Solid { width, height, color } => {
-            let at = mark(out)
+            let at = mark(out.path)
             add_quad(corners(m, width, height), mut out)
             let _ = fill_since(mut ev, scene.clip, at, .NonZero, solid(rgb(color), 1.0), .Normal, mut out)
         }

@@ -51,9 +51,9 @@ priv fn walk(mut ev: Evaluator, comp: model.Comp, list: model.Span, t: f32, dept
                 leave_group(mut ev, comp, comp.transforms[transform.to_u64()], t, item, draw)
             }
             .Path { .. } | .Rect { .. } | .Ellipse { .. } | .Star { .. } => {
-                let from = geo_mark(ev)
+                let from = mark(ev.geo)
                 outline(comp, s.kind, t, mut ev.geo)
-                let path = geo_since(ev, from)
+                let path = since(ev.geo, from)
                 if path.pts.len > 0 && spend(mut ev, path.pts.len.to_u64()) {
                     ev.items.push(Item { path, mat: geom.IDENTITY })
                 }
@@ -107,16 +107,6 @@ priv fn outline(comp: model.Comp, kind: model.ShapeKind, t: f32, mut out: geom.P
     }
 }
 
-@inline priv fn geo_mark(ev: Evaluator) -> Mark { Mark { verbs: ev.geo.verbs.len(), pts: ev.geo.pts.len() } }
-
-@inline
-priv fn geo_since(ev: Evaluator, m: Mark) -> dlist.PathRef {
-    dlist.PathRef {
-        verbs: dlist.Span { at: m.verbs.to_u32(), len: (ev.geo.verbs.len() - m.verbs).to_u32() }
-        pts: dlist.Span { at: m.pts.to_u32(), len: (ev.geo.pts.len() - m.pts).to_u32() }
-    }
-}
-
 /// Appends a run of `src` mapped through `m`.
 priv fn append_run(mut out: geom.Path, src: geom.Path, r: dlist.PathRef, m: geom.Mat) {
     let v = r.verbs.at.to_u64()
@@ -161,7 +151,7 @@ priv fn paint(mut ev: Evaluator, comp: model.Comp, d: Draw, m: geom.Mat, scene: 
 }
 
 priv fn fill(mut ev: Evaluator, d: Draw, own: geom.Mat, clip: geom.Rect, rule: model.FillRule, p: dlist.Paint, blend: u8, mut out: dlist.List) {
-    let from = mark(out)
+    let from = mark(out.path)
     let at = d.uses.at.to_u64()
     for i in at..at + d.uses.len.to_u64() {
         let u = ev.uses[i]

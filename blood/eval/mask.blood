@@ -48,7 +48,7 @@ priv fn masks_reach(mut ev: Evaluator, comp: model.Comp, l: model.Layer, m: geom
         if k.mode == .None { continue }
         let r = scene.clip
         if k.mode != .Subtract && !k.inverted {
-            let from = mark(out)
+            let from = mark(out.path)
             mask_outline(mut ev, comp, k, scene.t, m, mut out)
             let (sx, sy) = feather(comp, k, scene.t, m)
             r = soften(pixels(measure(out, from)), sx, sy).intersect(r)
@@ -87,13 +87,13 @@ priv fn cuts_away(k: model.Mask) -> bool { (k.mode == .Subtract) != k.inverted }
 
 priv fn through_clips(mut ev: Evaluator, comp: model.Comp, l: model.Layer, m: geom.Mat, scene: Scene, mut out: dlist.List) {
     let start = out.ops.len()
-    let undo = mark(out)
+    let undo = mark(out.path)
     let area = scene.clip
     let at = l.masks.at.to_u64()
     for i in at..at + l.masks.len.to_u64() {
         let k = comp.masks[i]
         if k.mode == .None { continue }
-        let from = mark(out)
+        let from = mark(out.path)
         mask_outline(mut ev, comp, k, scene.t, m, mut out)
         let r = measure(out, from)
         if cuts_away(k) {
@@ -103,7 +103,7 @@ priv fn through_clips(mut ev: Evaluator, comp: model.Comp, l: model.Layer, m: ge
             }
             // Everything but the path: a box around the picture turns it inside out.
             add_box(area.inflate(1.0), mut out)
-            out.ops.push(.PushClip { path: since(out, from), rule: .EvenOdd, bounds: area })
+            out.ops.push(.PushClip { path: since(out.path, from), rule: .EvenOdd, bounds: area })
             continue
         }
         area = if r.is_empty() { geom.NOWHERE } else { pixels(r).intersect(area) }
@@ -112,7 +112,7 @@ priv fn through_clips(mut ev: Evaluator, comp: model.Comp, l: model.Layer, m: ge
             rewind(mut out, undo)
             return
         }
-        out.ops.push(.PushClip { path: since(out, from), rule: .NonZero, bounds: area })
+        out.ops.push(.PushClip { path: since(out.path, from), rule: .NonZero, bounds: area })
     }
     let clips = out.ops.len() - start
     let spilled = ev.spilled
@@ -150,9 +150,9 @@ priv fn mask_layer(mut ev: Evaluator, comp: model.Comp, l: model.Layer, m: geom.
 
 /// Fills `area` with solid coverage.
 priv fn cover(area: geom.Rect, alpha: f32, blend: dlist.Blend, mut out: dlist.List) {
-    let at = mark(out)
+    let at = mark(out.path)
     add_box(area, mut out)
-    let path = since(out, at)
+    let path = since(out.path, at)
     let paint = out.add_paint(solid(rgb(0), alpha))
     out.ops.push(.Fill { path, rule: .NonZero, paint, blend, bounds: area })
 }
@@ -161,7 +161,7 @@ priv fn cover(area: geom.Rect, alpha: f32, blend: dlist.Blend, mut out: dlist.Li
 priv fn mask_shape(mut ev: Evaluator, comp: model.Comp, k: model.Mask, m: geom.Mat, area: geom.Rect, t: f32, blend: dlist.Blend, mut out: dlist.List) {
     let alpha = opacity_at(comp, k.opacity, t)
     let (sx, sy) = feather(comp, k, t, m)
-    let from = mark(out)
+    let from = mark(out.path)
     mask_outline(mut ev, comp, k, t, m, mut out)
     let shape = pixels(measure(out, from))
     let r = soften(shape, sx, sy).intersect(area)
@@ -171,12 +171,12 @@ priv fn mask_shape(mut ev: Evaluator, comp: model.Comp, k: model.Mask, m: geom.M
     if bounds.is_empty() { return }
     if sx == 0.0 && sy == 0.0 {
         if k.inverted { add_box(area.inflate(1.0), mut out) }
-        let path = since(out, from)
+        let path = since(out.path, from)
         let paint = out.add_paint(solid(rgb(0), alpha))
         out.ops.push(.Fill { path, rule: if k.inverted { .EvenOdd } else { .NonZero }, paint, blend, bounds })
         return
     }
-    let path = since(out, from)
+    let path = since(out.path, from)
     let paint = out.add_paint(solid(rgb(0), 1.0))
     if k.inverted {
         out.ops.push(.Push { bounds })

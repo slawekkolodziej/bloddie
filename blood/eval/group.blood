@@ -95,11 +95,14 @@ priv fn fade(mut p: dlist.Paint, by: f32) {
 }
 
 /// Starts a layer in front of the ops drawn since `from`.
-priv fn wrap(mut l: dlist.List, from: u64, bounds: geom.Rect) {
-    let n = l.ops.len() - from
-    l.ops.push(.Push { bounds })
-    l.ops.copy_within(from + 1, from, n)
-    l.ops[from] = .Push { bounds }
+priv fn wrap(mut l: dlist.List, from: u64, bounds: geom.Rect) { put_before(mut l, from, .Push { bounds }) }
+
+/// Inserts `op` at `at`.
+priv fn put_before(mut l: dlist.List, at: u64, op: dlist.Op) {
+    let n = l.ops.len() - at
+    l.ops.push(op)
+    l.ops.copy_within(at + 1, at, n)
+    l.ops[at] = op
 }
 
 /// Composites everything since `from` as one picture.

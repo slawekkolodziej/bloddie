@@ -51,8 +51,8 @@ priv fn load_item(mut ev: Evaluator, i: u64) {
 
 /// Makes `ev.dst` the path of item `i`.
 priv fn store_item(mut ev: Evaluator, i: u64) {
-    let from = geo_mark(ev)
+    let from = mark(ev.geo)
     // Out of budget the path vanishes rather than growing the pool without bound.
     if spend(mut ev, ev.dst.pts.len()) { ev.geo.append(ev.dst, geom.IDENTITY) }
-    ev.items[i].path = geo_since(ev, from)
+    ev.items[i].path = since(ev.geo, from)
 }

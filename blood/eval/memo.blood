@@ -69,11 +69,10 @@ priv fn store(mut m: Memo, key: u64, p: geom.Path) {
         m.young.count = 0
         for i in 0..SLOTS { m.young.slots[i] = EMPTY }
     }
-    let verbs = dlist.Span { at: m.young.paths.verbs.len().to_u32(), len: p.verbs.len().to_u32() }
-    let pts = dlist.Span { at: m.young.paths.pts.len().to_u32(), len: p.pts.len().to_u32() }
+    let from = mark(m.young.paths)
     m.young.paths.append(p, geom.IDENTITY)
     let i = slot_of(m.young, key)
-    m.young.slots[i] = Entry { key, path: dlist.PathRef { verbs, pts } }
+    m.young.slots[i] = Entry { key, path: since(m.young.paths, from) }
     m.young.count += 1
 }
 

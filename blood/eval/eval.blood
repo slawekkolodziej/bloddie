@@ -126,13 +126,10 @@ priv fn covers(m: geom.Mat, w: f32, h: f32, clip: geom.Rect) -> bool {
 
 /// Clips the ops since `from` to a quad.
 priv fn clip_ops(mut out: dlist.List, from: u64, quad: [geom.Vec2; 4], bounds: geom.Rect) {
-    let m = mark(out)
+    let m = mark(out.path)
     add_quad(quad, mut out)
-    let clip: dlist.Op = .PushClip { path: since(out, m), rule: .NonZero, bounds }
-    let n = out.ops.len() - from
-    out.ops.push(clip)
-    out.ops.copy_within(from + 1, from, n)
-    out.ops[from] = clip
+    let clip: dlist.Op = .PushClip { path: since(out.path, m), rule: .NonZero, bounds }
+    put_before(mut out, from, clip)
     out.ops.push(.PopClip)
 }
 
