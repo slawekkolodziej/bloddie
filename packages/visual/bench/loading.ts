@@ -1,6 +1,6 @@
 import type { CorpusFile, Size } from "../src/corpus.ts"
 import type { StaticServer } from "../src/server.ts"
-import { type BenchBrowser, mainThreadSeconds } from "./browser.ts"
+import { type BenchBrowser, type Browsers, mainThreadSeconds } from "./browser.ts"
 import type { Subject } from "./players.ts"
 
 export interface LoadCost {
@@ -16,35 +16,35 @@ export interface LoadCost {
   error?: string
 }
 
-const RUNS = 5
+const ROUNDS = 7
+const LIMIT_MS = 30_000
 const PLAYER_FILES = /^\/(npm|player)\//
 
-export async function loadCosts(b: BenchBrowser, server: StaticServer, file: CorpusFile, size: Size, names: string[], throttle: number): Promise<Record<string, LoadCost>> {
-  const costs: Record<string, LoadCost> = {}
-  const idle = await medianLoad(b, server, file, size, "idle", throttle)
-  for (const name of names) {
-    try {
-      const cost = await medianLoad(b, server, file, size, name, throttle)
-      costs[name] = { ...cost, mainThread: Math.max(0, cost.mainThread - idle.mainThread) }
-    } catch (e) {
-      costs[name] = { kilobytes: NaN, requests: NaN, firstFrame: NaN, mainThread: NaN, blocking: NaN, error: (e as Error).message.split("\n")[0] }
+/** Players take turns, and the best of each counts; see frames.ts. */
+export async function loadCosts(browsers: Browsers, server: StaticServer, file: CorpusFile, size: Size, names: string[], throttle: number): Promise<Record<string, LoadCost>> {
+  const best: Record<string, LoadCost> = {}
+  for (let round = 0; round < ROUNDS; round++) {
+    for (const name of ["idle", ...names]) {
+      if (best[name]?.error) continue
+      try {
+        const cost = await browsers.limited(LIMIT_MS, (b) => loadOnce(b, server, file, size, name, throttle))
+        const known = best[name] ?? cost
+        const least = (key: "firstFrame" | "mainThread" | "blocking") => Math.min(known[key], cost[key])
+        best[name] = { ...cost, firstFrame: least("firstFrame"), mainThread: least("mainThread"), blocking: least("blocking") }
+      } catch (e) {
+        best[name] = { kilobytes: NaN, requests: NaN, firstFrame: NaN, mainThread: NaN, blocking: NaN, error: (e as Error).message.split("\n")[0] }
+      }
     }
   }
+  const { idle, ...costs } = best
+  for (const cost of Object.values(costs)) cost.mainThread = Math.max(0, cost.mainThread - idle.mainThread)
   return costs
-}
-
-async function medianLoad(...args: Parameters<typeof loadOnce>): Promise<LoadCost> {
-  const runs: LoadCost[] = []
-  for (let i = 0; i < RUNS; i++) runs.push(await loadOnce(...args))
-  const median = (key: "firstFrame" | "mainThread" | "blocking") => runs.map((r) => r[key]).sort((a, b) => a - b)[RUNS >> 1]
-  return { ...runs[0], firstFrame: median("firstFrame"), mainThread: median("mainThread"), blocking: median("blocking") }
 }
 
 /** A new context each time, so nothing comes from a cache. */
 async function loadOnce(b: BenchBrowser, server: StaticServer, file: CorpusFile, size: Size, name: string, throttle: number): Promise<LoadCost> {
   const context = await b.browser.newContext({ viewport: { width: 800, height: 600 }, deviceScaleFactor: 1 })
   const page = await context.newPage()
-  page.setDefaultTimeout(60_000)
   try {
     const session = await context.newCDPSession(page)
     await session.send("Performance.enable")
@@ -62,12 +62,12 @@ async function loadOnce(b: BenchBrowser, server: StaticServer, file: CorpusFile,
         await new Promise((resolve) => setTimeout(resolve, 300))
         return { firstFrame, blocking: (window as any).longTasks.reduce((sum: number, ms: number) => sum + ms - 50, 0) }
       },
-      { name, url: `/corpus/${file.path.split("/").map(encodeURIComponent).join("/")}`, w: size.w, h: size.h, first: file.inPoint },
+      { name, url: "/animation.json", w: size.w, h: size.h, first: file.inPoint },
     )
     const mainThread = (await mainThreadSeconds(session)) * 1000
     const files = [...server.sent].filter(([path]) => PLAYER_FILES.test(path))
     return { ...result, mainThread, kilobytes: files.reduce((sum, [, n]) => sum + n, 0) / 1024, requests: files.length }
   } finally {
-    await context.close()
+    context.close().catch(() => {})
   }
 }
