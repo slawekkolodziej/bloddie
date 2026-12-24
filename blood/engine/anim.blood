@@ -89,8 +89,7 @@ pub fn Anim.set_image(mut a: Anim, index: u32, w: u32, h: u32, rgba: [u8]) -> bo
     }
     a.image_scale[index] = geom.vec2(declared.width / w.to_f32(), declared.height / h.to_f32())
     a.surface.set_image(index, w, h, rgba)
-    // The encoded file has done its job.
-    a.assets.retain { file => !(file.kind == .Image && file.index == index) }
+    if a.assets.len() > 0 { drop_embedded(mut a, index) }
     a.dirty = true
     true
 }

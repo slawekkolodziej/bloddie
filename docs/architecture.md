@@ -95,7 +95,7 @@ making all of them smaller by the same factor.
 
 ## Size budget (gzip)
 
-Main-thread entry 3 KB, worker 6 KB, core 80 KB. Modules have their limits next to their names in
+Main-thread entry 3 KB, worker 6 KB, core 78.5 KB. Modules have their limits next to their names in
 `scripts/modules.txt`, about 5% above their size: raise one on purpose, or make two of it. Text without
 embedded glyphs loads another 2 KB (`fonts.js`) next to the worker, and files with images 1 KB
 (`images.js`). `pnpm build` prints all of them, also with brotli. `std.json` is not used in the engine: its

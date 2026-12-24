@@ -59,8 +59,26 @@ priv fn put(mut out: [u8], s: [u8]) -> i32 {
 
 /// A file that came inside the archive becomes a `data:` URI; anything else is for the host to find.
 priv fn source(a: Anim, kind: parse.AssetKind, index: u32, name: str, mut out: [u8]) -> i32 {
-    for file in a.assets { if file.kind == kind && file.index == index { return put_data_uri(mut out, file.data) } }
+    if a.assets.len() > 0 {
+        let size = embedded(a, kind, index, mut out)
+        if size > 0 { return size }
+    }
     put(mut out, name)
+}
+
+// Only archives have assets, so the two below are in the module that unpacks them.
+
+/// Writes a file that came with the animation as a `data:` URI. 0 if there is none.
+@inline(never)
+priv fn embedded(a: Anim, kind: parse.AssetKind, index: u32, mut out: [u8]) -> i32 {
+    for file in a.assets { if file.kind == kind && file.index == index { return put_data_uri(mut out, file.data) } }
+    0
+}
+
+/// An encoded image has done its job once it is decoded.
+@inline(never)
+priv fn drop_embedded(mut a: Anim, index: u32) {
+    a.assets.retain { file => !(file.kind == .Image && file.index == index) }
 }
 
 priv fn mime(b: [u8]) -> str {
@@ -78,11 +96,13 @@ priv fn mime(b: [u8]) -> str {
 priv const DIGITS: [u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 
 priv fn put_data_uri(mut out: [u8], b: [u8]) -> i32 {
-    let head = "data:${mime(b)};base64,"
-    let size = head.len() + (b.len() + 2) / 3 * 4
+    let kind = mime(b)
+    let at = "data:;base64,".len() + kind.len()
+    let size = at + (b.len() + 2) / 3 * 4
     if size > out.len() { return size.to_i32() }
-    put(mut out, head)
-    let at = head.len()
+    put(mut out, "data:")
+    put(mut out[5..], kind)
+    put(mut out[5 + kind.len()..], ";base64,")
     let i: u64 = 0
     while i < b.len() {
         let left = b.len() - i
