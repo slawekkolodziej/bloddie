@@ -100,8 +100,9 @@ pub struct Gradient {
 /// `reversed` is `d == 3`: draw the contour counterclockwise.
 @derive(Copy, Eq, Show)
 pub enum ShapeKind {
-    Group { items: Span, transform: u32 }
-    Path { bezier: Prop, reversed: bool }
+    /// `blend` applies to the group as one picture.
+    Group { items: Span, transform: u32, blend: u8 }
+    Path { bezier: Prop }
     Rect { center: Prop, size: Prop, round: Prop, reversed: bool }
     Ellipse { center: Prop, size: Prop, reversed: bool }
     Star { center: Prop, points: Prop, rot: Prop, outer: Prop, outer_round: Prop, inner: Prop, inner_round: Prop, polygon: bool, reversed: bool }
@@ -211,6 +212,9 @@ pub struct Image {
     pub height: f32
     /// Index in `Comp.names`: a full URL, relative path or `data:` URI. The host decodes it.
     pub src: u32
+    /// Where the `data:` URI of an embedded image is in the JSON that was loaded, between its quotes
+    /// and with its escapes. It can be megabytes, so nobody copies it; `src` is 0 then.
+    pub data: Span = Span { at: 0, len: 0 }
 }
 
 @derive(Copy, Eq, Show)
@@ -326,6 +330,8 @@ pub struct Comp {
     pub params: Vec<Param>
     pub effects: Vec<Effect>
     pub styles: Vec<Style>
+    /// Set once `eval.drop_untouched` has been through them.
+    pub styles_sorted: bool
     pub layers: Vec<Layer>
     /// `comps[0]` is the root.
     pub comps: Vec<CompRef>
@@ -354,7 +360,7 @@ pub fn Comp.new() -> Comp {
     Comp {
         width: 0.0, height: 0.0, fps: 30.0, in_point: 0.0, out_point: 0.0
         nums: [], keys: [], beziers: [], transforms: [], strokes: [], dashes: [], gradients: []
-        shapes: [], masks: [], params: [], effects: [], styles: [], layers: [], comps: []
+        shapes: [], masks: [], params: [], effects: [], styles: [], styles_sorted: false, layers: [], comps: []
         images: [], markers: [], docs: [], texts: [], animators: [], selectors: [], fonts: [], glyphs: []
         names: [""], exprs: [], live: []
     }

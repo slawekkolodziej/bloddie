@@ -32,8 +32,8 @@ test "a blurred edge has the shape of a Gaussian at any sigma" {
             for i in 40u64..88 {
                 let got = if across { alpha_at(px, l, i, 64) } else { alpha_at(px, l, 64, i) }
                 let want = 255.0 * soft_edge(i.to_f64() - 63.5, sigma.to_f64())
-                // Three boxes are within 3 % of the real curve; tiny sigmas are coarser.
-                assert (got.to_f64() - want).abs() < if sigma < 1.5 { 14.0 } else { 6.0 }
+                // Below a pixel, the kernel's few samples are coarser than the curve.
+                assert (got.to_f64() - want).abs() < if sigma < 1.0 { 10.0 } else { 4.0 }
             }
         }
     }
@@ -63,7 +63,8 @@ test "blur grows smoothly with sigma" {
         ])
         let now = alpha_at(px, l, 40, 40)
         if i == 0 { assert now == 255 }
-        assert now <= last + 1 && last - now < 7
+        // Where halving once more takes over, it is off by up to 2.
+        assert now <= last + 2 && last - now < 7
         last = now
     }
     assert last < 90
@@ -245,6 +246,29 @@ test "a displacement map moves pixels by its colors" {
     }
 }
 
+/// A red square with three shadows on green; the last two may share the blur of the first.
+priv fn stacked(same: bool) -> (dlist.List, Vec<u8>) {
+    let l = new_list(48, 48)
+    add_solid(mut l, rect(0.0, 0.0, 48.0, 48.0), GREEN)
+    add_push(mut l, box_of(16.0, 16.0, 32.0, 32.0))
+    add_solid(mut l, rect(16.0, 16.0, 32.0, 32.0), RED)
+    add_pop(mut l, 0.5, .Normal, [
+        .Shadow { kind: .Inner, color: WHITE, size: 1.5, blend: .Screen }
+        .Shadow { kind: .Inner, color: BLUE, dx: 3.3, dy: -2.6, size: 1.5, blend: .Multiply, same }
+        .Shadow { kind: .Below, color: BLUE, dx: 6.4, dy: 5.0, size: 1.5, blend: .Screen, same }
+    ])
+    (l, render_once(l))
+}
+
+test "shadows of one alpha can share its blur, and those below the group blend with the canvas" {
+    let (l, px) = stacked(true)
+    assert px == stacked(false).1
+    // Half of blue screened onto green, all of it and none.
+    assert (ref_channel(pixel(px, l, 33, 33), 2).to_i32() - 128).abs() <= 2 && ref_channel(pixel(px, l, 33, 33), 1) == 255 && pixel(px, l, 8, 8) == GREEN_PX
+    // The layer covers its shadow, at half opacity as well.
+    assert ref_channel(pixel(px, l, 24, 24), 0) >= 126
+}
+
 test "absurd effects stay bounded" {
     let nan: f32 = 0.0 / 0.0
     for v in [nan, 1e38f32, -1e38, 1.0 / 0.0, 300.0] {
@@ -254,6 +278,7 @@ test "absurd effects stay bounded" {
             .Shadow { kind: .Inner, color: BLUE, dx: v, dy: v, size: v, blend: .Screen }
             .Blur { sigma_x: v, sigma_y: 0.0, repeat_edge: true }
             .Shadow { kind: .SatinInverted, color: BLUE, dx: v, dy: v, size: v }
+            .Shadow { kind: .Below, color: BLUE, dx: v, dy: v, size: v, gain: v, blend: .Overlay, same: true }
             .Shadow { kind: .Outline, color: BLUE, size: v }
             .Shadow { kind: .Choke, color: BLUE, size: v }
             .Shadow { kind: .Choke, color: BLUE, size: -v }

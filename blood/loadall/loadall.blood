@@ -43,7 +43,13 @@ priv fn file(path: str, mut t: Totals) needs { std.sys.Fs } fails { std.sys.IoEr
     match r {
         .Ok(l) => {
             for w in l.warnings { t.out.push("warn $path: $w\n") }
-            if problem(l.comp) is .Some(why) {
+            let why = problem(l.comp)
+            let themes: Vec<str> = [id.clone() for id in l.slots.themes]
+            for id in themes {
+                if (try l.slots.wear(mut l.comp, id)).ok() is .None { why = .Some("theme $id does not load") }
+                if problem(l.comp) is .Some(bad) { why = .Some(bad) }
+            }
+            if why is .Some(why) {
                 t.failed += 1
                 t.out.push("BAD  $path: $why\n")
             }

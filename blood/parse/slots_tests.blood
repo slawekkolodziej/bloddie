@@ -58,3 +58,24 @@ test "a slot that is large and used often stops expanding" {
     s.push("]}")
     assert load(s)?.warnings == ["too many uses of large slots"]
 }
+
+test "embedded images are found where the host has them, not copied" {
+    let uri = "data:image\\/png;base64,AAAA"
+    let assets = "[{\"id\":\"a\",\"w\":4,\"p\":\"$uri\"},{\"id\":\"b\",\"w\":4,\"sid\":\"pic\",\"u\":\"i\\/\",\"p\":\"b.png\"}]"
+    // Whatever stands before the object moves the positions.
+    for start in ["", "\u{feff}", "  \n "] {
+        let file = "$start{\"layers\":[],\"assets\":$assets}"
+        let Loaded { comp: c, slots: s, .. } = load(file)?
+        let bytes: [u8] = file
+        let at = c.images[0].data
+        assert bytes[at.at..at.at + at.len] == b"data:image\\/png;base64,AAAA" && c.images[0].src == 0
+        assert image_source(c, 0, file) == "data:image/png;base64,AAAA"
+        assert c.images[1].data.len == 0 && image_source(c, 1, file) == "i/b.png"
+        // An override is not in the host's file, and must not move what is.
+        assert s.set(mut c, "pic", b"{\"k\":0,\"w\":2,\"p\":\"data:,x\"}")?
+        assert c.images[0].data == at && c.images[1].data.len == 0 && image_source(c, 1, file) == "data:,x"
+        assert s.set(mut c, "pic", b"")? && c.images[0].data == at && image_source(c, 1, file) == "i/b.png"
+    }
+    let packed = load(zip_of([("a.json", "{\"layers\":[],\"assets\":$assets}")]))?.comp
+    assert packed.images[0].data.len == 0 && packed.names[packed.images[0].src] == "data:image/png;base64,AAAA"
+}

@@ -246,3 +246,27 @@ test "a slot may change what an expression reads, or bring one" {
     assert slot(h, id, "fade", "") == 0
     assert alpha_of(h, id, 0.0) == 128
 }
+
+test "styles nobody touched never show, even if their module comes after a frame or a slot changes" {
+    let slotted = TINY.replace("\"o\":{\"a\":0,\"k\":100}", "\"o\":{\"a\":0,\"k\":100,\"sid\":\"fade\"}")
+    let all = "{\"ty\":0,\"s\":{\"k\":3}},{\"ty\":1,\"d\":{\"k\":5}},{\"ty\":2},{\"ty\":3},{\"ty\":4}"
+    let chosen = all.replace("\"k\":3", "\"k\":4")
+    let h = engine_new()
+    for styles in ["", all, chosen] { assert load(h, slotted.replace("\"ty\":1,", "\"ty\":1,\"sy\":[$styles],")) >= 0 }
+    let r: [i32; 4] = [0; 4]
+    let shots: Vec<Vec<u8>> = []
+    for step in 0..3 {
+        if step == 1 { assert have(h, dlist.ALL_MODULES) == 0 }
+        for id in 0u32..3 {
+            if step == 2 { assert slot(h, id, "fade", "{\"k\":50}") == 0 }
+            assert view_size(h, id, 100, 100, 0, 0.5, 0.5) == 0
+            let px = Vec.filled<u8>(100 * 100 * 4, 0)
+            assert render(h, id, 1, mut px, mut r) == 1
+            shots.push(move px)
+        }
+        let at = shots.len() - 3
+        assert shots[at + 1] == shots[at]
+        // The outline that someone made wider does show, once it can.
+        assert (shots[at + 2] == shots[at]) == (step == 0)
+    }
+}

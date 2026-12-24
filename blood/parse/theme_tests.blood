@@ -1,0 +1,99 @@
+namespace parse
+
+/// An archive with the animation `file` and the themes `day` and `night`; the manifest entry of the
+/// animation is `about`.
+priv fn themed(file: str, about: str, day: str, night: str) -> Loaded fails { Error } {
+    load(zip_of([
+        ("manifest.json", "{\"version\":\"2\",\"animations\":[{\"id\":\"x\",$about}]}"), ("a/x.json", file.clone())
+        ("t/day.json", "{\"rules\":[$day]}"), ("t/night.json", "{\"rules\":[$night]}")
+    ]))?
+}
+
+priv fn opacity(more: str) -> str {
+    "{\"layers\":[{\"ty\":4,\"ks\":{\"o\":{\"k\":50,\"sid\":\"o\"},\"p\":{\"k\":[1,2],\"sid\":\"p\"}}$more}],\"slots\":{\"o\":{\"p\":{\"k\":40}}}}"
+}
+
+priv fn opacity_of(c: model.Comp) -> f32 { c.nums[c.transforms[c.layers[0].transform].opacity.at] }
+
+test "the initial theme is on, and others can be put on later" {
+    let r = themed(opacity(""), "\"initialTheme\":\"night\"", "{\"id\":\"o\",\"value\":90}", "{\"id\":\"o\",\"type\":\"Scalar\",\"value\":10},{\"id\":\"gone\",\"value\":1}")?
+    assert r.slots.themes == ["day", "night"] && opacity_of(r.comp) == 10.0
+    assert r.slots.wear(mut r.comp, "day")? && opacity_of(r.comp) == 90.0
+    assert !r.slots.wear(mut r.comp, "dusk")? && opacity_of(r.comp) == 90.0
+    // A single override wins, and giving it up brings the theme back.
+    assert r.slots.set(mut r.comp, "o", b"{\"k\":5}")? && opacity_of(r.comp) == 5.0
+    assert r.slots.wear(mut r.comp, "night")? && opacity_of(r.comp) == 5.0
+    assert r.slots.set(mut r.comp, "o", b"")? && opacity_of(r.comp) == 10.0
+    assert r.slots.wear(mut r.comp, "")? && opacity_of(r.comp) == 40.0
+}
+
+test "themes and rules can be for some animations only" {
+    let r = themed(opacity(""), "\"themes\":[\"night\"],\"initialTheme\":\"night\"", "", "{\"id\":\"o\",\"value\":10,\"animations\":[\"y\",\"x\"]},{\"id\":\"o\",\"value\":20,\"animations\":[\"y\"]}")?
+    assert r.slots.themes == ["night"] && opacity_of(r.comp) == 10.0
+}
+
+test "a rule without a value changes nothing" {
+    let r = themed(opacity(""), "\"initialTheme\":\"day\"", "{\"id\":\"o\",\"value\":[]},{\"id\":\"o\",\"expression\":\"1\"},{},7", "")?
+    assert opacity_of(r.comp) == 40.0
+}
+
+test "keyframes in a theme" {
+    let keys = "{\"frame\":0,\"value\":[0,0],\"inTangent\":{\"x\":0.5,\"y\":1},\"outTangent\":{\"x\":0.2,\"y\":0},\"valueInTangent\":[0,9],\"valueOutTangent\":[0,8]},{\"frame\":10,\"value\":[50,0],\"hold\":true},{\"frame\":20,\"value\":[70,0]}"
+    let r = themed(opacity(""), "\"initialTheme\":\"day\"", "{\"id\":\"p\",\"type\":\"Position\",\"value\":[3,3],\"keyframes\":[$keys]}", "")?
+    let same = load(opacity(""))?
+    let lottie = "{\"k\":[{\"t\":0,\"s\":[0,0],\"i\":{\"x\":0.5,\"y\":1},\"o\":{\"x\":0.2,\"y\":0},\"ti\":[0,9],\"to\":[0,8]},{\"t\":10,\"s\":[50,0],\"h\":1},{\"t\":20,\"s\":[70,0]}]}"
+    assert same.slots.set(mut same.comp, "p", lottie)?
+    assert r.comp.keys.len() == 3 && r.comp.keys[1].hold && !r.comp.keys[0].hold && r.comp.keys[0].spatial != model.NONE
+    assert r.comp.keys[2].t == 20.0 && r.comp.nums == same.comp.nums
+}
+
+test "gradients in a theme bring their own number of stops" {
+    let file = "{\"layers\":[{\"ty\":4,\"shapes\":[{\"ty\":\"gf\",\"g\":{\"p\":2,\"k\":{\"sid\":\"g\",\"k\":[0,0,0,0,1,1,1,1]}}}]}]}"
+    let stops = "[{\"offset\":0,\"color\":[1,0,0]},{\"offset\":0.5,\"color\":[0,1,0,0.25]},{\"offset\":1,\"color\":[0,0,1,1]}]"
+    let want = [0.0f32, 1.0, 0.0, 0.0, 0.5, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.5, 0.25, 1.0, 1.0]
+    for rule in ["\"value\":$stops", "\"keyframes\":[{\"frame\":3,\"value\":$stops}]"] {
+        let r = themed(file, "\"initialTheme\":\"day\"", "{\"id\":\"g\",\"type\":\"Gradient\",$rule}", "")?
+        let g = r.comp.gradients[0]
+        assert g.color_stops == 3 && g.ramp.dims == 18
+        for i in 0..18u32 { assert r.comp.nums[g.ramp.at + i] == want[i] }
+    }
+}
+
+test "images in a theme come out of the archive" {
+    let file = "{\"layers\":[{\"ty\":2,\"refId\":\"i\"}],\"assets\":[{\"id\":\"i\",\"sid\":\"pic\",\"w\":9,\"h\":9,\"p\":\"a.png\"}]}"
+    let r = load(zip_of([
+        ("manifest.json", "{\"animations\":[{\"id\":\"x\",\"initialTheme\":\"t\"}]}"), ("a/x.json", file), ("i/a.png", "A"), ("i/b.png", "B")
+        ("t/t.json", "{\"rules\":[{\"id\":\"pic\",\"type\":\"Image\",\"value\":{\"src\":\"b.png\",\"height\":4}}]}")
+    ]))?
+    assert r.assets.len() == 1 && r.assets[0].data == b"B" && r.comp.images[0].width == 0.0 && r.comp.images[0].height == 4.0
+}
+
+test "texts in a theme are left out" {
+    let file = "{\"layers\":[{\"ty\":5,\"t\":{\"d\":{\"sid\":\"t\",\"k\":{\"t\":\"Hi\",\"s\":24}}}}]}"
+    for rule in ["\"value\":{\"text\":\"Bye\"}", "\"keyframes\":[{\"frame\":0,\"value\":{\"text\":\"Bye\"}}]"] {
+        let r = themed(file, "\"initialTheme\":\"day\"", "{\"id\":\"t\",\"type\":\"Text\",$rule}", "")?
+        assert r.comp.names[r.comp.docs[0].text] == "Hi" && r.comp.docs[0].size == 24.0
+    }
+}
+
+test "damaged themes are listed but change nothing, and never trap" {
+    let theme = "{\"rules\":[{\"id\":\"o\",\"keyframes\":[{\"frame\":1,\"value\":[{\"offset\":0,\"color\":[1]}]}]},{\"id\":\"p\",\"value\":{\"src\":\"a\",\"width\":1}}]}"
+    for i in 0..theme.len() * 8 {
+        let bytes = copy(theme)
+        bytes[i / 8] ^= 1u8 << (i % 8).to_u8()
+        let r = load(zip_of([
+            ("manifest.json", "{\"animations\":[{\"id\":\"x\",\"initialTheme\":\"t\"}]}"), ("a/x.json", opacity("")), ("t/t.json", to_text(bytes))
+        ]))?
+        assert r.slots.themes == ["t"] && r.comp.layers.len() == 1
+    }
+}
+
+test "how the manifest wants it played" {
+    let plain = load(b"{\"layers\":[]}")?.settings
+    assert plain == Settings { autoplay: false, loops: 1, speed: 1.0, bounce: false, background: 0 }
+    for (about, want) in [
+        ("\"y\":0", plain), ("\"autoplay\":false,\"loop\":false,\"direction\":1,\"mode\":\"normal\"", plain)
+        ("\"autoplay\":true,\"loop\":true,\"speed\":2,\"direction\":-1,\"playMode\":\"bounce\"", Settings { autoplay: true, loops: 0, speed: -2.0, bounce: true, background: 0 })
+        ("\"loop\":3,\"mode\":\"bounce\",\"background\":4126537215", Settings { loops: 3, bounce: true, background: 0xF5F5F5FF, ..plain })
+    ] { assert themed(opacity(""), about, "", "")?.settings == want }
+}

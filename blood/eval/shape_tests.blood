@@ -5,7 +5,7 @@ priv fn mk_square(mut c: model.Comp, size: f32) -> model.ShapeKind {
 }
 
 priv fn mk_line(mut c: model.Comp, x0: f32, y0: f32, x1: f32, y1: f32) -> model.ShapeKind {
-    .Path { bezier: mk_path(mk_poly(mut c, [x0, y0, x1, y1], false)), reversed: false }
+    .Path { bezier: mk_path(mk_poly(mut c, [x0, y0, x1, y1], false)) }
 }
 
 priv fn mk_fill(mut c: model.Comp, r: f32, g: f32, b: f32) -> model.ShapeKind {
@@ -29,7 +29,7 @@ priv fn mk_items(mut c: model.Comp, kinds: [model.ShapeKind]) -> model.Span {
 
 priv fn mk_group(mut c: model.Comp, kinds: [model.ShapeKind], tr: model.Transform) -> model.ShapeKind {
     let items = mk_items(mut c, kinds)
-    .Group { items, transform: mk_tr(mut c, tr) }
+    .Group { items, transform: mk_tr(mut c, tr), blend: 0 }
 }
 
 /// The frame of a lone shape layer centred on the canvas.
@@ -227,4 +227,78 @@ test "groups nested beyond reason are cut off, not followed" {
     let g = mk_group(mut c, [mk_square(mut c, 4.0), mk_fill(mut c, 1.0, 0.0, 0.0)], mk_transform())
     for _ in 0u32..200 { g = mk_group(mut c, [g], mk_transform()) }
     assert mk_shapes(mut c, [g]).ops.len() == 0
+}
+
+/// Whether the fill's outline goes round the point, for straight edges.
+priv fn covers_point(l: dlist.List, x: f32, y: f32) -> bool {
+    let wind: i32 = 0
+    let (from, start) = (geom.ORIGIN, geom.ORIGIN)
+    let i: u64 = 0
+    for v in l.path.verbs {
+        let to = if v == .Close { start } else { l.path.pts[i] }
+        if v != .Close { i += 1 }
+        if v == .Move { start = to } else if (from.y > y) != (to.y > y) && from.x + (y - from.y) / (to.y - from.y) * (to.x - from.x) > x {
+            wind += if to.y > from.y { 1 } else { -1 }
+        }
+        from = to
+    }
+    wind != 0
+}
+
+test "merges of many paths combine them all" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for mode in [model.MergeMode.Add, .Subtract, .Intersect, .Exclude] {
+        for n in 1u64..8 {
+            let c = mk_comp()
+            let boxes: Vec<geom.Rect> = []
+            let kinds: Vec<model.ShapeKind> = []
+            for _ in 0..n {
+                let (w, h) = (rng.range_f32(15.0, 45.0), rng.range_f32(15.0, 45.0))
+                let (x, y) = (rng.range_f32(-10.0, 10.0), rng.range_f32(-10.0, 10.0))
+                boxes.push(mk_rect(x - w * 0.5, y - h * 0.5, x + w * 0.5, y + h * 0.5))
+                kinds.push(.Rect { center: mk_vec(mut c, x, y), size: mk_vec(mut c, w, h), round: mk_num(mut c, 0.0), reversed: rng.below(2) == 0 })
+            }
+            kinds.push(.Merge { mode })
+            kinds.push(mk_fill(mut c, 1.0, 0.0, 0.0))
+            let l = mk_shapes(mut c, kinds)
+            for i in 0u32..100 {
+                let (x, y) = ((i % 10).to_f32() * 7.0 - 31.5, (i / 10).to_f32() * 7.0 - 31.5)
+                let hits: u64 = 0
+                let near = false
+                for b in boxes {
+                    if x > b.x0 && x < b.x1 && y > b.y0 && y < b.y1 { hits += 1 }
+                    near = near || (x - b.x0).abs() < 0.1 || (x - b.x1).abs() < 0.1 || (y - b.y0).abs() < 0.1 || (y - b.y1).abs() < 0.1
+                }
+                let first = x > boxes[0].x0 && x < boxes[0].x1 && y > boxes[0].y0 && y < boxes[0].y1
+                let want = match mode {
+                    .Merge | .Add => hits > 0
+                    .Subtract => first && hits == 1
+                    .Intersect => hits == n
+                    .Exclude => hits % 2 == 1
+                }
+                assert near || covers_point(l, x + 50.0, y + 50.0) == want
+            }
+        }
+    }
+}
+
+/// Two squares `apart`, painted in a group of blend mode `blend`, over a bigger square.
+priv fn mk_blended(apart: f32, blend: u8) -> dlist.List {
+    let c = mk_comp()
+    let red = mk_fill(mut c, 1.0, 0.0, 0.0)
+    let a = mk_group(mut c, [mk_square(mut c, 10.0), red], mk_transform())
+    let pos = mk_vec(mut c, apart, 0.0)
+    let b = mk_group(mut c, [mk_square(mut c, 10.0), red], model.Transform { pos, ..mk_transform() })
+    let items = mk_items(mut c, [a, b])
+    let both: model.ShapeKind = .Group { items, transform: mk_tr(mut c, mk_transform()), blend }
+    mk_shapes(mut c, [both, mk_square(mut c, 40.0), red])
+}
+
+test "a group with a blend mode blends as one picture" {
+    assert shape_of(mk_blended(5.0, 0)) == "FFF"
+    let l = mk_blended(5.0, 1)
+    assert shape_of(l) == "F[FF]" && blend_at(l, 0) == .Normal && blend_at(l, 2) == .Normal && blend_at(l, 4) == .Multiply
+    // It takes no layer where nothing overlaps.
+    let l = mk_blended(20.0, 1)
+    assert shape_of(l) == "FFF" && blend_at(l, 0) == .Normal && blend_at(l, 1) == .Multiply && blend_at(l, 2) == .Multiply
 }

@@ -35,16 +35,29 @@ priv fn asset(mut l: Loader, v: u32) {
 /// Adds the image that `v` describes for asset `asset`, or answers 0.
 @cold @overflow(wrap)
 priv fn image(mut l: Loader, asset: u32, v: u32) -> u32 {
-    let file = raw(l, get(l, v, 'p'))
+    let p = get(l, v, 'p')
+    let file = raw(l, p)
     if file.is_empty() || get(l, v, 'w') == 0 { return 0 }
     let src: Vec<u8> = []
-    if !starts(file, "data:") { push_unescaped(mut src, raw(l, get(l, v, 'u'))) }
-    push_unescaped(mut src, file)
+    let data = model.Span { at: 0, len: 0 }
+    let embedded = starts(file, "data:")
+    if embedded && l.nodes[p].at >= l.host_from {
+        data = model.Span { at: l.nodes[p].at + 1 + l.host_shift, len: file.len().to_u32() }
+    } else {
+        if !embedded { push_unescaped(mut src, raw(l, get(l, v, 'u'))) }
+        push_unescaped(mut src, file)
+    }
     let image = model.Image {
-        name: name(mut l, asset, K_ID), width: num(l, get(l, v, 'w'), 0.0), height: num(l, get(l, v, 'h'), 0.0), src: intern(mut l, to_text(src))
+        name: name(mut l, asset, K_ID), width: num(l, get(l, v, 'w'), 0.0), height: num(l, get(l, v, 'h'), 0.0), src: intern(mut l, to_text(src)), data
     }
     put(mut l.c.images, image)
     l.c.images.len().to_u32() * 2 - 1
+}
+
+/// What the source of image `i` is, from the `json` that `c` was loaded from: see `model.Image`.
+pub fn image_source(c: model.Comp, i: u64, json: [u8]) -> str {
+    let image = c.images[i]
+    if image.data.len == 0 { c.names[image.src].clone() } else { unescape(json[image.data.at..image.data.at + image.data.len]) }
 }
 
 /// What is known about a composition once everything inside it has been visited.

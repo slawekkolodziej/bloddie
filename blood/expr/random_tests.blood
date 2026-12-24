@@ -85,9 +85,9 @@ priv fn endure(x: str) fails { parse.Error } {
     c.exprs.push(x.clone())
     c.transforms[boss].pos.expr = 1
     for i in 0..c.shapes.len() {
-        if c.shapes[i].kind is .Path { bezier, reversed } {
+        if c.shapes[i].kind is .Path { bezier } {
             c.exprs.push(x.clone())
-            c.shapes[i].kind = .Path { bezier: model.Prop { expr: 2, ..bezier }, reversed }
+            c.shapes[i].kind = .Path { bezier: model.Prop { expr: 2, ..bezier } }
         }
     }
     let s = Script.new()

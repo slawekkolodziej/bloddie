@@ -8,7 +8,7 @@ pub fn needs(comp: model.Comp) -> u32 {
         match s.kind {
             .Merge { mode } => { if mode != .Merge { m |= dlist.SHAPES } }
             .Repeater { .. } | .Round { .. } | .Pucker { .. } | .Zigzag { .. } | .Offset { .. } | .Twist { .. } => m |= dlist.SHAPES
-            .Fill { blend, .. } | .GradFill { blend, .. } | .Stroke { blend, .. } | .GradStroke { blend, .. } => m |= blend_needs(blend)
+            .Group { blend, .. } | .Fill { blend, .. } | .GradFill { blend, .. } | .Stroke { blend, .. } | .GradStroke { blend, .. } => m |= blend_needs(blend)
             _ => {}
         }
     }
@@ -21,6 +21,10 @@ pub fn needs(comp: model.Comp) -> u32 {
         if l.kind is .Text { .. } { m |= dlist.TEXT }
         if is_deep(l) { m |= dlist.SHAPES }
         if l.styles.len > 0 { m |= dlist.FX }
+    }
+    // Of all style parameters only a gradient has a `kind`, and bodymovin leaves its gradients out.
+    for s in comp.styles {
+        for i in s.params.at..s.params.at + s.params.len { if comp.params[i.to_u64()].kind != 0 { m |= dlist.WARP } }
     }
     // Most effects in real files are controls for expressions, which draw nothing.
     for e in comp.effects {

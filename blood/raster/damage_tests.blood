@@ -74,7 +74,7 @@ priv fn gen_fx(mut t: std.Tape, mut l: dlist.List) -> dlist.Fx {
         4 => .Warp { kind: .Tile, m: gen_warp(mut t, mut l, .Tile) }
         5 => .Warp { kind: if t.pick(2) == 0 { .Bulge } else { .Pin }, m: gen_warp(mut t, mut l, .Bulge) }
         _ => {
-            let kind = [dlist.Shadow.Under, .Alone, .Inner, .Center, .Satin, .SatinInverted, .Outline, .Choke][t.pick(8)]
+            let kind = [dlist.Shadow.Under, .Alone, .Inner, .Center, .Satin, .SatinInverted, .Outline, .Choke, .Below][t.pick(9)]
             let size = if kind is .Choke { sigma * (0.8 - unit(mut t)) } else { sigma }
             .Shadow { kind, color: gen_color(mut t), dx, dy, size, gain: 1.0 + unit(mut t), blend: gen_blend(mut t) }
         }
@@ -263,4 +263,10 @@ test "a new size or image redraws everything" {
     assert r.render(mut s, l, mut px.view_of_mut(), false).is_empty()
     l.width = 2
     assert r.render(mut s, l, mut px.view_of_mut(), false) == Damage { x: 0, y: 0, w: 2, h: 4 }
+}
+
+test "a path and its mirror image have different hashes" {
+    let h = mix(0, 1)
+    // The second point turns both signs, where the first one turned only y.
+    assert mix_f(mix_f(h, 3.0, 4.0), 5.0, 6.0) != mix_f(mix_f(h, 3.0, -4.0), -5.0, -6.0)
 }

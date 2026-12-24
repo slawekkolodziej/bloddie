@@ -22,6 +22,7 @@ priv fn grow_width(by: f32) -> f32 { if by > 0.0 { by.min(MAX_GROW) } else { 0.0
 /// Writes the layer's alpha, or its `inverse`, grown by a distance, to `s.plane`. Returns the area.
 @overflow(wrap)
 priv fn grow_alpha(l: Layer, mut s: FxScratch, by: f32, inverse: bool) -> Area {
+    s.cast = NO_CAST
     let width = grow_width(by)
     let full = area_spread(l.touched, even_reach(edge_reach(by)))
     let to = if inverse { full } else { area_intersect(full, l.area) }
@@ -56,7 +57,7 @@ priv fn grow_alpha(l: Layer, mut s: FxScratch, by: f32, inverse: bool) -> Area {
         }
         nearest(s.far.plane, mut s.far.next, y * stride + rim, w, 1, rim, rim, s.far.costs)
     }
-    let flat = padded(w, 1)
+    let flat = padded(w)
     grow_bytes(mut s.plane, h * flat)
     let last: u16 = 0
     let cov: u8 = 255
@@ -103,11 +104,22 @@ priv fn nearest(from: [u16], mut to: [u16], at: u64, n: u64, step: u64, before: 
 @overflow(wrap)
 priv fn shape_row(l: Layer, y: i32, t: Area, mut out: [u8]) {
     let view = view_of(l.area)
-    let at = offset_in(view, t.x0, y) + 3
-    for i in 0..area_width(t) {
-        let a = l.px[at + i * 4]
-        out[i] = a
+    let n = area_width(t)
+    if n == 0 { return }
+    alpha_row(mut out[0..n], l.px, offset_in(view, t.x0, y) + 3)
+    let i: u64 = 0
+    while i < n {
+        // Mostly there is nothing to do for eight pixels at once.
+        if i + 8 <= n {
+            let all = std.bytes.load_u64_le(out, i)
+            if all == 0 || all == 0xFFFF_FFFF_FFFF_FFFF {
+                i += 8
+                continue
+            }
+        }
+        let a = out[i]
         if a != 0 && a != 255 { out[i] = (a.to_u32() * 255 / most_around(l, view, t.x0 + i.to_i32(), y)).to_u8() }
+        i += 1
     }
 }
 
@@ -128,40 +140,36 @@ priv fn most_around(l: Layer, view: View, x: i32, y: i32) -> u32 {
 @overflow(wrap)
 priv fn surround(mut l: Layer, mut s: FxScratch, width: f32, color: Option<u32>, bounds: Area) {
     let to = grow_alpha(l, mut s, width, false)
-    let view = view_of(l.area)
     let t = area_intersect(l.touched, to)
     let w = area_width(t)
     for y in t.y0..t.y1 {
         shape_row(l, y, t, mut s.cov)
-        let at = plane_at(to, t.x0, y)
-        for x in 0..w { s.plane[at + x] = mul_byte(s.plane[at + x].to_u32(), 255 - s.cov[x].to_u32()).to_u8() }
+        let line = s.plane.slice_mut(plane_at(to, t.x0, y), plane_at(to, t.x0, y) + w)
+        for i in 0..w { line[i] = mul_byte(line[i].to_u32(), 255 - s.cov[i].to_u32()).to_u8() }
     }
-    let own = color is .None
-    if own {
-        grow_bytes(mut s.base, l.px.len())
-        let _ = std.slice.copy_bytes(mut s.base.view_of_mut(), l.px)
-        blur_layer(mut l, mut s, grow_width(width), grow_width(width), false, bounds)
-    }
-    l.touched = area_union(l.touched, to)
-    let ink = color ?? 0
-    // Blurring may have reached further than the line.
-    let all = if own { l.touched } else { to }
-    for y in all.y0..all.y1 {
-        let at = offset_in(view, all.x0, y)
-        let inside = y >= to.y0 && y < to.y1
-        let row = if inside { plane_at(to, all.x0, y) } else { 0 }
-        for x in all.x0..all.x1 {
-            let cov: u32 = if inside && x >= to.x0 && x < to.x1 { s.plane[row].to_u32() } else { 0 }
-            let px = std.bytes.load_u32_le(l.px, at)
-            if own {
-                ink = if cov == 0 || px >> 24u32 == 0 { 0 } else { unpremultiply_px(px) | 0xFF00_0000 }
-                px = std.bytes.load_u32_le(s.base, at)
-            }
-            // Side by side, the two shares of an edge pixel add up; over each other they would not.
-            if own || cov > 0 { std.bytes.store_u32_le(mut l.px.items, at, px + mul_px(ink, cov)) }
-            at += 4
-            row += 1
+    if color is .Some(ink) {
+        l.touched = area_union(l.touched, to)
+        for y in to.y0..to.y1 {
+            let at = offset_in(view_of(l.area), to.x0, y)
+            tint_row(mut l.px.slice_mut(at, at + area_width(to) * 4), shadow_row(s.plane, to, y), 0, 0, ink, .Everywhere)
         }
+        return
+    }
+    grow_bytes(mut s.base, l.px.len())
+    let _ = std.slice.copy_bytes(mut s.base.view_of_mut(), l.px)
+    blur_layer(mut l, mut s, grow_width(width), grow_width(width), false, bounds, to)
+    l.touched = area_union(l.touched, to)
+    grow_bytes(mut s.row, area_width(to) * 4)
+    for y in to.y0..to.y1 {
+        let at = offset_in(view_of(l.area), to.x0, y)
+        let end = at + area_width(to) * 4
+        let row = s.row.slice_mut(0, end - at)
+        let _ = std.slice.copy_bytes(mut row, l.px.view_of()[at..end])
+        bare_row(mut row)
+        let _ = std.slice.copy_bytes(mut l.px.slice_mut(at, end), s.base.view_of()[at..end])
+        mask_row(mut row, shadow_row(s.plane, to, y))
+        // Side by side, the two shares of an edge pixel add up; over each other they would not.
+        blend_row(.Add, mut l.px.slice_mut(at, end), row)
     }
 }
 

@@ -20,6 +20,21 @@ pub struct Loaded {
     pub animations: Vec<str>
     pub active: u32
     pub slots: Slots
+    pub settings: Settings
+}
+
+/// How an archive wants its animation played. What it does not say, and plain JSON never does, is as
+/// in the defaults: once, forwards, over nothing.
+@derive(Copy, Eq, Show)
+pub struct Settings {
+    pub autoplay: bool
+    /// Times to play; 0 is for ever.
+    pub loops: u32
+    /// Negative is reverse.
+    pub speed: f32
+    pub bounce: bool
+    /// `0xRRGGBBAA`
+    pub background: u32
 }
 
 /// Loads Lottie JSON, a `.lottie` archive (its initial animation) or a gzipped or zipped JSON file.
@@ -27,7 +42,7 @@ pub fn load(data: [u8]) -> Loaded fails { Error } { load_animation(data, "")? }
 
 /// `load`, choosing one of `Loaded.animations`.
 pub fn load_animation(data: [u8], id: str) -> Loaded fails { Error } {
-    if is_packed(data) { load_packed(data, id)? } else { load_json(data)? }
+    if is_packed(data) { load_packed(data, id)? } else { load_json(data, 0)? }
 }
 
 /// All of the unpacking code is reached from here.
@@ -35,17 +50,19 @@ pub fn load_animation(data: [u8], id: str) -> Loaded fails { Error } {
 priv fn load_packed(data: [u8], id: str) -> Loaded fails { Error } {
     if is_zip(data) { return load_archive(data, id)? }
     let json = gunzip(data)?
-    load_json(json)?
+    load_json(json, model.NONE)?
 }
 
 /// Frame numbers stay small enough that adding one frame makes a difference in an `f32`.
 priv const MAX_FRAME: f32 = 1e6
 
+/// `host_from` is 0 if the host has `src`, and `NONE` if it does not.
 @cold @overflow(wrap)
-priv fn load_json(src: [u8]) -> Loaded fails { Error } {
+priv fn load_json(src: [u8], host_from: u32) -> Loaded fails { Error } {
     let l = new_loader(src)?
+    l.host_from = host_from
     map_file(mut l)?
-    let r = Loaded { comp: model.Comp.new(), warnings: warnings(l), assets: [], animations: [], active: 0, slots: new_slots(mut l) }
+    let r = Loaded { comp: model.Comp.new(), warnings: warnings(l), assets: [], animations: [], active: 0, slots: new_slots(mut l), settings: Settings { autoplay: false, loops: 1, speed: 1.0, bounce: false, background: 0 } }
     // Taking `l` apart instead would drop its other fields one by one.
     std.mem.swap(mut r.comp, mut l.c)
     r
@@ -61,6 +78,8 @@ priv fn map_file(mut l: Loader) fails { Error } {
     // Everything absent: the identity.
     let _ = transform(mut l, 0)
     l.version = parse_version(raw(l, get(l, ROOT, 'v')))
+    l.converted = flag(l, get(l, ROOT, K_CONVERTED))
+    if l.converted { l.version = std.u32.MAX }
 
     read(mut l, ROOT, HEADER)
     l.c.width = l.n[0]

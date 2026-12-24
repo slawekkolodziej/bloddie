@@ -128,7 +128,7 @@ priv fn glyph_path(mut ev: Evaluator, comp: model.Comp, items: model.Span, t: f3
         let s = comp.shapes[i]
         if s.hidden || !spend(mut ev, 1) { continue }
         match s.kind {
-            .Group { items: inner, transform } => {
+            .Group { items: inner, transform, .. } => {
                 let own = matrix_at(comp, comp.transforms[transform.to_u64()], t, 0.0)
                 glyph_path(mut ev, comp, inner, t, m.mul(own), depth + 1, mut path)
             }

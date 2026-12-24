@@ -13,7 +13,7 @@ pub fn open(path: str) -> engine.Anim needs { std.sys.Fs, std.sys.Stdio } fails 
         parse.Error.NotLottie => fail Failure { message: "$path: not a Lottie file" },
         parse.Error.Limits => fail Failure { message: "$path: too big" },
     }
-    load_images(mut anim, path)
+    load_images(mut anim, path, data)
     anim
 }
 
