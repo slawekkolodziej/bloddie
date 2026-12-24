@@ -133,7 +133,7 @@ export function fakeEngine(): Exports {
         a.last = undefined
       }
       if (cmd === 2) [a.playing, a.frame, a.done] = [false, a.lo, 0]
-      if (cmd === 3) a.frame = Math.min(Math.max(x, a.lo), a.hi - 1)
+      if (cmd === 3) [a.frame, a.done] = [Math.min(Math.max(x, a.lo), a.hi - 1), 0]
       if (cmd === 4) a.speed = x
       if (cmd === 5) a.loops = x
       if (cmd === 6) [a.lo, a.hi] = x === y ? [a.json.ip, a.json.op] : [x, y]
@@ -178,6 +178,6 @@ export function fakeEngine(): Exports {
       new Int32Array(memory.buffer, rect, 4).set([0, 0, a.width, a.height])
       return 1
     },
-    bl_slot: (_, id, _name, len) => (!get(id) ? -1 : len > 8 ? -5 : 0),
+    bl_slot: (_, id, _name, _nameLen, _json, len) => (!get(id) ? -1 : len > 8 ? -5 : 0),
   }
 }

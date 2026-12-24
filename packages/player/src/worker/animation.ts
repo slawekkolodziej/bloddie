@@ -11,6 +11,13 @@ const fits = ['contain', 'cover', 'fill', 'none', 'scale-down']
 const STEP_MS = 240
 const MAX_STEPS = 100_000
 
+/**
+ * Measured with 30 small and 8 large canvases: the default context is the cheapest in Chrome, where a
+ * CPU canvas costs 1.7 times as much in total, and makes no difference in Firefox. WebKit is the
+ * exception: accelerated worker canvases crash WebKitGTK. ImageBitmaps are 3 to 10 times slower.
+ */
+const cpuCanvas = /AppleWebKit(?!.*Chrome)/.test(navigator.userAgent)
+
 /** The canvas side of an animation, kept when a player is destroyed so that the next one can use it. */
 export interface Surface {
   canvas: OffscreenCanvas | undefined
@@ -295,7 +302,7 @@ export class Animation implements Paced {
     if (!canvas) return
     if (canvas.width !== width) canvas.width = width
     if (canvas.height !== height) canvas.height = height
-    surface.context ??= canvas.getContext('2d')!
+    surface.context ??= canvas.getContext('2d', { willReadFrequently: cpuCanvas })!
     const [x, y, w, h] = engine.rect as unknown as [number, number, number, number]
     surface.context.putImageData(this.#image, 0, 0, x, y, w, h)
   }

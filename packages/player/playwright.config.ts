@@ -14,6 +14,7 @@ export default defineConfig({
   projects: [
     { name: 'chromium', use: devices['Desktop Chrome'] },
     { name: 'firefox', use: devices['Desktop Firefox'] },
-    { name: 'webkit', use: devices['Desktop Safari'] },
+    // WebKitGTK crashes in about 1 of 25 pages that draw to a worker canvas, whatever they draw.
+    { name: 'webkit', use: { ...devices['Desktop Safari'], deviceScaleFactor: 1 }, retries: 2 },
   ],
 })

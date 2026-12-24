@@ -126,28 +126,37 @@ export const unwatch = (margin: string, canvas: Element) => margins.get(margin)?
 
 /** Reports the size now and on every change, in device pixels. */
 export function measure(canvas: Element) {
-  sizes ??= new ResizeObserver((entries) => {
-    for (const entry of entries) {
-      const exact = entry.devicePixelContentBoxSize?.[0]
-      const css = entry.contentBoxSize[0]!
-      const scale = exact ? 1 : devicePixelRatio
-      const box = exact ?? css
-      byCanvas.get(entry.target)?.resized(Math.round(box.inlineSize * scale), Math.round(box.blockSize * scale))
-    }
-  })
+  if (!sizes) {
+    sizes = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const { inlineSize, blockSize } = entry.contentBoxSize[0]!
+        const exact = entry.devicePixelContentBoxSize?.[0]
+        const [width, height] = [inlineSize * devicePixelRatio, blockSize * devicePixelRatio]
+        // The exact size only settles rounding. In the device emulation of DevTools it ignores the pixel ratio.
+        const trust = exact && Math.abs(exact.inlineSize - width) < 2
+        byCanvas.get(entry.target)?.resized(trust ? exact.inlineSize : Math.round(width), trust ? exact.blockSize : Math.round(height))
+      }
+    })
+    watchRatio()
+  }
   try {
     sizes.observe(canvas, { box: 'device-pixel-content-box' })
   } catch {
-    // Safari: CSS pixels only, and nothing fires when the window moves to another display.
+    // Safari knows CSS pixels only.
     sizes.observe(canvas)
-    matchMedia(`(resolution:${devicePixelRatio}dppx)`).addEventListener(
-      'change',
-      () => {
-        if (byCanvas.has(canvas)) sizes!.unobserve(canvas), measure(canvas)
-      },
-      { once: true },
-    )
   }
+}
+
+/** A window that moves to another display changes no sizes in CSS pixels, so the observer may stay silent. */
+function watchRatio() {
+  const again = () => {
+    for (const canvas of byCanvas.keys()) {
+      sizes!.unobserve(canvas)
+      measure(canvas)
+    }
+    watchRatio()
+  }
+  matchMedia(`(resolution:${devicePixelRatio}dppx)`).addEventListener('change', again, { once: true })
 }
 
 export function join(client: Client): number {

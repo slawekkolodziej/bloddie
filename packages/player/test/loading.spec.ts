@@ -1,0 +1,113 @@
+import { expect, file, test } from './helpers.ts'
+
+const heart = '/corpus/lottiefiles/shapes/ellipse.json'
+
+test('nothing is requested until the canvas comes near the viewport', async ({ stand, page }) => {
+  await stand.open({ real: true })
+  const before = stand.requests.length
+  await stand.add({ src: heart, autoplay: true }, { top: 5000 })
+  await page.waitForTimeout(1500)
+  expect(stand.requests.slice(before)).toEqual([])
+  expect(page.workers()).toHaveLength(0)
+  expect(await stand.stats()).toBeUndefined()
+
+  // 200px below the fold is inside the default margin of 300px.
+  const height = page.viewportSize()!.height
+  await stand.scroll(5000 - height - 200)
+  await expect.poll(() => stand.requests.slice(before)).toEqual(expect.arrayContaining(['/dist/worker.js', heart, '/dist/engine.wasm']))
+})
+
+test('a preloaded animation has its first frame ready but does not play', async ({ stand, page }) => {
+  await stand.open()
+  await stand.add({ src: file(), autoplay: true, loop: true }, { top: page.viewportSize()!.height + 100 })
+  await stand.waitFor('ready')
+  await expect.poll(async () => (await stand.stats()).renders).toBe(1)
+  expect(await stand.during(300)).toEqual({ wakeups: 0, renders: 0 })
+  expect(await stand.pixel()).toEqual([0, 100, 200, 255])
+})
+
+test('the same file on many canvases is downloaded once', async ({ stand }) => {
+  await stand.open()
+  for (let i = 0; i < 5; i++) await stand.add({ src: '/corpus/lottiefiles/shapes/ellipse.json' }, { top: i * 100 })
+  for (let i = 0; i < 5; i++) await stand.waitFor('ready', i)
+  expect(stand.requests.filter((path) => path.endsWith('ellipse.json'))).toHaveLength(1)
+})
+
+test('takes JSON text, objects and bytes', async ({ stand, page }) => {
+  await stand.open()
+  await stand.add({ src: file({ w: 1 }) })
+  await stand.add({ src: ` ${JSON.stringify(file({ w: 2 }))}` })
+  await page.evaluate((json) => {
+    const bytes = new TextEncoder().encode(json)
+    for (const src of [bytes, bytes.buffer]) {
+      const canvas = document.body.appendChild(document.createElement('canvas'))
+      const player = new window.bloddie.Player(canvas, { src })
+      const index = window.players.push(player) - 1
+      player.on('ready', (info) => window.events.push([index, 'ready', info]))
+    }
+  }, JSON.stringify(file({ w: 3 })))
+  expect((await stand.waitFor('ready', 0)).width).toBe(1)
+  expect((await stand.waitFor('ready', 1)).width).toBe(2)
+  // The same buffer twice: it is copied, not taken away from the caller.
+  expect((await stand.waitFor('ready', 2)).width).toBe(3)
+  expect((await stand.waitFor('ready', 3)).width).toBe(3)
+})
+
+test('decodes images, also embedded ones, and skips broken ones', async ({ stand, page }) => {
+  await stand.open()
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 400
+    const context = canvas.getContext('2d')!
+    context.fillStyle = 'rgb(9,8,7)'
+    context.fillRect(0, 0, 400, 400)
+    return canvas.toDataURL()
+  })
+  await stand.add({ src: file({ assets: [{ w: 100, h: 100, u: '', p: png }, { w: 1, h: 1, u: 'images/', p: 'missing.png' }] }) })
+  const info = await stand.waitFor('ready')
+  expect(info.warnings).toEqual([expect.stringContaining('Image 1 was skipped')])
+  await expect.poll(() => stand.pixel()).toEqual([0, 8, 7, 255])
+})
+
+test('commands given before loading are not lost', async ({ stand, page }) => {
+  await stand.open()
+  await stand.add({ src: file() }, { top: 3000 })
+  await page.evaluate(() => window.players[0]!.seek(42))
+  await stand.scroll(3000)
+  await expect.poll(() => stand.frame()).toBe(42)
+})
+
+test('importing on a server does nothing and does not fail', async () => {
+  const [index, element] = ['../dist/index.js', '../dist/element.js']
+  expect(Object.keys(await import(index)).sort()).toEqual(['Player', 'configure', 'stats'])
+  expect(Object.keys(await import(element))).toEqual(['BloddiePlayer'])
+})
+
+test('works under a strict Content-Security-Policy', async ({ stand, page }) => {
+  const violations: string[] = []
+  page.on('console', (message) => /Content.Security.Policy/i.test(message.text()) && violations.push(message.text()))
+  await page.goto('/page?strict')
+  // page.evaluate is exempt from the policy, what it starts is not.
+  await page.evaluate(async () => {
+    const url = '/dist/index.js'
+    window.bloddie = await import(url)
+    window.players = []
+    window.events = []
+    window.bloddie.configure({ workerUrl: '/fake/worker.js?strict' })
+  })
+  await stand.add({ src: file(), autoplay: true })
+  await stand.waitFor('ready')
+  expect(violations).toEqual([])
+})
+
+test('works when the library comes from another origin', async ({ stand, page }) => {
+  await page.goto('/page')
+  await page.evaluate(async () => {
+    const url = 'http://127.0.0.1:4317/dist/index.js'
+    window.bloddie = await import(url)
+    window.players = []
+    window.events = []
+  })
+  await stand.add({ src: heart })
+  await expect.poll(() => stand.requests).toEqual(expect.arrayContaining(['/dist/worker.js', '/dist/engine.wasm']))
+})

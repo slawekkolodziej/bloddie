@@ -28,7 +28,7 @@ export function serve(port: number) {
     if (strict || request.headers.referer?.includes('strict')) {
       response.setHeader(
         'content-security-policy',
-        "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self'",
+        "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'",
       )
     }
     response.setHeader('access-control-allow-origin', '*')
