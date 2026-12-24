@@ -4,6 +4,8 @@
   "type": "module",
   "packageManager": "pnpm@11.20.0",
   "scripts": {
-    "build:wasm": "scripts/build-wasm.sh"
+    "build:wasm": "scripts/build-wasm.sh",
+    "visual": "pnpm --filter @bloddie/visual -s visual",
+    "bench": "pnpm --filter @bloddie/visual -s bench"
   }
 }

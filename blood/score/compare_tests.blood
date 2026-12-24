@@ -66,6 +66,18 @@ test "a slight tint is an error but not clearly wrong" {
     assert d == Difference { ink: 407, wrong: 0, error: 4070 }
 }
 
+test "a flat backdrop is not content, what stands on it is" {
+    let plain = boxed(0, 0, W, H, WHITE)
+    let marked = boxed(0, 0, W, H, WHITE)
+    let at = marked.at(20, 5)
+    marked.black[at] = 0
+    marked.white[at] = 0
+    assert content(plain) == 0
+    assert content(marked) == 1
+    assert difference(plain, marked) == Difference { ink: 1, wrong: 1, error: 255 }
+    assert content(boxed(2, 2, 6, 6, WHITE)) == 16
+}
+
 test "the last column and row are compared" {
     let a = boxed(0, 0, W, H, WHITE)
     assert difference(a, boxed(0, 0, W - 3, H, WHITE)).wrong == 3 * 11
@@ -76,7 +88,7 @@ test "sizes that differ and empty images are handled" {
     let small = Planes.of(image.Image { w: 1, h: 1, pixels: [0, 0, 0, 255] })
     let empty = Planes.of(image.Image { w: 0, h: 0, pixels: [] })
     assert errors(small, boxed(0, 0, 1, 1, BLACK)) is .None
-    assert difference(small, small).ink == 1
+    assert difference(small, small) == Difference { ink: 0, wrong: 0, error: 0 }
     assert difference(empty, empty).ink == 0
 }
 

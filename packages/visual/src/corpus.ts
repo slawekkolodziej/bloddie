@@ -37,6 +37,7 @@ export interface CorpusFile {
 }
 
 export interface Lottie {
+  v?: string
   w: number
   h: number
   ip: number

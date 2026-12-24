@@ -4,7 +4,7 @@ namespace score
 ///
 ///     HEATMAP.png<tab>A.png<tab>B.png<tab>C.png...
 ///
-/// Each line answers one line of JSON: `ink` counts the visible pixels of each image, `pairs` holds
+/// Each line answers one line of JSON: `ink` counts the content pixels of each image, `pairs` holds
 /// `[i, j, ink, wrong, error]` for every two of them (see `Difference`). The heatmap shows A against
 /// whichever other image is closest to it; `-` skips it.
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
@@ -35,7 +35,7 @@ priv fn score_line(line: str) -> str needs { std.sys.Fs } fails { Unreadable } {
     for path in paths[1..] { frames.push(read_planes(path)?) }
 
     let ink: Vec<str> = []
-    for f in frames { ink.push("${visible(f)}") }
+    for f in frames { ink.push("${content(f)}") }
     let pairs: Vec<str> = []
     let closest: Option<(u64, u64)> = .None
     for i in 0..frames.len() {

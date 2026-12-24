@@ -3,15 +3,15 @@ namespace score
 /// A channel off by more than this, after forgiving antialiasing, is clearly wrong. Smaller errors
 /// are rounding, dithering and slightly different gradient or blur math.
 pub const CLEARLY_WRONG: u8 = 32
-/// Alpha up to this is not visible.
+/// Alpha up to this is not visible, and a color this close to the background is background.
 pub const INVISIBLE: u8 = 4
 
 @derive(Copy, Eq, Show)
 pub struct Difference {
-    /// Pixels where either image has something.
+    /// Pixels where either image has content (see `Planes.is_content`), or they visibly differ.
     pub ink: u64
     pub wrong: u64
-    /// Sum over pixels of the worst channel's error, 0 to 255 each.
+    /// Sum over pixels of the worst channel's error, 0 to 255 each, invisible ones left out.
     pub error: u64
 }
 
@@ -41,19 +41,41 @@ pub fn errors(a: Planes, b: Planes) -> Option<Errors> {
 
 pub fn summarize(a: Planes, b: Planes, e: Errors) -> Difference {
     let d = Difference { ink: 0, wrong: 0, error: 0 }
-    for i in 0..e.px.len() {
-        if a.alpha[i] > INVISIBLE || b.alpha[i] > INVISIBLE { d.ink += 1 }
-        if e.px[i] > CLEARLY_WRONG { d.wrong += 1 }
-        d.error += e.px[i].to_u64()
+    for y in 0..e.h {
+        for x in 0..e.w {
+            let error = e.px[y * e.w + x]
+            let visible = error > INVISIBLE
+            if visible || a.is_content(x, y) || b.is_content(x, y) { d.ink += 1 }
+            if error > CLEARLY_WRONG { d.wrong += 1 }
+            if visible { d.error += error.to_u64() }
+        }
     }
     d
 }
 
-pub fn visible(p: Planes) -> u64 {
+pub fn content(p: Planes) -> u64 {
     let n: u64 = 0
-    for a in p.alpha { if a > INVISIBLE { n += 1 } }
+    for y in 0..p.h {
+        for x in 0..p.w { if p.is_content(x, y) { n += 1 } }
+    }
     n
 }
+
+/// Visible and not the flat background a scene is often set on, for which the top left pixel stands.
+/// Without this a large backdrop would make every error on it look small.
+@inline
+pub fn Planes.is_content(p: Planes, x: u64, y: u64) -> bool {
+    if p.alpha[y * p.w + x] <= INVISIBLE { return false }
+    if p.alpha[0] <= INVISIBLE { return true }
+    let (at, corner) = (p.at(x, y), p.at(0, 0))
+    for c in 0..3 {
+        if apart(p.black[at + c], p.black[corner + c]) || apart(p.white[at + c], p.white[corner + c]) { return true }
+    }
+    false
+}
+
+@inline
+priv fn apart(a: u8, b: u8) -> bool { (if a > b { a - b } else { b - a }) > INVISIBLE }
 
 /// The errors in red over a faint gray copy of `under`.
 pub fn heatmap(e: Errors, under: Planes) -> image.Image {

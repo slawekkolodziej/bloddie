@@ -7,7 +7,7 @@ const SHAPE: Record<string, string> = {
   zz: "zig-zag", op: "offset-path", tw: "twist", no: "no-style",
 }
 const EFFECT: Record<number, string> = {
-  0: "slider", 1: "angle", 2: "color-control", 3: "point", 4: "checkbox", 5: "custom", 7: "dropdown", 20: "tint", 21: "fill",
+  0: "slider", 1: "angle", 2: "color-control", 3: "point", 4: "checkbox", 7: "dropdown", 20: "tint", 21: "fill",
   22: "stroke", 23: "tritone", 24: "levels", 25: "drop-shadow", 26: "radial-wipe", 27: "displacement", 28: "matte3",
   29: "gaussian-blur", 30: "twirl", 31: "mesh-warp", 32: "wavy", 33: "spherize", 34: "puppet", 35: "transform",
 }
@@ -19,6 +19,9 @@ const STYLE = ["stroke", "drop-shadow", "inner-shadow", "outer-glow", "inner-glo
 /** Too common to explain a failure, so left out. */
 const NOISE = new Set(["shape:group", "shape:fill", "shape:path", "layer:shape", "layer:null", "layer:precomp"])
 
+/** Bodymovin before 4.1.9 wrote colors as 0..255. */
+export const LEGACY_COLORS = "legacy-colors"
+
 /** What a file exercises, as `kind` or `kind:detail` tags. */
 export function features(lottie: Lottie): string[] {
   const tags = new Set<string>()
@@ -26,6 +29,7 @@ export function features(lottie: Lottie): string[] {
   for (const layers of [lottie.layers, ...(lottie.assets ?? []).map((a) => a.layers)]) {
     if (Array.isArray(layers)) for (const layer of layers) layerFeatures(layer, tags)
   }
+  if (olderThan(lottie.v, [4, 1, 9])) tags.add(LEGACY_COLORS)
   if (hasExpression([lottie.layers, lottie.assets])) tags.add("expression")
   return [...tags].filter((t) => !NOISE.has(t)).sort()
 }
@@ -47,7 +51,7 @@ function layerFeatures(layer: any, tags: Set<string>): void {
     if (mask.x && !isZero(mask.x)) tags.add("mask-expansion")
     if (mask.f && !isZero(mask.f)) tags.add("mask-feather")
   }
-  for (const effect of layer.ef ?? []) tags.add(`effect:${EFFECT[effect.ty] ?? effect.ty}${effect.ty === 5 && effect.mn ? `:${effect.mn}` : ""}`)
+  for (const effect of layer.ef ?? []) tags.add(`effect:${EFFECT[effect.ty] ?? effect.mn ?? effect.ty}`)
   for (const style of layer.sy ?? []) tags.add(`style:${STYLE[style.ty] ?? style.ty}`)
   if (layer.t?.a?.length) tags.add("text-animator")
   if (layer.t?.p && Object.keys(layer.t.p).length) tags.add("text-path")
@@ -65,6 +69,12 @@ function shapeFeatures(shape: any, tags: Set<string>, depth: number): void {
   if ((shape.ty === "gf" || shape.ty === "gs") && shape.t === 2) tags.add("gradient-radial")
   if (shape.ty === "tm" && shape.m === 2) tags.add("trim-individually")
   for (const child of shape.it ?? []) shapeFeatures(child, tags, depth + 1)
+}
+
+function olderThan(version: string | undefined, limit: number[]): boolean {
+  const parts = version?.split(".").map(Number)
+  const at = limit.findIndex((n, i) => (parts?.[i] ?? n) !== n)
+  return at >= 0 && parts![at] < limit[at]
 }
 
 function isZero(property: any): boolean {

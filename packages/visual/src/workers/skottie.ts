@@ -1,25 +1,18 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
-import { dirname, join } from "node:path"
-import type { CanvasKit as Kit } from "canvaskit-wasm"
-import canvaskit from "canvaskit-wasm/full"
+import { join } from "node:path"
 import { externalImages, readLottie } from "../corpus.ts"
 import { fontFiles } from "../fonts.ts"
-import { packageFile, type RenderJob, type RenderResult } from "../oracles.ts"
+import type { RenderJob, RenderResult } from "../oracles.ts"
 import { CORPUS, ensureDir } from "../paths.ts"
 import { Fatal, serveJobs } from "../pool.ts"
+import { skia } from "../skia.ts"
 
 // Skia's complaints end up in the console. The module binds these when it loads.
 const log: string[] = []
 console.log = console.warn = console.error = (...line: unknown[]) => void log.push(line.join(" "))
-const bin = dirname(packageFile("canvaskit-wasm", "bin/full/canvaskit.js"))
-// The package describes its CommonJS export as an ES default.
-const init = canvaskit as unknown as (options: object) => Promise<Kit>
-const loading = init({
-  locateFile: (file: string) => join(bin, file),
-})
 
 serveJobs<RenderJob, RenderResult>(async ({ path, inPoint, size, frames, outDir }) => {
-  const CanvasKit = await loading
+  const kit = await skia()
   log.length = 0
   const lottie = readLottie(path)
   const assets: Record<string, ArrayBuffer> = {}
@@ -28,15 +21,15 @@ serveJobs<RenderJob, RenderResult>(async ({ path, inPoint, size, frames, outDir 
   }
   for (const font of fontFiles(lottie)) assets[font.name] = bytes(font.file)
   try {
-    const animation = CanvasKit.MakeManagedAnimation(JSON.stringify(lottie), assets)
+    const animation = kit.MakeManagedAnimation(JSON.stringify(lottie), assets)
     if (!animation) throw new Error(`Skottie refused the file. ${log.join(" ")}`.trim())
-    const surface = CanvasKit.MakeSurface(size.w, size.h)!
+    const surface = kit.MakeSurface(size.w, size.h)!
     const canvas = surface.getCanvas()
     ensureDir(outDir)
     for (const frame of frames) {
-      canvas.clear(CanvasKit.TRANSPARENT)
+      canvas.clear(kit.TRANSPARENT)
       animation.seekFrame(frame - inPoint)
-      animation.render(canvas, CanvasKit.LTRBRect(0, 0, size.w, size.h))
+      animation.render(canvas, kit.LTRBRect(0, 0, size.w, size.h))
       surface.flush()
       const image = surface.makeImageSnapshot()
       writeFileSync(join(outDir, `${frame}.png`), image.encodeToBytes()!)
