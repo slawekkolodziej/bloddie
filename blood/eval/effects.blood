@@ -1,14 +1,254 @@
 namespace eval
 
-/// The layer's effects and then its styles, in application order. Runs once per visible layer,
-/// before it is composited.
-priv fn layer_fx(comp: model.Comp, l: model.Layer, m: geom.Mat, t: f32, mut out: dlist.List) -> dlist.Span {
-    let at = out.fx.len().to_u32()
-    add_effects(comp, l, m, t, mut out)
-    add_styles(comp, l, m, t, mut out)
-    dlist.Span { at, len: out.fx.len().to_u32() - at }
+/// More effects than this on one layer are ignored.
+priv const MAX_EFFECTS: u32 = 64
+
+@derive(Copy)
+priv enum EffectKind {
+    Unknown, Fill, Tint, Tritone, Stroke, Levels, EasyLevels, Shadow, Blur, RadialWipe, Matte, Brightness, Hue
+    Invert, Gray, Ramp, Transform, Threshold, Shift, LinearWipe, Blinds, Choke
 }
 
-/// Appends the layer's effects to `out.fx`, with lengths in device pixels (`m` is layer to device
-/// space).
-priv fn add_effects(comp: model.Comp, l: model.Layer, m: geom.Mat, t: f32, mut out: dlist.List) {}
+/// By match name, and for files without one by the number bodymovin gives it.
+priv fn kind_of(comp: model.Comp, e: model.Effect) -> EffectKind {
+    if !e.enabled { return .Unknown }
+    match comp.names[e.match_name.to_u64()] {
+        "ADBE Fill" => .Fill
+        "ADBE Tint" => .Tint
+        "ADBE Tritone" => .Tritone
+        "ADBE Stroke" => .Stroke
+        "ADBE Pro Levels2" => .Levels
+        "ADBE Easy Levels2" => .EasyLevels
+        "ADBE Drop Shadow" => .Shadow
+        "ADBE Gaussian Blur 2" => .Blur
+        "ADBE Gaussian Blur" => .Blur
+        "ADBE Radial Wipe" => .RadialWipe
+        "ADBE Set Matte3" => .Matte
+        "ADBE Brightness & Contrast 2" => .Brightness
+        "ADBE HUE SATURATION" => .Hue
+        "ADBE Invert" => .Invert
+        "ADBE Black&White" => .Gray
+        "ADBE Ramp" => .Ramp
+        "ADBE Geometry2" => .Transform
+        "ADBE Threshold2" => .Threshold
+        "ADBE Shift Channels" => .Shift
+        "ADBE Linear Wipe" => .LinearWipe
+        "ADBE Venetian Blinds" => .Blinds
+        "ADBE Simple Choker" => .Choke
+        _ => match e.ty {
+            20 => .Tint
+            21 => .Fill
+            22 => .Stroke
+            23 => .Tritone
+            24 => .Levels
+            25 => .Shadow
+            26 => .RadialWipe
+            28 => .Matte
+            29 => .Blur
+            _ => .Unknown
+        }
+    }
+}
+
+/// Parameters of one effect or style at one time.
+@derive(Copy)
+pub struct Args { at: u64, len: u64, t: f32 }
+
+priv fn args_of(s: model.Span, t: f32) -> Args { Args { at: s.at.to_u64(), len: s.len.to_u64(), t } }
+
+pub fn Args.prop(a: Args, comp: model.Comp, i: u64) -> model.Prop {
+    if i < a.len { comp.params[a.at + i].value } else { model.Prop.absent() }
+}
+
+/// Numbers from files, tamed so that no later step can overflow.
+priv const HUGE: f32 = 1e6
+
+@inline
+priv fn tame(x: f32) -> f32 { x.max(-HUGE).min(HUGE) }
+
+pub fn Args.num(a: Args, comp: model.Comp, i: u64, missing: f32) -> f32 { tame(num_at(comp, a.prop(comp, i), a.t, missing)) }
+
+/// A percentage as 0..1.
+pub fn Args.share(a: Args, comp: model.Comp, i: u64, missing: f32) -> f32 { unit(a.num(comp, i, missing) * 0.01) }
+
+pub fn Args.color(a: Args, comp: model.Comp, i: u64) -> dlist.Color { color_at(comp, a.prop(comp, i), a.t) }
+
+pub fn Args.point(a: Args, comp: model.Comp, i: u64) -> geom.Vec2 {
+    let p = vec2_at(comp, a.prop(comp, i), a.t, geom.ORIGIN)
+    geom.vec2(tame(p.x), tame(p.y))
+}
+
+/// Blur sizes in After Effects to standard deviations: Skottie's match.
+priv const BLUR_SIGMA: f32 = 0.3
+
+/// The space effects measure in, as a matrix to device space. After Effects moves vector layers
+/// before it applies effects, so theirs is the composition's.
+priv fn effect_space(l: model.Layer, m: geom.Mat, scene: Scene) -> geom.Mat {
+    if l.kind is .Shape { .. } || l.kind is .Text { .. } { scene.view } else { m }
+}
+
+/// Applies the layer's effects, top to bottom. `m` places the layer and `base` is its [[effect_space]];
+/// Transform effects are already part of how the content was drawn.
+priv fn add_effects(mut ev: Evaluator, mut c: Chain, comp: model.Comp, l: model.Layer, m: geom.Mat, base: geom.Mat, scene: Scene, mut out: dlist.List) {
+    let at = l.effects.at.to_u64()
+    for i in 0..effect_count(l) {
+        let e = comp.effects[at + i]
+        let kind = kind_of(comp, e)
+        if kind is .Unknown { continue }
+        let a = args_of(e.params, scene.t)
+        let own = after_effect(comp, l, i, base, scene.t)
+        match kind {
+            .Unknown => {}
+            .Fill => {
+                c.recolor(flat(a.color(comp, 2)), 1.0, mut out)
+                c.alpha *= unit(a.num(comp, 6, 1.0))
+            }
+            .Tint => c.recolor(two_tone(a.color(comp, 0), a.color(comp, 1)), a.share(comp, 2, 0.0), mut out)
+            .Tritone => {
+                let amount = 1.0 - a.share(comp, 3, 0.0)
+                if amount > 0.0 {
+                    c.add(.Tritone { shadows: a.color(comp, 2), mids: a.color(comp, 1), highlights: a.color(comp, 0), amount }, mut out)
+                }
+            }
+            .Levels => levels(mut c, comp, a, mut out)
+            .EasyLevels => easy_levels(mut c, comp, a, mut out)
+            .Brightness => brightness(mut c, comp, a, mut out)
+            .Hue => hue(mut c, comp, a, mut out)
+            .Invert => invert(mut c, comp, a, mut out)
+            .Gray => {
+                let w = [a.num(comp, i, 0.0) * 0.01 for i in 0u64..6]
+                let span = push_nums(w, mut out)
+                c.add(.Mono { m: span }, mut out)
+            }
+            .Threshold => threshold(mut c, a.num(comp, 0, 0.0), mut out)
+            .Shift => shift_channels(mut c, comp, a, mut out)
+            .Shadow => {
+                let (s, k) = (a.num(comp, 2, 0.0) * (std.f32.PI / 180.0)).sin_cos()
+                let far = a.num(comp, 3, 0.0)
+                let color = dlist.Color { a: unit(a.num(comp, 1, 255.0) / 255.0), ..a.color(comp, 0) }
+                shadow(mut c, color, geom.vec2(far * s, -far * k), a.num(comp, 4, 0.0), 1.0, a.num(comp, 5, 0.0) != 0.0, own, mut out)
+            }
+            .Blur => {
+                let size = a.num(comp, 0, 0.0).max(0.0) * BLUR_SIGMA
+                let ways = a.num(comp, 1, 1.0)
+                blur(mut c, if ways == 3.0 { 0.0 } else { size }, if ways == 2.0 { 0.0 } else { size }, a.num(comp, 2, 0.0) != 0.0, own, mut out)
+            }
+            .Choke => {
+                let by = a.num(comp, 1, 0.0) * own.mean_scale()
+                if by > 0.0 { c.add(.Shrink { by }, mut out) }
+            }
+            .Transform => c.alpha *= a.share(comp, 8, 100.0)
+            .Ramp => ramp(mut c, comp, a, own, mut out)
+            .LinearWipe => linear_wipe(mut c, comp, l, a, own, mut out)
+            .Blinds => blinds(mut c, comp, l, a, own, mut out)
+            .RadialWipe => radial_wipe(mut c, comp, a, own, mut out)
+            .Stroke => stroke_masks(mut ev, mut c, comp, l, a, carried(m, base, own), mut out)
+            .Matte => set_matte(mut ev, mut c, comp, a, scene, mut out)
+        }
+        if c.colors_nothing(out) { c.widen(frame_of(comp, l, own), mut out) }
+    }
+}
+
+/// The device pixels of a layer that has a size.
+priv fn frame_of(comp: model.Comp, l: model.Layer, m: geom.Mat) -> geom.Rect {
+    if l.kind is .Shape { .. } || l.kind is .Text { .. } { return geom.NOWHERE }
+    let size = size_of(comp, l)
+    if quad_bounds(corners(m, size.x, size.y)) is .Some(r) { pixels(r) } else { geom.NOWHERE }
+}
+
+@inline
+priv fn effect_count(l: model.Layer) -> u64 { std.num.min(l.effects.len, MAX_EFFECTS).to_u64() }
+
+/// Where effect `i` works: device space seen from the layer before the Transform effects that
+/// follow it. Its lengths need no resampling this way, and neither does the picture.
+priv fn after_effect(comp: model.Comp, l: model.Layer, i: u64, m: geom.Mat, t: f32) -> geom.Mat {
+    let at = l.effects.at.to_u64()
+    let own = m
+    let k = effect_count(l)
+    while k > i + 1 {
+        k -= 1
+        let e = comp.effects[at + k]
+        if kind_of(comp, e) is .Transform { own = own.mul(moved(comp, args_of(e.params, t))) }
+    }
+    own
+}
+
+/// Where the content goes: from the layer's place `m` through every Transform effect.
+priv fn before_effects(comp: model.Comp, l: model.Layer, m: geom.Mat, base: geom.Mat, t: f32) -> geom.Mat {
+    if l.effects.len == 0 { return m }
+    let first = comp.effects[l.effects.at.to_u64()]
+    let own = after_effect(comp, l, 0, base, t)
+    if kind_of(comp, first) is .Transform { own = own.mul(moved(comp, args_of(first.params, t))) }
+    carried(m, base, own)
+}
+
+/// The layer's place `m` after Transform effects turned `base` into `own`.
+priv fn carried(m: geom.Mat, base: geom.Mat, own: geom.Mat) -> geom.Mat {
+    if own == base { return m }
+    let .Some(back) = base.invert() else { return m }
+    own.mul(back.mul(m))
+}
+
+/// The matrix of a Transform effect.
+priv fn moved(comp: model.Comp, a: Args) -> geom.Mat {
+    let none = model.Prop.absent()
+    let tr = model.Transform {
+        anchor: none, pos: a.prop(comp, 1), split: false, pos_y: none, pos_z: none, scale: none, rot: a.prop(comp, 7)
+        rot_x: none, rot_y: none, orient: none, opacity: none, skew: a.prop(comp, 5), skew_axis: a.prop(comp, 6)
+    }
+    let high = a.num(comp, 3, 100.0) * 0.01
+    let wide = if a.num(comp, 2, 0.0) != 0.0 { high } else { a.num(comp, 4, 100.0) * 0.01 }
+    let anchor = a.point(comp, 0)
+    matrix_at(comp, tr, a.t, 0.0).mul(geom.Mat.scaling(wide, high)).mul(geom.Mat.translate(-anchor.x, -anchor.y))
+}
+
+/// The most a matrix stretches either axis.
+priv fn stretch_of(m: geom.Mat) -> f32 { geom.vec2(m.a, m.b).len() + geom.vec2(m.c, m.d).len() }
+
+/// How far from the clip, in layer units, effects and styles may take pixels from.
+priv fn effects_reach(comp: model.Comp, l: model.Layer, t: f32) -> f32 {
+    let far: f32 = 0.0
+    let at = l.effects.at.to_u64()
+    for i in 0..effect_count(l) {
+        let e = comp.effects[at + i]
+        let a = args_of(e.params, t)
+        far += match kind_of(comp, e) {
+            .Blur => a.num(comp, 0, 0.0).abs()
+            .Shadow => a.num(comp, 3, 0.0).abs() + a.num(comp, 4, 0.0).abs()
+            .Choke => a.num(comp, 1, 0.0).abs() + 1.0
+            _ => 0.0
+        }
+    }
+    let first = l.styles.at.to_u64()
+    for i in first..first + l.styles.len.to_u64() {
+        let a = args_of(comp.styles[i].params, t)
+        far += 2.0 * (a.named(comp, "d", 0.0).abs() + a.named(comp, "s", 0.0).abs())
+    }
+    far.min(HUGE)
+}
+
+/// Standard deviations along the device's axes of a blur given along the layer's.
+priv fn spread_along(m: geom.Mat, x: f32, y: f32) -> geom.Vec2 {
+    geom.vec2(geom.vec2(m.a * x, m.c * y).len(), geom.vec2(m.b * x, m.d * y).len())
+}
+
+/// Blurs narrower than this change nothing visible.
+priv const NO_BLUR: f32 = 0.05
+
+priv fn blur(mut c: Chain, x: f32, y: f32, repeat_edge: bool, m: geom.Mat, mut out: dlist.List) {
+    let s = spread_along(m, x, y)
+    if s.x < NO_BLUR && s.y < NO_BLUR { return }
+    // Blurring commutes with opacity.
+    out.fx.push(.Blur { sigma_x: s.x, sigma_y: s.y, repeat_edge })
+}
+
+/// The shadow or glow of the picture, `by` away and `size` soft, both in layer units.
+priv fn shadow(mut c: Chain, color: dlist.Color, by: geom.Vec2, size: f32, gain: f32, only: bool, m: geom.Mat, mut out: dlist.List) {
+    if color.a < FAINT && !only { return }
+    let d = turned(m, by)
+    c.add(.DropShadow { color, dx: d.x, dy: d.y, sigma: size.max(0.0) * BLUR_SIGMA * m.mean_scale(), only, gain }, mut out)
+}
+
+/// A direction and length through the matrix, without its translation.
+@inline
+priv fn turned(m: geom.Mat, v: geom.Vec2) -> geom.Vec2 { geom.vec2(m.a * v.x + m.c * v.y, m.b * v.x + m.d * v.y) }

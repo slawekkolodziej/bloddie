@@ -1,0 +1,175 @@
+namespace eval
+
+// Effects that map colors, whatever their place. Formulas follow Skottie, which fitted them to
+// After Effects.
+
+/// Everything becomes `c`.
+priv fn flat(c: dlist.Color) -> [f32; 20] {
+    [0.0, 0.0, 0.0, 0.0, c.r, 0.0, 0.0, 0.0, 0.0, c.g, 0.0, 0.0, 0.0, 0.0, c.b, 0.0, 0.0, 0.0, 1.0, 0.0]
+}
+
+/// The brightness of the color, with the weights of Rec. 709.
+priv const LUMA: [f32; 3] = [0.2126, 0.7152, 0.0722]
+
+/// From `dark` to `light` by brightness.
+priv fn two_tone(dark: dlist.Color, light: dlist.Color) -> [f32; 20] {
+    let m = flat(dark)
+    let d = [light.r - dark.r, light.g - dark.g, light.b - dark.b]
+    for row in 0u64..3 {
+        for i in 0u64..3 { m[row * 5 + i] = d[row] * LUMA[i] }
+    }
+    m
+}
+
+/// Every channel times `by` plus `more`.
+priv fn even_matrix(by: f32, more: f32) -> [f32; 20] {
+    [by, 0.0, 0.0, 0.0, more, 0.0, by, 0.0, 0.0, more, 0.0, 0.0, by, 0.0, more, 0.0, 0.0, 0.0, 1.0, 0.0]
+}
+
+/// One curve of a Levels effect.
+@derive(Copy)
+priv struct Curve { in_black: f32, in_white: f32, power: f32, out_black: f32, out_white: f32, low: f32, high: f32 }
+
+/// Reads a curve from five parameters. `clips` is where the two clipping switches are.
+priv fn curve_at(comp: model.Comp, a: Args, i: u64, clips: u64) -> Curve {
+    let out_black = a.num(comp, i + 3, 0.0)
+    let out_white = a.num(comp, i + 4, 1.0)
+    // 1 is on. A curve that goes down clips the other way round.
+    let black = if a.num(comp, clips, 1.0) == 1.0 { unit(out_black) } else if out_black <= out_white { 0.0 } else { 1.0 }
+    let white = if a.num(comp, clips + 1, 1.0) == 1.0 { unit(out_white) } else if out_black <= out_white { 1.0 } else { 0.0 }
+    Curve {
+        in_black: a.num(comp, i, 0.0), in_white: a.num(comp, i + 1, 1.0), power: 1.0 / a.num(comp, i + 2, 1.0).max(0.001)
+        out_black, out_white, low: black.min(white), high: black.max(white)
+    }
+}
+
+/// Bends tables `from` up to `to` (red, green, blue, alpha).
+priv fn bend(mut c: Chain, k: Curve, from: u64, to: u64, mut out: dlist.List) {
+    if k.in_black == 0.0 && k.in_white == 1.0 && k.power == 1.0 && k.out_black == 0.0 && k.out_white == 1.0 { return }
+    let at = c.tables(mut out)
+    let span = k.in_white - k.in_black
+    if span.abs() < 1e-4 { span = if span < 0.0 { -1e-4 } else { 1e-4 } }
+    for i in at + from * 256..at + to * 256 {
+        let x = ((out.nums[i] - k.in_black) / span).max(0.0)
+        let y = if k.power == 1.0 { x } else { std.f32.pow(x, k.power) }
+        out.nums[i] = (k.out_black + (k.out_white - k.out_black) * y).max(k.low).min(k.high)
+    }
+}
+
+/// Each channel's own curve, then the shared one.
+priv fn levels(mut c: Chain, comp: model.Comp, a: Args, mut out: dlist.List) {
+    for i in 0u64..4 { bend(mut c, curve_at(comp, a, 10 + i * 7, 37), i, i + 1, mut out) }
+    bend(mut c, curve_at(comp, a, 3, 37), 0, 3, mut out)
+}
+
+priv fn easy_levels(mut c: Chain, comp: model.Comp, a: Args, mut out: dlist.List) {
+    let channel = a.num(comp, 0, 1.0)
+    let k = curve_at(comp, a, 2, 7)
+    if channel == 1.0 { bend(mut c, k, 0, 3, mut out) } else if channel >= 2.0 && channel < 6.0 {
+        let i = channel.to_u64() - 2
+        bend(mut c, k, i, i + 1, mut out)
+    }
+}
+
+priv fn brightness(mut c: Chain, comp: model.Comp, a: Args, mut out: dlist.List) {
+    let bright = a.num(comp, 0, 0.0)
+    let contrast = a.num(comp, 1, 0.0)
+    if a.num(comp, 2, 0.0) != 0.0 {
+        let k = contrast.max(-100.0).min(100.0) * 0.01
+        let by = if k > 0.0 { 1.0 / (1.0 - k).max(0.0002) } else { 1.0 + k }
+        c.recolor(even_matrix(by, 0.5 * (1.0 - by) + bright.max(-100.0).min(100.0) / 255.0 * by.max(1.0)), 1.0, mut out)
+        return
+    }
+    if bright.abs() < 0.01 && contrast.abs() < 0.01 { return }
+    let power = std.f32.exp2(bright.max(-150.0).min(150.0) / 150.0 * 1.8)
+    let bend = contrast.max(-50.0).min(100.0) * 0.01 * std.f32.PI
+    let at = c.tables(mut out)
+    for i in at..at + 768 {
+        let x = 1.0 - std.f32.pow(1.0 - out.nums[i], power)
+        out.nums[i] = unit(((-2.0 / 3.0 * bend * x + bend) * x + 1.0 - bend / 3.0) * x)
+    }
+}
+
+/// Only the master range: bodymovin exports no other.
+priv fn hue(mut c: Chain, comp: model.Comp, a: Args, mut out: dlist.List) {
+    if a.num(comp, 0, 1.0) != 1.0 { return }
+    let turn = a.num(comp, 2, 0.0) / 360.0
+    let s = a.num(comp, 3, 0.0).max(-100.0).min(100.0) * 0.01
+    let l = a.num(comp, 4, 0.0).max(-100.0).min(100.0) * 0.01
+    if turn != 0.0 || s != 0.0 {
+        let stretch = if s < 0.0 { 1.0 + s } else { 1.0 / (1.0 - s).max(1.0 / 126.0) }
+        hsl(mut c, [1.0, turn, 1.0, 0.0, 1.0, 0.0, stretch], mut out)
+    }
+    c.recolor(even_matrix(1.0 - l.abs(), l.max(0.0)), 1.0, mut out)
+}
+
+priv fn hsl(mut c: Chain, xs: [f32; 7], mut out: dlist.List) {
+    let m = push_nums(xs, mut out)
+    c.add(.Hsl { m }, mut out)
+}
+
+/// The parameter counts through a menu: RGB, its channels, HLS, its channels, YIQ, its channels
+/// and alpha, with a separator between the groups.
+priv fn invert(mut c: Chain, comp: model.Comp, a: Args, mut out: dlist.List) {
+    let which = a.num(comp, 0, 1.0)
+    let k = 1.0 - a.share(comp, 1, 0.0)
+    if which >= 6.0 && which <= 9.0 {
+        let all = which == 6.0
+        let (h, l, s) = (all || which == 7.0, all || which == 8.0, all || which == 9.0)
+        if k <= 0.0 { return }
+        hsl(mut c, [
+            if h { -1.0 } else { 1.0 }, if h { 0.5 } else { 0.0 }, if s { -1.0 } else { 1.0 }, if s { 1.0 } else { 0.0 }
+            if l { -1.0 } else { 1.0 }, if l { 1.0 } else { 0.0 }, 1.0
+        ], mut out)
+        return
+    }
+    let m = SAME_COLOR
+    if which >= 11.0 && which <= 14.0 {
+        // There and back through YIQ, flipping what was asked for on the way.
+        let all = which == 11.0
+        let flip = [all || which == 12.0, all || which == 13.0, all || which == 14.0]
+        for row in 0u64..3 {
+            for i in 0u64..3 {
+                let sum: f32 = 0.0
+                for j in 0u64..3 { sum += FROM_YIQ[row * 3 + j] * TO_YIQ[j * 3 + i] * if flip[j] { -1.0 } else { 1.0 } }
+                m[row * 5 + i] = sum
+            }
+            m[row * 5 + 4] = if flip[0] { 1.0 } else { 0.0 }
+        }
+    } else {
+        for i in 0u64..4 {
+            if which == 2.0 + i.to_f32() || (which == 1.0 && i < 3) || (which == 16.0 && i == 3) {
+                if i == 3 && which != 16.0 { continue }
+                m[i * 6] = -1.0
+                m[i * 5 + 4] = 1.0
+            }
+        }
+    }
+    c.recolor(m, k, mut out)
+}
+
+priv const TO_YIQ: [f32; 9] = [0.299, 0.587, 0.114, 0.5959, -0.2746, -0.3213, 0.2115, -0.5227, 0.3112]
+priv const FROM_YIQ: [f32; 9] = [1.0, 0.956, 0.619, 1.0, -0.272, -0.647, 1.0, -1.106, 1.703]
+
+priv fn threshold(mut c: Chain, level: f32, mut out: dlist.List) {
+    c.recolor(two_tone(rgb(0), rgb(0xFFFFFF)), 1.0, mut out)
+    let at = c.tables(mut out)
+    for i in at..at + 768 { out.nums[i] = if out.nums[i] >= level { 1.0 } else { 0.0 } }
+}
+
+/// Sources by menu position: alpha, red, green, blue, luminance, then hue, lightness and
+/// saturation, which are not supported and read as 0, full on, full off.
+priv fn shift_channels(mut c: Chain, comp: model.Comp, a: Args, mut out: dlist.List) {
+    let m = [0.0f32; 20]
+    for row in 0u64..4 {
+        // Alpha is the first parameter but the last row.
+        let from = a.num(comp, (row + 1) % 4, if row == 3 { 1.0 } else { 2.0 + row.to_f32() })
+        if from == 1.0 { m[row * 5 + 3] = 1.0 }
+        for i in 0u64..3 {
+            if from == 2.0 + i.to_f32() { m[row * 5 + i] = 1.0 }
+            if from == 5.0 { m[row * 5 + i] = LUMA[i] }
+        }
+        if from == 9.0 { m[row * 5 + 4] = 1.0 }
+    }
+    c.recolor(m, 1.0, mut out)
+}

@@ -1,0 +1,201 @@
+namespace eval
+
+// Effects that draw over the picture so far or cut parts out of it.
+
+/// Paints `p` over all of the picture, inside its shape.
+priv fn paint_over(mut c: Chain, p: dlist.Paint, mut out: dlist.List) {
+    let r = c.settle(mut out)
+    if !r.is_empty() { flood(r, p, .Atop, mut out) }
+}
+
+priv fn add_two_stops(from: dlist.Color, to: dlist.Color, mut out: dlist.List) -> dlist.Span {
+    let at = out.stops.len().to_u32()
+    out.stops.push(dlist.Stop { at: 0.0, color: from })
+    out.stops.push(dlist.Stop { at: 1.0, color: to })
+    dlist.Span { at, len: 2 }
+}
+
+priv fn ramp(mut c: Chain, comp: model.Comp, a: Args, m: geom.Mat, mut out: dlist.List) {
+    let start = a.point(comp, 0)
+    let (from, to) = (a.color(comp, 1), a.color(comp, 3))
+    let alpha = 1.0 - unit(a.num(comp, 6, 0.0))
+    if alpha < FAINT { return }
+    let .Some(inv) = along(m, start, a.point(comp, 2).sub(start)) else {
+        paint_over(mut c, solid(to, alpha), mut out)
+        return
+    }
+    let r = c.settle(mut out)
+    if r.is_empty() { return }
+    let stops = add_two_stops(from, to, mut out)
+    flood(r, if a.num(comp, 4, 1.0) == 1.0 { .Linear { inv, stops, alpha } } else { .Radial { inv, stops, alpha, focal: 0.0 } }, .Atop, mut out)
+}
+
+/// The layer's own size, or the composition's for layers without one.
+priv fn size_of(comp: model.Comp, l: model.Layer) -> geom.Vec2 {
+    match l.kind {
+        .Precomp { width, height, .. } | .Solid { width, height, .. } => geom.vec2(width, height)
+        .Image { image } => geom.vec2(comp.images[image.to_u64()].width, comp.images[image.to_u64()].height)
+        _ => geom.vec2(comp.width, comp.height)
+    }
+}
+
+/// Wipes the layer away towards an angle; `feather` is the width of the soft edge.
+priv fn linear_wipe(mut c: Chain, comp: model.Comp, l: model.Layer, a: Args, m: geom.Mat, mut out: dlist.List) {
+    let done = a.share(comp, 0, 0.0)
+    if done <= 0.0 { return }
+    if done >= 1.0 {
+        c.vanish(mut out)
+        return
+    }
+    let size = size_of(comp, l)
+    let (s, k) = (a.num(comp, 1, 0.0) * (std.f32.PI / 180.0)).sin_cos()
+    let dir = geom.vec2(s, -k)
+    // Even a hard edge is a pixel wide.
+    let soft = a.num(comp, 2, 0.0).max(1.0 / m.mean_scale())
+    let len = (size.x * s).abs() + (size.y * k).abs()
+    let edge = size.scale(0.5).add(dir.scale(done * (len + soft) - len * 0.5 - soft))
+    let .Some(inv) = along(m, edge, dir.scale(soft)) else { return }
+    let r = c.settle(mut out)
+    if r.is_empty() { return }
+    let stops = add_two_stops(dlist.Color { a: 0.0, ..rgb(0) }, rgb(0), mut out)
+    flood(r, .Linear { inv, stops, alpha: 1.0 }, .DstIn, mut out)
+}
+
+/// Keeps what the geometry since `from` covers, blurred by `soft` device pixels.
+priv fn keep_inside(mut c: Chain, r: geom.Rect, from: Mark, soft: geom.Vec2, mut out: dlist.List) {
+    let path = since(out, from)
+    let paint = out.add_paint(solid(rgb(0), 1.0))
+    if soft.x < NO_BLUR && soft.y < NO_BLUR {
+        out.ops.push(.Fill { path, rule: .NonZero, paint, blend: .DstIn, bounds: r })
+        return
+    }
+    let shape = soften(r, soft.x, soft.y)
+    let fx = dlist.Span { at: out.fx.len().to_u32(), len: 1 }
+    out.fx.push(.Blur { sigma_x: soft.x, sigma_y: soft.y, repeat_edge: false })
+    out.ops.push(.Push { bounds: shape })
+    out.ops.push(.Fill { path, rule: .NonZero, paint, blend: .Normal, bounds: shape })
+    out.ops.push(.Pop { alpha: 1.0, blend: .DstIn, fx, bounds: r })
+    c.drawn(r, mut out)
+}
+
+/// The farthest any pixel of `r` is from `p`.
+priv fn farthest(r: geom.Rect, p: geom.Vec2) -> f32 {
+    geom.vec2((r.x0 - p.x).abs().max((r.x1 - p.x).abs()), (r.y0 - p.y).abs().max((r.y1 - p.y).abs())).len()
+}
+
+/// More slats than this cannot be told apart.
+priv const MAX_SLATS: i32 = 2000
+
+priv fn blinds(mut c: Chain, comp: model.Comp, l: model.Layer, a: Args, m: geom.Mat, mut out: dlist.List) {
+    let done = a.share(comp, 0, 0.0)
+    if done <= 0.0 { return }
+    if done >= 1.0 {
+        c.vanish(mut out)
+        return
+    }
+    let r = c.settle(mut out)
+    if r.is_empty() { return }
+    let (s, k) = (a.num(comp, 1, 0.0) * (std.f32.PI / 180.0)).sin_cos()
+    let width = a.num(comp, 2, 0.0).max(1.0)
+    let across = turned(m, geom.vec2(k, s).scale(width))
+    let middle = m.apply(size_of(comp, l).scale(0.5))
+    // Skottie's feather spans three times the parameter; this Gaussian has the same variance.
+    let soft = spread_along(m, 1.0, 1.0).scale(a.num(comp, 3, 0.0).max(0.0) * 0.87)
+    let far = farthest(soften(r, soft.x, soft.y), middle)
+    let n = (far / across.len().max(1e-3)).min(MAX_SLATS.to_f32()).ceil().to_i32()
+    // Slats run along the layer's other axis, which skewing may bring close to this one.
+    let run = turned(m, geom.vec2(-s, k))
+    let reach = run.scale(4.0 * far / run.len().max(1e-6))
+    let from = mark(out)
+    for i in -n - 1..n + 1 {
+        let near = middle.add(across.scale(i.to_f32() + done))
+        let end = middle.add(across.scale(i.to_f32() + 1.0))
+        add_quad([near.sub(reach), end.sub(reach), end.add(reach), near.add(reach)], mut out)
+    }
+    keep_inside(mut c, r, from, soft, mut out)
+}
+
+priv fn radial_wipe(mut c: Chain, comp: model.Comp, a: Args, m: geom.Mat, mut out: dlist.List) {
+    let done = a.share(comp, 0, 0.0)
+    if done <= 0.0 { return }
+    if done >= 1.0 {
+        c.vanish(mut out)
+        return
+    }
+    let r = c.settle(mut out)
+    if r.is_empty() { return }
+    let soft = spread_along(m, 1.0, 1.0).scale(a.num(comp, 4, 0.0).max(0.0) * BLUR_SIGMA)
+    let center = m.apply(a.point(comp, 2))
+    let far = 8.0 * farthest(soften(r, soft.x, soft.y), center) + 1.0
+    // Clockwise, the other way, or both at once.
+    let back = match a.num(comp, 3, 1.0).to_i32() { 2 => 1.0, 3 => 0.5, _ => 0.0 }
+    let start = a.num(comp, 1, 0.0) / 360.0 - 0.25 - done * back + done
+    let from = mark(out)
+    out.path.move_to(center)
+    for i in 0u32..9 {
+        let (s, k) = ((start + (1.0 - done) * i.to_f32() / 8.0) * (2.0 * std.f32.PI)).sin_cos()
+        let ray = turned(m, geom.vec2(k, s))
+        out.path.line_to(center.add(ray.scale(far / ray.len().max(1e-6))))
+    }
+    out.path.close()
+    keep_inside(mut c, r, from, soft, mut out)
+}
+
+/// Draws along the layer's masks: over the picture, instead of it, or to reveal it.
+priv fn stroke_masks(mut ev: Evaluator, mut c: Chain, comp: model.Comp, l: model.Layer, a: Args, m: geom.Mat, mut out: dlist.List) {
+    let count = l.masks.len.to_u64()
+    let all = a.num(comp, 1, 0.0) != 0.0
+    let one = a.num(comp, 0, 1.0).max(1.0).to_u64() - 1
+    let style = a.num(comp, 10, 1.0)
+    // The brush size is a radius.
+    let pen = geom.Pen { width: 2.0 * a.num(comp, 4, 2.0), cap: .Round, join: .Round, miter: 4.0 }
+    let alpha = unit(a.num(comp, 6, 1.0))
+    let from = mark(out)
+    if pen.width > 0.0 && alpha >= FAINT {
+        for i in (if all { 0 } else { one })..(if all { count } else { std.num.min(one + 1, count) }) {
+            ev.src.clear()
+            path_at(comp, comp.masks[l.masks.at.to_u64() + i].path, a.t, false, mut ev.src)
+            if !spend(mut ev, ev.src.pts.len()) { break }
+            let start = a.share(comp, 7, 0.0)
+            let end = a.share(comp, 8, 100.0)
+            if start.min(end) > 0.0 || start.max(end) < 1.0 {
+                geom.trim(ev.src, start.min(end), start.max(end), 0.0, true, mut ev.work, mut ev.dst)
+                std.mem.swap(mut ev.src, mut ev.dst)
+            }
+            ev.pattern.clear()
+            outline_of(mut ev, pen, 0.0, coarse(stretch_of(m)))
+            out.path.append(ev.dst, m)
+        }
+    }
+    let line = pixels(measure(out, from)).intersect(c.clip)
+    if line.is_empty() {
+        rewind(mut out, from)
+        if style != 1.0 { c.vanish(mut out) }
+        return
+    }
+    if style == 2.0 { c.vanish(mut out) }
+    let r = c.settle(mut out)
+    let reveal = style == 3.0
+    let path = since(out, from)
+    let paint = out.add_paint(solid(if reveal { rgb(0) } else { a.color(comp, 3) }, alpha))
+    out.ops.push(.Fill { path, rule: .NonZero, paint, blend: if reveal { .DstIn } else { .Normal }, bounds: if reveal { r } else { line } })
+    if !reveal { c.drawn(r.union(line), mut out) }
+}
+
+/// Keeps the picture where another layer is. Like lottie-web, places that layer where it stands in
+/// the composition.
+priv fn set_matte(mut ev: Evaluator, mut c: Chain, comp: model.Comp, a: Args, scene: Scene, mut out: dlist.List) {
+    let index = a.num(comp, 0, -1.0)
+    if index < 0.0 || index.to_u64() >= comp.layers.len() { return }
+    let bright = a.num(comp, 1, 4.0) == 5.0
+    let mode: dlist.Matte = if a.num(comp, 2, 0.0) != 0.0 {
+        if bright { .LumaInverted } else { .AlphaInverted }
+    } else if bright { .Luma } else { .Alpha }
+    let r = c.settle(mut out)
+    if r.is_empty() { return }
+    if keep_under(mut ev, comp, index.to_u32(), mode, r, Scene { clip: c.clip, ..scene }, mut out) is .Some(_) {
+        c.drawn(r, mut out)
+    } else {
+        c.vanish(mut out)
+    }
+}

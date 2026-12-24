@@ -1,5 +1,117 @@
 namespace eval
 
-/// Appends the layer styles (shadows, glows, strokes) to `out.fx`, with lengths in device pixels
-/// (`m` is layer to device space). They follow the layer's effects.
-priv fn add_styles(comp: model.Comp, l: model.Layer, m: geom.Mat, t: f32, mut out: dlist.List) {}
+/// Style numbers in the order they are applied: first what colors the layer, then what shades it,
+/// then what lies under it, so that no shadow or outline gets recolored.
+priv const STYLE_ORDER: [u32; 8] = [GRADIENT_OVERLAY, COLOR_OVERLAY, SATIN, INNER_GLOW, INNER_SHADOW, OUTLINE, OUTER_GLOW, DROP_SHADOW]
+
+priv const OUTLINE: u32 = 0
+priv const DROP_SHADOW: u32 = 1
+priv const INNER_SHADOW: u32 = 2
+priv const OUTER_GLOW: u32 = 3
+priv const INNER_GLOW: u32 = 4
+priv const SATIN: u32 = 6
+priv const COLOR_OVERLAY: u32 = 7
+priv const GRADIENT_OVERLAY: u32 = 8
+
+/// The property with JSON key `key`.
+pub fn Args.find(a: Args, comp: model.Comp, key: str) -> Option<model.Param> {
+    for i in a.at..a.at + a.len { if comp.names[comp.params[i].name.to_u64()] == key { return .Some(comp.params[i]) } }
+    .None
+}
+
+pub fn Args.named(a: Args, comp: model.Comp, key: str, missing: f32) -> f32 {
+    if a.find(comp, key) is .Some(p) { tame(num_at(comp, p.value, a.t, missing)) } else { missing }
+}
+
+/// The style's color. Some exporters write 0..255.
+pub fn Args.tone(a: Args, comp: model.Comp, opacity: str) -> dlist.Color {
+    let alpha = unit(a.named(comp, opacity, 100.0) * 0.01)
+    let .Some(p) = a.find(comp, "c") else { return dlist.Color { a: alpha, ..rgb(0) } }
+    if p.value.dims < 3 { return dlist.Color { a: alpha, ..rgb(0) } }
+    let (r, g, b) = (dim_at(comp, p.value, 0, a.t), dim_at(comp, p.value, 1, a.t), dim_at(comp, p.value, 2, a.t))
+    let by = if r.max(g).max(b) > 1.5 { 1.0 / 255.0 } else { 1.0 }
+    dlist.Color { r: unit(r * by), g: unit(g * by), b: unit(b * by), a: alpha }
+}
+
+/// Which way the light throws the shadow. An angle of 0 lights from the right.
+pub fn Args.cast(a: Args, comp: model.Comp) -> geom.Vec2 {
+    let (s, k) = (a.named(comp, "a", 0.0) * (std.f32.PI / 180.0)).sin_cos()
+    let far = a.named(comp, "d", 0.0)
+    geom.vec2(-far * k, far * s)
+}
+
+/// How much spread or choke steepens a soft edge: Skottie's match.
+pub fn Args.gain(a: Args, comp: model.Comp) -> f32 {
+    let choke = unit(a.named(comp, "ch", 0.0) * 0.01)
+    if choke <= 0.0 || a.named(comp, "s", 0.0) <= 0.0 { return 1.0 }
+    1.0 / (1.0 - std.f32.pow(choke, 0.2)).max(1e-5)
+}
+
+/// Applies the layer styles after the layer's effects. `m` is layer to device space, but styles come
+/// after the transform and so measure in the composition's.
+priv fn add_styles(mut ev: Evaluator, mut c: Chain, comp: model.Comp, l: model.Layer, m: geom.Mat, scene: Scene, mut out: dlist.List) {
+    if l.styles.len == 0 { return }
+    let at = l.styles.at.to_u64()
+    for ty in STYLE_ORDER {
+        for i in at..at + std.num.min(l.styles.len, MAX_EFFECTS).to_u64() {
+            if comp.styles[i].ty == ty { add_style(mut ev, mut c, comp, ty, args_of(comp.styles[i].params, scene.t), l, m, scene.view, mut out) }
+        }
+    }
+}
+
+priv fn add_style(mut ev: Evaluator, mut c: Chain, comp: model.Comp, ty: u32, a: Args, l: model.Layer, own: geom.Mat, m: geom.Mat, mut out: dlist.List) {
+    let color = a.tone(comp, if ty == COLOR_OVERLAY { "so" } else { "o" })
+    if color.a < FAINT { return }
+    let size = a.named(comp, "s", 0.0).max(0.0)
+    let sigma = size * BLUR_SIGMA * m.mean_scale()
+    match ty {
+        COLOR_OVERLAY => c.recolor(flat(color), color.a, mut out)
+        GRADIENT_OVERLAY => gradient_overlay(mut ev, mut c, comp, a, color.a, l, own, m, mut out)
+        DROP_SHADOW => shadow(mut c, color, a.cast(comp), size, a.gain(comp), false, m, mut out)
+        OUTER_GLOW => shadow(mut c, color, geom.ORIGIN, size, a.gain(comp), false, m, mut out)
+        INNER_SHADOW => {
+            let d = turned(m, a.cast(comp))
+            c.add(.InnerShadow { color, dx: d.x, dy: d.y, sigma, blend: .Normal, gain: a.gain(comp), center: false }, mut out)
+        }
+        INNER_GLOW => {
+            let center = a.named(comp, "sr", 1.0) == 2.0
+            c.add(.InnerShadow { color, dx: 0.0, dy: 0.0, sigma, blend: .Normal, gain: a.gain(comp), center }, mut out)
+        }
+        SATIN => {
+            let d = turned(m, a.cast(comp))
+            c.add(.Satin { color, dx: d.x, dy: d.y, sigma, invert: a.named(comp, "in", 1.0) != 0.0 }, mut out)
+        }
+        _ => if size > 0.0 { c.add(.Outline { color, width: size * m.mean_scale() }, mut out) }
+    }
+}
+
+/// A gradient across the layer's frame, or across what it shows if it has none.
+priv fn gradient_overlay(mut ev: Evaluator, mut c: Chain, comp: model.Comp, a: Args, alpha: f32, l: model.Layer, own: geom.Mat, m: geom.Mat, mut out: dlist.List) {
+    let .Some(p) = a.find(comp, "gf") else { return }
+    let r = c.settle(mut out)
+    if r.is_empty() { return }
+    nums_at(comp, p.value, a.t, mut ev.ramp)
+    let stops = add_stops(ev.ramp, p.kind.to_u64(), mut out.stops)
+    if stops.len == 0 { return }
+    if a.named(comp, "re", 0.0) != 0.0 {
+        let first = stops.at.to_u64()
+        let last = first + stops.len.to_u64()
+        for i in first..last { out.stops[i].at = 1.0 - out.stops[i].at }
+        for i in 0..(last - first) / 2 { out.stops.swap(first + i, last - 1 - i) }
+    }
+    let frame = frame_of(comp, l, own)
+    if frame.is_empty() { frame = r }
+    let size = geom.vec2(frame.x1 - frame.x0, frame.y1 - frame.y0)
+    let (s, k) = (a.named(comp, "a", 90.0) * (std.f32.PI / 180.0)).sin_cos()
+    let dir = turned(m, geom.vec2(k, -s))
+    dir = dir.scale(1.0 / dir.len().max(1e-6))
+    let half = dir.scale(0.005 * a.named(comp, "s", 100.0) * ((size.x * dir.x).abs() + (size.y * dir.y).abs()))
+    let middle = geom.vec2(frame.x0 + frame.x1, frame.y0 + frame.y1).scale(0.5)
+    if a.find(comp, "of") is .Some(o) {
+        let by = vec2_at(comp, o.value, a.t, geom.ORIGIN)
+        middle = middle.add(geom.vec2(tame(by.x) * 0.01 * size.x, tame(by.y) * 0.01 * size.y))
+    }
+    let radial = a.named(comp, "gt", 1.0) == 2.0
+    let .Some(inv) = (if radial { along(geom.IDENTITY, middle, half) } else { along(geom.IDENTITY, middle.sub(half), half.scale(2.0)) }) else { return }
+    flood(r, if radial { .Radial { inv, stops, alpha, focal: 0.0 } } else { .Linear { inv, stops, alpha } }, .Atop, mut out)
+}

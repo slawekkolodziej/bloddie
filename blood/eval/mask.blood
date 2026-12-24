@@ -156,11 +156,13 @@ priv fn mask_layer(mut ev: Evaluator, comp: model.Comp, l: model.Layer, m: geom.
 }
 
 /// Fills `area` with solid coverage.
-priv fn cover(area: geom.Rect, alpha: f32, blend: dlist.Blend, mut out: dlist.List) {
+priv fn cover(area: geom.Rect, alpha: f32, blend: dlist.Blend, mut out: dlist.List) { flood(area, solid(rgb(0), alpha), blend, mut out) }
+
+priv fn flood(area: geom.Rect, p: dlist.Paint, blend: dlist.Blend, mut out: dlist.List) {
     let at = mark(out)
     add_box(area, mut out)
     let path = since(out, at)
-    let paint = out.add_paint(solid(rgb(0), alpha))
+    let paint = out.add_paint(p)
     out.ops.push(.Fill { path, rule: .NonZero, paint, blend, bounds: area })
 }
 
