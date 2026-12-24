@@ -102,3 +102,17 @@ test "Path.next_contour restarts after a close and stops at missing points" {
     assert p.next_contour(mut at, mut c) && !c.closed && c.segs.len() == 1 && c.segs[0].c.p0 == vec2(1.0, 1.0)
     assert !p.next_contour(mut at, mut c)
 }
+
+test "Path.push_contour keeps the last line of an open contour that is marked closed" {
+    let p = Path.new()
+    p.move_to(ORIGIN)
+    p.line_to(vec2(10.0, 0.0))
+    p.line_to(vec2(10.0, 10.0))
+    let c = Contour.new()
+    let at = Cursor {}
+    assert p.next_contour(mut at, mut c)
+    c.closed = true
+    let out = Path.new()
+    out.push_contour(c)
+    assert out.pts.len() == 3 && out.pts[2] == vec2(10.0, 10.0)
+}
