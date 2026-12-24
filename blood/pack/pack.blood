@@ -43,6 +43,8 @@ priv fn report(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, S
 priv fn difference(mut a: engine.Anim, mut b: engine.Anim) -> u32 {
     let worst: u32 = 0
     let shared = engine.Shared.new()
+    // What one remembers must not depend on what the other drew.
+    let other = engine.Shared.new()
     for size in [(100u32, 160u32), (400, 300), (1600, 900)] {
         let (w, h) = size
         let p = Vec.filled<u8>((w * h * 4).to_u64(), 0)
@@ -55,8 +57,8 @@ priv fn difference(mut a: engine.Anim, mut b: engine.Anim) -> u32 {
             b.player.seek(frame)
             a.evaluate(mut shared)
             a.paint(mut shared, true, mut p, mut rect)
-            b.evaluate(mut shared)
-            b.paint(mut shared, true, mut q, mut rect)
+            b.evaluate(mut other)
+            b.paint(mut other, true, mut q, mut rect)
             for k in 0..p.len() / 4 {
                 let x = p[k * 4 + 3].to_i32()
                 let y = q[k * 4 + 3].to_i32()
