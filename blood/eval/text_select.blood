@@ -37,9 +37,9 @@ priv fn add_selector(mut w: Typing, comp: model.Comp, s: model.Selector, t: f32)
 /// A selector's curve over its range. Every shape rises from 0 to 1 over `ramp` of the range; most
 /// fall again the same way at the other end, `up` and `down` only have one side.
 @derive(Copy)
-priv struct Curve { from: f32, len: f32, ramp: f32, up: bool, down: bool, bend: [f32; 4], ease: [f32; 4] }
+priv struct RangeCurve { from: f32, len: f32, ramp: f32, up: bool, down: bool, bend: [f32; 4], ease: [f32; 4] }
 
-priv fn shape_of_range(comp: model.Comp, s: model.Selector, t: f32, n: u64) -> Curve {
+priv fn shape_of_range(comp: model.Comp, s: model.Selector, t: f32, n: u64) -> RangeCurve {
     let offset = num_at(comp, s.offset, t, 0.0)
     let a = num_at(comp, s.start, t, 0.0) + offset
     let b = if s.end.dims == 0 && s.index_units { 1e9 } else { num_at(comp, s.end, t, 100.0) + offset }
@@ -56,14 +56,14 @@ priv fn shape_of_range(comp: model.Comp, s: model.Selector, t: f32, n: u64) -> C
     }
     let low = percent_at(comp, s.ease_low, t, 0.0).max(-1.0).min(1.0)
     let high = percent_at(comp, s.ease_high, t, 0.0).max(-1.0).min(1.0)
-    Curve {
+    RangeCurve {
         from, len, ramp, up: s.shape == 2, down: s.shape == 3
         bend: match s.shape { 5 => [0.0, 0.5, 0.5, 1.0], 6 => [0.5, 0.0, 0.5, 1.0], _ => [0.0, 0.0, 1.0, 1.0] }
         ease: [low.max(0.0), (-low).max(0.0), 1.0 - high.max(0.0), 1.0 - (-high).max(0.0)]
     }
 }
 
-priv fn Curve.at(c: Curve, x: f32) -> f32 {
+priv fn RangeCurve.at(c: RangeCurve, x: f32) -> f32 {
     let u = (x - c.from) / c.len
     let inside = if c.up { u } else if c.down { 1.0 - u } else { u.min(1.0 - u) }
     if !(inside > 0.0) { return 0.0 }

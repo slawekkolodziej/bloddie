@@ -63,7 +63,7 @@ priv fn lay_and_draw(mut ev: Evaluator, mut w: Typing, comp: model.Comp, l: mode
 /// leaves nothing to draw until it has.
 priv fn measure_units(mut ev: Evaluator, mut w: Typing, comp: model.Comp, doc: model.TextDoc, m: geom.Mat) -> bool {
     let missing = false
-    let stretch = stretch_of(m)
+    let stretch = text_stretch(m)
     for i in 0..w.units.len() {
         let u = w.units[i]
         if u.glyph != model.NONE {
@@ -92,4 +92,4 @@ priv fn measure_units(mut ev: Evaluator, mut w: Typing, comp: model.Comp, doc: m
 
 /// Device pixels per unit of length, in the direction that has most.
 @inline
-priv fn stretch_of(m: geom.Mat) -> f32 { geom.vec2(m.a, m.b).len().max(geom.vec2(m.c, m.d).len()) }
+priv fn text_stretch(m: geom.Mat) -> f32 { geom.vec2(m.a, m.b).len().max(geom.vec2(m.c, m.d).len()) }
