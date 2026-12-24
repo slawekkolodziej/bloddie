@@ -1,0 +1,10 @@
+namespace parse
+
+priv fn shape_file(shapes: str) -> str { "{\"v\":\"5.7.0\",\"w\":100,\"h\":50,\"fr\":25,\"ip\":0,\"op\":50,\"layers\":[{\"ty\":4,\"ind\":1,\"ks\":{},\"shapes\":[${shapes}]}]}" }
+
+test "a small file loads" {
+    let r = load(shape_file("{\"ty\":\"gr\",\"it\":[{\"ty\":\"rc\",\"p\":{\"k\":[1,2]},\"s\":{\"k\":[3,4]},\"r\":{\"k\":0}},{\"ty\":\"tr\",\"r\":{\"a\":0,\"k\":45}}]}"))?
+    assert r.comp.width == 100.0 && r.comp.fps == 25.0
+    assert r.comp.shapes.len() == 2
+    assert r.warnings.len() == 0
+}

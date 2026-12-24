@@ -1,0 +1,277 @@
+/// A segment is `[lo, hi)` in file frames, because Lottie's out point is exclusive. Looping forward
+/// playback runs through all of it, so a loop lasts exactly `hi - lo` frames. The frame held at the
+/// end of the last loop is `hi - 1`, as in lottie-web: at `hi` itself every layer has already ended
+/// and the picture would be blank. Reverse playback starts on that frame and ends on `lo`, which
+/// makes it forward playback run backwards in time, frame for frame.
+///
+/// The position is `at`: frames travelled in the playing direction since the current loop began. A
+/// tick only adds to it, so direction and bounce matter just when `at` is turned into a frame.
+namespace playback
+
+/// Events of [[Player.tick]], the bits of `bl_tick`.
+pub const LOOPED: u32 = 2
+pub const COMPLETED: u32 = 4
+pub const PLAYING: u32 = 8
+
+/// A longer gap between ticks means the page was asleep or the animation was off screen.
+pub const MAX_GAP_MS: f64 = 250.0
+pub const MAX_SPEED: f32 = 1000.0
+
+/// Beyond this `f32` cannot tell a frame from the next.
+priv const MAX_FRAME: f64 = 8_000_000.0
+priv const MAX_FPS: f64 = 1000.0
+priv const DEFAULT_FPS: f64 = 30.0
+/// How early a capped frame may be shown. Display ticks jitter; without slack a 30 fps cap on a
+/// 60 Hz display would alternate between two and three ticks.
+priv const CAP_SLACK_MS: f64 = 2.0
+
+@derive(Copy, Eq, Show)
+priv enum Cap { Display, File, Fps { interval_ms: f64 } }
+
+pub struct Player {
+    priv file_lo: f64
+    priv file_hi: f64
+    priv lo: f64
+    priv hi: f64
+    priv frames_per_ms: f64
+    priv speed: f64
+    priv reverse: bool
+    priv bounce: bool
+    /// 0 is forever.
+    priv loops: u32
+    priv cap: Cap
+    priv playing: bool
+    /// Ran to the end, so `play` starts over.
+    priv ended: bool
+    priv at: f64
+    priv done: u32
+    /// Time of the previous tick, when there is one to measure from.
+    priv last_ms: Option<f64>
+    /// Time ticked but not played yet, because of the cap.
+    priv held_ms: f64
+    /// Where the current tick is in the cap's schedule.
+    priv cap_ms: f64
+}
+
+/// Paused on the first frame. Nonsense bounds become a single frame, a nonsense rate 30 fps.
+pub fn Player.new(in_point: f32, out_point: f32, fps: f32) -> Player {
+    let lo = sane(in_point)
+    let hi = sane(out_point)
+    if hi <= lo { hi = lo + 1.0 }
+    let rate = if fps.is_finite() && fps > 0.0 { fps.to_f64().min(MAX_FPS) } else { DEFAULT_FPS }
+    Player {
+        file_lo: lo, file_hi: hi, lo, hi
+        frames_per_ms: rate / 1000.0
+        speed: 1.0, reverse: false, bounce: false, loops: 0, cap: .Display
+        playing: false, ended: false, at: 0.0, done: 0
+        last_ms: .None, held_ms: 0.0, cap_ms: 0.0
+    }
+}
+
+priv fn sane(frame: f32) -> f64 {
+    if frame.is_finite() { frame.to_f64().max(-MAX_FRAME).min(MAX_FRAME) } else { 0.0 }
+}
+
+pub fn Player.play(mut p: Player) {
+    if p.playing { return }
+    if p.ended { rewind(mut p) }
+    p.playing = true
+    p.last_ms = .None
+}
+
+pub fn Player.pause(mut p: Player) { p.playing = false }
+
+/// Back to the frame `play` starts from: the last one when playing in reverse.
+pub fn Player.stop(mut p: Player) {
+    p.playing = false
+    rewind(mut p)
+}
+
+/// Clamps to the segment; its end is the final held frame. False if `frame` is not a number.
+pub fn Player.seek(mut p: Player, frame: f32) -> bool {
+    if frame.is_nan() { return false }
+    let x = (frame.to_f64() - p.lo).max(0.0).min(travel(p))
+    if p.ended { p.done = 0 }
+    place(mut p, x)
+    true
+}
+
+/// Negative plays in reverse, 0 holds the frame. Clamped to `MAX_SPEED`.
+pub fn Player.set_speed(mut p: Player, speed: f32) -> bool {
+    if speed.is_nan() { return false }
+    let s = speed.max(-MAX_SPEED).min(MAX_SPEED).to_f64()
+    p.speed = s.abs()
+    if s == 0.0 || (s < 0.0) == p.reverse { return true }
+    // Turn around on the spot: same frame, other heading.
+    let len = period(p)
+    p.at = if p.bounce {
+        let turned = travel(p) - p.at
+        if turned < 0.0 { turned + len } else { turned }
+    } else {
+        len - p.at
+    }
+    p.reverse = !p.reverse
+    if p.ended {
+        p.ended = false
+        p.done = 0
+    }
+    true
+}
+
+/// How often to play, 0 forever. False unless a whole number.
+pub fn Player.set_loops(mut p: Player, count: f32) -> bool {
+    if !(count >= 0.0) || count.floor() != count { return false }
+    p.loops = count.to_u32()
+    true
+}
+
+/// Plays `[from, to)` only, clamped to the file; equal values play the whole file again. Keeps the
+/// current frame when it is inside. False when nothing would be left to play.
+pub fn Player.set_segment(mut p: Player, from: f32, to: f32) -> bool {
+    if from.is_nan() || to.is_nan() { return false }
+    let lo = p.file_lo
+    let hi = p.file_hi
+    if from != to {
+        lo = lo.max(from.to_f64())
+        hi = hi.min(to.to_f64())
+        if !(lo < hi) { return false }
+    }
+    let frame = p.lo + offset(p)
+    let ended = p.ended
+    p.lo = lo
+    p.hi = hi
+    p.done = 0
+    if frame >= lo && frame <= lo + travel(p) { place(mut p, frame - lo) } else { rewind(mut p) }
+    // Still at the end: `play` has to start over rather than end again at once.
+    p.ended = ended && p.at >= final_at(p)
+    true
+}
+
+/// Every loop runs there and back.
+pub fn Player.set_bounce(mut p: Player, on: bool) {
+    if on == p.bounce { return }
+    let x = offset(p).min(travel(p))
+    let ended = p.ended
+    p.bounce = on
+    place(mut p, x)
+    p.ended = ended
+}
+
+/// Limits how often the frame changes: 0 follows the display, negative shows whole file frames only.
+pub fn Player.set_cap(mut p: Player, fps: f32) -> bool {
+    if fps.is_nan() { return false }
+    p.cap = if fps == 0.0 { .Display } else if fps < 0.0 { .File } else { .Fps(1000.0 / fps.to_f64()) }
+    p.cap_ms = 0.0
+    true
+}
+
+/// Advances to `now_ms` on the caller's clock and answers event bits. Takes the same time however
+/// large the step is.
+pub fn Player.tick(mut p: Player, now_ms: f64) -> u32 {
+    if !p.playing { return 0 }
+    let elapsed: f64 = 0.0
+    if now_ms.is_finite() {
+        if p.last_ms is .Some(last) {
+            let gap = now_ms - last
+            if gap > 0.0 && gap <= MAX_GAP_MS { elapsed = gap }
+        }
+        p.last_ms = .Some(now_ms)
+    }
+    p.held_ms += elapsed
+    if p.cap is .Fps(interval) {
+        p.cap_ms += elapsed
+        if p.cap_ms + CAP_SLACK_MS.min(interval * 0.25) < interval { return PLAYING }
+        // Keeps the remainder, so that the average rate is the cap even if ticks do not line up.
+        p.cap_ms -= (p.cap_ms / interval).floor().max(1.0) * interval
+    }
+    let ms = p.held_ms
+    p.held_ms = 0.0
+    if p.speed == 0.0 { return PLAYING }
+    advance(mut p, ms * p.frames_per_ms * p.speed)
+}
+
+priv fn advance(mut p: Player, frames: f64) -> u32 {
+    let len = period(p)
+    if p.loops != 0 {
+        // A count lowered below the loops already done still finishes the current one.
+        let after_this = if p.loops > p.done { p.loops - p.done - 1 } else { 0 }
+        let left = final_at(p) - p.at + after_this.to_f64() * len
+        if frames >= left {
+            p.at = final_at(p)
+            p.done = p.loops
+            p.playing = false
+            p.ended = true
+            return if after_this > 0 { LOOPED | COMPLETED } else { COMPLETED }
+        }
+    }
+    p.at += frames
+    if p.at < len { return PLAYING }
+    let laps = (p.at / len).floor()
+    p.at = (p.at - laps * len).max(0.0)
+    if p.at >= len { p.at = 0.0 }
+    p.done = std.u32.saturating_add(p.done, laps.to_u32())
+    PLAYING | LOOPED
+}
+
+/// Loops finished since playback last started over.
+pub fn Player.loops_done(p: Player) -> u32 { p.done }
+
+pub fn Player.is_playing(p: Player) -> bool { p.playing }
+
+/// The frame to draw, in file frames; always inside the segment, also after rounding to `f32`.
+pub fn Player.frame(p: Player) -> f32 {
+    let x = offset(p)
+    if p.cap is .File {
+        // Each frame shows for its whole duration in either direction.
+        x = if p.reverse { x.ceil() } else { x.floor() }
+        if x >= p.hi - p.lo { x = 0.0 }
+    }
+    let frame = (p.lo + x).to_f32()
+    let hi = p.hi.to_f32()
+    if frame >= hi { frame = next_below(hi) }
+    frame.max(p.lo.to_f32())
+}
+
+/// Frames between the first and the final held frame.
+@inline
+priv fn travel(p: Player) -> f64 { (p.hi - p.lo - 1.0).max(0.0) }
+
+/// Frames one loop takes.
+@inline
+priv fn period(p: Player) -> f64 { if p.bounce { (travel(p) * 2.0).max(1.0) } else { p.hi - p.lo } }
+
+/// Where `at` stops in the last loop.
+@inline
+priv fn final_at(p: Player) -> f64 { if p.bounce || p.reverse { period(p) } else { travel(p) } }
+
+/// The current frame relative to `lo`.
+priv fn offset(p: Player) -> f64 {
+    let len = period(p)
+    if !p.bounce {
+        if !p.reverse { return p.at }
+        // `at == 0` is the instant of wrapping, when the first frame is still up.
+        return if p.at <= 0.0 { 0.0 } else { (len - p.at).max(0.0) }
+    }
+    let end = travel(p)
+    let there = p.at.min(len - p.at).max(0.0).min(end)
+    if p.reverse { end - there } else { there }
+}
+
+/// Puts the player on the frame `x` after `lo`, heading in the playing direction.
+priv fn place(mut p: Player, x: f64) {
+    p.at = if !p.reverse { x } else if p.bounce { travel(p) - x } else { period(p) - x }
+    p.ended = false
+    p.held_ms = 0.0
+    p.cap_ms = 0.0
+}
+
+priv fn rewind(mut p: Player) {
+    place(mut p, if p.reverse { travel(p) } else { 0.0 })
+    p.done = 0
+}
+
+priv fn next_below(x: f32) -> f32 {
+    if x > 0.0 { return std.f32.from_bits(x.to_bits() - 1) }
+    if x == 0.0 { return -std.f32.from_bits(1) }
+    std.f32.from_bits(x.to_bits() + 1)
+}

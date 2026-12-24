@@ -1,0 +1,108 @@
+namespace eval
+
+// Appending ops. Geometry goes straight into the list's path pool and is taken back out when it
+// turns out to be invisible.
+
+/// Below half a step of an 8-bit channel nothing changes on screen.
+priv const FAINT: f32 = 0.002
+
+@derive(Copy)
+priv struct Mark { verbs: u64, pts: u64 }
+
+@inline priv fn mark(l: dlist.List) -> Mark { Mark { verbs: l.path.verbs.len(), pts: l.path.pts.len() } }
+
+priv fn rewind(mut l: dlist.List, m: Mark) {
+    l.path.verbs.truncate(m.verbs)
+    l.path.pts.truncate(m.pts)
+}
+
+@inline
+priv fn since(l: dlist.List, m: Mark) -> dlist.PathRef {
+    dlist.PathRef {
+        verbs: dlist.Span { at: m.verbs.to_u32(), len: (l.path.verbs.len() - m.verbs).to_u32() }
+        pts: dlist.Span { at: m.pts.to_u32(), len: (l.path.pts.len() - m.pts).to_u32() }
+    }
+}
+
+/// Bounds of the points added since `m`, or `NOWHERE` if any is not finite: min and max skip NaN,
+/// and the rasterizer must never see one.
+priv fn measure(l: dlist.List, m: Mark) -> geom.Rect {
+    let r = geom.NOWHERE
+    let taint: f32 = 0.0
+    for p in l.path.pts.view_of()[m.pts..] {
+        r = r.include(p)
+        taint += (p.x - p.x) + (p.y - p.y)
+    }
+    if taint == 0.0 { r } else { geom.NOWHERE }
+}
+
+/// Whole pixels touched by `r`.
+@inline
+priv fn pixels(r: geom.Rect) -> geom.Rect {
+    geom.Rect { x0: r.x0.floor(), y0: r.y0.floor(), x1: r.x1.ceil(), y1: r.y1.ceil() }
+}
+
+@inline
+priv fn holds(outer: geom.Rect, r: geom.Rect) -> bool {
+    r.x0 >= outer.x0 && r.y0 >= outer.y0 && r.x1 <= outer.x1 && r.y1 <= outer.y1
+}
+
+@inline
+priv fn overlaps(a: geom.Rect, b: geom.Rect) -> bool { !a.intersect(b).is_empty() }
+
+/// The part of `r` inside `clip`. Remembers whether anything was cut off, so that a clip nothing
+/// crosses can be left out.
+priv fn clipped(mut ev: Evaluator, clip: geom.Rect, r: geom.Rect) -> geom.Rect {
+    let px = pixels(r)
+    let shown = px.intersect(clip)
+    if !shown.is_empty() && shown != px { ev.spilled = true }
+    shown
+}
+
+/// Fills the geometry added since `m`, or drops it when none of it can show.
+priv fn fill_since(mut ev: Evaluator, clip: geom.Rect, m: Mark, rule: dlist.FillRule, paint: dlist.Paint, blend: dlist.Blend, mut out: dlist.List) -> bool {
+    let r = measure(out, m)
+    // An area with no width or no height covers nothing.
+    if r.is_empty() {
+        rewind(mut out, m)
+        return false
+    }
+    let bounds = clipped(mut ev, clip, r)
+    if bounds.is_empty() {
+        rewind(mut out, m)
+        return false
+    }
+    let path = since(out, m)
+    out.ops.push(.Fill { path, rule, paint: out.add_paint(paint), blend, bounds })
+    true
+}
+
+priv fn corners(m: geom.Mat, w: f32, h: f32) -> [geom.Vec2; 4] {
+    [m.apply(geom.ORIGIN), m.apply(geom.vec2(w, 0.0)), m.apply(geom.vec2(w, h)), m.apply(geom.vec2(0.0, h))]
+}
+
+priv fn add_quad(q: [geom.Vec2; 4], mut out: dlist.List) {
+    out.path.move_to(q[0])
+    out.path.line_to(q[1])
+    out.path.line_to(q[2])
+    out.path.line_to(q[3])
+    out.path.close()
+}
+
+/// `.None` when a corner is not finite.
+priv fn quad_bounds(q: [geom.Vec2; 4]) -> Option<geom.Rect> {
+    let r = geom.NOWHERE
+    for i in 0u64..4 {
+        if !q[i].x.is_finite() || !q[i].y.is_finite() { return .None }
+        r = r.include(q[i])
+    }
+    .Some(r)
+}
+
+priv fn add_box(r: geom.Rect, mut out: dlist.List) {
+    add_quad([geom.vec2(r.x0, r.y0), geom.vec2(r.x1, r.y0), geom.vec2(r.x1, r.y1), geom.vec2(r.x0, r.y1)], mut out)
+}
+
+priv fn solid(color: dlist.Color, alpha: f32) -> dlist.Paint {
+    .Solid { color: dlist.Color { a: color.a * alpha, ..color } }
+}

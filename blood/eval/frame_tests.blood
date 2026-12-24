@@ -1,0 +1,102 @@
+namespace eval
+
+priv fn same_list(a: dlist.List, b: dlist.List) -> bool {
+    a.ops == b.ops && a.paints == b.paints && a.stops == b.stops && a.fx == b.fx && a.nums == b.nums
+        && a.path.verbs == b.path.verbs && a.path.pts == b.path.pts
+}
+
+/// Animated strokes, trims, repeaters, a gradient, masks, a matte, a parent and a nested precomp.
+priv fn mk_busy() -> model.Comp {
+    let c = mk_comp()
+    let spin = mk_ease(mut c, mk_ramp(mut c, 0.0, 0.0, 60.0, 360.0))
+    let run = mk_ease(mut c, mk_ramp(mut c, 0.0, 10.0, 60.0, 100.0))
+    let trim: model.ShapeKind = .Trim { start: model.Prop.absent(), end: run, offset: spin, each: false }
+    let gradient = model.Gradient {
+        radial: true, start: mk_vec(mut c, 0.0, 0.0), end: mk_vec(mut c, 30.0, 0.0)
+        highlight: run, highlight_angle: spin
+        ramp: mk_prop(mut c, [0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.5]), color_stops: 2
+    }
+    c.gradients.push(gradient)
+    let grad: model.ShapeKind = .GradFill { gradient: 0, opacity: model.Prop.absent(), rule: .EvenOdd, blend: 0 }
+    let still = mk_group(mut c, [mk_square(mut c, 30.0), mk_stroke(mut c, 3.0), grad], model.Transform { rot: spin, ..mk_transform() })
+    let items = mk_items(mut c, [still, mk_square(mut c, 50.0), trim, mk_stroke(mut c, 2.0), mk_repeater(mut c, 4.0, true)])
+    let pos = mk_vec(mut c, 50.0, 50.0)
+    let transform = mk_tr(mut c, model.Transform { pos, rot: spin, opacity: run, ..mk_transform() })
+    let shapes = model.Layer { transform, ..mk_layer(mut c, .Shape { items }) }
+
+    let feather = mk_vec(mut c, 6.0, 3.0)
+    let masks = mk_masks(mut c, [mk_mask(mut c, .Add, 10.0, 50.0), model.Mask { feather, ..mk_mask(mut c, .Subtract, 30.0, 30.0) }])
+    let pre = mk_layer(mut c, .Precomp { comp: 1, width: 80.0, height: 80.0, remap: model.Prop.absent() })
+    let source = model.Layer { matte_source: true, ..mk_solid(mut c, 70.0, 0xFFFFFF) }
+    let _ = mk_list(mut c, [
+        source, model.Layer { matte: .Luma, matte_layer: 0, masks, ..pre }
+        model.Layer { parent: 3, blend: 3, ..mk_solid(mut c, 20.0, 0x336699) }, shapes
+    ])
+    let _ = mk_list(mut c, [shapes, mk_solid_at(mut c, 60.0, 0x224466, 40.0, 40.0)])
+    c
+}
+
+test "a frame does not depend on the frames, or compositions, drawn before it" {
+    let c = mk_busy()
+    let other = turning(true)
+    let want: Vec<dlist.List> = []
+    for i in 0u32..=20 { want.push(mk_frame(c, i.to_f32() * 3.0)) }
+    let ev = Evaluator.new()
+    let out = dlist.List.new()
+    // Playing through, then jumping about, with something else in between.
+    for i in 0u32..=20 {
+        ev.frame(c, i.to_f32() * 3.0, geom.IDENTITY, 100, 100, mut out)
+        assert out.ops.len() > 4 || i == 20
+        assert same_list(out, want[i])
+    }
+    for i in 0u32..60 {
+        let k = i * 13 % 21
+        ev.frame(other, i.to_f32(), geom.IDENTITY, 100, 100, mut out)
+        ev.frame(c, k.to_f32() * 3.0, geom.IDENTITY, 100, 100, mut out)
+        assert same_list(out, want[k])
+        ev.frame(c, k.to_f32() * 3.0, geom.IDENTITY, 100, 100, mut out)
+        assert same_list(out, want[k])
+    }
+}
+
+test "once warm, frames do not allocate" {
+    let c = mk_busy()
+    let ev = Evaluator.new()
+    let out = dlist.List.new()
+    for i in 0u32..360 { ev.frame(c, (i % 60).to_f32() + 0.25, geom.IDENTITY, 100, 100, mut out) }
+    let before = std.perf.heap_allocs()
+    for i in 0u32..120 { ev.frame(c, (i % 60).to_f32() + 0.25, geom.IDENTITY, 100, 100, mut out) }
+    assert std.perf.heap_allocs() - before == 0
+}
+
+test "every op stays on the canvas and inside the layer that holds it" {
+    let c = mk_busy()
+    for i in 0u32..60 {
+        let l = mk_frame(c, i.to_f32())
+        let open: Vec<geom.Rect> = [mk_rect(0.0, 0.0, 100.0, 100.0)]
+        for k in 0..l.ops.len() {
+            match l.ops[k] {
+                .Fill { bounds, .. } | .Image { bounds, .. } => assert holds(open[open.len() - 1], bounds)
+                .Push { bounds } => open.push(bounds)
+                .Pop { .. } | .PopMatte { .. } => open.truncate(open.len() - 1)
+                _ => {}
+            }
+        }
+        assert open.len() == 1
+    }
+}
+
+test "strange views and canvases draw nothing or something, but end" {
+    let c = mk_busy()
+    let ev = Evaluator.new()
+    let out = dlist.List.new()
+    let nan = std.f32.NAN
+    for m in [geom.Mat.scaling(0.0, 0.0), geom.Mat.scaling(1e20, 1e20), geom.Mat.scaling(1e-20, 1.0), geom.Mat.translate(nan, 0.0), geom.Mat.scaling(-1.0, 1.0)] {
+        ev.frame(c, 30.0, m, 100, 100, mut out)
+        ev.frame(c, nan, m, 0, 100, mut out)
+        ev.frame(c, std.f32.INFINITY, m, 100, 100, mut out)
+        ev.frame(c, -1e30, m, 4000, 1, mut out)
+    }
+    ev.frame(c, 30.0, geom.IDENTITY, 0, 0, mut out)
+    assert out.ops.len() == 0
+}

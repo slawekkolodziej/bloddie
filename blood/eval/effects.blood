@@ -1,0 +1,7 @@
+namespace eval
+
+/// Appends the layer's effects and styles to `out.fx` in application order, with lengths in device
+/// pixels (`m` is layer to device space). Runs once per visible layer, before it is composited.
+priv fn layer_fx(comp: model.Comp, l: model.Layer, m: geom.Mat, t: f32, mut out: dlist.List) -> dlist.Span {
+    NO_FX
+}

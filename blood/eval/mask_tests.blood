@@ -1,0 +1,105 @@
+namespace eval
+
+priv fn mk_masked(mut c: model.Comp, ms: [model.Mask]) -> dlist.List {
+    let masks = mk_masks(mut c, ms)
+    let _ = mk_list(mut c, [model.Layer { masks, ..mk_solid(mut c, 50.0, 0) }])
+    mk_frame(c, 0.0)
+}
+
+test "one crisp opaque mask is a clip" {
+    let c = mk_comp()
+    let l = mk_masked(mut c, [mk_mask(mut c, .Add, 10.0, 20.0)])
+    assert shape_of(l) == "(F)"
+    assert bounds_at(l, 1) == mk_rect(10.0, 10.0, 30.0, 30.0)
+}
+
+test "masks set to none do nothing" {
+    let c = mk_comp()
+    assert shape_of(mk_masked(mut c, [mk_mask(mut c, .None, 10.0, 20.0)])) == "F"
+}
+
+test "a subtracting or inverted mask clips to what is around it" {
+    let c = mk_comp()
+    let l = mk_masked(mut c, [mk_mask(mut c, .Subtract, 10.0, 20.0)])
+    assert shape_of(l) == "(F)"
+    assert l.ops[0] is .PushClip { rule: .EvenOdd, .. }
+    let c = mk_comp()
+    let l = mk_masked(mut c, [model.Mask { inverted: true, ..mk_mask(mut c, .Add, 10.0, 20.0) }])
+    assert l.ops[0] is .PushClip { rule: .EvenOdd, .. }
+    let c = mk_comp()
+    let l = mk_masked(mut c, [model.Mask { inverted: true, ..mk_mask(mut c, .Subtract, 10.0, 20.0) }])
+    assert l.ops[0] is .PushClip { rule: .NonZero, .. }
+}
+
+test "intersecting and subtracting masks chain as clips" {
+    let c = mk_comp()
+    let l = mk_masked(mut c, [
+        mk_mask(mut c, .Add, 0.0, 30.0), mk_mask(mut c, .Intersect, 10.0, 30.0), mk_mask(mut c, .Subtract, 12.0, 2.0)
+    ])
+    assert shape_of(l) == "(((F)))"
+    assert bounds_at(l, 3) == mk_rect(10.0, 10.0, 30.0, 30.0)
+}
+
+test "masks that miss leave nothing behind" {
+    let c = mk_comp()
+    let l = mk_masked(mut c, [mk_mask(mut c, .Add, 70.0, 20.0)])
+    assert l.ops.len() == 0
+    let c = mk_comp()
+    let l = mk_masked(mut c, [mk_mask(mut c, .Add, 0.0, 20.0), mk_mask(mut c, .Add, 200.0, 20.0)])
+    assert shape_of(l) == "[F[FM]"
+}
+
+test "two added masks unite in a mask layer" {
+    let c = mk_comp()
+    let l = mk_masked(mut c, [mk_mask(mut c, .Add, 0.0, 20.0), mk_mask(mut c, .Add, 30.0, 10.0)])
+    assert shape_of(l) == "[F[FFM]"
+    assert bounds_at(l, 0) == mk_rect(0.0, 0.0, 40.0, 40.0)
+}
+
+test "a translucent subtracting mask keeps the rest at full strength" {
+    let c = mk_comp()
+    let opacity = mk_num(mut c, 40.0)
+    let l = mk_masked(mut c, [model.Mask { opacity, ..mk_mask(mut c, .Subtract, 10.0, 20.0) }])
+    assert shape_of(l) == "[F[FFM]"
+    assert color_of(l, 3).a == 1.0 && blend_at(l, 3) == .Normal
+    assert near(color_of(l, 4).a, 0.4, 0.0001) && blend_at(l, 4) == .DstOut
+    assert bounds_at(l, 6) == mk_rect(0.0, 0.0, 50.0, 50.0)
+}
+
+test "an intersecting mask covers the whole layer, so it can erase outside itself" {
+    let c = mk_comp()
+    let opacity = mk_num(mut c, 40.0)
+    let l = mk_masked(mut c, [mk_mask(mut c, .Add, 0.0, 40.0), model.Mask { opacity, ..mk_mask(mut c, .Intersect, 10.0, 20.0) }])
+    assert shape_of(l) == "[F[FFM]"
+    assert blend_at(l, 4) == .DstIn && bounds_at(l, 4) == bounds_at(l, 0)
+    assert bounds_at(l, 0) == mk_rect(10.0, 10.0, 30.0, 30.0)
+}
+
+test "feather blurs the mask and lets it spread" {
+    let c = mk_comp()
+    let feather = mk_vec(mut c, 10.0, 10.0)
+    let l = mk_masked(mut c, [model.Mask { feather, ..mk_mask(mut c, .Add, 20.0, 10.0) }])
+    assert shape_of(l) == "[F[[[F]]M]"
+    assert l.fx.len() == 1
+    assert l.fx[0] is .Blur { repeat_edge: false, .. }
+    // 3 sigmas of 3.8 px on each side.
+    assert bounds_at(l, 0) == mk_rect(8.0, 8.0, 42.0, 42.0)
+}
+
+test "a feathered inverted mask blurs only the shape, never the edge of the picture" {
+    let c = mk_comp()
+    let feather = mk_vec(mut c, 10.0, 10.0)
+    let l = mk_masked(mut c, [model.Mask { feather, inverted: true, ..mk_mask(mut c, .Add, 20.0, 10.0) }])
+    assert shape_of(l) == "[F[[F[F]]M]"
+    assert blend_at(l, 7) == .DstOut
+    assert bounds_at(l, 0) == mk_rect(0.0, 0.0, 50.0, 50.0)
+}
+
+test "layer opacity joins the layer a mask already needs" {
+    let c = mk_comp()
+    let masks = mk_masks(mut c, [mk_mask(mut c, .Add, 0.0, 20.0), mk_mask(mut c, .Add, 30.0, 10.0)])
+    let _ = mk_list(mut c, [mk_faded(mut c, model.Layer { masks, ..mk_solid(mut c, 50.0, 0) }, 50.0)])
+    let l = mk_frame(c, 0.0)
+    assert shape_of(l) == "[F[FFM]"
+    assert alpha_at(l, 6) == 0.5
+}

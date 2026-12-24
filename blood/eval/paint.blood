@@ -1,0 +1,73 @@
+namespace eval
+
+/// Beyond this the gradient's cone degenerates into a wedge, which After Effects never shows.
+priv const MAX_FOCAL: f32 = 0.999
+
+/// The paint for gradient `g`, whose own space `m` maps to device space. `.None` when it has no
+/// colors or no extent to be mapped to.
+priv fn gradient(mut ev: Evaluator, comp: model.Comp, g: model.Gradient, t: f32, m: geom.Mat, alpha: f32, mut out: dlist.List) -> Option<dlist.Paint> {
+    nums_at(comp, g.ramp, t, mut ev.ramp)
+    let stops = add_stops(ev.ramp, g.color_stops.to_u64(), mut out.stops)
+    if stops.len == 0 { return .None }
+    let start = vec2_at(comp, g.start, t, geom.ORIGIN)
+    let end = vec2_at(comp, g.end, t, geom.ORIGIN)
+    let d = end.sub(start)
+    let last = out.stops[stops.at.to_u64() + stops.len.to_u64() - 1].color
+    if !g.radial {
+        let own = m.mul(geom.Mat { a: d.x, b: d.y, c: -d.y, d: d.x, tx: start.x, ty: start.y })
+        let .Some(inv) = own.invert() else { return .Some(solid(last, alpha)) }
+        return .Some(.Linear { inv, stops, alpha })
+    }
+    let angle = num_at(comp, g.highlight_angle, t, 0.0) * (std.f32.PI / 180.0)
+    let (s, c) = angle.sin_cos()
+    // The x axis runs from the centre through the highlight.
+    let x = geom.vec2(d.x * c - d.y * s, d.x * s + d.y * c)
+    let own = m.mul(geom.Mat { a: x.x, b: x.y, c: -x.y, d: x.x, tx: start.x, ty: start.y })
+    let .Some(inv) = own.invert() else { return .Some(solid(last, alpha)) }
+    let focal = percent_at(comp, g.highlight, t, 0.0).max(-MAX_FOCAL).min(MAX_FOCAL)
+    .Some(.Radial { inv, stops, alpha, focal })
+}
+
+/// Merges the ramp's color stops (`offset, r, g, b`) with its separate opacity stops
+/// (`offset, alpha`): every offset of either gets a stop, with the other channel interpolated.
+priv fn add_stops(ramp: [f32], colors: u64, mut stops: Vec<dlist.Stop>) -> dlist.Span {
+    let at = stops.len().to_u32()
+    let nc = std.num.min(colors, ramp.len() / 4)
+    let no = (ramp.len() - nc * 4) / 2
+    let i: u64 = 0
+    let k: u64 = 0
+    let pos: f32 = 0.0
+    let now = dlist.Color {
+        r: if nc > 0 { unit(ramp[1]) } else { 0.0 }
+        g: if nc > 0 { unit(ramp[2]) } else { 0.0 }
+        b: if nc > 0 { unit(ramp[3]) } else { 0.0 }
+        a: if no > 0 { unit(ramp[nc * 4 + 1]) } else { 1.0 }
+    }
+    while i < nc || k < no {
+        // An exhausted list repeats its last value at the other list's offset. Offsets never go
+        // back, whatever the file says.
+        let co = if i < nc { unit(ramp[i * 4]).max(pos) } else { 2.0 }
+        let oo = if k < no { unit(ramp[nc * 4 + k * 2]).max(pos) } else { 2.0 }
+        let next = co.min(oo)
+        if i < nc {
+            let u = part(pos, co, next)
+            now.r = std.f32.lerp(now.r, unit(ramp[i * 4 + 1]), u)
+            now.g = std.f32.lerp(now.g, unit(ramp[i * 4 + 2]), u)
+            now.b = std.f32.lerp(now.b, unit(ramp[i * 4 + 3]), u)
+        }
+        if k < no { now.a = std.f32.lerp(now.a, unit(ramp[nc * 4 + k * 2 + 1]), part(pos, oo, next)) }
+        pos = next
+        stops.push(dlist.Stop { at: pos, color: now })
+        if co <= next { i += 1 }
+        if oo <= next { k += 1 }
+    }
+    dlist.Span { at, len: stops.len().to_u32() - at }
+}
+
+/// How far `x` is from `a` to `b`; all the way when they coincide.
+@inline
+priv fn part(a: f32, b: f32, x: f32) -> f32 { if x >= b { 1.0 } else { (x - a) / (b - a) } }
+
+/// Clamped to 0..1; NaN reads as 0.
+@inline
+priv fn unit(x: f32) -> f32 { x.max(0.0).min(1.0) }

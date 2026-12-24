@@ -1,0 +1,55 @@
+namespace cli
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct Difference {
+    /// Percent of pixels that are not identical.
+    pub different: f64
+    /// Largest difference of any channel, 0 to 255.
+    pub max: u32
+    /// Mean difference over all channels, 0 to 255.
+    pub mean: f64
+}
+
+/// `.None` if the sizes differ. Compares colors as they look: a transparent pixel has none.
+pub fn compare(a: Picture, b: Picture) -> Option<Difference> {
+    if a.w != b.w || a.h != b.h { return .None }
+    let pixels = a.w.to_u64() * a.h.to_u64()
+    if pixels == 0 { return .Some(Difference { different: 0.0, max: 0, mean: 0.0 }) }
+    let differing: u64 = 0
+    let max: u32 = 0
+    let sum: u64 = 0
+    for i in 0..pixels {
+        let worst: u32 = 0
+        let alpha_a = a.px[i * 4 + 3].to_u32()
+        let alpha_b = b.px[i * 4 + 3].to_u32()
+        for c in 0..4 {
+            let x = a.px[i * 4 + c].to_u32()
+            let y = b.px[i * 4 + c].to_u32()
+            if c < 3 {
+                x = (x * alpha_a + 127) / 255
+                y = (y * alpha_b + 127) / 255
+            }
+            let d = if x > y { x - y } else { y - x }
+            worst = std.num.max(worst, d)
+            sum += d.to_u64()
+        }
+        if worst > 0 { differing += 1 }
+        max = std.num.max(max, worst)
+    }
+    .Some(Difference {
+        different: rounded(differing.to_f64() * 100.0 / pixels.to_f64())
+        max
+        mean: rounded(sum.to_f64() / (pixels.to_f64() * 4.0))
+    })
+}
+
+priv fn diff(a_path: str, b_path: str, json: bool) needs { std.sys.Fs, std.sys.Stdio } fails { Failure } {
+    let a = Picture.read(a_path)?
+    let b = Picture.read(b_path)?
+    let .Some(d) = compare(a, b) else {
+        fail Failure { message: "sizes differ: ${a.w}x${a.h} and ${b.w}x${b.h}" }
+    }
+    if json { say("${std.json.encode(d)}\n")? } else {
+        say("${d.different}% of pixels differ, max ${d.max}, mean ${d.mean}\n")?
+    }
+}

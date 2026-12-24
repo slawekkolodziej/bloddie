@@ -1,0 +1,52 @@
+namespace engine
+
+priv const RICH: str = r##"{"fr":30,"ip":0,"op":30,"w":10,"h":10,"layers":[{"ty":2,"refId":"pic","ip":0,"op":30,"st":0,"ks":{}}],"assets":[{"id":"pic","w":4,"h":3,"u":"img/","p":"a.png"}],"markers":[{"cm":"intro","tm":5,"dr":10}],"fonts":{"list":[{"fName":"R","fFamily":"Roboto","fStyle":"Bold","ascent":75}]}}"##
+
+priv fn read(h: u64, kind: u32, index: u32, mut nums: [f32]) -> str {
+    let none: [u8; 0] = []
+    let n = string(h, 0, kind, index, mut none, mut nums)
+    if n < 0 { return "error $n" }
+    let room = std.Vec.zeroed_u8(n.to_u64())
+    assert string(h, 0, kind, index, mut room, mut nums) == n
+    std.text.from_utf8_slice(room) ?? "not text"
+}
+
+test "images, markers and fonts can be read" {
+    let h = engine_new()
+    assert load(h, RICH) == 0
+    let nums: [f32; 2] = [0.0; 2]
+    assert read(h, IMAGE_SOURCE, 0, mut nums) == "img/a.png"
+    assert nums == [4.0, 3.0]
+    assert read(h, MARKER_NAME, 0, mut nums) == "intro"
+    assert nums == [5.0, 10.0]
+    assert read(h, FONT_FAMILY, 0, mut nums) == "Roboto"
+    assert nums[1] == 75.0
+    assert read(h, FONT_STYLE, 0, mut nums) == "Bold"
+}
+
+test "strings that do not exist are bad arguments" {
+    let h = engine_new()
+    assert load(h, RICH) == 0
+    let nums: [f32; 2] = [0.0; 2]
+    let out: [u8; 4] = [0; 4]
+    for kind in 0..8u32 { assert string(h, 0, kind, 99, mut out, mut nums) == BAD_ARGUMENT }
+    assert string(h, 0, 6, 0, mut out, mut nums) == BAD_ARGUMENT
+    assert string(h, 9, 0, 0, mut out, mut nums) == BAD_ID
+}
+
+test "a string that does not fit is left alone and its length told" {
+    let h = engine_new()
+    assert load(h, RICH) == 0
+    let out: [u8; 3] = [7; 3]
+    let none: [f32; 0] = []
+    assert string(h, 0, MARKER_NAME, 0, mut out, mut none) == 5
+    assert out == [7, 7, 7]
+}
+
+test "archived files become data URIs" {
+    for (bytes, tail) in [("a", "YQ=="), ("ab", "YWI="), ("abc", "YWJj"), ("", "")] {
+        let out: [u8; 64] = [0; 64]
+        let n = put_data_uri(mut out, bytes)
+        assert std.text.from_utf8_slice(out[0..n.to_u64()])? == "data:application/octet-stream;base64,$tail"
+    }
+}

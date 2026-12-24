@@ -1,0 +1,66 @@
+namespace cli
+
+priv fn solid(w: u32, h: u32, rgba: [u8; 4]) -> Picture {
+    let p = Picture.new(w, h)
+    for i in 0..p.px.len() { p.px[i] = rgba[i % 4] }
+    p
+}
+
+test "options may stand anywhere among the words" {
+    let argv: Vec<str> = ["a.json", "--size", "320x200", "5", "--json"]
+    let args = parse_args(argv)?
+    assert args.words == ["a.json", "5"]
+    assert args.size == .Some((320, 200))
+    assert args.json
+}
+
+test "bad sizes and unknown options are refused" {
+    for bad in ["0x10", "10", "x", "10x10x10", "99999x1", "-1x5"] {
+        let argv: Vec<str> = ["--size", bad.clone()]
+        assert (try parse_args(argv)).is_err()
+    }
+    let argv: Vec<str> = ["--nope"]
+    assert (try parse_args(argv)).is_err()
+}
+
+test "a picture survives a round trip through a file" {
+    provide { std.sys.MemFs } {
+        let p = solid(3, 2, [10, 20, 30, 255])
+        p.px[4] = 99
+        p.write("/x.png")?
+        let q = Picture.read("/x.png")?
+        assert q.w == 3
+        assert q.h == 2
+        assert q.px[4] == 99
+        assert q.px[8] == 10
+    }
+}
+
+test "the difference counts pixels and ignores the color of transparent ones" {
+    let a = solid(2, 2, [200, 0, 0, 255])
+    let b = solid(2, 2, [200, 0, 0, 255])
+    assert compare(a, b) == .Some(Difference { different: 0.0, max: 0, mean: 0.0 })
+    b.px[0] = 190
+    let d = compare(a, b) ?? Difference { different: 0.0, max: 0, mean: 0.0 }
+    assert d.different == 25.0
+    assert d.max == 10
+    assert compare(solid(2, 2, [255, 0, 0, 0]), solid(2, 2, [0, 9, 0, 0])) == .Some(Difference { different: 0.0, max: 0, mean: 0.0 })
+    assert compare(a, solid(1, 2, [0, 0, 0, 0])) == .None
+}
+
+test "pasting lands at the given corner" {
+    let sheet = Picture.new(4, 4)
+    sheet.paste(solid(2, 2, [7, 7, 7, 7]), 1, 2)
+    assert sheet.px[(2 * 4 + 1) * 4] == 7
+    assert sheet.px[(2 * 4) * 4] == 0
+    assert sheet.px[(3 * 4 + 2) * 4 + 3] == 7
+    assert sheet.px[(1 * 4 + 1) * 4] == 0
+}
+
+test "statistics of a hundred samples" {
+    let ms = [(100 - i).to_f64() for i in 0..100u64]
+    let s = Stat.of(mut ms)
+    assert s.mean == 50.5
+    assert s.p95 == 95.0
+    assert s.max == 100.0
+}

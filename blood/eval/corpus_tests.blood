@@ -1,0 +1,80 @@
+namespace eval
+
+// Real files from the git-ignored corpus/; these tests pass trivially where it is missing.
+
+/// Paths of all animations under `dir`.
+priv fn find_files(dir: str, mut out: Vec<str>, depth: u32) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if depth > 6 || !std.sys.Fs.exists(dir)? { return }
+    for e in std.sys.Fs.list(dir)? {
+        let path = std.path.join(dir, e.name)
+        if e.kind == .Dir { find_files(path, mut out, depth + 1)? } else {
+            if path.ends_with(".json") || path.ends_with(".lottie") || path.ends_with(".zip") { out.push(path) }
+        }
+    }
+}
+
+/// Everything the rasterizer relies on.
+priv fn check_list(l: dlist.List, canvas: geom.Rect) {
+    let open: Vec<geom.Rect> = [canvas]
+    let clips: u64 = 0
+    for k in 0..l.ops.len() {
+        match l.ops[k] {
+            .Fill { path, paint, bounds, .. } => {
+                assert holds(open[open.len() - 1], bounds) && !bounds.is_empty()
+                check_path(l, path)
+                assert paint.to_u64() < l.paints.len()
+            }
+            .Image { bounds, .. } => assert holds(open[open.len() - 1], bounds) && !bounds.is_empty()
+            .PushClip { path, .. } => {
+                check_path(l, path)
+                clips += 1
+            }
+            .PopClip => { clips -= 1 }
+            .Push { bounds } => open.push(bounds)
+            .Pop { .. } | .PopMatte { .. } => open.truncate(open.len() - 1)
+        }
+    }
+    assert open.len() == 1 && clips == 0
+    for p in l.path.pts { assert p.x.is_finite() && p.y.is_finite() }
+}
+
+priv fn check_path(l: dlist.List, p: dlist.PathRef) {
+    assert p.verbs.at.to_u64() + p.verbs.len.to_u64() <= l.path.verbs.len()
+    let need: u64 = 0
+    for i in p.verbs.at.to_u64()..p.verbs.at.to_u64() + p.verbs.len.to_u64() {
+        need += match l.path.verbs[i] { .Move | .Line => 1u64, .Cubic => 3, .Close => 0 }
+    }
+    assert need == p.pts.len.to_u64()
+    assert p.pts.at.to_u64() + need <= l.path.pts.len()
+}
+
+test "every corpus file evaluates to a sound list, the same each time" {
+    provide { std.sys.Host } {
+        let files: Vec<str> = []
+        find_files("corpus", mut files, 0)?
+        let ev = Evaluator.new()
+        let a = dlist.List.new()
+        let b = dlist.List.new()
+        let loaded: u64 = 0
+        let drawn: u64 = 0
+        for f in files {
+            let data = std.sys.Fs.read(f)?
+            let .Ok(l) = try parse.load(data) else { continue }
+            loaded += 1
+            let c = l.comp
+            let (w, h) = (c.width.max(1.0).min(2000.0), c.height.max(1.0).min(2000.0))
+            let canvas = mk_rect(0.0, 0.0, w.floor(), h.floor())
+            let any = false
+            for i in 0u32..5 {
+                let t = c.in_point + (c.out_point - c.in_point) * (i.to_f32() + 0.37) / 5.0
+                ev.frame(c, t, geom.IDENTITY, w.to_u32(), h.to_u32(), mut a)
+                check_list(a, canvas)
+                ev.frame(c, t, geom.IDENTITY, w.to_u32(), h.to_u32(), mut b)
+                assert same_list(a, b)
+                any = any || a.ops.len() > 0
+            }
+            if any { drawn += 1 }
+        }
+        let _ = dbg("loaded $loaded drawn $drawn of ${files.len()}")
+    }
+}
