@@ -7,15 +7,15 @@ namespace raster
 priv struct Stencil { cov: Vec<u8>, w: u64, h: u64 }
 
 @inline(never)
-priv fn put_stencil(mut m: Images, id: u32, width: u32, height: u32, coverage: [u8]) {
+priv fn put_stencil(mut s: Surface, id: u32, width: u32, height: u32, coverage: [u8]) {
+    if !is_picture(width, height, 1, coverage.len) || id >= MAX_STENCILS { return }
     let (w, h) = (width.to_u64(), height.to_u64())
-    if w == 0 || h == 0 || width > MAX_SIDE || height > MAX_SIDE || coverage.len < w * h || id >= MAX_STENCILS { return }
     let at = id.to_u64()
-    while m.stencils.len() <= at { m.stencils.push(Stencil { cov: [], w: 0, h: 0 }) }
+    while s.images.stencils.len() <= at { s.images.stencils.push(Stencil { cov: [], w: 0, h: 0 }) }
     let cov: Vec<u8> = Vec.zeroed_u8(w * h)
     let _ = std.slice.copy_bytes(mut cov.view_of_mut(), coverage[0..w * h])
-    m.stencils[at] = Stencil { cov: move cov, w, h }
-    m.version += 1
+    s.images.stencils[at] = Stencil { cov: move cov, w, h }
+    s.width = 0
 }
 
 /// Numbers are used as an index, so they have to be small.

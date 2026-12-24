@@ -1,9 +1,9 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs"
+import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { externalImages, readLottie } from "../corpus.ts"
 import { fontFiles } from "../fonts.ts"
 import type { RenderJob, RenderResult } from "../oracles.ts"
-import { CORPUS, ensureDir } from "../paths.ts"
+import { ensureDir } from "../paths.ts"
 import { Fatal, serveJobs } from "../pool.ts"
 import { skia } from "../skia.ts"
 
@@ -17,7 +17,7 @@ serveJobs<RenderJob, RenderResult>(async ({ path, inPoint, size, frames, outDir 
   const lottie = readLottie(path)
   const assets: Record<string, ArrayBuffer> = {}
   for (const image of externalImages(path, lottie)) {
-    if (existsSync(join(CORPUS, image.path))) assets[image.name] = bytes(join(CORPUS, image.path))
+    if (image.file) assets[image.name] = bytes(image.file)
   }
   for (const font of fontFiles(lottie)) assets[font.name] = bytes(font.file)
   try {

@@ -6,11 +6,17 @@ pub const CLEARLY_WRONG: u8 = 32
 /// Alpha up to this is not visible, and a color this close to the background is background.
 pub const INVISIBLE: u8 = 4
 
+/// Side of the window `Difference.peak` looks through, in pixels.
+priv const WINDOW: u64 = 32
+
 @derive(Copy, Eq, Show)
 pub struct Difference {
     /// Pixels where either image has content (see `Planes.is_content`), or they visibly differ.
     pub ink: u64
     pub wrong: u64
+    /// Most wrong pixels in any `WINDOW` square, in half steps. A lost word or icon is a small part of
+    /// a busy frame, but it's all in one place; scattered edge noise is not.
+    pub peak: u64
     /// Sum over pixels of the worst channel's error, 0 to 255 each, invisible ones left out.
     pub error: u64
 }
@@ -40,7 +46,7 @@ pub fn errors(a: Planes, b: Planes) -> Option<Errors> {
 }
 
 pub fn summarize(a: Planes, b: Planes, e: Errors) -> Difference {
-    let d = Difference { ink: 0, wrong: 0, error: 0 }
+    let d = Difference { ink: 0, wrong: 0, peak: peak(e), error: 0 }
     for y in 0..e.h {
         for x in 0..e.w {
             let error = e.px[y * e.w + x]
@@ -51,6 +57,25 @@ pub fn summarize(a: Planes, b: Planes, e: Errors) -> Difference {
         }
     }
     d
+}
+
+priv fn peak(e: Errors) -> u64 {
+    let half = WINDOW / 2
+    let (columns, rows) = (e.w / half + 2, e.h / half + 2)
+    let cells: Vec<u64> = std.Vec.filled(columns * rows, 0)
+    for y in 0..e.h {
+        for x in 0..e.w {
+            if e.px[y * e.w + x] > CLEARLY_WRONG { cells[y / half * columns + x / half] = cells[y / half * columns + x / half] + 1 }
+        }
+    }
+    let most: u64 = 0
+    for y in 0..rows - 1 {
+        for x in 0..columns - 1 {
+            let at = y * columns + x
+            most = std.num.max(most, cells[at] + cells[at + 1] + cells[at + columns] + cells[at + columns + 1])
+        }
+    }
+    most
 }
 
 pub fn content(p: Planes) -> u64 {

@@ -107,7 +107,7 @@ priv fn Plane.find_boundary(mut g: Plane, op: MergeOp) {
             g.halves.push(Half { from: e.b, to: e.a, src: e.src, t0: e.t1, t1: e.t0, used: false })
         }
     }
-    g.halves.sort_unstable_by { x, y => if x.from != y.from { x.from.key.cmp(y.from.key) } else { x.to.key.cmp(y.to.key) } }
+    order_grid(mut g.halves) { x, y => if x.from != y.from { x.from.key < y.from.key } else { x.to.key < y.to.key } }
 }
 
 /// Follows the boundary round and writes each loop.

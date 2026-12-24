@@ -69,8 +69,8 @@ function figure(name, src, note) {
   return el("figure", {}, el("img", { src, loading: "lazy", alt: name }), el("figcaption", { textContent: name + (note ? " " + note : "") }))
 }
 function article(r) {
-  const worst = r.frames.toSorted((a, b) => (b.wrong ?? 0) - (a.wrong ?? 0))[0]
-  const versus = (d) => Object.entries(d).map(([k, v]) => k + " " + v.wrong + "%").join(", ")
+  const worst = r.frames.toSorted((a, b) => (b.score ?? 0) - (a.score ?? 0))[0]
+  const versus = (d) => Object.entries(d).map(([k, v]) => k + " " + v.wrong + "% peak " + v.peak).join(", ")
   const lines = [
     r.features.join(" "),
     Object.keys(r.engine).length && "engine vs: " + versus(r.engine),
@@ -81,11 +81,11 @@ function article(r) {
     r.missingAssets.length && "missing: " + r.missingAssets.join(", "),
   ].filter(Boolean)
   return el("article", {},
-    el("h2", {}, el("span", { className: "verdict " + r.verdict, textContent: r.verdict }), r.path + "  " + r.score + "%"),
+    el("h2", {}, el("span", { className: "verdict " + r.verdict, textContent: r.verdict }), r.path + "  " + r.score + (r.contested ? "  (oracles disagree)" : "")),
     ...lines.map((textContent) => el("div", { className: "meta", textContent })),
     ...($("all").checked ? r.frames : [worst]).filter(Boolean).map((f) => el("div", { className: "row" },
       ...COLUMNS.filter((c) => f.images[c]).map((c) => figure(c, f.images[c], r.oracles[c]?.judge === false ? "(not a judge)" : "")),
-      ...(f.heatmap ? [figure("difference", f.heatmap, "frame " + f.frame + ", " + f.wrong + "%")] : [el("span", { className: "meta", textContent: "frame " + f.frame })]))))
+      ...(f.heatmap ? [figure("difference", f.heatmap, "frame " + f.frame + ", " + f.score)] : [el("span", { className: "meta", textContent: "frame " + f.frame })]))))
 }
 function show(limit = PAGE_SIZE) {
   const text = $("text").value.toLowerCase()

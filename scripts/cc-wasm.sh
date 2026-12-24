@@ -14,10 +14,10 @@
 # objects by the content of this file, so edits take effect at once.
 set -eu
 
-hot='raster\.(step_row|start_scan|add_[a-z_]*|cover_row|cover_span|coverage|bitmap_row|run_of_[0-9a-f]*'
-hot="$hot"'|(mask|over|keep|merge|clear|fill|clip|scale|shade|matte|linear|radial|unpremultiply)_rows?'
-hot="$hot"'|draw_into|unit_byte|clear_area|pack_color|finite_unit|paint_span|over_solid|[a-z]*_px'
-hot="$hot"'|fill_(solid|cov|margins)|mask_cov|blur_lines|box_pass|load_[a-z]*|store_turned)\$'
+hot='raster\.(scan_row|step_row|start_scan|load_path|walk|snap|near|add_[a-z_]*|coverage|run_of_[0-9a-f]*'
+hot="$hot"'|(mask|over|keep|fill|scale|shade|gradient|bitmap|unpremultiply)_rows?|pack|put_8|put_last|last_8|sample_8'
+hot="$hot"'|mix|mix_f|mix_path|build_ramp|premultiply|unit_byte|clear_area|pack_color|finite_unit|paint_span|over_solid|[a-z]*_px'
+hot="$hot"'|fill_cov|blur_lines|box_pass|load_[a-z]*|store_turned)\$'
 hot="$hot"'|eval\.(measure|append_run|contour)\$|std\.f32\.(min|max)\$'
 
 ir=

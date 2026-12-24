@@ -6,7 +6,7 @@ import { CORPUS, ensureDir, OUT } from "./paths.ts"
 import { type ScoreJob, type Scores, scoreAll } from "./score.ts"
 
 /** Up to this two renderings count as the same picture. See README.md for how these were chosen. */
-const CLOSE = { wrong: 1, mean: 2.5 }
+const LIMIT = { wrong: 1, peak: 60, mean: 2.5 }
 
 /** `agree`, `lone` and `none` only appear when the oracles are compared without the engine. */
 export type Verdict = "pass" | "fail" | "disputed" | "unjudged" | "agree" | "lone" | "none"
@@ -14,6 +14,7 @@ export type Verdict = "pass" | "fail" | "disputed" | "unjudged" | "agree" | "lon
 /** The worst frame of one rendering against another. */
 export interface Distance {
   wrong: number
+  peak: number
   mean: number
   frame: number
 }
@@ -23,8 +24,10 @@ export interface FileResult {
   folder: string
   features: string[]
   verdict: Verdict
-  /** The worst frame against the closest judge: clearly wrong pixels or mean error, whichever is more, in percent. */
+  /** How far the worst frame is over the limit, against the closest judge: up to 1 is a match, 100 is nothing right. */
   score: number
+  /** Passed, but the oracles disagree, so it may have the same gap as the one it matches. */
+  contested: boolean
   closest?: string
   /** Why the engine drew nothing. */
   error?: string
@@ -44,7 +47,7 @@ export interface FrameImages {
   frame: number
   images: Record<string, string>
   heatmap?: string
-  wrong: number
+  score: number
 }
 
 interface Candidate {
@@ -103,11 +106,14 @@ function judge(file: CorpusFile, engine: Renderer | undefined, scored: Scored[])
   const [closest, best] = Object.entries(judges.length ? ours : { [AE]: ae[ENGINE] })
     .filter(([, d]) => d)
     .sort((a, b) => badness(a[1]) - badness(b[1]))[0] ?? []
-  const measured = engine ? best : independent(facts)
+  const between = independent(facts)
+  const measured = engine ? best : between
+  const verdict = engine ? engineVerdict(facts) : oracleVerdict(facts)
   return {
     path: file.path, folder: file.folder, features: file.features,
-    verdict: engine ? engineVerdict(facts) : oracleVerdict(facts),
-    score: engine && failed ? 100 : measured ? Math.max(measured.wrong, measured.mean) : 0,
+    verdict,
+    score: engine && failed ? 100 : measured ? round(badness(measured)) : 0,
+    contested: verdict === "pass" && between !== undefined && !isClose(between),
     closest,
     error: drawn?.error,
     oracles: Object.fromEntries(
@@ -123,7 +129,7 @@ function judge(file: CorpusFile, engine: Renderer | undefined, scored: Scored[])
       frame: s.frame,
       images: Object.fromEntries(s.names.map((n, i) => [n, s.job.images[i]])),
       heatmap: s.job.heatmap,
-      wrong: Math.min(...s.scores.pairs.filter((p) => s.names[p.a] === ENGINE && judges.includes(s.names[p.b] as OracleName)).map((p) => p.wrong)),
+      score: round(Math.min(...s.scores.pairs.filter((p) => s.names[p.a] === ENGINE && judges.includes(s.names[p.b] as OracleName)).map(badness))),
     })),
   }
 }
@@ -179,15 +185,16 @@ function independent({ judges, mutual }: Facts): Distance | undefined {
     .sort((a, b) => badness(a) - badness(b))[0]
 }
 
-export const isClose = (d: Distance) => d.wrong <= CLOSE.wrong && d.mean <= CLOSE.mean
-const badness = (d: Distance) => Math.max(d.wrong / CLOSE.wrong, d.mean / CLOSE.mean)
+const isClose = (d: Distance) => badness(d) <= 1
+const badness = (d: Omit<Distance, "frame">) => Math.min(100, Math.max(d.wrong / LIMIT.wrong, d.peak / LIMIT.peak, d.mean / LIMIT.mean))
+const round = (x: number) => Math.round(x * 100) / 100
 const distance = (from: Record<string, Distance>, a: string, b: string) => from[`${a}/${b}`] ?? from[`${b}/${a}`]
 
 function worstDistances(scored: Scored[]): Record<string, Distance> {
   const worst: Record<string, Distance> = {}
   for (const { frame, names, scores } of scored) {
-    for (const { a, b, wrong, mean } of scores.pairs) {
-      const d = { wrong, mean, frame }
+    for (const { a, b, wrong, peak, mean } of scores.pairs) {
+      const d = { wrong, peak, mean, frame }
       const pair = `${names[a]}/${names[b]}`
       if (!worst[pair] || badness(d) > badness(worst[pair])) worst[pair] = d
     }

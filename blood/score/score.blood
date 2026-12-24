@@ -5,7 +5,7 @@ namespace score
 ///     HEATMAP.png<tab>A.png<tab>B.png<tab>C.png...
 ///
 /// Each line answers one line of JSON: `ink` counts the content pixels of each image, `pairs` holds
-/// `[i, j, ink, wrong, error]` for every two of them (see `Difference`). The heatmap shows A against
+/// `[i, j, ink, wrong, peak, error]` for every two of them (see `Difference`). The heatmap shows A against
 /// whichever other image is closest to it; `-` skips it.
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     let input = std.bytes.Bytes.new()
@@ -42,7 +42,7 @@ priv fn score_line(line: str) -> str needs { std.sys.Fs } fails { Unreadable } {
         for j in i + 1..frames.len() {
             let .Some(e) = errors(frames[i], frames[j]) else { fail Unreadable { path: "${paths[j + 1]} (its size differs)" } }
             let d = summarize(frames[i], frames[j], e)
-            pairs.push("[$i,$j,${d.ink},${d.wrong},${d.error}]")
+            pairs.push("[$i,$j,${d.ink},${d.wrong},${d.peak},${d.error}]")
             if i == 0 {
                 let best = closest is .None
                 if closest is .Some(c) { best = d.error < c.1 }
