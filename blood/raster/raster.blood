@@ -17,6 +17,8 @@ pub struct Renderer {
     priv scratch: Scratch
     priv marks: Vec<Mark>
     priv scopes: Vec<Scope>
+    /// Which parts of the engine are there; see `dlist.FX`.
+    pub modules: u32
 }
 
 /// What one animation keeps between frames.
@@ -59,7 +61,7 @@ pub fn Surface.drop_stencils(mut s: Surface) {
     s.width = 0
 }
 
-pub fn Renderer.new() -> Renderer { Renderer { scratch: new_scratch(), marks: [], scopes: [] } }
+pub fn Renderer.new() -> Renderer { Renderer { scratch: new_scratch(), marks: [], scopes: [], modules: dlist.ALL_MODULES } }
 
 @inline
 priv fn canvas_area(width: u32, height: u32) -> Area { Area { x0: 0, y0: 0, x1: width.to_i32(), y1: height.to_i32() } }
@@ -138,7 +140,8 @@ priv fn each_row(mut px: [u8], canvas: Area, area: Area, job: RowJob) {
 pub fn Renderer.render(mut r: Renderer, mut s: Surface, list: dlist.List, mut px: [u8], fresh: bool) -> Damage {
     let canvas = canvas_area(list.width, list.height)
     if list.width > MAX_SIDE || list.height > MAX_SIDE || px.len < area_pixels(canvas) * 4 { canvas = NO_AREA }
-    mark_ops(mut r.marks, mut r.scopes, list)
+    r.scratch.has_fx = r.modules & dlist.FX != 0
+    mark_ops(mut r.marks, mut r.scopes, list, r.scratch.has_fx)
     let known = !fresh && s.width == list.width && s.height == list.height
     let area = if known { changed(s.marks, r.marks) } else { canvas }
     if area_is_empty(area) { return Damage { x: 0, y: 0, w: 0, h: 0 } }

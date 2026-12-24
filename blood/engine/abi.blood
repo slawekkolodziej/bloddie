@@ -4,6 +4,12 @@ namespace engine
 @export("bl_engine_new")
 pub fn bl_engine_new() -> u64 { engine_new() }
 
+@export("bl_have")
+pub fn bl_have(h: u64, modules: u32) -> i32 { have(h, modules) }
+
+@export("bl_needs")
+pub fn bl_needs(h: u64, id: u32) -> i32 { needs(h, id) }
+
 @export("bl_load")
 pub fn bl_load(h: u64, data: [u8]) -> i32 { load(h, data) }
 

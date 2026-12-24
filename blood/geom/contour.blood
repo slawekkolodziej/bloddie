@@ -103,12 +103,6 @@ pub fn Seg.sub(s: Seg, t0: f32, t1: f32) -> Seg {
     if s.line { Seg { c: Cubic.line(s.c.knot_at(t0), s.c.knot_at(t1)), line: true } } else { Seg { c: s.c.sub(t0, t1), line: false } }
 }
 
-/// Appends `src` as it is.
-pub fn Path.append_all(mut p: Path, src: Path) {
-    p.verbs.append_copy(src.verbs)
-    p.pts.append_copy(src.pts)
-}
-
 /// Continues the current contour of `p` along the one contour in `src`, end to start. `p` must
 /// be at the end point of `src`.
 pub fn Path.append_reversed(mut p: Path, src: Path) {
@@ -148,26 +142,8 @@ pub fn Path.is_sane(p: Path) -> bool {
     let top: f32 = 0.0
     let bad: f32 = 0.0
     for q in p.pts {
-        top = top.max(q.x.abs()).max(q.y.abs())
+        top = max(max(q.x.abs(), q.y.abs()), top)
         bad += (q.x + q.y) * 0.0
     }
     bad == 0.0 && top < 1e9
-}
-
-/// Appends `src` with every cubic replaced by chords within `tol`.
-pub fn Path.append_flat(mut p: Path, src: Path, tol: f32, mut c: Contour) {
-    let at = Cursor {}
-    while src.next_contour(mut at, mut c) {
-        p.move_to(c.start)
-        if c.dot { p.line_to(c.start) }
-        for s in c.segs {
-            if !s.line {
-                let n = s.c.chords(tol, 500)
-                let step = 1.0 / n.to_f32()
-                for i in 1..n { p.line_to(s.c.at(step * i.to_f32())) }
-            }
-            p.line_to(s.c.p3)
-        }
-        if c.closed { p.close() }
-    }
 }

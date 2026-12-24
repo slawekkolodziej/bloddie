@@ -258,3 +258,19 @@ test "absurd effects stay bounded" {
         assert px.len() == 4096
     }
 }
+
+test "without the effects module a layer is drawn plainly, and redrawn once the module is there" {
+    let l = new_list(6, 1)
+    add_solid(mut l, rect(0.0, 0.0, 6.0, 1.0), BLUE)
+    add_push(mut l, box_of(2.0, 0.0, 4.0, 1.0))
+    add_solid(mut l, rect(2.0, 0.0, 4.0, 1.0), RED)
+    add_pop(mut l, 1.0, .HardMix, [.Outline { color: GREEN, width: 1.0 }])
+    let r = Renderer.new()
+    let s = Surface.new()
+    r.modules = 0
+    let px = render_with(mut r, mut s, l)
+    assert pixel(px, l, 1, 0) == BLUE_PX && pixel(px, l, 2, 0) == RED_PX
+    r.modules = dlist.ALL_MODULES
+    assert !r.render(mut s, l, mut px.view_of_mut(), false).is_empty()
+    assert px == render_once(l) && pixel(px, l, 1, 0) != BLUE_PX
+}

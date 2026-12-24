@@ -4,9 +4,18 @@ import { readFileSync } from 'node:fs'
 
 const root = new URL('../../../', import.meta.url)
 const file = process.argv[2] ?? new URL('corpus/lottiefiles/shapes/ellipse.json', root)
-const module = new WebAssembly.Module(readFileSync(new URL('packages/player/dist/engine.wasm', root)))
+const parts = ['shapes', 'fx', 'text', 'zip']
+const compile = (name) => new WebAssembly.Module(readFileSync(new URL(`packages/player/dist/${name}.wasm`, root)))
+const module = compile('engine')
 assert.deepEqual(WebAssembly.Module.imports(module), [], 'the engine must not import anything')
 const { exports: e } = new WebAssembly.Instance(module)
+const build = new TextDecoder().decode(WebAssembly.Module.customSections(module, 'build')[0])
+
+/** Adds the modules in a mask, as the worker does once they are downloaded. */
+function extend(mask) {
+  for (const [i, name] of parts.entries()) if (mask & (1 << i)) new WebAssembly.Instance(compile(name), { [build]: e })
+  assert.equal(e.bl_have(h, mask), 0)
+}
 
 /** Room for `n` items of a typed array type. Views die when memory grows, so make them late. */
 function room(Type, n) {
@@ -20,9 +29,15 @@ const h = e.bl_engine_new()
 const source = readFileSync(file)
 const data = room(Uint8Array, source.length)
 data.view().set(source)
-const id = e.bl_load(h, data.ptr, data.n)
+let id = e.bl_load(h, data.ptr, data.n)
+if (id === -6) {
+  extend(8)
+  id = e.bl_load(h, data.ptr, data.n)
+}
 data.free()
 assert.ok(id >= 0, `load answered ${id}`)
+const needs = e.bl_needs(h, id)
+extend(needs)
 
 const info = room(Float32Array, 9)
 assert.equal(e.bl_info(h, id, info.ptr, info.n), 0)
@@ -65,6 +80,6 @@ assert.ok(mostPainted > 0, 'every frame was empty')
 if (ticks > 60) assert.ok(e.memory.buffer.byteLength <= pages * 1.5, 'memory keeps growing')
 assert.equal(e.bl_unload(h, id), 0)
 console.log(
-  `ok: ${ticks} ticks, ${renders} renders, ${mostPainted} of ${w * hpx} pixels painted at most, ` +
+  `ok: modules ${parts.filter((_, i) => needs & (1 << i)).join(' ') || 'none'}, ${ticks} ticks, ${renders} renders, ${mostPainted} of ${w * hpx} pixels painted at most, ` +
     `${(ms / ticks).toFixed(3)} ms per tick, ${e.memory.buffer.byteLength >> 10} KB memory`,
 )

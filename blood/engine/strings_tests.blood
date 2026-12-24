@@ -12,7 +12,7 @@ priv fn read(h: u64, kind: u32, index: u32, mut nums: [f32]) -> str {
 }
 
 test "images, markers and fonts can be read" {
-    let h = engine_new()
+    let h = ready()
     assert load(h, RICH) == 0
     let nums: [f32; 2] = [0.0; 2]
     assert read(h, IMAGE_SOURCE, 0, mut nums) == "img/a.png"
@@ -25,7 +25,7 @@ test "images, markers and fonts can be read" {
 }
 
 test "strings that do not exist are bad arguments" {
-    let h = engine_new()
+    let h = ready()
     assert load(h, RICH) == 0
     let nums: [f32; 2] = [0.0; 2]
     let out: [u8; 4] = [0; 4]
@@ -35,7 +35,7 @@ test "strings that do not exist are bad arguments" {
 }
 
 test "a string that does not fit is left alone and its length told" {
-    let h = engine_new()
+    let h = ready()
     assert load(h, RICH) == 0
     let out: [u8; 3] = [7; 3]
     let none: [f32; 0] = []

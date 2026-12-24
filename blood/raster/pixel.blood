@@ -112,7 +112,7 @@ priv fn blend_row(mode: dlist.Blend, mut dst: [u8], src: [u8]) {
         .DstOut => sum_row(mut dst, src, 0, 0, 255, 255)
         .Xor => sum_row(mut dst, src, 255, 255, 255, 255)
         .Atop => sum_row(mut dst, src, 255, 0, 255, 255)
-        _ => blend_rare(mode, mut dst, src)
+        _ => mix_row(mode, mut dst, src)
     }
 }
 

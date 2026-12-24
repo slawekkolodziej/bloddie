@@ -1,0 +1,40 @@
+namespace eval
+
+/// The modules it takes to draw every frame of `comp`; see `dlist`. Errs on the side of too many.
+/// Only a slot can change the answer.
+pub fn needs(comp: model.Comp) -> u32 {
+    let m: u32 = 0
+    for s in comp.shapes {
+        match s.kind {
+            .Merge { mode } => { if mode != .Merge { m |= dlist.SHAPES } }
+            .Repeater { .. } | .Round { .. } | .Pucker { .. } | .Zigzag { .. } | .Offset { .. } | .Twist { .. } => m |= dlist.SHAPES
+            .Fill { blend, .. } | .GradFill { blend, .. } | .Stroke { blend, .. } | .GradStroke { blend, .. } => m |= blend_needs(blend)
+            _ => {}
+        }
+    }
+    for k in comp.masks {
+        if is_ever(comp, k.expand) { m |= dlist.SHAPES }
+        if is_ever(comp, k.feather) { m |= dlist.FX }
+    }
+    for l in comp.layers {
+        m |= blend_needs(l.blend)
+        if l.kind is .Text { .. } { m |= dlist.TEXT }
+        if is_deep(l) { m |= dlist.SHAPES }
+        if l.styles.len > 0 { m |= dlist.FX }
+    }
+    // Most effects in real files are controls for expressions, which draw nothing.
+    for e in comp.effects { if !(kind_of(comp, e) is .Unknown) { m |= dlist.FX } }
+    for a in comp.animators { if is_ever(comp, a.blur) { m |= dlist.FX } }
+    m
+}
+
+priv fn blend_needs(bm: u8) -> u32 { if blend_of(bm).is_rare() { dlist.FX } else { 0 } }
+
+/// Whether the property is ever anything but zero.
+priv fn is_ever(comp: model.Comp, p: model.Prop) -> bool {
+    if p.dims == 0 { return false }
+    if p.keys.len > 0 { return true }
+    let at = p.at.to_u64()
+    for i in at..at + p.dims.to_u64() { if comp.nums[i] != 0.0 { return true } }
+    false
+}

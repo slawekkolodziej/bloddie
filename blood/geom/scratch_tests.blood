@@ -1,7 +1,7 @@
 namespace geom
 
 /// One frame's worth of every operation.
-priv fn frame(src: Path, other: Path, mut s: Scratch, mut r: Ruler, mut out: Path) {
+priv fn frame(src: Path, other: Path, mut s: Scratch, mut out: Path) {
     let pattern: [f32; 2] = [7.0, 3.0]
     trim(src, 0.1, 0.7, 0.6, false, mut s, mut out)
     dash(src, pattern, 1.0, mut s, mut out)
@@ -13,18 +13,16 @@ priv fn frame(src: Path, other: Path, mut s: Scratch, mut r: Ruler, mut out: Pat
     offset_path(src, 4.0, .Round, 4.0, 0.1, mut s, mut out)
     offset_path(src, -4.0, .Miter, 4.0, 0.1, mut s, mut out)
     merge(src, other, .Exclude, 0.1, mut s, mut out)
-    r.set(src, mut s.contour)
 }
 
 test "nothing allocates once the buffers are warm" {
     let s = Scratch.new()
-    let r = Ruler.new()
     let out = Path.new()
     let src = wavy(0.0)
-    src.append_all(row(300.0))
+    src.append(row(300.0), IDENTITY)
     let other = wavy(20.0)
-    frame(src, other, mut s, mut r, mut out)
+    frame(src, other, mut s, mut out)
     let before = std.perf.heap_allocs()
-    for _ in 0..3u32 { frame(src, other, mut s, mut r, mut out) }
+    for _ in 0..3u32 { frame(src, other, mut s, mut out) }
     assert std.perf.heap_allocs() == before
 }

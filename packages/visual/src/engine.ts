@@ -37,7 +37,7 @@ export interface EngineImage {
   rgba: Uint8Array
 }
 
-/** Drives engine.wasm through docs/abi.md, as the player's worker does, but frame by frame. Runs in Node and in pages. */
+/** Drives engine.whole.wasm through docs/abi.md, as the player's worker does, but frame by frame. Runs in Node and in pages. */
 export class Engine {
   #x: Exports
   #handle: bigint
@@ -45,6 +45,8 @@ export class Engine {
   constructor(module: WebAssembly.Module) {
     this.#x = new WebAssembly.Instance(module, {}).exports as unknown as Exports
     this.#handle = this.#x.bl_engine_new()
+    // Everything is in the file, so nothing has to be fetched.
+    this.#x.bl_have(this.#handle, 15)
   }
 
   load(json: Uint8Array): Animation {

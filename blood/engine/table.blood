@@ -13,6 +13,8 @@ pub const NOT_LOTTIE: i32 = -2
 pub const UNSUPPORTED: i32 = -3
 pub const TOO_BIG: i32 = -4
 pub const BAD_ARGUMENT: i32 = -5
+/// The file is packed and the module that unpacks is not there yet.
+pub const NEEDS_ZIP: i32 = -6
 
 priv const MAX_ANIMS: u64 = 4096
 
@@ -20,6 +22,8 @@ pub struct Engine {
     /// Box handles of the animations, indexed by id; 0 is a free id.
     priv anims: Vec<u64>
     priv shared: u64
+    /// The modules the host has loaded; see `dlist.SHAPES`.
+    priv modules: u32
 }
 
 // Computed here once: without keys std.hot hashes the type's name with BLAKE3 on every access, which
@@ -63,7 +67,7 @@ priv fn store<T: std.Portable + std.Storable>(move value: T, key: std.hot.BoxKey
 }
 
 priv fn engine_open() -> u64 {
-    store<Engine>(Engine { anims: [], shared: store<Shared>(Shared.new(), SHARED) }, ENGINE)
+    store<Engine>(Engine { anims: [], shared: store<Shared>(Shared.new(), SHARED), modules: 0 }, ENGINE)
 }
 
 /// Stores an animation under the first free id.
@@ -98,17 +102,24 @@ priv fn anim_handle(h: u64, id: u32) -> u64 {
     lend<Engine, u64>(h, ENGINE) { mut e => if id < e.anims.len() { e.anims[id] } else { 0 } } ?? 0
 }
 
+priv fn modules_of(h: u64) -> u32 { lend<Engine, u32>(h, ENGINE) { mut e => e.modules } ?? 0 }
+
 priv fn with_anim(h: u64, id: u32, f: (mut Anim) -> i32) -> i32 {
     lend<Anim, i32>(anim_handle(h, id), ANIM) { mut a => f(mut a) } ?? BAD_ID
 }
 
 /// The shared buffers are lost with the call that trapped while using them; new ones take over.
 priv fn with_shared(h: u64, f: (mut Shared) -> i32) -> i32 {
-    let raw = lend<Engine, u64>(h, ENGINE) { mut e => e.shared } ?? 0
+    let (raw, modules) = lend<Engine, (u64, u32)>(h, ENGINE) { mut e => (e.shared, e.modules) } ?? (0, 0)
     if raw == 0 { return BAD_ID }
-    let done = lend<Shared, i32>(raw, SHARED) { mut s => f(mut s) }
+    let done = lend<Shared, i32>(raw, SHARED) { mut s =>
+        s.evaluator.modules = modules
+        s.renderer.modules = modules
+        f(mut s)
+    }
     if done is .Some(answer) { return answer }
     let fresh = store<Shared>(Shared.new(), SHARED)
     let _ = lend<Engine, ()>(h, ENGINE) { mut e => e.shared = fresh }
-    lend<Shared, i32>(fresh, SHARED) { mut s => f(mut s) } ?? BAD_ID
+    // One level deep: the new buffers are only ever lost by another trap.
+    if fresh == 0 { BAD_ID } else { with_shared(h, f) }
 }

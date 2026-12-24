@@ -11,7 +11,7 @@ priv fn layer(mut ev: Evaluator, comp: model.Comp, index: u64, scene: Scene, mut
 
     let blend = blend_of(l.blend)
     let c = Chain.start(out)
-    if l.effects.len == 0 && l.styles.len == 0 {
+    if !has(ev, dlist.FX) || (l.effects.len == 0 && l.styles.len == 0) {
         c.open = masked(mut ev, comp, l, m, scene, mut out)
         c.fx = out.fx.len()
         if out.ops.len() == c.start { return }
@@ -100,7 +100,7 @@ priv fn content(mut ev: Evaluator, comp: model.Comp, l: model.Layer, m: geom.Mat
         }
         .Image { image } => picture(mut ev, comp, image, m, scene.clip, mut out)
         .Shape { items } => shape_layer(mut ev, comp, items, m, scene, mut out)
-        .Text { text } => text_layer(mut ev, comp, l, text, m, scene, mut out)
+        .Text { text } => { if has(ev, dlist.TEXT) { text_layer(mut ev, comp, l, text, m, scene, mut out) } }
         .Null | .Camera { .. } | .Other => {}
     }
 }

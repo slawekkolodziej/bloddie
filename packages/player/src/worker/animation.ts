@@ -2,9 +2,9 @@
 import { Cmd, type Source } from '../protocol.ts'
 import type { AnimationInfo, PlayerOptions } from '../types.ts'
 import type { Paced } from './budget.ts'
-import { EngineError, Tick, type Engine } from './engine.ts'
+import { EngineError, TEXT, Tick, ZIP, type Engine } from './engine.ts'
 import type { Letterer } from './fonts.ts'
-import { acquire, loadImages, release } from './load.ts'
+import { acquire, loadFonts, loadImages, release } from './load.ts'
 
 const fits = ['contain', 'cover', 'fill', 'none', 'scale-down']
 
@@ -68,6 +68,10 @@ export class Animation implements Paced {
   #lettering = false
   /** Stands on a still, which is not where playing should start. */
   #posing = false
+  /** Modules it asked for, so that a slot that changes all the time does not ask all the time. */
+  #asked = 0
+  /** Modules there were when it was last drawn. */
+  #modules = 0
 
   constructor(
     readonly id: number,
@@ -96,10 +100,26 @@ export class Animation implements Paced {
   }
 
   /** Parses the file in `engine`. Answers false if the animation was removed meanwhile. */
-  async open(engine: Engine, bytes: Uint8Array, alive: () => boolean): Promise<boolean> {
-    const handle = engine.load(bytes)
+  async open(engine: Engine, bytes: Promise<Uint8Array>, alive: () => boolean): Promise<boolean> {
+    // Saves a round trip, since the file itself may still be on its way.
+    if (/\.lottie([?#]|$)/i.test(this.#url ?? '')) engine.extend(ZIP)
+    const data = await bytes
+    if (!alive()) return false
+    const handle = await engine.load(data)
     const { images, ...info } = engine.info(handle)
-    info.warnings.push(...(await loadImages(engine, handle, images, this.#url, alive)))
+    this.#asked = engine.needs(handle)
+    // Most text needs both, and the second would otherwise wait for the first.
+    if (this.#asked & TEXT) loadFonts().catch(() => {})
+    const [skipped, missing] = await Promise.all([
+      images
+        ? loadImages().then(
+            (it) => it.supplyImages(engine, handle, images, this.#url, alive),
+            (error) => [`Images were left out: ${error.message}`],
+          )
+        : [],
+      engine.extend(this.#asked),
+    ])
+    info.warnings.push(...skipped, ...missing.map((part) => `${part}.wasm could not be loaded, so some features are left out`))
     if (!alive()) return engine.unload(handle), false
     this.engine = engine
     this.info = info
@@ -154,8 +174,17 @@ export class Animation implements Paced {
   slot(name: string, json: string) {
     if (json) this.#slots.set(name, json)
     else this.#slots.delete(name)
-    this.engine?.slot(this.#handle, name, json)
     this.dirty = true
+    const { engine } = this
+    if (!engine) return
+    engine.slot(this.#handle, name, json)
+    const needs = engine.needs(this.#handle)
+    if (!(needs & ~this.#asked)) return
+    this.#asked |= needs
+    engine.extend(needs).then(() => {
+      this.dirty = true
+      this.wake()
+    })
   }
 
   resize(width: number, height: number, ratio: number) {
@@ -200,6 +229,9 @@ export class Animation implements Paced {
     this.dirty = false
     const engine = this.engine!
     if (this.#resized) this.#fit(engine)
+    // What is drawn already may lack something that came with a new module.
+    if (this.#modules !== engine.modules) this.evict()
+    this.#modules = engine.modules
     if (!this.width || !this.height) return false
     const fresh = !this.#px
     if (fresh) {
@@ -258,7 +290,7 @@ export class Animation implements Paced {
   }
 
   async #hire(engine: Engine) {
-    const { Letterer } = await import('./fonts.js')
+    const { Letterer } = await loadFonts()
     if (this.engine !== engine) return
     const letterer = new Letterer(engine, this.#handle)
     await letterer.open(this.#url)

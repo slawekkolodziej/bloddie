@@ -1,12 +1,13 @@
 /// The blend modes that mix colors, following https://www.w3.org/TR/compositing-1/ :
 /// `co = s*(1-da) + d*(1-sa) + sa*da*B(cb, cs)` with `s` and `d` premultiplied.
-/// Few files use them, so there is one plain loop for all, and it ships in the fx module.
+/// Few files use them, so one plain loop does for all, and the longer formulas are in the module
+/// `dlist.FX`.
 namespace raster
 
 /// Blends premultiplied `src` onto `dst`, a row of the same length.
 @inline(never)
 @overflow(wrap)
-priv fn blend_rare(mode: dlist.Blend, mut dst: [u8], src: [u8]) {
+priv fn mix_row(mode: dlist.Blend, mut dst: [u8], src: [u8]) {
     // Flat art repeats colors, so the last answer is kept.
     let last_d: u32 = 0
     let last_s: u32 = 0
@@ -34,13 +35,28 @@ priv fn blend_px(mode: dlist.Blend, dst: u32, src: u32) -> u32 {
     let sa = all_4(std.simd.f32x4.lane(s, 3))
     let cb = std.simd.f32x4.select(da > zero, d / da, zero)
     let cs = s / sa
-    let twice = cs + cs
     let mixed = match mode {
         .Multiply => cb * cs
         .Screen => cb + cs - cb * cs
-        .Overlay => hard_light(cs, cb)
         .Darken => std.simd.f32x4.min(cb, cs)
         .Lighten => std.simd.f32x4.max(cb, cs)
+        .Difference => std.simd.f32x4.max(cb - cs, cs - cb)
+        .Exclusion => cb + cs - (cs + cs) * cb
+        _ => if mode.is_rare() { mix_rare(mode, cb, cs) } else { cs }
+    }
+    // With 1 for the mixed alpha, the formula gives the alpha as well.
+    pack(s * (one - da) + d * (one - sa) + with_alpha(mixed, 1.0) * sa * da)
+}
+
+/// `B(cb, cs)` for the modes that `is_rare` is about.
+@inline(never)
+@overflow(wrap)
+priv fn mix_rare(mode: dlist.Blend, cb: simd<f32, 4>, cs: simd<f32, 4>) -> simd<f32, 4> {
+    let one = all_4(1.0)
+    let zero = all_4(0.0)
+    let twice = cs + cs
+    match mode {
+        .Overlay => hard_light(cs, cb)
         // A zero divisor gives infinity, which `min` turns into 1; only 0/0 needs its own case.
         .ColorDodge => std.simd.f32x4.select(cb > zero, std.simd.f32x4.min(cb / (one - cs), one), zero)
         .ColorBurn => std.simd.f32x4.select(cb < one, one - std.simd.f32x4.min((one - cb) / cs, one), one)
@@ -50,17 +66,12 @@ priv fn blend_px(mode: dlist.Blend, dst: u32, src: u32) -> u32 {
             let lift = std.simd.f32x4.select(cb <= all_4(0.25), curve, std.simd.f32x4.sqrt(cb))
             cb + (twice - one) * std.simd.f32x4.select(twice <= one, cb * (one - cb), lift - cb)
         }
-        .Difference => std.simd.f32x4.max(cb - cs, cs - cb)
-        .Exclusion => cb + cs - twice * cb
         .HardMix => std.simd.f32x4.select(cb + cs >= all_4(0.9999), one, zero)
         .Hue => with_luma(with_saturation(cs, saturation(cb)), luma(cb))
         .Saturation => with_luma(with_saturation(cb, saturation(cs)), luma(cb))
         .Color => with_luma(cs, luma(cb))
-        .Luminosity => with_luma(cb, luma(cs))
-        _ => cs
+        _ => with_luma(cb, luma(cs))
     }
-    // With 1 for the mixed alpha, the formula gives the alpha as well.
-    pack(s * (one - da) + d * (one - sa) + with_alpha(mixed, 1.0) * sa * da)
 }
 
 /// Channels as lanes r, g, b, a of 0..1.

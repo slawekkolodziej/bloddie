@@ -103,7 +103,7 @@ test('works under a strict Content-Security-Policy', async ({ stand, page }) => 
 test('works when the library comes from another origin', async ({ stand, page }) => {
   await page.goto('/page')
   await page.evaluate(async () => {
-    const url = 'http://127.0.0.1:4317/dist/index.js'
+    const url = `http://127.0.0.1:${location.port}/dist/index.js`
     window.bloddie = await import(url)
     window.players = []
     window.events = []

@@ -18,7 +18,7 @@ const USAGE = `usage: pnpm visual [filter] [options]
   --baseline          fail if a file got worse than baseline.json says
   --update-baseline   record the results in baseline.json
   --retry             try again what an oracle failed at before
-  --no-build          use the engine.wasm that's there
+  --no-build          use the engine that's there
   --workers N         processes at a time (8)
   --limit N           how many of the worst files to print (25)`
 

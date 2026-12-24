@@ -15,6 +15,8 @@ priv struct Scratch {
     /// Buffers of closed layers, all clear.
     priv spare: Vec<Vec<u8>>
     priv fx: FxScratch
+    /// Without the module `dlist.FX` effects are skipped and rare blend modes draw normally.
+    priv has_fx: bool
     priv ramp: [u32; 1024]
     /// One row of paint or of a layer on its way to the target.
     priv row: Vec<u8>
@@ -26,10 +28,13 @@ priv struct Scratch {
 
 priv fn new_scratch() -> Scratch {
     Scratch {
-        scan: new_scanner(), masks: [], spare: [], fx: new_fx_scratch(), ramp: [0u32; 1024], row: []
+        scan: new_scanner(), masks: [], spare: [], fx: new_fx_scratch(), has_fx: true, ramp: [0u32; 1024], row: []
         quad: geom.Path.new(), held: 0, depth: 0
     }
 }
+
+@inline
+priv fn usable(s: Scratch, b: dlist.Blend) -> dlist.Blend { if s.has_fx || !b.is_rare() { b } else { .Normal } }
 
 /// Books work about to be done and bytes to be held along with it, or answers false.
 @overflow(wrap)
@@ -53,7 +58,7 @@ priv fn replay(
                 let part = Clip { area: area_intersect(area_around(bounds), clip.area), ..clip }
                 if !area_is_empty(part.area) || blend is .DstIn {
                     let shade = load_paint(mut s.ramp, list, images, list.paints[paint.to_u64()])
-                    fill(mut s, images, list.path, path, rule is .EvenOdd, shade, 255, blend, part, clip, mut dst, home, mut touched)
+                    fill(mut s, images, list.path, path, rule is .EvenOdd, shade, 255, usable(s, blend), part, clip, mut dst, home, mut touched)
                 }
             }
             .Image { image, mat, alpha, blend, bounds } => {
@@ -70,14 +75,14 @@ priv fn replay(
                         for p in [geom.vec2(w, 0.0), geom.vec2(w, h), geom.vec2(0.0, h)] { quad.line_to(mat.apply(p)) }
                         let path = dlist.PathRef { verbs: dlist.Span { at: 0, len: 4 }, pts: dlist.Span { at: 0, len: 4 } }
                         let shade: Shade = .Bitmap { inv, image: at, level }
-                        fill(mut s, images, quad, path, false, shade, unit_byte(alpha), blend, part, clip, mut dst, home, mut touched)
+                        fill(mut s, images, quad, path, false, shade, unit_byte(alpha), usable(s, blend), part, clip, mut dst, home, mut touched)
                         s.quad = move quad
                     }
                 }
             }
             .PushClip { path, rule, bounds } => {
                 if s.depth >= MAX_DEPTH {
-                    i = scope_of(list, i).end
+                    i = scope_of(list, i, s.has_fx).end
                 } else {
                     let masks = s.masks.len()
                     let held = s.held
@@ -90,7 +95,7 @@ priv fn replay(
                 }
             }
             .Push(bounds) => {
-                let Extent { end, reach } = scope_of(list, i)
+                let Extent { end, reach } = scope_of(list, i, s.has_fx)
                 let own = area_around(bounds)
                 // What it draws, spread by its effects, as far as that can still reach the clip.
                 let area = area_spread(own, reach)
@@ -105,11 +110,11 @@ priv fn replay(
                 }
                 match list.ops[end] {
                     .Pop { alpha, blend, fx, .. } => {
-                        if fx.len > 0 { run_fx(mut s, mut layer, list, fx, own) }
-                        composite(mut s, layer, blend, .Alpha, unit_byte(alpha), clip, mut dst, home, mut touched)
+                        if s.has_fx && fx.len > 0 { run_fx(mut s, mut layer, list, fx, own) }
+                        composite(mut s, layer, usable(s, blend), .Alpha, unit_byte(alpha), clip, mut dst, home, mut touched)
                     }
                     .PopMatte(mode) => composite(mut s, layer, .DstIn, mode, 255, clip, mut dst, home, mut touched)
-                    .PopMap(m) => move_pixels(mut s, layer, list, m, clip.layer, mut dst, home, mut touched)
+                    .PopMap(m) => if s.has_fx { move_pixels(mut s, layer, list, m, clip.layer, mut dst, home, mut touched) }
                     _ => {}
                 }
                 close_layer(mut s, move layer)
@@ -129,7 +134,7 @@ priv struct Extent { priv end: u64, priv reach: Reach }
 
 /// Looks at the scope opened by op `i`.
 @overflow(wrap)
-priv fn scope_of(list: dlist.List, i: u64) -> Extent {
+priv fn scope_of(list: dlist.List, i: u64, has_fx: bool) -> Extent {
     let layers: u32 = 0
     let clips: u32 = 0
     let reach = NO_REACH
@@ -140,12 +145,12 @@ priv fn scope_of(list: dlist.List, i: u64) -> Extent {
             .PopClip => { clips -= 1 }
             .Pop { fx, .. } => {
                 layers -= 1
-                if layers + clips == 0 && fx.len > 0 { reach = add_reach(reach, fx_total(list, fx)) }
+                if layers + clips == 0 && has_fx && fx.len > 0 { reach = add_reach(reach, fx_total(list, fx)) }
             }
             .PopMatte(_) => { layers -= 1 }
             .PopMap(m) => {
                 layers -= 1
-                if layers == 1 { reach = add_reach(reach, map_reach(list.nums, m)) }
+                if layers == 1 && has_fx { reach = add_reach(reach, map_reach(list.nums, m)) }
             }
             _ => {}
         }
@@ -250,7 +255,7 @@ priv fn fill(
         let layer = open_layer(mut s, part.area)
         layer.touched = layer.area
         fill_rows(mut s, images, path, at, even_odd, shade, alpha, .Normal, plain_clip(layer.area), mut layer.px.view_of_mut(), layer.area)
-        composite(mut s, layer, blend, .Alpha, 255, clip, mut dst, home, mut touched)
+        composite(mut s, layer, usable(s, blend), .Alpha, 255, clip, mut dst, home, mut touched)
         close_layer(mut s, move layer)
         s.held = held
         return

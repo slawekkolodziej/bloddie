@@ -82,7 +82,7 @@ priv fn draw_unit(mut ev: Evaluator, comp: model.Comp, u: Unit, look: Look, doc:
     }
 }
 
-/// After Effects' blurriness as a Gaussian, the same as for its blur effects.
+/// After Effects' blurriness as a Gaussian, the same for its blur effects.
 priv const BLUR_SIGMA: f32 = 0.3
 
 /// Blurs what was drawn since op `start` by the look's own amount.
