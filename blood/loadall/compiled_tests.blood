@@ -1,0 +1,65 @@
+/// The reader of compiled files makes the same promises as the parser.
+namespace loadall
+
+/// Makes the checksum right again, since it would stop nearly all damage at the door.
+priv fn resealed(mut file: Vec<u8>) {
+    let sum = binary.checksum(file[binary.HEAD..])
+    for i in 0..4u32 { file[4 + i.to_u64()] = (sum >> 24 - i * 8).to_u8() }
+}
+
+test "a compiled file breaks no promise, and compiling what it gives changes nothing" {
+    provide { std.sys.Host } {
+        for name in SAMPLES {
+            let data = sample(name)
+            if data.len() == 0 { continue }
+            let l = parse.load(data)?
+            let file = compile.write(l.comp, l.assets)?
+            let again = binary.read(file)?
+            let why = problem(again.comp) ?? ""
+            assert why == ""
+            assert again.assets.len() == l.assets.len()
+            for i in 0..l.assets.len() {
+                assert again.assets[i].data == l.assets[i].data
+                assert again.assets[i].index == l.assets[i].index
+            }
+            // Embedded files are after everything that could differ.
+            let twice = compile.write(again.comp, again.assets)?
+            // Compositions may change places, which changes nothing in size.
+            assert twice.len() == file.len()
+        }
+    }
+}
+
+test "damage, another version and an empty file are errors" {
+    let file = compile.write(parse.load("{\"w\":9,\"h\":9,\"op\":9,\"layers\":[{\"ty\":3}]}")?.comp, [])?
+    assert (try binary.read(file)).ok() is .Some(_)
+    for i in 0..file.len() {
+        let hurt = file.clone()
+        hurt[i] = hurt[i] ^ 16
+        assert (try binary.read(hurt)).ok() is .None
+        assert (try binary.read(file[0..i])).ok() is .None
+    }
+}
+
+test "damage that the checksum misses never traps or breaks a promise" (seed: u64) {
+    provide { std.sys.Host } {
+        let t = std.tape.fresh(seed)
+        for name in SAMPLES {
+            let data = sample(name)
+            if data.len() == 0 || data.len() > 200_000 { continue }
+            let file = compile.write(parse.load(data)?.comp, [])?
+            for round in 0..60u64 {
+                let hurt = file.clone()
+                for _ in 0..1 + round % 5 {
+                    let at = binary.HEAD + t.pick(file.len() - binary.HEAD)
+                    hurt[at] = if round % 2 == 0 { t.pick(256).to_u8() } else { file[t.pick(file.len())] }
+                }
+                resealed(mut hurt)
+                if (try binary.read(hurt)).ok() is .Some(f) {
+                    let why = problem(f.comp) ?? ""
+                    assert why == ""
+                }
+            }
+        }
+    }
+}

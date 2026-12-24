@@ -19,6 +19,7 @@ priv fn transform(mut r: Reader) -> u32 {
     props(mut r, SPLIT[0..1 + (flags & 1).to_u64()])
     t.pos = r.p[0]
     if t.split { t.pos_y = r.p[1] }
+    if t.pos.dims == 1 != t.split && t.pos.dims != 0 { r.bad = true }
     if flags & 2 != 0 {
         props(mut r, DEEP)
         t.pos_z = r.p[0]

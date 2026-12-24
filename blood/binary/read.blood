@@ -20,7 +20,7 @@ pub fn read(b: [u8]) -> File fails { Bad } {
     if checksum(src) != sum { fail Bad {} }
     let r = Reader {
         src, at: [0; 178], end: [0; 178], bad: false, assets: [], c: model.Comp.new(), p: [ZERO; 13], n: [0.0; 17], last: [],
-        props: [], lists: [], drawn: 0, deepest: 0, eases: [], shapes: [], layer: blank_layer()
+        props: [], pools: [], lists: [], drawn: 0, deepest: 0, eases: [], shapes: [], layer: blank_layer()
     }
     let end = find_lanes(mut r)
     if end == 0 { fail Bad {} }

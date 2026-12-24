@@ -1,5 +1,6 @@
 /// `pack FILE...` prints one line per file: how it draws compared with the live one, sizes and times.
 /// `pack -o OUT FILE` writes the compiled file.
+/// `pack --hurt FILE...` draws damaged versions of the compiled files. It must not trap.
 namespace pack
 
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
@@ -16,11 +17,49 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
         std.sys.Fs.write(args[1], out)?
         return 0
     }
+    if args.len() > 1 && args[0] == "--hurt" {
+        for path in args[1..] { hurt(path)? }
+        return 0
+    }
     for path in args {
         let line = report(path) catch { Skip { why } => "SKIP $why", _ => ? }
         std.sys.Stdio.write_out("$line\t$path\n")?
     }
     0
+}
+
+priv fn hurt(path: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let data = std.sys.Fs.read(path)?
+    let loaded = try { parse.load(data)? } catch { _ => return }
+    let file = try { compile.write(loaded.comp, [])? } catch { _ => return }
+    let t = std.tape.fresh(binary.checksum(file).to_u64())
+    let shared = engine.Shared.new()
+    let px = Vec.filled<u8>(64 * 64 * 4, 0)
+    let rect: [i32; 4] = [0; 4]
+    let drawn: u32 = 0
+    let slowest: u64 = 0
+    for round in 0..300u64 {
+        let bad = file.clone()
+        for _ in 0..1 + round % 4 {
+            let at = binary.HEAD + t.pick(file.len() - binary.HEAD)
+            bad[at] = match t.pick(3) { 0 => t.pick(256).to_u8(), 1 => file[t.pick(file.len())], _ => bad[at].wrapping_add(1) }
+        }
+        let sum = binary.checksum(bad[binary.HEAD..])
+        for i in 0..4u32 { bad[4 + i.to_u64()] = (sum >> 24 - i * 8).to_u8() }
+        let start = std.perf.now_ns()
+        if (try binary.read(bad)).ok() is .Some(f) {
+            drawn += 1
+            let a = engine.Anim.of(f.comp.clone(), [], [], [])
+            let _ = a.set_view(64, 64, .Contain, 0.5, 0.5)
+            for i in 0..3u32 {
+                a.player.seek(a.comp.in_point + (a.comp.out_point - a.comp.in_point) * i.to_f32() / 3.0)
+                a.evaluate(mut shared)
+                a.paint(mut shared, true, mut px, mut rect)
+            }
+        }
+        slowest = std.num.max<u64>(slowest, std.perf.now_ns() - start)
+    }
+    std.sys.Stdio.write_out("hurt $drawn of 300 could be drawn, ${slowest / 1000000} ms at most\t$path\n")?
 }
 
 priv struct Skip { why: str }

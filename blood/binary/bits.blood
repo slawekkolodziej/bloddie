@@ -19,6 +19,8 @@ priv struct Reader {
     last: Vec<i32>
     /// What can be used again.
     props: Vec<model.Prop>
+    /// The pool that each of them is in: 1 has paths, 2 documents, 0 numbers.
+    pools: Vec<u32>
     lists: Vec<List>
     /// Shapes so far, those of lists that are used again included, and how deep the current list goes.
     drawn: u32

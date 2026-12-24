@@ -24,10 +24,13 @@ priv fn prop(mut r: Reader, role: u32) -> model.Prop {
     let head = int(mut r, role * ROLE + KIND)
     let p = NOTHING
     let kind = head & 3
+    let pool: u32 = if role == PATH { 1 } else if role == DOC { 2 } else { 0 }
     if kind == 0 { return p }
     if kind == 3 {
-        let back = below(mut r, AGAIN, r.props.len())
-        return if r.bad { p } else { r.props[r.props.len() - 1 - back.to_u64()] }
+        let i = r.props.len() - 1 - below(mut r, AGAIN, r.props.len()).to_u64()
+        if !r.bad && r.pools[i] == pool { return r.props[i] }
+        r.bad = true
+        return p
     }
     let grid = head >> 3 & 7
     p.dims = 1 + (head >> 6)
@@ -39,6 +42,7 @@ priv fn prop(mut r: Reader, role: u32) -> model.Prop {
         put(mut r.c.exprs, move s)
     }
     put(mut r.props, p)
+    put(mut r.pools, pool)
     p
 }
 
