@@ -2,7 +2,7 @@ namespace eval
 
 // What every layer with effects goes through, whatever they are. This part always loads, so it is
 // small. Module FX is behind `apply_effect`, `add_styles`, `reaching` and `after_effect`, module WARP
-// behind `apply_mover`. Neither may call the other: what both use ends up in the core.
+// behind `apply_mover` and `add_gradients`. Neither may call the other: what both use ends up in the core.
 
 /// More effects than this on one layer are ignored.
 priv const MAX_EFFECTS: u32 = 64
@@ -11,10 +11,10 @@ priv const MAX_EFFECTS: u32 = 64
 priv enum EffectKind {
     Unknown
     // In module FX.
-    Transform, Fill, Tint, Tritone, Stroke, Levels, EasyLevels, Shadow, Blur, Matte, Brightness, Hue
-    Invert, Gray, Ramp, Threshold, Shift, Choke, MatteChoker
+    Transform, Fill, Tint, Tritone, Levels, EasyLevels, Shadow, Blur, Matte, Brightness, Hue
+    Invert, Gray, Threshold, Shift, Choke, MatteChoker
     // In module WARP.
-    RadialWipe, LinearWipe, Blinds, Pin, Tile, Bulge, Displace
+    RadialWipe, LinearWipe, Blinds, Pin, Tile, Bulge, Displace, Stroke, Ramp
 }
 
 /// By match name, and for files without one by the number bodymovin gives it.
@@ -68,7 +68,7 @@ priv fn kind_of(comp: model.Comp, e: model.Effect) -> EffectKind {
 priv fn module_of(kind: EffectKind) -> u32 {
     match kind {
         .Unknown => 0
-        .RadialWipe | .LinearWipe | .Blinds | .Pin | .Tile | .Bulge | .Displace => dlist.WARP
+        .RadialWipe | .LinearWipe | .Blinds | .Pin | .Tile | .Bulge | .Displace | .Stroke | .Ramp => dlist.WARP
         _ => dlist.FX
     }
 }
@@ -98,14 +98,15 @@ priv fn affected(mut ev: Evaluator, mut c: Chain, comp: model.Comp, l: model.Lay
         let own = if fx { after_effect(comp, l, i + 1, base, scene.t) } else { base }
         let a = args_of(comp, e.params, scene.t, false, own)
         if module == dlist.FX {
-            apply_effect(mut ev, mut c, kind, a, comp, l, m, base, scene, mut out)
+            apply_effect(mut ev, mut c, kind, a, comp, l, scene, mut out)
             continue
         }
         // These bring the picture in from anywhere, but only what the rest can use matters now.
         if kind is .Pin || kind is .Tile { c.clip_next(clip_before(fx, comp, l, i + 1, base, scene), mut out) }
-        apply_mover(mut ev, mut c, kind, a, comp, l, scene, mut out)
+        apply_mover(mut ev, mut c, kind, a, comp, l, carried(m, base, own), scene, mut out)
     }
-    if fx && l.styles.len > 0 { add_styles(mut ev, mut c, comp, l, m, scene, mut out) }
+    if l.styles.len > 0 && has(ev, dlist.WARP) { add_gradients(mut ev, mut c, comp, l, m, scene, mut out) }
+    if fx && l.styles.len > 0 { add_styles(mut c, comp, l, scene, mut out) }
     if !c.open && c.pending(out).len == 0 && out.ops.len() > c.start {
         let _ = clipped(mut ev, scene.clip, survey(out, c.start).bounds)
     }
