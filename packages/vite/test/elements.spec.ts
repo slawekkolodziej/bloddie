@@ -1,0 +1,155 @@
+import { expect, test, type Page } from '@playwright/test'
+import { readFileSync } from 'node:fs'
+import { convert } from '../src/convert.ts'
+import { ends, needsEngine } from '../src/elements.ts'
+import { mention } from '../src/scripts.ts'
+
+/** Where the box is, from the middle of the element with this id, and how wide the picture is. */
+const at = (page: Page, id: string) =>
+  page.evaluate((id) => {
+    const box = document.querySelector(`#${id} div div div svg`)!.parentElement!.getBoundingClientRect()
+    const all = document.querySelector(`#${id}`)!.getBoundingClientRect()
+    const picture = document.querySelector(`#${id}>div>div>div`)!.getBoundingClientRect()
+    return { x: (box.left + box.right - all.left - all.right) / 2, y: (box.top + box.bottom - all.top - all.bottom) / 2, width: picture.width, height: all.height }
+  }, id)
+
+/** Stops everything at a time of its own clock. */
+const stop = (page: Page, ms: number) =>
+  page.evaluate((ms) => {
+    for (const a of document.getAnimations() as CSSAnimation[]) {
+      if (a.animationName === 'bloddie-seen') continue
+      a.pause()
+      a.currentTime = ms
+    }
+  }, ms)
+
+test('a page with nothing but CSS animations loads nothing for them', async ({ page }) => {
+  const all: string[] = []
+  page.on('request', (request) => all.push(request.url().replace(/.*\//, '')))
+  await page.goto('css/plain.html')
+  await page.waitForTimeout(700)
+  expect(all).toEqual(['plain.html'])
+  expect(await page.locator('script').count()).toBe(0)
+  expect(await page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').length)).toBeGreaterThan(1)
+})
+
+test('it is where the player would draw it, for every fit and align and size', async ({ page }) => {
+  await page.goto('css/plain.html')
+  // The file is 200 by 100 and moves the box from 20 to 180, in the middle of its height.
+  const time = [[0, -80], [1000, 0], [1999.9, 80]] as const
+  const boxes = { wide: [500, 100, 200, 0], tall: [100, 300, 100, 100], cover: [100, 300, 600, 250], none: [300, 300, 200, 0], down: [100, 100, 100, 0] } as const
+  for (const [ms, x] of time) {
+    await stop(page, ms)
+    for (const [id, [, height, width, shift]] of Object.entries(boxes)) {
+      const is = await at(page, id)
+      const k = width / 200
+      expect(is.width, id).toBeCloseTo(width, 0)
+      expect(is.height, id).toBe(height)
+      // Only `cover` has room to the side and `tall` below, and both are aligned to the end.
+      expect(Math.abs(is.x - (x * k - (id === 'cover' ? shift : 0))), `${id} at ${ms}`).toBeLessThan(0.6)
+      expect(Math.abs(is.y - (id === 'tall' ? (height - 50) / 2 : 0)), `${id} at ${ms}`).toBeLessThan(0.6)
+    }
+  }
+})
+
+test('it takes the room that the player would take, wherever it is', async ({ page }) => {
+  await page.goto('css/layout.html')
+  await expect.poll(() => page.evaluate(() => [...document.querySelectorAll<any>('bloddie-player:not([data-css])')].every((each) => each.player?.info))).toBe(true)
+  const sizes = await page.evaluate(() => [...document.querySelectorAll('section')].map((section) => [...section.querySelectorAll('bloddie-player')].map((each) => [each.getBoundingClientRect().width, each.getBoundingClientRect().height].map(Math.round))))
+  expect(sizes.length).toBe(6)
+  for (const [css, engine] of sizes) expect(css).toEqual(engine)
+})
+
+test('loops, speed and direction are those of the player', async ({ page }) => {
+  await page.goto('css/plain.html')
+  const timing = (id: string) => page.evaluate((id) => {
+    const t = document.querySelector(`#${id} div div div svg`)!.parentElement!.getAnimations()[0]!.effect!.getComputedTiming()
+    return [t.duration, t.iterations, t.direction, t.fill]
+  }, id)
+  expect(await timing('wide')).toEqual([2000, Infinity, 'normal', 'both'])
+  // Three times there and back, twice as fast.
+  expect(await timing('bounce')).toEqual([1000, 6, 'alternate-reverse', 'both'])
+  expect(await timing('part')).toEqual([1000, Infinity, 'normal', 'both'])
+  await stop(page, 6000)
+  expect((await at(page, 'bounce')).x).toBeCloseTo(80, 0)
+})
+
+test('out of sight nothing plays, and what ends waits until it is seen', async ({ page, browserName }) => {
+  test.skip(browserName === 'firefox', 'Firefox has no view timelines, so there it only draws nothing')
+  await page.goto('css/below.html')
+  await page.waitForTimeout(1500)
+  const x = async (id: string) => (await at(page, id)).x
+  expect(await x('once')).toBeCloseTo(-80, 0)
+  await page.evaluate(() => document.querySelector('#once')!.scrollIntoView())
+  await page.waitForTimeout(700)
+  expect(await x('once')).toBeGreaterThan(-79)
+  const top = await x('top')
+  await page.waitForTimeout(500)
+  expect(await x('top')).toBe(top)
+  await expect.poll(() => x('once')).toBeCloseTo(80, 0)
+})
+
+test('who wants less motion sees it stand still where there is something to see', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL: baseURL!, reducedMotion: 'reduce' })
+  const page = await context.newPage()
+  await page.goto('css/plain.html')
+  expect((await at(page, 'wide')).x).toBeCloseTo(0, 0)
+  expect((await at(page, 'bounce')).x).toBeCloseTo(80, 0)
+  await page.waitForTimeout(300)
+  expect((await at(page, 'wide')).x).toBeCloseTo(0, 0)
+  await page.evaluate(() => document.querySelector('#ignore')!.scrollIntoView())
+  await page.waitForTimeout(100)
+  const before = await at(page, 'ignore')
+  await page.waitForTimeout(300)
+  expect((await at(page, 'ignore')).x).not.toBe(before.x)
+  await context.close()
+})
+
+test('next to animations that need the engine it stays as it is', async ({ page }) => {
+  await page.goto('css/mixed.html')
+  await expect.poll(() => page.evaluate(() => !!document.querySelector<any>('#engine').player?.info)).toBe(true)
+  expect(await page.evaluate(() => ['wide', 'engine', 'script', 'asked', 'once'].map((id) => document.querySelector(`#${id}`)!.hasAttribute('data-css')))).toEqual([true, false, false, false, false])
+  await stop(page, 1000)
+  const wide = await at(page, 'wide')
+  expect(wide.width).toBe(200)
+  expect(Math.abs(wide.x)).toBeLessThan(0.5)
+})
+
+test('the player on the same page does not make it start again', async ({ page }) => {
+  await page.addInitScript(() => {
+    const seen = ((window as any).seen = new Set())
+    const look = () => {
+      for (const a of document.getAnimations()) if (/_k0$/.test((a as CSSAnimation).animationName) && document.querySelector('#wide')?.contains((a.effect as KeyframeEffect).target)) seen.add(a)
+      requestAnimationFrame(look)
+    }
+    look()
+  })
+  await page.goto('css/mixed.html')
+  await expect.poll(() => page.evaluate(() => !!document.querySelector('bloddie-player#engine')?.shadowRoot)).toBe(true)
+  await page.waitForTimeout(300)
+  expect(await page.evaluate(() => (window as any).seen.size)).toBe(1)
+})
+
+test('an import gets elements if it asks for them', async ({ page }) => {
+  await page.goto('css/script.html')
+  await expect.poll(() => page.locator('#here div div div svg').count()).toBe(1)
+  expect(await page.locator('#here canvas').count()).toBe(0)
+  await stop(page, 1000)
+  expect((await at(page, 'here>*')).width).toBe(300)
+})
+
+test('what leaves the picture stays one thing', async () => {
+  const { elements, elementsProblem } = await convert(readFileSync(new URL('../example/cards.json', import.meta.url)), { elements: [] })
+  expect(elementsProblem).toBeUndefined()
+  expect(elements!.count).toBe(4)
+})
+
+test('what the engine is needed for', () => {
+  const file = { loops: 1, speed: 1, bounce: false }
+  const loop = { autoplay: '', loop: '' }
+  expect(needsEngine({ ...loop, fit: 'cover', align: '0 1', speed: '2', bounce: '', segment: '10,60' })).toBeUndefined()
+  for (const other of [{ autoplay: undefined }, { theme: 'dark' }, { fit: 'fill' }, { segment: 'intro' }, { 'frame-rate': '12' }, { onloop: 'x()' }, { speed: '0' }]) expect(needsEngine({ ...loop, ...other })).toBeTruthy()
+  expect([ends(loop, file), ends({}, file), ends({ loop: '3' }, file), ends({ loop: 'false' }, { ...file, loops: 0 }), ends({}, { ...file, loops: 0 })]).toEqual([false, true, true, true, false])
+  expect(mention(`document.querySelector('.hero').play()`, { class: 'big hero' })).toBe('hero')
+  expect(mention(`$("#hero-2") + 'heroes'`, { id: 'hero', class: 'hero' })).toBeUndefined()
+})

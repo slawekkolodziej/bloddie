@@ -1,0 +1,90 @@
+/** Builds a small site with the plugin, as a user would. */
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { build } from 'vite'
+import { crossing } from './crossing.ts'
+
+const site = new URL('./.site/', import.meta.url)
+const page = (body: string, head = '') => `<!doctype html><html><head><meta charset="utf-8"><title>test</title>
+<style>body { margin: 0 }</style>${head}</head><body>${body}</body></html>`
+
+/** The same animation without its motion, so that every frame has to look like the picture. */
+const freeze = (value: any): any => {
+  if (!value || typeof value !== 'object') return value
+  if (value.a === 1) return { a: 0, k: value.k[0].s.length > 1 ? value.k[0].s : value.k[0].s[0] }
+  return Array.isArray(value) ? value.map(freeze) : Object.fromEntries(Object.entries(value).map(([key, v]) => [key, freeze(v)]))
+}
+
+const FITS = ['contain', 'cover', 'fill', 'none', 'scale-down']
+const boxes = [['0 0', '30%', 120], ['0.5 0.5', '14%', 200], ['1 0.25', '45%', 90]] as const
+
+const grid = (fits: string[]) =>
+  fits.map((fit) => boxes.map(([align, width, height]) => `<bloddie-player src="./hero.json" fit="${fit}" align="${align}" style="float:left;background:#eee;margin:3px;width:${width};height:${height}px"></bloddie-player>`).join('')).join('')
+
+export default async function setup() {
+  rmSync(site, { recursive: true, force: true })
+  mkdirSync(site, { recursive: true })
+  const write = (name: string, content: string) => writeFileSync(new URL(name, site), content)
+  const hero = JSON.parse(readFileSync(new URL('../example/hero.json', import.meta.url), 'utf8'))
+  write('hero.json', JSON.stringify(hero))
+  write('frozen.json', JSON.stringify(freeze(hero)))
+  // A blur takes a module.
+  write('blur.json', JSON.stringify({ ...hero, layers: hero.layers.map((layer: object, i: number) => (i ? layer : { ...layer, ef: [{ ty: 29, ef: [{ v: { a: 0, k: 4 } }, { v: { a: 0, k: 1 } }, { v: { a: 0, k: 0 } }] }] })) }))
+  write('late.json', JSON.stringify({ ...hero, layers: hero.layers.map((layer: object) => ({ ...layer, ip: 60 })) }))
+  const pages: Record<string, string> = {
+    fits: page(grid(FITS)),
+    // On dense screens the player counts the other two in device pixels, and CSS does not.
+    dense: page(grid(FITS.slice(0, 3))),
+    frozen: page('<bloddie-player src="./frozen.json" autoplay loop style="width:60%"></bloddie-player><p>below</p>'),
+    moving: page('<bloddie-player src="./hero.json" autoplay loop></bloddie-player><p>below</p>'),
+    ratio: page('<bloddie-player src="./hero.json" width="3" height="1"></bloddie-player><p>below</p>'),
+    below: page('<div style="height:3000px"></div><bloddie-player src="./hero.json" autoplay loop></bloddie-player>'),
+    late: page('<bloddie-player src="./late.json" loop></bloddie-player><bloddie-player src="./late.json"></bloddie-player>'),
+    priority: page('<bloddie-player src="./blur.json" autoplay loop priority></bloddie-player>'),
+    speed: page('<bloddie-player src="./hero.json" autoplay loop speed="0.5"></bloddie-player>'),
+    script: page('<div id="here"></div>', '<script type="module" src="./script.js"></script>'),
+  }
+  write('script.js', `import 'bloddie/element'
+import { markup } from '@bloddie/vite/markup'
+import hero from './hero.json?bloddie'
+document.querySelector('#here').innerHTML = markup(hero, { autoplay: true, fit: 'cover' })`)
+  // The same without any choice but the default, in a folder of its own.
+  const css = (id: string, attributes: string, style = '', file = 'crossing') => `<bloddie-player id="${id}" src="./${file}.json" autoplay ${attributes} style="${style}"></bloddie-player>`
+  const size = (width: number, height: number) => `width:${width}px;height:${height}px`
+  const small = 'width:200px'
+  const cssPages: Record<string, string> = {
+    plain: page([
+      css('wide', 'loop', size(500, 100)), css('tall', 'loop align="0 1"', size(100, 300)), css('cover', 'loop fit="cover" align="1 0.5"', size(100, 300)),
+      css('none', 'loop fit="none"', size(300, 300)), css('down', 'loop fit="scale-down"', size(100, 100)), css('ignore', 'loop reduced-motion="ignore"', small),
+      css('bounce', 'loop="3" bounce speed="2" direction="-1" render="css"', small), css('part', 'loop segment="15,45"', small),
+    ].join('')),
+    below: page(css('top', 'loop', small) + '<div style="height:6000px"></div>' + css('once', 'render="css"', small) + '<div style="height:3000px"></div>'),
+    mixed: page(css('wide', 'loop', small) + css('engine', 'loop', small, 'line') + css('script', 'loop', small) + css('asked', 'loop render="engine"', small) + css('once', '', small), `<script type="module">import './reach.js'</script>`),
+    // Each once as CSS and once with the engine.
+    layout: page([
+      ['display:grid;grid-template-columns:1fr 1fr 5fr;width:300px', ''], ['display:flex;width:300px', 'flex:1;min-width:0'], ['display:flex;width:100px;height:150px', 'width:100%'],
+      ['width:120px;height:90px', 'height:100%'], ['width:33%', ''], ['width:300px', 'width:50%;height:40px'],
+    ].map(([outside, own]) => `<section style="${outside}">${css('', 'loop', own)}${css('', 'loop render="engine"', own)}</section>`).join('')),
+    script: page('<div id="here" style="width:300px"></div>', '<script type="module" src="./css.js"></script>'),
+  }
+  mkdirSync(new URL('css/', site))
+  write('css/crossing.json', JSON.stringify(crossing))
+  write('css/line.json', readFileSync(new URL('../example/check.json', import.meta.url), 'utf8'))
+  write('css/reach.js', `document.querySelector('#script')?.pause?.()`)
+  write('css/css.js', `import { markup } from '@bloddie/vite/markup'
+import crossing from './crossing.json?bloddie&render=css'
+document.querySelector('#here').innerHTML = markup(crossing, { autoplay: true, loop: true })`)
+  for (const [name, html] of Object.entries(pages)) write(`${name}.html`, html)
+  for (const [name, html] of Object.entries(cssPages)) write(`css/${name}.html`, html)
+  const { default: bloddie } = (await import('../dist/index.js' as string)) as typeof import('../src/plugin.ts')
+  const make = (root: URL, outDir: string, names: string[], options?: Parameters<typeof bloddie>[0]) =>
+    build({
+      root: fileURLToPath(root),
+      base: './',
+      logLevel: 'warn',
+      build: { rollupOptions: { input: names.map((name) => fileURLToPath(new URL(`${name}.html`, root))) }, outDir, emptyOutDir: true },
+      plugins: [bloddie(options)],
+    })
+  await make(site, 'dist', Object.keys(pages), { css: false })
+  await make(new URL('css/', site), '../dist/css', Object.keys(cssPages))
+}
