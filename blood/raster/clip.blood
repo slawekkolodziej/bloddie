@@ -1,5 +1,8 @@
 /// Clips. One whose edges fall on whole pixels only narrows `area`; any other also has a coverage
 /// mask, already multiplied by the masks around it, so drawing consults just the innermost.
+///
+/// Most are boxes, one for every composition. All rows of a box are alike except for the first and the last,
+/// also inside other boxes, so three are enough. What lies inside its edges needs no mask at all.
 namespace raster
 
 @derive(Copy)
@@ -8,6 +11,10 @@ priv struct Clip {
     /// Where the coverage of `home`, row by row, starts in `Scratch.masks`, or `NO_MASK`.
     priv mask: u64
     priv home: Area
+    /// Whether the mask has only the first, the second and the last row of `home`.
+    priv boxed: bool
+    /// Where a boxed mask covers everything.
+    priv inside: Area
     /// The layer all of this is in, or nothing on the canvas.
     priv layer: Area
 }
@@ -15,26 +22,50 @@ priv struct Clip {
 priv const NO_MASK: u64 = 0xFFFF_FFFF_FFFF_FFFF
 
 @inline
-priv fn plain_clip(area: Area) -> Clip { Clip { area, mask: NO_MASK, home: area, layer: area } }
+priv fn plain_clip(area: Area) -> Clip { Clip { area, mask: NO_MASK, home: area, boxed: true, inside: NO_AREA, layer: area } }
 
 /// Where the mask of `c`, which must have one, holds pixel `(x, y)`.
 @inline
 @overflow(wrap)
-priv fn mask_at(c: Clip, x: i32, y: i32) -> u64 { c.mask + offset_in(view_of(c.home), x, y) / 4 }
+priv fn mask_at(c: Clip, x: i32, y: i32) -> u64 {
+    let row = if !c.boxed || y == c.home.y0 { y } else if y == c.home.y1 - 1 { c.home.y0 + 2 } else { c.home.y0 + 1 }
+    c.mask + offset_in(view_of(c.home), x, row) / 4
+}
+
+/// The clip for something within `area`.
+@inline(never)
+priv fn clip_to(clip: Clip, area: Area) -> Clip {
+    let part = area_intersect(area, clip.area)
+    Clip { area: part, mask: if area_intersect(part, clip.inside) == part { NO_MASK } else { clip.mask }, ..clip }
+}
+
+/// Whether all sides of a path are upright or level.
+priv fn is_box(p: [geom.Vec2], verbs: u32) -> bool {
+    // Four points could also be one curve, but not with four verbs.
+    if p.len != 4 || verbs < 4 { return false }
+    for i in 0u64..4 { if p[i].x != p[(i + 1) & 3].x && p[i].y != p[(i + 1) & 3].y { return false } }
+    true
+}
 
 /// Narrows a clip by a path, which `bounds` holds.
 @overflow(wrap)
 priv fn narrow(mut s: Scratch, path: geom.Path, at: dlist.PathRef, rule: dlist.FillRule, clip: Clip, bounds: Area) -> Clip {
-    let area = area_intersect(bounds, clip.area)
-    let inner = Clip { area, ..clip }
+    let outer = clip_to(clip, bounds)
+    let area = outer.area
+    let inner = outer
     let w = area_width(area)
-    let size = area_pixels(area)
+    let h = area_height(area)
+    if w == 0 { return inner }
+    start_scan(mut s.scan, path, at, area)
+    let boxed = h > 2 && (outer.boxed || outer.mask == NO_MASK) && s.scan.edges.top == 0 && s.scan.edges.bottom == h && is_box(run_of(path.pts, at.pts), at.verbs.len)
+    let rows = if boxed { 3 } else { h }
     // Out of room, the bounds have to do.
-    if size == 0 || !reserve_work(mut s, size, size) { return inner }
+    if !reserve_work(mut s, w * rows, w * rows) { return inner }
     let start = s.masked
     let whole = Span { from: 0, to: w, cov: 255 }
-    start_scan(mut s.scan, path, at, area)
-    for y in 0..area_height(area) {
+    for k in 0..rows {
+        // Nothing starts or ends in the rows that are left out.
+        let y = if boxed && k == 2 { h - 1 } else { k }
         if y >= s.scan.edges.top && y < s.scan.edges.bottom {
             scan_row(mut s.scan, y, rule is .EvenOdd)
         } else {
@@ -43,32 +74,45 @@ priv fn narrow(mut s: Scratch, path: geom.Path, at: dlist.PathRef, rule: dlist.F
         if inner.mask != start {
             // Nothing to store as long as every row is covered whole.
             if s.scan.count == 1 && s.scan.spans[0] == whole { continue }
-            s.masked = start + size
+            s.masked = start + w * rows
             grow_bytes(mut s.masks, s.masked)
-            inner = Clip { area, mask: start, home: area, ..clip }
-            for k in 0..y { add_cover(mut s.masks, clip, inner, k, whole) }
+            inner = Clip { area, mask: start, home: area, boxed, inside: NO_AREA, ..clip }
+            for q in 0..k { store_cover(mut s.masks, outer, inner, q, whole) }
         }
         let x: u64 = 0
         for p in found(s.scan) {
-            if x < p.from { add_cover(mut s.masks, clip, inner, y, Span { from: x, to: p.from, cov: 0 }) }
-            add_cover(mut s.masks, clip, inner, y, p)
+            if x < p.from { store_cover(mut s.masks, outer, inner, y, Span { from: x, to: p.from, cov: 0 }) }
+            store_cover(mut s.masks, outer, inner, y, p)
             x = p.to
         }
-        if x < w { add_cover(mut s.masks, clip, inner, y, Span { from: x, to: w, cov: 0 }) }
+        if x < w { store_cover(mut s.masks, outer, inner, y, Span { from: x, to: w, cov: 0 }) }
     }
+    if boxed && inner.mask == start { inner.inside = inside_of(s.masks.view_of()[start..start + w * 3], area) }
     inner
 }
 
+/// What is a pixel or more away from the edges of a box, if its mask covers all of that.
+@overflow(wrap)
+priv fn inside_of(m: [u8], a: Area) -> Area {
+    let w = area_width(a)
+    if w < 3 || m[w + 1] != 255 || m[w * 2 - 2] != 255 { return NO_AREA }
+    Area { x0: a.x0 + soft(m[w]), y0: a.y0 + soft(m[1]), x1: a.x1 - soft(m[w * 2 - 1]), y1: a.y1 - soft(m[w * 2 + 1]) }
+}
+
+/// How many rows or columns a side takes that has this coverage.
+priv fn soft(cov: u8) -> i32 { if cov == 255 { 0 } else { 1 } }
+
 /// Writes one span of row `y`, times the mask of the clip around.
 @overflow(wrap)
-priv fn add_cover(mut masks: Vec<u8>, outer: Clip, inner: Clip, y: u64, p: Span) {
-    let to = inner.mask + y * area_width(inner.area) + p.from
+priv fn store_cover(mut masks: Vec<u8>, outer: Clip, inner: Clip, y: u64, p: Span) {
+    let at = inner.area.y0 + y.to_i32()
+    let to = mask_at(inner, inner.area.x0 + p.from.to_i32(), at)
     let n = p.to - p.from
     if outer.mask == NO_MASK || p.cov == 0 {
         fill_cov(mut masks.slice_mut(to, to + n), p.cov.to_u8())
         return
     }
-    let from = mask_at(outer, inner.area.x0 + p.from.to_i32(), inner.area.y0 + y.to_i32())
+    let from = mask_at(outer, inner.area.x0 + p.from.to_i32(), at)
     if p.cov == 255 {
         masks.copy_within(to, from, n)
     } else {

@@ -12,11 +12,11 @@ pnpm visual --holdout                # hold-out files, totals only
 pnpm visual --baseline               # exit 1 if a file got worse than baseline.json says
 pnpm visual --update-baseline        # accept the current results
 pnpm visual --oracles                # compare the oracles only
-pnpm bench                           # 400 px; --size 1000, --file NAME, --software
+pnpm bench                           # 400 px; --size 1000, --file NAME, --mode xvfb, --only-frames
 ```
 
-Results land in `dist/`: `report/index.html` (pictures side by side), `results.json`, `bench-SIZE.html`.
-Needs `pnpm exec playwright install chromium`; the benchmark also needs `Xvfb`.
+Results land in `dist/`: `report/index.html` (pictures side by side), `results.json`, `bench-MODE-SIZE.html`.
+Needs `pnpm exec playwright install chromium`; the benchmark's `--mode xvfb` also needs `Xvfb`.
 
 ## Files
 
@@ -93,8 +93,9 @@ Passes where the oracles disagree are marked `contested` and counted under the t
 
 The 25 website files in `bench/files.json`: the ones with the lowest hashes that have more than one frame, not
 picked by how well anyone draws them. Every player gets the same plain JSON, pictures inlined, at the same size, in a
-page of its own. A `*` marks a player whose picture of a middle frame is more than 5% wrong: its time is for a different
-animation. The second mean leaves out files that any player draws wrong or not at all.
+page of its own. A `*` marks a player whose picture of a middle frame is more than 5% wrong, against the closest oracle
+that is not the player itself: its time is for a different animation. Every mean is over the same files, those that all
+players draw right.
 
 The machine is rarely idle, and other work only ever adds time. So players take turns, every figure is the best
 of three rounds (seven for page loads), and the report says how high the load was.
@@ -106,7 +107,10 @@ are saved after every file, and Ctrl-C prints what there is.
 - **CPU of the whole browser** is the number to compare. It adds up the scheduler's run time of every
   Chromium process while one frame is drawn per `requestAnimationFrame`, in five stretches of 15 frames spread
   over the file, less an idle page. Players that
-  hand work to the raster threads or the GPU process pay for it here. GPU time itself is not included.
+  hand work to the raster threads or the GPU process pay for it here. Not a display server's own time.
+- **GPU** is how long the browser kept the GPU busy, as the kernel's driver counts it, on top of that. Without it a
+  player that leaves its drawing to the GPU looks cheaper than it is. It depends on the GPU's clock, which is low
+  when there is little to do, so compare players, not milliseconds with the CPU's.
 - **Script** is the time of the draw call alone, with nothing presented in between. It flatters lottie-web
   and WebGL, whose real work comes after it.
 - **The engine alone** is `cli time` for the native build, and the wasm in Node.
@@ -115,15 +119,30 @@ are saved after every file, and Ctrl-C prints what there is.
   not in there: judge that by the kilobytes. 4x is Chrome's CPU throttling, which slows the main thread
   but not workers, so it favors players that use one.
 
-`bloddie` runs the engine on the page's main thread so it is measured like the others. The shipped player
-runs it in a worker; `bloddie element` in the page-load table is that player.
+`bloddie` is the shipped player with its worker, told each frame by `seek`, which a page that just plays does not have
+to do. Its script time is that message, so `bloddie page` runs the same engine on the page's main thread, where drawing
+can be timed. The report says if the worker skipped frames. `bloddie element` in the page-load table is the shipped element.
+
+### What the frames are shown on
+
+Presenting is a large part of every player's cost, and it depends on what is behind the browser. `--mode` chooses:
+
+- `headless` (the default) composites on the GPU without a display. This is what to judge by, because it costs what a
+  desktop costs. Checked by showing the same pages under a GNOME compositor of its own on the same GPU, 1000x1000 px,
+  CPU ms per frame: a repainted `div` 0.5 in both, a full `putImageData` 1.3 and 1.4, a WebGL texture 1.2 and 1.2.
+  Eleven of the benchmark's files, played both ways: Bloddie 1.98 there and 2.18 here, lottie-web svg 1.74 and 2.07, its
+  canvas 1.39 and 1.42. Under Xvfb they are 3.77, 3.86 and 4.59, another order.
+- `xvfb` is an X server without a GPU. The browser draws on the GPU, then reads the changed rectangle back and copies it
+  on the CPU: 5 ms for that `div`. Every player pays it, so differences between them drown. No real desktop does it.
+- `software` has no GPU at all.
+
+The benchmark reads `chrome://gpu`, prints it, and stops unless canvas, compositing, rasterization and WebGL are all
+hardware accelerated. Look at compositing above all: with the flags usually given for headless Chromium on Linux
+(`--use-angle=vulkan --disable-vulkan-surface`) everything else is accelerated, but the CPU composites.
 
 Caveats:
 
 - The development machine has a fast desktop CPU (Ryzen 9 9955HX). Ratios between players carry over to
   phones better than milliseconds do, and neither carries over exactly.
-- Chromium draws in software here by default, which would make Canvas2D and WebGL players look slow. The
-  benchmark runs it headed under Xvfb with flags that enable the GPU, reads `chrome://gpu`, and prints
-  whether canvas, rasterization and WebGL are really accelerated. `--software` skips that and says so.
 - The best of a few rounds removes most noise, not all of it: caches and clock speed still suffer under load.
   Rerun when a difference is small.

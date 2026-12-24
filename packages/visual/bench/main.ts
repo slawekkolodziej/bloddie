@@ -7,13 +7,13 @@ import { packageFile, RENDERERS, renderMissing } from "../src/oracles.ts"
 import { ENGINE_WASM, ensureDir, OUT, PACKAGE } from "../src/paths.ts"
 import { buildScorer } from "../src/score.ts"
 import { serveStatic } from "../src/server.ts"
-import { Browsers } from "./browser.ts"
+import { Browsers, type Mode, MODES } from "./browser.ts"
 import { frameCosts } from "./frames.ts"
 import { loadCosts } from "./loading.ts"
 import { buildCli, engineCost } from "./native.ts"
 import { type BenchResults, writeReport } from "./report.ts"
 
-const PLAYERS = ["bloddie", "lottie-web svg", "lottie-web canvas", "skottie cpu", "skottie webgl", "dotlottie-web", "thorvg sw", "thorvg sw-lite"]
+const PLAYERS = ["bloddie", "bloddie page", "lottie-web svg", "lottie-web canvas", "skottie cpu", "skottie webgl", "dotlottie-web", "thorvg sw", "thorvg sw-lite"]
 /** Chrome's stand-in for a mid-range phone. It slows the main thread only, not workers. */
 const THROTTLE = 4
 
@@ -21,18 +21,22 @@ const { values: options } = parseArgs({
   options: {
     size: { type: "string", default: "400" },
     file: { type: "string" },
-    software: { type: "boolean", default: false },
+    mode: { type: "string", default: "headless" },
+    /** Leaves out page loads and the engine alone, which are the same in every mode. */
+    "only-frames": { type: "boolean", default: false },
     /** Files still to do when the time is up are left out, and the report says so. */
     minutes: { type: "string", default: "60" },
   },
 })
+const mode = options.mode as Mode
+if (!MODES.includes(mode)) throw new Error(`--mode is one of ${MODES.join(", ")}`)
 const deadline = Date.now() + Number(options.minutes) * 60_000
 
 const page = (style: string) => `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;${style}}canvas{display:block}</style><div id="stage"></div>
 <script>longTasks = []; new PerformanceObserver((l) => { for (const e of l.getEntries()) longTasks.push(e.duration) }).observe({ type: "longtask", buffered: true })</script>`
 
 buildScorer()
-buildCli()
+if (!options["only-frames"]) buildCli()
 const paths = (JSON.parse(readFileSync(join(PACKAGE, "bench/files.json"), "utf8")) as string[]).filter((p) => !options.file || p.includes(options.file))
 const every = new Map(listCorpus({ scope: "all" }).files.map((f) => [f.path, f]))
 const side = Number(options.size)
@@ -48,7 +52,7 @@ const dist = dirname(ENGINE_WASM)
 /** Every player gets plain JSON, because only some read archives. */
 const pages: Record<string, string> = { "/frames": page("background:transparent;overflow:hidden"), "/loading": page("") }
 const server = await serveStatic({ "/npm/": npm, "/player/": dist, "/bench/": join(PACKAGE, "bench"), "/src/": join(PACKAGE, "src") }, pages, { gzip: true })
-const browsers = new Browsers({ software: options.software })
+const browsers = new Browsers(mode)
 
 /** With its pictures inside, so that every player gets them in the same way. */
 function selfContained(path: string): string {
@@ -68,7 +72,7 @@ let results: BenchResults | undefined
 function finish(code: number): never {
   browsers.kill()
   if (results && Object.keys(results.frames).length) {
-    writeFileSync(join(ensureDir(OUT), `bench-${side}.json`), JSON.stringify(results, null, 1))
+    writeFileSync(join(ensureDir(OUT), `bench-${mode}-${side}.json`), JSON.stringify(results, null, 1))
     console.log(writeReport(results))
   }
   process.exit(code)
@@ -80,26 +84,27 @@ setTimeout(() => finish(1), deadline - Date.now() + 5 * 60_000).unref()
 
 try {
   const { browser, gpu } = await browsers.get()
-  console.log(`GPU: ${gpu.accelerated ? "in use" : "NOT in use, everything below is software-rendered"} (${gpu.renderer})`)
-  results = { machine: cpus()[0].model, browser: browser.version(), gpu, side, load: [loadavg()[0]], planned: sized.length, frames: {}, engine: {}, loading: {} }
+  console.log(`chrome://gpu: ${Object.entries(gpu).map(([name, value]) => `${name} ${value}`).join("; ")}`)
+  if (!gpu.accelerated && mode !== "software") throw new Error("the browser does not draw and composite on the GPU, so these would be the wrong numbers")
+  results = { mode, machine: cpus()[0].model, browser: browser.version(), gpu, side, load: [loadavg()[0]], planned: sized.length, frames: {}, engine: {}, loading: {} }
   // The median file by size stands for page loads.
   const loaded = sized.toSorted((a, b) => JSON.stringify(readLottie(a.path)).length - JSON.stringify(readLottie(b.path)).length)[sized.length >> 1]
   results.loaded = loaded.path
   pages["/animation.json"] = selfContained(loaded.path)
+  const alone = !options["only-frames"]
   const shipped = existsSync(join(dist, "element.js")) ? ["bloddie element"] : []
-  const names = [...shipped, ...PLAYERS.filter((p) => p !== "bloddie")]
-  for (const throttle of [1, THROTTLE]) results.loading[`${throttle}x`] = await loadCosts(browsers, server, loaded, loaded.shot.size, names, throttle)
+  const names = [...shipped, ...PLAYERS.filter((p) => !p.startsWith("bloddie"))]
+  if (alone) for (const throttle of [1, THROTTLE]) results.loading[`${throttle}x`] = await loadCosts(browsers, server, loaded, loaded.shot.size, names, throttle)
 
   for (const [i, file] of sized.entries()) {
     if (Date.now() > deadline) break
     console.error(`${i + 1}/${sized.length} ${file.path}, load ${loadavg()[0].toFixed(0)}`)
     results.load.push(loadavg()[0])
     pages["/animation.json"] = selfContained(file.path)
-    const engine = await engineCost(file, file.shot.size)
+    if (alone) results.engine[file.path] = await engineCost(file, file.shot.size)
     const frames = await frameCosts(browsers, server.origin, file, file.shot.size, PLAYERS)
-    results.engine[file.path] = engine
     results.frames[file.path] = frames
-    writeFileSync(join(ensureDir(OUT), `bench-${side}.json`), JSON.stringify(results, null, 1))
+    writeFileSync(join(ensureDir(OUT), `bench-${mode}-${side}.json`), JSON.stringify(results, null, 1))
   }
   finish(0)
 } catch (e) {

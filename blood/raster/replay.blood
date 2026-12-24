@@ -56,7 +56,7 @@ priv fn replay(
     while i < list.ops.len() {
         match list.ops[i] {
             .Fill { path, rule, paint, blend, bounds } => {
-                let part = Clip { area: area_intersect(area_around(bounds), clip.area), ..clip }
+                let part = clip_to(clip, area_around(bounds))
                 if !area_is_empty(part.area) || blend is .DstIn {
                     let shade = load_paint(mut s.ramp, list, images, list.paints[paint.to_u64()], bounds)
                     fill(mut s, images, list.path, path, rule is .EvenOdd, shade, 255, usable(s, blend), part, clip, mut dst, home, mut touched)
@@ -64,7 +64,7 @@ priv fn replay(
             }
             .Image { image, mat, alpha, blend, bounds } => {
                 if s.modules & dlist.IMAGES != 0 {
-                    let part = Clip { area: area_intersect(area_around(bounds), clip.area), ..clip }
+                    let part = clip_to(clip, area_around(bounds))
                     draw_image(mut s, images, image, mat, alpha, blend, part, clip, mut dst, home, mut touched)
                 }
             }
@@ -332,7 +332,8 @@ priv fn composite(
     mut s: Scratch, mut l: Layer, blend: dlist.Blend, matte: dlist.Matte, alpha: u32, clip: Clip, mut dst: [u8], home: Area, mut touched: Area,
 ) {
     let erases = blend is .DstIn
-    let part = area_intersect(if erases { touched } else { l.touched }, clip.area)
+    let clip = clip_to(clip, if erases { touched } else { l.touched })
+    let part = clip.area
     if area_is_empty(part) || !reserve_work(mut s, area_pixels(part) * if blend is .Normal { 1 } else { 5 }, 0) { return }
     touched = area_union(touched, part)
     // Only a layer that erases can be smaller than its part.
