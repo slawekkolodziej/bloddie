@@ -1,0 +1,64 @@
+namespace geom
+
+priv fn dashed(src: Path, pattern: [f32], offset: f32) -> Path {
+    let s = Scratch.new()
+    let out = Path.new()
+    dash(src, pattern, offset, mut s, mut out)
+    out
+}
+
+priv fn row(length: f32) -> Path {
+    let p = Path.new()
+    p.move_to(vec2(0.0, 0.0))
+    p.line_to(vec2(length, 0.0))
+    p
+}
+
+test "dash alternates dashes and gaps from the offset" {
+    let p = dashed(row(100.0), [10.0, 5.0], 0.0)
+    assert count_contours(p) == 7
+    assert same_point(p.pts[2], vec2(15.0, 0.0), 1e-3) && same_point(p.pts[3], vec2(25.0, 0.0), 1e-3)
+    let q = dashed(row(100.0), [10.0, 5.0], 12.0)
+    assert same_point(q.pts[0], vec2(3.0, 0.0), 1e-3)
+    let r = dashed(row(100.0), [10.0, 5.0], -3.0)
+    assert same_point(r.pts[0], vec2(3.0, 0.0), 1e-3)
+}
+
+test "dash repeats an odd pattern" {
+    let p = dashed(row(30.0), [10.0], 0.0)
+    assert count_contours(p) == 2 && same_point(p.pts[2], vec2(20.0, 0.0), 1e-3)
+}
+
+test "dash joins the last dash of a closed contour to the first" {
+    let p = dashed(square(0.0, 0.0, 10.0), [10.0, 10.0], 5.0)
+    // Dashes cover 0..5, 15..25 and 35..40: the last runs through the start.
+    assert count_contours(p) == 2
+    assert close_to(length_of(p), 20.0, 0.01)
+    let q = dashed(square(0.0, 0.0, 10.0), [500.0, 1.0], 0.0)
+    assert q.pts.len() == 4 && q.verbs[q.verbs.len() - 1] == .Close
+}
+
+test "dash follows curves by length" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let src = random_path(mut rng, 2, 5)
+    let p = dashed(src, [3.0, 1.0], rng.range_f32(-50.0, 50.0))
+    let total = length_of(src)
+    assert close_to(length_of(p), total * 0.75, total * 0.003 + 4.0)
+}
+
+test "dash turns empty dashes into dots with a direction" {
+    let p = dashed(row(30.0), [0.0, 10.0], 0.0)
+    assert count_contours(p) >= 3
+    assert same_point(p.pts[0], vec2(0.0, 0.0), 0.01) && p.pts[1].x > p.pts[0].x
+    assert same_point(p.pts[2], vec2(10.0, 0.0), 0.01)
+}
+
+test "dash falls back to solid for patterns that say nothing" {
+    let nan: f32 = 0.0 / 0.0
+    let none: [f32; 0] = []
+    assert dashed(row(30.0), [0.0, 0.0], 0.0).pts.len() == 2
+    assert dashed(row(30.0), [-1.0, -2.0], 0.0).pts.len() == 2
+    assert dashed(row(30.0), none, 0.0).pts.len() == 2
+    assert dashed(row(30.0), [1e-9, 1e-9], 0.0).pts.len() == 2
+    assert dashed(row(30.0), [1.0, 1.0], nan).pts.len() == 2
+}

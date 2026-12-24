@@ -270,6 +270,8 @@ pub struct Animator {
     pub tracking: Prop
     pub line_spacing: Prop
     pub blur: Prop
+    /// In `Comp.selectors`: further selectors after `selector`, each combined with the ones before.
+    pub more_selectors: Span = Span { at: 0, len: 0 }
 }
 
 @derive(Copy, Eq, Show)
@@ -321,6 +323,7 @@ pub struct Comp {
     pub docs: Vec<TextDoc>
     pub texts: Vec<TextLayer>
     pub animators: Vec<Animator>
+    pub selectors: Vec<Selector>
     pub fonts: Vec<Font>
     pub glyphs: Vec<Glyph>
     /// Interned strings; index 0 is always "".
@@ -337,7 +340,7 @@ pub fn Comp.new() -> Comp {
         width: 0.0, height: 0.0, fps: 30.0, in_point: 0.0, out_point: 0.0
         nums: [], keys: [], beziers: [], transforms: [], strokes: [], dashes: [], gradients: []
         shapes: [], masks: [], params: [], effects: [], styles: [], layers: [], comps: []
-        images: [], markers: [], docs: [], texts: [], animators: [], fonts: [], glyphs: []
+        images: [], markers: [], docs: [], texts: [], animators: [], selectors: [], fonts: [], glyphs: []
         names: [""], exprs: []
     }
 }

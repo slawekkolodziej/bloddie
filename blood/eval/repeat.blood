@@ -1,0 +1,78 @@
+namespace eval
+
+@derive(Copy)
+priv struct Repeat {
+    copies: f32, offset: f32
+    /// Every copy lies above the ones after it (Lottie `m` 1). Otherwise the last copy is on top.
+    above: bool, from: f32, to: f32
+}
+
+/// Replaces the paths and paints collected since `first_item` and `first_draw` with copies of
+/// them, topmost first.
+priv fn repeat(mut ev: Evaluator, comp: model.Comp, tr: model.Transform, r: Repeat, t: f32, first_item: u64, first_draw: u64) {
+    // After Effects stops at 1000 or so; NaN counts as none.
+    let count = (r.copies.max(0.0).min(1024.0) + 0.5).to_u64()
+    let items = ev.items.len() - first_item
+    let draws = ev.draws.len() - first_draw
+    let uses: u64 = 0
+    for i in first_draw..ev.draws.len() { uses += ev.draws[i].uses.len.to_u64() }
+    if count == 0 || !spend(mut ev, count * (items + draws + uses)) {
+        ev.items.truncate(first_item)
+        ev.draws.truncate(first_draw)
+        return
+    }
+    for slot in 1..count {
+        for i in 0..items { ev.items.push(ev.items[first_item + i]) }
+        for i in 0..draws {
+            let d = ev.draws[first_draw + i]
+            let at = ev.uses.len().to_u32()
+            for k in d.uses.at.to_u64()..d.uses.at.to_u64() + d.uses.len.to_u64() {
+                let u = ev.uses[k]
+                ev.uses.push(Use { item: u.item + (slot * items).to_u32(), ..u })
+            }
+            ev.draws.push(Draw { uses: model.Span { at, ..d.uses }, ..d })
+        }
+    }
+    let step = Step {
+        anchor: vec2_at(comp, tr.anchor, t, geom.ORIGIN)
+        pos: position_at(comp, tr, t)
+        scale: scale_at(comp, tr.scale, t)
+        turn: num_at(comp, tr.rot, t, 0.0)
+    }
+    for slot in 0..count {
+        // `index` counts the steps taken; `slot` is the stacking order, topmost first.
+        let index = if r.above { slot } else { count - 1 - slot }
+        let m = step.times(index.to_f32() + r.offset)
+        // After Effects divides by the count, so the last copy stops one step short of the end.
+        let alpha = r.from + (r.to - r.from) * index.to_f32() / count.to_f32()
+        for i in slot * items..(slot + 1) * items {
+            let k = first_item + i
+            ev.items[k].mat = m.mul(ev.items[k].mat)
+        }
+        for i in slot * draws..(slot + 1) * draws {
+            let k = first_draw + i
+            ev.draws[k].mat = m.mul(ev.draws[k].mat)
+            ev.draws[k].alpha *= alpha
+        }
+    }
+}
+
+/// The transform between one copy and the next.
+@derive(Copy)
+priv struct Step { anchor: geom.Vec2, pos: geom.Vec2, scale: geom.Mat, turn: f32 }
+
+/// The step applied `n` times; `n` may be negative or fractional.
+priv fn Step.times(s: Step, n: f32) -> geom.Mat {
+    geom.Mat.translate(s.anchor.x + s.pos.x * n, s.anchor.y + s.pos.y * n)
+        .mul(geom.Mat.rotation(s.turn * n))
+        .mul(geom.Mat.scaling(power(s.scale.a, n), power(s.scale.d, n)))
+        .mul(geom.Mat.translate(-s.anchor.x, -s.anchor.y))
+}
+
+/// `x` to the `n`, mirrored on odd steps when `x` is negative.
+priv fn power(x: f32, n: f32) -> f32 {
+    if n == 0.0 || x == 1.0 { return 1.0 }
+    if x == 0.0 { return 0.0 }
+    let p = std.f32.pow(x.abs(), n)
+    if x < 0.0 && (n.floor() * 0.5).fract() != 0.0 { -p } else { p }
+}

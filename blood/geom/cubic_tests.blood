@@ -1,0 +1,104 @@
+namespace geom
+
+priv fn random_cubic(mut rng: std.rand.Rng) -> Cubic {
+    Cubic { p0: random_point(mut rng), p1: random_point(mut rng), p2: random_point(mut rng), p3: random_point(mut rng) }
+}
+
+/// Length by brute force.
+priv fn slow_length(c: Cubic, t1: f32) -> f32 {
+    let sum: f64 = 0.0
+    let last = c.p0
+    for i in 1..=4000u32 {
+        let p = c.at(t1 * i.to_f32() / 4000.0)
+        sum += p.sub(last).len().to_f64()
+        last = p
+    }
+    sum.to_f32()
+}
+
+test "Cubic.length matches brute force" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for _ in 0..40u32 {
+        let c = random_cubic(mut rng)
+        let want = slow_length(c, 1.0)
+        assert close_to(c.length(), want, want * 0.004 + 0.01)
+    }
+}
+
+test "Cubic.t_at finds the point at a distance" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for _ in 0..40u32 {
+        let c = random_cubic(mut rng)
+        let total = c.length()
+        let want = total * rng.unit_f32()
+        assert close_to(slow_length(c, c.t_at(want, total)), want, total * 0.004 + 0.01)
+    }
+}
+
+test "Cubic.sub follows the same curve, in both directions" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let c = random_cubic(mut rng)
+    let (t0, t1) = (rng.unit_f32(), rng.unit_f32())
+    let part = c.sub(t0, t1)
+    for i in 0..=8u32 {
+        let k = i.to_f32() / 8.0
+        assert same_point(part.at(k), c.at(t0 + (t1 - t0) * k), 0.01)
+    }
+    assert c.sub(0.0, 1.0).p3 == c.p3
+}
+
+test "Cubic.bounds is tight" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let c = random_cubic(mut rng)
+    let seen = NOWHERE
+    for i in 0..=2000u32 { seen = seen.include(c.at(i.to_f32() / 2000.0)) }
+    let b = c.bounds()
+    assert close_to(b.x0, seen.x0, 0.01) && close_to(b.x1, seen.x1, 0.01)
+    assert close_to(b.y0, seen.y0, 0.01) && close_to(b.y1, seen.y1, 0.01)
+}
+
+test "Cubic directions survive controls on the end points" {
+    let c = Cubic { p0: vec2(0.0, 0.0), p1: vec2(0.0, 0.0), p2: vec2(10.0, 0.0), p3: vec2(10.0, 10.0) }
+    assert same_point(c.start_dir(), vec2(1.0, 0.0), 1e-5)
+    assert same_point(c.dir(0.0), vec2(1.0, 0.0), 1e-5)
+    assert same_point(c.end_dir(), vec2(0.0, 1.0), 1e-5)
+    let dot = Cubic.line(ORIGIN, ORIGIN)
+    assert dot.start_dir() == ORIGIN && dot.length() == 0.0 && dot.t_at(1.0, 0.0) == 1.0
+}
+
+test "Path.append_flat stays within the tolerance" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let c = random_cubic(mut rng)
+    let p = Path.new()
+    p.move_to(c.p0)
+    p.cubic_to(c.p1, c.p2, c.p3)
+    let flat = Path.new()
+    let buf = Contour.new()
+    flat.append_flat(p, 0.1, mut buf)
+    for i in 0..=200u32 {
+        let q = c.at(i.to_f32() / 200.0)
+        let best: f32 = 1e9
+        for k in 1..flat.pts.len() {
+            let (a, b) = (flat.pts[k - 1], flat.pts[k])
+            let ab = b.sub(a)
+            let t = (q.sub(a).dot(ab) / ab.dot(ab)).max(0.0).min(1.0)
+            best = best.min(q.sub(a.lerp(b, t)).len())
+        }
+        assert best < 0.11
+    }
+}
+
+test "Path.next_contour restarts after a close and stops at missing points" {
+    let p = Path.new()
+    p.move_to(vec2(1.0, 1.0))
+    p.line_to(vec2(5.0, 1.0))
+    p.line_to(vec2(5.0, 5.0))
+    p.close()
+    p.line_to(vec2(9.0, 9.0))
+    p.verbs.push(.Cubic)
+    let at = Cursor {}
+    let c = Contour.new()
+    assert p.next_contour(mut at, mut c) && c.closed && c.segs.len() == 3
+    assert p.next_contour(mut at, mut c) && !c.closed && c.segs.len() == 1 && c.segs[0].c.p0 == vec2(1.0, 1.0)
+    assert !p.next_contour(mut at, mut c)
+}

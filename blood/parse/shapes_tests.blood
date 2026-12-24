@@ -1,0 +1,135 @@
+namespace parse
+
+priv fn with_shapes(shapes: str) -> model.Comp fails { Error } { with_layer("\"ty\":4,\"shapes\":[$shapes]")? }
+
+priv fn first_shape(c: model.Comp) -> model.ShapeKind {
+    if c.layers[0].kind is .Shape(items) { c.shapes[items.at].kind } else { .Merge { mode: .Merge } }
+}
+
+priv const SQUARE: str = "{\"c\":true,\"v\":[[0,0],[10,0],[10,10]],\"i\":[[0,0],[-1,0],[0,-2]],\"o\":[[1,0],[0,2],[0,0]]}"
+
+test "groups nest, whatever order their keys come in" {
+    let c = with_shapes(
+        "{\"it\":[{\"ty\":\"tr\",\"r\":{\"k\":45}},{\"it\":[{\"ty\":\"rd\",\"r\":{\"k\":1}},{\"r\":{\"k\":2},\"ty\":\"rd\"}],\"ty\":\"gr\"},{\"ty\":\"rd\",\"r\":{\"k\":3}}],\"nm\":\"outer\",\"ty\":\"gr\"},{\"ty\":\"rd\",\"r\":{\"k\":4}}"
+    )?
+    let .Shape(top) = c.layers[0].kind else { assert false; return }
+    assert top.len == 2 && c.names[c.shapes[top.at].name] == "outer"
+    let .Group { items, transform } = c.shapes[top.at].kind else { assert false; return }
+    assert items.len == 2 && value_of(c, c.transforms[transform].rot) == [45.0]
+    let .Group { items: inner, transform: none } = c.shapes[items.at].kind else { assert false; return }
+    assert inner.len == 2 && none == 0
+    let .Round(radius) = c.shapes[inner.at + 1].kind else { assert false; return }
+    assert value_of(c, radius) == [2.0]
+}
+
+test "path tangents become absolute" {
+    let c = with_shapes("{\"ty\":\"sh\",\"d\":3,\"ks\":{\"k\":$SQUARE}}")?
+    let .Path { bezier, reversed } = first_shape(c) else { assert false; return }
+    let b = c.beziers[bezier.at]
+    assert reversed && b.closed && b.len == 3 && bezier.dims == 1
+    assert nums_at(c, b.at + 6, 6) == [10.0, 0.0, 9.0, 0.0, 10.0, 2.0]
+}
+
+test "paths animate with values in or out of arrays" {
+    let c = with_shapes(
+        "{\"ty\":\"sh\",\"ks\":{\"k\":[{\"t\":0,\"s\":[$SQUARE],\"e\":[{\"v\":[[5,5]],\"i\":[],\"o\":[]}]},{\"t\":8,\"s\":{\"v\":[[7,7]]}},{\"t\":9}]}}"
+    )?
+    let .Path { bezier, .. } = first_shape(c) else { assert false; return }
+    assert bezier.keys.len == 3
+    let last = c.beziers[c.keys[bezier.keys.at + 2].from]
+    assert last.len == 1 && nums_at(c, last.at, 6) == [7.0, 7.0, 7.0, 7.0, 7.0, 7.0]
+}
+
+test "an unchanging path track is static" {
+    let c = with_shapes("{\"ty\":\"sh\",\"ks\":{\"a\":1,\"k\":[{\"t\":0,\"s\":[$SQUARE]},{\"t\":8,\"s\":[$SQUARE]}]}}")?
+    let .Path { bezier, .. } = first_shape(c) else { assert false; return }
+    assert bezier.is_static() && c.beziers.len() == 1 && c.beziers[bezier.at].len == 3
+}
+
+test "before 4.4.18 the closed flag is on the shape" {
+    let shape = "\"ty\":4,\"shapes\":[{\"ty\":\"sh\",\"closed\":true,\"ks\":{\"k\":{\"v\":[[0,0]],\"i\":[[0,0]],\"o\":[[0,0]]}}}]"
+    assert with_file("4.4.17", shape)?.beziers[0].closed
+    assert !with_file("4.4.18", shape)?.beziers[0].closed
+}
+
+test "before 4.1.9 shape colors run to 255" {
+    let fill = "\"ty\":4,\"shapes\":[{\"ty\":\"fl\",\"c\":{\"k\":[255,51,0,255]}}]"
+    let old = with_file("4.1.8", fill)?
+    let .Fill { color, opacity, rule, .. } = first_shape(old) else { assert false; return }
+    let v = value_of(old, color)
+    assert v[0] == 1.0 && (v[1] - 0.2).abs() < 1e-6 && rule == .NonZero
+    assert value_of(old, opacity) == [100.0]
+    let new = with_file("4.1.9", fill)?
+    let .Fill { color: raw, .. } = first_shape(new) else { assert false; return }
+    assert value_of(new, raw)[0] == 255.0
+}
+
+test "strokes read caps, joins, dashes and miter in both forms" {
+    let c = with_shapes(
+        "{\"ty\":\"st\",\"c\":{\"k\":[1,0,0]},\"w\":{\"k\":3},\"lc\":1,\"lj\":3,\"ml\":7,\"d\":[{\"n\":\"d\",\"v\":{\"k\":5}},{\"n\":\"g\",\"v\":{\"k\":6}},{\"n\":\"d\",\"v\":{\"k\":7}},{\"n\":\"o\",\"v\":{\"k\":8}}]},{\"ty\":\"st\",\"ml\":7,\"ml2\":{\"k\":9}}"
+    )?
+    let s = c.strokes[0]
+    assert s.cap == .Butt && s.join == .Bevel && value_of(c, s.width) == [3.0] && value_of(c, s.miter) == [7.0]
+    assert value_of(c, s.dash_offset) == [8.0]
+    // Three lengths repeat as six, so dashes and gaps always alternate.
+    assert [c.nums[c.dashes[s.dashes.at + i].at] for i in 0..s.dashes.len] == [5.0f32, 6.0, 7.0, 5.0, 6.0, 7.0]
+    let t = c.strokes[1]
+    assert t.cap == .Round && t.join == .Round && t.dashes.len == 0 && value_of(c, t.miter) == [9.0]
+}
+
+test "gradient ramps are cut to whole stops" {
+    let c = with_shapes(
+        "{\"ty\":\"gf\",\"t\":2,\"s\":{\"k\":[0,0]},\"e\":{\"k\":[9,0]},\"g\":{\"p\":2,\"k\":{\"k\":[0,1,0,0,1,0,1,0,0,1,1,0.5,7]}}},{\"ty\":\"gs\",\"g\":{\"p\":9,\"k\":{\"k\":[0,1,0,0,1,0,1,0]}}},{\"ty\":\"gf\",\"g\":{\"p\":0}}"
+    )?
+    let g = c.gradients[0]
+    assert g.radial && g.color_stops == 2 && g.ramp.dims == 12 && value_of(c, g.ramp)[11] == 0.5
+    assert c.gradients[1].color_stops == 2 && !c.gradients[1].radial
+    // The one without a ramp is left out.
+    assert c.shapes.len() == 2
+}
+
+test "modifiers read their modes and defaults" {
+    let c = with_shapes(
+        "{\"ty\":\"tm\",\"s\":{\"k\":10},\"m\":2},{\"ty\":\"tm\",\"m\":1},{\"ty\":\"mm\",\"mm\":4},{\"ty\":\"rp\",\"c\":{\"k\":3},\"m\":2,\"tr\":{\"so\":{\"k\":50},\"p\":{\"k\":[5,6]}}},{\"ty\":\"sr\",\"sy\":2,\"pt\":{\"k\":6}},{\"ty\":\"zz\",\"pt\":{\"k\":2}},{\"ty\":\"op\",\"a\":{\"k\":4},\"lj\":1},{\"ty\":\"tw\"},{\"ty\":\"pb\"},{\"ty\":\"el\",\"d\":3},{\"ty\":\"rc\"}"
+    )?
+    let k = [s.kind for s in c.shapes]
+    assert k.len() == 11
+    let .Trim { start, end, each, .. } = k[0] else { assert false; return }
+    assert value_of(c, start) == [10.0] && value_of(c, end) == [100.0] && !each
+    assert k[1] is .Trim { each: true, .. }
+    assert k[2] is .Merge(.Intersect)
+    let .Repeater { above, transform, start_opacity, end_opacity, .. } = k[3] else { assert false; return }
+    assert !above && value_of(c, start_opacity) == [50.0] && value_of(c, end_opacity) == [100.0]
+    assert value_of(c, c.transforms[transform].pos) == [5.0, 6.0]
+    let .Star { polygon, inner, .. } = k[4] else { assert false; return }
+    assert polygon && inner.is_absent()
+    assert k[5] is .Zigzag { smooth: true, .. }
+    assert k[6] is .Offset { join: .Miter, .. }
+    assert k[9] is .Ellipse { reversed: true, .. }
+}
+
+test "unknown shapes are skipped with one warning" {
+    let r = load("{\"layers\":[{\"ty\":4,\"shapes\":[{\"ty\":\"??\"},{\"ty\":\"??\"},{\"ty\":7},{\"ty\":\"rd\"}]}]}")?
+    assert r.comp.shapes.len() == 1 && r.warnings == ["unknown shape type"]
+}
+
+test "effects flatten their groups and point at layers by index" {
+    let c = with_layer(
+        "\"ind\":7,\"ef\":[{\"ty\":21,\"nm\":\"Fill\",\"mn\":\"ADBE Fill\",\"en\":0,\"ef\":[{\"ty\":10,\"v\":{\"k\":7}},{\"ty\":5,\"ef\":[{\"ty\":2,\"nm\":\"Color\",\"v\":{\"k\":[1,0,0,1]}}]},{\"ty\":10,\"v\":{\"k\":99}},{\"ty\":6,\"v\":0},{\"ty\":1}]}]"
+    )?
+    let e = c.effects[c.layers[0].effects.at]
+    assert e.ty == 21 && !e.enabled && c.names[e.match_name] == "ADBE Fill" && e.params.len == 5
+    let p = [c.params[e.params.at + i] for i in 0..5u32]
+    assert value_of(c, p[0].value) == [0.0]
+    assert c.names[p[1].name] == "Color" && value_of(c, p[1].value) == [1.0, 0.0, 0.0, 1.0]
+    assert value_of(c, p[2].value) == [-1.0]
+    assert p[4].value.is_absent()
+}
+
+test "layer styles keep every parameter under its key" {
+    let c = with_layer("\"sy\":[{\"nm\":\"Stroke\",\"ty\":0,\"c\":{\"k\":[1,0,0]},\"s\":{\"k\":4}},{\"ty\":8,\"gf\":{\"p\":2,\"k\":{\"k\":[0,1,1,1,1,0,0,0]}}}]")?
+    let l = c.layers[0]
+    assert l.styles.len == 2 && c.styles[0].params.len == 2
+    assert [c.names[p.name].clone() for p in c.params] == ["c", "s", "gf"]
+    assert c.params[2].kind == 2 && c.params[2].value.dims == 8
+}

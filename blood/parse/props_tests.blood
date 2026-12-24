@@ -1,0 +1,153 @@
+namespace parse
+
+/// A composition whose only layer has these fields.
+priv fn with_layer(fields: str) -> model.Comp fails { Error } { with_file("5.7.0", fields)? }
+
+priv fn with_file(version: str, fields: str) -> model.Comp fails { Error } {
+    let r = load("{\"v\":\"$version\",\"w\":100,\"h\":50,\"fr\":25,\"ip\":0,\"op\":50,\"layers\":[{\"ty\":3,$fields}]}")?
+    let Loaded { comp, .. } = move r
+    comp
+}
+
+priv fn with_ks(ks: str) -> model.Comp fails { Error } { with_layer("\"ks\":{$ks}")? }
+
+/// The transform of the first layer.
+priv fn first_transform(c: model.Comp) -> model.Transform { c.transforms[c.layers[0].transform] }
+
+priv fn nums_at(c: model.Comp, at: u32, n: u32) -> Vec<f32> { [c.nums[at + i] for i in 0..n] }
+priv fn value_of(c: model.Comp, p: model.Prop) -> Vec<f32> { nums_at(c, p.at, p.dims) }
+
+test "static values load with or without the a flag, an array or an object" {
+    for form in ["{\"a\":0,\"k\":40}", "{\"k\":[40]}", "{\"a\":1,\"k\":40}", "40", "[40]", "{\"k\":\"40\"}"] {
+        let c = with_ks("\"o\":$form")?
+        let p = first_transform(c).opacity
+        assert p.is_static() && value_of(c, p) == [40.0]
+    }
+}
+
+test "missing properties are absent" {
+    let t = first_transform(with_ks("\"o\":{\"k\":1}")?)
+    assert t.pos.is_absent() && t.rot.is_absent() && !t.split
+    assert with_layer("\"nm\":\"x\"")?.layers[0].transform == 0
+}
+
+test "points are padded and cut to the dimensions they need" {
+    let c = with_ks("\"s\":{\"k\":50},\"p\":{\"k\":[1,2,3,4]},\"a\":{\"k\":[7,8,0]}")?
+    let t = first_transform(c)
+    assert value_of(c, t.scale) == [50.0, 50.0]
+    assert value_of(c, t.pos) == [1.0, 2.0, 3.0]
+    assert value_of(c, t.anchor) == [7.0, 8.0]
+}
+
+test "keyframes run to the next start value" {
+    let c = with_ks("\"o\":{\"k\":[{\"t\":0,\"s\":[10]},{\"t\":5,\"s\":[20],\"h\":1},{\"t\":9,\"s\":[30]}]}")?
+    let p = first_transform(c).opacity
+    assert p.keys.len == 3
+    let k = [c.keys[p.keys.at + i] for i in 0..3u32]
+    assert k[0].t == 0.0 && c.nums[k[0].from] == 10.0 && c.nums[k[0].to] == 20.0 && !k[0].hold
+    assert k[1].hold && c.nums[k[1].from] == 20.0
+    assert k[2].hold && c.nums[k[2].from] == 30.0 && k[2].to == k[2].from
+}
+
+test "old keyframes with end values and a bare last key" {
+    let c = with_ks("\"r\":{\"k\":[{\"t\":0,\"s\":[1],\"e\":[2]},{\"t\":5,\"s\":[2],\"e\":[3]},{\"t\":9}]}")?
+    let p = first_transform(c).rot
+    let last = c.keys[p.keys.at + 2]
+    assert p.keys.len == 3 && c.nums[last.from] == 3.0
+    assert c.nums[c.keys[p.keys.at + 1].to] == 3.0
+}
+
+test "keys out of order are sorted and only the last of simultaneous ones lasts" {
+    let c = with_ks("\"r\":{\"k\":[{\"t\":10,\"s\":[3]},{\"t\":0,\"s\":[1]},{\"t\":10,\"s\":[4]},{\"t\":20,\"s\":[5]}]}")?
+    let p = first_transform(c).rot
+    assert [c.keys[p.keys.at + i].t for i in 0..p.keys.len] == [0.0f32, 10.0, 20.0]
+    assert c.nums[c.keys[p.keys.at].to] == 3.0
+    assert c.nums[c.keys[p.keys.at + 1].from] == 4.0
+}
+
+test "a track that never changes is static" {
+    let c = with_ks("\"r\":{\"k\":[{\"t\":0,\"s\":[7],\"i\":{\"x\":[0.8],\"y\":[1]},\"o\":{\"x\":[0.2],\"y\":[0]}},{\"t\":9,\"s\":[7]}]},\"o\":{\"k\":[{\"t\":3,\"s\":[5]}]}")?
+    let t = first_transform(c)
+    assert t.rot.is_static() && value_of(c, t.rot) == [7.0]
+    assert t.opacity.is_static() && value_of(c, t.opacity) == [5.0]
+    assert c.keys.len() == 0
+}
+
+priv fn eased_track(ease: str) -> model.Comp fails { Error } {
+    with_ks("\"s\":{\"k\":[{\"t\":0,\"s\":[1,2,3],$ease},{\"t\":9,\"s\":[4,5,6]}]}")?
+}
+
+test "easing is linear, shared or per dimension" {
+    let linear = eased_track("\"i\":{\"x\":[0.8,0.8],\"y\":[0.8,0.8]},\"o\":{\"x\":0.2,\"y\":0.2}")?
+    assert linear.keys[0].ease_dims == 0
+    let none = eased_track("\"h\":0")?
+    assert none.keys[0].ease_dims == 0
+    let number = eased_track("\"i\":{\"x\":0.7,\"y\":1},\"o\":{\"x\":0.3,\"y\":0}")?
+    assert number.keys[0].ease_dims == 1 && nums_at(number, number.keys[0].ease, 4) == [0.3, 0.0, 0.7, 1.0]
+    let same = eased_track("\"i\":{\"x\":[0.7,0.7,0.7],\"y\":[1,1,1]},\"o\":{\"x\":[0.3,0.3,0.3],\"y\":[0,0,0]}")?
+    assert same.keys[0].ease_dims == 1
+    let each = eased_track("\"i\":{\"x\":[0.7,0.6,0.5],\"y\":[1,1,1]},\"o\":{\"x\":[0.3],\"y\":[0]}")?
+    let k = each.keys[0]
+    assert k.ease_dims == 3 && nums_at(each, k.ease + 8, 4) == [0.3, 0.0, 0.5, 1.0]
+}
+
+test "easing time is clamped and value may overshoot" {
+    let c = eased_track("\"i\":{\"x\":1.5,\"y\":2},\"o\":{\"x\":-1,\"y\":-2}")?
+    assert nums_at(c, c.keys[0].ease, 4) == [0.0, -2.0, 1.0, 2.0]
+}
+
+priv fn moving(rest: str) -> model.Comp fails { Error } {
+    with_ks("\"p\":{\"k\":[{\"t\":0,\"s\":[0,0,0],$rest},{\"t\":9,\"s\":[100,0,0]}]}")?
+}
+
+test "curved motion gets a normalised arc length table" {
+    let c = moving("\"to\":[0,50,0],\"ti\":[0,50,0]")?
+    let k = c.keys[0]
+    assert k.spatial != model.NONE && nums_at(c, k.spatial, 4) == [0.0, 50.0, 0.0, 50.0]
+    let arc = nums_at(c, k.spatial + 4, model.ARC_STEPS + 1)
+    assert arc[0] == 0.0 && arc[32] == 1.0 && (arc[16] - 0.5).abs() < 0.001
+    for i in 1..arc.len() { assert arc[i] > arc[i - 1] }
+}
+
+test "straight and zero tangents are dropped" {
+    assert moving("\"to\":[0,0,0],\"ti\":[0,0,0]")?.keys[0].spatial == model.NONE
+    assert moving("\"to\":[30,0],\"ti\":[-30,0]")?.keys[0].spatial == model.NONE
+    assert moving("\"to\":null,\"ti\":null")?.keys[0].spatial == model.NONE
+    assert moving("\"h\":1,\"to\":[0,9],\"ti\":[0,9]")?.keys[0].spatial == model.NONE
+}
+
+test "a loop back to the same point still moves" {
+    let c = with_ks("\"p\":{\"k\":[{\"t\":0,\"s\":[5,5],\"to\":[9,0],\"ti\":[0,9]},{\"t\":9,\"s\":[5,5]}]}")?
+    assert first_transform(c).pos.keys.len == 2 && c.keys[0].spatial != model.NONE
+}
+
+test "positions that stay flat become two-dimensional" {
+    let c = moving("\"h\":0")?
+    assert first_transform(c).pos.dims == 2
+    let deep = with_ks("\"p\":{\"k\":[{\"t\":0,\"s\":[0,0,0]},{\"t\":9,\"s\":[1,0,4]}]},\"s\":{\"k\":[10,10,100]}")?
+    assert first_transform(deep).pos.dims == 3 && first_transform(deep).scale.dims == 2
+}
+
+test "separate dimensions load with the flag before, after or missing" {
+    for p in ["\"s\":true,\"x\":{\"k\":3},\"y\":{\"k\":4}", "\"x\":{\"k\":3},\"y\":{\"k\":4},\"s\":1", "\"x\":{\"k\":3},\"y\":{\"k\":4}"] {
+        let c = with_ks("\"p\":{$p}")?
+        let t = first_transform(c)
+        assert t.split && value_of(c, t.pos) == [3.0] && value_of(c, t.pos_y) == [4.0] && t.pos_z.is_absent()
+    }
+}
+
+test "expressions keep their source" {
+    let c = with_ks("\"r\":{\"k\":5,\"x\":\"var $$bm_rt = time;\"},\"p\":{\"s\":true,\"x\":{\"k\":1,\"x\":\"a\"},\"y\":{\"k\":2}}")?
+    let t = first_transform(c)
+    assert !t.rot.is_static() && c.exprs[t.rot.expr] == "var $$bm_rt = time;"
+    assert c.exprs[t.pos.expr] == "a" && t.pos_y.expr == model.NONE
+}
+
+test "junk in place of a value never breaks loading" {
+    for junk in ["{}", "[]", "null", "{\"k\":null}", "{\"k\":[]}", "{\"k\":{}}", "{\"k\":[{}]}", "{\"k\":[{\"t\":0}]}", "{\"k\":[[1,2],[3]]}"
+        "{\"k\":[{\"t\":1},{\"t\":0},5,null]}", "{\"k\":[{\"s\":{}},{\"e\":[]}]}", "\"text\"", "true", "{\"k\":[1e99,-1e99,NaN]}"
+    ] {
+        let c = with_ks("\"p\":$junk,\"o\":$junk,\"r\":$junk,\"s\":$junk")?
+        for x in c.nums { assert x.is_finite() }
+    }
+}

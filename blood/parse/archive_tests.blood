@@ -1,0 +1,97 @@
+namespace parse
+
+/// A zip of `files`, stored or deflated by turns.
+priv fn zip_of(files: Vec<(str, str)>) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let dir: Vec<u8> = []
+    for i in 0..files.len() {
+        let raw: [u8] = files[i].1
+        let method: u16 = if i % 2 == 0 { 8 } else { 0 }
+        let body = if method == 8 { std.compress.deflate.deflate(raw) } else { raw.to_vec() }
+        let at = out.len()
+        out.push_u32_le(0x0403_4B50)
+        for _ in 0..22u64 { out.push(0) }
+        out.push_u16_le(files[i].0.len().to_u16())
+        out.push_u16_le(0)
+        out.push_str(files[i].0)
+        out.push_bytes(body)
+
+        dir.push_u32_le(0x0201_4B50)
+        for _ in 0..6u64 { dir.push(0) }
+        dir.push_u16_le(method)
+        for _ in 0..8u64 { dir.push(0) }
+        dir.push_u32_le(body.len().to_u32())
+        dir.push_u32_le(raw.len().to_u32())
+        dir.push_u16_le(files[i].0.len().to_u16())
+        for _ in 0..12u64 { dir.push(0) }
+        dir.push_u32_le(at.to_u32())
+        dir.push_str(files[i].0)
+    }
+    let start = out.len()
+    out.push_bytes(dir)
+    out.push_u32_le(0x0605_4B50)
+    for _ in 0..6u64 { out.push(0) }
+    out.push_u16_le(files.len().to_u16())
+    out.push_u32_le(dir.len().to_u32())
+    out.push_u32_le(start.to_u32())
+    out.push_u16_le(3)
+    out.push_str("end")
+    out
+}
+
+priv fn sized(w: u64) -> str {
+    "{\"w\":$w,\"layers\":[{\"ty\":2,\"refId\":\"i\"}],\"assets\":[{\"id\":\"i\",\"w\":1,\"h\":1,\"u\":\"/images/\",\"p\":\"a.png\"},{\"id\":\"j\",\"w\":1,\"p\":\"gone.png\"}],\"fonts\":{\"list\":[{\"fName\":\"R\",\"fFamily\":\"Roboto\"}]}}"
+}
+
+test "version 1: manifest order, active animation and images" {
+    let data = zip_of([
+        ("animations/two.json", sized(2)), ("animations/one.json", sized(1))
+        ("manifest.json", "{\"version\":\"1.0\",\"activeAnimationId\":\"two\",\"animations\":[{\"id\":\"one\"},{\"id\":\"missing\"},{\"id\":\"two\"}]}")
+        ("images/a.png", "PNG!"), ("images/unused.png", "no")
+    ])
+    let r = load(data)?
+    assert r.animations == ["one", "two"] && r.active == 1 && r.comp.width == 2.0
+    assert r.assets.len() == 1 && r.assets[0].kind == .Image && r.assets[0].index == 0 && r.assets[0].data == b"PNG!"
+    let other = load_animation(data, "one")?
+    assert other.active == 0 && other.comp.width == 1.0
+}
+
+test "version 2: short folders, initial animation and fonts" {
+    let r = load(zip_of([
+        ("manifest.json", "{\"version\":\"2\",\"initial\":{\"animation\":\"b\"},\"animations\":[{\"id\":\"a\"},{\"id\":\"b\"}]}")
+        ("a/a.json", sized(1)), ("a/b.json", sized(2)), ("i/a.png", "PNG!"), ("f/Roboto.ttf", "TTF!")
+    ]))?
+    assert r.active == 1 && r.comp.width == 2.0 && r.assets.len() == 2
+    assert r.assets[1].kind == .Font && r.assets[1].path == "f/Roboto.ttf"
+}
+
+test "a plain zip works without a manifest" {
+    let r = load(zip_of([("__MACOSX/._x.json", "junk"), ("x.aep", "junk"), ("deep/x.json", sized(3)), ("broken/", "")]))?
+    assert r.animations == ["x"] && r.comp.width == 3.0
+    assert (try load(zip_of([("readme.txt", "hi")]))) is .Err(.NotLottie)
+    assert (try load(zip_of([]))) is .Err(.NotLottie)
+}
+
+test "gzipped JSON loads, with and without a name in the header" {
+    let raw = sized(9)
+    let head: Vec<u8> = b"\x1f\x8b\x08\x08\0\0\0\0\0\x03x.json\0"
+    for named in [true, false] {
+        let data = if named { head.clone() } else { b"\x1f\x8b\x08\0\0\0\0\0\0\x03".to_vec() }
+        data.push_bytes(std.compress.deflate.deflate(raw))
+        data.push_u32_le(0)
+        data.push_u32_le(raw.len().to_u32())
+        assert load(data)?.comp.width == 9.0
+    }
+}
+
+test "damaged archives fail or lose files, but never trap" {
+    let data = zip_of([("a/a.json", sized(1)), ("i/a.png", "PNG!"), ("manifest.json", "{\"animations\":[{\"id\":\"a\"}]}")])
+    for n in 0..data.len() { let _ = try load(data.view_of()[0..n]) }
+    for i in 0..data.len() * 8 {
+        let was = data[i / 8]
+        data[i / 8] = was ^ (1u8 << (i % 8).to_u8())
+        let _ = try load(data)
+        data[i / 8] = was
+    }
+    assert load(data)?.comp.width == 1.0
+}

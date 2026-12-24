@@ -1,0 +1,107 @@
+namespace eval
+
+// Outlines that cost more to compute than to compare: strokes, dashes and boolean merges. Entries
+// are found by a hash of everything that went in, so nothing is ever stale and one memo serves
+// every composition. Two generations bound it: a full young one replaces the old one, and what is
+// still in use moves back to the young one as it is found.
+
+/// Points per generation, half a megabyte.
+priv const MAX_POINTS: u64 = 65536
+/// Slots per generation; a power of two.
+priv const SLOTS: u64 = 1024
+/// Fuller tables probe too long.
+priv const MAX_ENTRIES: u64 = 768
+
+/// `key == 0` is an empty slot.
+@derive(Copy)
+priv struct Entry { key: u64, path: dlist.PathRef }
+
+priv struct Generation { paths: geom.Path, slots: Vec<Entry>, count: u64 }
+
+priv struct Memo {
+    young: Generation
+    old: Generation
+    /// Keys met lately. An outline is stored the second time it is wanted, so animated ones, which
+    /// never come back, cost nothing.
+    met: Vec<u64>
+}
+
+priv const EMPTY: Entry = Entry { key: 0, path: dlist.PathRef { verbs: NO_FX, pts: NO_FX } }
+
+priv fn new_generation() -> Generation { Generation { paths: geom.Path.new(), slots: Vec.filled(SLOTS, EMPTY), count: 0 } }
+priv fn new_memo() -> Memo { Memo { young: new_generation(), old: new_generation(), met: Vec.filled(SLOTS, 0) } }
+
+/// The slot holding `key`, or the empty one where it belongs.
+priv fn slot_of(g: Generation, key: u64) -> u64 {
+    let i = key & (SLOTS - 1)
+    while g.slots[i].key != 0 && g.slots[i].key != key { i = (i + 1) & (SLOTS - 1) }
+    i
+}
+
+/// Replaces `out` with the outline stored for `key`.
+priv fn recall(mut m: Memo, key: u64, mut out: geom.Path) -> bool {
+    let e = m.young.slots[slot_of(m.young, key)]
+    if e.key == key {
+        out.clear()
+        append_run(mut out, m.young.paths, e.path, geom.IDENTITY)
+        return true
+    }
+    let e = m.old.slots[slot_of(m.old, key)]
+    if e.key != key { return false }
+    out.clear()
+    append_run(mut out, m.old.paths, e.path, geom.IDENTITY)
+    store(mut m, key, out)
+    true
+}
+
+/// Offers a freshly computed outline.
+priv fn learn(mut m: Memo, key: u64, p: geom.Path) {
+    let i = key & (SLOTS - 1)
+    if m.met[i] == key { store(mut m, key, p) } else { m.met[i] = key }
+}
+
+priv fn store(mut m: Memo, key: u64, p: geom.Path) {
+    // One giant outline must not push out everything else.
+    if p.pts.len() > MAX_POINTS / 4 { return }
+    if m.young.count >= MAX_ENTRIES || m.young.paths.pts.len() + p.pts.len() > MAX_POINTS {
+        std.mem.swap(mut m.young, mut m.old)
+        m.young.paths.clear()
+        m.young.count = 0
+        for i in 0..SLOTS { m.young.slots[i] = EMPTY }
+    }
+    let verbs = dlist.Span { at: m.young.paths.verbs.len().to_u32(), len: p.verbs.len().to_u32() }
+    let pts = dlist.Span { at: m.young.paths.pts.len().to_u32(), len: p.pts.len().to_u32() }
+    m.young.paths.append(p, geom.IDENTITY)
+    let i = slot_of(m.young, key)
+    m.young.slots[i] = Entry { key, path: dlist.PathRef { verbs, pts } }
+    m.young.count += 1
+}
+
+/// Folds one word into a running hash.
+@inline @overflow(wrap)
+priv fn mix(h: u64, x: u64) -> u64 {
+    let v = (h ^ x) * 0x9E37_79B9_7F4A_7C15
+    v ^ (v >> 32)
+}
+
+@inline
+priv fn mix_pair(h: u64, x: f32, y: f32) -> u64 { mix(h, x.to_bits().to_u64() | (y.to_bits().to_u64() << 32)) }
+
+priv fn mix_path(seed: u64, p: geom.Path) -> u64 {
+    let h = mix(seed, p.verbs.len())
+    // Two bits per verb, 32 to a word.
+    let word: u64 = 0
+    let n: u64 = 0
+    for v in p.verbs {
+        word = (word << 2) | (match v { .Move => 0u64, .Line => 1, .Cubic => 2, .Close => 3 })
+        n += 1
+        if n % 32 == 0 { h = mix(h, word) }
+    }
+    h = mix(h, word)
+    for q in p.pts { h = mix_pair(h, q.x, q.y) }
+    h
+}
+
+/// Hashes are never 0, which marks an empty slot.
+@inline
+priv fn sealed(h: u64) -> u64 { if h == 0 { 1 } else { h } }

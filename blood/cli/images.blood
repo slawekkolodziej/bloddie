@@ -1,0 +1,33 @@
+namespace cli
+
+/// Decodes the images an animation refers to, the way a page would. Paths are relative to the
+/// animation's file. Ones that are missing or unreadable stay undrawn, with a note.
+pub fn load_images(mut anim: engine.Anim, path: str) needs { std.sys.Fs, std.sys.Stdio } {
+    for i in 0..anim.comp.images.len() {
+        let src = anim.comp.names[anim.comp.images[i].src].clone()
+        try {
+            let p = decode_image(encoded(anim, i.to_u32(), src, path)?, src)?
+            if !anim.set_image(i.to_u32(), p.w, p.h, p.px) { fail Failure { message: "${short(src)}: too big" } }
+        } catch { Failure { message } => std.sys.Stdio.eprintln("image $i: $message") }
+    }
+}
+
+priv fn encoded(anim: engine.Anim, index: u32, src: str, path: str) -> Vec<u8> needs { std.sys.Fs } fails { Failure } {
+    for file in anim.assets { if file.kind == .Image && file.index == index { return file.data.clone() } }
+    if src.starts_with("data:") {
+        let comma = src.find(",") catch { _ => fail Failure { message: "bad data URI" } }
+        return std.enc.base64_decode_vec(src[comma + 1..], .Standard) catch { _ => fail Failure { message: "bad base64" } }
+    }
+    let dir = try { std.path.parent(path)? } catch { _ => "" }
+    read_file(std.path.join(dir, src))?
+}
+
+/// A data URI can be megabytes long.
+priv fn short(src: str) -> str { src[..src.floor_char_boundary(std.num.min(src.len(), 60))].clone() }
+
+priv fn decode_image(bytes: [u8], name: str) -> Picture fails { Failure } {
+    let image.Image { w, h, pixels } = image.decode(bytes, image.Caps.default()) catch {
+        e => fail Failure { message: "${short(name)}: not a readable image ($e)" }
+    }
+    Picture { w, h, px: move pixels }
+}

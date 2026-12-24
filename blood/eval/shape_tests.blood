@@ -1,0 +1,230 @@
+namespace eval
+
+priv fn mk_square(mut c: model.Comp, size: f32) -> model.ShapeKind {
+    .Rect { center: mk_vec(mut c, 0.0, 0.0), size: mk_vec(mut c, size, size), round: mk_num(mut c, 0.0), reversed: false }
+}
+
+priv fn mk_line(mut c: model.Comp, x0: f32, y0: f32, x1: f32, y1: f32) -> model.ShapeKind {
+    .Path { bezier: mk_path(mk_poly(mut c, [x0, y0, x1, y1], false)), reversed: false }
+}
+
+priv fn mk_fill(mut c: model.Comp, r: f32, g: f32, b: f32) -> model.ShapeKind {
+    .Fill { color: mk_prop(mut c, [r, g, b]), opacity: model.Prop.absent(), rule: .NonZero, blend: 0 }
+}
+
+priv fn mk_stroke(mut c: model.Comp, width: f32) -> model.ShapeKind {
+    c.strokes.push(model.Stroke {
+        width: mk_num(mut c, width), cap: .Butt, join: .Miter, miter: mk_num(mut c, 4.0)
+        dashes: NO_SPAN, dash_offset: model.Prop.absent()
+    })
+    let stroke = c.strokes.len().to_u32() - 1
+    .Stroke { color: mk_prop(mut c, [0.0, 0.0, 0.0]), opacity: model.Prop.absent(), stroke, blend: 0 }
+}
+
+priv fn mk_items(mut c: model.Comp, kinds: [model.ShapeKind]) -> model.Span {
+    let at = c.shapes.len().to_u32()
+    for kind in kinds { c.shapes.push(model.Shape { kind, name: 0, hidden: false }) }
+    model.Span { at, len: kinds.len().to_u32() }
+}
+
+priv fn mk_group(mut c: model.Comp, kinds: [model.ShapeKind], tr: model.Transform) -> model.ShapeKind {
+    let items = mk_items(mut c, kinds)
+    .Group { items, transform: mk_tr(mut c, tr) }
+}
+
+/// The frame of a lone shape layer centred on the canvas.
+priv fn mk_shapes(mut c: model.Comp, kinds: [model.ShapeKind]) -> dlist.List {
+    let items = mk_items(mut c, kinds)
+    let pos = mk_vec(mut c, 50.0, 50.0)
+    let transform = mk_tr(mut c, model.Transform { pos, ..mk_transform() })
+    let _ = mk_list(mut c, [model.Layer { transform, ..mk_layer(mut c, .Shape { items }) }])
+    mk_frame(c, 0.0)
+}
+
+priv fn verbs_at(l: dlist.List, i: u64) -> u32 {
+    match l.ops[i] {
+        .Fill { path, .. } | .PushClip { path, .. } => path.verbs.len
+        _ => 0
+    }
+}
+
+test "a paint covers every path above it, nested or not, but none below" {
+    let c = mk_comp()
+    let red = mk_fill(mut c, 1.0, 0.0, 0.0)
+    let inner = mk_group(mut c, [mk_square(mut c, 10.0)], mk_transform())
+    let l = mk_shapes(mut c, [inner, mk_square(mut c, 20.0), red, mk_square(mut c, 90.0)])
+    assert shape_of(l) == "F"
+    assert verbs_at(l, 0) == 10
+    assert bounds_at(l, 0) == mk_rect(40.0, 40.0, 60.0, 60.0)
+}
+
+test "paints higher in the list draw on top" {
+    let c = mk_comp()
+    let red = mk_fill(mut c, 1.0, 0.0, 0.0)
+    let blue = mk_fill(mut c, 0.0, 0.0, 1.0)
+    let l = mk_shapes(mut c, [mk_square(mut c, 10.0), red, blue])
+    assert color_of(l, 0).b == 1.0 && color_of(l, 1).r == 1.0
+}
+
+test "hidden shapes neither draw nor lend their path" {
+    let c = mk_comp()
+    let items = mk_items(mut c, [mk_square(mut c, 10.0), mk_fill(mut c, 1.0, 0.0, 0.0)])
+    c.shapes[0].hidden = true
+    let _ = mk_list(mut c, [mk_layer(mut c, .Shape { items })])
+    assert mk_frame(c, 0.0).ops.len() == 0
+}
+
+test "a stroke scales with the groups around it, not with those around its path" {
+    let c = mk_comp()
+    let scale = mk_vec(mut c, 300.0, 300.0)
+    let big = model.Transform { scale, ..mk_transform() }
+    let l = mk_shapes(mut c, [mk_group(mut c, [mk_line(mut c, -5.0, 0.0, 5.0, 0.0), mk_stroke(mut c, 2.0)], big)])
+    assert bounds_at(l, 0) == mk_rect(35.0, 47.0, 65.0, 53.0)
+
+    let c = mk_comp()
+    let scale = mk_vec(mut c, 300.0, 300.0)
+    let big = model.Transform { scale, ..mk_transform() }
+    let l = mk_shapes(mut c, [mk_group(mut c, [mk_line(mut c, -5.0, 0.0, 5.0, 0.0)], big), mk_stroke(mut c, 2.0)])
+    assert bounds_at(l, 0) == mk_rect(35.0, 49.0, 65.0, 51.0)
+}
+
+test "group opacity multiplies into paints; an invisible group still lends its paths" {
+    let c = mk_comp()
+    let opacity = mk_num(mut c, 50.0)
+    let half = model.Transform { opacity, ..mk_transform() }
+    let inner = mk_group(mut c, [mk_square(mut c, 10.0), mk_fill(mut c, 1.0, 0.0, 0.0)], half)
+    let l = mk_shapes(mut c, [mk_group(mut c, [inner], half)])
+    assert color_of(l, 0).a == 0.25
+
+    let c = mk_comp()
+    let opacity = mk_num(mut c, 0.0)
+    let none = model.Transform { opacity, ..mk_transform() }
+    let inner = mk_group(mut c, [mk_square(mut c, 10.0), mk_fill(mut c, 1.0, 0.0, 0.0)], none)
+    let l = mk_shapes(mut c, [inner, mk_fill(mut c, 0.0, 0.0, 1.0)])
+    assert shape_of(l) == "F" && color_of(l, 0).b == 1.0
+}
+
+test "a layer of overlapping paints fades as one picture" {
+    let c = mk_comp()
+    let items = mk_items(mut c, [mk_square(mut c, 40.0), mk_stroke(mut c, 4.0), mk_fill(mut c, 1.0, 0.0, 0.0)])
+    let _ = mk_list(mut c, [mk_faded(mut c, mk_layer(mut c, .Shape { items }), 50.0)])
+    assert shape_of(mk_frame(c, 0.0)) == "[FF]"
+}
+
+priv fn mk_trim(mut c: model.Comp, from: f32, to: f32, each: bool) -> model.ShapeKind {
+    .Trim { start: mk_num(mut c, from), end: mk_num(mut c, to), offset: model.Prop.absent(), each }
+}
+
+test "a trim applies to paths above it even for paints above it, and spares paths below" {
+    let c = mk_comp()
+    let l = mk_shapes(mut c, [
+        mk_line(mut c, 0.0, 0.0, 40.0, 0.0), mk_stroke(mut c, 2.0), mk_trim(mut c, 0.0, 50.0, true)
+        mk_line(mut c, 0.0, 20.0, 40.0, 20.0), mk_stroke(mut c, 2.0)
+    ])
+    assert shape_of(l) == "FF"
+    assert bounds_at(l, 1) == mk_rect(50.0, 49.0, 70.0, 51.0)
+    assert bounds_at(l, 0) == mk_rect(50.0, 49.0, 90.0, 71.0)
+}
+
+test "trimming paths as one eats the topmost first and measures them as they appear" {
+    let c = mk_comp()
+    let scale = mk_vec(mut c, 200.0, 200.0)
+    let twice = mk_group(mut c, [mk_line(mut c, 0.0, 0.0, 10.0, 0.0)], model.Transform { scale, ..mk_transform() })
+    // 20 units above, 20 below: a quarter off the end leaves half of the lower line.
+    let l = mk_shapes(mut c, [twice, mk_line(mut c, 0.0, 30.0, 20.0, 30.0), mk_trim(mut c, 0.0, 75.0, false), mk_stroke(mut c, 2.0)])
+    assert bounds_at(l, 0) == mk_rect(50.0, 49.0, 70.0, 81.0)
+    let c = mk_comp()
+    let l = mk_shapes(mut c, [mk_line(mut c, 0.0, 0.0, 20.0, 0.0), mk_line(mut c, 0.0, 30.0, 20.0, 30.0), mk_trim(mut c, 0.0, 25.0, false), mk_stroke(mut c, 2.0)])
+    assert bounds_at(l, 0) == mk_rect(50.0, 49.0, 60.0, 51.0)
+}
+
+test "an empty trim leaves nothing to paint" {
+    let c = mk_comp()
+    let l = mk_shapes(mut c, [mk_line(mut c, 0.0, 0.0, 40.0, 0.0), mk_trim(mut c, 30.0, 30.0, true), mk_stroke(mut c, 2.0)])
+    assert l.ops.len() == 0
+}
+
+test "corner radius keeps its size when the path's group is scaled" {
+    let c = mk_comp()
+    let scale = mk_vec(mut c, 200.0, 200.0)
+    let twice = mk_group(mut c, [mk_square(mut c, 20.0)], model.Transform { scale, ..mk_transform() })
+    let l = mk_shapes(mut c, [twice, .Round { radius: mk_num(mut c, 5.0) }, mk_fill(mut c, 1.0, 0.0, 0.0)])
+    let c = mk_comp()
+    let same = mk_shapes(mut c, [mk_square(mut c, 40.0), .Round { radius: mk_num(mut c, 5.0) }, mk_fill(mut c, 1.0, 0.0, 0.0)])
+    assert l.path.pts.len() == same.path.pts.len() && l.path.pts.len() > 8
+    for i in 0..l.path.pts.len() { assert near_pt(l.path.pts[i], same.path.pts[i].x, same.path.pts[i].y, 0.001) }
+}
+
+test "merging drops the paints above and fills once" {
+    let c = mk_comp()
+    let red = mk_fill(mut c, 1.0, 0.0, 0.0)
+    let blue = mk_fill(mut c, 0.0, 0.0, 1.0)
+    let pos = mk_vec(mut c, 5.0, 0.0)
+    let moved = mk_group(mut c, [mk_square(mut c, 10.0), red], model.Transform { pos, ..mk_transform() })
+    let l = mk_shapes(mut c, [moved, mk_square(mut c, 10.0), red, .Merge { mode: .Intersect }, blue])
+    assert shape_of(l) == "F" && color_of(l, 0).b == 1.0
+    assert bounds_at(l, 0) == mk_rect(50.0, 45.0, 55.0, 55.0)
+}
+
+priv fn mk_repeater(mut c: model.Comp, copies: f32, above: bool) -> model.ShapeKind {
+    let pos = mk_vec(mut c, 10.0, 0.0)
+    .Repeater {
+        copies: mk_num(mut c, copies), offset: mk_num(mut c, 0.0), above
+        transform: mk_tr(mut c, model.Transform { pos, ..mk_transform() })
+        start_opacity: mk_num(mut c, 100.0), end_opacity: mk_num(mut c, 40.0)
+    }
+}
+
+test "a repeater copies paths and paints, fading and stacking them" {
+    let c = mk_comp()
+    let l = mk_shapes(mut c, [mk_square(mut c, 4.0), mk_fill(mut c, 1.0, 0.0, 0.0), mk_repeater(mut c, 3.0, true)])
+    assert shape_of(l) == "FFF"
+    // Drawn from the back: the furthest copy first.
+    assert bounds_at(l, 0) == mk_rect(68.0, 48.0, 72.0, 52.0) && near(color_of(l, 0).a, 0.6, 0.0001)
+    assert bounds_at(l, 2) == mk_rect(48.0, 48.0, 52.0, 52.0) && color_of(l, 2).a == 1.0
+    let c = mk_comp()
+    let l = mk_shapes(mut c, [mk_square(mut c, 4.0), mk_fill(mut c, 1.0, 0.0, 0.0), mk_repeater(mut c, 3.0, false)])
+    assert bounds_at(l, 2) == mk_rect(68.0, 48.0, 72.0, 52.0)
+}
+
+test "paints below a repeater cover all copies" {
+    let c = mk_comp()
+    let l = mk_shapes(mut c, [mk_square(mut c, 4.0), mk_repeater(mut c, 3.0, true), mk_fill(mut c, 1.0, 0.0, 0.0)])
+    assert shape_of(l) == "F" && verbs_at(l, 0) == 15
+    let c = mk_comp()
+    let l = mk_shapes(mut c, [mk_square(mut c, 4.0), mk_fill(mut c, 1.0, 0.0, 0.0), mk_repeater(mut c, 0.0, true)])
+    assert l.ops.len() == 0
+}
+
+test "repeated steps compound scale and mirror negative ones" {
+    assert near(power(0.5, 2.0), 0.25, 0.00001) && near(power(4.0, 0.5), 2.0, 0.00001)
+    assert power(-1.0, 1.0) == -1.0 && power(-1.0, 2.0) == 1.0 && power(-1.0, -1.0) == -1.0
+    assert power(0.0, 0.0) == 1.0 && power(0.0, 3.0) == 0.0
+}
+
+test "repeaters within repeaters stop at the frame's budget" {
+    let c = mk_comp()
+    let l = mk_shapes(mut c, [
+        mk_square(mut c, 4.0), mk_fill(mut c, 1.0, 0.0, 0.0)
+        mk_repeater(mut c, 1000.0, true), mk_repeater(mut c, 1000.0, true), mk_repeater(mut c, 1000.0, true)
+    ])
+    assert l.ops.len() == 0
+}
+
+test "dashes cut the line" {
+    let c = mk_comp()
+    let stroke = mk_stroke(mut c, 2.0)
+    c.dashes.push(mk_num(mut c, 10.0))
+    c.strokes[0].dashes = model.Span { at: 0, len: 1 }
+    let l = mk_shapes(mut c, [mk_line(mut c, 0.0, 0.0, 30.0, 0.0), stroke])
+    let moves: u64 = 0
+    for v in l.path.verbs { if v == .Move { moves += 1 } }
+    assert shape_of(l) == "F" && moves == 2
+}
+
+test "groups nested beyond reason are cut off, not followed" {
+    let c = mk_comp()
+    let g = mk_group(mut c, [mk_square(mut c, 4.0), mk_fill(mut c, 1.0, 0.0, 0.0)], mk_transform())
+    for _ in 0u32..200 { g = mk_group(mut c, [g], mk_transform()) }
+    assert mk_shapes(mut c, [g]).ops.len() == 0
+}

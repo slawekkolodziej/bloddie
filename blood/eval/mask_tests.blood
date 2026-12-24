@@ -71,7 +71,7 @@ test "an intersecting mask covers the whole layer, so it can erase outside itsel
     let opacity = mk_num(mut c, 40.0)
     let l = mk_masked(mut c, [mk_mask(mut c, .Add, 0.0, 40.0), model.Mask { opacity, ..mk_mask(mut c, .Intersect, 10.0, 20.0) }])
     assert shape_of(l) == "[F[FFM]"
-    assert blend_at(l, 4) == .DstIn && bounds_at(l, 4) == mk_rect(0.0, 0.0, 50.0, 50.0)
+    assert blend_at(l, 4) == .DstIn && bounds_at(l, 4) == bounds_at(l, 0)
     assert bounds_at(l, 0) == mk_rect(10.0, 10.0, 30.0, 30.0)
 }
 

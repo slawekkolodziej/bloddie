@@ -1,0 +1,76 @@
+namespace geom
+
+priv fn offset_by(src: Path, amount: f32, join: Join) -> Path {
+    let s = Scratch.new()
+    let out = Path.new()
+    offset_path(src, amount, join, 4.0, 0.05, mut s, mut out)
+    out
+}
+
+priv fn offset_area(src: Path, amount: f32, join: Join) -> f32 { filled_area(offset_by(src, amount, join), 3000, false) }
+
+test "offset_path grows and shrinks a square" {
+    let p = square(0.0, 0.0, 20.0)
+    assert close_to(offset_area(p, 5.0, .Miter), 900.0, 0.1)
+    assert close_to(offset_area(p, 5.0, .Round), 900.0 - 100.0 + 25.0 * std.f32.PI, 0.3)
+    assert close_to(offset_area(p, 5.0, .Bevel), 850.0, 0.1)
+    assert close_to(offset_area(p, -5.0, .Miter), 100.0, 0.1)
+    assert offset_by(p, -10.5, .Miter).is_empty()
+}
+
+test "offset_path does the same whatever the direction, and keeps it" {
+    let p = Path.new()
+    p.add_rect(vec2(0.0, 0.0), vec2(20.0, 20.0), 0.0, true)
+    let out = offset_by(p, 5.0, .Miter)
+    assert out.pts.len() == 4 && same_point(out.pts[0], vec2(15.0, -15.0), 1e-4) && same_point(out.pts[1], vec2(-15.0, -15.0), 1e-4)
+}
+
+test "offset_path of a circle is a circle" {
+    assert close_to(offset_area(circle(50.0, 50.0, 20.0), 10.0, .Miter), 900.0 * std.f32.PI, 0.05 * 190.0)
+    assert close_to(offset_area(circle(50.0, 50.0, 20.0), -10.0, .Miter), 100.0 * std.f32.PI, 0.05 * 65.0)
+    assert close_to(offset_area(circle(50.0, 50.0, 20.0), -25.0, .Miter), 0.0, 0.1)
+    assert offset_by(circle(50.0, 50.0, 20.0), 10.0, .Miter).verbs.len() < 16
+}
+
+test "offset_path closes holes and gaps as it grows" {
+    let ring = circle(50.0, 50.0, 40.0)
+    ring.add_ellipse(vec2(50.0, 50.0), vec2(20.0, 20.0), true)
+    let p = offset_by(ring, 5.0, .Miter)
+    assert close_to(filled_area(p, 3000, false), std.f32.PI * (45.0 * 45.0 - 25.0), 0.05 * 320.0)
+    assert count_contours(offset_by(ring, 11.0, .Miter)) == 1
+}
+
+test "offset_path draws open paths as a band" {
+    // From the After Effects render of offset-path.json: flat ends, both sides.
+    assert close_to(offset_area(row(50.0), 8.0, .Miter), 800.0, 0.3)
+    assert close_to(offset_area(row(50.0), -8.0, .Miter), 800.0, 0.3)
+    assert close_to(offset_area(row(50.0), 8.0, .Round), 800.0 + 64.0 * std.f32.PI, 0.5)
+}
+
+test "offset_path covers what is near the shape" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for _ in 0..4u32 {
+        let src = random_path(mut rng, 2, 4)
+        src.verbs.push(.Close)
+        let amount = rng.range_f32(1.0, 15.0)
+        let one = Path.new()
+        let c = Contour.new()
+        let at = Cursor {}
+        while src.next_contour(mut at, mut c) {
+            c.closed = true
+            one.push_contour(c)
+        }
+        let flat = Path.new()
+        flat.append_flat(one, 0.01, mut c)
+        let grown = offset_by(one, amount, .Round)
+        let shrunk = offset_by(one, -amount, .Round)
+        for _ in 0..60u32 {
+            let q = random_point(mut rng)
+            let d = distance_to(flat, q)
+            if (d - amount).abs() < 0.2 || d < 0.2 { continue }
+            let inside = winding_at(one, q) != 0
+            assert (winding_at(grown, q) != 0) == (inside || d < amount)
+            assert (winding_at(shrunk, q) != 0) == (inside && d > amount)
+        }
+    }
+}
