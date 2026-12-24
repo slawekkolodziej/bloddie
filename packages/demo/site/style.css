@@ -1,0 +1,161 @@
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#f6f5f2, #141416);
+  --tile: light-dark(#fff, #1f1f23);
+  --text: light-dark(#1b1a18, #ecebe8);
+  --quiet: light-dark(#6b6862, #9b9992);
+  --accent: light-dark(#c2283a, #ff6b78);
+  font: 16px/1.5 system-ui, sans-serif;
+  background: var(--page);
+  color: var(--text);
+  accent-color: var(--accent);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+main {
+  max-width: 1200px;
+  margin: auto;
+  padding: clamp(1rem, 4vw, 3rem);
+  padding-bottom: 8rem;
+}
+
+.hero {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: clamp(1.5rem, 5vw, 4rem);
+  align-items: center;
+  margin-bottom: clamp(2rem, 6vw, 5rem);
+}
+
+.pitch {
+  min-width: 0;
+}
+
+h1 {
+  font-size: clamp(2.75rem, 8vw, 5rem);
+  line-height: 1;
+  letter-spacing: -0.04em;
+  margin-bottom: 1.25rem;
+}
+
+.pitch p {
+  max-width: 44ch;
+  font-size: 1.125rem;
+  color: var(--quiet);
+  margin-bottom: 1.5rem;
+}
+
+pre {
+  overflow-x: auto;
+  padding: 0.75rem 1rem;
+  border-radius: 10px;
+  background: var(--tile);
+  font: 0.8125rem/1.6 ui-monospace, monospace;
+}
+
+.stage,
+.tile {
+  background: var(--tile);
+  border-radius: 16px;
+}
+
+.stage {
+  padding: 1rem;
+}
+
+#hero {
+  max-width: 440px;
+  margin: auto;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin-top: 1rem;
+  font-size: 0.875rem;
+}
+
+.controls input[type='range'] {
+  flex: 1 1 8rem;
+  min-width: 0;
+}
+
+button,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  min-width: 5rem;
+  padding: 0.4rem 0.9rem;
+  border: 0;
+  border-radius: 8px;
+  background: var(--accent);
+  color: light-dark(#fff, #141416);
+  cursor: pointer;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
+  gap: 1rem;
+}
+
+.tile {
+  padding: 1rem;
+  overflow: hidden;
+}
+
+/* Many files were drawn for a white page and would vanish on a dark one. */
+.tile bloddie-player,
+#hero {
+  aspect-ratio: 1;
+  background: light-dark(transparent, #e9e7e2);
+  border-radius: 8px;
+}
+
+.tile p {
+  margin-top: 0.75rem;
+  font-size: 0.8125rem;
+  color: var(--quiet);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stats {
+  position: fixed;
+  inset: auto 0 0;
+  background: var(--tile);
+  box-shadow: 0 -1px 0 color-mix(in srgb, var(--text) 12%, transparent);
+}
+
+.stats dl {
+  display: flex;
+  gap: 1.75rem;
+  max-width: 1200px;
+  margin: auto;
+  padding: 0.6rem clamp(1rem, 4vw, 3rem);
+  overflow-x: auto;
+}
+
+.stats div {
+  flex: none;
+}
+
+dt {
+  font-size: 0.75rem;
+  color: var(--quiet);
+}
+
+dd {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}

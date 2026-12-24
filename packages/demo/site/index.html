@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Bloddie</title>
+    <meta name="description" content="A Lottie player that stays off the main thread" />
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="main.js"></script>
+  </head>
+  <body>
+    <main>
+      <section class="hero">
+        <div class="pitch">
+          <h1>Bloddie</h1>
+          <p>
+            Lottie animations that leave the page alone. One worker, one small engine, and nothing
+            downloaded until something is about to be seen.
+          </p>
+          <pre><code>&lt;bloddie-player src="hello.json" autoplay loop&gt;&lt;/bloddie-player&gt;</code></pre>
+        </div>
+        <div class="stage">
+          <bloddie-player id="hero" width="1" height="1" autoplay loop></bloddie-player>
+          <form class="controls" aria-label="Playback">
+            <button type="button" id="toggle" aria-pressed="true">Pause</button>
+            <input type="range" id="frame" min="0" max="1" step="any" value="0" aria-label="Frame" />
+            <label>Speed <select id="speed">
+              <option>0.25</option><option>0.5</option><option selected>1</option><option>2</option><option>4</option>
+            </select></label>
+            <label><input type="checkbox" id="reverse" /> Reverse</label>
+            <label><input type="checkbox" id="bounce" /> Bounce</label>
+          </form>
+        </div>
+      </section>
+      <section id="grid" class="grid" aria-label="Animations"></section>
+    </main>
+    <footer class="stats" aria-label="Live statistics">
+      <dl>
+        <div><dt>Main thread blocked</dt><dd id="blocked">0 ms</dd></div>
+        <div><dt>Worker per refresh</dt><dd id="busy">–</dd></div>
+        <div><dt>Refreshes</dt><dd id="refresh">–</dd></div>
+        <div><dt>Playing</dt><dd id="playing">–</dd></div>
+        <div><dt>Loaded</dt><dd id="loaded">–</dd></div>
+        <div><dt>Engine memory</dt><dd id="memory">–</dd></div>
+      </dl>
+    </footer>
+  </body>
+</html>

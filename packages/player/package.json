@@ -1,0 +1,37 @@
+{
+  "name": "bloddie",
+  "version": "0.0.0",
+  "description": "A Lottie player that stays off the main thread: one worker, one small WebAssembly engine",
+  "type": "module",
+  "sideEffects": [
+    "./dist/element.js"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./element": {
+      "types": "./dist/element.d.ts",
+      "default": "./dist/element.js"
+    },
+    "./worker.js": "./dist/worker.js",
+    "./engine.wasm": "./dist/engine.wasm"
+  },
+  "files": [
+    "dist/*.js",
+    "dist/*.d.ts",
+    "dist/engine.wasm"
+  ],
+  "scripts": {
+    "build": "node build.ts",
+    "types": "tsc --noEmit",
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.61.1",
+    "@types/node": "^24.19.5",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2"
+  }
+}

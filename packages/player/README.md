@@ -1,0 +1,86 @@
+# bloddie
+
+A Lottie player that stays off the main thread. One worker and one small WebAssembly engine draw every
+animation on the page. Nothing is downloaded until an animation is about to scroll into view.
+
+```html
+<script type="module">
+  import 'bloddie/element'
+</script>
+
+<bloddie-player src="hello.json" autoplay loop width="400" height="300"></bloddie-player>
+```
+
+Size the element with CSS. `width` and `height` only reserve the aspect ratio, so nothing shifts when
+the file arrives. Every option below is an attribute in kebab-case: `frame-rate="file"`,
+`segment="10,60"`, `align="0.5 1"`. The element fires `ready`, `loop`, `complete`, `frame` and `error`
+as events with the value in `detail`, and `element.player` is the `Player` behind it.
+
+## From JavaScript
+
+```js
+import { Player } from 'bloddie'
+
+const player = new Player(canvas, { src: 'hello.lottie', autoplay: true, loop: true })
+player.on('ready', (info) => console.log(info.duration, info.markers))
+player.on('error', (error) => showPlaceholder(error))
+```
+
+| Option | Default | |
+|---|---|---|
+| `src` | | URL of a `.json` or `.lottie`, JSON as text or object, or bytes. Prefer a URL: anything else passes through the main thread. |
+| `autoplay` | `false` | |
+| `loop` | `false` | `true`, or how many times to play |
+| `speed`, `direction`, `bounce` | `1`, `1`, `false` | `direction: -1` plays backwards, `bounce` there and back |
+| `segment` | `null` | `[start, end]` in frames, or the name of a marker |
+| `fit`, `align` | `'contain'`, `[0.5, 0.5]` | like CSS `object-fit` and `object-position` |
+| `frameRate` | `'display'` | `'file'` for the authored rate, or a number as a cap |
+| `offscreen` | `'pause'` | `'continue'` lets time pass without drawing, `'render'` keeps drawing |
+| `hiddenTab` | `'pause'` | or `'continue'` |
+| `reducedMotion` | `'respect'` | shows a still instead of autoplaying; or `'ignore'` |
+| `maxPixelRatio`, `maxPixels` | `2`, `2073600` | limits of the canvas resolution, which is what drawing costs |
+| `preload` | `'300px'` | how far from the viewport loading starts |
+
+| Method | |
+|---|---|
+| `play()`, `pause()`, `stop()`, `seek(frame)` | work before the file is loaded, too |
+| `set(options)` | changes any option but `src`, `autoplay` and `preload` |
+| `setSpeed(n)`, `setSegment(s)` | shorthands |
+| `setSlot(name, value)` | overrides a slot, `{ k: [1, 0, 0] }`; `null` resets it |
+| `on(event, handler)` | returns a function that stops listening |
+| `destroy()` | frees everything; the canvas can be given to a new `Player` |
+
+`frame` costs one message per frame, but only while somebody listens. With `'continue'`, events of the
+time out of sight are delivered on return.
+
+A canvas belongs to the worker once its animation loads, so it cannot have a context of its own.
+
+## Where the files come from
+
+Vite, webpack and a plain `<script type="module">` need no configuration. If the worker or the engine is
+served from somewhere unusual, say so before the first animation loads:
+
+```js
+import { configure } from 'bloddie'
+configure({ workerUrl: '/static/worker.js', wasmUrl: '/static/engine.wasm' })
+```
+
+Content-Security-Policy: `script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'`, and `connect-src` for
+the animations. Loading the package from another origin adds `blob:` to `worker-src`. No `unsafe-eval`,
+no inline styles.
+
+## Browsers
+
+Chrome 103, Firefox 114, Safari 16.4 (17 for a bare canvas without a CSS size). Without module workers
+or WebAssembly SIMD there is an `error` event and no animation. Importing the package on a server does
+nothing.
+
+`stats()` answers what the shared worker is doing: time spent, frames drawn, memory.
+
+## Development
+
+```sh
+pnpm build   # in the repository root: engine, bundles, types, size budgets
+pnpm test    # Playwright in Chromium, Firefox and WebKit
+pnpm dev     # the demo
+```

@@ -1,0 +1,99 @@
+export type Fit = 'contain' | 'cover' | 'fill' | 'none' | 'scale-down'
+
+export interface PlayerOptions {
+  /**
+   * What to play: a URL to a `.json` or `.lottie` file, Lottie JSON as a string or an object, or the
+   * bytes of either format. A URL is the cheapest: it is downloaded and parsed off the main thread.
+   */
+  src: string | object | ArrayBuffer | ArrayBufferView
+  /** Start as soon as it is loaded and visible. Default `false`. */
+  autoplay?: boolean
+  /** `true` repeats forever; a number plays that many times. Default `false`. */
+  loop?: boolean | number
+  /** Playback speed. Default `1`. */
+  speed?: number
+  /** `-1` plays backwards. Default `1`. */
+  direction?: 1 | -1
+  /** Play every other iteration backwards. Default `false`. */
+  bounce?: boolean
+  /** Play only these frames, or the marker with this name. `null` goes back to the whole animation. */
+  segment?: readonly [start: number, end: number] | string | null
+  /** How the animation fills the canvas, like CSS `object-fit`. Default `'contain'`. */
+  fit?: Fit
+  /** Position of the animation in the canvas, `0..1` on each axis. Default `[0.5, 0.5]`. */
+  align?: readonly [x: number, y: number]
+  /**
+   * `'display'` draws on every display refresh, `'file'` at the frame rate the animation was authored
+   * in, a number caps it. Default `'display'`.
+   */
+  frameRate?: 'display' | 'file' | number
+  /**
+   * What happens while the canvas is scrolled out of view. `'pause'` stops the clock, `'continue'`
+   * keeps it running without drawing, `'render'` keeps drawing. Default `'pause'`.
+   */
+  offscreen?: 'pause' | 'continue' | 'render'
+  /** The same for a hidden browser tab, where nothing is ever drawn. Default `'pause'`. */
+  hiddenTab?: 'pause' | 'continue'
+  /**
+   * `'respect'` shows a still frame instead of autoplaying when the user asked for reduced motion.
+   * `play()` still plays, so a play button keeps working. Default `'respect'`.
+   */
+  reducedMotion?: 'respect' | 'ignore'
+  /** Upper bound for canvas pixels per CSS pixel. Default `2`. */
+  maxPixelRatio?: number
+  /** Upper bound for the pixels of the canvas; a larger canvas is scaled up by CSS. Default `2_073_600`. */
+  maxPixels?: number
+  /** How far from the viewport loading starts, as an `IntersectionObserver` margin. Default `'300px'`. */
+  preload?: string
+}
+
+/** Options that can be changed while playing. */
+export type LiveOptions = Omit<PlayerOptions, 'src' | 'preload' | 'autoplay'>
+
+export interface Marker {
+  name: string
+  /** Frames. */
+  start: number
+  duration: number
+}
+
+export interface AnimationInfo {
+  width: number
+  height: number
+  frameRate: number
+  firstFrame: number
+  lastFrame: number
+  /** Seconds at speed 1. */
+  duration: number
+  markers: Marker[]
+  /** Features in the file that are not supported and were skipped. */
+  warnings: string[]
+}
+
+export interface PlayerEvents {
+  /** Loaded and about to draw its first frame. */
+  ready: AnimationInfo
+  /** A new frame number was reached. Costs a message per frame, but only while somebody listens. */
+  frame: number
+  /** Starts another iteration; the detail is how many are finished. */
+  loop: number
+  /** Played to the end. */
+  complete: undefined
+  error: Error
+}
+
+/** Counters of the shared worker, for performance monitoring. */
+export interface Stats {
+  /** Times the worker woke up to draw. Does not move while nothing plays. */
+  wakeups: number
+  /** Animation frames drawn, over all animations. */
+  renders: number
+  /** Worker time spent evaluating, rasterizing and presenting, in milliseconds. */
+  busy: number
+  loaded: number
+  visible: number
+  playing: number
+  /** Bytes held by the engine, framebuffers included. */
+  memory: number
+  framebuffers: number
+}

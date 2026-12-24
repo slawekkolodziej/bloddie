@@ -1,0 +1,52 @@
+/** A static host as plain as they come, plus a log of what was asked for. */
+import { createReadStream, existsSync, statSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { extname, join, normalize } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const root = fileURLToPath(new URL('..', import.meta.url))
+const types: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript',
+  '.json': 'application/json',
+  '.lottie': 'application/zip',
+  '.wasm': 'application/wasm',
+  '.png': 'image/png',
+}
+
+const folders: Record<string, string> = {
+  dist: join(root, 'dist'),
+  fake: join(root, 'test/.build'),
+  corpus: join(root, '../../corpus'),
+}
+
+export function serve(port: number) {
+  return createServer((request, response) => {
+    const url = new URL(request.url!, 'http://localhost')
+    const strict = url.searchParams.has('strict')
+    // What a careful site sends. blob: and unsafe-eval are deliberately missing.
+    if (strict || request.headers.referer?.includes('strict')) {
+      response.setHeader(
+        'content-security-policy',
+        "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'",
+      )
+    }
+    response.setHeader('access-control-allow-origin', '*')
+    if (url.pathname === '/page') {
+      response.setHeader('content-type', types['.html']!)
+      return response.end('<!doctype html><meta charset="utf-8"><title>test</title><body></body>')
+    }
+    const [, folder = '', ...rest] = decodeURIComponent(url.pathname).split('/')
+    const base = folders[folder]
+    const file = base && normalize(join(base, ...rest))
+    if (!file || !file.startsWith(base) || !existsSync(file) || !statSync(file).isFile()) {
+      response.statusCode = 404
+      return response.end('not found')
+    }
+    const type = url.searchParams.get('type') ?? types[extname(file)] ?? 'application/octet-stream'
+    response.setHeader('content-type', type)
+    createReadStream(file).pipe(response)
+  }).listen(port)
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) serve(Number(process.env.PORT ?? 4317))
