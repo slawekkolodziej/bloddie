@@ -214,6 +214,44 @@ test "a damaged redraw equals a fresh one" (seed: u64) {
     }
 }
 
+test "drawing any parts of a picture again leaves it as it was" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    let r = Renderer.new()
+    for _ in 0..8 {
+        let s = Surface.new()
+        let list = gen_list(mut t, 40)
+        let px = render_with(mut r, mut s, list)
+        let want = px.clone()
+        r.parts.clear()
+        for _ in 0..4 {
+            let (x, y) = (t.pick(39).to_i32(), t.pick(39).to_i32())
+            r.parts.push(Area { x0: x, y0: y, x1: x + 1 + t.pick(39 - x.to_u64()).to_i32(), y1: y + 1 + t.pick(39 - y.to_u64()).to_i32() })
+        }
+        let _ = draw_parts(mut r, s.images, list, mut px.view_of_mut(), canvas_area(40, 40))
+        assert px == want
+    }
+}
+
+/// Four in the corners, and one next to the first.
+priv fn five_far_apart(x: f32) -> dlist.List {
+    let l = new_list(400, 400)
+    for (at, y) in [(0.0f32, 0.0f32), (370.0, 0.0), (0.0, 370.0), (370.0, 370.0), (30.0, 0.0)] {
+        add_solid(mut l, rect(at + x, y + 5.0, at + x + 9.0, y + 25.0), RED)
+    }
+    l
+}
+
+test "small things far apart are redrawn one by one" {
+    let r = Renderer.new()
+    let s = Surface.new()
+    let px = render_with(mut r, mut s, five_far_apart(1.0))
+    let next = five_far_apart(4.0)
+    let d = r.render(mut s, next, mut px.view_of_mut(), false)
+    assert d == Damage { x: 1, y: 5, w: 382, h: 390 }
+    assert r.parts.len() == 4
+    assert px == render_once(next)
+}
+
 test "damage hugs the ops that changed" {
     let r = Renderer.new()
     let s = Surface.new()

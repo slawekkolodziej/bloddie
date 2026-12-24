@@ -165,7 +165,7 @@ priv fn mark_ops(mut marks: Vec<Mark>, mut scopes: Vec<Scope>, l: dlist.List, mu
 /// Covers every pixel that changes from `a` to `b`. Ops before the first and after the last
 /// difference are taken as unchanged. What is left is compared in place, or else redrawn whole.
 @overflow(wrap)
-priv fn changed(a: Vec<Mark>, b: Vec<Mark>) -> Area {
+priv fn changed(a: Vec<Mark>, b: Vec<Mark>, mut parts: Vec<Area>) {
     let na = a.len()
     let nb = b.len()
     let least = std.num.min(na, nb)
@@ -173,11 +173,54 @@ priv fn changed(a: Vec<Mark>, b: Vec<Mark>) -> Area {
     while head < least && a[head].hash == b[head].hash { head += 1 }
     let tail: u64 = 0
     while tail < least - head && a[na - 1 - tail].hash == b[nb - 1 - tail].hash { tail += 1 }
-    let sum = NO_AREA
     for i in head..std.num.max(na, nb) - tail {
         if na == nb && a[i].hash == b[i].hash { continue }
-        if i < na - tail { sum = area_union(sum, a[i].area) }
-        if i < nb - tail { sum = area_union(sum, b[i].area) }
+        if i < na - tail { redraw(mut parts, a[i].area) }
+        if i < nb - tail { redraw(mut parts, b[i].area) }
     }
-    sum
+    // What lies in several parts is worked on for each, so they have to save a quarter.
+    let all = NO_AREA
+    let pixels: u64 = 0
+    for p in parts {
+        all = area_union(all, p)
+        pixels += area_pixels(p)
+    }
+    if parts.len() > 1 && pixels * 4 > area_pixels(all) * 3 {
+        parts.clear()
+        parts.push(all)
+    }
+}
+
+/// How many rectangles a frame is redrawn in at most.
+priv const MAX_PARTS: u64 = 4
+/// Going through the list once more costs as much as drawing so many pixels.
+priv const PART_COST: u64 = 4096
+
+/// Has `a` redrawn as well, together with parts that are near.
+@inline(never)
+@overflow(wrap)
+priv fn redraw(mut parts: Vec<Area>, a: Area) {
+    if area_is_empty(a) { return }
+    let new = a
+    loop {
+        // Pixels that joining them draws for nothing. Fewer than none if they overlap, hence the offset.
+        let none = 1u64 << 40
+        let least = if parts.len() < MAX_PARTS { none + PART_COST } else { none * 2 }
+        let near = parts.len()
+        for i in 0..parts.len() {
+            let more = none + area_pixels(area_union(parts[i], new)) - area_pixels(parts[i]) - area_pixels(new)
+            if more < least {
+                least = more
+                near = i
+            }
+        }
+        if near == parts.len() {
+            parts.push(new)
+            return
+        }
+        // Now that it is larger, it may be near others.
+        new = area_union(parts[near], new)
+        parts[near] = parts[parts.len() - 1]
+        parts.truncate(parts.len() - 1)
+    }
 }
