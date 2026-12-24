@@ -1,0 +1,122 @@
+/// Whole renders, as the engine calls them. `blood bench -k raster.bench`.
+namespace raster
+
+priv fn rect_path(x0: f32, y0: f32, x1: f32, y1: f32) -> geom.Path {
+    let p = geom.Path.new()
+    p.move_to(geom.vec2(x0, y0))
+    p.line_to(geom.vec2(x1, y0))
+    p.line_to(geom.vec2(x1, y1))
+    p.line_to(geom.vec2(x0, y1))
+    p.close()
+    p
+}
+
+/// A round blob from four cubics, like most Lottie shapes.
+priv fn blob_path(x: f32, y: f32, r: f32) -> geom.Path {
+    let k = r * 0.5523
+    let p = geom.Path.new()
+    p.move_to(geom.vec2(x + r, y))
+    p.cubic_to(geom.vec2(x + r, y + k), geom.vec2(x + k, y + r), geom.vec2(x, y + r))
+    p.cubic_to(geom.vec2(x - k, y + r), geom.vec2(x - r, y + k), geom.vec2(x - r, y))
+    p.cubic_to(geom.vec2(x - r, y - k), geom.vec2(x - k, y - r), geom.vec2(x, y - r))
+    p.cubic_to(geom.vec2(x + k, y - r), geom.vec2(x + r, y - k), geom.vec2(x + r, y))
+    p.close()
+    p
+}
+
+priv fn put(mut l: dlist.List, p: geom.Path, paint: dlist.Paint) {
+    let path = l.add_path(p, geom.IDENTITY)
+    let id = l.add_paint(paint)
+    l.ops.push(.Fill { path, rule: .NonZero, paint: id, blend: .Normal, bounds: p.bounds() })
+}
+
+priv fn tint(k: u64, a: f32) -> dlist.Color {
+    dlist.Color { r: (k * 37 % 100).to_f32() * 0.01, g: (k * 59 % 100).to_f32() * 0.01, b: 0.6, a }
+}
+
+priv fn two_stops(mut l: dlist.List) -> dlist.Span {
+    let at = l.stops.len().to_u32()
+    l.stops.push(dlist.Stop { at: 0.0, color: tint(3, 1.0) })
+    l.stops.push(dlist.Stop { at: 1.0, color: tint(8, 1.0) })
+    dlist.Span { at, len: 2 }
+}
+
+priv fn put_layer(mut l: dlist.List, side: f32, alpha: f32, fx: [dlist.Fx]) {
+    let all = geom.Rect { x0: 0.0, y0: 0.0, x1: side, y1: side }
+    l.ops.push(.Push(all))
+    put(mut l, blob_path(side * 0.5, side * 0.5, side * 0.45), .Solid(tint(5, 1.0)))
+    let at = l.fx.len().to_u32()
+    for f in fx { l.fx.push(f) }
+    l.ops.push(.Pop { alpha, blend: .Normal, fx: dlist.Span { at, len: fx.len.to_u32() }, bounds: all })
+}
+
+priv enum Scene { Opaque, Glass, Paths, Linear, Radial, Fade, Blur, FullHd, FullHdMove }
+
+/// `step` moves whatever moves.
+priv fn scene(kind: Scene, step: u64) -> dlist.List {
+    let l = dlist.List.new()
+    let hd = kind is .FullHd || kind is .FullHdMove
+    if hd { l.begin(1920, 1080) } else { l.begin(512, 512) }
+    let w = l.width.to_f32()
+    let h = l.height.to_f32()
+    let full = rect_path(0.0, 0.0, w, h)
+    match kind {
+        .Opaque => put(mut l, full, .Solid(tint(1, 1.0)))
+        .Glass => put(mut l, full, .Solid(tint(1, 0.5)))
+        .Paths => {
+            for k in 0u64..200 {
+                put(mut l, blob_path((k * 97 % 500).to_f32() + 0.3, (k * 61 % 500).to_f32() + 0.7, 9.0 + (k % 9).to_f32()), .Solid(tint(k, 1.0)))
+            }
+        }
+        .Linear => {
+            let stops = two_stops(mut l)
+            put(mut l, full, .Linear { inv: geom.Mat { a: 0.001, b: 0.0, c: 0.0009, d: 0.0, tx: 0.0, ty: 0.0 }, stops, alpha: 1.0 })
+        }
+        .Radial => {
+            let stops = two_stops(mut l)
+            put(mut l, full, .Radial { inv: geom.Mat { a: 0.004, b: 0.0, c: 0.0, d: 0.004, tx: -1.0, ty: -1.0 }, stops, alpha: 1.0, focal: 0.3 })
+        }
+        .Fade => put_layer(mut l, 512.0, 0.5, [])
+        .Blur => put_layer(mut l, 512.0, 1.0, [.Blur { sigma_x: 10.0, sigma_y: 10.0, repeat_edge: false }])
+        .FullHd | .FullHdMove => {
+            put(mut l, full, .Solid(tint(1, 1.0)))
+            let stops = two_stops(mut l)
+            put(mut l, rect_path(200.0, 100.0, 1500.0, 700.0), .Linear { inv: geom.Mat.scaling(0.0006, 1.0), stops, alpha: 1.0 })
+            for k in 0u64..24 {
+                put(mut l, blob_path((k * 397 % 1900).to_f32(), (k * 211 % 1000).to_f32(), 60.0 + (k * 5).to_f32()), .Solid(tint(k, if k % 3 == 0 { 0.6 } else { 1.0 })))
+            }
+            put_layer(mut l, 900.0, 0.8, [])
+            for k in 0u64..100 {
+                put(mut l, blob_path((k * 97 % 1900).to_f32() + 0.3, (k * 61 % 1000).to_f32() + 0.7, 12.0), .Solid(tint(k, 1.0)))
+            }
+            put(mut l, blob_path(700.0 + (step % 2).to_f32() * 6.0, 500.0, 40.0), .Solid(tint(9, 1.0)))
+        }
+    }
+    l
+}
+
+priv fn time_scene(mut b: std.perf.Bencher, kind: Scene, fresh: bool) -> u64 {
+    let lists = [scene(kind, 0), scene(kind, 1)]
+    let r = Renderer.new()
+    let s = Surface.new()
+    let px: Vec<u8> = []
+    px.resize_u8(area_pixels(canvas_area(lists[0])) * 4, 0)
+    let _ = r.render(mut s, lists[1], mut px.view_of_mut(), true)
+    let sum: u64 = 0
+    let k: u64 = 0
+    while b.step() {
+        sum += r.render(mut s, lists[k & 1], mut px.view_of_mut(), fresh).w.to_u64()
+        k += 1
+    }
+    sum
+}
+
+pub fn bench_opaque_512(mut b: std.perf.Bencher) -> u64 { time_scene(mut b, .Opaque, true) }
+pub fn bench_glass_512(mut b: std.perf.Bencher) -> u64 { time_scene(mut b, .Glass, true) }
+pub fn bench_paths_200(mut b: std.perf.Bencher) -> u64 { time_scene(mut b, .Paths, true) }
+pub fn bench_linear_512(mut b: std.perf.Bencher) -> u64 { time_scene(mut b, .Linear, true) }
+pub fn bench_radial_512(mut b: std.perf.Bencher) -> u64 { time_scene(mut b, .Radial, true) }
+pub fn bench_fade_512(mut b: std.perf.Bencher) -> u64 { time_scene(mut b, .Fade, true) }
+pub fn bench_blur_512(mut b: std.perf.Bencher) -> u64 { time_scene(mut b, .Blur, true) }
+pub fn bench_full_hd(mut b: std.perf.Bencher) -> u64 { time_scene(mut b, .FullHd, true) }
+pub fn bench_full_hd_move(mut b: std.perf.Bencher) -> u64 { time_scene(mut b, .FullHdMove, false) }
