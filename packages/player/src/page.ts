@@ -38,18 +38,17 @@ export function configure(options: Config) {
 const absolute = (url: string | URL | undefined) => url && new URL(url, document.baseURI).href
 
 function spawn(): Worker {
-  const options = { type: 'module' } as const
   // Read through a variable: bundlers would otherwise treat the sibling path as one more asset.
   const here = import.meta.url
   let url = absolute(config.workerUrl)
   if (!url && /^http/.test(here) && new URL(here).origin !== location.origin) url = here.replace(/[^/]*$/, 'worker.js')
-  // Bundlers recognise exactly this expression, so it has to stay in one piece.
-  if (!url) return new Worker(new URL('./worker.js', import.meta.url), options)
+  // Bundlers recognise exactly this expression, so it has to stay in one piece, options included.
+  if (!url) return new Worker(new URL('./worker.js', import.meta.url), { type: 'module' })
   if (new URL(url).origin !== location.origin) {
     // A worker has to be same-origin, but what it imports only needs CORS.
     url = URL.createObjectURL(new Blob([`import ${JSON.stringify(url)}`], { type: 'text/javascript' }))
   }
-  return new Worker(url, options)
+  return new Worker(url, { type: 'module' })
 }
 
 function fail(reason: string) {

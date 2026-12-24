@@ -1,24 +1,20 @@
 /** Bundles the package into dist/ and fails when a part outgrows its budget. */
 import { spawnSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
 import { build, type BuildOptions } from 'esbuild'
 
 const dist = new URL('./dist/', import.meta.url)
-process.chdir(new URL('.', import.meta.url).pathname)
+const root = fileURLToPath(new URL('.', import.meta.url))
 
-// engine.raw.wasm belongs to `pnpm build:wasm`; everything else is made here.
+// The wasm files belong to `pnpm build:wasm`; everything else is made here.
 if (existsSync(dist)) {
   for (const name of readdirSync(dist)) if (!name.endsWith('.wasm')) rmSync(new URL(name, dist), { recursive: true })
 }
 
-function run(command: string, ...args: string[]) {
-  const { status, error } = spawnSync(command, args, { stdio: 'inherit' })
-  if (error) throw error
-  if (status) process.exit(status)
-}
-
 const common: BuildOptions = {
+  absWorkingDir: root,
   bundle: true,
   format: 'esm',
   target: 'es2022',
@@ -34,15 +30,9 @@ await Promise.all([
   build({ ...common, entryPoints: { worker: 'src/worker/main.ts' } }),
 ])
 
-run('node_modules/.bin/tsc', '-p', 'tsconfig.build.json')
-
-const raw = new URL('engine.raw.wasm', dist)
-if (existsSync(raw)) {
-  // Blood's own optimizer ran already; this pass is for size, mostly duplicate and dead code.
-  const flags = ['-Oz', '--converge', '--strip-debug', '--strip-producers', '--enable-simd', '--enable-bulk-memory']
-  const more = ['--enable-sign-ext', '--enable-mutable-globals', '--enable-nontrapping-float-to-int', '--enable-multivalue']
-  run('wasm-opt', ...flags, ...more, 'dist/engine.raw.wasm', '-o', 'dist/engine.wasm')
-}
+const types = spawnSync('node_modules/.bin/tsc', ['-p', 'tsconfig.build.json'], { cwd: root, stdio: 'inherit' })
+if (types.error) throw types.error
+if (types.status) process.exit(types.status)
 
 const budgets: Record<string, number> = { 'index.js': 3, 'element.js': 1.5, 'worker.js': 6, 'engine.wasm': 110 }
 let over = false
