@@ -30,12 +30,9 @@ priv fn load_archive(src: [u8], id: str) -> Loaded fails { Error } {
 priv fn contents(src: [u8], entries: Vec<Entry>) -> Contents {
     let out = Contents { ids: [], files: [], initial: "" }
     for e in entries {
-        if path_of(src, e) == b"manifest.json" {
-            try {
-                let json = unpack(src, e, MAX_JSON)?
-                read_manifest(src, entries, json, mut out)?
-            } catch { _ => () }
-        }
+        if path_of(src, e) != b"manifest.json" { continue }
+        // An unreadable manifest leaves the list empty, and the files speak for themselves below.
+        if (try unpack(src, e, MAX_JSON)).ok() is .Some(json) { let _ = try read_manifest(src, entries, json, mut out) }
     }
     if out.files.len() > 0 { return out }
     for e in entries {
