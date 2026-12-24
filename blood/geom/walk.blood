@@ -33,7 +33,7 @@ pub fn Walk.draw(mut w: Walk, c: Contour, lens: Vec<f32>, to: f32, join: bool, m
         let done = to < end || w.seg + 1 == c.segs.len()
         let t = if to < end { seg.t_after(w.t, to - w.pos, lens[w.seg]) } else { 1.0 }
         if t > w.t {
-            let part = if w.t == 0.0 && t == 1.0 { seg } else { seg.sub(w.t, t) }
+            let part = seg.sub(w.t, t)
             if !started { out.move_to(part.c.p0) }
             started = true
             out.push_seg(part)

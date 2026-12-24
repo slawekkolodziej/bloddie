@@ -152,19 +152,11 @@ priv fn Path.push_join(mut p: Path, a: Piece, z: Piece, w: f32, b: Brush) {
     p.line_to(at.add(n1))
 }
 
-/// Drops empty segments, turns curves that are really lines into lines, and cuts curves at
-/// cusps, where the direction jumps.
+/// Drops empty segments, turns curves that are really lines into lines, and cuts curves where they
+/// turn back on themselves.
 priv fn cut_pieces(segs: Vec<Seg>, mut out: Vec<Piece>) {
     out.clear()
-    for s in segs {
-        if s.line {
-            push_line(mut out, s.c.p0, s.c.p3, false)
-        } else if s.c.is_straight() {
-            cut_straight(s.c, mut out)
-        } else {
-            cut_curve(s.c, mut out)
-        }
-    }
+    for s in segs { if s.line { push_line(mut out, s.c.p0, s.c.p3, false) } else { cut_curve(s.c, mut out) } }
 }
 
 priv fn push_line(mut out: Vec<Piece>, a: Vec2, b: Vec2, cusp: bool) {
@@ -175,61 +167,44 @@ priv fn push_line(mut out: Vec<Piece>, a: Vec2, b: Vec2, cusp: bool) {
     out.push(Piece { c: Cubic { p0: a, p1: a, p2: b, p3: b }, line: true, len, d0: u, d1: u, cusp })
 }
 
-/// Whether all control points are on one line, for practical purposes.
-priv fn Cubic.is_straight(c: Cubic) -> bool {
-    let axis = c.axis()
-    let near = axis.dot(axis) * 1e-4
-    c.p1.sub(c.p0).cross(axis).abs() <= near && c.p2.sub(c.p0).cross(axis).abs() <= near && c.p3.sub(c.p0).cross(axis).abs() <= near
-}
-
-/// The longest vector from the start to another control point.
-priv fn Cubic.axis(c: Cubic) -> Vec2 {
-    let (a, b, d) = (c.p1.sub(c.p0), c.p2.sub(c.p0), c.p3.sub(c.p0))
-    let longer = if a.dot(a) > b.dot(b) { a } else { b }
-    if d.dot(d) >= longer.dot(longer) { d } else { longer }
-}
-
-/// A straight curve may still double back on itself, up to twice.
-priv fn cut_straight(c: Cubic, mut out: Vec<Piece>) {
-    let u = c.axis().unit()
-    let (x1, x2, x3) = (c.p1.sub(c.p0).dot(u), c.p2.sub(c.p0).dot(u), c.p3.sub(c.p0).dot(u))
-    let (t0, t1) = extrema(0.0, x1, x2, x3)
-    let (lo, hi) = (t0.min(t1), t0.max(t1))
-    let from = c.p0
-    let cusp = false
-    if lo > 0.0 && lo < 1.0 {
-        push_line(mut out, from, c.at(lo), cusp)
-        from = c.at(lo)
-        cusp = true
-    }
-    if hi > lo && hi < 1.0 {
-        push_line(mut out, from, c.at(hi), cusp)
-        from = c.at(hi)
-        cusp = true
-    }
-    push_line(mut out, from, c.p3, cusp)
-}
-
 priv fn cut_curve(c: Cubic, mut out: Vec<Piece>) {
+    let (k1, k2, k3) = (c.p1.sub(c.p0), c.p2.sub(c.p0), c.p3.sub(c.p0))
+    // The longest vector from the start: all controls along it make a line.
+    let axis = if k1.dot(k1) > k2.dot(k2) { k1 } else { k2 }
+    if k3.dot(k3) >= axis.dot(axis) { axis = k3 }
+    let near = axis.dot(axis) * 1e-4
+    let straight = k1.cross(axis).abs() <= near && k2.cross(axis).abs() <= near && k3.cross(axis).abs() <= near
     let len = c.reach()
-    // The direction turns by `cross(c', c'')`, a quadratic; a cusp is a double root of it where
-    // the derivative vanishes as well. Its vertex is the only candidate.
-    let k0 = c.p1.sub(c.p0)
-    let k1 = c.p2.sub(c.p1.scale(2.0)).add(c.p0)
-    let k2 = c.p3.sub(c.p2.scale(3.0)).add(c.p1.scale(3.0)).sub(c.p0)
-    let t = -0.5 * k0.cross(k2) / k1.cross(k2)
-    if t > 0.001 && t < 0.999 {
-        let slow = c.deriv(t).len()
-        if slow < 0.03 * len {
-            let (a, z) = (c.sub(0.0, t), c.sub(t, 1.0))
-            if slow < 1e-3 * len {
-                a.p2 = a.p3
-                z.p1 = z.p0
-            }
-            out.push(Piece { c: a, line: false, len, d0: a.start_dir(), d1: a.end_dir(), cusp: false })
-            out.push(Piece { c: z, line: false, len, d0: z.start_dir(), d1: z.end_dir(), cusp: true })
-            return
+    let cuts: [f32; 3] = [1.0; 3]
+    let pointed = false
+    if straight {
+        // It may still double back on itself, up to twice.
+        let u = axis.unit()
+        let (t0, t1) = extrema(0.0, k1.dot(u), k2.dot(u), k3.dot(u))
+        cuts[0] = t0.min(t1)
+        cuts[1] = t0.max(t1)
+    } else {
+        // The direction turns by `cross(c', c'')`, a quadratic; a cusp is a double root of it where
+        // the derivative vanishes as well. Its vertex is the only candidate.
+        let b = k2.sub(k1.scale(2.0))
+        let a = k3.sub(k2.sub(k1).scale(3.0))
+        let t = -0.5 * k1.cross(a) / b.cross(a)
+        if t > 0.001 && t < 0.999 {
+            let slow = c.deriv(t).len()
+            if slow < 0.03 * len { cuts[0] = t }
+            pointed = slow < 1e-3 * len
         }
     }
-    out.push(Piece { c, line: false, len, d0: c.start_dir(), d1: c.end_dir(), cusp: false })
+    let from: f32 = 0.0
+    for to in cuts {
+        if !(to > from) { continue }
+        let part = c.sub(from, to)
+        let cusp = from > 0.0
+        if straight { push_line(mut out, part.p0, part.p3, cusp) } else {
+            if pointed && cusp { part.p1 = part.p0 }
+            if pointed && to < 1.0 { part.p2 = part.p3 }
+            out.push(Piece { c: part, line: false, len, d0: part.start_dir(), d1: part.end_dir(), cusp })
+        }
+        from = to
+    }
 }

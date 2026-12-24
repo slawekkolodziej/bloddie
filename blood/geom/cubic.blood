@@ -80,6 +80,7 @@ pub fn Cubic.reach(c: Cubic) -> f32 { c.p1.sub(c.p0).len() + c.p2.sub(c.p1).len(
 
 /// The part between two parameters; backwards when `t1 < t0`. Whole ends are kept bit for bit.
 pub fn Cubic.sub(c: Cubic, t0: f32, t1: f32) -> Cubic {
+    if t0 == 0.0 && t1 == 1.0 { return c }
     let k = (t1 - t0) / 3.0
     let a = c.knot_at(t0)
     let b = c.knot_at(t1)
