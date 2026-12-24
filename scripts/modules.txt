@@ -43,5 +43,5 @@ warp   9.2  eval.apply_mover eval.add_gradients raster.apply_warp raster.move_pi
 ? "ty":\s*(8|2[267])\b|"ADBE (Ramp|Stroke|Linear|Ven|Corner|Tile|Bulge)
 
 # Decoded images: which are needed, how large, and what they are drawn with.
-images 6.6  engine.look_ahead engine.hang engine.take_down engine.choose engine.supply engine.clear_album
+images 7.0  engine.look_ahead engine.hang engine.take_down engine.choose engine.supply engine.clear_album
 ? "p":\s*"[^"]

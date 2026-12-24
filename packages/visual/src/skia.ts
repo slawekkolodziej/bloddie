@@ -28,13 +28,23 @@ export async function decodeImage(bytes: Uint8Array, { shown, declared }: ImageW
   if (scale < Infinity) [cw, ch] = [Math.max(1, Math.round(declared.w * scale)), Math.max(1, Math.round(declared.h * scale))]
   const [x, y] = [(image.width() - cw) >> 1, (image.height() - ch) >> 1]
   const [w, h] = [Math.min(cw, shown.w || cw), Math.min(ch, shown.h || ch)]
-  const mipped = image.makeCopyWithDefaultMipmaps()
-  const surface = k.MakeSurface(w, h)!
-  const canvas = surface.getCanvas()
-  if (w === cw && h === ch) canvas.drawImage(image, -x, -y)
-  else canvas.drawImageRectOptions(mipped, k.XYWHRect(x, y, cw, ch), k.XYWHRect(0, 0, w, h), k.FilterMode.Linear, k.MipmapMode.Linear)
-  const rgba = canvas.readPixels(0, 0, straight(k, w, h)) as Uint8Array
-  for (const it of [mipped, image, surface]) it.delete()
+  let surface = k.MakeSurface(cw, ch)!
+  surface.getCanvas().drawImage(image, -x, -y)
+  image.delete()
+  while (cw > w || ch > h) {
+    const [nw, nh] = [Math.max(w, cw >> 1), Math.max(h, ch >> 1)]
+    // A surface has straight alpha here, and its snapshot would mix the black of clear pixels into the edges.
+    const info = { ...straight(k, cw, ch), alphaType: k.AlphaType.Premul }
+    const from = k.MakeImage(info, surface.getCanvas().readPixels(0, 0, info) as Uint8Array, cw * 4)!
+    const next = k.MakeSurface(nw, nh)!
+    next.getCanvas().drawImageRectOptions(from, k.XYWHRect(0, 0, Math.min(cw, nw * 2), Math.min(ch, nh * 2)), k.XYWHRect(0, 0, nw, nh), k.FilterMode.Linear, k.MipmapMode.None)
+    from.delete()
+    surface.delete()
+    surface = next
+    ;[cw, ch] = [nw, nh]
+  }
+  const rgba = surface.getCanvas().readPixels(0, 0, straight(k, w, h)) as Uint8Array
+  surface.delete()
   return { w, h, rgba }
 }
 

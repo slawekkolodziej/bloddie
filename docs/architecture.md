@@ -99,13 +99,18 @@ for the canvas, and what is kept for later is their files. The engine plans that
 - **When**: the first frame waits for its own images and no others. After that a few of the coming frames are
   evaluated with each one drawn, and images are decoded a second before they are seen. If one is late, the
   clock stands still instead of drawing a frame without it. Only a download does not hold it up.
-- **Size**: the largest it gets on the canvas in the frames known so far, never more than the file has. When
-  the canvas grows, the old version stays until the sharper one is there; smaller ones wait 5 seconds.
-- **Quality**: the browser halves an image until it fits, because in one step WebKit on Linux skips most
-  pixels. What does not have the shape the animation says is cropped to it, as in lottie-web.
+- **Size**: the size in the file, halved until it is just enough for the largest it gets on the canvas in the
+  frames known so far. So it has one to two times the pixels a side that are shown, and most changes of the
+  canvas need nothing new. When they do, the old version stays until the sharper one is there; smaller ones
+  wait 5 seconds.
+- **Quality**: these halves are the same that the rasterizer makes of a full image, so nothing looks different.
+  To decode at the exact size saves more, but is blurred again when it is drawn. The browser halves in steps
+  at its default quality, which averages four pixels everywhere; `high` in Firefox and WebKit does not, and in
+  one step WebKit on Linux skips most pixels. What does not have the shape the animation says is cropped to
+  it, as in lottie-web.
 - **Memory**: there is one limit, 12 million pixels for the whole page, so 64 MB with the smaller copies the
   rasterizer makes. Beyond it, what is needed last goes first, and animations out of sight before all others.
-  If the frames on display alone need more, all their images are decoded smaller. None is left out.
+  If the frames on display alone need more, all their images are decoded smaller, at exact sizes. None is left out.
 - **Sharing**: animations with equal images have their pixels once.
 
 Firefox and Safari need the page's main thread for decoding, so there a busy page delays images.

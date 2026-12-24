@@ -83,9 +83,9 @@ animation, when `bl_render` answers bit 4, and after each `bl_image`. Every 1 is
 answered with `bl_image`, now or later, and is not repeated. A host that never asks gets everything drawn
 without images, at once.
 
-- Each image is asked for at the size it has on the canvas, shortly before it is seen, and again when that
-  size has changed for good. The old version is drawn until the new one is there. A width of 0 is an image
-  without a size in the file: decode what there is.
+- Each image is asked for at its size in the file, halved until it is just enough for the canvas, shortly
+  before it is seen, and again when that size has changed for good. The old version is drawn until the new
+  one is there. A width of 0 is an image without a size in the file: decode what there is.
 - Never supply more pixels than the file of the image has. Fewer than asked for means that there are no more.
 - The picture is stretched to the size in the file, so crop what has another shape.
 - `bl_render` does not draw a frame while one of its images is missing, and the clock stands still. If it

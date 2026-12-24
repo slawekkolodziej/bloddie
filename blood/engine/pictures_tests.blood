@@ -139,6 +139,36 @@ test "an image that cannot be had is left out, until it is there after all" {
     assert shown(h, id, mut px, 20, 20) == (80, 1)
 }
 
+test "an image has the size of its file halved so many times, whatever is just enough" {
+    for (side, size) in [(400u32, "100x100"), (396u32, "100x100"), (210u32, "100x100"), (200u32, "50x50"), (101u32, "50x50"), (100u32, "25x25"), (50u32, "12x12"), (1u32, "1x1")] {
+        let h = ready()
+        let _ = opened(h, PAIR, side)
+        assert wanted(h, 0.0) == "0 0 $size"
+    }
+}
+
+test "nothing is asked for twice, whatever the sizes" {
+    for size in ["19", "3", "1", "0.3", "1929.5", "40000", "1e9"] {
+        let h = ready()
+        let id = opened(h, PAIR.replace("\"w\":100,\"h\":100", "\"w\":$size,\"h\":7"), 200)
+        let sides = [200u32, 77, 201, 1, 200]
+        for step in 0..sides.len() {
+            let side = sides[step]
+            assert view_size(h, id, side, side, 0, 0.5, 0.5) == 0
+            let out: [f32; 6] = [0.0; 6]
+            // The first times may be too early after the change.
+            let base = step.to_f64() * 1.0e6
+            for i in 0..5 {
+                let answer = image_want(h, base + i.to_f64() * 1.0e5, mut out)
+                assert answer != DECODE || i < 4
+                // The pixels don't matter, and all of them would be a lot.
+                if answer != DECODE || out[2] * out[3] > 1.0e6 { continue }
+                assert image(h, id, 0, out[2].to_u32(), out[3].to_u32(), flat(out[2].to_u64(), out[3].to_u64(), 80)) == 0
+            }
+        }
+    }
+}
+
 test "a larger canvas gets a sharper version, and shows the old one until then" {
     let h = ready()
     let id = opened(h, PAIR, 200)
@@ -155,9 +185,9 @@ test "a larger canvas gets a sharper version, and shows the old one until then" 
     assert render(h, id, 1, mut big, mut r) == 1 | WANTS
     assert big[(30 * 300 + 30) * 4] == 10
     // More than 1.4 times as large is worth it at once.
-    assert wanted(h, 1000.0) == "0 0 75x75"
-    assert image(h, id, 0, 75, 75, flat(75, 75, 90)) == 0
-    assert pool_size(h) == (1, 75 * 75)
+    assert wanted(h, 1000.0) == "0 0 100x100"
+    assert image(h, id, 0, 100, 100, flat(100, 100, 90)) == 0
+    assert pool_size(h) == (1, 100 * 100)
     assert render(h, id, 0, mut big, mut r) == 1
     assert big[(30 * 300 + 30) * 4] == 90
 }
@@ -171,7 +201,7 @@ test "a canvas on its way to another size does not decode for every step" {
         assert wanted(h, side.to_f64()) == if side < 205 { "0" } else { "wait 150" }
     }
     assert wanted(h, 229.0 + 149.0) == "wait 1"
-    assert wanted(h, 229.0 + 150.0) == "0 0 58x58"
+    assert wanted(h, 229.0 + 150.0) == "0 0 100x100"
 }
 
 test "a file without more pixels is not decoded again" {
@@ -190,7 +220,7 @@ test "memory comes back when a canvas got smaller for good" {
     let _ = serve(h, 0.0)
     let _ = shown(h, id, mut px, 0, 0)
     assert view_size(h, id, 2000, 2000, 0, 0.5, 0.5) == 0
-    assert serve(h, 0.0) == ["0 0 500x500", "0 1 1000x500"]
+    assert serve(h, 0.0) == ["0 0 800x800", "0 1 1600x800"]
     assert view_size(h, id, 200, 200, 0, 0.5, 0.5) == 0
     let _ = shown(h, id, mut px, 0, 0)
     assert wanted(h, 100.0) == "wait 5000"

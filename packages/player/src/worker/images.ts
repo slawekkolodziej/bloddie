@@ -141,10 +141,10 @@ async function decode(blob: Blob | Promise<Blob>, [w, h, width, height]: number[
   w = Math.min(cw, w || Math.ceil(cw * fit))
   h = Math.min(ch, h || Math.ceil(ch * fit))
   while (cw > w || ch > h) {
-    // All at once is not better, and some browsers then skip most pixels.
-    const resizeWidth = Math.max(w, Math.ceil(cw / 2))
-    const resizeHeight = Math.max(h, Math.ceil(ch / 2))
-    const next = await createImageBitmap(bitmap, x, y, cw, ch, { resizeWidth, resizeHeight, resizeQuality: 'high' })
+    // Exact halves are averages of four pixels in every browser. More at once, or at 'high' quality, is not.
+    const resizeWidth = Math.max(w, cw >> 1)
+    const resizeHeight = Math.max(h, ch >> 1)
+    const next = await createImageBitmap(bitmap, x, y, Math.min(cw, resizeWidth * 2), Math.min(ch, resizeHeight * 2), { resizeWidth, resizeHeight })
     bitmap.close()
     bitmap = next
     cw = resizeWidth

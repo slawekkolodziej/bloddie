@@ -2,7 +2,8 @@
 ///
 /// A file says how large an image is, which can be many times what the canvas shows. So the evaluator is
 /// asked what the current frame shows, and a few frames that come after it, and each image keeps the largest
-/// size it had. An image that is needed now makes the clock stand still; others come when there is room.
+/// size it had. It is decoded at the size of its file halved so many times, whatever is just enough: that is
+/// what looks sharpest when it is drawn, and lasts while its size changes. An image that is needed now makes the clock stand still; others come when there is room.
 ///
 /// This and pictures.blood are in a module of their own, `images`.
 namespace engine
@@ -19,7 +20,7 @@ priv const MAX_STEP: u64 = 16
 priv const SETTLE_MS: f64 = 150.0
 /// Smaller versions wait longer: they save memory, but nobody sees the difference.
 priv const SHRINK_MS: f64 = 5000.0
-/// For an image that grows with the animation, so that it is not decoded again for every frame.
+/// When memory is short, for an image that grows, so that it is not decoded again for every frame.
 priv const GROWTH: f32 = 1.4
 /// A longer file has the rest of its frames looked at when they are drawn.
 priv const MAX_LOOKED: u64 = 1 << 16
@@ -62,8 +63,9 @@ pub struct Album {
     /// A bit for each frame of the file that was looked at.
     priv looked: Vec<u64>
     priv left: u64
-    /// Pixels in the fullest of them.
+    /// Pixels on the canvas in the fullest of them, and of what is decoded for it.
     priv crowd: f32
+    priv crowd_halved: f32
     /// The buffers that hold its pictures. Others take over after a trap.
     priv home: u64
     priv modules: u32
@@ -82,7 +84,7 @@ pub struct Album {
 
 pub fn Album.new() -> Album {
     Album {
-        looked: [], left: 0, crowd: 0.0, home: 0, modules: 0, stale: true, since: std.f64.NAN
+        looked: [], left: 0, crowd: 0.0, crowd_halved: 0.0, home: 0, modules: 0, stale: true, since: std.f64.NAN
         served: false, waits: false, painted: false, away: false
     }
 }
@@ -132,6 +134,7 @@ priv fn start_over(mut a: Anim, modules: u32) {
     a.album.left = std.num.min((a.comp.out_point - a.comp.in_point).ceil().max(1.0).to_u64(), MAX_LOOKED)
     a.album.looked = Vec.filled<u64>(a.album.left / 64 + 1, 0)
     a.album.crowd = 0.0
+    a.album.crowd_halved = 0.0
     a.album.modules = modules
     a.album.stale = false
     a.album.since = std.f64.NAN
@@ -168,6 +171,7 @@ priv fn note(mut a: Anim, l: dlist.List, frame: f32) {
     }
     let at = frame.floor()
     let sum: f32 = 0.0
+    let sum_halved: f32 = 0.0
     for op in l.ops {
         if op is .Image { image, mat, .. } && image < a.images.len() {
             let i = image.to_u64()
@@ -180,9 +184,22 @@ priv fn note(mut a: Anim, l: dlist.List, frame: f32) {
             it.height = it.height.max(h)
             a.images[i] = it
             sum += (w * h).min(file_pixels(a, i))
+            let half = halved(a, i, w, h)
+            sum_halved += (half.x * half.y).min(file_pixels(a, i))
         }
     }
     a.album.crowd = a.album.crowd.max(sum)
+    a.album.crowd_halved = a.album.crowd_halved.max(sum_halved)
+}
+
+/// The size in the file, halved or doubled until it is just enough. Doubled is for files with more than they say.
+priv fn halved(a: Anim, i: u64, w: f32, h: f32) -> geom.Vec2 {
+    let full = a.comp.images[i]
+    // Rounding must not take the next size.
+    let least = (w / full.width).max(h / full.height) * 0.999
+    let scale: f32 = 16.0
+    while scale * 0.5 >= least && scale > 1.0e-4 { scale *= 0.5 }
+    geom.vec2((full.width * scale).floor().max(1.0), (full.height * scale).floor().max(1.0))
 }
 
 /// The most pixels its file seems to have. Those for screens with a higher density have more than they say.
@@ -198,7 +215,7 @@ priv fn note_current(mut a: Anim, l: dlist.List) -> i32 {
     for op in l.ops { if op is .Image { image, .. } && image < a.images.len() { a.images[image].now = true } }
     check_waits(mut a)
     let bits = if a.album.waits { WAITS } else { 0 }
-    for i in 0..a.images.len() { if is_near(a, i) && !(lack(a, i, 0.0, 1.0) is .Nothing) { bits |= WANTS } }
+    for i in 0..a.images.len() { if is_near(a, i) && !(lack(a, i, 0.0, ROOMY) is .Nothing) { bits |= WANTS } }
     bits
 }
 
@@ -229,27 +246,35 @@ priv enum Lack {
     Size { w: u32, h: u32 }
 }
 
-/// Which size an image should be decoded at, if not the one it has. `squeeze` makes all of them smaller.
+/// There is memory for all images in halves of their files.
+priv const ROOMY: f32 = 0.0
+
+/// Which size an image should be decoded at, if not the one it has. When memory is short, that is the exact
+/// size it is shown at, times `squeeze`.
 priv fn lack(a: Anim, i: u64, now: f64, squeeze: f32) -> Lack {
     let it = a.images[i]
     if it.gone || it.asked { return .Nothing }
     if !has_size(a, i) { return if it.key == 0 { .Size { w: 0, h: 0 } } else { .Nothing } }
     if it.width == 0.0 || it.height == 0.0 { return .Nothing }
-    let w = it.width * squeeze
-    let h = it.height * squeeze
-    if it.key == 0 { return size(w, h) }
+    let roomy = squeeze == ROOMY
+    let w = if roomy { it.width } else { it.width * squeeze }
+    let h = if roomy { it.height } else { it.height * squeeze }
+    let best = if roomy { halved(a, i, w, h) } else { geom.vec2(w, h) }
+    if it.key == 0 { return size(best) }
     // NaN right after the view changed.
     let age = now - a.album.since
     let more = (w / it.picture_w.to_f32()).max(h / it.picture_h.to_f32())
-    if more > 1.02 && !it.whole {
-        if !it.moved { return size(w * GROWTH, h * GROWTH) }
-        return if more < GROWTH && !(age >= SETTLE_MS) { .Later { ms: SETTLE_MS - age } } else { size(w, h) }
+    // Half of an odd side is a bit too small. To ask for what is there already would never end.
+    let larger = pixels_of(best.x) > it.picture_w || pixels_of(best.y) > it.picture_h
+    if more > 1.02 && larger && !it.whole {
+        if !it.moved { return size(if roomy { best } else { geom.vec2(w * GROWTH, h * GROWTH) }) }
+        return if more < GROWTH && !(age >= SETTLE_MS) { .Later { ms: SETTLE_MS - age } } else { size(best) }
     }
-    if !it.moved || a.album.left > 0 || w * h * 2.0 > it.picture_w.to_f32() * it.picture_h.to_f32() { return .Nothing }
-    if squeeze == 1.0 && !(age >= SHRINK_MS) { .Later { ms: SHRINK_MS - age } } else { size(w, h) }
+    if !it.moved || a.album.left > 0 || best.x * best.y * 2.0 > it.picture_w.to_f32() * it.picture_h.to_f32() { return .Nothing }
+    if squeeze.fract() == 0.0 && !(age >= SHRINK_MS) { .Later { ms: SHRINK_MS - age } } else { size(best) }
 }
 
-priv fn size(w: f32, h: f32) -> Lack { .Size { w: pixels_of(w), h: pixels_of(h) } }
+priv fn size(v: geom.Vec2) -> Lack { .Size { w: pixels_of(v.x), h: pixels_of(v.y) } }
 
 /// A little more than a whole number is rounding.
 priv fn pixels_of(side: f32) -> u32 { (side - 0.01).ceil().max(1.0).min(MAX_SIDE.to_f32()).to_u32() }

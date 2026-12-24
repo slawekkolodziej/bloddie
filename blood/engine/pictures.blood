@@ -91,6 +91,7 @@ priv fn choose(h: u64, mut s: Shared, now: f64, mut out: [f32]) -> i32 {
     let coming_pixels: f32 = 0.0
     let used = pixels_in(s.pool)
     let crowd: f32 = 0.0
+    let crowd_halved: f32 = 0.0
     for id in 0..count {
         let .Some(held) = check_out_anim(h, id) else { continue }
         let a = held.anim.view_of_mut()
@@ -99,7 +100,10 @@ priv fn choose(h: u64, mut s: Shared, now: f64, mut out: [f32]) -> i32 {
             a[0].album.served = true
             if first || a[0].album.stale || a[0].album.home != s.home { survey(mut a[0], mut s) }
             if a[0].album.since.is_nan() { a[0].album.since = now }
-            if !a[0].album.away { crowd += a[0].album.crowd }
+            if !a[0].album.away {
+                crowd += a[0].album.crowd
+                crowd_halved += a[0].album.crowd_halved
+            }
             for i in 0..a[0].images.len() {
                 let it = a[0].images[i]
                 if !it.asked { continue }
@@ -111,7 +115,7 @@ priv fn choose(h: u64, mut s: Shared, now: f64, mut out: [f32]) -> i32 {
         put_back_anim(move held)
     }
     if coming >= MAX_COMING { return 0 }
-    let squeeze = (MAX_POOL / crowd.max(MAX_POOL)).sqrt()
+    let squeeze = if crowd_halved <= MAX_POOL { ROOMY } else { (MAX_POOL / crowd.max(MAX_POOL)).sqrt() }
 
     let best: Option<Choice> = .None
     let wait = AWAY_MS
