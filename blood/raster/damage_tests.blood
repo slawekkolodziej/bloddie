@@ -264,3 +264,9 @@ test "a new size or image redraws everything" {
     l.width = 2
     assert r.render(mut s, l, mut px.view_of_mut(), false) == Damage { x: 0, y: 0, w: 2, h: 4 }
 }
+
+test "a path and its mirror image have different hashes" {
+    let h = mix(0, 1)
+    // The second point turns both signs, where the first one turned only y.
+    assert mix_f(mix_f(h, 3.0, 4.0), 5.0, 6.0) != mix_f(mix_f(h, 3.0, -4.0), -5.0, -6.0)
+}

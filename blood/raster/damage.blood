@@ -21,7 +21,9 @@ priv struct Scope {
 @overflow(wrap)
 priv fn mix(h: u64, v: u64) -> u64 {
     let x = (h ^ v) * 0x9E37_79B9_7F4A_7C15
-    x ^ (x >> 32)
+    // Once is not enough: a sign in the top bit would only move to bit 31, where the next sign cancels it.
+    let y = (x ^ (x >> 32)) * 0xD6E8_FEB8_6659_FD93
+    y ^ (y >> 32)
 }
 
 @inline
