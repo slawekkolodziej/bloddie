@@ -1,4 +1,4 @@
-import { join, leave, measure, prepare, send, start, unwatch, watch, workerFailure } from './page.ts'
+import { hurry, join, leave, measure, prepare, send, start, unwatch, watch, workerFailure } from './page.ts'
 import { Cmd, Listen, Op, type Source, type ToWorker } from './protocol.ts'
 import type { AnimationInfo, LiveOptions, PlayerEvents, PlayerOptions } from './types.ts'
 
@@ -45,6 +45,7 @@ export class Player {
       resized: (width, height) => this.#send([Op.Size, this.#id, width, height, devicePixelRatio]),
       receive: (type, detail) => this.#receive(type, detail),
     })
+    if (options.priority === 'high') hurry()
     watch(options.preload ?? '300px', canvas)
     watch(VISIBLE, canvas)
   }
@@ -162,7 +163,7 @@ export class Player {
     this.#send([Op.Add, this.#id, key, offscreen, source, options as PlayerOptions], offscreen)
     waiting.forEach((message) => this.#send(message))
     measure(canvas)
-    prepare(url)
+    prepare(url, this.#options.priority)
   }
 
   #receive(type: string, detail: any) {

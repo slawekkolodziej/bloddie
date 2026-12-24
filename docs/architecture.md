@@ -102,7 +102,14 @@ are archives, whose text cannot be searched before the module that unpacks them 
 ### An animation that is the first thing to see
 
 By default the rest of the page goes first. With many photos on a page that can take seconds. If an animation at
-the top matters as much as they do, start its downloads in the `<head>`, before any stylesheet or script:
+the top matters as much as they do, give it `priority`: the page then downloads the engine, the animation and
+`worker.js` before the photos, and the worker starts from the HTTP cache. Asking for `worker.js` early is the point
+of it, since browsers download the script of a `new Worker` after all photos. Its URL is known to the bundler
+alone, so `script()` in `page.ts` takes it out of the expression that bundlers rewrite. (Only `worker.js` early and the
+rest late was not worth it: 85 ms sooner after one photo, nothing after seven, where the engine is what waits. A
+`blob:` worker that imports it needs no cache, but Vite's workers find their files with `self.location`.)
+
+Stronger still is to start the downloads in the `<head>`, before any stylesheet or script:
 
 ```html
 <script>
@@ -123,10 +130,12 @@ It is a trade, from navigation, on a page with its own code and one photo or sev
 
 | | largest paint | first motion |
 |---|---|---|
-| one photo | 812 ms | 1289 ms |
-| one photo, with the script | 1208 | 919 |
-| seven photos | 2280 | 3497 |
-| seven photos, with the script | 2696 | 914 |
+| one photo | 816 ms | 1287 ms |
+| one photo, `priority` | 1208 | 1083 |
+| one photo, with the script | 1204 | 920 |
+| seven photos | 2280 | 3480 |
+| seven photos, `priority` | 2700 | 1099 |
+| seven photos, with the script | 2692 | 927 |
 
 Those are for hosts that send what is urgent first. Where all downloads share the line evenly, the script makes the
 first paint 180 ms later and gains nothing, unless the page has little else to download: then it gains 175 ms.

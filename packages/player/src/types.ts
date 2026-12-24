@@ -45,12 +45,17 @@ export interface PlayerOptions {
   maxPixelRatio?: number
   /** Upper bound for the pixels of the canvas; a larger canvas is scaled up by CSS. Default `2_073_600`. */
   maxPixels?: number
+  /**
+   * `'high'` downloads the player and this animation before the photos of the page, for an animation that matters
+   * as much as they do. Default `'low'`: after everything else.
+   */
+  priority?: 'high' | 'low'
   /** How far from the viewport loading starts, as an `IntersectionObserver` margin. Default `'300px'`. */
   preload?: string
 }
 
 /** Options that can be changed while playing. */
-export type LiveOptions = Omit<PlayerOptions, 'src' | 'preload' | 'autoplay'>
+export type LiveOptions = Omit<PlayerOptions, 'src' | 'preload' | 'priority' | 'autoplay'>
 
 export interface Marker {
   name: string

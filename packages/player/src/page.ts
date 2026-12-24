@@ -28,6 +28,10 @@ export interface Config {
 
 let config: Config = {}
 let worker: Worker | undefined
+let made: ReturnType<typeof script> | undefined
+let urgent = false
+/** The script of the worker on its way into the HTTP cache, where Safari finds only complete files. */
+let cached: Promise<unknown> | undefined
 let failure: Error | undefined
 let listening = false
 let queue: ToWorker[] = []
@@ -47,19 +51,33 @@ export function configure(options: Config) {
 
 const absolute = (url: string | URL | undefined) => url && new URL(url, document.baseURI).href
 
-function spawn(): Worker {
+/** What to create the worker with. */
+function script(): [url: string | URL, options?: WorkerOptions] {
   // Read through a variable: bundlers would otherwise treat the sibling path as one more asset.
   const here = import.meta.url
   let url = absolute(config.workerUrl)
   if (!url && /^http/.test(here) && new URL(here).origin !== location.origin) url = here.replace(/[^/]*$/, 'worker.js')
-  // Bundlers recognise exactly this expression, so it has to stay in one piece, options included.
-  if (!url) return new Worker(new URL('./worker.js', import.meta.url), { type: 'module' })
+  if (!url) {
+    // Bundlers recognise exactly this expression, so it has to stay in one piece, options included. Only they know
+    // where the worker ends up, so for this one call something else takes the arguments.
+    let found: any
+    const real = Worker
+    globalThis.Worker = function (...args: unknown[]) {
+      found = args
+    } as any
+    new Worker(new URL('./worker.js', import.meta.url), { type: 'module' })
+    globalThis.Worker = real
+    return found
+  }
   if (new URL(url).origin !== location.origin) {
     // A worker has to be same-origin, but what it imports only needs CORS.
     url = URL.createObjectURL(new Blob([`import ${JSON.stringify(url)}`], { type: 'text/javascript' }))
   }
-  return new Worker(url, { type: 'module' })
+  return [url, { type: 'module' }]
 }
+
+/** The engine and the worker matter as much as the photos of the page, if they are not on their way yet. */
+export const hurry = () => (urgent = true)
 
 /** Hands over a download. If it fails, the worker tries for itself and knows what to say. */
 function bring(url: string, what: Promise<Given>) {
@@ -70,22 +88,25 @@ function bring(url: string, what: Promise<Given>) {
 /**
  * Before the first worker: downloads the engine and the animation at `url`, and creates the worker when the page has
  * nothing better to do. A worker could not ask for them before its own code is there, which browsers download after
- * everything else.
+ * everything else. With an urgent animation nothing waits.
  */
-export function prepare(url: string | undefined) {
+export function prepare(url: string | undefined, priority?: 'high' | 'low') {
   if (worker) return
   const early = globalThis.bloddieEarly ?? {}
   if (!coming.length) {
     const own = absolute(config.wasmUrl ?? (config.workerUrl && new URL('./engine.wasm', absolute(config.workerUrl))))
     const core = own ?? new URL('./engine.wasm', import.meta.url).href
-    bring('', compile(core, early[core]))
-    // The worker's script can only come from the HTTP cache, and Safari looks there for complete files only.
-    const go = () => (early.worker ? early.worker.then(start, start) : start())
+    bring('', compile(core, early[core], urgent ? 'high' : 'low'))
+    // Browsers download the script of a worker after everything else, unless it is in the HTTP cache by then. What a
+    // blob imports is not that late.
+    cached = early.worker
+    if (urgent && !`${(made = script())[0]}`.startsWith('blob:')) cached ??= fetch(made[0]).then((response) => response.arrayBuffer())
+    if (urgent) start()
     // Safari has no requestIdleCallback.
-    if ('requestIdleCallback' in window) requestIdleCallback(go, { timeout: 1000 })
-    else setTimeout(go, 100)
+    else if ('requestIdleCallback' in window) requestIdleCallback(start, { timeout: 1000 })
+    else setTimeout(start, 100)
   }
-  if (url && !coming.includes(url)) bring(url, get(url, early[url]).then((response) => response.arrayBuffer()))
+  if (url && !coming.includes(url)) bring(url, get(url, early[url], priority).then((response) => response.arrayBuffer()))
 }
 
 function fail(reason: string) {
@@ -93,11 +114,13 @@ function fail(reason: string) {
   for (const client of [...clients.values()]) client.receive('error', failure)
 }
 
-/** Creates the worker now. Does nothing if it exists. */
-export function start() {
+/** Creates the worker as soon as its script is there. Does nothing if it exists. */
+export const start = () => void (cached ? cached.then(create, create) : create())
+
+function create() {
   if (worker || failure) return
   try {
-    worker = spawn()
+    worker = new Worker(...(made ?? script()))
   } catch (error) {
     return fail(`The worker could not start: ${error}.`)
   }
