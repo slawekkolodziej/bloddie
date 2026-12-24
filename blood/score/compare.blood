@@ -1,0 +1,97 @@
+namespace score
+
+/// A channel off by more than this, after forgiving antialiasing, is clearly wrong. Smaller errors
+/// are rounding, dithering and slightly different gradient or blur math.
+pub const CLEARLY_WRONG: u8 = 32
+/// Alpha up to this is not visible, and a color this close to the background is background.
+pub const INVISIBLE: u8 = 4
+
+@derive(Copy, Eq, Show)
+pub struct Difference {
+    /// Pixels where either image has content (see `Planes.is_content`), or they visibly differ.
+    pub ink: u64
+    pub wrong: u64
+    /// Sum over pixels of the worst channel's error, 0 to 255 each, invisible ones left out.
+    pub error: u64
+}
+
+/// Per-pixel error, 0 to 255, row by row.
+pub struct Errors { pub w: u64, pub h: u64, pub px: Vec<u8> }
+
+/// A pixel is right if each image's color lies within the range the other one spans in the 3x3
+/// pixels around it. That forgives an edge placed or antialiased up to a pixel differently, but not
+/// a missing hairline: nothing near it has its color. `.None` if the sizes differ.
+pub fn errors(a: Planes, b: Planes) -> Option<Errors> {
+    if a.w != b.w || a.h != b.h { return .None }
+    let e = Errors { w: a.w, h: a.h, px: std.Vec.zeroed_u8(a.w * a.h) }
+    if a.w == 0 || a.h == 0 { return .Some(move e) }
+    let worst: Vec<u8> = std.Vec.zeroed_u8(a.stride * a.h)
+    raise_outliers(a.black, b.black, a.stride, a.h, mut worst)
+    raise_outliers(b.black, a.black, a.stride, a.h, mut worst)
+    raise_outliers(a.white, b.white, a.stride, a.h, mut worst)
+    raise_outliers(b.white, a.white, a.stride, a.h, mut worst)
+    for y in 0..a.h {
+        for x in 0..a.w {
+            let at = y * a.stride + x * 4
+            e.px[y * a.w + x] = std.num.max(worst[at], std.num.max(worst[at + 1], worst[at + 2]))
+        }
+    }
+    .Some(move e)
+}
+
+pub fn summarize(a: Planes, b: Planes, e: Errors) -> Difference {
+    let d = Difference { ink: 0, wrong: 0, error: 0 }
+    for y in 0..e.h {
+        for x in 0..e.w {
+            let error = e.px[y * e.w + x]
+            let visible = error > INVISIBLE
+            if visible || a.is_content(x, y) || b.is_content(x, y) { d.ink += 1 }
+            if error > CLEARLY_WRONG { d.wrong += 1 }
+            if visible { d.error += error.to_u64() }
+        }
+    }
+    d
+}
+
+pub fn content(p: Planes) -> u64 {
+    let n: u64 = 0
+    for y in 0..p.h {
+        for x in 0..p.w { if p.is_content(x, y) { n += 1 } }
+    }
+    n
+}
+
+/// Visible and not the flat background a scene is often set on, for which the top left pixel stands.
+/// Without this a large backdrop would make every error on it look small.
+@inline
+pub fn Planes.is_content(p: Planes, x: u64, y: u64) -> bool {
+    if p.alpha[y * p.w + x] <= INVISIBLE { return false }
+    if p.alpha[0] <= INVISIBLE { return true }
+    let (at, corner) = (p.at(x, y), p.at(0, 0))
+    for c in 0..3 {
+        if apart(p.black[at + c], p.black[corner + c]) || apart(p.white[at + c], p.white[corner + c]) { return true }
+    }
+    false
+}
+
+@inline
+priv fn apart(a: u8, b: u8) -> bool { (if a > b { a - b } else { b - a }) > INVISIBLE }
+
+/// The errors in red over a faint gray copy of `under`.
+pub fn heatmap(e: Errors, under: Planes) -> image.Image {
+    let px: Vec<u8> = std.Vec.zeroed_u8(e.px.len() * 4)
+    for y in 0..e.h {
+        for x in 0..e.w {
+            let i = y * e.w + x
+            let at = under.at(x, y)
+            let luma = (under.white[at].to_u32() * 2 + under.white[at + 1].to_u32() * 5 + under.white[at + 2].to_u32()) / 8
+            let gray = 200 + luma * 55 / 255
+            let heat = std.num.min(e.px[i].to_u32() * 4, 255)
+            px[i * 4] = ((gray * (255 - heat) + 230 * heat) / 255).to_u8()
+            px[i * 4 + 1] = (gray * (255 - heat) / 255).to_u8()
+            px[i * 4 + 2] = px[i * 4 + 1]
+            px[i * 4 + 3] = 255
+        }
+    }
+    image.Image { w: e.w.to_u32(), h: e.h.to_u32(), pixels: move px }
+}

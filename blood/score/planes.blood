@@ -1,0 +1,98 @@
+namespace score
+
+/// Bytes per vector.
+priv const LANE: u64 = 32
+/// The last vector of the last row starts one pixel in, and its right neighbors one more.
+priv const TAIL: u64 = 8
+
+/// An image as it looks on black and on white, four bytes per pixel with the last one unused, with a
+/// one-pixel border that repeats the edge. Color that differs only under transparency vanishes, and
+/// a wrong alpha shows on at least one of the two.
+pub struct Planes {
+    pub w: u64
+    pub h: u64
+    /// Bytes per row. A multiple of `LANE`, so rows are read in whole vectors.
+    pub stride: u64
+    pub black: Vec<u8>
+    pub white: Vec<u8>
+    /// One byte per pixel, no border.
+    pub alpha: Vec<u8>
+}
+
+pub fn Planes.of(source: image.Image) -> Planes {
+    let (w, h) = (source.w.to_u64(), source.h.to_u64())
+    let stride = ((w + 2) * 4 + LANE - 1) / LANE * LANE
+    let p = Planes {
+        w, h, stride
+        black: std.Vec.zeroed_u8(stride * (h + 2) + TAIL)
+        white: std.Vec.zeroed_u8(stride * (h + 2) + TAIL)
+        alpha: std.Vec.zeroed_u8(w * h)
+    }
+    if w == 0 || h == 0 { return p }
+    for y in 0..h {
+        for x in 0..w {
+            let from = (y * w + x) * 4
+            let to = p.at(x, y)
+            let a = source.pixels[from + 3].to_u32()
+            p.alpha[y * w + x] = a.to_u8()
+            for c in 0..3 {
+                let v = (source.pixels[from + c].to_u32() * a + 127) / 255
+                p.black[to + c] = v.to_u8()
+                p.white[to + c] = (v + 255 - a).to_u8()
+            }
+        }
+    }
+    extend_edges(mut p.black, w, h, stride)
+    extend_edges(mut p.white, w, h, stride)
+    p
+}
+
+/// Offset of a pixel in `black` and `white`.
+@inline
+pub fn Planes.at(p: Planes, x: u64, y: u64) -> u64 { (y + 1) * p.stride + (x + 1) * 4 }
+
+priv fn extend_edges(mut plane: [u8], w: u64, h: u64, stride: u64) {
+    for y in 1..=h {
+        let row = y * stride
+        for c in 0..4 {
+            plane[row + c] = plane[row + 4 + c]
+            plane[row + (w + 1) * 4 + c] = plane[row + w * 4 + c]
+        }
+    }
+    for i in 0..stride {
+        plane[i] = plane[stride + i]
+        plane[(h + 1) * stride + i] = plane[h * stride + i]
+    }
+}
+
+/// How far each channel of `of` lies outside the range its 3x3 neighborhood spans in `within`.
+/// `out[y * stride + x * 4]` belongs to pixel `x, y`. Raises what is there, so calls accumulate.
+priv fn raise_outliers(of: [u8], within: [u8], stride: u64, h: u64, mut out: [u8]) {
+    for y in 0..h {
+        let x: u64 = 0
+        // Lanes past the right border read the next row. Nobody looks at them.
+        while x < stride {
+            let at = (y + 1) * stride + x + 4
+            let (low, high) = range3(within, at - stride)
+            let (low1, high1) = range3(within, at)
+            let (low2, high2) = range3(within, at + stride)
+            low = std.simd.u8x32.min(low, std.simd.u8x32.min(low1, low2))
+            high = std.simd.u8x32.max(high, std.simd.u8x32.max(high1, high2))
+            let v = std.simd.u8x32.load(of, at)
+            let d = v.sat_sub(high) | low.sat_sub(v)
+            let to = y * stride + x
+            std.simd.u8x32.max(d, std.simd.u8x32.load(out, to)).store(mut out, to)
+            x += LANE
+        }
+    }
+}
+
+@inline
+priv fn range3(plane: [u8], at: u64) -> (simd<u8, 32>, simd<u8, 32>) {
+    let left = std.simd.u8x32.load(plane, at - 4)
+    let mid = std.simd.u8x32.load(plane, at)
+    let right = std.simd.u8x32.load(plane, at + 4)
+    let low = std.simd.u8x32.min(left, std.simd.u8x32.min(mid, right))
+    let high = std.simd.u8x32.max(left, std.simd.u8x32.max(mid, right))
+    (low, high)
+}

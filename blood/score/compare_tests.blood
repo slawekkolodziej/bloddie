@@ -1,0 +1,102 @@
+namespace score
+
+priv const W: u32 = 37
+priv const H: u32 = 11
+
+/// Fills `x0..x1, y0..y1` of a transparent image. The odd width leaves a partial vector per row.
+priv fn boxed(x0: u32, y0: u32, x1: u32, y1: u32, rgba: [u8; 4]) -> Planes {
+    let px: Vec<u8> = std.Vec.zeroed_u8(W.to_u64() * H.to_u64() * 4)
+    for y in y0..y1 {
+        for x in x0..x1 {
+            for c in 0..4 { px[(y * W + x).to_u64() * 4 + c] = rgba[c] }
+        }
+    }
+    Planes.of(image.Image { w: W, h: H, pixels: move px })
+}
+
+priv fn difference(a: Planes, b: Planes) -> Difference {
+    let .Some(e) = errors(a, b) else { return Difference { ink: 0, wrong: 999_999, error: 0 } }
+    summarize(a, b, e)
+}
+
+priv const BLACK: [u8; 4] = [0, 0, 0, 255]
+priv const WHITE: [u8; 4] = [255, 255, 255, 255]
+
+test "identical images have no error" {
+    let a = boxed(3, 2, 30, 9, BLACK)
+    assert difference(a, a) == Difference { ink: 27 * 7, wrong: 0, error: 0 }
+}
+
+test "an edge one pixel off is forgiven, two pixels off is not" {
+    let a = boxed(3, 2, 30, 9, BLACK)
+    assert difference(a, boxed(4, 2, 31, 9, BLACK)).wrong == 0
+    // Two columns of 7, less the two corners that still have empty pixels next to them.
+    assert difference(a, boxed(3, 2, 32, 9, BLACK)).wrong == 12
+}
+
+test "an antialiased edge matches a hard one" {
+    let hard = boxed(3, 2, 30, 9, BLACK)
+    let soft = boxed(3, 2, 31, 9, BLACK)
+    for y in 2..9 {
+        let at = soft.at(30, y)
+        for c in 0..3 { soft.white[at + c] = 128 }
+    }
+    assert difference(hard, soft).error == 0
+}
+
+test "a missing hairline is wrong" {
+    let line = boxed(5, 0, 6, H, BLACK)
+    let none = boxed(0, 0, 0, 0, BLACK)
+    assert difference(line, none) == Difference { ink: 11, wrong: 11, error: 11 * 255 }
+    assert difference(none, line).wrong == 11
+}
+
+test "content that only shows on one background counts" {
+    let none = boxed(0, 0, 0, 0, BLACK)
+    assert difference(boxed(2, 2, 6, 6, WHITE), none).wrong == 16
+    assert difference(boxed(2, 2, 6, 6, BLACK), none).wrong == 16
+}
+
+test "color under full transparency does not count" {
+    assert difference(boxed(2, 2, 6, 6, [255, 0, 0, 0]), boxed(2, 2, 6, 6, [0, 0, 255, 0])) == Difference { ink: 0, wrong: 0, error: 0 }
+}
+
+test "a slight tint is an error but not clearly wrong" {
+    let d = difference(boxed(0, 0, W, H, [100, 100, 100, 255]), boxed(0, 0, W, H, [100, 110, 100, 255]))
+    assert d == Difference { ink: 407, wrong: 0, error: 4070 }
+}
+
+test "a flat backdrop is not content, what stands on it is" {
+    let plain = boxed(0, 0, W, H, WHITE)
+    let marked = boxed(0, 0, W, H, WHITE)
+    let at = marked.at(20, 5)
+    marked.black[at] = 0
+    marked.white[at] = 0
+    assert content(plain) == 0
+    assert content(marked) == 1
+    assert difference(plain, marked) == Difference { ink: 1, wrong: 1, error: 255 }
+    assert content(boxed(2, 2, 6, 6, WHITE)) == 16
+}
+
+test "the last column and row are compared" {
+    let a = boxed(0, 0, W, H, WHITE)
+    assert difference(a, boxed(0, 0, W - 3, H, WHITE)).wrong == 3 * 11
+    assert difference(a, boxed(0, 0, W, H - 3, WHITE)).wrong == 3 * 37
+}
+
+test "sizes that differ and empty images are handled" {
+    let small = Planes.of(image.Image { w: 1, h: 1, pixels: [0, 0, 0, 255] })
+    let empty = Planes.of(image.Image { w: 0, h: 0, pixels: [] })
+    assert errors(small, boxed(0, 0, 1, 1, BLACK)) is .None
+    assert difference(small, small) == Difference { ink: 0, wrong: 0, error: 0 }
+    assert difference(empty, empty).ink == 0
+}
+
+test "the heatmap is red where wrong" {
+    let a = boxed(5, 0, 6, H, BLACK)
+    let b = boxed(0, 0, 0, 0, BLACK)
+    let .Some(e) = errors(a, b) else { assert false; return }
+    let heat = heatmap(e, b)
+    assert heat.pixels[5 * 4..5 * 4 + 4].eq([230, 0, 0, 255])
+    assert heat.pixels[20 * 4..20 * 4 + 4].eq([255, 255, 255, 255])
+}

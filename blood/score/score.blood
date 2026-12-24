@@ -1,0 +1,66 @@
+namespace score
+
+/// Scores renderings of one frame against each other, one frame per input line:
+///
+///     HEATMAP.png<tab>A.png<tab>B.png<tab>C.png...
+///
+/// Each line answers one line of JSON: `ink` counts the content pixels of each image, `pairs` holds
+/// `[i, j, ink, wrong, error]` for every two of them (see `Difference`). The heatmap shows A against
+/// whichever other image is closest to it; `-` skips it.
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let input = std.bytes.Bytes.new()
+    let text = try {
+        while std.sys.Stdio.read_in(mut input)? > 0 {}
+        input.to_str()?
+    } catch {
+        _ => {
+            std.sys.Stdio.eprintln("score: cannot read stdin")
+            return 1
+        },
+    }
+    for line in text.lines() {
+        if line.is_empty() { continue }
+        let answer = try { score_line(line)? } catch { Unreadable { path } => "{\"error\":${std.json.encode("cannot read $path")}}" }
+        try { std.sys.Stdio.write_out("$answer\n")? } catch { std.sys.IoError { .. } => return 1 }
+    }
+    0
+}
+
+/// A file that is missing, not an image, or cannot be written.
+priv struct Unreadable { path: str }
+
+priv fn score_line(line: str) -> str needs { std.sys.Fs } fails { Unreadable } {
+    let paths = line.split("\t")
+    let frames: Vec<Planes> = []
+    for path in paths[1..] { frames.push(read_planes(path)?) }
+
+    let ink: Vec<str> = []
+    for f in frames { ink.push("${content(f)}") }
+    let pairs: Vec<str> = []
+    let closest: Option<(u64, u64)> = .None
+    for i in 0..frames.len() {
+        for j in i + 1..frames.len() {
+            let .Some(e) = errors(frames[i], frames[j]) else { fail Unreadable { path: "${paths[j + 1]} (its size differs)" } }
+            let d = summarize(frames[i], frames[j], e)
+            pairs.push("[$i,$j,${d.ink},${d.wrong},${d.error}]")
+            if i == 0 {
+                let best = closest is .None
+                if closest is .Some(c) { best = d.error < c.1 }
+                if best { closest = .Some((j, d.error)) }
+            }
+        }
+    }
+    if paths[0] != "-" && closest is .Some(c) {
+        if errors(frames[0], frames[c.0]) is .Some(e) { write_image(paths[0], heatmap(e, frames[c.0]))? }
+    }
+    "{\"ink\":[${std.text.join(ink, ",")}],\"pairs\":[${std.text.join(pairs, ",")}]}"
+}
+
+priv fn read_planes(path: str) -> Planes needs { std.sys.Fs } fails { Unreadable } {
+    let source = try { image.decode(std.sys.Fs.read(path)?, image.Caps.default())? } catch { _ => fail Unreadable { path: path.clone() } }
+    Planes.of(source)
+}
+
+priv fn write_image(path: str, picture: image.Image) needs { std.sys.Fs } fails { Unreadable } {
+    try { std.sys.Fs.write(path, image.png_encode(picture)?)? } catch { _ => fail Unreadable { path: path.clone() } }
+}

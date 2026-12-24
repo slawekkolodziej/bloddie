@@ -1,0 +1,140 @@
+/**
+ * Runs in the page. One adapter per player, each driving it the way its own loop does, one given
+ * frame at a time. `draw` ends when the player's script is done; the browser may still have work left,
+ * which `cpu` in frames.ts accounts for.
+ */
+import { Engine } from "../src/engine.ts"
+
+export interface Drawing {
+  draw(frame: number): void | Promise<void>
+}
+
+export interface Subject {
+  url: string
+  w: number
+  h: number
+  /** The file's in point. Players number frames from 0. */
+  first: number
+  stage: HTMLElement
+}
+
+type Adapter = (subject: Subject) => Promise<Drawing>
+
+export const players: Record<string, Adapter> = {
+  async bloddie({ url, w, h, first, stage }) {
+    const engine = new Engine(await WebAssembly.compileStreaming(fetch("/player/engine.wasm")))
+    const animation = engine.load(await bytes(url))
+    animation.resize({ w, h })
+    const context = canvas(stage, w, h).getContext("2d")!
+    let fresh = true
+    return {
+      draw(frame) {
+        const px = animation.draw(first + frame, fresh)
+        fresh = false
+        const [x, y, dw, dh] = animation.damage()
+        if (dw) context.putImageData(new ImageData(new Uint8ClampedArray(px.buffer as ArrayBuffer, px.byteOffset, px.length), w, h), 0, 0, x, y, dw, dh)
+      },
+    }
+  },
+
+  /** The shipped element, worker and all. Only for page loads: it decides itself when to draw. */
+  async "bloddie element"({ url, w, h, stage }) {
+    await load("/player/element.js")
+    const player = document.createElement("bloddie-player") as any
+    player.setAttribute("src", url)
+    size(player, w, h)
+    const drawn = new Promise((resolve, reject) => {
+      player.addEventListener("frame", resolve, { once: true })
+      player.addEventListener("error", (e: any) => reject(e.detail ?? e))
+    })
+    stage.append(player)
+    await drawn
+    return { draw() {} }
+  },
+
+  "lottie-web svg": (subject) => lottieWeb(subject, "svg"),
+  "lottie-web canvas": (subject) => lottieWeb(subject, "canvas"),
+  "skottie cpu": (subject) => skottie(subject, "MakeSWCanvasSurface"),
+  "skottie webgl": (subject) => skottie(subject, "MakeWebGLCanvasSurface"),
+
+  async "dotlottie-web"({ url, w, h, stage }) {
+    const { DotLottie } = await load("/npm/@lottiefiles/dotlottie-web/dist/index.js")
+    DotLottie.setWasmUrl("/npm/@lottiefiles/dotlottie-web/dist/dotlottie-player.simd.wasm")
+    const player = new DotLottie({
+      canvas: canvas(stage, w, h), data: await (await fetch(url)).text(),
+      autoplay: false, renderConfig: { autoResize: false, devicePixelRatio: 1 },
+    })
+    await new Promise((resolve, reject) => {
+      player.addEventListener("load", resolve)
+      player.addEventListener("loadError", (e: any) => reject(e.error))
+    })
+    return { draw: (frame) => player.setFrame(frame) }
+  },
+
+  "thorvg sw": (subject) => thorvg(subject, "sw"),
+  "thorvg sw-lite": (subject) => thorvg(subject, "sw-lite"),
+
+  /** Nothing, to subtract what an idle page costs. */
+  idle: async () => ({ draw() {} }),
+}
+
+async function lottieWeb({ url, w, h, stage }: Subject, renderer: string): Promise<Drawing> {
+  await script(`/npm/lottie-web/build/player/lottie_${renderer}.min.js`)
+  size(stage, w, h)
+  const animation = (window as any).lottie.loadAnimation({ container: stage, renderer, path: url, loop: false, autoplay: false })
+  await new Promise((resolve) => animation.addEventListener("DOMLoaded", resolve))
+  return { draw: (frame) => animation.goToAndStop(frame, true) }
+}
+
+async function skottie({ url, w, h, stage }: Subject, makeSurface: string): Promise<Drawing> {
+  await script("/npm/canvaskit-wasm/bin/full/canvaskit.js")
+  const kit = await (window as any).CanvasKitInit({ locateFile: (f: string) => `/npm/canvaskit-wasm/bin/full/${f}` })
+  const animation = kit.MakeManagedAnimation(await (await fetch(url)).text())
+  const surface = kit[makeSurface](canvas(stage, w, h))
+  const target = surface.getCanvas()
+  const bounds = kit.LTRBRect(0, 0, w, h)
+  return {
+    draw(frame) {
+      animation.seekFrame(frame)
+      target.clear(kit.TRANSPARENT)
+      animation.render(target, bounds)
+      surface.flush()
+    },
+  }
+}
+
+async function thorvg({ url, w, h, stage }: Subject, build: string): Promise<Drawing> {
+  await load(`/npm/@thorvg/lottie-player/dist/${build}/lottie-player.esm.js`)
+  const player = document.createElement("lottie-player") as any
+  player.wasmUrl = `/npm/@thorvg/lottie-player/dist/${build}/thorvg.wasm`
+  size(player, w, h)
+  stage.append(player)
+  const loaded = new Promise((resolve, reject) => {
+    player.addEventListener("load", resolve)
+    player.addEventListener("error", () => reject(new Error("thorvg cannot load the file")))
+  })
+  await player.updateComplete
+  await player.load(await (await fetch(url)).json())
+  await loaded
+  return { draw: (frame) => player.seek(frame) }
+}
+
+function canvas(stage: HTMLElement, width: number, height: number): HTMLCanvasElement {
+  const c = Object.assign(document.createElement("canvas"), { width, height })
+  stage.append(c)
+  return c
+}
+
+function size(element: HTMLElement, w: number, h: number): void {
+  Object.assign(element.style, { display: "block", width: `${w}px`, height: `${h}px` })
+}
+
+const bytes = async (url: string) => new Uint8Array(await (await fetch(url)).arrayBuffer())
+/** Keeps the type checker from resolving paths that only exist on the server. */
+const load = (path: string): Promise<any> => import(path)
+
+function script(src: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    document.head.append(Object.assign(document.createElement("script"), { src, onload: () => resolve(), onerror: reject }))
+  })
+}

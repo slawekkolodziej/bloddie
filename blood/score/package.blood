@@ -1,0 +1,6 @@
+/// Developer tool: how different two renderings look. Never shipped.
+Package {
+    name: "score"
+    entry: "score.main"
+    deps: [Dep { name: "image", source: .Blood }]
+}
