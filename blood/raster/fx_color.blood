@@ -1,9 +1,9 @@
 /// Effects that map every color by itself.
 namespace raster
 
-/// How many numbers a [[dlist.Recolor]] needs.
+/// How many numbers a [[dlist.Recolor]] needs. All but the first two end with how much of the result to use.
 priv fn recolor_nums(kind: dlist.Recolor) -> u64 {
-    match kind { .Matrix => 20, .Table => 1024, .Tritone => 10, .Hsl => 8, .Mono => 6 }
+    match kind { .Matrix => 20, .Table => 1024, .Tritone => 10, .Hsl => 8, .Mono => 7 }
 }
 
 /// Pixel-by-pixel color effects. Flat art repeats colors, so the last answer is kept.
@@ -29,24 +29,38 @@ priv fn recolor(mut l: Layer, how: dlist.Recolor, v: [f32]) {
 @overflow(wrap)
 priv fn recolor_px(how: dlist.Recolor, v: [f32], px: u32) -> u32 {
     let c = straight(px)
-    let out = match how {
-        .Matrix => dlist.Color {
-            r: matrix_row(v[0..5], c)
-            g: matrix_row(v[5..10], c)
-            b: matrix_row(v[10..15], c)
-            a: matrix_row(v[15..20], c)
+    let x = [c.r, c.g, c.b, c.a]
+    let out = x
+    match how {
+        .Matrix => for i in 0u64..4 {
+            out[i] = v[i * 5 + 4]
+            for k in 0u64..4 { out[i] += v[i * 5 + k] * x[k] }
         }
-        .Table => dlist.Color {
-            r: v[unit_byte(c.r).to_u64()]
-            g: v[256 + unit_byte(c.g).to_u64()]
-            b: v[512 + unit_byte(c.b).to_u64()]
-            a: v[768 + unit_byte(c.a).to_u64()]
+        .Table => for i in 0u64..4 { out[i] = v[i * 256 + unit_byte(x[i]).to_u64()] }
+        _ => {
+            let to = rare_recolor(how, v, c)
+            let k = finite_unit(v[v.len - 1])
+            for i in 0u64..3 { out[i] = x[i] + (to[i] - x[i]) * k }
         }
-        .Tritone => tritone(v, c)
-        .Hsl => shift_hsl(v, c)
-        .Mono => mono(v, c)
     }
-    pack_color(out, 1.0)
+    pack_color(dlist.Color { r: out[0], g: out[1], b: out[2], a: out[3] }, 1.0)
+}
+
+/// Apart from the common ones, so that only those are built for speed.
+@inline(never)
+@overflow(wrap)
+priv fn rare_recolor(how: dlist.Recolor, v: [f32], c: dlist.Color) -> [f32; 3] {
+    if how is .Hsl { return shift_hsl(v, c) }
+    if how is .Mono {
+        let l = mono(v, [c.r, c.g, c.b])
+        return [l, l, l]
+    }
+    let l = luma_of(c) * 2.0
+    let at: u64 = if l < 1.0 { 0 } else { 3 }
+    let k = if l < 1.0 { l } else { l - 1.0 }
+    let out: [f32; 3] = [0.0f32; 3]
+    for i in 0u64..3 { out[i] = v[at + i] + (v[at + i + 3] - v[at + i]) * k }
+    out
 }
 
 @inline
@@ -65,35 +79,6 @@ priv fn straight(px: u32) -> dlist.Color {
 @inline
 @overflow(wrap)
 priv fn luma_of(c: dlist.Color) -> f32 { 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b }
-
-@inline
-@overflow(wrap)
-priv fn matrix_row(m: [f32], c: dlist.Color) -> f32 { m[0] * c.r + m[1] * c.g + m[2] * c.b + m[3] * c.a + m[4] }
-
-@overflow(wrap)
-priv fn tritone(v: [f32], c: dlist.Color) -> dlist.Color {
-    let l = luma_of(c) * 2.0
-    let from: u64 = if l < 1.0 { 0 } else { 3 }
-    let k = if l < 1.0 { l } else { l - 1.0 }
-    let ramp = dlist.Color {
-        r: v[from] + (v[from + 3] - v[from]) * k
-        g: v[from + 1] + (v[from + 4] - v[from + 1]) * k
-        b: v[from + 2] + (v[from + 5] - v[from + 2]) * k
-        a: c.a
-    }
-    mix_color(c, ramp, finite_unit(v[9]))
-}
-
-@inline
-@overflow(wrap)
-priv fn mix_color(a: dlist.Color, b: dlist.Color, k: f32) -> dlist.Color {
-    dlist.Color {
-        r: a.r + (b.r - a.r) * k
-        g: a.g + (b.g - a.g) * k
-        b: a.b + (b.b - a.b) * k
-        a: a.a + (b.a - a.a) * k
-    }
-}
 
 @inline
 @overflow(wrap)
@@ -116,7 +101,7 @@ priv fn hsl_of(c: dlist.Color) -> Hsl {
 
 /// `v` holds a scale and an offset each for hue, saturation and lightness, then a stretch and an amount.
 @overflow(wrap)
-priv fn shift_hsl(v: [f32], c: dlist.Color) -> dlist.Color {
+priv fn shift_hsl(v: [f32], c: dlist.Color) -> [f32; 3] {
     let from = hsl_of(c)
     let h = from.h * v[0] + v[1]
     let sat = finite_unit(from.s * v[2] + v[3])
@@ -125,8 +110,7 @@ priv fn shift_hsl(v: [f32], c: dlist.Color) -> dlist.Color {
     // Stretched as far as the color can go in both directions.
     let full = (l.min(1.0 - l) * 2.0).max(0.0)
     chroma = (chroma * v[6]).min(full)
-    let to = dlist.Color { r: l + chroma * hue_part(h), g: l + chroma * hue_part(h + 2.0 / 3.0), b: l + chroma * hue_part(h + 1.0 / 3.0), a: c.a }
-    mix_color(c, to, finite_unit(v[7]))
+    [l + chroma * hue_part(h), l + chroma * hue_part(h + 2.0 / 3.0), l + chroma * hue_part(h + 1.0 / 3.0)]
 }
 
 /// One channel of the pure hue, around zero.
@@ -134,16 +118,17 @@ priv fn shift_hsl(v: [f32], c: dlist.Color) -> dlist.Color {
 @overflow(wrap)
 priv fn hue_part(h: f32) -> f32 { finite_unit((6.0 * fract(h) - 3.0).abs() - 1.0) - 0.5 }
 
-/// Gray from the color's share of each primary and secondary hue.
+/// Gray from the color's share of each primary and secondary hue, by weights in the order of the
+/// color wheel. A color has at most one of each: its largest channel's, and that of the largest two.
 @overflow(wrap)
-priv fn mono(v: [f32], c: dlist.Color) -> dlist.Color {
-    let low = c.r.min(c.g).min(c.b)
-    let r = c.r - low
-    let g = c.g - low
-    let b = c.b - low
-    let y = r.min(g)
-    let cy = g.min(b)
-    let m = b.min(r)
-    let l = low + v[0] * (r - y - m) + v[1] * y + v[2] * (g - y - cy) + v[3] * cy + v[4] * (b - cy - m) + v[5] * m
-    dlist.Color { r: l, g: l, b: l, a: c.a }
+priv fn mono(v: [f32], x: [f32; 3]) -> f32 {
+    let low = x[0].min(x[1]).min(x[2])
+    let l = low
+    for i in 0u64..3 {
+        let own = x[i] - low
+        let next = (x[(i + 1) % 3] - low).min(own)
+        let last = (x[(i + 2) % 3] - low).min(own)
+        l += v[i * 2] * (own - next - last) + v[i * 2 + 1] * next
+    }
+    l
 }

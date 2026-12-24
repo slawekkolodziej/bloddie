@@ -43,35 +43,34 @@ priv fn grow_alpha(l: Layer, mut s: FxScratch, by: f32, inverse: bool) -> Area {
         let a = i.to_f32() / 255.0
         share[i] = (if i == 0 { OUT_OF_REACH } else { ((1.0 - a) * (2.0 * width + 1.0 - a) * scale).min(OUT_OF_REACH) }).to_u16()
     }
-    let view = view_of(l.area)
+    let t = area_intersect(l.touched, to)
+    let left = (t.x0 - to.x0).to_u64()
+    grow_bytes(mut s.cov, w)
     for y in 0..h {
-        let row = to.y0 + y.to_i32()
-        let inside = row >= l.touched.y0 && row < l.touched.y1
         let line = s.far.plane.slice_mut(y * stride, (y + 1) * stride)
-        line.fill(share[0])
-        for x in 0..w {
-            let col = to.x0 + x.to_i32()
-            let a: u32 = if inside && col >= l.touched.x0 && col < l.touched.x1 { shape_at(l, view, col, row) } else { 0 }
-            line[rim + x] = share[if inverse { 255 - a } else { a }]
+        line.fill(share[if inverse { 255u64 } else { 0 }])
+        let row = to.y0 + y.to_i32()
+        if row >= t.y0 && row < t.y1 {
+            shape_row(l, row, t, mut s.cov)
+            for x in 0..area_width(t) { line[rim + left + x] = share[if inverse { 255 - s.cov[x] } else { s.cov[x] }] }
         }
         nearest(s.far.plane, mut s.far.next, y * stride + rim, w, 1, rim, rim, s.far.costs)
     }
     let flat = padded(w, 1)
     grow_bytes(mut s.plane, h * flat)
-    for y in 0..h {
-        let from = y * stride + rim
-        nearest(s.far.next, mut s.far.plane, from, w, stride, y, h - 1 - y, s.far.costs)
-    }
     let last: u16 = 0
     let cov: u8 = 255
     for y in 0..h {
+        let from = y * stride + rim
+        nearest(s.far.next, mut s.far.plane, from, w, stride, y, h - 1 - y, s.far.costs)
+        let line = s.far.plane.view_of()[from..from + w]
+        let out = s.plane.slice_mut(y * flat, y * flat + w)
         for x in 0..w {
-            let d = s.far.plane[y * stride + rim + x]
-            if d != last {
-                last = d
-                cov = unit_byte(width + 1.0 - (d.to_f32() / scale).sqrt()).to_u8()
+            if line[x] != last {
+                last = line[x]
+                cov = unit_byte(width + 1.0 - (last.to_f32() / scale).sqrt()).to_u8()
             }
-            s.plane[y * flat + x] = cov
+            out[x] = cov
         }
     }
     to
@@ -99,68 +98,69 @@ priv fn nearest(from: [u16], mut to: [u16], at: u64, n: u64, step: u64, before: 
     }
 }
 
-/// How much of a pixel the layer's shape covers, however translucent it is there: alpha relative to
-/// the most opaque pixel around.
+/// How much of each pixel of row `y` of `t` the layer's shape covers, however translucent it is there: alpha
+/// relative to the most opaque pixel around.
 @overflow(wrap)
-priv fn shape_at(l: Layer, view: View, x: i32, y: i32) -> u32 {
-    let a = l.px[offset_in(view, x, y) + 3].to_u32()
-    if a == 0 || a == 255 { return a }
+priv fn shape_row(l: Layer, y: i32, t: Area, mut out: [u8]) {
+    let view = view_of(l.area)
+    let at = offset_in(view, t.x0, y) + 3
+    for i in 0..area_width(t) {
+        let a = l.px[at + i * 4]
+        out[i] = a
+        if a != 0 && a != 255 { out[i] = (a.to_u32() * 255 / most_around(l, view, t.x0 + i.to_i32(), y)).to_u8() }
+    }
+}
+
+@overflow(wrap)
+priv fn most_around(l: Layer, view: View, x: i32, y: i32) -> u32 {
     let t = l.touched
-    let most = a
+    let most: u32 = 0
     for row in std.num.max(y - 1, t.y0)..std.num.min(y + 2, t.y1) {
         for col in std.num.max(x - 1, t.x0)..std.num.min(x + 2, t.x1) {
             most = std.num.max(most, l.px[offset_in(view, col, row) + 3].to_u32())
         }
     }
-    a * 255 / most
+    most
 }
 
-/// Writes what lies within `width` of the layer's shape, but not in it, to `s.plane`.
+/// Draws all around the layer, up to `width` away: a line in `color` or, without one, more of the layer,
+/// in the colors that blurring takes there. It ends where the shape begins, so none shows through.
 @overflow(wrap)
-priv fn surround(l: Layer, mut s: FxScratch, width: f32) -> Area {
+priv fn surround(mut l: Layer, mut s: FxScratch, width: f32, color: Option<u32>, bounds: Area) {
     let to = grow_alpha(l, mut s, width, false)
-    let stride = padded(area_width(to), 1)
     let view = view_of(l.area)
     let t = area_intersect(l.touched, to)
+    let w = area_width(t)
     for y in t.y0..t.y1 {
-        let at = (y - to.y0).to_u64() * stride
-        for x in t.x0..t.x1 {
-            let i = at + (x - to.x0).to_u64()
-            s.plane[i] = mul_byte(s.plane[i].to_u32(), 255 - shape_at(l, view, x, y)).to_u8()
-        }
+        shape_row(l, y, t, mut s.cov)
+        let at = plane_at(to, t.x0, y)
+        for x in 0..w { s.plane[at + x] = mul_byte(s.plane[at + x].to_u32(), 255 - s.cov[x].to_u32()).to_u8() }
     }
-    to
-}
-
-/// Draws a line around the layer. It ends where the shape begins, so none shows through.
-@overflow(wrap)
-priv fn outline(mut l: Layer, mut s: FxScratch, color: u32, width: f32) {
-    let to = surround(l, mut s, width)
-    let n = area_width(to) * 4
-    // Side by side, the two shares of an edge pixel add up; over each other they would not.
-    for y in to.y0..to.y1 {
-        ink_row(mut s.row, shadow_row(s.plane, to, y), color)
-        let at = offset_in(view_of(l.area), to.x0, y)
-        blend_row(.Add, mut l.px.slice_mut(at, at + n), s.row.view_of()[0..n])
+    let own = color is .None
+    if own {
+        grow_bytes(mut s.base, l.px.len())
+        let _ = std.slice.copy_bytes(mut s.base.view_of_mut(), l.px)
+        blur_layer(mut l, mut s, grow_width(width), grow_width(width), false, bounds)
     }
     l.touched = area_union(l.touched, to)
-}
-
-/// Moves the edge outward. Blurring takes the layer's colors there.
-@overflow(wrap)
-priv fn swell(mut l: Layer, mut s: FxScratch, by: f32, bounds: Area) {
-    let to = surround(l, mut s, by)
-    grow_bytes(mut s.base, l.px.len())
-    let _ = std.slice.copy_bytes(mut s.base.view_of_mut(), l.px)
-    blur_layer(mut l, mut s, grow_width(by), grow_width(by), false, bounds)
-    l.touched = area_union(l.touched, to)
-    for y in l.touched.y0..l.touched.y1 {
-        let at = offset_in(view_of(l.area), l.touched.x0, y)
-        for x in l.touched.x0..l.touched.x1 {
-            let near = std.bytes.load_u32_le(l.px, at)
-            let more = if near >> 24u32 == 0 { 0 } else { mul_px(unpremultiply_px(near) | 0xFF00_0000, shadow_at(s.plane, to, x, y)) }
-            std.bytes.store_u32_le(mut l.px.items, at, std.bytes.load_u32_le(s.base, at) + more)
+    let ink = color ?? 0
+    // Blurring may have reached further than the line.
+    let all = if own { l.touched } else { to }
+    for y in all.y0..all.y1 {
+        let at = offset_in(view, all.x0, y)
+        let inside = y >= to.y0 && y < to.y1
+        let row = if inside { plane_at(to, all.x0, y) } else { 0 }
+        for x in all.x0..all.x1 {
+            let cov: u32 = if inside && x >= to.x0 && x < to.x1 { s.plane[row].to_u32() } else { 0 }
+            let px = std.bytes.load_u32_le(l.px, at)
+            if own {
+                ink = if cov == 0 || px >> 24u32 == 0 { 0 } else { unpremultiply_px(px) | 0xFF00_0000 }
+                px = std.bytes.load_u32_le(s.base, at)
+            }
+            // Side by side, the two shares of an edge pixel add up; over each other they would not.
+            if own || cov > 0 { std.bytes.store_u32_le(mut l.px.items, at, px + mul_px(ink, cov)) }
             at += 4
+            row += 1
         }
     }
 }
@@ -171,9 +171,9 @@ priv fn shrink(mut l: Layer, mut s: FxScratch, by: f32) {
     let to = grow_alpha(l, mut s, by, true)
     for y in l.touched.y0..l.touched.y1 {
         let at = offset_in(view_of(l.area), l.touched.x0, y)
-        for x in l.touched.x0..l.touched.x1 {
+        for inner in shadow_row(s.plane, to, y)[(l.touched.x0 - to.x0).to_u64()..(l.touched.x1 - to.x0).to_u64()] {
             let px = std.bytes.load_u32_le(l.px, at)
-            let left = 255 - shadow_at(s.plane, to, x, y)
+            let left = 255 - inner.to_u32()
             let own = px >> 24u32
             if left < own { std.bytes.store_u32_le(mut l.px.items, at, mul_px(px, left * 255 / own)) }
             at += 4

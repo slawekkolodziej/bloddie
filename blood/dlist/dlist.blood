@@ -99,10 +99,10 @@ pub enum Recolor {
     Matrix
     /// Four 256-entry tables (r, g, b, a), values 0..1.
     Table
-    /// Three colors for dark, middle and light, then how much of the result to use.
+    /// Three colors for dark, middle and light, then how much of the result to use, like all that follow.
     Tritone
     /// Scale and offset of hue (in turns), saturation and lightness, a stretch of the channels about their
-    /// middle, as far as the color allows, then how much of the result to use.
+    /// middle, as far as the color allows.
     Hsl
     /// Weights of the red, yellow, green, cyan, blue and magenta parts of a gray.
     Mono

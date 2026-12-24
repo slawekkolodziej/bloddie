@@ -156,8 +156,9 @@ priv const FROM_YIQ: [f32; 9] = [1.0, 0.956, 0.619, 1.0, -0.272, -0.647, 1.0, -1
 /// Black & White: a gray by hue, on request in the hue and saturation of one color.
 @overflow(wrap)
 priv fn gray(mut c: Chain, a: Args, mut out: dlist.List) {
-    let w = [0.0f32; 6]
+    let w = [0.0f32; 7]
     for i in 0u64..6 { w[i] = a.num(i) * 0.01 }
+    w[6] = 1.0
     c.map(.Mono, w, mut out)
     if !a.on(6) { return }
     let t = a.color(7)

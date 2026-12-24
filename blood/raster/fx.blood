@@ -94,8 +94,8 @@ priv fn apply_fx(mut l: Layer, mut s: FxScratch, f: dlist.Fx, nums: Vec<f32>, bo
         .Blur { sigma_x, sigma_y, repeat_edge } => blur_layer(mut l, mut s, sigma_x, sigma_y, repeat_edge, bounds)
         .Shadow { kind, color, dx, dy, size, gain, blend } => {
             let ink = pack_color(color, 1.0)
-            if kind is .Outline { outline(mut l, mut s, ink, size) } else if kind is .Choke {
-                if size < 0.0 { swell(mut l, mut s, -size, bounds) } else { shrink(mut l, mut s, size) }
+            if kind is .Outline { surround(mut l, mut s, size, .Some(ink), bounds) } else if kind is .Choke {
+                if size < 0.0 { surround(mut l, mut s, -size, .None, bounds) } else { shrink(mut l, mut s, size) }
             } else {
                 let satin = kind is .Satin || kind is .SatinInverted
                 let to = cast_shadow(l, mut s, if satin { 0.0 } else { dx }, if satin { 0.0 } else { dy }, size)
@@ -197,11 +197,16 @@ priv fn cast_shadow(l: Layer, mut s: FxScratch, dx: f32, dy: f32, sigma: f32) ->
     to
 }
 
+/// Where in `FxScratch.plane` the coverage of a pixel is, if the plane covers `to`.
+@inline
+@overflow(wrap)
+priv fn plane_at(to: Area, x: i32, y: i32) -> u64 { (y - to.y0).to_u64() * padded(area_width(to), 1) + (x - to.x0).to_u64() }
+
 /// The shadow's coverage in row `y` of `to`, which must hold that row.
 @inline
 @overflow(wrap)
 priv fn shadow_row(plane: Vec<u8>, to: Area, y: i32) -> [u8] {
-    let at = (y - to.y0).to_u64() * padded(area_width(to), 1)
+    let at = plane_at(to, to.x0, y)
     plane.view_of()[at..at + area_width(to)]
 }
 
