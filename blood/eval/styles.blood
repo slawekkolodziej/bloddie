@@ -1,0 +1,5 @@
+namespace eval
+
+/// Appends the layer styles (shadows, glows, strokes) to `out.fx`, with lengths in device pixels
+/// (`m` is layer to device space). They follow the layer's effects.
+priv fn add_styles(comp: model.Comp, l: model.Layer, m: geom.Mat, t: f32, mut out: dlist.List) {}

@@ -6,12 +6,29 @@ pub fn bench_static_strokes(mut b: std.perf.Bencher) -> u64 { play(mut b, turnin
 /// The same with a trim path running along each star.
 pub fn bench_animated_trims(mut b: std.perf.Bencher) -> u64 { play(mut b, turning(true)) }
 
+// `blood bench` grants no file access, so real files are timed by a test:
+// blood test -k "heavy corpus" --release --show-output
+test "timing heavy corpus files" {
+    provide { std.sys.Host } {
+        for name in ["motorcycle", "coding_ape", "man_and_pay_with_credit_card", "ph_onboarding_", "map_animation"] {
+            let path = "corpus/android/lottiefiles/$name.json"
+            if !std.sys.Fs.exists(path)? { continue }
+            let c = parse.load(std.sys.Fs.read(path)?)?.comp
+            let b = std.perf.Bencher.new(name)
+            assert play(mut b, c) > 0
+            std.sys.Stdio.eprintln("$name: ${(b.finish().stats.median_ns_per_iter / 1000.0).round()} us a frame")
+        }
+    }
+}
+
 priv fn play(mut b: std.perf.Bencher, c: model.Comp) -> u64 {
     let ev = Evaluator.new()
     let out = dlist.List.new()
+    let (w, h) = (c.width.to_u32(), c.height.to_u32())
     let n: u64 = 0
     while b.step() {
-        ev.frame(c, (n % 60).to_f32(), geom.IDENTITY, 500, 500, mut out)
+        let t = c.in_point + (c.out_point - c.in_point) * (n % 60).to_f32() / 60.0
+        ev.frame(c, t, geom.IDENTITY, w, h, mut out)
         n += 1
     }
     n + out.ops.len()
