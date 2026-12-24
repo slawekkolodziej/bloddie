@@ -94,3 +94,50 @@ test "odd images and matrices never trap" {
     }
     assert render_image(l, 1, 5, Vec.filled<u8>(20, 200)).len() == 324
 }
+
+test "leaving out the clear border of an image changes nothing" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    let w = t.pick(60) + 1
+    let h = t.pick(60) + 1
+    let x0 = t.pick(w)
+    let y0 = t.pick(h)
+    let x1 = x0 + t.pick(w - x0) + 1
+    let y1 = y0 + t.pick(h - y0) + 1
+    let rgba: Vec<u8> = []
+    for y in 0..h {
+        for x in 0..w {
+            let inside = x >= x0 && x < x1 && y >= y0 && y < y1
+            for c in 0u64..4 { rgba.push(if !inside { 0 } else if c == 3 { 255 } else { t.pick(256).to_u8() }) }
+        }
+    }
+    let scale = 0.1 + t.pick(200).to_f32() * 0.01
+    let l = new_list(40, 40)
+    let mat = geom.Mat.translate(t.pick(20).to_f32(), t.pick(20).to_f32()).mul(geom.Mat.rotation(t.pick(360).to_f32())).mul(geom.Mat.scaling(scale, scale))
+    add_image(mut l, mat, w.to_f32(), h.to_f32(), 1.0)
+    let cut = render_image(l, w.to_u32(), h.to_u32(), rgba)
+    // Corners that are not quite clear keep the whole image.
+    for i in [3u64, rgba.len() - 1] { rgba[i] = std.num.max(rgba[i], 1) }
+    let whole = render_image(l, w.to_u32(), h.to_u32(), rgba)
+    for i in 0..cut.len() / 4 {
+        let (p, q) = (px_at(cut, i), px_at(whole, i))
+        // The fainter a pixel, the less its color says.
+        let alpha = (q >> 24u32).to_i32()
+        assert ((p >> 24u32).to_i32() - alpha).abs() <= 2
+        for shift in [0u32, 8, 16] { assert (((p >> shift) & 255).to_i32() - ((q >> shift) & 255).to_i32()).abs() * alpha <= 510 + 2 * alpha }
+    }
+}
+
+test "a moving image redraws only around what is not clear in it" {
+    let rgba = Vec.filled<u8>(100 * 100 * 4, 0)
+    for y in 50u64..54 { for c in 0u64..16 { rgba[(y * 100 + 20) * 4 + c] = 255 } }
+    let r = Renderer.new()
+    let s = Surface.new()
+    s.set_image(7, 100, 100, rgba)
+    let l = new_list(100, 100)
+    add_image(mut l, geom.IDENTITY, 100.0, 100.0, 1.0)
+    let px = render_with(mut r, mut s, l)
+    let next = new_list(100, 100)
+    add_image(mut next, geom.Mat.translate(3.0, 0.0), 100.0, 100.0, 1.0)
+    let d = r.render(mut s, next, mut px.view_of_mut(), false)
+    assert d.x >= 15 && d.y >= 45 && d.w <= 20 && d.h <= 15
+}

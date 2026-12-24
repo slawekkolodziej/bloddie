@@ -138,39 +138,19 @@ priv fn halve(mut px: Vec<u8>, big: Level, small: Level) {
     // A side that is already 1 px long averages its only pixel with itself.
     let dx: u64 = if big.w > 1 { 4 } else { 0 }
     let dy: u64 = if big.h > 1 { big.w * 4 } else { 0 }
-    let low = std.simd.u16x16.splat(255u16)
-    let two = std.simd.u16x16.splat(2u16)
-    let s8 = std.simd.u16x16.splat(8u16)
-    let even: [u8; 64] = [0u8; 64]
-    let odd: [u8; 64] = [0u8; 64]
     for y in 0..small.h {
         let from = big.at + y * 2 * big.w * 4
         let to = small.at + y * small.w * 4
-        let x: u64 = 0
-        while x + 8 <= small.w {
-            for i in 0u64..2 {
-                let at = from + x * 8 + i * 32
-                let a = std.simd.u16x16.load(px, at)
-                let b = std.simd.u16x16.load(px, at + dy)
-                std.simd.u16x16.store((a & low) + (b & low), mut even, i * 32)
-                std.simd.u16x16.store((a >> s8) + (b >> s8), mut odd, i * 32)
-            }
-            let (a, b) = unzip(even)
-            let (c, d) = unzip(odd)
-            std.simd.u16x16.store(((a + b + two) >> two) | (((c + d + two) >> two) << s8), mut px, to + x * 4)
-            x += 8
-        }
-        while x < small.w {
+        for x in 0..small.w {
             let at = from + x * 8
-            let sum: u32 = 0x0002_0002
-            let high = sum
+            let even: u32 = 0x0002_0002
+            let odd = even
             for p in [at, at + dx, at + dy, at + dx + dy] {
                 let v = std.bytes.load_u32_le(px, p)
-                sum += v & 0x00FF_00FF
-                high += (v >> 8u32) & 0x00FF_00FF
+                even += v & 0x00FF_00FF
+                odd += (v >> 8u32) & 0x00FF_00FF
             }
-            std.bytes.store_u32_le(mut px.items, to + x * 4, ((sum >> 2u32) & 0x00FF_00FF) | (((high >> 2u32) & 0x00FF_00FF) << 8u32))
-            x += 1
+            std.bytes.store_u32_le(mut px.items, to + x * 4, ((even >> 2u32) & 0x00FF_00FF) | (((odd >> 2u32) & 0x00FF_00FF) << 8u32))
         }
     }
 }
