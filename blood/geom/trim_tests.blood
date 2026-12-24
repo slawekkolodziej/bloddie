@@ -1,0 +1,99 @@
+namespace geom
+
+priv fn trimmed(src: Path, start: f32, end: f32, offset: f32, each: bool) -> Path {
+    let s = Scratch.new()
+    let out = Path.new()
+    trim(src, start, end, offset, each, mut s, mut out)
+    out
+}
+
+priv fn length_of(p: Path) -> f32 {
+    let s = Scratch.new()
+    p.length(mut s)
+}
+
+test "trim keeps the asked fraction of the length, wrapping or not" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for _ in 0..20u32 {
+        let src = random_path(mut rng, 1 + rng.below(3), 1 + rng.below(6))
+        let total = length_of(src)
+        let (a, b, o) = (rng.unit_f32(), rng.unit_f32(), rng.range_f32(-2.0, 2.0))
+        for each in [false, true] {
+            let got = length_of(trimmed(src, a, b, o, each))
+            assert close_to(got, total * (a - b).abs(), total * 2e-3 + 0.02)
+        }
+    }
+}
+
+test "trim leaves a full range untouched and an empty one empty" {
+    let src = circle(0.0, 0.0, 10.0)
+    let full = trimmed(src, 0.0, 1.0, 0.3, false)
+    assert full.pts.len() == src.pts.len() && full.pts[4] == src.pts[4]
+    assert trimmed(src, 1.0, 0.0, 0.0, false).pts.len() == src.pts.len()
+    assert trimmed(src, 0.4, 0.4, 0.1, false).is_empty()
+    assert trimmed(src, -3.0, 0.0, 0.0, false).is_empty()
+}
+
+test "trim runs through the start of a closed contour without a seam" {
+    let src = square(0.0, 0.0, 10.0)
+    // From the middle of the top edge, round the top right corner, to the middle of the right one.
+    let p = trimmed(src, 0.0, 0.25, -0.125, false)
+    assert count_contours(p) == 1
+    assert p.pts.len() == 3
+    assert same_point(p.pts[0], vec2(5.0, 0.0), 1e-3) && p.pts[1] == vec2(10.0, 0.0) && same_point(p.pts[2], vec2(10.0, 5.0), 1e-3)
+}
+
+test "trim splits an open contour that wraps in two" {
+    let src = Path.new()
+    src.move_to(vec2(0.0, 0.0))
+    src.line_to(vec2(100.0, 0.0))
+    let p = trimmed(src, 0.0, 0.5, 0.75, false)
+    assert count_contours(p) == 2
+    assert p.bounds() == Rect { x0: 0.0, y0: 0.0, x1: 100.0, y1: 0.0 }
+}
+
+test "trim treats contours as one path, or each on its own" {
+    let src = square(0.0, 0.0, 10.0)
+    src.append_all(square(50.0, 0.0, 10.0))
+    let one = trimmed(src, 0.0, 0.5, 0.0, false)
+    assert count_contours(one) == 1 && one.bounds().x1 == 10.0
+    assert count_contours(trimmed(src, 0.0, 0.5, 0.0, true)) == 2
+}
+
+test "trim_run continues over separate paths" {
+    let s = Scratch.new()
+    let out = Path.new()
+    let a = square(0.0, 0.0, 10.0)
+    let b = square(50.0, 0.0, 10.0)
+    trim_run(a, 0.25, 0.75, 0.0, 0.0, 80.0, mut s, mut out)
+    assert close_to(length_of(out), 20.0, 0.01) && out.pts[0] == vec2(0.0, 10.0)
+    trim_run(b, 0.25, 0.75, 0.0, 40.0, 80.0, mut s, mut out)
+    assert close_to(length_of(out), 20.0, 0.01) && out.pts[0] == vec2(60.0, 0.0)
+}
+
+test "trim survives senseless numbers" {
+    let nan: f32 = 0.0 / 0.0
+    let src = circle(0.0, 0.0, 10.0)
+    assert trimmed(src, 0.0, 0.5, nan, false).is_empty()
+    src.pts[3] = vec2(nan, 1.0)
+    assert trimmed(src, 0.0, 0.5, 0.0, false).is_empty()
+    assert trimmed(Path.new(), 0.0, 0.5, 0.0, true).is_empty()
+}
+
+test "Ruler.at walks a path, extends open ends and wraps closed ones" {
+    let c = Contour.new()
+    let r = Ruler.new()
+    let p = Path.new()
+    p.move_to(vec2(0.0, 0.0))
+    p.line_to(vec2(10.0, 0.0))
+    p.line_to(vec2(10.0, 10.0))
+    r.set(p, mut c)
+    assert r.total == 20.0
+    assert same_point(r.at(15.0).pos, vec2(10.0, 5.0), 1e-4) && same_point(r.at(15.0).dir, vec2(0.0, 1.0), 1e-4)
+    assert same_point(r.at(-5.0).pos, vec2(-5.0, 0.0), 1e-4) && same_point(r.at(23.0).pos, vec2(10.0, 13.0), 1e-4)
+    r.set(circle(0.0, 0.0, 10.0), mut c)
+    assert same_point(r.at(r.total * 1.25).pos, vec2(10.0, 0.0), 0.01)
+    assert same_point(r.at(r.total * -0.25).dir, vec2(0.0, -1.0), 0.01)
+    r.set(Path.new(), mut c)
+    assert r.at(3.0).pos == ORIGIN
+}

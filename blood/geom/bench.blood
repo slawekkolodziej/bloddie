@@ -1,0 +1,68 @@
+/// `blood bench -k NAME`. The subject is a wavy closed path of twenty curves, about 200 units
+/// across, at a tolerance a quarter of a pixel wide or less.
+namespace geom
+
+priv fn wavy(phase: f32) -> Path {
+    let p = Path.new()
+    p.add_star(Star {
+        center: vec2(100.0 + phase, 100.0), points: 10.0, rotation: phase
+        outer: 100.0, outer_round: 0.9, inner: 70.0, inner_round: 0.9, polygon: false, reversed: false
+    })
+    p
+}
+
+const BENCH_TOL: f32 = 0.1
+
+priv fn bench_stroke_pen(mut b: std.perf.Bencher, pen: Pen) -> u64 {
+    let src = wavy(0.0)
+    let s = Scratch.new()
+    let out = Path.new()
+    while b.step() { stroke(src, pen, BENCH_TOL, mut s, mut out) }
+    out.pts.len()
+}
+
+pub fn bench_stroke_thin(mut b: std.perf.Bencher) -> u64 { bench_stroke_pen(mut b, Pen { width: 4.0 }) }
+pub fn bench_stroke_fat(mut b: std.perf.Bencher) -> u64 { bench_stroke_pen(mut b, Pen { width: 60.0, join: .Round }) }
+
+pub fn bench_stroke_rect(mut b: std.perf.Bencher) -> u64 {
+    let src = Path.new()
+    src.add_rect(ORIGIN, vec2(100.0, 50.0), 0.0, false)
+    let s = Scratch.new()
+    let out = Path.new()
+    while b.step() { stroke(src, Pen { width: 4.0 }, BENCH_TOL, mut s, mut out) }
+    out.pts.len()
+}
+
+pub fn bench_trim(mut b: std.perf.Bencher) -> u64 {
+    let src = wavy(0.0)
+    let s = Scratch.new()
+    let out = Path.new()
+    while b.step() { trim(src, 0.13, 0.61, 0.7, false, mut s, mut out) }
+    out.pts.len()
+}
+
+pub fn bench_dash(mut b: std.perf.Bencher) -> u64 {
+    let src = wavy(0.0)
+    let s = Scratch.new()
+    let out = Path.new()
+    let pattern: [f32; 2] = [10.0, 6.0]
+    while b.step() { dash(src, pattern, 3.0, mut s, mut out) }
+    out.pts.len()
+}
+
+pub fn bench_merge(mut b: std.perf.Bencher) -> u64 {
+    let one = wavy(0.0)
+    let two = wavy(31.0)
+    let s = Scratch.new()
+    let out = Path.new()
+    while b.step() { merge(one, two, .Union, BENCH_TOL, mut s, mut out) }
+    out.pts.len()
+}
+
+pub fn bench_offset(mut b: std.perf.Bencher) -> u64 {
+    let src = wavy(0.0)
+    let s = Scratch.new()
+    let out = Path.new()
+    while b.step() { offset_path(src, 5.0, .Miter, 4.0, BENCH_TOL, mut s, mut out) }
+    out.pts.len()
+}

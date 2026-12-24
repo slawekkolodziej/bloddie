@@ -1,0 +1,195 @@
+/// Trim paths, and walking a path by distance.
+namespace geom
+
+@inline
+pub fn Seg.length(s: Seg) -> f32 { if s.line { s.c.p3.sub(s.c.p0).len() } else { s.c.length() } }
+
+/// Fills `lens` with the length of each segment and returns the sum.
+pub fn Contour.measure(c: Contour, mut lens: Vec<f32>) -> f32 {
+    lens.clear()
+    let sum: f32 = 0.0
+    for s in c.segs {
+        let n = s.length()
+        lens.push(n)
+        sum += n
+    }
+    sum
+}
+
+/// Arc length of all contours together.
+pub fn Path.length(p: Path, mut s: Scratch) -> f32 {
+    let at = Cursor {}
+    let sum: f32 = 0.0
+    while p.next_contour(mut at, mut s.contour) {
+        for seg in s.contour.segs { sum += seg.length() }
+    }
+    sum
+}
+
+/// The parameter `s` further along the segment than `from`, where `total` is its whole length.
+@inline
+pub fn Seg.t_after(g: Seg, from: f32, s: f32, total: f32) -> f32 {
+    if g.line { (from + s / total).min(1.0) } else { g.c.t_after(from, s, total) }
+}
+
+/// A trim range within 0..1 after wrapping: `[a, b]`, and `[0, wrap]` when it passes the end.
+@derive(Copy)
+priv struct Window { a: f32, b: f32, wrap: f32, all: bool, none: bool }
+
+priv fn trim_window(start: f32, end: f32, offset: f32) -> Window {
+    let (s, e) = (start.max(0.0).min(1.0), end.max(0.0).min(1.0))
+    let (lo, hi) = (s.min(e), s.max(e))
+    let none = !(hi - lo > 1e-6) || !offset.is_finite()
+    let all = hi - lo >= 1.0 - 1e-6
+    let shift = if none { 0.0 } else { offset - offset.floor() }
+    let (a, b) = (lo + shift, hi + shift)
+    if a >= 1.0 { return Window { a: a - 1.0, b: b - 1.0, wrap: 0.0, all, none } }
+    Window { a, b: b.min(1.0), wrap: (b - 1.0).max(0.0), all, none }
+}
+
+/// Keeps the part of `src` between `start` and `end`, fractions of its length in either order,
+/// both moved by `offset` (Lottie's degrees over 360) and wrapping around. `each` trims every
+/// contour on its own; otherwise all contours are one long path. Replaces `out`.
+pub fn trim(src: Path, start: f32, end: f32, offset: f32, each: bool, mut s: Scratch, mut out: Path) {
+    let total = if each { 0.0 } else { src.length(mut s) }
+    trim_part(src, start, end, offset, each, 0.0, total, mut s, mut out)
+}
+
+/// [[trim]] for one path of several that count as one long path: `before` is the length of the
+/// paths ahead of this one and `total` that of all of them (see [[Path.length]]).
+pub fn trim_run(src: Path, start: f32, end: f32, offset: f32, before: f32, total: f32, mut s: Scratch, mut out: Path) {
+    trim_part(src, start, end, offset, false, before, total, mut s, mut out)
+}
+
+priv fn trim_part(src: Path, start: f32, end: f32, offset: f32, each: bool, before: f32, total: f32, mut s: Scratch, mut out: Path) {
+    out.clear()
+    let w = trim_window(start, end, offset)
+    if w.none { return }
+    if w.all {
+        out.append_all(src)
+        return
+    }
+    if !src.is_sane() { return }
+    let base = before
+    let at = Cursor {}
+    while src.next_contour(mut at, mut s.contour) {
+        let len = s.contour.measure(mut s.lens)
+        if !(len > 0.0) { continue }
+        let all = if each { len } else { total }
+        let first = Range { lo: w.a * all - base, hi: w.b * all - base }.within(len)
+        let second = Range { lo: -base, hi: w.wrap * all - base }.within(len)
+        // Rounding must not leave a speck, which a round cap would turn into a dot.
+        let speck = all * 1e-5
+        let has_first = first.hi - first.lo > speck
+        let has_second = second.hi - second.lo > speck
+        let whole = Range { lo: speck, hi: len - speck }
+        if (has_first && first.covers(whole)) || (has_second && second.covers(whole)) {
+            out.push_contour(s.contour)
+        } else if has_first && has_second && s.contour.closed && first.hi >= whole.hi && second.lo <= whole.lo {
+            // One visible stretch through the start point: no seam there.
+            out.push_range(s.contour, s.lens, Range { lo: first.lo, hi: len }, false)
+            out.push_range(s.contour, s.lens, second, true)
+        } else {
+            if has_first { out.push_range(s.contour, s.lens, first, false) }
+            if has_second { out.push_range(s.contour, s.lens, second, false) }
+        }
+        if !each { base += len }
+    }
+}
+
+/// A stretch of a contour, as distances from its start.
+@derive(Copy, Eq, Show)
+priv struct Range { lo: f32, hi: f32 }
+
+@inline priv fn Range.within(r: Range, len: f32) -> Range { Range { lo: r.lo.max(0.0), hi: r.hi.min(len) } }
+@inline priv fn Range.covers(r: Range, o: Range) -> bool { r.lo <= o.lo && r.hi >= o.hi }
+
+/// Appends a stretch of a contour. `join` continues the current contour of `p` instead of
+/// starting a new one.
+priv fn Path.push_range(mut p: Path, c: Contour, lens: Vec<f32>, r: Range, join: bool) {
+    let pos: f32 = 0.0
+    let started = join
+    for i in 0..c.segs.len() {
+        let len = lens[i]
+        let next = pos + len
+        if next > r.lo && pos < r.hi && len > 0.0 {
+            let seg = c.segs[i]
+            let t0 = if r.lo > pos { seg.t_after(0.0, r.lo - pos, len) } else { 0.0 }
+            let t1 = if r.hi < next { seg.t_after(t0, r.hi - pos.max(r.lo), len) } else { 1.0 }
+            if t1 > t0 {
+                let part = if t0 == 0.0 && t1 == 1.0 { seg } else { seg.sub(t0, t1) }
+                if !started { p.move_to(part.c.p0) }
+                started = true
+                p.push_seg(part)
+            }
+        }
+        pos = next
+    }
+}
+
+/// A path prepared for "what is at this distance" questions, such as text on a path. All
+/// contours count as one path.
+pub struct Ruler {
+    segs: Vec<Seg>
+    /// Distance from the start of the path to the end of each segment.
+    ends: Vec<f32>
+    pub total: f32
+    /// A single closed contour: distances wrap around.
+    pub closed: bool
+}
+
+/// `dir` is a unit vector, or zero on a path without length.
+@derive(Copy, Eq, Show)
+pub struct Spot { pub pos: Vec2, pub dir: Vec2 }
+
+pub fn Ruler.new() -> Ruler { Ruler { segs: [], ends: [], total: 0.0, closed: false } }
+
+/// Measures `p`, replacing whatever was measured before.
+pub fn Ruler.set(mut r: Ruler, p: Path, mut c: Contour) {
+    r.segs.clear()
+    r.ends.clear()
+    r.total = 0.0
+    r.closed = false
+    if !p.is_sane() { return }
+    let at = Cursor {}
+    let count: u32 = 0
+    while p.next_contour(mut at, mut c) {
+        count += 1
+        r.closed = c.closed && count == 1
+        for s in c.segs {
+            let len = s.length()
+            if len > 0.0 {
+                r.total += len
+                r.segs.push(s)
+                r.ends.push(r.total)
+            }
+        }
+    }
+}
+
+/// Position and direction at a distance along the path. Beyond an open end the path continues
+/// straight on; a closed one wraps.
+pub fn Ruler.at(r: Ruler, distance: f32) -> Spot {
+    let n = r.segs.len()
+    if n == 0 || !distance.is_finite() { return Spot { pos: ORIGIN, dir: ORIGIN } }
+    let d = if r.closed { distance - (distance / r.total).floor() * r.total } else { distance }
+    if d <= 0.0 {
+        let c = r.segs[0].c
+        let dir = c.start_dir()
+        return Spot { pos: c.p0.add(dir.scale(d)), dir }
+    }
+    if d >= r.total {
+        let c = r.segs[n - 1].c
+        let dir = c.end_dir()
+        return Spot { pos: c.p3.add(dir.scale(d - r.total)), dir }
+    }
+    let (lo, hi) = (0u64, n - 1)
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if r.ends[mid] < d { lo = mid + 1 } else { hi = mid }
+    }
+    let begin = if lo > 0 { r.ends[lo - 1] } else { 0.0 }
+    let seg = r.segs[lo]
+    let t = seg.t_after(0.0, d - begin, r.ends[lo] - begin)
+    Spot { pos: seg.c.at(t), dir: seg.c.dir(t) }
+}
