@@ -105,7 +105,7 @@ priv fn draw_image(
     mut touched: Area,
 ) {
     let .Some(p) = place_image(images, image, mat) else { return }
-    let part = Clip { area: area_intersect(part.area, area_of(p, mat)), ..part }
+    let part = clip_to(part, area_of(p, mat))
     let quad = std.mem.replace(mut s.quad, geom.Path.new())
     quad.clear()
     for c in corners(p.part) { if quad.pts.len() == 0 { quad.move_to(mat.apply(c)) } else { quad.line_to(mat.apply(c)) } }

@@ -241,6 +241,30 @@ priv fn five_far_apart(x: f32) -> dlist.List {
     l
 }
 
+/// A picture inside up to three boxes, which `disguise` gives one point more, so that they are not taken for boxes.
+priv fn boxed(seed: u64, disguise: bool) -> dlist.List {
+    let t = std.tape.fresh(seed)
+    let l = new_list(40, 40)
+    let depth = 1 + t.pick(3)
+    for _ in 0..depth {
+        // Sides on whole pixels, next to each other or off the canvas are all worth a try.
+        let part = [0.0f32, 0.01, 0.5, 0.99][t.pick(4)]
+        let x0 = t.pick(20).to_f32() - 4.0 + part
+        let y0 = t.pick(20).to_f32() - 4.0 + part
+        let x1 = (x0 + t.pick(40).to_f32()).floor() + unit(mut t)
+        let y1 = (y0 + t.pick(40).to_f32()).floor() + unit(mut t)
+        add_clip(mut l, if disguise { polygon([x0, y0, (x0 + x1) / 2.0, y0, x1, y0, x1, y1, x0, y1]) } else { polygon([x0, y0, x1, y0, x1, y1, x0, y1]) })
+    }
+    add_solid(mut l, rect(0.0, 0.0, 40.0, 40.0), GREEN)
+    gen_ops(mut t, mut l, 40.0, 2)
+    for _ in 0..depth { l.ops.push(.PopClip) }
+    l
+}
+
+test "a clip that is a box draws like any other of that shape" (seed: u64) {
+    assert render_once(boxed(seed, false)) == render_once(boxed(seed, true))
+}
+
 test "small things far apart are redrawn one by one" {
     let r = Renderer.new()
     let s = Surface.new()
