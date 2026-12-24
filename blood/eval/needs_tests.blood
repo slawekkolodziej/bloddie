@@ -9,7 +9,7 @@ priv fn needs_with(change: (mut model.Comp, mut model.Layer) -> ()) -> u32 {
     needs(c)
 }
 
-priv fn mk_effect(mut c: model.Comp, name: str, enabled: bool) -> model.Span {
+priv fn mk_named_effect(mut c: model.Comp, name: str, enabled: bool) -> model.Span {
     c.names.push(name.clone())
     let match_name = c.names.len().to_u32() - 1
     c.effects.push(model.Effect { ty: 5, name: 0, match_name, enabled, params: NO_SPAN })
@@ -17,7 +17,7 @@ priv fn mk_effect(mut c: model.Comp, name: str, enabled: bool) -> model.Span {
 }
 
 priv fn effect_needs(name: str, on: bool) -> u32 {
-    needs_with() { mut c, mut l => l.effects = mk_effect(mut c, name, on) }
+    needs_with() { mut c, mut l => l.effects = mk_named_effect(mut c, name, on) }
 }
 
 priv fn mask_needs(expand: f32, feather: f32) -> u32 {

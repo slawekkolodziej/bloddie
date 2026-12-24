@@ -57,10 +57,10 @@ priv fn gen_fx(mut t: std.Tape, mut l: dlist.List) -> dlist.Fx {
     let sigma = unit(mut t) * unit(mut t) * 9.0
     let dx = unit(mut t) * 16.0 - 8.0
     let dy = unit(mut t) * 16.0 - 8.0
-    match t.pick(6) {
+    match t.pick(13) {
         0 => .Blur { sigma_x: sigma, sigma_y: if t.pick(2) == 0 { sigma } else { 0.0 }, repeat_edge: t.pick(3) == 0 }
-        1 => .DropShadow { color: gen_color(mut t), dx, dy, sigma, only: t.pick(4) == 0 }
-        2 => .InnerShadow { color: gen_color(mut t), dx, dy, sigma, blend: gen_blend(mut t) }
+        1 => .DropShadow { color: gen_color(mut t), dx, dy, sigma, only: t.pick(4) == 0, gain: 1.0 + unit(mut t) }
+        2 => .InnerShadow { color: gen_color(mut t), dx, dy, sigma, blend: gen_blend(mut t), gain: 1.0 + unit(mut t), center: t.pick(3) == 0 }
         3 => {
             let at = l.nums.len().to_u32()
             for i in 0..20 { l.nums.push(if i % 6 == 0 { 0.9 } else { unit(mut t) * 0.3 - 0.1 }) }
@@ -72,8 +72,38 @@ priv fn gen_fx(mut t: std.Tape, mut l: dlist.List) -> dlist.Fx {
             for i in 0..1024 { l.nums.push((1.0 - (i % 256).to_f32() / 255.0) * k) }
             .Lut(dlist.Span { at, len: 1024 })
         }
+        5 => .Satin { color: gen_color(mut t), dx, dy, sigma, invert: t.pick(2) == 0 }
+        6 => .Outline { color: gen_color(mut t), width: sigma }
+        7 => .Shrink { by: sigma * 0.5 }
+        8 => .Hsl { m: gen_nums(mut t, mut l, 7) }
+        9 => .Mono { m: gen_nums(mut t, mut l, 6) }
+        10 => .Warp { kind: .Tile, m: gen_warp(mut t, mut l, .Tile) }
+        11 => .Warp { kind: if t.pick(2) == 0 { .Bulge } else { .Pin }, m: gen_warp(mut t, mut l, .Bulge) }
         _ => .Tritone { shadows: gen_color(mut t), mids: gen_color(mut t), highlights: gen_color(mut t), amount: unit(mut t) }
     }
+}
+
+priv fn gen_nums(mut t: std.Tape, mut l: dlist.List, n: u32) -> dlist.Span {
+    let at = l.nums.len().to_u32()
+    for _ in 0..n { l.nums.push(unit(mut t)) }
+    dlist.Span { at, len: n }
+}
+
+/// The numbers of a `Warp` or `PopMap`, for a layer the size of the canvas.
+priv fn gen_warp(mut t: std.Tape, mut l: dlist.List, kind: dlist.Warp) -> dlist.Span {
+    let size = l.width.to_f32()
+    let a = gen_point(mut t, size)
+    let rest: [f32; 13] = match kind {
+        .Tile => [a.x, a.y, 5.0 + size * unit(mut t), 5.0 + size * unit(mut t), size, size, a.x * 0.5, 0.0, size, size, t.pick(2).to_f32(), unit(mut t), 0.0]
+        .Map => [size, size, unit(mut t) * 20.0 - 10.0, unit(mut t) * 20.0, t.pick(11).to_f32(), t.pick(11).to_f32(), t.pick(2).to_f32(), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        .Bulge | .Pin => [size * 0.5, size * 0.4, 9.0, 14.0, 0.8, 1.08, unit(mut t), 1.0, 1.0, 0.0, 0.0, 0.0, 0.0]
+    }
+    let m = geom.Mat.rotation(unit(mut t) * 40.0)
+    let inv = m.invert() ?? geom.IDENTITY
+    let at = l.nums.len().to_u32()
+    for x in [inv.a, inv.b, inv.c, inv.d, inv.tx, inv.ty, m.a, m.b, m.c, m.d, m.tx, m.ty, 1.0 + 3.0 * unit(mut t)] { l.nums.push(x) }
+    for x in rest { l.nums.push(x) }
+    dlist.Span { at, len: 26 }
 }
 
 priv fn gen_ops(mut t: std.Tape, mut l: dlist.List, size: f32, depth: u64) {
@@ -94,6 +124,9 @@ priv fn gen_ops(mut t: std.Tape, mut l: dlist.List, size: f32, depth: u64) {
                 let b = gen_fx(mut t, mut l)
                 let fx: [dlist.Fx; 2] = [a, b]
                 add_pop(mut l, if t.pick(2) == 0 { 1.0 } else { unit(mut t) }, gen_blend(mut t), fx[0..t.pick(3)])
+            } else if t.pick(4) == 0 {
+                let m = gen_warp(mut t, mut l, .Map)
+                l.ops.push(.PopMap { m })
             } else {
                 l.ops.push(.PopMatte([dlist.Matte.Alpha, .AlphaInverted, .Luma, .LumaInverted][t.pick(4)]))
             }

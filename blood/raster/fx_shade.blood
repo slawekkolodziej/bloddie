@@ -88,18 +88,28 @@ priv fn satin(mut l: Layer, mut s: FxScratch, color: u32, dx: f32, dy: f32, sigm
 @overflow(wrap)
 priv fn fract(x: f32) -> f32 { x - x.floor() }
 
-/// `v` holds a scale and an offset each for hue, saturation and lightness, then a stretch.
+/// Each 0..1.
+@derive(Copy)
+priv struct Hsl { priv h: f32, priv s: f32, priv l: f32 }
+
 @overflow(wrap)
-priv fn shift_hsl(v: [f32], c: dlist.Color) -> dlist.Color {
+priv fn hsl_of(c: dlist.Color) -> Hsl {
     let hi = c.r.max(c.g).max(c.b)
     let lo = c.r.min(c.g).min(c.b)
     let d = hi - lo
     let light = (hi + lo) * 0.5
     let hue = if d <= 0.0 { 0.0 } else if hi == c.r { (c.g - c.b) / d } else if hi == c.g { (c.b - c.r) / d + 2.0 } else { (c.r - c.g) / d + 4.0 }
     let room = 1.0 - (2.0 * light - 1.0).abs()
-    let h = hue / 6.0 * v[0] + v[1]
-    let sat = finite_unit((if room > 0.0 { d / room } else { 0.0 }) * v[2] + v[3])
-    let l = finite_unit(light * v[4] + v[5])
+    Hsl { h: fract(hue / 6.0), s: if room > 0.0 { d / room } else { 0.0 }, l: light }
+}
+
+/// `v` holds a scale and an offset each for hue, saturation and lightness, then a stretch.
+@overflow(wrap)
+priv fn shift_hsl(v: [f32], c: dlist.Color) -> dlist.Color {
+    let from = hsl_of(c)
+    let h = from.h * v[0] + v[1]
+    let sat = finite_unit(from.s * v[2] + v[3])
+    let l = finite_unit(from.l * v[4] + v[5])
     let chroma = (1.0 - (2.0 * l - 1.0).abs()) * sat
     // Stretched as far as the color can go in both directions.
     let full = (l.min(1.0 - l) * 2.0).max(0.0)

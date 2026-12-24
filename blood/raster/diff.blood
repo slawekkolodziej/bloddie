@@ -85,7 +85,7 @@ priv fn visible_area(l: dlist.List, s: Scopes, i: u64, canvas: Area) -> Area {
         .Fill { bounds, blend, .. } => if blend is .DstIn { layer_area(l, s, at, canvas) } else { area_around(bounds) }
         .Image { bounds, blend, .. } => if blend is .DstIn { layer_area(l, s, at, canvas) } else { area_around(bounds) }
         .Pop { blend, .. } => if blend is .DstIn { layer_area(l, s, at, canvas) } else { NO_AREA }
-        .PopMatte(_) => layer_area(l, s, at, canvas)
+        .PopMatte(_) | .PopMap(_) => layer_area(l, s, at, canvas)
         .Push(bounds) => if s.mate[i] != NO_OP && layer_fills(l, s.mate[i].to_u64()) {
             area_spread(area_around(bounds), s.reach[i])
         } else {
@@ -97,7 +97,11 @@ priv fn visible_area(l: dlist.List, s: Scopes, i: u64, canvas: Area) -> Area {
         let k = at.to_u64()
         area = match l.ops[k] {
             .PushClip { bounds, .. } => area_intersect(area, area_around(bounds))
-            .Push(bounds) => area_spread(area_intersect(area, area_around(bounds)), s.reach[k])
+            .Push(bounds) => {
+                let part = area_intersect(area, area_around(bounds))
+                if s.reach[k].whole && !area_is_empty(part) { part = area_around(bounds) }
+                area_spread(part, s.reach[k])
+            }
             _ => area
         }
         at = s.parent[k]
@@ -107,12 +111,8 @@ priv fn visible_area(l: dlist.List, s: Scopes, i: u64, canvas: Area) -> Area {
 
 /// The whole layer that scope `at` belongs to.
 priv fn layer_area(l: dlist.List, s: Scopes, at: u32, canvas: Area) -> Area {
-    let k = at
-    while k != NO_OP {
-        if l.ops[k.to_u64()] is .Push(bounds) { return area_around(bounds) }
-        k = s.parent[k.to_u64()]
-    }
-    canvas
+    let k = layer_around(l, s, at)
+    if k != NO_OP && l.ops[k.to_u64()] is .Push(bounds) { area_around(bounds) } else { canvas }
 }
 
 /// True when the layer closed by op `i` gets an effect that colors clear pixels.
@@ -133,6 +133,7 @@ priv fn op_kind(op: dlist.Op) -> u8 {
         .Push(_) => 4
         .Pop { .. } => 5
         .PopMatte(_) => 6
+        .PopMap(_) => 7
     }
 }
 
@@ -156,6 +157,7 @@ priv fn same_op(a: dlist.List, x: dlist.Op, b: dlist.List, y: dlist.Op) -> bool 
             let .Pop { alpha: alpha_y, blend: blend_y, fx: fx_y, bounds: bounds_y } = y else { return false }
             alpha == alpha_y && blend == blend_y && bounds == bounds_y && same_fx(a, fx, b, fx_y)
         }
+        .PopMap(m) => if y is .PopMap(n) { same_nums(a, m, b, n) } else { false }
         _ => x == y
     }
 }
@@ -239,6 +241,7 @@ priv fn same_fx(a: dlist.List, x: dlist.Span, b: dlist.List, y: dlist.Span) -> b
             .Lut(m) => if fb[i] is .Lut(n) { same_nums(a, m, b, n) } else { false }
             .Hsl(m) => if fb[i] is .Hsl(n) { same_nums(a, m, b, n) } else { false }
             .Mono(m) => if fb[i] is .Mono(n) { same_nums(a, m, b, n) } else { false }
+            .Warp { kind, m } => if fb[i] is .Warp { kind: other, m: n } { kind == other && same_nums(a, m, b, n) } else { false }
             _ => fa[i] == fb[i]
         }
         if !same { return false }

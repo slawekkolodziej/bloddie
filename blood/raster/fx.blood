@@ -21,11 +21,14 @@ priv struct FxScratch {
     priv base: Vec<u8>
     priv cov: Vec<u8>
     priv far: Distances
+    /// The layer as it was, for effects that move pixels.
+    priv copy: Bitmap
 }
 
-priv fn new_fx_scratch() -> FxScratch { FxScratch { lines: new_lines(), turned: [], plane: [], row: [], base: [], cov: [], far: new_distances() } }
+priv fn new_fx_scratch() -> FxScratch { FxScratch { lines: new_lines(), turned: [], plane: [], row: [], base: [], cov: [], far: new_distances(), copy: Bitmap { id: 0, px: [], levels: [] } } }
 
 /// How far one effect moves or spreads pixels.
+@inline(never)
 @overflow(wrap)
 priv fn fx_reach(f: dlist.Fx) -> Reach {
     match f {
@@ -39,6 +42,7 @@ priv fn fx_reach(f: dlist.Fx) -> Reach {
         .Satin { dx, dy, sigma, .. } => mirrored(shadow_reach(satin_shift(dx).abs().to_f32(), satin_shift(dy).abs().to_f32(), sigma))
         .Outline { width, .. } => even_reach(edge_reach(width))
         .Shrink { by } => even_reach(edge_reach(by))
+        .Warp { .. } => Reach { whole: true, ..NO_REACH }
         _ => NO_REACH
     }
 }
@@ -73,8 +77,9 @@ priv fn nums_at(nums: Vec<f32>, s: dlist.Span, n: u64) -> Option<[f32]> {
     .Some(nums.view_of()[at..at + n])
 }
 
-/// Applies one effect. All of them are reached from here. `bounds` is the layer's own extent, `spread` how far earlier effects took it.
-@inline(never) @overflow(wrap)
+/// Applies one effect. `bounds` is the layer's own extent, `spread` how far earlier effects took it.
+@inline(never)
+@overflow(wrap)
 priv fn apply_fx(mut l: Layer, mut s: FxScratch, f: dlist.Fx, nums: Vec<f32>, bounds: Area, spread: Reach) {
     // Not just `touched`: how far that goes depends on the content, and pixels must not.
     if fx_fills(f, nums) { l.touched = area_intersect(area_spread(bounds, spread), l.area) }
@@ -93,6 +98,9 @@ priv fn apply_fx(mut l: Layer, mut s: FxScratch, f: dlist.Fx, nums: Vec<f32>, bo
         .Satin { color, dx, dy, sigma, invert } => satin(mut l, mut s, pack_color(color, 1.0), dx, dy, sigma, invert)
         .Outline { color, width } => outline(mut l, mut s, pack_color(color, 1.0), width)
         .Shrink { by } => shrink(mut l, mut s, by)
+        .Warp { kind, m } => if nums_at(nums, m, warp_nums(kind)) is .Some(v) {
+            warp(mut l, mut s, kind, v, area_spread(bounds, spread), [], view_of(NO_AREA), NO_AREA)
+        }
         .ColorMatrix(m) => if nums_at(nums, m, 20) is .Some(v) { recolor(mut l, .Matrix, v) }
         .Lut(tables) => if nums_at(nums, tables, 1024) is .Some(v) { recolor(mut l, .Table, v) }
         .Hsl(m) => if nums_at(nums, m, 7) is .Some(v) { recolor(mut l, .Hsl, v) }
@@ -265,14 +273,7 @@ priv fn recolor(mut l: Layer, how: Recolor, v: [f32]) {
 
 @overflow(wrap)
 priv fn recolor_px(how: Recolor, v: [f32], px: u32) -> u32 {
-    let alpha = (px >> 24u32).to_f32() / 255.0
-    let k = if px >> 24u32 == 0 { 0.0 } else { 1.0 / (px >> 24u32).to_f32() }
-    let c = dlist.Color {
-        r: (px & 255).to_f32() * k
-        g: ((px >> 8u32) & 255).to_f32() * k
-        b: ((px >> 16u32) & 255).to_f32() * k
-        a: alpha
-    }
+    let c = straight(px)
     let out = match how {
         .Matrix => dlist.Color {
             r: matrix_row(v[0..5], c)
@@ -284,7 +285,7 @@ priv fn recolor_px(how: Recolor, v: [f32], px: u32) -> u32 {
             r: v[unit_byte(c.r).to_u64()]
             g: v[256 + unit_byte(c.g).to_u64()]
             b: v[512 + unit_byte(c.b).to_u64()]
-            a: v[768 + unit_byte(alpha).to_u64()]
+            a: v[768 + unit_byte(c.a).to_u64()]
         }
         .Tritone => tritone(v, c)
         .Hsl => shift_hsl(v, c)
@@ -295,11 +296,28 @@ priv fn recolor_px(how: Recolor, v: [f32], px: u32) -> u32 {
 
 @inline
 @overflow(wrap)
+priv fn straight(px: u32) -> dlist.Color {
+    let a = px >> 24u32
+    let k = if a == 0 { 0.0 } else { 1.0 / a.to_f32() }
+    dlist.Color {
+        r: (px & 255).to_f32() * k
+        g: ((px >> 8u32) & 255).to_f32() * k
+        b: ((px >> 16u32) & 255).to_f32() * k
+        a: a.to_f32() / 255.0
+    }
+}
+
+@inline
+@overflow(wrap)
+priv fn luma_of(c: dlist.Color) -> f32 { 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b }
+
+@inline
+@overflow(wrap)
 priv fn matrix_row(m: [f32], c: dlist.Color) -> f32 { m[0] * c.r + m[1] * c.g + m[2] * c.b + m[3] * c.a + m[4] }
 
 @overflow(wrap)
 priv fn tritone(v: [f32], c: dlist.Color) -> dlist.Color {
-    let l = (0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b) * 2.0
+    let l = luma_of(c) * 2.0
     let from: u64 = if l < 1.0 { 0 } else { 3 }
     let k = if l < 1.0 { l } else { l - 1.0 }
     let ramp = dlist.Color {

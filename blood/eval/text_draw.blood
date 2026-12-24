@@ -82,6 +82,9 @@ priv fn draw_unit(mut ev: Evaluator, comp: model.Comp, u: Unit, look: Look, doc:
     }
 }
 
+/// After Effects' blurriness as a Gaussian, the same for its blur effects.
+priv const BLUR_SIGMA: f32 = 0.3
+
 /// Blurs what was drawn since op `start` by the look's own amount.
 priv fn blur_since(mut ev: Evaluator, look: Look, m: geom.Mat, clip: geom.Rect, start: u64, mut out: dlist.List) {
     if out.ops.len() == start || !(look.blur.x > 0.0 || look.blur.y > 0.0) { return }
@@ -109,7 +112,7 @@ priv fn add_outline(mut ev: Evaluator, comp: model.Comp, u: Unit, mat: geom.Mat,
     glyph_path(mut ev, comp, items, scene.t, grow, 0, mut src)
     ev.src = move src
     let pen = geom.Pen { width, cap: .Butt, join: .Miter, miter: 4.0 }
-    let stretch = text_stretch(mat)
+    let stretch = stretch_of(mat)
     if !near_clip(ev.src, mat, reach(pen) * stretch, scene.clip) { return }
     ev.pattern.clear()
     outline_of(mut ev, pen, 0.0, coarse(stretch))
@@ -155,7 +158,7 @@ priv fn picture_glyph(mut ev: Evaluator, comp: model.Comp, u: Unit, mat: geom.Ma
 /// Draws a glyph from the host's picture of it, once there is one.
 priv fn stamp(mut ev: Evaluator, u: Unit, mat: geom.Mat, width: f32, color: dlist.Color, clip: geom.Rect, mut out: dlist.List) {
     if u.host >= NO_HOST { return }
-    let .Some(k) = glyph_shot(mut ev.letters[0].glyphs, u.host, u.size * text_stretch(mat), width / u.size) else { return }
+    let .Some(k) = glyph_shot(mut ev.letters[0].glyphs, u.host, u.size * stretch_of(mat), width / u.size) else { return }
     let s = ev.letters[0].glyphs.shots[k.to_u64()]
     if s.width == 0.0 || s.height == 0.0 { return }
     let scale = u.size / s.size
@@ -170,7 +173,7 @@ priv fn stamp(mut ev: Evaluator, u: Unit, mat: geom.Mat, width: f32, color: dlis
     }
     let from = mark(out)
     // A pixel of margin keeps the soft edge of this box off the picture.
-    let pad = 1.0 / text_stretch(place).max(1e-6)
+    let pad = 1.0 / stretch_of(place).max(1e-6)
     out.path.move_to(place.apply(geom.vec2(-pad, -pad)))
     out.path.line_to(place.apply(geom.vec2(s.width + pad, -pad)))
     out.path.line_to(place.apply(geom.vec2(s.width + pad, s.height + pad)))

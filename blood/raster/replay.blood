@@ -125,6 +125,16 @@ priv fn replay(
                     close_top(mut l)
                 }
             }
+            .PopMap(m) => {
+                if scopes.mate[i] != NO_OP {
+                    s.clips.depth = l.list[l.depth - 1].clips
+                    if l.depth > 1 {
+                        s.scan.work += area_pixels(l.list[l.depth - 2].area) * 8
+                        displace(mut l, mut s.fx, list.nums, m, layer_area(list, scopes, scopes.parent[i], NO_AREA))
+                    }
+                    close_top(mut l)
+                }
+            }
         }
         i += 1
     }
@@ -189,7 +199,8 @@ priv fn clear_rows(mut px: [u8], view: View, a: Area) {
 @overflow(wrap)
 priv fn layer_region(l: Layers, bounds: Area, reach: Reach, clip: Area) -> Area {
     if area_is_empty(clip) { return NO_AREA }
-    let part = area_intersect(area_spread(bounds, reach), area_sources(clip, reach))
+    let part = area_spread(bounds, reach)
+    if !reach.whole { part = area_intersect(part, area_sources(clip, reach)) }
     let used = area_pixels(part)
     for i in 0..l.depth { used += area_pixels(l.list[i].area) }
     if used > MAX_LAYER_PIXELS { NO_AREA } else { part }
