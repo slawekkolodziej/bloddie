@@ -10,7 +10,8 @@ export interface BenchBrowser {
   gpu: GpuStatus
   /** CPU seconds used so far by every process of the browser. */
   cpuSeconds(): Promise<number>
-  close(): Promise<void>
+  /** Ends it even if it no longer answers. */
+  kill(): void
 }
 
 export interface GpuStatus {
@@ -30,6 +31,8 @@ export async function openBrowser({ software }: { software: boolean }): Promise<
     env: { ...process.env, ...(display && { DISPLAY: display.name }) } as Record<string, string>,
   })
   const session = await browser.newBrowserCDPSession()
+  const { processInfo } = await session.send("SystemInfo.getProcessInfo")
+  const main = processInfo.find((p) => p.type === "browser")!.id
   return {
     browser,
     gpu: await gpuStatus(browser),
@@ -37,11 +40,59 @@ export async function openBrowser({ software }: { software: boolean }): Promise<
       const { processInfo } = await session.send("SystemInfo.getProcessInfo")
       return processInfo.reduce((sum, p) => sum + processCpuSeconds(p.id), 0)
     },
-    async close() {
-      await browser.close()
+    kill() {
+      try {
+        process.kill(main, "SIGKILL")
+      } catch {
+        // It crashed by itself.
+      }
       display?.process.kill()
     },
   }
+}
+
+/** Hands out one browser, and a new one after a job that failed to end in time. */
+export class Browsers {
+  #current?: BenchBrowser
+  #options: { software: boolean }
+
+  constructor(options: { software: boolean }) {
+    this.#options = options
+  }
+
+  async get(): Promise<BenchBrowser> {
+    if (!this.#current?.browser.isConnected()) {
+      this.kill()
+      this.#current = await within(60_000, openBrowser(this.#options))
+    }
+    return this.#current!
+  }
+
+  /** Playwright has no time limit on what runs in a page, and a player may never answer. */
+  async limited<T>(ms: number, run: (b: BenchBrowser) => Promise<T>): Promise<T> {
+    const b = await this.get()
+    try {
+      return await within(ms, run(b))
+    } catch (e) {
+      if (e instanceof TimeLimit) this.kill()
+      throw e
+    }
+  }
+
+  kill(): void {
+    this.#current?.kill()
+    this.#current = undefined
+  }
+}
+
+class TimeLimit extends Error {}
+
+async function within<T>(ms: number, job: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined
+  const limit = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new TimeLimit(`no answer in ${ms / 1000} s`)), ms)))
+  // If the limit wins, the job still fails later, when its browser is gone.
+  job.catch(() => {})
+  return await Promise.race([job, limit]).finally(() => clearTimeout(timer))
 }
 
 /** Read from chrome://gpu, which knows what's really in use, not what was asked for. */

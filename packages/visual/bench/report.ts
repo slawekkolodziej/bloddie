@@ -1,4 +1,5 @@
 import { writeFileSync } from "node:fs"
+import { cpus } from "node:os"
 import { basename, join } from "node:path"
 import { ensureDir, OUT } from "../src/paths.ts"
 import type { GpuStatus } from "./browser.ts"
@@ -11,6 +12,12 @@ export interface BenchResults {
   browser: string
   gpu: GpuStatus
   side: number
+  /** One-minute load average when each file started. */
+  load: number[]
+  /** Files that were asked for; fewer if the time ran out. */
+  planned: number
+  /** The file the page loads used. */
+  loaded?: string
   frames: Record<string, Record<string, FrameCost>>
   engine: Record<string, EngineCost>
   /** By CPU throttling rate. */
@@ -24,28 +31,29 @@ const DIFFERENT = 5
 export function writeReport(r: BenchResults): string {
   const files = Object.keys(r.frames)
   const players = Object.keys(r.frames[files[0]])
+  const fair = files.filter((f) => players.every((p) => !r.frames[f][p].error && (r.frames[f][p].wrong ?? 0) <= DIFFERENT))
   const cell = (cost: FrameCost, value: number) => (cost.error ? "failed" : `${ms(value)}${(cost.wrong ?? 0) > DIFFERENT ? "*" : ""}`)
   const frameTable = (value: (c: FrameCost) => number) => [
     ["file", ...players],
-    ...files.map((f) => [basename(f, ".json"), ...players.map((p) => cell(r.frames[f][p], value(r.frames[f][p])))]),
+    ...files.map((f) => [f.replace(/^real\/website\//, "").replace(/(\/data)?\.\w+$/, "").slice(0, 40), ...players.map((p) => cell(r.frames[f][p], value(r.frames[f][p])))]),
     ["geometric mean", ...players.map((p) => ms(geometricMean(files.map((f) => value(r.frames[f][p])))))],
+    [`same, ${fair.length} files all draw right`, ...players.map((p) => ms(geometricMean(fair.map((f) => value(r.frames[f][p])))))],
   ]
   const sections: [title: string, rows: string[][]][] = [
     ["CPU of the whole browser, ms per frame at 60 fps (idle page subtracted)", frameTable((c) => c.cpu)],
-    ["Script on the calling thread, median ms per frame", frameTable((c) => c.script)],
-    ["Script on the calling thread, 95th percentile ms per frame", frameTable((c) => c.p95)],
+    ["Script on the calling thread, mean ms per frame", frameTable((c) => c.script)],
     [
       "The engine alone, mean ms per frame",
       [
         ["file", "native eval", "native raster", "native raster, all of it", "native parse", "wasm in Node"],
         ...files.map((f) => {
           const { native: n, wasm, error } = r.engine[f]
-          return [basename(f, ".json"), ...(n ? [n.eval, n.raster, n.full, n.parse, wasm!].map(ms) : [error ?? "failed", "", "", "", ""])]
+          return [basename(f).replace(/\.\w+$/, "").slice(0, 40), ...(n ? [n.eval, n.raster, n.full, n.parse, wasm!].map(ms) : [error ?? "failed", "", "", "", ""])]
         }),
       ],
     ],
     ...Object.entries(r.loading).map(([rate, costs]): [string, string[][]] => [
-      `Page load, main thread slowed ${rate}`,
+      `Page load of ${basename(r.loaded ?? "")}, main thread slowed ${rate}`,
       [
         ["player", "KB gzip", "requests", "first frame ms", "main thread ms", "blocking ms"],
         ...Object.entries(costs).map(([p, c]) => (c.error ? [p, "failed", "", "", "", ""] : [p, c.kilobytes.toFixed(1), `${c.requests}`, c.firstFrame.toFixed(0), c.mainThread.toFixed(0), c.blocking.toFixed(0)])),
@@ -57,8 +65,10 @@ export function writeReport(r: BenchResults): string {
     r.gpu.accelerated
       ? `GPU in use, per chrome://gpu: ${r.gpu.renderer}; canvas, rasterization and WebGL hardware accelerated.`
       : `NO GPU: ${r.gpu.renderer}; canvas ${r.gpu.canvas}, WebGL ${r.gpu.webgl}. Rows for lottie-web and skottie webgl are software-rendered and slower than on a real computer.`,
+    `Load average ${Math.min(...r.load).toFixed(0)} to ${Math.max(...r.load).toFixed(0)} on ${cpus().length} threads. Players took turns; every figure is the best of several rounds.`,
     `* more than ${DIFFERENT}% of the picture is clearly wrong, so the time is for a different animation.`,
   ]
+  if (files.length < r.planned) facts.push(`TIME RAN OUT: ${files.length} of ${r.planned} files measured.`)
   const file = join(ensureDir(OUT), `bench-${r.side}.html`)
   writeFileSync(file, html(facts, sections))
   return [...facts, "", ...sections.flatMap(([title, rows]) => [title, text(rows), ""]), file].join("\n")
@@ -68,6 +78,7 @@ const ms = (x: number) => (Number.isFinite(x) ? x.toFixed(x < 10 ? 2 : 1) : "-")
 
 /** A mean of ratios: no single heavy file decides the ranking. */
 function geometricMean(values: number[]): number {
+  if (!values.length) return NaN
   const valid = values.filter(Number.isFinite).map((v) => Math.max(v, 0.001))
   return Math.exp(valid.reduce((sum, v) => sum + Math.log(v), 0) / valid.length)
 }
