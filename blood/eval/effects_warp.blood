@@ -2,13 +2,15 @@ namespace eval
 
 // Effects that move pixels. They need all of the layer at once, so each gets a layer of its own.
 
-/// Applies one effect of the WARP module; its entry.
+/// Applies one effect of the WARP module to a layer whose content is at `place`.
 @inline(never)
-priv fn apply_mover(mut ev: Evaluator, mut c: Chain, kind: EffectKind, a: Args, comp: model.Comp, l: model.Layer, scene: Scene, mut out: dlist.List) {
+priv fn apply_mover(mut ev: Evaluator, mut c: Chain, kind: EffectKind, a: Args, comp: model.Comp, l: model.Layer, place: geom.Mat, scene: Scene, mut out: dlist.List) {
     match kind {
         .Pin => corner_pin(mut c, comp, l, a, mut out)
         .Tile => motion_tile(mut c, comp, l, a, mut out)
         .Bulge => bulge(mut c, a, mut out)
+        .Ramp => ramp(mut c, a, mut out)
+        .Stroke => stroke_masks(mut ev, mut c, comp, l, a, place, scene.t, mut out)
         .Displace => displacement(mut ev, mut c, comp, l, a, scene, mut out)
         _ => wipe(mut c, kind, comp, l, a, mut out)
     }

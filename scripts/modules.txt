@@ -6,7 +6,7 @@
 # see blood/dlist/modules.blood.
 shapes eval.modify eval.expand eval.pose eval.look eval.filmed
 fx     eval.apply_effect eval.add_styles eval.after_effect eval.reaching raster.apply_fx raster.fx_reach raster.blend_floats raster.bring_back
-warp   eval.apply_mover raster.apply_warp
+warp   eval.apply_mover eval.add_gradients raster.apply_warp
 text   eval.text_layer engine.begin_text engine.read_want engine.take_glyph raster.stencil_row
 zip    parse.load_packed
 

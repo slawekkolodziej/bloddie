@@ -29,11 +29,15 @@ priv fn shade(mut l: Layer, mut s: FxScratch, kind: dlist.Shadow, to: Area, ink:
         look_up(mut s.cov, mut s.line, s.plane, to, part, y, d)
         if satin {
             look_up(mut s.row, mut s.line, s.plane, to, part, y, geom.vec2(-d.x, -d.y))
-            for i in 0..n { s.cov[i] = if s.cov[i] > s.row[i] { s.cov[i] - s.row[i] } else { s.row[i] - s.cov[i] } }
+            for i in 0..padded(n) / 32 {
+                let a = std.simd.u8x32.load(s.cov, i * 32)
+                let b = std.simd.u8x32.load(s.row, i * 32)
+                std.simd.u8x32.store(std.simd.u8x32.sat_sub(a, b) | std.simd.u8x32.sat_sub(b, a), mut s.cov, i * 32)
+            }
         }
-        if flip != 0 || k != 256 { for i in 0..n { s.cov[i] = std.num.min(((s.cov[i].to_u32() ^ flip) * k + 128) >> 8u32, 255).to_u8() } }
+        if k != 256 || !simple { for i in 0..n { s.cov[i] = std.num.min(((s.cov[i].to_u32() ^ flip) * k + 128) >> 8u32, 255).to_u8() } }
         let at = offset_in(view_of(l.area), part.x0, y)
-        if simple { tint_row(mut l.px.slice_mut(at, at + n * 4), s.cov, less, more, outside) } else { blend_inside(mut l.px.slice_mut(at, at + n * 4), mut s, ink, blend) }
+        if simple { tint_row(mut l.px.slice_mut(at, at + n * 4), s.cov, if k == 256 { flip } else { 0 }, less, more, outside) } else { blend_inside(mut l.px.slice_mut(at, at + n * 4), mut s, ink, blend) }
     }
 }
 
@@ -65,7 +69,7 @@ priv fn look_up(mut cov: Vec<u8>, mut line: Vec<u8>, plane: [u8], to: Area, part
     let end = std.num.min(to.x1 - 1 - x0, part.x1 - part.x0)
     if row < to.y0 || row >= to.y1 - 1 { end = from }
     if end > from {
-        let n = ((end - from + 3) / 4 * 4).to_u64()
+        let n = words((end - from).to_u64())
         mix_rows(mut line.slice_mut(0, n + 4), plane, plane_at(to, x0 + from, row), padded(area_width(to)), part_of(d.y))
         mix_rows(mut cov.slice_mut(from.to_u64(), from.to_u64() + n), line, 0, 1, part_of(d.x))
     }
@@ -93,17 +97,17 @@ priv fn inks(blend: dlist.Blend, ink: u32) -> Option<(u32, u32)> {
     })
 }
 
-/// Takes `less` of the pixels where `cov` says, and adds `more` where they are opaque or, `under` them,
+/// Takes `less` of the pixels where `cov`, or with `flip` of 255 its inverse, says, and adds `more` where they are opaque or, `under` them,
 /// where they are clear. Zeros follow `cov`.
 @inline(never)
 @overflow(wrap)
-priv fn tint_row(mut px: [u8], cov: [u8], less: u32, more: u32, under: bool) {
-    let flip = std.simd.u16x16.splat(if under { 255u16 } else { 0 })
+priv fn tint_row(mut px: [u8], cov: [u8], flip: u32, less: u32, more: u32, under: bool) {
+    let clear = std.simd.u16x16.splat(if under { 255u16 } else { 0 })
     let less = as_halves(std.simd.u32x8.splat(less))
     let more = as_halves(std.simd.u32x8.splat(more))
     let i: u64 = 0
     while i < px.len {
-        let c = std.bytes.load_u64_le(cov, i / 4)
+        let c = std.bytes.load_u64_le(cov, i / 4) ^ (flip.to_u64() * 0x0101_0101_0101_0101)
         if c != 0 {
             let whole = i + 32 <= px.len
             let end: [u8; 32] = [0u8; 32]
@@ -113,7 +117,7 @@ priv fn tint_row(mut px: [u8], cov: [u8], less: u32, more: u32, under: bool) {
             let k = spread(c)
             let v = as_halves(d)
             let left = v - mul_both(v, mul_halves(less, k))
-            let added = mul_halves(mul_halves(more, k), alpha_halves(d) ^ flip)
+            let added = mul_halves(mul_halves(more, k), alpha_halves(d) ^ clear)
             let sum = std.simd.u8x32.sat_add(as_bytes(left), as_bytes(added))
             // Rounding must not lift a color over its alpha.
             let a = alpha_halves(as_words(from_bytes(sum)))

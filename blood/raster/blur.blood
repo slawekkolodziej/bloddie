@@ -74,6 +74,11 @@ priv struct Plane { priv at: u64, priv stride: u64, priv step: u64 }
 @overflow(wrap)
 priv fn padded(n: u64) -> u64 { (n + 63) / 32 * 32 }
 
+/// Rounds up to what [[mix_rows]] can write. Rows always have room for it.
+@inline
+@overflow(wrap)
+priv fn words(n: u64) -> u64 { (n + 3) / 4 * 4 }
+
 /// `area` stored row by row from the start of `v`, which grows to hold it.
 @overflow(wrap)
 priv fn plane_of(mut v: Vec<u8>, area: Area, step: u64) -> Plane {
@@ -87,69 +92,69 @@ priv struct Soft { priv now: Vec<u8>, priv next: Vec<u8> }
 
 /// What is left to do: the answer's rows lie between rows of cells in `Soft.now`, which start with `first`.
 @derive(Copy)
-priv struct Rows { priv first: i32, priv stride: u64, priv y: Kernel }
+priv struct Rows { priv first: i32, priv stride: u64, priv halved: i32 }
 
-/// The last cell whose middle is not past the middle of pixel `at`.
+/// Where the middle of pixel `at` lies between the middles of cells, in 1/256 of one.
 @inline
 @overflow(wrap)
-priv fn cell_before(at: i32, k: Kernel) -> i32 { (at * 2 + 1 - (1 << k.halved)) >> (k.halved + 1) }
+priv fn among_cells(at: i32, halved: i32) -> i32 { ((at * 2 + 1 - (1 << halved)) * 128) >> halved }
 
-/// How far from there to the next one, in 1/256.
-@inline
+/// The whole cells that `a` touches.
 @overflow(wrap)
-priv fn part_after(at: i32, k: Kernel) -> u32 {
-    let two = 2 << k.halved
-    (((at * 2 + 1 - (1 << k.halved)) & (two - 1)) * 256 / two).to_u32()
-}
+priv fn cells_of(a: Area, x: i32, y: i32) -> Area { Area { x0: a.x0 >> x, y0: a.y0 >> y, x1: ((a.x1 - 1) >> x) + 1, y1: ((a.y1 - 1) >> y) + 1 } }
 
 /// Blurs `from`, all there is of a layer, so that [[put_rows]] can write `to`. Whole pixels, or alpha alone
 /// if `step` is 1.
 @inline(never)
 @overflow(wrap)
 priv fn blur(mut s: Soft, src: [u8], source: Plane, from: Area, step: u64, to: Area, x: Kernel, y: Kernel, repeat: bool) -> Rows {
-    let cells = Area { x0: from.x0 >> x.halved, y0: from.y0 >> y.halved, x1: ((from.x1 - 1) >> x.halved) + 1, y1: ((from.y1 - 1) >> y.halved) + 1 }
+    let cells = cells_of(from, x.halved, y.halved)
     let whole = Area { x0: cells.x0 << x.halved, y0: cells.y0 << y.halved, x1: cells.x1 << x.halved, y1: cells.y1 << y.halved }
     let p = plane_of(mut s.now, whole, step)
+    let _ = plane_of(mut s.next, whole, step)
     place(src, source, from, mut s.now, p, whole, repeat)
     let w = area_width(whole)
     let h = area_height(whole)
-    for _ in 0..y.halved {
-        h /= 2
-        for i in 0..h { halve_down(mut s.now, i * p.stride, i * 2 * p.stride, p.stride) }
-    }
-    for _ in 0..x.halved {
-        w /= 2
-        for i in 0..h { halve_across(mut s.now, i * p.stride, w, step) }
+    for turn in 0..x.halved + y.halved {
+        if turn < y.halved { h /= 2 } else { w /= 2 }
+        for i in 0..h {
+            let at = i * p.stride
+            let row = s.next.slice_mut(at, at + words(w * step))
+            if turn < y.halved { mix_rows(mut row, s.now, at * 2, p.stride, 128) } else { resample_row(mut row, s.now, at, 128, 512, step) }
+        }
+        std.mem.swap(mut s.now, mut s.next)
     }
     // The cells that `to` lies between, and around them those the kernel reads.
-    let out = Area { x0: cell_before(to.x0, x), y0: cell_before(to.y0, y), x1: cell_before(to.x1 - 1, x) + 2, y1: cell_before(to.y1 - 1, y) + 2 }
+    let left = among_cells(to.x0, x.halved)
+    let out = Area {
+        x0: left >> 8, y0: among_cells(to.y0, y.halved) >> 8
+        x1: (among_cells(to.x1 - 1, x.halved) >> 8) + 2, y1: (among_cells(to.y1 - 1, y.halved) >> 8) + 2
+    }
     let grid = area_spread(out, Reach { left: x.radius, top: y.radius, right: x.radius, bottom: y.radius })
     let g = plane_of(mut s.next, grid, step)
     place(s.now, p, cells, mut s.next, g, grid, repeat)
+    let q = plane_of(mut s.now, Area { x0: to.x0, x1: to.x1, ..grid }, step)
     let _ = plane_of(mut s.now, grid, step)
-    let left = x.radius.to_u64() * step
+    let first = x.radius.to_u64() * step
     let n = area_width(out) * step
-    for i in 0..area_height(grid) { smooth_row(s.next, mut s.now, i * g.stride + left, n, step, x.taps[0..x.radius.to_u64() + 1]) }
-    let first = y.radius.to_u64() * g.stride + left
+    for i in 0..area_height(grid) { smooth_row(s.next, mut s.now, i * g.stride + first, n, step, x.taps[0..x.radius.to_u64() + 1]) }
+    first += y.radius.to_u64() * g.stride
     for i in 0..area_height(out) { smooth_row(s.now, mut s.next, i * g.stride + first, n, g.stride, y.taps[0..y.radius.to_u64() + 1]) }
     // Across first, since there are fewer rows of cells than of pixels.
-    let q = plane_of(mut s.now, Area { x0: to.x0, x1: to.x1, ..out }, step)
-    let wide = area_width(to) * step
     for i in 0..area_height(out) {
-        let row = s.now.slice_mut(i * q.stride, i * q.stride + wide)
-        let at = i * g.stride + first
-        if x.halved == 0 { let _ = std.slice.copy_bytes(mut row, s.next.view_of()[at..at + wide]) } else { stretch_row(mut row, s.next, at, to.x0, out.x0, step, x) }
+        let row = s.now.slice_mut(i * q.stride, i * q.stride + area_width(to) * step)
+        resample_row(mut row, s.next, i * g.stride + first, (left & 255).to_u64(), 256 >> x.halved.to_u64(), step)
     }
-    Rows { first: out.y0, stride: q.stride, y }
+    Rows { first: out.y0, stride: q.stride, halved: y.halved }
 }
 
 @overflow(wrap)
 priv fn put_rows(mut dst: Vec<u8>, target: Plane, s: Soft, r: Rows, to: Area) {
-    // Rows have room for whole words.
-    let wide = (area_width(to) * target.step + 3) / 4 * 4
+    let wide = words(area_width(to) * target.step)
     for line in to.y0..to.y1 {
         let at = target.at + (line - to.y0).to_u64() * target.stride
-        mix_rows(mut dst.slice_mut(at, at + wide), s.now, (cell_before(line, r.y) - r.first).to_u64() * r.stride, r.stride, part_after(line, r.y))
+        let from = among_cells(line, r.halved)
+        mix_rows(mut dst.slice_mut(at, at + wide), s.now, ((from >> 8) - r.first).to_u64() * r.stride, r.stride, (from & 255).to_u32())
     }
 }
 
@@ -159,59 +164,43 @@ priv fn place(src: [u8], source: Plane, from: Area, mut dst: Vec<u8>, target: Pl
     let step = target.step
     let both = area_intersect(from, to)
     let left = (both.x0 - to.x0).to_u64() * step
-    let n = area_width(both)
+    let end = left + area_width(both) * step
     for y in to.y0..to.y1 {
         let at = (y - to.y0).to_u64() * target.stride
         let row = dst.slice_mut(at, at + target.stride)
-        if area_is_empty(both) || (!repeat && (y < from.y0 || y >= from.y1)) {
-            row.fill(0)
-            continue
-        }
+        row.fill(0)
         let line = std.num.max(from.y0, std.num.min(y, from.y1 - 1))
+        if end <= left || (line != y && !repeat) { continue }
         let i = source.at + (line - from.y0).to_u64() * source.stride + (both.x0 - from.x0).to_u64() * source.step
         if step == source.step {
-            let _ = std.slice.copy_bytes(mut row[left..left + n * step], src[i..i + n * step])
+            let _ = std.slice.copy_bytes(mut row[left..end], src[i..i + end - left])
         } else {
-            take_alpha(mut row[left..left + n], src[i..i + n * 4])
+            for k in left..end { row[k] = src[i + (k - left) * 4 + 3] }
         }
-        let end = left + n * step
         if repeat {
             for k in 0..left { row[left - 1 - k] = row[left + step - 1 - k % step] }
             for k in end..target.stride { row[k] = row[k - step] }
-        } else {
-            for k in 0..left { row[k] = 0 }
-            for k in end..target.stride { row[k] = 0 }
         }
     }
 }
 
+/// Reads the row at `at` from `pos` on in strides of `by`, both in 1/256 of a sample.
 @overflow(wrap)
-priv fn take_alpha(mut out: [u8], px: [u8]) {
-    for i in 0..std.num.min(out.len, px.len / 4) { out[i] = px[i * 4 + 3] }
-}
-
-/// The mean of two rows, from `at` on, over the one at `to`. Rounds down, and `halve_across` up.
-@overflow(wrap)
-priv fn halve_down(mut v: [u8], to: u64, at: u64, stride: u64) {
-    let i: u64 = 0
-    while i < stride {
-        let a = std.simd.u32x8.load(v, at + i)
-        let b = std.simd.u32x8.load(v, at + stride + i)
-        std.simd.u32x8.store((a & b) + (((a ^ b) >> 1u32) & std.simd.u32x8.splat(0x7F7F_7F7Fu32)), mut v, to + i)
-        i += 32
-    }
-}
-
-@overflow(wrap)
-priv fn halve_across(mut v: [u8], at: u64, n: u64, step: u64) {
-    if step == 1 {
-        for i in 0..n { v[at + i] = ((v[at + i * 2].to_u32() + v[at + i * 2 + 1].to_u32() + 1) >> 1u32).to_u8() }
+priv fn resample_row(mut out: [u8], row: [u8], at: u64, pos: u64, by: u64, step: u64) {
+    if by == 256 {
+        let _ = std.slice.copy_bytes(mut out, row[at..at + out.len])
         return
     }
-    for i in 0..n {
-        let a = std.bytes.load_u32_le(v, at + i * 8)
-        let b = std.bytes.load_u32_le(v, at + i * 8 + 4)
-        std.bytes.store_u32_le_slice(mut v, at + i * 4, (a | b) - (((a ^ b) >> 1u32) & 0x7F7F_7F7F))
+    let pos = pos
+    for i in 0..out.len / step {
+        let from = at + (pos >> 8u64) * step
+        let f = (pos & 255).to_u32()
+        if step == 1 {
+            out[i] = ((row[from].to_u32() * (256 - f) + row[from + 1].to_u32() * f + 128) >> 8u32).to_u8()
+        } else {
+            std.bytes.store_u32_le_slice(mut out, i * 4, mix_px(std.bytes.load_u32_le(row, from), std.bytes.load_u32_le(row, from + 4), f))
+        }
+        pos += by
     }
 }
 
@@ -236,21 +225,6 @@ priv fn smooth_row(src: [u8], mut dst: [u8], at: u64, n: u64, step: u64, taps: [
         }
         std.simd.u16x16.store((even >> s8) | (odd & std.simd.u16x16.splat(0xFF00u16)), mut dst, i)
         i += 32
-    }
-}
-
-/// Pixels from `x0` on between the cells of the row at `at`, which starts with cell `first`.
-@overflow(wrap)
-priv fn stretch_row(mut out: [u8], cells: [u8], at: u64, x0: i32, first: i32, step: u64, k: Kernel) {
-    for i in 0..out.len / step {
-        let x = x0 + i.to_i32()
-        let from = at + (cell_before(x, k) - first).to_u64() * step
-        let f = part_after(x, k)
-        if step == 1 {
-            out[i] = ((cells[from].to_u32() * (256 - f) + cells[from + 1].to_u32() * f + 128) >> 8u32).to_u8()
-        } else {
-            std.bytes.store_u32_le_slice(mut out, i * 4, mix_px(std.bytes.load_u32_le(cells, from), std.bytes.load_u32_le(cells, from + 4), f))
-        }
     }
 }
 
