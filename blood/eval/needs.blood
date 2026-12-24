@@ -30,6 +30,7 @@ pub fn needs(comp: model.Comp) -> u32 {
         let feather: u32 = if kind is .RadialWipe { 4 } else if kind is .Blinds { 3 } else { continue }
         if feather < e.params.len && is_ever(comp, comp.params[(e.params.at + feather).to_u64()].value) { m |= dlist.FX }
     }
+    if comp.exprs.len() > 0 { m |= dlist.EXPR }
     for a in comp.animators { if is_ever(comp, a.blur) { m |= dlist.FX } }
     m
 }
@@ -39,7 +40,7 @@ priv fn blend_needs(bm: u8) -> u32 { if blend_of(bm).is_rare() { dlist.FX } else
 /// Whether the property is ever anything but zero.
 priv fn is_ever(comp: model.Comp, p: model.Prop) -> bool {
     if p.dims == 0 { return false }
-    if p.keys.len > 0 { return true }
+    if !p.is_static() { return true }
     let at = p.at.to_u64()
     for i in at..at + p.dims.to_u64() { if comp.nums[i] != 0.0 { return true } }
     false

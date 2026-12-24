@@ -52,7 +52,7 @@ priv fn walk(mut ev: Evaluator, comp: model.Comp, list: model.Span, t: f32, dept
             }
             .Path { .. } | .Rect { .. } | .Ellipse { .. } | .Star { .. } => {
                 let from = end_of(ev.geo)
-                outline(comp, s.kind, t, mut ev.geo)
+                outline(ev.scripts, comp, s.kind, t, mut ev.geo)
                 let path = run_from(ev.geo, from)
                 if path.pts.len > 0 && spend(mut ev, path.pts.len.to_u64()) {
                     ev.items.push(Item { path, mat: geom.IDENTITY })
@@ -106,9 +106,9 @@ priv fn leave_group(mut ev: Evaluator, comp: model.Comp, tr: model.Transform, t:
     }
 }
 
-priv fn outline(comp: model.Comp, kind: model.ShapeKind, t: f32, mut out: geom.Path) {
+priv fn outline(scripts: [expr.Script], comp: model.Comp, kind: model.ShapeKind, t: f32, mut out: geom.Path) {
     match kind {
-        .Path { bezier, reversed } => path_at(comp, bezier, t, reversed, mut out)
+        .Path { bezier, reversed } => path_at(scripts, comp, bezier, t, reversed, mut out)
         .Rect { center, size, round, reversed } =>
             out.add_rect(vec2_at(comp, center, t, geom.ORIGIN), vec2_at(comp, size, t, geom.ORIGIN), num_at(comp, round, t, 0.0), reversed)
         .Ellipse { center, size, reversed } =>

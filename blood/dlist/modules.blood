@@ -13,7 +13,9 @@ pub const TEXT: u32 = 4
 pub const ZIP: u32 = 8
 /// Rare effects: those that move pixels, and wipes.
 pub const WARP: u32 = 16
-pub const ALL_MODULES: u32 = 31
+/// Expressions.
+pub const EXPR: u32 = 32
+pub const ALL_MODULES: u32 = 63
 
 /// Whether drawing with this mode takes [[FX]].
 pub fn Blend.is_rare(b: Blend) -> bool {

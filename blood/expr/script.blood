@@ -121,7 +121,9 @@ priv fn new_script() -> Script {
 
 /// Compiles the expressions of `comp`. One that cannot be compiled leaves its property alone.
 @inline(never) @overflow(wrap)
-pub fn compile(comp: model.Comp) -> Script {
+pub fn compile(mut comp: model.Comp) -> Script {
+    comp.live.clear()
+    for _ in comp.exprs { comp.live.push(std.cell.Cell.new([std.f32.NAN; 4])) }
     let s = new_script()
     let from: u64 = 0
     let words: [u8] = WORDS
@@ -317,6 +319,34 @@ pub fn settle(mut s: Script, comp: model.Comp, list: u32, t: f32) {
         comp.live[site.expr].set(x)
     }
 }
+
+/// What an expression came to, apart from numbers, which are in `Comp.live`.
+pub enum Answer {
+    /// Nothing, or numbers: the keyframes hold.
+    None
+    /// See [[Script.text]].
+    Text
+    /// Another path property, at a frame of its own.
+    Track { p: model.Prop, frame: f32 }
+    /// See [[Script.path]].
+    Path { closed: bool }
+}
+
+pub fn Script.answer(s: Script, e: u32) -> Answer {
+    if e >= s.outs.len() { return .None }
+    let o = s.outs[e]
+    match o.kind {
+        .Text => .Text
+        .Track => .Track { p: o.p, frame: o.frame }
+        .Drawn => .Path { closed: o.closed }
+        _ => .None
+    }
+}
+
+/// Six numbers for each vertex, as `Comp.beziers` has them.
+pub fn Script.path(s: Script, e: u32) -> [f32] { s.drawn[s.outs[e].source] }
+
+pub fn Script.text(s: Script, e: u32) -> [u8] { s.texts[e] }
 
 /// What expression `e` comes to at frame `t` of the root, as text, whether it is drawn or not.
 pub fn inspect(mut s: Script, comp: model.Comp, e: u32, t: f32) -> str {

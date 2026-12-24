@@ -114,7 +114,7 @@ priv struct Expression { source: str, value: str }
 priv fn expressions(path: str, frame: str, json: bool) needs { std.sys.Fs, std.sys.Stdio } fails { Failure } {
     let anim = open(path)?
     let t = parse_frame(frame)?
-    let script = expr.compile(anim.comp)
+    let script = expr.compile(mut anim.comp)
     for i in 0..anim.comp.exprs.len() {
         let e = Expression { source: anim.comp.exprs[i].clone(), value: expr.inspect(mut script, anim.comp, i.to_u32(), t) }
         if json { say("${std.json.encode(e)}\n")? } else { say("${e.value}\t${std.json.encode(e.source)}\n")? }

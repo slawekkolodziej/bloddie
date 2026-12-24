@@ -28,8 +28,18 @@ priv fn eased(comp: model.Comp, k: model.Key, dim: u32, u: f32) -> f32 {
     ease(comp.nums[e], comp.nums[e + 1], comp.nums[e + 2], comp.nums[e + 3], u)
 }
 
+/// What the expression of `p` came to in this frame; NaN if there is nothing.
+@inline(never)
+priv fn live_at(comp: model.Comp, p: model.Prop, dim: u32) -> f32 {
+    if p.expr >= comp.live.len() || dim > 3 { std.f32.NAN } else { comp.live[p.expr].get()[dim] }
+}
+
 /// Dimension `dim` of `p` at `t`, ignoring any motion path.
 priv fn dim_at(comp: model.Comp, p: model.Prop, dim: u32, t: f32) -> f32 {
+    if p.expr != model.NONE {
+        let x = live_at(comp, p, dim)
+        if x == x { return x }
+    }
     let d = dim.to_u64()
     if p.keys.len == 0 { return comp.nums[p.at.to_u64() + d] }
     let seg = locate(comp, p.keys, t)
@@ -59,6 +69,11 @@ priv fn opacity_at(comp: model.Comp, p: model.Prop, t: f32) -> f32 {
 priv fn vec2_at(comp: model.Comp, p: model.Prop, t: f32, missing: geom.Vec2) -> geom.Vec2 {
     if p.dims == 0 { return missing }
     if p.dims == 1 { return geom.vec2(dim_at(comp, p, 0, t), missing.y) }
+    if p.expr != model.NONE {
+        // An expression that answers at all does so for both.
+        let x = live_at(comp, p, 0)
+        if x == x { return geom.vec2(x, live_at(comp, p, 1)) }
+    }
     if p.keys.len == 0 {
         let at = p.at.to_u64()
         return geom.vec2(comp.nums[at], comp.nums[at + 1])

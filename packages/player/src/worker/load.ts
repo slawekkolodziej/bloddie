@@ -10,6 +10,7 @@ const moduleUrls = {
   text: new URL('./text.wasm', import.meta.url),
   zip: new URL('./zip.wasm', import.meta.url),
   warp: new URL('./warp.wasm', import.meta.url),
+  expr: new URL('./expr.wasm', import.meta.url),
 }
 
 /**

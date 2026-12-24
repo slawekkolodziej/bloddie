@@ -32,6 +32,8 @@ priv struct Group { at: u32, len: u32, advance: f32 }
 /// composition with text of its own.
 priv struct Typing {
     chars: Vec<u8>
+    /// What an expression has instead of the document's text.
+    said: str
     units: Vec<Unit>
     /// Number of units before each hard line break.
     stops: Vec<u32>
@@ -54,7 +56,7 @@ priv struct Typing {
 
 priv fn new_typing() -> Typing {
     Typing {
-        chars: [], units: [], stops: [], lines: [], words: [], marks: [], order: [], levels: [], outlines: []
+        chars: [], said: "", units: [], stops: [], lines: [], words: [], marks: [], order: [], levels: [], outlines: []
         cover: [], shuffle: [], looks: [], walk: new_walk()
     }
 }

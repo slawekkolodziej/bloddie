@@ -18,15 +18,13 @@ priv const INNER: str = "{\"id\":\"a\",\"nm\":\"Inner\",\"layers\":[{\"ty\":3,\"
 
 priv fn mk_comp(json: str) -> model.Comp fails { parse.Error } {
     let parse.Loaded { comp, .. } = move parse.load(json)?
-    let c = move comp
-    for _ in 0..c.exprs.len() { c.live.push(std.cell.Cell.new([std.f32.NAN; 4])) }
-    c
+    move comp
 }
 
 /// What `x` comes to in frame `t`, as text; `hello` if it fails.
 priv fn at(x: str, t: f32) -> str fails { parse.Error } {
     let c = mk_comp(scene(x))?
-    let s = compile(c)
+    let s = compile(mut c)
     settle(mut s, c, 0, t)
     if s.outs[0].kind == .Text { std.text.from_utf8_lossy(s.texts[0]) } else { "hello" }
 }

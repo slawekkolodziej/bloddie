@@ -18,7 +18,7 @@ priv fn split(mut ev: Evaluator, mut w: Typing, comp: model.Comp, doc: model.Tex
     w.stops.clear()
     if !spend(mut ev, comp.glyphs.len()) { return }
     let embedded = index_outlines(mut w, comp, doc.font)
-    let text: view str = comp.names[doc.text.to_u64()]
+    let text: view str = if w.said.len() > 0 { w.said } else { comp.names[doc.text] }
     let size = doc.size.max(MIN_SIZE).min(MAX_SIZE)
     let at: u64 = 0
     let before: u32 = 0
