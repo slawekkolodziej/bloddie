@@ -24,8 +24,7 @@ pub struct Anim {
     pub assets: Vec<parse.Asset>
     pub player: playback.Player
     pub surface: raster.Surface
-    /// Per image, what turns its declared size into the size that was decoded.
-    pub image_scale: Vec<geom.Vec2>
+    pub images: Vec<Shown>
     /// The state of its text, if it has any; see glyphs.blood.
     pub letters: Vec<eval.Letters>
     pub width: u32
@@ -37,13 +36,22 @@ pub struct Anim {
     pub drawn: f32
 }
 
+/// What an image of the file is drawn with.
+@derive(Copy)
+pub struct Shown {
+    /// The picture's number, 0 without one.
+    pub key: u32
+    /// Turns its declared size into the size that was decoded.
+    pub scale: geom.Vec2
+}
+
 pub fn Anim.load(data: [u8]) -> Anim fails { parse.Error } {
     let parse.Loaded { comp, warnings, assets, slots, .. } = move parse.load(data)?
     let player = playback.Player.new(comp.in_point, comp.out_point, comp.fps)
-    let image_scale = Vec.filled<geom.Vec2>(comp.images.len(), geom.vec2(1.0, 1.0))
+    let images = Vec.filled<Shown>(comp.images.len(), Shown { key: 0, scale: geom.vec2(1.0, 1.0) })
     Anim {
         comp: move comp, slots: move slots, warnings: move warnings, assets: move assets, player
-        surface: raster.Surface.new(), image_scale: move image_scale, letters: []
+        surface: raster.Surface.new(), images: move images, letters: []
         width: 0, height: 0, mat: geom.IDENTITY, dirty: true, drawn: 0.0
     }
 }
@@ -68,30 +76,63 @@ pub fn Anim.evaluate(mut a: Anim, mut s: Shared) {
     if texts { begin_text(mut a, mut s) }
     s.evaluator.frame(a.comp, a.player.frame(), a.mat, a.width, a.height, mut s.list)
     if texts { std.mem.swap(mut a.letters, mut s.evaluator.letters) }
-    if a.image_scale.len() == 0 { return }
+    if a.images.len() == 0 { return }
     for op in mut s.list.ops {
-        if op is .Image { image, mat, alpha, blend, bounds } && image < a.image_scale.len() {
-            let k = a.image_scale[image]
-            op = .Image { image, mat: mat.mul(geom.Mat.scaling(k.x, k.y)), alpha, blend, bounds }
+        if op is .Image { image, mat, alpha, blend, bounds } && image < a.images.len() {
+            let Shown { key, scale } = a.images[image]
+            op = .Image { image: key, mat: mat.mul(geom.Mat.scaling(scale.x, scale.y)), alpha, blend, bounds }
         }
     }
 }
 
-/// Takes a decoded image, straight RGBA. False when the numbers do not add up.
-pub fn Anim.set_image(mut a: Anim, index: u32, w: u32, h: u32, rgba: [u8]) -> bool {
-    let pixels = w.to_u64() * h.to_u64()
-    if index >= a.comp.images.len() || pixels == 0 || pixels > MAX_PIXELS || rgba.len() != pixels * 4 { return false }
+/// Writes the width and height in device pixels that each image has in a frame, or in the current one for
+/// a NaN: the largest if it is there more than once, 0 if it is not to be seen. -1 for an image that has
+/// to be decoded first, because the file does not say how large it is.
+pub fn Anim.look(mut a: Anim, mut s: Shared, frame: f32, mut out: [f32]) -> i32 {
+    if out.len() != a.images.len() * 2 { return BAD_ARGUMENT }
+    for i in 0..a.images.len() {
+        let declared = a.comp.images[i]
+        let unknown = !(declared.width > 0.0 && declared.height > 0.0) && a.images[i].key == 0
+        out[i * 2] = if unknown { -1.0 } else { 0.0 }
+        out[i * 2 + 1] = out[i * 2]
+    }
+    // Text would ask for the glyphs of a frame that is not drawn.
+    let modules = std.mem.replace(mut s.evaluator.modules, s.evaluator.modules & ~dlist.TEXT)
+    s.evaluator.frame(a.comp, if frame.is_nan() { a.player.frame() } else { frame }, a.mat, a.width, a.height, mut s.list)
+    s.evaluator.modules = modules
+    for op in s.list.ops {
+        if op is .Image { image, mat, .. } && image < a.images.len() {
+            let i = image.to_u64()
+            let declared = a.comp.images[i]
+            out[i * 2] = out[i * 2].max(declared.width * geom.vec2(mat.a, mat.b).len())
+            out[i * 2 + 1] = out[i * 2 + 1].max(declared.height * geom.vec2(mat.c, mat.d).len())
+        }
+    }
+    0
+}
+
+/// Draws image `index` with picture `key` from now on, which is `w` by `h` pixels.
+pub fn Anim.use_image(mut a: Anim, index: u32, key: u32, w: u32, h: u32) {
     let declared = a.comp.images[index]
     if !(declared.width > 0.0 && declared.height > 0.0) {
         a.comp.images[index].width = w.to_f32()
         a.comp.images[index].height = h.to_f32()
         declared = a.comp.images[index]
     }
-    a.image_scale[index] = geom.vec2(declared.width / w.to_f32(), declared.height / h.to_f32())
-    a.surface.set_image(index, w, h, rgba)
-    // The encoded file has done its job.
+    a.images[index] = Shown { key, scale: geom.vec2(declared.width / w.to_f32(), declared.height / h.to_f32()) }
+    // The encoded file has done its job: the host keeps it.
     a.assets.retain { file => !(file.kind == .Image && file.index == index) }
     a.dirty = true
+}
+
+/// Gives an animation outside of an engine a decoded image of its own, straight RGBA. False when the
+/// numbers do not add up.
+pub fn Anim.set_image(mut a: Anim, index: u32, w: u32, h: u32, rgba: [u8]) -> bool {
+    if index >= a.images.len() { return false }
+    let b = raster.Bitmap.new(w, h, rgba)
+    if b.is_empty() { return false }
+    a.surface.exchange(index + 1, mut b)
+    a.use_image(index, index + 1, w, h)
     true
 }
 
@@ -99,6 +140,8 @@ pub fn Anim.set_image(mut a: Anim, index: u32, w: u32, h: u32, rgba: [u8]) -> bo
 /// pixel changed, and within which `x, y, w, h`.
 pub fn Anim.paint(mut a: Anim, mut s: Shared, fresh: bool, mut px: [u8], mut rect: [i32; 4]) -> bool {
     let d = s.renderer.render(mut a.surface, s.list, mut px, fresh)
+    a.dirty = false
+    a.drawn = a.player.frame()
     rect = [d.x.to_i32(), d.y.to_i32(), d.w.to_i32(), d.h.to_i32()]
     !d.is_empty()
 }
@@ -106,8 +149,5 @@ pub fn Anim.paint(mut a: Anim, mut s: Shared, fresh: bool, mut px: [u8], mut rec
 /// Brings `px` up to date. Answers whether any pixel changed; see [[Anim.paint]].
 pub fn Anim.render(mut a: Anim, mut s: Shared, fresh: bool, mut px: [u8], mut rect: [i32; 4]) -> bool {
     a.evaluate(mut s)
-    let changed = a.paint(mut s, fresh, mut px, mut rect)
-    a.dirty = false
-    a.drawn = a.player.frame()
-    changed
+    a.paint(mut s, fresh, mut px, mut rect)
 }

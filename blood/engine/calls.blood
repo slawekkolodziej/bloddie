@@ -31,7 +31,14 @@ pub fn error_code(e: parse.Error) -> i32 {
 /// The modules an animation takes to be drawn in full.
 pub fn needs(h: u64, id: u32) -> i32 { with_anim(h, id) { mut a => eval.needs(a.comp).to_i32() } }
 
-pub fn unload(h: u64, id: u32) -> i32 { anim_remove(h, id) }
+pub fn unload(h: u64, id: u32) -> i32 {
+    // Its images may be in use elsewhere.
+    let _ = with_anim(h, id) { mut a => lend<Engine, i32>(h, ENGINE) { mut e =>
+        for i in a.images { release(mut e.pool, i.key) }
+        0
+    } ?? 0 }
+    anim_remove(h, id)
+}
 
 pub fn info(h: u64, id: u32, mut out: [f32]) -> i32 {
     with_anim(h, id) { mut a =>
@@ -90,7 +97,11 @@ pub fn render(h: u64, id: u32, fresh: u32, mut px: [u8], mut rect: [i32]) -> i32
             if px.len() != a.width.to_u64() * a.height.to_u64() * 4 { return BAD_ARGUMENT }
             if fresh == 0 && !a.needs_render() { return 0 }
             let area: [i32; 4] = [0, 0, 0, 0]
-            if !a.render(mut s, fresh != 0, mut px, mut area) { return 0 }
+            a.evaluate(mut s)
+            if a.images.len() > 0 { pass(h, s.list, mut a.surface, true) }
+            let changed = a.paint(mut s, fresh != 0, mut px, mut area)
+            if a.images.len() > 0 { pass(h, s.list, mut a.surface, false) }
+            if !changed { return 0 }
             for i in 0..std.num.min(rect.len(), 4) { rect[i] = area[i] }
             1
         }
@@ -107,8 +118,4 @@ pub fn slot(h: u64, id: u32, name: [u8], json: [u8]) -> i32 {
             .Err(e) => error_code(e),
         }
     }
-}
-
-pub fn image(h: u64, id: u32, index: u32, w: u32, height: u32, rgba: [u8]) -> i32 {
-    with_anim(h, id) { mut a => if a.set_image(index, w, height, rgba) { 0 } else { BAD_ARGUMENT } }
 }

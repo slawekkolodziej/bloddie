@@ -1,0 +1,108 @@
+/// Decoded images. The engine keeps them for all animations, so that those with the same image can share
+/// its pixels. A surface has them only while it draws: moving one there and back costs a few words.
+namespace engine
+
+/// Half a gigabyte. More is refused, instead of running out of memory in the middle of a call.
+priv const MAX_POOL: u64 = 1 << 27
+
+priv struct Pool {
+    priv list: Vec<Picture>
+    priv last: u32
+}
+
+priv struct Picture {
+    /// Never used again soon, so a frame that shows a new version of an image differs from the last one.
+    priv key: u32
+    priv users: u32
+    priv width: u32
+    priv height: u32
+    /// Empty while a surface has it.
+    priv bitmap: raster.Bitmap
+}
+
+priv fn new_pool() -> Pool { Pool { list: [], last: 0 } }
+
+priv fn find(p: Pool, key: u32) -> Option<u64> {
+    for i in 0..p.list.len() { if p.list[i].key == key { return .Some(i) } }
+    .None
+}
+
+priv fn pixels_in(p: Pool) -> u64 {
+    let sum: u64 = 0
+    for one in p.list { sum += one.width.to_u64() * one.height.to_u64() }
+    sum
+}
+
+/// Ends one use. The last one frees the picture.
+@inline(never)
+priv fn release(mut p: Pool, key: u32) {
+    let .Some(i) = find(p, key) else { return }
+    p.list[i].users -= 1
+    if p.list[i].users == 0 { let _ = p.list.try_remove(i) }
+}
+
+/// Moves the pictures that `l` shows, each maybe several times, `out` of the pool to a surface or back.
+priv fn pass(h: u64, l: dlist.List, mut s: raster.Surface, out: bool) {
+    let _ = lend<Engine, i32>(h, ENGINE) { mut e =>
+        for op in l.ops {
+            if op is .Image { image, .. } && find(e.pool, image) is .Some(i) {
+                if out != e.pool.list[i].bitmap.is_empty() { s.exchange(image, mut e.pool.list[i].bitmap) }
+            }
+        }
+        0
+    }
+}
+
+/// What `use_picture` should do.
+@derive(Copy)
+priv enum Use { None, New { w: u32, h: u32 }, Shared { key: u32 } }
+
+/// Has image `index` drawn with another picture. `b` is only there for a new one.
+priv fn use_picture(h: u64, id: u32, index: u32, use_: Use, move b: raster.Bitmap) -> i32 {
+    let new = move b
+    with_anim(h, id) { mut a =>
+        lend<Engine, i32>(h, ENGINE) { mut e => switch_picture(mut a, mut e.pool, index, use_, mut new) } ?? BAD_ID
+    }
+}
+
+@inline(never)
+priv fn switch_picture(mut a: Anim, mut p: Pool, index: u32, use_: Use, mut new: raster.Bitmap) -> i32 {
+    if index >= a.images.len() { return BAD_ARGUMENT }
+    let old = a.images[index].key
+    match use_ {
+        .None => { a.images[index].key = 0 }
+        .New { w, h } => {
+            if new.is_empty() { return BAD_ARGUMENT }
+            p.last = p.last % (dlist.GLYPH_IMAGES - 1) + 1
+            a.use_image(index, p.last, w, h)
+            p.list.push(Picture { key: p.last, users: 1, width: w, height: h, bitmap: std.mem.replace(mut new, raster.Bitmap.empty()) })
+        }
+        .Shared { key } => {
+            let .Some(i) = find(p, key) else { return BAD_ARGUMENT }
+            p.list[i].users += 1
+            a.use_image(index, key, p.list[i].width, p.list[i].height)
+        }
+    }
+    a.dirty = true
+    release(mut p, old)
+    0
+}
+
+/// Supplies image `index`, or takes it away if there are no pixels.
+pub fn image(h: u64, id: u32, index: u32, w: u32, height: u32, rgba: [u8]) -> i32 {
+    if rgba.len() == 0 { return use_picture(h, id, index, .None, raster.Bitmap.empty()) }
+    let used = lend<Engine, u64>(h, ENGINE) { mut e => pixels_in(e.pool) } ?? 0
+    if used + w.to_u64() * height.to_u64() > MAX_POOL { return TOO_BIG }
+    use_picture(h, id, index, .New { w, h: height }, raster.Bitmap.new(w, height, rgba))
+}
+
+/// Gives an image the pixels that image `other_index` of animation `other` has now.
+pub fn image_share(h: u64, id: u32, index: u32, other: u32, other_index: u32) -> i32 {
+    let key = with_anim(h, other) { mut a => if other_index < a.images.len() { a.images[other_index].key.to_i32() } else { BAD_ARGUMENT } }
+    if key < 0 { key } else { use_picture(h, id, index, .Shared { key: key.to_u32() }, raster.Bitmap.empty()) }
+}
+
+/// How large the images of a frame are on the canvas.
+pub fn images(h: u64, id: u32, frame: f32, mut out: [f32]) -> i32 {
+    with_shared(h) { mut s => with_anim(h, id) { mut a => a.look(mut s, frame, mut out) } }
+}

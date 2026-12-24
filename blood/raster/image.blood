@@ -7,7 +7,7 @@ priv struct Images {
     priv stencils: Vec<Stencil>
 }
 
-priv struct Bitmap {
+pub struct Bitmap {
     /// The host's number for it.
     priv id: u32
     /// Premultiplied pixels of every level, one after another.
@@ -29,6 +29,15 @@ priv fn find_image(m: Images, id: u32) -> Option<u64> {
 /// Whether `len` bytes hold a picture this size, of `depth` bytes per pixel.
 priv fn is_picture(width: u32, height: u32, depth: u64, len: u64) -> bool {
     width > 0 && height > 0 && width <= MAX_SIDE && height <= MAX_SIDE && width.to_u64() * height.to_u64() * depth <= len
+}
+
+pub fn Bitmap.empty() -> Bitmap { Bitmap { id: 0, px: [], levels: [] } }
+
+pub fn Bitmap.is_empty(b: Bitmap) -> bool { b.levels.len() == 0 }
+
+/// `width * height` pixels of straight RGBA8. Empty if a side is zero or above 16384 or pixels are missing.
+pub fn Bitmap.new(width: u32, height: u32, rgba: [u8]) -> Bitmap {
+    if is_picture(width, height, 4, rgba.len) { new_bitmap(0, width, height, rgba) } else { Bitmap.empty() }
 }
 
 priv fn new_bitmap(id: u32, width: u32, height: u32, rgba: [u8]) -> Bitmap {

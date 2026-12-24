@@ -1,0 +1,122 @@
+namespace engine
+
+/// Two 100 px images on a 200 px canvas, the first at half its size, the second only from frame 30 on.
+priv const PAIR: str = r##"{"v":"5.7.0","fr":60,"ip":0,"op":60,"w":200,"h":200,"assets":[{"id":"a","w":100,"h":100,"u":"","p":"a.png"},{"id":"b","w":100,"h":50,"u":"","p":"b.png"}],"layers":[{"ty":2,"refId":"a","ip":0,"op":60,"st":0,"ks":{"s":{"a":0,"k":[50,50]}}},{"ty":2,"refId":"b","ip":30,"op":60,"st":0,"ks":{"p":{"a":0,"k":[100,100]}}}]}"##
+
+/// An animation on a 200 px canvas.
+priv fn opened(h: u64, json: str) -> u32 {
+    let id = load(h, json)
+    assert id >= 0
+    assert view_size(h, id.to_u32(), 200, 200, 0, 0.5, 0.5) == 0
+    id.to_u32()
+}
+
+priv fn flat(side: u64, red: u8) -> Vec<u8> {
+    let px: Vec<u8> = []
+    for _ in 0..side * side { for v in [red, 0u8, 0, 255] { px.push(v) } }
+    px
+}
+
+/// The red of the pixel at `x, y`, and whether the frame changed.
+priv fn shown(h: u64, id: u32, mut px: Vec<u8>, x: u64, y: u64) -> (u8, bool) {
+    let r: [i32; 4] = [0; 4]
+    let changed = render(h, id, 0, mut px, mut r)
+    assert changed >= 0
+    (px[(y * 200 + x) * 4], changed == 1)
+}
+
+priv fn pool_size(h: u64) -> (u64, u64) { lend<Engine, (u64, u64)>(h, ENGINE) { mut e => (e.pool.list.len(), pixels_in(e.pool)) } ?? (99, 99) }
+
+test "an animation tells how large the images of a frame are on the canvas" {
+    let h = ready()
+    let id = opened(h, PAIR)
+    let out: [f32; 4] = [9.0; 4]
+    assert images(h, id, std.f32.NAN, mut out) == 0
+    assert out == [50.0, 50.0, 0.0, 0.0]
+    assert images(h, id, 30.0, mut out) == 0
+    assert out == [50.0, 50.0, 100.0, 50.0]
+    assert view_size(h, id, 400, 400, 0, 0.5, 0.5) == 0
+    assert images(h, id, 45.0, mut out) == 0
+    assert out == [100.0, 100.0, 200.0, 100.0]
+    // Looking ahead moves nothing.
+    assert images(h, id, std.f32.NAN, mut out) == 0
+    assert out[2] == 0.0
+    assert images(h, id, 0.0, mut out[0..2]) == BAD_ARGUMENT
+    assert images(h, id + 1, 0.0, mut out) == BAD_ID
+}
+
+test "the size asked for does not depend on the size that was supplied" {
+    let h = ready()
+    let id = opened(h, PAIR)
+    assert image(h, id, 0, 10, 10, flat(10, 80)) == 0
+    let out: [f32; 4] = [0.0; 4]
+    assert images(h, id, 0.0, mut out) == 0
+    assert out[0] == 50.0
+}
+
+test "an image without a size has to be decoded before anything is known about it" {
+    let h = ready()
+    let id = opened(h, PAIR.replace("\"id\":\"b\",\"w\":100,\"h\":50", "\"id\":\"b\",\"w\":0,\"h\":0"))
+    let out: [f32; 4] = [0.0; 4]
+    assert images(h, id, 0.0, mut out) == 0
+    assert out == [50.0, 50.0, -1.0, -1.0]
+    assert image(h, id, 1, 10, 10, flat(10, 80)) == 0
+    assert images(h, id, 30.0, mut out) == 0
+    assert out == [50.0, 50.0, 10.0, 10.0]
+}
+
+test "a sharper version replaces an image, and none takes it away" {
+    let h = ready()
+    let id = opened(h, PAIR)
+    let px = std.Vec.zeroed_u8(200 * 200 * 4)
+    assert shown(h, id, mut px, 20, 20) == (0, true)
+    assert image(h, id, 0, 10, 10, flat(10, 80)) == 0
+    assert shown(h, id, mut px, 20, 20) == (80, true)
+    assert image(h, id, 0, 50, 50, flat(50, 90)) == 0
+    assert pool_size(h) == (1, 2500)
+    assert shown(h, id, mut px, 20, 20) == (90, true)
+    assert image(h, id, 0, 0, 0, []) == 0
+    assert pool_size(h) == (0, 0)
+    assert shown(h, id, mut px, 20, 20) == (0, true)
+}
+
+test "animations share the pixels of an image until each has its own" {
+    let h = ready()
+    let a = opened(h, PAIR)
+    let b = opened(h, PAIR)
+    let px = std.Vec.zeroed_u8(200 * 200 * 4)
+    assert image(h, a, 0, 50, 50, flat(50, 80)) == 0
+    assert image_share(h, b, 0, a, 0) == 0
+    // Also within one animation.
+    assert image_share(h, b, 1, a, 0) == 0
+    assert pool_size(h) == (1, 2500)
+    assert command(h, b, 3, 30.0, 0.0) == 0
+    assert shown(h, b, mut px, 20, 20) == (80, true)
+    assert shown(h, b, mut px, 150, 120) == (80, false)
+    assert image(h, a, 0, 10, 10, flat(10, 90)) == 0
+    assert shown(h, b, mut px, 20, 20) == (80, false)
+    assert unload(h, a) == 0
+    assert pool_size(h) == (1, 2500)
+    let _ = shown(h, b, mut px, 20, 20)
+    assert unload(h, b) == 0
+    assert pool_size(h) == (0, 0)
+}
+
+test "images that cannot be are refused and change nothing" {
+    let h = ready()
+    let id = opened(h, PAIR)
+    let px = std.Vec.zeroed_u8(200 * 200 * 4)
+    assert image(h, id, 0, 10, 10, flat(10, 80)) == 0
+    assert image(h, id, 0, 10, 11, flat(10, 90)) == BAD_ARGUMENT
+    assert image(h, id, 0, 0xFFFF_FFFF, 0xFFFF_FFFF, [1]) == TOO_BIG
+    assert image(h, id, 2, 10, 10, flat(10, 80)) == BAD_ARGUMENT
+    assert image_share(h, id, 0, id, 1) == BAD_ARGUMENT
+    assert image_share(h, id, 2, id, 0) == BAD_ARGUMENT
+    assert image_share(h, id, 0, id, 2) == BAD_ARGUMENT
+    assert image_share(h, id, 0, 7, 0) == BAD_ID
+    assert pool_size(h) == (1, 100)
+    assert shown(h, id, mut px, 20, 20) == (80, true)
+    // Half a gigabyte is the end, whoever has it.
+    let _ = lend<Engine, ()>(h, ENGINE) { mut e => e.pool.list[0].width = 1 << 15; e.pool.list[0].height = 1 << 12 }
+    assert image(h, id, 1, 1, 1, [1, 2, 3, 4]) == TOO_BIG
+}

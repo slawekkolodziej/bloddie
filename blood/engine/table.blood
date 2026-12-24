@@ -24,6 +24,7 @@ pub struct Engine {
     priv shared: u64
     /// The modules the host has loaded; see `dlist.SHAPES`.
     priv modules: u32
+    priv pool: Pool
 }
 
 // Computed here once: without keys std.hot hashes the type's name with BLAKE3 on every access, which
@@ -67,7 +68,7 @@ priv fn store<T: std.Portable + std.Storable>(move value: T, key: std.hot.BoxKey
 }
 
 priv fn engine_open() -> u64 {
-    store<Engine>(Engine { anims: [], shared: store<Shared>(Shared.new(), SHARED), modules: 0 }, ENGINE)
+    store<Engine>(Engine { anims: [], shared: store<Shared>(Shared.new(), SHARED), modules: 0, pool: new_pool() }, ENGINE)
 }
 
 /// Stores an animation under the first free id.

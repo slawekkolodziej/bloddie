@@ -17,7 +17,9 @@ Every function answers a negative `i32` on failure: `-1` bad handle or id, `-2` 
 | `bl_unload(h, id) -> i32` | Frees it. Ids are reused. |
 | `bl_info(h, id, mut out: [f32]) -> i32` | `width, height, fps, in, out, images, markers, fonts, warnings` |
 | `bl_string(h, id, kind, index, mut out: [u8], mut nums: [f32]) -> i32` | Byte length of a string, copied if it fits. Kinds: 0 image source (`nums` = width, height), 1 marker name (`start, duration`), 2 font family (`weight, ascent`), 3 warning, 4 font style, 5 font source |
-| `bl_image(h, id, index, w: u32, height: u32, rgba: [u8]) -> i32` | Supplies a decoded image, straight alpha. |
+| `bl_images(h, id, frame: f32, mut out: [f32]) -> i32` | Writes the width and height in device pixels of every image in that frame. See below. |
+| `bl_image(h, id, index, w: u32, height: u32, rgba: [u8]) -> i32` | Supplies a decoded image, straight alpha, or a better version of it. Without pixels it is taken away. `-4`: there are too many. |
+| `bl_image_share(h, id, index, other: u32, other_index: u32) -> i32` | Supplies what image `other_index` of animation `other` has now, without another copy. |
 | `bl_view(h, id, w: u32, height: u32, fit: u32, ax: f32, ay: f32) -> i32` | Output size in device pixels. Fit: 0 contain, 1 cover, 2 fill, 3 none, 4 scale-down. Alignment 0..1. |
 | `bl_command(h, id, cmd: u32, a: f32, b: f32) -> i32` | See below. |
 | `bl_tick(h, id, now_ms: f64, mut out: [f32]) -> i32` | Advances the clock. Answers event bits: 1 needs a render, 2 looped, 4 completed, 8 still playing. `out` = `frame, loops done`. |
@@ -71,6 +73,22 @@ coreInstance.exports.bl_have(h, bit)
 
 The clock belongs to the caller: a paused or off-screen animation is simply not ticked, and the gap
 is not counted when ticking resumes after `play`, or after a jump of more than 250 ms.
+
+## Images
+
+The host decodes images, at any size: the engine stretches whatever it gets to the size that the file
+declares. So supply them at the size at which they are seen, which `bl_images` tells for any frame, drawn or
+not, without changing anything that `bl_render` does.
+
+- `out` holds two numbers per image, `bl_info` has the count. They are the largest if an image is there
+  more than once, and 0 if it is not to be seen in that frame. A NaN for `frame` is the current one.
+- -1 is an image without a size in the file. It takes the size that is supplied first, and before that
+  nothing is known about it.
+- An image that was not supplied is left out of the picture. Supplying or replacing one changes only the part
+  of the next frame where it is.
+- Animations that share pixels are independent otherwise: replacing the image of one leaves it to the others,
+  and it is freed with its last user.
+- What `bl_string` tells about an image from an archive is gone once it was supplied.
 
 ## Text without embedded glyphs
 
