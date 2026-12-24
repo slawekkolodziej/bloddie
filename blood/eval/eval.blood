@@ -13,6 +13,21 @@ pub struct Evaluator {
     priv budget: u64
     /// Something drawn since this was last cleared crossed its clip.
     priv spilled: bool
+
+    // The shape layer being drawn; see shape.blood.
+    priv geo: geom.Path
+    priv items: Vec<Item>
+    priv draws: Vec<Draw>
+    priv uses: Vec<Use>
+
+    // Operands of path operations: they read `src` and write `dst`.
+    priv src: geom.Path
+    priv dst: geom.Path
+    priv next: geom.Path
+    priv work: geom.Scratch
+    priv memo: Memo
+    priv ramp: Vec<f32>
+    priv pattern: Vec<f32>
 }
 
 /// A layer's transform with its parents applied, valid while `visit` matches.
@@ -38,7 +53,12 @@ priv const BUDGET: u64 = 4_000_000
 priv const MAX_DEPTH: u32 = 32
 
 pub fn Evaluator.new() -> Evaluator {
-    Evaluator { worlds: [], chain: [], visit: 0, budget: 0, spilled: false }
+    Evaluator {
+        worlds: [], chain: [], visit: 0, budget: 0, spilled: false
+        geo: geom.Path.new(), items: [], draws: [], uses: []
+        src: geom.Path.new(), dst: geom.Path.new(), next: geom.Path.new(), work: geom.Scratch.new()
+        memo: new_memo(), ramp: [], pattern: []
+    }
 }
 
 /// Replaces `out` with `comp` at `frame`. `view` maps composition units to device pixels.
@@ -115,10 +135,10 @@ priv fn clip_ops(mut out: dlist.List, from: u64, quad: [geom.Vec2; 4], bounds: g
 }
 
 /// Draws a layer list bottom to top.
-priv fn layers(mut ev: Evaluator, comp: model.Comp, list: model.Span, width: f32, height: f32, scene: Scene, mut out: dlist.List) {
+priv fn layers(mut ev: Evaluator, comp: model.Comp, list: model.Span, width: f32, height: f32, outer: Scene, mut out: dlist.List) {
     if !spend(mut ev, list.len.to_u64()) { return }
     ev.visit += 1
-    let scene = Scene { visit: ev.visit, camera: .None, ..scene }
+    let scene = Scene { visit: ev.visit, camera: .None, ..outer }
     scene.camera = camera(mut ev, comp, list, width, height, scene)
     let at = list.at.to_u64()
     let i = at + list.len.to_u64()

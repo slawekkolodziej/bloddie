@@ -54,8 +54,9 @@ priv fn overlaps(a: geom.Rect, b: geom.Rect) -> bool { !a.intersect(b).is_empty(
 /// crosses can be left out.
 priv fn clipped(mut ev: Evaluator, clip: geom.Rect, r: geom.Rect) -> geom.Rect {
     let px = pixels(r)
-    if !holds(clip, px) { ev.spilled = true }
-    px.intersect(clip)
+    let shown = px.intersect(clip)
+    if !shown.is_empty() && shown != px { ev.spilled = true }
+    shown
 }
 
 /// Fills the geometry added since `m`, or drops it when none of it can show.
@@ -72,8 +73,7 @@ priv fn fill_since(mut ev: Evaluator, clip: geom.Rect, m: Mark, rule: dlist.Fill
         return false
     }
     let path = since(out, m)
-    let paint = out.add_paint(paint)
-    out.ops.push(.Fill { path, rule, paint, blend, bounds })
+    out.ops.push(.Fill { path, rule, paint: out.add_paint(paint), blend, bounds })
     true
 }
 
