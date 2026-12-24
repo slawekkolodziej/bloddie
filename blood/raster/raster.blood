@@ -169,10 +169,10 @@ pub fn Renderer.render(mut r: Renderer, mut s: Surface, list: dlist.List, mut px
     let canvas = canvas_area(list.width, list.height)
     if list.width > MAX_SIDE || list.height > MAX_SIDE || px.len < area_pixels(canvas) * 4 { canvas = NO_AREA }
     r.scratch.modules = r.modules
-    mark_ops(mut r.marks, mut r.scopes, list, mut s.images, r.modules)
+    let effects = mark_ops(mut r.marks, mut r.scopes, list, mut s.images, r.modules)
     let known = !fresh && s.width == list.width && s.height == list.height
     r.parts.clear()
-    if known { changed(s.marks, r.marks, mut r.parts) } else { redraw(mut r.parts, canvas) }
+    if known { changed(s.marks, r.marks, effects, mut r.parts) } else { redraw(mut r.parts, canvas) }
     if r.parts.len() == 0 { return Damage { x: 0, y: 0, w: 0, h: 0 } }
     std.mem.swap(mut s.marks, mut r.marks)
     s.width = list.width

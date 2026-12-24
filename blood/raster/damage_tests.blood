@@ -291,6 +291,28 @@ test "damage grows by the effects around a change" {
     assert px == render_once(next)
 }
 
+/// Two dots of size `s` in opposite corners of a layer blurred by `sigma`.
+priv fn blurred_corners(s: f32, sigma: f32) -> dlist.List {
+    let l = new_list(200, 200)
+    add_push(mut l, box_of(0.0, 0.0, 200.0, 200.0))
+    add_solid(mut l, rect(10.0, 10.0, 10.0 + s, 10.0 + s), RED)
+    add_solid(mut l, rect(190.0 - s, 190.0 - s, 190.0, 190.0), RED)
+    add_pop(mut l, 1.0, .Normal, [.Blur { sigma_x: sigma, sigma_y: sigma, repeat_edge: false }])
+    l
+}
+
+test "parts whose blurs would work on the same pixels are drawn as one" {
+    for (sigma, parts) in [(1.0f32, 2u64), (24.0, 1)] {
+        let r = Renderer.new()
+        let s = Surface.new()
+        let px = render_with(mut r, mut s, blurred_corners(4.0, sigma))
+        let next = blurred_corners(6.0, sigma)
+        let _ = r.render(mut s, next, mut px.view_of_mut(), false)
+        assert r.parts.len() == parts
+        assert px == render_once(next)
+    }
+}
+
 test "a new size or image redraws everything" {
     let r = Renderer.new()
     let s = Surface.new()
