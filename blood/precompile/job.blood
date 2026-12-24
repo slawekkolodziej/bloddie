@@ -211,6 +211,41 @@ priv fn rest(j: Job, shots: Vec<sheets.Shot>, last: f32, parts: [f32]) -> f32 {
     parts[0]
 }
 
+/// Two moments of each frame. `beyond` is `dlist.BEYOND` or 0.
+priv fn shots_of(mut j: Job, first: f32, last: f32, beyond: u32, mut used: Vec<bool>) -> Vec<sheets.Shot> fails { sheets.Unfit } {
+    let shared = engine.Shared.new()
+    shared.evaluator.modules |= beyond
+    let shots: Vec<sheets.Shot> = []
+    let points: u64 = 0
+    let frame = first
+    while frame < last {
+        for part in [0.0f32, 0.95] {
+            // The end is what the last keyframe has.
+            let at = if part > 0.0 && frame + 1.0 >= last { last - 0.002 } else { frame + part }
+            if at <= frame && part > 0.0 { break }
+            j.anim.list_at(mut shared, at)
+            note_images(shared.list, mut used)
+            points += shared.list.path.pts.len() + shared.list.ops.len()
+            if points > MOST_POINTS { fail sheets.Unfit { reason: "it is too large to compare all frames" } }
+            let l = std.mem.replace(mut shared.list, dlist.List.new())
+            show_whole(mut l, j.anim.comp.images)
+            shots.push(sheets.Shot { at, list: move l })
+        }
+        frame += 1.0
+    }
+    if shots.len() < 4 { fail sheets.Unfit { reason: "it does not move" } }
+    shots
+}
+
+priv fn sheet_of(mut j: Job, name: str, first: f32, last: f32, most: u32, beyond: u32) -> str fails { sheets.Unfit } {
+    let used: Vec<bool> = [false for _ in j.anim.comp.images]
+    let shots = shots_of(mut j, first, last, beyond, mut used)?
+    let images = image_texts(j, used, most) catch { still.Unfit { reason } => fail sheets.Unfit { reason } }
+    let rests = "${rest(j, shots, last, [0.5, 0.25, 0.75, 0.0])} ${rest(j, shots, last, [1.0, 0.5, 0.75, 0.0])}"
+    let page = sheets.page(move shots, last, name, move images)?
+    "${page.elements} ${page.area} $rests\n${page.html}\n${page.css}"
+}
+
 /// The frames from `first` to `last`, or all if those are the same, as elements and their CSS. The first line has how
 /// many elements there are, how many times the picture they cover, and where a loop and what plays once stand still
 /// for somebody who wants less motion. The elements are the second line. All names in it start with `name`.
@@ -218,32 +253,18 @@ pub fn sheet(h: u64, name: [u8], first: f32, last: f32, most: u32) -> i32 {
     with_job(h) { mut j =>
         if j.slots { return unfit(mut j, "it has slots, which scripts fill") }
         if prepared(mut j) is .Some(reason) { return unfit(mut j, reason) }
-        let shared = engine.Shared.new()
-        let used: Vec<bool> = [false for _ in j.anim.comp.images]
-        let shots: Vec<sheets.Shot> = []
-        let points: u64 = 0
         let (first, last) = if last > first { (first.max(j.anim.comp.in_point), last.min(j.anim.comp.out_point)) } else { (j.anim.comp.in_point, j.anim.comp.out_point) }
-        let frame = first
-        while frame < last {
-            for part in [0.0f32, 0.95] {
-                // The end is what the last keyframe has.
-                let at = if part > 0.0 && frame + 1.0 >= last { last - 0.002 } else { frame + part }
-                if at <= frame && part > 0.0 { break }
-                j.anim.list_at(mut shared, at)
-                note_images(shared.list, mut used)
-                points += shared.list.path.pts.len() + shared.list.ops.len()
-                if points > MOST_POINTS { return unfit(mut j, "it is too large to compare all frames") }
-                let l = std.mem.replace(mut shared.list, dlist.List.new())
-                show_whole(mut l, j.anim.comp.images)
-                shots.push(sheets.Shot { at, list: move l })
+        let name = std.text.from_utf8_lossy(name)
+        let problem = ""
+        // Without what nobody sees there is less to follow. But something that loses its parts one by one on the way
+        // out seems to change.
+        for beyond in [0u32, dlist.BEYOND] {
+            match (move try sheet_of(mut j, name, first, last, most, beyond)) {
+                .Ok(text) => return answer(mut j, text)
+                .Err(sheets.Unfit { reason }) => if problem.is_empty() { problem = reason }
             }
-            frame += 1.0
         }
-        if shots.len() < 4 { return unfit(mut j, "it does not move") }
-        let images = image_texts(j, used, most) catch { still.Unfit { reason } => return unfit(mut j, reason) }
-        let rests = "${rest(j, shots, last, [0.5, 0.25, 0.75, 0.0])} ${rest(j, shots, last, [1.0, 0.5, 0.75, 0.0])}"
-        let page = sheets.page(move shots, last, std.text.from_utf8_lossy(name), move images) catch { sheets.Unfit { reason } => return unfit(mut j, reason) }
-        answer(mut j, "${page.elements} ${page.area} $rests\n${page.html}\n${page.css}")
+        unfit(mut j, problem)
     }
 }
 

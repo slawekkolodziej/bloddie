@@ -81,9 +81,15 @@ pub fn Evaluator.frame(mut ev: Evaluator, mut comp: model.Comp, frame: f32, view
     while ev.worlds.len() < comp.layers.len() { ev.worlds.push(World { visit: 0, space: FLAT }) }
     let canvas = geom.Rect { x0: 0.0, y0: 0.0, x1: width.to_f32(), y1: height.to_f32() }
     if canvas.is_empty() || comp.comps.len() == 0 { return }
-    let scene = Scene { view, clip: canvas, t: frame, depth: 0, visit: 0, camera: .None }
+    let clip = if is_beyond(ev) { canvas.inflate(FAR) } else { canvas }
+    let scene = Scene { view, clip, t: frame, depth: 0, visit: 0, camera: .None }
     composition(mut ev, mut comp, 0, comp.width, comp.height, scene, mut out)
 }
+
+@inline
+priv fn is_beyond(ev: Evaluator) -> bool { dlist.PENS && ev.modules & dlist.BEYOND != 0 }
+
+priv const FAR: f32 = 1000000.0
 
 @inline
 priv fn has(ev: Evaluator, module: u32) -> bool { ev.modules & module == module }
@@ -105,6 +111,7 @@ priv fn composition(mut ev: Evaluator, mut comp: model.Comp, index: u32, width: 
     let quad = corners(scene.view, width, height)
     let .Some(frame) = quad_bounds(quad) else { return }
     let inner = pixels(frame).intersect(scene.clip)
+    if is_beyond(ev) && holds(pixels(frame).inflate(1.0), geom.Rect { x0: 0.0, y0: 0.0, x1: out.width.to_f32(), y1: out.height.to_f32() }) { inner = scene.clip }
     if frame.is_empty() || inner.is_empty() { return }
 
     let start = out.ops.len()

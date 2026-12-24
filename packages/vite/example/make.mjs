@@ -40,3 +40,21 @@ writeFileSync(new URL('check.json', import.meta.url), JSON.stringify(file(200, 2
   layer('tick', [group([{ ty: 'sh', ks: still({ c: false, v: [[-38, 2], [-10, 30], [40, -28]], i: [[0, 0], [0, 0], [0, 0]], o: [[0, 0], [0, 0], [0, 0]] }) }, stroke('ffffff', 14), trim(still(0), moving([0, 100], [60, 0], [120, 100])) ])], { p: still([100, 100]) }),
   layer('disc', [group([ellipse(160, 160), fill('2a9d5c')])], { p: still([100, 100]), s: moving([0, 100, 100], [60, 92, 92], [120, 100, 100]) }),
 ])))
+/** Turns all the time, once in `op` frames. */
+const turning = (by) => ({ a: 1, k: [{ t: 0, s: [0], i: { x: [1], y: [1] }, o: { x: [0], y: [0] } }, { t: 180, s: [by] }] })
+const ring = (r) => group([ellipse(2 * r, 2 * r), stroke('3d4f7c', 3)])
+writeFileSync(new URL('orbit.json', import.meta.url), JSON.stringify(file(400, 400, [
+  { ...layer('moon', [group([ellipse(22, 22), fill('dfe7fd')])], { p: still([0, -44]) }), ind: 1, parent: 2 },
+  { ...layer('moon path', [], { p: still([0, -130]), r: turning(1080) }), ind: 2, parent: 4 },
+  { ...layer('planet', [group([ellipse(56, 56), gradient('80ffdb', '4895ef', 28)])], { p: still([0, -130]) }), ind: 3, parent: 4 },
+  { ...layer('planet path', [], { p: still([200, 200]), r: turning(360) }), ind: 4 },
+  { ...layer('comet', [group([rect(46, 12, 6), fill('ff70a6')], { p: still([0, -178]) })], { p: still([200, 200]), r: turning(-720) }), ind: 5 },
+  { ...layer('sun', [group([ellipse(110, 110), gradient('ffd60a', 'ff8500', 55)])], { p: still([200, 200]), s: moving([0, 100, 100], [45, 112, 112], [90, 100, 100], [135, 112, 112], [180, 100, 100]) }), ind: 6 },
+  { ...layer('space', [group([rect(400, 400, 40), fill('1b2340')]), ring(130), ring(178)].reverse(), { p: still([200, 200]) }), ind: 7 },
+])))
+const card = (i, hex) =>
+  layer('card', [group([rect(150, 14, 7), fill('ffffff')], { p: still([-10, -34]) }), group([rect(180, 10, 5), fill('ffffff')], { p: still([5, 0]), o: still(60) }), group([rect(120, 10, 5), fill('ffffff')], { p: still([-25, 26]), o: still(60) }), group([rect(250, 130, 18), fill(hex)])], {
+    p: moving([10 * i, 200, 460], [40 + 10 * i, 200, 110 + 45 * i], [130 + 10 * i, 200, 110 + 45 * i], [155 + 10 * i, 200, -90]),
+    r: moving([10 * i, 25], [40 + 10 * i, 6 - 6 * i]), s: moving([10 * i, 50, 50], [40 + 10 * i, 100, 100]), o: moving([10 * i, 0], [25 + 10 * i, 100]),
+  })
+writeFileSync(new URL('cards.json', import.meta.url), JSON.stringify(file(400, 360, [card(2, '7b2cbf'), card(1, 'ef476f'), card(0, '118ab2'), layer('table', [group([rect(400, 360), fill('f1f3f8')])], { p: still([200, 180]) })])))

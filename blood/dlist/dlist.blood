@@ -170,6 +170,10 @@ pub enum Op {
 /// the ops in it are those of the layer whose number follows.
 pub const PENS: bool = false
 
+/// For the compiler as well, next to the parts in `Evaluator.modules`: what leaves the picture stays whole, instead of
+/// losing the paths that nobody can see.
+pub const BEYOND: u32 = 1 << 16
+
 /// Buffers are cleared and refilled every frame; after the first frames nothing allocates.
 pub struct List {
     pub width: u32
