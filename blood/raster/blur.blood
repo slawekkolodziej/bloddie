@@ -168,9 +168,13 @@ priv fn place(src: [u8], source: Plane, from: Area, mut dst: Vec<u8>, target: Pl
     for y in to.y0..to.y1 {
         let at = (y - to.y0).to_u64() * target.stride
         let row = dst.slice_mut(at, at + target.stride)
-        row.fill(0)
         let line = std.num.max(from.y0, std.num.min(y, from.y1 - 1))
-        if end <= left || (line != y && !repeat) { continue }
+        if end <= left || (line != y && !repeat) {
+            row.fill(0)
+            continue
+        }
+        for k in 0..left { row[k] = 0 }
+        for k in end..target.stride { row[k] = 0 }
         let i = source.at + (line - from.y0).to_u64() * source.stride + (both.x0 - from.x0).to_u64() * source.step
         if step == source.step {
             let _ = std.slice.copy_bytes(mut row[left..end], src[i..i + end - left])
@@ -192,14 +196,14 @@ priv fn alpha_row(mut out: [u8], px: [u8], at: u64) {
     for i in 0..out.len { out[i] = from[i * 4] }
 }
 
-/// Reads the row at `at` from `pos` on in strides of `by`, both in 1/256 of a sample.
+/// Reads the row at `at` from `start` on in strides of `by`, both in 1/256 of a sample.
 @overflow(wrap)
-priv fn resample_row(mut out: [u8], row: [u8], at: u64, pos: u64, by: u64, step: u64) {
+priv fn resample_row(mut out: [u8], row: [u8], at: u64, start: u64, by: u64, step: u64) {
     if by == 256 {
         let _ = std.slice.copy_bytes(mut out, row[at..at + out.len])
         return
     }
-    let pos = pos
+    let pos = start
     for i in 0..out.len / step {
         let from = at + (pos >> 8u64) * step
         let f = (pos & 255).to_u32()
@@ -245,6 +249,19 @@ priv fn lerp_rows(mut out: [u8], rows: [u8], at: u64, stride: u64, f: u32) {
         return
     }
     let i: u64 = 0
+    let low = std.simd.u16x16.splat(255u16)
+    let s8 = std.simd.u16x16.splat(8u16)
+    let half = std.simd.u16x16.splat(128u16)
+    let kb = std.simd.u16x16.splat(f.to_u16())
+    let ka = std.simd.u16x16.splat((256 - f).to_u16())
+    while i + 32 <= out.len {
+        let a = std.simd.u16x16.load(rows, at + i)
+        let b = std.simd.u16x16.load(rows, at + stride + i)
+        let even = ((a & low) * ka + (b & low) * kb + half) >> s8
+        let odd = ((a >> s8) * ka + (b >> s8) * kb + half) & std.simd.u16x16.splat(0xFF00u16)
+        std.simd.u16x16.store(even | odd, mut out, i)
+        i += 32
+    }
     while i + 4 <= out.len {
         std.bytes.store_u32_le_slice(mut out, i, mix_px(std.bytes.load_u32_le(rows, at + i), std.bytes.load_u32_le(rows, at + stride + i), f))
         i += 4

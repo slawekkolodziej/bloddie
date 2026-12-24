@@ -79,7 +79,6 @@ priv fn look_up(mut cov: Vec<u8>, mut line: Vec<u8>, plane: [u8], to: Area, part
 }
 
 /// How far looking `d` back lands after a pixel, in 1/256.
-@overflow(wrap)
 priv fn part_of(d: f32) -> u32 { ((d.ceil() - d) * 256.0 + 0.5).to_u32() }
 
 /// Blending a color onto a layer without changing its alpha comes down to taking `less` of what is there
@@ -109,36 +108,40 @@ priv fn tint_row(mut px: [u8], cov: [u8], flip: u32, less: u32, more: u32, side:
     let clear = std.simd.u16x16.splat(if side is .Inside { 0u16 } else { 255 })
     let own = std.simd.u16x16.splat(if side is .Everywhere { 0u16 } else { 255 })
     let done = std.simd.u32x8.splat(if side is .Inside { 0u32 } else { 255 })
-    let less = as_halves(std.simd.u32x8.splat(less))
-    let more = as_halves(std.simd.u32x8.splat(more))
+    let taken = as_halves(std.simd.u32x8.splat(less))
+    let given = as_halves(std.simd.u32x8.splat(more))
+    // Flat areas repeat, so the last answer is kept.
+    let last = std.simd.u32x8.splat(0u32)
+    let last_c: u64 = 0
+    let answer = last
     let i: u64 = 0
-    while i < px.len {
+    while i + 32 <= px.len {
         let c = std.bytes.load_u64_le(cov, i / 4) ^ (flip.to_u64() * 0x0101_0101_0101_0101)
-        if c != 0 {
-            let whole = i + 32 <= px.len
-            let end: [u8; 32] = [0u8; 32]
-            let rest = px.len - i
-            if !whole { let _ = std.slice.copy_bytes(mut end[0..rest], px[i..]) }
-            let d = if whole { std.simd.u32x8.load(px, i) } else { std.simd.u32x8.load(end, 0) }
-            // Where the layer is clear there is nothing to shade, and under a solid one nothing shows.
-            if ((d >> 24u32) == done).all() {
-                i += 32
-                continue
+        let d = std.simd.u32x8.load(px, i)
+        // Where the layer is clear there is nothing to shade, and under a solid one nothing shows.
+        if c != 0 && !((d >> 24u32) == done).all() {
+            if c != last_c || (d != last).any() {
+                last = d
+                last_c = c
+                let k = spread(c)
+                let v = as_halves(d)
+                let left = v - mul_both(v, mul_halves(taken, k))
+                let added = mul_halves(mul_halves(given, k), (alpha_halves(d) & own) ^ clear)
+                let sum = as_halves(add_bytes(left, added))
+                // Rounding must not lift a color over its alpha.
+                let a = alpha_halves(as_words(sum))
+                let b: [u8; 32] = [0u8; 32]
+                std.simd.u8x32.store(std.simd.u8x32.min(as_bytes(sum), as_bytes(a | (a << std.simd.u16x16.splat(8u16)))), mut b, 0)
+                answer = std.simd.u32x8.load(b, 0)
             }
-            let k = spread(c)
-            let v = as_halves(d)
-            let left = v - mul_both(v, mul_halves(less, k))
-            let added = mul_halves(mul_halves(more, k), (alpha_halves(d) & own) ^ clear)
-            let sum = as_halves(add_bytes(left, added))
-            // Rounding must not lift a color over its alpha.
-            let a = alpha_halves(as_words(sum))
-            let out = std.simd.u8x32.min(as_bytes(sum), as_bytes(a | (a << std.simd.u16x16.splat(8u16))))
-            if whole { std.simd.u8x32.store(out, mut px, i) } else {
-                std.simd.u8x32.store(out, mut end, 0)
-                let _ = std.slice.copy_bytes(mut px[i..], end[0..rest])
-            }
+            std.simd.u32x8.store(answer, mut px, i)
         }
         i += 32
+    }
+    if i < px.len {
+        let d = last_8(px, i)
+        tint_row(mut d, cov[i / 4..], flip, less, more, side)
+        put_last(mut px, i, d)
     }
 }
 
