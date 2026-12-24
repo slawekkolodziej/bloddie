@@ -6,11 +6,12 @@ priv const MAX_PIXELS: u64 = 1 << 25
 
 /// Evaluation and raster buffers. Only used within a call, so all animations share one set.
 pub struct Shared {
+    pub evaluator: eval.Evaluator
     pub list: dlist.List
     pub canvas: SharedCanvas
 }
 
-pub fn Shared.new() -> Shared { Shared { list: dlist.List.new(), canvas: SharedCanvas.new() } }
+pub fn Shared.new() -> Shared { Shared { evaluator: eval.Evaluator.new(), list: dlist.List.new(), canvas: SharedCanvas.new() } }
 
 pub struct Anim {
     pub comp: model.Comp
@@ -52,5 +53,5 @@ pub fn Anim.needs_render(a: Anim) -> bool { a.dirty || a.player.frame() != a.dra
 
 /// Writes the display list of the current frame into `s.list`.
 pub fn Anim.evaluate(mut a: Anim, mut s: Shared) {
-    s.list.begin(a.width, a.height)
+    s.evaluator.frame(a.comp, a.player.frame(), a.mat, a.width, a.height, mut s.list)
 }
