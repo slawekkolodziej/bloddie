@@ -89,3 +89,20 @@ test "chance is the same for the same frame and property" {
     assert at("var p = transform.position.wiggle(2, 10); $$bm_rt = Math.abs(p[0] - 10) <= 10 && Math.abs(p[1] - 20) <= 10", 6.0)? == "true"
     assert at("var x = noise([time * 3, 5]); $$bm_rt = x >= -1 && x <= 1", 6.0)? == "true"
 }
+
+test "a value that changes is not taken for a constant because it also reads one" {
+    // Both read something that moves first, and an expression that never does after that.
+    for x in ["$$bm_rt = rotation.value + thisComp.layer('boss').transform.rotation.value", "$$bm_rt = time + thisComp.layer('boss').transform.rotation.value"] {
+        let c = mk_comp(scene(x))?
+        c.exprs.push("$$bm_rt = 50 + 1")
+        c.transforms[c.layers[2].transform].rot.expr = 1
+        let s = Script.new()
+        compile(mut s, mut c)
+        settle(mut s, c, 0, 2.0)
+        assert s.outs[0].kind == .Text
+        let first = s.texts[0].clone()
+        assert s.outs[1].still && !s.outs[0].still
+        settle(mut s, c, 0, 7.0)
+        assert s.texts[0] != first
+    }
+}

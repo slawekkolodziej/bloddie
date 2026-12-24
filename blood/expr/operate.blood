@@ -80,6 +80,7 @@ priv fn put_plain(mut s: Script, v: Value) {
         K_NUMBER => put_number(mut s, v.num())
         K_TEXT => {
             let at = v.a().to_u64()
+            spend(mut s, v.b().to_u64() / 8)
             for i in at..at + v.b().to_u64() { put_byte(mut s, s.bytes[i]) }
         }
         K_BOOL => put_name(mut s, if v.b() != 0 { N_TRUE } else { N_FALSE })

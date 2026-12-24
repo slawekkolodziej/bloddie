@@ -220,9 +220,11 @@ priv fn name_text(s: Script, name: u32) -> Value {
 @inline(never) @overflow(wrap)
 priv fn evaluate(mut s: Script, comp: model.Comp, e: u32) {
     let o = s.outs[e]
-    if s.fault != .None || o.busy { return }
-    if o.still { return }
+    if o.still || s.fault != .None { return }
+    // What reads this one changes with it. One that reads itself gets another answer next time.
+    let moves = s.moves
     s.moves = true
+    if o.busy { return }
     let r = s.refs[e]
     if s.entry[e] == model.NONE || s.depth >= MAX_DEPTH { return }
     let now = clock(mut s, comp, r.layer)
@@ -261,7 +263,7 @@ priv fn evaluate(mut s: Script, comp: model.Comp, e: u32) {
     s.bytes.truncate(bytes)
     s.scopes.truncate(scopes)
     s.refs.truncate(refs)
-    s.moves = !s.outs[e].still
+    s.moves = moves || !s.outs[e].still
 }
 
 /// What value `v` means for the property of expression `e`.
