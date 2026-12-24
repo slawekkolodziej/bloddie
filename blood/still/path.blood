@@ -1,0 +1,108 @@
+/// Path data in whole units, relative, with every shorthand SVG has for lines and curves.
+namespace still
+
+@derive(Copy, Eq)
+priv struct Spot { x: i64, y: i64 }
+
+priv fn spot(p: geom.Vec2) -> Spot { Spot { x: p.x.round().to_i64(), y: p.y.round().to_i64() } }
+
+priv struct Pencil {
+    out: str
+    /// The letter that need not be repeated.
+    last: str
+    at: Spot
+    start: Spot
+    /// The second control point of the curve before, which `s` mirrors.
+    control: Spot
+}
+
+priv fn put(mut p: Pencil, letter: str, all: [i64]) {
+    let fresh = p.last != letter
+    if fresh {
+        p.out.push(letter)
+        p.last = letter.clone()
+    }
+    for i in 0..all.len() {
+        if all[i] >= 0 && (i > 0 || !fresh) { p.out.push(" ") }
+        p.out.push("${all[i]}")
+    }
+}
+
+priv fn line(mut p: Pencil, to: Spot) {
+    let (dx, dy) = (to.x - p.at.x, to.y - p.at.y)
+    if dx == 0 && dy == 0 { return }
+    if dy == 0 { put(mut p, "h", [dx]) } else if dx == 0 { put(mut p, "v", [dy]) } else { put(mut p, "l", [dx, dy]) }
+    p.at = to
+    p.control = to
+}
+
+/// `ends`: whether the path is stroked, so that it matters if a contour is closed.
+priv fn path_data(verbs: [geom.Verb], pts: [geom.Vec2], ends: bool) -> str {
+    let zero = Spot { x: 0, y: 0 }
+    let p = Pencil { out: "", last: "", at: zero, start: zero, control: zero }
+    let i: u64 = 0
+    // Contours of one point draw nothing, unless they are stroked with round caps.
+    let moved = false
+    for k in 0..verbs.len() {
+        match verbs[k] {
+            .Move => {
+                p.start = spot(pts[i])
+                i += 1
+                moved = true
+            }
+            .Line => {
+                let to = spot(pts[i])
+                i += 1
+                let closing = k + 1 < verbs.len() && verbs[k + 1] == .Close
+                let final = closing || k + 1 == verbs.len() || verbs[k + 1] == .Move
+                // Closing draws the way back to the start, and filling closes.
+                if to == p.start && !moved && (closing || !ends && final) { continue }
+                if moved && !ends && final { continue }
+                // A contour of no length is a dot under a round cap. Elsewhere, no way is no line.
+                let dot = moved && to == p.start && final
+                begin(mut p, mut moved)
+                if dot { put(mut p, "h", [0]) }
+                line(mut p, to)
+            }
+            .Cubic => {
+                let (a, b, to) = (spot(pts[i]), spot(pts[i + 1]), spot(pts[i + 2]))
+                i += 3
+                if a == p.at && b == to && !moved { line(mut p, to); continue }
+                begin(mut p, mut moved)
+                let o = p.at
+                if a.x - o.x == o.x - p.control.x && a.y - o.y == o.y - p.control.y {
+                    put(mut p, "s", [b.x - o.x, b.y - o.y, to.x - o.x, to.y - o.y])
+                } else { put(mut p, "c", [a.x - o.x, a.y - o.y, b.x - o.x, b.y - o.y, to.x - o.x, to.y - o.y]) }
+                p.at = to
+                p.control = b
+            }
+            .Close => {
+                // Filling closes by itself. Whatever comes next has to move back.
+                if !ends {
+                    moved = true
+                    continue
+                }
+                begin(mut p, mut moved)
+                p.out.push("z")
+                p.last = "z"
+                p.at = p.start
+                p.control = p.start
+            }
+        }
+    }
+    p.out
+}
+
+/// Writes the move that was put off.
+priv fn begin(mut p: Pencil, mut moved: bool) {
+    if !moved { return }
+    moved = false
+    // A contour that was not closed ends where it ends, and closing is implied for fills.
+    p.last = ""
+    p.out.push("M")
+    p.out.push("${p.start.x}")
+    if p.start.y >= 0 { p.out.push(" ") }
+    p.out.push("${p.start.y}")
+    p.at = p.start
+    p.control = p.start
+}

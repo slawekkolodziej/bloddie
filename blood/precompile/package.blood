@@ -9,6 +9,8 @@ Package {
         Dep { name: "binary", caps: [] }
         Dep { name: "eval", caps: [] }
         Dep { name: "compile", caps: [] }
+        Dep { name: "still", caps: [] }
+        Dep { name: "engine", caps: [], allow_ffi: true }
     ]
     ffi: Ffi { symbols: ["bc_*"] }
 }

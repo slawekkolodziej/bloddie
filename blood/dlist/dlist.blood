@@ -163,6 +163,12 @@ pub enum Op {
     PopMap { m: Span }
 }
 
+/// Whether evenly scaled strokes stay lines instead of becoming outlines, for who writes them down and does not
+/// draw them. scripts/build-compiler.sh turns this on for the compiler alone, so the engine has no code for it.
+/// Such a line is a `Fill` of the path itself in a `PushClip`, whose path has no points but, as its verbs, a
+/// span of `List.nums`: width, cap, join, miter limit, dash offset, dashes.
+pub const PENS: bool = false
+
 /// Buffers are cleared and refilled every frame; after the first frames nothing allocates.
 pub struct List {
     pub width: u32

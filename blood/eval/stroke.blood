@@ -22,10 +22,45 @@ priv fn line(mut ev: Evaluator, comp: model.Comp, d: Draw, own: geom.Mat, scene:
     ev.pattern.clear()
     let first = s.dashes.at.to_u64()
     for i in first..first + s.dashes.len.to_u64() { ev.pattern.push(num_at(comp, comp.dashes[i], t, 0.0)) }
+    if dlist.PENS && is_even(own) {
+        pen_line(mut ev, pen, num_at(comp, s.dash_offset, t, 0.0), own, scene.clip, p, blend_of(blend), mut out)
+        return
+    }
     outline_of(mut ev, pen, num_at(comp, s.dash_offset, t, 0.0), coarse(stretch))
     let from = mark(out)
     out.path.append(ev.dst, own)
     let _ = fill_since(mut ev, scene.clip, from, .NonZero, p, blend_of(blend), mut out)
+}
+
+/// Whether `m` keeps the shape of things, mirrored or not.
+priv fn is_even(m: geom.Mat) -> bool {
+    let slack = 1e-4 * (m.a.abs() + m.b.abs())
+    (m.a - m.d).abs() < slack && (m.b + m.c).abs() < slack || (m.a + m.d).abs() < slack && (m.b - m.c).abs() < slack
+}
+
+/// The stroke of `ev.src` as a line; see `dlist.PENS`.
+priv fn pen_line(mut ev: Evaluator, pen: geom.Pen, offset: f32, own: geom.Mat, clip: geom.Rect, p: dlist.Paint, blend: dlist.Blend, mut out: dlist.List) {
+    let k = own.mean_scale()
+    let from = mark(out)
+    out.path.append(ev.src, own)
+    let bounds = clipped(mut ev, clip, measure(out, from).inflate(reach(pen) * k))
+    if bounds.is_empty() {
+        rewind(mut out, from)
+        return
+    }
+    let at = out.nums.len().to_u32()
+    let cap: f32 = match pen.cap { .Butt => 0.0, .Round => 1.0, .Square => 2.0 }
+    let join: f32 = match pen.join { .Miter => 0.0, .Round => 1.0, .Bevel => 2.0 }
+    for x in [pen.width * k, cap, join, pen.miter, offset * k] { out.nums.push(x) }
+    let total: f32 = 0.0
+    for d in ev.pattern { total += geom.max(d, 0.0) }
+    if total > 0.0 { for d in ev.pattern { out.nums.push(geom.max(d, 0.0) * k) } }
+    let none = dlist.Span { at: 0, len: 0 }
+    let verbs = dlist.Span { at, len: out.nums.len().to_u32() - at }
+    let path = since(out, from)
+    emit(mut out, .PushClip { path: dlist.PathRef { verbs, pts: none }, rule: .NonZero, bounds })
+    emit(mut out, .Fill { path, rule: .NonZero, paint: out.add_paint(p), blend, bounds })
+    emit(mut out, .PopClip)
 }
 
 /// How far from its path a stroke can paint.

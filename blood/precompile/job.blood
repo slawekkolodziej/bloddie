@@ -9,9 +9,7 @@ pub const TOO_BIG: i32 = -4
 pub const BAD_ARGUMENT: i32 = -5
 
 pub struct Job {
-    priv comp: model.Comp
-    priv warnings: model.Strings
-    priv settings: parse.Settings
+    priv anim: engine.Anim
     priv pictures: Vec<compile.Picture>
     priv slots: bool
     priv problem: i32
@@ -35,16 +33,14 @@ priv fn with_job(h: u64, f: (mut Job) -> i32) -> i32 {
 }
 
 pub fn open(data: [u8]) -> u64 {
-    let job = Job { comp: model.Comp.new(), warnings: model.Strings.new(), settings: parse.UNSAID, pictures: [], slots: false, problem: 0, out: [] }
+    let job = Job { anim: engine.Anim.of(model.Comp.new(), parse.UNSAID, parse.Slots.none(), model.Strings.new(), []), pictures: [], slots: false, problem: 0, out: [] }
     match (move try parse.load(data)) {
         .Ok(loaded) => {
             let parse.Loaded { comp, warnings, assets, slots, settings, .. } = move loaded
-            job.comp = move comp
-            job.warnings = move warnings
-            job.settings = settings
             job.slots = slots.any()
+            job.anim = engine.Anim.of(move comp, settings, parse.Slots.none(), move warnings, [])
             for a in assets { if a.kind == .Image { put_picture(mut job, a.index, a.data.clone()) } else { embed_font(mut job, a.index, a.data) } }
-            for i in 0..job.comp.images.len().to_u32() { embed(mut job, data, i) }
+            for i in 0..job.anim.comp.images.len().to_u32() { embed(mut job, data, i) }
         }
         .Err(e) => job.problem = match e { .NotLottie => NOT_LOTTIE, .Limits => TOO_BIG }
     }
@@ -57,7 +53,7 @@ pub fn problem(h: u64) -> i32 { with_job(h) { mut j => j.problem } }
 /// Width, height, frame rate, first and last frame, and the modules it takes to draw it.
 pub fn info(h: u64, mut out: [f32]) -> i32 {
     with_job(h) { mut j =>
-        let c = j.comp
+        let c = j.anim.comp
         let all = [c.width, c.height, c.fps, c.in_point, c.out_point, eval.needs(c).to_f32()]
         for i in 0..std.num.min(all.len(), out.len()) { out[i] = all[i] }
         0
@@ -67,9 +63,9 @@ pub fn info(h: u64, mut out: [f32]) -> i32 {
 /// An image that is embedded as text becomes a file.
 priv fn embed(mut j: Job, src: [u8], index: u32) {
     // Megabytes of text are not copied by the parser; it says where in the source they are.
-    let b = parse.image_source(j.comp, index.to_u64(), src)
+    let b = parse.image_source(j.anim.comp, index.to_u64(), src)
     if b.len() < 5 || b[0..5] != b"data:" { return }
-    j.comp.images[index].data = model.Span { at: 0, len: 0 }
+    j.anim.comp.images[index].data = model.Span { at: 0, len: 0 }
     let i: u64 = 0
     while i < b.len() && b[i] != ',' { i += 1 }
     // The letter before is that of "base64".
@@ -77,14 +73,14 @@ priv fn embed(mut j: Job, src: [u8], index: u32) {
         if (try std.enc.base64_decode_vec_with(b[i + 1..], .Standard, .Lenient)).ok() is .Some(data) { return put_picture(mut j, index, move data) }
     }
     // Percent-encoded text is for the browser.
-    j.comp.images[index].src = j.comp.names.len().to_u32()
-    j.comp.names.push(b)
+    j.anim.comp.images[index].src = j.anim.comp.names.len().to_u32()
+    j.anim.comp.names.push(b)
 }
 
 /// Fonts are rare, and the browser wants them as text.
 priv fn embed_font(mut j: Job, index: u32, data: [u8]) {
-    j.comp.fonts[index].src = j.comp.names.len().to_u32()
-    j.comp.names.push("data:font/ttf;base64,${std.enc.base64_str(data, .Standard)}")
+    j.anim.comp.fonts[index].src = j.anim.comp.names.len().to_u32()
+    j.anim.comp.names.push("data:font/ttf;base64,${std.enc.base64_str(data, .Standard)}")
 }
 
 priv fn put_picture(mut j: Job, index: u32, move data: Vec<u8>) {
@@ -97,14 +93,14 @@ priv fn has_picture(j: Job, index: u32) -> bool {
     false
 }
 
-priv fn name_of(j: Job, i: u32) -> str { std.text.from_utf8_lossy(j.comp.names.at(i)) }
+priv fn name_of(j: Job, i: u32) -> str { std.text.from_utf8_lossy(j.anim.comp.names.at(i)) }
 
 /// What the host may add: a line for every image (0) and font (1) that the file only refers to.
 pub fn sources(h: u64) -> i32 {
     with_job(h) { mut j =>
         let s = ""
-        for i in 0..j.comp.images.len().to_u32() { if !has_picture(j, i) { s.push("0 $i ${name_of(j, j.comp.images[i].src)}\n") } }
-        for i in 0..j.comp.fonts.len().to_u32() { s.push("1 $i ${name_of(j, j.comp.fonts[i].src)}\n") }
+        for i in 0..j.anim.comp.images.len().to_u32() { if !has_picture(j, i) { s.push("0 $i ${name_of(j, j.anim.comp.images[i].src)}\n") } }
+        for i in 0..j.anim.comp.fonts.len().to_u32() { s.push("1 $i ${name_of(j, j.anim.comp.fonts[i].src)}\n") }
         answer(mut j, s)
     }
 }
@@ -113,7 +109,7 @@ pub fn sources(h: u64) -> i32 {
 pub fn warnings(h: u64) -> i32 {
     with_job(h) { mut j =>
         let s = ""
-        for i in 0..j.warnings.len().to_u32() { s.push("${std.text.from_utf8_lossy(j.warnings.at(i))}\n") }
+        for i in 0..j.anim.warnings.len().to_u32() { s.push("${std.text.from_utf8_lossy(j.anim.warnings.at(i))}\n") }
         answer(mut j, s)
     }
 }
@@ -126,17 +122,60 @@ priv fn answer(mut j: Job, s: [u8]) -> i32 {
 /// Puts a file into the animation, or replaces one.
 pub fn asset(h: u64, kind: u32, index: u32, data: [u8]) -> i32 {
     with_job(h) { mut j =>
-        if index >= (if kind == 0 { j.comp.images.len() } else { j.comp.fonts.len() }) { return BAD_ARGUMENT }
+        if index >= (if kind == 0 { j.anim.comp.images.len() } else { j.anim.comp.fonts.len() }) { return BAD_ARGUMENT }
         if kind == 0 { put_picture(mut j, index, std.slice.to_vec(data)) } else { embed_font(mut j, index, data) }
         0
     }
+}
+
+/// The picture of a frame as SVG, without images larger than `most` bytes in all. 0 when it is empty.
+pub fn picture(h: u64, frame: f32, most: u32) -> i32 {
+    with_job(h) { mut j =>
+        let c = j.anim.comp
+        if !(c.width > 0.0 && c.height > 0.0) { return unfit(mut j, "it has no size") }
+        if c.texts.len() > 0 && c.fonts.len() > 0 && c.glyphs.is_empty() { return unfit(mut j, "it has text in a font") }
+        let (w, h) = (c.width, c.height)
+        let k = still.SIDE / std.num.max<f32>(w, h)
+        if !j.anim.set_view(side(w * k), side(h * k), .Fill, 0.5, 0.5) { return unfit(mut j, "it has no size") }
+        let shared = engine.Shared.new()
+        if j.anim.comp.styles.len() > 0 { eval.drop_untouched(mut j.anim.comp) }
+        j.anim.list_at(mut shared, frame)
+        let used: Vec<bool> = [false for _ in j.anim.comp.images]
+        for op in shared.list.ops { if op is .Image { image, .. } && image < used.len() { used[image] = true } }
+        let total: u64 = 0
+        for p in j.pictures { if used[p.index] { total += p.data.len() } }
+        if total > most { return unfit(mut j, "its images are too large for it") }
+        let images: Vec<str> = []
+        for i in 0..used.len() {
+            if !used[i] {
+                images.push("")
+                continue
+            }
+            let m = j.anim.comp.images[i]
+            let href = ""
+            for p in j.pictures { if p.index == i.to_u32() { href = "data:${kind_of(p.data)};base64,${std.enc.base64_str(p.data, .Standard)}" } }
+            if href.is_empty() { return unfit(mut j, "it has an image that is not part of it") }
+            images.push(" href=\"$href\" width=\"${m.width}\" height=\"${m.height}\" preserveAspectRatio=\"xMidYMid slice\"")
+        }
+        match (move try still.svg(shared.list, images, w, h)) {
+            .Ok(s) => answer(mut j, s)
+            .Err(still.Unfit { reason }) => unfit(mut j, reason)
+        }
+    }
+}
+
+priv fn side(x: f32) -> u32 { std.num.max<f32>(x.round(), 1.0).to_u32() }
+
+priv fn kind_of(data: [u8]) -> str {
+    if data.len() < 12 { return "image/png" }
+    match data[0] { 0xFF => "image/jpeg", 'G' => "image/gif", 'R' => "image/webp", '<' => "image/svg+xml", 0 => "image/avif", _ => "image/png" }
 }
 
 /// Compiles. The output is the file, or the reason why there is none.
 pub fn write(h: u64) -> i32 {
     with_job(h) { mut j =>
         if j.slots { return unfit(mut j, "it has slots, which take the parser") }
-        match (move try compile.write(j.comp, j.settings, j.pictures)) {
+        match (move try compile.write(j.anim.comp, j.anim.settings, j.pictures)) {
             .Ok(file) => {
                 j.out = move file
                 j.out.len().to_i32()
