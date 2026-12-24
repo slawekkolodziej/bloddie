@@ -1,5 +1,5 @@
 /** Draws all animations of a page. See index.ts for what it is told. */
-import { read, type Scene } from './draw.ts'
+import { read, ready, type Scene } from './draw.ts'
 
 interface Player {
   id: number
@@ -75,6 +75,7 @@ function wake() {
 async function load(p: Player, src: string) {
   const { body } = await fetch(src)
   const data = await new Response(body!.pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()
+  await ready
   const scene = read(new Uint8Array(data))
   await scene.images
   p.scene = scene

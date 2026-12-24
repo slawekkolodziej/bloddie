@@ -21,7 +21,7 @@ import { createSecureServer } from 'node:http2'
 import { cpus, tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { crc32, deflateSync, gzipSync } from 'node:zlib'
+import { crc32, deflateRawSync, deflateSync, gzipSync } from 'node:zlib'
 import { chromium } from '@playwright/test'
 import { build, type InlineConfig } from 'vite'
 
@@ -71,11 +71,42 @@ function heavyImage() {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))])
 }
 
+/** The page of packages/tiny: its element in the page itself, and early requests for all that the worker is going to want. */
+function prepareTiny(root: string, file: string, variant: string) {
+  const dist = here('../../tiny/dist/')
+  const out = join(root, 'dist')
+  mkdirSync(out, { recursive: true })
+  copyFileSync(join(root, 'page.css'), join(out, 'page.css'))
+  if (HEAVY) for (const name of ['app.js', 'photo.png']) copyFileSync(join(root, name), join(out, name))
+  const said = spawnSync(join(dist, 'flatcli'), [join(out, 'a.fl'), file], { encoding: 'utf8' }).stdout
+  if (!said.startsWith('OK')) throw new Error(`${file} does not fit: ${said}`)
+  writeFileSync(join(out, 'a.fl'), deflateRawSync(readFileSync(join(out, 'a.fl')), { level: 9 }))
+  const wants = ['a.fl', 'worker.js']
+  copyFileSync(join(dist, variant === 'tiny-raster' ? 'worker.raster.js' : 'worker.js'), join(out, 'worker.js'))
+  if (variant === 'tiny-raster') {
+    const part = /blur|shadow|blend/.test(said) ? '.fx' : /images=0/.test(said) ? '' : '.images'
+    copyFileSync(join(dist, `tiny${part}.wasm`), join(out, 'tiny.fx.wasm'))
+    wants.push('tiny.fx.wasm')
+  }
+  const early = `<script>for(let u of ${JSON.stringify(wants)})fetch(u${variant === 'tiny-low' ? ',{priority:"low"}' : ''})</script>`
+  const code = `<script type="module">${readFileSync(join(dist, 'index.js'), 'utf8')}</script>`
+  writeFileSync(join(out, 'index.html'), page('<bloddie-tiny src="a.fl" style="width:100%;height:100%"></bloddie-tiny>', '', size(file)).replace('</head>', `${early}${code}</head>`))
+}
+
 async function prepare(file: string, variant: string) {
   const root = join(temp, basename(file), variant)
   mkdirSync(root, { recursive: true })
   copyFileSync(file, join(root, 'file.json'))
   const [w, h] = size(file)
+  const look = 'body{margin:0 auto;max-width:42rem;padding:1rem;font:1rem/1.6 system-ui,sans-serif}.box{width:100%;max-height:60vh}bloddie-player{width:100%;height:100%}' + (HEAVY ? heavyCss() : '')
+  if (variant.startsWith('tiny')) {
+    writeFileSync(join(root, 'page.css'), look)
+    if (HEAVY) {
+      writeFileSync(join(root, 'app.js'), heavyScript())
+      writeFileSync(join(root, 'photo.png'), heavyImage())
+    }
+    return prepareTiny(root, file, variant)
+  }
   const tag = `<bloddie-player src="./file.json" autoplay loop width="${w}" height="${h}"></bloddie-player>`
   const lottie = (path: string) => `import lottie from '${here('../node_modules/lottie-web/' + path)}'
 import path from './file.json?url'
@@ -202,6 +233,11 @@ function watch() {
   const look = () => {
     const box = document.querySelector('.box')
     const player: any = box?.querySelector('bloddie-player')
+    const tiny: any = box?.querySelector('bloddie-tiny')
+    if (tiny) {
+      tiny.addEventListener('ready', () => requestAnimationFrame(() => requestAnimationFrame(() => (t.runs = performance.now()))))
+      return
+    }
     const still = player?.querySelector('img')
     const runs = player ? 'css' in player.dataset || (still ? still.style.visibility === 'hidden' : player.player?.info) : box?.querySelector('svg g')
     // Its frame is on the screen in the frame after the next.

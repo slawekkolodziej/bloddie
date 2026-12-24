@@ -3,7 +3,9 @@ import type { Scene } from './draw.ts'
 
 type Context = OffscreenCanvasRenderingContext2D
 const wasm = (self as any).TINY_WASM ?? new URL('./tiny.fx.wasm', import.meta.url)
-const x: any = (await WebAssembly.instantiateStreaming(fetch(wasm))).instance.exports
+let x: any
+/** Not awaited here, or the worker would miss its first messages. */
+export const ready = WebAssembly.instantiateStreaming(fetch(wasm)).then(({ instance }) => (x = instance.exports))
 const room = (bytes: number): number => x.blood_alloc(Math.max(bytes, 1), 16) >>> 0
 const put = (bytes: Uint8Array | Uint8ClampedArray, use: (at: number) => unknown) => {
   const at = room(bytes.length)

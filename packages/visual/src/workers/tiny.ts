@@ -37,7 +37,8 @@ serveJobs<RenderJob, RenderResult>(async ({ path, size, frames, outDir }) => {
 })
 
 async function drawFrames({ size, frames, backend }: { size: { w: number; h: number }; frames: number[]; backend: string }): Promise<string[]> {
-  const { read } = await import(`/dist/${backend}.js`)
+  const { read, ready } = await import(`/dist/${backend}.js`)
+  await ready
   const bytes = new Uint8Array(await (await fetch("/file/a.fl")).arrayBuffer())
   const scene = read(bytes)
   await scene.images

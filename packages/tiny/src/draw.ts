@@ -22,6 +22,9 @@ const BLENDS =
     ',',
   ) as GlobalCompositeOperation[]
 
+/** What to wait for before `read`; see raster.ts. */
+export const ready = 0 as unknown
+
 /** Layers in use, for all animations. */
 const layers: Context[] = []
 let depth = 0
