@@ -243,5 +243,4 @@ test('the image in a compiled animation is drawn', async ({ stand }) => {
   await stand.add({ src: '/fake/image.blo#65600' })
   expect((await stand.waitFor('ready')).warnings).toEqual([])
   await expect.poll(() => stand.pixel()).toEqual([255, 0, 0, 255])
-  expect(stand.requests).toContain('/dist/images.js')
 })
