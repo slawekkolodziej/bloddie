@@ -103,6 +103,10 @@ priv fn framed(s: Stage, mut out: Out, part: [Run], here: Here, depth: u32) -> V
         }
     }
     let nodes = build(s, mut out, inside_of(part), here, depth + 1)?
+    // What is mixed in a composition is not mixed with what is below that.
+    let mixes = false
+    for n in nodes { if blends(n) { mixes = true } }
+    if mixes { nodes = [.Group { alpha: Tracks { all: [Track.fixed([1.0], BYTE)] }, blend: 0, whole: true, fx: [], inside: move nodes }] }
     if !needed || nodes.is_empty() { return nodes }
     if holds_all(s, part, here, mats, box) { return nodes }
     let steps: Vec<Step> = []
@@ -209,6 +213,16 @@ priv fn cuts(n: Node) -> bool {
         .Matte { .. } => true
         .Draw { blend, .. } | .Group { blend, .. } | .Image { blend, .. } => blend >= CUTS
         .Show { inside, .. } | .Place { inside, .. } | .Clip { inside, .. } => { for x in inside { if cuts(x) { return true } }; false }
+    }
+}
+
+/// Whether something in it sees what is below the node.
+priv fn blends(n: Node) -> bool {
+    match n {
+        .Matte { .. } => false
+        .Draw { blend, .. } | .Image { blend, .. } => blend != 0
+        .Group { blend, whole, inside, .. } => { if blend != 0 { return true }; if !whole { for x in inside { if blends(x) { return true } } }; false }
+        .Show { inside, .. } | .Place { inside, .. } | .Clip { inside, .. } => { for x in inside { if blends(x) { return true } }; false }
     }
 }
 

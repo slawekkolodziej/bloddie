@@ -245,12 +245,14 @@ export function read(bytes: Uint8Array<ArrayBuffer>): Scene {
       let dash = dashes ? [...(dashes() as number[])] : []
       c.lineDashOffset = offset ? offset()[0]! : 0
       if (from) {
-        // A trimmed line is one dash.
-        const [every, whole] = all!() as number[]
+        // A trimmed line is one dash, which only starts again if it goes on at the start of the path.
+        const [every, whole] = all!() as [number, number]
         const n = long!()[0]!
-        if (n < 1e-3 * whole!) return false
-        if (n < every! * 0.9999) dash = [n, every! - n]
-        c.lineDashOffset = -from()[0]!
+        const slack = every * 1e-3
+        const begin = from()[0]! - Math.floor((from()[0]! + slack) / every) * every
+        if (n < slack || begin > whole - slack) return false
+        if (n < every - slack) dash = [n, begin + n > every + slack ? every - n : 1e5]
+        c.lineDashOffset = -begin
       }
       c.setLineDash(dash)
       return width()[0]! > 0
@@ -329,8 +331,11 @@ export function read(bytes: Uint8Array<ArrayBuffer>): Scene {
       const p = path()
       const f = inside()
       return (m, a) => {
+        const at = go(m)
+        // The canvas ignores a clip without a size.
+        if (size(at) < 1e-6) return
         c.save()
-        c.setTransform(...(go(m) as [number, number, number, number, number, number]))
+        c.setTransform(...(at as [number, number, number, number, number, number]))
         c.clip(p(), kind > 4 ? 'evenodd' : 'nonzero')
         f(m, a)
         c.restore()
