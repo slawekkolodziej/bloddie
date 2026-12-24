@@ -1,0 +1,153 @@
+namespace parse
+
+priv fn with_layers(layers: str, rest: str) -> Loaded fails { Error } {
+    load("{\"v\":\"5.7.0\",\"w\":100,\"h\":50,\"ip\":2,\"op\":50,\"layers\":[$layers]$rest}")?
+}
+
+test "a file needs layers and nothing else" {
+    let r = load("{\"layers\":[]}")?
+    assert r.comp.fps == 30.0 && r.comp.out_point > r.comp.in_point && r.comp.comps.len() == 1
+    for bad in ["{}", "{\"layers\":5}", "{\"v\":\"5\"}", "nonsense", ""] { assert (try load(bad)) is .Err(.NotLottie) }
+}
+
+test "an absurd time range still has a frame in it" {
+    for (a, b) in [("1e30", "1e30"), ("5", "5"), ("9", "-1e30"), ("null", "null")] {
+        let c = load("{\"ip\":$a,\"op\":$b,\"layers\":[]}")?.comp
+        assert c.out_point > c.in_point
+    }
+}
+
+test "layer fields and their defaults" {
+    let c = with_layers("{\"ty\":3},{\"ty\":3,\"ip\":5,\"op\":9,\"st\":-3,\"sr\":0,\"hd\":true,\"ao\":1,\"ddd\":1,\"bm\":3,\"nm\":\"x\"},{\"ty\":3,\"sr\":-2}", "")?.comp
+    let a = c.layers[0]
+    assert a.in_point == 2.0 && a.out_point == 50.0 && a.start == 0.0 && a.stretch == 1.0 && !a.hidden
+    let b = c.layers[1]
+    assert b.in_point == 5.0 && b.start == -3.0 && b.stretch == 1.0 && b.hidden && b.auto_orient && b.three_d && b.blend == 3
+    assert c.names[b.name] == "x" && c.layers[2].stretch == -2.0
+}
+
+test "parents resolve by ind, in any order" {
+    let c = with_layers("{\"ty\":3,\"ind\":4,\"parent\":2},{\"ty\":3,\"parent\":9},{\"ty\":3,\"ind\":2},{\"ty\":3,\"ind\":3,\"parent\":4}", "")?.comp
+    assert [l.parent for l in c.layers] == [2, model.NONE, model.NONE, 0u32]
+}
+
+test "circular parents are cut" {
+    let r = with_layers("{\"ty\":3,\"ind\":1,\"parent\":2},{\"ty\":3,\"ind\":2,\"parent\":3},{\"ty\":3,\"ind\":3,\"parent\":1},{\"ty\":3,\"ind\":4,\"parent\":4}", "")?
+    let links: u64 = 0
+    for l in r.comp.layers { if l.parent != model.NONE { links += 1 } }
+    assert links == 2 && r.warnings.len() == 1
+}
+
+test "a parent chain has a longest length" {
+    let s = "{\"ty\":3,\"ind\":0}"
+    for i in 1..1000u64 { s.push(",{\"ty\":3,\"ind\":$i,\"parent\":${i - 1}}") }
+    let c = with_layers(s, "")?.comp
+    let at: u32 = 999
+    let depth: u32 = 0
+    while c.layers[at].parent != model.NONE {
+        at = c.layers[at].parent
+        depth += 1
+    }
+    assert depth > 0 && depth <= MAX_CHAIN
+}
+
+test "mattes come from the layer above or from tp" {
+    let c = with_layers("{\"ty\":3,\"ind\":1,\"td\":1},{\"ty\":3,\"ind\":2,\"tt\":2},{\"ty\":3,\"ind\":3},{\"ty\":3,\"ind\":4,\"tt\":3,\"tp\":1}", "")?.comp
+    assert c.layers[1].matte == .AlphaInverted && c.layers[1].matte_layer == 0
+    assert c.layers[0].matte_source && !c.layers[2].matte_source
+    assert c.layers[3].matte == .Luma && c.layers[3].matte_layer == 0
+    let alone = with_layers("{\"ty\":3,\"tt\":1},{\"ty\":3,\"tt\":1,\"tp\":77}", "")?.comp
+    assert alone.layers[0].matte == .None && alone.layers[1].matte == .None
+}
+
+test "solid colors in short and long form" {
+    let c = with_layers("{\"ty\":1,\"sw\":3,\"sh\":4,\"sc\":\"#fF8001\"}", "")?.comp
+    assert c.layers[0].kind == .Solid { width: 3.0, height: 4.0, color: 0xFF8001 }
+    assert hex_color("#1a2") == 0x11AA22 && hex_color("00ff00ff") == 0x00FF00 && hex_color("red") == 0 && hex_color("") == 0
+}
+
+test "masks read their modes, and hasMask can turn them off" {
+    let masks = "\"masksProperties\":[{\"mode\":\"s\",\"inv\":true,\"x\":{\"k\":3},\"f\":{\"k\":[1,2]},\"pt\":{\"k\":$SQUARE}},{\"mode\":\"n\"}]"
+    let c = with_layers("{\"ty\":3,\"hasMask\":true,$masks},{\"ty\":3,\"hasMask\":false,$masks}", "")?.comp
+    assert c.layers[0].masks.len == 2 && c.layers[1].masks.len == 0
+    let m = c.masks[0]
+    assert m.mode == .Subtract && m.inverted && value_of(c, m.opacity) == [100.0]
+    assert value_of(c, m.expand) == [3.0] && value_of(c, m.feather) == [1.0, 2.0] && c.beziers[m.path.at].len == 3
+    assert c.masks[1].mode == .None && c.masks[1].path.is_absent()
+}
+
+test "old masks keep their closed flag next to the path" {
+    let c = with_file("4.4.10", "\"masksProperties\":[{\"cl\":true,\"pt\":{\"k\":{\"v\":[[0,0]],\"i\":[[0,0]],\"o\":[[0,0]]}}}]")?
+    assert c.beziers[c.masks[0].path.at].closed
+}
+
+test "precomps and images resolve through assets listed in any order" {
+    let r = with_layers(
+        "{\"ty\":0,\"refId\":\"b\",\"w\":7,\"tm\":{\"k\":1}},{\"ty\":2,\"refId\":\"i\"},{\"ty\":0,\"refId\":\"nope\"},{\"ty\":0,\"refId\":5}"
+        ",\"assets\":[{\"id\":\"b\",\"layers\":[{\"ty\":0,\"refId\":\"c\"}]},{\"id\":\"i\",\"w\":3,\"h\":4,\"u\":\"img/\",\"p\":\"a.png\"},{\"id\":\"s\",\"u\":\"\",\"p\":\"x.mp3\"},{\"id\":\"c\",\"layers\":[{\"ty\":3},{\"ty\":3}]},{\"id\":\"5\",\"layers\":[]}]"
+    )?
+    let c = r.comp
+    let root = c.comps[0].layers
+    let .Precomp { comp, width, height, remap } = c.layers[root.at].kind else { assert false; return }
+    assert width == 7.0 && height == 50.0 && value_of(c, remap) == [1.0]
+    let .Precomp { comp: inner, .. } = c.layers[c.comps[comp].layers.at].kind else { assert false; return }
+    assert c.comps[inner].layers.len == 2
+    assert c.layers[root.at + 1].kind is .Image(0) && c.names[c.images[0].src] == "img/a.png" && c.images.len() == 1
+    assert c.layers[root.at + 2].kind == .Null && r.warnings == ["missing precomp"]
+    assert c.layers[root.at + 3].kind is .Precomp { .. }
+}
+
+test "embedded images keep only their data" {
+    let c = with_layers("{\"ty\":2,\"refId\":\"i\"}", ",\"assets\":[{\"id\":\"i\",\"w\":3,\"h\":4,\"u\":\"images/\",\"p\":\"data:image/png;base64,AA\",\"e\":1}]")?.comp
+    assert c.names[c.images[0].src] == "data:image/png;base64,AA"
+}
+
+test "compositions that contain themselves are cut" {
+    let r = with_layers(
+        "{\"ty\":0,\"refId\":\"a\"}"
+        ",\"assets\":[{\"id\":\"a\",\"layers\":[{\"ty\":3},{\"ty\":0,\"refId\":\"b\"}]},{\"id\":\"b\",\"layers\":[{\"ty\":0,\"refId\":\"a\"}]},{\"id\":\"c\",\"layers\":[{\"ty\":0,\"refId\":\"c\"}]}]"
+    )?
+    assert r.warnings == ["circular precomp"]
+    let nulls: u64 = 0
+    for l in r.comp.layers { if l.kind == .Null { nulls += 1 } }
+    assert nulls == 3
+}
+
+test "nesting cannot blow up the number of layers" {
+    let s = ",\"assets\":[{\"id\":\"a0\",\"layers\":[{\"ty\":3}]}"
+    for i in 1..30u64 {
+        let sub = "{\"ty\":0,\"refId\":\"a${i - 1}\"}"
+        s.push(",{\"id\":\"a$i\",\"layers\":[$sub,$sub,$sub,$sub,$sub,$sub,$sub,$sub]}")
+    }
+    s.push("]")
+    let r = with_layers("{\"ty\":0,\"refId\":\"a29\"}", s)?
+    assert r.warnings == ["precomps nest too deeply"]
+    assert expanded(r.comp, 0) <= 2 * MAX_EXPANDED.to_u64()
+}
+
+priv fn expanded(c: model.Comp, comp: u32) -> u64 {
+    let n: u64 = 0
+    let r = c.comps[comp].layers
+    for i in r.at..r.at + r.len { n += if c.layers[i].kind is .Precomp { comp: sub, .. } { 1 + expanded(c, sub) } else { 1 } }
+    n
+}
+
+test "a very long chain of precomps is cut without recursion" {
+    let s = ",\"assets\":[{\"id\":\"a0\",\"layers\":[]}"
+    for i in 1..20000u64 { s.push(",{\"id\":\"a$i\",\"layers\":[{\"ty\":0,\"refId\":\"a${i - 1}\"}]}") }
+    s.push("]")
+    assert with_layers("{\"ty\":0,\"refId\":\"a19999\"}", s)?.warnings.len() == 1
+}
+
+test "markers, cameras and unknown layers" {
+    let c = with_layers("{\"ty\":13,\"pe\":{\"k\":500}},{\"ty\":6},{\"ty\":88},{}", ",\"markers\":[{\"cm\":\"go\",\"tm\":3,\"dr\":4}]")?.comp
+    assert c.layers[0].kind is .Camera(_) && c.layers[1].kind == .Other && c.layers[3].kind == .Other
+    assert c.names[c.markers[0].name] == "go" && c.markers[0].start == 3.0 && c.markers[0].duration == 4.0
+}
+
+test "names are stored once however many there are" {
+    let s = "{\"ty\":3,\"nm\":\"same\"}"
+    for i in 0..2000u64 { s.push(",{\"ty\":3,\"nm\":\"same\"},{\"ty\":3,\"nm\":\"n${i % 1000}\"}") }
+    let c = with_layers(s, "")?.comp
+    assert c.names.len() == 1002 && c.layers[0].name == c.layers[1].name
+}

@@ -1,0 +1,50 @@
+/// `loadall DIR...`: loads every Lottie file below each folder. Exits 1 when one fails.
+namespace loadall
+
+priv struct Totals { files: u64, failed: u64, bytes: u64, ns: u64, out: str }
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let t = Totals { files: 0, failed: 0, bytes: 0, ns: 0, out: "" }
+    for dir in std.os.args() { visit(dir, 0, mut t)? }
+    let ms = t.ns / 1_000_000
+    t.out.push("${t.files} files, ${t.failed} failed, ${t.bytes} bytes in $ms ms\n")
+    std.sys.Stdio.write_out(t.out)?
+    if t.failed > 0 { 1 } else { 0 }
+}
+
+priv fn visit(path: str, depth: u32, mut t: Totals) needs { std.sys.Fs } fails { std.sys.IoError } {
+    // `NAME-meta.json` describes a test case; it is not an animation.
+    if path.ends_with("-meta.json") { return }
+    if is_animation(path) { return file(path, mut t)? }
+    if depth == 8 { return }
+    for e in try { std.sys.Fs.list(path)? } catch { std.sys.IoError { .. } => [] } {
+        if !e.name.starts_with(".") { visit(std.path.join(path, e.name), depth + 1, mut t)? }
+    }
+}
+
+priv fn is_animation(path: str) -> bool {
+    for end in [".json", ".lottie", ".lot", ".tgs", ".zip"] { if path.ends_with(end) { return true } }
+    false
+}
+
+priv fn file(path: str, mut t: Totals) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let data = std.sys.Fs.read(path)?
+    t.files += 1
+    t.bytes += data.len()
+    let start = std.perf.now_ns()
+    let r = try parse.load(data)
+    t.ns += std.perf.now_ns() - start
+    match r {
+        .Ok(l) => {
+            for w in l.warnings { t.out.push("warn $path: $w\n") }
+            if problem(l.comp) is .Some(why) {
+                t.failed += 1
+                t.out.push("BAD  $path: $why\n")
+            }
+        }
+        .Err(e) => {
+            t.failed += 1
+            t.out.push("FAIL $path: $e\n")
+        }
+    }
+}

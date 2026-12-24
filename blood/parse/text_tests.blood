@@ -1,0 +1,71 @@
+namespace parse
+
+priv const FONTS: str = ",\"fonts\":{\"list\":[{\"fName\":\"Lato-Bold\",\"fFamily\":\"Lato\",\"fStyle\":\"Semi Bold Italic\",\"ascent\":72,\"fPath\":\"lato.ttf\"}]}"
+
+test "documents animate and refer to fonts" {
+    let c = with_layers(
+        "{\"ty\":5,\"t\":{\"d\":{\"k\":[{\"t\":0,\"s\":{\"s\":20,\"f\":\"Lato-Bold\",\"t\":\"a\\rb\",\"j\":2,\"ca\":1,\"tr\":50,\"lh\":24,\"ls\":3,\"fc\":[1,0,0.5],\"sz\":[10,20],\"ps\":[-1,-2]}},{\"t\":9,\"s\":{\"s\":20,\"f\":\"Other-Black\",\"t\":\"c\",\"sc\":[0,0,1],\"sw\":2,\"of\":true}}]}}}", FONTS
+    )?.comp
+    let .Text(text) = c.layers[0].kind else { assert false; return }
+    let doc = c.texts[text].doc
+    assert doc.keys.len == 2 && c.keys[doc.keys.at].hold
+    let a = c.docs[c.keys[doc.keys.at].from]
+    assert c.names[a.text] == "a\rb" && a.size == 20.0 && a.justify == 2 && a.caps == 1 && a.tracking == 50.0
+    assert a.line_height == 24.0 && a.baseline == 3.0 && a.has_fill && a.fill == [1.0, 0.0, 0.5, 1.0] && !a.has_stroke
+    assert a.has_box && a.box_x == -1.0 && a.box_h == 20.0
+    let f = c.fonts[a.font]
+    assert c.names[f.family] == "Lato" && f.weight == 600 && f.ascent == 72.0 && c.names[f.src] == "lato.ttf"
+    let b = c.docs[c.keys[doc.keys.at + 1].from]
+    assert b.has_stroke && b.stroke_over && b.stroke_width == 2.0 && b.line_height == 24.0 && !b.has_box
+    // A font the list does not have is still announced.
+    assert c.names[c.fonts[b.font].family] == "Other" && c.fonts[b.font].weight == 900
+}
+
+test "a bare document from before 4.4.14, and no document at all" {
+    let c = with_layers("{\"ty\":5,\"t\":{\"d\":{\"s\":12,\"f\":\"A\",\"t\":\"old\"}}},{\"ty\":5}", "")?.comp
+    assert c.names[c.docs[c.texts[0].doc.at].text] == "old" && c.docs[c.texts[0].doc.at].size == 12.0
+    assert c.docs[c.texts[1].doc.at].font == model.NONE && c.texts[1].doc.dims == 1
+}
+
+test "animators take one selector or several" {
+    let c = with_layers(
+        "{\"ty\":5,\"t\":{\"a\":[{\"s\":{\"b\":3,\"sh\":2,\"r\":2,\"rn\":1,\"e\":{\"k\":50}},\"a\":{\"p\":{\"k\":[0,5]},\"fc\":{\"k\":[1,1,0]},\"t\":{\"k\":4},\"bl\":{\"k\":[2,3]}}},{\"s\":[{\"s\":{\"k\":1}},{\"s\":{\"k\":2}},{\"s\":{\"k\":3}}],\"a\":{\"o\":{\"k\":0}}}],\"m\":{\"g\":2,\"a\":{\"k\":[7,8]}}}}", ""
+    )?.comp
+    let t = c.texts[0]
+    assert t.animators.len == 2 && t.grouping == 2 && value_of(c, t.alignment) == [7.0, 8.0]
+    let a = c.animators[t.animators.at]
+    let s = a.selector
+    assert s.based_on == 3 && s.shape == 2 && s.index_units && s.randomize && s.start.is_absent() && value_of(c, s.end) == [50.0]
+    let tr = c.transforms[a.transform]
+    assert value_of(c, tr.pos) == [0.0, 5.0] && tr.scale.is_absent() && tr.opacity.is_absent()
+    assert value_of(c, a.fill) == [1.0, 1.0, 0.0] && value_of(c, a.tracking) == [4.0] && a.stroke.is_absent()
+    let b = c.animators[t.animators.at + 1]
+    assert value_of(c, b.selector.start) == [1.0] && b.more_selectors.len == 2
+    assert value_of(c, c.selectors[b.more_selectors.at + 1].start) == [3.0]
+}
+
+test "text paths point at an existing mask" {
+    let path = "\"t\":{\"p\":{\"m\":0,\"f\":{\"k\":5},\"p\":{\"k\":1},\"r\":0,\"a\":1}}"
+    let c = with_layers("{\"ty\":5,\"masksProperties\":[{\"mode\":\"n\",\"pt\":{\"k\":$SQUARE}}],$path},{\"ty\":5,$path}", "")?.comp
+    let t = c.texts[0]
+    assert t.path_mask == 0 && value_of(c, t.path_first_margin) == [5.0] && t.path_perpendicular && !t.path_reversed && t.path_force_align
+    assert c.texts[1].path_mask == model.NONE
+}
+
+test "glyphs are outlines or compositions" {
+    let c = with_layers(
+        "", ",\"assets\":[{\"id\":\"g\",\"layers\":[{\"ty\":3}]},{\"id\":\"t\",\"layers\":[{\"ty\":5}]}],\"chars\":[{\"ch\":\"\\u00e9\",\"fFamily\":\"Lato\",\"style\":\"Bold\",\"size\":12,\"w\":55,\"data\":{\"shapes\":[{\"ty\":\"gr\",\"it\":[{\"ty\":\"sh\",\"ks\":{\"k\":$SQUARE}}]}]}},{\"ch\":\"b\",\"t\":1,\"data\":{\"refId\":\"g\"}},{\"ch\":\"c\",\"t\":1,\"data\":{\"refId\":\"t\"}},{\"ch\":\"d\"}]"
+    )?.comp
+    let g = c.glyphs[0]
+    assert g.ch == 0xE9 && c.names[g.family] == "Lato" && c.names[g.style] == "Bold" && g.width == 55.0 && g.items.len == 1 && g.comp == model.NONE
+    assert c.glyphs[1].comp == 1 && c.glyphs[3].items.len == 0
+    // Text inside a glyph could contain that glyph.
+    assert c.glyphs[2].comp == model.NONE
+}
+
+test "weights come from style names" {
+    for (style, weight) in [("Bold", 700u32), ("Regular", 400), ("ExtraBold", 800), ("Semi Bold", 600), ("Light Italic", 300), ("", 400)] {
+        assert font_weight(style, 0) == weight
+    }
+    assert font_weight("Regular", 550) == 550
+}
