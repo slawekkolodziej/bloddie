@@ -297,3 +297,51 @@ test "a text of a million characters costs a bounded amount of work" {
         assert ev.letters[0].typing.units.len() + ev.letters[0].typing.stops.len() <= MAX_UNITS
     }
 }
+
+/// 128 letters in a box under two animators: one moves, turns and fades, one recolors at random.
+priv fn mk_moving(embedded: bool) -> model.Comp {
+    let c = mk_comp()
+    let text = ""
+    for _ in 0u32..16 { text.push("abcd efgh ") }
+    let d = mk_boxed(mk_doc(mut c, text), 90.0, 1000.0)
+    mk_font(mut c, embedded)
+    let l = mk_text(mut c, [d])
+    mk_text_root(mut c, l, 5.0)
+    let tr = model.Transform { pos: mk_vec(mut c, 0.0, 10.0), rot: mk_num(mut c, 40.0), opacity: mk_num(mut c, 20.0), ..mk_transform() }
+    let a = mk_animator(mut c, tr)
+    a.selector.offset = mk_ramp(mut c, 0.0, -100.0, 60.0, 100.0)
+    a.selector.shape = 5
+    add_animator(mut c, a)
+    let b = mk_animator(mut c, mk_transform())
+    b.fill = mk_prop(mut c, [0.0, 0.0, 1.0])
+    b.selector.end = mk_ramp(mut c, 0.0, 0.0, 60.0, 100.0)
+    b.selector.randomize = true
+    add_animator(mut c, b)
+    c
+}
+
+/// Plays the host's part: every glyph is a picture of 12 by 16.
+priv fn answer(mut ev: Evaluator) {
+    let slots = [ev.letters[0].glyphs.want(i).slot for i in 0..ev.letters[0].glyphs.wanted()]
+    for s in slots { let _ = ev.letters[0].glyphs.supply(s, 12, 16, false, 12.0, 0.0, -16.0) }
+}
+
+test "once warm, moving text does not allocate" {
+    for embedded in [true, false] {
+        let c = mk_moving(embedded)
+        let ev = Evaluator.new()
+        let out = dlist.List.new()
+        for i in 0u32..180 {
+            if i > 0 { let _ = ev.letters[0].glyphs.begin() }
+            ev.frame(c, (i % 60).to_f32(), geom.IDENTITY, 100, 100, mut out)
+            answer(mut ev)
+        }
+        assert out.ops.len() > 60
+        let before = std.perf.heap_allocs()
+        for i in 0u32..60 {
+            let _ = ev.letters[0].glyphs.begin()
+            ev.frame(c, i.to_f32(), geom.IDENTITY, 100, 100, mut out)
+        }
+        assert std.perf.heap_allocs() - before == 0
+    }
+}
