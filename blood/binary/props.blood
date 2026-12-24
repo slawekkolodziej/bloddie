@@ -1,0 +1,114 @@
+/// Properties: static, animated, or one that was there before.
+namespace binary
+
+priv const NOTHING: model.Prop = model.Prop { at: 0, keys: model.Span { at: 0, len: 0 }, dims: 0 }
+
+@inline(never) @overflow(wrap)
+priv fn prop(mut r: Reader, role: u32) -> model.Prop {
+    let head = int(mut r, role * ROLE + KIND)
+    let p = NOTHING
+    let kind = head & 3
+    if kind == 0 { return p }
+    if kind == 3 {
+        let back = below(mut r, AGAIN, r.props.len())
+        return if r.bad { p } else { r.props[r.props.len() - 1 - back.to_u64()] }
+    }
+    let grid = head >> 3 & 7
+    p.dims = 1 + (head >> 6)
+    p.at = value(mut r, role, p.dims, grid, false)
+    if kind == 2 { p.keys = track(mut r, role, p.dims, grid, p.at) }
+    if head & 4 != 0 {
+        p.expr = r.c.exprs.len().to_u32()
+        let s = letters(mut r)
+        put(mut r.c.exprs, move s)
+    }
+    put(mut r.props, p)
+    p
+}
+
+/// One value into its pool. With `step` its numbers are relative to those of the value read last.
+@inline(never) @overflow(wrap)
+priv fn value(mut r: Reader, role: u32, dims: u32, grid: u32, step: bool) -> u32 {
+    if role == PATH { return bezier(mut r, grid, step) }
+    if role == DOC { return document(mut r) }
+    let at = r.c.nums.len().to_u32()
+    if !step { r.last.clear() }
+    let lane = role * ROLE + (if step { STEP } else { VALUE })
+    for d in 0..dims {
+        if grid == RAW { let x = raw(mut r); put(mut r.c.nums, x) } else {
+            let x = signed(mut r, lane)
+            if step { x += r.last[d]; r.last[d] = x } else { put(mut r.last, x) }
+            put(mut r.c.nums, on_grid(x, grid))
+        }
+        if r.bad { break }
+    }
+    at
+}
+
+@overflow(wrap)
+priv fn bezier(mut r: Reader, grid: u32, stepping: bool) -> u32 {
+    let head = int(mut r, LENGTH)
+    let len = head >> 1
+    let at = r.c.nums.len().to_u32()
+    // A morph into another number of vertices starts over.
+    let step = stepping && r.last.len() == len.to_u64() * 6
+    if !step { r.last.clear() }
+    let vertex: [f32; 2] = [0.0, 0.0]
+    for i in 0..len * 6 {
+        if r.bad { break }
+        if grid == RAW { let v = raw(mut r); put(mut r.c.nums, v); continue }
+        let k = i % 6
+        let d = signed(mut r, (if step { MORPH } else { VERTEX }) + k)
+        if step { d += r.last[i]; r.last[i] = d } else {
+            if k < 2 && i >= 6 { d += r.last[i - 6] }
+            put(mut r.last, d)
+        }
+        // Tangents are relative to their vertex, and added to it the way the parser does, so that both round alike.
+        let v = on_grid(d, grid)
+        if k < 2 { vertex[k] = v } else { v += vertex[k & 1] }
+        put(mut r.c.nums, v)
+    }
+    put(mut r.c.beziers, model.Bezier { at, len, closed: head & 1 == 1 })
+    r.c.beziers.len().to_u32() - 1
+}
+
+/// The keys of a property whose first value is at `first`.
+@overflow(wrap)
+priv fn track(mut r: Reader, role: u32, dims: u32, grid: u32, first: u32) -> model.Span {
+    let from = first
+    let len = int(mut r, role * ROLE + KEYS) + 1
+    let clock = below(mut r, CLOCK, 8)
+    let at = r.c.keys.len().to_u32()
+    let t: i32 = 0
+    let before: f32 = -std.f32.INFINITY
+    for i in 0..len {
+        t += if i == 0 { signed(mut r, TIME) } else { int(mut r, GAP).to_i32() }
+        let key = model.Key { t: if clock == RAW { raw(mut r) } else { on_grid(t, clock) }, from, to: from, ease: 0, ease_dims: 0, hold: true, spatial: model.NONE }
+        if !(key.t > before) { r.bad = true }
+        before = key.t
+        if i + 1 < len {
+            let how = int(mut r, KEY)
+            key.hold = how & 1 != 0
+            if how & 2 == 0 { key.to = value(mut r, role, dims, grid, true) }
+            if how & 4 != 0 { key.spatial = curve(mut r, key, dims, grid) }
+            if how & 1 == 0 && how & 6 != 2 {
+                let e = below(mut r, EASE, r.eases.len() + 1)
+                if e > 0 {
+                    key.ease = r.eases[e - 1].at
+                    key.ease_dims = r.eases[e - 1].len
+                }
+            }
+            from = if how & 8 != 0 { value(mut r, role, dims, grid, true) } else { key.to }
+        }
+        if r.bad { break }
+        put(mut r.c.keys, key)
+    }
+    model.Span { at, len: r.c.keys.len().to_u32() - at }
+}
+
+priv fn curve(mut r: Reader, k: model.Key, dims: u32, grid: u32) -> u32 {
+    let t: [f32; 4] = [0.0; 4]
+    for i in 0..4 { t[i] = scaled(mut r, TANGENT, grid) }
+    if dims < 2 { r.bad = true }
+    if r.bad { model.NONE } else { model.arc(mut r.c.nums, k.from, k.to, t) }
+}

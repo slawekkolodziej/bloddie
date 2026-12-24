@@ -103,8 +103,9 @@ pub fn render(h: u64, id: u32, fresh: u32, mut px: [u8], mut rect: [i32]) -> i32
 pub fn slot(h: u64, id: u32, name: [u8], json: [u8]) -> i32 {
     let id_text = try { std.text.from_utf8_slice(name)? } catch { Malformed => return BAD_ARGUMENT }
     with_anim(h, id) { mut a =>
+        if a.slots.len() == 0 { return BAD_ARGUMENT }
         a.dirty = true
-        match (try a.slots.set(mut a.comp, id_text, json)) {
+        match (try a.slots[0].set(mut a.comp, id_text, json)) {
             .Ok(used) => if used { 0 } else { BAD_ARGUMENT },
             .Err(e) => error_code(e),
         }

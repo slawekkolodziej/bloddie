@@ -1,0 +1,2 @@
+/// A composition as a small file that needs no parser: the reader, and what it shares with the writer in `compile`.
+Package { name: "binary", caps: [], deps: [Dep { name: "model", caps: [] }] }

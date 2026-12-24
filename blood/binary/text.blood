@@ -1,0 +1,46 @@
+/// Text layers.
+namespace binary
+
+@inline(never) @overflow(wrap)
+priv fn text(mut r: Reader, masks: u32) -> u32 {
+    let doc = prop(mut r, DOC)
+    if doc.dims == 0 { r.bad = true }
+    let first = r.c.animators.len().to_u32()
+    for _ in 0..entries(mut r) {
+        let a = animator(mut r)
+        put(mut r.c.animators, a)
+    }
+    let mask = below(mut r, LINK, masks.to_u64() + 1)
+    let flags = int(mut r, ENUM)
+    let t = model.TextLayer {
+        doc, animators: model.Span { at: first, len: r.c.animators.len().to_u32() - first }, grouping: int(mut r, ENUM), alignment: prop(mut r, POINT)
+        path_mask: if mask == 0 { model.NONE } else { mask - 1 }, path_first_margin: prop(mut r, SCALAR), path_last_margin: prop(mut r, SCALAR)
+        path_perpendicular: flags & 1 != 0, path_reversed: flags & 2 != 0, path_force_align: flags & 4 != 0
+    }
+    put(mut r.c.texts, t)
+    r.c.texts.len().to_u32() - 1
+}
+
+@overflow(wrap)
+priv fn animator(mut r: Reader) -> model.Animator {
+    let more = r.c.selectors.len().to_u32()
+    for _ in 0..entries(mut r) {
+        let s = selector(mut r)
+        put(mut r.c.selectors, s)
+    }
+    model.Animator {
+        more_selectors: model.Span { at: more, len: r.c.selectors.len().to_u32() - more }, selector: selector(mut r), transform: transform(mut r)
+        fill: prop(mut r, COLOR), fill_opacity: prop(mut r, OPACITY), fill_hue: prop(mut r, SCALAR), fill_sat: prop(mut r, SCALAR)
+        fill_bright: prop(mut r, SCALAR), stroke: prop(mut r, COLOR), stroke_opacity: prop(mut r, OPACITY), stroke_width: prop(mut r, WIDTH)
+        tracking: prop(mut r, SCALAR), line_spacing: prop(mut r, POINT), blur: prop(mut r, POINT)
+    }
+}
+
+@inline(never)
+priv fn selector(mut r: Reader) -> model.Selector {
+    model.Selector {
+        start: prop(mut r, TRIM), end: prop(mut r, TRIM), offset: prop(mut r, TRIM), amount: prop(mut r, SCALAR), ease_high: prop(mut r, SCALAR)
+        ease_low: prop(mut r, SCALAR), smooth: prop(mut r, SCALAR), based_on: int(mut r, ENUM), shape: int(mut r, ENUM), index_units: yes(mut r)
+        randomize: yes(mut r)
+    }
+}

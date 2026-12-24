@@ -1,0 +1,126 @@
+/// Integers, numbers and strings out of their lanes.
+namespace binary
+
+pub struct Bad {}
+
+priv struct Reader {
+    src: [u8]
+    /// Where each lane goes on, and where it ends. The second half are the bytes after the first.
+    at: [u32; 178]
+    end: [u32; 178]
+    /// Set by the first thing that cannot be. From then on every integer is 0, so that all loops end.
+    bad: bool
+    c: model.Comp
+    /// The value read last, as multiples of its grid.
+    last: Vec<i32>
+    /// What can be used again.
+    props: Vec<model.Prop>
+    lists: Vec<model.Span>
+    /// Easing curves: where in `c.nums`, and how many dimensions.
+    eases: Vec<model.Span>
+    /// Lists of shapes wait here until the groups in them are done.
+    shapes: Vec<model.Shape>
+    layer: model.Layer
+}
+
+@inline(never)
+priv fn put<T>(mut pool: Vec<T>, move x: T) { pool.push(move x) }
+
+/// The next byte of a lane. Past its end the file is bad, which bounds what a file can ask for: everything
+/// that a loop goes over takes a byte at least.
+@inline @overflow(wrap)
+priv fn byte(mut r: Reader, lane: u32) -> u32 {
+    let at = r.at[lane]
+    if at >= r.end[lane] {
+        r.bad = true
+        return 0
+    }
+    r.at[lane] = at + 1
+    r.src[at].to_u32()
+}
+
+@inline(never) @overflow(wrap)
+priv fn int(mut r: Reader, lane: u32) -> u32 {
+    let x = byte(mut r, lane)
+    if x < 128 { return if r.bad { 0 } else { x } }
+    x -= 128
+    let shift: u32 = 7
+    loop {
+        let b = byte(mut r, lane + LANES)
+        x |= (b & 127) << shift
+        shift += 7
+        if b < 128 { break }
+        if shift > 28 { r.bad = true }
+    }
+    if r.bad { 0 } else { x }
+}
+
+@inline(never) @overflow(wrap)
+priv fn signed(mut r: Reader, lane: u32) -> i32 {
+    let x = int(mut r, lane)
+    (x >> 1).to_i32() ^ -(x & 1).to_i32()
+}
+
+/// An integer below `limit`.
+@inline(never)
+priv fn below(mut r: Reader, lane: u32, limit: u64) -> u32 {
+    let x = int(mut r, lane)
+    if x < limit { return x }
+    r.bad = true
+    0
+}
+
+@inline(never)
+priv fn yes(mut r: Reader) -> bool { int(mut r, FLAGS) != 0 }
+
+@inline(never)
+priv fn on_grid(x: i32, grid: u32) -> f32 { (x.to_f64() / GRIDS[grid & 7]).to_f32() }
+
+/// Any number, as its bits.
+@inline(never) @overflow(wrap)
+priv fn raw(mut r: Reader) -> f32 {
+    let bits: u32 = 0
+    for _ in 0..4u32 { bits = bits << 8 | byte(mut r, BITS) }
+    let x = std.f32.from_bits(bits)
+    if x.abs() <= 1e18 { return x }
+    r.bad = true
+    0.0
+}
+
+/// A number in `grid`.
+@inline(never)
+priv fn scaled(mut r: Reader, lane: u32, grid: u32) -> f32 { if grid == RAW { raw(mut r) } else { on_grid(signed(mut r, lane), grid) } }
+
+/// A number with a grid of its own.
+@inline(never)
+priv fn number(mut r: Reader, lane: u32) -> f32 {
+    let grid = below(mut r, lane, 8)
+    scaled(mut r, lane, grid)
+}
+
+/// The index in `Comp.names` of a string.
+@inline(never) @overflow(wrap)
+priv fn name(mut r: Reader) -> u32 {
+    let count = r.c.names.len()
+    let back = below(mut r, LINK, count + 2)
+    if back == 0 { return 0 }
+    if back > 1 { return count.to_u32() + 1 - back }
+    let s = letters(mut r)
+    put(mut r.c.names, move s)
+    count.to_u32()
+}
+
+@inline(never) @overflow(wrap)
+priv fn letters(mut r: Reader) -> str {
+    let n = int(mut r, COUNT)
+    let at = r.at[LETTERS]
+    if n > r.end[LETTERS] - at {
+        r.bad = true
+        return ""
+    }
+    r.at[LETTERS] = at + n
+    std.text.from_utf8_slice(r.src[at..at + n]) catch { _ => {
+        r.bad = true
+        ""
+    } }
+}

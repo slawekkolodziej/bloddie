@@ -308,33 +308,7 @@ priv fn motion_path(mut l: Loader, v: u32, from: u32, to: u32) -> u32 {
     let dy = num_at(l, to + 1) - num_at(l, from + 1)
     // Same tolerance as lottie-web: handles along the line do not change the speed either.
     if (dx != 0.0 || dy != 0.0) && (dx * ay - dy * ax).abs() < 0.001 && (dx * by - dy * bx).abs() < 0.001 { return model.NONE }
-    let at = l.c.nums.len().to_u32()
-    for x in [ax, ay, bx, by, 0.0] { push_num(mut l, x) }
-    let total: f32 = 0.0
-    let px: f32 = 0.0
-    let py: f32 = 0.0
-    for i in 1..=model.ARC_STEPS {
-        let t = i.to_f32() / model.ARC_STEPS.to_f32()
-        let x = along(ax, dx + bx, dx, t)
-        let y = along(ay, dy + by, dy, t)
-        total += ((x - px) * (x - px) + (y - py) * (y - py)).sqrt()
-        push_num(mut l, total)
-        px = x
-        py = y
-    }
-    if !(total > 0.0) || !total.is_finite() {
-        drop_nums(mut l, at)
-        return model.NONE
-    }
-    for i in at + 5..l.c.nums.len().to_u32() { set_num(mut l, i, num_at(l, i) / total) }
-    at
-}
-
-/// A cubic from 0 over `a` and `b` to `d`.
-@inline(never)
-priv fn along(a: f32, b: f32, d: f32, t: f32) -> f32 {
-    let s = 1.0 - t
-    3.0 * s * t * (s * a + t * b) + t * t * t * d
+    model.arc(mut l.c.nums, from, to, [ax, ay, bx, by])
 }
 
 /// Appends one path value. Tangents become absolute; vertices without one get none.

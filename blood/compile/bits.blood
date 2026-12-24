@@ -1,0 +1,94 @@
+/// Integers, numbers and strings into their lanes: the mirror image of binary/bits.blood.
+namespace compile
+
+pub struct Writer {
+    priv lanes: Vec<Vec<u8>>
+    priv last: Vec<i32>
+    priv names: Map<str, u32>
+    /// What was written before, by content.
+    priv props: Map<Vec<u32>, u32>
+    priv prop_count: u32
+    priv lists: Map<Vec<u8>, u32>
+    priv transforms: Map<Vec<u32>, u32>
+    priv eases: Map<Vec<u32>, u32>
+    priv ease_grid: u32
+    /// Only makes a key to compare by, so there is no list of easing curves to refer to.
+    priv alone: bool
+    priv layer: Option<model.Layer>
+}
+
+priv fn new_writer() -> Writer {
+    let w = Writer {
+        lanes: [], last: [], names: Map.new(), props: Map.new(), prop_count: 0, lists: Map.new(), transforms: Map.new(), eases: Map.new(), ease_grid: 0
+        alone: false, layer: .None
+    }
+    for _ in 0..binary.LANES * 2 { w.lanes.push([]) }
+    w
+}
+
+/// `x` is below 2^31, which `grid_of` sees to.
+@overflow(wrap)
+priv fn put_int(mut w: Writer, lane: u32, x: u32) {
+    let to = lane
+    let left = x
+    while left > 127 {
+        w.lanes[to].push((left & 127 | 128).to_u8())
+        left = left >> 7
+        to = lane + binary.LANES
+    }
+    w.lanes[to].push(left.to_u8())
+}
+
+@overflow(wrap)
+priv fn put_signed(mut w: Writer, lane: u32, x: i32) { put_int(mut w, lane, (x << 1 ^ x >> 31).to_u32()) }
+
+priv fn put_yes(mut w: Writer, one: bool) { put_int(mut w, binary.FLAGS, if one { 1 } else { 0 }) }
+
+priv fn put_raw(mut w: Writer, x: f32) { for i in 0..4u32 { w.lanes[binary.BITS].push((x.to_bits() >> 24 - i * 8).to_u8()) } }
+
+priv fn put_scaled(mut w: Writer, lane: u32, x: f32, grid: u32) { if grid == binary.RAW { put_raw(mut w, x) } else { put_signed(mut w, lane, to_grid(x, grid)) } }
+
+priv fn put_number(mut w: Writer, lane: u32, x: f32) {
+    let grid = grid_of([x])
+    put_int(mut w, lane, grid)
+    put_scaled(mut w, lane, x, grid)
+}
+
+priv fn put_name(mut w: Writer, s: str) {
+    if s.is_empty() { return put_int(mut w, binary.LINK, 0) }
+    let count = w.names.len().to_u32() + 1
+    if w.names.lookup(s) is .Some(i) { return put_int(mut w, binary.LINK, count + 1 - i) }
+    put_int(mut w, binary.LINK, 1)
+    put_letters(mut w, s)
+    w.names.insert(s.clone(), count)
+}
+
+priv fn put_letters(mut w: Writer, s: [u8]) {
+    put_int(mut w, binary.COUNT, s.len().to_u32())
+    for c in s { w.lanes[binary.LETTERS].push(c) }
+}
+
+/// The lengths of all lanes and then the lanes.
+priv fn joined(w: Writer) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for l in w.lanes {
+        let left = l.len()
+        while left > 127 {
+            out.push((left & 127 | 128).to_u8())
+            left = left >> 7
+        }
+        out.push(left.to_u8())
+    }
+    for l in w.lanes { for b in l { out.push(b) } }
+    out
+}
+
+priv fn finish(w: Writer) -> Vec<u8> {
+    let body = joined(w)
+    let out: Vec<u8> = []
+    for b in binary.MAGIC { out.push(b) }
+    let sum = binary.checksum(body)
+    for i in 0..4u32 { out.push((sum >> 24 - i * 8).to_u8()) }
+    for b in body { out.push(b) }
+    out
+}

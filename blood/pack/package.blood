@@ -1,0 +1,17 @@
+/// Developer tool: compiles animations natively, says what they come to, and compares them with the live ones.
+Package {
+    name: "pack"
+    entry: "pack.main"
+    deps: [
+        Dep { name: "geom", caps: [] }
+        Dep { name: "dlist", caps: [] }
+        Dep { name: "model", caps: [] }
+        Dep { name: "parse", caps: [] }
+        Dep { name: "binary", caps: [] }
+        Dep { name: "compile", caps: [] }
+        Dep { name: "playback", caps: [] }
+        Dep { name: "raster", caps: [] }
+        Dep { name: "eval", caps: [] }
+        Dep { name: "engine", caps: [], allow_ffi: true }
+    ]
+}

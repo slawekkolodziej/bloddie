@@ -1,0 +1,224 @@
+/// The whole file, the mirror image of binary/read.blood.
+namespace compile
+
+/// Why an animation has to stay a Lottie file.
+pub struct Unfit { pub reason: str }
+
+/// Writes a composition for `binary.read`.
+pub fn write(c: model.Comp) -> Vec<u8> fails { Unfit } {
+    let w = new_writer()
+    for x in [c.width, c.height, c.fps, c.in_point, c.out_point] { put_number(mut w, binary.NUMBER, x) }
+    put_int(mut w, binary.COUNT, c.markers.len().to_u32())
+    for m in c.markers {
+        put_name(mut w, c.names[m.name])
+        put_number(mut w, binary.NUMBER, m.start)
+        put_number(mut w, binary.NUMBER, m.duration)
+    }
+    put_int(mut w, binary.COUNT, c.images.len().to_u32())
+    for m in c.images {
+        put_name(mut w, c.names[m.src])
+        put_number(mut w, binary.NUMBER, m.width)
+        put_number(mut w, binary.NUMBER, m.height)
+    }
+    put_int(mut w, binary.COUNT, c.fonts.len().to_u32())
+    for f in c.fonts {
+        for n in [f.family, f.style, f.src] { put_name(mut w, c.names[n]) }
+        put_number(mut w, binary.NUMBER, f.ascent)
+        put_int(mut w, binary.NUMBER, f.weight)
+    }
+    put_eases(mut w, c)
+    let order = order_comps(c)?
+    let place = Vec.filled<u32>(c.comps.len(), model.NONE)
+    for i in 0..order.len() { place[order[i]] = i.to_u32() }
+    put_int(mut w, binary.COUNT, order.len().to_u32())
+    for i in 0..order.len() { put_layers(mut w, c, c.comps[order[i]].layers, place, i.to_u32()) }
+    put_int(mut w, binary.COUNT, c.glyphs.len().to_u32())
+    for g in c.glyphs {
+        put_int(mut w, binary.NUMBER, g.ch)
+        for n in [g.family, g.style] { put_name(mut w, c.names[n]) }
+        put_number(mut w, binary.NUMBER, g.size)
+        put_number(mut w, binary.NUMBER, g.width)
+        put_transform(mut w, c, g.transform)
+        put_int(mut w, binary.LINK, if g.comp == model.NONE { 0 } else { place[g.comp] + 1 })
+        put_list(mut w, c, g.items)
+    }
+    finish(w)
+}
+
+/// The compositions in use, each before those inside it.
+priv fn order_comps(c: model.Comp) -> Vec<u32> fails { Unfit } {
+    let depth = Vec.filled<u32>(c.comps.len(), 0)
+    let used = Vec.filled<bool>(c.comps.len(), false)
+    used[0] = true
+    for g in c.glyphs { if g.comp != model.NONE { used[g.comp] = true } }
+    let changed = true
+    let rounds: u32 = 0
+    while changed {
+        changed = false
+        rounds += 1
+        if rounds > 64 { fail Unfit { reason: "compositions nest too deeply" } }
+        for i in 0..c.comps.len() {
+            if !used[i] { continue }
+            let l = c.comps[i].layers
+            for k in l.at..l.at + l.len {
+                if c.layers[k].kind is .Precomp { comp, .. } && (!used[comp] || depth[comp] <= depth[i]) {
+                    used[comp] = true
+                    depth[comp] = depth[i] + 1
+                    changed = true
+                }
+            }
+        }
+    }
+    let out: Vec<u32> = [0]
+    for d in 0..65u32 { for i in 1..c.comps.len() { if used[i] && depth[i] == d { out.push(i.to_u32()) } } }
+    out
+}
+
+@overflow(wrap)
+priv fn put_layers(mut w: Writer, c: model.Comp, layers: model.Span, place: Vec<u32>, own: u32) {
+    put_int(mut w, binary.COUNT, layers.len)
+    for i in layers.at..layers.at + layers.len {
+        let l = c.layers[i]
+        let (a, b, d, e): (f32, f32, f32, f32) = if w.layer is .Some(p) { (p.in_point, p.out_point, p.start, p.stretch) } else { (0.0, 0.0, 0.0, 1.0) }
+        let times: u32 = 0
+        for f in [l.stretch != e, l.start != d, l.out_point != b, l.in_point != a] { times = times * 2 + (if f { 1 } else { 0 }) }
+        put_int(mut w, binary.FLAGS, times)
+        for x in [(l.in_point, a), (l.out_point, b), (l.start, d), (l.stretch, e)] { if x.0 != x.1 { put_number(mut w, binary.LAYER_TIME, x.0) } }
+        w.layer = .Some(l)
+        let flags: u32 = 0
+        for f in [
+            l.effects.len + l.styles.len > 0, l.masks.len > 0, l.blend != 0, l.matte_layer != model.NONE, l.parent != model.NONE, l.matte_source, l.three_d
+            l.auto_orient, l.hidden
+        ] { flags = flags * 2 + (if f { 1 } else { 0 }) }
+        put_int(mut w, binary.FLAGS, flags)
+        if l.parent != model.NONE { put_int(mut w, binary.LINK, l.parent - layers.at + 1) }
+        if l.matte_layer != model.NONE {
+            put_int(mut w, binary.LINK, l.matte_layer - layers.at + 1)
+            put_int(mut w, binary.ENUM, match l.matte { .None | .Alpha => 0, .AlphaInverted => 1, .Luma => 2, .LumaInverted => 3 })
+        }
+        if l.blend != 0 { put_int(mut w, binary.ENUM, l.blend.to_u32()) }
+        put_transform(mut w, c, l.transform)
+        if l.masks.len > 0 { put_masks(mut w, c, l.masks) }
+        if l.effects.len + l.styles.len > 0 {
+            put_int(mut w, binary.COUNT, l.effects.len)
+            for k in l.effects.at..l.effects.at + l.effects.len {
+                let e = c.effects[k]
+                put_int(mut w, binary.ENUM, e.ty)
+                put_name(mut w, c.names[e.match_name])
+                put_yes(mut w, e.enabled)
+                put_params(mut w, c, e.params, layers, false)
+            }
+            put_int(mut w, binary.COUNT, l.styles.len)
+            for k in l.styles.at..l.styles.at + l.styles.len {
+                put_int(mut w, binary.ENUM, c.styles[k].ty)
+                put_params(mut w, c, c.styles[k].params, layers, true)
+            }
+        }
+        put_kind(mut w, c, l, place, own)
+    }
+}
+
+priv fn put_masks(mut w: Writer, c: model.Comp, masks: model.Span) {
+    put_int(mut w, binary.COUNT, masks.len)
+    for i in masks.at..masks.at + masks.len {
+        let m = c.masks[i]
+        put_int(mut w, binary.ENUM, match m.mode { .None => 0, .Add => 1, .Subtract => 2, .Intersect => 3, .Lighten => 4, .Darken => 5, .Difference => 6 })
+        put_yes(mut w, m.inverted)
+        put_prop(mut w, c, m.path, binary.PATH)
+        put_prop(mut w, c, m.opacity, binary.OPACITY)
+        put_prop(mut w, c, m.expand, binary.SCALAR)
+        put_prop(mut w, c, m.feather, binary.POINT)
+    }
+}
+
+/// The drawing code knows effect parameters by their place, and those of styles by name.
+@overflow(wrap)
+priv fn put_params(mut w: Writer, c: model.Comp, params: model.Span, layers: model.Span, named: bool) {
+    put_int(mut w, binary.COUNT, params.len)
+    for i in params.at..params.at + params.len {
+        let p = c.params[i]
+        put_name(mut w, if named { c.names[p.name] } else { "" })
+        put_int(mut w, binary.ENUM, p.kind)
+        if p.kind == 10 && !named {
+            let target: f32 = if p.value.dims == 0 { -1.0 } else { c.nums[p.value.at] }
+            put_int(mut w, binary.LINK, if target >= 0.0 { target.to_u32() - layers.at + 1 } else { 0 })
+        } else { put_prop(mut w, c, p.value, binary.FREE) }
+    }
+}
+
+@overflow(wrap)
+priv fn put_kind(mut w: Writer, c: model.Comp, l: model.Layer, place: Vec<u32>, own: u32) {
+    let tag = binary.LAYER
+    match l.kind {
+        .Precomp { comp, width, height, remap } => {
+            put_int(mut w, tag, 0)
+            put_int(mut w, binary.LINK, place[comp] - own - 1)
+            put_number(mut w, binary.NUMBER, width)
+            put_number(mut w, binary.NUMBER, height)
+            put_prop(mut w, c, remap, binary.FREE)
+        }
+        .Solid { width, height, color } => {
+            put_int(mut w, tag, 1)
+            put_number(mut w, binary.NUMBER, width)
+            put_number(mut w, binary.NUMBER, height)
+            put_int(mut w, binary.NUMBER, color)
+        }
+        .Image { image } => {
+            put_int(mut w, tag, 2)
+            put_int(mut w, binary.LINK, image)
+        }
+        .Null => put_int(mut w, tag, 3)
+        .Shape { items } => {
+            put_int(mut w, tag, 4)
+            put_list(mut w, c, items)
+        }
+        .Text { text } => {
+            put_int(mut w, tag, 5)
+            put_text(mut w, c, c.texts[text])
+        }
+        .Camera { perspective } => {
+            put_int(mut w, tag, 6)
+            put_prop(mut w, c, perspective, binary.FREE)
+        }
+        .Other => put_int(mut w, tag, 7)
+    }
+}
+
+priv fn put_text(mut w: Writer, c: model.Comp, t: model.TextLayer) {
+    put_prop(mut w, c, t.doc, binary.DOC)
+    put_int(mut w, binary.COUNT, t.animators.len)
+    for i in t.animators.at..t.animators.at + t.animators.len { put_animator(mut w, c, c.animators[i]) }
+    put_int(mut w, binary.LINK, if t.path_mask == model.NONE { 0 } else { t.path_mask + 1 })
+    let flags: u32 = 0
+    for f in [t.path_force_align, t.path_reversed, t.path_perpendicular] { flags = flags * 2 + (if f { 1 } else { 0 }) }
+    put_int(mut w, binary.ENUM, flags)
+    put_int(mut w, binary.ENUM, t.grouping)
+    put_prop(mut w, c, t.alignment, binary.POINT)
+    put_prop(mut w, c, t.path_first_margin, binary.SCALAR)
+    put_prop(mut w, c, t.path_last_margin, binary.SCALAR)
+}
+
+priv fn put_animator(mut w: Writer, c: model.Comp, a: model.Animator) {
+    put_int(mut w, binary.COUNT, a.more_selectors.len)
+    for i in a.more_selectors.at..a.more_selectors.at + a.more_selectors.len { put_selector(mut w, c, c.selectors[i]) }
+    put_selector(mut w, c, a.selector)
+    put_transform(mut w, c, a.transform)
+    put_prop(mut w, c, a.fill, binary.COLOR)
+    put_prop(mut w, c, a.fill_opacity, binary.OPACITY)
+    for p in [a.fill_hue, a.fill_sat, a.fill_bright] { put_prop(mut w, c, p, binary.SCALAR) }
+    put_prop(mut w, c, a.stroke, binary.COLOR)
+    put_prop(mut w, c, a.stroke_opacity, binary.OPACITY)
+    put_prop(mut w, c, a.stroke_width, binary.WIDTH)
+    put_prop(mut w, c, a.tracking, binary.SCALAR)
+    put_prop(mut w, c, a.line_spacing, binary.POINT)
+    put_prop(mut w, c, a.blur, binary.POINT)
+}
+
+priv fn put_selector(mut w: Writer, c: model.Comp, x: model.Selector) {
+    for p in [x.start, x.end, x.offset] { put_prop(mut w, c, p, binary.TRIM) }
+    for p in [x.amount, x.ease_high, x.ease_low, x.smooth] { put_prop(mut w, c, p, binary.SCALAR) }
+    put_int(mut w, binary.ENUM, x.based_on)
+    put_int(mut w, binary.ENUM, x.shape)
+    put_yes(mut w, x.index_units)
+    put_yes(mut w, x.randomize)
+}

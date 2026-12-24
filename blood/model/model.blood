@@ -353,3 +353,39 @@ pub fn Comp.new() -> Comp {
         names: [""], exprs: []
     }
 }
+
+/// Appends a motion path from the point at `from` to the one at `to` in `nums`, with the tangents `t` (out,
+/// then in), and answers where: what `Key.spatial` refers to. `NONE` when it has no length.
+@inline(never) @overflow(wrap)
+pub fn arc(mut nums: Vec<f32>, from: u32, to: u32, t: [f32; 4]) -> u32 {
+    let at = nums.len()
+    let dx = nums[to] - nums[from]
+    let dy = nums[to + 1] - nums[from + 1]
+    for x in t { nums.push(x) }
+    let total: f32 = 0.0
+    let px: f32 = 0.0
+    let py: f32 = 0.0
+    nums.push(0.0)
+    for i in 1..=ARC_STEPS {
+        let u = i.to_f32() / ARC_STEPS.to_f32()
+        let x = along(t[0], dx + t[2], dx, u)
+        let y = along(t[1], dy + t[3], dy, u)
+        total += ((x - px) * (x - px) + (y - py) * (y - py)).sqrt()
+        nums.push(total)
+        px = x
+        py = y
+    }
+    if !(total > 0.0) || !total.is_finite() {
+        nums.truncate(at)
+        return NONE
+    }
+    for i in at + 5..nums.len() { nums[i] = nums[i] / total }
+    at.to_u32()
+}
+
+/// A cubic from 0 over `a` and `b` to `d`.
+@inline(never)
+priv fn along(a: f32, b: f32, d: f32, t: f32) -> f32 {
+    let s = 1.0 - t
+    3.0 * s * t * (s * a + t * b) + t * t * t * d
+}

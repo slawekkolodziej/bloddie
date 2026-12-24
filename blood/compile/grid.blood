@@ -1,0 +1,24 @@
+/// Which multiples a run of numbers is stored in. Files have few decimals, so there nearly always is a grid that
+/// loses nothing: `n / 1000` as the reader computes it is the very `f32` that the parser made of the text.
+namespace compile
+
+/// The order to try: colors would rather be multiples of 1/255 than have five decimals.
+priv const GRIDS: [u32; 7] = [0, 1, 2, 3, 6, 4, 5]
+
+priv fn to_grid(x: f32, grid: u32) -> i32 { (x.to_f64() * binary.GRIDS[grid]).round().to_i32() }
+priv fn from_grid(n: i32, grid: u32) -> f32 { (n.to_f64() / binary.GRIDS[grid]).to_f32() }
+
+/// Leaves room for the difference of two, twice, in an `i32`.
+priv fn is_small(x: f32, grid: u32) -> bool { x.to_f64().abs() * binary.GRIDS[grid] < 2.0e8 }
+
+/// Whether `x` comes back as it was. A negative zero does not.
+priv fn is_on(x: f32, grid: u32) -> bool { is_small(x, grid) && from_grid(to_grid(x, grid), grid) == x }
+
+priv fn grid_of(xs: [f32]) -> u32 {
+    for grid in GRIDS {
+        let fits = true
+        for x in xs { if !is_on(x, grid) { fits = false; break } }
+        if fits { return grid }
+    }
+    binary.RAW
+}

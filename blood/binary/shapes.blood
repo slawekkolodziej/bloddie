@@ -1,0 +1,137 @@
+/// Shapes, transforms and text documents.
+namespace binary
+
+/// The index of a transform: 0 is the identity.
+@inline(never) @overflow(wrap)
+priv fn transform(mut r: Reader) -> u32 {
+    let count = r.c.transforms.len().to_u32()
+    let back = below(mut r, TRANSFORM, r.c.transforms.len() + 1)
+    if back == 0 { return 0 }
+    if back > 1 { return count + 1 - back }
+    let flags = int(mut r, FLAGS)
+    let split = flags & 1 != 0
+    let deep = flags & 2 != 0
+    let t = model.Transform {
+        anchor: prop(mut r, ANCHOR), pos: prop(mut r, POSITION), split, pos_y: if split { prop(mut r, POSITION) } else { NOTHING }
+        pos_z: if split && deep { prop(mut r, POSITION) } else { NOTHING }, scale: prop(mut r, SCALE), rot: prop(mut r, ANGLE)
+        rot_x: if deep { prop(mut r, ANGLE) } else { NOTHING }, rot_y: if deep { prop(mut r, ANGLE) } else { NOTHING }
+        orient: if deep { prop(mut r, ANGLE) } else { NOTHING }, opacity: prop(mut r, OPACITY), skew: prop(mut r, SCALAR), skew_axis: prop(mut r, SCALAR)
+    }
+    put(mut r.c.transforms, t)
+    count
+}
+
+/// A list of shapes: a new one or, by its place, an earlier one.
+@inline(never) @overflow(wrap)
+priv fn list(mut r: Reader, depth: u32) -> model.Span {
+    let back = below(mut r, LIST, r.lists.len() + 1)
+    if back > 0 { return r.lists[r.lists.len() - back.to_u64()] }
+    let base = r.shapes.len()
+    if depth == MAX_DEPTH { r.bad = true }
+    let n = int(mut r, COUNT)
+    for _ in 0..n {
+        if r.bad { break }
+        let hidden = yes(mut r)
+        let kind = shape(mut r, depth)
+        put(mut r.shapes, model.Shape { kind, name: 0, hidden })
+    }
+    let s = model.Span { at: r.c.shapes.len().to_u32(), len: (r.shapes.len() - base).to_u32() }
+    for i in base..r.shapes.len() { put(mut r.c.shapes, r.shapes[i]) }
+    r.shapes.truncate(base)
+    put(mut r.lists, s)
+    s
+}
+
+@inline(never) @overflow(wrap)
+priv fn shape(mut r: Reader, depth: u32) -> model.ShapeKind {
+    match int(mut r, SHAPE) {
+        0 => {
+            let transform = transform(mut r)
+            .Group { items: list(mut r, depth + 1), transform }
+        }
+        1 => .Path { bezier: prop(mut r, PATH), reversed: yes(mut r) }
+        2 => .Rect { center: prop(mut r, POINT), size: prop(mut r, POINT), round: prop(mut r, SCALAR), reversed: yes(mut r) }
+        3 => .Ellipse { center: prop(mut r, POINT), size: prop(mut r, POINT), reversed: yes(mut r) }
+        4 => {
+            let center = prop(mut r, POINT)
+            let points = prop(mut r, SCALAR)
+            let rot = prop(mut r, ANGLE)
+            let outer = prop(mut r, SCALAR)
+            let outer_round = prop(mut r, SCALAR)
+            let inner = prop(mut r, SCALAR)
+            let inner_round = prop(mut r, SCALAR)
+            .Star { center, points, rot, outer, outer_round, inner, inner_round, polygon: yes(mut r), reversed: yes(mut r) }
+        }
+        5 => paint(mut r, false, false)
+        6 => paint(mut r, true, false)
+        7 => paint(mut r, false, true)
+        8 => paint(mut r, true, true)
+        9 => .Trim { start: prop(mut r, TRIM), end: prop(mut r, TRIM), offset: prop(mut r, TRIM), each: yes(mut r) }
+        10 => {
+            let copies = prop(mut r, SCALAR)
+            let offset = prop(mut r, SCALAR)
+            let transform = transform(mut r)
+            .Repeater { copies, offset, above: yes(mut r), transform, start_opacity: prop(mut r, OPACITY), end_opacity: prop(mut r, OPACITY) }
+        }
+        11 => .Round { radius: prop(mut r, SCALAR) }
+        12 => .Merge { mode: match int(mut r, ENUM) { 1 => .Add, 2 => .Subtract, 3 => .Intersect, 4 => .Exclude, _ => .Merge } }
+        13 => .Pucker { amount: prop(mut r, SCALAR) }
+        14 => .Zigzag { size: prop(mut r, SCALAR), ridges: prop(mut r, SCALAR), smooth: yes(mut r) }
+        15 => .Offset { amount: prop(mut r, SCALAR), join: join(mut r), miter: prop(mut r, SCALAR) }
+        _ => .Twist { angle: prop(mut r, SCALAR), center: prop(mut r, POINT) }
+    }
+}
+
+priv fn join(mut r: Reader) -> model.Join { match int(mut r, ENUM) { 0 => .Miter, 1 => .Round, _ => .Bevel } }
+
+/// Fills and strokes.
+@inline(never) @overflow(wrap)
+priv fn paint(mut r: Reader, graded: bool, stroked: bool) -> model.ShapeKind {
+    let color = NOTHING
+    let gradient = r.c.gradients.len().to_u32()
+    if graded {
+        let g = model.Gradient {
+            radial: yes(mut r), start: prop(mut r, POINT), end: prop(mut r, POINT), highlight: prop(mut r, SCALAR), highlight_angle: prop(mut r, SCALAR)
+            ramp: prop(mut r, RAMP), color_stops: int(mut r, COUNT)
+        }
+        if g.color_stops == 0 || g.color_stops > g.ramp.dims / 4 || (g.ramp.dims - g.color_stops * 4) % 2 != 0 { r.bad = true }
+        put(mut r.c.gradients, g)
+    } else { color = prop(mut r, COLOR) }
+    let opacity = prop(mut r, OPACITY)
+    let blend = below(mut r, ENUM, 18).to_u8()
+    if !stroked {
+        let rule: model.FillRule = if yes(mut r) { .EvenOdd } else { .NonZero }
+        return if graded { .GradFill { gradient, opacity, rule, blend } } else { .Fill { color, opacity, rule, blend } }
+    }
+    let cap: model.Cap = match int(mut r, ENUM) { 0 => .Butt, 1 => .Round, _ => .Square }
+    let s = model.Stroke { width: prop(mut r, WIDTH), cap, join: join(mut r), miter: prop(mut r, SCALAR), dashes: NOTHING.keys, dash_offset: prop(mut r, SCALAR) }
+    let dashes = int(mut r, COUNT) * 2
+    s.dashes.at = r.c.dashes.len().to_u32()
+    for _ in 0..dashes {
+        if r.bad { break }
+        let p = prop(mut r, SCALAR)
+        put(mut r.c.dashes, p)
+        s.dashes.len += 1
+    }
+    let stroke = r.c.strokes.len().to_u32()
+    put(mut r.c.strokes, s)
+    if graded { .GradStroke { gradient, opacity, stroke, blend } } else { .Stroke { color, opacity, stroke, blend } }
+}
+
+/// The index of a new text document.
+@inline(never) @overflow(wrap)
+priv fn document(mut r: Reader) -> u32 {
+    let text = name(mut r)
+    let font = below(mut r, LINK, r.c.fonts.len() + 1)
+    let n: [f32; 17] = [0.0; 17]
+    for i in 0..17 { n[i] = number(mut r, NUMBER) }
+    let flags = int(mut r, ENUM)
+    let doc = model.TextDoc {
+        text, font: if font == 0 { model.NONE } else { font - 1 }, size: n[0], line_height: n[1], baseline: n[2], tracking: n[3]
+        justify: std.num.min<u32>(int(mut r, ENUM), 6), caps: int(mut r, ENUM), fill: [n[4], n[5], n[6], n[7]], has_fill: flags & 1 != 0
+        stroke: [n[8], n[9], n[10], n[11]], stroke_width: n[12], has_stroke: flags & 2 != 0, stroke_over: flags & 4 != 0, rtl: flags & 8 != 0
+        has_box: flags & 16 != 0, box_x: n[13], box_y: n[14], box_w: n[15], box_h: n[16]
+    }
+    put(mut r.c.docs, doc)
+    r.c.docs.len().to_u32() - 1
+}

@@ -18,7 +18,8 @@ pub fn Shared.new() -> Shared {
 
 pub struct Anim {
     pub comp: model.Comp
-    pub slots: parse.Slots
+    /// What a slot can be set in; none for a compiled animation.
+    pub slots: Vec<parse.Slots>
     pub warnings: Vec<str>
     /// Files from a .lottie archive the host has not decoded yet.
     pub assets: Vec<parse.Asset>
@@ -38,7 +39,13 @@ pub struct Anim {
 }
 
 pub fn Anim.load(data: [u8]) -> Anim fails { parse.Error } {
+    if binary.is_binary(data) { return Anim.of(binary.read(data) catch { _ => fail .NotLottie }, [], [], []) }
     let parse.Loaded { comp, warnings, assets, slots, .. } = move parse.load(data)?
+    Anim.of(move comp, move warnings, move assets, [move slots])
+}
+
+/// `slots` has one entry, or none for a compiled file, which has no text to put a value into.
+pub fn Anim.of(move comp: model.Comp, move warnings: Vec<str>, move assets: Vec<parse.Asset>, move slots: Vec<parse.Slots>) -> Anim {
     let player = playback.Player.new(comp.in_point, comp.out_point, comp.fps)
     let image_scale = Vec.filled<geom.Vec2>(comp.images.len(), geom.vec2(1.0, 1.0))
     Anim {
