@@ -100,7 +100,7 @@ priv fn wrap(mut l: dlist.List, from: u64, bounds: geom.Rect) { put_before(mut l
 /// Inserts `op` at `at`.
 priv fn put_before(mut l: dlist.List, at: u64, op: dlist.Op) {
     let n = l.ops.len() - at
-    l.ops.push(op)
+    emit(mut l, op)
     l.ops.copy_within(at + 1, at, n)
     l.ops[at] = op
 }
@@ -116,7 +116,7 @@ priv fn finish(mut l: dlist.List, from: u64, alpha: f32, blend: dlist.Blend) {
         return
     }
     wrap(mut l, from, s.bounds)
-    l.ops.push(.Pop { alpha, blend, fx: NO_FX, bounds: s.bounds })
+    emit(mut l, .Pop { alpha, blend, fx: NO_FX, bounds: s.bounds })
 }
 
 priv const NO_FX: dlist.Span = dlist.Span { at: 0, len: 0 }

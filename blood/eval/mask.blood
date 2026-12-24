@@ -103,7 +103,7 @@ priv fn through_clips(mut ev: Evaluator, comp: model.Comp, l: model.Layer, m: ge
             }
             // Everything but the path: a box around the picture turns it inside out.
             add_box(area.inflate(1.0), mut out)
-            out.ops.push(.PushClip { path: since(out, from), rule: .EvenOdd, bounds: area })
+            emit(mut out, .PushClip { path: since(out, from), rule: .EvenOdd, bounds: area })
             continue
         }
         area = if r.is_empty() { geom.NOWHERE } else { pixels(r).intersect(area) }
@@ -112,7 +112,7 @@ priv fn through_clips(mut ev: Evaluator, comp: model.Comp, l: model.Layer, m: ge
             rewind(mut out, undo)
             return
         }
-        out.ops.push(.PushClip { path: since(out, from), rule: .NonZero, bounds: area })
+        emit(mut out, .PushClip { path: since(out, from), rule: .NonZero, bounds: area })
     }
     let clips = out.ops.len() - start
     let spilled = ev.spilled
@@ -124,12 +124,12 @@ priv fn through_clips(mut ev: Evaluator, comp: model.Comp, l: model.Layer, m: ge
         out.ops.truncate(start)
         return
     }
-    for _ in 0..clips { out.ops.push(.PopClip) }
+    for _ in 0..clips { emit(mut out, .PopClip) }
 }
 
 /// Appends the masks as a finished matte for the open layer covering `area`.
 priv fn mask_layer(mut ev: Evaluator, comp: model.Comp, l: model.Layer, m: geom.Mat, area: geom.Rect, t: f32, mut out: dlist.List) {
-    out.ops.push(.Push { bounds: area })
+    emit(mut out, .Push { bounds: area })
     let first = true
     let at = l.masks.at.to_u64()
     for i in at..at + l.masks.len.to_u64() {
@@ -145,7 +145,7 @@ priv fn mask_layer(mut ev: Evaluator, comp: model.Comp, l: model.Layer, m: geom.
         first = false
         mask_shape(mut ev, comp, k, m, area, t, blend, mut out)
     }
-    out.ops.push(.PopMatte { mode: .Alpha })
+    emit(mut out, .PopMatte { mode: .Alpha })
 }
 
 /// Fills `area` with solid coverage.
@@ -156,7 +156,7 @@ priv fn flood(area: geom.Rect, p: dlist.Paint, blend: dlist.Blend, mut out: dlis
     add_box(area, mut out)
     let path = since(out, at)
     let paint = out.add_paint(p)
-    out.ops.push(.Fill { path, rule: .NonZero, paint, blend, bounds: area })
+    emit(mut out, .Fill { path, rule: .NonZero, paint, blend, bounds: area })
 }
 
 /// Draws one mask's coverage.
@@ -175,26 +175,26 @@ priv fn mask_shape(mut ev: Evaluator, comp: model.Comp, k: model.Mask, m: geom.M
         if k.inverted { add_box(area.inflate(1.0), mut out) }
         let path = since(out, from)
         let paint = out.add_paint(solid(rgb(0), alpha))
-        out.ops.push(.Fill { path, rule: if k.inverted { .EvenOdd } else { .NonZero }, paint, blend, bounds })
+        emit(mut out, .Fill { path, rule: if k.inverted { .EvenOdd } else { .NonZero }, paint, blend, bounds })
         return
     }
     let path = since(out, from)
     let paint = out.add_paint(solid(rgb(0), 1.0))
     if k.inverted {
-        out.ops.push(.Push { bounds })
+        emit(mut out, .Push { bounds })
         cover(area, 1.0, .Normal, mut out)
     }
     // The blur reads what lies outside the visible part, so the shape is kept whole.
     let whole = shape.intersect(soften(area, sx, sy))
     let fx = dlist.Span { at: out.fx.len().to_u32(), len: 1 }
     out.fx.push(.Blur { sigma_x: sx, sigma_y: sy, repeat_edge: false })
-    out.ops.push(.Push { bounds: whole })
-    out.ops.push(.Fill { path, rule: .NonZero, paint, blend: .Normal, bounds: whole })
+    emit(mut out, .Push { bounds: whole })
+    emit(mut out, .Fill { path, rule: .NonZero, paint, blend: .Normal, bounds: whole })
     if k.inverted {
-        out.ops.push(.Pop { alpha: 1.0, blend: .DstOut, fx, bounds: r })
-        out.ops.push(.Pop { alpha, blend, fx: NO_FX, bounds })
+        emit(mut out, .Pop { alpha: 1.0, blend: .DstOut, fx, bounds: r })
+        emit(mut out, .Pop { alpha, blend, fx: NO_FX, bounds })
     } else {
-        out.ops.push(.Pop { alpha, blend, fx, bounds })
+        emit(mut out, .Pop { alpha, blend, fx, bounds })
     }
 }
 

@@ -132,7 +132,7 @@ priv fn clip_ops(mut out: dlist.List, from: u64, quad: [geom.Vec2; 4], bounds: g
     add_quad(quad, mut out)
     let clip: dlist.Op = .PushClip { path: since(out, m), rule: .NonZero, bounds }
     put_before(mut out, from, clip)
-    out.ops.push(.PopClip)
+    emit(mut out, .PopClip)
 }
 
 /// Draws a layer list bottom to top.
