@@ -14,13 +14,13 @@ async function openWith(stand: Stand, folder: string) {
   await stand.page.evaluate((folder) => window.bloddie.configure({ wasmUrl: `/${folder}/engine.wasm` }), folder)
 }
 
-test('a file without anything special loads the core, the parser and nothing else', async ({ stand, page }) => {
+test('a file without anything special loads the core and nothing else', async ({ stand, page }) => {
   await stand.open({ real: true })
   await stand.add({ src: plain, autoplay: true, loop: true })
   await stand.waitFor('ready')
   await expect.poll(async () => (await stand.stats()).renders).toBeGreaterThan(3)
   await page.waitForTimeout(200)
-  expect(wasm(stand)).toEqual(['engine', 'parse'])
+  expect(wasm(stand)).toEqual(['engine'])
   expect(stand.requests).not.toContain('/dist/images.js')
   expect(stand.requests).not.toContain('/dist/fonts.js')
 })
@@ -29,7 +29,7 @@ test('a file loads exactly the module it needs, before its first frame', async (
   await stand.open({ real: true })
   await stand.add({ src: cut })
   expect((await stand.waitFor('ready')).warnings).toEqual([])
-  expect(wasm(stand)).toEqual(['engine', 'parse', 'shapes'])
+  expect(wasm(stand)).toEqual(['engine', 'shapes'])
 })
 
 test('an archive loads the module that unpacks it', async ({ stand }) => {
@@ -45,7 +45,7 @@ test('animations that need the same module share it', async ({ stand }) => {
   for (let i = 0; i < 3; i++) await stand.waitFor('ready', i)
   await stand.add({ src: cut }, { top: 300 })
   await stand.waitFor('ready', 3)
-  expect(wasm(stand)).toEqual(['engine', 'parse', 'shapes'])
+  expect(wasm(stand)).toEqual(['engine', 'shapes'])
 })
 
 test('without its module an animation plays with less in it, says so once, and leaves others alone', async ({ stand, page }) => {
@@ -96,7 +96,9 @@ test('while a module is on its way everything else plays', async ({ stand }) => 
 test('a module of another build is refused', async ({ stand }) => {
   await openWith(stand, 'mixed')
   await stand.add({ src: cut, autoplay: true, loop: true })
-  expect(await stand.waitFor('error')).toContain('parse.wasm could not be loaded')
+  expect((await stand.waitFor('ready')).warnings).toEqual([expect.stringContaining('shapes.wasm could not be loaded')])
+  await expect.poll(async () => (await stand.stats()).renders).toBeGreaterThan(3)
+  expect(await stand.events('error')).toEqual([])
 })
 
 test('a slot can make a module necessary', async ({ stand, page }) => {
@@ -121,19 +123,19 @@ test('a slot can make a module necessary', async ({ stand, page }) => {
   })
   await expect.poll(() => stand.pixel()).toEqual([255, 0, 0, 255])
   expect(await side()).toBe(0)
-  expect(wasm(stand)).toEqual(['engine', 'parse'])
+  expect(wasm(stand)).toEqual(['engine'])
   await page.evaluate(() => window.players[0]!.setSlot('grow', { a: 0, k: 15 }))
   await expect.poll(side).toBe(255)
-  expect(wasm(stand)).toEqual(['engine', 'parse', 'shapes'])
+  expect(wasm(stand)).toEqual(['engine', 'shapes'])
 })
 
 test('modules are on their way before the engine is there', async ({ stand }) => {
   await openWith(stand, 'late')
   await stand.add({ src: cut })
-  await expect.poll(() => wasm(stand, 'late'), { timeout: 1200 }).toEqual(['engine', 'parse', 'shapes'])
+  await expect.poll(() => wasm(stand, 'late'), { timeout: 1200 }).toEqual(['engine', 'shapes'])
   expect(await stand.events('ready')).toEqual([])
   await stand.waitFor('ready')
-  expect(wasm(stand, 'late')).toEqual(['engine', 'parse', 'shapes'])
+  expect(wasm(stand, 'late')).toEqual(['engine', 'shapes'])
 })
 
 test('without the page getting the engine the worker does', async ({ stand }) => {
@@ -141,4 +143,39 @@ test('without the page getting the engine the worker does', async ({ stand }) =>
   await stand.add({ src: cut })
   expect((await stand.waitFor('ready')).warnings).toEqual([])
   expect(wasm(stand, 'shy').filter((name) => name === 'engine').length).toBe(2)
+})
+
+test('a page with nothing but compiled animations loads the lean core and no parser', async ({ stand }) => {
+  await stand.open({ real: true })
+  await stand.add({ src: '/fake/plain.blo#64', autoplay: true, loop: true })
+  const { width, warnings } = await stand.waitFor('ready')
+  expect([width > 0, warnings]).toEqual([true, []])
+  await expect.poll(async () => (await stand.stats()).renders).toBeGreaterThan(3)
+  expect(wasm(stand)).toEqual(['binary', 'lean'])
+  // It says itself what it needs when its URL does not.
+  await stand.add({ src: '/fake/cut.blo' }, { top: 100 })
+  await stand.waitFor('ready', 1)
+  expect(wasm(stand)).toEqual(['binary', 'lean', 'shapes'])
+})
+
+test('compiled and other animations share one engine, whichever comes first', async ({ stand }) => {
+  await stand.open({ real: true })
+  await stand.add({ src: '/fake/plain.blo#64' })
+  await stand.waitFor('ready', 0)
+  await stand.add({ src: plain }, { top: 100 })
+  await stand.waitFor('ready', 1)
+  expect(wasm(stand)).toEqual(['binary', 'lean', 'parse'])
+  await stand.open({ real: true })
+  stand.requests.length = 0
+  await stand.add({ src: plain })
+  await stand.waitFor('ready', 0)
+  await stand.add({ src: '/fake/plain.blo#64' }, { top: 100 })
+  await stand.waitFor('ready', 1)
+  expect(wasm(stand)).toEqual(['binary', 'engine'])
+})
+
+test('a compiled animation of another version is an error', async ({ stand }) => {
+  await stand.open({ real: true })
+  await stand.add({ src: '/fake/plain-old.blo#64' })
+  expect(await stand.waitFor('error')).toContain('another version')
 })

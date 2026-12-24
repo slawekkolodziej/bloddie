@@ -10,6 +10,7 @@ const types: Record<string, string> = {
   '.js': 'text/javascript',
   '.json': 'application/json',
   '.lottie': 'application/zip',
+  '.blo': 'application/octet-stream',
   '.wasm': 'application/wasm',
   '.png': 'image/png',
 }
@@ -53,9 +54,8 @@ export function serve(port: number) {
     }
     const type = url.searchParams.get('type') ?? types[extname(file)] ?? 'application/octet-stream'
     response.setHeader('content-type', type)
-    const isModule = !file.endsWith('engine.wasm')
-    // Without the parser there would be nothing at all.
-    if (folder === 'broken' && isModule && !file.endsWith('parse.wasm')) {
+    const isModule = !/(engine|lean)\.wasm$/.test(file)
+    if (folder === 'broken' && isModule) {
       response.statusCode = 503
       return response.end()
     }

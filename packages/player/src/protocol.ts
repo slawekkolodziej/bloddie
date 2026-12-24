@@ -41,7 +41,8 @@ export const enum Listen {
 export type Source = string | ArrayBuffer | ArrayBufferView
 
 export type ToWorker =
-  | [Op.Init, wasmUrl: string | undefined]
+  /** `lean`: the page gets the core without the parser. */
+  | [Op.Init, wasmUrl: string | undefined, lean: boolean]
   | [Op.Page, hidden: boolean, reducedMotion: boolean]
   /** `key` names the canvas: it can only be transferred once but may be used by several players in turn. */
   | [Op.Add, id: number, key: number, canvas: OffscreenCanvas | undefined, source: Source, options: PlayerOptions]

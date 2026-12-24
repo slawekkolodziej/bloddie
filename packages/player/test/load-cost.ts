@@ -3,6 +3,7 @@
  *
  *     node test/load-cost.ts [name=path-in-corpus ...]
  *
+ * A path that starts with / is one in this package. Files take turns, so that all see the same machine.
  * Chromium cannot slow a worker down or give it a slow network, so both happen outside of it. The server
  * answers after one round trip and shares its bandwidth between all responses. Connections cost nothing
  * extra, as with HTTP/2 on the page's own origin. For the CPU the whole browser runs on a few cores next to
@@ -156,16 +157,16 @@ async function idle(ms: number) {
 
 const median = (all: number[]) => all.sort((a, b) => a - b)[all.length >> 1]!
 try {
-  for (const [name, path] of Object.entries(files)) {
-    const runs: Record<string, number>[] = []
-    let sent: Sent[] = []
-    for (let i = 0; i < RUNS; i++) {
+  const all = Object.entries(files).map(([name, path]) => ({ name, path, runs: [] as Record<string, number>[], sent: [] as Sent[] }))
+  for (let i = 0; i < RUNS; i++) {
+    for (const file of all) {
+      const { path, runs } = file
       const context = await browser.newContext()
       const tab = await context.newPage()
       const session = await context.newCDPSession(tab)
       await session.send('Performance.enable')
       log = []
-      await tab.goto(`${origin}/?src=/corpus/${path}`)
+      await tab.goto(`${origin}/?src=${encodeURIComponent(path[0] === '/' ? path : `/corpus/${path}`)}`)
       const times = await tab.waitForFunction(() => {
         const { times } = window as any
         return (times?.shown || times?.error) && times
@@ -173,13 +174,15 @@ try {
       const { start, ready, shown, error } = await times.jsonValue()
       if (error) throw new Error(error)
       const busy = await taskTime(session)
-      sent = log.filter((s) => s.name !== 'index.js').map((s) => ({ ...s, from: s.from - start, to: s.to - start }))
+      file.sent = log.filter((s) => s.name !== 'index.js').map((s) => ({ ...s, from: s.from - start, to: s.to - start }))
       runs.push({ ready: ready - start, shown: shown - start, busy: busy - (await idle(shown - start)) })
       await context.close()
     }
+  }
+  for (const { name, runs, sent } of all) {
     const of = (key: string) => median(runs.map((run) => run[key]!)).toFixed(0).padStart(5)
     const kb = sent.reduce((sum, s) => sum + s.bytes, 0) / 1024
-    console.log(`${name.padEnd(9)} first frame ${of('shown')} ms, ready ${of('ready')}, main thread ${of('busy')}, ${sent.length} requests, ${kb.toFixed(1)} KB`)
+    console.log(`${name.padEnd(12)} first frame ${of('shown')} ms, ready ${of('ready')}, main thread ${of('busy')}, ${sent.length} requests, ${kb.toFixed(1)} KB`)
     if (process.env.V) for (const s of sent.sort((a, b) => a.from - b.from)) console.log(`    ${s.name.padEnd(18)} ${s.from.toFixed(0).padStart(5)} to ${s.to.toFixed(0).padStart(5)} ms ${(s.bytes / 1024).toFixed(1).padStart(6)} KB`)
   }
 } finally {

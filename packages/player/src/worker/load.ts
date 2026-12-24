@@ -1,7 +1,7 @@
 /** Downloads: the engine, the animations and the code only some of them need. */
 import { compile, get } from '../download.ts'
 import type { Core, Exports } from './engine.ts'
-import { hints, moduleUrls } from './modules.ts'
+import { hints, moduleUrls, PARSE } from './modules.ts'
 
 const coreUrl = new URL('./engine.wasm', import.meta.url)
 
@@ -44,10 +44,13 @@ const urlOf = (part: Part, wasmUrl: string | undefined) => (wasmUrl ? new URL(`.
  * Starts the downloads that a file, or its URL, seems to need. The engine knows better, but only once it is
  * there itself. On a first visit this saves a round trip; later the modules are there already.
  */
-export function foresee(content: string, wasmUrl: string | undefined) {
+export function foresee(content: string, wasmUrl: string | undefined, lean: boolean) {
   // The URL of a compiled animation can end with the modules it takes.
   const known = Number(/\.blo#(\d+)$/.exec(content)?.[1])
-  parts.forEach((part, i) => (known ? known & (1 << i) : hints[part]?.test(content)) && load(urlOf(part, wasmUrl)).catch(() => {}))
+  parts.forEach((part, i) => {
+    // Only the lean core lacks the parser.
+    if ((part !== 'parse' || lean) && (known ? known & (1 << i) : hints[part]?.test(content))) load(urlOf(part, wasmUrl)).catch(() => {})
+  })
   // Most text needs both.
   if (hints.text!.test(content)) loadFonts().catch(() => {})
 }
@@ -61,6 +64,7 @@ export async function instantiate(wasmUrl: string | undefined): Promise<Core> {
   // else in every build, so a module from another one, out of some cache, must not fit.
   const build = new TextDecoder().decode(WebAssembly.Module.customSections(core, 'build')[0])
   return {
+    has: WebAssembly.Module.customSections(core, 'parse').length ? PARSE : 0,
     exports: exports as unknown as Exports,
     async extend(part) {
       const late = new Promise<never>((_, reject) => setTimeout(reject, MODULE_TIMEOUT_MS, new Error('timed out')))
@@ -69,13 +73,12 @@ export async function instantiate(wasmUrl: string | undefined): Promise<Core> {
   }
 }
 
-/** The start of a compiled animation that is packed, which the browser undoes: hosts do not compress files they do not know. */
+/** The byte before a compiled animation that is deflated: hosts do not compress files they do not know. */
 const PACKED = 0xb2
-const PACKED_HEAD = 4
 
 export async function unpack(data: Uint8Array): Promise<Uint8Array> {
   if (data[0] !== PACKED) return data
-  const packed = new Blob([data.subarray(PACKED_HEAD) as Uint8Array<ArrayBuffer>]).stream()
+  const packed = new Blob([data.subarray(1) as Uint8Array<ArrayBuffer>]).stream()
   return new Uint8Array(await new Response(packed.pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer())
 }
 

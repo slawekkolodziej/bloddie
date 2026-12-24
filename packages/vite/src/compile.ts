@@ -1,6 +1,6 @@
 /** Lottie to a compiled animation, with the compiler in compiler.wasm. Knows nothing about bundlers. */
 import { readFileSync } from 'node:fs'
-import { constants, deflateRawSync } from 'node:zlib'
+import { deflateRawSync } from 'node:zlib'
 
 interface Exports {
   memory: WebAssembly.Memory
@@ -47,7 +47,7 @@ export class UnfitError extends Error {}
 
 const problems: Record<string, string> = { '-2': 'it is not a Lottie file', '-4': 'it is too large or too deeply nested' }
 
-/** See PACKED in the player's worker/load.ts. */
+/** The byte before a packed file. The player's worker/load.ts undoes it. */
 const PACKED = 0xb2
 
 let compiler: WebAssembly.Module | undefined
@@ -86,8 +86,8 @@ export async function compile(source: Uint8Array, { load, pack = true }: Compile
   if (length < 0) throw new UnfitError(new TextDecoder().decode(output(x.bc_out(h, 0, 0))))
   let data = output(length)
   if (pack) {
-    const packed = deflateRawSync(data, { level: 9, memLevel: 9, strategy: constants.Z_DEFAULT_STRATEGY })
-    data = Uint8Array.from([PACKED, ...data.subarray(1, 4), ...packed])
+    const packed = deflateRawSync(data, { level: 9, memLevel: 9 })
+    data = Buffer.concat([Buffer.of(PACKED), packed])
   }
   return { data, modules: modules!, width: width!, height: height!, frameRate: frameRate!, firstFrame: firstFrame!, lastFrame: lastFrame!, warnings }
 }

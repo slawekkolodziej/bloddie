@@ -29,6 +29,8 @@ const NEEDS = -64
 /** An instance of the core, and the way to add a module to it. */
 export interface Core {
   exports: Exports
+  /** Modules that are in it already. */
+  has: number
   extend(part: Part): Promise<void>
 }
 
@@ -82,10 +84,11 @@ export class Engine {
   #floats = new Float32Array()
   #ints = new Int32Array()
 
-  constructor({ exports, extend }: Core) {
+  constructor({ exports, has, extend }: Core) {
     this.#x = exports
     this.#extend = extend
     this.#h = exports.bl_engine_new()
+    exports.bl_have(this.#h, (this.modules = has))
     this.#scratch = this.alloc(SCRATCH)
   }
 

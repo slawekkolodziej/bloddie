@@ -16,6 +16,7 @@ const MAX_TRAPS = 5
 export class Stage {
   #create: (wasmUrl: string | undefined) => Promise<Core>
   #wasmUrl: string | undefined
+  #lean = false
   #engine: Promise<Engine> | undefined
   #animations = new Map<number, Animation>()
   #surfaces = new Map<number, Surface>()
@@ -45,6 +46,7 @@ export class Stage {
     switch (message[0]) {
       case Op.Init:
         this.#wasmUrl = message[1]
+        this.#lean = message[2]
         // Downloads next to the first animation instead of after it.
         this.#load().catch(() => {})
         return
@@ -99,7 +101,7 @@ export class Stage {
     const animation = new Animation(id, key, surface, source, options, () => this.#wake())
     this.#animations.set(id, animation)
     const bytes = animation.bytes()
-    const look = (content: string) => foresee(content, this.#wasmUrl)
+    const look = (content: string) => foresee(content, this.#wasmUrl, this.#lean)
     look(animation.url ?? '')
     bytes.then((data) => look(new TextDecoder('latin1').decode(data))).catch(() => {})
     this.#open(animation, bytes, this.#load())
