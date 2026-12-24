@@ -9,18 +9,9 @@ priv const SHEET_GRAY: u32 = 160
 
 pub fn open(path: str) -> engine.Anim needs { std.sys.Fs } fails { Failure } {
     let data = read_file(path)?
-    match move engine.Anim.load(data) {
-        .Ok(anim) => anim,
-        .Err(code) => fail Failure { message: "$path: ${load_error(code)}" },
-    }
-}
-
-priv fn load_error(code: i32) -> str {
-    match code {
-        engine.NOT_LOTTIE => "not a Lottie file",
-        engine.UNSUPPORTED => "unsupported Lottie file",
-        engine.TOO_BIG => "too big",
-        _ => "error $code",
+    try { engine.Anim.load(data)? } catch {
+        parse.Error.NotLottie => fail Failure { message: "$path: not a Lottie file" },
+        parse.Error.Limits => fail Failure { message: "$path: too big" },
     }
 }
 

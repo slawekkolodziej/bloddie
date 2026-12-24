@@ -42,7 +42,7 @@ priv fn time(path: str, size: Option<(u32, u32)>, json: bool) needs { std.sys.Fs
     let parse = std.f64.INFINITY
     for _ in 0..PARSE_RUNS {
         let start = std.perf.now_ns()
-        let again = engine.Anim.load(data)
+        let again = try engine.Anim.load(data)
         parse = parse.min(ms_since(start))
         if again is .Err(_) { fail Failure { message: "$path: loads only once" } }
     }

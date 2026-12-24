@@ -8,9 +8,14 @@ priv const NEEDS_RENDER: u32 = 1
 pub fn engine_new() -> u64 { engine_open() }
 
 pub fn load(h: u64, data: [u8]) -> i32 {
-    match move Anim.load(data) {
-        .Ok(anim) => anim_add(h, move anim),
-        .Err(code) => code,
+    let anim = try { Anim.load(data)? } catch { e => return error_code(e) }
+    anim_add(h, move anim)
+}
+
+pub fn error_code(e: parse.Error) -> i32 {
+    match e {
+        .NotLottie => NOT_LOTTIE,
+        .Limits => TOO_BIG,
     }
 }
 
@@ -21,7 +26,7 @@ pub fn info(h: u64, id: u32, mut out: [f32]) -> i32 {
         let c = a.comp
         let info = [
             c.width, c.height, c.fps, c.in_point, c.out_point
-            c.images.len().to_f32(), c.markers.len().to_f32(), c.fonts.len().to_f32(), 0.0
+            c.images.len().to_f32(), c.markers.len().to_f32(), c.fonts.len().to_f32(), a.warnings.len().to_f32()
         ]
         for i in 0..std.num.min(info.len(), out.len()) { out[i] = info[i] }
         0
@@ -76,6 +81,18 @@ pub fn render(h: u64, id: u32, fresh: u32, mut px: [u8], mut rect: [i32]) -> i32
             if !a.render(mut s, fresh != 0, mut px, mut area) { return 0 }
             for i in 0..std.num.min(rect.len(), 4) { rect[i] = area[i] }
             1
+        }
+    }
+}
+
+/// A slot nothing refers to is a mistake worth hearing about, hence `BAD_ARGUMENT`.
+pub fn slot(h: u64, id: u32, name: [u8], json: [u8]) -> i32 {
+    let id_text = try { std.text.from_utf8_slice(name)? } catch { _ => return BAD_ARGUMENT }
+    with_anim(h, id) { mut a =>
+        a.dirty = true
+        match (try a.slots.set(mut a.comp, id_text, json)) {
+            .Ok(used) => if used { 0 } else { BAD_ARGUMENT },
+            .Err(e) => error_code(e),
         }
     }
 }

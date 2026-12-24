@@ -14,6 +14,10 @@ pub fn Shared.new() -> Shared { Shared { evaluator: eval.Evaluator.new(), list: 
 
 pub struct Anim {
     pub comp: model.Comp
+    pub slots: parse.Slots
+    pub warnings: Vec<str>
+    /// Files from a .lottie archive the host has not decoded yet.
+    pub assets: Vec<parse.Asset>
     pub player: playback.Player
     pub width: u32
     pub height: u32
@@ -24,15 +28,13 @@ pub struct Anim {
     pub drawn: f32
 }
 
-pub fn Anim.load(data: [u8]) -> Result<Anim, i32> {
-    let comp = model.Comp.new()
-    if data.len() == 0 { return .Err(NOT_LOTTIE) }
-    comp.width = 100.0
-    comp.height = 100.0
-    comp.out_point = 60.0
-    comp.fps = 62.5
+pub fn Anim.load(data: [u8]) -> Anim fails { parse.Error } {
+    let parse.Loaded { comp, warnings, assets, slots, .. } = move parse.load(data)?
     let player = playback.Player.new(comp.in_point, comp.out_point, comp.fps)
-    .Ok(Anim { comp, player, width: 0, height: 0, mat: geom.IDENTITY, dirty: true, drawn: 0.0 })
+    Anim {
+        comp: move comp, slots: move slots, warnings: move warnings, assets: move assets, player
+        width: 0, height: 0, mat: geom.IDENTITY, dirty: true, drawn: 0.0
+    }
 }
 
 pub fn Anim.set_view(mut a: Anim, w: u32, h: u32, fit: Fit, ax: f32, ay: f32) -> bool {

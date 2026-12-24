@@ -13,6 +13,14 @@ pub fn bl_unload(h: u64, id: u32) -> i32 { unload(h, id) }
 @export("bl_info")
 pub fn bl_info(h: u64, id: u32, mut out: [f32]) -> i32 { info(h, id, mut out) }
 
+@export("bl_string")
+pub fn bl_string(h: u64, id: u32, kind: u32, index: u32, mut out: [u8], mut nums: [f32]) -> i32 {
+    string(h, id, kind, index, mut out, mut nums)
+}
+
+@export("bl_slot")
+pub fn bl_slot(h: u64, id: u32, name: [u8], json: [u8]) -> i32 { slot(h, id, name, json) }
+
 @export("bl_view")
 pub fn bl_view(h: u64, id: u32, w: u32, height: u32, fit: u32, ax: f32, ay: f32) -> i32 {
     view_size(h, id, w, height, fit, ax, ay)

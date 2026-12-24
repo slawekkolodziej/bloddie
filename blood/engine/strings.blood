@@ -1,0 +1,99 @@
+/// Strings of an animation for the host: what to fetch, and names.
+namespace engine
+
+priv const IMAGE_SOURCE: u32 = 0
+priv const MARKER_NAME: u32 = 1
+priv const FONT_FAMILY: u32 = 2
+priv const WARNING: u32 = 3
+priv const FONT_STYLE: u32 = 4
+priv const FONT_SOURCE: u32 = 5
+
+/// The host sizes its buffer by asking twice, so a string too long for `out` is not copied at all.
+pub fn string(h: u64, id: u32, kind: u32, index: u32, mut out: [u8], mut nums: [f32]) -> i32 {
+    with_anim(h, id) { mut a =>
+        let c = a.comp
+        let n = match kind {
+            IMAGE_SOURCE => c.images.len(),
+            MARKER_NAME => c.markers.len(),
+            WARNING => a.warnings.len(),
+            FONT_FAMILY | FONT_STYLE | FONT_SOURCE => c.fonts.len(),
+            _ => 0,
+        }
+        if index >= n { return BAD_ARGUMENT }
+        match kind {
+            IMAGE_SOURCE => {
+                let image = c.images[index]
+                put_pair(mut nums, image.width, image.height)
+                source(a, .Image, index, c.names[image.src], mut out)
+            },
+            MARKER_NAME => {
+                let marker = c.markers[index]
+                put_pair(mut nums, marker.start, marker.duration)
+                put(mut out, c.names[marker.name])
+            },
+            WARNING => put(mut out, a.warnings[index]),
+            _ => {
+                let font = c.fonts[index]
+                put_pair(mut nums, font.weight.to_f32(), font.ascent)
+                if kind == FONT_SOURCE {
+                    source(a, .Font, index, c.names[font.src], mut out)
+                } else {
+                    put(mut out, c.names[if kind == FONT_STYLE { font.style } else { font.family }])
+                }
+            },
+        }
+    }
+}
+
+priv fn put_pair(mut nums: [f32], a: f32, b: f32) {
+    if nums.len() < 2 { return }
+    nums[0] = a
+    nums[1] = b
+}
+
+priv fn put(mut out: [u8], s: [u8]) -> i32 {
+    if s.len() <= out.len() { let _ = std.slice.copy_bytes(mut out[0..s.len()], s) }
+    s.len().to_i32()
+}
+
+/// A file that came inside the archive becomes a `data:` URI; anything else is for the host to find.
+priv fn source(a: Anim, kind: parse.AssetKind, index: u32, name: str, mut out: [u8]) -> i32 {
+    for file in a.assets { if file.kind == kind && file.index == index { return put_data_uri(mut out, file.data) } }
+    put(mut out, name)
+}
+
+priv fn mime(b: [u8]) -> str {
+    if b.len() < 12 { return "application/octet-stream" }
+    match b[0] {
+        0x89 => "image/png",
+        0xFF => "image/jpeg",
+        'G' => "image/gif",
+        'R' => "image/webp",
+        '<' => "image/svg+xml",
+        _ => "application/octet-stream",
+    }
+}
+
+priv const DIGITS: [u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+priv fn put_data_uri(mut out: [u8], b: [u8]) -> i32 {
+    let head = "data:${mime(b)};base64,"
+    let size = head.len() + (b.len() + 2) / 3 * 4
+    if size > out.len() { return size.to_i32() }
+    put(mut out, head)
+    let at = head.len()
+    let i: u64 = 0
+    while i < b.len() {
+        let left = b.len() - i
+        let word = b[i].to_u32() << 16
+        if left > 1 { word |= b[i + 1].to_u32() << 8 }
+        if left > 2 { word |= b[i + 2].to_u32() }
+        out[at] = DIGITS[word >> 18]
+        out[at + 1] = DIGITS[word >> 12 & 63]
+        out[at + 2] = if left > 1 { DIGITS[word >> 6 & 63] } else { '=' }
+        out[at + 3] = if left > 2 { DIGITS[word & 63] } else { '=' }
+        at += 4
+        i += 3
+    }
+    size.to_i32()
+}
