@@ -1,5 +1,13 @@
 export async function get(url: string): Promise<Response> {
-  const response = await fetch(url)
+  let response: Response | undefined
+  if (COMPILED) {
+    const key = url.replace(/#.*/, '')
+    const early = globalThis.bloddieEarly?.[key]
+    // Its content can be read once.
+    if (early) delete bloddieEarly![key]
+    response = await early?.catch(() => undefined)
+  }
+  response ??= await fetch(url)
   if (!response.ok) throw new Error(`${url} answered ${response.status}`)
   return response
 }

@@ -60,7 +60,7 @@ for (const [, name, limit] of modules.matchAll(/^(\w+) +([\d.]+) /gm)) budgets[n
 budgets['engine.wasm'] = budgets['lean.wasm']! + budgets['parse.wasm']!
 budgets['runtime/index.js'] = 3.1
 budgets['runtime/element.js'] = 1.9
-budgets['runtime/worker.js'] = 6.4
+budgets['runtime/worker.js'] = 6.6
 budgets['worker.js'] = 6.15
 let over = false
 for (const [name, limit] of Object.entries(budgets)) {

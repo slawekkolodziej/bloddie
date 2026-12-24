@@ -27,7 +27,8 @@ export default async function setup() {
   const hero = JSON.parse(readFileSync(new URL('../example/hero.json', import.meta.url), 'utf8'))
   write('hero.json', JSON.stringify(hero))
   write('frozen.json', JSON.stringify(freeze(hero)))
-  write('slots.json', JSON.stringify({ ...freeze(hero), slots: { color: { p: { a: 0, k: [1, 0, 0, 1] } } } }))
+  const red = { slots: { color: { p: { a: 0, k: [1, 0, 0, 1] } } } }
+  write('slots.json', JSON.stringify({ ...freeze(hero), ...red }).replace('"ty":"fl"', '"ty":"fl","c":{"sid":"color"}').replace(/("c":{"sid":"color"}.*?),"c":{"a":0,"k":\[[^\]]*\]}/, '$1'))
   write('late.json', JSON.stringify({ ...hero, layers: hero.layers.map((layer: object) => ({ ...layer, ip: 60 })) }))
   const pages: Record<string, string> = {
     fits: page(grid(FITS)),
@@ -39,6 +40,8 @@ export default async function setup() {
     below: page('<div style="height:3000px"></div><bloddie-player src="./hero.json" autoplay loop></bloddie-player>'),
     both: page('<bloddie-player src="./hero.json" autoplay loop style="width:40%"></bloddie-player><bloddie-player src="./slots.json" autoplay loop style="width:40%"></bloddie-player>'),
     late: page('<bloddie-player src="./late.json" loop></bloddie-player><bloddie-player src="./late.json"></bloddie-player>'),
+    priority: page('<bloddie-player src="./hero.json" autoplay loop priority></bloddie-player>'),
+    mixed: page('<bloddie-player src="./hero.json" autoplay loop priority></bloddie-player><bloddie-player src="./slots.json" autoplay loop></bloddie-player>'),
     script: page('<div id="here"></div>', '<script type="module" src="./script.js"></script>'),
   }
   write('script.js', `import 'bloddie/element'

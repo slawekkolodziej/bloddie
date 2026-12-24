@@ -157,6 +157,7 @@ test('compiled files and others share one worker and one engine', async ({ page 
   let workers = 0
   page.on('worker', () => workers++)
   await page.goto('both.html')
+  expect(await page.locator('bloddie-player').evaluateAll((all) => all.map((each) => /\.\w+/.exec(each.getAttribute('src')!.replace(/.*\//, ''))![0]))).toEqual(['.blo', '.json'])
   await swapped(page)
   await expect.poll(() => page.evaluate(() => [...document.querySelectorAll<any>('bloddie-player')].every((player) => player.player?.info))).toBe(true)
   expect(workers).toBe(1)
@@ -173,4 +174,40 @@ test('scripts get the same from an import', async ({ page }) => {
   await page.goto('script.html')
   await swapped(page)
   expect(await page.locator('img').evaluate((still) => getComputedStyle(still).objectFit)).toBe('cover')
+})
+
+test('priority starts all downloads in the head, each of them once', async ({ browser, baseURL }, info) => {
+  // The server counts for each browser by its name.
+  const context = await browser.newContext({ baseURL: baseURL!, userAgent: `count ${info.project.name} ${info.retry}.${info.repeatEachIndex}` })
+  const page = await context.newPage()
+  const early = async () => [...(await page.content()).matchAll(/([a-z]+)-[\w-]+(\.\w+)"/g)].map((name) => name[1]! + name[2]!).filter((name) => /wasm|blo/.test(name))
+  const said: string[] = []
+  page.on('console', (message) => said.push(message.text()))
+  await page.goto('priority.html?count')
+  await swapped(page)
+  expect((await early()).sort()).toEqual(['binary.wasm', 'hero.blo', 'lean.wasm'])
+  await page.waitForTimeout(500)
+  const all: string[] = await (await page.request.get('/count')).json()
+  expect(all.filter((path) => /wasm|blo/.test(path)).length, all.join(' ')).toBe(3)
+  expect(said).toEqual([])
+  // Which core it will be depends on what else is near the viewport.
+  await page.goto('mixed.html')
+  expect((await early()).sort()).toEqual(['binary.wasm', 'hero.blo'])
+  await expect.poll(() => page.evaluate(() => [...document.querySelectorAll<any>('bloddie-player')].every((player) => player.player?.info))).toBe(true)
+  await context.close()
+})
+
+test('priority does no harm where a policy forbids its script, or the downloads fail', async ({ page }) => {
+  await page.goto('priority.html?strict')
+  await expect.poll(() => page.evaluate(() => !!document.querySelector<any>('bloddie-player').player?.info)).toBe(true)
+  // The first try of each fails, which is that of the page.
+  const seen = new Set<string>()
+  await page.route(/\.(wasm|blo)$/, async (route) => {
+    const url = route.request().url()
+    if (seen.has(url)) return route.continue()
+    seen.add(url)
+    await route.abort()
+  })
+  await page.goto('priority.html')
+  await swapped(page)
 })

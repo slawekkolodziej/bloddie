@@ -8,7 +8,7 @@ import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Plugin, ResolvedConfig, Rolldown } from 'vite'
 import type { Moment } from './compile.ts'
-import { IMAGES, moduleUrls } from '../../player/src/worker/modules.ts'
+import { moduleUrls } from '../../player/src/worker/modules.ts'
 import { css, picture, type CompiledAnimation } from './markup.ts'
 import { dataUri, prepare, type Limits, type Prepared } from './prepare.ts'
 
@@ -144,17 +144,15 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
         if (!/<bloddie-player\b/.test(html)) return
         const build = config.command === 'build'
         const url = (name: string) => (config.base === './' || !config.base ? relative(dirname(relative(config.root, filename)), name) || name : config.base + name)
-        /** A file of the player, by what it is called and what is in it: the name alone could be anybody's. */
+        /** A file of the player, which Vite has given another name. */
         const part = (name: string) => {
           const source = readFileSync(runtime + name)
-          const [stem, extension] = name.split('.')
-          const same = Object.values(bundle ?? {}).find(
-            ({ fileName, ...file }) => fileName.includes(stem!) && fileName.endsWith(extension!) && (extension === 'js' || (file.type === 'asset' && source.equals(Buffer.from(file.source)))),
-          )
+          const same = Object.values(bundle ?? {}).find((file) => file.type === 'asset' && source.equals(Buffer.from(file.source)))
           return same && url(same.fileName)
         }
         const hints = new Set<string | undefined>()
         let compiled = true
+        let urgent = false
         let left = PAGE
         let result = ''
         let at = 0
@@ -172,11 +170,10 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
           }
           compiled &&= it.extension === '.blo'
           if (build && 'priority' in attributes) {
+            urgent ||= !it.still
             hints.add(animation.src.replace(/#.*/, ''))
-            hints.add(part('worker.js'))
             const needs = Number(it.hash.slice(1))
             names.forEach((name, i) => needs & (1 << i) && hints.add(part(name + '.wasm')))
-            if (needs & IMAGES) hints.add(part('images.js'))
           }
           let tag = match[0].replace(/(\ssrc\s*=\s*)("[^"]*"|'[^']*'|[^\s"'>]+)/, (_, before) => `${before}"${animation.src}"`)
           if (!('width' in attributes || 'height' in attributes) && it.width) tag = tag.replace(/\s*>$/, ` width="${it.width}" height="${it.height}">`)
@@ -185,9 +182,12 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
         }
         // With other animations on the page, only the browser finds out which of the two cores it takes.
         if (hints.size && compiled && !html.slice(at).includes('<bloddie-player')) hints.add(part('lean.wasm'))
-        // `fetch` for everything, since the worker does not see what is preloaded. It finds them in the HTTP cache.
-        const links = [...hints].map((href) => href && `<link rel="preload" as="fetch" crossorigin data-bloddie href="${href}">`).join('')
-        const style = `<style>${css}</style>${links}`
+        const urls = JSON.stringify([...hints].filter(Boolean)).replace(/</g, '\\u003c')
+        // With a picture there already, what the rest of the page still needs comes first.
+        const rank = urgent ? '' : ',{priority:"low"}'
+        // Before any stylesheet, which scripts wait for. See `bloddieEarly` in the player's flags.d.ts.
+        const early = hints.size ? `<script>bloddieEarly={};for(let u of${urls})bloddieEarly[u=new URL(u,document.baseURI).href]=fetch(u${rank})</script>` : ''
+        const style = `${early}<style>${css}</style>`
         result += html.slice(at)
         // Early, so that every style of the page wins, but the charset has to be within the first kilobyte.
         const place = [/<meta\s+charset[^>]*>/i, /<head[^>]*>/i, /<html[^>]*>/i, /^/].find((place) => place.test(result))!

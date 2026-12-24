@@ -13,6 +13,9 @@ const PACE_FRAMES = 30
 /** Every trap leaks a little of the engine's stack and memory, so it is replaced after this many. */
 const MAX_TRAPS = 5
 
+/** Waits for what the page downloads for the worker, by URL. */
+const coming = new Map<string, (response: Response | Promise<never>) => void>()
+
 export class Stage {
   #create: (wasmUrl: string | undefined) => Promise<Core>
   #wasmUrl: string | undefined
@@ -46,12 +49,20 @@ export class Stage {
     switch (message[0]) {
       case Op.Init:
         this.#wasmUrl = message[1]
-        if (COMPILED) this.#lean = message[2]
+        if (COMPILED) {
+          this.#lean = !!message[2]
+          const early: NonNullable<typeof bloddieEarly> = (globalThis.bloddieEarly = {})
+          for (const url of message[3]!) early[url] = new Promise((done) => coming.set(url, done))
+        }
         // Downloads next to the first animation instead of after it.
         this.#load().catch(() => {})
         return
       case Op.Core:
         return give(message[1])
+      case Op.Early:
+        // Without content the promise fails, and the worker asks for itself.
+        if (COMPILED) coming.get(message[1])!(message[2] ? new Response(message[2]) : Promise.reject())
+        return
       case Op.Page:
         return this.#page(message[1], message[2])
       case Op.Add:

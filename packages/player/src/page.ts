@@ -65,6 +65,12 @@ function sendCore(lean: boolean) {
     .then((core) => worker!.postMessage([[Op.Core, core]] satisfies ToWorker[]))
 }
 
+async function handOver(url: string, response: Promise<Response>) {
+  delete bloddieEarly![url]
+  const data = await response.then((it) => (it.ok ? it.arrayBuffer() : undefined)).catch(() => undefined)
+  worker!.postMessage([[Op.Early, url, data]] satisfies ToWorker[], data ? [data] : [])
+}
+
 function fail(reason: string) {
   failure = new Error(`${reason} Check the Content-Security-Policy, or set its URL with configure().`)
   for (const client of [...clients.values()]) client.receive('error', failure)
@@ -87,8 +93,15 @@ export function start() {
   }
   // Compiled animations take no parser. One that comes later and does gets it as a module.
   const lean = COMPILED && queue.every((message) => message[0] !== Op.Add || /\.blo([?#]|$)/.test(`${message[4]}`))
-  queue.unshift([Op.Init, absolute(config.wasmUrl), lean])
   sendCore(lean)
+  const init: ToWorker & { 0: Op.Init } = [Op.Init, absolute(config.wasmUrl)]
+  if (COMPILED) {
+    // The core is not among them any more.
+    const early = globalThis.bloddieEarly ?? {}
+    init.push(lean, Object.keys(early))
+    for (const url in early) handOver(url, early[url]!)
+  }
+  queue.unshift(init)
   flush()
 }
 

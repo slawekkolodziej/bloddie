@@ -55,9 +55,16 @@ const probe = `
   }
 }`
 
+/** What a page has asked for since it was opened with `?count` at its end, for each browser. */
+const counts = new Map<string, string[]>()
+
 export function serve(port: number) {
   return createServer((request, response) => {
     const url = new URL(request.url!, 'http://localhost')
+    const agent = request.headers['user-agent']!
+    if (url.pathname === '/count') return response.end(JSON.stringify(counts.get(agent)))
+    if (url.searchParams.has('count')) counts.set(agent, [])
+    if (request.headers.referer?.endsWith('?count') || /worker-/.test(`${request.headers.referer}`)) counts.get(agent)?.push(url.pathname)
     const strict = url.searchParams.has('strict')
     // What a careful site sends. blob: and unsafe-eval are deliberately missing.
     if (strict || request.headers.referer?.includes('strict')) {
@@ -80,6 +87,8 @@ export function serve(port: number) {
     }
     const type = url.searchParams.get('type') ?? types[extname(file)] ?? 'application/octet-stream'
     response.setHeader('content-type', type)
+    // As a host should do it for names with a hash in them.
+    if (folder === 'site' && rest[0] === 'assets') response.setHeader('cache-control', 'max-age=31536000')
     const isModule = !/(engine|lean)\.wasm$/.test(file)
     if (folder === 'broken' && isModule) {
       response.statusCode = 503

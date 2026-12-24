@@ -8,12 +8,15 @@
  * without and with their picture and with `priority`, and both builds of lottie-web. Variants take turns. As in the player's load-cost.ts,
  * the server is slow by itself and the browser shares its cores with busy loops, since Chromium slows neither
  * workers nor their network down. HEAVY=1 gives the page a stylesheet, a script and a main image of its own, as
- * most have, for the variants with `priority` to compete with. With LIGHTHOUSE, that measures the same pages with its mobile preset, which
+ * most have, for the variants with `priority` to compete with. By default all responses share the line, as with
+ * hosts that ignore what browsers say about priority; H2=1 serves over HTTP/2 and sends what is urgent first. With LIGHTHOUSE, that measures the same pages with its mobile preset, which
  * simulates the slowness; SLOW=1 makes it measure what really happened behind the slow server.
  */
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { createHash, X509Certificate } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:http'
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { createSecureServer } from 'node:http2'
 import { cpus, tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -26,6 +29,7 @@ const RUNS = Number(process.env.RUNS ?? 5)
 const SLOW = !LIGHTHOUSE || !!process.env.SLOW
 /** Seconds to watch it play. */
 const PLAY = Number(process.env.PLAY ?? 2)
+const H2 = !!process.env.H2
 const HEAVY = !!process.env.HEAVY
 const [RTT, KBIT, CPU] = SLOW ? [150, 1600, 4] : [0, 0, 1]
 const CORES = 4
@@ -86,7 +90,7 @@ lottie.loadAnimation({ container: document.querySelector('.box'), renderer: 'svg
       lottie: ['', 'main.js', lottie('build/player/lottie.js'), []],
       'lottie-light': ['', 'main.js', lottie('build/player/lottie_light.js'), []],
     } as Record<string, [string, string, string, NonNullable<InlineConfig['plugins']>]>
-  )[variant.replace(/-(low|main)$/, '')]!
+  )[variant.replace(/-(low|high)$/, '')]!
   writeFileSync(join(root, 'page.css'), 'body{margin:0 auto;max-width:42rem;padding:1rem;font:1rem/1.6 system-ui,sans-serif}.box{width:100%;max-height:60vh}bloddie-player{width:100%;height:100%}' + (HEAVY ? heavyCss() : ''))
   if (HEAVY) {
     writeFileSync(join(root, 'app.js'), heavyScript())
@@ -95,15 +99,14 @@ lottie.loadAnimation({ container: document.querySelector('.box'), renderer: 'svg
   if (script) writeFileSync(join(root, script), code)
   writeFileSync(join(root, 'index.html'), page(box, script, [w, h]))
   await build({ root, base: './', logLevel: 'error', build: { assetsInlineLimit: 0 }, plugins })
-  // Hints that ask to be sent after everything else, and those that only the core and the file get.
+  // Hints that ask to be sent before or after everything else, whatever the plugin has decided.
   const html = join(root, 'dist/index.html')
-  if (variant.endsWith('-low')) writeFileSync(html, readFileSync(html, 'utf8').replaceAll(' data-bloddie', ' fetchpriority="low" data-bloddie'))
-  if (variant.endsWith('-main')) writeFileSync(html, readFileSync(html, 'utf8').replace(/<link [^>]*data-bloddie href="[^"]*(worker|binary)[^>]*>/g, ''))
+  if (/-(low|high)$/.test(variant)) writeFileSync(html, readFileSync(html, 'utf8').replace(/\(u(,{priority:"low"})?\)<\/script>/, variant.endsWith('low') ? '(u,{priority:"low"})</script>' : '(u)</script>'))
   if (variant === 'live') copyFileSync(file, join(root, 'dist/file-as-it-is.json'))
 }
 
 /** One narrow line for everything that is being sent, a packet each in turn. */
-const waiting: { left: number; done: () => void }[] = []
+const waiting: { left: number; urgency: number; done: () => void }[] = []
 let timer: ReturnType<typeof setTimeout> | undefined
 let credit = 0
 let then = 0
@@ -112,7 +115,9 @@ function pump() {
   credit += ((now - then) * KBIT!) / 8
   then = now
   while (credit > 0 && waiting.length) {
-    const next = waiting.shift()!
+    // The most urgent first, and those that are equally urgent in turn.
+    const urgency = Math.min(...waiting.map((each) => each.urgency))
+    const next = waiting.splice(waiting.findIndex((each) => each.urgency === urgency), 1)[0]!
     const packet = Math.min(1400, next.left)
     next.left -= packet
     credit -= packet
@@ -121,10 +126,10 @@ function pump() {
   }
   timer = waiting.length ? setTimeout(pump, 2) : undefined
 }
-const send = (bytes: number) =>
+const send = (bytes: number, urgency: number) =>
   new Promise<void>((done) => {
     if (!KBIT) return done()
-    waiting.push({ left: bytes, done })
+    waiting.push({ left: bytes, urgency, done })
     if (timer) return
     credit = 0
     then = performance.now()
@@ -133,26 +138,38 @@ const send = (bytes: number) =>
 
 const types: Record<string, string> = { html: 'text/html', js: 'text/javascript', css: 'text/css', wasm: 'application/wasm', json: 'application/json', svg: 'image/svg+xml' }
 const packed = new Map<string, Buffer>()
-let log: number[] = []
-const server = createServer(async (request, response) => {
+let log: string[] = []
+let bytes = 0
+async function answer(request: IncomingMessage, response: ServerResponse) {
+  // 3 is what a request without the header has.
+  const urgency = H2 ? Number(/u=(\d)/.exec(`${request.headers.priority}`)?.[1] ?? 3) : 0
   const path = new URL(request.url!, 'http://x').pathname
   const file = join(temp, path.endsWith('/') ? path + 'index.html' : path)
   if (!existsSync(file)) return void response.writeHead(404).end()
   if (!packed.has(file)) packed.set(file, gzipSync(readFileSync(file), { level: 9 }))
   const body = packed.get(file)!
   if (RTT) await new Promise((done) => setTimeout(done, RTT))
-  await send(300)
+  await send(300, urgency)
   response.writeHead(200, { 'content-type': types[file.split('.').pop()!] ?? 'application/octet-stream', 'content-encoding': 'gzip', 'content-length': body.length, 'cache-control': 'max-age=31536000' })
   for (let at = 0; at < body.length; at += 7000) {
     const piece = body.subarray(at, at + 7000)
-    await send(piece.length)
+    await send(piece.length, urgency)
     response.write(piece)
   }
   response.end()
-  log.push(body.length)
-})
+  log.push(path)
+  bytes += body.length
+}
+const key = join(temp, 'key.pem')
+const cert = join(temp, 'cert.pem')
+if (H2) execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes', '-keyout', key, '-out', cert, '-days', '2', '-subj', '/CN=localhost'], { stdio: 'ignore' })
+const server = H2 ? createSecureServer({ key: readFileSync(key), cert: readFileSync(cert) }, answer as any) : createServer(answer)
+/** Chromium keeps nothing in its cache that comes with a certificate it does not know. */
+const trust = H2
+  ? ['--ignore-certificate-errors-spki-list=' + createHash('sha256').update(new X509Certificate(readFileSync(cert)).publicKey.export({ type: 'spki', format: 'der' })).digest('base64')]
+  : []
 await new Promise<void>((done) => server.listen(0, () => done()))
-const origin = `http://localhost:${(server.address() as { port: number }).port}`
+const origin = `http${H2 ? 's' : ''}://localhost:${(server.address() as { port: number }).port}`
 
 const busy: ChildProcess[] = []
 /** Runs what starts a browser so that the browser gets one part in CPU of a few cores. */
@@ -202,8 +219,11 @@ async function own(url: string, variant: string, browser: Awaited<ReturnType<typ
   await session.send('Performance.enable')
   await tab.addInitScript(watch)
   await tab.goto(url)
-  if (variant !== 'none') await tab.waitForFunction(() => (window as any).times.runs, undefined, { timeout: LONGEST }).catch(() => {
-    throw new Error(`${url} never played: ${said.join('; ')}`)
+  if (variant !== 'none') await tab.waitForFunction(() => (window as any).times.runs, undefined, { timeout: LONGEST }).catch(async () => {
+    throw new Error(`${url} never played: ${said.join('; ')}, ${await tab.evaluate(async () => {
+      const element: any = document.querySelector('bloddie-player')
+      return JSON.stringify([(window as any).times, document.visibilityState, element?.innerHTML.slice(-120), element?.player?.info, performance.now(), performance.getEntriesByType('resource').map(({ name }) => name.replace(/.*\//, ''))])
+    })}, sent ${log.join(' ')}`)
   })
   await tab.waitForTimeout(500)
   const times: Row = await tab.evaluate(() => (window as any).times)
@@ -241,16 +261,27 @@ try {
   const files = process.argv.slice(2)
   for (const file of files) for (const variant of variants) await prepare(file, variant)
   const { launch } = LIGHTHOUSE ? await import(join(LIGHTHOUSE, '../chrome-launcher/dist/index.js')).catch(() => import(process.env.CHROME_LAUNCHER!)) : { launch: undefined }
-  const chrome = () => slowly(() => launch({ chromePath: chromium.executablePath(), chromeFlags: ['--headless=new', '--no-sandbox'] })) as Promise<{ port: number; kill(): void }>
-  const browser = LIGHTHOUSE ? undefined : await slowly(() => chromium.launch())
+  const chrome = () => slowly(() => launch({ chromePath: chromium.executablePath(), chromeFlags: ['--headless=new', '--no-sandbox', ...trust] })) as Promise<{ port: number; kill(): void }>
+  const browser = LIGHTHOUSE ? undefined : await slowly(() => chromium.launch({ args: trust }))
   const rows = new Map<string, Row[]>()
   for (let i = 0; i < RUNS; i++) {
     for (const file of files) {
-      for (const variant of variants) {
+      const again = [...variants]
+      for (let variant; (variant = again.shift()); ) {
         const url = `${origin}/${basename(file)}/${variant}/dist/`
         log = []
-        const row = LIGHTHOUSE ? await lighthouse(url, chrome) : await own(url, variant, browser!)
-        rows.set(url, [...(rows.get(url) ?? []), { ...row, requests: log.length, kb: log.reduce((a, b) => a + b, 0) / 1024 }])
+        bytes = 0
+        const row = await (LIGHTHOUSE ? lighthouse(url, chrome) : own(url, variant, browser!)).catch((error: Error) => {
+          // Somebody else's container came or went on this machine, and Chromium dropped all its requests.
+          if (/NETWORK_CHANGED/.test(error.message)) return undefined
+          throw error
+        })
+        if (!row) {
+          again.push(variant)
+          continue
+        }
+        rows.set(url, [...(rows.get(url) ?? []), { ...row, requests: log.length, kb: bytes / 1024 }])
+        if (new Set(log).size < log.length) throw new Error(`${url} got a file twice: ${log.join(' ')}`)
       }
     }
   }
