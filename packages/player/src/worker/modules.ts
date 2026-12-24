@@ -7,7 +7,7 @@ export const FX = 2
 export const TEXT = 4
 /** Archives and compressed files. */
 export const ZIP = 8
-/** Rare effects: those that move pixels, and wipes. */
+/** Rare effects: wipes, strokes along masks, gradients and those that move pixels. */
 export const WARP = 16
 
 /** In the order of their bits, and written out one by one: bundlers look for exactly this expression. */
@@ -22,8 +22,8 @@ export const moduleUrls = {
 /** What a file that needs the module seems to have in it, or in its URL. */
 export const hints: { [K in keyof typeof moduleUrls]?: RegExp } = {
   shapes: /"ty":\s*"(r[dp]|pb|zz|op|tw)"|"mm":\s*[2-5]|"ddd":\s*1|"ao":\s*1/,
-  fx: /"ty":\s*2[0-589]\b|"sy":\s*\[\s*\{|"bm":\s*([36-9]|1[0-57])\b|"ADBE (Geometry2|Ramp|HUE|Bright|Inv|Black|Thr|Shift|Simple)/,
+  fx: /"ty":\s*2[013-589]\b|"sy":\s*\[\s*\{|"bm":\s*([36-9]|1[0-57])\b|"ADBE (Geometry2|HUE|Bright|Inv|Black|Thr|Shift|Simple)/,
   text: /"t":\s*\{\s*"[adpm]":\s*[\[{]/,
   zip: /^PK|\.lottie([?#]|$)/,
-  warp: /"ty":\s*2[67]\b|"ADBE (Linear|Ven|Corner|Tile|Bulge)/,
+  warp: /"ty":\s*(8|2[267])\b|"ADBE (Ramp|Stroke|Linear|Ven|Corner|Tile|Bulge)/,
 }

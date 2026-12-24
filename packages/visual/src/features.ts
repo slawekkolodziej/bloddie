@@ -22,6 +22,14 @@ const NOISE = new Set(["shape:group", "shape:fill", "shape:path", "layer:shape",
 /** Bodymovin before 4.1.9 wrote colors as 0..255. */
 export const LEGACY_COLORS = "legacy-colors"
 
+/**
+ * lottie-web marks layers it has prepared for itself, tangents made absolute among other things, and some
+ * tools save them that way.
+ */
+export const PREPARED = "prepared-by-lottie-web"
+
+export const EXPRESSION = "expression"
+
 /** What a file exercises, as `kind` or `kind:detail` tags. */
 export function features(lottie: Lottie): string[] {
   const tags = new Set<string>()
@@ -30,13 +38,14 @@ export function features(lottie: Lottie): string[] {
     if (Array.isArray(layers)) for (const layer of layers) layerFeatures(layer, tags)
   }
   if (olderThan(lottie.v, [4, 1, 9])) tags.add(LEGACY_COLORS)
-  if (hasExpression([lottie.layers, lottie.assets])) tags.add("expression")
+  if (hasExpression([lottie.layers, lottie.assets])) tags.add(EXPRESSION)
   return [...tags].filter((t) => !NOISE.has(t)).sort()
 }
 
 function layerFeatures(layer: any, tags: Set<string>): void {
   if (!layer) return
   tags.add(`layer:${LAYER[layer.ty] ?? layer.ty}`)
+  if (layer.completed) tags.add(PREPARED)
   if (layer.tt) tags.add(`matte:${MATTE[layer.tt] ?? layer.tt}`)
   if (layer.tp !== undefined) tags.add("matte-parent")
   if (layer.bm) tags.add(`blend:${BLEND[layer.bm] ?? layer.bm}`)

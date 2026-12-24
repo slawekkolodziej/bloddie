@@ -190,9 +190,20 @@ function describe(path: string, folder: string): CorpusFile {
   }
 }
 
+/**
+ * At most `side` long, and where both sides come out whole. Players disagree on what to do with a fraction
+ * of a pixel, ours stretches the picture over it and others leave a border, and thin lines show it.
+ */
 export function fit({ w, h }: Size, side: number): Size {
-  const k = side / Math.max(w, h)
-  return { w: Math.max(1, Math.round(w * k)), h: Math.max(1, Math.round(h * k)) }
+  const long = Math.max(w, h)
+  const short = Math.min(w, h)
+  let best = { long: side, error: Infinity }
+  for (let s = side; s >= side * 0.75 && best.error > 0.01; s--) {
+    const error = Math.abs((short * s) / long - Math.round((short * s) / long))
+    if (error < best.error - 0.001) best = { long: s, error }
+  }
+  const other = Math.max(1, Math.round((short * best.long) / long))
+  return w >= h ? { w: best.long, h: other } : { w: other, h: best.long }
 }
 
 /** Whole frames only: players round fractional in points differently, and that isn't under test. */

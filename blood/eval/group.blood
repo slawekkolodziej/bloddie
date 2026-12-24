@@ -129,7 +129,7 @@ priv fn spread(l: dlist.List, fx: dlist.Span, drawn: geom.Rect) -> geom.Rect {
         r = match l.fx[i] {
             .Blur { sigma_x, sigma_y, .. } => soften(r, sigma_x, sigma_y)
             .Shadow { kind, dx, dy, size, .. } => match kind {
-                .Under | .Alone => {
+                .Under | .Alone | .Below => {
                     let s = soften(r, size, size)
                     r.union(geom.Rect { x0: s.x0 + dx, y0: s.y0 + dy, x1: s.x1 + dx, y1: s.y1 + dy })
                 }

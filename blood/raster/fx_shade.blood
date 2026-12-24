@@ -1,97 +1,191 @@
 /// Shadows, glows and satin: a color laid under, over or instead of a layer by its blurred alpha.
 namespace raster
 
-/// `gain` in 24.8 fixed point, at least 1.
+/// Shades a layer, or what is around it, by the coverage of `to` in `s.plane`, looked up `d` away.
 @overflow(wrap)
-priv fn gain_of(gain: f32) -> u32 { if gain > 1.0 { (gain.min(65536.0) * 256.0).to_u32() } else { 256 } }
-
-@inline
-@overflow(wrap)
-priv fn amplified(cov: u32, k: u32) -> u32 { std.num.min((cov * k + 128) >> 8u32, 255) }
-
-/// Multiplies the coverage of `to` in `plane`.
-@overflow(wrap)
-priv fn amplify(mut plane: Vec<u8>, to: Area, gain: f32) {
-    if !(gain > 1.0) || area_is_empty(to) { return }
-    let k = gain_of(gain)
-    for i in 0..area_height(to) * padded(area_width(to), 1) { plane[i] = amplified(plane[i].to_u32(), k).to_u8() }
-}
-
-/// Coverage at a pixel of `to` or, outside of it, 0.
-@inline
-priv fn shadow_at(plane: Vec<u8>, to: Area, x: i32, y: i32) -> u32 {
-    if x < to.x0 || x >= to.x1 || y < to.y0 || y >= to.y1 { return 0 }
-    shadow_row(plane, to, y)[(x - to.x0).to_u64()].to_u32()
-}
-
-/// Paints the coverage of `to` in `s.plane` under the layer, or in its place.
-@overflow(wrap)
-priv fn lay_under(mut l: Layer, mut s: FxScratch, to: Area, color: u32, gain: f32, only: bool) {
-    amplify(mut s.plane, to, gain)
-    if only {
+priv fn shade(mut l: Layer, mut s: FxScratch, kind: dlist.Shadow, to: Area, ink: u32, d: geom.Vec2, gain: f32, blend: dlist.Blend) {
+    if kind is .Below { set_aside(mut l, mut s.aside) }
+    if kind is .Alone {
         clear_area(mut l, l.touched)
         l.touched = NO_AREA
     }
-    let n = area_width(to) * 4
-    for y in to.y0..to.y1 {
-        let at = offset_in(view_of(l.area), to.x0, y)
-        ink_row(mut s.row, shadow_row(s.plane, to, y), color)
-        let row = s.row.slice_mut(0, n)
-        over_row(mut row, l.px.view_of()[at..at + n])
-        let _ = std.slice.copy_bytes(mut l.px.slice_mut(at, at + n), row)
+    let outside = kind is .Under || kind is .Alone || kind is .Below
+    let part = l.touched
+    if outside {
+        let by = Reach { left: -d.x.floor().to_i32(), top: -d.y.floor().to_i32(), right: d.x.ceil().to_i32(), bottom: d.y.ceil().to_i32() }
+        part = area_intersect(area_spread(to, by), l.area)
+        l.touched = area_union(l.touched, part)
     }
-    l.touched = area_union(l.touched, to)
-}
-
-/// Shades one layer by the coverage of `to` in `s.plane`, looked up `dx, dy` away for satin.
-@overflow(wrap)
-priv fn shade(mut l: Layer, mut s: FxScratch, kind: dlist.Shadow, to: Area, color: u32, dx: f32, dy: f32, gain: f32, blend: dlist.Blend) {
-    let from = l.touched
-    let w = area_width(from)
-    let k = gain_of(gain)
-    let flip: u32 = if kind is .Inner || kind is .SatinInverted { 255 } else { 0 }
     let satin = kind is .Satin || kind is .SatinInverted
-    let ax = if satin { satin_shift(dx) } else { 0 }
-    let ay = if satin { satin_shift(dy) } else { 0 }
-    grow_bytes(mut s.cov, w)
-    for y in from.y0..from.y1 {
-        for i in 0..w {
-            let x = from.x0 + i.to_i32()
-            let a = shadow_at(s.plane, to, x - ax, y - ay)
-            if satin {
-                let b = shadow_at(s.plane, to, x + ax, y + ay)
-                a = if a > b { a - b } else { b - a }
+    let flip: u32 = if kind is .Inner || kind is .SatinInverted { 255 } else { 0 }
+    let k = if gain > 1.0 { (gain.min(65536.0) * 256.0).to_u32() } else { 256 }
+    let n = area_width(part)
+    grow_bytes(mut s.cov, padded(n))
+    grow_bytes(mut s.row, padded(n))
+    grow_bytes(mut s.line, padded(n))
+    let (less, more) = if outside { (0u32, ink) } else { inks(blend, ink) ?? (0, 0) }
+    let simple = outside || inks(blend, ink) is .Some(_)
+    for y in part.y0..part.y1 {
+        look_up(mut s.cov, mut s.line, s.plane, to, part, y, d)
+        if satin {
+            look_up(mut s.row, mut s.line, s.plane, to, part, y, geom.vec2(-d.x, -d.y))
+            for i in 0..padded(n) / 32 {
+                let a = std.simd.u8x32.load(s.cov, i * 32)
+                let b = std.simd.u8x32.load(s.row, i * 32)
+                std.simd.u8x32.store(std.simd.u8x32.sat_sub(a, b) | std.simd.u8x32.sat_sub(b, a), mut s.cov, i * 32)
             }
-            s.cov[i] = amplified(a ^ flip, k).to_u8()
         }
-        shade_inside(mut l, mut s, from, y, color, blend)
+        if k != 256 || !simple { for i in 0..n { s.cov[i] = std.num.min(((s.cov[i].to_u32() ^ flip) * k + 128) >> 8u32, 255).to_u8() } }
+        let at = offset_in(view_of(l.area), part.x0, y)
+        if simple { tint_row(mut l.px.slice_mut(at, at + n * 4), s.cov, if k == 256 { flip } else { 0 }, less, more, if outside { .Outside } else { .Inside }) } else { blend_inside(mut l.px.slice_mut(at, at + n * 4), mut s, ink, blend) }
     }
 }
 
-/// Lays `color` over one row of the layer where `s.cov` says, as if the row were opaque, and cuts it
-/// back to the layer's alpha.
+/// Puts the layer away, leaving a clear one in its place.
+priv fn set_aside(mut l: Layer, mut aside: Layer) {
+    grow_bytes(mut aside.px, l.px.len())
+    std.mem.swap(mut l.px, mut aside.px)
+    aside.touched = l.touched
+    l.touched = NO_AREA
+}
+
+/// Undoes it, if there was anything to put away.
+@inline(never)
+priv fn bring_back(mut l: Layer, mut s: FxScratch) {
+    if area_is_empty(s.aside.touched) { return }
+    clear_area(mut l, l.touched)
+    std.mem.swap(mut l.px, mut s.aside.px)
+    l.touched = s.aside.touched
+    s.aside.touched = NO_AREA
+}
+
+/// Reads the coverage `d` away from row `y` of `part` into `cov`, between pixels if need be. There is none
+/// outside of `to`, and none at its edge. Zeros follow the row, enough for a kernel to load.
 @overflow(wrap)
-priv fn shade_inside(mut l: Layer, mut s: FxScratch, from: Area, y: i32, color: u32, blend: dlist.Blend) {
-    let w = area_width(from)
-    let at = offset_in(view_of(l.area), from.x0, y)
-    ink_row(mut s.row, s.cov.view_of()[0..w], color)
-    let row = s.row.slice_mut(0, w * 4)
-    if blend is .Normal {
-        blend_row(.Atop, mut l.px.slice_mut(at, at + w * 4), row)
-        return
+priv fn look_up(mut cov: Vec<u8>, mut line: Vec<u8>, plane: [u8], to: Area, part: Area, y: i32, d: geom.Vec2) {
+    let x0 = part.x0 - d.x.ceil().to_i32()
+    let row = y - d.y.ceil().to_i32()
+    let from = std.num.max(to.x0 - x0, 0)
+    let end = std.num.min(to.x1 - 1 - x0, part.x1 - part.x0)
+    if row < to.y0 || row >= to.y1 - 1 { end = from }
+    if end > from {
+        let n = words((end - from).to_u64())
+        lerp_rows(mut line.slice_mut(0, n + 4), plane, plane_at(to, x0 + from, row), padded(area_width(to)), part_of(d.y))
+        lerp_rows(mut cov.slice_mut(from.to_u64(), from.to_u64() + n), line, 0, 1, part_of(d.x))
     }
-    grow_bytes(mut s.base, w * 4)
-    for i in 0..w {
-        std.bytes.store_u32_le(mut s.base.items, i * 4, unpremultiply_px(std.bytes.load_u32_le(l.px, at + i * 4)) | 0xFF00_0000)
+    let n = padded(area_width(part))
+    for i in 0..std.num.min(from.to_u64(), n) { cov[i] = 0 }
+    for i in std.num.max(from, end).to_u64()..n { cov[i] = 0 }
+}
+
+/// How far looking `d` back lands after a pixel, in 1/256.
+priv fn part_of(d: f32) -> u32 { ((d.ceil() - d) * 256.0 + 0.5).to_u32() }
+
+/// Blending a color onto a layer without changing its alpha comes down to taking `less` of what is there
+/// and adding `more` in proportion to its alpha. Answers both, or nothing for modes that are not so simple.
+@overflow(wrap)
+priv fn inks(blend: dlist.Blend, ink: u32) -> Option<(u32, u32)> {
+    let color = ink & 0x00FF_FFFF
+    let all = (ink >> 24u32) * 0x0001_0101
+    .Some(match blend {
+        .Normal => (all, color)
+        .Multiply => (all - color, 0)
+        .Screen => (color, color)
+        .Add => (0, color)
+        _ => return .None
+    })
+}
+
+/// Where a tint goes: on the pixels, in proportion to how clear they are, or wherever its coverage is.
+@derive(Copy)
+priv enum Side { Inside, Outside, Everywhere }
+
+/// Takes `less` of the pixels where `cov` says, or its inverse if `flip` is 255, and adds `more` as far as
+/// `side` says. The row in `cov` has room for a whole word.
+@inline(never)
+@overflow(wrap)
+priv fn tint_row(mut px: [u8], cov: [u8], flip: u32, less: u32, more: u32, side: Side) {
+    let clear = std.simd.u16x16.splat(if side is .Inside { 0u16 } else { 255 })
+    let own = std.simd.u16x16.splat(if side is .Everywhere { 0u16 } else { 255 })
+    let done = std.simd.u32x8.splat(if side is .Inside { 0u32 } else { 255 })
+    let taken = as_halves(std.simd.u32x8.splat(less))
+    let given = as_halves(std.simd.u32x8.splat(more))
+    // Flat areas repeat, so the last answer is kept.
+    let last = std.simd.u32x8.splat(0u32)
+    let last_c: u64 = 0
+    let answer = last
+    let i: u64 = 0
+    while i + 32 <= px.len {
+        let c = std.bytes.load_u64_le(cov, i / 4) ^ (flip.to_u64() * 0x0101_0101_0101_0101)
+        let d = std.simd.u32x8.load(px, i)
+        // Where the layer is clear there is nothing to shade, and under a solid one nothing shows.
+        if c != 0 && !((d >> 24u32) == done).all() {
+            if c != last_c || (d != last).any() {
+                last = d
+                last_c = c
+                let k = spread(c)
+                let v = as_halves(d)
+                let left = v - mul_both(v, mul_halves(taken, k))
+                let added = mul_halves(mul_halves(given, k), (alpha_halves(d) & own) ^ clear)
+                let sum = as_halves(add_bytes(left, added))
+                // Rounding must not lift a color over its alpha.
+                let a = alpha_halves(as_words(sum))
+                let b: [u8; 32] = [0u8; 32]
+                std.simd.u8x32.store(std.simd.u8x32.min(as_bytes(sum), as_bytes(a | (a << std.simd.u16x16.splat(8u16)))), mut b, 0)
+                answer = std.simd.u32x8.load(b, 0)
+            }
+            std.simd.u32x8.store(answer, mut px, i)
+        }
+        i += 32
     }
-    let base = s.base.slice_mut(0, w * 4)
-    blend_row(blend, mut base, row)
-    for i in 0..w {
-        let a = l.px[at + i * 4 + 3].to_u32()
-        std.bytes.store_u32_le(mut l.px.items, at + i * 4, mul_px(std.bytes.load_u32_le(base, i * 4), a))
+    if i < px.len {
+        let d = last_8(px, i)
+        tint_row(mut d, cov[i / 4..], flip, less, more, side)
+        put_last(mut px, i, d)
     }
 }
 
-/// Satin is blurred or wide; whole pixels are close enough.
-@inline
-priv fn satin_shift(d: f32) -> i32 { if d.is_finite() { d.max(-2000.0).min(2000.0).round().to_i32() } else { 0 } }
+@inline(always)
+priv fn as_bytes(v: simd<u16, 16>) -> simd<u8, 32> {
+    let b: [u8; 32] = [0u8; 32]
+    std.simd.u16x16.store(v, mut b, 0)
+    std.simd.u8x32.load(b, 0)
+}
+
+/// Byte-wise product of two pixels' channels over 255.
+@inline(always)
+@overflow(wrap)
+priv fn mul_both(a: simd<u16, 16>, b: simd<u16, 16>) -> simd<u16, 16> {
+    let low = std.simd.u16x16.splat(255u16)
+    let half = std.simd.u16x16.splat(128u16)
+    let s8 = std.simd.u16x16.splat(8u16)
+    let lo = (a & low) * (b & low) + half
+    let hi = (a >> s8) * (b >> s8) + half
+    ((lo + (lo >> s8)) >> s8) | ((hi + (hi >> s8)) & std.simd.u16x16.splat(0xFF00u16))
+}
+
+/// The colors of a row as they are where nothing shines through.
+@overflow(wrap)
+priv fn bare_row(mut px: [u8]) {
+    unpremultiply_row(mut px)
+    for i in 0..px.len / 4 { if px[i * 4 + 3] != 0 { px[i * 4 + 3] = 255 } }
+}
+
+/// Lays `ink` over one row of the layer where `s.cov` says, as if the row were opaque, and cuts it back to
+/// the layer's alpha.
+@cold
+@overflow(wrap)
+priv fn blend_inside(mut px: [u8], mut s: FxScratch, ink: u32, blend: dlist.Blend) {
+    grow_bytes(mut s.row, px.len)
+    grow_bytes(mut s.base, px.len)
+    let row = s.row.slice_mut(0, px.len)
+    fill_row(mut row, ink)
+    mask_row(mut row, s.cov)
+    let base = s.base.slice_mut(0, px.len)
+    let _ = std.slice.copy_bytes(mut base, px)
+    bare_row(mut base)
+    blend_row(blend, mut base, row)
+    for i in 0..px.len / 4 {
+        std.bytes.store_u32_le_slice(mut px, i * 4, mul_px(std.bytes.load_u32_le(base, i * 4), px[i * 4 + 3].to_u32()))
+    }
+}
