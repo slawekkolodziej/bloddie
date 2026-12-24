@@ -1,0 +1,113 @@
+namespace geom
+
+test "round_corners matches a rounded rectangle" {
+    let s = Scratch.new()
+    let out = Path.new()
+    round_corners(square(0.0, 0.0, 20.0), 5.0, mut s, mut out)
+    assert close_to(filled_area(out, 4000, false), 400.0 - 100.0 * (1.0 - std.f32.PI / 4.0), 0.1)
+    // The start moves back along the edge that arrives at the first corner.
+    assert same_point(out.pts[0], vec2(15.0, 0.0), 1e-4)
+    // No further than half way, which makes a circle.
+    round_corners(square(0.0, 0.0, 20.0), 500.0, mut s, mut out)
+    assert close_to(filled_area(out, 4000, false), 100.0 * std.f32.PI, 0.3)
+}
+
+test "round_corners leaves open ends and curves alone" {
+    let s = Scratch.new()
+    let out = Path.new()
+    round_corners(circle(0.0, 0.0, 10.0), 5.0, mut s, mut out)
+    assert out.pts.len() == 13
+    let p = row(10.0)
+    p.line_to(vec2(10.0, 10.0))
+    round_corners(p, 2.0, mut s, mut out)
+    assert out.pts[0] == vec2(0.0, 0.0) && out.pts[out.pts.len() - 1] == vec2(10.0, 10.0)
+    assert out.pts.len() == 6
+}
+
+test "pucker_bloat pulls vertices in and pushes handles out around the middle of the bounds" {
+    let s = Scratch.new()
+    let out = Path.new()
+    pucker_bloat(square(0.0, 0.0, 10.0), 0.5, mut s, mut out)
+    assert same_point(out.pts[0], vec2(7.5, 2.5), 1e-4)
+    assert same_point(out.pts[1], vec2(12.5, -2.35), 1e-3)
+    pucker_bloat(square(0.0, 0.0, 10.0), -0.4, mut s, mut out)
+    assert same_point(out.pts[0], vec2(12.0, -2.0), 1e-4)
+    // The After Effects render of pucker.json puts this tip, with its stroke, at y = 5.98.
+    let star = Path.new()
+    star.add_star(Star { center: vec2(40.0, 40.0), points: 5.0, rotation: 0.0, outer: 24.251, outer_round: 0.0, inner: 0.0, inner_round: 0.0, polygon: true, reversed: false })
+    pucker_bloat(star, -0.4, mut s, mut out)
+    assert close_to(out.pts[0].y, 6.98, 0.02)
+}
+
+test "zigzag puts ridges on alternate sides, starting inwards" {
+    let s = Scratch.new()
+    let out = Path.new()
+    let star = Path.new()
+    star.add_star(Star { center: ORIGIN, points: 5.0, rotation: 0.0, outer: 30.0, outer_round: 0.0, inner: 0.0, inner_round: 0.0, polygon: true, reversed: false })
+    zigzag(star, 5.0, 5.0, false, mut s, mut out)
+    // From the reference SVG for zig-zag.json, which rounds its angles.
+    assert same_point(out.pts[0], vec2(0.0, -25.0), 1e-3)
+    assert same_point(out.pts[1], vec2(7.68001, -30.6005), 0.02)
+    assert same_point(out.pts[2], vec2(6.56153, -19.0524), 0.02)
+    assert out.pts.len() == 31
+    zigzag(star, 5.0, 5.0, true, mut s, mut out)
+    assert out.pts.len() == 91 && out.pts[90] == out.pts[0]
+    zigzag(row(10.0), 1.0, 1.0, false, mut s, mut out)
+    assert out.pts.len() == 3 && same_point(out.pts[0], vec2(0.0, 1.0), 1e-5) && same_point(out.pts[1], vec2(5.0, -1.0), 1e-5)
+}
+
+test "twist turns the middle and leaves the furthest points" {
+    let s = Scratch.new()
+    let out = Path.new()
+    let p = square(-10.0, -10.0, 20.0)
+    p.append_all(square(-1.0, -1.0, 2.0))
+    twist(p, 90.0, ORIGIN, mut s, mut out)
+    assert same_point(out.pts[0], vec2(10.0, -10.0), 1e-3)
+    assert out.pts[13].sub(vec2(1.0, -1.0)).len() > 1.5
+    assert close_to(out.pts[13].len(), 1.4142135, 1e-3)
+}
+
+test "modifiers pass paths through when they have nothing to do, and survive senseless numbers" {
+    let nan: f32 = 0.0 / 0.0
+    let s = Scratch.new()
+    let out = Path.new()
+    let src = circle(0.0, 0.0, 10.0)
+    let bad = row(nan)
+    for x in [0.0f32, nan] {
+        round_corners(src, x, mut s, mut out)
+        assert out.pts.len() == src.pts.len()
+        pucker_bloat(src, x, mut s, mut out)
+        assert out.pts.len() == src.pts.len()
+        zigzag(src, x, 3.0, true, mut s, mut out)
+        assert out.pts.len() == src.pts.len()
+        twist(src, x, ORIGIN, mut s, mut out)
+        assert out.pts.len() == src.pts.len()
+    }
+    zigzag(src, 1.0, 1e30, true, mut s, mut out)
+    assert out.pts.len() < 20000
+    zigzag(src, 1.0, nan, false, mut s, mut out)
+    assert !out.is_empty()
+    round_corners(bad, 1.0, mut s, mut out)
+    assert out.is_empty()
+    twist(bad, 1.0, ORIGIN, mut s, mut out)
+    assert out.is_empty()
+}
+
+test "modifiers accept any path" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let s = Scratch.new()
+    let out = Path.new()
+    for _ in 0..30u32 {
+        let p = random_path(mut rng, rng.below(4), rng.below(6))
+        round_corners(p, rng.range_f32(0.0, 50.0), mut s, mut out)
+        assert out.is_sane()
+        pucker_bloat(p, rng.range_f32(-2.0, 2.0), mut s, mut out)
+        assert out.is_sane()
+        zigzag(p, rng.range_f32(-20.0, 20.0), rng.range_f32(0.0, 5.0), rng.below(2) == 0, mut s, mut out)
+        assert out.is_sane()
+        twist(p, rng.range_f32(-300.0, 300.0), random_point(mut rng), mut s, mut out)
+        assert out.is_sane()
+        offset_path(p, rng.range_f32(-20.0, 20.0), .Round, 4.0, 0.1, mut s, mut out)
+        assert out.is_sane()
+    }
+}

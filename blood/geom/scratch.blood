@@ -1,0 +1,23 @@
+/// Working memory shared by all path operations. Keep one per thread and pass it to every call:
+/// its buffers grow during the first frames, after which nothing here allocates.
+namespace geom
+
+pub struct Scratch {
+    pub contour: Contour
+    /// Arc length of each segment of `contour`.
+    pub lens: Vec<f32>
+    pub pen: PenBuf
+    pub verts: Vec<Vertex>
+    /// Whole intermediate paths, for operations built from other operations.
+    pub path_a: Path
+    pub path_b: Path
+    pub path_c: Path
+    pub plane: Plane
+}
+
+pub fn Scratch.new() -> Scratch {
+    Scratch {
+        contour: Contour.new(), lens: [], pen: PenBuf.new(), verts: []
+        path_a: Path.new(), path_b: Path.new(), path_c: Path.new(), plane: Plane.new()
+    }
+}

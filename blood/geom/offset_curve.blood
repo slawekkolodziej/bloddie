@@ -1,0 +1,191 @@
+/// One side of a stroked curve: the points at a fixed distance along the normal, as few cubics
+/// as the tolerance allows.
+///
+/// Where the curve bends tighter than the offset distance, the offset runs backwards. Left in
+/// the outline that stretch would count negative and could cancel other parts of the stroke,
+/// leaving holes (a fat stroke on a small circle has none). So the outline follows the centres
+/// of curvature instead, and the backward stretch becomes a contour of its own, wound the right
+/// way. Every piece of a stroke then winds the same way, and nonzero fill is their exact union.
+namespace geom
+
+/// The curve and its offset at one parameter.
+@derive(Copy)
+priv struct Node {
+    t: f32
+    p: Vec2
+    /// Unit tangent, continued past a vanishing derivative.
+    u: Vec2
+    /// Length of the derivative.
+    speed: f32
+    /// How fast the tangent turns per unit of `t`.
+    turn: f32
+}
+
+/// A curve with the numbers every [[Node]] needs.
+@derive(Copy)
+priv struct Bend { c: Cubic, d0: Vec2, d1: Vec2, tiny: f32 }
+
+priv fn Bend.of(c: Cubic, d0: Vec2, d1: Vec2) -> Bend { Bend { c, d0, d1, tiny: c.reach() * 1e-4 } }
+
+priv fn Bend.node(b: Bend, t: f32) -> Node {
+    let c = b.c
+    let d = c.deriv(t)
+    let dd = c.deriv2(t)
+    let speed = d.len()
+    if speed > b.tiny {
+        return Node { t, p: c.knot_at(t), u: d.scale(1.0 / speed), speed, turn: d.cross(dd) / (speed * speed) }
+    }
+    // A control point on its end point: take the limit of the formula above.
+    let u = if t <= 0.0 { b.d0 } else if t >= 1.0 { b.d1 } else { d.unit() }
+    let third = c.p3.sub(c.p0).add(c.p1.sub(c.p2).scale(3.0)).scale(6.0)
+    let m = dd.dot(dd)
+    let turn = if m > b.tiny * b.tiny { dd.cross(third) / (2.0 * m) } else { 0.0 }
+    Node { t, p: c.knot_at(t), u, speed, turn }
+}
+
+@inline priv fn Node.offset(n: Node, w: f32) -> Vec2 { n.p.add(n.u.perp().scale(w)) }
+/// Signed speed of the offset point: negative where the offset runs backwards.
+@inline priv fn Node.pace(n: Node, w: f32) -> f32 { n.speed - w * n.turn }
+
+/// Centre of curvature, but never further away than the offset itself.
+priv fn Node.pivot(n: Node, w: f32) -> Vec2 {
+    let r = if n.turn != 0.0 { n.speed / n.turn } else { 0.0 }
+    if r.abs() <= w.abs() { n.p.add(n.u.perp().scale(r)) } else { n.offset(w) }
+}
+
+/// The offset between two nodes, matching position and velocity at both.
+@inline
+priv fn hermite(a: Node, b: Node, w: f32) -> Cubic {
+    let k = (b.t - a.t) / 3.0
+    let (p0, p3) = (a.offset(w), b.offset(w))
+    Cubic { p0, p1: p0.add(a.u.scale(a.pace(w) * k)), p2: p3.sub(b.u.scale(b.pace(w) * k)), p3 }
+}
+
+const MIN_STEP: f32 = 0.0078125
+const MAX_PIECES: u32 = 96
+
+/// Appends the offset of `c` by `w` along the normal to `out`, whose current point must already
+/// be the offset of the start. `d0` and `d1` are the unit tangents at the ends. Backward
+/// stretches go to `extra` as closed contours. Returns false when it had to add any.
+priv fn offset_curve(c: Cubic, d0: Vec2, d1: Vec2, w: f32, tol: f32, mut out: Path, mut extra: Path) -> bool {
+    let bend = Bend.of(c, d0, d1)
+    let a = bend.node(0.0)
+    let step: f32 = 1.0
+    let backward = false
+    let clean = true
+    for _ in 0..MAX_PIECES {
+        let t1 = a.t + step
+        if t1 > 1.0 - MIN_STEP * 0.5 { t1 = 1.0 }
+        let b = bend.node(t1)
+        let m0 = bend.node(a.t + (t1 - a.t) * 0.35)
+        let m1 = bend.node(a.t + (t1 - a.t) * 0.65)
+        let smallest = t1 - a.t <= MIN_STEP
+        // The end paces may be zero, right after a cut at a turning point; the middle ones decide.
+        let back = m0.pace(w) < 0.0
+        let cut = first_flip(a, m0, m1, b, w)
+        if cut.1 && !smallest {
+            // Stop exactly where the offset turns around.
+            let t = bend.flip(cut.0, w)
+            if t - a.t > MIN_STEP * 0.5 && t1 - t > MIN_STEP * 0.1 {
+                step = t - a.t
+                continue
+            }
+        }
+        let q = hermite(a, b, w)
+        let bent = a.u.dot(b.u) < 0.0
+        let err = q.at(0.35).sub(m0.offset(w)).dot(m0.u.perp()).abs().max(q.at(0.65).sub(m1.offset(w)).dot(m1.u.perp()).abs())
+        if back { err = err.max(fold_error(a, m0, m1, b, w)) }
+        if !smallest && (bent || err > tol) {
+            step = (t1 - a.t) * 0.5
+            continue
+        }
+        if back {
+            clean = false
+            if !backward { out.line_to(a.pivot(w)) }
+            out.line_to(b.pivot(w))
+            extra.push_backward(q, a.pivot(w), b.pivot(w), w > 0.0)
+        } else {
+            if backward { out.line_to(a.offset(w)) }
+            if smallest && err > tol { out.arc_to(b.p, a.u.perp().scale(w), b.u.perp().scale(w), b.u) } else { out.cubic_to(q.p1, q.p2, q.p3) }
+        }
+        backward = back
+        if t1 >= 1.0 {
+            if backward { out.line_to(b.offset(w)) }
+            return clean
+        }
+        a = b
+        step *= 2.0
+    }
+    out.line_to(bend.node(1.0).offset(w))
+    false
+}
+
+/// How far the centres of curvature stray from the straight line drawn for them. Too far would
+/// open a hole in the middle of a circle stroked to its centre.
+priv fn fold_error(a: Node, m0: Node, m1: Node, b: Node, w: f32) -> f32 {
+    let from = a.pivot(w)
+    let along = b.pivot(w).sub(from).unit()
+    if along == ORIGIN { return m0.pivot(w).sub(from).len().max(m1.pivot(w).sub(from).len()) }
+    m0.pivot(w).sub(from).cross(along).abs().max(m1.pivot(w).sub(from).cross(along).abs())
+}
+
+/// The first interval between neighbouring nodes where the offset changes direction. Ends whose
+/// pace is about zero do not count: that is where the previous cut was made.
+priv fn first_flip(a: Node, m0: Node, m1: Node, b: Node, w: f32) -> ((f32, f32), bool) {
+    let (pa, p0, p1, pb) = (a.pace(w), m0.pace(w), m1.pace(w), b.pace(w))
+    let still = 0.02 * (p0.abs() + p1.abs())
+    if pa * p0 < 0.0 && pa.abs() > still { return ((a.t, m0.t), true) }
+    if p0 * p1 < 0.0 { return ((m0.t, m1.t), true) }
+    if p1 * pb < 0.0 && pb.abs() > still { return ((m1.t, b.t), true) }
+    ((0.0, 0.0), false)
+}
+
+priv fn Bend.flip(bend: Bend, span: (f32, f32), w: f32) -> f32 {
+    let (lo, hi) = span
+    let sign = bend.node(lo).pace(w)
+    for _ in 0..14u32 {
+        let mid = 0.5 * (lo + hi)
+        if bend.node(mid).pace(w) * sign > 0.0 { lo = mid } else { hi = mid }
+    }
+    0.5 * (lo + hi)
+}
+
+/// A backward stretch and its centres of curvature, wound like the rest of the stroke.
+priv fn Path.push_backward(mut p: Path, q: Cubic, c0: Vec2, c1: Vec2, left: bool) {
+    if left {
+        p.move_to(q.p3)
+        p.cubic_to(q.p2, q.p1, q.p0)
+        p.line_to(c0)
+        p.line_to(c1)
+    } else {
+        p.move_to(q.p0)
+        p.cubic_to(q.p1, q.p2, q.p3)
+        p.line_to(c1)
+        p.line_to(c0)
+    }
+    p.close()
+}
+
+/// Circular arc around `center` from `center + r0` to `center + r1`, two vectors of the same
+/// length, the short way or, when they are opposite, through the direction `ahead`.
+pub fn Path.arc_to(mut p: Path, center: Vec2, r0: Vec2, r1: Vec2, ahead: Vec2) {
+    let rr = r0.dot(r0)
+    if r0.dot(r1) >= -0.001 * rr {
+        p.quarter_to(center, r0, r1)
+        return
+    }
+    let sum = r0.add(r1)
+    let r = rr.sqrt()
+    let mid = if sum.len() > 1e-3 * r { sum.unit().scale(r) } else { ahead.scale(r) }
+    p.quarter_to(center, r0, mid)
+    p.quarter_to(center, mid, r1)
+}
+
+/// An arc of at most a quarter turn.
+priv fn Path.quarter_to(mut p: Path, center: Vec2, r0: Vec2, r1: Vec2) {
+    let rr = r0.dot(r0)
+    let half = r0.cross(r1) / (rr + r0.dot(r1))
+    let k = 4.0 / 3.0 * half / (1.0 + (1.0 + half * half).sqrt())
+    let to = center.add(r1)
+    p.cubic_to(center.add(r0).add(r0.perp().scale(k)), to.sub(r1.perp().scale(k)), to)
+}

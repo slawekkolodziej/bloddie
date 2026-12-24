@@ -1,0 +1,123 @@
+/// The parametric Lottie shapes. Start points, directions and vertex order are those of After
+/// Effects (as in lottie-web): trim paths and dashes make them visible.
+namespace geom
+
+/// Control distance for a quarter circle, the constant lottie-web uses.
+pub const ARC: f32 = 0.5519
+
+/// Rounded rectangle, appended. Starts at the right end of the top edge's corner, clockwise.
+pub fn Path.add_rect(mut p: Path, center: Vec2, size: Vec2, radius: f32, reversed: bool) {
+    let hx = size.x * 0.5
+    let hy = size.y * 0.5
+    let r = if !(radius > 0.0) { 0.0 } else { radius.min(hx.abs()).min(hy.abs()) }
+    let (l, t, right, b) = (center.x - hx, center.y - hy, center.x + hx, center.y + hy)
+    if !(r > 0.0) {
+        p.move_to(vec2(right, t))
+        p.line_to(if reversed { vec2(l, t) } else { vec2(right, b) })
+        p.line_to(vec2(l, b))
+        p.line_to(if reversed { vec2(right, b) } else { vec2(l, t) })
+        p.close()
+        return
+    }
+    let k = r * (1.0 - ARC)
+    let rx = r.copysign(hx)
+    let ry = r.copysign(hy)
+    let kx = k.copysign(hx)
+    let ky = k.copysign(hy)
+    p.move_to(vec2(right, t + ry))
+    if reversed {
+        p.cubic_to(vec2(right, t + ky), vec2(right - kx, t), vec2(right - rx, t))
+        p.line_to(vec2(l + rx, t))
+        p.cubic_to(vec2(l + kx, t), vec2(l, t + ky), vec2(l, t + ry))
+        p.line_to(vec2(l, b - ry))
+        p.cubic_to(vec2(l, b - ky), vec2(l + kx, b), vec2(l + rx, b))
+        p.line_to(vec2(right - rx, b))
+        p.cubic_to(vec2(right - kx, b), vec2(right, b - ky), vec2(right, b - ry))
+    } else {
+        p.line_to(vec2(right, b - ry))
+        p.cubic_to(vec2(right, b - ky), vec2(right - kx, b), vec2(right - rx, b))
+        p.line_to(vec2(l + rx, b))
+        p.cubic_to(vec2(l + kx, b), vec2(l, b - ky), vec2(l, b - ry))
+        p.line_to(vec2(l, t + ry))
+        p.cubic_to(vec2(l, t + ky), vec2(l + kx, t), vec2(l + rx, t))
+        p.line_to(vec2(right - rx, t))
+        p.cubic_to(vec2(right - kx, t), vec2(right, t + ky), vec2(right, t + ry))
+    }
+    p.close()
+}
+
+/// Appended. Starts at the top, clockwise.
+pub fn Path.add_ellipse(mut p: Path, center: Vec2, size: Vec2, reversed: bool) {
+    let rx = if reversed { -size.x * 0.5 } else { size.x * 0.5 }
+    let ry = size.y * 0.5
+    let (kx, ky) = (rx * ARC, ry * ARC)
+    let (x, y) = (center.x, center.y)
+    p.move_to(vec2(x, y - ry))
+    p.cubic_to(vec2(x + kx, y - ry), vec2(x + rx, y - ky), vec2(x + rx, y))
+    p.cubic_to(vec2(x + rx, y + ky), vec2(x + kx, y + ry), vec2(x, y + ry))
+    p.cubic_to(vec2(x - kx, y + ry), vec2(x - rx, y + ky), vec2(x - rx, y))
+    p.cubic_to(vec2(x - rx, y - ky), vec2(x - kx, y - ry), vec2(x, y - ry))
+    p.close()
+}
+
+/// `outer_round` and `inner_round` are fractions (1.0 is Lottie's 100), `rotation` is in degrees.
+/// `polygon` ignores the inner radius.
+@derive(Copy, Eq, Show)
+pub struct Star {
+    pub center: Vec2
+    pub points: f32
+    pub rotation: f32
+    pub outer: f32
+    pub outer_round: f32
+    pub inner: f32
+    pub inner_round: f32
+    pub polygon: bool
+    pub reversed: bool
+}
+
+/// Enough for any real star; an animated or hostile count must not stall a frame.
+const MAX_STAR_POINTS: f32 = 2000.0
+
+/// Appended. Starts at the outer point straight up, turned by `rotation`, clockwise. A fractional
+/// point count rounds down.
+pub fn Path.add_star(mut p: Path, s: Star) {
+    if !(s.points >= 1.0) { return }
+    let points = s.points.min(MAX_STAR_POINTS).floor()
+    let n: u32 = if s.polygon { points.to_u32() } else { points.to_u32() * 2 }
+    let step = std.f32.TAU / n.to_f32()
+    let sign: f32 = if s.reversed { -1.0 } else { 1.0 }
+    // Handle length for roundness 1: a quarter of the arc between points, half that for stars.
+    let share = step * (if s.polygon { 0.25 } else { 0.5 }) * sign
+    let round = s.outer_round != 0.0 || (!s.polygon && s.inner_round != 0.0)
+    let base = (s.rotation - 90.0) * (std.f32.PI / 180.0)
+    let first = s.vertex(base, true)
+    let first_h = s.handle(base, true, share)
+    p.move_to(first)
+    let (at, h) = (first, first_h)
+    for i in 1..=n {
+        let outer = s.polygon || i % 2 == 0
+        let angle = base + step * i.to_f32() * sign
+        let last = i == n
+        let to = if last { first } else { s.vertex(angle, outer) }
+        let to_h = if last { first_h } else { s.handle(angle, outer, share) }
+        if round { p.cubic_to(at.add(h), to.sub(to_h), to) } else if !last { p.line_to(to) }
+        at = to
+        h = to_h
+    }
+    p.close()
+}
+
+@inline
+priv fn Star.vertex(s: Star, angle: f32, outer: bool) -> Vec2 {
+    let r = if outer { s.outer } else { s.inner }
+    let (sin, cos) = angle.sin_cos()
+    vec2(s.center.x + r * cos, s.center.y + r * sin)
+}
+
+/// The out tangent; the in tangent is its opposite.
+@inline
+priv fn Star.handle(s: Star, angle: f32, outer: bool, share: f32) -> Vec2 {
+    let k = if outer { s.outer * s.outer_round } else { s.inner * s.inner_round }
+    let (sin, cos) = angle.sin_cos()
+    vec2(-sin, cos).scale(k * share)
+}

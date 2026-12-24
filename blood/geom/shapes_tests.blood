@@ -1,0 +1,59 @@
+namespace geom
+
+test "Path.add_rect starts at the top right, clockwise, or counterclockwise when reversed" {
+    let p = square(0.0, 0.0, 10.0)
+    assert p.pts[0] == vec2(10.0, 0.0) && p.pts[1] == vec2(10.0, 10.0)
+    let q = Path.new()
+    q.add_rect(vec2(5.0, 5.0), vec2(10.0, 10.0), 0.0, true)
+    assert q.pts[0] == vec2(10.0, 0.0) && q.pts[1] == vec2(0.0, 0.0)
+}
+
+test "Path.add_rect starts rounded corners below the top right one and clamps the radius" {
+    let p = Path.new()
+    p.add_rect(vec2(0.0, 0.0), vec2(20.0, 10.0), 2.0, false)
+    assert p.pts[0] == vec2(10.0, -3.0) && p.pts[1] == vec2(10.0, 3.0)
+    assert close_to(filled_area(p, 4000, false), 200.0 - 4.0 * 4.0 * (1.0 - std.f32.PI / 4.0), 0.05)
+    let pill = Path.new()
+    pill.add_rect(vec2(0.0, 0.0), vec2(20.0, 10.0), 99.0, true)
+    assert pill.pts[0] == vec2(10.0, 0.0)
+    assert close_to(filled_area(pill, 4000, false), 100.0 + 25.0 * std.f32.PI, 0.2)
+}
+
+test "Path.add_ellipse starts at the top and turns the asked way" {
+    let p = circle(5.0, 5.0, 5.0)
+    assert p.pts[0] == vec2(5.0, 0.0) && p.pts[3] == vec2(10.0, 5.0)
+    let q = Path.new()
+    q.add_ellipse(vec2(5.0, 5.0), vec2(10.0, 10.0), true)
+    assert q.pts[3] == vec2(0.0, 5.0)
+}
+
+test "Path.add_star alternates outer and inner points from the top" {
+    let star = Star { center: vec2(0.0, 0.0), points: 5.9, rotation: 0.0, outer: 10.0, outer_round: 0.0, inner: 4.0, inner_round: 0.0, polygon: false, reversed: false }
+    let p = Path.new()
+    p.add_star(star)
+    assert p.pts.len() == 10
+    assert same_point(p.pts[0], vec2(0.0, -10.0), 1e-4)
+    assert close_to(p.pts[1].len(), 4.0, 1e-4) && p.pts[1].x > 0.0
+    let q = Path.new()
+    q.add_star(Star { reversed: true, ..star })
+    assert q.pts[1].x < 0.0
+    let r = Path.new()
+    r.add_star(Star { outer_round: 0.5, ..star })
+    assert r.verbs.len() == 12
+    // lottie-web: a quarter of the circumference share, clockwise from the top.
+    assert same_point(r.pts[1], vec2(10.0 * std.f32.TAU / 20.0 * 0.5, -10.0), 1e-3)
+}
+
+test "Path.add_star makes polygons from the outer radius, and nothing from a senseless count" {
+    let hex = Star { center: vec2(1.0, 2.0), points: 6.0, rotation: 30.0, outer: 10.0, outer_round: 0.0, inner: 4.0, inner_round: 1.0, polygon: true, reversed: false }
+    let p = Path.new()
+    p.add_star(hex)
+    assert p.pts.len() == 6
+    for q in p.pts { assert close_to(q.sub(vec2(1.0, 2.0)).len(), 10.0, 1e-4) }
+    p.clear()
+    p.add_star(Star { points: 0.0 / 0.0, ..hex })
+    p.add_star(Star { points: -3.0, ..hex })
+    assert p.is_empty()
+    p.add_star(Star { points: 1e30, ..hex })
+    assert p.pts.len() < 5000
+}
