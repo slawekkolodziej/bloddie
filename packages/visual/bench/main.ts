@@ -36,7 +36,7 @@ const page = (style: string) => `<!doctype html><meta charset="utf-8"><style>htm
 
 buildScorer()
 buildCli()
-const every = new Map(listCorpus().map((f) => [f.path, f]))
+const every = new Map(listCorpus().files.map((f) => [f.path, f]))
 const files = FILES.filter((path) => !options.file || path.includes(options.file)).map((path) => every.get(path)!)
 const side = Number(options.size)
 const sized = files.map((file): CorpusFile => ({ ...file, shot: { ...file.shot, size: fit(file.shot.size, side) } }))

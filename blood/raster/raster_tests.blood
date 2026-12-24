@@ -192,41 +192,20 @@ test "mattes multiply the layer below" {
     }
 }
 
-test "unmatched and absurdly deep scopes are ignored" {
+test "absurdly deep scopes lose their content but keep their order" {
     let l = new_list(2, 1)
-    l.ops.push(.PopClip)
-    add_pop(mut l, 1.0, .Normal, [])
-    l.ops.push(.PopMatte(.Alpha))
-    add_solid(mut l, rect(0.0, 0.0, 1.0, 1.0), RED)
-    for _ in 0..1000 { add_push(mut l, box_of(0.0, 0.0, 2.0, 1.0)) }
-    add_solid(mut l, rect(1.0, 0.0, 2.0, 1.0), BLUE)
-    for _ in 0..990 { add_pop(mut l, 1.0, .Normal, []) }
-    add_clip(mut l, rect(0.0, 0.0, 1.0, 1.0))
+    for _ in 0..1000 { add_clip(mut l, rect(0.0, 0.0, 2.0, 1.0)) }
     add_push(mut l, box_of(0.0, 0.0, 2.0, 1.0))
-    l.ops.push(.PopClip)
-    let px = render_once(l)
-    assert pixel(px, l, 0, 0) == RED_PX && pixel(px, l, 1, 0) == BLUE_PX
+    add_solid(mut l, rect(0.0, 0.0, 1.0, 1.0), BLUE)
+    add_pop(mut l, 1.0, .Normal, [])
+    for _ in 0..1000 { l.ops.push(.PopClip) }
+    add_solid(mut l, rect(0.0, 0.0, 1.0, 1.0), RED)
+    assert pixel(render_once(l), l, 0, 0) == RED_PX
 }
 
-test "bad indices draw nothing" {
+test "an image that has not arrived draws nothing" {
     let l = new_list(2, 1)
-    let far = dlist.Span { at: 4_000_000_000, len: 4_000_000_000 }
-    let path = l.add_path(rect(0.0, 0.0, 2.0, 1.0), geom.IDENTITY)
-    let all = box_of(0.0, 0.0, 2.0, 1.0)
-    l.ops.push(.Fill { path, rule: .NonZero, paint: 77, blend: .Normal, bounds: all })
-    let g = l.add_paint(.Linear { inv: geom.IDENTITY, stops: far, alpha: 1.0 })
-    l.ops.push(.Fill { path, rule: .NonZero, paint: g, blend: .Normal, bounds: all })
-    let c = l.add_paint(.Solid(RED))
-    l.ops.push(.Fill { path: dlist.PathRef { verbs: far, pts: far }, rule: .NonZero, paint: c, blend: .Normal, bounds: all })
-    l.ops.push(.Image { image: 3, mat: geom.IDENTITY, alpha: 1.0, blend: .Normal, bounds: all })
-    l.ops.push(.PushClip { path: dlist.PathRef { verbs: far, pts: far }, rule: .NonZero, bounds: all })
-    l.ops.push(.PopClip)
-    add_push(mut l, all)
-    l.fx.push(.Recolor { kind: .Table, m: far })
-    l.fx.push(.Recolor { kind: .Matrix, m: far })
-    l.ops.push(.Pop { alpha: 1.0, blend: .Normal, fx: dlist.Span { at: 0, len: 2 }, bounds: all })
-    add_push(mut l, all)
-    l.ops.push(.Pop { alpha: 1.0, blend: .Normal, fx: far, bounds: all })
+    l.ops.push(.Image { image: 3, mat: geom.IDENTITY, alpha: 1.0, blend: .Normal, bounds: box_of(0.0, 0.0, 2.0, 1.0) })
     assert render_once(l) == Vec.filled<u8>(8, 0)
 }
 

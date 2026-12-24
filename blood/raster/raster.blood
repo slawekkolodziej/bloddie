@@ -1,56 +1,56 @@
 /// Replays a `dlist.List` into straight RGBA8, touching only what changed since the last frame.
 ///
 /// - One [[Renderer]] per engine owns every scratch buffer. All animations share it.
-/// - One [[Surface]] per animation remembers its images and a copy of the last list it drew.
+/// - One [[Surface]] per animation remembers its images and a mark for each op it last drew.
 ///
 /// There is no second canvas: the damaged rectangle of the caller's pixels is cleared, drawn
 /// premultiplied in place, and turned back to straight alpha at the end.
+///
+/// Lists come from the evaluator, so their structure is trusted: scopes are balanced and spans lie
+/// inside their pools. Numbers come from files and are not.
 namespace raster
+
+/// Largest canvas side.
+priv const MAX_SIDE: u32 = 16384
 
 pub struct Renderer {
     priv scratch: Scratch
-    priv layers: Layers
-    priv old: Scopes
-    priv new: Scopes
-    priv marks: Marks
+    priv marks: Vec<Mark>
+    priv scopes: Vec<Scope>
     /// Which parts of the engine are there; see `dlist.FX`.
     pub modules: u32
 }
 
 /// What one animation keeps between frames.
 pub struct Surface {
-    priv last: dlist.List
-    /// False until the pixels hold `last`.
-    priv drawn: bool
+    priv marks: Vec<Mark>
+    /// Size of the last frame, 0 if the pixels cannot be reused.
+    priv width: u32
+    priv height: u32
     priv images: Images
-    /// `images.version` at the last frame.
-    priv seen: u64
 }
 
 /// The rectangle of pixels a render changed. Empty (`w == 0`) when it changed none.
 @derive(Copy, Eq, Show)
 pub struct Damage { pub x: u32, pub y: u32, pub w: u32, pub h: u32 }
 
-@inline pub fn Damage.is_empty(d: Damage) -> bool { d.w == 0 || d.h == 0 }
+@inline pub fn Damage.is_empty(d: Damage) -> bool { d.w == 0 }
 
-pub fn Surface.new() -> Surface {
-    Surface { last: dlist.List.new(), drawn: false, images: Images { list: [], version: 0, stencils: [] }, seen: 0 }
-}
+pub fn Surface.new() -> Surface { Surface { marks: [], width: 0, height: 0, images: Images { list: [], stencils: [] } } }
 
-/// Stores or replaces a decoded image, straight RGBA8, for `Op.Image` with the same id. The next
-/// render redraws everything. Ignored when `rgba` is shorter than `width * height * 4`.
+/// Stores or replaces a decoded image, `width * height` pixels of straight RGBA8, for `Op.Image`
+/// with the same id. The next render redraws everything. Ignored if a side is zero or above 16384
+/// or pixels are missing.
 pub fn Surface.set_image(mut s: Surface, id: u32, width: u32, height: u32, rgba: [u8]) {
-    put_image(mut s.images, id, width, height, rgba)
-}
-
-pub fn Surface.drop_images(mut s: Surface) {
-    s.images.list.clear()
-    s.images.version += 1
+    if !is_picture(width, height, 4, rgba.len) { return }
+    let b = new_bitmap(id, width, height, rgba)
+    if find_image(s.images, id) is .Some(i) { s.images.list[i] = move b } else { s.images.list.push(move b) }
+    s.width = 0
 }
 
 /// Stores the 8-bit coverage that `Paint.Stencil` draws through. Ignored like a bad image.
 pub fn Surface.set_stencil(mut s: Surface, id: u32, width: u32, height: u32, coverage: [u8]) {
-    put_stencil(mut s.images, id, width, height, coverage)
+    put_stencil(mut s, id, width, height, coverage)
 }
 
 /// Forgets every glyph, the colored ones included.
@@ -58,16 +58,79 @@ pub fn Surface.set_stencil(mut s: Surface, id: u32, width: u32, height: u32, cov
 pub fn Surface.drop_stencils(mut s: Surface) {
     s.images.stencils.clear()
     s.images.list.retain({ b => b.id < dlist.GLYPH_IMAGES })
-    s.images.version += 1
+    s.width = 0
 }
 
-/// Frees all scratch memory. It grows back on the next render.
-pub fn Renderer.trim(mut r: Renderer) { r = Renderer.new() }
+pub fn Renderer.new() -> Renderer { Renderer { scratch: new_scratch(), marks: [], scopes: [], modules: dlist.ALL_MODULES } }
 
-pub fn Renderer.new() -> Renderer {
-    Renderer {
-        scratch: new_scratch(), layers: Layers { list: [], depth: 0 }, old: new_scopes(), new: new_scopes()
-        marks: new_marks(), modules: dlist.ALL_MODULES
+@inline
+priv fn canvas_area(width: u32, height: u32) -> Area { Area { x0: 0, y0: 0, x1: width.to_i32(), y1: height.to_i32() } }
+
+priv const NO_OP: u64 = 0xFFFF_FFFF_FFFF_FFFF
+
+/// The last op that fills `area` with an opaque color which nothing after it erases, or `NO_OP`.
+/// From there on every pixel is opaque: nothing to clear before, nothing to convert after.
+@overflow(wrap)
+priv fn background(l: dlist.List, area: Area) -> u64 {
+    let found = NO_OP
+    let layers: u32 = 0
+    let clips: u32 = 0
+    for i in 0..l.ops.len() {
+        let mode = dlist.Blend.Normal
+        match l.ops[i] {
+            .Fill { path, paint, blend, bounds, .. } => {
+                mode = blend
+                if layers + clips == 0 && blend is .Normal && l.paints[paint.to_u64()] is .Solid(c) && c.a >= 1.0 {
+                    // Four points could also be one curve, but not with four verbs.
+                    let inside = area_intersect(area_around(bounds), area) == area
+                    if inside && path.verbs.len > 3 && surrounds(run_of(l.path.pts, path.pts), area) { found = i }
+                }
+            }
+            .Image { blend, .. } => { mode = blend }
+            .PushClip { .. } => { clips += 1 }
+            .PopClip => { clips -= 1 }
+            .Push(_) => { layers += 1 }
+            .Pop { blend, .. } => {
+                layers -= 1
+                mode = blend
+            }
+            .PopMatte(_) | .PopMap(_) => {
+                layers -= 1
+                mode = .DstIn
+            }
+        }
+        if layers == 0 && (mode is .DstIn || mode is .DstOut || mode is .Xor) { found = NO_OP }
+    }
+    found
+}
+
+/// Whether these are the corners of a box around `a`, one after another.
+priv fn surrounds(p: [geom.Vec2], a: Area) -> bool {
+    if p.len != 4 { return false }
+    let seen: u32 = 0
+    let last: u32 = 0
+    for k in 0u64..4 {
+        let right = p[k].x >= a.x1.to_f32()
+        let low = p[k].y >= a.y1.to_f32()
+        if !(right || p[k].x <= a.x0.to_f32()) || !(low || p[k].y <= a.y0.to_f32()) { return false }
+        let corner = (if right { 1u32 } else { 0 }) | (if low { 2u32 } else { 0 })
+        // Opposite corners in a row would cross over.
+        if k > 0 && corner ^ last == 3 { return false }
+        seen |= 1u32 << corner
+        last = corner
+    }
+    seen == 15
+}
+
+@derive(Copy)
+priv enum RowJob { Clear, Finish }
+
+@overflow(wrap)
+priv fn each_row(mut px: [u8], canvas: Area, area: Area, job: RowJob) {
+    let n = area_width(area) * 4
+    for y in area.y0..area.y1 {
+        let at = offset_in(view_of(canvas), area.x0, y)
+        if job is .Clear { fill_row(mut px[at..at + n], 0) } else { unpremultiply_row(mut px[at..at + n]) }
     }
 }
 
@@ -75,41 +138,23 @@ pub fn Renderer.new() -> Renderer {
 /// hold the surface's previous frame unless `fresh`. Returns the rectangle that was redrawn.
 /// Draws nothing if `px` is too short or a side is zero or above 16384.
 pub fn Renderer.render(mut r: Renderer, mut s: Surface, list: dlist.List, mut px: [u8], fresh: bool) -> Damage {
-    let nothing = Damage { x: 0, y: 0, w: 0, h: 0 }
-    if list.width == 0 || list.height == 0 || list.width > MAX_SIDE || list.height > MAX_SIDE { return nothing }
-    let canvas = canvas_area(list)
-    if px.len < area_pixels(canvas) * 4 { return nothing }
+    let canvas = canvas_area(list.width, list.height)
+    if list.width > MAX_SIDE || list.height > MAX_SIDE || px.len < area_pixels(canvas) * 4 { canvas = NO_AREA }
     r.scratch.modules = r.modules
-    r.new.modules = r.modules
-    r.old.modules = r.modules
-    find_scopes(mut r.new, list)
-    let known = s.drawn && !fresh && s.seen == s.images.version && s.last.width == list.width && s.last.height == list.height
-    let area = if known { find_damage(s.last, list, mut r.old, r.new, mut r.marks) } else { canvas }
-    s.seen = s.images.version
-    s.drawn = true
-    if area_is_empty(area) { return nothing }
-    remember(mut s.last, list)
-    r.scratch.scan.work = 0
-    let opaque = replay(mut r.scratch, mut r.layers, list, r.new, s.images, mut px, area)
-    if !opaque {
-        let view = view_of(canvas)
-        let n = area_width(area) * 4
-        for y in area.y0..area.y1 {
-            let at = offset_in(view, area.x0, y)
-            unpremultiply_row(mut px[at..at + n])
-        }
-    }
-    Damage { x: area.x0.to_u32(), y: area.y0.to_u32(), w: area_width(area).to_u32(), h: area_height(area).to_u32() }
-}
+    mark_ops(mut r.marks, mut r.scopes, list, r.modules)
+    let known = !fresh && s.width == list.width && s.height == list.height
+    let area = if known { changed(s.marks, r.marks) } else { canvas }
+    if area_is_empty(area) { return Damage { x: 0, y: 0, w: 0, h: 0 } }
+    std.mem.swap(mut s.marks, mut r.marks)
+    s.width = list.width
+    s.height = list.height
 
-/// Copies a list into buffers that are already big enough after a frame or two.
-priv fn remember(mut to: dlist.List, from: dlist.List) {
-    to.begin(from.width, from.height)
-    to.ops.append_copy(from.ops)
-    to.path.verbs.append_copy(from.path.verbs)
-    to.path.pts.append_copy(from.path.pts)
-    to.paints.append_copy(from.paints)
-    to.stops.append_copy(from.stops)
-    to.fx.append_copy(from.fx)
-    to.nums.append_copy(from.nums)
+    r.scratch.scan.work = 0
+    let touched = area
+    let base = background(list, area)
+    let clip = Clip { layer: NO_AREA, ..plain_clip(area) }
+    if base == NO_OP { each_row(mut px, canvas, area, .Clear) }
+    let _ = replay(mut r.scratch, list, s.images, if base == NO_OP { 0 } else { base }, clip, mut px, canvas, mut touched)
+    if base == NO_OP { each_row(mut px, canvas, area, .Finish) }
+    Damage { x: area.x0.to_u32(), y: area.y0.to_u32(), w: area_width(area).to_u32(), h: area_height(area).to_u32() }
 }
