@@ -14,7 +14,7 @@ pub fn compile(comp: model.Comp, move takes: Vec<Take>, last: f32) -> Scene fail
     let first = if takes.is_empty() { fail Unfit { reason: "it does not move" } } else { takes[0].at }
     let s = Stage.new(comp, move takes)
     let out = Out { links: [], made: Map.new(), paths: [], known: Map.new(), nodes: 0 }
-    let runs = [Run { from: 0, to: t.list.ops.len() } for t in s.takes]
+    let runs = [if t.list.ops.is_empty() { Run { from: 1, to: 1 } } else { Run { from: 0, to: t.list.ops.len() } } for t in s.takes]
     let nodes = build(s, mut out, runs, Here { maps: Vec.filled<geom.Mat>(runs.len(), geom.IDENTITY), outer: 0, chain: 1 }, 0)?
     let Out { links, paths, .. } = move out
     Scene { width: comp.width, height: comp.height, fps: comp.fps, first, last, links: move links, paths: move paths, nodes: move nodes }

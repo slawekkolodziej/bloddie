@@ -21,7 +21,8 @@ pub fn Take.new(at: f32, move list: dlist.List) -> Take {
 @derive(Copy, Eq, Show)
 priv struct Run { from: u64, to: u64 }
 priv const NOTHING: Run = Run { from: 0, to: 0 }
-@inline priv fn gone(r: Run) -> bool { r.to == r.from }
+/// Whether it is not there, which is not the same as having nothing in it.
+@inline priv fn gone(r: Run) -> bool { r.to == 0 }
 
 /// The numbers of a note, if the op is one.
 priv fn note_at(l: dlist.List, i: u64) -> Option<dlist.Span> {
@@ -149,4 +150,25 @@ priv fn settle(mut c: Clock, all: Vec<Hint>) {
     c.k = k
     c.c = a.y - a.x * k
     for h in all { c.hints.push(Hint { from: (h.from - c.c) / k, to: (h.to - c.c) / k, ease: h.ease }) }
+}
+
+/// Moments between whole frames at which something begins or ends, but not more than `most`.
+pub fn moments(comp: model.Comp, move takes: Vec<Take>, most: u64) -> Vec<f32> {
+    if takes.len() < 2 { return [] }
+    let (first, last) = (takes[0].at, takes[takes.len() - 1].at)
+    let s = Stage.new(comp, move takes)
+    let seen: Set<i64> = Set.new()
+    let out: Vec<f32> = []
+    for key in s.clocks.keys_view() {
+        let .Some(c) = s.clocks.get_view(key) else { continue }
+        if c.k == 0.0 { continue }
+        let all: Vec<f32> = []
+        for h in s.hints[clock_of(s, key)] { all.push(h.from); all.push(h.to) }
+        for l in comp.layers { all.push((l.in_point - c.c) / c.k); all.push((l.out_point - c.c) / c.k) }
+        for t in all {
+            if !(t > first && t < last) || (t - t.round()).abs() < 0.02 || out.len() >= most { continue }
+            if seen.insert((t * 64.0).round().to_i64()) { out.push(t) }
+        }
+    }
+    out
 }

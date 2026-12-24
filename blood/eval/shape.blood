@@ -171,7 +171,7 @@ priv fn paint(mut ev: Evaluator, comp: model.Comp, d: Draw, m: geom.Mat, scene: 
     let t = scene.t
     let own = m.mul(d.mat)
     let paper = if is_plain(ev) { geom.IDENTITY } else { own }
-    if !(own.det().abs() > 1e-12) || !own.det().is_finite() { return }
+    if !(own.det().abs() > 1e-12) && !is_plain(ev) || !own.det().is_finite() { return }
     match comp.shapes[d.shape.to_u64()].kind {
         .Fill { color, opacity, rule, blend } => {
             let alpha = opacity_at(comp, opacity, t) * d.alpha

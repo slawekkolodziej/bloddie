@@ -1,4 +1,4 @@
-/// `flatcli OUT FILE` writes a file and prints what is in it; `flatcli FILE` only prints.
+/// `flatcli OUT FILE` writes a file and prints what is in it; `flatcli FILE` only prints, and `flatcli --show FILE` all of it.
 namespace flatcli
 
 priv struct Skip { why: str }
@@ -12,26 +12,33 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
     0
 }
 
-priv fn takes_of(mut comp: model.Comp) -> Vec<flat.Take> fails { Skip } {
-    let ev = eval.Evaluator.new()
-    ev.modules |= dlist.PLAIN
+/// Lists of the frames, or of the frames and what is between them.
+priv fn takes_of(mut ev: eval.Evaluator, mut comp: model.Comp, times: Vec<f32>) -> Vec<flat.Take> fails { Skip } {
     let takes: Vec<flat.Take> = []
     let points: u64 = 0
     let (w, h) = (geom.max(comp.width, 1.0).round().to_u32(), geom.max(comp.height, 1.0).round().to_u32())
-    let frame = comp.in_point
-    while frame < comp.out_point {
-        for part in [0.0f32, 0.95] {
-            let at = if part > 0.0 && frame + 1.0 >= comp.out_point { comp.out_point - 0.002 } else { frame + part }
-            if at <= frame && part > 0.0 { break }
-            let l = dlist.List.new()
-            ev.frame(mut comp, at, geom.IDENTITY, w, h, mut l)
-            points += l.path.pts.len() + l.ops.len() * 4 + l.nums.len() / 2
-            if points > MOST_POINTS { fail Skip { why: "it is too large to compare all frames" } }
-            takes.push(flat.Take.new(at, move l))
-        }
-        frame += 1.0
+    for i in 0..times.len() {
+        let l = dlist.List.new()
+        // A little later, so that rounding does not make it the moment before.
+        let whole = i == 0 || times[i] - times[i - 1] < 0.06
+        ev.frame(mut comp, if whole { times[i] + 0.002 } else { times[i] }, geom.IDENTITY, w, h, mut l)
+        points += l.path.pts.len() + l.ops.len() * 4 + l.nums.len() / 2
+        if points > MOST_POINTS { fail Skip { why: "it is too large to compare all frames" } }
+        takes.push(flat.Take.new(times[i], move l))
     }
     takes
+}
+
+/// Moments, and one right before each to tell a jump from a move.
+priv fn times_of(comp: model.Comp, move whole: Vec<f32>) -> Vec<f32> {
+    whole.sort_by { a, b => if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+    let out: Vec<f32> = []
+    for t in whole {
+        if out.len() > 0 && t - 0.05 > out[out.len() - 1] + 0.05 { out.push(t - 0.05) }
+        out.push(t)
+    }
+    out.push(comp.out_point - 0.002)
+    out
 }
 
 priv fn report(path: str, to: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, Skip } {
@@ -40,7 +47,14 @@ priv fn report(path: str, to: str) -> str needs { std.sys.Fs } fails { std.sys.I
     let comp = loaded.comp
     if comp.texts.len() > 0 && comp.fonts.len() > 0 && comp.glyphs.is_empty() { fail Skip { why: "it has text in a font" } }
     if comp.styles.len() > 0 { eval.drop_untouched(mut comp) }
-    let takes = takes_of(mut comp)?
+    // One for both, because scripts belong to it.
+    let ev = eval.Evaluator.new()
+    ev.modules |= dlist.PLAIN
+    let frames: Vec<f32> = []
+    let frame = comp.in_point
+    while frame < comp.out_point - 0.01 { frames.push(frame); frame += 1.0 }
+    for t in flat.moments(comp, takes_of(mut ev, mut comp, frames)?, 600) { frames.push(t) }
+    let takes = takes_of(mut ev, mut comp, times_of(comp, move frames))?
     let scene = flat.compile(comp, move takes, comp.out_point) catch { flat.Unfit { reason } => fail Skip { why: reason } }
     let used = [false for _ in comp.images]
     note_images(scene.nodes, mut used)
@@ -52,7 +66,8 @@ priv fn report(path: str, to: str) -> str needs { std.sys.Fs } fails { std.sys.I
         pictures.push(flat.Picture { width: comp.images[i].width, height: comp.images[i].height, data: move image })
     }
     let file = flat.write(scene, pictures)
-    if to != "" { std.sys.Fs.write(to, file)? }
+    if to != "" && to != "--show" { std.sys.Fs.write(to, file)? }
+    if to == "--show" { return flat.show(scene) }
     let s = "OK\timages=$total"
     let c = flat.count(scene)
     for name in c.keys_view() { s.push("\t$name=${c.get_cloned(name) ?? 0}") }
