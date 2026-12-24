@@ -31,7 +31,7 @@ priv fn check_list(l: dlist.List, canvas: geom.Rect) {
             }
             .PopClip => { clips -= 1 }
             .Push { bounds } => open.push(bounds)
-            .Pop { .. } | .PopMatte { .. } => open.truncate(open.len() - 1)
+            .Pop { .. } | .PopMatte { .. } | .PopMap { .. } => open.truncate(open.len() - 1)
         }
     }
     assert open.len() == 1 && clips == 0

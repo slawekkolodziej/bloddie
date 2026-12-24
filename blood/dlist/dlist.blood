@@ -48,6 +48,8 @@ pub enum Blend {
     /// Destination times source alpha, everywhere in the layer: an intersecting mask.
     DstIn,
     Xor,
+    /// Source over destination, cut to the destination's alpha: paint that stays inside a layer.
+    Atop,
 }
 
 /// How a finished mask layer multiplies the layer below it.
@@ -59,21 +61,56 @@ pub enum Matte { Alpha, AlphaInverted, Luma, LumaInverted }
 @derive(Copy, Eq, Show, Hash)
 pub enum Fx {
     Blur { sigma_x: f32, sigma_y: f32, repeat_edge: bool }
-    /// Drawn under the layer, or instead of it when `only`.
-    DropShadow { color: Color, dx: f32, dy: f32, sigma: f32, only: bool }
-    /// Clipped to the layer: inner shadow and inner glow.
-    InnerShadow { color: Color, dx: f32, dy: f32, sigma: f32, blend: Blend }
+    /// Drawn under the layer, or instead of it when `only`. `gain` multiplies the blurred coverage,
+    /// which clamps: the "spread" of shadows and glows.
+    DropShadow { color: Color, dx: f32, dy: f32, sigma: f32, only: bool, gain: f32 = 1.0 }
+    /// Clipped to the layer: inner shadow and inner glow. Comes from the edges, or from the
+    /// `center` outward.
+    InnerShadow { color: Color, dx: f32, dy: f32, sigma: f32, blend: Blend, gain: f32 = 1.0, center: bool = false }
     /// Row-major 4x5 on straight color, offsets 0..1, at `m` in `List.nums`.
     ColorMatrix { m: Span }
     /// Four 256-entry tables (r, g, b, a) on straight color, values 0..1, in `List.nums`.
     Lut { tables: Span }
     /// Luma ramp through three colors, mixed with the original by `amount`.
     Tritone { shadows: Color, mids: Color, highlights: Color, amount: f32 }
+    /// Seven numbers in `List.nums`: scale and offset of hue (in turns), saturation and lightness,
+    /// then a stretch of the channels about their middle, as far as the color allows.
+    Hsl { m: Span }
+    /// Six weights in `List.nums` for red, yellow, green, cyan, blue and magenta parts of a gray.
+    Mono { m: Span }
+    /// Shading inside the layer where it and its mirror image, `(dx, dy)` either way, differ.
+    Satin { color: Color, dx: f32, dy: f32, sigma: f32, invert: bool }
+    /// A line of this width around the layer's shape.
+    Outline { color: Color, width: f32 }
+    /// Moves the layer's edge inward.
+    Shrink { by: f32 }
+    /// Moves pixels: redraws all of the layer's `Push` bounds from what the layer holds in them.
+    Warp { kind: Warp, m: Span }
+}
+
+/// Where each pixel comes from. All start with thirteen numbers: the matrices from device to layer
+/// space and back, and how many source pixels become one (not for `Map`). Their own follow, in layer space.
+@derive(Copy, Eq, Show, Hash)
+@repr(u8)
+pub enum Warp {
+    /// A row-major 3x3 projective map from result to source.
+    Pin
+    /// Tile x, y, width, height; layer width, height; result x0, y0, x1, y1; mirrored (0 or 1); how far
+    /// every other column is moved down, then every other row right, in tiles.
+    Tile
+    /// Center x, y; radius x, y; then the curve: 1/R, 1/asin(1/R), exponent, sign.
+    Bulge
+    /// Only in `PopMap`. Layer width, height; farthest move x, y; channel for x, y (0..10: red, green, blue,
+    /// alpha, luma, hue, lightness, saturation, one, half, zero); 1 if the layer wraps around.
+    Map
 }
 
 /// Images from this number on are glyphs with colors of their own, such as emoji.
 pub const GLYPH_IMAGES: u32 = 1 << 24
 
+/// Whoever writes a list keeps it well formed, and `raster` relies on that: every `Push` and `PushClip`
+/// has its own end, spans lie inside their pools, and what erases or moves pixels of the layer below
+/// (`DstIn`, `PopMatte`, `PopMap`) comes right inside that layer, not in a `PushClip`.
 @derive(Copy, Eq, Show)
 pub enum Op {
     Fill { path: PathRef, rule: FillRule, paint: u32, blend: Blend, bounds: geom.Rect }
@@ -88,6 +125,9 @@ pub enum Op {
     Pop { alpha: f32, blend: Blend, fx: Span, bounds: geom.Rect }
     /// Multiplies the layer below by the top layer, which is dropped.
     PopMatte { mode: Matte }
+    /// Moves the pixels of the layer below by the colors of the top layer, which is dropped. `m` is
+    /// for [[Warp]]'s `Map`.
+    PopMap { m: Span }
 }
 
 /// Buffers are cleared and refilled every frame; after the first frames nothing allocates.

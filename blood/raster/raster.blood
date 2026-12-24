@@ -64,6 +64,74 @@ pub fn Renderer.new() -> Renderer { Renderer { scratch: new_scratch(), marks: []
 @inline
 priv fn canvas_area(width: u32, height: u32) -> Area { Area { x0: 0, y0: 0, x1: width.to_i32(), y1: height.to_i32() } }
 
+priv const NO_OP: u64 = 0xFFFF_FFFF_FFFF_FFFF
+
+/// The last op that fills `area` with an opaque color which nothing after it erases, or `NO_OP`.
+/// From there on every pixel is opaque: nothing to clear before, nothing to convert after.
+@overflow(wrap)
+priv fn background(l: dlist.List, area: Area) -> u64 {
+    let found = NO_OP
+    let layers: u32 = 0
+    let clips: u32 = 0
+    for i in 0..l.ops.len() {
+        let mode = dlist.Blend.Normal
+        match l.ops[i] {
+            .Fill { path, paint, blend, bounds, .. } => {
+                mode = blend
+                if layers + clips == 0 && blend is .Normal && l.paints[paint.to_u64()] is .Solid(c) && c.a >= 1.0 {
+                    // Four points could also be one curve, but not with four verbs.
+                    let inside = area_intersect(area_around(bounds), area) == area
+                    if inside && path.verbs.len > 3 && surrounds(run_of(l.path.pts, path.pts), area) { found = i }
+                }
+            }
+            .Image { blend, .. } => { mode = blend }
+            .PushClip { .. } => { clips += 1 }
+            .PopClip => { clips -= 1 }
+            .Push(_) => { layers += 1 }
+            .Pop { blend, .. } => {
+                layers -= 1
+                mode = blend
+            }
+            .PopMatte(_) | .PopMap(_) => {
+                layers -= 1
+                mode = .DstIn
+            }
+        }
+        if layers == 0 && (mode is .DstIn || mode is .DstOut || mode is .Xor) { found = NO_OP }
+    }
+    found
+}
+
+/// Whether these are the corners of a box around `a`, one after another.
+priv fn surrounds(p: [geom.Vec2], a: Area) -> bool {
+    if p.len != 4 { return false }
+    let seen: u32 = 0
+    let last: u32 = 0
+    for k in 0u64..4 {
+        let right = p[k].x >= a.x1.to_f32()
+        let low = p[k].y >= a.y1.to_f32()
+        if !(right || p[k].x <= a.x0.to_f32()) || !(low || p[k].y <= a.y0.to_f32()) { return false }
+        let corner = (if right { 1u32 } else { 0 }) | (if low { 2u32 } else { 0 })
+        // Opposite corners in a row would cross over.
+        if k > 0 && corner ^ last == 3 { return false }
+        seen |= 1u32 << corner
+        last = corner
+    }
+    seen == 15
+}
+
+@derive(Copy)
+priv enum RowJob { Clear, Finish }
+
+@overflow(wrap)
+priv fn each_row(mut px: [u8], canvas: Area, area: Area, job: RowJob) {
+    let n = area_width(area) * 4
+    for y in area.y0..area.y1 {
+        let at = offset_in(view_of(canvas), area.x0, y)
+        if job is .Clear { fill_row(mut px[at..at + n], 0) } else { unpremultiply_row(mut px[at..at + n]) }
+    }
+}
+
 /// Draws `list` into `px`, which is `width * height * 4` bytes of straight RGBA8 and must still
 /// hold the surface's previous frame unless `fresh`. Returns the rectangle that was redrawn.
 /// Draws nothing if `px` is too short or a side is zero or above 16384.
@@ -78,18 +146,12 @@ pub fn Renderer.render(mut r: Renderer, mut s: Surface, list: dlist.List, mut px
     s.width = list.width
     s.height = list.height
 
-    let view = view_of(canvas)
-    let n = area_width(area) * 4
-    for y in area.y0..area.y1 {
-        let at = offset_in(view, area.x0, y)
-        fill_row(mut px[at..at + n], 0)
-    }
     r.scratch.scan.work = 0
     let touched = area
-    let _ = replay(mut r.scratch, list, s.images, 0, plain_clip(area), mut px, canvas, mut touched)
-    for y in area.y0..area.y1 {
-        let at = offset_in(view, area.x0, y)
-        unpremultiply_row(mut px[at..at + n])
-    }
+    let base = background(list, area)
+    let clip = Clip { layer: NO_AREA, ..plain_clip(area) }
+    if base == NO_OP { each_row(mut px, canvas, area, .Clear) }
+    let _ = replay(mut r.scratch, list, s.images, if base == NO_OP { 0 } else { base }, clip, mut px, canvas, mut touched)
+    if base == NO_OP { each_row(mut px, canvas, area, .Finish) }
     Damage { x: area.x0.to_u32(), y: area.y0.to_u32(), w: area_width(area).to_u32(), h: area_height(area).to_u32() }
 }

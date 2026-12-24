@@ -84,6 +84,7 @@ priv fn ref_blend(mode: dlist.Blend, dst: u32, src: u32) -> [f64; 4] {
             .Add => (sp + dp).min(1.0)
             .DstOut => dp * (1.0 - sa)
             .Xor => sp * (1.0 - da) + dp * (1.0 - sa)
+            .Atop => sp * da + dp * (1.0 - sa)
             _ => if k == 3 { sa + da - sa * da } else { sp * (1.0 - da) + dp * (1.0 - sa) + sa * da * m[k] }
         }
     }

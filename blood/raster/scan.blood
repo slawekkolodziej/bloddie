@@ -202,4 +202,4 @@ priv fn scan_row(mut s: Scanner, y: u64, even_odd: bool) {
 }
 
 @inline
-priv fn fill_cov(mut out: [u8], value: u8) { for i in 0..out.len { out[i] = value } }
+priv fn fill_cov(mut out: [u8], value: u8) { for x in mut out { x = value } }

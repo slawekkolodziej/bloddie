@@ -77,19 +77,21 @@ priv fn walk(mut e: Edges, verbs: [geom.Verb], pts: [geom.Vec2]) {
                 add_line(mut e, at, start)
                 at = start
                 if v is .Move {
-                    start = pts[i]
+                    start = near(pts[i])
                     at = start
                     i += 1
                 }
             }
             .Line => {
-                add_line(mut e, at, pts[i])
-                at = pts[i]
+                let to = near(pts[i])
+                add_line(mut e, at, to)
+                at = to
                 i += 1
             }
             .Cubic => {
-                add_cubic(mut e, at, pts[i], pts[i + 1], pts[i + 2])
-                at = pts[i + 2]
+                let to = near(pts[i + 2])
+                add_cubic(mut e, at, near(pts[i]), near(pts[i + 1]), to)
+                at = to
                 i += 3
             }
         }
@@ -106,8 +108,8 @@ priv fn add_line(mut e: Edges, a: geom.Vec2, b: geom.Vec2) {
     let y0 = snap(a.y)
     let y1 = snap(b.y)
     if y0 == y1 { return }
-    let x0 = near(a.x)
-    let x1 = near(b.x)
+    let x0 = a.x
+    let x1 = b.x
     let wind: i32 = 1
     if y1 < y0 {
         std.mem.swap(mut y0, mut y1)
@@ -134,8 +136,10 @@ priv fn add_line(mut e: Edges, a: geom.Vec2, b: geom.Vec2) {
     e.heads[row] = id
 }
 
-@inline priv fn near(x: f32) -> f32 { x.max(-FAR).min(FAR) }
-@inline priv fn snap(y: f32) -> i32 { (near(y) * 1024.0 + 0.5).floor().to_i32() }
+/// NaN becomes a number too.
+priv fn near(p: geom.Vec2) -> geom.Vec2 { geom.vec2(p.x.max(-FAR).min(FAR), p.y.max(-FAR).min(FAR)) }
+
+@inline(always) priv fn snap(y: f32) -> i32 { (y * 1024.0 + 0.5).floor().to_i32() }
 
 /// Adds, to every row, how much of it lies above `y`. Two calls make an edge at the left border.
 @inline

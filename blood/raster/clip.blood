@@ -8,12 +8,14 @@ priv struct Clip {
     /// Where the coverage of `home`, row by row, starts in `Scratch.masks`, or `NO_MASK`.
     priv mask: u64
     priv home: Area
+    /// The layer all of this is in, or nothing on the canvas.
+    priv layer: Area
 }
 
 priv const NO_MASK: u64 = 0xFFFF_FFFF_FFFF_FFFF
 
 @inline
-priv fn plain_clip(area: Area) -> Clip { Clip { area, mask: NO_MASK, home: area } }
+priv fn plain_clip(area: Area) -> Clip { Clip { area, mask: NO_MASK, home: area, layer: area } }
 
 /// Where the mask of `c`, which must have one, holds pixel `(x, y)`.
 @inline
@@ -42,7 +44,7 @@ priv fn narrow(mut s: Scratch, path: geom.Path, at: dlist.PathRef, rule: dlist.F
             // Nothing to store as long as every row is covered whole.
             if s.scan.count == 1 && s.scan.spans[0] == whole { continue }
             s.masks.resize_u8(start + size, 0)
-            inner = Clip { area, mask: start, home: area }
+            inner = Clip { area, mask: start, home: area, ..clip }
             for k in 0..y { add_cover(mut s.masks, clip, inner, k, whole) }
         }
         for p in found(s.scan) { add_cover(mut s.masks, clip, inner, y, p) }

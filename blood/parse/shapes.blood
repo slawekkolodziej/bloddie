@@ -1,244 +1,189 @@
 /// Shape layers and glyph outlines.
 namespace parse
 
-/// Parses a shape list into one contiguous run of `Comp.shapes`. Nested groups finish first, so
-/// each list waits on the `shapes` stack until it is complete.
-priv fn shape_list(mut l: Loader, v: Val) -> model.Span {
-    let base = l.shapes.len()
-    let it = l.j.items(v)
-    loop {
-        let item = l.j.next(mut it)
-        if !item.exists() { break }
-        let o = l.j.open(item)
-        if shape_kind(mut l, o) is .Some(kind) {
-            let shape = model.Shape { kind, name: name(mut l, o, K_NM), hidden: flag(l, o, K_HD) }
-            l.shapes.push(shape)
-        }
-        l.j.close(o)
-    }
-    let at = l.c.shapes.len()
-    for i in base..l.shapes.len() { l.c.shapes.push(l.shapes[i]) }
-    l.shapes.truncate(base)
-    span(at, l.c.shapes.len())
-}
+priv const PAINT: [Row; 9] = [
+    Row { key: 'c', kind: .ShapeColor, default: 0.0 }, val('o', 100.0), plain(K_BM, 0.0), plain('r', 1.0)
+    // Strokes only.
+    val('w', 1.0), val(K_ML, 4.0), opt(K_ML2, .Scalar), plain(K_LJ, 2.0), plain(K_LC, 2.0)
+]
+priv const GRADIENT: [Row; 5] = [opt('s', .Point), opt('e', .Point), opt('h', .Scalar), opt('a', .Scalar), plain('t', 1.0)]
+priv const RECT: [Row; 3] = [opt('p', .Point), opt('s', .Point), opt('r', .Scalar)]
+priv const STAR: [Row; 8] = [
+    opt('p', .Point), val(K_PT, 5.0), val('r', 0.0), val(K_OR, 0.0), val(K_OS, 0.0), opt(K_IR, .Scalar), opt(K_IS, .Scalar), plain(K_SY, 1.0)
+]
+priv const TRIM: [Row; 4] = [val('s', 0.0), val('e', 100.0), val('o', 0.0), plain('m', 1.0)]
+priv const REPEATER: [Row; 3] = [val('c', 1.0), val('o', 0.0), plain('m', 1.0)]
+priv const REPEATED: [Row; 2] = [val(K_SO, 100.0), val(K_EO, 100.0)]
+priv const ZIGZAG: [Row; 3] = [val('s', 0.0), val('r', 0.0), val(K_PT, 1.0)]
+/// Round corners, pucker, offset, twist and merge have a field or two each.
+priv const MODIFIER: [Row; 7] = [
+    val('r', 0.0), val('a', 0.0), opt('c', .Point), plain(K_MM, 1.0), plain(K_LJ, 2.0), val(K_ML, 4.0), opt(K_ML2, .Scalar)
+]
+priv const TRANSFORM: [Row; 11] = [
+    opt('a', .Position), opt('s', .Scale), opt('r', .Scalar), opt(K_RZ, .Scalar), opt(K_RX, .Scalar), opt(K_RY, .Scalar)
+    opt(K_OR, .Angles), opt('o', .Scalar), opt(K_SK, .Scalar), opt(K_SA, .Scalar), opt('p', .Position)
+]
 
 /// Recurses into groups; the JSON depth limit bounds that.
-priv fn shape_kind(mut l: Loader, o: Obj) -> Option<model.ShapeKind> {
-    let ty = l.j.word(get(l, o, K_TY))
-    let reversed = num(l, o, 'd', 1.0) == 3.0
+@overflow(wrap)
+priv fn shape(mut l: Loader, v: u32) {
+    let ty = word(l, get(l, v, K_TY))
+    let reversed = num(l, get(l, v, 'd'), 1.0) == 3.0
     if ty == TY_GROUP {
-        let it = get(l, o, K_IT)
+        let it = get(l, v, K_IT)
         let transform = group_transform(mut l, it)
-        return .Some(.Group { items: shape_list(mut l, it), transform })
-    }
-    if ty == TY_PATH {
-        let bezier = path_prop(mut l, get(l, o, K_KS), get(l, o, K_CLOSED))
-        return if bezier.is_absent() { .None } else { .Some(.Path { bezier, reversed }) }
-    }
-    if ty == TY_FILL {
-        let color = shape_color(mut l, o)
-        return .Some(.Fill { color, opacity: field_or(mut l, o, 'o', 100.0), rule: fill_rule(l, o), blend: blend(l, o) })
-    }
-    if ty == TY_STROKE {
-        let color = shape_color(mut l, o)
-        let opacity = field_or(mut l, o, 'o', 100.0)
-        return .Some(.Stroke { color, opacity, stroke: stroke(mut l, o), blend: blend(l, o) })
-    }
-    if ty == TY_GRAD_FILL || ty == TY_GRAD_STROKE {
-        let g = gradient(mut l, o)
-        if g.color_stops == 0 { return .None }
-        let at = l.c.gradients.len().to_u32()
-        l.c.gradients.push(g)
-        let opacity = field_or(mut l, o, 'o', 100.0)
-        return .Some(if ty == TY_GRAD_FILL { .GradFill { gradient: at, opacity, rule: fill_rule(l, o), blend: blend(l, o) } } else {
-            .GradStroke { gradient: at, opacity, stroke: stroke(mut l, o), blend: blend(l, o) }
-        })
-    }
-    if ty == TY_RECT {
-        let center = field(mut l, o, 'p', POINT)
-        let size = field(mut l, o, 's', POINT)
-        return .Some(.Rect { center, size, round: field(mut l, o, 'r', SCALAR), reversed })
-    }
-    if ty == TY_ELLIPSE {
-        let center = field(mut l, o, 'p', POINT)
-        return .Some(.Ellipse { center, size: field(mut l, o, 's', POINT), reversed })
-    }
-    if ty == TY_STAR { return .Some(star(mut l, o, reversed)) }
-    if ty == TY_TRIM {
-        let start = field_or(mut l, o, 's', 0.0)
-        let end = field_or(mut l, o, 'e', 100.0)
+        let items = list(mut l, it, .Shape)
+        add(mut l, v, .Group { items, transform })
+    } else if ty == TY_PATH {
+        let bezier = path_prop(mut l, get(l, v, K_KS), get(l, v, K_CLOSED))
+        if !bezier.is_absent() { add(mut l, v, .Path { bezier, reversed }) }
+    } else if ty == TY_FILL || ty == TY_STROKE { paint(mut l, v, ty == TY_STROKE, model.NONE) } else if ty == TY_GRAD_FILL || ty == TY_GRAD_STROKE {
+        let colors = gradient(mut l, v)
+        if colors != model.NONE { paint(mut l, v, ty == TY_GRAD_STROKE, colors) }
+    } else if ty == TY_RECT {
+        read(mut l, v, RECT)
+        add(mut l, v, .Rect { center: l.p[0], size: l.p[1], round: l.p[2], reversed })
+    } else if ty == TY_ELLIPSE {
+        read(mut l, v, RECT)
+        add(mut l, v, .Ellipse { center: l.p[0], size: l.p[1], reversed })
+    } else if ty == TY_STAR {
+        read(mut l, v, STAR)
+        let star: model.ShapeKind = .Star {
+            center: l.p[0], points: l.p[1], rot: l.p[2], outer: l.p[3], outer_round: l.p[4], inner: l.p[5], inner_round: l.p[6]
+            polygon: l.n[7] == 2.0, reversed
+        }
+        add(mut l, v, star)
+    } else if ty == TY_TRIM {
+        read(mut l, v, TRIM)
         // `m` 2 is "individually": all paths trimmed as if they were one.
-        return .Some(.Trim { start, end, offset: field_or(mut l, o, 'o', 0.0), each: int(l, o, 'm', 1) != 2 })
-    }
-    if ty == TY_REPEATER { return .Some(repeater(mut l, o)) }
-    if ty == TY_ROUND { return .Some(.Round { radius: field_or(mut l, o, 'r', 0.0) }) }
-    if ty == TY_MERGE { return .Some(.Merge { mode: merge_mode(int(l, o, K_MM, 1)) }) }
-    if ty == TY_PUCKER { return .Some(.Pucker { amount: field_or(mut l, o, 'a', 0.0) }) }
-    if ty == TY_ZIGZAG {
-        let size = field_or(mut l, o, 's', 0.0)
-        let ridges = field_or(mut l, o, 'r', 0.0)
-        let points = field_or(mut l, o, K_PT, 1.0)
-        return .Some(.Zigzag { size, ridges, smooth: l.c.nums[points.at] == 2.0 })
-    }
-    if ty == TY_OFFSET {
-        let amount = field_or(mut l, o, 'a', 0.0)
-        return .Some(.Offset { amount, join: join(l, o), miter: miter(mut l, o) })
-    }
-    if ty == TY_TWIST {
-        let angle = field_or(mut l, o, 'a', 0.0)
-        return .Some(.Twist { angle, center: field(mut l, o, 'c', POINT) })
-    }
-    if ty != TY_TRANSFORM && ty != TY_NONE { warn(mut l, WARN_UNKNOWN_SHAPE) }
-    .None
+        add(mut l, v, .Trim { start: l.p[0], end: l.p[1], offset: l.p[2], each: l.n[3] != 2.0 })
+    } else if ty == TY_REPEATER {
+        let tr = get(l, v, K_TR)
+        let transform = transform(mut l, tr)
+        read(mut l, tr, REPEATED)
+        let start_opacity = l.p[0]
+        let end_opacity = l.p[1]
+        read(mut l, v, REPEATER)
+        add(mut l, v, .Repeater { copies: l.p[0], offset: l.p[1], above: l.n[2] != 2.0, transform, start_opacity, end_opacity })
+    } else if ty == TY_ZIGZAG {
+        read(mut l, v, ZIGZAG)
+        add(mut l, v, .Zigzag { size: l.p[0], ridges: l.p[1], smooth: num_at(l, l.p[2].at) == 2.0 })
+    } else if ty != TY_TRANSFORM && ty != TY_NONE { modifier(mut l, v, ty) }
 }
+
+priv fn modifier(mut l: Loader, v: u32, ty: u32) {
+    read(mut l, v, MODIFIER)
+    if ty == TY_ROUND { add(mut l, v, .Round { radius: l.p[0] }) } else if ty == TY_PUCKER { add(mut l, v, .Pucker { amount: l.p[1] }) } else if ty == TY_TWIST {
+        add(mut l, v, .Twist { angle: l.p[1], center: l.p[2] })
+    } else if ty == TY_MERGE {
+        add(mut l, v, .Merge { mode: match l.n[3].to_u32() { 2 => .Add, 3 => .Subtract, 4 => .Intersect, 5 => .Exclude, _ => .Merge } })
+    } else if ty == TY_OFFSET {
+        add(mut l, v, .Offset { amount: l.p[1], join: join(l.n[4]), miter: either(l.p[6], l.p[5]) })
+    } else { warn(mut l, WARN_UNKNOWN_SHAPE) }
+}
+
+/// Every kind comes here on its own. Picking one with a big `if` expression makes LLVM take all of
+/// them apart field by field.
+@inline(never)
+priv fn add(mut l: Loader, v: u32, kind: model.ShapeKind) {
+    let name = name(mut l, v, K_NM)
+    let hidden = flag(l, get(l, v, K_HD))
+    put(mut l.shapes, model.Shape { kind, name, hidden })
+}
+
+@overflow(wrap)
+priv fn either(a: model.Prop, b: model.Prop) -> model.Prop { if a.is_absent() { b } else { a } }
 
 /// The transform a group carries as one of its items; 0, the identity, when it has none.
-priv fn group_transform(mut l: Loader, items: Val) -> u32 {
-    let it = l.j.items(items)
+priv fn group_transform(mut l: Loader, group: u32) -> u32 {
     let found: u32 = 0
-    loop {
-        let v = l.j.next(mut it)
-        if !v.exists() { return found }
-        let o = l.j.open(v)
-        if l.j.word(get(l, o, K_TY)) == TY_TRANSFORM { found = transform(mut l, o) }
-        l.j.close(o)
+    let v = items(l, group)
+    while v != 0 {
+        if word(l, get(l, v, K_TY)) == TY_TRANSFORM { found = transform(mut l, v) }
+        v = after(l, group, v)
     }
+    found
 }
 
-/// `o` is a layer's `ks`, a group's or repeater's `tr`, or a text animator's `a`. Missing
+/// `v` is a layer's `ks`, a group's or repeater's `tr`, or a text animator's `a`. Missing
 /// properties stay absent.
-priv fn transform(mut l: Loader, o: Obj) -> u32 {
-    let t = l.c.transforms[0]
-    let p = get(l, o, 'p')
-    let split = l.j.open(p)
-    let x = get(l, split, 'x')
-    t.split = flag(l, split, 's') || !get(l, split, 'k').exists() && l.j.is_object(x)
-    if t.split {
-        t.pos = prop(mut l, x, SCALAR)
-        t.pos_y = field(mut l, split, 'y', SCALAR)
-        t.pos_z = field(mut l, split, 'z', SCALAR)
-    }
-    l.j.close(split)
-    if !t.split { t.pos = prop(mut l, p, POSITION) }
-    t.anchor = field(mut l, o, 'a', POSITION)
-    t.scale = field(mut l, o, 's', SCALE)
-    let r = get(l, o, 'r')
-    t.rot = prop(mut l, if r.exists() { r } else { get(l, o, K_RZ) }, SCALAR)
-    t.rot_x = field(mut l, o, K_RX, SCALAR)
-    t.rot_y = field(mut l, o, K_RY, SCALAR)
-    t.orient = field(mut l, o, K_OR, ANGLES)
-    t.opacity = field(mut l, o, 'o', SCALAR)
-    t.skew = field(mut l, o, K_SK, SCALAR)
-    t.skew_axis = field(mut l, o, K_SA, SCALAR)
-    l.c.transforms.push(t)
+@inline(never) @overflow(wrap)
+priv fn transform(mut l: Loader, v: u32) -> u32 {
+    let p = get(l, v, 'p')
+    let x = get(l, p, 'x')
+    let split = flag(l, get(l, p, 's')) || get(l, p, 'k') == 0 && is_object(l, x)
+    let pos_x = prop(mut l, x, .Scalar)
+    let pos_y = prop(mut l, get(l, p, 'y'), .Scalar)
+    let pos_z = prop(mut l, get(l, p, 'z'), .Scalar)
+    read(mut l, v, TRANSFORM)
+    put(mut l.c.transforms, model.Transform {
+        anchor: l.p[0], pos: if split { pos_x } else { l.p[10] }, split, pos_y, pos_z, scale: l.p[1], rot: either(l.p[2], l.p[3])
+        rot_x: l.p[4], rot_y: l.p[5], orient: l.p[6], opacity: l.p[7], skew: l.p[8], skew_axis: l.p[9]
+    })
     l.c.transforms.len().to_u32() - 1
 }
 
-/// Before version 4.1.9 shape colors ran to 255.
-priv fn shape_color(mut l: Loader, o: Obj) -> model.Prop {
-    let p = field(mut l, o, 'c', if l.version < version(4, 1, 9) { Spec { unit: 1.0 / 255.0, ..COLOR } } else { COLOR })
-    if !p.is_absent() { return p }
-    prop_of(mut l, [0.0, 0.0, 0.0, 1.0])
-}
-
-priv fn prop_of(mut l: Loader, xs: [f32]) -> model.Prop {
-    let at = l.c.nums.len().to_u32()
-    for x in xs { push_num(mut l, x) }
-    model.Prop { at, ..constant(xs.len().to_u32()) }
-}
-
-priv fn star(mut l: Loader, o: Obj, reversed: bool) -> model.ShapeKind {
-    let center = field(mut l, o, 'p', POINT)
-    let points = field_or(mut l, o, K_PT, 5.0)
-    let rot = field_or(mut l, o, 'r', 0.0)
-    let outer = field_or(mut l, o, K_OR, 0.0)
-    let outer_round = field_or(mut l, o, K_OS, 0.0)
-    let inner = field(mut l, o, K_IR, SCALAR)
-    let inner_round = field(mut l, o, K_IS, SCALAR)
-    let polygon = int(l, o, K_SY, 1) == 2
-    .Star { center, points, rot, outer, outer_round, inner, inner_round, polygon, reversed }
-}
-
-priv fn repeater(mut l: Loader, o: Obj) -> model.ShapeKind {
-    let copies = field_or(mut l, o, 'c', 1.0)
-    let offset = field_or(mut l, o, 'o', 0.0)
-    let tr = l.j.open(get(l, o, K_TR))
-    let start_opacity = field_or(mut l, tr, K_SO, 100.0)
-    let end_opacity = field_or(mut l, tr, K_EO, 100.0)
-    let transform = transform(mut l, tr)
-    l.j.close(tr)
-    .Repeater { copies, offset, above: int(l, o, 'm', 1) != 2, transform, start_opacity, end_opacity }
-}
-
-priv fn gradient(mut l: Loader, o: Obj) -> model.Gradient {
-    let start = field(mut l, o, 's', POINT)
-    let end = field(mut l, o, 'e', POINT)
-    let highlight = field(mut l, o, 'h', SCALAR)
-    let highlight_angle = field(mut l, o, 'a', SCALAR)
-    let g = l.j.open(get(l, o, 'g'))
-    let ramp = field(mut l, g, 'k', RAMP)
-    let stops = int(l, g, 'p', std.u32.MAX)
-    l.j.close(g)
-    if ramp.slot.to_u64() < l.slots.len() {
-        let given = l.j.open(l.slots[ramp.slot])
-        stops = int(l, given, 'p', stops)
-        l.j.close(given)
+/// Fills and strokes, `gradient` being `NONE` for a plain color.
+@inline(never) @overflow(wrap)
+priv fn paint(mut l: Loader, v: u32, stroked: bool, gradient: u32) {
+    read(mut l, v, PAINT)
+    let color = l.p[0]
+    let opacity = l.p[1]
+    let blend = blend(l.n[2])
+    if !stroked {
+        let rule: model.FillRule = if l.n[3] == 2.0 { .EvenOdd } else { .NonZero }
+        if gradient == model.NONE { add(mut l, v, .Fill { color, opacity, rule, blend }) } else { add(mut l, v, .GradFill { gradient, opacity, rule, blend }) }
+        return
     }
-    let color_stops = fit_ramp(mut ramp, stops)
-    model.Gradient { radial: int(l, o, 't', 1) == 2, start, end, highlight, highlight_angle, ramp, color_stops }
+    let cap: model.Cap = if l.n[8] == 1.0 { .Butt } else if l.n[8] == 3.0 { .Square } else { .Round }
+    let s = model.Stroke { width: l.p[4], cap, join: join(l.n[7]), miter: either(l.p[6], l.p[5]), dashes: NOTHING.keys, dash_offset: NOTHING }
+    l.dash_offset = NOTHING
+    let d = list(mut l, get(l, v, 'd'), .Dash)
+    // An odd pattern repeats with dashes and gaps swapped, as in SVG.
+    if d.len % 2 == 1 {
+        for i in 0..d.len { put(mut l.c.dashes, l.c.dashes[d.at + i]) }
+        d.len *= 2
+    }
+    s.dashes = d
+    s.dash_offset = l.dash_offset
+    put(mut l.c.strokes, s)
+    let stroke = l.c.strokes.len().to_u32() - 1
+    if gradient == model.NONE { add(mut l, v, .Stroke { color, opacity, stroke, blend }) } else { add(mut l, v, .GradStroke { gradient, opacity, stroke, blend }) }
 }
 
-/// The number of color stops that really fit in the ramp, which is cut to whole stops.
-priv fn fit_ramp(mut ramp: model.Prop, stops: u32) -> u32 {
-    let n = std.num.min<u32>(stops, ramp.dims / 4)
+@overflow(wrap)
+priv fn dash(mut l: Loader, v: u32) {
+    let p = prop(mut l, get(l, v, 'v'), .Scalar)
+    if p.is_absent() { return }
+    if word(l, get(l, v, 'n')) == 'o' { l.dash_offset = p } else { put(mut l.c.dashes, p) }
+}
+
+/// The index of a new gradient, or `NONE` when it has no colors.
+@cold @overflow(wrap)
+priv fn gradient(mut l: Loader, v: u32) -> u32 {
+    let g = get(l, v, 'g')
+    let k = get(l, g, 'k')
+    let slot = slot_value(mut l, get(l, k, K_SID))
+    let given = get(l, slot, 'p')
+    let ramp = prop(mut l, k, .Ramp)
+    let color_stops = fit_ramp(l, mut ramp, if given != 0 { given } else { get(l, g, 'p') })
+    if color_stops == 0 { return model.NONE }
+    read(mut l, v, GRADIENT)
+    put(mut l.c.gradients, model.Gradient {
+        radial: l.n[4] == 2.0, start: l.p[0], end: l.p[1], highlight: l.p[2], highlight_angle: l.p[3], ramp, color_stops
+    })
+    l.c.gradients.len().to_u32() - 1
+}
+
+/// The number of color stops, as `stops` says, that really fit in the ramp, which is cut to whole stops.
+@inline(never) @overflow(wrap)
+priv fn fit_ramp(l: Loader, mut ramp: model.Prop, stops: u32) -> u32 {
+    let n = std.num.min<u32>(num(l, stops, 1e9).to_u32(), ramp.dims / 4)
     ramp.dims = n * 4 + (ramp.dims - n * 4) / 2 * 2
     n
 }
 
-priv fn stroke(mut l: Loader, o: Obj) -> u32 {
-    let width = field_or(mut l, o, 'w', 1.0)
-    let miter = miter(mut l, o)
-    let base = l.c.dashes.len()
-    let offset = model.Prop.absent()
-    let it = l.j.items(get(l, o, 'd'))
-    loop {
-        let v = l.j.next(mut it)
-        if !v.exists() { break }
-        // A direction flag shares the key `d` on some exports; that is a number, not an entry.
-        if !l.j.is_object(v) { continue }
-        let d = l.j.open(v)
-        let p = field(mut l, d, 'v', SCALAR)
-        if !p.is_absent() { if l.j.word(get(l, d, 'n')) == 'o' { offset = p } else { l.c.dashes.push(p) } }
-        l.j.close(d)
-    }
-    // An odd pattern repeats with dashes and gaps swapped, as in SVG.
-    let n = l.c.dashes.len() - base
-    if n % 2 == 1 { for i in 0..n { l.c.dashes.push(l.c.dashes[base + i]) } }
-    let dashes = span(base, l.c.dashes.len())
-    let c = int(l, o, K_LC, 2)
-    let cap: model.Cap = if c == 1 { .Butt } else if c == 3 { .Square } else { .Round }
-    l.c.strokes.push(model.Stroke { width, cap, join: join(l, o), miter, dashes, dash_offset: offset })
-    l.c.strokes.len().to_u32() - 1
-}
-
-priv fn join(l: Loader, o: Obj) -> model.Join {
-    let j = int(l, o, K_LJ, 2)
-    if j == 1 { .Miter } else if j == 3 { .Bevel } else { .Round }
-}
-
-priv fn miter(mut l: Loader, o: Obj) -> model.Prop {
-    let p = field(mut l, o, K_ML2, SCALAR)
-    if p.is_absent() { field_or(mut l, o, K_ML, 4.0) } else { p }
-}
-
-priv fn fill_rule(l: Loader, o: Obj) -> model.FillRule { if int(l, o, 'r', 1) == 2 { .EvenOdd } else { .NonZero } }
+priv fn join(j: f32) -> model.Join { if j == 1.0 { .Miter } else if j == 3.0 { .Bevel } else { .Round } }
 
 /// Lottie blend modes run from 0 to 17.
-priv fn blend(l: Loader, o: Obj) -> u8 {
-    let b = int(l, o, K_BM, 0)
-    if b > 17 { 0 } else { b.to_u8() }
-}
-
-priv fn merge_mode(m: u32) -> model.MergeMode {
-    match m { 2 => .Add, 3 => .Subtract, 4 => .Intersect, 5 => .Exclude, _ => .Merge }
-}
+priv fn blend(b: f32) -> u8 { if b > 17.0 { 0 } else { b.to_u32().to_u8() } }

@@ -32,7 +32,8 @@ test "broken stops still give a ramp" {
         [stop(nan, RED), stop(0.5, BLUE)], [stop(0.9, RED), stop(0.1, BLUE)],
         [stop(0.0, dlist.Color { r: nan, g: 1e30, b: -1e30, a: nan }), stop(1.0, RED)],
     ] {
-        let _ = ramp_of(stops, 1.0)
+        let last = ramp_of(stops, 1.0)[1023]
+        assert last == RED_PX || last == BLUE_PX
     }
 }
 

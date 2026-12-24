@@ -77,7 +77,7 @@ priv fn replay(
             }
             .PushClip { path, rule, bounds } => {
                 if s.depth >= MAX_DEPTH {
-                    i = scope_end(list, i)
+                    i = scope_of(list, i).end
                 } else {
                     let masks = s.masks.len()
                     let held = s.held
@@ -90,55 +90,118 @@ priv fn replay(
                 }
             }
             .Push(bounds) => {
-                let end = scope_end(list, i)
-                let (alpha, blend, fx, matte) = match list.ops[end] {
-                    .Pop { alpha, blend, fx, .. } => (unit_byte(alpha), blend, fx, dlist.Matte.Alpha)
-                    .PopMatte(mode) => (255u32, dlist.Blend.DstIn, dlist.Span { at: 0, len: 0 }, mode)
-                    _ => return end
-                }
+                let Extent { end, reach } = scope_of(list, i)
                 let own = area_around(bounds)
-                let reach = if fx.len > 0 { measure_fx(list, fx).reach } else { NO_REACH }
                 // What it draws, spread by its effects, as far as that can still reach the clip.
-                let area = area_intersect(area_spread(own, reach), area_sources(clip.area, reach))
+                let area = area_spread(own, reach)
+                if !reach.whole || area_is_empty(clip.area) { area = area_intersect(area, area_sources(clip.area, reach)) }
                 let held = s.held
                 if s.depth >= MAX_DEPTH { area = NO_AREA }
                 let layer = open_layer(mut s, area)
                 if !area_is_empty(layer.area) {
                     s.depth += 1
-                    let inside = plain_clip(area_intersect(own, area))
-                    let _ = replay(mut s, list, images, i + 1, inside, mut layer.px.view_of_mut(), area, mut layer.touched)
+                    let _ = replay(mut s, list, images, i + 1, plain_clip(area_intersect(own, area)), mut layer.px.view_of_mut(), area, mut layer.touched)
                     s.depth -= 1
-                    if fx.len > 0 && reserve_work(mut s, area_pixels(layer.touched) * fx.len.to_u64() * 4, 0) {
-                        run_fx(mut layer, mut s.fx, list, fx, own)
-                    }
                 }
-                composite(mut s, layer, blend, matte, alpha, clip, mut dst, home, mut touched)
+                match list.ops[end] {
+                    .Pop { alpha, blend, fx, .. } => {
+                        if fx.len > 0 { run_fx(mut s, mut layer, list, fx, own) }
+                        composite(mut s, layer, blend, .Alpha, unit_byte(alpha), clip, mut dst, home, mut touched)
+                    }
+                    .PopMatte(mode) => composite(mut s, layer, .DstIn, mode, 255, clip, mut dst, home, mut touched)
+                    .PopMap(m) => move_pixels(mut s, layer, list, m, clip.layer, mut dst, home, mut touched)
+                    _ => {}
+                }
                 close_layer(mut s, move layer)
                 s.held = held
                 i = end
             }
-            .PopClip | .Pop { .. } | .PopMatte(_) => return i
+            .PopClip | .Pop { .. } | .PopMatte(_) | .PopMap(_) => return i
         }
         i += 1
     }
     i
 }
 
-/// The op that closes the scope opened by op `i`.
+/// Where a scope closes and, if it is a layer, how far effects carry its pixels.
+@derive(Copy)
+priv struct Extent { priv end: u64, priv reach: Reach }
+
+/// Looks at the scope opened by op `i`.
 @overflow(wrap)
-priv fn scope_end(list: dlist.List, i: u64) -> u64 {
-    let depth: u32 = 0
+priv fn scope_of(list: dlist.List, i: u64) -> Extent {
+    let layers: u32 = 0
+    let clips: u32 = 0
+    let reach = NO_REACH
     for k in i..list.ops.len() {
         match list.ops[k] {
-            .Push(_) | .PushClip { .. } => { depth += 1 }
-            .Pop { .. } | .PopClip | .PopMatte(_) => {
-                depth -= 1
-                if depth == 0 { return k }
+            .Push(_) => { layers += 1 }
+            .PushClip { .. } => { clips += 1 }
+            .PopClip => { clips -= 1 }
+            .Pop { fx, .. } => {
+                layers -= 1
+                if layers + clips == 0 && fx.len > 0 { reach = add_reach(reach, fx_total(list, fx)) }
+            }
+            .PopMatte(_) => { layers -= 1 }
+            .PopMap(m) => {
+                layers -= 1
+                if layers == 1 { reach = add_reach(reach, map_reach(list.nums, m)) }
             }
             _ => {}
         }
+        if layers + clips == 0 { return Extent { end: k, reach } }
     }
-    list.ops.len() - 1
+    Extent { end: list.ops.len() - 1, reach }
+}
+
+/// Applies a run of effects to a finished layer. `bounds` is what the layer may draw on.
+@inline(never)
+@overflow(wrap)
+priv fn run_fx(mut s: Scratch, mut l: Layer, list: dlist.List, fx: dlist.Span, bounds: Area) {
+    let spread = NO_REACH
+    for f in run_of(list.fx, fx) {
+        if !reserve_work(mut s, area_pixels(l.area) * 4, 0) { return }
+        apply_fx(mut l, mut s.fx, f, list.nums, bounds, spread)
+        spread = add_reach(spread, fx_reach(f))
+    }
+}
+
+/// How far a run of effects carries pixels.
+@inline(never)
+priv fn fx_total(list: dlist.List, fx: dlist.Span) -> Reach {
+    let sum = NO_REACH
+    for f in run_of(list.fx, fx) { sum = add_reach(sum, fx_reach(f)) }
+    sum
+}
+
+/// Moves what was drawn so far as the colors of `map` say. That needs a layer, so it goes there and
+/// back.
+@inline(never)
+@overflow(wrap)
+priv fn move_pixels(
+    mut s: Scratch, map: Layer, list: dlist.List, m: dlist.Span, bounds: Area, mut dst: [u8], home: Area, mut touched: Area,
+) {
+    // The canvas holds no more than the damage, so only a layer's pixels can move.
+    if area_is_empty(bounds) { return }
+    let l = open_layer(mut s, home)
+    if reserve_work(mut s, area_pixels(l.area) * 8, 0) && !area_is_empty(l.area) {
+        l.touched = touched
+        copy_area(mut l.px.view_of_mut(), dst, home, touched)
+        displace(mut l, map, mut s.fx, list.nums, m, bounds)
+        touched = l.touched
+        copy_area(mut dst, l.px, home, touched)
+    }
+    close_layer(mut s, move l)
+}
+
+/// Copies `a` between two buffers of `home`.
+@overflow(wrap)
+priv fn copy_area(mut dst: [u8], src: [u8], home: Area, a: Area) {
+    let n = area_width(a) * 4
+    for y in a.y0..a.y1 {
+        let at = offset_in(view_of(home), a.x0, y)
+        let _ = std.slice.copy_bytes(mut dst[at..at + n], src[at..at + n])
+    }
 }
 
 /// A clear layer, or an empty one if there is no room or time for it.

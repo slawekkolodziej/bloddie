@@ -4,30 +4,39 @@ namespace parse
 /// Documents look their font up by name, so the list has to stay short.
 priv const MAX_FONTS: u64 = 256
 
-priv fn font_list(mut l: Loader, v: Val) {
-    let fonts = l.j.open(v)
-    let it = l.j.items(get(l, fonts, K_LIST))
-    l.j.close(fonts)
-    loop {
-        let item = l.j.next(mut it)
-        if !item.exists() || l.c.fonts.len() == MAX_FONTS { return }
-        let o = l.j.open(item)
-        let font = model.Font {
-            name: name(mut l, o, K_FNAME)
-            family: name(mut l, o, K_FFAMILY)
-            style: name(mut l, o, K_FSTYLE)
-            src: name(mut l, o, K_FPATH)
-            ascent: num(l, o, K_ASCENT, 75.0)
-            weight: font_weight(l.j.raw(get(l, o, K_FSTYLE)), int(l, o, K_FWEIGHT, 0))
-        }
-        l.c.fonts.push(font)
-        l.j.close(o)
+/// After Effects draws the stroke on top (`of`) unless told otherwise, and old exports do not say.
+priv const DOCUMENT: [Row; 9] = [
+    plain('s', 0.0), plain(K_LH, ABSENT), plain(K_LS, 0.0), plain(K_TR, 0.0), plain('j', 0.0), plain(K_CA, 0.0), plain(K_SW, 0.0), plain(K_OF, 1.0)
+    plain('d', 0.0)
+]
+/// Text on a path. The switches are numbers in some files and properties in others.
+priv const ON_PATH: [Row; 6] = [
+    plain('m', ABSENT), opt('f', .Scalar), opt('l', .Scalar), val('p', 0.0), val('r', 0.0), val('a', 0.0)
+]
+priv const ANCHOR: [Row; 2] = [plain('g', 1.0), opt('a', .Point)]
+priv const ANIMATOR: [Row; 11] = [
+    opt(K_FC, .Color), opt(K_FO, .Scalar), opt(K_FH, .Scalar), opt(K_FS, .Scalar), opt(K_FB, .Scalar), opt(K_SC, .Color), opt(K_SO, .Scalar)
+    opt(K_SW, .Scalar), opt('t', .Scalar), opt(K_LS, .Point), opt(K_BL, .Point)
+]
+priv const SELECTOR: [Row; 11] = [
+    opt('s', .Scalar), opt('e', .Scalar), opt('o', .Scalar), opt('a', .Scalar), opt(K_XE, .Scalar), opt(K_NE, .Scalar), opt(K_SM, .Scalar)
+    plain('b', 1.0), plain(K_SH, 1.0), plain('r', 1.0), plain(K_RN, 0.0)
+]
+
+@cold
+priv fn listed_font(mut l: Loader, v: u32) {
+    if l.c.fonts.len() == MAX_FONTS { return }
+    let font = model.Font {
+        name: name(mut l, v, K_FNAME), family: name(mut l, v, K_FFAMILY), style: name(mut l, v, K_FSTYLE), src: name(mut l, v, K_FPATH)
+        ascent: num(l, get(l, v, K_ASCENT), 75.0)
+        weight: font_weight(raw(l, get(l, v, K_FSTYLE)), num(l, get(l, v, K_FWEIGHT), 0.0).to_u32())
     }
+    put(mut l.c.fonts, font)
 }
 
 /// CSS weight from a style name like "Semi Bold Italic", else what the file says, else 400. Looks
 /// at the last four letters of each word, which tell all the names apart.
-@overflow(wrap)
+@cold @overflow(wrap)
 priv fn font_weight(style: [u8], given: u32) -> u32 {
     let last: u32 = 0
     let step: u32 = 0
@@ -46,167 +55,119 @@ priv fn font_weight(style: [u8], given: u32) -> u32 {
 }
 
 /// Four letters as `font_weight` collects them.
-@overflow(wrap)
-priv fn ending(s: str) -> u32 { key(s).to_u32().swap_bytes() }
+@inline(never) @overflow(wrap)
+priv fn ending(s: [u8]) -> u32 { s[0].to_u32() << 24 | s[1].to_u32() << 16 | s[2].to_u32() << 8 | s[3].to_u32() }
 
 /// The font a document names. One that is missing from the list is added by family name, so the
 /// host still learns about it.
+@cold @overflow(wrap)
 priv fn font(mut l: Loader, name: u32) -> u32 {
     if name == 0 { return model.NONE }
     for i in 0..l.c.fonts.len() { if l.c.fonts[i].name == name { return i.to_u32() } }
     if l.c.fonts.len() == MAX_FONTS { return model.NONE }
     // "Lato-Bold" is family and style.
-    let full = l.c.names[name].clone()
-    let b: [u8] = full
+    let b: Vec<u8> = []
+    append(mut b, l.c.names[name])
     let dash = find(b, '-')
-    let tail = b[std.num.min<u64>(dash + 1, b.len())..]
+    let tail = b.view_of()[std.num.min<u64>(dash + 1, b.len())..]
     let weight = font_weight(tail, 0)
-    let family = intern(mut l, to_text(b[0..dash]))
+    let family = intern(mut l, to_text(b.view_of()[0..dash]))
     let style = intern(mut l, to_text(tail))
-    l.c.fonts.push(model.Font { name, family, style, src: 0, ascent: 75.0, weight })
+    put(mut l.c.fonts, model.Font { name, family, style, src: 0, ascent: 75.0, weight })
     l.c.fonts.len().to_u32() - 1
 }
 
 /// Appends one text document: the value type of `t.d`.
-priv fn document(mut l: Loader, v: Val) -> u32 {
-    let wrap = l.j.items(v)
-    let o = l.j.open(l.j.next(mut wrap))
-    let size = num(l, o, 's', 0.0)
-    let fill = get(l, o, K_FC)
-    let line = get(l, o, K_SC)
-    let box_size = get(l, o, K_SZ)
-    let font_name = name(mut l, o, 'f')
-    let (box_w, box_h) = pair(l.j, box_size)
-    let (box_x, box_y) = pair(l.j, get(l, o, K_PS))
+@cold @overflow(wrap)
+priv fn document(mut l: Loader, v: u32) -> u32 {
+    let box_size = get(l, v, K_SZ)
+    let font_name = name(mut l, v, 'f')
+    let (box_w, box_h) = pair(mut l, box_size)
+    let (box_x, box_y) = pair(mut l, get(l, v, K_PS))
+    let fill = get(l, v, K_FC)
+    let line = get(l, v, K_SC)
+    read(mut l, v, DOCUMENT)
     let doc = model.TextDoc {
-        text: name(mut l, o, 't')
+        text: name(mut l, v, 't')
         font: font(mut l, font_name)
-        size
-        line_height: num(l, o, K_LH, size * 1.2)
-        baseline: num(l, o, K_LS, 0.0)
-        tracking: num(l, o, K_TR, 0.0)
-        justify: std.num.min<u32>(int(l, o, 'j', 0), 6)
-        caps: int(l, o, K_CA, 0)
-        fill: rgba(l.j, fill)
-        has_fill: l.j.is_array(fill)
-        stroke: rgba(l.j, line)
-        stroke_width: num(l, o, K_SW, 0.0)
-        has_stroke: l.j.is_array(line)
-        // After Effects draws the stroke on top unless told otherwise, and old exports do not say.
-        stroke_over: !get(l, o, K_OF).exists() || flag(l, o, K_OF)
-        rtl: int(l, o, 'd', 0) == 1
-        has_box: l.j.is_array(box_size)
+        size: l.n[0]
+        line_height: if l.n[1] == ABSENT { l.n[0] * 1.2 } else { l.n[1] }
+        baseline: l.n[2]
+        tracking: l.n[3]
+        justify: std.num.min<u32>(l.n[4].to_u32(), 6)
+        caps: l.n[5].to_u32()
+        fill: rgba(mut l, fill)
+        has_fill: is_array(l, fill)
+        stroke: rgba(mut l, line)
+        stroke_width: l.n[6]
+        has_stroke: is_array(l, line)
+        stroke_over: l.n[7] != 0.0
+        rtl: l.n[8] == 1.0
+        has_box: is_array(l, box_size)
         box_x, box_y, box_w, box_h
     }
-    l.j.close(o)
-    l.c.docs.push(doc)
+    put(mut l.c.docs, doc)
     l.c.docs.len().to_u32() - 1
 }
 
-priv fn rgba(j: Json, v: Val) -> [f32; 4] {
+@cold @overflow(wrap)
+priv fn rgba(mut l: Loader, v: u32) -> [f32; 4] {
     let c: [f32; 4] = [0.0, 0.0, 0.0, 1.0]
-    let it = j.items(v)
-    for i in 0..4u64 { if !j.next_num(mut it, mut c[i]) { break } }
+    for i in 0..numbers(mut l, v, 4) { c[i] = l.x[i] }
     c
 }
 
 /// `masks` is the number of masks on the layer, which a text path refers to.
-priv fn text_layer(mut l: Loader, v: Val, masks: u32) -> u32 {
-    let t = l.j.open(v)
-    let doc = field(mut l, t, 'd', DOC)
-    if doc.is_absent() { doc = model.Prop { at: document(mut l, MISSING), ..constant(1) } }
-
-    let at = l.c.animators.len()
-    let it = l.j.items(get(l, t, 'a'))
-    loop {
-        let item = l.j.next(mut it)
-        if !item.exists() { break }
-        if l.j.is_object(item) { animator(mut l, item) }
+@cold @overflow(wrap)
+priv fn text_layer(mut l: Loader, v: u32, masks: u32) -> u32 {
+    let doc = prop(mut l, get(l, v, 'd'), .Doc)
+    if doc.is_absent() {
+        doc.at = document(mut l, 0)
+        doc.dims = 1
     }
-    let animators = span(at, l.c.animators.len())
-
-    let m = l.j.open(get(l, t, 'm'))
-    let grouping = int(l, m, 'g', 1)
-    let alignment = field(mut l, m, 'a', POINT)
-    l.j.close(m)
-
-    let p = l.j.open(get(l, t, 'p'))
-    let mask = int(l, p, 'm', model.NONE)
-    let layer = model.TextLayer {
+    let animators = list(mut l, get(l, v, 'a'), .Animator)
+    read(mut l, get(l, v, 'm'), ANCHOR)
+    let grouping = l.n[0].to_u32()
+    let alignment = l.p[1]
+    read(mut l, get(l, v, 'p'), ON_PATH)
+    let mask = l.n[0]
+    put(mut l.c.texts, model.TextLayer {
         doc, animators, grouping, alignment
-        path_mask: if mask < masks { mask } else { model.NONE }
-        path_first_margin: field(mut l, p, 'f', SCALAR)
-        path_last_margin: field(mut l, p, 'l', SCALAR)
-        path_perpendicular: switch(mut l, p, 'p')
-        path_reversed: switch(mut l, p, 'r')
-        path_force_align: switch(mut l, p, 'a')
-    }
-    l.j.close(p)
-    l.j.close(t)
-    l.c.texts.push(layer)
+        path_mask: if mask >= 0.0 && mask.to_u32() < masks { mask.to_u32() } else { model.NONE }
+        path_first_margin: l.p[1], path_last_margin: l.p[2]
+        path_perpendicular: num_at(l, l.p[3].at) != 0.0
+        path_reversed: num_at(l, l.p[4].at) != 0.0
+        path_force_align: num_at(l, l.p[5].at) != 0.0
+    })
     l.c.texts.len().to_u32() - 1
 }
 
-/// An on/off value written as a number or as a property.
-priv fn switch(mut l: Loader, o: Obj, k: u64) -> bool {
-    let p = field(mut l, o, k, SCALAR)
-    !p.is_absent() && l.c.nums[p.at] != 0.0
+@cold @overflow(wrap)
+priv fn animator(mut l: Loader, v: u32) {
+    let more = list(mut l, get(l, v, 's'), .Selector)
+    if more.len == 0 { selector(mut l, 0) } else { more.len -= 1 }
+    let first = l.c.selectors[more.at]
+    more.at += 1
+    let a = get(l, v, 'a')
+    let transform = transform(mut l, a)
+    read(mut l, a, ANIMATOR)
+    put(mut l.c.animators, model.Animator {
+        selector: first, transform, fill: l.p[0], fill_opacity: l.p[1], fill_hue: l.p[2], fill_sat: l.p[3], fill_bright: l.p[4]
+        stroke: l.p[5], stroke_opacity: l.p[6], stroke_width: l.p[7], tracking: l.p[8], line_spacing: l.p[9], blur: l.p[10], more_selectors: more
+    })
 }
 
-priv fn animator(mut l: Loader, v: Val) {
-    let o = l.j.open(v)
-    let it = l.j.items(get(l, o, 's'))
-    let first = selector(mut l, l.j.next(mut it))
-    let at = l.c.selectors.len()
-    loop {
-        let more = l.j.next(mut it)
-        if !more.exists() { break }
-        let s = selector(mut l, more)
-        l.c.selectors.push(s)
-    }
-    let a = l.j.open(get(l, o, 'a'))
-    let animator = model.Animator {
-        selector: first
-        transform: transform(mut l, a)
-        fill: field(mut l, a, K_FC, COLOR)
-        fill_opacity: field(mut l, a, K_FO, SCALAR)
-        fill_hue: field(mut l, a, K_FH, SCALAR)
-        fill_sat: field(mut l, a, K_FS, SCALAR)
-        fill_bright: field(mut l, a, K_FB, SCALAR)
-        stroke: field(mut l, a, K_SC, COLOR)
-        stroke_opacity: field(mut l, a, K_SO, SCALAR)
-        stroke_width: field(mut l, a, K_SW, SCALAR)
-        tracking: field(mut l, a, 't', SCALAR)
-        line_spacing: field(mut l, a, K_LS, POINT)
-        blur: field(mut l, a, K_BL, POINT)
-        more_selectors: span(at, l.c.selectors.len())
-    }
-    l.j.close(a)
-    l.j.close(o)
-    l.c.animators.push(animator)
-}
-
-priv fn selector(mut l: Loader, v: Val) -> model.Selector {
-    let o = l.j.open(v)
-    let s = model.Selector {
-        start: field(mut l, o, 's', SCALAR)
-        end: field(mut l, o, 'e', SCALAR)
-        offset: field(mut l, o, 'o', SCALAR)
-        amount: field(mut l, o, 'a', SCALAR)
-        ease_high: field(mut l, o, K_XE, SCALAR)
-        ease_low: field(mut l, o, K_NE, SCALAR)
-        smooth: field(mut l, o, K_SM, SCALAR)
-        based_on: int(l, o, 'b', 1)
-        shape: int(l, o, K_SH, 1)
-        index_units: int(l, o, 'r', 1) == 2
-        randomize: flag(l, o, K_RN)
-    }
-    l.j.close(o)
-    s
+@cold
+priv fn selector(mut l: Loader, v: u32) {
+    read(mut l, v, SELECTOR)
+    put(mut l.c.selectors, model.Selector {
+        start: l.p[0], end: l.p[1], offset: l.p[2], amount: l.p[3], ease_high: l.p[4], ease_low: l.p[5], smooth: l.p[6]
+        based_on: l.n[7].to_u32(), shape: l.n[8].to_u32(), index_units: l.n[9] == 2.0, randomize: l.n[10] != 0.0
+    })
 }
 
 /// The first code point of `s`, 0 when there is none.
-@overflow(wrap)
+@cold @overflow(wrap)
 priv fn first_char(s: str) -> u32 {
     let b: [u8] = s
     let c: u32 = 0
@@ -220,36 +181,24 @@ priv fn first_char(s: str) -> u32 {
     c
 }
 
-/// Embedded glyphs. Precomp glyphs refer to assets, so those are known by now.
-priv fn glyph_list(mut l: Loader, v: Val) {
-    let it = l.j.items(v)
-    loop {
-        let item = l.j.next(mut it)
-        if !item.exists() { return }
-        let o = l.j.open(item)
-        let data = l.j.open(get(l, o, K_DATA))
-        let comp = model.NONE
-        let id = get(l, data, K_REF_ID)
-        if id.exists() {
-            let at = id_name(mut l, id)
-            if at.to_u64() < l.defs.len() && l.defs[at] is .Comp(index) { comp = index }
-        }
-        let ks = l.j.open(get(l, data, K_KS))
-        let transform = if ks.to > ks.from { transform(mut l, ks) } else { 0u32 }
-        l.j.close(ks)
-        let ch = text(l, o, K_CH)
-        let glyph = model.Glyph {
-            ch: first_char(ch)
-            family: name(mut l, o, K_FFAMILY)
-            style: name(mut l, o, K_STYLE)
-            size: num(l, o, K_SIZE, 100.0)
-            width: num(l, o, 'w', 0.0)
-            items: shape_list(mut l, get(l, data, K_SHAPES))
-            comp
-            transform
-        }
-        l.c.glyphs.push(glyph)
-        l.j.close(data)
-        l.j.close(o)
+/// An embedded glyph. Precomp glyphs refer to assets, so those are known by now.
+@cold
+priv fn glyph(mut l: Loader, v: u32) {
+    let data = get(l, v, K_DATA)
+    let id = id_name(mut l, get(l, data, K_REF_ID)).to_u64()
+    let def: u32 = if id < l.defs.len() { l.defs[id] } else { 0 }
+    let ks = get(l, data, K_KS)
+    let transform = if ks != 0 { transform(mut l, ks) } else { 0u32 }
+    let ch = text(l, get(l, v, K_CH))
+    let glyph = model.Glyph {
+        ch: first_char(ch)
+        family: name(mut l, v, K_FFAMILY)
+        style: name(mut l, v, K_STYLE)
+        size: num(l, get(l, v, K_SIZE), 100.0)
+        width: num(l, get(l, v, 'w'), 0.0)
+        items: list(mut l, get(l, data, K_SHAPES), .Shape)
+        comp: if def != 0 && def & 1 == 0 { def / 2 } else { model.NONE }
+        transform
     }
+    put(mut l.c.glyphs, glyph)
 }

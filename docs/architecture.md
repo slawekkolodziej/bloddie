@@ -44,8 +44,9 @@ everything `<- engine`.
 ## Rules that keep it fast
 
 - **No allocation per frame** once warm. Buffers are cleared and reused.
-- **Same list, no work.** `raster` diffs each list against the previous one. Equal lists skip the
-  frame; otherwise only the union of changed op bounds is cleared, redrawn and uploaded.
+- **Same list, no work.** `raster` reduces every op to a hash of all that decides its look, and keeps
+  those of the last frame. Equal lists skip the frame; otherwise only the union of changed op bounds is
+  cleared, redrawn and uploaded.
 - **Layers are the expensive op.** `eval` emits `Push` only when opacity, blend, matte or effects
   need isolation, and uses `PushClip` for plain masks.
 - **The page pays nothing up front.** The worker and wasm load only when the first animation nears

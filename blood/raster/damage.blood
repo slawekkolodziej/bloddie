@@ -13,6 +13,8 @@ priv struct Scope {
     priv clip: Area
     priv reach: Reach
     priv layer: Area
+    /// The outermost layer around that may move any pixel anywhere, if there is one.
+    priv whole: Area
 }
 
 @inline
@@ -26,6 +28,8 @@ priv fn mix(h: u64, v: u64) -> u64 {
 priv fn mix_f(h: u64, x: f32, y: f32) -> u64 { mix(h, x.to_bits().to_u64() | (y.to_bits().to_u64() << 32)) }
 
 priv fn mix_mat(h: u64, m: geom.Mat) -> u64 { mix_f(mix_f(mix_f(h, m.a, m.b), m.c, m.d), m.tx, m.ty) }
+
+priv fn mix_area(h: u64, a: Area) -> u64 { mix_f(mix_f(h, a.x0.to_f32(), a.y0.to_f32()), a.x1.to_f32(), a.y1.to_f32()) }
 
 priv fn mix_path(h: u64, l: dlist.List, at: dlist.PathRef, rule: dlist.FillRule) -> u64 {
     let x = mix(h, if rule is .EvenOdd { 1 } else { 2 })
@@ -52,12 +56,16 @@ priv fn mix_paint(h: u64, l: dlist.List, paint: dlist.Paint) -> u64 {
 @overflow(wrap)
 priv fn mark_ops(mut marks: Vec<Mark>, mut scopes: Vec<Scope>, l: dlist.List) {
     let canvas = canvas_area(l.width, l.height)
-    let now = Scope { hash: 1, clip: canvas, reach: NO_REACH, layer: canvas }
+    let now = Scope { hash: 1, clip: canvas, reach: NO_REACH, layer: canvas, whole: NO_AREA }
+    // Tables are rare, so a change in any of them counts for every effect.
+    let nums: u64 = 0
+    for x in l.nums { nums = mix_f(nums, x, 0.0) }
     marks.clear()
     scopes.clear()
     for i in 0..l.ops.len() {
         let h = now.hash
         let own = NO_AREA
+        let everywhere = false
         let mode = dlist.Blend.Normal
         match l.ops[i] {
             .Fill { path, rule, paint, blend, bounds } => {
@@ -77,13 +85,16 @@ priv fn mark_ops(mut marks: Vec<Mark>, mut scopes: Vec<Scope>, l: dlist.List) {
             }
             .Push(bounds) => {
                 scopes.push(now)
-                let reach = if l.ops[scope_end(l, i)] is .Pop { fx, .. } && fx.len > 0 { measure_fx(l, fx).reach } else { NO_REACH }
+                let reach = scope_of(l, i).reach
                 let layer = area_around(bounds)
+                // Any source counts for a layer that moves pixels, not just those close to the clip.
+                let clip = if reach.whole && !area_is_empty(now.clip) { layer } else { area_intersect(layer, area_sources(now.clip, reach)) }
                 now = Scope {
                     hash: mix(h, 7)
-                    clip: area_intersect(layer, area_sources(now.clip, reach))
+                    clip
                     reach: add_reach(now.reach, reach)
                     layer
+                    whole: if reach.whole && area_is_empty(now.whole) { layer } else { now.whole }
                 }
             }
             .PopClip => { now = scopes.pop() ?? now }
@@ -95,9 +106,9 @@ priv fn mark_ops(mut marks: Vec<Mark>, mut scopes: Vec<Scope>, l: dlist.List) {
                 mode = blend
                 if fx.len > 0 {
                     // Effects read the layer's edges.
-                    let about = measure_fx(l, fx)
-                    h = mix(mix(mix(h, about.hash), pack_area(layer.x0, layer.y0)), pack_area(layer.x1, layer.y1))
-                    own = area_spread(layer, about.reach)
+                    for f in run_of(l.fx, fx) { h = mix(h, f.hash()) }
+                    h = mix_area(mix(h, nums), layer)
+                    own = area_spread(layer, fx_total(l, fx))
                 }
             }
             .PopMatte(matte) => {
@@ -105,16 +116,23 @@ priv fn mark_ops(mut marks: Vec<Mark>, mut scopes: Vec<Scope>, l: dlist.List) {
                 h = mix(now.hash, matte.hash())
                 mode = .DstIn
             }
+            .PopMap(m) => {
+                now = scopes.pop() ?? now
+                h = mix_area(mix(mix(now.hash, nums), m.at.to_u64()), now.layer)
+                mode = .DstIn
+                everywhere = true
+            }
         }
         // Erases what it does not cover, as far as the layer goes.
         if mode is .DstIn { own = now.layer }
-        let area = area_intersect(area_spread(area_intersect(own, now.clip), now.reach), canvas)
+        // Moving pixels does not stop at a clip.
+        let part = if everywhere { own } else { area_intersect(own, now.clip) }
+        if !area_is_empty(part) && !area_is_empty(now.whole) { part = now.whole }
+        let area = area_intersect(area_spread(part, now.reach), canvas)
         marks.push(Mark { hash: mix(h, mode.hash()), area })
     }
 }
 
-@inline
-priv fn pack_area(x: i32, y: i32) -> u64 { (x.to_u32().to_u64() << 32) | y.to_u32().to_u64() }
 
 /// Covers every pixel that changes from `a` to `b`. Ops before the first and after the last
 /// difference are taken as unchanged. What is left is compared in place, or else redrawn whole.

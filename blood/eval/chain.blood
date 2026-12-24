@@ -1,0 +1,234 @@
+namespace eval
+
+// A layer's picture on its way through effects and styles. Neighbouring color effects merge, simple
+// ones go straight into the paints, and a new layer only opens when something has to be drawn over
+// the result so far.
+
+@derive(Copy)
+pub struct Chain {
+    /// First op of the picture.
+    start: u64
+    /// Whether the ops since then sit in an open layer.
+    open: bool
+    /// First effect in `List.fx` that still waits for a `Pop`. The content's own come before it.
+    fx: u64
+    /// The picture's own paints and gradient stops start here.
+    paints: u64
+    stops: u64
+    /// What may still matter: the clip, plus whatever effects bring in from outside.
+    clip: geom.Rect
+    /// Opacity left to the final composite.
+    alpha: f32
+}
+
+pub fn Chain.start(out: dlist.List) -> Chain {
+    Chain {
+        start: out.ops.len(), open: false, fx: out.fx.len(), paints: out.paints.len(), stops: out.stops.len()
+        clip: geom.NOWHERE, alpha: 1.0
+    }
+}
+
+pub fn Chain.pending(c: Chain, out: dlist.List) -> dlist.Span {
+    dlist.Span { at: c.fx.to_u32(), len: (out.fx.len() - c.fx).to_u32() }
+}
+
+/// Applies the waiting effects, so that the open layer holds the result, and answers its bounds.
+@cold
+@overflow(wrap)
+pub fn Chain.settle(mut c: Chain, mut out: dlist.List) -> geom.Rect {
+    c.fade_now(mut out)
+    let r = seal(mut out, c.start, c.open)
+    c.open = true
+    let fx = c.pending(out)
+    if fx.len == 0 { return r }
+    r = spread(out, fx, r).intersect(c.clip)
+    out.ops.push(.Pop { alpha: 1.0, blend: .Normal, fx, bounds: r })
+    wrap(mut out, c.start, r)
+    c.fx = out.fx.len()
+    r
+}
+
+/// Applies the waiting effects, then lowers what may still matter to `clip`.
+pub fn Chain.clip_next(mut c: Chain, clip: geom.Rect, mut out: dlist.List) {
+    let _ = c.settle(mut out)
+    c.clip = clip
+}
+
+/// After drawing onto the open layer: effects used along the way are not waiting ones.
+pub fn Chain.drawn(mut c: Chain, r: geom.Rect, mut out: dlist.List) {
+    c.fx = out.fx.len()
+    out.ops[c.start] = .Push { bounds: r }
+}
+
+/// Whether the last effect gives color to clear pixels.
+@cold
+@overflow(wrap)
+pub fn Chain.colors_nothing(c: Chain, out: dlist.List) -> bool {
+    let n = out.fx.len()
+    if n == c.fx { return false }
+    match out.fx[n - 1] {
+        .ColorMatrix { m } => out.nums[m.at.to_u64() + 19] > 0.0
+        .Lut { tables } => out.nums[tables.at.to_u64() + 768] > 0.0
+        _ => false
+    }
+}
+
+/// Makes the picture at least as large as `frame`.
+@cold
+@overflow(wrap)
+pub fn Chain.widen(mut c: Chain, frame: geom.Rect, mut out: dlist.List) {
+    let r = seal(mut out, c.start, c.open)
+    c.open = true
+    out.ops[c.start] = .Push { bounds: r.union(frame.intersect(c.clip)) }
+}
+
+/// Nothing is left of the picture.
+pub fn Chain.vanish(mut c: Chain, mut out: dlist.List) {
+    out.ops.truncate(c.start)
+    c.open = false
+    c.fx = out.fx.len()
+}
+
+/// Adds an effect that works on pixels.
+@cold
+pub fn Chain.add(mut c: Chain, f: dlist.Fx, mut out: dlist.List) {
+    c.fade_now(mut out)
+    out.fx.push(f)
+}
+
+/// Opacity can wait for the composite only while nothing draws beneath or between.
+pub fn Chain.fade_now(mut c: Chain, mut out: dlist.List) {
+    if c.alpha >= 1.0 { return }
+    let m = SAME_COLOR
+    m[18] = c.alpha
+    c.alpha = 1.0
+    push_matrix(m, mut out)
+}
+
+/// Row-major 4x5: color in, color out.
+priv const SAME_COLOR: [f32; 20] = [
+    1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0
+]
+
+@cold
+@overflow(wrap)
+priv fn push_nums(xs: [f32], mut out: dlist.List) -> dlist.Span {
+    let at = out.nums.len().to_u32()
+    for x in xs { out.nums.push(x) }
+    dlist.Span { at, len: xs.len.to_u32() }
+}
+
+@cold
+priv fn push_matrix(m: [f32], mut out: dlist.List) {
+    let at = push_nums(m, mut out)
+    out.fx.push(.ColorMatrix { m: at })
+}
+
+/// Adds a color matrix, mixed with the unchanged color by `k`.
+@cold
+@overflow(wrap)
+pub fn Chain.recolor(mut c: Chain, by: [f32; 20], k: f32, mut out: dlist.List) {
+    let m = by
+    let same = true
+    for i in 0u64..20 {
+        m[i] = SAME_COLOR[i] + (m[i] - SAME_COLOR[i]) * k
+        same = same && (m[i] - SAME_COLOR[i]).abs() < 0.0005
+    }
+    if same { return }
+    let n = out.fx.len()
+    if n == c.fx && c.repaint(m, mut out) { return }
+    if n > c.fx && out.fx[n - 1] is .ColorMatrix { m: span } {
+        let at = span.at.to_u64()
+        let before = [0.0f32; 20]
+        for i in 0u64..20 { before[i] = out.nums[at + i] }
+        // Otherwise the first one clamps, which a single matrix would not.
+        if stays_in_range(before) {
+            for row in 0u64..4 {
+                for col in 0u64..5 {
+                    let sum = if col == 4 { m[row * 5 + 4] } else { 0.0 }
+                    for i in 0u64..4 { sum += m[row * 5 + i] * before[i * 5 + col] }
+                    out.nums[at + row * 5 + col] = sum
+                }
+            }
+            return
+        }
+    }
+    push_matrix(m, mut out)
+}
+
+/// Whether every color in 0..1 stays there.
+@cold
+@overflow(wrap)
+priv fn stays_in_range(m: [f32; 20]) -> bool {
+    for row in 0u64..4 {
+        let low = m[row * 5 + 4]
+        let high = low
+        for i in 0u64..4 {
+            let x = m[row * 5 + i]
+            if x > 0.0 { high += x } else { low += x }
+        }
+        if !(low > -0.001 && high < 1.001) { return false }
+    }
+    true
+}
+
+/// A matrix that keeps alpha is linear in premultiplied color, so coloring the paints gives what
+/// coloring the finished layer would, without the layer.
+@cold
+@overflow(wrap)
+pub fn Chain.repaint(c: Chain, m: [f32; 20], mut out: dlist.List) -> bool {
+    if m[15] != 0.0 || m[16] != 0.0 || m[17] != 0.0 || m[18] != 1.0 || m[19] != 0.0 || !stays_in_range(m) { return false }
+    if out.ops.len() - c.start > MAX_REPAINT { return false }
+    // Reading alpha, which a paint does not know yet, would not be linear.
+    if m[3] != 0.0 || m[8] != 0.0 || m[13] != 0.0 { return false }
+    for i in c.start..out.ops.len() {
+        let plain = match out.ops[i] {
+            .Fill { blend, .. } => mixes_linearly(blend)
+            .Pop { blend, fx, .. } => fx.len == 0 && mixes_linearly(blend)
+            .PopMatte { mode } => mode == .Alpha || mode == .AlphaInverted
+            .Image { .. } | .PopMap { .. } => false
+            .Push { .. } | .PushClip { .. } | .PopClip => true
+        }
+        if !plain { return false }
+    }
+    for i in c.paints..out.paints.len() {
+        if out.paints[i] is .Solid { color } { out.paints[i] = .Solid { color: through(m, color) } }
+    }
+    for i in c.stops..out.stops.len() { out.stops[i] = dlist.Stop { color: through(m, out.stops[i].color), ..out.stops[i] } }
+    true
+}
+
+/// Past this, looking at every op costs as much as a layer.
+priv const MAX_REPAINT: u64 = 4096
+
+@inline
+priv fn mixes_linearly(b: dlist.Blend) -> bool {
+    b == .Normal || b == .DstOut || b == .DstIn || b == .Xor || b == .Atop
+}
+
+@cold
+@overflow(wrap)
+priv fn through(m: [f32; 20], c: dlist.Color) -> dlist.Color {
+    dlist.Color {
+        r: unit(m[0] * c.r + m[1] * c.g + m[2] * c.b + m[4])
+        g: unit(m[5] * c.r + m[6] * c.g + m[7] * c.b + m[9])
+        b: unit(m[10] * c.r + m[11] * c.g + m[12] * c.b + m[14])
+        a: c.a
+    }
+}
+
+/// Where the tables of a `Lut` at the end of the chain start in `List.nums`. Curves on top of
+/// curves share one.
+@cold
+@overflow(wrap)
+pub fn Chain.tables(mut c: Chain, mut out: dlist.List) -> u64 {
+    c.fade_now(mut out)
+    let n = out.fx.len()
+    if n > c.fx && out.fx[n - 1] is .Lut { tables } { return tables.at.to_u64() }
+    let at = out.nums.len()
+    for _ in 0u32..4 {
+        for i in 0u32..256 { out.nums.push(i.to_f32() / 255.0) }
+    }
+    out.fx.push(.Lut { tables: dlist.Span { at: at.to_u32(), len: 1024 } })
+    at
+}

@@ -111,6 +111,7 @@ priv fn blend_row(mode: dlist.Blend, mut dst: [u8], src: [u8]) {
         .Add => sum_row(mut dst, src, 0, 255, 0, 255)
         .DstOut => sum_row(mut dst, src, 0, 0, 255, 255)
         .Xor => sum_row(mut dst, src, 255, 255, 255, 255)
+        .Atop => sum_row(mut dst, src, 255, 0, 255, 255)
         _ => blend_rare(mode, mut dst, src)
     }
 }
@@ -268,10 +269,7 @@ priv fn unpremultiply_row(mut px: [u8]) {
     let i: u64 = 0
     while i + 32 <= px.len {
         let v = std.simd.u32x8.load(px, i)
-        if (v >= opaque).all() {
-            // Rarely alone, so the next ones are checked in pairs.
-            while i + 96 <= px.len && ((std.simd.u32x8.load(px, i + 32) & std.simd.u32x8.load(px, i + 64)) >= opaque).all() { i += 64 }
-        } else if !((v >= opaque) | (v == zero)).all() {
+        if !((v >= opaque) | (v == zero)).all() {
             if (v != last).any() {
                 last = v
                 answer = unpremultiply_8(v)
@@ -324,6 +322,14 @@ priv fn unpremultiply_8(v: simd<u32, 8>) -> simd<u32, 8> {
     let g = std.simd.u32x8.min(lanes_u32(lanes_f32((v >> 8u32) & low) * k + nudge), low)
     let b = std.simd.u32x8.min(lanes_u32(lanes_f32((v >> 16u32) & low) * k + nudge), low)
     r | (g << 8u32) | (b << 16u32) | (a << 24u32)
+}
+
+/// Premultiplied to straight alpha.
+priv fn unpremultiply_px(v: u32) -> u32 {
+    let b: [u8; 32] = [0u8; 32]
+    std.bytes.store_u32_le_slice(mut b, 0, v)
+    unpremultiply_row(mut b)
+    std.bytes.load_u32_le(b, 0)
 }
 
 /// 0..1 to a byte; NaN is 0.

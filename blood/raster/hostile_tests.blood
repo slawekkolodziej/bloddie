@@ -34,6 +34,7 @@ test "random numbers never trap" (seed: u64) {
             l.ops[at] = match l.ops[at] {
                 .Push(_) => .Push(bounds)
                 .Pop { blend, fx, .. } => .Pop { alpha: wild(mut t), blend, fx, bounds }
+                .PopMatte(_) => .PopMap { m: gen_warp(mut t, mut l, .Map) }
                 .PushClip { path, rule, .. } => .PushClip { path, rule, bounds }
                 .Fill { path, rule, paint, .. } => .Fill { path, rule, paint, blend: gen_blend(mut t), bounds }
                 op => op

@@ -1,0 +1,142 @@
+/// Shading that stays inside a layer, and color effects beyond matrices and tables.
+namespace raster
+
+/// Multiplies the coverage of `to` in `plane`.
+@overflow(wrap)
+priv fn amplify(mut plane: Vec<u8>, to: Area, gain: f32) {
+    if !(gain > 1.0) || area_is_empty(to) { return }
+    let k = (gain.min(65536.0) * 256.0).to_u32()
+    for i in 0..area_height(to) * padded(area_width(to), 1) {
+        plane[i] = std.num.min((plane[i].to_u32() * k + 128) >> 8u32, 255).to_u8()
+    }
+}
+
+/// Coverage at a pixel of `to` or, outside of it, 0.
+@inline
+priv fn shadow_at(plane: Vec<u8>, to: Area, x: i32, y: i32) -> u32 {
+    if x < to.x0 || x >= to.x1 || y < to.y0 || y >= to.y1 { return 0 }
+    shadow_row(plane, to, y)[(x - to.x0).to_u64()].to_u32()
+}
+
+/// Shades with whatever the moved, blurred layer in `s.plane` does not cover, or at `center` with
+/// what it does.
+@overflow(wrap)
+priv fn inner_shadow(mut l: Layer, mut s: FxScratch, to: Area, color: u32, blend: dlist.Blend, gain: f32, center: bool) {
+    let from = l.touched
+    let w = area_width(from)
+    let k = if gain > 1.0 { (gain.min(65536.0) * 256.0).to_u32() } else { 256 }
+    let flip: u32 = if center { 0 } else { 255 }
+    grow_bytes(mut s.cov, w)
+    for y in from.y0..from.y1 {
+        for i in 0..w {
+            let lit = shadow_at(s.plane, to, from.x0 + i.to_i32(), y) ^ flip
+            s.cov[i] = std.num.min((lit * k + 128) >> 8u32, 255).to_u8()
+        }
+        shade_inside(mut l, mut s, from, y, color, blend)
+    }
+}
+
+/// Lays `color` over one row of the layer where `s.cov` says, as if the row were opaque, and cuts it
+/// back to the layer's alpha.
+@overflow(wrap)
+priv fn shade_inside(mut l: Layer, mut s: FxScratch, from: Area, y: i32, color: u32, blend: dlist.Blend) {
+    let w = area_width(from)
+    let at = offset_in(view_of(l.area), from.x0, y)
+    ink_row(mut s.row, s.cov.view_of()[0..w], color)
+    let row = s.row.slice_mut(0, w * 4)
+    if blend is .Normal {
+        blend_row(.Atop, mut l.px.slice_mut(at, at + w * 4), row)
+        return
+    }
+    grow_bytes(mut s.base, w * 4)
+    for i in 0..w {
+        std.bytes.store_u32_le(mut s.base.items, i * 4, unpremultiply_px(std.bytes.load_u32_le(l.px, at + i * 4)) | 0xFF00_0000)
+    }
+    let base = s.base.slice_mut(0, w * 4)
+    blend_row(blend, mut base, row)
+    for i in 0..w {
+        let a = l.px[at + i * 4 + 3].to_u32()
+        std.bytes.store_u32_le(mut l.px.items, at + i * 4, mul_px(std.bytes.load_u32_le(base, i * 4), a))
+    }
+}
+
+/// Satin is blurred or wide; whole pixels are close enough.
+@inline
+priv fn satin_shift(d: f32) -> i32 { if d.is_finite() { d.max(-2000.0).min(2000.0).round().to_i32() } else { 0 } }
+
+@overflow(wrap)
+priv fn satin(mut l: Layer, mut s: FxScratch, color: u32, dx: f32, dy: f32, sigma: f32, invert: bool) {
+    let to = cast_shadow(l, mut s, 0.0, 0.0, sigma)
+    let from = l.touched
+    let w = area_width(from)
+    let x = satin_shift(dx)
+    let y = satin_shift(dy)
+    grow_bytes(mut s.cov, w)
+    for row in from.y0..from.y1 {
+        for i in 0..w {
+            let at = from.x0 + i.to_i32()
+            let a = shadow_at(s.plane, to, at - x, row - y)
+            let b = shadow_at(s.plane, to, at + x, row + y)
+            let d = if a > b { a - b } else { b - a }
+            s.cov[i] = (if invert { 255 - d } else { d }).to_u8()
+        }
+        shade_inside(mut l, mut s, from, row, color, .Normal)
+    }
+}
+
+@inline
+@overflow(wrap)
+priv fn fract(x: f32) -> f32 { x - x.floor() }
+
+/// Each 0..1.
+@derive(Copy)
+priv struct Hsl { priv h: f32, priv s: f32, priv l: f32 }
+
+@overflow(wrap)
+priv fn hsl_of(c: dlist.Color) -> Hsl {
+    let hi = c.r.max(c.g).max(c.b)
+    let lo = c.r.min(c.g).min(c.b)
+    let d = hi - lo
+    let light = (hi + lo) * 0.5
+    let hue = if d <= 0.0 { 0.0 } else if hi == c.r { (c.g - c.b) / d } else if hi == c.g { (c.b - c.r) / d + 2.0 } else { (c.r - c.g) / d + 4.0 }
+    let room = 1.0 - (2.0 * light - 1.0).abs()
+    Hsl { h: fract(hue / 6.0), s: if room > 0.0 { d / room } else { 0.0 }, l: light }
+}
+
+/// `v` holds a scale and an offset each for hue, saturation and lightness, then a stretch.
+@overflow(wrap)
+priv fn shift_hsl(v: [f32], c: dlist.Color) -> dlist.Color {
+    let from = hsl_of(c)
+    let h = from.h * v[0] + v[1]
+    let sat = finite_unit(from.s * v[2] + v[3])
+    let l = finite_unit(from.l * v[4] + v[5])
+    let chroma = (1.0 - (2.0 * l - 1.0).abs()) * sat
+    // Stretched as far as the color can go in both directions.
+    let full = (l.min(1.0 - l) * 2.0).max(0.0)
+    chroma = (chroma * v[6]).min(full)
+    dlist.Color {
+        r: l + chroma * hue_part(h)
+        g: l + chroma * hue_part(h + 2.0 / 3.0)
+        b: l + chroma * hue_part(h + 1.0 / 3.0)
+        a: c.a
+    }
+}
+
+/// One channel of the pure hue, around zero.
+@inline
+@overflow(wrap)
+priv fn hue_part(h: f32) -> f32 { finite_unit((6.0 * fract(h) - 3.0).abs() - 1.0) - 0.5 }
+
+/// Gray from the color's share of each primary and secondary hue.
+@overflow(wrap)
+priv fn mono(v: [f32], c: dlist.Color) -> dlist.Color {
+    let low = c.r.min(c.g).min(c.b)
+    let r = c.r - low
+    let g = c.g - low
+    let b = c.b - low
+    let y = r.min(g)
+    let cy = g.min(b)
+    let m = b.min(r)
+    let l = low + v[0] * (r - y - m) + v[1] * y + v[2] * (g - y - cy) + v[3] * cy + v[4] * (b - cy - m) + v[5] * m
+    dlist.Color { r: l, g: l, b: l, a: c.a }
+}
