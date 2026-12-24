@@ -194,6 +194,25 @@ for (const [attributes, urgent] of [['', false], ['priority="low"', false], ['pr
   })
 }
 
+for (const attributes of ['', 'priority']) {
+  test(`plays with ${attributes || 'nothing said'} on a page that locks its globals`, async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(window, 'Worker', { value: Worker, writable: false, configurable: false }))
+    await page.goto(`/page?html=${encodeURIComponent(hero('/dist', false, attributes))}`)
+    await expect(page).toHaveTitle('ready')
+  })
+}
+
+test('only an urgent animation touches the globals of the page', async ({ page }) => {
+  await page.addInitScript(() => {
+    const real = Worker
+    Object.assign(window, { writes: 0 })
+    Object.defineProperty(window, 'Worker', { get: () => real, set: () => void (window as any).writes++ })
+  })
+  await page.goto(`/page?html=${encodeURIComponent(hero('/dist', false, ''))}`)
+  await expect(page).toHaveTitle('ready')
+  expect(await page.evaluate(() => (window as any).writes)).toBe(0)
+})
+
 test('what the page could not download, the worker tries again', async ({ stand, page }) => {
   const tried: string[] = []
   await page.route(/engine\.wasm|ellipse\.json/, (route) => {

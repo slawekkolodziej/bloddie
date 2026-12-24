@@ -28,7 +28,6 @@ export interface Config {
 
 let config: Config = {}
 let worker: Worker | undefined
-let made: ReturnType<typeof script> | undefined
 let urgent = false
 /** The script of the worker on its way into the HTTP cache, where Safari finds only complete files. */
 let cached: Promise<unknown> | undefined
@@ -51,29 +50,38 @@ export function configure(options: Config) {
 
 const absolute = (url: string | URL | undefined) => url && new URL(url, document.baseURI).href
 
-/** What to create the worker with. */
-function script(): [url: string | URL, options?: WorkerOptions] {
+function spawn(): Worker {
   // Read through a variable: bundlers would otherwise treat the sibling path as one more asset.
   const here = import.meta.url
   let url = absolute(config.workerUrl)
   if (!url && /^http/.test(here) && new URL(here).origin !== location.origin) url = here.replace(/[^/]*$/, 'worker.js')
-  if (!url) {
-    // Bundlers recognise exactly this expression, so it has to stay in one piece, options included. Only they know
-    // where the worker ends up, so for this one call something else takes the arguments.
-    let found: any
-    const real = Worker
-    globalThis.Worker = function (...args: unknown[]) {
-      found = args
-    } as any
-    new Worker(new URL('./worker.js', import.meta.url), { type: 'module' })
-    globalThis.Worker = real
-    return found
-  }
+  // Bundlers recognise exactly this expression, so it has to stay in one piece, options included.
+  if (!url) return new Worker(new URL('./worker.js', import.meta.url), { type: 'module' })
   if (new URL(url).origin !== location.origin) {
     // A worker has to be same-origin, but what it imports only needs CORS.
     url = URL.createObjectURL(new Blob([`import ${JSON.stringify(url)}`], { type: 'text/javascript' }))
   }
-  return [url, { type: 'module' }]
+  return new Worker(url, { type: 'module' })
+}
+
+/**
+ * Where the worker's script is. Only the bundler knows, and it tells nobody but `new Worker`, so for one call something
+ * else takes the arguments. This touches the page's globals: never do it unless an animation is urgent.
+ */
+function script(): string {
+  const real = Worker
+  let found = ''
+  try {
+    globalThis.Worker = function (url: string | URL) {
+      found = `${url}`
+    } as any
+    spawn()
+  } catch {
+    // The page does not allow it. Then the script comes when the browser likes.
+  } finally {
+    if (Worker !== real) globalThis.Worker = real
+  }
+  return found
 }
 
 /** The engine and the worker matter as much as the photos of the page, if they are not on their way yet. */
@@ -111,7 +119,8 @@ export function prepare(url: string | undefined, priority?: 'high' | 'low') {
     // Browsers download the script of a worker after everything else, unless it is in the HTTP cache by then. What a
     // blob imports is not that late.
     cached = early.worker
-    if (urgent && !`${(made = script())[0]}`.startsWith('blob:')) cached ??= fetch(made[0]).then((response) => response.arrayBuffer())
+    const at = urgent && !cached && script()
+    if (at && !at.startsWith('blob:')) cached = fetch(at).then((response) => response.arrayBuffer())
     if (urgent) start()
     // Safari has no requestIdleCallback.
     else if ('requestIdleCallback' in window) requestIdleCallback(start, { timeout: 1000 })
@@ -131,7 +140,7 @@ export const start = () => void (cached ? cached.then(create, create) : create()
 function create() {
   if (worker || failure) return
   try {
-    worker = new Worker(...(made ?? script()))
+    worker = spawn()
   } catch (error) {
     return fail(`The worker could not start: ${error}.`)
   }
