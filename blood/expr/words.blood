@@ -30,7 +30,7 @@ priv fn plain_words(mut s: Script, comp: model.Comp, p: model.Prop, t: f64) -> V
 @inline(never)
 priv fn document(comp: model.Comp, p: model.Prop, t: f64) -> u32 { if p.keys.len > 0 { comp.keys[locate(comp, p.keys, t).key].from } else { p.at } }
 
-/// `sourceRectAtTime()`. For texts it takes embedded glyphs, whose outlines are measured. lottie-web
+/// `sourceRectAtTime()`. For texts it takes embedded glyphs, whose outlines are measured; others are guessed. lottie-web
 /// answers a square of 100 for everything else, where solids and images have a size here.
 @overflow(wrap)
 priv fn source_rect(mut s: Script, comp: model.Comp, layer: u32) -> Value {
@@ -75,8 +75,10 @@ priv fn text_rect(mut s: Script, comp: model.Comp, layer: u32, p: model.Prop) ->
                 break
             }
             spend(mut s, 1 + comp.glyphs.len() / 4)
+            let outlined = false
             for g in comp.glyphs {
                 if g.ch != c || g.family != family { continue }
+                outlined = true
                 let b = outline_bounds(mut s, comp, g.items)
                 if b[0] < b[2] {
                     ink[0] = least(ink[0], x + b[0] * k)
@@ -86,6 +88,14 @@ priv fn text_rect(mut s: Script, comp: model.Comp, layer: u32, p: model.Prop) ->
                 }
                 x += g.width.to_f64() * k + d.tracking.to_f64() * 0.001 * d.size.to_f64()
                 break
+            }
+            if !outlined {
+                // Something about as large as letters are, for fonts that only the host knows.
+                ink[0] = least(ink[0], x)
+                x += 52.0 * k
+                ink[1] = -least(-ink[1], -x)
+                r[1] = least(r[1], y - 72.0 * k)
+                r[3] = -least(-r[3], -(y + 20.0 * k))
             }
         }
         let shift = match d.justify { 1 => -x, 2 => -x * 0.5, _ => 0.0 }

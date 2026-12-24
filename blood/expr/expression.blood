@@ -254,6 +254,7 @@ priv fn put_constant(mut p: Parser, x: f64) {
 priv fn named(mut p: Parser, name: u32) {
     if name > N_CLASS {
         next(mut p)
+        if name == N_ARGUMENTS && p.inside > 0 { let _ = declare(mut p, name) }
         return emit_name(mut p, O_LOAD, name)
     }
     next(mut p)

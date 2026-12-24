@@ -317,3 +317,41 @@ pub fn settle(mut s: Script, comp: model.Comp, list: u32, t: f32) {
         comp.live[site.expr].set(x)
     }
 }
+
+/// What expression `e` comes to at frame `t` of the root, as text, whether it is drawn or not.
+pub fn inspect(mut s: Script, comp: model.Comp, e: u32, t: f32) -> str {
+    if e.to_u64() >= s.entry.len() || s.entry[e] == model.NONE { return "not compiled" }
+    if t.to_f64() != s.root_at {
+        s.turn += 1
+        s.root_at = t.to_f64()
+    }
+    s.here = model.NONE
+    s.fuel = FUEL
+    s.fault = .None
+    evaluate(mut s, comp, e)
+    let o = s.outs[e]
+    let from = s.bytes.len()
+    match o.kind {
+        .None => return "failed"
+        .Numbers => for i in 0..o.x.n {
+            if i > 0 { put_byte(mut s, ',') }
+            put_number(mut s, o.x.v[i])
+        }
+        .Text => for i in 0..s.texts[e].len() { let c = s.texts[e][i]; put_byte(mut s, c) }
+        .Track => {
+            put_bytes(mut s, "path at ")
+            put_number(mut s, o.frame.to_f64())
+        }
+        .Drawn => {
+            put_bytes(mut s, "path")
+            for i in 0..s.drawn[o.source].len() {
+                put_byte(mut s, ' ')
+                let x = s.drawn[o.source][i].to_f64()
+                put_number(mut s, x)
+            }
+        }
+    }
+    let text = std.text.from_utf8_lossy(bytes_of(s, text_since(s, from)))
+    s.bytes.truncate(from)
+    text
+}

@@ -33,12 +33,17 @@ pub fn draw(mut anim: engine.Anim, mut shared: engine.Shared, frame: f32) -> Pic
     p
 }
 
+priv fn parse_frame(frame: str) -> f32 fails { Failure } {
+    let t = std.num.parse_f64(frame) catch { std.Malformed { .. } => fail Failure { message: "bad frame $frame" } }
+    t.to_f32()
+}
+
 priv fn render(path: str, frame: str, out: str, size: Option<(u32, u32)>) needs { std.sys.Fs, std.sys.Stdio } fails { Failure } {
-    let at = std.num.parse_f64(frame) catch { std.Malformed { .. } => fail Failure { message: "bad frame $frame" } }
+    let t = parse_frame(frame)?
     let anim = open(path)?
     set_size(mut anim, size)?
     let shared = engine.Shared.new()
-    draw(mut anim, mut shared, at.to_f32()).write(out)?
+    draw(mut anim, mut shared, t).write(out)?
 }
 
 priv fn sheet(path: str, out: str, size: Option<(u32, u32)>) needs { std.sys.Fs, std.sys.Stdio } fails { Failure } {
@@ -101,4 +106,17 @@ priv fn info(path: str, json: bool) needs { std.sys.Fs, std.sys.Stdio } fails { 
     if json { return say("${std.json.encode(i)}\n")? }
     say("${i.width}x${i.height}, ${i.fps} fps, frames ${i.in_point} to ${i.out_point}\n")?
     say("layers ${i.layers}, shapes ${i.shapes}, keyframes ${i.keyframes}, images ${i.images}, fonts ${i.fonts}, glyphs ${i.glyphs}, markers ${i.markers}, expressions ${i.expressions}\n")?
+}
+
+@derive(std.Json)
+priv struct Expression { source: str, value: str }
+
+priv fn expressions(path: str, frame: str, json: bool) needs { std.sys.Fs, std.sys.Stdio } fails { Failure } {
+    let anim = open(path)?
+    let t = parse_frame(frame)?
+    let script = expr.compile(anim.comp)
+    for i in 0..anim.comp.exprs.len() {
+        let e = Expression { source: anim.comp.exprs[i].clone(), value: expr.inspect(mut script, anim.comp, i.to_u32(), t) }
+        if json { say("${std.json.encode(e)}\n")? } else { say("${e.value}\t${std.json.encode(e.source)}\n")? }
+    }
 }

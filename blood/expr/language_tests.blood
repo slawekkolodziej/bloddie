@@ -4,7 +4,7 @@ test "the constants for words agree with the list of words" {
     let c = mk_comp(scene("1"))?
     let s = compile(c)
     assert find_name(s, "class") == N_CLASS && find_name(s, "anchorPoint") == N_ANCHOR_POINT && find_name(s, "parameter") == N_PARAMETER
-    assert find_name(s, "$$bm_rt") == N_BM_RT && find_name(s, "pingpong") == N_PINGPONG && N_PINGPONG + 1 == OWN_NAMES
+    assert find_name(s, "$$bm_rt") == N_BM_RT && find_name(s, "arguments") == N_ARGUMENTS && N_ARGUMENTS + 1 == OWN_NAMES
 }
 
 test "arithmetic converts like JavaScript" {
@@ -84,6 +84,7 @@ test "functions, closures and recursion" {
     assert at("var o = {f: function (a) { return a * 2 }}; $$bm_rt = o.f(4)", 0.0)? == "8"
     assert at("var f = function g(n) { return n ? g(n - 1) + 1 : 0 }; $$bm_rt = f(9)", 0.0)? == "9"
     assert at("x = 3; function f() { x = x + 1 } f(); f(); $$bm_rt = x", 0.0)? == "5"
+    assert at("function f() { return arguments.length + arguments[1] } $$bm_rt = f(4, 5)", 0.0)? == "7"
     assert at("function f(a, b) { return b === undefined } $$bm_rt = f(1)", 0.0)? == "true"
 }
 

@@ -4,6 +4,7 @@ priv const USAGE: str = """
     usage: cli render FILE FRAME OUT.png [--size WxH]
            cli sheet FILE OUT.png [--size WxH]     12 evenly spaced frames; the size is one cell's
            cli info FILE [--json]
+           cli expressions FILE FRAME [--json]     what every expression comes to
            cli time FILE [--size WxH] [--json]     milliseconds per frame
            cli diff A.png B.png [--json]
     """
@@ -32,6 +33,8 @@ priv fn run(argv: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Failure 
         sheet(w[0], w[1], args.size)?
     } else if command == "info" && w.len() == 1 {
         info(w[0], args.json)?
+    } else if command == "expressions" && w.len() == 2 {
+        expressions(w[0], w[1], args.json)?
     } else if command == "time" && w.len() == 1 {
         time(w[0], args.size, args.json)?
     } else if command == "diff" && w.len() == 2 {
