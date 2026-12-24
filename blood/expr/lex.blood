@@ -42,6 +42,7 @@ priv fn is_assignment(t: u32) -> bool {
     t & 0xFF == '=' && t != EQ && t != NE && t != LE && t != GE && t != SAME && t != NOT_SAME
 }
 
+@derive(Copy)
 priv struct Lexer {
     src: [u8]
     /// Where the next token is looked for, and where this one starts.

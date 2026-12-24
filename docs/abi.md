@@ -41,6 +41,7 @@ count `a` (0 forever), 6 segment `a..b` (equal values reset), 7 bounce `a != 0`,
 | 4 | `text.wasm` | text |
 | 8 | `zip.wasm` | `.lottie` archives |
 | 16 | `warp.wasm` | rare effects: wipes and those that move pixels |
+| 32 | `expr.wasm` | [expressions](expressions.md) |
 
 To add one, instantiate it once per core and then tell the engine:
 
@@ -56,7 +57,7 @@ coreInstance.exports.bl_have(h, bit)
   mask before each call into a module, so nothing can trap.
 - After `bl_have` render `fresh`: the previous frame may lack something.
 - `engine.whole.wasm` is the same build in one piece, for tests and profilers. It is not published, and
-  it needs `bl_have(h, 15)` too.
+  it needs `bl_have(h, 63)` too.
 
 ## Playback
 

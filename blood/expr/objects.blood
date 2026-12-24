@@ -148,11 +148,11 @@ priv fn node_member(mut s: Script, comp: model.Comp, node: Value, name: u32) -> 
     if name >= N_ANCHOR_POINT && name <= N_PARAMETER {
         if node.kind() == K_EFFECT { return if name == N_COLOR { parameter(mut s, comp, node, 0) } else { UNDEFINED } }
         if name == N_POSITION && node.kind() == K_POSE && comp.transforms[node.a()].split { return split_position(mut s, comp, node) }
-        let name = if node.kind() == K_SHAPE && name == N_POINTS && comp.shapes[node.a()].kind is .Path { .. } { N_PATH } else { name }
-        let p = prop_of(comp, node, name)
+        let role = if node.kind() == K_SHAPE && name == N_POINTS && comp.shapes[node.a()].kind is .Path { .. } { N_PATH } else { name }
+        let p = prop_of(comp, node, role)
         // Shapes know which properties they have; transforms have all of them, even if the file does not.
-        if p.is_absent() && node.kind() != K_POSE && index_of(comp, node, name) == 0 { return UNDEFINED }
-        return mention(mut s, comp, layer_of(node), node, name, p)
+        if p.is_absent() && node.kind() != K_POSE && index_of(comp, node, role) == 0 { return UNDEFINED }
+        return mention(mut s, comp, layer_of(node), node, role, p)
     }
     match name {
         N_CONTENT => if is_group(comp, node) { node.as_kind(K_CONTENTS) } else { UNDEFINED }
@@ -231,10 +231,10 @@ priv fn parameter(mut s: Script, comp: model.Comp, effect: Value, i: u32) -> Val
     mention(mut s, comp, layer_of(effect), effect, N_PARAMETER, p.value)
 }
 
-/// `of(key)`: how things are found by name or number.
+/// `of(by)`: how things are found by name or number.
 @inline(never) @overflow(wrap)
-priv fn pick(mut s: Script, comp: model.Comp, of: Value, key: Value) -> Value {
-    let key = unboxed(mut s, comp, key)
+priv fn pick(mut s: Script, comp: model.Comp, of: Value, by: Value) -> Value {
+    let key = unboxed(mut s, comp, by)
     let i = if key.kind() == K_NUMBER && key.num() >= 0.0 { key.num().to_u32() } else { model.NONE }
     let kind = of.kind()
     let fixed = kind == K_LAYER || kind == K_SHAPE || kind == K_POSE || kind == K_MASK || kind == K_WORDS
@@ -330,9 +330,9 @@ priv fn above(s: Script, comp: model.Comp, node: Value) -> Value {
 
 /// Keys of lists are numbers, those of records are texts, and everything else has members.
 @inline(never)
-priv fn index(mut s: Script, comp: model.Comp, of: Value, key: Value) -> Value {
-    let key = unboxed(mut s, comp, key)
-    let of = if of.kind() == K_PROP && key.kind() == K_NUMBER { unboxed(mut s, comp, of) } else { of }
+priv fn index(mut s: Script, comp: model.Comp, whole: Value, by: Value) -> Value {
+    let key = unboxed(mut s, comp, by)
+    let of = if whole.kind() == K_PROP && key.kind() == K_NUMBER { unboxed(mut s, comp, whole) } else { whole }
     if key.kind() == K_NUMBER || of.kind() == K_LIST && key.kind() != K_TEXT {
         let i = to_number(mut s, comp, key)
         if !(i >= 0.0) || i != i.floor() || i >= 4e9 { return UNDEFINED }
@@ -349,9 +349,9 @@ priv fn index(mut s: Script, comp: model.Comp, of: Value, key: Value) -> Value {
             _ => UNDEFINED
         }
     }
-    let key = to_text(mut s, comp, key)
-    if of.kind() == K_RECORD { return field(s, of, key) }
-    let name = find_name(s, bytes_of(s, key))
+    let text = to_text(mut s, comp, key)
+    if of.kind() == K_RECORD { return field(s, of, text) }
+    let name = find_name(s, bytes_of(s, text))
     if name == 0 { return if of.kind() == K_UNDEFINED || of.kind() == K_NULL { oops(mut s) } else { UNDEFINED } }
     member(mut s, comp, of, name)
 }
@@ -373,10 +373,10 @@ priv fn place_in(s: Script, record: Value, key: Value) -> u32 {
     model.NONE
 }
 
-/// `to[key] = v`. The composition itself cannot be changed.
+/// `to[by] = v`. The composition itself cannot be changed.
 @inline(never) @overflow(wrap)
-priv fn assign(mut s: Script, comp: model.Comp, to: Value, key: Value, v: Value) {
-    let key = unboxed(mut s, comp, key)
+priv fn assign(mut s: Script, comp: model.Comp, to: Value, by: Value, v: Value) {
+    let key = unboxed(mut s, comp, by)
     if to.kind() == K_LIST {
         let i = to_number(mut s, comp, key)
         if i >= 0.0 && i < 4e9 && i == i.floor() { set_item(mut s, to, i.to_u32(), v) }
@@ -387,9 +387,9 @@ priv fn assign(mut s: Script, comp: model.Comp, to: Value, key: Value, v: Value)
         return
     }
     spend(mut s, len_of(s, to).to_u64())
-    let key = to_text(mut s, comp, key)
-    let i = place_in(s, to, key)
+    let name = to_text(mut s, comp, key)
+    let i = place_in(s, to, name)
     if i != model.NONE { return set_item(mut s, to, i + 1, v) }
-    append(mut s, to, key)
+    append(mut s, to, name)
     append(mut s, to, v)
 }

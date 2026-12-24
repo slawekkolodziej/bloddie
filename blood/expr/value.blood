@@ -222,10 +222,10 @@ priv fn boxed(mut s: Script, x: Nums) -> Value {
     l.typed()
 }
 
-/// The first four numbers of `v`, which says how many it has.
+/// The first four numbers of `of`, which says how many it has.
 @inline(never)
-priv fn nums_of(mut s: Script, comp: model.Comp, v: Value) -> Nums {
-    let v = unboxed(mut s, comp, v)
+priv fn nums_of(mut s: Script, comp: model.Comp, of: Value) -> Nums {
+    let v = unboxed(mut s, comp, of)
     let x = NO_NUMS
     if v.kind() != K_LIST {
         x.v[0] = to_number(mut s, comp, v)

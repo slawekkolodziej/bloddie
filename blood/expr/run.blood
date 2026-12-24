@@ -79,14 +79,14 @@ priv fn steps(mut s: Script, comp: model.Comp, f: Value, a: Value, b: Value, fra
                         halt(mut s)
                         continue
                     }
-                    let f = s.funcs[target.a()]
-                    let inner = new_scope(mut s, f, target.b())
+                    let g = s.funcs[target.a()]
+                    let inner = new_scope(mut s, g, target.b())
                     if s.fault != .None { continue }
-                    for i in 0..std.num.min<u32>(n, f.params) { set_cell(mut s, s.scopes[inner].at + i, s.stack[args + i.to_u64()]) }
-                    if f.all != model.NONE { set_cell(mut s, s.scopes[inner].at + f.all, list_from(mut s, args, n)) }
+                    for i in 0..std.num.min<u32>(n, g.params) { set_cell(mut s, s.scopes[inner].at + i, s.stack[args + i.to_u64()]) }
+                    if g.all != model.NONE { set_cell(mut s, s.scopes[inner].at + g.all, list_from(mut s, args, n)) }
                     put(mut s.frames, Frame { pc, scope, base: args.to_u32() - 1 })
                     scope = inner
-                    pc = f.at
+                    pc = g.at
                 } else {
                     let v = if target.kind() == K_NATIVE {
                         invoke(mut s, comp, if op == O_CALL { UNDEFINED } else { callee }, target.a(), args, n)

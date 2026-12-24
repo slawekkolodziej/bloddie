@@ -54,7 +54,7 @@ priv fn code_at(b: [u8], i: u32) -> (u32, u32) {
 }
 
 /// A place counted from the end when negative, from 0 to `len`.
-@inline(never) @overflow(wrap)
+@inline(never)
 priv fn place(x: f64, len: u32, missing: u32) -> u32 {
     if x != x { return missing }
     let n = len.to_f64()

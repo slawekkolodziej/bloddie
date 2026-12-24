@@ -168,8 +168,8 @@ priv fn free(mut s: Script, comp: model.Comp, name: u32, at: u64) -> Value {
 }
 
 /// Dimension by dimension.
-priv fn clamped(mut s: Script, comp: model.Comp, x: Value, lo: Value, hi: Value) -> Value {
-    let x = unboxed(mut s, comp, x)
+priv fn clamped(mut s: Script, comp: model.Comp, of: Value, lo: Value, hi: Value) -> Value {
+    let x = unboxed(mut s, comp, of)
     let a = nums_of(mut s, comp, lo)
     let b = nums_of(mut s, comp, hi)
     let y = nums_of(mut s, comp, x)
@@ -301,8 +301,8 @@ priv fn layer_named(mut s: Script, comp: model.Comp, of: Value, at: u64) -> Valu
 
 /// `eval` of nothing but members, as in `eval('thisLayer.parent.parent')`. That is the one use there is.
 @overflow(wrap)
-priv fn followed(mut s: Script, comp: model.Comp, a: Value) -> Value {
-    let a = if a.kind() == K_LIST && len_of(s, a) == 1 { item(s, a, 0) } else { a }
+priv fn followed(mut s: Script, comp: model.Comp, path: Value) -> Value {
+    let a = if path.kind() == K_LIST && len_of(s, path) == 1 { item(s, path, 0) } else { path }
     if a.kind() != K_TEXT { return a }
     let v = UNDEFINED
     let from = a.a()

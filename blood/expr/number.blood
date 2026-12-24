@@ -139,10 +139,10 @@ priv fn put_whole(mut s: Script, x: u64) {
     put_digits(mut s, x, count, count)
 }
 
-/// `x.toFixed(places)`.
+/// `x.toFixed(wanted)`.
 @inline(never) @overflow(wrap)
-priv fn put_fixed(mut s: Script, x: f64, places: u32) {
-    let places = std.num.min<u32>(places, 15)
+priv fn put_fixed(mut s: Script, x: f64, wanted: u32) {
+    let places = std.num.min<u32>(wanted, 15)
     let scaled = (x.abs() * power_of_ten(places) + 0.5).floor()
     if !(scaled < 1e18) { return put_number(mut s, x) }
     let digits = scaled.to_u64()

@@ -292,12 +292,12 @@ priv fn outcome(mut s: Script, comp: model.Comp, e: u32, v: Value) -> Out {
     Out { kind: .Numbers, x, ..NO_OUT }
 }
 
-/// Evaluates what drawing list `list` at frame `t` takes, and puts the numbers in `Comp.live`. Lists
+/// Evaluates what drawing list `list` at `frame` takes, and puts the numbers in `Comp.live`. Lists
 /// come in the order they are drawn in: each after the one that shows it, and the root, which is 0,
 /// first in every frame.
 @inline(never) @overflow(wrap)
-pub fn settle(mut s: Script, comp: model.Comp, list: u32, t: f32) {
-    let t = t.to_f64()
+pub fn settle(mut s: Script, comp: model.Comp, list: u32, frame: f32) {
+    let t = frame.to_f64()
     if list == 0 {
         // Nothing but the time can have changed.
         if t == s.root_at { if comp.comps.len() == 1 { return } } else {
@@ -327,6 +327,7 @@ pub fn settle(mut s: Script, comp: model.Comp, list: u32, t: f32) {
 }
 
 /// What the expression of a path came to.
+@derive(Copy)
 pub enum Answer {
     /// Nothing, or no path: the keyframes hold.
     None

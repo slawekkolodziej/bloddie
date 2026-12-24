@@ -63,10 +63,10 @@ priv fn odds(first: f64, by: f64) -> f64 {
 
 /// The natural logarithm.
 @inline(never) @overflow(wrap)
-priv fn log(x: f64) -> f64 {
+priv fn log(of: f64) -> f64 {
+    let x = of
     if !(x > 0.0) { return if x == 0.0 { -std.f64.INFINITY } else { std.f64.NAN } }
     if x > std.f64.MAX { return x }
-    let x = x
     let shift: f64 = 0.0
     if x < 1e-300 {
         x *= 18_446_744_073_709_551_616.0
@@ -109,11 +109,11 @@ priv fn power(a: f64, b: f64) -> f64 {
     if whole && n <= 1024.0 {
         // By squares, which is exact for what is small.
         let k = n.to_u32()
-        let a = a
+        let square = a
         let x: f64 = 1.0
         while k != 0 {
-            if k & 1 != 0 { x *= a }
-            a *= a
+            if k & 1 != 0 { x *= square }
+            square *= square
             k = k >> 1
         }
         return if b < 0.0 { 1.0 / x } else { x }

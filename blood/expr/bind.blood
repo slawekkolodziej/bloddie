@@ -107,15 +107,14 @@ priv fn bind_layer(mut s: Script, comp: model.Comp, i: u32, l: model.Layer) {
 }
 
 /// `ADBE Slider Control`, `Pseudo/...`.
-@overflow(wrap)
 priv fn is_control(name: [u8]) -> bool {
     if match_plain(name, "Pseudo/", 0) != model.NONE { return true }
     find(name, " Control", 0).0 != model.NONE
 }
 
 @overflow(wrap)
-priv fn bind_shapes(mut s: Script, comp: model.Comp, i: u32, items: model.Span) {
-    let open: Vec<(model.Span, u32)> = [(items, model.NONE)]
+priv fn bind_shapes(mut s: Script, comp: model.Comp, i: u32, all: model.Span) {
+    let open: Vec<(model.Span, u32)> = [(all, model.NONE)]
     let next: u64 = 0
     while next < open.len() {
         let (items, around) = open[next]
@@ -127,10 +126,10 @@ priv fn bind_shapes(mut s: Script, comp: model.Comp, i: u32, items: model.Span) 
             let node = val(K_SHAPE, at, i)
             note_roles(mut s, comp, i, node)
             match k {
-                .Group { items, transform } => {
+                .Group { items: inner, transform } => {
                     s.owner[transform] = at
                     note_pose(mut s, comp, i, transform)
-                    open.push((items, at))
+                    open.push((inner, at))
                 }
                 .Repeater { transform, start_opacity, end_opacity, .. } => {
                     s.owner[transform] = at

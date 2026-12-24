@@ -31,6 +31,7 @@ budget per canvas, and skipping frames that evaluate to the same display list.
 | `geom` | vectors, paths | flattened, stroked, trimmed, offset, merged paths |
 | `model` | | the immutable composition: flat pools, `u32` indices |
 | `parse` | Lottie JSON, dotLottie | `model.Comp` |
+| `expr` | After Effects expressions + frame | the values of their properties; see [expressions.md](expressions.md) |
 | `eval` | `Comp` + frame + view matrix | `dlist.List` |
 | `dlist` | | the display list contract |
 | `raster` | `dlist.List` | straight RGBA8, plus the damaged rectangle |
@@ -38,7 +39,7 @@ budget per canvas, and skipping frames that evaluate to the same display list.
 | `engine` | the C ABI in [abi.md](abi.md) | calls into all of the above; the only package with FFI |
 | `cli` | a file and a frame | PNG, timings; developer tool, never shipped |
 
-Dependencies only point down: `geom <- dlist <- raster`, `model <- parse`, `{geom, dlist, model} <- eval`,
+Dependencies only point down: `geom <- dlist <- raster`, `model <- {parse, expr}`, `{geom, dlist, model, expr} <- eval`,
 everything `<- engine`.
 
 ## Rules that keep it fast
@@ -66,6 +67,8 @@ parallel and shows the first frame when they are there.
   for every file ends up outside of the core.
 - **To add a module**: a line there, a bit in `blood/dlist/modules.blood`, a rule in `eval.needs`, and
   its URL in `load.ts`. Under about 2 KB it is not worth the request.
+- **Constants stay in the core**, whoever reads them. A line that starts with `+` moves a long text into the module
+  that reads it.
 - **Gates, not lazy loading.** The core checks a mask before it calls into a module. Loading at the first
   call would have to be synchronous, which stalls every animation on the page, and a failed download would
   leave a call half done.

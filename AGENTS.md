@@ -4,6 +4,7 @@ A Lottie player: Blood engine in WebAssembly, on one worker, drawing to Offscree
 Priority one is speed and near-zero page-load cost; features come second, neither is optional.
 
 - [docs/architecture.md](docs/architecture.md): how it fits together, performance rules, size budget
+- [docs/expressions.md](docs/expressions.md): After Effects expressions, and where they differ from lottie-web
 - [docs/abi.md](docs/abi.md): the wasm interface. Change it in the same commit as `blood/engine`.
 
 ## Language rule

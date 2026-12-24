@@ -116,7 +116,7 @@ priv fn least(a: f64, b: f64) -> f64 { if b < a { b } else { a } }
 priv fn outline_bounds(mut s: Script, comp: model.Comp, items: model.Span) -> [f64; 4] {
     let r: [f64; 4] = [std.f64.INFINITY, std.f64.INFINITY, -std.f64.INFINITY, -std.f64.INFINITY]
     for at in items.at..items.at + items.len {
-        let inner = match comp.shapes[at].kind { .Group { items, .. } => items, _ => model.Span { at, len: 1 } }
+        let inner = match comp.shapes[at].kind { .Group { items: own, .. } => own, _ => model.Span { at, len: 1 } }
         for i in inner.at..inner.at + inner.len {
             if comp.shapes[i].kind is .Path { bezier, .. } && !bezier.is_absent() {
                 let b = comp.beziers[bezier.at]

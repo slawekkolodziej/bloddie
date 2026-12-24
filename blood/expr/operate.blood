@@ -24,8 +24,8 @@ priv fn truthy(v: Value) -> bool {
 }
 
 @inline(never)
-priv fn to_number(mut s: Script, comp: model.Comp, v: Value) -> f64 {
-    let v = v
+priv fn to_number(mut s: Script, comp: model.Comp, of: Value) -> f64 {
+    let v = of
     // Lists of one: `[[5]]` is 5.
     for _ in 0..8u32 {
         v = unboxed(mut s, comp, v)
@@ -56,8 +56,8 @@ priv fn to_int(x: f64) -> i32 {
 priv fn put_value(mut s: Script, comp: model.Comp, v: Value) { put_nested(mut s, comp, v, 0) }
 
 @inline(never) @overflow(wrap)
-priv fn put_nested(mut s: Script, comp: model.Comp, v: Value, depth: u32) {
-    let v = unboxed(mut s, comp, v)
+priv fn put_nested(mut s: Script, comp: model.Comp, of: Value, depth: u32) {
+    let v = unboxed(mut s, comp, of)
     if v.kind() != K_LIST { return put_plain(mut s, v) }
     // A list can be in itself.
     if depth > 8 { return }
@@ -133,19 +133,19 @@ priv fn remainder(a: f64, b: f64) -> f64 {
 }
 
 @inline(never)
-priv fn operate(mut s: Script, comp: model.Comp, op: u32, a: Value, b: Value) -> Value {
+priv fn operate(mut s: Script, comp: model.Comp, op: u32, left: Value, right: Value) -> Value {
     match op {
-        SAME => return boolean(is_same(s, a, b))
-        NOT_SAME => return boolean(!is_same(s, a, b))
-        N_INSTANCEOF => return boolean(is_instance(a, b))
+        SAME => return boolean(is_same(s, left, right))
+        NOT_SAME => return boolean(!is_same(s, left, right))
+        N_INSTANCEOF => return boolean(is_instance(left, right))
         N_IN => {
-            let name = to_text(mut s, comp, a)
-            return boolean(b.kind() == K_RECORD && field(s, b, name).kind() != K_UNDEFINED || b.kind() == K_LIST && to_number(mut s, comp, a) < len_of(s, b).to_f64())
+            let name = to_text(mut s, comp, left)
+            return boolean(right.kind() == K_RECORD && field(s, right, name).kind() != K_UNDEFINED || right.kind() == K_LIST && to_number(mut s, comp, left) < len_of(s, right).to_f64())
         }
         _ => {}
     }
-    let a = unboxed(mut s, comp, a)
-    let b = unboxed(mut s, comp, b)
+    let a = unboxed(mut s, comp, left)
+    let b = unboxed(mut s, comp, right)
     match op {
         EQ => return boolean(is_equal(mut s, comp, a, b))
         NE => return boolean(!is_equal(mut s, comp, a, b))
@@ -236,17 +236,17 @@ priv fn is_instance(a: Value, b: Value) -> bool {
 }
 
 @inline(never)
-priv fn single(mut s: Script, comp: model.Comp, op: u32, v: Value) -> Value {
-    if op == O_NOT { return boolean(!truthy(v)) }
+priv fn single(mut s: Script, comp: model.Comp, op: u32, of: Value) -> Value {
+    if op == O_NOT { return boolean(!truthy(of)) }
     if op == O_TYPE_OF {
-        let name = match v.kind() {
+        let name = match of.kind() {
             K_UNDEFINED => N_UNDEFINED, K_BOOL => N_TYPE_BOOLEAN, K_NUMBER => N_TYPE_NUMBER, K_TEXT => N_TYPE_STRING
             K_FUNCTION | K_NATIVE | K_LAYER | K_COMP | K_CONTENTS | K_SHAPE | K_POSE | K_EFFECTS | K_EFFECT | K_WORDS => N_FUNCTION
             _ => N_TYPE_OBJECT
         }
         return name_text(s, name)
     }
-    let v = unboxed(mut s, comp, v)
+    let v = unboxed(mut s, comp, of)
     if op == O_NEGATE && v.kind() == K_LIST { return zip(mut s, comp, '*', v, number(-1.0)) }
     let x = to_number(mut s, comp, v)
     number(match op { O_NEGATE => -x, O_INVERT => (~to_int(x)).to_f64(), _ => x })

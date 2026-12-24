@@ -145,7 +145,6 @@ priv fn unary(mut p: Parser) {
     p.nesting -= 1
 }
 
-@overflow(wrap)
 priv fn one_unary(mut p: Parser) {
     let t = p.lex.token
     let op: u32 = match t {
