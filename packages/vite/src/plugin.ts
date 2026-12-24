@@ -216,6 +216,8 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
         const styles = new Set<string>()
         const urgent = new Set<string | undefined>()
         const modules = new Set<string | undefined>()
+        /** Whether nothing urgent has to be downloaded for who wants less motion; see `rest` in element.ts. */
+        let restful = true
         let left = PAGE
         let result = ''
         let at = 0
@@ -240,6 +242,7 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
             animation.still = inline ? dataUri(it.still.svg) : url(emit.getFileName(file(it.name + '.svg', it.still.svg)))
           }
           if (build && 'priority' in attributes) {
+            restful &&= !!it.still && 'autoplay' in attributes && attributes['reduced-motion'] !== 'ignore'
             urgent.add(part('engine.wasm')).add(animation.src)
             Object.keys(moduleUrls).forEach((name, i) => it.modules & (1 << i) && modules.add(part(name + '.wasm')))
           }
@@ -255,7 +258,8 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
         // The worker finds modules in the HTTP cache. Safari does not while they are still on their way, and would
         // download them again; it has no requestIdleCallback.
         const late = modules.size ? `;if(self.requestIdleCallback)for(let u of${list(modules)})fetch(u)` : ''
-        const early = urgent.size ? `<script>bloddieEarly={${first}};for(let u of${list(urgent)})bloddieEarly[new URL(u,document.baseURI).href]=fetch(u)${late}</script>` : ''
+        const start = `bloddieEarly={${first}};for(let u of${list(urgent)})bloddieEarly[new URL(u,document.baseURI).href]=fetch(u)${late}`
+        const early = urgent.size ? `<script>${restful ? `if(!matchMedia('(prefers-reduced-motion:reduce)').matches){${start}}` : start}</script>` : ''
         result += html.slice(at)
         if (!PLAYER.test(result)) return result
         const style = `${early}<style>${css}</style>`

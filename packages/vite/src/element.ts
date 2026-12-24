@@ -21,7 +21,34 @@ function dress(element: BloddiePlayer) {
   canvas.style.cssText += ';position:absolute;inset:0'
   canvas.replaceWith(box)
   box.append(slot, canvas)
-  if (element.player) replace(element, still, canvas)
+  if (!element.player) return
+  const motion = matchMedia('(prefers-reduced-motion:reduce)')
+  if (motion.matches && element.hasAttribute('autoplay') && element.getAttribute('reduced-motion') !== 'ignore') rest(element, still, canvas, motion)
+  else replace(element, still, canvas)
+}
+
+/**
+ * For who wants less motion the picture is all there is to see, so nothing is downloaded until a script uses the player.
+ * That starts when its canvas comes near the viewport, and one without a box never does.
+ */
+function rest(element: BloddiePlayer, still: HTMLImageElement, canvas: HTMLCanvasElement, motion: MediaQueryList) {
+  const { player } = element
+  const own = { configurable: true, enumerable: true }
+  const wake = () => {
+    if (canvas.style.display !== 'none') return
+    canvas.style.display = ''
+    Object.defineProperty(element, 'player', { ...own, writable: true, value: player })
+    Reflect.deleteProperty(element, 'addEventListener')
+    replace(element, still, canvas)
+  }
+  canvas.style.display = 'none'
+  // `play()` and the other methods of the element ask for it, too.
+  Object.defineProperty(element, 'player', { ...own, get: () => (wake(), player), set: (other) => (wake(), (element.player = other)) })
+  element.addEventListener = (...args) => {
+    if (args[0] === 'ready') wake()
+    BloddiePlayer.prototype.addEventListener.apply(element, args)
+  }
+  motion.addEventListener('change', wake, { once: true })
 }
 
 /**

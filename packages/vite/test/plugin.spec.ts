@@ -138,18 +138,40 @@ test('far below, no engine is loaded until somebody scrolls there', async ({ pag
   expect(files).toEqual(['engine'])
 })
 
-test('who wants less motion keeps seeing the frame of the picture, until play() asks for more', async ({ browser, baseURL }) => {
+for (const name of ['moving', 'priority']) {
+  test(`who wants less motion sees the picture and loads no engine, until a script plays it: ${name}`, async ({ browser, baseURL }) => {
+    const context = await browser.newContext({ baseURL: baseURL!, reducedMotion: 'reduce' })
+    const page = await context.newPage()
+    const files = wasm(page)
+    let workers = 0
+    page.on('worker', () => workers++)
+    await page.goto(`${name}.html`)
+    await page.waitForTimeout(1500)
+    expect([files, workers]).toEqual([[], 0])
+    const still = await page.screenshot()
+    await page.evaluate(() => document.querySelector('bloddie-player')!.play())
+    await swapped(page)
+    expect(files).toContain('engine')
+    await page.waitForTimeout(600)
+    expect((await apart(page, still, await page.screenshot())).visible).toBeGreaterThan(0.005)
+    await context.close()
+  })
+}
+
+test('with less motion, a script that waits for the player gets it, and it shows the frame of the picture', async ({ browser, baseURL }) => {
   const context = await browser.newContext({ baseURL: baseURL!, reducedMotion: 'reduce' })
   const page = await context.newPage()
   await page.goto('moving.html')
+  await page.evaluate(() => customElements.whenDefined('bloddie-player'))
   const still = await page.screenshot()
+  await page.evaluate(() => new Promise((done) => document.querySelector('bloddie-player')!.addEventListener('ready', done)))
   await swapped(page)
   await page.waitForTimeout(300)
-  const after = await page.screenshot()
-  expect((await apart(page, still, after)).visible).toBeLessThan(0.002)
-  await page.evaluate(() => document.querySelector('bloddie-player')!.play())
-  await page.waitForTimeout(600)
-  expect((await apart(page, after, await page.screenshot())).visible).toBeGreaterThan(0.005)
+  expect((await apart(page, still, await page.screenshot())).visible).toBeLessThan(0.002)
+  // Who changes their mind gets the motion.
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.waitForTimeout(700)
+  expect((await apart(page, still, await page.screenshot())).visible).toBeGreaterThan(0.005)
   await context.close()
 })
 

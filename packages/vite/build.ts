@@ -29,4 +29,4 @@ try {
 }
 const size = gzipSync(readFileSync(join(root, 'dist/element.js')), { level: 9 }).length
 console.log(`element.js ${size} bytes gzip`)
-if (size > 800) process.exit(1)
+if (size > 1000) process.exit(1)
