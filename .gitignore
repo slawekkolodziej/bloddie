@@ -1,7 +1,7 @@
 node_modules/
 dist/
 .blood/
-corpus/
+corpus
 *.tsbuildinfo
 test-results/
 playwright-report/
