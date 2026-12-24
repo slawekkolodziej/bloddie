@@ -15,10 +15,9 @@ const PAGE = `<!doctype html><meta charset="utf-8">
 declare const lottie: any
 
 let browser: Browser | undefined
-const server = await serveStatic(
-  { "/lottie/": dirname(packageFile("lottie-web", "build/player/lottie.min.js")), "/corpus/": CORPUS, "/font/": "/" },
-  { "/": PAGE },
-)
+const mounts: Record<string, string> = { "/lottie/": dirname(packageFile("lottie-web", "build/player/lottie.min.js")), "/corpus/": CORPUS }
+const pages: Record<string, string> = { "/": PAGE }
+const server = await serveStatic(mounts, pages)
 
 serveJobs<RenderJob, RenderResult>(async ({ renderer, path, inPoint, size, frames, outDir }) => {
   // Files name fonts and images on the web. Results must not depend on the network.
@@ -26,6 +25,14 @@ serveJobs<RenderJob, RenderResult>(async ({ renderer, path, inPoint, size, frame
   const kind = renderer === "lottie-svg" ? "svg" : "canvas"
   const page = await browser.newPage({ viewport: { width: size.w, height: size.h }, deviceScaleFactor: 1 })
   const warnings = new Set<string>()
+  const lottie = readLottie(path)
+  const fonts = fontFiles(lottie).map((f, i) => {
+    mounts[`/font/${i}.`] = f.file
+    return { family: f.family, url: `/font/${i}.` }
+  })
+  // The browser can't open archives. The name stays next to the original, where relative images are.
+  const plain = path.endsWith(".json") ? path : `${path}.json`
+  if (plain !== path) pages[`/corpus/${plain}`] = JSON.stringify(lottie)
   page.on("pageerror", (e) => warnings.add(e.message))
   page.on("crash", () => process.exit(1))
   try {
@@ -33,8 +40,8 @@ serveJobs<RenderJob, RenderResult>(async ({ renderer, path, inPoint, size, frame
     await page.evaluate<void, Load>(loadAnimation, {
       kind,
       size,
-      url: `/corpus/${encodeURI(path).replace(/[?#&]/g, encodeURIComponent)}`,
-      fonts: fontFiles(readLottie(path)).map((f) => ({ family: f.family, url: `/font${encodeURI(f.file)}` })),
+      url: `/corpus/${encodeURI(plain).replace(/[?#&]/g, encodeURIComponent)}`,
+      fonts,
     })
     ensureDir(outDir)
     for (const frame of frames) {
@@ -49,6 +56,7 @@ serveJobs<RenderJob, RenderResult>(async ({ renderer, path, inPoint, size, frame
     if (!browser.isConnected()) throw new Fatal("browser went away")
     throw e
   } finally {
+    delete pages[`/corpus/${plain}`]
     await page.close()
   }
   return { warnings: [...warnings] }

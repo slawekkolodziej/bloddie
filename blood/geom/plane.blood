@@ -128,10 +128,38 @@ pub fn Plane.arrange(mut g: Plane) -> bool {
     true
 }
 
+/// In-place heap sort for the three arrangement lists.
+@overflow(wrap)
+priv fn order_grid<T: Copy>(mut v: [T], before: (T, T) -> bool) {
+    let start = v.len() / 2
+    let end = v.len()
+    while end > 1 {
+        let next = if start > 0 {
+            start -= 1
+            v[start]
+        } else {
+            end -= 1
+            let last = v[end]
+            v[end] = v[0]
+            last
+        }
+        let i = start
+        loop {
+            let c = i * 2 + 1
+            if c >= end { break }
+            if c + 1 < end && before(v[c], v[c + 1]) { c += 1 }
+            if !before(next, v[c]) { break }
+            v[i] = v[c]
+            i = c
+        }
+        v[i] = next
+    }
+}
+
 /// Sorts the fresh edges in with the kept ones. Edges on the same two points become one, or
 /// none when they cancel.
 priv fn Plane.unify(mut g: Plane) {
-    g.fresh.sort_unstable_by { x, y => if x.sorts_before(y) { Ordering.Less } else if y.sorts_before(x) { Ordering.Greater } else { Ordering.Equal } }
+    order_grid(mut g.fresh) { x, y => x.sorts_before(y) }
     g.edges.clear()
     let (i, k) = (0u64, 0u64)
     while i < g.kept.len() || k < g.fresh.len() {
@@ -233,7 +261,7 @@ priv fn cut_at(e: Edge, edge: u32, at: GridPoint, mut cuts: Vec<Cut>) {
 }
 
 priv fn Plane.apply_cuts(mut g: Plane) {
-    g.cuts.sort_unstable_by { x, y => if x.edge != y.edge { x.edge.cmp(y.edge) } else if x.along != y.along { x.along.cmp(y.along) } else { x.at.key.cmp(y.at.key) } }
+    order_grid(mut g.cuts) { x, y => if x.edge != y.edge { x.edge < y.edge } else if x.along != y.along { x.along < y.along } else { x.at.key < y.at.key } }
     g.kept.clear()
     g.fresh.clear()
     let c: u64 = 0

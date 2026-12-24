@@ -2,9 +2,6 @@
 /// enters, slices still check their bounds, and overflow checks would add 4 % to the wasm size.
 namespace raster
 
-/// Largest canvas side.
-priv const MAX_SIDE: u32 = 16384
-
 /// Half-open rectangle of whole pixels in device space. Off-canvas layers go negative.
 @derive(Copy, Eq, Show)
 priv struct Area { priv x0: i32, priv y0: i32, priv x1: i32, priv y1: i32 }
@@ -91,5 +88,38 @@ priv fn area_around(r: geom.Rect) -> Area {
         y0: r.y0.max(-far).min(far).floor().to_i32()
         x1: r.x1.max(-far).min(far).ceil().to_i32()
         y1: r.y1.max(-far).min(far).ceil().to_i32()
+    }
+}
+
+/// Where a layer or the canvas starts in its buffer.
+@derive(Copy)
+priv struct View { priv x: i32, priv y: i32, priv stride: u64 }
+
+@inline
+priv fn view_of(a: Area) -> View { View { x: a.x0, y: a.y0, stride: area_width(a) * 4 } }
+
+/// Byte offset of a pixel, which must be inside the view.
+@inline
+@overflow(wrap)
+priv fn offset_in(v: View, x: i32, y: i32) -> u64 { (y - v.y).to_u64() * v.stride + (x - v.x).to_u64() * 4 }
+
+/// The run `s` of a pool.
+@inline
+@overflow(wrap)
+priv fn run_of<T>(pool: Vec<T>, s: dlist.Span) -> [T] {
+    pool.view_of()[s.at.to_u64()..s.at.to_u64() + s.len.to_u64()]
+}
+
+/// Off-canvas reach of one layer, whatever its effects add up to.
+priv const MAX_TOTAL_REACH: i32 = 12000
+
+@overflow(wrap)
+priv fn add_reach(a: Reach, b: Reach) -> Reach {
+    Reach {
+        left: std.num.min(a.left + b.left, MAX_TOTAL_REACH)
+        top: std.num.min(a.top + b.top, MAX_TOTAL_REACH)
+        right: std.num.min(a.right + b.right, MAX_TOTAL_REACH)
+        bottom: std.num.min(a.bottom + b.bottom, MAX_TOTAL_REACH)
+        whole: a.whole || b.whole
     }
 }
