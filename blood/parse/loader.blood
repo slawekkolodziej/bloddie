@@ -47,6 +47,8 @@ priv struct Loader {
     inds: Vec<u64>
     /// Position in `c.params` of effect parameters that name a layer by `ind`.
     layer_params: Vec<u32>
+    /// Whether the layer being read has every style, which means that some may be [[is_untouched]].
+    all_styles: bool
     /// Bodymovin version, packed; see `parse_version`.
     version: u32
 }
@@ -61,7 +63,7 @@ priv fn new_loader(src: [u8]) -> Loader fails { Error } {
     let l = Loader {
         src, nodes: parse_tree(src)?, c: model.Comp.new(), p: [ZERO; 16], n: [0.0; 16], x: [0.0; 1200], warned: 0, heads: [0; 4096], chain: [0]
         defs: [], slots: 0, given: 0, slot_nodes: 0, slot_work: 0, slot_uses: [], keys: [], shapes: [], dash_offset: NOTHING, inds: []
-        layer_params: [], version: 0
+        layer_params: [], all_styles: false, version: 0
     }
     l.slots = get(l, ROOT, K_SLOTS)
     l.given = get(l, ROOT, K_GIVEN)

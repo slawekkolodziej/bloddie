@@ -102,6 +102,8 @@ priv fn layer(mut l: Loader, v: u32) {
     let masks = list(mut l, if n[12] == 0.0 { 0 } else { get(l, v, K_MASKS) }, .Mask)
     if n[10] != ABSENT { put(mut l.inds, ind_key(n[10]) | l.c.layers.len()) }
     let ks = get(l, v, K_KS)
+    let styles = get(l, v, K_SY)
+    l.all_styles = styles != 0 && has_all_styles(l, styles)
     let layer = model.Layer {
         kind: layer_kind(mut l, v, masks.len)
         name: name(mut l, v, K_NM)
@@ -121,7 +123,7 @@ priv fn layer(mut l: Loader, v: u32) {
         matte_source: n[9] != 0.0
         masks
         effects: list(mut l, get(l, v, K_EF), .Effect)
-        styles: list(mut l, get(l, v, K_SY), .Style)
+        styles: list(mut l, styles, .Style)
     }
     put(mut l.c.layers, layer)
 }
