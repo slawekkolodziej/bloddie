@@ -5,7 +5,7 @@ priv fn quoted_json(s: str) -> str { s.replace("\\", "\\\\").replace("\"", "\\\"
 
 /// Ten frames a second. Layer `me` is a text with expression `x`; the others are there to be found.
 priv fn scene(x: str) -> str {
-    let me = "{\"ty\":5,\"ind\":1,\"nm\":\"me\",\"parent\":3,\"ip\":0,\"op\":100,\"ks\":{\"p\":{\"k\":[10,20,0]},\"r\":{\"k\":[$RAMP]},\"o\":{\"k\":50}},\"t\":{\"d\":{\"k\":[{\"t\":0,\"s\":{\"t\":\"hello\",\"s\":10,\"f\":\"F\",\"lh\":12}}],\"x\":\"${quoted_json(x)}\"}}}"
+    let me = "{\"ty\":5,\"ind\":1,\"nm\":\"me\",\"parent\":3,\"ip\":-10,\"op\":100,\"ks\":{\"p\":{\"k\":[10,20,0]},\"r\":{\"k\":[$RAMP]},\"o\":{\"k\":50}},\"t\":{\"d\":{\"k\":[{\"t\":0,\"s\":{\"t\":\"hello\",\"s\":10,\"f\":\"F\",\"lh\":12}}],\"x\":\"${quoted_json(x)}\"}}}"
     "{\"nm\":\"root\",\"fr\":10,\"w\":200,\"h\":100,\"ip\":0,\"op\":100,\"assets\":[$INNER],\"layers\":[$me,$BOX,$BOSS,$PRE]}"
 }
 

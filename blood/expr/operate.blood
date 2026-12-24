@@ -51,14 +51,17 @@ priv fn to_int(x: f64) -> i32 {
 
 /// Appends `v` as text to the pool.
 @inline(never)
-priv fn put_value(mut s: Script, comp: model.Comp, v: Value) {
+priv fn put_value(mut s: Script, comp: model.Comp, v: Value) { put_nested(mut s, comp, v, 0) }
+
+@inline(never) @overflow(wrap)
+priv fn put_nested(mut s: Script, comp: model.Comp, v: Value, depth: u32) {
     let v = unboxed(mut s, comp, v)
     if v.kind != .List { return put_plain(mut s, v) }
-    // Lists inside of lists are rare enough to leave out.
+    // A list can be in itself.
+    if depth > 8 { return }
     for i in 0..len_of(s, v) {
         if i > 0 { put_byte(mut s, ',') }
-        let x = item(s, v, i)
-        put_plain(mut s, x)
+        put_nested(mut s, comp, item(s, v, i), depth + 1)
         if s.fault != .None { return }
     }
 }
