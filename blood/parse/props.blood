@@ -1,0 +1,422 @@
+/// Animatable values. The file's `a` flag is not trusted: a value is animated when its `k` holds
+/// objects with times. Tracks that never change come out static.
+namespace parse
+
+/// What a property holds, and how to repair it.
+@derive(Copy, Eq)
+priv enum Kind { Nums, Path, Doc }
+
+@derive(Copy)
+priv struct Spec {
+    kind: Kind
+    /// Shorter values are padded to `min`, longer ones cut to `max`.
+    min: u32
+    max: u32
+    /// Third dimension that means "flat"; a track where every key has it becomes 2D.
+    flat: f32 = HUGE
+    /// Honours `to`/`ti` motion path tangents.
+    moves: bool = false
+    /// Multiplies every number.
+    unit: f32 = 1.0
+}
+
+priv const SCALAR: Spec = Spec { kind: .Nums, min: 1, max: 1 }
+priv const POINT: Spec = Spec { kind: .Nums, min: 2, max: 2, moves: true }
+priv const POSITION: Spec = Spec { kind: .Nums, min: 2, max: 3, flat: 0.0, moves: true }
+priv const SCALE: Spec = Spec { kind: .Nums, min: 2, max: 3, flat: 100.0 }
+priv const ANGLES: Spec = Spec { kind: .Nums, min: 3, max: 3 }
+priv const COLOR: Spec = Spec { kind: .Nums, min: 3, max: 4 }
+/// Effect parameters: as many dimensions as the file has.
+priv const FREE: Spec = Spec { kind: .Nums, min: 1, max: 4 }
+/// Enough for 200 color and 200 opacity stops.
+priv const RAMP: Spec = Spec { kind: .Nums, min: 0, max: 1200 }
+priv const PATH: Spec = Spec { kind: .Path, min: 1, max: 1 }
+priv const DOC: Spec = Spec { kind: .Doc, min: 1, max: 1 }
+
+@inline
+priv fn field(mut l: Loader, o: Obj, k: u64, spec: Spec) -> model.Prop { prop(mut l, get(l, o, k), spec) }
+
+/// `field`, or a static `default` when it is missing.
+priv fn field_or(mut l: Loader, o: Obj, k: u64, default: f32) -> model.Prop {
+    let p = field(mut l, o, k, SCALAR)
+    if p.is_absent() { fixed(mut l, default) } else { p }
+}
+
+priv fn fixed(mut l: Loader, x: f32) -> model.Prop {
+    l.c.nums.push(x)
+    model.Prop { at: l.c.nums.len().to_u32() - 1, ..constant(1) }
+}
+
+@inline
+priv fn constant(dims: u32) -> model.Prop { model.Prop { at: 0, keys: model.Span { at: 0, len: 0 }, dims } }
+
+priv fn prop(mut l: Loader, v: Val, spec: Spec) -> model.Prop {
+    if !v.exists() { return model.Prop.absent() }
+    if !l.j.is_object(v) { return animatable(mut l, v, spec) }
+    let o = l.j.open(v)
+    let slot = model.NONE
+    let sid = get(l, o, K_SID)
+    let p = model.Prop.absent()
+    if sid.exists() {
+        slot = id_name(mut l, sid)
+        let given = slot_value(mut l, slot)
+        if given.exists() {
+            let inner = l.j.open(given)
+            p = animatable(mut l, get(l, inner, 'k'), spec)
+            l.j.close(inner)
+        }
+    }
+    if p.is_absent() {
+        // A path or a text document can stand without the `k` wrapper.
+        let k = get(l, o, 'k')
+        if !k.exists() && spec.kind != .Nums { k = v }
+        p = animatable(mut l, k, spec)
+    }
+    let x = get(l, o, 'x')
+    if l.j.is_text(x) && !p.is_absent() {
+        p.expr = l.c.exprs.len().to_u32()
+        l.c.exprs.push(l.j.text(x))
+    }
+    p.slot = if slot == 0 { model.NONE } else { slot }
+    l.j.close(o)
+    p
+}
+
+/// The property a slot holds, within the budget for expanding slots.
+priv fn slot_value(mut l: Loader, slot: u32) -> Val {
+    if slot.to_u64() >= l.slots.len() { return MISSING }
+    let v = l.slots[slot]
+    l.slot_bytes += l.j.weight(v)
+    if l.slot_bytes > MAX_SLOT_BYTES {
+        warn(mut l, "too many uses of large slots")
+        return MISSING
+    }
+    v
+}
+
+priv fn animatable(mut l: Loader, k: Val, spec: Spec) -> model.Prop {
+    if !k.exists() { return model.Prop.absent() }
+    if l.j.is_array(k) {
+        let it = l.j.items(k)
+        let first = l.j.next(mut it)
+        if l.j.is_object(first) {
+            let o = l.j.open(first)
+            // An array around one bare path (`v`) or document (`f`) is a value too.
+            let bare = get(l, o, 'v').exists() || get(l, o, 'f').exists()
+            let keyed = !bare && (get(l, o, 't').exists() || get(l, o, 's').exists())
+            l.j.close(o)
+            if keyed { return keyframes(mut l, k, spec) }
+        }
+    }
+    let p = constant(0)
+    p.at = value(mut l, k, spec, mut p.dims)
+    flatten(l, p, spec, p.at)
+}
+
+/// Appends one value to its pool and answers its index. `dims` 0 is filled in from the value;
+/// otherwise the value is cut or padded to it.
+@overflow(wrap)
+priv fn value(mut l: Loader, v: Val, spec: Spec, mut dims: u32) -> u32 {
+    if spec.kind == .Path {
+        dims = 1
+        return bezier(mut l, v)
+    }
+    if spec.kind == .Doc {
+        dims = 1
+        return document(mut l, v)
+    }
+    let at = l.c.nums.len().to_u32()
+    let x: f32 = 0.0
+    let it = l.j.items(v)
+    let n: u32 = 0
+    let max = if dims > 0 { dims } else { spec.max }
+    while n < max && l.j.next_num(mut it, mut x) {
+        l.c.nums.push(x * spec.unit)
+        n += 1
+    }
+    if dims == 0 { dims = std.num.max<u32>(n, spec.min) }
+    // One number stands for every dimension; a missing one of several is 0.
+    let pad = if n == 1 { x * spec.unit } else { 0.0 }
+    while n < dims {
+        l.c.nums.push(pad)
+        n += 1
+    }
+    at
+}
+
+/// Drops a third dimension that says nothing. `last` is the value to look at.
+priv fn flatten(l: Loader, p: model.Prop, spec: Spec, last: u32) -> model.Prop {
+    if p.dims == 3 && spec.flat != HUGE && l.c.nums[last + 2] == spec.flat { model.Prop { dims: 2, ..p } } else { p }
+}
+
+@overflow(wrap)
+priv fn keyframes(mut l: Loader, k: Val, spec: Spec) -> model.Prop {
+    read_keys(mut l, k)
+    let n = l.raw.len()
+    let keys_at = l.c.keys.len()
+    let dims: u32 = 0
+    let first = value(mut l, if l.raw[0].s.exists() { l.raw[0].s } else { l.raw[0].e }, spec, mut dims)
+    let from = first
+    let still = true
+    let flat = spec.flat != HUGE && dims == 3 && l.c.nums[first + 2] == spec.flat
+    for i in 0..n {
+        let r = l.raw[i]
+        let to = from
+        if i + 1 < n {
+            let next = l.raw[i + 1].s
+            if !next.exists() { next = r.e }
+            if next.exists() {
+                to = value(mut l, next, spec, mut dims)
+                if same(l, from, to, dims, spec.kind) {
+                    unpush(mut l, to, spec.kind)
+                    to = from
+                } else { still = false }
+                flat = flat && l.c.nums[to + 2] == spec.flat
+            }
+            // Keys at the same time: only the last one lasts, but each hands its value on.
+            if l.raw[i + 1].t == r.t {
+                from = to
+                continue
+            }
+        }
+        let key = model.Key { t: r.t, from, to, ease: 0, ease_dims: 0, hold: r.hold || i + 1 == n || spec.kind == .Doc, spatial: model.NONE }
+        if !key.hold {
+            if spec.moves { key.spatial = motion_path(mut l, r, from, to) }
+            if key.spatial != model.NONE { still = false }
+            if to != from || key.spatial != model.NONE {
+                ease(mut l, r, if key.spatial != model.NONE { 1 } else { dims }, mut key)
+            }
+        }
+        l.c.keys.push(key)
+        from = to
+    }
+    let p = model.Prop { at: first, ..constant(if flat { 2 } else { dims }) }
+    if still {
+        l.c.keys.truncate(keys_at)
+        return p
+    }
+    p.keys = model.Span { at: keys_at.to_u32(), len: (l.c.keys.len() - keys_at).to_u32() }
+    p
+}
+
+/// Collects the keyframe objects of `k` into `raw`, in time order. There is at least one.
+priv fn read_keys(mut l: Loader, k: Val) {
+    l.raw.clear()
+    let it = l.j.items(k)
+    let sorted = true
+    loop {
+        let v = l.j.next(mut it)
+        if !v.exists() { break }
+        if !l.j.is_object(v) { continue }
+        let o = l.j.open(v)
+        let r = RawKey {
+            t: num(l, o, 't', 0.0), hold: flag(l, o, 'h'), s: get(l, o, 's'), e: get(l, o, 'e')
+            i: get(l, o, 'i'), o: get(l, o, 'o'), to: get(l, o, K_TO), ti: get(l, o, K_TI)
+        }
+        l.j.close(o)
+        if l.raw.len() > 0 && l.raw[l.raw.len() - 1].t > r.t { sorted = false }
+        l.raw.push(r)
+    }
+    if !sorted { sort_keys(mut l.raw) }
+}
+
+/// Stable merge sort by time, bottom up. Files are almost always in order, so this is about not
+/// going quadratic on the ones that are not.
+@cold @overflow(wrap)
+priv fn sort_keys(mut keys: Vec<RawKey>) {
+    let n = keys.len()
+    let run: u64 = 1
+    while run < n {
+        let out: Vec<RawKey> = Vec.with_capacity(n)
+        let at: u64 = 0
+        while at < n {
+            let mid = std.num.min<u64>(at + run, n)
+            let end = std.num.min<u64>(mid + run, n)
+            let a = at
+            let b = mid
+            while a < mid || b < end {
+                if b == end || a < mid && keys[a].t <= keys[b].t {
+                    out.push(keys[a])
+                    a += 1
+                } else {
+                    out.push(keys[b])
+                    b += 1
+                }
+            }
+            at = end
+        }
+        keys = move out
+        run *= 2
+    }
+}
+
+/// Takes the newest value back out of its pool.
+priv fn unpush(mut l: Loader, at: u32, kind: Kind) {
+    if kind == .Nums { l.c.nums.truncate(at.to_u64()) } else if kind == .Doc { l.c.docs.truncate(at.to_u64()) } else {
+        l.c.nums.truncate(l.c.beziers[at].at.to_u64())
+        l.c.beziers.truncate(at.to_u64())
+    }
+}
+
+priv fn same(l: Loader, a: u32, b: u32, dims: u32, kind: Kind) -> bool {
+    if kind == .Doc { return l.c.docs[a] == l.c.docs[b] }
+    if kind == .Nums { return same_nums(l.c.nums, a, b, dims) }
+    let p = l.c.beziers[a]
+    let q = l.c.beziers[b]
+    p.len == q.len && p.closed == q.closed && same_nums(l.c.nums, p.at, q.at, p.len * 6)
+}
+
+priv fn same_nums(nums: Vec<f32>, a: u32, b: u32, len: u32) -> bool {
+    for i in 0..len { if nums[a + i] != nums[b + i] { return false } }
+    true
+}
+
+/// Up to four numbers of one easing axis.
+@derive(Copy)
+priv struct Axis { x: [f32; 4], len: u32 }
+
+priv fn axis(l: Loader, v: Val, default: f32) -> Axis {
+    let a = Axis { x: [default; 4], len: 0 }
+    let it = l.j.items(v)
+    let x: f32 = 0.0
+    while a.len < 4 && l.j.next_num(mut it, mut x) {
+        a.x[a.len] = x
+        a.len += 1
+    }
+    a
+}
+
+/// Stores the easing curve of `r`: none when linear, one when all dimensions agree.
+priv fn ease(mut l: Loader, r: RawKey, dims: u32, mut key: model.Key) {
+    if !l.j.is_object(r.i) || !l.j.is_object(r.o) { return }
+    let o = l.j.open(r.o)
+    let x1 = axis(l, get(l, o, 'x'), 0.0)
+    let y1 = axis(l, get(l, o, 'y'), 0.0)
+    l.j.close(o)
+    let i = l.j.open(r.i)
+    let x2 = axis(l, get(l, i, 'x'), 1.0)
+    let y2 = axis(l, get(l, i, 'y'), 1.0)
+    l.j.close(i)
+
+    let at = l.c.nums.len()
+    let groups = std.num.max<u32>(1, std.num.min<u32>(dims, std.num.max<u32>(x1.len, x2.len)))
+    let linear = true
+    let shared = true
+    for d in 0..groups {
+        // x is time, which only runs forward; y may overshoot.
+        let a = lane(x1, d).max(0.0).min(1.0)
+        let b = lane(y1, d)
+        let c = lane(x2, d).max(0.0).min(1.0)
+        let e = lane(y2, d)
+        linear = linear && a == b && c == e
+        l.c.nums.push(a)
+        l.c.nums.push(b)
+        l.c.nums.push(c)
+        l.c.nums.push(e)
+        shared = shared && same_nums(l.c.nums, at.to_u32(), at.to_u32() + d * 4, 4)
+    }
+    if linear {
+        l.c.nums.truncate(at)
+        return
+    }
+    if shared { l.c.nums.truncate(at + 4) }
+    key.ease = at.to_u32()
+    key.ease_dims = if shared { 1 } else { groups }
+}
+
+/// Dimensions without a value of their own follow the first.
+@inline
+priv fn lane(a: Axis, d: u32) -> f32 { if d < a.len { a.x[d] } else { a.x[0] } }
+
+/// Stores tangents and arc lengths of a curved motion, or answers `NONE` when it is straight.
+@overflow(wrap)
+priv fn motion_path(mut l: Loader, r: RawKey, from: u32, to: u32) -> u32 {
+    if !r.to.exists() && !r.ti.exists() { return model.NONE }
+    let a = axis(l, r.to, 0.0)
+    let b = axis(l, r.ti, 0.0)
+    if a.x[0] == 0.0 && a.x[1] == 0.0 && b.x[0] == 0.0 && b.x[1] == 0.0 { return model.NONE }
+    let dx = l.c.nums[to] - l.c.nums[from]
+    let dy = l.c.nums[to + 1] - l.c.nums[from + 1]
+    // Same tolerance as lottie-web: handles along the line do not change the speed either.
+    if (dx != 0.0 || dy != 0.0) && (dx * a.x[1] - dy * a.x[0]).abs() < 0.001 && (dx * b.x[1] - dy * b.x[0]).abs() < 0.001 {
+        return model.NONE
+    }
+    let at = l.c.nums.len()
+    l.c.nums.push(a.x[0])
+    l.c.nums.push(a.x[1])
+    l.c.nums.push(b.x[0])
+    l.c.nums.push(b.x[1])
+    l.c.nums.push(0.0)
+    let total: f32 = 0.0
+    let px: f32 = 0.0
+    let py: f32 = 0.0
+    for i in 1..=model.ARC_STEPS {
+        let t = i.to_f32() / model.ARC_STEPS.to_f32()
+        let s = 1.0 - t
+        let k1 = 3.0 * s * s * t
+        let k2 = 3.0 * s * t * t
+        let k3 = t * t * t
+        let x = k1 * a.x[0] + k2 * (dx + b.x[0]) + k3 * dx
+        let y = k1 * a.x[1] + k2 * (dy + b.x[1]) + k3 * dy
+        total += ((x - px) * (x - px) + (y - py) * (y - py)).sqrt()
+        l.c.nums.push(total)
+        px = x
+        py = y
+    }
+    if !(total > 0.0) || !total.is_finite() {
+        l.c.nums.truncate(at)
+        return model.NONE
+    }
+    for i in at + 5..l.c.nums.len() { l.c.nums[i] = l.c.nums[i] / total }
+    at.to_u32()
+}
+
+/// Appends one path value. Tangents become absolute; vertices without one get none.
+@overflow(wrap)
+priv fn bezier(mut l: Loader, v: Val) -> u32 {
+    let wrap = l.j.items(v)
+    let o = l.j.open(l.j.next(mut wrap))
+    let vs = l.j.items(get(l, o, 'v'))
+    let is = l.j.items(get(l, o, 'i'))
+    let os = l.j.items(get(l, o, 'o'))
+    let closed = flag(l, o, 'c')
+    l.j.close(o)
+    let at = l.c.nums.len()
+    loop {
+        let p = l.j.next(mut vs)
+        if !p.exists() { break }
+        let (x, y) = pair(l.j, p)
+        let (ix, iy) = pair(l.j, l.j.next(mut is))
+        let (ox, oy) = pair(l.j, l.j.next(mut os))
+        l.c.nums.push(x)
+        l.c.nums.push(y)
+        l.c.nums.push(x + ix)
+        l.c.nums.push(y + iy)
+        l.c.nums.push(x + ox)
+        l.c.nums.push(y + oy)
+    }
+    let len = ((l.c.nums.len() - at) / 6).to_u32()
+    l.c.beziers.push(model.Bezier { at: at.to_u32(), len, closed })
+    l.c.beziers.len().to_u32() - 1
+}
+
+@inline
+priv fn pair(j: Json, v: Val) -> (f32, f32) {
+    let x: f32 = 0.0
+    let y: f32 = 0.0
+    let it = j.items(v)
+    let _ = j.next_num(mut it, mut x)
+    let _ = j.next_num(mut it, mut y)
+    (x, y)
+}
+
+/// A path property. Before version 4.4.18 the closed flag sat next to the property, not in it.
+priv fn path_prop(mut l: Loader, v: Val, closed: Val) -> model.Prop {
+    let first = l.c.beziers.len()
+    let p = prop(mut l, v, PATH)
+    if l.version < version(4, 4, 18) && closed.exists() {
+        let c = l.j.flag(closed)
+        for i in first..l.c.beziers.len() { l.c.beziers[i].closed = c }
+    }
+    p
+}
