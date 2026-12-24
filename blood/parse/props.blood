@@ -35,9 +35,12 @@ priv fn max_dims(kind: Kind) -> u32 {
     match kind { .Ramp => 1200, .Scalar | .Path | .Doc => 1, .Point => 2, .Position | .Scale | .Angles => 3, _ => 4 }
 }
 
-/// The third dimension that means "flat"; a track where every key has it becomes 2D.
-@overflow(wrap)
-priv fn flat_depth(kind: Kind) -> f32 { if kind == .Position { 0.0 } else if kind == .Scale { 100.0 } else { HUGE } }
+/// Whether the third dimension of the value at `at` does nothing. A track where that holds for every
+/// key becomes 2D.
+@inline(never) @overflow(wrap)
+priv fn is_flat(l: Loader, at: u32, dims: u32, kind: Kind) -> bool {
+    dims == 3 && (kind == .Position && num_at(l, at + 2) == 0.0 || kind == .Scale && num_at(l, at + 2) == 100.0)
+}
 
 /// `x` in every dimension.
 @overflow(wrap)
@@ -94,7 +97,7 @@ priv fn animatable(mut l: Loader, k: u32, kind: Kind) -> model.Prop {
     }
     let p = NOTHING
     p.at = value(mut l, k, kind, mut p.dims)
-    if p.dims == 3 && num_at(l, p.at + 2) == flat_depth(kind) { p.dims = 2 }
+    if is_flat(l, p.at, p.dims, kind) { p.dims = 2 }
     p
 }
 
@@ -131,7 +134,7 @@ priv fn keyframes(mut l: Loader, k: u32, kind: Kind) -> model.Prop {
     let from = value(mut l, start_of(l, 0), kind, mut p.dims)
     p.at = from
     let still = true
-    let flat = p.dims == 3 && num_at(l, from + 2) == flat_depth(kind)
+    let flat = is_flat(l, from, p.dims, kind)
     for i in 0..n {
         let r = l.keys[i]
         let to = from
@@ -143,7 +146,7 @@ priv fn keyframes(mut l: Loader, k: u32, kind: Kind) -> model.Prop {
                 unpush(mut l, to, kind)
                 to = from
             } else { still = false }
-            flat = flat && num_at(l, to + 2) == flat_depth(kind)
+            flat = flat && is_flat(l, to, p.dims, kind)
         }
         // Keys at the same time: only the last one lasts, but each hands its value on.
         if last || l.keys[i + 1].t != r.t {

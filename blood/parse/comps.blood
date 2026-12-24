@@ -7,14 +7,14 @@ priv const MAX_NESTING: u32 = 32
 priv const MAX_EXPANDED: u32 = 1 << 18
 
 /// Names every asset first, because layers may refer to later ones, then parses the layers.
-@overflow(wrap)
+@cold @overflow(wrap)
 priv fn asset_list(mut l: Loader, v: u32) {
     let _ = list(mut l, v, .Asset)
     // `asset` left the node of each layer list here.
     for i in 1..l.c.comps.len() { layer_list(mut l, i, l.c.comps[i].layers.at) }
 }
 
-@overflow(wrap)
+@cold @overflow(wrap)
 priv fn asset(mut l: Loader, v: u32) {
     let id = id_name(mut l, get(l, v, K_ID)).to_u64()
     let layers = get(l, v, K_LAYERS)
@@ -33,7 +33,7 @@ priv fn asset(mut l: Loader, v: u32) {
 }
 
 /// Adds the image that `v` describes for asset `asset`, or answers 0.
-@overflow(wrap)
+@cold @overflow(wrap)
 priv fn image(mut l: Loader, asset: u32, v: u32) -> u32 {
     let file = raw(l, get(l, v, 'p'))
     if file.is_empty() || get(l, v, 'w') == 0 { return 0 }
@@ -55,7 +55,7 @@ priv struct Visit { state: State, height: u32, layers: u32, has_text: bool }
 priv enum State { New, Open, Done }
 
 /// Turns precomp layers that would recurse, nest too deeply or expand to too much into nulls.
-@overflow(wrap)
+@cold @overflow(wrap)
 priv fn check_graph(mut l: Loader) {
     let seen: Vec<Visit> = []
     for _ in l.c.comps { seen.push(Visit { state: .New, height: 0, layers: 0, has_text: false }) }
@@ -68,7 +68,7 @@ priv fn check_graph(mut l: Loader) {
 }
 
 /// `depth` bounds the recursion: chains can be as long as the file.
-@overflow(wrap)
+@cold @overflow(wrap)
 priv fn visit(mut l: Loader, mut seen: Vec<Visit>, c: u32, depth: u32) {
     seen[c].state = .Open
     let v = Visit { state: .Done, height: 0, layers: 0, has_text: false }

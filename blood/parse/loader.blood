@@ -60,7 +60,7 @@ priv const NOTHING: model.Prop = model.Prop { at: 0, keys: model.Span { at: 0, l
 /// Zeros are one `memory.fill`; an array of anything else is written out element by element.
 priv const ZERO: model.Prop = model.Prop { at: 0, keys: model.Span { at: 0, len: 0 }, dims: 0, expr: 0, slot: 0 }
 
-@overflow(wrap)
+@cold @overflow(wrap)
 priv fn new_loader(src: [u8]) -> Loader fails { Error } {
     let l = Loader {
         src, nodes: parse_tree(src)?, c: model.Comp.new(), p: [ZERO; 16], n: [0.0; 16], x: [0.0; 1200], warned: 0, heads: [0; 4096], chain: [0]
@@ -83,7 +83,7 @@ priv fn size_of(l: Loader, v: u32) -> u64 {
 @overflow(wrap)
 priv fn warn(mut l: Loader, w: u32) { l.warned |= 1u32 << w }
 
-@inline(never) @overflow(wrap)
+@cold @overflow(wrap)
 priv fn warnings(l: Loader) -> Vec<str> {
     let out: Vec<str> = []
     let bits = l.warned

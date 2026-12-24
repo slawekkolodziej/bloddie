@@ -154,7 +154,7 @@ priv fn layer_kind(mut l: Loader, v: u32, masks: u32) -> model.LayerKind {
 }
 
 /// `#rgb` or `#rrggbb` as `0xRRGGBB`; anything else is black.
-@overflow(wrap)
+@cold @overflow(wrap)
 priv fn hex_color(b: [u8]) -> u32 {
     let v: u32 = 0
     let n: u32 = 0

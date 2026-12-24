@@ -21,7 +21,7 @@ priv const SELECTOR: [Row; 11] = [
     plain('b', 1.0), plain(K_SH, 1.0), plain('r', 1.0), plain(K_RN, 0.0)
 ]
 
-@overflow(wrap)
+@cold @overflow(wrap)
 priv fn listed_font(mut l: Loader, v: u32) {
     if l.c.fonts.len() == MAX_FONTS { return }
     let font = model.Font {
@@ -34,7 +34,7 @@ priv fn listed_font(mut l: Loader, v: u32) {
 
 /// CSS weight from a style name like "Semi Bold Italic", else what the file says, else 400. Looks
 /// at the last four letters of each word, which tell all the names apart.
-@overflow(wrap)
+@cold @overflow(wrap)
 priv fn font_weight(style: [u8], given: u32) -> u32 {
     let last: u32 = 0
     let step: u32 = 0
@@ -58,7 +58,7 @@ priv fn ending(s: [u8]) -> u32 { s[0].to_u32() << 24 | s[1].to_u32() << 16 | s[2
 
 /// The font a document names. One that is missing from the list is added by family name, so the
 /// host still learns about it.
-@overflow(wrap)
+@cold @overflow(wrap)
 priv fn font(mut l: Loader, name: u32) -> u32 {
     if name == 0 { return model.NONE }
     for i in 0..l.c.fonts.len() { if l.c.fonts[i].name == name { return i.to_u32() } }
@@ -76,7 +76,7 @@ priv fn font(mut l: Loader, name: u32) -> u32 {
 }
 
 /// Appends one text document: the value type of `t.d`.
-@inline(never) @overflow(wrap)
+@cold @overflow(wrap)
 priv fn document(mut l: Loader, v: u32) -> u32 {
     let box_size = get(l, v, K_SZ)
     let font_name = name(mut l, v, 'f')
@@ -107,7 +107,7 @@ priv fn document(mut l: Loader, v: u32) -> u32 {
     l.c.docs.len().to_u32() - 1
 }
 
-@inline(never) @overflow(wrap)
+@cold @overflow(wrap)
 priv fn rgba(mut l: Loader, v: u32) -> [f32; 4] {
     let c: [f32; 4] = [0.0, 0.0, 0.0, 1.0]
     for i in 0..numbers(mut l, v, 4) { c[i] = l.x[i] }
@@ -115,7 +115,7 @@ priv fn rgba(mut l: Loader, v: u32) -> [f32; 4] {
 }
 
 /// `masks` is the number of masks on the layer, which a text path refers to.
-@overflow(wrap)
+@cold @overflow(wrap)
 priv fn text_layer(mut l: Loader, v: u32, masks: u32) -> u32 {
     let doc = prop(mut l, get(l, v, 'd'), .Doc)
     if doc.is_absent() {
@@ -139,7 +139,7 @@ priv fn text_layer(mut l: Loader, v: u32, masks: u32) -> u32 {
     l.c.texts.len().to_u32() - 1
 }
 
-@overflow(wrap)
+@cold @overflow(wrap)
 priv fn animator(mut l: Loader, v: u32) {
     let more = list(mut l, get(l, v, 's'), .Selector)
     if more.len == 0 { selector(mut l, 0) } else { more.len -= 1 }
@@ -154,7 +154,7 @@ priv fn animator(mut l: Loader, v: u32) {
     })
 }
 
-@overflow(wrap)
+@cold @overflow(wrap)
 priv fn selector(mut l: Loader, v: u32) {
     read(mut l, v, SELECTOR)
     l.c.selectors.push(model.Selector {
@@ -164,7 +164,7 @@ priv fn selector(mut l: Loader, v: u32) {
 }
 
 /// The first code point of `s`, 0 when there is none.
-@overflow(wrap)
+@cold @overflow(wrap)
 priv fn first_char(s: str) -> u32 {
     let b: [u8] = s
     let c: u32 = 0
@@ -179,7 +179,7 @@ priv fn first_char(s: str) -> u32 {
 }
 
 /// An embedded glyph. Precomp glyphs refer to assets, so those are known by now.
-@overflow(wrap)
+@cold @overflow(wrap)
 priv fn glyph(mut l: Loader, v: u32) {
     let data = get(l, v, K_DATA)
     let id = id_name(mut l, get(l, data, K_REF_ID)).to_u64()

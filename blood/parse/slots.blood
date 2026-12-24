@@ -16,7 +16,7 @@ pub struct Slots {
     priv given: Vec<Vec<u8>>
 }
 
-@overflow(wrap)
+@cold @overflow(wrap)
 priv fn new_slots(l: Loader) -> Slots {
     let given: Vec<Vec<u8>> = []
     for _ in l.slot_uses { given.push([]) }
@@ -26,41 +26,45 @@ priv fn new_slots(l: Loader) -> Slots {
 /// Overrides slot `slot` with a Lottie property such as `{"k": [1, 0, 0]}`, static or animated; empty
 /// `json` brings the original back. Answers whether anything uses the slot. On failure nothing
 /// changes. Images, fonts and layers keep their indices.
-@overflow(wrap)
+@cold @overflow(wrap)
 pub fn Slots.set(mut s: Slots, mut comp: model.Comp, slot: str, json: [u8]) -> bool fails { Error } {
-    // Exactly one object, so that it cannot break out of the one below.
+    // Exactly one object, so that it cannot break out of the one in `with_given`.
     let end: u32 = if json.len() > 0 { parse_tree(json)?[0].at } else { 0 }
-    let text: Vec<u8> = []
-    append(mut text, b"{\"~given~\":{")
-    let found = std.u64.MAX
-    let before: Vec<u8> = []
-    for i in 0..s.uses.len() {
-        let id = raw_at(s.src, s.uses[i])
-        if found == std.u64.MAX && unescape(id) == slot {
-            found = i
-            append(mut before, json[0..end])
-            std.mem.swap(mut before, mut s.given[i])
-        }
-        if s.given[i].len() == 0 { continue }
-        append(mut text, b"\"")
-        append(mut text, id)
-        append(mut text, b"\":")
-        append(mut text, s.given[i])
-        append(mut text, b",")
-    }
-    if found == std.u64.MAX { return false }
-    append(mut text, b"},")
-    // The rest of the root object, after its brace.
-    append(mut text, s.src.view_of()[find(s.src, '{') + 1..])
-    match (try reload(mut comp, text)) {
+    let i: u64 = 0
+    while i < s.uses.len() && unescape(raw_at(s.src, s.uses[i])) != slot { i += 1 }
+    if i == s.uses.len() { return false }
+    let other: Vec<u8> = []
+    append(mut other, json[0..end])
+    std.mem.swap(mut other, mut s.given[i])
+    match (try reload(mut comp, with_given(s))) {
         .Ok(_) => true
         .Err(e) => {
-            std.mem.swap(mut before, mut s.given[found])
+            std.mem.swap(mut other, mut s.given[i])
             fail e
         }
     }
 }
 
+/// The source with the overrides as its first member, which `Loader.given` finds.
+@cold @overflow(wrap)
+priv fn with_given(s: Slots) -> Vec<u8> {
+    let out: Vec<u8> = []
+    append(mut out, "{\"~given~\":{")
+    for i in 0..s.uses.len() {
+        if s.given[i].is_empty() { continue }
+        append(mut out, "\"")
+        append(mut out, raw_at(s.src, s.uses[i]))
+        append(mut out, "\":")
+        append(mut out, s.given[i])
+        append(mut out, ",")
+    }
+    append(mut out, "},")
+    // The rest of the root object, after its brace.
+    append(mut out, s.src.view_of()[find(s.src, '{') + 1..])
+    out
+}
+
+@cold
 priv fn reload(mut comp: model.Comp, src: [u8]) fails { Error } {
     let l = new_loader(src)?
     map_file(mut l)?

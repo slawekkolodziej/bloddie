@@ -181,7 +181,7 @@ priv fn raw_at(src: [u8], start: u32) -> [u8] {
 priv fn raw(l: Loader, v: u32) -> [u8] { if v == 0 { b"" } else { raw_at(l.src, l.nodes[v].at) } }
 
 /// A short string as a number, like `key`.
-@overflow(wrap)
+@inline(never) @overflow(wrap)
 priv fn word(l: Loader, v: u32) -> u32 { if is_text(l, v) { key(raw(l, v)) } else { 0 } }
 
 /// The unescaped string, "" for anything else. Lone surrogates become U+FFFD.
