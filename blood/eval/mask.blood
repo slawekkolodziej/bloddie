@@ -5,7 +5,7 @@ priv const FEATHER_SIGMA: f32 = 0.38
 
 /// Draws the layer's content through its masks. Answers true when that left a layer open, whose
 /// `Push` is the first op.
-priv fn masked(mut ev: Evaluator, comp: model.Comp, l: model.Layer, m: geom.Mat, scene: Scene, mut out: dlist.List) -> bool {
+priv fn masked(mut ev: Evaluator, mut comp: model.Comp, l: model.Layer, m: geom.Mat, scene: Scene, mut out: dlist.List) -> bool {
     let at = l.masks.at.to_u64()
     let end = at + l.masks.len.to_u64()
     let count: u64 = 0
@@ -17,11 +17,11 @@ priv fn masked(mut ev: Evaluator, comp: model.Comp, l: model.Layer, m: geom.Mat,
         count += 1
     }
     if count == 0 {
-        content(mut ev, comp, l, m, scene, mut out)
+        content(mut ev, mut comp, l, m, scene, mut out)
         return false
     }
     if hard {
-        through_clips(mut ev, comp, l, m, scene, mut out)
+        through_clips(mut ev, mut comp, l, m, scene, mut out)
         return false
     }
     // What the masks hide anyway is not worth drawing, nor is it a clip anyone has to honour.
@@ -29,7 +29,7 @@ priv fn masked(mut ev: Evaluator, comp: model.Comp, l: model.Layer, m: geom.Mat,
     if clip.is_empty() { return false }
     let start = out.ops.len()
     let spilled = ev.spilled
-    content(mut ev, comp, l, m, Scene { clip, ..scene }, mut out)
+    content(mut ev, mut comp, l, m, Scene { clip, ..scene }, mut out)
     ev.spilled = spilled || (ev.spilled && !holds(scene.clip, clip.inflate(1.0)))
     if out.ops.len() == start { return false }
     let area = survey(out, start).bounds
@@ -85,7 +85,7 @@ priv fn is_hard(comp: model.Comp, k: model.Mask, t: f32, first: bool) -> bool {
 @inline
 priv fn cuts_away(k: model.Mask) -> bool { (k.mode == .Subtract) != k.inverted }
 
-priv fn through_clips(mut ev: Evaluator, comp: model.Comp, l: model.Layer, m: geom.Mat, scene: Scene, mut out: dlist.List) {
+priv fn through_clips(mut ev: Evaluator, mut comp: model.Comp, l: model.Layer, m: geom.Mat, scene: Scene, mut out: dlist.List) {
     let start = out.ops.len()
     let undo = mark(out)
     let area = scene.clip
@@ -116,7 +116,7 @@ priv fn through_clips(mut ev: Evaluator, comp: model.Comp, l: model.Layer, m: ge
     }
     let clips = out.ops.len() - start
     let spilled = ev.spilled
-    content(mut ev, comp, l, m, Scene { clip: area, ..scene }, mut out)
+    content(mut ev, mut comp, l, m, Scene { clip: area, ..scene }, mut out)
     // Whatever crossed the masks was cut by them; only the masks could cross the outer clip, and
     // their bounds are already inside it.
     ev.spilled = spilled || (ev.spilled && !holds(scene.clip, area.inflate(1.0)))
@@ -201,7 +201,7 @@ priv fn mask_shape(mut ev: Evaluator, comp: model.Comp, k: model.Mask, m: geom.M
 /// Appends the mask's path, grown by its expansion, in device space.
 priv fn mask_outline(mut ev: Evaluator, comp: model.Comp, k: model.Mask, t: f32, m: geom.Mat, mut out: dlist.List) {
     ev.src.clear()
-    path_at(ev.script, comp, k.path, t, mut ev.src)
+    path_at(comp, k.path, t, mut ev.src)
     let grow = num_at(comp, k.expand, t, 0.0)
     if grow == 0.0 || !has(ev, dlist.SHAPES) || !spend(mut ev, ev.src.pts.len()) {
         out.path.append(ev.src, m)

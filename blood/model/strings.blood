@@ -40,6 +40,13 @@ pub fn Strings.push(mut s: Strings, text: [u8]) {
     s.end()
 }
 
+/// Leaves only the first `n` strings.
+@inline(never)
+pub fn Strings.truncate(mut s: Strings, n: u64) {
+    s.bytes.truncate(s.start(n.to_u32()).to_u64())
+    s.ends.truncate(n)
+}
+
 /// A name as a number, to compare many of them quickly or at compile time. Up to four ASCII letters are
 /// told apart exactly, and names of one letter can be written as character literals.
 @inline(never) @overflow(wrap)

@@ -89,18 +89,14 @@ priv fn add_animator(mut c: model.Comp, a: model.Animator) {
 
 /// The bounds of every fill in the first frame, in whole pixels and uncut: the layer is drawn in the
 /// middle of a large canvas.
-priv fn boxes(mut c: model.Comp) -> Vec<geom.Rect> {
-    let (width, height) = (c.width, c.height)
-    let pos = c.transforms[c.layers[0].transform.to_u64()].pos.at.to_u64()
-    c.width = 1000.0
-    c.height = 1000.0
-    for i in 0..2u64 { c.nums[pos + i] += 500.0 }
+priv fn boxes(c: model.Comp) -> Vec<geom.Rect> {
+    let wide = model.Comp { width: 1000.0, height: 1000.0, ..c.clone() }
+    let pos = wide.transforms[wide.layers[0].transform.to_u64()].pos.at.to_u64()
+    wide.nums[pos] += 500.0
+    wide.nums[pos + 1] += 500.0
     let ev = Evaluator.new()
     let l = dlist.List.new()
-    ev.frame(c, 0.0, geom.IDENTITY, 1000, 1000, mut l)
-    for i in 0..2u64 { c.nums[pos + i] -= 500.0 }
-    c.width = width
-    c.height = height
+    ev.frame(mut wide, 0.0, geom.IDENTITY, 1000, 1000, mut l)
     let all: Vec<geom.Rect> = []
     for i in 0..l.ops.len() {
         let r = bounds_at(l, i)
@@ -130,7 +126,7 @@ test "a stroke goes above the fill unless the document says otherwise" {
         assert shape_of(l) == "FF"
         let (fill, stroke) = if over { (0u64, 1u64) } else { (1u64, 0u64) }
         assert color_of(l, fill).r == 1.0 && color_of(l, stroke).b == 1.0
-        assert near_box(boxes(mut c)[stroke], -1.0, 44.0, 6.0, 51.0)
+        assert near_box(boxes(c)[stroke], -1.0, 44.0, 6.0, 51.0)
     }
 }
 
@@ -147,7 +143,7 @@ test "characters missing from the embedded glyphs are asked of the host, spaces 
     let c = mk_sign("a z")
     let ev = Evaluator.new()
     let out = dlist.List.new()
-    ev.frame(c, 0.0, geom.IDENTITY, 100, 100, mut out)
+    ev.frame(mut c, 0.0, geom.IDENTITY, 100, 100, mut out)
     let bank = ev.letters[0].glyphs
     assert bank.wanted() == 1 && bank.want_text(0).eq(b"z") && bank.want(0).size == 20.0
     // Nothing is placed before every width is known.
@@ -181,13 +177,13 @@ test "text on a path turns with it and goes straight on past its ends" {
     let mask = model.Mask { path: mk_path(b), ..mk_mask(mut c, .None, 0.0, 1.0) }
     c.layers[0].masks = mk_masks(mut c, [mask])
     c.texts[0].path_mask = 0
-    let all = boxes(mut c)
+    let all = boxes(c)
     assert all.len() == 2
     assert near_box(all[0], 20.0, 50.0, 25.0, 55.0) && near_box(all[1], 20.0, 56.0, 25.0, 61.0)
 
     // Upright, only the place on the path is taken, by the middle of each letter.
     c.texts[0].path_perpendicular = false
-    let all = boxes(mut c)
+    let all = boxes(c)
     assert near_box(all[0], 17.0, 48.0, 22.0, 53.0) && near_box(all[1], 17.0, 54.0, 22.0, 59.0)
 }
 
@@ -198,7 +194,7 @@ test "force alignment spreads the letters over the whole path" {
     c.layers[0].masks = mk_masks(mut c, [mask])
     c.texts[0].path_mask = 0
     c.texts[0].path_force_align = true
-    let xs = [r.x0 for r in boxes(mut c)]
+    let xs = [r.x0 for r in boxes(c)]
     assert xs.len() == 3 && near(xs[0], 0.0, 0.02) && near(xs[1], 42.0, 0.02) && near(xs[2], 84.0, 0.02)
 }
 
@@ -279,7 +275,7 @@ test "random numbers in documents and animators never trap" (seed: u64) {
         // Twice, since the second time the host has answered.
         for _ in 0u32..2 {
             if ev.letters.len() > 0 { let _ = ev.letters[0].glyphs.begin() }
-            ev.frame(c, 0.0, geom.IDENTITY, 100, 100, mut out)
+            ev.frame(mut c, 0.0, geom.IDENTITY, 100, 100, mut out)
             let slots = [ev.letters[0].glyphs.want(i).slot for i in 0..ev.letters[0].glyphs.wanted()]
             for s in slots { let _ = ev.letters[0].glyphs.supply(s, 4, 4, false, wild_num(mut t), wild_num(mut t), wild_num(mut t)) }
         }
@@ -299,7 +295,7 @@ test "a text of a million characters costs a bounded amount of work" {
         mk_text_root(mut c, l, 50.0)
         let ev = Evaluator.new()
         let out = dlist.List.new()
-        ev.frame(c, 0.0, geom.IDENTITY, 100, 100, mut out)
+        ev.frame(mut c, 0.0, geom.IDENTITY, 100, 100, mut out)
         assert ev.letters[0].typing.units.len() + ev.letters[0].typing.stops.len() <= MAX_UNITS
     }
 }
@@ -339,14 +335,14 @@ test "once warm, moving text does not allocate" {
         let out = dlist.List.new()
         for i in 0u32..180 {
             if i > 0 { let _ = ev.letters[0].glyphs.begin() }
-            ev.frame(c, (i % 60).to_f32(), geom.IDENTITY, 100, 100, mut out)
+            ev.frame(mut c, (i % 60).to_f32(), geom.IDENTITY, 100, 100, mut out)
             answer(mut ev)
         }
         assert out.ops.len() > 60
         let before = std.perf.heap_allocs()
         for i in 0u32..60 {
             let _ = ev.letters[0].glyphs.begin()
-            ev.frame(c, i.to_f32(), geom.IDENTITY, 100, 100, mut out)
+            ev.frame(mut c, i.to_f32(), geom.IDENTITY, 100, 100, mut out)
         }
         assert std.perf.heap_allocs() - before == 0
     }

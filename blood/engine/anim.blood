@@ -33,7 +33,7 @@ pub struct Anim {
     pub album: Album
     /// The state of its text, if it has any; see glyphs.blood.
     pub letters: Vec<eval.Letters>
-    /// Its expressions, once they are compiled, if it has any.
+    /// Its expressions, if it has any; `expr.settle` fills it.
     pub script: expr.Script
     pub width: u32
     pub height: u32
@@ -87,13 +87,9 @@ pub fn Anim.evaluate(mut a: Anim, mut s: Shared) {
 /// Writes the display list of any frame into `s.list`, with what expressions do to it.
 @inline(never)
 pub fn Anim.list_at(mut a: Anim, mut s: Shared, frame: f32) {
-    let live = a.comp.exprs.len() > 0 && s.evaluator.modules & dlist.EXPR != 0
-    if live {
-        if !a.script.is_ready() { expr.compile(mut a.script, mut a.comp) }
-        std.mem.swap(mut a.script, mut s.evaluator.script)
-    }
-    s.evaluator.frame(a.comp, frame, a.mat, a.width, a.height, mut s.list)
-    if live { std.mem.swap(mut a.script, mut s.evaluator.script) }
+    std.mem.swap(mut a.script, mut s.evaluator.script)
+    s.evaluator.frame(mut a.comp, frame, a.mat, a.width, a.height, mut s.list)
+    std.mem.swap(mut a.script, mut s.evaluator.script)
 }
 
 /// Has the images of `s.list` drawn with their pictures.

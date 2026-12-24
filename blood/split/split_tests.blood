@@ -69,7 +69,11 @@ test "texts go where they are read, at the address they had" {
     let core = "(module\n (data $$a (i32.const 1000) \"x\\00\\n\\\\one two three!\")\n)\n"
     let moved = read_rules("extra 9 app.rare\n> 'one' 'three'\n")?
     let (left, segments) = move_texts(core, moved)?
-    assert left == "(module\n (data $$a (i32.const 1000) \"x\\00\\n\\\\\")\n (data (i32.const 1017) \"!\")\n)\n"
-    assert with_segments("(module\n)\n", segments, "extra")? == "(module\n (data (i32.const 1004) \"one two three\")\n)\n"
+    assert left == "(module\n (data $$a (i32.const 1000) \"x\\00\\n\\\\\")\n (data $$at1017 (i32.const 1017) \"!\")\n)\n"
+    assert with_segments("(module\n)\n", segments, "extra")? == "(module\n (data $$at1004 (i32.const 1004) \"one two three\")\n)\n"
     assert with_segments("(module\n)\n", segments, "other")? == "(module\n)\n"
+    // Two of one constant.
+    let twice = read_rules("extra 9 app.rare\n> 'one' 'one'\n> 'three' 'three'\n")?
+    let (left, segments) = move_texts(core, twice)?
+    assert left.contains("\" two \"") && segments.len() == 2
 }

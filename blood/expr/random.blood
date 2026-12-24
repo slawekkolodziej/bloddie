@@ -82,6 +82,7 @@ priv fn wiggled(mut s: Script, comp: model.Comp, of: Value, at: u64) -> Value {
     let less = if has_arg(s, at, 3) { num_arg(mut s, comp, at, 3) } else { 0.5 }
     let t = if has_arg(s, at, 4) { num_arg(mut s, comp, at, 4) } else { s.time }
     let x = keyed(mut s, comp, of.a(), s.now)
+    spend(mut s, (x.n * octaves.to_u32()).to_u64() * 4)
     let seed = mix((if of.a() == s.site { s.site.to_u64() } else { s.refs[of.a()].p.at.to_u64() + 1_000_000 }) ^ if s.seeded { s.seed } else { 0 })
     for i in 0..x.n {
         let size = amount
