@@ -1,0 +1,9 @@
+# Toolchain. `blood` itself comes from ~/.blood (see AGENTS.md); it is pinned in workspace.blood.
+[tools]
+node = "24"
+pnpm = "11"
+# Only used for its LLVM: clang with the wasm32 target, wasm-ld and wasm-opt. No C/C++ is compiled.
+emsdk = "6.0.13"
+
+[env]
+_.path = ["{{env.HOME}}/.blood/bin"]

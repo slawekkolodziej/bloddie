@@ -1,0 +1,343 @@
+/// The parsed composition. Immutable after parsing, except for slot overrides. Everything lives in
+/// flat pools and refers to other things by `u32` index, so loading is a handful of allocations and
+/// evaluation walks contiguous memory.
+namespace model
+
+/// "No index" for every optional `u32` below.
+pub const NONE: u32 = 0xFFFF_FFFF
+
+@derive(Copy, Eq, Show)
+pub struct Span { pub at: u32, pub len: u32 }
+
+/// An animatable value. `keys.len == 0` means static, with the value at `at`. What `at` indexes
+/// depends on the property: `Comp.nums` (with `dims` floats) for numbers, points, colors and
+/// gradients, `Comp.beziers` for paths, `Comp.docs` for text documents.
+@derive(Copy, Eq, Show)
+pub struct Prop {
+    pub at: u32
+    pub keys: Span
+    pub dims: u32
+    /// Index in `Comp.exprs`, or `NONE`.
+    pub expr: u32 = NONE
+    /// Index in `Comp.names` of the slot id, or `NONE`.
+    pub slot: u32 = NONE
+}
+
+/// Holds from `t` until the next key. `from`/`to` index the same pool as `Prop.at`.
+@derive(Copy, Eq, Show)
+pub struct Key {
+    pub t: f32
+    pub from: u32
+    pub to: u32
+    /// `ease_dims` groups of `x1, y1, x2, y2` in `Comp.nums`: 0 groups is linear, 1 is shared.
+    pub ease: u32
+    pub ease_dims: u32
+    pub hold: bool
+    /// `NONE`, or in `Comp.nums`: out tangent x, y, then in tangent x, y (relative, 2D), then
+    /// `ARC_STEPS + 1` cumulative arc lengths normalised to 0..1.
+    pub spatial: u32
+}
+pub const ARC_STEPS: u32 = 32
+
+/// One path value: `len` vertices of six floats (vertex, in tangent, out tangent; all absolute).
+@derive(Copy, Eq, Show)
+pub struct Bezier { pub at: u32, pub len: u32, pub closed: bool }
+
+@derive(Copy, Eq, Show)
+pub struct Transform {
+    pub anchor: Prop
+    /// Position as one 2D/3D property, or its x component when `split`.
+    pub pos: Prop
+    pub split: bool
+    pub pos_y: Prop
+    pub pos_z: Prop
+    /// Percent.
+    pub scale: Prop
+    pub rot: Prop
+    pub rot_x: Prop
+    pub rot_y: Prop
+    /// Orientation, 3 dims, 3D layers only.
+    pub orient: Prop
+    /// Percent.
+    pub opacity: Prop
+    pub skew: Prop
+    pub skew_axis: Prop
+}
+
+@derive(Copy, Eq, Show) @repr(u8) pub enum FillRule { NonZero, EvenOdd }
+@derive(Copy, Eq, Show) @repr(u8) pub enum Cap { Butt, Round, Square }
+@derive(Copy, Eq, Show) @repr(u8) pub enum Join { Miter, Round, Bevel }
+@derive(Copy, Eq, Show) @repr(u8) pub enum MergeMode { Merge, Add, Subtract, Intersect, Exclude }
+
+@derive(Copy, Eq, Show)
+pub struct Stroke {
+    pub width: Prop
+    pub cap: Cap
+    pub join: Join
+    pub miter: Prop
+    /// Alternating dash and gap lengths in `Comp.dashes`; empty is solid.
+    pub dashes: Span
+    pub dash_offset: Prop
+}
+
+@derive(Copy, Eq, Show)
+pub struct Gradient {
+    pub radial: bool
+    pub start: Prop
+    pub end: Prop
+    /// Percent of the radius, and degrees, radial only.
+    pub highlight: Prop
+    pub highlight_angle: Prop
+    /// `color_stops` groups of `offset, r, g, b`, then groups of `offset, alpha`.
+    pub ramp: Prop
+    pub color_stops: u32
+}
+
+/// `reversed` is `d == 3`: draw the contour counterclockwise.
+@derive(Copy, Eq, Show)
+pub enum ShapeKind {
+    Group { items: Span, transform: u32 }
+    Path { bezier: Prop, reversed: bool }
+    Rect { center: Prop, size: Prop, round: Prop, reversed: bool }
+    Ellipse { center: Prop, size: Prop, reversed: bool }
+    Star { center: Prop, points: Prop, rot: Prop, outer: Prop, outer_round: Prop, inner: Prop, inner_round: Prop, polygon: bool, reversed: bool }
+    Fill { color: Prop, opacity: Prop, rule: FillRule, blend: u8 }
+    GradFill { gradient: u32, opacity: Prop, rule: FillRule, blend: u8 }
+    Stroke { color: Prop, opacity: Prop, stroke: u32, blend: u8 }
+    GradStroke { gradient: u32, opacity: Prop, stroke: u32, blend: u8 }
+    /// Percent, percent, degrees. `each`: every path on its own instead of all as one.
+    Trim { start: Prop, end: Prop, offset: Prop, each: bool }
+    Repeater { copies: Prop, offset: Prop, above: bool, transform: u32, start_opacity: Prop, end_opacity: Prop }
+    Round { radius: Prop }
+    Merge { mode: MergeMode }
+    /// Pucker and bloat, percent.
+    Pucker { amount: Prop }
+    Zigzag { size: Prop, ridges: Prop, smooth: bool }
+    Offset { amount: Prop, join: Join, miter: Prop }
+    Twist { angle: Prop, center: Prop }
+}
+
+@derive(Copy, Eq, Show)
+pub struct Shape { pub kind: ShapeKind, pub name: u32, pub hidden: bool }
+
+@derive(Copy, Eq, Show) @repr(u8) pub enum MaskMode { None, Add, Subtract, Intersect, Lighten, Darken, Difference }
+
+@derive(Copy, Eq, Show)
+pub struct Mask {
+    pub mode: MaskMode
+    pub inverted: bool
+    pub path: Prop
+    /// Percent.
+    pub opacity: Prop
+    pub expand: Prop
+    /// Two dims.
+    pub feather: Prop
+}
+
+/// An effect or layer style parameter. Unsupported parameter types are kept as `Prop` with 0 dims.
+@derive(Copy, Eq, Show)
+pub struct Param { pub name: u32, pub match_name: u32, pub kind: u32, pub value: Prop }
+
+/// `ty` is the Lottie `ef[].ty`; `params` indexes `Comp.params` in file order.
+@derive(Copy, Eq, Show)
+pub struct Effect { pub ty: u32, pub name: u32, pub match_name: u32, pub enabled: bool, pub params: Span }
+
+/// `ty` is the Lottie `sy[].ty`. Params carry the JSON key (`c`, `o`, `s`, `a`, ...) as `name`.
+@derive(Copy, Eq, Show)
+pub struct Style { pub ty: u32, pub params: Span }
+
+@derive(Copy, Eq, Show)
+pub enum LayerKind {
+    /// `comp` indexes `Comp.comps`. `remap` is in seconds; `dims == 0` when absent.
+    Precomp { comp: u32, width: f32, height: f32, remap: Prop }
+    Solid { width: f32, height: f32, color: u32 }
+    /// `image` indexes `Comp.images`.
+    Image { image: u32 }
+    Null
+    /// Items are in file order: first is on top.
+    Shape { items: Span }
+    /// `text` indexes `Comp.texts`.
+    Text { text: u32 }
+    Camera { perspective: Prop }
+    /// Audio, adjustment and unknown layers: kept for parenting only.
+    Other
+}
+
+@derive(Copy, Eq, Show) @repr(u8) pub enum MatteKind { None, Alpha, AlphaInverted, Luma, LumaInverted }
+
+@derive(Copy, Eq, Show)
+pub struct Layer {
+    pub kind: LayerKind
+    pub name: u32
+    pub transform: u32
+    /// Index in `Comp.layers`, resolved from `ind`/`parent`, or `NONE`.
+    pub parent: u32
+    /// Frames in the parent composition's time.
+    pub in_point: f32
+    pub out_point: f32
+    pub start: f32
+    pub stretch: f32
+    pub hidden: bool
+    pub auto_orient: bool
+    pub three_d: bool
+    pub blend: u8
+    pub matte: MatteKind
+    /// Index in `Comp.layers` of the matte source (from `tp`, else the layer above), or `NONE`.
+    pub matte_layer: u32
+    /// A matte source is not drawn on its own.
+    pub matte_source: bool
+    pub masks: Span
+    pub effects: Span
+    pub styles: Span
+}
+
+/// A layer list: the root, or one precomp asset. Layers are in file order: first is on top.
+@derive(Copy, Eq, Show)
+pub struct CompRef { pub layers: Span }
+
+@derive(Copy, Eq, Show)
+pub struct Image {
+    pub name: u32
+    pub width: f32
+    pub height: f32
+    /// Index in `Comp.names`: a full URL, relative path or `data:` URI. The host decodes it.
+    pub src: u32
+}
+
+@derive(Copy, Eq, Show)
+pub struct Marker { pub name: u32, pub start: f32, pub duration: f32 }
+
+@derive(Copy, Eq, Show)
+pub struct TextDoc {
+    /// Index in `Comp.names`. Lines are separated by `\r` or U+0003.
+    pub text: u32
+    /// Index in `Comp.fonts`, or `NONE`.
+    pub font: u32
+    pub size: f32
+    pub line_height: f32
+    pub baseline: f32
+    /// Thousandths of an em.
+    pub tracking: f32
+    /// The Lottie `j`: 0 left, 1 right, 2 center, 3..6 justified.
+    pub justify: u32
+    /// 0 none, 1 upper case, 2 small caps.
+    pub caps: u32
+    pub fill: [f32; 4]
+    pub has_fill: bool
+    pub stroke: [f32; 4]
+    pub stroke_width: f32
+    pub has_stroke: bool
+    pub stroke_over: bool
+    /// Paragraph box; `has_box` false means point text.
+    pub has_box: bool
+    pub box_x: f32
+    pub box_y: f32
+    pub box_w: f32
+    pub box_h: f32
+}
+
+/// Animator range selector. Percent or index units as in the file; `NONE`-dim props are absent.
+@derive(Copy, Eq, Show)
+pub struct Selector {
+    pub start: Prop
+    pub end: Prop
+    pub offset: Prop
+    pub amount: Prop
+    pub ease_high: Prop
+    pub ease_low: Prop
+    pub smooth: Prop
+    /// 1 characters, 2 characters without spaces, 3 words, 4 lines.
+    pub based_on: u32
+    /// 1 square, 2 ramp up, 3 ramp down, 4 triangle, 5 round, 6 smooth.
+    pub shape: u32
+    pub index_units: bool
+    pub randomize: bool
+}
+
+/// Properties an animator changes. A prop with 0 dims is not animated.
+@derive(Copy, Eq, Show)
+pub struct Animator {
+    pub selector: Selector
+    pub transform: u32
+    pub fill: Prop
+    pub fill_opacity: Prop
+    pub fill_hue: Prop
+    pub fill_sat: Prop
+    pub fill_bright: Prop
+    pub stroke: Prop
+    pub stroke_opacity: Prop
+    pub stroke_width: Prop
+    pub tracking: Prop
+    pub line_spacing: Prop
+    pub blur: Prop
+}
+
+@derive(Copy, Eq, Show)
+pub struct TextLayer {
+    pub doc: Prop
+    pub animators: Span
+    /// Anchor grouping 1..4 (character, word, line, all) and alignment in percent.
+    pub grouping: u32
+    pub alignment: Prop
+    /// Text on a path: mask index within the layer, or `NONE`.
+    pub path_mask: u32
+    pub path_first_margin: Prop
+    pub path_last_margin: Prop
+    pub path_perpendicular: bool
+    pub path_reversed: bool
+    pub path_force_align: bool
+}
+
+@derive(Copy, Eq, Show)
+pub struct Font { pub name: u32, pub family: u32, pub style: u32, pub src: u32, pub ascent: f32, pub weight: u32 }
+
+/// An embedded glyph (`chars`): outlines at size 100, or a precomp glyph.
+@derive(Copy, Eq, Show)
+pub struct Glyph { pub ch: u32, pub family: u32, pub style: u32, pub size: f32, pub width: f32, pub items: Span, pub comp: u32 }
+
+pub struct Comp {
+    pub width: f32
+    pub height: f32
+    pub fps: f32
+    pub in_point: f32
+    pub out_point: f32
+    pub nums: Vec<f32>
+    pub keys: Vec<Key>
+    pub beziers: Vec<Bezier>
+    pub transforms: Vec<Transform>
+    pub strokes: Vec<Stroke>
+    pub dashes: Vec<Prop>
+    pub gradients: Vec<Gradient>
+    pub shapes: Vec<Shape>
+    pub masks: Vec<Mask>
+    pub params: Vec<Param>
+    pub effects: Vec<Effect>
+    pub styles: Vec<Style>
+    pub layers: Vec<Layer>
+    /// `comps[0]` is the root.
+    pub comps: Vec<CompRef>
+    pub images: Vec<Image>
+    pub markers: Vec<Marker>
+    pub docs: Vec<TextDoc>
+    pub texts: Vec<TextLayer>
+    pub animators: Vec<Animator>
+    pub fonts: Vec<Font>
+    pub glyphs: Vec<Glyph>
+    /// Interned strings; index 0 is always "".
+    pub names: Vec<str>
+    pub exprs: Vec<str>
+}
+
+pub fn Prop.absent() -> Prop { Prop { at: 0, keys: Span { at: 0, len: 0 }, dims: 0 } }
+@inline pub fn Prop.is_absent(p: Prop) -> bool { p.dims == 0 }
+@inline pub fn Prop.is_static(p: Prop) -> bool { p.keys.len == 0 && p.expr == NONE }
+
+pub fn Comp.new() -> Comp {
+    Comp {
+        width: 0.0, height: 0.0, fps: 30.0, in_point: 0.0, out_point: 0.0
+        nums: [], keys: [], beziers: [], transforms: [], strokes: [], dashes: [], gradients: []
+        shapes: [], masks: [], params: [], effects: [], styles: [], layers: [], comps: []
+        images: [], markers: [], docs: [], texts: [], animators: [], fonts: [], glyphs: []
+        names: [""], exprs: []
+    }
+}

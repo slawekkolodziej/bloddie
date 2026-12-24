@@ -1,0 +1,2 @@
+/// Lottie JSON (and dotLottie archives) to `model.Comp`.
+Package { name: "parse", caps: [], deps: [Dep { name: "model", caps: [] }] }

@@ -1,0 +1,126 @@
+namespace geom
+
+@derive(Copy, Eq, Show)
+pub struct Vec2 { pub x: f32, pub y: f32 }
+
+pub const ORIGIN: Vec2 = Vec2 { x: 0.0, y: 0.0 }
+
+@inline pub fn vec2(x: f32, y: f32) -> Vec2 { Vec2 { x, y } }
+@inline pub fn Vec2.add(a: Vec2, b: Vec2) -> Vec2 { Vec2 { x: a.x + b.x, y: a.y + b.y } }
+@inline pub fn Vec2.sub(a: Vec2, b: Vec2) -> Vec2 { Vec2 { x: a.x - b.x, y: a.y - b.y } }
+@inline pub fn Vec2.scale(a: Vec2, k: f32) -> Vec2 { Vec2 { x: a.x * k, y: a.y * k } }
+@inline pub fn Vec2.lerp(a: Vec2, b: Vec2, t: f32) -> Vec2 { Vec2 { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t } }
+@inline pub fn Vec2.dot(a: Vec2, b: Vec2) -> f32 { a.x * b.x + a.y * b.y }
+@inline pub fn Vec2.cross(a: Vec2, b: Vec2) -> f32 { a.x * b.y - a.y * b.x }
+@inline pub fn Vec2.len(a: Vec2) -> f32 { (a.x * a.x + a.y * a.y).sqrt() }
+
+/// Affine map, column vectors: `x' = a*x + c*y + tx`, `y' = b*x + d*y + ty` (the CSS `matrix()` order).
+@derive(Copy, Eq, Show)
+pub struct Mat { pub a: f32, pub b: f32, pub c: f32, pub d: f32, pub tx: f32, pub ty: f32 }
+
+pub const IDENTITY: Mat = Mat { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: 0.0, ty: 0.0 }
+
+@inline pub fn Mat.translate(x: f32, y: f32) -> Mat { Mat { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: x, ty: y } }
+@inline pub fn Mat.scaling(x: f32, y: f32) -> Mat { Mat { a: x, b: 0.0, c: 0.0, d: y, tx: 0.0, ty: 0.0 } }
+
+/// Clockwise on screen (y points down), like After Effects.
+pub fn Mat.rotation(degrees: f32) -> Mat {
+    if degrees == 0.0 { return IDENTITY }
+    let (s, c) = (degrees * (std.f32.PI / 180.0)).sin_cos()
+    Mat { a: c, b: s, c: -s, d: c, tx: 0.0, ty: 0.0 }
+}
+
+/// `outer.mul(inner)` applies `inner` first.
+@inline
+pub fn Mat.mul(m: Mat, n: Mat) -> Mat {
+    Mat {
+        a: m.a * n.a + m.c * n.b
+        b: m.b * n.a + m.d * n.b
+        c: m.a * n.c + m.c * n.d
+        d: m.b * n.c + m.d * n.d
+        tx: m.a * n.tx + m.c * n.ty + m.tx
+        ty: m.b * n.tx + m.d * n.ty + m.ty
+    }
+}
+
+@inline
+pub fn Mat.apply(m: Mat, p: Vec2) -> Vec2 {
+    Vec2 { x: m.a * p.x + m.c * p.y + m.tx, y: m.b * p.x + m.d * p.y + m.ty }
+}
+
+@inline pub fn Mat.det(m: Mat) -> f32 { m.a * m.d - m.b * m.c }
+
+/// Mean scale factor: turns a device-space tolerance or radius into a local one and back.
+@inline pub fn Mat.mean_scale(m: Mat) -> f32 { m.det().abs().sqrt() }
+
+/// `.None` when the matrix collapses the plane, so nothing drawn through it is visible.
+pub fn Mat.invert(m: Mat) -> Option<Mat> {
+    let det = m.det()
+    if !det.is_finite() || det.abs() < 1e-12 { return .None }
+    let k = 1.0 / det
+    .Some(Mat {
+        a: m.d * k
+        b: -m.b * k
+        c: -m.c * k
+        d: m.a * k
+        tx: (m.c * m.ty - m.d * m.tx) * k
+        ty: (m.b * m.tx - m.a * m.ty) * k
+    })
+}
+
+@derive(Copy, Eq, Show)
+pub struct Rect { pub x0: f32, pub y0: f32, pub x1: f32, pub y1: f32 }
+
+/// The identity for `Rect.union`: contains nothing.
+pub const NOWHERE: Rect = Rect { x0: 1e30, y0: 1e30, x1: -1e30, y1: -1e30 }
+
+@inline pub fn Rect.is_empty(r: Rect) -> bool { !(r.x0 < r.x1 && r.y0 < r.y1) }
+@inline
+pub fn Rect.union(a: Rect, b: Rect) -> Rect {
+    Rect { x0: a.x0.min(b.x0), y0: a.y0.min(b.y0), x1: a.x1.max(b.x1), y1: a.y1.max(b.y1) }
+}
+@inline
+pub fn Rect.intersect(a: Rect, b: Rect) -> Rect {
+    Rect { x0: a.x0.max(b.x0), y0: a.y0.max(b.y0), x1: a.x1.min(b.x1), y1: a.y1.min(b.y1) }
+}
+@inline pub fn Rect.inflate(r: Rect, by: f32) -> Rect { Rect { x0: r.x0 - by, y0: r.y0 - by, x1: r.x1 + by, y1: r.y1 + by } }
+@inline
+pub fn Rect.include(r: Rect, p: Vec2) -> Rect {
+    Rect { x0: r.x0.min(p.x), y0: r.y0.min(p.y), x1: r.x1.max(p.x), y1: r.y1.max(p.y) }
+}
+
+/// Verbs of a [[Path]]. `Move` and `Line` take one point, `Cubic` three, `Close` none.
+@derive(Copy, Eq, Show)
+@repr(u8)
+pub enum Verb { Move, Line, Cubic, Close }
+
+/// A run of contours. Two flat buffers, meant to be `clear`ed and reused, never reallocated per frame.
+pub struct Path { pub verbs: Vec<Verb>, pub pts: Vec<Vec2> }
+
+pub fn Path.new() -> Path { Path { verbs: [], pts: [] } }
+pub fn Path.clear(mut p: Path) { p.verbs.clear(); p.pts.clear() }
+@inline pub fn Path.is_empty(p: Path) -> bool { p.verbs.len() == 0 }
+@inline pub fn Path.move_to(mut p: Path, a: Vec2) { p.verbs.push(.Move); p.pts.push(a) }
+@inline pub fn Path.line_to(mut p: Path, a: Vec2) { p.verbs.push(.Line); p.pts.push(a) }
+@inline
+pub fn Path.cubic_to(mut p: Path, c1: Vec2, c2: Vec2, a: Vec2) {
+    p.verbs.push(.Cubic)
+    p.pts.push(c1)
+    p.pts.push(c2)
+    p.pts.push(a)
+}
+@inline pub fn Path.close(mut p: Path) { p.verbs.push(.Close) }
+
+/// Appends `src` mapped through `m`.
+pub fn Path.append(mut p: Path, src: Path, m: Mat) {
+    p.verbs.append_copy(src.verbs)
+    p.pts.reserve(src.pts.len())
+    for q in src.pts { p.pts.push(m.apply(q)) }
+}
+
+/// Bounds of the control polygon: cheap, and never smaller than the curve.
+pub fn Path.bounds(p: Path) -> Rect {
+    let r = NOWHERE
+    for q in p.pts { r = r.include(q) }
+    r
+}

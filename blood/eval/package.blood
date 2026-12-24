@@ -1,0 +1,6 @@
+/// Evaluates a `model.Comp` at a frame and writes the display list for it.
+Package {
+    name: "eval"
+    caps: []
+    deps: [Dep { name: "geom", caps: [] }, Dep { name: "dlist", caps: [] }, Dep { name: "model", caps: [] }]
+}

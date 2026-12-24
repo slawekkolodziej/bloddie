@@ -1,0 +1,14 @@
+/// The WebAssembly ABI. The only package with FFI; see docs/abi.md.
+Package {
+    name: "engine"
+    caps: []
+    deps: [
+        Dep { name: "geom", caps: [] }
+        Dep { name: "dlist", caps: [] }
+        Dep { name: "raster", caps: [] }
+        Dep { name: "model", caps: [] }
+        Dep { name: "parse", caps: [] }
+        Dep { name: "eval", caps: [] }
+    ]
+    ffi: Ffi { symbols: ["bl_*"] }
+}

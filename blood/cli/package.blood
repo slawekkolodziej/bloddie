@@ -1,0 +1,14 @@
+/// Developer tool: render a frame to PNG, dump timings. Never shipped.
+Package {
+    name: "cli"
+    entry: "cli.main"
+    deps: [
+        Dep { name: "geom", caps: [] }
+        Dep { name: "dlist", caps: [] }
+        Dep { name: "raster", caps: [] }
+        Dep { name: "model", caps: [] }
+        Dep { name: "parse", caps: [] }
+        Dep { name: "eval", caps: [] }
+        Dep { name: "image", source: .Blood }
+    ]
+}

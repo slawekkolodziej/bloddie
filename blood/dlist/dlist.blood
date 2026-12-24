@@ -1,0 +1,128 @@
+/// One frame as data: device-space geometry plus a flat op stream. Everything is resolved (no
+/// animation, no transforms except inside paints and images), so two frames can be diffed op by op
+/// to find the damaged rectangle, and a frame can be replayed by any backend.
+namespace dlist
+
+/// A run `[at, at + len)` in one of the list's pools.
+@derive(Copy, Eq, Show)
+pub struct Span { pub at: u32, pub len: u32 }
+
+/// A run of `List.path`: verbs and points are separate pools.
+@derive(Copy, Eq, Show)
+pub struct PathRef { pub verbs: Span, pub pts: Span }
+
+@derive(Copy, Eq, Show)
+pub enum FillRule { NonZero, EvenOdd }
+
+/// Straight (not premultiplied) sRGB, each channel 0..1.
+@derive(Copy, Eq, Show)
+pub struct Color { pub r: f32, pub g: f32, pub b: f32, pub a: f32 }
+
+@derive(Copy, Eq, Show)
+pub struct Stop { pub at: f32, pub color: Color }
+
+/// `alpha` multiplies the whole paint. Gradient `inv` maps device space to gradient space.
+@derive(Copy, Eq, Show)
+pub enum Paint {
+    Solid { color: Color }
+    /// Offset is the mapped point's `x`. Clamps outside 0..1. `stops` is sorted and never empty.
+    Linear { inv: geom.Mat, stops: Span, alpha: f32 }
+    /// Unit circle at the origin with the focal point at `(focal, 0)`, `|focal| < 1`.
+    Radial { inv: geom.Mat, stops: Span, alpha: f32, focal: f32 }
+}
+
+/// The first sixteen are the Lottie `bm` values in order. The rest only appear on mask layers.
+@derive(Copy, Eq, Show)
+@repr(u8)
+pub enum Blend {
+    Normal, Multiply, Screen, Overlay, Darken, Lighten, ColorDodge, ColorBurn,
+    HardLight, SoftLight, Difference, Exclusion, Hue, Saturation, Color, Luminosity,
+    /// Plus-lighter: channels add and clamp.
+    Add,
+    HardMix,
+    /// Destination times one minus source alpha: a subtracting mask.
+    DstOut,
+    /// Destination times source alpha, everywhere in the layer: an intersecting mask.
+    DstIn,
+    Xor,
+}
+
+/// How a finished mask layer multiplies the layer below it.
+@derive(Copy, Eq, Show)
+@repr(u8)
+pub enum Matte { Alpha, AlphaInverted, Luma, LumaInverted }
+
+/// Pixel effects on a finished layer, in application order. Lengths are device pixels.
+@derive(Copy, Eq, Show)
+pub enum Fx {
+    Blur { sigma_x: f32, sigma_y: f32, repeat_edge: bool }
+    /// Drawn under the layer, or instead of it when `only`.
+    DropShadow { color: Color, dx: f32, dy: f32, sigma: f32, only: bool }
+    /// Clipped to the layer: inner shadow and inner glow.
+    InnerShadow { color: Color, dx: f32, dy: f32, sigma: f32, blend: Blend }
+    /// Row-major 4x5 on straight color, offsets 0..1, at `m` in `List.nums`.
+    ColorMatrix { m: Span }
+    /// Four 256-entry tables (r, g, b, a) on straight color, values 0..1, in `List.nums`.
+    Lut { tables: Span }
+    /// Luma ramp through three colors, mixed with the original by `amount`.
+    Tritone { shadows: Color, mids: Color, highlights: Color, amount: f32 }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Op {
+    Fill { path: PathRef, rule: FillRule, paint: u32, blend: Blend, bounds: geom.Rect }
+    /// `mat` maps image pixels to device space. `image` is the host's id.
+    Image { image: u32, mat: geom.Mat, alpha: f32, blend: Blend, bounds: geom.Rect }
+    /// Intersects the clip with a path until the matching `PopClip`. Cheaper than a layer.
+    PushClip { path: PathRef, rule: FillRule, bounds: geom.Rect }
+    PopClip
+    /// Starts a transparent layer. `bounds` covers all it will draw, before effects.
+    Push { bounds: geom.Rect }
+    /// Applies `fx`, then composites the top layer onto the one below.
+    Pop { alpha: f32, blend: Blend, fx: Span, bounds: geom.Rect }
+    /// Multiplies the layer below by the top layer, which is dropped.
+    PopMatte { mode: Matte }
+}
+
+/// Buffers are cleared and refilled every frame; after the first frames nothing allocates.
+pub struct List {
+    pub width: u32
+    pub height: u32
+    pub ops: Vec<Op>
+    pub path: geom.Path
+    pub paints: Vec<Paint>
+    pub stops: Vec<Stop>
+    pub fx: Vec<Fx>
+    pub nums: Vec<f32>
+}
+
+pub fn List.new() -> List {
+    List { width: 0, height: 0, ops: [], path: geom.Path.new(), paints: [], stops: [], fx: [], nums: [] }
+}
+
+pub fn List.begin(mut l: List, width: u32, height: u32) {
+    l.width = width
+    l.height = height
+    l.ops.clear()
+    l.path.clear()
+    l.paints.clear()
+    l.stops.clear()
+    l.fx.clear()
+    l.nums.clear()
+}
+
+/// Copies `src` through `m` into the path pool.
+pub fn List.add_path(mut l: List, src: geom.Path, m: geom.Mat) -> PathRef {
+    let v = l.path.verbs.len().to_u32()
+    let p = l.path.pts.len().to_u32()
+    l.path.append(src, m)
+    PathRef {
+        verbs: Span { at: v, len: src.verbs.len().to_u32() }
+        pts: Span { at: p, len: src.pts.len().to_u32() }
+    }
+}
+
+pub fn List.add_paint(mut l: List, p: Paint) -> u32 {
+    l.paints.push(p)
+    l.paints.len().to_u32() - 1
+}

@@ -1,0 +1,26 @@
+namespace geom
+
+test "Mat.mul applies the right operand first" {
+    let m = Mat.translate(10.0, 0.0).mul(Mat.scaling(2.0, 2.0))
+    assert m.apply(vec2(1.0, 1.0)) == vec2(12.0, 2.0)
+}
+
+test "Mat.invert undoes the map" {
+    let m = Mat.translate(3.0, -4.0).mul(Mat.rotation(30.0)).mul(Mat.scaling(2.0, 0.5))
+    let .Some(inv) = m.invert() else { assert false; return }
+    let p = inv.apply(m.apply(vec2(7.0, 9.0)))
+    assert (p.x - 7.0).abs() < 0.001 && (p.y - 9.0).abs() < 0.001
+    assert Mat.scaling(0.0, 1.0).invert().is_none()
+}
+
+test "Path.append maps points and keeps verbs" {
+    let a = Path.new()
+    a.move_to(vec2(0.0, 0.0))
+    a.line_to(vec2(1.0, 2.0))
+    a.close()
+    let b = Path.new()
+    b.append(a, Mat.scaling(2.0, 3.0))
+    assert b.verbs.len() == 3
+    assert b.pts[1] == vec2(2.0, 6.0)
+    assert b.bounds() == Rect { x0: 0.0, y0: 0.0, x1: 2.0, y1: 6.0 }
+}

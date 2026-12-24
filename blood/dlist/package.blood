@@ -1,0 +1,2 @@
+/// The display list: the flat, diffable contract between `eval` (writes it) and `raster` (draws it).
+Package { name: "dlist", caps: [], deps: [Dep { name: "geom", caps: [] }] }

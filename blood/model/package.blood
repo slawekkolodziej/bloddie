@@ -1,0 +1,2 @@
+/// The parsed, immutable composition: flat pools of keyframes, shapes and layers addressed by index.
+Package { name: "model", caps: [] }

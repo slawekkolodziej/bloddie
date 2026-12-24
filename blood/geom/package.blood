@@ -1,0 +1,2 @@
+/// Vectors, matrices, paths and every path operation Lottie shapes need. Pure math, no capabilities.
+Package { name: "geom", caps: [] }

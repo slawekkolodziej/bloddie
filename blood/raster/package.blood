@@ -1,0 +1,2 @@
+/// SIMD software rasterizer: replays a `dlist.List` into premultiplied RGBA8.
+Package { name: "raster", caps: [], deps: [Dep { name: "geom", caps: [] }, Dep { name: "dlist", caps: [] }] }
