@@ -1,0 +1,141 @@
+namespace raster
+
+priv const ALL_BLENDS: [dlist.Blend; 20] = [
+    .Normal, .Multiply, .Screen, .Overlay, .Darken, .Lighten, .ColorDodge, .ColorBurn, .HardLight, .SoftLight,
+    .Difference, .Exclusion, .Hue, .Saturation, .Color, .Luminosity, .Add, .HardMix, .DstOut, .Xor,
+]
+
+/// `B(cb, cs)` of the separable modes, word for word from the specification.
+priv fn ref_mix(mode: dlist.Blend, b: f64, s: f64) -> f64 {
+    match mode {
+        .Multiply => b * s
+        .Screen => b + s - b * s
+        .Overlay => ref_mix(.HardLight, s, b)
+        .Darken => b.min(s)
+        .Lighten => b.max(s)
+        .ColorDodge => if b == 0.0 { 0.0 } else if s == 1.0 { 1.0 } else { (b / (1.0 - s)).min(1.0) }
+        .ColorBurn => if b == 1.0 { 1.0 } else if s == 0.0 { 0.0 } else { 1.0 - ((1.0 - b) / s).min(1.0) }
+        .HardLight => if s <= 0.5 { b * 2.0 * s } else { ref_mix(.Screen, b, 2.0 * s - 1.0) }
+        .SoftLight => {
+            if s <= 0.5 { return b - (1.0 - 2.0 * s) * b * (1.0 - b) }
+            let d = if b <= 0.25 { ((16.0 * b - 12.0) * b + 4.0) * b } else { b.sqrt() }
+            b + (2.0 * s - 1.0) * (d - b)
+        }
+        .Difference => (b - s).abs()
+        .Exclusion => b + s - 2.0 * b * s
+        .HardMix => if b + s >= 0.9999 { 1.0 } else { 0.0 }
+        _ => s
+    }
+}
+
+priv fn ref_luma(c: [f64; 3]) -> f64 { 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2] }
+priv fn ref_low(c: [f64; 3]) -> f64 { c[0].min(c[1]).min(c[2]) }
+priv fn ref_high(c: [f64; 3]) -> f64 { c[0].max(c[1]).max(c[2]) }
+
+priv fn ref_set_luma(c: [f64; 3], l: f64) -> [f64; 3] {
+    let d = l - ref_luma(c)
+    let out: [f64; 3] = [c[0] + d, c[1] + d, c[2] + d]
+    let mid = ref_luma(out)
+    let n = ref_low(out)
+    let x = ref_high(out)
+    for i in 0u64..3 {
+        if n < 0.0 { out[i] = mid + (out[i] - mid) * mid / (mid - n) }
+        if x > 1.0 { out[i] = mid + (out[i] - mid) * (1.0 - mid) / (x - mid) }
+    }
+    out
+}
+
+priv fn ref_set_saturation(c: [f64; 3], sat: f64) -> [f64; 3] {
+    let low = ref_low(c)
+    let span = ref_high(c) - low
+    if span <= 0.0 { return [0.0, 0.0, 0.0] }
+    [(c[0] - low) * sat / span, (c[1] - low) * sat / span, (c[2] - low) * sat / span]
+}
+
+priv fn ref_mix_rgb(mode: dlist.Blend, b: [f64; 3], s: [f64; 3]) -> [f64; 3] {
+    match mode {
+        .Hue => ref_set_luma(ref_set_saturation(s, ref_high(b) - ref_low(b)), ref_luma(b))
+        .Saturation => ref_set_luma(ref_set_saturation(b, ref_high(s) - ref_low(s)), ref_luma(b))
+        .Color => ref_set_luma(s, ref_luma(b))
+        .Luminosity => ref_set_luma(b, ref_luma(s))
+        _ => [ref_mix(mode, b[0], s[0]), ref_mix(mode, b[1], s[1]), ref_mix(mode, b[2], s[2])]
+    }
+}
+
+priv fn ref_unit(px: u32, i: u32) -> f64 { ref_channel(px, i).to_f64() / 255.0 }
+
+/// The composited pixel as four unrounded channels, 0..=255.
+priv fn ref_blend(mode: dlist.Blend, dst: u32, src: u32) -> [f64; 4] {
+    let sa = ref_unit(src, 3)
+    let da = ref_unit(dst, 3)
+    let b: [f64; 3] = [0.0, 0.0, 0.0]
+    let s: [f64; 3] = [0.0, 0.0, 0.0]
+    for i in 0u32..3 {
+        if da > 0.0 { b[i.to_u64()] = ref_unit(dst, i) / da }
+        if sa > 0.0 { s[i.to_u64()] = ref_unit(src, i) / sa }
+    }
+    let m = ref_mix_rgb(mode, b, s)
+    let out: [f64; 4] = [0.0, 0.0, 0.0, 0.0]
+    for i in 0u32..4 {
+        let k = i.to_u64()
+        let sp = ref_unit(src, i)
+        let dp = ref_unit(dst, i)
+        out[k] = 255.0 * match mode {
+            .Add => (sp + dp).min(1.0)
+            .DstOut => dp * (1.0 - sa)
+            .Xor => sp * (1.0 - da) + dp * (1.0 - sa)
+            _ => if k == 3 { sa + da - sa * da } else { sp * (1.0 - da) + dp * (1.0 - sa) + sa * da * m[k] }
+        }
+    }
+    out
+}
+
+test "every blend mode matches its W3C formula within rounding" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    for mode in ALL_BLENDS {
+        // Three products are rounded separately in the integer modes.
+        let slack = 1.6
+        for n in [1u64, 7, 8, 9, 64] {
+            let d = random_row(mut t, n)
+            let s = random_row(mut t, n)
+            let out = d.clone()
+            blend_row(mode, mut out, s)
+            for i in 0..n {
+                let want = ref_blend(mode, px_at(d, i), px_at(s, i))
+                for k in 0u32..4 {
+                    let got = ref_channel(px_at(out, i), k).to_f64()
+                    // Hard mix is a step, so a pixel sitting on it may land on either side.
+                    if (got - want[k.to_u64()]).abs() > slack && mode != .HardMix {
+                        assert "$mode ${px_at(d, i)} ${px_at(s, i)} $k $got" == "${want[k.to_u64()]}"
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "hard mix snaps channels to black or white" {
+    let d: Vec<u8> = [200, 100, 0, 255]
+    blend_row(.HardMix, mut d, [60, 100, 255, 255])
+    assert d == [255, 0, 255, 255]
+}
+
+test "blending clear pixels changes nothing" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    let clear = Vec.filled<u8>(80, 0)
+    for mode in ALL_BLENDS {
+        let d = random_row(mut t, 20)
+        let out = d.clone()
+        blend_row(mode, mut out, clear)
+        assert out == d
+    }
+}
+
+test "matte factors read alpha or luma" {
+    let red: u32 = 0xFF00_00FF
+    let half_white: u32 = 0x8080_8080
+    assert matte_factor(.Alpha, half_white) == 128 && matte_factor(.AlphaInverted, half_white) == 127
+    assert matte_factor(.Luma, red) == 77 && matte_factor(.LumaInverted, red) == 178
+    assert matte_factor(.Luma, 0xFFFF_FFFF) == 255 && matte_factor(.Luma, 0) == 0
+    assert matte_factor(.Luma, half_white) == 128
+}

@@ -1,0 +1,140 @@
+/// Paints as rows of premultiplied pixels. Every pixel is computed from its absolute position, so
+/// a row that starts elsewhere because of clipping comes out identical.
+namespace raster
+
+/// Entries for gradients that stay small on screen, and for the rest.
+priv const RAMP_SMALL: u64 = 256
+priv const RAMP_LARGE: u64 = 1024
+
+/// A paint resolved for one fill. Gradients look `ramp` up in `Scratch`.
+@derive(Copy)
+priv enum Shade {
+    Solid { color: u32 }
+    Linear { inv: geom.Mat }
+    Radial { inv: geom.Mat, focal: f32 }
+    Bitmap { inv: geom.Mat, image: u64, level: u64 }
+}
+
+/// Fills `ramp` with `size` premultiplied colors. Stops are interpolated in straight color, as the
+/// canvas specification asks ("without premultiplying the alpha value").
+priv fn build_ramp(mut ramp: Vec<u32>, stops: [dlist.Stop], alpha: f32, size: u64) {
+    ramp.clear()
+    ramp.reserve(size)
+    if stops.len == 0 {
+        for _ in 0..size { ramp.push(0) }
+        return
+    }
+    let last = (size - 1).to_f32()
+    let next: u64 = 0
+    let from = stops[0]
+    for i in 0..size {
+        let t = i.to_f32() / last
+        while next < stops.len && !(stops[next].at > t) {
+            from = stops[next]
+            next += 1
+        }
+        if next == 0 || next == stops.len {
+            ramp.push(pack_color(from.color, alpha))
+            continue
+        }
+        let to = stops[next]
+        let k = (t - from.at) / (to.at - from.at)
+        ramp.push(pack_color(mix_color(from.color, to.color, k), alpha))
+    }
+}
+
+@inline
+priv fn mix_color(a: dlist.Color, b: dlist.Color, k: f32) -> dlist.Color {
+    dlist.Color {
+        r: a.r + (b.r - a.r) * k
+        g: a.g + (b.g - a.g) * k
+        b: a.b + (b.b - a.b) * k
+        a: a.a + (b.a - a.a) * k
+    }
+}
+
+/// The centers of eight pixels starting at `x`.
+@inline(always)
+priv fn centers(x: i32) -> simd<f32, 8> {
+    std.simd.f32x8.splat(x.to_f32()) + std.simd.f32x8.from_array([0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5])
+}
+
+/// Eight ramp colors at `t`, clamped to the ends. NaN reads the first.
+@inline(always)
+priv fn ramp_8(ramp: [u32], t: simd<f32, 8>, last: simd<f32, 8>) -> simd<u32, 8> {
+    let zero = std.simd.f32x8.splat(0.0)
+    let scaled = std.simd.f32x8.max(std.simd.f32x8.min(t * last, last), zero) + std.simd.f32x8.splat(0.5)
+    let at = std.simd.i32x8.to_array(std.simd.f32x8.to_i32(scaled))
+    std.simd.u32x8.from_array([
+        ramp[at[0].to_u64()], ramp[at[1].to_u64()], ramp[at[2].to_u64()], ramp[at[3].to_u64()],
+        ramp[at[4].to_u64()], ramp[at[5].to_u64()], ramp[at[6].to_u64()], ramp[at[7].to_u64()],
+    ])
+}
+
+/// Stores eight pixels, or as many as still fit.
+@inline(always)
+priv fn put_8(mut out: [u8], at: u64, v: simd<u32, 8>) {
+    if at + 32 <= out.len {
+        std.simd.u32x8.store(v, mut out, at)
+    } else {
+        let b: [u8; 32] = [0u8; 32]
+        std.simd.u32x8.store(v, mut b, 0)
+        let rest = out.len - at
+        let _ = std.slice.copy_bytes(mut out[at..], b[0..rest])
+    }
+}
+
+/// Offset along the axis is linear in `x`; the row's part is the same for all pixels.
+@overflow(wrap)
+priv fn linear_row(mut out: [u8], ramp: [u32], inv: geom.Mat, x: i32, y: i32) {
+    let last = std.simd.f32x8.splat((ramp.len - 1).to_f32())
+    let base = std.simd.f32x8.splat(inv.c * (y.to_f32() + 0.5) + inv.tx)
+    if inv.a == 0.0 {
+        fill_row(mut out, std.simd.u32x8.lane(ramp_8(ramp, base, last), 0))
+        return
+    }
+    let step = std.simd.f32x8.splat(inv.a)
+    let at: u64 = 0
+    let px = x
+    while at < out.len {
+        put_8(mut out, at, ramp_8(ramp, step * centers(px) + base, last))
+        at += 32
+        px += 8
+    }
+}
+
+/// Solves for the circle through each pixel, whose center slides from the focal point to the origin.
+@overflow(wrap)
+priv fn radial_row(mut out: [u8], ramp: [u32], inv: geom.Mat, focal: f32, x: i32, y: i32) {
+    let last = std.simd.f32x8.splat((ramp.len - 1).to_f32())
+    let cy = y.to_f32() + 0.5
+    let base_x = std.simd.f32x8.splat(inv.c * cy + inv.tx - focal)
+    let base_y = std.simd.f32x8.splat(inv.d * cy + inv.ty)
+    let step_x = std.simd.f32x8.splat(inv.a)
+    let step_y = std.simd.f32x8.splat(inv.b)
+    let rest = 1.0 - focal * focal
+    let f = std.simd.f32x8.splat(focal)
+    let squash = std.simd.f32x8.splat(rest)
+    let k = std.simd.f32x8.splat(1.0 / rest)
+    let at: u64 = 0
+    let px = x
+    while at < out.len {
+        let c = centers(px)
+        let u = step_x * c + base_x
+        let v = step_y * c + base_y
+        let t = (u * f + std.simd.f32x8.sqrt(u * u + squash * v * v)) * k
+        put_8(mut out, at, ramp_8(ramp, t, last))
+        at += 32
+        px += 8
+    }
+}
+
+/// Writes the paint's pixels starting at device pixel `(x, y)`.
+priv fn shade_row(shade: Shade, ramp: Vec<u32>, images: Images, mut out: [u8], x: i32, y: i32) {
+    match shade {
+        .Solid(color) => fill_row(mut out, color)
+        .Linear(inv) => linear_row(mut out, ramp, inv, x, y)
+        .Radial { inv, focal } => radial_row(mut out, ramp, inv, focal, x, y)
+        .Bitmap { inv, image, level } => bitmap_row(mut out, images.list[image], level, inv, x, y)
+    }
+}

@@ -1,0 +1,188 @@
+/// Turns fills, images and finished layers into rows on their target.
+namespace raster
+
+/// Resolves a paint, building its color ramp. Nothing if it can't be drawn.
+priv fn load_paint(mut ramp: Vec<u32>, list: dlist.List, paint: u32, bounds: geom.Rect) -> Option<Shade> {
+    let .Some(p) = list.paints.get_view(paint.to_u64()) else { return .None }
+    let size = std.num.max(bounds.x1 - bounds.x0, bounds.y1 - bounds.y0)
+    let steps = if size > 256.0 { RAMP_LARGE } else { RAMP_SMALL }
+    match p {
+        .Solid(color) => .Some(.Solid(pack_color(color, 1.0)))
+        .Linear { inv, stops, alpha } => {
+            let .Some(run) = run_of(list.stops, stops) else { return .None }
+            build_ramp(mut ramp, run, alpha, steps)
+            .Some(.Linear(inv))
+        }
+        .Radial { inv, stops, alpha, focal } => {
+            let .Some(run) = run_of(list.stops, stops) else { return .None }
+            build_ramp(mut ramp, run, alpha, steps)
+            // On the rim the equation loses its square term, so stay just inside.
+            let f = if focal.is_finite() { focal.max(-0.999).min(0.999) } else { 0.0 }
+            .Some(.Radial { inv, focal: f })
+        }
+    }
+}
+
+/// Runs a job on whatever is being drawn into: the canvas or the top layer.
+priv fn draw(
+    mut s: Scratch, mut l: Layers, list: dlist.List, images: Images, path: geom.Path, job: Job, mut px: [u8],
+) {
+    if job.blend is .DstIn {
+        // Everything outside the shape has to go too, so the shape becomes a mask layer.
+        open_layer(mut l, mut s.clips, job.area, job.area)
+        draw(mut s, mut l, list, images, path, Job { blend: .Normal, ..job }, mut px)
+        s.clips.depth -= 1
+        keep_under(mut s, mut l, list, .Alpha, 255, mut px)
+        close_top(mut l)
+        return
+    }
+    if l.depth == 0 {
+        draw_into(mut s, images, path, job, mut px, view_of(canvas_area(list)))
+    } else {
+        let top = l.depth - 1
+        let view = view_of(l.list[top].area)
+        l.list[top].touched = area_union(l.list[top].touched, job.area)
+        draw_into(mut s, images, path, job, mut l.list[top].px.view_of_mut(), view)
+    }
+}
+
+priv fn draw_into(mut s: Scratch, images: Images, path: geom.Path, job: Job, mut dst: [u8], view: View) {
+    start_scan(mut s.scan, path, job.path, job.area)
+    s.work += s.scan.edges.crossings * 4 + area_pixels(job.area) / 8
+    let masked = s.clips.list[s.clips.depth - 1].masked
+    if job.shade is .Solid(color) && job.blend is .Normal && !masked {
+        if color >> 24u32 != 0 && s.work < MAX_WORK { fill_solid(mut s.scan, mut dst, view, job.even_odd, color) }
+    } else if s.work < MAX_WORK {
+        fill_rows(mut s, images, job, mut dst, view)
+    }
+    finish_scan(mut s.scan)
+}
+
+/// The general path: paint a run, scale it by coverage, blend it.
+priv fn fill_rows(mut s: Scratch, images: Images, job: Job, mut dst: [u8], view: View) {
+    let area = job.area
+    grow_bytes(mut s.row, area_width(area) * 4)
+    let left: i32 = 0
+    for k in s.scan.edges.top..s.scan.edges.bottom {
+        cover_row(mut s.scan, k, mut left, job.even_odd)
+        let y = area.y0 + k.to_i32()
+        for r in 0..s.scan.runs.len() {
+            let run = s.scan.runs[r]
+            let x = area.x0 + run.from.to_i32()
+            let n = run.to - run.from
+            let row = s.row.slice_mut(0, n * 4)
+            shade_row(job.shade, s.ramp, images, mut row, x, y)
+            scale_row(mut row, job.alpha)
+            mask_row(mut row, s.scan.cov.view_of()[run.from..run.to])
+            if clip_row(s.clips, x, y, n) is .Some(mask) { mask_row(mut row, mask) }
+            let at = offset_in(view, x, y)
+            blend_row(job.blend, mut dst[at..at + n * 4], row)
+        }
+    }
+}
+
+priv fn draw_image(
+    mut s: Scratch, mut l: Layers, list: dlist.List, images: Images, id: u32, mat: geom.Mat, alpha: f32,
+    blend: dlist.Blend, area: Area, mut px: [u8],
+) {
+    let .Some(image) = find_image(images, id) else { return }
+    let .Some(inv) = mat.invert() else { return }
+    let full = images.list[image].levels[0]
+    let quad = std.mem.replace(mut s.quad, geom.Path.new())
+    quad.clear()
+    quad.move_to(mat.apply(geom.vec2(0.0, 0.0)))
+    quad.line_to(mat.apply(geom.vec2(full.w.to_f32(), 0.0)))
+    quad.line_to(mat.apply(geom.vec2(full.w.to_f32(), full.h.to_f32())))
+    quad.line_to(mat.apply(geom.vec2(0.0, full.h.to_f32())))
+    quad.close()
+    let (level, to_level) = pick_level(images.list[image], inv)
+    let path = dlist.PathRef { verbs: dlist.Span { at: 0, len: 5 }, pts: dlist.Span { at: 0, len: 4 } }
+    let shade: Shade = .Bitmap { inv: to_level, image, level }
+    draw(mut s, mut l, list, images, quad, Job { path, even_odd: false, shade, alpha: unit_byte(alpha), blend, area }, mut px)
+    s.quad = move quad
+}
+
+/// Splits the top layer from what it goes onto.
+priv fn merge_layer(mut s: Scratch, mut l: Layers, list: dlist.List, alpha: u32, blend: dlist.Blend, mut px: [u8]) {
+    let top = l.depth - 1
+    let part = area_intersect(l.list[top].touched, clip_area(s.clips))
+    if area_is_empty(part) || alpha == 0 { return }
+    s.work += area_pixels(part) / 4
+    let from = view_of(l.list[top].area)
+    // Moved out so that the layer below can be written while this one is read.
+    let src = std.mem.take(mut l.list[top].px)
+    if top == 0 {
+        merge_rows(mut s, src, from, alpha, blend, part, mut px, view_of(canvas_area(list)))
+    } else {
+        let to = view_of(l.list[top - 1].area)
+        l.list[top - 1].touched = area_union(l.list[top - 1].touched, part)
+        merge_rows(mut s, src, from, alpha, blend, part, mut l.list[top - 1].px.view_of_mut(), to)
+    }
+    l.list[top].px = move src
+}
+
+priv fn merge_rows(
+    mut s: Scratch, src: Vec<u8>, from: View, alpha: u32, blend: dlist.Blend, part: Area, mut dst: [u8], to: View,
+) {
+    let n = area_width(part) * 4
+    grow_bytes(mut s.row, n)
+    let plain = alpha == 255 && !s.clips.list[s.clips.depth - 1].masked
+    for y in part.y0..part.y1 {
+        let a = offset_in(from, part.x0, y)
+        let b = offset_in(to, part.x0, y)
+        let own = src.view_of()[a..a + n]
+        if plain {
+            blend_row(blend, mut dst[b..b + n], own)
+        } else {
+            let row = s.row.slice_mut(0, n)
+            let _ = std.slice.copy_bytes(mut row, own)
+            scale_row(mut row, alpha)
+            if clip_row(s.clips, part.x0, y, n / 4) is .Some(mask) { mask_row(mut row, mask) }
+            blend_row(blend, mut dst[b..b + n], row)
+        }
+    }
+}
+
+/// Multiplies everything under the top layer, inside the clip, by that layer's matte value.
+priv fn keep_under(mut s: Scratch, mut l: Layers, list: dlist.List, mode: dlist.Matte, alpha: u32, mut px: [u8]) {
+    let top = l.depth - 1
+    let mask = std.mem.take(mut l.list[top].px)
+    let own = area_intersect(l.list[top].touched, clip_area(s.clips))
+    let from = view_of(l.list[top].area)
+    if top == 0 {
+        keep_rows(mut s, mask, from, own, mode, alpha, clip_area(s.clips), mut px, view_of(canvas_area(list)))
+    } else {
+        let part = area_intersect(l.list[top - 1].touched, clip_area(s.clips))
+        let to = view_of(l.list[top - 1].area)
+        keep_rows(mut s, mask, from, own, mode, alpha, part, mut l.list[top - 1].px.view_of_mut(), to)
+    }
+    l.list[top].px = move mask
+}
+
+priv fn keep_rows(
+    mut s: Scratch, mask: Vec<u8>, from: View, own: Area, mode: dlist.Matte, alpha: u32, part: Area, mut dst: [u8], to: View,
+) {
+    if area_is_empty(part) { return }
+    s.work += area_pixels(part) / 4
+    let w = area_width(part)
+    grow_bytes(mut s.cov, w)
+    let outside = matte_factor(mode, 0).to_u8()
+    let both = area_intersect(own, part)
+    for y in part.y0..part.y1 {
+        let cov = s.cov.slice_mut(0, w)
+        fill_cov(mut cov, outside)
+        if y >= both.y0 && y < both.y1 {
+            let at = offset_in(from, both.x0, y)
+            let x = (both.x0 - part.x0).to_u64()
+            let n = area_width(both)
+            matte_row(mode, mut cov[x..x + n], mask.view_of()[at..at + n * 4])
+        }
+        if alpha < 255 { for i in 0..w { cov[i] = mul_byte(cov[i].to_u32(), alpha).to_u8() } }
+        if clip_row(s.clips, part.x0, y, w) is .Some(clip) {
+            // Where the clip lets less through, more of what was there stays.
+            for i in 0..w { cov[i] = (255 - mul_byte(255 - cov[i].to_u32(), clip[i].to_u32())).to_u8() }
+        }
+        let at = offset_in(to, part.x0, y)
+        mask_row(mut dst[at..at + w * 4], cov)
+    }
+}

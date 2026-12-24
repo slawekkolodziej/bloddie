@@ -1,0 +1,298 @@
+/// Effects on a finished layer. Each keeps the layer's buffer and only works on `touched`, the
+/// part that can hold anything, growing it when pixels spread.
+namespace raster
+
+/// An offscreen buffer of premultiplied pixels. Everything outside `touched` is clear.
+priv struct Layer {
+    priv px: Vec<u8>
+    priv area: Area
+    priv touched: Area
+    /// Clip depth to return to when the layer closes.
+    priv clips: u64
+}
+
+priv struct FxScratch {
+    priv lines: Lines
+    /// First pass of a blur, turned on its side.
+    priv turned: Vec<u8>
+    /// Shadow coverage, one byte per pixel of the shadow's area.
+    priv plane: Vec<u8>
+    priv row: Vec<u8>
+    priv base: Vec<u8>
+}
+
+priv fn new_fx_scratch() -> FxScratch { FxScratch { lines: new_lines(), turned: [], plane: [], row: [], base: [] } }
+
+/// How far one effect moves or spreads pixels.
+priv fn fx_reach(f: dlist.Fx) -> Reach {
+    match f {
+        .Blur { sigma_x, sigma_y, .. } => {
+            let x = boxes_radius(boxes_for(sigma_x, 0.0))
+            let y = boxes_radius(boxes_for(sigma_y, 0.0))
+            Reach { left: x, top: y, right: x, bottom: y }
+        }
+        .DropShadow { dx, dy, sigma, .. } => shadow_reach(dx, dy, sigma)
+        .InnerShadow { dx, dy, sigma, .. } => shadow_reach(dx, dy, sigma)
+        _ => NO_REACH
+    }
+}
+
+priv fn shadow_reach(dx: f32, dy: f32, sigma: f32) -> Reach {
+    let x = boxes_for(sigma, dx)
+    let y = boxes_for(sigma, dy)
+    let r = boxes_radius(x)
+    Reach {
+        left: std.num.max(r - x.shift, 0)
+        top: std.num.max(r - y.shift, 0)
+        right: std.num.max(r + x.shift + 1, 0)
+        bottom: std.num.max(r + y.shift + 1, 0)
+    }
+}
+
+/// True when the effect gives color to clear pixels, so it paints all of the layer's bounds.
+priv fn fx_fills(f: dlist.Fx, nums: Vec<f32>) -> bool {
+    match f {
+        .ColorMatrix(m) => if nums_at(nums, m, 20) is .Some(v) { v[19] > 0.0 } else { false }
+        .Lut(tables) => if nums_at(nums, tables, 1024) is .Some(v) { v[768] > 0.0 } else { false }
+        _ => false
+    }
+}
+
+/// `n` numbers of a span, or nothing when it is too short or points outside the pool.
+priv fn nums_at(nums: Vec<f32>, s: dlist.Span, n: u64) -> Option<[f32]> {
+    let at = s.at.to_u64()
+    if s.len.to_u64() < n || at + n > nums.len() { return .None }
+    .Some(nums.view_of()[at..at + n])
+}
+
+/// Applies one effect. `bounds` is the layer's own extent, before any spreading.
+priv fn apply_fx(mut l: Layer, mut s: FxScratch, f: dlist.Fx, nums: Vec<f32>, bounds: Area) {
+    if fx_fills(f, nums) { l.touched = area_union(l.touched, area_intersect(bounds, l.area)) }
+    if area_is_empty(l.touched) { return }
+    match f {
+        .Blur { sigma_x, sigma_y, repeat_edge } => blur_layer(mut l, mut s, sigma_x, sigma_y, repeat_edge, bounds)
+        .DropShadow { color, dx, dy, sigma, only } => drop_shadow(mut l, mut s, pack_color(color, 1.0), dx, dy, sigma, only)
+        .InnerShadow { color, dx, dy, sigma, blend } => inner_shadow(mut l, mut s, pack_color(color, 1.0), dx, dy, sigma, blend)
+        .ColorMatrix(m) => if nums_at(nums, m, 20) is .Some(v) { recolor(mut l, .Matrix, v) }
+        .Lut(tables) => if nums_at(nums, tables, 1024) is .Some(v) { recolor(mut l, .Table, v) }
+        .Tritone { shadows, mids, highlights, amount } => {
+            let v: [f32; 10] = [
+                shadows.r, shadows.g, shadows.b, mids.r, mids.g, mids.b, highlights.r, highlights.g, highlights.b,
+                finite_unit(amount),
+            ]
+            recolor(mut l, .Tritone, v)
+        }
+    }
+}
+
+/// Bytes per row of a plane `n` samples wide, in whole groups of lines. The odd extra keeps rows
+/// from landing on the same few cache sets when the size is a power of two.
+@inline
+priv fn padded(n: u64, step: u64) -> u64 { (n + 7) / 8 * 8 * step + 24 }
+
+@inline
+priv fn grow_bytes(mut v: Vec<u8>, n: u64) { if v.len() < n { v.resize_u8(n, 0) } }
+
+/// Everything a blur of `from` can touch.
+priv fn landing(from: Area, x: Boxes, y: Boxes) -> Area {
+    let rx = boxes_radius(x)
+    let ry = boxes_radius(y)
+    Area {
+        x0: from.x0 + x.shift - rx
+        y0: from.y0 + y.shift - ry
+        x1: from.x1 + x.shift + rx + 1
+        y1: from.y1 + y.shift + ry + 1
+    }
+}
+
+/// A two-dimensional blur as its two passes, meeting in `turned`.
+@derive(Copy)
+priv struct Passes { priv across: Pass, priv down: Pass, priv turned: Plane }
+
+priv fn passes_for(from: Area, to: Area, x: Boxes, y: Boxes, repeat: bool, alpha: bool) -> Passes {
+    let across = Pass {
+        box: x
+        n: area_width(from)
+        count: area_height(from)
+        skip: to.x0 - from.x0
+        out_n: area_width(to)
+        repeat
+        alpha
+    }
+    let down = Pass {
+        box: y
+        n: across.count
+        count: across.out_n
+        skip: to.y0 - from.y0
+        out_n: area_height(to)
+        ..across
+    }
+    let step: u64 = if alpha { 1 } else { 4 }
+    Passes { across, down, turned: Plane { at: 0, stride: padded(across.count, step), step } }
+}
+
+priv fn pixels_at(l: Layer, a: Area) -> Plane {
+    let view = view_of(l.area)
+    Plane { at: offset_in(view, a.x0, a.y0), stride: view.stride, step: 4 }
+}
+
+priv fn blur_layer(mut l: Layer, mut s: FxScratch, sigma_x: f32, sigma_y: f32, repeat: bool, bounds: Area) {
+    let x = boxes_for(sigma_x, 0.0)
+    let y = boxes_for(sigma_y, 0.0)
+    let from = if repeat { area_intersect(bounds, l.area) } else { l.touched }
+    let to = if repeat { from } else { area_intersect(landing(from, x, y), l.area) }
+    if area_is_empty(to) { return }
+    let p = passes_for(from, to, x, y, repeat, false)
+    grow_bytes(mut s.turned, p.across.out_n * p.turned.stride)
+    blur_pass(mut s.lines, l.px, pixels_at(l, from), mut s.turned.view_of_mut(), p.turned, p.across)
+    let target = pixels_at(l, to)
+    blur_pass(mut s.lines, s.turned, p.turned, mut l.px.view_of_mut(), target, p.down)
+    l.touched = area_union(l.touched, to)
+}
+
+/// Blurs the layer's alpha into `s.plane`, moved by the offset. Returns where it landed.
+priv fn cast_shadow(l: Layer, mut s: FxScratch, dx: f32, dy: f32, sigma: f32) -> Area {
+    let x = boxes_for(sigma, dx)
+    let y = boxes_for(sigma, dy)
+    let from = l.touched
+    let to = area_intersect(landing(from, x, y), l.area)
+    if area_is_empty(to) { return to }
+    let p = passes_for(from, to, x, y, false, true)
+    grow_bytes(mut s.turned, p.across.out_n * p.turned.stride)
+    blur_pass(mut s.lines, l.px, pixels_at(l, from), mut s.turned.view_of_mut(), p.turned, p.across)
+    let flat = Plane { at: 0, stride: padded(p.across.out_n, 1), step: 1 }
+    grow_bytes(mut s.plane, p.down.out_n * flat.stride)
+    blur_pass(mut s.lines, s.turned, p.turned, mut s.plane.view_of_mut(), flat, p.down)
+    to
+}
+
+/// The shadow's coverage in row `y` of `to`, which must hold that row.
+@inline
+priv fn shadow_row(plane: Vec<u8>, to: Area, y: i32) -> [u8] {
+    let at = (y - to.y0).to_u64() * padded(area_width(to), 1)
+    plane.view_of()[at..at + area_width(to)]
+}
+
+priv fn clear_area(mut l: Layer, a: Area) {
+    let n = area_width(a) * 4
+    for y in a.y0..a.y1 {
+        let at = offset_in(view_of(l.area), a.x0, y)
+        fill_row(mut l.px.slice_mut(at, at + n), 0)
+    }
+}
+
+priv fn drop_shadow(mut l: Layer, mut s: FxScratch, color: u32, dx: f32, dy: f32, sigma: f32, only: bool) {
+    let to = cast_shadow(l, mut s, dx, dy, sigma)
+    if only {
+        clear_area(mut l, l.touched)
+        l.touched = NO_AREA
+    }
+    let n = area_width(to) * 4
+    grow_bytes(mut s.row, n)
+    for y in to.y0..to.y1 {
+        let at = offset_in(view_of(l.area), to.x0, y)
+        let cov = shadow_row(s.plane, to, y)
+        let row = s.row.slice_mut(0, n)
+        fill_row(mut row, color)
+        mask_row(mut row, cov)
+        over_row(mut row, l.px.view_of()[at..at + n])
+        let _ = std.slice.copy_bytes(mut l.px.slice_mut(at, at + n), row)
+    }
+    l.touched = area_union(l.touched, to)
+}
+
+/// The shadow is whatever the moved, blurred layer does not cover, laid over the layer's own color
+/// as if it were opaque and then cut back to the layer's alpha.
+priv fn inner_shadow(
+    mut l: Layer, mut s: FxScratch, color: u32, dx: f32, dy: f32, sigma: f32, blend: dlist.Blend,
+) {
+    let to = cast_shadow(l, mut s, dx, dy, sigma)
+    let from = l.touched
+    let w = area_width(from)
+    grow_bytes(mut s.row, w * 4)
+    grow_bytes(mut s.base, w * 4)
+    for y in from.y0..from.y1 {
+        let at = offset_in(view_of(l.area), from.x0, y)
+        for i in 0..w {
+            let x = from.x0 + i.to_i32()
+            let lit: u32 = if x >= to.x0 && x < to.x1 && y >= to.y0 && y < to.y1 {
+                shadow_row(s.plane, to, y)[(x - to.x0).to_u64()].to_u32()
+            } else {
+                0
+            }
+            std.bytes.store_u32_le(mut s.row.items, i * 4, mul_px(color, 255 - lit))
+            let own = std.bytes.load_u32_le(l.px, at + i * 4)
+            std.bytes.store_u32_le(mut s.base.items, i * 4, unpremultiply_px(own) | 0xFF00_0000)
+        }
+        let base = s.base.slice_mut(0, w * 4)
+        blend_row(blend, mut base, s.row.view_of()[0..w * 4])
+        for i in 0..w {
+            let a = l.px[at + i * 4 + 3].to_u32()
+            std.bytes.store_u32_le(mut l.px.items, at + i * 4, mul_px(std.bytes.load_u32_le(base, i * 4), a))
+        }
+    }
+}
+
+priv enum Recolor { Matrix, Table, Tritone }
+
+/// Pixel-by-pixel color effects. Flat art repeats colors, so the last answer is kept.
+priv fn recolor(mut l: Layer, how: Recolor, v: [f32]) {
+    let t = l.touched
+    let last: u32 = 0
+    let answer = recolor_px(how, v, last)
+    for y in t.y0..t.y1 {
+        let at = offset_in(view_of(l.area), t.x0, y)
+        for _ in 0..area_width(t) {
+            let px = std.bytes.load_u32_le(l.px, at)
+            if px != last {
+                last = px
+                answer = recolor_px(how, v, px)
+            }
+            std.bytes.store_u32_le(mut l.px.items, at, answer)
+            at += 4
+        }
+    }
+}
+
+priv fn recolor_px(how: Recolor, v: [f32], px: u32) -> u32 {
+    let alpha = (px >> 24u32).to_f32() / 255.0
+    let k = if px >> 24u32 == 0 { 0.0 } else { 1.0 / (px >> 24u32).to_f32() }
+    let c = dlist.Color {
+        r: (px & 255).to_f32() * k
+        g: ((px >> 8u32) & 255).to_f32() * k
+        b: ((px >> 16u32) & 255).to_f32() * k
+        a: alpha
+    }
+    let out = match how {
+        .Matrix => dlist.Color {
+            r: matrix_row(v[0..5], c)
+            g: matrix_row(v[5..10], c)
+            b: matrix_row(v[10..15], c)
+            a: matrix_row(v[15..20], c)
+        }
+        .Table => dlist.Color {
+            r: v[unit_byte(c.r).to_u64()]
+            g: v[256 + unit_byte(c.g).to_u64()]
+            b: v[512 + unit_byte(c.b).to_u64()]
+            a: v[768 + unit_byte(alpha).to_u64()]
+        }
+        .Tritone => tritone(v, c)
+    }
+    pack_color(out, 1.0)
+}
+
+@inline
+priv fn matrix_row(m: [f32], c: dlist.Color) -> f32 { m[0] * c.r + m[1] * c.g + m[2] * c.b + m[3] * c.a + m[4] }
+
+priv fn tritone(v: [f32], c: dlist.Color) -> dlist.Color {
+    let l = (0.3 * c.r + 0.59 * c.g + 0.11 * c.b) * 2.0
+    let from: u64 = if l < 1.0 { 0 } else { 3 }
+    let k = if l < 1.0 { l } else { l - 1.0 }
+    let ramp = dlist.Color {
+        r: v[from] + (v[from + 3] - v[from]) * k
+        g: v[from + 1] + (v[from + 4] - v[from + 1]) * k
+        b: v[from + 2] + (v[from + 5] - v[from + 2]) * k
+        a: c.a
+    }
+    mix_color(c, ramp, v[9])
+}
