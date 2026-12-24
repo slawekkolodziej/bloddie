@@ -71,7 +71,7 @@ priv fn map_file(mut l: Loader) fails { Error } {
     if !(l.c.out_point > l.c.in_point) { l.c.out_point = l.c.in_point + 1.0 }
 
     let _ = list(mut l, get(l, get(l, ROOT, K_FONTS), K_LIST), .Font)
-    put(mut l.c.comps, model.CompRef { layers: NOTHING.keys })
+    put(mut l.c.comps, model.CompRef { layers: NOTHING.keys, name: name(mut l, ROOT, K_NM) })
     asset_list(mut l, get(l, ROOT, K_ASSETS))
     layer_list(mut l, 0, layers)
     let _ = list(mut l, get(l, ROOT, K_CHARS), .Glyph)

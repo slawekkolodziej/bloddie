@@ -21,7 +21,7 @@ priv fn asset(mut l: Loader, v: u32) {
     let def: u32 = 0
     if layers != 0 {
         def = l.c.comps.len().to_u32() * 2
-        put(mut l.c.comps, model.CompRef { layers: model.Span { at: layers, len: 0 } })
+        put(mut l.c.comps, model.CompRef { layers: model.Span { at: layers, len: 0 }, name: name(mut l, v, K_NM) })
     } else {
         // An image can come from a slot instead. Sounds have no size and are not images.
         def = image(mut l, v, slot_value(mut l, get(l, v, K_SID)))

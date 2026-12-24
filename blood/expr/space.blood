@@ -1,0 +1,91 @@
+/// Points between layers and compositions, in two dimensions: what depth there is passes through.
+namespace expr
+
+@derive(Copy)
+priv struct Affine { a: f64, b: f64, c: f64, d: f64, x: f64, y: f64 }
+
+priv const STILL: Affine = Affine { a: 1.0, b: 0.0, c: 0.0, d: 1.0, x: 0.0, y: 0.0 }
+
+/// First `m`, then `n`.
+@inline(never)
+priv fn then(m: Affine, n: Affine) -> Affine {
+    Affine {
+        a: m.a * n.a + m.b * n.c, b: m.a * n.b + m.b * n.d, c: m.c * n.a + m.d * n.c, d: m.c * n.b + m.d * n.d
+        x: m.x * n.a + m.y * n.c + n.x, y: m.x * n.b + m.y * n.d + n.y
+    }
+}
+
+/// Turns clockwise by `angle` degrees.
+@inline(never)
+priv fn turned(angle: f64) -> Affine {
+    if angle == 0.0 { return STILL }
+    let (s, c) = (angle * (std.f64.PI / 180.0)).sin_cos()
+    Affine { a: c, b: s, c: -s, d: c, x: 0.0, y: 0.0 }
+}
+
+/// A property of a layer's transform now, or at frame `at` from its keyframes.
+@inline(never)
+priv fn posed(mut s: Script, comp: model.Comp, layer: u32, role: u32, at: f64) -> Nums {
+    let node = Value { kind: .Pose, a: comp.layers[layer].transform, n: layer.to_f64() }
+    let p = prop_of(comp, node, role)
+    if p.is_absent() { return missing(role) }
+    let v = mention(mut s, comp, layer, node, role, p)
+    if v.kind != .Prop { return missing(role) }
+    if at == at { keyed(mut s, comp, v.a, at) } else { read(mut s, comp, v.a) }
+}
+
+priv fn pose(mut s: Script, comp: model.Comp, layer: u32, at: f64) -> Affine {
+    let anchor = posed(mut s, comp, layer, N_ANCHOR_POINT, at)
+    let scale = posed(mut s, comp, layer, N_SCALE, at)
+    let m = Affine { x: -anchor.v[0], y: -anchor.v[1], ..STILL }
+    m = then(m, Affine { a: scale.v[0] * 0.01, d: scale.v[1] * 0.01, ..STILL })
+    let skew = posed(mut s, comp, layer, N_SKEW, at).v[0]
+    if skew != 0.0 {
+        let axis = posed(mut s, comp, layer, N_SKEW_AXIS, at).v[0]
+        let bent = Affine { c: -(limit(skew, -85.0, 85.0) * (std.f64.PI / 180.0)).tan(), ..STILL }
+        m = then(then(then(m, turned(axis)), bent), turned(-axis))
+    }
+    m = then(m, turned(posed(mut s, comp, layer, N_ROTATION, at).v[0]))
+    if comp.transforms[comp.layers[layer].transform].split {
+        m.x += posed(mut s, comp, layer, N_X_POSITION, at).v[0]
+        m.y += posed(mut s, comp, layer, N_Y_POSITION, at).v[0]
+    } else {
+        let to = posed(mut s, comp, layer, N_POSITION, at)
+        m.x += to.v[0]
+        m.y += to.v[1]
+    }
+    m
+}
+
+/// `toComp` and its relatives. `inward` goes into the layer, `vector` ignores where things are. `at`
+/// is the frame for the layer itself; its parents stay where they are now.
+priv fn convert(mut s: Script, comp: model.Comp, layer: u32, point: Value, at: f64, inward: bool, vector: bool) -> Value {
+    let p = nums_of(mut s, comp, point)
+    if p.n < 2 { return oops(mut s) }
+    let m = pose(mut s, comp, layer, at)
+    let up = comp.layers[layer].parent
+    while up != model.NONE && s.fault == .None {
+        spend(mut s, 16)
+        let next = pose(mut s, comp, up, std.f64.NAN)
+        m = then(m, next)
+        up = comp.layers[up].parent
+    }
+    if vector {
+        m.x = 0.0
+        m.y = 0.0
+    }
+    if inward {
+        let det = m.a * m.d - m.b * m.c
+        let x = p.v[0] - m.x
+        let y = p.v[1] - m.y
+        p.v[0] = (x * m.d - y * m.c) / det
+        p.v[1] = (y * m.a - x * m.b) / det
+    } else {
+        let x = p.v[0]
+        p.v[0] = x * m.a + p.v[1] * m.c + m.x
+        p.v[1] = x * m.b + p.v[1] * m.d + m.y
+    }
+    p.n = 3
+    let v = boxed(mut s, p)
+    Value { n: 1.0, ..v }
+}

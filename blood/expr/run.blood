@@ -1,0 +1,225 @@
+/// The interpreter.
+namespace expr
+
+/// Calls within each other in one script.
+priv const MAX_FRAMES: u64 = 256
+
+@derive(Copy)
+priv struct Scope { at: u32, parent: u32 }
+
+/// What a call goes back to.
+@derive(Copy)
+priv struct Frame { pc: u32, scope: u32, base: u32 }
+
+@derive(Copy)
+priv struct Handler { pc: u32, frames: u32, height: u32, scope: u32 }
+
+/// Runs function `f` of the bytecode with two arguments and answers what it returns. Evaluations nest,
+/// so everything here goes on top of what is already there.
+@inline(never)
+priv fn run(mut s: Script, comp: model.Comp, f: Value, a: Value, b: Value) -> Value {
+    let (frames, handlers, base) = (s.frames.len(), s.handlers.len(), s.stack.len())
+    let v = steps(mut s, comp, f, a, b, frames, handlers)
+    s.frames.truncate(frames)
+    s.handlers.truncate(handlers)
+    s.stack.truncate(base)
+    v
+}
+
+@overflow(wrap)
+priv fn steps(mut s: Script, comp: model.Comp, f: Value, a: Value, b: Value, frames: u64, handlers: u64) -> Value {
+    let main = s.funcs[f.a]
+    let scope = new_scope(mut s, main, if f.n < 0.0 { model.NONE } else { f.n.to_u32() })
+    let pc = main.at
+    if s.fault != .None { return UNDEFINED }
+    if main.params > 0 { set_cell(mut s, s.scopes[scope].at, a) }
+    if main.params > 1 { set_cell(mut s, s.scopes[scope].at + 1, b) }
+    loop {
+        if s.fault != .None {
+            if s.fault == .Halt || s.handlers.len() == handlers { break UNDEFINED }
+            let h = s.handlers[s.handlers.len() - 1]
+            s.handlers.truncate(s.handlers.len() - 1)
+            s.frames.truncate(h.frames.to_u64())
+            s.stack.truncate(h.height.to_u64())
+            s.fault = .None
+            push(mut s, s.thrown)
+            s.thrown = UNDEFINED
+            scope = h.scope
+            pc = h.pc
+        }
+        if s.fuel == 0 {
+            halt(mut s)
+            continue
+        }
+        s.fuel -= 1
+        let code = s.code[pc]
+        let op = code & 0xFF
+        let x = code >> 8
+        pc += 1
+        match op {
+            O_LOAD => {
+                let i = cell_of(s, scope, x)
+                push(mut s, s.cells[i])
+            }
+            O_STORE => {
+                let i = cell_of(s, scope, x)
+                let v = top(s)
+                set_cell(mut s, i, v)
+            }
+            O_JUMP => { pc = x }
+            O_JUMP_UNLESS => { if !truthy(pop(mut s)) { pc = x } }
+            O_KEEP_IF_FALSE | O_KEEP_IF_TRUE | O_KEEP_UNLESS_NULL => { if keeps(s, op) { pc = x } else { let _ = pop(mut s) } }
+            O_CALL | O_CALL_MEMBER => {
+                let n = if op == O_CALL { x } else { x >> 16 }
+                let args = s.stack.len() - std.num.min<u64>(n.to_u64(), s.stack.len())
+                let callee = if args > 0 { s.stack[args - 1] } else { UNDEFINED }
+                let target = if op == O_CALL { callee } else { method_of(mut s, comp, callee, x & 0xFFFF) }
+                if target.kind == .Function {
+                    if s.frames.len() >= frames + MAX_FRAMES {
+                        halt(mut s)
+                        continue
+                    }
+                    let f = s.funcs[target.a]
+                    let inner = new_scope(mut s, f, target.n.to_u32())
+                    if s.fault != .None { continue }
+                    for i in 0..std.num.min<u32>(n, f.params) { set_cell(mut s, s.scopes[inner].at + i, s.stack[args + i.to_u64()]) }
+                    put(mut s.frames, Frame { pc, scope, base: args.to_u32() - 1 })
+                    scope = inner
+                    pc = f.at
+                } else {
+                    let v = if target.kind == .Native {
+                        invoke(mut s, comp, if op == O_CALL { UNDEFINED } else { callee }, target.a, args, n)
+                    } else { pick(mut s, comp, target, arg(s, args, 0)) }
+                    s.stack.truncate(args - std.num.min<u64>(args, 1))
+                    push(mut s, v)
+                }
+            }
+            O_RETURN => {
+                let v = pop(mut s)
+                let depth = s.frames.len()
+                while s.handlers.len() > handlers && s.handlers[s.handlers.len() - 1].frames.to_u64() == depth { s.handlers.truncate(s.handlers.len() - 1) }
+                if depth == frames { break v }
+                let back = s.frames[depth - 1]
+                s.frames.truncate(depth - 1)
+                s.stack.truncate(back.base.to_u64())
+                push(mut s, v)
+                scope = back.scope
+                pc = back.pc
+            }
+            O_TRY => put(mut s.handlers, Handler { pc: x, frames: s.frames.len().to_u32(), height: s.stack.len().to_u32(), scope })
+            O_END_TRY => { if s.handlers.len() > handlers { s.handlers.truncate(s.handlers.len() - 1) } }
+            O_FUNCTION => push(mut s, Value { kind: .Function, a: x, n: scope.to_f64() })
+            _ => plain(mut s, comp, op, x)
+        }
+    }
+}
+
+/// The operations that only change the stack.
+@inline(never) @overflow(wrap)
+priv fn plain(mut s: Script, comp: model.Comp, op: u32, x: u32) {
+    match op {
+        O_INT => push(mut s, number((x.to_i32() - INT_BIAS.to_i32()).to_f64()))
+        O_CONST => { let v = number(s.consts[x]); push(mut s, v) }
+        O_TEXT => { let v = name_text(s, x); push(mut s, v) }
+        O_TRUE => push(mut s, boolean(true))
+        O_FALSE => push(mut s, boolean(false))
+        O_NULL => push(mut s, thing(.Null, 0))
+        O_UNDEFINED => push(mut s, UNDEFINED)
+        O_GLOBAL => { let v = global(mut s, comp, x); push(mut s, v) }
+        O_MEMBER => {
+            let v = pop(mut s)
+            let v = member(mut s, comp, v, x)
+            push(mut s, v)
+        }
+        O_INDEX => {
+            let i = pop(mut s)
+            let v = pop(mut s)
+            let v = index(mut s, comp, v, i)
+            push(mut s, v)
+        }
+        O_SET_MEMBER | O_SET_INDEX => {
+            let v = pop(mut s)
+            let i = if op == O_SET_INDEX { pop(mut s) } else { name_text(s, x) }
+            let to = pop(mut s)
+            assign(mut s, comp, to, i, v)
+            push(mut s, v)
+        }
+        O_DUP => {
+            let at = s.stack.len() - std.num.min<u64>(x.to_u64(), s.stack.len())
+            for i in 0..x.to_u64() { let v = arg(s, at, i); push(mut s, v) }
+        }
+        O_POP => { let _ = pop(mut s) }
+        O_BINARY => {
+            let b = pop(mut s)
+            let a = pop(mut s)
+            let v = operate(mut s, comp, x, a, b)
+            push(mut s, v)
+        }
+        O_NEGATE | O_PLUS | O_NOT | O_INVERT | O_TYPE_OF => {
+            let v = pop(mut s)
+            let v = single(mut s, comp, op, v)
+            push(mut s, v)
+        }
+        O_LIST | O_RECORD => {
+            let n = if op == O_LIST { x } else { x * 2 }
+            let at = s.stack.len() - std.num.min<u64>(n.to_u64(), s.stack.len())
+            let l = new_list(mut s, n)
+            for i in 0..n.to_u64() { let v = arg(s, at, i); append(mut s, l, v) }
+            s.stack.truncate(at)
+            push(mut s, if op == O_LIST { l } else { Value { kind: .Record, ..l } })
+        }
+        // `Throw`.
+        _ => {
+            s.thrown = pop(mut s)
+            let _ = oops(mut s)
+        }
+    }
+}
+
+@inline(never)
+priv fn top(s: Script) -> Value { if s.stack.len() > 0 { s.stack[s.stack.len() - 1] } else { UNDEFINED } }
+
+/// Whether `&&`, `||` or `??` is settled by its left side.
+@inline(never)
+priv fn keeps(s: Script, op: u32) -> bool {
+    let v = top(s)
+    if op == O_KEEP_UNLESS_NULL { return v.kind != .Undefined && v.kind != .Null }
+    truthy(v) == (op == O_KEEP_IF_TRUE)
+}
+
+@inline(never) @overflow(wrap)
+priv fn new_scope(mut s: Script, f: Func, parent: u32) -> u32 {
+    if s.scopes.len() >= MAX_THINGS { halt(mut s) }
+    let at = if s.fault == .Halt { model.NONE } else { room(mut s, f.slots) }
+    // Any scope will do for a script that has just been stopped, but there has to be one.
+    if at == model.NONE { return 0 }
+    put(mut s.scopes, Scope { at, parent })
+    s.scopes.len().to_u32() - 1
+}
+
+/// The cell of a variable.
+@inline @overflow(wrap)
+priv fn cell_of(s: Script, scope: u32, place: u32) -> u32 {
+    let at = scope
+    let up = place >> 16
+    while up > 0 {
+        at = s.scopes[at].parent
+        up -= 1
+    }
+    s.scopes[at].at + (place & 0xFFFF)
+}
+
+/// The function a method call goes to: one the script put into a record, or a native one.
+@inline(never)
+priv fn method_of(mut s: Script, comp: model.Comp, of: Value, name: u32) -> Value {
+    if of.kind == .Undefined || of.kind == .Null { return oops(mut s) }
+    if of.kind == .Record {
+        let v = field(s, of, name_text(s, name))
+        if v.kind != .Undefined { return v }
+    }
+    // `layer.effect('name')`, `shape.content('name')`: things that are called themselves.
+    if name == N_EFFECT || name == N_CONTENT || name == N_TEXT || name == N_TRANSFORM || name == N_PARENT || name == N_THIS_COMP {
+        return member(mut s, comp, of, name)
+    }
+    thing(.Native, name)
+}

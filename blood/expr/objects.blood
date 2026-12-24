@@ -1,0 +1,402 @@
+/// The object model: what expressions find in a composition. lottie-web's interfaces are the model,
+/// including what they leave out.
+namespace expr
+
+/// A name that is not a variable: something global, or a member of this layer or property.
+@inline(never)
+priv fn global(mut s: Script, comp: model.Comp, name: u32) -> Value {
+    match name {
+        N_VALUE => return own_value(mut s, comp)
+        N_TIME => {
+            s.moves = true
+            return number(s.time)
+        }
+        N_THIS_COMP => return thing(.Comp, s.comp_of[s.layer])
+        N_THIS_LAYER => return thing(.Layer, s.layer)
+        N_THIS_PROPERTY => return this_property(s)
+        N_MATH => return thing(.Math, 0)
+        N_UNDEFINED => return UNDEFINED
+        N_NAN => return number(std.f64.NAN)
+        N_INFINITY => return number(std.f64.INFINITY)
+        N_BM_TRANSFORM => return member(mut s, comp, thing(.Layer, s.layer), N_TRANSFORM)
+        N_NUM_KEYS | N_VELOCITY | N_SPEED => return member(mut s, comp, this_property(s), name)
+        N_TEXT_INDEX | N_TEXT_TOTAL | N_SELECTOR_VALUE => return number(if name == N_TEXT_TOTAL { 1.0 } else if name == N_TEXT_INDEX { 1.0 } else { 100.0 })
+        _ => {}
+    }
+    if name >= OWN_NAMES {
+        // A name nobody declared.
+        return oops(mut s)
+    }
+    if name == N_PARENT && comp.layers[s.layer].parent == model.NONE { return UNDEFINED }
+    if name == N_CONTENT || name == N_EFFECT || name == N_TEXT || name == N_TRANSFORM || name == N_PARENT || name == N_INDEX || name == N_NAME
+        || name == N_HAS_PARENT || name == N_IN_POINT || name == N_OUT_POINT || name == N_START_TIME || name == N_WIDTH || name == N_HEIGHT || name == N_ACTIVE
+        || name >= N_ANCHOR_POINT && name <= N_OPACITY {
+        return member(mut s, comp, thing(.Layer, s.layer), name)
+    }
+    thing(.Native, name)
+}
+
+/// The property whose expression runs.
+@inline(never)
+priv fn this_property(s: Script) -> Value {
+    let role = s.refs[s.site].role
+    if role == N_PATH || role == N_MASK_PATH { Value { kind: .Path, a: s.site, n: std.f64.NAN } } else { thing(.Prop, s.site) }
+}
+
+/// `value`: the property without its expression.
+priv fn own_value(mut s: Script, comp: model.Comp) -> Value {
+    let r = s.refs[s.site]
+    if r.role == N_PATH || r.role == N_MASK_PATH { return this_property(s) }
+    if r.role == N_SOURCE_TEXT { return plain_words(mut s, comp, r.p, s.now) }
+    let x = keyed(mut s, comp, s.site, s.now)
+    boxed(mut s, x)
+}
+
+/// `of.name`.
+@inline(never)
+priv fn member(mut s: Script, comp: model.Comp, of: Value, name: u32) -> Value {
+    if name == N_VALUE && !(of.kind is .Undefined | .Null | .Record | .Key) { return unboxed(mut s, comp, of) }
+    match of.kind {
+        .Undefined | .Null => oops(mut s)
+        .Record => { let k = name_text(s, name); field(s, of, k) }
+        .List => if name == N_LENGTH { number(len_of(s, of).to_f64()) } else { UNDEFINED }
+        .Text => if name == N_LENGTH { number(count_chars(bytes_of(s, of)).to_f64()) } else if name == N_STYLE { UNDEFINED } else { thing(.Native, name) }
+        .Math => constant(name)
+        .Comp => comp_member(mut s, comp, of.a, name)
+        .Layer => layer_member(mut s, comp, of.a, name)
+        .Prop | .Path => property_member(mut s, comp, of, name)
+        .Key => key_member(mut s, comp, of, name)
+        .Number | .Bool | .Function | .Native | .Drawn => UNDEFINED
+        _ => node_member(mut s, comp, of, name)
+    }
+}
+
+priv fn constant(name: u32) -> Value {
+    number(match name {
+        N_PI => std.f64.PI
+        N_E => std.f64.E
+        N_LN2 => 0.693_147_180_559_945_3
+        N_LN10 => 2.302_585_092_994_046
+        N_SQRT2 => 1.414_213_562_373_095_1
+        N_SQRT1_2 => 0.707_106_781_186_547_6
+        _ => return thing(.Native, name)
+    })
+}
+
+priv fn comp_member(mut s: Script, comp: model.Comp, c: u32, name: u32) -> Value {
+    let size = size_of_comp(s, comp, c)
+    match name {
+        N_WIDTH => number(size.0)
+        N_HEIGHT => number(size.1)
+        N_FRAME_DURATION => number(1.0 / comp.fps.to_f64())
+        N_DISPLAY_START_TIME => number(0.0)
+        N_PIXEL_ASPECT => number(1.0)
+        N_NUM_LAYERS => number(comp.comps[c].layers.len.to_f64())
+        N_DURATION => number((comp.out_point - comp.in_point).to_f64() / comp.fps.to_f64())
+        N_NAME | N_OWN_NAME => {
+            let id = if c > 0 && s.home[c] != model.NONE { comp.layers[s.home[c]].name } else { comp.comps[c].name }
+            new_text(mut s, comp.names[id])
+        }
+        _ => UNDEFINED
+    }
+}
+
+/// A composition has the size of the layer that shows it.
+priv fn size_of_comp(s: Script, comp: model.Comp, c: u32) -> (f64, f64) {
+    let home = s.home[c]
+    if home != model.NONE && comp.layers[home].kind is .Precomp { width, height, .. } { return (width.to_f64(), height.to_f64()) }
+    (comp.width.to_f64(), comp.height.to_f64())
+}
+
+priv fn layer_member(mut s: Script, comp: model.Comp, i: u32, name: u32) -> Value {
+    let l = comp.layers[i]
+    let fps = comp.fps.to_f64()
+    match name {
+        N_CONTENT => if l.kind is .Shape { .. } { Value { kind: .Contents, a: model.NONE, n: i.to_f64() } } else { UNDEFINED }
+        N_EFFECT => thing(.Effects, i)
+        N_TRANSFORM => Value { kind: .Pose, a: l.transform, n: i.to_f64() }
+        N_TEXT => if l.kind is .Text(_) { thing(.Words, i) } else { UNDEFINED }
+        N_SOURCE_TEXT => UNDEFINED
+        // The number of parents, or an error for the parent of a layer that has none.
+        N_HAS_PARENT => boolean(l.parent != model.NONE)
+        N_PARENT => if l.parent == model.NONE { oops(mut s) } else { thing(.Layer, l.parent) }
+        N_INDEX => number(l.ind.to_f64())
+        N_NAME | N_OWN_NAME => new_text(mut s, comp.names[l.name])
+        N_IN_POINT => number(l.in_point.to_f64() / fps)
+        N_OUT_POINT => number(l.out_point.to_f64() / fps)
+        N_START_TIME => number(l.start.to_f64())
+        N_WIDTH | N_HEIGHT => number(if l.kind is .Precomp { width, height, .. } { (if name == N_WIDTH { width } else { height }).to_f64() } else { 100.0 })
+        N_ACTIVE | N_ENABLED => {
+            s.moves = true
+            let t = clock(mut s, comp, i)
+            boolean(t >= l.in_point.to_f64() && t < l.out_point.to_f64())
+        }
+        N_TIME_REMAP => if l.kind is .Precomp { remap, .. } { mention(mut s, comp, i, thing(.Layer, i), name, remap) } else { UNDEFINED }
+        _ => if name >= N_ANCHOR_POINT && name < N_TIME_REMAP {
+            node_member(mut s, comp, Value { kind: .Pose, a: l.transform, n: i.to_f64() }, name)
+        } else { thing(.Native, name) }
+    }
+}
+
+/// The layer that `node` is in.
+@inline
+priv fn layer_of(node: Value) -> u32 { if node.kind == .Effects || node.kind == .Words { node.a } else { node.n.to_u32() } }
+
+/// Members of groups, shapes, transforms, effects, masks and texts.
+@inline(never)
+priv fn node_member(mut s: Script, comp: model.Comp, node: Value, name: u32) -> Value {
+    if name >= N_ANCHOR_POINT && name <= N_PARAMETER {
+        if node.kind == .Effect { return if name == N_COLOR { parameter(mut s, comp, node, 0) } else { UNDEFINED } }
+        if name == N_POSITION && node.kind == .Pose && comp.transforms[node.a].split { return split_position(mut s, comp, node) }
+        let name = if node.kind == .Shape && name == N_POINTS && comp.shapes[node.a].kind is .Path { .. } { N_PATH } else { name }
+        let p = prop_of(comp, node, name)
+        // Shapes know which properties they have; transforms have all of them, even if the file does not.
+        if p.is_absent() && node.kind != .Pose && index_of(comp, node, name) == 0 { return UNDEFINED }
+        return mention(mut s, comp, layer_of(node), node, name, p)
+    }
+    match name {
+        N_CONTENT => if is_group(comp, node) { Value { kind: .Contents, ..node } } else { UNDEFINED }
+        N_TRANSFORM => {
+            let group = node.kind == .Shape || node.kind == .Contents && node.a != model.NONE
+            if group && comp.shapes[node.a].kind is .Group { transform, .. } { Value { kind: .Pose, a: transform, n: node.n } } else { UNDEFINED }
+        }
+        N_NAME | N_OWN_NAME => {
+            let id: u32 = match node.kind {
+                .Shape => comp.shapes[node.a].name
+                .Contents => if node.a == model.NONE { 0 } else { comp.shapes[node.a].name }
+                .Effect => comp.effects[node.a].name
+                .Mask => comp.masks[node.a].name
+                _ => return UNDEFINED
+            }
+            new_text(mut s, comp.names[id])
+        }
+        N_PROPERTY_INDEX => match node.kind {
+            .Shape => number(place_of(s, comp, node.a).to_f64())
+            // Contents is the second property of a group, behind its blend mode.
+            .Contents => if node.a == model.NONE { UNDEFINED } else { number(2.0) }
+            _ => UNDEFINED
+        }
+        N_NUM_PROPERTIES => number(match node.kind {
+            .Contents => items_of(comp, node).len.to_f64()
+            .Effects => comp.layers[node.a].effects.len.to_f64()
+            .Effect => comp.effects[node.a].params.len.to_f64()
+            _ => return UNDEFINED
+        })
+        N_ACTIVE | N_ENABLED => if node.kind == .Effect { boolean(comp.effects[node.a].enabled) } else { UNDEFINED }
+        _ => if name < OWN_NAMES { thing(.Native, name) } else { UNDEFINED }
+    }
+}
+
+@inline
+priv fn is_group(comp: model.Comp, node: Value) -> bool { node.kind == .Shape && comp.shapes[node.a].kind is .Group { .. } }
+
+/// The items that a list of contents has.
+@inline(never)
+priv fn items_of(comp: model.Comp, contents: Value) -> model.Span {
+    if contents.a == model.NONE { if comp.layers[contents.n.to_u32()].kind is .Shape { items } { return items } } else {
+        if comp.shapes[contents.a].kind is .Group { items, .. } { return items }
+    }
+    model.Span { at: 0, len: 0 }
+}
+
+/// Which of its siblings shape `i` is, counted from 1.
+@inline(never) @overflow(wrap)
+priv fn place_of(s: Script, comp: model.Comp, i: u32) -> u32 {
+    let above = s.above[i]
+    let node = Value { kind: .Contents, a: above, n: s.layer_with[i].to_f64() }
+    i - items_of(comp, node).at + 1
+}
+
+priv fn split_position(mut s: Script, comp: model.Comp, node: Value) -> Value {
+    let l = new_list(mut s, 3)
+    for role in [N_X_POSITION, N_Y_POSITION, N_Z_POSITION] {
+        let v = mention(mut s, comp, layer_of(node), node, role, prop_of(comp, node, role))
+        let x = to_number(mut s, comp, v)
+        append(mut s, l, number(x))
+    }
+    l
+}
+
+/// Parameter `i` of an effect, counted from 0.
+@inline(never) @overflow(wrap)
+priv fn parameter(mut s: Script, comp: model.Comp, effect: Value, i: u32) -> Value {
+    let params = comp.effects[effect.a].params
+    if i >= params.len { return oops(mut s) }
+    let p = comp.params[params.at + i]
+    // Names a layer.
+    if p.kind == 10 {
+        let x = if p.value.is_absent() { -1.0f32 } else { comp.nums[p.value.at] }
+        return if x >= 0.0 && x.to_u64() < comp.layers.len() { thing(.Layer, x.to_u32()) } else { thing(.Null, 0) }
+    }
+    mention(mut s, comp, layer_of(effect), Value { kind: .Effect, a: effect.a, n: effect.n }, N_PARAMETER, p.value)
+}
+
+/// `of(key)`: how things are found by name or number.
+@inline(never) @overflow(wrap)
+priv fn pick(mut s: Script, comp: model.Comp, of: Value, key: Value) -> Value {
+    let key = unboxed(mut s, comp, key)
+    let i = if key.kind == .Number && key.n >= 0.0 { key.n.to_u32() } else { model.NONE }
+    let name: u32 = 0
+    if key.kind == .Text { name = role_named(s, bytes_of(s, key)) }
+    match of.kind {
+        .Comp => {
+            let layers = comp.comps[of.a].layers
+            spend(mut s, layers.len.to_u64())
+            for at in layers.at..layers.at + layers.len {
+                let l = comp.layers[at]
+                if is_named(s, comp, key, l.name) || (key.kind == .Number && l.ind.to_f64() == key.n) { return thing(.Layer, at) }
+            }
+            thing(.Null, 0)
+        }
+        .Layer => {
+            let b: [u8] = bytes_of(s, key)
+            if i == 2 || same_bytes(b, "ADBE Root Vectors Group") || same_bytes(b, "Contents") { return layer_member(mut s, comp, of.a, N_CONTENT) }
+            if i == 4 || same_bytes(b, "ADBE Effect Parade") || same_bytes(b, "Effects") || same_bytes(b, "effects") { return thing(.Effects, of.a) }
+            if i == 1 || i == 6 || same_bytes(b, "ADBE Transform Group") || same_bytes(b, "Transform") || same_bytes(b, "transform") {
+                return layer_member(mut s, comp, of.a, N_TRANSFORM)
+            }
+            if same_bytes(b, "ADBE Text Properties") || same_bytes(b, "Text") { return layer_member(mut s, comp, of.a, N_TEXT) }
+            if name != 0 { layer_member(mut s, comp, of.a, name) } else { thing(.Null, 0) }
+        }
+        .Contents => {
+            let items = items_of(comp, of)
+            spend(mut s, items.len.to_u64())
+            if i > 0 && i <= items.len { return Value { kind: .Shape, a: items.at + i - 1, n: of.n } }
+            for at in items.at..items.at + items.len { if is_named(s, comp, key, comp.shapes[at].name) { return Value { kind: .Shape, a: at, n: of.n } } }
+            thing(.Null, 0)
+        }
+        .Shape => {
+            if comp.shapes[of.a].kind is .Group { .. } {
+                let b: [u8] = bytes_of(s, key)
+                let inside = i == 2 || same_bytes(b, "Contents") || same_bytes(b, "ADBE Vectors Group")
+                return node_member(mut s, comp, of, if inside { N_CONTENT } else { N_TRANSFORM })
+            }
+            by_role(mut s, comp, of, i, name)
+        }
+        .Pose => {
+            // Layers count a few more properties than groups do.
+            let i = if of.a == comp.layers[of.n.to_u32()].transform { match i { 6 => 3, 10 => 6, 11 => 7, _ => i } } else { i }
+            by_role(mut s, comp, of, i, name)
+        }
+        .Mask => by_role(mut s, comp, of, i, name)
+        .Words => if name == N_SOURCE_TEXT || same_bytes(bytes_of(s, key), "ADBE Text Document") { node_member(mut s, comp, of, N_SOURCE_TEXT) } else { thing(.Null, 0) }
+        .Effects => {
+            let list = comp.layers[of.a].effects
+            spend(mut s, list.len.to_u64())
+            for at in list.at..list.at + list.len {
+                let e = comp.effects[at]
+                if at - list.at + 1 == i || is_named(s, comp, key, e.name) || is_named(s, comp, key, e.match_name) { return Value { kind: .Effect, a: at, n: of.a.to_f64() } }
+            }
+            thing(.Null, 0)
+        }
+        .Effect => {
+            let list = comp.effects[of.a].params
+            spend(mut s, list.len.to_u64())
+            for k in 0..list.len {
+                let p = comp.params[list.at + k]
+                if k + 1 == i || is_named(s, comp, key, p.name) || is_named(s, comp, key, p.match_name) { return parameter(mut s, comp, of, k) }
+            }
+            oops(mut s)
+        }
+        // `layer('a').effect('b')('c')(1)`: one more than there are.
+        _ => oops(mut s)
+    }
+}
+
+/// The property of `node` with this number or role.
+@inline(never) @overflow(wrap)
+priv fn by_role(mut s: Script, comp: model.Comp, node: Value, i: u32, name: u32) -> Value {
+    let roles = roles_of(comp, node)
+    let role = if i > 0 && i.to_u64() <= roles.len() { roles[i - 1] } else { name }
+    if role == 0 { thing(.Null, 0) } else { node_member(mut s, comp, node, role) }
+}
+
+/// `property.propertyGroup(up)`: what the property is in, then what that is in, and so on.
+@inline(never) @overflow(wrap)
+priv fn group_above(s: Script, comp: model.Comp, from: Ref, up: u32) -> Value {
+    let node = from.node
+    // Properties of fills are in the group at once.
+    if node.kind == .Shape && comp.shapes[node.a].kind is .Fill { .. } | .GradFill { .. } { node = above(s, comp, node) }
+    for _ in 1..std.num.min<u32>(up, 1000) { node = above(s, comp, node) }
+    node
+}
+
+@inline(never)
+priv fn above(s: Script, comp: model.Comp, node: Value) -> Value {
+    match node.kind {
+        .Shape => Value { kind: .Contents, a: s.above[node.a], n: node.n }
+        .Contents => if node.a == model.NONE { thing(.Layer, node.n.to_u32()) } else { Value { kind: .Shape, ..node } }
+        .Pose => {
+            let owner = s.owner[node.a]
+            if owner == model.NONE { thing(.Layer, node.n.to_u32()) } else { Value { kind: .Shape, a: owner, n: node.n } }
+        }
+        .Layer => thing(.Comp, s.comp_of[node.a])
+        _ => thing(.Null, 0)
+    }
+}
+
+/// Keys of lists are numbers, those of records are texts, and everything else has members.
+@inline(never)
+priv fn index(mut s: Script, comp: model.Comp, of: Value, key: Value) -> Value {
+    let key = unboxed(mut s, comp, key)
+    let of = if of.kind == .Prop && key.kind == .Number { unboxed(mut s, comp, of) } else { of }
+    if key.kind == .Number || of.kind == .List && key.kind != .Text {
+        let i = to_number(mut s, comp, key)
+        if !(i >= 0.0) || i != i.floor() || i >= 4e9 { return UNDEFINED }
+        return match of.kind {
+            .List => item(s, of, i.to_u32())
+            .Text => char_at(s, of, i.to_u32())
+            .Number => if i == 0.0 { of } else { UNDEFINED }
+            .Key => {
+                let v = member(mut s, comp, of, N_VALUE)
+                if v.kind == .List { item(s, v, i.to_u32()) } else if i == 0.0 { v } else { UNDEFINED }
+            }
+            .Record => { let k = to_text(mut s, comp, key); field(s, of, k) }
+            .Undefined | .Null => oops(mut s)
+            _ => UNDEFINED
+        }
+    }
+    let key = to_text(mut s, comp, key)
+    if of.kind == .Record { return field(s, of, key) }
+    let name = find_name(s, bytes_of(s, key))
+    if name == 0 { return if of.kind == .Undefined || of.kind == .Null { oops(mut s) } else { UNDEFINED } }
+    member(mut s, comp, of, name)
+}
+
+/// The value a record has under text `key`. The last one counts.
+@inline(never) @overflow(wrap)
+priv fn field(s: Script, record: Value, key: Value) -> Value {
+    let i = place_in(s, record, key)
+    if i == model.NONE { UNDEFINED } else { item(s, record, i + 1) }
+}
+
+@inline(never) @overflow(wrap)
+priv fn place_in(s: Script, record: Value, key: Value) -> u32 {
+    let i = len_of(s, record)
+    while i >= 2 {
+        i -= 2
+        if same_bytes(bytes_of(s, item(s, record, i)), bytes_of(s, key)) { return i }
+    }
+    model.NONE
+}
+
+/// `to[key] = v`. The composition itself cannot be changed.
+@inline(never) @overflow(wrap)
+priv fn assign(mut s: Script, comp: model.Comp, to: Value, key: Value, v: Value) {
+    let key = unboxed(mut s, comp, key)
+    if to.kind == .List {
+        let i = to_number(mut s, comp, key)
+        if i >= 0.0 && i < 4e9 && i == i.floor() { set_item(mut s, to, i.to_u32(), v) }
+        return
+    }
+    if to.kind != .Record {
+        if to.kind == .Undefined || to.kind == .Null { let _ = oops(mut s) }
+        return
+    }
+    spend(mut s, len_of(s, to).to_u64())
+    let key = to_text(mut s, comp, key)
+    let i = place_in(s, to, key)
+    if i != model.NONE { return set_item(mut s, to, i + 1, v) }
+    append(mut s, to, key)
+    append(mut s, to, v)
+}

@@ -122,6 +122,7 @@ priv fn layer(mut l: Loader, v: u32) {
         masks
         effects: list(mut l, get(l, v, K_EF), .Effect)
         styles: list(mut l, get(l, v, K_SY), .Style)
+        ind: n[10]
     }
     put(mut l.c.layers, layer)
 }
@@ -174,6 +175,6 @@ priv fn mask(mut l: Loader, v: u32) {
         mode: match word(l, get(l, v, K_MODE)) {
             'n' => .None, 's' => .Subtract, 'i' => .Intersect, 'l' => .Lighten, 'd' => .Darken, 'f' => .Difference, _ => .Add
         }
-        inverted: l.n[0] != 0.0, path, opacity: l.p[1], expand: l.p[2], feather: l.p[3]
+        inverted: l.n[0] != 0.0, path, opacity: l.p[1], expand: l.p[2], feather: l.p[3], name: name(mut l, v, K_NM)
     })
 }
