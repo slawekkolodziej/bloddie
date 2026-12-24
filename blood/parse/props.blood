@@ -45,7 +45,7 @@ priv fn field_or(mut l: Loader, o: Obj, k: u64, default: f32) -> model.Prop {
 
 @inline(never)
 priv fn fixed(mut l: Loader, x: f32) -> model.Prop {
-    l.c.nums.push(x)
+    push_num(mut l, x)
     model.Prop { at: l.c.nums.len().to_u32() - 1, ..constant(1) }
 }
 
@@ -61,13 +61,16 @@ priv fn prop(mut l: Loader, v: Val, spec: Spec) -> model.Prop {
     let sid = get(l, o, K_SID)
     let p = model.Prop.absent()
     if sid.exists() {
-        slot = id_name(mut l, sid)
-        let given = slot_value(mut l, slot)
-        if given.exists() {
-            let inner = l.j.open(given)
-            p = animatable(mut l, get(l, inner, 'k'), spec)
-            l.j.close(inner)
+        let given = l.j.open(slot_value(mut l, sid, mut slot))
+        let k = get(l, given, 'k')
+        if spec.kind == .Nums && l.j.is_object(k) {
+            // A whole gradient, `{"p": stops, "k": ramp}`.
+            let ramp = l.j.open(k)
+            k = get(l, ramp, 'k')
+            l.j.close(ramp)
         }
+        p = animatable(mut l, k, spec)
+        l.j.close(given)
     }
     if p.is_absent() {
         // A path or a text document can stand without the `k` wrapper.
@@ -80,22 +83,9 @@ priv fn prop(mut l: Loader, v: Val, spec: Spec) -> model.Prop {
         p.expr = l.c.exprs.len().to_u32()
         l.c.exprs.push(l.j.text(x))
     }
-    p.slot = if slot == 0 { model.NONE } else { slot }
+    p.slot = slot
     l.j.close(o)
     p
-}
-
-/// The property a slot holds, within the budget for expanding slots.
-@inline(never)
-priv fn slot_value(mut l: Loader, slot: u32) -> Val {
-    if slot.to_u64() >= l.slots.len() { return MISSING }
-    let v = l.slots[slot]
-    l.slot_bytes += l.j.weight(v)
-    if l.slot_bytes > MAX_SLOT_BYTES {
-        warn(mut l, "too many uses of large slots")
-        return MISSING
-    }
-    v
 }
 
 @inline(never)
@@ -136,14 +126,14 @@ priv fn value(mut l: Loader, v: Val, spec: Spec, mut dims: u32) -> u32 {
     let n: u32 = 0
     let max = if dims > 0 { dims } else { spec.max }
     while n < max && l.j.next_num(mut it, mut x) {
-        l.c.nums.push(x * spec.unit)
+        push_num(mut l, x * spec.unit)
         n += 1
     }
     if dims == 0 { dims = std.num.max<u32>(n, spec.min) }
     // One number stands for every dimension; a missing one of several is 0.
     let pad = if n == 1 { x * spec.unit } else { 0.0 }
     while n < dims {
-        l.c.nums.push(pad)
+        push_num(mut l, pad)
         n += 1
     }
     at
@@ -200,7 +190,7 @@ priv fn keyframes(mut l: Loader, k: Val, spec: Spec) -> model.Prop {
         l.c.keys.truncate(keys_at)
         return p
     }
-    p.keys = model.Span { at: keys_at.to_u32(), len: (l.c.keys.len() - keys_at).to_u32() }
+    p.keys = span(keys_at, l.c.keys.len())
     p
 }
 
@@ -225,34 +215,19 @@ priv fn read_keys(mut l: Loader, k: Val) {
     if !sorted { sort_keys(mut l.raw) }
 }
 
-/// Stable merge sort by time, bottom up. Files are almost always in order, so this is about not
-/// going quadratic on the ones that are not.
+/// Orders keys by time, and those at the same time as the file has them.
 @cold @overflow(wrap)
 priv fn sort_keys(mut keys: Vec<RawKey>) {
-    let n = keys.len()
-    let run: u64 = 1
-    while run < n {
-        let out: Vec<RawKey> = Vec.with_capacity(n)
-        let at: u64 = 0
-        while at < n {
-            let mid = std.num.min<u64>(at + run, n)
-            let end = std.num.min<u64>(mid + run, n)
-            let a = at
-            let b = mid
-            while a < mid || b < end {
-                if b == end || a < mid && keys[a].t <= keys[b].t {
-                    out.push(keys[a])
-                    a += 1
-                } else {
-                    out.push(keys[b])
-                    b += 1
-                }
-            }
-            at = end
-        }
-        keys = move out
-        run *= 2
+    let order: Vec<u64> = []
+    for i in 0..keys.len() {
+        // As an integer that sorts like the float: flip negative numbers, put positive ones above.
+        let b = keys[i].t.to_bits()
+        let rank = if b >> 31 == 1 { ~b } else { b | 0x8000_0000 }
+        order.push(rank.to_u64() << 32 | i)
     }
+    sort_u64(mut order)
+    let sorted: Vec<RawKey> = [keys[at & 0xFFFF_FFFF] for at in order]
+    keys = move sorted
 }
 
 /// Takes the newest value back out of its pool.
@@ -317,10 +292,10 @@ priv fn ease(mut l: Loader, r: RawKey, dims: u32, mut key: model.Key) {
         let c = lane(x2, d).max(0.0).min(1.0)
         let e = lane(y2, d)
         linear = linear && a == b && c == e
-        l.c.nums.push(a)
-        l.c.nums.push(b)
-        l.c.nums.push(c)
-        l.c.nums.push(e)
+        push_num(mut l, a)
+        push_num(mut l, b)
+        push_num(mut l, c)
+        push_num(mut l, e)
         shared = shared && same_nums(l.c.nums, at.to_u32(), at.to_u32() + d * 4, 4)
     }
     if linear {
@@ -350,11 +325,11 @@ priv fn motion_path(mut l: Loader, r: RawKey, from: u32, to: u32) -> u32 {
         return model.NONE
     }
     let at = l.c.nums.len()
-    l.c.nums.push(a.x[0])
-    l.c.nums.push(a.x[1])
-    l.c.nums.push(b.x[0])
-    l.c.nums.push(b.x[1])
-    l.c.nums.push(0.0)
+    push_num(mut l, a.x[0])
+    push_num(mut l, a.x[1])
+    push_num(mut l, b.x[0])
+    push_num(mut l, b.x[1])
+    push_num(mut l, 0.0)
     let total: f32 = 0.0
     let px: f32 = 0.0
     let py: f32 = 0.0
@@ -367,7 +342,7 @@ priv fn motion_path(mut l: Loader, r: RawKey, from: u32, to: u32) -> u32 {
         let x = k1 * a.x[0] + k2 * (dx + b.x[0]) + k3 * dx
         let y = k1 * a.x[1] + k2 * (dy + b.x[1]) + k3 * dy
         total += ((x - px) * (x - px) + (y - py) * (y - py)).sqrt()
-        l.c.nums.push(total)
+        push_num(mut l, total)
         px = x
         py = y
     }
@@ -396,12 +371,12 @@ priv fn bezier(mut l: Loader, v: Val) -> u32 {
         let (x, y) = pair(l.j, p)
         let (ix, iy) = pair(l.j, l.j.next(mut is))
         let (ox, oy) = pair(l.j, l.j.next(mut os))
-        l.c.nums.push(x)
-        l.c.nums.push(y)
-        l.c.nums.push(x + ix)
-        l.c.nums.push(y + iy)
-        l.c.nums.push(x + ox)
-        l.c.nums.push(y + oy)
+        push_num(mut l, x)
+        push_num(mut l, y)
+        push_num(mut l, x + ix)
+        push_num(mut l, y + iy)
+        push_num(mut l, x + ox)
+        push_num(mut l, y + oy)
     }
     let len = ((l.c.nums.len() - at) / 6).to_u32()
     l.c.beziers.push(model.Bezier { at: at.to_u32(), len, closed })

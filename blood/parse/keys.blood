@@ -2,6 +2,9 @@
 /// constant: a character literal is the packed key.
 namespace parse
 
+priv const K_ACTIVE: u64 = key("activeAnimationId")
+priv const K_ANIMATION: u64 = key("animation")
+priv const K_ANIMATIONS: u64 = key("animations")
 priv const K_AO: u64 = key("ao")
 priv const K_ASCENT: u64 = key("ascent")
 priv const K_ASSETS: u64 = key("assets")
@@ -35,6 +38,7 @@ priv const K_HAS_MASK: u64 = key("hasMask")
 priv const K_HD: u64 = key("hd")
 priv const K_ID: u64 = key("id")
 priv const K_IND: u64 = key("ind")
+priv const K_INITIAL: u64 = key("initial")
 priv const K_INV: u64 = key("inv")
 priv const K_IP: u64 = key("ip")
 priv const K_IR: u64 = key("ir")

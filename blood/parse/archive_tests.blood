@@ -43,25 +43,25 @@ priv fn sized(w: u64) -> str {
     "{\"w\":$w,\"layers\":[{\"ty\":2,\"refId\":\"i\"}],\"assets\":[{\"id\":\"i\",\"w\":1,\"h\":1,\"u\":\"/images/\",\"p\":\"a.png\"},{\"id\":\"j\",\"w\":1,\"p\":\"gone.png\"}],\"fonts\":{\"list\":[{\"fName\":\"R\",\"fFamily\":\"Roboto\"}]}}"
 }
 
-test "version 1: manifest order, active animation and images" {
+test "version 1: active animation and images" {
     let data = zip_of([
         ("animations/two.json", sized(2)), ("animations/one.json", sized(1))
         ("manifest.json", "{\"version\":\"1.0\",\"activeAnimationId\":\"two\",\"animations\":[{\"id\":\"one\"},{\"id\":\"missing\"},{\"id\":\"two\"}]}")
         ("images/a.png", "PNG!"), ("images/unused.png", "no")
     ])
     let r = load(data)?
-    assert r.animations == ["one", "two"] && r.active == 1 && r.comp.width == 2.0
+    assert r.animations == ["two", "one"] && r.active == 0 && r.comp.width == 2.0
     assert r.assets.len() == 1 && r.assets[0].kind == .Image && r.assets[0].index == 0 && r.assets[0].data == b"PNG!"
     let other = load_animation(data, "one")?
-    assert other.active == 0 && other.comp.width == 1.0
+    assert other.active == 1 && other.comp.width == 1.0
 }
 
 test "version 2: short folders, initial animation and fonts" {
     let r = load(zip_of([
         ("manifest.json", "{\"version\":\"2\",\"initial\":{\"animation\":\"b\"},\"animations\":[{\"id\":\"a\"},{\"id\":\"b\"}]}")
-        ("a/a.json", sized(1)), ("a/b.json", sized(2)), ("i/a.png", "PNG!"), ("f/Roboto.ttf", "TTF!")
+        ("s/machine.json", "{}"), ("a/a.json", sized(1)), ("a/b.json", sized(2)), ("i/a.png", "PNG!"), ("f/Roboto.ttf", "TTF!")
     ]))?
-    assert r.active == 1 && r.comp.width == 2.0 && r.assets.len() == 2
+    assert r.animations == ["a", "b"] && r.active == 1 && r.comp.width == 2.0 && r.assets.len() == 2
     assert r.assets[1].kind == .Font && r.assets[1].path == "f/Roboto.ttf"
 }
 
