@@ -14,3 +14,6 @@ export function ensureDir(dir: string): string {
   mkdirSync(dir, { recursive: true })
   return dir
 }
+
+/** `pnpm build:wasm` puts it there. */
+export const ENGINE_WASM = join(ROOT, "packages/player/dist/engine.wasm")

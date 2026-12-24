@@ -30,6 +30,8 @@ export interface CorpusFile {
   /** Covers the JSON and the image files it names. */
   hash: string
   inPoint: number
+  /** In frames. */
+  length: number
   features: string[]
   missingAssets: string[]
   shot: Shot
@@ -84,15 +86,16 @@ function describe(path: string): CorpusFile {
     folder: dirname(path),
     hash: hash.digest("hex").slice(0, 16),
     inPoint: lottie.ip,
+    length: lottie.op - lottie.ip,
     features: found,
     missingAssets,
-    shot: { size: fit(lottie), frames: spread(lottie, count) },
+    shot: { size: fit(lottie, LONGEST_SIDE), frames: spread(lottie, count) },
     ae: afterEffects(path, lottie),
   }
 }
 
-function fit({ w, h }: Size): Size {
-  const k = LONGEST_SIDE / Math.max(w, h)
+export function fit({ w, h }: Size, side: number): Size {
+  const k = side / Math.max(w, h)
   return { w: Math.max(1, Math.round(w * k)), h: Math.max(1, Math.round(h * k)) }
 }
 

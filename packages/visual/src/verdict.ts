@@ -137,6 +137,8 @@ function trusted(file: CorpusFile, ink: Record<string, number>, ae: Record<strin
     if (anyInk && !ink[o]) return false
     // Skottie reads the 0..255 colors of early exporters as 0..1 and draws everything white.
     if (o === "skottie" && file.features.includes(LEGACY_COLORS)) return false
+    // It draws the browser's broken-image icon for images the corpus lacks.
+    if (o === "lottie-svg" && file.missingAssets.length) return false
     return !file.ae || (ae[o] && isClose(ae[o]))
   })
 }

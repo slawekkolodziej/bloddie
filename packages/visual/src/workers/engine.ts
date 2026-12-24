@@ -2,11 +2,11 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { type Animation, Engine } from "../engine.ts"
 import type { RenderJob, RenderResult } from "../oracles.ts"
-import { CORPUS, ensureDir } from "../paths.ts"
+import { CORPUS, ENGINE_WASM, ensureDir } from "../paths.ts"
 import { Fatal, serveJobs } from "../pool.ts"
 import { decodeImage, encodePng } from "../skia.ts"
 
-const engine = new Engine()
+const engine = new Engine(new WebAssembly.Module(readFileSync(ENGINE_WASM)))
 
 serveJobs<RenderJob, RenderResult>(async ({ path, size, frames, outDir }) => {
   try {

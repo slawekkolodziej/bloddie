@@ -5,7 +5,7 @@
   "description": "Dev-only: compares the engine with lottie-web, Skottie and After Effects. Never shipped.",
   "scripts": {
     "visual": "node src/main.ts",
-    "bench": "node bench/main.ts",
+    "bench": "node --disable-warning=ExperimentalWarning bench/main.ts",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {

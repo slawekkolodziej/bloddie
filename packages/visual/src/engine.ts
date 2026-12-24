@@ -1,9 +1,5 @@
-import { existsSync, readFileSync } from "node:fs"
-import { join } from "node:path"
 import type { Size } from "./corpus.ts"
-import { ROOT } from "./paths.ts"
 
-export const ENGINE_WASM = join(ROOT, "packages/player/dist/engine.wasm")
 const SEEK = 3
 const ERRORS: Record<number, string> = {
   [-1]: "bad handle, or an earlier call trapped", [-2]: "not a Lottie file", [-3]: "unsupported",
@@ -22,16 +18,13 @@ export interface EngineImage {
   rgba: Uint8Array
 }
 
-/** Drives engine.wasm through docs/abi.md, as the player's worker does, but in Node and frame by frame. */
+/** Drives engine.wasm through docs/abi.md, as the player's worker does, but frame by frame. Runs in Node and in pages. */
 export class Engine {
   #x: Exports
   #handle: bigint
-  #module: WebAssembly.Module
 
-  constructor(wasm = ENGINE_WASM) {
-    if (!existsSync(wasm)) throw new Error("engine.wasm is missing; run pnpm build:wasm")
-    this.#module = new WebAssembly.Module(readFileSync(wasm))
-    this.#x = new WebAssembly.Instance(this.#module, {}).exports as unknown as Exports
+  constructor(module: WebAssembly.Module) {
+    this.#x = new WebAssembly.Instance(module, {}).exports as unknown as Exports
     this.#handle = this.#x.bl_engine_new()
   }
 
@@ -79,7 +72,7 @@ export class Animation {
   #id: number
   #pixels?: Buffer_
   #rect: Buffer_
-  #size: Size = { w: 0, h: 0 }
+  #changed = false
 
   constructor(engine: Engine, id: number) {
     this.#engine = engine
@@ -87,13 +80,19 @@ export class Animation {
     this.#rect = engine.alloc(16)
   }
 
+  /** `width, height, fps, in, out, images, markers, fonts, warnings` */
+  info(): number[] {
+    const out = this.#engine.alloc(9 * 4)
+    this.#engine.call("bl_info", this.#id, out.ptr, 9)
+    const info = [...this.#engine.floats(out)]
+    this.#engine.free(out)
+    return info
+  }
+
   /** Paths of the images the file wants, in the order `supply` numbers them. */
   imageSources(): string[] {
     const e = this.#engine
-    const info = e.alloc(9 * 4)
-    e.call("bl_info", this.#id, info.ptr, 9)
-    const count = e.floats(info)[5]
-    e.free(info)
+    const count = this.info()[5]
     if (!count || !e.has("bl_string")) return []
     const text = e.alloc(1 << 20)
     const nums = e.alloc(8)
@@ -115,9 +114,13 @@ export class Animation {
 
   resize(size: Size): void {
     if (this.#pixels) this.#engine.free(this.#pixels)
-    this.#size = size
     this.#pixels = this.#engine.alloc(size.w * size.h * 4)
     this.#engine.call("bl_view", this.#id, size.w, size.h, 0, 0.5, 0.5)
+  }
+
+  /** What the last `draw` changed: `x, y, w, h`. Empty if it changed nothing. */
+  damage(): number[] {
+    return this.#changed ? [...new Int32Array(this.#engine.bytes(this.#rect).slice().buffer)] : [0, 0, 0, 0]
   }
 
   /** Straight RGBA8, valid until the next call. `fresh` starts from an empty canvas. */
@@ -125,12 +128,8 @@ export class Animation {
     const e = this.#engine
     const px = this.#pixels!
     e.call("bl_command", this.#id, SEEK, frame, 0)
-    e.call("bl_render", this.#id, fresh ? 1 : 0, px.ptr, px.len, this.#rect.ptr, 4)
+    this.#changed = 1 === e.call("bl_render", this.#id, fresh ? 1 : 0, px.ptr, px.len, this.#rect.ptr, 4)
     return e.bytes(px)
-  }
-
-  get size(): Size {
-    return this.#size
   }
 
   unload(): void {
