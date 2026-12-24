@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process"
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { type Browser, chromium } from "playwright"
+import playwright, { type Browser } from "playwright"
 import type { RenderJob, RenderResult } from "../oracles.ts"
 import { CORPUS, ensureDir, ROOT } from "../paths.ts"
 import { Fatal, serveJobs } from "../pool.ts"
@@ -12,6 +12,8 @@ import { serveStatic } from "../server.ts"
 const dist = process.env.TINY_DIST ?? join(ROOT, "packages/tiny/dist")
 /** `draw` for a 2D canvas or `raster` for blood/tiny. */
 const backend = process.env.TINY_BACKEND ?? "draw"
+/** Which browser draws. */
+const kind = (process.env.TINY_BROWSER ?? "chromium") as "chromium" | "firefox" | "webkit"
 const tmp = mkdtempSync(join(tmpdir(), "bloddie-tiny."))
 const server = await serveStatic({ "/dist/": dist, "/file/": tmp }, { "/": "<!doctype html>" })
 let browser: Browser | undefined
@@ -20,7 +22,7 @@ serveJobs<RenderJob, RenderResult>(async ({ path, size, frames, outDir }) => {
   const out = join(tmp, "a.fl")
   const { stdout } = spawnSync(join(dist, "flatcli"), [out, join(CORPUS, path)], { encoding: "utf8" })
   if (!stdout.startsWith("OK")) throw new Error(`does not fit: ${stdout.trim().split("\t")[1]}`)
-  browser ??= await chromium.launch()
+  browser ??= await playwright[kind].launch()
   const page = await browser.newPage()
   try {
     await page.goto(server.origin)

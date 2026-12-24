@@ -27,6 +27,8 @@ export type Message = { id: number } & Partial<{
   gone: boolean
 }>
 
+/** WebKit on Linux crashes, or shows nothing, with a worker's canvas on the GPU. The engine's worker does the same. */
+const webkit = /AppleWebKit(?!.*Chrome)/.test(navigator.userAgent)
 const players = new Map<number, Player>()
 let before = 0
 let waiting = false
@@ -86,7 +88,7 @@ async function load(p: Player, src: string) {
 }
 
 onmessage = ({ data: { id, canvas, src, width, height, seek, gone, ...rest } }: MessageEvent<Message>) => {
-  if (canvas) players.set(id, { id, to: canvas.getContext('2d')!, time: 0, playing: true, visible: false, loop: true, calm: false, stale: true })
+  if (canvas) players.set(id, { id, to: canvas.getContext('2d', { willReadFrequently: webkit })!, time: 0, playing: true, visible: false, loop: true, calm: false, stale: true })
   const p = players.get(id)
   // What the observers had still to say about it.
   if (!p) return

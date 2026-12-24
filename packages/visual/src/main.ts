@@ -107,7 +107,7 @@ function prepareTiny(): Renderer {
   const hash = createHash("sha256")
   const backend = process.env.TINY_BACKEND ?? "draw"
   for (const name of ["flatcli", `${backend}.js`, ...(backend === "raster" ? ["tiny.fx.wasm"] : [])]) hash.update(readFileSync(join(dist, name)))
-  const dir = ensureDir(join(OUT, backend === "raster" ? "tiny-raster" : "tiny"))
+  const dir = ensureDir(join(OUT, ["tiny", ...(backend === "raster" ? ["raster"] : []), ...(process.env.TINY_BROWSER ? [process.env.TINY_BROWSER] : [])].join("-")))
   const key = hash.digest("hex").slice(0, 12)
   for (const old of readdirSync(dir)) if (old !== key) rmSync(join(dir, old), { recursive: true })
   return { name: "tiny", key, worker: "tiny.ts", dir }
