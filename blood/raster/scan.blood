@@ -21,6 +21,7 @@ priv struct Scanner {
     priv left: i32
     /// Output of `scan_row`: stretches of equal, non-zero coverage from left to right.
     priv spans: Vec<Span>
+    priv count: u64
 }
 
 /// Columns `[from, to)` of a row, relative to the scanned area, covered `cov / 255`.
@@ -28,7 +29,7 @@ priv struct Scanner {
 priv struct Span { priv from: u64, priv to: u64, priv cov: u32 }
 
 priv fn new_scanner() -> Scanner {
-    Scanner { work: 0, edges: new_edges(), active: [], delta: [], touched: [], left: 0, spans: [] }
+    Scanner { work: 0, edges: new_edges(), active: [], delta: [], touched: [], left: 0, spans: [], count: 0 }
 }
 
 /// Prepares to scan a path inside `area`, or nothing if that would take too long. Rows
@@ -38,6 +39,7 @@ priv fn start_scan(mut s: Scanner, path: geom.Path, at: dlist.PathRef, area: Are
     let words = (area_width(area) + 2) / 64 + 1
     grow(mut s.delta, words * 64, 0)
     grow(mut s.touched, words, 0)
+    grow(mut s.spans, words * 64, Span { from: 0, to: 0, cov: 0 })
     s.active.clear()
     s.left = 0
     load_path(mut s.edges, path, at, area)
@@ -162,10 +164,12 @@ priv fn coverage(acc: i32, even_odd: bool) -> u32 {
     (v * 255 + 32768) >> 16u32
 }
 
+/// The spans [[scan_row]] found.
+@inline priv fn found(s: Scanner) -> [Span] { s.spans.view_of()[0..s.count] }
+
 /// Finds the spans of row `y`.
 @overflow(wrap)
 priv fn scan_row(mut s: Scanner, y: u64, even_odd: bool) {
-    s.spans.clear()
     s.left += s.edges.left[y]
     let acc = s.left * 64
     acc += step_row(mut s, y)
@@ -175,6 +179,8 @@ priv fn scan_row(mut s: Scanner, y: u64, even_odd: bool) {
     let touched = s.touched.slice_mut(0, words)
     // The right border ends the last span.
     touched[w >> 6u32] |= 1u64 << (w & 63)
+    let spans = s.spans.slice_mut(0, w + 1)
+    let n: u64 = 0
     let x: u64 = 0
     for k in 0..words {
         let word = touched[k]
@@ -183,12 +189,16 @@ priv fn scan_row(mut s: Scanner, y: u64, even_odd: bool) {
             let to = k * 64 + word.trailing_zeros()
             word &= word - 1
             let cov = coverage(acc, even_odd)
-            if cov != 0 && x < std.num.min(to, w) { s.spans.push(Span { from: x, to: std.num.min(to, w), cov }) }
+            if cov != 0 && x < std.num.min(to, w) {
+                spans[n] = Span { from: x, to: std.num.min(to, w), cov }
+                n += 1
+            }
             acc += delta[to]
             delta[to] = 0
             x = to
         }
     }
+    s.count = n
 }
 
 @inline

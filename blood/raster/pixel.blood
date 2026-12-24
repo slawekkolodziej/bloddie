@@ -261,14 +261,17 @@ priv fn mask_row(mut px: [u8], cov: [u8]) {
 @overflow(wrap)
 priv fn unpremultiply_row(mut px: [u8]) {
     let zero = std.simd.u32x8.splat(0u32)
-    let full = std.simd.u32x8.splat(0xFFu32)
     // Flat translucent areas repeat, and the division costs more than the comparison.
     let last = zero
     let answer = zero
+    let opaque = std.simd.u32x8.splat(0xFF00_0000u32)
     let i: u64 = 0
     while i + 32 <= px.len {
         let v = std.simd.u32x8.load(px, i)
-        if !(((v >> 24u32) == full) | (v == zero)).all() {
+        if (v >= opaque).all() {
+            // Rarely alone, so the next ones are checked in pairs.
+            while i + 96 <= px.len && ((std.simd.u32x8.load(px, i + 32) & std.simd.u32x8.load(px, i + 64)) >= opaque).all() { i += 64 }
+        } else if !((v >= opaque) | (v == zero)).all() {
             if (v != last).any() {
                 last = v
                 answer = unpremultiply_8(v)

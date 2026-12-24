@@ -210,10 +210,10 @@ priv fn fill_rows(
         scan_row(mut s.scan, k, even_odd)
         let y = area.y0 + k.to_i32()
         let line = offset_in(view, area.x0, y)
-        let n = s.scan.spans.len()
+        let n = s.scan.count
         if shade is .Solid(color) && blend is .Normal && clip.mask == NO_MASK {
             // The hot path: straight from the spans.
-            for p in s.scan.spans { paint_span(mut dst[line + p.from * 4..line + p.to * 4], color, p.cov) }
+            for p in found(s.scan) { paint_span(mut dst[line + p.from * 4..line + p.to * 4], color, p.cov) }
             continue
         }
         let i: u64 = 0

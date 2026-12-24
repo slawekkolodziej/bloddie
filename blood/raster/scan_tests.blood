@@ -44,7 +44,7 @@ priv fn cover_with(mut s: Scanner, p: geom.Path, area: Area, even_odd: bool) -> 
     start_scan(mut s, p, whole(p), area)
     for y in s.edges.top..s.edges.bottom {
         scan_row(mut s, y, even_odd)
-        for p in s.spans { fill_cov(mut out[y * w + p.from..y * w + p.to], p.cov.to_u8()) }
+        for p in found(s) { fill_cov(mut out[y * w + p.from..y * w + p.to], p.cov.to_u8()) }
     }
     out
 }

@@ -36,16 +36,16 @@ priv fn narrow(mut s: Scratch, path: geom.Path, at: dlist.PathRef, rule: dlist.F
         if y >= s.scan.edges.top && y < s.scan.edges.bottom {
             scan_row(mut s.scan, y, rule is .EvenOdd)
         } else {
-            s.scan.spans.clear()
+            s.scan.count = 0
         }
         if inner.mask != start {
             // Nothing to store as long as every row is covered whole.
-            if s.scan.spans.len() == 1 && s.scan.spans[0] == whole { continue }
+            if s.scan.count == 1 && s.scan.spans[0] == whole { continue }
             s.masks.resize_u8(start + size, 0)
             inner = Clip { area, mask: start, home: area }
             for k in 0..y { add_cover(mut s.masks, clip, inner, k, whole) }
         }
-        for p in s.scan.spans { add_cover(mut s.masks, clip, inner, y, p) }
+        for p in found(s.scan) { add_cover(mut s.masks, clip, inner, y, p) }
     }
     inner
 }
