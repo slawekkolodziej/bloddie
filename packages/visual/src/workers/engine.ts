@@ -14,10 +14,10 @@ const engine = new Engine(new WebAssembly.Module(readFileSync(ENGINE_WASM)))
 serveJobs<RenderJob, RenderResult>(async ({ path, size, frames, outDir }) => {
   try {
     const animation = engine.load(readFileSync(join(CORPUS, path)))
-    const warnings = await supplyImages(animation, path)
     const lottie = readLottie(path)
     const painter = await glyphPainter(lottie, (lottie.fonts?.list ?? []).map((font) => font.fFamily))
     animation.resize(size)
+    const warnings = await supplyImages(animation, path, frames)
     ensureDir(outDir)
     for (const frame of frames) {
       const pixels = drawWithGlyphs(animation, frame, painter)

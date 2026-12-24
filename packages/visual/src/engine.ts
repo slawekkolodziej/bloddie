@@ -137,6 +137,23 @@ export class Animation {
     return sources
   }
 
+  /** The size of an image in the file, and the largest it is on the canvas in `frames`: 0 if it is not to be seen. */
+  imageSize(index: number, frames: number[]): { declared: Size; shown: Size } {
+    const e = this.#engine
+    const out = e.alloc(this.info()[5]! * 8)
+    const shown = { w: 0, h: 0 }
+    for (const frame of frames) {
+      e.call("bl_images", this.#id, frame, out.ptr, out.len / 4)
+      const [w, h] = e.floats(out).subarray(index * 2).map((size) => (size < 0 ? Infinity : Math.ceil(size - 0.01)))
+      shown.w = Math.max(shown.w, w!)
+      shown.h = Math.max(shown.h, h!)
+    }
+    e.call("bl_string", this.#id, 0, index, out.ptr, 0, out.ptr, 2)
+    const [w, h] = e.floats(out)
+    e.free(out)
+    return { declared: { w: w!, h: h! }, shown }
+  }
+
   supply(index: number, image: EngineImage): void {
     const data = this.#engine.alloc(image.rgba.length)
     this.#engine.bytes(data).set(image.rgba)
