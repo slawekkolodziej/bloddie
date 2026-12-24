@@ -46,12 +46,12 @@ test('files draw the same with only the modules they ask for as with everything'
   test.setTimeout(180_000)
   const files = corpusFiles()
   const core = compile('engine')
-  const parts = { shapes: compile('shapes'), fx: compile('fx'), text: compile('text'), zip: compile('zip') }
+  const parts = { shapes: compile('shapes'), fx: compile('fx'), text: compile('text'), zip: compile('zip'), warp: compile('warp') }
   const whole = new Engine({ exports: new WebAssembly.Instance(compile('engine.whole')).exports as unknown as Exports, extend: async () => {} })
-  await whole.extend(15)
+  await whole.extend(31)
 
   const different: string[] = []
-  const used: Record<string, number> = { shapes: 0, fx: 0, text: 0, zip: 0, none: 0 }
+  const used: Record<string, number> = { shapes: 0, fx: 0, text: 0, zip: 0, warp: 0, none: 0 }
   for (const name of files) {
     const data = readFileSync(new URL(name, corpus))
     const id = await whole.load(data).catch(() => -1)
@@ -82,6 +82,7 @@ test('without the modules every file still draws, only with less in it', async (
     throw new Error('offline')
   }
   const complaints: string[] = []
+  const { warn } = console
   console.warn = (text: string) => complaints.push(text)
   let lacking = 0
   for (const name of corpusFiles()) {
@@ -97,6 +98,7 @@ test('without the modules every file still draws, only with less in it', async (
     if ((await engine.extend(engine.needs(id))).length) lacking++
     expect(() => draw(engine, id), name).not.toThrow()
   }
+  console.warn = warn
   expect(lacking).toBeGreaterThan(100)
   expect(complaints.length).toBeGreaterThanOrEqual(lacking)
 })

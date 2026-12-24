@@ -9,10 +9,8 @@ priv struct Scratch {
     priv scan: Scanner
     priv clips: Clips
     priv fx: FxScratch
-    /// Without it effects are skipped and rare blend modes draw normally.
-    priv has_fx: bool
-    /// Without it nothing moves pixels.
-    priv has_warp: bool
+    /// Which parts of the engine are there; see `dlist.FX`.
+    priv modules: u32
     priv ramp: Ramp
     /// One row of paint on its way to the target, and mask coverage for a row.
     priv row: Vec<u8>
@@ -24,11 +22,11 @@ priv struct Scratch {
 priv struct Layers { priv list: Vec<Layer>, priv depth: u64 }
 
 @inline
-priv fn usable(s: Scratch, b: dlist.Blend) -> dlist.Blend { if s.has_fx || !b.is_rare() { b } else { .Normal } }
+priv fn usable(s: Scratch, b: dlist.Blend) -> dlist.Blend { if s.modules & dlist.FX != 0 || !b.is_rare() { b } else { .Normal } }
 
 priv fn new_scratch() -> Scratch {
     Scratch {
-        scan: new_scanner(), clips: new_clips(), fx: new_fx_scratch(), has_fx: true, has_warp: true, ramp: new_ramp(), row: [], cov: []
+        scan: new_scanner(), clips: new_clips(), fx: new_fx_scratch(), modules: dlist.ALL_MODULES, ramp: new_ramp(), row: [], cov: []
         quad: geom.Path.new()
     }
 }
@@ -110,12 +108,13 @@ priv fn replay(
                     let spread = NO_REACH
                     for f in fx_of(list, fx) {
                         s.scan.work += area_pixels(l.list[top].touched) * 4
-                        if s.scan.work < MAX_WORK {
-                            if f is .Warp { kind, m } {
-                                if s.has_warp { apply_warp(mut l.list[top], no_layer(), mut s.fx, kind, list.nums, m, area_spread(bounds, spread)) }
-                            } else if s.has_fx { apply_fx(mut l.list[top], mut s.fx, f, list.nums, bounds, spread) }
-                        }
-                        spread = add_reach(spread, fx_reach(f))
+                        if s.scan.work >= MAX_WORK { break }
+                        if f is .Warp { kind, m } {
+                            if s.modules & dlist.WARP != 0 {
+                                apply_warp(mut l.list[top], no_layer(), mut s.fx, kind, list.nums, m, area_spread(bounds, spread))
+                            }
+                        } else if s.modules & dlist.FX != 0 { apply_fx(mut l.list[top], mut s.fx, f, list.nums, bounds, spread) }
+                        spread = add_reach(spread, carried_by(f, s.modules))
                     }
                     s.clips.depth = l.list[top].clips
                     if blend is .DstIn {
@@ -136,13 +135,13 @@ priv fn replay(
             .PopMap(m) => {
                 if scopes.mate[i] != NO_OP {
                     s.clips.depth = l.list[l.depth - 1].clips
-                    if l.depth > 1 && s.has_warp {
+                    if l.depth > 1 && s.modules & dlist.WARP != 0 {
                         let top = l.depth - 1
                         s.scan.work += area_pixels(l.list[top - 1].area) * 8
                         let map = Layer { px: std.mem.take(mut l.list[top].px), ..l.list[top] }
                         apply_warp(mut l.list[top - 1], map, mut s.fx, .Map, list.nums, m, layer_area(list, scopes, scopes.parent[i], NO_AREA))
-                        let Layer { px, .. } = move map
-                        l.list[top].px = move px
+                        let Layer { px: buffer, .. } = move map
+                        l.list[top].px = move buffer
                     }
                     close_top(mut l)
                 }

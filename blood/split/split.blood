@@ -50,7 +50,7 @@ pub fn read_graph(wat: str) -> Graph {
 }
 
 priv fn name_in(code: str) -> str {
-    let from = (code.find("$") catch { _ => return "" }) + 1
+    let from = (code.find("$") catch { NotFound => return "" }) + 1
     let to = from
     let b: [u8] = code
     while to < b.len() && b[to] != ' ' && b[to] != ')' { to += 1 }
@@ -71,7 +71,7 @@ priv fn Graph.function(mut g: Graph, move name: str) -> u64 {
 priv fn source_name(name: str) -> str {
     let parts = std.text.split(name, "$")
     if parts.len() < 2 { return name.clone() }
-    let from = parts[1].find("_") catch { _ => return name.clone() }
+    let from = parts[1].find("_") catch { NotFound => return name.clone() }
     parts[1][from + 1..].clone()
 }
 

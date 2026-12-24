@@ -1,19 +1,19 @@
 namespace eval
 
 // What every layer with effects goes through, whatever they are. This part always loads, so it is
-// small: what the effects do is in `apply_effect` and `add_styles` (module FX), and in
-// `apply_mover` (module WARP). Neither of the two may call the other.
+// small. Module FX is behind `apply_effect`, `add_styles`, `reaching` and `after_effect`, module WARP
+// behind `apply_mover`. Neither may call the other: what both use ends up in the core.
 
 /// More effects than this on one layer are ignored.
 priv const MAX_EFFECTS: u32 = 64
 
 @derive(Copy)
 priv enum EffectKind {
-    Unknown, Transform
-    // From here to `Shift` in FX.
-    Fill, Tint, Tritone, Stroke, Levels, EasyLevels, Shadow, Blur, Matte, Brightness, Hue
+    Unknown
+    // In module FX.
+    Transform, Fill, Tint, Tritone, Stroke, Levels, EasyLevels, Shadow, Blur, Matte, Brightness, Hue
     Invert, Gray, Ramp, Threshold, Shift, Choke, MatteChoker
-    // The rest in WARP.
+    // In module WARP.
     RadialWipe, LinearWipe, Blinds, Pin, Tile, Bulge, Displace
 }
 
@@ -67,7 +67,7 @@ priv fn kind_of(comp: model.Comp, e: model.Effect) -> EffectKind {
 /// The module that has the effect, or 0 if it takes none.
 priv fn module_of(kind: EffectKind) -> u32 {
     match kind {
-        .Unknown | .Transform => 0
+        .Unknown => 0
         .RadialWipe | .LinearWipe | .Blinds | .Pin | .Tile | .Bulge | .Displace => dlist.WARP
         _ => dlist.FX
     }
@@ -82,38 +82,42 @@ priv fn effect_space(l: model.Layer, m: geom.Mat, scene: Scene) -> geom.Mat {
 /// Draws the layer's content through its effects and styles.
 priv fn affected(mut ev: Evaluator, mut c: Chain, comp: model.Comp, l: model.Layer, m: geom.Mat, scene: Scene, mut out: dlist.List) {
     let base = effect_space(l, m, scene)
+    let fx = has(ev, dlist.FX)
     // Blurs and shadows bring in what lies outside the clip.
-    c.clip = reaching(comp, l, 0, base, scene)
-    let place = carried(m, base, after_effect(comp, l, 0, base, scene.t))
+    c.clip = clip_before(fx, comp, l, 0, base, scene)
+    let place = if fx { carried(m, base, after_effect(comp, l, 0, base, scene.t)) } else { m }
     c.open = masked(mut ev, comp, l, place, Scene { clip: c.clip, ..scene }, mut out)
     c.fx = out.fx.len()
-    // Transform effects are already part of how the content was drawn.
     let at = l.effects.at.to_u64()
     for i in 0..effect_count(l) {
-        let kind = kind_of(comp, comp.effects[at + i])
-        let a = args_of(comp, comp.effects[at + i].params, scene.t, false, after_effect(comp, l, i + 1, base, scene.t))
+        let e = comp.effects[at + i]
+        let kind = kind_of(comp, e)
         let module = module_of(kind)
-        if kind is .Transform { c.alpha *= a.share(8, 100.0) }
         if module == 0 || !has(ev, module) { continue }
-        if module == dlist.WARP {
-            // Some bring the picture in from anywhere, but only what the rest can use matters now.
-            if kind is .Pin || kind is .Tile { c.clip_next(reaching(comp, l, i + 1, base, scene), mut out) }
-            apply_mover(mut ev, mut c, kind, a, comp, l, scene, mut out)
-        } else {
-            apply_effect(mut ev, mut c, kind, a, comp, l, carried(m, base, a.m), scene, mut out)
+        // Where the effect works: device space seen from the layer before the Transform effects that follow.
+        let own = if fx { after_effect(comp, l, i + 1, base, scene.t) } else { base }
+        let a = args_of(comp, e.params, scene.t, false, own)
+        if module == dlist.FX {
+            apply_effect(mut ev, mut c, kind, a, comp, l, m, base, scene, mut out)
+            continue
         }
+        // These bring the picture in from anywhere, but only what the rest can use matters now.
+        if kind is .Pin || kind is .Tile { c.clip_next(clip_before(fx, comp, l, i + 1, base, scene), mut out) }
+        apply_mover(mut ev, mut c, kind, a, comp, l, scene, mut out)
     }
-    if l.styles.len > 0 && has(ev, dlist.FX) { add_styles(mut ev, mut c, comp, l, m, scene, mut out) }
+    if fx && l.styles.len > 0 { add_styles(mut ev, mut c, comp, l, m, scene, mut out) }
     if !c.open && c.pending(out).len == 0 && out.ops.len() > c.start {
         let _ = clipped(mut ev, scene.clip, survey(out, c.start).bounds)
     }
 }
 
-/// The device pixels of a layer that has a size.
-priv fn frame_of(comp: model.Comp, l: model.Layer, m: geom.Mat) -> geom.Rect {
-    if l.kind is .Shape { .. } || l.kind is .Text { .. } { return geom.NOWHERE }
-    let size = size_of(comp, l)
-    if quad_bounds(corners(m, size.x, size.y)) is .Some(r) { pixels(r) } else { geom.NOWHERE }
+/// How much of a layer beyond the clip, in its units, effects that may bring any of it in can use.
+priv const ANYWHERE: f32 = 4096.0
+
+/// The part of the picture that effects from `first` on can use.
+priv fn clip_before(fx: bool, comp: model.Comp, l: model.Layer, first: u64, base: geom.Mat, scene: Scene) -> geom.Rect {
+    if fx { return reaching(comp, l, first, base, scene) }
+    if first == effect_count(l) { scene.clip } else { scene.clip.inflate(ANYWHERE * stretch_of(base)) }
 }
 
 /// The layer's own size, or the composition's for layers without one.
@@ -127,69 +131,6 @@ priv fn size_of(comp: model.Comp, l: model.Layer) -> geom.Vec2 {
 
 @inline
 priv fn effect_count(l: model.Layer) -> u64 { std.num.min(l.effects.len, MAX_EFFECTS).to_u64() }
-
-/// Device space seen from the layer before the Transform effects from `first` on. An effect works
-/// there: its lengths need no resampling this way, and neither does the picture.
-priv fn after_effect(comp: model.Comp, l: model.Layer, first: u64, m: geom.Mat, t: f32) -> geom.Mat {
-    let at = l.effects.at.to_u64()
-    let own = m
-    let k = effect_count(l)
-    while k > first {
-        k -= 1
-        let e = comp.effects[at + k]
-        if kind_of(comp, e) is .Transform { own = own.mul(moved(comp, e.params, t)) }
-    }
-    own
-}
-
-/// The layer's place `m` after Transform effects turned `base` into `own`.
-priv fn carried(m: geom.Mat, base: geom.Mat, own: geom.Mat) -> geom.Mat {
-    if own == base { return m }
-    let .Some(back) = base.invert() else { return m }
-    own.mul(back.mul(m))
-}
-
-/// The matrix of a Transform effect.
-priv fn moved(comp: model.Comp, params: model.Span, t: f32) -> geom.Mat {
-    let a = args_of(comp, params, t, false, geom.IDENTITY)
-    let high = a.or(3, 100.0) * 0.01
-    let wide = if a.on(2) { high } else { a.or(4, 100.0) * 0.01 }
-    let pos = a.point(1)
-    let anchor = a.point(0)
-    geom.Mat.translate(pos.x, pos.y).mul(geom.Mat.rotation(a.num(7))).mul(skew_by(a.num(5), a.num(6)))
-        .mul(geom.Mat.scaling(wide, high)).mul(geom.Mat.translate(-anchor.x, -anchor.y))
-}
-
-/// How much of a layer beyond the clip, in its units, effects that may bring any of it in can use.
-priv const ANYWHERE: f32 = 4096.0
-
-/// The clip and all around it that styles and effects from `first` on may take pixels from. Effects
-/// measure in layer units and styles in the composition's: this takes whichever is larger, with room
-/// for skew, which can stretch a diagonal by the square root of two.
-priv fn reaching(comp: model.Comp, l: model.Layer, first: u64, base: geom.Mat, scene: Scene) -> geom.Rect {
-    let far: f32 = 0.0
-    let at = l.effects.at.to_u64()
-    for i in first..effect_count(l) {
-        let e = comp.effects[at + i]
-        let a = args_of(comp, e.params, scene.t, false, base)
-        far += match kind_of(comp, e) {
-            .Blur => a.num(0).abs()
-            .Shadow => a.num(3).abs() + a.num(4).abs()
-            .Choke => 4.0 * a.num(1).abs()
-            .MatteChoker => a.num(0).abs() + a.num(3).abs()
-            .Bulge => 2.0 * (a.num(0).abs() + a.num(1).abs())
-            .Displace => if a.on(6) { ANYWHERE } else { a.num(2).abs() + a.num(4).abs() }
-            .Pin | .Tile => ANYWHERE
-            _ => 0.0
-        }
-    }
-    let styles = l.styles.at.to_u64()
-    for i in styles..styles + l.styles.len.to_u64() {
-        let a = args_of(comp, comp.styles[i].params, scene.t, true, base)
-        far += 2.0 * (a.num(DISTANCE).abs() + a.num(SIZE).abs())
-    }
-    scene.clip.inflate(geom.min(far, HUGE) * 1.415 * geom.max(stretch_of(base), stretch_of(scene.view)))
-}
 
 /// A direction and length through the matrix, without its translation.
 priv fn turned(m: geom.Mat, v: geom.Vec2) -> geom.Vec2 { geom.vec2(m.a * v.x + m.c * v.y, m.b * v.x + m.d * v.y) }

@@ -1,5 +1,5 @@
 /** A static host as plain as they come, plus a log of what was asked for. */
-import { createReadStream, existsSync, statSync } from 'node:fs'
+import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -18,7 +18,13 @@ const folders: Record<string, string> = {
   dist: join(root, 'dist'),
   fake: join(root, 'test/.build'),
   corpus: join(root, '../../corpus'),
+  // The engine with something wrong with its modules: see below.
+  slow: join(root, 'dist'),
+  broken: join(root, 'dist'),
+  mixed: join(root, 'dist'),
 }
+
+const SLOW_MS = 1500
 
 export function serve(port: number) {
   return createServer((request, response) => {
@@ -45,6 +51,18 @@ export function serve(port: number) {
     }
     const type = url.searchParams.get('type') ?? types[extname(file)] ?? 'application/octet-stream'
     response.setHeader('content-type', type)
+    const isModule = !file.endsWith('engine.wasm')
+    if (folder === 'broken' && isModule) {
+      response.statusCode = 503
+      return response.end()
+    }
+    if (folder === 'slow' && isModule) return void setTimeout(() => createReadStream(file).pipe(response), SLOW_MS)
+    if (folder === 'mixed' && !isModule) {
+      // The last byte belongs to the name of the build: a core that some cache kept from another one.
+      const data = readFileSync(file)
+      data[data.length - 1]! ^= 1
+      return response.end(data)
+    }
     createReadStream(file).pipe(response)
   }).listen(port)
 }

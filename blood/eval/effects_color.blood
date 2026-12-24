@@ -31,7 +31,6 @@ priv fn even_matrix(by: f32, more: f32) -> [f32; 20] {
     m
 }
 
-@overflow(wrap)
 priv fn tritone(mut c: Chain, a: Args, mut out: dlist.List) {
     let amount = 1.0 - a.share(3, 0.0)
     if amount <= 0.0 { return }
@@ -54,9 +53,9 @@ priv fn bend(mut c: Chain, a: Args, i: u64, clips: u64, from: u64, to: u64, mut 
     let first = if a.num(clips) != 2.0 { unit(low) } else if down { 1.0 } else { 0.0 }
     let last = if a.num(clips + 1) != 2.0 { unit(high) } else if down { 0.0 } else { 1.0 }
     let at = c.tables(mut out)
-    for i in at + from * 256..at + to * 256 {
-        let x = geom.max((out.nums[i] - black) / span, 0.0)
-        out.nums[i] = geom.clamp(low + (high - low) * power_of(x, power), geom.min(first, last), geom.max(first, last))
+    for k in at + from * 256..at + to * 256 {
+        let x = geom.max((out.nums[k] - black) / span, 0.0)
+        out.nums[k] = geom.clamp(low + (high - low) * power_of(x, power), geom.min(first, last), geom.max(first, last))
     }
 }
 

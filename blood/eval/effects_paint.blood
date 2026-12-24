@@ -2,10 +2,13 @@ namespace eval
 
 // The entry of the FX module, and effects that draw: beneath the picture, over it, or to keep a part.
 
-/// Applies one effect of that module. `place` is the layer's own space, `a.m` the one effects measure in.
+/// Applies one effect of the layer, which `m` places. Effects measure in `base`, or after the Transform
+/// effects that follow in `a.m`.
 @inline(never)
-priv fn apply_effect(mut ev: Evaluator, mut c: Chain, kind: EffectKind, a: Args, comp: model.Comp, l: model.Layer, place: geom.Mat, scene: Scene, mut out: dlist.List) {
+priv fn apply_effect(mut ev: Evaluator, mut c: Chain, kind: EffectKind, a: Args, comp: model.Comp, l: model.Layer, m: geom.Mat, base: geom.Mat, scene: Scene, mut out: dlist.List) {
     match kind {
+        // How the content was drawn has the rest of it.
+        .Transform => c.alpha *= a.share(8, 100.0)
         .Fill => {
             c.recolor(two_tone(a.color(2), a.color(2)), 1.0, mut out)
             c.alpha *= unit(a.or(6, 1.0))
@@ -30,7 +33,7 @@ priv fn apply_effect(mut ev: Evaluator, mut c: Chain, kind: EffectKind, a: Args,
         // Softens over a distance, then cuts into that by a share, twice. The edge ends up as far off.
         .MatteChoker => choke(mut c, (a.num(0) * a.num(1) + a.num(3) * a.num(4)) / 127.0 * geom.clamp(a.or(6, 1.0), 0.0, 100.0), a.m, mut out)
         .Ramp => ramp(mut c, a, mut out)
-        .Stroke => stroke_masks(mut ev, mut c, comp, l, a, place, scene.t, mut out)
+        .Stroke => stroke_masks(mut ev, mut c, comp, l, a, carried(m, base, a.m), scene.t, mut out)
         .Matte => set_matte(mut ev, mut c, comp, a, scene, mut out)
         _ => {}
     }

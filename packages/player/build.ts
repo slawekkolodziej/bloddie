@@ -46,10 +46,11 @@ for (const name of readdirSync(dist).filter((name) => name.endsWith('.d.ts'))) {
 }
 
 const budgets: Record<string, number> = { 'index.js': 3, 'element.js': 1.5, 'worker.js': 6, 'fonts.js': 2.25, 'images.js': 1, 'engine.wasm': 110 }
-/** Only some files need these. A new one belongs here too, so that it is noticed when it grows. */
-const modules: Record<string, number> = { 'shapes.wasm': 16, 'fx.wasm': 26, 'text.wasm': 20, 'zip.wasm': 6 }
+/** Each of the engine's modules, which only some files need. One that outgrows this should be two. */
+const MODULE_BUDGET = 30
+for (const name of readdirSync(dist)) if (/^(?!engine\.).*\.wasm$/.test(name)) budgets[name] = MODULE_BUDGET
 let over = false
-for (const [name, limit] of Object.entries({ ...budgets, ...modules })) {
+for (const [name, limit] of Object.entries(budgets)) {
   const file = new URL(name, dist)
   if (!existsSync(file)) {
     console.log(`${name.padEnd(12)} missing; run pnpm build:wasm`)

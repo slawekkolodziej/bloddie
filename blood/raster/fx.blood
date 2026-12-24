@@ -27,7 +27,12 @@ priv struct FxScratch {
 
 priv fn new_fx_scratch() -> FxScratch { FxScratch { lines: new_lines(), turned: [], plane: [], row: [], base: [], cov: [], far: new_distances(), copy: Bitmap { id: 0, px: [], levels: [] } } }
 
-/// How far one effect moves or spreads pixels.
+/// How far one effect moves or spreads pixels, if its module is there.
+priv fn carried_by(f: dlist.Fx, modules: u32) -> Reach {
+    if f is .Warp { .. } { return WHOLE_LAYER }
+    if modules & dlist.FX != 0 { fx_reach(f) } else { NO_REACH }
+}
+
 @inline(never)
 @overflow(wrap)
 priv fn fx_reach(f: dlist.Fx) -> Reach {
@@ -46,7 +51,6 @@ priv fn fx_reach(f: dlist.Fx) -> Reach {
             .Satin | .SatinInverted => mirrored(shadow_reach(satin_shift(dx).abs().to_f32(), satin_shift(dy).abs().to_f32(), size))
             _ => shadow_reach(dx, dy, size)
         }
-        .Warp { .. } => WHOLE_LAYER
         _ => NO_REACH
     }
 }

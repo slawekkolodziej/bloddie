@@ -78,6 +78,7 @@ priv fn grow_alpha(l: Layer, mut s: FxScratch, by: f32, inverse: bool) -> Area {
 }
 
 @inline(always)
+@overflow(wrap)
 priv fn least(a: simd<u16, 16>, b: simd<u16, 16>) -> simd<u16, 16> { a - std.simd.u16x16.sat_sub(a, b) }
 
 /// Stores the least `from` within `costs.len` samples of each of `n` places from `at` on, plus what the

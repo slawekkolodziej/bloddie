@@ -9,6 +9,7 @@ const moduleUrls = {
   fx: new URL('./fx.wasm', import.meta.url),
   text: new URL('./text.wasm', import.meta.url),
   zip: new URL('./zip.wasm', import.meta.url),
+  warp: new URL('./warp.wasm', import.meta.url),
 }
 
 /**
