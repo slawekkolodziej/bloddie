@@ -99,26 +99,27 @@ export class Animation implements Paced {
   async open(engine: Engine, bytes: Promise<Uint8Array>, alive: () => boolean): Promise<boolean> {
     const data = await bytes
     if (!alive()) return false
-    const handle = await engine.load(data)
+    const handle = (this.#handle = await engine.load(data))
     const { images, ...info } = engine.info(handle)
     this.#asked = engine.needs(handle)
-    const [skipped, missing] = await Promise.all([
-      images
-        ? loadImages().then(
-            (it) => it.supplyImages(engine, handle, images, data, this.url, alive),
-            (error) => [`Images were left out: ${error.message}`],
-          )
-        : [],
-      engine.extend(this.#asked),
-    ])
-    info.warnings.push(...skipped, ...missing)
+    const loading = images && loadImages()
+    info.warnings.push(...(await engine.extend(this.#asked)))
+    if (loading) {
+      const show = (it: Awaited<typeof loading>) => it.show(this, engine, handle, images, data, alive)
+      info.warnings.push(...(await loading.then(show, (error) => [`images.js could not be loaded: ${error.message}`])))
+    }
     if (!alive()) return engine.unload(handle), false
     this.engine = engine
     this.info = info
     this.options = { ...info.settings, ...this.options }
-    this.#handle = handle
     this.#resized = true
     return true
+  }
+
+  /** Something arrived, so the frame may look different. */
+  refresh() {
+    this.dirty = true
+    this.wake()
   }
 
   /** What makes a freshly opened file this animation. Separate steps, since one failing should not stop the rest. */
@@ -186,10 +187,7 @@ export class Animation implements Paced {
     const needs = engine.needs(this.#handle)
     if (!(needs & ~this.#asked)) return
     this.#asked |= needs
-    engine.extend(needs).then(() => {
-      this.dirty = true
-      this.wake()
-    })
+    engine.extend(needs).then(() => this.refresh())
   }
 
   resize(width: number, height: number, ratio: number) {
@@ -227,35 +225,36 @@ export class Animation implements Paced {
   draw(): boolean {
     this.dirty = false
     const engine = this.engine!
-    if (this.#resized) this.#fit(engine)
+    if (this.#resized) this.fit(engine)
     // What is drawn already may lack something that came with a new module.
     if (this.#modules !== engine.modules) this.evict()
     this.#modules = engine.modules
-    if (!this.width || !this.height) return false
+    if (!this.width) return false
     const fresh = !this.#px
     if (fresh) {
       this.#pxSize = this.width * this.height * 4
       this.#px = engine.alloc(this.#pxSize)
     }
-    let changed: boolean
     const posed = this.stills.length > 0
+    let changed = posed
+    let blank = true
     if (posed) {
-      let blank = true
       for (const still of [...this.stills, this.stills[0]!]) {
         engine.command(this.#handle, ...still)
         this.#render(engine, true)
-        const pixels = new Uint32Array(engine.bytes.buffer, this.#px, this.#pxSize >> 2)
-        blank = !pixels.some(Boolean)
-        if (!blank) break
+        blank = !new Uint32Array(engine.bytes.buffer, this.#px, this.#pxSize >> 2).some(Boolean)
+        if (engine.waits || !blank) break
       }
-      // Text may be all there is to see, so with fonts on their way the search is repeated.
-      if (!blank || !this.#lettering) this.stills = []
-      // It stands still, so this only asks for the frame.
-      this.tick(0)
-      changed = true
-    } else {
-      changed = this.#render(engine, fresh)
+    } else changed = this.#render(engine, fresh)
+    if (engine.waits) {
+      // The canvas shows what it did until then. A new framebuffer has nothing to go on from.
+      if (fresh) this.evict()
+      return false
     }
+    // Text may be all there is to see, so with fonts on their way the search is repeated.
+    if (!blank || !this.#lettering) this.stills = []
+    // It stands still, so this only asks for the frame.
+    if (posed) this.tick(0)
     // The canvas may still show an older frame outside of what a fresh one covers.
     if (fresh || posed) engine.rect.set([0, 0, this.width, this.height])
     if (changed || fresh) this.#present(engine)
@@ -281,8 +280,7 @@ export class Animation implements Paced {
       () => {
         if (this.engine !== engine) return
         this.#lettering = false
-        this.dirty = true
-        this.wake()
+        this.refresh()
       },
       // Without the code for it, text stays out and nothing is asked again.
       (error) => console.warn(`bloddie: text was left out: ${error.message}`),
@@ -341,17 +339,18 @@ export class Animation implements Paced {
     return segment ? [segment[0], segment[1]] : [0, 0]
   }
 
-  #fit(engine: Engine) {
+  /** Takes the size of its canvas. */
+  fit(engine: Engine) {
     const { fit = 'contain', align = [0.5, 0.5], maxPixelRatio = 2, maxPixels = 2_073_600 } = this.options
     const [w, h, ratio] = this.#target as [number, number, number]
     const scale = Math.min(1, maxPixelRatio / ratio, Math.sqrt(maxPixels / (w * h || 1)))
-    const width = w && Math.max(1, Math.round(w * scale))
-    const height = h && Math.max(1, Math.round(h * scale))
+    const width = w && h && Math.max(1, Math.round(w * scale))
+    const height = w && h && Math.max(1, Math.round(h * scale))
     this.#resized = false
-    if (!width || !height) return void (this.width = this.height = 0)
-    this.evict()
     this.width = width
     this.height = height
+    if (!width) return
+    this.evict()
     engine.view(this.#handle, width, height, Math.max(0, fits.indexOf(fit)), align[0], align[1])
   }
 

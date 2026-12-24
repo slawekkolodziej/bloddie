@@ -50,3 +50,7 @@ expr   35   expr.settle
 ? "x":\s*"[^"]
 > 'var let const' 'position2 object number string boolean'
 > '0125634....O' 'WWXXYZTO378;<='
+
+# Decoded images: which are needed, how large, and what they are drawn with.
+images 7.0  engine.look_ahead engine.hang engine.take_down engine.choose engine.supply engine.clear_album
+? "p":\s*"[^"]

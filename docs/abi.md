@@ -17,11 +17,12 @@ Every function answers a negative `i32` on failure: `-1` bad handle or id, `-2` 
 | `bl_unload(h, id) -> i32` | Frees it. Ids are reused. |
 | `bl_info(h, id, mut out: [f32]) -> i32` | `width, height, fps, in, out, images, markers, fonts, warnings, themes`, then how a `.lottie` archive wants to be played, for the host to follow or not: `autoplay, loops, speed, bounce, background`. The last is a `u32`, `0xRRGGBBAA`; anything else answers `0, 1, 1, 0, 0`. |
 | `bl_string(h, id, kind, index, mut out: [u8], mut nums: [f32]) -> i32` | Byte length of a string, copied if it fits. Kinds: 0 image source (`nums` = width, height, and two `u32`: see below), 1 marker name (`start, duration`), 2 font family (`weight, ascent`), 3 warning, 4 font style, 5 font source, 6 theme |
-| `bl_image(h, id, index, w: u32, height: u32, rgba: [u8]) -> i32` | Supplies a decoded image, straight alpha. |
+| `bl_image_want(h, now_ms: f64, mut out: [f32]) -> i32` | What to decode next, over all animations: 1 with `out = id, index, w, height`, then the size in the file; 2 to ask again in `out[0]` milliseconds; 0 nothing. See below. |
+| `bl_image(h, id, index, w: u32, height: u32, rgba: [u8]) -> i32` | Supplies a decoded image, straight alpha, or a better version of it. Without pixels it is left out until it is supplied after all. |
 | `bl_view(h, id, w: u32, height: u32, fit: u32, ax: f32, ay: f32) -> i32` | Output size in device pixels. Fit: 0 contain, 1 cover, 2 fill, 3 none, 4 scale-down. Alignment 0..1. |
 | `bl_command(h, id, cmd: u32, a: f32, b: f32) -> i32` | See below. |
-| `bl_tick(h, id, now_ms: f64, mut out: [f32]) -> i32` | Advances the clock. Answers event bits: 1 needs a render, 2 looped, 4 completed, 8 still playing. `out` = `frame, loops done`. |
-| `bl_render(h, id, fresh: u32, mut px: [u8], mut rect: [i32]) -> i32` | Draws the current frame as straight RGBA8 into `px` (`w * h * 4`), which must hold the previous frame unless `fresh`. Answers 1 if anything changed, with `rect = x, y, w, h`; else 0. |
+| `bl_tick(h, id, now_ms: f64, mut out: [f32]) -> i32` | Advances the clock. Answers event bits: 1 needs a render, 2 looped, 4 completed, 8 still playing, 16 waits for an image. `out` = `frame, loops done`. |
+| `bl_render(h, id, fresh: u32, mut px: [u8], mut rect: [i32]) -> i32` | Draws the current frame as straight RGBA8 into `px` (`w * h * 4`), which must hold the previous frame unless `fresh`. Answers bits: 1 anything changed, with `rect = x, y, w, h`; 2 nothing was drawn, because an image is missing; 4 `bl_image_want` has something. |
 | `bl_glyph_want(h, id, index: u32, mut out: [u8], mut nums: [f32]) -> i32` | Request `index` for text the last render lacked: byte length of its UTF-8, copied if it fits, with `nums = slot, font, font size, line width` in pixels of the picture. `-5` past the last one. |
 | `bl_glyph(h, id, slot: u32, w: u32, height: u32, pixels: [u8], nums: [f32]) -> i32` | Answers a request; `nums = advance, left, top`. Answers 1, or 0 if nobody waits for it any more. See below. |
 | `bl_slot(h, id, name: [u8], json: [u8]) -> i32` | Overrides a slot with a Lottie property value (`{"k": ...}`). Empty `json` resets it. |
@@ -73,6 +74,26 @@ coreInstance.exports.bl_have(h, bit)
 The clock belongs to the caller: a paused or off-screen animation is simply not ticked. The gap is not
 counted when ticking resumes after `play`, or when it is longer than 250 ms: then the page was asleep.
 Command 9 decides about the next gap: with `a != 0` it counts in full, loops and all, else not at all.
+
+## Images
+
+The host decodes images, and the engine says which, when and how large. This takes the module `images`;
+without it they are left out. Ask `bl_image_want` until it answers 0 or 2: after `bl_view` on a new
+animation, when `bl_render` answers bit 4, and after each `bl_image`. Every 1 is a request, which has to be
+answered with `bl_image`, now or later, and is not repeated. A host that never asks gets everything drawn
+without images, at once.
+
+- Each image is asked for at its size in the file, halved until it is just enough for the canvas, shortly
+  before it is seen, and again when that size has changed for good. The old version is drawn until the new
+  one is there. A width of 0 is an image without a size in the file: decode what there is.
+- Never supply more pixels than the file of the image has. Fewer than asked for means that there are no more.
+- The picture is stretched to the size in the file, so crop what has another shape.
+- `bl_render` does not draw a frame while one of its images is missing, and the clock stands still. If it
+  takes long, `bl_image` without pixels has it drawn without that image, and it can still be supplied then.
+- Decoded pixels are limited to 12 million for all animations together. To stay within that, `bl_image_want`
+  asks for less at a time, takes back what is needed last, and in the end asks for smaller versions.
+- Equal pixels are kept once, whichever animations they are for.
+- What `bl_string` tells about an image from an archive is gone once it was supplied.
 
 ## Text without embedded glyphs
 

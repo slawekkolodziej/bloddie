@@ -472,3 +472,20 @@ test "a part of the segment is a frame in it" {
     assert p.seek_part(7.0) && p.frame() == 29.0
     assert !p.seek_part(std.f32.NAN)
 }
+
+test "looking ahead goes around as playing would" {
+    let p = Player.new(10.0, 20.0, 60.0)
+    assert p.later(3) == 13.0 && p.later(12) == 12.0
+    assert (p.until(15.0, 16.0) * 0.06 - 5.0).abs() < 0.0001
+    assert p.seek(18.0)
+    assert p.until(18.0, 19.0) == 0.0
+    assert (p.until(11.0, 12.0) * 0.06 - 3.0).abs() < 0.0001
+    assert p.set_speed(-2.0)
+    assert p.later(3) == 15.0
+    assert (p.until(11.0, 12.0) * 0.06 - 3.0).abs() < 0.0001
+    p.set_bounce(true)
+    assert (p.until(11.0, 12.0) * 0.06 - 3.0).abs() < 0.0001
+    assert p.set_segment(10.0, 15.0)
+    assert p.until(15.0, 19.0) == NEVER
+    assert p.frames_in(1000.0) == 120
+}

@@ -393,7 +393,7 @@ test "an expression that fails, or leaves the value as it is, looks like the key
 }
 
 /// A layer that shows composition `id`, whose first frame is `start`.
-priv fn shown(id: str, start: str) -> str {
+priv fn placed(id: str, start: str) -> str {
     "{\"ty\":0,\"refId\":\"$id\",\"ip\":0,\"op\":20,\"st\":$start,\"w\":100,\"h\":100,\"ks\":{}}"
 }
 
@@ -401,7 +401,7 @@ test "a composition shown twice has the expressions of either time" {
     let layers = moving(",\"x\":\"var $$bm_rt = valueAtTime(time * 2);\"")
     let one = "{\"id\":\"a\",\"layers\":[$layers]}"
     let two = "{\"id\":\"b\",\"layers\":[$layers]}"
-    assert look_alike(film(one, "${shown("a", "0")},${shown("a", "-4")}"), film("$one,$two", "${shown("a", "0")},${shown("b", "-4")}"))
+    assert look_alike(film(one, "${placed("a", "0")},${placed("a", "-4")}"), film("$one,$two", "${placed("a", "0")},${placed("b", "-4")}"))
 }
 
 test "styles nobody touched never show, even if their module comes after a frame or a slot changes" {

@@ -62,9 +62,9 @@ for (let i = 0; i < ticks; i++) {
   const events = e.bl_tick(h, id, (i * 1000) / 60, out.ptr, out.n)
   assert.ok(events >= 0, `tick answered ${events}`)
   if (!(events & 1)) continue
-  const changed = e.bl_render(h, id, i === 0 ? 1 : 0, px.ptr, px.n, rect.ptr, rect.n)
-  assert.ok(changed >= 0, `render answered ${changed}`)
-  if (changed) {
+  const answer = e.bl_render(h, id, i === 0 ? 1 : 0, px.ptr, px.n, rect.ptr, rect.n)
+  assert.ok(answer >= 0, `render answered ${answer}`)
+  if (answer & 1) {
     renders++
     const [x, y, rw, rh] = rect.view()
     assert.ok(x >= 0 && y >= 0 && rw > 0 && rh > 0 && x + rw <= w && y + rh <= hpx, 'rect outside the canvas')
