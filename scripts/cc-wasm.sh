@@ -15,8 +15,8 @@
 set -eu
 
 hot='raster\.(scan_row|step_row|start_scan|load_path|walk|snap|near|add_[a-z_]*|coverage|run_of_[0-9a-f]*'
-hot="$hot"'|(mask|over|keep|fill|scale|shade|gradient|bitmap|unpremultiply)_rows?|pack|put_8|sample_8'
-hot="$hot"'|mix|mix_f|mix_path|unit_byte|clear_area|pack_color|finite_unit|paint_span|over_solid|[a-z]*_px'
+hot="$hot"'|(mask|over|keep|fill|scale|shade|gradient|bitmap|unpremultiply)_rows?|pack|put_8|put_last|last_8|sample_8'
+hot="$hot"'|mix|mix_f|mix_path|build_ramp|premultiply|unit_byte|clear_area|pack_color|finite_unit|paint_span|over_solid|[a-z]*_px'
 hot="$hot"'|fill_cov|blur_[a-z]*|box_pass|load_[a-z]*|store_turned)\$'
 hot="$hot"'|eval\.(measure|append_run|contour)\$|std\.f32\.(min|max)\$'
 

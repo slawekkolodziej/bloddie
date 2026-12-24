@@ -10,8 +10,9 @@ priv const MAX_DEPTH: u32 = 200
 /// Buffers every animation shares while it draws. Nothing in here outlives a call except capacity.
 priv struct Scratch {
     priv scan: Scanner
-    /// Coverage of the open clips.
+    /// Coverage of the open clips, in use up to `masked`.
     priv masks: Vec<u8>
+    priv masked: u64
     /// Buffers of closed layers, all clear.
     priv spare: Vec<Vec<u8>>
     priv fx: FxScratch
@@ -28,7 +29,7 @@ priv struct Scratch {
 
 priv fn new_scratch() -> Scratch {
     Scratch {
-        scan: new_scanner(), masks: [], spare: [], fx: new_fx_scratch(), has_fx: true, ramp: [0u32; 1024], row: []
+        scan: new_scanner(), masks: [], masked: 0, spare: [], fx: new_fx_scratch(), has_fx: true, ramp: [0u32; 1024], row: []
         quad: geom.Path.new(), held: 0, depth: 0
     }
 }
@@ -84,13 +85,13 @@ priv fn replay(
                 if s.depth >= MAX_DEPTH {
                     i = scope_of(list, i, s.has_fx).end
                 } else {
-                    let masks = s.masks.len()
+                    let masked = s.masked
                     let held = s.held
                     let inner = narrow(mut s, list.path, path, rule, clip, area_around(bounds))
                     s.depth += 1
                     i = replay(mut s, list, images, i + 1, inner, mut dst, home, mut touched)
                     s.depth -= 1
-                    s.masks.truncate(masks)
+                    s.masked = masked
                     s.held = held
                 }
             }

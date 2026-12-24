@@ -31,7 +31,7 @@ priv fn narrow(mut s: Scratch, path: geom.Path, at: dlist.PathRef, rule: dlist.F
     let size = area_pixels(area)
     // Out of room, the bounds have to do.
     if size == 0 || !reserve_work(mut s, size, size) { return inner }
-    let start = s.masks.len()
+    let start = s.masked
     let whole = Span { from: 0, to: w, cov: 255 }
     start_scan(mut s.scan, path, at, area)
     for y in 0..area_height(area) {
@@ -43,11 +43,18 @@ priv fn narrow(mut s: Scratch, path: geom.Path, at: dlist.PathRef, rule: dlist.F
         if inner.mask != start {
             // Nothing to store as long as every row is covered whole.
             if s.scan.count == 1 && s.scan.spans[0] == whole { continue }
-            s.masks.resize_u8(start + size, 0)
+            s.masked = start + size
+            grow_bytes(mut s.masks, s.masked)
             inner = Clip { area, mask: start, home: area, ..clip }
             for k in 0..y { add_cover(mut s.masks, clip, inner, k, whole) }
         }
-        for p in found(s.scan) { add_cover(mut s.masks, clip, inner, y, p) }
+        let x: u64 = 0
+        for p in found(s.scan) {
+            if x < p.from { add_cover(mut s.masks, clip, inner, y, Span { from: x, to: p.from, cov: 0 }) }
+            add_cover(mut s.masks, clip, inner, y, p)
+            x = p.to
+        }
+        if x < w { add_cover(mut s.masks, clip, inner, y, Span { from: x, to: w, cov: 0 }) }
     }
     inner
 }
@@ -57,7 +64,7 @@ priv fn narrow(mut s: Scratch, path: geom.Path, at: dlist.PathRef, rule: dlist.F
 priv fn add_cover(mut masks: Vec<u8>, outer: Clip, inner: Clip, y: u64, p: Span) {
     let to = inner.mask + y * area_width(inner.area) + p.from
     let n = p.to - p.from
-    if outer.mask == NO_MASK {
+    if outer.mask == NO_MASK || p.cov == 0 {
         fill_cov(mut masks.slice_mut(to, to + n), p.cov.to_u8())
         return
     }
