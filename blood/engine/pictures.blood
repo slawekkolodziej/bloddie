@@ -82,6 +82,27 @@ priv fn lend(mut a: Anim, mut p: Pool, out: bool) {
     }
 }
 
+@inline(never)
+priv fn take_image(h: u64, id: u32, index: u32, w: u32, height: u32, rgba: [u8]) -> i32 {
+    let .Some(held) = check_out_anim(h, id) else { return BAD_ID }
+    defer put_back_anim(move held)
+    let a = held.anim.view_of_mut()
+    let .Some(shared) = check_out_shared(h) else { return BAD_ID }
+    let s = shared.buffers.view_of_mut()
+    let answer = supply(mut a[0], mut s[0], index, w, height, rgba)
+    put_back_shared(move shared)
+    answer
+}
+
+@inline(never)
+priv fn read_image_want(h: u64, now_ms: f64, mut out: [f32]) -> i32 {
+    let .Some(shared) = check_out_shared(h) else { return BAD_ID }
+    let s = shared.buffers.view_of_mut()
+    let answer = choose(h, mut s[0], now_ms, mut out)
+    put_back_shared(move shared)
+    answer
+}
+
 /// The most urgent image that is worth decoding now, over all animations. `out` gets
 /// `id, index, width, height`, then the size in the file; or how many milliseconds to wait.
 @inline(never)

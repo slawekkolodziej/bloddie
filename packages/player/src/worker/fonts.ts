@@ -4,6 +4,7 @@
  */
 import { Text, type Engine } from './engine.ts'
 import { dataUri } from './data-uri.ts'
+import { IMAGES } from './modules.ts'
 
 interface Font {
   /** Everything of the `font` shorthand but the size. */
@@ -42,16 +43,15 @@ const faces = () => (self as unknown as { fonts?: FontFaceSet }).fonts
 const quote = (family: string) => (generic.test(family) ? family : JSON.stringify(family.replace(/["\\\n\r\f]/g, '')))
 
 /** Finds the files behind the animation's fonts. A font without one is looked for on the device. */
-export async function hire(engine: Engine, id: number, base: string | undefined) {
-  const letterer = new Letterer(engine, id)
-  await letterer.open(base)
-  return letterer
+export function hire(engine: Engine, id: number, base: string | undefined) {
+  return new Letterer(engine, id).open(base)
 }
 
 export class Letterer {
   #engine: Engine
   #id: number
   #fonts: Font[] = []
+  #asked: Promise<unknown> | undefined
 
   constructor(engine: Engine, id: number) {
     this.#engine = engine
@@ -76,6 +76,7 @@ export class Letterer {
         }
       }),
     )
+    return this
   }
 
   /**
@@ -88,12 +89,13 @@ export class Letterer {
     for (const { font, text } of wants) {
       if (!font.faces.length) continue
       for (const c of text) {
-        if (font.known.has(c)) continue
-        if (!missing.has(font)) missing.set(font, new Set())
-        missing.get(font)!.add(c)
+        if (!font.known.has(c)) missing.set(font, (missing.get(font) ?? new Set<string>()).add(c))
       }
     }
-    if (missing.size) return Promise.all([...missing].map(([font, characters]) => fetchFor(font, characters)))
+    const loading: Promise<unknown>[] = [...missing].map(([font, characters]) => fetchFor(font, characters))
+    // Words with colors are drawn as images. Asked for once: without the module they have the color of the text.
+    if (!this.#asked && wants.some(({ text }) => pictures.test(text))) loading.push((this.#asked = this.#engine.extend(IMAGES)))
+    if (loading.length) return Promise.all(loading)
     for (const want of wants) this.#draw(want)
     return wants.length > 0
   }
@@ -134,8 +136,7 @@ export class Letterer {
     const top = -Math.ceil(a) - margin
     const w = Math.min(MAX_SIDE, Math.ceil(r) + margin - left)
     const h = Math.min(MAX_SIDE, Math.ceil(d) + margin - top)
-    const blank = !(l + r > 0 && a + d > 0)
-    if (blank) return give(this.#engine, this.#id, slot, 0, 0, new Uint8Array(), advance, 0, 0)
+    if (!(l + r > 0 && a + d > 0)) return give(this.#engine, this.#id, slot, 0, 0, new Uint8Array(), advance, 0, 0)
 
     const { canvas } = context
     if (canvas.width < w || canvas.height < h) {
@@ -147,7 +148,7 @@ export class Letterer {
     if (stroke) context.strokeText(text, -left, -top)
     else context.fillText(text, -left, -top)
     const { data } = context.getImageData(0, 0, w, h)
-    const pixels = pictures.test(text) && data.some((value, i) => value > 0 && i % 4 < 3) ? data : data.filter((_, i) => i % 4 === 3)
+    const pixels = this.#engine.modules & IMAGES && pictures.test(text) && data.some((value, i) => value > 0 && i % 4 < 3) ? data : data.filter((_, i) => i % 4 === 3)
     give(this.#engine, this.#id, slot, w, h, pixels, advance, left, top)
   }
 }

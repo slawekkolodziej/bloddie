@@ -16,7 +16,7 @@ interface Host {
   base: string | undefined
   alive: () => boolean
   /** An image is there, or never will be. */
-  arrived: () => void
+  arrived?: () => void
   /** By image. */
   warnings: string[]
   /** Its first frame has all it needs. */
@@ -37,7 +37,7 @@ export async function show(animation: Animation, engine: Engine, id: number, cou
   const pump = (engine.pump = () => serve(engine, hosts))
   const shared = files.get(file) ?? { blobs: [], busy: {} }
   files.set(file, shared)
-  const host: Host = (hosts[id] = { file, base: animation.url, alive, arrived: () => {}, warnings: [], ...shared })
+  const host: Host = (hosts[id] = { file, base: animation.url, alive, warnings: [], ...shared })
   /** Downloads can take longer than the second that images are asked for ahead. */
   const download = () => Promise.all(Array.from({ length: count }, async (_, index) => {
     try {
@@ -66,7 +66,7 @@ export async function show(animation: Animation, engine: Engine, id: number, cou
 
 /** Starts to decode whatever the engine wants. */
 function serve(engine: Engine, hosts: Host[]) {
-  hosts.forEach((host, id) => host.alive() || delete hosts[id])
+  for (const id in hosts) if (!hosts[id]!.alive()) delete hosts[id]
   clearTimeout(timer)
   while (hosts.some(Boolean)) {
     const answer = engine.ask((x, h, nums) => x.bl_image_want(h, performance.now(), nums, 6))
@@ -81,17 +81,18 @@ function serve(engine: Engine, hosts: Host[]) {
 
 async function load(engine: Engine, host: Host, id: number, index: number, size: number[]) {
   const { blobs, busy, alive } = host
+  const key = `${index} ${size}`
   try {
     const blob = blobOf(engine, host, id, index)
     // Playing goes on while it downloads.
     if (host.open && blob instanceof Promise) give(engine, id, index)
-    const { width, height, data } = await (busy[`${index} ${size}`] ??= decode(blob, size).finally(() => delete busy[`${index} ${size}`]))
+    const { width, height, data } = await (busy[key] ??= decode(blob, size).finally(() => delete busy[key]))
     if (alive()) give(engine, id, index, width, height, data)
   } catch (error) {
     delete blobs[index]
     if (alive()) lose(engine, host, id, index, error)
   }
-  host.arrived()
+  host.arrived?.()
   engine.pump!()
 }
 
@@ -117,7 +118,13 @@ function blobOf(engine: Engine, { blobs, file, base }: Host, id: number, index: 
     text = new TextDecoder().decode(file.subarray(at, at! + length))
     if (text.includes('\\')) text = JSON.parse(`"${text}"`)
   }
-  return (blobs[index] = text.startsWith('data:') ? dataUri(text) : download(new URL(text, base).href).then((blob) => (blobs[index] = blob)))
+  const keep = (blob: Blob) => {
+    // Browsers only draw it in a page, and one of 400 files with images has any. Said here, before anything
+    // is decoded, so that it is among the first warnings.
+    if (/svg/.test(blob.type)) throw new Error('SVG is not supported')
+    return (blobs[index] = blob)
+  }
+  return text.startsWith('data:') ? keep(dataUri(text)) : (blobs[index] = download(new URL(text, base).href).then(keep))
 }
 
 async function download(url: string) {
@@ -130,16 +137,16 @@ async function download(url: string) {
 async function decode(blob: Blob | Promise<Blob>, [w, h, width, height]: number[]) {
   let bitmap = await createImageBitmap(await blob)
   let { width: cw, height: ch } = bitmap
-  const scale = Math.min(cw / width!, ch / height!)
-  if (scale < 1 / 0) {
-    cw = Math.max(1, Math.round(width! * scale))
-    ch = Math.max(1, Math.round(height! * scale))
+  if (width && height) {
+    const scale = Math.min(cw / width, ch / height)
+    cw = Math.max(1, Math.round(width * scale))
+    ch = Math.max(1, Math.round(height * scale))
   }
   let x = (bitmap.width - cw) >> 1
   let y = (bitmap.height - ch) >> 1
-  const fit = Math.min(1, Math.sqrt(MAX_PIXELS / (cw * ch)))
-  w = Math.min(cw, w || Math.ceil(cw * fit))
-  h = Math.min(ch, h || Math.ceil(ch * fit))
+  const most = Math.sqrt(MAX_PIXELS / (cw * ch))
+  w = Math.min(cw, w || Math.ceil(cw * most))
+  h = Math.min(ch, h || Math.ceil(ch * most))
   while (cw > w || ch > h) {
     // Exact halves are averages of four pixels in every browser. More at once, or at 'high' quality, is not.
     const resizeWidth = Math.max(w, cw >> 1)

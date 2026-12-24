@@ -81,13 +81,16 @@ test('a larger canvas gets a sharper image, and shows the old one until then', a
   })
   await resize(page, 103)
   await resize(page, 400)
-  await expect.poll(() => sizes).toEqual(['100x100', '400x400'])
+  // The stand-in may ask for the size in between, if it gets to see it. The real engine waits until a canvas
+  // has settled, which its own tests show without a clock.
+  await expect.poll(() => sizes.at(-1)).toBe('400x400')
   await page.waitForTimeout(300)
   expect(await page.evaluate(() => (window as any).gaps)).toBe(0)
   // Small changes use what is there.
+  const { length } = sizes
   await resize(page, 395)
   await page.waitForTimeout(400)
-  expect(sizes).toHaveLength(2)
+  expect(sizes).toHaveLength(length)
 })
 
 test('a canvas that got smaller for good gives memory back', async ({ stand, page }) => {
@@ -121,6 +124,17 @@ test('the first frame waits for its own images, others follow shortly before the
   await page.evaluate(() => window.players[0]!.seek(380))
   await expect.poll(() => sizes).toEqual(['10x10', '20x20', '30x30'])
 })
+
+for (const size of [100, 0]) {
+  test(`SVG images are left out, and the warnings say so, on a canvas of ${size} px`, async ({ stand, page }) => {
+    await stand.open({ real: true })
+    const p = 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>')
+    await stand.add({ src: layered([{ p, w: 9, h: 9 }]), autoplay: true }, { size })
+    expect((await stand.waitFor('ready')).warnings).toEqual(['Image 0 was skipped: SVG is not supported'])
+    await resize(page, 100)
+    await stand.waitFor('complete')
+  })
+}
 
 test('seeking to an image that is not there yet waits for it', async ({ stand, page }) => {
   await stand.open()
