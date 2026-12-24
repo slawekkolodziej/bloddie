@@ -53,3 +53,121 @@ priv fn mk_path(at: u32) -> model.Prop {
 
 priv fn near(a: f32, b: f32, tol: f32) -> bool { (a - b).abs() <= tol }
 priv fn near_pt(a: geom.Vec2, x: f32, y: f32, tol: f32) -> bool { near(a.x, x, tol) && near(a.y, y, tol) }
+
+priv const NO_SPAN: model.Span = model.Span { at: 0, len: 0 }
+
+/// A 100 x 100 composition whose root is filled in by [[mk_root]].
+priv fn mk_comp() -> model.Comp {
+    let c = model.Comp.new()
+    c.width = 100.0
+    c.height = 100.0
+    c.out_point = 60.0
+    c
+}
+
+priv fn mk_tr(mut c: model.Comp, tr: model.Transform) -> u32 {
+    c.transforms.push(tr)
+    c.transforms.len().to_u32() - 1
+}
+
+/// An untransformed layer that is on for frames 0 to 60.
+priv fn mk_layer(mut c: model.Comp, kind: model.LayerKind) -> model.Layer {
+    model.Layer {
+        kind, name: 0, transform: mk_tr(mut c, mk_transform()), parent: model.NONE
+        in_point: 0.0, out_point: 60.0, start: 0.0, stretch: 1.0
+        hidden: false, auto_orient: false, three_d: false, blend: 0
+        matte: .None, matte_layer: model.NONE, matte_source: false
+        masks: NO_SPAN, effects: NO_SPAN, styles: NO_SPAN
+    }
+}
+
+priv fn mk_solid(mut c: model.Comp, size: f32, color: u32) -> model.Layer {
+    mk_layer(mut c, .Solid { width: size, height: size, color })
+}
+
+/// A solid moved to `x, y`.
+priv fn mk_solid_at(mut c: model.Comp, size: f32, color: u32, x: f32, y: f32) -> model.Layer {
+    let pos = mk_vec(mut c, x, y)
+    let transform = mk_tr(mut c, model.Transform { pos, ..mk_transform() })
+    model.Layer { transform, ..mk_solid(mut c, size, color) }
+}
+
+/// Adds a layer list, topmost first, and answers its index. The first one added is the root.
+priv fn mk_list(mut c: model.Comp, ls: [model.Layer]) -> u32 {
+    let at = c.layers.len().to_u32()
+    for l in ls { c.layers.push(l) }
+    c.comps.push(model.CompRef { layers: model.Span { at, len: ls.len().to_u32() } })
+    c.comps.len().to_u32() - 1
+}
+
+/// A square mask from `at` to `at + size` on both axes.
+priv fn mk_mask(mut c: model.Comp, mode: model.MaskMode, at: f32, size: f32) -> model.Mask {
+    let e = at + size
+    let b = mk_poly(mut c, [at, at, e, at, e, e, at, e], true)
+    model.Mask {
+        mode, inverted: false, path: mk_path(b)
+        opacity: model.Prop.absent(), expand: model.Prop.absent(), feather: model.Prop.absent()
+    }
+}
+
+priv fn mk_masks(mut c: model.Comp, ms: [model.Mask]) -> model.Span {
+    let at = c.masks.len().to_u32()
+    for m in ms { c.masks.push(m) }
+    model.Span { at, len: ms.len().to_u32() }
+}
+
+/// `c` at frame `t` on its own 100 x 100 canvas.
+priv fn mk_frame(c: model.Comp, t: f32) -> dlist.List {
+    let ev = Evaluator.new()
+    let out = dlist.List.new()
+    ev.frame(c, t, geom.IDENTITY, 100, 100, mut out)
+    out
+}
+
+/// The ops as a string of letters, in order: Fill, Image, `(` clip `)`, `[` layer `]`, Matte.
+priv fn shape_of(l: dlist.List) -> str {
+    let s = ""
+    for op in l.ops {
+        s.push(match op {
+            .Fill { .. } => "F"
+            .Image { .. } => "I"
+            .PushClip { .. } => "("
+            .PopClip => ")"
+            .Push { .. } => "["
+            .Pop { .. } => "]"
+            .PopMatte { .. } => "M"
+        })
+    }
+    s
+}
+
+priv fn mk_rect(x0: f32, y0: f32, x1: f32, y1: f32) -> geom.Rect { geom.Rect { x0, y0, x1, y1 } }
+
+/// The bounds of op `i`, or `NOWHERE` for the ones without.
+priv fn bounds_at(l: dlist.List, i: u64) -> geom.Rect {
+    match l.ops[i] {
+        .Fill { bounds, .. } | .Image { bounds, .. } | .PushClip { bounds, .. } | .Push { bounds } | .Pop { bounds, .. } => bounds
+        .PopClip | .PopMatte { .. } => geom.NOWHERE
+    }
+}
+
+/// The color of fill `i`; magenta when it is not a solid fill.
+priv fn color_of(l: dlist.List, i: u64) -> dlist.Color {
+    if l.ops[i] is .Fill { paint, .. } && l.paints[paint.to_u64()] is .Solid { color } { return color }
+    dlist.Color { r: 1.0, g: 0.0, b: 1.0, a: -1.0 }
+}
+
+priv fn blend_at(l: dlist.List, i: u64) -> dlist.Blend {
+    match l.ops[i] {
+        .Fill { blend, .. } | .Image { blend, .. } | .Pop { blend, .. } => blend
+        _ => .Normal
+    }
+}
+
+/// The opacity a layer or image is composited with; -1 for other ops.
+priv fn alpha_at(l: dlist.List, i: u64) -> f32 {
+    match l.ops[i] {
+        .Image { alpha, .. } | .Pop { alpha, .. } => alpha
+        _ => -1.0
+    }
+}
