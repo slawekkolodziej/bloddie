@@ -127,7 +127,7 @@ priv fn collapse(mut ev: Evaluator, first: u64) {
 priv fn leave_group(mut ev: Evaluator, comp: model.Comp, tr: model.Transform, t: f32, item: u64, draw: u64) {
     let alpha = opacity_at(comp, tr.opacity, t)
     // Invisible paints go, but the group's paths still count for paints further down.
-    if alpha < FAINT { ev.draws.truncate(draw) }
+    if alpha < FAINT && !is_plain(ev) { ev.draws.truncate(draw) }
     let m = matrix_at(comp, tr, t, 0.0)
     if m == geom.IDENTITY && alpha >= 1.0 { return }
     for i in item..ev.items.len() { ev.items[i].mat = m.mul(ev.items[i].mat) }
@@ -175,24 +175,24 @@ priv fn paint(mut ev: Evaluator, comp: model.Comp, d: Draw, m: geom.Mat, scene: 
     match comp.shapes[d.shape.to_u64()].kind {
         .Fill { color, opacity, rule, blend } => {
             let alpha = opacity_at(comp, opacity, t) * d.alpha
-            if alpha < FAINT { return }
+            if alpha < FAINT && !is_plain(ev) { return }
             fill(mut ev, comp, d, own, scene, rule, solid(color_at(comp, color, t), alpha), blend, mut out)
         }
         .GradFill { gradient: g, opacity, rule, blend } => {
             let alpha = opacity_at(comp, opacity, t) * d.alpha
-            if alpha < FAINT { return }
+            if alpha < FAINT && !is_plain(ev) { return }
             let .Some(p) = gradient(mut ev, comp, comp.gradients[g.to_u64()], t, paper, alpha, mut out) else { return }
             fill(mut ev, comp, d, own, scene, rule, p, blend, mut out)
         }
         .Stroke { color, opacity, stroke, blend } => {
             let alpha = opacity_at(comp, opacity, t) * d.alpha
-            if alpha < FAINT { return }
+            if alpha < FAINT && !is_plain(ev) { return }
             let p = solid(color_at(comp, color, t), alpha)
             line(mut ev, comp, d, own, scene, comp.strokes[stroke.to_u64()], p, blend, mut out)
         }
         .GradStroke { gradient: g, opacity, stroke, blend } => {
             let alpha = opacity_at(comp, opacity, t) * d.alpha
-            if alpha < FAINT { return }
+            if alpha < FAINT && !is_plain(ev) { return }
             let .Some(p) = gradient(mut ev, comp, comp.gradients[g.to_u64()], t, paper, alpha, mut out) else { return }
             line(mut ev, comp, d, own, scene, comp.strokes[stroke.to_u64()], p, blend, mut out)
         }

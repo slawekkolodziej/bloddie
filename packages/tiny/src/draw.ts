@@ -319,7 +319,7 @@ export function read(bytes: Uint8Array<ArrayBuffer>): Scene {
         }
         for (const e of effects.slice(0, -1)) layer = apart(() => put(e, () => {}), m)
         put(effects.at(-1), () => {
-          c.globalAlpha = a
+          c.globalAlpha = Math.min(1, a)
           c.globalCompositeOperation = blend
         })
       }
@@ -396,8 +396,9 @@ export function read(bytes: Uint8Array<ArrayBuffer>): Scene {
   }
   const paint = (m: Matrix, a: number, blend: GlobalCompositeOperation) => {
     c.setTransform(...(m as [number, number, number, number, number, number]))
-    c.globalAlpha = a
+    c.globalAlpha = Math.min(1, a)
     c.globalCompositeOperation = blend
+    c.imageSmoothingQuality = 'high'
   }
   const draw = inside()
 
