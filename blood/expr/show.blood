@@ -1,0 +1,225 @@
+/// Results go where the evaluator finds the values of keyframes: into the composition itself. So it knows
+/// nothing about expressions, and draws a property with one like any other.
+///
+/// The parser gives every property values and keyframes of its own. [[claim]] moves those of a property with
+/// an expression aside, for the expressions to read, and [[show]] puts a value for the frame in their place.
+namespace expr
+
+/// The place of a result: an index in `Comp.nums`, `beziers` or `docs`, like `Prop.at`.
+@derive(Copy)
+priv struct Spot {
+    at: u32
+    /// For paths, where their numbers go in `Comp.nums`, and how many there is room for.
+    nums: u32
+    room: u32
+    /// What the expression holds in `Script.held`: where, how much, and how much there is room for.
+    held: u32
+    len: u32
+    cap: u32
+}
+
+priv const NO_SPOT: Spot = Spot { at: model.NONE, nums: 0, room: 0, held: 0, len: 0, cap: 0 }
+
+/// Makes room for `n` numbers of expression `e`, and answers where. There is twice as much as it takes, so that a
+/// path that keeps growing does not leave more behind than it has.
+@inline(never) @overflow(wrap)
+priv fn hold(mut s: Script, e: u32, n: u32) -> u32 {
+    let x = s.spots[e]
+    x.len = n
+    if n > x.cap {
+        x.held = s.held.len().to_u32()
+        x.cap = n * 2
+        fill(mut s.held, x.cap.to_u64(), 0)
+    }
+    s.spots[e] = x
+    x.held
+}
+
+@inline(never) @overflow(wrap)
+priv fn held(s: Script, e: u32, i: u32) -> u32 { s.held[s.spots[e].held + i] }
+
+@inline(never)
+priv fn held_number(s: Script, e: u32, i: u32) -> f64 { std.f32.from_bits(held(s, e, i)).to_f64() }
+
+/// Appends the text that expression `e` holds.
+@inline(never) @overflow(wrap)
+priv fn put_held(mut s: Script, e: u32) {
+    for i in 0..s.spots[e].len { put_byte(mut s, held(s, e, i).to_u8()) }
+}
+
+/// The property as it is in the file, before an expression.
+@inline(never)
+priv fn original(s: Script, p: model.Prop) -> model.Prop {
+    if p.expr.to_u64() < s.kept_refs && !s.refs[p.expr].p.is_absent() { s.refs[p.expr].p } else { p }
+}
+
+/// Adds a copy of value `at` of a property to the end of its pool, and answers where that is.
+@inline(never) @overflow(wrap)
+priv fn copied(mut comp: model.Comp, role: u32, at: u32, dims: u32) -> u32 {
+    if is_path(role) {
+        let b = comp.beziers[at]
+        comp.beziers.push(b)
+        return comp.beziers.len().to_u32() - 1
+    }
+    if role == N_SOURCE_TEXT {
+        let d = comp.docs[at]
+        comp.docs.push(d)
+        return comp.docs.len().to_u32() - 1
+    }
+    let to = comp.nums.len().to_u32()
+    for i in at..at + dims {
+        let x = comp.nums[i]
+        put(mut comp.nums, x)
+    }
+    to
+}
+
+@inline
+priv fn is_path(role: u32) -> bool { role == N_PATH || role == N_MASK_PATH }
+
+@inline(never) @overflow(wrap)
+priv fn claim(mut s: Script, mut comp: model.Comp, e: u32) {
+    if s.spots[e].at != model.NONE { return }
+    let role = s.refs[e].role
+    let p = s.refs[e].p
+    let copy = copied(mut comp, role, p.at, p.dims)
+    if p.keys.len == 0 {
+        s.spots[e].at = p.at
+        s.refs[e].p.at = copy
+        return
+    }
+    s.spots[e].at = copy
+    // Before the first key, whatever the time is. From one value to the next is the direction in which a layer
+    // turns that follows its path.
+    let still = model.Key { t: std.f32.INFINITY, from: copy, to: copied(mut comp, role, p.at, p.dims), ease: 0, ease_dims: 0, hold: false, spatial: model.NONE }
+    s.refs[e].p.keys.at = comp.keys.len().to_u32()
+    for i in p.keys.at..p.keys.at + p.keys.len {
+        let k = comp.keys[i]
+        put(mut comp.keys, k)
+        comp.keys[i] = still
+    }
+}
+
+/// Puts what expression `e` came to at frame `t` in its place. If it failed, that is what the keyframes say.
+@inline(never) @overflow(wrap)
+priv fn show(mut s: Script, mut comp: model.Comp, e: u32, t: f64) {
+    let role = s.refs[e].role
+    let p = s.refs[e].p
+    let o = s.outs[e]
+    let at = s.spots[e].at
+    if is_path(role) { return show_path(mut s, mut comp, e, if o.kind == .Track { o.p } else { p }, if o.kind == .Track { o.frame.to_f64() } else { t }) }
+    if role == N_SOURCE_TEXT {
+        let d = comp.docs[document(comp, p, t)]
+        let len = s.spots[e].len.to_u64()
+        if o.kind == .Text && s.fuel > len {
+            s.fuel -= len
+            d.text = comp.names.len().to_u32()
+            for i in 0..len.to_u32() { put(mut comp.names.bytes, held(s, e, i).to_u8()) }
+            comp.names.end()
+        }
+        comp.docs[at] = d
+        return
+    }
+    let x = sample(comp, p, t)
+    for i in 0..x.n {
+        if o.kind == .Numbers && i < o.x.n && o.x.v[i] == o.x.v[i] { x.v[i] = o.x.v[i] }
+        set_num(mut comp, at + i, x.v[i])
+    }
+    if role == N_POSITION && p.keys.len > 1 && comp.layers[s.refs[e].layer].auto_orient {
+        let (dx, dy) = heading(comp, p, t)
+        set_num(mut comp, at + p.dims, x.v[0] + dx)
+        set_num(mut comp, at + p.dims + 1, x.v[1] + dy)
+    }
+}
+
+@inline(never)
+priv fn set_num(mut comp: model.Comp, i: u32, x: f64) { comp.nums[i] = x.to_f32() }
+
+/// Where the keyframes of a position go at frame `t`, as a vector of any length. One that stands still keeps the
+/// direction it arrived in, or if it has not moved yet, has the one it will leave in. Like in lottie-web, an
+/// expression does not change it.
+@overflow(wrap)
+priv fn heading(comp: model.Comp, p: model.Prop, t: f64) -> (f64, f64) {
+    let seg = locate(comp, p.keys, t)
+    let before = seg.key - p.keys.at
+    for n in 0..p.keys.len {
+        let k = comp.keys[if n <= before { seg.key - n } else { p.keys.at + n }]
+        if k.hold { continue }
+        let u = if n == 0 { eased(comp, k, 0, seg.u) } else if n <= before { 1.0 } else { 0.0 }
+        let s = if k.spatial == model.NONE { 0.0 } else { along(comp, k, u) }
+        // A curve without a handle has no direction at that end, but next to it.
+        for at in [s, limit(s, 0.001, 0.999)] {
+            let x = slope(comp, k, 0, at)
+            let y = slope(comp, k, 1, at)
+            if x * x + y * y > 1e-9 { return (x, y) }
+        }
+    }
+    (0.0, 0.0)
+}
+
+/// How fast number `i` of a motion path changes, `s` of the way along its curve.
+@inline(never) @overflow(wrap)
+priv fn slope(comp: model.Comp, k: model.Key, i: u32, s: f64) -> f64 {
+    let way = num(comp, k.to + i) - num(comp, k.from + i)
+    if k.spatial == model.NONE { return way }
+    let a = num(comp, k.spatial + i)
+    let c = num(comp, k.spatial + 2 + i)
+    let r = 1.0 - s
+    r * r * a + 2.0 * r * s * (way + c - a) - s * s * c
+}
+
+/// The path that expression `e` holds, or else `p` at frame `t`.
+@inline(never) @overflow(wrap)
+priv fn show_path(mut s: Script, mut comp: model.Comp, e: u32, p: model.Prop, t: f64) {
+    let o = s.outs[e]
+    let drawn = o.kind == .Drawn
+    let w = halfway(comp, p, t)
+    let at = s.spots[e].at
+    if !drawn && w.u == 0.0 {
+        comp.beziers[at] = w.a
+        return
+    }
+    if drawn {
+        w.n = s.spots[o.source].len / 6
+        w.a.closed = o.closed
+    }
+    if w.n * 6 > s.spots[e].room {
+        s.spots[e].nums = comp.nums.len().to_u32()
+        s.spots[e].room = w.n * 12
+        for _ in 0..w.n * 12 { put(mut comp.nums, 0.0) }
+    }
+    let to = s.spots[e].nums
+    for i in 0..w.n * 6 { set_num(mut comp, to + i, if drawn { held_number(s, o.source, i) } else { blended(comp, w, i) }) }
+    comp.beziers[at] = model.Bezier { at: to, len: w.n, closed: w.a.closed }
+}
+
+/// A path `u` of the way from `a` to `b`, with `n` vertices.
+@derive(Copy)
+priv struct Between { a: model.Bezier, b: model.Bezier, u: f64, n: u32 }
+
+/// Path property `p` at frame `t`.
+@inline(never)
+priv fn halfway(comp: model.Comp, p: model.Prop, t: f64) -> Between {
+    let a = p.at
+    let b = a
+    let u: f64 = 0.0
+    if p.keys.len > 0 {
+        let seg = locate(comp, p.keys, t)
+        let k = comp.keys[seg.key]
+        a = k.from
+        b = a
+        if seg.u > 0.0 {
+            b = k.to
+            u = eased(comp, k, 0, seg.u)
+        }
+    }
+    let (from, to) = (comp.beziers[a], comp.beziers[b])
+    Between { a: from, b: to, u, n: if from.len == 0 || to.len == 0 { 0 } else { std.num.max<u32>(from.len, to.len) } }
+}
+
+/// One of its six numbers for each vertex.
+@inline(never)
+priv fn blended(comp: model.Comp, w: Between, i: u32) -> f64 {
+    let x = corner(comp, w.a, i)
+    x + (corner(comp, w.b, i) - x) * w.u
+}

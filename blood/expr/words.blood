@@ -10,7 +10,7 @@ priv fn words(mut s: Script, comp: model.Comp, i: u32) -> Value {
         let e = r.p.expr
         if s.outs[e].kind == .Text {
             let from = s.bytes.len()
-            for k in 0..s.texts[e].len() { let c = s.texts[e][k]; put_byte(mut s, c) }
+            put_held(mut s, e)
             return text_since(s, from)
         }
     }
@@ -39,7 +39,7 @@ priv fn source_rect(mut s: Script, comp: model.Comp, layer: u32) -> Value {
         .Solid { width, height, .. } => (0.0f64, 0.0f64, width.to_f64(), height.to_f64())
         .Precomp { width, height, .. } => (0.0f64, 0.0f64, width.to_f64(), height.to_f64())
         .Image { image } => (0.0f64, 0.0f64, comp.images[image].width.to_f64(), comp.images[image].height.to_f64())
-        .Text { text } => text_rect(mut s, comp, layer, comp.texts[text].doc)
+        .Text { text } => text_rect(mut s, comp, layer, original(s, comp.texts[text].doc))
         _ => (0.0f64, 0.0f64, 100.0f64, 100.0f64)
     }
     let out = new_list(mut s, 8)

@@ -1,0 +1,247 @@
+/// Decoded images of all animations, and the choice of what is decoded next.
+///
+/// They are kept with the shared buffers, so that animations with the same image have its pixels once. A
+/// surface gets them only while it draws: moving one there and back costs a few words. If a trap loses them,
+/// all are decoded again.
+namespace engine
+
+/// For the whole page: 48 MB, or 64 with the smaller copies the rasterizer makes. Images on display that
+/// need more together are decoded smaller.
+priv const MAX_POOL: f32 = 12.0e6
+/// The browser decodes to the full size first, so few at a time, and fewer if they are large.
+priv const MAX_COMING: u64 = 4
+priv const MAX_COMING_PIXELS: f32 = 32.0e6
+
+/// Answers of [[image_want]].
+priv const DECODE: i32 = 1
+priv const ASK_AGAIN: i32 = 2
+
+pub struct Pool {
+    priv list: Vec<Picture>
+    priv last: u32
+}
+
+priv struct Picture {
+    /// Never used again soon, so a frame that shows a new version of an image differs from the last one.
+    /// 0 if this place is free.
+    priv key: u32
+    priv users: u32
+    priv width: u32
+    priv height: u32
+    /// Empty while a surface has it.
+    priv bitmap: raster.Bitmap
+}
+
+pub fn Pool.new() -> Pool { Pool { list: [], last: 0 } }
+
+priv fn find(p: Pool, key: u32) -> Option<u64> {
+    for i in 0..p.list.len() { if p.list[i].key == key { return .Some(i) } }
+    .None
+}
+
+priv fn pixels_in(p: Pool) -> f32 {
+    let sum: f32 = 0.0
+    for one in p.list { sum += one.width.to_f32() * one.height.to_f32() }
+    sum
+}
+
+/// Takes the picture away from an image. The last one to have it frees it.
+priv fn release(mut p: Pool, mut it: Shown) {
+    let key = it.key
+    it.key = 0
+    if key == 0 { return }
+    let .Some(i) = find(p, key) else { return }
+    p.list[i].users -= 1
+    if p.list[i].users == 0 { p.list[i] = no_picture() }
+}
+
+priv fn no_picture() -> Picture { Picture { key: 0, users: 0, width: 0, height: 0, bitmap: raster.Bitmap.empty() } }
+
+/// Prepares the evaluated frame for drawing with the pictures there are. Answers `WAITS` if one is missing,
+/// and `WANTS` if there is something to decode; [[take_down]] has to follow unless it waits.
+@inline(never)
+priv fn hang(mut a: Anim, mut s: Shared) -> i32 {
+    let bits = note_current(mut a, s.list)
+    if bits & WAITS != 0 { return bits }
+    a.dress(mut s)
+    lend(mut a, mut s.pool, true)
+    bits
+}
+
+@inline(never)
+priv fn take_down(mut a: Anim, mut s: Shared) {
+    lend(mut a, mut s.pool, false)
+    a.album.painted = true
+}
+
+/// Moves the pictures of the current frame to the surface or back. Two images can have the same one.
+priv fn lend(mut a: Anim, mut p: Pool, out: bool) {
+    for it in a.images {
+        if !it.now || it.key == 0 { continue }
+        if find(p, it.key) is .Some(i) && out != p.list[i].bitmap.is_empty() { a.surface.exchange(it.key, mut p.list[i].bitmap) }
+    }
+}
+
+/// The most urgent image that is worth decoding now, over all animations. `out` gets
+/// `id, index, width, height`, then the size in the file; or how many milliseconds to wait.
+@inline(never)
+priv fn choose(h: u64, mut s: Shared, now: f64, mut out: [f32]) -> i32 {
+    let count = anim_count(h)
+    let coming: u64 = 0
+    let coming_pixels: f32 = 0.0
+    let used = pixels_in(s.pool)
+    let crowd: f32 = 0.0
+    let crowd_halved: f32 = 0.0
+    for id in 0..count {
+        let .Some(held) = check_out_anim(h, id) else { continue }
+        let a = held.anim.view_of_mut()
+        if a[0].images.len() > 0 && a[0].width > 0 {
+            let first = !a[0].album.served
+            a[0].album.served = true
+            if first || a[0].album.stale || a[0].album.home != s.home { survey(mut a[0], mut s) }
+            if a[0].album.since.is_nan() { a[0].album.since = now }
+            if !a[0].album.away {
+                crowd += a[0].album.crowd
+                crowd_halved += a[0].album.crowd_halved
+            }
+            for i in 0..a[0].images.len() {
+                let it = a[0].images[i]
+                if !it.asked { continue }
+                coming += 1
+                coming_pixels += file_pixels(a[0], i)
+                used += it.asked_w.to_f32() * it.asked_h.to_f32()
+            }
+        }
+        put_back_anim(move held)
+    }
+    if coming >= MAX_COMING { return 0 }
+    let squeeze = if crowd_halved <= MAX_POOL { ROOMY } else { (MAX_POOL / crowd.max(MAX_POOL)).sqrt() }
+
+    let best: Option<Choice> = .None
+    let wait = AWAY_MS
+    for id in 0..count {
+        let .Some(held) = check_out_anim(h, id) else { continue }
+        let a = held.anim.view()
+        if a.width > 0 { for i in 0..a.images.len() {
+            if !is_near(a, i) { continue }
+            let soon = rank(a, i) + if a.album.away { AWAY_MS } else { 0.0 }
+            if best is .Some(b) && b.soon <= soon { continue }
+            match lack(a, i, now, squeeze) {
+                .Nothing => {}
+                .Later { ms } => { wait = wait.min(ms) }
+                .Size { w, h: height } => {
+                    let k = a.comp.images[i]
+                    best = .Some(Choice { id, i, soon, w, h: height, size: geom.vec2(k.width, k.height), pixels: file_pixels(a, i) })
+                }
+            }
+        } }
+        put_back_anim(move held)
+    }
+    let .Some(b) = best else {
+        if wait == AWAY_MS { return 0 }
+        out[0] = wait.to_f32()
+        return ASK_AGAIN
+    }
+    // One by itself may be as large as it likes.
+    if coming > 0 && coming_pixels + b.pixels > MAX_COMING_PIXELS { return 0 }
+    let more = if b.w == 0 { b.pixels } else { (b.w.to_f32() * b.h.to_f32()).min(b.pixels) }
+    while used + more > MAX_POOL {
+        let before = pixels_in(s.pool)
+        if !drop_last(h, count, mut s.pool, b.soon) {
+            if b.soon == NOW { break }
+            return 0
+        }
+        used -= before - pixels_in(s.pool)
+    }
+
+    let .Some(held) = check_out_anim(h, b.id) else { return 0 }
+    let a = held.anim.view_of_mut()
+    a[0].images[b.i].asked = true
+    a[0].images[b.i].asked_w = b.w
+    a[0].images[b.i].asked_h = b.h
+    a[0].images[b.i].moved = false
+    put_back_anim(move held)
+    let answer = [b.id.to_f32(), b.i.to_f32(), b.w.to_f32(), b.h.to_f32(), b.size.x, b.size.y]
+    for i in 0..answer.len() { out[i] = answer[i] }
+    DECODE
+}
+
+@derive(Copy)
+priv struct Choice { id: u32, i: u64, soon: f64, w: u32, h: u32, size: geom.Vec2, pixels: f32 }
+
+/// Looks at an animation that was not drawn yet since it changed.
+priv fn survey(mut a: Anim, mut s: Shared) {
+    look_ahead(mut a, mut s)
+    look_at(mut a, mut s, a.player.frame())
+    let _ = note_current(mut a, s.list)
+}
+
+/// Frees what is not needed for the longest time, if that is longer than `soon`.
+priv fn drop_last(h: u64, count: u32, mut p: Pool, soon: f64) -> bool {
+    let last = soon
+    let from: Option<(u32, u64)> = .None
+    for id in 0..count {
+        let .Some(held) = check_out_anim(h, id) else { continue }
+        let a = held.anim.view()
+        for i in 0..a.images.len() {
+            if a.images[i].key == 0 { continue }
+            let its = rank(a, i) + if a.album.away { AWAY_MS } else { 0.0 }
+            if its > last {
+                last = its
+                from = .Some((id, i))
+            }
+        }
+        put_back_anim(move held)
+    }
+    let .Some((id, i)) = from else { return false }
+    let .Some(held) = check_out_anim(h, id) else { return false }
+    let a = held.anim.view_of_mut()
+    release(mut p, mut a[0].images[i])
+    put_back_anim(move held)
+    true
+}
+
+/// Gives image `index` its pixels, or without any says that it cannot be had for now.
+@inline(never)
+priv fn supply(mut a: Anim, mut s: Shared, index: u32, w: u32, h: u32, rgba: [u8]) -> i32 {
+    if index >= a.images.len() || w > MAX_SIDE || h > MAX_SIDE || rgba.len() != w.to_u64() * h.to_u64() * 4 { return BAD_ARGUMENT }
+    move_in(mut a, s.home)
+    let i = index.to_u64()
+    let b = raster.Bitmap.new(w, h, rgba)
+    if b.is_empty() && rgba.len() > 0 { return BAD_ARGUMENT }
+    a.dirty = true
+    a.images[i].asked = false
+    if b.is_empty() {
+        release(mut s.pool, mut a.images[i])
+        a.images[i].gone = true
+        check_waits(mut a)
+        return 0
+    }
+    let at = place_for(mut s.pool, w, h, move b)
+    s.pool.list[at].users += 1
+    release(mut s.pool, mut a.images[i])
+    if !has_size(a, i) { a.album.stale = true }
+    a.use_image(index, s.pool.list[at].key, w, h)
+    let it = a.images[i]
+    a.images[i].gone = false
+    a.images[i].whole = w < it.asked_w || h < it.asked_h
+    check_waits(mut a)
+    0
+}
+
+/// Where a picture is in the pool: the same pixels are kept once.
+priv fn place_for(mut p: Pool, w: u32, h: u32, move b: raster.Bitmap) -> u64 {
+    for i in 0..p.list.len() { if p.list[i].width == w && p.list[i].height == h && p.list[i].bitmap.is_same(b) { return i } }
+    p.last = p.last % (dlist.GLYPH_IMAGES - 1) + 1
+    let at = find(p, 0) ?? p.list.len()
+    if at == p.list.len() { p.list.push(no_picture()) }
+    let picture = Picture { key: p.last, users: 0, width: w, height: h, bitmap: move b }
+    p.list[at] = move picture
+    at
+}
+
+/// Before an animation goes.
+@inline(never)
+priv fn clear_album(mut a: Anim, mut s: Shared) {
+    if a.album.home == s.home { for it in mut a.images { release(mut s.pool, mut it) } }
+}

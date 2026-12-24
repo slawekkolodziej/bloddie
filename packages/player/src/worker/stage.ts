@@ -123,6 +123,8 @@ export class Stage {
     const steps = animation.setup(moved)
     if (!moved) steps.splice(1, 0, begin)
     for (const step of steps) if (!animation.failed) this.#guard(animation, step)
+    // Those nobody sees come after all others.
+    this.#moved(animation)
     this.#wake()
     this.#flush()
   }

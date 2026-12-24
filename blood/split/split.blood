@@ -207,8 +207,9 @@ pub fn move_texts(wat: str, rules: Vec<Rule>) -> (str, Vec<(str, str)>) fails { 
             let address = std.text.parse_u64(digits) catch { _ => fail gone }
             let begin = address + size_of(core[quote..from])
             let text = core[from..to].clone()
-            segments.push((r.name.clone(), " (data (i32.const $begin) \"$text\")\n"))
-            core = "${core[..from]}\")\n (data (i32.const ${begin + text.len()}) \"${core[to..]}"
+            segments.push((r.name.clone(), " (data $$at$begin (i32.const $begin) \"$text\")\n"))
+            let end = begin + text.len()
+            core = "${core[..from]}\")\n (data $$at$end (i32.const $end) \"${core[to..]}"
         }
     }
     (core, segments)

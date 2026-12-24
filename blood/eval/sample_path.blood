@@ -5,62 +5,41 @@ priv struct Vertex { v: geom.Vec2, i: geom.Vec2, o: geom.Vec2 }
 
 /// Vertex `n`. Past the end it is the last vertex with its tangents pulled in, so a path morphing
 /// into one with more vertices grows them out of its end.
-priv fn vertex(nums: [f32], b: model.Bezier, n: u32) -> Vertex {
+priv fn vertex(comp: model.Comp, b: model.Bezier, n: u32) -> Vertex {
     let inside = n < b.len
     let at = b.at.to_u64() + (if inside { n } else { b.len - 1 }).to_u64() * 6
-    let x = nums[at..at + 6]
+    let x = comp.nums.view_of()[at..at + 6]
     let v = geom.vec2(x[0], x[1])
     if !inside { return Vertex { v, i: v, o: v } }
     Vertex { v, i: geom.vec2(x[2], x[3]), o: geom.vec2(x[4], x[5]) }
 }
 
 /// Appends the path value of `p` at `t` as one contour.
-priv fn path_at(script: expr.Script, comp: model.Comp, p: model.Prop, t: f32, mut out: geom.Path) {
+priv fn path_at(comp: model.Comp, p: model.Prop, t: f32, mut out: geom.Path) {
     if p.dims == 0 { return }
-    if p.expr != model.NONE && script.is_ready() && made_path(script, comp, p.expr, mut out) { return }
-    keyed_path(comp, p, t, mut out)
-}
-
-/// Appends what expression `e` answered, unless it failed.
-@inline(never)
-priv fn made_path(s: expr.Script, comp: model.Comp, e: u32, mut out: geom.Path) -> bool {
-    match s.answer(e) {
-        .Track { p, frame } => keyed_path(comp, p, frame, mut out)
-        .Path { closed } => {
-            let nums = s.path(e)
-            let b = model.Bezier { at: 0, len: (nums.len() / 6).to_u32(), closed }
-            contour(nums, b, b, 0.0, mut out)
-        }
-        _ => return false
-    }
-    true
-}
-
-@inline(never)
-priv fn keyed_path(comp: model.Comp, p: model.Prop, t: f32, mut out: geom.Path) {
     if p.keys.len == 0 {
         let b = comp.beziers[p.at.to_u64()]
-        contour(comp.nums, b, b, 0.0, mut out)
+        contour(comp, b, b, 0.0, mut out)
         return
     }
     let seg = locate(comp, p.keys, t)
     let k = comp.keys[seg.key]
     let from = comp.beziers[k.from.to_u64()]
     if seg.u <= 0.0 {
-        contour(comp.nums, from, from, 0.0, mut out)
+        contour(comp, from, from, 0.0, mut out)
         return
     }
-    contour(comp.nums, from, comp.beziers[k.to.to_u64()], eased(comp, k, 0, seg.u), mut out)
+    contour(comp, from, comp.beziers[k.to.to_u64()], eased(comp, k, 0, seg.u), mut out)
 }
 
-priv fn contour(nums: [f32], a: model.Bezier, b: model.Bezier, u: f32, mut out: geom.Path) {
+priv fn contour(comp: model.Comp, a: model.Bezier, b: model.Bezier, u: f32, mut out: geom.Path) {
     if a.len == 0 || b.len == 0 { return }
     let n = if u == 0.0 || a.len > b.len { a.len } else { b.len }
-    let first = blend(nums, a, b, u, 0)
+    let first = blend(comp, a, b, u, 0)
     out.move_to(first.v)
     let prev = first
     for i in 1..n {
-        let next = blend(nums, a, b, u, i)
+        let next = blend(comp, a, b, u, i)
         segment(prev, next, mut out)
         prev = next
     }
@@ -76,9 +55,9 @@ priv fn segment(a: Vertex, b: Vertex, mut out: geom.Path) {
     if a.o == a.v && b.i == b.v { out.line_to(b.v) } else { out.cubic_to(a.o, b.i, b.v) }
 }
 
-priv fn blend(nums: [f32], a: model.Bezier, b: model.Bezier, u: f32, n: u32) -> Vertex {
-    let p = vertex(nums, a, n)
+priv fn blend(comp: model.Comp, a: model.Bezier, b: model.Bezier, u: f32, n: u32) -> Vertex {
+    let p = vertex(comp, a, n)
     if u == 0.0 { return p }
-    let w = vertex(nums, b, n)
+    let w = vertex(comp, b, n)
     Vertex { v: p.v.lerp(w.v, u), i: p.i.lerp(w.i, u), o: p.o.lerp(w.o, u) }
 }

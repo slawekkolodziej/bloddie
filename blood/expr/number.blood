@@ -54,21 +54,20 @@ priv fn read_number(b: [u8], from: u32) -> (f64, u32) {
 /// What `Number(text)` answers, or `parseFloat(text)` if `loose`, which ignores what follows.
 @inline(never) @overflow(wrap)
 priv fn parse(b: [u8], loose: bool) -> f64 {
-    let (i, _) = skip_blank(b, 0)
+    let i = skip_blank(b, 0)
     let sign = byte(b, i)
     if sign == '-' || sign == '+' { i += 1 }
     if i.to_u64() >= b.len() && !loose { return if sign == '-' || sign == '+' { std.f64.NAN } else { 0.0 } }
     let (x, end) = if byte(b, i) == 'I' && b.len() >= i.to_u64() + 8 { (std.f64.INFINITY, i + 8) } else { read_number(b, i) }
-    let (rest, _) = skip_blank(b, end)
-    if rest.to_u64() < b.len() && !loose { return std.f64.NAN }
+    if skip_blank(b, end).to_u64() < b.len() && !loose { return std.f64.NAN }
     if sign == '-' { -x } else { x }
 }
 
 @inline(never) @overflow(wrap)
-priv fn skip_blank(b: [u8], from: u32) -> (u32, bool) {
+priv fn skip_blank(b: [u8], from: u32) -> u32 {
     let i = from
     while byte(b, i) == ' ' || byte(b, i) - 9 < 5 { i += 1 }
-    (i, true)
+    i
 }
 
 /// Writes `x` like JavaScript does, except that it stops at 15 digits, where 0.1 + 0.2 is still 0.3.
@@ -81,16 +80,19 @@ priv fn put_number(mut s: Script, x: f64) {
     if a > std.f64.MAX { return put_name(mut s, N_INFINITY) }
     if a == 0.0 { return put_byte(mut s, '0') }
     // `a` is `d` times ten to the power of `e`, with 15 digits in `d`.
-    let e: i32 = -14
+    let e: i32 = 0
     let d = a
-    if d >= 1e15 { while d >= 1e15 { d /= 10.0; e += 1 } } else {
+    while d >= 1e15 {
+        d /= 10.0
+        e += 1
+    }
+    if e == 0 {
         // Multiplying by one exact power rounds once, where many small steps would add up.
         let up: u32 = 0
         while up < 330 && a * power_of_ten(up) < 1e14 { up += 1 }
         d = a * power_of_ten(up)
         e = -(up.to_i32())
     }
-    if a >= 1e15 { e = (e + 14) }
     let digits = d.round().to_u64()
     let count: i32 = if digits >= 1_000_000_000_000_000 { 16 } else { 15 }
     while digits % 10 == 0 && digits > 0 {

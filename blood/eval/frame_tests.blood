@@ -45,16 +45,16 @@ test "a frame does not depend on the frames, or compositions, drawn before it" {
     let out = dlist.List.new()
     // Playing through, then jumping about, with something else in between.
     for i in 0u32..=20 {
-        ev.frame(c, i.to_f32() * 3.0, geom.IDENTITY, 100, 100, mut out)
+        ev.frame(mut c, i.to_f32() * 3.0, geom.IDENTITY, 100, 100, mut out)
         assert out.ops.len() > 4 || i == 20
         assert same_list(out, want[i])
     }
     for i in 0u32..60 {
         let k = i * 13 % 21
-        ev.frame(other, i.to_f32(), geom.IDENTITY, 100, 100, mut out)
-        ev.frame(c, k.to_f32() * 3.0, geom.IDENTITY, 100, 100, mut out)
+        ev.frame(mut other, i.to_f32(), geom.IDENTITY, 100, 100, mut out)
+        ev.frame(mut c, k.to_f32() * 3.0, geom.IDENTITY, 100, 100, mut out)
         assert same_list(out, want[k])
-        ev.frame(c, k.to_f32() * 3.0, geom.IDENTITY, 100, 100, mut out)
+        ev.frame(mut c, k.to_f32() * 3.0, geom.IDENTITY, 100, 100, mut out)
         assert same_list(out, want[k])
     }
 }
@@ -63,9 +63,9 @@ test "once warm, frames do not allocate" {
     let c = mk_busy()
     let ev = Evaluator.new()
     let out = dlist.List.new()
-    for i in 0u32..360 { ev.frame(c, (i % 60).to_f32() + 0.25, geom.IDENTITY, 100, 100, mut out) }
+    for i in 0u32..360 { ev.frame(mut c, (i % 60).to_f32() + 0.25, geom.IDENTITY, 100, 100, mut out) }
     let before = std.perf.heap_allocs()
-    for i in 0u32..120 { ev.frame(c, (i % 60).to_f32() + 0.25, geom.IDENTITY, 100, 100, mut out) }
+    for i in 0u32..120 { ev.frame(mut c, (i % 60).to_f32() + 0.25, geom.IDENTITY, 100, 100, mut out) }
     assert std.perf.heap_allocs() - before == 0
 }
 
@@ -92,11 +92,11 @@ test "strange views and canvases draw nothing or something, but end" {
     let out = dlist.List.new()
     let nan = std.f32.NAN
     for m in [geom.Mat.scaling(0.0, 0.0), geom.Mat.scaling(1e20, 1e20), geom.Mat.scaling(1e-20, 1.0), geom.Mat.translate(nan, 0.0), geom.Mat.scaling(-1.0, 1.0)] {
-        ev.frame(c, 30.0, m, 100, 100, mut out)
-        ev.frame(c, nan, m, 0, 100, mut out)
-        ev.frame(c, std.f32.INFINITY, m, 100, 100, mut out)
-        ev.frame(c, -1e30, m, 4000, 1, mut out)
+        ev.frame(mut c, 30.0, m, 100, 100, mut out)
+        ev.frame(mut c, nan, m, 0, 100, mut out)
+        ev.frame(mut c, std.f32.INFINITY, m, 100, 100, mut out)
+        ev.frame(mut c, -1e30, m, 4000, 1, mut out)
     }
-    ev.frame(c, 30.0, geom.IDENTITY, 0, 0, mut out)
+    ev.frame(mut c, 30.0, geom.IDENTITY, 0, 0, mut out)
     assert out.ops.len() == 0
 }

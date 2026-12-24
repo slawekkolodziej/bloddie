@@ -8,7 +8,7 @@ priv struct Images {
     priv stencils: Vec<Stencil>
 }
 
-priv struct Bitmap {
+pub struct Bitmap {
     /// The host's number for it.
     priv id: u32
     /// Premultiplied pixels of every level, one after another.
@@ -19,19 +19,14 @@ priv struct Bitmap {
     priv content: Area = NO_AREA
 }
 
-@derive(Copy)
+@derive(Copy, Eq)
 priv struct Level { priv at: u64, priv w: u64, priv h: u64 }
 
-/// Where in the list, which is in the order of their numbers, an image is or would be.
-@overflow(wrap)
-priv fn image_slot(m: Images, id: u32) -> u64 {
-    let from: u64 = 0
-    let to = m.list.len()
-    while from < to {
-        let at = (from + to) / 2
-        if m.list[at].id < id { from = at + 1 } else { to = at }
+priv fn find_image(m: Images, id: u32) -> Option<u64> {
+    for i in 0..m.list.len() {
+        if m.list[i].id == id { return .Some(i) }
     }
-    from
+    .None
 }
 
 /// Whether `len` bytes hold a picture this size, of `depth` bytes per pixel.
@@ -39,29 +34,39 @@ priv fn is_picture(width: u32, height: u32, depth: u64, len: u64) -> bool {
     width > 0 && height > 0 && width <= MAX_SIDE && height <= MAX_SIDE && width.to_u64() * height.to_u64() * depth <= len
 }
 
+pub fn Bitmap.empty() -> Bitmap { Bitmap { id: 0, px: [], levels: [] } }
+
+pub fn Bitmap.is_empty(b: Bitmap) -> bool { b.levels.len() == 0 }
+
+pub fn Bitmap.is_same(a: Bitmap, b: Bitmap) -> bool {
+    let n = std.num.min(a.px.len(), b.px.len())
+    a.is_empty() == b.is_empty() && (n == 0 || a.levels[0] == b.levels[0] && a.px[0..n] == b.px[0..n])
+}
+
+/// `width * height` pixels of straight RGBA8. Empty if a side is zero or above 16384 or pixels are missing.
+pub fn Bitmap.new(width: u32, height: u32, rgba: [u8]) -> Bitmap {
+    if is_picture(width, height, 4, rgba.len) { new_bitmap(0, width, height, rgba) } else { Bitmap.empty() }
+}
+
 @overflow(wrap)
 priv fn new_bitmap(id: u32, width: u32, height: u32, rgba: [u8]) -> Bitmap {
     let w = width.to_u64()
     let h = height.to_u64()
     let px = rgba[0..w * h * 4].to_vec()
-    // From the left and from the right, how much is clear in every row, and above and below them.
-    let (left, right, top, bottom) = (w, w, h, h)
+    let (left, right, top, bottom) = (w, 0u64, h, 0u64)
     for y in 0..h {
         let row = px.slice_mut(y * w * 4, (y + 1) * w * 4)
         premultiply_row(mut row)
         let clear = clear_start(row)
         if clear == w { continue }
-        if top == h { top = y }
-        bottom = h - 1 - y
         left = std.num.min(left, clear)
-        while right > 0 && std.bytes.load_u32_le(row, (w - right) * 4) != 0 { right -= 1 }
-        let x = w - right
-        while x < w {
-            if std.bytes.load_u32_le(row, x * 4) != 0 { right = w - 1 - x }
-            x += 1
-        }
+        let x = w
+        while x > right && std.bytes.load_u32_le(row, (x - 1) * 4) == 0 { x -= 1 }
+        right = x
+        top = std.num.min(top, y)
+        bottom = y + 1
     }
-    let content = if top == h { NO_AREA } else { Area { x0: left.to_i32(), y0: top.to_i32(), x1: (w - right).to_i32(), y1: (h - bottom).to_i32() } }
+    let content = Area { x0: left.to_i32(), y0: top.to_i32(), x1: right.to_i32(), y1: bottom.to_i32() }
     Bitmap { id, px: move px, levels: [Level { at: 0, w, h }], content }
 }
 
@@ -85,17 +90,15 @@ priv struct Placed {
 @inline(never)
 @overflow(wrap)
 priv fn place_image(m: Images, id: u32, mat: geom.Mat) -> Option<Placed> {
-    let image = image_slot(m, id)
-    if image == m.list.len() || m.list[image].id != id || area_is_empty(m.list[image].content) { return .None }
+    let .Some(image) = find_image(m, id) else { return .None }
+    if area_is_empty(m.list[image].content) { return .None }
     let .Some(inv) = mat.invert() else { return .None }
     let full = m.list[image].levels[0]
     let shrink = inv.mean_scale()
     let level: u64 = 0
-    let l = full
-    while shrink >= 2.0 && (l.w > 1 || l.h > 1) {
+    while shrink >= 2.0 && (full.w | full.h) >> level.to_u32() > 1 {
         shrink *= 0.5
         level += 1
-        l = half_of(l)
     }
     let w = full.w.to_f32()
     let h = full.h.to_f32()
@@ -103,7 +106,7 @@ priv fn place_image(m: Images, id: u32, mat: geom.Mat) -> Option<Placed> {
     let c = m.list[image].content
     let rim = (3u32 << level.to_u32()).to_f32()
     let part = geom.Rect { x0: (c.x0.to_f32() - rim).max(0.0), y0: (c.y0.to_f32() - rim).max(0.0), x1: (c.x1.to_f32() + rim).min(w), y1: (c.y1.to_f32() + rim).min(h) }
-    .Some(Placed { image, level, inv: geom.Mat.scaling(l.w.to_f32() / w, l.h.to_f32() / h).mul(inv), part })
+    .Some(Placed { image, level, inv: geom.Mat.scaling(side_at(full.w, level).to_f32() / w, side_at(full.h, level).to_f32() / h).mul(inv), part })
 }
 
 /// The pixels of the canvas that a placed image can touch.
@@ -116,28 +119,19 @@ priv fn area_of(p: Placed, mat: geom.Mat) -> Area {
 @inline
 priv fn corners(r: geom.Rect) -> [geom.Vec2; 4] { [geom.vec2(r.x0, r.y0), geom.vec2(r.x1, r.y0), geom.vec2(r.x1, r.y1), geom.vec2(r.x0, r.y1)] }
 
-@inline
-priv fn half_of(l: Level) -> Level { Level { at: 0, w: std.num.max(l.w / 2, 1), h: std.num.max(l.h / 2, 1) } }
+/// How long a side is after so many halvings.
+priv fn side_at(side: u64, level: u64) -> u64 { std.num.max(side >> level.to_u32(), 1) }
 
-/// Makes the levels that a list needs and that are not there yet.
-@overflow(wrap)
-priv fn load_levels(mut m: Images, list: dlist.List) {
-    for op in list.ops {
-        if op is .Image { image, mat, .. } && place_image(m, image, mat) is .Some(p) {
-            while m.list[p.image].levels.len() <= p.level { add_level(mut m.list[p.image]) }
-        }
-    }
-}
-
+/// Appends a level of half the size, each pixel the average of four.
 @inline(never)
+@overflow(wrap)
 priv fn add_level(mut b: Bitmap) {
     let big = b.levels[b.levels.len() - 1]
-    let small = Level { at: b.px.len(), ..half_of(big) }
+    let small = Level { at: b.px.len(), w: side_at(big.w, 1), h: side_at(big.h, 1) }
     halve(mut b.px, big, small)
     b.levels.push(small)
 }
 
-/// Appends a level of half the size, each pixel the average of four.
 @overflow(wrap)
 priv fn halve(mut px: Vec<u8>, big: Level, small: Level) {
     px.resize_u8(small.at + small.w * small.h * 4, 0)

@@ -2,7 +2,7 @@ namespace eval
 
 /// Draws one layer with its masks, matte, effects, opacity and blend mode. Only asks whether the
 /// layer is on now; hidden layers and matte sources are the caller's business.
-priv fn layer(mut ev: Evaluator, comp: model.Comp, index: u64, scene: Scene, mut out: dlist.List) {
+priv fn layer(mut ev: Evaluator, mut comp: model.Comp, index: u64, scene: Scene, mut out: dlist.List) {
     let l = comp.layers[index]
     if !active(l, scene.t) || scene.depth > MAX_DEPTH || !spend(mut ev, 1) { return }
     let alpha = opacity_at(comp, comp.transforms[l.transform.to_u64()].opacity, scene.t)
@@ -12,17 +12,17 @@ priv fn layer(mut ev: Evaluator, comp: model.Comp, index: u64, scene: Scene, mut
     let blend = blend_of(l.blend)
     let c = Chain.start(out)
     if l.effects.len == 0 && l.styles.len == 0 {
-        c.open = masked(mut ev, comp, l, m, scene, mut out)
+        c.open = masked(mut ev, mut comp, l, m, scene, mut out)
         c.fx = out.fx.len()
         if out.ops.len() == c.start { return }
     } else {
-        affected(mut ev, mut c, comp, l, m, scene, mut out)
+        affected(mut ev, mut c, mut comp, l, m, scene, mut out)
         if out.ops.len() == c.start { return }
     }
     let fx = c.pending(out)
     alpha *= c.alpha
     if l.matte != .None && l.matte_layer != model.NONE {
-        matted(mut ev, comp, l, c, fx, alpha, blend, scene, mut out)
+        matted(mut ev, mut comp, l, c, fx, alpha, blend, scene, mut out)
         return
     }
     if !c.open && fx.len == 0 {
@@ -47,7 +47,7 @@ priv fn seal(mut out: dlist.List, start: u64, open: bool) -> geom.Rect {
 }
 
 /// Draws the matte source over the finished layer and keeps what the matte allows.
-priv fn matted(mut ev: Evaluator, comp: model.Comp, l: model.Layer, c: Chain, fx: dlist.Span, alpha: f32, blend: dlist.Blend, scene: Scene, mut out: dlist.List) {
+priv fn matted(mut ev: Evaluator, mut comp: model.Comp, l: model.Layer, c: Chain, fx: dlist.Span, alpha: f32, blend: dlist.Blend, scene: Scene, mut out: dlist.List) {
     let start = c.start
     let r = seal(mut out, start, c.open)
     if fx.len > 0 {
@@ -56,7 +56,7 @@ priv fn matted(mut ev: Evaluator, comp: model.Comp, l: model.Layer, c: Chain, fx
         emit(mut out, .Pop { alpha: 1.0, blend: .Normal, fx, bounds: r })
         wrap(mut out, start, r)
     }
-    let .Some(r) = keep_under(mut ev, comp, l.matte_layer, matte_mode(l.matte), r, scene, mut out) else {
+    let .Some(r) = keep_under(mut ev, mut comp, l.matte_layer, matte_mode(l.matte), r, scene, mut out) else {
         out.ops.truncate(start)
         return
     }
@@ -64,12 +64,12 @@ priv fn matted(mut ev: Evaluator, comp: model.Comp, l: model.Layer, c: Chain, fx
 }
 
 /// Draws layer `index` as a matte over the open layer covering `r`. Answers what may be left of it.
-priv fn keep_under(mut ev: Evaluator, comp: model.Comp, index: u32, mode: dlist.Matte, r: geom.Rect, scene: Scene, mut out: dlist.List) -> Option<geom.Rect> {
+priv fn keep_under(mut ev: Evaluator, mut comp: model.Comp, index: u32, mode: dlist.Matte, r: geom.Rect, scene: Scene, mut out: dlist.List) -> Option<geom.Rect> {
     let inverted = mode == .AlphaInverted || mode == .LumaInverted
     let at = out.ops.len()
     // Only the part under the layer matters, but that cut is not a clip anyone has to honour.
     let spilled = ev.spilled
-    layer(mut ev, comp, index.to_u64(), Scene { clip: r, depth: scene.depth + 1, ..scene }, mut out)
+    layer(mut ev, mut comp, index.to_u64(), Scene { clip: r, depth: scene.depth + 1, ..scene }, mut out)
     ev.spilled = spilled
     if out.ops.len() == at { return if inverted { .Some(r) } else { .None } }
     let s = survey(out, at)
@@ -88,11 +88,11 @@ priv fn matte_mode(m: model.MatteKind) -> dlist.Matte {
 }
 
 /// What the layer itself shows, in layer space placed by `m`.
-priv fn content(mut ev: Evaluator, comp: model.Comp, l: model.Layer, m: geom.Mat, scene: Scene, mut out: dlist.List) {
+priv fn content(mut ev: Evaluator, mut comp: model.Comp, l: model.Layer, m: geom.Mat, scene: Scene, mut out: dlist.List) {
     match l.kind {
         .Precomp { comp: index, width, height, .. } => {
             let inner = Scene { view: m, t: inner_time(comp, l, scene.t), depth: scene.depth + 1, ..scene }
-            composition(mut ev, comp, index, width, height, inner, mut out)
+            composition(mut ev, mut comp, index, width, height, inner, mut out)
         }
         .Solid { width, height, color } => {
             let at = mark(out)
@@ -101,7 +101,7 @@ priv fn content(mut ev: Evaluator, comp: model.Comp, l: model.Layer, m: geom.Mat
         }
         .Image { image } => picture(mut ev, comp, image, m, scene.clip, mut out)
         .Shape { items } => shape_layer(mut ev, comp, items, m, scene, mut out)
-        .Text { text } => { if has(ev, dlist.TEXT) { text_layer(mut ev, comp, l, text, m, scene, mut out) } }
+        .Text { text } => { if has(ev, dlist.TEXT) { text_layer(mut ev, mut comp, l, text, m, scene, mut out) } }
         .Null | .Camera { .. } | .Other => {}
     }
 }

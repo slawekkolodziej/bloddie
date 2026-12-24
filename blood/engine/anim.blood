@@ -10,10 +10,13 @@ pub struct Shared {
     pub evaluator: eval.Evaluator
     pub list: dlist.List
     pub renderer: raster.Renderer
+    pub pool: Pool
+    /// The handle of these buffers.
+    pub home: u64
 }
 
 pub fn Shared.new() -> Shared {
-    Shared { evaluator: eval.Evaluator.new(), list: dlist.List.new(), renderer: raster.Renderer.new() }
+    Shared { evaluator: eval.Evaluator.new(), list: dlist.List.new(), renderer: raster.Renderer.new(), pool: Pool.new(), home: 0 }
 }
 
 pub struct Anim {
@@ -26,11 +29,11 @@ pub struct Anim {
     /// What an archive says about playing it; the host decides.
     pub settings: parse.Settings
     pub surface: raster.Surface
-    /// Per image, what turns its declared size into the size that was decoded.
-    pub image_scale: Vec<geom.Vec2>
+    pub images: Vec<Shown>
+    pub album: Album
     /// The state of its text, if it has any; see glyphs.blood.
     pub letters: Vec<eval.Letters>
-    /// Its expressions, once they are compiled, if it has any.
+    /// Its expressions, if it has any; `expr.settle` fills it.
     pub script: expr.Script
     pub width: u32
     pub height: u32
@@ -44,10 +47,10 @@ pub struct Anim {
 pub fn Anim.load(data: [u8]) -> Anim fails { parse.Error } {
     let parse.Loaded { comp, warnings, assets, slots, settings, .. } = move parse.load(data)?
     let player = playback.Player.new(comp.in_point, comp.out_point, comp.fps)
-    let image_scale = Vec.filled<geom.Vec2>(comp.images.len(), geom.vec2(1.0, 1.0))
+    let images = Vec.filled<Shown>(comp.images.len(), Shown.new())
     Anim {
         comp: move comp, slots: move slots, warnings: move warnings, assets: move assets, player, settings
-        surface: raster.Surface.new(), image_scale: move image_scale, letters: [], script: expr.Script.new()
+        surface: raster.Surface.new(), images: move images, album: Album.new(), letters: [], script: expr.Script.new()
         width: 0, height: 0, mat: geom.IDENTITY, dirty: true, drawn: 0.0
     }
 }
@@ -59,8 +62,14 @@ pub fn Anim.set_view(mut a: Anim, w: u32, h: u32, fit: Fit, ax: f32, ay: f32) ->
     a.width = w
     a.height = h
     a.mat = mat
-    a.dirty = true
+    a.change()
     true
+}
+
+/// Its images may be elsewhere or of another size from now on.
+pub fn Anim.change(mut a: Anim) {
+    a.dirty = true
+    a.album.stale = true
 }
 
 @inline
@@ -70,39 +79,53 @@ pub fn Anim.needs_render(a: Anim) -> bool { a.dirty || a.player.frame() != a.dra
 pub fn Anim.evaluate(mut a: Anim, mut s: Shared) {
     if a.comp.styles.len() > 0 && s.evaluator.modules & dlist.FX != 0 { eval.drop_untouched(mut a.comp) }
     let texts = a.comp.texts.len() > 0 && s.evaluator.modules & dlist.TEXT != 0
-    let live = a.comp.exprs.len() > 0 && s.evaluator.modules & dlist.EXPR != 0
     if texts { begin_text(mut a, mut s) }
-    if live {
-        if !a.script.is_ready() { expr.compile(mut a.script, mut a.comp) }
-        std.mem.swap(mut a.script, mut s.evaluator.script)
-    }
-    s.evaluator.frame(a.comp, a.player.frame(), a.mat, a.width, a.height, mut s.list)
+    a.list_at(mut s, a.player.frame())
     if texts { std.mem.swap(mut a.letters, mut s.evaluator.letters) }
-    if live { std.mem.swap(mut a.script, mut s.evaluator.script) }
-    if a.image_scale.len() == 0 { return }
+}
+
+/// Writes the display list of any frame into `s.list`, with what expressions do to it.
+@inline(never)
+pub fn Anim.list_at(mut a: Anim, mut s: Shared, frame: f32) {
+    std.mem.swap(mut a.script, mut s.evaluator.script)
+    s.evaluator.frame(mut a.comp, frame, a.mat, a.width, a.height, mut s.list)
+    std.mem.swap(mut a.script, mut s.evaluator.script)
+}
+
+/// Has the images of `s.list` drawn with their pictures.
+pub fn Anim.dress(a: Anim, mut s: Shared) {
     for op in mut s.list.ops {
-        if op is .Image { image, mat, alpha, blend, bounds } && image < a.image_scale.len() {
-            let k = a.image_scale[image]
-            op = .Image { image, mat: mat.mul(geom.Mat.scaling(k.x, k.y)), alpha, blend, bounds }
+        if op is .Image { image, mat, alpha, blend, bounds } && image < a.images.len() {
+            let Shown { key, scale, .. } = a.images[image]
+            op = .Image { image: key, mat: mat.mul(geom.Mat.scaling(scale.x, scale.y)), alpha, blend, bounds }
         }
     }
 }
 
-/// Takes a decoded image, straight RGBA. False when the numbers do not add up.
+/// Takes a decoded image, straight RGBA, without an engine that has a pool. False when the numbers do not
+/// add up.
 pub fn Anim.set_image(mut a: Anim, index: u32, w: u32, h: u32, rgba: [u8]) -> bool {
     let pixels = w.to_u64() * h.to_u64()
-    if index >= a.comp.images.len() || pixels == 0 || pixels > MAX_PIXELS || rgba.len() != pixels * 4 { return false }
+    if index >= a.images.len() || pixels == 0 || pixels > MAX_PIXELS || rgba.len() != pixels * 4 { return false }
+    a.use_image(index, index + 1, w, h)
+    a.surface.set_image(index + 1, w, h, rgba)
+    true
+}
+
+/// Draws image `index` with picture `key` from now on, which is `w` by `h` pixels.
+pub fn Anim.use_image(mut a: Anim, index: u32, key: u32, w: u32, h: u32) {
     let declared = a.comp.images[index]
     if !(declared.width > 0.0 && declared.height > 0.0) {
         a.comp.images[index].width = w.to_f32()
         a.comp.images[index].height = h.to_f32()
         declared = a.comp.images[index]
     }
-    a.image_scale[index] = geom.vec2(declared.width / w.to_f32(), declared.height / h.to_f32())
-    a.surface.set_image(index, w, h, rgba)
+    a.images[index].key = key
+    a.images[index].picture_w = w
+    a.images[index].picture_h = h
+    a.images[index].scale = geom.vec2(declared.width / w.to_f32(), declared.height / h.to_f32())
     if a.assets.len() > 0 { drop_embedded(mut a, index) }
     a.dirty = true
-    true
 }
 
 /// Draws `s.list` into `px`, which holds the previous frame unless `fresh`. Answers whether any
@@ -116,6 +139,7 @@ pub fn Anim.paint(mut a: Anim, mut s: Shared, fresh: bool, mut px: [u8], mut rec
 /// Brings `px` up to date. Answers whether any pixel changed; see [[Anim.paint]].
 pub fn Anim.render(mut a: Anim, mut s: Shared, fresh: bool, mut px: [u8], mut rect: [i32; 4]) -> bool {
     a.evaluate(mut s)
+    a.dress(mut s)
     let changed = a.paint(mut s, fresh, mut px, mut rect)
     a.dirty = false
     a.drawn = a.player.frame()

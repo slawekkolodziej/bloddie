@@ -4,16 +4,14 @@ namespace expr
 
 @inline(never) @overflow(wrap)
 priv fn bind(mut s: Script, comp: model.Comp) {
-    s.sites.clear()
-    s.lists_of.clear()
-    s.refs.clear()
-    s.outs.clear()
     s.turn += 1
     s.root_at = std.f64.NAN
+    s.here = model.NONE
     let none = Ref { p: model.Prop.absent(), layer: 0, node: UNDEFINED, role: 0, frame: std.f64.NAN }
     for _ in 0..comp.exprs.len() {
         s.refs.push(none)
         s.outs.push(NO_OUT)
+        s.spots.push(NO_SPOT)
     }
     s.kept_refs = s.refs.len()
     fill(mut s.comp_of, comp.layers.len(), 0)
@@ -21,9 +19,7 @@ priv fn bind(mut s: Script, comp: model.Comp) {
     fill(mut s.above, comp.shapes.len(), model.NONE)
     fill(mut s.layer_with, comp.shapes.len(), 0)
     fill(mut s.owner, comp.transforms.len(), model.NONE)
-    s.wanted.clear()
     for _ in comp.layers { put(mut s.wanted, 0) }
-    s.clocks.clear()
     for _ in comp.comps { s.clocks.push(Clock { turn: 0, at: 0.0 }) }
     for p in comp.params { if p.kind == 10 && !p.value.is_absent() { want(mut s, comp.nums[p.value.at].to_u32(), 2) } }
 
@@ -44,8 +40,8 @@ priv fn bind(mut s: Script, comp: model.Comp) {
 
 priv fn want(mut s: Script, layer: u32, how: u8) { if layer.to_u64() < s.wanted.len() { s.wanted[layer] = s.wanted[layer] | how } }
 
+@inline(never)
 priv fn fill(mut v: Vec<u32>, n: u64, x: u32) {
-    v.clear()
     for _ in 0..n { put(mut v, x) }
 }
 
@@ -54,8 +50,13 @@ priv fn fill(mut v: Vec<u32>, n: u64, x: u32) {
 priv fn note(mut s: Script, layer: u32, node: Value, role: u32, p: model.Prop, drawn: bool) {
     if p.expr.to_u64() >= s.kept_refs { return }
     s.refs[p.expr] = Ref { p, layer, node, role, frame: std.f64.NAN }
-    if drawn { s.sites.push(Site { layer, expr: p.expr, pose: node.kind() == K_POSE && s.owner[node.a()] == model.NONE }) }
+    // Of more than four numbers, like those of a gradient, an expression would only have the first ones.
+    if drawn && s.entry[p.expr] != model.NONE && p.dims <= 4 { s.sites.push(Site { layer, expr: p.expr, pose: node.kind() == K_POSE && s.owner[node.a()] == model.NONE }) }
 }
+
+/// Notes a property that expressions cannot name.
+@inline(never)
+priv fn mark(mut s: Script, layer: u32, node: Value, p: model.Prop) { note(mut s, layer, node, 0, p, true) }
 
 @inline(never)
 priv fn note_pose(mut s: Script, comp: model.Comp, layer: u32, transform: u32) {
@@ -68,8 +69,9 @@ priv fn note_pose(mut s: Script, comp: model.Comp, layer: u32, transform: u32) {
 /// Notes the properties of a mask or shape.
 @inline(never)
 priv fn note_roles(mut s: Script, comp: model.Comp, layer: u32, node: Value) {
-    for r in roles_of(comp, node) {
-        let role = r.to_u32()
+    let row = roles_of(comp, node)
+    for i in 0..10u32 {
+        let role = role_in(row, i)
         if role != 0 { note(mut s, layer, node, role, prop_of(comp, node, role), true) }
     }
 }
@@ -80,12 +82,14 @@ priv fn bind_layer(mut s: Script, comp: model.Comp, i: u32, l: model.Layer) {
     let own = thing(K_LAYER, i)
     match l.kind {
         .Precomp { remap, .. } => note(mut s, i, own, N_TIME_REMAP, remap, true)
-        .Camera { perspective } => note(mut s, i, own, 0, perspective, true)
+        .Camera { perspective } => mark(mut s, i, own, perspective)
         .Shape { items } => bind_shapes(mut s, comp, i, items)
         .Text { text } => {
             let t = comp.texts[text]
             note(mut s, i, thing(K_WORDS, i), N_SOURCE_TEXT, t.doc, true)
-            for p in [t.alignment, t.path_first_margin, t.path_last_margin] { note(mut s, i, own, 0, p, true) }
+            mark(mut s, i, own, t.alignment)
+            mark(mut s, i, own, t.path_first_margin)
+            mark(mut s, i, own, t.path_last_margin)
             for at in t.animators.at..t.animators.at + t.animators.len { bind_animator(mut s, comp, i, comp.animators[at]) }
         }
         _ => {}
@@ -102,7 +106,7 @@ priv fn bind_layer(mut s: Script, comp: model.Comp, i: u32, l: model.Layer) {
     }
     for at in l.styles.at..l.styles.at + l.styles.len {
         let params = comp.styles[at].params
-        for k in params.at..params.at + params.len { note(mut s, i, own, 0, comp.params[k].value, true) }
+        for k in params.at..params.at + params.len { mark(mut s, i, own, comp.params[k].value) }
     }
 }
 
@@ -134,8 +138,8 @@ priv fn bind_shapes(mut s: Script, comp: model.Comp, i: u32, all: model.Span) {
                 .Repeater { transform, start_opacity, end_opacity, .. } => {
                     s.owner[transform] = at
                     note_pose(mut s, comp, i, transform)
-                    note(mut s, i, node, 0, start_opacity, true)
-                    note(mut s, i, node, 0, end_opacity, true)
+                    mark(mut s, i, node, start_opacity)
+                    mark(mut s, i, node, end_opacity)
                 }
                 .Stroke { stroke, .. } => bind_stroke(mut s, comp, i, node, stroke)
                 .GradFill { gradient, .. } => bind_ramp(mut s, comp, i, node, gradient)
@@ -151,23 +155,42 @@ priv fn bind_shapes(mut s: Script, comp: model.Comp, i: u32, all: model.Span) {
 
 priv fn bind_stroke(mut s: Script, comp: model.Comp, i: u32, node: Value, stroke: u32) {
     let k = comp.strokes[stroke]
-    for p in [k.miter, k.dash_offset] { note(mut s, i, node, 0, p, true) }
-    for at in k.dashes.at..k.dashes.at + k.dashes.len { note(mut s, i, node, 0, comp.dashes[at], true) }
+    mark(mut s, i, node, k.miter)
+    mark(mut s, i, node, k.dash_offset)
+    for at in k.dashes.at..k.dashes.at + k.dashes.len { mark(mut s, i, node, comp.dashes[at]) }
 }
 
 priv fn bind_ramp(mut s: Script, comp: model.Comp, i: u32, node: Value, gradient: u32) {
     let g = comp.gradients[gradient]
-    for p in [g.highlight, g.highlight_angle, g.ramp] { note(mut s, i, node, 0, p, true) }
+    mark(mut s, i, node, g.highlight)
+    mark(mut s, i, node, g.highlight_angle)
+    mark(mut s, i, node, g.ramp)
 }
 
 priv fn bind_animator(mut s: Script, comp: model.Comp, i: u32, a: model.Animator) {
     let node = thing(K_WORDS, i)
     note_pose(mut s, comp, i, a.transform)
-    for p in [a.fill, a.fill_opacity, a.fill_hue, a.fill_sat, a.fill_bright, a.stroke, a.stroke_opacity, a.stroke_width, a.tracking, a.line_spacing, a.blur] { note(mut s, i, node, 0, p, true) }
+    mark(mut s, i, node, a.fill)
+    mark(mut s, i, node, a.fill_opacity)
+    mark(mut s, i, node, a.fill_hue)
+    mark(mut s, i, node, a.fill_sat)
+    mark(mut s, i, node, a.fill_bright)
+    mark(mut s, i, node, a.stroke)
+    mark(mut s, i, node, a.stroke_opacity)
+    mark(mut s, i, node, a.stroke_width)
+    mark(mut s, i, node, a.tracking)
+    mark(mut s, i, node, a.line_spacing)
+    mark(mut s, i, node, a.blur)
     bind_selector(mut s, i, node, a.selector)
     for at in a.more_selectors.at..a.more_selectors.at + a.more_selectors.len { bind_selector(mut s, i, node, comp.selectors[at]) }
 }
 
 priv fn bind_selector(mut s: Script, i: u32, node: Value, x: model.Selector) {
-    for p in [x.start, x.end, x.offset, x.amount, x.ease_high, x.ease_low, x.smooth] { note(mut s, i, node, 0, p, true) }
+    mark(mut s, i, node, x.start)
+    mark(mut s, i, node, x.end)
+    mark(mut s, i, node, x.offset)
+    mark(mut s, i, node, x.amount)
+    mark(mut s, i, node, x.ease_high)
+    mark(mut s, i, node, x.ease_low)
+    mark(mut s, i, node, x.smooth)
 }
