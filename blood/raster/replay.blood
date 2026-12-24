@@ -56,9 +56,10 @@ priv fn replay(
     while i < n && s.work < MAX_WORK {
         s.work += 50
         match list.ops[i] {
+            // `DstIn` also clears what lies outside its shape, so it matters even when the shape is not here.
             .Fill { path, rule, paint, blend, bounds } => {
                 let part = area_intersect(area_around(bounds), clip_area(s.clips))
-                if !area_is_empty(part) {
+                if !area_is_empty(part) || blend is .DstIn {
                     if load_paint(mut s.ramp, list, paint, bounds) is .Some(shade) {
                         let job = Job { path, even_odd: rule is .EvenOdd, shade, alpha: 255, blend, area: part }
                         draw(mut s, mut l, list, images, list.path, job, mut px)
@@ -67,7 +68,7 @@ priv fn replay(
             }
             .Image { image, mat, alpha, blend, bounds } => {
                 let part = area_intersect(area_around(bounds), clip_area(s.clips))
-                if !area_is_empty(part) { draw_image(mut s, mut l, list, images, image, mat, alpha, blend, part, mut px) }
+                if !area_is_empty(part) || blend is .DstIn { draw_image(mut s, mut l, list, images, image, mat, alpha, blend, part, mut px) }
             }
             .PushClip { path, rule, bounds } => {
                 if scopes.mate[i] != NO_OP {
@@ -98,9 +99,11 @@ priv fn replay(
                 if scopes.mate[i] != NO_OP {
                     let bounds = if list.ops[scopes.mate[i].to_u64()] is .Push(b) { area_around(b) } else { NO_AREA }
                     let top = l.depth - 1
+                    let spread = NO_REACH
                     for f in fx_of(list, fx) {
                         s.work += area_pixels(l.list[top].touched) * 4
-                        if s.work < MAX_WORK { apply_fx(mut l.list[top], mut s.fx, f, list.nums, bounds) }
+                        if s.work < MAX_WORK { apply_fx(mut l.list[top], mut s.fx, f, list.nums, bounds, spread) }
+                        spread = add_reach(spread, fx_reach(f))
                     }
                     s.clips.depth = l.list[top].clips
                     if blend is .DstIn {
