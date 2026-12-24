@@ -25,8 +25,8 @@ const BLENDS =
 /** What to wait for before `read`; see raster.ts. */
 export const ready = 0 as unknown
 
-/** Layers in use, for all animations. */
-const layers: Context[] = []
+/** Layers of the animation that is being drawn. Shared ones would change their size for every animation. */
+let layers: Context[]
 let depth = 0
 let c: Context
 let now: number
@@ -420,6 +420,7 @@ export function read(bytes: Uint8Array<ArrayBuffer>): Scene {
     c.globalCompositeOperation = blend
   }
   const draw = inside()
+  const own: Context[] = []
 
   const sizes: number[] = []
   const images = Promise.all(
@@ -440,6 +441,7 @@ export function read(bytes: Uint8Array<ArrayBuffer>): Scene {
     draw(to, frame, m) {
       c = to
       now = frame
+      layers = own
       c.resetTransform()
       c.clearRect(0, 0, c.canvas.width, c.canvas.height)
       draw(m, 1)

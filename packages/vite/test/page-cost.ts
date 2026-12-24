@@ -75,9 +75,6 @@ function heavyImage() {
 function prepareTiny(root: string, file: string, variant: string) {
   const dist = here('../../tiny/dist/')
   const out = join(root, 'dist')
-  mkdirSync(out, { recursive: true })
-  copyFileSync(join(root, 'page.css'), join(out, 'page.css'))
-  if (HEAVY) for (const name of ['app.js', 'photo.png']) copyFileSync(join(root, name), join(out, name))
   const said = spawnSync(join(dist, 'flatcli'), [join(out, 'a.fl'), file], { encoding: 'utf8' }).stdout
   if (!said.startsWith('OK')) throw new Error(`${file} does not fit: ${said}`)
   writeFileSync(join(out, 'a.fl'), deflateRawSync(readFileSync(join(out, 'a.fl')), { level: 9 }))
@@ -90,7 +87,8 @@ function prepareTiny(root: string, file: string, variant: string) {
   }
   const early = `<script>for(let u of ${JSON.stringify(wants)})fetch(u${variant === 'tiny-low' ? ',{priority:"low"}' : ''})</script>`
   const code = `<script type="module">${readFileSync(join(dist, 'index.js'), 'utf8')}</script>`
-  writeFileSync(join(out, 'index.html'), page('<bloddie-tiny src="a.fl" style="width:100%;height:100%"></bloddie-tiny>', '', size(file)).replace('</head>', `${early}${code}</head>`))
+  const html = join(out, 'index.html')
+  writeFileSync(html, readFileSync(html, 'utf8').replace('</head>', () => `${early}${code}</head>`))
 }
 
 async function prepare(file: string, variant: string) {
@@ -98,15 +96,6 @@ async function prepare(file: string, variant: string) {
   mkdirSync(root, { recursive: true })
   copyFileSync(file, join(root, 'file.json'))
   const [w, h] = size(file)
-  const look = 'body{margin:0 auto;max-width:42rem;padding:1rem;font:1rem/1.6 system-ui,sans-serif}.box{width:100%;max-height:60vh}bloddie-player{width:100%;height:100%}' + (HEAVY ? heavyCss() : '')
-  if (variant.startsWith('tiny')) {
-    writeFileSync(join(root, 'page.css'), look)
-    if (HEAVY) {
-      writeFileSync(join(root, 'app.js'), heavyScript())
-      writeFileSync(join(root, 'photo.png'), heavyImage())
-    }
-    return prepareTiny(root, file, variant)
-  }
   const tag = `<bloddie-player src="./file.json" autoplay loop width="${w}" height="${h}"></bloddie-player>`
   const lottie = (path: string) => `import lottie from '${here('../node_modules/lottie-web/' + path)}'
 import path from './file.json?url'
@@ -114,6 +103,7 @@ lottie.loadAnimation({ container: document.querySelector('.box'), renderer: 'svg
   const [box, script, code, plugins] = (
     {
       none: ['', '', '', []],
+      tiny: ['<bloddie-tiny src="a.fl" style="width:100%;height:100%"></bloddie-tiny>', '', '', []],
       live: [tag.replace('./file.json', './file-as-it-is.json'), 'main.js', `import ${JSON.stringify(here('../../player/dist/element.js'))}`, []],
       compiled: [tag, '', '', [bloddie({ css: false, still: false })]],
       picture: [tag, '', '', [bloddie({ css: false })]],
@@ -123,7 +113,7 @@ lottie.loadAnimation({ container: document.querySelector('.box'), renderer: 'svg
       lottie: ['', 'main.js', lottie('build/player/lottie.js'), []],
       'lottie-light': ['', 'main.js', lottie('build/player/lottie_light.js'), []],
     } as Record<string, [string, string, string, NonNullable<InlineConfig['plugins']>]>
-  )[variant.replace(/-(low|high)$/, '')]!
+  )[variant.startsWith('tiny') ? 'tiny' : variant.replace(/-(low|high)$/, '')]!
   writeFileSync(join(root, 'page.css'), 'body{margin:0 auto;max-width:42rem;padding:1rem;font:1rem/1.6 system-ui,sans-serif}.box{width:100%;max-height:60vh}bloddie-player{width:100%;height:100%}' + (HEAVY ? heavyCss() : ''))
   if (HEAVY) {
     writeFileSync(join(root, 'app.js'), heavyScript())
@@ -132,6 +122,7 @@ lottie.loadAnimation({ container: document.querySelector('.box'), renderer: 'svg
   if (script) writeFileSync(join(root, script), code)
   writeFileSync(join(root, 'index.html'), page(box, script, [w, h]))
   await build({ root, base: './', logLevel: 'error', build: { assetsInlineLimit: 0 }, plugins })
+  if (variant.startsWith('tiny')) return prepareTiny(root, file, variant)
   // Hints that ask to be sent before or after everything else, whatever the plugin has decided.
   const html = join(root, 'dist/index.html')
   if (/-(low|high)$/.test(variant)) writeFileSync(html, readFileSync(html, 'utf8').replaceAll(',{priority:"low"})', ')').replace(/<script>fetch.*?<\/script>/, (script) => (variant.endsWith('low') ? script.replace(/\)(;b|<)/g, ',{priority:"low"})$1') : script)))
