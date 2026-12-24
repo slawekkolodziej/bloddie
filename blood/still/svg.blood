@@ -100,7 +100,7 @@ pub fn part(l: dlist.List, from: u64, to: u64, area: geom.Rect, images: [str], p
             .PopMatte { mode } => {
                 let _ = s.clips.pop() ?? ""
                 let top = joined(s.open.pop() ?? [])
-                cut(mut s, top, mode)?
+                cut(mut s, top, mode)
             }
             .PopMap { .. } => fail Unfit { reason: "it moves pixels by the colors of another layer" }
         }
@@ -171,7 +171,7 @@ priv fn clip(mut s: Writer, start: str, inside: Vec<Element>) {
 /// Puts `e` over what is there, or uses it to cut that.
 priv fn add(mut s: Writer, e: str, blend: dlist.Blend) fails { Unfit } {
     match blend {
-        .DstIn => cut(mut s, e.replace(MARK, ""), .Alpha)?
+        .DstIn => cut(mut s, e.replace(MARK, ""), .Alpha)
         // Masks are black, so on white they take away as much as they cover.
         .DstOut => {
             let id = name(mut s)
@@ -196,7 +196,7 @@ priv fn all_of(s: Writer) -> str {
 }
 
 /// Leaves what `top` allows of the elements before it.
-priv fn cut(mut s: Writer, top: str, mode: dlist.Matte) fails { Unfit } {
+priv fn cut(mut s: Writer, top: str, mode: dlist.Matte) {
     let id = name(mut s)
     let below = joined(s.open.pop() ?? [])
     if below.is_empty() {

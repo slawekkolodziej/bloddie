@@ -48,7 +48,7 @@ for (const [width, scale] of [[1200, 1], [390, 1], [700, 2]] as const) {
     const of = async (javaScriptEnabled: boolean) => {
       const context = await browser.newContext({ baseURL: baseURL!, javaScriptEnabled, viewport: { width, height: 2600 }, deviceScaleFactor: scale })
       const page = await context.newPage()
-      await page.goto(scale > 1 ? 'dense.html' : 'fits.html')
+      await page.goto('fits.html')
       if (javaScriptEnabled) await swapped(page)
       await page.waitForTimeout(300)
       return { context, page, shot: await page.screenshot() }

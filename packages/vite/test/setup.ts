@@ -33,8 +33,6 @@ export default async function setup() {
   write('late.json', JSON.stringify({ ...hero, layers: hero.layers.map((layer: object) => ({ ...layer, ip: 60 })) }))
   const pages: Record<string, string> = {
     fits: page(grid(FITS)),
-    // On dense screens the player counts the other two in device pixels, and CSS does not.
-    dense: page(grid(FITS.slice(0, 3))),
     frozen: page('<bloddie-player src="./frozen.json" autoplay loop style="width:60%"></bloddie-player><p>below</p>'),
     moving: page('<bloddie-player src="./hero.json" autoplay loop></bloddie-player><p>below</p>'),
     ratio: page('<bloddie-player src="./hero.json" width="3" height="1"></bloddie-player><p>below</p>'),
