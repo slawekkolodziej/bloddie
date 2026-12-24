@@ -82,6 +82,7 @@ test('without the modules every file still draws, only with less in it', async (
     throw new Error('offline')
   }
   const complaints: string[] = []
+  const { warn } = console
   console.warn = (text: string) => complaints.push(text)
   let lacking = 0
   for (const name of corpusFiles()) {
@@ -97,6 +98,7 @@ test('without the modules every file still draws, only with less in it', async (
     if ((await engine.extend(engine.needs(id))).length) lacking++
     expect(() => draw(engine, id), name).not.toThrow()
   }
+  console.warn = warn
   expect(lacking).toBeGreaterThan(100)
   expect(complaints.length).toBeGreaterThanOrEqual(lacking)
 })

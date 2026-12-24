@@ -132,8 +132,8 @@ test "losing the shared buffers to a trap costs nothing but new ones" {
     let raw = std.hot.try_with_box<Engine, u64>(h) { e => e.shared } ?? 0
     let lost = std.hot.try_box_take<Shared>(raw)
     assert lost.is_some()
-    assert with_shared(h) { mut s => with_anim(h, id) { mut a => 7 } } == 7
-    assert with_shared(h) { mut s => 8 } == 8
+    assert with_shared(h) { mut _ => with_anim(h, id) { mut _ => 7 } } == 7
+    assert with_shared(h) { mut _ => 8 } == 8
 }
 
 test "an animation lost to a trap answers bad id, can be unloaded, and spares the others" {

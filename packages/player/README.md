@@ -65,13 +65,18 @@ import { configure } from 'bloddie'
 configure({ workerUrl: '/static/worker.js', wasmUrl: '/static/engine.wasm' })
 ```
 
-Keep `fonts.js` next to `worker.js`: the worker loads it for files whose text has no embedded glyphs.
-Such text uses the font files the animation links to or carries, then fonts installed on the device.
+Keep the files of the package together. Next to `engine.wasm` are its modules (`shapes.wasm`, `fx.wasm`,
+`text.wasm`, `zip.wasm`), and next to `worker.js` are `fonts.js` and `images.js`. Each is downloaded only when
+an animation needs it. If one is missing, the animation plays without that feature and says so in the
+`warnings` of `ready`.
+
+Text without embedded glyphs uses the font files the animation links to or carries, then fonts installed on the device.
 Fonts that the page itself loads do not reach the worker.
 
 Content-Security-Policy: `script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'`, and `connect-src` for
 the animations. Loading the package from another origin adds `blob:` to `worker-src`. No `unsafe-eval`,
-no inline styles.
+no inline styles. Vite inlines small files as `data:` URLs, which
+such a policy blocks: set `build.assetsInlineLimit` to `0`.
 
 ## Browsers
 

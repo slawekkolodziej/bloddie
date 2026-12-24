@@ -105,8 +105,9 @@ priv fn replay(
                     let top = l.depth - 1
                     let spread = NO_REACH
                     for f in fx_of(list, fx) {
+                        if !s.has_fx { break }
                         s.scan.work += area_pixels(l.list[top].touched) * 4
-                        if s.has_fx && s.scan.work < MAX_WORK { apply_fx(mut l.list[top], mut s.fx, f, list.nums, bounds, spread) }
+                        if s.scan.work < MAX_WORK { apply_fx(mut l.list[top], mut s.fx, f, list.nums, bounds, spread) }
                         spread = add_reach(spread, fx_reach(f))
                     }
                     s.clips.depth = l.list[top].clips
@@ -128,7 +129,7 @@ priv fn replay(
             .PopMap(m) => {
                 if scopes.mate[i] != NO_OP {
                     s.clips.depth = l.list[l.depth - 1].clips
-                    if l.depth > 1 {
+                    if s.has_fx && l.depth > 1 {
                         s.scan.work += area_pixels(l.list[l.depth - 2].area) * 8
                         displace(mut l, mut s.fx, list.nums, m, layer_area(list, scopes, scopes.parent[i], NO_AREA))
                     }

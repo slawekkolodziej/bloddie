@@ -79,6 +79,9 @@ pub fn Renderer.render(mut r: Renderer, mut s: Surface, list: dlist.List, mut px
     if list.width == 0 || list.height == 0 || list.width > MAX_SIDE || list.height > MAX_SIDE { return nothing }
     let canvas = canvas_area(list)
     if px.len < area_pixels(canvas) * 4 { return nothing }
+    r.scratch.has_fx = r.modules & dlist.FX != 0
+    r.new.has_fx = r.scratch.has_fx
+    r.old.has_fx = r.scratch.has_fx
     find_scopes(mut r.new, list)
     let known = s.drawn && !fresh && s.seen == s.images.version && s.last.width == list.width && s.last.height == list.height
     let area = if known { find_damage(s.last, list, mut r.old, r.new, mut r.marks) } else { canvas }
@@ -87,7 +90,6 @@ pub fn Renderer.render(mut r: Renderer, mut s: Surface, list: dlist.List, mut px
     if area_is_empty(area) { return nothing }
     remember(mut s.last, list)
     r.scratch.scan.work = 0
-    r.scratch.has_fx = r.modules & dlist.FX != 0
     let opaque = replay(mut r.scratch, mut r.layers, list, r.new, s.images, mut px, area)
     if !opaque {
         let view = view_of(canvas)
