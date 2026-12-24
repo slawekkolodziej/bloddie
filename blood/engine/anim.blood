@@ -121,7 +121,7 @@ pub fn Anim.use_image(mut a: Anim, index: u32, key: u32, w: u32, h: u32) {
     }
     a.images[index] = Shown { key, scale: geom.vec2(declared.width / w.to_f32(), declared.height / h.to_f32()) }
     // The encoded file has done its job: the host keeps it.
-    a.assets.retain { file => !(file.kind == .Image && file.index == index) }
+    for file in mut a.assets { if file.kind == .Image && file.index == index { file.data = [] } }
     a.dirty = true
 }
 

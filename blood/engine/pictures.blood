@@ -12,6 +12,7 @@ priv struct Pool {
 
 priv struct Picture {
     /// Never used again soon, so a frame that shows a new version of an image differs from the last one.
+    /// 0 if this place is free.
     priv key: u32
     priv users: u32
     priv width: u32
@@ -36,10 +37,13 @@ priv fn pixels_in(p: Pool) -> u64 {
 /// Ends one use. The last one frees the picture.
 @inline(never)
 priv fn release(mut p: Pool, key: u32) {
+    if key == 0 { return }
     let .Some(i) = find(p, key) else { return }
     p.list[i].users -= 1
-    if p.list[i].users == 0 { let _ = p.list.try_remove(i) }
+    if p.list[i].users == 0 { p.list[i] = no_picture() }
 }
+
+priv fn no_picture() -> Picture { Picture { key: 0, users: 0, width: 0, height: 0, bitmap: raster.Bitmap.empty() } }
 
 /// Moves the pictures that `l` shows, each maybe several times, `out` of the pool to a surface or back.
 priv fn pass(h: u64, l: dlist.List, mut s: raster.Surface, out: bool) {
@@ -73,11 +77,16 @@ priv fn switch_picture(mut a: Anim, mut p: Pool, index: u32, use_: Use, mut new:
         .None => { a.images[index].key = 0 }
         .New { w, h } => {
             if new.is_empty() { return BAD_ARGUMENT }
+            if pixels_in(p) + w.to_u64() * h.to_u64() > MAX_POOL { return TOO_BIG }
             p.last = p.last % (dlist.GLYPH_IMAGES - 1) + 1
             a.use_image(index, p.last, w, h)
-            p.list.push(Picture { key: p.last, users: 1, width: w, height: h, bitmap: std.mem.replace(mut new, raster.Bitmap.empty()) })
+            let i = find(p, 0) ?? p.list.len()
+            if i == p.list.len() { p.list.push(no_picture()) }
+            let place = Picture { key: p.last, users: 1, width: w, height: h, bitmap: std.mem.replace(mut new, raster.Bitmap.empty()) }
+            p.list[i] = move place
         }
         .Shared { key } => {
+            if key == 0 { return BAD_ARGUMENT }
             let .Some(i) = find(p, key) else { return BAD_ARGUMENT }
             p.list[i].users += 1
             a.use_image(index, key, p.list[i].width, p.list[i].height)
@@ -91,8 +100,6 @@ priv fn switch_picture(mut a: Anim, mut p: Pool, index: u32, use_: Use, mut new:
 /// Supplies image `index`, or takes it away if there are no pixels.
 pub fn image(h: u64, id: u32, index: u32, w: u32, height: u32, rgba: [u8]) -> i32 {
     if rgba.len() == 0 { return use_picture(h, id, index, .None, raster.Bitmap.empty()) }
-    let used = lend<Engine, u64>(h, ENGINE) { mut e => pixels_in(e.pool) } ?? 0
-    if used + w.to_u64() * height.to_u64() > MAX_POOL { return TOO_BIG }
     use_picture(h, id, index, .New { w, h: height }, raster.Bitmap.new(w, height, rgba))
 }
 

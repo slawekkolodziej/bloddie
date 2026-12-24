@@ -50,13 +50,15 @@ pub fn Surface.set_image(mut s: Surface, id: u32, width: u32, height: u32, rgba:
 
 /// Has `Op.Image` with this number draw `b`, or if it does already, puts that back into `b`.
 pub fn Surface.exchange(mut s: Surface, id: u32, mut b: Bitmap) {
-    if find_image(s.images, id) is .Some(i) {
-        if s.images.list.try_remove(i) is .Some(own) { b = move own }
-    } else if !b.is_empty() {
-        b.id = id
-        s.images.list.push(std.mem.replace(mut b, Bitmap.empty()))
-    }
+    let there = find_image(s.images, id)
+    let i = there ?? find_image(s.images, NO_IMAGE) ?? s.images.list.len()
+    if i == s.images.list.len() { s.images.list.push(Bitmap.empty()) }
+    std.mem.swap(mut s.images.list[i], mut b)
+    s.images.list[i].id = if there.is_some() { NO_IMAGE } else { id }
 }
+
+/// Marks a free place in the list.
+priv const NO_IMAGE: u32 = 0xFFFF_FFFF
 
 /// Stores the 8-bit coverage that `Paint.Stencil` draws through. Ignored like a bad image.
 pub fn Surface.set_stencil(mut s: Surface, id: u32, width: u32, height: u32, coverage: [u8]) {

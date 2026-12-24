@@ -25,7 +25,7 @@ priv fn shown(h: u64, id: u32, mut px: Vec<u8>, x: u64, y: u64) -> (u8, bool) {
     (px[(y * 200 + x) * 4], changed == 1)
 }
 
-priv fn pool_size(h: u64) -> (u64, u64) { lend<Engine, (u64, u64)>(h, ENGINE) { mut e => (e.pool.list.len(), pixels_in(e.pool)) } ?? (99, 99) }
+priv fn pool_size(h: u64) -> (u64, u64) { lend<Engine, (u64, u64)>(h, ENGINE) { mut e => (e.pool.list.count { p => p.key != 0 }, pixels_in(e.pool)) } ?? (99, 99) }
 
 test "an animation tells how large the images of a frame are on the canvas" {
     let h = ready()
@@ -108,7 +108,7 @@ test "images that cannot be are refused and change nothing" {
     let px = std.Vec.zeroed_u8(200 * 200 * 4)
     assert image(h, id, 0, 10, 10, flat(10, 80)) == 0
     assert image(h, id, 0, 10, 11, flat(10, 90)) == BAD_ARGUMENT
-    assert image(h, id, 0, 0xFFFF_FFFF, 0xFFFF_FFFF, [1]) == TOO_BIG
+    assert image(h, id, 0, 0xFFFF_FFFF, 0xFFFF_FFFF, [1]) == BAD_ARGUMENT
     assert image(h, id, 2, 10, 10, flat(10, 80)) == BAD_ARGUMENT
     assert image_share(h, id, 0, id, 1) == BAD_ARGUMENT
     assert image_share(h, id, 2, id, 0) == BAD_ARGUMENT
