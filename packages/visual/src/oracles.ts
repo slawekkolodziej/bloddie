@@ -1,0 +1,116 @@
+import { existsSync, readFileSync, writeFileSync } from "node:fs"
+import { createRequire } from "node:module"
+import { join } from "node:path"
+import type { CorpusFile, Shot, Size } from "./corpus.ts"
+import { ensureDir, REFS } from "./paths.ts"
+import { type Outcome, runPool } from "./pool.ts"
+
+const require = createRequire(import.meta.url)
+const version = (name: string): string => JSON.parse(readFileSync(packageFile(name, "package.json"), "utf8")).version
+
+/** Packages with an `exports` map hide their files from `require.resolve`. */
+export function packageFile(name: string, file: string): string {
+  for (const dir of require.resolve.paths(name)!) if (existsSync(join(dir, name, file))) return join(dir, name, file)
+  throw new Error(`${name}/${file} is not installed; run pnpm install`)
+}
+
+export interface Renderer {
+  name: string
+  /** Part of the cache key. Bump the suffix when the worker's own output changes. */
+  key: string
+  worker: string
+  dir: string
+}
+
+export const ORACLES = ["lottie-svg", "lottie-canvas", "skottie"] as const
+export type OracleName = (typeof ORACLES)[number]
+
+const lottieWeb = `${version("lottie-web")}-3`
+export const RENDERERS: Record<OracleName, Renderer> = {
+  "lottie-svg": { name: "lottie-svg", key: `lottie-svg@${lottieWeb}`, worker: "lottie-web.ts", dir: REFS },
+  "lottie-canvas": { name: "lottie-canvas", key: `lottie-canvas@${lottieWeb}`, worker: "lottie-web.ts", dir: REFS },
+  skottie: { name: "skottie", key: `skottie@${version("canvaskit-wasm")}-3`, worker: "skottie.ts", dir: REFS },
+}
+
+export interface RenderJob {
+  renderer: string
+  path: string
+  inPoint: number
+  size: Size
+  frames: number[]
+  outDir: string
+}
+
+export interface RenderResult {
+  warnings: string[]
+}
+
+/** What the cache remembers next to the PNGs, failures included. */
+interface Record_ {
+  status: Outcome<unknown>["status"]
+  path: string
+  frames: number[]
+  error?: string
+  warnings?: string[]
+}
+
+export interface Rendering {
+  status: Outcome<unknown>["status"]
+  error?: string
+  warnings: string[]
+  image(frame: number): string
+}
+
+export function renderDir(renderer: Renderer, file: CorpusFile, size: Size): string {
+  return join(renderer.dir, renderer.key, `${size.w}x${size.h}`, file.hash)
+}
+
+export function rendering(renderer: Renderer, file: CorpusFile, size: Size): Rendering | undefined {
+  const dir = renderDir(renderer, file, size)
+  const record = readRecord(dir)
+  return record && { status: record.status, error: record.error, warnings: record.warnings ?? [], image: (f) => join(dir, `${f}.png`) }
+}
+
+function readRecord(dir: string): Record_ | undefined {
+  const file = join(dir, "record.json")
+  return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : undefined
+}
+
+/** Renders whatever the cache lacks. A recorded failure counts as cached unless `retry` is set. */
+export async function renderMissing(
+  renderer: Renderer,
+  files: CorpusFile[],
+  options: { workers: number; timeoutMs: number; retry: boolean },
+): Promise<void> {
+  const jobs = new Map<string, RenderJob>()
+  const plan = (file: CorpusFile, { size, frames }: Shot) => {
+    const outDir = renderDir(renderer, file, size)
+    const record = readRecord(outDir)
+    if (record && record.status !== "ok" && !options.retry) return
+    const known = record?.status === "ok" ? record.frames : []
+    if (frames.every((f) => known.includes(f))) return
+    const all = [...new Set([...known, ...frames])].sort((a, b) => a - b)
+    jobs.set(outDir, { renderer: renderer.name, path: file.path, inPoint: file.inPoint, size, frames: all, outDir })
+  }
+  for (const file of files) {
+    plan(file, file.shot)
+    if (file.ae) plan(file, file.ae)
+  }
+  if (!jobs.size) return
+  let done = 0
+  await runPool<RenderJob, RenderResult>(renderer.worker, [...jobs.values()], {
+    ...options,
+    onDone(job, outcome) {
+      const record: Record_ = { status: outcome.status, path: job.path, frames: job.frames }
+      if (outcome.status === "ok") record.warnings = outcome.result.warnings
+      else record.error = outcome.error
+      writeFileSync(join(ensureDir(job.outDir), "record.json"), JSON.stringify(record))
+      progress(`${renderer.name} ${++done}/${jobs.size}`, done === jobs.size)
+    },
+  })
+}
+
+export function progress(text: string, last: boolean): void {
+  if (process.stderr.isTTY) process.stderr.write(`\r\x1b[K${text}${last ? "\n" : ""}`)
+  else if (last) process.stderr.write(`${text}\n`)
+}
