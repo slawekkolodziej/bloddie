@@ -146,11 +146,13 @@ priv fn heading(comp: model.Comp, p: model.Prop, t: f64) -> (f64, f64) {
         let k = comp.keys[if n <= before { seg.key - n } else { p.keys.at + n }]
         if k.hold { continue }
         let u = if n == 0 { eased(comp, k, 0, seg.u) } else if n <= before { 1.0 } else { 0.0 }
-        // Not quite at an end, where a curve without a handle has no direction.
-        let s = if k.spatial == model.NONE { 0.0 } else { limit(along(comp, k, u), 0.001, 0.999) }
-        let x = slope(comp, k, 0, s)
-        let y = slope(comp, k, 1, s)
-        if x != 0.0 || y != 0.0 { return (x, y) }
+        let s = if k.spatial == model.NONE { 0.0 } else { along(comp, k, u) }
+        // A curve without a handle has no direction at that end, but next to it.
+        for at in [s, limit(s, 0.001, 0.999)] {
+            let x = slope(comp, k, 0, at)
+            let y = slope(comp, k, 1, at)
+            if x * x + y * y > 1e-9 { return (x, y) }
+        }
     }
     (0.0, 0.0)
 }

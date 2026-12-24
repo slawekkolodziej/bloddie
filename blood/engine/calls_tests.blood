@@ -363,7 +363,11 @@ priv fn look_alike(a: str, b: str) -> bool {
         }
     }
     for i in 0u64..5 {
-        for k in 0..shots[i].len() { if shots[i][k].to_i32() - shots[i + 5][k].to_i32() > 1 || shots[i + 5][k].to_i32() - shots[i][k].to_i32() > 1 { return false } }
+        // The alphas; the colors of a pixel that hardly shows mean little.
+        for p in 0..shots[i].len() / 4 {
+            let k = p * 4 + 3
+            if shots[i][k].to_i32() - shots[i + 5][k].to_i32() > 1 || shots[i + 5][k].to_i32() - shots[i][k].to_i32() > 1 { return false }
+        }
     }
     true
 }
