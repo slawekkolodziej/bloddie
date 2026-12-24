@@ -9,8 +9,8 @@ interface Font {
   /** Everything of the `font` shorthand but the size. */
   style: string
   families: string
-  /** Whether there are files behind it, which load when their characters are first needed. */
-  remote: boolean
+  /** The files behind it. They load when their characters are first needed. */
+  faces: FontFace[]
   /** Characters that need no more waiting. */
   known: Set<string>
 }
@@ -24,6 +24,7 @@ interface Want {
 }
 
 const TIMEOUT_MS = 10_000
+const POLL_MS = 100
 const MAX_FONTS = 256
 /** Glyphs beyond this are cut off, instead of failing on a canvas the browser cannot make. */
 const MAX_SIDE = 4096
@@ -44,7 +45,6 @@ export class Letterer {
   #engine: Engine
   #id: number
   #fonts: Font[] = []
-  #added: FontFace[] = []
 
   constructor(engine: Engine, id: number) {
     this.#engine = engine
@@ -58,15 +58,13 @@ export class Letterer {
       fonts.map(async ({ family, style, source, weight }, index) => {
         const alias = `bloddie-${count++}`
         const slant = /italic|oblique/i.test(style) ? 'italic' : 'normal'
-        const font = { style: `${slant} ${weight || 400}`, families: `${quote(alias)},${quote(family)},sans-serif`, remote: false, known: new Set<string>() }
+        const font = { style: `${slant} ${weight || 400}`, families: `${quote(alias)},${quote(family)},sans-serif`, faces: [] as FontFace[], known: new Set<string>() }
         this.#fonts[index] = font
         const set = faces()
         if (!set || !source) return
         try {
-          const found = await filesOf(source, base, alias, { weight: `${weight || 400}`, style: slant })
-          for (const face of found) set.add(face)
-          this.#added.push(...found)
-          font.remote = found.length > 0
+          font.faces = await filesOf(source, base, alias, { weight: `${weight || 400}`, style: slant })
+          for (const face of font.faces) set.add(face)
         } catch (error) {
           console.warn(`bloddie: font "${family}" was not loaded: ${(error as Error).message}`)
         }
@@ -82,7 +80,7 @@ export class Letterer {
     const wants = this.#wants()
     const missing = new Map<Font, Set<string>>()
     for (const { font, text } of wants) {
-      if (!font.remote) continue
+      if (!font.faces.length) continue
       for (const c of text) {
         if (font.known.has(c)) continue
         if (!missing.has(font)) missing.set(font, new Set())
@@ -95,7 +93,7 @@ export class Letterer {
   }
 
   close() {
-    for (const face of this.#added) faces()?.delete(face)
+    for (const font of this.#fonts) for (const face of font?.faces ?? []) faces()?.delete(face)
   }
 
   #wants(): Want[] {
@@ -148,12 +146,21 @@ export class Letterer {
   }
 }
 
-const fallback: Font = { style: 'normal 400', families: 'sans-serif', remote: false, known: new Set() }
+const fallback: Font = { style: 'normal 400', families: 'sans-serif', faces: [], known: new Set() }
 
 /** Loads what a font needs for some characters. Ones that fail are drawn with the next family. */
 async function fetchFor(font: Font, characters: Set<string>) {
   const loading = faces()!.load(`${font.style} 16px ${font.families}`, [...characters].join(''))
-  await Promise.race([loading.catch(() => {}), new Promise((done) => setTimeout(done, TIMEOUT_MS))])
+  let polls = 0
+  let timer: ReturnType<typeof setInterval>
+  // WebKit never settles the promise of a file that failed; only its status tells.
+  const failed = new Promise<void>((done) => {
+    timer = setInterval(() => {
+      if (++polls * POLL_MS > TIMEOUT_MS || font.faces.every(({ status }) => status !== 'loading')) done()
+    }, POLL_MS)
+  })
+  await Promise.race([loading.catch(() => {}), failed])
+  clearInterval(timer!)
   for (const c of characters) font.known.add(c)
 }
 
