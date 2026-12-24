@@ -129,3 +129,55 @@ and `engine.wasm` otherwise.
 `priority` starts the downloads with an inline script instead of preload links, and the page hands the responses to
 the worker. Safari does not give `as=fetch` preloads to `fetch()`: with links, WebKit made 14 requests instead of 7.
 `worker.js` is among them because browsers ask for worker scripts last: without it the p25 file moves 390 ms later.
+
+## Without an engine: elements that CSS moves
+
+A prototype for files in which things only move, turn, grow and fade. `blood/sheets` compares the display lists of all
+frames, two for each, and finds what keeps its look under a map and an opacity. Each such thing is a `<div>` with a
+still `<svg>` in it, moved by `translate`, `rotate`, `scale` and `opacity` with as few keyframes and curves as stay
+within a quarter pixel at 1000. How the file makes things move does not matter, so parents, nested compositions and
+expressions are covered. `compile(file, { elements: 'name' })` returns `html` and `css`; the plugin does not use it yet.
+
+- **80 of 352** website files qualify (23%): 55 without images and 25 with. The others: a shape changes (55), a line is
+  drawn or changes (53), movement behind a matte (49) or a mask (47), effects (33), color (12), missing images (9), blend
+  modes (6), too many elements (6), other (2).
+- **Size**, HTML and CSS of the 55, gzip: 1.1 KB at p25, 1.9 at the median, 10.2 at p90, at most about 28. The JSON is
+  often larger, but 21 of 55 are not smaller than it. There is nothing else to load.
+- **Match**: compared at 150, 500 and 1300 px in Chromium, and at 150 and 500 in Firefox and WebKit, no file is visibly
+  off. Small pictures are a bit softer, since browsers scale what they have drawn once.
+- **Responsive** by CSS alone. Lengths are parts of the box, `contain` and `cover` are one `min()` or `max()` of container
+  units, and both are within 0.2 px in all three browsers for containers from 120 to 1400 px.
+
+| slow page as above, photo and own code, prioritized | LCP | moves | bytes over the empty page |
+|---|---|---|---|
+| 1.5 KB file: elements | 772 ms | 481 ms | 1.4 KB |
+| compiled, picture, `priority` | 508 | 1281 | 78 |
+| live | 812 | 1277 | 84 |
+| lottie-web light | 1024 | 901 | 47 |
+| 46 KB file: elements | 792 | 512 | 21 |
+| compiled, picture, `priority` | 492 | 1382 | 99 |
+| live | 812 | 1588 | 128 |
+| lottie-web light | 1368 | 1387 | 92 |
+
+**What runs where.** Recorded from the screen while the main thread was blocked for 2 s:
+
+| goes on while blocked | `<div>` around `<svg>` | `<svg>` itself | `<g>` in one `<svg>` |
+|---|---|---|---|
+| Chromium: `translate`, `rotate`, `scale` | yes | **no** | **no** |
+| Chromium: `transform`, `opacity` | yes | yes | yes |
+| Firefox: all of them | yes | yes | yes |
+
+Linux WebKit stops everything, also a plain `<div>`, so it says nothing about Safari. Safari documents all of these as
+accelerated for boxes, and for parts of an SVG only with its new SVG engine. That is why everything is a `<div>`. It has
+to be tried on a real Safari.
+
+**Cost of playing**, 400 px at 2x, CPU of all Chromium processes in ms per second, without a GPU, so that drawing the
+layers counts as well: elements 16 to 52 for seven files and the engine 44 to 94; with 57 elements 118 against 98. The
+main thread takes below 1 for both and 19 to 40 with lottie-web. Layers take 4.5 to 9.5 MB, a canvas 0.7 to 3.
+
+What it cannot do: no `play()`, `seek()`, events, markers or themes, only what CSS has. Files that play once would need
+`forwards`, and starting when scrolled into view needs a script or `animation-timeline`. The HTML grows with it, so a file of
+20 KB delays the first paint of everything by 40 ms.
+
+Two surprises worth keeping: WebKit takes percentages in `translate` from a box rounded to whole pixels, so moves are
+in `cqw`; and Firefox wants a space before a minus sign in `viewBox`.

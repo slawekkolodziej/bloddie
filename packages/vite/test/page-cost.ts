@@ -5,7 +5,8 @@
  *     LIGHTHOUSE=/path/to/node_modules/lighthouse node test/page-cost.ts FILE.json ...
  *
  * The same page is built with Vite in several ways: with an empty box, the live player, compiled animations
- * without and with their picture and with `priority`, and both builds of lottie-web. Variants take turns. As in the player's load-cost.ts,
+ * without and with their picture and with `priority`, both builds of lottie-web, and if asked for with `elements`
+ * an animation that is nothing but elements and CSS. Variants take turns. As in the player's load-cost.ts,
  * the server is slow by itself and the browser shares its cores with busy loops, since Chromium slows neither
  * workers nor their network down. HEAVY=1 gives the page a stylesheet, a script and a main image of its own, as
  * most have, for the variants with `priority` to compete with. By default all responses share the line, as with
@@ -23,6 +24,7 @@ import { fileURLToPath } from 'node:url'
 import { crc32, deflateSync, gzipSync } from 'node:zlib'
 import { chromium } from '@playwright/test'
 import { build, type InlineConfig } from 'vite'
+import { compile } from '../src/compile.ts'
 
 const { LIGHTHOUSE } = process.env
 const RUNS = Number(process.env.RUNS ?? 5)
@@ -70,6 +72,14 @@ function heavyImage() {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))])
 }
 
+/** As large as fits into the box, like the players. */
+async function elements(file: string) {
+  const [w, h] = size(file)
+  const { elements, elementsProblem } = await compile(readFileSync(file), { elements: 'x' })
+  if (!elements) throw new Error(elementsProblem)
+  return `<style>.fit{container-type:size;height:100%;display:grid;grid-template:100%/100%;place-items:center}.fit>.x{width:min(100cqw,${w}*100cqh/${h})}${elements.css}</style><div class="fit">${elements.html}</div>`
+}
+
 async function prepare(file: string, variant: string) {
   const root = join(temp, basename(file), variant)
   mkdirSync(root, { recursive: true })
@@ -87,6 +97,7 @@ lottie.loadAnimation({ container: document.querySelector('.box'), renderer: 'svg
       picture: [tag, '', '', [bloddie()]],
       priority: [tag.replace(' autoplay', ' priority autoplay'), '', '', [bloddie({ still: false })]],
       'picture-priority': [tag.replace(' autoplay', ' priority autoplay'), '', '', [bloddie()]],
+      elements: variant === 'elements' ? [await elements(file), '', '', []] : ['', '', '', []],
       lottie: ['', 'main.js', lottie('build/player/lottie.js'), []],
       'lottie-light': ['', 'main.js', lottie('build/player/lottie_light.js'), []],
     } as Record<string, [string, string, string, NonNullable<InlineConfig['plugins']>]>
@@ -201,7 +212,7 @@ function watch() {
     const box = document.querySelector('.box')
     const player: any = box?.querySelector('bloddie-player')
     const still = player?.querySelector('img')
-    const runs = player ? (still ? still.style.visibility === 'hidden' : player.player?.info) : box?.querySelector('svg g')
+    const runs = player ? (still ? still.style.visibility === 'hidden' : player.player?.info) : box?.querySelector('svg g,.fit')
     // Its frame is on the screen in the frame after the next.
     if (runs) requestAnimationFrame(() => requestAnimationFrame(() => (t.runs = performance.now())))
     else setTimeout(look, 10)
