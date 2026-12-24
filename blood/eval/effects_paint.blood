@@ -28,7 +28,7 @@ priv fn apply_effect(mut ev: Evaluator, mut c: Chain, kind: EffectKind, a: Args,
             let color = dlist.Color { a: unit(a.or(1, 255.0) / 255.0), ..a.color(0) }
             shadow(mut c, if a.on(5) { .Alone } else { .Under }, color, geom.vec2(t.x, -t.y).scale(a.num(3)), a.num(4), 1.0, .Normal, a.m, mut out)
         }
-        .Blur => blur(mut c, a, mut out)
+        .Blur => blur(mut c, comp, l, a, mut out)
         .Choke => choke(mut c, a.num(1), a.m, mut out)
         // Softens over a distance, then cuts into that by a share, twice. The edge ends up as far off.
         .MatteChoker => choke(mut c, (a.num(0) * a.num(1) + a.num(3) * a.num(4)) / 127.0 * geom.clamp(a.or(6, 1.0), 0.0, 100.0), a.m, mut out)
@@ -40,14 +40,41 @@ priv fn apply_effect(mut ev: Evaluator, mut c: Chain, kind: EffectKind, a: Args,
     if c.colors_nothing(out) { c.widen(frame_of(comp, l, a.m), mut out) }
 }
 
-priv fn blur(mut c: Chain, a: Args, mut out: dlist.List) {
+priv fn blur(mut c: Chain, comp: model.Comp, l: model.Layer, a: Args, mut out: dlist.List) {
     let size = geom.max(a.num(0), 0.0) * BLUR_SIGMA
     // Both ways, across only, or down only.
     let ways = a.num(1)
     let s = spread_along(a.m, if ways == 3.0 { 0.0 } else { size }, if ways == 2.0 { 0.0 } else { size })
     if s.x < NO_BLUR && s.y < NO_BLUR { return }
+    let straight = (a.m.b == 0.0 && a.m.c == 0.0) || frame_of(comp, l, a.m).is_empty()
+    if a.on(2) && !straight {
+        let size = size_of(comp, l)
+        blur_within(mut c, corners(a.m, size.x, size.y), s, mut out)
+        return
+    }
     // Blurring commutes with opacity.
     out.fx.push(.Blur { sigma_x: s.x, sigma_y: s.y, repeat_edge: a.on(2) })
+}
+
+/// Blurs a turned layer as if its edge repeated forever. Blurring its frame `q` as well tells how much
+/// the edge has faded; dividing by that brings it back, and what went over the edge is cut off.
+priv fn blur_within(mut c: Chain, q: [geom.Vec2; 4], s: geom.Vec2, mut out: dlist.List) {
+    let r = c.settle(mut out)
+    if r.is_empty() { return }
+    r = soften(r, s.x, s.y)
+    let fx = dlist.Span { at: out.fx.len().to_u32(), len: 1 }
+    out.fx.push(.Blur { sigma_x: s.x, sigma_y: s.y, repeat_edge: false })
+    out.ops.push(.Pop { alpha: 1.0, blend: .Normal, fx, bounds: r })
+    wrap(mut out, c.start, r)
+    let from = mark(out)
+    add_quad(q, mut out)
+    let path = since(out, from)
+    let paint = out.add_paint(solid(rgb(0), 1.0))
+    out.ops.push(.Push { bounds: r })
+    out.ops.push(.Fill { path, rule: .NonZero, paint, blend: .Normal, bounds: r })
+    out.ops.push(.Pop { alpha: 1.0, blend: .Unfade, fx, bounds: r })
+    out.ops.push(.Fill { path, rule: .NonZero, paint, blend: .DstIn, bounds: r })
+    c.drawn(r, mut out)
 }
 
 /// Moves the picture's edge inward, or outward if `by` is negative.

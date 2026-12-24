@@ -187,6 +187,58 @@ test "styles become the effect they are named after" {
     assert shape_of(l) == "F" && color_of(l, 0) == dlist.Color { r: 0.0, g: 1.0, b: 0.0, a: 1.0 }
 }
 
+/// The style's own blend mode, by the number After Effects gives it, for black on a layer.
+priv fn blended(ty: u32, mode: f32) -> dlist.List { styled(ty, [("c", [0.0, 0.0, 0.0]), ("s", [0.0]), ("d", [8.0]), ("bm", [mode])]) }
+
+test "shadows and glows blend with what is below the layer, and the layer covers them" {
+    for ty in [1u32, 3] {
+        let l = blended(ty, 5.0)
+        assert shape_of(l) == "[F][F]"
+        let .Pop { alpha, blend, fx, .. } = l.ops[2] else { assert false; return }
+        assert blend == .Multiply && alpha == 1.0 && l.fx[fx.at.to_u64()] is .Shadow { kind: .Alone, .. }
+        assert l.ops[5] is .Pop { blend: .Normal, .. }
+        assert shape_of(blended(ty, 1.0)) == "[F]"
+    }
+}
+
+test "styles inside the layer blend with it" {
+    assert blended(2, 5.0).fx[0] is .Shadow { kind: .Inner, blend: .Multiply, .. }
+    assert blended(6, 11.0).fx[0] is .Shadow { blend: .Screen, .. }
+    assert blended(7, 5.0).fx[0] is .Shadow { kind: .Center, blend: .Multiply, .. }
+    assert blended(7, 1.0).fx.len() == 0
+}
+
+/// A blur that repeats edges, on a square turned by `degrees`.
+priv fn turned_blur(degrees: f32) -> dlist.List {
+    let c = mk_comp()
+    mk_effect(mut c, "ADBE Gaussian Blur 2", [[10.0], [1.0], [1.0]])
+    let pos = mk_vec(mut c, 50.0, 50.0)
+    let rot = mk_num(mut c, degrees)
+    let transform = mk_tr(mut c, model.Transform { pos, rot, ..mk_transform() })
+    let l = model.Layer { transform, effects: model.Span { at: 0, len: 1 }, ..mk_solid(mut c, 10.0, 0xFF0000) }
+    let _ = mk_list(mut c, [l])
+    mk_frame(c, 0.0)
+}
+
+test "a blur that repeats the edges of a turned layer blurs its frame along and cuts it back" {
+    assert shape_of(turned_blur(0.0)) == "[F]"
+    let l = turned_blur(30.0)
+    assert shape_of(l) == "[[F][F]F]" && l.ops[6] is .Pop { blend: .Unfade, .. } && l.ops[7] is .Fill { blend: .DstIn, .. }
+}
+
+priv fn choke_of(l: dlist.List) -> f32 { if l.fx[0] is .Shadow { kind: .Choke, size, .. } { size } else { 0.0 } }
+
+test "a negative choke spreads the layer, and a Black & White tint is a curve" {
+    let l = mk_one("ADBE Simple Choker", [[1.0], [-6.0]])
+    assert choke_of(l) == -6.0 && bounds_at(l, 2) == mk_rect(33.0, 33.0, 67.0, 67.0)
+    assert choke_of(mk_one("ADBE Matte Choker", [[10.0], [127.0], [10.0], [0.0], [0.0], [100.0], [1.0]])) == 10.0
+    let l = mk_one("ADBE Black&White", [[40.0], [60.0], [40.0], [60.0], [20.0], [80.0], [1.0], [1.0, 0.0, 0.0]])
+    assert l.fx[0] is .Recolor { kind: .Mono, .. } && l.fx[1] is .Recolor { kind: .Table, .. }
+    // Black and white stay, and in between red leads.
+    let v = l.nums.view_of()[7..]
+    assert v[0] == 0.0 && near(v[255], 1.0, 0.01) && v[128] > v[256 + 128] && v[256 + 128] == v[512 + 128]
+}
+
 priv const EVERY_EFFECT: [str; 26] = [
     "ADBE Fill", "ADBE Tint", "ADBE Tritone", "ADBE Stroke", "ADBE Pro Levels2", "ADBE Easy Levels2", "ADBE Drop Shadow", "ADBE Gaussian Blur 2"
     "ADBE Radial Wipe", "ADBE Set Matte3", "ADBE Brightness & Contrast 2", "ADBE HUE SATURATION", "ADBE Invert", "ADBE Black&White", "ADBE Ramp"
@@ -222,7 +274,7 @@ test "absurd parameters never trap and leave the ops balanced" {
     for ty in 0u32..10 {
         for v in [std.f32.NAN, std.f32.INFINITY, 1e30f32, -5.0, 0.0, 200.0] {
             for n in [0u64, 9] {
-                let ps: [(str, [f32]); 9] = [("c", [v, v, v]), ("o", [v]), ("s", [v]), ("d", [v]), ("a", [v]), ("ch", [v]), ("g", [v, v]), ("of", [v, v]), ("ur", [v])]
+                let ps: [(str, [f32]); 9] = [("c", [v, v, v]), ("o", [v]), ("s", [v]), ("d", [v]), ("a", [v]), ("ch", [v]), ("g", [v, v]), ("of", [v, v]), ("bm", [v])]
                 let _ = styled(ty, ps[0..n])
             }
         }

@@ -66,9 +66,9 @@ configure({ workerUrl: '/static/worker.js', wasmUrl: '/static/engine.wasm' })
 ```
 
 Keep the files of the package together. Next to `engine.wasm` are its modules (`shapes.wasm`, `fx.wasm`,
-`warp.wasm`, `text.wasm`, `zip.wasm`), and next to `worker.js` are `fonts.js` and `images.js`. Each is downloaded only when
-an animation needs it. If one is missing, the animation plays without that feature and says so in the
-`warnings` of `ready`.
+`warp.wasm`, `text.wasm`, `zip.wasm`), and next to `worker.js` are `fonts.js` and `images.js`. Each is
+downloaded only when an animation needs it. If one is missing, the animation plays without that feature
+and says so in the `warnings` of `ready`.
 
 Text without embedded glyphs uses the font files the animation links to or carries, then fonts installed on the device.
 Fonts that the page itself loads do not reach the worker.

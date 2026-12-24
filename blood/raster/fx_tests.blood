@@ -261,3 +261,18 @@ test "absurd effects stay bounded" {
         assert px.len() == 4096
     }
 }
+
+test "effects whose module is missing leave the picture as it was" {
+    let l = new_list(32, 32)
+    for x in [1.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 16.0, 16.0, 12.0, 12.0, 1.0, 0.0, 1.0] { l.nums.push(x) }
+    let all = box_of(4.0, 4.0, 28.0, 28.0)
+    add_push(mut l, all)
+    add_solid(mut l, rect(4.0, 4.0, 28.0, 28.0), WHITE)
+    add_pop(mut l, 1.0, .Normal, [.Blur { sigma_x: 2.0, sigma_y: 2.0, repeat_edge: false }, .Warp { kind: .Bulge, m: dlist.Span { at: 0, len: 20 } }])
+    let plain = new_list(32, 32)
+    add_solid(mut plain, rect(4.0, 4.0, 28.0, 28.0), WHITE)
+    let r = Renderer.new()
+    r.modules = 0
+    let s = Surface.new()
+    assert render_with(mut r, mut s, l) == render_once(plain)
+}

@@ -55,6 +55,12 @@ test "an animated expansion needs the module even while it is zero" {
     assert m == dlist.SHAPES
 }
 
+test "wipes and effects that move pixels need only their own module" {
+    for name in ["ADBE Radial Wipe", "ADBE Linear Wipe", "ADBE Venetian Blinds", "ADBE Corner Pin", "ADBE Tile", "ADBE Bulge", "ADBE Displacement Map"] {
+        assert effect_needs(name, true) == dlist.WARP
+    }
+}
+
 test "effects that are off, unknown or only controls need nothing" {
     assert effect_needs("ADBE Drop Shadow", true) == dlist.FX
     assert effect_needs("ADBE Drop Shadow", false) == 0
@@ -77,4 +83,28 @@ test "without its module a mask stays as large as drawn" {
     ev.modules = 0
     ev.frame(c, 0.0, geom.IDENTITY, 100, 100, mut out)
     assert bounds_at(out, 1) == mk_rect(10.0, 10.0, 30.0, 30.0)
+}
+
+/// A square with a blur and a bulge under it, drawn with only `modules` there.
+priv fn mk_partly(modules: u32) -> dlist.List {
+    let c = mk_comp()
+    mk_effect(mut c, "ADBE Gaussian Blur 2", [[10.0], [1.0], [0.0]])
+    mk_effect(mut c, "ADBE Bulge", [[20.0], [20.0], [10.0, 10.0], [2.0]])
+    let l = model.Layer { effects: model.Span { at: 0, len: 2 }, ..mk_solid(mut c, 50.0, 0xFF0000) }
+    let _ = mk_list(mut c, [l])
+    let ev = Evaluator.new()
+    ev.modules = modules
+    let out = dlist.List.new()
+    ev.frame(c, 0.0, geom.IDENTITY, 100, 100, mut out)
+    out
+}
+
+test "either effect module works without the other" {
+    let both = mk_partly(dlist.ALL_MODULES)
+    assert both.fx.len() == 2 && both.fx[0] is .Blur { .. } && both.fx[1] is .Warp { kind: .Bulge, .. }
+    let l = mk_partly(dlist.FX)
+    assert l.fx.len() == 1 && l.fx[0] is .Blur { .. }
+    let l = mk_partly(dlist.WARP)
+    assert l.fx.len() == 1 && l.fx[0] is .Warp { kind: .Bulge, .. }
+    assert shape_of(mk_partly(0)) == "F"
 }

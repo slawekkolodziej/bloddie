@@ -1,8 +1,10 @@
 namespace eval
 
 /// Style numbers in the order they are applied: first what colors the layer, then what shades it,
-/// then what lies under it, so that no shadow or outline gets recolored.
-priv const STYLE_ORDER: [u32; 8] = [GRADIENT_OVERLAY, COLOR_OVERLAY, SATIN, INNER_GLOW, INNER_SHADOW, OUTLINE, OUTER_GLOW, DROP_SHADOW]
+/// then what lies under it, so that no shadow or outline gets recolored. Drop shadows lie lowest, so one
+/// that blends with what is below the layer has to be drawn before a glow does, and any other after.
+priv const STYLE_ORDER: [u32; 9] = [GRADIENT_OVERLAY, COLOR_OVERLAY, SATIN, INNER_GLOW, INNER_SHADOW, OUTLINE, DROP_SHADOW, OUTER_GLOW, DROP_SHADOW]
+priv const LATE: u64 = 8
 
 priv const OUTLINE: u32 = 0
 priv const DROP_SHADOW: u32 = 1
@@ -13,22 +15,38 @@ priv const SATIN: u32 = 6
 priv const COLOR_OVERLAY: u32 = 7
 priv const GRADIENT_OVERLAY: u32 = 8
 
+/// Blend modes by their place in After Effects' menu, from 0, where separators count. Those without a
+/// blend of their own get the closest.
+priv const STYLE_MODES: [dlist.Blend; 31] = [
+    .Normal, .Normal, .Normal, .Normal, .Darken, .Multiply, .ColorBurn, .Multiply, .Darken, .Normal, .Lighten, .Screen, .ColorDodge, .Add, .Lighten
+    .Normal, .Overlay, .SoftLight, .HardLight, .HardLight, .HardLight, .HardLight, .HardMix, .Normal, .Difference, .Exclusion, .Normal, .Hue
+    .Saturation, .Color, .Luminosity
+]
+
+/// Only this many ops are drawn a second time for a style that needs the layer twice.
+priv const MAX_REPEAT: u64 = 2048
+
 /// Applies the layer styles after the layer's effects. `own` is layer to device space, but styles come
 /// after the transform and so measure in the composition's.
 @inline(never)
 @overflow(wrap)
 priv fn add_styles(mut ev: Evaluator, mut c: Chain, comp: model.Comp, l: model.Layer, own: geom.Mat, scene: Scene, mut out: dlist.List) {
     let at = l.styles.at.to_u64()
-    for ty in STYLE_ORDER {
+    for step in 0u64..9 {
         for i in at..at + std.num.min(l.styles.len, MAX_EFFECTS).to_u64() {
             let s = comp.styles[i]
-            if s.ty == ty { add_style(mut ev, mut c, comp, s, args_of(comp, s.params, scene.t, true, scene.view), l, own, scene.t, mut out) }
+            if s.ty != STYLE_ORDER[step] { continue }
+            let a = args_of(comp, s.params, scene.t, true, scene.view)
+            let mode = STYLE_MODES[geom.clamp(a.num(MODE), 0.0, 30.0).to_u64()]
+            // Under a matte there is nothing below to blend with.
+            if s.ty == DROP_SHADOW && (step == LATE) != (mode == .Normal || l.matte != .None) { continue }
+            add_style(mut ev, mut c, comp, s, a, mode, l, own, scene, mut out)
         }
     }
 }
 
 @overflow(wrap)
-priv fn add_style(mut ev: Evaluator, mut c: Chain, comp: model.Comp, s: model.Style, a: Args, l: model.Layer, own: geom.Mat, t: f32, mut out: dlist.List) {
+priv fn add_style(mut ev: Evaluator, mut c: Chain, comp: model.Comp, s: model.Style, a: Args, mode: dlist.Blend, l: model.Layer, own: geom.Mat, scene: Scene, mut out: dlist.List) {
     let alpha = a.share(if s.ty == COLOR_OVERLAY { OWN_OPACITY } else { OPACITY }, a.or(OPACITY, 100.0))
     if alpha < FAINT { return }
     let color = dlist.Color { a: alpha, ..a.color(COLOR) }
@@ -50,20 +68,45 @@ priv fn add_style(mut ev: Evaluator, mut c: Chain, comp: model.Comp, s: model.St
             return
         }
         COLOR_OVERLAY => {
-            c.recolor(two_tone(color, color), alpha, mut out)
-            return
+            if mode == .Normal {
+                c.recolor(two_tone(color, color), alpha, mut out)
+                return
+            }
+            // Light from the center, strong enough to cover all of the layer.
+            by = geom.ORIGIN
+            size = 0.0
+            gain = 65536.0
+            .Center
         }
         _ => {
-            gradient_overlay(mut ev, mut c, comp, s, a, alpha, l, own, t, mut out)
+            gradient_overlay(mut ev, mut c, comp, s, a, mode, alpha, l, own, scene.t, mut out)
             return
         }
     }
-    shadow(mut c, kind, color, by, size, gain, .Normal, a.m, mut out)
+    let below = kind is .Under && mode != .Normal && l.matte == .None
+    if !below || out.ops.len() - c.start > MAX_REPEAT {
+        shadow(mut c, kind, color, by, size, gain, mode, a.m, mut out)
+        return
+    }
+    // On its own, then the layer again on top.
+    let r = c.settle(mut out)
+    let n = out.ops.len()
+    shadow(mut c, .Alone, color, by, size, gain, .Normal, a.m, mut out)
+    let fx = c.pending(out)
+    let bounds = pixels(spread(out, fx, r)).intersect(scene.clip)
+    out.ops.push(.Pop { alpha: opacity_at(comp, comp.transforms[l.transform.to_u64()].opacity, scene.t), blend: mode, fx, bounds })
+    repeat_ops(c.start, n, mut out)
+    c.start = n + 1
+    c.fx = out.fx.len()
+}
+
+priv fn repeat_ops(from: u64, to: u64, mut out: dlist.List) {
+    for i in from..to { out.ops.push(out.ops[i]) }
 }
 
 /// A gradient across the layer's frame, or across what it shows if it has none.
 @overflow(wrap)
-priv fn gradient_overlay(mut ev: Evaluator, mut c: Chain, comp: model.Comp, s: model.Style, a: Args, alpha: f32, l: model.Layer, own: geom.Mat, t: f32, mut out: dlist.List) {
+priv fn gradient_overlay(mut ev: Evaluator, mut c: Chain, comp: model.Comp, s: model.Style, a: Args, mode: dlist.Blend, alpha: f32, l: model.Layer, own: geom.Mat, t: f32, mut out: dlist.List) {
     let r = c.settle(mut out)
     if r.is_empty() { return }
     let colors: u64 = 0
@@ -80,8 +123,8 @@ priv fn gradient_overlay(mut ev: Evaluator, mut c: Chain, comp: model.Comp, s: m
     if a.on(REVERSE) {
         // The same ones again, from the last.
         for i in 0..stops.len {
-            let s = out.stops[(stops.at + stops.len - 1 - i).to_u64()]
-            out.stops.push(dlist.Stop { at: 1.0 - s.at, color: s.color })
+            let stop = out.stops[(stops.at + stops.len - 1 - i).to_u64()]
+            out.stops.push(dlist.Stop { at: 1.0 - stop.at, color: stop.color })
         }
         stops.at += stops.len
     }
@@ -95,6 +138,13 @@ priv fn gradient_overlay(mut ev: Evaluator, mut c: Chain, comp: model.Comp, s: m
     let by = a.point(OFFSET).scale(0.01)
     let middle = geom.vec2(frame.x0 + (0.5 + by.x) * size.x, frame.y0 + (0.5 + by.y) * size.y)
     let radial = a.num(FORM) == 2.0
+    let n = out.ops.len()
+    let again = mode != .Normal && n - c.start <= MAX_REPEAT
     let .Some(inv) = (if radial { along(geom.IDENTITY, middle, half) } else { along(geom.IDENTITY, middle.sub(half), half.scale(2.0)) }) else { return }
-    flood(r, if radial { .Radial { inv, stops, alpha, focal: 0.0 } } else { .Linear { inv, stops, alpha } }, .Atop, mut out)
+    flood(r, if radial { .Radial { inv, stops, alpha, focal: 0.0 } } else { .Linear { inv, stops, alpha } }, if again { mode } else { .Atop }, mut out)
+    if again {
+        // Blending gave color to clear pixels as well, so cut it back to the layer.
+        repeat_ops(c.start, n, mut out)
+        out.ops.push(.PopMatte { mode: .Alpha })
+    }
 }

@@ -50,6 +50,8 @@ pub enum Blend {
     Xor,
     /// Source over destination, cut to the destination's alpha: paint that stays inside a layer.
     Atop,
+    /// Destination over source alpha, where there is any: undoes how a blur fades an edge.
+    Unfade,
 }
 
 /// How a finished mask layer multiplies the layer below it.

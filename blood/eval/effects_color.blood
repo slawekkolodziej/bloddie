@@ -61,10 +61,10 @@ priv fn bend(mut c: Chain, k: Curve, from: u64, to: u64, mut out: dlist.List) {
     if span.abs() < 1e-4 { span = if span < 0.0 { -1e-4 } else { 1e-4 } }
     let power = 1.0 / geom.max(k.gamma, 0.001)
     let at = c.tables(mut out)
-    let v = out.nums.slice_mut(at + from * 256, at + to * 256)
-    for i in 0..v.len {
-        let y = k.low + (k.high - k.low) * geom.power((v[i] - k.black) / span, power)
-        v[i] = geom.clamp(y, geom.min(k.first, k.last), geom.max(k.first, k.last))
+    let values = out.nums.slice_mut(at + from * 256, at + to * 256)
+    for v in mut values {
+        let y = k.low + (k.high - k.low) * geom.power((v - k.black) / span, power)
+        v = geom.clamp(y, geom.min(k.first, k.last), geom.max(k.first, k.last))
     }
 }
 
@@ -96,10 +96,10 @@ priv fn brightness(mut c: Chain, a: Args, mut out: dlist.List) {
     let power = std.f32.exp2(geom.clamp(bright, -150.0, 150.0) / 150.0 * 1.8)
     let bend = geom.clamp(contrast, -50.0, 100.0) * 0.01 * std.f32.PI
     let at = c.tables(mut out)
-    let v = out.nums.slice_mut(at, at + 768)
-    for i in 0..v.len {
-        let x = 1.0 - geom.power(1.0 - v[i], power)
-        v[i] = unit(((-2.0 / 3.0 * bend * x + bend) * x + 1.0 - bend / 3.0) * x)
+    let values = out.nums.slice_mut(at, at + 768)
+    for v in mut values {
+        let x = 1.0 - geom.power(1.0 - v, power)
+        v = unit(((-2.0 / 3.0 * bend * x + bend) * x + 1.0 - bend / 3.0) * x)
     }
 }
 

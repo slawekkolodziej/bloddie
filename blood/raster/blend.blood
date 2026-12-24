@@ -143,6 +143,13 @@ priv fn floats_8(mode: dlist.Blend, dw: simd<u32, 8>, sw: simd<u32, 8>) -> simd<
     let zero = all_f32(0.0)
     let sa = lanes_f32(sw >> 24u32)
     let da = lanes_f32(dw >> 24u32)
+    if mode is .Unfade {
+        let full = all_f32(255.0)
+        let k = std.simd.f32x8.select(sa > zero, full / sa, one)
+        let out = std.simd.u32x8.splat(0u32)
+        for i in 0u32..4 { out = out | (lanes_u32(std.simd.f32x8.min(channel(dw, i * 8, k), full)) << (i * 8)) }
+        return out
+    }
     let to_s = std.simd.f32x8.select(sa > zero, one / sa, zero)
     let to_d = std.simd.f32x8.select(da > zero, one / da, zero)
     let s = Rgb { r: channel(sw, 0, to_s), g: channel(sw, 8, to_s), b: channel(sw, 16, to_s) }
