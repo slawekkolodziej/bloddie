@@ -9,6 +9,10 @@ priv const MAX_JSON: u64 = 32 << 20
 /// 128 MB of nodes. Real files have one for every six to ten bytes.
 priv const MAX_NODES: u64 = 8 << 20
 
+/// Room for so many is made first. Embedded images make long files with few nodes, so how many a
+/// bigger one needs is guessed only when these are full, from what is left of it.
+priv const FIRST_NODES: u64 = 1 << 16
+
 /// `key` is 0 for array elements. `at` is where the value starts in the text. `next` is the
 /// following value in the same object or array and `child` the first one inside; 0 is none.
 @derive(Copy)
@@ -31,7 +35,7 @@ priv fn key(name: [u8]) -> u32 {
 @cold @overflow(wrap)
 priv fn parse_tree(src: [u8]) -> Vec<Node> fails { Error } {
     if src.len() > MAX_JSON { fail .Limits }
-    let nodes: Vec<Node> = Vec.with_capacity(src.len() / 8 + 2)
+    let nodes: Vec<Node> = Vec.with_capacity(std.num.min<u64>(src.len() / 8, FIRST_NODES) + 2)
     put(mut nodes, Node { key: 0, at: 0, next: 0, child: 0 })
     add_nodes(mut nodes, src)?
     nodes
@@ -71,18 +75,13 @@ priv fn add_nodes(mut nodes: Vec<Node>, src: [u8]) fails { Error } {
         i += 1
         let container = c == '{' || c == '['
         if c == '"' {
-            let hash: u32 = 0
-            let escaped = false
-            loop {
-                if i.to_u64() >= src.len() { fail .NotLottie }
-                let d = byte(src, i)
-                i += 1
-                if d == '"' && !escaped { break }
-                escaped = d == '\\' && !escaped
-                hash = hash * 131 + d.to_u32()
-            }
+            let from = i
+            i = end_of_text(src, i)
+            if i.to_u64() >= src.len() { fail .NotLottie }
+            i += 1
             if parent == '{' && k == 0 {
-                k = if hash == 0 { 1 } else { hash }
+                k = key(src[from..i - 1])
+                if k == 0 { k = 1 }
                 continue
             }
         } else if !container { while !ends_scalar(byte(src, i)) { i += 1 } }
@@ -91,6 +90,7 @@ priv fn add_nodes(mut nodes: Vec<Node>, src: [u8]) fails { Error } {
 
         let id = nodes.len().to_u32()
         if nodes.len() == MAX_NODES || depth == MAX_DEPTH { fail .Limits }
+        if nodes.len() == nodes.cap() { nodes.reserve((src.len() - at.to_u64()) / 8 + 2) }
         put(mut nodes, Node { key: k, at, next: 0, child: 0 })
         k = 0
         if last[depth] > 0 { nodes[last[depth]].next = id } else if depth > 0 { nodes[open[depth]].child = id }
@@ -106,6 +106,25 @@ priv fn add_nodes(mut nodes: Vec<Node>, src: [u8]) fails { Error } {
 /// The byte at `i`, or 0 past the end.
 @inline(never)
 priv fn byte(src: [u8], i: u32) -> u8 { if i.to_u64() < src.len() { src[i] } else { 0 } }
+
+/// Where the quote is that ends the string with its first character at `from`, or past the end.
+@inline(never) @overflow(wrap)
+priv fn end_of_text(src: [u8], from: u32) -> u32 {
+    let i = from
+    loop {
+        // Images are embedded as strings of megabytes.
+        while i.to_u64() + 16 <= src.len() {
+            let v = std.simd.u8x16.load(src, i.to_u64())
+            if std.simd.boolx16.any((v == std.simd.u8x16.splat('"')) | (v == std.simd.u8x16.splat('\\'))) { break }
+            i += 16
+        }
+        for _ in 0..16u32 {
+            let c = byte(src, i)
+            if c == '"' || i.to_u64() >= src.len() { return i }
+            i += if c == '\\' { 2 } else { 1 }
+        }
+    }
+}
 
 /// Quotes and brackets end one too, which keeps broken input in step.
 priv fn ends_scalar(c: u8) -> bool { c <= ' ' || c == ',' || c == '"' || (c | 0x20) == 0x7B || (c | 0x20) == 0x7D }
@@ -174,8 +193,7 @@ priv fn raw_at(src: [u8], start: u32) -> [u8] {
     let end = at
     if byte(src, at) == '"' {
         at += 1
-        end = at
-        while byte(src, end) != '"' { end += if byte(src, end) == '\\' { 2 } else { 1 } }
+        end = end_of_text(src, at)
     } else { while !ends_scalar(byte(src, end)) { end += 1 } }
     src[at..end]
 }

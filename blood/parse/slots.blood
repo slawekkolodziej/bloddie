@@ -10,6 +10,8 @@ priv const MAX_SLOT_WORK: u64 = 32 << 20
 pub struct Slots {
     /// The JSON the composition came from; empty when it has no slots.
     priv src: Vec<u8>
+    /// `Loader.host_from` for it.
+    priv host_from: u32
     /// Where in `src` each slot id is that a property or image refers to, and the property that
     /// overrides it, or nothing.
     priv uses: Vec<u32>
@@ -24,7 +26,7 @@ pub struct Slots {
 
 @cold @overflow(wrap)
 priv fn new_slots(mut l: Loader) -> Slots {
-    let s = Slots { src: [], uses: [], given: [], themes: [], rules: [], worn: 0 }
+    let s = Slots { src: [], host_from: l.host_from, uses: [], given: [], themes: [], rules: [], worn: 0 }
     std.mem.swap(mut s.uses, mut l.slot_uses)
     for _ in s.uses { put(mut s.given, []) }
     if !s.uses.is_empty() { append(mut s.src, l.src) }
@@ -82,8 +84,14 @@ priv fn reload(s: Slots, mut comp: model.Comp, worn: u64, changed: u64, json: [u
     }
     append(mut out, "},")
     // The rest of the root object, after its brace.
-    append(mut out, s.src.view_of()[find(s.src, '{') + 1..])
+    let rest = find(s.src, '{') + 1
+    let start = out.len()
+    append(mut out, s.src.view_of()[rest..])
     let l = new_loader(out)?
+    if s.host_from == 0 {
+        l.host_from = start.to_u32()
+        l.host_shift = (rest - start).to_u32()
+    }
     map_file(mut l)?
     std.mem.swap(mut comp, mut l.c)
 }

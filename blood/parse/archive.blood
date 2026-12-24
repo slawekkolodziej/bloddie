@@ -29,7 +29,7 @@ priv fn load_archive(src: [u8], id: str) -> Loaded fails { Error } {
 @cold
 priv fn load_entry(src: [u8], e: Entry) -> Loaded fails { Error } {
     let json = unpack(src, e, MAX_JSON)?
-    load_json(json)?
+    load_json(json, model.NONE)?
 }
 
 /// The text of the manifest. A damaged one is as good as none: the files are still there.

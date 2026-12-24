@@ -18,6 +18,10 @@ priv const MAX_PROBES: u32 = 64
 priv struct Loader {
     src: [u8]
     nodes: Vec<Node>
+    /// The part of `src` from here on is what the host gave, and `host_shift` turns a position in it
+    /// into the host's. `NONE` when nothing of it is, as with archives.
+    host_from: u32
+    host_shift: u32
     c: model.Comp
     /// What `read` found, by row, until the next `read`; 16 is the longest table of fields.
     p: [model.Prop; 16]
@@ -62,7 +66,7 @@ priv const ZERO: model.Prop = model.Prop { at: 0, keys: model.Span { at: 0, len:
 @cold @overflow(wrap)
 priv fn new_loader(src: [u8]) -> Loader fails { Error } {
     let l = Loader {
-        src, nodes: parse_tree(src)?, c: model.Comp.new(), p: [ZERO; 16], n: [0.0; 16], x: [0.0; 1200], warned: 0, heads: [0; 4096], chain: [0]
+        src, nodes: parse_tree(src)?, host_from: model.NONE, host_shift: 0, c: model.Comp.new(), p: [ZERO; 16], n: [0.0; 16], x: [0.0; 1200], warned: 0, heads: [0; 4096], chain: [0]
         defs: [], slots: 0, given: 0, slot_nodes: 0, slot_work: 0, slot_uses: [], keys: [], shapes: [], dash_offset: NOTHING, inds: []
         layer_params: [], version: 0, converted: false
     }

@@ -42,7 +42,7 @@ pub fn load(data: [u8]) -> Loaded fails { Error } { load_animation(data, "")? }
 
 /// `load`, choosing one of `Loaded.animations`.
 pub fn load_animation(data: [u8], id: str) -> Loaded fails { Error } {
-    if is_packed(data) { load_packed(data, id)? } else { load_json(data)? }
+    if is_packed(data) { load_packed(data, id)? } else { load_json(data, 0)? }
 }
 
 /// All of the unpacking code is reached from here.
@@ -50,15 +50,17 @@ pub fn load_animation(data: [u8], id: str) -> Loaded fails { Error } {
 priv fn load_packed(data: [u8], id: str) -> Loaded fails { Error } {
     if is_zip(data) { return load_archive(data, id)? }
     let json = gunzip(data)?
-    load_json(json)?
+    load_json(json, model.NONE)?
 }
 
 /// Frame numbers stay small enough that adding one frame makes a difference in an `f32`.
 priv const MAX_FRAME: f32 = 1e6
 
+/// `host_from` is 0 if the host has `src`, and `NONE` if it does not.
 @cold @overflow(wrap)
-priv fn load_json(src: [u8]) -> Loaded fails { Error } {
+priv fn load_json(src: [u8], host_from: u32) -> Loaded fails { Error } {
     let l = new_loader(src)?
+    l.host_from = host_from
     map_file(mut l)?
     let r = Loaded { comp: model.Comp.new(), warnings: warnings(l), assets: [], animations: [], active: 0, slots: new_slots(mut l), settings: Settings { autoplay: false, loops: 1, speed: 1.0, bounce: false, background: 0 } }
     // Taking `l` apart instead would drop its other fields one by one.

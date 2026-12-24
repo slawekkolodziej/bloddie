@@ -98,8 +98,8 @@ test "precomps and images resolve through assets listed in any order" {
 }
 
 test "embedded images keep only their data" {
-    let c = with_layers("{\"ty\":2,\"refId\":\"i\"}", ",\"assets\":[{\"id\":\"i\",\"w\":3,\"h\":4,\"u\":\"images/\",\"p\":\"data:image/png;base64,AA\",\"e\":1}]")?.comp
-    assert c.names[c.images[0].src] == "data:image/png;base64,AA"
+    let file = "{\"layers\":[{\"ty\":2,\"refId\":\"i\"}],\"assets\":[{\"id\":\"i\",\"w\":3,\"h\":4,\"u\":\"images/\",\"p\":\"data:image/png;base64,AA\",\"e\":1}]}"
+    assert image_source(load(file)?.comp, 0, file) == "data:image/png;base64,AA"
 }
 
 test "compositions that contain themselves are cut" {

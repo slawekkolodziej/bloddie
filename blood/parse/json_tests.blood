@@ -72,3 +72,15 @@ test "style keys turn back into text" {
     let l = new_loader("{}")?
     for k in ["c", "gf", "bm2", "abcd"] { assert l.c.names[key_name(mut l, key(k))] == k }
 }
+
+test "strings end at the first quote that is not escaped, however long they are" {
+    for n in 0u64..40 {
+        for tail in ["", "\\\\", "\\\"", "\\\\\\\"x"] {
+            let s = "x".repeat(n)
+            let file = "{\"a\":\"$s$tail\",\"b\":7}"
+            let l = new_loader(file)?
+            assert num(l, at(l, "b"), 0.0) == 7.0 && raw(l, at(l, "a")).len() == n + tail.len()
+            assert (try new_loader("{\"a\":\"$s$tail")) is .Err(.NotLottie)
+        }
+    }
+}
