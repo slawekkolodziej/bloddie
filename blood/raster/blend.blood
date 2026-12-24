@@ -24,8 +24,8 @@ priv fn each_8(mut dst: [u8], src: [u8], f: (simd<u32, 8>, simd<u32, 8>) -> simd
         let d: [u8; 32] = [0u8; 32]
         let s: [u8; 32] = [0u8; 32]
         if n < 32 {
-            std.slice.copy_bytes(mut d[0..n], dst[i..i + n])
-            std.slice.copy_bytes(mut s[0..n], src[i..i + n])
+            let _ = std.slice.copy_bytes(mut d[0..n], dst[i..i + n])
+            let _ = std.slice.copy_bytes(mut s[0..n], src[i..i + n])
         }
         let sv = if n < 32 { std.simd.u32x8.load(s, 0) } else { std.simd.u32x8.load(src, i) }
         if (sv != zero).any() {
@@ -33,7 +33,7 @@ priv fn each_8(mut dst: [u8], src: [u8], f: (simd<u32, 8>, simd<u32, 8>) -> simd
             let out = f(dv, sv)
             if n < 32 {
                 std.simd.u32x8.store(out, mut d, 0)
-                std.slice.copy_bytes(mut dst[i..i + n], d[0..n])
+                let _ = std.slice.copy_bytes(mut dst[i..i + n], d[0..n])
             } else {
                 std.simd.u32x8.store(out, mut dst, i)
             }

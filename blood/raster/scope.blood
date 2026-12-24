@@ -1,0 +1,101 @@
+/// Which op closes which, and what encloses what. Lists come from untrusted files, so unmatched
+/// and absurdly nested scopes are ignored rather than trusted.
+namespace raster
+
+priv const NO_OP: u32 = 0xFFFF_FFFF
+priv const MAX_DEPTH: u64 = 128
+/// Off-canvas reach of one layer, whatever its effects add up to.
+priv const MAX_TOTAL_REACH: i32 = 12000
+
+priv struct Scopes {
+    /// For `Push`, `PushClip` and their closing ops: the other end. `NO_OP` means "ignore me".
+    priv mate: Vec<u32>
+    /// The innermost scope around each op, by its opening op.
+    priv parent: Vec<u32>
+    /// For `Push`: how far its effects reach.
+    priv reach: Vec<Reach>
+    priv open: Vec<u32>
+    priv balanced: bool
+}
+
+priv fn new_scopes() -> Scopes { Scopes { mate: [], parent: [], reach: [], open: [], balanced: true } }
+
+priv fn find_scopes(mut s: Scopes, list: dlist.List) {
+    s.mate.clear()
+    s.parent.clear()
+    s.reach.clear()
+    s.open.clear()
+    s.balanced = true
+    let too_deep: u64 = 0
+    for i in 0..list.ops.len() {
+        s.mate.push(NO_OP)
+        s.reach.push(NO_REACH)
+        let depth = s.open.len()
+        s.parent.push(if depth == 0 { NO_OP } else { s.open[depth - 1] })
+        match list.ops[i] {
+            .Push(_) | .PushClip { .. } => {
+                if depth < MAX_DEPTH { s.open.push(i.to_u32()) } else {
+                    too_deep += 1
+                    s.balanced = false
+                }
+            }
+            .PopClip => {
+                if too_deep > 0 { too_deep -= 1 } else if depth > 0 && list.ops[s.open[depth - 1].to_u64()] is .PushClip { .. } {
+                    close_scope(mut s, i)
+                } else {
+                    s.balanced = false
+                }
+            }
+            .Pop { fx, .. } => {
+                if too_deep > 0 { too_deep -= 1 } else if close_layer(mut s, list, i) is .Some(at) {
+                    s.reach[at] = total_reach(list, fx)
+                }
+            }
+            .PopMatte(_) => { if too_deep > 0 { too_deep -= 1 } else { let _ = close_layer(mut s, list, i) } }
+            _ => {}
+        }
+    }
+    if s.open.len() > 0 { s.balanced = false }
+}
+
+/// Pairs op `i` with the innermost open scope. The closing op itself lies outside of it.
+priv fn close_scope(mut s: Scopes, i: u64) {
+    let top = s.open.len() - 1
+    let at = s.open[top].to_u64()
+    s.mate[at] = i.to_u32()
+    s.mate[i] = at.to_u32()
+    s.parent[i] = s.parent[at]
+    s.open.truncate(top)
+}
+
+/// Closes the innermost layer, along with any clips left open in it.
+priv fn close_layer(mut s: Scopes, list: dlist.List, i: u64) -> Option<u64> {
+    let k = s.open.len()
+    while k > 0 && list.ops[s.open[k - 1].to_u64()] is .PushClip { .. } { k -= 1 }
+    if k != s.open.len() || k == 0 { s.balanced = false }
+    if k == 0 { return .None }
+    while s.open.len() > k { close_scope(mut s, i) }
+    let at = s.open[k - 1].to_u64()
+    close_scope(mut s, i)
+    .Some(at)
+}
+
+/// The effects of a `Pop`, or none if the span points outside the pool.
+priv fn fx_of(list: dlist.List, s: dlist.Span) -> [dlist.Fx] {
+    let at = s.at.to_u64()
+    let end = at + s.len.to_u64()
+    if end > list.fx.len() { return list.fx.view_of()[0..0] }
+    list.fx.view_of()[at..end]
+}
+
+priv fn total_reach(list: dlist.List, s: dlist.Span) -> Reach {
+    let sum = NO_REACH
+    for f in fx_of(list, s) {
+        let r = fx_reach(f)
+        sum.left = std.num.min(sum.left + r.left, MAX_TOTAL_REACH)
+        sum.top = std.num.min(sum.top + r.top, MAX_TOTAL_REACH)
+        sum.right = std.num.min(sum.right + r.right, MAX_TOTAL_REACH)
+        sum.bottom = std.num.min(sum.bottom + r.bottom, MAX_TOTAL_REACH)
+    }
+    sum
+}

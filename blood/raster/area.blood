@@ -1,8 +1,7 @@
 namespace raster
 
-/// Largest canvas side, and how far off-canvas (blurs, shadows) a layer may still reach.
+/// Largest canvas side.
 priv const MAX_SIDE: u32 = 16384
-priv const MAX_REACH: i32 = 4096
 
 /// Half-open rectangle of whole pixels in device space. Off-canvas layers go negative.
 @derive(Copy, Eq, Show)

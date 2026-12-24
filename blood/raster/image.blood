@@ -1,0 +1,161 @@
+/// Decoded images with a chain of halved copies, so shrinking averages instead of skipping pixels.
+namespace raster
+
+priv struct Bitmap {
+    priv id: u32
+    /// Premultiplied pixels of every level, one after another.
+    priv px: Vec<u8>
+    priv levels: Vec<Level>
+}
+
+@derive(Copy)
+priv struct Level { priv at: u64, priv w: u64, priv h: u64 }
+
+priv struct Images {
+    priv list: Vec<Bitmap>
+    /// Grows with every change, so a surface knows its pixels are stale.
+    priv version: u64
+}
+
+priv fn find_image(m: Images, id: u32) -> Option<u64> {
+    for i in 0..m.list.len() { if m.list[i].id == id { return .Some(i) } }
+    .None
+}
+
+/// Copies straight RGBA8. Ignored when the size is zero, too large or more than `rgba` holds.
+priv fn put_image(mut m: Images, id: u32, width: u32, height: u32, rgba: [u8]) {
+    if width == 0 || height == 0 || width > MAX_SIDE || height > MAX_SIDE { return }
+    let w = width.to_u64()
+    let h = height.to_u64()
+    if rgba.len < w * h * 4 { return }
+    let px: Vec<u8> = []
+    px.reserve(w * h * 4 / 3 * 4 + 64)
+    let i: u64 = 0
+    while i < w * h * 4 {
+        px.push_u32_le(premultiply_px(std.bytes.load_u32_le(rgba, i)))
+        i += 4
+    }
+    let levels: Vec<Level> = [Level { at: 0, w, h }]
+    let big = levels[0]
+    while big.w > 1 || big.h > 1 {
+        let small = Level { at: px.len(), w: std.num.max(big.w / 2, 1), h: std.num.max(big.h / 2, 1) }
+        halve(mut px, big, small)
+        levels.push(small)
+        big = small
+    }
+    let made = Bitmap { id, px: move px, levels: move levels }
+    m.version += 1
+    if find_image(m, id) is .Some(at) { m.list[at] = move made } else { m.list.push(move made) }
+}
+
+priv fn halve(mut px: Vec<u8>, big: Level, small: Level) {
+    // A side that is already 1 px long averages its only pixel with itself.
+    let dx: u64 = if big.w > 1 { 4 } else { 0 }
+    let dy: u64 = if big.h > 1 { big.w * 4 } else { 0 }
+    for y in 0..small.h {
+        for x in 0..small.w {
+            let at = big.at + (y * 2 * big.w + x * 2) * 4
+            let a = std.bytes.load_u32_le(px, at)
+            let b = std.bytes.load_u32_le(px, at + dx)
+            let c = std.bytes.load_u32_le(px, at + dy)
+            let d = std.bytes.load_u32_le(px, at + dx + dy)
+            px.push_u32_le(average_4(a, b, c, d))
+        }
+    }
+}
+
+@inline
+@overflow(wrap)
+priv fn average_4(a: u32, b: u32, c: u32, d: u32) -> u32 {
+    let m: u32 = 0x00FF_00FF
+    let two: u32 = 0x0002_0002
+    let lo = (a & m) + (b & m) + (c & m) + (d & m) + two
+    let hi = ((a >> 8u32) & m) + ((b >> 8u32) & m) + ((c >> 8u32) & m) + ((d >> 8u32) & m) + two
+    ((lo >> 2u32) & m) | (((hi >> 2u32) & m) << 8u32)
+}
+
+/// The level whose pixels come closest to one per device pixel, and the map onto it.
+priv fn pick_level(b: Bitmap, inv: geom.Mat) -> (u64, geom.Mat) {
+    let shrink = inv.det().abs().sqrt()
+    let level: u64 = 0
+    while shrink > 1.5 && level + 1 < b.levels.len() {
+        shrink *= 0.5
+        level += 1
+    }
+    let full = b.levels[0]
+    let l = b.levels[level]
+    let fit = geom.Mat.scaling(l.w.to_f32() / full.w.to_f32(), l.h.to_f32() / full.h.to_f32())
+    (level, fit.mul(inv))
+}
+
+/// Bilinear samples along a row. `inv` maps device space to pixels of the level.
+@overflow(wrap)
+priv fn bitmap_row(mut out: [u8], b: Bitmap, level: u64, inv: geom.Mat, x: i32, y: i32) {
+    let l = b.levels[level]
+    let texels = b.px.view_of()[l.at..l.at + l.w * l.h * 4]
+    let cy = y.to_f32() + 0.5
+    let k = std.simd.f32x8.splat(256.0)
+    let zero = std.simd.f32x8.splat(0.0)
+    // Positions are 24.8 fixed point, shifted half a texel so whole numbers are texel centers.
+    let base_u = std.simd.f32x8.splat((inv.c * cy + inv.tx) * 256.0 - 127.5)
+    let base_v = std.simd.f32x8.splat((inv.d * cy + inv.ty) * 256.0 - 127.5)
+    let max_u = std.simd.f32x8.splat(((l.w - 1) * 256).to_f32())
+    let max_v = std.simd.f32x8.splat(((l.h - 1) * 256).to_f32())
+    let step_u = std.simd.f32x8.splat(inv.a) * k
+    let step_v = std.simd.f32x8.splat(inv.b) * k
+    let at: u64 = 0
+    let px = x
+    while at < out.len {
+        let c = centers(px)
+        let u = lanes_u32(std.simd.f32x8.max(std.simd.f32x8.min(step_u * c + base_u, max_u), zero))
+        let v = lanes_u32(std.simd.f32x8.max(std.simd.f32x8.min(step_v * c + base_v, max_v), zero))
+        put_8(mut out, at, sample_8(texels, l, u, v))
+        at += 32
+        px += 8
+    }
+}
+
+/// The value repeated in both halves of each lane.
+@inline(always)
+@overflow(wrap)
+priv fn twin(v: simd<u32, 8>) -> simd<u16, 16> { as_halves(v | (v << 16u32)) }
+
+@inline(always)
+@overflow(wrap)
+priv fn sample_8(texels: [u8], l: Level, u: simd<u32, 8>, v: simd<u32, 8>) -> simd<u32, 8> {
+    let us = std.simd.u32x8.to_array(u >> 8u32)
+    let vs = std.simd.u32x8.to_array(v >> 8u32)
+    let tl: [u32; 8] = [0, 0, 0, 0, 0, 0, 0, 0]
+    let tr: [u32; 8] = [0, 0, 0, 0, 0, 0, 0, 0]
+    let bl: [u32; 8] = [0, 0, 0, 0, 0, 0, 0, 0]
+    let br: [u32; 8] = [0, 0, 0, 0, 0, 0, 0, 0]
+    let stride = l.w * 4
+    for i in 0u64..8 {
+        let cu = us[i].to_u64()
+        let cv = vs[i].to_u64()
+        let right: u64 = if cu + 1 < l.w { 4 } else { 0 }
+        let down: u64 = if cv + 1 < l.h { stride } else { 0 }
+        let at = cv * stride + cu * 4
+        tl[i] = std.bytes.load_u32_le(texels, at)
+        tr[i] = std.bytes.load_u32_le(texels, at + right)
+        bl[i] = std.bytes.load_u32_le(texels, at + down)
+        br[i] = std.bytes.load_u32_le(texels, at + down + right)
+    }
+    let low = std.simd.u32x8.splat(255u32)
+    let fu = twin(u & low)
+    let fv = twin(v & low)
+    // Four weights that add up to exactly 256, so flat areas stay flat.
+    let w11 = (fu * fv + std.simd.u16x16.splat(128u16)) >> 8u16
+    let w10 = fu - w11
+    let w01 = fv - w11
+    let w00 = std.simd.u16x16.splat(256u16) - fu - w01
+    let a = as_halves(std.simd.u32x8.from_array(tl))
+    let b = as_halves(std.simd.u32x8.from_array(tr))
+    let c = as_halves(std.simd.u32x8.from_array(bl))
+    let d = as_halves(std.simd.u32x8.from_array(br))
+    let m = std.simd.u16x16.splat(255u16)
+    let half = std.simd.u16x16.splat(128u16)
+    let lo = (a & m) * w00 + (b & m) * w10 + (c & m) * w01 + (d & m) * w11 + half
+    let hi = (a >> 8u16) * w00 + (b >> 8u16) * w10 + (c >> 8u16) * w01 + (d >> 8u16) * w11 + half
+    as_words((lo >> 8u16) | (hi & std.simd.u16x16.splat(0xFF00u16)))
+}
