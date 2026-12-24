@@ -204,19 +204,19 @@ priv fn raw(l: Loader, v: u32) -> [u8] { if v == 0 { b"" } else { raw_at(l.src, 
 @inline(never)
 priv fn word(l: Loader, v: u32) -> u32 { if is_text(l, v) { key(raw(l, v)) } else { 0 } }
 
-/// The unescaped string, "" for anything else. Lone surrogates become U+FFFD.
+/// The unescaped string, empty for anything else. Lone surrogates become U+FFFD.
 @inline(never)
-priv fn text(l: Loader, v: u32) -> str { if is_text(l, v) { unescape(raw(l, v)) } else { "" } }
+priv fn text(l: Loader, v: u32) -> Vec<u8> { if is_text(l, v) { unescape(raw(l, v)) } else { [] } }
 
 /// Whether the string at `start` is `s`.
 @inline(never)
 priv fn says(src: [u8], start: u32, s: [u8]) -> bool { equal(unescape(raw_at(src, start)), s) }
 
 @inline(never)
-priv fn unescape(s: [u8]) -> str {
+priv fn unescape(s: [u8]) -> Vec<u8> {
     let out: Vec<u8> = []
     push_unescaped(mut out, s)
-    to_text(out)
+    out
 }
 
 @inline(never) @overflow(wrap)
@@ -284,18 +284,6 @@ priv fn find(s: [u8], c: u8) -> u64 {
     let i: u64 = 0
     while i < s.len() && s[i] != c { i += 1 }
     i
-}
-
-/// Text that is not UTF-8 keeps its ASCII and gets question marks for the rest.
-@inline(never)
-priv fn to_text(s: [u8]) -> str {
-    try { std.text.from_utf8_slice(s)? } catch {
-        std.Malformed { .. } => {
-            let ascii: Vec<u8> = []
-            for c in s { put(mut ascii, if c < 0x80 { c } else { '?' }) }
-            std.text.from_utf8_slice(ascii) ?? ""
-        }
-    }
 }
 
 /// `push_bytes` and `to_vec` bring in a kilobyte of copying loops.

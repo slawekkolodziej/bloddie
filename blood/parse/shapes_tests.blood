@@ -13,7 +13,7 @@ test "groups nest, whatever order their keys come in" {
         "{\"it\":[{\"ty\":\"tr\",\"r\":{\"k\":45}},{\"it\":[{\"ty\":\"rd\",\"r\":{\"k\":1}},{\"r\":{\"k\":2},\"ty\":\"rd\"}],\"ty\":\"gr\"},{\"ty\":\"rd\",\"r\":{\"k\":3}}],\"nm\":\"outer\",\"ty\":\"gr\"},{\"ty\":\"rd\",\"r\":{\"k\":4}}"
     )?
     let .Shape(top) = c.layers[0].kind else { assert false; return }
-    assert top.len == 2 && c.names[c.shapes[top.at].name] == "outer"
+    assert top.len == 2 && c.names.is(c.shapes[top.at].name, "outer")
     let .Group { items, transform, .. } = c.shapes[top.at].kind else { assert false; return }
     assert items.len == 2 && value_of(c, c.transforms[transform].rot) == [45.0]
     let .Group { items: inner, transform: none, .. } = c.shapes[items.at].kind else { assert false; return }
@@ -126,7 +126,7 @@ test "modifiers read their modes and defaults" {
 
 test "unknown shapes are skipped with one warning" {
     let r = load("{\"layers\":[{\"ty\":4,\"shapes\":[{\"ty\":\"??\"},{\"ty\":\"??\"},{\"ty\":7},{\"ty\":\"rd\"}]}]}")?
-    assert r.comp.shapes.len() == 1 && r.warnings == ["unknown shape type"]
+    assert r.comp.shapes.len() == 1 && lines(r.warnings) == ["unknown shape type"]
 }
 
 test "effects flatten their groups and point at layers by index" {
@@ -134,10 +134,10 @@ test "effects flatten their groups and point at layers by index" {
         "\"ind\":7,\"ef\":[{\"ty\":21,\"nm\":\"Fill\",\"mn\":\"ADBE Fill\",\"en\":0,\"ef\":[{\"ty\":10,\"v\":{\"k\":7}},{\"ty\":5,\"ef\":[{\"ty\":2,\"nm\":\"Color\",\"v\":{\"k\":[1,0,0,1]}}]},{\"ty\":10,\"v\":{\"k\":99}},{\"ty\":6,\"v\":0},{\"ty\":1}]}]"
     )?
     let e = c.effects[c.layers[0].effects.at]
-    assert e.ty == 21 && !e.enabled && c.names[e.match_name] == "ADBE Fill" && e.params.len == 5
+    assert e.ty == 21 && !e.enabled && c.names.is(e.match_name, "ADBE Fill") && e.params.len == 5
     let p = [c.params[e.params.at + i] for i in 0..5u32]
     assert value_of(c, p[0].value) == [0.0]
-    assert c.names[p[1].name] == "Color" && value_of(c, p[1].value) == [1.0, 0.0, 0.0, 1.0]
+    assert c.names.is(p[1].name, "Color") && value_of(c, p[1].value) == [1.0, 0.0, 0.0, 1.0]
     assert value_of(c, p[2].value) == [-1.0]
     assert p[4].value.is_absent()
 }
@@ -146,6 +146,6 @@ test "layer styles keep every parameter under its key" {
     let c = with_layer("\"sy\":[{},{\"nm\":\"Stroke\",\"ty\":0,\"c\":{\"k\":[1,0,0]},\"s\":{\"k\":4}},{\"ty\":8,\"gf\":{\"p\":2,\"k\":{\"k\":[0,1,1,1,1,0,0,0]}}}]")?
     let l = c.layers[0]
     assert l.styles.len == 2 && c.styles[0].params.len == 2
-    assert [c.names[p.name].clone() for p in c.params] == ["c", "s", "gf"]
+    assert [c.names.at(p.name).clone() for p in c.params] == ["c", "s", "gf"]
     assert c.params[2].kind == 2 && c.params[2].value.dims == 8
 }

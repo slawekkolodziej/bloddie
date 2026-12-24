@@ -97,7 +97,7 @@ priv fn gradient_overlay(mut ev: Evaluator, mut c: Chain, comp: model.Comp, s: m
     ev.ramp.clear()
     for i in s.params.at..s.params.at + s.params.len {
         let p = comp.params[i.to_u64()]
-        if comp.names[p.name.to_u64()] == "gf" {
+        if comp.names.is(p.name, "gf") {
             nums_at(comp, p.value, t, mut ev.ramp)
             colors = p.kind.to_u64()
         }

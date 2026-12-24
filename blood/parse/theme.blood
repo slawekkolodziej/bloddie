@@ -22,8 +22,8 @@ priv fn find_themes(src: [u8], start: u32, m: Loader, v: u32, mut r: Loaded) {
         let id = stem(path, 5)
         if allowed != 0 && find_id(m, allowed, id) == 0 { continue }
         let rules: Vec<u8> = []
-        let _ = (try read_theme(src, e, r.animations[r.active], mut room, mut rules)).ok()
-        put(mut r.slots.themes, to_text(id))
+        let _ = (try read_theme(src, e, r.animations.at(r.active), mut room, mut rules)).ok()
+        r.slots.themes.push(id)
         put(mut r.slots.rules, move rules)
     }
     // Without it the file still plays in its own colors.
@@ -32,7 +32,7 @@ priv fn find_themes(src: [u8], start: u32, m: Loader, v: u32, mut r: Loaded) {
 
 /// Writes the rules of the theme in `e` that go for `animation`, each as `"slot":{...},`.
 @cold @overflow(wrap)
-priv fn read_theme(src: [u8], e: Entry, animation: str, mut room: u64, mut out: Vec<u8>) fails { Error } {
+priv fn read_theme(src: [u8], e: Entry, animation: [u8], mut room: u64, mut out: Vec<u8>) fails { Error } {
     let json = unpack(src, e, room)?
     room -= json.len()
     let l = new_loader(json)?

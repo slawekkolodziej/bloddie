@@ -112,14 +112,13 @@ pub fn render(h: u64, id: u32, fresh: u32, mut px: [u8], mut rect: [i32]) -> i32
 
 /// A slot nothing refers to is a mistake worth hearing about, hence `BAD_ARGUMENT`.
 pub fn slot(h: u64, id: u32, name: [u8], json: [u8]) -> i32 {
-    let id_text = try { std.text.from_utf8_slice(name)? } catch { Malformed => return BAD_ARGUMENT }
     let .Some(held) = check_out_anim(h, id) else { return BAD_ID }
     defer put_back_anim(move held)
     let a = held.anim.view_of_mut()
-    set_slot(mut a[0], id_text, json)
+    set_slot(mut a[0], name, json)
 }
 
-priv fn set_slot(mut a: Anim, name: str, json: [u8]) -> i32 {
+priv fn set_slot(mut a: Anim, name: [u8], json: [u8]) -> i32 {
     a.dirty = true
     match (try a.slots.set(mut a.comp, name, json)) {
         .Ok(used) => if used { 0 } else { BAD_ARGUMENT },
@@ -139,9 +138,8 @@ pub fn theme(h: u64, id: u32, name: [u8]) -> i32 {
 /// Only archives have themes, so this is in the module that unpacks them.
 @inline(never)
 priv fn wear(mut a: Anim, name: [u8]) -> i32 {
-    let theme = try { std.text.from_utf8_slice(name)? } catch { Malformed => return BAD_ARGUMENT }
     a.dirty = true
-    match (try a.slots.wear(mut a.comp, theme)) {
+    match (try a.slots.wear(mut a.comp, name)) {
         .Ok(known) => if known { 0 } else { BAD_ARGUMENT },
         .Err(e) => error_code(e),
     }

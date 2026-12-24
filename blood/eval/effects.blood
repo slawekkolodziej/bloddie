@@ -17,50 +17,52 @@ priv enum EffectKind {
     RadialWipe, LinearWipe, Blinds, Pin, Tile, Bulge, Displace, Stroke, Ramp
 }
 
+priv const KINDS: [(str, EffectKind); 27] = [
+    ("ADBE Fill", .Fill)
+    ("ADBE Tint", .Tint)
+    ("ADBE Tritone", .Tritone)
+    ("ADBE Stroke", .Stroke)
+    ("ADBE Pro Levels2", .Levels)
+    ("ADBE Easy Levels2", .EasyLevels)
+    ("ADBE Drop Shadow", .Shadow)
+    ("ADBE Gaussian Blur 2", .Blur)
+    ("ADBE Gaussian Blur", .Blur)
+    ("ADBE Radial Wipe", .RadialWipe)
+    ("ADBE Set Matte3", .Matte)
+    ("ADBE Brightness & Contrast 2", .Brightness)
+    ("ADBE HUE SATURATION", .Hue)
+    ("ADBE Invert", .Invert)
+    ("ADBE Black&White", .Gray)
+    ("ADBE Ramp", .Ramp)
+    ("ADBE Geometry2", .Transform)
+    ("ADBE Threshold2", .Threshold)
+    ("ADBE Shift Channels", .Shift)
+    ("ADBE Linear Wipe", .LinearWipe)
+    ("ADBE Venetian Blinds", .Blinds)
+    ("ADBE Simple Choker", .Choke)
+    ("ADBE Matte Choker", .MatteChoker)
+    ("ADBE Corner Pin", .Pin)
+    ("ADBE Tile", .Tile)
+    ("ADBE Bulge", .Bulge)
+    ("ADBE Displacement Map", .Displace)
+]
+
 /// By match name, and for files without one by the number bodymovin gives it.
 priv fn kind_of(comp: model.Comp, e: model.Effect) -> EffectKind {
     if !e.enabled { return .Unknown }
-    match comp.names[e.match_name.to_u64()] {
-        "ADBE Fill" => .Fill
-        "ADBE Tint" => .Tint
-        "ADBE Tritone" => .Tritone
-        "ADBE Stroke" => .Stroke
-        "ADBE Pro Levels2" => .Levels
-        "ADBE Easy Levels2" => .EasyLevels
-        "ADBE Drop Shadow" => .Shadow
-        "ADBE Gaussian Blur 2" => .Blur
-        "ADBE Gaussian Blur" => .Blur
-        "ADBE Radial Wipe" => .RadialWipe
-        "ADBE Set Matte3" => .Matte
-        "ADBE Brightness & Contrast 2" => .Brightness
-        "ADBE HUE SATURATION" => .Hue
-        "ADBE Invert" => .Invert
-        "ADBE Black&White" => .Gray
-        "ADBE Ramp" => .Ramp
-        "ADBE Geometry2" => .Transform
-        "ADBE Threshold2" => .Threshold
-        "ADBE Shift Channels" => .Shift
-        "ADBE Linear Wipe" => .LinearWipe
-        "ADBE Venetian Blinds" => .Blinds
-        "ADBE Simple Choker" => .Choke
-        "ADBE Matte Choker" => .MatteChoker
-        "ADBE Corner Pin" => .Pin
-        "ADBE Tile" => .Tile
-        "ADBE Bulge" => .Bulge
-        "ADBE Displacement Map" => .Displace
-        _ => match e.ty {
-            20 => .Tint
-            21 => .Fill
-            22 => .Stroke
-            23 => .Tritone
-            24 => .Levels
-            25 => .Shadow
-            26 => .RadialWipe
-            27 => .Displace
-            28 => .Matte
-            29 => .Blur
-            _ => .Unknown
-        }
+    for (name, kind) in KINDS { if comp.names.is(e.match_name, name) { return kind } }
+    match e.ty {
+        20 => .Tint
+        21 => .Fill
+        22 => .Stroke
+        23 => .Tritone
+        24 => .Levels
+        25 => .Shadow
+        26 => .RadialWipe
+        27 => .Displace
+        28 => .Matte
+        29 => .Blur
+        _ => .Unknown
     }
 }
 

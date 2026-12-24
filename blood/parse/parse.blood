@@ -13,11 +13,11 @@ pub enum Error {
 pub struct Loaded {
     pub comp: model.Comp
     /// What was skipped or repaired, for developers.
-    pub warnings: Vec<str>
+    pub warnings: model.Strings
     /// Images and fonts that came inside the archive.
     pub assets: Vec<Asset>
     /// Ids of the archive's animations, and which one this is. Empty for plain JSON.
-    pub animations: Vec<str>
+    pub animations: model.Strings
     pub active: u32
     pub slots: Slots
     pub settings: Settings
@@ -38,16 +38,16 @@ pub struct Settings {
 }
 
 /// Loads Lottie JSON, a `.lottie` archive (its initial animation) or a gzipped or zipped JSON file.
-pub fn load(data: [u8]) -> Loaded fails { Error } { load_animation(data, "")? }
+pub fn load(data: [u8]) -> Loaded fails { Error } { load_animation(data, b"")? }
 
 /// `load`, choosing one of `Loaded.animations`.
-pub fn load_animation(data: [u8], id: str) -> Loaded fails { Error } {
+pub fn load_animation(data: [u8], id: [u8]) -> Loaded fails { Error } {
     if is_packed(data) { load_packed(data, id)? } else { load_json(data, 0)? }
 }
 
 /// All of the unpacking code is reached from here.
 @inline(never)
-priv fn load_packed(data: [u8], id: str) -> Loaded fails { Error } {
+priv fn load_packed(data: [u8], id: [u8]) -> Loaded fails { Error } {
     if is_zip(data) { return load_archive(data, id)? }
     let json = gunzip(data)?
     load_json(json, model.NONE)?
@@ -62,7 +62,7 @@ priv fn load_json(src: [u8], host_from: u32) -> Loaded fails { Error } {
     let l = new_loader(src)?
     l.host_from = host_from
     map_file(mut l)?
-    let r = Loaded { comp: model.Comp.new(), warnings: warnings(l), assets: [], animations: [], active: 0, slots: new_slots(mut l), settings: Settings { autoplay: false, loops: 1, speed: 1.0, bounce: false, background: 0 } }
+    let r = Loaded { comp: model.Comp.new(), warnings: warnings(l), assets: [], animations: model.Strings.new(), active: 0, slots: new_slots(mut l), settings: Settings { autoplay: false, loops: 1, speed: 1.0, bounce: false, background: 0 } }
     // Taking `l` apart instead would drop its other fields one by one.
     std.mem.swap(mut r.comp, mut l.c)
     r

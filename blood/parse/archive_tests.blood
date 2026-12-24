@@ -50,7 +50,7 @@ test "version 1: active animation and images" {
         ("images/a.png", "PNG!"), ("images/unused.png", "no")
     ])
     let r = load(data)?
-    assert r.animations == ["two", "one"] && r.active == 0 && r.comp.width == 2.0
+    assert lines(r.animations) == ["two", "one"] && r.active == 0 && r.comp.width == 2.0
     assert r.assets.len() == 1 && r.assets[0].kind == .Image && r.assets[0].index == 0 && r.assets[0].data == b"PNG!"
     let other = load_animation(data, "one")?
     assert other.active == 1 && other.comp.width == 1.0
@@ -61,13 +61,13 @@ test "version 2: short folders, initial animation and fonts" {
         ("manifest.json", "{\"version\":\"2\",\"initial\":{\"animation\":\"b\"},\"animations\":[{\"id\":\"a\"},{\"id\":\"b\"}]}")
         ("s/machine.json", "{}"), ("a/a.json", sized(1)), ("a/b.json", sized(2)), ("i/a.png", "PNG!"), ("f/Roboto.ttf", "TTF!")
     ]))?
-    assert r.animations == ["a", "b"] && r.active == 1 && r.comp.width == 2.0 && r.assets.len() == 2
-    assert r.assets[1].kind == .Font && r.assets[1].path == "f/Roboto.ttf"
+    assert lines(r.animations) == ["a", "b"] && r.active == 1 && r.comp.width == 2.0 && r.assets.len() == 2
+    assert r.assets[1].kind == .Font && r.assets[1].path == b"f/Roboto.ttf"
 }
 
 test "a plain zip works without a manifest" {
     let r = load(zip_of([("__MACOSX/._x.json", "junk"), ("x.aep", "junk"), ("deep/x.json", sized(3)), ("broken/", "")]))?
-    assert r.animations == ["x"] && r.comp.width == 3.0
+    assert lines(r.animations) == ["x"] && r.comp.width == 3.0
     assert (try load(zip_of([("readme.txt", "hi")]))) is .Err(.NotLottie)
     assert (try load(zip_of([]))) is .Err(.NotLottie)
 }

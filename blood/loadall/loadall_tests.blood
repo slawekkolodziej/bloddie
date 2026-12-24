@@ -85,7 +85,7 @@ test "slot overrides of any shape leave a consistent composition" (seed: u64) {
         let data = sample("skottie/skottie-slots.json")
         if data.len() == 0 { return }
         let parse.Loaded { comp: c, slots: s, .. } = parse.load(data)?
-        let ids: Vec<str> = [n.clone() for n in c.names]
+        let ids: Vec<Vec<u8>> = [c.names.at(i).to_vec() for i in 0..c.names.len().to_u32()]
         let values: [str; 8] = [
             "", "5", "{}", "{\"k\":[1,0,0]}", "{\"p\":3,\"k\":{\"k\":[0,1,1,1,1,0,0,0]}}", "{\"k\":[{\"t\":0,\"s\":[1,2,3]},{\"t\":9,\"s\":[4]}]}"
             "{\"k\":[{\"t\":2,\"s\":{\"t\":\"x\",\"f\":\"New\"}}]}", "{\"k\":{\"v\":[[1,2]],\"i\":[[0,0]],\"o\":[[0,0]],\"c\":true}}"

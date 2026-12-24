@@ -79,7 +79,8 @@ priv fn prop(mut l: Loader, v: u32, kind: Kind) -> model.Prop {
     let x = get(l, v, 'x')
     if is_text(l, x) && !p.is_absent() {
         p.expr = l.c.exprs.len().to_u32()
-        put(mut l.c.exprs, text(l, x))
+        let s = text(l, x)
+        l.c.exprs.push(s)
     }
     if sid != 0 { p.slot = id_name(mut l, sid) }
     p
