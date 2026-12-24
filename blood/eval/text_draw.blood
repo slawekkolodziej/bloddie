@@ -158,8 +158,8 @@ priv fn picture_glyph(mut ev: Evaluator, comp: model.Comp, u: Unit, mat: geom.Ma
 /// Draws a glyph from the host's picture of it, once there is one.
 priv fn stamp(mut ev: Evaluator, u: Unit, mat: geom.Mat, width: f32, color: dlist.Color, clip: geom.Rect, mut out: dlist.List) {
     if u.host >= NO_HOST { return }
-    let .Some(k) = glyph_shot(mut ev.glyphs, u.host, u.size * stretch_of(mat), width / u.size) else { return }
-    let s = ev.glyphs.shots[k.to_u64()]
+    let .Some(k) = glyph_shot(mut ev.letters[0].glyphs, u.host, u.size * stretch_of(mat), width / u.size) else { return }
+    let s = ev.letters[0].glyphs.shots[k.to_u64()]
     if s.width == 0.0 || s.height == 0.0 { return }
     let scale = u.size / s.size
     let place = mat.mul(geom.Mat { a: scale, b: 0.0, c: 0.0, d: scale, tx: s.left * scale, ty: s.top * scale })

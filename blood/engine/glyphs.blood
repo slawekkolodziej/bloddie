@@ -4,29 +4,40 @@
 /// renders again; nothing waits in between.
 namespace engine
 
+/// Puts the animation's glyphs in place for a frame.
+@inline(never)
+pub fn begin_text(mut a: Anim, mut s: Shared) {
+    if a.letters.len() == 0 { a.letters.push(eval.Letters.new()) }
+    if a.letters[0].glyphs.begin() { a.surface.drop_stencils() }
+    std.mem.swap(mut a.letters, mut s.evaluator.letters)
+}
+
 /// Copies the text of request `index` like [[string]] does, with `slot, font, size, line width` in
 /// `nums`. `BAD_ARGUMENT` past the last one.
+@inline(never)
 pub fn glyph_want(h: u64, id: u32, index: u32, mut out: [u8], mut nums: [f32]) -> i32 {
     with_anim(h, id) { mut a =>
         let i = index.to_u64()
-        if i >= a.glyphs.wanted() { return BAD_ARGUMENT }
-        let w = a.glyphs.want(i)
+        if a.letters.len() == 0 || i >= a.letters[0].glyphs.wanted() { return BAD_ARGUMENT }
+        let w = a.letters[0].glyphs.want(i)
         let all = [w.slot.to_f32(), w.font.to_f32(), w.size, w.stroke]
         for k in 0..std.num.min(all.len(), nums.len()) { nums[k] = all[k] }
-        put(mut out, a.glyphs.want_text(i))
+        put(mut out, a.letters[0].glyphs.want_text(i))
     }
 }
 
 /// `nums` holds `advance, left, top`. `pixels` is a byte of coverage each, or straight RGBA8 for a
 /// glyph that has its own colors. An empty picture is an answer too: a space, or a glyph the font does
 /// not have. Answers 1, or 0 if the picture has no use, because it came too late or memory is full.
+@inline(never)
 pub fn glyph(h: u64, id: u32, slot: u32, w: u32, height: u32, pixels: [u8], nums: [f32]) -> i32 {
     with_anim(h, id) { mut a =>
         if nums.len() < 3 || w > MAX_SIDE || height > MAX_SIDE { return BAD_ARGUMENT }
         let size = w.to_u64() * height.to_u64()
         let colored = size > 0 && pixels.len() == size * 4
         if !colored && pixels.len() != size { return BAD_ARGUMENT }
-        let .Some(at) = a.glyphs.supply(slot, w, height, colored, nums[0], nums[1], nums[2]) else { return 0 }
+        if a.letters.len() == 0 { return 0 }
+        let .Some(at) = a.letters[0].glyphs.supply(slot, w, height, colored, nums[0], nums[1], nums[2]) else { return 0 }
         if colored {
             a.surface.set_image(dlist.GLYPH_IMAGES + at, w, height, pixels)
         } else {

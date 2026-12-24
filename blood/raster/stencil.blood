@@ -6,6 +6,7 @@ namespace raster
 
 priv struct Stencil { cov: Vec<u8>, w: u64, h: u64 }
 
+@inline(never)
 priv fn put_stencil(mut m: Images, id: u32, width: u32, height: u32, coverage: [u8]) {
     let (w, h) = (width.to_u64(), height.to_u64())
     if w == 0 || h == 0 || width > MAX_SIDE || height > MAX_SIDE || coverage.len < w * h || id >= MAX_STENCILS { return }
@@ -22,6 +23,7 @@ priv const MAX_STENCILS: u32 = 65536
 /// Samples per side of a device pixel for turned glyphs.
 priv const MAX_TAPS: u32 = 4
 
+@inline(never)
 priv fn stencil_row(mut out: [u8], s: Stencil, inv: geom.Mat, color: u32, x: i32, y: i32) {
     if inv.b == 0.0 && inv.c == 0.0 {
         upright_row(mut out, s, inv, color, x, y)
