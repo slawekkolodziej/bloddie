@@ -55,7 +55,7 @@ priv fn put_prop(mut w: Writer, c: model.Comp, p: model.Prop, role: u32) {
     // Of several keys at one time the last one counts, and then the first value is not in use.
     put_value(mut w, c, role, if p.keys.len > 0 { c.keys[p.keys.at].from } else { p.at }, p.dims, grid, false)
     if p.keys.len > 0 { put_track(mut w, c, p, role, grid) }
-    if p.expr != model.NONE { put_letters(mut w, c.exprs[p.expr]) }
+    if p.expr != model.NONE { put_int(mut w, binary.AGAIN, p.expr) }
     if worth { w.props.insert(move key, w.prop_count) }
     w.prop_count += 1
 }

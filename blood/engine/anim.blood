@@ -19,7 +19,7 @@ pub fn Shared.new() -> Shared {
 pub struct Anim {
     pub comp: model.Comp
     pub slots: parse.Slots
-    pub warnings: Vec<str>
+    pub warnings: model.Strings
     /// Files from a .lottie archive the host has not decoded yet.
     pub assets: Vec<parse.Asset>
     pub player: playback.Player
@@ -30,6 +30,8 @@ pub struct Anim {
     pub image_scale: Vec<geom.Vec2>
     /// The state of its text, if it has any; see glyphs.blood.
     pub letters: Vec<eval.Letters>
+    /// Its expressions, once they are compiled, if it has any.
+    pub script: expr.Script
     pub width: u32
     pub height: u32
     pub mat: geom.Mat
@@ -44,12 +46,12 @@ pub fn Anim.load(data: [u8]) -> Anim fails { parse.Error } {
     Anim.of(move comp, settings, move slots, move warnings, move assets)
 }
 
-pub fn Anim.of(move comp: model.Comp, settings: parse.Settings, move slots: parse.Slots, move warnings: Vec<str>, move assets: Vec<parse.Asset>) -> Anim {
+pub fn Anim.of(move comp: model.Comp, settings: parse.Settings, move slots: parse.Slots, move warnings: model.Strings, move assets: Vec<parse.Asset>) -> Anim {
     let player = playback.Player.new(comp.in_point, comp.out_point, comp.fps)
     let image_scale = Vec.filled<geom.Vec2>(comp.images.len(), geom.vec2(1.0, 1.0))
     Anim {
         comp: move comp, slots: move slots, warnings: move warnings, assets: move assets, player, settings
-        surface: raster.Surface.new(), image_scale: move image_scale, letters: []
+        surface: raster.Surface.new(), image_scale: move image_scale, letters: [], script: expr.Script.new()
         width: 0, height: 0, mat: geom.IDENTITY, dirty: true, drawn: 0.0
     }
 }
@@ -72,9 +74,15 @@ pub fn Anim.needs_render(a: Anim) -> bool { a.dirty || a.player.frame() != a.dra
 pub fn Anim.evaluate(mut a: Anim, mut s: Shared) {
     if a.comp.styles.len() > 0 && s.evaluator.modules & dlist.FX != 0 { eval.drop_untouched(mut a.comp) }
     let texts = a.comp.texts.len() > 0 && s.evaluator.modules & dlist.TEXT != 0
+    let live = a.comp.exprs.len() > 0 && s.evaluator.modules & dlist.EXPR != 0
     if texts { begin_text(mut a, mut s) }
+    if live {
+        if !a.script.is_ready() { expr.compile(mut a.script, mut a.comp) }
+        std.mem.swap(mut a.script, mut s.evaluator.script)
+    }
     s.evaluator.frame(a.comp, a.player.frame(), a.mat, a.width, a.height, mut s.list)
     if texts { std.mem.swap(mut a.letters, mut s.evaluator.letters) }
+    if live { std.mem.swap(mut a.script, mut s.evaluator.script) }
     if a.image_scale.len() == 0 { return }
     for op in mut s.list.ops {
         if op is .Image { image, mat, alpha, blend, bounds } && image < a.image_scale.len() {

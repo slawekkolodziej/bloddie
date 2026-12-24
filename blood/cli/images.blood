@@ -4,7 +4,7 @@ namespace cli
 /// animation's file, whose bytes are `data`. Ones that are missing or unreadable stay undrawn, with a note.
 pub fn load_images(mut anim: engine.Anim, path: str, data: [u8]) needs { std.sys.Fs, std.sys.Stdio } {
     for i in 0..anim.comp.images.len() {
-        let src = parse.image_source(anim.comp, i, data)
+        let src = std.text.from_utf8_lossy(parse.image_source(anim.comp, i, data))
         try {
             let p = decode_image(encoded(anim, i.to_u32(), src, path)?, src)?
             if !anim.set_image(i.to_u32(), p.w, p.h, p.px) { fail Failure { message: "${short(src)}: too big" } }

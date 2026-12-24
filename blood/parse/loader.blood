@@ -87,12 +87,12 @@ priv fn size_of(l: Loader, v: u32) -> u64 {
 priv fn warn(mut l: Loader, w: u32) { l.warned |= 1u32 << w }
 
 @cold @overflow(wrap)
-priv fn warnings(l: Loader) -> Vec<str> {
-    let out: Vec<str> = []
+priv fn warnings(l: Loader) -> model.Strings {
+    let out = model.Strings.new()
     let bits = l.warned
     let w: u32 = 0
     while bits != 0 {
-        if bits & 1 == 1 { put(mut out, warning(w)) }
+        if bits & 1 == 1 { out.push(warning(w)) }
         bits = bits >> 1
         w += 1
     }
@@ -193,38 +193,51 @@ priv fn count(l: Loader, what: Item) -> u64 {
 /// The index of a string field in `Comp.names`; 0, the empty string, when it is missing.
 @inline(never)
 priv fn name(mut l: Loader, v: u32, k: u32) -> u32 {
-    let s = text(l, get(l, v, k))
-    intern(mut l, move s)
+    let s = get(l, v, k)
+    if is_text(l, s) { id_name(mut l, s) } else { 0 }
 }
 
 /// The index of an id, which some exporters write as a number.
 @inline(never)
 priv fn id_name(mut l: Loader, v: u32) -> u32 {
-    let s = unescape(raw(l, v))
-    intern(mut l, move s)
+    add_raw(mut l, v)
+    intern(mut l)
 }
 
-/// Every distinct string is stored once, so equal ids have equal indices.
+/// Appends the text at `v`, unescaped, to the end of `Comp.names`, for `intern`.
+@inline(never)
+priv fn add_raw(mut l: Loader, v: u32) {
+    if v == 0 { return }
+    // Taken out while the source is read through `l`.
+    let bytes: Vec<u8> = []
+    std.mem.swap(mut bytes, mut l.c.names.bytes)
+    push_unescaped(mut bytes, raw(l, v))
+    std.mem.swap(mut bytes, mut l.c.names.bytes)
+}
+
+/// Makes the bytes at the end of `Comp.names` a string and answers its index. Every distinct string is
+/// stored once, so equal ids have equal indices.
 @inline(never) @overflow(wrap)
-priv fn intern(mut l: Loader, move s: str) -> u32 {
-    if s.is_empty() { return 0 }
-    let k = key(s)
+priv fn intern(mut l: Loader) -> u32 {
+    let n = l.c.names.len().to_u32()
+    let from = l.c.names.start(n).to_u64()
+    if from == l.c.names.bytes.len() { return 0 }
+    let k = key(l.c.names.bytes.view_of()[from..])
     let slot = (k ^ k >> 15) % HEADS
     let i = l.heads[slot]
     for _ in 0..MAX_PROBES {
         if i == 0 { break }
-        if is_name(l, i, s) { return i }
+        if l.c.names.is(i, l.c.names.bytes.view_of()[from..]) {
+            l.c.names.bytes.truncate(from)
+            return i
+        }
         i = l.chain[i]
     }
     put(mut l.chain, l.heads[slot])
-    l.heads[slot] = l.c.names.len().to_u32()
-    put(mut l.c.names, move s)
-    l.heads[slot]
+    l.heads[slot] = n
+    l.c.names.end()
+    n
 }
-
-/// Out of line, or LLVM doubles the loop around it to check bounds only once.
-@inline(never)
-priv fn is_name(l: Loader, i: u32, s: [u8]) -> bool { equal(l.c.names[i], s) }
 
 /// `push`, out of line. Inline it costs 60 to 100 bytes, more for big structs, whose fields all go
 /// through locals; LLVM merges the copies of this one, so another type of `T` costs 22.

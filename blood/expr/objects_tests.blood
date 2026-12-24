@@ -1,0 +1,108 @@
+namespace expr
+
+test "names and numbers find layers, effects and groups" {
+    check_all([
+        ("thisComp.layer('boss').name", "boss"), ("thisComp.layer(2).name", "box"), ("thisLayer.name", "me"), ("index", "1"), ("thisLayer.index", "1"), ("thisComp.layer(thisLayer, 1).name", "box")
+        ("thisComp.name", "root"), ("thisComp.width", "200"), ("thisComp.numLayers", "4"), ("thisComp.duration", "10"), ("thisComp.frameDuration", "0.1"), ("thisComp.layer('nobody') === null", "true")
+        ("comp('root').layer('box').index", "2"), ("comp('pre').layer('deep').name", "deep"), ("comp('Inner').layer(1).name", "deep"), ("comp('pre').width", "80"), ("thisComp.layer('pre').width", "80")
+        ("thisComp.layer('boss').effect('Speed')('Slider')", "5"), ("thisComp.layer('boss').effect('Speed')('ADBE Slider Control-0001')", "5"), ("thisComp.layer('boss').effect(1)(1)", "5"), ("thisComp.layer('boss')('Effects')('Speed')(1) * 2", "10")
+        ("thisComp.layer('boss').effect('Who')('Layer').name", "box"), ("thisComp.layer('boss').effect('Tone')('Color')", "0.5,0.25,1,1"), ("thisComp.layer('boss').effect.numProperties", "3")
+        ("thisComp.layer('box').content('G').content('R').size", "30,40"), ("thisComp.layer('box').content('G').content(1).position[1]", "2"), ("thisComp.layer('box')('ADBE Root Vectors Group')(1)('ADBE Vectors Group')(1)('ADBE Vector Rect Size')", "30,40")
+        ("thisComp.layer('box').content('G').content('S').strokeWidth", "3"), ("thisComp.layer('box').content('G').content('S').color", "1,0,0,1"), ("thisComp.layer('box').content('G').transform.position", "7,8"), ("thisComp.layer('box').content('G').transform.opacity", "60")
+        ("thisComp.layer('box').content('T').end", "50"), ("thisComp.layer('box').content('T').offset", "15"), ("thisComp.layer('box').content('G').content('P').path.points().length", "3"), ("thisComp.layer('box').content('G').content('R').propertyIndex", "1")
+    ])?
+}
+
+test "transforms by name, member and match name" {
+    check_all([
+        ("transform.position", "10,20,0"), ("position", "10,20,0"), ("thisLayer.position[0]", "10"), ("transform.opacity", "50"), ("transform.rotation", "50"), ("rotation + 1", "51"), ("transform.scale", "100,100,100"), ("transform.anchorPoint", "0,0,0")
+        ("thisLayer('ADBE Transform Group')('ADBE Position')", "10,20,0"), ("thisLayer.transform('Opacity')", "50"), ("thisLayer.transform.xPosition", "0"), ("parent.position", "100,50,0"), ("parent.name", "boss"), ("hasParent", "true"), ("thisLayer.parent.hasParent", "false")
+        ("eval('thisLayer.parent').name", "boss"), ("eval(['thisLayer.parent'][0]).rotation", "90"), ("inPoint", "-1"), ("outPoint", "10"), ("thisComp.layer('pre').startTime", "5"), ("text.sourceText", "hello"), ("value", "hello"), ("value.length", "5")
+    ])?
+}
+
+test "properties are numbers, lists and objects as in lottie-web" {
+    check_all([
+        ("transform.opacity instanceof Number", "true"), ("typeof transform.opacity", "object"), ("transform.position instanceof Array", "false"), ("$$bm_isInstanceOfArray(transform.position)", "true"), ("transform.position.length", "3")
+        ("transform.position.value", "10,20,0"), ("transform.opacity.value.toFixed(1)", "50.0"), ("transform.opacity > 49", "true"), ("transform.opacity == 50", "true"), ("transform.opacity ? 1 : 2", "1"), ("$$bm_sum(transform.position, [1, 1])", "11,21,0")
+    ])?
+}
+
+test "time and keyframes" {
+    check_all([
+        ("time", "0.5"), ("transform.rotation.valueAtTime(0.25)", "25"), ("transform.rotation.numKeys", "2"), ("transform.rotation.key(2).time", "1"), ("transform.rotation.key(2).value", "100"), ("transform.rotation.key(1)[0]", "0"), ("transform.rotation.key(1).index", "1")
+        ("transform.rotation.nearestKey(0.8).index", "2"), ("transform.rotation.nearestKey(0.4).time", "0"), ("Math.round(transform.rotation.velocityAtTime(0.5))", "100"), ("Math.round(transform.rotation.velocity)", "100"), ("Math.round(transform.rotation.speedAtTime(0.5))", "100")
+        ("transform.position.velocity", "0,0,0"), ("timeToFrames()", "5"), ("timeToFrames(2)", "20"), ("framesToTime(5)", "0.5"), ("transform.rotation.key(3)", "hello")
+        // The inner composition starts at frame 5.
+        ("comp('pre').layer('deep').rotation", "0"), ("comp('pre').layer('deep').rotation.valueAtTime(0.5)", "50")
+    ])?
+    assert at("$$bm_rt = comp('pre').layer('deep').rotation", 8.0)? == "30"
+    assert at("posterizeTime(1); $$bm_rt = time", 17.0)? == "1"
+}
+
+test "loops" {
+    for (x, t, want) in [
+        ("loopOut('cycle')", 12.0f32, "20"), ("loopOut()", 23.0, "30"), ("loopOut('pingpong')", 12.0, "80"), ("loopOut('pingpong')", 22.0, "20"), ("loopOut('offset')", 12.0, "120"), ("loopOut('offset')", 25.0, "250"), ("loopOut('cycle')", 3.0, "30")
+        ("loopIn('cycle')", -2.0, "80"), ("loopIn('pingpong')", -2.0, "20"), ("loopIn('offset')", -2.0, "-20"), ("loopOut('cycle', 1)", 12.0, "20")
+    ] { assert at("$$bm_rt = Math.round(transform.rotation.$x)", t)? == want }
+    assert at("$$bm_rt = Math.round(transform.rotation.loopOut('continue'))", 15.0)? == "150"
+    assert at("$$bm_rt = Math.round(transform.rotation.loopIn('continue'))", -5.0)? == "-50"
+    assert at("$$bm_rt = transform.opacity.loopOut()", 15.0)? == "50"
+}
+
+test "interpolation" {
+    check_all([
+        ("linear(5, 0, 10, 0, 100)", "50"), ("linear(20, 0, 10, 0, 100)", "100"), ("linear(0.5, 1, 3)", "2"), ("linear(0.5, 0, 1, [0, 10], [10, 20])", "5,15"), ("linear(2, 10, 0, 0, 100)", "20"), ("Math.round(ease(0.5, 0, 100) * 10)", "502"), ("clamp(5, 0, 3)", "3")
+        ("clamp(-1, 3, 0)", "0"), ("Math.round(easeIn(0.5, 0, 100))", "36"), ("Math.round(easeOut(0.5, 0, 100))", "64"), ("ease(2, 0, 1, 5, 6)", "6"), ("ease(-2, 0, 1, 5, 6)", "5"), ("length([3, 4])", "5"), ("length([1, 1], [4, 5])", "5"), ("normalize([3, 4])", "0.6,0.8")
+        ("dot([1, 2, 3], [4, 5, 6])", "32"), ("cross([1, 0, 0], [0, 1, 0])", "0,0,1"), ("rgbToHsl([1, 0, 0, 1])", "0,1,0.5,1"), ("hslToRgb([0, 1, 0.5, 1])", "1,0,0,1"), ("degreesToRadians(180) == Math.PI", "true"), ("radiansToDegrees(Math.PI)", "180")
+    ])?
+}
+
+test "points move between layers and compositions" {
+    check_all([
+        ("thisComp.layer('boss').toComp([0, 0])", "100,50,0"), ("thisComp.layer('boss').toComp([10, 0]).map(Math.round)", "hello"), ("thisComp.layer('boss').fromComp([100, 50])", "0,0,0")
+        ("parent.toComp([10, 5]).map(function (x) { return Math.round(x) })", "90,70,0"), ("thisLayer.fromComp(thisLayer.toComp([3, 4])).map(function (x) { return Math.round(x) })", "3,4,0"), ("parent.toCompVec([1, 0]).map(function (x) { return Math.round(x) })", "0,2,0")
+    ])?
+}
+
+test "paths" {
+    let p = "var p = thisComp.layer('box').content('G').content('P').path; $$bm_rt = "
+    for (x, want) in [
+        ("p.points()", "0,0,10,0,10,10"), ("p.outTangents()[0]", "1,2"), ("p.inTangents()[0]", "0,0"), ("p.isClosed()", "true"), ("p.pointOnPath(1).map(function (x) { return Math.round(x) })", "0,0"), ("p.tangentOnPath(0.45)", "0,1"), ("p.normalOnPath(0.45)", "-1,0")
+        ("createPath([[0, 0], [10, 0]], [], [], false).points", "hello")
+    ] {
+        let got = at("$p$x", 0.0)?
+        if got != want { let _ = dbg("$x is $got") }
+        assert got == want
+    }
+}
+
+test "chance is the same for the same frame and property" {
+    let a = at("$$bm_rt = [random(), random(5), random(2, 3), Math.random(), wiggle]", 3.0)?
+    assert a == at("$$bm_rt = [random(), random(5), random(2, 3), Math.random(), wiggle]", 3.0)? && a != at("$$bm_rt = [random(), random(5), random(2, 3), Math.random(), wiggle]", 4.0)?
+    let seeded = "seedRandom(4, true); $$bm_rt = random(0, 100)"
+    assert at(seeded, 3.0)? == at(seeded, 7.0)?
+    assert at("var x = random(2, 3); $$bm_rt = x >= 2 && x < 3", 1.0)? == "true"
+    assert at("$$bm_rt = random([1, 2], [3, 4]).length", 1.0)? == "2"
+    let wiggle = "$$bm_rt = transform.position.wiggle(2, 10)"
+    assert at(wiggle, 3.0)? == at(wiggle, 3.0)? && at(wiggle, 3.0)? != at(wiggle, 4.0)?
+    assert at("var p = transform.position.wiggle(2, 10); $$bm_rt = Math.abs(p[0] - 10) <= 10 && Math.abs(p[1] - 20) <= 10", 6.0)? == "true"
+    assert at("var x = noise([time * 3, 5]); $$bm_rt = x >= -1 && x <= 1", 6.0)? == "true"
+}
+
+test "a value that changes is not taken for a constant because it also reads one" {
+    // Both read something that moves first, and an expression that never does after that.
+    for x in ["$$bm_rt = rotation.value + thisComp.layer('boss').transform.rotation.value", "$$bm_rt = time + thisComp.layer('boss').transform.rotation.value"] {
+        let c = mk_comp(scene(x))?
+        c.exprs.push("$$bm_rt = 50 + 1")
+        c.transforms[c.layers[2].transform].rot.expr = 1
+        let s = Script.new()
+        compile(mut s, mut c)
+        settle(mut s, c, 0, 2.0)
+        assert s.outs[0].kind == .Text
+        let first = s.texts[0].clone()
+        assert s.outs[1].still && !s.outs[0].still
+        settle(mut s, c, 0, 7.0)
+        assert s.texts[0] != first
+    }
+}

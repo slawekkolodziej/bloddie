@@ -123,7 +123,10 @@ priv fn shape(mut r: Reader, depth: u32) {
 }
 
 @inline(never)
-priv fn add(mut r: Reader, hidden: bool, kind: model.ShapeKind) { put(mut r.shapes, model.Shape { kind, name: 0, hidden }) }
+priv fn add(mut r: Reader, hidden: bool, kind: model.ShapeKind) {
+    let name = called(mut r)
+    put(mut r.shapes, model.Shape { kind, name, hidden })
+}
 
 @inline(never)
 priv fn join(mut r: Reader) -> model.Join { match int(mut r, ENUM) { 0 => .Miter, 1 => .Round, _ => .Bevel } }

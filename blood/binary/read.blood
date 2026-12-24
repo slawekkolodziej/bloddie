@@ -19,7 +19,7 @@ pub fn read(b: [u8]) -> File fails { Bad } {
     let src = b[HEAD..]
     if checksum(src) != sum { fail Bad {} }
     let r = Reader {
-        src, at: [0; 178], end: [0; 178], bad: false, sizes: [], c: model.Comp.new(), p: [ZERO; 13], n: [0.0; 17], last: [],
+        src, at: [0; 178], end: [0; 178], bad: false, sizes: [], scripted: false, c: model.Comp.new(), p: [ZERO; 13], n: [0.0; 17], last: [],
         props: [], pools: [], lists: [], drawn: 0, deepest: 0, eases: [], shapes: [], layer: blank_layer()
     }
     let end = find_lanes(mut r)
@@ -84,6 +84,10 @@ priv fn file(mut r: Reader) -> parse.Settings {
     if !(r.c.fps > 0.0) || !(r.c.out_point > r.c.in_point) { r.bad = true }
 
     for _ in 0..entries(mut r) {
+        letters(mut r, true)
+        r.scripted = true
+    }
+    for _ in 0..entries(mut r) {
         let name = name(mut r)
         numbers(mut r, 2)
         put(mut r.c.markers, model.Marker { name, start: r.n[0], duration: r.n[1] })
@@ -146,7 +150,7 @@ priv fn layers(mut r: Reader, own: u32) {
         let l = layer(mut r, own, at, n)
         put(mut r.c.layers, l)
     }
-    r.c.comps[own].layers = model.Span { at, len: n }
+    r.c.comps[own] = model.CompRef { layers: model.Span { at, len: n }, name: called(mut r) }
     for i in at..at + n { if chain(r.c, i, true) || chain(r.c, i, false) { r.bad = true } }
 }
 
@@ -185,6 +189,10 @@ priv fn layer(mut r: Reader, own: u32, at: u32, n: u32) -> model.Layer {
     l.start = times[2]
     l.stretch = times[3]
     if l.stretch == 0.0 { r.bad = true }
+    if r.scripted {
+        l.name = name(mut r)
+        l.ind = number(mut r, NUMBER)
+    }
     l.hidden = flags & 1 != 0
     l.auto_orient = flags & 2 != 0
     l.three_d = flags & 4 != 0
@@ -203,14 +211,14 @@ priv fn layer(mut r: Reader, own: u32, at: u32, n: u32) -> model.Layer {
             let how = int(mut r, ENUM)
             props(mut r, MASK)
             let mode: model.MaskMode = match how >> 1 { 0 => .None, 1 => .Add, 2 => .Subtract, 3 => .Intersect, 4 => .Lighten, 5 => .Darken, _ => .Difference }
-            put(mut r.c.masks, model.Mask { mode, inverted: how & 1 != 0, path: r.p[0], opacity: r.p[1], expand: r.p[2], feather: r.p[3] })
+            put(mut r.c.masks, model.Mask { mode, inverted: how & 1 != 0, path: r.p[0], opacity: r.p[1], expand: r.p[2], feather: r.p[3], name: called(mut r) })
         }
         for _ in 0..entries(mut r) {
-            let e = model.Effect { ty: int(mut r, ENUM), name: 0, match_name: name(mut r), enabled: int(mut r, FLAGS) != 0, params: params(mut r, at, n) }
+            let e = model.Effect { ty: int(mut r, ENUM), name: called(mut r), match_name: name(mut r), enabled: int(mut r, FLAGS) != 0, params: params(mut r, at, n, false) }
             put(mut r.c.effects, e)
         }
         for _ in 0..entries(mut r) {
-            let s = model.Style { ty: int(mut r, ENUM), params: params(mut r, at, n) }
+            let s = model.Style { ty: int(mut r, ENUM), params: params(mut r, at, n, true) }
             put(mut r.c.styles, s)
         }
     }
@@ -247,13 +255,13 @@ priv fn layer(mut r: Reader, own: u32, at: u32, n: u32) -> model.Layer {
     l
 }
 
-/// Effect parameters; `at` and `n` are the layers that one of them may name.
+/// The parameters of an effect or a style; `at` and `n` are the layers that one of them may name.
 @inline(never) @overflow(wrap)
-priv fn params(mut r: Reader, at: u32, n: u32) -> model.Span {
+priv fn params(mut r: Reader, at: u32, n: u32, styled: bool) -> model.Span {
     let first = r.c.params.len().to_u32()
     for _ in 0..entries(mut r) {
-        let p = model.Param { name: name(mut r), match_name: 0, kind: int(mut r, ENUM), value: NOTHING }
-        if p.kind == 10 && p.name == 0 {
+        let p = model.Param { name: if styled { name(mut r) } else { called(mut r) }, match_name: called(mut r), kind: int(mut r, ENUM), value: NOTHING }
+        if p.kind == 10 && !styled {
             let l = link(mut r, at, n)
             p.value.at = r.c.nums.len().to_u32()
             p.value.dims = 1

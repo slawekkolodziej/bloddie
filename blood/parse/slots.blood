@@ -17,7 +17,7 @@ pub struct Slots {
     priv uses: Vec<u32>
     priv given: Vec<Vec<u8>>
     /// Ids of the themes that the archive has for this animation.
-    pub themes: Vec<str>
+    pub themes: model.Strings
     /// The overrides that make each of them, as members for `reload`. Those in `given` win.
     priv rules: Vec<Vec<u8>>
     /// The theme that is on, counted from 1; 0 is none.
@@ -25,7 +25,7 @@ pub struct Slots {
 }
 
 /// The slots of an animation without any.
-pub fn Slots.none() -> Slots { Slots { src: [], host_from: 0, uses: [], given: [], themes: [], rules: [], worn: 0 } }
+pub fn Slots.none() -> Slots { Slots { src: [], host_from: 0, uses: [], given: [], themes: model.Strings.new(), rules: [], worn: 0 } }
 
 @cold @overflow(wrap)
 priv fn new_slots(mut l: Loader) -> Slots {
@@ -43,7 +43,7 @@ pub fn Slots.any(s: Slots) -> bool { !s.src.is_empty() }
 /// `json` brings the original back. Answers whether anything uses the slot. On failure nothing
 /// changes. Images, fonts and layers keep their indices.
 @inline(never)
-pub fn Slots.set(mut s: Slots, mut comp: model.Comp, slot: str, json: [u8]) -> bool fails { Error } {
+pub fn Slots.set(mut s: Slots, mut comp: model.Comp, slot: [u8], json: [u8]) -> bool fails { Error } {
     // Exactly one object, so that it cannot break out of the one in `reload`.
     let end: u32 = if json.len() > 0 { parse_tree(json)?[0].at } else { 0 }
     let i = use_of(s, slot)
@@ -56,9 +56,9 @@ pub fn Slots.set(mut s: Slots, mut comp: model.Comp, slot: str, json: [u8]) -> b
 /// Puts on one of `s.themes`, or none with "". Overrides from `set` stay on top. Answers whether there
 /// is such a theme. On failure nothing changes.
 @cold @overflow(wrap)
-pub fn Slots.wear(mut s: Slots, mut comp: model.Comp, theme: str) -> bool fails { Error } {
+pub fn Slots.wear(mut s: Slots, mut comp: model.Comp, theme: [u8]) -> bool fails { Error } {
     let i = s.themes.len()
-    while i > 0 && !equal(s.themes[i - 1], theme) { i -= 1 }
+    while i > 0 && !s.themes.is((i - 1).to_u32(), theme) { i -= 1 }
     if i == 0 && !theme.is_empty() { return false }
     if i != s.worn { reload(s, mut comp, i, std.u64.MAX, [])? }
     s.worn = i
@@ -67,7 +67,7 @@ pub fn Slots.wear(mut s: Slots, mut comp: model.Comp, theme: str) -> bool fails 
 
 /// The first use of slot `id`, or the number of uses.
 @cold @overflow(wrap)
-priv fn use_of(s: Slots, id: str) -> u64 {
+priv fn use_of(s: Slots, id: [u8]) -> u64 {
     for i in 0..s.uses.len() { if says(s.src, s.uses[i], id) { return i } }
     s.uses.len()
 }

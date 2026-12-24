@@ -1,0 +1,133 @@
+/// The text of text layers.
+namespace expr
+
+/// `text.sourceText` as it is now, with its expression.
+priv fn words(mut s: Script, comp: model.Comp, i: u32) -> Value {
+    let r = s.refs[i]
+    if r.p.is_absent() { return UNDEFINED }
+    if r.p.expr != model.NONE {
+        evaluate(mut s, comp, r.p.expr)
+        let e = r.p.expr
+        if s.outs[e].kind == .Text {
+            let from = s.bytes.len()
+            for k in 0..s.texts[e].len() { let c = s.texts[e][k]; put_byte(mut s, c) }
+            return text_since(s, from)
+        }
+    }
+    let at = clock(mut s, comp, r.layer)
+    plain_words(mut s, comp, r.p, at)
+}
+
+/// The text of document property `p` at frame `t`.
+@inline(never)
+priv fn plain_words(mut s: Script, comp: model.Comp, p: model.Prop, t: f64) -> Value {
+    if p.is_absent() { return UNDEFINED }
+    if p.keys.len > 0 { s.moves = true }
+    let d = comp.docs[document(comp, p, t)]
+    new_text(mut s, comp.names.at(d.text))
+}
+
+@inline(never)
+priv fn document(comp: model.Comp, p: model.Prop, t: f64) -> u32 { if p.keys.len > 0 { comp.keys[locate(comp, p.keys, t).key].from } else { p.at } }
+
+/// `sourceRectAtTime()`. For texts it takes embedded glyphs, whose outlines are measured; others are guessed. lottie-web
+/// answers a square of 100 for everything else, where solids and images have a size here.
+@overflow(wrap)
+priv fn source_rect(mut s: Script, comp: model.Comp, layer: u32) -> Value {
+    let l = comp.layers[layer]
+    let (x0, y0, x1, y1) = match l.kind {
+        .Solid { width, height, .. } => (0.0f64, 0.0f64, width.to_f64(), height.to_f64())
+        .Precomp { width, height, .. } => (0.0f64, 0.0f64, width.to_f64(), height.to_f64())
+        .Image { image } => (0.0f64, 0.0f64, comp.images[image].width.to_f64(), comp.images[image].height.to_f64())
+        .Text { text } => text_rect(mut s, comp, layer, comp.texts[text].doc)
+        _ => (0.0f64, 0.0f64, 100.0f64, 100.0f64)
+    }
+    let out = new_list(mut s, 8)
+    for (name, x) in [(N_LEFT, x0), (N_TOP, y0), (N_WIDTH, x1 - x0), (N_HEIGHT, y1 - y0)] {
+        append(mut s, out, name_text(s, name))
+        append(mut s, out, number(x))
+    }
+    out.as_kind(K_RECORD)
+}
+
+@overflow(wrap)
+priv fn text_rect(mut s: Script, comp: model.Comp, layer: u32, p: model.Prop) -> (f64, f64, f64, f64) {
+    let v = node_member(mut s, comp, thing(K_WORDS, layer), N_SOURCE_TEXT)
+    if v.kind() != K_TEXT || p.is_absent() { return (0.0, 0.0, 100.0, 100.0) }
+    let at = clock(mut s, comp, layer)
+    let d = comp.docs[document(comp, p, at)]
+    let family = if d.font == model.NONE { 0 } else { comp.fonts[d.font].family }
+    let k = d.size.to_f64() * 0.01
+    // Left, top, right and bottom of the ink so far.
+    let r: [f64; 4] = [std.f64.INFINITY, std.f64.INFINITY, -std.f64.INFINITY, -std.f64.INFINITY]
+    let y = d.baseline.to_f64()
+    let i: u32 = 0
+    let end = v.b()
+    loop {
+        let x: f64 = 0.0
+        let ink: [f64; 2] = [std.f64.INFINITY, -std.f64.INFINITY]
+        let ended = true
+        while i < end && s.fault == .None {
+            let (c, n) = code_at(bytes_of(s, v), i)
+            i += n
+            if c == '\r' || c == '\n' || c == 3 {
+                ended = false
+                break
+            }
+            spend(mut s, 1 + comp.glyphs.len() / 4)
+            let outlined = false
+            for g in comp.glyphs {
+                if g.ch != c || g.family != family { continue }
+                outlined = true
+                let b = outline_bounds(mut s, comp, g.items)
+                if b[0] < b[2] {
+                    ink[0] = least(ink[0], x + b[0] * k)
+                    ink[1] = -least(-ink[1], -(x + b[2] * k))
+                    r[1] = least(r[1], y + b[1] * k)
+                    r[3] = -least(-r[3], -(y + b[3] * k))
+                }
+                x += g.width.to_f64() * k + d.tracking.to_f64() * 0.001 * d.size.to_f64()
+                break
+            }
+            if !outlined {
+                // Something about as large as letters are, for fonts that only the host knows.
+                ink[0] = least(ink[0], x)
+                x += 52.0 * k
+                ink[1] = -least(-ink[1], -x)
+                r[1] = least(r[1], y - 72.0 * k)
+                r[3] = -least(-r[3], -(y + 20.0 * k))
+            }
+        }
+        let shift = match d.justify { 1 => -x, 2 => -x * 0.5, _ => 0.0 }
+        r[0] = least(r[0], ink[0] + shift)
+        r[2] = -least(-r[2], -(ink[1] + shift))
+        y += d.line_height.to_f64()
+        if ended || s.fault != .None { break }
+    }
+    if r[0] < r[2] { (r[0], r[1], r[2], r[3]) } else { (0.0, 0.0, 0.0, 0.0) }
+}
+
+@inline(never)
+priv fn least(a: f64, b: f64) -> f64 { if b < a { b } else { a } }
+
+/// The box around the points of a glyph's outlines, handles aside: fonts have points where a curve
+/// turns.
+@overflow(wrap)
+priv fn outline_bounds(mut s: Script, comp: model.Comp, items: model.Span) -> [f64; 4] {
+    let r: [f64; 4] = [std.f64.INFINITY, std.f64.INFINITY, -std.f64.INFINITY, -std.f64.INFINITY]
+    for at in items.at..items.at + items.len {
+        let inner = match comp.shapes[at].kind { .Group { items: own, .. } => own, _ => model.Span { at, len: 1 } }
+        for i in inner.at..inner.at + inner.len {
+            if comp.shapes[i].kind is .Path { bezier, .. } && !bezier.is_absent() {
+                let b = comp.beziers[bezier.at]
+                spend(mut s, b.len.to_u64())
+                for v in 0..b.len {
+                    let x = num(comp, b.at + v * 6)
+                    let y = num(comp, b.at + v * 6 + 1)
+                    r = [least(r[0], x), least(r[1], y), -least(-r[2], -x), -least(-r[3], -y)]
+                }
+            }
+        }
+    }
+    r
+}

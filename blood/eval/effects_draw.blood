@@ -39,7 +39,7 @@ priv fn stroke_masks(mut ev: Evaluator, mut c: Chain, comp: model.Comp, l: model
     if pen.width > 0.0 && alpha >= FAINT {
         for i in (if all { 0 } else { one })..(if all { count } else { std.num.min(one + 1, count) }) {
             ev.src.clear()
-            path_at(comp, comp.masks[l.masks.at.to_u64() + i].path, t, mut ev.src)
+            path_at(ev.script, comp, comp.masks[l.masks.at.to_u64() + i].path, t, mut ev.src)
             if !spend(mut ev, ev.src.pts.len()) { break }
             let (start, end) = (geom.min(a.share(7, 0.0), a.share(8, 100.0)), geom.max(a.share(7, 0.0), a.share(8, 100.0)))
             if start > 0.0 || end < 1.0 {
@@ -97,7 +97,7 @@ priv fn gradient_overlay(mut ev: Evaluator, mut c: Chain, comp: model.Comp, s: m
     ev.ramp.clear()
     for i in s.params.at..s.params.at + s.params.len {
         let p = comp.params[i.to_u64()]
-        if comp.names[p.name.to_u64()] == "gf" {
+        if comp.names.is(p.name, "gf") {
             nums_at(comp, p.value, t, mut ev.ramp)
             colors = p.kind.to_u64()
         }

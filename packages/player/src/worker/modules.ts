@@ -11,8 +11,10 @@ export const PARSE = 8
 export const ZIP = 24
 /** Rare effects: wipes, strokes along masks, gradients and those that move pixels. */
 export const WARP = 32
+/** After Effects expressions. */
+export const EXPR = 64
 /** Compiled animations. */
-export const BINARY = 64
+export const BINARY = 128
 
 /** In the order of their bits, and written out one by one: bundlers look for exactly this expression. */
 export const moduleUrls = {
@@ -22,6 +24,7 @@ export const moduleUrls = {
   parse: new URL('./parse.wasm', import.meta.url),
   zip: new URL('./zip.wasm', import.meta.url),
   warp: new URL('./warp.wasm', import.meta.url),
+  expr: new URL('./expr.wasm', import.meta.url),
   binary: new URL('./binary.wasm', import.meta.url),
 }
 
@@ -33,5 +36,6 @@ export const hints: { [K in keyof typeof moduleUrls]?: RegExp } = {
   parse: /^(?![\xb1\xb2]|[^{]*\.blo([?#]|$))[^]/,
   zip: /^PK|\.lottie([?#]|$)/,
   warp: /"ty":\s*(8|2[267])\b|"ADBE (Ramp|Stroke|Linear|Ven|Corner|Tile|Bulge)/,
+  expr: /"x":\s*"[^"]/,
   binary: /^[\xb1\xb2]|\.blo([?#]|$)/,
 }

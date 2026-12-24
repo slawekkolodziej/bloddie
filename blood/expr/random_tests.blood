@@ -1,0 +1,133 @@
+/// Programs nobody would write. None of them may trap, hang or keep memory.
+namespace expr
+
+priv const TOKENS: [str; 96] = [
+    "a", "b", "i", "f", "value", "time", "thisComp", "thisLayer", "thisProperty", "Math", "transform", "effect", "content", "text", "sourceText", "position", "rotation", "opacity", "parent"
+    "0", "1", "2", "-1", "0.5", "1e308", "1e9", "4294967296", "NaN", "Infinity", "'x'", "'Speed'", "'box'", "'é😀'", "''", "/x+/g", "[]", "[1, 2, 3]", "{}", "{a: 1}", "null", "undefined", "true"
+    "(", ")", "[", "]", "{", "}", ",", ";", ":", "?", ".", "=", "+=", "++", "--", "=>", "==", "===", "<", "+", "-", "*", "/", "%", "**", "&&", "||", "!", "~", ">>>"
+    "var ", "let ", "function ", "return ", "if ", "else ", "for ", "while ", "do ", "break ", "continue ", "switch ", "case ", "default ", "try ", "catch ", "throw ", "new ", "typeof ", "in ", "this", "\n", "// ", "/*"
+]
+
+priv const MEMBERS: [str; 64] = [
+    "length", "value", "valueAtTime", "velocityAtTime", "key", "numKeys", "nearestKey", "wiggle", "loopOut", "loopIn", "smooth", "points", "pointOnPath", "propertyGroup", "layer", "effect", "content", "transform", "parent", "index"
+    "push", "pop", "shift", "unshift", "slice", "concat", "join", "reverse", "indexOf", "split", "replace", "substr", "substring", "charAt", "charCodeAt", "toUpperCase", "toLowerCase", "trim", "toString", "toFixed", "padStart", "map", "forEach", "filter"
+    "sin", "pow", "max", "random", "round", "sqrt", "name", "sourceRectAtTime", "toComp", "fromComp", "toWorld", "mask", "hasOwnProperty", "fromCharCode", "isArray", "speed", "width", "startTime", "sourceText", "propertyIndex"
+]
+
+priv const FREE: [str; 32] = [
+    "add", "sub", "mul", "div", "mod", "clamp", "linear", "ease", "random", "gaussRandom", "seedRandom", "noise", "posterizeTime", "length", "normalize", "cross", "lookAt", "rgbToHsl", "hslToRgb", "createPath"
+    "wiggle", "loopOut", "valueAtTime", "eval", "comp", "Array", "String", "Number", "parseInt", "key", "smooth", "$$bm_sum"
+]
+
+priv fn any_of(mut r: std.rand.Rng, list: [str]) -> str { list[r.below(list.len())].clone() }
+
+/// An expression that parses, `deep` levels of it.
+priv fn grow(mut r: std.rand.Rng, deep: u32) -> str {
+    if deep == 0 { return any_of(mut r, TOKENS[0..42]) }
+    let a = grow(mut r, deep - 1)
+    let b = grow(mut r, r.below(deep.to_u64()).to_u32())
+    match r.below(12) {
+        0 | 1 => "($a ${any_of(mut r, ["+", "-", "*", "/", "%", "**", "<", "==", "&&", "||", "&", ">>>", "in", "instanceof"])} $b)"
+        2 | 3 => "$a.${any_of(mut r, MEMBERS)}($b)"
+        4 => "$a.${any_of(mut r, MEMBERS)}"
+        5 => "$a[$b]"
+        6 | 7 => "${any_of(mut r, FREE)}($a, $b)"
+        8 => "[$a, $b, $a]"
+        9 => "($a ? $b : $a)"
+        10 => "(function (a) { b = $a; return $b; })($b)"
+        _ => "(a = $a)"
+    }
+}
+
+/// Statements with loops that may never end.
+priv fn grow_program(mut r: std.rand.Rng) -> str {
+    let out = "var a = value, b = 1, i = 0; function f(a, b) { i++; ${if r.below(3) == 0 { "f(a, b);" } else { "" }} return a; }\n"
+    for _ in 0..1 + r.below(5) {
+        let x = grow(mut r, 1 + r.below(4).to_u32())
+        out.push(match r.below(10) {
+            0 => "while (true) { b = [b, $x]; }"
+            1 => "for (var k = 0; k < 1e9; k++) { a = a + $x; if (k > 5) continue; }"
+            2 => "try { $x; } catch (e) { a = e; }"
+            3 => "if ($x) { b = $x; } else a = 1;"
+            4 => "do { i++; a = '' + a + a; } while (i < 100);"
+            5 => "f($x, 1);"
+            6 => "switch ($x) { case 1: b = 2; break; default: b = 3; }"
+            _ => "$$bm_rt = $x;"
+        })
+        out.push("\n")
+    }
+    out
+}
+
+priv const JUNK: [u8; 18] = ['(', ')', '{', '}', '[', ']', ';', ',', '.', '+', '-', '*', '/', '"', '\\', '0', 'x', '=']
+
+/// Takes a program apart and puts it together wrong.
+priv fn spoil(mut r: std.rand.Rng, x: str) -> str {
+    let b = std.bytes.of_str(x)
+    for _ in 0..1 + r.below(4) {
+        if b.len() < 4 { break }
+        let at = r.below(b.len() - 2)
+        match r.below(4) {
+            0 => b.truncate(at)
+            1 => b[at] = JUNK[r.below(JUNK.len())]
+            2 => { let c = b[at]; b[at] = b[at + 1]; b[at + 1] = c }
+            _ => for i in at..std.num.min<u64>(at + r.below(30), b.len()) { let c = b[i]; b.push(c) }
+        }
+    }
+    std.text.from_utf8_lossy(b)
+}
+
+/// Runs `x` as every kind of property at once, and looks whether anything is left behind.
+priv fn endure(x: str) fails { parse.Error } {
+    let c = mk_comp(scene(x))?
+    let boss = c.layers[2].transform
+    c.transforms[boss].rot.expr = 0
+    c.exprs.push(x.clone())
+    c.transforms[boss].pos.expr = 1
+    for i in 0..c.shapes.len() {
+        if c.shapes[i].kind is .Path { bezier } {
+            c.exprs.push(x.clone())
+            c.shapes[i].kind = .Path { bezier: model.Prop { expr: 2, ..bezier } }
+        }
+    }
+    let s = Script.new()
+    compile(mut s, mut c)
+    let bytes = s.bytes.len()
+    for t in [0.0f32, 3.5, 3.5, -1e9, 1e30] {
+        settle(mut s, c, 0, t)
+        assert s.fuel <= FUEL && s.depth == 0
+        assert s.cells.len() == 0 && s.lists.len() == 0 && s.scopes.len() == 0 && s.stack.len() == 0 && s.frames.len() == 0 && s.handlers.len() == 0
+        assert s.bytes.len() == bytes && s.refs.len() == s.kept_refs
+        assert s.cells.cap() <= MAX_CELLS * 2 && s.bytes.cap() <= MAX_BYTES * 2 + bytes
+    }
+}
+
+test "programs of random words do no harm" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let x = ""
+    for _ in 0..r.below(60) { x.push(any_of(mut r, TOKENS)) }
+    endure(x)?
+}
+
+test "random programs do no harm" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    endure(grow_program(mut r))?
+}
+
+test "spoiled programs do no harm" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let x = grow_program(mut r)
+    endure(spoil(mut r, x))?
+}
+
+test "the same frame gives the same answer, whatever was drawn before" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let c = mk_comp(scene(grow_program(mut r)))?
+    let (a, b) = (Script.new(), Script.new())
+    compile(mut a, mut c)
+    compile(mut b, mut c)
+    for t in [1.0f32, 7.0, 2.0] { settle(mut a, c, 0, t) }
+    settle(mut b, c, 0, 2.0)
+    assert a.outs[0].kind == b.outs[0].kind
+    if a.outs[0].kind == .Text { assert a.texts[0] == b.texts[0] }
+}

@@ -4,7 +4,7 @@ namespace compile
 pub struct Writer {
     priv lanes: Vec<Vec<u8>>
     priv last: Vec<i32>
-    priv names: Map<str, u32>
+    priv names: Map<Vec<u8>, u32>
     /// What was written before, by content.
     priv props: Map<Vec<u32>, u32>
     priv prop_count: u32
@@ -14,13 +14,16 @@ pub struct Writer {
     priv ease_grid: u32
     /// Only makes a key to compare by, so there is no list of easing curves to refer to.
     priv alone: bool
+    /// There are expressions. They ask for names, and which layer and group something is in, so nothing but
+    /// single properties is written once for several places.
+    priv scripted: bool
     priv layer: Option<model.Layer>
 }
 
 priv fn new_writer() -> Writer {
     let w = Writer {
         lanes: [], last: [], names: Map.new(), props: Map.new(), prop_count: 0, lists: Map.new(), transforms: Map.new(), eases: Map.new(), ease_grid: 0
-        alone: false, layer: .None
+        alone: false, scripted: false, layer: .None
     }
     for _ in 0..binary.LANES * 2 { w.lanes.push([]) }
     w
@@ -54,13 +57,17 @@ priv fn put_number(mut w: Writer, lane: u32, x: f32) {
     put_scaled(mut w, lane, x, grid)
 }
 
-priv fn put_name(mut w: Writer, s: str) {
+/// A name that only expressions ask for.
+priv fn put_called(mut w: Writer, c: model.Comp, name: u32) { if w.scripted { put_name(mut w, c.names.at(name)) } }
+
+priv fn put_name(mut w: Writer, s: [u8]) {
     if s.is_empty() { return put_int(mut w, binary.LINK, 0) }
+    let key = std.slice.to_vec(s)
     let count = w.names.len().to_u32() + 1
-    if w.names.lookup(s) is .Some(i) { return put_int(mut w, binary.LINK, count + 1 - i) }
+    if w.names.lookup(key) is .Some(i) { return put_int(mut w, binary.LINK, count + 1 - i) }
     put_int(mut w, binary.LINK, 1)
     put_letters(mut w, s)
-    w.names.insert(s.clone(), count)
+    w.names.insert(move key, count)
 }
 
 priv fn put_letters(mut w: Writer, s: [u8]) {

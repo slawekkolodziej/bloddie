@@ -64,3 +64,12 @@ test "every module gets the next bit and its comment, the core none" {
     assert t.contains("  odd: new URL('./odd.wasm', import.meta.url),\n") && !t.contains("core")
     assert t.contains(" = {\n  odd: /^PK|x/,\n}\n")
 }
+
+test "texts go where they are read, at the address they had" {
+    let core = "(module\n (data $$a (i32.const 1000) \"x\\00\\n\\\\one two three!\")\n)\n"
+    let moved = read_rules("extra 9 app.rare\n> 'one' 'three'\n")?
+    let (left, segments) = move_texts(core, moved)?
+    assert left == "(module\n (data $$a (i32.const 1000) \"x\\00\\n\\\\\")\n (data (i32.const 1017) \"!\")\n)\n"
+    assert with_segments("(module\n)\n", segments, "extra")? == "(module\n (data (i32.const 1004) \"one two three\")\n)\n"
+    assert with_segments("(module\n)\n", segments, "other")? == "(module\n)\n"
+}

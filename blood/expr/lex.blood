@@ -1,0 +1,227 @@
+/// Source text to tokens, one at a time.
+namespace expr
+
+/// A token is one of these, or the characters of an operator, the last one in the low byte.
+priv const T_END: u32 = 0
+priv const T_NAME: u32 = 1
+priv const T_NUMBER: u32 = 2
+priv const T_TEXT: u32 = 3
+priv const T_REGEX: u32 = 4
+
+priv const EQ: u32 = 0x3D3D
+priv const NE: u32 = 0x213D
+priv const LE: u32 = 0x3C3D
+priv const GE: u32 = 0x3E3D
+priv const SAME: u32 = 0x3D3D3D
+priv const NOT_SAME: u32 = 0x213D3D
+priv const AND: u32 = 0x2626
+priv const OR: u32 = 0x7C7C
+priv const ELSE: u32 = 0x3F3F
+priv const INC: u32 = 0x2B2B
+priv const DEC: u32 = 0x2D2D
+priv const ARROW: u32 = 0x3D3E
+priv const POWER: u32 = 0x2A2A
+priv const SHL: u32 = 0x3C3C
+priv const SHR: u32 = 0x3E3E
+priv const USHR: u32 = 0x3E3E3E
+priv const MAYBE: u32 = 0x3F2E
+
+/// Whether these characters are one operator. All longer ones start with a shorter one.
+priv fn is_operator(t: u32) -> bool {
+    match t {
+        EQ | NE | LE | GE | SAME | NOT_SAME | AND | OR | ELSE | INC | DEC | ARROW | POWER | SHL | SHR | USHR | MAYBE => true
+        // += -= *= /= %= &= |= ^= and **= <<= >>= >>>= ??=
+        0x2B3D | 0x2D3D | 0x2A3D | 0x2F3D | 0x253D | 0x263D | 0x7C3D | 0x5E3D => true
+        0x2A2A3D | 0x3C3C3D | 0x3E3E3D | 0x3E3E3E3D | 0x3F3F3D => true
+        _ => false
+    }
+}
+
+/// `=` and everything that ends in it but compares nothing.
+priv fn is_assignment(t: u32) -> bool {
+    t & 0xFF == '=' && t != EQ && t != NE && t != LE && t != GE && t != SAME && t != NOT_SAME
+}
+
+@derive(Copy)
+priv struct Lexer {
+    src: [u8]
+    /// Where the next token is looked for, and where this one starts.
+    at: u32
+    start: u32
+    token: u32
+    /// The name, the text as a name, or the number of the token.
+    name: u32
+    number: f64
+    /// A line ended before the token.
+    fresh: bool
+}
+
+@inline(never)
+priv fn byte(b: [u8], i: u32) -> u8 { if i.to_u64() < b.len() { b[i] } else { 0 } }
+
+@inline(never) @overflow(wrap)
+priv fn is_word(c: u8) -> bool { is_digit(c) || (c | 0x20) - 'a' < 26 || c == '_' || c == '$' || c >= 0x80 }
+@inline @overflow(wrap)
+priv fn is_digit(c: u8) -> bool { c - '0' < 10 }
+
+/// Past spaces and comments. Answers where the next token starts and whether a line ended before it.
+@inline(never) @overflow(wrap)
+priv fn skip_space(b: [u8], from: u32) -> (u32, bool) {
+    let i = from
+    let fresh = false
+    loop {
+        let c = byte(b, i)
+        let d = byte(b, i + 1)
+        if c == '/' && d == '/' {
+            while i.to_u64() < b.len() && byte(b, i) != '\n' && byte(b, i) != '\r' { i += 1 }
+        } else if c == '/' && d == '*' {
+            i += 2
+            while i.to_u64() < b.len() && !(byte(b, i) == '*' && byte(b, i + 1) == '/') { i += 1 }
+            i += 2
+        } else if (c != 0 && c <= ' ') || (c == 0xC2 && d == 0xA0) {
+            if c == '\n' || c == '\r' { fresh = true }
+            i += if c == 0xC2 { 2 } else { 1 }
+        } else { return (i, fresh) }
+    }
+}
+
+/// Reads the next token.
+@inline(never) @overflow(wrap)
+priv fn next(mut p: Parser) {
+    let (i, fresh) = skip_space(p.lex.src, p.lex.at)
+    let c = byte(p.lex.src, i)
+    p.lex.start = i
+    p.lex.fresh = fresh
+    if c == 0 {
+        p.lex.token = T_END
+        // A zero byte in the middle is not an end.
+        if i.to_u64() < p.lex.src.len() { p.failed = true }
+        return
+    }
+    if is_digit(c) || (c == '.' && is_digit(byte(p.lex.src, i + 1))) {
+        let (x, end) = read_number(p.lex.src, i)
+        p.lex.token = T_NUMBER
+        p.lex.number = x
+        p.lex.at = end
+        if is_word(byte(p.lex.src, end)) { p.failed = true }
+        return
+    }
+    if is_word(c) {
+        let end = i
+        while is_word(byte(p.lex.src, end)) { end += 1 }
+        p.lex.token = T_NAME
+        p.lex.at = end
+        name_token(mut p, i, end)
+        if p.lex.name == 0 { p.failed = true }
+        return
+    }
+    if c == '"' || c == '\'' { return quoted(mut p, c) }
+    let t = c.to_u32()
+    let end = i + 1
+    while is_operator(t << 8 | byte(p.lex.src, end).to_u32()) {
+        t = t << 8 | byte(p.lex.src, end).to_u32()
+        end += 1
+    }
+    p.lex.token = t
+    p.lex.at = end
+}
+
+/// Makes a name of a part of the source.
+@inline(never)
+priv fn name_token(mut p: Parser, from: u32, to: u32) {
+    p.text.clear()
+    for i in from..to { let c = byte(p.lex.src, i); put(mut p.text, c) }
+    p.lex.name = intern_text(mut p)
+}
+
+/// Makes a name of `Parser.text`.
+@inline(never)
+priv fn intern_text(mut p: Parser) -> u32 {
+    let text = std.mem.take(mut p.text)
+    let name = intern(mut p.out, text)
+    p.text = move text
+    name
+}
+
+/// A text between quotes, which becomes a name.
+@inline(never) @overflow(wrap)
+priv fn quoted(mut p: Parser, quote: u8) {
+    let i = p.lex.start + 1
+    p.text.clear()
+    loop {
+        let c = byte(p.lex.src, i)
+        if c == 0 && i.to_u64() >= p.lex.src.len() {
+            p.failed = true
+            break
+        }
+        i += 1
+        if c == quote { break }
+        if c == '\\' {
+            c = byte(p.lex.src, i)
+            i += 1
+            if c == 'u' || c == 'x' {
+                let (code, end) = hex(p.lex.src, i, if c == 'u' { 4 } else { 2 })
+                i = end
+                put_code(mut p.text, code)
+                continue
+            }
+            // A line that continues.
+            if c == '\n' { continue }
+            c = match c { 'n' => 10, 'r' => 13, 't' => 9, 'b' => 8, 'f' => 12, 'v' => 11, '0' => 0, _ => c }
+        }
+        put(mut p.text, c)
+    }
+    p.lex.token = T_TEXT
+    p.lex.at = i
+    p.lex.name = intern_text(mut p)
+}
+
+/// Where a division cannot be, a slash starts a regular expression. Its text, with the slashes and
+/// flags, becomes a name.
+@inline(never) @overflow(wrap)
+priv fn regex(mut p: Parser) {
+    let i = p.lex.start + 1
+    let class = false
+    loop {
+        let c = byte(p.lex.src, i)
+        if c == 0 || c == '\n' {
+            p.failed = true
+            return
+        }
+        i += if c == '\\' { 2 } else { 1 }
+        if c == '[' { class = true }
+        if c == ']' { class = false }
+        if c == '/' && !class { break }
+    }
+    while is_word(byte(p.lex.src, i)) { i += 1 }
+    p.lex.token = T_REGEX
+    p.lex.at = i
+    name_token(mut p, p.lex.start, i)
+}
+
+/// Up to `digits` hex digits.
+@inline(never) @overflow(wrap)
+priv fn hex(b: [u8], from: u32, digits: u32) -> (u32, u32) {
+    let v: u32 = 0
+    let i = from
+    while i - from < digits {
+        let c = byte(b, i)
+        let letter = (c | 0x20) - 'a'
+        if is_digit(c) { v = v << 4 | (c - '0').to_u32() } else if letter < 6 { v = v << 4 | (letter + 10).to_u32() } else { break }
+        i += 1
+    }
+    (v, i)
+}
+
+/// A code point as UTF-8. Half of a surrogate pair, which has none, becomes a question mark.
+@inline(never) @overflow(wrap)
+priv fn put_code(mut out: Vec<u8>, c: u32) {
+    if c < 0x80 { put(mut out, c.to_u8()) } else if c < 0x800 {
+        put(mut out, (0xC0 | c >> 6).to_u8())
+        put(mut out, (0x80 | c & 63).to_u8())
+    } else if c >> 11 == 0x1B || c > 0xFFFF { put(mut out, '?') } else {
+        put(mut out, (0xE0 | c >> 12).to_u8())
+        put(mut out, (0x80 | c >> 6 & 63).to_u8())
+        put(mut out, (0x80 | c & 63).to_u8())
+    }
+}

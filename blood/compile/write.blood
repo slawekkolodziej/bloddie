@@ -13,23 +13,26 @@ pub fn write(c: model.Comp, settings: parse.Settings, pictures: [Picture]) -> Ve
     for p in pictures { files[p.index] = p.data.clone() }
     let w = new_writer()
     for x in [c.width, c.height, c.fps, c.in_point, c.out_point] { put_number(mut w, binary.NUMBER, x) }
+    w.scripted = c.exprs.len() > 0
+    put_int(mut w, binary.COUNT, c.exprs.len().to_u32())
+    for i in 0..c.exprs.len().to_u32() { put_letters(mut w, c.exprs.at(i)) }
     put_int(mut w, binary.COUNT, c.markers.len().to_u32())
     for m in c.markers {
-        put_name(mut w, c.names[m.name])
+        put_name(mut w, c.names.at(m.name))
         put_number(mut w, binary.NUMBER, m.start)
         put_number(mut w, binary.NUMBER, m.duration)
     }
     put_int(mut w, binary.COUNT, c.images.len().to_u32())
     for i in 0..c.images.len() {
         let m = c.images[i]
-        put_name(mut w, if files[i].is_empty() { c.names[m.src] } else { "" })
+        put_name(mut w, c.names.at(if files[i].is_empty() { m.src } else { 0 }))
         put_int(mut w, binary.COUNT, files[i].len().to_u32())
         put_number(mut w, binary.NUMBER, m.width)
         put_number(mut w, binary.NUMBER, m.height)
     }
     put_int(mut w, binary.COUNT, c.fonts.len().to_u32())
     for f in c.fonts {
-        for n in [f.family, f.style, f.src] { put_name(mut w, c.names[n]) }
+        for n in [f.family, f.style, f.src] { put_name(mut w, c.names.at(n)) }
         put_number(mut w, binary.NUMBER, f.ascent)
         put_int(mut w, binary.NUMBER, f.weight)
     }
@@ -38,10 +41,13 @@ pub fn write(c: model.Comp, settings: parse.Settings, pictures: [Picture]) -> Ve
     let place = Vec.filled<u32>(c.comps.len(), model.NONE)
     for i in 0..order.len() { place[order[i]] = i.to_u32() }
     put_int(mut w, binary.COUNT, order.len().to_u32())
-    for i in 0..order.len() { put_layers(mut w, c, c.comps[order[i]].layers, place, i.to_u32()) }
+    for i in 0..order.len() {
+        put_layers(mut w, c, c.comps[order[i]].layers, place, i.to_u32())
+        put_called(mut w, c, c.comps[order[i]].name)
+    }
     put_int(mut w, binary.COUNT, c.glyphs.len().to_u32())
     for g in c.glyphs {
-        for n in [g.family, g.style] { put_name(mut w, c.names[n]) }
+        for n in [g.family, g.style] { put_name(mut w, c.names.at(n)) }
         put_number(mut w, binary.NUMBER, g.size)
         put_number(mut w, binary.NUMBER, g.width)
         put_int(mut w, binary.NUMBER, g.ch)
@@ -105,6 +111,10 @@ priv fn put_layers(mut w: Writer, c: model.Comp, layers: model.Span, place: Vec<
         for f in [l.stretch != e, l.start != d, l.out_point != b, l.in_point != a] { times = times * 2 + (if f { 1 } else { 0 }) }
         put_int(mut w, binary.FLAGS, times)
         for x in [(l.in_point, a), (l.out_point, b), (l.start, d), (l.stretch, e)] { if x.0 != x.1 { put_number(mut w, binary.LAYER_TIME, x.0) } }
+        if w.scripted {
+            put_name(mut w, c.names.at(l.name))
+            put_number(mut w, binary.NUMBER, l.ind)
+        }
         if l.parent != model.NONE { put_int(mut w, binary.LINK, l.parent - layers.at + 1) }
         if l.matte_layer != model.NONE {
             put_int(mut w, binary.LINK, l.matte_layer - layers.at + 1)
@@ -118,7 +128,8 @@ priv fn put_layers(mut w: Writer, c: model.Comp, layers: model.Span, place: Vec<
             for k in l.effects.at..l.effects.at + l.effects.len {
                 let e = c.effects[k]
                 put_int(mut w, binary.ENUM, e.ty)
-                put_name(mut w, c.names[e.match_name])
+                put_called(mut w, c, e.name)
+                put_name(mut w, c.names.at(e.match_name))
                 put_int(mut w, binary.FLAGS, if e.enabled { 1 } else { 0 })
                 put_params(mut w, c, e.params, layers, false)
             }
@@ -142,6 +153,7 @@ priv fn put_masks(mut w: Writer, c: model.Comp, masks: model.Span) {
         put_prop(mut w, c, m.opacity, binary.OPACITY)
         put_prop(mut w, c, m.expand, binary.SCALAR)
         put_prop(mut w, c, m.feather, binary.POINT)
+        put_called(mut w, c, m.name)
     }
 }
 
@@ -151,7 +163,8 @@ priv fn put_params(mut w: Writer, c: model.Comp, params: model.Span, layers: mod
     put_int(mut w, binary.COUNT, params.len)
     for i in params.at..params.at + params.len {
         let p = c.params[i]
-        put_name(mut w, if named { c.names[p.name] } else { "" })
+        if named { put_name(mut w, c.names.at(p.name)) } else { put_called(mut w, c, p.name) }
+        put_called(mut w, c, p.match_name)
         put_int(mut w, binary.ENUM, p.kind)
         if p.kind == 10 && !named {
             let target: f32 = if p.value.dims == 0 { -1.0 } else { c.nums[p.value.at] }

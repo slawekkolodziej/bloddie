@@ -17,7 +17,7 @@ priv fn opacity_of(c: model.Comp) -> f32 { c.nums[c.transforms[c.layers[0].trans
 
 test "the initial theme is on, and others can be put on later" {
     let r = themed(opacity(""), "\"initialTheme\":\"night\"", "{\"id\":\"o\",\"value\":90}", "{\"id\":\"o\",\"type\":\"Scalar\",\"value\":10},{\"id\":\"gone\",\"value\":1}")?
-    assert r.slots.themes == ["day", "night"] && opacity_of(r.comp) == 10.0
+    assert lines(r.slots.themes) == ["day", "night"] && opacity_of(r.comp) == 10.0
     assert r.slots.wear(mut r.comp, "day")? && opacity_of(r.comp) == 90.0
     assert !r.slots.wear(mut r.comp, "dusk")? && opacity_of(r.comp) == 90.0
     // A single override wins, and giving it up brings the theme back.
@@ -29,7 +29,7 @@ test "the initial theme is on, and others can be put on later" {
 
 test "themes and rules can be for some animations only" {
     let r = themed(opacity(""), "\"themes\":[\"night\"],\"initialTheme\":\"night\"", "", "{\"id\":\"o\",\"value\":10,\"animations\":[\"y\",\"x\"]},{\"id\":\"o\",\"value\":20,\"animations\":[\"y\"]}")?
-    assert r.slots.themes == ["night"] && opacity_of(r.comp) == 10.0
+    assert lines(r.slots.themes) == ["night"] && opacity_of(r.comp) == 10.0
 }
 
 test "a rule without a value changes nothing" {
@@ -72,7 +72,7 @@ test "texts in a theme are left out" {
     let file = "{\"layers\":[{\"ty\":5,\"t\":{\"d\":{\"sid\":\"t\",\"k\":{\"t\":\"Hi\",\"s\":24}}}}]}"
     for rule in ["\"value\":{\"text\":\"Bye\"}", "\"keyframes\":[{\"frame\":0,\"value\":{\"text\":\"Bye\"}}]"] {
         let r = themed(file, "\"initialTheme\":\"day\"", "{\"id\":\"t\",\"type\":\"Text\",$rule}", "")?
-        assert r.comp.names[r.comp.docs[0].text] == "Hi" && r.comp.docs[0].size == 24.0
+        assert r.comp.names.is(r.comp.docs[0].text, "Hi") && r.comp.docs[0].size == 24.0
     }
 }
 
@@ -82,9 +82,9 @@ test "damaged themes are listed but change nothing, and never trap" {
         let bytes = copy(theme)
         bytes[i / 8] ^= 1u8 << (i % 8).to_u8()
         let r = load(zip_of([
-            ("manifest.json", "{\"animations\":[{\"id\":\"x\",\"initialTheme\":\"t\"}]}"), ("a/x.json", opacity("")), ("t/t.json", to_text(bytes))
+            ("manifest.json", "{\"animations\":[{\"id\":\"x\",\"initialTheme\":\"t\"}]}"), ("a/x.json", opacity("")), ("t/t.json", std.text.from_utf8_lossy(bytes))
         ]))?
-        assert r.slots.themes == ["t"] && r.comp.layers.len() == 1
+        assert lines(r.slots.themes) == ["t"] && r.comp.layers.len() == 1
     }
 }
 

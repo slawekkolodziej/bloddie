@@ -1,0 +1,394 @@
+/// The expressions of one composition, compiled, and everything they work with.
+namespace expr
+
+/// Work per frame for all expressions together, about one per operation: some 20 milliseconds.
+priv const FUEL: u64 = 1 << 21
+/// Expressions that read each other's properties, and functions called by native ones.
+priv const MAX_DEPTH: u32 = 48
+
+@derive(Copy)
+priv struct Clock { turn: u32, at: f64 }
+
+@derive(Copy, Eq) @repr(u8)
+priv enum OutKind { None, Numbers, Text, Track, Drawn }
+
+/// What an expression came to.
+@derive(Copy)
+priv struct Out {
+    kind: OutKind
+    /// Being worked out right now.
+    busy: bool
+    /// Not once so far.
+    fresh: bool
+    /// It looked at nothing that changes with time.
+    still: bool
+    turn: u32
+    at: f64
+    x: Nums
+    /// For `Track`, a path property and the frame it is at.
+    p: model.Prop
+    frame: f32
+    /// For `Drawn`: `Script.drawn[source]`.
+    source: u32
+    closed: bool
+}
+
+priv const NO_OUT: Out = Out {
+    kind: .None, busy: false, fresh: true, still: false, turn: 0, at: 0.0, x: NO_NUMS, p: model.Prop { at: 0, keys: model.Span { at: 0, len: 0 }, dims: 0, expr: model.NONE, slot: model.NONE }
+    frame: 0.0, source: 0, closed: false
+}
+
+/// An expression to evaluate for drawing a layer. `pose`: it moves the layers under it as well.
+@derive(Copy)
+priv struct Site { layer: u32, expr: u32, pose: bool }
+
+pub struct Script {
+    // The compiled expressions.
+    priv code: Vec<u32>
+    priv consts: Vec<f64>
+    priv funcs: Vec<Func>
+    /// The function of each expression, or `NONE`.
+    priv entry: Vec<u32>
+    /// Texts and names, and the table to find them in. Their bytes are the first ones in `bytes`.
+    priv names: Vec<model.Span>
+    priv table: Vec<u32>
+    priv kept_bytes: u64
+
+    // The memory that a script runs in.
+    priv stack: Vec<Value>
+    priv cells: Vec<Value>
+    priv lists: Vec<List>
+    priv bytes: Vec<u8>
+    priv scopes: Vec<Scope>
+    priv frames: Vec<Frame>
+    priv handlers: Vec<Handler>
+    /// The first `kept_refs` are the properties with expressions, in the order of `Comp.exprs`.
+    priv refs: Vec<Ref>
+    priv kept_refs: u64
+    priv thrown: Value
+    priv fault: Fault
+    priv fuel: u64
+    priv depth: u32
+
+    // How the composition hangs together.
+    /// The list each layer is in, and the first layer that shows each list.
+    priv comp_of: Vec<u32>
+    priv home: Vec<u32>
+    /// The group around each shape, or `NONE`, and the layer.
+    priv above: Vec<u32>
+    priv layer_with: Vec<u32>
+    /// The shape whose transform each one is, or `NONE`.
+    priv owner: Vec<u32>
+    /// Whether something else needs a layer: its transform (1), or all of it although it is hidden (2).
+    priv wanted: Vec<u8>
+    priv sites: Vec<Site>
+    /// The sites of each list.
+    priv lists_of: Vec<model.Span>
+
+    priv outs: Vec<Out>
+    priv texts: Vec<Vec<u8>>
+    priv drawn: Vec<Vec<f32>>
+
+    // What is being evaluated.
+    /// Counts the frames.
+    priv turn: u32
+    priv root_at: f64
+    priv here: u32
+    priv here_at: f64
+    priv clocks: Vec<Clock>
+    priv site: u32
+    priv layer: u32
+    /// In seconds and in frames.
+    priv time: f64
+    priv now: f64
+    /// The result will be another one at another time.
+    priv moves: bool
+    priv seed: u64
+    priv seeded: bool
+}
+
+/// One that has nothing to do.
+@inline(never)
+pub fn Script.new() -> Script {
+    Script {
+        code: [], consts: [], funcs: [], entry: [], names: [], table: [], kept_bytes: 0
+        stack: [], cells: [], lists: [], bytes: [], scopes: [], frames: [], handlers: [], refs: [], kept_refs: 0
+        thrown: UNDEFINED, fault: .None, fuel: 0, depth: 0
+        comp_of: [], home: [], above: [], layer_with: [], owner: [], wanted: [], sites: [], lists_of: []
+        outs: [], texts: [], drawn: []
+        turn: 1, root_at: std.f64.NAN, here: model.NONE, here_at: 0.0, clocks: [], site: 0, layer: 0, time: 0.0, now: 0.0, moves: false, seed: 0, seeded: false
+    }
+}
+
+/// Whether it has been compiled.
+pub fn Script.is_ready(s: Script) -> bool { s.names.len() > 0 }
+
+/// Compiles the expressions of `comp` into a new script. One that cannot be compiled leaves its
+/// property alone.
+@inline(never) @overflow(wrap)
+pub fn compile(mut s: Script, mut comp: model.Comp) {
+    comp.live.clear()
+    for _ in 0..comp.exprs.len() { comp.live.push(std.cell.Cell.new([std.f32.NAN; 4])) }
+    let from: u64 = 0
+    let words: [u8] = WORDS
+    for i in 0..=words.len() {
+        if i == words.len() || words[i] == ' ' {
+            let _ = intern(mut s, words[from..i])
+            from = i + 1
+        }
+    }
+    let p = Parser {
+        lex: Lexer { src: "", at: 0, start: 0, token: 0, name: 0, number: 0.0, fresh: false }, out: Script.new(), failed: false, nesting: 0, text: []
+        locals: [], scope: 0, uses: [], hoisted: [], exits: [], loops: 0, switches: 0, tries: 0, loop_tries: 0, again_tries: 0, inside: 0, place: 0
+    }
+    std.mem.swap(mut p.out, mut s)
+    // Many properties share one source.
+    let seen: Vec<u32> = []
+    for _ in 0..comp.exprs.len() * 2 + 1 { put(mut seen, model.NONE) }
+    for i in 0..comp.exprs.len().to_u32() {
+        let src = comp.exprs.at(i)
+        let at = hash(src).to_u64() % seen.len()
+        while seen[at] != model.NONE && !comp.exprs.is(seen[at], src) { at = (at + 1) % seen.len() }
+        if seen[at] == model.NONE {
+            seen[at] = i
+            let f = compile_one(mut p, src)
+            put(mut p.out.entry, f)
+        } else { put(mut p.out.entry, p.out.entry[seen[at]]) }
+    }
+    std.mem.swap(mut p.out, mut s)
+    s.kept_bytes = s.bytes.len()
+    bind(mut s, comp)
+}
+
+// Names.
+
+@inline(never) @overflow(wrap)
+priv fn hash(b: [u8]) -> u32 {
+    let h: u32 = 0x811C_9DC5
+    for c in b { h = (h ^ c.to_u32()) * 0x0100_0193 }
+    h ^ h >> 15
+}
+
+/// Where `b` is in the table, or belongs.
+@inline(never) @overflow(wrap)
+priv fn seat(s: Script, b: [u8]) -> u64 {
+    let mask = s.table.len() - 1
+    let at = hash(b).to_u64() & mask
+    while s.table[at] != 0 && !same_bytes(name_bytes(s, s.table[at]), b) { at = (at + 1) & mask }
+    at
+}
+
+/// The number of name `b`; 0 if there is no such name.
+@inline(never)
+priv fn find_name(s: Script, b: [u8]) -> u32 { s.table[seat(s, b)] }
+
+@inline(never) @overflow(wrap)
+priv fn intern(mut s: Script, b: [u8]) -> u32 {
+    if s.names.len() * 2 >= s.table.len() {
+        let size = std.num.max<u64>(s.table.len() * 2, 1024)
+        s.table.clear()
+        for _ in 0..size { put(mut s.table, 0) }
+        for i in 1..=s.names.len().to_u32() {
+            let at = seat(s, name_bytes(s, i))
+            s.table[at] = i
+        }
+    }
+    let at = seat(s, b)
+    if s.table[at] != 0 { return s.table[at] }
+    put(mut s.names, model.Span { at: s.bytes.len().to_u32(), len: b.len().to_u32() })
+    for c in b { put(mut s.bytes, c) }
+    let n = s.names.len().to_u32()
+    s.table[at] = n
+    n
+}
+
+@inline(never) @overflow(wrap)
+priv fn name_bytes(s: Script, name: u32) -> [u8] {
+    let n = s.names[name - 1]
+    s.bytes.view_of()[n.at.to_u64()..(n.at + n.len).to_u64()]
+}
+
+@inline(never) @overflow(wrap)
+priv fn name_text(s: Script, name: u32) -> Value {
+    let n = s.names[name - 1]
+    val(K_TEXT, n.at, n.len)
+}
+
+// Evaluation.
+
+/// Works out expression `e` for the time its layer is at, unless it is known already.
+@inline(never) @overflow(wrap)
+priv fn evaluate(mut s: Script, comp: model.Comp, e: u32) {
+    let o = s.outs[e]
+    if o.still || s.fault != .None { return }
+    // What reads this one changes with it. One that reads itself gets another answer next time.
+    let moves = s.moves
+    s.moves = true
+    if o.busy { return }
+    let r = s.refs[e]
+    if s.entry[e] == model.NONE || s.depth >= MAX_DEPTH { return }
+    let now = clock(mut s, comp, r.layer)
+    if !o.fresh && o.turn == s.turn && o.at == now { return }
+
+    s.outs[e] = Out { busy: true, ..NO_OUT }
+    let (site, layer, time, was, seed, seeded) = (s.site, s.layer, s.time, s.now, s.seed, s.seeded)
+    let (cells, lists, bytes, scopes, refs) = (s.cells.len(), s.lists.len(), s.bytes.len(), s.scopes.len(), s.refs.len())
+    s.site = e
+    s.layer = r.layer
+    s.now = now
+    s.time = now / comp.fps.to_f64()
+    s.seeded = false
+    s.moves = false
+    s.depth += 1
+
+    let v = run(mut s, comp, val(K_FUNCTION, s.entry[e], MAX_B), UNDEFINED, UNDEFINED)
+    let out = if s.fault == .None { outcome(mut s, comp, e, v) } else { NO_OUT }
+    if s.fault != .None {
+        out = NO_OUT
+        // It may work out at another time, or when there is more fuel.
+        s.moves = true
+        s.fault = .None
+    }
+    s.outs[e] = Out { fresh: false, still: !s.moves, turn: s.turn, at: now, ..out }
+
+    s.depth -= 1
+    s.site = site
+    s.layer = layer
+    s.now = was
+    s.time = time
+    s.seed = seed
+    s.seeded = seeded
+    s.cells.truncate(cells)
+    s.lists.truncate(lists)
+    s.bytes.truncate(bytes)
+    s.scopes.truncate(scopes)
+    s.refs.truncate(refs)
+    s.moves = moves || !s.outs[e].still
+}
+
+/// What value `v` means for the property of expression `e`.
+@inline(never)
+priv fn outcome(mut s: Script, comp: model.Comp, e: u32, v: Value) -> Out {
+    let r = s.refs[e]
+    if r.role == N_PATH || r.role == N_MASK_PATH {
+        if v.kind() == K_PATH { return resolve_path(mut s, comp, v) }
+        if v.kind() != K_DRAWN { return NO_OUT }
+        while s.drawn.len() <= e.to_u64() { s.drawn.push([]) }
+        s.drawn[e].clear()
+        for i in 0..len_of(s, v.as_kind(K_LIST)) { let x = coord(s, v, i).to_f32(); put(mut s.drawn[e], x) }
+        return Out { kind: .Drawn, source: e, closed: v.b() != 0, ..NO_OUT }
+    }
+    if v.kind() == K_UNDEFINED || v.kind() == K_NULL { return NO_OUT }
+    if r.role == N_SOURCE_TEXT {
+        let t = to_text(mut s, comp, v)
+        while s.texts.len() <= e.to_u64() { s.texts.push([]) }
+        s.texts[e].clear()
+        for i in 0..bytes_of(s, t).len() { let c = bytes_of(s, t)[i]; put(mut s.texts[e], c) }
+        return Out { kind: .Text, ..NO_OUT }
+    }
+    let x = nums_of(mut s, comp, v)
+    // One number does not make a point, nor two a number.
+    if (x.n == 1) != (r.p.dims == 1) { return NO_OUT }
+    Out { kind: .Numbers, x, ..NO_OUT }
+}
+
+/// Evaluates what drawing list `list` at `frame` takes, and puts the numbers in `Comp.live`. Lists
+/// come in the order they are drawn in: each after the one that shows it, and the root, which is 0,
+/// first in every frame.
+@inline(never) @overflow(wrap)
+pub fn settle(mut s: Script, comp: model.Comp, list: u32, frame: f32) {
+    let t = frame.to_f64()
+    if list == 0 {
+        // Nothing but the time can have changed.
+        if t == s.root_at { if comp.comps.len() == 1 { return } } else {
+            s.turn += 1
+            s.fuel = FUEL
+            s.root_at = t
+        }
+    }
+    if list.to_u64() >= s.lists_of.len() { return }
+    s.here = list
+    s.here_at = t
+    s.clocks[list] = Clock { turn: s.turn, at: t }
+    s.fault = .None
+    let sites = s.lists_of[list]
+    for i in sites.at..sites.at + sites.len {
+        let site = s.sites[i]
+        let l = comp.layers[site.layer]
+        let wanted = s.wanted[site.layer]
+        let shown = (!l.hidden || wanted & 2 != 0) && t >= l.in_point.to_f64() && t < l.out_point.to_f64()
+        if !shown && !(site.pose && wanted & 1 != 0) { continue }
+        evaluate(mut s, comp, site.expr)
+        let o = s.outs[site.expr]
+        let x = [std.f32.NAN; 4]
+        if o.kind == .Numbers { for k in 0..o.x.n { x[k] = o.x.v[k].to_f32() } }
+        comp.live[site.expr].set(x)
+    }
+}
+
+/// What the expression of a path came to.
+@derive(Copy)
+pub enum Answer {
+    /// Nothing, or no path: the keyframes hold.
+    None
+    /// Another path property, at a frame of its own.
+    Track { p: model.Prop, frame: f32 }
+    /// See [[Script.path]].
+    Path { closed: bool }
+}
+
+pub fn Script.answer(s: Script, e: u32) -> Answer {
+    if e >= s.outs.len() { return .None }
+    let o = s.outs[e]
+    match o.kind {
+        .Track => .Track { p: o.p, frame: o.frame }
+        .Drawn => .Path { closed: o.closed }
+        _ => .None
+    }
+}
+
+/// Six numbers for each vertex, as `Comp.beziers` has them.
+pub fn Script.path(s: Script, e: u32) -> [f32] { s.drawn[s.outs[e].source] }
+
+/// Whether expression `e` came to a text, which [[Script.text]] has.
+pub fn Script.says(s: Script, e: u32) -> bool { e < s.outs.len() && s.outs[e].kind == .Text }
+
+pub fn Script.text(s: Script, e: u32) -> [u8] { s.texts[e] }
+
+/// What expression `e` comes to at frame `t` of the root, as text, whether it is drawn or not.
+pub fn inspect(mut s: Script, comp: model.Comp, e: u32, t: f32) -> str {
+    if e.to_u64() >= s.entry.len() || s.entry[e] == model.NONE { return "not compiled" }
+    if t.to_f64() != s.root_at {
+        s.turn += 1
+        s.root_at = t.to_f64()
+    }
+    s.here = model.NONE
+    s.fuel = FUEL
+    s.fault = .None
+    evaluate(mut s, comp, e)
+    let o = s.outs[e]
+    let from = s.bytes.len()
+    match o.kind {
+        .None => return "failed"
+        .Numbers => for i in 0..o.x.n {
+            if i > 0 { put_byte(mut s, ',') }
+            put_number(mut s, o.x.v[i])
+        }
+        .Text => for i in 0..s.texts[e].len() { let c = s.texts[e][i]; put_byte(mut s, c) }
+        .Track => {
+            put_bytes(mut s, "path at ")
+            put_number(mut s, o.frame.to_f64())
+        }
+        .Drawn => {
+            put_bytes(mut s, "path")
+            for i in 0..s.drawn[o.source].len() {
+                put_byte(mut s, ' ')
+                let x = s.drawn[o.source][i].to_f64()
+                put_number(mut s, x)
+            }
+        }
+    }
+    let text = std.text.from_utf8_lossy(bytes_of(s, text_since(s, from)))
+    s.bytes.truncate(from)
+    text
+}

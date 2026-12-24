@@ -63,5 +63,6 @@ priv fn key_name(mut l: Loader, key: u32) -> u32 {
         s[at] = (k % 131).to_u8()
         k /= 131
     }
-    intern(mut l, to_text(s[at..8]))
+    append(mut l.c.names.bytes, s[at..8])
+    intern(mut l)
 }

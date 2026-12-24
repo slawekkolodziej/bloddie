@@ -10,11 +10,11 @@ priv fn stroke_color(c: model.Comp) -> model.Prop {
 test "slot values from the file replace the property's own" {
     let c = load(SLOTTED)?.comp
     assert fill_color(c) == [0.0, 1.0, 0.0] && value_of(c, stroke_color(c)) == [0.0, 1.0, 0.0]
-    assert c.names[stroke_color(c).slot] == "tint"
-    assert c.names[c.docs[c.texts[0].doc.at].text] == "from slot"
+    assert c.names.is(stroke_color(c).slot, "tint")
+    assert c.names.is(c.docs[c.texts[0].doc.at].text, "from slot")
     // Without a table entry the property keeps its value and stays addressable.
     let spin = first_transform(c).rot
-    assert value_of(c, spin) == [15.0] && c.names[spin.slot] == "spin"
+    assert value_of(c, spin) == [15.0] && c.names.is(spin.slot, "spin")
 }
 
 test "an override reaches every property with the slot, and an empty one takes it back" {
@@ -36,9 +36,9 @@ test "overrides combine and do not pile up" {
     let size = c.nums.len()
     for i in 0..50u64 { let _ = s.set(mut c, "ramp", "{\"p\":2,\"k\":{\"k\":[0,1,1,1,1,0,0,$i]}}")? }
     assert c.nums.len() == size && value_of(c, first_transform(c).rot) == [90.0]
-    assert c.names[c.docs[c.texts[0].doc.at].text] == "hello" && c.gradients[0].color_stops == 2
+    assert c.names.is(c.docs[c.texts[0].doc.at].text, "hello") && c.gradients[0].color_stops == 2
     let _ = s.set(mut c, "ramp", "")?
-    assert c.gradients[0].color_stops == 1 && c.names[c.docs[c.texts[0].doc.at].text] == "hello"
+    assert c.gradients[0].color_stops == 1 && c.names.is(c.docs[c.texts[0].doc.at].text, "hello")
 }
 
 test "unknown slots and bad values change nothing" {
@@ -56,7 +56,7 @@ test "a slot that is large and used often stops expanding" {
     let s = "{\"slots\":{\"big\":{\"p\":{\"k\":[$big]}}},\"layers\":[{\"ty\":3}"
     for _ in 0..1000u64 { s.push(",{\"ty\":3,\"ks\":{\"r\":{\"sid\":\"big\"}}}") }
     s.push("]}")
-    assert load(s)?.warnings == ["too many uses of large slots"]
+    assert lines(load(s)?.warnings) == ["too many uses of large slots"]
 }
 
 test "embedded images are found where the host has them, not copied" {
@@ -69,13 +69,13 @@ test "embedded images are found where the host has them, not copied" {
         let bytes: [u8] = file
         let at = c.images[0].data
         assert bytes[at.at..at.at + at.len] == b"data:image\\/png;base64,AAAA" && c.images[0].src == 0
-        assert image_source(c, 0, file) == "data:image/png;base64,AAAA"
-        assert c.images[1].data.len == 0 && image_source(c, 1, file) == "i/b.png"
+        assert image_source(c, 0, file) == b"data:image/png;base64,AAAA"
+        assert c.images[1].data.len == 0 && image_source(c, 1, file) == b"i/b.png"
         // An override is not in the host's file, and must not move what is.
         assert s.set(mut c, "pic", b"{\"k\":0,\"w\":2,\"p\":\"data:,x\"}")?
-        assert c.images[0].data == at && c.images[1].data.len == 0 && image_source(c, 1, file) == "data:,x"
-        assert s.set(mut c, "pic", b"")? && c.images[0].data == at && image_source(c, 1, file) == "i/b.png"
+        assert c.images[0].data == at && c.images[1].data.len == 0 && image_source(c, 1, file) == b"data:,x"
+        assert s.set(mut c, "pic", b"")? && c.images[0].data == at && image_source(c, 1, file) == b"i/b.png"
     }
     let packed = load(zip_of([("a.json", "{\"layers\":[],\"assets\":$assets}")]))?.comp
-    assert packed.images[0].data.len == 0 && packed.names[packed.images[0].src] == "data:image/png;base64,AAAA"
+    assert packed.images[0].data.len == 0 && packed.names.is(packed.images[0].src, "data:image/png;base64,AAAA")
 }

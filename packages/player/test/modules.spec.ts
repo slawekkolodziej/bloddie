@@ -205,7 +205,7 @@ test('without the page getting the engine the worker does', async ({ stand }) =>
 
 test('a page with nothing but compiled animations loads the lean core and no parser', async ({ stand }) => {
   await stand.open({ real: true })
-  await stand.add({ src: '/fake/plain.blo#64', autoplay: true, loop: true })
+  await stand.add({ src: '/fake/plain.blo#128', autoplay: true, loop: true })
   const { width, warnings } = await stand.waitFor('ready')
   expect([width > 0, warnings]).toEqual([true, []])
   await expect.poll(async () => (await stand.stats()).renders).toBeGreaterThan(3)
@@ -218,7 +218,7 @@ test('a page with nothing but compiled animations loads the lean core and no par
 
 test('compiled and other animations share one engine, whichever comes first', async ({ stand }) => {
   await stand.open({ real: true })
-  await stand.add({ src: '/fake/plain.blo#64' })
+  await stand.add({ src: '/fake/plain.blo#128' })
   await stand.waitFor('ready', 0)
   await stand.add({ src: plain }, { top: 100 })
   await stand.waitFor('ready', 1)
@@ -227,20 +227,20 @@ test('compiled and other animations share one engine, whichever comes first', as
   stand.requests.length = 0
   await stand.add({ src: plain })
   await stand.waitFor('ready', 0)
-  await stand.add({ src: '/fake/plain.blo#64' }, { top: 100 })
+  await stand.add({ src: '/fake/plain.blo#128' }, { top: 100 })
   await stand.waitFor('ready', 1)
   expect(wasm(stand)).toEqual(['binary', 'engine'])
 })
 
 test('a compiled animation of another version is an error', async ({ stand }) => {
   await stand.open({ real: true })
-  await stand.add({ src: '/fake/plain-old.blo#64' })
+  await stand.add({ src: '/fake/plain-old.blo#128' })
   expect(await stand.waitFor('error')).toContain('another version')
 })
 
 test('the image in a compiled animation is drawn', async ({ stand }) => {
   await stand.open({ real: true })
-  await stand.add({ src: '/fake/image.blo#65600' })
+  await stand.add({ src: '/fake/image.blo#65664' })
   expect((await stand.waitFor('ready')).warnings).toEqual([])
   await expect.poll(() => stand.pixel()).toEqual([255, 0, 0, 255])
 })

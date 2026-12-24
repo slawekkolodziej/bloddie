@@ -67,12 +67,14 @@ priv fn font(mut l: Loader, name: u32) -> u32 {
     if l.c.fonts.len() == MAX_FONTS { return model.NONE }
     // "Lato-Bold" is family and style.
     let b: Vec<u8> = []
-    append(mut b, l.c.names[name])
+    append(mut b, l.c.names.at(name))
     let dash = find(b, '-')
     let tail = b.view_of()[std.num.min<u64>(dash + 1, b.len())..]
     let weight = font_weight(tail, 0)
-    let family = intern(mut l, to_text(b.view_of()[0..dash]))
-    let style = intern(mut l, to_text(tail))
+    append(mut l.c.names.bytes, b.view_of()[0..dash])
+    let family = intern(mut l)
+    append(mut l.c.names.bytes, tail)
+    let style = intern(mut l)
     put(mut l.c.fonts, model.Font { name, family, style, src: 0, ascent: 75.0, weight })
     l.c.fonts.len().to_u32() - 1
 }
@@ -166,10 +168,9 @@ priv fn selector(mut l: Loader, v: u32) {
     })
 }
 
-/// The first code point of `s`, 0 when there is none.
+/// The first code point of `b`, 0 when there is none.
 @cold @overflow(wrap)
-priv fn first_char(s: str) -> u32 {
-    let b: [u8] = s
+priv fn first_char(b: [u8]) -> u32 {
     let c: u32 = 0
     for i in 0..b.len() {
         let x = b[i].to_u32()

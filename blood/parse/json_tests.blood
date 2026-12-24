@@ -2,7 +2,7 @@ namespace parse
 
 /// Member `name` of the root.
 priv fn at(l: Loader, name: str) -> u32 { get(l, ROOT, key(name)) }
-priv fn text_of(l: Loader, name: str) -> str { text(l, at(l, name)) }
+priv fn text_of(l: Loader, name: str) -> str { std.text.from_utf8_lossy(text(l, at(l, name))) }
 
 test "fields are found in any order and the last duplicate wins" {
     let l = new_loader("\u{feff} {\"b\" : [1,{\"x\":2}], \"a\":3,\n\"longkeyname\":true,\"a\":4 } trailing")?
@@ -33,7 +33,7 @@ test "strings unescape, including surrogate pairs" {
 
 test "text that is not UTF-8 keeps its ASCII" {
     let l = new_loader(b"{\"a\":\"x\xffy\xc3\"}")?
-    assert text_of(l, "a") == "x?y?"
+    assert text_of(l, "a") == "x\u{fffd}y\u{fffd}"
 }
 
 test "numbers hide in strings, arrays and booleans" {
@@ -70,7 +70,10 @@ test "malformed members are dropped instead of looping" {
 
 test "style keys turn back into text" {
     let l = new_loader("{}")?
-    for k in ["c", "gf", "bm2", "abcd"] { assert l.c.names[key_name(mut l, key(k))] == k }
+    for k in ["c", "gf", "bm2", "abcd"] {
+        let i = key_name(mut l, key(k))
+        assert l.c.names.is(i, k)
+    }
 }
 
 test "strings end at the first quote that is not escaped, however long they are" {

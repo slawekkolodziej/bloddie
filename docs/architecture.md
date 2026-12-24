@@ -31,6 +31,7 @@ budget per canvas, and skipping frames that evaluate to the same display list.
 | `geom` | vectors, paths | flattened, stroked, trimmed, offset, merged paths |
 | `model` | | the immutable composition: flat pools, `u32` indices |
 | `parse` | Lottie JSON, dotLottie | `model.Comp` |
+| `expr` | After Effects expressions + frame | the values of their properties; see [expressions.md](expressions.md) |
 | `eval` | `Comp` + frame + view matrix | `dlist.List` |
 | `dlist` | | the display list contract |
 | `raster` | `dlist.List` | straight RGBA8, plus the damaged rectangle |
@@ -38,7 +39,7 @@ budget per canvas, and skipping frames that evaluate to the same display list.
 | `engine` | the C ABI in [abi.md](abi.md) | calls into all of the above; the only package with FFI |
 | `cli` | a file and a frame | PNG, timings; developer tool, never shipped |
 
-Dependencies only point down: `geom <- dlist <- raster`, `model <- parse`, `{geom, dlist, model} <- eval`,
+Dependencies only point down: `geom <- dlist <- raster`, `model <- {parse, expr}`, `{geom, dlist, model, expr} <- eval`,
 everything `<- engine`.
 
 ## Rules that keep it fast
@@ -67,6 +68,8 @@ parallel and shows the first frame when they are there.
 - **To add a module**, add a line there and run `scripts/modules.sh`, which generates the bits and URLs
   for Blood and the worker. Then answer its bit in `eval.needs` and look for it before every call into the
   module. Under about 2 KB it is not worth the request.
+- **Constants stay in the core**, whoever reads them. A line that starts with `>` moves a long text into the
+  module above it, if nothing else reads that text.
 - **Gates, not lazy loading.** The core checks a mask before it calls into a module. Loading at the first
   call would have to be synchronous, which stalls every animation on the page, and a failed download would
   leave a call half done.
@@ -95,7 +98,7 @@ making all of them smaller by the same factor.
 
 ## Size budget (gzip)
 
-Main-thread entry 3 KB, worker 6.25 KB, core 83.5 KB (68 KB without the parser). Modules have their limits next to their names in
+Main-thread entry 3 KB, worker 6.25 KB, core 79.5 KB (64 KB without the parser). Modules have their limits next to their names in
 `scripts/modules.txt`, about 5% above their size: raise one on purpose, or make two of it. Text without
 embedded glyphs loads another 2 KB (`fonts.js`) next to the worker, and files with images 1 KB
 (`images.js`). `pnpm build` prints all of them, also with brotli. `std.json` is not used in the engine: its

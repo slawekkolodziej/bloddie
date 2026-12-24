@@ -12,6 +12,8 @@ priv struct Reader {
     bad: bool
     /// How long the file of each image is, 0 without one.
     sizes: Vec<u32>
+    /// There are expressions, which can ask for the name of anything.
+    scripted: bool
     c: model.Comp
     /// What `props` and `numbers` read, until the next time.
     p: [model.Prop; 13]
@@ -114,6 +116,10 @@ priv fn number(mut r: Reader, lane: u32) -> f32 {
     scaled(mut r, lane, grid)
 }
 
+/// A name that only expressions ask for.
+@inline(never)
+priv fn called(mut r: Reader) -> u32 { if r.scripted { name(mut r) } else { 0 } }
+
 /// The index in `Comp.names` of a string.
 @inline(never) @overflow(wrap)
 priv fn name(mut r: Reader) -> u32 {
@@ -121,22 +127,24 @@ priv fn name(mut r: Reader) -> u32 {
     let back = below(mut r, LINK, count + 2)
     if back == 0 { return 0 }
     if back > 1 { return count.to_u32() + 1 - back }
-    let s = letters(mut r)
-    put(mut r.c.names, move s)
+    letters(mut r, false)
     count.to_u32()
 }
 
+/// The next string becomes the next one of `Comp.names`, or with `expr` of `Comp.exprs`.
 @inline(never) @overflow(wrap)
-priv fn letters(mut r: Reader) -> str {
+priv fn letters(mut r: Reader, expr: bool) {
     let n = int(mut r, COUNT)
     let at = r.at[LETTERS]
     if n > r.end[LETTERS] - at {
         r.bad = true
-        return ""
+        n = 0
     }
     r.at[LETTERS] = at + n
-    std.text.from_utf8_slice(r.src[at..at + n]) catch { _ => {
-        r.bad = true
-        ""
-    } }
+    // Byte by byte, since a slice of the source would lend out the reader.
+    for i in at..at + n {
+        let b = r.src[i]
+        if expr { r.c.exprs.bytes.push(b) } else { r.c.names.bytes.push(b) }
+    }
+    if expr { r.c.exprs.end() } else { r.c.names.end() }
 }

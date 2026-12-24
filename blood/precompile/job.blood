@@ -10,7 +10,7 @@ pub const BAD_ARGUMENT: i32 = -5
 
 pub struct Job {
     priv comp: model.Comp
-    priv warnings: Vec<str>
+    priv warnings: model.Strings
     priv settings: parse.Settings
     priv pictures: Vec<compile.Picture>
     priv slots: bool
@@ -35,7 +35,7 @@ priv fn with_job(h: u64, f: (mut Job) -> i32) -> i32 {
 }
 
 pub fn open(data: [u8]) -> u64 {
-    let job = Job { comp: model.Comp.new(), warnings: [], settings: parse.UNSAID, pictures: [], slots: false, problem: 0, out: [] }
+    let job = Job { comp: model.Comp.new(), warnings: model.Strings.new(), settings: parse.UNSAID, pictures: [], slots: false, problem: 0, out: [] }
     match (move try parse.load(data)) {
         .Ok(loaded) => {
             let parse.Loaded { comp, warnings, assets, slots, settings, .. } = move loaded
@@ -66,12 +66,10 @@ pub fn info(h: u64, mut out: [f32]) -> i32 {
 
 /// An image that is embedded as text becomes a file.
 priv fn embed(mut j: Job, src: [u8], index: u32) {
-    let image = j.comp.images[index]
     // Megabytes of text are not copied by the parser; it says where in the source they are.
-    let uri = if image.data.len > 0 { parse.unescape(src[image.data.at..image.data.at + image.data.len]) } else { j.comp.names[image.src].clone() }
-    if !std.text.starts_with(uri, "data:") { return }
+    let b = parse.image_source(j.comp, index.to_u64(), src)
+    if b.len() < 5 || b[0..5] != b"data:" { return }
     j.comp.images[index].data = model.Span { at: 0, len: 0 }
-    let b: [u8] = uri
     let i: u64 = 0
     while i < b.len() && b[i] != ',' { i += 1 }
     // The letter before is that of "base64".
@@ -80,7 +78,7 @@ priv fn embed(mut j: Job, src: [u8], index: u32) {
     }
     // Percent-encoded text is for the browser.
     j.comp.images[index].src = j.comp.names.len().to_u32()
-    j.comp.names.push(uri)
+    j.comp.names.push(b)
 }
 
 /// Fonts are rare, and the browser wants them as text.
@@ -99,12 +97,14 @@ priv fn has_picture(j: Job, index: u32) -> bool {
     false
 }
 
+priv fn name_of(j: Job, i: u32) -> str { std.text.from_utf8_lossy(j.comp.names.at(i)) }
+
 /// What the host may add: a line for every image (0) and font (1) that the file only refers to.
 pub fn sources(h: u64) -> i32 {
     with_job(h) { mut j =>
         let s = ""
-        for i in 0..j.comp.images.len().to_u32() { if !has_picture(j, i) { s.push("0 $i ${j.comp.names[j.comp.images[i].src]}\n") } }
-        for i in 0..j.comp.fonts.len().to_u32() { s.push("1 $i ${j.comp.names[j.comp.fonts[i].src]}\n") }
+        for i in 0..j.comp.images.len().to_u32() { if !has_picture(j, i) { s.push("0 $i ${name_of(j, j.comp.images[i].src)}\n") } }
+        for i in 0..j.comp.fonts.len().to_u32() { s.push("1 $i ${name_of(j, j.comp.fonts[i].src)}\n") }
         answer(mut j, s)
     }
 }
@@ -113,7 +113,7 @@ pub fn sources(h: u64) -> i32 {
 pub fn warnings(h: u64) -> i32 {
     with_job(h) { mut j =>
         let s = ""
-        for w in j.warnings { s.push("$w\n") }
+        for i in 0..j.warnings.len().to_u32() { s.push("${std.text.from_utf8_lossy(j.warnings.at(i))}\n") }
         answer(mut j, s)
     }
 }

@@ -13,11 +13,11 @@ pub enum Error {
 pub struct Loaded {
     pub comp: model.Comp
     /// What was skipped or repaired, for developers.
-    pub warnings: Vec<str>
+    pub warnings: model.Strings
     /// Images and fonts that came inside the archive.
     pub assets: Vec<Asset>
     /// Ids of the archive's animations, and which one this is. Empty for plain JSON.
-    pub animations: Vec<str>
+    pub animations: model.Strings
     pub active: u32
     pub slots: Slots
     pub settings: Settings
@@ -40,16 +40,16 @@ pub struct Settings {
 pub const UNSAID: Settings = Settings { autoplay: false, loops: 1, speed: 1.0, bounce: false, background: 0 }
 
 /// Loads Lottie JSON, a `.lottie` archive (its initial animation) or a gzipped or zipped JSON file.
-pub fn load(data: [u8]) -> Loaded fails { Error } { load_animation(data, "")? }
+pub fn load(data: [u8]) -> Loaded fails { Error } { load_animation(data, b"")? }
 
 /// `load`, choosing one of `Loaded.animations`.
-pub fn load_animation(data: [u8], id: str) -> Loaded fails { Error } {
+pub fn load_animation(data: [u8], id: [u8]) -> Loaded fails { Error } {
     if is_packed(data) { load_packed(data, id)? } else { load_json(data, 0)? }
 }
 
 /// All of the unpacking code is reached from here.
 @inline(never)
-priv fn load_packed(data: [u8], id: str) -> Loaded fails { Error } {
+priv fn load_packed(data: [u8], id: [u8]) -> Loaded fails { Error } {
     if is_zip(data) { return load_archive(data, id)? }
     let json = gunzip(data)?
     load_json(json, model.NONE)?
@@ -64,7 +64,7 @@ priv fn load_json(src: [u8], host_from: u32) -> Loaded fails { Error } {
     let l = new_loader(src)?
     l.host_from = host_from
     map_file(mut l)?
-    let r = Loaded { comp: model.Comp.new(), warnings: warnings(l), assets: [], animations: [], active: 0, slots: new_slots(mut l), settings: UNSAID }
+    let r = Loaded { comp: model.Comp.new(), warnings: warnings(l), assets: [], animations: model.Strings.new(), active: 0, slots: new_slots(mut l), settings: UNSAID }
     // Taking `l` apart instead would drop its other fields one by one.
     std.mem.swap(mut r.comp, mut l.c)
     r
@@ -92,7 +92,7 @@ priv fn map_file(mut l: Loader) fails { Error } {
     if !(l.c.out_point > l.c.in_point) { l.c.out_point = l.c.in_point + 1.0 }
 
     let _ = list(mut l, get(l, get(l, ROOT, K_FONTS), K_LIST), .Font)
-    put(mut l.c.comps, model.CompRef { layers: NOTHING.keys })
+    put(mut l.c.comps, model.CompRef { layers: NOTHING.keys, name: name(mut l, ROOT, K_NM) })
     asset_list(mut l, get(l, ROOT, K_ASSETS))
     layer_list(mut l, 0, layers)
     let _ = list(mut l, get(l, ROOT, K_CHARS), .Glyph)

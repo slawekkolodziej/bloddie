@@ -21,7 +21,7 @@ priv fn asset(mut l: Loader, v: u32) {
     let def: u32 = 0
     if layers != 0 {
         def = l.c.comps.len().to_u32() * 2
-        put(mut l.c.comps, model.CompRef { layers: model.Span { at: layers, len: 0 } })
+        put(mut l.c.comps, model.CompRef { layers: model.Span { at: layers, len: 0 }, name: name(mut l, v, K_NM) })
     } else {
         // An image can come from a slot instead. Sounds have no size and are not images.
         def = image(mut l, v, slot_value(mut l, get(l, v, K_SID)))
@@ -38,26 +38,29 @@ priv fn image(mut l: Loader, asset: u32, v: u32) -> u32 {
     let p = get(l, v, 'p')
     let file = raw(l, p)
     if file.is_empty() || get(l, v, 'w') == 0 { return 0 }
-    let src: Vec<u8> = []
     let data = model.Span { at: 0, len: 0 }
     let embedded = starts(file, "data:")
     if embedded && l.nodes[p].at >= l.host_from {
         data = model.Span { at: l.nodes[p].at + 1 + l.host_shift, len: file.len().to_u32() }
     } else {
-        if !embedded { push_unescaped(mut src, raw(l, get(l, v, 'u'))) }
-        push_unescaped(mut src, file)
+        if !embedded {
+            let u = get(l, v, 'u')
+            add_raw(mut l, u)
+        }
+        add_raw(mut l, p)
     }
+    let src = intern(mut l)
     let image = model.Image {
-        name: name(mut l, asset, K_ID), width: num(l, get(l, v, 'w'), 0.0), height: num(l, get(l, v, 'h'), 0.0), src: intern(mut l, to_text(src)), data
+        name: name(mut l, asset, K_ID), width: num(l, get(l, v, 'w'), 0.0), height: num(l, get(l, v, 'h'), 0.0), src, data
     }
     put(mut l.c.images, image)
     l.c.images.len().to_u32() * 2 - 1
 }
 
 /// What the source of image `i` is, from the `json` that `c` was loaded from: see `model.Image`.
-pub fn image_source(c: model.Comp, i: u64, json: [u8]) -> str {
+pub fn image_source(c: model.Comp, i: u64, json: [u8]) -> Vec<u8> {
     let image = c.images[i]
-    if image.data.len == 0 { c.names[image.src].clone() } else { unescape(json[image.data.at..image.data.at + image.data.len]) }
+    if image.data.len == 0 { copy(c.names.at(image.src)) } else { unescape(json[image.data.at..image.data.at + image.data.len]) }
 }
 
 /// What is known about a composition once everything inside it has been visited.

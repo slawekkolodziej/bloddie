@@ -16,7 +16,7 @@ priv fn put_transform(mut w: Writer, c: model.Comp, i: u32) {
     }
     // One is the identity, which is always there.
     let count = w.transforms.len().to_u32() + 1
-    if w.transforms.lookup(key) is .Some(k) { return put_int(mut w, binary.TRANSFORM, count + 1 - k) }
+    if !w.scripted && w.transforms.lookup(key) is .Some(k) { return put_int(mut w, binary.TRANSFORM, count + 1 - k) }
     w.transforms.insert(move key, count)
     put_int(mut w, binary.TRANSFORM, 1)
     let deep = t.rot_x.dims + t.rot_y.dims + t.orient.dims + t.pos_z.dims > 0
@@ -48,6 +48,10 @@ priv fn put_list(mut w: Writer, c: model.Comp, items: model.Span) { put_shapes(m
 
 @overflow(wrap)
 priv fn put_shapes(mut w: Writer, c: model.Comp, items: model.Span, share: bool) {
+    if share && w.scripted {
+        put_int(mut w, binary.LIST, 0)
+        return put_items(mut w, c, items, share)
+    }
     if share {
         let key = list_key(c, items)
         if w.lists.lookup(key) is .Some(i) { return put_int(mut w, binary.LIST, w.lists.len().to_u32() - i) }
@@ -63,7 +67,10 @@ priv fn put_shapes(mut w: Writer, c: model.Comp, items: model.Span, share: bool)
 
 priv fn put_items(mut w: Writer, c: model.Comp, items: model.Span, share: bool) {
     put_int(mut w, binary.COUNT, items.len)
-    for i in items.at..items.at + items.len { put_shape(mut w, c, c.shapes[i], share) }
+    for i in items.at..items.at + items.len {
+        put_shape(mut w, c, c.shapes[i], share)
+        put_called(mut w, c, c.shapes[i].name)
+    }
 }
 
 /// The number of a shape's kind, and its flags: hidden, reversed and one more.
@@ -181,7 +188,7 @@ priv fn put_gradient(mut w: Writer, c: model.Comp, x: model.Shape, kind: u32, op
 }
 
 priv fn put_document(mut w: Writer, c: model.Comp, d: model.TextDoc) {
-    put_name(mut w, c.names[d.text])
+    put_name(mut w, c.names.at(d.text))
     put_int(mut w, binary.LINK, if d.font == model.NONE { 0 } else { d.font + 1 })
     for x in [d.size, d.line_height, d.baseline, d.tracking] { put_number(mut w, binary.NUMBER, x) }
     for x in d.fill { put_number(mut w, binary.NUMBER, x) }

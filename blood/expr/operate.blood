@@ -1,0 +1,253 @@
+/// Operators and conversions, on lists as `$bm_sum` and its relatives in lottie-web do them.
+namespace expr
+
+/// The value of a property, or `v` itself.
+@inline(never)
+priv fn unboxed(mut s: Script, comp: model.Comp, v: Value) -> Value {
+    if v.kind() == K_PROP {
+        let x = read(mut s, comp, v.a())
+        return boxed(mut s, x)
+    }
+    if v.kind() == K_KEY { return member(mut s, comp, v, N_VALUE) }
+    v
+}
+
+/// Objects are true, and as in lottie-web a property of one number is an object, even when it is 0.
+@inline(never)
+priv fn truthy(v: Value) -> bool {
+    match v.kind() {
+        K_UNDEFINED | K_NULL => false
+        K_NUMBER => v.num() == v.num() && v.num() != 0.0
+        K_BOOL | K_TEXT => v.b() != 0
+        _ => true
+    }
+}
+
+@inline(never)
+priv fn to_number(mut s: Script, comp: model.Comp, of: Value) -> f64 {
+    let v = of
+    // Lists of one: `[[5]]` is 5.
+    for _ in 0..8u32 {
+        v = unboxed(mut s, comp, v)
+        if v.kind() != K_LIST { break }
+        let n = len_of(s, v)
+        if n == 0 { return 0.0 }
+        if n > 1 { return std.f64.NAN }
+        v = item(s, v, 0)
+    }
+    match v.kind() {
+        K_NUMBER => v.num()
+        K_BOOL => v.b().to_f64()
+        K_NULL => 0.0
+        K_TEXT => parse(bytes_of(s, v), false)
+        _ => std.f64.NAN
+    }
+}
+
+/// A whole number within 32 bits, for shifts and the like.
+@inline(never)
+priv fn to_int(x: f64) -> i32 {
+    if !(x.abs() < 9e15) { return 0 }
+    x.to_i64().to_i32()
+}
+
+/// Appends `v` as text to the pool.
+@inline(never)
+priv fn put_value(mut s: Script, comp: model.Comp, v: Value) { put_nested(mut s, comp, v, 0) }
+
+@inline(never) @overflow(wrap)
+priv fn put_nested(mut s: Script, comp: model.Comp, of: Value, depth: u32) {
+    let v = unboxed(mut s, comp, of)
+    if v.kind() != K_LIST { return put_plain(mut s, v) }
+    // A list can be in itself.
+    if depth > 8 { return }
+    for i in 0..len_of(s, v) {
+        if i > 0 { put_byte(mut s, ',') }
+        put_nested(mut s, comp, item(s, v, i), depth + 1)
+        if s.fault != .None { return }
+    }
+}
+
+@inline(never)
+priv fn put_name(mut s: Script, name: u32) {
+    let v = name_text(s, name)
+    put_plain(mut s, v)
+}
+
+@inline(never) @overflow(wrap)
+priv fn put_plain(mut s: Script, v: Value) {
+    match v.kind() {
+        K_NUMBER => put_number(mut s, v.num())
+        K_TEXT => {
+            let at = v.a().to_u64()
+            spend(mut s, v.b().to_u64() / 8)
+            for i in at..at + v.b().to_u64() { put_byte(mut s, s.bytes[i]) }
+        }
+        K_BOOL => put_name(mut s, if v.b() != 0 { N_TRUE } else { N_FALSE })
+        K_UNDEFINED => put_name(mut s, N_UNDEFINED)
+        K_NULL => put_name(mut s, N_NULL)
+        _ => put_bytes(mut s, "[object Object]")
+    }
+}
+
+@inline(never)
+priv fn to_text(mut s: Script, comp: model.Comp, v: Value) -> Value {
+    if v.kind() == K_TEXT { return v }
+    let from = s.bytes.len()
+    put_value(mut s, comp, v)
+    text_since(s, from)
+}
+
+/// The operator `op` on two numbers.
+@inline(never) @overflow(wrap)
+priv fn calculate(op: u32, a: f64, b: f64) -> f64 {
+    match op {
+        '+' => a + b
+        '-' => a - b
+        '*' => a * b
+        '/' => a / b
+        '%' => remainder(a, b)
+        POWER => power(a, b)
+        _ => {
+            let x = to_int(a)
+            let y = to_int(b)
+            let by = y & 31
+            (match op {
+                '&' => x & y
+                '|' => x | y
+                '^' => x ^ y
+                SHL => x << by
+                SHR => x >> by
+                _ => return (x.to_u32() >> by.to_u32()).to_f64()
+            }).to_f64()
+        }
+    }
+}
+
+/// Has the sign of `a`. Exact as long as the quotient is.
+@inline(never)
+priv fn remainder(a: f64, b: f64) -> f64 {
+    let q = (a / b).trunc()
+    if q.abs() > 9e15 || q != q { return if a.is_finite() && b.is_infinite() { a } else { std.f64.NAN } }
+    if q == 0.0 { a } else { a - q * b }
+}
+
+@inline(never)
+priv fn operate(mut s: Script, comp: model.Comp, op: u32, left: Value, right: Value) -> Value {
+    match op {
+        SAME => return boolean(is_same(s, left, right))
+        NOT_SAME => return boolean(!is_same(s, left, right))
+        N_INSTANCEOF => return boolean(is_instance(left, right))
+        N_IN => {
+            let name = to_text(mut s, comp, left)
+            return boolean(right.kind() == K_RECORD && field(s, right, name).kind() != K_UNDEFINED || right.kind() == K_LIST && to_number(mut s, comp, left) < len_of(s, right).to_f64())
+        }
+        _ => {}
+    }
+    let a = unboxed(mut s, comp, left)
+    let b = unboxed(mut s, comp, right)
+    match op {
+        EQ => return boolean(is_equal(mut s, comp, a, b))
+        NE => return boolean(!is_equal(mut s, comp, a, b))
+        '<' | '>' | LE | GE => return boolean(compare(mut s, comp, op, a, b))
+        _ => {}
+    }
+    if op == '+' && (a.kind() == K_TEXT || b.kind() == K_TEXT) {
+        let from = s.bytes.len()
+        put_value(mut s, comp, a)
+        put_value(mut s, comp, b)
+        return text_since(s, from)
+    }
+    if a.kind() == K_LIST || b.kind() == K_LIST { return zip(mut s, comp, op, a, b) }
+    let x = to_number(mut s, comp, a)
+    number(calculate(op, x, to_number(mut s, comp, b)))
+}
+
+/// Arithmetic with lists. Adding a number changes the first item only, and two lists cannot be
+/// multiplied.
+@inline(never)
+priv fn zip(mut s: Script, comp: model.Comp, op: u32, a: Value, b: Value) -> Value {
+    let both = a.kind() == K_LIST && b.kind() == K_LIST
+    let adds = op == '+' || op == '-'
+    if both && !adds { return number(0.0) }
+    let n = std.num.max<u32>(len_of(s, a), len_of(s, b))
+    let out = new_list(mut s, n)
+    for i in 0..n {
+        let x = if a.kind() == K_LIST { item(s, a, i) } else { a }
+        let y = if b.kind() == K_LIST { item(s, b, i) } else { b }
+        let v = if both && y.kind() == K_UNDEFINED { x } else if both && x.kind() == K_UNDEFINED { y } else if adds && !both && i > 0 {
+            if a.kind() == K_LIST { x } else { y }
+        } else {
+            let x = to_number(mut s, comp, x)
+            number(calculate(op, x, to_number(mut s, comp, y)))
+        }
+        append(mut s, out, v)
+    }
+    // Sums of lists are lists again; only a number added to a typed one leaves it typed.
+    if adds && (both || (if a.kind() == K_LIST { a } else { b }).b() == 1) { out } else { out.typed() }
+}
+
+@inline(never)
+priv fn is_same(s: Script, a: Value, b: Value) -> bool {
+    if a.kind() != b.kind() { return false }
+    if a.kind() == K_TEXT { return same_bytes(bytes_of(s, a), bytes_of(s, b)) }
+    // Each look at a property makes another object.
+    if a.kind() == K_NUMBER { return a.num() == b.num() }
+    a.kind() != K_PROP && a == b
+}
+
+@inline(never)
+priv fn is_equal(mut s: Script, comp: model.Comp, a: Value, b: Value) -> bool {
+    let empty = a.kind() == K_UNDEFINED || a.kind() == K_NULL
+    if empty || b.kind() == K_UNDEFINED || b.kind() == K_NULL { return empty && (b.kind() == K_UNDEFINED || b.kind() == K_NULL) }
+    if a.kind() == b.kind() && a.kind() != K_NUMBER { return is_same(s, a, b) }
+    let x = to_number(mut s, comp, a)
+    x == to_number(mut s, comp, b)
+}
+
+@inline(never)
+priv fn compare(mut s: Script, comp: model.Comp, op: u32, a: Value, b: Value) -> bool {
+    let x: f64 = 0.0
+    let y: f64 = 0.0
+    if a.kind() == K_TEXT && b.kind() == K_TEXT { x = order(bytes_of(s, a), bytes_of(s, b)) } else {
+        x = to_number(mut s, comp, a)
+        y = to_number(mut s, comp, b)
+    }
+    match op { '<' => x < y, '>' => x > y, LE => x <= y, _ => x >= y }
+}
+
+/// Below, at or above zero, as `a` comes before, is, or comes after `b`.
+@inline(never)
+priv fn order(a: [u8], b: [u8]) -> f64 {
+    for i in 0..std.num.min<u64>(a.len(), b.len()) {
+        if a[i] != b[i] { return if a[i] < b[i] { -1.0 } else { 1.0 } }
+    }
+    if a.len() < b.len() { -1.0 } else if a.len() == b.len() { 0.0 } else { 1.0 }
+}
+
+priv fn is_instance(a: Value, b: Value) -> bool {
+    if b.kind() != K_NATIVE { return false }
+    match b.a() {
+        N_ARRAY => a.kind() == K_LIST && a.b() == 1
+        N_NUMBER => a.kind() == K_PROP
+        N_OBJECT => a.kind() > K_TEXT
+        _ => false
+    }
+}
+
+@inline(never)
+priv fn single(mut s: Script, comp: model.Comp, op: u32, of: Value) -> Value {
+    if op == O_NOT { return boolean(!truthy(of)) }
+    if op == O_TYPE_OF {
+        let name = match of.kind() {
+            K_UNDEFINED => N_UNDEFINED, K_BOOL => N_TYPE_BOOLEAN, K_NUMBER => N_TYPE_NUMBER, K_TEXT => N_TYPE_STRING
+            K_FUNCTION | K_NATIVE | K_LAYER | K_COMP | K_CONTENTS | K_SHAPE | K_POSE | K_EFFECTS | K_EFFECT | K_WORDS => N_FUNCTION
+            _ => N_TYPE_OBJECT
+        }
+        return name_text(s, name)
+    }
+    let v = unboxed(mut s, comp, of)
+    if op == O_NEGATE && v.kind() == K_LIST { return zip(mut s, comp, '*', v, number(-1.0)) }
+    let x = to_number(mut s, comp, v)
+    number(match op { O_NEGATE => -x, O_INVERT => (~to_int(x)).to_f64(), _ => x })
+}

@@ -36,11 +36,9 @@ priv fn prop(mut r: Reader, role: u32) -> model.Prop {
     p.dims = 1 + (head >> 6)
     p.at = value(mut r, role, p.dims, grid, false)
     if kind == 2 { p.keys = track(mut r, role, p.dims, grid, p.at) }
-    if head & 4 != 0 {
-        p.expr = r.c.exprs.len().to_u32()
-        let s = letters(mut r)
-        put(mut r.c.exprs, move s)
-    }
+    if head & 4 != 0 { p.expr = below(mut r, AGAIN, r.c.exprs.len()) }
+    // Without expressions there is no first one either.
+    if p.expr == 0 && !r.scripted { r.bad = true }
     put(mut r.props, p)
     put(mut r.pools, pool)
     p

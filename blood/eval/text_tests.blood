@@ -8,7 +8,7 @@ namespace eval
 priv const LETTERS: str = "abcdefgh "
 
 priv fn mk_doc(mut c: model.Comp, text: str) -> model.TextDoc {
-    c.names.push(text.clone())
+    c.names.push(text)
     model.TextDoc {
         text: c.names.len().to_u32() - 1, font: 0, size: 10.0, line_height: 12.0, baseline: 0.0, tracking: 0.0, justify: 0, caps: 0
         fill: [1.0, 0.0, 0.0, 1.0], has_fill: true, stroke: [0.0, 0.0, 1.0, 1.0], stroke_width: 1.0, has_stroke: false, stroke_over: true
@@ -89,14 +89,18 @@ priv fn add_animator(mut c: model.Comp, a: model.Animator) {
 
 /// The bounds of every fill in the first frame, in whole pixels and uncut: the layer is drawn in the
 /// middle of a large canvas.
-priv fn boxes(c: model.Comp) -> Vec<geom.Rect> {
-    let wide = model.Comp { width: 1000.0, height: 1000.0, ..c.clone() }
-    let pos = wide.transforms[wide.layers[0].transform.to_u64()].pos.at.to_u64()
-    wide.nums[pos] += 500.0
-    wide.nums[pos + 1] += 500.0
+priv fn boxes(mut c: model.Comp) -> Vec<geom.Rect> {
+    let (width, height) = (c.width, c.height)
+    let pos = c.transforms[c.layers[0].transform.to_u64()].pos.at.to_u64()
+    c.width = 1000.0
+    c.height = 1000.0
+    for i in 0..2u64 { c.nums[pos + i] += 500.0 }
     let ev = Evaluator.new()
     let l = dlist.List.new()
-    ev.frame(wide, 0.0, geom.IDENTITY, 1000, 1000, mut l)
+    ev.frame(c, 0.0, geom.IDENTITY, 1000, 1000, mut l)
+    for i in 0..2u64 { c.nums[pos + i] -= 500.0 }
+    c.width = width
+    c.height = height
     let all: Vec<geom.Rect> = []
     for i in 0..l.ops.len() {
         let r = bounds_at(l, i)
@@ -126,7 +130,7 @@ test "a stroke goes above the fill unless the document says otherwise" {
         assert shape_of(l) == "FF"
         let (fill, stroke) = if over { (0u64, 1u64) } else { (1u64, 0u64) }
         assert color_of(l, fill).r == 1.0 && color_of(l, stroke).b == 1.0
-        assert near_box(boxes(c)[stroke], -1.0, 44.0, 6.0, 51.0)
+        assert near_box(boxes(mut c)[stroke], -1.0, 44.0, 6.0, 51.0)
     }
 }
 
@@ -177,13 +181,13 @@ test "text on a path turns with it and goes straight on past its ends" {
     let mask = model.Mask { path: mk_path(b), ..mk_mask(mut c, .None, 0.0, 1.0) }
     c.layers[0].masks = mk_masks(mut c, [mask])
     c.texts[0].path_mask = 0
-    let all = boxes(c)
+    let all = boxes(mut c)
     assert all.len() == 2
     assert near_box(all[0], 20.0, 50.0, 25.0, 55.0) && near_box(all[1], 20.0, 56.0, 25.0, 61.0)
 
     // Upright, only the place on the path is taken, by the middle of each letter.
     c.texts[0].path_perpendicular = false
-    let all = boxes(c)
+    let all = boxes(mut c)
     assert near_box(all[0], 17.0, 48.0, 22.0, 53.0) && near_box(all[1], 17.0, 54.0, 22.0, 59.0)
 }
 
@@ -194,7 +198,7 @@ test "force alignment spreads the letters over the whole path" {
     c.layers[0].masks = mk_masks(mut c, [mask])
     c.texts[0].path_mask = 0
     c.texts[0].path_force_align = true
-    let xs = [r.x0 for r in boxes(c)]
+    let xs = [r.x0 for r in boxes(mut c)]
     assert xs.len() == 3 && near(xs[0], 0.0, 0.02) && near(xs[1], 42.0, 0.02) && near(xs[2], 84.0, 0.02)
 }
 
