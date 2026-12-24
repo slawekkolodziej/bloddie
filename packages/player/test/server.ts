@@ -28,6 +28,28 @@ const folders: Record<string, string> = {
 
 const SLOW_MS = 1500
 
+/** The worker's half of `pixels` in helpers.ts. Never opens a context itself, since the first one decides its settings. */
+const probe = `
+;{
+  const canvases = new Map(), contexts = new Map()
+  const { getContext } = OffscreenCanvas.prototype
+  OffscreenCanvas.prototype.getContext = function (...options) {
+    const context = getContext.apply(this, options)
+    contexts.set(this, context)
+    return context
+  }
+  addEventListener('message', ({ data }) => {
+    for (const [op, , key, canvas] of data) if (op === 2 && canvas) canvases.set(key, canvas)
+  })
+  const channel = new BroadcastChannel('pixels')
+  channel.onmessage = ({ data: key }) => {
+    const canvas = canvases.get(key)
+    if (!canvas) return
+    const { width, height } = canvas
+    channel.postMessage(contexts.get(canvas)?.getImageData(0, 0, width, height) ?? new ImageData(width, height))
+  }
+}`
+
 export function serve(port: number) {
   return createServer((request, response) => {
     const url = new URL(request.url!, 'http://localhost')
@@ -70,6 +92,7 @@ export function serve(port: number) {
       data[data.length - 1]! ^= 1
       return response.end(data)
     }
+    if (file.endsWith('worker.js') && request.headers['user-agent']?.includes('Firefox')) return response.end(readFileSync(file) + probe)
     createReadStream(file).pipe(response)
   }).listen(port)
 }

@@ -9,12 +9,48 @@ declare global {
     bloddie: typeof import('../src/index.ts')
     players: Player[]
     events: [index: number, type: string, detail?: unknown][]
+    pixels(canvas: HTMLCanvasElement): Promise<ImageData>
   }
 }
 
 /** A Lottie file for the fake engine: 60 fps, 100x100, 60 frames unless told otherwise. */
 export function file(changes: Record<string, unknown> & { fake?: Trouble } = {}) {
   return { v: '5.7.0', w: 100, h: 100, ip: 0, op: 60, fr: 60, layers: [], ...changes }
+}
+
+/**
+ * Installs `pixels`, which answers what a canvas shows. Not in Firefox: about every second page that copies a
+ * canvas while a worker draws to it freezes for exactly 10 seconds, both threads, with a few lines of plain
+ * code, too. There the worker is asked for its side of the canvas; server.ts teaches it to answer.
+ */
+function installPixels() {
+  const firefox = navigator.userAgent.includes('Firefox')
+  const keys = new WeakMap<HTMLCanvasElement, number>()
+  let last = 0
+  const { transferControlToOffscreen } = HTMLCanvasElement.prototype
+  // The player numbers the canvases it hands over, too.
+  HTMLCanvasElement.prototype.transferControlToOffscreen = function () {
+    const half = transferControlToOffscreen.call(this)
+    keys.set(this, ++last)
+    return half
+  }
+  window.pixels = async (canvas) => {
+    if (firefox && keys.has(canvas)) {
+      return new Promise((resolve) => {
+        const channel = new BroadcastChannel('pixels')
+        const ask = setInterval(() => channel.postMessage(keys.get(canvas)), 20)
+        channel.onmessage = ({ data }) => {
+          if (!(data instanceof ImageData)) return
+          clearInterval(ask)
+          channel.close()
+          resolve(data)
+        }
+      })
+    }
+    const copy = new OffscreenCanvas(canvas.width, canvas.height).getContext('2d')!
+    copy.drawImage(canvas, 0, 0)
+    return copy.getImageData(0, 0, canvas.width, canvas.height)
+  }
 }
 
 export class Stand {
@@ -77,14 +113,16 @@ export class Stand {
     return { wakeups: after.wakeups - before.wakeups, renders: after.renders - before.renders }
   }
 
-  /** The color in the middle of a canvas. With the fake engine, red is the frame number. */
-  pixel(index = 0): Promise<number[]> {
-    return this.page.evaluate((index) => {
-      const { canvas } = window.players[index]!
-      const copy = new OffscreenCanvas(1, 1).getContext('2d')!
-      copy.drawImage(canvas, canvas.width >> 1, canvas.height >> 1, 1, 1, 0, 0, 1, 1)
-      return [...copy.getImageData(0, 0, 1, 1).data]
-    }, index)
+  /** The color in the middle of a canvas, or at a part of its size. With the fake engine, red is the frame number. */
+  pixel(index = 0, x = 0.5, y = 0.5): Promise<number[]> {
+    return this.page.evaluate(
+      async ([index, x, y]) => {
+        const { width, height, data } = await window.pixels(window.players[index]!.canvas)
+        const at = (Math.floor(height * y) * width + Math.floor(width * x)) * 4
+        return [...data.slice(at, at + 4)]
+      },
+      [index, x, y] as const,
+    )
   }
 
   async frame(index = 0) {
@@ -105,5 +143,9 @@ export class Stand {
 }
 
 export const test = base.extend<{ stand: Stand }>({
+  page: async ({ page }, use) => {
+    await page.addInitScript(installPixels)
+    await use(page)
+  },
   stand: async ({ page }, use) => use(new Stand(page)),
 })

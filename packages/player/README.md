@@ -84,6 +84,9 @@ Chrome 103, Firefox 114, Safari 16.4 (17 for a bare canvas without a CSS size). 
 or WebAssembly SIMD there is an `error` event and no animation. Importing the package on a server does
 nothing.
 
+In Firefox, pause an animation before you copy its canvas, for a screenshot say. Copying a canvas while a
+worker draws to it often freezes that browser for 10 seconds, whatever library draws.
+
 `stats()` answers what the shared worker is doing: time spent, frames drawn, memory.
 
 ## Development

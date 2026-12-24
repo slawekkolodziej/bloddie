@@ -114,12 +114,7 @@ test('a slot can make a module necessary', async ({ stand, page }) => {
   }
   await stand.add({ src })
   await stand.waitFor('ready')
-  const side = () => page.evaluate(() => {
-    const { canvas } = window.players[0]!
-    const copy = new OffscreenCanvas(1, 1).getContext('2d')!
-    copy.drawImage(canvas, canvas.width * 0.32, canvas.height * 0.5, 1, 1, 0, 0, 1, 1)
-    return copy.getImageData(0, 0, 1, 1).data[3]
-  })
+  const side = async () => (await stand.pixel(0, 0.32))[3]
   await expect.poll(() => stand.pixel()).toEqual([255, 0, 0, 255])
   expect(await side()).toBe(0)
   expect(wasm(stand)).toEqual(['engine'])
