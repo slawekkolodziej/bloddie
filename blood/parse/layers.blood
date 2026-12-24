@@ -62,8 +62,7 @@ priv fn link(mut layers: [model.Layer], base: u32, inds: [u64]) -> bool {
         layers[i].matte_layer = model.NONE
         if layers[i].matte == .None { continue }
         if tp != ABSENT { layers[i].matte_layer = find_layer(inds, tp) } else if i > 0 {
-            // The classic form: the layer above, which then only serves as a matte.
-            layers[i - 1].matte_source = true
+            // The classic form: the layer above. Only its own `td` says that it is nothing but a matte.
             layers[i].matte_layer = base + i.to_u32() - 1
         }
     }
@@ -101,6 +100,8 @@ priv fn layer(mut l: Loader, v: u32) {
     let n = l.n
     let masks = list(mut l, if n[12] == 0.0 { 0 } else { get(l, v, K_MASKS) }, .Mask)
     if n[10] != ABSENT { put(mut l.inds, ind_key(n[10]) | l.c.layers.len()) }
+    // A layer that does not say from when to when is never drawn, as in lottie-web.
+    let timed = n[0] != ABSENT && n[1] != ABSENT
     let ks = get(l, v, K_KS)
     let layer = model.Layer {
         kind: layer_kind(mut l, v, masks.len)
@@ -109,8 +110,8 @@ priv fn layer(mut l: Loader, v: u32) {
         // Both stay an `ind` until `link` knows every layer.
         parent: num(l, get(l, v, K_PARENT), ABSENT).to_bits()
         matte_layer: n[11].to_bits()
-        in_point: if n[0] == ABSENT { l.c.in_point } else { n[0] }
-        out_point: if n[1] == ABSENT { l.c.out_point } else { n[1] }
+        in_point: if timed { n[0] } else { 0.0 }
+        out_point: if timed { n[1] } else { 0.0 }
         start: n[2]
         stretch: if n[3].abs() < 1e-4 { 1.0 } else { n[3] }
         hidden: n[4] != 0.0
