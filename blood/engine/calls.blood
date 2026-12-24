@@ -104,7 +104,8 @@ pub fn slot(h: u64, id: u32, name: [u8], json: [u8]) -> i32 {
         a.dirty = true
         match (try a.slots.set(mut a.comp, id_text, json)) {
             .Ok(used) => {
-                if a.script.is_ready() { expr.bind(mut a.script, a.comp) }
+                // It is another composition now, with expressions of its own.
+                a.script = expr.Script.new()
                 if used { 0 } else { BAD_ARGUMENT }
             }
             .Err(e) => error_code(e),

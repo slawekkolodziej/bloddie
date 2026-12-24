@@ -197,3 +197,52 @@ test "modules are asked for by valid engines and animations only" {
     assert have(12345, dlist.FX) == BAD_ID
     assert needs(ready(), 7) == BAD_ID
 }
+
+/// `TINY` with `x` as the expression of its opacity, which has slot `fade`.
+priv fn faded(x: str) -> str { TINY.replace("\"o\":{\"a\":0,\"k\":100}", "\"o\":{\"a\":0,\"k\":100,\"sid\":\"fade\",\"x\":\"$x\"}") }
+
+/// The alpha of the pixel in the middle of the square at the first frame.
+priv fn alpha_of(h: u64, id: u32, frame: f32) -> u8 {
+    let px = std.Vec.zeroed_u8(100 * 100 * 4)
+    let r: [i32; 4] = [0; 4]
+    assert view_size(h, id, 100, 100, 0, 0.5, 0.5) == 0
+    assert command(h, id, 3, frame, 0.0) == 0
+    assert render(h, id, 1, mut px, mut r) >= 0
+    px[(25 * 100 + 25) * 4 + 3]
+}
+
+test "expressions show once their module is there, and the keyframes until then" {
+    let h = engine_new()
+    let id = load(h, faded("var $$bm_rt = 40;")).to_u32()
+    assert needs(h, id) == dlist.EXPR.to_i32()
+    assert alpha_of(h, id, 0.0) == 255
+    assert have(h, dlist.EXPR) == 0
+    assert alpha_of(h, id, 0.0) == 102
+}
+
+test "an expression that fails leaves its property alone" {
+    let h = ready()
+    for x in ["nothing.here", "var $$bm_rt = ;", "while (true) {}", "var $$bm_rt = 'x' * 2;", "var $$bm_rt = [1, 2];"] {
+        assert alpha_of(h, load(h, faded(x)).to_u32(), 0.0) == 255
+    }
+}
+
+test "a frame with expressions is the same whichever frame was drawn before it" {
+    let h = ready()
+    let id = load(h, faded("var $$bm_rt = 50 + 40 * Math.sin(time * 9) + random();")).to_u32()
+    let first = alpha_of(h, id, 3.0)
+    assert alpha_of(h, id, 5.0) != first
+    assert alpha_of(h, id, 3.0) == first
+}
+
+test "a slot may change what an expression reads, or bring one" {
+    let h = ready()
+    let id = load(h, faded("var $$bm_rt = value / 2;")).to_u32()
+    assert alpha_of(h, id, 0.0) == 128
+    assert slot(h, id, "fade", "{\"k\":50}") == 0
+    assert alpha_of(h, id, 0.0) == 64
+    assert slot(h, id, "fade", "{\"k\":80,\"x\":\"var $$bm_rt = value / 4;\"}") == 0
+    assert alpha_of(h, id, 0.0) == 51
+    assert slot(h, id, "fade", "") == 0
+    assert alpha_of(h, id, 0.0) == 128
+}

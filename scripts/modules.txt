@@ -9,7 +9,7 @@ fx     eval.apply_effect eval.add_styles eval.after_effect eval.reaching raster.
 warp   eval.apply_mover raster.apply_warp raster.move_pixels
 text   eval.text_layer engine.begin_text engine.read_want engine.take_glyph raster.stencil_row
 zip    parse.load_packed
-expr   expr.compile expr.bind expr.settle eval.made_path
+expr   expr.compile expr.settle eval.made_path
 
 # Constants stay in the core, unless they are worth a line like this: a text, from its first words to its last.
 +expr  'var let const' 'position2 object number string boolean'

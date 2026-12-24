@@ -2,9 +2,8 @@
 /// what it is in.
 namespace expr
 
-/// Looks at `comp` again, whose properties may be others since a slot was set.
 @inline(never) @overflow(wrap)
-pub fn bind(mut s: Script, comp: model.Comp) {
+priv fn bind(mut s: Script, comp: model.Comp) {
     s.sites.clear()
     s.lists_of.clear()
     s.refs.clear()
