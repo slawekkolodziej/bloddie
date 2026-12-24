@@ -20,6 +20,7 @@ priv struct Scopes {
 
 priv fn new_scopes() -> Scopes { Scopes { mate: [], parent: [], reach: [], open: [], balanced: true } }
 
+@overflow(wrap)
 priv fn find_scopes(mut s: Scopes, list: dlist.List) {
     s.mate.clear()
     s.parent.clear()
@@ -59,6 +60,7 @@ priv fn find_scopes(mut s: Scopes, list: dlist.List) {
 }
 
 /// Pairs op `i` with the innermost open scope. The closing op itself lies outside of it.
+@overflow(wrap)
 priv fn close_scope(mut s: Scopes, i: u64) {
     let top = s.open.len() - 1
     let at = s.open[top].to_u64()
@@ -69,6 +71,7 @@ priv fn close_scope(mut s: Scopes, i: u64) {
 }
 
 /// Closes the innermost layer, along with any clips left open in it.
+@overflow(wrap)
 priv fn close_layer(mut s: Scopes, list: dlist.List, i: u64) -> Option<u64> {
     let k = s.open.len()
     while k > 0 && list.ops[s.open[k - 1].to_u64()] is .PushClip { .. } { k -= 1 }
@@ -81,6 +84,7 @@ priv fn close_layer(mut s: Scopes, list: dlist.List, i: u64) -> Option<u64> {
 }
 
 /// The effects of a `Pop`, or none if the span points outside the pool.
+@overflow(wrap)
 priv fn fx_of(list: dlist.List, s: dlist.Span) -> [dlist.Fx] {
     let at = s.at.to_u64()
     let end = at + s.len.to_u64()
@@ -88,12 +92,14 @@ priv fn fx_of(list: dlist.List, s: dlist.Span) -> [dlist.Fx] {
     list.fx.view_of()[at..end]
 }
 
+@overflow(wrap)
 priv fn total_reach(list: dlist.List, s: dlist.Span) -> Reach {
     let sum = NO_REACH
     for f in fx_of(list, s) { sum = add_reach(sum, fx_reach(f)) }
     sum
 }
 
+@overflow(wrap)
 priv fn add_reach(a: Reach, b: Reach) -> Reach {
     Reach {
         left: std.num.min(a.left + b.left, MAX_TOTAL_REACH)

@@ -38,6 +38,7 @@ priv struct Job {
 
 /// Draws `list` inside `area` of a premultiplied canvas. `scopes` must describe `list`. True when
 /// every pixel is known to come out opaque, so it needs no conversion to straight alpha.
+@overflow(wrap)
 priv fn replay(
     mut s: Scratch, mut l: Layers, list: dlist.List, scopes: Scopes, images: Images, mut px: [u8], area: Area,
 ) -> bool {
@@ -128,6 +129,7 @@ priv fn replay(
 }
 
 /// True if some op can lower alpha. All others leave an opaque pixel opaque.
+@overflow(wrap)
 priv fn any_erasing(list: dlist.List) -> bool {
     for op in list.ops {
         let blend = match op {
@@ -144,6 +146,7 @@ priv fn any_erasing(list: dlist.List) -> bool {
 
 /// The last opaque rectangle covering `area`, which hides everything before it. Backgrounds
 /// usually qualify, and then the canvas needs no clearing either. `NO_OP` if there is none.
+@overflow(wrap)
 priv fn first_op(list: dlist.List, scopes: Scopes, area: Area) -> u64 {
     let i = list.ops.len()
     while i > 0 {
@@ -167,6 +170,7 @@ priv fn holds(r: geom.Rect, a: Area) -> bool {
     r.x0 <= a.x0.to_f32() && r.y0 <= a.y0.to_f32() && r.x1 >= a.x1.to_f32() && r.y1 >= a.y1.to_f32()
 }
 
+@overflow(wrap)
 priv fn clear_rows(mut px: [u8], view: View, a: Area) {
     let n = area_width(a) * 4
     for y in a.y0..a.y1 {
@@ -177,6 +181,7 @@ priv fn clear_rows(mut px: [u8], view: View, a: Area) {
 
 /// The part of a layer worth keeping: what it draws, spread by its effects, as far as that can
 /// still reach the clip.
+@overflow(wrap)
 priv fn layer_region(l: Layers, bounds: Area, reach: Reach, clip: Area) -> Area {
     if area_is_empty(clip) { return NO_AREA }
     let part = area_intersect(area_spread(bounds, reach), area_sources(clip, reach))
@@ -186,6 +191,7 @@ priv fn layer_region(l: Layers, bounds: Area, reach: Reach, clip: Area) -> Area 
 }
 
 /// Starts a clear layer of size `area`, drawn into only inside `clip`.
+@overflow(wrap)
 priv fn open_layer(mut l: Layers, mut clips: Clips, area: Area, clip: Area) {
     if l.depth == l.list.len() { l.list.push(Layer { px: [], area, touched: NO_AREA, clips: 0 }) }
     let size = area_pixels(area) * 4
@@ -198,6 +204,7 @@ priv fn open_layer(mut l: Layers, mut clips: Clips, area: Area, clip: Area) {
 }
 
 /// Drops the top layer, leaving its buffer all clear for the next one.
+@overflow(wrap)
 priv fn close_top(mut l: Layers) {
     l.depth -= 1
     let t = l.list[l.depth].touched

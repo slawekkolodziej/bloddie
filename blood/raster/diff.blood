@@ -9,6 +9,7 @@ priv fn new_marks() -> Marks { Marks { old: [], new: [] } }
 /// Covers every pixel that changes from `a` to `b`, which are drawn on canvases of the same size.
 /// Ops before the first and after the last difference are taken as unchanged; what is left is
 /// compared in place when only contents differ, else redrawn whole. `new` must describe `b`.
+@overflow(wrap)
 priv fn find_damage(a: dlist.List, b: dlist.List, mut old: Scopes, new: Scopes, mut m: Marks) -> Area {
     let na = a.ops.len()
     let nb = b.ops.len()
@@ -44,6 +45,7 @@ priv fn find_damage(a: dlist.List, b: dlist.List, mut old: Scopes, new: Scopes, 
 
 priv fn canvas_area(l: dlist.List) -> Area { Area { x0: 0, y0: 0, x1: l.width.to_i32(), y1: l.height.to_i32() } }
 
+@overflow(wrap)
 priv fn reset_marks(mut v: Vec<i32>, n: u64) {
     v.clear()
     v.reserve(n + 1)
@@ -51,6 +53,7 @@ priv fn reset_marks(mut v: Vec<i32>, n: u64) {
 }
 
 /// Changing either end of a scope affects everything between them.
+@overflow(wrap)
 priv fn mark_op(mut v: Vec<i32>, s: Scopes, i: u64) {
     let from = i
     let to = i
@@ -62,6 +65,7 @@ priv fn mark_op(mut v: Vec<i32>, s: Scopes, i: u64) {
     v[to + 1] -= 1
 }
 
+@overflow(wrap)
 priv fn marked_area(l: dlist.List, s: Scopes, marks: Vec<i32>, canvas: Area) -> Area {
     let sum = NO_AREA
     let on: i32 = 0
@@ -74,6 +78,7 @@ priv fn marked_area(l: dlist.List, s: Scopes, marks: Vec<i32>, canvas: Area) -> 
 }
 
 /// Canvas pixels that op `i` can influence, through every clip, layer and effect around it.
+@overflow(wrap)
 priv fn visible_area(l: dlist.List, s: Scopes, i: u64, canvas: Area) -> Area {
     let at = s.parent[i]
     let area = match l.ops[i] {
@@ -111,6 +116,7 @@ priv fn layer_area(l: dlist.List, s: Scopes, at: u32, canvas: Area) -> Area {
 }
 
 /// True when the layer closed by op `i` gets an effect that colors clear pixels.
+@overflow(wrap)
 priv fn layer_fills(l: dlist.List, i: u64) -> bool {
     if l.ops[i] is .Pop { fx, .. } {
         for f in fx_of(l, fx) { if fx_fills(f, l.nums) { return true } }
@@ -156,6 +162,7 @@ priv fn same_op(a: dlist.List, x: dlist.Op, b: dlist.List, y: dlist.Op) -> bool 
 
 /// The run `s` of a pool, or `.None` when it points outside.
 @inline
+@overflow(wrap)
 priv fn run_of<T>(pool: Vec<T>, s: dlist.Span) -> Option<[T]> {
     let at = s.at.to_u64()
     let end = at + s.len.to_u64()
@@ -163,6 +170,7 @@ priv fn run_of<T>(pool: Vec<T>, s: dlist.Span) -> Option<[T]> {
     .Some(pool.view_of()[at..end])
 }
 
+@overflow(wrap)
 priv fn same_path(a: geom.Path, x: dlist.PathRef, b: geom.Path, y: dlist.PathRef) -> bool {
     if x.verbs.len != y.verbs.len || x.pts.len != y.pts.len { return false }
     let .Some(va) = run_of(a.verbs, x.verbs) else { return false }
@@ -198,6 +206,7 @@ priv fn same_paint(a: dlist.List, x: u32, b: dlist.List, y: u32) -> bool {
     }
 }
 
+@overflow(wrap)
 priv fn same_stops(a: dlist.List, x: dlist.Span, b: dlist.List, y: dlist.Span) -> bool {
     let .Some(sa) = run_of(a.stops, x) else { return false }
     let .Some(sb) = run_of(b.stops, y) else { return false }
@@ -206,6 +215,7 @@ priv fn same_stops(a: dlist.List, x: dlist.Span, b: dlist.List, y: dlist.Span) -
     true
 }
 
+@overflow(wrap)
 priv fn same_nums(a: dlist.List, x: dlist.Span, b: dlist.List, y: dlist.Span) -> bool {
     let .Some(na) = run_of(a.nums, x) else { return false }
     let .Some(nb) = run_of(b.nums, y) else { return false }
@@ -214,6 +224,7 @@ priv fn same_nums(a: dlist.List, x: dlist.Span, b: dlist.List, y: dlist.Span) ->
     true
 }
 
+@overflow(wrap)
 priv fn same_fx(a: dlist.List, x: dlist.Span, b: dlist.List, y: dlist.Span) -> bool {
     let .Some(fa) = run_of(a.fx, x) else { return false }
     let .Some(fb) = run_of(b.fx, y) else { return false }

@@ -2,6 +2,7 @@
 namespace raster
 
 /// Resolves a paint, building its color ramp. Nothing if it can't be drawn.
+@overflow(wrap)
 priv fn load_paint(mut ramp: Ramp, list: dlist.List, paint: u32, bounds: geom.Rect) -> Option<Shade> {
     let .Some(p) = list.paints.get_view(paint.to_u64()) else { return .None }
     let size = std.num.max(bounds.x1 - bounds.x0, bounds.y1 - bounds.y0)
@@ -24,6 +25,7 @@ priv fn load_paint(mut ramp: Ramp, list: dlist.List, paint: u32, bounds: geom.Re
 }
 
 /// Runs a job on whatever is being drawn into: the canvas or the top layer.
+@overflow(wrap)
 priv fn draw(
     mut s: Scratch, mut l: Layers, list: dlist.List, images: Images, path: geom.Path, job: Job, mut px: [u8],
 ) {
@@ -47,6 +49,7 @@ priv fn draw(
     }
 }
 
+@overflow(wrap)
 priv fn draw_into(mut s: Scratch, images: Images, path: geom.Path, job: Job, mut dst: [u8], view: View) {
     start_scan(mut s.scan, path, job.path, job.area)
     s.scan.work += area_pixels(job.area) * if job.blend is .Normal { 1 } else { 5 }
@@ -60,6 +63,7 @@ priv fn draw_into(mut s: Scratch, images: Images, path: geom.Path, job: Job, mut
 }
 
 /// The general path: paint a run, scale it by coverage, blend it.
+@overflow(wrap)
 priv fn fill_rows(mut s: Scratch, images: Images, job: Job, mut dst: [u8], view: View) {
     let area = job.area
     grow_bytes(mut s.row, area_width(area) * 4)
@@ -82,6 +86,7 @@ priv fn fill_rows(mut s: Scratch, images: Images, job: Job, mut dst: [u8], view:
     }
 }
 
+@overflow(wrap)
 priv fn draw_image(
     mut s: Scratch, mut l: Layers, list: dlist.List, images: Images, id: u32, mat: geom.Mat, alpha: f32,
     blend: dlist.Blend, area: Area, mut px: [u8],
@@ -104,6 +109,7 @@ priv fn draw_image(
 }
 
 /// Splits the top layer from what it goes onto.
+@overflow(wrap)
 priv fn merge_layer(mut s: Scratch, mut l: Layers, list: dlist.List, alpha: u32, blend: dlist.Blend, mut px: [u8]) {
     let top = l.depth - 1
     let part = area_intersect(l.list[top].touched, clip_area(s.clips))
@@ -122,6 +128,7 @@ priv fn merge_layer(mut s: Scratch, mut l: Layers, list: dlist.List, alpha: u32,
     l.list[top].px = move src
 }
 
+@overflow(wrap)
 priv fn merge_rows(
     mut s: Scratch, src: Vec<u8>, from: View, alpha: u32, blend: dlist.Blend, part: Area, mut dst: [u8], to: View,
 ) {
@@ -145,6 +152,7 @@ priv fn merge_rows(
 }
 
 /// Multiplies everything under the top layer, inside the clip, by that layer's matte value.
+@overflow(wrap)
 priv fn keep_under(mut s: Scratch, mut l: Layers, list: dlist.List, mode: dlist.Matte, alpha: u32, mut px: [u8]) {
     let top = l.depth - 1
     let mask = std.mem.take(mut l.list[top].px)
@@ -160,6 +168,7 @@ priv fn keep_under(mut s: Scratch, mut l: Layers, list: dlist.List, mode: dlist.
     l.list[top].px = move mask
 }
 
+@overflow(wrap)
 priv fn keep_rows(
     mut s: Scratch, mask: Vec<u8>, from: View, own: Area, mode: dlist.Matte, alpha: u32, part: Area, mut dst: [u8], to: View,
 ) {
