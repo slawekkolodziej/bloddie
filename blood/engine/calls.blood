@@ -68,12 +68,12 @@ pub fn info(h: u64, id: u32, mut out: [f32]) -> i32 {
     0
 }
 
-pub fn view_size(h: u64, id: u32, w: u32, height: u32, fit: u32, ax: f32, ay: f32) -> i32 {
+pub fn view_size(h: u64, id: u32, w: u32, height: u32, fit: u32, ax: f32, ay: f32, unit: f32) -> i32 {
     let .Some(mode) = Fit.from_code(fit) else { return BAD_ARGUMENT }
     let .Some(held) = check_out_anim(h, id) else { return BAD_ID }
     defer put_back_anim(move held)
     let a = held.anim.view_of_mut()
-    if a[0].set_view(w, height, mode, ax, ay) { 0 } else { TOO_BIG }
+    if a[0].set_view(w, height, mode, ax, ay, unit) { 0 } else { TOO_BIG }
 }
 
 pub fn command(h: u64, id: u32, cmd: u32, a: f32, b: f32) -> i32 {

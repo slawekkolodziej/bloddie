@@ -19,7 +19,7 @@ priv fn sequence(count: u64, each: u64) -> str {
 priv fn opened(h: u64, json: str, side: u32) -> u32 {
     let id = load(h, json)
     assert id >= 0
-    assert view_size(h, id.to_u32(), side, side, 0, 0.5, 0.5) == 0
+    assert view_size(h, id.to_u32(), side, side, 0, 0.5, 0.5, 1.0) == 0
     id.to_u32()
 }
 
@@ -154,7 +154,7 @@ test "nothing is asked for twice, whatever the sizes" {
         let sides = [200u32, 77, 201, 1, 200]
         for step in 0..sides.len() {
             let side = sides[step]
-            assert view_size(h, id, side, side, 0, 0.5, 0.5) == 0
+            assert view_size(h, id, side, side, 0, 0.5, 0.5, 1.0) == 0
             let out: [f32; 6] = [0.0; 6]
             // The first times may be too early after the change.
             let base = step.to_f64() * 1.0e6
@@ -178,10 +178,10 @@ test "a larger canvas gets a sharper version, and shows the old one until then" 
     // The canvas is as large as before, so that `shown` can be used: half of it shows twice the size.
     assert wanted(h, 0.0) == "0"
     assert slot(h, id, "none", "{}") == BAD_ARGUMENT
-    assert view_size(h, id, 200, 200, 3, 0.0, 0.0) == 0
+    assert view_size(h, id, 200, 200, 3, 0.0, 0.0, 1.0) == 0
     let big = std.Vec.zeroed_u8(300 * 300 * 4)
     let r: [i32; 4] = [0; 4]
-    assert view_size(h, id, 300, 300, 0, 0.0, 0.0) == 0
+    assert view_size(h, id, 300, 300, 0, 0.0, 0.0, 1.0) == 0
     assert render(h, id, 1, mut big, mut r) == 1 | WANTS
     assert big[(30 * 300 + 30) * 4] == 10
     // More than 1.4 times as large is worth it at once.
@@ -197,7 +197,7 @@ test "a canvas on its way to another size does not decode for every step" {
     let id = opened(h, PAIR, 200)
     let _ = serve(h, 0.0)
     for side in 201u32..230 {
-        assert view_size(h, id, side, side, 0, 0.5, 0.5) == 0
+        assert view_size(h, id, side, side, 0, 0.5, 0.5, 1.0) == 0
         assert wanted(h, side.to_f64()) == if side < 205 { "0" } else { "wait 150" }
     }
     assert wanted(h, 229.0 + 149.0) == "wait 1"
@@ -209,7 +209,7 @@ test "a file without more pixels is not decoded again" {
     let id = opened(h, PAIR, 200)
     assert wanted(h, 0.0) == "0 0 50x50"
     assert image(h, id, 0, 40, 40, flat(40, 40, 80)) == 0
-    assert view_size(h, id, 2000, 2000, 0, 0.5, 0.5) == 0
+    assert view_size(h, id, 2000, 2000, 0, 0.5, 0.5, 1.0) == 0
     assert wanted(h, 9000.0) == "0"
 }
 
@@ -219,9 +219,9 @@ test "memory comes back when a canvas got smaller for good" {
     let px = canvas()
     let _ = serve(h, 0.0)
     let _ = shown(h, id, mut px, 0, 0)
-    assert view_size(h, id, 2000, 2000, 0, 0.5, 0.5) == 0
+    assert view_size(h, id, 2000, 2000, 0, 0.5, 0.5, 1.0) == 0
     assert serve(h, 0.0) == ["0 0 800x800", "0 1 1600x800"]
-    assert view_size(h, id, 200, 200, 0, 0.5, 0.5) == 0
+    assert view_size(h, id, 200, 200, 0, 0.5, 0.5, 1.0) == 0
     let _ = shown(h, id, mut px, 0, 0)
     assert wanted(h, 100.0) == "wait 5000"
     assert wanted(h, 5000.0) == "wait 100"
@@ -259,7 +259,7 @@ test "a sequence that is too large stays within the memory and never lacks an im
     let h = ready()
     // 8 times 4 million pixels, which is what two of them fill.
     let id = opened(h, sequence(8, 5).replace("\"fr\":60", "\"fr\":10"), 200)
-    assert view_size(h, id, 2000, 2000, 0, 0.5, 0.5) == 0
+    assert view_size(h, id, 2000, 2000, 0, 0.5, 0.5, 1.0) == 0
     let out: [f32; 6] = [0.0; 6]
     let nums: [f32; 2] = [0.0; 2]
     let px = std.Vec.zeroed_u8(2000 * 2000 * 4)
@@ -291,7 +291,7 @@ test "images that are too large together are decoded smaller, not left out" {
     let h = ready()
     let id = opened(h, sequence(4, 1).replace("\"op\":1,", "\"op\":4,").replace("\"op\":2,", "\"op\":4,").replace("\"op\":3,", "\"op\":4,"), 200)
     assert command(h, id, 3, 3.0, 0.0) == 0
-    assert view_size(h, id, 2000, 2000, 0, 0.5, 0.5) == 0
+    assert view_size(h, id, 2000, 2000, 0, 0.5, 0.5, 1.0) == 0
     let out: [f32; 6] = [0.0; 6]
     let sum: f32 = 0.0
     for _ in 0..4 {
@@ -306,14 +306,14 @@ test "images that are too large together are decoded smaller, not left out" {
 test "what is out of sight makes room for what is not" {
     let h = ready()
     let away = opened(h, sequence(3, 1), 200)
-    assert view_size(h, away, 2000, 2000, 0, 0.5, 0.5) == 0
+    assert view_size(h, away, 2000, 2000, 0, 0.5, 0.5, 1.0) == 0
     assert wanted(h, 0.0) == "0 0 2000x2000"
     let full = flat(2000, 2000, 80)
     assert image(h, away, 0, 2000, 2000, full) == 0
     assert command(h, away, 9, 0.0, 0.0) == 0
     let near = opened(h, sequence(3, 1).replace("\"op\":1,", "\"op\":3,").replace("\"op\":2,", "\"op\":3,"), 200)
     assert command(h, near, 3, 2.0, 0.0) == 0
-    assert view_size(h, near, 2000, 2000, 0, 0.5, 0.5) == 0
+    assert view_size(h, near, 2000, 2000, 0, 0.5, 0.5, 1.0) == 0
     let out: [f32; 6] = [0.0; 6]
     for _ in 0..3 {
         assert image_want(h, 0.0, mut out) == DECODE
@@ -331,7 +331,7 @@ test "a trap that takes the pictures along has them decoded again" {
     let _ = serve(h, 0.0)
     assert shown(h, id, mut px, 20, 20).0 == 10
     let .Some(lost) = check_out_shared(h) else { return }
-    assert view_size(h, id, 200, 200, 1, 0.0, 0.5) == 0
+    assert view_size(h, id, 200, 200, 1, 0.0, 0.5, 1.0) == 0
     assert command(h, id, 3, 1.0, 0.0) == 0
     assert shown(h, id, mut px, 20, 20) == (10, WAITS | WANTS)
     assert serve(h, 0.0) == ["0 0 50x50"]

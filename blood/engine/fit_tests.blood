@@ -3,7 +3,7 @@ namespace engine
 priv fn near(a: f32, b: f32) -> bool { (a - b).abs() < 0.001 }
 
 test "contain centers the composition on whole pixels" {
-    let m = fit_matrix(100.0, 100.0, 301, 200, .Contain, 0.5, 0.5)
+    let m = fit_matrix(100.0, 100.0, 301, 200, .Contain, 0.5, 0.5, 1.0)
     assert m.a == 2.0
     assert m.d == 2.0
     assert m.tx == 51.0
@@ -11,27 +11,41 @@ test "contain centers the composition on whole pixels" {
 }
 
 test "cover fills both axes and aligns the overflow" {
-    let m = fit_matrix(100.0, 100.0, 300, 200, .Cover, 0.5, 1.0)
+    let m = fit_matrix(100.0, 100.0, 300, 200, .Cover, 0.5, 1.0, 1.0)
     assert m.a == 3.0
     assert m.ty == -100.0
     assert m.tx == 0.0
 }
 
 test "fill stretches each axis on its own" {
-    assert fit_matrix(100.0, 50.0, 300, 300, .Fill, 0.0, 0.0) == geom.Mat.scaling(3.0, 6.0)
+    assert fit_matrix(100.0, 50.0, 300, 300, .Fill, 0.0, 0.0, 1.0) == geom.Mat.scaling(3.0, 6.0)
 }
 
 test "none keeps one unit per pixel and scale-down only shrinks" {
-    let m = fit_matrix(100.0, 100.0, 300, 300, .None, 1.0, 0.0)
+    let m = fit_matrix(100.0, 100.0, 300, 300, .None, 1.0, 0.0, 1.0)
     assert m == geom.Mat { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: 200.0, ty: 0.0 }
-    assert fit_matrix(100.0, 100.0, 300, 300, .ScaleDown, 1.0, 0.0) == m
-    assert fit_matrix(100.0, 100.0, 50, 50, .ScaleDown, 0.5, 0.5).a == 0.5
+    assert fit_matrix(100.0, 100.0, 300, 300, .ScaleDown, 1.0, 0.0, 1.0) == m
+    assert fit_matrix(100.0, 100.0, 50, 50, .ScaleDown, 0.5, 0.5, 1.0).a == 0.5
+}
+
+test "a unit without a fit is a CSS pixel, however many device pixels that has" {
+    // The same 100 by 100 on a canvas of 300 CSS pixels.
+    for unit in [1.0f32, 1.5, 2.0, 3.0] {
+        let side = (300.0 * unit).to_u32()
+        let m = fit_matrix(100.0, 100.0, side, side, .None, 0.5, 1.0, unit)
+        assert m == geom.Mat { a: unit, b: 0.0, c: 0.0, d: unit, tx: 100.0 * unit, ty: 200.0 * unit }
+        assert fit_matrix(100.0, 100.0, side, side, .ScaleDown, 0.5, 1.0, unit) == m
+        // On half its size it shrinks, whatever the screen.
+        let half = (50.0 * unit).to_u32()
+        assert fit_matrix(100.0, 100.0, half, half, .ScaleDown, 0.5, 0.5, unit).a == half.to_f32() / 100.0
+    }
+    for unit in [0.0f32, -2.0, std.f32.NAN, std.f32.INFINITY] { assert fit_matrix(100.0, 100.0, 300, 300, .None, 0.0, 0.0, unit).a == 1.0 }
 }
 
 test "a canvas rounded to whole pixels is still covered edge to edge" {
     // 1920x1080 at 333 px wide is 187.3 px tall; the canvas has 187.
     for fit in [Fit.Contain, Fit.Cover] {
-        let m = fit_matrix(1920.0, 1080.0, 333, 187, fit, 0.5, 0.5)
+        let m = fit_matrix(1920.0, 1080.0, 333, 187, fit, 0.5, 0.5, 1.0)
         let corner = m.apply(geom.vec2(1920.0, 1080.0))
         assert near(corner.x, 333.0)
         assert near(corner.y, 187.0)
@@ -44,7 +58,7 @@ test "empty and nonsense sizes give a finite matrix" {
     for size in [0.0f32, -1.0, std.f32.NAN, std.f32.INFINITY, 1e-30, 1e30] {
         for fit in [Fit.Contain, Fit.Cover, Fit.Fill, Fit.None, Fit.ScaleDown] {
             for px in [0u32, 1, 4096] {
-                let m = fit_matrix(size, 100.0, px, px, fit, std.f32.NAN, 7.0)
+                let m = fit_matrix(size, 100.0, px, px, fit, std.f32.NAN, 7.0, 1.0)
                 assert m.tx.is_finite()
                 assert m.ty.is_finite()
             }

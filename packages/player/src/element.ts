@@ -163,6 +163,7 @@ export class BloddiePlayer extends Base {
     const options: PlayerOptions = { src, autoplay: this.hasAttribute('autoplay') }
     const preload = this.getAttribute('preload')
     if (preload) options.preload = preload
+    if (/^(high)?$/.test(this.getAttribute('priority') ?? 'low')) options.priority = 'high'
     for (const name in live) if (this.hasAttribute(name)) Object.assign(options, read(name, this.getAttribute(name)))
     const player = new Player(this.#canvas, options)
     this.player = player

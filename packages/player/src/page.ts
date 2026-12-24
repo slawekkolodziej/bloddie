@@ -1,6 +1,6 @@
 /** Everything players share on the main thread: the worker, the observers and the page listeners. */
-import { compile } from './download.ts'
-import { Op, type FromWorker, type ToWorker } from './protocol.ts'
+import { compile, get } from './download.ts'
+import { Op, type FromWorker, type Given, type ToWorker } from './protocol.ts'
 import type { Stats } from './types.ts'
 
 /** The player side that this module talks to. */
@@ -9,6 +9,14 @@ export interface Client {
   seen(margin: string, near: boolean): void
   resized(width: number, height: number): void
   receive(type: string, detail: unknown): void
+}
+
+declare global {
+  /**
+   * Downloads that a script in the head of the page has started before this one was there: by absolute URL, and
+   * that of `worker.js` under `worker`. See "The first animation" in docs/architecture.md.
+   */
+  var bloddieEarly: Record<string, Promise<any>> | undefined
 }
 
 export interface Config {
@@ -20,6 +28,9 @@ export interface Config {
 
 let config: Config = {}
 let worker: Worker | undefined
+let urgent = false
+/** The script of the worker on its way into the HTTP cache, where Safari finds only complete files. */
+let cached: Promise<unknown> | undefined
 let failure: Error | undefined
 let listening = false
 let queue: ToWorker[] = []
@@ -27,6 +38,7 @@ let transfers: Transferable[] = []
 let statsWaiters: ((stats: Stats) => void)[] = []
 let sizes: ResizeObserver | undefined
 let lastId = 0
+const coming: string[] = []
 const clients = new Map<number, Client>()
 const byCanvas = new Map<Element, Client>()
 const margins = new Map<string, IntersectionObserver>()
@@ -53,14 +65,57 @@ function spawn(): Worker {
 }
 
 /**
- * Gets the engine while the worker is still being downloaded, which saves a round trip. If that fails, the
- * worker tries for itself and knows what to say.
+ * Where the worker's script is. Only the bundler knows, and it tells nobody but `new Worker`, so for one call something
+ * else takes the arguments. This touches the page's globals: never do it unless an animation is urgent.
  */
-function sendCore() {
-  const own = absolute(config.wasmUrl ?? (config.workerUrl && new URL('./engine.wasm', absolute(config.workerUrl))))
-  compile(own ?? new URL('./engine.wasm', import.meta.url).href)
-    .catch(() => undefined)
-    .then((core) => worker!.postMessage([[Op.Core, core]] satisfies ToWorker[]))
+function script(): string {
+  const real = Worker
+  let found = ''
+  try {
+    globalThis.Worker = function (url: string | URL) {
+      found = `${url}`
+    } as any
+    spawn()
+  } catch {
+    // The page does not allow it. Then the script comes when the browser likes.
+  } finally {
+    if (Worker !== real) globalThis.Worker = real
+  }
+  return found
+}
+
+/** The engine and the worker matter as much as the photos of the page, if they are not on their way yet. */
+export const hurry = () => (urgent = true)
+
+/** Hands over a download. If it fails, the worker tries for itself and knows what to say. */
+function bring(url: string, what: Promise<Given>) {
+  coming.push(url)
+  what.catch(() => undefined).then((data) => send([Op.Given, url, data], data instanceof ArrayBuffer ? data : undefined))
+}
+
+/**
+ * Before the first worker: downloads the engine and the animation at `url`, and creates the worker when the page has
+ * nothing better to do. A worker could not ask for them before its own code is there, which browsers download after
+ * everything else. With an urgent animation nothing waits.
+ */
+export function prepare(url: string | undefined, priority?: 'high' | 'low') {
+  if (worker) return
+  const early = globalThis.bloddieEarly ?? {}
+  if (!coming.length) {
+    const own = absolute(config.wasmUrl ?? (config.workerUrl && new URL('./engine.wasm', absolute(config.workerUrl))))
+    const core = own ?? new URL('./engine.wasm', import.meta.url).href
+    bring('', compile(core, early[core], urgent ? 'high' : 'low'))
+    // Browsers download the script of a worker after everything else, unless it is in the HTTP cache by then. What a
+    // blob imports is not that late.
+    cached = early.worker
+    const at = urgent && !cached && script()
+    if (at && !at.startsWith('blob:')) cached = fetch(at).then((response) => response.arrayBuffer())
+    if (urgent) start()
+    // Safari has no requestIdleCallback.
+    else if ('requestIdleCallback' in window) requestIdleCallback(start, { timeout: 1000 })
+    else setTimeout(start, 100)
+  }
+  if (url && !coming.includes(url)) bring(url, get(url, early[url], priority).then((response) => response.arrayBuffer()))
 }
 
 function fail(reason: string) {
@@ -68,8 +123,10 @@ function fail(reason: string) {
   for (const client of [...clients.values()]) client.receive('error', failure)
 }
 
-/** Creates the worker now. Does nothing if it exists. */
-export function start() {
+/** Creates the worker as soon as its script is there. Does nothing if it exists. */
+export const start = () => void (cached ? cached.then(create, create) : create())
+
+function create() {
   if (worker || failure) return
   try {
     worker = spawn()
@@ -83,17 +140,8 @@ export function start() {
       else clients.get(id)?.receive(type, detail)
     }
   }
-  queue.unshift([Op.Init, absolute(config.wasmUrl)])
-  sendCore()
+  queue.unshift([Op.Init, absolute(config.wasmUrl), coming])
   flush()
-}
-
-/** Creates the worker when the page has nothing better to do. */
-export function startWhenIdle() {
-  if (worker) return
-  // Safari has no requestIdleCallback.
-  if ('requestIdleCallback' in window) requestIdleCallback(start, { timeout: 1000 })
-  else setTimeout(start, 100)
 }
 
 function flush() {

@@ -3,7 +3,7 @@ import { Cmd, Listen, Op, type FromWorker, type ToWorker, type WorkerEvents } fr
 import { Animation, type Surface } from './animation.ts'
 import { pace } from './budget.ts'
 import { Engine, EngineError, LostError, Tick, type Core } from './engine.ts'
-import { foresee, give } from './load.ts'
+import { expect, foresee, give } from './load.ts'
 
 /** Framebuffers of animations nobody has seen for this long are freed. */
 const EVICT_MS = 5000
@@ -45,11 +45,12 @@ export class Stage {
     switch (message[0]) {
       case Op.Init:
         this.#wasmUrl = message[1]
+        message[2].forEach(expect)
         // Downloads next to the first animation instead of after it.
         this.#load().catch(() => {})
         return
-      case Op.Core:
-        return give(message[1])
+      case Op.Given:
+        return give(message[1], message[2])
       case Op.Page:
         return this.#page(message[1], message[2])
       case Op.Add:

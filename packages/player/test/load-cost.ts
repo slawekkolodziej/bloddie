@@ -2,7 +2,7 @@
  * What an animation costs on a slow connection and a slow device, from a cold cache:
  *
  *     node test/load-cost.ts [name=path-in-corpus ...]
- *     PRELOAD=1 node test/load-cost.ts   # also compare preloading the core and the file from HTML
+ *     PRELOAD=1 node test/load-cost.ts   # also compare starting the downloads in the head of the page
  *
  * Chromium cannot slow a worker down or give it a slow network, so both happen outside of it. The server
  * answers after one round trip and shares its bandwidth between all responses. Connections cost nothing
@@ -107,7 +107,10 @@ const server = createServer(async (request, response: ServerResponse) => {
   const { pathname, searchParams } = new URL(request.url!, 'http://x')
   if (pathname === '/') {
     const src = searchParams.get('src')?.split('/').map(encodeURIComponent).join('/')
-    const hints = ['/dist/engine.wasm', src].map((href) => `<link rel="preload" href="${href}" as="fetch" crossorigin>`).join('')
+    const hints = `<script>
+bloddieEarly = { worker: fetch('/dist/worker.js').then((response) => response.arrayBuffer()) }
+for (const url of ['/dist/engine.wasm', '${src}']) bloddieEarly[new URL(url, document.baseURI)] = fetch(url)
+</script>`
     return void response.setHeader('content-type', 'text/html').end(searchParams.has('preload') ? page.replace('<canvas', hints + '<canvas') : page)
   }
   const [, folder, ...rest] = decodeURIComponent(pathname).split('/')
@@ -187,8 +190,8 @@ try {
       if (error) throw new Error(error)
       const nav = shown - (await tab.evaluate(() => performance.timeOrigin))
       if (preload) {
-        for (const file of ['engine.wasm', path.split('/').pop()]) {
-          if (log.filter((s) => s.name === file).length !== 1) throw new Error(`preload not reused for ${file}`)
+        for (const file of ['engine.wasm', 'worker.js', path.split('/').pop()]) {
+          if (log.filter((s) => s.name === file).length !== 1) throw new Error(`downloaded more than once: ${file}`)
         }
         hinted.push(nav)
         await context.close()
