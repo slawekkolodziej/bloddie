@@ -1,0 +1,64 @@
+namespace still
+
+/// `at` are coordinates in pairs.
+priv fn drawn(verbs: [geom.Verb], at: [f32], ends: bool) -> str {
+    let pts: Vec<geom.Vec2> = []
+    let i: u64 = 0
+    while i < at.len() {
+        pts.push(geom.vec2(at[i], at[i + 1]))
+        i += 2
+    }
+    path_data(verbs, pts, ends)
+}
+
+priv const BOX: [geom.Verb; 6] = [.Move, .Line, .Line, .Line, .Line, .Close]
+priv const AT: [f32; 10] = [1.0, 2.0, 5.0, 2.0, 5.0, 9.0, 0.0, 8.0, 1.0, 2.0]
+
+test "a path has the shortest command for each part, and fills close by themselves" {
+    assert drawn(BOX, AT, false) == "M1 2h4v7l-5-1"
+    assert drawn(BOX, AT, true) == "M1 2h4v7l-5-1z"
+    let two: [geom.Verb; 7] = [.Move, .Line, .Line, .Close, .Move, .Line, .Line]
+    assert drawn(two, [0.0, 0.0, 3.0, 0.0, 3.0, 3.0, 9.0, 9.0, 8.0, 7.0, 4.0, 7.0], false) == "M0 0h3v3M9 9l-1-2h-4"
+}
+
+test "a curve only mirrors the one right before it" {
+    let two: [geom.Verb; 3] = [.Move, .Cubic, .Cubic]
+    let s: [f32; 14] = [0.0, 0.0, 0.0, 4.0, 4.0, 8.0, 8.0, 8.0, 12.0, 8.0, 16.0, 4.0, 16.0, 0.0]
+    assert drawn(two, s, true) == "M0 0c0 4 4 8 8 8s8-4 8-8"
+    // Lines of no length are left out, so they do not come in between.
+    let gap: [geom.Verb; 4] = [.Move, .Cubic, .Line, .Cubic]
+    let g: [f32; 16] = [0.0, 0.0, 0.0, 4.0, 4.0, 8.0, 8.0, 8.0, 8.0, 8.0, 12.0, 8.0, 16.0, 4.0, 16.0, 0.0]
+    assert drawn(gap, g, true) == "M0 0c0 4 4 8 8 8s8-4 8-8"
+}
+
+test "a stroked contour without length stays a dot, and a filled one is nothing" {
+    let dot: [geom.Verb; 2] = [.Move, .Line]
+    assert drawn(dot, [3.0, 4.0, 3.0, 4.0], true) == "M3 4h0"
+    assert drawn(dot, [3.0, 4.0, 3.0, 4.0], false) == ""
+}
+
+test "numbers have no digits to spare" {
+    let s = ""
+    put_nums(mut s, [0.5, -0.25, 3.0, 1.0004, -7.0], 3)
+    assert s == ".5-.25 3 1-7"
+    assert hex(dlist.Color { r: 1.0, g: 0.2, b: 0.0, a: 1.0 }) == "#f30"
+    assert hex(dlist.Color { r: 0.5, g: 0.2, b: 0.0, a: 1.0 }) == "#803300"
+}
+
+priv fn square(blend: dlist.Blend) -> dlist.List {
+    let l = dlist.List.new()
+    l.begin(100, 100)
+    let bounds = geom.Rect { x0: 0.0, y0: 0.0, x1: 10.0, y1: 10.0 }
+    let p = geom.Path.new()
+    p.add_rect(geom.vec2(5.0, 5.0), geom.vec2(10.0, 10.0), 0.0, false)
+    let path = l.add_path(p, geom.IDENTITY)
+    l.ops.push(.Fill { path, rule: .NonZero, paint: l.add_paint(.Solid { color: dlist.Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 } }), blend, bounds })
+    l
+}
+
+test "an empty frame is no picture, and what SVG cannot do is refused" {
+    assert svg(dlist.List.new(), [], 10.0, 10.0)? == ""
+    let s = svg(square(.Normal), [], 50.0, 50.0)?
+    assert s.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"50\" height=\"50\" viewBox=\"0 0 100 100\" preserveAspectRatio=\"none\"><path d=\"M")
+    assert (try svg(square(.HardMix), [], 50.0, 50.0)).is_err()
+}

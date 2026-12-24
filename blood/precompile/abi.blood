@@ -1,0 +1,26 @@
+/// The exports, one line each; see job.blood.
+namespace precompile
+
+@export("bc_open")
+pub fn bc_open(data: [u8]) -> u64 { open(data) }
+
+@export("bc_problem")
+pub fn bc_problem(h: u64) -> i32 { problem(h) }
+
+@export("bc_info")
+pub fn bc_info(h: u64, mut out: [f32]) -> i32 { info(h, mut out) }
+
+@export("bc_sources")
+pub fn bc_sources(h: u64) -> i32 { sources(h) }
+
+@export("bc_image")
+pub fn bc_image(h: u64, index: u32, data: [u8]) -> i32 { image(h, index, data) }
+
+@export("bc_picture")
+pub fn bc_picture(h: u64, frame: f32, most: u32) -> i32 { picture(h, frame, most) }
+
+@export("bc_sheets")
+pub fn bc_sheets(h: u64, name: [u8], first: f32, last: f32, most: u32) -> i32 { sheet(h, name, first, last, most) }
+
+@export("bc_out")
+pub fn bc_out(h: u64, mut out: [u8]) -> i32 { copy_out(h, mut out) }

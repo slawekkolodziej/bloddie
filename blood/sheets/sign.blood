@@ -1,0 +1,245 @@
+/// What some ops of a list draw, apart from where: enough to tell whether two frames show the same thing moved.
+namespace sheets
+
+/// `len` is 0 when there is nothing.
+@derive(Copy, Eq, Show)
+pub struct Run { pub from: u64, pub to: u64 }
+
+pub const NOTHING: Run = Run { from: 0, to: 0 }
+
+priv struct Sign {
+    /// Kinds of ops, verbs and whatever else is not a number.
+    hash: u64
+    /// Points that move along.
+    pts: Vec<geom.Vec2>
+    /// Lengths, which grow with it.
+    lens: Vec<f32>
+    /// Numbers that stay: colors, and opacity inside of groups.
+    same: Vec<f32>
+    /// The opacity of what is not in a group.
+    tops: Vec<f32>
+    /// Whether it sees what is below it.
+    blends: bool
+    /// What keeps it from being an element.
+    problem: str
+}
+
+@derive(Copy, Eq)
+priv enum Clip { Pen, Layer, Open, Real }
+
+/// What a `PushClip` is for. `Open` hides nothing: it is a composition as large as the picture.
+priv fn clip_kind(l: dlist.List, path: dlist.PathRef) -> Clip {
+    if path.pts.len == 0 && path.verbs.len > 0 { return if l.nums[path.verbs.at] < 0.0 { .Layer } else { .Pen } }
+    let .Some(r) = upright(l, path) else { return .Real }
+    let slack: f32 = 1.0
+    if r.x0 <= slack && r.y0 <= slack && r.x1 >= l.width.to_f32() - slack && r.y1 >= l.height.to_f32() - slack { .Open } else { .Real }
+}
+
+/// The rectangle that a path is, if its sides are upright.
+priv fn upright(l: dlist.List, path: dlist.PathRef) -> Option<geom.Rect> {
+    let p = l.path.pts.view_of()[path.pts.at..path.pts.at + path.pts.len]
+    if p.len() < 4 || p.len() > 5 { return .None }
+    for i in path.verbs.at..path.verbs.at + path.verbs.len { if l.path.verbs[i] == .Cubic { return .None } }
+    if p.len() == 5 && p[4] != p[0] { return .None }
+    let r = geom.NOWHERE
+    for i in 0..4u64 {
+        let (a, b) = (p[i], p[(i + 1) % 4])
+        if (a.x - b.x).abs() > 0.5 && (a.y - b.y).abs() > 0.5 { return .None }
+        r = r.include(a)
+    }
+    .Some(r)
+}
+
+/// The op that ends what the one at `at` begins.
+priv fn end_of(l: dlist.List, at: u64) -> u64 {
+    let depth: u32 = 0
+    let i = at
+    while i < l.ops.len() {
+        match l.ops[i] {
+            .PushClip { .. } | .Push { .. } => depth += 1
+            .PopClip | .Pop { .. } | .PopMatte { .. } | .PopMap { .. } => depth -= 1
+            _ => {}
+        }
+        if depth == 0 { return i }
+        i += 1
+    }
+    l.ops.len() - 1
+}
+
+/// Whether one pair of ops is around all of a run.
+priv fn is_wrapped(l: dlist.List, r: Run) -> bool { r.to > r.from + 1 && end_of(l, r.from) == r.to - 1 }
+
+priv fn is_open(l: dlist.List, r: Run) -> bool { is_wrapped(l, r) && l.ops[r.from] is .PushClip { path, .. } && clip_kind(l, path) == .Open }
+
+/// The layer that all of a run is in.
+priv fn layer_of(l: dlist.List, r: Run) -> Option<f32> {
+    if !is_wrapped(l, r) { return .None }
+    let .PushClip { path, .. } = l.ops[r.from] else { return .None }
+    if clip_kind(l, path) != .Layer { return .None }
+    .Some(l.nums[path.verbs.at + 1])
+}
+
+/// The opacity of a group that does nothing else, if all of the run is in one.
+priv fn group_of(l: dlist.List, r: Run) -> Option<f32> {
+    if !is_wrapped(l, r) || !(l.ops[r.from] is .Push { .. }) { return .None }
+    let .Pop { alpha, blend, fx, .. } = l.ops[r.to - 1] else { return .None }
+    if blend != .Normal || fx.len > 0 { return .None }
+    .Some(alpha)
+}
+
+/// Whether something in the run changes what is below it, so that it cannot be taken apart.
+priv fn is_cut(l: dlist.List, r: Run) -> bool {
+    let i = r.from
+    while i < r.to {
+        let to = end_of(l, i)
+        match l.ops[to] {
+            .PopMatte { .. } | .PopMap { .. } => return true
+            .Fill { blend, .. } | .Image { blend, .. } | .Pop { blend, .. } => { if blend == .DstIn || blend == .DstOut || blend == .Atop || blend == .Xor { return true } }
+            _ => {}
+        }
+        i = to + 1
+    }
+    false
+}
+
+priv fn has_group(l: dlist.List, r: Run) -> bool {
+    let i = r.from
+    while i < r.to {
+        if l.ops[i] is .Push { .. } { return true }
+        i = end_of(l, i) + 1
+    }
+    false
+}
+
+/// Takes off what is around everything in every shot. What is only around it in some of them says that the rest is
+/// not there now, except for groups, which are left out at full opacity. Answers the opacity of those.
+priv fn peel(shots: Vec<Shot>, mut runs: Vec<Run>) -> Vec<f32> {
+    let fade: Vec<f32> = [if r.to > r.from { 1.0 } else { 0.0 } for r in runs]
+    while true {
+        for i in 0..runs.len() { while is_open(shots[i].list, runs[i]) { runs[i] = Run { from: runs[i].from + 1, to: runs[i].to - 1 } } }
+        let (layers, groups) = (true, true)
+        let layer: Option<f32> = .None
+        let any = false
+        for i in 0..runs.len() {
+            if runs[i].to == runs[i].from { continue }
+            let l = shots[i].list
+            let own = layer_of(l, runs[i])
+            if own is .None || layer is .Some(_) && layer != own { layers = false }
+            layer = own
+            if group_of(l, runs[i]) is .Some(_) { any = true } else if has_group(l, runs[i]) { groups = false }
+        }
+        layers = layers && layer is .Some(_)
+        if !layers && !(groups && any) { return fade }
+        for i in 0..runs.len() {
+            let r = runs[i]
+            if r.to == r.from { continue }
+            if !layers {
+                let .Some(k) = group_of(shots[i].list, r) else { continue }
+                fade[i] *= k
+            }
+            runs[i] = Run { from: r.from + 1, to: r.to - 1 }
+        }
+    }
+    fade
+}
+
+@inline @overflow(wrap)
+priv fn mixed(h: u64, x: u64) -> u64 {
+    let k = (h ^ x) * 0x9E3779B97F4A7C15
+    k ^ (k >> 29)
+}
+
+priv fn sign_color(mut s: Sign, c: dlist.Color) { for x in [c.r, c.g, c.b] { s.same.push(x) } }
+
+priv fn sign_path(mut s: Sign, l: dlist.List, path: dlist.PathRef) {
+    for i in path.verbs.at..path.verbs.at + path.verbs.len {
+        s.hash = mixed(s.hash, match l.path.verbs[i] { .Move => 11, .Line => 12, .Cubic => 13, .Close => 14 })
+    }
+    for i in path.pts.at..path.pts.at + path.pts.len { s.pts.push(l.path.pts[i]) }
+}
+
+priv fn sign_ramp(mut s: Sign, l: dlist.List, inv: geom.Mat, stops: dlist.Span) {
+    s.hash = mixed(s.hash, stops.len.to_u64())
+    for i in stops.at..stops.at + stops.len {
+        s.same.push(l.stops[i].at)
+        sign_color(mut s, l.stops[i].color)
+        s.same.push(l.stops[i].color.a)
+    }
+    let .Some(m) = inv.invert() else { s.problem = "it has a gradient without a size"; return }
+    for p in [geom.ORIGIN, geom.vec2(1.0, 0.0), geom.vec2(0.0, 1.0)] { s.pts.push(m.apply(p)) }
+}
+
+priv fn sign(l: dlist.List, run: Run) -> Sign {
+    let s = Sign { hash: 1, pts: [], lens: [], same: [], tops: [], blends: false, problem: "" }
+    // Which open clips are only there to say something.
+    let quiet: Vec<bool> = []
+    let depth: u32 = 0
+    for i in run.from..run.to {
+        match l.ops[i] {
+            .Fill { path, rule, paint, blend, .. } => {
+                s.hash = mixed(s.hash, if rule == .EvenOdd { 2 } else { 3 })
+                sign_path(mut s, l, path)
+                let alpha: f32 = 1.0
+                match l.paints[paint] {
+                    .Solid { color } => { alpha = color.a; sign_color(mut s, color) }
+                    .Linear { inv, stops, alpha: a } => { alpha = a; s.hash = mixed(s.hash, 4); sign_ramp(mut s, l, inv, stops) }
+                    .Radial { inv, stops, alpha: a, focal } => { alpha = a; s.hash = mixed(s.hash, 5); s.same.push(focal); sign_ramp(mut s, l, inv, stops) }
+                    .Stencil { .. } => s.problem = "it has text in a font"
+                }
+                sign_draw(mut s, alpha, blend, depth)
+            }
+            .Image { image, mat, alpha, blend, .. } => {
+                s.hash = mixed(mixed(s.hash, 6), image.to_u64())
+                // Far enough apart to measure a turn with.
+                for p in [geom.ORIGIN, geom.vec2(100.0, 0.0), geom.vec2(0.0, 100.0)] { s.pts.push(mat.apply(p)) }
+                sign_draw(mut s, alpha, blend, depth)
+            }
+            .PushClip { path, rule, .. } => {
+                let kind = clip_kind(l, path)
+                quiet.push(kind != .Real)
+                if kind == .Pen {
+                    let p = path.verbs
+                    s.hash = mixed(mixed(s.hash, 7), p.len.to_u64())
+                    for k in p.at..p.at + p.len { if k == p.at || k >= p.at + 4 { s.lens.push(l.nums[k]) } else { s.same.push(l.nums[k]) } }
+                }
+                if kind == .Real {
+                    s.hash = mixed(s.hash, if rule == .EvenOdd { 8 } else { 9 })
+                    sign_path(mut s, l, path)
+                }
+            }
+            .PopClip => { if !(quiet.pop() ?? true) { s.hash = mixed(s.hash, 10) } }
+            .Push { .. } => { depth += 1; s.hash = mixed(s.hash, 15) }
+            .Pop { alpha, blend, fx, .. } => {
+                depth -= 1
+                s.hash = mixed(mixed(s.hash, 16), fx.len.to_u64())
+                for k in fx.at..fx.at + fx.len {
+                    match l.fx[k] {
+                        .Blur { sigma_x, sigma_y, .. } => { s.lens.push(sigma_x); s.lens.push(sigma_y) }
+                        _ => s.problem = "it has an effect"
+                    }
+                }
+                sign_draw(mut s, alpha, blend, depth)
+            }
+            .PopMatte { mode } => {
+                depth -= 1
+                s.hash = mixed(mixed(s.hash, 17), match mode { .Alpha => 1, .AlphaInverted => 2, .Luma => 3, .LumaInverted => 4 })
+            }
+            .PopMap { .. } => s.problem = "it moves pixels by the colors of another layer"
+        }
+    }
+    s
+}
+
+priv fn sign_draw(mut s: Sign, alpha: f32, blend: dlist.Blend, depth: u32) {
+    if blend != .Normal { s.hash = mixed(s.hash, 100 + code(blend)) }
+    if depth > 0 { s.same.push(alpha); return }
+    s.tops.push(alpha)
+    s.blends = s.blends || blend != .Normal
+}
+
+priv fn code(b: dlist.Blend) -> u64 {
+    let all = [dlist.Blend.Multiply, .Screen, .Overlay, .Darken, .Lighten, .ColorDodge, .ColorBurn, .HardLight, .SoftLight, .Difference, .Exclusion, .Hue
+        .Saturation, .Color, .Luminosity, .Add, .HardMix, .DstOut, .DstIn, .Xor, .Atop]
+    for i in 0..all.len() { if all[i] == b { return i } }
+    all.len()
+}

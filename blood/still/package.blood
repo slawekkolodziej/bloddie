@@ -1,0 +1,6 @@
+/// One frame as an SVG picture, for what a page shows before the engine is there. Build time only.
+Package {
+    name: "still"
+    caps: []
+    deps: [Dep { name: "geom", caps: [] }, Dep { name: "dlist", caps: [] }]
+}

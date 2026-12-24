@@ -1,0 +1,277 @@
+/// One animation, and what it can become without an engine: a picture, or elements that CSS moves. The host uses a fresh instance for each, so that
+/// one that traps takes nothing with it.
+namespace precompile
+
+pub const NOT_LOTTIE: i32 = -2
+/// It takes the engine. The output says why.
+pub const UNFIT: i32 = -3
+pub const TOO_BIG: i32 = -4
+pub const BAD_ARGUMENT: i32 = -5
+
+/// An image that came with the file or that the host has found.
+priv struct Picture { index: u32, data: Vec<u8> }
+
+pub struct Job {
+    priv anim: engine.Anim
+    priv pictures: Vec<Picture>
+    priv problem: i32
+    /// The answer of the last call that has one.
+    priv out: Vec<u8>
+}
+
+priv const JOB: std.hot.BoxKey<Job> = std.hot.box_key<Job>()
+
+priv fn with_job(h: u64, f: (mut Job) -> i32) -> i32 {
+    match move std.hot.try_box_ticket<Job>(h, JOB) {
+        .Claimed(ticket) => {
+            let (lease, job) = std.hot.box_open<Job>(move ticket)
+            let answer = f(mut job)
+            std.hot.box_restore<Job>(move lease, move job)
+            answer
+        },
+        .Busy => -1,
+        .Invalid => -1,
+    }
+}
+
+/// Stands in for a file that cannot be opened.
+priv const NOTHING: str = "{\"w\":1,\"h\":1,\"op\":1,\"layers\":[]}"
+
+pub fn open(data: [u8]) -> u64 {
+    let problem: i32 = 0
+    let anim = match (move try engine.Anim.load(data)) {
+        .Ok(a) => move a
+        .Err(e) => {
+            problem = match e { .NotLottie => NOT_LOTTIE, .Limits => TOO_BIG }
+            match (move try engine.Anim.load(NOTHING)) { .Ok(a) => move a, .Err(_) => return 0 }
+        }
+    }
+    let assets = std.mem.replace(mut anim.assets, [])
+    let job = Job { anim: move anim, pictures: [], problem, out: [] }
+    for a in assets { if a.kind == .Image { put_picture(mut job, a.index, a.data.clone()) } }
+    for i in 0..job.anim.comp.images.len().to_u32() { embed(mut job, data, i) }
+    match move std.hot.try_box_new_shared_with_key<Job>(move job, JOB) { .Ok(h) => h, .Err(_) => 0 }
+}
+
+/// 0, or why the file could not be opened.
+pub fn problem(h: u64) -> i32 { with_job(h) { mut j => j.problem } }
+
+/// Width, height, frame rate, first and last frame, the modules it takes to draw it, and how the file wants to be
+/// played: how often, how fast, and whether there and back.
+pub fn info(h: u64, mut out: [f32]) -> i32 {
+    with_job(h) { mut j =>
+        let c = j.anim.comp
+        let s = j.anim.settings
+        let all = [c.width, c.height, c.fps, c.in_point, c.out_point, eval.needs(c).to_f32(), s.loops.to_f32(), s.speed, if s.bounce { 1.0 } else { 0.0 }]
+        for i in 0..std.num.min(all.len(), out.len()) { out[i] = all[i] }
+        0
+    }
+}
+
+/// An image that is embedded as text becomes a file.
+priv fn embed(mut j: Job, src: [u8], index: u32) {
+    // Megabytes of text are not copied by the parser; it says where in the source they are.
+    let b = parse.image_source(j.anim.comp, index.to_u64(), src)
+    if b.len() < 5 || b[0..5] != b"data:" { return }
+    j.anim.comp.images[index].data = model.Span { at: 0, len: 0 }
+    let i: u64 = 0
+    while i < b.len() && b[i] != ',' { i += 1 }
+    // The letter before is that of "base64".
+    if i < b.len() && b[i - 1] == '4' {
+        if (try std.enc.base64_decode_vec_with(b[i + 1..], .Standard, .Lenient)).ok() is .Some(data) { return put_picture(mut j, index, move data) }
+    }
+    // Percent-encoded text is for the browser.
+    j.anim.comp.images[index].src = j.anim.comp.names.len().to_u32()
+    j.anim.comp.names.push(b)
+}
+
+priv fn put_picture(mut j: Job, index: u32, move data: Vec<u8>) {
+    j.pictures.retain { p => p.index != index }
+    j.pictures.push(Picture { index, data })
+}
+
+priv fn has_picture(j: Job, index: u32) -> bool {
+    for p in j.pictures { if p.index == index { return true } }
+    false
+}
+
+/// The images that the file only refers to, a line each: the index and the path.
+pub fn sources(h: u64) -> i32 {
+    with_job(h) { mut j =>
+        let s = ""
+        for i in 0..j.anim.comp.images.len().to_u32() { if !has_picture(j, i) { s.push("$i ${std.text.from_utf8_lossy(j.anim.comp.names.at(j.anim.comp.images[i].src))}\n") } }
+        answer(mut j, s)
+    }
+}
+
+priv fn answer(mut j: Job, s: [u8]) -> i32 {
+    j.out = std.slice.to_vec(s)
+    s.len().to_i32()
+}
+
+/// Puts an image into the animation, or replaces one.
+pub fn image(h: u64, index: u32, data: [u8]) -> i32 {
+    with_job(h) { mut j =>
+        if index >= j.anim.comp.images.len() { return BAD_ARGUMENT }
+        put_picture(mut j, index, std.slice.to_vec(data))
+        0
+    }
+}
+
+/// What the list writers need besides the display lists: a view, and images as text if they are not larger than
+/// `most` bytes in all. `used` says which. Answers why not.
+priv fn prepared(mut j: Job) -> Option<str> {
+    let c = j.anim.comp
+    if !(c.width > 0.0 && c.height > 0.0) { return .Some("it has no size") }
+    if c.texts.len() > 0 && c.fonts.len() > 0 && c.glyphs.is_empty() { return .Some("it has text in a font") }
+    let k = still.SIDE / std.num.max<f32>(c.width, c.height)
+    if !j.anim.set_view(side(c.width * k), side(c.height * k), .Fill, 0.5, 0.5, 1.0) { return .Some("it has no size") }
+    if j.anim.comp.styles.len() > 0 { eval.drop_untouched(mut j.anim.comp) }
+    .None
+}
+
+priv fn note_images(l: dlist.List, mut used: Vec<bool>) {
+    for op in l.ops { if op is .Image { image, .. } && image < used.len() { used[image] = true } }
+}
+
+/// Gives images the bounds of all of them. Those from the engine end where the picture does.
+priv fn show_whole(mut l: dlist.List, images: Vec<model.Image>) {
+    for i in 0..l.ops.len() {
+        if l.ops[i] is .Image { image, mat, alpha, blend, .. } && image < images.len() {
+            let (w, h) = (images[image].width, images[image].height)
+            let all = geom.NOWHERE
+            for p in [geom.ORIGIN, geom.vec2(w, 0.0), geom.vec2(w, h), geom.vec2(0.0, h)] { all = all.include(mat.apply(p)) }
+            l.ops[i] = .Image { image, mat, alpha, blend, bounds: all }
+        }
+    }
+}
+
+/// The attributes of an `<image>` for each that is used.
+priv fn image_texts(j: Job, used: Vec<bool>, most: u32) -> Vec<str> fails { still.Unfit } {
+    let total: u64 = 0
+    for p in j.pictures { if used[p.index] { total += p.data.len() } }
+    if total > most { fail still.Unfit { reason: "its images are too large for it" } }
+    let images: Vec<str> = []
+    for i in 0..used.len() {
+        if !used[i] {
+            images.push("")
+            continue
+        }
+        let m = j.anim.comp.images[i]
+        let href = ""
+        for p in j.pictures { if p.index == i.to_u32() { href = "data:${kind_of(p.data)};base64,${std.enc.base64_str(p.data, .Standard)}" } }
+        if href.is_empty() { fail still.Unfit { reason: "it has an image that is not part of it" } }
+        images.push(" href=\"$href\" width=\"${m.width}\" height=\"${m.height}\" preserveAspectRatio=\"xMidYMid slice\"")
+    }
+    images
+}
+
+/// The picture of a frame as SVG, without images larger than `most` bytes in all. 0 when it is empty.
+pub fn picture(h: u64, frame: f32, most: u32) -> i32 {
+    with_job(h) { mut j =>
+        if prepared(mut j) is .Some(reason) { return unfit(mut j, reason) }
+        let shared = engine.Shared.new()
+        j.anim.list_at(mut shared, frame)
+        let used: Vec<bool> = [false for _ in j.anim.comp.images]
+        note_images(shared.list, mut used)
+        let text = try { still.svg(shared.list, image_texts(j, used, most)?, j.anim.comp.width, j.anim.comp.height)? }
+        match move text {
+            .Ok(s) => answer(mut j, s)
+            .Err(still.Unfit { reason }) => unfit(mut j, reason)
+        }
+    }
+}
+
+/// All frames of more than this many points together would not fit into memory.
+priv const MOST_POINTS: u64 = 100_000_000
+
+/// Where to stand still for somebody who wants less motion, in parts of the way: as the player does it, at the marker
+/// for that or at the first of `parts` where there is something to see.
+priv fn rest(j: Job, shots: Vec<sheets.Shot>, last: f32, parts: [f32]) -> f32 {
+    let first = shots[0].at
+    for m in j.anim.comp.markers {
+        let letters: Vec<u8> = [c | 32 for c in j.anim.comp.names.at(m.name) if (c | 32) >= 'a' && (c | 32) <= 'z']
+        if letters == b"reducedmotion" { return geom.clamp((m.start - first) / (last - first), 0.0, 1.0) }
+    }
+    for p in parts {
+        for op in shots[(p * (shots.len() - 1).to_f32()).to_u64()].list.ops { if op is .Fill { .. } || op is .Image { .. } { return p } }
+    }
+    parts[0]
+}
+
+/// Two moments of each frame. `beyond` is `dlist.BEYOND` or 0.
+priv fn shots_of(mut j: Job, first: f32, last: f32, beyond: u32, mut used: Vec<bool>) -> Vec<sheets.Shot> fails { sheets.Unfit } {
+    let shared = engine.Shared.new()
+    shared.evaluator.modules |= beyond
+    let shots: Vec<sheets.Shot> = []
+    let points: u64 = 0
+    let frame = first
+    while frame < last {
+        for part in [0.0f32, 0.95] {
+            // The end is what the last keyframe has.
+            let at = if part > 0.0 && frame + 1.0 >= last { last - 0.002 } else { frame + part }
+            if at <= frame && part > 0.0 { break }
+            j.anim.list_at(mut shared, at)
+            note_images(shared.list, mut used)
+            points += shared.list.path.pts.len() + shared.list.ops.len()
+            if points > MOST_POINTS { fail sheets.Unfit { reason: "it is too large to compare all frames" } }
+            let l = std.mem.replace(mut shared.list, dlist.List.new())
+            show_whole(mut l, j.anim.comp.images)
+            shots.push(sheets.Shot { at, list: move l })
+        }
+        frame += 1.0
+    }
+    if shots.len() < 4 { fail sheets.Unfit { reason: "it does not move" } }
+    shots
+}
+
+priv fn sheet_of(mut j: Job, name: str, first: f32, last: f32, most: u32, beyond: u32) -> str fails { sheets.Unfit } {
+    let used: Vec<bool> = [false for _ in j.anim.comp.images]
+    let shots = shots_of(mut j, first, last, beyond, mut used)?
+    let images = image_texts(j, used, most) catch { still.Unfit { reason } => fail sheets.Unfit { reason } }
+    let rests = "${rest(j, shots, last, [0.5, 0.25, 0.75, 0.0])} ${rest(j, shots, last, [1.0, 0.5, 0.75, 0.0])}"
+    let page = sheets.page(move shots, last, name, move images)?
+    "${page.elements} ${page.area} $rests\n${page.html}\n${page.css}"
+}
+
+/// The frames from `from` to `to`, or all if those are the same, as elements and their CSS. The first line has how
+/// many elements there are, how many times the picture they cover, and where a loop and what plays once stand still
+/// for somebody who wants less motion. The elements are the second line. All names in it start with `name`.
+pub fn sheet(h: u64, name: [u8], from: f32, to: f32, most: u32) -> i32 {
+    with_job(h) { mut j =>
+        if j.anim.slots.any() { return unfit(mut j, "it has slots, which scripts fill") }
+        if prepared(mut j) is .Some(reason) { return unfit(mut j, reason) }
+        let (first, last) = if to > from { (from.max(j.anim.comp.in_point), to.min(j.anim.comp.out_point)) } else { (j.anim.comp.in_point, j.anim.comp.out_point) }
+        let start = std.text.from_utf8_lossy(name)
+        let problem = ""
+        // Without what nobody sees there is less to follow. But something that loses its parts one by one on the way
+        // out seems to change.
+        for beyond in [0u32, dlist.BEYOND] {
+            match (move try sheet_of(mut j, start, first, last, most, beyond)) {
+                .Ok(text) => return answer(mut j, text)
+                .Err(sheets.Unfit { reason }) => if problem.is_empty() { problem = reason }
+            }
+        }
+        unfit(mut j, problem)
+    }
+}
+
+priv fn side(x: f32) -> u32 { std.num.max<f32>(x.round(), 1.0).to_u32() }
+
+priv fn kind_of(data: [u8]) -> str {
+    if data.len() < 12 { return "image/png" }
+    match data[0] { 0xFF => "image/jpeg", 'G' => "image/gif", 'R' => "image/webp", '<' => "image/svg+xml", 0 => "image/avif", _ => "image/png" }
+}
+
+priv fn unfit(mut j: Job, reason: str) -> i32 {
+    let _ = answer(mut j, reason)
+    UNFIT
+}
+
+/// The length of the output, which is copied if it fits.
+pub fn copy_out(h: u64, mut out: [u8]) -> i32 {
+    with_job(h) { mut j =>
+        if j.out.len() <= out.len() { let _ = std.slice.copy_bytes(mut out[0..j.out.len()], j.out) }
+        j.out.len().to_i32()
+    }
+}
