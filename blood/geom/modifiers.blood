@@ -36,7 +36,7 @@ priv fn Path.push_edge(mut p: Path, a: Vertex, b: Vertex) {
 pub fn round_corners(src: Path, radius: f32, mut s: Scratch, mut out: Path) {
     out.clear()
     if !(radius > 0.0) {
-        out.append_all(src)
+        out.append(src, IDENTITY)
         return
     }
     if !src.is_sane() { return }
@@ -46,79 +46,103 @@ pub fn round_corners(src: Path, radius: f32, mut s: Scratch, mut out: Path) {
         let n = s.verts.len()
         if n == 0 { continue }
         let closed = s.contour.closed
-        let start = out.pts.len()
-        let last = Vertex { p: ORIGIN, i: ORIGIN, o: ORIGIN }
+        let first = s.verts[0]
+        let last = first
         for k in 0..n {
             let v = s.verts[k]
             let sharp = v.i == v.p && v.o == v.p && (closed || (k > 0 && k + 1 < n))
-            let a = v
-            let b = v
-            if sharp {
-                a = corner_cut(v.p, s.verts[if k == 0 { n - 1 } else { k - 1 }].p, radius)
-                b = corner_cut(v.p, s.verts[if k + 1 == n { 0 } else { k + 1 }].p, radius)
-                // The first cut arrives at the corner, the second leaves it.
-                a = Vertex { p: a.p, i: a.p, o: a.o }
-                b = Vertex { p: b.p, i: b.o, o: b.p }
+            // The first cut arrives at the corner, the second leaves it.
+            let a = if sharp { corner_cut(v.p, s.verts[if k == 0 { n - 1 } else { k - 1 }].p, radius) } else { v.p }
+            let b = if sharp { corner_cut(v.p, s.verts[if k + 1 == n { 0 } else { k + 1 }].p, radius) } else { v.p }
+            let enter = Vertex { p: a, i: if sharp { a } else { v.i }, o: a }
+            if k == 0 {
+                out.move_to(a)
+                first = enter
+            } else {
+                out.push_edge(last, enter)
             }
-            if k == 0 { out.move_to(a.p) } else { out.push_edge(last, a) }
-            if sharp && a.p != b.p { out.push_edge(a, b) }
-            last = b
+            if a != b { out.cubic_to(a.lerp(v.p, ARC), b.lerp(v.p, ARC), b) }
+            last = Vertex { p: b, i: b, o: if sharp { b } else { v.o } }
         }
         if closed {
-            let v = s.verts[0]
-            let i = if v.i == v.p { out.pts[start] } else { v.i }
-            out.push_edge(last, Vertex { p: out.pts[start], i, o: ORIGIN })
+            out.push_edge(last, first)
             out.close()
         }
     }
 }
 
-/// The point where rounding starts on the way from corner `p` to `to`, with the handle back
-/// towards the corner in `o`.
-priv fn corner_cut(p: Vec2, to: Vec2, radius: f32) -> Vertex {
-    let d = to.sub(p)
-    let len = d.len()
-    if !(len > 0.0) { return Vertex { p, i: p, o: p } }
-    let at = p.add(d.scale(radius.min(len * 0.5) / len))
-    Vertex { p: at, i: at, o: at.lerp(p, ARC) }
+/// The point where rounding starts on the way from corner `p` to `to`.
+priv fn corner_cut(p: Vec2, to: Vec2, radius: f32) -> Vec2 {
+    let len = to.sub(p).len()
+    if len > 0.0 { p.lerp(to, radius.min(len * 0.5) / len) } else { p }
 }
 
 /// Moves vertices towards the centre of the path's bounds by `amount` (1.0 is Lottie's 100) and
 /// their handles as far away from it; negative amounts do the opposite. Replaces `out`.
 pub fn pucker_bloat(src: Path, amount: f32, mut s: Scratch, mut out: Path) {
+    warp(src, ORIGIN, amount, 0.0, mut s, mut out)
+}
+
+/// Rotates every point around the centre of the path's bounds moved by `center`: by `degrees` in
+/// the middle, falling to nothing at the furthest point. No public renderer documents the After
+/// Effects formula, so this follows its description: sharper in the centre than at the edges.
+/// Replaces `out`.
+pub fn twist(src: Path, degrees: f32, center: Vec2, mut s: Scratch, mut out: Path) {
+    warp(src, center, 0.0, degrees * (std.f32.PI / 180.0), mut s, mut out)
+}
+
+/// Pulls vertices towards a centre and pushes handles away from it, or turns both around it.
+priv fn warp(src: Path, center: Vec2, pull: f32, turn: f32, mut s: Scratch, mut out: Path) {
     out.clear()
-    if amount == 0.0 || !amount.is_finite() {
-        out.append_all(src)
+    let off = pull.abs() + turn.abs() + center.x.abs() + center.y.abs()
+    if (pull == 0.0 && turn == 0.0) || !off.is_finite() {
+        out.append(src, IDENTITY)
         return
     }
     if !src.is_sane() { return }
     // lottie-web takes the average vertex, but After Effects renders show the bounds' centre.
     let box = src.tight_bounds(mut s.contour)
-    let mid = vec2(0.5 * (box.x0 + box.x1), 0.5 * (box.y0 + box.y1))
+    let mid = vec2(0.5 * (box.x0 + box.x1), 0.5 * (box.y0 + box.y1)).add(center)
+    let far: f32 = 0.0
+    for q in src.pts { far = far.max(q.sub(mid).len()) }
+    let vertex = Warp { mid, scale: 1.0 - pull, turn, far }
+    let handle = Warp { scale: 1.0 + pull, ..vertex }
     let at = Cursor {}
     while src.next_contour(mut at, mut s.contour) {
-        out.move_to(s.contour.start.lerp(mid, amount))
+        out.move_to(vertex.place(s.contour.start))
         for seg in s.contour.segs {
-            // After Effects bends straight edges as if their handles were 1% along (from Skottie).
-            let h = if seg.line { (seg.c.p0.lerp(seg.c.p3, 0.01), seg.c.p3.lerp(seg.c.p0, 0.01)) } else { (seg.c.p1, seg.c.p2) }
-            out.cubic_to(h.0.lerp(mid, -amount), h.1.lerp(mid, -amount), seg.c.p3.lerp(mid, amount))
+            let c = seg.c
+            // After Effects puckers straight edges as if their handles were 1% along (from Skottie).
+            if seg.line && turn == 0.0 { c = Cubic { p1: c.p0.lerp(c.p3, 0.01), p2: c.p3.lerp(c.p0, 0.01), ..c } }
+            out.cubic_to(handle.place(c.p1), handle.place(c.p2), vertex.place(c.p3))
         }
         if s.contour.closed { out.close() }
     }
 }
 
-const MAX_RIDGES: f32 = 1000.0
+@derive(Copy)
+priv struct Warp { mid: Vec2, scale: f32, turn: f32, far: f32 }
+
+priv fn Warp.place(w: Warp, p: Vec2) -> Vec2 {
+    let d = p.sub(w.mid).scale(w.scale)
+    if w.turn == 0.0 || !(w.far > 0.0) { return w.mid.add(d) }
+    let (sin, cos) = (w.turn * (1.0 - d.len() / w.far)).sin_cos()
+    w.mid.add(vec2(d.x * cos - d.y * sin, d.x * sin + d.y * cos))
+}
+
+/// Ridges on a whole path. A small file must not be able to ask for more memory than there is.
+const MAX_RIDGES: f32 = 100000.0
 
 /// Replaces every segment with `ridges` points between its ends, displaced by `size` alternately
 /// to either side; `smooth` joins them with curves instead of lines. Replaces `out`.
 pub fn zigzag(src: Path, size: f32, ridges: f32, smooth: bool, mut s: Scratch, mut out: Path) {
     out.clear()
     if size == 0.0 || !size.is_finite() {
-        out.append_all(src)
+        out.append(src, IDENTITY)
         return
     }
     if !src.is_sane() { return }
-    let count: u32 = if ridges > 0.0 { ridges.min(MAX_RIDGES).round().to_u32() } else { 0 }
+    let count: u32 = if ridges > 0.0 { ridges.min(MAX_RIDGES / src.verbs.len().to_f32()).round().to_u32() } else { 0 }
     let share = if smooth { 0.5 / (count.to_f32() + 1.0) } else { 0.0 }
     let at = Cursor {}
     while src.next_contour(mut at, mut s.contour) {
@@ -173,41 +197,4 @@ priv fn ridge_corner(c: Contour, k: u64, side: f32, share: f32) -> Vertex {
     let b = c.segs[if k == n { 0 } else { k }].c
     let dir = b.p3.sub(a.p0).unit()
     ridge(b.p0, dir, side, a.p3.sub(a.p0).len() * share, b.p3.sub(b.p0).len() * share)
-}
-
-/// Rotates every point around the centre of the path's bounds moved by `center`: by `degrees` in
-/// the middle, falling to nothing at the furthest point. No public renderer documents the After
-/// Effects formula, so this follows its description: sharper in the centre than at the edges.
-/// Replaces `out`.
-pub fn twist(src: Path, degrees: f32, center: Vec2, mut s: Scratch, mut out: Path) {
-    out.clear()
-    let turn = degrees * (std.f32.PI / 180.0)
-    if turn == 0.0 || !turn.is_finite() || !center.x.is_finite() || !center.y.is_finite() {
-        out.append_all(src)
-        return
-    }
-    if !src.is_sane() { return }
-    let box = src.tight_bounds(mut s.contour)
-    let mid = vec2(0.5 * (box.x0 + box.x1), 0.5 * (box.y0 + box.y1)).add(center)
-    let far: f32 = 0.0
-    for q in src.pts { far = far.max(q.sub(mid).len()) }
-    if !(far > 0.0) {
-        out.append_all(src)
-        return
-    }
-    let at = Cursor {}
-    while src.next_contour(mut at, mut s.contour) {
-        out.move_to(twisted(s.contour.start, mid, turn, far))
-        for seg in s.contour.segs {
-            // Even a straight edge bends, so it needs its handles.
-            out.cubic_to(twisted(seg.c.p1, mid, turn, far), twisted(seg.c.p2, mid, turn, far), twisted(seg.c.p3, mid, turn, far))
-        }
-        if s.contour.closed { out.close() }
-    }
-}
-
-priv fn twisted(p: Vec2, mid: Vec2, turn: f32, far: f32) -> Vec2 {
-    let d = p.sub(mid)
-    let (sin, cos) = (turn * (1.0 - d.len() / far)).sin_cos()
-    mid.add(vec2(d.x * cos - d.y * sin, d.x * sin + d.y * cos))
 }

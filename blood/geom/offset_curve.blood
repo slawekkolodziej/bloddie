@@ -66,13 +66,12 @@ const MAX_PIECES: u32 = 96
 
 /// Appends the offset of `c` by `w` along the normal to `out`, whose current point must already
 /// be the offset of the start. `d0` and `d1` are the unit tangents at the ends. Backward
-/// stretches go to `extra` as closed contours. Returns false when it had to add any.
-priv fn offset_curve(c: Cubic, d0: Vec2, d1: Vec2, w: f32, tol: f32, mut out: Path, mut extra: Path) -> bool {
+/// stretches go to `extra` as closed contours.
+priv fn offset_curve(c: Cubic, d0: Vec2, d1: Vec2, w: f32, tol: f32, mut out: Path, mut extra: Path) {
     let bend = Bend.of(c, d0, d1)
     let a = bend.node(0.0)
     let step: f32 = 1.0
     let run = Run { verb: 0, pt: 0, len: 0 }
-    let clean = true
     for _ in 0..MAX_PIECES {
         let t1 = a.t + step
         if t1 > 1.0 - MIN_STEP * 0.5 { t1 = 1.0 }
@@ -101,7 +100,6 @@ priv fn offset_curve(c: Cubic, d0: Vec2, d1: Vec2, w: f32, tol: f32, mut out: Pa
             continue
         }
         if back {
-            clean = false
             if run.len == 0 {
                 run = Run { verb: extra.verbs.len(), pt: extra.pts.len(), len: 0 }
                 extra.move_to(q.p0)
@@ -125,14 +123,13 @@ priv fn offset_curve(c: Cubic, d0: Vec2, d1: Vec2, w: f32, tol: f32, mut out: Pa
                 extra.end_backward(out, run, w > 0.0)
                 out.line_to(b.offset(w))
             }
-            return clean
+            return
         }
         a = b
         step *= 2.0
     }
     if run.len > 0 { extra.end_backward(out, run, w > 0.0) }
     out.line_to(bend.node(1.0).offset(w))
-    false
 }
 
 /// How far the centres of curvature stray from the straight line drawn for them. Too far would

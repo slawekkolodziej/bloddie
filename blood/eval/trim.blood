@@ -1,0 +1,58 @@
+namespace eval
+
+// Trim paths and what all path operations share: they read an item into `Evaluator.src` and append
+// their result, `Evaluator.dst`, to `Evaluator.geo`.
+
+/// Applies a trim to every path collected since `first`.
+priv fn trim_since(mut ev: Evaluator, comp: model.Comp, start: model.Prop, end: model.Prop, offset: model.Prop, each: bool, t: f32, first: u64) {
+    let window = Trim {
+        start: percent_at(comp, start, t, 0.0), end: percent_at(comp, end, t, 1.0)
+        offset: num_at(comp, offset, t, 0.0) / 360.0
+    }
+    trim_items(mut ev, window, each, first)
+}
+
+/// Fractions of the length; `offset` is in turns.
+@derive(Copy)
+priv struct Trim { start: f32, end: f32, offset: f32 }
+
+/// `each`: every path on its own. Otherwise they are one long path, topmost first, measured as they
+/// appear in the modifier's group.
+priv fn trim_items(mut ev: Evaluator, w: Trim, each: bool, first: u64) {
+    if w.start.min(w.end) <= 0.0 && w.start.max(w.end) >= 1.0 { return }
+    let total: f32 = 0.0
+    if !each {
+        for i in first..ev.items.len() {
+            load_item(mut ev, i)
+            total += ev.src.length(mut ev.work) * ev.items[i].mat.mean_scale()
+        }
+    }
+    let before: f32 = 0.0
+    for i in first..ev.items.len() {
+        load_item(mut ev, i)
+        if each {
+            geom.trim(ev.src, w.start, w.end, w.offset, true, mut ev.work, mut ev.dst)
+        } else {
+            let scale = ev.items[i].mat.mean_scale()
+            if !(scale > 1e-6) { continue }
+            geom.trim_run(ev.src, w.start, w.end, w.offset, before / scale, total / scale, mut ev.work, mut ev.dst)
+            before += ev.src.length(mut ev.work) * scale
+        }
+        store_item(mut ev, i)
+    }
+}
+
+/// Copies item `i` into `ev.src`.
+@inline
+priv fn load_item(mut ev: Evaluator, i: u64) {
+    ev.src.clear()
+    append_run(mut ev.src, ev.geo, ev.items[i].path, geom.IDENTITY)
+}
+
+/// Makes `ev.dst` the path of item `i`.
+priv fn store_item(mut ev: Evaluator, i: u64) {
+    let from = geo_mark(ev)
+    // Out of budget the path vanishes rather than growing the pool without bound.
+    if spend(mut ev, ev.dst.pts.len()) { ev.geo.append(ev.dst, geom.IDENTITY) }
+    ev.items[i].path = geo_since(ev, from)
+}

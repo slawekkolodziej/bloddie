@@ -16,7 +16,6 @@ test "merge gives the exact areas of two overlapping squares" {
     assert close_to(merged_area(a, b, .Subtract), 75.0, 0.1)
     assert close_to(merged_area(a, b, .Intersect), 25.0, 0.1)
     assert close_to(merged_area(a, b, .Exclude), 150.0, 0.1)
-    assert count_contours(merged(a, b, .Merge)) == 2
     assert merged(a, b, .Union).pts.len() == 8
 }
 

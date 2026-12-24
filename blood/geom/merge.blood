@@ -1,8 +1,8 @@
 /// Boolean operations on filled paths.
 namespace geom
 
-/// `Merge` only puts both paths together. The others combine nonzero-filled areas.
-@derive(Copy, Eq, Show) @repr(u8) pub enum MergeOp { Merge, Union, Subtract, Intersect, Exclude }
+/// Ways to combine two nonzero-filled areas.
+@derive(Copy, Eq, Show) @repr(u8) pub enum MergeOp { Union, Subtract, Intersect, Exclude }
 
 /// One step along the boundary of the result, the inside on its right on screen.
 @derive(Copy)
@@ -11,38 +11,27 @@ priv struct Half { from: GridPoint, to: GridPoint, src: u32, t0: f32, t1: f32, u
 /// Combines the areas of `a` and `b`, replacing `out`. Curves stay curves; only the points where
 /// outlines cross are approximate, by at most `tol`. Outer contours of the result run clockwise and holes
 /// counterclockwise, so either fill rule shows it. Input too intricate to resolve in reasonable
-/// time (tens of thousands of crossings) comes back as `Merge`.
+/// time (tens of thousands of crossings) comes back as it is, one path after the other.
 pub fn merge(a: Path, b: Path, op: MergeOp, tol: f32, mut s: Scratch, mut out: Path) {
     out.clear()
     if !a.is_sane() || !b.is_sane() { return }
-    if op != .Merge && !b.is_empty() && !a.is_empty() && !a.bounds().touches(b.bounds()) {
-        // Nothing in common.
-        if op != .Intersect { out.append_all(a) }
-        if op is .Union | .Exclude { out.append_all(b) }
-        return
+    let box = a.bounds().union(b.bounds())
+    let step = if tol > 1e-6 { tol } else { 1e-6 }
+    let fine = step.max((box.x1 - box.x0).max(box.y1 - box.y0) * 1e-6)
+    s.plane.begin(box, fine / 16.0)
+    if s.plane.load(a, false, fine, mut s.contour) && s.plane.load(b, true, fine, mut s.contour) && s.plane.arrange() {
+        s.plane.find_boundary(op)
+        s.plane.trace(mut out)
+    } else {
+        out.append(a, IDENTITY)
+        out.append(b, IDENTITY)
     }
-    if op != .Merge {
-        let box = a.bounds().union(b.bounds())
-        let step = if tol > 1e-6 { tol } else { 1e-6 }
-        let fine = step.max((box.x1 - box.x0).max(box.y1 - box.y0) * 1e-6)
-        s.plane.begin(box, fine / 16.0)
-        let ok = s.plane.load(a, false, fine, mut s.contour) && s.plane.load(b, true, fine, mut s.contour) && s.plane.arrange()
-        if ok {
-            s.plane.find_boundary(op)
-            s.plane.trace(mut out)
-            return
-        }
-    }
-    out.append_all(a)
-    out.append_all(b)
 }
-
-@inline pub fn Rect.touches(a: Rect, b: Rect) -> bool { a.x0 <= b.x1 && b.x0 <= a.x1 && a.y0 <= b.y1 && b.y0 <= a.y1 }
 
 @inline
 priv fn is_inside(op: MergeOp, wa: i32, wb: i32) -> bool {
     match op {
-        .Merge | .Union => wa != 0 || wb != 0
+        .Union => wa != 0 || wb != 0
         .Subtract => wa != 0 && wb == 0
         .Intersect => wa != 0 && wb != 0
         .Exclude => (wa != 0) != (wb != 0)

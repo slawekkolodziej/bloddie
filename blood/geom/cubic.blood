@@ -78,16 +78,6 @@ pub fn Cubic.dir(c: Cubic, t: f32) -> Vec2 {
 @inline
 pub fn Cubic.reach(c: Cubic) -> f32 { c.p1.sub(c.p0).len() + c.p2.sub(c.p1).len() + c.p3.sub(c.p2).len() }
 
-pub fn Cubic.split(c: Cubic, t: f32) -> (Cubic, Cubic) {
-    let a = c.p0.lerp(c.p1, t)
-    let m = c.p1.lerp(c.p2, t)
-    let d = c.p2.lerp(c.p3, t)
-    let b = a.lerp(m, t)
-    let e = m.lerp(d, t)
-    let p = b.lerp(e, t)
-    (Cubic { p0: c.p0, p1: a, p2: b, p3: p }, Cubic { p0: p, p1: e, p2: d, p3: c.p3 })
-}
-
 /// The part between two parameters; backwards when `t1 < t0`. Whole ends are kept bit for bit.
 pub fn Cubic.sub(c: Cubic, t0: f32, t1: f32) -> Cubic {
     let k = (t1 - t0) / 3.0
@@ -165,14 +155,7 @@ priv fn Cubic.gauss(c: Cubic, t0: f32, span: f32) -> f32 {
 
 @inline priv fn Cubic.speed_pair(c: Cubic, mid: f32, off: f32) -> f32 { c.deriv(mid - off).len() + c.deriv(mid + off).len() }
 
-/// The parameter at distance `s` from the start of a curve of length `total`.
-pub fn Cubic.t_at(c: Cubic, s: f32, total: f32) -> f32 {
-    if !(s > 0.0) { return 0.0 }
-    if s >= total { return 1.0 }
-    c.t_after(0.0, s, total)
-}
-
-/// The parameter `s` further along than `from`: cheaper than [[Cubic.t_at]] when walking a curve.
+/// The parameter `s` further along than `from`, on a curve of length `total`.
 pub fn Cubic.t_after(c: Cubic, from: f32, s: f32, total: f32) -> f32 {
     let (lo, hi) = (from, 1.0f32)
     let eps = total * 2e-6

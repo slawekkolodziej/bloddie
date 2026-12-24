@@ -43,13 +43,13 @@ pub fn stroke(src: Path, pen: Pen, tol: f32, mut s: Scratch, mut out: Path) {
     let brush = Brush.of(pen, tol)
     let at = Cursor {}
     while src.next_contour(mut at, mut s.contour) { stroke_contour(s.contour, brush, mut s.pen, mut out) }
-    out.append_all(s.pen.extra)
+    out.append(s.pen.extra, IDENTITY)
 }
 
 @derive(Copy)
-pub struct Brush { r: f32, cap: Cap, join: Join, tol: f32, miter_sq: f32 }
+priv struct Brush { r: f32, cap: Cap, join: Join, tol: f32, miter_sq: f32 }
 
-pub fn Brush.of(pen: Pen, tol: f32) -> Brush {
+priv fn Brush.of(pen: Pen, tol: f32) -> Brush {
     let safe = if tol > 1e-6 { tol } else { 1e-6 }
     let r = pen.width * 0.5
     // A tolerance above the radius would let round shapes collapse.
@@ -64,38 +64,37 @@ priv fn stroke_contour(c: Contour, b: Brush, mut buf: PenBuf, mut out: Path) {
         return
     }
     buf.back.clear()
-    let first = buf.pieces[0]
-    let n0 = first.d0.perp().scale(b.r)
-    let start = out.pts.len()
-    out.move_to(first.c.p0.add(n0))
-    buf.back.move_to(first.c.p0.sub(n0))
-    for i in 0..n {
-        let p = buf.pieces[i]
-        if i > 0 { join_sides(buf.pieces[i - 1], p, b, mut out, mut buf.back) }
-        let off = p.d1.perp().scale(b.r)
-        if p.line {
-            out.line_to(p.c.p3.add(off))
-            buf.back.line_to(p.c.p3.sub(off))
-        } else {
-            let _ = offset_curve(p.c, p.d0, p.d1, b.r, b.tol, mut out, mut buf.extra)
-            let _ = offset_curve(p.c, p.d0, p.d1, -b.r, b.tol, mut buf.back, mut buf.extra)
-        }
-    }
-    let last = buf.pieces[n - 1]
+    push_side(buf.pieces, c.closed, b.r, b, mut out, mut buf.extra)
+    push_side(buf.pieces, c.closed, -b.r, b, mut buf.back, mut buf.extra)
     if c.closed {
-        join_sides(last, first, b, mut out, mut buf.back)
-        // The join may have moved the corner the contour started from.
-        out.pts[start] = out.pts[out.pts.len() - 1]
-        buf.back.pts[0] = buf.back.pts[buf.back.pts.len() - 1]
         out.close()
         out.move_to(buf.back.pts[0])
         out.append_reversed(buf.back)
     } else {
+        let (first, last) = (buf.pieces[0], buf.pieces[n - 1])
         out.push_cap(last.c.p3, last.d1, b)
         out.append_reversed(buf.back)
         out.push_cap(first.c.p0, first.d0.scale(-1.0), b)
     }
     out.close()
+}
+
+/// Appends the line `w` to the left of the pieces, as a contour yet to be closed.
+priv fn push_side(pieces: Vec<Piece>, closed: bool, w: f32, b: Brush, mut out: Path, mut extra: Path) {
+    let first = pieces[0]
+    let start = out.pts.len()
+    out.move_to(first.c.p0.add(first.d0.perp().scale(w)))
+    let n = pieces.len()
+    for i in 0..n {
+        let p = pieces[i]
+        if i > 0 { out.push_join(pieces[i - 1], p, w, b) }
+        if p.line { out.line_to(p.c.p3.add(p.d1.perp().scale(w))) } else { offset_curve(p.c, p.d0, p.d1, w, b.tol, mut out, mut extra) }
+    }
+    if closed {
+        out.push_join(pieces[n - 1], first, w, b)
+        // The join may have moved the corner the contour started from.
+        out.pts[start] = out.pts[out.pts.len() - 1]
+    }
 }
 
 /// From the left side of the end of a stroke to its right side. `d` points out of the stroke.
@@ -123,49 +122,30 @@ priv fn Path.push_dot(mut p: Path, at: Vec2, b: Brush) {
     p.close()
 }
 
-/// Too slight a corner to see: the next piece simply continues from the end of the last.
-@inline
-priv fn is_smooth(sin: f32, cos: f32, b: Brush) -> bool { cos > 0.0 && sin.abs() * b.r < b.tol * 0.25 && sin.abs() < 0.05 }
-
-/// Connects both sides around the corner between two pieces.
-priv fn join_sides(a: Piece, z: Piece, b: Brush, mut left: Path, mut right: Path) {
+/// Continues one side of the stroke, `w` to the left of the path, around the corner between two
+/// pieces.
+priv fn Path.push_join(mut p: Path, a: Piece, z: Piece, w: f32, b: Brush) {
     let sin = a.d1.cross(z.d0)
     let cos = a.d1.dot(z.d0)
-    if is_smooth(sin, cos, b) { return }
+    // Too slight a corner to see: the next piece simply continues from the end of the last.
+    if cos > 0.0 && sin.abs() * b.r < b.tol * 0.25 && sin.abs() < 0.05 { return }
     let at = z.c.p0
-    let n0 = a.d1.perp().scale(b.r)
-    let n1 = z.d0.perp().scale(b.r)
-    if sin > 0.0 {
-        let _ = inner_join(a, z, at, n0, n1, sin, cos, b, mut left)
-        outer_join(a, z, at, n0.scale(-1.0), n1.scale(-1.0), cos, b, mut right)
-    } else {
-        outer_join(a, z, at, n0, n1, cos, b, mut left)
-        let _ = inner_join(a, z, at, n0.scale(-1.0), n1.scale(-1.0), sin, cos, b, mut right)
-    }
-}
-
-/// Where the inner edges of a corner between two lines cross, if both are long enough;
-/// otherwise through the corner itself, which keeps every part of the outline wound one way.
-/// Returns whether they cross.
-priv fn inner_join(a: Piece, z: Piece, at: Vec2, n0: Vec2, n1: Vec2, sin: f32, cos: f32, b: Brush, mut p: Path) -> bool {
-    let cut = b.r * sin.abs() / (1.0 + cos)
-    // Near a reversal both factors are rounding noise.
-    if a.line && z.line && cos > -0.99 && cut <= 0.5 * a.len.min(z.len) {
-        p.pts[p.pts.len() - 1] = at.add(n0.add(n1).scale(1.0 / (1.0 + cos)))
-        return true
-    }
-    p.line_to(at)
-    p.line_to(at.add(n1))
-    false
-}
-
-priv fn outer_join(a: Piece, z: Piece, at: Vec2, n0: Vec2, n1: Vec2, cos: f32, b: Brush, mut p: Path) {
-    if b.join == .Round || z.cusp {
+    let n0 = a.d1.perp().scale(w)
+    let n1 = z.d0.perp().scale(w)
+    // Where the edges of two straight pieces meet. Near a reversal it is rounding noise.
+    let tip = at.add(n0.add(n1).scale(1.0 / (1.0 + cos)))
+    if sin * w > 0.0 {
+        // The inner side: the edges cross if both are long enough. Otherwise it goes through the
+        // corner itself, which keeps every part of the outline wound one way.
+        if a.line && z.line && cos > -0.99 && b.r * sin.abs() <= 0.5 * a.len.min(z.len) * (1.0 + cos) {
+            p.pts[p.pts.len() - 1] = tip
+            return
+        }
+        p.line_to(at)
+    } else if b.join == .Round || z.cusp {
         p.arc_to(at, n0, n1, a.d1)
         return
-    }
-    if b.join == .Miter && b.miter_sq * (1.0 + cos) >= 2.0 && cos > -0.9999 {
-        let tip = at.add(n0.add(n1).scale(1.0 / (1.0 + cos)))
+    } else if b.join == .Miter && b.miter_sq * (1.0 + cos) >= 2.0 && cos > -0.9999 {
         if a.line { p.pts[p.pts.len() - 1] = tip } else { p.line_to(tip) }
         if z.line { return }
     }
@@ -241,7 +221,7 @@ priv fn cut_curve(c: Cubic, mut out: Vec<Piece>) {
     if t > 0.001 && t < 0.999 {
         let slow = c.deriv(t).len()
         if slow < 0.03 * len {
-            let (a, z) = c.split(t)
+            let (a, z) = (c.sub(0.0, t), c.sub(t, 1.0))
             if slow < 1e-3 * len {
                 a.p2 = a.p3
                 z.p1 = z.p0

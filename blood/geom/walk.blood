@@ -1,0 +1,68 @@
+/// Cutting stretches out of a contour by distance: what trims and dashes have in common.
+namespace geom
+
+/// A position moving forward along a contour.
+@derive(Copy)
+pub struct Walk {
+    seg: u64 = 0
+    /// Distance at the start of the segment, then the parameter within it.
+    seg_at: f32 = 0.0
+    t: f32 = 0.0
+    pos: f32 = 0.0
+}
+
+/// Moves to distance `to` without drawing.
+pub fn Walk.skip(mut w: Walk, c: Contour, lens: Vec<f32>, to: f32) {
+    if to <= w.pos { return }
+    while w.seg + 1 < c.segs.len() && w.seg_at + lens[w.seg] <= to {
+        w.seg_at += lens[w.seg]
+        w.seg += 1
+        w.t = 0.0
+        w.pos = w.seg_at
+    }
+    w.t = c.segs[w.seg].t_after(w.t, to - w.pos, lens[w.seg])
+    w.pos = to
+}
+
+/// Draws up to distance `to`, continuing the current contour of `out` when `join`.
+pub fn Walk.draw(mut w: Walk, c: Contour, lens: Vec<f32>, to: f32, join: bool, mut out: Path) {
+    let started = join
+    loop {
+        let seg = c.segs[w.seg]
+        let end = w.seg_at + lens[w.seg]
+        let done = to < end || w.seg + 1 == c.segs.len()
+        let t = if to < end { seg.t_after(w.t, to - w.pos, lens[w.seg]) } else { 1.0 }
+        if t > w.t {
+            let part = if w.t == 0.0 && t == 1.0 { seg } else { seg.sub(w.t, t) }
+            if !started { out.move_to(part.c.p0) }
+            started = true
+            out.push_seg(part)
+        }
+        if done {
+            w.t = t
+            w.pos = to
+            break
+        }
+        w.seg += 1
+        w.seg_at = end
+        w.pos = end
+        w.t = 0.0
+    }
+}
+
+/// Draws a dash up to distance `to`, even one of no length.
+pub fn Walk.draw_dash(mut w: Walk, c: Contour, lens: Vec<f32>, to: f32, join: bool, mut out: Path) {
+    if to > w.pos { w.draw(c, lens, to, join, mut out) } else { w.dot(c, mut out) }
+}
+
+/// A segment just long enough to carry a direction for its caps.
+priv fn Walk.dot(w: Walk, c: Contour, mut out: Path) {
+    let seg = c.segs[w.seg]
+    let p = seg.c.at(w.t)
+    let d = seg.c.dir(w.t).scale(DOT + p.x.abs().max(p.y.abs()) * 2e-5)
+    out.move_to(p.sub(d))
+    out.line_to(p.add(d))
+}
+
+/// Half the length of a dash of length zero.
+priv const DOT: f32 = 5e-4

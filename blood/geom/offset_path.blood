@@ -5,10 +5,11 @@ namespace geom
 /// direction the contours run. Open contours become the outline of a stroke `amount` to either
 /// side, with round ends for a round join and flat ones otherwise, as After Effects draws them.
 /// Within `tol` of exact; replaces `out`.
+@inline(never)
 pub fn offset_path(src: Path, amount: f32, join: Join, miter: f32, tol: f32, mut s: Scratch, mut out: Path) {
     out.clear()
     if amount == 0.0 {
-        out.append_all(src)
+        out.append(src, IDENTITY)
         return
     }
     if !(amount.abs() < 1e9) || !src.is_sane() { return }
@@ -18,17 +19,11 @@ pub fn offset_path(src: Path, amount: f32, join: Join, miter: f32, tol: f32, mut
     let open = std.mem.replace(mut s.path_b, Path.new())
     closed.clear()
     open.clear()
-    let count: u64 = 0
     let at = Cursor {}
     while src.next_contour(mut at, mut s.contour) {
-        if s.contour.closed {
-            count += 1
-            closed.push_contour(s.contour)
-        } else {
-            open.push_contour(s.contour)
-        }
+        if s.contour.closed { closed.push_contour(s.contour) } else { open.push_contour(s.contour) }
     }
-    if count > 0 && !(count == 1 && offset_convex(closed, amount, Brush.of(pen, tol), mut s, mut out)) {
+    if !closed.is_empty() {
         let band = std.mem.replace(mut s.path_c, Path.new())
         stroke(closed, pen, tol, mut s, mut band)
         merge(closed, band, if amount > 0.0 { .Union } else { .Subtract }, tol, mut s, mut out)
@@ -36,78 +31,8 @@ pub fn offset_path(src: Path, amount: f32, join: Join, miter: f32, tol: f32, mut
     }
     if !open.is_empty() {
         stroke(open, pen, tol, mut s, mut closed)
-        out.append_all(closed)
+        out.append(closed, IDENTITY)
     }
     s.path_a = move closed
     s.path_b = move open
-}
-
-/// The common easy case, keeping curves, start point and direction: a single convex contour
-/// whose offset meets no trouble. Otherwise returns false with `out` empty.
-priv fn offset_convex(p: Path, amount: f32, b: Brush, mut s: Scratch, mut out: Path) -> bool {
-    let at = Cursor {}
-    if !p.next_contour(mut at, mut s.contour) { return false }
-    cut_pieces(s.contour.segs, mut s.pen.pieces)
-    let n = s.pen.pieces.len()
-    if n == 0 { return false }
-    let turn = convex_turn(s.pen.pieces)
-    if turn == 0.0 { return false }
-    // The normal points inside a contour that turns positively.
-    let w = -amount * turn
-    s.pen.extra.clear()
-    let first = s.pen.pieces[0]
-    out.move_to(first.c.p0.add(first.d0.perp().scale(w)))
-    let ok = true
-    for i in 0..n {
-        let piece = s.pen.pieces[i]
-        if piece.line {
-            out.line_to(piece.c.p3.add(piece.d1.perp().scale(w)))
-        } else {
-            ok = offset_curve(piece.c, piece.d0, piece.d1, w, b.tol, mut out, mut s.pen.extra) && ok
-        }
-        let z = s.pen.pieces[if i + 1 == n { 0 } else { i + 1 }]
-        let (sin, cos) = (piece.d1.cross(z.d0), piece.d1.dot(z.d0))
-        if !is_smooth(sin, cos, b) {
-            let (n0, n1) = (piece.d1.perp().scale(w), z.d0.perp().scale(w))
-            if amount > 0.0 { outer_join(piece, z, z.c.p0, n0, n1, cos, b, mut out) } else { ok = inner_join(piece, z, z.c.p0, n0, n1, sin, cos, b, mut out) && ok }
-        }
-        if !ok { break }
-    }
-    if !ok {
-        out.clear()
-        return false
-    }
-    out.pts[0] = out.pts[out.pts.len() - 1]
-    if out.verbs[out.verbs.len() - 1] == .Line {
-        // Closing draws the last edge.
-        out.verbs.truncate(out.verbs.len() - 1)
-        out.pts.truncate(out.pts.len() - 1)
-    }
-    out.close()
-    true
-}
-
-/// 1 or -1 when the control polygon always turns that way and goes round once, 0 otherwise.
-priv fn convex_turn(pieces: Vec<Piece>) -> f32 {
-    let last = pieces[pieces.len() - 1]
-    let dir = last.d1
-    let turn: f32 = 0.0
-    let flips: u32 = 0
-    for p in pieces {
-        let steps: [Vec2; 3] = if p.line { [p.d0, p.d0, p.d0] } else { [p.d0, p.c.p2.sub(p.c.p1), p.d1] }
-        for v in steps {
-            let u = v.unit()
-            if u == ORIGIN { continue }
-            let sin = dir.cross(u)
-            if sin.abs() > 1e-4 {
-                if sin * turn < 0.0 { return 0.0 }
-                turn = if sin > 0.0 { 1.0 } else { -1.0 }
-            } else if dir.dot(u) < 0.0 {
-                return 0.0
-            }
-            if (dir.y >= 0.0) != (u.y >= 0.0) { flips += 1 }
-            dir = u
-        }
-    }
-    if flips == 2 { turn } else { 0.0 }
 }

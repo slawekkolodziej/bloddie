@@ -65,20 +65,8 @@ priv fn walk(mut ev: Evaluator, comp: model.Comp, list: model.Span, t: f32, dept
                 let uses = model.Span { at: from.to_u32(), len: (ev.uses.len() - from).to_u32() }
                 if uses.len > 0 { ev.draws.push(Draw { shape: i.to_u32(), uses, mat: geom.IDENTITY, alpha: 1.0 }) }
             }
-            .Repeater { copies, offset, above, transform, start_opacity, end_opacity } => {
-                let r = Repeat {
-                    copies: num_at(comp, copies, t, 0.0), offset: num_at(comp, offset, t, 0.0), above
-                    from: opacity_at(comp, start_opacity, t), to: opacity_at(comp, end_opacity, t)
-                }
-                repeat(mut ev, comp, comp.transforms[transform.to_u64()], r, t, first_item, first_draw)
-            }
-            .Merge { mode } => {
-                merge(mut ev, mode, first_item)
-                // After Effects drops the paints above a merge.
-                ev.draws.truncate(first_draw)
-            }
-            .Trim { .. } | .Round { .. } | .Pucker { .. } | .Zigzag { .. } | .Offset { .. } | .Twist { .. } =>
-                modify(mut ev, comp, s.kind, t, first_item)
+            .Trim { start, end, offset, each } => trim_since(mut ev, comp, start, end, offset, each, t, first_item)
+            _ => modify(mut ev, comp, s.kind, t, first_item, first_draw)
         }
     }
 }
