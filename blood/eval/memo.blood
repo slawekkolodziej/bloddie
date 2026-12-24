@@ -24,12 +24,13 @@ priv struct Memo {
     /// Keys met lately. An outline is stored the second time it is wanted, so animated ones, which
     /// never come back, cost nothing.
     met: Vec<u64>
+    dice: u64
 }
 
 priv const EMPTY: Entry = Entry { key: 0, path: dlist.PathRef { verbs: NO_FX, pts: NO_FX } }
 
 priv fn new_generation() -> Generation { Generation { paths: geom.Path.new(), slots: Vec.filled(SLOTS, EMPTY), count: 0 } }
-priv fn new_memo() -> Memo { Memo { young: new_generation(), old: new_generation(), met: Vec.filled(SLOTS, 0) } }
+priv fn new_memo() -> Memo { Memo { young: new_generation(), old: new_generation(), met: Vec.filled(SLOTS, 0), dice: 1 } }
 
 /// The slot holding `key`, or the empty one where it belongs.
 priv fn slot_of(g: Generation, key: u64) -> u64 {
@@ -57,7 +58,13 @@ priv fn recall(mut m: Memo, key: u64, mut out: geom.Path) -> bool {
 /// Offers a freshly computed outline.
 priv fn learn(mut m: Memo, key: u64, p: geom.Path) {
     let i = key & (SLOTS - 1)
-    if m.met[i] == key { store(mut m, key, p) } else { m.met[i] = key }
+    if m.met[i] == key {
+        store(mut m, key, p)
+        return
+    }
+    // Outlines that share a slot would push each other out for ever if each took it every time.
+    m.dice = mix(m.dice, key)
+    if m.met[i] == 0 || m.dice & 1 == 0 { m.met[i] = key }
 }
 
 priv fn store(mut m: Memo, key: u64, p: geom.Path) {
@@ -76,11 +83,14 @@ priv fn store(mut m: Memo, key: u64, p: geom.Path) {
     m.young.count += 1
 }
 
-/// Folds one word into a running hash.
+/// Folds one word into a running hash. Once multiplied is not enough: the top bit, a sign, would
+/// only move to bit 31, another sign, where the next point's signs could cancel it. Mirrored shapes
+/// then get the same key.
 @inline @overflow(wrap)
 priv fn mix(h: u64, x: u64) -> u64 {
     let v = (h ^ x) * 0x9E37_79B9_7F4A_7C15
-    v ^ (v >> 32)
+    let w = (v ^ (v >> 32)) * 0xD6E8_FEB8_6659_FD93
+    w ^ (w >> 32)
 }
 
 @inline
