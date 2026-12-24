@@ -1,0 +1,63 @@
+# Expressions
+
+After Effects expressions are JavaScript that bodymovin rewrites and puts into the `x` of a property. lottie-web
+runs them with `eval`. Bloddie has its own interpreter, `blood/expr`, in the module `expr.wasm`: a page's
+content security policy does not matter, and a file cannot reach anything but its own composition.
+
+Only files with expressions load the module. Until it is there, and whenever an expression fails, the property
+keeps the value of its keyframes.
+
+## How it works
+
+1. `compile` turns each distinct source into bytecode once, on the first frame. Sources that do not compile are
+   left out.
+2. `eval` calls `settle` before it draws a layer list. That evaluates the expressions of the layers that show, and
+   of the parents, mattes and controls they read. Properties read other properties as they need them.
+3. Numbers go into `Comp.live`, where `eval`'s samplers look first; NaN means "take the keyframes". Paths and texts
+   stay in the `Script`.
+
+Each result is kept for its frame. An expression that read nothing that moves is never evaluated again.
+
+Values are 8 bytes. Lists, texts and scopes go to the end of shared pools, which are cut back after each
+evaluation, so there is no garbage collector and nothing is allocated once warm.
+
+## Limits
+
+| What | Limit |
+|---|---|
+| Work in a frame, for all expressions together | 2 M steps: 5 to 35 ms in files made to be slow, under 0.4 ms in real ones |
+| Expressions that evaluate each other | 48 deep |
+| Calls in one expression | 256 deep |
+| Nesting in the source | 100 |
+| Values, bytes of text, and lists in a frame | 64 K, 256 KB, 16 K |
+
+A script that hits one ends as if it had failed, and cannot catch that. When the steps are used up, the
+expressions that are left keep their keyframes in that frame.
+
+## What it knows
+
+- **Language**: `var`, `let`, `const`, functions, arrow functions, closures, all operators, `if`, `for`, `while`, `do`,
+  `switch`, `try`, `throw`, lists, records, and the methods of `Math`, strings, arrays and numbers that expressions use.
+- **Objects**: what lottie-web's interfaces have (compositions, layers, transforms, effects, masks, texts, shape
+  groups and paths), by name, number, match name or member. Besides those: `sourceRectAtTime`, `key`, `nearestKey`,
+  `smooth`, `loopIn` and `loopOut` with their durations, `wiggle`, `noise`, `toComp` and its relatives, `createPath`.
+- **Not supported**: `for...in`, `for...of`, classes, template strings, destructuring, spread, regular expressions beyond
+  plain characters, `?` and flags, `eval` of anything but a chain of members, text styles, gradient stops, layers in 3D
+  (`toComp` and the like ignore depth), and one value per character (`textIndex` is always 1).
+
+## Not as in lottie-web
+
+- **Random values repeat.** `random`, `gaussRandom`, `wiggle` and `noise` depend on the frame, the property and the seed.
+  The same frame always looks the same, whatever was shown before. lottie-web throws the dice at every evaluation.
+- `velocityAtTime`, `pointOnPath` and eased values are exact where lottie-web interpolates in tables.
+- An undeclared variable can be assigned, as in After Effects. In lottie-web it throws.
+- `sourceRectAtTime` measures embedded glyphs and guesses for other fonts, which only the page has. Solids, images and
+  precompositions answer their size, where lottie-web answers 100 by 100.
+- A number becomes text with at most 15 digits, so `0.1 + 0.2` is `0.3`.
+
+## Checking it
+
+`cli expressions FILE FRAME` prints what every expression of a file comes to. `blood/expr/random_tests.blood` runs
+programs nobody would write, and `corpus_tests.blood` compiles those of every file in the corpus.
+
+`pnpm visual expression --all` draws them next to lottie-web, their only judge: Skottie ignores expressions.

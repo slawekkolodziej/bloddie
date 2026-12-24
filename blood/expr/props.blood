@@ -1,0 +1,223 @@
+/// Where properties are, and what they are called.
+///
+/// A property is found by its role, which is one of the names from `N_ANCHOR_POINT` to `N_PARAMETER`,
+/// on a node: a transform, shape, mask, effect, text or layer.
+namespace expr
+
+/// A property someone mentioned, or one with an expression.
+@derive(Copy)
+priv struct Ref {
+    p: model.Prop
+    layer: u32
+    node: Value
+    role: u32
+    /// The frame to look at it, if that is not now.
+    frame: f64
+}
+
+/// Roles by After Effects' own numbering, which files repeat as `ix`; 0 is a number without a role.
+priv const POSE_ROLES: [u8; 10] = [N_ANCHOR_POINT.to_u8(), N_POSITION.to_u8(), N_SCALE.to_u8(), N_SKEW.to_u8(), N_SKEW_AXIS.to_u8(), N_ROTATION.to_u8(), N_OPACITY.to_u8(), 0, 0, 0]
+priv const PATH_ROLES: [u8; 10] = [0, N_PATH.to_u8(), 0, 0, 0, 0, 0, 0, 0, 0]
+priv const BOX_ROLES: [u8; 10] = [0, N_SIZE.to_u8(), N_POSITION.to_u8(), N_ROUNDNESS.to_u8(), 0, 0, 0, 0, 0, 0]
+priv const STAR_ROLES: [u8; 10] = [0, 0, N_POINTS.to_u8(), N_POSITION.to_u8(), N_ROTATION.to_u8(), N_INNER_RADIUS.to_u8(), N_OUTER_RADIUS.to_u8(), N_INNER_ROUNDNESS.to_u8(), N_OUTER_ROUNDNESS.to_u8(), 0]
+priv const FILL_ROLES: [u8; 10] = [0, 0, 0, N_COLOR.to_u8(), N_OPACITY.to_u8(), 0, 0, 0, 0, 0]
+priv const STROKE_ROLES: [u8; 10] = [0, 0, N_COLOR.to_u8(), N_OPACITY.to_u8(), N_STROKE_WIDTH.to_u8(), 0, 0, 0, 0, 0]
+priv const GRADIENT_ROLES: [u8; 10] = [0, 0, 0, 0, N_START_POINT.to_u8(), N_END_POINT.to_u8(), 0, 0, 0, N_OPACITY.to_u8()]
+priv const GRADIENT_STROKE_ROLES: [u8; 10] = [0, 0, 0, N_START_POINT.to_u8(), N_END_POINT.to_u8(), 0, 0, 0, N_OPACITY.to_u8(), N_STROKE_WIDTH.to_u8()]
+priv const TRIM_ROLES: [u8; 10] = [N_START.to_u8(), N_END.to_u8(), N_OFFSET.to_u8(), 0, 0, 0, 0, 0, 0, 0]
+priv const REPEATER_ROLES: [u8; 10] = [N_COPIES.to_u8(), N_OFFSET.to_u8(), 0, 0, 0, 0, 0, 0, 0, 0]
+priv const ROUND_ROLES: [u8; 10] = [N_RADIUS.to_u8(), 0, 0, 0, 0, 0, 0, 0, 0, 0]
+/// The other modifiers: how strong they are, and one more thing.
+priv const AMOUNT_ROLES: [u8; 10] = [N_AMOUNT.to_u8(), N_POINTS.to_u8(), 0, 0, 0, 0, 0, 0, 0, 0]
+priv const MASK_ROLES: [u8; 10] = [N_MASK_PATH.to_u8(), N_MASK_FEATHER.to_u8(), N_MASK_OPACITY.to_u8(), N_MASK_EXPANSION.to_u8(), 0, 0, 0, 0, 0, 0]
+priv const NO_ROLES: [u8; 10] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+
+@inline(never)
+priv fn shape_roles(k: model.ShapeKind) -> [u8; 10] {
+    match k {
+        .Path { .. } => PATH_ROLES
+        .Rect { .. } | .Ellipse { .. } => BOX_ROLES
+        .Star { .. } => STAR_ROLES
+        .Fill { .. } => FILL_ROLES
+        .Stroke { .. } => STROKE_ROLES
+        .GradFill { .. } => GRADIENT_ROLES
+        .GradStroke { .. } => GRADIENT_STROKE_ROLES
+        .Trim { .. } => TRIM_ROLES
+        .Repeater { .. } => REPEATER_ROLES
+        .Round { .. } => ROUND_ROLES
+        .Group { .. } | .Merge { .. } => NO_ROLES
+        .Pucker { .. } | .Zigzag { .. } | .Offset { .. } | .Twist { .. } => AMOUNT_ROLES
+    }
+}
+
+/// The property of `node` with this role; absent if there is none.
+@inline(never)
+priv fn prop_of(comp: model.Comp, node: Value, role: u32) -> model.Prop {
+    match node.kind() {
+        K_POSE => pose_prop(comp.transforms[node.a()], role)
+        K_SHAPE => shape_prop(comp, comp.shapes[node.a()].kind, role)
+        K_MASK => {
+            let m = comp.masks[node.a()]
+            match role {
+                N_MASK_PATH => m.path
+                N_MASK_OPACITY => m.opacity
+                N_MASK_FEATHER => m.feather
+                N_MASK_EXPANSION => m.expand
+                _ => model.Prop.absent()
+            }
+        }
+        K_WORDS => {
+            if role == N_SOURCE_TEXT && comp.layers[node.a()].kind is .Text(t) { return comp.texts[t].doc }
+            model.Prop.absent()
+        }
+        _ => model.Prop.absent()
+    }
+}
+
+@inline(never)
+priv fn pose_prop(t: model.Transform, role: u32) -> model.Prop {
+    match role {
+        N_ANCHOR_POINT => t.anchor
+        N_POSITION => if t.split { model.Prop.absent() } else { t.pos }
+        N_X_POSITION => if t.split { t.pos } else { model.Prop.absent() }
+        N_Y_POSITION => t.pos_y
+        N_Z_POSITION => t.pos_z
+        N_SCALE => t.scale
+        N_ROTATION | N_Z_ROTATION => t.rot
+        N_X_ROTATION => t.rot_x
+        N_Y_ROTATION => t.rot_y
+        N_ORIENTATION => t.orient
+        N_OPACITY => t.opacity
+        N_SKEW => t.skew
+        N_SKEW_AXIS => t.skew_axis
+        _ => model.Prop.absent()
+    }
+}
+
+@inline(never)
+priv fn shape_prop(comp: model.Comp, k: model.ShapeKind, role: u32) -> model.Prop {
+    match k {
+        .Path { bezier, .. } => if role == N_PATH { return bezier }
+        .Rect { center, size, round, .. } => match role { N_POSITION => return center, N_SIZE => return size, N_ROUNDNESS => return round, _ => {} }
+        .Ellipse { center, size, .. } => match role { N_POSITION => return center, N_SIZE => return size, _ => {} }
+        .Star { .. } => return star_prop(k, role)
+        .Fill { color, opacity, .. } => match role { N_COLOR => return color, N_OPACITY => return opacity, _ => {} }
+        .Stroke { color, opacity, stroke, .. } => match role {
+            N_COLOR => return color
+            N_OPACITY => return opacity
+            N_STROKE_WIDTH => return comp.strokes[stroke].width
+            _ => {}
+        }
+        .GradFill { gradient, opacity, .. } => if role == N_OPACITY { return opacity } else { return ramp_prop(comp, gradient, role) }
+        .GradStroke { gradient, opacity, stroke, .. } => {
+            if role == N_OPACITY { return opacity }
+            if role == N_STROKE_WIDTH { return comp.strokes[stroke].width }
+            return ramp_prop(comp, gradient, role)
+        }
+        .Trim { start, end, offset, .. } => match role { N_START => return start, N_END => return end, N_OFFSET => return offset, _ => {} }
+        .Repeater { copies, offset, .. } => match role { N_COPIES => return copies, N_OFFSET => return offset, _ => {} }
+        .Round { radius } => if role == N_RADIUS { return radius }
+        .Pucker { amount } | .Offset { amount, .. } => if role == N_AMOUNT { return amount }
+        .Zigzag { size, ridges, .. } => match role { N_AMOUNT => return size, N_POINTS => return ridges, _ => {} }
+        .Twist { angle, center } => match role { N_AMOUNT => return angle, N_POINTS => return center, _ => {} }
+        .Group { .. } | .Merge { .. } => {}
+    }
+    model.Prop.absent()
+}
+
+@inline(never)
+priv fn star_prop(k: model.ShapeKind, role: u32) -> model.Prop {
+    if k is .Star { center, points, rot, outer, outer_round, inner, inner_round, .. } {
+        match role {
+            N_POSITION => return center
+            N_POINTS => return points
+            N_ROTATION => return rot
+            N_OUTER_RADIUS => return outer
+            N_OUTER_ROUNDNESS => return outer_round
+            N_INNER_RADIUS => return inner
+            N_INNER_ROUNDNESS => return inner_round
+            _ => {}
+        }
+    }
+    model.Prop.absent()
+}
+
+@inline(never)
+priv fn ramp_prop(comp: model.Comp, gradient: u32, role: u32) -> model.Prop {
+    let g = comp.gradients[gradient]
+    match role { N_START_POINT => g.start, N_END_POINT => g.end, _ => model.Prop.absent() }
+}
+
+/// The value for a property the file leaves out; its number of dimensions as well.
+priv fn missing(role: u32) -> Nums {
+    match role {
+        N_SCALE => Nums { v: [100.0, 100.0, 100.0, 0.0], n: 3 }
+        N_ANCHOR_POINT | N_POSITION | N_ORIENTATION => Nums { v: [0.0f64; 4], n: 3 }
+        N_OPACITY | N_MASK_OPACITY => Nums { v: [100.0, 0.0, 0.0, 0.0], n: 1 }
+        _ => Nums { v: [0.0f64; 4], n: 1 }
+    }
+}
+
+/// The place of `role` in After Effects' numbering.
+@inline(never)
+priv fn index_of(comp: model.Comp, node: Value, role: u32) -> u32 {
+    let roles = roles_of(comp, node)
+    for i in 0..10u32 { if roles[i].to_u32() == role { return i + 1 } }
+    0
+}
+
+@inline(never)
+priv fn roles_of(comp: model.Comp, node: Value) -> [u8; 10] {
+    match node.kind() {
+        K_POSE => POSE_ROLES
+        K_SHAPE => shape_roles(comp.shapes[node.a()].kind)
+        K_MASK => MASK_ROLES
+        _ => NO_ROLES
+    }
+}
+
+/// A property as the value of an expression: a number or list, a path or a text.
+@inline(never) @overflow(wrap)
+priv fn mention(mut s: Script, comp: model.Comp, layer: u32, node: Value, role: u32, p: model.Prop) -> Value {
+    if s.refs.len() >= MAX_THINGS + s.kept_refs {
+        halt(mut s)
+        return UNDEFINED
+    }
+    put(mut s.refs, Ref { p, layer, node, role, frame: std.f64.NAN })
+    let a = s.refs.len().to_u32() - 1
+    if role == N_PATH || role == N_MASK_PATH { return thing(K_PATH, a) }
+    if role == N_SOURCE_TEXT { return words(mut s, comp, a) }
+    thing(K_PROP, a)
+}
+
+/// The role a text stands for, or 0. Names come as they are shown (`Anchor Point`), as members
+/// (`anchorPoint`) and as match names (`ADBE Vector Star Outer Radius`): the same words behind some
+/// that only say what the property is on.
+@inline(never) @overflow(wrap)
+priv fn role_named(s: Script, name: [u8]) -> u32 {
+    for r in N_ANCHOR_POINT..=N_TEXT { if ends_alike(name, name_bytes(s, r)) { return r } }
+    for r in N_CONTENTS..=N_POSITION2 { if ends_alike(name, name_bytes(s, r)) { return OTHER_ROLES[r - N_CONTENTS].to_u32() } }
+    0
+}
+
+/// What the names from `N_CONTENTS` stand for.
+priv const OTHER_ROLES: [u8; 14] = [
+    N_CONTENT.to_u8(), N_CONTENT.to_u8(), N_EFFECT.to_u8(), N_EFFECT.to_u8(), N_TRANSFORM.to_u8(), N_TEXT.to_u8(), N_SOURCE_TEXT.to_u8()
+    N_PATH.to_u8(), N_ROTATION.to_u8(), N_X_ROTATION.to_u8(), N_Y_ROTATION.to_u8(), N_X_POSITION.to_u8(), N_Y_POSITION.to_u8(), N_Z_POSITION.to_u8()
+]
+
+/// Whether `name` is `word` when case, spaces and underscores do not count, possibly after more words
+/// if it starts with `ADBE`.
+@inline(never) @overflow(wrap)
+priv fn ends_alike(name: [u8], word: [u8]) -> bool {
+    let i = name.len()
+    let k = word.len()
+    while i > 0 && k > 0 {
+        let c = name[i - 1]
+        i -= 1
+        if c == ' ' || c == '_' { continue }
+        if (c | 0x20) != (word[k - 1] | 0x20) { return false }
+        k -= 1
+    }
+    k == 0 && (i == 0 || name[i - 1] == ' ' && name.len() > 4 && name[0] == 'A' && name[1] == 'D' && name[2] == 'B')
+}

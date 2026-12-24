@@ -1,0 +1,26 @@
+namespace expr
+
+// Real files from the git-ignored corpus/; passes trivially where it is missing. The hold-out files of
+// scripts/corpus.tsv stay out: they are there to be counted, not to be looked at.
+
+test "the expressions of every corpus file compile" {
+    provide { std.sys.Host } {
+        if !std.sys.Fs.exists("scripts/corpus.tsv")? { return }
+        let (files, total) = (0u64, 0u64)
+        for line in std.text.lines(std.sys.Fs.read_text("scripts/corpus.tsv")?) {
+            let columns = std.text.split(line, "\t")
+            let path = "corpus/${columns[0]}"
+            if columns.len() < 11 || columns[10] == "holdout" || !path.ends_with(".json") || !std.sys.Fs.exists(path)? { continue }
+            let .Ok(l) = try parse.load(std.sys.Fs.read(path)?) else { continue }
+            let c = l.comp
+            if c.exprs.len() == 0 { continue }
+            let s = Script.new()
+            compile(mut s, mut c)
+            files += 1
+            total += c.exprs.len()
+            for i in 0..c.exprs.len() { if s.entry[i] == model.NONE { let _ = dbg("$path: ${std.text.from_utf8_lossy(c.exprs.at(i.to_u32()))}") } }
+            for e in s.entry { assert e != model.NONE }
+        }
+        let _ = dbg("$total expressions of $files files")
+    }
+}

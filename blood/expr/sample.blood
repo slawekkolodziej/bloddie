@@ -1,0 +1,108 @@
+/// Keyframes in double precision. The evaluator has samplers of its own, but a velocity is the
+/// difference between two values a thousandth of a second apart, which is lost in an `f32`.
+namespace expr
+
+/// Between keys `from` and `to` of a property, `u` of the way there before easing.
+@derive(Copy)
+priv struct Seg { key: u32, u: f64 }
+
+@inline(never) @overflow(wrap)
+priv fn locate(comp: model.Comp, keys: model.Span, t: f64) -> Seg {
+    let lo = keys.at
+    let hi = keys.at + keys.len
+    while hi - lo > 1 {
+        let mid = lo + (hi - lo) / 2
+        if comp.keys[mid].t.to_f64() <= t { lo = mid } else { hi = mid }
+    }
+    let k = comp.keys[lo]
+    if k.hold || lo + 1 >= keys.at + keys.len || !(t > k.t.to_f64()) { return Seg { key: lo, u: 0.0 } }
+    let from = k.t.to_f64()
+    let span = comp.keys[lo + 1].t.to_f64() - from
+    Seg { key: lo, u: if span > 0.0 { (t - from) / span } else { 0.0 } }
+}
+
+@inline(never)
+priv fn num(comp: model.Comp, i: u32) -> f64 { comp.nums[i].to_f64() }
+
+/// Eased progress of one dimension. Dimensions past the stored curves share the last one.
+@inline(never) @overflow(wrap)
+priv fn eased(comp: model.Comp, k: model.Key, dim: u32, u: f64) -> f64 {
+    if k.ease_dims == 0 || u <= 0.0 { return u }
+    let e = k.ease + std.num.min<u32>(dim, k.ease_dims - 1) * 4
+    curve(num(comp, e), num(comp, e + 1), num(comp, e + 2), num(comp, e + 3), u)
+}
+
+/// The timing curve from (0, 0) to (1, 1) with the given control points, at `x`.
+@inline(never)
+priv fn curve(x1: f64, y1: f64, x2: f64, y2: f64, x: f64) -> f64 {
+    if !(x > 0.0) { return 0.0 }
+    if x >= 1.0 { return 1.0 }
+    let a = limit(x1, 0.0, 1.0)
+    let b = limit(x2, 0.0, 1.0)
+    if a == y1 && b == y2 { return x }
+    // Newton's steps, inside of a bracket that always holds the answer.
+    let lo: f64 = 0.0
+    let hi: f64 = 1.0
+    let s = x
+    for _ in 0..40u32 {
+        let err = bend(a, b, s) - x
+        if err.abs() < 1e-12 { break }
+        if err > 0.0 { hi = s } else { lo = s }
+        let r = 1.0 - s
+        let to = s - err / (3.0 * (r * r * a + 2.0 * r * s * (b - a) + s * s * (1.0 - b)))
+        s = if to > lo && to < hi { to } else { (lo + hi) * 0.5 }
+    }
+    bend(y1, y2, s)
+}
+
+/// A cubic from 0 over `a` and `b` to 1.
+@inline(never)
+priv fn bend(a: f64, b: f64, s: f64) -> f64 {
+    let r = 1.0 - s
+    s * (3.0 * r * (r * a + s * b) + s * s)
+}
+
+@inline(never)
+priv fn limit(x: f64, lo: f64, hi: f64) -> f64 { if x > lo { if x < hi { x } else { hi } } else { lo } }
+
+/// The first four dimensions of `p` at frame `t`.
+@inline(never) @overflow(wrap)
+priv fn sample(comp: model.Comp, p: model.Prop, t: f64) -> Nums {
+    let out = NO_NUMS
+    out.n = std.num.min<u32>(p.dims, 4)
+    if p.keys.len == 0 {
+        for i in 0..out.n { out.v[i] = num(comp, p.at + i) }
+        return out
+    }
+    let seg = locate(comp, p.keys, t)
+    let k = comp.keys[seg.key]
+    if k.spatial != model.NONE && seg.u > 0.0 && out.n >= 2 {
+        let s = along(comp, k, eased(comp, k, 0, seg.u))
+        for i in 0..2u32 {
+            let a = num(comp, k.from + i)
+            let b = num(comp, k.to + i)
+            let r = 1.0 - s
+            let c1 = a + num(comp, k.spatial + i)
+            let c2 = b + num(comp, k.spatial + 2 + i)
+            out.v[i] = r * r * r * a + 3.0 * r * r * s * c1 + 3.0 * r * s * s * c2 + s * s * s * b
+        }
+        return out
+    }
+    for i in 0..out.n {
+        let a = num(comp, k.from + i)
+        out.v[i] = if seg.u <= 0.0 { a } else { a + (num(comp, k.to + i) - a) * eased(comp, k, i, seg.u) }
+    }
+    out
+}
+
+/// Where on a motion path `u` of its length is.
+@overflow(wrap)
+priv fn along(comp: model.Comp, k: model.Key, u: f64) -> f64 {
+    if u >= 1.0 { return 1.0 }
+    let i: u32 = 0
+    while i + 1 < model.ARC_STEPS && num(comp, k.spatial + 5 + i) <= u { i += 1 }
+    let a = num(comp, k.spatial + 4 + i)
+    let b = num(comp, k.spatial + 5 + i)
+    let part = if b > a { limit((u - a) / (b - a), 0.0, 1.0) } else { 0.0 }
+    (i.to_f64() + part) / model.ARC_STEPS.to_f64()
+}

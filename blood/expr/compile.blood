@@ -1,0 +1,331 @@
+/// Expressions to bytecode, in one pass over the source. Names are resolved when the function around
+/// them ends, because `var` and `function` count from its start.
+///
+/// An instruction is an operation in the low byte and its argument above. All but jumps work on the
+/// stack: operands are popped, results pushed.
+namespace expr
+
+// The argument as a small number, less `INT_BIAS`.
+priv const O_INT: u32 = 0
+// `Script.consts[arg]`.
+priv const O_CONST: u32 = 1
+priv const O_TEXT: u32 = 2
+priv const O_TRUE: u32 = 3
+priv const O_FALSE: u32 = 4
+priv const O_NULL: u32 = 5
+priv const O_UNDEFINED: u32 = 6
+// A variable: scopes to go up in the high 8 bits, place in the low 16.
+priv const O_LOAD: u32 = 7
+priv const O_STORE: u32 = 8
+// A name that is no variable.
+priv const O_GLOBAL: u32 = 9
+priv const O_MEMBER: u32 = 10
+priv const O_SET_MEMBER: u32 = 11
+priv const O_INDEX: u32 = 12
+priv const O_SET_INDEX: u32 = 13
+// Repeats the last `arg` values.
+priv const O_DUP: u32 = 14
+priv const O_POP: u32 = 15
+// The argument is the token.
+priv const O_BINARY: u32 = 16
+priv const O_NEGATE: u32 = 17
+priv const O_PLUS: u32 = 18
+priv const O_NOT: u32 = 19
+priv const O_INVERT: u32 = 20
+priv const O_TYPE_OF: u32 = 21
+priv const O_JUMP: u32 = 22
+// Pops the condition; the others only if they do not jump.
+priv const O_JUMP_UNLESS: u32 = 23
+priv const O_KEEP_IF_FALSE: u32 = 24
+priv const O_KEEP_IF_TRUE: u32 = 25
+priv const O_KEEP_UNLESS_NULL: u32 = 26
+// `arg` values, or pairs, from the stack.
+priv const O_LIST: u32 = 27
+priv const O_RECORD: u32 = 28
+priv const O_FUNCTION: u32 = 29
+// The argument counts values above the callee.
+priv const O_CALL: u32 = 30
+// The name in the low 16 bits, how many arguments above it.
+priv const O_CALL_MEMBER: u32 = 31
+priv const O_RETURN: u32 = 32
+// Until `EndTry`, a throw continues at the argument with what was thrown on the stack.
+priv const O_TRY: u32 = 33
+priv const O_END_TRY: u32 = 34
+priv const O_THROW: u32 = 35
+
+priv const INT_BIAS: u32 = 1 << 23
+priv const MAX_ARGUMENT: u32 = 1 << 24
+/// Expressions, statements and functions within each other; it bounds the recursion.
+priv const MAX_NESTING: u32 = 100
+priv const MAX_LOCALS: u64 = 512
+/// Longer sources are not compiled. The longest one found in use has 20,000 bytes.
+priv const MAX_SOURCE: u64 = 1 << 17
+priv const MAX_CODE: u64 = 1 << 20
+
+@derive(Copy)
+priv struct Func {
+    at: u32
+    params: u32
+    slots: u32
+    /// The variable `arguments`, or `NONE`.
+    all: u32
+}
+
+/// A mention of a name that is not resolved yet, `up` functions further in.
+@derive(Copy)
+priv struct Use { at: u32, name: u32, up: u32 }
+
+/// A function declared in the function being compiled, to be made when that one starts.
+@derive(Copy)
+priv struct Hoisted { slot: u32, func: u32 }
+
+/// A jump out of a loop or `switch`.
+@derive(Copy)
+priv struct Exit { at: u32, again: bool }
+
+priv struct Parser {
+    lex: Lexer
+    out: Script
+    failed: bool
+    nesting: u32
+    text: Vec<u8>
+    /// The variables of the functions around, innermost last; it starts at `scope`.
+    locals: Vec<u32>
+    scope: u64
+    uses: Vec<Use>
+    hoisted: Vec<Hoisted>
+    exits: Vec<Exit>
+    /// Loops and switches around, and `try` blocks in all and up to the innermost of them.
+    loops: u32
+    /// Switches since the innermost loop.
+    switches: u32
+    tries: u32
+    loop_tries: u32
+    again_tries: u32
+    /// Functions around; 0 is the expression itself.
+    inside: u32
+    /// Where the instruction is that made the last value, if that can be assigned to.
+    place: u32
+}
+
+/// Compiles `src` and answers its function, or `NONE`.
+priv fn compile_one(mut p: Parser, src: [u8]) -> u32 {
+    if src.len() > MAX_SOURCE { return model.NONE }
+    p.lex = Lexer { src, at: 0, start: 0, token: 0, name: 0, number: 0.0, fresh: false }
+    p.failed = false
+    p.nesting = 0
+    p.locals.clear()
+    p.uses.clear()
+    p.hoisted.clear()
+    p.exits.clear()
+    p.scope = 0
+    p.loops = 0
+    p.switches = 0
+    p.tries = 0
+    p.inside = 0
+    next(mut p)
+    let code = p.out.code.len()
+    let f = function_body(mut p, model.NONE, 0)
+    if p.failed || p.lex.token != T_END {
+        p.out.code.truncate(code)
+        return model.NONE
+    }
+    f
+}
+
+// Tokens.
+
+@inline(never)
+priv fn is(p: Parser, token: u32) -> bool { p.lex.token == token }
+@inline(never)
+priv fn is_name(p: Parser, name: u32) -> bool { p.lex.token == T_NAME && p.lex.name == name }
+
+/// Skips the token if it is there.
+@inline(never)
+priv fn take(mut p: Parser, token: u32) -> bool {
+    if p.lex.token != token || p.failed { return false }
+    next(mut p)
+    true
+}
+@inline(never)
+priv fn take_name(mut p: Parser, name: u32) -> bool {
+    if !is_name(p, name) { return false }
+    next(mut p)
+    true
+}
+@inline(never)
+priv fn expect(mut p: Parser, token: u32) { if !take(mut p, token) { p.failed = true } }
+
+/// The name of a variable.
+@inline(never)
+priv fn variable(mut p: Parser) -> u32 {
+    let n = p.lex.name
+    if p.lex.token != T_NAME || n <= N_CLASS { p.failed = true }
+    next(mut p)
+    n
+}
+
+/// A line can do without its semicolon.
+@inline(never)
+priv fn end_statement(mut p: Parser) {
+    if take(mut p, ';') || p.lex.fresh || is(p, '}') || is(p, T_END) { return }
+    p.failed = true
+}
+
+// Code.
+
+@inline(never)
+priv fn here(p: Parser) -> u32 { p.out.code.len().to_u32() }
+
+@inline(never) @overflow(wrap)
+priv fn emit(mut p: Parser, op: u32, argument: u32) -> u32 {
+    let at = here(p)
+    if argument >= MAX_ARGUMENT || p.out.code.len() >= MAX_CODE { p.failed = true } else { put(mut p.out.code, op | argument << 8) }
+    p.place = model.NONE
+    at
+}
+
+/// Lets the jump at `at` go to here.
+@inline(never) @overflow(wrap)
+priv fn land(mut p: Parser, at: u32) {
+    let to = here(p)
+    if at < to { p.out.code[at] = p.out.code[at] & 0xFF | to << 8 }
+}
+
+@inline(never)
+priv fn emit_int(mut p: Parser, x: i32) { let _ = emit(mut p, O_INT, (x + INT_BIAS.to_i32()).to_u32()) }
+
+@inline(never)
+priv fn emit_name(mut p: Parser, op: u32, name: u32) {
+    let at = emit(mut p, op, name)
+    if !p.failed { put(mut p.uses, Use { at, name, up: 0 }) }
+    if op == O_LOAD { p.place = at }
+}
+
+/// The place of variable `name` in the innermost function; `NONE` if it has none.
+@inline(never) @overflow(wrap)
+priv fn slot_of(p: Parser, name: u32) -> u32 {
+    let i = p.scope
+    while i < p.locals.len() {
+        if p.locals[i] == name { return (i - p.scope).to_u32() }
+        i += 1
+    }
+    model.NONE
+}
+
+@inline(never)
+priv fn declare(mut p: Parser, name: u32) -> u32 {
+    let known = slot_of(p, name)
+    if known != model.NONE { return known }
+    if p.locals.len() - p.scope >= MAX_LOCALS { p.failed = true } else { put(mut p.locals, name) }
+    slot_of(p, name)
+}
+
+// Functions.
+
+/// Compiles statements up to the closing brace, or to the end for an expression, and answers the
+/// function they make. Its parameters are the locals since `scope`. `value` compiles the single
+/// expression after an arrow instead.
+@inline(never) @overflow(wrap)
+priv fn function_body(mut p: Parser, params: u32, uses: u64) -> u32 {
+    let hoisted = p.hoisted.len()
+    let top = params == model.NONE
+    let result = if top { declare(mut p, N_BM_RT) } else { 0 }
+    let start = here(p)
+    if top || take(mut p, '{') {
+        while !p.failed && !is(p, T_END) && !is(p, '}') { statement(mut p) }
+        if !top { expect(mut p, '}') }
+        let _ = if top { emit(mut p, O_LOAD, result) } else { emit(mut p, O_UNDEFINED, 0) }
+    } else { assigned(mut p) }
+    let _ = emit(mut p, O_RETURN, 0)
+
+    // What has to happen first comes last: only now is it known.
+    let first = here(p)
+    if top { for i in uses..p.uses.len() { import(mut p, p.uses[i]) } }
+    for i in hoisted..p.hoisted.len() {
+        let _ = emit(mut p, O_FUNCTION, p.hoisted[i].func)
+        let _ = emit(mut p, O_STORE, p.hoisted[i].slot)
+        let _ = emit(mut p, O_POP, 0)
+    }
+    p.hoisted.truncate(hoisted)
+    let at = start
+    if here(p) > first {
+        let _ = emit(mut p, O_JUMP, start)
+        at = first
+    }
+    resolve(mut p, uses)
+    put(mut p.out.funcs, Func { at, params: if top { 0 } else { params }, slots: (p.locals.len() - p.scope).to_u32(), all: slot_of(p, N_ARGUMENTS) })
+    p.out.funcs.len().to_u32() - 1
+}
+
+/// A name that is assigned but not declared becomes a variable, which starts with what the name
+/// meant before.
+@inline(never)
+priv fn import(mut p: Parser, u: Use) {
+    if p.out.code[u.at] & 0xFF != O_STORE || slot_of(p, u.name) != model.NONE { return }
+    let slot = declare(mut p, u.name)
+    if u.name >= OWN_NAMES || slot == model.NONE { return }
+    let _ = emit(mut p, O_GLOBAL, u.name)
+    let _ = emit(mut p, O_STORE, slot)
+    let _ = emit(mut p, O_POP, 0)
+}
+
+/// Settles the uses since `from`. What the function does not declare is up to the ones around it.
+@inline(never) @overflow(wrap)
+priv fn resolve(mut p: Parser, from: u64) {
+    let kept = from
+    for i in from..p.uses.len() {
+        let u = p.uses[i]
+        let slot = slot_of(p, u.name)
+        let op = p.out.code[u.at] & 0xFF
+        if slot != model.NONE { p.out.code[u.at] = op | (u.up << 16 | slot) << 8 } else if p.inside > 0 {
+            p.uses[kept] = Use { up: u.up + 1, ..u }
+            kept += 1
+        } else { p.out.code[u.at] = O_GLOBAL | u.name << 8 }
+    }
+    p.uses.truncate(kept)
+}
+
+/// A function whose parameters come next: in parentheses, or the single name before an arrow.
+@inline(never) @overflow(wrap)
+priv fn function(mut p: Parser) -> u32 {
+    let scope = p.scope
+    let uses = p.uses.len()
+    let (loops, switches, tries) = (p.loops, p.switches, p.tries)
+    p.scope = p.locals.len()
+    p.loops = 0
+    p.switches = 0
+    p.tries = 0
+    p.inside += 1
+    let params: u32 = 0
+    let one = is(p, T_NAME)
+    if !one { expect(mut p, '(') }
+    while !p.failed && !is(p, ')') {
+        let slot = declare(mut p, variable(mut p))
+        // Two with the same name.
+        if slot != params { p.failed = true }
+        params += 1
+        if one || !take(mut p, ',') { break }
+    }
+    if !one { expect(mut p, ')') }
+    let _ = take(mut p, ARROW)
+    let over = emit(mut p, O_JUMP, 0)
+    let f = if deeper(mut p) { function_body(mut p, params, uses) } else { 0 }
+    p.nesting -= 1
+    land(mut p, over)
+    p.inside -= 1
+    p.locals.truncate(p.scope)
+    p.scope = scope
+    p.loops = loops
+    p.switches = switches
+    p.tries = tries
+    f
+}
+
+/// Counts one more level, or fails. Every call takes a `p.nesting -= 1`.
+@inline(never) @overflow(wrap)
+priv fn deeper(mut p: Parser) -> bool {
+    p.nesting += 1
+    if p.nesting > MAX_NESTING { p.failed = true }
+    !p.failed
+}

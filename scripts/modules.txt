@@ -16,6 +16,9 @@
 # still on its way. A miss costs a round trip, since `eval.needs` has the last word; a match that is wrong
 # costs a useless download, so rather leave a case out.
 #
+# Constant texts stay in the core, whoever reads them. A line that starts with `>` moves one into the module
+# above it: `'first words' 'last words'`. Nothing else may read that text.
+#
 # The functions of a module are the ways into it. Everything that nothing else uses goes along, so code the
 # core needs cannot end up in a module. Those of the core are kernels that have to be fast for every file:
 # the build fails if one of them is found in a module.
@@ -41,3 +44,8 @@ zip    6.9  parse.load_packed engine.embedded engine.drop_embedded engine.wear
 # Rare effects: wipes, strokes along masks, gradients and those that move pixels.
 warp   9.2  eval.apply_mover eval.add_gradients raster.apply_warp raster.move_pixels
 ? "ty":\s*(8|2[267])\b|"ADBE (Ramp|Stroke|Linear|Ven|Corner|Tile|Bulge)
+
+# After Effects expressions.
+expr   35   expr.compile expr.settle eval.made_path
+? "x":\s*"[^"]
+> 'var let const' 'position2 object number string boolean'

@@ -76,7 +76,9 @@ priv fn prop(mut l: Loader, v: u32, kind: Kind) -> model.Prop {
         if k == 0 && max_dims(kind) == 1 && kind != .Scalar { k = v }
         p = animatable(mut l, k, kind)
     }
-    let x = get(l, v, 'x')
+    // An expression stays when a slot brings another value, unless that has its own.
+    let x = get(l, slot, 'x')
+    if x == 0 { x = get(l, v, 'x') }
     if is_text(l, x) && !p.is_absent() {
         p.expr = l.c.exprs.len().to_u32()
         let s = text(l, x)

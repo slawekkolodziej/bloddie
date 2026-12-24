@@ -21,7 +21,7 @@ features="--mvp-features --enable-simd --enable-bulk-memory --enable-bulk-memory
 # loads and stores. Similar functions next to each other compress better.
 entries=$(awk '/^[a-z]/ && $1 != "core" { for (i = 3; i <= NF; i++) print "--no-inline=*" $i "$*" }' $rules)
 set -f
-wasm-opt $features $entries -O3 --converge --low-memory-unused --reorder-functions-by-name --reorder-locals \
+wasm-opt $features $entries --no-inline=*expr_expr* -O3 --converge --low-memory-unused --reorder-functions-by-name --reorder-locals \
   -g "$tmp/raw.wasm" -o "$tmp/whole.wasm"
 set +f
 
@@ -32,6 +32,19 @@ build=$(sha256sum "$tmp/whole.wasm" | cut -c1-8)
 # Without -g it gives short names to what the modules import from the core.
 wasm-split $features --multi-split "$tmp/whole.wasm" --no-placeholders --manifest "$tmp/manifest" \
   --import-namespace "$build" --out-prefix "$tmp/" -o "$tmp/engine.wasm"
+
+# wasm-split has added a second table, for the entries of the modules.
+features="$features --enable-reference-types"
+# Texts that only a module reads go into it.
+text_of() { wasm-opt $features -S --print "$1" -o /dev/null; }
+text_of "$tmp/engine.wasm" > "$tmp/engine.wat"
+for part in $(awk '/^[a-z]/ { name = $1 } /^>/ { print name }' $rules | sort -u) core; do
+  file=$tmp/$part.wasm
+  [ $part != core ] || file=$tmp/engine.wasm
+  text_of "$file" > "$tmp/part.wat"
+  blood run split.main -- $rules texts "$tmp/engine.wat" "$tmp/part.wat" $part > "$tmp/moved.wat"
+  wasm-opt $features "$tmp/moved.wat" -o "$file"
+done
 
 rm -f "$out"/*.wasm
 for part in engine $(awk '/^[a-z]/ && $1 != "core" { print $1 }' $rules); do

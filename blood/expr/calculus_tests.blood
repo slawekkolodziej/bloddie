@@ -1,0 +1,34 @@
+namespace expr
+
+priv fn is_close(a: f64, b: f64) -> bool { a == b || a != a && b != b || (a - b).abs() <= (b.abs() + 1.0) * 1e-14 }
+
+test "sines and tangents agree with the standard library" {
+    for i in 0..800 {
+        let x = (i.to_f64() - 400.0) * 0.37
+        let (s, c) = wave(x)
+        assert is_close(s, x.sin())
+        assert is_close(c, x.cos())
+        assert is_close(angle(s, c), s.atan2(c))
+        assert is_close(angle(x, 3.0), x.atan2(3.0))
+    }
+    // As in the usual homemade random numbers.
+    assert (wave(12_345_678.9).0 - (12_345_678.9f64).sin()).abs() < 1e-12
+    assert wave(std.f64.INFINITY).0 != wave(std.f64.INFINITY).0
+    for y in [0.0f64, -0.0, 1.0, -2.0] { for x in [0.0f64, -0.0, 1.0, -2.0] { assert is_close(angle(y, x), y.atan2(x)) } }
+}
+
+test "logarithms, exponentials and powers agree with the standard library" {
+    for x in [1e-320f64, 1e-9, 0.3, 0.7, 0.71, 1.0, 1.4, 1.42, 2.0, 10.0, 12345.0, 1e200, std.f64.MAX, 0.0, -1.0, std.f64.INFINITY] {
+        assert is_close(log(x), x.ln())
+        for y in [0.0f64, 0.5, -0.5, 1.0 / 3.0, 2.0, 3.0, -7.0, 1.7] {
+            let (p, q) = (power(x, y), x.pow(y))
+            assert p == q || p != p && q != q || (p / q - 1.0).abs() < 1e-12
+        }
+    }
+    for x in [-800.0f64, -740.0, -1.0, 0.0, 0.1, 1.0, 20.5, 709.0, 710.0] {
+        let (p, q) = (exponential(x), x.exp())
+        assert p == q || (p / q - 1.0).abs() < 1e-12 || q < 1e-300
+    }
+    assert power(10.0, 15.0) == 1e15
+    assert power(-8.0, 3.0) == -512.0
+}

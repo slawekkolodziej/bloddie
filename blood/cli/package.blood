@@ -8,6 +8,7 @@ Package {
         Dep { name: "model", caps: [] }
         Dep { name: "playback", caps: [] }
         Dep { name: "parse", caps: [] }
+        Dep { name: "expr", caps: [] }
         Dep { name: "engine", caps: [], allow_ffi: true }
         Dep { name: "image", source: .Blood }
     ]

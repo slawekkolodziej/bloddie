@@ -1,0 +1,96 @@
+/// Chance. Unlike in lottie-web, where every playback draws new numbers, the same frame always gets
+/// the same ones, however it is reached: they follow from the property, the time and the seed.
+namespace expr
+
+/// SplitMix64.
+@inline(never) @overflow(wrap)
+priv fn mix(x: u64) -> u64 {
+    let a = x + 0x9E37_79B9_7F4A_7C15
+    let b = (a ^ a >> 30) * 0xBF58_476D_1CE4_E5B9
+    let c = (b ^ b >> 27) * 0x94D0_49BB_1331_11EB
+    c ^ c >> 31
+}
+
+@inline
+priv fn unit(x: u64) -> f64 { (x >> 11).to_f64() / 9_007_199_254_740_992.0 }
+
+/// The next number, from 0 to 1.
+@inline(never) @overflow(wrap)
+priv fn chance(mut s: Script) -> f64 {
+    if !s.seeded {
+        // Another one for every frame.
+        s.moves = true
+        s.seeded = true
+        s.seed = mix(s.site.to_u64() ^ mix(s.now.to_bits()))
+    }
+    s.seed += 1
+    unit(mix(s.seed))
+}
+
+priv fn chances(mut s: Script, comp: model.Comp, name: u32, at: u64) -> Value {
+    if name == N_SEED_RANDOM {
+        // As in lottie-web, a seed stands for the same numbers at any time, whatever else is asked for.
+        s.seed = mix(num_arg(mut s, comp, at, 0).to_bits() ^ s.site.to_u64())
+        s.seeded = true
+        return UNDEFINED
+    }
+    if name == N_NOISE {
+        let x = nums_of(mut s, comp, arg(s, at, 0))
+        return number(noise(0, x.v[0], x.v[1], x.v[2]))
+    }
+    let two = has_arg(s, at, 1)
+    let a = if two { nums_of(mut s, comp, arg(s, at, 0)) } else { NO_NUMS }
+    let b = if has_arg(s, at, 0) { nums_of(mut s, comp, arg(s, at, if two { 1 } else { 0 })) } else { Nums { v: [1.0f64; 4], n: 1 } }
+    let u = chance(mut s)
+    if name == N_GAUSS_RANDOM {
+        // 90 % of them within the range, as documented for After Effects.
+        let v = chance(mut s)
+        u = 0.5 + 0.304 * (-2.0 * log(1.0 - u)).sqrt() * wave(v * std.f64.TAU).1
+    }
+    for i in 0..b.n { b.v[i] = a.v[i] + u * (b.v[i] - a.v[i]) }
+    boxed(mut s, b)
+}
+
+/// Smooth noise from -1 to 1 that is 0 nowhere in particular: random numbers at whole coordinates,
+/// blended between them.
+@inline(never) @overflow(wrap)
+priv fn noise(seed: u64, x: f64, y: f64, z: f64) -> f64 {
+    if !((x.abs() + y.abs() + z.abs()) < 1e15) { return 0.0 }
+    let (i, j, k) = (x.floor(), y.floor(), z.floor())
+    let (u, v, w) = (faded(x - i), faded(y - j), faded(z - k))
+    let sum: f64 = 0.0
+    for c in 0..8u32 {
+        let part = (if c & 1 != 0 { u } else { 1.0 - u }) * (if c & 2 != 0 { v } else { 1.0 - v }) * (if c & 4 != 0 { w } else { 1.0 - w })
+        if part == 0.0 { continue }
+        let h = mix(mix(mix(seed ^ (i.to_i64() + (c & 1).to_i64()).to_u64()) ^ (j.to_i64() + (c >> 1 & 1).to_i64()).to_u64()) ^ (k.to_i64() + (c >> 2).to_i64()).to_u64())
+        sum += part * (unit(h) * 2.0 - 1.0)
+    }
+    sum
+}
+
+@inline
+priv fn faded(x: f64) -> f64 { x * x * (3.0 - 2.0 * x) }
+
+/// `wiggle(frequency, amount, octaves, multiplier, time)`. lottie-web walks at random instead, five
+/// steps a second whatever the frequency, which cannot be repeated.
+priv fn wiggled(mut s: Script, comp: model.Comp, of: Value, at: u64) -> Value {
+    if of.kind() != K_PROP { return oops(mut s) }
+    s.moves = true
+    let rate = num_arg(mut s, comp, at, 0)
+    let amount = num_arg(mut s, comp, at, 1)
+    let octaves = if has_arg(s, at, 2) { limit(num_arg(mut s, comp, at, 2), 1.0, 8.0) } else { 1.0 }
+    let less = if has_arg(s, at, 3) { num_arg(mut s, comp, at, 3) } else { 0.5 }
+    let t = if has_arg(s, at, 4) { num_arg(mut s, comp, at, 4) } else { s.time }
+    let x = keyed(mut s, comp, of.a(), s.now)
+    let seed = mix((if of.a() == s.site { s.site.to_u64() } else { s.refs[of.a()].p.at.to_u64() + 1_000_000 }) ^ if s.seeded { s.seed } else { 0 })
+    for i in 0..x.n {
+        let size = amount
+        let speed = rate
+        for o in 0..octaves.to_u32() {
+            x.v[i] += size * noise(seed + (i * 8 + o).to_u64(), t * speed, 0.0, 0.0)
+            size *= less
+            speed *= 2.0
+        }
+    }
+    boxed(mut s, x)
+}

@@ -8,6 +8,7 @@ Package {
         Dep { name: "raster", caps: [] }
         Dep { name: "model", caps: [] }
         Dep { name: "parse", caps: [] }
+        Dep { name: "expr", caps: [] }
         Dep { name: "eval", caps: [] }
         Dep { name: "playback", caps: [] }
     ]

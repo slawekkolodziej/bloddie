@@ -137,6 +137,7 @@ pub struct Mask {
     pub expand: Prop
     /// Two dims.
     pub feather: Prop
+    pub name: u32 = 0
 }
 
 /// An effect or layer style parameter. Unsupported parameter types are kept as `Prop` with 0 dims.
@@ -196,11 +197,13 @@ pub struct Layer {
     pub masks: Span
     pub effects: Span
     pub styles: Span
+    /// Its number in the file, which expressions call it by.
+    pub ind: f32 = 0.0
 }
 
 /// A layer list: the root, or one precomp asset. Layers are in file order: first is on top.
 @derive(Copy, Eq, Show)
-pub struct CompRef { pub layers: Span }
+pub struct CompRef { pub layers: Span, pub name: u32 = 0 }
 
 @derive(Copy, Eq, Show)
 pub struct Image {
@@ -343,6 +346,9 @@ pub struct Comp {
     /// Interned strings; index 0 is always "".
     pub names: Strings
     pub exprs: Strings
+    /// What each expression comes to in the frame being drawn, which goes before the keyframes where it
+    /// is not NaN. Empty without the part of the engine that evaluates them.
+    pub live: Vec<std.cell.Cell<[f32; 4]>>
 }
 
 pub fn Prop.absent() -> Prop { Prop { at: 0, keys: Span { at: 0, len: 0 }, dims: 0 } }
@@ -358,6 +364,6 @@ pub fn Comp.new() -> Comp {
         nums: [], keys: [], beziers: [], transforms: [], strokes: [], dashes: [], gradients: []
         shapes: [], masks: [], params: [], effects: [], styles: [], styles_sorted: false, layers: [], comps: []
         images: [], markers: [], docs: [], texts: [], animators: [], selectors: [], fonts: [], glyphs: []
-        names, exprs: Strings.new()
+        names, exprs: Strings.new(), live: []
     }
 }

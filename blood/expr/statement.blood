@@ -1,0 +1,299 @@
+namespace expr
+
+@inline(never) @overflow(wrap)
+priv fn statement(mut p: Parser) {
+    if deeper(mut p) { one_statement(mut p) }
+    p.nesting -= 1
+}
+
+priv fn one_statement(mut p: Parser) {
+    if take(mut p, ';') { return }
+    if take(mut p, '{') { return block(mut p) }
+    if p.lex.token != T_NAME || p.lex.name > N_CLASS { return simple(mut p) }
+    match p.lex.name {
+        N_VAR | N_LET | N_CONST => {
+            declarations(mut p)
+            end_statement(mut p)
+        }
+        N_FUNCTION => {
+            next(mut p)
+            let slot = declare(mut p, variable(mut p))
+            let func = function(mut p)
+            put(mut p.hoisted, Hoisted { slot, func })
+        }
+        N_RETURN => {
+            next(mut p)
+            let valued = !is(p, ';') && !is(p, '}') && !is(p, T_END) && !p.lex.fresh
+            if valued { expression(mut p) }
+            if p.inside == 0 {
+                // Out of the expression itself: `$bm_rt` is the answer whatever is returned.
+                if valued { let _ = emit(mut p, O_POP, 0) }
+                let _ = emit(mut p, O_LOAD, slot_of(p, N_BM_RT))
+            } else if !valued { let _ = emit(mut p, O_UNDEFINED, 0) }
+            let _ = emit(mut p, O_RETURN, 0)
+            end_statement(mut p)
+        }
+        N_IF => if_statement(mut p)
+        N_FOR => for_loop(mut p)
+        N_WHILE => while_loop(mut p)
+        N_DO => do_loop(mut p)
+        N_SWITCH => switch(mut p)
+        N_TRY => try_statement(mut p)
+        N_BREAK | N_CONTINUE => leave(mut p)
+        N_THROW => {
+            next(mut p)
+            expression(mut p)
+            let _ = emit(mut p, O_THROW, 0)
+            end_statement(mut p)
+        }
+        _ => simple(mut p)
+    }
+}
+
+/// An expression for its effects.
+@inline(never)
+priv fn simple(mut p: Parser) {
+    expression(mut p)
+    let _ = emit(mut p, O_POP, 0)
+    end_statement(mut p)
+}
+
+@inline(never)
+priv fn block(mut p: Parser) {
+    while !p.failed && !is(p, '}') { statement(mut p) }
+    expect(mut p, '}')
+}
+
+/// `var a = 1, b`. Variables declared with `let` count for the whole function as well.
+@inline(never)
+priv fn declarations(mut p: Parser) {
+    next(mut p)
+    loop {
+        let name = variable(mut p)
+        let _ = declare(mut p, name)
+        if take(mut p, '=') {
+            assigned(mut p)
+            emit_name(mut p, O_STORE, name)
+            let _ = emit(mut p, O_POP, 0)
+        }
+        if p.failed || !take(mut p, ',') { return }
+    }
+}
+
+/// `(condition)`, and a jump for when it does not hold.
+@inline(never)
+priv fn condition(mut p: Parser) -> u32 {
+    expect(mut p, '(')
+    expression(mut p)
+    expect(mut p, ')')
+    emit(mut p, O_JUMP_UNLESS, 0)
+}
+
+priv fn if_statement(mut p: Parser) {
+    next(mut p)
+    let no = condition(mut p)
+    statement(mut p)
+    // `if (a) b; else c`: the semicolon went with `b`.
+    if !take_name(mut p, N_ELSE) { return land(mut p, no) }
+    let over = emit(mut p, O_JUMP, 0)
+    land(mut p, no)
+    statement(mut p)
+    land(mut p, over)
+}
+
+/// What `enter` replaces, for `exit` to put back.
+@derive(Copy)
+priv struct Around { exits: u64, loop_tries: u32, again_tries: u32, switches: u32 }
+
+/// Starts a loop, or a `switch`, which `continue` passes through.
+@inline(never) @overflow(wrap)
+priv fn enter(mut p: Parser, loops: bool) -> Around {
+    let a = Around { exits: p.exits.len(), loop_tries: p.loop_tries, again_tries: p.again_tries, switches: p.switches }
+    p.loops += 1
+    p.loop_tries = p.tries
+    p.switches += 1
+    if loops {
+        p.again_tries = p.tries
+        p.switches = 0
+    }
+    a
+}
+
+/// Ends what `enter` started: its `break`s go to here. `again` did the same for `continue`.
+@inline(never) @overflow(wrap)
+priv fn exit(mut p: Parser, a: Around) {
+    let kept = a.exits
+    for i in a.exits..p.exits.len() {
+        let e = p.exits[i]
+        if e.again {
+            p.exits[kept] = e
+            kept += 1
+        } else { land(mut p, e.at) }
+    }
+    p.exits.truncate(kept)
+    p.loops -= 1
+    p.switches = a.switches
+    p.loop_tries = a.loop_tries
+    p.again_tries = a.again_tries
+}
+
+/// The `continue`s of the loop go to here.
+@inline(never) @overflow(wrap)
+priv fn again(mut p: Parser, a: Around) {
+    let kept = a.exits
+    for i in a.exits..p.exits.len() {
+        let e = p.exits[i]
+        if e.again { land(mut p, e.at) } else {
+            p.exits[kept] = e
+            kept += 1
+        }
+    }
+    p.exits.truncate(kept)
+}
+
+/// `break` and `continue`, without labels.
+@overflow(wrap)
+priv fn leave(mut p: Parser) {
+    let again = p.lex.name == N_CONTINUE
+    next(mut p)
+    if p.loops == 0 || (again && p.loops == p.switches) { p.failed = true }
+    for _ in (if again { p.again_tries } else { p.loop_tries })..p.tries { let _ = emit(mut p, O_END_TRY, 0) }
+    // The values that the switches in between keep on the stack.
+    if again { for _ in 0..p.switches { let _ = emit(mut p, O_POP, 0) } }
+    let at = emit(mut p, O_JUMP, 0)
+    put(mut p.exits, Exit { at, again })
+    end_statement(mut p)
+}
+
+priv fn for_loop(mut p: Parser) {
+    next(mut p)
+    expect(mut p, '(')
+    if is_name(p, N_VAR) || is_name(p, N_LET) || is_name(p, N_CONST) { declarations(mut p) } else if !is(p, ';') {
+        expression(mut p)
+        let _ = emit(mut p, O_POP, 0)
+    }
+    // Loops over the members of something fail here.
+    expect(mut p, ';')
+    let trial = here(p)
+    let done = model.NONE
+    if !is(p, ';') {
+        expression(mut p)
+        done = emit(mut p, O_JUMP_UNLESS, 0)
+    }
+    expect(mut p, ';')
+    let body = emit(mut p, O_JUMP, 0)
+    let step = here(p)
+    if !is(p, ')') {
+        expression(mut p)
+        let _ = emit(mut p, O_POP, 0)
+    }
+    let _ = emit(mut p, O_JUMP, trial)
+    expect(mut p, ')')
+    land(mut p, body)
+    let a = enter(mut p, true)
+    statement(mut p)
+    again(mut p, a)
+    let _ = emit(mut p, O_JUMP, step)
+    land(mut p, done)
+    exit(mut p, a)
+}
+
+priv fn while_loop(mut p: Parser) {
+    next(mut p)
+    let trial = here(p)
+    let done = condition(mut p)
+    let a = enter(mut p, true)
+    statement(mut p)
+    again(mut p, a)
+    let _ = emit(mut p, O_JUMP, trial)
+    land(mut p, done)
+    exit(mut p, a)
+}
+
+priv fn do_loop(mut p: Parser) {
+    next(mut p)
+    let start = here(p)
+    let a = enter(mut p, true)
+    statement(mut p)
+    again(mut p, a)
+    if !take_name(mut p, N_WHILE) { p.failed = true }
+    let done = condition(mut p)
+    let _ = emit(mut p, O_JUMP, start)
+    land(mut p, done)
+    exit(mut p, a)
+    let _ = take(mut p, ';')
+}
+
+/// Tests and bodies stay in the order of the source: a body that runs on jumps over the next test.
+/// The value stays on the stack until the end.
+priv fn switch(mut p: Parser) {
+    next(mut p)
+    expect(mut p, '(')
+    expression(mut p)
+    expect(mut p, ')')
+    expect(mut p, '{')
+    let a = enter(mut p, false)
+    let default = model.NONE
+    let trial = emit(mut p, O_JUMP, 0)
+    let body = model.NONE
+    while !p.failed && !is(p, '}') {
+        let last = take_name(mut p, N_DEFAULT)
+        if last || take_name(mut p, N_CASE) {
+            // From the body before into the one after.
+            if body != model.NONE { body = emit(mut p, O_JUMP, 0) }
+            if !last {
+                land(mut p, trial)
+                let _ = emit(mut p, O_DUP, 1)
+                expression(mut p)
+                let _ = emit(mut p, O_BINARY, SAME)
+                trial = emit(mut p, O_JUMP_UNLESS, 0)
+            }
+            expect(mut p, ':')
+            if body != model.NONE { land(mut p, body) }
+            if last { default = here(p) }
+            body = 0
+            continue
+        }
+        statement(mut p)
+    }
+    expect(mut p, '}')
+    let over = emit(mut p, O_JUMP, 0)
+    land(mut p, trial)
+    if default != model.NONE { let _ = emit(mut p, O_JUMP, default) }
+    land(mut p, over)
+    exit(mut p, a)
+    let _ = emit(mut p, O_POP, 0)
+}
+
+/// `finally` runs unless something is thrown out of the statement.
+@overflow(wrap)
+priv fn try_statement(mut p: Parser) {
+    next(mut p)
+    let handler = emit(mut p, O_TRY, 0)
+    p.tries += 1
+    expect(mut p, '{')
+    block(mut p)
+    p.tries -= 1
+    let _ = emit(mut p, O_END_TRY, 0)
+    let over = emit(mut p, O_JUMP, 0)
+    land(mut p, handler)
+    if take_name(mut p, N_CATCH) {
+        if take(mut p, '(') {
+            let name = variable(mut p)
+            let _ = declare(mut p, name)
+            emit_name(mut p, O_STORE, name)
+            expect(mut p, ')')
+        }
+        let _ = emit(mut p, O_POP, 0)
+        expect(mut p, '{')
+        block(mut p)
+    } else {
+        if !is_name(p, N_FINALLY) { p.failed = true }
+        let _ = emit(mut p, O_THROW, 0)
+    }
+    land(mut p, over)
+    if take_name(mut p, N_FINALLY) {
+        expect(mut p, '{')
+        block(mut p)
+    }
+}

@@ -1,0 +1,9 @@
+/// After Effects expressions: compiles them to bytecode and runs them for the properties of a frame.
+Package {
+    name: "expr"
+    caps: []
+    deps: [Dep { name: "model", caps: [] }]
+    // The corpus test compiles the expressions of real files.
+    test_deps: [Dep { name: "parse", caps: [] }]
+    test_caps: [.Fs, .Stdio]
+}

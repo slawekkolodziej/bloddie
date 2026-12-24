@@ -6,7 +6,7 @@ test "position moves the covered characters only" {
     let a = mk_animator(mut c, model.Transform { pos, ..mk_transform() })
     a.selector.end = mk_num(mut c, 50.0)
     add_animator(mut c, a)
-    let all = boxes(c)
+    let all = boxes(mut c)
     assert near_box(all[0], 0.0, 25.0, 5.0, 30.0) && near_box(all[1], 6.0, 45.0, 11.0, 50.0)
 }
 
@@ -16,13 +16,13 @@ test "scale and rotation go around the middle of the advance, on the baseline" {
     let a = mk_animator(mut c, model.Transform { scale, ..mk_transform() })
     add_animator(mut c, a)
     // The advance is 6, so x = 3 stays.
-    assert near_box(boxes(c)[0], -3.0, 40.0, 7.0, 50.0)
+    assert near_box(boxes(mut c)[0], -3.0, 40.0, 7.0, 50.0)
 
     let c = mk_sign("a")
     let rot = mk_num(mut c, 180.0)
     let a = mk_animator(mut c, model.Transform { rot, ..mk_transform() })
     add_animator(mut c, a)
-    assert near_box(boxes(c)[0], 1.0, 50.0, 6.0, 55.0)
+    assert near_box(boxes(mut c)[0], 1.0, 50.0, 6.0, 55.0)
 }
 
 test "grouping turns words around one point, and alignment moves that point" {
@@ -31,11 +31,11 @@ test "grouping turns words around one point, and alignment moves that point" {
     let a = mk_animator(mut c, model.Transform { rot, ..mk_transform() })
     add_animator(mut c, a)
     c.texts[0].grouping = 2
-    let all = boxes(c)
+    let all = boxes(mut c)
     assert near_box(all[0], 7.0, 50.0, 12.0, 55.0) && near_box(all[1], 1.0, 50.0, 6.0, 55.0)
     // All the way to the right, and to the ascent below.
     c.texts[0].alignment = mk_vec(mut c, 100.0, 100.0)
-    let all = boxes(c)
+    let all = boxes(mut c)
     assert near_box(all[0], 19.0, 65.0, 24.0, 70.0) && near_box(all[1], 13.0, 65.0, 18.0, 70.0)
 }
 
@@ -75,10 +75,10 @@ test "tracking pushes the rest of the line and keeps its alignment" {
     let a = mk_animator(mut c, mk_transform())
     a.tracking = mk_num(mut c, 4.0)
     add_animator(mut c, a)
-    assert [r.x0.round() for r in boxes(c)] == [0.0, 10.0, 20.0]
+    assert [r.x0.round() for r in boxes(mut c)] == [0.0, 10.0, 20.0]
     // Centred, the line grows by 8 to both sides alike.
     c.docs[0].justify = 2
-    assert [r.x0.round() for r in boxes(c)] == [-13.0, -3.0, 7.0]
+    assert [r.x0.round() for r in boxes(mut c)] == [-13.0, -3.0, 7.0]
 }
 
 test "line spacing moves the lines after the first" {
@@ -86,7 +86,7 @@ test "line spacing moves the lines after the first" {
     let a = mk_animator(mut c, mk_transform())
     a.line_spacing = mk_vec(mut c, 1.0, 5.0)
     add_animator(mut c, a)
-    let all = boxes(c)
+    let all = boxes(mut c)
     assert near_box(all[0], 0.0, 45.0, 5.0, 50.0) && near_box(all[1], 1.0, 62.0, 6.0, 67.0) && near_box(all[2], 2.0, 79.0, 7.0, 84.0)
 }
 
@@ -109,7 +109,7 @@ test "stroke width adds up and nothing is stroked at zero" {
     let a = mk_animator(mut c, mk_transform())
     a.stroke_width = mk_num(mut c, 1.0)
     add_animator(mut c, a)
-    assert near(boxes(c)[0].y0, 44.0, 0.02)
+    assert near(boxes(mut c)[0].y0, 44.0, 0.02)
     c.nums[a.stroke_width.at.to_u64()] = -1.0
     assert mk_frame(c, 0.0).ops.len() == 0
 }

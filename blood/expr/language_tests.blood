@@ -1,0 +1,115 @@
+namespace expr
+
+test "the constants for words agree with the list of words" {
+    let c = mk_comp(scene("1"))?
+    let s = Script.new()
+    compile(mut s, mut c)
+    assert find_name(s, "class") == N_CLASS && find_name(s, "anchorPoint") == N_ANCHOR_POINT && find_name(s, "parameter") == N_PARAMETER
+    assert find_name(s, "$$bm_rt") == N_BM_RT && find_name(s, "arguments") == N_ARGUMENTS && N_TYPE_BOOLEAN + 1 == OWN_NAMES
+}
+
+test "arithmetic converts like JavaScript" {
+    check_all([
+        ("1 + 2 * 3", "7"), ("(1 + 2) * 3", "9"), ("7 % 4", "3"), ("-7 % 4", "-3"), ("2 ** 3 ** 2", "512"), ("1 / 4", "0.25"), ("0.1 + 0.2", "0.3")
+        ("1 / 0", "Infinity"), ("0 / 0", "NaN"), ("'3' * '4'", "12"), ("'3' + 4", "34"), ("3 + 4 + 'a'", "7a"), ("true + 1", "2"), ("null + 1", "1")
+        ("undefined + 1", "NaN"), ("-'5'", "-5"), ("+''", "0"), ("+'1e3'", "1000"), ("+' 12 '", "12"), ("+'12px'", "NaN"), ("1e21", "1e+21"), ("1.5e-7", "1.5e-7")
+        ("123456789", "123456789"), ("5 & 3", "1"), ("5 | 3", "7"), ("5 ^ 3", "6"), ("~5", "-6"), ("1 << 4", "16"), ("-16 >> 2", "-4"), ("-1 >>> 28", "15"), ("0xff", "255"), (".5", "0.5")
+    ])?
+}
+
+test "comparisons and logic" {
+    check_all([
+        ("1 < 2", "true"), ("'10' < '9'", "true"), ("'10' < 9", "false"), ("1 == '1'", "true"), ("1 === '1'", "false"), ("null == undefined", "true"), ("null === undefined", "false")
+        ("NaN == NaN", "false"), ("0 || 'a'", "a"), ("0 && 'a'", "0"), ("null ?? 'a'", "a"), ("0 ?? 'a'", "0"), ("!''", "true"), ("!!'0'", "true"), ("1 ? 2 : 3", "2"), ("0 ? 2 : 0 ? 3 : 4", "4")
+        ("[1] == [1]", "false"), ("typeof 1", "number"), ("typeof 'a'", "string"), ("typeof undefined", "undefined"), ("[] instanceof Array", "true"), ("'a' in {a: 1}", "true"), ("(1, 2)", "2")
+    ])?
+}
+
+test "lists and records" {
+    check_all([
+        ("[1, 2, 3]", "1,2,3"), ("[1, 2, 3].length", "3"), ("[1, [2, 3]][1][0]", "2"), ("'' + [1, 2][5]", "undefined"), ("{a: 1, 'b c': 2}['b c']", "2"), ("{a: {b: 3}}.a.b", "3")
+        ("[3, 4].concat(5, [6])", "3,4,5,6"), ("[1, 2, 3].slice(1)", "2,3"), ("[1, 2, 3].slice(-2, -1)", "2"), ("[1, 2, 3].reverse()", "3,2,1"), ("[1, 2, 3].join('-')", "1-2-3")
+        ("[1, 2, 3].indexOf(3)", "2"), ("[1, 2, 3].indexOf(4)", "-1"), ("[1, 2, 3].map(function (x, i) { return x * 10 + i })", "10,21,32"), ("[1, 2, 3].filter(x => x > 1)", "2,3")
+        ("new Array(3).length", "3"), ("Array(1, 2)", "1,2"), ("{1: 'x'}[1]", "x"), ("[1, 2, 3].shift()", "1"), ("[1, 2, 3].pop()", "3"), ("[[1, 2], 3].toString()", "1,2,3")
+    ])?
+}
+
+test "arithmetic with lists follows lottie-web" {
+    check_all([
+        ("$$bm_sum([1, 2], [3, 4])", "4,6"), ("$$bm_sum([1, 2], 3)", "4,2"), ("$$bm_sub([5, 5], [1, 2])", "4,3"), ("$$bm_mul([1, 2], 3)", "3,6"), ("$$bm_div([4, 2], 2)", "2,1"), ("$$bm_mul(2, [1, 2])", "2,4")
+        ("$$bm_sum([1, 2], [3, 4, 5])", "4,6,5"), ("$$bm_mul([1, 2], [3, 4])", "0"), ("$$bm_neg([1, -2])", "-1,2"), ("$$bm_sum('a', 1)", "a1"), ("mod(7, 4)", "3")
+    ])?
+}
+
+test "methods of texts" {
+    check_all([
+        ("'abc'.length", "3"), ("'héé'.length", "3"), ("'abc'[1]", "b"), ("'abc'.charAt(2)", "c"), ("'abc'.charCodeAt(0)", "97"), ("'abcdef'.substr(1, 2)", "bc"), ("'abcdef'.substring(4, 1)", "bcd")
+        ("'abcdef'.slice(-3)", "def"), ("'a b'.split(' ')", "a,b"), ("'abc'.split('')", "a,b,c"), ("'abc'.split('').length", "3"), ("'a-b-c'.replace('-', '+')", "a+b-c"), ("'a-b-c'.replace(/-/g, '')", "abc")
+        ("'aBc'.toUpperCase()", "ABC"), ("'ÄÖ Ж'.toLowerCase()", "äö ж"), ("'  a '.trim()", "a"), ("'abcb'.indexOf('b')", "1"), ("'abc'.includes('d')", "false"), ("(3.14159).toFixed(2)", "3.14")
+        ("(2).toFixed(2)", "2.00"), ("(0.05).toFixed(1)", "0.1"), ("(255).toString(16)", "ff"), ("String(12)", "12"), ("String.fromCharCode(65, 66)", "AB"), ("parseInt('12px')", "12"), ("parseFloat('1.5em')", "1.5")
+        ("'5'.padStart(3, '0')", "005"), ("'a\\r\\nb\\rc'.split(/\\r\\n?/).length", "3"), ("'\\u0041\\x42'", "AB"), ("'it\\'s'", "it's"), ("(-0.5).toFixed(0)", "-1"), ("isNaN('a')", "true")
+    ])?
+}
+
+test "Math" {
+    check_all([
+        ("Math.max(1, 5, 3)", "5"), ("Math.min(1, 5, -3)", "-3"), ("Math.max()", "-Infinity"), ("Math.round(2.5)", "3"), ("Math.round(-2.5)", "-2"), ("Math.floor(-1.5)", "-2"), ("Math.ceil(1.2)", "2")
+        ("Math.abs(-3)", "3"), ("Math.pow(2, 10)", "1024"), ("Math.sqrt(16)", "4"), ("Math.sin(0)", "0"), ("Math.cos(0)", "1"), ("Math.round(Math.PI * 1000)", "3142"), ("Math.atan2(1, 1) * 4 == Math.PI", "true")
+        ("Math.round(Math.exp(1) * 1000)", "2718"), ("Math.log(1)", "0"), ("Math.sign(-2)", "-1"), ("Math.max(1, NaN)", "NaN"), ("Math.round(Math.acos(0.5) * 1000)", "1047"), ("Math.round(Math.asin(1) * 1000)", "1571")
+    ])?
+}
+
+test "loops, conditions and assignments" {
+    assert at("var $$bm_rt; for (var i = 0, s = 0; i < 5; i++) { if (i == 1) continue; if (i == 4) break; s += i } $$bm_rt = s", 0.0)? == "5"
+    assert at("var i = 0; while (true) { if (++i > 6) break } $$bm_rt = i", 0.0)? == "7"
+    assert at("var i = 0; do i += 2; while (i < 5) $$bm_rt = i", 0.0)? == "6"
+    assert at("var a\nvar b = 2\na = b\n$$bm_rt = a", 0.0)? == "2"
+    assert at("var i = 5; $$bm_rt = [i++, i, ++i, i--, --i, -i]", 0.0)? == "5,6,7,7,5,-5"
+    assert at("var a = {n: 1}, k = 'n'; a.n += 2; a[k] *= 3; a.n++; $$bm_rt = a.n", 0.0)? == "10"
+    assert at("if (0) $$bm_rt = 1; else if (1) { $$bm_rt = 2 } else $$bm_rt = 3", 0.0)? == "2"
+    assert at("$$bm_rt = 1; return; $$bm_rt = 2", 0.0)? == "1"
+    assert at("// one\n/* two */ $$bm_rt = 4 / 2 /* three */ / 2", 0.0)? == "1"
+    assert at("let a = [0, 0]; a[3] = 1; $$bm_rt = a.length", 0.0)? == "4"
+}
+
+test "switch falls through and breaks" {
+    let x = "function f(a) { var r = ''; switch (a) { case 1: r += 'a'; case 2: r += 'b'; break; default: r += 'd'; case 3: r += 'c' } return r } $$bm_rt = [f(1), f(2), f(3), f(4)].join(' ')"
+    assert at(x, 0.0)? == "ab b c dc"
+    assert at("$$bm_rt = 0; for (var i = 0; i < 4; i++) { switch (i) { case 1: continue; case 3: break } $$bm_rt += i }", 0.0)? == "5"
+}
+
+test "functions, closures and recursion" {
+    assert at("$$bm_rt = f(4); function f(n) { return n < 2 ? 1 : n * f(n - 1) }", 0.0)? == "24"
+    assert at("function counter() { var n = 0; return function () { n++; return n } } var a = counter(), b = counter(); a(); a(); $$bm_rt = [a(), b()]", 0.0)? == "3,1"
+    assert at("const add = (a, b) => a + b; const twice = f => (a) => f(a, a); $$bm_rt = twice(add)(4)", 0.0)? == "8"
+    assert at("var o = {f: function (a) { return a * 2 }}; $$bm_rt = o.f(4)", 0.0)? == "8"
+    assert at("var f = function g(n) { return n ? g(n - 1) + 1 : 0 }; $$bm_rt = f(9)", 0.0)? == "9"
+    assert at("x = 3; function f() { x = x + 1 } f(); f(); $$bm_rt = x", 0.0)? == "5"
+    assert at("function f() { return arguments.length + arguments[1] } $$bm_rt = f(4, 5)", 0.0)? == "7"
+    assert at("function f(a, b) { return b === undefined } $$bm_rt = f(1)", 0.0)? == "true"
+}
+
+test "exceptions" {
+    assert at("try { nothing.here } catch (e) { $$bm_rt = 'caught' }", 0.0)? == "caught"
+    assert at("try { throw 'x' } catch (e) { $$bm_rt = e } finally { $$bm_rt += 'y' }", 0.0)? == "xy"
+    assert at("function f() { throw 1 } try { f() } catch (e) { $$bm_rt = e + 1 }", 0.0)? == "2"
+    assert at("function f() { try { return 5 } catch (e) {} } f(); try { f(); throw 6 } catch (e) { $$bm_rt = e }", 0.0)? == "6"
+    assert at("for (var i = 0; i < 3; i++) { try { if (i == 1) continue; if (i == 2) break } catch (e) {} } try { throw i } catch (e) { $$bm_rt = e }", 0.0)? == "2"
+    assert at("$$bm_rt = 1; nothing.here", 0.0)? == "hello"
+}
+
+test "what cannot be compiled leaves the property alone" {
+    for x in ["$$bm_rt = ", "$$bm_rt = (1", "for (var a in b) {}", "class A {}", "$$bm_rt = `a`", "1 = 2", "$$bm_rt = 1 +", "}", "var var = 1", "break", "$$bm_rt = 'a", "@"] {
+        assert at(x, 0.0)? == "hello"
+    }
+}
+
+test "limits stop a script but nothing else" {
+    for x in [
+        "while (true) {}", "function f() { f() } f()", "var a = 'x'; while (true) a += a", "var a = []; while (true) a.push(1)", "$$bm_rt = new Array(1e9)", "var a = []; a[4e9 - 1] = 1; $$bm_rt = a.length"
+        "try { while (true) {} } catch (e) { $$bm_rt = 1 }", "var a = [1]; a.map(function f(x) { return a.map(f) })", "$$bm_rt = 'a'.padStart(1e9)", "var a = [1]; while (true) a = [a, a]"
+    ] { assert at(x, 0.0)? == "hello" }
+    let deep = ""
+    for _ in 0..5000u32 { deep.push("(") }
+    assert at("$$bm_rt = ${deep}1", 0.0)? == "hello"
+}
