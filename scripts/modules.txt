@@ -3,9 +3,13 @@
 # build generates blood/dlist/modules.blood and packages/player/src/worker/modules.ts from it, also on its
 # own with scripts/modules.sh, which also turns the comment above a module into its description there.
 #
-# To add a module, add its line, run that script, and
+# To add a module, add its line, run that script (before the first use of the new constant), and
 #  - make `eval.needs` answer its bit for the files that need it;
 #  - look for that bit before every call to its functions, which have to be `@inline(never)`.
+#
+# What two modules share goes to the core, unless one of them builds on the other: `+fx` among the functions
+# of a module puts what it shares with fx there. Its constant then has the bits of both, so that asking for
+# it asks for both; the check before a call is `modules & WARP == WARP`.
 #
 # The functions of a module are the ways into it. Everything that nothing else uses goes along, so code the
 # core needs cannot end up in a module. Those of the core are kernels that have to be fast for every file:

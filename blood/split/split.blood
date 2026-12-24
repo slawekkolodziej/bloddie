@@ -17,6 +17,8 @@ pub struct Rule {
     about: str
     /// The largest size the player's build accepts, in KB of gzip.
     limit: f64
+    /// The module it builds on, written `+name`: what the two share is there instead of in the core.
+    on: Option<str>
     entries: Vec<str>
 }
 
@@ -36,11 +38,24 @@ pub fn read_rules(text: str) -> Vec<Rule> fails { Problem } {
         if words.len() > 0 {
             if words.len() < 3 { fail Problem { message: "${words[0]}: expected a size limit and functions" } }
             let limit = std.num.parse_f64(words[1]) catch { _ => fail Problem { message: "${words[0]}: ${words[1]} is not a size" } }
-            rules.push(Rule { name: words[0].clone(), about: about.clone(), limit, entries: [w.clone() for w in words[2..]] })
+            let on: Option<str> = .None
+            let entries: Vec<str> = []
+            for w in words[2..] {
+                if !w.starts_with("+") { entries.push(w.clone()); continue }
+                let base: str = w[1..].clone()
+                if index_of(rules, base) is .None || base == CORE { fail Problem { message: "${words[0]}: there is no module $base above it" } }
+                on = .Some(base)
+            }
+            rules.push(Rule { name: words[0].clone(), about: about.clone(), limit, on, entries })
         }
         about = ""
     }
     rules
+}
+
+priv fn index_of(rules: Vec<Rule>, name: str) -> Option<u64> {
+    for i in 0..rules.len() { if rules[i].name == name { return .Some(i) } }
+    .None
 }
 
 /// Reads the text form of a module, one instruction to a line, as `wasm-opt -S` writes it.
@@ -123,14 +138,25 @@ pub fn manifest(g: Graph, rules: Vec<Rule>) -> str fails { Problem } {
     }
     let core = g.reach(g.roots, entries)
 
-    // Something two modules share is in the core: neither may count on the other being there.
-    let owners = Vec.filled<u32>(g.names.len(), 0)
+    // The module each function goes to. One that several modules use goes to the one the others build on,
+    // or else to the core: a module may not count on another one being there.
+    let home = Vec.filled<Option<u64>>(g.names.len(), .None)
+    let shared = Vec.filled<bool>(g.names.len(), false)
     for k in 0..rules.len() {
         if rules[k].name == CORE { continue }
         let others = entries.clone()
         for i in starts[k] { others[i] = false }
         let inside = g.reach(starts[k], others)
-        for i in 0..inside.len() { if inside[i] && !core[i] { owners[i] += 1 } }
+        for i in 0..inside.len() {
+            if !inside[i] || core[i] || shared[i] { continue }
+            let .Some(other) = home[i] else {
+                home[i] = .Some(k)
+                continue
+            }
+            if entries[i] { fail Problem { message: "${g.short[i]} is an entry of two modules" } }
+            home[i] = common(rules, other, k)
+            shared[i] = home[i] is .None
+        }
     }
     let out = ""
     for k in 0..rules.len() {
@@ -138,17 +164,30 @@ pub fn manifest(g: Graph, rules: Vec<Rule>) -> str fails { Problem } {
             for i in starts[k] { if !core[i] { fail Problem { message: "${g.short[i]} has to be in the core, but only a module reaches it" } } }
             continue
         }
-        let others = entries.clone()
-        for i in starts[k] {
-            others[i] = false
-            if owners[i] != 1 { fail Problem { message: "${g.short[i]} is an entry of two modules" } }
-        }
-        let inside = g.reach(starts[k], others)
         out.push("${rules[k].name}:\n")
-        for i in 0..inside.len() { if inside[i] && owners[i] == 1 { out.push("${g.names[i]}\n") } }
+        for i in 0..home.len() { if home[i] == .Some(k) { out.push("${g.names[i]}\n") } }
         out.push("\n")
     }
     out
+}
+
+/// The module that both build on, if any; a module counts as building on itself.
+priv fn common(rules: Vec<Rule>, a: u64, b: u64) -> Option<u64> {
+    let x: Option<u64> = .Some(a)
+    while x is .Some(i) {
+        let y: Option<u64> = .Some(b)
+        while y is .Some(j) {
+            if i == j { return x }
+            y = base_of(rules, j)
+        }
+        x = base_of(rules, i)
+    }
+    .None
+}
+
+priv fn base_of(rules: Vec<Rule>, i: u64) -> Option<u64> {
+    let .Some(name) = rules[i].on else { return .None }
+    index_of(rules, name)
 }
 
 /// `split RULES WAT` prints the manifest. `split RULES names BLOOD TS` writes the generated sources.

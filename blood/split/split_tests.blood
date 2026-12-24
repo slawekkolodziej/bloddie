@@ -32,6 +32,15 @@ test "what two modules share stays in the core" {
     assert split_by("a 9 app.rare\nb 9 app.odd")? == "a:\nblood$$app_app.rare$$02\n\nb:\nblood$$app_app.odd$$06\n\n"
 }
 
+test "what a module shares with the one it builds on is there" {
+    let m = split_by("a 9 app.rare\nb 9 +a app.odd")?
+    assert m == "a:\nblood$$app_app.rare$$02\nblood$$app_app.deep$$04\n\nb:\nblood$$app_app.odd$$06\n\n"
+    // Two that build on the same one share there, too, and asking for one asks for the other.
+    assert split_by("c 9 app.main\na 9 +c app.rare\nb 9 +c app.odd")?.contains("\n\na:\nblood$$app_app.rare$$02\n\nb:\nblood$$app_app.odd$$06\n\n")
+    assert in_ts(read_rules("a 9 app.rare\nb 9 +a app.odd")?).contains("export const B = 3\n")
+    assert complaint("b 9 +a app.odd\na 9 app.rare").contains("no module a")
+}
+
 test "what a table refers to stays in the core" {
     assert split_by("a 9 app.rare\ncore 9 app.closure app.shared")?.starts_with("a:\n")
 }
