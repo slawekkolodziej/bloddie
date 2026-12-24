@@ -8,5 +8,8 @@ blood build engine --release --target wasm32-unknown-unknown --emit cdylib -o "$
 wasm-opt -O3 --enable-simd --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext \
   --enable-mutable-globals --strip-debug --strip-producers "$out/engine.raw.wasm" -o "$out/engine.wasm"
 for f in engine.raw.wasm engine.wasm; do
-  echo "$f: $(wc -c < "$out/$f") bytes, $(gzip -9c "$out/$f" | wc -c) gzip"
+  node -e '
+    const { readFileSync } = require("node:fs"), z = require("node:zlib"), b = readFileSync(process.argv[1])
+    console.log(`${process.argv[2]}: ${b.length} bytes, ${z.gzipSync(b, { level: 9 }).length} gzip, ${z.brotliCompressSync(b).length} brotli`)
+  ' "$out/$f" "$f"
 done

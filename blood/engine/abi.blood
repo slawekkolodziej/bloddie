@@ -23,8 +23,3 @@ pub fn bl_command(h: u64, id: u32, cmd: u32, a: f32, b: f32) -> i32 { command(h,
 
 @export("bl_tick")
 pub fn bl_tick(h: u64, id: u32, now_ms: f64, mut out: [f32]) -> i32 { tick(h, id, now_ms, mut out) }
-
-@export("bl_render")
-pub fn bl_render(h: u64, id: u32, fresh: u32, mut px: [u8], mut rect: [i32]) -> i32 {
-    render(h, id, fresh, mut px, mut rect)
-}
