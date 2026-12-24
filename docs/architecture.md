@@ -72,11 +72,30 @@ parallel and shows the first frame when they are there.
 - A download that fails leaves features out of the animations that wanted them, with one warning. The next
   animation tries again.
 
+## Images
+
+A file says how large an image is, which is often many times what the canvas shows. So the worker
+(`images.ts`) asks the engine which images a frame has and how many device pixels each covers, and decodes
+just that:
+
+- **When**: the first frame waits for its own images and no others. After that images are decoded a second
+  before they are seen. If one is late, the clock stands still instead of drawing a frame without it.
+- **Size**: the largest it gets on the canvas in the frames known so far, never more than the file has.
+  When the canvas grows, the old version stays until the sharper one is there; smaller ones wait 5 seconds.
+- **Quality**: `createImageBitmap` shrinks with all pixels taken into account in Chromium and Firefox. A test
+  picture tells browsers that skip some, which halve step by step instead.
+- **Memory**: 12 million pixels for the whole page, so 64 MB with the smaller copies the rasterizer makes. Beyond
+  it, what is needed last goes first, and off-screen animations before all others. Only images of the frame
+  on display may exceed it, and those are made smaller if together they are too large. The files stay in memory.
+- **Sharing**: animations of the same file or image address share pixels in the engine.
+
+Firefox and Safari need the page's main thread for decoding, so there a busy page delays images.
+
 ## Size budget (gzip)
 
 Main-thread entry 3 KB, worker 6 KB, core 110 KB, each module 30 KB: one that outgrows this should be
 two. Text without embedded glyphs loads another 2 KB (`fonts.js`) next to the worker, and files with images
-1 KB (`images.js`). `pnpm build` prints all of them, also with brotli. `std.json` is not used in the engine: its exact
+4 KB (`images.js`). `pnpm build` prints all of them, also with brotli. `std.json` is not used in the engine: its exact
 float tables alone are 33 KB.
 
 ## Failure

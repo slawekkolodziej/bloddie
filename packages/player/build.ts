@@ -45,7 +45,7 @@ for (const name of readdirSync(dist).filter((name) => name.endsWith('.d.ts'))) {
   writeFileSync(file, readFileSync(file, 'utf8').replace(/(from '\.\/[\w-]+)\.ts'/g, "$1.js'"))
 }
 
-const budgets: Record<string, number> = { 'index.js': 3, 'element.js': 1.5, 'worker.js': 6, 'fonts.js': 2.25, 'images.js': 1, 'engine.wasm': 110 }
+const budgets: Record<string, number> = { 'index.js': 3, 'element.js': 1.5, 'worker.js': 6, 'fonts.js': 2.25, 'images.js': 4, 'engine.wasm': 110 }
 /** Each of the engine's modules, which only some files need. One that outgrows this should be two. */
 const MODULE_BUDGET = 30
 for (const name of readdirSync(dist)) if (/^(?!engine\.).*\.wasm$/.test(name)) budgets[name] = MODULE_BUDGET

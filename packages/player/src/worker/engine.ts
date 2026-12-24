@@ -14,6 +14,8 @@ export interface Exports {
   bl_info(h: bigint, id: number, out: number, n: number): number
   bl_string(h: bigint, id: number, kind: number, index: number, out: number, n: number, nums: number, m: number): number
   bl_image(h: bigint, id: number, index: number, w: number, height: number, rgba: number, len: number): number
+  bl_image_share(h: bigint, id: number, index: number, other: number, otherIndex: number): number
+  bl_images(h: bigint, id: number, frame: number, out: number, n: number): number
   bl_view(h: bigint, id: number, w: number, height: number, fit: number, ax: number, ay: number): number
   bl_command(h: bigint, id: number, cmd: number, a: number, b: number): number
   bl_tick(h: bigint, id: number, now: number, out: number, n: number): number
@@ -57,7 +59,6 @@ export class LostError extends Error {}
 
 const reasons: Record<number, string> = {
   [-2]: 'This is not a Lottie file',
-  [-3]: 'This file needs a feature that is not supported',
   [-4]: 'This file is too large or too deeply nested',
   [-5]: 'Bad argument',
 }

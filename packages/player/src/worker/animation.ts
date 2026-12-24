@@ -4,6 +4,7 @@ import type { AnimationInfo, PlayerOptions } from '../types.ts'
 import type { Paced } from './budget.ts'
 import { EngineError, TEXT, Tick, ZIP, type Engine } from './engine.ts'
 import type { Letterer } from './fonts.ts'
+import type { Album } from './images.ts'
 import { acquire, loadFonts, loadImages, release } from './load.ts'
 
 const fits = ['contain', 'cover', 'fill', 'none', 'scale-down']
@@ -49,6 +50,8 @@ export class Animation implements Paced {
   seen = 0
   /** Timestamp of the last tick; 0 means the gap until the next one does not count. */
   last = 0
+  /** Its images, if it has any. */
+  album: Album | undefined
   /** Frames to try, best first, for a still that is not blank. */
   stills: number[] = []
 
@@ -105,28 +108,30 @@ export class Animation implements Paced {
     if (/\.lottie([?#]|$)/i.test(this.#url ?? '')) engine.extend(ZIP)
     const data = await bytes
     if (!alive()) return false
-    const handle = await engine.load(data)
+    const handle = (this.#handle = await engine.load(data))
     const { images, ...info } = engine.info(handle)
+    this.info = info
     this.#asked = engine.needs(handle)
     // Most text needs both, and the second would otherwise wait for the first.
     if (this.#asked & TEXT) loadFonts().catch(() => {})
-    const [skipped, missing] = await Promise.all([
-      images
-        ? loadImages().then(
-            (it) => it.supplyImages(engine, handle, images, this.#url, alive),
-            (error) => [`Images were left out: ${error.message}`],
-          )
-        : [],
-      engine.extend(this.#asked),
-    ])
-    info.warnings.push(...skipped, ...missing.map((part) => `${part}.wasm could not be loaded, so some features are left out`))
-    if (!alive()) return engine.unload(handle), false
+    const extending = engine.extend(this.#asked)
+    if (images) {
+      await loadImages()
+        .then((it) => it.illustrate(this, engine, handle, images, data, this.#url, extending))
+        .catch((error) => info.warnings.push(`Images were left out: ${error.message}`))
+    }
+    info.warnings.push(...(await extending).map((part) => `${part}.wasm could not be loaded, so some features are left out`))
     this.engine = engine
-    this.info = info
-    this.#handle = handle
+    if (!alive()) return this.close(), false
     this.#resized = true
     this.last = 0
     return true
+  }
+
+  /** Something arrived, so the frame may look different. */
+  refresh() {
+    this.dirty = true
+    this.wake()
   }
 
   /** What makes a freshly opened file this animation. Separate steps, since one failing should not stop the rest. */
@@ -178,13 +183,11 @@ export class Animation implements Paced {
     const { engine } = this
     if (!engine) return
     engine.slot(this.#handle, name, json)
+    this.album?.resize()
     const needs = engine.needs(this.#handle)
     if (!(needs & ~this.#asked)) return
     this.#asked |= needs
-    engine.extend(needs).then(() => {
-      this.dirty = true
-      this.wake()
-    })
+    engine.extend(needs).then(() => this.refresh())
   }
 
   resize(width: number, height: number, ratio: number) {
@@ -195,7 +198,7 @@ export class Animation implements Paced {
 
   /** Shows a frame that stands for the whole animation instead of playing it. */
   still() {
-    const [start, end] = this.#range()
+    const [start, end] = this.range()
     const marker = this.info!.markers.find(({ name }) => /^reduced.?motion$/i.test(name))
     const at = (part: number) => start + (end - start) * part
     this.command(Cmd.Pause)
@@ -228,11 +231,12 @@ export class Animation implements Paced {
   draw(): boolean {
     this.dirty = false
     const engine = this.engine!
-    if (this.#resized) this.#fit(engine)
+    if (this.#resized) this.fit(engine)
     // What is drawn already may lack something that came with a new module.
     if (this.#modules !== engine.modules) this.evict()
     this.#modules = engine.modules
     if (!this.width || !this.height) return false
+    if (this.album?.holds(this.stills)) return false
     const fresh = !this.#px
     if (fresh) {
       this.#pxSize = this.width * this.height * 4
@@ -281,8 +285,7 @@ export class Animation implements Paced {
       () => {
         if (this.engine !== engine) return
         this.#lettering = false
-        this.dirty = true
-        this.wake()
+        this.refresh()
       },
       // Without the code for it, text stays out and nothing is asked again.
       (error) => console.warn(`bloddie: text was left out: ${error.message}`),
@@ -298,7 +301,10 @@ export class Animation implements Paced {
     else letterer.close()
   }
 
-  #dismiss() {
+  /** Without an `engine` there is none any more to tell about it. */
+  #dismiss(engine?: Engine) {
+    this.album?.close(engine, this.failed)
+    this.album = undefined
     this.#letterer?.close()
     this.#letterer = undefined
     this.#lettering = false
@@ -315,8 +321,8 @@ export class Animation implements Paced {
     if (this.#file) release(this.#url!, this.#file)
     this.#file = undefined
     const { engine } = this
-    this.#dismiss()
     if (!engine) return
+    this.#dismiss(engine)
     this.evict()
     this.engine = undefined
     engine.unload(this.#handle)
@@ -344,24 +350,28 @@ export class Animation implements Paced {
     return segment ? [segment[0], segment[1]] : [0, 0]
   }
 
-  #range(): [number, number] {
-    const { firstFrame, lastFrame, markers } = this.info!
-    const { segment } = this.options
-    const unknown = typeof segment === 'string' && !markers.some(({ name }) => name === segment)
-    const [start, end] = unknown ? [0, 0] : this.#segment(segment)
+  /** The frames that play. */
+  range(): [number, number] {
+    const { firstFrame, lastFrame } = this.info!
+    let [start, end] = [0, 0]
+    try {
+      ;[start, end] = this.#segment(this.options.segment)
+    } catch {
+      // Setting it has told about the unknown marker already.
+    }
     return start === end ? [firstFrame, lastFrame] : [start, end]
   }
 
   /** Whole cycles of an endless loop change nothing, so a day in a hidden tab costs no more than a minute. */
   #shorten(gap: number) {
     const { loop, speed = 1 } = this.options
-    const [start, end] = this.#range()
+    const [start, end] = this.range()
     // Two iterations, because with `bounce` only every second one starts over.
     const cycle = (2000 * Math.abs(end - start)) / (this.info!.frameRate * Math.abs(speed))
     return loop === true && cycle > 0 ? gap % cycle : gap
   }
 
-  #fit(engine: Engine) {
+  fit(engine: Engine) {
     const { fit = 'contain', align = [0.5, 0.5], maxPixelRatio = 2, maxPixels = 2_073_600 } = this.options
     const [w, h, ratio] = this.#target as [number, number, number]
     const scale = Math.min(1, maxPixelRatio / ratio, Math.sqrt(maxPixels / (w * h || 1)))

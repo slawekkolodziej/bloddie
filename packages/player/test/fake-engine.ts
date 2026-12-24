@@ -111,10 +111,25 @@ export function fakeEngine(): Exports {
       new Float32Array(memory.buffer, nums, 2).set([x, y])
       return data.length
     },
-    bl_image(_, id, index, w, height, rgba) {
-      // The first pixel of an image replaces the green and blue of every frame.
-      get(id)!.json.tint = [...bytes(rgba, 4)]
-      get(id)!.json.assets[index].decoded = [w, height]
+    bl_image(_, id, index, w, height, rgba, len) {
+      if (len) console.log(`decoded ${w}x${height}`)
+      Object.assign(get(id)!.json.assets[index], { rgba: len ? [...bytes(rgba, 4)] : undefined, decoded: [w, height] })
+      get(id)!.drawn = NaN
+      return 0
+    },
+    bl_image_share(_, id, index, other, otherIndex) {
+      const from = get(other)!.json.assets[otherIndex]
+      Object.assign(get(id)!.json.assets[index], { rgba: from.rgba, decoded: from.decoded })
+      return 0
+    },
+    bl_images(_, id, frame, out, n) {
+      // Assets are as large on the canvas as in the file, scaled with it, in frames `from` to before `to`.
+      const a = get(id)
+      if (!a) return -1
+      const { w, assets } = a.json
+      const sizes = assets.flatMap((it: any) =>
+        frame >= (it.from ?? 0) && frame < (it.to ?? Infinity) ? [(it.w * a.width) / w, (it.h * a.width) / w] : [0, 0])
+      new Float32Array(memory.buffer, out, n).set(sizes)
       return 0
     },
     bl_view(_, id, w, height) {
@@ -174,7 +189,9 @@ export function fakeEngine(): Exports {
       const frame = Math.floor(a.frame)
       if (!fresh && frame === a.drawn) return 0
       a.drawn = frame
-      const [, g, b] = a.json.tint ?? [0, 100, 200]
+      // The first image that is there and in this frame replaces green and blue with those of its first pixel.
+      const image = a.json.assets?.find((it: any) => it.rgba && frame >= (it.from ?? 0) && frame < (it.to ?? Infinity))
+      const [, g, b] = image?.rgba ?? [0, 100, 200]
       const color = frame < (a.trouble.blankBefore ?? 0) ? 0 : ((255 << 24) | (b << 16) | (g << 8) | (frame & 255)) >>> 0
       new Uint32Array(memory.buffer, px, len >> 2).fill(color)
       new Int32Array(memory.buffer, rect, 4).set([0, 0, a.width, a.height])
