@@ -1,0 +1,121 @@
+namespace eval
+
+/// Affine map of 3D space in After Effects' axes: x right, y down, z away from the viewer.
+/// Columns are the images of the axes (`x*`, `y*`, `z*`) and of the origin (`t*`).
+@derive(Copy, Eq, Show)
+priv struct Space {
+    xx: f32, xy: f32, xz: f32
+    yx: f32, yy: f32, yz: f32
+    zx: f32, zy: f32, zz: f32
+    tx: f32, ty: f32, tz: f32
+}
+
+priv const FLAT: Space = Space {
+    xx: 1.0, xy: 0.0, xz: 0.0
+    yx: 0.0, yy: 1.0, yz: 0.0
+    zx: 0.0, zy: 0.0, zz: 1.0
+    tx: 0.0, ty: 0.0, tz: 0.0
+}
+
+/// A 2D map that leaves depth alone.
+@inline
+priv fn lift(m: geom.Mat) -> Space {
+    Space { xx: m.a, xy: m.b, yx: m.c, yy: m.d, tx: m.tx, ty: m.ty, ..FLAT }
+}
+
+/// What is left when depth is dropped: how lottie-web's canvas and SVG renderers show 3D layers.
+@inline
+priv fn flatten(s: Space) -> geom.Mat {
+    geom.Mat { a: s.xx, b: s.xy, c: s.yx, d: s.yy, tx: s.tx, ty: s.ty }
+}
+
+/// `then(outer, inner)` applies `inner` first.
+priv fn then(m: Space, n: Space) -> Space {
+    Space {
+        xx: m.xx * n.xx + m.yx * n.xy + m.zx * n.xz
+        xy: m.xy * n.xx + m.yy * n.xy + m.zy * n.xz
+        xz: m.xz * n.xx + m.yz * n.xy + m.zz * n.xz
+        yx: m.xx * n.yx + m.yx * n.yy + m.zx * n.yz
+        yy: m.xy * n.yx + m.yy * n.yy + m.zy * n.yz
+        yz: m.xz * n.yx + m.yz * n.yy + m.zz * n.yz
+        zx: m.xx * n.zx + m.yx * n.zy + m.zx * n.zz
+        zy: m.xy * n.zx + m.yy * n.zy + m.zy * n.zz
+        zz: m.xz * n.zx + m.yz * n.zy + m.zz * n.zz
+        tx: m.xx * n.tx + m.yx * n.ty + m.zx * n.tz + m.tx
+        ty: m.xy * n.tx + m.yy * n.ty + m.zy * n.tz + m.ty
+        tz: m.xz * n.tx + m.yz * n.ty + m.zz * n.tz + m.tz
+    }
+}
+
+/// Rotations in degrees; X is applied last, the order After Effects uses.
+priv fn turn(rx: f32, ry: f32, rz: f32) -> Space {
+    let k = std.f32.PI / 180.0
+    let (sx, cx) = (rx * k).sin_cos()
+    let (sy, cy) = (ry * k).sin_cos()
+    let x = Space { yy: cx, yz: sx, zy: -sx, zz: cx, ..FLAT }
+    let y = Space { xx: cy, xz: -sy, zx: sy, zz: cy, ..FLAT }
+    then(then(x, y), lift(geom.Mat.rotation(rz)))
+}
+
+/// `.None` when the map collapses space.
+priv fn unmap(m: Space) -> Option<Space> {
+    let cxx = m.yy * m.zz - m.yz * m.zy
+    let cyx = m.yz * m.zx - m.yx * m.zz
+    let czx = m.yx * m.zy - m.yy * m.zx
+    let det = m.xx * cxx + m.xy * cyx + m.xz * czx
+    if !det.is_finite() || det.abs() < 1e-12 { return .None }
+    let k = 1.0 / det
+    let r = Space {
+        xx: cxx * k
+        xy: (m.xz * m.zy - m.xy * m.zz) * k
+        xz: (m.xy * m.yz - m.xz * m.yy) * k
+        yx: cyx * k
+        yy: (m.xx * m.zz - m.xz * m.zx) * k
+        yz: (m.xz * m.yx - m.xx * m.yz) * k
+        zx: czx * k
+        zy: (m.xy * m.zx - m.xx * m.zy) * k
+        zz: (m.xx * m.yy - m.xy * m.yx) * k
+        ..FLAT
+    }
+    let t = then(r, Space { tx: -m.tx, ty: -m.ty, tz: -m.tz, ..FLAT })
+    .Some(t)
+}
+
+/// A camera: the map into its own space (z is depth), its zoom in pixels, and the image centre.
+@derive(Copy)
+priv struct Camera { view: Space, zoom: f32, cx: f32, cy: f32 }
+
+/// The affine map closest to the perspective one around `at`. Exact for a layer facing the camera;
+/// a tilted layer keeps its size and slant but not its converging edges. `.None` behind the camera.
+priv fn project(cam: Camera, world: Space, at: geom.Vec2) -> Option<geom.Mat> {
+    let m = then(cam.view, world)
+    let depth = m.xz * at.x + m.yz * at.y + m.tz
+    if !(depth > 1e-3 * cam.zoom) || !(cam.zoom > 0.0) { return .None }
+    let k = cam.zoom / depth
+    let x = (m.xx * at.x + m.yx * at.y + m.tx) / depth
+    let y = (m.xy * at.x + m.yy * at.y + m.ty) / depth
+    let a = k * (m.xx - x * m.xz)
+    let b = k * (m.xy - y * m.xz)
+    let c = k * (m.yx - x * m.yz)
+    let d = k * (m.yy - y * m.yz)
+    .Some(geom.Mat {
+        a, b, c, d
+        tx: cam.cx + cam.zoom * x - a * at.x - c * at.y
+        ty: cam.cy + cam.zoom * y - b * at.x - d * at.y
+    })
+}
+
+/// Turns a camera at `eye` towards `target`, keeping the horizon level.
+priv fn aim(dx: f32, dy: f32, dz: f32) -> Space {
+    let len = (dx * dx + dy * dy + dz * dz).sqrt()
+    if !(len > 1e-6) { return FLAT }
+    let f = Space { zx: dx / len, zy: dy / len, zz: dz / len, ..FLAT }
+    let side = (f.zz * f.zz + f.zx * f.zx).sqrt()
+    let rx = if side > 1e-6 { f.zz / side } else { 1.0 }
+    let rz = if side > 1e-6 { -f.zx / side } else { 0.0 }
+    Space {
+        xx: rx, xy: 0.0, xz: rz
+        yx: f.zy * rz, yy: f.zz * rx - f.zx * rz, yz: -f.zy * rx
+        ..f
+    }
+}
