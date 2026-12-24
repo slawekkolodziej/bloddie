@@ -1,0 +1,101 @@
+namespace eval
+
+/// The path a text layer runs along, measured.
+priv struct Walk {
+    path: geom.Path
+    line: geom.Contour
+    /// Distance from the start of the path to the end of each segment.
+    ends: Vec<f32>
+    /// The next two hold only for the path as it is now; `total == 0` means there is nothing to follow.
+    total: f32
+    reversed: bool
+}
+
+priv fn new_walk() -> Walk { Walk { path: geom.Path.new(), line: geom.Contour.new(), ends: [], total: 0.0, reversed: false } }
+
+priv fn load_walk(mut ev: Evaluator, mut k: Walk, comp: model.Comp, shape: model.Prop, reversed: bool, t: f32) {
+    k.path.clear()
+    k.ends.clear()
+    k.total = 0.0
+    k.reversed = reversed
+    path_at(comp, shape, t, false, mut k.path)
+    if !k.path.is_sane() || !spend(mut ev, k.path.pts.len() * 4) { return }
+    let from = geom.Cursor {}
+    if !k.path.next_contour(mut from, mut k.line) { return }
+    for s in k.line.segs {
+        k.total += s.length()
+        k.ends.push(k.total)
+    }
+}
+
+/// Where the path is after `d`, and its direction there. Closed paths go round again, open ones
+/// continue straight on at both ends.
+priv fn walk_to(k: Walk, d: f32) -> (geom.Vec2, geom.Vec2) {
+    let d = if k.reversed { k.total - d } else { d }
+    if k.line.closed { d -= (d / k.total).floor() * k.total }
+    let lo: u64 = 0
+    let hi = k.ends.len()
+    while hi - lo > 1 {
+        let mid = lo + (hi - lo) / 2
+        if k.ends[mid - 1] <= d { lo = mid } else { hi = mid }
+    }
+    let s = k.line.segs[lo]
+    let before = if lo == 0 { 0.0 } else { k.ends[lo - 1] }
+    let len = k.ends[lo] - before
+    let along = (d - before).max(0.0).min(len)
+    let u = if len > 0.0 { s.t_after(0.0, along, len) } else { 0.0 }
+    let dir = s.c.dir(u)
+    let at = s.c.at(u).add(dir.scale(d - before - along))
+    (at, if k.reversed { dir.scale(-1.0) } else { dir })
+}
+
+/// How a text layer sits on its path, the same for all of its units.
+@derive(Copy)
+priv struct Rail {
+    /// Distance along the path at x = 0.
+    start: f32
+    left: f32
+    top: f32
+    /// Turn with the path instead of standing upright.
+    turns: bool
+}
+
+priv fn rail_of(k: Walk, comp: model.Comp, l: model.TextLayer, doc: model.TextDoc, t: f32) -> Rail {
+    let first = num_at(comp, l.path_first_margin, t, 0.0)
+    let last = num_at(comp, l.path_last_margin, t, 0.0)
+    let part = align_of(doc.justify)
+    let margin = if part == 0.0 { first } else if part == 1.0 { last } else { first + last }
+    let width = if doc.has_box { doc.box_w } else { 0.0 }
+    Rail {
+        start: margin + part * (k.total - width), left: if doc.has_box { doc.box_x } else { 0.0 }
+        top: if doc.has_box { doc.box_y } else { 0.0 }, turns: l.path_perpendicular
+    }
+}
+
+/// The place on the path for something at `at` in the straight layout.
+priv fn on_path(k: Walk, r: Rail, at: geom.Vec2) -> geom.Mat {
+    let (p, dir) = walk_to(k, r.start + at.x - r.left)
+    let down = geom.Mat.translate(0.0, at.y - r.top)
+    if !r.turns { return geom.Mat { tx: p.x, ty: p.y + down.ty, ..geom.IDENTITY } }
+    geom.Mat { a: dir.x, b: dir.y, c: -dir.y, d: dir.x, tx: p.x, ty: p.y }.mul(down)
+}
+
+/// Spreads each line over the whole path, first character at the first margin and last one at the
+/// last, by moving the units of the straight layout.
+priv fn force_align(mut w: Typing, comp: model.Comp, l: model.TextLayer, r: Rail, t: f32) {
+    let first = num_at(comp, l.path_first_margin, t, 0.0)
+    let last = w.walk.total + num_at(comp, l.path_last_margin, t, 0.0)
+    for n in 0..w.lines.len() {
+        let line = w.lines[n]
+        let at = line.at.to_u64()
+        let end = at + line.len.to_u64()
+        while end > at && w.units[end - 1].space { end -= 1 }
+        if end == at { continue }
+        let from = first + w.units[at].advance * 0.5
+        let room = last - w.units[end - 1].advance * 0.5 - from
+        for i in at..end {
+            let part = if end - at > 1 { (i - at).to_f32() / (end - at - 1).to_f32() } else { 0.0 }
+            w.units[i].x = from + room * part - w.units[i].advance * 0.5 - r.start + r.left
+        }
+    }
+}

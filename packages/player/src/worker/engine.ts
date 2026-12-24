@@ -15,6 +15,8 @@ export interface Exports {
   bl_command(h: bigint, id: number, cmd: number, a: number, b: number): number
   bl_tick(h: bigint, id: number, now: number, out: number, n: number): number
   bl_render(h: bigint, id: number, fresh: number, px: number, len: number, rect: number, n: number): number
+  bl_glyph_want(h: bigint, id: number, index: number, out: number, n: number, nums: number, m: number): number
+  bl_glyph(h: bigint, id: number, slot: number, w: number, height: number, ptr: number, len: number, nums: number, m: number): number
   bl_slot(h: bigint, id: number, name: number, nameLen: number, json: number, jsonLen: number): number
 }
 
@@ -23,6 +25,8 @@ export const enum Text {
   Marker,
   Font,
   Warning,
+  FontStyle,
+  FontSource,
 }
 
 export const enum Tick {
@@ -145,6 +149,34 @@ export class Engine {
 
   image(id: number, index: number, { width, height, data }: ImageData) {
     check(this.#with(data, (ptr) => this.#x.bl_image(this.#h, id, index, width, height, ptr, data.length)))
+  }
+
+  fonts(id: number, limit: number) {
+    check(this.#x.bl_info(this.#h, id, this.#scratch, 9))
+    return Array.from({ length: Math.min(limit, this.#numbers(8)[7]!) }, (_, i) => {
+      const { text: family, a: weight } = this.text(id, Text.Font, i)
+      return { family, weight, style: this.text(id, Text.FontStyle, i).text, source: this.text(id, Text.FontSource, i).text }
+    })
+  }
+
+  /** Whether the last render had to leave text out because nobody has drawn its glyphs yet. */
+  lacks(id: number): boolean {
+    return this.#x.bl_glyph_want(this.#h, id, 0, 0, 0, 0, 0) >= 0
+  }
+
+  /** The text's length, slot, font, size and line width of a missing glyph; its text goes to `ptr`. */
+  want(id: number, index: number, ptr: number, room: number): number[] | undefined {
+    const length = this.#x.bl_glyph_want(this.#h, id, index, ptr, room, this.#scratch, 4)
+    return length < 0 ? undefined : [length, ...this.#numbers(4)]
+  }
+
+  glyph(id: number, slot: number, w: number, height: number, pixels: Uint8Array | Uint8ClampedArray, ...nums: [advance: number, left: number, top: number]) {
+    check(
+      this.#with(pixels, (ptr) => {
+        this.#floats.set(nums, this.#scratch >> 2)
+        return this.#x.bl_glyph(this.#h, id, slot, w, height, ptr, pixels.length, this.#scratch, 3)
+      }),
+    )
   }
 
   view(id: number, width: number, height: number, fit: number, x: number, y: number) {

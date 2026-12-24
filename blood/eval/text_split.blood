@@ -1,0 +1,114 @@
+namespace eval
+
+/// More than any screen can show at a readable size.
+priv const MAX_UNITS: u64 = 16384
+/// Longer words are drawn in pieces, which bounds the bitmap one of them takes.
+priv const MAX_WORD: u32 = 48
+/// After Effects' own limits for a font size.
+priv const MIN_SIZE: f32 = 0.1
+priv const MAX_SIZE: f32 = 1296.0
+/// Small capitals in After Effects.
+priv const SMALL_CAPS: f32 = 0.8
+
+/// Splits `doc` into units, without positions. `whole` keeps words together where the host draws
+/// them, for its kerning, ligatures and joined letters.
+priv fn split(mut ev: Evaluator, mut w: Typing, comp: model.Comp, doc: model.TextDoc, whole: bool) {
+    w.chars.clear()
+    w.units.clear()
+    w.stops.clear()
+    if !spend(mut ev, comp.glyphs.len()) { return }
+    let embedded = index_outlines(mut w, comp, doc.font)
+    let text: view str = comp.names[doc.text.to_u64()]
+    let size = doc.size.max(MIN_SIZE).min(MAX_SIZE)
+    let at: u64 = 0
+    let before: u32 = 0
+    let flags: u32 = 0
+    let joins = false
+    let length: u32 = 0
+    while at < text.len() && w.units.len() < MAX_UNITS {
+        let d = std.text.decode_char(text, at)
+        at += d.len
+        let c: u32 = d.c
+        let after_cr = before == '\r'
+        before = c
+        if c < ' ' && c != '\t' {
+            if c == '\r' || c == 3 || (c == '\n' && !after_cr) { w.stops.push(w.units.len().to_u32()) }
+            joins = false
+            continue
+        }
+        let shown = if c == '\t' { ' ' } else if doc.caps == 0 { c } else { capital(c) }
+        let own = if doc.caps == 2 && shown != c { size * SMALL_CAPS } else { size }
+        // Beyond the first 256 characters a glyph is found by looking at all of them.
+        if !spend(mut ev, if shown < 256 { 1 } else { 1 + comp.glyphs.len() }) { return }
+        let glyph = outline_index(w, comp, doc.font, shown)
+        let space = is_space(c)
+        flags = if is_flag_half(c) { flags + 1 } else { 0 }
+        let from = w.chars.len().to_u32()
+        let _ = w.chars.push_scalar(shown)
+        let to = w.chars.len().to_u32()
+        let dir = direction(c)
+
+        // Files with outlines have them for every character they show, marks included.
+        if glyph == model.NONE && w.units.len() > 0 && !starts_line(w) {
+            let last = w.units[w.units.len() - 1]
+            let bound = is_mark(c) || joins || (flags > 0 && flags % 2 == 0)
+            let word = (whole || is_joined(c)) && !space && !last.breaks && !last.space && last.size == own && !is_ideograph(c)
+            if last.glyph == model.NONE && (bound || word) && length < MAX_WORD {
+                w.units[w.units.len() - 1].to = to
+                w.units[w.units.len() - 1].breaks = ends_word(c)
+                if last.dir == .Neutral || last.dir == .Digit { w.units[w.units.len() - 1].dir = dir }
+                length += 1
+                joins = c == ZWJ
+                continue
+            }
+        }
+        joins = false
+        length = 1
+        w.units.push(Unit {
+            c: shown, from, to, glyph, host: if embedded && space { NO_HOST } else { model.NONE }
+            size: own, advance: 0.0, x: 0.0, y: 0.0
+            space, breaks: space && c != 0xA0 || ends_word(c), dir
+        })
+    }
+}
+
+/// Marks a unit that has no picture anywhere: a space missing from the embedded glyphs.
+priv const NO_HOST: u32 = 0xFFFF_FFFE
+
+priv fn starts_line(w: Typing) -> bool { w.stops.len() > 0 && w.stops[w.stops.len() - 1].to_u64() == w.units.len() }
+
+@inline
+priv fn ends_word(c: u32) -> bool { c == '-' || c == 0x2010 || c == 0x2013 || c == 0x2014 || c == 0x200B || is_ideograph(c) }
+
+/// Fills the lookup table for the first 256 characters. Answers whether the font has any outlines.
+priv fn index_outlines(mut w: Typing, comp: model.Comp, font: u32) -> bool {
+    w.outlines.clear()
+    if comp.glyphs.len() == 0 || font.to_u64() >= comp.fonts.len() { return false }
+    for _ in 0u32..256 { w.outlines.push(model.NONE) }
+    let f = comp.fonts[font.to_u64()]
+    let any = false
+    for i in 0..comp.glyphs.len() {
+        let g = comp.glyphs[i]
+        if g.family != f.family { continue }
+        any = true
+        if g.ch >= 256 { continue }
+        // The right style wins over an earlier one.
+        let had = w.outlines[g.ch.to_u64()]
+        if had == model.NONE || (g.style == f.style && comp.glyphs[had.to_u64()].style != f.style) { w.outlines[g.ch.to_u64()] = i.to_u32() }
+    }
+    any
+}
+
+priv fn outline_index(w: Typing, comp: model.Comp, font: u32, c: u32) -> u32 {
+    if w.outlines.len() == 0 { return model.NONE }
+    if c < 256 { return w.outlines[c.to_u64()] }
+    let f = comp.fonts[font.to_u64()]
+    let found = model.NONE
+    for i in 0..comp.glyphs.len() {
+        let g = comp.glyphs[i]
+        if g.ch != c || g.family != f.family { continue }
+        if g.style == f.style { return i.to_u32() }
+        if found == model.NONE { found = i.to_u32() }
+    }
+    found
+}

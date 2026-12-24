@@ -1,0 +1,114 @@
+namespace eval
+
+/// Rounding slack, so that a box measured from its own text still fits it.
+priv const BOX_SLACK: f32 = 0.01
+
+/// Breaks the units into lines and gives each its place, in layer space. Advances are known.
+priv fn lay_out(mut w: Typing, doc: model.TextDoc, ascent: f32) {
+    w.lines.clear()
+    let size = doc.size.max(MIN_SIZE).min(MAX_SIZE)
+    let step = if doc.line_height == 0.0 { size * 1.2 } else { doc.line_height }
+    let rise = ascent * 0.01 * size
+    let gap = doc.tracking * 0.001 * size
+    let top = if doc.has_box { doc.box_y + rise } else { 0.0 } - doc.baseline
+    let at: u64 = 0
+    let next: u64 = 0
+    loop {
+        let end = if next < w.stops.len() { w.stops[next].to_u64() } else { w.units.len() }
+        // A paragraph that starts below its box is hidden, as in After Effects.
+        if doc.has_box && w.lines.len().to_f32() * step > doc.box_h - rise && w.lines.len() > 0 {
+            w.units.truncate(at)
+            return
+        }
+        loop {
+            let to = if doc.has_box { fitting(w, at, end, doc.box_w, gap) } else { end }
+            let line = Group { at: at.to_u32(), len: (to - at).to_u32(), advance: 0.0 }
+            place(mut w, line, doc, gap, top + w.lines.len().to_f32() * step, to == end)
+            at = to
+            if at == end { break }
+        }
+        if next >= w.stops.len() { return }
+        next += 1
+    }
+}
+
+/// How many units from `at` fit in `width`; at least one. Spaces may hang over the edge.
+priv fn fitting(w: Typing, at: u64, end: u64, width: f32, gap: f32) -> u64 {
+    let x: f32 = 0.0
+    let good = at
+    for i in at..end {
+        let u = w.units[i]
+        if !u.space && i > at && x + u.advance > width + BOX_SLACK { return if good > at { good } else { i } }
+        x += u.advance + gap
+        if u.breaks { good = i + 1 }
+    }
+    end
+}
+
+/// Positions one line and appends it to `w.lines`. `last` ends a paragraph.
+priv fn place(mut w: Typing, l: Group, doc: model.TextDoc, gap: f32, y: f32, last: bool) {
+    let at = l.at.to_u64()
+    let end = at + l.len.to_u64()
+    // Spaces at the end do not count for alignment, nor does the gap after the last character.
+    let solid = end
+    while solid > at && w.units[solid - 1].space { solid -= 1 }
+    let width: f32 = 0.0
+    let spaces: f32 = 0.0
+    for i in at..solid {
+        width += w.units[i].advance + gap
+        if w.units[i].space { spaces += 1.0 }
+    }
+    if solid > at { width -= gap }
+
+    let box_w = if doc.has_box { doc.box_w } else { 0.0 }
+    let stretch: f32 = 0.0
+    if doc.justify >= 3 && doc.has_box && (!last || doc.justify == 6) && spaces > 0.0 && width < box_w {
+        stretch = (box_w - width) / spaces
+        width = box_w
+    }
+    let x = (if doc.has_box { doc.box_x } else { 0.0 }) + align_of(doc.justify) * (box_w - width)
+    let turned = visual_order(mut w, Group { len: (solid - at).to_u32(), ..l }, doc.rtl)
+    let total: f32 = 0.0
+    for k in at..end {
+        let i = if turned && k < solid { w.order[k - at].to_u64() } else { k }
+        w.units[i].x = x
+        w.units[i].y = y
+        total += w.units[i].advance
+        x += w.units[i].advance + gap
+        if w.units[i].space { x += stretch }
+    }
+    w.lines.push(Group { advance: total, ..l })
+}
+
+/// Where a line sits in the room it has: 0 left, 1 right. Justified lines that are not stretched
+/// follow the second half of the name: left, right, centre.
+priv fn align_of(justify: u32) -> f32 {
+    match justify {
+        1 | 4 => 1.0
+        2 | 5 => 0.5
+        _ => 0.0
+    }
+}
+
+/// Finds the words and the characters that are not spaces, which selectors and anchors count by.
+priv fn find_groups(mut w: Typing) {
+    w.words.clear()
+    w.marks.clear()
+    for l in 0..w.lines.len() {
+        let line = w.lines[l]
+        let inside = false
+        for i in line.at..line.at + line.len {
+            let u = w.units[i.to_u64()]
+            if u.space {
+                inside = false
+                continue
+            }
+            w.marks.push(Group { at: i, len: 1, advance: u.advance })
+            if !inside { w.words.push(Group { at: i, len: 0, advance: 0.0 }) }
+            inside = true
+            let last = w.words.len() - 1
+            w.words[last].len += 1
+            w.words[last].advance += u.advance
+        }
+    }
+}

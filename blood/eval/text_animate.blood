@@ -1,0 +1,152 @@
+namespace eval
+
+/// Fills `w.looks` with what each unit looks like once all animators have had their say.
+priv fn animate(mut ev: Evaluator, mut w: Typing, comp: model.Comp, l: model.TextLayer, doc: model.TextDoc, t: f32) {
+    w.looks.clear()
+    let look = Look {
+        move_by: geom.ORIGIN, anchor: geom.ORIGIN, rot: 0.0, rot_x: 0.0, rot_y: 0.0, scale: geom.vec2(1.0, 1.0)
+        skew: 0.0, skew_axis: 0.0, tracking: 0.0, line_spacing: geom.ORIGIN, blur: geom.ORIGIN
+        fill: color_of_doc(doc.fill), stroke: color_of_doc(doc.stroke), stroke_width: doc.stroke_width, alpha: 1.0
+    }
+    for _ in 0..w.units.len() { w.looks.push(look) }
+    let at = l.animators.at.to_u64()
+    for i in at..at + l.animators.len.to_u64() {
+        let a = comp.animators[i]
+        if !spend(mut ev, w.units.len() * (1 + a.more_selectors.len.to_u64())) { return }
+        select_units(mut w, comp, a, t)
+        let to = change_at(comp, a, t)
+        for k in 0..w.units.len() {
+            let c = w.cover[k]
+            if c != 0.0 { apply(mut w.looks[k], a, to, c) }
+        }
+    }
+}
+
+priv fn color_of_doc(c: [f32; 4]) -> dlist.Color { dlist.Color { r: c[0], g: c[1], b: c[2], a: c[3] } }
+
+/// An animator's values at one time. `look` holds them where a [[Look]] has a place for them.
+@derive(Copy)
+priv struct Change { look: Look, fades: bool, fill_alpha: f32, stroke_alpha: f32, hue: f32, sat: f32, bright: f32 }
+
+priv fn change_at(comp: model.Comp, a: model.Animator, t: f32) -> Change {
+    let tr = comp.transforms[a.transform.to_u64()]
+    let scale = vec2_at(comp, tr.scale, t, geom.vec2(100.0, 100.0))
+    if tr.scale.dims == 1 { scale.y = scale.x }
+    Change {
+        look: Look {
+            move_by: position_at(comp, tr, t)
+            anchor: vec2_at(comp, tr.anchor, t, geom.ORIGIN)
+            rot: num_at(comp, tr.rot, t, 0.0), rot_x: num_at(comp, tr.rot_x, t, 0.0), rot_y: num_at(comp, tr.rot_y, t, 0.0)
+            scale: geom.vec2(scale.x * 0.01, scale.y * 0.01)
+            skew: num_at(comp, tr.skew, t, 0.0), skew_axis: num_at(comp, tr.skew_axis, t, 0.0)
+            tracking: num_at(comp, a.tracking, t, 0.0)
+            line_spacing: vec2_at(comp, a.line_spacing, t, geom.ORIGIN)
+            blur: vec2_at(comp, a.blur, t, geom.ORIGIN)
+            fill: color_at(comp, a.fill, t), stroke: color_at(comp, a.stroke, t)
+            stroke_width: num_at(comp, a.stroke_width, t, 0.0)
+            alpha: percent_at(comp, tr.opacity, t, 1.0)
+        }
+        fades: tr.opacity.dims > 0
+        fill_alpha: percent_at(comp, a.fill_opacity, t, 1.0), stroke_alpha: percent_at(comp, a.stroke_opacity, t, 1.0)
+        hue: num_at(comp, a.fill_hue, t, 0.0), sat: percent_at(comp, a.fill_sat, t, 0.0), bright: percent_at(comp, a.fill_bright, t, 0.0)
+    }
+}
+
+/// Mixes `c` of an animator into a look. Movements add up; colors and opacities move towards the
+/// animator's value, and a negative amount does not move them.
+priv fn apply(mut l: Look, a: model.Animator, to: Change, c: f32) {
+    let v = to.look
+    l.move_by = l.move_by.add(v.move_by.scale(c))
+    l.anchor = l.anchor.add(v.anchor.scale(c))
+    l.rot += v.rot * c
+    l.rot_x += v.rot_x * c
+    l.rot_y += v.rot_y * c
+    l.scale = geom.vec2(l.scale.x * (1.0 + (v.scale.x - 1.0) * c), l.scale.y * (1.0 + (v.scale.y - 1.0) * c))
+    l.skew += v.skew * c
+    l.skew_axis += v.skew_axis * c
+    l.tracking += v.tracking * c
+    l.line_spacing = l.line_spacing.add(v.line_spacing.scale(c))
+    l.blur = l.blur.add(v.blur.scale(c))
+    l.stroke_width += v.stroke_width * c
+    let k = c.max(0.0)
+    if to.fades { l.alpha += (v.alpha - l.alpha) * k }
+    if a.fill.dims > 0 { l.fill = toward(l.fill, v.fill, k) }
+    if a.stroke.dims > 0 { l.stroke = toward(l.stroke, v.stroke, k) }
+    if a.fill_opacity.dims > 0 { l.fill.a += (to.fill_alpha - l.fill.a) * k }
+    if a.stroke_opacity.dims > 0 { l.stroke.a += (to.stroke_alpha - l.stroke.a) * k }
+    if to.hue != 0.0 || to.sat != 0.0 || to.bright != 0.0 { l.fill = shift_hsv(l.fill, to.hue * c / 360.0, to.sat * c, to.bright * c) }
+}
+
+/// Opacity has its own property.
+priv fn toward(a: dlist.Color, b: dlist.Color, k: f32) -> dlist.Color {
+    dlist.Color { r: a.r + (b.r - a.r) * k, g: a.g + (b.g - a.g) * k, b: a.b + (b.b - a.b) * k, a: a.a }
+}
+
+/// Adds to hue (in turns), saturation and brightness.
+priv fn shift_hsv(c: dlist.Color, hue: f32, sat: f32, bright: f32) -> dlist.Color {
+    let hi = c.r.max(c.g).max(c.b)
+    let d = hi - c.r.min(c.g).min(c.b)
+    let h: f32 = 0.0
+    if d > 0.0 {
+        h = if hi == c.r { (c.g - c.b) / d } else if hi == c.g { 2.0 + (c.b - c.r) / d } else { 4.0 + (c.r - c.g) / d }
+    }
+    let h = h + hue * 6.0
+    let s = unit((if hi > 0.0 { d / hi } else { 0.0 }) + sat)
+    let v = unit(hi + bright)
+    dlist.Color { r: hsv_channel(h + 5.0, s, v), g: hsv_channel(h + 3.0, s, v), b: hsv_channel(h + 1.0, s, v), a: c.a }
+}
+
+/// One channel, `k` sixths of a turn from its darkest point.
+priv fn hsv_channel(k: f32, s: f32, v: f32) -> f32 {
+    let k = k - (k / 6.0).floor() * 6.0
+    v - v * s * unit(k.min(4.0 - k))
+}
+
+/// Moves the units for animated tracking and line spacing, which push the rest of the line along.
+priv fn space_out(mut w: Typing, justify: u32) {
+    let shift = geom.ORIGIN
+    for n in 0..w.lines.len() {
+        let line = w.lines[n]
+        if line.len == 0 { continue }
+        let at = line.at.to_u64()
+        let end = at + line.len.to_u64()
+        // Half of the space goes before a character and half after it, but none at the line's ends.
+        let total = -0.5 * (w.looks[at].tracking + w.looks[end - 1].tracking)
+        let down = geom.ORIGIN
+        for i in at..end {
+            total += w.looks[i].tracking
+            down = down.add(w.looks[i].line_spacing)
+        }
+        if n > 0 { shift = shift.add(down.scale(1.0 / line.len.to_f32())) }
+        let x = shift.x - total * align_of(justify)
+        for i in at..end {
+            let half = w.looks[i].tracking * 0.5
+            if i > at { x += half }
+            w.units[i].x += x
+            w.units[i].y += shift.y
+            x += half
+        }
+    }
+}
+
+/// The point unit `i` turns and grows around, relative to its origin.
+priv fn anchor_of(g: Group, first: Unit, u: Unit, rise: f32, align: geom.Vec2) -> geom.Vec2 {
+    geom.vec2(first.x - u.x + g.advance * (0.5 + align.x * 0.005), first.y - u.y + rise * align.y * 0.01)
+}
+
+/// Places a unit whose origin is `at`: turned and grown around `anchor`, which itself moves.
+priv fn look_matrix(l: Look, anchor: geom.Vec2) -> geom.Mat {
+    let m = geom.Mat.scaling(l.scale.x, l.scale.y)
+    if l.skew != 0.0 {
+        let angle = l.skew.max(-MAX_SKEW).min(MAX_SKEW)
+        let shear = geom.Mat { c: -(angle * (std.f32.PI / 180.0)).tan(), ..geom.IDENTITY }
+        m = geom.Mat.rotation(-l.skew_axis).mul(shear).mul(geom.Mat.rotation(l.skew_axis)).mul(m)
+    }
+    if l.rot_x != 0.0 || l.rot_y != 0.0 {
+        m = flatten(turn(l.rot_x, l.rot_y, l.rot)).mul(m)
+    } else if l.rot != 0.0 {
+        m = geom.Mat.rotation(l.rot).mul(m)
+    }
+    let o = m.apply(geom.vec2(-anchor.x - l.anchor.x, -anchor.y - l.anchor.y))
+    geom.Mat { tx: o.x + anchor.x, ty: o.y + anchor.y, ..m }
+}

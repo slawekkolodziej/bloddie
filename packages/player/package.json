@@ -16,6 +16,7 @@
       "default": "./dist/element.js"
     },
     "./worker.js": "./dist/worker.js",
+    "./fonts.js": "./dist/fonts.js",
     "./engine.wasm": "./dist/engine.wasm"
   },
   "files": [

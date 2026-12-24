@@ -1,4 +1,95 @@
 namespace eval
 
-/// Draws text layer `text` (an index in `comp.texts`) placed by `m`.
-priv fn text_layer(mut ev: Evaluator, comp: model.Comp, l: model.Layer, text: u32, m: geom.Mat, scene: Scene, mut out: dlist.List) {}
+// Text layers: split into units (text_split), measured, broken into lines (text_layout), changed by
+// animators (text_animate) and drawn (text_draw). Nothing is kept between frames, since a line of
+// text costs less to lay out than to draw.
+
+/// The state of text, apart from the evaluator's own so that files without any pay nothing for it.
+/// The glyphs belong to one composition: whoever has several puts the right one in before a frame.
+pub struct Letters { pub glyphs: GlyphBank, priv typing: Typing }
+
+pub fn Letters.new() -> Letters { Letters { glyphs: GlyphBank.new(), typing: new_typing() } }
+
+/// Draws text layer `text` (an index in `comp.texts`) placed by `m`. All of eval's text code is
+/// reached from here, and none of it is inlined, so it can be downloaded apart.
+@inline(never)
+priv fn text_layer(mut ev: Evaluator, comp: model.Comp, l: model.Layer, text: u32, m: geom.Mat, scene: Scene, mut out: dlist.List) {
+    let layer = comp.texts[text.to_u64()]
+    let doc = comp.docs[document_at(comp, layer.doc, scene.t).to_u64()]
+    if doc.text == 0 || !(doc.has_fill || doc.has_stroke) { return }
+    if ev.letters.len() == 0 { ev.letters.push(Letters.new()) }
+    let w = std.mem.replace(mut ev.letters[0].typing, new_typing())
+    lay_and_draw(mut ev, mut w, comp, l, layer, doc, m, scene, mut out)
+    ev.letters[0].typing = move w
+}
+
+/// Documents do not mix: each holds until the next key.
+priv fn document_at(comp: model.Comp, p: model.Prop, t: f32) -> u32 {
+    if p.keys.len == 0 { p.at } else { comp.keys[locate(comp, p.keys, t).key].from }
+}
+
+priv fn lay_and_draw(mut ev: Evaluator, mut w: Typing, comp: model.Comp, l: model.Layer, layer: model.TextLayer, doc: model.TextDoc, m: geom.Mat, scene: Scene, mut out: dlist.List) {
+    let t = scene.t
+    let follows = layer.path_mask != model.NONE
+    let animated = follows || layer.animators.len > 0
+    split(mut ev, mut w, comp, doc, !animated && doc.tracking == 0.0)
+    if !spend(mut ev, w.units.len()) || !measure_units(mut ev, mut w, comp, doc, m) { return }
+    let ascent = if doc.font == model.NONE { 75.0 } else { comp.fonts[doc.font.to_u64()].ascent }
+    lay_out(mut w, doc, ascent)
+    if !animated {
+        draw_plain(mut ev, w, comp, doc, m, scene, mut out)
+        return
+    }
+
+    find_groups(mut w)
+    animate(mut ev, mut w, comp, layer, doc, t)
+    space_out(mut w, doc.justify)
+    let rail: Option<Rail> = .None
+    if follows {
+        let mask = comp.masks[(l.masks.at + layer.path_mask).to_u64()]
+        load_walk(mut ev, mut w.walk, comp, mask.path, layer.path_reversed, t)
+        if w.walk.total > 0.0 {
+            let r = rail_of(w.walk, comp, layer, doc, t)
+            if layer.path_force_align { force_align(mut w, comp, layer, r, t) }
+            rail = .Some(r)
+        }
+    }
+    let align = vec2_at(comp, layer.alignment, t, geom.ORIGIN)
+    let rise = ascent * 0.01 * doc.size.max(MIN_SIZE).min(MAX_SIZE)
+    draw_animated(mut ev, w, comp, doc, layer.grouping, align, rise, rail, m, scene, mut out)
+}
+
+/// Finds every unit's advance. False when the host has yet to say how wide some of them are, which
+/// leaves nothing to draw until it has.
+priv fn measure_units(mut ev: Evaluator, mut w: Typing, comp: model.Comp, doc: model.TextDoc, m: geom.Mat) -> bool {
+    let missing = false
+    let stretch = stretch_of(m)
+    for i in 0..w.units.len() {
+        let u = w.units[i]
+        if u.glyph != model.NONE {
+            w.units[i].advance = comp.glyphs[u.glyph.to_u64()].width * u.size * 0.01
+            continue
+        }
+        if u.host == NO_HOST { continue }
+        let entry = glyph_entry(mut ev.letters[0].glyphs, doc.font, w.chars.view_of()[u.from.to_u64()..u.to.to_u64()])
+        if entry == model.NONE {
+            w.units[i].host = NO_HOST
+            continue
+        }
+        w.units[i].host = entry
+        let e = entry.to_u64()
+        if ev.letters[0].glyphs.entries[e].known {
+            w.units[i].advance = ev.letters[0].glyphs.entries[e].advance * u.size
+            continue
+        }
+        // Everything it takes to draw it, so that one answer from the host is enough.
+        missing = true
+        if doc.has_fill || u.space { let _ = glyph_shot(mut ev.letters[0].glyphs, entry, u.size * stretch, 0.0) }
+        if doc.has_stroke && !u.space { let _ = glyph_shot(mut ev.letters[0].glyphs, entry, u.size * stretch, doc.stroke_width / u.size) }
+    }
+    !missing
+}
+
+/// Device pixels per unit of length, in the direction that has most.
+@inline
+priv fn stretch_of(m: geom.Mat) -> f32 { geom.vec2(m.a, m.b).len().max(geom.vec2(m.c, m.d).len()) }
