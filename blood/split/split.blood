@@ -57,13 +57,21 @@ pub fn read_rules(text: str) -> Vec<Rule> fails { Problem } {
             let entries: Vec<str> = []
             for w in words[2..] {
                 if !w.starts_with("+") { entries.push(w.clone()); continue }
-                let base: str = w[1..].clone()
-                if index_of(rules, base) is .None || base == CORE { fail Problem { message: "${words[0]}: there is no module $base above it" } }
-                on = .Some(base)
+                on = .Some(w[1..].clone())
             }
             rules.push(Rule { name: words[0].clone(), about: about.clone(), limit, on, hint: "", entries, texts: [] })
         }
         about = ""
+    }
+    for i in 0..rules.len() {
+        let at = i
+        let steps = 0u64
+        while rules[at].on is .Some(base) {
+            let .Some(below) = index_of(rules, base) else { fail Problem { message: "${rules[at].name}: there is no module $base" } }
+            steps += 1
+            if base == CORE || steps > rules.len() { fail Problem { message: "${rules[at].name} cannot build on $base" } }
+            at = below
+        }
     }
     rules
 }

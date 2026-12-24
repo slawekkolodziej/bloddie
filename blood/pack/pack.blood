@@ -51,7 +51,7 @@ priv fn hurt(path: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoEr
             drawn += 1
             let binary.File { comp, .. } = move f
             let a = engine.Anim.of(move comp, parse.UNSAID, parse.Slots.none(), model.Strings.new(), [])
-            let _ = a.set_view(64, 64, .Contain, 0.5, 0.5)
+            let _ = a.set_view(64, 64, .Contain, 0.5, 0.5, 1.0)
             for i in 0..3u32 {
                 a.player.seek(a.comp.in_point + (a.comp.out_point - a.comp.in_point) * i.to_f32() / 3.0)
                 a.evaluate(mut shared)
@@ -90,7 +90,7 @@ priv fn difference(mut a: engine.Anim, mut b: engine.Anim) -> u32 {
         let (w, h) = size
         let p = Vec.filled<u8>((w * h * 4).to_u64(), 0)
         let q = Vec.filled<u8>((w * h * 4).to_u64(), 0)
-        if !a.set_view(w, h, .Contain, 0.5, 0.5) || !b.set_view(w, h, .Contain, 0.5, 0.5) { return 999 }
+        if !a.set_view(w, h, .Contain, 0.5, 0.5, 1.0) || !b.set_view(w, h, .Contain, 0.5, 0.5, 1.0) { return 999 }
         for i in 0..5u32 {
             let frame = a.comp.in_point + (a.comp.out_point - a.comp.in_point) * i.to_f32() / 5.0
             let rect: [i32; 4] = [0; 4]

@@ -143,7 +143,7 @@ pub const GLYPH_IMAGES: u32 = 1 << 24
 
 /// Whoever writes a list keeps it well formed, and `raster` relies on that: every `Push` and `PushClip`
 /// has its own end, spans lie inside their pools, and what erases or moves pixels of the layer below
-/// (`DstIn`, `PopMatte`, `PopMap`) comes right inside that layer, not in a `PushClip`.
+/// (`DstIn`, `PopMatte`, `PopMap`) comes right inside that layer, not in a `PushClip`, and is no shadow's blend.
 @derive(Copy, Eq, Show)
 pub enum Op {
     Fill { path: PathRef, rule: FillRule, paint: u32, blend: Blend, bounds: geom.Rect }

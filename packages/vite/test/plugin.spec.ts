@@ -200,9 +200,9 @@ test('priority starts all downloads in the head, each of them once', async ({ br
 test('priority does no harm where a policy forbids its script, or the downloads fail', async ({ page }) => {
   await page.goto('priority.html?strict')
   await expect.poll(() => page.evaluate(() => !!document.querySelector<any>('bloddie-player').player?.info)).toBe(true)
-  // The first try of each fails, which is that of the page.
+  // The first try of each fails, which is that of the page. The worker tries the other core then.
   const seen = new Set<string>()
-  await page.route(/\.(wasm|blo)$/, async (route) => {
+  await page.route(/(lean|binary|hero)-[^/]*$/, async (route) => {
     const url = route.request().url()
     if (seen.has(url)) return route.continue()
     seen.add(url)

@@ -69,7 +69,6 @@ export class Animation implements Paced {
 
   constructor(
     readonly id: number,
-    readonly key: number,
     readonly surface: Surface,
     readonly source: Source,
     public options: PlayerOptions,
@@ -294,15 +293,9 @@ export class Animation implements Paced {
     else letterer.close()
   }
 
-  #dismiss() {
-    this.#letterer?.close()
-    this.#letterer = undefined
-    this.#lettering = false
-  }
-
   /** Frees the pixels. The canvas keeps showing them; the next draw starts over. */
   evict() {
-    if (this.#px) this.engine!.free(this.#px, this.#pxSize)
+    if (this.#px) this.engine?.free(this.#px, this.#pxSize)
     this.#px = this.#pxSize = 0
     this.#image = undefined
   }
@@ -311,19 +304,18 @@ export class Animation implements Paced {
     if (this.#file) release(this.url!)
     this.#file = undefined
     const { engine } = this
-    this.#dismiss()
-    if (!engine) return
     this.evict()
-    this.engine = undefined
-    engine.unload(this.#handle)
+    this.abandon()
+    engine?.unload(this.#handle)
   }
 
   /** Forgets the engine without touching it: it is broken and about to be replaced. */
   abandon() {
-    this.#dismiss()
+    this.#letterer?.close()
+    this.#letterer = undefined
+    this.#lettering = false
     this.engine = undefined
-    this.#px = this.#pxSize = 0
-    this.#image = undefined
+    this.evict()
   }
 
   /** Throws if the engine cannot answer for this animation any more. */
@@ -331,13 +323,13 @@ export class Animation implements Paced {
     this.engine!.info(this.#handle)
   }
 
-  #segment(segment: PlayerOptions['segment']): [number, number] {
+  #segment(segment: PlayerOptions['segment']): readonly [number, number] {
     if (typeof segment === 'string') {
       const marker = this.info!.markers.find(({ name }) => name === segment)
       if (!marker) throw new EngineError(`There is no marker named "${segment}"`)
       return [marker.start, marker.start + marker.duration]
     }
-    return segment ? [segment[0], segment[1]] : [0, 0]
+    return segment ?? [0, 0]
   }
 
   /** Takes the size of its canvas. */
@@ -352,7 +344,7 @@ export class Animation implements Paced {
     this.height = height
     if (!width) return
     this.evict()
-    engine.view(this.#handle, width, height, Math.max(0, fits.indexOf(fit)), align[0], align[1])
+    engine.view(this.#handle, width, height, Math.max(0, fits.indexOf(fit)), align[0], align[1], ratio * scale)
   }
 
   #present(engine: Engine) {

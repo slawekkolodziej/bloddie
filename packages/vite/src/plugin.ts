@@ -187,11 +187,11 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
         const urls = JSON.stringify([...hints].filter(Boolean)).replace(/</g, '\\u003c')
         // With a picture there already, what the rest of the page still needs comes first.
         const rank = urgent ? '' : ',{priority:"low"}'
-        // Before any stylesheet, which scripts wait for. See `bloddieEarly` in the player's flags.d.ts.
+        // Before any stylesheet, which scripts wait for. See `bloddieEarly` in the player's page.ts.
         // The worker's script can only come from the HTTP cache. Browsers ask for it last, and all else waits for it.
         const worker = part('worker.js')
-        const first = worker ? `fetch(${JSON.stringify(worker)}${rank});` : ''
-        const early = hints.size ? `<script>${first}bloddieEarly={};for(let u of${urls})bloddieEarly[u=new URL(u,document.baseURI).href]=fetch(u${rank})</script>` : ''
+        const first = worker ? `worker:fetch(${JSON.stringify(worker)}${rank}).then(r=>r.arrayBuffer())` : ''
+        const early = hints.size ? `<script>bloddieEarly={${first}};for(let u of${urls})bloddieEarly[u=new URL(u,document.baseURI).href]=fetch(u${rank})</script>` : ''
         const style = `${early}<style>${css}</style>`
         result += html.slice(at)
         // Early, so that every style of the page wins, but the charset has to be within the first kilobyte.

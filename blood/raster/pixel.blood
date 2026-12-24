@@ -116,16 +116,27 @@ priv fn blend_row(mode: dlist.Blend, mut dst: [u8], src: [u8]) {
     }
 }
 
+/// Whether the eight pixels at `i` are all clear. Tests on four lanes are one instruction, on eight half a
+/// dozen.
+@inline(always)
+priv fn clear_8(px: [u8], i: u64) -> bool {
+    ((std.simd.u32x4.load(px, i) | std.simd.u32x4.load(px, i + 16)) == std.simd.u32x4.splat(0u32)).all()
+}
+
+/// Whether the eight pixels at `i` are all opaque.
+@inline(always)
+priv fn solid_8(px: [u8], i: u64) -> bool {
+    ((std.simd.u32x4.load(px, i) & std.simd.u32x4.load(px, i + 16)) >= std.simd.u32x4.splat(0xFF00_0000u32)).all()
+}
+
 @overflow(wrap)
 priv fn over_row(mut dst: [u8], src: [u8]) {
-    let zero = std.simd.u32x8.splat(0u32)
-    let full = std.simd.u32x8.splat(255u32)
     let i: u64 = 0
     while i + 32 <= dst.len {
-        let s = std.simd.u32x8.load(src, i)
         // Layers are mostly empty or solid.
-        if (s != zero).any() {
-            if !((s >> 24u32) == full).all() {
+        if !clear_8(src, i) {
+            let s = std.simd.u32x8.load(src, i)
+            if !solid_8(src, i) {
                 s = as_words(as_halves(s) + mul_halves(as_halves(std.simd.u32x8.load(dst, i)), alpha_halves(s) ^ std.simd.u16x16.splat(255u16)))
             }
             std.simd.u32x8.store(s, mut dst, i)
@@ -258,6 +269,34 @@ priv fn mask_row(mut px: [u8], cov: [u8]) {
     }
 }
 
+/// Straight to premultiplied alpha, in place.
+@overflow(wrap)
+priv fn premultiply_row(mut px: [u8]) {
+    let i: u64 = 0
+    while i + 32 <= px.len {
+        if !clear_8(px, i) && !solid_8(px, i) {
+            let v = std.simd.u32x8.load(px, i)
+            let all = as_words(mul_halves(as_halves(v), alpha_halves(v)))
+            std.simd.u32x8.store((all & std.simd.u32x8.splat(0x00FF_FFFFu32)) | (v & std.simd.u32x8.splat(0xFF00_0000u32)), mut px, i)
+        }
+        i += 32
+    }
+    if i < px.len {
+        let d = last_8(px, i)
+        premultiply_row(mut d)
+        put_last(mut px, i, d)
+    }
+}
+
+/// How many pixels are clear before the first that is not.
+@overflow(wrap)
+priv fn clear_start(px: [u8]) -> u64 {
+    let i: u64 = 0
+    while i + 32 <= px.len && clear_8(px, i) { i += 32 }
+    while i < px.len && std.bytes.load_u32_le(px, i) == 0 { i += 4 }
+    i / 4
+}
+
 /// Premultiplied to straight alpha, in place. Clear and opaque pixels are already both.
 @overflow(wrap)
 priv fn unpremultiply_row(mut px: [u8]) {
@@ -265,20 +304,15 @@ priv fn unpremultiply_row(mut px: [u8]) {
     // Flat translucent areas repeat, and the division costs more than the comparison.
     let last = zero
     let answer = zero
-    let opaque = std.simd.u32x8.splat(0xFF00_0000u32)
     let i: u64 = 0
     while i + 32 <= px.len {
-        let v = std.simd.u32x8.load(px, i)
-        if !((v >= opaque) | (v == zero)).all() {
+        if !clear_8(px, i) && !solid_8(px, i) {
+            let v = std.simd.u32x8.load(px, i)
             if (v != last).any() {
                 last = v
                 answer = unpremultiply_8(v)
             }
             std.simd.u32x8.store(answer, mut px, i)
-        } else {
-            i += 32
-            while i + 128 <= px.len && straight_run(px, i) { i += 128 }
-            continue
         }
         i += 32
     }
@@ -287,19 +321,6 @@ priv fn unpremultiply_row(mut px: [u8]) {
         unpremultiply_row(mut d)
         put_last(mut px, i, d)
     }
-}
-
-/// Subtracting one puts zero above every opaque pixel. Thus a single minimum
-/// tests a whole run for any pixel that may need division.
-@inline(always) @overflow(wrap)
-priv fn straight_run(px: [u8], i: u64) -> bool {
-    let one = std.simd.u32x4.splat(1u32)
-    let a = std.simd.u32x4.min(std.simd.u32x4.load(px, i) - one, std.simd.u32x4.load(px, i + 16) - one)
-    let b = std.simd.u32x4.min(std.simd.u32x4.load(px, i + 32) - one, std.simd.u32x4.load(px, i + 48) - one)
-    let c = std.simd.u32x4.min(std.simd.u32x4.load(px, i + 64) - one, std.simd.u32x4.load(px, i + 80) - one)
-    let d = std.simd.u32x4.min(std.simd.u32x4.load(px, i + 96) - one, std.simd.u32x4.load(px, i + 112) - one)
-    let least = std.simd.u32x4.min(std.simd.u32x4.min(a, b), std.simd.u32x4.min(c, d))
-    (least >= std.simd.u32x4.splat(0xFEFF_FFFFu32)).all()
 }
 
 @inline(always)

@@ -240,17 +240,23 @@ test('a compiled animation of another version is an error', async ({ stand }) =>
 
 test('the image in a compiled animation is drawn', async ({ stand }) => {
   await stand.open({ real: true, compiled: true })
-  await stand.add({ src: '/fake/image.blo#384' })
+  await stand.add({ src: '/fake/image.blo#320' })
   expect((await stand.waitFor('ready')).warnings).toEqual([])
   await expect.poll(() => stand.pixel()).toEqual([255, 0, 0, 255])
 })
 
-test('without the code that gets images, files play without them', async ({ stand, page, browserName }) => {
-  test.skip(browserName === 'firefox', 'Playwright does not see what a worker imports there')
-  await page.route('**/images.js', (route) => route.abort())
-  await stand.open({ real: true })
-  const ks = { p: { a: 0, k: [0, 0] } }
-  await stand.add({ src: file({ assets: [{ id: '0', w: 9, h: 9, u: '', p: 'data:,', e: 1 }], layers: [{ ty: 2, refId: '0', ip: 0, op: 100, st: 0, ks }] }), autoplay: true })
-  expect((await stand.waitFor('ready')).warnings).toEqual([expect.stringContaining('images.js')])
-  await stand.waitFor('complete')
-})
+for (const name of ['images.js', 'images.wasm']) {
+  test(`without ${name} files play without their images`, async ({ stand, page, browserName }) => {
+    test.skip(browserName === 'firefox', 'Playwright does not see what a worker imports there')
+    await page.route(`**/${name}`, (route) => route.abort())
+    await stand.open({ real: true })
+    const ks = { p: { a: 0, k: [0, 0] } }
+    const [image, solid] = [{ ty: 2, refId: '0', ip: 0, op: 100, st: 0, ks }, { ty: 1, sw: 100, sh: 100, sc: '#ff0000', ip: 0, op: 100, st: 0, ks }]
+    // Blue.
+    const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mNgYPgPAAEDAQA2dBFAAAAAAElFTkSuQmCC'
+    await stand.add({ src: file({ assets: [{ id: '0', w: 100, h: 100, u: '', p: png, e: 1 }], layers: [image, solid] }), autoplay: true })
+    expect((await stand.waitFor('ready')).warnings).toEqual([expect.stringContaining(name)])
+    await stand.waitFor('complete')
+    expect(await stand.pixel()).toEqual([255, 0, 0, 255])
+  })
+}

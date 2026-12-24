@@ -14,8 +14,7 @@ export const enum Op {
   Remove,
   Forget,
   Stats,
-  Core,
-  Early,
+  Given,
 }
 
 /** Commands of `bl_command`. */
@@ -39,11 +38,14 @@ export const enum Listen {
   Loop = 2,
 }
 
+/** The engine, whose URL is empty, or an animation. */
+export type Given = WebAssembly.Module | ArrayBuffer
+
 export type Source = string | ArrayBuffer | ArrayBufferView
 
 export type ToWorker =
-  /** `lean`: the page gets the core without the parser. `early`: URLs that it has asked for already. */
-  | [Op.Init, wasmUrl: string | undefined, lean?: boolean, early?: string[]]
+  /** `coming`: what the page downloads for the worker. `lean`: its core has no parser. */
+  | [Op.Init, wasmUrl: string | undefined, coming: string[], lean?: boolean]
   | [Op.Page, hidden: boolean, reducedMotion: boolean]
   /** `key` names the canvas: it can only be transferred once but may be used by several players in turn. */
   | [Op.Add, id: number, key: number, canvas: OffscreenCanvas | undefined, source: Source, options: PlayerOptions]
@@ -57,10 +59,8 @@ export type ToWorker =
   | [Op.Remove, id: number]
   | [Op.Forget, key: number]
   | [Op.Stats]
-  /** The engine, or nothing if the page could not get it. */
-  | [Op.Core, core: WebAssembly.Module | undefined]
-  /** What came from one of those, or nothing if it failed. */
-  | [Op.Early, url: string, data: ArrayBuffer | undefined]
+  /** One of those, or nothing if the page could not get it. */
+  | [Op.Given, url: string, what: Given | undefined]
 
 /** The worker's own additions to the public events; they never reach user handlers. */
 export interface WorkerEvents {

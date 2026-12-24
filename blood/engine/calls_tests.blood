@@ -34,7 +34,7 @@ test "bad handles and ids are refused by every call" {
     for (e, id) in [(0u64, 0u32), (12345, 0), (h, 0), (h, 0xFFFF_FFFF)] {
         assert unload(e, id) == BAD_ID
         assert info(e, id, mut f) == BAD_ID
-        assert view_size(e, id, 1, 1, 0, 0.5, 0.5) == BAD_ID
+        assert view_size(e, id, 1, 1, 0, 0.5, 0.5, 1.0) == BAD_ID
         assert command(e, id, 1, 0.0, 0.0) == BAD_ID
         assert tick(e, id, 0.0, mut f) == BAD_ID
         assert render(e, id, 1, mut px, mut r) == BAD_ID
@@ -63,11 +63,11 @@ test "info fits whatever room it is given" {
 test "bad arguments are refused" {
     let h = ready()
     let id = loaded(h)
-    assert view_size(h, id, 10, 10, 5, 0.5, 0.5) == BAD_ARGUMENT
-    assert view_size(h, id, 0xFFFF_FFFF, 0xFFFF_FFFF, 0, 0.5, 0.5) == TOO_BIG
+    assert view_size(h, id, 10, 10, 5, 0.5, 0.5, 1.0) == BAD_ARGUMENT
+    assert view_size(h, id, 0xFFFF_FFFF, 0xFFFF_FFFF, 0, 0.5, 0.5, 1.0) == TOO_BIG
     assert command(h, id, 11, 0.0, 0.0) == BAD_ARGUMENT
     assert command(h, id, 3, std.f32.NAN, 0.0) == BAD_ARGUMENT
-    assert view_size(h, id, 10, 10, 0, 0.5, 0.5) == 0
+    assert view_size(h, id, 10, 10, 0, 0.5, 0.5, 1.0) == 0
     let px: [u8; 4] = [0; 4]
     let r: [i32; 4] = [0; 4]
     assert render(h, id, 1, mut px, mut r) == BAD_ARGUMENT
@@ -82,7 +82,7 @@ test "a tick asks for a render only when the picture may differ" {
     let out: [f32; 2] = [0.0; 2]
     let px = std.Vec.zeroed_u8(50 * 50 * 4)
     let r: [i32; 4] = [0; 4]
-    assert view_size(h, id, 50, 50, 0, 0.5, 0.5) == 0
+    assert view_size(h, id, 50, 50, 0, 0.5, 0.5, 1.0) == 0
     assert tick(h, id, 0.0, mut out) == 1
     assert render(h, id, 1, mut px, mut r) == 1
     assert tick(h, id, 0.0, mut out) == 0
@@ -92,15 +92,15 @@ test "a tick asks for a render only when the picture may differ" {
     assert tick(h, id, 160.0, mut out) == 9
     assert out[0] == 10.0
     assert render(h, id, 0, mut px, mut r) == 1
-    assert view_size(h, id, 50, 50, 0, 0.5, 0.5) == 0
+    assert view_size(h, id, 50, 50, 0, 0.5, 0.5, 1.0) == 0
     assert tick(h, id, 160.0, mut out) == 8
-    assert view_size(h, id, 50, 50, 1, 0.5, 0.0) == 0
+    assert view_size(h, id, 50, 50, 1, 0.5, 0.0, 1.0) == 0
 }
 
 test "an incremental frame equals the same frame drawn fresh, and only the rectangle changes" {
     let h = ready()
     let id = loaded(h)
-    assert view_size(h, id, 50, 50, 0, 0.5, 0.5) == 0
+    assert view_size(h, id, 50, 50, 0, 0.5, 0.5, 1.0) == 0
     let kept = std.Vec.zeroed_u8(50 * 50 * 4)
     let r: [i32; 4] = [0; 4]
     assert render(h, id, 1, mut kept, mut r) == 1
@@ -115,7 +115,7 @@ test "an incremental frame equals the same frame drawn fresh, and only the recta
             assert inside || kept[i] == before[i]
         }
         let id2 = loaded(h)
-        assert view_size(h, id2, 50, 50, 0, 0.5, 0.5) == 0
+        assert view_size(h, id2, 50, 50, 0, 0.5, 0.5, 1.0) == 0
         assert command(h, id2, 3, frame.to_f32(), 0.0) == 0
         let fresh = std.Vec.zeroed_u8(50 * 50 * 4)
         let r2: [i32; 4] = [0; 4]
@@ -130,7 +130,7 @@ test "losing the shared buffers to a trap costs nothing but new ones" {
     let id = loaded(h)
     let px = std.Vec.zeroed_u8(50 * 50 * 4)
     let r: [i32; 4] = [0; 4]
-    assert view_size(h, id, 50, 50, 0, 0.5, 0.5) == 0
+    assert view_size(h, id, 50, 50, 0, 0.5, 0.5, 1.0) == 0
     assert render(h, id, 1, mut px, mut r) == 1
     // What a trap leaves behind: taken out, and nobody left to put it back.
     let .Some(lost) = check_out_shared(h) else { return }
@@ -174,7 +174,7 @@ test "a slot can be overridden and reset, and unknown ones are bad arguments" {
     let json = TINY.replace("\"o\":{\"a\":0,\"k\":100}", "\"o\":{\"a\":0,\"k\":100,\"sid\":\"fade\"}")
     let h = ready()
     assert load(h, json) == 0
-    assert view_size(h, 0, 10, 10, 0, 0.5, 0.5) == 0
+    assert view_size(h, 0, 10, 10, 0, 0.5, 0.5, 1.0) == 0
     let px = std.Vec.zeroed_u8(400)
     let r: [i32; 4] = [0; 4]
     let out: [f32; 2] = [0.0; 2]
@@ -252,7 +252,7 @@ test "a theme changes the picture until it is taken off" {
     let out: [f32; 15] = [0.0; 15]
     assert info(h, 0, mut out) == 0 && out[9] == 1.0
     assert read(h, THEME, 0, mut nums) == "dim"
-    assert view_size(h, 0, 10, 10, 0, 0.5, 0.5) == 0
+    assert view_size(h, 0, 10, 10, 0, 0.5, 0.5, 1.0) == 0
     let px = std.Vec.zeroed_u8(400)
     let r: [i32; 4] = [0; 4]
     assert render(h, 0, 1, mut px, mut r) == 1
@@ -287,7 +287,7 @@ test "an animation says what it needs, and draws without it" {
     assert needs(h, id) == dlist.FX.to_i32()
     let px = Vec.filled<u8>(100 * 100 * 4, 0)
     let r: [i32; 4] = [0; 4]
-    assert view_size(h, id, 100, 100, 0, 0.5, 0.5) == 0
+    assert view_size(h, id, 100, 100, 0, 0.5, 0.5, 1.0) == 0
     assert render(h, id, 1, mut px, mut r) == 1
     assert px[(20 * 100 + 20) * 4 + 3] == 255
     assert needs(h, loaded(h)) == 0
@@ -305,7 +305,7 @@ priv fn faded(x: str) -> str { TINY.replace("\"o\":{\"a\":0,\"k\":100}", "\"o\":
 priv fn alpha_of(h: u64, id: u32, frame: f32) -> u8 {
     let px = std.Vec.zeroed_u8(100 * 100 * 4)
     let r: [i32; 4] = [0; 4]
-    assert view_size(h, id, 100, 100, 0, 0.5, 0.5) == 0
+    assert view_size(h, id, 100, 100, 0, 0.5, 0.5, 1.0) == 0
     assert command(h, id, 3, frame, 0.0) == 0
     assert render(h, id, 1, mut px, mut r) >= 0
     px[(25 * 100 + 25) * 4 + 3]
@@ -354,7 +354,7 @@ priv fn look_alike(a: str, b: str) -> bool {
     let shots: Vec<Vec<u8>> = []
     for file in [a.clone(), b.clone()] {
         let id = load(h, file).to_u32()
-        assert view_size(h, id, 100, 100, 0, 0.5, 0.5) == 0
+        assert view_size(h, id, 100, 100, 0, 0.5, 0.5, 1.0) == 0
         for frame in [9.0f32, 0.0, 3.0, 4.5, 7.0] {
             let px = std.Vec.zeroed_u8(100 * 100 * 4)
             let r: [i32; 4] = [0; 4]
@@ -421,7 +421,7 @@ test "styles nobody touched never show, even if their module comes after a frame
         if step == 1 { assert have(h, dlist.ALL_MODULES) == 0 }
         for id in 0u32..3 {
             if step == 2 { assert slot(h, id, "fade", "{\"k\":50}") == 0 }
-            assert view_size(h, id, 100, 100, 0, 0.5, 0.5) == 0
+            assert view_size(h, id, 100, 100, 0, 0.5, 0.5, 1.0) == 0
             let px = Vec.filled<u8>(100 * 100 * 4, 0)
             assert render(h, id, 1, mut px, mut r) == 1
             shots.push(move px)

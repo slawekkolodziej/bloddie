@@ -39,8 +39,8 @@ pub fn bl_image(h: u64, id: u32, index: u32, w: u32, height: u32, rgba: [u8]) ->
 pub fn bl_image_want(h: u64, now_ms: f64, mut out: [f32]) -> i32 { image_want(h, now_ms, mut out) }
 
 @export("bl_view")
-pub fn bl_view(h: u64, id: u32, w: u32, height: u32, fit: u32, ax: f32, ay: f32) -> i32 {
-    view_size(h, id, w, height, fit, ax, ay)
+pub fn bl_view(h: u64, id: u32, w: u32, height: u32, fit: u32, ax: f32, ay: f32, unit: f32) -> i32 {
+    view_size(h, id, w, height, fit, ax, ay, unit)
 }
 
 @export("bl_command")

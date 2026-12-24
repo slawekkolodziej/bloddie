@@ -4,7 +4,7 @@ priv const SIGN: str = r##"{"v":"5.7.0","fr":60,"ip":0,"op":60,"w":40,"h":40,"fo
 
 priv fn sign(h: u64) -> u32 {
     let id = load(h, SIGN)
-    assert id >= 0 && view_size(h, id.to_u32(), 40, 40, 0, 0.5, 0.5) == 0
+    assert id >= 0 && view_size(h, id.to_u32(), 40, 40, 0, 0.5, 0.5, 1.0) == 0
     id.to_u32()
 }
 
@@ -54,6 +54,16 @@ test "a glyph with colors of its own keeps them" {
     for i in 0u32..3 { assert give(h, id, i, 4) == 1 }
     assert draw(h, id, mut px) == 1
     assert spot(px, 5, 28) == 0xFFFF_FFFF
+}
+
+test "without the module for images a glyph with colors is refused" {
+    let h = engine_new()
+    assert have(h, dlist.ALL_MODULES & ~dlist.IMAGES) == 0
+    let id = sign(h)
+    let px = std.Vec.zeroed_u8(40 * 40 * 4)
+    let _ = draw(h, id, mut px)
+    assert give(h, id, 0, 4) == BAD_ARGUMENT
+    assert give(h, id, 0, 1) == 1
 }
 
 test "pictures that do not add up are refused, and late ones ignored" {

@@ -3,7 +3,7 @@ import { Cmd, Listen, Op, type FromWorker, type ToWorker, type WorkerEvents } fr
 import { Animation, type Surface } from './animation.ts'
 import { pace } from './budget.ts'
 import { Engine, EngineError, LostError, Tick, type Core } from './engine.ts'
-import { foresee, give } from './load.ts'
+import { expect, foresee, give } from './load.ts'
 
 /** Framebuffers of animations nobody has seen for this long are freed. */
 const EVICT_MS = 5000
@@ -12,9 +12,6 @@ const DROP_MS = 10_000
 const PACE_FRAMES = 30
 /** Every trap leaks a little of the engine's stack and memory, so it is replaced after this many. */
 const MAX_TRAPS = 5
-
-/** Waits for what the page downloads for the worker, by URL. */
-const coming = new Map<string, (response: Response | Promise<never>) => void>()
 
 export class Stage {
   #create: (wasmUrl: string | undefined) => Promise<Core>
@@ -49,20 +46,13 @@ export class Stage {
     switch (message[0]) {
       case Op.Init:
         this.#wasmUrl = message[1]
-        if (COMPILED) {
-          this.#lean = !!message[2]
-          const early: NonNullable<typeof bloddieEarly> = (globalThis.bloddieEarly = {})
-          for (const url of message[3]!) early[url] = new Promise((done) => coming.set(url, done))
-        }
+        message[2].forEach(expect)
+        if (COMPILED) this.#lean = !!message[3]
         // Downloads next to the first animation instead of after it.
         this.#load().catch(() => {})
         return
-      case Op.Core:
-        return give(message[1])
-      case Op.Early:
-        // Without content the promise fails, and the worker asks for itself.
-        if (COMPILED) coming.get(message[1])!(message[2] ? new Response(message[2]) : Promise.reject())
-        return
+      case Op.Given:
+        return give(message[1], message[2])
       case Op.Page:
         return this.#page(message[1], message[2])
       case Op.Add:
@@ -108,7 +98,7 @@ export class Stage {
   #add([, id, key, canvas, source, options]: ToWorker & { 0: Op.Add }) {
     let surface = this.#surfaces.get(key)
     if (!surface) this.#surfaces.set(key, (surface = { canvas: canvas!, context: undefined }))
-    const animation = new Animation(id, key, surface, source, options, () => this.#wake())
+    const animation = new Animation(id, surface, source, options, () => this.#wake())
     this.#animations.set(id, animation)
     const bytes = animation.bytes()
     const look = (content: string) => foresee(content, this.#wasmUrl, COMPILED && this.#lean)
@@ -179,13 +169,11 @@ export class Stage {
     setTimeout(() => {
       this.#sweeping = false
       const now = performance.now()
-      let left = false
       for (const animation of this.#animations.values()) {
         if (!animation.framebuffer || this.#active(animation)) continue
         if (now - animation.seen >= EVICT_MS) animation.evict()
-        else left = true
+        else this.#sweep()
       }
-      if (left) this.#sweep()
     }, EVICT_MS + 100)
   }
 
@@ -272,7 +260,7 @@ export class Stage {
   #fail(animation: Animation, error: unknown) {
     animation.failed = true
     animation.playing = false
-    this.#emit(animation, 'error', error instanceof Error ? error.message : String(error))
+    this.#emit(animation, 'error', (error as Error).message)
     if (error instanceof WebAssembly.RuntimeError || error instanceof LostError) this.#recover(animation, error)
   }
 
@@ -320,7 +308,7 @@ export class Stage {
       loaded: count((a) => a.engine),
       visible: count((a) => a.engine && a.visible),
       playing: count((a) => a.playing && this.#active(a)),
-      memory: engine?.memory ?? 0,
+      memory: engine?.bytes.length ?? 0,
       framebuffers: all.reduce((sum, a) => sum + a.framebuffer, 0),
     }
     postMessage([[0, 'stats', stats]] satisfies FromWorker[])

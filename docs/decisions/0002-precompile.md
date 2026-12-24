@@ -97,8 +97,6 @@ it is one node, its ids cannot clash, and it counts for LCP, which a canvas and 
   frame is presented, two animation frames later the picture is hidden, and only then the animation plays. Without
   the two frames 8 of 80 runs flickered; with them none of 80.
 - **Less motion**: with a picture there, nothing is downloaded until `play()`.
-- `none` and `scale-down` count device pixels in the player and CSS pixels in `object-fit`, so on dense screens those
-  two differ from the picture.
 
 The runtime for this is the player built once more with `COMPILED` set (`packages/vite/dist/runtime`), and the plugin
 makes it the only player of the page. So all animations share one worker and one core: `lean.wasm` if everything
@@ -123,7 +121,7 @@ and `engine.wasm` otherwise.
 - The picture is there with the first paint of the page, 470 to 630 ms. The animation then starts later than without
   one, because it waits for the page to be idle.
 - 310 ms of LCP on prioritized hosts come from one word: the player asks for its files with `priority: 'low'`. The live
-  player does not yet, so its engine goes before the photos of the page.
+  player does the same since then, and has an LCP of 812 and moves at 1282.
 - Lighthouse (mobile) gives all of them 100 on this page, and 98 to lottie-web when the slowness is real. The score
   does not tell these apart; LCP and the main thread do.
 - Layout shift is 0 everywhere.

@@ -41,6 +41,7 @@ player.on('error', (error) => showPlaceholder(error))
 | `reducedMotion` | `'respect'` | shows a still instead of autoplaying; or `'ignore'` |
 | `maxPixelRatio`, `maxPixels` | `2`, `2073600` | limits of the canvas resolution, which is what drawing costs |
 | `preload` | `'300px'` | how far from the viewport loading starts |
+| `priority` | `'low'` | `'high'` downloads before the photos of the page, [see below](#an-animation-that-is-the-first-thing-to-see); as an attribute, `priority` alone is enough |
 
 A `.lottie` file can say how it wants to be played. That counts for `autoplay`, `loop`, `speed`, `direction`
 and `bounce` where you leave them out, and is in `info.settings`. On the element, `autoplay` is only the
@@ -49,7 +50,7 @@ attribute. The color it wants behind it is in `info.background`; drawing that is
 | Method | |
 |---|---|
 | `play()`, `pause()`, `stop()`, `seek(frame)` | work before the file is loaded, too |
-| `set(options)` | changes any option but `src`, `autoplay` and `preload` |
+| `set(options)` | changes any option but `src`, `autoplay`, `preload` and `priority` |
 | `setSpeed(n)`, `setSegment(s)` | shorthands |
 | `setSlot(name, value)` | overrides a slot, `{ k: [1, 0, 0] }`; `null` resets it |
 | `on(event, handler)` | returns a function that stops listening |
@@ -59,6 +60,34 @@ attribute. The color it wants behind it is in `info.background`; drawing that is
 time out of sight are delivered on return.
 
 A canvas belongs to the worker once its animation loads, so it cannot have a context of its own.
+
+## An animation that is the first thing to see
+
+By default the rest of the page goes first. That gives the best largest contentful paint, but on a slow connection
+an animation starts only when the photos are there. If it matters as much as they do, say so:
+
+```html
+<bloddie-player src="hero.json" autoplay loop priority width="400" height="300"></bloddie-player>
+```
+
+The player then downloads itself and that animation first. First motion and largest paint on a page with photos,
+for a 2 KB animation, 1.6 Mbps, 150 ms and a slow device:
+
+| | one photo | seven photos |
+|---|---|---|
+| default | 1287 ms, paint 816 | 3480 ms, paint 2280 |
+| `priority` | 1083, 1208 | 1099, 2700 |
+| script in the `<head>` | 920, 1204 | 927, 2692 |
+
+- Use it for one animation that is visible when the page opens. If your largest paint is a photo and the animation only
+  decorates it, leave it out.
+- Those are for hosts that send first what browsers call urgent. On others it changes nothing.
+- Let browsers cache `worker.js`: it is downloaded for the HTTP cache, then read from there. With `no-store` it is
+  downloaded twice. If browsers have to ask again each time (`max-age=0`), some hosts let that answer wait
+  behind the photos, and then nothing is gained. Files with a hash in their name can be cached for a year.
+
+The stronger form is a script in the `<head>`, which needs the exact URLs of the files:
+[docs/architecture.md](../../docs/architecture.md#an-animation-that-is-the-first-thing-to-see).
 
 ## Where the files come from
 
@@ -77,6 +106,9 @@ and says so in the `warnings` of `ready`.
 
 Text without embedded glyphs uses the font files the animation links to or carries, then fonts installed on the device.
 Fonts that the page itself loads do not reach the worker.
+
+SVG images inside an animation are left out, with a warning: browsers do not decode them in a worker.
+Export them as PNG or WebP, or as shapes.
 
 Content-Security-Policy: `script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'`, and `connect-src` for
 the animations. Loading the package from another origin adds `blob:` to `worker-src`. No `unsafe-eval`,

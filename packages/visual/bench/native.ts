@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import type { CorpusFile, Size } from "../src/corpus.ts"
 import { Engine } from "../src/engine.ts"
-import { supplyImages } from "../src/images.ts"
+import { imageSupplier } from "../src/images.ts"
 import { CORPUS, ENGINE_WASM, OUT, ROOT } from "../src/paths.ts"
 
 /** The engine without a browser, in milliseconds per frame: means over a lap, the best of `ROUNDS`. */
@@ -39,8 +39,9 @@ export async function engineCost(file: CorpusFile, size: Size): Promise<EngineCo
 
 async function wasmCost(file: CorpusFile, size: Size): Promise<number> {
   const animation = new Engine(new WebAssembly.Module(readFileSync(ENGINE_WASM))).load(readFileSync(join(CORPUS, file.path)))
-  await supplyImages(animation, file.path)
   animation.resize(size)
+  const supply = imageSupplier(animation, file.path, [])
+  for (let i = 0; i < LAP; i++) await supply(file.inPoint + Math.floor((i * file.length) / LAP))
   let least = Infinity
   for (let lap = 0; lap < ROUNDS + 1; lap++) {
     const start = performance.now()

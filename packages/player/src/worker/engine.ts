@@ -15,7 +15,7 @@ export interface Exports {
   bl_string(h: bigint, id: number, kind: number, index: number, out: number, n: number, nums: number, m: number): number
   bl_image(h: bigint, id: number, index: number, w: number, height: number, rgba: number, len: number): number
   bl_image_want(h: bigint, now: number, out: number, n: number): number
-  bl_view(h: bigint, id: number, w: number, height: number, fit: number, ax: number, ay: number): number
+  bl_view(h: bigint, id: number, w: number, height: number, fit: number, ax: number, ay: number, unit: number): number
   bl_command(h: bigint, id: number, cmd: number, a: number, b: number): number
   bl_tick(h: bigint, id: number, now: number, out: number, n: number): number
   bl_render(h: bigint, id: number, fresh: number, px: number, len: number, rect: number, n: number): number
@@ -98,10 +98,6 @@ export class Engine {
     this.#scratch = this.alloc(SCRATCH)
   }
 
-  get memory() {
-    return this.#x.memory.buffer.byteLength
-  }
-
   /** The current memory. Growing it detaches older views, so never keep the result across calls. */
   get bytes() {
     return new Uint8Array(this.#x.memory.buffer)
@@ -136,8 +132,9 @@ export class Engine {
   /** Adds modules, all at once. Answers what is wrong with those that could not be had; features in them stay out. */
   async extend(modules: number): Promise<string[]> {
     const missing = parts.filter((_, i) => modules & ~this.modules & (1 << i))
-    const failed = await Promise.all(missing.map((part) => this.#add(part).then(() => '', (error: Error) => error.message)))
-    return failed.filter(Boolean)
+    const failed: string[] = []
+    await Promise.all(missing.map((part) => this.#add(part).catch((error: Error) => failed.push(error.message))))
+    return failed
   }
 
   #add(part: Part): Promise<void> {
@@ -209,8 +206,9 @@ export class Engine {
     return this.#x.bl_glyph_want(this.#h, id, 0, 0, 0, 0, 0) >= 0
   }
 
-  view(id: number, width: number, height: number, fit: number, x: number, y: number) {
-    check(this.#x.bl_view(this.#h, id, width, height, fit, x, y))
+  /** `unit`: how many of these pixels a CSS pixel has. */
+  view(id: number, width: number, height: number, fit: number, x: number, y: number, unit = 1) {
+    check(this.#x.bl_view(this.#h, id, width, height, fit, x, y, unit))
   }
 
   command(id: number, cmd: number, a = 0, b = 0) {
@@ -218,16 +216,17 @@ export class Engine {
   }
 
   slot(id: number, name: string, json: string) {
-    const encoder = new TextEncoder()
-    const [n, j] = [encoder.encode(name), encoder.encode(json)]
-    check(
-      this.lend(n, (np) => this.lend(j, (jp) => this.#x.bl_slot(this.#h, id, np, n.length, jp, j.length))),
-    )
+    check(this.#say(name, (n, nl) => this.#say(json, (j, jl) => this.#x.bl_slot(this.#h, id, n, nl, j, jl))))
   }
 
   theme(id: number, name: string) {
-    const data = new TextEncoder().encode(name)
-    check(this.lend(data, (ptr) => this.#x.bl_theme(this.#h, id, ptr, data.length)))
+    check(this.#say(name, (n, nl) => this.#x.bl_theme(this.#h, id, n, nl)))
+  }
+
+  /** Runs `use` with the address and length of a text. */
+  #say(text: string, use: (ptr: number, length: number) => number): number {
+    const data = new TextEncoder().encode(text)
+    return this.lend(data, (ptr) => use(ptr, data.length))
   }
 
   /** Answers `Tick` bits and sets `frame` and `loops`. */

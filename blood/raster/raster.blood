@@ -17,6 +17,8 @@ pub struct Renderer {
     priv scratch: Scratch
     priv marks: Vec<Mark>
     priv scopes: Vec<Scope>
+    /// What to redraw. Small things that move far apart would otherwise have all between them redrawn.
+    priv parts: Vec<Area>
     /// Which parts of the engine are there; see `dlist.FX`.
     pub modules: u32
 }
@@ -42,10 +44,7 @@ pub fn Surface.new() -> Surface { Surface { marks: [], width: 0, height: 0, imag
 /// with the same id. The next render redraws everything. Ignored if a side is zero or above 16384
 /// or pixels are missing.
 pub fn Surface.set_image(mut s: Surface, id: u32, width: u32, height: u32, rgba: [u8]) {
-    if !is_picture(width, height, 4, rgba.len) { return }
-    let b = new_bitmap(id, width, height, rgba)
-    if find_image(s.images, id) is .Some(i) { s.images.list[i] = move b } else { s.images.list.push(move b) }
-    s.width = 0
+    put_image(mut s, id, width, height, rgba)
 }
 
 /// Has `Op.Image` with this number draw `b`, or if it does already, puts that back into `b`.
@@ -73,7 +72,7 @@ pub fn Surface.drop_stencils(mut s: Surface) {
     s.width = 0
 }
 
-pub fn Renderer.new() -> Renderer { Renderer { scratch: new_scratch(), marks: [], scopes: [], modules: dlist.ALL_MODULES } }
+pub fn Renderer.new() -> Renderer { Renderer { scratch: new_scratch(), marks: [], scopes: [], parts: [], modules: dlist.ALL_MODULES } }
 
 @inline
 priv fn canvas_area(width: u32, height: u32) -> Area { Area { x0: 0, y0: 0, x1: width.to_i32(), y1: height.to_i32() } }
@@ -146,6 +145,23 @@ priv fn each_row(mut px: [u8], canvas: Area, area: Area, job: RowJob) {
     }
 }
 
+/// Draws anew what lies in `Renderer.parts`, and answers what is around all of them. The host presents that in
+/// one go: in Chrome, a `putImageData` for each part gained nothing, even where it was a third of the area.
+priv fn draw_parts(mut r: Renderer, images: Images, list: dlist.List, mut px: [u8], canvas: Area) -> Area {
+    r.scratch.scan.work = 0
+    let area = NO_AREA
+    for part in r.parts {
+        area = area_union(area, part)
+        let touched = NO_AREA
+        let base = background(list, part)
+        let clip = Clip { layer: NO_AREA, ..plain_clip(part) }
+        if base == NO_OP { each_row(mut px, canvas, part, .Clear) }
+        let _ = replay(mut r.scratch, list, images, if base == NO_OP { 0 } else { base }, clip, mut px, canvas, mut touched)
+        if base == NO_OP { each_row(mut px, canvas, touched, .Finish) }
+    }
+    area
+}
+
 /// Draws `list` into `px`, which is `width * height * 4` bytes of straight RGBA8 and must still
 /// hold the surface's previous frame unless `fresh`. Returns the rectangle that was redrawn.
 /// Draws nothing if `px` is too short or a side is zero or above 16384.
@@ -153,20 +169,15 @@ pub fn Renderer.render(mut r: Renderer, mut s: Surface, list: dlist.List, mut px
     let canvas = canvas_area(list.width, list.height)
     if list.width > MAX_SIDE || list.height > MAX_SIDE || px.len < area_pixels(canvas) * 4 { canvas = NO_AREA }
     r.scratch.modules = r.modules
-    mark_ops(mut r.marks, mut r.scopes, list, r.modules)
+    mark_ops(mut r.marks, mut r.scopes, list, mut s.images, r.modules)
     let known = !fresh && s.width == list.width && s.height == list.height
-    let area = if known { changed(s.marks, r.marks) } else { canvas }
-    if area_is_empty(area) { return Damage { x: 0, y: 0, w: 0, h: 0 } }
+    r.parts.clear()
+    if known { changed(s.marks, r.marks, mut r.parts) } else { redraw(mut r.parts, canvas) }
+    if r.parts.len() == 0 { return Damage { x: 0, y: 0, w: 0, h: 0 } }
     std.mem.swap(mut s.marks, mut r.marks)
     s.width = list.width
     s.height = list.height
 
-    r.scratch.scan.work = 0
-    let touched = area
-    let base = background(list, area)
-    let clip = Clip { layer: NO_AREA, ..plain_clip(area) }
-    if base == NO_OP { each_row(mut px, canvas, area, .Clear) }
-    let _ = replay(mut r.scratch, list, s.images, if base == NO_OP { 0 } else { base }, clip, mut px, canvas, mut touched)
-    if base == NO_OP { each_row(mut px, canvas, area, .Finish) }
+    let area = draw_parts(mut r, s.images, list, mut px, canvas)
     Damage { x: area.x0.to_u32(), y: area.y0.to_u32(), w: area_width(area).to_u32(), h: area_height(area).to_u32() }
 }

@@ -28,7 +28,7 @@ pub fn glyph(h: u64, id: u32, slot: u32, w: u32, height: u32, pixels: [u8], nums
     let .Some(held) = check_out_anim(h, id) else { return BAD_ID }
     defer put_back_anim(move held)
     let a = held.anim.view_of_mut()
-    if a[0].letters.len() == 0 { 0 } else { take_glyph(mut a[0], slot, w, height, pixels, nums) }
+    if a[0].letters.len() == 0 { 0 } else { take_glyph(mut a[0], has_images(h), slot, w, height, pixels, nums) }
 }
 
 // Only an animation whose text was drawn has letters, so past that check the text module is there.
@@ -44,11 +44,13 @@ priv fn read_want(a: Anim, i: u64, mut out: [u8], mut nums: [f32]) -> i32 {
 }
 
 @inline(never)
-priv fn take_glyph(mut a: Anim, slot: u32, w: u32, height: u32, pixels: [u8], nums: [f32]) -> i32 {
+priv fn take_glyph(mut a: Anim, images: bool, slot: u32, w: u32, height: u32, pixels: [u8], nums: [f32]) -> i32 {
     if nums.len() < 3 || w > MAX_SIDE || height > MAX_SIDE { return BAD_ARGUMENT }
     let size = w.to_u64() * height.to_u64()
     let colored = size > 0 && pixels.len() == size * 4
     if !colored && pixels.len() != size { return BAD_ARGUMENT }
+    // It is drawn as an image, and the code for those may not be there.
+    if colored && !images { return BAD_ARGUMENT }
     let .Some(at) = a.letters[0].glyphs.supply(slot, w, height, colored, nums[0], nums[1], nums[2]) else { return 0 }
     if colored {
         a.surface.set_image(dlist.GLYPH_IMAGES + at, w, height, pixels)

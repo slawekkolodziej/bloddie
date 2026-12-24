@@ -1,5 +1,6 @@
 /** Downloads: the engine, the animations and the code only some of them need. */
 import { compile, get } from '../download.ts'
+import type { Given } from '../protocol.ts'
 import type { Core, Exports } from './engine.ts'
 import { hints, IMAGES, moduleUrls, PARSE, TEXT } from './modules.ts'
 
@@ -21,9 +22,18 @@ export const parts = Object.keys(moduleUrls) as Part[]
 const MODULE_TIMEOUT_MS = 10_000
 
 const compiled = new Map<string, Promise<WebAssembly.Module>>()
-/** Takes the engine from the page, or nothing if it could not get it. */
-export let give: (core: WebAssembly.Module | undefined) => void
-const given = new Promise<WebAssembly.Module | undefined>((done) => (give = done))
+/** What the page downloads for the worker. */
+const coming = new Map<string, Promise<Given | undefined>>()
+const arrivals = new Map<string, (what: Given | undefined) => void>()
+export const expect = (url: string) => coming.set(url, new Promise((done) => arrivals.set(url, done)))
+export const give = (url: string, what: Given | undefined) => arrivals.get(url)!(what)
+
+/** What the page has for a URL, once, or nothing. */
+function take(url: string) {
+  const what = coming.get(url)
+  coming.delete(url)
+  return what
+}
 
 /** The promise kept under `key`, or a new one. A failed one is forgotten, so that the next caller tries again. */
 export function once<K, V>(kept: Map<K, Promise<V>>, key: K, make: () => Promise<V>): Promise<V> {
@@ -35,7 +45,11 @@ export function once<K, V>(kept: Map<K, Promise<V>>, key: K, make: () => Promise
   return promise
 }
 
-const load = (url: string) => once(compiled, url, () => compile(url))
+const load = (url: string) =>
+  once(compiled, url, async () => {
+    const early = COMPILED && ((await take(url)) as ArrayBuffer | undefined)
+    return early ? WebAssembly.compile(early) : compile(url)
+  })
 
 /** Modules of a `wasmUrl` of its own are next to that. */
 const urlOf = (part: Part, wasmUrl: string | undefined) => (wasmUrl ? new URL(`./${part}.wasm`, wasmUrl) : moduleUrls[part]).href
@@ -59,7 +73,7 @@ export function foresee(content: string, wasmUrl: string | undefined, lean: bool
 /** A new engine instance. */
 export async function instantiate(wasmUrl: string | undefined): Promise<Core> {
   const url = wasmUrl ?? coreUrl.href
-  const core = await once(compiled, url, async () => (await given) ?? compile(url))
+  const core = await once(compiled, url, async () => ((await take('')) as WebAssembly.Module | undefined) ?? compile(url))
   const { exports } = await WebAssembly.instantiate(core)
   // Modules import from a namespace named after their build. The names in it are short and mean something
   // else in every build, so a module from another one, out of some cache, must not fit.
@@ -90,7 +104,7 @@ const users = new Map<string, number>()
 export function acquire(url: string): Promise<Uint8Array> {
   users.set(url, (users.get(url) ?? 0) + 1)
   return once(files, url, async () => {
-    const bytes = new Uint8Array(await (await get(url)).arrayBuffer())
+    const bytes = new Uint8Array(((await take(url)) as ArrayBuffer | undefined) ?? (await (await get(url)).arrayBuffer()))
     return COMPILED ? unpack(bytes) : bytes
   })
 }

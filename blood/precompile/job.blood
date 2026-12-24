@@ -136,7 +136,7 @@ pub fn picture(h: u64, frame: f32, most: u32) -> i32 {
         if c.texts.len() > 0 && c.fonts.len() > 0 && c.glyphs.is_empty() { return unfit(mut j, "it has text in a font") }
         let (w, h) = (c.width, c.height)
         let k = still.SIDE / std.num.max<f32>(w, h)
-        if !j.anim.set_view(side(w * k), side(h * k), .Fill, 0.5, 0.5) { return unfit(mut j, "it has no size") }
+        if !j.anim.set_view(side(w * k), side(h * k), .Fill, 0.5, 0.5, 1.0) { return unfit(mut j, "it has no size") }
         let shared = engine.Shared.new()
         if j.anim.comp.styles.len() > 0 { eval.drop_untouched(mut j.anim.comp) }
         j.anim.list_at(mut shared, frame)

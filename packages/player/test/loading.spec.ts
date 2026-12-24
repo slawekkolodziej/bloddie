@@ -143,3 +143,66 @@ test('works when the library comes from another origin', async ({ stand, page })
   await stand.add({ src: heart })
   await expect.poll(() => stand.requests).toEqual(expect.arrayContaining(['/dist/worker.js', '/dist/engine.wasm']))
 })
+
+/** A page with the recipe in docs/architecture.md. */
+const hero = (folder: string, head: boolean, attributes: string) => `<!doctype html><head><meta charset="utf-8">${head ? `<script>
+  bloddieEarly = { worker: fetch('${folder}/worker.js').then((response) => response.arrayBuffer()) }
+  for (const url of ['${folder}/engine.wasm', '${heart}'])
+    bloddieEarly[new URL(url, document.baseURI)] = fetch(url)
+</script>` : ''}<script type="module">
+  import '${folder}/element.js'
+  document.querySelector('bloddie-player').addEventListener('ready', () => (document.title = 'ready'))
+</script></head><body><bloddie-player ${attributes} src="${heart}" autoplay loop style="width:100px"></bloddie-player></body>`
+
+for (const how of ['by itself', 'with priority', 'by the head of the page']) {
+  test(`everything is downloaded once, started ${how}`, async ({ playwright, browserName, baseURL }, info) => {
+    const name = `${browserName}-${how.replaceAll(' ', '-')}-${info.retry}-${info.repeatEachIndex}`
+    // A profile on disk, since without one WebKit keeps no scripts, as in its private windows.
+    const context = await playwright[browserName].launchPersistentContext(info.outputPath('profile'), { baseURL: baseURL! })
+    const page = await context.newPage()
+    const said: string[] = []
+    page.on('console', (message) => said.push(message.text()))
+    let files = 0
+    page.context().on('request', (request) => void (request.url().endsWith(heart) && files++))
+    // Not with page.route, which turns the cache off.
+    await page.goto(`/page?html=${encodeURIComponent(hero(`/once-${name}`, how.startsWith('by the'), how === 'with priority' ? 'priority' : ''))}`)
+    await expect(page).toHaveTitle('ready')
+    const sent: string[] = await (await page.request.get(`/sent-${name}`)).json()
+    expect(sent.sort()).toEqual(['element.js', 'engine.wasm', 'index.js', 'worker.js'])
+    expect(files).toBe(1)
+    expect(said).toEqual([])
+    await context.close()
+  })
+}
+
+for (const [attributes, urgent] of [['', false], ['priority="low"', false], ['priority', true], ['priority="high"', true]] as const) {
+  test(`an animation with ${attributes || 'nothing said'} asks to come ${urgent ? 'first' : 'last'}`, async ({ page }) => {
+    await page.addInitScript(() => {
+      const [asked, real] = [{} as { [file: string]: string }, fetch]
+      window.fetch = (what, init) => {
+        asked[`${what}`.replace(/.*\//, '')] = init?.priority ?? 'auto'
+        return real(what, init)
+      }
+      Object.assign(window, { asked, given: Worker })
+    })
+    await page.goto(`/page?html=${encodeURIComponent(hero('/dist', false, attributes))}`)
+    await expect(page).toHaveTitle('ready')
+    const [asked, same] = await page.evaluate(() => [(window as any).asked, (window as any).given === Worker])
+    const file = heart.replace(/.*\//, '')
+    expect(asked).toEqual(urgent ? { 'engine.wasm': 'high', 'worker.js': 'auto', [file]: 'high' } : { 'engine.wasm': 'low', [file]: 'low' })
+    expect(same).toBe(true)
+  })
+}
+
+test('what the page could not download, the worker tries again', async ({ stand, page }) => {
+  const tried: string[] = []
+  await page.route(/engine\.wasm|ellipse\.json/, (route) => {
+    const path = new URL(route.request().url()).pathname
+    tried.push(path)
+    return tried.filter((it) => it === path).length > 1 ? route.continue() : route.abort()
+  })
+  await stand.open({ real: true })
+  await stand.add({ src: heart })
+  await stand.waitFor('ready')
+  expect(tried.sort()).toEqual([heart, heart, '/dist/engine.wasm', '/dist/engine.wasm'])
+})
