@@ -7,8 +7,6 @@ priv struct Layer {
     priv px: Vec<u8>
     priv area: Area
     priv touched: Area
-    /// Clip depth to return to when the layer closes.
-    priv clips: u64
 }
 
 priv struct FxScratch {

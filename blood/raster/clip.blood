@@ -1,125 +1,77 @@
-/// The stack of clips. Pixel-aligned rectangles only narrow `area`; anything else also carries a
-/// coverage mask, already multiplied by the masks around it, so drawing consults just the top.
+/// Clips. One whose edges fall on whole pixels only narrows `area`; any other also has a coverage
+/// mask, already multiplied by the masks around it, so drawing consults just the innermost.
 namespace raster
 
-/// All masks alive at once may take this many bytes. Past it a clip falls back to its bounds.
-priv const MAX_MASK_BYTES: u64 = 64 * 1024 * 1024
-
+@derive(Copy)
 priv struct Clip {
     priv area: Area
-    /// Coverage of `home`, row by row, when `masked`.
-    priv mask: Vec<u8>
+    /// Where the coverage of `home`, row by row, starts in `Scratch.masks`, or `NO_MASK`.
+    priv mask: u64
     priv home: Area
-    priv masked: bool
+    /// The layer all of this is in, or nothing on the canvas.
+    priv layer: Area
 }
 
-/// `list[0..depth]` is live; the rest keeps its buffers for reuse.
-priv struct Clips { priv list: Vec<Clip>, priv depth: u64 }
-
-priv fn new_clips() -> Clips { Clips { list: [], depth: 0 } }
-
-/// Starts a clip that is just a rectangle, ignoring the ones around it.
-@overflow(wrap)
-priv fn push_area(mut c: Clips, area: Area) {
-    if c.depth == c.list.len() { c.list.push(Clip { area, mask: [], home: NO_AREA, masked: false }) }
-    c.list[c.depth].area = area
-    c.list[c.depth].masked = false
-    c.depth += 1
-}
-
-@overflow(wrap)
-priv fn clip_area(c: Clips) -> Area { if c.depth == 0 { NO_AREA } else { c.list[c.depth - 1].area } }
-
-/// Clip coverage for `n` pixels from `(x, y)`, which must be inside the clip; nothing if it is full.
-@inline
-@overflow(wrap)
-priv fn clip_row(c: Clips, x: i32, y: i32, n: u64) -> Option<[u8]> {
-    let top = c.list.view_of()[c.depth - 1..c.depth]
-    if !top[0].masked { return .None }
-    let from = (y - top[0].home.y0).to_u64() * area_width(top[0].home) + (x - top[0].home.x0).to_u64()
-    .Some(top[0].mask.view_of()[from..from + n])
-}
-
-/// A path that is one axis-aligned rectangle.
-@overflow(wrap)
-priv fn as_rect(path: geom.Path, at: dlist.PathRef) -> Option<geom.Rect> {
-    let .Some(verbs) = run_of(path.verbs, at.verbs) else { return .None }
-    let .Some(p) = run_of(path.pts, at.pts) else { return .None }
-    if verbs.len < 4 || verbs.len > 6 || p.len < 4 || p.len > 5 || !(verbs[0] is .Move) { return .None }
-    for i in 1..verbs.len {
-        let ok = if i < p.len { verbs[i] is .Line } else { verbs[i] is .Close && i == verbs.len - 1 }
-        if !ok { return .None }
-    }
-    if p.len == 5 && p[4] != p[0] { return .None }
-    let flat_first = p[0].y == p[1].y && p[1].x == p[2].x && p[2].y == p[3].y && p[3].x == p[0].x
-    let tall_first = p[0].x == p[1].x && p[1].y == p[2].y && p[2].x == p[3].x && p[3].y == p[0].y
-    if !flat_first && !tall_first { return .None }
-    .Some(geom.Rect {
-        x0: p[0].x.min(p[2].x)
-        y0: p[0].y.min(p[2].y)
-        x1: p[0].x.max(p[2].x)
-        y1: p[0].y.max(p[2].y)
-    })
-}
+priv const NO_MASK: u64 = 0xFFFF_FFFF_FFFF_FFFF
 
 @inline
-@overflow(wrap)
-priv fn is_whole(x: f32) -> bool { (x - (x + 0.5).floor()).abs() < 0.002 }
+priv fn plain_clip(area: Area) -> Clip { Clip { area, mask: NO_MASK, home: area, layer: area } }
 
-/// Narrows the clip by a path. `area` is where the path and the current clip can overlap.
+/// Where the mask of `c`, which must have one, holds pixel `(x, y)`.
+@inline
 @overflow(wrap)
-priv fn push_path(mut c: Clips, mut s: Scanner, path: geom.Path, at: dlist.PathRef, even_odd: bool, area: Area) {
-    let depth = c.depth
-    let inside = area
-    let needs_mask = true
-    if as_rect(path, at) is .Some(r) {
-        if is_whole(r.x0) && is_whole(r.y0) && is_whole(r.x1) && is_whole(r.y1) {
-            // A little in, so that rounding outward lands on the edges themselves.
-            inside = area_intersect(area, area_around(r.inflate(-0.25)))
-            needs_mask = false
-        }
-    }
-    let above = c.list[depth - 1].masked
-    push_area(mut c, inside)
-    if area_is_empty(inside) || (!needs_mask && !above) { return }
-    let w = area_width(inside)
-    let size = w * area_height(inside)
-    let used = size
-    for i in 0..depth { if c.list[i].masked { used += area_pixels(c.list[i].home) } }
-    if used > MAX_MASK_BYTES { return }
-    let mask = std.mem.take(mut c.list[depth].mask)
-    if mask.len() < size { mask.resize_u8(size, 0) }
-    if needs_mask {
-        cover_mask(mut mask.slice_mut(0, size), mut s, path, at, even_odd, inside)
-    } else {
-        fill_cov(mut mask.slice_mut(0, size), 255)
-    }
-    if above {
-        c.depth = depth
-        for y in inside.y0..inside.y1 {
-            let from = (y - inside.y0).to_u64() * w
-            if clip_row(c, inside.x0, y, w) is .Some(row) { mask_cov(mut mask.slice_mut(from, from + w), row) }
-        }
-        c.depth = depth + 1
-    }
-    c.list[depth].mask = move mask
-    c.list[depth].home = inside
-    c.list[depth].masked = true
-}
+priv fn mask_at(c: Clip, x: i32, y: i32) -> u64 { c.mask + offset_in(view_of(c.home), x, y) / 4 }
 
-/// Writes a path's coverage of `area` into `mask`.
+/// Narrows a clip by a path, which `bounds` holds.
 @overflow(wrap)
-priv fn cover_mask(mut mask: [u8], mut s: Scanner, path: geom.Path, at: dlist.PathRef, even_odd: bool, area: Area) {
+priv fn narrow(mut s: Scratch, path: geom.Path, at: dlist.PathRef, rule: dlist.FillRule, clip: Clip, bounds: Area) -> Clip {
+    let area = area_intersect(bounds, clip.area)
+    let inner = Clip { area, ..clip }
     let w = area_width(area)
-    start_scan(mut s, path, at, area)
-    let left: i32 = 0
+    let size = area_pixels(area)
+    // Out of room, the bounds have to do.
+    if size == 0 || !reserve_work(mut s, size, size) { return inner }
+    let start = s.masked
+    let whole = Span { from: 0, to: w, cov: 255 }
+    start_scan(mut s.scan, path, at, area)
     for y in 0..area_height(area) {
-        fill_cov(mut mask[y * w..(y + 1) * w], 0)
-        if y < s.edges.top || y >= s.edges.bottom { continue }
-        cover_row(mut s, y, mut left, even_odd)
-        for r in s.runs {
-            let _ = std.slice.copy_bytes(mut mask[y * w + r.from..y * w + r.to], s.cov.view_of()[r.from..r.to])
+        if y >= s.scan.edges.top && y < s.scan.edges.bottom {
+            scan_row(mut s.scan, y, rule is .EvenOdd)
+        } else {
+            s.scan.count = 0
         }
+        if inner.mask != start {
+            // Nothing to store as long as every row is covered whole.
+            if s.scan.count == 1 && s.scan.spans[0] == whole { continue }
+            s.masked = start + size
+            grow_bytes(mut s.masks, s.masked)
+            inner = Clip { area, mask: start, home: area, ..clip }
+            for k in 0..y { add_cover(mut s.masks, clip, inner, k, whole) }
+        }
+        let x: u64 = 0
+        for p in found(s.scan) {
+            if x < p.from { add_cover(mut s.masks, clip, inner, y, Span { from: x, to: p.from, cov: 0 }) }
+            add_cover(mut s.masks, clip, inner, y, p)
+            x = p.to
+        }
+        if x < w { add_cover(mut s.masks, clip, inner, y, Span { from: x, to: w, cov: 0 }) }
     }
-    finish_scan(mut s)
+    inner
+}
+
+/// Writes one span of row `y`, times the mask of the clip around.
+@overflow(wrap)
+priv fn add_cover(mut masks: Vec<u8>, outer: Clip, inner: Clip, y: u64, p: Span) {
+    let to = inner.mask + y * area_width(inner.area) + p.from
+    let n = p.to - p.from
+    if outer.mask == NO_MASK || p.cov == 0 {
+        fill_cov(mut masks.slice_mut(to, to + n), p.cov.to_u8())
+        return
+    }
+    let from = mask_at(outer, inner.area.x0 + p.from.to_i32(), inner.area.y0 + y.to_i32())
+    if p.cov == 255 {
+        masks.copy_within(to, from, n)
+    } else {
+        for i in 0..n { masks[to + i] = mul_byte(masks[from + i].to_u32(), p.cov).to_u8() }
+    }
 }

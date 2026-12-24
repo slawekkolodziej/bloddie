@@ -53,7 +53,7 @@ test "row kernels match the scalar formulas at every length" (seed: u64) {
         for _ in 0..n { cov.push(if t.pick(3) == 0 { 255 } else { t.uint_span(0, 255).to_u8() }) }
 
         let over = d.clone()
-        over_row(mut over, s)
+        blend_row(.Normal, mut over, s)
         let solid = d.clone()
         over_solid(mut solid, color)
         let filled = d.clone()
@@ -64,8 +64,6 @@ test "row kernels match the scalar formulas at every length" (seed: u64) {
         mask_row(mut masked, cov)
         let straight = d.clone()
         unpremultiply_row(mut straight)
-        let both = d.clone()
-        mask_cov(mut both, s)
         for i in 0..n {
             let p = px_at(d, i)
             assert px_at(over, i) == ref_over(p, px_at(s, i))
@@ -75,7 +73,6 @@ test "row kernels match the scalar formulas at every length" (seed: u64) {
             assert px_at(masked, i) == ref_scale(p, cov[i].to_u32())
             assert px_at(straight, i) == ref_unpremultiply(p)
         }
-        for i in 0..n * 4 { assert both[i].to_u32() == ref_mul(d[i].to_u32(), s[i].to_u32()) }
     }
 }
 

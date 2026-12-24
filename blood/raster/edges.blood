@@ -7,8 +7,9 @@ priv const Y_BITS: i32 = 10
 priv const Y_ONE: i32 = 1024
 priv const NO_EDGE: u32 = 0xFFFF_FFFF
 priv const MAX_EDGES: u64 = 1_000_000
-/// Coordinates beyond this are clipped first, which keeps `x` precise and `y` inside `i32`.
-priv const FAR: f32 = 32000.0
+/// Coordinates stop here, which keeps `y` inside `i32`. An edge that long bends by less than anyone
+/// can see on a canvas.
+priv const FAR: f32 = 1e6
 /// `0.75 / tolerance` in Wang's bound on the distance between a cubic and its chords.
 priv const WANG: f32 = 0.75 / 0.05
 priv const MAX_CHORDS: f32 = 512.0
@@ -26,7 +27,7 @@ priv struct Edge {
 
 priv struct Edges {
     priv list: Vec<Edge>
-    /// First edge starting in each row of `area`. All `NO_EDGE` between fills.
+    /// First edge starting in each row of `area`.
     priv heads: Vec<u32>
     /// Winding from everything left of `area`, as row-to-row differences in `y` units.
     priv left: Vec<i32>
@@ -42,31 +43,19 @@ priv fn new_edges() -> Edges {
     Edges { list: [], heads: [], left: [], area: NO_AREA, top: 0, bottom: 0, crossings: 0 }
 }
 
-/// Loads the part of a path that matters inside `area`. A path with a non-finite point is dropped.
+/// Loads the part of a path that matters inside `area`.
 priv fn load_path(mut e: Edges, path: geom.Path, at: dlist.PathRef, area: Area) {
     let h = area_height(area)
     grow(mut e.heads, h, NO_EDGE)
     grow(mut e.left, h + 2, 0)
+    for i in 0..h { e.heads[i] = NO_EDGE }
+    for i in 0..h + 2 { e.left[i] = 0 }
     e.list.clear()
     e.area = area
     e.top = h
     e.bottom = 0
     e.crossings = 0
-    let verbs_end = at.verbs.at.to_u64() + at.verbs.len.to_u64()
-    let pts_end = at.pts.at.to_u64() + at.pts.len.to_u64()
-    if h == 0 || verbs_end > path.verbs.len() || pts_end > path.pts.len() { return }
-    let verbs = path.verbs.view_of()[at.verbs.at.to_u64()..verbs_end]
-    let pts = path.pts.view_of()[at.pts.at.to_u64()..pts_end]
-    if !walk(mut e, verbs, pts) { unload(mut e) }
-}
-
-/// Forgets every edge, restoring the between-fills state.
-priv fn unload(mut e: Edges) {
-    for i in e.top..std.num.min(e.bottom, e.heads.len()) { e.heads[i] = NO_EDGE }
-    for i in e.top..std.num.min(e.bottom + 2, e.left.len()) { e.left[i] = 0 }
-    e.list.clear()
-    e.top = 0
-    e.bottom = 0
+    if h > 0 { walk(mut e, run_of(path.verbs, at.verbs), run_of(path.pts, at.pts)) }
 }
 
 priv fn grow<T: Copy>(mut v: Vec<T>, n: u64, x: T) {
@@ -76,79 +65,51 @@ priv fn grow<T: Copy>(mut v: Vec<T>, n: u64, x: T) {
     }
 }
 
-priv fn walk(mut e: Edges, verbs: [geom.Verb], pts: [geom.Vec2]) -> bool {
+priv fn walk(mut e: Edges, verbs: [geom.Verb], pts: [geom.Vec2]) {
     let start = geom.ORIGIN
     let at = geom.ORIGIN
-    let open = false
     let i: u64 = 0
     for v in verbs {
         if e.list.len() >= MAX_EDGES { break }
         match v {
-            .Move => {
-                if i >= pts.len { break }
-                if open { if !add_line(mut e, at, start) { return false } }
-                start = pts[i]
+            // An open contour is filled as if it were closed.
+            .Move | .Close => {
+                add_line(mut e, at, start)
                 at = start
-                open = true
-                i += 1
+                if v is .Move {
+                    start = near(pts[i])
+                    at = start
+                    i += 1
+                }
             }
             .Line => {
-                if i >= pts.len { break }
-                let p = pts[i]
-                if open {
-                    if !add_line(mut e, at, p) { return false }
-                } else {
-                    start = p
-                    open = true
-                }
-                at = p
+                let to = near(pts[i])
+                add_line(mut e, at, to)
+                at = to
                 i += 1
             }
             .Cubic => {
-                if i + 3 > pts.len { break }
-                if !open {
-                    start = pts[i]
-                    at = start
-                    open = true
-                }
-                if !add_cubic(mut e, at, pts[i], pts[i + 1], pts[i + 2]) { return false }
-                at = pts[i + 2]
+                let to = near(pts[i + 2])
+                add_cubic(mut e, at, near(pts[i]), near(pts[i + 1]), to)
+                at = to
                 i += 3
-            }
-            .Close => {
-                if open { if !add_line(mut e, at, start) { return false } }
-                at = start
             }
         }
     }
-    if open { add_line(mut e, at, start) } else { true }
+    add_line(mut e, at, start)
 }
 
 // A pixel of slack, since stepping along an edge or curve can overshoot its ends by a rounding error.
 @inline @overflow(wrap) priv fn left_of(a: Area) -> f32 { (a.x0 - 1).to_f32() }
 @inline @overflow(wrap) priv fn right_of(a: Area) -> f32 { (a.x1 + 1).to_f32() }
 
-@inline
-priv fn is_near(p: geom.Vec2) -> bool { p.x.abs() <= FAR && p.y.abs() <= FAR }
-
-/// False when a coordinate is not finite.
-@inline
-priv fn add_line(mut e: Edges, a: geom.Vec2, b: geom.Vec2) -> bool {
-    if is_near(a) && is_near(b) {
-        add_edge(mut e, a.x, a.y, b.x, b.y)
-        return true
-    }
-    add_far_line(mut e, a, b)
-}
-
-@inline
 @overflow(wrap)
-priv fn add_edge(mut e: Edges, ax: f32, ay: f32, bx: f32, by: f32) {
-    let y0 = (ay * 1024.0 + 0.5).floor().to_i32()
-    let y1 = (by * 1024.0 + 0.5).floor().to_i32()
+priv fn add_line(mut e: Edges, a: geom.Vec2, b: geom.Vec2) {
+    let y0 = snap(a.y)
+    let y1 = snap(b.y)
     if y0 == y1 { return }
-    let x0 = ax
-    let x1 = bx
+    let x0 = a.x
+    let x1 = b.x
     let wind: i32 = 1
     if y1 < y0 {
         std.mem.swap(mut y0, mut y1)
@@ -175,6 +136,11 @@ priv fn add_edge(mut e: Edges, ax: f32, ay: f32, bx: f32, by: f32) {
     e.heads[row] = id
 }
 
+/// NaN becomes a number too.
+priv fn near(p: geom.Vec2) -> geom.Vec2 { geom.vec2(p.x.max(-FAR).min(FAR), p.y.max(-FAR).min(FAR)) }
+
+@inline(always) priv fn snap(y: f32) -> i32 { (y * 1024.0 + 0.5).floor().to_i32() }
+
 /// Adds, to every row, how much of it lies above `y`. Two calls make an edge at the left border.
 @inline
 @overflow(wrap)
@@ -188,19 +154,18 @@ priv fn add_left(mut e: Edges, y: i32, wind: i32) {
 
 @inline
 @overflow(wrap)
-priv fn add_cubic(mut e: Edges, a: geom.Vec2, b: geom.Vec2, c: geom.Vec2, d: geom.Vec2) -> bool {
+priv fn add_cubic(mut e: Edges, a: geom.Vec2, b: geom.Vec2, c: geom.Vec2, d: geom.Vec2) {
     let y_min = a.y.min(b.y).min(c.y.min(d.y))
     let y_max = a.y.max(b.y).max(c.y.max(d.y))
     let x_min = a.x.min(b.x).min(c.x.min(d.x))
     let x_max = a.x.max(b.x).max(c.x.max(d.x))
-    // `min` and `max` drop a NaN, so the points are checked before any early out trusts them.
-    if !(is_near(a) && is_near(b) && is_near(c) && is_near(d)) {
-        if !(is_finite_point(a) && is_finite_point(b) && is_finite_point(c) && is_finite_point(d)) { return false }
-    }
     if y_max < e.area.y0.to_f32() - 1.0 || y_min > e.area.y1.to_f32() + 1.0 || x_min >= right_of(e.area) {
-        return true
+        return
     }
-    if x_max <= left_of(e.area) { return add_line(mut e, a, d) }
+    if x_max <= left_of(e.area) {
+        add_line(mut e, a, d)
+        return
+    }
     let u = vec_second(a, b, c)
     let v = vec_second(b, c, d)
     let n = (WANG * u.dot(u).max(v.dot(v)).sqrt()).sqrt().ceil().max(1.0).min(MAX_CHORDS)
@@ -213,51 +178,13 @@ priv fn add_cubic(mut e: Edges, a: geom.Vec2, b: geom.Vec2, c: geom.Vec2, d: geo
     for i in 1..n.to_i32() {
         let t = i.to_f32() * step
         let p = geom.vec2(((c3.x * t + c2.x) * t + c1.x) * t + a.x, ((c3.y * t + c2.y) * t + c1.y) * t + a.y)
-        if !add_line(mut e, from, p) { return false }
+        add_line(mut e, from, p)
         from = p
     }
     add_line(mut e, from, d)
 }
 
 @inline
-priv fn is_finite_point(p: geom.Vec2) -> bool { p.x.is_finite() && p.y.is_finite() }
-
-@inline
 priv fn vec_second(a: geom.Vec2, b: geom.Vec2, c: geom.Vec2) -> geom.Vec2 {
     geom.vec2(a.x - 2.0 * b.x + c.x, a.y - 2.0 * b.y + c.y)
-}
-
-/// A line reaching past `FAR`: cut where it crosses the limits, then pushed onto them.
-@cold
-priv fn add_far_line(mut e: Edges, a: geom.Vec2, b: geom.Vec2) -> bool {
-    if !is_finite_point(a) || !is_finite_point(b) { return false }
-    let far = FAR.to_f64()
-    let ax = a.x.to_f64()
-    let ay = a.y.to_f64()
-    let dx = b.x.to_f64() - ax
-    let dy = b.y.to_f64() - ay
-    let cuts: [f64; 5] = [1.0, 1.0, 1.0, 1.0, 1.0]
-    let n: u64 = 0
-    for t in [(-far - ax) / dx, (far - ax) / dx, (-far - ay) / dy, (far - ay) / dy] {
-        if t > 0.0 && t < 1.0 {
-            let k = n
-            while k > 0 && cuts[k - 1] > t {
-                cuts[k] = cuts[k - 1]
-                k -= 1
-            }
-            cuts[k] = t
-            n += 1
-        }
-    }
-    let px = ax.max(-far).min(far).to_f32()
-    let py = ay.max(-far).min(far).to_f32()
-    for i in 0..n + 1 {
-        let t = if i == n { 1.0 } else { cuts[i] }
-        let qx = (ax + dx * t).max(-far).min(far).to_f32()
-        let qy = (ay + dy * t).max(-far).min(far).to_f32()
-        add_edge(mut e, px, py, qx, qy)
-        px = qx
-        py = qy
-    }
-    true
 }
