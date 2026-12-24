@@ -49,11 +49,11 @@ priv fn draw(
 
 priv fn draw_into(mut s: Scratch, images: Images, path: geom.Path, job: Job, mut dst: [u8], view: View) {
     start_scan(mut s.scan, path, job.path, job.area)
-    s.work += s.scan.edges.crossings * 4 + area_pixels(job.area) / 8
+    s.scan.work += area_pixels(job.area) * if job.blend is .Normal { 1 } else { 5 }
     let masked = s.clips.list[s.clips.depth - 1].masked
     if job.shade is .Solid(color) && job.blend is .Normal && !masked {
-        if color >> 24u32 != 0 && s.work < MAX_WORK { fill_solid(mut s.scan, mut dst, view, job.even_odd, color) }
-    } else if s.work < MAX_WORK {
+        if color >> 24u32 != 0 { fill_solid(mut s.scan, mut dst, view, job.even_odd, color) }
+    } else {
         fill_rows(mut s, images, job, mut dst, view)
     }
     finish_scan(mut s.scan)
@@ -108,7 +108,7 @@ priv fn merge_layer(mut s: Scratch, mut l: Layers, list: dlist.List, alpha: u32,
     let top = l.depth - 1
     let part = area_intersect(l.list[top].touched, clip_area(s.clips))
     if area_is_empty(part) || alpha == 0 { return }
-    s.work += area_pixels(part) / 4
+    s.scan.work += area_pixels(part) * if blend is .Normal { 1 } else { 5 }
     let from = view_of(l.list[top].area)
     // Moved out so that the layer below can be written while this one is read.
     let src = std.mem.take(mut l.list[top].px)
@@ -164,7 +164,7 @@ priv fn keep_rows(
     mut s: Scratch, mask: Vec<u8>, from: View, own: Area, mode: dlist.Matte, alpha: u32, part: Area, mut dst: [u8], to: View,
 ) {
     if area_is_empty(part) { return }
-    s.work += area_pixels(part) / 4
+    s.scan.work += area_pixels(part)
     let w = area_width(part)
     grow_bytes(mut s.cov, w)
     let outside = matte_factor(mode, 0).to_u8()

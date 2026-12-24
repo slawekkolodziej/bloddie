@@ -105,9 +105,7 @@ test "every blend mode matches its W3C formula within rounding" (seed: u64) {
                 for k in 0u32..4 {
                     let got = ref_channel(px_at(out, i), k).to_f64()
                     // Hard mix is a step, so a pixel sitting on it may land on either side.
-                    if (got - want[k.to_u64()]).abs() > slack && mode != .HardMix {
-                        assert "$mode ${px_at(d, i)} ${px_at(s, i)} $k $got" == "${want[k.to_u64()]}"
-                    }
+                    assert (got - want[k.to_u64()]).abs() <= slack || mode == .HardMix
                 }
             }
         }

@@ -107,7 +107,6 @@ priv fn landing(from: Area, x: Boxes, y: Boxes) -> Area {
 }
 
 /// A two-dimensional blur as its two passes, meeting in `turned`.
-@derive(Copy)
 priv struct Passes { priv across: Pass, priv down: Pass, priv turned: Plane }
 
 priv fn passes_for(from: Area, to: Area, x: Boxes, y: Boxes, repeat: bool, alpha: bool) -> Passes {
@@ -234,6 +233,7 @@ priv fn inner_shadow(
     }
 }
 
+@derive(Copy)
 priv enum Recolor { Matrix, Table, Tritone }
 
 /// Pixel-by-pixel color effects. Flat art repeats colors, so the last answer is kept.

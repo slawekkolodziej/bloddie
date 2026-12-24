@@ -52,6 +52,7 @@ priv fn boxes_for(sigma: f32, offset: f32) -> Boxes {
 }
 
 @inline
+@overflow(wrap)
 priv fn boxes_radius(b: Boxes) -> i32 { b.r1 + b.r2 + b.r3 + 1 }
 
 /// A plane of pixels inside a byte buffer.
