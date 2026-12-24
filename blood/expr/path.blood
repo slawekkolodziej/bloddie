@@ -109,8 +109,8 @@ priv fn walk(mut s: Script, d: Value, n: u32, share: f64) -> (f64, f64, f64, f64
             let b = (i + 1) % n * 6
             for k in 1..=PIECES {
                 let u = k.to_f64() / PIECES.to_f64()
-                let to_x = between(coord(s, d, a), coord(s, d, a + 4), coord(s, d, b + 2), coord(s, d, b), u)
-                let to_y = between(coord(s, d, a + 1), coord(s, d, a + 5), coord(s, d, b + 3), coord(s, d, b + 1), u)
+                let to_x = between(s, d, a, b, u)
+                let to_y = between(s, d, a + 1, b + 1, u)
                 let step = ((to_x - x) * (to_x - x) + (to_y - y) * (to_y - y)).sqrt()
                 if step > 0.0 {
                     dx = (to_x - x) / step
@@ -129,10 +129,11 @@ priv fn walk(mut s: Script, d: Value, n: u32, share: f64) -> (f64, f64, f64, f64
     (x, y, dx, dy)
 }
 
-@inline(never)
-priv fn between(a: f64, b: f64, c: f64, d: f64, u: f64) -> f64 {
+/// The x or y of the point `u` of the way from the vertex at `a` to the one at `b`.
+@inline(never) @overflow(wrap)
+priv fn between(s: Script, d: Value, a: u32, b: u32, u: f64) -> f64 {
     let r = 1.0 - u
-    r * r * r * a + 3.0 * r * r * u * b + 3.0 * r * u * u * c + u * u * u * d
+    r * r * r * coord(s, d, a) + 3.0 * r * r * u * coord(s, d, a + 4) + 3.0 * r * u * u * coord(s, d, b + 2) + u * u * u * coord(s, d, b)
 }
 
 /// `createPath(points, in tangents, out tangents, closed)`.
