@@ -44,7 +44,8 @@ pub fn Surface.new() -> Surface { Surface { marks: [], width: 0, height: 0, imag
 pub fn Surface.set_image(mut s: Surface, id: u32, width: u32, height: u32, rgba: [u8]) {
     if !is_picture(width, height, 4, rgba.len) { return }
     let b = new_bitmap(id, width, height, rgba)
-    if find_image(s.images, id) is .Some(i) { s.images.list[i] = move b } else { s.images.list.push(move b) }
+    let i = image_slot(s.images, id)
+    if i < s.images.list.len() && s.images.list[i].id == id { s.images.list[i] = move b } else { s.images.list.insert(i, move b) ?? () }
     s.width = 0
 }
 
@@ -141,7 +142,8 @@ pub fn Renderer.render(mut r: Renderer, mut s: Surface, list: dlist.List, mut px
     let canvas = canvas_area(list.width, list.height)
     if list.width > MAX_SIDE || list.height > MAX_SIDE || px.len < area_pixels(canvas) * 4 { canvas = NO_AREA }
     r.scratch.modules = r.modules
-    mark_ops(mut r.marks, mut r.scopes, list, r.modules)
+    load_levels(mut s.images, list)
+    mark_ops(mut r.marks, mut r.scopes, list, s.images, r.modules)
     let known = !fresh && s.width == list.width && s.height == list.height
     let area = if known { changed(s.marks, r.marks) } else { canvas }
     if area_is_empty(area) { return Damage { x: 0, y: 0, w: 0, h: 0 } }

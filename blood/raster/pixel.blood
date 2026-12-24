@@ -269,6 +269,34 @@ priv fn mask_row(mut px: [u8], cov: [u8]) {
     }
 }
 
+/// Straight to premultiplied alpha, in place.
+@overflow(wrap)
+priv fn premultiply_row(mut px: [u8]) {
+    let i: u64 = 0
+    while i + 32 <= px.len {
+        if !clear_8(px, i) && !solid_8(px, i) {
+            let v = std.simd.u32x8.load(px, i)
+            let all = as_words(mul_halves(as_halves(v), alpha_halves(v)))
+            std.simd.u32x8.store((all & std.simd.u32x8.splat(0x00FF_FFFFu32)) | (v & std.simd.u32x8.splat(0xFF00_0000u32)), mut px, i)
+        }
+        i += 32
+    }
+    if i < px.len {
+        let d = last_8(px, i)
+        premultiply_row(mut d)
+        put_last(mut px, i, d)
+    }
+}
+
+/// How many pixels are clear before the first that is not.
+@overflow(wrap)
+priv fn clear_start(px: [u8]) -> u64 {
+    let i: u64 = 0
+    while i + 32 <= px.len && clear_8(px, i) { i += 32 }
+    while i < px.len && std.bytes.load_u32_le(px, i) == 0 { i += 4 }
+    i / 4
+}
+
 /// Premultiplied to straight alpha, in place. Clear and opaque pixels are already both.
 @overflow(wrap)
 priv fn unpremultiply_row(mut px: [u8]) {

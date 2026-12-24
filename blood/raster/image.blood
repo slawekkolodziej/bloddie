@@ -1,4 +1,5 @@
-/// Decoded images with a chain of halved copies, so shrinking averages instead of skipping pixels.
+/// Decoded images, with halved copies of those that are drawn small, so shrinking averages instead of
+/// skipping pixels.
 namespace raster
 
 priv struct Images {
@@ -12,18 +13,25 @@ priv struct Bitmap {
     priv id: u32
     /// Premultiplied pixels of every level, one after another.
     priv px: Vec<u8>
-    /// From full size down to a single pixel.
+    /// Full size first. Smaller ones are made when they are first drawn.
     priv levels: Vec<Level>
+    /// Around all pixels that are not clear. Exports are often as large as the canvas and nearly empty.
+    priv content: Area = NO_AREA
 }
 
 @derive(Copy)
 priv struct Level { priv at: u64, priv w: u64, priv h: u64 }
 
-priv fn find_image(m: Images, id: u32) -> Option<u64> {
-    for i in 0..m.list.len() {
-        if m.list[i].id == id { return .Some(i) }
+/// Where in the list, which is in the order of their numbers, an image is or would be.
+@overflow(wrap)
+priv fn image_slot(m: Images, id: u32) -> u64 {
+    let from: u64 = 0
+    let to = m.list.len()
+    while from < to {
+        let at = (from + to) / 2
+        if m.list[at].id < id { from = at + 1 } else { to = at }
     }
-    .None
+    from
 }
 
 /// Whether `len` bytes hold a picture this size, of `depth` bytes per pixel.
@@ -31,51 +39,146 @@ priv fn is_picture(width: u32, height: u32, depth: u64, len: u64) -> bool {
     width > 0 && height > 0 && width <= MAX_SIDE && height <= MAX_SIDE && width.to_u64() * height.to_u64() * depth <= len
 }
 
+@overflow(wrap)
 priv fn new_bitmap(id: u32, width: u32, height: u32, rgba: [u8]) -> Bitmap {
-    let big = Level { at: 0, w: width.to_u64(), h: height.to_u64() }
-    let px: Vec<u8> = []
-    px.reserve(big.w * big.h * 4 / 3 * 4 + 64)
-    for i in 0..big.w * big.h {
-        let v = std.bytes.load_u32_le(rgba, i * 4)
-        px.push_u32_le((mul_px(v, v >> 24u32) & 0x00FF_FFFF) | (v & 0xFF00_0000))
+    let w = width.to_u64()
+    let h = height.to_u64()
+    let px = rgba[0..w * h * 4].to_vec()
+    // From the left and from the right, how much is clear in every row, and above and below them.
+    let (left, right, top, bottom) = (w, w, h, h)
+    for y in 0..h {
+        let row = px.slice_mut(y * w * 4, (y + 1) * w * 4)
+        premultiply_row(mut row)
+        let clear = clear_start(row)
+        if clear == w { continue }
+        if top == h { top = y }
+        bottom = h - 1 - y
+        left = std.num.min(left, clear)
+        while right > 0 && std.bytes.load_u32_le(row, (w - right) * 4) != 0 { right -= 1 }
+        let x = w - right
+        while x < w {
+            if std.bytes.load_u32_le(row, x * 4) != 0 { right = w - 1 - x }
+            x += 1
+        }
     }
-    let levels: Vec<Level> = [big]
-    while big.w > 1 || big.h > 1 {
-        let small = Level { at: px.len(), w: std.num.max(big.w / 2, 1), h: std.num.max(big.h / 2, 1) }
-        halve(mut px, big, small)
-        levels.push(small)
-        big = small
-    }
-    Bitmap { id, px: move px, levels: move levels }
+    let content = if top == h { NO_AREA } else { Area { x0: left.to_i32(), y0: top.to_i32(), x1: (w - right).to_i32(), y1: (h - bottom).to_i32() } }
+    Bitmap { id, px: move px, levels: [Level { at: 0, w, h }], content }
 }
 
+/// An image as one op shows it.
+@derive(Copy)
+priv struct Placed {
+    /// Its slot in the list.
+    priv image: u64
+    priv level: u64
+    /// Maps the canvas to pixels of the level.
+    priv inv: geom.Mat
+    /// The part that shows anything, in pixels of the image.
+    priv part: geom.Rect
+}
+
+/// Looks up an image and how to show it, if there is anything to show.
+///
+/// The level is the smallest that is no smaller than the image on the canvas. Browsers and Skia choose the
+/// same one. An animated size does not jump where the next takes over: at half its size, a level is sampled in
+/// the middle of four pixels, and their average is just what the next one holds.
+@inline(never)
 @overflow(wrap)
-priv fn halve(mut px: Vec<u8>, big: Level, small: Level) {
-    // A side that is already 1 px long averages its only pixel with itself.
-    let dx: u64 = if big.w > 1 { 4 } else { 0 }
-    let dy: u64 = if big.h > 1 { big.w * 4 } else { 0 }
-    for y in 0..small.h {
-        for x in 0..small.w {
-            let at = big.at + (y * 2 * big.w + x * 2) * 4
-            px.push_u32_le(mix_4(px, at, dx, dy, 128, 128))
+priv fn place_image(m: Images, id: u32, mat: geom.Mat) -> Option<Placed> {
+    let image = image_slot(m, id)
+    if image == m.list.len() || m.list[image].id != id || area_is_empty(m.list[image].content) { return .None }
+    let .Some(inv) = mat.invert() else { return .None }
+    let full = m.list[image].levels[0]
+    let shrink = inv.mean_scale()
+    let level: u64 = 0
+    let l = full
+    while shrink >= 2.0 && (l.w > 1 || l.h > 1) {
+        shrink *= 0.5
+        level += 1
+        l = half_of(l)
+    }
+    let w = full.w.to_f32()
+    let h = full.h.to_f32()
+    // Sampling reaches a pixel and a half of the level, and halving drops odd rows at the far end.
+    let c = m.list[image].content
+    let rim = (3u32 << level.to_u32()).to_f32()
+    let part = geom.Rect { x0: (c.x0.to_f32() - rim).max(0.0), y0: (c.y0.to_f32() - rim).max(0.0), x1: (c.x1.to_f32() + rim).min(w), y1: (c.y1.to_f32() + rim).min(h) }
+    .Some(Placed { image, level, inv: geom.Mat.scaling(l.w.to_f32() / w, l.h.to_f32() / h).mul(inv), part })
+}
+
+/// The pixels of the canvas that a placed image can touch.
+priv fn area_of(p: Placed, mat: geom.Mat) -> Area {
+    let r = geom.NOWHERE
+    for c in corners(p.part) { r = r.include(mat.apply(c)) }
+    area_around(r)
+}
+
+@inline
+priv fn corners(r: geom.Rect) -> [geom.Vec2; 4] { [geom.vec2(r.x0, r.y0), geom.vec2(r.x1, r.y0), geom.vec2(r.x1, r.y1), geom.vec2(r.x0, r.y1)] }
+
+@inline
+priv fn half_of(l: Level) -> Level { Level { at: 0, w: std.num.max(l.w / 2, 1), h: std.num.max(l.h / 2, 1) } }
+
+/// Makes the levels that a list needs and that are not there yet.
+@overflow(wrap)
+priv fn load_levels(mut m: Images, list: dlist.List) {
+    for op in list.ops {
+        if op is .Image { image, mat, .. } && place_image(m, image, mat) is .Some(p) {
+            while m.list[p.image].levels.len() <= p.level { add_level(mut m.list[p.image]) }
         }
     }
 }
 
-/// The smallest level that is no smaller than the image on the canvas, and the map onto it. Browsers and Skia
-/// choose the same one. An animated size does not jump where the next takes over: at half its size, a level is
-/// sampled in the middle of four pixels, and their average is just what the next one holds.
-priv fn pick_level(b: Bitmap, inv: geom.Mat) -> (u64, geom.Mat) {
-    let shrink = inv.mean_scale()
-    let level: u64 = 0
-    while shrink >= 2.0 && level + 1 < b.levels.len() {
-        shrink *= 0.5
-        level += 1
+@inline(never)
+priv fn add_level(mut b: Bitmap) {
+    let big = b.levels[b.levels.len() - 1]
+    let small = Level { at: b.px.len(), ..half_of(big) }
+    halve(mut b.px, big, small)
+    b.levels.push(small)
+}
+
+/// Appends a level of half the size, each pixel the average of four.
+@overflow(wrap)
+priv fn halve(mut px: Vec<u8>, big: Level, small: Level) {
+    px.resize_u8(small.at + small.w * small.h * 4, 0)
+    // A side that is already 1 px long averages its only pixel with itself.
+    let dx: u64 = if big.w > 1 { 4 } else { 0 }
+    let dy: u64 = if big.h > 1 { big.w * 4 } else { 0 }
+    let low = std.simd.u16x16.splat(255u16)
+    let two = std.simd.u16x16.splat(2u16)
+    let s8 = std.simd.u16x16.splat(8u16)
+    let even: [u8; 64] = [0u8; 64]
+    let odd: [u8; 64] = [0u8; 64]
+    for y in 0..small.h {
+        let from = big.at + y * 2 * big.w * 4
+        let to = small.at + y * small.w * 4
+        let x: u64 = 0
+        while x + 8 <= small.w {
+            for i in 0u64..2 {
+                let at = from + x * 8 + i * 32
+                let a = std.simd.u16x16.load(px, at)
+                let b = std.simd.u16x16.load(px, at + dy)
+                std.simd.u16x16.store((a & low) + (b & low), mut even, i * 32)
+                std.simd.u16x16.store((a >> s8) + (b >> s8), mut odd, i * 32)
+            }
+            let (a, b) = unzip(even)
+            let (c, d) = unzip(odd)
+            std.simd.u16x16.store(((a + b + two) >> two) | (((c + d + two) >> two) << s8), mut px, to + x * 4)
+            x += 8
+        }
+        while x < small.w {
+            let at = from + x * 8
+            let sum: u32 = 0x0002_0002
+            let high = sum
+            for p in [at, at + dx, at + dy, at + dx + dy] {
+                let v = std.bytes.load_u32_le(px, p)
+                sum += v & 0x00FF_00FF
+                high += (v >> 8u32) & 0x00FF_00FF
+            }
+            std.bytes.store_u32_le(mut px.items, to + x * 4, ((sum >> 2u32) & 0x00FF_00FF) | (((high >> 2u32) & 0x00FF_00FF) << 8u32))
+            x += 1
+        }
     }
-    let full = b.levels[0]
-    let l = b.levels[level]
-    let fit = geom.Mat.scaling(l.w.to_f32() / full.w.to_f32(), l.h.to_f32() / full.h.to_f32())
-    (level, fit.mul(inv))
 }
 
 /// Bilinear samples along a row. `inv` maps device space to pixels of the level.
@@ -160,15 +263,6 @@ priv fn sample_8(texels: [u8], l: Level, u: simd<u32, 8>, v: simd<u32, 8>) -> si
     let lo = (a & m) * w00 + (b & m) * w10 + (c & m) * w01 + (d & m) * w11 + half
     let hi = (a >> 8u16) * w00 + (b >> 8u16) * w10 + (c >> 8u16) * w01 + (d >> 8u16) * w11 + half
     as_words((lo >> 8u16) | (hi & std.simd.u16x16.splat(0xFF00u16)))
-}
-
-/// Mixes four texels; `fx` and `fy` are how much of the right and lower ones, of 256.
-@inline
-@overflow(wrap)
-priv fn mix_4(px: Vec<u8>, at: u64, right: u64, down: u64, fx: u32, fy: u32) -> u32 {
-    let top = mix_px(std.bytes.load_u32_le(px, at), std.bytes.load_u32_le(px, at + right), fx)
-    let low = mix_px(std.bytes.load_u32_le(px, at + down), std.bytes.load_u32_le(px, at + down + right), fx)
-    mix_px(top, low, fy)
 }
 
 /// The weights add up to exactly 256, so equal pixels stay as they are.

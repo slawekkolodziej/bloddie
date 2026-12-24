@@ -63,22 +63,15 @@ priv fn replay(
                 }
             }
             .Image { image, mat, alpha, blend, bounds } => {
-                let part = Clip { area: area_intersect(area_around(bounds), clip.area), ..clip }
-                if find_image(images, image) is .Some(at) {
-                    if mat.invert() is .Some(inv) {
-                        let full = images.list[at].levels[0]
-                        let (level, inv) = pick_level(images.list[at], inv)
-                        let quad = std.mem.replace(mut s.quad, geom.Path.new())
-                        quad.clear()
-                        let w = full.w.to_f32()
-                        let h = full.h.to_f32()
-                        quad.move_to(mat.apply(geom.vec2(0.0, 0.0)))
-                        for p in [geom.vec2(w, 0.0), geom.vec2(w, h), geom.vec2(0.0, h)] { quad.line_to(mat.apply(p)) }
-                        let path = dlist.PathRef { verbs: dlist.Span { at: 0, len: 4 }, pts: dlist.Span { at: 0, len: 4 } }
-                        let shade: Shade = .Bitmap { inv, image: at, level }
-                        fill(mut s, images, quad, path, false, shade, unit_byte(alpha), usable(s, blend), part, clip, mut dst, home, mut touched)
-                        s.quad = move quad
-                    }
+                if place_image(images, image, mat) is .Some(p) {
+                    let part = Clip { area: area_intersect(area_intersect(area_around(bounds), area_of(p, mat)), clip.area), ..clip }
+                    let quad = std.mem.replace(mut s.quad, geom.Path.new())
+                    quad.clear()
+                    for c in corners(p.part) { if quad.pts.len() == 0 { quad.move_to(mat.apply(c)) } else { quad.line_to(mat.apply(c)) } }
+                    let path = dlist.PathRef { verbs: dlist.Span { at: 0, len: 4 }, pts: dlist.Span { at: 0, len: 4 } }
+                    let shade: Shade = .Bitmap { inv: p.inv, image: p.image, level: p.level }
+                    fill(mut s, images, quad, path, false, shade, unit_byte(alpha), usable(s, blend), part, clip, mut dst, home, mut touched)
+                    s.quad = move quad
                 }
             }
             .PushClip { path, rule, bounds } => {

@@ -79,7 +79,7 @@ priv fn mix_paint(h: u64, l: dlist.List, paint: dlist.Paint) -> u64 {
 
 /// Describes every op of a list, in order.
 @overflow(wrap)
-priv fn mark_ops(mut marks: Vec<Mark>, mut scopes: Vec<Scope>, l: dlist.List, modules: u32) {
+priv fn mark_ops(mut marks: Vec<Mark>, mut scopes: Vec<Scope>, l: dlist.List, images: Images, modules: u32) {
     let canvas = canvas_area(l.width, l.height)
     let now = Scope { hash: modules.to_u64(), clip: canvas, reach: NO_REACH, layer: canvas, whole: NO_AREA }
     // Tables are rare, so a change in any of them counts for every effect.
@@ -100,7 +100,7 @@ priv fn mark_ops(mut marks: Vec<Mark>, mut scopes: Vec<Scope>, l: dlist.List, mo
             }
             .Image { image, mat, alpha, blend, bounds } => {
                 h = mix_f(mix(mix_mat(h, mat), image.to_u64()), alpha, 0.0)
-                own = area_around(bounds)
+                if place_image(images, image, mat) is .Some(p) { own = area_intersect(area_around(bounds), area_of(p, mat)) }
                 mode = blend
             }
             .PushClip { path, rule, bounds } => {
