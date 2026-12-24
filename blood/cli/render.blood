@@ -7,12 +7,14 @@ priv const SHEET_GAP: u32 = 4
 /// Mid gray, so that both white and black content shows.
 priv const SHEET_GRAY: u32 = 160
 
-pub fn open(path: str) -> engine.Anim needs { std.sys.Fs } fails { Failure } {
+pub fn open(path: str) -> engine.Anim needs { std.sys.Fs, std.sys.Stdio } fails { Failure } {
     let data = read_file(path)?
-    try { engine.Anim.load(data)? } catch {
+    let anim = try { engine.Anim.load(data)? } catch {
         parse.Error.NotLottie => fail Failure { message: "$path: not a Lottie file" },
         parse.Error.Limits => fail Failure { message: "$path: too big" },
     }
+    load_images(mut anim, path)
+    anim
 }
 
 /// The composition's own size when none is given.
@@ -31,7 +33,7 @@ pub fn draw(mut anim: engine.Anim, mut shared: engine.Shared, frame: f32) -> Pic
     p
 }
 
-priv fn render(path: str, frame: str, out: str, size: Option<(u32, u32)>) needs { std.sys.Fs } fails { Failure } {
+priv fn render(path: str, frame: str, out: str, size: Option<(u32, u32)>) needs { std.sys.Fs, std.sys.Stdio } fails { Failure } {
     let at = std.num.parse_f64(frame) catch { std.Malformed { .. } => fail Failure { message: "bad frame $frame" } }
     let anim = open(path)?
     set_size(mut anim, size)?
@@ -39,7 +41,7 @@ priv fn render(path: str, frame: str, out: str, size: Option<(u32, u32)>) needs 
     draw(mut anim, mut shared, at.to_f32()).write(out)?
 }
 
-priv fn sheet(path: str, out: str, size: Option<(u32, u32)>) needs { std.sys.Fs } fails { Failure } {
+priv fn sheet(path: str, out: str, size: Option<(u32, u32)>) needs { std.sys.Fs, std.sys.Stdio } fails { Failure } {
     let anim = open(path)?
     let c = anim.comp
     let k = SHEET_CELL / c.width.max(c.height).max(1.0)

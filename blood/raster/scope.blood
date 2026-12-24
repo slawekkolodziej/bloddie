@@ -90,12 +90,15 @@ priv fn fx_of(list: dlist.List, s: dlist.Span) -> [dlist.Fx] {
 
 priv fn total_reach(list: dlist.List, s: dlist.Span) -> Reach {
     let sum = NO_REACH
-    for f in fx_of(list, s) {
-        let r = fx_reach(f)
-        sum.left = std.num.min(sum.left + r.left, MAX_TOTAL_REACH)
-        sum.top = std.num.min(sum.top + r.top, MAX_TOTAL_REACH)
-        sum.right = std.num.min(sum.right + r.right, MAX_TOTAL_REACH)
-        sum.bottom = std.num.min(sum.bottom + r.bottom, MAX_TOTAL_REACH)
-    }
+    for f in fx_of(list, s) { sum = add_reach(sum, fx_reach(f)) }
     sum
+}
+
+priv fn add_reach(a: Reach, b: Reach) -> Reach {
+    Reach {
+        left: std.num.min(a.left + b.left, MAX_TOTAL_REACH)
+        top: std.num.min(a.top + b.top, MAX_TOTAL_REACH)
+        right: std.num.min(a.right + b.right, MAX_TOTAL_REACH)
+        bottom: std.num.min(a.bottom + b.bottom, MAX_TOTAL_REACH)
+    }
 }

@@ -173,10 +173,11 @@ priv fn layer_kind(mut l: Loader, o: Obj, masks: model.Span) -> model.LayerKind 
     if ty == 0 || ty == 2 {
         let id = id_name(mut l, get(l, o, K_REF_ID))
         let def: Def = if id.to_u64() < l.defs.len() { l.defs[id] } else { .None }
-        if ty == 0 && def is .Comp(comp) {
-            return .Precomp { comp, width: num(l, o, 'w', l.c.width), height: num(l, o, 'h', l.c.height), remap: field(mut l, o, K_TM, SCALAR) }
-        }
-        if ty == 2 && def is .Image(image) { return .Image { image } }
+        if def is .Comp(comp) {
+            if ty == 0 {
+                return .Precomp { comp, width: num(l, o, 'w', l.c.width), height: num(l, o, 'h', l.c.height), remap: field(mut l, o, K_TM, SCALAR) }
+            }
+        } else if def is .Image(image) { if ty == 2 { return .Image { image } } }
         warn(mut l, if ty == 0 { "missing precomp" } else { "missing image" })
         return .Null
     }

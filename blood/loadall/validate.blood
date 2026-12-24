@@ -1,0 +1,206 @@
+/// The promises `parse` makes about a composition, checked from the outside.
+namespace loadall
+
+@derive(Copy, Eq)
+priv enum Pool { Nums, Beziers, Docs }
+
+/// What is wrong with `c`, if anything: an index out of range, a cycle, or keys out of order.
+priv fn problem(c: model.Comp) -> Option<str> {
+    let bad: Vec<str> = []
+    if c.comps.len() == 0 || c.transforms.len() == 0 || c.names.len() == 0 { bad.push("no root") }
+    if !(c.out_point > c.in_point) || !(c.fps > 0.0) { bad.push("time range") }
+    for x in c.nums { if !x.is_finite() || x.abs() > 1e30 { bad.push("number") } }
+    for b in c.beziers { if b.at.to_u64() + b.len.to_u64() * 6 > c.nums.len() { bad.push("bezier") } }
+    for t in c.transforms {
+        for p in [t.anchor, t.pos, t.scale, t.orient] { nums(c, p, "transform", mut bad) }
+        for p in [t.pos_y, t.pos_z, t.rot, t.rot_x, t.rot_y, t.opacity, t.skew, t.skew_axis] { nums(c, p, "transform", mut bad) }
+        if t.pos.dims == 1 != t.split && !t.pos.is_absent() { bad.push("position dims") }
+    }
+    for s in c.strokes {
+        for p in [s.width, s.miter, s.dash_offset] { nums(c, p, "stroke", mut bad) }
+        run(s.dashes, c.dashes.len(), "dashes", mut bad)
+        if s.dashes.len % 2 != 0 { bad.push("odd dashes") }
+    }
+    for p in c.dashes { nums(c, p, "dash", mut bad) }
+    for g in c.gradients {
+        for p in [g.start, g.end, g.highlight, g.highlight_angle, g.ramp] { nums(c, p, "gradient", mut bad) }
+        if g.color_stops == 0 || g.color_stops * 4 > g.ramp.dims || (g.ramp.dims - g.color_stops * 4) % 2 != 0 { bad.push("ramp") }
+    }
+    for m in c.masks {
+        prop(c, m.path, .Beziers, "mask", mut bad)
+        for p in [m.opacity, m.expand, m.feather] { nums(c, p, "mask", mut bad) }
+    }
+    for p in c.params {
+        nums(c, p.value, "param", mut bad)
+        index(p.name, c.names.len(), "param name", mut bad)
+        index(p.match_name, c.names.len(), "param name", mut bad)
+    }
+    for e in c.effects { run(e.params, c.params.len(), "effect params", mut bad) }
+    for s in c.styles { run(s.params, c.params.len(), "style params", mut bad) }
+    for s in c.shapes { shape(c, s, mut bad) }
+    layers(c, mut bad)
+    text(c, mut bad)
+    for m in c.images { index(m.src, c.names.len(), "image", mut bad) }
+    for m in c.markers { index(m.name, c.names.len(), "marker", mut bad) }
+    if bad.len() > 0 { .Some(bad[0].clone()) } else { .None }
+}
+
+priv fn index(i: u32, len: u64, what: str, mut bad: Vec<str>) { if i.to_u64() >= len { bad.push(what.clone()) } }
+priv fn optional(i: u32, len: u64, what: str, mut bad: Vec<str>) { if i != model.NONE { index(i, len, what, mut bad) } }
+priv fn run(s: model.Span, len: u64, what: str, mut bad: Vec<str>) {
+    if s.at.to_u64() + s.len.to_u64() > len { bad.push(what.clone()) }
+}
+priv fn nums(c: model.Comp, p: model.Prop, what: str, mut bad: Vec<str>) { prop(c, p, .Nums, what, mut bad) }
+
+priv fn prop(c: model.Comp, p: model.Prop, pool: Pool, what: str, mut bad: Vec<str>) {
+    if p.dims == 0 { return }
+    let len = match pool { .Nums => c.nums.len(), .Beziers => c.beziers.len(), .Docs => c.docs.len() }
+    // The last index a value starting at `at` reaches.
+    let reach: u64 = if pool == .Nums { p.dims.to_u64() - 1 } else { 0 }
+    if p.at.to_u64() + reach >= len { bad.push("$what value") }
+    optional(p.expr, c.exprs.len(), "expression", mut bad)
+    optional(p.slot, c.names.len(), "slot", mut bad)
+    run(p.keys, c.keys.len(), what, mut bad)
+    if bad.len() > 0 { return }
+    let last: f32 = -std.f32.INFINITY
+    for i in p.keys.at..p.keys.at + p.keys.len {
+        let k = c.keys[i]
+        if !(k.t > last) { bad.push("$what key order") }
+        last = k.t
+        if k.from.to_u64() + reach >= len || k.to.to_u64() + reach >= len { bad.push("$what key value") }
+        if k.ease_dims > 4 || k.ease_dims > 0 && k.ease.to_u64() + k.ease_dims.to_u64() * 4 > c.nums.len() { bad.push("$what ease") }
+        if k.spatial == model.NONE { continue }
+        let end = k.spatial.to_u64() + 4 + model.ARC_STEPS.to_u64()
+        if end >= c.nums.len() || p.dims < 2 { bad.push("$what motion path") } else if (c.nums[end] - 1.0).abs() > 1e-6 { bad.push("arc length") }
+    }
+    if p.keys.len > 0 && !c.keys[p.keys.at + p.keys.len - 1].hold { bad.push("$what last key") }
+}
+
+priv fn shape(c: model.Comp, s: model.Shape, mut bad: Vec<str>) {
+    index(s.name, c.names.len(), "shape name", mut bad)
+    match s.kind {
+        .Group { items, transform } => {
+            run(items, c.shapes.len(), "group", mut bad)
+            index(transform, c.transforms.len(), "group transform", mut bad)
+        }
+        .Path { bezier, .. } => prop(c, bezier, .Beziers, "path", mut bad)
+        .Rect { center, size, round, .. } => for p in [center, size, round] { nums(c, p, "rect", mut bad) }
+        .Ellipse { center, size, .. } => for p in [center, size] { nums(c, p, "ellipse", mut bad) }
+        .Star { center, points, rot, outer, outer_round, inner, inner_round, .. } => {
+            for p in [center, points, rot, outer, outer_round, inner, inner_round] { nums(c, p, "star", mut bad) }
+        }
+        .Fill { color, opacity, .. } => for p in [color, opacity] { nums(c, p, "fill", mut bad) }
+        .GradFill { gradient, opacity, .. } => {
+            index(gradient, c.gradients.len(), "gradient", mut bad)
+            nums(c, opacity, "fill", mut bad)
+        }
+        .Stroke { color, opacity, stroke, .. } => {
+            index(stroke, c.strokes.len(), "stroke", mut bad)
+            for p in [color, opacity] { nums(c, p, "stroke", mut bad) }
+        }
+        .GradStroke { gradient, opacity, stroke, .. } => {
+            index(gradient, c.gradients.len(), "gradient", mut bad)
+            index(stroke, c.strokes.len(), "stroke", mut bad)
+            nums(c, opacity, "stroke", mut bad)
+        }
+        .Trim { start, end, offset, .. } => for p in [start, end, offset] { nums(c, p, "trim", mut bad) }
+        .Repeater { copies, offset, transform, start_opacity, end_opacity, .. } => {
+            index(transform, c.transforms.len(), "repeater", mut bad)
+            for p in [copies, offset, start_opacity, end_opacity] { nums(c, p, "repeater", mut bad) }
+        }
+        .Round(radius) => nums(c, radius, "round", mut bad)
+        .Merge(_) => {}
+        .Pucker(amount) => nums(c, amount, "pucker", mut bad)
+        .Zigzag { size, ridges, .. } => for p in [size, ridges] { nums(c, p, "zigzag", mut bad) }
+        .Offset { amount, miter, .. } => for p in [amount, miter] { nums(c, p, "offset", mut bad) }
+        .Twist { angle, center } => for p in [angle, center] { nums(c, p, "twist", mut bad) }
+    }
+}
+
+priv fn layers(c: model.Comp, mut bad: Vec<str>) {
+    for r in c.comps {
+        run(r.layers, c.layers.len(), "comp", mut bad)
+        for i in r.layers.at..r.layers.at + r.layers.len {
+            for link in [c.layers[i].parent, c.layers[i].matte_layer] {
+                if link != model.NONE && (link < r.layers.at || link >= r.layers.at + r.layers.len) { bad.push("link leaves its comp") }
+            }
+            chain(c, i, true, mut bad)
+            chain(c, i, false, mut bad)
+        }
+    }
+    for l in c.layers {
+        index(l.name, c.names.len(), "layer name", mut bad)
+        index(l.transform, c.transforms.len(), "layer transform", mut bad)
+        run(l.masks, c.masks.len(), "masks", mut bad)
+        run(l.effects, c.effects.len(), "effects", mut bad)
+        run(l.styles, c.styles.len(), "styles", mut bad)
+        if l.stretch == 0.0 { bad.push("stretch") }
+        if l.matte == .None != (l.matte_layer == model.NONE) { bad.push("matte without a layer") }
+        match l.kind {
+            .Precomp { comp, remap, .. } => {
+                index(comp, c.comps.len(), "precomp", mut bad)
+                nums(c, remap, "remap", mut bad)
+            }
+            .Image(image) => index(image, c.images.len(), "image layer", mut bad)
+            .Shape(items) => run(items, c.shapes.len(), "shape layer", mut bad)
+            .Text(text) => {
+                index(text, c.texts.len(), "text layer", mut bad)
+                if bad.len() == 0 && c.texts[text].path_mask != model.NONE && c.texts[text].path_mask >= l.masks.len { bad.push("text path") }
+            }
+            .Camera(perspective) => nums(c, perspective, "camera", mut bad)
+            _ => {}
+        }
+    }
+    if bad.len() == 0 && nesting(c, 0, 0) > 64 { bad.push("precomp cycle") }
+}
+
+priv fn chain(c: model.Comp, from: u32, parents: bool, mut bad: Vec<str>) {
+    let at = from
+    for _ in 0..200u64 {
+        if at.to_u64() >= c.layers.len() { return }
+        at = if parents { c.layers[at].parent } else { c.layers[at].matte_layer }
+    }
+    bad.push("endless chain")
+}
+
+/// Depth of the deepest precomp, giving up past 64.
+priv fn nesting(c: model.Comp, comp: u32, depth: u32) -> u32 {
+    if depth > 64 { return depth }
+    let deepest = depth
+    let r = c.comps[comp].layers
+    for i in r.at..r.at + r.len {
+        if c.layers[i].kind is .Precomp { comp: sub, .. } {
+            let d = nesting(c, sub, depth + 1)
+            if d > deepest { deepest = d }
+            if d > 64 { return d }
+        }
+    }
+    deepest
+}
+
+priv fn text(c: model.Comp, mut bad: Vec<str>) {
+    for t in c.texts {
+        prop(c, t.doc, .Docs, "document", mut bad)
+        run(t.animators, c.animators.len(), "animators", mut bad)
+        for p in [t.alignment, t.path_first_margin, t.path_last_margin] { nums(c, p, "text", mut bad) }
+    }
+    for a in c.animators {
+        index(a.transform, c.transforms.len(), "animator", mut bad)
+        run(a.more_selectors, c.selectors.len(), "selectors", mut bad)
+        for p in [a.fill, a.stroke, a.blur] { nums(c, p, "animator", mut bad) }
+        for p in [a.fill_opacity, a.fill_hue, a.fill_sat, a.fill_bright, a.stroke_opacity, a.stroke_width, a.tracking, a.line_spacing] {
+            nums(c, p, "animator", mut bad)
+        }
+    }
+    for d in c.docs {
+        index(d.text, c.names.len(), "text", mut bad)
+        optional(d.font, c.fonts.len(), "font", mut bad)
+    }
+    for f in c.fonts { for n in [f.name, f.family, f.style, f.src] { index(n, c.names.len(), "font name", mut bad) } }
+    for g in c.glyphs {
+        run(g.items, c.shapes.len(), "glyph", mut bad)
+        optional(g.comp, c.comps.len(), "glyph comp", mut bad)
+        index(g.family, c.names.len(), "glyph family", mut bad)
+        index(g.style, c.names.len(), "glyph style", mut bad)
+    }
+}

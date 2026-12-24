@@ -36,6 +36,7 @@ priv fn draw(
         close_top(mut l)
         return
     }
+    if area_is_empty(job.area) { return }
     if l.depth == 0 {
         draw_into(mut s, images, path, job, mut px, view_of(canvas_area(list)))
     } else {

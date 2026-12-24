@@ -35,6 +35,9 @@ pub fn load_animation(data: [u8], id: str) -> Loaded fails { Error } {
     load_json(data)?
 }
 
+/// Frame numbers stay small enough that adding one frame makes a difference in an `f32`.
+priv const MAX_FRAME: f32 = 1e6
+
 priv fn load_json(src: [u8]) -> Loaded fails { Error } {
     let l = new_loader(src, index_json(src)?, model.Comp.new())
     let root = l.j.open(l.j.root())
@@ -47,8 +50,8 @@ priv fn load_json(src: [u8]) -> Loaded fails { Error } {
     l.c.height = num(l, root, 'h', 0.0)
     let fps = num(l, root, K_FR, 30.0)
     l.c.fps = if fps > 0.0 { fps } else { 30.0 }
-    l.c.in_point = num(l, root, K_IP, 0.0)
-    l.c.out_point = num(l, root, K_OP, 0.0)
+    l.c.in_point = num(l, root, K_IP, 0.0).max(-MAX_FRAME).min(MAX_FRAME)
+    l.c.out_point = num(l, root, K_OP, 0.0).max(-MAX_FRAME).min(MAX_FRAME)
     if !(l.c.out_point > l.c.in_point) { l.c.out_point = l.c.in_point + 1.0 }
     let range = Range { from: l.c.in_point, to: l.c.out_point }
 

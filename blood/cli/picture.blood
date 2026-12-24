@@ -8,11 +8,7 @@ pub fn Picture.new(w: u32, h: u32) -> Picture {
 }
 
 pub fn Picture.read(path: str) -> Picture needs { std.sys.Fs } fails { Failure } {
-    let image.Image { w, h, pixels } = try { image.decode(read_file(path)?, image.Caps.default())? } catch {
-        Failure { message } => fail Failure { message: message.clone() },
-        e => fail Failure { message: "$path: not a readable image ($e)" },
-    }
-    Picture { w, h, px: move pixels }
+    decode_image(read_file(path)?, path)?
 }
 
 pub fn Picture.write(move p: Picture, path: str) needs { std.sys.Fs } fails { Failure } {
