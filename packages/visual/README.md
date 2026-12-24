@@ -49,7 +49,13 @@ are cached too; `--retry` tries them again. Network access is off. Fonts come fr
 else from what fontconfig substitutes on this machine, the same file for both oracles, so results for
 files without embedded glyphs differ between machines.
 
-Each file is drawn at five frames, nine if motion is what it tests, with the longest side at 400 px.
+Each file is drawn at five frames, nine if motion is what it tests. The longest side is 300 to 400 px: the
+largest length at which the other side is a whole number too. With a fraction left over, the engine stretches
+the picture over it while the oracles leave a faint border, and every thin line lands on other pixels.
+
+Both oracles rasterize with Skia, so they are not independent on antialiasing. Skia draws slanted lines up to
+1.5 px wide about 15% too faint: of 84.3 px of exact coverage, a 1 px line gets 70.0 from CanvasKit and from
+Chromium's canvas, and 84.3 from the engine. Files full of hairlines can fail or be disputed for that alone.
 
 ## Score
 
@@ -72,12 +78,13 @@ as a multiple of its limit: up to 1 is a match.
 |---|---|
 | `pass` | matches at least one judge |
 | `fail` | matches none, or the engine drew nothing |
-| `disputed` | matches none, but lottie-web and Skottie don't match each other either |
+| `disputed` | matches none, but in every frame it gets wrong, lottie-web and Skottie don't match each other either |
 | `unjudged` | no oracle is usable |
 
 An oracle doesn't judge a file if it threw while drawing, showed nothing where another one shows something,
-missed the After Effects reference where there is one, or is known not to support it (Skottie with the
-0..255 colors of Bodymovin before 4.1.9, `lottie-svg` with missing images).
+missed the After Effects reference where there is one, or is known not to support it: Skottie with the
+0..255 colors of Bodymovin before 4.1.9, with expressions, and with files saved after lottie-web prepared them
+(`"completed": true`); `lottie-svg` with missing images.
 
 **A pass is not proof.** lottie-web ignores many effects, and an engine that ignores them too matches it.
 Passes where the oracles disagree are marked `contested` and counted under the tables.
