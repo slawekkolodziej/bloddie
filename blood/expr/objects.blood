@@ -223,12 +223,13 @@ priv fn parameter(mut s: Script, comp: model.Comp, effect: Value, i: u32) -> Val
     let params = comp.effects[effect.a()].params
     if i >= params.len { return oops(mut s) }
     let p = comp.params[params.at + i]
+    let value = original(s, p.value)
     // Names a layer.
     if p.kind == 10 {
-        let x = if p.value.is_absent() { -1.0f32 } else { comp.nums[p.value.at] }
+        let x = if value.is_absent() { -1.0f32 } else { comp.nums[value.at] }
         return if x >= 0.0 && x.to_u64() < comp.layers.len() { thing(K_LAYER, x.to_u32()) } else { thing(K_NULL, 0) }
     }
-    mention(mut s, comp, layer_of(effect), effect, N_PARAMETER, p.value)
+    mention(mut s, comp, layer_of(effect), effect, N_PARAMETER, value)
 }
 
 /// `of(by)`: how things are found by name or number.
@@ -299,8 +300,8 @@ priv fn pick(mut s: Script, comp: model.Comp, of: Value, by: Value) -> Value {
 /// The property of `node` with this number or role.
 @inline(never) @overflow(wrap)
 priv fn by_role(mut s: Script, comp: model.Comp, node: Value, i: u32, name: u32) -> Value {
-    let roles = roles_of(comp, node)
-    let role = if i > 0 && i.to_u64() <= roles.len() { roles[i - 1].to_u32() } else { name }
+    let row = roles_of(comp, node)
+    let role = if i > 0 && i <= 10 { role_in(row, i - 1) } else { name }
     if role == 0 { thing(K_NULL, 0) } else { node_member(mut s, comp, node, role) }
 }
 

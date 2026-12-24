@@ -43,7 +43,7 @@ priv fn clock(mut s: Script, comp: model.Comp, layer: u32) -> f64 {
     let l = comp.layers[home]
     let at = (outer - l.start.to_f64()) / l.stretch.to_f64()
     if l.kind is .Precomp { remap, .. } && !remap.is_absent() {
-        let x = sample(comp, remap, outer)
+        let x = sample(comp, original(s, remap), outer)
         if remap.expr != model.NONE {
             evaluate(mut s, comp, remap.expr)
             let o = s.outs[remap.expr]

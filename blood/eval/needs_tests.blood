@@ -90,10 +90,10 @@ test "without its module a mask stays as large as drawn" {
     let _ = mk_list(mut c, [model.Layer { masks: mk_masks(mut c, [model.Mask { expand: mk_num(mut c, 5.0), ..k }]), ..mk_solid(mut c, 50.0, 0) }])
     let ev = Evaluator.new()
     let out = dlist.List.new()
-    ev.frame(c, 0.0, geom.IDENTITY, 100, 100, mut out)
+    ev.frame(mut c, 0.0, geom.IDENTITY, 100, 100, mut out)
     assert bounds_at(out, 1) == mk_rect(5.0, 5.0, 35.0, 35.0)
     ev.modules = 0
-    ev.frame(c, 0.0, geom.IDENTITY, 100, 100, mut out)
+    ev.frame(mut c, 0.0, geom.IDENTITY, 100, 100, mut out)
     assert bounds_at(out, 1) == mk_rect(10.0, 10.0, 30.0, 30.0)
 }
 
@@ -107,7 +107,7 @@ priv fn mk_partly(modules: u32) -> dlist.List {
     let ev = Evaluator.new()
     ev.modules = modules
     let out = dlist.List.new()
-    ev.frame(c, 0.0, geom.IDENTITY, 100, 100, mut out)
+    ev.frame(mut c, 0.0, geom.IDENTITY, 100, 100, mut out)
     out
 }
 

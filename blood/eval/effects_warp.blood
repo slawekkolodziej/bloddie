@@ -4,14 +4,14 @@ namespace eval
 
 /// Applies one effect of the WARP module to a layer whose content is at `place`.
 @inline(never)
-priv fn apply_mover(mut ev: Evaluator, mut c: Chain, kind: EffectKind, a: Args, comp: model.Comp, l: model.Layer, place: geom.Mat, scene: Scene, mut out: dlist.List) {
+priv fn apply_mover(mut ev: Evaluator, mut c: Chain, kind: EffectKind, a: Args, mut comp: model.Comp, l: model.Layer, place: geom.Mat, scene: Scene, mut out: dlist.List) {
     match kind {
         .Pin => corner_pin(mut c, comp, l, a, mut out)
         .Tile => motion_tile(mut c, comp, l, a, mut out)
         .Bulge => bulge(mut c, a, mut out)
         .Ramp => ramp(mut c, a, mut out)
         .Stroke => stroke_masks(mut ev, mut c, comp, l, a, place, scene.t, mut out)
-        .Displace => displacement(mut ev, mut c, comp, l, a, scene, mut out)
+        .Displace => displacement(mut ev, mut c, mut comp, l, a, scene, mut out)
         _ => wipe(mut c, kind, comp, l, a, mut out)
     }
 }
@@ -126,7 +126,7 @@ priv fn bulge(mut c: Chain, a: Args, mut out: dlist.List) {
 
 /// Moves pixels by the colors of another layer. Like Skottie, takes that layer as its composition shows it.
 @overflow(wrap)
-priv fn displacement(mut ev: Evaluator, mut c: Chain, comp: model.Comp, l: model.Layer, a: Args, scene: Scene, mut out: dlist.List) {
+priv fn displacement(mut ev: Evaluator, mut c: Chain, mut comp: model.Comp, l: model.Layer, a: Args, scene: Scene, mut out: dlist.List) {
     let index = a.or(0, -1.0)
     let far = geom.vec2(a.num(2), a.num(4))
     let (x, y) = (geom.clamp(a.or(1, 1.0) - 1.0, 0.0, 10.0), geom.clamp(a.or(3, 1.0) - 1.0, 0.0, 10.0))
@@ -149,7 +149,7 @@ priv fn displacement(mut ev: Evaluator, mut c: Chain, comp: model.Comp, l: model
     let tiles = Chain.start(out)
     tiles.clip = if ways == 3.0 { c.clip } else { r }
     let spilled = ev.spilled
-    layer(mut ev, comp, index.to_u64(), Scene { view: at, clip: tiles.clip, depth: scene.depth + 1, ..scene }, mut out)
+    layer(mut ev, mut comp, index.to_u64(), Scene { view: at, clip: tiles.clip, depth: scene.depth + 1, ..scene }, mut out)
     ev.spilled = spilled
     ev.lent.truncate(ev.lent.len() - 1)
     if ways == 3.0 {

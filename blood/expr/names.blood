@@ -292,3 +292,22 @@ priv const N_TYPE_BOOLEAN: u32 = 272
 priv const OWN_NAMES: u32 = 273
 
 priv const WORDS: str = "var let const function return if else for while do break continue switch case default try catch finally throw new typeof void delete in instanceof true false null this class anchorPoint position scale rotation opacity skew skewAxis xRotation yRotation zRotation orientation xPosition yPosition zPosition color strokeWidth size roundness start end offset points innerRadius outerRadius innerRoundness outerRoundness copies startPoint endPoint radius amount path maskPath maskOpacity maskFeather maskExpansion sourceText timeRemap parameter content effect transform text layer mask parent hasParent index name _name inPoint outPoint startTime width height active enabled numLayers numProperties frameDuration displayStartTime pixelAspect propertyIndex propertyGroup value velocity speed numKeys key time nearestKey valueAtTime velocityAtTime speedAtTime loopOut loopIn loopOutDuration loopInDuration loop_out loop_in smooth wiggle temporalWiggle inTangents outTangents isClosed pointOnPath tangentOnPath normalOnPath toComp toWorld toWorldVec fromComp fromWorld fromWorldVec fromCompToSurface toCompVec fromCompVec sourceRectAtTime source left top $$bm_rt $$bm_transform thisComp thisLayer thisProperty comp Math textIndex textTotal selectorValue undefined NaN Infinity Array String Number Boolean Object eval isNaN isFinite parseInt parseFloat $$bm_isInstanceOfArray $$bm_sum sum add $$bm_sub sub $$bm_mul mul $$bm_div div $$bm_mod mod $$bm_neg clamp linear ease easeIn easeOut random gaussRandom seedRandom noise posterizeTime framesToTime timeToFrames length normalize dot cross lookAt radiansToDegrees radians_to_degrees degreesToRadians degrees_to_radians rgbToHsl hslToRgb createPath PI E LN2 LN10 SQRT2 SQRT1_2 abs acos asin atan atan2 cbrt ceil cos exp floor hypot log log10 log2 max min pow round sign sin sqrt tan trunc push pop shift unshift slice concat join reverse indexOf split replace substr substring charAt charCodeAt toUpperCase toLowerCase trim toString toFixed includes fromCharCode isArray hasOwnProperty valueOf padStart style duration map forEach filter pingpong arguments contents vectorsgroup effects effectparade transformgroup textproperties textdocument shape rotatez rotatex rotatey position0 position1 position2 object number string boolean"
+
+/// Rows of roles, a letter each from `0` for `N_ANCHOR_POINT`, or a dot; see props.blood. A text can move into the
+/// module, unlike a table.
+priv const ROLES: str = "0125634....O.........@1A........E13FGHI....>4.......>4?.........KL...4...KL...4?BCD.......JD........M.........NE........PRQS................WWXXYZTO378;<="
+priv const POSE_ROLES: u32 = 0
+priv const PATH_ROLES: u32 = 10
+priv const BOX_ROLES: u32 = 20
+priv const STAR_ROLES: u32 = 30
+priv const FILL_ROLES: u32 = 40
+priv const STROKE_ROLES: u32 = 50
+priv const GRADIENT_ROLES: u32 = 60
+priv const GRADIENT_STROKE_ROLES: u32 = 70
+priv const TRIM_ROLES: u32 = 80
+priv const REPEATER_ROLES: u32 = 90
+priv const ROUND_ROLES: u32 = 100
+priv const AMOUNT_ROLES: u32 = 110
+priv const MASK_ROLES: u32 = 120
+priv const NO_ROLES: u32 = 130
+priv const OTHER_ROLES: u32 = 140

@@ -172,11 +172,7 @@ priv fn set_slot(mut a: Anim, name: [u8], json: [u8]) -> i32 {
     if !a.slots.any() { return BAD_ARGUMENT }
     a.change()
     match (try a.slots.set(mut a.comp, name, json)) {
-        .Ok(used) => {
-            // It is another composition now, with expressions of its own.
-            a.script = expr.Script.new()
-            if used { 0 } else { BAD_ARGUMENT }
-        }
+        .Ok(used) => if used { 0 } else { BAD_ARGUMENT },
         .Err(e) => error_code(e),
     }
 }
@@ -195,10 +191,7 @@ pub fn theme(h: u64, id: u32, name: [u8]) -> i32 {
 priv fn wear(mut a: Anim, name: [u8]) -> i32 {
     a.change()
     match (try a.slots.wear(mut a.comp, name)) {
-        .Ok(known) => {
-            a.script = expr.Script.new()
-            if known { 0 } else { BAD_ARGUMENT }
-        }
+        .Ok(known) => if known { 0 } else { BAD_ARGUMENT },
         .Err(e) => error_code(e),
     }
 }

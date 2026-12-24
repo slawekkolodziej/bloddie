@@ -54,6 +54,9 @@ wasm-merge $features "$tmp/lean.wasm" "$build" "$tmp/parse.wasm" parse -o "$tmp/
 
 rm -f "$out"/*.wasm
 for part in engine lean $(awk '/^[a-z]/ && $1 != "core" { print $1 }' $rules); do
+  # Worth 0.5 KB in the interpreter, which has no loops over pixels, and nothing in the others.
+  [ $part != expr ] || wasm-opt $features --flatten --rereloop -Oz -Oz --low-memory-unused --reorder-locals \
+    "$tmp/$part.wasm" -o "$tmp/$part.wasm"
   wasm-opt $features --strip-debug --strip-producers --strip-target-features "$tmp/$part.wasm" -o "$out/$part.wasm"
 done
 # A section without content that says what else is in it.

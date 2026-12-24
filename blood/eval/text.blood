@@ -13,19 +13,13 @@ pub fn Letters.new() -> Letters { Letters { glyphs: GlyphBank.new(), typing: new
 /// Draws text layer `text` (an index in `comp.texts`) placed by `m`. All of eval's text code is
 /// reached from here, and none of it is inlined, so it can be downloaded apart.
 @inline(never)
-priv fn text_layer(mut ev: Evaluator, comp: model.Comp, l: model.Layer, text: u32, m: geom.Mat, scene: Scene, mut out: dlist.List) {
+priv fn text_layer(mut ev: Evaluator, mut comp: model.Comp, l: model.Layer, text: u32, m: geom.Mat, scene: Scene, mut out: dlist.List) {
     let layer = comp.texts[text.to_u64()]
     let doc = comp.docs[document_at(comp, layer.doc, scene.t).to_u64()]
-    let said = ev.script.says(layer.doc.expr)
-    if doc.text == 0 && !said || !(doc.has_fill || doc.has_stroke) { return }
+    if doc.text == 0 || !(doc.has_fill || doc.has_stroke) { return }
     if ev.letters.len() == 0 { ev.letters.push(Letters.new()) }
     let w = std.mem.replace(mut ev.letters[0].typing, new_typing())
-    w.is_said = said
-    if said {
-        w.said.clear()
-        for c in ev.script.text(layer.doc.expr) { w.said.push(c) }
-    }
-    lay_and_draw(mut ev, mut w, comp, l, layer, doc, m, scene, mut out)
+    lay_and_draw(mut ev, mut w, mut comp, l, layer, doc, m, scene, mut out)
     ev.letters[0].typing = move w
 }
 
@@ -34,7 +28,7 @@ priv fn document_at(comp: model.Comp, p: model.Prop, t: f32) -> u32 {
     if p.keys.len == 0 { p.at } else { comp.keys[locate(comp, p.keys, t).key].from }
 }
 
-priv fn lay_and_draw(mut ev: Evaluator, mut w: Typing, comp: model.Comp, l: model.Layer, layer: model.TextLayer, doc: model.TextDoc, m: geom.Mat, scene: Scene, mut out: dlist.List) {
+priv fn lay_and_draw(mut ev: Evaluator, mut w: Typing, mut comp: model.Comp, l: model.Layer, layer: model.TextLayer, doc: model.TextDoc, m: geom.Mat, scene: Scene, mut out: dlist.List) {
     let t = scene.t
     let follows = layer.path_mask != model.NONE
     let animated = follows || layer.animators.len > 0
@@ -43,7 +37,7 @@ priv fn lay_and_draw(mut ev: Evaluator, mut w: Typing, comp: model.Comp, l: mode
     let ascent = if doc.font == model.NONE { 75.0 } else { comp.fonts[doc.font.to_u64()].ascent }
     lay_out(mut w, doc, ascent)
     if !animated {
-        draw_plain(mut ev, w, comp, doc, m, scene, mut out)
+        draw_plain(mut ev, w, mut comp, doc, m, scene, mut out)
         return
     }
 
@@ -62,7 +56,7 @@ priv fn lay_and_draw(mut ev: Evaluator, mut w: Typing, comp: model.Comp, l: mode
     }
     let align = vec2_at(comp, layer.alignment, t, geom.ORIGIN)
     let rise = ascent * 0.01 * doc.size.max(MIN_SIZE).min(MAX_SIZE)
-    draw_animated(mut ev, w, comp, doc, layer.grouping, align, rise, rail, m, scene, mut out)
+    draw_animated(mut ev, w, mut comp, doc, layer.grouping, align, rise, rail, m, scene, mut out)
 }
 
 /// Finds every unit's advance. False when the host has yet to say how wide some of them are, which

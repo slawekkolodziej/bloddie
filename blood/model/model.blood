@@ -1,6 +1,6 @@
-/// The parsed composition. Immutable after parsing, except for slot overrides. Everything lives in
-/// flat pools and refers to other things by `u32` index, so loading is a handful of allocations and
-/// evaluation walks contiguous memory.
+/// The parsed composition. Immutable after parsing, except for slot overrides and the results of
+/// expressions. Everything lives in flat pools and refers to other things by `u32` index, so loading is a
+/// handful of allocations and evaluation walks contiguous memory.
 ///
 /// What the parser promises: every index is valid; parent, matte and precomp links have no cycles;
 /// key times of a track strictly increase, and its last key holds. A property missing from the file
@@ -346,9 +346,8 @@ pub struct Comp {
     /// Interned strings; index 0 is always "".
     pub names: Strings
     pub exprs: Strings
-    /// What each expression comes to in the frame being drawn, which goes before the keyframes where it
-    /// is not NaN. Empty without the part of the engine that evaluates them.
-    pub live: Vec<std.cell.Cell<[f32; 4]>>
+    /// Set once a script belongs to it, which writes into the pools above; see `expr.settle`.
+    pub bound: bool
 }
 
 pub fn Prop.absent() -> Prop { Prop { at: 0, keys: Span { at: 0, len: 0 }, dims: 0 } }
@@ -364,7 +363,7 @@ pub fn Comp.new() -> Comp {
         nums: [], keys: [], beziers: [], transforms: [], strokes: [], dashes: [], gradients: []
         shapes: [], masks: [], params: [], effects: [], styles: [], styles_sorted: false, layers: [], comps: []
         images: [], markers: [], docs: [], texts: [], animators: [], selectors: [], fonts: [], glyphs: []
-        names, exprs: Strings.new(), live: []
+        names, exprs: Strings.new(), bound: false
     }
 }
 

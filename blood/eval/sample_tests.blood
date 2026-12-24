@@ -78,7 +78,7 @@ test "a path morphs vertex by vertex" {
     let b = mk_poly(mut c, [0.0, 0.0, 20.0, 0.0, 20.0, 20.0], true)
     let p = mk_keys(mut c, 1, [mk_key(0.0, a, b), mk_key(2.0, b, b)])
     let out = geom.Path.new()
-    path_at(expr.Script.new(), c, p, 1.0, mut out)
+    path_at(c, p, 1.0, mut out)
     assert out.verbs == [.Move, .Line, .Line, .Close]
     assert out.pts == [geom.vec2(0.0, 0.0), geom.vec2(15.0, 0.0), geom.vec2(15.0, 15.0)]
 }
@@ -89,7 +89,7 @@ test "a path morphing into more vertices grows them from its last one" {
     let b = mk_poly(mut c, [0.0, 0.0, 10.0, 0.0, 10.0, 20.0, 30.0, 20.0], false)
     let p = mk_keys(mut c, 1, [mk_key(0.0, a, b), mk_key(2.0, b, b)])
     let out = geom.Path.new()
-    path_at(expr.Script.new(), c, p, 1.0, mut out)
+    path_at(c, p, 1.0, mut out)
     assert out.pts == [geom.vec2(0.0, 0.0), geom.vec2(10.0, 0.0), geom.vec2(10.0, 10.0), geom.vec2(20.0, 10.0)]
 }
 
@@ -98,8 +98,8 @@ test "empty and single-vertex paths do not trap" {
     let e = mk_poly(mut c, [], true)
     let one = mk_poly(mut c, [3.0, 4.0], true)
     let out = geom.Path.new()
-    path_at(expr.Script.new(), c, mk_path(e), 0.0, mut out)
+    path_at(c, mk_path(e), 0.0, mut out)
     assert out.is_empty()
-    path_at(expr.Script.new(), c, mk_path(one), 0.0, mut out)
+    path_at(c, mk_path(one), 0.0, mut out)
     assert out.verbs == [.Move, .Close]
 }
