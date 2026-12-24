@@ -173,7 +173,7 @@ export class Engine {
 
   /** A string of the file with the two numbers that belong to it. */
   text(id: number, kind: Text, index: number): { text: string; a: number; b: number } {
-    const read = (ptr: number, room: number) => check(this.#x.bl_string(this.#h, id, kind, index, ptr, room, this.#scratch, 2))
+    const read = (ptr: number, room: number) => check(this.#x.bl_string(this.#h, id, kind, index, ptr, room, this.#scratch, 4))
     const length = read(0, 0)
     const text = this.lend(new Uint8Array(length), (ptr) => {
       read(ptr, length)

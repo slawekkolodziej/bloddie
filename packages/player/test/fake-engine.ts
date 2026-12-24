@@ -109,7 +109,7 @@ export function fakeEngine(): Exports {
           : [markers[index].cm, markers[index].tm, markers[index].dr]
       const data = new TextEncoder().encode(text)
       if (data.length <= room) bytes(out, data.length).set(data)
-      new Float32Array(memory.buffer, nums, 2).set([x, y])
+      new Float32Array(memory.buffer, nums, 4).set([x, y, 0, 0])
       return data.length
     },
     bl_image(_, id, index, w, height, rgba) {

@@ -190,13 +190,20 @@ priv fn glyph(mut l: Loader, v: u32) {
     let ks = get(l, data, K_KS)
     let transform = if ks != 0 { transform(mut l, ks) } else { 0u32 }
     let ch = text(l, get(l, v, K_CH))
+    let items = list(mut l, get(l, data, K_SHAPES), .Shape)
+    // lottie-web gives each glyph's group a transform and keeps the size of the last text in there.
+    if l.converted {
+        for i in items.at..items.at + items.len {
+            if l.c.shapes[i].kind is .Group { items: outline, blend, .. } { l.c.shapes[i].kind = .Group { items: outline, transform: 0, blend } }
+        }
+    }
     let glyph = model.Glyph {
         ch: first_char(ch)
         family: name(mut l, v, K_FFAMILY)
         style: name(mut l, v, K_STYLE)
         size: num(l, get(l, v, K_SIZE), 100.0)
         width: num(l, get(l, v, 'w'), 0.0)
-        items: list(mut l, get(l, data, K_SHAPES), .Shape)
+        items
         comp: if def != 0 && def & 1 == 0 { def / 2 } else { model.NONE }
         transform
     }

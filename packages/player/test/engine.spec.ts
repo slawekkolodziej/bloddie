@@ -33,6 +33,26 @@ test('loops, bounces and reverses', async ({ stand, page }) => {
   expect(loops[2]).toBeGreaterThan(loops[0]!)
 })
 
+test('draws images embedded in the JSON, with their slashes escaped as many exporters do', async ({ stand, page }) => {
+  await stand.open({ real: true })
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 100
+    const context = canvas.getContext('2d')!
+    context.fillStyle = 'rgb(200,100,50)'
+    context.fillRect(0, 0, 100, 100)
+    return canvas.toDataURL()
+  })
+  const lottie = {
+    v: '5.7.0', nm: 'é', w: 100, h: 100, ip: 0, op: 60, fr: 60,
+    assets: [{ id: 'i', w: 100, h: 100, u: '', p: png, e: 1 }],
+    layers: [{ ty: 2, refId: 'i', ks: {}, ip: 0, op: 60, st: 0 }],
+  }
+  await stand.add({ src: JSON.stringify(lottie).replaceAll('/', '\\/') })
+  expect((await stand.waitFor('ready')).warnings).toEqual([])
+  await expect.poll(() => stand.pixel()).toEqual([200, 100, 50, 255])
+})
+
 test('opens a .lottie archive', async ({ stand }) => {
   await stand.open({ real: true })
   await stand.add({ src: '/corpus/android/Tests/Heart.lottie', autoplay: true, loop: true })

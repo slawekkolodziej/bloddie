@@ -1,12 +1,12 @@
 namespace loadall
 
 /// A few real files that cover text, precomps, masks, effects, old versions, slots and archives.
-priv const SAMPLES: [str; 12] = [
+priv const SAMPLES: [str; 13] = [
     "skottie/skottie-text-animator-8.json", "skottie/skottie-slots.json", "skottie/skottie-text-perchar-3d.json"
     "lottiefiles/layers/precomp-nested.json", "lottiefiles/layers/matte-above.json", "lottiefiles/layers/mask-multiple.json"
     "lottiefiles/shape-modifiers/trim-group.json", "lottiefiles/properties/position-path-ease.json"
     "android/Tests/ill_onb_processing_full.lottie", "android/Tests/winners.tgs", "android/Tests/august_view_pulse.zip"
-    "web/adrock/data.json"
+    "web/adrock/data.json", "real/dotlottie/lottiefiles-generative-icons-heart.lottie"
 ]
 
 /// The file, or nothing when the corpus has not been fetched.

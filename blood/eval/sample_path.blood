@@ -15,32 +15,31 @@ priv fn vertex(comp: model.Comp, b: model.Bezier, n: u32) -> Vertex {
 }
 
 /// Appends the path value of `p` at `t` as one contour.
-priv fn path_at(comp: model.Comp, p: model.Prop, t: f32, reversed: bool, mut out: geom.Path) {
+priv fn path_at(comp: model.Comp, p: model.Prop, t: f32, mut out: geom.Path) {
     if p.dims == 0 { return }
     if p.keys.len == 0 {
         let b = comp.beziers[p.at.to_u64()]
-        contour(comp, b, b, 0.0, reversed, mut out)
+        contour(comp, b, b, 0.0, mut out)
         return
     }
     let seg = locate(comp, p.keys, t)
     let k = comp.keys[seg.key]
     let from = comp.beziers[k.from.to_u64()]
     if seg.u <= 0.0 {
-        contour(comp, from, from, 0.0, reversed, mut out)
+        contour(comp, from, from, 0.0, mut out)
         return
     }
-    contour(comp, from, comp.beziers[k.to.to_u64()], eased(comp, k, 0, seg.u), reversed, mut out)
+    contour(comp, from, comp.beziers[k.to.to_u64()], eased(comp, k, 0, seg.u), mut out)
 }
 
-priv fn contour(comp: model.Comp, a: model.Bezier, b: model.Bezier, u: f32, reversed: bool, mut out: geom.Path) {
+priv fn contour(comp: model.Comp, a: model.Bezier, b: model.Bezier, u: f32, mut out: geom.Path) {
     if a.len == 0 || b.len == 0 { return }
     let n = if u == 0.0 || a.len > b.len { a.len } else { b.len }
-    let first = blend(comp, a, b, u, 0, reversed)
+    let first = blend(comp, a, b, u, 0)
     out.move_to(first.v)
     let prev = first
     for i in 1..n {
-        // Reversed contours keep their start and walk the other way round.
-        let next = blend(comp, a, b, u, if reversed { n - i } else { i }, reversed)
+        let next = blend(comp, a, b, u, i)
         segment(prev, next, mut out)
         prev = next
     }
@@ -56,11 +55,9 @@ priv fn segment(a: Vertex, b: Vertex, mut out: geom.Path) {
     if a.o == a.v && b.i == b.v { out.line_to(b.v) } else { out.cubic_to(a.o, b.i, b.v) }
 }
 
-priv fn blend(comp: model.Comp, a: model.Bezier, b: model.Bezier, u: f32, n: u32, reversed: bool) -> Vertex {
+priv fn blend(comp: model.Comp, a: model.Bezier, b: model.Bezier, u: f32, n: u32) -> Vertex {
     let p = vertex(comp, a, n)
-    let q = if u == 0.0 { p } else {
-        let w = vertex(comp, b, n)
-        Vertex { v: p.v.lerp(w.v, u), i: p.i.lerp(w.i, u), o: p.o.lerp(w.o, u) }
-    }
-    if reversed { Vertex { v: q.v, i: q.o, o: q.i } } else { q }
+    if u == 0.0 { return p }
+    let w = vertex(comp, b, n)
+    Vertex { v: p.v.lerp(w.v, u), i: p.i.lerp(w.i, u), o: p.o.lerp(w.o, u) }
 }

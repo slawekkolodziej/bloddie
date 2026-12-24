@@ -9,8 +9,9 @@ namespace eval
 priv struct Item { path: dlist.PathRef, mat: geom.Mat }
 
 /// One paint, with the paths it covers. `mat` maps the paint's group to the group being walked.
+/// Or, with a `blend`, the end of a group: the `shape` entries before this one blend as one picture.
 @derive(Copy)
-priv struct Draw { shape: u32, uses: model.Span, mat: geom.Mat, alpha: f32 }
+priv struct Draw { shape: u32, uses: model.Span, mat: geom.Mat, alpha: f32, blend: u8 = 0 }
 
 /// A path as one paint sees it: `mat` maps the path's space to the paint's.
 @derive(Copy)
@@ -24,12 +25,25 @@ priv fn shape_layer(mut ev: Evaluator, comp: model.Comp, items: model.Span, m: g
     ev.draws.clear()
     ev.uses.clear()
     walk(mut ev, comp, items, scene.t, 0)
-    // Collected top to bottom, painted bottom to top.
-    let i = ev.draws.len()
-    while i > 0 {
+    let end = ev.draws.len()
+    paint_all(mut ev, comp, 0, end, m, scene, mut out)
+}
+
+/// Paints entries `from..end` of `Evaluator.draws`. Collected top to bottom, painted bottom to top.
+priv fn paint_all(mut ev: Evaluator, comp: model.Comp, from: u64, end: u64, m: geom.Mat, scene: Scene, mut out: dlist.List) {
+    let i = end
+    while i > from {
         i -= 1
         let d = ev.draws[i]
-        paint(mut ev, comp, d, m, scene, mut out)
+        if d.blend == 0 {
+            paint(mut ev, comp, d, m, scene, mut out)
+            continue
+        }
+        let start = out.ops.len()
+        let first = i - d.shape.to_u64()
+        paint_all(mut ev, comp, first, i, m, scene, mut out)
+        finish(mut out, start, 1.0, blend_of(d.blend))
+        i = first
     }
 }
 
@@ -44,11 +58,15 @@ priv fn walk(mut ev: Evaluator, comp: model.Comp, list: model.Span, t: f32, dept
         if s.hidden { continue }
         if !spend(mut ev, 1) { return }
         match s.kind {
-            .Group { items, transform } => {
+            .Group { items, transform, blend } => {
                 let item = ev.items.len()
                 let draw = ev.draws.len()
                 walk(mut ev, comp, items, t, depth + 1)
                 leave_group(mut ev, comp, comp.transforms[transform.to_u64()], t, item, draw)
+                let n = (ev.draws.len() - draw).to_u32()
+                if blend != 0 && n > 0 {
+                    ev.draws.push(Draw { shape: n, uses: model.Span { at: 0, len: 0 }, mat: geom.IDENTITY, alpha: 1.0, blend })
+                }
             }
             .Path { .. } | .Rect { .. } | .Ellipse { .. } | .Star { .. } => {
                 let from = end_of(ev.geo)
@@ -108,7 +126,7 @@ priv fn leave_group(mut ev: Evaluator, comp: model.Comp, tr: model.Transform, t:
 
 priv fn outline(comp: model.Comp, kind: model.ShapeKind, t: f32, mut out: geom.Path) {
     match kind {
-        .Path { bezier, reversed } => path_at(comp, bezier, t, reversed, mut out)
+        .Path { bezier } => path_at(comp, bezier, t, mut out)
         .Rect { center, size, round, reversed } =>
             out.add_rect(vec2_at(comp, center, t, geom.ORIGIN), vec2_at(comp, size, t, geom.ORIGIN), num_at(comp, round, t, 0.0), reversed)
         .Ellipse { center, size, reversed } =>

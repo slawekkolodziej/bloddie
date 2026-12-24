@@ -33,16 +33,27 @@ function give(engine: Engine, id: number, index: number, { width, height, data }
   if (code < 0) throw new Error(`engine error ${code}`)
 }
 
-/** Decodes every image of an animation. One that fails is left out and answered as a warning. */
-export async function supplyImages(engine: Engine, id: number, count: number, base: string | undefined, alive: () => boolean) {
+/** Where an image comes from. One that is embedded in the JSON is read from `file`: the engine only says where. */
+function sourceOf(engine: Engine, id: number, index: number, file: Uint8Array) {
+  const { text, a, b } = engine.text(id, Text.Image, index)
+  const [, , at, length] = new Uint32Array(engine.numbers(4).buffer)
+  if (!length) return { source: text, width: a, height: b }
+  const source = new TextDecoder().decode(file.subarray(at, at! + length))
+  return { source: source.includes('\\') ? (JSON.parse(`"${source}"`) as string) : source, width: a, height: b }
+}
+
+/** Decodes every image of an animation loaded from `file`. One that fails is left out and answered as a warning. */
+export async function supplyImages(
+  engine: Engine, id: number, count: number, file: Uint8Array, base: string | undefined, alive: () => boolean,
+) {
   const warnings: string[] = []
-  const images = Array.from({ length: count }, (_, index) => engine.text(id, Text.Image, index))
-  const shrink = Math.min(1, Math.sqrt(MAX_PIXELS / images.reduce((sum, { text, a, b }) => sum + (text ? Math.min(a * b, 2 * MAX_PIXELS) : 0), 0)))
+  const images = Array.from({ length: count }, (_, index) => sourceOf(engine, id, index, file))
+  const shrink = Math.min(1, Math.sqrt(MAX_PIXELS / images.reduce((sum, { source, width, height }) => sum + (source ? Math.min(width * height, 2 * MAX_PIXELS) : 0), 0)))
   await Promise.all(
-    images.map(async ({ text, a, b }, index) => {
-      if (!text) return
+    images.map(async ({ source, width, height }, index) => {
+      if (!source) return
       try {
-        const image = await decode(text, base, a, b, shrink)
+        const image = await decode(source, base, width, height, shrink)
         if (alive()) give(engine, id, index, image)
       } catch (error) {
         warnings.push(`Image ${index} was skipped: ${(error as Error).message}`)
