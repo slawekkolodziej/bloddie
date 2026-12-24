@@ -54,7 +54,8 @@ export function serve(port: number) {
     const type = url.searchParams.get('type') ?? types[extname(file)] ?? 'application/octet-stream'
     response.setHeader('content-type', type)
     const isModule = !file.endsWith('engine.wasm')
-    if (folder === 'broken' && isModule) {
+    // Without the parser there would be nothing at all.
+    if (folder === 'broken' && isModule && !file.endsWith('parse.wasm')) {
       response.statusCode = 503
       return response.end()
     }

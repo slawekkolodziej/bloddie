@@ -1,7 +1,6 @@
 /** A typed face for the WebAssembly ABI (docs/abi.md). Nothing here knows about canvases or the page. */
 import type { AnimationInfo } from '../types.ts'
 import { once, parts, type Part } from './load.ts'
-import { ZIP } from './modules.ts'
 
 export interface Exports {
   memory: WebAssembly.Memory
@@ -24,7 +23,8 @@ export interface Exports {
   bl_slot(h: bigint, id: number, name: number, nameLen: number, json: number, jsonLen: number): number
 }
 
-const NEEDS_ZIP = -6
+/** `load` answers this less the modules it cannot begin without. */
+const NEEDS = -64
 
 /** An instance of the core, and the way to add a module to it. */
 export interface Core {
@@ -54,8 +54,8 @@ export class EngineError extends Error {}
 /** The engine no longer knows an animation it should know, which happens when it trapped before. */
 export class LostError extends Error {}
 
-/** From -2 down to -5; `load` deals with -6 itself. */
-const reasons = ['This is not a Lottie file', 'This file needs a feature that is not supported', 'This file is too large or too deeply nested', 'Bad argument']
+/** From -2 down to -5. */
+const reasons = ['This is not a Lottie file', 'This file is damaged, or was compiled for another version of Bloddie', 'This file is too large or too deeply nested', 'Bad argument']
 
 const check = (code: number) => {
   if (code === -1) throw new LostError('The engine lost this animation')
@@ -117,8 +117,8 @@ export class Engine {
   async load(data: Uint8Array): Promise<number> {
     const load = () => this.lend(data, (ptr) => this.#x.bl_load(this.#h, ptr, data.length))
     let id = load()
-    if (id === NEEDS_ZIP) {
-      const [missing] = await this.extend(ZIP)
+    if (id < NEEDS) {
+      const [missing] = await this.extend(NEEDS - id)
       if (missing) throw new Error(missing)
       id = load()
     }

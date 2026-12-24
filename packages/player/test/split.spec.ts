@@ -51,7 +51,8 @@ test('files draw the same with only the modules they ask for as with everything'
   await whole.extend(-1)
 
   const different: string[] = []
-  const used = Object.fromEntries([...names, 'none'].map((name) => [name, 0]))
+  // Compiled animations have a test of their own.
+  const used = Object.fromEntries([...names.filter((name) => name !== 'binary'), 'parse alone'].map((name) => [name, 0]))
   for (const name of files) {
     const data = readFileSync(new URL(name, corpus))
     const id = await whole.load(data).catch(() => -1)
@@ -66,7 +67,7 @@ test('files draw the same with only the modules they ask for as with everything'
     await engine.extend(engine.needs(own))
     const [a, b] = [draw(whole, id), draw(engine, own)]
     if (a.some((frame, i) => !frame.equals(b[i]!))) different.push(name)
-    for (const part of added.length ? added : ['none']) used[part]!++
+    for (const part of added.length > 1 ? added : ['parse alone']) used[part]!++
   }
   console.log(`${files.length} files; needed`, used)
   expect(different).toEqual([])
@@ -74,20 +75,24 @@ test('files draw the same with only the modules they ask for as with everything'
   for (const count of Object.values(used)) expect(count).toBeGreaterThan(0)
 })
 
-test('without the modules every file still draws, only with less in it', async ({ browserName }) => {
+test('without the other modules every file still draws, only with less in it', async ({ browserName }) => {
   test.skip(browserName !== 'chromium', 'runs without a browser, so once is enough')
   test.setTimeout(180_000)
   const core = compile('engine')
-  const offline = async () => {
-    throw new Error('offline')
-  }
+  const readers = { parse: compile('parse'), zip: compile('zip') }
   const complaints: string[] = []
   const { warn } = console
   console.warn = (text: string) => complaints.push(text)
   let lacking = 0
   for (const name of corpusFiles()) {
     // One instance per file: a trap in one must not be blamed on the next.
-    const engine = new Engine({ exports: new WebAssembly.Instance(core).exports as unknown as Exports, extend: offline })
+    const { exports } = new WebAssembly.Instance(core)
+    const build = new TextDecoder().decode(WebAssembly.Module.customSections(core, 'build')[0])
+    const extend = async (part: Part) => {
+      if (part !== 'parse' && part !== 'zip') throw new Error('offline')
+      new WebAssembly.Instance(readers[part], { [build]: exports })
+    }
+    const engine = new Engine({ exports: exports as unknown as Exports, extend })
     let id: number
     try {
       id = await engine.load(readFileSync(new URL(name, corpus)))

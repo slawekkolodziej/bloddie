@@ -14,7 +14,8 @@ pub const UNSUPPORTED: i32 = -3
 pub const TOO_BIG: i32 = -4
 pub const BAD_ARGUMENT: i32 = -5
 /// The file is packed and the module that unpacks is not there yet.
-pub const NEEDS_ZIP: i32 = -6
+/// This less the modules it takes: [[load]] cannot begin without them.
+pub const NEEDS: i32 = -64
 
 priv const MAX_ANIMS: u64 = 4096
 
@@ -102,7 +103,8 @@ priv fn anim_handle(h: u64, id: u32) -> u64 {
     lend<Engine, u64>(h, ENGINE) { mut e => if id < e.anims.len() { e.anims[id] } else { 0 } } ?? 0
 }
 
-priv fn modules_of(h: u64) -> u32 { lend<Engine, u32>(h, ENGINE) { mut e => e.modules } ?? 0 }
+/// With a bad handle nothing is missing, so that whatever is called next refuses it.
+priv fn modules_of(h: u64) -> u32 { lend<Engine, u32>(h, ENGINE) { mut e => e.modules } ?? dlist.ALL_MODULES }
 
 priv fn with_anim(h: u64, id: u32, f: (mut Anim) -> i32) -> i32 {
     lend<Anim, i32>(anim_handle(h, id), ANIM) { mut a => f(mut a) } ?? BAD_ID

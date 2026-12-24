@@ -4,7 +4,7 @@ import type { AnimationInfo, PlayerOptions } from '../types.ts'
 import type { Paced } from './budget.ts'
 import { EngineError, Tick, type Engine } from './engine.ts'
 import type { Letterer } from './fonts.ts'
-import { acquire, loadFonts, loadImages, release } from './load.ts'
+import { acquire, loadFonts, loadImages, release, unpack } from './load.ts'
 
 const fits = ['contain', 'cover', 'fill', 'none', 'scale-down']
 
@@ -92,7 +92,7 @@ export class Animation implements Paced {
     if (typeof source === 'string') return new TextEncoder().encode(source)
     // A buffer has no buffer of its own and no offset, which stands for all of it.
     const { buffer = source, byteOffset, byteLength } = source as Uint8Array
-    return new Uint8Array(buffer as ArrayBuffer, byteOffset, byteLength)
+    return unpack(new Uint8Array(buffer as ArrayBuffer, byteOffset, byteLength))
   }
 
   /** Parses the file in `engine`. Answers false if the animation was removed meanwhile. */

@@ -42,7 +42,10 @@ pub fn write(c: model.Comp) -> Vec<u8> fails { Unfit } {
         put_int(mut w, binary.LINK, if g.comp == model.NONE { 0 } else { place[g.comp] + 1 })
         put_list(mut w, c, g.items)
     }
-    finish(w)
+    let file = finish(w)
+    // The reader has limits, and it has the last word on them.
+    let _ = binary.read(file) catch { _ => fail Unfit { reason: "it is nested too deeply or too large" } }
+    file
 }
 
 /// The compositions in use, each before those inside it.

@@ -45,7 +45,9 @@ const urlOf = (part: Part, wasmUrl: string | undefined) => (wasmUrl ? new URL(`.
  * there itself. On a first visit this saves a round trip; later the modules are there already.
  */
 export function foresee(content: string, wasmUrl: string | undefined) {
-  for (const part of parts) if (hints[part]?.test(content)) load(urlOf(part, wasmUrl)).catch(() => {})
+  // The URL of a compiled animation can end with the modules it takes.
+  const known = Number(/\.blo#(\d+)$/.exec(content)?.[1])
+  parts.forEach((part, i) => (known ? known & (1 << i) : hints[part]?.test(content)) && load(urlOf(part, wasmUrl)).catch(() => {}))
   // Most text needs both.
   if (hints.text!.test(content)) loadFonts().catch(() => {})
 }
@@ -67,13 +69,23 @@ export async function instantiate(wasmUrl: string | undefined): Promise<Core> {
   }
 }
 
+/** The start of a compiled animation that is packed, which the browser undoes: hosts do not compress files they do not know. */
+const PACKED = 0xb2
+const PACKED_HEAD = 4
+
+export async function unpack(data: Uint8Array): Promise<Uint8Array> {
+  if (data[0] !== PACKED) return data
+  const packed = new Blob([data.subarray(PACKED_HEAD) as Uint8Array<ArrayBuffer>]).stream()
+  return new Uint8Array(await new Response(packed.pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer())
+}
+
 const files = new Map<string, Promise<Uint8Array>>()
 const users = new Map<string, number>()
 
 /** The bytes at a URL, downloaded once for all animations that hold them. Pair with `release`. */
 export function acquire(url: string): Promise<Uint8Array> {
   users.set(url, (users.get(url) ?? 0) + 1)
-  return once(files, url, async () => new Uint8Array(await (await get(url)).arrayBuffer()))
+  return once(files, url, async () => unpack(new Uint8Array(await (await get(url)).arrayBuffer())))
 }
 
 export function release(url: string) {

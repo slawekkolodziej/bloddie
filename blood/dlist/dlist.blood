@@ -73,8 +73,9 @@ pub enum Fx {
     Blur { sigma_x: f32, sigma_y: f32, repeat_edge: bool }
     /// Shape or light made from the layer's alpha: blurred by `size` as a standard deviation and moved by
     /// `(dx, dy)`, or for `Outline` and `Choke` grown by `size` pixels. `gain` multiplies the coverage,
-    /// which clamps: "spread" and "choke". Only what lands inside the layer can blend.
-    Shadow { kind: Shadow, color: Color, dx: f32 = 0.0, dy: f32 = 0.0, size: f32, gain: f32 = 1.0, blend: Blend = .Normal }
+    /// which clamps: "spread" and "choke". Only what lands inside the layer or `Below` it can blend. `same`
+    /// promises that the alpha is the one the shadow before it in the list had, so that they can share.
+    Shadow { kind: Shadow, color: Color, dx: f32 = 0.0, dy: f32 = 0.0, size: f32, gain: f32 = 1.0, blend: Blend = .Normal, same: bool = false }
     /// Maps every color by itself, on straight color, by the numbers at `m` in `List.nums`.
     Recolor { kind: Recolor, m: Span }
     /// Moves pixels: redraws all of the layer's `Push` bounds from what the layer holds in them.
@@ -88,6 +89,8 @@ pub enum Shadow {
     Under
     /// Instead of the layer.
     Alone
+    /// Beneath the layer's group, onto what the group will be drawn on, with the group's opacity.
+    Below
     /// On the layer, wherever the moved alpha does not reach: inner shadow, inner glow from the edges.
     Inner
     /// On the layer, wherever it does: inner glow from the center.

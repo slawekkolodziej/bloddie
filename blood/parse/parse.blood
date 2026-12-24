@@ -41,7 +41,7 @@ priv fn load_packed(data: [u8], id: str) -> Loaded fails { Error } {
 /// Frame numbers stay small enough that adding one frame makes a difference in an `f32`.
 priv const MAX_FRAME: f32 = 1e6
 
-@cold @overflow(wrap)
+@inline(never) @overflow(wrap)
 priv fn load_json(src: [u8]) -> Loaded fails { Error } {
     let l = new_loader(src)?
     map_file(mut l)?

@@ -22,6 +22,7 @@ pub fn needs(comp: model.Comp) -> u32 {
         if is_deep(l) { m |= dlist.SHAPES }
         if l.styles.len > 0 { m |= dlist.FX }
     }
+    for s in comp.styles { if s.ty == GRADIENT_OVERLAY { m |= dlist.WARP } }
     // Most effects in real files are controls for expressions, which draw nothing.
     for e in comp.effects {
         let kind = kind_of(comp, e)

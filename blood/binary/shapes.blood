@@ -41,17 +41,29 @@ priv fn transform(mut r: Reader) -> u32 {
 @inline(never) @overflow(wrap)
 priv fn list(mut r: Reader, depth: u32) -> model.Span {
     let back = below(mut r, LIST, r.lists.len() + 1)
-    if back > 0 { return r.lists[r.lists.len() - back.to_u64()] }
+    if back > 0 {
+        let l = r.lists[r.lists.len() - back.to_u64()]
+        r.drawn += l.count
+        r.deepest = std.num.max<u32>(r.deepest, depth + l.levels)
+        // Lists of lists of lists would otherwise be a small file with no end of shapes.
+        if r.drawn > MAX_SHAPES || r.deepest > MAX_DEPTH { r.bad = true }
+        return l.items
+    }
     let base = r.shapes.len()
+    let drawn = r.drawn
+    let above = r.deepest
+    r.deepest = depth
     if depth == MAX_DEPTH { r.bad = true }
     for _ in 0..int(mut r, COUNT) {
         if r.bad { break }
+        r.drawn += 1
         shape(mut r, depth)
     }
     let s = model.Span { at: r.c.shapes.len().to_u32(), len: (r.shapes.len() - base).to_u32() }
     for i in base..r.shapes.len() { put(mut r.c.shapes, r.shapes[i]) }
     r.shapes.truncate(base)
-    put(mut r.lists, s)
+    put(mut r.lists, List { items: s, count: r.drawn - drawn, levels: r.deepest - depth })
+    r.deepest = std.num.max<u32>(r.deepest, above)
     s
 }
 

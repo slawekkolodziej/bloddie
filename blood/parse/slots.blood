@@ -28,7 +28,7 @@ priv fn new_slots(mut l: Loader) -> Slots {
 /// Overrides slot `slot` with a Lottie property such as `{"k": [1, 0, 0]}`, static or animated; empty
 /// `json` brings the original back. Answers whether anything uses the slot. On failure nothing
 /// changes. Images, fonts and layers keep their indices.
-@cold
+@inline(never)
 pub fn Slots.set(mut s: Slots, mut comp: model.Comp, slot: str, json: [u8]) -> bool fails { Error } {
     // Exactly one object, so that it cannot break out of the one in `with_given`.
     let end: u32 = if json.len() > 0 { parse_tree(json)?[0].at } else { 0 }

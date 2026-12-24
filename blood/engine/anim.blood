@@ -39,7 +39,6 @@ pub struct Anim {
 }
 
 pub fn Anim.load(data: [u8]) -> Anim fails { parse.Error } {
-    if binary.is_binary(data) { return Anim.of(binary.read(data) catch { _ => fail .NotLottie }, [], [], []) }
     let parse.Loaded { comp, warnings, assets, slots, .. } = move parse.load(data)?
     Anim.of(move comp, move warnings, move assets, [move slots])
 }

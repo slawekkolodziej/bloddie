@@ -16,7 +16,13 @@ pub fn have(h: u64, modules: u32) -> i32 {
 }
 
 pub fn load(h: u64, data: [u8]) -> i32 {
-    if parse.is_packed(data) && modules_of(h) & dlist.ZIP == 0 { return NEEDS_ZIP }
+    let reader = if binary.is_binary(data) { dlist.BINARY } else if parse.is_packed(data) { dlist.ZIP } else { dlist.PARSE }
+    let missing = reader & ~modules_of(h)
+    if missing != 0 { return NEEDS - missing.to_i32() }
+    if reader == dlist.BINARY {
+        let comp = binary.read(data) catch { _ => return UNSUPPORTED }
+        return anim_add(h, Anim.of(move comp, [], [], []))
+    }
     let anim = try { Anim.load(data)? } catch { e => return error_code(e) }
     anim_add(h, move anim)
 }

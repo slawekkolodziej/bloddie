@@ -79,6 +79,8 @@ pub const LANES: u32 = 89
 pub const MAX_DEPTH: u32 = 64
 pub const MAX_NESTING: u32 = 32
 pub const MAX_EXPANDED: u32 = 1 << 18
+/// Shapes in all lists of a file, with those written once and used again counted each time.
+pub const MAX_SHAPES: u32 = 1 << 23
 /// Longest chain of parents or mattes.
 pub const MAX_CHAIN: u32 = 128
 
