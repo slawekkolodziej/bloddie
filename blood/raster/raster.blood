@@ -42,10 +42,7 @@ pub fn Surface.new() -> Surface { Surface { marks: [], width: 0, height: 0, imag
 /// with the same id. The next render redraws everything. Ignored if a side is zero or above 16384
 /// or pixels are missing.
 pub fn Surface.set_image(mut s: Surface, id: u32, width: u32, height: u32, rgba: [u8]) {
-    if !is_picture(width, height, 4, rgba.len) { return }
-    let b = new_bitmap(id, width, height, rgba)
-    if find_image(s.images, id) is .Some(i) { s.images.list[i] = move b } else { s.images.list.push(move b) }
-    s.width = 0
+    put_image(mut s, id, width, height, rgba)
 }
 
 /// Has `Op.Image` with this number draw `b`, or if it does already, puts that back into `b`.

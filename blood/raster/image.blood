@@ -73,6 +73,37 @@ priv fn halve(mut px: Vec<u8>, big: Level, small: Level) {
     }
 }
 
+@inline(never)
+priv fn put_image(mut s: Surface, id: u32, width: u32, height: u32, rgba: [u8]) {
+    if !is_picture(width, height, 4, rgba.len) { return }
+    let b = new_bitmap(id, width, height, rgba)
+    if find_image(s.images, id) is .Some(i) { s.images.list[i] = move b } else { s.images.list.push(move b) }
+    s.width = 0
+}
+
+/// Draws an image inside `part`, as a rectangle that is painted with it.
+@inline(never)
+@overflow(wrap)
+priv fn draw_image(
+    mut s: Scratch, images: Images, image: u32, mat: geom.Mat, alpha: f32, blend: dlist.Blend, part: Clip, clip: Clip, mut dst: [u8], home: Area,
+    mut touched: Area,
+) {
+    let .Some(at) = find_image(images, image) else { return }
+    let .Some(back) = mat.invert() else { return }
+    let full = images.list[at].levels[0]
+    let (level, inv) = pick_level(images.list[at], back)
+    let quad = std.mem.replace(mut s.quad, geom.Path.new())
+    quad.clear()
+    let w = full.w.to_f32()
+    let h = full.h.to_f32()
+    quad.move_to(mat.apply(geom.vec2(0.0, 0.0)))
+    for p in [geom.vec2(w, 0.0), geom.vec2(w, h), geom.vec2(0.0, h)] { quad.line_to(mat.apply(p)) }
+    let path = dlist.PathRef { verbs: dlist.Span { at: 0, len: 4 }, pts: dlist.Span { at: 0, len: 4 } }
+    let shade: Shade = .Bitmap { inv, image: at, level }
+    fill(mut s, images, quad, path, false, shade, unit_byte(alpha), usable(s, blend), part, clip, mut dst, home, mut touched)
+    s.quad = move quad
+}
+
 /// The smallest level that is no smaller than the image on the canvas, and the map onto it. Browsers and Skia
 /// choose the same one. An animated size does not jump where the next takes over: at half its size, a level is
 /// sampled in the middle of four pixels, and their average is just what the next one holds.
@@ -90,6 +121,7 @@ priv fn pick_level(b: Bitmap, inv: geom.Mat) -> (u64, geom.Mat) {
 }
 
 /// Bilinear samples along a row. `inv` maps device space to pixels of the level.
+@inline(never)
 @overflow(wrap)
 priv fn bitmap_row(mut out: [u8], b: Bitmap, level: u64, inv: geom.Mat, x: i32, y: i32) {
     let l = b.levels[level]

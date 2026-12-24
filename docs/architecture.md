@@ -97,7 +97,9 @@ are archives, whose text cannot be searched before the module that unpacks them 
 
 A file says how large an image is, which is often many times what the canvas shows. So images are decoded
 for the canvas, and what is kept for later is their files. The engine plans that, in a module of its own
-(`album.blood`, `pictures.blood`); the worker (`images.ts`) downloads, decodes and hands over.
+(`album.blood`, `pictures.blood`), which also has the code that draws them; the worker (`images.ts`) downloads,
+decodes and hands over. Emoji are drawn as images too, so text with them asks for that module, and without it
+gets them in the color of the text.
 
 - **When**: the first frame waits for its own images and no others. After that up to three of the coming frames
   are evaluated with each one drawn, until all are known, and images are decoded a second before they are seen. If one is late, the
@@ -122,7 +124,7 @@ left out with a warning instead of having the page draw them.
 
 ## Size budget (gzip)
 
-Main-thread entry 3 KB, worker 6 KB, core 78.5 KB. Modules have their limits next to their names in
+Main-thread entry 3 KB, worker 6 KB, core 75.5 KB. Modules have their limits next to their names in
 `scripts/modules.txt`, about 5% above their size: raise one on purpose, or make two of it. Text without
 embedded glyphs loads another 2 KB (`fonts.js`) next to the worker, and files with images
 1.5 KB (`images.js`). `pnpm build` prints all of them, also with brotli. `std.json` is not used in the engine: its

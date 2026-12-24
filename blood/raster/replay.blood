@@ -63,22 +63,9 @@ priv fn replay(
                 }
             }
             .Image { image, mat, alpha, blend, bounds } => {
-                let part = Clip { area: area_intersect(area_around(bounds), clip.area), ..clip }
-                if find_image(images, image) is .Some(at) {
-                    if mat.invert() is .Some(inv) {
-                        let full = images.list[at].levels[0]
-                        let (level, inv) = pick_level(images.list[at], inv)
-                        let quad = std.mem.replace(mut s.quad, geom.Path.new())
-                        quad.clear()
-                        let w = full.w.to_f32()
-                        let h = full.h.to_f32()
-                        quad.move_to(mat.apply(geom.vec2(0.0, 0.0)))
-                        for p in [geom.vec2(w, 0.0), geom.vec2(w, h), geom.vec2(0.0, h)] { quad.line_to(mat.apply(p)) }
-                        let path = dlist.PathRef { verbs: dlist.Span { at: 0, len: 4 }, pts: dlist.Span { at: 0, len: 4 } }
-                        let shade: Shade = .Bitmap { inv, image: at, level }
-                        fill(mut s, images, quad, path, false, shade, unit_byte(alpha), usable(s, blend), part, clip, mut dst, home, mut touched)
-                        s.quad = move quad
-                    }
+                if s.modules & dlist.IMAGES != 0 {
+                    let part = Clip { area: area_intersect(area_around(bounds), clip.area), ..clip }
+                    draw_image(mut s, images, image, mat, alpha, blend, part, clip, mut dst, home, mut touched)
                 }
             }
             .PushClip { path, rule, bounds } => {
