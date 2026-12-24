@@ -1,0 +1,199 @@
+namespace raster
+
+/// Whole-path reference in a dlist-free shape.
+priv fn whole(p: geom.Path) -> dlist.PathRef {
+    dlist.PathRef {
+        verbs: dlist.Span { at: 0, len: p.verbs.len().to_u32() }
+        pts: dlist.Span { at: 0, len: p.pts.len().to_u32() }
+    }
+}
+
+priv fn polygon(xy: [f32]) -> geom.Path {
+    let p = geom.Path.new()
+    let i: u64 = 0
+    while i + 2 <= xy.len {
+        if i == 0 { p.move_to(geom.vec2(xy[0], xy[1])) } else { p.line_to(geom.vec2(xy[i], xy[i + 1])) }
+        i += 2
+    }
+    p.close()
+    p
+}
+
+/// Four cubics, the usual circle approximation.
+priv fn circle(cx: f32, cy: f32, r: f32) -> geom.Path {
+    let k = r * 0.5522848
+    let p = geom.Path.new()
+    p.move_to(geom.vec2(cx + r, cy))
+    p.cubic_to(geom.vec2(cx + r, cy + k), geom.vec2(cx + k, cy + r), geom.vec2(cx, cy + r))
+    p.cubic_to(geom.vec2(cx - k, cy + r), geom.vec2(cx - r, cy + k), geom.vec2(cx - r, cy))
+    p.cubic_to(geom.vec2(cx - r, cy - k), geom.vec2(cx - k, cy - r), geom.vec2(cx, cy - r))
+    p.cubic_to(geom.vec2(cx + k, cy - r), geom.vec2(cx + r, cy - k), geom.vec2(cx + r, cy))
+    p.close()
+    p
+}
+
+/// Coverage bytes of `area`, through `cover_row`.
+priv fn cover(p: geom.Path, area: Area, even_odd: bool) -> Vec<u8> {
+    let s = new_scanner()
+    cover_with(mut s, p, area, even_odd)
+}
+
+priv fn cover_with(mut s: Scanner, p: geom.Path, area: Area, even_odd: bool) -> Vec<u8> {
+    let w = area_width(area)
+    let out = Vec.filled<u8>(area_pixels(area), 0)
+    start_scan(mut s, p, whole(p), area)
+    let left: i32 = 0
+    for y in s.edges.top..s.edges.bottom {
+        cover_row(mut s, y, mut left, even_odd)
+        for r in s.runs {
+            for x in r.from..r.to { out[y * w + x] = s.cov[x] }
+        }
+    }
+    finish_scan(mut s)
+    out
+}
+
+priv fn square_area(n: i32) -> Area { Area { x0: 0, y0: 0, x1: n, y1: n } }
+
+priv fn total(cov: Vec<u8>) -> f32 {
+    let sum: u64 = 0
+    for c in cov { sum += c.to_u64() }
+    sum.to_f32() / 255.0
+}
+
+test "a rectangle covers its cells by exact area" {
+    let c = cover(polygon([1.25, 1.5, 3.0, 1.5, 3.0, 3.0, 1.25, 3.0]), square_area(4), false)
+    assert c == [0, 0, 0, 0, 0, 96, 128, 0, 0, 191, 255, 0, 0, 0, 0, 0]
+}
+
+test "a diagonal splits pixels in half" {
+    let c = cover(polygon([0.0, 0.0, 3.0, 3.0, 0.0, 3.0]), square_area(3), false)
+    assert c == [128, 0, 0, 255, 128, 0, 255, 255, 128]
+}
+
+test "a shallow edge spreads over many cells" {
+    let c = cover(polygon([0.0, 0.0, 4.0, 1.0, 0.0, 1.0]), Area { x0: 0, y0: 0, x1: 4, y1: 1 }, false)
+    assert c == [223, 159, 96, 32]
+}
+
+test "circles are flat to a twentieth of a pixel" {
+    for r in [0.4f32, 3.0, 17.3, 60.0] {
+        let got = total(cover(circle(64.2, 63.7, r), square_area(128), false))
+        let rim = 2.0 * 3.14159 * r
+        assert (got - 3.14159 * r * r).abs() < rim * 0.05
+    }
+}
+
+test "winding rules differ where contours overlap" {
+    let p = polygon([0.0, 0.0, 3.0, 0.0, 3.0, 1.0, 0.0, 1.0])
+    p.append(polygon([1.0, 0.0, 2.0, 0.0, 2.0, 1.0, 1.0, 1.0]), geom.IDENTITY)
+    let row = Area { x0: 0, y0: 0, x1: 3, y1: 1 }
+    assert cover(p, row, false) == [255, 255, 255]
+    assert cover(p, row, true) == [255, 0, 255]
+}
+
+test "opposite contours cancel under nonzero" {
+    let p = polygon([0.0, 0.0, 3.0, 0.0, 3.0, 1.0, 0.0, 1.0])
+    p.append(polygon([1.0, 0.0, 1.0, 1.0, 2.0, 1.0, 2.0, 0.0]), geom.IDENTITY)
+    assert cover(p, Area { x0: 0, y0: 0, x1: 3, y1: 1 }, false) == [255, 0, 255]
+}
+
+test "open contours close themselves" {
+    let p = geom.Path.new()
+    p.move_to(geom.vec2(0.0, 0.0))
+    p.line_to(geom.vec2(2.0, 0.0))
+    p.line_to(geom.vec2(2.0, 1.0))
+    p.line_to(geom.vec2(0.0, 1.0))
+    p.move_to(geom.vec2(3.0, 0.0))
+    p.line_to(geom.vec2(4.0, 0.0))
+    p.line_to(geom.vec2(4.0, 1.0))
+    p.line_to(geom.vec2(3.0, 1.0))
+    assert cover(p, Area { x0: 0, y0: 0, x1: 5, y1: 1 }, false) == [255, 255, 0, 255, 0]
+}
+
+test "empty and degenerate paths draw nothing" {
+    let area = square_area(4)
+    let none = Vec.filled<u8>(16, 0)
+    assert cover(geom.Path.new(), area, false) == none
+    assert cover(polygon([1.0, 1.0]), area, false) == none
+    assert cover(polygon([0.0, 2.0, 4.0, 2.0, 1.0, 2.0]), area, false) == none
+    assert cover(polygon([2.0, 0.0, 2.0, 4.0]), area, false) == none
+    assert cover(circle(2.0, 2.0, 0.0), area, false) == none
+}
+
+test "a path with NaN or infinity is dropped whole and leaves the scanner usable" {
+    let s = new_scanner()
+    let area = square_area(4)
+    let none = Vec.filled<u8>(16, 0)
+    let huge = std.f32.INFINITY
+    assert cover_with(mut s, polygon([0.0, 0.0, 4.0, 0.0, std.f32.NAN, 4.0]), area, false) == none
+    assert cover_with(mut s, polygon([0.0, 0.0, huge, 0.0, 4.0, 4.0]), area, false) == none
+    let c = geom.Path.new()
+    c.move_to(geom.vec2(0.0, 0.0))
+    c.line_to(geom.vec2(1.0, 4.0))
+    c.cubic_to(geom.vec2(1.0, std.f32.NAN), geom.vec2(4.0, 4.0), geom.vec2(4.0, 0.0))
+    assert cover_with(mut s, c, area, false) == none
+    assert total(cover_with(mut s, polygon([0.0, 0.0, 4.0, 0.0, 4.0, 4.0, 0.0, 4.0]), area, false)) == 16.0
+}
+
+test "huge coordinates still cover the middle" {
+    let area = square_area(4)
+    let full = Vec.filled<u8>(16, 255)
+    for r in [1e4f32, 1e5, 1e9, 1e30, 3e38] {
+        assert cover(polygon([-r, -r, r, -r, r, r, -r, r]), area, false) == full
+        assert cover(polygon([-r, -r, 0.0, -r, 0.0, r, -r, r]), area, false) == Vec.filled<u8>(16, 0)
+    }
+    // A diagonal through the origin, entering and leaving far outside.
+    let half = cover(polygon([-1e6, -1e6, 1e6, 1e6, -1e6, 1e6]), square_area(3), false)
+    assert half == [128, 0, 0, 255, 128, 0, 255, 255, 128]
+}
+
+test "a truncated or misplaced path reference is ignored" {
+    let p = polygon([0.0, 0.0, 4.0, 0.0, 4.0, 4.0, 0.0, 4.0])
+    let s = new_scanner()
+    let bad = dlist.PathRef { verbs: dlist.Span { at: 3, len: 900 }, pts: dlist.Span { at: 0, len: 4 } }
+    start_scan(mut s, p, bad, square_area(4))
+    assert s.edges.top >= s.edges.bottom
+    let short = dlist.PathRef { verbs: dlist.Span { at: 0, len: 5 }, pts: dlist.Span { at: 0, len: 3 } }
+    start_scan(mut s, p, short, square_area(4))
+    finish_scan(mut s)
+    let huge = dlist.PathRef { verbs: dlist.Span { at: std.u32.MAX, len: std.u32.MAX }, pts: dlist.Span { at: 0, len: 0 } }
+    start_scan(mut s, p, huge, square_area(4))
+    assert s.edges.top >= s.edges.bottom
+}
+
+test "any clip shows exactly the pixels of the whole picture" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    let s = new_scanner()
+    for _ in 0..12 {
+        let p = geom.Path.new()
+        for k in 0..t.uint_span(3, 14) {
+            let pick = t.pick(4)
+            let q = random_point(mut t)
+            if k == 0 || pick == 0 { p.move_to(q) } else if pick == 1 {
+                p.line_to(q)
+            } else {
+                p.cubic_to(random_point(mut t), random_point(mut t), q)
+            }
+        }
+        let even_odd = t.pick(2) == 1
+        let all = cover_with(mut s, p, square_area(48), even_odd)
+        let x = t.uint_span(0, 40)
+        let y = t.uint_span(0, 40)
+        let clip = Area { x0: x.to_i32(), y0: y.to_i32(), x1: x.to_i32() + 8, y1: y.to_i32() + 8 }
+        let part = cover_with(mut s, p, clip, even_odd)
+        for j in 0..8 {
+            for i in 0..8 {
+                assert part[j * 8 + i] == all[(y + j) * 48 + x + i]
+            }
+        }
+    }
+}
+
+/// Mostly around the 48 px canvas, now and then far outside it.
+priv fn random_point(mut t: std.Tape) -> geom.Vec2 {
+    let far = if t.pick(8) == 0 { 90000.0 } else { 90.0 }
+    let x = t.uint_span(0, 4096).to_f32() / 4096.0
+    let y = t.uint_span(0, 4096).to_f32() / 4096.0
+    geom.vec2((x - 0.25) * far, (y - 0.25) * far)
+}

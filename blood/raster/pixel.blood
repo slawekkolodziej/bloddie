@@ -1,0 +1,278 @@
+// Kernel: row fill, source-over, coverage and unpremultiply on RGBA8, eight pixels per step.
+// Reference: blood/raster/pixel_tests.blood#ref_over
+// Test: blood/raster/pixel_tests.blood#row kernels match the scalar formulas at every length
+
+/// Row kernels over premultiplied RGBA8 bytes. The 32-byte vector types are deliberate: LLVM
+/// splits them into two clean `v128` ops on wasm, which is the unrolling we want anyway.
+/// The span scanning and `x / 255` rounding follow `pkg/svg` in the Blood repository (MIT).
+namespace raster
+
+/// The same 32 bytes seen as sixteen `u16` lanes. Compiles to nothing.
+@inline(always)
+priv fn as_halves(v: simd<u32, 8>) -> simd<u16, 16> {
+    let b: [u8; 32] = [0u8; 32]
+    std.simd.u32x8.store(v, mut b, 0)
+    std.simd.u16x16.load(b, 0)
+}
+
+/// `v` with every pixel's alpha copied into both of its `u16` lanes.
+@inline(always)
+priv fn alpha_halves(v: simd<u32, 8>) -> simd<u16, 16> {
+    // Two shifts and a mask, because LLVM turns `a | a << 16` into a slow 32-bit multiply.
+    as_halves((v >> 24u32) | ((v >> 8u32) & std.simd.u32x8.splat(0x00FF_0000u32)))
+}
+
+/// Every byte of `px` times `k / 255`, rounded; `k` is 0..=255 in each `u16` lane.
+@inline(always)
+@overflow(wrap)
+priv fn mul_halves(px: simd<u16, 16>, k: simd<u16, 16>) -> simd<u16, 16> {
+    let half = std.simd.u16x16.splat(128u16)
+    let s8 = std.simd.u16x16.splat(8u16)
+    let lo = (px & std.simd.u16x16.splat(255u16)) * k + half
+    let hi = (px >> s8) * k + half
+    ((lo + (lo >> s8)) >> s8) | ((hi + (hi >> s8)) & std.simd.u16x16.splat(0xFF00u16))
+}
+
+/// `round(a * b / 255)` for bytes.
+@inline(always)
+@overflow(wrap)
+priv fn mul_byte(a: u32, b: u32) -> u32 {
+    let t = a * b + 128
+    (t + (t >> 8u32)) >> 8u32
+}
+
+/// Every byte of `px` times `k / 255`, rounded.
+@inline(always)
+@overflow(wrap)
+priv fn mul_px(px: u32, k: u32) -> u32 {
+    let m: u32 = 0x00FF_00FF
+    let lo = (px & m) * k + 0x0080_0080
+    let hi = ((px >> 8u32) & m) * k + 0x0080_0080
+    (((lo + ((lo >> 8u32) & m)) >> 8u32) & m) | ((hi + ((hi >> 8u32) & m)) & 0xFF00_FF00)
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn over_px(dst: u32, src: u32) -> u32 { src + mul_px(dst, 255 - (src >> 24u32)) }
+
+@inline(always)
+@overflow(wrap)
+priv fn fill_row(mut dst: [u8], color: u32) {
+    let v = std.simd.u32x8.splat(color)
+    let i: u64 = 0
+    while i + 64 <= dst.len {
+        std.simd.u32x8.store(v, mut dst, i)
+        std.simd.u32x8.store(v, mut dst, i + 32)
+        i += 64
+    }
+    while i + 4 <= dst.len {
+        std.bytes.store_u32_le_slice(mut dst, i, color)
+        i += 4
+    }
+}
+
+/// One premultiplied color over a run of pixels.
+@inline(always)
+@overflow(wrap)
+priv fn over_solid(mut dst: [u8], color: u32) {
+    let k = 255 - (color >> 24u32)
+    let vs = as_halves(std.simd.u32x8.splat(color))
+    let vk = std.simd.u16x16.splat(k.to_u16())
+    let i: u64 = 0
+    while i + 32 <= dst.len {
+        std.simd.u16x16.store(vs + mul_halves(std.simd.u16x16.load(dst, i), vk), mut dst, i)
+        i += 32
+    }
+    while i + 4 <= dst.len {
+        std.bytes.store_u32_le_slice(mut dst, i, color + mul_px(std.bytes.load_u32_le(dst, i), k))
+        i += 4
+    }
+}
+
+/// `src` over `dst`, both premultiplied.
+@overflow(wrap)
+priv fn over_row(mut dst: [u8], src: [u8]) {
+    let n = std.num.min(dst.len, src.len)
+    let zero = std.simd.u32x8.splat(0u32)
+    let full = std.simd.u32x8.splat(0xFFu32)
+    let ones = std.simd.u16x16.splat(255u16)
+    let i: u64 = 0
+    while i + 32 <= n {
+        let s = std.simd.u32x8.load(src, i)
+        // Layers are mostly empty or solid, so those two cases skip the read of `dst`.
+        if (s != zero).any() {
+            if ((s >> 24u32) == full).all() {
+                std.simd.u32x8.store(s, mut dst, i)
+            } else {
+                let d = std.simd.u16x16.load(dst, i)
+                std.simd.u16x16.store(as_halves(s) + mul_halves(d, ones - alpha_halves(s)), mut dst, i)
+            }
+        }
+        i += 32
+    }
+    while i + 4 <= n {
+        let s = std.bytes.load_u32_le(src, i)
+        std.bytes.store_u32_le_slice(mut dst, i, over_px(std.bytes.load_u32_le(dst, i), s))
+        i += 4
+    }
+}
+
+/// Scales every byte by `k / 255`.
+@overflow(wrap)
+priv fn scale_row(mut px: [u8], k: u32) {
+    if k >= 255 { return }
+    let vk = std.simd.u16x16.splat(k.to_u16())
+    let i: u64 = 0
+    while i + 32 <= px.len {
+        std.simd.u16x16.store(mul_halves(std.simd.u16x16.load(px, i), vk), mut px, i)
+        i += 32
+    }
+    while i + 4 <= px.len {
+        std.bytes.store_u32_le_slice(mut px, i, mul_px(std.bytes.load_u32_le(px, i), k))
+        i += 4
+    }
+}
+
+priv const SPREAD_LO: [u8; 16] = [0, 255, 0, 255, 1, 255, 1, 255, 2, 255, 2, 255, 3, 255, 3, 255]
+priv const SPREAD_HI: [u8; 16] = [4, 255, 4, 255, 5, 255, 5, 255, 6, 255, 6, 255, 7, 255, 7, 255]
+
+/// Eight coverage bytes, each widened into both `u16` lanes of its pixel.
+@inline(always)
+priv fn spread(eight: u64) -> simd<u16, 16> {
+    let b: [u8; 16] = [0u8; 16]
+    std.bytes.store_u64_le_slice(mut b, 0, eight)
+    let v = std.simd.u8x16.load(b, 0)
+    let out: [u8; 32] = [0u8; 32]
+    std.simd.u8x16.store(std.simd.u8x16.swizzle(v, std.simd.u8x16.from_array(SPREAD_LO)), mut out, 0)
+    std.simd.u8x16.store(std.simd.u8x16.swizzle(v, std.simd.u8x16.from_array(SPREAD_HI)), mut out, 16)
+    std.simd.u16x16.load(out, 0)
+}
+
+/// Scales pixel `i` by `cov[i] / 255`.
+@overflow(wrap)
+priv fn mask_row(mut px: [u8], cov: [u8]) {
+    let n = std.num.min(px.len >> 2u32, cov.len)
+    let i: u64 = 0
+    while i + 8 <= n {
+        let c = std.bytes.load_u64_le(cov, i)
+        if c != std.u64.MAX {
+            let at = i << 2u32
+            std.simd.u16x16.store(mul_halves(std.simd.u16x16.load(px, at), spread(c)), mut px, at)
+        }
+        i += 8
+    }
+    while i < n {
+        let at = i << 2u32
+        std.bytes.store_u32_le_slice(mut px, at, mul_px(std.bytes.load_u32_le(px, at), cov[i].to_u32()))
+        i += 1
+    }
+}
+
+/// `cov[i] = cov[i] * by[i] / 255`: intersects two coverage rows.
+@overflow(wrap)
+priv fn mask_cov(mut cov: [u8], by: [u8]) {
+    let n = std.num.min(cov.len, by.len)
+    let ones = std.simd.u8x16.splat(255u8)
+    let s8 = std.simd.i16x8.splat(8i16)
+    let low = std.simd.i16x8.splat(255i16)
+    let half = std.simd.i16x8.splat(128i16)
+    let i: u64 = 0
+    while i + 16 <= n {
+        if (std.simd.u8x16.load(by, i) != ones).any() {
+            let a = std.simd.i16x8.load(cov, i)
+            let b = std.simd.i16x8.load(by, i)
+            let lo = (a & low) * (b & low) + half
+            let hi = ((a >> s8) & low) * ((b >> s8) & low) + half
+            let lo2 = ((lo + ((lo >> s8) & low)) >> s8) & low
+            let hi2 = (hi + ((hi >> s8) & low)) & (low << s8)
+            std.simd.i16x8.store(lo2 | hi2, mut cov, i)
+        }
+        i += 16
+    }
+    while i < n {
+        cov[i] = mul_byte(cov[i].to_u32(), by[i].to_u32()).to_u8()
+        i += 1
+    }
+}
+
+/// Premultiplied to straight alpha, in place. Clear and opaque pixels are already both.
+@overflow(wrap)
+priv fn unpremultiply_row(mut px: [u8]) {
+    let zero = std.simd.u32x8.splat(0u32)
+    let full = std.simd.u32x8.splat(0xFFu32)
+    let i: u64 = 0
+    while i + 32 <= px.len {
+        let v = std.simd.u32x8.load(px, i)
+        let a = v >> 24u32
+        if !((a == full) | (v == zero)).all() { std.simd.u32x8.store(unpremultiply_8(v), mut px, i) }
+        i += 32
+    }
+    while i + 4 <= px.len {
+        std.bytes.store_u32_le_slice(mut px, i, unpremultiply_px(std.bytes.load_u32_le(px, i)))
+        i += 4
+    }
+}
+
+@inline(always)
+priv fn lanes_f32(v: simd<u32, 8>) -> simd<f32, 8> {
+    // Through `i32`: channel values are small, and the signed conversion is one instruction.
+    let b: [u8; 32] = [0u8; 32]
+    std.simd.u32x8.store(v, mut b, 0)
+    std.simd.i32x8.to_f32(std.simd.i32x8.load(b, 0))
+}
+
+@inline(always)
+priv fn lanes_u32(v: simd<f32, 8>) -> simd<u32, 8> {
+    let b: [u8; 32] = [0u8; 32]
+    std.simd.i32x8.store(std.simd.f32x8.to_i32(v), mut b, 0)
+    std.simd.u32x8.load(b, 0)
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn unpremultiply_8(v: simd<u32, 8>) -> simd<u32, 8> {
+    let low = std.simd.u32x8.splat(255u32)
+    // A hair over a half, so that `k` rounded down cannot push an exact tie the wrong way.
+    let half = std.simd.f32x8.splat(0.501)
+    let a = v >> 24u32
+    let k = std.simd.f32x8.splat(255.0) / lanes_f32(std.simd.u32x8.max(a, std.simd.u32x8.splat(1u32)))
+    let r = std.simd.u32x8.min(lanes_u32(lanes_f32(v & low) * k + half), low)
+    let g = std.simd.u32x8.min(lanes_u32(lanes_f32((v >> 8u32) & low) * k + half), low)
+    let b = std.simd.u32x8.min(lanes_u32(lanes_f32((v >> 16u32) & low) * k + half), low)
+    r | (g << 8u32) | (b << 16u32) | (a << 24u32)
+}
+
+@inline
+@overflow(wrap)
+priv fn unpremultiply_px(v: u32) -> u32 {
+    let a = v >> 24u32
+    if a == 0 { return 0 }
+    if a == 255 { return v }
+    let half = a >> 1u32
+    let r = std.num.min(((v & 255) * 255 + half) / a, 255)
+    let g = std.num.min((((v >> 8u32) & 255) * 255 + half) / a, 255)
+    let b = std.num.min((((v >> 16u32) & 255) * 255 + half) / a, 255)
+    r | (g << 8u32) | (b << 16u32) | (a << 24u32)
+}
+
+@inline
+@overflow(wrap)
+priv fn premultiply_px(v: u32) -> u32 {
+    let a = v >> 24u32
+    if a == 255 { return v }
+    (mul_px(v, a) & 0x00FF_FFFF) | (a << 24u32)
+}
+
+/// 0..1 to a byte; NaN is 0.
+@inline
+priv fn unit_byte(x: f32) -> u32 { (x.min(1.0).max(0.0) * 255.0 + 0.5).to_u32() }
+
+/// Straight color to a premultiplied pixel.
+priv fn pack_color(c: dlist.Color, alpha: f32) -> u32 {
+    let a = finite_unit(c.a) * finite_unit(alpha)
+    unit_byte(finite_unit(c.r) * a) | (unit_byte(finite_unit(c.g) * a) << 8u32) |
+        (unit_byte(finite_unit(c.b) * a) << 16u32) | (unit_byte(a) << 24u32)
+}
+
+@inline
+priv fn finite_unit(x: f32) -> f32 { if x > 0.0 { x.min(1.0) } else { 0.0 } }

@@ -1,0 +1,238 @@
+namespace raster
+
+/// Random but well-formed lists: every op, paint, blend and effect, nested a few levels.
+priv struct Gen { priv t: std.Tape, priv size: f32 }
+
+priv fn unit(mut t: std.Tape) -> f32 { t.uint_span(0, 1000).to_f32() / 1000.0 }
+
+priv fn gen_color(mut t: std.Tape) -> dlist.Color {
+    dlist.Color { r: unit(mut t), g: unit(mut t), b: unit(mut t), a: if t.pick(2) == 0 { 1.0 } else { unit(mut t) } }
+}
+
+priv fn gen_point(mut t: std.Tape, size: f32) -> geom.Vec2 {
+    geom.vec2((unit(mut t) * 1.4 - 0.2) * size, (unit(mut t) * 1.4 - 0.2) * size)
+}
+
+priv fn gen_path(mut t: std.Tape, size: f32) -> geom.Path {
+    let a = gen_point(mut t, size)
+    match t.pick(4) {
+        0 => rect(a.x, a.y, a.x + unit(mut t) * size, a.y + unit(mut t) * size)
+        1 => rect(a.x.floor(), a.y.floor(), a.x.floor() + 9.0, a.y.floor() + 14.0)
+        2 => circle(a.x, a.y, unit(mut t) * size * 0.4)
+        _ => {
+            let p = geom.Path.new()
+            p.move_to(a)
+            for _ in 0..t.uint_span(1, 5) {
+                p.cubic_to(gen_point(mut t, size), gen_point(mut t, size), gen_point(mut t, size))
+            }
+            p
+        }
+    }
+}
+
+priv fn gen_blend(mut t: std.Tape) -> dlist.Blend {
+    match t.pick(5) {
+        0 => ALL_BLENDS[t.pick(20)]
+        1 => if t.pick(4) == 0 { .DstIn } else { .Multiply }
+        _ => .Normal
+    }
+}
+
+priv fn gen_paint(mut t: std.Tape, mut l: dlist.List, size: f32) -> dlist.Paint {
+    let kind = t.pick(4)
+    if kind < 2 { return .Solid(gen_color(mut t)) }
+    let stops = add_stops(mut l, [
+        dlist.Stop { at: 0.0, color: gen_color(mut t) }
+        dlist.Stop { at: 0.2 + unit(mut t) * 0.5, color: gen_color(mut t) }
+        dlist.Stop { at: 1.0, color: gen_color(mut t) }
+    ])
+    let turn = geom.Mat.rotation(unit(mut t) * 360.0)
+    let at = gen_point(mut t, size)
+    let inv = geom.Mat.scaling(1.7 / size, 2.3 / size).mul(turn).mul(geom.Mat.translate(-at.x, -at.y))
+    if kind == 2 { return .Linear { inv, stops, alpha: unit(mut t) } }
+    .Radial { inv, stops, alpha: 1.0, focal: unit(mut t) * 1.6 - 0.8 }
+}
+
+priv fn gen_fx(mut t: std.Tape, mut l: dlist.List) -> dlist.Fx {
+    let sigma = unit(mut t) * unit(mut t) * 9.0
+    let dx = unit(mut t) * 16.0 - 8.0
+    let dy = unit(mut t) * 16.0 - 8.0
+    match t.pick(6) {
+        0 => .Blur { sigma_x: sigma, sigma_y: if t.pick(2) == 0 { sigma } else { 0.0 }, repeat_edge: t.pick(3) == 0 }
+        1 => .DropShadow { color: gen_color(mut t), dx, dy, sigma, only: t.pick(4) == 0 }
+        2 => .InnerShadow { color: gen_color(mut t), dx, dy, sigma, blend: gen_blend(mut t) }
+        3 => {
+            let at = l.nums.len().to_u32()
+            for i in 0..20 { l.nums.push(if i % 6 == 0 { 0.9 } else { unit(mut t) * 0.3 - 0.1 }) }
+            .ColorMatrix(dlist.Span { at, len: 20 })
+        }
+        4 => {
+            let at = l.nums.len().to_u32()
+            let k = unit(mut t)
+            for i in 0..1024 { l.nums.push((1.0 - (i % 256).to_f32() / 255.0) * k) }
+            .Lut(dlist.Span { at, len: 1024 })
+        }
+        _ => .Tritone { shadows: gen_color(mut t), mids: gen_color(mut t), highlights: gen_color(mut t), amount: unit(mut t) }
+    }
+}
+
+priv fn gen_ops(mut t: std.Tape, mut l: dlist.List, size: f32, depth: u64) {
+    for _ in 0..t.uint_span(1, 4) {
+        let kind = if depth == 0 { 0 } else { t.pick(6) }
+        if kind < 3 {
+            let paint = gen_paint(mut t, mut l, size)
+            add_fill(mut l, gen_path(mut t, size), paint, gen_blend(mut t))
+        } else if kind == 3 {
+            add_clip(mut l, gen_path(mut t, size))
+            gen_ops(mut t, mut l, size, depth - 1)
+            l.ops.push(.PopClip)
+        } else {
+            add_push(mut l, gen_path(mut t, size).bounds())
+            gen_ops(mut t, mut l, size, depth - 1)
+            if kind == 4 {
+                let a = gen_fx(mut t, mut l)
+                let b = gen_fx(mut t, mut l)
+                let fx: [dlist.Fx; 2] = [a, b]
+                add_pop(mut l, if t.pick(2) == 0 { 1.0 } else { unit(mut t) }, gen_blend(mut t), fx[0..t.pick(3)])
+            } else {
+                l.ops.push(.PopMatte([dlist.Matte.Alpha, .AlphaInverted, .Luma, .LumaInverted][t.pick(4)]))
+            }
+        }
+    }
+}
+
+priv fn gen_list(mut t: std.Tape, size: u32) -> dlist.List {
+    let l = new_list(size, size)
+    if t.pick(3) == 0 { add_solid(mut l, rect(0.0, 0.0, size.to_f32(), size.to_f32()), gen_color(mut t)) }
+    gen_ops(mut t, mut l, size.to_f32(), 3)
+    l
+}
+
+/// `l` with a few ops changed, dropped or added, some of which break the nesting.
+priv fn gen_edit(mut t: std.Tape, l: dlist.List) -> dlist.List {
+    let out = dlist.List.new()
+    remember(mut out, l)
+    let size = l.width.to_f32()
+    for _ in 0..t.uint_span(1, 2) {
+        if out.ops.len() == 0 { return out }
+        let at = t.pick(out.ops.len())
+        match t.pick(5) {
+            0 => {
+                let paint = gen_paint(mut t, mut out, size)
+                let path = gen_path(mut t, size)
+                add_fill(mut out, path, paint, gen_blend(mut t))
+                let op = out.ops.pop() ?? .PopClip
+                out.ops.insert(at, op) ?? ()
+            }
+            1 => {
+                let _ = out.ops.remove(at) ?? .PopClip
+            }
+            2 => {
+                let from = out.path.pts.len()
+                if from > 0 { out.path.pts[t.pick(from)] = gen_point(mut t, size) }
+            }
+            3 => {
+                if out.ops[at] is .Pop { alpha, blend, fx, bounds } {
+                    let _ = alpha
+                    let _ = blend
+                    out.ops[at] = .Pop { alpha: unit(mut t), blend: gen_blend(mut t), fx, bounds }
+                }
+            }
+            _ => {
+                let from = out.paints.len()
+                if from > 0 { out.paints[t.pick(from)] = gen_paint(mut t, mut out, size) }
+            }
+        }
+    }
+    out
+}
+
+/// Drawing over the old frame must give the same bytes as starting over, and report every change.
+priv fn check_step(mut r: Renderer, mut s: Surface, mut px: Vec<u8>, b: dlist.List) -> bool {
+    let before = px.clone()
+    let d = r.render(mut s, b, mut px.view_of_mut(), false)
+    let want = render_once(b)
+    let w = b.width.to_u64()
+    for i in 0..px.len() / 4 {
+        let x = i % w
+        let y = i / w
+        if px_at(px, i) != px_at(want, i) {
+            let _ = dbg("$x,$y got ${px_at(px, i)} want ${px_at(want, i)} damage $d")
+            for op in b.ops { let _ = dbg("$op") }
+            return false
+        }
+        let inside = x >= d.x && x < d.x + d.w && y >= d.y && y < d.y + d.h
+        if !inside && px_at(px, i) != px_at(before, i) { return false }
+    }
+    r.render(mut s, b, mut px.view_of_mut(), false).is_empty()
+}
+
+test "a damaged redraw equals a fresh one" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    let r = Renderer.new()
+    for _ in 0..12 {
+        let s = Surface.new()
+        let list = gen_list(mut t, 40)
+        let px = render_with(mut r, mut s, list)
+        for _ in 0..3 {
+            list = if t.pick(4) == 0 { gen_list(mut t, 40) } else { gen_edit(mut t, list) }
+            assert check_step(mut r, mut s, mut px, list)
+        }
+    }
+}
+
+test "damage hugs the ops that changed" {
+    let r = Renderer.new()
+    let s = Surface.new()
+    let a = new_list(40, 40)
+    add_solid(mut a, rect(2.0, 2.0, 38.0, 38.0), BLUE)
+    add_solid(mut a, rect(5.0, 5.0, 8.0, 8.0), RED)
+    let px = render_with(mut r, mut s, a)
+    let b = new_list(40, 40)
+    add_solid(mut b, rect(2.0, 2.0, 38.0, 38.0), BLUE)
+    add_solid(mut b, rect(7.5, 5.0, 10.5, 8.0), RED)
+    assert r.render(mut s, b, mut px.view_of_mut(), false) == Damage { x: 5, y: 5, w: 6, h: 3 }
+    // An op added in the middle leaves its neighbours alone.
+    let c = new_list(40, 40)
+    add_solid(mut c, rect(2.0, 2.0, 38.0, 38.0), BLUE)
+    add_solid(mut c, rect(20.0, 30.0, 21.0, 31.0), GREEN)
+    add_solid(mut c, rect(7.5, 5.0, 10.5, 8.0), RED)
+    assert r.render(mut s, c, mut px.view_of_mut(), false) == Damage { x: 20, y: 30, w: 1, h: 1 }
+    assert px == render_once(c)
+}
+
+test "damage grows by the effects around a change" {
+    let build = [3.0f32, 4.0]
+    let r = Renderer.new()
+    let s = Surface.new()
+    let px: Vec<u8> = []
+    for k in 0u64..2 {
+        let l = new_list(64, 64)
+        add_push(mut l, box_of(0.0, 0.0, 64.0, 64.0))
+        add_solid(mut l, rect(30.0, 30.0, 30.0 + build[k], 34.0), RED)
+        add_pop(mut l, 1.0, .Normal, [.Blur { sigma_x: 2.0, sigma_y: 0.0, repeat_edge: false }])
+        if k == 0 {
+            px = render_with(mut r, mut s, l)
+        } else {
+            let d = r.render(mut s, l, mut px.view_of_mut(), false)
+            assert d.x < 26 && d.x + d.w > 38 && d.w < 24 && d.h < 8
+            assert px == render_once(l)
+        }
+    }
+}
+
+test "a new size or image redraws everything" {
+    let r = Renderer.new()
+    let s = Surface.new()
+    let l = new_list(4, 4)
+    add_solid(mut l, rect(0.0, 0.0, 1.0, 1.0), RED)
+    let px = render_with(mut r, mut s, l)
+    s.set_image(1, 1, 1, [1, 2, 3, 255])
+    assert r.render(mut s, l, mut px.view_of_mut(), false).w == 4
+    s.set_image(1, 9, 9, [1, 2, 3, 255])
+    assert r.render(mut s, l, mut px.view_of_mut(), false).is_empty()
+    s.drop_images()
+    assert r.render(mut s, l, mut px.view_of_mut(), false).w == 4
+    l.width = 2
+    assert r.render(mut s, l, mut px.view_of_mut(), false) == Damage { x: 0, y: 0, w: 2, h: 4 }
+}
