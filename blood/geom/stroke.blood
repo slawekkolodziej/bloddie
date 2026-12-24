@@ -53,7 +53,7 @@ priv fn Brush.of(pen: Pen, tol: f32) -> Brush {
     let safe = if tol > 1e-6 { tol } else { 1e-6 }
     let r = pen.width * 0.5
     // A tolerance above the radius would let round shapes collapse.
-    Brush { r, cap: pen.cap, join: pen.join, tol: safe.min(r * 0.25).max(r * 1e-6), miter_sq: pen.miter * pen.miter }
+    Brush { r, cap: pen.cap, join: pen.join, tol: clamp(safe, r * 1e-6, r * 0.25), miter_sq: pen.miter * pen.miter }
 }
 
 priv fn stroke_contour(c: Contour, b: Brush, mut buf: PenBuf, mut out: Path) {
@@ -137,7 +137,7 @@ priv fn Path.push_join(mut p: Path, a: Piece, z: Piece, w: f32, b: Brush) {
     if sin * w > 0.0 {
         // The inner side: the edges cross if both are long enough. Otherwise it goes through the
         // corner itself, which keeps every part of the outline wound one way.
-        if a.line && z.line && cos > -0.99 && b.r * sin.abs() <= 0.5 * a.len.min(z.len) * (1.0 + cos) {
+        if a.line && z.line && cos > -0.99 && b.r * sin.abs() <= 0.5 * min(a.len, z.len) * (1.0 + cos) {
             p.pts[p.pts.len() - 1] = tip
             return
         }
@@ -181,8 +181,8 @@ priv fn cut_curve(c: Cubic, mut out: Vec<Piece>) {
         // It may still double back on itself, up to twice.
         let u = axis.unit()
         let (t0, t1) = extrema(0.0, k1.dot(u), k2.dot(u), k3.dot(u))
-        cuts[0] = t0.min(t1)
-        cuts[1] = t0.max(t1)
+        cuts[0] = min(t0, t1)
+        cuts[1] = max(t0, t1)
     } else {
         // The direction turns by `cross(c', c'')`, a quadratic; a cusp is a double root of it where
         // the derivative vanishes as well. Its vertex is the only candidate.

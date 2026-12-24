@@ -74,7 +74,7 @@ pub fn round_corners(src: Path, radius: f32, mut s: Scratch, mut out: Path) {
 /// The point where rounding starts on the way from corner `p` to `to`.
 priv fn corner_cut(p: Vec2, to: Vec2, radius: f32) -> Vec2 {
     let len = to.sub(p).len()
-    if len > 0.0 { p.lerp(to, radius.min(len * 0.5) / len) } else { p }
+    if len > 0.0 { p.lerp(to, min(radius, len * 0.5) / len) } else { p }
 }
 
 /// Moves vertices towards the centre of the path's bounds by `amount` (1.0 is Lottie's 100) and
@@ -104,7 +104,7 @@ priv fn warp(src: Path, center: Vec2, pull: f32, turn: f32, mut s: Scratch, mut 
     let box = src.tight_bounds(mut s.contour)
     let mid = vec2(0.5 * (box.x0 + box.x1), 0.5 * (box.y0 + box.y1)).add(center)
     let far: f32 = 0.0
-    for q in src.pts { far = far.max(q.sub(mid).len()) }
+    for q in src.pts { far = max(q.sub(mid).len(), far) }
     let vertex = Warp { mid, scale: 1.0 - pull, turn, far }
     let handle = Warp { scale: 1.0 + pull, ..vertex }
     let at = Cursor {}
@@ -142,7 +142,7 @@ pub fn zigzag(src: Path, size: f32, ridges: f32, smooth: bool, mut s: Scratch, m
         return
     }
     if !src.is_sane() { return }
-    let count: u32 = if ridges > 0.0 { ridges.min(MAX_RIDGES / src.verbs.len().to_f32()).round().to_u32() } else { 0 }
+    let count: u32 = if ridges > 0.0 { min(ridges, MAX_RIDGES / src.verbs.len().to_f32()).round().to_u32() } else { 0 }
     let share = if smooth { 0.5 / (count.to_f32() + 1.0) } else { 0.0 }
     let at = Cursor {}
     while src.next_contour(mut at, mut s.contour) {

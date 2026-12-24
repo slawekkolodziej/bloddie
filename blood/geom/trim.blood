@@ -29,7 +29,7 @@ pub fn Path.length(p: Path, mut s: Scratch) -> f32 {
 /// The parameter `s` further along the segment than `from`, where `total` is its whole length.
 @inline
 pub fn Seg.t_after(g: Seg, from: f32, s: f32, total: f32) -> f32 {
-    if g.line { (from + s / total).min(1.0) } else { g.c.t_after(from, s, total) }
+    if g.line { min(from + s / total, 1.0) } else { g.c.t_after(from, s, total) }
 }
 
 /// A trim range within 0..1 after wrapping: `[a, b]`, and `[0, wrap]` when it passes the end.
@@ -37,13 +37,13 @@ pub fn Seg.t_after(g: Seg, from: f32, s: f32, total: f32) -> f32 {
 priv struct Window { a: f32, b: f32, wrap: f32, none: bool }
 
 priv fn trim_window(start: f32, end: f32, offset: f32) -> Window {
-    let (s, e) = (start.max(0.0).min(1.0), end.max(0.0).min(1.0))
-    let (lo, hi) = (s.min(e), s.max(e))
+    let (s, e) = (clamp(start, 0.0, 1.0), clamp(end, 0.0, 1.0))
+    let (lo, hi) = (min(s, e), max(s, e))
     let none = !(hi - lo > 1e-6) || !offset.is_finite()
     let shift = if none || hi - lo >= 1.0 - 1e-6 { 0.0 } else { offset - offset.floor() }
     let (a, b) = (lo + shift, hi + shift)
     if a >= 1.0 { return Window { a: a - 1.0, b: b - 1.0, wrap: 0.0, none } }
-    Window { a, b: b.min(1.0), wrap: (b - 1.0).max(0.0), none }
+    Window { a, b: min(b, 1.0), wrap: max(b - 1.0, 0.0), none }
 }
 
 /// Keeps the part of `src` between `start` and `end`, fractions of its length in either order,
@@ -69,9 +69,9 @@ pub fn trim_run(src: Path, start: f32, end: f32, offset: f32, before: f32, total
         let all = if total > 0.0 { total } else { len }
         // Rounding must not leave a speck, which a round cap would turn into a dot.
         let speck = all * 1e-5
-        let (from, to) = ((w.a * all - base).max(0.0), (w.b * all - base).min(len))
+        let (from, to) = (max(w.a * all - base, 0.0), min(w.b * all - base, len))
         // The part after the wrap starts at the start of the path.
-        let (again, rest) = ((-base).max(0.0), (w.wrap * all - base).min(len))
+        let (again, rest) = (max(-base, 0.0), min(w.wrap * all - base, len))
         let (has_first, has_second) = (to - from > speck, rest - again > speck)
         if (has_first && from <= speck && to >= len - speck) || (has_second && rest >= len - speck) {
             out.push_contour(s.contour)

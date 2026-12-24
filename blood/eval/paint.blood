@@ -24,7 +24,7 @@ priv fn gradient(mut ev: Evaluator, comp: model.Comp, g: model.Gradient, t: f32,
     let x = geom.vec2(d.x * c - d.y * s, d.x * s + d.y * c)
     let own = m.mul(geom.Mat { a: x.x, b: x.y, c: -x.y, d: x.x, tx: start.x, ty: start.y })
     let .Some(inv) = own.invert() else { return .Some(solid(last, alpha)) }
-    let focal = percent_at(comp, g.highlight, t, 0.0).max(-MAX_FOCAL).min(MAX_FOCAL)
+    let focal = geom.clamp(percent_at(comp, g.highlight, t, 0.0), -MAX_FOCAL, MAX_FOCAL)
     .Some(.Radial { inv, stops, alpha, focal })
 }
 
@@ -46,9 +46,9 @@ priv fn add_stops(ramp: [f32], colors: u64, mut stops: Vec<dlist.Stop>) -> dlist
     while i < nc || k < no {
         // An exhausted list repeats its last value at the other list's offset. Offsets never go
         // back, whatever the file says.
-        let co = if i < nc { unit(ramp[i * 4]).max(pos) } else { 2.0 }
-        let oo = if k < no { unit(ramp[nc * 4 + k * 2]).max(pos) } else { 2.0 }
-        let next = co.min(oo)
+        let co = if i < nc { geom.max(unit(ramp[i * 4]), pos) } else { 2.0 }
+        let oo = if k < no { geom.max(unit(ramp[nc * 4 + k * 2]), pos) } else { 2.0 }
+        let next = geom.min(co, oo)
         if i < nc {
             let u = part(pos, co, next)
             now.r = std.f32.lerp(now.r, unit(ramp[i * 4 + 1]), u)
@@ -70,4 +70,4 @@ priv fn part(a: f32, b: f32, x: f32) -> f32 { if x >= b { 1.0 } else { (x - a) /
 
 /// Clamped to 0..1; NaN reads as 0.
 @inline
-priv fn unit(x: f32) -> f32 { x.max(0.0).min(1.0) }
+priv fn unit(x: f32) -> f32 { geom.clamp(x, 0.0, 1.0) }

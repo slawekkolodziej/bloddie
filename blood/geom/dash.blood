@@ -13,7 +13,7 @@ pub fn dash(src: Path, pattern: [f32], offset: f32, mut s: Scratch, mut out: Pat
     out.clear()
     let n = pattern.len()
     let period: f32 = 0.0
-    for d in pattern { period += d.max(0.0) }
+    for d in pattern { period += max(d, 0.0) }
     if n % 2 == 1 { period *= 2.0 }
     let count = if n % 2 == 1 { n * 2 } else { n }
     if !(period > 0.0) || !period.is_finite() || !offset.is_finite() {
@@ -32,7 +32,7 @@ pub fn dash(src: Path, pattern: [f32], offset: f32, mut s: Scratch, mut out: Pat
         left -= dash_len(pattern, first)
         first += 1
     }
-    let first_to = (dash_len(pattern, first) - left).max(0.0)
+    let first_to = max(dash_len(pattern, first) - left, 0.0)
 
     let at = Cursor {}
     while src.next_contour(mut at, mut s.contour) {
@@ -50,7 +50,7 @@ pub fn dash(src: Path, pattern: [f32], offset: f32, mut s: Scratch, mut out: Pat
         let joined = false
         loop {
             let drawn = i % 2 == 0 && !(held && walk.pos == 0.0 && to == first_to)
-            if drawn { walk.draw_dash(s.contour, s.lens, to.min(len), false, mut out) } else { walk.skip(s.contour, s.lens, to.min(len)) }
+            if drawn { walk.draw_dash(s.contour, s.lens, min(to, len), false, mut out) } else { walk.skip(s.contour, s.lens, min(to, len)) }
             joined = drawn
             if to >= len { break }
             i = if i + 1 == count { 0 } else { i + 1 }
@@ -67,7 +67,7 @@ pub fn dash(src: Path, pattern: [f32], offset: f32, mut s: Scratch, mut out: Pat
 }
 
 /// Element `i` of the endlessly repeated pattern. Negative and NaN lengths count as zero.
-@inline priv fn dash_len(pattern: [f32], i: u64) -> f32 { pattern[i % pattern.len()].max(0.0) }
+@inline priv fn dash_len(pattern: [f32], i: u64) -> f32 { max(pattern[i % pattern.len()], 0.0) }
 
 /// Whether a pattern position is beyond an element. An element of length zero still gets its turn.
 @inline priv fn past(left: f32, len: f32) -> bool { left > len || (left == len && len > 0.0) }

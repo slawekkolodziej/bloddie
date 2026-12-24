@@ -9,7 +9,7 @@ pub const ARC: f32 = 0.5519
 pub fn Path.add_rect(mut p: Path, center: Vec2, size: Vec2, radius: f32, reversed: bool) {
     let hx = size.x * 0.5
     let hy = size.y * 0.5
-    let r = if radius > 0.0 { radius.min(hx.abs()).min(hy.abs()) } else { 0.0 }
+    let r = if radius > 0.0 { min(radius, min(hx.abs(), hy.abs())) } else { 0.0 }
     let rx = r.copysign(hx)
     let ry = r.copysign(hy)
     let start = vec2(center.x + hx, center.y - hy + ry)
@@ -67,7 +67,7 @@ const MAX_STAR_POINTS: f32 = 2000.0
 /// point count rounds down.
 pub fn Path.add_star(mut p: Path, s: Star) {
     if !(s.points >= 1.0) { return }
-    let points = s.points.min(MAX_STAR_POINTS).floor()
+    let points = min(s.points, MAX_STAR_POINTS).floor()
     let n: u32 = if s.polygon { points.to_u32() } else { points.to_u32() * 2 }
     let step = std.f32.TAU / n.to_f32()
     let sign: f32 = if s.reversed { -1.0 } else { 1.0 }

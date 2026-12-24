@@ -142,7 +142,7 @@ pub fn Path.is_sane(p: Path) -> bool {
     let top: f32 = 0.0
     let bad: f32 = 0.0
     for q in p.pts {
-        top = top.max(q.x.abs()).max(q.y.abs())
+        top = max(max(q.x.abs(), q.y.abs()), top)
         bad += (q.x + q.y) * 0.0
     }
     bad == 0.0 && top < 1e9

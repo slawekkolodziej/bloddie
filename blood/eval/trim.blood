@@ -19,7 +19,7 @@ priv struct Trim { start: f32, end: f32, offset: f32 }
 /// `each`: every path on its own. Otherwise they are one long path, topmost first, measured as they
 /// appear in the modifier's group.
 priv fn trim_items(mut ev: Evaluator, w: Trim, each: bool, first: u64) {
-    if w.start.min(w.end) <= 0.0 && w.start.max(w.end) >= 1.0 { return }
+    if geom.min(w.start, w.end) <= 0.0 && geom.max(w.start, w.end) >= 1.0 { return }
     let total: f32 = 0.0
     if !each {
         for i in first..ev.items.len() {

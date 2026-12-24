@@ -123,7 +123,7 @@ priv fn quadratic_roots(a: f32, b: f32, c: f32) -> (f32, f32) {
 }
 
 /// NaN becomes 0.
-@inline priv fn unit_clamp(t: f32) -> f32 { if t > 0.0 { t.min(1.0) } else { 0.0 } }
+@inline priv fn unit_clamp(t: f32) -> f32 { clamp(t, 0.0, 1.0) }
 
 /// Arc length by Gauss-Legendre quadrature, with more panels the more the curve bends.
 pub fn Cubic.length(c: Cubic) -> f32 {
@@ -175,11 +175,11 @@ pub fn Cubic.t_after(c: Cubic, from: f32, s: f32, total: f32) -> f32 {
     t
 }
 
-/// Chords needed to stay within `tol` of the curve (Wang's bound), 1..=`max`.
-pub fn Cubic.chords(c: Cubic, tol: f32, max: u32) -> u32 {
+/// Chords needed to stay within `tol` of the curve (Wang's bound), 1..=`most`.
+pub fn Cubic.chords(c: Cubic, tol: f32, most: u32) -> u32 {
     let a = c.p0.sub(c.p1.scale(2.0)).add(c.p2)
     let b = c.p1.sub(c.p2.scale(2.0)).add(c.p3)
-    let bend = a.dot(a).max(b.dot(b)).sqrt()
+    let bend = max(a.dot(a), b.dot(b)).sqrt()
     let n = (0.75 * bend / tol).sqrt().ceil()
-    if n >= max.to_f32() { max } else if n > 1.0 { n.to_u32() } else { 1 }
+    if n >= most.to_f32() { most } else if n > 1.0 { n.to_u32() } else { 1 }
 }

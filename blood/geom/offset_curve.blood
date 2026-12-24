@@ -85,8 +85,8 @@ priv fn offset_curve(c: Cubic, d0: Vec2, d1: Vec2, w: f32, tol: f32, mut out: Pa
         let back = m0.pace(w) < 0.0
         let q = hermite(a, b, w)
         let bent = a.u.dot(b.u) < 0.0
-        let err = q.at(0.35).sub(m0.offset(w)).dot(m0.u.perp()).abs().max(q.at(0.65).sub(m1.offset(w)).dot(m1.u.perp()).abs())
-        if back { err = err.max(0.5 * fold_error(a, m0, m1, b, w)) }
+        let err = max(q.at(0.35).sub(m0.offset(w)).dot(m0.u.perp()).abs(), q.at(0.65).sub(m1.offset(w)).dot(m1.u.perp()).abs())
+        if back { err = max(err, 0.5 * fold_error(a, m0, m1, b, w)) }
         if !smallest && (bent || err > tol || turns_back(a, m0, m1, b, w)) {
             step = (t1 - a.t) * 0.5
             continue
@@ -122,8 +122,8 @@ priv fn Path.push_strip(mut p: Path, c: Cubic, a: Vec2, b: Vec2) {
 priv fn fold_error(a: Node, m0: Node, m1: Node, b: Node, w: f32) -> f32 {
     let from = a.pivot(w)
     let along = b.pivot(w).sub(from).unit()
-    if along == ORIGIN { return m0.pivot(w).sub(from).len().max(m1.pivot(w).sub(from).len()) }
-    m0.pivot(w).sub(from).cross(along).abs().max(m1.pivot(w).sub(from).cross(along).abs())
+    if along == ORIGIN { return max(m0.pivot(w).sub(from).len(), m1.pivot(w).sub(from).len()) }
+    max(m0.pivot(w).sub(from).cross(along).abs(), m1.pivot(w).sub(from).cross(along).abs())
 }
 
 /// Whether the offset changes direction on the way. Ends whose pace is about zero do not count.

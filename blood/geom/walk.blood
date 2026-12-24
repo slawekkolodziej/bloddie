@@ -59,7 +59,7 @@ pub fn Walk.draw_dash(mut w: Walk, c: Contour, lens: Vec<f32>, to: f32, join: bo
 priv fn Walk.dot(w: Walk, c: Contour, mut out: Path) {
     let seg = c.segs[w.seg]
     let p = seg.c.at(w.t)
-    let d = seg.c.dir(w.t).scale(DOT + p.x.abs().max(p.y.abs()) * 2e-5)
+    let d = seg.c.dir(w.t).scale(DOT + max(p.x.abs(), p.y.abs()) * 2e-5)
     out.move_to(p.sub(d))
     out.line_to(p.add(d))
 }
