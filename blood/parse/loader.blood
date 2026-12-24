@@ -1,7 +1,20 @@
 /// State shared by every part of the mapping from JSON to `model.Comp`.
 namespace parse
 
-priv const MAX_WARNINGS: u64 = 32
+/// What can be wrong with a file that still loads, as an index in `WARNINGS`. Each is reported once.
+priv const WARN_CIRCULAR_PRECOMP: u32 = 0
+priv const WARN_DEEP_PRECOMP: u32 = 1
+priv const WARN_MISSING_PRECOMP: u32 = 2
+priv const WARN_MISSING_IMAGE: u32 = 3
+priv const WARN_CIRCULAR_LAYERS: u32 = 4
+priv const WARN_UNKNOWN_SHAPE: u32 = 5
+priv const WARN_LARGE_SLOTS: u32 = 6
+
+priv const WARNINGS: [str; 7] = [
+    "circular precomp", "precomps nest too deeply", "missing precomp", "missing image", "circular layer references"
+    "unknown shape type", "too many uses of large slots"
+]
+
 /// Collisions an intern lookup tolerates before it gives up and stores the string again, so
 /// crafted names cost time linear in their number.
 priv const MAX_PROBES: u64 = 64
@@ -23,7 +36,8 @@ priv struct RawKey { t: f32, hold: bool, s: Val, e: Val, i: Val, o: Val, to: Val
 priv struct Loader {
     j: Json
     c: model.Comp
-    warnings: Vec<str>
+    /// Bits, numbered as in `WARNINGS`.
+    warned: u32
     /// Open addressing over `c.names`: index + 1, 0 is free.
     table: Vec<u32>
     /// Slot values and assets, by name index.
@@ -43,7 +57,7 @@ priv struct Loader {
 /// `marks` is the index of `src`.
 priv fn new_loader(src: [u8], move marks: Vec<Mark>, move c: model.Comp) -> Loader {
     Loader {
-        j: Json.indexed(src, move marks), c, warnings: [], table: Vec.filled<u32>(256, 0), slots: [], sids: [], slot_bytes: 0, defs: [], raw: [], shapes: []
+        j: Json.indexed(src, move marks), c, warned: 0, table: Vec.filled<u32>(256, 0), slots: [], sids: [], slot_bytes: 0, defs: [], raw: [], shapes: []
         version: std.u32.MAX, layer_params: []
     }
 }
@@ -55,10 +69,14 @@ priv fn span(from: u64, to: u64) -> model.Span { model.Span { at: from.to_u32(),
 @inline(never)
 priv fn push_num(mut l: Loader, x: f32) { l.c.nums.push(x) }
 
-@inline(never)
-priv fn warn(mut l: Loader, text: str) {
-    if l.warnings.len() >= MAX_WARNINGS || l.warnings.contains(text) { return }
-    l.warnings.push(text.clone())
+@overflow(wrap)
+priv fn warn(mut l: Loader, w: u32) { l.warned |= 1u32 << w }
+
+@overflow(wrap)
+priv fn warnings(l: Loader) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..WARNINGS.len() { if l.warned >> i.to_u32() & 1 == 1 { out.push(WARNINGS[i].clone()) } }
+    out
 }
 
 @inline(never) priv fn get(l: Loader, o: Obj, k: u64) -> Val { l.j.get(o, k) }
@@ -104,34 +122,31 @@ priv fn hash(s: str) -> u64 {
 @inline(never) @overflow(wrap)
 priv fn intern(mut l: Loader, move s: str) -> u32 {
     if s.is_empty() { return 0 }
-    let size = l.table.len()
-    let slot = hash(s) & size - 1
-    let probes: u64 = 0
-    while probes < MAX_PROBES && l.table[slot] != 0 {
-        let at = l.table[slot] - 1
-        if l.c.names[at] == s { return at }
-        slot = slot + 1 & size - 1
-        probes += 1
-    }
-    let at = l.c.names.len().to_u32()
+    let slot = probe(l, s)
+    if slot != NO_SLOT && l.table[slot] != 0 { return l.table[slot] - 1 }
+    let at = l.c.names.len()
     l.c.names.push(move s)
-    if probes < MAX_PROBES {
-        l.table[slot] = at + 1
-        if l.c.names.len() * 2 > size { rehash(mut l, size * 2) }
+    if slot != NO_SLOT { l.table[slot] = at.to_u32() + 1 }
+    if at * 2 >= l.table.len() {
+        l.table = Vec.filled<u32>(l.table.len() * 2, 0)
+        for i in 1..=at {
+            let to = probe(l, l.c.names[i])
+            if to != NO_SLOT { l.table[to] = i.to_u32() + 1 }
+        }
     }
-    at
+    at.to_u32()
 }
 
+priv const NO_SLOT: u64 = 0xFFFF_FFFF
+
+/// The table slot that holds `s`, or a free one for it, or `NO_SLOT` when it takes too long to find.
 @inline(never) @overflow(wrap)
-priv fn rehash(mut l: Loader, size: u64) {
-    l.table = Vec.filled<u32>(size, 0)
-    for i in 1..l.c.names.len() {
-        let slot = hash(l.c.names[i]) & size - 1
-        let probes: u64 = 0
-        while probes < MAX_PROBES && l.table[slot] != 0 {
-            slot = slot + 1 & size - 1
-            probes += 1
-        }
-        if probes < MAX_PROBES { l.table[slot] = i.to_u32() + 1 }
+priv fn probe(l: Loader, s: str) -> u64 {
+    let slot = hash(s)
+    for _ in 0..MAX_PROBES {
+        slot &= l.table.len() - 1
+        if l.table[slot] == 0 || l.c.names[l.table[slot] - 1] == s { return slot }
+        slot += 1
     }
+    NO_SLOT
 }

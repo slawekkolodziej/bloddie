@@ -119,7 +119,6 @@ priv fn less_twice(s: simd<u8, 32>, d: simd<u8, 32>, c: simd<u8, 32>) -> simd<u8
 }
 
 /// Three channels of eight pixels, straight and 0..1.
-@derive(Copy)
 priv struct Rgb { priv r: simd<f32, 8>, priv g: simd<f32, 8>, priv b: simd<f32, 8> }
 
 priv fn blend_floats(mode: dlist.Blend, mut dst: [u8], src: [u8]) {
@@ -162,10 +161,10 @@ priv fn floats_8(mode: dlist.Blend, dw: simd<u32, 8>, sw: simd<u32, 8>) -> simd<
 @inline(always)
 priv fn mix_8(mode: dlist.Blend, d: Rgb, s: Rgb) -> Rgb {
     if mode is .Hue || mode is .Saturation || mode is .Color || mode is .Luminosity {
-        let c = if mode is .Hue || mode is .Color { s } else { d }
+        let c = if mode is .Hue || mode is .Color { s.clone() } else { d.clone() }
         if mode is .Hue { c = with_saturation(c, saturation(d)) }
         if mode is .Saturation { c = with_saturation(c, saturation(s)) }
-        return with_luma(c, luma(if mode is .Luminosity { s } else { d }))
+        return with_luma(c, if mode is .Luminosity { luma(s) } else { luma(d) })
     }
     Rgb { r: mix_channel(mode, d.r, s.r), g: mix_channel(mode, d.g, s.g), b: mix_channel(mode, d.b, s.b) }
 }

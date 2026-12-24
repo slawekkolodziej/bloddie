@@ -99,7 +99,7 @@ priv fn link(mut l: Loader, at: u64, refs: Vec<Refs>, inds: Inds) {
     }
     let cut_parent = cut_cycles(mut parents, at)
     let cut_matte = cut_cycles(mut mattes, at)
-    if cut_parent || cut_matte { warn(mut l, "circular layer references") }
+    if cut_parent || cut_matte { warn(mut l, WARN_CIRCULAR_LAYERS) }
     for i in 0..refs.len() {
         let layer = l.c.layers[at + i]
         layer.parent = parents[i]
@@ -178,7 +178,7 @@ priv fn layer_kind(mut l: Loader, o: Obj, masks: model.Span) -> model.LayerKind 
                 return .Precomp { comp, width: num(l, o, 'w', l.c.width), height: num(l, o, 'h', l.c.height), remap: field(mut l, o, K_TM, SCALAR) }
             }
         } else if def is .Image(image) { if ty == 2 { return .Image { image } } }
-        warn(mut l, if ty == 0 { "missing precomp" } else { "missing image" })
+        warn(mut l, if ty == 0 { WARN_MISSING_PRECOMP } else { WARN_MISSING_IMAGE })
         return .Null
     }
     if ty == 1 { return .Solid { width: num(l, o, K_SW, 0.0), height: num(l, o, K_SH, 0.0), color: hex_color(l.j.raw(get(l, o, K_SC))) } }
@@ -196,9 +196,9 @@ priv fn hex_color(b: [u8]) -> u32 {
     let n: u64 = 0
     for c in b {
         if c == '#' { continue }
-        let lower = c | 0x20
-        let d: u8 = if c - '0' <= 9 { c - '0' } else if lower - 'a' < 6 { lower - 'a' + 10 } else { return 0 }
-        v = v << 4 | d.to_u32()
+        let d = hex_digit(c)
+        if d > 15 { return 0 }
+        v = v << 4 | d
         n += 1
         if n == 6 { return v }
     }

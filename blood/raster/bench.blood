@@ -50,6 +50,7 @@ priv fn put_layer(mut l: dlist.List, side: f32, alpha: f32, fx: [dlist.Fx]) {
     l.ops.push(.Pop { alpha, blend: .Normal, fx: dlist.Span { at, len: fx.len.to_u32() }, bounds: all })
 }
 
+@derive(Copy)
 priv enum Scene { Opaque, Glass, Paths, Linear, Radial, Fade, Blur, FullHd, FullHdMove }
 
 /// `step` moves whatever moves.

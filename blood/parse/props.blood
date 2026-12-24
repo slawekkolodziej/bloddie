@@ -215,34 +215,19 @@ priv fn read_keys(mut l: Loader, k: Val) {
     if !sorted { sort_keys(mut l.raw) }
 }
 
-/// Stable merge sort by time, bottom up. Files are almost always in order, so this is about not
-/// going quadratic on the ones that are not.
+/// Orders keys by time, and those at the same time as the file has them.
 @cold @overflow(wrap)
 priv fn sort_keys(mut keys: Vec<RawKey>) {
-    let n = keys.len()
-    let run: u64 = 1
-    while run < n {
-        let out: Vec<RawKey> = Vec.with_capacity(n)
-        let at: u64 = 0
-        while at < n {
-            let mid = std.num.min<u64>(at + run, n)
-            let end = std.num.min<u64>(mid + run, n)
-            let a = at
-            let b = mid
-            while a < mid || b < end {
-                if b == end || a < mid && keys[a].t <= keys[b].t {
-                    out.push(keys[a])
-                    a += 1
-                } else {
-                    out.push(keys[b])
-                    b += 1
-                }
-            }
-            at = end
-        }
-        keys = move out
-        run *= 2
+    let order: Vec<u64> = []
+    for i in 0..keys.len() {
+        // As an integer that sorts like the float: flip negative numbers, put positive ones above.
+        let b = keys[i].t.to_bits()
+        let rank = if b >> 31 == 1 { ~b } else { b | 0x8000_0000 }
+        order.push(rank.to_u64() << 32 | i)
     }
+    sort_u64(mut order)
+    let sorted: Vec<RawKey> = [keys[at & 0xFFFF_FFFF] for at in order]
+    keys = move sorted
 }
 
 /// Takes the newest value back out of its pool.

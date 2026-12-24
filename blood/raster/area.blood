@@ -1,3 +1,5 @@
+/// Whole-pixel rectangles. Arithmetic across the package wraps: every range is bounded where data
+/// enters, slices still check their bounds, and overflow checks would add 4 % to the wasm size.
 namespace raster
 
 /// Largest canvas side.
@@ -9,12 +11,13 @@ priv struct Area { priv x0: i32, priv y0: i32, priv x1: i32, priv y1: i32 }
 
 priv const NO_AREA: Area = Area { x0: 0, y0: 0, x1: 0, y1: 0 }
 
-@inline priv fn area_is_empty(a: Area) -> bool { a.x0 >= a.x1 || a.y0 >= a.y1 }
-@inline priv fn area_width(a: Area) -> u64 { if a.x1 > a.x0 { (a.x1 - a.x0).to_u64() } else { 0 } }
-@inline priv fn area_height(a: Area) -> u64 { if a.y1 > a.y0 { (a.y1 - a.y0).to_u64() } else { 0 } }
-@inline priv fn area_pixels(a: Area) -> u64 { area_width(a) * area_height(a) }
+@inline @overflow(wrap) priv fn area_is_empty(a: Area) -> bool { a.x0 >= a.x1 || a.y0 >= a.y1 }
+@inline @overflow(wrap) priv fn area_width(a: Area) -> u64 { if a.x1 > a.x0 { (a.x1 - a.x0).to_u64() } else { 0 } }
+@inline @overflow(wrap) priv fn area_height(a: Area) -> u64 { if a.y1 > a.y0 { (a.y1 - a.y0).to_u64() } else { 0 } }
+@inline @overflow(wrap) priv fn area_pixels(a: Area) -> u64 { area_width(a) * area_height(a) }
 
 @inline
+@overflow(wrap)
 priv fn area_intersect(a: Area, b: Area) -> Area {
     let r = Area {
         x0: std.num.max(a.x0, b.x0)
@@ -26,6 +29,7 @@ priv fn area_intersect(a: Area, b: Area) -> Area {
 }
 
 @inline
+@overflow(wrap)
 priv fn area_union(a: Area, b: Area) -> Area {
     if area_is_empty(a) { return b }
     if area_is_empty(b) { return a }
@@ -45,6 +49,7 @@ priv const NO_REACH: Reach = Reach { left: 0, top: 0, right: 0, bottom: 0 }
 
 /// Where pixels of `a` can end up.
 @inline
+@overflow(wrap)
 priv fn area_spread(a: Area, r: Reach) -> Area {
     if area_is_empty(a) { return a }
     Area { x0: a.x0 - r.left, y0: a.y0 - r.top, x1: a.x1 + r.right, y1: a.y1 + r.bottom }
@@ -52,12 +57,14 @@ priv fn area_spread(a: Area, r: Reach) -> Area {
 
 /// Which pixels can influence `a`.
 @inline
+@overflow(wrap)
 priv fn area_sources(a: Area, r: Reach) -> Area {
     if area_is_empty(a) { return a }
     Area { x0: a.x0 - r.right, y0: a.y0 - r.bottom, x1: a.x1 + r.left, y1: a.y1 + r.top }
 }
 
 /// Smallest area holding `r`. Any NaN gives nothing; far edges stop just past the layer limits.
+@overflow(wrap)
 priv fn area_around(r: geom.Rect) -> Area {
     if !(r.x0 < r.x1 && r.y0 < r.y1) { return NO_AREA }
     let far = 40000.0

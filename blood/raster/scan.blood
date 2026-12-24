@@ -4,7 +4,13 @@
 /// that finds the next change is Blend2D's idea.
 namespace raster
 
+/// Rough nanoseconds one frame may take. Whatever does not fit is left out; only hostile files get
+/// here.
+priv const MAX_WORK: u64 = 3_000_000_000
+
 priv struct Scanner {
+    /// Spent so far in this frame, on everything and not just scanning.
+    priv work: u64
     priv edges: Edges
     /// Edges crossing the current row, copied out so that a row reads memory in order.
     priv active: Vec<Edge>
@@ -21,10 +27,10 @@ priv struct Scanner {
 priv struct Run { priv from: u64, priv to: u64 }
 
 priv fn new_scanner() -> Scanner {
-    Scanner { edges: new_edges(), active: [], delta: [], touched: [], cov: [], runs: [] }
+    Scanner { work: 0, edges: new_edges(), active: [], delta: [], touched: [], cov: [], runs: [] }
 }
 
-/// Prepares to scan a path inside `area`. Rows `edges.top..edges.bottom` have something in them.
+/// Prepares to scan a path inside `area`, or nothing if that would take too long. Rows `edges.top..edges.bottom` have something in them.
 priv fn start_scan(mut s: Scanner, path: geom.Path, at: dlist.PathRef, area: Area) {
     let w = area_width(area)
     // Rounded up to whole bitmap words, so a marked cell is always inside `delta`.
@@ -34,6 +40,9 @@ priv fn start_scan(mut s: Scanner, path: geom.Path, at: dlist.PathRef, area: Are
     grow(mut s.cov, w, 0)
     s.active.clear()
     load_path(mut s.edges, path, at, area)
+    s.work += at.verbs.len.to_u64() * 20 + area_height(area)
+    let cost = s.edges.crossings * 8
+    if s.work + cost > MAX_WORK { unload(mut s.edges) } else { s.work += cost }
 }
 
 priv fn finish_scan(mut s: Scanner) {
@@ -167,6 +176,7 @@ priv fn view_of(a: Area) -> View { View { x: a.x0, y: a.y0, stride: area_width(a
 
 /// Byte offset of a pixel, which must be inside the view.
 @inline
+@overflow(wrap)
 priv fn offset_in(v: View, x: i32, y: i32) -> u64 { (y - v.y).to_u64() * v.stride + (x - v.x).to_u64() * 4 }
 
 /// The hot path: an unmasked solid color composited source-over straight from the spans.
