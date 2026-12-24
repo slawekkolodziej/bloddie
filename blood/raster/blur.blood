@@ -129,9 +129,9 @@ priv fn blur(mut s: Soft, src: [u8], source: Plane, from: Area, step: u64, to: A
     let _ = plane_of(mut s.now, grid, step)
     let left = x.radius.to_u64() * step
     let n = area_width(out) * step
-    for i in 0..area_height(grid) { smooth_row(s.next, mut s.now, i * g.stride + left, n, step, x) }
+    for i in 0..area_height(grid) { smooth_row(s.next, mut s.now, i * g.stride + left, n, step, x.taps[0..x.radius.to_u64() + 1]) }
     let first = y.radius.to_u64() * g.stride + left
-    for i in 0..area_height(out) { smooth_row(s.now, mut s.next, i * g.stride + first, n, g.stride, y) }
+    for i in 0..area_height(out) { smooth_row(s.now, mut s.next, i * g.stride + first, n, g.stride, y.taps[0..y.radius.to_u64() + 1]) }
     // Across first, since there are fewer rows of cells than of pixels.
     let q = plane_of(mut s.now, Area { x0: to.x0, x1: to.x1, ..out }, step)
     let wide = area_width(to) * step
@@ -145,7 +145,8 @@ priv fn blur(mut s: Soft, src: [u8], source: Plane, from: Area, step: u64, to: A
 
 @overflow(wrap)
 priv fn put_rows(mut dst: Vec<u8>, target: Plane, s: Soft, r: Rows, to: Area) {
-    let wide = area_width(to) * target.step
+    // Rows have room for whole words.
+    let wide = (area_width(to) * target.step + 3) / 4 * 4
     for line in to.y0..to.y1 {
         let at = target.at + (line - to.y0).to_u64() * target.stride
         mix_rows(mut dst.slice_mut(at, at + wide), s.now, (cell_before(line, r.y) - r.first).to_u64() * r.stride, r.stride, part_after(line, r.y))
@@ -214,22 +215,22 @@ priv fn halve_across(mut v: [u8], at: u64, n: u64, step: u64) {
     }
 }
 
-/// One line of the kernel over `n` bytes from `at`; neighbours are `step` apart.
+/// One line of a kernel, given from its middle outward, over `n` bytes from `at`. Neighbours are `step` apart.
 @overflow(wrap)
-priv fn smooth_row(src: [u8], mut dst: [u8], at: u64, n: u64, step: u64, k: Kernel) {
+priv fn smooth_row(src: [u8], mut dst: [u8], at: u64, n: u64, step: u64, taps: [u16]) {
     let low = std.simd.u16x16.splat(255u16)
     let s8 = std.simd.u16x16.splat(8u16)
     let i = at
     while i < at + n {
         let v = std.simd.u16x16.load(src, i)
-        let w = std.simd.u16x16.splat(k.taps[0])
+        let w = std.simd.u16x16.splat(taps[0])
         let half = std.simd.u16x16.splat(128u16)
         let even = (v & low) * w + half
         let odd = (v >> s8) * w + half
-        for j in 1..k.radius.to_u64() + 1 {
+        for j in 1..taps.len {
             let a = std.simd.u16x16.load(src, i - j * step)
             let b = std.simd.u16x16.load(src, i + j * step)
-            let w = std.simd.u16x16.splat(k.taps[j])
+            let w = std.simd.u16x16.splat(taps[j])
             even = even + ((a & low) + (b & low)) * w
             odd = odd + ((a >> s8) + (b >> s8)) * w
         }
@@ -263,7 +264,8 @@ priv fn mix_px(a: u32, b: u32, f: u32) -> u32 {
     ((even >> 8u32) & m) | (odd & 0xFF00_FF00)
 }
 
-/// `f` of 256 parts the row after the one at `at`, the rest that one.
+/// `f` of 256 parts the bytes `stride` after those at `at`, the rest those. Writes whole words.
+@inline(never)
 @overflow(wrap)
 priv fn mix_rows(mut out: [u8], rows: [u8], at: u64, stride: u64, f: u32) {
     if f == 0 {
@@ -274,9 +276,5 @@ priv fn mix_rows(mut out: [u8], rows: [u8], at: u64, stride: u64, f: u32) {
     while i + 4 <= out.len {
         std.bytes.store_u32_le_slice(mut out, i, mix_px(std.bytes.load_u32_le(rows, at + i), std.bytes.load_u32_le(rows, at + stride + i), f))
         i += 4
-    }
-    while i < out.len {
-        out[i] = ((rows[at + i].to_u32() * (256 - f) + rows[at + stride + i].to_u32() * f + 128) >> 8u32).to_u8()
-        i += 1
     }
 }

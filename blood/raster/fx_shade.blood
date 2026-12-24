@@ -21,13 +21,14 @@ priv fn shade(mut l: Layer, mut s: FxScratch, kind: dlist.Shadow, to: Area, ink:
     let k = if gain > 1.0 { (gain.min(65536.0) * 256.0).to_u32() } else { 256 }
     let n = area_width(part)
     grow_bytes(mut s.cov, padded(n))
-    if satin { grow_bytes(mut s.row, padded(n)) }
+    grow_bytes(mut s.row, padded(n))
+    grow_bytes(mut s.line, padded(n))
     let (less, more) = if outside { (0u32, ink) } else { inks(blend, ink) ?? (0, 0) }
     let simple = outside || inks(blend, ink) is .Some(_)
     for y in part.y0..part.y1 {
-        look_up(mut s.cov, s.plane, to, part, y, d)
+        look_up(mut s.cov, mut s.line, s.plane, to, part, y, d)
         if satin {
-            look_up(mut s.row, s.plane, to, part, y, geom.vec2(-d.x, -d.y))
+            look_up(mut s.row, mut s.line, s.plane, to, part, y, geom.vec2(-d.x, -d.y))
             for i in 0..n { s.cov[i] = if s.cov[i] > s.row[i] { s.cov[i] - s.row[i] } else { s.row[i] - s.cov[i] } }
         }
         if flip != 0 || k != 256 { for i in 0..n { s.cov[i] = std.num.min(((s.cov[i].to_u32() ^ flip) * k + 128) >> 8u32, 255).to_u8() } }
@@ -54,44 +55,28 @@ priv fn bring_back(mut l: Layer, mut s: FxScratch) {
     s.aside.touched = NO_AREA
 }
 
-/// Reads the coverage `d` away from row `y` of `part`, between pixels if need be. There is none outside of
-/// `to`, and none at its edge.
+/// Reads the coverage `d` away from row `y` of `part` into `cov`, between pixels if need be. There is none
+/// outside of `to`, and none at its edge. Zeros follow the row, enough for a kernel to load.
 @overflow(wrap)
-priv fn look_up(mut cov: Vec<u8>, plane: [u8], to: Area, part: Area, y: i32, d: geom.Vec2) {
+priv fn look_up(mut cov: Vec<u8>, mut line: Vec<u8>, plane: [u8], to: Area, part: Area, y: i32, d: geom.Vec2) {
     let x0 = part.x0 - d.x.ceil().to_i32()
     let row = y - d.y.ceil().to_i32()
-    let n = area_width(part)
-    let from = std.num.max(to.x0 - x0, 0).to_u64()
-    let end = std.num.min(to.x1 - 1 - x0, n.to_i32())
-    if row < to.y0 || row >= to.y1 - 1 || end <= from.to_i32() {
-        for i in 0..padded(n) { cov[i] = 0 }
-        return
+    let from = std.num.max(to.x0 - x0, 0)
+    let end = std.num.min(to.x1 - 1 - x0, part.x1 - part.x0)
+    if row < to.y0 || row >= to.y1 - 1 { end = from }
+    if end > from {
+        let n = ((end - from + 3) / 4 * 4).to_u64()
+        mix_rows(mut line.slice_mut(0, n + 4), plane, plane_at(to, x0 + from, row), padded(area_width(to)), part_of(d.y))
+        mix_rows(mut cov.slice_mut(from.to_u64(), from.to_u64() + n), line, 0, 1, part_of(d.x))
     }
-    let fx = ((d.x.ceil() - d.x) * 256.0 + 0.5).to_u32()
-    let fy = ((d.y.ceil() - d.y) * 256.0 + 0.5).to_u32()
-    let both = (fx * fy + 128) >> 8u32
-    let w = [256 - fx - fy + both, fx - both, fy - both, both]
-    let at = plane_at(to, x0 + from.to_i32(), row)
-    let next = padded(area_width(to))
-    let low = std.simd.u16x16.splat(255u16)
-    let s8 = std.simd.u16x16.splat(8u16)
-    let half = std.simd.u16x16.splat(128u16)
-    let i: u64 = 0
-    while from + i < end.to_u64() {
-        let even = half
-        let odd = half
-        for (j, k) in [(0u64, w[0]), (1, w[1]), (next, w[2]), (next + 1, w[3])] {
-            if k == 0 { continue }
-            let v = std.simd.u16x16.load(plane, at + i + j)
-            even = even + (v & low) * std.simd.u16x16.splat(k.to_u16())
-            odd = odd + (v >> s8) * std.simd.u16x16.splat(k.to_u16())
-        }
-        std.simd.u16x16.store((even >> s8) | (odd & std.simd.u16x16.splat(0xFF00u16)), mut cov, from + i)
-        i += 32
-    }
-    for i in 0..from { cov[i] = 0 }
-    for i in end.to_u64()..padded(n) { cov[i] = 0 }
+    let n = padded(area_width(part))
+    for i in 0..std.num.min(from.to_u64(), n) { cov[i] = 0 }
+    for i in std.num.max(from, end).to_u64()..n { cov[i] = 0 }
 }
+
+/// How far looking `d` back lands after a pixel, in 1/256.
+@overflow(wrap)
+priv fn part_of(d: f32) -> u32 { ((d.ceil() - d) * 256.0 + 0.5).to_u32() }
 
 /// Blending a color onto a layer without changing its alpha comes down to taking `less` of what is there
 /// and adding `more` in proportion to its alpha. Answers both, or nothing for modes that are not so simple.
@@ -109,7 +94,8 @@ priv fn inks(blend: dlist.Blend, ink: u32) -> Option<(u32, u32)> {
 }
 
 /// Takes `less` of the pixels where `cov` says, and adds `more` where they are opaque or, `under` them,
-/// where they are clear. `cov` ends in eight zeros.
+/// where they are clear. Zeros follow `cov`.
+@inline(never)
 @overflow(wrap)
 priv fn tint_row(mut px: [u8], cov: [u8], less: u32, more: u32, under: bool) {
     let flip = std.simd.u16x16.splat(if under { 255u16 } else { 0 })
@@ -141,6 +127,13 @@ priv fn tint_row(mut px: [u8], cov: [u8], less: u32, more: u32, under: bool) {
     }
 }
 
+/// The colors of a row as they are where nothing shines through.
+@overflow(wrap)
+priv fn bare_row(mut px: [u8]) {
+    unpremultiply_row(mut px)
+    for i in 0..px.len / 4 { if px[i * 4 + 3] != 0 { px[i * 4 + 3] = 255 } }
+}
+
 /// Lays `ink` over one row of the layer where `s.cov` says, as if the row were opaque, and cuts it back to
 /// the layer's alpha.
 @cold
@@ -153,8 +146,7 @@ priv fn blend_inside(mut px: [u8], mut s: FxScratch, ink: u32, blend: dlist.Blen
     mask_row(mut row, s.cov)
     let base = s.base.slice_mut(0, px.len)
     let _ = std.slice.copy_bytes(mut base, px)
-    unpremultiply_row(mut base)
-    for i in 0..px.len / 4 { base[i * 4 + 3] = 255 }
+    bare_row(mut base)
     blend_row(blend, mut base, row)
     for i in 0..px.len / 4 {
         std.bytes.store_u32_le_slice(mut px, i * 4, mul_px(std.bytes.load_u32_le(base, i * 4), px[i * 4 + 3].to_u32()))

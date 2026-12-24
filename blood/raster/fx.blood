@@ -20,6 +20,7 @@ priv struct FxScratch {
     priv row: Vec<u8>
     priv base: Vec<u8>
     priv cov: Vec<u8>
+    priv line: Vec<u8>
     priv far: Distances
     /// The layer while its shadow is in its place. Clear at any other time.
     priv aside: Layer
@@ -29,7 +30,7 @@ priv struct FxScratch {
 
 priv fn new_fx_scratch() -> FxScratch {
     FxScratch {
-        soft: Soft { now: [], next: [] }, plane: [], cast: NO_CAST, row: [], base: [], cov: [], far: new_distances()
+        soft: Soft { now: [], next: [] }, plane: [], cast: NO_CAST, row: [], base: [], cov: [], line: [], far: new_distances()
         aside: Layer { px: [], area: NO_AREA, touched: NO_AREA, clips: 0 }, copy: Bitmap { id: 0, px: [], levels: [] }
     }
 }
@@ -95,7 +96,7 @@ priv fn apply_fx(mut l: Layer, mut s: FxScratch, f: dlist.Fx, nums: Vec<f32>, bo
     if fx_fills(f, nums) { l.touched = area_intersect(area_spread(bounds, spread), l.area) }
     if area_is_empty(l.touched) { return }
     match f {
-        .Blur { sigma_x, sigma_y, repeat_edge } => blur_layer(mut l, mut s, sigma_x, sigma_y, repeat_edge, bounds)
+        .Blur { sigma_x, sigma_y, repeat_edge } => blur_layer(mut l, mut s, sigma_x, sigma_y, repeat_edge, bounds, l.area)
         .Shadow { kind, color, dx, dy, size, gain, blend, same } => match kind {
             .Outline => surround(mut l, mut s, size, .Some(pack_color(color, 1.0)), bounds)
             .Choke => if size < 0.0 { surround(mut l, mut s, -size, .None, bounds) } else { shrink(mut l, mut s, size) }
@@ -122,12 +123,12 @@ priv fn pixels_at(l: Layer, a: Area) -> Plane {
 }
 
 @overflow(wrap)
-priv fn blur_layer(mut l: Layer, mut s: FxScratch, sigma_x: f32, sigma_y: f32, repeat: bool, bounds: Area) {
+priv fn blur_layer(mut l: Layer, mut s: FxScratch, sigma_x: f32, sigma_y: f32, repeat: bool, bounds: Area, limit: Area) {
     let x = kernel_for(sigma_x)
     let y = kernel_for(sigma_y)
     let from = if repeat { area_intersect(bounds, l.area) } else { l.touched }
     let to = if repeat { from } else {
-        area_intersect(area_spread(from, Reach { left: kernel_reach(x), top: kernel_reach(y), right: kernel_reach(x), bottom: kernel_reach(y) }), l.area)
+        area_intersect(area_spread(from, Reach { left: kernel_reach(x), top: kernel_reach(y), right: kernel_reach(x), bottom: kernel_reach(y) }), limit)
     }
     if area_is_empty(to) { return }
     let rows = blur(mut s.soft, l.px, pixels_at(l, from), from, 4, to, x, y, repeat)
