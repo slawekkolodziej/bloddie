@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process"
 import { existsSync } from "node:fs"
-import { join } from "node:path"
+import { basename, join } from "node:path"
 import type { Lottie } from "./corpus.ts"
 import { CORPUS } from "./paths.ts"
 
@@ -26,12 +26,12 @@ const matched = new Map<string, string>()
  */
 export function fontFiles(lottie: Lottie): FontFile[] {
   return (lottie.fonts?.list ?? [])
-    .filter((f) => typeof f.fFamily === "string" && typeof f.fName === "string")
-    .map((f) => ({ name: f.fName, family: f.fFamily, file: resolveFont(f.fFamily, f.fStyle ?? "") }))
+    .filter((f) => typeof f?.fFamily === "string" && typeof f.fName === "string")
+    .map((f) => ({ name: f.fName, family: f.fFamily, file: resolveFont(f.fFamily, String(f.fStyle ?? "")) }))
 }
 
 function resolveFont(family: string, style: string): string {
-  const shipped = join(CORPUS, "android/fonts", `${family}.ttf`)
+  const shipped = join(CORPUS, "android/fonts", `${basename(family)}.ttf`)
   if (!UNUSABLE.includes(family) && existsSync(shipped)) return shipped
   const weight = WEIGHTS.find(([pattern]) => pattern.test(style))?.[1] ?? "regular"
   const slant = /italic|oblique/i.test(style) ? ":italic" : ""

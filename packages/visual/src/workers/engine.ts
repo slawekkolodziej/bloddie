@@ -1,6 +1,6 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs"
-import { dirname, join } from "node:path"
-import { readLottie } from "../corpus.ts"
+import { readFileSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
+import { findImage, readLottie } from "../corpus.ts"
 import { type Animation, Engine } from "../engine.ts"
 import { drawWithGlyphs, glyphPainter } from "../glyphs.ts"
 import type { RenderJob, RenderResult } from "../oracles.ts"
@@ -35,10 +35,10 @@ async function supplyImages(animation: Animation, path: string): Promise<string[
   const warnings: string[] = []
   for (const [index, source] of animation.imageSources().entries()) {
     const inline = /^data:[^,]*;base64,/.exec(source)
-    const file = join(CORPUS, dirname(path), source)
+    const { file } = inline ? {} : findImage(path, source)
     if (inline) animation.supply(index, await decodeImage(Buffer.from(source.slice(inline[0].length), "base64")))
-    else if (source && existsSync(file)) animation.supply(index, await decodeImage(readFileSync(file)))
-    else warnings.push(`missing image ${source}`)
+    else if (source && file) animation.supply(index, await decodeImage(readFileSync(file)))
+    else warnings.push(`missing image ${source.slice(0, 200)}`)
   }
   return warnings
 }

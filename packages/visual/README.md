@@ -4,8 +4,11 @@ Development only. Tells file by file how faithful the engine is, and what a fram
 players. Nothing here ships, and the players it compares with are dev dependencies.
 
 ```sh
-pnpm visual                          # everything; builds the engine first
+pnpm visual                          # the everyday set, 919 files; builds the engine first
+pnpm visual --quick                  # 210 files in real use, about a minute
 pnpm visual shape:trim               # a feature, or part of a path
+pnpm visual --category website       # all of a category; also --kind, --pick and --all
+pnpm visual --holdout                # hold-out files, totals only
 pnpm visual --baseline               # exit 1 if a file got worse than baseline.json says
 pnpm visual --update-baseline        # accept the current results
 pnpm visual --oracles                # compare the oracles only
@@ -14,6 +17,23 @@ pnpm bench                           # 400 px; --size 1000, --file NAME, --softw
 
 Results land in `dist/`: `report/index.html` (pictures side by side), `results.json`, `bench-SIZE.html`.
 Needs `pnpm exec playwright install chromium`; the benchmark also needs `Xvfb`.
+
+## Files
+
+The everyday set is the older corpus folders plus the `--quick` files: 40 from websites, 20 from other players'
+test suites and 10 from every other category of `scripts/corpus.tsv`, always the ones with the lowest hashes.
+`--all`, `--kind`, `--category`, `--pick` and filters starting with `real/` or `suites/` search the whole list.
+`docs/corpus.md` explains the columns.
+
+Hold-out files only run with `--holdout`, which prints totals per category and writes no names, no pictures into
+the report and no baseline entries.
+
+`.lottie`, `.zip` and `.tgs` files are unpacked in memory for the oracles, with the engine's size limits and its
+choice of animation. The engine gets the archive itself. Themes and state machines are not applied.
+
+Most files are downloads from strangers. Archive sizes are bounded, image paths cannot leave the corpus, and
+every page has a content security policy that keeps expressions from reaching anything but the harness's server.
+Chromium's own sandbox is off, because this machine does not allow the namespaces it needs.
 
 ## Oracles
 
