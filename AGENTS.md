@@ -48,3 +48,11 @@ pnpm test               # browser tests
 Give each agent that needs its own checkout a fast copy (`fast-copy-generic create feat/NAME`, lands in
 `../bloddie.copies/feat/NAME`), not a git worktree. Copies are independent repositories: integrate with
 `git fetch ../bloddie.copies/feat/NAME feat/NAME && git merge FETCH_HEAD`.
+
+## Keep it small
+
+Every byte of `engine.wasm` ships to every visitor. Before adding code, check that real animations
+need it (`corpus/android/lottiefiles` and `corpus/web` are real files; `corpus/skottie` and
+`corpus/lottiefiles` are feature tests). Prefer reusing a mechanism we already have over a second one:
+one general path plus a fast path only where a measurement demands it. No speculative options, caches,
+limits or API. A feature that rare files use must cost little or stay out of the default build.
