@@ -1,0 +1,225 @@
+/// Boolean operations on filled paths.
+namespace geom
+
+/// `Merge` only puts both paths together. The others combine nonzero-filled areas.
+@derive(Copy, Eq, Show) @repr(u8) pub enum MergeOp { Merge, Union, Subtract, Intersect, Exclude }
+
+/// One step along the boundary of the result, the inside on its right on screen.
+@derive(Copy)
+priv struct Half { from: GridPoint, to: GridPoint, src: u32, t0: f32, t1: f32, used: bool }
+
+/// Combines the areas of `a` and `b`, replacing `out`. Curves stay curves; only the points where
+/// outlines cross are approximate, by at most `tol`. Outer contours of the result run clockwise and holes
+/// counterclockwise, so either fill rule shows it. Input too intricate to resolve in reasonable
+/// time (tens of thousands of crossings) comes back as `Merge`.
+pub fn merge(a: Path, b: Path, op: MergeOp, tol: f32, mut s: Scratch, mut out: Path) {
+    out.clear()
+    if !a.is_sane() || !b.is_sane() { return }
+    if op != .Merge && !b.is_empty() && !a.is_empty() && !a.bounds().touches(b.bounds()) {
+        // Nothing in common.
+        if op != .Intersect { out.append_all(a) }
+        if op is .Union | .Exclude { out.append_all(b) }
+        return
+    }
+    if op != .Merge {
+        let box = a.bounds().union(b.bounds())
+        let step = if tol > 1e-6 { tol } else { 1e-6 }
+        let fine = step.max((box.x1 - box.x0).max(box.y1 - box.y0) * 1e-6)
+        s.plane.begin(box, fine / 16.0)
+        let ok = s.plane.load(a, false, fine, mut s.contour) && s.plane.load(b, true, fine, mut s.contour) && s.plane.arrange()
+        if ok {
+            s.plane.find_boundary(op)
+            s.plane.trace(mut out)
+            return
+        }
+    }
+    out.append_all(a)
+    out.append_all(b)
+}
+
+@inline pub fn Rect.touches(a: Rect, b: Rect) -> bool { a.x0 <= b.x1 && b.x0 <= a.x1 && a.y0 <= b.y1 && b.y0 <= a.y1 }
+
+@inline
+priv fn is_inside(op: MergeOp, wa: i32, wb: i32) -> bool {
+    match op {
+        .Merge | .Union => wa != 0 || wb != 0
+        .Subtract => wa != 0 && wb == 0
+        .Intersect => wa != 0 && wb != 0
+        .Exclude => (wa != 0) != (wb != 0)
+    }
+}
+
+/// Groups edges by the x ranges they span, so that a vertical ray only looks at a few.
+@overflow(wrap)
+priv fn Plane.sort_columns(mut g: Plane) -> Columns {
+    let n = g.edges.len()
+    let x0 = g.edges[0].a.x()
+    let x1 = x0
+    for e in g.edges { x1 = std.num.max(x1, e.b.x()) }
+    let count = std.num.clamp(n / 2, 1, 4096)
+    let col = Columns { x0, span: (x1 - x0 + 1).to_u64(), count }
+    g.starts.clear()
+    for _ in 0..=count { g.starts.push(0) }
+    for e in g.edges {
+        if e.a.x() != e.b.x() { for k in col.of(e.a.x())..=col.of(e.b.x()) { g.starts[k] += 1 } }
+    }
+    let sum: u32 = 0
+    for k in 0..=count {
+        sum += g.starts[k]
+        g.starts[k] = sum
+    }
+    g.items.clear()
+    for _ in 0..sum { g.items.push(0) }
+    for i in 0..n {
+        let e = g.edges[i]
+        if e.a.x() == e.b.x() { continue }
+        for k in col.of(e.a.x())..=col.of(e.b.x()) {
+            g.starts[k] -= 1
+            g.items[g.starts[k].to_u64()] = i.to_u32()
+        }
+    }
+    col
+}
+
+@derive(Copy)
+priv struct Columns { x0: i64, span: u64, count: u64 }
+
+@inline @overflow(wrap)
+priv fn Columns.of(c: Columns, x: i64) -> u64 { (x - c.x0).to_u64() * c.count / c.span }
+
+/// Keeps the edges with the result on exactly one side, in `halves`, sorted by start.
+@overflow(wrap)
+priv fn Plane.find_boundary(mut g: Plane, op: MergeOp) {
+    g.halves.clear()
+    if g.edges.len() == 0 { return }
+    let col = g.sort_columns()
+    for i in 0..g.edges.len() {
+        let e = g.edges[i]
+        let upright = e.a.x() == e.b.x()
+        // Twice the midpoint, to stay on integers. An upright edge looks just left of itself.
+        let (mx, my) = (e.a.x() + e.b.x(), e.a.y() + e.b.y())
+        let k = col.of(mx >> 1)
+        let (wa, wb) = (0i32, 0i32)
+        for at in g.starts[k]..g.starts[k + 1] {
+            let f = g.edges[g.items[at.to_u64()].to_u64()]
+            let (x0, x1) = (2 * f.a.x(), 2 * f.b.x())
+            let spans = if upright { x0 < mx && mx <= x1 } else { x0 <= mx && mx < x1 }
+            if spans && (x1 - x0) * (my - 2 * f.a.y()) > 2 * (f.b.y() - f.a.y()) * (mx - x0) {
+                wa += f.wa
+                wb += f.wb
+            }
+        }
+        let near = is_inside(op, wa, wb)
+        let far = if upright { is_inside(op, wa - e.wa, wb - e.wb) } else { is_inside(op, wa + e.wa, wb + e.wb) }
+        if near == far { continue }
+        if near == upright {
+            g.halves.push(Half { from: e.a, to: e.b, src: e.src, t0: e.t0, t1: e.t1, used: false })
+        } else {
+            g.halves.push(Half { from: e.b, to: e.a, src: e.src, t0: e.t1, t1: e.t0, used: false })
+        }
+    }
+    g.halves.sort_unstable_by { x, y => if x.from != y.from { x.from.key.cmp(y.from.key) } else { x.to.key.cmp(y.to.key) } }
+}
+
+/// Follows the boundary round and writes each loop.
+priv fn Plane.trace(mut g: Plane, mut out: Path) {
+    for i in 0..g.halves.len() {
+        if g.halves[i].used { continue }
+        g.ring.clear()
+        let at = i
+        loop {
+            g.halves[at].used = true
+            g.ring.push(at.to_u32())
+            let next = g.next_half(at, i)
+            if next == i { break }
+            at = next
+        }
+        g.write_ring(mut out)
+    }
+}
+
+/// The unused step to take after `at`, or `first` to close the loop. Where loops touch, the
+/// sharpest turn towards the inside keeps them apart.
+priv fn Plane.next_half(g: Plane, at: u64, first: u64) -> u64 {
+    let h = g.halves[at]
+    let (lo, hi) = (0u64, g.halves.len())
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if g.halves[mid].from.key < h.to.key { lo = mid + 1 } else { hi = mid }
+    }
+    let best = first
+    let best_turn: f32 = -9.0
+    while lo < g.halves.len() && g.halves[lo].from == h.to {
+        let c = g.halves[lo]
+        if !c.used || lo == first {
+            let turn = turn_of(h, c)
+            if turn > best_turn {
+                best = lo
+                best_turn = turn
+            }
+        }
+        lo += 1
+    }
+    best
+}
+
+/// Grows with the turning angle, from -2 (back to the left) to 2.
+priv fn turn_of(a: Half, b: Half) -> f32 {
+    let u = vec2((a.to.x() - a.from.x()).to_f32(), (a.to.y() - a.from.y()).to_f32()).unit()
+    let v = vec2((b.to.x() - b.from.x()).to_f32(), (b.to.y() - b.from.y()).to_f32()).unit()
+    let away = 1.0 - u.dot(v)
+    if u.cross(v) >= 0.0 { away } else { -away }
+}
+
+/// Whether `b` simply goes on along the same source segment.
+@inline
+priv fn continues(a: Half, b: Half) -> bool { a.src == b.src && a.t1 == b.t0 && (a.t1 > a.t0) == (b.t1 > b.t0) }
+
+/// Writes a loop, with neighbouring steps along one source segment as one segment again.
+@overflow(wrap)
+priv fn Plane.write_ring(mut g: Plane, mut out: Path) {
+    let n = g.ring.len()
+    let area: i64 = 0
+    let around: i64 = 0
+    let first: u64 = 0
+    for k in 0..n {
+        let h = g.halves[g.ring[k].to_u64()]
+        area += h.from.x() * h.to.y() - h.from.y() * h.to.x()
+        around += (h.to.x() - h.from.x()).abs() + (h.to.y() - h.from.y()).abs()
+        let before = g.halves[g.ring[if k == 0 { n - 1 } else { k - 1 }].to_u64()]
+        if first == 0 && !continues(before, h) { first = k }
+    }
+    // Thinner than about a grid step: rounding, not geometry.
+    if area.abs() <= around * 2 { return }
+    let pos = g.point_at(g.halves[g.ring[first].to_u64()], true)
+    out.move_to(pos)
+    let k: u64 = 0
+    while k < n {
+        let h = g.halves[g.ring[(first + k) % n].to_u64()]
+        let last = h
+        k += 1
+        while k < n {
+            let next = g.halves[g.ring[(first + k) % n].to_u64()]
+            if !continues(last, next) { break }
+            last = next
+            k += 1
+        }
+        let to = g.point_at(last, false)
+        let seg = g.segs[h.src.to_u64()]
+        if seg.line {
+            if k < n { out.line_to(to) }
+        } else {
+            // Ends were rounded or cut on a chord: carry the handles along.
+            let c = seg.c.sub(h.t0, last.t1)
+            out.cubic_to(c.p1.add(pos.sub(c.p0)), c.p2.add(to.sub(c.p3)), to)
+        }
+        pos = to
+    }
+    out.close()
+}
+
+/// An end of a step: the original point where the source segment ends, else the grid point.
+priv fn Plane.point_at(g: Plane, h: Half, start: bool) -> Vec2 {
+    let t = if start { h.t0 } else { h.t1 }
+    if t == 0.0 || t == 1.0 { g.segs[h.src.to_u64()].c.knot_at(t) } else { g.place(if start { h.from } else { h.to }) }
+}

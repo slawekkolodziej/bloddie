@@ -1,0 +1,115 @@
+namespace eval
+
+priv fn mk_transform() -> model.Transform {
+    let no = model.Prop.absent()
+    model.Transform {
+        anchor: no, pos: no, split: false, pos_y: no, pos_z: no, scale: no, rot: no, rot_x: no, rot_y: no
+        orient: no, opacity: no, skew: no, skew_axis: no
+    }
+}
+
+test "an empty transform is the identity" {
+    let c = model.Comp.new()
+    assert matrix_at(c, mk_transform(), 0.0, 0.0) == geom.IDENTITY
+    assert flatten(space_at(c, mk_transform(), 0.0)) == geom.IDENTITY
+}
+
+test "anchor, scale, rotation and position apply in that order" {
+    let c = model.Comp.new()
+    let tr = model.Transform {
+        anchor: mk_vec(mut c, 10.0, 0.0), scale: mk_vec(mut c, 200.0, 300.0)
+        rot: mk_num(mut c, 90.0), pos: mk_vec(mut c, 5.0, 7.0), ..mk_transform()
+    }
+    let m = matrix_at(c, tr, 0.0, 0.0)
+    assert near_pt(m.apply(geom.vec2(10.0, 0.0)), 5.0, 7.0, 0.0001)
+    assert near_pt(m.apply(geom.vec2(11.0, 0.0)), 5.0, 9.0, 0.0001)
+    assert near_pt(m.apply(geom.vec2(10.0, 1.0)), 2.0, 7.0, 0.0001)
+}
+
+test "skew axis turns the way After Effects draws it" {
+    // corpus/lottiefiles/transform/group-skew-axis: a 40 px square becomes a tall diamond.
+    let c = model.Comp.new()
+    let tr = model.Transform { skew: mk_num(mut c, 45.0), skew_axis: mk_num(mut c, 45.0), ..mk_transform() }
+    let m = matrix_at(c, tr, 0.0, 0.0)
+    assert near_pt(m.apply(geom.vec2(20.0, 20.0)), 0.0, 40.0, 0.001)
+    assert near_pt(m.apply(geom.vec2(20.0, -20.0)), 20.0, -20.0, 0.001)
+}
+
+test "skew leans the top to the right and stops short of infinity" {
+    let c = model.Comp.new()
+    let tr = model.Transform { skew: mk_num(mut c, 45.0), ..mk_transform() }
+    assert near_pt(matrix_at(c, tr, 0.0, 0.0).apply(geom.vec2(0.0, -10.0)), 10.0, -10.0, 0.001)
+    let tr = model.Transform { skew: mk_num(mut c, 90.0), ..mk_transform() }
+    assert matrix_at(c, tr, 0.0, 0.0).c.abs() < 12.0
+}
+
+test "a split position reads each axis from its own property" {
+    let c = model.Comp.new()
+    let tr = model.Transform {
+        split: true, pos: mk_ramp(mut c, 0.0, 0.0, 10.0, 10.0), pos_y: mk_num(mut c, 3.0), ..mk_transform()
+    }
+    assert near_pt(position_at(c, tr, 5.0), 5.0, 3.0, 0.0001)
+}
+
+test "3D rotation foreshortens and agrees with 2D when only z turns" {
+    let c = model.Comp.new()
+    let tr = model.Transform { rot_y: mk_num(mut c, 60.0), pos: mk_prop(mut c, [100.0, 50.0, 0.0]), ..mk_transform() }
+    let m = flatten(space_at(c, tr, 0.0))
+    assert near_pt(m.apply(geom.vec2(10.0, 10.0)), 105.0, 60.0, 0.001)
+    let z = model.Transform { rot: mk_num(mut c, 30.0), anchor: mk_vec(mut c, 4.0, 5.0), ..mk_transform() }
+    let a = matrix_at(c, z, 0.0, 0.0).apply(geom.vec2(9.0, 2.0))
+    assert near_pt(flatten(space_at(c, z, 0.0)).apply(geom.vec2(9.0, 2.0)), a.x, a.y, 0.0001)
+}
+
+test "unmap undoes a map of space" {
+    let m = then(Space { tx: 3.0, ty: -4.0, tz: 5.0, ..FLAT }, turn(20.0, 30.0, 40.0))
+    let .Some(inv) = unmap(m) else { assert false; return }
+    let i = then(inv, m)
+    assert near(i.xx, 1.0, 0.0001) && near(i.yy, 1.0, 0.0001) && near(i.zz, 1.0, 0.0001)
+    assert near(i.xy, 0.0, 0.0001) && near(i.zx, 0.0, 0.0001) && near(i.yz, 0.0, 0.0001)
+    assert near(i.tx, 0.0, 0.0001) && near(i.ty, 0.0, 0.0001) && near(i.tz, 0.0, 0.0001)
+    assert unmap(lift(geom.Mat.scaling(0.0, 1.0))).is_none()
+}
+
+priv fn front_camera(z: f32) -> Camera {
+    let .Some(view) = unmap(Space { tx: 250.0, ty: 250.0, tz: z, ..FLAT }) else {
+        return Camera { view: FLAT, zoom: 0.0, cx: 0.0, cy: 0.0 }
+    }
+    Camera { view, zoom: 1000.0, cx: 250.0, cy: 250.0 }
+}
+
+test "a camera one zoom away shows z = 0 at its own size, and further layers smaller" {
+    let cam = front_camera(-1000.0)
+    let .Some(m) = project(cam, FLAT, geom.ORIGIN) else { assert false; return }
+    assert near_pt(m.apply(geom.vec2(13.0, 400.0)), 13.0, 400.0, 0.001)
+    let .Some(m) = project(cam, Space { tz: 1000.0, ..FLAT }, geom.ORIGIN) else { assert false; return }
+    assert near_pt(m.apply(geom.vec2(250.0, 250.0)), 250.0, 250.0, 0.001)
+    assert near(m.a, 0.5, 0.0001)
+}
+
+test "layers behind the camera are not projected" {
+    assert project(front_camera(-1000.0), Space { tz: -1000.0, ..FLAT }, geom.ORIGIN).is_none()
+    assert project(front_camera(-1000.0), Space { tz: -5000.0, ..FLAT }, geom.ORIGIN).is_none()
+}
+
+test "aim points depth at the target and keeps the horizon level" {
+    let a = aim(1.0, 0.0, 0.0)
+    assert near(a.zx, 1.0, 0.0001) && near(a.xz, -1.0, 0.0001) && near(a.yy, 1.0, 0.0001)
+    assert aim(0.0, 0.0, 5.0) == FLAT
+    assert aim(0.0, 0.0, 0.0) == FLAT
+}
+
+test "auto-orient follows a motion path and holds its heading at rest" {
+    let c = model.Comp.new()
+    let a = mk_nums(mut c, [0.0, 0.0])
+    let b = mk_nums(mut c, [100.0, 100.0])
+    let s = mk_nums(mut c, [0.0, 50.0, -50.0, 0.0])
+    for i in 0u32..=model.ARC_STEPS { c.nums.push(i.to_f32() / model.ARC_STEPS.to_f32()) }
+    let pos = mk_keys(mut c, 2, [mk_key(0.0, a, a), model.Key { spatial: s, ..mk_key(5.0, a, b) }, mk_key(15.0, b, b)])
+    let tr = model.Transform { pos, ..mk_transform() }
+    assert near(heading_at(c, tr, 5.0), 90.0, 0.01)
+    assert near(heading_at(c, tr, 10.0), 45.0, 0.01)
+    assert near(heading_at(c, tr, 99.0), 0.0, 0.01)
+    assert near(heading_at(c, tr, 0.0), 90.0, 0.01)
+    assert heading_at(c, mk_transform(), 0.0) == 0.0
+}

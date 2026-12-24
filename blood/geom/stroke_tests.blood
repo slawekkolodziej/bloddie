@@ -1,0 +1,147 @@
+namespace geom
+
+priv fn stroked(src: Path, pen: Pen) -> Path {
+    let s = Scratch.new()
+    let out = Path.new()
+    stroke(src, pen, 0.02, mut s, mut out)
+    out
+}
+
+priv fn stroke_area(src: Path, pen: Pen) -> f32 { filled_area(stroked(src, pen), 3000, false) }
+
+/// Distance from `q` to a path, by brute force.
+priv fn distance_to(flat: Path, q: Vec2) -> f32 {
+    let best: f32 = 1e9
+    let c = Contour.new()
+    let at = Cursor {}
+    while flat.next_contour(mut at, mut c) {
+        best = best.min(q.sub(c.start).len())
+        for s in c.segs {
+            let ab = s.c.p3.sub(s.c.p0)
+            let t = (q.sub(s.c.p0).dot(ab) / ab.dot(ab)).max(0.0).min(1.0)
+            best = best.min(q.sub(s.c.p0.add(ab.scale(t))).len())
+        }
+    }
+    best
+}
+
+test "stroke caps change the area of a line as expected" {
+    assert close_to(stroke_area(row(100.0), Pen { width: 10.0 }), 1000.0, 0.5)
+    assert close_to(stroke_area(row(100.0), Pen { width: 10.0, cap: .Square }), 1100.0, 0.5)
+    assert close_to(stroke_area(row(100.0), Pen { width: 10.0, cap: .Round }), 1000.0 + 25.0 * std.f32.PI, 0.5)
+}
+
+test "stroke joins change the area of a square as expected" {
+    let src = square(0.0, 0.0, 50.0)
+    let miter = 60.0 * 60.0 - 40.0 * 40.0
+    assert close_to(stroke_area(src, Pen { width: 10.0 }), miter, 0.5)
+    assert close_to(stroke_area(src, Pen { width: 10.0, join: .Round }), miter - 100.0 + 25.0 * std.f32.PI, 0.5)
+    assert close_to(stroke_area(src, Pen { width: 10.0, join: .Bevel }), miter - 50.0, 0.5)
+    // A right angle needs a limit of sqrt(2).
+    assert close_to(stroke_area(src, Pen { width: 10.0, miter: 1.4 }), miter - 50.0, 0.5)
+}
+
+test "stroke spends four points per side on a square" {
+    assert stroked(square(0.0, 0.0, 50.0), Pen { width: 10.0 }).pts.len() <= 10
+}
+
+test "stroke of a circle is a ring, or a disc once the inside closes" {
+    let ring = stroke_area(circle(50.0, 50.0, 20.0), Pen { width: 10.0 })
+    assert close_to(ring, std.f32.PI * (625.0 - 225.0), 1.0)
+    for w in [40.0f32, 41.0, 60.0, 200.0] {
+        let p = stroked(circle(50.0, 50.0, 20.0), Pen { width: w })
+        let r: f32 = 20.0 + w * 0.5
+        assert close_to(filled_area(p, 4000, false), std.f32.PI * r * r, r * r * 0.003)
+        // No hole where all the inner sides meet.
+        for i in 0..400u32 {
+            let (sin, cos) = i.to_f32().sin_cos()
+            assert winding_at(p, vec2(50.0 + cos * i.to_f32() * 0.005, 50.0 + sin * i.to_f32() * 0.005)) != 0
+        }
+    }
+}
+
+test "round strokes cover exactly the points within half the width" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let buf = Contour.new()
+    for round in 0..12u32 {
+        let src = random_path(mut rng, 1 + rng.below(2), 1 + rng.below(5))
+        let flat = Path.new()
+        flat.append_flat(src, 0.01, mut buf)
+        let width = rng.range_f32(0.5, 60.0)
+        let p = stroked(src, Pen { width, cap: .Round, join: .Round })
+        for _ in 0..60u32 {
+            let q = vec2(rng.range_f32(-20.0, 120.0), rng.range_f32(-20.0, 120.0))
+            let d = distance_to(flat, q)
+            let painted = winding_at(p, q) != 0
+            assert painted || d > width * 0.5 - 0.08
+            assert !painted || d < width * 0.5 + 0.08
+        }
+    }
+}
+
+test "stroke contours all wind the same way" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for _ in 0..10u32 {
+        let p = stroked(random_path(mut rng, 2, 4), Pen { width: rng.range_f32(1.0, 40.0), join: .Round })
+        for _ in 0..40u32 { assert winding_at(p, random_point(mut rng)) >= 0 }
+    }
+}
+
+test "stroke goes round a cusp and a curve that doubles back" {
+    let cusp = Path.new()
+    cusp.move_to(vec2(0.0, 0.0))
+    cusp.cubic_to(vec2(100.0, 100.0), vec2(0.0, 100.0), vec2(100.0, 0.0))
+    let p = stroked(cusp, Pen { width: 10.0 })
+    assert winding_at(p, vec2(50.0, 79.0)) != 0 && winding_at(p, vec2(50.0, 80.5)) == 0
+    let back = Path.new()
+    back.move_to(vec2(0.0, 0.0))
+    back.cubic_to(vec2(40.0, 0.0), vec2(40.0, 0.0), vec2(0.0, 0.0))
+    let q = stroked(back, Pen { width: 10.0 })
+    assert winding_at(q, vec2(34.0, 0.1)) != 0 && winding_at(q, vec2(35.5, 0.1)) == 0
+}
+
+test "stroke draws dots for contours without length" {
+    let p = Path.new()
+    p.move_to(vec2(5.0, 5.0))
+    p.line_to(vec2(5.0, 5.0))
+    assert stroked(p, Pen { width: 10.0 }).is_empty()
+    assert close_to(stroke_area(p, Pen { width: 10.0, cap: .Round }), 25.0 * std.f32.PI, 0.3)
+    assert close_to(stroke_area(p, Pen { width: 10.0, cap: .Square }), 100.0, 0.3)
+}
+
+test "stroke survives degenerate input" {
+    let nan: f32 = 0.0 / 0.0
+    assert stroked(row(10.0), Pen { width: 0.0 }).is_empty()
+    assert stroked(row(10.0), Pen { width: nan }).is_empty()
+    assert stroked(row(nan), Pen { width: 1.0 }).is_empty()
+    assert stroked(row(1e30), Pen { width: 1.0 }).is_empty()
+    assert !stroked(row(1e8), Pen { width: 1.0 }).is_empty()
+    assert stroked(row(10.0), Pen { width: 1.0, miter: nan }).is_sane()
+    let s = Scratch.new()
+    let out = Path.new()
+    stroke(circle(0.0, 0.0, 1e6), Pen { width: 3.0, join: .Round }, 0.0, mut s, mut out)
+    assert out.is_sane() && out.pts.len() < 3000
+}
+
+test "stroke needs few pieces for smooth curves" {
+    // Sixteen quarter arcs would be one per quarter and side; allow a little refinement.
+    assert stroked(circle(0.0, 0.0, 50.0), Pen { width: 4.0 }).pts.len() <= 2 * (1 + 8 * 3)
+}
+
+test "stroke keeps an exact reversal of slanted lines in place" {
+    let p = Path.new()
+    p.move_to(vec2(86.458534, 59.536602))
+    p.line_to(vec2(98.63753, 78.09024))
+    p.line_to(vec2(74.26464, 40.95595))
+    p.close()
+    for join in [Join.Miter, Join.Round, Join.Bevel] {
+        assert stroked(p, Pen { width: 45.195812, join }).bounds().x1 < 140.0
+    }
+}
+
+test "stroke goes round a hairpin whose offset turns back right at the end" {
+    let p = Path.new()
+    p.move_to(vec2(18.482567, 7.9263687))
+    p.cubic_to(vec2(62.4974, 99.86979), vec2(30.874296, 47.790554), vec2(25.377716, 43.087193))
+    assert winding_at(stroked(p, Pen { width: 9.63174 }), vec2(32.4031, 58.96973)) != 0
+}

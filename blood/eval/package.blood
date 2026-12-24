@@ -3,4 +3,7 @@ Package {
     name: "eval"
     caps: []
     deps: [Dep { name: "geom", caps: [] }, Dep { name: "dlist", caps: [] }, Dep { name: "model", caps: [] }]
+    // The corpus test loads real files.
+    test_deps: [Dep { name: "parse", caps: [] }]
+    test_caps: [.Fs, .Stdio]
 }

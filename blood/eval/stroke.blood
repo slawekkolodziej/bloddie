@@ -1,0 +1,78 @@
+namespace eval
+
+/// How far a stroke's outline may stray from the exact one, in device pixels.
+priv const TOLERANCE: f32 = 0.1
+
+/// Strokes the paths of `d` in the paint's own space, where the width belongs, then places the
+/// outline with `own`.
+priv fn line(mut ev: Evaluator, comp: model.Comp, d: Draw, own: geom.Mat, scene: Scene, s: model.Stroke, p: dlist.Paint, blend: u8, mut out: dlist.List) {
+    let t = scene.t
+    let width = num_at(comp, s.width, t, 0.0)
+    if !(width > 0.0) || !width.is_finite() { return }
+    ev.src.clear()
+    let at = d.uses.at.to_u64()
+    for i in at..at + d.uses.len.to_u64() {
+        let u = ev.uses[i]
+        append_run(mut ev.src, ev.geo, ev.items[u.item.to_u64()].path, u.mat)
+    }
+    let pen = geom.Pen { width, cap: cap_of(s.cap), join: join_of(s.join), miter: num_at(comp, s.miter, t, 4.0) }
+    let stretch = geom.vec2(own.a, own.b).len().max(geom.vec2(own.c, own.d).len())
+    if !near_clip(ev.src, own, reach(pen) * stretch, scene.clip) { return }
+
+    ev.pattern.clear()
+    let first = s.dashes.at.to_u64()
+    for i in first..first + s.dashes.len.to_u64() { ev.pattern.push(num_at(comp, comp.dashes[i], t, 0.0)) }
+    outline_of(mut ev, pen, num_at(comp, s.dash_offset, t, 0.0), coarse(stretch))
+    let from = mark(out)
+    out.path.append(ev.dst, own)
+    let _ = fill_since(mut ev, scene.clip, from, .NonZero, p, blend_of(blend), mut out)
+}
+
+/// How far from its path a stroke can paint.
+priv fn reach(p: geom.Pen) -> f32 {
+    let corner = if p.join == .Miter { p.miter.max(1.0) } else { 1.0 }
+    // A square cap sticks out diagonally.
+    p.width * 0.5 * corner.max(1.4143)
+}
+
+/// Whether anything within `by` pixels of the mapped path can show. Stroking is the most expensive
+/// step, so what is off screen should not get that far.
+priv fn near_clip(p: geom.Path, m: geom.Mat, by: f32, clip: geom.Rect) -> bool {
+    let r = geom.NOWHERE
+    for q in p.pts { r = r.include(m.apply(q)) }
+    r.x0 <= r.x1 && overlaps(r.inflate(by), clip)
+}
+
+priv fn cap_of(c: model.Cap) -> geom.Cap {
+    match c { .Butt => .Butt, .Round => .Round, .Square => .Square }
+}
+
+priv fn join_of(j: model.Join) -> geom.Join {
+    match j { .Miter => .Miter, .Round => .Round, .Bevel => .Bevel }
+}
+
+/// Writes the outline of `ev.src`, dashed by `ev.pattern`, to `ev.dst`.
+priv fn outline_of(mut ev: Evaluator, pen: geom.Pen, offset: f32, tol: f32) {
+    let h = mix_pair(1, pen.width, pen.miter)
+    h = mix(h, (match pen.cap { .Butt => 0u64, .Round => 1, .Square => 2 }) * 3 + match pen.join { .Miter => 0u64, .Round => 1, .Bevel => 2 })
+    h = mix_pair(h, offset, tol)
+    for d in ev.pattern { h = mix_pair(h, d, 0.0) }
+    let key = sealed(mix_path(mix(h, ev.pattern.len()), ev.src))
+    if recall(mut ev.memo, key, mut ev.dst) { return }
+    if ev.pattern.len() > 0 {
+        geom.dash(ev.src, ev.pattern, offset, mut ev.work, mut ev.dst)
+        std.mem.swap(mut ev.src, mut ev.dst)
+    }
+    geom.stroke(ev.src, pen, tol, mut ev.work, mut ev.dst)
+    learn(mut ev.memo, key, ev.dst)
+}
+
+/// The tolerance for paths drawn `stretch` times larger, in powers of two: a layer that zooms
+/// smoothly then reuses its outlines most of the time.
+priv fn coarse(stretch: f32) -> f32 {
+    let step: f32 = 1.0
+    let k = stretch.max(1e-6).min(1e6)
+    while step < k { step *= 2.0 }
+    while step * 0.5 >= k { step *= 0.5 }
+    TOLERANCE / step
+}

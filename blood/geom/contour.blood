@@ -1,0 +1,173 @@
+/// Reading a [[Path]] back one contour at a time, as cubics. Every path operation starts here.
+namespace geom
+
+/// `line` marks a straight segment, whose controls are evenly spaced on the chord.
+@derive(Copy, Eq, Show)
+pub struct Seg { pub c: Cubic, pub line: bool }
+
+/// One contour. A closed one includes the segment back to its start, unless that has no length.
+pub struct Contour {
+    pub segs: Vec<Seg>
+    pub closed: bool
+    /// Where the contour starts, also when it has no segments.
+    pub start: Vec2
+    /// It draws nothing but a dot: segments were given, and none has any length.
+    pub dot: bool
+}
+
+pub fn Contour.new() -> Contour { Contour { segs: [], closed: false, start: ORIGIN, dot: false } }
+
+/// A position in a path, for [[Path.next_contour]].
+@derive(Copy)
+pub struct Cursor { pub verb: u64 = 0, pub pt: u64 = 0, pub last: Vec2 = ORIGIN }
+
+/// Fills `out` with the next contour that draws something; false at the end. A path whose points
+/// run out early simply ends there.
+pub fn Path.next_contour(p: Path, mut at: Cursor, mut out: Contour) -> bool {
+    out.segs.clear()
+    out.closed = false
+    out.dot = false
+    out.start = at.last
+    let pos = at.last
+    let drawn = false
+    while at.verb < p.verbs.len() {
+        let verb = p.verbs[at.verb]
+        if verb == .Move && drawn { break }
+        let need: u64 = match verb { .Move | .Line => 1, .Cubic => 3, .Close => 0 }
+        if at.pt + need > p.pts.len() {
+            at.verb = p.verbs.len()
+            break
+        }
+        let i = at.pt
+        at.verb += 1
+        at.pt += need
+        match verb {
+            .Move => {
+                out.start = p.pts[i]
+                pos = out.start
+            }
+            .Line => {
+                drawn = true
+                let to = p.pts[i]
+                if to != pos { out.segs.push(Seg { c: Cubic.line(pos, to), line: true }) }
+                pos = to
+            }
+            .Cubic => {
+                drawn = true
+                let c = Cubic { p0: pos, p1: p.pts[i], p2: p.pts[i + 1], p3: p.pts[i + 2] }
+                pos = c.p3
+                push_cubic(mut out.segs, c)
+            }
+            .Close => {
+                out.closed = true
+                if pos != out.start { out.segs.push(Seg { c: Cubic.line(pos, out.start), line: true }) }
+                pos = out.start
+                drawn = true
+                break
+            }
+        }
+    }
+    at.last = pos
+    out.dot = drawn && out.segs.len() == 0
+    drawn
+}
+
+/// Lottie writes straight edges as cubics whose controls sit on the end points.
+priv fn push_cubic(mut segs: Vec<Seg>, c: Cubic) {
+    if c.p1 == c.p0 && c.p2 == c.p3 {
+        if c.p0 != c.p3 { segs.push(Seg { c: Cubic.line(c.p0, c.p3), line: true }) }
+    } else {
+        segs.push(Seg { c, line: false })
+    }
+}
+
+/// Continues the current contour of `p`, which must be at `s.c.p0`.
+@inline
+pub fn Path.push_seg(mut p: Path, s: Seg) {
+    if s.line { p.line_to(s.c.p3) } else { p.cubic_to(s.c.p1, s.c.p2, s.c.p3) }
+}
+
+/// Appends a whole contour.
+pub fn Path.push_contour(mut p: Path, c: Contour) {
+    if c.segs.len() == 0 { return }
+    p.move_to(c.segs[0].c.p0)
+    let n = c.segs.len()
+    // Closing draws a last straight segment by itself.
+    let drawn = if c.closed && c.segs[n - 1].line && c.segs[n - 1].c.p3 == c.segs[0].c.p0 { n - 1 } else { n }
+    for i in 0..drawn { p.push_seg(c.segs[i]) }
+    if c.closed { p.close() }
+}
+
+@inline
+pub fn Seg.sub(s: Seg, t0: f32, t1: f32) -> Seg {
+    if s.line { Seg { c: Cubic.line(s.c.knot_at(t0), s.c.knot_at(t1)), line: true } } else { Seg { c: s.c.sub(t0, t1), line: false } }
+}
+
+/// Appends `src` as it is.
+pub fn Path.append_all(mut p: Path, src: Path) {
+    p.verbs.append_copy(src.verbs)
+    p.pts.append_copy(src.pts)
+}
+
+/// Continues the current contour of `p` along the one contour in `src`, end to start. `p` must
+/// be at the end point of `src`.
+pub fn Path.append_reversed(mut p: Path, src: Path) {
+    let pt = src.pts.len()
+    let v = src.verbs.len()
+    while v > 0 && pt > 0 {
+        v -= 1
+        match src.verbs[v] {
+            .Line => {
+                if pt < 2 { return }
+                pt -= 1
+                p.line_to(src.pts[pt - 1])
+            }
+            .Cubic => {
+                if pt < 4 { return }
+                pt -= 3
+                p.cubic_to(src.pts[pt + 1], src.pts[pt], src.pts[pt - 1])
+            }
+            .Move | .Close => {}
+        }
+    }
+}
+
+/// Bounds of the curves themselves.
+pub fn Path.tight_bounds(p: Path, mut c: Contour) -> Rect {
+    let r = NOWHERE
+    let at = Cursor {}
+    while p.next_contour(mut at, mut c) {
+        r = r.include(c.start)
+        for s in c.segs { r = r.union(if s.line { NOWHERE.include(s.c.p0).include(s.c.p3) } else { s.c.bounds() }) }
+    }
+    r
+}
+
+/// False when any coordinate is NaN, infinite, or too large to square: such a path is not drawable.
+pub fn Path.is_sane(p: Path) -> bool {
+    let top: f32 = 0.0
+    let bad: f32 = 0.0
+    for q in p.pts {
+        top = top.max(q.x.abs()).max(q.y.abs())
+        bad += (q.x + q.y) * 0.0
+    }
+    bad == 0.0 && top < 1e9
+}
+
+/// Appends `src` with every cubic replaced by chords within `tol`.
+pub fn Path.append_flat(mut p: Path, src: Path, tol: f32, mut c: Contour) {
+    let at = Cursor {}
+    while src.next_contour(mut at, mut c) {
+        p.move_to(c.start)
+        if c.dot { p.line_to(c.start) }
+        for s in c.segs {
+            if !s.line {
+                let n = s.c.chords(tol, 500)
+                let step = 1.0 / n.to_f32()
+                for i in 1..n { p.line_to(s.c.at(step * i.to_f32())) }
+            }
+            p.line_to(s.c.p3)
+        }
+        if c.closed { p.close() }
+    }
+}

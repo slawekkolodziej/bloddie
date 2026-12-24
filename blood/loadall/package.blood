@@ -1,0 +1,6 @@
+/// Developer tool: loads every animation under a folder and prints what fails or warns. Never shipped.
+Package {
+    name: "loadall"
+    entry: "loadall.main"
+    deps: [Dep { name: "model", caps: [] }, Dep { name: "parse", caps: [] }]
+}

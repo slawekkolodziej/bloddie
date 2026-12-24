@@ -1,0 +1,263 @@
+/// The arrangement behind path booleans: edges on an integer grid, cut until they only meet at
+/// their ends. Integer coordinates make every "which side" question exact, so coincident,
+/// touching and self-crossing input needs no special care.
+namespace geom
+
+/// A grid point as one sortable number: x, then y, each offset to be positive.
+@derive(Copy, Eq, Show)
+pub struct GridPoint { key: u64 }
+
+const BIAS: i64 = 0x4000_0000
+/// Largest grid coordinate: differences doubled and multiplied still fit an `i64`.
+const GRID_MAX: f32 = 16777216.0
+
+@inline @overflow(wrap)
+priv fn GridPoint.of(x: i64, y: i64) -> GridPoint { GridPoint { key: ((x + BIAS).to_u64() << 32) | (y + BIAS).to_u64() } }
+@inline @overflow(wrap) pub fn GridPoint.x(p: GridPoint) -> i64 { (p.key >> 32).to_i64() - BIAS }
+@inline @overflow(wrap) pub fn GridPoint.y(p: GridPoint) -> i64 { (p.key & 0xFFFF_FFFF).to_i64() - BIAS }
+
+/// Always from the smaller point to the larger. `wa` and `wb` say how often each operand's
+/// outline runs along it, negative for the other direction. The rest remembers which part of
+/// which source segment it came from.
+@derive(Copy)
+priv struct Edge { a: GridPoint, b: GridPoint, wa: i32, wb: i32, src: u32, t0: f32, t1: f32, fresh: bool }
+
+/// Cut `edge` at `at`; `along` orders the cuts of one edge.
+@derive(Copy)
+priv struct Cut { edge: u32, along: i64, at: GridPoint }
+
+/// Reusable memory for [[merge]].
+pub struct Plane {
+    pub segs: Vec<Seg>
+    /// Sorted by both ends, no two alike.
+    pub edges: Vec<Edge>
+    /// New and cut edges, still to be sorted into `edges`.
+    pub fresh: Vec<Edge>
+    /// The edges the last round left alone, in order.
+    kept: Vec<Edge>
+    cuts: Vec<Cut>
+    pub origin: Vec2
+    pub unit: f32
+    pub starts: Vec<u32>
+    pub items: Vec<u32>
+    pub halves: Vec<Half>
+    pub ring: Vec<u32>
+}
+
+pub fn Plane.new() -> Plane {
+    Plane { segs: [], edges: [], fresh: [], kept: [], cuts: [], origin: ORIGIN, unit: 1.0, starts: [], items: [], halves: [], ring: [] }
+}
+
+/// Limits that no real animation reaches; beyond them [[merge]] gives up instead of stalling.
+const MAX_EDGES: u64 = 60000
+const MAX_CUTS: u64 = 400000
+const MAX_TESTS: u64 = 60000000
+const MAX_ROUNDS: u32 = 12
+
+/// Empties the plane and fits its grid around `box`.
+pub fn Plane.begin(mut g: Plane, box: Rect, unit: f32) {
+    g.segs.clear()
+    g.edges.clear()
+    g.fresh.clear()
+    g.kept.clear()
+    g.origin = vec2(0.5 * (box.x0 + box.x1), 0.5 * (box.y0 + box.y1))
+    g.unit = unit.max((box.x1 - box.x0).max(box.y1 - box.y0) / GRID_MAX)
+}
+
+@inline
+priv fn Plane.snap(g: Plane, p: Vec2) -> GridPoint {
+    let k = 1.0 / g.unit
+    GridPoint.of(((p.x - g.origin.x) * k).round().to_i64(), ((p.y - g.origin.y) * k).round().to_i64())
+}
+
+@inline
+pub fn Plane.place(g: Plane, p: GridPoint) -> Vec2 {
+    vec2(g.origin.x + p.x().to_f32() * g.unit, g.origin.y + p.y().to_f32() * g.unit)
+}
+
+/// Adds an operand's filled outline, chords within `tol`. False when there is too much of it.
+pub fn Plane.load(mut g: Plane, p: Path, second: bool, tol: f32, mut c: Contour) -> bool {
+    let at = Cursor {}
+    while p.next_contour(mut at, mut c) {
+        let n = c.segs.len()
+        if n == 0 { continue }
+        for s in c.segs { g.add_seg(s, second, tol) }
+        let end = c.segs[n - 1].c.p3
+        // Fills close open contours.
+        if end != c.segs[0].c.p0 { g.add_seg(Seg { c: Cubic.line(end, c.segs[0].c.p0), line: true }, second, tol) }
+        if g.fresh.len() > MAX_EDGES { return false }
+    }
+    true
+}
+
+priv fn Plane.add_seg(mut g: Plane, s: Seg, second: bool, tol: f32) {
+    let src = g.segs.len().to_u32()
+    g.segs.push(s)
+    let n = if s.line { 1 } else { s.c.chords(tol, 200) }
+    let from = g.snap(s.c.p0)
+    let t0: f32 = 0.0
+    for i in 1..=n {
+        let t1 = if i == n { 1.0 } else { i.to_f32() / n.to_f32() }
+        let to = g.snap(s.c.knot_at(t1))
+        if to != from {
+            g.fresh.push(edge_between(from, to, if second { 0 } else { 1 }, if second { 1 } else { 0 }, src, t0, t1, true))
+            from = to
+            t0 = t1
+        }
+    }
+}
+
+@inline
+priv fn edge_between(a: GridPoint, b: GridPoint, wa: i32, wb: i32, src: u32, t0: f32, t1: f32, fresh: bool) -> Edge {
+    if a.key < b.key { Edge { a, b, wa, wb, src, t0, t1, fresh } } else { Edge { a: b, b: a, wa: -wa, wb: -wb, src, t0: t1, t1: t0, fresh } }
+}
+
+/// Cuts edges until none cross. False when a limit was hit.
+pub fn Plane.arrange(mut g: Plane) -> bool {
+    let tests: u64 = 0
+    for _ in 0..MAX_ROUNDS {
+        g.unify()
+        g.cuts.clear()
+        if !g.find_cuts(mut tests) { return false }
+        if g.cuts.len() == 0 { return true }
+        g.apply_cuts()
+        if g.kept.len() + g.fresh.len() > MAX_EDGES * 4 { return false }
+    }
+    // Rounding can keep moving edges across each other by one grid step; that is invisible.
+    g.unify()
+    true
+}
+
+/// Sorts the fresh edges in with the kept ones. Edges on the same two points become one, or
+/// none when they cancel.
+priv fn Plane.unify(mut g: Plane) {
+    g.fresh.sort_unstable_by { x, y => if x.sorts_before(y) { Ordering.Less } else if y.sorts_before(x) { Ordering.Greater } else { Ordering.Equal } }
+    g.edges.clear()
+    let (i, k) = (0u64, 0u64)
+    while i < g.kept.len() || k < g.fresh.len() {
+        let old = k >= g.fresh.len() || (i < g.kept.len() && g.kept[i].sorts_before(g.fresh[k]))
+        let e = if old { g.kept[i] } else { g.fresh[k] }
+        if old { i += 1 } else { k += 1 }
+        fold_edge(mut g.edges, e)
+    }
+    drop_cancelled(mut g.edges)
+}
+
+@inline
+priv fn Edge.sorts_before(e: Edge, f: Edge) -> bool {
+    if e.a.key != f.a.key { e.a.key < f.a.key } else if e.b.key != f.b.key { e.b.key < f.b.key } else { e.src < f.src }
+}
+
+@inline
+priv fn fold_edge(mut edges: Vec<Edge>, e: Edge) {
+    let n = edges.len()
+    if n > 0 && edges[n - 1].a == e.a && edges[n - 1].b == e.b {
+        edges[n - 1].wa += e.wa
+        edges[n - 1].wb += e.wb
+        edges[n - 1].fresh = edges[n - 1].fresh || e.fresh
+        return
+    }
+    drop_cancelled(mut edges)
+    edges.push(e)
+}
+
+@inline
+priv fn drop_cancelled(mut edges: Vec<Edge>) {
+    let n = edges.len()
+    if n > 0 && edges[n - 1].wa == 0 && edges[n - 1].wb == 0 { edges.truncate(n - 1) }
+}
+
+/// Twice the signed area of the triangle `a`, `b`, `p`; positive when `p` is on the side a
+/// quarter turn from +x to +y leads to.
+@inline @overflow(wrap)
+priv fn side_of(a: GridPoint, b: GridPoint, p: GridPoint) -> i64 {
+    (b.x() - a.x()) * (p.y() - a.y()) - (b.y() - a.y()) * (p.x() - a.x())
+}
+
+@overflow(wrap)
+priv fn Plane.find_cuts(mut g: Plane, mut tests: u64) -> bool {
+    let n = g.edges.len()
+    for i in 0..n {
+        let e = g.edges[i]
+        let end = e.b.key >> 32
+        let (ey0, ey1) = (std.num.min(e.a.y(), e.b.y()), std.num.max(e.a.y(), e.b.y()))
+        let k = i + 1
+        while k < n {
+            let f = g.edges[k]
+            // Sorted by x: nothing further on can reach back to this edge.
+            if f.a.key >> 32 > end { break }
+            if (e.fresh || f.fresh) && std.num.min(f.a.y(), f.b.y()) <= ey1 && std.num.max(f.a.y(), f.b.y()) >= ey0 {
+                cross_edges(e, f, i.to_u32(), k.to_u32(), mut g.cuts)
+            }
+            k += 1
+        }
+        tests += k - i
+        if tests > MAX_TESTS || g.cuts.len() > MAX_CUTS { return false }
+    }
+    true
+}
+
+@overflow(wrap)
+priv fn cross_edges(e: Edge, f: Edge, i: u32, k: u32, mut cuts: Vec<Cut>) {
+    let fa = side_of(e.a, e.b, f.a)
+    let fb = side_of(e.a, e.b, f.b)
+    if (fa > 0 && fb > 0) || (fa < 0 && fb < 0) { return }
+    let ea = side_of(f.a, f.b, e.a)
+    let eb = side_of(f.a, f.b, e.b)
+    if (ea > 0 && eb > 0) || (ea < 0 && eb < 0) { return }
+    if ((fa > 0 && fb < 0) || (fa < 0 && fb > 0)) && ((ea > 0 && eb < 0) || (ea < 0 && eb > 0)) {
+        let t = ea.to_f64() / (ea - eb).to_f64()
+        let at = GridPoint.of(
+            e.a.x() + ((e.b.x() - e.a.x()).to_f64() * t).round().to_i64()
+            e.a.y() + ((e.b.y() - e.a.y()).to_f64() * t).round().to_i64()
+        )
+        cut_at(e, i, at, mut cuts)
+        cut_at(f, k, at, mut cuts)
+        return
+    }
+    // An end of one on the inside of the other; twice for each when they overlap.
+    if fa == 0 && within(e, f.a) { cut_at(e, i, f.a, mut cuts) }
+    if fb == 0 && within(e, f.b) { cut_at(e, i, f.b, mut cuts) }
+    if ea == 0 && within(f, e.a) { cut_at(f, k, e.a, mut cuts) }
+    if eb == 0 && within(f, e.b) { cut_at(f, k, e.b, mut cuts) }
+}
+
+/// For a point on the edge's line. Keys sort along the line.
+@inline priv fn within(e: Edge, p: GridPoint) -> bool { p.key > e.a.key && p.key < e.b.key }
+
+@inline @overflow(wrap)
+priv fn cut_at(e: Edge, edge: u32, at: GridPoint, mut cuts: Vec<Cut>) {
+    if at == e.a || at == e.b { return }
+    let along = (at.x() - e.a.x()) * (e.b.x() - e.a.x()) + (at.y() - e.a.y()) * (e.b.y() - e.a.y())
+    cuts.push(Cut { edge, along, at })
+}
+
+priv fn Plane.apply_cuts(mut g: Plane) {
+    g.cuts.sort_unstable_by { x, y => if x.edge != y.edge { x.edge.cmp(y.edge) } else if x.along != y.along { x.along.cmp(y.along) } else { x.at.key.cmp(y.at.key) } }
+    g.kept.clear()
+    g.fresh.clear()
+    let c: u64 = 0
+    for i in 0..g.edges.len() {
+        let e = g.edges[i]
+        if c >= g.cuts.len() || g.cuts[c].edge.to_u64() != i {
+            e.fresh = false
+            g.kept.push(e)
+            continue
+        }
+        let (dx, dy) = ((e.b.x() - e.a.x()).to_f64(), (e.b.y() - e.a.y()).to_f64())
+        let whole = dx * dx + dy * dy
+        let from = e.a
+        let t0 = e.t0
+        while c < g.cuts.len() && g.cuts[c].edge.to_u64() == i {
+            let cut = g.cuts[c]
+            c += 1
+            if cut.at == from { continue }
+            let k = (cut.along.to_f64() / whole).to_f32()
+            let t1 = e.t0 + (e.t1 - e.t0) * k.max(0.0).min(1.0)
+            g.fresh.push(edge_between(from, cut.at, e.wa, e.wb, e.src, t0, t1, true))
+            from = cut.at
+            t0 = t1
+        }
+        if from != e.b { g.fresh.push(edge_between(from, e.b, e.wa, e.wb, e.src, t0, e.t1, true)) }
+    }
+}

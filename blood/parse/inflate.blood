@@ -1,0 +1,191 @@
+/// A small DEFLATE decoder (RFC 1951). `std.compress` is faster and ten times the code, which every
+/// page would download for the few archives that need it.
+namespace parse
+
+priv const MAX_BITS: u64 = 15
+/// The order in which a dynamic block stores the lengths of its code length codes.
+priv const LENGTH_ORDER: [u8; 19] = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]
+
+/// Bits are taken low first. `held` never counts bits past the end of the input.
+priv struct Bits { src: [u8], at: u64, word: u64, held: u32 }
+
+/// Indexed by the next `bits` bits of input: symbol << 4 | code length, or 0 for no such code.
+priv struct Codes { table: Vec<u16>, bits: u32 }
+
+@inline(never) @overflow(wrap)
+priv fn refill(mut b: Bits) {
+    while b.held <= 56 && b.at < b.src.len() {
+        b.word |= b.src[b.at].to_u64() << b.held.to_u64()
+        b.held += 8
+        b.at += 1
+    }
+}
+
+/// The next `n` bits, at most 16.
+@inline(never) @overflow(wrap)
+priv fn take_bits(mut b: Bits, n: u32) -> u32 fails { Error } {
+    if b.held < n { refill(mut b) }
+    if b.held < n { fail .NotLottie }
+    let v = b.word & (1u64 << n.to_u64()) - 1
+    b.word = b.word >> n.to_u64()
+    b.held -= n
+    v.to_u32()
+}
+
+@inline(never) @overflow(wrap)
+priv fn take_symbol(mut b: Bits, c: Codes) -> u32 fails { Error } {
+    if b.held < 15 { refill(mut b) }
+    let e = c.table[b.word & (1u64 << c.bits.to_u64()) - 1].to_u32()
+    let n = e & 15
+    if n == 0 || n > b.held { fail .NotLottie }
+    b.word = b.word >> n.to_u64()
+    b.held -= n
+    e >> 4
+}
+
+/// Builds the canonical code for `lengths`. Incomplete codes are legal and simply have holes.
+@inline(never) @overflow(wrap)
+priv fn set_codes(mut c: Codes, lengths: [u8]) fails { Error } {
+    let next: [u32; 16] = [0; 16]
+    let max: u64 = 1
+    for n in lengths {
+        next[n] += 1
+        if n.to_u64() > max { max = n.to_u64() }
+    }
+    // Counts become the first code of each length.
+    let code: u32 = 0
+    next[0] = 0
+    for n in 1..=MAX_BITS {
+        let count = next[n]
+        next[n] = code
+        code += count
+        if code > 1u32 << n.to_u32() { fail .NotLottie }
+        code = code << 1
+    }
+    let size: u64 = 1u64 << max
+    c.bits = max.to_u32()
+    c.table.clear()
+    for _ in 0..size { c.table.push(0) }
+    for symbol in 0..lengths.len() {
+        let n = lengths[symbol].to_u64()
+        if n == 0 { continue }
+        let at = (next[n].reverse_bits() >> (32 - n).to_u32()).to_u64()
+        next[n] += 1
+        while at < size {
+            c.table[at] = (symbol << 4 | n).to_u16()
+            at += 1u64 << n
+        }
+    }
+}
+
+/// Decompresses `src`, which must come to exactly `size` bytes.
+priv fn inflate(src: [u8], size: u64) -> Vec<u8> fails { Error } {
+    // The format cannot do better than 1:1032, so a small file cannot ask for a big buffer.
+    if size / 1032 > src.len() + 1 { fail .NotLottie }
+    let out: Vec<u8> = Vec.with_capacity(size)
+    let b = Bits { src, at: 0, word: 0, held: 0 }
+    let codes = Codes { table: [], bits: 0 }
+    let dists = Codes { table: [], bits: 0 }
+    loop {
+        let last = take_bits(mut b, 1)? == 1
+        let kind = take_bits(mut b, 2)?
+        if kind == 0 { stored_block(mut b, size, mut out)? } else {
+            if kind == 1 { fixed_codes(mut codes, mut dists)? } else if kind == 2 { dynamic_codes(mut b, mut codes, mut dists)? } else {
+                fail .NotLottie
+            }
+            coded_block(mut b, codes, dists, size, mut out)?
+        }
+        if last { break }
+    }
+    if out.len() != size { fail .NotLottie }
+    out
+}
+
+@overflow(wrap)
+priv fn stored_block(mut b: Bits, size: u64, mut out: Vec<u8>) fails { Error } {
+    let _ = take_bits(mut b, b.held & 7)?
+    let n = take_bits(mut b, 16)?.to_u64()
+    if take_bits(mut b, 16)?.to_u64() != (n ^ 0xFFFF) { fail .NotLottie }
+    // Whole bytes already taken into `word` go back.
+    let at = b.at - (b.held >> 3).to_u64()
+    if n > b.src.len() - at || n > size - out.len() { fail .NotLottie }
+    out.push_bytes(b.src[at..at + n])
+    b.at = at + n
+    b.word = 0
+    b.held = 0
+}
+
+priv fn fixed_codes(mut codes: Codes, mut dists: Codes) fails { Error } {
+    let lengths: [u8; 288] = [8; 288]
+    for i in 144..256u64 { lengths[i] = 9 }
+    for i in 256..280u64 { lengths[i] = 7 }
+    set_codes(mut codes, lengths)?
+    let five: [u8; 30] = [5; 30]
+    set_codes(mut dists, five)?
+}
+
+@overflow(wrap)
+priv fn dynamic_codes(mut b: Bits, mut codes: Codes, mut dists: Codes) fails { Error } {
+    let literals = take_bits(mut b, 5)?.to_u64() + 257
+    let distances = take_bits(mut b, 5)?.to_u64() + 1
+    let used = take_bits(mut b, 4)?.to_u64() + 4
+    let lengths: [u8; 320] = [0; 320]
+    for i in 0..used { lengths[LENGTH_ORDER[i]] = take_bits(mut b, 3)?.to_u8() }
+    set_codes(mut codes, lengths[0..19])?
+    lengths = [0; 320]
+    let total = literals + distances
+    let n: u64 = 0
+    while n < total {
+        let symbol = take_symbol(mut b, codes)?
+        if symbol < 16 {
+            lengths[n] = symbol.to_u8()
+            n += 1
+            continue
+        }
+        let value: u8 = 0
+        let count: u32 = 0
+        if symbol == 16 {
+            if n == 0 { fail .NotLottie }
+            value = lengths[n - 1]
+            count = take_bits(mut b, 2)? + 3
+        } else { count = if symbol == 17 { take_bits(mut b, 3)? + 3 } else { take_bits(mut b, 7)? + 11 } }
+        if n + count.to_u64() > total { fail .NotLottie }
+        for _ in 0..count {
+            lengths[n] = value
+            n += 1
+        }
+    }
+    set_codes(mut codes, lengths[0..literals])?
+    set_codes(mut dists, lengths[literals..total])?
+}
+
+@overflow(wrap)
+priv fn coded_block(mut b: Bits, codes: Codes, dists: Codes, size: u64, mut out: Vec<u8>) fails { Error } {
+    loop {
+        let symbol = take_symbol(mut b, codes)?
+        if symbol < 256 {
+            if out.len() == size { fail .NotLottie }
+            out.push(symbol.to_u8())
+            continue
+        }
+        if symbol == 256 { return }
+        // Both tables of the RFC follow from these formulas, except for the last length.
+        let len = symbol - 254
+        if symbol > 285 { fail .NotLottie }
+        if symbol == 285 { len = 258 } else if symbol >= 265 {
+            let extra = (symbol - 261) >> 2
+            len = (4 + (symbol - 1 & 3) << extra) + 3 + take_bits(mut b, extra)?
+        }
+        let d = take_symbol(mut b, dists)?
+        if d > 29 { fail .NotLottie }
+        let back = d + 1
+        if d >= 4 {
+            let extra = (d >> 1) - 1
+            back = (2 + (d & 1) << extra) + 1 + take_bits(mut b, extra)?
+        }
+        let from = out.len() - back.to_u64()
+        if back.to_u64() > out.len() || len.to_u64() > size - out.len() { fail .NotLottie }
+        // One by one, because a match may overlap what it is producing.
+        for i in 0..len { out.push(out[from + i.to_u64()]) }
+    }
+}

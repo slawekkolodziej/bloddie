@@ -1,0 +1,107 @@
+/// Assets, and the graph of compositions that contain each other.
+namespace parse
+
+/// Nesting limit of precomps, and a limit on the layers one frame can expand to. Ten layers of ten
+/// layers of ten layers fits in a very small file.
+priv const MAX_NESTING: u32 = 32
+priv const MAX_EXPANDED: u32 = 1 << 18
+
+/// Names every asset first, because layers may refer to later ones, then parses the layers.
+priv fn asset_list(mut l: Loader, v: Val, range: Range) {
+    let layers: Vec<Val> = []
+    let it = l.j.items(v)
+    loop {
+        let item = l.j.next(mut it)
+        if !item.exists() { break }
+        let o = l.j.open(item)
+        let id = id_name(mut l, get(l, o, K_ID))
+        let sub = get(l, o, K_LAYERS)
+        let def: Def = if sub.exists() {
+            layers.push(sub)
+            .Comp { index: layers.len().to_u32() }
+        } else { image(mut l, o) }
+        while l.defs.len() <= id.to_u64() { l.defs.push(.None) }
+        // The first asset with an id wins, as in lottie-web.
+        if l.defs[id] is .None { l.defs[id] = def }
+        l.j.close(o)
+    }
+    for _ in 0..layers.len() { l.c.comps.push(model.CompRef { layers: model.Span { at: 0, len: 0 } }) }
+    for i in 0..layers.len() { l.c.comps[i + 1].layers = layer_list(mut l, layers[i], range) }
+}
+
+/// An image asset, or the one its slot puts there. Sounds have no size and are not images.
+priv fn image(mut l: Loader, o: Obj) -> Def {
+    let sid = get(l, o, K_SID)
+    if sid.exists() {
+        let slot = id_name(mut l, sid)
+        let given = l.j.open(slot_value(mut l, slot))
+        let found: Def = if get(l, given, 'p').exists() { image_source(mut l, given) } else { .None }
+        l.j.close(given)
+        if found is .Image(_) { return found }
+    }
+    image_source(mut l, o)
+}
+
+priv fn image_source(mut l: Loader, o: Obj) -> Def {
+    let file = text(l, o, 'p')
+    if file.is_empty() || !get(l, o, 'w').exists() { return .None }
+    let src: Vec<u8> = []
+    if !starts(file, "data:") { src.push_bytes(text(l, o, 'u')) }
+    src.push_bytes(file)
+    let image = model.Image { name: name(mut l, o, K_ID), width: num(l, o, 'w', 0.0), height: num(l, o, 'h', 0.0), src: intern(mut l, to_text(src)) }
+    l.c.images.push(image)
+    .Image { index: l.c.images.len().to_u32() - 1 }
+}
+
+/// What is known about a composition once everything inside it has been visited.
+@derive(Copy)
+priv struct Visit { height: u32, layers: u32, has_text: bool, next: u32, state: u8 }
+
+/// Turns precomp layers that would recurse, nest too deeply or expand to too much into nulls.
+/// Depth first with an explicit stack: chains can be as long as the file.
+@overflow(wrap)
+priv fn check_graph(mut l: Loader) {
+    let seen: Vec<Visit> = Vec.filled<Visit>(l.c.comps.len(), Visit { height: 0, layers: 0, has_text: false, next: 0, state: 0 })
+    let stack: Vec<u32> = []
+    for root in 0..l.c.comps.len() {
+        if seen[root].state != 0 { continue }
+        stack.push(root.to_u32())
+        seen[root].state = 1
+        while stack.len() > 0 {
+            let c = stack[stack.len() - 1]
+            let v = seen[c]
+            let span = l.c.comps[c].layers
+            if v.next == span.len {
+                seen[c].state = 2
+                stack.truncate(stack.len() - 1)
+                continue
+            }
+            let at = span.at + v.next
+            if l.c.layers[at].kind is .Precomp { comp, .. } {
+                let sub = seen[comp]
+                if sub.state == 0 {
+                    stack.push(comp)
+                    seen[comp].state = 1
+                    // Comes back to this layer when `comp` is done.
+                    continue
+                }
+                if sub.state == 1 || sub.height + 1 >= MAX_NESTING || sub.layers + v.layers > MAX_EXPANDED {
+                    warn(mut l, if sub.state == 1 { "circular precomp" } else { "precomps nest too deeply" })
+                    l.c.layers[at].kind = .Null
+                } else {
+                    v.height = std.num.max<u32>(v.height, sub.height + 1)
+                    v.layers += sub.layers
+                    v.has_text = v.has_text || sub.has_text
+                }
+            } else if l.c.layers[at].kind is .Text(_) { v.has_text = true }
+            v.layers += 1
+            v.next += 1
+            seen[c] = v
+        }
+    }
+    // A glyph drawn from a composition with text in it could contain itself.
+    for i in 0..l.c.glyphs.len() {
+        let g = l.c.glyphs[i]
+        if g.comp != model.NONE && (seen[g.comp].has_text || seen[g.comp].height + 1 >= MAX_NESTING) { l.c.glyphs[i].comp = model.NONE }
+    }
+}

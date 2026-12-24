@@ -1,0 +1,112 @@
+namespace geom
+
+priv fn merged(a: Path, b: Path, op: MergeOp) -> Path {
+    let s = Scratch.new()
+    let out = Path.new()
+    merge(a, b, op, 0.05, mut s, mut out)
+    out
+}
+
+priv fn merged_area(a: Path, b: Path, op: MergeOp) -> f32 { filled_area(merged(a, b, op), 1500, false) }
+
+test "merge gives the exact areas of two overlapping squares" {
+    let a = square(0.0, 0.0, 10.0)
+    let b = square(5.0, 5.0, 10.0)
+    assert close_to(merged_area(a, b, .Union), 175.0, 0.1)
+    assert close_to(merged_area(a, b, .Subtract), 75.0, 0.1)
+    assert close_to(merged_area(a, b, .Intersect), 25.0, 0.1)
+    assert close_to(merged_area(a, b, .Exclude), 150.0, 0.1)
+    assert count_contours(merged(a, b, .Merge)) == 2
+    assert merged(a, b, .Union).pts.len() == 8
+}
+
+test "merge handles coincident and touching outlines" {
+    let a = square(0.0, 0.0, 10.0)
+    assert close_to(merged_area(a, a, .Union), 100.0, 0.01)
+    assert merged(a, a, .Subtract).is_empty() && merged(a, a, .Exclude).is_empty()
+    // Two halves sharing an edge become one outline.
+    let joined = merged(a, square(10.0, 0.0, 10.0), .Union)
+    assert count_contours(joined) == 1 && close_to(filled_area(joined, 100, false), 200.0, 0.01)
+    // A square on part of another one's edge.
+    assert close_to(merged_area(a, square(3.0, 0.0, 4.0), .Subtract), 84.0, 0.05)
+    // Touching corners stay two contours.
+    assert count_contours(merged(a, square(10.0, 10.0, 10.0), .Union)) == 2
+}
+
+test "merge leaves a hole that either fill rule shows" {
+    let p = merged(circle(50.0, 50.0, 40.0), circle(50.0, 50.0, 20.0), .Subtract)
+    assert count_contours(p) == 2
+    let ring = std.f32.PI * (1600.0 - 400.0)
+    assert close_to(filled_area(p, 2000, false), ring, 3.0) && close_to(filled_area(p, 2000, true), ring, 3.0)
+}
+
+test "merge keeps curves as curves" {
+    let p = merged(circle(40.0, 50.0, 20.0), circle(60.0, 50.0, 20.0), .Union)
+    assert p.verbs.len() <= 12
+    let line: u64 = 0
+    for v in p.verbs { if v == .Line { line += 1 } }
+    assert line == 0
+}
+
+test "merge returns distant paths as they are" {
+    let a = circle(0.0, 0.0, 10.0)
+    let b = circle(100.0, 0.0, 10.0)
+    assert merged(a, b, .Union).pts.len() == a.pts.len() * 2
+    assert merged(a, b, .Subtract).pts.len() == a.pts.len()
+    assert merged(a, b, .Intersect).is_empty()
+}
+
+test "merge resolves self-crossing input by the nonzero rule" {
+    let bow = Path.new()
+    bow.move_to(vec2(0.0, 0.0))
+    bow.line_to(vec2(10.0, 10.0))
+    bow.line_to(vec2(10.0, 0.0))
+    bow.line_to(vec2(0.0, 10.0))
+    bow.close()
+    let p = merged(bow, Path.new(), .Union)
+    assert count_contours(p) == 2 && close_to(filled_area(p, 1000, false), 50.0, 0.1)
+}
+
+test "merge areas obey inclusion and exclusion" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for _ in 0..6u32 {
+        let a = random_path(mut rng, 1 + rng.below(2), 2 + rng.below(6))
+        let b = random_path(mut rng, 1 + rng.below(2), 2 + rng.below(6))
+        let (fa, fb) = (filled_area(a, 1500, false), filled_area(b, 1500, false))
+        let (u, i) = (merged_area(a, b, .Union), merged_area(a, b, .Intersect))
+        let (d, x) = (merged_area(a, b, .Subtract), merged_area(a, b, .Exclude))
+        let eps: f32 = 25.0
+        assert u >= fa.max(fb) - eps && i <= fa.min(fb) + eps
+        assert close_to(u + i, fa + fb, eps)
+        assert close_to(d, fa - i, eps)
+        assert close_to(x, u - i, eps)
+    }
+}
+
+test "merge agrees with the operands point by point" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for _ in 0..4u32 {
+        let a = random_path(mut rng, 2, 5)
+        let b = random_path(mut rng, 2, 5)
+        for op in [MergeOp.Union, MergeOp.Subtract, MergeOp.Intersect, MergeOp.Exclude] {
+            let p = merged(a, b, op)
+            for _ in 0..60u32 {
+                let q = random_point(mut rng)
+                if near_outline(a, q, 0.15) || near_outline(b, q, 0.15) { continue }
+                assert (winding_at(p, q) != 0) == is_inside(op, winding_at(a, q), winding_at(b, q))
+            }
+        }
+    }
+}
+
+test "merge gives up on absurd input without stalling" {
+    let rng = std.rand.seeded(3)
+    let p = Path.new()
+    p.move_to(ORIGIN)
+    for _ in 0..3000u32 { p.line_to(random_point(mut rng)) }
+    p.close()
+    assert !merged(p, square(0.0, 0.0, 50.0), .Union).is_empty()
+    let nan: f32 = 0.0 / 0.0
+    assert merged(row(nan), square(0.0, 0.0, 1.0), .Union).is_empty()
+    assert merged(Path.new(), Path.new(), .Exclude).is_empty()
+}

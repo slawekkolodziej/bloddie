@@ -1,0 +1,134 @@
+namespace eval
+
+// Path modifiers. Each works in its item's own space, with lengths scaled so that they come out
+// right in the modifier's group; results are appended to `Evaluator.geo`.
+
+/// Applies one modifier to every path collected since `first`.
+priv fn modify(mut ev: Evaluator, comp: model.Comp, kind: model.ShapeKind, t: f32, first: u64) {
+    if kind is .Trim { start, end, offset, each } {
+        let window = Trim {
+            start: percent_at(comp, start, t, 0.0), end: percent_at(comp, end, t, 1.0)
+            offset: num_at(comp, offset, t, 0.0) / 360.0
+        }
+        trim_items(mut ev, window, each, first)
+        return
+    }
+    for i in first..ev.items.len() {
+        let scale = ev.items[i].mat.mean_scale()
+        // A path squashed flat cannot be seen, and has no size to scale lengths by.
+        if !(scale > 1e-6) { continue }
+        load_item(mut ev, i)
+        match kind {
+            .Round { radius } => geom.round_corners(ev.src, num_at(comp, radius, t, 0.0) / scale, mut ev.work, mut ev.dst)
+            .Pucker { amount } => geom.pucker_bloat(ev.src, percent_at(comp, amount, t, 0.0), mut ev.work, mut ev.dst)
+            .Zigzag { size, ridges, smooth } =>
+                geom.zigzag(ev.src, num_at(comp, size, t, 0.0) / scale, num_at(comp, ridges, t, 0.0), smooth, mut ev.work, mut ev.dst)
+            .Twist { angle, center } => {
+                let c = vec2_at(comp, center, t, geom.ORIGIN)
+                let back = geom.Mat { tx: 0.0, ty: 0.0, ..ev.items[i].mat }.invert() ?? geom.IDENTITY
+                geom.twist(ev.src, num_at(comp, angle, t, 0.0), back.apply(c), mut ev.work, mut ev.dst)
+            }
+            .Offset { amount, join, miter } => geom.offset_path(
+                ev.src, num_at(comp, amount, t, 0.0) / scale, join_of(join), num_at(comp, miter, t, 4.0)
+                TOLERANCE / scale, mut ev.work, mut ev.dst
+            )
+            _ => continue
+        }
+        store_item(mut ev, i)
+    }
+}
+
+/// Fractions of the length; `offset` is in turns.
+@derive(Copy)
+priv struct Trim { start: f32, end: f32, offset: f32 }
+
+/// `each`: every path on its own. Otherwise they are one long path, topmost first, measured as they
+/// appear in the modifier's group.
+priv fn trim_items(mut ev: Evaluator, w: Trim, each: bool, first: u64) {
+    if w.start.min(w.end) <= 0.0 && w.start.max(w.end) >= 1.0 { return }
+    let total: f32 = 0.0
+    if !each {
+        for i in first..ev.items.len() {
+            load_item(mut ev, i)
+            total += ev.src.length(mut ev.work) * ev.items[i].mat.mean_scale()
+        }
+    }
+    let before: f32 = 0.0
+    for i in first..ev.items.len() {
+        load_item(mut ev, i)
+        if each {
+            geom.trim(ev.src, w.start, w.end, w.offset, true, mut ev.work, mut ev.dst)
+        } else {
+            let scale = ev.items[i].mat.mean_scale()
+            if !(scale > 1e-6) { continue }
+            geom.trim_run(ev.src, w.start, w.end, w.offset, before / scale, total / scale, mut ev.work, mut ev.dst)
+            before += ev.src.length(mut ev.work) * scale
+        }
+        store_item(mut ev, i)
+    }
+}
+
+/// Combines every path since `first` into one, in the group's space.
+priv fn merge(mut ev: Evaluator, mode: model.MergeMode, first: u64) {
+    if ev.items.len() == first { return }
+    if mode == .Merge {
+        ev.dst.clear()
+        for i in first..ev.items.len() { append_run(mut ev.dst, ev.geo, ev.items[i].path, ev.items[i].mat) }
+    } else {
+        combine(mut ev, bool_op(mode), first)
+    }
+    ev.items.truncate(first + 1)
+    ev.items[first].mat = geom.IDENTITY
+    store_item(mut ev, first)
+}
+
+/// Writes the boolean combination of every path since `first` to `ev.dst`. By far the slowest path
+/// operation, and most of its operands only move together with their group, so it is remembered.
+priv fn combine(mut ev: Evaluator, op: geom.MergeOp, first: u64) {
+    let h = mix(2, match op { .Merge | .Union => 0u64, .Subtract => 1, .Intersect => 2, .Exclude => 3 })
+    for i in first..ev.items.len() {
+        place_item(mut ev, i)
+        h = mix_path(h, ev.next)
+    }
+    let key = sealed(h)
+    if recall(mut ev.memo, key, mut ev.dst) { return }
+    place_item(mut ev, first)
+    std.mem.swap(mut ev.dst, mut ev.next)
+    for i in first + 1..ev.items.len() {
+        // `dst` holds the result so far.
+        std.mem.swap(mut ev.src, mut ev.dst)
+        place_item(mut ev, i)
+        geom.merge(ev.src, ev.next, op, TOLERANCE * 0.2, mut ev.work, mut ev.dst)
+    }
+    learn(mut ev.memo, key, ev.dst)
+}
+
+/// Copies item `i`, in the group's space, into `ev.next`.
+priv fn place_item(mut ev: Evaluator, i: u64) {
+    ev.next.clear()
+    append_run(mut ev.next, ev.geo, ev.items[i].path, ev.items[i].mat)
+}
+
+/// Copies item `i` into `ev.src`.
+@inline
+priv fn load_item(mut ev: Evaluator, i: u64) {
+    ev.src.clear()
+    append_run(mut ev.src, ev.geo, ev.items[i].path, geom.IDENTITY)
+}
+
+/// Makes `ev.dst` the path of item `i`.
+priv fn store_item(mut ev: Evaluator, i: u64) {
+    let from = geo_mark(ev)
+    // Out of budget the path vanishes rather than growing the pool without bound.
+    if spend(mut ev, ev.dst.pts.len()) { ev.geo.append(ev.dst, geom.IDENTITY) }
+    ev.items[i].path = geo_since(ev, from)
+}
+
+priv fn bool_op(m: model.MergeMode) -> geom.MergeOp {
+    match m {
+        .Merge | .Add => .Union
+        .Subtract => .Subtract
+        .Intersect => .Intersect
+        .Exclude => .Exclude
+    }
+}

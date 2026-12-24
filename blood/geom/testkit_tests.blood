@@ -1,0 +1,122 @@
+/// Measuring helpers shared by the geometry tests.
+namespace geom
+
+@derive(Copy)
+priv struct Hit { x: f32, w: i32 }
+
+/// Area a nonzero (or even-odd) fill of `p` covers, by `rows` exact horizontal cuts.
+priv fn filled_area(p: Path, rows: u32, even_odd: bool) -> f32 {
+    let flat = Path.new()
+    let c = Contour.new()
+    flat.append_flat(p, 0.002, mut c)
+    let box = flat.bounds()
+    if box.is_empty() { return 0.0 }
+    let h = (box.y1 - box.y0) / rows.to_f32()
+    let sum: f64 = 0.0
+    let hits: Vec<Hit> = []
+    for row in 0..rows {
+        let y = box.y0 + h * (row.to_f32() + 0.5)
+        hits.clear()
+        row_hits(flat, y, mut hits)
+        hits.sort_unstable_by { a, b => if a.x < b.x { Ordering.Less } else if a.x > b.x { Ordering.Greater } else { Ordering.Equal } }
+        let wind: i32 = 0
+        for i in 0..hits.len() {
+            let inside = if even_odd { wind % 2 != 0 } else { wind != 0 }
+            if inside { sum += (hits[i].x - hits[i - 1].x).to_f64() }
+            wind += hits[i].w
+        }
+    }
+    sum.to_f32() * h
+}
+
+priv fn row_hits(flat: Path, y: f32, mut hits: Vec<Hit>) {
+    let c = Contour.new()
+    let at = Cursor {}
+    while flat.next_contour(mut at, mut c) {
+        for s in c.segs { edge_hit(s.c.p0, s.c.p3, y, mut hits) }
+        // Fills close open contours.
+        if !c.closed && c.segs.len() > 0 { edge_hit(c.segs[c.segs.len() - 1].c.p3, c.start, y, mut hits) }
+    }
+}
+
+priv fn edge_hit(a: Vec2, b: Vec2, y: f32, mut hits: Vec<Hit>) {
+    if (a.y <= y) == (b.y <= y) { return }
+    hits.push(Hit { x: a.x + (b.x - a.x) * ((y - a.y) / (b.y - a.y)), w: if a.y < b.y { 1 } else { -1 } })
+}
+
+priv fn winding_at(p: Path, q: Vec2) -> i32 {
+    let flat = Path.new()
+    let c = Contour.new()
+    flat.append_flat(p, 0.002, mut c)
+    let hits: Vec<Hit> = []
+    row_hits(flat, q.y, mut hits)
+    let w: i32 = 0
+    for h in hits { if h.x < q.x { w += h.w } }
+    w
+}
+
+priv fn close_to(a: f32, b: f32, eps: f32) -> bool { (a - b).abs() <= eps }
+
+priv fn same_point(a: Vec2, b: Vec2, eps: f32) -> bool { a.sub(b).len() <= eps }
+
+priv fn count_contours(p: Path) -> u64 {
+    let n: u64 = 0
+    for v in p.verbs { if v == .Move { n += 1 } }
+    n
+}
+
+/// Reproducible paths: lines, curves, cusps, repeated points, open and closed contours.
+priv fn random_path(mut rng: std.rand.Rng, contours: u64, segs: u64) -> Path {
+    let p = Path.new()
+    for _ in 0..contours {
+        let last = random_point(mut rng)
+        p.move_to(last)
+        for _ in 0..segs {
+            let to = random_point(mut rng)
+            match rng.below(6) {
+                0 | 1 => p.line_to(to)
+                2 => p.line_to(last)
+                3 => p.cubic_to(last, to, to)
+                _ => p.cubic_to(random_point(mut rng), random_point(mut rng), to)
+            }
+            last = p.pts[p.pts.len() - 1]
+        }
+        if rng.below(3) > 0 { p.close() }
+    }
+    p
+}
+
+priv fn random_point(mut rng: std.rand.Rng) -> Vec2 { vec2(rng.range_f32(0.0, 100.0), rng.range_f32(0.0, 100.0)) }
+
+priv fn square(x: f32, y: f32, side: f32) -> Path {
+    let p = Path.new()
+    p.add_rect(vec2(x + side * 0.5, y + side * 0.5), vec2(side, side), 0.0, false)
+    p
+}
+
+priv fn circle(x: f32, y: f32, r: f32) -> Path {
+    let p = Path.new()
+    p.add_ellipse(vec2(x, y), vec2(r * 2.0, r * 2.0), false)
+    p
+}
+
+test "the measuring helpers agree with known areas" {
+    assert close_to(filled_area(square(0.0, 0.0, 10.0), 100, false), 100.0, 0.01)
+    assert close_to(filled_area(circle(5.0, 5.0, 10.0), 2000, false), 314.16, 0.3)
+    assert winding_at(square(0.0, 0.0, 10.0), vec2(5.0, 5.0)) != 0
+    assert winding_at(square(0.0, 0.0, 10.0), vec2(15.0, 5.0)) == 0
+}
+
+/// Whether `q` is within `eps` of the filled outline of `p`.
+priv fn near_outline(p: Path, q: Vec2, eps: f32) -> bool {
+    let c = Contour.new()
+    let shut = Path.new()
+    let at = Cursor {}
+    while p.next_contour(mut at, mut c) {
+        c.closed = true
+        shut.push_contour(c)
+    }
+    let flat = Path.new()
+    flat.append_flat(shut, 0.01, mut c)
+    distance_to(flat, q) < eps
+}

@@ -1,0 +1,60 @@
+namespace parse
+
+priv const SLOTTED: str = "{\"slots\":{\"tint\":{\"p\":{\"a\":0,\"k\":[0,1,0]}},\"label\":{\"p\":{\"k\":[{\"t\":0,\"s\":{\"s\":9,\"f\":\"A\",\"t\":\"from slot\"}}]}}},\"layers\":[{\"ty\":4,\"ks\":{\"r\":{\"sid\":\"spin\",\"k\":15}},\"shapes\":[{\"ty\":\"fl\",\"c\":{\"sid\":\"tint\",\"k\":[1,0,0]}},{\"ty\":\"st\",\"c\":{\"sid\":\"tint\"},\"w\":{\"k\":2}},{\"ty\":\"gf\",\"g\":{\"p\":1,\"k\":{\"sid\":\"ramp\",\"k\":[0,1,1,1]}}}]},{\"ty\":5,\"t\":{\"d\":{\"sid\":\"label\",\"k\":[]}}}]}"
+
+priv fn fill_color(c: model.Comp) -> Vec<f32> { if c.shapes[0].kind is .Fill { color, .. } { value_of(c, color) } else { [] } }
+priv fn stroke_color(c: model.Comp) -> model.Prop {
+    if c.shapes[1].kind is .Stroke { color, .. } { color } else { model.Prop.absent() }
+}
+
+test "slot values from the file replace the property's own" {
+    let c = load(SLOTTED)?.comp
+    assert fill_color(c) == [0.0, 1.0, 0.0] && value_of(c, stroke_color(c)) == [0.0, 1.0, 0.0]
+    assert c.names[stroke_color(c).slot] == "tint"
+    assert c.names[c.docs[c.texts[0].doc.at].text] == "from slot"
+    // Without a table entry the property keeps its value and stays addressable.
+    let spin = first_transform(c).rot
+    assert value_of(c, spin) == [15.0] && c.names[spin.slot] == "spin"
+}
+
+test "an override reaches every property with the slot, and an empty one takes it back" {
+    let Loaded { comp: c, slots: s, .. } = load(SLOTTED)?
+    let size = c.nums.len()
+    assert s.set(mut c, "tint", "{\"k\":[0,0,1]}")?
+    assert fill_color(c) == [0.0, 0.0, 1.0] && value_of(c, stroke_color(c)) == [0.0, 0.0, 1.0]
+    assert s.set(mut c, "tint", "{\"k\":[{\"t\":0,\"s\":[0,0,0]},{\"t\":5,\"s\":[1,1,1]}]}")?
+    assert stroke_color(c).keys.len == 2
+    assert s.set(mut c, "tint", "")?
+    assert fill_color(c) == [0.0, 1.0, 0.0] && c.nums.len() == size && c.keys.len() == 0
+}
+
+test "overrides combine and do not pile up" {
+    let Loaded { comp: c, slots: s, .. } = load(SLOTTED)?
+    let _ = s.set(mut c, "spin", "{\"k\":90}")?
+    let _ = s.set(mut c, "label", "{\"k\":[{\"t\":0,\"s\":{\"s\":5,\"f\":\"B\",\"t\":\"hello\"}}]}")?
+    let _ = s.set(mut c, "ramp", "{\"p\":2,\"k\":{\"k\":[0,1,1,1,1,0,0,0]}}")?
+    let size = c.nums.len()
+    for i in 0..50u64 { let _ = s.set(mut c, "ramp", "{\"p\":2,\"k\":{\"k\":[0,1,1,1,1,0,0,$i]}}")? }
+    assert c.nums.len() == size && value_of(c, first_transform(c).rot) == [90.0]
+    assert c.names[c.docs[c.texts[0].doc.at].text] == "hello" && c.gradients[0].color_stops == 2
+    let _ = s.set(mut c, "ramp", "")?
+    assert c.gradients[0].color_stops == 1 && c.names[c.docs[c.texts[0].doc.at].text] == "hello"
+}
+
+test "unknown slots and bad values change nothing" {
+    let Loaded { comp: c, slots: s, .. } = load(SLOTTED)?
+    assert !s.set(mut c, "nope", "{\"k\":1}")?
+    assert (try s.set(mut c, "tint", "{\"k\":[")) is .Err(_)
+    let _ = s.set(mut c, "tint", "{}")?
+    let _ = s.set(mut c, "ramp", "{\"k\":[]}")?
+    assert fill_color(c) == [0.0, 1.0, 0.0] && c.gradients[0].color_stops == 1
+}
+
+test "a slot that is large and used often stops expanding" {
+    let big = "0"
+    for _ in 0..200000u64 { big.push(",0") }
+    let s = "{\"slots\":{\"big\":{\"p\":{\"k\":[$big]}}},\"layers\":[{\"ty\":3}"
+    for _ in 0..1000u64 { s.push(",{\"ty\":3,\"ks\":{\"r\":{\"sid\":\"big\"}}}") }
+    s.push("]}")
+    assert load(s)?.warnings == ["too many uses of large slots"]
+}

@@ -1,0 +1,94 @@
+/// Archives: dotLottie versions 1 and 2, plain zips of a JSON file with its images, and gzipped JSON
+/// (Telegram's `.tgs`). Checksums are not verified; damaged data fails to inflate or to parse.
+namespace parse
+
+/// What one archive may unpack to, all images and fonts together.
+priv const MAX_ASSET_BYTES: u64 = 64 << 20
+priv const MAX_ENTRIES: u32 = 4096
+
+/// A file in the archive. `name` is where its path sits in the archive.
+@derive(Copy)
+priv struct Entry { name: u32, name_len: u32, method: u32, packed: u32, size: u32, header: u32 }
+
+priv fn is_zip(src: [u8]) -> bool { src.len() >= 22 && src[0] == 'P' && src[1] == 'K' }
+priv fn is_gzip(src: [u8]) -> bool { src.len() >= 18 && src[0] == 0x1F && src[1] == 0x8B && src[2] == 8 }
+
+/// Little-endian reads that answer 0 past the end.
+@overflow(wrap)
+priv fn u16_at(src: [u8], at: u64) -> u32 {
+    if at + 2 > src.len() { 0 } else { src[at].to_u32() | src[at + 1].to_u32() << 8 }
+}
+@overflow(wrap)
+priv fn u32_at(src: [u8], at: u64) -> u32 { u16_at(src, at) | u16_at(src, at + 2) << 16 }
+
+/// The central directory, without folders and macOS metadata.
+@overflow(wrap)
+priv fn list_entries(src: [u8]) -> Vec<Entry> fails { Error } {
+    let end = src.len() - 22
+    // The end record is last, before a comment of up to 64 KB.
+    let floor = if end > 0xFFFF { end - 0xFFFF } else { 0 }
+    while u32_at(src, end) != 0x0605_4B50 {
+        if end == floor { fail .NotLottie }
+        end -= 1
+    }
+    let count = std.num.min<u32>(u16_at(src, end + 10), MAX_ENTRIES)
+    let at = u32_at(src, end + 16).to_u64()
+    let out: Vec<Entry> = []
+    for _ in 0..count {
+        if u32_at(src, at) != 0x0201_4B50 { break }
+        let name_len = u16_at(src, at + 28)
+        let e = Entry {
+            name: at.to_u32() + 46, name_len, method: u16_at(src, at + 10), packed: u32_at(src, at + 20)
+            size: u32_at(src, at + 24), header: u32_at(src, at + 42)
+        }
+        at += 46 + (name_len + u16_at(src, at + 30) + u16_at(src, at + 32)).to_u64()
+        if at > src.len() { break }
+        let path = path_of(src, e)
+        if name_len > 0 && path[path.len() - 1] != '/' && !starts(path, "__MACOSX/") { out.push(e) }
+    }
+    out
+}
+
+@inline @overflow(wrap)
+priv fn path_of(src: [u8], e: Entry) -> [u8] { src[e.name..e.name + e.name_len] }
+
+/// Byte by byte: comparing slices with `==` brings in 5 KB of vector code.
+@inline(never)
+priv fn starts(s: [u8], with: [u8]) -> bool {
+    if s.len() < with.len() { return false }
+    for i in 0..with.len() { if s[i] != with[i] { return false } }
+    true
+}
+
+priv fn equal(a: [u8], b: [u8]) -> bool { a.len() == b.len() && starts(a, b) }
+
+@overflow(wrap)
+priv fn ends(s: [u8], with: [u8]) -> bool { s.len() >= with.len() && starts(s[s.len() - with.len()..], with) }
+
+@overflow(wrap)
+priv fn unpack(src: [u8], e: Entry, limit: u64) -> Vec<u8> fails { Error } {
+    let head = e.header.to_u64()
+    if u32_at(src, head) != 0x0403_4B50 { fail .NotLottie }
+    let from = head + 30 + (u16_at(src, head + 26) + u16_at(src, head + 28)).to_u64()
+    if from > src.len() || e.packed.to_u64() > src.len() - from { fail .NotLottie }
+    if e.size.to_u64() > limit { fail .Limits }
+    let body = src[from..from + e.packed.to_u64()]
+    if e.method == 0 { return body.to_vec() }
+    if e.method != 8 { fail .NotLottie }
+    inflate(body, e.size.to_u64())?
+}
+
+@overflow(wrap)
+priv fn gunzip(src: [u8]) -> Vec<u8> fails { Error } {
+    let n = src.len()
+    let flags = src[3]
+    let at: u64 = 10
+    if flags & 4 != 0 { at += 2 + u16_at(src, at).to_u64() }
+    // Name and comment, each ended by a zero.
+    for bit in [8u8, 16] { if flags & bit != 0 { at = if at < n { at + find(src[at..], 0) + 1 } else { n } } }
+    if flags & 2 != 0 { at += 2 }
+    if at + 8 > n { fail .NotLottie }
+    let size = u32_at(src, n - 4).to_u64()
+    if size > MAX_JSON { fail .Limits }
+    inflate(src[at..n - 8], size)?
+}

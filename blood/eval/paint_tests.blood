@@ -1,0 +1,62 @@
+namespace eval
+
+priv fn mk_stops(ramp: [f32], colors: u64) -> Vec<dlist.Stop> {
+    let out: Vec<dlist.Stop> = []
+    let _ = add_stops(ramp, colors, mut out)
+    out
+}
+
+test "color and opacity stops merge into one ramp" {
+    let s = mk_stops([0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 1.0, 0.5, 0.0, 1.0, 1.0], 2)
+    assert s.len() == 3
+    assert s[1].at == 0.5
+    assert near(s[1].color.r, 0.5, 0.0001) && s[1].color.a == 0.0
+    assert s[2].color == dlist.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }
+}
+
+test "opacity stops beyond the last color keep that color" {
+    let s = mk_stops([0.0, 1.0, 0.0, 0.0, 0.5, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0], 2)
+    assert s.len() == 3
+    assert s[2] == dlist.Stop { at: 1.0, color: dlist.Color { r: 0.0, g: 1.0, b: 0.0, a: 0.0 } }
+    assert near(s[1].color.a, 0.5, 0.0001)
+}
+
+test "stops never go backwards, whatever the file says" {
+    let s = mk_stops([0.8, 1.0, 0.0, 0.0, 0.2, 0.0, 1.0, 0.0, std.f32.NAN, 0.0, 0.0, 9.0], 3)
+    assert s.len() == 3
+    for i in 1..s.len() { assert s[i].at >= s[i - 1].at }
+    assert s[2].color.b == 1.0
+    assert mk_stops([], 4).len() == 0
+}
+
+priv fn mk_gradient(radial: bool, highlight: f32) -> (dlist.List, dlist.Paint) {
+    let c = mk_comp()
+    let ramp = mk_prop(mut c, [0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0])
+    let g = model.Gradient {
+        radial, start: mk_vec(mut c, 10.0, 20.0), end: mk_vec(mut c, 10.0, 60.0)
+        highlight: mk_num(mut c, highlight), highlight_angle: mk_num(mut c, 90.0), ramp, color_stops: 2
+    }
+    let ev = Evaluator.new()
+    let out = dlist.List.new()
+    let p = gradient(mut ev, c, g, 0.0, geom.Mat.scaling(2.0, 2.0), 0.5, mut out) ?? solid(rgb(0), 0.0)
+    (out, p)
+}
+
+test "a linear gradient maps device pixels to its offset" {
+    let (_, p) = mk_gradient(false, 0.0)
+    let .Linear { inv, alpha, .. } = p else { assert false; return }
+    assert alpha == 0.5
+    assert near(inv.apply(geom.vec2(33.0, 40.0)).x, 0.0, 0.0001)
+    assert near(inv.apply(geom.vec2(0.0, 120.0)).x, 1.0, 0.0001)
+}
+
+test "a radial gradient puts its highlight on the x axis of a unit circle" {
+    let (_, p) = mk_gradient(true, 50.0)
+    let .Radial { inv, focal, .. } = p else { assert false; return }
+    assert focal == 0.5
+    assert near_pt(inv.apply(geom.vec2(20.0, 40.0)), 0.0, 0.0, 0.0001)
+    // Turned 90 degrees from straight down: towards the left edge.
+    assert near_pt(inv.apply(geom.vec2(-60.0, 40.0)), 1.0, 0.0, 0.0001)
+    let (_, p) = mk_gradient(true, 100.0)
+    assert p is .Radial { .. }
+}

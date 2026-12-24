@@ -1,0 +1,68 @@
+namespace eval
+
+/// Twenty turning layers, each a stroked and filled rounded star that never changes shape.
+pub fn bench_static_strokes(mut b: std.perf.Bencher) -> u64 { play(mut b, turning(false)) }
+
+/// The same with a trim path running along each star.
+pub fn bench_animated_trims(mut b: std.perf.Bencher) -> u64 { play(mut b, turning(true)) }
+
+// `blood bench` grants no file access, so real files are timed by a test:
+// blood test -k "heavy corpus" --release --show-output
+test "timing heavy corpus files" {
+    provide { std.sys.Host } {
+        for name in ["motorcycle", "coding_ape", "man_and_pay_with_credit_card", "ph_onboarding_", "map_animation"] {
+            let path = "corpus/android/lottiefiles/$name.json"
+            if !std.sys.Fs.exists(path)? { continue }
+            let c = parse.load(std.sys.Fs.read(path)?)?.comp
+            let b = std.perf.Bencher.new(name)
+            assert play(mut b, c) > 0
+            std.sys.Stdio.eprintln("$name: ${(b.finish().stats.median_ns_per_iter / 1000.0).round()} us a frame")
+        }
+    }
+}
+
+priv fn play(mut b: std.perf.Bencher, c: model.Comp) -> u64 {
+    let ev = Evaluator.new()
+    let out = dlist.List.new()
+    let (w, h) = (c.width.to_u32(), c.height.to_u32())
+    let n: u64 = 0
+    while b.step() {
+        let t = c.in_point + (c.out_point - c.in_point) * (n % 60).to_f32() / 60.0
+        ev.frame(c, t, geom.IDENTITY, w, h, mut out)
+        n += 1
+    }
+    n + out.ops.len()
+}
+
+priv fn mk_ease(mut c: model.Comp, p: model.Prop) -> model.Prop {
+    let ease = mk_nums(mut c, [0.42, 0.0, 0.58, 1.0])
+    c.keys[p.keys.at.to_u64()].ease = ease
+    c.keys[p.keys.at.to_u64()].ease_dims = 1
+    p
+}
+
+priv fn turning(trimmed: bool) -> model.Comp {
+    let c = mk_comp()
+    c.width = 500.0
+    c.height = 500.0
+    let star: model.ShapeKind = .Star {
+        center: mk_vec(mut c, 0.0, 0.0), points: mk_num(mut c, 9.0), rot: mk_num(mut c, 0.0)
+        outer: mk_num(mut c, 40.0), outer_round: mk_num(mut c, 30.0)
+        inner: mk_num(mut c, 20.0), inner_round: mk_num(mut c, 30.0), polygon: false, reversed: false
+    }
+    let stroke = mk_stroke(mut c, 3.0)
+    c.strokes[0].join = .Round
+    c.strokes[0].cap = .Round
+    let run = mk_ease(mut c, mk_ramp(mut c, 0.0, 0.0, 60.0, 100.0))
+    let trim: model.ShapeKind = .Trim { start: model.Prop.absent(), end: run, offset: model.Prop.absent(), each: true }
+    let items = if trimmed { mk_items(mut c, [star, trim, stroke]) } else { mk_items(mut c, [star, stroke, mk_fill(mut c, 0.2, 0.4, 0.6)]) }
+    let rot = mk_ease(mut c, mk_ramp(mut c, 0.0, 0.0, 60.0, 360.0))
+    let ls: Vec<model.Layer> = []
+    for i in 0u32..20 {
+        let pos = mk_vec(mut c, (i % 5).to_f32() * 90.0 + 50.0, (i / 5).to_f32() * 100.0 + 80.0)
+        let transform = mk_tr(mut c, model.Transform { pos, rot, ..mk_transform() })
+        ls.push(model.Layer { transform, ..mk_layer(mut c, .Shape { items }) })
+    }
+    let _ = mk_list(mut c, ls)
+    c
+}

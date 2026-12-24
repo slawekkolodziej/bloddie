@@ -1,0 +1,35 @@
+namespace eval
+
+test "ease is exact at both ends, even when the curve is vertical there" {
+    assert ease(1.0, 0.0, 0.0, 1.0, 0.0) == 0.0
+    assert ease(1.0, 0.0, 0.0, 1.0, 1.0) == 1.0
+    assert ease(0.3, 5.0, 0.7, -4.0, -2.0) == 0.0
+    assert ease(0.3, 5.0, 0.7, -4.0, 2.0) == 1.0
+}
+
+test "ease matches CSS cubic-bezier values" {
+    // cubic-bezier(.25, .1, .25, 1) and (.42, 0, .58, 1), from bezier-easing in double precision.
+    assert near(ease(0.25, 0.1, 0.25, 1.0, 0.5), 0.802403, 0.0001)
+    assert near(ease(0.42, 0.0, 0.58, 1.0, 0.25), 0.129164, 0.0001)
+    assert near(ease(0.42, 0.0, 0.58, 1.0, 0.5), 0.5, 0.0001)
+}
+
+test "ease solves for time across every kind of curve" {
+    for a in 0u32..=10 {
+        for b in 0u32..=10 {
+            let x1 = a.to_f32() * 0.1
+            let x2 = b.to_f32() * 0.1
+            for i in 1u32..50 {
+                let x = i.to_f32() * 0.02
+                assert near(cubic(x1, x2, solve_ease(x1, x2, x)), x, 0.00001)
+            }
+        }
+    }
+}
+
+test "ease overshoots when its values do, and survives bad input" {
+    assert ease(0.3, 2.0, 0.6, 2.0, 0.5) > 1.2
+    assert ease(0.3, 0.0, 0.6, 1.0, std.f32.NAN) == 0.0
+    let v = ease(9.0, 0.0, -9.0, 1.0, 0.5)
+    assert v >= 0.0 && v <= 1.0
+}
