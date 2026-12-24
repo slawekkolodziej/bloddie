@@ -4,8 +4,8 @@ namespace compile
 /// Why an animation has to stay a Lottie file.
 pub struct Unfit { pub reason: str }
 
-/// Writes a composition for `binary.read`.
-pub fn write(c: model.Comp) -> Vec<u8> fails { Unfit } {
+/// Writes a composition for `binary.read`, with the images and fonts that come along.
+pub fn write(c: model.Comp, assets: [parse.Asset]) -> Vec<u8> fails { Unfit } {
     let w = new_writer()
     for x in [c.width, c.height, c.fps, c.in_point, c.out_point] { put_number(mut w, binary.NUMBER, x) }
     put_int(mut w, binary.COUNT, c.markers.len().to_u32())
@@ -42,7 +42,13 @@ pub fn write(c: model.Comp) -> Vec<u8> fails { Unfit } {
         put_int(mut w, binary.LINK, if g.comp == model.NONE { 0 } else { place[g.comp] + 1 })
         put_list(mut w, c, g.items)
     }
-    let file = finish(w)
+    put_int(mut w, binary.COUNT, assets.len().to_u32())
+    for a in assets {
+        put_int(mut w, binary.ENUM, if a.kind == .Image { 0 } else { 1 })
+        put_int(mut w, binary.LINK, a.index)
+        put_int(mut w, binary.COUNT, a.data.len().to_u32())
+    }
+    let file = finish(w, assets)
     // The reader has limits, and it has the last word on them.
     let _ = binary.read(file) catch { _ => fail Unfit { reason: "it is nested too deeply or too large" } }
     file

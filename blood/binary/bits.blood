@@ -10,6 +10,7 @@ priv struct Reader {
     end: [u32; 178]
     /// Set by the first thing that cannot be. From then on every integer is 0, so that all loops end.
     bad: bool
+    assets: Vec<parse.Asset>
     c: model.Comp
     /// What `props` and `numbers` read, until the next time.
     p: [model.Prop; 13]

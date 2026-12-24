@@ -1,0 +1,14 @@
+/// The compiler as WebAssembly, for build tools: exports named `bc_*`, called by packages/vite/src/compile.ts.
+Package {
+    name: "precompile"
+    caps: []
+    deps: [
+        Dep { name: "model", caps: [] }
+        Dep { name: "dlist", caps: [] }
+        Dep { name: "parse", caps: [] }
+        Dep { name: "binary", caps: [] }
+        Dep { name: "eval", caps: [] }
+        Dep { name: "compile", caps: [] }
+    ]
+    ffi: Ffi { symbols: ["bc_*"] }
+}

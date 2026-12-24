@@ -3,35 +3,52 @@ namespace binary
 
 pub fn is_binary(b: [u8]) -> bool { b.len() > HEAD && b[0] == MAGIC[0] && b[1] == MAGIC[1] && b[2] == MAGIC[2] }
 
+pub struct File {
+    pub comp: model.Comp
+    /// Images and fonts.
+    pub assets: Vec<parse.Asset>
+}
+
 /// Reads what `compile` wrote. Everything the parser promises about a composition holds for the result,
 /// whatever is in the file.
 @inline(never) @overflow(wrap)
-pub fn read(b: [u8]) -> model.Comp fails { Bad } {
+pub fn read(b: [u8]) -> File fails { Bad } {
     if !is_binary(b) || b[3] != VERSION { fail Bad {} }
     let sum: u32 = 0
     for i in 0..4 { sum = sum << 8 | b[4 + i].to_u32() }
     let src = b[HEAD..]
     if checksum(src) != sum { fail Bad {} }
     let r = Reader {
-        src, at: [0; 178], end: [0; 178], bad: false, c: model.Comp.new(), p: [ZERO; 13], n: [0.0; 17], last: [], props: [], lists: [], drawn: 0, deepest: 0, eases: [], shapes: [], layer: blank_layer()
+        src, at: [0; 178], end: [0; 178], bad: false, assets: [], c: model.Comp.new(), p: [ZERO; 13], n: [0.0; 17], last: [],
+        props: [], lists: [], drawn: 0, deepest: 0, eases: [], shapes: [], layer: blank_layer()
     }
-    if !find_lanes(mut r) { fail Bad {} }
+    let end = find_lanes(mut r)
+    if end == 0 { fail Bad {} }
     file(mut r)
-    if r.bad { fail Bad {} }
-    let c = model.Comp.new()
-    std.mem.swap(mut c, mut r.c)
-    c
+    for _ in 0..entries(mut r) {
+        let kind: parse.AssetKind = if int(mut r, ENUM) == 0 { .Image } else { .Font }
+        let index = int(mut r, LINK)
+        let len = int(mut r, COUNT)
+        if r.bad || len > src.len() - end { fail Bad {} }
+        r.assets.push(parse.Asset { kind, index, path: "", data: std.slice.to_vec(src[end..end + len.to_u64()]) })
+        end += len.to_u64()
+    }
+    if r.bad || end != src.len() { fail Bad {} }
+    let f = File { comp: model.Comp.new(), assets: [] }
+    std.mem.swap(mut f.comp, mut r.c)
+    std.mem.swap(mut f.assets, mut r.assets)
+    f
 }
 
-/// Reads the length of every lane.
+/// Reads the length of every lane. Answers where they end, or 0. Embedded files follow.
 @overflow(wrap)
-priv fn find_lanes(mut r: Reader) -> bool {
+priv fn find_lanes(mut r: Reader) -> u64 {
     let at: u64 = 0
     let lengths: [u32; 178] = [0; 178]
     for i in 0..178 {
         let shift: u32 = 0
         loop {
-            if at >= r.src.len() || shift > 28 { return false }
+            if at >= r.src.len() || shift > 28 { return 0 }
             let b = r.src[at].to_u32()
             at += 1
             lengths[i] |= (b & 127) << shift
@@ -40,12 +57,12 @@ priv fn find_lanes(mut r: Reader) -> bool {
         }
     }
     for i in 0..178 {
-        if lengths[i] > r.src.len() - at { return false }
+        if lengths[i] > r.src.len() - at { return 0 }
         r.at[i] = at.to_u32()
         at += lengths[i].to_u64()
         r.end[i] = at.to_u32()
     }
-    at == r.src.len()
+    at
 }
 
 priv fn blank_layer() -> model.Layer {

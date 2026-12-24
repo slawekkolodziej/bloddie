@@ -3,7 +3,8 @@
 ///
 /// It consists of small integers. Each goes to the lane for its meaning, a run of bytes of its own, because
 /// alike numbers next to each other are what deflate and brotli are good at. A file is four bytes that say
-/// what it is and in which version, a checksum, the length of every lane, and the lanes.
+/// what it is and in which version, a checksum, the length of every lane, the lanes, and the images and
+/// fonts one after another.
 ///
 /// An integer has seven bits in a byte, lowest first. All after the first go to a second lane.
 namespace binary

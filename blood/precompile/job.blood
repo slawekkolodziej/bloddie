@@ -1,0 +1,157 @@
+/// One animation on its way from Lottie to a compiled file. The host uses a fresh instance for each, so that
+/// one that traps takes nothing with it.
+namespace precompile
+
+pub const NOT_LOTTIE: i32 = -2
+/// The file has to stay as it is. The output says why.
+pub const UNFIT: i32 = -3
+pub const TOO_BIG: i32 = -4
+pub const BAD_ARGUMENT: i32 = -5
+
+pub struct Job {
+    priv comp: model.Comp
+    priv warnings: Vec<str>
+    priv assets: Vec<parse.Asset>
+    priv slots: bool
+    priv problem: i32
+    /// The answer of the last call that has one.
+    priv out: Vec<u8>
+}
+
+priv const JOB: std.hot.BoxKey<Job> = std.hot.box_key<Job>()
+
+priv fn with_job(h: u64, f: (mut Job) -> i32) -> i32 {
+    match move std.hot.try_box_ticket<Job>(h, JOB) {
+        .Claimed(ticket) => {
+            let (lease, job) = std.hot.box_open<Job>(move ticket)
+            let answer = f(mut job)
+            std.hot.box_restore<Job>(move lease, move job)
+            answer
+        },
+        .Busy => -1,
+        .Invalid => -1,
+    }
+}
+
+pub fn open(data: [u8]) -> u64 {
+    let job = Job { comp: model.Comp.new(), warnings: [], assets: [], slots: false, problem: 0, out: [] }
+    match (move try parse.load(data)) {
+        .Ok(loaded) => {
+            let parse.Loaded { comp, warnings, assets, slots, .. } = move loaded
+            job.comp = move comp
+            job.warnings = move warnings
+            job.assets = move assets
+            job.slots = slots.any()
+            embed(mut job)
+        }
+        .Err(e) => job.problem = match e { .NotLottie => NOT_LOTTIE, .Limits => TOO_BIG }
+    }
+    match move std.hot.try_box_new_shared_with_key<Job>(move job, JOB) { .Ok(h) => h, .Err(_) => 0 }
+}
+
+/// 0, or why the file could not be opened.
+pub fn problem(h: u64) -> i32 { with_job(h) { mut j => j.problem } }
+
+/// Width, height, frame rate, first and last frame, and the modules it takes to draw it.
+pub fn info(h: u64, mut out: [f32]) -> i32 {
+    with_job(h) { mut j =>
+        let c = j.comp
+        let all = [c.width, c.height, c.fps, c.in_point, c.out_point, eval.needs(c).to_f32()]
+        for i in 0..std.num.min(all.len(), out.len()) { out[i] = all[i] }
+        0
+    }
+}
+
+/// `data:` URIs become files.
+priv fn embed(mut j: Job) {
+    for i in 0..j.comp.images.len().to_u32() { embed_one(mut j, .Image, i, j.comp.images[i].src) }
+    for i in 0..j.comp.fonts.len().to_u32() { embed_one(mut j, .Font, i, j.comp.fonts[i].src) }
+}
+
+priv fn embed_one(mut j: Job, kind: parse.AssetKind, index: u32, name: u32) {
+    if !std.text.starts_with(j.comp.names[name], "data:") { return }
+    let uri: [u8] = j.comp.names[name]
+    let i: u64 = 0
+    while i < uri.len() && uri[i] != ',' { i += 1 }
+    // The letter before is that of "base64"; the others are percent-encoded text, which the browser can have.
+    if i == uri.len() || uri[i - 1] != '4' { return }
+    if (try std.enc.base64_decode_vec_with(uri[i + 1..], .Standard, .Lenient)).ok() is .Some(data) {
+        j.assets.push(parse.Asset { kind, index, path: "", data })
+    }
+}
+
+priv fn has(j: Job, kind: parse.AssetKind, index: u32) -> bool {
+    for a in j.assets { if a.kind == kind && a.index == index { return true } }
+    false
+}
+
+/// What the host may add: a line for every image (0) and font (1) with a source that is not in the file.
+/// Those with one that is are listed as well, without a source, so that the host can ask for them.
+pub fn sources(h: u64) -> i32 {
+    with_job(h) { mut j =>
+        let s = ""
+        for i in 0..j.comp.images.len().to_u32() { if !has(j, .Image, i) { s.push("0 $i ${j.comp.names[j.comp.images[i].src]}\n") } }
+        for i in 0..j.comp.fonts.len().to_u32() { if !has(j, .Font, i) { s.push("1 $i ${j.comp.names[j.comp.fonts[i].src]}\n") } }
+        answer(mut j, s)
+    }
+}
+
+/// What the parser skipped or repaired, a line each.
+pub fn warnings(h: u64) -> i32 {
+    with_job(h) { mut j =>
+        let s = ""
+        for w in j.warnings { s.push("$w\n") }
+        answer(mut j, s)
+    }
+}
+
+priv fn answer(mut j: Job, s: [u8]) -> i32 {
+    j.out = std.slice.to_vec(s)
+    s.len().to_i32()
+}
+
+/// Puts a file into the animation, or replaces one.
+pub fn asset(h: u64, kind: u32, index: u32, data: [u8]) -> i32 {
+    with_job(h) { mut j =>
+        let of: parse.AssetKind = if kind == 0 { .Image } else { .Font }
+        if index >= (if kind == 0 { j.comp.images.len() } else { j.comp.fonts.len() }) { return BAD_ARGUMENT }
+        put_asset(mut j.assets, parse.Asset { kind: of, index, path: "", data: std.slice.to_vec(data) })
+        0
+    }
+}
+
+priv fn put_asset(mut all: Vec<parse.Asset>, move x: parse.Asset) {
+    all.retain { a => !(a.kind == x.kind && a.index == x.index) }
+    all.push(move x)
+}
+
+/// Compiles. The output is the file, or the reason why there is none.
+pub fn write(h: u64) -> i32 {
+    with_job(h) { mut j =>
+        if j.slots { return unfit(mut j, "it has slots, which take the parser") }
+        // Nobody asks for the address of a file that came along.
+        let empty = j.comp.names.len().to_u32()
+        j.comp.names.push("")
+        for a in j.assets { if a.kind == .Image { j.comp.images[a.index].src = empty } else { j.comp.fonts[a.index].src = empty } }
+        match (move try compile.write(j.comp, j.assets)) {
+            .Ok(file) => {
+                j.out = move file
+                j.out.len().to_i32()
+            }
+            .Err(compile.Unfit { reason }) => unfit(mut j, reason)
+        }
+    }
+}
+
+priv fn unfit(mut j: Job, reason: str) -> i32 {
+    let _ = answer(mut j, reason)
+    UNFIT
+}
+
+/// The length of the output, which is copied if it fits.
+pub fn copy_out(h: u64, mut out: [u8]) -> i32 {
+    with_job(h) { mut j =>
+        if j.out.len() <= out.len() { let _ = std.slice.copy_bytes(mut out[0..j.out.len()], j.out) }
+        j.out.len().to_i32()
+    }
+}

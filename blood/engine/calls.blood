@@ -20,8 +20,8 @@ pub fn load(h: u64, data: [u8]) -> i32 {
     let missing = reader & ~modules_of(h)
     if missing != 0 { return NEEDS - missing.to_i32() }
     if reader == dlist.BINARY {
-        let comp = binary.read(data) catch { _ => return UNSUPPORTED }
-        return anim_add(h, Anim.of(move comp, [], [], []))
+        let binary.File { comp, assets } = move try { binary.read(data)? } catch { _ => return UNSUPPORTED }
+        return anim_add(h, Anim.of(move comp, [], move assets, []))
     }
     let anim = try { Anim.load(data)? } catch { e => return error_code(e) }
     anim_add(h, move anim)

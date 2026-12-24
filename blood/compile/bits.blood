@@ -81,8 +81,9 @@ priv fn joined(w: Writer) -> Vec<u8> {
     out
 }
 
-priv fn finish(w: Writer) -> Vec<u8> {
+priv fn finish(w: Writer, assets: [parse.Asset]) -> Vec<u8> {
     let body = joined(w)
+    for a in assets { for b in a.data { body.push(b) } }
     let out: Vec<u8> = []
     for b in binary.MAGIC { out.push(b) }
     let sum = binary.checksum(body)

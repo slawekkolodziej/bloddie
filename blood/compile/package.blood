@@ -4,6 +4,7 @@ Package {
     caps: []
     deps: [
         Dep { name: "model", caps: [] }
+        Dep { name: "parse", caps: [] }
         Dep { name: "binary", caps: [] }
     ]
 }

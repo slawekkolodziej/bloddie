@@ -1,2 +1,10 @@
 /// A composition as a small file that needs no parser: the reader, and what it shares with the writer in `compile`.
-Package { name: "binary", caps: [], deps: [Dep { name: "model", caps: [] }] }
+Package {
+    name: "binary"
+    caps: []
+    deps: [
+        Dep { name: "model", caps: [] }
+        // For its type of an embedded file, nothing else.
+        Dep { name: "parse", caps: [] }
+    ]
+}
