@@ -26,12 +26,12 @@ priv fn turned(angle: f64) -> Affine {
 /// A property of a layer's transform now, or at frame `at` from its keyframes.
 @inline(never)
 priv fn posed(mut s: Script, comp: model.Comp, layer: u32, role: u32, at: f64) -> Nums {
-    let node = Value { kind: .Pose, a: comp.layers[layer].transform, n: layer.to_f64() }
+    let node = val(K_POSE, comp.layers[layer].transform, layer)
     let p = prop_of(comp, node, role)
     if p.is_absent() { return missing(role) }
     let v = mention(mut s, comp, layer, node, role, p)
-    if v.kind != .Prop { return missing(role) }
-    if at == at { keyed(mut s, comp, v.a, at) } else { read(mut s, comp, v.a) }
+    if v.kind() != K_PROP { return missing(role) }
+    if at == at { keyed(mut s, comp, v.a(), at) } else { read(mut s, comp, v.a()) }
 }
 
 priv fn pose(mut s: Script, comp: model.Comp, layer: u32, at: f64) -> Affine {
@@ -87,5 +87,5 @@ priv fn convert(mut s: Script, comp: model.Comp, layer: u32, point: Value, at: f
     }
     p.n = 3
     let v = boxed(mut s, p)
-    Value { n: 1.0, ..v }
+    v.as_kind(K_LIST)
 }

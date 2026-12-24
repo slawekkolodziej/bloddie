@@ -4,66 +4,88 @@
 /// texts and scopes go to the end of a few shared pools, which are cut back afterwards.
 namespace expr
 
-/// `a` and `n` mean something else for each.
-@derive(Copy, Eq) @repr(u8)
-priv enum Kind {
-    Undefined
-    Null
-    /// `n` is 0 or 1.
-    Bool
-    /// `n`.
-    Number
-    /// `n` bytes at `a` in `Script.bytes`.
-    Text
-    /// `Script.lists[a]`. `n` is 1 if the script made it, 0 for what lottie-web has as a typed array,
-    /// which is not an `instanceof Array`.
-    List
-    /// A list of names and values in turns.
-    Record
-    /// `Script.funcs[a]` called in scope `n`.
-    Function
-    /// The function of the object model called `a`.
-    Native
-    Math
-    /// `Comp.comps[a]`.
-    Comp
-    /// `Comp.layers[a]`.
-    Layer
-    /// The items of group `Comp.shapes[a]`, or of layer `n` when `a` is `NONE`.
-    Contents
-    /// `Comp.shapes[a]`, in layer `n`.
-    Shape
-    /// `Comp.transforms[a]`, of a group or of layer `n`.
-    Pose
-    /// The effects of layer `a`.
-    Effects
-    /// `Comp.effects[a]`, on layer `n`.
-    Effect
-    /// `Comp.masks[a]`, on layer `n`.
-    Mask
-    /// The text of layer `a`.
-    Words
-    /// `Script.refs[a]`.
-    Prop
-    /// Path `Script.refs[a]` at frame `n`; NaN is now.
-    Path
-    /// What `createPath` answers: list `a` of six numbers for each vertex, closed if `n` is 1.
-    Drawn
-    /// Keyframe `n`, counted from 0, of `Script.refs[a]`.
-    Key
+// Kinds of values, with what `a` and `b` are. A value is a double, and everything that is not a number
+// hides in the NaNs that no calculation makes: 18 bits of kind, 28 of `a` and 18 of `b`.
+priv const K_NUMBER: u32 = 0x3FFDF
+priv const K_UNDEFINED: u32 = 0x3FFE0
+priv const K_NULL: u32 = 0x3FFE1
+// `b` is 0 or 1.
+priv const K_BOOL: u32 = 0x3FFE2
+// `b` bytes at `a` in `Script.bytes`.
+priv const K_TEXT: u32 = 0x3FFE3
+// `Script.lists[a]`. `b` is 1 if the script made it, 0 for what lottie-web has as a typed array, which
+// is not an `instanceof Array`.
+priv const K_LIST: u32 = 0x3FFE4
+// A list of names and values in turns.
+priv const K_RECORD: u32 = 0x3FFE5
+// `Script.funcs[a]` called in scope `b`.
+priv const K_FUNCTION: u32 = 0x3FFE6
+// The function of the object model called `a`.
+priv const K_NATIVE: u32 = 0x3FFE7
+priv const K_MATH: u32 = 0x3FFE8
+// `Comp.comps[a]`.
+priv const K_COMP: u32 = 0x3FFE9
+// `Comp.layers[a]`.
+priv const K_LAYER: u32 = 0x3FFEA
+// The items of group `Comp.shapes[a]`, or of layer `b` when `a` is `ROOT`.
+priv const K_CONTENTS: u32 = 0x3FFEB
+// `Comp.shapes[a]`, in layer `b`.
+priv const K_SHAPE: u32 = 0x3FFEC
+// `Comp.transforms[a]`, of a group or of layer `b`.
+priv const K_POSE: u32 = 0x3FFED
+// The effects of layer `a`.
+priv const K_EFFECTS: u32 = 0x3FFEE
+// `Comp.effects[a]`, on layer `b`.
+priv const K_EFFECT: u32 = 0x3FFEF
+// `Comp.masks[a]`, on layer `b`.
+priv const K_MASK: u32 = 0x3FFF0
+// The text of layer `a`.
+priv const K_WORDS: u32 = 0x3FFF1
+// `Script.refs[a]`.
+priv const K_PROP: u32 = 0x3FFF2
+// Path `Script.refs[a]`, which has the frame.
+priv const K_PATH: u32 = 0x3FFF3
+// What `createPath` answers: list `a` of six numbers for each vertex, closed if `b` is 1.
+priv const K_DRAWN: u32 = 0x3FFF4
+// Keyframe `b`, counted from 0, of `Script.refs[a]`.
+priv const K_KEY: u32 = 0x3FFF5
+
+/// More than any index; stands for none where `a` holds one.
+priv const ROOT: u32 = 0x0FFF_FFFF
+priv const MAX_B: u32 = 0x3_FFFF
+
+@derive(Copy, Eq)
+pub struct Value { bits: u64 }
+
+@inline(never) @overflow(wrap)
+priv fn val(kind: u32, a: u32, b: u32) -> Value { Value { bits: kind.to_u64() << 46 | (a & ROOT).to_u64() << 18 | (b & MAX_B).to_u64() } }
+@inline(never)
+priv fn thing(kind: u32, a: u32) -> Value { val(kind, a, 0) }
+/// A NaN that came out of a calculation may have any sign, and becomes the one that is a number.
+@inline(never)
+priv fn number(n: f64) -> Value { Value { bits: if n == n { n.to_bits() } else { 0x7FF8_0000_0000_0000 } } }
+@inline(never)
+priv fn boolean(b: bool) -> Value { val(K_BOOL, 0, if b { 1 } else { 0 }) }
+
+@inline(never)
+pub fn Value.kind(v: Value) -> u32 {
+    let k = (v.bits >> 46).to_u32()
+    if k < K_UNDEFINED { K_NUMBER } else { k }
 }
-
-@derive(Copy)
-priv struct Value { kind: Kind, a: u32, n: f64 }
-
-priv const UNDEFINED: Value = Value { kind: .Undefined, a: 0, n: 0.0 }
-
+@inline(never)
+pub fn Value.a(v: Value) -> u32 { (v.bits >> 18).to_u32() & ROOT }
+@inline(never)
+pub fn Value.b(v: Value) -> u32 { v.bits.to_u32() & MAX_B }
 @inline
-priv fn number(n: f64) -> Value { Value { kind: .Number, a: 0, n } }
-@inline
-priv fn boolean(b: bool) -> Value { Value { kind: .Bool, a: 0, n: if b { 1.0 } else { 0.0 } } }
-@inline
-priv fn thing(kind: Kind, a: u32) -> Value { Value { kind, a, n: 0.0 } }
+pub fn Value.num(v: Value) -> f64 { std.f64.from_bits(v.bits) }
+@inline(never)
+pub fn Value.as_kind(v: Value, kind: u32) -> Value { val(kind, v.a(), v.b()) }
+
+/// A list that lottie-web has as a typed array.
+@inline(never)
+pub fn Value.typed(v: Value) -> Value { val(K_LIST, v.a(), 0) }
+
+priv const UNDEFINED: Value = Value { bits: 0xFFF8_0000_0000_0000 }
 
 /// Up to four numbers: what a property is at one time.
 @derive(Copy)
@@ -80,7 +102,7 @@ priv enum Fault { None, Thrown, Halt }
 
 /// Values on the stack, in lists and in scopes, per evaluation with everything that it evaluates.
 priv const MAX_CELLS: u64 = 1 << 16
-priv const MAX_BYTES: u64 = 1 << 18
+priv const MAX_BYTES: u64 = (1 << 18) - 1
 /// Lists, scopes and references to properties.
 priv const MAX_THINGS: u64 = 1 << 14
 
@@ -149,7 +171,7 @@ priv fn new_list(mut s: Script, cap: u32) -> Value {
     let at = if s.fault == .Halt { model.NONE } else { room(mut s, cap) }
     if at == model.NONE { return UNDEFINED }
     put(mut s.lists, List { at, len: 0, cap })
-    Value { kind: .List, a: s.lists.len().to_u32() - 1, n: 1.0 }
+    val(K_LIST, s.lists.len().to_u32() - 1, 1)
 }
 
 @inline(never)
@@ -157,8 +179,8 @@ priv fn set_cell(mut s: Script, i: u32, v: Value) { s.cells[i] = v }
 
 @inline(never) @overflow(wrap)
 priv fn append(mut s: Script, list: Value, v: Value) {
-    if list.kind != .List && list.kind != .Record { return }
-    let l = s.lists[list.a]
+    if list.kind() != K_LIST && list.kind() != K_RECORD { return }
+    let l = s.lists[list.a()]
     if l.len == l.cap {
         let cap = l.cap * 2 + 4
         let at = room(mut s, cap)
@@ -169,16 +191,16 @@ priv fn append(mut s: Script, list: Value, v: Value) {
     }
     set_cell(mut s, l.at + l.len, v)
     l.len += 1
-    s.lists[list.a] = l
+    s.lists[list.a()] = l
 }
 
 @inline(never)
-priv fn len_of(s: Script, list: Value) -> u32 { if list.kind == .List || list.kind == .Record { s.lists[list.a].len } else { 0 } }
+priv fn len_of(s: Script, list: Value) -> u32 { if list.kind() == K_LIST || list.kind() == K_RECORD { s.lists[list.a()].len } else { 0 } }
 
 @inline(never) @overflow(wrap)
 priv fn item(s: Script, list: Value, i: u32) -> Value {
     if i >= len_of(s, list) { return UNDEFINED }
-    s.cells[s.lists[list.a].at + i]
+    s.cells[s.lists[list.a()].at + i]
 }
 
 /// `list[i] = v`, which fills up the places before it.
@@ -186,7 +208,7 @@ priv fn item(s: Script, list: Value, i: u32) -> Value {
 priv fn set_item(mut s: Script, list: Value, i: u32, v: Value) {
     if i.to_u64() >= MAX_CELLS { halt(mut s) }
     while s.fault == .None && len_of(s, list) <= i { append(mut s, list, UNDEFINED) }
-    if s.fault == .None { set_cell(mut s, s.lists[list.a].at + i, v) }
+    if s.fault == .None { set_cell(mut s, s.lists[list.a()].at + i, v) }
 }
 
 /// The numbers as a list, or the only one as a number.
@@ -195,7 +217,7 @@ priv fn boxed(mut s: Script, x: Nums) -> Value {
     if x.n == 1 { return number(x.v[0]) }
     let l = new_list(mut s, x.n)
     for i in 0..x.n { append(mut s, l, number(x.v[i])) }
-    Value { n: 0.0, ..l }
+    l.typed()
 }
 
 /// The first four numbers of `v`, which says how many it has.
@@ -203,7 +225,7 @@ priv fn boxed(mut s: Script, x: Nums) -> Value {
 priv fn nums_of(mut s: Script, comp: model.Comp, v: Value) -> Nums {
     let v = unboxed(mut s, comp, v)
     let x = NO_NUMS
-    if v.kind != .List {
+    if v.kind() != K_LIST {
         x.v[0] = to_number(mut s, comp, v)
         x.n = 1
         return x
@@ -225,7 +247,7 @@ priv fn put_bytes(mut s: Script, b: [u8]) { for c in b { put_byte(mut s, c) } }
 
 /// Everything in the pool since `from` as a text.
 @inline(never) @overflow(wrap)
-priv fn text_since(s: Script, from: u64) -> Value { Value { kind: .Text, a: from.to_u32(), n: (s.bytes.len() - from).to_f64() } }
+priv fn text_since(s: Script, from: u64) -> Value { val(K_TEXT, from.to_u32(), (s.bytes.len() - from).to_u32()) }
 
 @inline(never)
 priv fn new_text(mut s: Script, b: [u8]) -> Value {
@@ -237,9 +259,9 @@ priv fn new_text(mut s: Script, b: [u8]) -> Value {
 /// The bytes of a text; none for anything else.
 @inline(never) @overflow(wrap)
 priv fn bytes_of(s: Script, v: Value) -> [u8] {
-    if v.kind != .Text { return s.bytes.view_of()[0..0] }
-    let at = v.a.to_u64()
-    s.bytes.view_of()[at..at + v.n.to_u64()]
+    if v.kind() != K_TEXT { return s.bytes.view_of()[0..0] }
+    let at = v.a().to_u64()
+    s.bytes.view_of()[at..at + v.b().to_u64()]
 }
 
 @inline(never)
@@ -251,4 +273,4 @@ priv fn same_bytes(a: [u8], b: [u8]) -> bool {
 
 /// Whether text `v` is `Comp.names[name]`.
 @inline(never)
-priv fn is_named(s: Script, comp: model.Comp, v: Value, name: u32) -> bool { v.kind == .Text && same_bytes(bytes_of(s, v), comp.names[name]) }
+priv fn is_named(s: Script, comp: model.Comp, v: Value, name: u32) -> bool { v.kind() == K_TEXT && same_bytes(bytes_of(s, v), comp.names[name]) }

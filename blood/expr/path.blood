@@ -6,14 +6,14 @@ namespace expr
 /// Which path a value of kind `Path` means: a property and a frame, or numbers that an expression made.
 @inline(never)
 priv fn resolve_path(mut s: Script, comp: model.Comp, v: Value) -> Out {
-    let r = s.refs[v.a]
+    let r = s.refs[v.a()]
     if r.p.is_absent() { return NO_OUT }
-    if v.n != v.n && r.p.expr != model.NONE {
+    if r.frame != r.frame && r.p.expr != model.NONE {
         evaluate(mut s, comp, r.p.expr)
         let o = s.outs[r.p.expr]
         if o.kind == .Track || o.kind == .Drawn { return o }
     }
-    let at = if v.n == v.n { v.n } else { clock(mut s, comp, r.layer) }
+    let at = if r.frame == r.frame { r.frame } else { clock(mut s, comp, r.layer) }
     if r.p.keys.len > 0 { s.moves = true }
     Out { kind: .Track, p: r.p, frame: at.to_f32(), ..NO_OUT }
 }
@@ -21,13 +21,13 @@ priv fn resolve_path(mut s: Script, comp: model.Comp, v: Value) -> Out {
 /// Six numbers for each vertex of a path.
 @inline(never) @overflow(wrap)
 priv fn trace(mut s: Script, comp: model.Comp, v: Value) -> Value {
-    if v.kind != .Path { return v }
+    if v.kind() != K_PATH { return v }
     let o = resolve_path(mut s, comp, v)
     if o.kind == .Drawn {
         let n = s.drawn[o.source].len()
         let l = new_list(mut s, n.to_u32())
         for i in 0..n { let x = s.drawn[o.source][i].to_f64(); append(mut s, l, number(x)) }
-        return Value { kind: .Drawn, a: l.a, n: if o.closed { 1.0 } else { 0.0 } }
+        return val(K_DRAWN, l.a(), if o.closed { 1 } else { 0 })
     }
     if o.kind != .Track { return oops(mut s) }
     let a = o.p.at
@@ -51,7 +51,7 @@ priv fn trace(mut s: Script, comp: model.Comp, v: Value) -> Value {
         let x = corner(comp, p, i)
         append(mut s, l, number(x + (corner(comp, q, i) - x) * u))
     }
-    Value { kind: .Drawn, a: l.a, n: if p.closed { 1.0 } else { 0.0 } }
+    val(K_DRAWN, l.a(), if p.closed { 1 } else { 0 })
 }
 
 /// Number `i` of a path's list. Past the end it is the last point again.
@@ -60,7 +60,7 @@ priv fn corner(comp: model.Comp, b: model.Bezier, i: u32) -> f64 { num(comp, b.a
 
 /// Number `i` of a written out path.
 @inline(never)
-priv fn coord(s: Script, d: Value, i: u32) -> f64 { item(s, Value { kind: .List, ..d }, i).n }
+priv fn coord(s: Script, d: Value, i: u32) -> f64 { item(s, d.as_kind(K_LIST), i).num() }
 
 @inline(never)
 priv fn pair(mut s: Script, x: f64, y: f64) -> Value {
@@ -73,10 +73,10 @@ priv fn pair(mut s: Script, x: f64, y: f64) -> Value {
 @overflow(wrap)
 priv fn path_method(mut s: Script, comp: model.Comp, of: Value, name: u32, at: u64) -> Value {
     let when = if name == N_IS_CLOSED { std.f64.NAN } else { num_arg(mut s, comp, at, if name < N_POINT_ON_PATH && (name == N_POINTS || name >= N_IN_TANGENTS) { 0 } else { 1 }) }
-    let d = trace(mut s, comp, if when == when { Value { n: when * comp.fps.to_f64(), ..of } } else { of })
-    if d.kind != .Drawn { return UNDEFINED }
-    if name == N_IS_CLOSED { return boolean(d.n != 0.0) }
-    let n = len_of(s, Value { kind: .List, ..d }) / 6
+    let d = trace(mut s, comp, if when == when { path_at_frame(mut s, of, when * comp.fps.to_f64()) } else { of })
+    if d.kind() != K_DRAWN { return UNDEFINED }
+    if name == N_IS_CLOSED { return boolean(d.b() != 0) }
+    let n = len_of(s, d.as_kind(K_LIST)) / 6
     if name == N_POINTS || name == N_IN_TANGENTS || name == N_OUT_TANGENTS {
         let out = new_list(mut s, n)
         for i in 0..n {
@@ -104,7 +104,7 @@ priv const PIECES: u32 = 64
 /// The point at `share` of the length of a path, and the direction there.
 @overflow(wrap)
 priv fn walk(mut s: Script, d: Value, n: u32, share: f64) -> (f64, f64, f64, f64) {
-    let curves = if d.n != 0.0 { n } else { n - 1 }
+    let curves = if d.b() != 0 { n } else { n - 1 }
     spend(mut s, curves.to_u64() * PIECES.to_u64() / 2)
     let total: f64 = 0.0
     let goal: f64 = 0.0
@@ -160,12 +160,12 @@ priv fn create_path(mut s: Script, comp: model.Comp, at: u64) -> Value {
         let p = nums_of(mut s, comp, item(s, points, i)).v
         for k in 0..3u64 {
             let v = if k == 0 { UNDEFINED } else { item(s, arg(s, at, k), i) }
-            let by = if v.kind == .Undefined { NO_NUMS } else { nums_of(mut s, comp, v) }
+            let by = if v.kind() == K_UNDEFINED { NO_NUMS } else { nums_of(mut s, comp, v) }
             append(mut s, l, number(p[0] + by.v[0]))
             append(mut s, l, number(p[1] + by.v[1]))
         }
         if s.fault != .None { return UNDEFINED }
     }
     // Closed unless told otherwise, says After Effects; lottie-web wants to be told.
-    Value { kind: .Drawn, a: l.a, n: if truthy(arg(s, at, 3)) { 1.0 } else { 0.0 } }
+    val(K_DRAWN, l.a(), if truthy(arg(s, at, 3)) { 1 } else { 0 })
 }

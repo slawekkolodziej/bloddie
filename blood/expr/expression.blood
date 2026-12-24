@@ -295,7 +295,7 @@ priv fn record(mut p: Parser) {
             put_number(mut p.out, p.lex.number)
             let v = text_since(p.out, from)
             p.text.clear()
-            for i in v.a..v.a + v.n.to_u32() { let c = p.out.bytes[i]; put(mut p.text, c) }
+            for i in v.a()..v.a() + v.b() { let c = p.out.bytes[i]; put(mut p.text, c) }
             p.out.bytes.truncate(from)
             name = intern_text(mut p)
         } else if !is(p, T_NAME) && !is(p, T_TEXT) { p.failed = true }

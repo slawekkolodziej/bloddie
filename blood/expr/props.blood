@@ -6,7 +6,14 @@ namespace expr
 
 /// A property someone mentioned, or one with an expression.
 @derive(Copy)
-priv struct Ref { p: model.Prop, layer: u32, node: Value, role: u32 }
+priv struct Ref {
+    p: model.Prop
+    layer: u32
+    node: Value
+    role: u32
+    /// The frame to look at it, if that is not now.
+    frame: f64
+}
 
 /// Roles by After Effects' own numbering, which files repeat as `ix`; 0 is a number without a role.
 priv const POSE_ROLES: [u32; 10] = [N_ANCHOR_POINT, N_POSITION, N_SCALE, N_SKEW, N_SKEW_AXIS, N_ROTATION, N_OPACITY, 0, 0, 0]
@@ -46,11 +53,11 @@ priv fn shape_roles(k: model.ShapeKind) -> [u32; 10] {
 /// The property of `node` with this role; absent if there is none.
 @inline(never)
 priv fn prop_of(comp: model.Comp, node: Value, role: u32) -> model.Prop {
-    match node.kind {
-        .Pose => pose_prop(comp.transforms[node.a], role)
-        .Shape => shape_prop(comp, comp.shapes[node.a].kind, role)
-        .Mask => {
-            let m = comp.masks[node.a]
+    match node.kind() {
+        K_POSE => pose_prop(comp.transforms[node.a()], role)
+        K_SHAPE => shape_prop(comp, comp.shapes[node.a()].kind, role)
+        K_MASK => {
+            let m = comp.masks[node.a()]
             match role {
                 N_MASK_PATH => m.path
                 N_MASK_OPACITY => m.opacity
@@ -59,8 +66,8 @@ priv fn prop_of(comp: model.Comp, node: Value, role: u32) -> model.Prop {
                 _ => model.Prop.absent()
             }
         }
-        .Words => {
-            if role == N_SOURCE_TEXT && comp.layers[node.a].kind is .Text(t) { return comp.texts[t].doc }
+        K_WORDS => {
+            if role == N_SOURCE_TEXT && comp.layers[node.a()].kind is .Text(t) { return comp.texts[t].doc }
             model.Prop.absent()
         }
         _ => model.Prop.absent()
@@ -161,10 +168,10 @@ priv fn index_of(comp: model.Comp, node: Value, role: u32) -> u32 {
 
 @inline(never)
 priv fn roles_of(comp: model.Comp, node: Value) -> [u32; 10] {
-    match node.kind {
-        .Pose => POSE_ROLES
-        .Shape => shape_roles(comp.shapes[node.a].kind)
-        .Mask => MASK_ROLES
+    match node.kind() {
+        K_POSE => POSE_ROLES
+        K_SHAPE => shape_roles(comp.shapes[node.a()].kind)
+        K_MASK => MASK_ROLES
         _ => NO_ROLES
     }
 }
@@ -176,11 +183,11 @@ priv fn mention(mut s: Script, comp: model.Comp, layer: u32, node: Value, role: 
         halt(mut s)
         return UNDEFINED
     }
-    put(mut s.refs, Ref { p, layer, node, role })
+    put(mut s.refs, Ref { p, layer, node, role, frame: std.f64.NAN })
     let a = s.refs.len().to_u32() - 1
-    if role == N_PATH || role == N_MASK_PATH { return Value { kind: .Path, a, n: std.f64.NAN } }
+    if role == N_PATH || role == N_MASK_PATH { return thing(K_PATH, a) }
     if role == N_SOURCE_TEXT { return words(mut s, comp, a) }
-    thing(.Prop, a)
+    thing(K_PROP, a)
 }
 
 /// The role a text stands for, or 0. Names come as they are shown (`Anchor Point`), as members

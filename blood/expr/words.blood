@@ -47,13 +47,13 @@ priv fn source_rect(mut s: Script, comp: model.Comp, layer: u32) -> Value {
         append(mut s, out, name_text(s, name))
         append(mut s, out, number(x))
     }
-    Value { kind: .Record, ..out }
+    out.as_kind(K_RECORD)
 }
 
 @overflow(wrap)
 priv fn text_rect(mut s: Script, comp: model.Comp, layer: u32, p: model.Prop) -> (f64, f64, f64, f64) {
-    let v = node_member(mut s, comp, thing(.Words, layer), N_SOURCE_TEXT)
-    if v.kind != .Text || p.is_absent() { return (0.0, 0.0, 100.0, 100.0) }
+    let v = node_member(mut s, comp, thing(K_WORDS, layer), N_SOURCE_TEXT)
+    if v.kind() != K_TEXT || p.is_absent() { return (0.0, 0.0, 100.0, 100.0) }
     let at = clock(mut s, comp, layer)
     let d = comp.docs[document(comp, p, at)]
     let family = if d.font == model.NONE { 0 } else { comp.fonts[d.font].family }
@@ -62,7 +62,7 @@ priv fn text_rect(mut s: Script, comp: model.Comp, layer: u32, p: model.Prop) ->
     let r: [f64; 4] = [std.f64.INFINITY, std.f64.INFINITY, -std.f64.INFINITY, -std.f64.INFINITY]
     let y = d.baseline.to_f64()
     let i: u32 = 0
-    let end = v.n.to_u32()
+    let end = v.b()
     loop {
         let x: f64 = 0.0
         let ink: [f64; 2] = [std.f64.INFINITY, -std.f64.INFINITY]

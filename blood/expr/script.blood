@@ -207,7 +207,7 @@ priv fn name_bytes(s: Script, name: u32) -> [u8] {
 @inline(never) @overflow(wrap)
 priv fn name_text(s: Script, name: u32) -> Value {
     let n = s.names[name - 1]
-    Value { kind: .Text, a: n.at, n: n.len.to_f64() }
+    val(K_TEXT, n.at, n.len)
 }
 
 // Evaluation.
@@ -235,7 +235,7 @@ priv fn evaluate(mut s: Script, comp: model.Comp, e: u32) {
     s.moves = false
     s.depth += 1
 
-    let v = run(mut s, comp, Value { kind: .Function, a: s.entry[e], n: -1.0 }, UNDEFINED, UNDEFINED)
+    let v = run(mut s, comp, val(K_FUNCTION, s.entry[e], MAX_B), UNDEFINED, UNDEFINED)
     let out = if s.fault == .None { outcome(mut s, comp, e, v) } else { NO_OUT }
     if s.fault != .None {
         out = NO_OUT
@@ -265,14 +265,14 @@ priv fn evaluate(mut s: Script, comp: model.Comp, e: u32) {
 priv fn outcome(mut s: Script, comp: model.Comp, e: u32, v: Value) -> Out {
     let r = s.refs[e]
     if r.role == N_PATH || r.role == N_MASK_PATH {
-        if v.kind == .Path { return resolve_path(mut s, comp, v) }
-        if v.kind != .Drawn { return NO_OUT }
+        if v.kind() == K_PATH { return resolve_path(mut s, comp, v) }
+        if v.kind() != K_DRAWN { return NO_OUT }
         while s.drawn.len() <= e.to_u64() { s.drawn.push([]) }
         s.drawn[e].clear()
-        for i in 0..len_of(s, Value { kind: .List, ..v }) { let x = coord(s, v, i).to_f32(); put(mut s.drawn[e], x) }
-        return Out { kind: .Drawn, source: e, closed: v.n != 0.0, ..NO_OUT }
+        for i in 0..len_of(s, v.as_kind(K_LIST)) { let x = coord(s, v, i).to_f32(); put(mut s.drawn[e], x) }
+        return Out { kind: .Drawn, source: e, closed: v.b() != 0, ..NO_OUT }
     }
-    if v.kind == .Undefined || v.kind == .Null { return NO_OUT }
+    if v.kind() == K_UNDEFINED || v.kind() == K_NULL { return NO_OUT }
     if r.role == N_SOURCE_TEXT {
         let t = to_text(mut s, comp, v)
         while s.texts.len() <= e.to_u64() { s.texts.push([]) }

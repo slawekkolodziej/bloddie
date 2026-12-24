@@ -74,15 +74,15 @@ priv fn faded(x: f64) -> f64 { x * x * (3.0 - 2.0 * x) }
 /// `wiggle(frequency, amount, octaves, multiplier, time)`. lottie-web walks at random instead, five
 /// steps a second whatever the frequency, which cannot be repeated.
 priv fn wiggled(mut s: Script, comp: model.Comp, of: Value, at: u64) -> Value {
-    if of.kind != .Prop { return oops(mut s) }
+    if of.kind() != K_PROP { return oops(mut s) }
     s.moves = true
     let rate = num_arg(mut s, comp, at, 0)
     let amount = num_arg(mut s, comp, at, 1)
     let octaves = if has_arg(s, at, 2) { limit(num_arg(mut s, comp, at, 2), 1.0, 8.0) } else { 1.0 }
     let less = if has_arg(s, at, 3) { num_arg(mut s, comp, at, 3) } else { 0.5 }
     let t = if has_arg(s, at, 4) { num_arg(mut s, comp, at, 4) } else { s.time }
-    let x = keyed(mut s, comp, of.a, s.now)
-    let seed = mix((if of.a == s.site { s.site.to_u64() } else { s.refs[of.a].p.at.to_u64() + 1_000_000 }) ^ if s.seeded { s.seed } else { 0 })
+    let x = keyed(mut s, comp, of.a(), s.now)
+    let seed = mix((if of.a() == s.site { s.site.to_u64() } else { s.refs[of.a()].p.at.to_u64() + 1_000_000 }) ^ if s.seeded { s.seed } else { 0 })
     for i in 0..x.n {
         let size = amount
         let speed = rate

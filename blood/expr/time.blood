@@ -9,7 +9,7 @@ priv fn keyed(mut s: Script, comp: model.Comp, i: u32, t: f64) -> Nums {
     if r.p.keys.len > 0 { s.moves = true }
     let x = sample(comp, r.p, t)
     // The parser drops a third dimension that does nothing.
-    if x.n == 2 && r.node.kind == .Pose && s.owner[r.node.a] == model.NONE {
+    if x.n == 2 && r.node.kind() == K_POSE && s.owner[r.node.a()] == model.NONE {
         x.v[2] = if r.role == N_SCALE { 100.0 } else { 0.0 }
         x.n = 3
     }
@@ -59,14 +59,14 @@ priv fn clock(mut s: Script, comp: model.Comp, layer: u32) -> f64 {
 /// Members of a property that is numbers or a path.
 @inline(never)
 priv fn property_member(mut s: Script, comp: model.Comp, of: Value, name: u32) -> Value {
-    let r = s.refs[of.a]
+    let r = s.refs[of.a()]
     match name {
         N_NUM_KEYS => number(r.p.keys.len.to_f64())
         N_VELOCITY | N_SPEED => {
             s.moves = true
             let at = clock(mut s, comp, r.layer) / comp.fps.to_f64()
             if name == N_SPEED { return UNDEFINED }
-            let x = velocity(mut s, comp, of.a, at)
+            let x = velocity(mut s, comp, of.a(), at)
             boxed(mut s, x)
         }
         N_PROPERTY_INDEX => {
@@ -75,10 +75,10 @@ priv fn property_member(mut s: Script, comp: model.Comp, of: Value, name: u32) -
         }
         N_NAME | N_OWN_NAME => new_text(mut s, comp.names[comp.layers[r.layer].name])
         N_LENGTH => {
-            let x = keyed(mut s, comp, of.a, 0.0)
-            if of.kind == .Prop && x.n > 1 { number(x.n.to_f64()) } else { UNDEFINED }
+            let x = keyed(mut s, comp, of.a(), 0.0)
+            if of.kind() == K_PROP && x.n > 1 { number(x.n.to_f64()) } else { UNDEFINED }
         }
-        _ => if name < OWN_NAMES { thing(.Native, name) } else { UNDEFINED }
+        _ => if name < OWN_NAMES { thing(K_NATIVE, name) } else { UNDEFINED }
     }
 }
 
@@ -95,31 +95,42 @@ priv fn velocity(mut s: Script, comp: model.Comp, i: u32, at: f64) -> Nums {
 /// `valueAtTime`: without the expression.
 @inline(never)
 priv fn value_at(mut s: Script, comp: model.Comp, of: Value, frame: f64) -> Value {
-    if of.kind == .Path { return Value { n: frame, ..of } }
-    let x = keyed(mut s, comp, of.a, frame)
+    if of.kind() == K_PATH { return path_at_frame(mut s, of, frame) }
+    let x = keyed(mut s, comp, of.a(), frame)
     boxed(mut s, x)
+}
+
+/// Path `of` as it is at `frame`.
+@inline(never)
+priv fn path_at_frame(mut s: Script, of: Value, frame: f64) -> Value {
+    if s.refs.len() >= MAX_THINGS + s.kept_refs {
+        halt(mut s)
+        return UNDEFINED
+    }
+    put(mut s.refs, Ref { frame, ..s.refs[of.a()] })
+    thing(K_PATH, s.refs.len().to_u32() - 1)
 }
 
 /// Keyframe `n` of a property, counted from 1.
 @inline(never)
 priv fn key(mut s: Script, of: Value, n: f64) -> Value {
-    let keys = s.refs[of.a].p.keys
+    let keys = s.refs[of.a()].p.keys
     if !(n >= 1.0 && n <= keys.len.to_f64()) { return oops(mut s) }
-    Value { kind: .Key, a: of.a, n: n.floor() - 1.0 }
+    val(K_KEY, of.a(), n.to_u32() - 1)
 }
 
 priv fn key_member(mut s: Script, comp: model.Comp, of: Value, name: u32) -> Value {
-    let r = s.refs[of.a]
-    let k = comp.keys[r.p.keys.at + of.n.to_u32()]
+    let r = s.refs[of.a()]
+    let k = comp.keys[r.p.keys.at + of.b()]
     match name {
         N_TIME => number(k.t.to_f64() / comp.fps.to_f64())
-        N_INDEX => number(of.n + 1.0)
+        N_INDEX => number((of.b() + 1).to_f64())
         N_VALUE => {
-            if r.role == N_PATH || r.role == N_MASK_PATH { return Value { kind: .Path, a: of.a, n: k.t.to_f64() } }
-            let x = keyed(mut s, comp, of.a, k.t.to_f64())
+            if r.role == N_PATH || r.role == N_MASK_PATH { return path_at_frame(mut s, of, k.t.to_f64()) }
+            let x = keyed(mut s, comp, of.a(), k.t.to_f64())
             boxed(mut s, x)
         }
-        N_LENGTH => number(keyed(mut s, comp, of.a, k.t.to_f64()).n.to_f64())
+        N_LENGTH => number(keyed(mut s, comp, of.a(), k.t.to_f64()).n.to_f64())
         _ => UNDEFINED
     }
 }
@@ -127,7 +138,7 @@ priv fn key_member(mut s: Script, comp: model.Comp, of: Value, name: u32) -> Val
 /// The key next to `at` seconds, as `{index, time}`.
 @overflow(wrap)
 priv fn nearest_key(mut s: Script, comp: model.Comp, of: Value, at: f64) -> Value {
-    let keys = s.refs[of.a].p.keys
+    let keys = s.refs[of.a()].p.keys
     let fps = comp.fps.to_f64()
     let t = at * fps
     let found: u32 = 0
@@ -146,7 +157,7 @@ priv fn nearest_key(mut s: Script, comp: model.Comp, of: Value, at: f64) -> Valu
     let k = name_text(s, N_TIME)
     append(mut s, out, k)
     append(mut s, out, number(time))
-    Value { kind: .Record, ..out }
+    out.as_kind(K_RECORD)
 }
 
 @derive(Copy, Eq) @repr(u8)
@@ -157,7 +168,7 @@ priv enum Loop { Cycle, PingPong, Offset, Continue }
 /// from the start of the composition, and `continue` goes at another speed for lists.
 @overflow(wrap)
 priv fn looped(mut s: Script, comp: model.Comp, of: Value, kind: Loop, amount: f64, timed: bool, after: bool) -> Value {
-    let r = s.refs[of.a]
+    let r = s.refs[of.a()]
     let keys = r.p.keys
     let t = clock(mut s, comp, r.layer)
     if keys.len == 0 { return value_at(mut s, comp, of, t) }
@@ -190,18 +201,18 @@ priv fn looped(mut s: Script, comp: model.Comp, of: Value, kind: Loop, amount: f
         let back = if after { turns % 2.0 != 0.0 } else { turns % 2.0 == 0.0 }
         return value_at(mut s, comp, of, if back { if after { begin + cycle - part } else { begin + part } } else { forward })
     }
-    if kind == .Cycle || of.kind == .Path { return value_at(mut s, comp, of, forward) }
+    if kind == .Cycle || of.kind() == K_PATH { return value_at(mut s, comp, of, forward) }
     if kind == .Offset {
-        let a = keyed(mut s, comp, of.a, begin)
-        let b = keyed(mut s, comp, of.a, begin + cycle)
-        let x = keyed(mut s, comp, of.a, forward)
+        let a = keyed(mut s, comp, of.a(), begin)
+        let b = keyed(mut s, comp, of.a(), begin + cycle)
+        let x = keyed(mut s, comp, of.a(), forward)
         let by = if after { turns } else { -(turns + 1.0) }
         for i in 0..x.n { x.v[i] += (b.v[i] - a.v[i]) * by }
         return boxed(mut s, x)
     }
     let edge = if after { last } else { first }
-    let x = keyed(mut s, comp, of.a, edge)
-    let near = keyed(mut s, comp, of.a, if after { edge - 0.001 } else { edge + 0.001 })
+    let x = keyed(mut s, comp, of.a(), edge)
+    let near = keyed(mut s, comp, of.a(), if after { edge - 0.001 } else { edge + 0.001 })
     let far = (t - edge).abs() * (if after && x.n > 1 { 2000.0 / fps } else { 1000.0 })
     for i in 0..x.n { x.v[i] += (x.v[i] - near.v[i]) * far }
     boxed(mut s, x)
@@ -210,13 +221,13 @@ priv fn looped(mut s: Script, comp: model.Comp, of: Value, kind: Loop, amount: f
 /// The mean of `count` values around now, `width` seconds in all.
 priv fn smoothed(mut s: Script, comp: model.Comp, of: Value, width: f64, count: f64) -> Value {
     let fps = comp.fps.to_f64()
-    let t = clock(mut s, comp, s.refs[of.a].layer)
+    let t = clock(mut s, comp, s.refs[of.a()].layer)
     let n = std.num.min<u32>(count.to_u32(), 1000)
     spend(mut s, n.to_u64() * 8)
     if n < 2 || s.fault != .None { return value_at(mut s, comp, of, t) }
     let sum = NO_NUMS
     for i in 0..n {
-        let x = keyed(mut s, comp, of.a, t + (i.to_f64() / (n - 1).to_f64() - 0.5) * width * fps)
+        let x = keyed(mut s, comp, of.a(), t + (i.to_f64() / (n - 1).to_f64() - 0.5) * width * fps)
         for k in 0..x.n { sum.v[k] += x.v[k] / n.to_f64() }
         sum.n = x.n
     }

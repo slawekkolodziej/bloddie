@@ -9,25 +9,25 @@ priv fn num_arg(mut s: Script, comp: model.Comp, at: u64, i: u64) -> f64 {
 
 /// Whether argument `i` is there and not `undefined`.
 @inline(never)
-priv fn has_arg(s: Script, at: u64, i: u64) -> bool { arg(s, at, i).kind != .Undefined }
+priv fn has_arg(s: Script, at: u64, i: u64) -> bool { arg(s, at, i).kind() != K_UNDEFINED }
 
 /// `of.name(...)`, or `name(...)` when `of` is undefined, with the `n` arguments from `at`.
 @inline(never)
 priv fn invoke(mut s: Script, comp: model.Comp, of: Value, name: u32, at: u64, n: u32) -> Value {
-    match of.kind {
-        .Math => return maths(mut s, comp, name, at, n)
-        .Undefined => return free(mut s, comp, name, at)
-        .List => return list_method(mut s, comp, of, name, at, n)
-        .Text => return text_method(mut s, comp, of, name, at)
-        .Comp => if name == N_LAYER { return layer_named(mut s, comp, of, at) }
-        .Layer => return layer_method(mut s, comp, of, name, at)
-        .Prop => if name >= N_PUSH {
+    match of.kind() {
+        K_MATH => return maths(mut s, comp, name, at, n)
+        K_UNDEFINED => return free(mut s, comp, name, at)
+        K_LIST => return list_method(mut s, comp, of, name, at, n)
+        K_TEXT => return text_method(mut s, comp, of, name, at)
+        K_COMP => if name == N_LAYER { return layer_named(mut s, comp, of, at) }
+        K_LAYER => return layer_method(mut s, comp, of, name, at)
+        K_PROP => if name >= N_PUSH {
             let v = unboxed(mut s, comp, of)
-            return if v.kind == .List { list_method(mut s, comp, v, name, at, n) } else { number_method(mut s, comp, v, name, at) }
+            return if v.kind() == K_LIST { list_method(mut s, comp, v, name, at, n) } else { number_method(mut s, comp, v, name, at) }
         } else { return property_method(mut s, comp, of, name, at) }
-        .Path => return property_method(mut s, comp, of, name, at)
-        .Number | .Bool => return number_method(mut s, comp, of, name, at)
-        .Native => match name {
+        K_PATH => return property_method(mut s, comp, of, name, at)
+        K_NUMBER | K_BOOL => return number_method(mut s, comp, of, name, at)
+        K_NATIVE => match name {
             N_FROM_CHAR_CODE => {
                 let from = s.bytes.len()
                 for i in 0..n.to_u64() {
@@ -38,7 +38,7 @@ priv fn invoke(mut s: Script, comp: model.Comp, of: Value, name: u32, at: u64, n
                 }
                 return text_since(s, from)
             }
-            N_IS_ARRAY => return boolean(arg(s, at, 0).kind == .List)
+            N_IS_ARRAY => return boolean(arg(s, at, 0).kind() == K_LIST)
             _ => {}
         }
         _ => {}
@@ -49,7 +49,7 @@ priv fn invoke(mut s: Script, comp: model.Comp, of: Value, name: u32, at: u64, n
         for _ in 0..std.num.min<u32>(up.to_u32(), 1000) { to = above(s, comp, to) }
         return to
     }
-    if name == N_HAS_OWN_PROPERTY && of.kind == .Record {
+    if name == N_HAS_OWN_PROPERTY && of.kind() == K_RECORD {
         let key = to_text(mut s, comp, arg(s, at, 0))
         return boolean(place_in(s, of, key) != model.NONE)
     }
@@ -108,17 +108,17 @@ priv fn free(mut s: Script, comp: model.Comp, name: u32, at: u64) -> Value {
         N_BM_NEG => return single(mut s, comp, O_NEGATE, a)
         N_CLAMP => return clamped(mut s, comp, a, b, arg(s, at, 2))
         N_LINEAR | N_EASE | N_EASE_IN | N_EASE_OUT => return eased_between(mut s, comp, name, at)
-        N_BM_IS_INSTANCE_OF_ARRAY => return boolean(unboxed(mut s, comp, a).kind == .List)
+        N_BM_IS_INSTANCE_OF_ARRAY => return boolean(unboxed(mut s, comp, a).kind() == K_LIST)
         N_STRING => return to_text(mut s, comp, a)
         N_BOOLEAN => return boolean(truthy(a))
         N_ARRAY => {
             let l = new_list(mut s, 4)
-            if a.kind == .Number && !has_arg(s, at, 1) {
-                if a.n > 0.0 { set_item(mut s, l, a.n.to_u32() - 1, UNDEFINED) }
+            if a.kind() == K_NUMBER && !has_arg(s, at, 1) {
+                if a.num() > 0.0 { set_item(mut s, l, a.num().to_u32() - 1, UNDEFINED) }
             } else { for i in at..s.stack.len() { append(mut s, l, arg(s, i, 0)) } }
             return l
         }
-        N_OBJECT => { let l = new_list(mut s, 4); return Value { kind: .Record, ..l } }
+        N_OBJECT => { let l = new_list(mut s, 4); return l.as_kind(K_RECORD) }
         N_EVAL => return followed(mut s, comp, a)
         N_COMP => return comp_named(mut s, comp, a)
         N_LENGTH | N_NORMALIZE | N_DOT | N_CROSS | N_LOOK_AT | N_RGB_TO_HSL | N_HSL_TO_RGB => return vectors(mut s, comp, name, a, b)
@@ -126,7 +126,7 @@ priv fn free(mut s: Script, comp: model.Comp, name: u32, at: u64) -> Value {
         N_RANDOM | N_GAUSS_RANDOM | N_SEED_RANDOM | N_NOISE => return chances(mut s, comp, name, at)
         N_SUBSTR | N_SUBSTRING => {
             let v = own_value(mut s, comp)
-            return if v.kind == .Text { text_method(mut s, comp, v, name, at) } else { new_text(mut s, "") }
+            return if v.kind() == K_TEXT { text_method(mut s, comp, v, name, at) } else { new_text(mut s, "") }
         }
         N_POSTERIZE_TIME => {
             let rate = to_number(mut s, comp, a)
@@ -139,7 +139,7 @@ priv fn free(mut s: Script, comp: model.Comp, name: u32, at: u64) -> Value {
         _ => {}
     }
     if name >= N_LAYER && name < N_BM_RT || name == N_LOOP_OUT {
-        if name >= N_TO_COMP || name == N_MASK { return layer_method(mut s, comp, thing(.Layer, s.layer), name, at) }
+        if name >= N_TO_COMP || name == N_MASK { return layer_method(mut s, comp, thing(K_LAYER, s.layer), name, at) }
         return property_method(mut s, comp, this_property(s), name, at)
     }
     let fps = comp.fps.to_f64()
@@ -147,7 +147,7 @@ priv fn free(mut s: Script, comp: model.Comp, name: u32, at: u64) -> Value {
     number(match name {
         N_IS_NAN => return boolean(x != x)
         N_IS_FINITE => return boolean(x.is_finite())
-        N_NUMBER => if a.kind == .Undefined && s.stack.len() == at { 0.0 } else { x }
+        N_NUMBER => if a.kind() == K_UNDEFINED && s.stack.len() == at { 0.0 } else { x }
         N_PARSE_INT | N_PARSE_FLOAT => {
             let t = to_text(mut s, comp, a)
             let y = parse(bytes_of(s, t), true)
@@ -157,8 +157,8 @@ priv fn free(mut s: Script, comp: model.Comp, name: u32, at: u64) -> Value {
             let rate = to_number(mut s, comp, b)
             if !(rate > 0.0) { rate = fps }
             if name == N_FRAMES_TO_TIME { x / rate } else {
-                if a.kind == .Undefined { s.moves = true }
-                (if a.kind == .Undefined { s.time } else { x }) * rate
+                if a.kind() == K_UNDEFINED { s.moves = true }
+                (if a.kind() == K_UNDEFINED { s.time } else { x }) * rate
             }
         }
         N_DEGREES_TO_RADIANS | N_DEGREES_OLD => x * (std.f64.PI / 180.0)
@@ -182,7 +182,7 @@ priv fn clamped(mut s: Script, comp: model.Comp, x: Value, lo: Value, hi: Value)
         if y.v[i] < low { y.v[i] = low }
         if y.v[i] > high { y.v[i] = high }
     }
-    if x.kind == .List { boxed(mut s, y) } else { number(y.v[0]) }
+    if x.kind() == K_LIST { boxed(mut s, y) } else { number(y.v[0]) }
 }
 
 /// `linear` and the eases: `(t, a, b)` or `(t, from, to, a, b)`.
@@ -213,22 +213,22 @@ priv fn eased_between(mut s: Script, comp: model.Comp, name: u32, at: u64) -> Va
     }
     let a = unboxed(mut s, comp, a)
     let b = unboxed(mut s, comp, b)
-    if a.kind != .List {
+    if a.kind() != K_LIST {
         let x = to_number(mut s, comp, a)
         return number(x + (to_number(mut s, comp, b) - x) * u)
     }
     let out = new_list(mut s, len_of(s, a))
     for i in 0..len_of(s, a) {
         let x = to_number(mut s, comp, item(s, a, i))
-        let y = to_number(mut s, comp, if b.kind == .List { item(s, b, i) } else { b })
+        let y = to_number(mut s, comp, if b.kind() == K_LIST { item(s, b, i) } else { b })
         append(mut s, out, number(if u >= 1.0 { y } else { x + (y - x) * u }))
     }
-    Value { n: 0.0, ..out }
+    out.typed()
 }
 
 priv fn vectors(mut s: Script, comp: model.Comp, name: u32, a: Value, b: Value) -> Value {
     let x = nums_of(mut s, comp, a)
-    let y = if b.kind == .Undefined { NO_NUMS } else { nums_of(mut s, comp, b) }
+    let y = if b.kind() == K_UNDEFINED { NO_NUMS } else { nums_of(mut s, comp, b) }
     let (p, q) = (x.v, y.v)
     if name == N_LENGTH {
         if y.n > 0 && y.n < x.n { x.n = y.n }
@@ -281,32 +281,32 @@ priv fn to_rgb(c: [f64; 4]) -> Nums {
 /// `comp(name)`: a layer that shows a composition, the composition of the file, or any other one.
 priv fn comp_named(mut s: Script, comp: model.Comp, name: Value) -> Value {
     spend(mut s, comp.comps.len())
-    if name.kind != .Text { return thing(.Comp, 0) }
+    if name.kind() != K_TEXT { return thing(K_COMP, 0) }
     for c in 1..comp.comps.len().to_u32() {
-        if s.home[c] != model.NONE && is_named(s, comp, name, comp.layers[s.home[c]].name) { return thing(.Comp, c) }
+        if s.home[c] != model.NONE && is_named(s, comp, name, comp.layers[s.home[c]].name) { return thing(K_COMP, c) }
     }
-    for c in 0..comp.comps.len().to_u32() { if is_named(s, comp, name, comp.comps[c].name) { return thing(.Comp, c) } }
-    thing(.Null, 0)
+    for c in 0..comp.comps.len().to_u32() { if is_named(s, comp, name, comp.comps[c].name) { return thing(K_COMP, c) } }
+    thing(K_NULL, 0)
 }
 
 /// `comp.layer(name or index)`, or `comp.layer(other, relative)`.
 @overflow(wrap)
 priv fn layer_named(mut s: Script, comp: model.Comp, of: Value, at: u64) -> Value {
     let key = arg(s, at, 0)
-    if key.kind != .Layer || !has_arg(s, at, 1) { return if key.kind == .Layer { key } else { pick(mut s, comp, of, key) } }
-    let layers = comp.comps[of.a].layers
-    let to = key.a.to_f64() + num_arg(mut s, comp, at, 1)
-    if to >= layers.at.to_f64() && to < (layers.at + layers.len).to_f64() { thing(.Layer, to.to_u32()) } else { oops(mut s) }
+    if key.kind() != K_LAYER || !has_arg(s, at, 1) { return if key.kind() == K_LAYER { key } else { pick(mut s, comp, of, key) } }
+    let layers = comp.comps[of.a()].layers
+    let to = key.a().to_f64() + num_arg(mut s, comp, at, 1)
+    if to >= layers.at.to_f64() && to < (layers.at + layers.len).to_f64() { thing(K_LAYER, to.to_u32()) } else { oops(mut s) }
 }
 
 /// `eval` of nothing but members, as in `eval('thisLayer.parent.parent')`. That is the one use there is.
 @overflow(wrap)
 priv fn followed(mut s: Script, comp: model.Comp, a: Value) -> Value {
-    let a = if a.kind == .List && len_of(s, a) == 1 { item(s, a, 0) } else { a }
-    if a.kind != .Text { return a }
+    let a = if a.kind() == K_LIST && len_of(s, a) == 1 { item(s, a, 0) } else { a }
+    if a.kind() != K_TEXT { return a }
     let v = UNDEFINED
-    let from = a.a
-    let end = a.a + a.n.to_u32()
+    let from = a.a()
+    let end = from + a.b()
     let first = true
     while from < end && s.fault == .None {
         let to = from
@@ -324,33 +324,33 @@ priv fn followed(mut s: Script, comp: model.Comp, a: Value) -> Value {
 priv fn layer_method(mut s: Script, comp: model.Comp, of: Value, name: u32, at: u64) -> Value {
     if name == N_MASK {
         let key = arg(s, at, 0)
-        let masks = comp.layers[of.a].masks
+        let masks = comp.layers[of.a()].masks
         spend(mut s, masks.len.to_u64())
         for i in 0..masks.len {
             let m = comp.masks[masks.at + i]
-            if is_named(s, comp, key, m.name) || key.kind == .Number && key.n == (i + 1).to_f64() { return Value { kind: .Mask, a: masks.at + i, n: of.a.to_f64() } }
+            if is_named(s, comp, key, m.name) || key.kind() == K_NUMBER && key.num() == (i + 1).to_f64() { return val(K_MASK, masks.at + i, of.a()) }
         }
         return oops(mut s)
     }
-    if name == N_SOURCE_RECT_AT_TIME { return source_rect(mut s, comp, of.a) }
-    if name == N_PROPERTY_GROUP { return thing(.Comp, s.comp_of[of.a]) }
-    if name < N_TO_COMP || name > N_FROM_COMP_VEC { return property_method(mut s, comp, thing(.Null, 0), name, at) }
+    if name == N_SOURCE_RECT_AT_TIME { return source_rect(mut s, comp, of.a()) }
+    if name == N_PROPERTY_GROUP { return thing(K_COMP, s.comp_of[of.a()]) }
+    if name < N_TO_COMP || name > N_FROM_COMP_VEC { return property_method(mut s, comp, thing(K_NULL, 0), name, at) }
     let when = num_arg(mut s, comp, at, 1) * comp.fps.to_f64()
     let inward = name == N_FROM_COMP || name == N_FROM_WORLD || name == N_FROM_WORLD_VEC || name == N_FROM_COMP_TO_SURFACE || name == N_FROM_COMP_VEC
     let vector = name == N_TO_COMP_VEC || name == N_TO_WORLD_VEC || name == N_FROM_WORLD_VEC || name == N_FROM_COMP_VEC
-    convert(mut s, comp, of.a, arg(s, at, 0), when, inward, vector)
+    convert(mut s, comp, of.a(), arg(s, at, 0), when, inward, vector)
 }
 
 /// Methods of properties, paths included.
 @inline(never)
 priv fn property_method(mut s: Script, comp: model.Comp, of: Value, name: u32, at: u64) -> Value {
-    if of.kind != .Prop && of.kind != .Path { return oops(mut s) }
+    if of.kind() != K_PROP && of.kind() != K_PATH { return oops(mut s) }
     let fps = comp.fps.to_f64()
     let x = num_arg(mut s, comp, at, 0)
     match name {
         N_VALUE_AT_TIME => return value_at(mut s, comp, of, x * fps)
         N_VELOCITY_AT_TIME | N_SPEED_AT_TIME => {
-            let v = velocity(mut s, comp, of.a, x)
+            let v = velocity(mut s, comp, of.a(), x)
             if name == N_VELOCITY_AT_TIME { return boxed(mut s, v) }
             return number((v.v[0] * v.v[0] + v.v[1] * v.v[1] + v.v[2] * v.v[2] + v.v[3] * v.v[3]).sqrt())
         }
@@ -361,7 +361,7 @@ priv fn property_method(mut s: Script, comp: model.Comp, of: Value, name: u32, a
             return smoothed(mut s, comp, of, width, if has_arg(s, at, 1) { num_arg(mut s, comp, at, 1) } else { 5.0 })
         }
         N_WIGGLE | N_TEMPORAL_WIGGLE => return wiggled(mut s, comp, of, at)
-        N_PROPERTY_GROUP => return group_above(s, comp, s.refs[of.a], x.to_u32())
+        N_PROPERTY_GROUP => return group_above(s, comp, s.refs[of.a()], x.to_u32())
         N_LOOP_OUT | N_LOOP_IN | N_LOOP_OUT_DURATION | N_LOOP_IN_DURATION | N_LOOP_OUT_OLD | N_LOOP_IN_OLD => {
             let kind: Loop = match word_arg(s, at) { N_PINGPONG => .PingPong, N_OFFSET => .Offset, N_CONTINUE => .Continue, _ => .Cycle }
             let timed = name == N_LOOP_OUT_DURATION || name == N_LOOP_IN_DURATION || truthy(arg(s, at, 2))
@@ -371,7 +371,7 @@ priv fn property_method(mut s: Script, comp: model.Comp, of: Value, name: u32, a
         }
         N_TO_STRING => return to_text(mut s, comp, of)
         N_POINTS | N_IN_TANGENTS | N_OUT_TANGENTS | N_IS_CLOSED | N_POINT_ON_PATH | N_TANGENT_ON_PATH | N_NORMAL_ON_PATH => {
-            if of.kind == .Path { return path_method(mut s, comp, of, name, at) }
+            if of.kind() == K_PATH { return path_method(mut s, comp, of, name, at) }
         }
         _ => {}
     }
@@ -385,8 +385,8 @@ priv fn word_arg(s: Script, at: u64) -> u32 { find_name(s, bytes_of(s, arg(s, at
 priv fn number_method(mut s: Script, comp: model.Comp, of: Value, name: u32, at: u64) -> Value {
     let places = num_arg(mut s, comp, at, 0)
     let from = s.bytes.len()
-    if name == N_TO_FIXED { put_fixed(mut s, of.n, places.to_u32()) } else if name == N_TO_STRING {
-        if of.kind == .Number && places >= 2.0 && places < 37.0 && places != 10.0 && of.n >= 0.0 && of.n < 9e15 { put_radix(mut s, of.n.to_u64(), places.to_u64()) } else { put_plain(mut s, of) }
+    if name == N_TO_FIXED { put_fixed(mut s, of.num(), places.to_u32()) } else if name == N_TO_STRING {
+        if of.kind() == K_NUMBER && places >= 2.0 && places < 37.0 && places != 10.0 && of.num() >= 0.0 && of.num() < 9e15 { put_radix(mut s, of.num().to_u64(), places.to_u64()) } else { put_plain(mut s, of) }
     } else if name == N_VALUE_OF { return of } else { return oops(mut s) }
     text_since(s, from)
 }
