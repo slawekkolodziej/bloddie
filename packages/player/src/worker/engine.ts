@@ -21,6 +21,7 @@ export interface Exports {
   bl_render(h: bigint, id: number, fresh: number, px: number, len: number, rect: number, n: number): number
   bl_glyph_want(h: bigint, id: number, index: number, out: number, n: number, nums: number, m: number): number
   bl_glyph(h: bigint, id: number, slot: number, w: number, height: number, ptr: number, len: number, nums: number, m: number): number
+  bl_theme(h: bigint, id: number, name: number, len: number): number
   bl_slot(h: bigint, id: number, name: number, nameLen: number, json: number, jsonLen: number): number
 }
 
@@ -39,6 +40,7 @@ export const enum Text {
   Warning,
   FontStyle,
   FontSource,
+  Theme,
 }
 
 export const enum Tick {
@@ -153,8 +155,11 @@ export class Engine {
   }
 
   info(id: number): AnimationInfo & { images: number } {
-    check(this.#x.bl_info(this.#h, id, this.#scratch, 9))
-    const [width, height, frameRate, firstFrame, lastFrame, images, markers, , warnings] = this.numbers(9)
+    check(this.#x.bl_info(this.#h, id, this.#scratch, 15))
+    const numbers = this.numbers(15)
+    const [width, height, frameRate, firstFrame, lastFrame, images, markers, , warnings, themes, autoplay, loops, speed, bounce] = numbers
+    const background = new Uint32Array(numbers.buffer)[14]
+    const texts = (kind: Text, length: number) => Array.from({ length }, (_, i) => this.text(id, kind, i))
     return {
       width: width!,
       height: height!,
@@ -162,11 +167,17 @@ export class Engine {
       firstFrame: firstFrame!,
       lastFrame: lastFrame!,
       duration: (lastFrame! - firstFrame!) / frameRate!,
-      markers: Array.from({ length: markers! }, (_, i) => {
-        const { text, a, b } = this.text(id, Text.Marker, i)
-        return { name: text, start: a, duration: b }
-      }),
-      warnings: Array.from({ length: warnings! }, (_, i) => this.text(id, Text.Warning, i).text),
+      markers: texts(Text.Marker, markers!).map(({ text, a, b }) => ({ name: text, start: a, duration: b })),
+      themes: texts(Text.Theme, themes!).map(({ text }) => text),
+      settings: {
+        autoplay: !!autoplay,
+        loop: loops! > 1 ? loops! : !loops,
+        speed: Math.abs(speed!),
+        direction: speed! < 0 ? -1 : 1,
+        bounce: !!bounce,
+      },
+      background: background ? `#${background.toString(16).padStart(8, '0')}` : undefined,
+      warnings: texts(Text.Warning, warnings!).map(({ text }) => text),
       images: images!,
     }
   }
@@ -202,6 +213,11 @@ export class Engine {
     check(
       this.lend(n, (np) => this.lend(j, (jp) => this.#x.bl_slot(this.#h, id, np, n.length, jp, j.length))),
     )
+  }
+
+  theme(id: number, name: string) {
+    const data = new TextEncoder().encode(name)
+    check(this.lend(data, (ptr) => this.#x.bl_theme(this.#h, id, ptr, data.length)))
   }
 
   /** Answers `Tick` bits and sets `frame` and `loops`. */

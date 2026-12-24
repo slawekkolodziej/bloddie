@@ -35,7 +35,7 @@ text   18.6 eval.text_layer engine.begin_text engine.read_want engine.take_glyph
 ? "t":\s*\{\s*"[adpm]":\s*[\[{]
 
 # Archives and compressed files.
-zip    6.9  parse.load_packed engine.embedded engine.drop_embedded
+zip    6.9  parse.load_packed engine.embedded engine.drop_embedded engine.wear
 ? ^PK|\.lottie([?#]|$)
 
 # Rare effects: wipes, strokes along masks, gradients and those that move pixels.

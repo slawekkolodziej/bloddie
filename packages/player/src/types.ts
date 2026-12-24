@@ -18,6 +18,8 @@ export interface PlayerOptions {
   bounce?: boolean
   /** Play only these frames, or the marker with this name. `null` goes back to the whole animation. */
   segment?: readonly [start: number, end: number] | string | null
+  /** A theme of a `.lottie` file, one of `info.themes`. `null` takes it off. Default: what the file starts with. */
+  theme?: string | null
   /** How the animation fills the canvas, like CSS `object-fit`. Default `'contain'`. */
   fit?: Fit
   /** Position of the animation in the canvas, `0..1` on each axis. Default `[0.5, 0.5]`. */
@@ -66,6 +68,12 @@ export interface AnimationInfo {
   /** Seconds at speed 1. */
   duration: number
   markers: Marker[]
+  /** Themes of a `.lottie` file, for the option `theme`. */
+  themes: string[]
+  /** How a `.lottie` file wants to be played. Counts for the options that were left out. */
+  settings: Required<Pick<PlayerOptions, 'autoplay' | 'loop' | 'speed' | 'direction' | 'bounce'>>
+  /** The CSS color a `.lottie` file wants behind it, for you to put there, or `undefined`. */
+  background: string | undefined
   /** Features in the file that are not supported and were skipped. */
   warnings: string[]
 }

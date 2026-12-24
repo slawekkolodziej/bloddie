@@ -191,6 +191,82 @@ test "a slot can be overridden and reset, and unknown ones are bad arguments" {
     assert slot(h, 0, "fade", "{") < 0
 }
 
+/// A zip of `files`, not compressed.
+priv fn zip_of(files: Vec<(str, str)>) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let dir: Vec<u8> = []
+    for i in 0..files.len() {
+        let (name, body) = (files[i].0.clone(), files[i].1.clone())
+        let at = out.len()
+        out.push_u32_le(0x0403_4B50)
+        for _ in 0..22u64 { out.push(0) }
+        out.push_u32_le(name.len().to_u32())
+        out.push_str(name)
+        out.push_str(body)
+
+        dir.push_u32_le(0x0201_4B50)
+        for _ in 0..16u64 { dir.push(0) }
+        for size in [body.len(), body.len(), name.len()] { dir.push_u32_le(size.to_u32()) }
+        for _ in 0..10u64 { dir.push(0) }
+        dir.push_u32_le(at.to_u32())
+        dir.push_str(name)
+    }
+    let start = out.len()
+    out.push_bytes(dir)
+    out.push_u32_le(0x0605_4B50)
+    for _ in 0..6u64 { out.push(0) }
+    out.push_u16_le(files.len().to_u16())
+    out.push_u32_le(dir.len().to_u32())
+    out.push_u32_le(start.to_u32())
+    out.push_u16_le(0)
+    out
+}
+
+test "an archive tells its themes and how it wants to be played" {
+    let faded = TINY.replace("\"o\":{\"a\":0,\"k\":100}", "\"o\":{\"a\":0,\"k\":100,\"sid\":\"fade\"}")
+    let zip = zip_of([
+        ("manifest.json", "{\"version\":\"1\",\"animations\":[{\"id\":\"x\",\"autoplay\":true,\"loop\":true,\"speed\":2,\"direction\":-1,\"themeColor\":\"#fff\"}],\"themes\":[{\"id\":\"dim\"}]}")
+        ("animations/x.json", faded), ("themes/dim.json", "{\"rules\":[{\"id\":\"fade\",\"value\":0}]}")
+    ])
+    let h = ready()
+    assert load(h, zip) == 0
+    let out: [f32; 15] = [0.0; 15]
+    assert info(h, 0, mut out) == 0
+    assert out[10] == 1.0 && out[11] == 0.0 && out[12] == -2.0
+    assert load(h, TINY) == 1
+    assert info(h, 1, mut out) == 0
+    assert out[9..15] == [0.0, 0.0, 1.0, 1.0, 0.0, 0.0]
+    assert theme(h, 1, "dim") == BAD_ARGUMENT
+    assert theme(h, 1, "") == 0
+}
+
+test "a theme changes the picture until it is taken off" {
+    let faded = TINY.replace("\"o\":{\"a\":0,\"k\":100}", "\"o\":{\"a\":0,\"k\":100,\"sid\":\"fade\"}")
+    let zip = zip_of([
+        ("manifest.json", "{\"version\":\"2\",\"animations\":[{\"id\":\"x\"}]}")
+        ("a/x.json", faded), ("t/dim.json", "{\"rules\":[{\"id\":\"fade\",\"value\":0}]}")
+    ])
+    let h = ready()
+    assert load(h, zip) == 0
+    let nums: [f32; 2] = [0.0; 2]
+    let out: [f32; 15] = [0.0; 15]
+    assert info(h, 0, mut out) == 0 && out[9] == 1.0
+    assert read(h, THEME, 0, mut nums) == "dim"
+    assert view_size(h, 0, 10, 10, 0, 0.5, 0.5) == 0
+    let px = std.Vec.zeroed_u8(400)
+    let r: [i32; 4] = [0; 4]
+    assert render(h, 0, 1, mut px, mut r) == 1
+    let plain = px.clone()
+    assert theme(h, 0, "dim") == 0
+    assert tick(h, 0, 0.0, mut out) == 1
+    assert render(h, 0, 0, mut px, mut r) == 1
+    assert px == std.Vec.zeroed_u8(400)
+    assert theme(h, 0, "dusk") == BAD_ARGUMENT
+    assert theme(h, 0, "") == 0
+    assert render(h, 0, 0, mut px, mut r) == 1
+    assert px == plain
+}
+
 test "a packed file asks for the module that unpacks before anything else" {
     let zip: [u8; 32] = [0; 32]
     zip[0] = 'P'

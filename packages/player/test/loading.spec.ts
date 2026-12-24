@@ -98,6 +98,17 @@ test('commands given before loading are not lost', async ({ stand, page }) => {
   await expect.poll(() => stand.frame()).toBe(42)
 })
 
+test('options that are left out come from the file', async ({ stand }) => {
+  await stand.open()
+  const src = file({ op: 30, fake: { settings: [1, 0, -2, 1] } })
+  await stand.add({ src })
+  await stand.add({ src, autoplay: false, loop: false, speed: 1 })
+  const { settings } = await stand.waitFor('ready')
+  expect(settings).toEqual({ autoplay: true, loop: true, speed: 2, direction: -1, bounce: true })
+  await stand.waitFor('ready', 1)
+  await expect.poll(() => stand.stats()).toMatchObject({ loaded: 2, playing: 1 })
+})
+
 test('importing on a server does nothing and does not fail', async () => {
   const [index, element] = ['../dist/index.js', '../dist/element.js']
   expect(Object.keys(await import(index)).sort()).toEqual(['Player', 'configure', 'stats'])

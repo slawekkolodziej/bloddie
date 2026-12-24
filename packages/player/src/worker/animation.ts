@@ -115,6 +115,7 @@ export class Animation implements Paced {
     if (!alive()) return engine.unload(handle), false
     this.engine = engine
     this.info = info
+    this.options = { ...info.settings, ...this.options }
     this.#handle = handle
     this.#resized = true
     return true
@@ -158,8 +159,15 @@ export class Animation implements Paced {
     // `fit`, `align`, `maxPixels` and `maxPixelRatio`. The others must not make it draw everything again.
     if (/fit|align|max/.test(`${Object.keys(options)}`)) this.#resized = true
     this.dirty = true
-    // Last, because it is the one that can fail.
-    if ('segment' in options) run(Cmd.Segment, ...this.#segment(segment))
+    // Last, because these can fail, and one that does must not stop the other.
+    try {
+      if ('theme' in options) {
+        this.engine.theme(this.#handle, options.theme ?? '')
+        this.#gather()
+      }
+    } finally {
+      if ('segment' in options) run(Cmd.Segment, ...this.#segment(segment))
+    }
   }
 
   slot(name: string, json: string) {
@@ -169,6 +177,12 @@ export class Animation implements Paced {
     const { engine } = this
     if (!engine) return
     engine.slot(this.#handle, name, json)
+    this.#gather()
+  }
+
+  /** Gets the modules that a slot or a theme made necessary. */
+  #gather() {
+    const engine = this.engine!
     const needs = engine.needs(this.#handle)
     if (!(needs & ~this.#asked)) return
     this.#asked |= needs

@@ -33,6 +33,7 @@ player.on('error', (error) => showPlaceholder(error))
 | `loop` | `false` | `true`, or how many times to play |
 | `speed`, `direction`, `bounce` | `1`, `1`, `false` | `direction: -1` plays backwards, `bounce` there and back |
 | `segment` | `null` | `[start, end]` in frames, or the name of a marker |
+| `theme` | `null` | the name of a theme of a `.lottie` file, one of `info.themes` |
 | `fit`, `align` | `'contain'`, `[0.5, 0.5]` | like CSS `object-fit` and `object-position` |
 | `frameRate` | `'display'` | `'file'` for the authored rate, or a number as a cap |
 | `offscreen` | `'pause'` | `'continue'` lets time pass without drawing, `'render'` keeps drawing |
@@ -40,6 +41,10 @@ player.on('error', (error) => showPlaceholder(error))
 | `reducedMotion` | `'respect'` | shows a still instead of autoplaying; or `'ignore'` |
 | `maxPixelRatio`, `maxPixels` | `2`, `2073600` | limits of the canvas resolution, which is what drawing costs |
 | `preload` | `'300px'` | how far from the viewport loading starts |
+
+A `.lottie` file can say how it wants to be played. That counts for `autoplay`, `loop`, `speed`, `direction`
+and `bounce` where you leave them out, and is in `info.settings`. On the element, `autoplay` is only the
+attribute. The color it wants behind it is in `info.background`; drawing that is up to you.
 
 | Method | |
 |---|---|

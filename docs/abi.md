@@ -12,11 +12,11 @@ Every function answers a negative `i32` on failure: `-1` bad handle or id, `-2` 
 |---|---|
 | `bl_engine_new() -> u64` | The engine. One per worker. |
 | `bl_have(h, modules: u32) -> i32` | Says that these modules are there, added to earlier ones. |
-| `bl_needs(h, id) -> i32` | The modules it takes to draw this animation in full. Ask after `bl_load` and after `bl_slot`. |
+| `bl_needs(h, id) -> i32` | The modules it takes to draw this animation in full. Ask after `bl_load`, `bl_slot` and `bl_theme`. |
 | `bl_load(h, data: [u8]) -> i32` | Parses JSON or a `.lottie` archive. Answers the id. The bytes can be freed after. `-6`: add the module `zip` and call it again. |
 | `bl_unload(h, id) -> i32` | Frees it. Ids are reused. |
-| `bl_info(h, id, mut out: [f32]) -> i32` | `width, height, fps, in, out, images, markers, fonts, warnings` |
-| `bl_string(h, id, kind, index, mut out: [u8], mut nums: [f32]) -> i32` | Byte length of a string, copied if it fits. Kinds: 0 image source (`nums` = width, height, and two `u32`: see below), 1 marker name (`start, duration`), 2 font family (`weight, ascent`), 3 warning, 4 font style, 5 font source |
+| `bl_info(h, id, mut out: [f32]) -> i32` | `width, height, fps, in, out, images, markers, fonts, warnings, themes`, then how a `.lottie` archive wants to be played, for the host to follow or not: `autoplay, loops, speed, bounce, background`. The last is a `u32`, `0xRRGGBBAA`; anything else answers `0, 1, 1, 0, 0`. |
+| `bl_string(h, id, kind, index, mut out: [u8], mut nums: [f32]) -> i32` | Byte length of a string, copied if it fits. Kinds: 0 image source (`nums` = width, height, and two `u32`: see below), 1 marker name (`start, duration`), 2 font family (`weight, ascent`), 3 warning, 4 font style, 5 font source, 6 theme |
 | `bl_image(h, id, index, w: u32, height: u32, rgba: [u8]) -> i32` | Supplies a decoded image, straight alpha. |
 | `bl_view(h, id, w: u32, height: u32, fit: u32, ax: f32, ay: f32) -> i32` | Output size in device pixels. Fit: 0 contain, 1 cover, 2 fill, 3 none, 4 scale-down. Alignment 0..1. |
 | `bl_command(h, id, cmd: u32, a: f32, b: f32) -> i32` | See below. |
@@ -25,6 +25,7 @@ Every function answers a negative `i32` on failure: `-1` bad handle or id, `-2` 
 | `bl_glyph_want(h, id, index: u32, mut out: [u8], mut nums: [f32]) -> i32` | Request `index` for text the last render lacked: byte length of its UTF-8, copied if it fits, with `nums = slot, font, font size, line width` in pixels of the picture. `-5` past the last one. |
 | `bl_glyph(h, id, slot: u32, w: u32, height: u32, pixels: [u8], nums: [f32]) -> i32` | Answers a request; `nums = advance, left, top`. Answers 1, or 0 if nobody waits for it any more. See below. |
 | `bl_slot(h, id, name: [u8], json: [u8]) -> i32` | Overrides a slot with a Lottie property value (`{"k": ...}`). Empty `json` resets it. |
+| `bl_theme(h, id, name: [u8]) -> i32` | Puts on a theme of the archive; empty takes it off. Overrides from `bl_slot` stay on top. `-5` if there is none of that name. |
 
 An image that is embedded in the JSON as a `data:` URI has an empty source. It can take megabytes, so the
 engine does not copy it: the `u32` say at which byte of what `bl_load` got it starts, and how long it is, or 0

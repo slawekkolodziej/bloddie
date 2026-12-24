@@ -37,9 +37,12 @@ pub fn info(h: u64, id: u32, mut out: [f32]) -> i32 {
     defer put_back_anim(move held)
     let a = held.anim.view()
     let c = a.comp
+    let s = a.settings
     let info = [
         c.width, c.height, c.fps, c.in_point, c.out_point
         c.images.len().to_f32(), c.markers.len().to_f32(), c.fonts.len().to_f32(), a.warnings.len().to_f32()
+        a.slots.themes.len().to_f32(), if s.autoplay { 1.0 } else { 0.0 }, s.loops.to_f32(), s.speed
+        if s.bounce { 1.0 } else { 0.0 }, std.f32.from_bits(s.background)
     ]
     for i in 0..std.num.min(info.len(), out.len()) { out[i] = info[i] }
     0
@@ -120,6 +123,26 @@ priv fn set_slot(mut a: Anim, name: str, json: [u8]) -> i32 {
     a.dirty = true
     match (try a.slots.set(mut a.comp, name, json)) {
         .Ok(used) => if used { 0 } else { BAD_ARGUMENT },
+        .Err(e) => error_code(e),
+    }
+}
+
+/// Puts on a theme of the archive, or takes it off with "".
+pub fn theme(h: u64, id: u32, name: [u8]) -> i32 {
+    let .Some(held) = check_out_anim(h, id) else { return BAD_ID }
+    defer put_back_anim(move held)
+    let a = held.anim.view_of_mut()
+    if a[0].slots.themes.len() == 0 { return if name.is_empty() { 0 } else { BAD_ARGUMENT } }
+    wear(mut a[0], name)
+}
+
+/// Only archives have themes, so this is in the module that unpacks them.
+@inline(never)
+priv fn wear(mut a: Anim, name: [u8]) -> i32 {
+    let theme = try { std.text.from_utf8_slice(name)? } catch { Malformed => return BAD_ARGUMENT }
+    a.dirty = true
+    match (try a.slots.wear(mut a.comp, theme)) {
+        .Ok(known) => if known { 0 } else { BAD_ARGUMENT },
         .Err(e) => error_code(e),
     }
 }
