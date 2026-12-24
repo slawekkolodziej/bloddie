@@ -4,7 +4,7 @@ import type { CorpusFile, Size } from "../src/corpus.ts"
 import { RENDERERS, rendering } from "../src/oracles.ts"
 import { ensureDir, OUT } from "../src/paths.ts"
 import { type ScoreJob, scoreAll } from "../src/score.ts"
-import type { BenchBrowser, Browsers } from "./browser.ts"
+import type { BenchBrowser, Browsers, Busy, Mode } from "./browser.ts"
 import type { Drawing, Subject } from "./players.ts"
 
 export interface FrameCost {
@@ -12,8 +12,12 @@ export interface FrameCost {
   script: number
   /** CPU milliseconds per frame of all browser processes at 60 frames per second, less an idle page's. */
   cpu: number
-  /** Clearly wrong pixels in a middle frame against the closest oracle, in percent. */
+  /** The same for the GPU. */
+  gpu: number
+  /** Clearly wrong pixels in a middle frame against the closest oracle of another make, in percent. */
   wrong?: number
+  /** For a player with a worker: the share of the frames it was asked for that it took on. */
+  taken?: number
   error?: string
 }
 
@@ -26,7 +30,7 @@ const LAP = 60
 /** For one player and file, page load included. */
 const LIMIT_MS = 30_000
 
-type Measured = { script: number; cpu: number }
+type Measured = Busy & { script: number; taken?: number }
 
 /** Players take turns, so that a busy minute hits all of them and not one. */
 export async function frameCosts(browsers: Browsers, origin: string, file: CorpusFile, size: Size, names: string[]): Promise<Record<string, FrameCost>> {
@@ -38,40 +42,43 @@ export async function frameCosts(browsers: Browsers, origin: string, file: Corpu
     for (const name of [...order.slice(round), ...order.slice(0, round)]) {
       if (errors.has(name)) continue
       try {
-        const m = await browsers.limited(LIMIT_MS, (b) => measure(b, origin, file, size, name, round === 0 ? middle : undefined))
+        const m = await browsers.limited(LIMIT_MS, (b) => measure(b, browsers.mode, origin, file, size, name, round === 0 ? middle : undefined))
         const known = best.get(name) ?? m
-        best.set(name, { script: Math.min(known.script, m.script), cpu: Math.min(known.cpu, m.cpu) })
+        best.set(name, { script: Math.min(known.script, m.script), cpu: Math.min(known.cpu, m.cpu), gpu: Math.min(known.gpu, m.gpu), taken: m.taken })
       } catch (e) {
         errors.set(name, (e as Error).message.split("\n")[0])
       }
     }
   }
-  const wrong = await compare(names.filter((n) => best.has(n)), file, size, middle)
-  const idle = best.get("idle")?.cpu ?? 0
+  const wrong = await compare(browsers.mode, names.filter((n) => best.has(n)), file, size, middle)
+  const idle = best.get("idle") ?? { cpu: 0, gpu: 0 }
   return Object.fromEntries(
     names.map((name): [string, FrameCost] => {
       const m = best.get(name)
-      if (!m || errors.has(name)) return [name, { script: NaN, cpu: NaN, error: errors.get(name) ?? "not measured" }]
-      return [name, { script: m.script, cpu: Math.max(0, m.cpu - idle), wrong: wrong[name] }]
+      if (!m || errors.has(name)) return [name, { script: NaN, cpu: NaN, gpu: NaN, error: errors.get(name) ?? "not measured" }]
+      return [name, { script: m.script, cpu: Math.max(0, m.cpu - idle.cpu), gpu: Math.max(0, m.gpu - idle.gpu), wrong: wrong[name], taken: m.taken }]
     }),
   )
 }
 
-const shotOf = (name: string, file: CorpusFile) => join(OUT, "bench", `${name.replaceAll(" ", "-")}-${file.hash}.png`)
+const shotOf = (mode: Mode, name: string, file: CorpusFile) => join(OUT, "bench", mode, `${name.replaceAll(" ", "-")}-${file.hash}.png`)
 
-async function compare(names: string[], file: CorpusFile, size: Size, frame: number): Promise<Record<string, number>> {
-  const references = Object.values(RENDERERS).flatMap((r) => {
-    const drawn = rendering(r, file, size)
-    return drawn?.status === "ok" ? [drawn.image(frame)] : []
+async function compare(mode: Mode, names: string[], file: CorpusFile, size: Size, frame: number): Promise<Record<string, number>> {
+  // A player always agrees with itself, also where it draws half a picture.
+  const own = (player: string, oracle: string) => player === oracle.replace("lottie-", "lottie-web ") || player.split(" ")[0] === oracle
+  const jobs = names.flatMap((name): (ScoreJob & { name: string })[] => {
+    const references = Object.values(RENDERERS).flatMap((r) => {
+      const drawn = own(name, r.name) ? undefined : rendering(r, file, size)
+      return drawn?.status === "ok" ? [drawn.image(frame)] : []
+    })
+    return references.length ? [{ name, images: [shotOf(mode, name, file), ...references] }] : []
   })
-  if (!references.length) return {}
-  const jobs = names.map((name): ScoreJob => ({ images: [shotOf(name, file), ...references] }))
   const scores = await scoreAll(jobs, () => size.w * size.h, 1)
-  return Object.fromEntries(names.map((name, i) => [name, Math.min(...scores[i].pairs.filter((p) => p.a === 0).map((p) => p.wrong))]))
+  return Object.fromEntries(jobs.map(({ name }, i) => [name, Math.min(...scores[i].pairs.filter((p) => p.a === 0).map((p) => p.wrong))]))
 }
 
 /** Every measurement gets a page of its own, so no player inherits another's heap or caches. */
-async function measure(b: BenchBrowser, origin: string, file: CorpusFile, size: Size, name: string, shot: number | undefined): Promise<Measured> {
+async function measure(b: BenchBrowser, mode: Mode, origin: string, file: CorpusFile, size: Size, name: string, shot: number | undefined): Promise<Measured> {
   const page = await b.browser.newPage({ viewport: { width: Math.max(size.w, 200), height: Math.max(size.h, 200) }, deviceScaleFactor: 1 })
   try {
     await page.goto(`${origin}/frames`)
@@ -86,13 +93,20 @@ async function measure(b: BenchBrowser, origin: string, file: CorpusFile, size: 
     )
     await page.evaluate(drawLap, { length: file.length, count: LAP })
     const script = await page.evaluate(drawLap, { length: file.length, count: LAP })
-    const cpu = await presentedCpu(b, page, file.length)
+    const settle = () => page.evaluate(() => (window as any).drawing.settle?.() as Promise<number> | undefined)
+    // The first time around pictures get decoded and buffers grow.
+    await present(b, page, file.length)
+    const before = await settle()
+    const busy = await present(b, page, file.length)
+    // One more for the frame that settling waits for.
+    const taken = before === undefined ? undefined : ((await settle())! - before) / (STRETCHES * STRETCH)
     if (shot !== undefined && name !== "idle") {
       await page.evaluate((frame) => (window as any).drawing.draw(frame), shot - Math.round(file.inPoint))
-      ensureDir(join(OUT, "bench"))
-      await page.screenshot({ path: shotOf(name, file), omitBackground: true, clip: { x: 0, y: 0, width: size.w, height: size.h } })
+      await settle()
+      ensureDir(join(OUT, "bench", mode))
+      await page.screenshot({ path: shotOf(mode, name, file), omitBackground: true, clip: { x: 0, y: 0, width: size.w, height: size.h } })
     }
-    return { script, cpu }
+    return { script, ...busy, taken }
   } finally {
     // Not awaited: a page that hangs would hang this too, and the time limit is already over then.
     page.close().catch(() => {})
@@ -107,8 +121,9 @@ async function drawLap({ length, count }: { length: number; count: number }): Pr
   return (performance.now() - start) / count
 }
 
-async function presentedCpu(b: BenchBrowser, page: Page, length: number): Promise<number> {
-  const before = await b.cpuSeconds()
+/** Milliseconds per frame, shown one by one. */
+async function present(b: BenchBrowser, page: Page, length: number): Promise<Busy> {
+  const before = await b.busy()
   await page.evaluate(
     async ({ stretches, stretch, length }) => {
       const { drawing } = window as unknown as { drawing: Drawing }
@@ -123,5 +138,7 @@ async function presentedCpu(b: BenchBrowser, page: Page, length: number): Promis
     },
     { stretches: STRETCHES, stretch: STRETCH, length },
   )
-  return (((await b.cpuSeconds()) - before) * 1000) / (STRETCHES * STRETCH)
+  const after = await b.busy()
+  const perFrame = (seconds: number) => (seconds * 1000) / (STRETCHES * STRETCH)
+  return { cpu: perFrame(after.cpu - before.cpu), gpu: perFrame(after.gpu - before.gpu) }
 }
