@@ -58,7 +58,7 @@ priv fn replay(
             .Fill { path, rule, paint, blend, bounds } => {
                 let part = Clip { area: area_intersect(area_around(bounds), clip.area), ..clip }
                 if !area_is_empty(part.area) || blend is .DstIn {
-                    let shade = load_paint(mut s.ramp, list, images, list.paints[paint.to_u64()])
+                    let shade = load_paint(mut s.ramp, list, images, list.paints[paint.to_u64()], bounds)
                     fill(mut s, images, list.path, path, rule is .EvenOdd, shade, 255, usable(s, blend), part, clip, mut dst, home, mut touched)
                 }
             }
@@ -112,9 +112,9 @@ priv fn replay(
                 match list.ops[end] {
                     .Pop { alpha, blend, fx, .. } => {
                         if fx.len > 0 { run_fx(mut s, mut layer, list, fx, own, unit_byte(alpha), clip, mut dst, home, mut touched) }
-                        composite(mut s, layer, usable(s, blend), .Alpha, unit_byte(alpha), clip, mut dst, home, mut touched)
+                        composite(mut s, mut layer, usable(s, blend), .Alpha, unit_byte(alpha), clip, mut dst, home, mut touched)
                     }
-                    .PopMatte(mode) => composite(mut s, layer, .DstIn, mode, 255, clip, mut dst, home, mut touched)
+                    .PopMatte(mode) => composite(mut s, mut layer, .DstIn, mode, 255, clip, mut dst, home, mut touched)
                     .PopMap(m) => if s.modules & dlist.WARP != 0 { move_pixels(mut s, layer, list, m, clip.layer, mut dst, home, mut touched) }
                     _ => {}
                 }
@@ -176,7 +176,7 @@ priv fn run_fx(
         } else if s.modules & dlist.FX != 0 {
             apply_fx(mut l, mut s.fx, f, list.nums, bounds, spread)
             if f is .Shadow { kind: .Below, blend, .. } {
-                composite(mut s, l, usable(s, blend), .Alpha, alpha, clip, mut dst, home, mut touched)
+                composite(mut s, mut l, usable(s, blend), .Alpha, alpha, clip, mut dst, home, mut touched)
                 bring_back(mut l, mut s.fx)
             }
         }
@@ -237,17 +237,20 @@ priv fn close_layer(mut s: Scratch, move l: Layer) {
     s.spare.push(move px)
 }
 
-/// Resolves a paint, building its color ramp.
-priv fn load_paint(mut ramp: [u32; 1024], list: dlist.List, images: Images, paint: dlist.Paint) -> Shade {
+/// Resolves the paint of a shape inside `bounds`, building its color ramp.
+priv fn load_paint(mut ramp: [u32; 1024], list: dlist.List, images: Images, paint: dlist.Paint, bounds: geom.Rect) -> Shade {
+    let small = (bounds.x1 - bounds.x0).max(bounds.y1 - bounds.y0) <= RAMP_SMALL.to_f32()
+    let size = if small { RAMP_SMALL } else { RAMP_LARGE }
+    let last = (size - 1).to_f32()
     match paint {
         .Solid(color) => .Solid(pack_color(color, 1.0))
         .Linear { inv, stops, alpha } => {
-            build_ramp(mut ramp, run_of(list.stops, stops), finite_unit(alpha))
-            .Gradient { inv, radial: false, focal: 0.0 }
+            build_ramp(mut ramp, size, run_of(list.stops, stops), finite_unit(alpha))
+            .Gradient { inv, radial: false, focal: 0.0, last }
         }
         .Radial { inv, stops, alpha, focal } => {
-            build_ramp(mut ramp, run_of(list.stops, stops), finite_unit(alpha))
-            .Gradient { inv, radial: true, focal }
+            build_ramp(mut ramp, size, run_of(list.stops, stops), finite_unit(alpha))
+            .Gradient { inv, radial: true, focal, last }
         }
         // One that has not arrived draws nothing.
         .Stencil { image, inv, color } =>
@@ -267,7 +270,7 @@ priv fn fill(
         let layer = open_layer(mut s, part.area)
         layer.touched = layer.area
         fill_rows(mut s, images, path, at, even_odd, shade, alpha, .Normal, plain_clip(layer.area), mut layer.px.view_of_mut(), layer.area)
-        composite(mut s, layer, usable(s, blend), .Alpha, 255, clip, mut dst, home, mut touched)
+        composite(mut s, mut layer, usable(s, blend), .Alpha, 255, clip, mut dst, home, mut touched)
         close_layer(mut s, move layer)
         s.held = held
         return
@@ -335,38 +338,42 @@ priv fn paint_span(mut dst: [u8], color: u32, cov: u32) {
     if src >> 24u32 == 255 { fill_row(mut dst, src) } else { over_solid(mut dst, src) }
 }
 
-/// Blends a finished layer onto `dst`. One that erases does so as far as `clip` goes, by what
-/// `matte` reads in it; the evaluator never puts it right inside a clip that has a mask.
+/// Blends a finished layer onto `dst`, using up its pixels. One that erases does so as far as `clip`
+/// goes, by what `matte` reads in it; the evaluator never puts it right inside a clip that has a mask.
 @overflow(wrap)
 priv fn composite(
-    mut s: Scratch, l: Layer, blend: dlist.Blend, matte: dlist.Matte, alpha: u32, clip: Clip, mut dst: [u8], home: Area, mut touched: Area,
+    mut s: Scratch, mut l: Layer, blend: dlist.Blend, matte: dlist.Matte, alpha: u32, clip: Clip, mut dst: [u8], home: Area, mut touched: Area,
 ) {
     let erases = blend is .DstIn
     let part = area_intersect(if erases { touched } else { l.touched }, clip.area)
     if area_is_empty(part) || !reserve_work(mut s, area_pixels(part) * if blend is .Normal { 1 } else { 5 }, 0) { return }
     touched = area_union(touched, part)
+    // Only a layer that erases can be smaller than its part.
     let own = area_intersect(part, l.touched)
-    let direct = alpha == 255 && own.x0 == part.x0 && own.x1 == part.x1 && (erases || clip.mask == NO_MASK)
     let n = area_width(part) * 4
+    let wide = area_width(own) * 4
     let indent = (own.x0 - part.x0).to_u64() * 4
     grow_bytes(mut s.row, n)
     for y in part.y0..part.y1 {
         let to = offset_in(view_of(home), part.x0, y)
         let at = offset_in(view_of(l.area), own.x0, y)
         let inside = y >= own.y0 && y < own.y1
-        if direct && inside {
-            lay_row(blend, matte, mut dst[to..to + n], l.px.view_of()[at..at + n])
-            continue
+        if inside && wide == n {
+            let row = l.px.slice_mut(at, at + n)
+            if !erases {
+                scale_row(mut row, alpha)
+                if clip.mask != NO_MASK {
+                    let from = mask_at(clip, part.x0, y)
+                    mask_row(mut row, s.masks.view_of()[from..from + n / 4])
+                }
+            }
+            lay_row(blend, matte, mut dst[to..to + n], row)
+        } else {
+            let row = s.row.slice_mut(0, n)
+            fill_row(mut row, 0)
+            if inside { let _ = std.slice.copy_bytes(mut row[indent..], l.px.view_of()[at..at + wide]) }
+            lay_row(blend, matte, mut dst[to..to + n], row)
         }
-        let row = s.row.slice_mut(0, n)
-        if own != part { fill_row(mut row, 0) }
-        if inside { let _ = std.slice.copy_bytes(mut row[indent..], l.px.view_of()[at..at + area_width(own) * 4]) }
-        scale_row(mut row, alpha)
-        if clip.mask != NO_MASK && !erases {
-            let from = mask_at(clip, part.x0, y)
-            mask_row(mut row, s.masks.view_of()[from..from + n / 4])
-        }
-        lay_row(blend, matte, mut dst[to..to + n], row)
     }
 }
 

@@ -1,5 +1,17 @@
 /// Finds the pixels that can differ between two frames. Every op is reduced to a hash of all that
 /// decides its look, the clips and layers around it included, and the area it can touch.
+///
+/// Two ops with one hash count as the same op, so a collision leaves a stale rectangle on the canvas until
+/// something else redraws it. Nothing else depends on a hash: not what is read, written or allocated.
+///
+/// - One changed word, be it by a single bit, never collides. Each step of [[mix]] is a bijection of the
+///   state for a given word, and of the word for a given state.
+/// - Two or more changed words collide only if the later one happens to cancel what the earlier one did to
+///   the state. Any single bit, and both signs of a point, change 14 or more of the state's upper 32 bits
+///   on average, in a pattern that depends on the state. Numbers that move, mirror or round differently
+///   have nothing to do with that pattern, so they hit it by chance: one time in 2^32 if only one 32-bit
+///   number differs in the later word, 2^64 if two do.
+/// - A file built to collide can do it, as the constants are public. It only spoils its own picture.
 namespace raster
 
 @derive(Copy)
@@ -17,13 +29,16 @@ priv struct Scope {
     priv whole: Area
 }
 
+priv const SPREAD: u64 = 0x9E37_79B9_7F4A_7C15
+
+/// Adds a word to a hash. A product only carries bits upwards, so the upper ones are folded down before;
+/// otherwise the signs of two neighbouring points could cancel out. Not by 32, which would fold the sign of
+/// `y` onto that of `x`.
 @inline
 @overflow(wrap)
 priv fn mix(h: u64, v: u64) -> u64 {
-    let x = (h ^ v) * 0x9E37_79B9_7F4A_7C15
-    // Once is not enough: a sign in the top bit would only move to bit 31, where the next sign cancels it.
-    let y = (x ^ (x >> 32)) * 0xD6E8_FEB8_6659_FD93
-    y ^ (y >> 32)
+    let x = h ^ v
+    (x ^ (x >> 29)) * SPREAD
 }
 
 @inline
@@ -33,13 +48,21 @@ priv fn mix_mat(h: u64, m: geom.Mat) -> u64 { mix_f(mix_f(mix_f(h, m.a, m.b), m.
 
 priv fn mix_area(h: u64, a: Area) -> u64 { mix_f(mix_f(h, a.x0.to_f32(), a.y0.to_f32()), a.x1.to_f32(), a.y1.to_f32()) }
 
+@overflow(wrap)
 priv fn mix_path(h: u64, l: dlist.List, at: dlist.PathRef, rule: dlist.FillRule) -> u64 {
-    let x = mix(h, if rule is .EvenOdd { 1 } else { 2 })
+    let shape: u64 = if rule is .EvenOdd { 1 } else { 2 }
     for v in run_of(l.path.verbs, at.verbs) {
-        x = mix(x, match v { .Move => 3, .Line => 4, .Cubic => 5, .Close => 6 })
+        shape = (shape ^ match v { .Move => 3, .Line => 4, .Cubic => 5, .Close => 6 }) * SPREAD
     }
-    for p in run_of(l.path.pts, at.pts) { x = mix_f(x, p.x, p.y) }
-    x
+    // Most of a frame's marks are points, so these go in two chains the processor can run side by side.
+    let odd = mix(h, shape)
+    let even = h
+    for p in run_of(l.path.pts, at.pts) {
+        let next = mix_f(even, p.x, p.y)
+        even = odd
+        odd = next
+    }
+    mix(mix(even, 1), odd)
 }
 
 priv fn mix_paint(h: u64, l: dlist.List, paint: dlist.Paint) -> u64 {

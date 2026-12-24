@@ -2,30 +2,33 @@
 /// a row that starts elsewhere because of clipping comes out identical.
 namespace raster
 
-/// Colors in a gradient's ramp: a hard stop lands within a pixel on a wide canvas.
-priv const RAMP: u64 = 1024
+/// Colors in the ramp of a gradient that is large on the canvas, where a hard stop has to land within a
+/// pixel, and of a small one.
+priv const RAMP_LARGE: u64 = 1024
+priv const RAMP_SMALL: u64 = 256
 
 /// A paint resolved for one fill. Gradients look their colors up in `Scratch.ramp`.
 @derive(Copy)
 priv enum Shade {
     Solid { color: u32 }
-    /// Along `x` of the mapped point, or around the origin when `radial`.
-    Gradient { inv: geom.Mat, radial: bool, focal: f32 }
+    /// Along `x` of the mapped point, or around the origin when `radial`. `last` is where the ramp ends.
+    Gradient { inv: geom.Mat, radial: bool, focal: f32, last: f32 }
     Bitmap { inv: geom.Mat, image: u64, level: u64 }
     Stencil { inv: geom.Mat, image: u64, color: u32 }
 }
 
-/// Fills `ramp` with premultiplied colors by offset. Stops are interpolated in straight color, as
+/// Fills `size` entries of `ramp` with premultiplied colors by offset. Stops are interpolated in straight color, as
 /// the canvas specification asks ("without premultiplying the alpha value").
 @overflow(wrap)
-priv fn build_ramp(mut ramp: [u32; 1024], stops: [dlist.Stop], alpha: f32) {
+priv fn build_ramp(mut ramp: [u32; 1024], size: u64, stops: [dlist.Stop], alpha: f32) {
     let next: u64 = 0
     let from = stops[0]
     // The color at entry 0, and what to add per entry.
     let base = lanes_of(from.color)
     let step = all_4(0.0)
-    for i in 0..RAMP {
-        let at = i.to_f32() / (RAMP - 1).to_f32()
+    let entry = 1.0 / (size - 1).to_f32()
+    for i in 0..std.num.min(size, RAMP_LARGE) {
+        let at = i.to_f32() * entry
         let moved = false
         while next < stops.len && !(stops[next].at > at) {
             from = stops[next]
@@ -66,9 +69,9 @@ priv fn put_8(mut out: [u8], i: u64, v: simd<u32, 8>) {
 /// The offset is `x` in gradient space or, for a radial gradient, the size of the circle through
 /// the pixel, whose center slides from the focal point to the origin.
 @overflow(wrap)
-priv fn gradient_row(mut out: [u8], ramp: [u32; 1024], inv: geom.Mat, radial: bool, focal: f32, x: i32, y: i32) {
+priv fn gradient_row(mut out: [u8], ramp: [u32; 1024], inv: geom.Mat, radial: bool, focal: f32, last: f32, x: i32, y: i32) {
     let cy = y.to_f32() + 0.5
-    let last = std.simd.f32x8.splat((RAMP - 1).to_f32())
+    let last = std.simd.f32x8.splat(last)
     let zero = std.simd.f32x8.splat(0.0)
     let base_u = std.simd.f32x8.splat(inv.c * cy + inv.tx - focal)
     let base_v = std.simd.f32x8.splat(inv.d * cy + inv.ty)
@@ -101,7 +104,7 @@ priv fn gradient_row(mut out: [u8], ramp: [u32; 1024], inv: geom.Mat, radial: bo
 priv fn shade_row(shade: Shade, ramp: [u32; 1024], images: Images, mut out: [u8], x: i32, y: i32) {
     match shade {
         .Solid(color) => fill_row(mut out, color)
-        .Gradient { inv, radial, focal } => gradient_row(mut out, ramp, inv, radial, focal, x, y)
+        .Gradient { inv, radial, focal, last } => gradient_row(mut out, ramp, inv, radial, focal, last, x, y)
         .Bitmap { inv, image, level } => bitmap_row(mut out, images.list[image], level, inv, x, y)
         .Stencil { inv, image, color } => stencil_row(mut out, images.stencils[image], inv, color, x, y)
     }

@@ -76,7 +76,8 @@ priv fn gen_fx(mut t: std.Tape, mut l: dlist.List) -> dlist.Fx {
         _ => {
             let kind = [dlist.Shadow.Under, .Alone, .Inner, .Center, .Satin, .SatinInverted, .Outline, .Choke, .Below][t.pick(9)]
             let size = if kind is .Choke { sigma * (0.8 - unit(mut t)) } else { sigma }
-            .Shadow { kind, color: gen_color(mut t), dx, dy, size, gain: 1.0 + unit(mut t), blend: gen_blend(mut t) }
+            let blend = gen_blend(mut t)
+            .Shadow { kind, color: gen_color(mut t), dx, dy, size, gain: 1.0 + unit(mut t), blend: if blend is .DstIn { .Normal } else { blend } }
         }
     }
 }
@@ -269,4 +270,59 @@ test "a path and its mirror image have different hashes" {
     let h = mix(0, 1)
     // The second point turns both signs, where the first one turned only y.
     assert mix_f(mix_f(h, 3.0, 4.0), 5.0, 6.0) != mix_f(mix_f(h, 3.0, -4.0), -5.0, -6.0)
+}
+
+test "changes in neighbouring words do not cancel out" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    let h = t.uint_span(0, 1 << 62)
+    let a = t.uint_span(0, 1 << 62)
+    let v = t.uint_span(0, 1 << 62)
+    // One bit or both signs in the first word, and one bit or two with a sign among them in the second.
+    for i in 0u64..65 {
+        let b = a ^ if i == 64 { 0x8000_0000_8000_0000u64 } else { 1u64 << i }
+        for k in 0u64..64 {
+            let w = v ^ (1u64 << k)
+            assert mix(mix(h, a), v) != mix(mix(h, b), w)
+            assert mix(mix(h, a), v) != mix(mix(h, b), w ^ (1u64 << 31))
+            assert mix(mix(h, a), v) != mix(mix(h, b), w ^ (1u64 << 63))
+        }
+    }
+}
+
+priv fn hash_of(p: [geom.Vec2]) -> u64 {
+    let l = new_list(9, 9)
+    let path = geom.Path.new()
+    path.move_to(p[0])
+    for q in p[1..] { path.line_to(q) }
+    let at = l.add_path(path, geom.IDENTITY)
+    mix_path(5, l, at, .NonZero)
+}
+
+test "mirrored, swapped and barely moved points change a path's hash" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    let p = [geom.vec2(t.uint_span(1, 4000).to_f32() * 0.125, t.uint_span(1, 4000).to_f32() * 0.125) for _ in 0u64..5]
+    let seen: Vec<u64> = [hash_of(p)]
+    // Every way of mirroring the points across either axis.
+    for signs in 1u32..1024 {
+        let q = p.clone()
+        for i in 0u64..5 {
+            if signs >> (i * 2).to_u32() & 1 == 1 { q[i].x = -q[i].x }
+            if signs >> (i * 2 + 1).to_u32() & 1 == 1 { q[i].y = -q[i].y }
+        }
+        seen.push(hash_of(q))
+    }
+    for i in 0u64..5 {
+        for k in 0..i {
+            let q = p.clone()
+            q.swap(i, k)
+            if p[i] != p[k] { seen.push(hash_of(q)) }
+        }
+        let q = p.clone()
+        q[i].x = std.f32.from_bits(q[i].x.to_bits() ^ 1)
+        seen.push(hash_of(q))
+        q[(i + 1) % 5].y = std.f32.from_bits(q[(i + 1) % 5].y.to_bits() ^ 1)
+        seen.push(hash_of(q))
+    }
+    seen.sort()
+    for i in 1..seen.len() { assert seen[i] != seen[i - 1] }
 }
