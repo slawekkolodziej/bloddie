@@ -6,7 +6,7 @@ handle (`u64`, a `BigInt` in JS); `id` is an animation. Re-create typed array vi
 that can allocate, because `memory.grow` detaches them.
 
 Every function answers a negative `i32` on failure: `-1` bad handle or id, `-2` not a Lottie file,
-`-3` unsupported, `-4` limits exceeded, `-5` bad argument, `-6` needs the module that unpacks archives.
+`-4` limits exceeded, `-5` bad argument, `-6` needs the module that unpacks archives.
 
 | Export | Does |
 |---|---|

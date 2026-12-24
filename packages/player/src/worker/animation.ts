@@ -189,8 +189,7 @@ export class Animation implements Paced {
     const marker = this.info!.markers.find(({ name }) => /^reduced.?motion$/i.test(name))
     this.command(Cmd.Pause)
     // A loop has no end worth showing; something that plays once was made to arrive somewhere.
-    this.stills = [this.options.loop ? 0.25 : 1, 0.5, 0.75, 0].map((part) => [Cmd.SeekPart, part])
-    if (this.options.loop) this.stills.unshift([Cmd.SeekPart, 0.5])
+    this.stills = (this.options.loop ? [0.5, 0.25, 0.75, 0] : [1, 0.5, 0.75, 0]).map((part) => [Cmd.SeekPart, part])
     if (marker) this.stills.unshift([Cmd.Seek, marker.start])
     this.#posing = true
   }
@@ -232,7 +231,7 @@ export class Animation implements Paced {
         engine.command(this.#handle, ...still)
         this.#render(engine, true)
         const pixels = new Uint32Array(engine.bytes.buffer, this.#px, this.#pxSize >> 2)
-        blank = !pixels.some((pixel) => pixel !== 0)
+        blank = !pixels.some(Boolean)
         if (!blank) break
       }
       // Text may be all there is to see, so with fonts on their way the search is repeated.

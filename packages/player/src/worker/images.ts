@@ -2,19 +2,25 @@
 import { dataUri } from './data-uri.ts'
 import { Text, type Engine } from './engine.ts'
 
+/**
+ * Decoded pixels an animation may keep, 64 MB of them. Of 143 files with images from websites 11 have more, up to
+ * 473 MB, mostly screenshots that are shown at a fraction of their size.
+ */
+const MAX_PIXELS = 1 << 24
+
 async function download(url: string) {
   const response = await fetch(url, { signal: AbortSignal.timeout(10_000) })
   if (!response.ok) throw new Error(`${url} answered ${response.status}`)
   return response
 }
 
-async function decode(source: string, base: string | undefined, width: number, height: number): Promise<ImageData> {
+async function decode(source: string, base: string | undefined, width: number, height: number, shrink: number): Promise<ImageData> {
   const blob = source.startsWith('data:')
     ? dataUri(source)
     : await (await download(new URL(source, base).href)).blob()
   const bitmap = await createImageBitmap(blob)
   // Never more pixels than the file says the image is shown at.
-  const scale = Math.min(1, Math.max(width / bitmap.width, height / bitmap.height) || 1)
+  const scale = Math.min(1, Math.max(width / bitmap.width, height / bitmap.height) || 1) * shrink
   const canvas = new OffscreenCanvas(Math.ceil(bitmap.width * scale), Math.ceil(bitmap.height * scale))
   const context = canvas.getContext('2d', { willReadFrequently: true })!
   context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
@@ -30,12 +36,13 @@ function give(engine: Engine, id: number, index: number, { width, height, data }
 /** Decodes every image of an animation. One that fails is left out and answered as a warning. */
 export async function supplyImages(engine: Engine, id: number, count: number, base: string | undefined, alive: () => boolean) {
   const warnings: string[] = []
+  const images = Array.from({ length: count }, (_, index) => engine.text(id, Text.Image, index))
+  const shrink = Math.min(1, Math.sqrt(MAX_PIXELS / images.reduce((sum, { text, a, b }) => sum + (text ? Math.min(a * b, 2 * MAX_PIXELS) : 0), 0)))
   await Promise.all(
-    Array.from({ length: count }, async (_, index) => {
-      const { text, a, b } = engine.text(id, Text.Image, index)
+    images.map(async ({ text, a, b }, index) => {
       if (!text) return
       try {
-        const image = await decode(text, base, a, b)
+        const image = await decode(text, base, a, b, shrink)
         if (alive()) give(engine, id, index, image)
       } catch (error) {
         warnings.push(`Image ${index} was skipped: ${(error as Error).message}`)

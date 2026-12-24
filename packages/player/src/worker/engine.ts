@@ -54,8 +54,8 @@ export class EngineError extends Error {}
 /** The engine no longer knows an animation it should know, which happens when it trapped before. */
 export class LostError extends Error {}
 
-/** From -2 down to -5; `load` deals with -6 itself. */
-const reasons = ['This is not a Lottie file', 'This file needs a feature that is not supported', 'This file is too large or too deeply nested', 'Bad argument']
+/** From -2 down to -5, without -3, which is no longer used; `load` deals with -6 itself. */
+const reasons = ['This is not a Lottie file', , 'This file is too large or too deeply nested', 'Bad argument']
 
 const check = (code: number) => {
   if (code === -1) throw new LostError('The engine lost this animation')
@@ -78,9 +78,6 @@ export class Engine {
   #coming = new Map<Part, Promise<void>>()
   #h: bigint
   #scratch: number
-  #bytes = new Uint8Array()
-  #floats = new Float32Array()
-  #ints = new Int32Array()
 
   constructor({ exports, extend }: Core) {
     this.#x = exports
@@ -95,13 +92,7 @@ export class Engine {
 
   /** The current memory. Growing it detaches older views, so never keep the result across calls. */
   get bytes() {
-    const { buffer } = this.#x.memory
-    if (this.#bytes.buffer !== buffer) {
-      this.#bytes = new Uint8Array(buffer)
-      this.#floats = new Float32Array(buffer)
-      this.#ints = new Int32Array(buffer)
-    }
-    return this.#bytes
+    return new Uint8Array(this.#x.memory.buffer)
   }
 
   alloc(size: number): number {
@@ -216,24 +207,20 @@ export class Engine {
   /** Answers `Tick` bits and sets `frame` and `loops`. */
   tick(id: number, now: number): number {
     const bits = check(this.#x.bl_tick(this.#h, id, now, this.#scratch, 2))
-    void this.bytes
-    this.frame = this.#floats[this.#scratch >> 2]!
-    this.loops = this.#floats[(this.#scratch >> 2) + 1]!
+    ;[this.frame, this.loops] = this.numbers(2) as unknown as [number, number]
     return bits
   }
 
   /** Draws into `size` bytes at `px`. Answers whether anything changed and sets `rect`. */
   render(id: number, fresh: boolean, px: number, size: number): boolean {
     const changed = check(this.#x.bl_render(this.#h, id, +fresh, px, size, this.#scratch, 4))
-    void this.bytes
-    this.rect.set(this.#ints.subarray(this.#scratch >> 2, (this.#scratch >> 2) + 4))
+    this.rect.set(new Int32Array(this.#x.memory.buffer, this.#scratch, 4))
     return changed > 0
   }
 
   /** The first numbers of the last answer. */
   numbers(count: number) {
-    void this.bytes
-    return this.#floats.slice(this.#scratch >> 2, (this.#scratch >> 2) + count)
+    return new Float32Array(this.#x.memory.buffer, this.#scratch, count).slice()
   }
 
   /** Runs `use` with a copy of `data` in wasm memory. A trap leaks the copy; the engine is replaced then. */

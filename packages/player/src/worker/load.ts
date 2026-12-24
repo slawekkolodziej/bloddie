@@ -48,6 +48,7 @@ export function foresee(content: string, wasmUrl: string | undefined) {
   for (const part of parts) if (hints[part]?.test(content)) load(urlOf(part, wasmUrl)).catch(() => {})
   // Most text needs both.
   if (hints.text!.test(content)) loadFonts().catch(() => {})
+  if (/"p":\s*"[^"]/.test(content)) loadImages().catch(() => {})
 }
 
 /** A new engine instance. */

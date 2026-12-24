@@ -10,7 +10,6 @@ namespace engine
 /// Checked out boxes answer this too: a trapped animation is gone.
 pub const BAD_ID: i32 = -1
 pub const NOT_LOTTIE: i32 = -2
-pub const UNSUPPORTED: i32 = -3
 pub const TOO_BIG: i32 = -4
 pub const BAD_ARGUMENT: i32 = -5
 /// The file is packed and the module that unpacks is not there yet.

@@ -1,5 +1,5 @@
 /** Parts of the engine that are downloaded only for files that need them. */
-import { expect, test, type Stand } from './helpers.ts'
+import { expect, file, test, type Stand } from './helpers.ts'
 
 const plain = '/corpus/android/lottiefiles/clock.json'
 const cut = '/corpus/android/lottiefiles/a_mountain.json'
@@ -37,6 +37,19 @@ test('an archive loads the module that unpacks it', async ({ stand }) => {
   await stand.add({ src: '/corpus/android/Tests/ill_onb_processing_full.lottie' })
   await stand.waitFor('ready')
   expect(wasm(stand)).toContain('zip')
+})
+
+test('what a file needs is on its way before the engine is there', async ({ stand, page, browserName }) => {
+  let arrive = () => {}
+  const held = new Promise<void>((resolve) => (arrive = resolve))
+  await page.route('**/engine.wasm', (route) => held.then(() => route.continue()))
+  await stand.open({ real: true })
+  await stand.add({ src: file({ assets: [{ w: 1, h: 1, u: '', p: 'data:,', e: 1 }], layers: [{ ty: 1, ddd: 1, ks: {} }] }) })
+  // Playwright does not see what a worker imports in Firefox.
+  const early = ['/dist/shapes.wasm', ...(browserName === 'firefox' ? [] : ['/dist/images.js'])]
+  await expect.poll(() => stand.requests).toEqual(expect.arrayContaining(early))
+  arrive()
+  await stand.waitFor('ready')
 })
 
 test('animations that need the same module share it', async ({ stand }) => {

@@ -95,7 +95,6 @@ export class Stage {
   #add([, id, key, canvas, source, options]: ToWorker & { 0: Op.Add }) {
     let surface = this.#surfaces.get(key)
     if (!surface) this.#surfaces.set(key, (surface = { canvas: canvas!, context: undefined }))
-    options.loop ??= false
     const animation = new Animation(id, key, surface, source, options, () => this.#wake())
     this.#animations.set(id, animation)
     const bytes = animation.bytes()
