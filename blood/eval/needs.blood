@@ -8,7 +8,7 @@ pub fn needs(comp: model.Comp) -> u32 {
         match s.kind {
             .Merge { mode } => { if mode != .Merge { m |= dlist.SHAPES } }
             .Repeater { .. } | .Round { .. } | .Pucker { .. } | .Zigzag { .. } | .Offset { .. } | .Twist { .. } => m |= dlist.SHAPES
-            .Fill { blend, .. } | .GradFill { blend, .. } | .Stroke { blend, .. } | .GradStroke { blend, .. } => m |= blend_needs(blend)
+            .Group { blend, .. } | .Fill { blend, .. } | .GradFill { blend, .. } | .Stroke { blend, .. } | .GradStroke { blend, .. } => m |= blend_needs(blend)
             _ => {}
         }
     }

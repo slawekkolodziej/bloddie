@@ -100,8 +100,9 @@ pub struct Gradient {
 /// `reversed` is `d == 3`: draw the contour counterclockwise.
 @derive(Copy, Eq, Show)
 pub enum ShapeKind {
-    Group { items: Span, transform: u32 }
-    Path { bezier: Prop, reversed: bool }
+    /// `blend` applies to the group as one picture.
+    Group { items: Span, transform: u32, blend: u8 }
+    Path { bezier: Prop }
     Rect { center: Prop, size: Prop, round: Prop, reversed: bool }
     Ellipse { center: Prop, size: Prop, reversed: bool }
     Star { center: Prop, points: Prop, rot: Prop, outer: Prop, outer_round: Prop, inner: Prop, inner_round: Prop, polygon: bool, reversed: bool }
@@ -208,6 +209,9 @@ pub struct Image {
     pub height: f32
     /// Index in `Comp.names`: a full URL, relative path or `data:` URI. The host decodes it.
     pub src: u32
+    /// Where the `data:` URI of an embedded image is in the JSON that was loaded, between its quotes
+    /// and with its escapes. It can be megabytes, so nobody copies it; `src` is 0 then.
+    pub data: Span = Span { at: 0, len: 0 }
 }
 
 @derive(Copy, Eq, Show)

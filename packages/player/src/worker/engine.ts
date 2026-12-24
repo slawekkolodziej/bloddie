@@ -188,7 +188,7 @@ export class Engine {
   text(id: number, kind: Text, index: number): { text: string; a: number; b: number } {
     let room = SCRATCH - NUMBERS
     let ptr = this.#scratch + NUMBERS
-    const read = () => check(this.#x.bl_string(this.#h, id, kind, index, ptr, room, this.#scratch, 2))
+    const read = () => check(this.#x.bl_string(this.#h, id, kind, index, ptr, room, this.#scratch, 4))
     let length = read()
     const large = length > room
     if (large) {

@@ -201,7 +201,7 @@ priv fn mask_shape(mut ev: Evaluator, comp: model.Comp, k: model.Mask, m: geom.M
 /// Appends the mask's path, grown by its expansion, in device space.
 priv fn mask_outline(mut ev: Evaluator, comp: model.Comp, k: model.Mask, t: f32, m: geom.Mat, mut out: dlist.List) {
     ev.src.clear()
-    path_at(comp, k.path, t, false, mut ev.src)
+    path_at(comp, k.path, t, mut ev.src)
     let grow = num_at(comp, k.expand, t, 0.0)
     if grow == 0.0 || !has(ev, dlist.SHAPES) || !spend(mut ev, ev.src.pts.len()) {
         out.path.append(ev.src, m)
