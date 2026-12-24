@@ -3,34 +3,30 @@ namespace raster
 
 /// Pixels all open layers may hold together. A layer that would pass it draws nothing.
 priv const MAX_LAYER_PIXELS: u64 = 48 * 1024 * 1024
-/// Rough nanoseconds one frame may take before the rest of it is dropped. Only hostile files get here.
-priv const MAX_WORK: u64 = 4_000_000_000
 
 /// Buffers every animation shares while it draws. Nothing in here outlives a call except capacity.
 priv struct Scratch {
     priv scan: Scanner
     priv clips: Clips
     priv fx: FxScratch
-    priv ramp: Vec<u32>
+    priv ramp: Ramp
     /// One row of paint on its way to the target, and mask coverage for a row.
     priv row: Vec<u8>
     priv cov: Vec<u8>
     /// Outline of the image being drawn.
     priv quad: geom.Path
-    priv work: u64
 }
 
 priv struct Layers { priv list: Vec<Layer>, priv depth: u64 }
 
 priv fn new_scratch() -> Scratch {
     Scratch {
-        scan: new_scanner(), clips: new_clips(), fx: new_fx_scratch(), ramp: [], row: [], cov: []
-        quad: geom.Path.new(), work: 0
+        scan: new_scanner(), clips: new_clips(), fx: new_fx_scratch(), ramp: new_ramp(), row: [], cov: []
+        quad: geom.Path.new()
     }
 }
 
 /// What to draw and how, ready for the target.
-@derive(Copy)
 priv struct Job {
     priv path: dlist.PathRef
     priv even_odd: bool
@@ -40,21 +36,24 @@ priv struct Job {
     priv area: Area
 }
 
-/// Draws `list` inside `area` of a premultiplied canvas. `scopes` must describe `list`.
+/// Draws `list` inside `area` of a premultiplied canvas. `scopes` must describe `list`. True when
+/// every pixel is known to come out opaque, so it needs no conversion to straight alpha.
+@overflow(wrap)
 priv fn replay(
     mut s: Scratch, mut l: Layers, list: dlist.List, scopes: Scopes, images: Images, mut px: [u8], area: Area,
-) {
+) -> bool {
     s.clips.depth = 0
     l.depth = 0
     push_area(mut s.clips, area)
     let n = list.ops.len()
     let i = first_op(list, scopes, area)
+    let opaque = i != NO_OP.to_u64() && !any_erasing(list)
     if i == NO_OP.to_u64() {
         i = 0
         clear_rows(mut px, view_of(canvas_area(list)), area)
     }
-    while i < n && s.work < MAX_WORK {
-        s.work += 50
+    while i < n && s.scan.work < MAX_WORK {
+        s.scan.work += 50
         match list.ops[i] {
             // `DstIn` also clears what lies outside its shape, so it matters even when the shape is not here.
             .Fill { path, rule, paint, blend, bounds } => {
@@ -73,7 +72,7 @@ priv fn replay(
             .PushClip { path, rule, bounds } => {
                 if scopes.mate[i] != NO_OP {
                     let part = area_intersect(area_around(bounds), clip_area(s.clips))
-                    s.work += area_pixels(part) / 8
+                    s.scan.work += area_pixels(part)
                     if area_is_empty(part) {
                         // Nothing inside can show. The closing op pops a clip, so it still gets one.
                         push_area(mut s.clips, NO_AREA)
@@ -101,8 +100,8 @@ priv fn replay(
                     let top = l.depth - 1
                     let spread = NO_REACH
                     for f in fx_of(list, fx) {
-                        s.work += area_pixels(l.list[top].touched) * 4
-                        if s.work < MAX_WORK { apply_fx(mut l.list[top], mut s.fx, f, list.nums, bounds, spread) }
+                        s.scan.work += area_pixels(l.list[top].touched) * 4
+                        if s.scan.work < MAX_WORK { apply_fx(mut l.list[top], mut s.fx, f, list.nums, bounds, spread) }
                         spread = add_reach(spread, fx_reach(f))
                     }
                     s.clips.depth = l.list[top].clips
@@ -126,10 +125,28 @@ priv fn replay(
     }
     // Out of work in the middle of a layer: give the buffers back clean.
     while l.depth > 0 { close_top(mut l) }
+    opaque
+}
+
+/// True if some op can lower alpha. All others leave an opaque pixel opaque.
+@overflow(wrap)
+priv fn any_erasing(list: dlist.List) -> bool {
+    for op in list.ops {
+        let blend = match op {
+            .Fill { blend, .. } => blend
+            .Image { blend, .. } => blend
+            .Pop { blend, .. } => blend
+            .PopMatte(_) => return true
+            _ => continue
+        }
+        if blend is .DstIn || blend is .DstOut || blend is .Xor { return true }
+    }
+    false
 }
 
 /// The last opaque rectangle covering `area`, which hides everything before it. Backgrounds
 /// usually qualify, and then the canvas needs no clearing either. `NO_OP` if there is none.
+@overflow(wrap)
 priv fn first_op(list: dlist.List, scopes: Scopes, area: Area) -> u64 {
     let i = list.ops.len()
     while i > 0 {
@@ -153,6 +170,7 @@ priv fn holds(r: geom.Rect, a: Area) -> bool {
     r.x0 <= a.x0.to_f32() && r.y0 <= a.y0.to_f32() && r.x1 >= a.x1.to_f32() && r.y1 >= a.y1.to_f32()
 }
 
+@overflow(wrap)
 priv fn clear_rows(mut px: [u8], view: View, a: Area) {
     let n = area_width(a) * 4
     for y in a.y0..a.y1 {
@@ -163,6 +181,7 @@ priv fn clear_rows(mut px: [u8], view: View, a: Area) {
 
 /// The part of a layer worth keeping: what it draws, spread by its effects, as far as that can
 /// still reach the clip.
+@overflow(wrap)
 priv fn layer_region(l: Layers, bounds: Area, reach: Reach, clip: Area) -> Area {
     if area_is_empty(clip) { return NO_AREA }
     let part = area_intersect(area_spread(bounds, reach), area_sources(clip, reach))
@@ -172,6 +191,7 @@ priv fn layer_region(l: Layers, bounds: Area, reach: Reach, clip: Area) -> Area 
 }
 
 /// Starts a clear layer of size `area`, drawn into only inside `clip`.
+@overflow(wrap)
 priv fn open_layer(mut l: Layers, mut clips: Clips, area: Area, clip: Area) {
     if l.depth == l.list.len() { l.list.push(Layer { px: [], area, touched: NO_AREA, clips: 0 }) }
     let size = area_pixels(area) * 4
@@ -184,6 +204,7 @@ priv fn open_layer(mut l: Layers, mut clips: Clips, area: Area, clip: Area) {
 }
 
 /// Drops the top layer, leaving its buffer all clear for the next one.
+@overflow(wrap)
 priv fn close_top(mut l: Layers) {
     l.depth -= 1
     let t = l.list[l.depth].touched

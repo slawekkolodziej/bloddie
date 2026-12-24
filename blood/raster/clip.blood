@@ -19,6 +19,7 @@ priv struct Clips { priv list: Vec<Clip>, priv depth: u64 }
 priv fn new_clips() -> Clips { Clips { list: [], depth: 0 } }
 
 /// Starts a clip that is just a rectangle, ignoring the ones around it.
+@overflow(wrap)
 priv fn push_area(mut c: Clips, area: Area) {
     if c.depth == c.list.len() { c.list.push(Clip { area, mask: [], home: NO_AREA, masked: false }) }
     c.list[c.depth].area = area
@@ -26,10 +27,12 @@ priv fn push_area(mut c: Clips, area: Area) {
     c.depth += 1
 }
 
+@overflow(wrap)
 priv fn clip_area(c: Clips) -> Area { if c.depth == 0 { NO_AREA } else { c.list[c.depth - 1].area } }
 
 /// Clip coverage for `n` pixels from `(x, y)`, which must be inside the clip; nothing if it is full.
 @inline
+@overflow(wrap)
 priv fn clip_row(c: Clips, x: i32, y: i32, n: u64) -> Option<[u8]> {
     let top = c.list.view_of()[c.depth - 1..c.depth]
     if !top[0].masked { return .None }
@@ -38,6 +41,7 @@ priv fn clip_row(c: Clips, x: i32, y: i32, n: u64) -> Option<[u8]> {
 }
 
 /// A path that is one axis-aligned rectangle.
+@overflow(wrap)
 priv fn as_rect(path: geom.Path, at: dlist.PathRef) -> Option<geom.Rect> {
     let .Some(verbs) = run_of(path.verbs, at.verbs) else { return .None }
     let .Some(p) = run_of(path.pts, at.pts) else { return .None }
@@ -59,9 +63,11 @@ priv fn as_rect(path: geom.Path, at: dlist.PathRef) -> Option<geom.Rect> {
 }
 
 @inline
+@overflow(wrap)
 priv fn is_whole(x: f32) -> bool { (x - (x + 0.5).floor()).abs() < 0.002 }
 
 /// Narrows the clip by a path. `area` is where the path and the current clip can overlap.
+@overflow(wrap)
 priv fn push_path(mut c: Clips, mut s: Scanner, path: geom.Path, at: dlist.PathRef, even_odd: bool, area: Area) {
     let depth = c.depth
     let inside = area
@@ -102,6 +108,7 @@ priv fn push_path(mut c: Clips, mut s: Scanner, path: geom.Path, at: dlist.PathR
 }
 
 /// Writes a path's coverage of `area` into `mask`.
+@overflow(wrap)
 priv fn cover_mask(mut mask: [u8], mut s: Scanner, path: geom.Path, at: dlist.PathRef, even_odd: bool, area: Area) {
     let w = area_width(area)
     start_scan(mut s, path, at, area)

@@ -97,8 +97,8 @@ priv fn bitmap_row(mut out: [u8], b: Bitmap, level: u64, inv: geom.Mat, x: i32, 
     let k = std.simd.f32x8.splat(256.0)
     let zero = std.simd.f32x8.splat(0.0)
     // Positions are 24.8 fixed point, shifted half a texel so whole numbers are texel centers.
-    let base_u = std.simd.f32x8.splat((inv.c * cy + inv.tx) * 256.0 - 127.5)
-    let base_v = std.simd.f32x8.splat((inv.d * cy + inv.ty) * 256.0 - 127.5)
+    let base_u = std.simd.f32x8.splat((inv.c * cy + inv.tx) * 256.0 - 128.0)
+    let base_v = std.simd.f32x8.splat((inv.d * cy + inv.ty) * 256.0 - 128.0)
     let max_u = std.simd.f32x8.splat(((l.w - 1) * 256).to_f32())
     let max_v = std.simd.f32x8.splat(((l.h - 1) * 256).to_f32())
     let step_u = std.simd.f32x8.splat(inv.a) * k
