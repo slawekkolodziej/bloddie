@@ -40,6 +40,7 @@ priv fn bind(mut s: Script, comp: model.Comp) {
 
 priv fn want(mut s: Script, layer: u32, how: u8) { if layer.to_u64() < s.wanted.len() { s.wanted[layer] = s.wanted[layer] | how } }
 
+@inline(never)
 priv fn fill(mut v: Vec<u32>, n: u64, x: u32) {
     for _ in 0..n { put(mut v, x) }
 }

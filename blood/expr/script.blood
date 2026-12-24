@@ -146,7 +146,7 @@ pub fn compile(mut s: Script, mut comp: model.Comp) {
     std.mem.swap(mut p.out, mut s)
     // Many properties share one source.
     let seen: Vec<u32> = []
-    for _ in 0..comp.exprs.len() * 2 + 1 { put(mut seen, model.NONE) }
+    fill(mut seen, comp.exprs.len() * 2 + 1, model.NONE)
     for i in 0..comp.exprs.len().to_u32() {
         let src = comp.exprs.at(i)
         let at = hash(src).to_u64() % seen.len()
@@ -191,7 +191,7 @@ priv fn intern(mut s: Script, b: [u8]) -> u32 {
     if s.names.len() * 2 >= s.table.len() {
         let size = std.num.max<u64>(s.table.len() * 2, 1024)
         s.table.clear()
-        for _ in 0..size { put(mut s.table, 0) }
+        fill(mut s.table, size, 0)
         for i in 1..=s.names.len().to_u32() {
             let at = seat(s, name_bytes(s, i))
             s.table[at] = i

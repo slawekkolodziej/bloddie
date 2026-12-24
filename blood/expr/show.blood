@@ -198,7 +198,7 @@ priv fn show_path(mut s: Script, mut comp: model.Comp, e: u32, p: model.Prop, t:
 priv struct Between { a: model.Bezier, b: model.Bezier, u: f64, n: u32 }
 
 /// Path property `p` at frame `t`.
-@inline(never) @overflow(wrap)
+@inline(never)
 priv fn halfway(comp: model.Comp, p: model.Prop, t: f64) -> Between {
     let a = p.at
     let b = a
