@@ -1,0 +1,146 @@
+/// Moving a layer's edge outward or inward by a distance: strokes around layers and choking.
+/// Works on the exact Euclidean distance, after Felzenszwalb and Huttenlocher.
+namespace raster
+
+/// Wider lines than this are cut to it.
+priv const MAX_GROW: f32 = 400.0
+
+/// Squared distances, and the lower envelope of parabolas over one line of them.
+priv struct Distances { priv plane: Vec<f32>, priv line: Vec<f32>, priv tops: Vec<u32>, priv from: Vec<f32> }
+
+priv fn new_distances() -> Distances { Distances { plane: [], line: [], tops: [], from: [] } }
+
+@inline
+priv fn edge_reach(by: f32) -> i32 { grow_width(by).ceil().to_i32() + 1 }
+
+@inline
+priv fn grow_width(by: f32) -> f32 { if by > 0.0 { by.min(MAX_GROW) } else { 0.0 } }
+
+/// Writes the layer's alpha, or its `inverse`, grown by a distance, to `s.plane`. Returns the area.
+@overflow(wrap)
+priv fn grow_alpha(l: Layer, mut s: FxScratch, by: f32, inverse: bool) -> Area {
+    let width = grow_width(by)
+    let full = area_spread(l.touched, even_reach(edge_reach(by)))
+    let to = if inverse { full } else { area_intersect(full, l.area) }
+    let w = area_width(to)
+    let h = area_height(to)
+    let n = std.num.max(w, h)
+    grow(mut s.far.plane, w * h, 0.0)
+    grow(mut s.far.line, n + 1, 0.0)
+    grow(mut s.far.tops, n + 1, 0u32)
+    grow(mut s.far.from, n + 1, 0.0)
+    // A pixel's own share: with it, a straight edge at any fraction of a pixel lands exactly at
+    // `width`. Clear pixels are out of reach.
+    let cost: [f32; 256] = [1e10; 256]
+    for i in 1u32..256 {
+        let a = i.to_f32() / 255.0
+        cost[i] = (1.0 - a) * (2.0 * width + 1.0 - a)
+    }
+    let view = view_of(l.area)
+    for y in 0..h {
+        let row = to.y0 + y.to_i32()
+        let inside = row >= l.touched.y0 && row < l.touched.y1
+        for x in 0..w {
+            let col = to.x0 + x.to_i32()
+            let a: u32 = if inside && col >= l.touched.x0 && col < l.touched.x1 { shape_at(l, view, col, row) } else { 0 }
+            s.far.line[x] = cost[if inverse { 255 - a } else { a }]
+        }
+        nearest(mut s.far, w, y * w, 1)
+    }
+    for x in 0..w {
+        for y in 0..h { s.far.line[y] = s.far.plane[y * w + x] }
+        nearest(mut s.far, h, x, w)
+    }
+    let stride = padded(w, 1)
+    grow_bytes(mut s.plane, h * stride)
+    for y in 0..h {
+        for x in 0..w { s.plane[y * stride + x] = unit_byte(width + 1.0 - s.far.plane[y * w + x].sqrt()).to_u8() }
+    }
+    to
+}
+
+/// How much of a pixel the layer's shape covers, however translucent it is there: alpha relative to
+/// the most opaque pixel around.
+@overflow(wrap)
+priv fn shape_at(l: Layer, view: View, x: i32, y: i32) -> u32 {
+    let a = l.px[offset_in(view, x, y) + 3].to_u32()
+    if a == 0 || a == 255 { return a }
+    let t = l.touched
+    let most = a
+    for row in std.num.max(y - 1, t.y0)..std.num.min(y + 2, t.y1) {
+        for col in std.num.max(x - 1, t.x0)..std.num.min(x + 2, t.x1) {
+            most = std.num.max(most, l.px[offset_in(view, col, row) + 3].to_u32())
+        }
+    }
+    a * 255 / most
+}
+
+/// Draws a line around the layer. It ends where the shape begins, so none shows through.
+@overflow(wrap)
+priv fn outline(mut l: Layer, mut s: FxScratch, color: u32, width: f32) {
+    let to = grow_alpha(l, mut s, width, false)
+    let stride = padded(area_width(to), 1)
+    let view = view_of(l.area)
+    let t = area_intersect(l.touched, to)
+    for y in t.y0..t.y1 {
+        let at = (y - to.y0).to_u64() * stride
+        for x in t.x0..t.x1 {
+            let i = at + (x - to.x0).to_u64()
+            s.plane[i] = mul_byte(s.plane[i].to_u32(), 255 - shape_at(l, view, x, y)).to_u8()
+        }
+    }
+    // Side by side, the two shares of an edge pixel add up; over each other they would not.
+    for y in to.y0..to.y1 {
+        ink_row(mut s.row, shadow_row(s.plane, to, y), color)
+        let row = s.row.view_of()[0..area_width(to) * 4]
+        let at = offset_in(view, to.x0, y)
+        blend_row(.Add, mut l.px.slice_mut(at, at + area_width(to) * 4), row)
+    }
+    l.touched = area_union(l.touched, to)
+}
+
+/// Stores the least `line[j] + (i - j)^2` for every `i`, every `step` places from `at` on.
+@overflow(wrap)
+priv fn nearest(mut d: Distances, n: u64, at: u64, step: u64) {
+    if n == 0 { return }
+    let top: u64 = 0
+    d.tops[0] = 0
+    d.from[0] = -1e9
+    for q in 1..n {
+        let start: f32 = 0.0
+        loop {
+            let r = d.tops[top].to_u64()
+            // Where parabola `q` gets below `r`.
+            start = (q + r).to_f32() * 0.5 + (d.line[q] - d.line[r]) / (2 * (q - r)).to_f32()
+            if start > d.from[top] || top == 0 { break }
+            top -= 1
+        }
+        if start > d.from[top] {
+            top += 1
+            d.tops[top] = q.to_u32()
+            d.from[top] = start
+        }
+    }
+    let k: u64 = 0
+    for i in 0..n {
+        while k < top && d.from[k + 1] <= i.to_f32() { k += 1 }
+        let j = d.tops[k].to_u64()
+        let by = i.to_f32() - j.to_f32()
+        d.plane[at + i * step] = d.line[j] + by * by
+    }
+}
+
+@overflow(wrap)
+priv fn shrink(mut l: Layer, mut s: FxScratch, by: f32) {
+    let to = grow_alpha(l, mut s, by, true)
+    for y in l.touched.y0..l.touched.y1 {
+        let at = offset_in(view_of(l.area), l.touched.x0, y)
+        for x in l.touched.x0..l.touched.x1 {
+            let px = std.bytes.load_u32_le(l.px, at)
+            let left = 255 - shadow_at(s.plane, to, x, y)
+            let own = px >> 24u32
+            if left < own { std.bytes.store_u32_le(mut l.px.items, at, mul_px(px, left * 255 / own)) }
+            at += 4
+        }
+    }
+}

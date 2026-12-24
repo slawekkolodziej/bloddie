@@ -128,7 +128,8 @@ priv fn spread(l: dlist.List, fx: dlist.Span, drawn: geom.Rect) -> geom.Rect {
                 let s = soften(r, sigma, sigma)
                 r.union(geom.Rect { x0: s.x0 + dx, y0: s.y0 + dy, x1: s.x1 + dx, y1: s.y1 + dy })
             }
-            .InnerShadow { .. } | .ColorMatrix { .. } | .Lut { .. } | .Tritone { .. } => r
+            .Outline { width, .. } => r.inflate(width.ceil() + 1.0)
+            _ => r
         }
     }
     r

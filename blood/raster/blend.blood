@@ -8,7 +8,7 @@ priv fn blend_row(mode: dlist.Blend, mut dst: [u8], src: [u8]) {
     let n = std.num.min(dst.len, src.len)
     match mode {
         .Normal => over_row(mut dst, src)
-        .Multiply | .Screen | .Darken | .Lighten | .Difference | .Exclusion | .DstOut | .Xor | .Add =>
+        .Multiply | .Screen | .Darken | .Lighten | .Difference | .Exclusion | .DstOut | .Xor | .Add | .Atop =>
             blend_lanes(mode, mut dst[0..n], src[0..n])
         _ => blend_floats(mode, mut dst[0..n], src[0..n])
     }
@@ -100,6 +100,7 @@ priv fn lanes_8(mode: dlist.Blend, dw: simd<u32, 8>, sw: simd<u32, 8>) -> simd<u
         .Add => std.simd.u8x32.sat_add(sb, db)
         .DstOut => only_d
         .Xor => std.simd.u8x32.sat_add(only_s, only_d)
+        .Atop => std.simd.u8x32.sat_add(s_da, only_d)
         .Multiply => std.simd.u8x32.sat_add(std.simd.u8x32.sat_add(only_s, only_d), both)
         // Rounding `less` moves these by half a step at most, so the wrapped result is in range.
         .Screen => sb + db - both

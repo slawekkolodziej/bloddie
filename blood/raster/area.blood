@@ -45,6 +45,15 @@ priv fn area_union(a: Area, b: Area) -> Area {
 @derive(Copy, Eq, Show)
 priv struct Reach { priv left: i32, priv top: i32, priv right: i32, priv bottom: i32 }
 
+@inline priv fn even_reach(by: i32) -> Reach { Reach { left: by, top: by, right: by, bottom: by } }
+
+/// The farther side of each axis, both ways.
+priv fn mirrored(r: Reach) -> Reach {
+    let x = std.num.max(r.left, r.right)
+    let y = std.num.max(r.top, r.bottom)
+    Reach { left: x, top: y, right: x, bottom: y }
+}
+
 priv const NO_REACH: Reach = Reach { left: 0, top: 0, right: 0, bottom: 0 }
 
 /// Where pixels of `a` can end up.

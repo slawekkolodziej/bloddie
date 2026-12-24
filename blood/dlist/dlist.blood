@@ -45,6 +45,8 @@ pub enum Blend {
     /// Destination times source alpha, everywhere in the layer: an intersecting mask.
     DstIn,
     Xor,
+    /// Source over destination, cut to the destination's alpha: paint that stays inside a layer.
+    Atop,
 }
 
 /// How a finished mask layer multiplies the layer below it.
@@ -56,16 +58,29 @@ pub enum Matte { Alpha, AlphaInverted, Luma, LumaInverted }
 @derive(Copy, Eq, Show)
 pub enum Fx {
     Blur { sigma_x: f32, sigma_y: f32, repeat_edge: bool }
-    /// Drawn under the layer, or instead of it when `only`.
-    DropShadow { color: Color, dx: f32, dy: f32, sigma: f32, only: bool }
-    /// Clipped to the layer: inner shadow and inner glow.
-    InnerShadow { color: Color, dx: f32, dy: f32, sigma: f32, blend: Blend }
+    /// Drawn under the layer, or instead of it when `only`. `gain` multiplies the blurred coverage,
+    /// which clamps: the "spread" of shadows and glows.
+    DropShadow { color: Color, dx: f32, dy: f32, sigma: f32, only: bool, gain: f32 = 1.0 }
+    /// Clipped to the layer: inner shadow and inner glow. Comes from the edges, or from the
+    /// `center` outward.
+    InnerShadow { color: Color, dx: f32, dy: f32, sigma: f32, blend: Blend, gain: f32 = 1.0, center: bool = false }
     /// Row-major 4x5 on straight color, offsets 0..1, at `m` in `List.nums`.
     ColorMatrix { m: Span }
     /// Four 256-entry tables (r, g, b, a) on straight color, values 0..1, in `List.nums`.
     Lut { tables: Span }
     /// Luma ramp through three colors, mixed with the original by `amount`.
     Tritone { shadows: Color, mids: Color, highlights: Color, amount: f32 }
+    /// Seven numbers in `List.nums`: scale and offset of hue (in turns), saturation and lightness,
+    /// then a stretch of the channels about their middle, as far as the color allows.
+    Hsl { m: Span }
+    /// Six weights in `List.nums` for red, yellow, green, cyan, blue and magenta parts of a gray.
+    Mono { m: Span }
+    /// Shading inside the layer where it and its mirror image, `(dx, dy)` either way, differ.
+    Satin { color: Color, dx: f32, dy: f32, sigma: f32, invert: bool }
+    /// A line of this width around the layer's shape.
+    Outline { color: Color, width: f32 }
+    /// Moves the layer's edge inward.
+    Shrink { by: f32 }
 }
 
 @derive(Copy, Eq, Show)

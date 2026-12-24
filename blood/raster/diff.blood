@@ -233,6 +233,8 @@ priv fn same_fx(a: dlist.List, x: dlist.Span, b: dlist.List, y: dlist.Span) -> b
         let same = match fa[i] {
             .ColorMatrix(m) => if fb[i] is .ColorMatrix(n) { same_nums(a, m, b, n) } else { false }
             .Lut(m) => if fb[i] is .Lut(n) { same_nums(a, m, b, n) } else { false }
+            .Hsl(m) => if fb[i] is .Hsl(n) { same_nums(a, m, b, n) } else { false }
+            .Mono(m) => if fb[i] is .Mono(n) { same_nums(a, m, b, n) } else { false }
             _ => fa[i] == fb[i]
         }
         if !same { return false }
