@@ -3,7 +3,7 @@
 /// that a missing part leaves its feature out and nothing else. See docs/architecture.md.
 namespace dlist
 
-/// Path booleans and the rarer path modifiers.
+/// Path booleans, all modifiers but trims, 3D layers and cameras.
 pub const SHAPES: u32 = 1
 /// Effects, layer styles, blurs and the blend modes that need floats.
 pub const FX: u32 = 2

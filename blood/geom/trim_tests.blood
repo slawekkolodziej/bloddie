@@ -54,7 +54,7 @@ test "trim splits an open contour that wraps in two" {
 
 test "trim treats contours as one path, or each on its own" {
     let src = square(0.0, 0.0, 10.0)
-    src.append_all(square(50.0, 0.0, 10.0))
+    src.append(square(50.0, 0.0, 10.0), IDENTITY)
     let one = trimmed(src, 0.0, 0.5, 0.0, false)
     assert count_contours(one) == 1 && one.bounds().x1 == 10.0
     assert count_contours(trimmed(src, 0.0, 0.5, 0.0, true)) == 2
@@ -78,22 +78,4 @@ test "trim survives senseless numbers" {
     src.pts[3] = vec2(nan, 1.0)
     assert trimmed(src, 0.0, 0.5, 0.0, false).is_empty()
     assert trimmed(Path.new(), 0.0, 0.5, 0.0, true).is_empty()
-}
-
-test "Ruler.at walks a path, extends open ends and wraps closed ones" {
-    let c = Contour.new()
-    let r = Ruler.new()
-    let p = Path.new()
-    p.move_to(vec2(0.0, 0.0))
-    p.line_to(vec2(10.0, 0.0))
-    p.line_to(vec2(10.0, 10.0))
-    r.set(p, mut c)
-    assert r.total == 20.0
-    assert same_point(r.at(15.0).pos, vec2(10.0, 5.0), 1e-4) && same_point(r.at(15.0).dir, vec2(0.0, 1.0), 1e-4)
-    assert same_point(r.at(-5.0).pos, vec2(-5.0, 0.0), 1e-4) && same_point(r.at(23.0).pos, vec2(10.0, 13.0), 1e-4)
-    r.set(circle(0.0, 0.0, 10.0), mut c)
-    assert same_point(r.at(r.total * 1.25).pos, vec2(10.0, 0.0), 0.01)
-    assert same_point(r.at(r.total * -0.25).dir, vec2(0.0, -1.0), 0.01)
-    r.set(Path.new(), mut c)
-    assert r.at(3.0).pos == ORIGIN
 }

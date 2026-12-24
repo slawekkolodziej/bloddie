@@ -69,8 +69,8 @@ priv fn masks_reach(mut ev: Evaluator, comp: model.Comp, l: model.Layer, m: geom
 /// Blur radii in device pixels.
 priv fn feather(comp: model.Comp, k: model.Mask, t: f32, m: geom.Mat) -> (f32, f32) {
     let f = vec2_at(comp, k.feather, t, geom.ORIGIN)
-    let sx = f.x.max(0.0) * FEATHER_SIGMA * geom.vec2(m.a, m.b).len()
-    let sy = f.y.max(0.0) * FEATHER_SIGMA * geom.vec2(m.c, m.d).len()
+    let sx = geom.max(f.x, 0.0) * FEATHER_SIGMA * geom.vec2(m.a, m.b).len()
+    let sy = geom.max(f.y, 0.0) * FEATHER_SIGMA * geom.vec2(m.c, m.d).len()
     // Less than this moves no edge by a visible amount.
     if sx > 0.1 || sy > 0.1 { (sx, sy) } else { (0.0, 0.0) }
 }

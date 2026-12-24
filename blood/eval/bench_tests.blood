@@ -10,7 +10,7 @@ pub fn bench_animated_trims(mut b: std.perf.Bencher) -> u64 { play(mut b, turnin
 // blood test -k "heavy corpus" --release --show-output
 test "timing heavy corpus files" {
     provide { std.sys.Host } {
-        for name in ["motorcycle", "coding_ape", "man_and_pay_with_credit_card", "ph_onboarding_", "map_animation"] {
+        for name in ["motorcycle", "coding_ape", "man_and_pay_with_credit_card", "ph_onboarding_", "map_animation", "la_calavera", "ofrenda", "permission", "jolly_walker", "banner_animation", "rocksauce_title_card", "play_and_like_it"] {
             let path = "corpus/android/lottiefiles/$name.json"
             if !std.sys.Fs.exists(path)? { continue }
             let c = parse.load(std.sys.Fs.read(path)?)?.comp

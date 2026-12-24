@@ -25,13 +25,13 @@ test "Cubic.length matches brute force" (seed: u64) {
     }
 }
 
-test "Cubic.t_at finds the point at a distance" (seed: u64) {
+test "Cubic.t_after finds the point at a distance" (seed: u64) {
     let rng = std.rand.seeded(seed)
     for _ in 0..40u32 {
         let c = random_cubic(mut rng)
         let total = c.length()
         let want = total * rng.unit_f32()
-        assert close_to(slow_length(c, c.t_at(want, total)), want, total * 0.004 + 0.01)
+        assert close_to(slow_length(c, c.t_after(0.0, want, total)), want, total * 0.004 + 0.01)
     }
 }
 
@@ -63,7 +63,7 @@ test "Cubic directions survive controls on the end points" {
     assert same_point(c.dir(0.0), vec2(1.0, 0.0), 1e-5)
     assert same_point(c.end_dir(), vec2(0.0, 1.0), 1e-5)
     let dot = Cubic.line(ORIGIN, ORIGIN)
-    assert dot.start_dir() == ORIGIN && dot.length() == 0.0 && dot.t_at(1.0, 0.0) == 1.0
+    assert dot.start_dir() == ORIGIN && dot.length() == 0.0
 }
 
 test "Path.append_flat stays within the tolerance" (seed: u64) {

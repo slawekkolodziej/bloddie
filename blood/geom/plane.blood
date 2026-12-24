@@ -61,7 +61,7 @@ pub fn Plane.begin(mut g: Plane, box: Rect, unit: f32) {
     g.fresh.clear()
     g.kept.clear()
     g.origin = vec2(0.5 * (box.x0 + box.x1), 0.5 * (box.y0 + box.y1))
-    g.unit = unit.max((box.x1 - box.x0).max(box.y1 - box.y0) / GRID_MAX)
+    g.unit = max(unit, max(box.x1 - box.x0, box.y1 - box.y0) / GRID_MAX)
 }
 
 @inline
@@ -253,7 +253,7 @@ priv fn Plane.apply_cuts(mut g: Plane) {
             c += 1
             if cut.at == from { continue }
             let k = (cut.along.to_f64() / whole).to_f32()
-            let t1 = e.t0 + (e.t1 - e.t0) * k.max(0.0).min(1.0)
+            let t1 = e.t0 + (e.t1 - e.t0) * clamp(k, 0.0, 1.0)
             g.fresh.push(edge_between(from, cut.at, e.wa, e.wb, e.src, t0, t1, true))
             from = cut.at
             t0 = t1

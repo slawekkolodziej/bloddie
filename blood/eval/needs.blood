@@ -7,7 +7,7 @@ pub fn needs(comp: model.Comp) -> u32 {
     for s in comp.shapes {
         match s.kind {
             .Merge { mode } => { if mode != .Merge { m |= dlist.SHAPES } }
-            .Round { .. } | .Pucker { .. } | .Zigzag { .. } | .Offset { .. } | .Twist { .. } => m |= dlist.SHAPES
+            .Repeater { .. } | .Round { .. } | .Pucker { .. } | .Zigzag { .. } | .Offset { .. } | .Twist { .. } => m |= dlist.SHAPES
             .Fill { blend, .. } | .GradFill { blend, .. } | .Stroke { blend, .. } | .GradStroke { blend, .. } => m |= blend_needs(blend)
             _ => {}
         }
@@ -19,6 +19,7 @@ pub fn needs(comp: model.Comp) -> u32 {
     for l in comp.layers {
         m |= blend_needs(l.blend)
         if l.kind is .Text { .. } { m |= dlist.TEXT }
+        if is_deep(l) { m |= dlist.SHAPES }
         if l.styles.len > 0 { m |= dlist.FX }
     }
     // Most effects in real files are controls for expressions, which draw nothing.

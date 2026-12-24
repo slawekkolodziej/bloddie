@@ -1,0 +1,207 @@
+namespace eval
+
+// 3D layers, cameras and auto-orient. This is not part of the core, which reaches it through `pose`,
+// `look` and `seen` alone; see `dlist.SHAPES`.
+
+/// Where a layer is in its parent when a flat matrix cannot say: 3D layers, cameras, and layers
+/// that turn along their path.
+@inline(never)
+priv fn pose(comp: model.Comp, l: model.Layer, t: f32) -> Space {
+    let tr = comp.transforms[l.transform.to_u64()]
+    if l.kind is .Camera { .. } { return camera_pose(comp, tr, t) }
+    let heading = if l.auto_orient { heading_at(comp, tr, t) } else { 0.0 }
+    if !l.three_d { return lift(matrix_at(comp, tr, t, heading)) }
+    let s = space_at(comp, tr, t)
+    if heading == 0.0 { return s }
+    // Auto-orient turns the layer in its parent's plane, about its own position.
+    let pos = position_at(comp, tr, t)
+    then(lift(geom.Mat.translate(pos.x, pos.y).mul(geom.Mat.rotation(heading)).mul(geom.Mat.translate(-pos.x, -pos.y))), s)
+}
+
+priv fn depth_at(comp: model.Comp, tr: model.Transform, t: f32) -> f32 {
+    if tr.split { num_at(comp, tr.pos_z, t, 0.0) } else { z_at(comp, tr.pos, t, 0.0) }
+}
+
+/// Orientation, then the three rotations, as one turn.
+priv fn turn_at(comp: model.Comp, tr: model.Transform, t: f32) -> Space {
+    let o = vec2_at(comp, tr.orient, t, geom.ORIGIN)
+    then(
+        turn(o.x, o.y, z_at(comp, tr.orient, t, 0.0))
+        turn(num_at(comp, tr.rot_x, t, 0.0), num_at(comp, tr.rot_y, t, 0.0), num_at(comp, tr.rot, t, 0.0))
+    )
+}
+
+/// `matrix_at` for a 3D layer.
+priv fn space_at(comp: model.Comp, tr: model.Transform, t: f32) -> Space {
+    let anchor = vec2_at(comp, tr.anchor, t, geom.ORIGIN)
+    let pos = position_at(comp, tr, t)
+    let flat = lift(skewed(comp, tr, t).mul(scale_at(comp, tr.scale, t)))
+    let m = then(turn_at(comp, tr, t), Space { zz: z_at(comp, tr.scale, t, 100.0) * 0.01, ..flat })
+    let m = Space { tx: pos.x, ty: pos.y, tz: depth_at(comp, tr, t), ..m }
+    then(m, Space { tx: -anchor.x, ty: -anchor.y, tz: -z_at(comp, tr.anchor, t, 0.0), ..FLAT })
+}
+
+/// The camera a layer describes, before its parents. With an anchor point (a point of interest) it
+/// also turns towards that.
+priv fn camera_pose(comp: model.Comp, tr: model.Transform, t: f32) -> Space {
+    let eye = position_at(comp, tr, t)
+    let z = depth_at(comp, tr, t)
+    let towards = if tr.anchor.dims == 0 { FLAT } else {
+        let to = vec2_at(comp, tr.anchor, t, geom.ORIGIN)
+        aim(to.x - eye.x, to.y - eye.y, z_at(comp, tr.anchor, t, 0.0) - z)
+    }
+    Space { tx: eye.x, ty: eye.y, tz: z, ..then(towards, turn_at(comp, tr, t)) }
+}
+
+/// Degrees that turn the x axis along the direction of travel.
+priv fn heading_at(comp: model.Comp, tr: model.Transform, t: f32) -> f32 {
+    let d = if tr.split { split_heading(comp, tr, t) } else { path_heading(comp, tr.pos, t) }
+    if d.x == 0.0 && d.y == 0.0 { 0.0 } else { std.f32.atan2(d.y, d.x) * (180.0 / std.f32.PI) }
+}
+
+/// Split positions have no path to take a tangent of, so this measures a short step.
+priv fn split_heading(comp: model.Comp, tr: model.Transform, t: f32) -> geom.Vec2 {
+    let step: f32 = 0.05
+    let ahead = position_at(comp, tr, t + step)
+    let behind = position_at(comp, tr, t - step)
+    ahead.sub(behind)
+}
+
+/// A layer that stands still keeps the direction it arrived in, or if it has not moved yet, the
+/// one it will leave in.
+priv fn path_heading(comp: model.Comp, p: model.Prop, t: f32) -> geom.Vec2 {
+    if p.dims < 2 || p.keys.len < 2 { return geom.ORIGIN }
+    let seg = locate(comp, p.keys, t)
+    let first = p.keys.at.to_u64()
+    let at = seg.key
+    let u = seg.u
+    let now = tangent(comp, comp.keys[at], u)
+    if now.x != 0.0 || now.y != 0.0 { return now }
+    while at > first {
+        at -= 1
+        let d = tangent(comp, comp.keys[at], 1.0)
+        if d.x != 0.0 || d.y != 0.0 { return d }
+    }
+    for i in seg.key + 1..first + p.keys.len.to_u64() {
+        let d = tangent(comp, comp.keys[i], 0.0)
+        if d.x != 0.0 || d.y != 0.0 { return d }
+    }
+    geom.ORIGIN
+}
+
+priv fn tangent(comp: model.Comp, k: model.Key, u: f32) -> geom.Vec2 {
+    let from = point(comp, k.from)
+    let to = point(comp, k.to)
+    if k.hold { return geom.ORIGIN }
+    if k.spatial == model.NONE { return to.sub(from) }
+    let s = arc_param(comp, k, eased(comp, k, 0, u))
+    let a = point(comp, k.spatial)
+    let c = point(comp, k.spatial + 2)
+    let b = to.add(c).sub(from.add(a))
+    let r = 1.0 - s
+    let d = a.scale(r * r).add(b.scale(2.0 * r * s)).add(c.scale(-s * s))
+    // A missing handle makes the end tangent vanish; the curve still leaves towards the other one.
+    if d.dot(d) > 1e-9 { return d }
+    if s < 0.5 { to.add(c).sub(from) } else { to.sub(from.add(a)) }
+}
+
+/// Rotations in degrees; X is applied last, the order After Effects uses.
+priv fn turn(rx: f32, ry: f32, rz: f32) -> Space {
+    let k = std.f32.PI / 180.0
+    let (sx, cx) = (rx * k).sin_cos()
+    let (sy, cy) = (ry * k).sin_cos()
+    let x = Space { yy: cx, yz: sx, zy: -sx, zz: cx, ..FLAT }
+    let y = Space { xx: cy, xz: -sy, zx: sy, zz: cy, ..FLAT }
+    then(then(x, y), lift(geom.Mat.rotation(rz)))
+}
+
+/// `.None` when the map collapses space.
+priv fn unmap(m: Space) -> Option<Space> {
+    let cxx = m.yy * m.zz - m.yz * m.zy
+    let cyx = m.yz * m.zx - m.yx * m.zz
+    let czx = m.yx * m.zy - m.yy * m.zx
+    let det = m.xx * cxx + m.xy * cyx + m.xz * czx
+    if !det.is_finite() || det.abs() < 1e-12 { return .None }
+    let k = 1.0 / det
+    let r = Space {
+        xx: cxx * k
+        xy: (m.xz * m.zy - m.xy * m.zz) * k
+        xz: (m.xy * m.yz - m.xz * m.yy) * k
+        yx: cyx * k
+        yy: (m.xx * m.zz - m.xz * m.zx) * k
+        yz: (m.xz * m.yx - m.xx * m.yz) * k
+        zx: czx * k
+        zy: (m.xy * m.zx - m.xx * m.zy) * k
+        zz: (m.xx * m.yy - m.xy * m.yx) * k
+        ..FLAT
+    }
+    let t = then(r, Space { tx: -m.tx, ty: -m.ty, tz: -m.tz, ..FLAT })
+    .Some(t)
+}
+
+/// A camera: the map into its own space (z is depth), its zoom in pixels, and the image centre.
+@derive(Copy)
+priv struct Camera { view: Space, zoom: f32, cx: f32, cy: f32 }
+
+/// The camera of layer `l`, which is at `world`.
+@inline(never)
+priv fn look(l: model.Layer, world: Space, comp: model.Comp, width: f32, height: f32, t: f32) -> Option<Camera> {
+    let .Camera { perspective } = l.kind else { return .None }
+    let .Some(view) = unmap(world) else { return .None }
+    .Some(Camera { view, zoom: num_at(comp, perspective, t, 0.0), cx: width * 0.5, cy: height * 0.5 })
+}
+
+/// Layer `l`, which is at `world`, as the camera sees it.
+@inline(never)
+priv fn seen(cam: Camera, world: Space, comp: model.Comp, l: model.Layer, t: f32) -> Option<geom.Mat> {
+    project(cam, world, middle(comp, l, t))
+}
+
+/// The point where the affine stand-in for perspective is exact: the middle of a layer that has a
+/// size, else its anchor.
+priv fn middle(comp: model.Comp, l: model.Layer, t: f32) -> geom.Vec2 {
+    match l.kind {
+        .Precomp { width, height, .. } => geom.vec2(width * 0.5, height * 0.5)
+        .Solid { width, height, .. } => geom.vec2(width * 0.5, height * 0.5)
+        .Image { image } => {
+            let i = comp.images[image.to_u64()]
+            geom.vec2(i.width * 0.5, i.height * 0.5)
+        }
+        _ => vec2_at(comp, comp.transforms[l.transform.to_u64()].anchor, t, geom.ORIGIN)
+    }
+}
+
+/// The affine map closest to the perspective one around `at`. Exact for a layer facing the camera;
+/// a tilted layer keeps its size and slant but not its converging edges. `.None` behind the camera.
+priv fn project(cam: Camera, world: Space, at: geom.Vec2) -> Option<geom.Mat> {
+    let m = then(cam.view, world)
+    let depth = m.xz * at.x + m.yz * at.y + m.tz
+    if !(depth > 1e-3 * cam.zoom) || !(cam.zoom > 0.0) { return .None }
+    let k = cam.zoom / depth
+    let x = (m.xx * at.x + m.yx * at.y + m.tx) / depth
+    let y = (m.xy * at.x + m.yy * at.y + m.ty) / depth
+    let a = k * (m.xx - x * m.xz)
+    let b = k * (m.xy - y * m.xz)
+    let c = k * (m.yx - x * m.yz)
+    let d = k * (m.yy - y * m.yz)
+    .Some(geom.Mat {
+        a, b, c, d
+        tx: cam.cx + cam.zoom * x - a * at.x - c * at.y
+        ty: cam.cy + cam.zoom * y - b * at.x - d * at.y
+    })
+}
+
+/// Turns a camera at `eye` towards `target`, keeping the horizon level.
+priv fn aim(dx: f32, dy: f32, dz: f32) -> Space {
+    let len = (dx * dx + dy * dy + dz * dz).sqrt()
+    if !(len > 1e-6) { return FLAT }
+    let f = Space { zx: dx / len, zy: dy / len, zz: dz / len, ..FLAT }
+    let side = (f.zz * f.zz + f.zx * f.zx).sqrt()
+    let rx = if side > 1e-6 { f.zz / side } else { 1.0 }
+    let rz = if side > 1e-6 { -f.zx / side } else { 0.0 }
+    Space {
+        xx: rx, xy: 0.0, xz: rz
+        yx: f.zy * rz, yy: f.zz * rx - f.zx * rz, yz: -f.zy * rx
+        ..f
+    }
+}

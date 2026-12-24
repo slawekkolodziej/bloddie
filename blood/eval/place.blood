@@ -1,6 +1,7 @@
 namespace eval
 
-// Where layers are: parents, 3D and the camera.
+// Where layers are: parents, and what is on. 3D and cameras are in depth.blood, which is in the module
+// `dlist.SHAPES`. Without it layers are flat and there is no camera.
 
 /// Longer parent chains are cut; it also ends cycles.
 priv const MAX_CHAIN: u64 = 512
@@ -23,33 +24,28 @@ priv fn world(mut ev: Evaluator, comp: model.Comp, index: u64, scene: Scene) -> 
     while i > 0 {
         i -= 1
         let k = ev.chain[i].to_u64()
-        space = then(space, local(comp, k, scene.t))
+        space = then(space, local(ev, comp, k, scene.t))
         ev.worlds[k] = World { visit: scene.visit, space }
     }
     space
 }
 
-priv fn local(comp: model.Comp, index: u64, t: f32) -> Space {
+priv fn local(ev: Evaluator, comp: model.Comp, index: u64, t: f32) -> Space {
     let l = comp.layers[index]
-    let tr = comp.transforms[l.transform.to_u64()]
-    if l.kind is .Camera { .. } { return camera_pose(comp, tr, t) }
-    let heading = if l.auto_orient { heading_at(comp, tr, t) } else { 0.0 }
-    if !l.three_d { return lift(matrix_at(comp, tr, t, heading)) }
-    let s = space_at(comp, tr, t)
-    if heading == 0.0 { return s }
-    // Auto-orient turns the layer in its parent's plane, about its own position.
-    let turned = then(lift(geom.Mat.rotation(heading)), Space { tx: 0.0, ty: 0.0, tz: 0.0, ..s })
-    let pos = position_at(comp, tr, t)
-    let r = geom.Mat.rotation(heading).apply(geom.vec2(s.tx - pos.x, s.ty - pos.y))
-    Space { tx: pos.x + r.x, ty: pos.y + r.y, tz: s.tz, ..turned }
+    if is_deep(l) && has(ev, dlist.SHAPES) { return pose(comp, l, t) }
+    lift(matrix_at(comp, comp.transforms[l.transform.to_u64()], t, 0.0))
 }
+
+/// Whether a flat matrix from the layer's properties cannot say where it is.
+@inline
+priv fn is_deep(l: model.Layer) -> bool { l.three_d || l.auto_orient || l.kind is .Camera { .. } }
 
 /// Layer to device space, or `.None` when it cannot be seen from here.
 priv fn placed(mut ev: Evaluator, comp: model.Comp, index: u64, scene: Scene) -> Option<geom.Mat> {
     let space = world(mut ev, comp, index, scene)
     let l = comp.layers[index]
     let m = if l.three_d && scene.camera is .Some(cam) {
-        let .Some(p) = project(cam, space, middle(comp, l, scene.t)) else { return .None }
+        let .Some(p) = seen(cam, space, comp, l, scene.t) else { return .None }
         p
     } else { flatten(space) }
     let m = scene.view.mul(m)
@@ -58,29 +54,14 @@ priv fn placed(mut ev: Evaluator, comp: model.Comp, index: u64, scene: Scene) ->
     .Some(m)
 }
 
-/// The point where the affine stand-in for perspective is exact: the middle of a layer that has a
-/// size, else its anchor.
-priv fn middle(comp: model.Comp, l: model.Layer, t: f32) -> geom.Vec2 {
-    match l.kind {
-        .Precomp { width, height, .. } => geom.vec2(width * 0.5, height * 0.5)
-        .Solid { width, height, .. } => geom.vec2(width * 0.5, height * 0.5)
-        .Image { image } => {
-            let i = comp.images[image.to_u64()]
-            geom.vec2(i.width * 0.5, i.height * 0.5)
-        }
-        _ => vec2_at(comp, comp.transforms[l.transform.to_u64()].anchor, t, geom.ORIGIN)
-    }
-}
-
 /// The topmost camera on now, if any layer needs one.
 priv fn camera(mut ev: Evaluator, comp: model.Comp, list: model.Span, width: f32, height: f32, scene: Scene) -> Option<Camera> {
+    if !has(ev, dlist.SHAPES) { return .None }
     let at = list.at.to_u64()
     for i in at..at + list.len.to_u64() {
         let l = comp.layers[i]
-        let .Camera { perspective } = l.kind else { continue }
-        if l.hidden || !active(l, scene.t) { continue }
-        let .Some(view) = unmap(world(mut ev, comp, i, scene)) else { return .None }
-        return .Some(Camera { view, zoom: num_at(comp, perspective, scene.t, 0.0), cx: width * 0.5, cy: height * 0.5 })
+        if !(l.kind is .Camera { .. }) || l.hidden || !active(l, scene.t) { continue }
+        return look(l, world(mut ev, comp, i, scene), comp, width, height, scene.t)
     }
     .None
 }

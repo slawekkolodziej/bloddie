@@ -13,26 +13,26 @@ pub fn dash(src: Path, pattern: [f32], offset: f32, mut s: Scratch, mut out: Pat
     out.clear()
     let n = pattern.len()
     let period: f32 = 0.0
-    for d in pattern { period += d.max(0.0) }
+    for d in pattern { period += max(d, 0.0) }
     if n % 2 == 1 { period *= 2.0 }
     let count = if n % 2 == 1 { n * 2 } else { n }
     if !(period > 0.0) || !period.is_finite() || !offset.is_finite() {
-        out.append_all(src)
+        out.append(src, IDENTITY)
         return
     }
     if !src.is_sane() { return }
     if src.length(mut s) / period * count.to_f32() * 0.5 > MAX_DASHES {
-        out.append_all(src)
+        out.append(src, IDENTITY)
         return
     }
     // Where the pattern stands at the start of every contour.
     let left = offset - (offset / period).floor() * period
     let first: u64 = 0
-    while first + 1 < count && past(left, pattern[first % n].max(0.0)) {
-        left -= pattern[first % n].max(0.0)
+    while first + 1 < count && past(left, dash_len(pattern, first)) {
+        left -= dash_len(pattern, first)
         first += 1
     }
-    let first_left = (pattern[first % n].max(0.0) - left).max(0.0)
+    let first_to = max(dash_len(pattern, first) - left, 0.0)
 
     let at = Cursor {}
     while src.next_contour(mut at, mut s.contour) {
@@ -40,105 +40,34 @@ pub fn dash(src: Path, pattern: [f32], offset: f32, mut s: Scratch, mut out: Pat
         if !(len > 0.0) { continue }
         // In a closed contour a dash that starts at 0 waits for the end, which may flow into it.
         let held = s.contour.closed && first % 2 == 0
-        if held && first_left >= len {
+        if held && first_to >= len {
             out.push_contour(s.contour)
             continue
         }
-        let walk = Walk { seg: 0, seg_at: 0.0, t: 0.0, pos: 0.0 }
+        let walk = Walk {}
         let i = first
-        let to = first_left
-        if held { walk.skip(s.contour, s.lens, to) } else { walk.step(s.contour, s.lens, to, first % 2 == 0, mut out) }
+        let to = first_to
         let joined = false
-        while to < len {
+        loop {
+            let drawn = i % 2 == 0 && !(held && walk.pos == 0.0 && to == first_to)
+            if drawn { walk.draw_dash(s.contour, s.lens, min(to, len), false, mut out) } else { walk.skip(s.contour, s.lens, min(to, len)) }
+            joined = drawn
+            if to >= len { break }
             i = if i + 1 == count { 0 } else { i + 1 }
-            let from = to
-            to += pattern[i % n].max(0.0)
+            let step = dash_len(pattern, i)
             // A pattern shorter than the distance's rounding step would never advance.
-            if to == from && pattern[i % n] > 0.0 { break }
-            if i % 2 == 0 {
-                walk.step(s.contour, s.lens, to.min(len), true, mut out)
-                joined = to >= len
-            } else {
-                walk.skip(s.contour, s.lens, to.min(len))
-            }
+            if to + step == to && step > 0.0 { break }
+            to += step
         }
         if held {
-            let again = Walk { seg: 0, seg_at: 0.0, t: 0.0, pos: 0.0 }
-            if first_left > 0.0 { again.draw(s.contour, s.lens, first_left, joined, mut out) } else { again.dot(s.contour, mut out) }
+            let again = Walk {}
+            again.draw_dash(s.contour, s.lens, first_to, joined && to >= len, mut out)
         }
     }
 }
+
+/// Element `i` of the endlessly repeated pattern. Negative and NaN lengths count as zero.
+@inline priv fn dash_len(pattern: [f32], i: u64) -> f32 { max(pattern[i % pattern.len()], 0.0) }
 
 /// Whether a pattern position is beyond an element. An element of length zero still gets its turn.
 @inline priv fn past(left: f32, len: f32) -> bool { left > len || (left == len && len > 0.0) }
-
-/// A position moving forward along a contour.
-@derive(Copy)
-priv struct Walk {
-    seg: u64
-    /// Distance at the start of the segment, then the parameter within it.
-    seg_at: f32
-    t: f32
-    pos: f32
-}
-
-priv fn Walk.step(mut w: Walk, c: Contour, lens: Vec<f32>, to: f32, on: bool, mut out: Path) {
-    if !on {
-        w.skip(c, lens, to)
-    } else if to > w.pos {
-        w.draw(c, lens, to, false, mut out)
-    } else {
-        w.dot(c, mut out)
-    }
-}
-
-/// Moves to distance `to` without drawing.
-priv fn Walk.skip(mut w: Walk, c: Contour, lens: Vec<f32>, to: f32) {
-    if to <= w.pos { return }
-    while w.seg + 1 < c.segs.len() && w.seg_at + lens[w.seg] <= to {
-        w.seg_at += lens[w.seg]
-        w.seg += 1
-        w.t = 0.0
-        w.pos = w.seg_at
-    }
-    w.t = c.segs[w.seg].t_after(w.t, to - w.pos, lens[w.seg])
-    w.pos = to
-}
-
-/// Draws up to distance `to`, continuing the current contour of `out` when `join`.
-priv fn Walk.draw(mut w: Walk, c: Contour, lens: Vec<f32>, to: f32, join: bool, mut out: Path) {
-    let started = join
-    loop {
-        let seg = c.segs[w.seg]
-        let end = w.seg_at + lens[w.seg]
-        let done = to < end || w.seg + 1 == c.segs.len()
-        let t = if to < end { seg.t_after(w.t, to - w.pos, lens[w.seg]) } else { 1.0 }
-        if t > w.t {
-            let part = if w.t == 0.0 && t == 1.0 { seg } else { seg.sub(w.t, t) }
-            if !started { out.move_to(part.c.p0) }
-            started = true
-            out.push_seg(part)
-        }
-        if done {
-            w.t = t
-            w.pos = to
-            break
-        }
-        w.seg += 1
-        w.seg_at = end
-        w.pos = end
-        w.t = 0.0
-    }
-}
-
-/// A segment just long enough to carry a direction for its caps.
-priv fn Walk.dot(w: Walk, c: Contour, mut out: Path) {
-    let seg = c.segs[w.seg]
-    let p = seg.c.at(w.t)
-    let d = seg.c.dir(w.t).scale(DOT + p.x.abs().max(p.y.abs()) * 2e-5)
-    out.move_to(p.sub(d))
-    out.line_to(p.add(d))
-}
-
-/// Half the length of a dash of length zero.
-priv const DOT: f32 = 5e-4

@@ -11,7 +11,7 @@ priv struct Repeat {
 /// them, topmost first.
 priv fn repeat(mut ev: Evaluator, comp: model.Comp, tr: model.Transform, r: Repeat, t: f32, first_item: u64, first_draw: u64) {
     // After Effects stops at 1000 or so; NaN counts as none.
-    let count = (r.copies.max(0.0).min(1024.0) + 0.5).to_u64()
+    let count = (geom.clamp(r.copies, 0.0, 1024.0) + 0.5).to_u64()
     let items = ev.items.len() - first_item
     let draws = ev.draws.len() - first_draw
     let uses: u64 = 0
