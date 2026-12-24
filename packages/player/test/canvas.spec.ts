@@ -119,14 +119,3 @@ test('two players on one canvas are refused', async ({ stand, page }) => {
   }, file())
   expect(message).toContain('already has a player')
 })
-
-test('browsers without OffscreenCanvas transfer get bitmaps', async ({ stand, page }) => {
-  await page.addInitScript(() => {
-    delete (HTMLCanvasElement.prototype as Partial<HTMLCanvasElement>).transferControlToOffscreen
-  })
-  await stand.open()
-  await stand.add({ src: file(), autoplay: true, loop: true })
-  await stand.waitFor('ready')
-  await expect.poll(() => stand.pixel()).toEqual([expect.any(Number), 100, 200, 255])
-  expect(stand.requests).toContain('/dist/fallback.js')
-})

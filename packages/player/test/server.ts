@@ -22,9 +22,33 @@ const folders: Record<string, string> = {
   slow: join(root, 'dist'),
   broken: join(root, 'dist'),
   mixed: join(root, 'dist'),
+  late: join(root, 'dist'),
+  shy: join(root, 'dist'),
 }
 
 const SLOW_MS = 1500
+
+/** The worker's half of `pixels` in helpers.ts. Never opens a context itself, since the first one decides its settings. */
+const probe = `
+;{
+  const canvases = new Map(), contexts = new Map()
+  const { getContext } = OffscreenCanvas.prototype
+  OffscreenCanvas.prototype.getContext = function (...options) {
+    const context = getContext.apply(this, options)
+    contexts.set(this, context)
+    return context
+  }
+  addEventListener('message', ({ data }) => {
+    for (const [op, , key, canvas] of data) if (op === 2 && canvas) canvases.set(key, canvas)
+  })
+  const channel = new BroadcastChannel('pixels')
+  channel.onmessage = ({ data: key }) => {
+    const canvas = canvases.get(key)
+    if (!canvas) return
+    const { width, height } = canvas
+    channel.postMessage(contexts.get(canvas)?.getImageData(0, 0, width, height) ?? new ImageData(width, height))
+  }
+}`
 
 export function serve(port: number) {
   return createServer((request, response) => {
@@ -56,13 +80,19 @@ export function serve(port: number) {
       response.statusCode = 503
       return response.end()
     }
-    if (folder === 'slow' && isModule) return void setTimeout(() => createReadStream(file).pipe(response), SLOW_MS)
+    // Only the worker gets the engine, not the page.
+    if (folder === 'shy' && request.headers.referer?.endsWith('/page')) {
+      response.statusCode = 503
+      return response.end()
+    }
+    if ((folder === 'slow' && isModule) || (folder === 'late' && !isModule)) return void setTimeout(() => createReadStream(file).pipe(response), SLOW_MS)
     if (folder === 'mixed' && !isModule) {
       // The last byte belongs to the name of the build: a core that some cache kept from another one.
       const data = readFileSync(file)
       data[data.length - 1]! ^= 1
       return response.end(data)
     }
+    if (file.endsWith('worker.js') && request.headers['user-agent']?.includes('Firefox')) return response.end(readFileSync(file) + probe)
     createReadStream(file).pipe(response)
   }).listen(port)
 }

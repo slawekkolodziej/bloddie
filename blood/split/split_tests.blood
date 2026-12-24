@@ -22,31 +22,52 @@ priv const WAT: str = """
     )
     """
 
-priv fn split_by(rules: str) -> str fails { Problem } { manifest(read_graph(WAT), read_rules(rules))? }
+priv fn split_by(rules: str) -> str fails { Problem } { manifest(read_graph(WAT), read_rules(rules)?)? }
 
 test "a module takes along what only its entries reach" {
-    assert split_by("# comment\nextra app.rare\n")? == "extra:\nblood$$app_app.rare$$02\nblood$$app_app.deep$$04\n\n"
+    assert split_by("# comment\nextra 9 app.rare\n")? == "extra:\nblood$$app_app.rare$$02\nblood$$app_app.deep$$04\n\n"
 }
 
 test "what two modules share stays in the core" {
-    assert split_by("a app.rare\nb app.odd")? == "a:\nblood$$app_app.rare$$02\n\nb:\nblood$$app_app.odd$$06\n\n"
+    assert split_by("a 9 app.rare\nb 9 app.odd")? == "a:\nblood$$app_app.rare$$02\n\nb:\nblood$$app_app.odd$$06\n\n"
+}
+
+test "what a module shares with the one it builds on is there" {
+    let m = split_by("a 9 app.rare\nb 9 +a app.odd")?
+    assert m == "a:\nblood$$app_app.rare$$02\nblood$$app_app.deep$$04\n\nb:\nblood$$app_app.odd$$06\n\n"
+    // Two that build on the same one share there, too, and asking for one asks for the other.
+    assert split_by("c 9 app.main\na 9 +c app.rare\nb 9 +c app.odd")?.contains("\n\na:\nblood$$app_app.rare$$02\n\nb:\nblood$$app_app.odd$$06\n\n")
+    assert in_ts(read_rules("a 9 app.rare\nb 9 +a app.odd")?).contains("export const B = 3\n")
+    assert complaint("b 9 +a app.odd\na 9 app.rare").contains("no module a")
 }
 
 test "what a table refers to stays in the core" {
-    assert split_by("a app.rare\ncore app.closure app.shared")?.starts_with("a:\n")
+    assert split_by("a 9 app.rare\ncore 9 app.closure app.shared")?.starts_with("a:\n")
 }
 
 priv fn complaint(rules: str) -> str { try { split_by(rules)?; "" } catch { Problem { message } => message.clone() } }
 
 test "mistakes in the rules are reported" {
-    assert complaint("a app.gone").contains("app.gone")
-    assert complaint("a app.hot\ncore app.hot").contains("app.hot")
-    assert complaint("a app.rare\nb app.rare").contains("two modules")
+    assert complaint("a 9 app.gone").contains("app.gone")
+    assert complaint("a 9 app.hot\ncore 9 app.hot").contains("app.hot")
+    assert complaint("a 9 app.rare\nb 9 app.rare").contains("two modules")
+}
+
+test "every module gets the next bit and its comment, the core none" {
+    let rules = read_rules("# Header.\n\ncore 9 app.hot\n\n# Rare\n# things.\nrare 9 app.rare\nodd 1.5 app.odd\n? ^PK|x\n")?
+    assert rules[2].limit == 1.5
+    let b = in_blood(rules)
+    assert b.contains("\n/// Rare things.\npub const RARE: u32 = 1\n") && b.contains("pub const ODD: u32 = 2\n")
+    assert b.contains("pub const ALL_MODULES: u32 = 3\n") && !b.contains("CORE") && !b.contains("Header")
+    let t = in_ts(rules)
+    assert t.contains("/** Rare things. */\nexport const RARE = 1\n")
+    assert t.contains("  odd: new URL('./odd.wasm', import.meta.url),\n") && !t.contains("core")
+    assert t.contains(" = {\n  odd: /^PK|x/,\n}\n")
 }
 
 test "texts go where they are read, at the address they had" {
     let core = "(module\n (data $$a (i32.const 1000) \"x\\00\\n\\\\one two three!\")\n)\n"
-    let moved = read_moved("# +extra no\n+extra 'one' 'three'\nextra app.rare\n")
+    let moved = read_rules("extra 9 app.rare\n> 'one' 'three'\n")?
     let (left, segments) = move_texts(core, moved)?
     assert left == "(module\n (data $$a (i32.const 1000) \"x\\00\\n\\\\\")\n (data (i32.const 1017) \"!\")\n)\n"
     assert with_segments("(module\n)\n", segments, "extra")? == "(module\n (data (i32.const 1004) \"one two three\")\n)\n"

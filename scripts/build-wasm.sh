@@ -6,6 +6,7 @@ set -eu
 cd "$(dirname "$0")/.."
 rules=scripts/modules.txt
 out=packages/player/dist
+scripts/modules.sh
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/bloddie.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$out"
@@ -18,7 +19,7 @@ features="--mvp-features --enable-simd --enable-bulk-memory --enable-bulk-memory
   --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals"
 # Entries of modules have to stay functions. Nothing lives below address 1024, so offsets may fold into
 # loads and stores. Similar functions next to each other compress better.
-entries=$(awk '/^[a-z]/ && $1 != "core" { for (i = 2; i <= NF; i++) print "--no-inline=*" $i "$*" }' $rules)
+entries=$(awk '/^[a-z]/ && $1 != "core" { for (i = 3; i <= NF; i++) print "--no-inline=*" $i "$*" }' $rules)
 set -f
 wasm-opt $features $entries --no-inline=*expr_expr* -O3 --converge --low-memory-unused --reorder-functions-by-name --reorder-locals \
   -g "$tmp/raw.wasm" -o "$tmp/whole.wasm"
@@ -37,11 +38,11 @@ features="$features --enable-reference-types"
 # Texts that only a module reads go into it.
 text_of() { wasm-opt $features -S --print "$1" -o /dev/null; }
 text_of "$tmp/engine.wasm" > "$tmp/engine.wat"
-for part in $(awk '/^\+/ { print substr($1, 2) }' $rules | sort -u) core; do
+for part in $(awk '/^[a-z]/ { name = $1 } /^>/ { print name }' $rules | sort -u) core; do
   file=$tmp/$part.wasm
   [ $part != core ] || file=$tmp/engine.wasm
   text_of "$file" > "$tmp/part.wat"
-  blood run split.main -- $rules "$tmp/engine.wat" "$tmp/part.wat" $part > "$tmp/moved.wat"
+  blood run split.main -- $rules texts "$tmp/engine.wat" "$tmp/part.wat" $part > "$tmp/moved.wat"
   wasm-opt $features "$tmp/moved.wat" -o "$file"
 done
 

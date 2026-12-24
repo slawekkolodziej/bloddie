@@ -23,6 +23,8 @@ pub struct Anim {
     /// Files from a .lottie archive the host has not decoded yet.
     pub assets: Vec<parse.Asset>
     pub player: playback.Player
+    /// What an archive says about playing it; the host decides.
+    pub settings: parse.Settings
     pub surface: raster.Surface
     /// Per image, what turns its declared size into the size that was decoded.
     pub image_scale: Vec<geom.Vec2>
@@ -40,11 +42,11 @@ pub struct Anim {
 }
 
 pub fn Anim.load(data: [u8]) -> Anim fails { parse.Error } {
-    let parse.Loaded { comp, warnings, assets, slots, .. } = move parse.load(data)?
+    let parse.Loaded { comp, warnings, assets, slots, settings, .. } = move parse.load(data)?
     let player = playback.Player.new(comp.in_point, comp.out_point, comp.fps)
     let image_scale = Vec.filled<geom.Vec2>(comp.images.len(), geom.vec2(1.0, 1.0))
     Anim {
-        comp: move comp, slots: move slots, warnings: move warnings, assets: move assets, player
+        comp: move comp, slots: move slots, warnings: move warnings, assets: move assets, player, settings
         surface: raster.Surface.new(), image_scale: move image_scale, letters: [], script: expr.Script.new()
         width: 0, height: 0, mat: geom.IDENTITY, dirty: true, drawn: 0.0
     }
@@ -98,8 +100,7 @@ pub fn Anim.set_image(mut a: Anim, index: u32, w: u32, h: u32, rgba: [u8]) -> bo
     }
     a.image_scale[index] = geom.vec2(declared.width / w.to_f32(), declared.height / h.to_f32())
     a.surface.set_image(index, w, h, rgba)
-    // The encoded file has done its job.
-    a.assets.retain { file => !(file.kind == .Image && file.index == index) }
+    if a.assets.len() > 0 { drop_embedded(mut a, index) }
     a.dirty = true
     true
 }

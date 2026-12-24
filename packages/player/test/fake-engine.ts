@@ -15,6 +15,8 @@ export interface Trouble {
   slow?: number
   /** Frames before this one are empty. */
   blankBefore?: number
+  /** `autoplay, loops, speed, bounce` as an archive would have them. */
+  settings?: [number, number, number, number]
 }
 
 interface Anim {
@@ -28,6 +30,7 @@ interface Anim {
   done: number
   playing: boolean
   last: number | undefined
+  away?: boolean
   drawn: number
   width: number
   height: number
@@ -97,7 +100,8 @@ export function fakeEngine(): Exports {
       const a = get(id)
       if (!a) return -1
       const { w, h, fr, ip, op, assets = [], markers = [] } = a.json
-      new Float32Array(memory.buffer, out, 9).set([w, h, fr, ip, op, assets.length, markers.length, 0, 0])
+      const settings = a.trouble.settings ?? [0, 1, 1, 0]
+      new Float32Array(memory.buffer, out, 15).set([w, h, fr, ip, op, assets.length, markers.length, 0, 0, 0, ...settings, 0])
       return 0
     },
     bl_string(_, id, kind, index, out, room, nums) {
@@ -140,6 +144,9 @@ export function fakeEngine(): Exports {
       if (cmd === 5) a.loops = x
       if (cmd === 6) [a.lo, a.hi] = x === y ? [a.json.ip, a.json.op] : [x, y]
       if (cmd === 6) a.frame = Math.min(Math.max(a.frame, a.lo), a.hi - 1)
+      if (cmd === 10) a.frame = Math.min(a.lo + (a.hi - a.lo) * x, a.hi - 1)
+      if (cmd === 9) a.away = !!x
+      if (cmd === 9 && !x) a.last = undefined
       return 0
     },
     bl_tick(_, id, now, out) {
@@ -147,7 +154,8 @@ export function fakeEngine(): Exports {
       if (!a) return -1
       trap(a, 'tick')
       let bits = 0
-      const gap = a.last === undefined || now - a.last > 250 ? 0 : now - a.last
+      const gap = a.last === undefined || (now - a.last > 250 && !a.away) ? 0 : now - a.last
+      a.away = false
       a.last = now
       if (a.playing) {
         a.frame += (gap / 1000) * a.json.fr * a.speed
@@ -182,6 +190,7 @@ export function fakeEngine(): Exports {
     },
     bl_glyph_want: () => -5,
     bl_glyph: () => 0,
+    bl_theme: (_, id) => (get(id) ? -5 : -1),
     bl_slot: (_, id, _name, _nameLen, _json, len) => (!get(id) ? -1 : len > 8 ? -5 : 0),
   }
 }

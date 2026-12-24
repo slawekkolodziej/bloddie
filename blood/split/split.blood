@@ -11,21 +11,66 @@ pub struct Graph {
     roots: Vec<u64>
 }
 
-pub struct Rule { name: str, entries: Vec<str> }
+pub struct Rule {
+    name: str
+    /// The comment right above it.
+    about: str
+    /// The largest size the player's build accepts, in KB of gzip.
+    limit: f64
+    /// The module it builds on, written `+name`: what the two share is there instead of in the core.
+    on: Option<str>
+    /// A regular expression for files that seem to need it.
+    hint: str
+    entries: Vec<str>
+    /// The first and last words of constant texts that only this module reads.
+    texts: Vec<(str, str)>
+}
 
 /// The name of a section of `modules.txt` that is not a module.
 priv const CORE: str = "core"
-/// How lines start that move a text.
-priv const TEXT: str = "+"
 
-pub fn read_rules(text: str) -> Vec<Rule> {
+pub fn read_rules(text: str) -> Vec<Rule> fails { Problem } {
     let rules: Vec<Rule> = []
+    let about = ""
     for line in std.text.lines(text) {
-        if line.starts_with("#") || line.starts_with(TEXT) { continue }
+        if line.starts_with("#") {
+            if about.len() > 0 { about.push(" ") }
+            about.push(std.text.trim(line[1..]))
+            continue
+        }
+        if line.starts_with("?") {
+            if rules.len() == 0 { fail Problem { message: "a hint belongs under its module" } }
+            rules[rules.len() - 1].hint = std.text.trim(line[1..])
+            continue
+        }
+        if line.starts_with(">") {
+            let parts = std.text.split(line, "'")
+            if rules.len() == 0 || parts.len() != 5 { fail Problem { message: "a text is `> 'first words' 'last words'` under its module" } }
+            rules[rules.len() - 1].texts.push((parts[1].clone(), parts[3].clone()))
+            continue
+        }
         let words = std.text.split_whitespace(line)
-        if words.len() > 0 { rules.push(Rule { name: words[0].clone(), entries: [w.clone() for w in words[1..]] }) }
+        if words.len() > 0 {
+            if words.len() < 3 { fail Problem { message: "${words[0]}: expected a size limit and functions" } }
+            let limit = std.num.parse_f64(words[1]) catch { _ => fail Problem { message: "${words[0]}: ${words[1]} is not a size" } }
+            let on: Option<str> = .None
+            let entries: Vec<str> = []
+            for w in words[2..] {
+                if !w.starts_with("+") { entries.push(w.clone()); continue }
+                let base: str = w[1..].clone()
+                if index_of(rules, base) is .None || base == CORE { fail Problem { message: "${words[0]}: there is no module $base above it" } }
+                on = .Some(base)
+            }
+            rules.push(Rule { name: words[0].clone(), about: about.clone(), limit, on, hint: "", entries, texts: [] })
+        }
+        about = ""
     }
     rules
+}
+
+priv fn index_of(rules: Vec<Rule>, name: str) -> Option<u64> {
+    for i in 0..rules.len() { if rules[i].name == name { return .Some(i) } }
+    .None
 }
 
 /// Reads the text form of a module, one instruction to a line, as `wasm-opt -S` writes it.
@@ -108,14 +153,25 @@ pub fn manifest(g: Graph, rules: Vec<Rule>) -> str fails { Problem } {
     }
     let core = g.reach(g.roots, entries)
 
-    // Something two modules share is in the core: neither may count on the other being there.
-    let owners = Vec.filled<u32>(g.names.len(), 0)
+    // The module each function goes to. One that several modules use goes to the one the others build on,
+    // or else to the core: a module may not count on another one being there.
+    let home = Vec.filled<Option<u64>>(g.names.len(), .None)
+    let shared = Vec.filled<bool>(g.names.len(), false)
     for k in 0..rules.len() {
         if rules[k].name == CORE { continue }
         let others = entries.clone()
         for i in starts[k] { others[i] = false }
         let inside = g.reach(starts[k], others)
-        for i in 0..inside.len() { if inside[i] && !core[i] { owners[i] += 1 } }
+        for i in 0..inside.len() {
+            if !inside[i] || core[i] || shared[i] { continue }
+            let .Some(other) = home[i] else {
+                home[i] = .Some(k)
+                continue
+            }
+            if entries[i] { fail Problem { message: "${g.short[i]} is an entry of two modules" } }
+            home[i] = common(rules, other, k)
+            shared[i] = home[i] is .None
+        }
     }
     let out = ""
     for k in 0..rules.len() {
@@ -123,54 +179,37 @@ pub fn manifest(g: Graph, rules: Vec<Rule>) -> str fails { Problem } {
             for i in starts[k] { if !core[i] { fail Problem { message: "${g.short[i]} has to be in the core, but only a module reaches it" } } }
             continue
         }
-        let others = entries.clone()
-        for i in starts[k] {
-            others[i] = false
-            if owners[i] != 1 { fail Problem { message: "${g.short[i]} is an entry of two modules" } }
-        }
-        let inside = g.reach(starts[k], others)
         out.push("${rules[k].name}:\n")
-        for i in 0..inside.len() { if inside[i] && owners[i] == 1 { out.push("${g.names[i]}\n") } }
+        for i in 0..home.len() { if home[i] == .Some(k) { out.push("${g.names[i]}\n") } }
         out.push("\n")
     }
     out
 }
 
-/// A constant text of the core that only one module reads.
-pub struct Moved { module: str, first: str, last: str }
-
-/// The lines `+MODULE 'first words' 'last words'`.
-pub fn read_moved(text: str) -> Vec<Moved> {
-    let out: Vec<Moved> = []
-    for line in std.text.lines(text) {
-        let parts = std.text.split(line, "'")
-        if line.starts_with(TEXT) && parts.len() == 5 { out.push(Moved { module: parts[0][TEXT.len()..].trim().clone(), first: parts[1].clone(), last: parts[3].clone() }) }
-    }
-    out
-}
-
-/// Takes the texts of `module` out of the memory that `wat`, the core, starts with. Answers the core
-/// without them, and the data segments that put them back where they were.
-pub fn move_texts(wat: str, moved: Vec<Moved>) -> (str, Vec<(str, str)>) fails { Problem } {
+/// Takes the texts of modules out of the memory that `wat`, the core, starts with. Answers the core
+/// without them, and the data segments that put them back where they were, with the names of their modules.
+pub fn move_texts(wat: str, rules: Vec<Rule>) -> (str, Vec<(str, str)>) fails { Problem } {
     let core = wat.clone()
     let segments: Vec<(str, str)> = []
-    for m in moved {
-        let gone = Problem { message: "${m.module}: the text from ${m.first} to ${m.last} is not in the core" }
-        let from = core.find(m.first) catch { NotFound => fail gone }
-        let to = from + (core[from..].find(m.last) catch { NotFound => fail gone }) + m.last.len()
-        // The line is `(data $name (i32.const ADDRESS) "bytes")`.
-        let start = from
-        let b: [u8] = core
-        while b[start] != '\n' { start -= 1 }
-        let quote = start + (core[start..].find("\"") catch { NotFound => fail gone }) + 1
-        let base = start + (core[start..].find("i32.const ") catch { NotFound => fail gone }) + 10
-        if quote > from || !core[start..].trim_start().starts_with("(data ") { fail gone }
-        let digits = core[base..quote - 3]
-        let address = std.text.parse_u64(digits) catch { _ => fail gone }
-        let begin = address + size_of(core[quote..from])
-        let text = core[from..to].clone()
-        segments.push((m.module.clone(), " (data (i32.const $begin) \"$text\")\n"))
-        core = "${core[..from]}\")\n (data (i32.const ${begin + text.len()}) \"${core[to..]}"
+    for r in rules {
+        for (first, last) in r.texts {
+            let gone = Problem { message: "${r.name}: the text from $first to $last is not in the core" }
+            let from = core.find(first) catch { NotFound => fail gone }
+            let to = from + (core[from..].find(last) catch { NotFound => fail gone }) + last.len()
+            // The line is `(data $name (i32.const ADDRESS) "bytes")`.
+            let start = from
+            let b: [u8] = core
+            while b[start] != '\n' { start -= 1 }
+            let quote = start + (core[start..].find("\"") catch { NotFound => fail gone }) + 1
+            let base = start + (core[start..].find("i32.const ") catch { NotFound => fail gone }) + 10
+            if quote > from || !core[start..].trim_start().starts_with("(data ") { fail gone }
+            let digits = core[base..quote - 3]
+            let address = std.text.parse_u64(digits) catch { _ => fail gone }
+            let begin = address + size_of(core[quote..from])
+            let text = core[from..to].clone()
+            segments.push((r.name.clone(), " (data (i32.const $begin) \"$text\")\n"))
+            core = "${core[..from]}\")\n (data (i32.const ${begin + text.len()}) \"${core[to..]}"
+        }
     }
     (core, segments)
 }
@@ -188,23 +227,46 @@ priv fn size_of(s: str) -> u64 {
 
 priv fn is_hex(c: u8) -> bool { c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F' }
 
-/// `split modules.txt engine.wat` prints the manifest. With the text form of a module and its name
-/// after that, it prints the module with its texts; with `core` as the name, the core without them.
+/// The module that both build on, if any; a module counts as building on itself.
+priv fn common(rules: Vec<Rule>, a: u64, b: u64) -> Option<u64> {
+    let x: Option<u64> = .Some(a)
+    while x is .Some(i) {
+        let y: Option<u64> = .Some(b)
+        while y is .Some(j) {
+            if i == j { return x }
+            y = base_of(rules, j)
+        }
+        x = base_of(rules, i)
+    }
+    .None
+}
+
+priv fn base_of(rules: Vec<Rule>, i: u64) -> Option<u64> {
+    let .Some(name) = rules[i].on else { return .None }
+    index_of(rules, name)
+}
+
+/// `split RULES WAT` prints the manifest. `split RULES names BLOOD TS` writes the generated sources.
+/// `split RULES texts CORE_WAT PART_WAT NAME` prints a module with its texts, or the core without them.
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
     let args = std.os.args()
-    if args.len() != 2 && args.len() != 4 {
-        std.sys.Stdio.eprintln("usage: split RULES WAT [PART_WAT NAME]")
-        return 2
-    }
     try {
-        let rules = read_text(args[0])?
-        let wat = read_text(args[1])?
-        let text = if args.len() == 2 { manifest(read_graph(wat), read_rules(rules))? } else {
-            let (core, segments) = move_texts(wat, read_moved(rules))?
-            if args[3] == CORE { core } else { with_segments(read_text(args[2])?, segments, args[3])? }
+        if args.len() == 2 {
+            std.sys.Stdio.write_out(manifest(read_graph(read_text(args[1])?), read_rules(read_text(args[0])?)?)?)?
+            0
+        } else if args.len() == 4 && args[1] == "names" {
+            let rules = read_rules(read_text(args[0])?)?
+            write_changed(args[2], in_blood(rules))?
+            write_changed(args[3], in_ts(rules))?
+            0
+        } else if args.len() == 5 && args[1] == "texts" {
+            let (core, segments) = move_texts(read_text(args[2])?, read_rules(read_text(args[0])?)?)?
+            std.sys.Stdio.write_out(if args[4] == CORE { core } else { with_segments(read_text(args[3])?, segments, args[4])? })?
+            0
+        } else {
+            std.sys.Stdio.eprintln("usage: split RULES WAT | split RULES names BLOOD TS | split RULES texts CORE_WAT PART_WAT NAME")
+            2
         }
-        std.sys.Stdio.write_out(text)?
-        0
     } catch {
         std.sys.IoError { .. } => 1
         Problem { message } => {
@@ -225,4 +287,10 @@ priv fn with_segments(wat: str, segments: Vec<(str, str)>, module: str) -> str f
 
 priv fn read_text(path: str) -> str needs { std.sys.Fs } fails { Problem } {
     std.sys.Fs.read_text(path) catch { _ => fail Problem { message: "cannot read $path" } }
+}
+
+/// Leaves a file that is right already alone, so that nothing is rebuilt for it.
+priv fn write_changed(path: str, text: str) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    if std.sys.Fs.exists(path)? && read_text(path)? == text { return }
+    std.sys.Fs.write_atomic(path, text)?
 }

@@ -6,17 +6,17 @@ handle (`u64`, a `BigInt` in JS); `id` is an animation. Re-create typed array vi
 that can allocate, because `memory.grow` detaches them.
 
 Every function answers a negative `i32` on failure: `-1` bad handle or id, `-2` not a Lottie file,
-`-3` unsupported, `-4` limits exceeded, `-5` bad argument, `-6` needs the module that unpacks archives.
+`-4` limits exceeded, `-5` bad argument, `-6` needs the module that unpacks archives.
 
 | Export | Does |
 |---|---|
 | `bl_engine_new() -> u64` | The engine. One per worker. |
 | `bl_have(h, modules: u32) -> i32` | Says that these modules are there, added to earlier ones. |
-| `bl_needs(h, id) -> i32` | The modules it takes to draw this animation in full. Ask after `bl_load` and after `bl_slot`. |
+| `bl_needs(h, id) -> i32` | The modules it takes to draw this animation in full. Ask after `bl_load`, `bl_slot` and `bl_theme`. |
 | `bl_load(h, data: [u8]) -> i32` | Parses JSON or a `.lottie` archive. Answers the id. The bytes can be freed after. `-6`: add the module `zip` and call it again. |
 | `bl_unload(h, id) -> i32` | Frees it. Ids are reused. |
-| `bl_info(h, id, mut out: [f32]) -> i32` | `width, height, fps, in, out, images, markers, fonts, warnings` |
-| `bl_string(h, id, kind, index, mut out: [u8], mut nums: [f32]) -> i32` | Byte length of a string, copied if it fits. Kinds: 0 image source (`nums` = width, height, and two `u32`: see below), 1 marker name (`start, duration`), 2 font family (`weight, ascent`), 3 warning, 4 font style, 5 font source |
+| `bl_info(h, id, mut out: [f32]) -> i32` | `width, height, fps, in, out, images, markers, fonts, warnings, themes`, then how a `.lottie` archive wants to be played, for the host to follow or not: `autoplay, loops, speed, bounce, background`. The last is a `u32`, `0xRRGGBBAA`; anything else answers `0, 1, 1, 0, 0`. |
+| `bl_string(h, id, kind, index, mut out: [u8], mut nums: [f32]) -> i32` | Byte length of a string, copied if it fits. Kinds: 0 image source (`nums` = width, height, and two `u32`: see below), 1 marker name (`start, duration`), 2 font family (`weight, ascent`), 3 warning, 4 font style, 5 font source, 6 theme |
 | `bl_image(h, id, index, w: u32, height: u32, rgba: [u8]) -> i32` | Supplies a decoded image, straight alpha. |
 | `bl_view(h, id, w: u32, height: u32, fit: u32, ax: f32, ay: f32) -> i32` | Output size in device pixels. Fit: 0 contain, 1 cover, 2 fill, 3 none, 4 scale-down. Alignment 0..1. |
 | `bl_command(h, id, cmd: u32, a: f32, b: f32) -> i32` | See below. |
@@ -25,6 +25,7 @@ Every function answers a negative `i32` on failure: `-1` bad handle or id, `-2` 
 | `bl_glyph_want(h, id, index: u32, mut out: [u8], mut nums: [f32]) -> i32` | Request `index` for text the last render lacked: byte length of its UTF-8, copied if it fits, with `nums = slot, font, font size, line width` in pixels of the picture. `-5` past the last one. |
 | `bl_glyph(h, id, slot: u32, w: u32, height: u32, pixels: [u8], nums: [f32]) -> i32` | Answers a request; `nums = advance, left, top`. Answers 1, or 0 if nobody waits for it any more. See below. |
 | `bl_slot(h, id, name: [u8], json: [u8]) -> i32` | Overrides a slot with a Lottie property value (`{"k": ...}`). Empty `json` resets it. |
+| `bl_theme(h, id, name: [u8]) -> i32` | Puts on a theme of the archive; empty takes it off. Overrides from `bl_slot` stay on top. `-5` if there is none of that name. |
 
 An image that is embedded in the JSON as a `data:` URI has an empty source. It can take megabytes, so the
 engine does not copy it: the `u32` say at which byte of what `bl_load` got it starts, and how long it is, or 0
@@ -32,20 +33,15 @@ for other images. JSON escapes such as `\/` are still in it. Embedded in a packe
 
 Commands: 0 pause, 1 play, 2 stop, 3 seek to frame `a`, 4 speed `a` (negative is reverse), 5 loop
 count `a` (0 forever), 6 segment `a..b` (equal values reset), 7 bounce `a != 0`, 8 frame rate cap
-`a` (0 follows the display, negative follows the file).
+`a` (0 follows the display, negative follows the file), 9 leave: nobody ticks
+for a while, 10 seek to a part of the segment, 0..1.
 
 ## Modules
 
-`engine.wasm` is the core. What only some files need is in modules that share its memory and table:
-
-| Bit | File | Has |
-|---|---|---|
-| 1 | `shapes.wasm` | boolean merges, shape modifiers except trims, repeaters, mask expansion, 3D, cameras, auto-orient |
-| 2 | `fx.wasm` | common effects, layer styles, the rarer blend modes |
-| 4 | `text.wasm` | text |
-| 8 | `zip.wasm` | `.lottie` archives |
-| 16 | `warp.wasm` | rare effects: wipes, strokes along masks, gradients and those that move pixels |
-| 32 | `expr.wasm` | [expressions](expressions.md) |
+`engine.wasm` is the core. What only some files need is in modules that share its memory and table.
+[`scripts/modules.txt`](../scripts/modules.txt) says what is in which. Their bits are 1, 2, 4... in the
+order of that list, and can change with it: use the constants generated from it, in
+`blood/dlist/modules.blood` and `packages/player/src/worker/modules.ts`.
 
 To add one, instantiate it once per core and then tell the engine:
 
@@ -61,7 +57,7 @@ coreInstance.exports.bl_have(h, bit)
   mask before each call into a module, so nothing can trap.
 - After `bl_have` render `fresh`: the previous frame may lack something.
 - `engine.whole.wasm` is the same build in one piece, for tests and profilers. It is not published, and
-  it needs `bl_have(h, 63)` too.
+  it needs `bl_have(h, -1)` too.
 
 ## Playback
 
@@ -74,8 +70,9 @@ coreInstance.exports.bl_have(h, bit)
 - Seeking clamps to the segment. Loop counts are whole numbers; speed is clamped to 1000.
 - Fit `none` is one composition unit per device pixel. Scale the view for a CSS-pixel meaning.
 
-The clock belongs to the caller: a paused or off-screen animation is simply not ticked, and the gap
-is not counted when ticking resumes after `play`, or after a jump of more than 250 ms.
+The clock belongs to the caller: a paused or off-screen animation is simply not ticked. The gap is not
+counted when ticking resumes after `play`, or when it is longer than 250 ms: then the page was asleep.
+Command 9 decides about the next gap: with `a != 0` it counts in full, loops and all, else not at all.
 
 ## Text without embedded glyphs
 

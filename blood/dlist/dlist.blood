@@ -54,6 +54,14 @@ pub enum Blend {
     Unfade,
 }
 
+/// Whether drawing with this mode takes [[FX]].
+pub fn Blend.is_rare(b: Blend) -> bool {
+    match b {
+        .Overlay | .ColorDodge | .ColorBurn | .HardLight | .SoftLight | .Hue | .Saturation | .Color | .Luminosity | .HardMix | .Unfade => true
+        _ => false
+    }
+}
+
 /// How a finished mask layer multiplies the layer below it.
 @derive(Copy, Eq, Show, Hash)
 @repr(u8)
