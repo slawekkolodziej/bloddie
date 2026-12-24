@@ -100,7 +100,8 @@ pub struct Gradient {
 /// `reversed` is `d == 3`: draw the contour counterclockwise.
 @derive(Copy, Eq, Show)
 pub enum ShapeKind {
-    Group { items: Span, transform: u32 }
+    /// `blend` applies to the group as one picture.
+    Group { items: Span, transform: u32, blend: u8 }
     Path { bezier: Prop }
     Rect { center: Prop, size: Prop, round: Prop, reversed: bool }
     Ellipse { center: Prop, size: Prop, reversed: bool }

@@ -145,7 +145,7 @@ priv fn layer_kind(mut l: Loader, v: u32, masks: u32) -> model.LayerKind {
     }
     if ty == 1.0 { return .Solid { width: l.n[3], height: l.n[4], color: hex_color(raw(l, get(l, v, K_SC))) } }
     if ty == 3.0 { return .Null }
-    if ty == 4.0 { return .Shape { items: list(mut l, get(l, v, K_SHAPES), .Shape) } }
+    if ty == 4.0 { return .Shape { items: shape_items(mut l, get(l, v, K_SHAPES)) } }
     if ty == 5.0 { return .Text { text: text_layer(mut l, get(l, v, 't'), masks) } }
     if ty == 13.0 { return .Camera { perspective: l.p[5] } }
     .Other

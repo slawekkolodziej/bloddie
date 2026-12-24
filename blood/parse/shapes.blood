@@ -25,6 +25,16 @@ priv const TRANSFORM: [Row; 11] = [
 ]
 
 /// Recurses into groups; the JSON depth limit bounds that.
+/// The shapes of a layer. With a transform among them they are a group.
+@inline(never) @overflow(wrap)
+priv fn shape_items(mut l: Loader, v: u32) -> model.Span {
+    let transform = group_transform(mut l, v)
+    let items = list(mut l, v, .Shape)
+    if transform == 0 { return items }
+    put(mut l.c.shapes, model.Shape { kind: .Group { items, transform, blend: 0 }, name: 0, hidden: false })
+    model.Span { at: l.c.shapes.len().to_u32() - 1, len: 1 }
+}
+
 @overflow(wrap)
 priv fn shape(mut l: Loader, v: u32) {
     let ty = word(l, get(l, v, K_TY))
@@ -33,7 +43,8 @@ priv fn shape(mut l: Loader, v: u32) {
         let it = get(l, v, K_IT)
         let transform = group_transform(mut l, it)
         let items = list(mut l, it, .Shape)
-        add(mut l, v, .Group { items, transform })
+        let blend = blend(num(l, get(l, v, K_BM), 0.0))
+        add(mut l, v, .Group { items, transform, blend })
     } else if ty == TY_PATH {
         let bezier = path_prop(mut l, get(l, v, K_KS), get(l, v, K_CLOSED))
         if !bezier.is_absent() { add(mut l, v, .Path { bezier }) }
