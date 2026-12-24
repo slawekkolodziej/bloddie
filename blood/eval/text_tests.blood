@@ -1,0 +1,299 @@
+namespace eval
+
+// Builders for text, shared by the tests of its parts, and tests of whole layers.
+//
+// The embedded test font has a full square, 50 by 50 at size 100 with its lower left corner on the
+// origin, for every letter of "abcdefgh" and a space, each 60 wide.
+
+priv const LETTERS: str = "abcdefgh "
+
+priv fn mk_doc(mut c: model.Comp, text: str) -> model.TextDoc {
+    c.names.push(text.clone())
+    model.TextDoc {
+        text: c.names.len().to_u32() - 1, font: 0, size: 10.0, line_height: 12.0, baseline: 0.0, tracking: 0.0, justify: 0, caps: 0
+        fill: [1.0, 0.0, 0.0, 1.0], has_fill: true, stroke: [0.0, 0.0, 1.0, 1.0], stroke_width: 1.0, has_stroke: false, stroke_over: true
+        has_box: false, box_x: 0.0, box_y: 0.0, box_w: 0.0, box_h: 0.0
+    }
+}
+
+priv fn mk_boxed(d: model.TextDoc, w: f32, h: f32) -> model.TextDoc { model.TextDoc { has_box: true, box_w: w, box_h: h, ..d } }
+
+/// Adds the font; `embedded` with its outlines.
+priv fn mk_font(mut c: model.Comp, embedded: bool) {
+    c.names.push("Test")
+    let family = c.names.len().to_u32() - 1
+    c.fonts.push(model.Font { name: family, family, style: 0, src: 0, ascent: 75.0, weight: 400 })
+    if !embedded { return }
+    for ch in std.bytes.of_str(LETTERS) {
+        let at = c.shapes.len().to_u32()
+        if ch != ' ' {
+            let b = mk_poly(mut c, [0.0, 0.0, 50.0, 0.0, 50.0, -50.0, 0.0, -50.0], true)
+            c.shapes.push(model.Shape { kind: .Path { bezier: mk_path(b), reversed: false }, name: 0, hidden: false })
+        }
+        let items = model.Span { at, len: c.shapes.len().to_u32() - at }
+        c.glyphs.push(model.Glyph { ch: ch.to_u32(), family, style: 0, size: 10.0, width: 60.0, items, comp: model.NONE })
+    }
+}
+
+priv fn mk_text(mut c: model.Comp, docs: [model.TextDoc]) -> model.TextLayer {
+    let at = c.docs.len().to_u32()
+    for d in docs { c.docs.push(d) }
+    model.TextLayer {
+        doc: model.Prop { at, keys: NO_SPAN, dims: 1 }, animators: NO_SPAN, grouping: 1, alignment: model.Prop.absent()
+        path_mask: model.NONE, path_first_margin: model.Prop.absent(), path_last_margin: model.Prop.absent()
+        path_perpendicular: true, path_reversed: false, path_force_align: false
+    }
+}
+
+/// Makes `l` the only layer, moved to `y`.
+priv fn mk_text_root(mut c: model.Comp, l: model.TextLayer, y: f32) {
+    c.texts.push(l)
+    let pos = mk_vec(mut c, 0.0, y)
+    let transform = mk_tr(mut c, model.Transform { pos, ..mk_transform() })
+    let layer = model.Layer { transform, ..mk_layer(mut c, .Text { text: 0 }) }
+    let _ = mk_list(mut c, [layer])
+}
+
+/// One embedded line of text on the baseline y = 50.
+priv fn mk_sign(text: str) -> model.Comp {
+    let c = mk_comp()
+    let d = mk_doc(mut c, text)
+    mk_font(mut c, true)
+    let l = mk_text(mut c, [d])
+    mk_text_root(mut c, l, 50.0)
+    c
+}
+
+/// A selector over all characters.
+priv fn mk_all() -> model.Selector {
+    let none = model.Prop.absent()
+    model.Selector {
+        start: none, end: none, offset: none, amount: none, ease_high: none, ease_low: none, smooth: none
+        based_on: 1, shape: 1, index_units: false, randomize: false
+    }
+}
+
+priv fn mk_animator(mut c: model.Comp, tr: model.Transform) -> model.Animator {
+    let none = model.Prop.absent()
+    let transform = mk_tr(mut c, tr)
+    model.Animator {
+        selector: mk_all(), transform, fill: none, fill_opacity: none, fill_hue: none, fill_sat: none, fill_bright: none
+        stroke: none, stroke_opacity: none, stroke_width: none, tracking: none, line_spacing: none, blur: none
+    }
+}
+
+priv fn add_animator(mut c: model.Comp, a: model.Animator) {
+    c.animators.push(a)
+    c.texts[0].animators = model.Span { at: 0, len: c.animators.len().to_u32() }
+}
+
+/// The bounds of every fill in the first frame, in whole pixels and uncut: the layer is drawn in the
+/// middle of a large canvas.
+priv fn boxes(c: model.Comp) -> Vec<geom.Rect> {
+    let wide = model.Comp { width: 1000.0, height: 1000.0, ..c.clone() }
+    let pos = wide.transforms[wide.layers[0].transform.to_u64()].pos.at.to_u64()
+    wide.nums[pos] += 500.0
+    wide.nums[pos + 1] += 500.0
+    let ev = Evaluator.new()
+    let l = dlist.List.new()
+    ev.frame(wide, 0.0, geom.IDENTITY, 1000, 1000, mut l)
+    let all: Vec<geom.Rect> = []
+    for i in 0..l.ops.len() {
+        let r = bounds_at(l, i)
+        if l.ops[i] is .Fill { .. } { all.push(mk_rect(r.x0 - 500.0, r.y0 - 500.0, r.x1 - 500.0, r.y1 - 500.0)) }
+    }
+    all
+}
+
+priv fn near_box(r: geom.Rect, x0: f32, y0: f32, x1: f32, y1: f32) -> bool {
+    near(r.x0, x0, 0.02) && near(r.y0, y0, 0.02) && near(r.x1, x1, 0.02) && near(r.y1, y1, 0.02)
+}
+
+test "embedded outlines are drawn as one shape at the document's size" {
+    let l = mk_frame(mk_sign("ab"), 0.0)
+    assert shape_of(l) == "F"
+    assert color_of(l, 0) == dlist.Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 }
+    // Two letters 6 apart and 5 wide.
+    assert near_box(bounds_at(l, 0), 0.0, 45.0, 11.0, 50.0)
+}
+
+test "a stroke goes above the fill unless the document says otherwise" {
+    for over in [true, false] {
+        let c = mk_sign("a")
+        c.docs[0].has_stroke = true
+        c.docs[0].stroke_over = over
+        let l = mk_frame(c, 0.0)
+        assert shape_of(l) == "FF"
+        let (fill, stroke) = if over { (0u64, 1u64) } else { (1u64, 0u64) }
+        assert color_of(l, fill).r == 1.0 && color_of(l, stroke).b == 1.0
+        assert near_box(boxes(c)[stroke], -1.0, 44.0, 6.0, 51.0)
+    }
+}
+
+test "documents hold until the next key" {
+    let c = mk_sign("a")
+    let d = mk_doc(mut c, "abc")
+    c.docs.push(d)
+    c.texts[0].doc = mk_keys(mut c, 1, [mk_key(0.0, 0, 1), mk_key(10.0, 1, 1)])
+    assert near(bounds_at(mk_frame(c, 9.9), 0).x1, 5.0, 0.02)
+    assert near(bounds_at(mk_frame(c, 10.0), 0).x1, 17.0, 0.02)
+}
+
+test "characters missing from the embedded glyphs are asked of the host, spaces are not" {
+    let c = mk_sign("a z")
+    let ev = Evaluator.new()
+    let out = dlist.List.new()
+    ev.frame(c, 0.0, geom.IDENTITY, 100, 100, mut out)
+    let bank = ev.letters[0].glyphs
+    assert bank.wanted() == 1 && bank.want_text(0).eq(b"z") && bank.want(0).size == 20.0
+    // Nothing is placed before every width is known.
+    assert out.ops.len() == 0
+}
+
+test "a glyph can be a composition, which keeps its colors and its own opacity" {
+    let c = mk_sign("a")
+    let square = mk_solid(mut c, 50.0, 0x00FF00)
+    let inner = mk_list(mut c, [square])
+    c.glyphs[0].comp = inner
+    c.glyphs[0].items = NO_SPAN
+    c.glyphs[0].transform = mk_tr(mut c, mk_transform())
+    let l = mk_frame(c, 0.0)
+    assert shape_of(l) == "F" && color_of(l, 0).g == 1.0
+    assert near_box(bounds_at(l, 0), 0.0, 50.0, 5.0, 55.0)
+}
+
+test "a glyph that contains itself ends" {
+    let c = mk_sign("aaaa")
+    let text = c.layers[0]
+    c.glyphs[0].comp = mk_list(mut c, [text, text])
+    let _ = mk_frame(c, 0.0)
+}
+
+test "text on a path turns with it and goes straight on past its ends" {
+    let c = mk_sign("aa")
+    // Down along x = 20.
+    let b = mk_poly(mut c, [20.0, 0.0, 20.0, 8.0], false)
+    let mask = model.Mask { path: mk_path(b), ..mk_mask(mut c, .None, 0.0, 1.0) }
+    c.layers[0].masks = mk_masks(mut c, [mask])
+    c.texts[0].path_mask = 0
+    let all = boxes(c)
+    assert all.len() == 2
+    assert near_box(all[0], 20.0, 50.0, 25.0, 55.0) && near_box(all[1], 20.0, 56.0, 25.0, 61.0)
+
+    // Upright, only the place on the path is taken, by the middle of each letter.
+    c.texts[0].path_perpendicular = false
+    let all = boxes(c)
+    assert near_box(all[0], 17.0, 48.0, 22.0, 53.0) && near_box(all[1], 17.0, 54.0, 22.0, 59.0)
+}
+
+test "force alignment spreads the letters over the whole path" {
+    let c = mk_sign("aaa")
+    let b = mk_poly(mut c, [0.0, 0.0, 90.0, 0.0], false)
+    let mask = model.Mask { path: mk_path(b), ..mk_mask(mut c, .None, 0.0, 1.0) }
+    c.layers[0].masks = mk_masks(mut c, [mask])
+    c.texts[0].path_mask = 0
+    c.texts[0].path_force_align = true
+    let xs = [r.x0 for r in boxes(c)]
+    assert xs.len() == 3 && near(xs[0], 0.0, 0.02) && near(xs[1], 42.0, 0.02) && near(xs[2], 84.0, 0.02)
+}
+
+priv fn wild_num(mut t: std.Tape) -> f32 {
+    match t.pick(10) {
+        0 => 0.0 / 0.0
+        1 => 1.0 / 0.0
+        2 => -1.0 / 0.0
+        3 => 3e38
+        4 => -1e20
+        5 => 1e-40
+        6 => 0.0
+        _ => (t.pick(4000).to_f32() - 2000.0) * 0.1
+    }
+}
+
+priv fn wild_prop(mut c: model.Comp, mut t: std.Tape) -> model.Prop {
+    if t.pick(3) == 0 { return model.Prop.absent() }
+    mk_prop(mut c, [wild_num(mut t), wild_num(mut t), wild_num(mut t), wild_num(mut t)])
+}
+
+test "random numbers in documents and animators never trap" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    let ev = Evaluator.new()
+    let out = dlist.List.new()
+    let texts = ["", "\r\r\r", "abc def\rabc", "a\u{3}b z", "\u{5d0}\u{5d1} 12 abc!", "\u{1f1e6}\u{1f1e6}\u{1f1e6} \u{200d}\u{200d}", "\u{627}\u{644} \u{4e2d}\u{6587}-a"]
+    for _ in 0..60 {
+        let c = mk_comp()
+        let d = mk_doc(mut c, texts[t.pick(texts.len())])
+        mk_font(mut c, t.pick(2) == 0)
+        for i in 0..c.glyphs.len() { if t.pick(4) == 0 { c.glyphs[i].width = wild_num(mut t) } }
+        d.size = wild_num(mut t)
+        d.line_height = wild_num(mut t)
+        d.tracking = wild_num(mut t)
+        d.baseline = wild_num(mut t)
+        d.stroke_width = wild_num(mut t)
+        d.has_stroke = t.pick(2) == 0
+        d.rtl = t.pick(2) == 0
+        d.justify = t.pick(9).to_u32()
+        d.caps = t.pick(4).to_u32()
+        d.has_box = t.pick(2) == 0
+        d.box_w = wild_num(mut t)
+        d.box_h = wild_num(mut t)
+        let l = mk_text(mut c, [d])
+        l.grouping = t.pick(6).to_u32()
+        l.alignment = wild_prop(mut c, mut t)
+        l.path_first_margin = wild_prop(mut c, mut t)
+        l.path_last_margin = wild_prop(mut c, mut t)
+        l.path_perpendicular = t.pick(2) == 0
+        l.path_reversed = t.pick(2) == 0
+        l.path_force_align = t.pick(2) == 0
+        mk_text_root(mut c, l, 50.0)
+        if t.pick(2) == 0 {
+            let b = mk_poly(mut c, [wild_num(mut t), wild_num(mut t), 0.0, 0.0, wild_num(mut t), 5.0], t.pick(2) == 0)
+            let mask = model.Mask { path: mk_path(b), ..mk_mask(mut c, .None, 0.0, 1.0) }
+            c.layers[0].masks = mk_masks(mut c, [mask])
+            c.texts[0].path_mask = 0
+        }
+        for _ in 0..t.pick(3) {
+            let tr = model.Transform {
+                pos: wild_prop(mut c, mut t), scale: wild_prop(mut c, mut t), rot: wild_prop(mut c, mut t), rot_x: wild_prop(mut c, mut t)
+                skew: wild_prop(mut c, mut t), opacity: wild_prop(mut c, mut t), ..mk_transform()
+            }
+            let a = mk_animator(mut c, tr)
+            a.tracking = wild_prop(mut c, mut t)
+            a.line_spacing = wild_prop(mut c, mut t)
+            a.blur = wild_prop(mut c, mut t)
+            a.fill = wild_prop(mut c, mut t)
+            a.fill_hue = wild_prop(mut c, mut t)
+            a.stroke_width = wild_prop(mut c, mut t)
+            a.selector = model.Selector {
+                start: wild_prop(mut c, mut t), end: wild_prop(mut c, mut t), offset: wild_prop(mut c, mut t), amount: wild_prop(mut c, mut t)
+                ease_high: wild_prop(mut c, mut t), ease_low: wild_prop(mut c, mut t), smooth: wild_prop(mut c, mut t)
+                based_on: t.pick(6).to_u32(), shape: t.pick(8).to_u32(), index_units: t.pick(2) == 0, randomize: t.pick(2) == 0
+            }
+            add_animator(mut c, a)
+        }
+        // Twice, since the second time the host has answered.
+        for _ in 0u32..2 {
+            if ev.letters.len() > 0 { let _ = ev.letters[0].glyphs.begin() }
+            ev.frame(c, 0.0, geom.IDENTITY, 100, 100, mut out)
+            let slots = [ev.letters[0].glyphs.want(i).slot for i in 0..ev.letters[0].glyphs.wanted()]
+            for s in slots { let _ = ev.letters[0].glyphs.supply(s, 4, 4, false, wild_num(mut t), wild_num(mut t), wild_num(mut t)) }
+        }
+        ev.letters.clear()
+    }
+}
+
+test "a text of a million characters costs a bounded amount of work" {
+    for (piece, embedded) in [("a", true), ("a ", false), ("\r", true), ("\u{301}", false), ("\u{4e2d}", true)] {
+        let text = ""
+        for _ in 0u32..1_000_000 { text.push(piece) }
+        let c = mk_comp()
+        let d = mk_boxed(mk_doc(mut c, text), 50.0, 1e9)
+        mk_font(mut c, embedded)
+        let l = mk_text(mut c, [d])
+        mk_text_root(mut c, l, 50.0)
+        let ev = Evaluator.new()
+        let out = dlist.List.new()
+        ev.frame(c, 0.0, geom.IDENTITY, 100, 100, mut out)
+        assert ev.letters[0].typing.units.len() + ev.letters[0].typing.stops.len() <= MAX_UNITS
+    }
+}
