@@ -90,11 +90,9 @@ priv fn outline(mut l: Layer, mut s: FxScratch, color: u32, width: f32) {
         }
     }
     // Side by side, the two shares of an edge pixel add up; over each other they would not.
-    grow_bytes(mut s.row, area_width(to) * 4)
     for y in to.y0..to.y1 {
-        let row = s.row.slice_mut(0, area_width(to) * 4)
-        fill_row(mut row, color)
-        mask_row(mut row, shadow_row(s.plane, to, y))
+        ink_row(mut s.row, shadow_row(s.plane, to, y), color)
+        let row = s.row.view_of()[0..area_width(to) * 4]
         let at = offset_in(view, to.x0, y)
         blend_row(.Add, mut l.px.slice_mut(at, at + area_width(to) * 4), row)
     }

@@ -42,10 +42,8 @@ priv fn inner_shadow(mut l: Layer, mut s: FxScratch, to: Area, color: u32, blend
 priv fn shade_inside(mut l: Layer, mut s: FxScratch, from: Area, y: i32, color: u32, blend: dlist.Blend) {
     let w = area_width(from)
     let at = offset_in(view_of(l.area), from.x0, y)
-    grow_bytes(mut s.row, w * 4)
+    ink_row(mut s.row, s.cov.view_of()[0..w], color)
     let row = s.row.slice_mut(0, w * 4)
-    fill_row(mut row, color)
-    mask_row(mut row, s.cov.view_of()[0..w])
     if blend is .Normal {
         blend_row(.Atop, mut l.px.slice_mut(at, at + w * 4), row)
         return

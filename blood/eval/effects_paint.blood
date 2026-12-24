@@ -3,11 +3,15 @@ namespace eval
 // Effects that draw over the picture so far or cut parts out of it.
 
 /// Paints `p` over all of the picture, inside its shape.
+@cold
+@overflow(wrap)
 priv fn paint_over(mut c: Chain, p: dlist.Paint, mut out: dlist.List) {
     let r = c.settle(mut out)
     if !r.is_empty() { flood(r, p, .Atop, mut out) }
 }
 
+@cold
+@overflow(wrap)
 priv fn add_two_stops(from: dlist.Color, to: dlist.Color, mut out: dlist.List) -> dlist.Span {
     let at = out.stops.len().to_u32()
     out.stops.push(dlist.Stop { at: 0.0, color: from })
@@ -15,6 +19,8 @@ priv fn add_two_stops(from: dlist.Color, to: dlist.Color, mut out: dlist.List) -
     dlist.Span { at, len: 2 }
 }
 
+@cold
+@overflow(wrap)
 priv fn ramp(mut c: Chain, comp: model.Comp, a: Args, m: geom.Mat, mut out: dlist.List) {
     let start = a.point(comp, 0)
     let (from, to) = (a.color(comp, 1), a.color(comp, 3))
@@ -31,6 +37,8 @@ priv fn ramp(mut c: Chain, comp: model.Comp, a: Args, m: geom.Mat, mut out: dlis
 }
 
 /// The layer's own size, or the composition's for layers without one.
+@cold
+@overflow(wrap)
 priv fn size_of(comp: model.Comp, l: model.Layer) -> geom.Vec2 {
     match l.kind {
         .Precomp { width, height, .. } | .Solid { width, height, .. } => geom.vec2(width, height)
@@ -40,6 +48,8 @@ priv fn size_of(comp: model.Comp, l: model.Layer) -> geom.Vec2 {
 }
 
 /// Wipes the layer away towards an angle; `feather` is the width of the soft edge.
+@cold
+@overflow(wrap)
 priv fn linear_wipe(mut c: Chain, comp: model.Comp, l: model.Layer, a: Args, m: geom.Mat, mut out: dlist.List) {
     let done = a.share(comp, 0, 0.0)
     if done <= 0.0 { return }
@@ -62,6 +72,8 @@ priv fn linear_wipe(mut c: Chain, comp: model.Comp, l: model.Layer, a: Args, m: 
 }
 
 /// Keeps what the geometry since `from` covers, blurred by `soft` device pixels.
+@cold
+@overflow(wrap)
 priv fn keep_inside(mut c: Chain, r: geom.Rect, from: Mark, soft: geom.Vec2, mut out: dlist.List) {
     let path = since(out, from)
     let paint = out.add_paint(solid(rgb(0), 1.0))
@@ -79,6 +91,8 @@ priv fn keep_inside(mut c: Chain, r: geom.Rect, from: Mark, soft: geom.Vec2, mut
 }
 
 /// The farthest any pixel of `r` is from `p`.
+@cold
+@overflow(wrap)
 priv fn farthest(r: geom.Rect, p: geom.Vec2) -> f32 {
     geom.vec2((r.x0 - p.x).abs().max((r.x1 - p.x).abs()), (r.y0 - p.y).abs().max((r.y1 - p.y).abs())).len()
 }
@@ -86,6 +100,8 @@ priv fn farthest(r: geom.Rect, p: geom.Vec2) -> f32 {
 /// More slats than this cannot be told apart.
 priv const MAX_SLATS: i32 = 2000
 
+@cold
+@overflow(wrap)
 priv fn blinds(mut c: Chain, comp: model.Comp, l: model.Layer, a: Args, m: geom.Mat, mut out: dlist.List) {
     let done = a.share(comp, 0, 0.0)
     if done <= 0.0 { return }
@@ -115,6 +131,8 @@ priv fn blinds(mut c: Chain, comp: model.Comp, l: model.Layer, a: Args, m: geom.
     keep_inside(mut c, r, from, soft, mut out)
 }
 
+@cold
+@overflow(wrap)
 priv fn radial_wipe(mut c: Chain, comp: model.Comp, a: Args, m: geom.Mat, mut out: dlist.List) {
     let done = a.share(comp, 0, 0.0)
     if done <= 0.0 { return }
@@ -142,6 +160,8 @@ priv fn radial_wipe(mut c: Chain, comp: model.Comp, a: Args, m: geom.Mat, mut ou
 }
 
 /// Draws along the layer's masks: over the picture, instead of it, or to reveal it.
+@cold
+@overflow(wrap)
 priv fn stroke_masks(mut ev: Evaluator, mut c: Chain, comp: model.Comp, l: model.Layer, a: Args, m: geom.Mat, mut out: dlist.List) {
     let count = l.masks.len.to_u64()
     let all = a.num(comp, 1, 0.0) != 0.0
@@ -184,6 +204,8 @@ priv fn stroke_masks(mut ev: Evaluator, mut c: Chain, comp: model.Comp, l: model
 
 /// Keeps the picture where another layer is. Like lottie-web, places that layer where it stands in
 /// the composition.
+@cold
+@overflow(wrap)
 priv fn set_matte(mut ev: Evaluator, mut c: Chain, comp: model.Comp, a: Args, scene: Scene, mut out: dlist.List) {
     let index = a.num(comp, 0, -1.0)
     if index < 0.0 || index.to_u64() >= comp.layers.len() { return }

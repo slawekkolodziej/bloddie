@@ -211,6 +211,17 @@ priv fn clear_area(mut l: Layer, a: Area) {
     }
 }
 
+/// `color` wherever `cov` says.
+@cold
+@overflow(wrap)
+priv fn ink_row(mut row: Vec<u8>, cov: [u8], color: u32) {
+    let n = cov.len * 4
+    grow_bytes(mut row, n)
+    let out = row.slice_mut(0, n)
+    fill_row(mut out, color)
+    mask_row(mut out, cov)
+}
+
 /// Paints the coverage of `to` in `s.plane` under the layer, or in its place.
 @overflow(wrap)
 priv fn lay_under(mut l: Layer, mut s: FxScratch, to: Area, color: u32, only: bool) {
@@ -219,13 +230,10 @@ priv fn lay_under(mut l: Layer, mut s: FxScratch, to: Area, color: u32, only: bo
         l.touched = NO_AREA
     }
     let n = area_width(to) * 4
-    grow_bytes(mut s.row, n)
     for y in to.y0..to.y1 {
         let at = offset_in(view_of(l.area), to.x0, y)
-        let cov = shadow_row(s.plane, to, y)
+        ink_row(mut s.row, shadow_row(s.plane, to, y), color)
         let row = s.row.slice_mut(0, n)
-        fill_row(mut row, color)
-        mask_row(mut row, cov)
         over_row(mut row, l.px.view_of()[at..at + n])
         let _ = std.slice.copy_bytes(mut l.px.slice_mut(at, at + n), row)
     }

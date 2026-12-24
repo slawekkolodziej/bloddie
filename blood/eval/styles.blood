@@ -14,16 +14,22 @@ priv const COLOR_OVERLAY: u32 = 7
 priv const GRADIENT_OVERLAY: u32 = 8
 
 /// The property with JSON key `key`.
+@cold
+@overflow(wrap)
 pub fn Args.find(a: Args, comp: model.Comp, key: str) -> Option<model.Param> {
     for i in a.at..a.at + a.len { if comp.names[comp.params[i].name.to_u64()] == key { return .Some(comp.params[i]) } }
     .None
 }
 
+@cold
+@overflow(wrap)
 pub fn Args.named(a: Args, comp: model.Comp, key: str, missing: f32) -> f32 {
     if a.find(comp, key) is .Some(p) { tame(num_at(comp, p.value, a.t, missing)) } else { missing }
 }
 
 /// The style's color. Some exporters write 0..255.
+@cold
+@overflow(wrap)
 pub fn Args.tone(a: Args, comp: model.Comp, opacity: str) -> dlist.Color {
     let alpha = unit(a.named(comp, opacity, 100.0) * 0.01)
     let .Some(p) = a.find(comp, "c") else { return dlist.Color { a: alpha, ..rgb(0) } }
@@ -34,6 +40,8 @@ pub fn Args.tone(a: Args, comp: model.Comp, opacity: str) -> dlist.Color {
 }
 
 /// Which way the light throws the shadow. An angle of 0 lights from the right.
+@cold
+@overflow(wrap)
 pub fn Args.cast(a: Args, comp: model.Comp) -> geom.Vec2 {
     let (s, k) = (a.named(comp, "a", 0.0) * (std.f32.PI / 180.0)).sin_cos()
     let far = a.named(comp, "d", 0.0)
@@ -41,6 +49,8 @@ pub fn Args.cast(a: Args, comp: model.Comp) -> geom.Vec2 {
 }
 
 /// How much spread or choke steepens a soft edge: Skottie's match.
+@cold
+@overflow(wrap)
 pub fn Args.gain(a: Args, comp: model.Comp) -> f32 {
     let choke = unit(a.named(comp, "ch", 0.0) * 0.01)
     if choke <= 0.0 || a.named(comp, "s", 0.0) <= 0.0 { return 1.0 }
@@ -49,6 +59,8 @@ pub fn Args.gain(a: Args, comp: model.Comp) -> f32 {
 
 /// Applies the layer styles after the layer's effects. `m` is layer to device space, but styles come
 /// after the transform and so measure in the composition's.
+@cold
+@overflow(wrap)
 priv fn add_styles(mut ev: Evaluator, mut c: Chain, comp: model.Comp, l: model.Layer, m: geom.Mat, scene: Scene, mut out: dlist.List) {
     if l.styles.len == 0 { return }
     let at = l.styles.at.to_u64()
@@ -59,6 +71,8 @@ priv fn add_styles(mut ev: Evaluator, mut c: Chain, comp: model.Comp, l: model.L
     }
 }
 
+@cold
+@overflow(wrap)
 priv fn add_style(mut ev: Evaluator, mut c: Chain, comp: model.Comp, ty: u32, a: Args, l: model.Layer, own: geom.Mat, m: geom.Mat, mut out: dlist.List) {
     let color = a.tone(comp, if ty == COLOR_OVERLAY { "so" } else { "o" })
     if color.a < FAINT { return }
@@ -86,6 +100,8 @@ priv fn add_style(mut ev: Evaluator, mut c: Chain, comp: model.Comp, ty: u32, a:
 }
 
 /// A gradient across the layer's frame, or across what it shows if it has none.
+@cold
+@overflow(wrap)
 priv fn gradient_overlay(mut ev: Evaluator, mut c: Chain, comp: model.Comp, a: Args, alpha: f32, l: model.Layer, own: geom.Mat, m: geom.Mat, mut out: dlist.List) {
     let .Some(p) = a.find(comp, "gf") else { return }
     let r = c.settle(mut out)

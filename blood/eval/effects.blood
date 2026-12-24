@@ -10,6 +10,8 @@ priv enum EffectKind {
 }
 
 /// By match name, and for files without one by the number bodymovin gives it.
+@cold
+@overflow(wrap)
 priv fn kind_of(comp: model.Comp, e: model.Effect) -> EffectKind {
     if !e.enabled { return .Unknown }
     match comp.names[e.match_name.to_u64()] {
@@ -66,13 +68,19 @@ priv const HUGE: f32 = 1e6
 @inline
 priv fn tame(x: f32) -> f32 { x.max(-HUGE).min(HUGE) }
 
+@cold
+@overflow(wrap)
 pub fn Args.num(a: Args, comp: model.Comp, i: u64, missing: f32) -> f32 { tame(num_at(comp, a.prop(comp, i), a.t, missing)) }
 
 /// A percentage as 0..1.
 pub fn Args.share(a: Args, comp: model.Comp, i: u64, missing: f32) -> f32 { unit(a.num(comp, i, missing) * 0.01) }
 
+@cold
+@overflow(wrap)
 pub fn Args.color(a: Args, comp: model.Comp, i: u64) -> dlist.Color { color_at(comp, a.prop(comp, i), a.t) }
 
+@cold
+@overflow(wrap)
 pub fn Args.point(a: Args, comp: model.Comp, i: u64) -> geom.Vec2 {
     let p = vec2_at(comp, a.prop(comp, i), a.t, geom.ORIGIN)
     geom.vec2(tame(p.x), tame(p.y))
@@ -83,12 +91,16 @@ priv const BLUR_SIGMA: f32 = 0.3
 
 /// The space effects measure in, as a matrix to device space. After Effects moves vector layers
 /// before it applies effects, so theirs is the composition's.
+@cold
+@overflow(wrap)
 priv fn effect_space(l: model.Layer, m: geom.Mat, scene: Scene) -> geom.Mat {
     if l.kind is .Shape { .. } || l.kind is .Text { .. } { scene.view } else { m }
 }
 
 /// Applies the layer's effects, top to bottom. `m` places the layer and `base` is its [[effect_space]];
 /// Transform effects are already part of how the content was drawn.
+@cold
+@overflow(wrap)
 priv fn add_effects(mut ev: Evaluator, mut c: Chain, comp: model.Comp, l: model.Layer, m: geom.Mat, base: geom.Mat, scene: Scene, mut out: dlist.List) {
     let at = l.effects.at.to_u64()
     for i in 0..effect_count(l) {
@@ -150,6 +162,8 @@ priv fn add_effects(mut ev: Evaluator, mut c: Chain, comp: model.Comp, l: model.
 }
 
 /// The device pixels of a layer that has a size.
+@cold
+@overflow(wrap)
 priv fn frame_of(comp: model.Comp, l: model.Layer, m: geom.Mat) -> geom.Rect {
     if l.kind is .Shape { .. } || l.kind is .Text { .. } { return geom.NOWHERE }
     let size = size_of(comp, l)
@@ -161,6 +175,8 @@ priv fn effect_count(l: model.Layer) -> u64 { std.num.min(l.effects.len, MAX_EFF
 
 /// Where effect `i` works: device space seen from the layer before the Transform effects that
 /// follow it. Its lengths need no resampling this way, and neither does the picture.
+@cold
+@overflow(wrap)
 priv fn after_effect(comp: model.Comp, l: model.Layer, i: u64, m: geom.Mat, t: f32) -> geom.Mat {
     let at = l.effects.at.to_u64()
     let own = m
@@ -174,6 +190,8 @@ priv fn after_effect(comp: model.Comp, l: model.Layer, i: u64, m: geom.Mat, t: f
 }
 
 /// Where the content goes: from the layer's place `m` through every Transform effect.
+@cold
+@overflow(wrap)
 priv fn before_effects(comp: model.Comp, l: model.Layer, m: geom.Mat, base: geom.Mat, t: f32) -> geom.Mat {
     if l.effects.len == 0 { return m }
     let first = comp.effects[l.effects.at.to_u64()]
@@ -183,6 +201,8 @@ priv fn before_effects(comp: model.Comp, l: model.Layer, m: geom.Mat, base: geom
 }
 
 /// The layer's place `m` after Transform effects turned `base` into `own`.
+@cold
+@overflow(wrap)
 priv fn carried(m: geom.Mat, base: geom.Mat, own: geom.Mat) -> geom.Mat {
     if own == base { return m }
     let .Some(back) = base.invert() else { return m }
@@ -190,6 +210,8 @@ priv fn carried(m: geom.Mat, base: geom.Mat, own: geom.Mat) -> geom.Mat {
 }
 
 /// The matrix of a Transform effect.
+@cold
+@overflow(wrap)
 priv fn moved(comp: model.Comp, a: Args) -> geom.Mat {
     let none = model.Prop.absent()
     let tr = model.Transform {
@@ -203,9 +225,13 @@ priv fn moved(comp: model.Comp, a: Args) -> geom.Mat {
 }
 
 /// The most a matrix stretches either axis.
+@cold
+@overflow(wrap)
 priv fn stretch_of(m: geom.Mat) -> f32 { geom.vec2(m.a, m.b).len() + geom.vec2(m.c, m.d).len() }
 
 /// How far from the clip, in layer units, effects and styles may take pixels from.
+@cold
+@overflow(wrap)
 priv fn effects_reach(comp: model.Comp, l: model.Layer, t: f32) -> f32 {
     let far: f32 = 0.0
     let at = l.effects.at.to_u64()
@@ -228,6 +254,8 @@ priv fn effects_reach(comp: model.Comp, l: model.Layer, t: f32) -> f32 {
 }
 
 /// Standard deviations along the device's axes of a blur given along the layer's.
+@cold
+@overflow(wrap)
 priv fn spread_along(m: geom.Mat, x: f32, y: f32) -> geom.Vec2 {
     geom.vec2(geom.vec2(m.a * x, m.c * y).len(), geom.vec2(m.b * x, m.d * y).len())
 }
@@ -235,6 +263,8 @@ priv fn spread_along(m: geom.Mat, x: f32, y: f32) -> geom.Vec2 {
 /// Blurs narrower than this change nothing visible.
 priv const NO_BLUR: f32 = 0.05
 
+@cold
+@overflow(wrap)
 priv fn blur(mut c: Chain, x: f32, y: f32, repeat_edge: bool, m: geom.Mat, mut out: dlist.List) {
     let s = spread_along(m, x, y)
     if s.x < NO_BLUR && s.y < NO_BLUR { return }
@@ -243,6 +273,8 @@ priv fn blur(mut c: Chain, x: f32, y: f32, repeat_edge: bool, m: geom.Mat, mut o
 }
 
 /// The shadow or glow of the picture, `by` away and `size` soft, both in layer units.
+@cold
+@overflow(wrap)
 priv fn shadow(mut c: Chain, color: dlist.Color, by: geom.Vec2, size: f32, gain: f32, only: bool, m: geom.Mat, mut out: dlist.List) {
     if color.a < FAINT && !only { return }
     let d = turned(m, by)

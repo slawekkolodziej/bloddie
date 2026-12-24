@@ -12,6 +12,8 @@ priv fn flat(c: dlist.Color) -> [f32; 20] {
 priv const LUMA: [f32; 3] = [0.2126, 0.7152, 0.0722]
 
 /// From `dark` to `light` by brightness.
+@cold
+@overflow(wrap)
 priv fn two_tone(dark: dlist.Color, light: dlist.Color) -> [f32; 20] {
     let m = flat(dark)
     let d = [light.r - dark.r, light.g - dark.g, light.b - dark.b]
@@ -22,6 +24,8 @@ priv fn two_tone(dark: dlist.Color, light: dlist.Color) -> [f32; 20] {
 }
 
 /// Every channel times `by` plus `more`.
+@cold
+@overflow(wrap)
 priv fn even_matrix(by: f32, more: f32) -> [f32; 20] {
     [by, 0.0, 0.0, 0.0, more, 0.0, by, 0.0, 0.0, more, 0.0, 0.0, by, 0.0, more, 0.0, 0.0, 0.0, 1.0, 0.0]
 }
@@ -31,6 +35,8 @@ priv fn even_matrix(by: f32, more: f32) -> [f32; 20] {
 priv struct Curve { in_black: f32, in_white: f32, power: f32, out_black: f32, out_white: f32, low: f32, high: f32 }
 
 /// Reads a curve from five parameters. `clips` is where the two clipping switches are.
+@cold
+@overflow(wrap)
 priv fn curve_at(comp: model.Comp, a: Args, i: u64, clips: u64) -> Curve {
     let out_black = a.num(comp, i + 3, 0.0)
     let out_white = a.num(comp, i + 4, 1.0)
@@ -44,6 +50,8 @@ priv fn curve_at(comp: model.Comp, a: Args, i: u64, clips: u64) -> Curve {
 }
 
 /// Bends tables `from` up to `to` (red, green, blue, alpha).
+@cold
+@overflow(wrap)
 priv fn bend(mut c: Chain, k: Curve, from: u64, to: u64, mut out: dlist.List) {
     if k.in_black == 0.0 && k.in_white == 1.0 && k.power == 1.0 && k.out_black == 0.0 && k.out_white == 1.0 { return }
     let at = c.tables(mut out)
@@ -57,11 +65,15 @@ priv fn bend(mut c: Chain, k: Curve, from: u64, to: u64, mut out: dlist.List) {
 }
 
 /// Each channel's own curve, then the shared one.
+@cold
+@overflow(wrap)
 priv fn levels(mut c: Chain, comp: model.Comp, a: Args, mut out: dlist.List) {
     for i in 0u64..4 { bend(mut c, curve_at(comp, a, 10 + i * 7, 37), i, i + 1, mut out) }
     bend(mut c, curve_at(comp, a, 3, 37), 0, 3, mut out)
 }
 
+@cold
+@overflow(wrap)
 priv fn easy_levels(mut c: Chain, comp: model.Comp, a: Args, mut out: dlist.List) {
     let channel = a.num(comp, 0, 1.0)
     let k = curve_at(comp, a, 2, 7)
@@ -71,6 +83,8 @@ priv fn easy_levels(mut c: Chain, comp: model.Comp, a: Args, mut out: dlist.List
     }
 }
 
+@cold
+@overflow(wrap)
 priv fn brightness(mut c: Chain, comp: model.Comp, a: Args, mut out: dlist.List) {
     let bright = a.num(comp, 0, 0.0)
     let contrast = a.num(comp, 1, 0.0)
@@ -91,6 +105,8 @@ priv fn brightness(mut c: Chain, comp: model.Comp, a: Args, mut out: dlist.List)
 }
 
 /// Only the master range: bodymovin exports no other.
+@cold
+@overflow(wrap)
 priv fn hue(mut c: Chain, comp: model.Comp, a: Args, mut out: dlist.List) {
     if a.num(comp, 0, 1.0) != 1.0 { return }
     let turn = a.num(comp, 2, 0.0) / 360.0
@@ -103,6 +119,8 @@ priv fn hue(mut c: Chain, comp: model.Comp, a: Args, mut out: dlist.List) {
     c.recolor(even_matrix(1.0 - l.abs(), l.max(0.0)), 1.0, mut out)
 }
 
+@cold
+@overflow(wrap)
 priv fn hsl(mut c: Chain, xs: [f32; 7], mut out: dlist.List) {
     let m = push_nums(xs, mut out)
     c.add(.Hsl { m }, mut out)
@@ -110,6 +128,8 @@ priv fn hsl(mut c: Chain, xs: [f32; 7], mut out: dlist.List) {
 
 /// The parameter counts through a menu: RGB, its channels, HLS, its channels, YIQ, its channels
 /// and alpha, with a separator between the groups.
+@cold
+@overflow(wrap)
 priv fn invert(mut c: Chain, comp: model.Comp, a: Args, mut out: dlist.List) {
     let which = a.num(comp, 0, 1.0)
     let k = 1.0 - a.share(comp, 1, 0.0)
@@ -151,6 +171,8 @@ priv fn invert(mut c: Chain, comp: model.Comp, a: Args, mut out: dlist.List) {
 priv const TO_YIQ: [f32; 9] = [0.299, 0.587, 0.114, 0.5959, -0.2746, -0.3213, 0.2115, -0.5227, 0.3112]
 priv const FROM_YIQ: [f32; 9] = [1.0, 0.956, 0.619, 1.0, -0.272, -0.647, 1.0, -1.106, 1.703]
 
+@cold
+@overflow(wrap)
 priv fn threshold(mut c: Chain, level: f32, mut out: dlist.List) {
     c.recolor(two_tone(rgb(0), rgb(0xFFFFFF)), 1.0, mut out)
     let at = c.tables(mut out)
@@ -159,6 +181,8 @@ priv fn threshold(mut c: Chain, level: f32, mut out: dlist.List) {
 
 /// Sources by menu position: alpha, red, green, blue, luminance, then hue, lightness and
 /// saturation, which are not supported and read as 0, full on, full off.
+@cold
+@overflow(wrap)
 priv fn shift_channels(mut c: Chain, comp: model.Comp, a: Args, mut out: dlist.List) {
     let m = [0.0f32; 20]
     for row in 0u64..4 {
