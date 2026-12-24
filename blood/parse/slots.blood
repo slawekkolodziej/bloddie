@@ -33,6 +33,9 @@ priv fn new_slots(mut l: Loader) -> Slots {
     s
 }
 
+/// Whether anything in the animation takes its value from one.
+pub fn Slots.any(s: Slots) -> bool { !s.uses.is_empty() }
+
 /// Overrides slot `slot` with a Lottie property such as `{"k": [1, 0, 0]}`, static or animated; empty
 /// `json` brings the original back. Answers whether anything uses the slot. On failure nothing
 /// changes. Images, fonts and layers keep their indices.

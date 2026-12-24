@@ -163,6 +163,17 @@ pub enum Op {
     PopMap { m: Span }
 }
 
+/// Whether evenly scaled strokes stay lines instead of becoming outlines, for who writes them down and does not
+/// draw them. scripts/build-precompile.sh turns this on for the build tools alone, so the engine has no code for it.
+/// Such a line is a `Fill` of the path itself in a `PushClip`, whose path has no points but, as its verbs, a
+/// span of `List.nums`: width, cap, join, miter limit, dash offset, dashes. A negative width stands for no line:
+/// the ops in it are those of the layer whose number follows.
+pub const PENS: bool = false
+
+/// For the build tools as well, next to the parts in `Evaluator.modules`: what leaves the picture stays whole, instead of
+/// losing the paths that nobody can see.
+pub const BEYOND: u32 = 1 << 16
+
 /// Buffers are cleared and refilled every frame; after the first frames nothing allocates.
 pub struct List {
     pub width: u32

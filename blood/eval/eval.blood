@@ -86,6 +86,16 @@ pub fn Evaluator.frame(mut ev: Evaluator, mut comp: model.Comp, frame: f32, view
 }
 
 @inline
+priv fn is_beyond(ev: Evaluator) -> bool { dlist.PENS && ev.modules & dlist.BEYOND != 0 }
+
+priv const FAR: f32 = 1000000.0
+
+/// Whether a composition is at least as large as the picture.
+priv fn fills(frame: geom.Rect, out: dlist.List) -> bool {
+    holds(frame.inflate(2.0), geom.Rect { x0: 0.0, y0: 0.0, x1: out.width.to_f32(), y1: out.height.to_f32() })
+}
+
+@inline
 priv fn has(ev: Evaluator, module: u32) -> bool { ev.modules & module == module }
 
 /// Takes `n` units of work, or answers false when the frame has used its share.
@@ -104,7 +114,7 @@ priv fn composition(mut ev: Evaluator, mut comp: model.Comp, index: u32, width: 
     if index.to_u64() >= comp.comps.len() || scene.depth > MAX_DEPTH { return }
     let quad = corners(scene.view, width, height)
     let .Some(frame) = quad_bounds(quad) else { return }
-    let inner = pixels(frame).intersect(scene.clip)
+    let inner = if is_beyond(ev) && fills(frame, out) { if scene.depth == 0 { geom.Rect { x0: -FAR, y0: -FAR, x1: FAR, y1: FAR } } else { scene.clip } } else { pixels(frame).intersect(scene.clip) }
     if frame.is_empty() || inner.is_empty() { return }
 
     let start = out.ops.len()
@@ -145,6 +155,19 @@ priv fn clip_ops(mut out: dlist.List, from: u64, quad: [geom.Vec2; 4], bounds: g
     emit(mut out, .PopClip)
 }
 
+/// Draws a layer and says which one it was; see `dlist.PENS`.
+priv fn named_layer(mut ev: Evaluator, mut comp: model.Comp, index: u64, scene: Scene, mut out: dlist.List) {
+    let from = out.ops.len()
+    layer(mut ev, mut comp, index, scene, mut out)
+    if out.ops.len() == from { return }
+    let at = out.nums.len().to_u32()
+    out.nums.push(-1.0)
+    out.nums.push(index.to_f32())
+    let none = dlist.Span { at: 0, len: 0 }
+    put_before(mut out, from, .PushClip { path: dlist.PathRef { verbs: dlist.Span { at, len: 2 }, pts: none }, rule: .NonZero, bounds: geom.NOWHERE })
+    emit(mut out, .PopClip)
+}
+
 /// Draws layer list `index` bottom to top.
 priv fn layers(mut ev: Evaluator, mut comp: model.Comp, index: u32, width: f32, height: f32, outer: Scene, mut out: dlist.List) {
     let list = comp.comps[index].layers
@@ -158,6 +181,6 @@ priv fn layers(mut ev: Evaluator, mut comp: model.Comp, index: u32, width: f32, 
     while i > at {
         i -= 1
         let l = comp.layers[i]
-        if !l.hidden && !l.matte_source { layer(mut ev, mut comp, i, scene, mut out) }
+        if !l.hidden && !l.matte_source { if dlist.PENS { named_layer(mut ev, mut comp, i, scene, mut out) } else { layer(mut ev, mut comp, i, scene, mut out) } }
     }
 }
