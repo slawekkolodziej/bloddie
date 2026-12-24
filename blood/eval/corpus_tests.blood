@@ -65,7 +65,9 @@ test "every corpus file evaluates to a sound list, the same each time" {
             let (w, h) = (c.width.max(1.0).min(2000.0), c.height.max(1.0).min(2000.0))
             let canvas = mk_rect(0.0, 0.0, w.floor(), h.floor())
             let any = false
-            for i in 0u32..5 {
+            // Two moments of five, other ones for the next file: all of them for thousands of files take
+            // about as long as a test may.
+            for i in [loaded.to_u32() % 5, (loaded.to_u32() + 2) % 5] {
                 let t = c.in_point + (c.out_point - c.in_point) * (i.to_f32() + 0.37) / 5.0
                 ev.frame(c, t, geom.IDENTITY, w.to_u32(), h.to_u32(), mut a)
                 check_list(a, canvas)

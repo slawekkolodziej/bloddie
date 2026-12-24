@@ -60,15 +60,32 @@ priv fn combine(mut ev: Evaluator, op: geom.MergeOp, first: u64) {
     }
     let key = sealed(h)
     if recall(mut ev.memo, key, mut ev.dst) { return }
-    place_item(mut ev, first)
-    std.mem.swap(mut ev.dst, mut ev.next)
-    for i in first + 1..ev.items.len() {
-        // `dst` holds the result so far.
-        std.mem.swap(mut ev.src, mut ev.dst)
-        place_item(mut ev, i)
-        geom.merge(ev.src, ev.next, op, TOLERANCE * 0.2, mut ev.work, mut ev.dst)
+    // Merging pairs, then pairs of results, keeps both sides small; adding one path after another to
+    // a growing result would go over it every time. All that is taken away is joined first.
+    let rest = if op == .Subtract { first + 1 } else { first }
+    let n = ev.items.len() - rest
+    while n > 1 {
+        for k in 0..n / 2 {
+            merge_pair(mut ev, if op == .Subtract { .Union } else { op }, rest + k * 2, rest + k * 2 + 1)
+            store_item(mut ev, rest + k)
+            ev.items[rest + k].mat = geom.IDENTITY
+        }
+        if n % 2 == 1 { ev.items[rest + n / 2] = ev.items[rest + n - 1] }
+        n = (n + 1) / 2
     }
-    learn(mut ev.memo, key, ev.dst)
+    if rest > first && n == 1 { merge_pair(mut ev, op, first, rest) } else {
+        place_item(mut ev, first)
+        std.mem.swap(mut ev.dst, mut ev.next)
+    }
+    store(mut ev.memo, key, ev.dst)
+}
+
+/// Writes items `i` and `k` combined to `ev.dst`.
+priv fn merge_pair(mut ev: Evaluator, op: geom.MergeOp, i: u64, k: u64) {
+    place_item(mut ev, i)
+    std.mem.swap(mut ev.src, mut ev.next)
+    place_item(mut ev, k)
+    geom.merge(ev.src, ev.next, op, TOLERANCE * 0.2, mut ev.work, mut ev.dst)
 }
 
 /// Copies item `i`, in the group's space, into `ev.next`.

@@ -119,10 +119,21 @@ pub fn Path.cubic_to(mut p: Path, c1: Vec2, c2: Vec2, a: Vec2) {
 @inline pub fn Path.close(mut p: Path) { p.verbs.push(.Close) }
 
 /// Appends `src` mapped through `m`.
-pub fn Path.append(mut p: Path, src: Path, m: Mat) {
-    p.verbs.append_copy(src.verbs)
-    p.pts.reserve(src.pts.len())
-    for q in src.pts { p.pts.push(m.apply(q)) }
+@inline
+pub fn Path.append(mut p: Path, src: Path, m: Mat) { p.append_part(src.verbs.view_of(), src.pts.view_of(), m) }
+
+/// Appends some of a path's verbs, with their points mapped through `m`. Copied in one go and mapped
+/// in place, because pushing checks for room at every point.
+@inline(never)
+pub fn Path.append_part(mut p: Path, verbs: [Verb], pts: [Vec2], m: Mat) {
+    p.verbs.items.reserve(verbs.len())
+    p.verbs.items.copy_from_slice(p.verbs.len(), verbs, 0, verbs.len())
+    let at = p.pts.len()
+    p.pts.items.reserve(pts.len())
+    p.pts.items.copy_from_slice(at, pts, 0, pts.len())
+    if m == IDENTITY { return }
+    let mapped = p.pts.view_of_mut()
+    for i in at..mapped.len() { mapped[i] = m.apply(mapped[i]) }
 }
 
 /// Bounds of the control polygon: cheap, and never smaller than the curve.
