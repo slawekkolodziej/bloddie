@@ -106,6 +106,7 @@ priv fn replay(
                     let bounds = if list.ops[scopes.mate[i].to_u64()] is .Push(b) { area_around(b) } else { NO_AREA }
                     let top = l.depth - 1
                     let spread = NO_REACH
+                    s.clips.depth = l.list[top].clips
                     for f in fx_of(list, fx) {
                         s.scan.work += area_pixels(l.list[top].touched) * 4
                         if s.scan.work >= MAX_WORK { break }
@@ -113,10 +114,15 @@ priv fn replay(
                             if s.modules & dlist.WARP != 0 {
                                 apply_warp(mut l.list[top], no_layer(), mut s.fx, kind, list.nums, m, area_spread(bounds, spread))
                             }
-                        } else if s.modules & dlist.FX != 0 { apply_fx(mut l.list[top], mut s.fx, f, list.nums, bounds, spread) }
+                        } else if s.modules & dlist.FX != 0 {
+                            apply_fx(mut l.list[top], mut s.fx, f, list.nums, bounds, spread)
+                            if f is .Shadow { kind: .Below, blend, .. } {
+                                merge_layer(mut s, mut l, list, unit_byte(alpha), usable(s, blend), mut px)
+                                bring_back(mut l.list[top], mut s.fx)
+                            }
+                        }
                         spread = add_reach(spread, carried_by(f, s.modules))
                     }
-                    s.clips.depth = l.list[top].clips
                     if blend is .DstIn {
                         keep_under(mut s, mut l, list, .Alpha, unit_byte(alpha), mut px)
                     } else {

@@ -90,6 +90,7 @@ priv fn over_solid(mut dst: [u8], color: u32) {
 }
 
 /// `src` over `dst`, both premultiplied.
+@inline(never)
 @overflow(wrap)
 priv fn over_row(mut dst: [u8], src: [u8]) {
     let n = std.num.min(dst.len, src.len)

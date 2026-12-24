@@ -187,18 +187,31 @@ test "styles become the effect they are named after" {
     assert shape_of(l) == "F" && color_of(l, 0) == dlist.Color { r: 0.0, g: 1.0, b: 0.0, a: 1.0 }
 }
 
-/// The style's own blend mode, by the number After Effects gives it, for black on a layer.
-priv fn blended(ty: u32, mode: f32) -> dlist.List { styled(ty, [("c", [0.0, 0.0, 0.0]), ("s", [0.0]), ("d", [8.0]), ("bm", [mode])]) }
+/// The style's own blend mode, by the number After Effects gives it, for red on a layer.
+priv fn blended(ty: u32, mode: f32) -> dlist.List { styled(ty, [("c", [1.0, 0.0, 0.0]), ("s", [0.0]), ("d", [8.0]), ("bm", [mode])]) }
 
 test "shadows and glows blend with what is below the layer, and the layer covers them" {
     for ty in [1u32, 3] {
-        let l = blended(ty, 5.0)
-        assert shape_of(l) == "[F][F]"
-        let .Pop { alpha, blend, fx, .. } = l.ops[2] else { assert false; return }
-        assert blend == .Multiply && alpha == 1.0 && l.fx[fx.at.to_u64()] is .Shadow { kind: .Alone, .. }
-        assert l.ops[5] is .Pop { blend: .Normal, .. }
-        assert shape_of(blended(ty, 1.0)) == "[F]"
+        assert blended(ty, 5.0).fx[0] is .Shadow { kind: .Below, blend: .Multiply, .. }
+        assert blended(ty, 1.0).fx[0] is .Shadow { kind: .Under, blend: .Normal, .. }
+        assert shape_of(blended(ty, 5.0)) == "[F]"
     }
+    // After Effects' own shadow: black multiplied is black.
+    assert styled(1, [("c", [0.0, 0.0, 0.0]), ("d", [8.0]), ("bm", [5.0])]).fx[0] is .Shadow { kind: .Under, .. }
+}
+
+test "a shadow goes below a glow that blends, and shares its blur" {
+    let c = mk_comp()
+    for (ty, mode) in [(3u32, 11.0f32), (1, 5.0)] {
+        let params = mk_params(mut c, [("c", mk_prop(mut c, [if ty == 3 { 0.5 } else { 0.0 }, 0.0, 0.0])), ("s", mk_prop(mut c, [6.0])), ("bm", mk_prop(mut c, [mode]))])
+        c.styles.push(model.Style { ty, params })
+    }
+    let l = model.Layer { styles: model.Span { at: 0, len: 2 }, ..mk_solid(mut c, 20.0, 0xFF0000) }
+    let _ = mk_list(mut c, [l])
+    let out = mk_frame(c, 0.0)
+    assert out.fx.len() == 2
+    assert out.fx[0] is .Shadow { kind: .Below, blend: .Normal, same: false, .. }
+    assert out.fx[1] is .Shadow { kind: .Below, blend: .Screen, same: true, .. }
 }
 
 test "styles inside the layer blend with it" {

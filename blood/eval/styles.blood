@@ -15,15 +15,19 @@ priv const SATIN: u32 = 6
 priv const COLOR_OVERLAY: u32 = 7
 priv const GRADIENT_OVERLAY: u32 = 8
 
-/// Blend modes by their place in After Effects' menu, from 0, where separators count. Those without a
-/// blend of their own get the closest.
+/// Blend modes by their place in After Effects' menu, from 1, where separators count: the exporter writes
+/// that number as it is. Those without a blend of their own get the closest. Sources, in
+/// github.com/bodymovin/bodymovin-extension: `bundle/jsx/utils/layerStylesHelper.jsx` exports `mode2` raw,
+/// and `BlendingModeShape` in `bundle/jsx/helpers/blendModes.jsx` lists the same menu for shapes, which only
+/// lacks Dissolve, the second here. Files with untouched styles agree: their shadows have 5 and their glows 11,
+/// and After Effects starts those with Multiply and Screen.
 priv const STYLE_MODES: [dlist.Blend; 31] = [
     .Normal, .Normal, .Normal, .Normal, .Darken, .Multiply, .ColorBurn, .Multiply, .Darken, .Normal, .Lighten, .Screen, .ColorDodge, .Add, .Lighten
     .Normal, .Overlay, .SoftLight, .HardLight, .HardLight, .HardLight, .HardLight, .HardMix, .Normal, .Difference, .Exclusion, .Normal, .Hue
     .Saturation, .Color, .Luminosity
 ]
 
-/// Only this many ops are drawn a second time for a style that needs the layer twice.
+/// Only this many ops are drawn a second time for a gradient that has to be cut to the layer.
 priv const MAX_REPEAT: u64 = 2048
 
 /// Applies the layer styles after the layer's effects. `own` is layer to device space, but styles come
@@ -31,22 +35,38 @@ priv const MAX_REPEAT: u64 = 2048
 @inline(never)
 @overflow(wrap)
 priv fn add_styles(mut ev: Evaluator, mut c: Chain, comp: model.Comp, l: model.Layer, own: geom.Mat, scene: Scene, mut out: dlist.List) {
+    if out.ops.len() == c.start { return }
     let at = l.styles.at.to_u64()
+    // Whether a glow goes straight onto what is below the layer. Then the shadow under it has to as well.
+    let glows = false
     for step in 0u64..9 {
         for i in at..at + std.num.min(l.styles.len, MAX_EFFECTS).to_u64() {
             let s = comp.styles[i]
+            if step == 0 && s.ty == OUTER_GLOW { glows = glows || below(l, mode_of(args_of(comp, s.params, scene.t, true, scene.view))) }
             if s.ty != STYLE_ORDER[step] { continue }
             let a = args_of(comp, s.params, scene.t, true, scene.view)
-            let mode = STYLE_MODES[geom.clamp(a.num(MODE), 0.0, 30.0).to_u64()]
-            // Under a matte there is nothing below to blend with.
-            if s.ty == DROP_SHADOW && (step == LATE) != (mode == .Normal || l.matte != .None) { continue }
-            add_style(mut ev, mut c, comp, s, a, mode, l, own, scene, mut out)
+            let mode = mode_of(a)
+            let under = below(l, mode) || (s.ty == DROP_SHADOW && glows)
+            if s.ty == DROP_SHADOW && (step == LATE) == under { continue }
+            add_style(mut ev, mut c, comp, s, a, mode, under, l, own, scene.t, mut out)
         }
     }
 }
 
 @overflow(wrap)
-priv fn add_style(mut ev: Evaluator, mut c: Chain, comp: model.Comp, s: model.Style, a: Args, mode: dlist.Blend, l: model.Layer, own: geom.Mat, scene: Scene, mut out: dlist.List) {
+priv fn mode_of(a: Args) -> dlist.Blend {
+    let mode = STYLE_MODES[geom.clamp(a.num(MODE), 0.0, 30.0).to_u64()]
+    // Black multiplied is just black: After Effects' own shadow.
+    let c = a.color(COLOR)
+    if mode == .Multiply && c.r + c.g + c.b <= 0.0 { .Normal } else { mode }
+}
+
+/// Whether a shadow or glow around the layer has to be blended with what is below it. Under a matte there is
+/// nothing below.
+priv fn below(l: model.Layer, mode: dlist.Blend) -> bool { mode != .Normal && l.matte == .None }
+
+@overflow(wrap)
+priv fn add_style(mut ev: Evaluator, mut c: Chain, comp: model.Comp, s: model.Style, a: Args, mode: dlist.Blend, under: bool, l: model.Layer, own: geom.Mat, t: f32, mut out: dlist.List) {
     let alpha = a.share(if s.ty == COLOR_OVERLAY { OWN_OPACITY } else { OPACITY }, a.or(OPACITY, 100.0))
     if alpha < FAINT { return }
     let color = dlist.Color { a: alpha, ..a.color(COLOR) }
@@ -58,8 +78,8 @@ priv fn add_style(mut ev: Evaluator, mut c: Chain, comp: model.Comp, s: model.St
     let choke = a.share(CHOKE, 0.0)
     let gain = if choke > 0.0 && size > 0.0 { 1.0 / geom.max(1.0 - geom.power(choke, 0.2), 1e-5) } else { 1.0 }
     let kind: dlist.Shadow = match s.ty {
-        DROP_SHADOW => .Under
-        OUTER_GLOW => { by = geom.ORIGIN; .Under }
+        DROP_SHADOW => if under { .Below } else { .Under }
+        OUTER_GLOW => { by = geom.ORIGIN; if under { .Below } else { .Under } }
         INNER_SHADOW => .Inner
         INNER_GLOW => { by = geom.ORIGIN; if a.num(SOURCE) == 2.0 { .Center } else { .Inner } }
         SATIN => if a.or(INVERT, 1.0) != 0.0 { .SatinInverted } else { .Satin }
@@ -79,25 +99,11 @@ priv fn add_style(mut ev: Evaluator, mut c: Chain, comp: model.Comp, s: model.St
             .Center
         }
         _ => {
-            gradient_overlay(mut ev, mut c, comp, s, a, mode, alpha, l, own, scene.t, mut out)
+            gradient_overlay(mut ev, mut c, comp, s, a, mode, alpha, l, own, t, mut out)
             return
         }
     }
-    let below = kind is .Under && mode != .Normal && l.matte == .None
-    if !below || out.ops.len() - c.start > MAX_REPEAT {
-        shadow(mut c, kind, color, by, size, gain, mode, a.m, mut out)
-        return
-    }
-    // On its own, then the layer again on top.
-    let r = c.settle(mut out)
-    let n = out.ops.len()
-    shadow(mut c, .Alone, color, by, size, gain, .Normal, a.m, mut out)
-    let fx = c.pending(out)
-    let bounds = pixels(spread(out, fx, r)).intersect(scene.clip)
-    out.ops.push(.Pop { alpha: opacity_at(comp, comp.transforms[l.transform.to_u64()].opacity, scene.t), blend: mode, fx, bounds })
-    repeat_ops(c.start, n, mut out)
-    c.start = n + 1
-    c.fx = out.fx.len()
+    shadow(mut c, kind, color, by, size, gain, mode, a.m, mut out)
 }
 
 priv fn repeat_ops(from: u64, to: u64, mut out: dlist.List) {

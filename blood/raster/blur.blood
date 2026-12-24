@@ -1,236 +1,282 @@
-/// Gaussian blur as three running box sums, so the cost per pixel does not depend on the radius.
-/// The first two boxes have whole widths; the third has fractional ends that make up the exact
-/// variance, so a growing sigma never jumps. Sums are integers until one final rounding.
+// Kernel: Gaussian blur of RGBA8 or A8: halve, a short symmetric kernel per axis, stretch back.
+// Reference: blood/raster/fx_tests.blood#soft_edge
+// Test: blood/raster/fx_tests.blood#a blurred edge has the shape of a Gaussian at any sigma
+
+/// Gaussian blur. A wide one works on a smaller picture, halved until a short kernel will do, so the cost
+/// goes down as the radius grows. All steps work on bytes, whether those are pixels or coverage. Halving
+/// follows a grid fixed to the canvas, so that a part of a picture blurs exactly like all of it.
 namespace raster
 
 /// Blurs beyond this look like a flat average anyway.
 priv const MAX_SIGMA: f32 = 500.0
+/// From here on, halving first is off by less than 4 of 255.
+priv const WIDE: f32 = 3.0
+priv const TAPS: u64 = 10
 
-/// One axis of a blur, optionally moved by `shift + part` pixels.
-@derive(Copy, Eq, Show)
-priv struct Boxes {
-    priv r1: i32
-    priv r2: i32
-    priv r3: i32
-    /// Weight of the two samples just past the third box.
-    priv tail: f32
-    /// Bits dropped after the first box, so wide blurs stay inside `i32`.
-    priv drop: i32
-    priv scale: f32
-    priv shift: i32
-    priv part: f32
+/// One axis of a blur.
+@derive(Copy)
+priv struct Kernel {
+    /// How often the axis is halved first.
+    priv halved: i32
+    /// Samples to either side that count.
+    priv radius: i32
+    /// Weights from the middle outward, in 1/256.
+    priv taps: [u16; 10]
 }
 
-priv fn box_variance(r: f32) -> f32 { r * (r + 1.0) / 3.0 }
-
-/// Largest whole radius whose variance is at most `v`.
 @overflow(wrap)
-priv fn box_radius(v: f32) -> f32 { (((12.0 * v + 1.0).sqrt() - 1.0) * 0.5).floor().max(0.0) }
-
-@overflow(wrap)
-priv fn boxes_for(sigma: f32, offset: f32) -> Boxes {
+priv fn kernel_for(sigma: f32) -> Kernel {
     let s = if sigma > 0.0 { sigma.min(MAX_SIGMA) } else { 0.0 }
-    let v = s * s
-    let r1 = box_radius(v / 3.0)
-    let r2 = if box_variance(r1) + 2.0 * box_variance(r1 + 1.0) <= v { r1 + 1.0 } else { r1 }
-    let rest = (v - box_variance(r1) - box_variance(r2)).max(0.0)
-    let r3 = box_radius(rest)
-    let width = 2.0 * r3 + 1.0
-    let next = r3 + 1.0
-    let tail = (width * (rest - box_variance(r3)) / (2.0 * (next * next - rest))).max(0.0)
-    let gain = (2.0 * r1 + 1.0) * (2.0 * r2 + 1.0) * (width + 2.0 * tail)
-    let drop: i32 = if gain > 8_000_000.0 { 8 } else { 0 }
-    let move_by = if offset.is_finite() { offset.max(-2000.0).min(2000.0) } else { 0.0 }
-    Boxes {
-        r1: r1.to_i32()
-        r2: r2.to_i32()
-        r3: r3.to_i32()
-        tail
-        drop
-        scale: (if drop > 0 { 256.0 } else { 1.0 }) / gain
-        shift: move_by.floor().to_i32()
-        part: move_by - move_by.floor()
+    let k = Kernel { halved: 0, radius: 0, taps: [0u16; 10] }
+    let left = s
+    let cell: f32 = 1.0
+    while left >= WIDE {
+        k.halved += 1
+        cell *= 2.0
+        // Averaging cells and stretching them back blurs too.
+        left = (s * s / (cell * cell) - 0.25 + 0.25 / (cell * cell)).sqrt()
     }
+    // exp(-x^2 / 2s^2) by its own ratio, which shrinks by the same factor at every step.
+    let ratio = std.f32.exp2(-0.721_347_5 / std.f32.max(left * left, 0.01))
+    let shrink = ratio * ratio
+    let w: [f32; 10] = [0.0f32; 10]
+    let v: f32 = 1.0
+    let sum: f32 = 1.0
+    let n = (left * 2.8).ceil().to_u64()
+    for i in 1..std.num.min(n + 1, TAPS) {
+        v *= ratio
+        ratio *= shrink
+        w[i] = v
+        sum += 2.0 * v
+    }
+    let rest: u32 = 256
+    for i in 1..TAPS {
+        let t = (w[i] / sum * 256.0 + 0.5).to_u32()
+        if t > 0 { k.radius = i.to_i32() }
+        k.taps[i] = t.to_u16()
+        rest -= 2 * t
+    }
+    k.taps[0] = rest.to_u16()
+    k
 }
 
+/// How far the blur carries a pixel, and how far from the edge of a cut picture it still shows.
 @inline
 @overflow(wrap)
-priv fn boxes_radius(b: Boxes) -> i32 { b.r1 + b.r2 + b.r3 + 1 }
+priv fn kernel_reach(k: Kernel) -> i32 { if k.halved == 0 { k.radius } else { (k.radius + 3) << k.halved } }
 
-/// A plane of pixels inside a byte buffer.
+/// A plane of samples inside a byte buffer, `step` bytes each.
 @derive(Copy)
 priv struct Plane { priv at: u64, priv stride: u64, priv step: u64 }
 
-/// One pass: `count` lines of `n` samples in, `out_n` samples out, starting `skip` samples after
-/// the first input. Output is turned on its side, so the second pass also reads along rows.
+/// Bytes per row for `n` of them: whole vectors, and one more that kernels may load or clear.
+@inline
+@overflow(wrap)
+priv fn padded(n: u64) -> u64 { (n + 63) / 32 * 32 }
+
+/// `area` stored row by row from the start of `v`, which grows to hold it.
+@overflow(wrap)
+priv fn plane_of(mut v: Vec<u8>, area: Area, step: u64) -> Plane {
+    let stride = padded(area_width(area) * step)
+    grow_bytes(mut v, stride * area_height(area) + 32)
+    Plane { at: 0, stride, step }
+}
+
+/// The picture on its way and room for the next step.
+priv struct Soft { priv now: Vec<u8>, priv next: Vec<u8> }
+
+/// What is left to do: the answer's rows lie between rows of cells in `Soft.now`, which start with `first`.
 @derive(Copy)
-priv struct Pass {
-    priv box: Boxes
-    priv n: u64
-    priv count: u64
-    priv skip: i32
-    priv out_n: u64
-    /// Continue the first and last sample outward instead of clear pixels.
-    priv repeat: bool
-    /// Blur alpha alone, eight lines at a time, instead of two lines of whole pixels.
-    priv alpha: bool
-}
+priv struct Rows { priv first: i32, priv stride: u64, priv y: Kernel }
 
-/// Scratch for one group of lines: eight values per position, blurred side by side.
-priv struct Lines { priv a: Vec<i32>, priv b: Vec<i32> }
-
-priv fn new_lines() -> Lines { Lines { a: [], b: [] } }
-
+/// The last cell whose middle is not past the middle of pixel `at`.
+@inline
 @overflow(wrap)
-priv fn blur_pass(mut l: Lines, src: [u8], from: Plane, mut dst: [u8], to: Plane, p: Pass) {
-    // Room around the data, so that no window leaves the arrays.
-    let widest = std.num.max(p.box.r1, std.num.max(p.box.r2, p.box.r3))
-    let margin = (boxes_radius(p.box) + widest + 3).to_u64()
-    let total = p.n + 2 * margin
-    grow(mut l.a, total * 8, 0)
-    grow(mut l.b, total * 8, 0)
-    let group: u64 = if p.alpha { 8 } else { 2 }
-    let first = (margin.to_i32() + p.skip - p.box.shift).to_u64()
-    let line: u64 = 0
-    while line < p.count {
-        let rows = std.num.min(group, p.count - line)
-        let at = from.at + line * from.stride
-        let data = l.a.slice_mut(margin * 8, (margin + p.n) * 8)
-        if p.alpha {
-            load_alpha(mut data, src, Plane { at, ..from }, rows)
-        } else {
-            load_pixels(mut data, src, Plane { at, ..from }, rows)
-        }
-        fill_margins(mut l.a.slice_mut(0, total * 8), margin, p.repeat)
-        blur_lines(mut l.a.slice_mut(0, total * 8), mut l.b.slice_mut(0, total * 8), p.box)
-        let out = Plane { at: to.at + line * to.step, ..to }
-        store_turned(mut dst, out, l.b.view_of()[first * 8..(first + p.out_n) * 8], rows, p.alpha)
-        line += group
-    }
-}
+priv fn cell_before(at: i32, k: Kernel) -> i32 { (at * 2 + 1 - (1 << k.halved)) >> (k.halved + 1) }
 
-priv const WIDEN_0: [u8; 16] = [0, 255, 255, 255, 1, 255, 255, 255, 2, 255, 255, 255, 3, 255, 255, 255]
-
-/// The four channels of a pixel as `i32` lanes.
-@inline(always)
+/// How far from there to the next one, in 1/256.
+@inline
 @overflow(wrap)
-priv fn widen_px(px: u32) -> simd<i32, 4> {
-    let b: [u8; 16] = [0u8; 16]
-    std.bytes.store_u32_le_slice(mut b, 0, px)
-    let wide = std.simd.u8x16.swizzle(std.simd.u8x16.load(b, 0), std.simd.u8x16.from_array(WIDEN_0))
-    std.simd.u8x16.store(wide, mut b, 0)
-    std.simd.i32x4.load(b, 0)
+priv fn part_after(at: i32, k: Kernel) -> u32 {
+    let two = 2 << k.halved
+    (((at * 2 + 1 - (1 << k.halved)) & (two - 1)) * 256 / two).to_u32()
 }
 
-@overflow(wrap)
-priv fn load_pixels(mut out: [i32], src: [u8], from: Plane, rows: u64) {
-    let n = out.len / 8
-    let zero = std.simd.i32x4.splat(0i32)
-    let one = src[from.at..from.at + n * 4]
-    let next = from.at + if rows == 2 { from.stride } else { 0 }
-    let two = src[next..next + n * 4]
-    for i in 0..n {
-        std.simd.i32x4.store_slice(widen_px(std.bytes.load_u32_le(one, i * 4)), mut out, i * 8)
-        let other = if rows == 2 { widen_px(std.bytes.load_u32_le(two, i * 4)) } else { zero }
-        std.simd.i32x4.store_slice(other, mut out, i * 8 + 4)
-    }
-}
-
-@overflow(wrap)
-priv fn load_alpha(mut out: [i32], src: [u8], from: Plane, rows: u64) {
-    let n = out.len / 8
-    for j in 0u64..8 {
-        if j >= rows {
-            for i in 0..n { out[i * 8 + j] = 0 }
-            continue
-        }
-        let at = from.at + j * from.stride + from.step - 1
-        for i in 0..n { out[i * 8 + j] = src[at + i * from.step].to_i32() }
-    }
-}
-
-/// Clears both margins, or repeats the outermost samples into them.
-@overflow(wrap)
-priv fn fill_margins(mut a: [i32], margin: u64, repeat: bool) {
-    let zero = std.simd.i32x8.splat(0i32)
-    let end = a.len - margin * 8
-    let first = if repeat { std.simd.i32x8.load_slice(a, margin * 8) } else { zero }
-    let last = if repeat { std.simd.i32x8.load_slice(a, end - 8) } else { zero }
-    for i in 0..margin {
-        std.simd.i32x8.store_slice(first, mut a, i * 8)
-        std.simd.i32x8.store_slice(last, mut a, end + i * 8)
-    }
-}
-
-/// `to[i]` becomes the sum of `from[i - r ..= i + r]`, dropping `drop` low bits. The ends, whose
-/// windows don't fit, become 0.
+/// Blurs `from`, all there is of a layer, so that [[put_rows]] can write `to`. Whole pixels, or alpha alone
+/// if `step` is 1.
 @inline(never)
 @overflow(wrap)
-priv fn box_pass(from: [i32], mut to: [i32], r: u64, drop: i32) {
-    let zero = std.simd.i32x8.splat(0i32)
-    let round = std.simd.i32x8.splat((1 << drop) >> 1)
-    let lead = r * 16
-    let sum = zero
-    for i in 0..r * 2 { sum = sum + std.simd.i32x8.load_slice(from, i * 8) }
-    for i in 0..r {
-        std.simd.i32x8.store_slice(zero, mut to, i * 8)
-        std.simd.i32x8.store_slice(zero, mut to, to.len - 8 - i * 8)
+priv fn blur(mut s: Soft, src: [u8], source: Plane, from: Area, step: u64, to: Area, x: Kernel, y: Kernel, repeat: bool) -> Rows {
+    let cells = Area { x0: from.x0 >> x.halved, y0: from.y0 >> y.halved, x1: ((from.x1 - 1) >> x.halved) + 1, y1: ((from.y1 - 1) >> y.halved) + 1 }
+    let whole = Area { x0: cells.x0 << x.halved, y0: cells.y0 << y.halved, x1: cells.x1 << x.halved, y1: cells.y1 << y.halved }
+    let p = plane_of(mut s.now, whole, step)
+    place(src, source, from, mut s.now, p, whole, repeat)
+    let w = area_width(whole)
+    let h = area_height(whole)
+    for _ in 0..y.halved {
+        h /= 2
+        for i in 0..h { halve_down(mut s.now, i * p.stride, i * 2 * p.stride, p.stride) }
     }
-    let at: u64 = 0
-    while at + lead + 8 <= from.len {
-        sum = sum + std.simd.i32x8.load_slice(from, at + lead)
-        std.simd.i32x8.store_slice((sum + round) >> drop, mut to, at + r * 8)
-        sum = sum - std.simd.i32x8.load_slice(from, at)
-        at += 8
+    for _ in 0..x.halved {
+        w /= 2
+        for i in 0..h { halve_across(mut s.now, i * p.stride, w, step) }
+    }
+    // The cells that `to` lies between, and around them those the kernel reads.
+    let out = Area { x0: cell_before(to.x0, x), y0: cell_before(to.y0, y), x1: cell_before(to.x1 - 1, x) + 2, y1: cell_before(to.y1 - 1, y) + 2 }
+    let grid = area_spread(out, Reach { left: x.radius, top: y.radius, right: x.radius, bottom: y.radius })
+    let g = plane_of(mut s.next, grid, step)
+    place(s.now, p, cells, mut s.next, g, grid, repeat)
+    let _ = plane_of(mut s.now, grid, step)
+    let left = x.radius.to_u64() * step
+    let n = area_width(out) * step
+    for i in 0..area_height(grid) { smooth_row(s.next, mut s.now, i * g.stride + left, n, step, x) }
+    let first = y.radius.to_u64() * g.stride + left
+    for i in 0..area_height(out) { smooth_row(s.now, mut s.next, i * g.stride + first, n, g.stride, y) }
+    // Across first, since there are fewer rows of cells than of pixels.
+    let q = plane_of(mut s.now, Area { x0: to.x0, x1: to.x1, ..out }, step)
+    let wide = area_width(to) * step
+    for i in 0..area_height(out) {
+        let row = s.now.slice_mut(i * q.stride, i * q.stride + wide)
+        let at = i * g.stride + first
+        if x.halved == 0 { let _ = std.slice.copy_bytes(mut row, s.next.view_of()[at..at + wide]) } else { stretch_row(mut row, s.next, at, to.x0, out.x0, step, x) }
+    }
+    Rows { first: out.y0, stride: q.stride, y }
+}
+
+@overflow(wrap)
+priv fn put_rows(mut dst: Vec<u8>, target: Plane, s: Soft, r: Rows, to: Area) {
+    let wide = area_width(to) * target.step
+    for line in to.y0..to.y1 {
+        let at = target.at + (line - to.y0).to_u64() * target.stride
+        mix_rows(mut dst.slice_mut(at, at + wide), s.now, (cell_before(line, r.y) - r.first).to_u64() * r.stride, r.stride, part_after(line, r.y))
     }
 }
 
-/// Blurs `a` into `b`, 0..=255, using both. The whole part of the shift is left to the caller.
+/// Copies `from` into the plane of `to`, and clears the rest of that or repeats the edges in it.
 @overflow(wrap)
-priv fn blur_lines(mut a: [i32], mut b: [i32], box: Boxes) {
-    box_pass(a, mut b, box.r1.to_u64(), box.drop)
-    box_pass(b, mut a, box.r2.to_u64(), 0)
-    // Third box with its fractional ends, the shift's fraction and the only rounding, in one go.
-    let r = box.r3.to_u64()
-    let scale = std.simd.f32x8.splat(box.scale)
-    let ends = std.simd.f32x8.splat(box.scale * box.tail)
-    let now = std.simd.f32x8.splat(1.0 - box.part)
-    let then = std.simd.f32x8.splat(box.part)
-    let before = std.simd.f32x8.splat(0.0)
-    let sum = std.simd.i32x8.splat(0i32)
-    for i in 1..r * 2 + 1 { sum = sum + std.simd.i32x8.load_slice(a, i * 8) }
-    let span = (r * 2 + 2) * 8
-    let at: u64 = 0
-    while at + span + 8 <= a.len {
-        sum = sum + std.simd.i32x8.load_slice(a, at + span - 8)
-        let outer = std.simd.i32x8.load_slice(a, at) + std.simd.i32x8.load_slice(a, at + span)
-        let value = std.simd.i32x8.to_f32(sum) * scale + std.simd.i32x8.to_f32(outer) * ends
-        std.simd.i32x8.store_slice(round_lanes(value * now + before * then), mut b, at + (r + 1) * 8)
-        before = value
-        sum = sum - std.simd.i32x8.load_slice(a, at + 8)
-        at += 8
-    }
-}
-
-/// Writes one group of blurred lines as columns.
-@overflow(wrap)
-priv fn store_turned(mut dst: [u8], to: Plane, from: [i32], rows: u64, alpha: bool) {
-    let at = to.at
-    for i in 0..from.len / 8 {
-        if alpha {
-            let eight: u64 = 0
-            for j in 0u32..8 { eight |= (from[i * 8 + j.to_u64()].to_u64() & 255) << (j * 8) }
-            std.bytes.store_u64_le_slice(mut dst, at, eight)
-        } else {
-            std.bytes.store_u32_le_slice(mut dst, at, narrow_px(from, i * 8))
-            if rows == 2 { std.bytes.store_u32_le_slice(mut dst, at + 4, narrow_px(from, i * 8 + 4)) }
+priv fn place(src: [u8], source: Plane, from: Area, mut dst: Vec<u8>, target: Plane, to: Area, repeat: bool) {
+    let step = target.step
+    let both = area_intersect(from, to)
+    let left = (both.x0 - to.x0).to_u64() * step
+    let n = area_width(both)
+    for y in to.y0..to.y1 {
+        let at = (y - to.y0).to_u64() * target.stride
+        let row = dst.slice_mut(at, at + target.stride)
+        if area_is_empty(both) || (!repeat && (y < from.y0 || y >= from.y1)) {
+            row.fill(0)
+            continue
         }
-        at += to.stride
+        let line = std.num.max(from.y0, std.num.min(y, from.y1 - 1))
+        let i = source.at + (line - from.y0).to_u64() * source.stride + (both.x0 - from.x0).to_u64() * source.step
+        if step == source.step {
+            let _ = std.slice.copy_bytes(mut row[left..left + n * step], src[i..i + n * step])
+        } else {
+            take_alpha(mut row[left..left + n], src[i..i + n * 4])
+        }
+        let end = left + n * step
+        if repeat {
+            for k in 0..left { row[left - 1 - k] = row[left + step - 1 - k % step] }
+            for k in end..target.stride { row[k] = row[k - step] }
+        } else {
+            for k in 0..left { row[k] = 0 }
+            for k in end..target.stride { row[k] = 0 }
+        }
     }
 }
 
+@overflow(wrap)
+priv fn take_alpha(mut out: [u8], px: [u8]) {
+    for i in 0..std.num.min(out.len, px.len / 4) { out[i] = px[i * 4 + 3] }
+}
+
+/// The mean of two rows, from `at` on, over the one at `to`. Rounds down, and `halve_across` up.
+@overflow(wrap)
+priv fn halve_down(mut v: [u8], to: u64, at: u64, stride: u64) {
+    let i: u64 = 0
+    while i < stride {
+        let a = std.simd.u32x8.load(v, at + i)
+        let b = std.simd.u32x8.load(v, at + stride + i)
+        std.simd.u32x8.store((a & b) + (((a ^ b) >> 1u32) & std.simd.u32x8.splat(0x7F7F_7F7Fu32)), mut v, to + i)
+        i += 32
+    }
+}
+
+@overflow(wrap)
+priv fn halve_across(mut v: [u8], at: u64, n: u64, step: u64) {
+    if step == 1 {
+        for i in 0..n { v[at + i] = ((v[at + i * 2].to_u32() + v[at + i * 2 + 1].to_u32() + 1) >> 1u32).to_u8() }
+        return
+    }
+    for i in 0..n {
+        let a = std.bytes.load_u32_le(v, at + i * 8)
+        let b = std.bytes.load_u32_le(v, at + i * 8 + 4)
+        std.bytes.store_u32_le_slice(mut v, at + i * 4, (a | b) - (((a ^ b) >> 1u32) & 0x7F7F_7F7F))
+    }
+}
+
+/// One line of the kernel over `n` bytes from `at`; neighbours are `step` apart.
+@overflow(wrap)
+priv fn smooth_row(src: [u8], mut dst: [u8], at: u64, n: u64, step: u64, k: Kernel) {
+    let low = std.simd.u16x16.splat(255u16)
+    let s8 = std.simd.u16x16.splat(8u16)
+    let i = at
+    while i < at + n {
+        let v = std.simd.u16x16.load(src, i)
+        let w = std.simd.u16x16.splat(k.taps[0])
+        let half = std.simd.u16x16.splat(128u16)
+        let even = (v & low) * w + half
+        let odd = (v >> s8) * w + half
+        for j in 1..k.radius.to_u64() + 1 {
+            let a = std.simd.u16x16.load(src, i - j * step)
+            let b = std.simd.u16x16.load(src, i + j * step)
+            let w = std.simd.u16x16.splat(k.taps[j])
+            even = even + ((a & low) + (b & low)) * w
+            odd = odd + ((a >> s8) + (b >> s8)) * w
+        }
+        std.simd.u16x16.store((even >> s8) | (odd & std.simd.u16x16.splat(0xFF00u16)), mut dst, i)
+        i += 32
+    }
+}
+
+/// Pixels from `x0` on between the cells of the row at `at`, which starts with cell `first`.
+@overflow(wrap)
+priv fn stretch_row(mut out: [u8], cells: [u8], at: u64, x0: i32, first: i32, step: u64, k: Kernel) {
+    for i in 0..out.len / step {
+        let x = x0 + i.to_i32()
+        let from = at + (cell_before(x, k) - first).to_u64() * step
+        let f = part_after(x, k)
+        if step == 1 {
+            out[i] = ((cells[from].to_u32() * (256 - f) + cells[from + 1].to_u32() * f + 128) >> 8u32).to_u8()
+        } else {
+            std.bytes.store_u32_le_slice(mut out, i * 4, mix_px(std.bytes.load_u32_le(cells, from), std.bytes.load_u32_le(cells, from + 4), f))
+        }
+    }
+}
+
+/// `f` of 256 parts `b`, the rest `a`.
 @inline(always)
 @overflow(wrap)
-priv fn narrow_px(v: [i32], at: u64) -> u32 {
-    v[at].to_u32() | (v[at + 1].to_u32() << 8u32) | (v[at + 2].to_u32() << 16u32) | (v[at + 3].to_u32() << 24u32)
+priv fn mix_px(a: u32, b: u32, f: u32) -> u32 {
+    let m: u32 = 0x00FF_00FF
+    let even = (a & m) * (256 - f) + (b & m) * f + 0x0080_0080
+    let odd = ((a >> 8u32) & m) * (256 - f) + ((b >> 8u32) & m) * f + 0x0080_0080
+    ((even >> 8u32) & m) | (odd & 0xFF00_FF00)
+}
+
+/// `f` of 256 parts the row after the one at `at`, the rest that one.
+@overflow(wrap)
+priv fn mix_rows(mut out: [u8], rows: [u8], at: u64, stride: u64, f: u32) {
+    if f == 0 {
+        let _ = std.slice.copy_bytes(mut out, rows[at..at + out.len])
+        return
+    }
+    let i: u64 = 0
+    while i + 4 <= out.len {
+        std.bytes.store_u32_le_slice(mut out, i, mix_px(std.bytes.load_u32_le(rows, at + i), std.bytes.load_u32_le(rows, at + stride + i), f))
+        i += 4
+    }
+    while i < out.len {
+        out[i] = ((rows[at + i].to_u32() * (256 - f) + rows[at + stride + i].to_u32() * f + 128) >> 8u32).to_u8()
+        i += 1
+    }
 }

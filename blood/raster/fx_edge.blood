@@ -22,6 +22,7 @@ priv fn grow_width(by: f32) -> f32 { if by > 0.0 { by.min(MAX_GROW) } else { 0.0
 /// Writes the layer's alpha, or its `inverse`, grown by a distance, to `s.plane`. Returns the area.
 @overflow(wrap)
 priv fn grow_alpha(l: Layer, mut s: FxScratch, by: f32, inverse: bool) -> Area {
+    s.cast = NO_CAST
     let width = grow_width(by)
     let full = area_spread(l.touched, even_reach(edge_reach(by)))
     let to = if inverse { full } else { area_intersect(full, l.area) }
@@ -56,7 +57,7 @@ priv fn grow_alpha(l: Layer, mut s: FxScratch, by: f32, inverse: bool) -> Area {
         }
         nearest(s.far.plane, mut s.far.next, y * stride + rim, w, 1, rim, rim, s.far.costs)
     }
-    let flat = padded(w, 1)
+    let flat = padded(w)
     grow_bytes(mut s.plane, h * flat)
     let last: u16 = 0
     let cov: u8 = 255
