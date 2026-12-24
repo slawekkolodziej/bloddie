@@ -8,6 +8,9 @@
 #  - turns checks that fail into a bare trap. They still trap, but no longer say where: use a plain
 #    `blood build --symbols` to find out;
 #  - moves what a push does when its Vec is full, a dozen instructions at every push, to one function;
+#  - drops what every export does to let a native host catch a trap, which a page cannot, and to close
+#    arenas, which the engine does not open; and what every `defer` does to hold off the cancellation of a
+#    task, since there are no tasks. Some 80 instructions per export;
 #  - emits bitcode, so that the linker optimises across shards.
 #
 # To revise `hot`, profile a named build in node (`--cpu-prof`) and list what shows up on top. Blood caches
@@ -38,6 +41,9 @@ awk -v hot="$hot" '
       gsub(/ (alwaysinline|inlinehint)/, "")
     }
   }
+  # No frame to jump back to after a trap, no arena to close, no cancellation to hold off.
+  /^  call void @__blood_export_(enter|leave)\(/ || /^  store volatile i64 0, ptr %cs_save/ { next }
+  /^  %(has_arena|cs[sr]_ext[a-z_]*|uw[be]_ext_[0-9]+) = icmp ne / { sub(/icmp .*/, "icmp ne i1 false, false") }
   # The block of a full push, up to its branch. Anything but the expected eleven lines stays as it is.
   /^bp_alloc_[0-9]+:/ { label = $0; n = 0; next }
   label != "" {
