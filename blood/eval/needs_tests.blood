@@ -61,6 +61,18 @@ test "wipes and effects that move pixels need only their own module" {
     }
 }
 
+test "a wipe with a soft edge needs the blur as well" {
+    for soft in [0.0f32, 5.0] {
+        let want = if soft > 0.0 { dlist.WARP | dlist.FX } else { dlist.WARP }
+        let c = mk_comp()
+        mk_effect(mut c, "ADBE Radial Wipe", [[50.0], [0.0], [1.0, 1.0], [1.0], [soft]])
+        assert needs(c) == want
+        let c = mk_comp()
+        mk_effect(mut c, "ADBE Venetian Blinds", [[50.0], [0.0], [9.0], [soft]])
+        assert needs(c) == want
+    }
+}
+
 test "effects that are off, unknown or only controls need nothing" {
     assert effect_needs("ADBE Drop Shadow", true) == dlist.FX
     assert effect_needs("ADBE Drop Shadow", false) == 0
