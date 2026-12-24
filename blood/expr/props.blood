@@ -195,14 +195,16 @@ priv fn mention(mut s: Script, comp: model.Comp, layer: u32, node: Value, role: 
 /// that only say what the property is on.
 @inline(never) @overflow(wrap)
 priv fn role_named(s: Script, name: [u8]) -> u32 {
-    for r in N_ANCHOR_POINT..N_PARAMETER { if ends_alike(name, name_bytes(s, r)) { return r } }
-    // The names that do not fit the pattern.
-    for i in 0..ODD_NAMES.len() { if ends_alike(name, ODD_NAMES[i]) { return ODD_ROLES[i] } }
+    for r in N_ANCHOR_POINT..=N_TEXT { if ends_alike(name, name_bytes(s, r)) { return r } }
+    for r in N_CONTENTS..=N_POSITION2 { if ends_alike(name, name_bytes(s, r)) { return OTHER_ROLES[r - N_CONTENTS] } }
     0
 }
 
-priv const ODD_NAMES: [str; 7] = ["shape", "rotatez", "rotatex", "rotatey", "position0", "position1", "position2"]
-priv const ODD_ROLES: [u32; 7] = [N_PATH, N_ROTATION, N_X_ROTATION, N_Y_ROTATION, N_X_POSITION, N_Y_POSITION, N_Z_POSITION]
+/// What the names from `N_CONTENTS` stand for.
+priv const OTHER_ROLES: [u32; 14] = [
+    N_CONTENT, N_CONTENT, N_EFFECT, N_EFFECT, N_TRANSFORM, N_TEXT, N_SOURCE_TEXT
+    N_PATH, N_ROTATION, N_X_ROTATION, N_Y_ROTATION, N_X_POSITION, N_Y_POSITION, N_Z_POSITION
+]
 
 /// Whether `name` is `word` when case, spaces and underscores do not count, possibly after more words
 /// if it starts with `ADBE`.

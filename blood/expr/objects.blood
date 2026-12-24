@@ -236,9 +236,10 @@ priv fn parameter(mut s: Script, comp: model.Comp, effect: Value, i: u32) -> Val
 priv fn pick(mut s: Script, comp: model.Comp, of: Value, key: Value) -> Value {
     let key = unboxed(mut s, comp, key)
     let i = if key.kind() == K_NUMBER && key.num() >= 0.0 { key.num().to_u32() } else { model.NONE }
-    let name: u32 = 0
-    if key.kind() == K_TEXT { name = role_named(s, bytes_of(s, key)) }
-    match of.kind() {
+    let kind = of.kind()
+    let fixed = kind == K_LAYER || kind == K_SHAPE || kind == K_POSE || kind == K_MASK || kind == K_WORDS
+    let name = if fixed && key.kind() == K_TEXT { role_named(s, bytes_of(s, key)) } else { 0 }
+    match kind {
         K_COMP => {
             let layers = comp.comps[of.a()].layers
             spend(mut s, layers.len.to_u64())
@@ -249,13 +250,7 @@ priv fn pick(mut s: Script, comp: model.Comp, of: Value, key: Value) -> Value {
             thing(K_NULL, 0)
         }
         K_LAYER => {
-            let b: [u8] = bytes_of(s, key)
-            if i == 2 || same_bytes(b, "ADBE Root Vectors Group") || same_bytes(b, "Contents") { return layer_member(mut s, comp, of.a(), N_CONTENT) }
-            if i == 4 || same_bytes(b, "ADBE Effect Parade") || same_bytes(b, "Effects") || same_bytes(b, "effects") { return thing(K_EFFECTS, of.a()) }
-            if i == 1 || i == 6 || same_bytes(b, "ADBE Transform Group") || same_bytes(b, "Transform") || same_bytes(b, "transform") {
-                return layer_member(mut s, comp, of.a(), N_TRANSFORM)
-            }
-            if same_bytes(b, "ADBE Text Properties") || same_bytes(b, "Text") { return layer_member(mut s, comp, of.a(), N_TEXT) }
+            let name = match i { 2 => N_CONTENT, 4 => N_EFFECT, 1 | 6 => N_TRANSFORM, _ => name }
             if name != 0 { layer_member(mut s, comp, of.a(), name) } else { thing(K_NULL, 0) }
         }
         K_CONTENTS => {
@@ -267,9 +262,7 @@ priv fn pick(mut s: Script, comp: model.Comp, of: Value, key: Value) -> Value {
         }
         K_SHAPE => {
             if comp.shapes[of.a()].kind is .Group { .. } {
-                let b: [u8] = bytes_of(s, key)
-                let inside = i == 2 || same_bytes(b, "Contents") || same_bytes(b, "ADBE Vectors Group")
-                return node_member(mut s, comp, of, if inside { N_CONTENT } else { N_TRANSFORM })
+                return node_member(mut s, comp, of, if i == 2 || name == N_CONTENT { N_CONTENT } else { N_TRANSFORM })
             }
             by_role(mut s, comp, of, i, name)
         }
@@ -279,7 +272,7 @@ priv fn pick(mut s: Script, comp: model.Comp, of: Value, key: Value) -> Value {
             by_role(mut s, comp, of, i, name)
         }
         K_MASK => by_role(mut s, comp, of, i, name)
-        K_WORDS => if name == N_SOURCE_TEXT || same_bytes(bytes_of(s, key), "ADBE Text Document") { node_member(mut s, comp, of, N_SOURCE_TEXT) } else { thing(K_NULL, 0) }
+        K_WORDS => if name == N_SOURCE_TEXT { node_member(mut s, comp, of, N_SOURCE_TEXT) } else { thing(K_NULL, 0) }
         K_EFFECTS => {
             let list = comp.layers[of.a()].effects
             spend(mut s, list.len.to_u64())

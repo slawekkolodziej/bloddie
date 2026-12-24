@@ -21,7 +21,7 @@ priv fn text_layer(mut ev: Evaluator, comp: model.Comp, l: model.Layer, text: u3
     if ev.letters.len() == 0 { ev.letters.push(Letters.new()) }
     let w = std.mem.replace(mut ev.letters[0].typing, new_typing())
     w.is_said = said
-    if said { w.said = std.text.from_utf8_lossy(ev.script.text(layer.doc.expr)) }
+    if said { w.said = std.bytes.to_str(ev.script.text(layer.doc.expr)) catch { _ => "" } }
     lay_and_draw(mut ev, mut w, comp, l, layer, doc, m, scene, mut out)
     ev.letters[0].typing = move w
 }

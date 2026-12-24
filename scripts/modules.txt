@@ -12,7 +12,7 @@ zip    parse.load_packed
 expr   expr.compile expr.bind expr.settle eval.made_path
 
 # Constants stay in the core, unless they are worth a line like this: a text, from its first words to its last.
-+expr  'var let const' 'pingpong arguments'
++expr  'var let const' 'position2 object number string boolean'
 
 # Not a module: what every file needs. The build fails if one of these is found anywhere else.
 core   raster.scan_row raster.over_row raster.fill_rows raster.unpremultiply_row eval.walk geom.stroke geom.trim_run parse.map_file

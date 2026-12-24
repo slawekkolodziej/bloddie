@@ -75,10 +75,10 @@ priv fn skip_blank(b: [u8], from: u32) -> (u32, bool) {
 /// Finding the shortest text that reads back exactly takes tables larger than the rest of this package.
 @inline(never) @overflow(wrap)
 priv fn put_number(mut s: Script, x: f64) {
-    if x != x { return put_bytes(mut s, "NaN") }
+    if x != x { return put_name(mut s, N_NAN) }
     if x < 0.0 { put_byte(mut s, '-') }
     let a = x.abs()
-    if a > std.f64.MAX { return put_bytes(mut s, "Infinity") }
+    if a > std.f64.MAX { return put_name(mut s, N_INFINITY) }
     if a == 0.0 { return put_byte(mut s, '0') }
     // `a` is `d` times ten to the power of `e`, with 15 digits in `d`.
     let e: i32 = -14
@@ -114,7 +114,8 @@ priv fn put_number(mut s: Script, x: f64) {
 @inline(never) @overflow(wrap)
 priv fn put_digits(mut s: Script, x: u64, count: i32, whole: i32) {
     if whole <= 0 {
-        put_bytes(mut s, "0.")
+        put_byte(mut s, '0')
+        put_byte(mut s, '.')
         for _ in 0..-whole { put_byte(mut s, '0') }
     }
     let unit: u64 = 1

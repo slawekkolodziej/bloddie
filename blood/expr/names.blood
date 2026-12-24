@@ -76,11 +76,11 @@ priv const N_TIME_REMAP: u32 = 68
 priv const N_PARAMETER: u32 = 69
 
 // Members of things in a composition.
-priv const N_LAYER: u32 = 70
+priv const N_CONTENT: u32 = 70
 priv const N_EFFECT: u32 = 71
-priv const N_CONTENT: u32 = 72
-priv const N_TRANSFORM: u32 = 73
-priv const N_TEXT: u32 = 74
+priv const N_TRANSFORM: u32 = 72
+priv const N_TEXT: u32 = 73
+priv const N_LAYER: u32 = 74
 priv const N_MASK: u32 = 75
 priv const N_PARENT: u32 = 76
 priv const N_HAS_PARENT: u32 = 77
@@ -268,7 +268,27 @@ priv const N_FILTER: u32 = 252
 priv const N_PINGPONG: u32 = 253
 priv const N_ARGUMENTS: u32 = 254
 
-/// Names from here on are an expression's own.
-priv const OWN_NAMES: u32 = 255
+// What some things are called when they are looked up by name, and what `typeof` answers.
+priv const N_CONTENTS: u32 = 255
+priv const N_VECTORS_GROUP: u32 = 256
+priv const N_EFFECTS: u32 = 257
+priv const N_EFFECT_PARADE: u32 = 258
+priv const N_TRANSFORM_GROUP: u32 = 259
+priv const N_TEXT_PROPERTIES: u32 = 260
+priv const N_TEXT_DOCUMENT: u32 = 261
+priv const N_SHAPE: u32 = 262
+priv const N_ROTATEZ: u32 = 263
+priv const N_ROTATEX: u32 = 264
+priv const N_ROTATEY: u32 = 265
+priv const N_POSITION0: u32 = 266
+priv const N_POSITION1: u32 = 267
+priv const N_POSITION2: u32 = 268
+priv const N_TYPE_OBJECT: u32 = 269
+priv const N_TYPE_NUMBER: u32 = 270
+priv const N_TYPE_STRING: u32 = 271
+priv const N_TYPE_BOOLEAN: u32 = 272
 
-priv const WORDS: str = "var let const function return if else for while do break continue switch case default try catch finally throw new typeof void delete in instanceof true false null this class anchorPoint position scale rotation opacity skew skewAxis xRotation yRotation zRotation orientation xPosition yPosition zPosition color strokeWidth size roundness start end offset points innerRadius outerRadius innerRoundness outerRoundness copies startPoint endPoint radius amount path maskPath maskOpacity maskFeather maskExpansion sourceText timeRemap parameter layer effect content transform text mask parent hasParent index name _name inPoint outPoint startTime width height active enabled numLayers numProperties frameDuration displayStartTime pixelAspect propertyIndex propertyGroup value velocity speed numKeys key time nearestKey valueAtTime velocityAtTime speedAtTime loopOut loopIn loopOutDuration loopInDuration loop_out loop_in smooth wiggle temporalWiggle inTangents outTangents isClosed pointOnPath tangentOnPath normalOnPath toComp toWorld toWorldVec fromComp fromWorld fromWorldVec fromCompToSurface toCompVec fromCompVec sourceRectAtTime source left top $$bm_rt $$bm_transform thisComp thisLayer thisProperty comp Math textIndex textTotal selectorValue undefined NaN Infinity Array String Number Boolean Object eval isNaN isFinite parseInt parseFloat $$bm_isInstanceOfArray $$bm_sum sum add $$bm_sub sub $$bm_mul mul $$bm_div div $$bm_mod mod $$bm_neg clamp linear ease easeIn easeOut random gaussRandom seedRandom noise posterizeTime framesToTime timeToFrames length normalize dot cross lookAt radiansToDegrees radians_to_degrees degreesToRadians degrees_to_radians rgbToHsl hslToRgb createPath PI E LN2 LN10 SQRT2 SQRT1_2 abs acos asin atan atan2 cbrt ceil cos exp floor hypot log log10 log2 max min pow round sign sin sqrt tan trunc push pop shift unshift slice concat join reverse indexOf split replace substr substring charAt charCodeAt toUpperCase toLowerCase trim toString toFixed includes fromCharCode isArray hasOwnProperty valueOf padStart style duration map forEach filter pingpong arguments"
+/// Names from here on are an expression's own.
+priv const OWN_NAMES: u32 = 273
+
+priv const WORDS: str = "var let const function return if else for while do break continue switch case default try catch finally throw new typeof void delete in instanceof true false null this class anchorPoint position scale rotation opacity skew skewAxis xRotation yRotation zRotation orientation xPosition yPosition zPosition color strokeWidth size roundness start end offset points innerRadius outerRadius innerRoundness outerRoundness copies startPoint endPoint radius amount path maskPath maskOpacity maskFeather maskExpansion sourceText timeRemap parameter content effect transform text layer mask parent hasParent index name _name inPoint outPoint startTime width height active enabled numLayers numProperties frameDuration displayStartTime pixelAspect propertyIndex propertyGroup value velocity speed numKeys key time nearestKey valueAtTime velocityAtTime speedAtTime loopOut loopIn loopOutDuration loopInDuration loop_out loop_in smooth wiggle temporalWiggle inTangents outTangents isClosed pointOnPath tangentOnPath normalOnPath toComp toWorld toWorldVec fromComp fromWorld fromWorldVec fromCompToSurface toCompVec fromCompVec sourceRectAtTime source left top $$bm_rt $$bm_transform thisComp thisLayer thisProperty comp Math textIndex textTotal selectorValue undefined NaN Infinity Array String Number Boolean Object eval isNaN isFinite parseInt parseFloat $$bm_isInstanceOfArray $$bm_sum sum add $$bm_sub sub $$bm_mul mul $$bm_div div $$bm_mod mod $$bm_neg clamp linear ease easeIn easeOut random gaussRandom seedRandom noise posterizeTime framesToTime timeToFrames length normalize dot cross lookAt radiansToDegrees radians_to_degrees degreesToRadians degrees_to_radians rgbToHsl hslToRgb createPath PI E LN2 LN10 SQRT2 SQRT1_2 abs acos asin atan atan2 cbrt ceil cos exp floor hypot log log10 log2 max min pow round sign sin sqrt tan trunc push pop shift unshift slice concat join reverse indexOf split replace substr substring charAt charCodeAt toUpperCase toLowerCase trim toString toFixed includes fromCharCode isArray hasOwnProperty valueOf padStart style duration map forEach filter pingpong arguments contents vectorsgroup effects effectparade transformgroup textproperties textdocument shape rotatez rotatex rotatey position0 position1 position2 object number string boolean"

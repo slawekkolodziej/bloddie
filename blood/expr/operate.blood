@@ -68,6 +68,12 @@ priv fn put_nested(mut s: Script, comp: model.Comp, v: Value, depth: u32) {
     }
 }
 
+@inline(never)
+priv fn put_name(mut s: Script, name: u32) {
+    let v = name_text(s, name)
+    put_plain(mut s, v)
+}
+
 @inline(never) @overflow(wrap)
 priv fn put_plain(mut s: Script, v: Value) {
     match v.kind() {
@@ -76,9 +82,9 @@ priv fn put_plain(mut s: Script, v: Value) {
             let at = v.a().to_u64()
             for i in at..at + v.b().to_u64() { put_byte(mut s, s.bytes[i]) }
         }
-        K_BOOL => put_bytes(mut s, if v.b() != 0 { "true" } else { "false" })
-        K_UNDEFINED => put_bytes(mut s, "undefined")
-        K_NULL => put_bytes(mut s, "null")
+        K_BOOL => put_name(mut s, if v.b() != 0 { N_TRUE } else { N_FALSE })
+        K_UNDEFINED => put_name(mut s, N_UNDEFINED)
+        K_NULL => put_name(mut s, N_NULL)
         _ => put_bytes(mut s, "[object Object]")
     }
 }
@@ -233,11 +239,11 @@ priv fn single(mut s: Script, comp: model.Comp, op: u32, v: Value) -> Value {
     if op == O_NOT { return boolean(!truthy(v)) }
     if op == O_TYPE_OF {
         let name = match v.kind() {
-            K_UNDEFINED => "undefined", K_BOOL => "boolean", K_NUMBER => "number", K_TEXT => "string"
-            K_FUNCTION | K_NATIVE | K_LAYER | K_COMP | K_CONTENTS | K_SHAPE | K_POSE | K_EFFECTS | K_EFFECT | K_WORDS => "function"
-            _ => "object"
+            K_UNDEFINED => N_UNDEFINED, K_BOOL => N_TYPE_BOOLEAN, K_NUMBER => N_TYPE_NUMBER, K_TEXT => N_TYPE_STRING
+            K_FUNCTION | K_NATIVE | K_LAYER | K_COMP | K_CONTENTS | K_SHAPE | K_POSE | K_EFFECTS | K_EFFECT | K_WORDS => N_FUNCTION
+            _ => N_TYPE_OBJECT
         }
-        return new_text(mut s, name)
+        return name_text(s, name)
     }
     let v = unboxed(mut s, comp, v)
     if op == O_NEGATE && v.kind() == K_LIST { return zip(mut s, comp, '*', v, number(-1.0)) }
