@@ -150,7 +150,11 @@ priv fn keyframes(mut l: Loader, k: u32, kind: Kind) -> model.Prop {
         if last || l.keys[i + 1].t != r.t {
             let key = model.Key { t: r.t, from, to, ease: 0, ease_dims: 0, hold: last || kind == .Doc || flag(l, get(l, r.v, 'h')), spatial: model.NONE }
             if !key.hold {
-                if kind == .Position || kind == .Point { key.spatial = motion_path(mut l, r.v, from, to) }
+                if kind == .Position || kind == .Point {
+                    // lottie-web straightens a stretch only up to a key with a value of its own, or in 2D.
+                    let keep = p.dims == 3 && get(l, l.keys[i + 1].v, 's') == 0
+                    key.spatial = motion_path(mut l, r.v, from, to, keep)
+                }
                 let curved = key.spatial != model.NONE
                 if curved { still = false }
                 if to != from || curved { ease(mut l, r.v, if curved { 1 } else { p.dims }, mut key) }
@@ -297,16 +301,17 @@ priv fn pair(mut l: Loader, v: u32) -> (f32, f32) {
     (if n > 0 { l.x[0] } else { 0.0 }, if n > 1 { l.x[1] } else { 0.0 })
 }
 
-/// Stores tangents and arc lengths of a curved motion, or answers `NONE` when it is straight.
+/// Stores tangents and arc lengths of a curved motion, or answers `NONE` when it is straight. With
+/// `keep` one along a line is stored as well, because it can overshoot its ends.
 @overflow(wrap)
-priv fn motion_path(mut l: Loader, v: u32, from: u32, to: u32) -> u32 {
+priv fn motion_path(mut l: Loader, v: u32, from: u32, to: u32, keep: bool) -> u32 {
     let (ax, ay) = pair(mut l, get(l, v, K_TO))
     let (bx, by) = pair(mut l, get(l, v, K_TI))
     if ax == 0.0 && ay == 0.0 && bx == 0.0 && by == 0.0 { return model.NONE }
     let dx = num_at(l, to) - num_at(l, from)
     let dy = num_at(l, to + 1) - num_at(l, from + 1)
-    // Same tolerance as lottie-web: handles along the line do not change the speed either.
-    if (dx != 0.0 || dy != 0.0) && (dx * ay - dy * ax).abs() < 0.001 && (dx * by - dy * bx).abs() < 0.001 { return model.NONE }
+    // Same tolerance as lottie-web.
+    if !keep && (dx != 0.0 || dy != 0.0) && (dx * ay - dy * ax).abs() < 0.001 && (dx * by - dy * bx).abs() < 0.001 { return model.NONE }
     let at = l.c.nums.len().to_u32()
     for x in [ax, ay, bx, by, 0.0] { push_num(mut l, x) }
     let total: f32 = 0.0

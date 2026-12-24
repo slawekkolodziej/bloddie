@@ -116,6 +116,19 @@ test "straight and zero tangents are dropped" {
     assert moving("\"h\":1,\"to\":[0,9],\"ti\":[0,9]")?.keys[0].spatial == model.NONE
 }
 
+test "tangents along the line stay when the last key has no value, as in old files" {
+    for (last, dims, kept) in [("", "", false), ("", ",0", true), (",\"s\":[100,0,0]", ",0", false)] {
+        let c = with_ks("\"p\":{\"k\":[{\"t\":0,\"s\":[0,0$dims],\"e\":[100,0$dims],\"to\":[-50,0$dims],\"ti\":[-10,0$dims]},{\"t\":9$last}]}")?
+        assert c.keys.len() == 2 && (c.keys[0].spatial != model.NONE) == kept
+    }
+}
+
+test "a bare number is a keyframe's value too" {
+    let c = with_ks("\"r\":{\"a\":1,\"k\":[{\"t\":0,\"s\":0},{\"t\":60,\"s\":360}]}")?
+    let r = first_transform(c).rot
+    assert r.keys.len == 2 && nums_at(c, c.keys[0].to, 1) == [360.0] && !c.keys[0].hold
+}
+
 test "a loop back to the same point still moves" {
     let c = with_ks("\"p\":{\"k\":[{\"t\":0,\"s\":[5,5],\"to\":[9,0],\"ti\":[0,9]},{\"t\":9,\"s\":[5,5]}]}")?
     assert first_transform(c).pos.keys.len == 2 && c.keys[0].spatial != model.NONE
