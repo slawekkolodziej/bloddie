@@ -39,19 +39,18 @@ priv fn dim_at(comp: model.Comp, p: model.Prop, dim: u32, t: f32) -> f32 {
     from + (comp.nums[k.to.to_u64() + d] - from) * eased(comp, k, dim, seg.u)
 }
 
-@inline(never)
 priv fn num_at(comp: model.Comp, p: model.Prop, t: f32, missing: f32) -> f32 {
     if p.dims == 0 { missing } else { dim_at(comp, p, 0, t) }
 }
 
 /// `num_at` for the values files give in percent, as a fraction.
-@inline(never)
+@inline
 priv fn percent_at(comp: model.Comp, p: model.Prop, t: f32, missing: f32) -> f32 {
     num_at(comp, p, t, missing * 100.0) * 0.01
 }
 
 /// Percent clamped to 0..1. NaN reads as 0.
-@inline(never)
+@inline
 priv fn opacity_at(comp: model.Comp, p: model.Prop, t: f32) -> f32 {
     unit(percent_at(comp, p, t, 1.0))
 }
