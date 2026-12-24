@@ -78,13 +78,14 @@ priv fn put_props(mut w: Writer, c: model.Comp, all: [(model.Prop, u32)]) { for 
 priv fn put_shape(mut w: Writer, c: model.Comp, x: model.Shape, share: bool) {
     let any = binary.SCALAR
     match x.kind {
-        .Group { items, transform } => {
-            put_kind_of(mut w, x, 0, false, false)
+        .Group { items, transform, blend } => {
+            put_kind_of(mut w, x, 0, false, blend != 0)
             put_transform(mut w, c, transform)
             put_shapes(mut w, c, items, share)
+            if blend != 0 { put_int(mut w, binary.ENUM, blend.to_u32()) }
         }
-        .Path { bezier, reversed } => {
-            put_kind_of(mut w, x, 1, reversed, false)
+        .Path { bezier } => {
+            put_kind_of(mut w, x, 1, false, false)
             put_prop(mut w, c, bezier, binary.PATH)
         }
         .Rect { center, size, round, reversed } => {

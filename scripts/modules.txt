@@ -23,28 +23,28 @@
 core   68   raster.scan_row raster.over_row raster.fill_rows raster.unpremultiply_row eval.walk geom.stroke geom.trim_run
 
 # Path booleans, all modifiers but trims, repeaters, mask expansion, 3D layers, cameras and auto-orient.
-shapes 16.5 eval.modify eval.expand eval.pose eval.look eval.filmed
+shapes 12.8 eval.modify eval.expand eval.pose eval.look eval.filmed
 ? "ty":\s*"(r[dp]|pb|zz|op|tw)"|"mm":\s*[2-5]|"ddd":\s*1|"ao":\s*1
 
 # Common effects, layer styles, blurs and the blend modes that need floats.
-fx     20.7 eval.apply_effect eval.add_styles eval.after_effect eval.reaching raster.apply_fx raster.fx_reach raster.mix_rare raster.bring_back
-? "ty":\s*2[0-589]\b|"sy":\s*\[\s*\{|"bm":\s*([36-9]|1[0-57])\b|"ADBE (Geometry2|Ramp|HUE|Bright|Inv|Black|Thr|Shift|Simple)
+fx     20.4 eval.apply_effect eval.add_styles eval.after_effect eval.reaching eval.drop_untouched raster.apply_fx raster.fx_reach raster.mix_rare raster.bring_back
+? "ty":\s*2[013-589]\b|"sy":\s*\[\s*\{|"bm":\s*([36-9]|1[0-57])\b|"ADBE (Geometry2|HUE|Bright|Inv|Black|Thr|Shift|Simple)
 
 # Text layers.
-text   20.2 eval.text_layer engine.begin_text engine.read_want engine.take_glyph raster.stencil_row
-? "t":\s*\{\s*"d":
+text   18.6 eval.text_layer engine.begin_text engine.read_want engine.take_glyph raster.stencil_row
+? "t":\s*\{\s*"[adpm]":\s*[\[{]
 
 # Lottie JSON. Everything needs it that is not compiled, which a URL says at its end and data at its start.
 parse  15.5 parse.load_json parse.Slots.set
 ? ^(?![\xb1\xb2]|[^{]*\.blo([?#]|$))[^]
 
 # Archives and compressed files.
-zip    4.1  +parse parse.load_packed
+zip    6.9  +parse parse.load_packed engine.embedded engine.drop_embedded engine.wear
 ? ^PK|\.lottie([?#]|$)
 
-# Rare effects: those that move pixels, and wipes.
+# Rare effects: wipes, strokes along masks, gradients and those that move pixels.
 warp   9.2  eval.apply_mover eval.add_gradients raster.apply_warp raster.move_pixels
-? "ty":\s*2[67]\b|"ADBE (Linear|Ven|Corner|Tile|Bulge)
+? "ty":\s*(8|2[267])\b|"ADBE (Ramp|Stroke|Linear|Ven|Corner|Tile|Bulge)
 
 # Compiled animations.
 binary 7.9 binary.read

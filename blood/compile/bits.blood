@@ -42,7 +42,9 @@ priv fn put_int(mut w: Writer, lane: u32, x: u32) {
 @overflow(wrap)
 priv fn put_signed(mut w: Writer, lane: u32, x: i32) { put_int(mut w, lane, (x << 1 ^ x >> 31).to_u32()) }
 
-priv fn put_raw(mut w: Writer, x: f32) { for i in 0..4u32 { w.lanes[binary.BITS].push((x.to_bits() >> 24 - i * 8).to_u8()) } }
+priv fn put_raw(mut w: Writer, x: f32) { put_word(mut w, x.to_bits()) }
+
+priv fn put_word(mut w: Writer, x: u32) { for i in 0..4u32 { w.lanes[binary.BITS].push((x >> 24 - i * 8).to_u8()) } }
 
 priv fn put_scaled(mut w: Writer, lane: u32, x: f32, grid: u32) { if grid == binary.RAW { put_raw(mut w, x) } else { put_signed(mut w, lane, to_grid(x, grid)) } }
 
@@ -81,9 +83,9 @@ priv fn joined(w: Writer) -> Vec<u8> {
     out
 }
 
-priv fn finish(w: Writer, assets: [parse.Asset]) -> Vec<u8> {
+priv fn finish(w: Writer, files: Vec<Vec<u8>>) -> Vec<u8> {
     let body = joined(w)
-    for a in assets { for b in a.data { body.push(b) } }
+    for f in files { for b in f { body.push(b) } }
     let out: Vec<u8> = []
     for b in binary.MAGIC { out.push(b) }
     let sum = binary.checksum(body)

@@ -20,6 +20,7 @@ export interface Exports {
   bl_render(h: bigint, id: number, fresh: number, px: number, len: number, rect: number, n: number): number
   bl_glyph_want(h: bigint, id: number, index: number, out: number, n: number, nums: number, m: number): number
   bl_glyph(h: bigint, id: number, slot: number, w: number, height: number, ptr: number, len: number, nums: number, m: number): number
+  bl_theme(h: bigint, id: number, name: number, len: number): number
   bl_slot(h: bigint, id: number, name: number, nameLen: number, json: number, jsonLen: number): number
 }
 
@@ -41,6 +42,7 @@ export const enum Text {
   Warning,
   FontStyle,
   FontSource,
+  Theme,
 }
 
 export const enum Tick {
@@ -80,9 +82,6 @@ export class Engine {
   #coming = new Map<Part, Promise<void>>()
   #h: bigint
   #scratch: number
-  #bytes = new Uint8Array()
-  #floats = new Float32Array()
-  #ints = new Int32Array()
 
   constructor({ exports, has, extend }: Core) {
     this.#x = exports
@@ -98,13 +97,7 @@ export class Engine {
 
   /** The current memory. Growing it detaches older views, so never keep the result across calls. */
   get bytes() {
-    const { buffer } = this.#x.memory
-    if (this.#bytes.buffer !== buffer) {
-      this.#bytes = new Uint8Array(buffer)
-      this.#floats = new Float32Array(buffer)
-      this.#ints = new Int32Array(buffer)
-    }
-    return this.#bytes
+    return new Uint8Array(this.#x.memory.buffer)
   }
 
   alloc(size: number): number {
@@ -165,8 +158,11 @@ export class Engine {
   }
 
   info(id: number): AnimationInfo & { images: number } {
-    check(this.#x.bl_info(this.#h, id, this.#scratch, 9))
-    const [width, height, frameRate, firstFrame, lastFrame, images, markers, , warnings] = this.numbers(9)
+    check(this.#x.bl_info(this.#h, id, this.#scratch, 15))
+    const numbers = this.numbers(15)
+    const [width, height, frameRate, firstFrame, lastFrame, images, markers, , warnings, themes, autoplay, loops, speed, bounce] = numbers
+    const background = new Uint32Array(numbers.buffer)[14]
+    const texts = (kind: Text, length: number) => Array.from({ length }, (_, i) => this.text(id, kind, i))
     return {
       width: width!,
       height: height!,
@@ -174,18 +170,24 @@ export class Engine {
       firstFrame: firstFrame!,
       lastFrame: lastFrame!,
       duration: (lastFrame! - firstFrame!) / frameRate!,
-      markers: Array.from({ length: markers! }, (_, i) => {
-        const { text, a, b } = this.text(id, Text.Marker, i)
-        return { name: text, start: a, duration: b }
-      }),
-      warnings: Array.from({ length: warnings! }, (_, i) => this.text(id, Text.Warning, i).text),
+      markers: texts(Text.Marker, markers!).map(({ text, a, b }) => ({ name: text, start: a, duration: b })),
+      themes: texts(Text.Theme, themes!).map(({ text }) => text),
+      settings: {
+        autoplay: !!autoplay,
+        loop: loops! > 1 ? loops! : !loops,
+        speed: Math.abs(speed!),
+        direction: speed! < 0 ? -1 : 1,
+        bounce: !!bounce,
+      },
+      background: background ? `#${background.toString(16).padStart(8, '0')}` : undefined,
+      warnings: texts(Text.Warning, warnings!).map(({ text }) => text),
       images: images!,
     }
   }
 
   /** A string of the file with the two numbers that belong to it. */
   text(id: number, kind: Text, index: number): { text: string; a: number; b: number } {
-    const read = (ptr: number, room: number) => check(this.#x.bl_string(this.#h, id, kind, index, ptr, room, this.#scratch, 2))
+    const read = (ptr: number, room: number) => check(this.#x.bl_string(this.#h, id, kind, index, ptr, room, this.#scratch, 4))
     const length = read(0, 0)
     const text = this.lend(new Uint8Array(length), (ptr) => {
       read(ptr, length)
@@ -216,27 +218,28 @@ export class Engine {
     )
   }
 
+  theme(id: number, name: string) {
+    const data = new TextEncoder().encode(name)
+    check(this.lend(data, (ptr) => this.#x.bl_theme(this.#h, id, ptr, data.length)))
+  }
+
   /** Answers `Tick` bits and sets `frame` and `loops`. */
   tick(id: number, now: number): number {
     const bits = check(this.#x.bl_tick(this.#h, id, now, this.#scratch, 2))
-    void this.bytes
-    this.frame = this.#floats[this.#scratch >> 2]!
-    this.loops = this.#floats[(this.#scratch >> 2) + 1]!
+    ;[this.frame, this.loops] = this.numbers(2) as unknown as [number, number]
     return bits
   }
 
   /** Draws into `size` bytes at `px`. Answers whether anything changed and sets `rect`. */
   render(id: number, fresh: boolean, px: number, size: number): boolean {
     const changed = check(this.#x.bl_render(this.#h, id, +fresh, px, size, this.#scratch, 4))
-    void this.bytes
-    this.rect.set(this.#ints.subarray(this.#scratch >> 2, (this.#scratch >> 2) + 4))
+    this.rect.set(new Int32Array(this.#x.memory.buffer, this.#scratch, 4))
     return changed > 0
   }
 
   /** The first numbers of the last answer. */
   numbers(count: number) {
-    void this.bytes
-    return this.#floats.slice(this.#scratch >> 2, (this.#scratch >> 2) + count)
+    return new Float32Array(this.#x.memory.buffer, this.#scratch, count).slice()
   }
 
   /** Runs `use` with a copy of `data` in wasm memory. A trap leaks the copy; the engine is replaced then. */

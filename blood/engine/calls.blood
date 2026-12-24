@@ -8,20 +8,16 @@ priv const NEEDS_RENDER: u32 = 1
 pub fn engine_new() -> u64 { engine_open() }
 
 /// The host has loaded these modules. Until then the features in them are left out.
-pub fn have(h: u64, modules: u32) -> i32 {
-    lend<Engine, i32>(h, ENGINE) { mut e =>
-        e.modules |= modules
-        0
-    } ?? BAD_ID
-}
+pub fn have(h: u64, modules: u32) -> i32 { if add_modules(h, modules) is .Some(_) { 0 } else { BAD_ID } }
 
 pub fn load(h: u64, data: [u8]) -> i32 {
     let reader = if binary.is_binary(data) { dlist.BINARY } else if parse.is_packed(data) { dlist.ZIP } else { dlist.PARSE }
-    let missing = reader & ~modules_of(h)
+    let .Some(there) = add_modules(h, 0) else { return BAD_ID }
+    let missing = reader & ~there
     if missing != 0 { return NEEDS - missing.to_i32() }
     if reader == dlist.BINARY {
-        let binary.File { comp, assets } = move try { binary.read(data)? } catch { _ => return UNSUPPORTED }
-        return anim_add(h, Anim.of(move comp, [], move assets, []))
+        let binary.File { comp, settings } = move try { binary.read(data)? } catch { _ => return DAMAGED }
+        return anim_add(h, Anim.of(move comp, settings, parse.Slots.none(), [], []))
     }
     let anim = try { Anim.load(data)? } catch { e => return error_code(e) }
     anim_add(h, move anim)
@@ -35,31 +31,43 @@ pub fn error_code(e: parse.Error) -> i32 {
 }
 
 /// The modules an animation takes to be drawn in full.
-pub fn needs(h: u64, id: u32) -> i32 { with_anim(h, id) { mut a => eval.needs(a.comp).to_i32() } }
+pub fn needs(h: u64, id: u32) -> i32 {
+    let .Some(held) = check_out_anim(h, id) else { return BAD_ID }
+    defer put_back_anim(move held)
+    eval.needs(held.anim.view().comp).to_i32()
+}
 
 pub fn unload(h: u64, id: u32) -> i32 { anim_remove(h, id) }
 
 pub fn info(h: u64, id: u32, mut out: [f32]) -> i32 {
-    with_anim(h, id) { mut a =>
-        let c = a.comp
-        let info = [
-            c.width, c.height, c.fps, c.in_point, c.out_point
-            c.images.len().to_f32(), c.markers.len().to_f32(), c.fonts.len().to_f32(), a.warnings.len().to_f32()
-        ]
-        for i in 0..std.num.min(info.len(), out.len()) { out[i] = info[i] }
-        0
-    }
+    let .Some(held) = check_out_anim(h, id) else { return BAD_ID }
+    defer put_back_anim(move held)
+    let a = held.anim.view()
+    let c = a.comp
+    let s = a.settings
+    let info = [
+        c.width, c.height, c.fps, c.in_point, c.out_point
+        c.images.len().to_f32(), c.markers.len().to_f32(), c.fonts.len().to_f32(), a.warnings.len().to_f32()
+        a.slots.themes.len().to_f32(), if s.autoplay { 1.0 } else { 0.0 }, s.loops.to_f32(), s.speed
+        if s.bounce { 1.0 } else { 0.0 }, std.f32.from_bits(s.background)
+    ]
+    for i in 0..std.num.min(info.len(), out.len()) { out[i] = info[i] }
+    0
 }
 
 pub fn view_size(h: u64, id: u32, w: u32, height: u32, fit: u32, ax: f32, ay: f32) -> i32 {
     let .Some(mode) = Fit.from_code(fit) else { return BAD_ARGUMENT }
-    with_anim(h, id) { mut a => if a.set_view(w, height, mode, ax, ay) { 0 } else { TOO_BIG } }
+    let .Some(held) = check_out_anim(h, id) else { return BAD_ID }
+    defer put_back_anim(move held)
+    let a = held.anim.view_of_mut()
+    if a[0].set_view(w, height, mode, ax, ay) { 0 } else { TOO_BIG }
 }
 
 pub fn command(h: u64, id: u32, cmd: u32, a: f32, b: f32) -> i32 {
-    with_anim(h, id) { mut anim =>
-        if apply(mut anim.player, cmd, a, b) { 0 } else { BAD_ARGUMENT }
-    }
+    let .Some(held) = check_out_anim(h, id) else { return BAD_ID }
+    defer put_back_anim(move held)
+    let anim = held.anim.view_of_mut()
+    if apply(mut anim[0].player, cmd, a, b) { 0 } else { BAD_ARGUMENT }
 }
 
 priv fn apply(mut p: playback.Player, cmd: u32, a: f32, b: f32) -> bool {
@@ -81,43 +89,76 @@ priv fn apply(mut p: playback.Player, cmd: u32, a: f32, b: f32) -> bool {
 }
 
 pub fn tick(h: u64, id: u32, now_ms: f64, mut out: [f32]) -> i32 {
-    with_anim(h, id) { mut a =>
-        let events = a.player.tick(now_ms)
-        if a.needs_render() { events |= NEEDS_RENDER }
-        if out.len() >= 2 {
-            out[0] = a.player.frame()
-            out[1] = a.player.loops_done().to_f32()
-        }
-        events.to_i32()
+    let .Some(held) = check_out_anim(h, id) else { return BAD_ID }
+    defer put_back_anim(move held)
+    let a = held.anim.view_of_mut()
+    let events = a[0].player.tick(now_ms)
+    if a[0].needs_render() { events |= NEEDS_RENDER }
+    if out.len() >= 2 {
+        out[0] = a[0].player.frame()
+        out[1] = a[0].player.loops_done().to_f32()
     }
+    events.to_i32()
 }
 
 pub fn render(h: u64, id: u32, fresh: u32, mut px: [u8], mut rect: [i32]) -> i32 {
-    with_shared(h) { mut s =>
-        with_anim(h, id) { mut a =>
-            if px.len() != a.width.to_u64() * a.height.to_u64() * 4 { return BAD_ARGUMENT }
-            if fresh == 0 && !a.needs_render() { return 0 }
-            let area: [i32; 4] = [0, 0, 0, 0]
-            if !a.render(mut s, fresh != 0, mut px, mut area) { return 0 }
-            for i in 0..std.num.min(rect.len(), 4) { rect[i] = area[i] }
-            1
-        }
-    }
+    let .Some(held) = check_out_anim(h, id) else { return BAD_ID }
+    defer put_back_anim(move held)
+    let a = held.anim.view_of_mut()
+    if px.len() != a[0].width.to_u64() * a[0].height.to_u64() * 4 { return BAD_ARGUMENT }
+    if fresh == 0 && !a[0].needs_render() { return 0 }
+    let .Some(shared) = check_out_shared(h) else { return BAD_ID }
+    let s = shared.buffers.view_of_mut()
+    let area: [i32; 4] = [0, 0, 0, 0]
+    let changed = a[0].render(mut s[0], fresh != 0, mut px, mut area)
+    put_back_shared(move shared)
+    if !changed { return 0 }
+    for i in 0..std.num.min(rect.len(), 4) { rect[i] = area[i] }
+    1
 }
 
 /// A slot nothing refers to is a mistake worth hearing about, hence `BAD_ARGUMENT`.
 pub fn slot(h: u64, id: u32, name: [u8], json: [u8]) -> i32 {
     let id_text = try { std.text.from_utf8_slice(name)? } catch { Malformed => return BAD_ARGUMENT }
-    with_anim(h, id) { mut a =>
-        if a.slots.len() == 0 { return BAD_ARGUMENT }
-        a.dirty = true
-        match (try a.slots[0].set(mut a.comp, id_text, json)) {
-            .Ok(used) => if used { 0 } else { BAD_ARGUMENT },
-            .Err(e) => error_code(e),
-        }
+    let .Some(held) = check_out_anim(h, id) else { return BAD_ID }
+    defer put_back_anim(move held)
+    let a = held.anim.view_of_mut()
+    set_slot(mut a[0], id_text, json)
+}
+
+priv fn set_slot(mut a: Anim, name: str, json: [u8]) -> i32 {
+    // The code for them is only there if there can be some.
+    if !a.slots.any() { return BAD_ARGUMENT }
+    a.dirty = true
+    match (try a.slots.set(mut a.comp, name, json)) {
+        .Ok(used) => if used { 0 } else { BAD_ARGUMENT },
+        .Err(e) => error_code(e),
+    }
+}
+
+/// Puts on a theme of the archive, or takes it off with "".
+pub fn theme(h: u64, id: u32, name: [u8]) -> i32 {
+    let .Some(held) = check_out_anim(h, id) else { return BAD_ID }
+    defer put_back_anim(move held)
+    let a = held.anim.view_of_mut()
+    if a[0].slots.themes.len() == 0 { return if name.is_empty() { 0 } else { BAD_ARGUMENT } }
+    wear(mut a[0], name)
+}
+
+/// Only archives have themes, so this is in the module that unpacks them.
+@inline(never)
+priv fn wear(mut a: Anim, name: [u8]) -> i32 {
+    let theme = try { std.text.from_utf8_slice(name)? } catch { Malformed => return BAD_ARGUMENT }
+    a.dirty = true
+    match (try a.slots.wear(mut a.comp, theme)) {
+        .Ok(known) => if known { 0 } else { BAD_ARGUMENT },
+        .Err(e) => error_code(e),
     }
 }
 
 pub fn image(h: u64, id: u32, index: u32, w: u32, height: u32, rgba: [u8]) -> i32 {
-    with_anim(h, id) { mut a => if a.set_image(index, w, height, rgba) { 0 } else { BAD_ARGUMENT } }
+    let .Some(held) = check_out_anim(h, id) else { return BAD_ID }
+    defer put_back_anim(move held)
+    let a = held.anim.view_of_mut()
+    if a[0].set_image(index, w, height, rgba) { 0 } else { BAD_ARGUMENT }
 }

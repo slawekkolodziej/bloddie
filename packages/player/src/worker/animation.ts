@@ -105,7 +105,7 @@ export class Animation implements Paced {
     const [skipped, missing] = await Promise.all([
       images
         ? loadImages().then(
-            (it) => it.supplyImages(engine, handle, images, this.url, alive),
+            (it) => it.supplyImages(engine, handle, images, data, this.url, alive),
             (error) => [`Images were left out: ${error.message}`],
           )
         : [],
@@ -115,6 +115,7 @@ export class Animation implements Paced {
     if (!alive()) return engine.unload(handle), false
     this.engine = engine
     this.info = info
+    this.options = { ...info.settings, ...this.options }
     this.#handle = handle
     this.#resized = true
     return true
@@ -158,8 +159,15 @@ export class Animation implements Paced {
     // `fit`, `align`, `maxPixels` and `maxPixelRatio`. The others must not make it draw everything again.
     if (/fit|align|max/.test(`${Object.keys(options)}`)) this.#resized = true
     this.dirty = true
-    // Last, because it is the one that can fail.
-    if ('segment' in options) run(Cmd.Segment, ...this.#segment(segment))
+    // Last, because these can fail, and one that does must not stop the other.
+    try {
+      if ('theme' in options) {
+        this.engine.theme(this.#handle, options.theme ?? '')
+        this.#gather()
+      }
+    } finally {
+      if ('segment' in options) run(Cmd.Segment, ...this.#segment(segment))
+    }
   }
 
   slot(name: string, json: string) {
@@ -169,6 +177,12 @@ export class Animation implements Paced {
     const { engine } = this
     if (!engine) return
     engine.slot(this.#handle, name, json)
+    this.#gather()
+  }
+
+  /** Gets the modules that a slot or a theme made necessary. */
+  #gather() {
+    const engine = this.engine!
     const needs = engine.needs(this.#handle)
     if (!(needs & ~this.#asked)) return
     this.#asked |= needs
@@ -189,8 +203,7 @@ export class Animation implements Paced {
     const marker = this.info!.markers.find(({ name }) => /^reduced.?motion$/i.test(name))
     this.command(Cmd.Pause)
     // A loop has no end worth showing; something that plays once was made to arrive somewhere.
-    this.stills = [this.options.loop ? 0.25 : 1, 0.5, 0.75, 0].map((part) => [Cmd.SeekPart, part])
-    if (this.options.loop) this.stills.unshift([Cmd.SeekPart, 0.5])
+    this.stills = (this.options.loop ? [0.5, 0.25, 0.75, 0] : [1, 0.5, 0.75, 0]).map((part) => [Cmd.SeekPart, part])
     if (marker) this.stills.unshift([Cmd.Seek, marker.start])
     this.#posing = true
   }
@@ -232,7 +245,7 @@ export class Animation implements Paced {
         engine.command(this.#handle, ...still)
         this.#render(engine, true)
         const pixels = new Uint32Array(engine.bytes.buffer, this.#px, this.#pxSize >> 2)
-        blank = !pixels.some((pixel) => pixel !== 0)
+        blank = !pixels.some(Boolean)
         if (!blank) break
       }
       // Text may be all there is to see, so with fonts on their way the search is repeated.

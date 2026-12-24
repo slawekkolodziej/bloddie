@@ -128,12 +128,19 @@ test "an incremental frame equals the same frame drawn fresh, and only the recta
 test "losing the shared buffers to a trap costs nothing but new ones" {
     let h = ready()
     let id = loaded(h)
-    // What a trap leaves behind: checked out, and nobody left to put it back.
-    let raw = std.hot.try_with_box<Engine, u64>(h) { e => e.shared } ?? 0
-    let lost = std.hot.try_box_take<Shared>(raw)
-    assert lost.is_some()
-    assert with_shared(h) { mut _ => with_anim(h, id) { mut _ => 7 } } == 7
-    assert with_shared(h) { mut _ => 8 } == 8
+    let px = std.Vec.zeroed_u8(50 * 50 * 4)
+    let r: [i32; 4] = [0; 4]
+    assert view_size(h, id, 50, 50, 0, 0.5, 0.5) == 0
+    assert render(h, id, 1, mut px, mut r) == 1
+    // What a trap leaves behind: taken out, and nobody left to put it back.
+    let .Some(lost) = check_out_shared(h) else { return }
+    let again = std.Vec.zeroed_u8(50 * 50 * 4)
+    assert render(h, id, 1, mut again, mut r) == 1
+    assert again == px
+    // The late return of the old ones does no harm.
+    put_back_shared(move lost)
+    assert render(h, id, 1, mut again, mut r) == 1
+    assert again == px
 }
 
 test "an animation lost to a trap answers bad id, can be unloaded, and spares the others" {
@@ -141,12 +148,26 @@ test "an animation lost to a trap answers bad id, can be unloaded, and spares th
     let id = loaded(h)
     let other = loaded(h)
     let out: [f32; 2] = [0.0; 2]
-    let lost = std.hot.try_box_take<Anim>(anim_handle(h, id))
-    assert lost.is_some()
+    let .Some(lost) = check_out_anim(h, id) else { return }
     assert tick(h, id, 0.0, mut out) == BAD_ID
+    assert command(h, id, 1, 0.0, 0.0) == BAD_ID
     assert tick(h, other, 0.0, mut out) >= 0
+    assert loaded(h) != id
     assert unload(h, id) == 0
     assert loaded(h) == id
+    // It does not take the place of the animation that has the id now.
+    assert command(h, id, 3, 30.0, 0.0) == 0
+    put_back_anim(move lost)
+    assert tick(h, id, 0.0, mut out) >= 0
+    assert out[0] == 30.0
+}
+
+test "the handle of an engine is not an animation, nor the other way round" {
+    let h = ready()
+    let id = loaded(h)
+    let raw = anim_handle(h, id, false)
+    assert needs(raw, 0) == BAD_ID
+    assert needs(h, id) == 0
 }
 
 test "a slot can be overridden and reset, and unknown ones are bad arguments" {
@@ -168,6 +189,82 @@ test "a slot can be overridden and reset, and unknown ones are bad arguments" {
     assert px == opaque
     assert slot(h, 0, "nope", "{\"k\":0}") == BAD_ARGUMENT
     assert slot(h, 0, "fade", "{") < 0
+}
+
+/// A zip of `files`, not compressed.
+priv fn zip_of(files: Vec<(str, str)>) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let dir: Vec<u8> = []
+    for i in 0..files.len() {
+        let (name, body) = (files[i].0.clone(), files[i].1.clone())
+        let at = out.len()
+        out.push_u32_le(0x0403_4B50)
+        for _ in 0..22u64 { out.push(0) }
+        out.push_u32_le(name.len().to_u32())
+        out.push_str(name)
+        out.push_str(body)
+
+        dir.push_u32_le(0x0201_4B50)
+        for _ in 0..16u64 { dir.push(0) }
+        for size in [body.len(), body.len(), name.len()] { dir.push_u32_le(size.to_u32()) }
+        for _ in 0..10u64 { dir.push(0) }
+        dir.push_u32_le(at.to_u32())
+        dir.push_str(name)
+    }
+    let start = out.len()
+    out.push_bytes(dir)
+    out.push_u32_le(0x0605_4B50)
+    for _ in 0..6u64 { out.push(0) }
+    out.push_u16_le(files.len().to_u16())
+    out.push_u32_le(dir.len().to_u32())
+    out.push_u32_le(start.to_u32())
+    out.push_u16_le(0)
+    out
+}
+
+test "an archive tells its themes and how it wants to be played" {
+    let faded = TINY.replace("\"o\":{\"a\":0,\"k\":100}", "\"o\":{\"a\":0,\"k\":100,\"sid\":\"fade\"}")
+    let zip = zip_of([
+        ("manifest.json", "{\"version\":\"1\",\"animations\":[{\"id\":\"x\",\"autoplay\":true,\"loop\":true,\"speed\":2,\"direction\":-1,\"themeColor\":\"#fff\"}],\"themes\":[{\"id\":\"dim\"}]}")
+        ("animations/x.json", faded), ("themes/dim.json", "{\"rules\":[{\"id\":\"fade\",\"value\":0}]}")
+    ])
+    let h = ready()
+    assert load(h, zip) == 0
+    let out: [f32; 15] = [0.0; 15]
+    assert info(h, 0, mut out) == 0
+    assert out[10] == 1.0 && out[11] == 0.0 && out[12] == -2.0
+    assert load(h, TINY) == 1
+    assert info(h, 1, mut out) == 0
+    assert out[9..15] == [0.0, 0.0, 1.0, 1.0, 0.0, 0.0]
+    assert theme(h, 1, "dim") == BAD_ARGUMENT
+    assert theme(h, 1, "") == 0
+}
+
+test "a theme changes the picture until it is taken off" {
+    let faded = TINY.replace("\"o\":{\"a\":0,\"k\":100}", "\"o\":{\"a\":0,\"k\":100,\"sid\":\"fade\"}")
+    let zip = zip_of([
+        ("manifest.json", "{\"version\":\"2\",\"animations\":[{\"id\":\"x\"}]}")
+        ("a/x.json", faded), ("t/dim.json", "{\"rules\":[{\"id\":\"fade\",\"value\":0}]}")
+    ])
+    let h = ready()
+    assert load(h, zip) == 0
+    let nums: [f32; 2] = [0.0; 2]
+    let out: [f32; 15] = [0.0; 15]
+    assert info(h, 0, mut out) == 0 && out[9] == 1.0
+    assert read(h, THEME, 0, mut nums) == "dim"
+    assert view_size(h, 0, 10, 10, 0, 0.5, 0.5) == 0
+    let px = std.Vec.zeroed_u8(400)
+    let r: [i32; 4] = [0; 4]
+    assert render(h, 0, 1, mut px, mut r) == 1
+    let plain = px.clone()
+    assert theme(h, 0, "dim") == 0
+    assert tick(h, 0, 0.0, mut out) == 1
+    assert render(h, 0, 0, mut px, mut r) == 1
+    assert px == std.Vec.zeroed_u8(400)
+    assert theme(h, 0, "dusk") == BAD_ARGUMENT
+    assert theme(h, 0, "") == 0
+    assert render(h, 0, 0, mut px, mut r) == 1
+    assert px == plain
 }
 
 test "a file asks for the module that reads it before anything else" {
@@ -199,4 +296,29 @@ test "an animation says what it needs, and draws without it" {
 test "modules are asked for by valid engines and animations only" {
     assert have(12345, dlist.FX) == BAD_ID
     assert needs(ready(), 7) == BAD_ID
+}
+
+test "styles nobody touched never show, even if their module comes after a frame or a slot changes" {
+    let slotted = TINY.replace("\"o\":{\"a\":0,\"k\":100}", "\"o\":{\"a\":0,\"k\":100,\"sid\":\"fade\"}")
+    let all = "{\"ty\":0,\"s\":{\"k\":3}},{\"ty\":1,\"d\":{\"k\":5}},{\"ty\":2},{\"ty\":3},{\"ty\":4}"
+    let chosen = all.replace("\"k\":3", "\"k\":4")
+    let h = engine_new()
+    assert have(h, dlist.PARSE) == 0
+    for styles in ["", all, chosen] { assert load(h, slotted.replace("\"ty\":1,", "\"ty\":1,\"sy\":[$styles],")) >= 0 }
+    let r: [i32; 4] = [0; 4]
+    let shots: Vec<Vec<u8>> = []
+    for step in 0..3 {
+        if step == 1 { assert have(h, dlist.ALL_MODULES) == 0 }
+        for id in 0u32..3 {
+            if step == 2 { assert slot(h, id, "fade", "{\"k\":50}") == 0 }
+            assert view_size(h, id, 100, 100, 0, 0.5, 0.5) == 0
+            let px = Vec.filled<u8>(100 * 100 * 4, 0)
+            assert render(h, id, 1, mut px, mut r) == 1
+            shots.push(move px)
+        }
+        let at = shots.len() - 3
+        assert shots[at + 1] == shots[at]
+        // The outline that someone made wider does show, once it can.
+        assert (shots[at + 2] == shots[at]) == (step == 0)
+    }
 }

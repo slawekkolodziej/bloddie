@@ -4,8 +4,13 @@ namespace compile
 /// Why an animation has to stay a Lottie file.
 pub struct Unfit { pub reason: str }
 
-/// Writes a composition for `binary.read`, with the images and fonts that come along.
-pub fn write(c: model.Comp, assets: [parse.Asset]) -> Vec<u8> fails { Unfit } {
+/// The file of image `index`, as it is.
+pub struct Picture { pub index: u32, pub data: Vec<u8> }
+
+/// Writes a composition for `binary.read`, with the images that come along.
+pub fn write(c: model.Comp, settings: parse.Settings, pictures: [Picture]) -> Vec<u8> fails { Unfit } {
+    let files: Vec<Vec<u8>> = [[] for _ in c.images]
+    for p in pictures { files[p.index] = p.data.clone() }
     let w = new_writer()
     for x in [c.width, c.height, c.fps, c.in_point, c.out_point] { put_number(mut w, binary.NUMBER, x) }
     put_int(mut w, binary.COUNT, c.markers.len().to_u32())
@@ -15,8 +20,10 @@ pub fn write(c: model.Comp, assets: [parse.Asset]) -> Vec<u8> fails { Unfit } {
         put_number(mut w, binary.NUMBER, m.duration)
     }
     put_int(mut w, binary.COUNT, c.images.len().to_u32())
-    for m in c.images {
-        put_name(mut w, c.names[m.src])
+    for i in 0..c.images.len() {
+        let m = c.images[i]
+        put_name(mut w, if files[i].is_empty() { c.names[m.src] } else { "" })
+        put_int(mut w, binary.COUNT, files[i].len().to_u32())
         put_number(mut w, binary.NUMBER, m.width)
         put_number(mut w, binary.NUMBER, m.height)
     }
@@ -42,13 +49,11 @@ pub fn write(c: model.Comp, assets: [parse.Asset]) -> Vec<u8> fails { Unfit } {
         put_int(mut w, binary.LINK, if g.comp == model.NONE { 0 } else { place[g.comp] + 1 })
         put_list(mut w, c, g.items)
     }
-    put_int(mut w, binary.COUNT, assets.len().to_u32())
-    for a in assets {
-        put_int(mut w, binary.ENUM, if a.kind == .Image { 0 } else { 1 })
-        put_int(mut w, binary.LINK, a.index)
-        put_int(mut w, binary.COUNT, a.data.len().to_u32())
-    }
-    let file = finish(w, assets)
+    put_int(mut w, binary.FLAGS, (if settings.autoplay { 1 } else { 0 }) + (if settings.bounce { 2 } else { 0 }))
+    put_int(mut w, binary.NUMBER, std.num.min<u32>(settings.loops, 1 << 24))
+    put_number(mut w, binary.NUMBER, settings.speed)
+    put_word(mut w, settings.background)
+    let file = finish(w, files)
     // The reader has limits, and it has the last word on them.
     let _ = binary.read(file) catch { _ => fail Unfit { reason: "it is nested too deeply or too large" } }
     file

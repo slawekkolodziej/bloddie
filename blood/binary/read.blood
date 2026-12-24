@@ -4,9 +4,9 @@ namespace binary
 pub fn is_binary(b: [u8]) -> bool { b.len() > HEAD && b[0] == MAGIC[0] && b[1] == MAGIC[1] && b[2] == MAGIC[2] }
 
 pub struct File {
+    /// Images that came along say in `Image.data` where in the file they are.
     pub comp: model.Comp
-    /// Images and fonts.
-    pub assets: Vec<parse.Asset>
+    pub settings: parse.Settings
 }
 
 /// Reads what `compile` wrote. Everything the parser promises about a composition holds for the result,
@@ -19,24 +19,21 @@ pub fn read(b: [u8]) -> File fails { Bad } {
     let src = b[HEAD..]
     if checksum(src) != sum { fail Bad {} }
     let r = Reader {
-        src, at: [0; 178], end: [0; 178], bad: false, assets: [], c: model.Comp.new(), p: [ZERO; 13], n: [0.0; 17], last: [],
+        src, at: [0; 178], end: [0; 178], bad: false, sizes: [], c: model.Comp.new(), p: [ZERO; 13], n: [0.0; 17], last: [],
         props: [], pools: [], lists: [], drawn: 0, deepest: 0, eases: [], shapes: [], layer: blank_layer()
     }
     let end = find_lanes(mut r)
     if end == 0 { fail Bad {} }
-    file(mut r)
-    for _ in 0..entries(mut r) {
-        let kind: parse.AssetKind = if int(mut r, ENUM) == 0 { .Image } else { .Font }
-        let index = int(mut r, LINK)
-        let len = int(mut r, COUNT)
-        if r.bad || len > src.len() - end { fail Bad {} }
-        r.assets.push(parse.Asset { kind, index, path: "", data: std.slice.to_vec(src[end..end + len.to_u64()]) })
+    let settings = file(mut r)
+    for i in 0..r.sizes.len() {
+        let len = r.sizes[i]
+        if len > src.len() - end { fail Bad {} }
+        if len > 0 { r.c.images[i].data = model.Span { at: (HEAD + end).to_u32(), len } }
         end += len.to_u64()
     }
     if r.bad || end != src.len() { fail Bad {} }
-    let f = File { comp: model.Comp.new(), assets: [] }
+    let f = File { comp: model.Comp.new(), settings }
     std.mem.swap(mut f.comp, mut r.c)
-    std.mem.swap(mut f.assets, mut r.assets)
     f
 }
 
@@ -73,7 +70,7 @@ priv fn blank_layer() -> model.Layer {
 }
 
 @overflow(wrap)
-priv fn file(mut r: Reader) {
+priv fn file(mut r: Reader) -> parse.Settings {
     let t = NOTHING
     put(mut r.c.transforms, model.Transform {
         anchor: t, pos: t, split: false, pos_y: t, pos_z: t, scale: t, rot: t, rot_x: t, rot_y: t, orient: t, opacity: t, skew: t, skew_axis: t
@@ -93,6 +90,8 @@ priv fn file(mut r: Reader) {
     }
     for _ in 0..entries(mut r) {
         let src = name(mut r)
+        let size = int(mut r, COUNT)
+        put(mut r.sizes, size)
         numbers(mut r, 2)
         put(mut r.c.images, model.Image { name: 0, src, width: r.n[0], height: r.n[1] })
     }
@@ -125,6 +124,8 @@ priv fn file(mut r: Reader) {
         if g.comp != model.NONE && texts[g.comp] { r.bad = true }
         put(mut r.c.glyphs, g)
     }
+    let flags = int(mut r, FLAGS)
+    parse.Settings { autoplay: flags & 1 != 0, bounce: flags & 2 != 0, loops: int(mut r, NUMBER), speed: number(mut r, NUMBER), background: word(mut r) }
 }
 
 /// How many entries a list has, none after a mistake.

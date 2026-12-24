@@ -77,8 +77,9 @@ parallel and shows the first frame when they are there.
 
 On a slow connection the order of downloads matters more than their size. `node test/load-cost.ts` in
 `packages/player` measures it with 4x slower CPUs, 1.6 Mbps and round trips of 150 ms, from creating the
-player to the first frame: about 0.7 s for a file that needs only the core, of which 0.6 s are the core
-itself, and 0.8 s with a module.
+player to the first frame. For the median file from a website (docs/corpus.md): 0.7 s if it needs only the
+core, of which 0.6 s are the core itself, 0.8 s with a module or as an archive, and 1.8 s with 150 KB of
+embedded images.
 
 - **The page gets the core, the worker its own code, at the same time.** The page only starts the download
   and hands over the compiled module; compiling happens on other threads. If that fails, the worker does it.
@@ -86,7 +87,11 @@ itself, and 0.8 s with a module.
   lines with `?` in `scripts/modules.txt`, while the core is still arriving. The engine has the last word: a
   module nobody guessed is loaded later, and one guessed wrong is not used.
 
-Each saves a round trip.
+Each saves a round trip. Of 178 website files that need a module, 149 have all of theirs guessed; the rest
+are archives, whose text cannot be searched before the module that unpacks them is there.
+
+Decoded images can weigh far more than the file. `images.ts` keeps those of one animation within 64 MB, by
+making all of them smaller by the same factor.
 
 ## Size budget (gzip)
 

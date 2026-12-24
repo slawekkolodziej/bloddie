@@ -13,25 +13,24 @@ test "a compiled file breaks no promise, and compiling what it gives changes not
             let data = sample(name)
             if data.len() == 0 { continue }
             let l = parse.load(data)?
-            let file = compile.write(l.comp, l.assets)?
+            let pictures = [compile.Picture { index: a.index, data: a.data.clone() } for a in l.assets if a.kind == .Image]
+            let file = compile.write(l.comp, l.settings, pictures)?
             let again = binary.read(file)?
             let why = problem(again.comp) ?? ""
             assert why == ""
-            assert again.assets.len() == l.assets.len()
-            for i in 0..l.assets.len() {
-                assert again.assets[i].data == l.assets[i].data
-                assert again.assets[i].index == l.assets[i].index
+            assert again.settings == l.settings
+            for p in pictures {
+                let at = again.comp.images[p.index].data
+                assert file[at.at..at.at + at.len] == p.data
             }
-            // Embedded files are after everything that could differ.
-            let twice = compile.write(again.comp, again.assets)?
             // Compositions may change places, which changes nothing in size.
-            assert twice.len() == file.len()
+            assert compile.write(again.comp, again.settings, pictures)?.len() == file.len()
         }
     }
 }
 
 test "damage, another version and an empty file are errors" {
-    let file = compile.write(parse.load("{\"w\":9,\"h\":9,\"op\":9,\"layers\":[{\"ty\":3}]}")?.comp, [])?
+    let file = compile.write(parse.load("{\"w\":9,\"h\":9,\"op\":9,\"layers\":[{\"ty\":3}]}")?.comp, parse.UNSAID, [])?
     assert (try binary.read(file)).ok() is .Some(_)
     for i in 0..file.len() {
         let hurt = file.clone()
@@ -47,7 +46,7 @@ test "damage that the checksum misses never traps or breaks a promise" (seed: u6
         for name in SAMPLES {
             let data = sample(name)
             if data.len() == 0 || data.len() > 200_000 { continue }
-            let file = compile.write(parse.load(data)?.comp, [])?
+            let file = compile.write(parse.load(data)?.comp, parse.UNSAID, [])?
             for round in 0..60u64 {
                 let hurt = file.clone()
                 for _ in 0..1 + round % 5 {

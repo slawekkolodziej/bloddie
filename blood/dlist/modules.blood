@@ -14,7 +14,7 @@ pub const TEXT: u32 = 4
 pub const PARSE: u32 = 8
 /// Archives and compressed files.
 pub const ZIP: u32 = 24
-/// Rare effects: those that move pixels, and wipes.
+/// Rare effects: wipes, strokes along masks, gradients and those that move pixels.
 pub const WARP: u32 = 32
 /// Compiled animations.
 pub const BINARY: u32 = 64

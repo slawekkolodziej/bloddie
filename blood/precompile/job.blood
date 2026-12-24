@@ -11,7 +11,8 @@ pub const BAD_ARGUMENT: i32 = -5
 pub struct Job {
     priv comp: model.Comp
     priv warnings: Vec<str>
-    priv assets: Vec<parse.Asset>
+    priv settings: parse.Settings
+    priv pictures: Vec<compile.Picture>
     priv slots: bool
     priv problem: i32
     /// The answer of the last call that has one.
@@ -34,15 +35,16 @@ priv fn with_job(h: u64, f: (mut Job) -> i32) -> i32 {
 }
 
 pub fn open(data: [u8]) -> u64 {
-    let job = Job { comp: model.Comp.new(), warnings: [], assets: [], slots: false, problem: 0, out: [] }
+    let job = Job { comp: model.Comp.new(), warnings: [], settings: parse.UNSAID, pictures: [], slots: false, problem: 0, out: [] }
     match (move try parse.load(data)) {
         .Ok(loaded) => {
-            let parse.Loaded { comp, warnings, assets, slots, .. } = move loaded
+            let parse.Loaded { comp, warnings, assets, slots, settings, .. } = move loaded
             job.comp = move comp
             job.warnings = move warnings
-            job.assets = move assets
+            job.settings = settings
             job.slots = slots.any()
-            embed(mut job)
+            for a in assets { if a.kind == .Image { put_picture(mut job, a.index, a.data.clone()) } else { embed_font(mut job, a.index, a.data) } }
+            for i in 0..job.comp.images.len().to_u32() { embed(mut job, data, i) }
         }
         .Err(e) => job.problem = match e { .NotLottie => NOT_LOTTIE, .Limits => TOO_BIG }
     }
@@ -52,46 +54,57 @@ pub fn open(data: [u8]) -> u64 {
 /// 0, or why the file could not be opened.
 pub fn problem(h: u64) -> i32 { with_job(h) { mut j => j.problem } }
 
-/// Width, height, frame rate, first and last frame, and the modules it takes to draw it.
+/// Width, height, frame rate, first and last frame, the modules it takes to draw it, and its images.
 pub fn info(h: u64, mut out: [f32]) -> i32 {
     with_job(h) { mut j =>
         let c = j.comp
-        let all = [c.width, c.height, c.fps, c.in_point, c.out_point, eval.needs(c).to_f32()]
+        let all = [c.width, c.height, c.fps, c.in_point, c.out_point, eval.needs(c).to_f32(), c.images.len().to_f32()]
         for i in 0..std.num.min(all.len(), out.len()) { out[i] = all[i] }
         0
     }
 }
 
-/// `data:` URIs become files.
-priv fn embed(mut j: Job) {
-    for i in 0..j.comp.images.len().to_u32() { embed_one(mut j, .Image, i, j.comp.images[i].src) }
-    for i in 0..j.comp.fonts.len().to_u32() { embed_one(mut j, .Font, i, j.comp.fonts[i].src) }
-}
-
-priv fn embed_one(mut j: Job, kind: parse.AssetKind, index: u32, name: u32) {
-    if !std.text.starts_with(j.comp.names[name], "data:") { return }
-    let uri: [u8] = j.comp.names[name]
+/// An image that is embedded as text becomes a file.
+priv fn embed(mut j: Job, src: [u8], index: u32) {
+    let image = j.comp.images[index]
+    // Megabytes of text are not copied by the parser; it says where in the source they are.
+    let uri = if image.data.len > 0 { parse.unescape(src[image.data.at..image.data.at + image.data.len]) } else { j.comp.names[image.src].clone() }
+    if !std.text.starts_with(uri, "data:") { return }
+    j.comp.images[index].data = model.Span { at: 0, len: 0 }
+    let b: [u8] = uri
     let i: u64 = 0
-    while i < uri.len() && uri[i] != ',' { i += 1 }
-    // The letter before is that of "base64"; the others are percent-encoded text, which the browser can have.
-    if i == uri.len() || uri[i - 1] != '4' { return }
-    if (try std.enc.base64_decode_vec_with(uri[i + 1..], .Standard, .Lenient)).ok() is .Some(data) {
-        j.assets.push(parse.Asset { kind, index, path: "", data })
+    while i < b.len() && b[i] != ',' { i += 1 }
+    // The letter before is that of "base64".
+    if i < b.len() && b[i - 1] == '4' {
+        if (try std.enc.base64_decode_vec_with(b[i + 1..], .Standard, .Lenient)).ok() is .Some(data) { return put_picture(mut j, index, move data) }
     }
+    // Percent-encoded text is for the browser.
+    j.comp.images[index].src = j.comp.names.len().to_u32()
+    j.comp.names.push(uri)
 }
 
-priv fn has(j: Job, kind: parse.AssetKind, index: u32) -> bool {
-    for a in j.assets { if a.kind == kind && a.index == index { return true } }
+/// Fonts are rare, and the browser wants them as text.
+priv fn embed_font(mut j: Job, index: u32, data: [u8]) {
+    j.comp.fonts[index].src = j.comp.names.len().to_u32()
+    j.comp.names.push("data:font/ttf;base64,${std.enc.base64_str(data, .Standard)}")
+}
+
+priv fn put_picture(mut j: Job, index: u32, move data: Vec<u8>) {
+    j.pictures.retain { p => p.index != index }
+    j.pictures.push(compile.Picture { index, data })
+}
+
+priv fn has_picture(j: Job, index: u32) -> bool {
+    for p in j.pictures { if p.index == index { return true } }
     false
 }
 
-/// What the host may add: a line for every image (0) and font (1) with a source that is not in the file.
-/// Those with one that is are listed as well, without a source, so that the host can ask for them.
+/// What the host may add: a line for every image (0) and font (1) that the file only refers to.
 pub fn sources(h: u64) -> i32 {
     with_job(h) { mut j =>
         let s = ""
-        for i in 0..j.comp.images.len().to_u32() { if !has(j, .Image, i) { s.push("0 $i ${j.comp.names[j.comp.images[i].src]}\n") } }
-        for i in 0..j.comp.fonts.len().to_u32() { if !has(j, .Font, i) { s.push("1 $i ${j.comp.names[j.comp.fonts[i].src]}\n") } }
+        for i in 0..j.comp.images.len().to_u32() { if !has_picture(j, i) { s.push("0 $i ${j.comp.names[j.comp.images[i].src]}\n") } }
+        for i in 0..j.comp.fonts.len().to_u32() { s.push("1 $i ${j.comp.names[j.comp.fonts[i].src]}\n") }
         answer(mut j, s)
     }
 }
@@ -113,27 +126,17 @@ priv fn answer(mut j: Job, s: [u8]) -> i32 {
 /// Puts a file into the animation, or replaces one.
 pub fn asset(h: u64, kind: u32, index: u32, data: [u8]) -> i32 {
     with_job(h) { mut j =>
-        let of: parse.AssetKind = if kind == 0 { .Image } else { .Font }
         if index >= (if kind == 0 { j.comp.images.len() } else { j.comp.fonts.len() }) { return BAD_ARGUMENT }
-        put_asset(mut j.assets, parse.Asset { kind: of, index, path: "", data: std.slice.to_vec(data) })
+        if kind == 0 { put_picture(mut j, index, std.slice.to_vec(data)) } else { embed_font(mut j, index, data) }
         0
     }
-}
-
-priv fn put_asset(mut all: Vec<parse.Asset>, move x: parse.Asset) {
-    all.retain { a => !(a.kind == x.kind && a.index == x.index) }
-    all.push(move x)
 }
 
 /// Compiles. The output is the file, or the reason why there is none.
 pub fn write(h: u64) -> i32 {
     with_job(h) { mut j =>
         if j.slots { return unfit(mut j, "it has slots, which take the parser") }
-        // Nobody asks for the address of a file that came along.
-        let empty = j.comp.names.len().to_u32()
-        j.comp.names.push("")
-        for a in j.assets { if a.kind == .Image { j.comp.images[a.index].src = empty } else { j.comp.fonts[a.index].src = empty } }
-        match (move try compile.write(j.comp, j.assets)) {
+        match (move try compile.write(j.comp, j.settings, j.pictures)) {
             .Ok(file) => {
                 j.out = move file
                 j.out.len().to_i32()

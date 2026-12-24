@@ -4,7 +4,7 @@ import { Engine, type Exports } from '../src/worker/engine.ts'
 import { parts as names, type Part } from '../src/worker/load.ts'
 import { PARSE } from '../src/worker/modules.ts'
 import { compile as compileLottie, UnfitError } from '../../vite/src/compile.ts'
-import { expect, test } from './helpers.ts'
+import { expect, file, test } from './helpers.ts'
 
 const corpus = new URL('../../../corpus/', import.meta.url)
 const FRAMES = 7
@@ -104,24 +104,20 @@ test('compiled files draw the same as their source, with the lean core and witho
   expect(compiled).toBeGreaterThan(500)
 })
 
-test('without the other modules every file still draws, only with less in it', async ({ browserName }) => {
+test('without the modules every file still draws, only with less in it', async ({ browserName }) => {
   test.skip(browserName !== 'chromium', 'runs without a browser, so once is enough')
   test.setTimeout(180_000)
   const core = compile('engine')
-  const zip = compile('zip')
+  const offline = async () => {
+    throw new Error('offline')
+  }
   const complaints: string[] = []
   const { warn } = console
   console.warn = (text: string) => complaints.push(text)
   let lacking = 0
   for (const name of corpusFiles()) {
     // One instance per file: a trap in one must not be blamed on the next.
-    const { exports } = new WebAssembly.Instance(core)
-    const build = new TextDecoder().decode(WebAssembly.Module.customSections(core, 'build')[0])
-    const extend = async (part: Part) => {
-      if (part !== 'zip') throw new Error('offline')
-      new WebAssembly.Instance(zip, { [build]: exports })
-    }
-    const engine = new Engine({ exports: exports as unknown as Exports, has: PARSE, extend })
+    const engine = new Engine({ exports: new WebAssembly.Instance(core).exports as unknown as Exports, has: PARSE, extend: offline })
     let id: number
     try {
       id = await engine.load(readFileSync(new URL(name, corpus)))
@@ -135,4 +131,24 @@ test('without the other modules every file still draws, only with less in it', a
   console.warn = warn
   expect(lacking).toBeGreaterThan(100)
   expect(complaints.length).toBeGreaterThanOrEqual(lacking)
+})
+
+test('a trap costs one animation, not the engine', async ({ browserName }) => {
+  test.skip(browserName !== 'chromium', 'runs without a browser, so once is enough')
+  const engine = split(compile('engine'), {} as Record<Part, WebAssembly.Module>, [])
+  const data = new TextEncoder().encode(JSON.stringify(file()))
+  const other = await engine.load(data)
+  const before = draw(engine, await engine.load(data))
+  const outside = 2 ** 32 - 65_536
+  for (let i = 0; i < 300; i++) {
+    const id = await engine.load(data)
+    engine.view(id, 100, 100, 0, 0.5, 0.5)
+    // Pixels where there is no memory: the trap comes in the middle of drawing.
+    expect(() => engine.render(id, true, outside, 40_000)).toThrow(WebAssembly.RuntimeError)
+    expect(() => engine.command(id, 1)).toThrow()
+    engine.unload(id)
+  }
+  expect(engine.info(other).width).toBe(100)
+  expect(draw(engine, other)).toEqual(before)
+  expect(draw(engine, await engine.load(data))).toEqual(before)
 })

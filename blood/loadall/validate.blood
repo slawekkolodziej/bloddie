@@ -79,7 +79,7 @@ priv fn prop(c: model.Comp, p: model.Prop, pool: Pool, what: str, mut bad: Vec<s
 priv fn shape(c: model.Comp, s: model.Shape, mut bad: Vec<str>) {
     index(s.name, c.names.len(), "shape name", mut bad)
     match s.kind {
-        .Group { items, transform } => {
+        .Group { items, transform, .. } => {
             run(items, c.shapes.len(), "group", mut bad)
             index(transform, c.transforms.len(), "group transform", mut bad)
         }

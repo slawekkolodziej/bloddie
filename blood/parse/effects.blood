@@ -33,6 +33,8 @@ priv fn param(mut l: Loader, v: u32) {
 /// stops of a gradient (`{"p": stops, "k": ramp}`) becomes its `kind`.
 @cold @overflow(wrap)
 priv fn style(mut l: Loader, v: u32) {
+    // Some files have empty ones, which would ask for the module that draws styles.
+    if get(l, v, K_TY) == 0 { return }
     let at = l.c.params.len().to_u32()
     let f = l.nodes[v].child
     while f != 0 {

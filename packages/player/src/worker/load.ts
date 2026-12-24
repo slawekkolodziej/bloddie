@@ -1,7 +1,7 @@
 /** Downloads: the engine, the animations and the code only some of them need. */
 import { compile, get } from '../download.ts'
 import type { Core, Exports } from './engine.ts'
-import { hints, moduleUrls, PARSE } from './modules.ts'
+import { hints, moduleUrls, PARSE, TEXT } from './modules.ts'
 
 const coreUrl = new URL('./engine.wasm', import.meta.url)
 
@@ -16,6 +16,9 @@ export const loadImages = (): Promise<typeof import('./images.ts')> => script(ne
 
 export type Part = keyof typeof moduleUrls
 export const parts = Object.keys(moduleUrls) as Part[]
+
+/** Follows the bits of the modules in what a compiled animation says it takes. */
+const IMAGES = 1 << 16
 
 /** A file without a module it needs is better than one that keeps waiting for it. */
 const MODULE_TIMEOUT_MS = 10_000
@@ -45,14 +48,15 @@ const urlOf = (part: Part, wasmUrl: string | undefined) => (wasmUrl ? new URL(`.
  * there itself. On a first visit this saves a round trip; later the modules are there already.
  */
 export function foresee(content: string, wasmUrl: string | undefined, lean: boolean) {
-  // The URL of a compiled animation can end with the modules it takes.
+  // The URL of a compiled animation can end with what it takes.
   const known = Number(/\.blo#(\d+)$/.exec(content)?.[1])
   parts.forEach((part, i) => {
     // Only the lean core lacks the parser.
     if ((part !== 'parse' || lean) && (known ? known & (1 << i) : hints[part]?.test(content))) load(urlOf(part, wasmUrl)).catch(() => {})
   })
   // Most text needs both.
-  if (hints.text!.test(content)) loadFonts().catch(() => {})
+  if (known & TEXT || hints.text!.test(content)) loadFonts().catch(() => {})
+  if (known & IMAGES || /"p":\s*"[^"]/.test(content)) loadImages().catch(() => {})
 }
 
 /** A new engine instance. */

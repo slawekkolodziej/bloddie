@@ -57,6 +57,31 @@ test "shrinking a fine checkerboard gives its average" {
     for y in 1u64..13 { for x in 1u64..13 { assert (ref_channel(pixel(px, l, x, y), 0).to_i32() - 128).abs() < 3 } }
 }
 
+test "stripes stay visible until the image is half its size" {
+    let rgba: Vec<u8> = []
+    for i in 0u64..32 * 32 { rgba.push_u32_le(if (i + 1) % 4 < 2 { 0xFFFF_FFFF } else { 0xFF00_0000 }) }
+    let l = new_list(18, 18)
+    add_image(mut l, geom.Mat.scaling(0.55, 0.55), 32.0, 32.0, 1.0)
+    let px = render_image(l, 32, 32, rgba)
+    // The smaller copy would be gray all over.
+    let row = [ref_channel(pixel(px, l, x, 8), 0) for x in 1u64..16]
+    assert std.num.max(row[0], std.num.max(row[1], row[2])) > 200
+    assert std.num.min(row[0], std.num.min(row[1], row[2])) < 55
+}
+
+test "an image that shrinks past half its size does not jump" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    let rgba: Vec<u8> = []
+    for i in 0u64..32 * 32 * 4 { rgba.push(if i % 4 == 3 { 255 } else { t.pick(256).to_u8() }) }
+    let shots: Vec<Vec<u8>> = []
+    for scale in [0.5001f32, 0.4999] {
+        let l = new_list(16, 16)
+        add_image(mut l, geom.Mat.scaling(scale, scale), 32.0, 32.0, 1.0)
+        shots.push(render_image(l, 32, 32, rgba))
+    }
+    for i in 0..shots[0].len() { assert (shots[0][i].to_i32() - shots[1][i].to_i32()).abs() <= 4 }
+}
+
 test "odd images and matrices never trap" {
     let nan = 0.0 / 0.0
     let l = new_list(9, 9)

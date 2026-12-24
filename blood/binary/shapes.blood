@@ -94,9 +94,10 @@ priv fn shape(mut r: Reader, depth: u32) {
         0 => {
             let transform = transform(mut r)
             let items = list(mut r, depth + 1)
-            add(mut r, hidden, .Group { items, transform })
+            let blend = if yes { below(mut r, ENUM, 18).to_u8() } else { 0 }
+            add(mut r, hidden, .Group { items, transform, blend })
         }
-        1 => add(mut r, hidden, .Path { bezier: p[0], reversed })
+        1 => add(mut r, hidden, .Path { bezier: p[0] })
         2 => add(mut r, hidden, .Rect { center: p[0], size: p[1], round: p[2], reversed })
         3 => add(mut r, hidden, .Ellipse { center: p[0], size: p[1], reversed })
         4 => add(mut r, hidden, .Star { center: p[0], points: p[1], rot: p[2], outer: p[3], outer_round: p[4], inner: p[5], inner_round: p[6], polygon: yes, reversed })

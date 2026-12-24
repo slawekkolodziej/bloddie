@@ -18,12 +18,13 @@ pub fn Shared.new() -> Shared {
 
 pub struct Anim {
     pub comp: model.Comp
-    /// What a slot can be set in; none for a compiled animation.
-    pub slots: Vec<parse.Slots>
+    pub slots: parse.Slots
     pub warnings: Vec<str>
     /// Files from a .lottie archive the host has not decoded yet.
     pub assets: Vec<parse.Asset>
     pub player: playback.Player
+    /// What an archive says about playing it; the host decides.
+    pub settings: parse.Settings
     pub surface: raster.Surface
     /// Per image, what turns its declared size into the size that was decoded.
     pub image_scale: Vec<geom.Vec2>
@@ -39,16 +40,15 @@ pub struct Anim {
 }
 
 pub fn Anim.load(data: [u8]) -> Anim fails { parse.Error } {
-    let parse.Loaded { comp, warnings, assets, slots, .. } = move parse.load(data)?
-    Anim.of(move comp, move warnings, move assets, [move slots])
+    let parse.Loaded { comp, warnings, assets, slots, settings, .. } = move parse.load(data)?
+    Anim.of(move comp, settings, move slots, move warnings, move assets)
 }
 
-/// `slots` has one entry, or none for a compiled file, which has no text to put a value into.
-pub fn Anim.of(move comp: model.Comp, move warnings: Vec<str>, move assets: Vec<parse.Asset>, move slots: Vec<parse.Slots>) -> Anim {
+pub fn Anim.of(move comp: model.Comp, settings: parse.Settings, move slots: parse.Slots, move warnings: Vec<str>, move assets: Vec<parse.Asset>) -> Anim {
     let player = playback.Player.new(comp.in_point, comp.out_point, comp.fps)
     let image_scale = Vec.filled<geom.Vec2>(comp.images.len(), geom.vec2(1.0, 1.0))
     Anim {
-        comp: move comp, slots: move slots, warnings: move warnings, assets: move assets, player
+        comp: move comp, slots: move slots, warnings: move warnings, assets: move assets, player, settings
         surface: raster.Surface.new(), image_scale: move image_scale, letters: []
         width: 0, height: 0, mat: geom.IDENTITY, dirty: true, drawn: 0.0
     }
@@ -70,6 +70,7 @@ pub fn Anim.needs_render(a: Anim) -> bool { a.dirty || a.player.frame() != a.dra
 
 /// Writes the display list of the current frame into `s.list`.
 pub fn Anim.evaluate(mut a: Anim, mut s: Shared) {
+    if a.comp.styles.len() > 0 && s.evaluator.modules & dlist.FX != 0 { eval.drop_untouched(mut a.comp) }
     let texts = a.comp.texts.len() > 0 && s.evaluator.modules & dlist.TEXT != 0
     if texts { begin_text(mut a, mut s) }
     s.evaluator.frame(a.comp, a.player.frame(), a.mat, a.width, a.height, mut s.list)
@@ -95,8 +96,7 @@ pub fn Anim.set_image(mut a: Anim, index: u32, w: u32, h: u32, rgba: [u8]) -> bo
     }
     a.image_scale[index] = geom.vec2(declared.width / w.to_f32(), declared.height / h.to_f32())
     a.surface.set_image(index, w, h, rgba)
-    // The encoded file has done its job.
-    a.assets.retain { file => !(file.kind == .Image && file.index == index) }
+    if a.assets.len() > 0 { drop_embedded(mut a, index) }
     a.dirty = true
     true
 }

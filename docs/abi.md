@@ -6,18 +6,18 @@ handle (`u64`, a `BigInt` in JS); `id` is an animation. Re-create typed array vi
 that can allocate, because `memory.grow` detaches them.
 
 Every function answers a negative `i32` on failure: `-1` bad handle or id, `-2` not a Lottie file,
-`-3` a compiled file that is damaged or for another version, `-4` limits exceeded, `-5` bad argument. `bl_load` answers
-`-64 - modules` if it takes modules first that are not there: add them and call it again.
+`-3` a compiled file that is damaged or for another version, `-4` limits exceeded, `-5` bad argument. `bl_load`
+answers `-64 - modules` if it takes modules first that are not there: add them and call it again.
 
 | Export | Does |
 |---|---|
 | `bl_engine_new() -> u64` | The engine. One per worker. |
 | `bl_have(h, modules: u32) -> i32` | Says that these modules are there, added to earlier ones. |
-| `bl_needs(h, id) -> i32` | The modules it takes to draw this animation in full. Ask after `bl_load` and after `bl_slot`. |
+| `bl_needs(h, id) -> i32` | The modules it takes to draw this animation in full. Ask after `bl_load`, `bl_slot` and `bl_theme`. |
 | `bl_load(h, data: [u8]) -> i32` | Loads Lottie JSON, a `.lottie` archive or a compiled animation, each with a module of its own. Answers the id. The bytes can be freed after. |
 | `bl_unload(h, id) -> i32` | Frees it. Ids are reused. |
-| `bl_info(h, id, mut out: [f32]) -> i32` | `width, height, fps, in, out, images, markers, fonts, warnings` |
-| `bl_string(h, id, kind, index, mut out: [u8], mut nums: [f32]) -> i32` | Byte length of a string, copied if it fits. Kinds: 0 image source (`nums` = width, height), 1 marker name (`start, duration`), 2 font family (`weight, ascent`), 3 warning, 4 font style, 5 font source |
+| `bl_info(h, id, mut out: [f32]) -> i32` | `width, height, fps, in, out, images, markers, fonts, warnings, themes`, then how a `.lottie` archive wants to be played, for the host to follow or not: `autoplay, loops, speed, bounce, background`. The last is a `u32`, `0xRRGGBBAA`; anything else answers `0, 1, 1, 0, 0`. |
+| `bl_string(h, id, kind, index, mut out: [u8], mut nums: [f32]) -> i32` | Byte length of a string, copied if it fits. Kinds: 0 image source (`nums` = width, height, and two `u32`: see below), 1 marker name (`start, duration`), 2 font family (`weight, ascent`), 3 warning, 4 font style, 5 font source, 6 theme |
 | `bl_image(h, id, index, w: u32, height: u32, rgba: [u8]) -> i32` | Supplies a decoded image, straight alpha. |
 | `bl_view(h, id, w: u32, height: u32, fit: u32, ax: f32, ay: f32) -> i32` | Output size in device pixels. Fit: 0 contain, 1 cover, 2 fill, 3 none, 4 scale-down. Alignment 0..1. |
 | `bl_command(h, id, cmd: u32, a: f32, b: f32) -> i32` | See below. |
@@ -25,7 +25,13 @@ Every function answers a negative `i32` on failure: `-1` bad handle or id, `-2` 
 | `bl_render(h, id, fresh: u32, mut px: [u8], mut rect: [i32]) -> i32` | Draws the current frame as straight RGBA8 into `px` (`w * h * 4`), which must hold the previous frame unless `fresh`. Answers 1 if anything changed, with `rect = x, y, w, h`; else 0. |
 | `bl_glyph_want(h, id, index: u32, mut out: [u8], mut nums: [f32]) -> i32` | Request `index` for text the last render lacked: byte length of its UTF-8, copied if it fits, with `nums = slot, font, font size, line width` in pixels of the picture. `-5` past the last one. |
 | `bl_glyph(h, id, slot: u32, w: u32, height: u32, pixels: [u8], nums: [f32]) -> i32` | Answers a request; `nums = advance, left, top`. Answers 1, or 0 if nobody waits for it any more. See below. |
-| `bl_slot(h, id, name: [u8], json: [u8]) -> i32` | Overrides a slot with a Lottie property value (`{"k": ...}`). Empty `json` resets it. Compiled animations have no slots. |
+| `bl_slot(h, id, name: [u8], json: [u8]) -> i32` | Overrides a slot with a Lottie property value (`{"k": ...}`). Empty `json` resets it. Compiled animations have none. |
+| `bl_theme(h, id, name: [u8]) -> i32` | Puts on a theme of the archive; empty takes it off. Overrides from `bl_slot` stay on top. `-5` if there is none of that name. |
+
+An image that is embedded in the JSON as a `data:` URI has an empty source. It can take megabytes, so the
+engine does not copy it: the `u32` say at which byte of what `bl_load` got it starts, and how long it is, or 0
+for other images. JSON escapes such as `\/` are still in it. Embedded in a packed file, it is a source like any other.
+In a compiled animation the bytes there are the image file itself.
 
 Commands: 0 pause, 1 play, 2 stop, 3 seek to frame `a`, 4 speed `a` (negative is reverse), 5 loop
 count `a` (0 forever), 6 segment `a..b` (equal values reset), 7 bounce `a != 0`, 8 frame rate cap
@@ -34,7 +40,9 @@ for a while, 10 seek to a part of the segment, 0..1.
 
 ## Modules
 
-`engine.wasm` is the core. What only some files need is in modules that share its memory and table.
+`engine.wasm` is the core. What only some files need is in modules that share its memory and table. `lean.wasm`
+is the same core without the module `parse`; a core that has it carries a custom section `parse`. Every
+module fits both.
 [`scripts/modules.txt`](../scripts/modules.txt) says what is in which. Their bits are 1, 2, 4... in the
 order of that list, and can change with it: use the constants generated from it, in
 `blood/dlist/modules.blood` and `packages/player/src/worker/modules.ts`.

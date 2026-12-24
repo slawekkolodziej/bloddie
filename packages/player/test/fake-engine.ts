@@ -15,6 +15,8 @@ export interface Trouble {
   slow?: number
   /** Frames before this one are empty. */
   blankBefore?: number
+  /** `autoplay, loops, speed, bounce` as an archive would have them. */
+  settings?: [number, number, number, number]
 }
 
 interface Anim {
@@ -98,7 +100,8 @@ export function fakeEngine(): Exports {
       const a = get(id)
       if (!a) return -1
       const { w, h, fr, ip, op, assets = [], markers = [] } = a.json
-      new Float32Array(memory.buffer, out, 9).set([w, h, fr, ip, op, assets.length, markers.length, 0, 0])
+      const settings = a.trouble.settings ?? [0, 1, 1, 0]
+      new Float32Array(memory.buffer, out, 15).set([w, h, fr, ip, op, assets.length, markers.length, 0, 0, 0, ...settings, 0])
       return 0
     },
     bl_string(_, id, kind, index, out, room, nums) {
@@ -109,7 +112,7 @@ export function fakeEngine(): Exports {
           : [markers[index].cm, markers[index].tm, markers[index].dr]
       const data = new TextEncoder().encode(text)
       if (data.length <= room) bytes(out, data.length).set(data)
-      new Float32Array(memory.buffer, nums, 2).set([x, y])
+      new Float32Array(memory.buffer, nums, 4).set([x, y, 0, 0])
       return data.length
     },
     bl_image(_, id, index, w, height, rgba) {
@@ -187,6 +190,7 @@ export function fakeEngine(): Exports {
     },
     bl_glyph_want: () => -5,
     bl_glyph: () => 0,
+    bl_theme: (_, id) => (get(id) ? -5 : -1),
     bl_slot: (_, id, _name, _nameLen, _json, len) => (!get(id) ? -1 : len > 8 ? -5 : 0),
   }
 }

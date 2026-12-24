@@ -96,6 +96,10 @@ test "easing time is clamped and value may overshoot" {
     assert nums_at(c, c.keys[0].ease, 4) == [0.0, -2.0, 1.0, 2.0]
 }
 
+test "handles on the diagonal are linear, also beyond the ends" {
+    assert eased_track("\"o\":{\"x\":1.42,\"y\":1.42},\"i\":{\"x\":0.82,\"y\":0.82}")?.keys[0].ease_dims == 0
+}
+
 priv fn moving(rest: str) -> model.Comp fails { Error } {
     with_ks("\"p\":{\"k\":[{\"t\":0,\"s\":[0,0,0],$rest},{\"t\":9,\"s\":[100,0,0]}]}")?
 }
@@ -114,6 +118,19 @@ test "straight and zero tangents are dropped" {
     assert moving("\"to\":[30,0],\"ti\":[-30,0]")?.keys[0].spatial == model.NONE
     assert moving("\"to\":null,\"ti\":null")?.keys[0].spatial == model.NONE
     assert moving("\"h\":1,\"to\":[0,9],\"ti\":[0,9]")?.keys[0].spatial == model.NONE
+}
+
+test "tangents along the line stay when the last key has no value, as in old files" {
+    for (last, dims, kept) in [("", "", false), ("", ",0", true), (",\"s\":[100,0,0]", ",0", false)] {
+        let c = with_ks("\"p\":{\"k\":[{\"t\":0,\"s\":[0,0$dims],\"e\":[100,0$dims],\"to\":[-50,0$dims],\"ti\":[-10,0$dims]},{\"t\":9$last}]}")?
+        assert c.keys.len() == 2 && (c.keys[0].spatial != model.NONE) == kept
+    }
+}
+
+test "a bare number is a keyframe's value too" {
+    let c = with_ks("\"r\":{\"a\":1,\"k\":[{\"t\":0,\"s\":0},{\"t\":60,\"s\":360}]}")?
+    let r = first_transform(c).rot
+    assert r.keys.len == 2 && nums_at(c, c.keys[0].to, 1) == [360.0] && !c.keys[0].hold
 }
 
 test "a loop back to the same point still moves" {
@@ -150,4 +167,26 @@ test "junk in place of a value never breaks loading" {
         let c = with_ks("\"p\":$junk,\"o\":$junk,\"r\":$junk,\"s\":$junk")?
         for x in c.nums { assert x.is_finite() }
     }
+}
+
+test "files that lottie-web has converted have absolute tangents" {
+    let path = "{\"i\":[[0,1],[9,9]],\"o\":[[2,3]],\"v\":[[10,20],[5,6]],\"c\":false}"
+    let file = "\"v\":\"4.0.0\",\"layers\":[{\"ty\":4,\"shapes\":[{\"ty\":\"sh\",\"closed\":true,\"ks\":{\"k\":$path}},{\"ty\":\"fl\",\"c\":{\"k\":[1,0.5,0]}}]}]}"
+    // As the converter leaves it, except that a vertex without a tangent stays one.
+    let c = load("{\"__complete\":true,$file")?.comp
+    let b = c.beziers[0]
+    assert c.nums.view_of()[b.at..b.at + 12] == [10.0f32, 20.0, 0.0, 1.0, 2.0, 3.0, 5.0, 6.0, 9.0, 9.0, 5.0, 6.0]
+    // The old version's flag and 0..255 colors are gone too.
+    assert !b.closed && c.nums.contains(0.5)
+    for start in ["{", "{\"__complete\":false,"] {
+        let d = load("$start$file")?.comp
+        assert d.nums.view_of()[d.beziers[0].at..][2..4] == [10.0f32, 21.0] && d.beziers[0].closed && !d.nums.contains(0.5)
+    }
+}
+
+test "layers that lottie-web has converted say so themselves" {
+    let shapes = "\"ty\":4,\"shapes\":[{\"ty\":\"sh\",\"ks\":{\"k\":{\"i\":[[0,1]],\"o\":[[2,3]],\"v\":[[10,20]]}}}]"
+    let c = load("{\"layers\":[{\"completed\":true,$shapes},{$shapes}]}")?.comp
+    assert nums_at(c, c.beziers[0].at, 6) == [10.0, 20.0, 0.0, 1.0, 2.0, 3.0]
+    assert nums_at(c, c.beziers[1].at, 6) == [10.0, 20.0, 10.0, 21.0, 12.0, 23.0]
 }
