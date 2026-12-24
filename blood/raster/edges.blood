@@ -34,7 +34,7 @@ priv struct Edges {
     /// Rows of `area` that anything touches.
     priv top: u64
     priv bottom: u64
-    /// Rows times edges, the cost of scanning.
+    /// Roughly how many cells the edges pass through, the cost of scanning.
     priv crossings: u64
 }
 
@@ -169,7 +169,8 @@ priv fn add_edge(mut e: Edges, ax: f32, ay: f32, bx: f32, by: f32) {
         return
     }
     let id = e.list.len().to_u32()
-    e.crossings += ((last - first) >> Y_BITS).to_u64() + 1
+    let across = (x1 - x0).abs().min(area_width(e.area).to_f32()).to_i32()
+    e.crossings += (((last - first) >> Y_BITS) + across + 1).to_u64()
     e.list.push(Edge { x: x0, slope: (x1 - x0) / (y1 - y0).to_f32(), y0, y1, wind, next: e.heads[row] })
     e.heads[row] = id
 }

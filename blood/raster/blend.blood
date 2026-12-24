@@ -89,20 +89,24 @@ priv fn lanes_8(mode: dlist.Blend, dw: simd<u32, 8>, sw: simd<u32, 8>) -> simd<u
     let sa = alpha_halves(sw)
     let db = as_bytes(d)
     let sb = as_bytes(s)
+    // Every product any mode needs, always: these modes are rare, and one copy of each keeps the
+    // module small.
+    let only_s = as_bytes(mul_halves(s, ones - da))
+    let only_d = as_bytes(mul_halves(d, ones - sa))
+    let s_da = as_bytes(mul_halves(s, da))
+    let d_sa = as_bytes(mul_halves(d, sa))
+    let both = as_bytes(mul_both(s, d))
     as_words(from_bytes(match mode {
         .Add => std.simd.u8x32.sat_add(sb, db)
-        .DstOut => as_bytes(mul_halves(d, ones - sa))
-        .Xor => std.simd.u8x32.sat_add(as_bytes(mul_halves(s, ones - da)), as_bytes(mul_halves(d, ones - sa)))
-        .Multiply => std.simd.u8x32.sat_add(
-            std.simd.u8x32.sat_add(as_bytes(mul_halves(s, ones - da)), as_bytes(mul_halves(d, ones - sa))),
-            as_bytes(mul_both(s, d)),
-        )
+        .DstOut => only_d
+        .Xor => std.simd.u8x32.sat_add(only_s, only_d)
+        .Multiply => std.simd.u8x32.sat_add(std.simd.u8x32.sat_add(only_s, only_d), both)
         // Rounding `less` moves these by half a step at most, so the wrapped result is in range.
-        .Screen => sb + db - as_bytes(mul_both(s, d))
-        .Darken => sb + db - std.simd.u8x32.max(as_bytes(mul_halves(s, da)), as_bytes(mul_halves(d, sa)))
-        .Lighten => sb + db - std.simd.u8x32.min(as_bytes(mul_halves(s, da)), as_bytes(mul_halves(d, sa)))
-        .Difference => less_twice(sb, db, std.simd.u8x32.min(as_bytes(mul_halves(s, da)), as_bytes(mul_halves(d, sa))))
-        _ => less_twice(sb, db, as_bytes(mul_both(s, d)))
+        .Screen => sb + db - both
+        .Darken => sb + db - std.simd.u8x32.max(s_da, d_sa)
+        .Lighten => sb + db - std.simd.u8x32.min(s_da, d_sa)
+        .Difference => less_twice(sb, db, std.simd.u8x32.min(s_da, d_sa))
+        _ => less_twice(sb, db, both)
     }))
 }
 
@@ -158,16 +162,17 @@ priv fn floats_8(mode: dlist.Blend, dw: simd<u32, 8>, sw: simd<u32, 8>) -> simd<
 /// `B(cb, cs)` for the modes without an integer form.
 @inline(always)
 priv fn mix_8(mode: dlist.Blend, d: Rgb, s: Rgb) -> Rgb {
-    match mode {
-        .Hue => with_luma(with_saturation(s, saturation(d)), luma(d))
-        .Saturation => with_luma(with_saturation(d, saturation(s)), luma(d))
-        .Color => with_luma(s, luma(d))
-        .Luminosity => with_luma(d, luma(s))
-        _ => Rgb { r: mix_channel(mode, d.r, s.r), g: mix_channel(mode, d.g, s.g), b: mix_channel(mode, d.b, s.b) }
+    if mode is .Hue || mode is .Saturation || mode is .Color || mode is .Luminosity {
+        let c = if mode is .Hue || mode is .Color { s } else { d }
+        if mode is .Hue { c = with_saturation(c, saturation(d)) }
+        if mode is .Saturation { c = with_saturation(c, saturation(s)) }
+        return with_luma(c, luma(if mode is .Luminosity { s } else { d }))
     }
+    Rgb { r: mix_channel(mode, d.r, s.r), g: mix_channel(mode, d.g, s.g), b: mix_channel(mode, d.b, s.b) }
 }
 
-@inline(always)
+/// Out of line, so that the module holds these formulas once and not once per channel.
+@cold
 priv fn mix_channel(mode: dlist.Blend, d: simd<f32, 8>, s: simd<f32, 8>) -> simd<f32, 8> {
     let one = all_f32(1.0)
     let zero = all_f32(0.0)
@@ -213,7 +218,7 @@ priv fn highest(c: Rgb) -> simd<f32, 8> { std.simd.f32x8.max(std.simd.f32x8.max(
 priv fn saturation(c: Rgb) -> simd<f32, 8> { highest(c) - lowest(c) }
 
 /// `SetSat`: stretches the channels to span `0..sat`, which needs no sorting.
-@inline(always)
+@cold
 priv fn with_saturation(c: Rgb, sat: simd<f32, 8>) -> Rgb {
     let low = lowest(c)
     let span = highest(c) - low
@@ -222,7 +227,7 @@ priv fn with_saturation(c: Rgb, sat: simd<f32, 8>) -> Rgb {
 }
 
 /// `SetLum`, with `ClipColor` folded in as one scale around the target luma.
-@inline(always)
+@cold
 priv fn with_luma(c: Rgb, target: simd<f32, 8>) -> Rgb {
     let one = all_f32(1.0)
     let zero = all_f32(0.0)

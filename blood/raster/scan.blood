@@ -6,7 +6,8 @@ namespace raster
 
 priv struct Scanner {
     priv edges: Edges
-    priv active: Vec<u32>
+    /// Edges crossing the current row, copied out so that a row reads memory in order.
+    priv active: Vec<Edge>
     /// All zero between rows.
     priv delta: Vec<i32>
     priv touched: Vec<u64>
@@ -46,14 +47,14 @@ priv fn step_row(mut s: Scanner, y: u64) -> i32 {
     let next = s.edges.heads[y]
     s.edges.heads[y] = NO_EDGE
     while next != NO_EDGE {
-        s.active.push(next)
-        next = s.edges.list[next.to_u64()].next
+        let e = s.edges.list[next.to_u64()]
+        s.active.push(e)
+        next = e.next
     }
     let area = s.edges.area
     let words = (area_width(area) + 2) / 64 + 1
     let delta = s.delta.slice_mut(0, words * 64)
     let touched = s.touched.slice_mut(0, words)
-    let list = s.edges.list.view_of()
     let top = (area.y0 + y.to_i32()) << Y_BITS
     let bottom = top + Y_ONE
     let left: i32 = 0
@@ -61,7 +62,7 @@ priv fn step_row(mut s: Scanner, y: u64) -> i32 {
     let active = s.active.slice_mut(0, n)
     let i: u64 = 0
     while i < n {
-        let e = list[active[i].to_u64()]
+        let e = active[i]
         let from = std.num.max(e.y0, top)
         let to = std.num.min(e.y1, bottom)
         // From the edge's own start every time: no drift, and no dependence on the clip.
