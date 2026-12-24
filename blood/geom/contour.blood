@@ -93,7 +93,7 @@ pub fn Path.push_contour(mut p: Path, c: Contour) {
     p.move_to(c.segs[0].c.p0)
     let n = c.segs.len()
     // Closing draws a last straight segment by itself.
-    let drawn = if c.closed && c.segs[n - 1].line { n - 1 } else { n }
+    let drawn = if c.closed && c.segs[n - 1].line && c.segs[n - 1].c.p3 == c.segs[0].c.p0 { n - 1 } else { n }
     for i in 0..drawn { p.push_seg(c.segs[i]) }
     if c.closed { p.close() }
 }

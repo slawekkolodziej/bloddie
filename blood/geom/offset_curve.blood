@@ -71,7 +71,7 @@ priv fn offset_curve(c: Cubic, d0: Vec2, d1: Vec2, w: f32, tol: f32, mut out: Pa
     let bend = Bend.of(c, d0, d1)
     let a = bend.node(0.0)
     let step: f32 = 1.0
-    let backward = false
+    let run = Run { verb: 0, pt: 0, len: 0 }
     let clean = true
     for _ in 0..MAX_PIECES {
         let t1 = a.t + step
@@ -84,9 +84,10 @@ priv fn offset_curve(c: Cubic, d0: Vec2, d1: Vec2, w: f32, tol: f32, mut out: Pa
         let back = m0.pace(w) < 0.0
         let cut = first_flip(a, m0, m1, b, w)
         if cut.1 && !smallest {
-            // Stop exactly where the offset turns around.
+            // Stop exactly where the offset turns around, unless that is as good as an end: a cut
+            // that snaps back to 1 would be tried forever.
             let t = bend.flip(cut.0, w)
-            if t - a.t > MIN_STEP * 0.5 && t1 - t > MIN_STEP * 0.1 {
+            if t - a.t > MIN_STEP * 0.5 && t1 - t > MIN_STEP * 0.1 && t < 1.0 - MIN_STEP * 0.5 {
                 step = t - a.t
                 continue
             }
@@ -94,28 +95,42 @@ priv fn offset_curve(c: Cubic, d0: Vec2, d1: Vec2, w: f32, tol: f32, mut out: Pa
         let q = hermite(a, b, w)
         let bent = a.u.dot(b.u) < 0.0
         let err = q.at(0.35).sub(m0.offset(w)).dot(m0.u.perp()).abs().max(q.at(0.65).sub(m1.offset(w)).dot(m1.u.perp()).abs())
-        if back { err = err.max(fold_error(a, m0, m1, b, w)) }
+        if back { err = err.max(0.5 * fold_error(a, m0, m1, b, w)) }
         if !smallest && (bent || err > tol) {
             step = (t1 - a.t) * 0.5
             continue
         }
         if back {
             clean = false
-            if !backward { out.line_to(a.pivot(w)) }
+            if run.len == 0 {
+                run = Run { verb: extra.verbs.len(), pt: extra.pts.len(), len: 0 }
+                extra.move_to(q.p0)
+                // After a cut the pivot is where the outline already is.
+                let from = a.pivot(w)
+                if from.sub(q.p0).len() > tol * 0.01 { out.line_to(from) }
+            }
+            run.len += 1
+            extra.cubic_to(q.p1, q.p2, q.p3)
             out.line_to(b.pivot(w))
-            extra.push_backward(q, a.pivot(w), b.pivot(w), w > 0.0)
         } else {
-            if backward { out.line_to(a.offset(w)) }
+            if run.len > 0 {
+                extra.end_backward(out, run, w > 0.0)
+                run.len = 0
+                if a.pivot(w).sub(q.p0).len() > tol * 0.01 { out.line_to(q.p0) }
+            }
             if smallest && err > tol { out.arc_to(b.p, a.u.perp().scale(w), b.u.perp().scale(w), b.u) } else { out.cubic_to(q.p1, q.p2, q.p3) }
         }
-        backward = back
         if t1 >= 1.0 {
-            if backward { out.line_to(b.offset(w)) }
+            if run.len > 0 {
+                extra.end_backward(out, run, w > 0.0)
+                out.line_to(b.offset(w))
+            }
             return clean
         }
         a = b
         step *= 2.0
     }
+    if run.len > 0 { extra.end_backward(out, run, w > 0.0) }
     out.line_to(bend.node(1.0).offset(w))
     false
 }
@@ -150,20 +165,30 @@ priv fn Bend.flip(bend: Bend, span: (f32, f32), w: f32) -> f32 {
     0.5 * (lo + hi)
 }
 
-/// A backward stretch and its centres of curvature, wound like the rest of the stroke.
-priv fn Path.push_backward(mut p: Path, q: Cubic, c0: Vec2, c1: Vec2, left: bool) {
+/// A backward stretch being written: where its contour starts in `extra`, and its pieces so far.
+@derive(Copy)
+priv struct Run { verb: u64, pt: u64, len: u64 }
+
+/// Finishes the contour of a backward stretch: back along the centres of curvature, which are the
+/// last points of `outline`, wound like the rest of the stroke.
+priv fn Path.end_backward(mut p: Path, outline: Path, run: Run, left: bool) {
+    let n = outline.pts.len()
+    for i in 1..=run.len + 1 { p.line_to(outline.pts[n - i]) }
     if left {
-        p.move_to(q.p3)
-        p.cubic_to(q.p2, q.p1, q.p0)
-        p.line_to(c0)
-        p.line_to(c1)
-    } else {
-        p.move_to(q.p0)
-        p.cubic_to(q.p1, q.p2, q.p3)
-        p.line_to(c1)
-        p.line_to(c0)
+        // Points and segments (all but the leading `Move`) in opposite order: the other way round.
+        reverse_from(mut p.pts, run.pt)
+        reverse_from(mut p.verbs, run.verb + 1)
     }
     p.close()
+}
+
+priv fn reverse_from<T>(mut v: Vec<T>, from: u64) {
+    let (lo, hi) = (from, v.len())
+    while lo + 1 < hi {
+        hi -= 1
+        v.swap(lo, hi)
+        lo += 1
+    }
 }
 
 /// Circular arc around `center` from `center + r0` to `center + r1`, two vectors of the same
