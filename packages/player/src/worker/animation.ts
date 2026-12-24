@@ -1,0 +1,307 @@
+/** One animation: its options, its place in the engine and its canvas. */
+import { Cmd, type Source } from '../protocol.ts'
+import type { AnimationInfo, PlayerOptions } from '../types.ts'
+import type { Paced } from './budget.ts'
+import { EngineError, Tick, type Engine } from './engine.ts'
+import { acquire, loadImages, release } from './load.ts'
+
+const fits = ['contain', 'cover', 'fill', 'none', 'scale-down']
+
+/** The engine treats longer jumps as a pause, so a gap that has to count is ticked through in steps. */
+const STEP_MS = 240
+const MAX_STEPS = 100_000
+
+/** The canvas side of an animation, kept when a player is destroyed so that the next one can use it. */
+export interface Surface {
+  canvas: OffscreenCanvas | undefined
+  context: OffscreenCanvasRenderingContext2D | undefined
+}
+
+export class Animation implements Paced {
+  cost = 0
+  every = 1
+  phase = 0
+  engine: Engine | undefined
+  info: AnimationInfo | undefined
+  listens = 0
+  visible = false
+  playing = false
+  /** Needs drawing even if the clock does not move. */
+  dirty = true
+  failed = false
+  /** Has shown something since it was loaded. */
+  painted = false
+  frame = 0
+  loops = 0
+  width = 0
+  height = 0
+  /** When it was last seen, for freeing its framebuffer. */
+  seen = 0
+  /** Timestamp of the last tick; 0 means the gap until the next one does not count. */
+  last = 0
+  /** Frames to try, best first, for a still that is not blank. */
+  stills: number[] = []
+
+  #handle = 0
+  #time = 0
+  #px = 0
+  #pxSize = 0
+  #image: ImageData | undefined
+  #target = [0, 0, 1]
+  #resized = false
+  #slots = new Map<string, string>()
+  /** Commands that arrived before there was an engine to give them to. */
+  #early: [Cmd, number?][] = []
+  #file: ReturnType<typeof acquire> | undefined
+  /** Stands on a still, which is not where playing should start. */
+  #posing = false
+
+  constructor(
+    readonly id: number,
+    readonly key: number,
+    readonly surface: Surface,
+    readonly source: Source,
+    public options: PlayerOptions,
+  ) {}
+
+  get framebuffer() {
+    return this.#pxSize
+  }
+
+  get #url() {
+    return typeof this.source === 'string' && this.source[0] !== '{' && !/^\s/.test(this.source) ? this.source : undefined
+  }
+
+  bytes(): Promise<Uint8Array> {
+    const { source } = this
+    if (this.#url) return (this.#file ??= acquire(this.#url)).bytes
+    if (typeof source === 'string') return Promise.resolve(new TextEncoder().encode(source))
+    const view = ArrayBuffer.isView(source)
+    return Promise.resolve(view ? new Uint8Array(source.buffer, source.byteOffset, source.byteLength) : new Uint8Array(source))
+  }
+
+  /** Parses the file in `engine`. Answers false if the animation was removed meanwhile. */
+  async open(engine: Engine, bytes: Uint8Array, alive: () => boolean): Promise<boolean> {
+    const handle = engine.load(bytes)
+    const { images, ...info } = engine.info(handle)
+    info.warnings.push(...(await loadImages(engine, handle, images, this.#url, alive)))
+    if (!alive()) return engine.unload(handle), false
+    this.engine = engine
+    this.info = info
+    this.#handle = handle
+    this.#resized = true
+    this.last = 0
+    return true
+  }
+
+  /** What makes a freshly opened file this animation. Separate steps, since one failing should not stop the rest. */
+  setup(moved: boolean): (() => void)[] {
+    const steps = [() => this.apply(this.options)]
+    this.#slots.forEach((json, name) => steps.push(() => this.slot(name, json)))
+    if (moved) {
+      const { playing, frame } = this
+      steps.push(() => this.command(Cmd.Seek, frame))
+      if (playing) steps.push(() => this.command(Cmd.Play))
+    }
+    for (const [cmd, a] of this.#early.splice(0)) steps.push(() => this.command(cmd, a))
+    return steps
+  }
+
+  command(cmd: Cmd, a = 0) {
+    if (!this.engine) return void this.#early.push([cmd, a])
+    if (cmd === Cmd.Play && this.#posing) this.engine.command(this.#handle, Cmd.Stop)
+    this.engine.command(this.#handle, cmd, a)
+    this.#posing = false
+    this.stills = []
+    this.dirty = true
+    if (cmd === Cmd.Play) this.playing = true
+    if (cmd === Cmd.Pause || cmd === Cmd.Stop) this.playing = false
+    // Time between pausing and resuming is not animation time.
+    if (!this.playing) this.last = 0
+  }
+
+  /** Changes options; ones that were never set are at the engine's own defaults already. */
+  apply(options: Partial<PlayerOptions>) {
+    Object.assign(this.options, options)
+    if (!this.engine) return
+    const { speed = 1, direction = 1, loop = false, segment, bounce, frameRate = 'display' } = this.options
+    const run = (cmd: Cmd, a: number, b?: number) => this.engine!.command(this.#handle, cmd, a, b)
+    if ('speed' in options || 'direction' in options) run(Cmd.Speed, speed * direction)
+    if ('bounce' in options) run(Cmd.Bounce, bounce ? 1 : 0)
+    if ('frameRate' in options) run(Cmd.FrameRate, frameRate === 'display' ? 0 : frameRate === 'file' ? -1 : frameRate)
+    if ('loop' in options) run(Cmd.Loop, loop === true ? 0 : loop || 1)
+    if ('fit' in options || 'align' in options || 'maxPixels' in options || 'maxPixelRatio' in options) this.#resized = true
+    this.dirty = true
+    // Last, because it is the one that can fail.
+    if ('segment' in options) run(Cmd.Segment, ...this.#segment(segment))
+  }
+
+  slot(name: string, json: string) {
+    if (json) this.#slots.set(name, json)
+    else this.#slots.delete(name)
+    this.engine?.slot(this.#handle, name, json)
+    this.dirty = true
+  }
+
+  resize(width: number, height: number, ratio: number) {
+    this.#target = [width, height, ratio]
+    this.#resized = true
+    this.dirty = true
+  }
+
+  /** Shows a frame that stands for the whole animation instead of playing it. */
+  still() {
+    const [start, end] = this.#range()
+    const marker = this.info!.markers.find(({ name }) => /^reduced.?motion$/i.test(name))
+    const at = (part: number) => start + (end - start) * part
+    this.command(Cmd.Pause)
+    // A loop has no end worth showing; something that plays once was made to arrive somewhere.
+    this.stills = this.options.loop ? [at(0.5), at(0.25), at(0.75), at(0)] : [at(1), at(0.5), at(0.75), at(0)]
+    if (marker) this.stills.unshift(marker.start)
+    this.#posing = true
+  }
+
+  /** Moves the clock to `now`. Answers `Tick` bits. */
+  tick(now: number, counting: boolean): number {
+    let gap = this.last ? now - this.last : 0
+    this.last = now
+    if (gap > STEP_MS) gap = counting ? this.#shorten(gap) : STEP_MS
+    let bits = 0
+    let steps = 0
+    do {
+      const step = Math.min(gap, STEP_MS)
+      gap -= step
+      this.#time += step
+      bits = (bits & ~Tick.Playing) | this.engine!.tick(this.#handle, this.#time)
+    } while (gap > 0 && bits & Tick.Playing && ++steps < MAX_STEPS)
+    this.playing = !!(bits & Tick.Playing)
+    this.frame = this.engine!.frame
+    this.loops = this.engine!.loops
+    return bits
+  }
+
+  /** Draws the current frame. Answers false if nothing was drawn. */
+  draw(): boolean {
+    this.dirty = false
+    const engine = this.engine!
+    if (this.#resized) this.#fit(engine)
+    if (!this.width || !this.height) return false
+    const fresh = !this.#px
+    if (fresh) {
+      this.#pxSize = this.width * this.height * 4
+      this.#px = engine.alloc(this.#pxSize)
+    }
+    let changed: boolean
+    if (this.stills.length) {
+      let blank = true
+      for (const frame of [...this.stills, this.stills[0]!]) {
+        this.frame = frame
+        engine.command(this.#handle, Cmd.Seek, frame)
+        engine.render(this.#handle, true, this.#px, this.#pxSize)
+        const pixels = new Uint32Array(engine.bytes.buffer, this.#px, this.#pxSize >> 2)
+        blank = !pixels.some((pixel) => pixel !== 0)
+        if (!blank) break
+      }
+      this.stills = []
+      engine.rect.set([0, 0, this.width, this.height])
+      changed = true
+    } else {
+      changed = engine.render(this.#handle, fresh, this.#px, this.#pxSize)
+      // The canvas may still show an older frame outside of what a fresh one covers.
+      if (fresh) engine.rect.set([0, 0, this.width, this.height])
+    }
+    if (changed || fresh) this.#present(engine)
+    this.painted = true
+    return changed || fresh
+  }
+
+  /** Frees the pixels. The canvas keeps showing them; the next draw starts over. */
+  evict() {
+    if (this.#px) this.engine!.free(this.#px, this.#pxSize)
+    this.#px = this.#pxSize = 0
+    this.#image = undefined
+  }
+
+  close() {
+    if (this.#file) release(this.#url!, this.#file)
+    this.#file = undefined
+    const { engine } = this
+    if (!engine) return
+    this.evict()
+    this.engine = undefined
+    engine.unload(this.#handle)
+  }
+
+  /** Forgets the engine without touching it: it is broken and about to be replaced. */
+  abandon() {
+    this.engine = undefined
+    this.#px = this.#pxSize = 0
+    this.#image = undefined
+  }
+
+  /** Throws if the engine cannot answer for this animation any more. */
+  probe() {
+    this.engine!.info(this.#handle)
+  }
+
+  #segment(segment: PlayerOptions['segment']): [number, number] {
+    if (typeof segment === 'string') {
+      const marker = this.info!.markers.find(({ name }) => name === segment)
+      if (!marker) throw new EngineError(`There is no marker named "${segment}"`)
+      return [marker.start, marker.start + marker.duration]
+    }
+    return segment ? [segment[0], segment[1]] : [0, 0]
+  }
+
+  #range(): [number, number] {
+    const { firstFrame, lastFrame, markers } = this.info!
+    const { segment } = this.options
+    const unknown = typeof segment === 'string' && !markers.some(({ name }) => name === segment)
+    const [start, end] = unknown ? [0, 0] : this.#segment(segment)
+    return start === end ? [firstFrame, lastFrame] : [start, end]
+  }
+
+  /** Whole cycles of an endless loop change nothing, so a day in a hidden tab costs no more than a minute. */
+  #shorten(gap: number) {
+    const { loop, speed = 1 } = this.options
+    const [start, end] = this.#range()
+    // Two iterations, because with `bounce` only every second one starts over.
+    const cycle = (2000 * Math.abs(end - start)) / (this.info!.frameRate * Math.abs(speed))
+    return loop === true && cycle > 0 ? gap % cycle : gap
+  }
+
+  #fit(engine: Engine) {
+    const { fit = 'contain', align = [0.5, 0.5], maxPixelRatio = 2, maxPixels = 2_073_600 } = this.options
+    const [w, h, ratio] = this.#target as [number, number, number]
+    const scale = Math.min(1, maxPixelRatio / ratio, Math.sqrt(maxPixels / (w * h || 1)))
+    const width = w && Math.max(1, Math.round(w * scale))
+    const height = h && Math.max(1, Math.round(h * scale))
+    this.#resized = false
+    if (!width || !height) return void (this.width = this.height = 0)
+    this.evict()
+    this.width = width
+    this.height = height
+    engine.view(this.#handle, width, height, Math.max(0, fits.indexOf(fit)), align[0], align[1])
+  }
+
+  #present(engine: Engine) {
+    const { width, height, surface } = this
+    const { canvas } = surface
+    const { buffer } = engine.bytes
+    // A view into wasm memory, so presenting copies the damage and nothing else.
+    if (this.#image?.data.buffer !== buffer || this.#image.width !== width || this.#image.height !== height) {
+      this.#image = new ImageData(new Uint8ClampedArray(buffer as ArrayBuffer, this.#px, this.#pxSize), width, height)
+    }
+    if (!canvas) return
+    if (canvas.width !== width) canvas.width = width
+    if (canvas.height !== height) canvas.height = height
+    surface.context ??= canvas.getContext('2d')!
+    const [x, y, w, h] = engine.rect as unknown as [number, number, number, number]
+    surface.context.putImageData(this.#image, 0, 0, x, y, w, h)
+  }
+
+  /** The current pixels as a bitmap, for pages that cannot hand their canvas over. */
+  bitmap(): Promise<ImageBitmap> {
+    return createImageBitmap(this.#image!)
+  }
+}

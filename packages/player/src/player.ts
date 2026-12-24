@@ -1,0 +1,182 @@
+import { join, leave, measure, send, start, startWhenIdle, unwatch, watch, workerFailure } from './page.ts'
+import { Cmd, Listen, Op, type Source, type ToWorker } from './protocol.ts'
+import type { AnimationInfo, LiveOptions, PlayerEvents, PlayerOptions } from './types.ts'
+
+const VISIBLE = '0px'
+
+/** Canvases already handed to the worker, which keeps its half: a transfer cannot be repeated. */
+const keys = new WeakMap<HTMLCanvasElement, number>()
+let lastKey = 0
+let forget: FinalizationRegistry<number> | undefined
+
+/**
+ * Fixes the layout the canvas has now. Its size attributes follow the backing store, so without this
+ * a canvas sized by its attributes would grow every time it is resized to device pixels.
+ */
+function pin(canvas: HTMLCanvasElement) {
+  const { style, width, height } = canvas
+  style.aspectRatio = getComputedStyle(canvas).aspectRatio
+  style.containIntrinsicSize = `${width}px ${height}px`
+  style.contain = 'size'
+}
+
+/**
+ * Plays one Lottie animation on a canvas. Creating it is free: nothing is downloaded until the canvas
+ * comes near the viewport. Size the canvas with CSS; its resolution follows by itself.
+ */
+export class Player {
+  readonly canvas: HTMLCanvasElement
+  /** Size, length and markers of the animation. Set once `ready` fired. */
+  info: AnimationInfo | undefined
+  #options: PlayerOptions
+  #id: number
+  #handlers: { [K in keyof PlayerEvents]?: Set<(detail: PlayerEvents[K]) => void> } = {}
+  /** Messages from before the animation was handed to the worker; `undefined` from then on. */
+  #waiting: ToWorker[] | undefined = []
+  #visible = false
+  #destroyed = false
+  #draw: ((canvas: HTMLCanvasElement, bitmap: ImageBitmap) => void) | undefined
+
+  constructor(canvas: HTMLCanvasElement, options: PlayerOptions) {
+    this.canvas = canvas
+    this.#options = options
+    this.#id = join({
+      canvas,
+      seen: (margin, near) => this.#seen(margin, near),
+      resized: (width, height) => this.#send([Op.Size, this.#id, width, height, devicePixelRatio]),
+      receive: (type, detail) => this.#receive(type, detail),
+    })
+    watch(options.preload ?? '300px', canvas)
+    watch(VISIBLE, canvas)
+  }
+
+  /** Starts or resumes. After the end it starts over. */
+  play() {
+    this.#command(Cmd.Play)
+  }
+
+  pause() {
+    this.#command(Cmd.Pause)
+  }
+
+  /** Pauses and goes back to the first frame. */
+  stop() {
+    this.#command(Cmd.Stop)
+  }
+
+  /** Jumps to a frame; fractions are fine. Keeps playing if it was playing. */
+  seek(frame: number) {
+    this.#command(Cmd.Seek, frame)
+  }
+
+  /** Changes any of the options that can change while playing. */
+  set(options: Partial<LiveOptions>) {
+    this.#send([Op.Set, this.#id, options])
+  }
+
+  setSpeed(speed: number) {
+    this.set({ speed })
+  }
+
+  /** Plays only these frames or the marker with this name; `null` plays everything again. */
+  setSegment(segment: PlayerOptions['segment']) {
+    this.set({ segment })
+  }
+
+  /** Overrides a slot of the file with a Lottie property value such as `{ k: [1, 0, 0] }`; `null` resets it. */
+  setSlot(name: string, value: object | null) {
+    this.#send([Op.Slot, this.#id, name, value ? JSON.stringify(value) : ''])
+  }
+
+  /** Listens to an event. Returns a function that stops listening. */
+  on<K extends keyof PlayerEvents>(type: K, handler: (detail: PlayerEvents[K]) => void): () => void {
+    const handlers: Set<(detail: PlayerEvents[K]) => void> = ((this.#handlers[type] as any) ??= new Set())
+    handlers.add(handler)
+    this.#listen()
+    return () => {
+      handlers.delete(handler)
+      this.#listen()
+    }
+  }
+
+  /** Stops the animation and frees its memory. The canvas can be given to a new player. */
+  destroy() {
+    if (this.#destroyed) return
+    this.#send([Op.Remove, this.#id])
+    this.#destroyed = true
+    leave(this.#id, this.canvas)
+  }
+
+  #send(message: ToWorker, transfer?: Transferable) {
+    if (this.#destroyed) return
+    if (this.#waiting) this.#waiting.push(message)
+    else send(message, transfer)
+  }
+
+  #command(cmd: Cmd, a?: number) {
+    this.#send([Op.Command, this.#id, cmd, a])
+  }
+
+  #listen() {
+    const { frame, loop } = this.#handlers
+    this.#send([Op.Listen, this.#id, (frame?.size ? Listen.Frame : 0) | (loop?.size ? Listen.Loop : 0)])
+  }
+
+  #seen(margin: string, near: boolean) {
+    if (near) this.#load()
+    if (margin !== VISIBLE) {
+      if (near) unwatch(margin, this.canvas)
+    } else if (near !== this.#visible) {
+      this.#visible = near
+      this.#send([Op.Visible, this.#id, near])
+      if (near && document.readyState === 'complete') start()
+    }
+  }
+
+  async #load() {
+    const waiting = this.#waiting
+    if (!waiting) return
+    if (workerFailure()) return this.#receive('error', workerFailure())
+    const { canvas } = this
+    const { src, ...options } = this.#options
+    let key = keys.get(canvas)
+    let offscreen: OffscreenCanvas | undefined
+    if (!key) {
+      pin(canvas)
+      key = ++lastKey
+      if (canvas.transferControlToOffscreen) {
+        try {
+          offscreen = canvas.transferControlToOffscreen()
+        } catch {
+          return this.#receive('error', new Error('This canvas already has a context, or other code transferred it'))
+        }
+      }
+      keys.set(canvas, key)
+      forget ??= new FinalizationRegistry((key) => send([Op.Forget, key]))
+      forget.register(canvas, key)
+    }
+    let source = src as Source
+    if (typeof src === 'string') {
+      if (!/^\s*\{/.test(src)) source = new URL(src, document.baseURI).href
+    } else if (!(src instanceof ArrayBuffer || ArrayBuffer.isView(src))) source = JSON.stringify(src)
+
+    this.#waiting = undefined
+    this.#send([Op.Add, this.#id, key, offscreen, source, options as PlayerOptions], offscreen)
+    waiting.forEach((message) => this.#send(message))
+    measure(canvas)
+    startWhenIdle()
+    // Browsers without OffscreenCanvas get finished bitmaps instead.
+    if (!canvas.transferControlToOffscreen) this.#draw = (await import('./fallback.js')).draw
+  }
+
+  #receive(type: string, detail: any) {
+    if (this.#destroyed) return
+    if (type === 'bitmap') return this.#draw?.(this.canvas, detail)
+    if (type === 'ready') this.info = detail
+    if (type === 'error') {
+      if (!(detail instanceof Error)) detail = new Error(detail)
+      if (!this.#handlers.error?.size) console.error('bloddie:', detail)
+    }
+    this.#handlers[type as 'frame']?.forEach((handler) => handler(detail))
+  }
+}
