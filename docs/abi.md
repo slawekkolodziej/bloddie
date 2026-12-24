@@ -19,7 +19,7 @@ Every function answers a negative `i32` on failure: `-1` bad handle or id, `-2` 
 | `bl_string(h, id, kind, index, mut out: [u8], mut nums: [f32]) -> i32` | Byte length of a string, copied if it fits. Kinds: 0 image source (`nums` = width, height, and two `u32`: see below), 1 marker name (`start, duration`), 2 font family (`weight, ascent`), 3 warning, 4 font style, 5 font source, 6 theme |
 | `bl_image_want(h, now_ms: f64, mut out: [f32]) -> i32` | What to decode next, over all animations: 1 with `out = id, index, w, height`, then the size in the file; 2 to ask again in `out[0]` milliseconds; 0 nothing. See below. |
 | `bl_image(h, id, index, w: u32, height: u32, rgba: [u8]) -> i32` | Supplies a decoded image, straight alpha, or a better version of it. Without pixels it is left out until it is supplied after all. |
-| `bl_view(h, id, w: u32, height: u32, fit: u32, ax: f32, ay: f32) -> i32` | Output size in device pixels. Fit: 0 contain, 1 cover, 2 fill, 3 none, 4 scale-down. Alignment 0..1. |
+| `bl_view(h, id, w: u32, height: u32, fit: u32, ax: f32, ay: f32, unit: f32) -> i32` | Output size in device pixels. Fit: 0 contain, 1 cover, 2 fill, 3 none, 4 scale-down. Alignment 0..1. `unit`: device pixels per CSS pixel, for the last two fits; 1 if it is not above 0. |
 | `bl_command(h, id, cmd: u32, a: f32, b: f32) -> i32` | See below. |
 | `bl_tick(h, id, now_ms: f64, mut out: [f32]) -> i32` | Advances the clock. Answers event bits: 1 needs a render, 2 looped, 4 completed, 8 still playing, 16 waits for an image. `out` = `frame, loops done`. |
 | `bl_render(h, id, fresh: u32, mut px: [u8], mut rect: [i32]) -> i32` | Draws the current frame as straight RGBA8 into `px` (`w * h * 4`), which must hold the previous frame unless `fresh`. Answers bits: 1 anything changed, with `rect = x, y, w, h`; 2 nothing was drawn, because an image is missing; 4 `bl_image_want` has something. |
@@ -69,7 +69,8 @@ coreInstance.exports.bl_have(h, bit)
 - With bounce one loop is there and back, so a single loop ends where it began.
 - `play` after the end starts over. A seek, or turning around, continues from the current frame.
 - Seeking clamps to the segment. Loop counts are whole numbers; speed is clamped to 1000.
-- Fit `none` is one composition unit per device pixel. Scale the view for a CSS-pixel meaning.
+- With fit `none` a composition unit is `unit` device pixels, so a CSS pixel as with `object-fit`; `scale-down` is
+  never larger than that.
 
 The clock belongs to the caller: a paused or off-screen animation is simply not ticked. The gap is not
 counted when ticking resumes after `play`, or when it is longer than 250 ms: then the page was asleep.

@@ -4,7 +4,7 @@ priv const SIGN: str = r##"{"v":"5.7.0","fr":60,"ip":0,"op":60,"w":40,"h":40,"fo
 
 priv fn sign(h: u64) -> u32 {
     let id = load(h, SIGN)
-    assert id >= 0 && view_size(h, id.to_u32(), 40, 40, 0, 0.5, 0.5) == 0
+    assert id >= 0 && view_size(h, id.to_u32(), 40, 40, 0, 0.5, 0.5, 1.0) == 0
     id.to_u32()
 }
 

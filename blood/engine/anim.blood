@@ -55,9 +55,9 @@ pub fn Anim.load(data: [u8]) -> Anim fails { parse.Error } {
     }
 }
 
-pub fn Anim.set_view(mut a: Anim, w: u32, h: u32, fit: Fit, ax: f32, ay: f32) -> bool {
+pub fn Anim.set_view(mut a: Anim, w: u32, h: u32, fit: Fit, ax: f32, ay: f32, unit: f32) -> bool {
     if w > MAX_SIDE || h > MAX_SIDE || w.to_u64() * h.to_u64() > MAX_PIXELS { return false }
-    let mat = fit_matrix(a.comp.width, a.comp.height, w, h, fit, ax, ay)
+    let mat = fit_matrix(a.comp.width, a.comp.height, w, h, fit, ax, ay, unit)
     if w == a.width && h == a.height && mat == a.mat { return true }
     a.width = w
     a.height = h

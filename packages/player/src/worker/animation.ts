@@ -343,7 +343,7 @@ export class Animation implements Paced {
     this.height = height
     if (!width) return
     this.evict()
-    engine.view(this.#handle, width, height, Math.max(0, fits.indexOf(fit)), align[0], align[1])
+    engine.view(this.#handle, width, height, Math.max(0, fits.indexOf(fit)), align[0], align[1], ratio * scale)
   }
 
   #present(engine: Engine) {

@@ -16,7 +16,7 @@ export interface Exports {
   bl_string(h: bigint, id: number, kind: number, index: number, out: number, n: number, nums: number, m: number): number
   bl_image(h: bigint, id: number, index: number, w: number, height: number, rgba: number, len: number): number
   bl_image_want(h: bigint, now: number, out: number, n: number): number
-  bl_view(h: bigint, id: number, w: number, height: number, fit: number, ax: number, ay: number): number
+  bl_view(h: bigint, id: number, w: number, height: number, fit: number, ax: number, ay: number, unit: number): number
   bl_command(h: bigint, id: number, cmd: number, a: number, b: number): number
   bl_tick(h: bigint, id: number, now: number, out: number, n: number): number
   bl_render(h: bigint, id: number, fresh: number, px: number, len: number, rect: number, n: number): number
@@ -203,8 +203,9 @@ export class Engine {
     return this.#x.bl_glyph_want(this.#h, id, 0, 0, 0, 0, 0) >= 0
   }
 
-  view(id: number, width: number, height: number, fit: number, x: number, y: number) {
-    check(this.#x.bl_view(this.#h, id, width, height, fit, x, y))
+  /** `unit`: how many of these pixels a CSS pixel has. */
+  view(id: number, width: number, height: number, fit: number, x: number, y: number, unit = 1) {
+    check(this.#x.bl_view(this.#h, id, width, height, fit, x, y, unit))
   }
 
   command(id: number, cmd: number, a = 0, b = 0) {
