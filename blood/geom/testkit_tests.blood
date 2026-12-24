@@ -1,6 +1,7 @@
 /// Measuring helpers shared by the geometry tests.
 namespace geom
 
+@derive(Copy)
 priv struct Hit { x: f32, w: i32 }
 
 /// Area a nonzero (or even-odd) fill of `p` covers, by `rows` exact horizontal cuts.
@@ -118,4 +119,22 @@ priv fn near_outline(p: Path, q: Vec2, eps: f32) -> bool {
     let flat = Path.new()
     flat.append_flat(shut, 0.01, mut c)
     distance_to(flat, q) < eps
+}
+
+/// Appends `src` with every cubic replaced by chords within `tol`.
+pub fn Path.append_flat(mut p: Path, src: Path, tol: f32, mut c: Contour) {
+    let at = Cursor {}
+    while src.next_contour(mut at, mut c) {
+        p.move_to(c.start)
+        if c.dot { p.line_to(c.start) }
+        for s in c.segs {
+            if !s.line {
+                let n = s.c.chords(tol, 500)
+                let step = 1.0 / n.to_f32()
+                for i in 1..n { p.line_to(s.c.at(step * i.to_f32())) }
+            }
+            p.line_to(s.c.p3)
+        }
+        if c.closed { p.close() }
+    }
 }

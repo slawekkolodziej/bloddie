@@ -1,5 +1,11 @@
 namespace geom
 
+// The methods of `f32` also order signed zeros and look for NaN on both sides, for five times the
+// code. These are one comparison each, and answer `b` or `lo` when the first argument is NaN.
+@inline pub fn min(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
+@inline pub fn max(a: f32, b: f32) -> f32 { if a > b { a } else { b } }
+@inline pub fn clamp(x: f32, lo: f32, hi: f32) -> f32 { min(max(x, lo), hi) }
+
 @derive(Copy, Eq, Show)
 pub struct Vec2 { pub x: f32, pub y: f32 }
 
@@ -77,16 +83,17 @@ pub const NOWHERE: Rect = Rect { x0: 1e30, y0: 1e30, x1: -1e30, y1: -1e30 }
 @inline pub fn Rect.is_empty(r: Rect) -> bool { !(r.x0 < r.x1 && r.y0 < r.y1) }
 @inline
 pub fn Rect.union(a: Rect, b: Rect) -> Rect {
-    Rect { x0: a.x0.min(b.x0), y0: a.y0.min(b.y0), x1: a.x1.max(b.x1), y1: a.y1.max(b.y1) }
+    Rect { x0: min(a.x0, b.x0), y0: min(a.y0, b.y0), x1: max(a.x1, b.x1), y1: max(a.y1, b.y1) }
 }
 @inline
 pub fn Rect.intersect(a: Rect, b: Rect) -> Rect {
-    Rect { x0: a.x0.max(b.x0), y0: a.y0.max(b.y0), x1: a.x1.min(b.x1), y1: a.y1.min(b.y1) }
+    Rect { x0: max(a.x0, b.x0), y0: max(a.y0, b.y0), x1: min(a.x1, b.x1), y1: min(a.y1, b.y1) }
 }
 @inline pub fn Rect.inflate(r: Rect, by: f32) -> Rect { Rect { x0: r.x0 - by, y0: r.y0 - by, x1: r.x1 + by, y1: r.y1 + by } }
+/// Skips NaN.
 @inline
 pub fn Rect.include(r: Rect, p: Vec2) -> Rect {
-    Rect { x0: r.x0.min(p.x), y0: r.y0.min(p.y), x1: r.x1.max(p.x), y1: r.y1.max(p.y) }
+    Rect { x0: min(p.x, r.x0), y0: min(p.y, r.y0), x1: max(p.x, r.x1), y1: max(p.y, r.y1) }
 }
 
 /// Verbs of a [[Path]]. `Move` and `Line` take one point, `Cubic` three, `Close` none.

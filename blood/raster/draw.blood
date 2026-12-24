@@ -2,7 +2,8 @@
 namespace raster
 
 /// Resolves a paint, building its color ramp. Nothing if it can't be drawn.
-priv fn load_paint(mut ramp: Vec<u32>, list: dlist.List, paint: u32, bounds: geom.Rect) -> Option<Shade> {
+@overflow(wrap)
+priv fn load_paint(mut ramp: Ramp, list: dlist.List, images: Images, paint: u32, bounds: geom.Rect) -> Option<Shade> {
     let .Some(p) = list.paints.get_view(paint.to_u64()) else { return .None }
     let size = std.num.max(bounds.x1 - bounds.x0, bounds.y1 - bounds.y0)
     let steps = if size > 256.0 { RAMP_LARGE } else { RAMP_SMALL }
@@ -20,10 +21,13 @@ priv fn load_paint(mut ramp: Vec<u32>, list: dlist.List, paint: u32, bounds: geo
             let f = if focal.is_finite() { focal.max(-0.999).min(0.999) } else { 0.0 }
             .Some(.Radial { inv, focal: f })
         }
+        .Stencil { image, inv, color } =>
+            if image.to_u64() < images.stencils.len() { .Some(.Stencil { inv, image: image.to_u64(), color: pack_color(color, 1.0) }) } else { .None }
     }
 }
 
 /// Runs a job on whatever is being drawn into: the canvas or the top layer.
+@overflow(wrap)
 priv fn draw(
     mut s: Scratch, mut l: Layers, list: dlist.List, images: Images, path: geom.Path, job: Job, mut px: [u8],
 ) {
@@ -47,19 +51,21 @@ priv fn draw(
     }
 }
 
+@overflow(wrap)
 priv fn draw_into(mut s: Scratch, images: Images, path: geom.Path, job: Job, mut dst: [u8], view: View) {
     start_scan(mut s.scan, path, job.path, job.area)
-    s.work += s.scan.edges.crossings * 4 + area_pixels(job.area) / 8
+    s.scan.work += area_pixels(job.area) * if job.blend is .Normal { 1 } else { 5 }
     let masked = s.clips.list[s.clips.depth - 1].masked
     if job.shade is .Solid(color) && job.blend is .Normal && !masked {
-        if color >> 24u32 != 0 && s.work < MAX_WORK { fill_solid(mut s.scan, mut dst, view, job.even_odd, color) }
-    } else if s.work < MAX_WORK {
+        if color >> 24u32 != 0 { fill_solid(mut s.scan, mut dst, view, job.even_odd, color) }
+    } else {
         fill_rows(mut s, images, job, mut dst, view)
     }
     finish_scan(mut s.scan)
 }
 
 /// The general path: paint a run, scale it by coverage, blend it.
+@overflow(wrap)
 priv fn fill_rows(mut s: Scratch, images: Images, job: Job, mut dst: [u8], view: View) {
     let area = job.area
     grow_bytes(mut s.row, area_width(area) * 4)
@@ -82,6 +88,7 @@ priv fn fill_rows(mut s: Scratch, images: Images, job: Job, mut dst: [u8], view:
     }
 }
 
+@overflow(wrap)
 priv fn draw_image(
     mut s: Scratch, mut l: Layers, list: dlist.List, images: Images, id: u32, mat: geom.Mat, alpha: f32,
     blend: dlist.Blend, area: Area, mut px: [u8],
@@ -104,11 +111,12 @@ priv fn draw_image(
 }
 
 /// Splits the top layer from what it goes onto.
+@overflow(wrap)
 priv fn merge_layer(mut s: Scratch, mut l: Layers, list: dlist.List, alpha: u32, blend: dlist.Blend, mut px: [u8]) {
     let top = l.depth - 1
     let part = area_intersect(l.list[top].touched, clip_area(s.clips))
     if area_is_empty(part) || alpha == 0 { return }
-    s.work += area_pixels(part) / 4
+    s.scan.work += area_pixels(part) * if blend is .Normal { 1 } else { 5 }
     let from = view_of(l.list[top].area)
     // Moved out so that the layer below can be written while this one is read.
     let src = std.mem.take(mut l.list[top].px)
@@ -122,6 +130,7 @@ priv fn merge_layer(mut s: Scratch, mut l: Layers, list: dlist.List, alpha: u32,
     l.list[top].px = move src
 }
 
+@overflow(wrap)
 priv fn merge_rows(
     mut s: Scratch, src: Vec<u8>, from: View, alpha: u32, blend: dlist.Blend, part: Area, mut dst: [u8], to: View,
 ) {
@@ -145,6 +154,7 @@ priv fn merge_rows(
 }
 
 /// Multiplies everything under the top layer, inside the clip, by that layer's matte value.
+@overflow(wrap)
 priv fn keep_under(mut s: Scratch, mut l: Layers, list: dlist.List, mode: dlist.Matte, alpha: u32, mut px: [u8]) {
     let top = l.depth - 1
     let mask = std.mem.take(mut l.list[top].px)
@@ -160,11 +170,12 @@ priv fn keep_under(mut s: Scratch, mut l: Layers, list: dlist.List, mode: dlist.
     l.list[top].px = move mask
 }
 
+@overflow(wrap)
 priv fn keep_rows(
     mut s: Scratch, mask: Vec<u8>, from: View, own: Area, mode: dlist.Matte, alpha: u32, part: Area, mut dst: [u8], to: View,
 ) {
     if area_is_empty(part) { return }
-    s.work += area_pixels(part) / 4
+    s.scan.work += area_pixels(part)
     let w = area_width(part)
     grow_bytes(mut s.cov, w)
     let outside = matte_factor(mode, 0).to_u8()

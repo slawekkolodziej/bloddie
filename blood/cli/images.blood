@@ -18,7 +18,8 @@ priv fn encoded(anim: engine.Anim, index: u32, src: str, path: str) -> Vec<u8> n
         let comma = src.find(",") catch { _ => fail Failure { message: "bad data URI" } }
         return std.enc.base64_decode_vec(src[comma + 1..], .Standard) catch { _ => fail Failure { message: "bad base64" } }
     }
-    let dir = try { std.path.parent(path)? } catch { _ => "" }
+    // A bare file name has no parent; its images are next to it.
+    let dir = try { std.path.parent(path)? } catch { NotFound => "." }
     read_file(std.path.join(dir, src))?
 }
 

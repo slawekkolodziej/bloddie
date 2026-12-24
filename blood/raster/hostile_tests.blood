@@ -1,0 +1,94 @@
+/// Lists no compiler would make. None may trap, hang or eat memory.
+namespace raster
+
+priv const EVERYWHERE: geom.Rect = geom.Rect { x0: -1e30, y0: -1e30, x1: 1e30, y1: 1e30 }
+
+priv fn wild(mut t: std.Tape) -> f32 {
+    match t.pick(9) {
+        0 => 0.0 / 0.0
+        1 => 1.0 / 0.0
+        2 => -1.0 / 0.0
+        3 => 3e38
+        4 => -1e20
+        5 => 1e-40
+        6 => 65536.0 * (unit(mut t) - 0.5)
+        _ => unit(mut t) * 64.0
+    }
+}
+
+test "random numbers and spans never trap" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    let r = Renderer.new()
+    let s = Surface.new()
+    s.set_image(0, 2, 2, Vec.filled<u8>(16, 99))
+    let px = Vec.filled<u8>(32 * 32 * 4, 0)
+    for round in 0..40 {
+        let l = gen_list(mut t, 32)
+        for _ in 0..t.uint_span(1, 12) {
+            let p = l.path.pts.len()
+            if p > 0 { l.path.pts[t.pick(p)] = geom.vec2(wild(mut t), wild(mut t)) }
+            let v = l.path.verbs.len()
+            if v > 1 { l.path.verbs[t.pick(v)] = l.path.verbs[t.pick(v)] }
+            let n = l.nums.len()
+            if n > 0 { l.nums[t.pick(n)] = wild(mut t) }
+            let at = l.ops.len()
+            if at == 0 { continue }
+            let any = dlist.Span { at: t.pick(40).to_u32(), len: t.pick(40).to_u32() }
+            let bounds = box_of(wild(mut t), wild(mut t), wild(mut t), wild(mut t))
+            let op: dlist.Op = match t.pick(9) {
+                0 => .Push(bounds)
+                1 => .Push(EVERYWHERE)
+                2 => .PopClip
+                3 => .Pop { alpha: wild(mut t), blend: gen_blend(mut t), fx: any, bounds }
+                4 => .PopMatte(.Luma)
+                5 => .PushClip { path: dlist.PathRef { verbs: any, pts: any }, rule: .EvenOdd, bounds: EVERYWHERE }
+                8 => .PopMap(any)
+                6 => .Image { image: t.pick(2).to_u32(), mat: geom.Mat { a: wild(mut t), b: wild(mut t), c: wild(mut t), d: 1.0, tx: 0.0, ty: 3.0 }, alpha: 1.0, blend: gen_blend(mut t), bounds: EVERYWHERE }
+                _ => .Fill { path: dlist.PathRef { verbs: any, pts: any }, rule: .NonZero, paint: t.pick(3).to_u32(), blend: gen_blend(mut t), bounds: EVERYWHERE }
+            }
+            l.ops[t.pick(at)] = op
+        }
+        let _ = r.render(mut s, l, mut px.view_of_mut(), round == 0)
+        assert px == render_with_images(l)
+    }
+}
+
+priv fn render_with_images(l: dlist.List) -> Vec<u8> {
+    let r = Renderer.new()
+    let s = Surface.new()
+    s.set_image(0, 2, 2, Vec.filled<u8>(16, 99))
+    render_with(mut r, mut s, l)
+}
+
+@overflow(wrap)
+priv fn next_random(x: u32) -> u32 { x * 1103515245 + 12345 }
+
+test "a million scattered edges finish" {
+    let p = geom.Path.new()
+    p.move_to(geom.vec2(0.0, 0.0))
+    let x: u32 = 12345
+    for _ in 0..1_000_000 {
+        x = next_random(x)
+        p.line_to(geom.vec2(((x >> 8u32) & 1023).to_f32(), ((x >> 18u32) & 1023).to_f32()))
+    }
+    let l = new_list(1024, 1024)
+    for _ in 0..50 { add_solid(mut l, p, RED) }
+    // One path too many does not cost the others.
+    add_solid(mut l, rect(0.0, 0.0, 9.0, 9.0), BLUE)
+    assert pixel(render_once(l), l, 4, 4) == BLUE_PX
+}
+
+test "piles of huge layers and blurs finish" {
+    let l = new_list(2048, 2048)
+    for k in 0..400 {
+        for _ in 0..100 { add_push(mut l, EVERYWHERE) }
+        add_solid(mut l, rect(-1e6, -1e6, 1e6, 1e6), if k % 2 == 0 { RED } else { BLUE })
+        for _ in 0..100 { add_pop(mut l, 0.9, .Luminosity, [.Blur { sigma_x: 400.0, sigma_y: 400.0, repeat_edge: false }]) }
+    }
+    let r = Renderer.new()
+    let s = Surface.new()
+    let _ = render_with(mut r, mut s, l)
+    let held: u64 = 0
+    for layer in r.layers.list { held += layer.px.len() }
+    assert held < 1024 * 1024 * 1024
+}

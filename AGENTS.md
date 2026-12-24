@@ -44,3 +44,20 @@ pnpm bench              # frame cost and page load next to other players
 - Input files are untrusted: bad JSON must give an error or a skipped feature, never a trap, and
   sizes and recursion are bounded.
 - Per-frame code doesn't allocate once warm.
+
+## Parallel work
+
+Give each agent that needs its own checkout a fast copy (`fast-copy-generic create feat/NAME`, lands in
+`../bloddie.copies/feat/NAME`), not a git worktree. Copies are independent repositories: integrate with
+`git fetch ../bloddie.copies/feat/NAME feat/NAME && git merge FETCH_HEAD`.
+
+## Keep it small
+
+The engine supports everything Lottie can do. What varies is when the code is downloaded: a small core
+that every page loads, and wasm modules fetched on demand by files that need them (booleans and rare
+modifiers, effects and styles, text, archives). They are split from one build with `wasm-split`.
+
+- The corpus is a sample, not the spec: use it to decide what goes in the core, never to drop a feature.
+- Keep on-demand code behind a few `@inline(never)` entry points, so none of it is inlined into the core.
+- One mechanism, reused, instead of a second one: a fast path only where a measurement demands it.
+- No speculative options, caches, limits or API.

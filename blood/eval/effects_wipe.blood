@@ -1,0 +1,103 @@
+namespace eval
+
+// Effects that wipe the layer away. In the WARP module.
+
+/// Radial Wipe, Linear Wipe and Venetian Blinds. All start with how much is gone, in percent.
+@overflow(wrap)
+priv fn wipe(mut c: Chain, kind: EffectKind, comp: model.Comp, l: model.Layer, a: Args, mut out: dlist.List) {
+    let done = a.share(0, 0.0)
+    if done <= 0.0 { return }
+    if done >= 1.0 {
+        c.vanish(mut out)
+        return
+    }
+    let r = c.settle(mut out)
+    if r.is_empty() { return }
+    match kind {
+        .LinearWipe => linear_wipe(r, size_of(comp, l), done, a, mut out)
+        .Blinds => blinds(mut c, r, size_of(comp, l), done, a, mut out)
+        _ => radial_wipe(mut c, r, done, a, mut out)
+    }
+}
+
+/// Wipes towards an angle, with a soft edge as wide as the third parameter.
+@overflow(wrap)
+priv fn linear_wipe(r: geom.Rect, size: geom.Vec2, done: f32, a: Args, mut out: dlist.List) {
+    let t = a.turn(1, 0.0)
+    let dir = geom.vec2(t.x, -t.y)
+    // Even a hard edge is a pixel wide.
+    let soft = geom.max(a.num(2), 1.0 / a.m.mean_scale())
+    let len = (size.x * dir.x).abs() + (size.y * dir.y).abs()
+    let edge = size.scale(0.5).add(dir.scale(done * (len + soft) - len * 0.5 - soft))
+    let .Some(inv) = along(a.m, edge, dir.scale(soft)) else { return }
+    let stops = add_two_stops(dlist.Color { a: 0.0, ..rgb(0) }, rgb(0), mut out)
+    flood(r, .Linear { inv, stops, alpha: 1.0 }, .DstIn, mut out)
+}
+
+/// Keeps what the geometry since `from` covers, blurred by `soft` device pixels.
+@overflow(wrap)
+priv fn keep_inside(mut c: Chain, r: geom.Rect, from: Mark, soft: geom.Vec2, mut out: dlist.List) {
+    let path = since(out, from)
+    let paint = out.add_paint(solid(rgb(0), 1.0))
+    if soft.x < NO_BLUR && soft.y < NO_BLUR {
+        out.ops.push(.Fill { path, rule: .NonZero, paint, blend: .DstIn, bounds: r })
+        return
+    }
+    let shape = soften(r, soft.x, soft.y)
+    let fx = dlist.Span { at: out.fx.len().to_u32(), len: 1 }
+    out.fx.push(.Blur { sigma_x: soft.x, sigma_y: soft.y, repeat_edge: false })
+    out.ops.push(.Push { bounds: shape })
+    out.ops.push(.Fill { path, rule: .NonZero, paint, blend: .Normal, bounds: shape })
+    out.ops.push(.Pop { alpha: 1.0, blend: .DstIn, fx, bounds: r })
+    c.drawn(r, mut out)
+}
+
+/// The farthest any pixel of `r` is from `p`.
+@overflow(wrap)
+priv fn farthest(r: geom.Rect, p: geom.Vec2) -> f32 {
+    geom.vec2(geom.max((r.x0 - p.x).abs(), (r.x1 - p.x).abs()), geom.max((r.y0 - p.y).abs(), (r.y1 - p.y).abs())).len()
+}
+
+/// More slats than this cannot be told apart.
+priv const MAX_SLATS: f32 = 2000.0
+
+@overflow(wrap)
+priv fn blinds(mut c: Chain, r: geom.Rect, size: geom.Vec2, done: f32, a: Args, mut out: dlist.List) {
+    let t = a.turn(1, 0.0)
+    let across = turned(a.m, geom.vec2(t.y, t.x).scale(geom.max(a.num(2), 1.0)))
+    let middle = a.m.apply(size.scale(0.5))
+    // Skottie's feather spans three times the parameter; this Gaussian has the same variance.
+    let soft = spread_along(a.m, 1.0, 1.0).scale(geom.max(a.num(3), 0.0) * 0.87)
+    let far = farthest(soften(r, soft.x, soft.y), middle)
+    let n = geom.min(far / geom.max(across.len(), 1e-3), MAX_SLATS).ceil().to_i32()
+    // Slats run along the layer's other axis, which skewing may bring close to this one.
+    let run = turned(a.m, geom.vec2(-t.x, t.y))
+    let reach = run.scale(4.0 * far / geom.max(run.len(), 1e-6))
+    let from = mark(out)
+    for i in -n - 1..n + 1 {
+        let near = middle.add(across.scale(i.to_f32() + done))
+        let end = middle.add(across.scale(i.to_f32() + 1.0))
+        add_quad([near.sub(reach), end.sub(reach), end.add(reach), near.add(reach)], mut out)
+    }
+    keep_inside(mut c, r, from, soft, mut out)
+}
+
+@overflow(wrap)
+priv fn radial_wipe(mut c: Chain, r: geom.Rect, done: f32, a: Args, mut out: dlist.List) {
+    let soft = spread_along(a.m, 1.0, 1.0).scale(geom.max(a.num(4), 0.0) * BLUR_SIGMA)
+    let center = a.m.apply(a.point(2))
+    let far = 8.0 * farthest(soften(r, soft.x, soft.y), center) + 1.0
+    // Clockwise, the other way, or both at once.
+    let ways = a.num(3)
+    let back = if ways == 2.0 { 1.0 } else if ways == 3.0 { 0.5 } else { 0.0 }
+    let start = a.num(1) / 360.0 - 0.25 - done * back + done
+    let from = mark(out)
+    out.path.move_to(center)
+    for i in 0u32..9 {
+        let (s, k) = ((start + (1.0 - done) * i.to_f32() / 8.0) * (2.0 * std.f32.PI)).sin_cos()
+        let ray = turned(a.m, geom.vec2(k, s))
+        out.path.line_to(center.add(ray.scale(far / geom.max(ray.len(), 1e-6))))
+    }
+    out.path.close()
+    keep_inside(mut c, r, from, soft, mut out)
+}

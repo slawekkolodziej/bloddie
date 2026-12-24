@@ -47,20 +47,15 @@ priv fn masks_reach(mut ev: Evaluator, comp: model.Comp, l: model.Layer, m: geom
         let k = comp.masks[i]
         if k.mode == .None { continue }
         let r = scene.clip
-        if !k.inverted && k.mode != .Subtract {
+        if k.mode != .Subtract && !k.inverted {
             let from = mark(out)
             mask_outline(mut ev, comp, k, scene.t, m, mut out)
-            let hard = measure(out, from)
-            rewind(mut out, from)
             let (sx, sy) = feather(comp, k, scene.t, m)
-            r = if hard.is_empty() { geom.NOWHERE } else { soften(pixels(hard), sx, sy).intersect(scene.clip) }
+            r = soften(pixels(measure(out, from)), sx, sy).intersect(r)
+            rewind(mut out, from)
         }
-        match k.mode {
-            .None => {}
-            .Subtract => { if first { shown = scene.clip } }
-            .Intersect | .Darken => { shown = if first { r } else { shown.intersect(r) } }
-            .Add | .Lighten | .Difference => { shown = shown.union(r) }
-        }
+        let cuts = k.mode == .Subtract || k.mode == .Intersect || k.mode == .Darken
+        shown = if cuts && !first { shown.intersect(r) } else { shown.union(r) }
         first = false
     }
     shown
@@ -69,8 +64,8 @@ priv fn masks_reach(mut ev: Evaluator, comp: model.Comp, l: model.Layer, m: geom
 /// Blur radii in device pixels.
 priv fn feather(comp: model.Comp, k: model.Mask, t: f32, m: geom.Mat) -> (f32, f32) {
     let f = vec2_at(comp, k.feather, t, geom.ORIGIN)
-    let sx = f.x.max(0.0) * FEATHER_SIGMA * geom.vec2(m.a, m.b).len()
-    let sy = f.y.max(0.0) * FEATHER_SIGMA * geom.vec2(m.c, m.d).len()
+    let sx = geom.max(f.x, 0.0) * FEATHER_SIGMA * geom.vec2(m.a, m.b).len()
+    let sy = geom.max(f.y, 0.0) * FEATHER_SIGMA * geom.vec2(m.c, m.d).len()
     // Less than this moves no edge by a visible amount.
     if sx > 0.1 || sy > 0.1 { (sx, sy) } else { (0.0, 0.0) }
 }
@@ -108,7 +103,7 @@ priv fn through_clips(mut ev: Evaluator, comp: model.Comp, l: model.Layer, m: ge
             }
             // Everything but the path: a box around the picture turns it inside out.
             add_box(area.inflate(1.0), mut out)
-            out.ops.push(.PushClip { path: since(out, from), rule: .EvenOdd, bounds: area })
+            emit(mut out, .PushClip { path: since(out, from), rule: .EvenOdd, bounds: area })
             continue
         }
         area = if r.is_empty() { geom.NOWHERE } else { pixels(r).intersect(area) }
@@ -117,7 +112,7 @@ priv fn through_clips(mut ev: Evaluator, comp: model.Comp, l: model.Layer, m: ge
             rewind(mut out, undo)
             return
         }
-        out.ops.push(.PushClip { path: since(out, from), rule: .NonZero, bounds: area })
+        emit(mut out, .PushClip { path: since(out, from), rule: .NonZero, bounds: area })
     }
     let clips = out.ops.len() - start
     let spilled = ev.spilled
@@ -129,79 +124,78 @@ priv fn through_clips(mut ev: Evaluator, comp: model.Comp, l: model.Layer, m: ge
         out.ops.truncate(start)
         return
     }
-    for _ in 0..clips { out.ops.push(.PopClip) }
+    for _ in 0..clips { emit(mut out, .PopClip) }
 }
 
 /// Appends the masks as a finished matte for the open layer covering `area`.
 priv fn mask_layer(mut ev: Evaluator, comp: model.Comp, l: model.Layer, m: geom.Mat, area: geom.Rect, t: f32, mut out: dlist.List) {
-    out.ops.push(.Push { bounds: area })
+    emit(mut out, .Push { bounds: area })
     let first = true
     let at = l.masks.at.to_u64()
     for i in at..at + l.masks.len.to_u64() {
         let k = comp.masks[i]
         if k.mode == .None { continue }
         if first && k.mode == .Subtract { cover(area, 1.0, .Normal, mut out) }
-        let blend: dlist.Blend = if first && k.mode != .Subtract { .Normal } else {
-            match k.mode {
-                .None | .Add | .Lighten => .Normal
-                .Subtract => .DstOut
-                .Intersect | .Darken => .DstIn
-                .Difference => .Xor
-            }
+        let blend: dlist.Blend = match k.mode {
+            .Subtract => .DstOut
+            .Intersect | .Darken => if first { .Normal } else { .DstIn }
+            .Difference => .Xor
+            .None | .Add | .Lighten => .Normal
         }
         first = false
         mask_shape(mut ev, comp, k, m, area, t, blend, mut out)
     }
-    out.ops.push(.PopMatte { mode: .Alpha })
+    emit(mut out, .PopMatte { mode: .Alpha })
 }
 
 /// Fills `area` with solid coverage.
-priv fn cover(area: geom.Rect, alpha: f32, blend: dlist.Blend, mut out: dlist.List) {
+priv fn cover(area: geom.Rect, alpha: f32, blend: dlist.Blend, mut out: dlist.List) { flood(area, solid(rgb(0), alpha), blend, mut out) }
+
+priv fn flood(area: geom.Rect, p: dlist.Paint, blend: dlist.Blend, mut out: dlist.List) {
     let at = mark(out)
     add_box(area, mut out)
     let path = since(out, at)
-    let paint = out.add_paint(solid(rgb(0), alpha))
-    out.ops.push(.Fill { path, rule: .NonZero, paint, blend, bounds: area })
+    let paint = out.add_paint(p)
+    emit(mut out, .Fill { path, rule: .NonZero, paint, blend, bounds: area })
 }
 
 /// Draws one mask's coverage.
 priv fn mask_shape(mut ev: Evaluator, comp: model.Comp, k: model.Mask, m: geom.Mat, area: geom.Rect, t: f32, blend: dlist.Blend, mut out: dlist.List) {
     let alpha = opacity_at(comp, k.opacity, t)
     let (sx, sy) = feather(comp, k, t, m)
-    let soft = sx > 0.0 || sy > 0.0
     let from = mark(out)
     mask_outline(mut ev, comp, k, t, m, mut out)
-    let hard = measure(out, from)
-    let r = if hard.is_empty() { geom.NOWHERE } else {
-        (if soft { soften(pixels(hard), sx, sy) } else { pixels(hard) }).intersect(area)
-    }
-    let missing = r.is_empty()
-    if missing { rewind(mut out, from) }
+    let shape = pixels(measure(out, from))
+    let r = soften(shape, sx, sy).intersect(area)
     // An intersecting mask erases everything it does not cover.
     let bounds = if blend == .DstIn || k.inverted { area } else { r }
+    if r.is_empty() { rewind(mut out, from) }
     if bounds.is_empty() { return }
-
-    if !soft && !missing {
+    if sx == 0.0 && sy == 0.0 {
         if k.inverted { add_box(area.inflate(1.0), mut out) }
         let path = since(out, from)
         let paint = out.add_paint(solid(rgb(0), alpha))
-        out.ops.push(.Fill { path, rule: if k.inverted { .EvenOdd } else { .NonZero }, paint, blend, bounds })
+        emit(mut out, .Fill { path, rule: if k.inverted { .EvenOdd } else { .NonZero }, paint, blend, bounds })
         return
     }
-    out.ops.push(.Push { bounds })
-    if k.inverted { cover(area, 1.0, .Normal, mut out) }
-    if !missing {
-        // The blur reads what lies outside the visible part, so the shape is kept whole.
-        let shape = pixels(hard).intersect(soften(area, sx, sy))
-        let path = since(out, from)
-        let paint = out.add_paint(solid(rgb(0), 1.0))
-        let fx = dlist.Span { at: out.fx.len().to_u32(), len: 1 }
-        out.fx.push(.Blur { sigma_x: sx, sigma_y: sy, repeat_edge: false })
-        out.ops.push(.Push { bounds: shape })
-        out.ops.push(.Fill { path, rule: .NonZero, paint, blend: .Normal, bounds: shape })
-        out.ops.push(.Pop { alpha: 1.0, blend: if k.inverted { .DstOut } else { .Normal }, fx, bounds: r })
+    let path = since(out, from)
+    let paint = out.add_paint(solid(rgb(0), 1.0))
+    if k.inverted {
+        emit(mut out, .Push { bounds })
+        cover(area, 1.0, .Normal, mut out)
     }
-    out.ops.push(.Pop { alpha, blend, fx: NO_FX, bounds })
+    // The blur reads what lies outside the visible part, so the shape is kept whole.
+    let whole = shape.intersect(soften(area, sx, sy))
+    let fx = dlist.Span { at: out.fx.len().to_u32(), len: 1 }
+    out.fx.push(.Blur { sigma_x: sx, sigma_y: sy, repeat_edge: false })
+    emit(mut out, .Push { bounds: whole })
+    emit(mut out, .Fill { path, rule: .NonZero, paint, blend: .Normal, bounds: whole })
+    if k.inverted {
+        emit(mut out, .Pop { alpha: 1.0, blend: .DstOut, fx, bounds: r })
+        emit(mut out, .Pop { alpha, blend, fx: NO_FX, bounds })
+    } else {
+        emit(mut out, .Pop { alpha, blend, fx, bounds })
+    }
 }
 
 /// Appends the mask's path, grown by its expansion, in device space.
@@ -209,10 +203,16 @@ priv fn mask_outline(mut ev: Evaluator, comp: model.Comp, k: model.Mask, t: f32,
     ev.src.clear()
     path_at(comp, k.path, t, false, mut ev.src)
     let grow = num_at(comp, k.expand, t, 0.0)
-    if grow == 0.0 || !spend(mut ev, ev.src.pts.len()) {
+    if grow == 0.0 || !has(ev, dlist.SHAPES) || !spend(mut ev, ev.src.pts.len()) {
         out.path.append(ev.src, m)
         return
     }
+    expand(mut ev, grow, m, mut out)
+}
+
+/// Appends `ev.src` grown by `grow`, through `m`.
+@inline(never)
+priv fn expand(mut ev: Evaluator, grow: f32, m: geom.Mat, mut out: dlist.List) {
     geom.offset_path(ev.src, grow, .Round, 4.0, TOLERANCE / m.mean_scale(), mut ev.work, mut ev.dst)
     out.path.append(ev.dst, m)
 }

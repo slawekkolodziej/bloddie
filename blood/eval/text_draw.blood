@@ -1,0 +1,183 @@
+namespace eval
+
+/// Text without animators. All outlines go into one path, which is cheaper to fill and to compare
+/// than one per character.
+priv fn draw_plain(mut ev: Evaluator, w: Typing, comp: model.Comp, doc: model.TextDoc, m: geom.Mat, scene: Scene, mut out: dlist.List) {
+    let fill = color_of_doc(doc.fill)
+    let stroke = color_of_doc(doc.stroke)
+    for pass in 0u32..2 {
+        // The first pass is what ends up underneath.
+        let filling = (pass == 0) == doc.stroke_over
+        if !(if filling { doc.has_fill } else { doc.has_stroke && doc.stroke_width > 0.0 }) { continue }
+        let color = if filling { fill } else { stroke }
+        let width = if filling { 0.0 } else { doc.stroke_width }
+        let from = mark(out)
+        for u in w.units {
+            if u.space || u.glyph == model.NONE { continue }
+            add_outline(mut ev, comp, u, m.mul(geom.Mat.translate(u.x, u.y)), width, scene, mut out)
+        }
+        let _ = fill_since(mut ev, scene.clip, from, .NonZero, solid(color, 1.0), .Normal, mut out)
+        for u in w.units {
+            if u.space || u.glyph != model.NONE { continue }
+            stamp(mut ev, u, m.mul(geom.Mat.translate(u.x, u.y)), width, color, scene.clip, mut out)
+        }
+    }
+    for u in w.units { if u.glyph != model.NONE { picture_glyph(mut ev, comp, u, m.mul(geom.Mat.translate(u.x, u.y)), 1.0, scene, mut out) } }
+}
+
+/// Text whose characters each go their own way.
+priv fn draw_animated(mut ev: Evaluator, w: Typing, comp: model.Comp, doc: model.TextDoc, grouping: u32, align: geom.Vec2, rise: f32, rail: Option<Rail>, m: geom.Mat, scene: Scene, mut out: dlist.List) {
+    let word: u64 = 0
+    let line: u64 = 0
+    for i in 0..w.units.len() {
+        let u = w.units[i]
+        while line + 1 < w.lines.len() && w.lines[line + 1].at.to_u64() <= i { line += 1 }
+        while word + 1 < w.words.len() && w.words[word + 1].at.to_u64() <= i { word += 1 }
+        let look = w.looks[i]
+        if u.space || look.alpha < FAINT { continue }
+        let anchor = match grouping {
+            2 => anchor_of(w.words[word], w.units[w.words[word].at.to_u64()], u, rise, align)
+            3 => anchor_of(w.lines[line], w.units[w.lines[line].at.to_u64()], u, rise, align)
+            4 => geom.vec2(
+                doc.box_x + doc.box_w * (0.5 + align.x * 0.005) - u.x
+                doc.box_y + doc.box_h * (0.5 + align.y * 0.005) - u.y
+            )
+            _ => anchor_of(Group { at: 0, len: 1, advance: u.advance }, u, u, rise, align)
+        }
+        let turned = look_matrix(look, anchor)
+        let at = geom.vec2(u.x, u.y).add(look.move_by)
+        let mat = if rail is .Some(r) {
+            // The anchor is what follows the path.
+            let place = on_path(w.walk, r, at.add(anchor))
+            m.mul(place).mul(geom.Mat.translate(-anchor.x, -anchor.y)).mul(turned)
+        } else {
+            m.mul(geom.Mat.translate(at.x, at.y)).mul(turned)
+        }
+        if !(mat.det().abs() > 1e-12) || !mat.det().is_finite() { continue }
+        let start = out.ops.len()
+        draw_unit(mut ev, comp, u, look, doc, mat, scene, mut out)
+        blur_since(mut ev, look, m, scene.clip, start, mut out)
+    }
+}
+
+priv fn draw_unit(mut ev: Evaluator, comp: model.Comp, u: Unit, look: Look, doc: model.TextDoc, mat: geom.Mat, scene: Scene, mut out: dlist.List) {
+    if u.glyph != model.NONE && comp.glyphs[u.glyph.to_u64()].comp != model.NONE {
+        picture_glyph(mut ev, comp, u, mat, look.alpha.max(0.0).min(1.0), scene, mut out)
+        return
+    }
+    for pass in 0u32..2 {
+        let filling = (pass == 0) == doc.stroke_over
+        if !(if filling { doc.has_fill } else { doc.has_stroke && look.stroke_width > 0.0 }) { continue }
+        let c = if filling { look.fill } else { look.stroke }
+        let color = dlist.Color { r: unit(c.r), g: unit(c.g), b: unit(c.b), a: unit(c.a) * unit(look.alpha) }
+        if color.a < FAINT { continue }
+        let width = if filling { 0.0 } else { look.stroke_width }
+        if u.glyph == model.NONE {
+            stamp(mut ev, u, mat, width, color, scene.clip, mut out)
+            continue
+        }
+        let from = mark(out)
+        add_outline(mut ev, comp, u, mat, width, scene, mut out)
+        let _ = fill_since(mut ev, scene.clip, from, .NonZero, solid(color, 1.0), .Normal, mut out)
+    }
+}
+
+/// After Effects' blurriness as a Gaussian, the same for its blur effects.
+priv const BLUR_SIGMA: f32 = 0.3
+
+/// Blurs what was drawn since op `start` by the look's own amount.
+priv fn blur_since(mut ev: Evaluator, look: Look, m: geom.Mat, clip: geom.Rect, start: u64, mut out: dlist.List) {
+    if out.ops.len() == start || !(look.blur.x > 0.0 || look.blur.y > 0.0) { return }
+    let sigma_x = look.blur.x.max(0.0) * BLUR_SIGMA * geom.vec2(m.a, m.b).len()
+    let sigma_y = look.blur.y.max(0.0) * BLUR_SIGMA * geom.vec2(m.c, m.d).len()
+    let r = survey(out, start).bounds
+    wrap(mut out, start, r)
+    let fx = dlist.Span { at: out.fx.len().to_u32(), len: 1 }
+    out.fx.push(.Blur { sigma_x, sigma_y, repeat_edge: false })
+    let bounds = clipped(mut ev, clip, spread(out, fx, r))
+    out.ops.push(.Pop { alpha: 1.0, blend: .Normal, fx, bounds })
+}
+
+/// Appends the outline of an embedded glyph, or with a `width` that of its edge.
+priv fn add_outline(mut ev: Evaluator, comp: model.Comp, u: Unit, mat: geom.Mat, width: f32, scene: Scene, mut out: dlist.List) {
+    let items = comp.glyphs[u.glyph.to_u64()].items
+    // Outlines are stored at size 100.
+    let grow = geom.Mat.scaling(u.size * 0.01, u.size * 0.01)
+    if width == 0.0 {
+        glyph_path(mut ev, comp, items, scene.t, mat.mul(grow), 0, mut out.path)
+        return
+    }
+    let src = std.mem.replace(mut ev.src, geom.Path.new())
+    src.clear()
+    glyph_path(mut ev, comp, items, scene.t, grow, 0, mut src)
+    ev.src = move src
+    let pen = geom.Pen { width, cap: .Butt, join: .Miter, miter: 4.0 }
+    let stretch = stretch_of(mat)
+    if !near_clip(ev.src, mat, reach(pen) * stretch, scene.clip) { return }
+    ev.pattern.clear()
+    outline_of(mut ev, pen, 0.0, coarse(stretch))
+    out.path.append(ev.dst, mat)
+}
+
+/// Appends every path of a glyph. Reading them from the file's own numbers costs no more than
+/// copying them out of a cache would, so there is none.
+priv fn glyph_path(mut ev: Evaluator, comp: model.Comp, items: model.Span, t: f32, m: geom.Mat, depth: u32, mut path: geom.Path) {
+    if depth > MAX_GROUPS { return }
+    let at = items.at.to_u64()
+    for i in at..at + items.len.to_u64() {
+        let s = comp.shapes[i]
+        if s.hidden || !spend(mut ev, 1) { continue }
+        match s.kind {
+            .Group { items: inner, transform } => {
+                let own = matrix_at(comp, comp.transforms[transform.to_u64()], t, 0.0)
+                glyph_path(mut ev, comp, inner, t, m.mul(own), depth + 1, mut path)
+            }
+            .Path { .. } | .Rect { .. } | .Ellipse { .. } | .Star { .. } => {
+                let from = path.pts.len()
+                outline(comp, s.kind, t, mut path)
+                if !spend(mut ev, path.pts.len() - from) { return }
+                for k in from..path.pts.len() { path.pts[k] = m.apply(path.pts[k]) }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Draws a glyph that is a composition of its own. It keeps its colors.
+priv fn picture_glyph(mut ev: Evaluator, comp: model.Comp, u: Unit, mat: geom.Mat, alpha: f32, scene: Scene, mut out: dlist.List) {
+    let g = comp.glyphs[u.glyph.to_u64()]
+    if g.comp == model.NONE || scene.depth > MAX_DEPTH { return }
+    let own = matrix_at(comp, comp.transforms[g.transform.to_u64()], scene.t, 0.0)
+    let view = mat.mul(geom.Mat.scaling(u.size * 0.01, u.size * 0.01)).mul(own)
+    let start = out.ops.len()
+    // Not cut to a size: glyphs hang over theirs.
+    layers(mut ev, comp, comp.comps[g.comp.to_u64()].layers, comp.width, comp.height, Scene { view, depth: scene.depth + 1, ..scene }, mut out)
+    finish(mut out, start, alpha, .Normal)
+}
+
+/// Draws a glyph from the host's picture of it, once there is one.
+priv fn stamp(mut ev: Evaluator, u: Unit, mat: geom.Mat, width: f32, color: dlist.Color, clip: geom.Rect, mut out: dlist.List) {
+    if u.host >= NO_HOST { return }
+    let .Some(k) = glyph_shot(mut ev.letters[0].glyphs, u.host, u.size * stretch_of(mat), width / u.size) else { return }
+    let s = ev.letters[0].glyphs.shots[k.to_u64()]
+    if s.width == 0.0 || s.height == 0.0 { return }
+    let scale = u.size / s.size
+    let place = mat.mul(geom.Mat { a: scale, b: 0.0, c: 0.0, d: scale, tx: s.left * scale, ty: s.top * scale })
+    let .Some(inv) = place.invert() else { return }
+    if s.colored {
+        if width > 0.0 { return }
+        let .Some(r) = quad_bounds(corners(place, s.width, s.height)) else { return }
+        let bounds = clipped(mut ev, clip, r)
+        if !bounds.is_empty() { out.ops.push(.Image { image: dlist.GLYPH_IMAGES + k, mat: place, alpha: color.a, blend: .Normal, bounds }) }
+        return
+    }
+    let from = mark(out)
+    // A pixel of margin keeps the soft edge of this box off the picture.
+    let pad = 1.0 / stretch_of(place).max(1e-6)
+    out.path.move_to(place.apply(geom.vec2(-pad, -pad)))
+    out.path.line_to(place.apply(geom.vec2(s.width + pad, -pad)))
+    out.path.line_to(place.apply(geom.vec2(s.width + pad, s.height + pad)))
+    out.path.line_to(place.apply(geom.vec2(-pad, s.height + pad)))
+    out.path.close()
+    let _ = fill_since(mut ev, clip, from, .NonZero, .Stencil { image: k, inv, color }, .Normal, mut out)
+}

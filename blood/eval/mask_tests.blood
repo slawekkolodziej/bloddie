@@ -79,7 +79,7 @@ test "feather blurs the mask and lets it spread" {
     let c = mk_comp()
     let feather = mk_vec(mut c, 10.0, 10.0)
     let l = mk_masked(mut c, [model.Mask { feather, ..mk_mask(mut c, .Add, 20.0, 10.0) }])
-    assert shape_of(l) == "[F[[[F]]M]"
+    assert shape_of(l) == "[F[[F]M]"
     assert l.fx.len() == 1
     assert l.fx[0] is .Blur { repeat_edge: false, .. }
     // 3 sigmas of 3.8 px on each side.
@@ -102,4 +102,17 @@ test "layer opacity joins the layer a mask already needs" {
     let l = mk_frame(c, 0.0)
     assert shape_of(l) == "[F[FFM]"
     assert alpha_at(l, 6) == 0.5
+}
+
+test "expansion grows and shrinks a mask" {
+    let c = mk_comp()
+    let l = mk_masked(mut c, [model.Mask { expand: mk_num(mut c, 5.0), ..mk_mask(mut c, .Add, 10.0, 20.0) }])
+    assert bounds_at(l, 0) == mk_rect(5.0, 5.0, 35.0, 35.0)
+    let c = mk_comp()
+    let l = mk_masked(mut c, [model.Mask { expand: mk_num(mut c, -5.0), ..mk_mask(mut c, .Add, 10.0, 20.0) }])
+    assert bounds_at(l, 0) == mk_rect(15.0, 15.0, 25.0, 25.0)
+    // Shrunk to nothing.
+    let c = mk_comp()
+    let l = mk_masked(mut c, [model.Mask { expand: mk_num(mut c, -15.0), ..mk_mask(mut c, .Add, 10.0, 20.0) }])
+    assert l.ops.len() == 0
 }

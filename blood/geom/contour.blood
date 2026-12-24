@@ -49,7 +49,7 @@ pub fn Path.next_contour(p: Path, mut at: Cursor, mut out: Contour) -> bool {
             .Line => {
                 drawn = true
                 let to = p.pts[i]
-                if to != pos { out.segs.push(Seg { c: Cubic.line(pos, to), line: true }) }
+                add_line(mut out.segs, pos, to)
                 pos = to
             }
             .Cubic => {
@@ -60,7 +60,7 @@ pub fn Path.next_contour(p: Path, mut at: Cursor, mut out: Contour) -> bool {
             }
             .Close => {
                 out.closed = true
-                if pos != out.start { out.segs.push(Seg { c: Cubic.line(pos, out.start), line: true }) }
+                add_line(mut out.segs, pos, out.start)
                 pos = out.start
                 drawn = true
                 break
@@ -75,10 +75,15 @@ pub fn Path.next_contour(p: Path, mut at: Cursor, mut out: Contour) -> bool {
 /// Lottie writes straight edges as cubics whose controls sit on the end points.
 priv fn push_cubic(mut segs: Vec<Seg>, c: Cubic) {
     if c.p1 == c.p0 && c.p2 == c.p3 {
-        if c.p0 != c.p3 { segs.push(Seg { c: Cubic.line(c.p0, c.p3), line: true }) }
+        add_line(mut segs, c.p0, c.p3)
     } else {
         segs.push(Seg { c, line: false })
     }
+}
+
+@inline(never)
+priv fn add_line(mut segs: Vec<Seg>, a: Vec2, b: Vec2) {
+    if a != b { segs.push(Seg { c: Cubic.line(a, b), line: true }) }
 }
 
 /// Continues the current contour of `p`, which must be at `s.c.p0`.
@@ -93,7 +98,7 @@ pub fn Path.push_contour(mut p: Path, c: Contour) {
     p.move_to(c.segs[0].c.p0)
     let n = c.segs.len()
     // Closing draws a last straight segment by itself.
-    let drawn = if c.closed && c.segs[n - 1].line { n - 1 } else { n }
+    let drawn = if c.closed && c.segs[n - 1].line && c.segs[n - 1].c.p3 == c.segs[0].c.p0 { n - 1 } else { n }
     for i in 0..drawn { p.push_seg(c.segs[i]) }
     if c.closed { p.close() }
 }
@@ -101,12 +106,6 @@ pub fn Path.push_contour(mut p: Path, c: Contour) {
 @inline
 pub fn Seg.sub(s: Seg, t0: f32, t1: f32) -> Seg {
     if s.line { Seg { c: Cubic.line(s.c.knot_at(t0), s.c.knot_at(t1)), line: true } } else { Seg { c: s.c.sub(t0, t1), line: false } }
-}
-
-/// Appends `src` as it is.
-pub fn Path.append_all(mut p: Path, src: Path) {
-    p.verbs.append_copy(src.verbs)
-    p.pts.append_copy(src.pts)
 }
 
 /// Continues the current contour of `p` along the one contour in `src`, end to start. `p` must
@@ -148,26 +147,8 @@ pub fn Path.is_sane(p: Path) -> bool {
     let top: f32 = 0.0
     let bad: f32 = 0.0
     for q in p.pts {
-        top = top.max(q.x.abs()).max(q.y.abs())
+        top = max(max(q.x.abs(), q.y.abs()), top)
         bad += (q.x + q.y) * 0.0
     }
     bad == 0.0 && top < 1e9
-}
-
-/// Appends `src` with every cubic replaced by chords within `tol`.
-pub fn Path.append_flat(mut p: Path, src: Path, tol: f32, mut c: Contour) {
-    let at = Cursor {}
-    while src.next_contour(mut at, mut c) {
-        p.move_to(c.start)
-        if c.dot { p.line_to(c.start) }
-        for s in c.segs {
-            if !s.line {
-                let n = s.c.chords(tol, 500)
-                let step = 1.0 / n.to_f32()
-                for i in 1..n { p.line_to(s.c.at(step * i.to_f32())) }
-            }
-            p.line_to(s.c.p3)
-        }
-        if c.closed { p.close() }
-    }
 }

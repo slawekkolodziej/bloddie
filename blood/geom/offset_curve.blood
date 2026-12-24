@@ -61,19 +61,20 @@ priv fn hermite(a: Node, b: Node, w: f32) -> Cubic {
     Cubic { p0, p1: p0.add(a.u.scale(a.pace(w) * k)), p2: p3.sub(b.u.scale(b.pace(w) * k)), p3 }
 }
 
-const MIN_STEP: f32 = 0.0078125
-const MAX_PIECES: u32 = 96
+const MIN_STEP: f32 = 0.00390625
+const MAX_PIECES: u32 = 128
 
 /// Appends the offset of `c` by `w` along the normal to `out`, whose current point must already
 /// be the offset of the start. `d0` and `d1` are the unit tangents at the ends. Backward
-/// stretches go to `extra` as closed contours. Returns false when it had to add any.
-priv fn offset_curve(c: Cubic, d0: Vec2, d1: Vec2, w: f32, tol: f32, mut out: Path, mut extra: Path) -> bool {
+/// stretches go to `extra` as closed contours.
+priv fn offset_curve(c: Cubic, d0: Vec2, d1: Vec2, w: f32, tol: f32, mut out: Path, mut extra: Path) {
     let bend = Bend.of(c, d0, d1)
     let a = bend.node(0.0)
     let step: f32 = 1.0
-    let backward = false
-    let clean = true
+    // The last piece ran backwards, so `out` is at its centre of curvature.
+    let behind = false
     for _ in 0..MAX_PIECES {
+        if a.t >= 1.0 { break }
         let t1 = a.t + step
         if t1 > 1.0 - MIN_STEP * 0.5 { t1 = 1.0 }
         let b = bend.node(t1)
@@ -82,42 +83,47 @@ priv fn offset_curve(c: Cubic, d0: Vec2, d1: Vec2, w: f32, tol: f32, mut out: Pa
         let smallest = t1 - a.t <= MIN_STEP
         // The end paces may be zero, right after a cut at a turning point; the middle ones decide.
         let back = m0.pace(w) < 0.0
-        let cut = first_flip(a, m0, m1, b, w)
-        if cut.1 && !smallest {
-            // Stop exactly where the offset turns around.
-            let t = bend.flip(cut.0, w)
-            if t - a.t > MIN_STEP * 0.5 && t1 - t > MIN_STEP * 0.1 {
-                step = t - a.t
-                continue
-            }
-        }
         let q = hermite(a, b, w)
         let bent = a.u.dot(b.u) < 0.0
-        let err = q.at(0.35).sub(m0.offset(w)).dot(m0.u.perp()).abs().max(q.at(0.65).sub(m1.offset(w)).dot(m1.u.perp()).abs())
-        if back { err = err.max(fold_error(a, m0, m1, b, w)) }
-        if !smallest && (bent || err > tol) {
+        let err = max(q.at(0.35).sub(m0.offset(w)).dot(m0.u.perp()).abs(), q.at(0.65).sub(m1.offset(w)).dot(m1.u.perp()).abs())
+        if back { err = max(err, 0.5 * fold_error(a, m0, m1, b, w)) }
+        if !smallest && (bent || err > tol || turns_back(a, m0, m1, b, w)) {
             step = (t1 - a.t) * 0.5
             continue
         }
+        // Too tight a bend for a cubic at any step: a fan around it, which stays within the stroke.
+        let sharp = smallest && err > tol
+        let (r0, r1) = (a.u.perp().scale(w), b.u.perp().scale(w))
         if back {
-            clean = false
-            if !backward { out.line_to(a.pivot(w)) }
-            out.line_to(b.pivot(w))
-            extra.push_backward(q, a.pivot(w), b.pivot(w), w > 0.0)
+            // The outline goes along the centres of curvature, and the stretch closes on them.
+            let (from, to) = (a.pivot(w), b.pivot(w))
+            if !behind { out.line_to(from) }
+            out.line_to(to)
+            if sharp {
+                let (first, last) = if w > 0.0 { (r1, r0) } else { (r0, r1) }
+                extra.move_to(b.p.add(first))
+                extra.arc_to(b.p, first, last, b.u)
+                extra.line_to(b.p)
+                extra.close()
+            } else if w > 0.0 { extra.push_strip(q.reversed(), from, to) } else { extra.push_strip(q, to, from) }
         } else {
-            if backward { out.line_to(a.offset(w)) }
-            if smallest && err > tol { out.arc_to(b.p, a.u.perp().scale(w), b.u.perp().scale(w), b.u) } else { out.cubic_to(q.p1, q.p2, q.p3) }
+            if behind { out.line_to(q.p0) }
+            if sharp { out.arc_to(b.p, r0, r1, b.u) } else { out.cubic_to(q.p1, q.p2, q.p3) }
         }
-        backward = back
-        if t1 >= 1.0 {
-            if backward { out.line_to(b.offset(w)) }
-            return clean
-        }
+        behind = back
         a = b
         step *= 2.0
     }
-    out.line_to(bend.node(1.0).offset(w))
-    false
+    if behind || a.t < 1.0 { out.line_to(bend.node(1.0).offset(w)) }
+}
+
+/// The area between a curve and the line from `a` to `b`, which lies along it the other way.
+priv fn Path.push_strip(mut p: Path, c: Cubic, a: Vec2, b: Vec2) {
+    p.move_to(c.p0)
+    p.cubic_to(c.p1, c.p2, c.p3)
+    p.line_to(a)
+    p.line_to(b)
+    p.close()
 }
 
 /// How far the centres of curvature stray from the straight line drawn for them. Too far would
@@ -125,45 +131,15 @@ priv fn offset_curve(c: Cubic, d0: Vec2, d1: Vec2, w: f32, tol: f32, mut out: Pa
 priv fn fold_error(a: Node, m0: Node, m1: Node, b: Node, w: f32) -> f32 {
     let from = a.pivot(w)
     let along = b.pivot(w).sub(from).unit()
-    if along == ORIGIN { return m0.pivot(w).sub(from).len().max(m1.pivot(w).sub(from).len()) }
-    m0.pivot(w).sub(from).cross(along).abs().max(m1.pivot(w).sub(from).cross(along).abs())
+    if along == ORIGIN { return max(m0.pivot(w).sub(from).len(), m1.pivot(w).sub(from).len()) }
+    max(m0.pivot(w).sub(from).cross(along).abs(), m1.pivot(w).sub(from).cross(along).abs())
 }
 
-/// The first interval between neighbouring nodes where the offset changes direction. Ends whose
-/// pace is about zero do not count: that is where the previous cut was made.
-priv fn first_flip(a: Node, m0: Node, m1: Node, b: Node, w: f32) -> ((f32, f32), bool) {
+/// Whether the offset changes direction on the way. Ends whose pace is about zero do not count.
+priv fn turns_back(a: Node, m0: Node, m1: Node, b: Node, w: f32) -> bool {
     let (pa, p0, p1, pb) = (a.pace(w), m0.pace(w), m1.pace(w), b.pace(w))
     let still = 0.02 * (p0.abs() + p1.abs())
-    if pa * p0 < 0.0 && pa.abs() > still { return ((a.t, m0.t), true) }
-    if p0 * p1 < 0.0 { return ((m0.t, m1.t), true) }
-    if p1 * pb < 0.0 && pb.abs() > still { return ((m1.t, b.t), true) }
-    ((0.0, 0.0), false)
-}
-
-priv fn Bend.flip(bend: Bend, span: (f32, f32), w: f32) -> f32 {
-    let (lo, hi) = span
-    let sign = bend.node(lo).pace(w)
-    for _ in 0..14u32 {
-        let mid = 0.5 * (lo + hi)
-        if bend.node(mid).pace(w) * sign > 0.0 { lo = mid } else { hi = mid }
-    }
-    0.5 * (lo + hi)
-}
-
-/// A backward stretch and its centres of curvature, wound like the rest of the stroke.
-priv fn Path.push_backward(mut p: Path, q: Cubic, c0: Vec2, c1: Vec2, left: bool) {
-    if left {
-        p.move_to(q.p3)
-        p.cubic_to(q.p2, q.p1, q.p0)
-        p.line_to(c0)
-        p.line_to(c1)
-    } else {
-        p.move_to(q.p0)
-        p.cubic_to(q.p1, q.p2, q.p3)
-        p.line_to(c1)
-        p.line_to(c0)
-    }
-    p.close()
+    p0 * p1 < 0.0 || (pa * p0 < 0.0 && pa.abs() > still) || (p1 * pb < 0.0 && pb.abs() > still)
 }
 
 /// Circular arc around `center` from `center + r0` to `center + r1`, two vectors of the same

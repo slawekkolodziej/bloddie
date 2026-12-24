@@ -1,5 +1,8 @@
 import { defineConfig, devices } from '@playwright/test'
 
+/** Set PORT to test two checkouts at the same time. */
+const port = Number(process.env.PORT ?? 4317)
+
 export default defineConfig({
   testDir: 'test',
   testMatch: '*.spec.ts',
@@ -9,8 +12,8 @@ export default defineConfig({
   workers: 6,
   timeout: 20_000,
   reporter: 'list',
-  use: { baseURL: 'http://localhost:4317' },
-  webServer: { command: 'node test/server.ts', port: 4317, reuseExistingServer: false },
+  use: { baseURL: `http://localhost:${port}` },
+  webServer: { command: 'node test/server.ts', port, env: { PORT: `${port}` }, reuseExistingServer: false },
   projects: [
     { name: 'chromium', use: devices['Desktop Chrome'] },
     { name: 'firefox', use: devices['Desktop Firefox'] },

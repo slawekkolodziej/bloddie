@@ -4,6 +4,12 @@ namespace engine
 @export("bl_engine_new")
 pub fn bl_engine_new() -> u64 { engine_new() }
 
+@export("bl_have")
+pub fn bl_have(h: u64, modules: u32) -> i32 { have(h, modules) }
+
+@export("bl_needs")
+pub fn bl_needs(h: u64, id: u32) -> i32 { needs(h, id) }
+
 @export("bl_load")
 pub fn bl_load(h: u64, data: [u8]) -> i32 { load(h, data) }
 
@@ -40,4 +46,14 @@ pub fn bl_tick(h: u64, id: u32, now_ms: f64, mut out: [f32]) -> i32 { tick(h, id
 @export("bl_render")
 pub fn bl_render(h: u64, id: u32, fresh: u32, mut px: [u8], mut rect: [i32]) -> i32 {
     render(h, id, fresh, mut px, mut rect)
+}
+
+@export("bl_glyph_want")
+pub fn bl_glyph_want(h: u64, id: u32, index: u32, mut out: [u8], mut nums: [f32]) -> i32 {
+    glyph_want(h, id, index, mut out, mut nums)
+}
+
+@export("bl_glyph")
+pub fn bl_glyph(h: u64, id: u32, slot: u32, w: u32, height: u32, pixels: [u8], nums: [f32]) -> i32 {
+    glyph(h, id, slot, w, height, pixels, nums)
 }

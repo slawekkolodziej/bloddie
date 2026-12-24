@@ -6,6 +6,8 @@ pub struct Evaluator {
     priv worlds: Vec<World>
     /// Layers on the way up to the root while a parent chain is resolved.
     priv chain: Vec<u32>
+    /// Layers being drawn for an effect of another one; see [[lend]].
+    priv lent: Vec<u32>
     /// Identifies one visit of one composition's layer list; see [[World]].
     priv visit: u64
     /// Work left this frame. Nested precomps and repeaters multiply, so a tiny file could ask for
@@ -28,6 +30,12 @@ pub struct Evaluator {
     priv memo: Memo
     priv ramp: Vec<f32>
     priv pattern: Vec<f32>
+
+    /// Which parts of the engine are there; see `dlist.SHAPES`.
+    pub modules: u32
+
+    /// What text layers need, or nothing before the first one; see [[Letters]].
+    pub letters: Vec<Letters>
 }
 
 /// A layer's transform with its parents applied, valid while `visit` matches.
@@ -35,7 +43,6 @@ pub struct Evaluator {
 priv struct World { visit: u64, space: Space }
 
 /// One layer list being drawn at one time.
-@derive(Copy)
 priv struct Scene {
     /// Composition to device space.
     view: geom.Mat
@@ -54,10 +61,10 @@ priv const MAX_DEPTH: u32 = 32
 
 pub fn Evaluator.new() -> Evaluator {
     Evaluator {
-        worlds: [], chain: [], visit: 0, budget: 0, spilled: false
+        worlds: [], chain: [], lent: [], visit: 0, budget: 0, spilled: false
         geo: geom.Path.new(), items: [], draws: [], uses: []
         src: geom.Path.new(), dst: geom.Path.new(), next: geom.Path.new(), work: geom.Scratch.new()
-        memo: new_memo(), ramp: [], pattern: []
+        memo: new_memo(), ramp: [], pattern: [], modules: dlist.ALL_MODULES, letters: []
     }
 }
 
@@ -73,6 +80,9 @@ pub fn Evaluator.frame(mut ev: Evaluator, comp: model.Comp, frame: f32, view: ge
     let scene = Scene { view, clip: canvas, t: frame, depth: 0, visit: 0, camera: .None }
     composition(mut ev, comp, 0, comp.width, comp.height, scene, mut out)
 }
+
+@inline
+priv fn has(ev: Evaluator, module: u32) -> bool { ev.modules & module != 0 }
 
 /// Takes `n` units of work, or answers false when the frame has used its share.
 @inline
@@ -127,11 +137,8 @@ priv fn clip_ops(mut out: dlist.List, from: u64, quad: [geom.Vec2; 4], bounds: g
     let m = mark(out)
     add_quad(quad, mut out)
     let clip: dlist.Op = .PushClip { path: since(out, m), rule: .NonZero, bounds }
-    let n = out.ops.len() - from
-    out.ops.push(clip)
-    out.ops.copy_within(from + 1, from, n)
-    out.ops[from] = clip
-    out.ops.push(.PopClip)
+    put_before(mut out, from, clip)
+    emit(mut out, .PopClip)
 }
 
 /// Draws a layer list bottom to top.

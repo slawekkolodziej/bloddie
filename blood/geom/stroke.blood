@@ -43,17 +43,17 @@ pub fn stroke(src: Path, pen: Pen, tol: f32, mut s: Scratch, mut out: Path) {
     let brush = Brush.of(pen, tol)
     let at = Cursor {}
     while src.next_contour(mut at, mut s.contour) { stroke_contour(s.contour, brush, mut s.pen, mut out) }
-    out.append_all(s.pen.extra)
+    out.append(s.pen.extra, IDENTITY)
 }
 
 @derive(Copy)
-pub struct Brush { r: f32, cap: Cap, join: Join, tol: f32, miter_sq: f32 }
+priv struct Brush { r: f32, cap: Cap, join: Join, tol: f32, miter_sq: f32 }
 
-pub fn Brush.of(pen: Pen, tol: f32) -> Brush {
+priv fn Brush.of(pen: Pen, tol: f32) -> Brush {
     let safe = if tol > 1e-6 { tol } else { 1e-6 }
     let r = pen.width * 0.5
     // A tolerance above the radius would let round shapes collapse.
-    Brush { r, cap: pen.cap, join: pen.join, tol: safe.min(r * 0.25).max(r * 1e-6), miter_sq: pen.miter * pen.miter }
+    Brush { r, cap: pen.cap, join: pen.join, tol: clamp(safe, r * 1e-6, r * 0.25), miter_sq: pen.miter * pen.miter }
 }
 
 priv fn stroke_contour(c: Contour, b: Brush, mut buf: PenBuf, mut out: Path) {
@@ -64,38 +64,37 @@ priv fn stroke_contour(c: Contour, b: Brush, mut buf: PenBuf, mut out: Path) {
         return
     }
     buf.back.clear()
-    let first = buf.pieces[0]
-    let n0 = first.d0.perp().scale(b.r)
-    let start = out.pts.len()
-    out.move_to(first.c.p0.add(n0))
-    buf.back.move_to(first.c.p0.sub(n0))
-    for i in 0..n {
-        let p = buf.pieces[i]
-        if i > 0 { join_sides(buf.pieces[i - 1], p, b, mut out, mut buf.back) }
-        let off = p.d1.perp().scale(b.r)
-        if p.line {
-            out.line_to(p.c.p3.add(off))
-            buf.back.line_to(p.c.p3.sub(off))
-        } else {
-            let _ = offset_curve(p.c, p.d0, p.d1, b.r, b.tol, mut out, mut buf.extra)
-            let _ = offset_curve(p.c, p.d0, p.d1, -b.r, b.tol, mut buf.back, mut buf.extra)
-        }
-    }
-    let last = buf.pieces[n - 1]
+    push_side(buf.pieces, c.closed, b.r, b, mut out, mut buf.extra)
+    push_side(buf.pieces, c.closed, -b.r, b, mut buf.back, mut buf.extra)
     if c.closed {
-        join_sides(last, first, b, mut out, mut buf.back)
-        // The join may have moved the corner the contour started from.
-        out.pts[start] = out.pts[out.pts.len() - 1]
-        buf.back.pts[0] = buf.back.pts[buf.back.pts.len() - 1]
         out.close()
         out.move_to(buf.back.pts[0])
         out.append_reversed(buf.back)
     } else {
+        let (first, last) = (buf.pieces[0], buf.pieces[n - 1])
         out.push_cap(last.c.p3, last.d1, b)
         out.append_reversed(buf.back)
         out.push_cap(first.c.p0, first.d0.scale(-1.0), b)
     }
     out.close()
+}
+
+/// Appends the line `w` to the left of the pieces, as a contour yet to be closed.
+priv fn push_side(pieces: Vec<Piece>, closed: bool, w: f32, b: Brush, mut out: Path, mut extra: Path) {
+    let first = pieces[0]
+    let start = out.pts.len()
+    out.move_to(first.c.p0.add(first.d0.perp().scale(w)))
+    let n = pieces.len()
+    for i in 0..n {
+        let p = pieces[i]
+        if i > 0 { out.push_join(pieces[i - 1], p, w, b) }
+        if p.line { out.line_to(p.c.p3.add(p.d1.perp().scale(w))) } else { offset_curve(p.c, p.d0, p.d1, w, b.tol, mut out, mut extra) }
+    }
+    if closed {
+        out.push_join(pieces[n - 1], first, w, b)
+        // The join may have moved the corner the contour started from.
+        out.pts[start] = out.pts[out.pts.len() - 1]
+    }
 }
 
 /// From the left side of the end of a stroke to its right side. `d` points out of the stroke.
@@ -123,68 +122,41 @@ priv fn Path.push_dot(mut p: Path, at: Vec2, b: Brush) {
     p.close()
 }
 
-/// Too slight a corner to see: the next piece simply continues from the end of the last.
-@inline
-priv fn is_smooth(sin: f32, cos: f32, b: Brush) -> bool { cos > 0.0 && sin.abs() * b.r < b.tol * 0.25 && sin.abs() < 0.05 }
-
-/// Connects both sides around the corner between two pieces.
-priv fn join_sides(a: Piece, z: Piece, b: Brush, mut left: Path, mut right: Path) {
+/// Continues one side of the stroke, `w` to the left of the path, around the corner between two
+/// pieces.
+priv fn Path.push_join(mut p: Path, a: Piece, z: Piece, w: f32, b: Brush) {
     let sin = a.d1.cross(z.d0)
     let cos = a.d1.dot(z.d0)
-    if is_smooth(sin, cos, b) { return }
+    // Too slight a corner to see: the next piece simply continues from the end of the last.
+    if cos > 0.0 && sin.abs() * b.r < b.tol * 0.25 && sin.abs() < 0.05 { return }
     let at = z.c.p0
-    let n0 = a.d1.perp().scale(b.r)
-    let n1 = z.d0.perp().scale(b.r)
-    if sin > 0.0 {
-        let _ = inner_join(a, z, at, n0, n1, sin, cos, b, mut left)
-        outer_join(a, z, at, n0.scale(-1.0), n1.scale(-1.0), cos, b, mut right)
-    } else {
-        outer_join(a, z, at, n0, n1, cos, b, mut left)
-        let _ = inner_join(a, z, at, n0.scale(-1.0), n1.scale(-1.0), sin, cos, b, mut right)
-    }
-}
-
-/// Where the inner edges of a corner between two lines cross, if both are long enough;
-/// otherwise through the corner itself, which keeps every part of the outline wound one way.
-/// Returns whether they cross.
-priv fn inner_join(a: Piece, z: Piece, at: Vec2, n0: Vec2, n1: Vec2, sin: f32, cos: f32, b: Brush, mut p: Path) -> bool {
-    let cut = b.r * sin.abs() / (1.0 + cos)
-    // Near a reversal both factors are rounding noise.
-    if a.line && z.line && cos > -0.99 && cut <= 0.5 * a.len.min(z.len) {
-        p.pts[p.pts.len() - 1] = at.add(n0.add(n1).scale(1.0 / (1.0 + cos)))
-        return true
-    }
-    p.line_to(at)
-    p.line_to(at.add(n1))
-    false
-}
-
-priv fn outer_join(a: Piece, z: Piece, at: Vec2, n0: Vec2, n1: Vec2, cos: f32, b: Brush, mut p: Path) {
-    if b.join == .Round || z.cusp {
+    let n0 = a.d1.perp().scale(w)
+    let n1 = z.d0.perp().scale(w)
+    // Where the edges of two straight pieces meet. Near a reversal it is rounding noise.
+    let tip = at.add(n0.add(n1).scale(1.0 / (1.0 + cos)))
+    if sin * w > 0.0 {
+        // The inner side: the edges cross if both are long enough. Otherwise it goes through the
+        // corner itself, which keeps every part of the outline wound one way.
+        if a.line && z.line && cos > -0.99 && b.r * sin.abs() <= 0.5 * min(a.len, z.len) * (1.0 + cos) {
+            p.pts[p.pts.len() - 1] = tip
+            return
+        }
+        p.line_to(at)
+    } else if b.join == .Round || z.cusp {
         p.arc_to(at, n0, n1, a.d1)
         return
-    }
-    if b.join == .Miter && b.miter_sq * (1.0 + cos) >= 2.0 && cos > -0.9999 {
-        let tip = at.add(n0.add(n1).scale(1.0 / (1.0 + cos)))
+    } else if b.join == .Miter && b.miter_sq * (1.0 + cos) >= 2.0 && cos > -0.9999 {
         if a.line { p.pts[p.pts.len() - 1] = tip } else { p.line_to(tip) }
         if z.line { return }
     }
     p.line_to(at.add(n1))
 }
 
-/// Drops empty segments, turns curves that are really lines into lines, and cuts curves at
-/// cusps, where the direction jumps.
+/// Drops empty segments, turns curves that are really lines into lines, and cuts curves where they
+/// turn back on themselves.
 priv fn cut_pieces(segs: Vec<Seg>, mut out: Vec<Piece>) {
     out.clear()
-    for s in segs {
-        if s.line {
-            push_line(mut out, s.c.p0, s.c.p3, false)
-        } else if s.c.is_straight() {
-            cut_straight(s.c, mut out)
-        } else {
-            cut_curve(s.c, mut out)
-        }
-    }
+    for s in segs { if s.line { push_line(mut out, s.c.p0, s.c.p3, false) } else { cut_curve(s.c, mut out) } }
 }
 
 priv fn push_line(mut out: Vec<Piece>, a: Vec2, b: Vec2, cusp: bool) {
@@ -195,61 +167,44 @@ priv fn push_line(mut out: Vec<Piece>, a: Vec2, b: Vec2, cusp: bool) {
     out.push(Piece { c: Cubic { p0: a, p1: a, p2: b, p3: b }, line: true, len, d0: u, d1: u, cusp })
 }
 
-/// Whether all control points are on one line, for practical purposes.
-priv fn Cubic.is_straight(c: Cubic) -> bool {
-    let axis = c.axis()
-    let near = axis.dot(axis) * 1e-4
-    c.p1.sub(c.p0).cross(axis).abs() <= near && c.p2.sub(c.p0).cross(axis).abs() <= near && c.p3.sub(c.p0).cross(axis).abs() <= near
-}
-
-/// The longest vector from the start to another control point.
-priv fn Cubic.axis(c: Cubic) -> Vec2 {
-    let (a, b, d) = (c.p1.sub(c.p0), c.p2.sub(c.p0), c.p3.sub(c.p0))
-    let longer = if a.dot(a) > b.dot(b) { a } else { b }
-    if d.dot(d) >= longer.dot(longer) { d } else { longer }
-}
-
-/// A straight curve may still double back on itself, up to twice.
-priv fn cut_straight(c: Cubic, mut out: Vec<Piece>) {
-    let u = c.axis().unit()
-    let (x1, x2, x3) = (c.p1.sub(c.p0).dot(u), c.p2.sub(c.p0).dot(u), c.p3.sub(c.p0).dot(u))
-    let (t0, t1) = extrema(0.0, x1, x2, x3)
-    let (lo, hi) = (t0.min(t1), t0.max(t1))
-    let from = c.p0
-    let cusp = false
-    if lo > 0.0 && lo < 1.0 {
-        push_line(mut out, from, c.at(lo), cusp)
-        from = c.at(lo)
-        cusp = true
-    }
-    if hi > lo && hi < 1.0 {
-        push_line(mut out, from, c.at(hi), cusp)
-        from = c.at(hi)
-        cusp = true
-    }
-    push_line(mut out, from, c.p3, cusp)
-}
-
 priv fn cut_curve(c: Cubic, mut out: Vec<Piece>) {
+    let (k1, k2, k3) = (c.p1.sub(c.p0), c.p2.sub(c.p0), c.p3.sub(c.p0))
+    // The longest vector from the start: all controls along it make a line.
+    let axis = if k1.dot(k1) > k2.dot(k2) { k1 } else { k2 }
+    if k3.dot(k3) >= axis.dot(axis) { axis = k3 }
+    let near = axis.dot(axis) * 1e-4
+    let straight = k1.cross(axis).abs() <= near && k2.cross(axis).abs() <= near && k3.cross(axis).abs() <= near
     let len = c.reach()
-    // The direction turns by `cross(c', c'')`, a quadratic; a cusp is a double root of it where
-    // the derivative vanishes as well. Its vertex is the only candidate.
-    let k0 = c.p1.sub(c.p0)
-    let k1 = c.p2.sub(c.p1.scale(2.0)).add(c.p0)
-    let k2 = c.p3.sub(c.p2.scale(3.0)).add(c.p1.scale(3.0)).sub(c.p0)
-    let t = -0.5 * k0.cross(k2) / k1.cross(k2)
-    if t > 0.001 && t < 0.999 {
-        let slow = c.deriv(t).len()
-        if slow < 0.03 * len {
-            let (a, z) = c.split(t)
-            if slow < 1e-3 * len {
-                a.p2 = a.p3
-                z.p1 = z.p0
-            }
-            out.push(Piece { c: a, line: false, len, d0: a.start_dir(), d1: a.end_dir(), cusp: false })
-            out.push(Piece { c: z, line: false, len, d0: z.start_dir(), d1: z.end_dir(), cusp: true })
-            return
+    let cuts: [f32; 3] = [1.0; 3]
+    let pointed = false
+    if straight {
+        // It may still double back on itself, up to twice.
+        let u = axis.unit()
+        let (t0, t1) = extrema(0.0, k1.dot(u), k2.dot(u), k3.dot(u))
+        cuts[0] = min(t0, t1)
+        cuts[1] = max(t0, t1)
+    } else {
+        // The direction turns by `cross(c', c'')`, a quadratic; a cusp is a double root of it where
+        // the derivative vanishes as well. Its vertex is the only candidate.
+        let b = k2.sub(k1.scale(2.0))
+        let a = k3.sub(k2.sub(k1).scale(3.0))
+        let t = -0.5 * k1.cross(a) / b.cross(a)
+        if t > 0.001 && t < 0.999 {
+            let slow = c.deriv(t).len()
+            if slow < 0.03 * len { cuts[0] = t }
+            pointed = slow < 1e-3 * len
         }
     }
-    out.push(Piece { c, line: false, len, d0: c.start_dir(), d1: c.end_dir(), cusp: false })
+    let from: f32 = 0.0
+    for to in cuts {
+        if !(to > from) { continue }
+        let part = c.sub(from, to)
+        let cusp = from > 0.0
+        if straight { push_line(mut out, part.p0, part.p3, cusp) } else {
+            if pointed && cusp { part.p1 = part.p0 }
+            if pointed && to < 1.0 { part.p2 = part.p3 }
+            out.push(Piece { c: part, line: false, len, d0: part.start_dir(), d1: part.end_dir(), cusp })
+        }
+        from = to
+    }
 }

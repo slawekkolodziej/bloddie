@@ -1,0 +1,296 @@
+namespace eval
+
+priv fn mk_params(mut c: model.Comp, ps: [(str, model.Prop)]) -> model.Span {
+    let at = c.params.len().to_u32()
+    for (key, value) in ps {
+        c.names.push(key.clone())
+        c.params.push(model.Param { name: c.names.len().to_u32() - 1, match_name: 0, kind: 0, value })
+    }
+    model.Span { at, len: ps.len().to_u32() }
+}
+
+/// An effect whose parameters are numbers, points or colors, by how many numbers each has.
+priv fn mk_effect(mut c: model.Comp, name: str, ps: [[f32]]) {
+    let own: Vec<(str, model.Prop)> = [("", mk_prop(mut c, p)) for p in ps]
+    mk_named(mut c, name, own)
+}
+
+priv fn mk_named(mut c: model.Comp, name: str, own: [(str, model.Prop)]) {
+    let params = mk_params(mut c, own)
+    c.names.push(name.clone())
+    c.effects.push(model.Effect { ty: 5, name: 0, match_name: c.names.len().to_u32() - 1, enabled: true, params })
+}
+
+/// A 20 px red square at (40, 40) under every effect in `c` so far, at frame 0.
+priv fn mk_affected(mut c: model.Comp) -> dlist.List {
+    let effects = model.Span { at: 0, len: c.effects.len().to_u32() }
+    let l = model.Layer { effects, ..mk_solid_at(mut c, 20.0, 0xFF0000, 40.0, 40.0) }
+    let _ = mk_list(mut c, [l])
+    mk_frame(c, 0.0)
+}
+
+priv fn mk_one(name: str, ps: [[f32]]) -> dlist.List {
+    let c = mk_comp()
+    mk_effect(mut c, name, ps)
+    mk_affected(mut c)
+}
+
+priv fn styled(ty: u32, ps: [(str, [f32])]) -> dlist.List {
+    let c = mk_comp()
+    let own: Vec<(str, model.Prop)> = []
+    for (key, xs) in ps { own.push((key.clone(), mk_prop(mut c, xs))) }
+    let params = mk_params(mut c, own)
+    c.styles.push(model.Style { ty, params })
+    let l = model.Layer { styles: model.Span { at: 0, len: 1 }, ..mk_solid_at(mut c, 20.0, 0xFF0000, 40.0, 40.0) }
+    let _ = mk_list(mut c, [l])
+    mk_frame(c, 0.0)
+}
+
+test "Fill, Tint and Invert color the paint itself, without a layer" {
+    let l = mk_one("ADBE Fill", [[0.0], [0.0], [0.0, 1.0, 0.0], [0.0], [0.0], [0.0], [0.5]])
+    assert shape_of(l) == "F" && color_of(l, 0) == dlist.Color { r: 0.0, g: 1.0, b: 0.0, a: 0.5 }
+    // Red's luma, halfway from blue to white.
+    let l = mk_one("ADBE Tint", [[0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [100.0]])
+    assert shape_of(l) == "F" && color_of(l, 0).r < 0.001 && near(color_of(l, 0).b, 0.21, 0.01)
+    let l = mk_one("ADBE Invert", [[1.0], [0.0]])
+    assert shape_of(l) == "F" && color_of(l, 0) == dlist.Color { r: 0.0, g: 1.0, b: 1.0, a: 1.0 }
+}
+
+priv fn costs_nothing(name: str, ps: [[f32]]) -> bool { shape_of(mk_one(name, ps)) == "F" }
+
+test "effects that change nothing cost nothing" {
+    assert costs_nothing("ADBE Tint", [[0.0], [1.0], [0.0]])
+    assert costs_nothing("ADBE Gaussian Blur 2", [[0.0], [1.0], [0.0]])
+    assert costs_nothing("ADBE Linear Wipe", [[0.0], [90.0], [0.0]])
+    assert costs_nothing("ADBE Radial Wipe", [[0.0], [0.0], [0.0]])
+    assert costs_nothing("ADBE Bulge", [[10.0], [10.0], [0.0]])
+    assert costs_nothing("ADBE Simple Choker", [[1.0], [0.0], [0.0]])
+    assert costs_nothing("ADBE Easy Levels2", [[1.0], [0.0], [0.0]])
+    assert costs_nothing("ADBE Fractal Noise", [[1.0], [2.0], [3.0]])
+}
+
+test "a complete wipe leaves nothing" {
+    for name in ["ADBE Linear Wipe", "ADBE Radial Wipe", "ADBE Venetian Blinds"] { assert mk_one(name, [[100.0f32], [0.0]]).ops.len() == 0 }
+}
+
+test "neighbouring matrices and curves become one effect" {
+    let c = mk_comp()
+    mk_effect(mut c, "ADBE Gaussian Blur 2", [[10.0], [1.0], [0.0]])
+    mk_effect(mut c, "ADBE Tint", [[0.0, 0.0, 0.0], [1.0, 1.0, 1.0], [50.0]])
+    mk_effect(mut c, "ADBE Tint", [[1.0, 0.0, 0.0], [0.0, 1.0, 1.0], [100.0]])
+    let l = mk_affected(mut c)
+    assert shape_of(l) == "[F]" && l.fx.len() == 2
+    assert l.fx[0] is .Blur { .. } && l.fx[1] is .Recolor { kind: .Matrix, .. }
+    let c = mk_comp()
+    for _ in 0..2 { mk_effect(mut c, "ADBE Easy Levels2", [[1.0], [0.0], [0.1], [0.9], [1.0], [0.0], [1.0], [1.0], [1.0]]) }
+    let l = mk_affected(mut c)
+    assert l.fx.len() == 1 && l.fx[0] is .Recolor { kind: .Table, .. } && l.nums.len() == 1024
+}
+
+test "blurs and shadows scale and turn with the layer, and widen its bounds" {
+    let c = mk_comp()
+    // A square, 200 percent and a quarter turn: up becomes right.
+    mk_effect(mut c, "ADBE Drop Shadow", [[0.0, 0.0, 1.0], [255.0], [0.0], [5.0], [0.0], [0.0]])
+    let pos = mk_vec(mut c, 50.0, 50.0)
+    let scale = mk_vec(mut c, 200.0, 200.0)
+    let rot = mk_num(mut c, 90.0)
+    let transform = mk_tr(mut c, model.Transform { pos, scale, rot, ..mk_transform() })
+    let l = model.Layer { transform, effects: model.Span { at: 0, len: 1 }, ..mk_solid(mut c, 10.0, 0xFF0000) }
+    let _ = mk_list(mut c, [l])
+    let l = mk_frame(c, 0.0)
+    let .Shadow { kind: .Under, dx, dy, .. } = l.fx[0] else {
+        assert false
+        return
+    }
+    assert near(dx, 10.0, 0.01) && near(dy, 0.0, 0.01)
+    // The square covers 30..50 across.
+    assert near(bounds_at(l, 2).x1, 60.0, 1.1)
+    let l = mk_one("ADBE Gaussian Blur 2", [[20.0], [2.0], [0.0]])
+    let .Blur { sigma_x, sigma_y, .. } = l.fx[0] else {
+        assert false
+        return
+    }
+    assert near(sigma_x, 6.0, 0.01) && sigma_y == 0.0
+    assert bounds_at(l, 2) == mk_rect(22.0, 40.0, 78.0, 60.0)
+}
+
+test "a shadow shows even when its layer is off canvas" {
+    let c = mk_comp()
+    mk_effect(mut c, "ADBE Drop Shadow", [[0.0, 0.0, 0.0], [255.0], [90.0], [40.0], [0.0], [0.0]])
+    let l = model.Layer { effects: model.Span { at: 0, len: 1 }, ..mk_solid_at(mut c, 20.0, 0, -30.0, 40.0) }
+    let _ = mk_list(mut c, [l])
+    let l = mk_frame(c, 0.0)
+    assert shape_of(l) == "[F]" && bounds_at(l, 2) == mk_rect(0.0, 40.0, 30.0, 60.0)
+}
+
+test "a Transform effect moves the content without a layer" {
+    let l = mk_one("ADBE Geometry2", [[0.0, 0.0], [10.0, 5.0], [1.0], [50.0], [100.0], [0.0], [0.0], [0.0], [50.0]])
+    assert shape_of(l) == "F" && bounds_at(l, 0) == mk_rect(50.0, 45.0, 60.0, 55.0) && color_of(l, 0).a == 0.5
+}
+
+test "Set Matte keeps what another layer covers" {
+    let c = mk_comp()
+    mk_effect(mut c, "ADBE Set Matte3", [[1.0], [4.0], [0.0]])
+    let own = model.Layer { effects: model.Span { at: 0, len: 1 }, ..mk_solid(mut c, 50.0, 0) }
+    let matte = model.Layer { hidden: true, ..mk_solid_at(mut c, 50.0, 0, 30.0, 30.0) }
+    let _ = mk_list(mut c, [own, matte])
+    assert shape_of(mk_frame(c, 0.0)) == "[F[FM]"
+}
+
+test "Corner Pin maps the layer onto four points" {
+    let l = mk_one("ADBE Corner Pin", [[0.0, 0.0], [40.0, 0.0], [0.0, 10.0], [40.0, 10.0]])
+    assert shape_of(l) == "[[F]]" && bounds_at(l, 4) == mk_rect(40.0, 40.0, 80.0, 50.0)
+    // From the unit square's corners back onto the layer's.
+    let own = l.nums.view_of()[13..22]
+    for (x, y) in [(0.0f32, 0.0f32), (40.0, 10.0), (20.0, 5.0)] {
+        let w = own[6] * x + own[7] * y + own[8]
+        let q = geom.vec2((own[0] * x + own[1] * y + own[2]) / w, (own[3] * x + own[4] * y + own[5]) / w)
+        assert near_pt(q, x * 0.5, y * 2.0, 0.01)
+    }
+}
+
+test "Displacement Map draws the other layer above and spreads the bounds" {
+    let c = mk_comp()
+    mk_effect(mut c, "ADBE Displacement Map", [[1.0], [1.0], [5.0], [2.0], [3.0], [1.0], [0.0], [1.0]])
+    let own = model.Layer { effects: model.Span { at: 0, len: 1 }, ..mk_solid_at(mut c, 20.0, 0, 40.0, 40.0) }
+    let map = model.Layer { hidden: true, ..mk_solid(mut c, 20.0, 0xFF0000) }
+    let _ = mk_list(mut c, [own, map])
+    let l = mk_frame(c, 0.0)
+    assert shape_of(l) == "[F[FD]" && bounds_at(l, 5) == mk_rect(35.0, 37.0, 65.0, 63.0)
+}
+
+test "layers that need themselves as matte or map end" {
+    let c = mk_comp()
+    for _ in 0..8 {
+        mk_effect(mut c, "ADBE Set Matte3", [[1.0], [4.0], [0.0]])
+        mk_effect(mut c, "ADBE Set Matte3", [[0.0], [4.0], [1.0]])
+    }
+    let effects = model.Span { at: 0, len: 16 }
+    let a = model.Layer { effects, ..mk_solid(mut c, 50.0, 0) }
+    let b = model.Layer { effects, ..mk_solid(mut c, 50.0, 0) }
+    let _ = mk_list(mut c, [a, b])
+    assert mk_frame(c, 0.0).ops.len() < 5000
+}
+
+test "styles become the effect they are named after" {
+    let l = styled(1, [("c", [0.0, 0.0, 1.0]), ("o", [50.0]), ("a", [90.0]), ("s", [10.0]), ("d", [8.0])])
+    let .Shadow { kind: .Under, color, dx, dy, size, .. } = l.fx[0] else {
+        assert false
+        return
+    }
+    assert color == dlist.Color { r: 0.0, g: 0.0, b: 1.0, a: 0.5 }
+    assert near(dx, 0.0, 0.01) && near(dy, 8.0, 0.01) && size > 0.0
+    assert styled(2, [("c", [1.0, 1.0, 1.0]), ("d", [8.0])]).fx[0] is .Shadow { kind: .Inner, .. }
+    assert styled(0, [("c", [1.0, 1.0, 1.0]), ("s", [3.0])]).fx[0] is .Shadow { kind: .Outline, .. }
+    // Colors as 0..255.
+    let l = styled(7, [("c", [0.0, 255.0, 0.0]), ("o", [100.0])])
+    assert shape_of(l) == "F" && color_of(l, 0) == dlist.Color { r: 0.0, g: 1.0, b: 0.0, a: 1.0 }
+}
+
+/// The style's own blend mode, by the number After Effects gives it, for black on a layer.
+priv fn blended(ty: u32, mode: f32) -> dlist.List { styled(ty, [("c", [0.0, 0.0, 0.0]), ("s", [0.0]), ("d", [8.0]), ("bm", [mode])]) }
+
+test "shadows and glows blend with what is below the layer, and the layer covers them" {
+    for ty in [1u32, 3] {
+        let l = blended(ty, 5.0)
+        assert shape_of(l) == "[F][F]"
+        let .Pop { alpha, blend, fx, .. } = l.ops[2] else { assert false; return }
+        assert blend == .Multiply && alpha == 1.0 && l.fx[fx.at.to_u64()] is .Shadow { kind: .Alone, .. }
+        assert l.ops[5] is .Pop { blend: .Normal, .. }
+        assert shape_of(blended(ty, 1.0)) == "[F]"
+    }
+}
+
+test "styles inside the layer blend with it" {
+    assert blended(2, 5.0).fx[0] is .Shadow { kind: .Inner, blend: .Multiply, .. }
+    assert blended(6, 11.0).fx[0] is .Shadow { blend: .Screen, .. }
+    assert blended(7, 5.0).fx[0] is .Shadow { kind: .Center, blend: .Multiply, .. }
+    assert blended(7, 1.0).fx.len() == 0
+}
+
+/// A blur that repeats edges, on a square turned by `degrees`.
+priv fn turned_blur(degrees: f32) -> dlist.List {
+    let c = mk_comp()
+    mk_effect(mut c, "ADBE Gaussian Blur 2", [[10.0], [1.0], [1.0]])
+    let pos = mk_vec(mut c, 50.0, 50.0)
+    let rot = mk_num(mut c, degrees)
+    let transform = mk_tr(mut c, model.Transform { pos, rot, ..mk_transform() })
+    let l = model.Layer { transform, effects: model.Span { at: 0, len: 1 }, ..mk_solid(mut c, 10.0, 0xFF0000) }
+    let _ = mk_list(mut c, [l])
+    mk_frame(c, 0.0)
+}
+
+test "a blur that repeats the edges of a turned layer blurs its frame along and cuts it back" {
+    assert shape_of(turned_blur(0.0)) == "[F]"
+    let l = turned_blur(30.0)
+    assert shape_of(l) == "[[F][F]F]" && l.ops[6] is .Pop { blend: .Unfade, .. } && l.ops[7] is .Fill { blend: .DstIn, .. }
+}
+
+priv fn choke_of(l: dlist.List) -> f32 { if l.fx[0] is .Shadow { kind: .Choke, size, .. } { size } else { 0.0 } }
+
+test "a negative choke spreads the layer, and a Black & White tint is a curve" {
+    let l = mk_one("ADBE Simple Choker", [[1.0], [-6.0]])
+    assert choke_of(l) == -6.0 && bounds_at(l, 2) == mk_rect(33.0, 33.0, 67.0, 67.0)
+    assert choke_of(mk_one("ADBE Matte Choker", [[10.0], [127.0], [10.0], [0.0], [0.0], [100.0], [1.0]])) == 10.0
+    let l = mk_one("ADBE Black&White", [[40.0], [60.0], [40.0], [60.0], [20.0], [80.0], [1.0], [1.0, 0.0, 0.0]])
+    assert l.fx[0] is .Recolor { kind: .Mono, .. } && l.fx[1] is .Recolor { kind: .Table, .. }
+    // Black and white stay, and in between red leads.
+    let v = l.nums.view_of()[7..]
+    assert v[0] == 0.0 && near(v[255], 1.0, 0.01) && v[128] > v[256 + 128] && v[256 + 128] == v[512 + 128]
+}
+
+priv const EVERY_EFFECT: [str; 26] = [
+    "ADBE Fill", "ADBE Tint", "ADBE Tritone", "ADBE Stroke", "ADBE Pro Levels2", "ADBE Easy Levels2", "ADBE Drop Shadow", "ADBE Gaussian Blur 2"
+    "ADBE Radial Wipe", "ADBE Set Matte3", "ADBE Brightness & Contrast 2", "ADBE HUE SATURATION", "ADBE Invert", "ADBE Black&White", "ADBE Ramp"
+    "ADBE Geometry2", "ADBE Threshold2", "ADBE Shift Channels", "ADBE Linear Wipe", "ADBE Venetian Blinds", "ADBE Simple Choker", "ADBE Matte Choker"
+    "ADBE Corner Pin", "ADBE Tile", "ADBE Bulge", "ADBE Displacement Map"
+]
+
+/// Every effect with missing, empty or absurd parameters, alone and before another.
+test "absurd parameters never trap and leave the ops balanced" {
+    for name in EVERY_EFFECT {
+        for v in [std.f32.NAN, std.f32.INFINITY, -std.f32.INFINITY, 1e30f32, -1e30, 0.0, 1.0, 50.0, 1e-30] {
+            for n in [0u64, 1, 5, 40] {
+                let c = mk_comp()
+                let all: [f32; 3] = [v, 1.0, v]
+                let ps: Vec<(str, model.Prop)> = [("", mk_prop(mut c, all[0..1 + i % 3])) for i in 0..n]
+                mk_named(mut c, name, ps)
+                mk_effect(mut c, "ADBE Gaussian Blur 2", [[v], [1.0], [0.0]])
+                mk_named(mut c, name, ps)
+                let l = mk_affected(mut c)
+                let depth: i32 = 0
+                for op in l.ops {
+                    match op {
+                        .Push { .. } | .PushClip { .. } => { depth += 1 }
+                        .Pop { .. } | .PopMatte { .. } | .PopMap { .. } | .PopClip => { depth -= 1 }
+                        _ => {}
+                    }
+                    assert depth >= 0
+                }
+                assert depth == 0 && l.ops.len() < 20
+            }
+        }
+    }
+    for ty in 0u32..10 {
+        for v in [std.f32.NAN, std.f32.INFINITY, 1e30f32, -5.0, 0.0, 200.0] {
+            for n in [0u64, 9] {
+                let ps: [(str, [f32]); 9] = [("c", [v, v, v]), ("o", [v]), ("s", [v]), ("d", [v]), ("a", [v]), ("ch", [v]), ("g", [v, v]), ("of", [v, v]), ("bm", [v])]
+                let _ = styled(ty, ps[0..n])
+            }
+        }
+    }
+}
+
+test "effects stop allocating once warm" {
+    let c = mk_comp()
+    for name in EVERY_EFFECT { mk_effect(mut c, name, [[10.0], [20.0], [30.0], [40.0], [5.0], [0.0], [1.0]]) }
+    let effects = model.Span { at: 0, len: c.effects.len().to_u32() }
+    let l = model.Layer { effects, ..mk_solid_at(mut c, 20.0, 0xFF0000, 40.0, 40.0) }
+    let _ = mk_list(mut c, [l])
+    let ev = Evaluator.new()
+    let out = dlist.List.new()
+    ev.frame(c, 0.0, geom.IDENTITY, 100, 100, mut out)
+    let held = [out.ops.cap(), out.nums.cap(), out.fx.cap(), out.path.pts.cap(), out.stops.cap()]
+    for _ in 0..5 { ev.frame(c, 0.0, geom.IDENTITY, 100, 100, mut out) }
+    assert held == [out.ops.cap(), out.nums.cap(), out.fx.cap(), out.path.pts.cap(), out.stops.cap()]
+}

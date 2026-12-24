@@ -2,80 +2,54 @@
 namespace parse
 
 /// Every stored number is clamped to this, so a product of two stays finite in `f32`.
-pub const HUGE: f32 = 1e18
-
-priv const POW10: [f64; 23] = [
-    1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20
-    1e21, 1e22
-]
+priv const HUGE: f32 = 1e18
 
 /// Largest mantissa that still takes another digit in 64 bits.
 priv const FULL: u64 = 1_000_000_000_000_000_000
 
-/// Digits after the 19th are ignored. Reads the number at `at` and leaves `at` on the first byte after it. Text that is not a number
-/// (`NaN`, `Infinity`, `null`) reads as 0 without moving past its first letter.
-@overflow(wrap)
-priv fn read_number(src: [u8], mut at: u32) -> f32 {
-    let n = src.len()
-    let i = at.to_u64()
-    let neg = i < n && src[i] == '-'
-    if neg || (i < n && src[i] == '+') { i += 1 }
+/// Reads the number at `at`. Digits after the 19th are ignored. Text that is not a number (`NaN`,
+/// `Infinity`, `null`) is 0.
+@inline(never) @overflow(wrap)
+priv fn read_number(src: [u8], at: u32) -> f32 {
+    let i = at
+    let neg = byte(src, i) == '-'
+    if neg || byte(src, i) == '+' { i += 1 }
     let m: u64 = 0
     let exp: i32 = 0
-    while i < n {
-        let d: u8 = src[i] - '0'
-        if d > 9 { break }
-        if m < FULL { m = m * 10 + d.to_u64() } else { exp += 1 }
+    let point = false
+    loop {
+        let c = byte(src, i)
         i += 1
-    }
-    if i < n && src[i] == '.' {
-        i += 1
-        // After Effects writes 12 to 17 decimals, so eight at a time pays.
-        while m < 10_000_000_000 && i + 8 <= n {
-            let w = std.bytes.load_u64_le(src, i)
-            if !eight_digits(w) { break }
-            m = m * 100_000_000 + eight_value(w)
-            exp -= 8
-            i += 8
-        }
-        while i < n {
-            let d: u8 = src[i] - '0'
-            if d > 9 { break }
-            if m < FULL {
-                m = m * 10 + d.to_u64()
-                exp -= 1
+        let d: u8 = c - '0'
+        if d <= 9 {
+            let room = m < FULL
+            if room { m = m * 10 + d.to_u64() }
+            // Digits that no longer fit still count before the point.
+            if room == point { exp += if point { -1 } else { 1 } }
+        } else if c == '.' && !point { point = true } else {
+            if (c | 0x20) == 'e' {
+                let down = byte(src, i) == '-'
+                if down || byte(src, i) == '+' { i += 1 }
+                let e: i32 = 0
+                while byte(src, i) - '0' <= 9 {
+                    if e < 100_000 { e = e * 10 + (byte(src, i) - '0').to_i32() }
+                    i += 1
+                }
+                exp += if down { -e } else { e }
             }
-            i += 1
+            break
         }
     }
-    if i < n && (src[i] | 0x20) == 'e' {
-        i += 1
-        let down = i < n && src[i] == '-'
-        if down || (i < n && src[i] == '+') { i += 1 }
-        let e: i32 = 0
-        while i < n {
-            let d: u8 = src[i] - '0'
-            if d > 9 { break }
-            if e < 100_000 { e = e * 10 + d.to_i32() }
-            i += 1
-        }
-        exp += if down { -e } else { e }
-    }
-    at = i.to_u32()
     let x = scale10(m, exp)
     if neg { -x } else { x }
 }
 
-@inline @overflow(wrap)
-priv fn eight_digits(w: u64) -> bool {
-    ((w & 0xF0F0_F0F0_F0F0_F0F0) | (((w + 0x0606_0606_0606_0606) & 0xF0F0_F0F0_F0F0_F0F0) >> 4)) == 0x3333_3333_3333_3333
-}
-
-@inline @overflow(wrap)
-priv fn eight_value(w: u64) -> u64 {
-    let a = (w & 0x0F0F_0F0F_0F0F_0F0F) * 2561 >> 8
-    let b = (a & 0x00FF_00FF_00FF_00FF) * 6_553_601 >> 16
-    (b & 0x0000_FFFF_0000_FFFF) * 42_949_672_960_001 >> 32
+/// `10^n`, exact up to 22.
+@inline(never) @overflow(wrap)
+priv fn pow10(n: i32) -> f64 {
+    let p: f64 = 1.0
+    for _ in 0..n { p *= 10.0 }
+    p
 }
 
 /// `m * 10^exp`.
@@ -84,23 +58,18 @@ priv fn scale10(m: u64, exp: i32) -> f32 {
     if m == 0 || exp < -70 { return 0.0 }
     if exp > 18 { return HUGE }
     let r = m.to_f64()
-    if exp >= 0 { r *= POW10[exp.to_u64()] } else {
-        let e = -exp
-        while e > 22 {
-            r /= 1e22
-            e -= 22
-        }
-        r /= POW10[e.to_u64()]
+    if exp > 0 { r *= pow10(exp) }
+    let e = exp
+    while e < 0 {
+        r /= pow10(std.num.min<i32>(-e, 22))
+        e += 22
     }
     if r >= 1e18 { return HUGE }
     // `r` is within a few units of the exact value, so rounding it again to `f32` can only go wrong
     // when it lands next to the midpoint of two floats.
     let low = r.to_bits() & 0x1FFF_FFFF
-    if low - 0x0FFF_FFF0 <= 0x20 && r > 1e-37 { return round_exact(m, exp, r) }
-    r.to_f32()
+    if low - 0x0FFF_FFF0 <= 0x20 && r > 1e-37 { round_exact(m, exp, r) } else { r.to_f32() }
 }
-
-priv const LIMBS: u64 = 10
 
 /// Decides a near-midpoint case by comparing `m * 10^exp` with the midpoint in 320-bit integers.
 @cold @overflow(wrap)
@@ -108,17 +77,13 @@ priv fn round_exact(m: u64, exp: i32, r: f64) -> f32 {
     let mid = (r.to_bits() & 0xFFFF_FFFF_E000_0000) | 0x1000_0000
     let below = std.f64.from_bits(mid ^ 0x1000_0000).to_f32()
     let above = std.f32.from_bits(below.to_bits() + 1)
-    let a: [u32; 10] = [0; 10]
-    let b: [u32; 10] = [0; 10]
-    let frac = (mid & 0xF_FFFF_FFFF_FFFF) | 0x10_0000_0000_0000
-    a[0] = m.to_u32()
-    a[1] = (m >> 32).to_u32()
-    b[0] = frac.to_u32()
-    b[1] = (frac >> 32).to_u32()
+    let a = scaled(m, exp, 10)
+    let b = scaled((mid & 0xF_FFFF_FFFF_FFFF) | 0x10_0000_0000_0000, (mid >> 52).to_i32() - 1075, 2)
+    // Negative powers multiply the other side instead.
+    if exp < 0 { times(mut b, 10, -exp) }
     let two = (mid >> 52).to_i32() - 1075
-    for _ in 0..exp.abs() { if exp > 0 { times(mut a, 10) } else { times(mut b, 10) } }
-    for _ in 0..two.abs() { if two > 0 { times(mut b, 2) } else { times(mut a, 2) } }
-    let i = LIMBS
+    if two < 0 { times(mut a, 2, -two) }
+    let i: u64 = 10
     while i > 0 {
         i -= 1
         if a[i] != b[i] { return if a[i] > b[i] { above } else { below } }
@@ -126,12 +91,24 @@ priv fn round_exact(m: u64, exp: i32, r: f64) -> f32 {
     if below.to_bits() & 1 == 1 { above } else { below }
 }
 
+/// `m * by^n` in 32-bit limbs, for `n` above 0.
 @overflow(wrap)
-priv fn times(mut x: [u32; 10], by: u64) {
-    let carry: u64 = 0
-    for i in 0..LIMBS {
-        let v = x[i].to_u64() * by + carry
-        x[i] = v.to_u32()
-        carry = v >> 32
+priv fn scaled(m: u64, n: i32, by: u64) -> [u32; 10] {
+    let x: [u32; 10] = [0; 10]
+    x[0] = m.to_u32()
+    x[1] = (m >> 32).to_u32()
+    times(mut x, by, n)
+    x
+}
+
+@inline(never) @overflow(wrap)
+priv fn times(mut x: [u32; 10], by: u64, n: i32) {
+    for _ in 0..n {
+        let carry: u64 = 0
+        for i in 0..10u64 {
+            let v = x[i].to_u64() * by + carry
+            x[i] = v.to_u32()
+            carry = v >> 32
+        }
     }
 }

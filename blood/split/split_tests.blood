@@ -1,0 +1,45 @@
+namespace split
+
+/// `main` calls `hot` and, behind a gate, `rare`; both use `shared`, only `rare` uses `deep`.
+priv const WAT: str = """
+    (module
+     (export "run" (func $$blood$$app_app.main$$00))
+     (elem $$0 (i32.const 1) $$blood$$app_app.closure$$05)
+     (func $$blood$$app_app.main$$00 (param $$0 i32)
+      (call $$blood$$app_app.hot$$01)
+      (if (local.get $$0) (then
+        (call $$blood$$app_app.rare$$02))))
+     (func $$blood$$app_app.hot$$01
+      (call $$blood$$app_app.shared$$03))
+     (func $$blood$$app_app.rare$$02
+      (call $$blood$$app_app.shared$$03)
+      (call $$blood$$app_app.deep$$04))
+     (func $$blood$$app_app.shared$$03)
+     (func $$blood$$app_app.deep$$04)
+     (func $$blood$$app_app.closure$$05)
+     (func $$blood$$app_app.odd$$06
+      (call $$blood$$app_app.deep$$04))
+    )
+    """
+
+priv fn split_by(rules: str) -> str fails { Problem } { manifest(read_graph(WAT), read_rules(rules))? }
+
+test "a module takes along what only its entries reach" {
+    assert split_by("# comment\nextra app.rare\n")? == "extra:\nblood$$app_app.rare$$02\nblood$$app_app.deep$$04\n\n"
+}
+
+test "what two modules share stays in the core" {
+    assert split_by("a app.rare\nb app.odd")? == "a:\nblood$$app_app.rare$$02\n\nb:\nblood$$app_app.odd$$06\n\n"
+}
+
+test "what a table refers to stays in the core" {
+    assert split_by("a app.rare\ncore app.closure app.shared")?.starts_with("a:\n")
+}
+
+priv fn complaint(rules: str) -> str { try { split_by(rules)?; "" } catch { Problem { message } => message.clone() } }
+
+test "mistakes in the rules are reported" {
+    assert complaint("a app.gone").contains("app.gone")
+    assert complaint("a app.hot\ncore app.hot").contains("app.hot")
+    assert complaint("a app.rare\nb app.rare").contains("two modules")
+}

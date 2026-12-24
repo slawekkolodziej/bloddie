@@ -24,8 +24,10 @@ priv struct Boxes {
 priv fn box_variance(r: f32) -> f32 { r * (r + 1.0) / 3.0 }
 
 /// Largest whole radius whose variance is at most `v`.
+@overflow(wrap)
 priv fn box_radius(v: f32) -> f32 { (((12.0 * v + 1.0).sqrt() - 1.0) * 0.5).floor().max(0.0) }
 
+@overflow(wrap)
 priv fn boxes_for(sigma: f32, offset: f32) -> Boxes {
     let s = if sigma > 0.0 { sigma.min(MAX_SIGMA) } else { 0.0 }
     let v = s * s
@@ -52,6 +54,7 @@ priv fn boxes_for(sigma: f32, offset: f32) -> Boxes {
 }
 
 @inline
+@overflow(wrap)
 priv fn boxes_radius(b: Boxes) -> i32 { b.r1 + b.r2 + b.r3 + 1 }
 
 /// A plane of pixels inside a byte buffer.
@@ -110,6 +113,7 @@ priv const WIDEN_0: [u8; 16] = [0, 255, 255, 255, 1, 255, 255, 255, 2, 255, 255,
 
 /// The four channels of a pixel as `i32` lanes.
 @inline(always)
+@overflow(wrap)
 priv fn widen_px(px: u32) -> simd<i32, 4> {
     let b: [u8; 16] = [0u8; 16]
     std.bytes.store_u32_le_slice(mut b, 0, px)
@@ -146,6 +150,7 @@ priv fn load_alpha(mut out: [i32], src: [u8], from: Plane, rows: u64) {
 }
 
 /// Clears both margins, or repeats the outermost samples into them.
+@overflow(wrap)
 priv fn fill_margins(mut a: [i32], margin: u64, repeat: bool) {
     let zero = std.simd.i32x8.splat(0i32)
     let end = a.len - margin * 8
@@ -159,6 +164,7 @@ priv fn fill_margins(mut a: [i32], margin: u64, repeat: bool) {
 
 /// `to[i]` becomes the sum of `from[i - r ..= i + r]`, dropping `drop` low bits. The ends, whose
 /// windows don't fit, become 0.
+@inline(never)
 @overflow(wrap)
 priv fn box_pass(from: [i32], mut to: [i32], r: u64, drop: i32) {
     let zero = std.simd.i32x8.splat(0i32)
@@ -190,7 +196,6 @@ priv fn blur_lines(mut a: [i32], mut b: [i32], box: Boxes) {
     let ends = std.simd.f32x8.splat(box.scale * box.tail)
     let now = std.simd.f32x8.splat(1.0 - box.part)
     let then = std.simd.f32x8.splat(box.part)
-    let half = std.simd.f32x8.splat(0.5)
     let before = std.simd.f32x8.splat(0.0)
     let sum = std.simd.i32x8.splat(0i32)
     for i in 1..r * 2 + 1 { sum = sum + std.simd.i32x8.load_slice(a, i * 8) }
@@ -200,7 +205,7 @@ priv fn blur_lines(mut a: [i32], mut b: [i32], box: Boxes) {
         sum = sum + std.simd.i32x8.load_slice(a, at + span - 8)
         let outer = std.simd.i32x8.load_slice(a, at) + std.simd.i32x8.load_slice(a, at + span)
         let value = std.simd.i32x8.to_f32(sum) * scale + std.simd.i32x8.to_f32(outer) * ends
-        std.simd.i32x8.store_slice(std.simd.f32x8.to_i32(value * now + before * then + half), mut b, at + (r + 1) * 8)
+        std.simd.i32x8.store_slice(round_lanes(value * now + before * then), mut b, at + (r + 1) * 8)
         before = value
         sum = sum - std.simd.i32x8.load_slice(a, at + 8)
         at += 8

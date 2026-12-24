@@ -72,8 +72,32 @@ test "round strokes cover exactly the points within half the width" (seed: u64) 
         for _ in 0..60u32 {
             let q = vec2(rng.range_f32(-20.0, 120.0), rng.range_f32(-20.0, 120.0))
             let d = distance_to(flat, q)
-            if d < width * 0.5 - 0.08 { assert winding_at(p, q) != 0 }
-            if d > width * 0.5 + 0.08 { assert winding_at(p, q) == 0 }
+            let painted = winding_at(p, q) != 0
+            assert painted || d > width * 0.5 - 0.08
+            assert !painted || d < width * 0.5 + 0.08
+        }
+    }
+}
+
+test "a bend sharper than the smallest step stays within half the width" {
+    // Both nearly come to a point; the offset swings round it in a tiny part of the curve.
+    for (c, width) in [
+        (Cubic { p0: vec2(19.495504, 24.711514), p1: vec2(99.13802, 15.5064745), p2: vec2(4.4178743, 79.29676), p3: vec2(56.82592, 43.81039) }, 53.80981f32)
+        (Cubic { p0: vec2(58.35682, 41.43481), p1: vec2(74.537704, 13.849757), p2: vec2(1.512358, 99.440926), p3: vec2(96.46338, 6.6451097) }, 48.9511)
+        (Cubic { p0: vec2(56.82592, 43.81039), p1: vec2(56.82592, 43.81039), p2: vec2(91.70544, 20.798334), p3: vec2(77.47088, 63.845184) }, 53.80981)
+        (Cubic { p0: vec2(19.927336, 36.3185), p1: vec2(37.9697, 85.90839), p2: vec2(49.268147, 4.867675), p3: vec2(21.84292, 57.624474) }, 55.961285)
+    ] {
+        let src = Path.new()
+        src.move_to(c.p0)
+        src.cubic_to(c.p1, c.p2, c.p3)
+        let flat = Path.new()
+        let buf = Contour.new()
+        flat.append_flat(src, 0.01, mut buf)
+        let p = stroked(src, Pen { width, cap: .Round, join: .Round })
+        for i in 0..1600u32 {
+            let q = vec2((i % 40).to_f32() * 4.0 - 25.0, (i / 40).to_f32() * 4.0 - 25.0)
+            let off = distance_to(flat, q) - width * 0.5
+            assert if winding_at(p, q) != 0 { off < 0.08 } else { off > -0.08 }
         }
     }
 }
@@ -136,4 +160,11 @@ test "stroke keeps an exact reversal of slanted lines in place" {
     for join in [Join.Miter, Join.Round, Join.Bevel] {
         assert stroked(p, Pen { width: 45.195812, join }).bounds().x1 < 140.0
     }
+}
+
+test "stroke goes round a hairpin whose offset turns back right at the end" {
+    let p = Path.new()
+    p.move_to(vec2(18.482567, 7.9263687))
+    p.cubic_to(vec2(62.4974, 99.86979), vec2(30.874296, 47.790554), vec2(25.377716, 43.087193))
+    assert winding_at(stroked(p, Pen { width: 9.63174 }), vec2(32.4031, 58.96973)) != 0
 }

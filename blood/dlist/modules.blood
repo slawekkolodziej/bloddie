@@ -1,0 +1,24 @@
+/// The parts of the engine that are downloaded only for files that need them, as bits of a mask.
+/// `eval` and `raster` each hold the mask of what is there and look before every call into one, so
+/// that a missing part leaves its feature out and nothing else. See docs/architecture.md.
+namespace dlist
+
+/// Path booleans, all modifiers but trims, 3D layers and cameras.
+pub const SHAPES: u32 = 1
+/// Common effects, layer styles, blurs and the blend modes that need floats.
+pub const FX: u32 = 2
+/// Text layers.
+pub const TEXT: u32 = 4
+/// Archives and compressed files.
+pub const ZIP: u32 = 8
+/// Rare effects: those that move pixels, and wipes.
+pub const WARP: u32 = 16
+pub const ALL_MODULES: u32 = 31
+
+/// Whether drawing with this mode takes [[FX]].
+pub fn Blend.is_rare(b: Blend) -> bool {
+    match b {
+        .Overlay | .ColorDodge | .ColorBurn | .HardLight | .SoftLight | .Hue | .Saturation | .Color | .Luminosity | .HardMix | .Unfade => true
+        _ => false
+    }
+}

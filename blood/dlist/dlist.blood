@@ -29,6 +29,9 @@ pub enum Paint {
     Linear { inv: geom.Mat, stops: Span, alpha: f32 }
     /// Unit circle at the origin with the focal point at `(focal, 0)`, `|focal| < 1`.
     Radial { inv: geom.Mat, stops: Span, alpha: f32, focal: f32 }
+    /// One color through the host's 8-bit picture number `image`: a glyph. `inv` maps device space to
+    /// its pixels, and there is nothing outside of it.
+    Stencil { image: u32, inv: geom.Mat, color: Color }
 }
 
 /// The first sixteen are the Lottie `bm` values in order. The rest only appear on mask layers.
@@ -45,6 +48,10 @@ pub enum Blend {
     /// Destination times source alpha, everywhere in the layer: an intersecting mask.
     DstIn,
     Xor,
+    /// Source over destination, cut to the destination's alpha: paint that stays inside a layer.
+    Atop,
+    /// Destination over source alpha, where there is any: undoes how a blur fades an edge.
+    Unfade,
 }
 
 /// How a finished mask layer multiplies the layer below it.
@@ -56,17 +63,72 @@ pub enum Matte { Alpha, AlphaInverted, Luma, LumaInverted }
 @derive(Copy, Eq, Show)
 pub enum Fx {
     Blur { sigma_x: f32, sigma_y: f32, repeat_edge: bool }
-    /// Drawn under the layer, or instead of it when `only`.
-    DropShadow { color: Color, dx: f32, dy: f32, sigma: f32, only: bool }
-    /// Clipped to the layer: inner shadow and inner glow.
-    InnerShadow { color: Color, dx: f32, dy: f32, sigma: f32, blend: Blend }
-    /// Row-major 4x5 on straight color, offsets 0..1, at `m` in `List.nums`.
-    ColorMatrix { m: Span }
-    /// Four 256-entry tables (r, g, b, a) on straight color, values 0..1, in `List.nums`.
-    Lut { tables: Span }
-    /// Luma ramp through three colors, mixed with the original by `amount`.
-    Tritone { shadows: Color, mids: Color, highlights: Color, amount: f32 }
+    /// Shape or light made from the layer's alpha: blurred by `size` as a standard deviation and moved by
+    /// `(dx, dy)`, or for `Outline` and `Choke` grown by `size` pixels. `gain` multiplies the coverage,
+    /// which clamps: "spread" and "choke". Only what lands inside the layer can blend.
+    Shadow { kind: Shadow, color: Color, dx: f32 = 0.0, dy: f32 = 0.0, size: f32, gain: f32 = 1.0, blend: Blend = .Normal }
+    /// Maps every color by itself, on straight color, by the numbers at `m` in `List.nums`.
+    Recolor { kind: Recolor, m: Span }
+    /// Moves pixels: redraws all of the layer's `Push` bounds from what the layer holds in them.
+    Warp { kind: Warp, m: Span }
 }
+
+@derive(Copy, Eq, Show)
+@repr(u8)
+pub enum Shadow {
+    /// Beneath the layer.
+    Under
+    /// Instead of the layer.
+    Alone
+    /// On the layer, wherever the moved alpha does not reach: inner shadow, inner glow from the edges.
+    Inner
+    /// On the layer, wherever it does: inner glow from the center.
+    Center
+    /// On the layer, where it and its mirror image, `(dx, dy)` either way, differ.
+    Satin
+    /// On the layer, where they agree.
+    SatinInverted
+    /// A line around the layer.
+    Outline
+    /// Moves the edge inward, or outward by less than 0, where it continues the layer's own color.
+    Choke
+}
+
+@derive(Copy, Eq, Show)
+@repr(u8)
+pub enum Recolor {
+    /// Row-major 4x5, offsets 0..1.
+    Matrix
+    /// Four 256-entry tables (r, g, b, a), values 0..1.
+    Table
+    /// Three colors for dark, middle and light, then how much of the result to use, like all that follow.
+    Tritone
+    /// Scale and offset of hue (in turns), saturation and lightness, a stretch of the channels about their
+    /// middle, as far as the color allows.
+    Hsl
+    /// Weights of the red, yellow, green, cyan, blue and magenta parts of a gray.
+    Mono
+}
+
+/// Where each pixel comes from. All start with thirteen numbers: the matrices from device to layer
+/// space and back, and how many source pixels become one (not for `Map`). Their own follow, in layer space.
+@derive(Copy, Eq, Show)
+@repr(u8)
+pub enum Warp {
+    /// A row-major 3x3 projective map from result to source.
+    Pin
+    /// Tile x, y, width, height; layer width, height; result x0, y0, x1, y1; mirrored (0 or 1); how far
+    /// every other column is moved down, then every other row right, in tiles.
+    Tile
+    /// Center x, y; radius x, y; then the curve: 1/R, 1/asin(1/R), exponent, sign.
+    Bulge
+    /// Only in `PopMap`. Layer width, height; farthest move x, y; channel for x, y (0..10: red, green, blue,
+    /// alpha, luma, hue, lightness, saturation, one, half, zero); 1 if the layer wraps around.
+    Map
+}
+
+/// Images from this number on are glyphs with colors of their own, such as emoji.
+pub const GLYPH_IMAGES: u32 = 1 << 24
 
 @derive(Copy, Eq, Show)
 pub enum Op {
@@ -82,6 +144,9 @@ pub enum Op {
     Pop { alpha: f32, blend: Blend, fx: Span, bounds: geom.Rect }
     /// Multiplies the layer below by the top layer, which is dropped.
     PopMatte { mode: Matte }
+    /// Moves the pixels of the layer below by the colors of the top layer, which is dropped. `m` is
+    /// for [[Warp]]'s `Map`.
+    PopMap { m: Span }
 }
 
 /// Buffers are cleared and refilled every frame; after the first frames nothing allocates.

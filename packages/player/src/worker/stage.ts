@@ -2,7 +2,7 @@
 import { Cmd, Listen, Op, type FromWorker, type ToWorker, type WorkerEvents } from '../protocol.ts'
 import { Animation, type Surface } from './animation.ts'
 import { pace } from './budget.ts'
-import { Engine, EngineError, LostError, Tick, type Exports } from './engine.ts'
+import { Engine, EngineError, LostError, Tick, type Core } from './engine.ts'
 
 /** Framebuffers of animations nobody has seen for this long are freed. */
 const EVICT_MS = 5000
@@ -18,7 +18,7 @@ const nextFrame: (run: (now: number) => void) => void = self.requestAnimationFra
   : (run) => setTimeout(() => run(performance.now()), 16)
 
 export class Stage {
-  #create: (wasmUrl: string | undefined) => Promise<Exports>
+  #create: (wasmUrl: string | undefined) => Promise<Core>
   #wasmUrl: string | undefined
   #engine: Promise<Engine> | undefined
   #animations = new Map<number, Animation>()
@@ -36,7 +36,7 @@ export class Stage {
   #renders = 0
   #busy = 0
 
-  constructor(create: (wasmUrl: string | undefined) => Promise<Exports>) {
+  constructor(create: (wasmUrl: string | undefined) => Promise<Core>) {
     this.#create = create
     self.onmessage = ({ data }: MessageEvent<ToWorker[]>) => {
       for (const message of data) this.#handle(message)
@@ -86,7 +86,7 @@ export class Stage {
   #load(): Promise<Engine> {
     clearTimeout(this.#dropTimer)
     if (this.#engine) return this.#engine
-    const loading = this.#create(this.#wasmUrl).then((exports) => new Engine(exports))
+    const loading = this.#create(this.#wasmUrl).then((core) => new Engine(core))
     // A failed download may work for the next animation.
     loading.catch(() => {
       if (this.#engine === loading) this.#engine = undefined
@@ -98,7 +98,7 @@ export class Stage {
     let surface = this.#surfaces.get(key)
     if (!surface) this.#surfaces.set(key, (surface = { canvas, context: undefined }))
     options.loop ??= false
-    const animation = new Animation(id, key, surface, source, options)
+    const animation = new Animation(id, key, surface, source, options, () => this.#wake())
     this.#animations.set(id, animation)
     const bytes = animation.bytes()
     bytes.catch(() => {})
@@ -111,8 +111,7 @@ export class Stage {
     const moved = !!animation.info
     try {
       const engine = await loading
-      const data = await bytes
-      if (!current() || !(await animation.open(engine, data, current))) return
+      if (!current() || !(await animation.open(engine, bytes, current))) return
     } catch (error) {
       // An animation that was moved to a newer engine has nothing to say about the old one.
       if (this.#animations.get(animation.id) === animation && (this.#engine === loading || !this.#engine)) this.#fail(animation, error)

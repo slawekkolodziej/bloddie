@@ -13,6 +13,8 @@ pub struct Renderer {
     priv old: Scopes
     priv new: Scopes
     priv marks: Marks
+    /// Which parts of the engine are there; see `dlist.FX`.
+    pub modules: u32
 }
 
 /// What one animation keeps between frames.
@@ -32,7 +34,7 @@ pub struct Damage { pub x: u32, pub y: u32, pub w: u32, pub h: u32 }
 @inline pub fn Damage.is_empty(d: Damage) -> bool { d.w == 0 || d.h == 0 }
 
 pub fn Surface.new() -> Surface {
-    Surface { last: dlist.List.new(), drawn: false, images: Images { list: [], version: 0 }, seen: 0 }
+    Surface { last: dlist.List.new(), drawn: false, images: Images { list: [], version: 0, stencils: [] }, seen: 0 }
 }
 
 /// Stores or replaces a decoded image, straight RGBA8, for `Op.Image` with the same id. The next
@@ -46,13 +48,26 @@ pub fn Surface.drop_images(mut s: Surface) {
     s.images.version += 1
 }
 
+/// Stores the 8-bit coverage that `Paint.Stencil` draws through. Ignored like a bad image.
+pub fn Surface.set_stencil(mut s: Surface, id: u32, width: u32, height: u32, coverage: [u8]) {
+    put_stencil(mut s.images, id, width, height, coverage)
+}
+
+/// Forgets every glyph, the colored ones included.
+@inline(never)
+pub fn Surface.drop_stencils(mut s: Surface) {
+    s.images.stencils.clear()
+    s.images.list.retain({ b => b.id < dlist.GLYPH_IMAGES })
+    s.images.version += 1
+}
+
 /// Frees all scratch memory. It grows back on the next render.
 pub fn Renderer.trim(mut r: Renderer) { r = Renderer.new() }
 
 pub fn Renderer.new() -> Renderer {
     Renderer {
         scratch: new_scratch(), layers: Layers { list: [], depth: 0 }, old: new_scopes(), new: new_scopes()
-        marks: new_marks()
+        marks: new_marks(), modules: dlist.ALL_MODULES
     }
 }
 
@@ -64,6 +79,9 @@ pub fn Renderer.render(mut r: Renderer, mut s: Surface, list: dlist.List, mut px
     if list.width == 0 || list.height == 0 || list.width > MAX_SIDE || list.height > MAX_SIDE { return nothing }
     let canvas = canvas_area(list)
     if px.len < area_pixels(canvas) * 4 { return nothing }
+    r.scratch.modules = r.modules
+    r.new.modules = r.modules
+    r.old.modules = r.modules
     find_scopes(mut r.new, list)
     let known = s.drawn && !fresh && s.seen == s.images.version && s.last.width == list.width && s.last.height == list.height
     let area = if known { find_damage(s.last, list, mut r.old, r.new, mut r.marks) } else { canvas }
@@ -71,13 +89,15 @@ pub fn Renderer.render(mut r: Renderer, mut s: Surface, list: dlist.List, mut px
     s.drawn = true
     if area_is_empty(area) { return nothing }
     remember(mut s.last, list)
-    r.scratch.work = 0
-    replay(mut r.scratch, mut r.layers, list, r.new, s.images, mut px, area)
-    let view = view_of(canvas)
-    let n = area_width(area) * 4
-    for y in area.y0..area.y1 {
-        let at = offset_in(view, area.x0, y)
-        unpremultiply_row(mut px[at..at + n])
+    r.scratch.scan.work = 0
+    let opaque = replay(mut r.scratch, mut r.layers, list, r.new, s.images, mut px, area)
+    if !opaque {
+        let view = view_of(canvas)
+        let n = area_width(area) * 4
+        for y in area.y0..area.y1 {
+            let at = offset_in(view, area.x0, y)
+            unpremultiply_row(mut px[at..at + n])
+        }
     }
     Damage { x: area.x0.to_u32(), y: area.y0.to_u32(), w: area_width(area).to_u32(), h: area_height(area).to_u32() }
 }

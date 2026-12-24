@@ -16,12 +16,15 @@
       "default": "./dist/element.js"
     },
     "./worker.js": "./dist/worker.js",
-    "./engine.wasm": "./dist/engine.wasm"
+    "./fonts.js": "./dist/fonts.js",
+    "./images.js": "./dist/images.js",
+    "./*.wasm": "./dist/*.wasm"
   },
   "files": [
     "dist/*.js",
     "dist/*.d.ts",
-    "dist/engine.wasm"
+    "dist/*.wasm",
+    "!dist/engine.whole.wasm"
   ],
   "scripts": {
     "build": "node build.ts",

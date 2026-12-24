@@ -1,0 +1,121 @@
+namespace eval
+
+/// Fills `w.cover` with how much of an animator applies to each unit: the sum of its selectors.
+priv fn select_units(mut w: Typing, comp: model.Comp, a: model.Animator, t: f32) {
+    w.cover.clear()
+    for _ in 0..w.units.len() { w.cover.push(0.0) }
+    add_selector(mut w, comp, a.selector, t)
+    let at = a.more_selectors.at.to_u64()
+    for i in at..at + a.more_selectors.len.to_u64() { add_selector(mut w, comp, comp.selectors[i], t) }
+}
+
+priv fn add_selector(mut w: Typing, comp: model.Comp, s: model.Selector, t: f32) {
+    let n = match s.based_on {
+        2 => w.marks.len()
+        3 => w.words.len()
+        4 => w.lines.len()
+        _ => w.units.len()
+    }
+    let amount = percent_at(comp, s.amount, t, 1.0).max(-1.0).min(1.0)
+    if n == 0 || amount == 0.0 { return }
+    let shape = shape_of_range(comp, s, t, n)
+    if s.randomize { shuffle(mut w.shuffle, n.to_u32()) }
+    for i in 0..n {
+        let v = amount * shape.at(i.to_f32() + 0.5)
+        if v == 0.0 { continue }
+        let k = if s.randomize { w.shuffle[i].to_u64() } else { i }
+        let g = match s.based_on {
+            2 => w.marks[k]
+            3 => w.words[k]
+            4 => w.lines[k]
+            _ => Group { at: k.to_u32(), len: 1, advance: 0.0 }
+        }
+        for u in g.at..g.at + g.len { w.cover[u.to_u64()] = (w.cover[u.to_u64()] + v).max(-1.0).min(1.0) }
+    }
+}
+
+/// A selector's curve over its range. Every shape rises from 0 to 1 over `ramp` of the range; most
+/// fall again the same way at the other end, `up` and `down` only have one side.
+@derive(Copy)
+priv struct RangeCurve { from: f32, len: f32, ramp: f32, up: bool, down: bool, bend: [f32; 4], ease: [f32; 4] }
+
+priv fn shape_of_range(comp: model.Comp, s: model.Selector, t: f32, n: u64) -> RangeCurve {
+    let offset = num_at(comp, s.offset, t, 0.0)
+    let a = num_at(comp, s.start, t, 0.0) + offset
+    let b = if s.end.dims == 0 && s.index_units { 1e9 } else { num_at(comp, s.end, t, 100.0) + offset }
+    let k = if s.index_units { 1.0 } else { n.to_f32() * 0.01 }
+    let from = a.min(b) * k
+    let len = ((a.max(b) * k) - from).max(1e-6)
+    let ramp: f32 = match s.shape { 2 | 3 => 1.0, 4 | 5 | 6 => 0.5, _ => 0.0 }
+    if ramp == 0.0 {
+        // A square's edges blur over up to one whole unit.
+        let soft = percent_at(comp, s.smooth, t, 1.0).max(0.0).min(1.0)
+        from -= soft * 0.5
+        len += soft
+        ramp = soft / len
+    }
+    let low = percent_at(comp, s.ease_low, t, 0.0).max(-1.0).min(1.0)
+    let high = percent_at(comp, s.ease_high, t, 0.0).max(-1.0).min(1.0)
+    RangeCurve {
+        from, len, ramp, up: s.shape == 2, down: s.shape == 3
+        bend: match s.shape { 5 => [0.0, 0.5, 0.5, 1.0], 6 => [0.5, 0.0, 0.5, 1.0], _ => [0.0, 0.0, 1.0, 1.0] }
+        ease: [low.max(0.0), (-low).max(0.0), 1.0 - high.max(0.0), 1.0 - (-high).max(0.0)]
+    }
+}
+
+priv fn RangeCurve.at(c: RangeCurve, x: f32) -> f32 {
+    let u = (x - c.from) / c.len
+    let inside = if c.up { u } else if c.down { 1.0 - u } else { u.min(1.0 - u) }
+    if !(inside > 0.0) { return 0.0 }
+    let v = if inside >= c.ramp { 1.0 } else { inside / c.ramp }
+    let v = ease(c.bend[0], c.bend[1], c.bend[2], c.bend[3], v)
+    ease(c.ease[0], c.ease[1], c.ease[2], c.ease[3], v)
+}
+
+/// The numbers 0 to `n` in an order that looks random and never changes. After Effects does not say
+/// what its order is, so this is the one Skottie's web build draws: the C++ library's shuffle with
+/// a Mersenne Twister seeded with 42.
+@overflow(wrap)
+priv fn shuffle(mut order: Vec<u32>, n: u32) {
+    order.clear()
+    for i in 0..n { order.push(i) }
+    if n < 2 { return }
+    let state: [u32; 624] = [0u32; 624]
+    state[0] = 42
+    for i in 1u32..624 {
+        let p = state[i.to_u64() - 1]
+        state[i.to_u64()] = 1812433253 * (p ^ (p >> 30)) + i
+    }
+    let next: u64 = 624
+    for i in 0..n - 1 {
+        let left = n - i
+        // Draws as many bits as `left` needs until they fall below it.
+        let bits: u32 = 32 - (left - 1).leading_zeros()
+        let mask = if bits >= 32 { std.u32.MAX } else { (1u32 << bits) - 1 }
+        let pick = left
+        while pick >= left {
+            if next == 624 {
+                twist(mut state)
+                next = 0
+            }
+            let y = state[next]
+            next += 1
+            y ^= y >> 11
+            y ^= (y << 7) & 0x9D2C5680
+            y ^= (y << 15) & 0xEFC60000
+            y ^= y >> 18
+            pick = y & mask
+        }
+        let kept = order[i.to_u64()]
+        order[i.to_u64()] = order[(i + pick).to_u64()]
+        order[(i + pick).to_u64()] = kept
+    }
+}
+
+@overflow(wrap)
+priv fn twist(mut s: [u32; 624]) {
+    for i in 0u64..624 {
+        let y = (s[i] & 0x80000000) | (s[(i + 1) % 624] & 0x7FFFFFFF)
+        s[i] = s[(i + 397) % 624] ^ (y >> 1) ^ (if y & 1 == 1 { 0x9908B0DFu32 } else { 0 })
+    }
+}

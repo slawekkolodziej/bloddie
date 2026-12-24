@@ -1,8 +1,8 @@
 namespace raster
 
-priv const ALL_BLENDS: [dlist.Blend; 20] = [
+priv const ALL_BLENDS: [dlist.Blend; 21] = [
     .Normal, .Multiply, .Screen, .Overlay, .Darken, .Lighten, .ColorDodge, .ColorBurn, .HardLight, .SoftLight,
-    .Difference, .Exclusion, .Hue, .Saturation, .Color, .Luminosity, .Add, .HardMix, .DstOut, .Xor,
+    .Difference, .Exclusion, .Hue, .Saturation, .Color, .Luminosity, .Add, .HardMix, .DstOut, .Xor, .Unfade,
 ]
 
 /// `B(cb, cs)` of the separable modes, word for word from the specification.
@@ -84,6 +84,8 @@ priv fn ref_blend(mode: dlist.Blend, dst: u32, src: u32) -> [f64; 4] {
             .Add => (sp + dp).min(1.0)
             .DstOut => dp * (1.0 - sa)
             .Xor => sp * (1.0 - da) + dp * (1.0 - sa)
+            .Unfade => if sa > 0.0 { (dp / sa).min(1.0) } else { dp }
+            .Atop => sp * da + dp * (1.0 - sa)
             _ => if k == 3 { sa + da - sa * da } else { sp * (1.0 - da) + dp * (1.0 - sa) + sa * da * m[k] }
         }
     }
@@ -105,9 +107,7 @@ test "every blend mode matches its W3C formula within rounding" (seed: u64) {
                 for k in 0u32..4 {
                     let got = ref_channel(px_at(out, i), k).to_f64()
                     // Hard mix is a step, so a pixel sitting on it may land on either side.
-                    if (got - want[k.to_u64()]).abs() > slack && mode != .HardMix {
-                        assert "$mode ${px_at(d, i)} ${px_at(s, i)} $k $got" == "${want[k.to_u64()]}"
-                    }
+                    assert (got - want[k.to_u64()]).abs() <= slack || mode == .HardMix
                 }
             }
         }

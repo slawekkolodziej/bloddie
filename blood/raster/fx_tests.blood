@@ -1,0 +1,278 @@
+namespace raster
+
+/// `shape` in white on its own layer with `fx` applied, on a clear canvas.
+priv fn with_fx(size: u32, shape: geom.Path, color: dlist.Color, bounds: geom.Rect, fx: [dlist.Fx]) -> (dlist.List, Vec<u8>) {
+    let l = new_list(size, size)
+    add_push(mut l, bounds)
+    add_solid(mut l, shape, color)
+    add_pop(mut l, 1.0, .Normal, fx)
+    (l, render_once(l))
+}
+
+priv fn alpha_at(px: Vec<u8>, l: dlist.List, x: u64, y: u64) -> i32 { (pixel(px, l, x, y) >> 24u32).to_i32() }
+
+/// Gaussian-blurred step edge at distance `d` inside.
+priv fn soft_edge(d: f64, sigma: f64) -> f64 {
+    let sum = 0.0
+    let n: i32 = 400
+    for i in -n..n {
+        let x = i.to_f64() / 50.0 * sigma
+        if x <= d { sum += (-x * x / (2.0 * sigma * sigma)).exp() }
+    }
+    sum / 50.0 / 2.5066282746
+}
+
+test "a blurred edge has the shape of a Gaussian at any sigma" {
+    for sigma in [0.6f32, 1.0, 1.7, 3.0, 5.5, 12.0] {
+        let all = box_of(0.0, 0.0, 128.0, 128.0)
+        for across in [true, false] {
+            let fx: dlist.Fx = .Blur { sigma_x: if across { sigma } else { 0.0 }, sigma_y: if across { 0.0 } else { sigma }, repeat_edge: false }
+            let shape = if across { rect(64.0, 0.0, 128.0, 128.0) } else { rect(0.0, 64.0, 128.0, 128.0) }
+            let (l, px) = with_fx(128, shape, WHITE, all, [fx])
+            for i in 40u64..88 {
+                let got = if across { alpha_at(px, l, i, 64) } else { alpha_at(px, l, 64, i) }
+                let want = 255.0 * soft_edge(i.to_f64() - 63.5, sigma.to_f64())
+                // Three boxes are within 3 % of the real curve; tiny sigmas are coarser.
+                assert (got.to_f64() - want).abs() < if sigma < 1.5 { 14.0 } else { 6.0 }
+            }
+        }
+    }
+}
+
+test "blurring keeps the total and stays symmetric" {
+    let (l, px) = with_fx(96, rect(40.0, 40.0, 56.0, 56.0), WHITE, box_of(40.0, 40.0, 56.0, 56.0), [
+        .Blur { sigma_x: 6.0, sigma_y: 6.0, repeat_edge: false },
+    ])
+    let sum: i64 = 0
+    for y in 0u64..96 {
+        for x in 0u64..96 {
+            sum += alpha_at(px, l, x, y).to_i64()
+            assert (alpha_at(px, l, x, y) - alpha_at(px, l, 95 - x, y)).abs() <= 1
+            assert (alpha_at(px, l, x, y) - alpha_at(px, l, y, x)).abs() <= 1
+        }
+    }
+    assert (sum - 256 * 255).abs() < 256 * 255 / 50
+}
+
+test "blur grows smoothly with sigma" {
+    let last: i32 = 255
+    for i in 0..200 {
+        let sigma = i.to_f32() * 0.05
+        let (l, px) = with_fx(80, rect(36.0, 0.0, 44.0, 80.0), WHITE, box_of(0.0, 0.0, 80.0, 80.0), [
+            .Blur { sigma_x: sigma, sigma_y: 0.0, repeat_edge: false },
+        ])
+        let now = alpha_at(px, l, 40, 40)
+        if i == 0 { assert now == 255 }
+        assert now <= last + 1 && last - now < 7
+        last = now
+    }
+    assert last < 90
+}
+
+test "repeating edges keep a flat layer flat" {
+    let all = box_of(4.0, 4.0, 28.0, 28.0)
+    let (l, px) = with_fx(32, rect(4.0, 4.0, 28.0, 28.0), RED, all, [.Blur { sigma_x: 5.0, sigma_y: 9.0, repeat_edge: true }])
+    for y in 0u64..32 {
+        for x in 0u64..32 {
+            assert pixel(px, l, x, y) == if x >= 4 && x < 28 && y >= 4 && y < 28 { RED_PX } else { CLEAR }
+        }
+    }
+}
+
+test "a sharp drop shadow is the shape, moved and under it" {
+    let shape = rect(4.0, 4.0, 8.0, 8.0)
+    let shadow: dlist.Fx = .Shadow { kind: .Under, color: BLUE, dx: 3.0, dy: -2.0, size: 0.0 }
+    let (l, px) = with_fx(16, shape, RED, box_of(4.0, 4.0, 8.0, 8.0), [shadow])
+    let (_, alone) = with_fx(16, shape, RED, box_of(4.0, 4.0, 8.0, 8.0), [
+        .Shadow { kind: .Alone, color: dlist.Color { a: 0.5, ..BLUE }, dx: 3.0, dy: -2.0, size: 0.0 },
+    ])
+    for y in 0u64..16 {
+        for x in 0u64..16 {
+            let own = x >= 4 && x < 8 && y >= 4 && y < 8
+            let cast = x >= 7 && x < 11 && y >= 2 && y < 6
+            assert pixel(px, l, x, y) == if own { RED_PX } else if cast { BLUE_PX } else { CLEAR }
+            assert pixel(alone, l, x, y) == if cast { 0x80FF_0000 } else { CLEAR }
+        }
+    }
+}
+
+test "shadows move by fractions of a pixel" {
+    let (l, px) = with_fx(16, rect(4.0, 4.0, 8.0, 8.0), RED, box_of(4.0, 4.0, 8.0, 8.0), [
+        .Shadow { kind: .Alone, color: BLUE, dx: 5.25, dy: 0.0, size: 0.0 },
+    ])
+    assert [alpha_at(px, l, x, 5) for x in 8u64..14] == [0, 191, 255, 255, 255, 64]
+}
+
+test "an inner shadow stays inside the shape" {
+    let (l, px) = with_fx(16, rect(4.0, 4.0, 12.0, 12.0), RED, box_of(4.0, 4.0, 12.0, 12.0), [
+        .Shadow { kind: .Inner, color: BLUE, dx: 2.0, dy: 0.0, size: 0.0, blend: .Normal },
+    ])
+    for y in 0u64..16 {
+        for x in 0u64..16 {
+            let inside = x >= 4 && x < 12 && y >= 4 && y < 12
+            assert pixel(px, l, x, y) == if !inside { CLEAR } else if x < 6 { BLUE_PX } else { RED_PX }
+        }
+    }
+}
+
+/// Colors one opaque pixel and one clear one. The effect finds `nums` at the start of the pool.
+priv fn recolored(c: dlist.Color, nums: [f32], fx: dlist.Fx) -> (u32, u32) {
+    let l = new_list(2, 1)
+    for n in nums { l.nums.push(n) }
+    add_push(mut l, box_of(0.0, 0.0, 2.0, 1.0))
+    add_solid(mut l, rect(0.0, 0.0, 1.0, 1.0), c)
+    add_pop(mut l, 1.0, .Normal, [fx])
+    let px = render_once(l)
+    (pixel(px, l, 0, 0), pixel(px, l, 1, 0))
+}
+
+test "a color matrix works on straight color, clear pixels included" {
+    let swap: [f32; 20] = [
+        0.0, 1.0, 0.0, 0.0, 0.0,  1.0, 0.0, 0.0, 0.0, 0.0,  0.0, 0.0, 1.0, 0.0, 0.2,  0.0, 0.0, 0.0, 1.0, 0.0,
+    ]
+    assert recolored(RED, swap, .Recolor { kind: .Matrix, m: dlist.Span { at: 0, len: 20 } }) == (0xFF33_FF00, CLEAR)
+    let fill = swap
+    fill[19] = 1.0
+    assert recolored(RED, fill, .Recolor { kind: .Matrix, m: dlist.Span { at: 0, len: 20 } }) == (0xFF33_FF00, 0xFF33_0000)
+}
+
+test "lookup tables map each channel" {
+    let v: Vec<f32> = []
+    for i in 0..1024 {
+        let x = (i % 256).to_f32() / 255.0
+        v.push(if i < 256 { 1.0 - x } else if i < 512 { 0.6 } else { x })
+    }
+    assert recolored(RED, v, .Recolor { kind: .Table, m: dlist.Span { at: 0, len: 1024 } }) == (0xFF00_9900, CLEAR)
+}
+
+test "tritone maps luma through three colors" {
+    let tone: dlist.Fx = .Recolor { kind: .Tritone, m: dlist.Span { at: 0, len: 10 } }
+    let ramp: [f32; 10] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0]
+    assert recolored(WHITE, ramp, tone).0 == BLUE_PX
+    assert recolored(dlist.Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 }, ramp, tone).0 == RED_PX
+    let grey = recolored(dlist.Color { r: 0.5, g: 0.5, b: 0.5, a: 1.0 }, ramp, tone).0
+    assert ref_channel(grey, 1) >= 253 && ref_channel(grey, 3) == 255
+}
+
+test "gray and HSL effects weigh and shift the color" {
+    let all = dlist.Span { at: 0, len: 7 }
+    assert recolored(RED, [0.6, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0], .Recolor { kind: .Mono, m: all }).0 == 0xFF99_9999
+    assert recolored(GREEN, [0.6, 0.0, 0.2, 0.0, 0.0, 0.0, 1.0], .Recolor { kind: .Mono, m: all }).0 == 0xFF33_3333
+    let hsl: dlist.Fx = .Recolor { kind: .Hsl, m: dlist.Span { at: 0, len: 8 } }
+    // A third of a turn takes red to green; no saturation leaves the lightness.
+    assert recolored(RED, [1.0, 1.0 / 3.0, 1.0, 0.0, 1.0, 0.0, 1.0, 1.0], hsl).0 == GREEN_PX
+    assert recolored(RED, [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 1.0], hsl).0 == 0xFF80_8080
+    // Only half of it.
+    assert recolored(RED, [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.5], hsl).0 == 0xFF40_40BF
+}
+
+test "an outline surrounds the shape at its width, and shrinking takes it off" {
+    let shape = rect(8.0, 8.0, 16.0, 16.0)
+    let all = box_of(8.0, 8.0, 16.0, 16.0)
+    let (l, px) = with_fx(24, shape, RED, all, [.Shadow { kind: .Outline, color: BLUE, size: 3.0 }])
+    assert [pixel(px, l, x, 12) for x in 4u64..10] == [CLEAR, BLUE_PX, BLUE_PX, BLUE_PX, RED_PX, RED_PX]
+    // Corners are round.
+    assert pixel(px, l, 5, 5) == CLEAR && pixel(px, l, 7, 7) == BLUE_PX
+    let (l, px) = with_fx(24, shape, RED, all, [.Shadow { kind: .Choke, color: BLUE, size: 2.0 }])
+    for y in 0u64..24 {
+        for x in 0u64..24 { assert pixel(px, l, x, y) == if x >= 10 && x < 14 && y >= 10 && y < 14 { RED_PX } else { CLEAR } }
+    }
+}
+
+test "satin shades where the shape and its mirror image differ" {
+    let (l, px) = with_fx(24, rect(4.0, 4.0, 20.0, 20.0), RED, box_of(4.0, 4.0, 20.0, 20.0), [
+        .Shadow { kind: .Satin, color: BLUE, dx: 3.0, dy: 0.0, size: 0.0 },
+    ])
+    assert [pixel(px, l, x, 12) for x in 3u64..9] == [CLEAR, BLUE_PX, BLUE_PX, BLUE_PX, RED_PX, RED_PX]
+    assert pixel(px, l, 17, 12) == BLUE_PX && pixel(px, l, 16, 12) == RED_PX
+}
+
+/// Four colored quarters of a 16 px square, moved by a `Warp` whose own numbers are `rest`.
+priv fn warped(kind: dlist.Warp, rest: [f32]) -> (dlist.List, Vec<u8>) {
+    let l = new_list(16, 16)
+    for x in [1.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0] { l.nums.push(x) }
+    for x in rest { l.nums.push(x) }
+    add_push(mut l, box_of(0.0, 0.0, 16.0, 16.0))
+    add_solid(mut l, rect(0.0, 0.0, 8.0, 8.0), RED)
+    add_solid(mut l, rect(8.0, 0.0, 16.0, 8.0), GREEN)
+    add_solid(mut l, rect(0.0, 8.0, 8.0, 16.0), BLUE)
+    add_solid(mut l, rect(8.0, 8.0, 16.0, 16.0), WHITE)
+    add_pop(mut l, 1.0, .Normal, [.Warp { kind, m: dlist.Span { at: 0, len: l.nums.len().to_u32() } }])
+    (l, render_once(l))
+}
+
+test "tiles repeat the layer, mirrored or shifted" {
+    let plain: [f32; 13] = [0.0, 0.0, 8.0, 8.0, 16.0, 16.0, 0.0, 0.0, 16.0, 16.0, 0.0, 0.0, 0.0]
+    let (l, px) = warped(.Tile, plain)
+    assert [pixel(px, l, x, 1) for x in [1u64, 6, 9, 14]] == [RED_PX, GREEN_PX, RED_PX, GREEN_PX]
+    let mirrored = plain
+    mirrored[10] = 1.0
+    let (l, px) = warped(.Tile, mirrored)
+    assert [pixel(px, l, x, 1) for x in [1u64, 6, 9, 14]] == [RED_PX, GREEN_PX, GREEN_PX, RED_PX]
+    let shifted = plain
+    shifted[11] = 0.5
+    let (l, px) = warped(.Tile, shifted)
+    assert [pixel(px, l, x, 1) for x in [1u64, 6, 9, 14]] == [RED_PX, GREEN_PX, BLUE_PX, 0xFFFF_FFFF]
+    let cut = plain
+    cut[8] = 8.0
+    let (l, px) = warped(.Tile, cut)
+    assert pixel(px, l, 7, 1) == GREEN_PX && pixel(px, l, 8, 1) == CLEAR
+}
+
+test "a pinned layer moves, and nothing shows from behind the viewer" {
+    let (l, px) = warped(.Pin, [1.0, 0.0, 4.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0])
+    assert [pixel(px, l, x, 2) for x in [2u64, 5, 11, 13]] == [RED_PX, GREEN_PX, GREEN_PX, CLEAR]
+    let (l, px) = warped(.Pin, [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, -1.0])
+    for y in 0u64..16 { for x in 0u64..16 { assert pixel(px, l, x, y) == CLEAR } }
+}
+
+test "a displacement map moves pixels by its colors" {
+    for (map, at) in [(WHITE, 4.0f32), (BLUE, -4.0)] {
+        let l = new_list(32, 32)
+        for x in [1.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0] { l.nums.push(x) }
+        // Red moves by 4 across, nothing by 0 down.
+        for x in [32.0f32, 32.0, 4.0, 0.0, 0.0, 0.0, 0.0] { l.nums.push(x) }
+        add_push(mut l, box_of(0.0, 0.0, 32.0, 32.0))
+        add_solid(mut l, rect(10.0, 10.0, 20.0, 20.0), RED)
+        add_push(mut l, box_of(0.0, 0.0, 32.0, 32.0))
+        add_solid(mut l, rect(0.0, 0.0, 32.0, 32.0), map)
+        l.ops.push(.PopMap { m: dlist.Span { at: 0, len: 20 } })
+        add_pop(mut l, 1.0, .Normal, [])
+        // Each pixel reads from further along, so the picture goes the other way.
+        let want = new_list(32, 32)
+        add_solid(mut want, rect(10.0 - at, 10.0, 20.0 - at, 20.0), RED)
+        assert render_once(l) == render_once(want)
+    }
+}
+
+test "absurd effects stay bounded" {
+    let nan: f32 = 0.0 / 0.0
+    for v in [nan, 1e38f32, -1e38, 1.0 / 0.0, 300.0] {
+        let (_, px) = with_fx(32, rect(4.0, 4.0, 12.0, 12.0), RED, box_of(-1e9, -1e9, 1e9, 1e9), [
+            .Blur { sigma_x: v, sigma_y: v, repeat_edge: false }
+            .Shadow { kind: .Under, color: BLUE, dx: v, dy: v, size: v }
+            .Shadow { kind: .Inner, color: BLUE, dx: v, dy: v, size: v, blend: .Screen }
+            .Blur { sigma_x: v, sigma_y: 0.0, repeat_edge: true }
+            .Shadow { kind: .SatinInverted, color: BLUE, dx: v, dy: v, size: v }
+            .Shadow { kind: .Outline, color: BLUE, size: v }
+            .Shadow { kind: .Choke, color: BLUE, size: v }
+            .Shadow { kind: .Choke, color: BLUE, size: -v }
+        ])
+        assert px.len() == 4096
+    }
+}
+
+test "effects whose module is missing leave the picture as it was" {
+    let l = new_list(32, 32)
+    for x in [1.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 16.0, 16.0, 12.0, 12.0, 1.0, 0.0, 1.0] { l.nums.push(x) }
+    let all = box_of(4.0, 4.0, 28.0, 28.0)
+    add_push(mut l, all)
+    add_solid(mut l, rect(4.0, 4.0, 28.0, 28.0), WHITE)
+    add_pop(mut l, 1.0, .Normal, [.Blur { sigma_x: 2.0, sigma_y: 2.0, repeat_edge: false }, .Warp { kind: .Bulge, m: dlist.Span { at: 0, len: 20 } }])
+    let plain = new_list(32, 32)
+    add_solid(mut plain, rect(4.0, 4.0, 28.0, 28.0), WHITE)
+    let r = Renderer.new()
+    r.modules = 0
+    let s = Surface.new()
+    assert render_with(mut r, mut s, l) == render_once(plain)
+}

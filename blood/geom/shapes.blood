@@ -9,39 +9,24 @@ pub const ARC: f32 = 0.5519
 pub fn Path.add_rect(mut p: Path, center: Vec2, size: Vec2, radius: f32, reversed: bool) {
     let hx = size.x * 0.5
     let hy = size.y * 0.5
-    let r = if !(radius > 0.0) { 0.0 } else { radius.min(hx.abs()).min(hy.abs()) }
-    let (l, t, right, b) = (center.x - hx, center.y - hy, center.x + hx, center.y + hy)
-    if !(r > 0.0) {
-        p.move_to(vec2(right, t))
-        p.line_to(if reversed { vec2(l, t) } else { vec2(right, b) })
-        p.line_to(vec2(l, b))
-        p.line_to(if reversed { vec2(right, b) } else { vec2(l, t) })
-        p.close()
-        return
-    }
-    let k = r * (1.0 - ARC)
+    let r = if radius > 0.0 { min(radius, min(hx.abs(), hy.abs())) } else { 0.0 }
     let rx = r.copysign(hx)
     let ry = r.copysign(hy)
-    let kx = k.copysign(hx)
-    let ky = k.copysign(hy)
-    p.move_to(vec2(right, t + ry))
-    if reversed {
-        p.cubic_to(vec2(right, t + ky), vec2(right - kx, t), vec2(right - rx, t))
-        p.line_to(vec2(l + rx, t))
-        p.cubic_to(vec2(l + kx, t), vec2(l, t + ky), vec2(l, t + ry))
-        p.line_to(vec2(l, b - ry))
-        p.cubic_to(vec2(l, b - ky), vec2(l + kx, b), vec2(l + rx, b))
-        p.line_to(vec2(right - rx, b))
-        p.cubic_to(vec2(right - kx, b), vec2(right, b - ky), vec2(right, b - ry))
-    } else {
-        p.line_to(vec2(right, b - ry))
-        p.cubic_to(vec2(right, b - ky), vec2(right - kx, b), vec2(right - rx, b))
-        p.line_to(vec2(l + rx, b))
-        p.cubic_to(vec2(l + kx, b), vec2(l, b - ky), vec2(l, b - ry))
-        p.line_to(vec2(l, t + ry))
-        p.cubic_to(vec2(l, t + ky), vec2(l + kx, t), vec2(l + rx, t))
-        p.line_to(vec2(right - rx, t))
-        p.cubic_to(vec2(right - kx, t), vec2(right, t + ky), vec2(right, t + ry))
+    let start = vec2(center.x + hx, center.y - hy + ry)
+    let at = start
+    p.move_to(start)
+    for i in 0u32..4 {
+        // Top right, bottom right, bottom left, top left. Every other one is entered vertically.
+        let k = if reversed { (4 - i) % 4 } else { (i + 1) % 4 }
+        let x: f32 = if k < 2 { 1.0 } else { -1.0 }
+        let y: f32 = if k == 1 || k == 2 { 1.0 } else { -1.0 }
+        let corner = vec2(center.x + x * hx, center.y + y * hy)
+        let (a, b) = (vec2(0.0, -y * ry), vec2(-x * rx, 0.0))
+        let (enter, leave) = if i % 2 == 0 { (a, b) } else { (b, a) }
+        let to = corner.add(enter)
+        if to != at && to != start { p.line_to(to) }
+        at = corner.add(leave)
+        if r > 0.0 { p.cubic_to(corner.add(enter.scale(1.0 - ARC)), corner.add(leave.scale(1.0 - ARC)), at) }
     }
     p.close()
 }
@@ -82,7 +67,7 @@ const MAX_STAR_POINTS: f32 = 2000.0
 /// point count rounds down.
 pub fn Path.add_star(mut p: Path, s: Star) {
     if !(s.points >= 1.0) { return }
-    let points = s.points.min(MAX_STAR_POINTS).floor()
+    let points = min(s.points, MAX_STAR_POINTS).floor()
     let n: u32 = if s.polygon { points.to_u32() } else { points.to_u32() * 2 }
     let step = std.f32.TAU / n.to_f32()
     let sign: f32 = if s.reversed { -1.0 } else { 1.0 }
