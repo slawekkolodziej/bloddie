@@ -57,7 +57,7 @@ awk -v hot="$hot" '
     label = ""
     next
   }
-  /^  call void @__blood_trap_[a-z_]*_id\(/ { $0 = "  call void @llvm.trap() #1"; traps = 1 }
+  /^  call void @__blood_(rt_trap|trap_[a-z_]*)\(/ { $0 = "  call void @llvm.trap() #1"; traps = 1 }
   # Where an allocation came from, only ever read by a trap message.
   { gsub(/inttoptr \(i32 [0-9]+ to ptr\)/, "null"); print }
   END {
