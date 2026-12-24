@@ -42,10 +42,48 @@ priv fn report(path: str, to: str) -> str needs { std.sys.Fs } fails { std.sys.I
     if comp.styles.len() > 0 { eval.drop_untouched(mut comp) }
     let takes = takes_of(mut comp)?
     let scene = flat.compile(comp, move takes, comp.out_point) catch { flat.Unfit { reason } => fail Skip { why: reason } }
-    let file = flat.write(scene)
+    let used = [false for _ in comp.images]
+    note_images(scene.nodes, mut used)
+    let pictures: Vec<flat.Picture> = []
+    let total: u64 = 0
+    for i in 0..comp.images.len() {
+        let image: Vec<u8> = if used[i] { bytes_of(loaded.assets, comp, i, data, path)? } else { [] }
+        total += image.len()
+        pictures.push(flat.Picture { width: comp.images[i].width, height: comp.images[i].height, data: move image })
+    }
+    let file = flat.write(scene, pictures)
     if to != "" { std.sys.Fs.write(to, file)? }
-    let s = "OK"
+    let s = "OK\timages=$total"
     let c = flat.count(scene)
     for name in c.keys_view() { s.push("\t$name=${c.get_cloned(name) ?? 0}") }
     s
+}
+
+priv fn note_images(nodes: Vec<flat.Node>, mut used: Vec<bool>) {
+    for n in nodes {
+        match n {
+            .Image { image, .. } => { if image < used.len() { used[image] = true } }
+            .Show { inside, .. } | .Place { inside, .. } | .Group { inside, .. } | .Clip { inside, .. } | .Matte { inside, .. } => note_images(inside, mut used)
+            _ => {}
+        }
+    }
+}
+
+/// The file of an image: from the archive, the text or next to the animation. Nothing if it is not there.
+priv fn bytes_of(assets: Vec<parse.Asset>, comp: model.Comp, i: u64, data: [u8], path: str) -> Vec<u8> needs { std.sys.Fs } fails { Skip } {
+    let image: Vec<u8> = []
+    for a in assets { if a.kind == .Image && a.index == i.to_u32() { image = a.data.clone() } }
+    if image.is_empty() {
+        let src = std.text.from_utf8_lossy(parse.image_source(comp, i, data))
+        if src.starts_with("data:") {
+            let comma = src.find(",") catch { _ => return [] }
+            if !src[0..comma].ends_with("base64") { fail Skip { why: "it has an image as text" } }
+            image = std.enc.base64_decode_vec_with(std.bytes.of_str(src[comma + 1..]), .Standard, .Lenient) catch { _ => return [] }
+        } else {
+            let dir = try { std.path.parent(path)? } catch { NotFound => "." }
+            image = std.sys.Fs.read(std.path.join(dir, src)) catch { _ => return [] }
+        }
+    }
+    if image.len() > 0 && image[0] == '<' { fail Skip { why: "it has an SVG as an image" } }
+    image
 }

@@ -181,6 +181,7 @@ priv fn group(s: Stage, mut out: Out, part: [Run], here: Here, depth: u32) -> Ve
     let l = s.takes[f].list
     let .Pop { blend, fx, .. } = l.ops[part[f].to - 1] else {
         let .PopMatte { mode } = l.ops[part[f].to - 1] else { fail Unfit { reason: "it moves pixels by the colors of another layer" } }
+        if matte_code(mode) > 1 { fail Unfit { reason: "it has a matte by brightness" } }
         return [.Matte { mode: matte_code(mode), inside: move nodes }]
     }
     let alpha = Values.bytes(1)
@@ -189,6 +190,7 @@ priv fn group(s: Stage, mut out: Out, part: [Run], here: Here, depth: u32) -> Ve
         let .Pop { alpha: a, .. } = s.takes[i].list.ops[part[i].to - 1] else { continue }
         alpha.put(s.takes[i].at, [a])
     }
+    if code_of(blend) > 20 { fail Unfit { reason: "it has a blend mode of its own" } }
     let effects: Vec<Fx> = []
     for k in 0..fx.len { effects.push(move effect(s, part, k, s.hints[hints])?) }
     let fades = tween_each(alpha, s.hints[hints])
@@ -295,6 +297,7 @@ priv fn draw(s: Stage, mut out: Out, part: [Run], here: Here) -> Vec<Node> fails
     let path = shape(s, mut out, fills, maps, false)
     let hints = clock_of(s, here.outer)
     let .Fill { rule, blend, paint, .. } = l.ops[line.fill] else { fail Unfit { reason: "it has something that is no path" } }
+    if code_of(blend) > 20 { fail Unfit { reason: "it has a blend mode of its own" } }
     let room: f32 = 0.001
     for i in 0..part.len() { if !gone(part[i]) { room = geom.max(room, size_of(maps[i])) } }
 

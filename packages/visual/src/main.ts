@@ -27,6 +27,7 @@ Which files (see docs/corpus.md); without any of these, the older folders plus t
   --baseline          fail if a file got worse than baseline.json says
   --update-baseline   record the results in baseline.json
   --retry             try again what an oracle failed at before
+  --tiny              judge packages/tiny instead of the engine
   --no-build          use the engine that's there
   --workers N         processes at a time (8)
   --limit N           how many of the worst files to print (25)`
@@ -44,6 +45,7 @@ const { values: options, positionals } = parseArgs({
     baseline: { type: "boolean", default: false },
     "update-baseline": { type: "boolean", default: false },
     retry: { type: "boolean", default: false },
+    tiny: { type: "boolean", default: false },
     "no-build": { type: "boolean", default: false },
     workers: { type: "string", default: "8" },
     limit: { type: "string", default: "25" },
@@ -91,9 +93,21 @@ async function main(): Promise<number> {
 
 /** The build's hash is its cache key, so an engine is never judged by another one's frames. */
 function prepareEngine(): Renderer {
+  if (options.tiny) return prepareTiny()
   if (!options["no-build"]) execFileSync("pnpm", ["-s", "build:wasm"], { cwd: ROOT, stdio: ["ignore", "ignore", "inherit"] })
   const dir = ensureDir(join(OUT, "engine"))
   const key = createHash("sha256").update(readFileSync(ENGINE_WASM)).digest("hex").slice(0, 12)
   for (const old of readdirSync(dir)) if (old !== key) rmSync(join(dir, old), { recursive: true })
   return { name: "engine", key, worker: "engine.ts", dir }
+}
+
+function prepareTiny(): Renderer {
+  const dist = join(ROOT, "packages/tiny/dist")
+  if (!options["no-build"]) execFileSync("sh", ["-c", "scripts/build-flat.sh && node packages/tiny/build.ts"], { cwd: ROOT, stdio: ["ignore", "ignore", "inherit"] })
+  const hash = createHash("sha256")
+  for (const name of ["flatcli", "draw.js"]) hash.update(readFileSync(join(dist, name)))
+  const dir = ensureDir(join(OUT, "tiny"))
+  const key = hash.digest("hex").slice(0, 12)
+  for (const old of readdirSync(dir)) if (old !== key) rmSync(join(dir, old), { recursive: true })
+  return { name: "tiny", key, worker: "tiny.ts", dir }
 }

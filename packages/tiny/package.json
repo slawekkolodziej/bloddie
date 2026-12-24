@@ -1,0 +1,8 @@
+{
+  "name": "@bloddie/tiny",
+  "private": true,
+  "type": "module",
+  "description": "Prototype: plays what blood/flat compiled, without an engine",
+  "scripts": { "build": "node build.ts" },
+  "devDependencies": { "esbuild": "^0.28.2" }
+}

@@ -6,3 +6,4 @@ corpus
 test-results/
 playwright-report/
 .DS_Store
+packages/tiny/dist
