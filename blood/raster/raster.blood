@@ -51,8 +51,10 @@ pub fn Surface.set_stencil(mut s: Surface, id: u32, width: u32, height: u32, cov
     put_stencil(mut s.images, id, width, height, coverage)
 }
 
+/// Forgets every glyph, the colored ones included.
 pub fn Surface.drop_stencils(mut s: Surface) {
     s.images.stencils.clear()
+    s.images.list.retain({ b => b.id < dlist.GLYPH_IMAGES })
     s.images.version += 1
 }
 

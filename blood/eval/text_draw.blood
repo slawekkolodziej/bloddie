@@ -164,6 +164,13 @@ priv fn stamp(mut ev: Evaluator, u: Unit, mat: geom.Mat, width: f32, color: dlis
     let scale = u.size / s.size
     let place = mat.mul(geom.Mat { a: scale, b: 0.0, c: 0.0, d: scale, tx: s.left * scale, ty: s.top * scale })
     let .Some(inv) = place.invert() else { return }
+    if s.colored {
+        if width > 0.0 { return }
+        let .Some(r) = quad_bounds(corners(place, s.width, s.height)) else { return }
+        let bounds = clipped(mut ev, clip, r)
+        if !bounds.is_empty() { out.ops.push(.Image { image: dlist.GLYPH_IMAGES + k, mat: place, alpha: color.a, blend: .Normal, bounds }) }
+        return
+    }
     let from = mark(out)
     // A pixel of margin keeps the soft edge of this box off the picture.
     let pad = 1.0 / stretch_of(place).max(1e-6)

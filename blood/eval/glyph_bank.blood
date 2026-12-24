@@ -40,6 +40,8 @@ priv struct Shot {
     /// Line width as a fraction of the size; 0 is a filled glyph.
     stroke: f32
     ready: bool
+    /// Has colors of its own instead of taking the text's.
+    colored: bool
     left: f32
     top: f32
     width: f32
@@ -60,6 +62,8 @@ priv const FULL_BYTES: u64 = 16 << 20
 priv const MAX_BYTES: u64 = 64 << 20
 /// Largest font size asked for. Bigger text is scaled up, where softness does not show.
 priv const MAX_SHOT_SIZE: f32 = 512.0
+/// A whole word is one picture, so long ones get a smaller font to keep it this wide, more or less.
+priv const MAX_SHOT_WIDTH: f32 = 8192.0
 priv const MIN_SHOT_SIZE: f32 = 8.0
 /// Requests per frame. A longer text arrives over several.
 priv const MAX_WANTED: u64 = 1024
@@ -103,7 +107,7 @@ pub fn GlyphBank.want_text(b: GlyphBank, i: u64) -> [u8] { b.entries[b.shots[b.w
 /// Takes the metrics of the picture for `slot`, all in its pixels; `left` and `top` go from the
 /// origin on the baseline to its corner. Answers the number to store the picture under, or `.None`
 /// when it is not waited for.
-pub fn GlyphBank.supply(mut b: GlyphBank, slot: u32, width: u32, height: u32, advance: f32, left: f32, top: f32) -> Option<u32> {
+pub fn GlyphBank.supply(mut b: GlyphBank, slot: u32, width: u32, height: u32, colored: bool, advance: f32, left: f32, top: f32) -> Option<u32> {
     let s = (slot % MAX_SHOTS.to_u32()).to_u64()
     if slot / MAX_SHOTS.to_u32() != b.round || s >= b.shots.len() || b.shots[s].ready { return .None }
     if !advance.is_finite() || !left.is_finite() || !top.is_finite() { return .None }
@@ -113,11 +117,11 @@ pub fn GlyphBank.supply(mut b: GlyphBank, slot: u32, width: u32, height: u32, ad
         b.entries[e].known = true
         b.entries[e].advance = advance / shot.size
     }
-    let size = width.to_u64() * height.to_u64()
+    let size = width.to_u64() * height.to_u64() * if colored { 4 } else { 1 }
     let fits = b.bytes + size <= MAX_BYTES
     if fits { b.bytes += size }
     b.shots[s] = Shot {
-        ready: true, left, top, width: if fits { width.to_f32() } else { 0.0 }, height: if fits { height.to_f32() } else { 0.0 }, ..shot
+        ready: true, colored, left, top, width: if fits { width.to_f32() } else { 0.0 }, height: if fits { height.to_f32() } else { 0.0 }, ..shot
     }
     if fits { .Some(s.to_u32()) } else { .None }
 }
@@ -157,7 +161,8 @@ priv fn grow_table(mut b: GlyphBank) {
 /// The best picture of `entry` for a font that is `size` device pixels tall, with a line `stroke`
 /// times the size wide or filled when 0. Asks the host for a better one if it is too far off.
 priv fn glyph_shot(mut b: GlyphBank, entry: u32, size: f32, stroke: f32) -> Option<u32> {
-    let want = (size * 2.0).max(MIN_SHOT_SIZE).min(MAX_SHOT_SIZE)
+    let length = b.entries[entry.to_u64()].text.len().to_f32()
+    let want = (size * 2.0).min(MAX_SHOT_SIZE).min(MAX_SHOT_WIDTH / length.max(1.0)).max(MIN_SHOT_SIZE)
     let best = model.NONE
     let off: f32 = std.f32.INFINITY
     let settled = false
@@ -181,7 +186,7 @@ priv fn glyph_shot(mut b: GlyphBank, entry: u32, size: f32, stroke: f32) -> Opti
     if !settled && b.shots.len() < MAX_SHOTS {
         let first = b.entries[entry.to_u64()].first
         b.shots.push(Shot {
-            entry, next: first, size: want, stroke, ready: false, left: 0.0, top: 0.0, width: 0.0, height: 0.0, used: 0
+            entry, next: first, size: want, stroke, ready: false, colored: false, left: 0.0, top: 0.0, width: 0.0, height: 0.0, used: 0
         })
         let made = b.shots.len().to_u32() - 1
         b.entries[entry.to_u64()].first = made
@@ -192,7 +197,7 @@ priv fn glyph_shot(mut b: GlyphBank, entry: u32, size: f32, stroke: f32) -> Opti
     if b.shots[k].used != b.clock {
         b.shots[k].used = b.clock
         b.live += 1
-        b.live_bytes += (b.shots[k].width * b.shots[k].height).to_u64()
+        b.live_bytes += (b.shots[k].width * b.shots[k].height).to_u64() * if b.shots[k].colored { 4 } else { 1 }
     }
     .Some(best)
 }

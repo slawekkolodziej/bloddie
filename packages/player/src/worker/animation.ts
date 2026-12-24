@@ -3,6 +3,7 @@ import { Cmd, type Source } from '../protocol.ts'
 import type { AnimationInfo, PlayerOptions } from '../types.ts'
 import type { Paced } from './budget.ts'
 import { EngineError, Tick, type Engine } from './engine.ts'
+import type { Letterer } from './fonts.ts'
 import { acquire, loadImages, release } from './load.ts'
 
 const fits = ['contain', 'cover', 'fill', 'none', 'scale-down']
@@ -10,6 +11,8 @@ const fits = ['contain', 'cover', 'fill', 'none', 'scale-down']
 /** The engine treats longer jumps as a pause, so a gap that has to count is ticked through in steps. */
 const STEP_MS = 240
 const MAX_STEPS = 100_000
+/** Placing glyphs can show that others are missing, but not many times over. */
+const MAX_ROUNDS = 4
 
 /**
  * Measured with 30 small and 8 large canvases: the default context is the cheapest in Chrome, where a
@@ -60,6 +63,9 @@ export class Animation implements Paced {
   /** Commands that arrived before there was an engine to give them to. */
   #early: [Cmd, number?][] = []
   #file: ReturnType<typeof acquire> | undefined
+  /** Draws glyphs the file does not have. Loaded with the fonts when the first one is missing. */
+  #letterer: Letterer | undefined
+  #lettering = false
   /** Stands on a still, which is not where playing should start. */
   #posing = false
 
@@ -69,6 +75,8 @@ export class Animation implements Paced {
     readonly surface: Surface,
     readonly source: Source,
     public options: PlayerOptions,
+    /** Asks for a frame when something arrived. */
+    readonly wake: () => void,
   ) {}
 
   get framebuffer() {
@@ -204,22 +212,65 @@ export class Animation implements Paced {
       for (const frame of [...this.stills, this.stills[0]!]) {
         this.frame = frame
         engine.command(this.#handle, Cmd.Seek, frame)
-        engine.render(this.#handle, true, this.#px, this.#pxSize)
+        this.#render(engine, true)
         const pixels = new Uint32Array(engine.bytes.buffer, this.#px, this.#pxSize >> 2)
         blank = !pixels.some((pixel) => pixel !== 0)
         if (!blank) break
       }
-      this.stills = []
+      // Text may be all there is to see, so with fonts on their way the search is repeated.
+      if (!blank || !this.#lettering) this.stills = []
       engine.rect.set([0, 0, this.width, this.height])
       changed = true
     } else {
-      changed = engine.render(this.#handle, fresh, this.#px, this.#pxSize)
+      changed = this.#render(engine, fresh)
       // The canvas may still show an older frame outside of what a fresh one covers.
       if (fresh) engine.rect.set([0, 0, this.width, this.height])
     }
     if (changed || fresh) this.#present(engine)
     this.painted = true
     return changed || fresh
+  }
+
+  #render(engine: Engine, fresh: boolean): boolean {
+    let changed = engine.render(this.#handle, fresh, this.#px, this.#pxSize)
+    for (let i = 0; i < MAX_ROUNDS && !this.#lettering && engine.lacks(this.#handle); i++) {
+      const got = this.#letterer ? this.#letterer.supply() : this.#hire(engine)
+      if (got === true) changed = engine.render(this.#handle, false, this.#px, this.#pxSize) || changed
+      else if (got) this.#await(got)
+    }
+    return changed
+  }
+
+  /** Until fonts are there the text is left out. */
+  #await(loading: Promise<unknown>) {
+    const { engine } = this
+    this.#lettering = true
+    loading.then(
+      () => {
+        if (this.engine !== engine) return
+        this.#lettering = false
+        this.dirty = true
+        this.wake()
+      },
+      // Without the code for it, text stays out and nothing is asked again.
+      (error) => console.warn(`bloddie: text was left out: ${error.message}`),
+    )
+  }
+
+  async #hire(engine: Engine) {
+    const url = './fonts.js'
+    const { Letterer }: typeof import('./fonts.ts') = await import(url)
+    if (this.engine !== engine) return
+    const letterer = new Letterer(engine, this.#handle)
+    await letterer.open(this.#url)
+    if (this.engine === engine) this.#letterer = letterer
+    else letterer.close()
+  }
+
+  #dismiss() {
+    this.#letterer?.close()
+    this.#letterer = undefined
+    this.#lettering = false
   }
 
   /** Frees the pixels. The canvas keeps showing them; the next draw starts over. */
@@ -233,6 +284,7 @@ export class Animation implements Paced {
     if (this.#file) release(this.#url!, this.#file)
     this.#file = undefined
     const { engine } = this
+    this.#dismiss()
     if (!engine) return
     this.evict()
     this.engine = undefined
@@ -241,6 +293,7 @@ export class Animation implements Paced {
 
   /** Forgets the engine without touching it: it is broken and about to be replaced. */
   abandon() {
+    this.#dismiss()
     this.engine = undefined
     this.#px = this.#pxSize = 0
     this.#image = undefined

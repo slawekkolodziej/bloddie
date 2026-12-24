@@ -48,6 +48,6 @@ pub fn bl_glyph_want(h: u64, id: u32, index: u32, mut out: [u8], mut nums: [f32]
 }
 
 @export("bl_glyph")
-pub fn bl_glyph(h: u64, id: u32, slot: u32, w: u32, height: u32, coverage: [u8], nums: [f32]) -> i32 {
-    glyph(h, id, slot, w, height, coverage, nums)
+pub fn bl_glyph(h: u64, id: u32, slot: u32, w: u32, height: u32, pixels: [u8], nums: [f32]) -> i32 {
+    glyph(h, id, slot, w, height, pixels, nums)
 }

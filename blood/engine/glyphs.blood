@@ -17,14 +17,22 @@ pub fn glyph_want(h: u64, id: u32, index: u32, mut out: [u8], mut nums: [f32]) -
     }
 }
 
-/// `nums` holds `advance, left, top`. An empty picture is an answer too: a space, or a glyph the font
-/// does not have.
-pub fn glyph(h: u64, id: u32, slot: u32, w: u32, height: u32, coverage: [u8], nums: [f32]) -> i32 {
+/// `nums` holds `advance, left, top`. `pixels` is a byte of coverage each, or straight RGBA8 for a
+/// glyph that has its own colors. An empty picture is an answer too: a space, or a glyph the font does
+/// not have. Answers 1, or 0 if the picture has no use, because it came too late or memory is full.
+pub fn glyph(h: u64, id: u32, slot: u32, w: u32, height: u32, pixels: [u8], nums: [f32]) -> i32 {
     with_anim(h, id) { mut a =>
-        if nums.len() < 3 || w > MAX_SIDE || height > MAX_SIDE || coverage.len() != w.to_u64() * height.to_u64() { return BAD_ARGUMENT }
-        let .Some(at) = a.glyphs.supply(slot, w, height, nums[0], nums[1], nums[2]) else { return BAD_ARGUMENT }
-        a.surface.set_stencil(at, w, height, coverage)
+        if nums.len() < 3 || w > MAX_SIDE || height > MAX_SIDE { return BAD_ARGUMENT }
+        let size = w.to_u64() * height.to_u64()
+        let colored = size > 0 && pixels.len() == size * 4
+        if !colored && pixels.len() != size { return BAD_ARGUMENT }
+        let .Some(at) = a.glyphs.supply(slot, w, height, colored, nums[0], nums[1], nums[2]) else { return 0 }
+        if colored {
+            a.surface.set_image(dlist.GLYPH_IMAGES + at, w, height, pixels)
+        } else {
+            a.surface.set_stencil(at, w, height, pixels)
+        }
         a.dirty = true
-        0
+        1
     }
 }

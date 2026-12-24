@@ -28,6 +28,8 @@ await Promise.all([
   build({ ...common, entryPoints: ['src/fallback.ts'] }),
   build({ ...common, entryPoints: ['src/element.ts'], external: ['./index.js'] }),
   build({ ...common, entryPoints: { worker: 'src/worker/main.ts' } }),
+  // The worker loads it when a file needs the browser's fonts.
+  build({ ...common, entryPoints: { fonts: 'src/worker/fonts.ts' } }),
 ])
 
 const types = spawnSync('node_modules/.bin/tsc', ['-p', 'tsconfig.build.json'], { cwd: root, stdio: 'inherit' })
@@ -39,7 +41,7 @@ for (const name of readdirSync(dist).filter((name) => name.endsWith('.d.ts'))) {
   writeFileSync(file, readFileSync(file, 'utf8').replace(/(from '\.\/[\w-]+)\.ts'/g, "$1.js'"))
 }
 
-const budgets: Record<string, number> = { 'index.js': 3, 'element.js': 1.5, 'worker.js': 6, 'engine.wasm': 110 }
+const budgets: Record<string, number> = { 'index.js': 3, 'element.js': 1.5, 'worker.js': 6, 'fonts.js': 2, 'engine.wasm': 110 }
 let over = false
 for (const [name, limit] of Object.entries(budgets)) {
   const file = new URL(name, dist)

@@ -53,7 +53,8 @@ everything `<- engine`.
 
 ## Size budget (gzip)
 
-Main-thread entry 3 KB, worker 6 KB, wasm 110 KB. `std.json` is not used in the engine: its exact
+Main-thread entry 3 KB, worker 6 KB, wasm 110 KB. Text without embedded glyphs loads another 2 KB
+(`fonts.js`) next to the worker. `std.json` is not used in the engine: its exact
 float tables alone are 33 KB.
 
 ## Failure
