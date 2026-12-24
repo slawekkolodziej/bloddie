@@ -1,0 +1,80 @@
+namespace eval
+
+/// A piece of text that is placed as one: a character with its marks, or a whole word.
+@derive(Copy)
+priv struct Unit {
+    /// First code point, after capitals.
+    c: u32
+    /// A run of `Typing.chars`, UTF-8.
+    from: u32
+    to: u32
+    /// Index in `Comp.glyphs`, or `NONE` when the outline is not in the file.
+    glyph: u32
+    /// The glyph in the host's font, or `NONE`; see glyph_bank.blood.
+    host: u32
+    /// Font size: small capitals are smaller than the rest.
+    size: f32
+    advance: f32
+    /// Where its origin sits on the baseline.
+    x: f32
+    y: f32
+    space: bool
+    /// A line may end after this one.
+    breaks: bool
+    dir: Strong
+}
+
+/// A run of units, and how far they reach together from the first origin.
+@derive(Copy)
+priv struct Group { at: u32, len: u32, advance: f32 }
+
+/// Scratch for one text layer. Taken out of the evaluator while in use, because a glyph can be a
+/// composition with text of its own.
+priv struct Typing {
+    chars: Vec<u8>
+    units: Vec<Unit>
+    /// Number of units before each hard line break.
+    stops: Vec<u32>
+    lines: Vec<Group>
+    words: Vec<Group>
+    /// Units that are not spaces, one group each.
+    marks: Vec<Group>
+    /// Per line position: which unit is drawn there. Only for right-to-left text.
+    order: Vec<u32>
+    levels: Vec<u8>
+    /// Embedded glyphs by character, for the first 256; `NONE` marks a missing one.
+    outlines: Vec<u32>
+    /// Per unit: how much of the current animator applies.
+    cover: Vec<f32>
+    /// A shuffled selector's order.
+    shuffle: Vec<u32>
+    looks: Vec<Look>
+    walk: Walk
+}
+
+priv fn new_typing() -> Typing {
+    Typing {
+        chars: [], units: [], stops: [], lines: [], words: [], marks: [], order: [], levels: [], outlines: []
+        cover: [], shuffle: [], looks: [], walk: new_walk()
+    }
+}
+
+/// What the animators make of one unit.
+@derive(Copy)
+priv struct Look {
+    move_by: geom.Vec2
+    anchor: geom.Vec2
+    rot: f32
+    rot_x: f32
+    rot_y: f32
+    scale: geom.Vec2
+    skew: f32
+    skew_axis: f32
+    tracking: f32
+    line_spacing: geom.Vec2
+    blur: geom.Vec2
+    fill: dlist.Color
+    stroke: dlist.Color
+    stroke_width: f32
+    alpha: f32
+}

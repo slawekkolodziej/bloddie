@@ -31,18 +31,18 @@ priv fn even_matrix(by: f32, more: f32) -> [f32; 20] {
 
 /// One curve of a Levels effect.
 @derive(Copy)
-priv struct Curve { in_black: f32, in_white: f32, power: f32, out_black: f32, out_white: f32, low: f32, high: f32 }
+priv struct LevelsCurve { in_black: f32, in_white: f32, power: f32, out_black: f32, out_white: f32, low: f32, high: f32 }
 
 /// Reads a curve from five parameters. `clips` is where the two clipping switches are.
 @cold
 @overflow(wrap)
-priv fn curve_at(comp: model.Comp, a: Args, i: u64, clips: u64) -> Curve {
+priv fn curve_at(comp: model.Comp, a: Args, i: u64, clips: u64) -> LevelsCurve {
     let out_black = a.num(comp, i + 3, 0.0)
     let out_white = a.num(comp, i + 4, 1.0)
     // 2 is off; 3 is off for 32-bit color only. A curve that goes down clips the other way round.
     let black = if a.num(comp, clips, 1.0) != 2.0 { unit(out_black) } else if out_black <= out_white { 0.0 } else { 1.0 }
     let white = if a.num(comp, clips + 1, 1.0) != 2.0 { unit(out_white) } else if out_black <= out_white { 1.0 } else { 0.0 }
-    Curve {
+    LevelsCurve {
         in_black: a.num(comp, i, 0.0), in_white: a.num(comp, i + 1, 1.0), power: 1.0 / a.num(comp, i + 2, 1.0).max(0.001)
         out_black, out_white, low: black.min(white), high: black.max(white)
     }
@@ -51,7 +51,7 @@ priv fn curve_at(comp: model.Comp, a: Args, i: u64, clips: u64) -> Curve {
 /// Bends tables `from` up to `to` (red, green, blue, alpha).
 @cold
 @overflow(wrap)
-priv fn bend(mut c: Chain, k: Curve, from: u64, to: u64, mut out: dlist.List) {
+priv fn bend(mut c: Chain, k: LevelsCurve, from: u64, to: u64, mut out: dlist.List) {
     if k.in_black == 0.0 && k.in_white == 1.0 && k.power == 1.0 && k.out_black == 0.0 && k.out_white == 1.0 { return }
     let at = c.tables(mut out)
     let span = k.in_white - k.in_black

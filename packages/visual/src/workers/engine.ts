@@ -1,6 +1,8 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
+import { readLottie } from "../corpus.ts"
 import { type Animation, Engine } from "../engine.ts"
+import { drawWithGlyphs, glyphPainter } from "../glyphs.ts"
 import type { RenderJob, RenderResult } from "../oracles.ts"
 import { CORPUS, ENGINE_WASM, ensureDir } from "../paths.ts"
 import { Fatal, serveJobs } from "../pool.ts"
@@ -12,10 +14,13 @@ serveJobs<RenderJob, RenderResult>(async ({ path, size, frames, outDir }) => {
   try {
     const animation = engine.load(readFileSync(join(CORPUS, path)))
     const warnings = await supplyImages(animation, path)
+    const lottie = readLottie(path)
+    const painter = await glyphPainter(lottie, (lottie.fonts?.list ?? []).map((font) => font.fFamily))
     animation.resize(size)
     ensureDir(outDir)
     for (const frame of frames) {
-      writeFileSync(join(outDir, `${frame}.png`), await encodePng(animation.draw(frame, true), size.w, size.h))
+      const pixels = drawWithGlyphs(animation, frame, painter)
+      writeFileSync(join(outDir, `${frame}.png`), await encodePng(pixels, size.w, size.h))
     }
     animation.unload()
     return { warnings }

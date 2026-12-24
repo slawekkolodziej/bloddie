@@ -1,0 +1,102 @@
+namespace eval
+
+/// Asks for `text` at `size` and answers the picture it gets.
+priv fn seek(mut b: GlyphBank, text: str, size: f32, stroke: f32) -> Option<u32> {
+    let e = glyph_entry(mut b, 0, std.bytes.of_str(text).view_of())
+    glyph_shot(mut b, e, size, stroke)
+}
+
+priv fn answer_all(mut b: GlyphBank) {
+    let slots = [b.want(i).slot for i in 0..b.wanted()]
+    for s in slots { assert b.supply(s, 10, 10, false, 5.0, 0.0, -8.0) is .Some(_) }
+}
+
+test "a glyph is asked for once a frame, at twice its size, until it arrives" {
+    let b = GlyphBank.new()
+    for _ in 0u32..2 {
+        let _ = b.begin()
+        assert seek(mut b, "a", 30.0, 0.0) is .None && seek(mut b, "a", 30.0, 0.0) is .None
+        assert b.wanted() == 1 && b.want(0).size == 60.0 && b.want(0).stroke == 0.0
+    }
+    answer_all(mut b)
+    let _ = b.begin()
+    assert seek(mut b, "a", 30.0, 0.0) is .Some(_) && b.wanted() == 0
+}
+
+test "growing from 20 to 200 pixels takes a few pictures, and always shows one" {
+    let b = GlyphBank.new()
+    let _ = seek(mut b, "a", 20.0, 0.0)
+    answer_all(mut b)
+    let asked: u64 = 0
+    for i in 0u32..180 {
+        let _ = b.begin()
+        assert seek(mut b, "a", 20.0 + i.to_f32(), 0.0) is .Some(_)
+        asked += b.wanted()
+        answer_all(mut b)
+    }
+    assert asked > 0 && asked < 10
+}
+
+test "strokes and fills do not stand in for each other" {
+    let b = GlyphBank.new()
+    let _ = seek(mut b, "a", 20.0, 0.0)
+    answer_all(mut b)
+    let _ = b.begin()
+    assert seek(mut b, "a", 20.0, 0.1) is .None
+    assert b.want(0).stroke == 4.0
+}
+
+test "answers nobody waits for are refused" {
+    let b = GlyphBank.new()
+    let _ = seek(mut b, "a", 20.0, 0.0)
+    let slot = b.want(0).slot
+    assert b.supply(slot + 1, 1, 1, false, 0.0, 0.0, 0.0) is .None
+    assert b.supply(0xFFFF_FFFF, 1, 1, false, 0.0, 0.0, 0.0) is .None
+    assert b.supply(slot, 1, 1, false, 0.0 / 0.0, 0.0, 0.0) is .None
+    assert b.supply(slot, 1, 1, false, 0.0, 0.0, 0.0) is .Some(_)
+    assert b.supply(slot, 1, 1, false, 0.0, 0.0, 0.0) is .None
+}
+
+test "sizes stay within what a canvas can hold" {
+    let b = GlyphBank.new()
+    let long = ""
+    for _ in 0u32..64 { long.push("x") }
+    for size in [0.0f32, 1e-20, 1e30, 1.0 / 0.0, 0.0 / 0.0] {
+        let _ = b.begin()
+        let _ = seek(mut b, "a", size, 0.0)
+        let _ = seek(mut b, long, size, 0.0)
+        for i in 0..b.wanted() {
+            let w = b.want(i)
+            assert w.size >= MIN_SHOT_SIZE && w.size <= MAX_SHOT_SIZE && w.size * b.want_text(i).len().to_f32() <= MAX_SHOT_WIDTH
+        }
+    }
+}
+
+test "a counter that never repeats does not fill memory" {
+    let b = GlyphBank.new()
+    let dropped = false
+    for i in 0u32..40_000 {
+        dropped = b.begin() || dropped
+        let _ = seek(mut b, "${i}", 20.0, 0.0)
+        for k in 0..b.wanted() { let _ = b.supply(b.want(k).slot, 30, 40, false, 5.0, 0.0, -8.0) }
+        assert b.shots.len() <= MAX_SHOTS && b.bytes <= MAX_BYTES
+    }
+    assert dropped
+    // Slots go through a 32-bit float on their way to the host and back.
+    let _ = b.begin()
+    let _ = seek(mut b, "new", 20.0, 0.0)
+    let slot = b.want(0).slot
+    assert slot.to_f32().to_u32() == slot
+}
+
+test "late answers from before everything was dropped are refused" {
+    let b = GlyphBank.new()
+    let _ = b.begin()
+    let _ = seek(mut b, "late", 20.0, 0.0)
+    let late = b.want(0).slot
+    for i in 1..MAX_SHOTS { let _ = seek(mut b, "${i}", 20.0, 0.0) }
+    let _ = b.begin()
+    let _ = b.begin()
+    let _ = seek(mut b, "other", 20.0, 0.0)
+    assert b.want(0).slot != late && b.supply(late, 1, 1, false, 0.0, 0.0, 0.0) is .None
+}

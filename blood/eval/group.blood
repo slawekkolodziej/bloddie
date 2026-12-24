@@ -90,6 +90,7 @@ priv fn fade(mut p: dlist.Paint, by: f32) {
         .Solid { color } => .Solid { color: dlist.Color { a: color.a * by, ..color } }
         .Linear { inv, stops, alpha } => .Linear { inv, stops, alpha: alpha * by }
         .Radial { inv, stops, alpha, focal } => .Radial { inv, stops, alpha: alpha * by, focal }
+        .Stencil { image, inv, color } => .Stencil { image, inv, color: dlist.Color { a: color.a * by, ..color } }
     }
 }
 

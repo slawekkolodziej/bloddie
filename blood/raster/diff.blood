@@ -204,6 +204,10 @@ priv fn same_paint(a: dlist.List, x: u32, b: dlist.List, y: u32) -> bool {
             let .Radial { inv: inv_y, stops: stops_y, alpha: alpha_y, focal: focal_y } = py else { return false }
             inv == inv_y && alpha == alpha_y && focal == focal_y && same_stops(a, stops, b, stops_y)
         }
+        .Stencil { image, inv, color } => {
+            let .Stencil { image: image_y, inv: inv_y, color: color_y } = py else { return false }
+            image == image_y && inv == inv_y && color == color_y
+        }
         .Solid(color) => if py is .Solid(other) { color == other } else { false }
     }
 }

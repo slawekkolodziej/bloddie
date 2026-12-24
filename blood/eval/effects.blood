@@ -90,9 +90,6 @@ pub fn Args.point(a: Args, comp: model.Comp, i: u64) -> geom.Vec2 {
     geom.vec2(tame(p.x), tame(p.y))
 }
 
-/// Blur sizes in After Effects to standard deviations: Skottie's match.
-priv const BLUR_SIGMA: f32 = 0.3
-
 /// The space effects measure in, as a matrix to device space. After Effects moves vector layers
 /// before it applies effects, so theirs is the composition's.
 @cold
@@ -250,13 +247,9 @@ priv fn moved(comp: model.Comp, a: Args) -> geom.Mat {
     matrix_at(comp, tr, a.t, 0.0).mul(geom.Mat.scaling(wide, high)).mul(geom.Mat.translate(-anchor.x, -anchor.y))
 }
 
-/// The most a matrix stretches either axis.
-@cold
-@overflow(wrap)
-priv fn stretch_of(m: geom.Mat) -> f32 { geom.vec2(m.a, m.b).len() + geom.vec2(m.c, m.d).len() }
-
-/// Effects measure in layer units and styles in the composition's: whichever is larger.
-priv fn reach_scale(base: geom.Mat, scene: Scene) -> f32 { stretch_of(base).max(stretch_of(scene.view)) }
+/// Effects measure in layer units and styles in the composition's: whichever is larger, with room
+/// for skew, which can stretch a diagonal by the square root of two.
+priv fn reach_scale(base: geom.Mat, scene: Scene) -> f32 { 1.415 * stretch_of(base).max(stretch_of(scene.view)) }
 
 /// How far from the clip styles and effects from `first` on may take pixels from, in their units.
 @cold

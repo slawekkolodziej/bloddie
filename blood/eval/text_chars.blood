@@ -1,0 +1,82 @@
+namespace eval
+
+// What text layout has to know about characters. Ranges, not tables: the exact Unicode data would
+// outweigh the rest of text support, and what it adds rarely shows up in an animation.
+
+/// Text is laid out left to right in runs; see text_order.blood.
+@derive(Copy, Eq, Show)
+@repr(u8)
+priv enum Strong { Neutral, Digit, Left, Right }
+
+priv fn direction(c: u32) -> Strong {
+    if c < 0x41 { return if c >= '0' && c <= '9' { .Digit } else { .Neutral } }
+    if c < 0xC0 {
+        let letter = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == 0xAA || c == 0xB5 || c == 0xBA
+        return if letter { .Left } else { .Neutral }
+    }
+    // Hebrew, Arabic, Syriac, Thaana, N'Ko and their presentation forms.
+    if (c >= 0x590 && c < 0x900) || (c >= 0xFB1D && c < 0xFE00) || (c >= 0xFE70 && c < 0xFEFF) || (c >= 0x10800 && c < 0x11000) {
+        return if c >= 0x660 && c <= 0x669 { .Digit } else { .Right }
+    }
+    // Punctuation, arrows, symbols, dingbats and emoji.
+    if (c >= 0x2000 && c < 0x2C00) || (c >= 0x3000 && c < 0x3005) || c >= 0x1F000 { return .Neutral }
+    .Left
+}
+
+/// Letters that change shape next to each other. Their words are never taken apart.
+@inline
+priv fn is_joined(c: u32) -> bool { (c >= 0x600 && c < 0x860) || (c >= 0x900 && c < 0xE00) || (c >= 0xFB50 && c < 0xFE00) || (c >= 0xFE70 && c < 0xFEFF) }
+
+/// Ideographs and kana, between which a line may break.
+@inline
+priv fn is_ideograph(c: u32) -> bool { (c >= 0x2E80 && c < 0xA4D0 && !(c >= 0x3000 && c < 0x3003)) || (c >= 0xF900 && c < 0xFB00) || (c >= 0x20000 && c < 0x32000) }
+
+/// Marks and joiners that belong to the character before them.
+priv fn is_mark(c: u32) -> bool {
+    if c < 0x300 { return false }
+    c < 0x370 || (c >= 0x591 && c < 0x5C8 && c != 0x5BE && c != 0x5C0 && c != 0x5C3) || (c >= 0x64B && c < 0x660) || c == 0x670
+        || c == 0xE31 || (c >= 0xE34 && c < 0xE3B) || (c >= 0xE47 && c < 0xE4F)
+        || c == ZWJ || (c >= 0x20D0 && c < 0x2100) || (c >= 0x3099 && c < 0x309B) || (c >= 0xFE00 && c < 0xFE10)
+        || (c >= 0x1F3FB && c < 0x1F400) || (c >= 0xE0020 && c < 0xE0080)
+}
+
+priv const ZWJ: u32 = 0x200D
+
+/// Two of these make a flag.
+@inline
+priv fn is_flag_half(c: u32) -> bool { c >= 0x1F1E6 && c < 0x1F200 }
+
+@inline
+priv fn is_space(c: u32) -> bool { c == ' ' || c == '\t' || c == 0xA0 || (c >= 0x2000 && c < 0x200B) || c == 0x3000 }
+
+/// The capital of a Latin, Greek or Cyrillic letter; anything else is its own capital.
+priv fn capital(c: u32) -> u32 {
+    if c < 0x80 { return if c >= 'a' && c <= 'z' { c - 32 } else { c } }
+    if c < 0x100 {
+        if c == 0xFF { return 0x178 }
+        return if c >= 0xE0 && c != 0xF7 { c - 32 } else { c }
+    }
+    if c < 0x180 {
+        // Pairs, capital first. Two stretches start on an odd number, and dotless i has a plain capital.
+        if c == 0x131 { return 'I' }
+        if c == 0x138 || c == 0x149 || c == 0x17F { return c }
+        let odd = (c >= 0x139 && c < 0x149) || c >= 0x179
+        return if (c & 1 == 0) == odd { c - 1 } else { c }
+    }
+    if c >= 0x3B1 && c <= 0x3CB { return if c == 0x3C2 { 0x3A3 } else { c - 32 } }
+    if c >= 0x3AC && c <= 0x3CE {
+        return match c {
+            0x3AC => 0x386
+            0x3AD | 0x3AE | 0x3AF => c - 37
+            0x3CC => 0x38C
+            0x3CD | 0x3CE => c - 63
+            _ => c
+        }
+    }
+    if c >= 0x430 && c < 0x450 { return c - 32 }
+    if c >= 0x450 && c < 0x460 { return c - 80 }
+    if (c >= 0x460 && c < 0x482) || (c >= 0x48A && c < 0x4C0) || (c >= 0x4D0 && c < 0x530) || (c >= 0x1E00 && c < 0x1E96) || (c >= 0x1EA0 && c < 0x1F00) {
+        return if c & 1 == 1 { c - 1 } else { c }
+    }
+    c
+}
