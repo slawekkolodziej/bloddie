@@ -31,6 +31,13 @@ export interface GlyphPicture {
   top: number
 }
 
+/** An image to decode at the size `shown`, from a file that is as large as `declared` for the animation. */
+export interface ImageWant {
+  index: number
+  shown: Size
+  declared: Size
+}
+
 export interface EngineImage {
   w: number
   h: number
@@ -143,6 +150,26 @@ export class Animation {
     return sources
   }
 
+  /** Images that the engine wants for what it drew last and what comes soon. It draws only once it has them. */
+  imageWants(): ImageWant[] {
+    const e = this.#engine
+    const wants: ImageWant[] = []
+    if (!e.has("bl_image_want")) return wants
+    const out = e.alloc(24)
+    // Late enough for any size to be final.
+    while (e.call("bl_image_want", performance.now() + 1e6, out.ptr, 6) === 1) {
+      const [, index, w, h, dw, dh] = e.floats(out)
+      wants.push({ index: index!, shown: { w: w!, h: h! }, declared: { w: dw!, h: dh! } })
+    }
+    e.free(out)
+    return wants
+  }
+
+  /** Has it draw without an image. */
+  lose(index: number): void {
+    this.#engine.call("bl_image", this.#id, index, 0, 0, 0, 0)
+  }
+
   supply(index: number, image: EngineImage): void {
     const data = this.#engine.alloc(image.rgba.length)
     this.#engine.bytes(data).set(image.rgba)
@@ -195,7 +222,7 @@ export class Animation {
     const e = this.#engine
     const px = this.#pixels!
     e.call("bl_command", this.#id, SEEK, frame, 0)
-    this.#changed = 1 === e.call("bl_render", this.#id, fresh ? 1 : 0, px.ptr, px.len, this.#rect.ptr, 4)
+    this.#changed = (e.call("bl_render", this.#id, fresh ? 1 : 0, px.ptr, px.len, this.#rect.ptr, 4) & 1) > 0
     return e.bytes(px)
   }
 

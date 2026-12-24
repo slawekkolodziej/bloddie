@@ -1,0 +1,387 @@
+namespace engine
+
+/// Two 100 px images on a 200 px canvas, the first at half its size, the second only from frame 90 on.
+priv const PAIR: str = r##"{"v":"5.7.0","fr":60,"ip":0,"op":180,"w":200,"h":200,"assets":[{"id":"a","w":100,"h":100,"u":"","p":"a.png"},{"id":"b","w":100,"h":50,"u":"","p":"b.png"}],"layers":[{"ty":2,"refId":"a","ip":0,"op":180,"st":0,"ks":{"s":{"a":0,"k":[50,50]}}},{"ty":2,"refId":"b","ip":90,"op":180,"st":0,"ks":{"p":{"a":0,"k":[100,100]}}}]}"##
+
+/// `count` images of 2000 px a side that fill the canvas, `each` frames one after another.
+priv fn sequence(count: u64, each: u64) -> str {
+    let assets = ""
+    let layers = ""
+    for i in 0..count {
+        if i > 0 { assets.push(","); layers.push(",") }
+        assets.push("{\"id\":\"$i\",\"w\":2000,\"h\":2000,\"u\":\"\",\"p\":\"$i.png\"}")
+        layers.push("{\"ty\":2,\"refId\":\"$i\",\"ip\":${i * each},\"op\":${(i + 1) * each},\"st\":0,\"ks\":{}}")
+    }
+    "{\"v\":\"5.7.0\",\"fr\":60,\"ip\":0,\"op\":${count * each},\"w\":2000,\"h\":2000,\"assets\":[$assets],\"layers\":[$layers]}"
+}
+
+/// An animation on a square canvas.
+priv fn opened(h: u64, json: str, side: u32) -> u32 {
+    let id = load(h, json)
+    assert id >= 0
+    assert view_size(h, id.to_u32(), side, side, 0, 0.5, 0.5) == 0
+    id.to_u32()
+}
+
+priv fn flat(w: u64, height: u64, red: u8) -> Vec<u8> {
+    let px: Vec<u8> = []
+    for _ in 0..w * height { for v in [red, 0u8, 0, 255] { px.push(v) } }
+    px
+}
+
+/// What the engine wants at a time, as `answer: id, index, width, height`.
+priv fn wanted(h: u64, now: f64) -> str {
+    let out: [f32; 6] = [0.0; 6]
+    let answer = image_want(h, now, mut out)
+    if answer == DECODE { return "${out[0].to_u32()} ${out[1].to_u32()} ${out[2].to_u32()}x${out[3].to_u32()}" }
+    if answer == ASK_AGAIN { "wait ${out[0].to_u32()}" } else { "$answer" }
+}
+
+/// Decodes everything that is wanted, each image in a red of its own, and tells what that was.
+priv fn serve(h: u64, now: f64) -> Vec<str> {
+    let done: Vec<str> = []
+    let out: [f32; 6] = [0.0; 6]
+    while image_want(h, now, mut out) == DECODE {
+        let (index, w, height) = (out[1].to_u32(), out[2].to_u32(), out[3].to_u32())
+        done.push("${out[0].to_u32()} $index ${w}x$height")
+        assert image(h, out[0].to_u32(), index, w, height, flat(w.to_u64(), height.to_u64(), (index + 1).to_u8() * 10)) == 0
+    }
+    done
+}
+
+/// The red of the pixel at `x, y` of a 200 px canvas, and the answer of `render`.
+priv fn shown(h: u64, id: u32, mut px: Vec<u8>, x: u64, y: u64) -> (u8, i32) {
+    let r: [i32; 4] = [0; 4]
+    let answer = render(h, id, 0, mut px, mut r)
+    (px[(y * 200 + x) * 4], answer)
+}
+
+priv fn canvas() -> Vec<u8> { std.Vec.zeroed_u8(200 * 200 * 4) }
+
+/// Pictures and pixels.
+priv fn pool_size(h: u64) -> (u64, u64) {
+    let .Some(shared) = check_out_shared(h) else { return (99, 99) }
+    let s = shared.buffers.view_of()
+    let size = (s[0].pool.list.count { p => p.key != 0 }, pixels_in(s[0].pool).to_u64())
+    put_back_shared(move shared)
+    size
+}
+
+test "only the images of the first frame are wanted for it, at the size it shows them" {
+    let h = ready()
+    let _ = opened(h, PAIR, 200)
+    assert wanted(h, 0.0) == "0 0 50x50"
+    // Once is enough.
+    assert wanted(h, 0.0) == "0"
+}
+
+test "a frame waits for its images, and the clock with it" {
+    let h = ready()
+    let id = opened(h, PAIR, 200)
+    let px = canvas()
+    let out: [f32; 2] = [0.0; 2]
+    assert command(h, id, 1, 0.0, 0.0) == 0
+    assert wanted(h, 0.0) == "0 0 50x50"
+    assert shown(h, id, mut px, 20, 20) == (0, WAITS)
+    for i in 1..5 { assert tick(h, id, i.to_f64() * 100.0, mut out) == 8 | 16 }
+    assert out[0] == 0.0
+    assert image(h, id, 0, 50, 50, flat(50, 50, 10)) == 0
+    assert shown(h, id, mut px, 20, 20) == (10, 1)
+    assert tick(h, id, 500.0, mut out) == 8 | 1
+    assert out[0] == 6.0
+}
+
+test "an image is wanted a second before it is seen, and is there in its first frame" {
+    let h = ready()
+    let id = opened(h, PAIR, 200)
+    let px = canvas()
+    let out: [f32; 2] = [0.0; 2]
+    let _ = serve(h, 0.0)
+    assert command(h, id, 1, 0.0, 0.0) == 0
+    let when: Vec<u64> = []
+    for frame in 0u64..100 {
+        let now = frame.to_f64() * 1000.0 / 60.0
+        assert tick(h, id, now, mut out) & 16 == 0
+        let (_, answer) = shown(h, id, mut px, 0, 0)
+        assert answer & WAITS == 0
+        if answer & WANTS != 0 {
+            when.push(frame)
+            assert serve(h, now) == ["0 1 100x50"]
+        }
+    }
+    assert when.len() == 1 && when[0] >= 29 && when[0] <= 31
+    assert shown(h, id, mut px, 150, 120).0 == 20
+}
+
+test "seeking to an image that is not there waits for it" {
+    let h = ready()
+    let id = opened(h, PAIR, 200)
+    let px = canvas()
+    let _ = serve(h, 0.0)
+    let _ = shown(h, id, mut px, 0, 0)
+    assert command(h, id, 3, 120.0, 0.0) == 0
+    assert shown(h, id, mut px, 150, 120) == (0, WAITS | WANTS)
+    // The canvas still has the frame before.
+    assert px[(20 * 200 + 20) * 4] == 10
+    assert serve(h, 0.0) == ["0 1 100x50"]
+    assert shown(h, id, mut px, 150, 120) == (20, 1)
+}
+
+test "an image that cannot be had is left out, until it is there after all" {
+    let h = ready()
+    let id = opened(h, PAIR, 200)
+    let px = canvas()
+    assert wanted(h, 0.0) == "0 0 50x50"
+    assert image(h, id, 0, 0, 0, []) == 0
+    assert shown(h, id, mut px, 20, 20).1 & (WAITS | WANTS) == 0
+    assert wanted(h, 0.0) == "0"
+    assert image(h, id, 0, 50, 50, flat(50, 50, 80)) == 0
+    assert shown(h, id, mut px, 20, 20) == (80, 1)
+}
+
+test "an image has the size of its file halved so many times, whatever is just enough" {
+    for (side, size) in [(400u32, "100x100"), (396u32, "100x100"), (210u32, "100x100"), (200u32, "50x50"), (101u32, "50x50"), (100u32, "25x25"), (50u32, "12x12"), (1u32, "1x1")] {
+        let h = ready()
+        let _ = opened(h, PAIR, side)
+        assert wanted(h, 0.0) == "0 0 $size"
+    }
+}
+
+test "nothing is asked for twice, whatever the sizes" {
+    for size in ["19", "3", "1", "0.3", "1929.5", "40000", "1e9"] {
+        let h = ready()
+        let id = opened(h, PAIR.replace("\"w\":100,\"h\":100", "\"w\":$size,\"h\":7"), 200)
+        let sides = [200u32, 77, 201, 1, 200]
+        for step in 0..sides.len() {
+            let side = sides[step]
+            assert view_size(h, id, side, side, 0, 0.5, 0.5) == 0
+            let out: [f32; 6] = [0.0; 6]
+            // The first times may be too early after the change.
+            let base = step.to_f64() * 1.0e6
+            for i in 0..5 {
+                let answer = image_want(h, base + i.to_f64() * 1.0e5, mut out)
+                assert answer != DECODE || i < 4
+                // The pixels don't matter, and all of them would be a lot.
+                if answer != DECODE || out[2] * out[3] > 1.0e6 { continue }
+                assert image(h, id, 0, out[2].to_u32(), out[3].to_u32(), flat(out[2].to_u64(), out[3].to_u64(), 80)) == 0
+            }
+        }
+    }
+}
+
+test "a larger canvas gets a sharper version, and shows the old one until then" {
+    let h = ready()
+    let id = opened(h, PAIR, 200)
+    let px = canvas()
+    let _ = serve(h, 0.0)
+    let _ = shown(h, id, mut px, 0, 0)
+    // The canvas is as large as before, so that `shown` can be used: half of it shows twice the size.
+    assert wanted(h, 0.0) == "0"
+    assert slot(h, id, "none", "{}") == BAD_ARGUMENT
+    assert view_size(h, id, 200, 200, 3, 0.0, 0.0) == 0
+    let big = std.Vec.zeroed_u8(300 * 300 * 4)
+    let r: [i32; 4] = [0; 4]
+    assert view_size(h, id, 300, 300, 0, 0.0, 0.0) == 0
+    assert render(h, id, 1, mut big, mut r) == 1 | WANTS
+    assert big[(30 * 300 + 30) * 4] == 10
+    // More than 1.4 times as large is worth it at once.
+    assert wanted(h, 1000.0) == "0 0 100x100"
+    assert image(h, id, 0, 100, 100, flat(100, 100, 90)) == 0
+    assert pool_size(h) == (1, 100 * 100)
+    assert render(h, id, 0, mut big, mut r) == 1
+    assert big[(30 * 300 + 30) * 4] == 90
+}
+
+test "a canvas on its way to another size does not decode for every step" {
+    let h = ready()
+    let id = opened(h, PAIR, 200)
+    let _ = serve(h, 0.0)
+    for side in 201u32..230 {
+        assert view_size(h, id, side, side, 0, 0.5, 0.5) == 0
+        assert wanted(h, side.to_f64()) == if side < 205 { "0" } else { "wait 150" }
+    }
+    assert wanted(h, 229.0 + 149.0) == "wait 1"
+    assert wanted(h, 229.0 + 150.0) == "0 0 100x100"
+}
+
+test "a file without more pixels is not decoded again" {
+    let h = ready()
+    let id = opened(h, PAIR, 200)
+    assert wanted(h, 0.0) == "0 0 50x50"
+    assert image(h, id, 0, 40, 40, flat(40, 40, 80)) == 0
+    assert view_size(h, id, 2000, 2000, 0, 0.5, 0.5) == 0
+    assert wanted(h, 9000.0) == "0"
+}
+
+test "memory comes back when a canvas got smaller for good" {
+    let h = ready()
+    let id = opened(h, PAIR.replace("180", "3").replace("\"ip\":90", "\"ip\":1"), 200)
+    let px = canvas()
+    let _ = serve(h, 0.0)
+    let _ = shown(h, id, mut px, 0, 0)
+    assert view_size(h, id, 2000, 2000, 0, 0.5, 0.5) == 0
+    assert serve(h, 0.0) == ["0 0 800x800", "0 1 1600x800"]
+    assert view_size(h, id, 200, 200, 0, 0.5, 0.5) == 0
+    let _ = shown(h, id, mut px, 0, 0)
+    assert wanted(h, 100.0) == "wait 5000"
+    assert wanted(h, 5000.0) == "wait 100"
+    assert serve(h, 5100.0).len() == 2
+    assert pool_size(h) == (2, 50 * 50 + 100 * 50)
+}
+
+test "an image without a size has to be decoded before anything is known about it" {
+    let h = ready()
+    let id = opened(h, PAIR.replace("\"id\":\"b\",\"w\":100,\"h\":50", "\"id\":\"b\",\"w\":0,\"h\":0"), 400)
+    assert wanted(h, 0.0) == "0 0 100x100"
+    assert wanted(h, 0.0) == "0 1 0x0"
+    assert image(h, id, 1, 10, 10, flat(10, 10, 80)) == 0
+    assert command(h, id, 3, 120.0, 0.0) == 0
+    assert wanted(h, 0.0) == "0 1 20x20"
+}
+
+test "animations share equal pixels until each has its own" {
+    let h = ready()
+    let a = opened(h, PAIR, 200)
+    let b = opened(h, PAIR, 200)
+    let px = canvas()
+    assert serve(h, 0.0).len() == 2
+    assert pool_size(h) == (1, 2500)
+    assert image(h, a, 0, 10, 10, flat(10, 10, 90)) == 0
+    assert pool_size(h) == (2, 2600)
+    assert shown(h, b, mut px, 20, 20).0 == 10
+    assert unload(h, a) == 0
+    assert pool_size(h) == (1, 2500)
+    assert unload(h, b) == 0
+    assert pool_size(h) == (0, 0)
+}
+
+test "a sequence that is too large stays within the memory and never lacks an image" {
+    let h = ready()
+    // 8 times 4 million pixels, which is what two of them fill.
+    let id = opened(h, sequence(8, 5).replace("\"fr\":60", "\"fr\":10"), 200)
+    assert view_size(h, id, 2000, 2000, 0, 0.5, 0.5) == 0
+    let out: [f32; 6] = [0.0; 6]
+    let nums: [f32; 2] = [0.0; 2]
+    let px = std.Vec.zeroed_u8(2000 * 2000 * 4)
+    let r: [i32; 4] = [0; 4]
+    let picture = flat(2000, 2000, 80)
+    let bits = command(h, id, 1, 0.0, 0.0)
+    let most: u64 = 0
+    let decoded: u64 = 0
+    for step in 0u64..90 {
+        let now = step.to_f64() * 100.0
+        while image_want(h, now, mut out) == DECODE {
+            // At full size, although not all of them fit.
+            assert out[2] == 2000.0
+            // Not the same as any other, or they would be shared.
+            picture[0] = (step * 7 + out[1].to_u64()).to_u8()
+            assert image(h, id, out[1].to_u32(), 2000, 2000, picture) == 0
+            decoded += 1
+        }
+        bits = tick(h, id, now, mut nums)
+        assert render(h, id, 0, mut px, mut r) & WAITS == 0
+        most = std.num.max(most, pool_size(h).1)
+    }
+    assert bits & 8 != 0
+    assert most == 12_000_000
+    assert decoded > 16
+}
+
+test "images that are too large together are decoded smaller, not left out" {
+    let h = ready()
+    let id = opened(h, sequence(4, 1).replace("\"op\":1,", "\"op\":4,").replace("\"op\":2,", "\"op\":4,").replace("\"op\":3,", "\"op\":4,"), 200)
+    assert command(h, id, 3, 3.0, 0.0) == 0
+    assert view_size(h, id, 2000, 2000, 0, 0.5, 0.5) == 0
+    let out: [f32; 6] = [0.0; 6]
+    let sum: f32 = 0.0
+    for _ in 0..4 {
+        assert image_want(h, 0.0, mut out) == DECODE
+        sum += out[2] * out[3]
+        assert out[2] > 1700.0
+        assert image(h, id, out[1].to_u32(), 1, 1, [1, 2, 3, out[1].to_u8()]) == 0
+    }
+    assert sum < 12.1e6
+}
+
+test "what is out of sight makes room for what is not" {
+    let h = ready()
+    let away = opened(h, sequence(3, 1), 200)
+    assert view_size(h, away, 2000, 2000, 0, 0.5, 0.5) == 0
+    assert wanted(h, 0.0) == "0 0 2000x2000"
+    let full = flat(2000, 2000, 80)
+    assert image(h, away, 0, 2000, 2000, full) == 0
+    assert command(h, away, 9, 0.0, 0.0) == 0
+    let near = opened(h, sequence(3, 1).replace("\"op\":1,", "\"op\":3,").replace("\"op\":2,", "\"op\":3,"), 200)
+    assert command(h, near, 3, 2.0, 0.0) == 0
+    assert view_size(h, near, 2000, 2000, 0, 0.5, 0.5) == 0
+    let out: [f32; 6] = [0.0; 6]
+    for _ in 0..3 {
+        assert image_want(h, 0.0, mut out) == DECODE
+        assert out[0] == 1.0 && out[2] == 2000.0
+        full[0] += 1
+        assert image(h, near, out[1].to_u32(), 2000, 2000, full) == 0
+    }
+    assert pool_size(h) == (3, 12_000_000)
+}
+
+test "a trap that takes the pictures along has them decoded again" {
+    let h = ready()
+    let id = opened(h, PAIR, 200)
+    let px = canvas()
+    let _ = serve(h, 0.0)
+    assert shown(h, id, mut px, 20, 20).0 == 10
+    let .Some(lost) = check_out_shared(h) else { return }
+    assert view_size(h, id, 200, 200, 1, 0.0, 0.5) == 0
+    assert command(h, id, 3, 1.0, 0.0) == 0
+    assert shown(h, id, mut px, 20, 20) == (10, WAITS | WANTS)
+    assert serve(h, 0.0) == ["0 0 50x50"]
+    assert shown(h, id, mut px, 20, 20).1 & WAITS == 0
+    put_back_shared(move lost)
+}
+
+test "images that cannot be are refused and change nothing" {
+    let h = ready()
+    let id = opened(h, PAIR, 200)
+    let px = canvas()
+    let _ = serve(h, 0.0)
+    assert image(h, id, 0, 10, 11, flat(10, 10, 90)) == BAD_ARGUMENT
+    assert image(h, id, 0, 0xFFFF_FFFF, 0xFFFF_FFFF, [1]) == BAD_ARGUMENT
+    assert image(h, id, 2, 10, 10, flat(10, 10, 80)) == BAD_ARGUMENT
+    assert image(h, id + 1, 0, 10, 10, flat(10, 10, 80)) == BAD_ID
+    let out: [f32; 6] = [0.0; 6]
+    assert image_want(h, 0.0, mut out[0..5]) == BAD_ARGUMENT
+    assert image_want(h, std.f64.NAN, mut out) == 0
+    assert shown(h, id, mut px, 20, 20).0 == 10
+}
+
+test "nobody waits for a host that never asks for images" {
+    let h = ready()
+    let id = opened(h, PAIR, 200)
+    let px = canvas()
+    let out: [f32; 2] = [0.0; 2]
+    let (_, answer) = shown(h, id, mut px, 20, 20)
+    assert answer & (WAITS | WANTS) == WANTS
+    assert command(h, id, 1, 0.0, 0.0) == 0
+    let _ = tick(h, id, 0.0, mut out)
+    assert tick(h, id, 100.0, mut out) & 16 == 0
+    assert out[0] == 6.0
+}
+
+test "without the module, images are left out and nothing waits" {
+    let h = engine_new()
+    let id = opened(h, PAIR, 200)
+    let px = canvas()
+    assert needs(h, id) == dlist.IMAGES.to_i32()
+    assert wanted(h, 0.0) == "0"
+    assert image(h, id, 0, 10, 10, flat(10, 10, 80)) == BAD_ARGUMENT
+    assert shown(h, id, mut px, 20, 20).1 & (WAITS | WANTS) == 0
+}
+
+test "looking ahead for images counts what expressions do to them" {
+    let h = ready()
+    // Both are scaled by an expression, which the keyframes do not say.
+    let scaled = PAIR.replace("\"k\":[50,50]", "\"k\":[50,50],\"x\":\"var $$bm_rt; $$bm_rt = [25, 25];\"")
+    assert scaled != PAIR
+    let _ = opened(h, scaled, 200)
+    assert wanted(h, 0.0) == "0 0 25x25"
+}

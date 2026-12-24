@@ -11,6 +11,8 @@ export const ZIP = 8
 export const WARP = 16
 /** After Effects expressions. */
 export const EXPR = 32
+/** Decoded images: which are needed, how large, and what they are drawn with. */
+export const IMAGES = 64
 
 /** In the order of their bits, and written out one by one: bundlers look for exactly this expression. */
 export const moduleUrls = {
@@ -20,6 +22,7 @@ export const moduleUrls = {
   zip: new URL('./zip.wasm', import.meta.url),
   warp: new URL('./warp.wasm', import.meta.url),
   expr: new URL('./expr.wasm', import.meta.url),
+  images: new URL('./images.wasm', import.meta.url),
 }
 
 /** What a file that needs the module seems to have in it, or in its URL. */
@@ -30,4 +33,5 @@ export const hints: { [K in keyof typeof moduleUrls]?: RegExp } = {
   zip: /^PK|\.lottie([?#]|$)/,
   warp: /"ty":\s*(8|2[267])\b|"ADBE (Ramp|Stroke|Linear|Ven|Corner|Tile|Bulge)/,
   expr: /"x":\s*"[^"]/,
+  images: /"p":\s*"[^"]/,
 }

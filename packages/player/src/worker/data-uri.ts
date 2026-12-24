@@ -4,5 +4,8 @@ export function dataUri(uri: string): Blob {
   const head = uri.slice(5, comma)
   const body = uri.slice(comma + 1)
   const text = /;base64/i.test(head) ? atob(body) : decodeURIComponent(body)
-  return new Blob([Uint8Array.from(text, (c) => c.charCodeAt(0))], { type: head.split(';')[0]! })
+  // `Uint8Array.from` takes 20 times as long.
+  const bytes = new Uint8Array(text.length)
+  for (let i = 0; i < bytes.length; i++) bytes[i] = text.charCodeAt(i)
+  return new Blob([bytes], { type: head.split(';')[0]! })
 }

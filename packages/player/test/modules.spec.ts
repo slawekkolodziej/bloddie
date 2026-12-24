@@ -201,3 +201,13 @@ test('without the page getting the engine the worker does', async ({ stand }) =>
   expect((await stand.waitFor('ready')).warnings).toEqual([])
   expect(wasm(stand, 'shy').filter((name) => name === 'engine').length).toBe(2)
 })
+
+test('without the code that gets images, files play without them', async ({ stand, page, browserName }) => {
+  test.skip(browserName === 'firefox', 'Playwright does not see what a worker imports there')
+  await page.route('**/images.js', (route) => route.abort())
+  await stand.open({ real: true })
+  const ks = { p: { a: 0, k: [0, 0] } }
+  await stand.add({ src: file({ assets: [{ id: '0', w: 9, h: 9, u: '', p: 'data:,', e: 1 }], layers: [{ ty: 2, refId: '0', ip: 0, op: 100, st: 0, ks }] }), autoplay: true })
+  expect((await stand.waitFor('ready')).warnings).toEqual([expect.stringContaining('images.js')])
+  await stand.waitFor('complete')
+})

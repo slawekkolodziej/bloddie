@@ -49,3 +49,7 @@ warp   9.2  eval.apply_mover eval.add_gradients raster.apply_warp raster.move_pi
 expr   35   expr.compile expr.settle eval.made_path
 ? "x":\s*"[^"]
 > 'var let const' 'position2 object number string boolean'
+
+# Decoded images: which are needed, how large, and what they are drawn with.
+images 7.0  engine.look_ahead engine.hang engine.take_down engine.choose engine.supply engine.clear_album
+? "p":\s*"[^"]
