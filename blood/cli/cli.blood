@@ -1,5 +1,82 @@
 namespace cli
 
-pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
-    std.sys.Stdio.write_out("usage: cli FILE.json FRAME OUT.png\n")?
+priv const USAGE: str = """
+    usage: cli render FILE FRAME OUT.png [--size WxH]
+           cli sheet FILE OUT.png [--size WxH]     12 evenly spaced frames; the size is one cell's
+           cli info FILE [--json]
+           cli time FILE [--size WxH] [--json]     milliseconds per frame
+           cli diff A.png B.png [--json]
+    """
+
+/// Anything that ends a command early, already worded for the terminal.
+pub struct Failure { pub message: str }
+
+/// The command line after the command name.
+pub struct Args { pub words: Vec<str>, pub size: Option<(u32, u32)>, pub json: bool }
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
+    let failed = try { run(std.os.args())?; "" } catch { Failure { message } => message.clone() }
+    if failed.is_empty() { return 0 }
+    std.sys.Stdio.eprintln(failed)
+    1
 }
+
+priv fn run(argv: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Failure } {
+    if argv.len() == 0 { fail Failure { message: USAGE.clone() } }
+    let args = parse_args(argv[1..])?
+    let w = args.words
+    let command = argv[0].clone()
+    if command == "render" && w.len() == 3 {
+        render(w[0], w[1], w[2], args.size)?
+    } else if command == "sheet" && w.len() == 2 {
+        sheet(w[0], w[1], args.size)?
+    } else if command == "info" && w.len() == 1 {
+        info(w[0], args.json)?
+    } else if command == "time" && w.len() == 1 {
+        time(w[0], args.size, args.json)?
+    } else if command == "diff" && w.len() == 2 {
+        diff(w[0], w[1], args.json)?
+    } else {
+        fail Failure { message: USAGE.clone() }
+    }
+}
+
+pub fn parse_args(argv: [str]) -> Args fails { Failure } {
+    let args = Args { words: [], size: .None, json: false }
+    let i: u64 = 0
+    while i < argv.len() {
+        let word = argv[i]
+        if word == "--json" {
+            args.json = true
+        } else if word == "--size" && i + 1 < argv.len() {
+            i += 1
+            args.size = .Some(parse_size(argv[i])?)
+        } else if word.starts_with("--") {
+            fail Failure { message: "unknown option $word" }
+        } else {
+            args.words.push(word.clone())
+        }
+        i += 1
+    }
+    args
+}
+
+priv fn parse_size(text: str) -> (u32, u32) fails { Failure } {
+    let sides = text.split("x")
+    let side: [u32; 2] = [0, 0]
+    if sides.len() == 2 {
+        for i in 0..2 {
+            let n = std.num.parse_u64(sides[i]) ?? 0
+            if n <= 16384 { side[i] = n.to_u32() }
+        }
+    }
+    if side[0] == 0 || side[1] == 0 { fail Failure { message: "bad size $text, expected WxH such as 512x512" } }
+    (side[0], side[1])
+}
+
+pub fn say(text: str) needs { std.sys.Stdio } fails { Failure } {
+    try { std.sys.Stdio.write_out(text)? } catch { std.sys.IoError { .. } => fail Failure { message: "cannot write to stdout" } }
+}
+
+/// Three decimals are plenty for milliseconds and percentages.
+pub fn rounded(x: f64) -> f64 { (x * 1000.0).round() / 1000.0 }

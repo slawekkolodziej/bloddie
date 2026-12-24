@@ -1,0 +1,143 @@
+namespace engine
+
+priv const TINY: str = r##"{"v":"5.7.0","fr":62.5,"ip":0,"op":60,"w":100,"h":100,"assets":[],"layers":[{"ty":1,"ind":1,"ip":0,"op":60,"st":0,"sw":40,"sh":40,"sc":"#ff0000","ks":{"o":{"a":0,"k":100},"r":{"a":0,"k":0},"p":{"a":1,"k":[{"t":0,"s":[20,20,0],"e":[80,80,0],"i":{"x":1,"y":1},"o":{"x":0,"y":0}},{"t":59,"s":[80,80,0]}]},"a":{"a":0,"k":[20,20,0]},"s":{"a":0,"k":[100,100,100]}}}]}"##
+
+priv fn loaded(h: u64) -> u32 {
+    let id = load(h, TINY)
+    assert id >= 0
+    id.to_u32()
+}
+
+test "ids are handed out in order and reused after unloading" {
+    let h = engine_new()
+    assert load(h, TINY) == 0
+    assert load(h, TINY) == 1
+    assert load(h, TINY) == 2
+    assert unload(h, 1) == 0
+    assert unload(h, 1) == BAD_ID
+    assert load(h, TINY) == 1
+    assert load(h, TINY) == 3
+}
+
+test "bad handles and ids are refused by every call" {
+    let h = engine_new()
+    let f: [f32; 9] = [0.0; 9]
+    let px: [u8; 4] = [0; 4]
+    let r: [i32; 4] = [0; 4]
+    for (e, id) in [(0u64, 0u32), (12345, 0), (h, 0), (h, 0xFFFF_FFFF)] {
+        assert unload(e, id) == BAD_ID
+        assert info(e, id, mut f) == BAD_ID
+        assert view_size(e, id, 1, 1, 0, 0.5, 0.5) == BAD_ID
+        assert command(e, id, 1, 0.0, 0.0) == BAD_ID
+        assert tick(e, id, 0.0, mut f) == BAD_ID
+        assert render(e, id, 1, mut px, mut r) == BAD_ID
+    }
+    assert load(0, TINY) == BAD_ID
+}
+
+test "what is not a Lottie file is refused and takes no id" {
+    let h = engine_new()
+    for bad in ["", "{", "[]", "null", "PK", "{\"w\":10}"] {
+        assert load(h, bad) < 0
+    }
+    assert load(h, TINY) == 0
+}
+
+test "info fits whatever room it is given" {
+    let h = engine_new()
+    let id = loaded(h)
+    let out: [f32; 9] = [-1.0; 9]
+    assert info(h, id, mut out[0..2]) == 0
+    assert out == [100.0, 100.0, -1.0, -1.0, -1.0, -1.0, -1.0, -1.0, -1.0]
+    assert info(h, id, mut out) == 0
+    assert out == [100.0, 100.0, 62.5, 0.0, 60.0, 0.0, 0.0, 0.0, 0.0]
+}
+
+test "bad arguments are refused" {
+    let h = engine_new()
+    let id = loaded(h)
+    assert view_size(h, id, 10, 10, 5, 0.5, 0.5) == BAD_ARGUMENT
+    assert view_size(h, id, 0xFFFF_FFFF, 0xFFFF_FFFF, 0, 0.5, 0.5) == TOO_BIG
+    assert command(h, id, 9, 0.0, 0.0) == BAD_ARGUMENT
+    assert command(h, id, 3, std.f32.NAN, 0.0) == BAD_ARGUMENT
+    assert view_size(h, id, 10, 10, 0, 0.5, 0.5) == 0
+    let px: [u8; 4] = [0; 4]
+    let r: [i32; 4] = [0; 4]
+    assert render(h, id, 1, mut px, mut r) == BAD_ARGUMENT
+    // Still there afterwards.
+    let f: [f32; 9] = [0.0; 9]
+    assert info(h, id, mut f) == 0
+}
+
+test "a tick asks for a render only when the picture may differ" {
+    let h = engine_new()
+    let id = loaded(h)
+    let out: [f32; 2] = [0.0; 2]
+    let px = std.Vec.zeroed_u8(50 * 50 * 4)
+    let r: [i32; 4] = [0; 4]
+    assert view_size(h, id, 50, 50, 0, 0.5, 0.5) == 0
+    assert tick(h, id, 0.0, mut out) == 1
+    assert render(h, id, 1, mut px, mut r) == 1
+    assert tick(h, id, 0.0, mut out) == 0
+    assert render(h, id, 0, mut px, mut r) == 0
+    assert command(h, id, 1, 0.0, 0.0) == 0
+    assert tick(h, id, 0.0, mut out) == 8
+    assert tick(h, id, 160.0, mut out) == 9
+    assert out[0] == 10.0
+    assert render(h, id, 0, mut px, mut r) == 1
+    assert view_size(h, id, 50, 50, 0, 0.5, 0.5) == 0
+    assert tick(h, id, 160.0, mut out) == 8
+    assert view_size(h, id, 50, 50, 1, 0.5, 0.0) == 0
+}
+
+test "an incremental frame equals the same frame drawn fresh, and only the rectangle changes" {
+    let h = engine_new()
+    let id = loaded(h)
+    assert view_size(h, id, 50, 50, 0, 0.5, 0.5) == 0
+    let kept = std.Vec.zeroed_u8(50 * 50 * 4)
+    let r: [i32; 4] = [0; 4]
+    assert render(h, id, 1, mut kept, mut r) == 1
+    for frame in 1..60u32 {
+        let before = kept.clone()
+        assert command(h, id, 3, frame.to_f32(), 0.0) == 0
+        let changed = render(h, id, 0, mut kept, mut r) == 1
+        for i in 0..50 * 50 * 4u64 {
+            let x = (i / 4 % 50).to_i32()
+            let y = (i / 200).to_i32()
+            let inside = changed && x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3]
+            assert inside || kept[i] == before[i]
+        }
+        let id2 = loaded(h)
+        assert view_size(h, id2, 50, 50, 0, 0.5, 0.5) == 0
+        assert command(h, id2, 3, frame.to_f32(), 0.0) == 0
+        let fresh = std.Vec.zeroed_u8(50 * 50 * 4)
+        let r2: [i32; 4] = [0; 4]
+        assert render(h, id2, 1, mut fresh, mut r2) == 1
+        assert fresh == kept
+        assert unload(h, id2) == 0
+    }
+}
+
+test "losing the shared buffers to a trap costs nothing but new ones" {
+    let h = engine_new()
+    let id = loaded(h)
+    // What a trap leaves behind: checked out, and nobody left to put it back.
+    let raw = std.hot.try_with_box<Engine, u64>(h) { e => e.shared } ?? 0
+    let lost = std.hot.try_box_take<Shared>(raw)
+    assert lost.is_some()
+    assert with_shared(h) { mut s => with_anim(h, id) { mut a => 7 } } == 7
+    assert with_shared(h) { mut s => 8 } == 8
+}
+
+test "an animation lost to a trap answers bad id, can be unloaded, and spares the others" {
+    let h = engine_new()
+    let id = loaded(h)
+    let other = loaded(h)
+    let out: [f32; 2] = [0.0; 2]
+    let lost = std.hot.try_box_take<Anim>(anim_handle(h, id))
+    assert lost.is_some()
+    assert tick(h, id, 0.0, mut out) == BAD_ID
+    assert tick(h, other, 0.0, mut out) >= 0
+    assert unload(h, id) == 0
+    assert loaded(h) == id
+}

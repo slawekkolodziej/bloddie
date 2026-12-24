@@ -1,0 +1,118 @@
+namespace eval
+
+test "a static property ignores time and an absent one gives the fallback" {
+    let c = model.Comp.new()
+    let p = mk_num(mut c, 7.0)
+    assert num_at(c, p, -100.0, 1.0) == 7.0
+    assert num_at(c, p, std.f32.NAN, 1.0) == 7.0
+    assert num_at(c, model.Prop.absent(), 0.0, 3.0) == 3.0
+    assert opacity_at(c, model.Prop.absent(), 0.0) == 1.0
+}
+
+test "keys clamp outside their range and interpolate inside" {
+    let c = model.Comp.new()
+    let p = mk_ramp(mut c, 10.0, 0.0, 20.0, 100.0)
+    assert num_at(c, p, 0.0, 0.0) == 0.0
+    assert num_at(c, p, 10.0, 0.0) == 0.0
+    assert near(num_at(c, p, 12.5, 0.0), 25.0, 0.001)
+    assert num_at(c, p, 20.0, 0.0) == 100.0
+    assert num_at(c, p, 1e30, 0.0) == 100.0
+    assert num_at(c, p, std.f32.NAN, 0.0) == 0.0
+}
+
+test "a hold key keeps its value until the next key" {
+    let c = model.Comp.new()
+    let a = mk_nums(mut c, [1.0])
+    let b = mk_nums(mut c, [2.0])
+    let p = mk_keys(mut c, 1, [model.Key { hold: true, ..mk_key(0.0, a, b) }, mk_key(10.0, b, b)])
+    assert num_at(c, p, 9.999, 0.0) == 1.0
+    assert num_at(c, p, 10.0, 0.0) == 2.0
+}
+
+test "keys at the same time jump to the later one" {
+    let c = model.Comp.new()
+    let a = mk_nums(mut c, [1.0])
+    let b = mk_nums(mut c, [2.0])
+    let d = mk_nums(mut c, [3.0])
+    let p = mk_keys(mut c, 1, [mk_key(0.0, a, a), mk_key(5.0, b, b), mk_key(5.0, d, d)])
+    assert num_at(c, p, 5.0, 0.0) == 3.0
+}
+
+test "each dimension follows its own easing" {
+    let c = model.Comp.new()
+    let a = mk_nums(mut c, [0.0, 0.0])
+    let b = mk_nums(mut c, [100.0, 100.0])
+    let e = mk_nums(mut c, [0.42, 0.0, 0.58, 1.0, 0.0, 0.0, 1.0, 1.0])
+    let p = mk_keys(mut c, 2, [model.Key { ease: e, ease_dims: 2, ..mk_key(0.0, a, b) }, mk_key(4.0, b, b)])
+    assert near_pt(vec2_at(c, p, 1.0, geom.ORIGIN), 12.9164, 25.0, 0.01)
+}
+
+test "a motion path runs at constant speed along its arc" {
+    let c = model.Comp.new()
+    let a = mk_nums(mut c, [0.0, 0.0])
+    let b = mk_nums(mut c, [100.0, 0.0])
+    // Tangents that bunch the curve parameter near the start: x(s) = 100 s^3 has arc length s^3.
+    let s = mk_nums(mut c, [0.0, 0.0, -100.0, 0.0])
+    for i in 0u32..=model.ARC_STEPS {
+        let u = i.to_f32() / model.ARC_STEPS.to_f32()
+        c.nums.push(u * u * u)
+    }
+    let p = mk_keys(mut c, 2, [model.Key { spatial: s, ..mk_key(0.0, a, b) }, mk_key(10.0, b, b)])
+    assert near_pt(vec2_at(c, p, 5.0, geom.ORIGIN), 50.0, 0.0, 0.2)
+    assert vec2_at(c, p, 0.0, geom.ORIGIN) == geom.vec2(0.0, 0.0)
+    assert vec2_at(c, p, 10.0, geom.ORIGIN) == geom.vec2(100.0, 0.0)
+}
+
+test "colors clamp an overshooting ease" {
+    let c = model.Comp.new()
+    let a = mk_nums(mut c, [0.0, 1.0, 0.5])
+    let b = mk_nums(mut c, [1.0, 0.0, 0.5])
+    let e = mk_nums(mut c, [0.3, 3.0, 0.6, 3.0])
+    let p = mk_keys(mut c, 3, [model.Key { ease: e, ease_dims: 1, ..mk_key(0.0, a, b) }, mk_key(2.0, b, b)])
+    assert color_at(c, p, 1.0) == dlist.Color { r: 1.0, g: 0.0, b: 0.5, a: 1.0 }
+}
+
+test "a path morphs vertex by vertex" {
+    let c = model.Comp.new()
+    let a = mk_poly(mut c, [0.0, 0.0, 10.0, 0.0, 10.0, 10.0], true)
+    let b = mk_poly(mut c, [0.0, 0.0, 20.0, 0.0, 20.0, 20.0], true)
+    let p = mk_keys(mut c, 1, [mk_key(0.0, a, b), mk_key(2.0, b, b)])
+    let out = geom.Path.new()
+    path_at(c, p, 1.0, false, mut out)
+    assert out.verbs == [.Move, .Line, .Line, .Close]
+    assert out.pts == [geom.vec2(0.0, 0.0), geom.vec2(15.0, 0.0), geom.vec2(15.0, 15.0)]
+}
+
+test "a path morphing into more vertices grows them from its last one" {
+    let c = model.Comp.new()
+    let a = mk_poly(mut c, [0.0, 0.0, 10.0, 0.0], false)
+    let b = mk_poly(mut c, [0.0, 0.0, 10.0, 0.0, 10.0, 20.0, 30.0, 20.0], false)
+    let p = mk_keys(mut c, 1, [mk_key(0.0, a, b), mk_key(2.0, b, b)])
+    let out = geom.Path.new()
+    path_at(c, p, 1.0, false, mut out)
+    assert out.pts == [geom.vec2(0.0, 0.0), geom.vec2(10.0, 0.0), geom.vec2(10.0, 10.0), geom.vec2(20.0, 10.0)]
+}
+
+test "a reversed path keeps its start and swaps tangents" {
+    let c = model.Comp.new()
+    let at = mk_nums(mut c, [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 10.0, 0.0, 9.0, 0.0, 10.0, 0.0])
+    c.beziers.push(model.Bezier { at, len: 2, closed: true })
+    let out = geom.Path.new()
+    path_at(c, mk_path(0), 0.0, true, mut out)
+    assert out.verbs == [.Move, .Line, .Cubic, .Close]
+    assert out.pts == [
+        geom.vec2(0.0, 0.0), geom.vec2(10.0, 0.0)
+        geom.vec2(9.0, 0.0), geom.vec2(1.0, 0.0), geom.vec2(0.0, 0.0)
+    ]
+}
+
+test "empty and single-vertex paths do not trap" {
+    let c = model.Comp.new()
+    let e = mk_poly(mut c, [], true)
+    let one = mk_poly(mut c, [3.0, 4.0], true)
+    let out = geom.Path.new()
+    path_at(c, mk_path(e), 0.0, false, mut out)
+    assert out.is_empty()
+    path_at(c, mk_path(one), 0.0, true, mut out)
+    assert out.verbs == [.Move, .Close]
+}

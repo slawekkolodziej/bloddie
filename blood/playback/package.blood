@@ -1,0 +1,2 @@
+/// The playback clock: ticks and commands in, current frame and events out. No I/O, no allocation.
+Package { name: "playback", caps: [] }

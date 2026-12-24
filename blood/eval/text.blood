@@ -1,0 +1,4 @@
+namespace eval
+
+/// Draws text layer `text` (an index in `comp.texts`) placed by `m`.
+priv fn text_layer(mut ev: Evaluator, comp: model.Comp, l: model.Layer, text: u32, m: geom.Mat, scene: Scene, mut out: dlist.List) {}

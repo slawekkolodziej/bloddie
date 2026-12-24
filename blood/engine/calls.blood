@@ -1,0 +1,68 @@
+/// What the exports in abi.blood do. Exports are library roots that Blood code cannot call, so the work
+/// lives here, where tests reach it. Every function answers as docs/abi.md says.
+namespace engine
+
+/// Bit 1 of [[tick]]; the others are `playback`'s.
+priv const NEEDS_RENDER: u32 = 1
+
+pub fn engine_new() -> u64 { engine_open() }
+
+pub fn load(h: u64, data: [u8]) -> i32 {
+    match move Anim.load(data) {
+        .Ok(anim) => anim_add(h, move anim),
+        .Err(code) => code,
+    }
+}
+
+pub fn unload(h: u64, id: u32) -> i32 { anim_remove(h, id) }
+
+pub fn info(h: u64, id: u32, mut out: [f32]) -> i32 {
+    with_anim(h, id) { mut a =>
+        let c = a.comp
+        let info = [
+            c.width, c.height, c.fps, c.in_point, c.out_point
+            c.images.len().to_f32(), c.markers.len().to_f32(), c.fonts.len().to_f32(), 0.0
+        ]
+        for i in 0..std.num.min(info.len(), out.len()) { out[i] = info[i] }
+        0
+    }
+}
+
+pub fn view_size(h: u64, id: u32, w: u32, height: u32, fit: u32, ax: f32, ay: f32) -> i32 {
+    let .Some(mode) = Fit.from_code(fit) else { return BAD_ARGUMENT }
+    with_anim(h, id) { mut a => if a.set_view(w, height, mode, ax, ay) { 0 } else { TOO_BIG } }
+}
+
+pub fn command(h: u64, id: u32, cmd: u32, a: f32, b: f32) -> i32 {
+    with_anim(h, id) { mut anim =>
+        if apply(mut anim.player, cmd, a, b) { 0 } else { BAD_ARGUMENT }
+    }
+}
+
+priv fn apply(mut p: playback.Player, cmd: u32, a: f32, b: f32) -> bool {
+    match cmd {
+        0 => p.pause(),
+        1 => p.play(),
+        2 => p.stop(),
+        3 => return p.seek(a),
+        4 => return p.set_speed(a),
+        5 => return p.set_loops(a),
+        6 => return p.set_segment(a, b),
+        7 => p.set_bounce(a != 0.0),
+        8 => return p.set_cap(a),
+        _ => return false,
+    }
+    true
+}
+
+pub fn tick(h: u64, id: u32, now_ms: f64, mut out: [f32]) -> i32 {
+    with_anim(h, id) { mut a =>
+        let events = a.player.tick(now_ms)
+        if a.needs_render() { events |= NEEDS_RENDER }
+        if out.len() >= 2 {
+            out[0] = a.player.frame()
+            out[1] = a.player.loops_done().to_f32()
+        }
+        events.to_i32()
+    }
+}
