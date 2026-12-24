@@ -99,6 +99,17 @@ embedded images.
 Each saves a round trip. Of 178 website files that need a module, 149 have all of theirs guessed; the rest
 are archives, whose text cannot be searched before the module that unpacks them is there.
 
+When an animation is visible on first paint and the URLs are known, the HTML can start both downloads
+while the player script is still arriving. Use the exact URLs the player will request, with cacheable
+responses, and check the network panel for duplicate downloads. Leave these hints off lazy animations:
+they compete with the rest of the page. `PRELOAD=1 node test/load-cost.ts` compares both orders in
+Chromium, timing from navigation so that work before the script runs counts too.
+
+```html
+<link rel="preload" as="fetch" crossorigin href="/dist/engine.wasm">
+<link rel="preload" as="fetch" crossorigin href="/hero.json">
+```
+
 ## Images
 
 A file says how large an image is, which is often many times what the canvas shows. So images are decoded
