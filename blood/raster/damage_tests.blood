@@ -132,9 +132,7 @@ priv fn gen_edit(mut t: std.Tape, l: dlist.List) -> dlist.List {
                 if from > 0 { out.path.pts[t.pick(from)] = gen_point(mut t, size) }
             }
             3 => {
-                if out.ops[at] is .Pop { alpha, blend, fx, bounds } {
-                    let _ = alpha
-                    let _ = blend
+                if out.ops[at] is .Pop { fx, bounds, .. } {
                     out.ops[at] = .Pop { alpha: unit(mut t), blend: gen_blend(mut t), fx, bounds }
                 }
             }
@@ -156,11 +154,7 @@ priv fn check_step(mut r: Renderer, mut s: Surface, mut px: Vec<u8>, b: dlist.Li
     for i in 0..px.len() / 4 {
         let x = i % w
         let y = i / w
-        if px_at(px, i) != px_at(want, i) {
-            let _ = dbg("$x,$y got ${px_at(px, i)} want ${px_at(want, i)} damage $d")
-            for op in b.ops { let _ = dbg("$op") }
-            return false
-        }
+        if px_at(px, i) != px_at(want, i) { return false }
         let inside = x >= d.x && x < d.x + d.w && y >= d.y && y < d.y + d.h
         if !inside && px_at(px, i) != px_at(before, i) { return false }
     }
@@ -201,24 +195,23 @@ test "damage hugs the ops that changed" {
     assert px == render_once(c)
 }
 
+/// A bar from 30 to `right` on a blurred layer.
+priv fn blurred(right: f32) -> dlist.List {
+    let l = new_list(64, 64)
+    add_push(mut l, box_of(0.0, 0.0, 64.0, 64.0))
+    add_solid(mut l, rect(30.0, 30.0, right, 34.0), RED)
+    add_pop(mut l, 1.0, .Normal, [.Blur { sigma_x: 2.0, sigma_y: 0.0, repeat_edge: false }])
+    l
+}
+
 test "damage grows by the effects around a change" {
-    let build = [3.0f32, 4.0]
     let r = Renderer.new()
     let s = Surface.new()
-    let px: Vec<u8> = []
-    for k in 0u64..2 {
-        let l = new_list(64, 64)
-        add_push(mut l, box_of(0.0, 0.0, 64.0, 64.0))
-        add_solid(mut l, rect(30.0, 30.0, 30.0 + build[k], 34.0), RED)
-        add_pop(mut l, 1.0, .Normal, [.Blur { sigma_x: 2.0, sigma_y: 0.0, repeat_edge: false }])
-        if k == 0 {
-            px = render_with(mut r, mut s, l)
-        } else {
-            let d = r.render(mut s, l, mut px.view_of_mut(), false)
-            assert d.x < 26 && d.x + d.w > 38 && d.w < 24 && d.h < 8
-            assert px == render_once(l)
-        }
-    }
+    let px = render_with(mut r, mut s, blurred(33.0))
+    let next = blurred(34.0)
+    let d = r.render(mut s, next, mut px.view_of_mut(), false)
+    assert d.x < 26 && d.x + d.w > 38 && d.w < 24 && d.h < 8
+    assert px == render_once(next)
 }
 
 test "a new size or image redraws everything" {

@@ -3,14 +3,14 @@ namespace raster
 priv fn stop(at: f32, color: dlist.Color) -> dlist.Stop { dlist.Stop { at, color } }
 
 priv fn ramp_of(stops: [dlist.Stop], alpha: f32) -> Vec<u32> {
-    let r: Vec<u32> = []
+    let r = new_ramp()
     build_ramp(mut r, stops, alpha, RAMP_SMALL)
-    r
+    r.px[0..256].to_vec()
 }
 
 test "a ramp runs from the first stop to the last" {
     let r = ramp_of([stop(0.0, RED), stop(1.0, BLUE)], 1.0)
-    assert r.len() == 256 && r[0] == RED_PX && r[255] == BLUE_PX
+    assert r[0] == RED_PX && r[255] == BLUE_PX
     assert r[51] == 0xFF33_00CC
 }
 

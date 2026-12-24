@@ -33,8 +33,8 @@ priv fn asset_list(mut l: Loader, v: Val, range: Range) {
 priv fn image(mut l: Loader, o: Obj) -> Def {
     let sid = get(l, o, K_SID)
     if sid.exists() {
-        let slot = id_name(mut l, sid)
-        let given = l.j.open(slot_value(mut l, slot))
+        let slot = model.NONE
+        let given = l.j.open(slot_value(mut l, sid, mut slot))
         let found: Def = if get(l, given, 'p').exists() { image_source(mut l, given) } else { .None }
         l.j.close(given)
         if found is .Image(_) { return found }
@@ -86,7 +86,7 @@ priv fn check_graph(mut l: Loader) {
                     continue
                 }
                 if sub.state == 1 || sub.height + 1 >= MAX_NESTING || sub.layers + v.layers > MAX_EXPANDED {
-                    warn(mut l, if sub.state == 1 { "circular precomp" } else { "precomps nest too deeply" })
+                    warn(mut l, if sub.state == 1 { WARN_CIRCULAR_PRECOMP } else { WARN_DEEP_PRECOMP })
                     l.c.layers[at].kind = .Null
                 } else {
                     v.height = std.num.max<u32>(v.height, sub.height + 1)

@@ -1,6 +1,10 @@
 /// The parsed composition. Immutable after parsing, except for slot overrides. Everything lives in
 /// flat pools and refers to other things by `u32` index, so loading is a handful of allocations and
 /// evaluation walks contiguous memory.
+///
+/// What the parser promises: every index is valid; parent, matte and precomp links have no cycles;
+/// key times of a track strictly increase, and its last key holds. A property missing from the file
+/// has `dims` 0, and evaluation supplies the default. `transforms[0]` is all absent: the identity.
 namespace model
 
 /// "No index" for every optional `u32` below.
@@ -39,7 +43,7 @@ pub struct Key {
 }
 pub const ARC_STEPS: u32 = 32
 
-/// One path value: `len` vertices of six floats (vertex, in tangent, out tangent; all absolute).
+/// Two keys of one track may differ in `len`. One path value: `len` vertices of six floats (vertex, in tangent, out tangent; all absolute).
 @derive(Copy, Eq, Show)
 pub struct Bezier { pub at: u32, pub len: u32, pub closed: bool }
 
@@ -135,6 +139,8 @@ pub struct Mask {
 }
 
 /// An effect or layer style parameter. Unsupported parameter types are kept as `Prop` with 0 dims.
+/// `kind` is the Lottie `ty`; type 10 names a layer, and its value is the index in `Comp.layers` or
+/// -1. For a layer style's gradient `kind` is the number of color stops.
 @derive(Copy, Eq, Show)
 pub struct Param { pub name: u32, pub match_name: u32, pub kind: u32, pub value: Prop }
 

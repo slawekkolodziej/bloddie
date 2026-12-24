@@ -50,7 +50,7 @@ priv fn layer_list(mut l: Loader, v: Val, range: Range) -> model.Span {
     sort_u64(mut inds.sorted)
     link(mut l, at, refs, inds)
     resolve_layer_params(mut l, inds)
-    model.Span { at: at.to_u32(), len: (l.c.layers.len() - at).to_u32() }
+    span(at, l.c.layers.len())
 }
 
 /// Heap sort: small, in place and never quadratic.
@@ -99,7 +99,7 @@ priv fn link(mut l: Loader, at: u64, refs: Vec<Refs>, inds: Inds) {
     }
     let cut_parent = cut_cycles(mut parents, at)
     let cut_matte = cut_cycles(mut mattes, at)
-    if cut_parent || cut_matte { warn(mut l, "circular layer references") }
+    if cut_parent || cut_matte { warn(mut l, WARN_CIRCULAR_LAYERS) }
     for i in 0..refs.len() {
         let layer = l.c.layers[at + i]
         layer.parent = parents[i]
@@ -178,10 +178,10 @@ priv fn layer_kind(mut l: Loader, o: Obj, masks: model.Span) -> model.LayerKind 
                 return .Precomp { comp, width: num(l, o, 'w', l.c.width), height: num(l, o, 'h', l.c.height), remap: field(mut l, o, K_TM, SCALAR) }
             }
         } else if def is .Image(image) { if ty == 2 { return .Image { image } } }
-        warn(mut l, if ty == 0 { "missing precomp" } else { "missing image" })
+        warn(mut l, if ty == 0 { WARN_MISSING_PRECOMP } else { WARN_MISSING_IMAGE })
         return .Null
     }
-    if ty == 1 { return .Solid { width: num(l, o, K_SW, 0.0), height: num(l, o, K_SH, 0.0), color: hex_color(text(l, o, K_SC)) } }
+    if ty == 1 { return .Solid { width: num(l, o, K_SW, 0.0), height: num(l, o, K_SH, 0.0), color: hex_color(l.j.raw(get(l, o, K_SC))) } }
     if ty == 3 { return .Null }
     if ty == 4 { return .Shape { items: shape_list(mut l, get(l, o, K_SHAPES)) } }
     if ty == 5 { return .Text { text: text_layer(mut l, get(l, o, 't'), masks.len) } }
@@ -191,15 +191,14 @@ priv fn layer_kind(mut l: Loader, o: Obj, masks: model.Span) -> model.LayerKind 
 
 /// `#rgb` or `#rrggbb` as `0xRRGGBB`; anything else is black.
 @overflow(wrap)
-priv fn hex_color(s: str) -> u32 {
-    let b: [u8] = s
+priv fn hex_color(b: [u8]) -> u32 {
     let v: u32 = 0
     let n: u64 = 0
     for c in b {
         if c == '#' { continue }
-        let lower = c | 0x20
-        let d: u8 = if c - '0' <= 9 { c - '0' } else if lower - 'a' < 6 { lower - 'a' + 10 } else { return 0 }
-        v = v << 4 | d.to_u32()
+        let d = hex_digit(c)
+        if d > 15 { return 0 }
+        v = v << 4 | d
         n += 1
         if n == 6 { return v }
     }
@@ -214,10 +213,9 @@ priv fn mask_list(mut l: Loader, o: Obj) -> model.Span {
         let item = l.j.next(mut it)
         if !item.exists() { break }
         let m = l.j.open(item)
-        let mode: str = text(l, m, K_MODE)
         let path = path_prop(mut l, get(l, m, K_PT), get(l, m, K_CL))
         let mask = model.Mask {
-            mode: mask_mode(mode)
+            mode: mask_mode(l.j.word(get(l, m, K_MODE)))
             inverted: flag(l, m, K_INV)
             path
             opacity: field_or(mut l, m, 'o', 100.0)
@@ -227,15 +225,9 @@ priv fn mask_list(mut l: Loader, o: Obj) -> model.Span {
         l.c.masks.push(mask)
         l.j.close(m)
     }
-    model.Span { at: at.to_u32(), len: (l.c.masks.len() - at).to_u32() }
+    span(at, l.c.masks.len())
 }
 
-priv fn mask_mode(s: str) -> model.MaskMode {
-    if s == "n" { return .None }
-    if s == "s" { return .Subtract }
-    if s == "i" { return .Intersect }
-    if s == "l" { return .Lighten }
-    if s == "d" { return .Darken }
-    if s == "f" { return .Difference }
-    .Add
+priv fn mask_mode(mode: u64) -> model.MaskMode {
+    match mode { 'n' => .None, 's' => .Subtract, 'i' => .Intersect, 'l' => .Lighten, 'd' => .Darken, 'f' => .Difference, _ => .Add }
 }

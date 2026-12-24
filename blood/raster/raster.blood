@@ -83,13 +83,15 @@ pub fn Renderer.render(mut r: Renderer, mut s: Surface, list: dlist.List, mut px
     s.drawn = true
     if area_is_empty(area) { return nothing }
     remember(mut s.last, list)
-    r.scratch.work = 0
-    replay(mut r.scratch, mut r.layers, list, r.new, s.images, mut px, area)
-    let view = view_of(canvas)
-    let n = area_width(area) * 4
-    for y in area.y0..area.y1 {
-        let at = offset_in(view, area.x0, y)
-        unpremultiply_row(mut px[at..at + n])
+    r.scratch.scan.work = 0
+    let opaque = replay(mut r.scratch, mut r.layers, list, r.new, s.images, mut px, area)
+    if !opaque {
+        let view = view_of(canvas)
+        let n = area_width(area) * 4
+        for y in area.y0..area.y1 {
+            let at = offset_in(view, area.x0, y)
+            unpremultiply_row(mut px[at..at + n])
+        }
     }
     Damage { x: area.x0.to_u32(), y: area.y0.to_u32(), w: area_width(area).to_u32(), h: area_height(area).to_u32() }
 }

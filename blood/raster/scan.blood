@@ -4,9 +4,16 @@
 /// that finds the next change is Blend2D's idea.
 namespace raster
 
+/// Rough nanoseconds one frame may take. Whatever does not fit is left out; only hostile files get
+/// here.
+priv const MAX_WORK: u64 = 3_000_000_000
+
 priv struct Scanner {
+    /// Spent so far in this frame, on everything and not just scanning.
+    priv work: u64
     priv edges: Edges
-    priv active: Vec<u32>
+    /// Edges crossing the current row, copied out so that a row reads memory in order.
+    priv active: Vec<Edge>
     /// All zero between rows.
     priv delta: Vec<i32>
     priv touched: Vec<u64>
@@ -20,10 +27,10 @@ priv struct Scanner {
 priv struct Run { priv from: u64, priv to: u64 }
 
 priv fn new_scanner() -> Scanner {
-    Scanner { edges: new_edges(), active: [], delta: [], touched: [], cov: [], runs: [] }
+    Scanner { work: 0, edges: new_edges(), active: [], delta: [], touched: [], cov: [], runs: [] }
 }
 
-/// Prepares to scan a path inside `area`. Rows `edges.top..edges.bottom` have something in them.
+/// Prepares to scan a path inside `area`, or nothing if that would take too long. Rows `edges.top..edges.bottom` have something in them.
 priv fn start_scan(mut s: Scanner, path: geom.Path, at: dlist.PathRef, area: Area) {
     let w = area_width(area)
     // Rounded up to whole bitmap words, so a marked cell is always inside `delta`.
@@ -33,6 +40,9 @@ priv fn start_scan(mut s: Scanner, path: geom.Path, at: dlist.PathRef, area: Are
     grow(mut s.cov, w, 0)
     s.active.clear()
     load_path(mut s.edges, path, at, area)
+    s.work += at.verbs.len.to_u64() * 20 + area_height(area)
+    let cost = s.edges.crossings * 8
+    if s.work + cost > MAX_WORK { unload(mut s.edges) } else { s.work += cost }
 }
 
 priv fn finish_scan(mut s: Scanner) {
@@ -46,14 +56,14 @@ priv fn step_row(mut s: Scanner, y: u64) -> i32 {
     let next = s.edges.heads[y]
     s.edges.heads[y] = NO_EDGE
     while next != NO_EDGE {
-        s.active.push(next)
-        next = s.edges.list[next.to_u64()].next
+        let e = s.edges.list[next.to_u64()]
+        s.active.push(e)
+        next = e.next
     }
     let area = s.edges.area
     let words = (area_width(area) + 2) / 64 + 1
     let delta = s.delta.slice_mut(0, words * 64)
     let touched = s.touched.slice_mut(0, words)
-    let list = s.edges.list.view_of()
     let top = (area.y0 + y.to_i32()) << Y_BITS
     let bottom = top + Y_ONE
     let left: i32 = 0
@@ -61,7 +71,7 @@ priv fn step_row(mut s: Scanner, y: u64) -> i32 {
     let active = s.active.slice_mut(0, n)
     let i: u64 = 0
     while i < n {
-        let e = list[active[i].to_u64()]
+        let e = active[i]
         let from = std.num.max(e.y0, top)
         let to = std.num.min(e.y1, bottom)
         // From the edge's own start every time: no drift, and no dependence on the clip.
@@ -166,6 +176,7 @@ priv fn view_of(a: Area) -> View { View { x: a.x0, y: a.y0, stride: area_width(a
 
 /// Byte offset of a pixel, which must be inside the view.
 @inline
+@overflow(wrap)
 priv fn offset_in(v: View, x: i32, y: i32) -> u64 { (y - v.y).to_u64() * v.stride + (x - v.x).to_u64() * 4 }
 
 /// The hot path: an unmasked solid color composited source-over straight from the spans.
