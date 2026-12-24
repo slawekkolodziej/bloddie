@@ -26,7 +26,7 @@ priv fn color_of_doc(c: [f32; 4]) -> dlist.Color { dlist.Color { r: c[0], g: c[1
 
 /// An animator's values at one time. `look` holds them where a [[Look]] has a place for them.
 @derive(Copy)
-priv struct Change { look: Look, fill_alpha: f32, stroke_alpha: f32, hue: f32, sat: f32, bright: f32 }
+priv struct Change { look: Look, fades: bool, fill_alpha: f32, stroke_alpha: f32, hue: f32, sat: f32, bright: f32 }
 
 priv fn change_at(comp: model.Comp, a: model.Animator, t: f32) -> Change {
     let tr = comp.transforms[a.transform.to_u64()]
@@ -46,6 +46,7 @@ priv fn change_at(comp: model.Comp, a: model.Animator, t: f32) -> Change {
             stroke_width: num_at(comp, a.stroke_width, t, 0.0)
             alpha: percent_at(comp, tr.opacity, t, 1.0)
         }
+        fades: tr.opacity.dims > 0
         fill_alpha: percent_at(comp, a.fill_opacity, t, 1.0), stroke_alpha: percent_at(comp, a.stroke_opacity, t, 1.0)
         hue: num_at(comp, a.fill_hue, t, 0.0), sat: percent_at(comp, a.fill_sat, t, 0.0), bright: percent_at(comp, a.fill_bright, t, 0.0)
     }
@@ -68,7 +69,7 @@ priv fn apply(mut l: Look, a: model.Animator, to: Change, c: f32) {
     l.blur = l.blur.add(v.blur.scale(c))
     l.stroke_width += v.stroke_width * c
     let k = c.max(0.0)
-    l.alpha += (v.alpha - l.alpha) * k
+    if to.fades { l.alpha += (v.alpha - l.alpha) * k }
     if a.fill.dims > 0 { l.fill = toward(l.fill, v.fill, k) }
     if a.stroke.dims > 0 { l.stroke = toward(l.stroke, v.stroke, k) }
     if a.fill_opacity.dims > 0 { l.fill.a += (to.fill_alpha - l.fill.a) * k }

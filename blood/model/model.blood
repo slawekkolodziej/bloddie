@@ -228,6 +228,8 @@ pub struct TextDoc {
     pub stroke_width: f32
     pub has_stroke: bool
     pub stroke_over: bool
+    /// The paragraph runs right to left. Letters know their own direction; this places what is between.
+    pub rtl: bool = false
     /// Paragraph box; `has_box` false means point text.
     pub has_box: bool
     pub box_x: f32

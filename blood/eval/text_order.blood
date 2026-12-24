@@ -5,19 +5,13 @@ namespace eval
 
 /// Writes to `w.order` which unit is drawn at each position of line `l`, left to right. Answers
 /// false, and writes nothing, when that is simply their own order.
-priv fn visual_order(mut w: Typing, l: Group) -> bool {
+priv fn visual_order(mut w: Typing, l: Group, rtl: bool) -> bool {
     let at = l.at.to_u64()
     let n = l.len.to_u64()
-    let any = false
-    let base: u8 = 2
-    for i in at..at + n {
-        let d = w.units[i].dir
-        any = any || d == .Right
-        // The first letter decides which way the line runs.
-        if base == 2 && d == .Right { base = 1 }
-        if base == 2 && d == .Left { base = 0 }
-    }
+    let any = rtl
+    for i in at..at + n { any = any || w.units[i].dir == .Right }
     if !any { return false }
+    let base: u8 = if rtl { 1 } else { 0 }
 
     w.levels.clear()
     w.order.clear()

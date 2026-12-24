@@ -67,7 +67,7 @@ priv fn place(mut w: Typing, l: Group, doc: model.TextDoc, gap: f32, y: f32, las
         width = box_w
     }
     let x = (if doc.has_box { doc.box_x } else { 0.0 }) + align_of(doc.justify) * (box_w - width)
-    let turned = visual_order(mut w, Group { len: (solid - at).to_u32(), ..l })
+    let turned = visual_order(mut w, Group { len: (solid - at).to_u32(), ..l }, doc.rtl)
     let total: f32 = 0.0
     for k in at..end {
         let i = if turned && k < solid { w.order[k - at].to_u64() } else { k }

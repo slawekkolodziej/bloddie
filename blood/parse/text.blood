@@ -94,6 +94,7 @@ priv fn document(mut l: Loader, v: Val) -> u32 {
         has_stroke: l.j.is_array(line)
         // After Effects draws the stroke on top unless told otherwise, and old exports do not say.
         stroke_over: !get(l, o, K_OF).exists() || flag(l, o, K_OF)
+        rtl: int(l, o, 'd', 0) == 1
         has_box: l.j.is_array(box_size)
         box_x, box_y, box_w, box_h
     }
