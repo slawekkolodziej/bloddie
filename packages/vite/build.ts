@@ -19,7 +19,7 @@ const types = mkdtempSync(join(tmpdir(), 'bloddie-types-'))
 try {
   const { status } = spawnSync('node_modules/.bin/tsc', ['-p', '.', '--noEmit', 'false', '--declaration', '--emitDeclarationOnly', '--rootDir', '..', '--outDir', types], { cwd: root, stdio: 'inherit' })
   if (status) process.exit(status)
-  for (const [from, to] of [['plugin', 'index'], ['markup', 'markup'], ['prepare', 'prepare']]) {
+  for (const [from, to] of [['plugin', 'index'], ['markup', 'markup'], ['prepare', 'prepare'], ['elements', 'elements']]) {
     copyFileSync(join(types, `vite/src/${from}.d.ts`), join(root, `dist/${to}.d.ts`))
     const file = join(root, `dist/${to}.d.ts`)
     writeFileSync(file, readFileSync(file, 'utf8').replace(/(from '\.\/[\w-]+)\.ts'/g, "$1.js'"))

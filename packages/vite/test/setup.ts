@@ -2,6 +2,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { build } from 'vite'
+import { crossing } from './crossing.ts'
 
 const site = new URL('./.site/', import.meta.url)
 const page = (body: string, head = '') => `<!doctype html><html><head><meta charset="utf-8"><title>test</title>
@@ -48,13 +49,38 @@ export default async function setup() {
 import { markup } from '@bloddie/vite/markup'
 import hero from './hero.json?bloddie'
 document.querySelector('#here').innerHTML = markup(hero, { autoplay: true, fit: 'cover' })`)
+  // The same without any choice but the default, in a folder of its own.
+  const css = (id: string, attributes: string, style = '', file = 'crossing') => `<bloddie-player id="${id}" src="./${file}.json" autoplay ${attributes} style="${style}"></bloddie-player>`
+  const size = (width: number, height: number) => `width:${width}px;height:${height}px`
+  const small = 'width:200px'
+  const cssPages: Record<string, string> = {
+    plain: page([
+      css('wide', 'loop', size(500, 100)), css('tall', 'loop align="0 1"', size(100, 300)), css('cover', 'loop fit="cover" align="1 0.5"', size(100, 300)),
+      css('none', 'loop fit="none"', size(300, 300)), css('down', 'loop fit="scale-down"', size(100, 100)), css('ignore', 'loop reduced-motion="ignore"', small),
+      css('bounce', 'loop="3" bounce speed="2" direction="-1" render="css"', small), css('part', 'loop segment="15,45"', small),
+    ].join('')),
+    below: page(css('top', 'loop', small) + '<div style="height:6000px"></div>' + css('once', 'render="css"', small) + '<div style="height:3000px"></div>'),
+    mixed: page(css('wide', 'loop', small) + css('engine', 'loop', small, 'line') + css('script', 'loop', small) + css('asked', 'loop render="engine"', small) + css('once', '', small), `<script type="module">import './reach.js'</script>`),
+    script: page('<div id="here" style="width:300px"></div>', '<script type="module" src="./css.js"></script>'),
+  }
+  mkdirSync(new URL('css/', site))
+  write('css/crossing.json', JSON.stringify(crossing))
+  write('css/line.json', readFileSync(new URL('../example/check.json', import.meta.url), 'utf8'))
+  write('css/reach.js', `document.querySelector('#script')?.pause?.()`)
+  write('css/css.js', `import { markup } from '@bloddie/vite/markup'
+import crossing from './crossing.json?bloddie&render=css'
+document.querySelector('#here').innerHTML = markup(crossing, { autoplay: true, loop: true })`)
   for (const [name, html] of Object.entries(pages)) write(`${name}.html`, html)
+  for (const [name, html] of Object.entries(cssPages)) write(`css/${name}.html`, html)
   const { default: bloddie } = (await import('../dist/index.js' as string)) as typeof import('../src/plugin.ts')
-  await build({
-    root: fileURLToPath(site),
-    base: './',
-    logLevel: 'warn',
-    build: { rollupOptions: { input: Object.keys(pages).map((name) => fileURLToPath(new URL(`${name}.html`, site))) } },
-    plugins: [bloddie()],
-  })
+  const make = (root: URL, outDir: string, names: string[], options?: Parameters<typeof bloddie>[0]) =>
+    build({
+      root: fileURLToPath(root),
+      base: './',
+      logLevel: 'warn',
+      build: { rollupOptions: { input: names.map((name) => fileURLToPath(new URL(`${name}.html`, root))) }, outDir, emptyOutDir: true },
+      plugins: [bloddie(options)],
+    })
+  await make(site, 'dist', Object.keys(pages), { css: false })
+  await make(new URL('css/', site), '../dist/css', Object.keys(cssPages))
 }

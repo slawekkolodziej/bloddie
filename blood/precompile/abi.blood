@@ -23,7 +23,7 @@ pub fn bc_asset(h: u64, kind: u32, index: u32, data: [u8]) -> i32 { asset(h, kin
 pub fn bc_picture(h: u64, frame: f32, most: u32) -> i32 { picture(h, frame, most) }
 
 @export("bc_sheets")
-pub fn bc_sheets(h: u64, name: [u8], most: u32) -> i32 { sheet(h, name, most) }
+pub fn bc_sheets(h: u64, name: [u8], first: f32, last: f32, most: u32) -> i32 { sheet(h, name, first, last, most) }
 
 @export("bc_write")
 pub fn bc_write(h: u64) -> i32 { write(h) }

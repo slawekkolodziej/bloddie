@@ -20,6 +20,8 @@ priv struct Writer {
     /// How each of them ends, for clips, which know that from the start.
     clips: Vec<str>
     ids: u32
+    /// What they all start with.
+    prefix: str
     pen: Option<dlist.Span>
     /// Where masks and filters have to work.
     area: geom.Rect
@@ -31,7 +33,7 @@ pub fn svg(l: dlist.List, images: [str], w: f32, h: f32) -> str fails { Unfit } 
     // A bit more than the picture, so that what a blur brings in from outside is there.
     let (w1, h1) = (l.width.to_f32(), l.height.to_f32())
     let area = geom.Rect { x0: -0.25 * w1, y0: -0.25 * h1, x1: 1.25 * w1, y1: 1.25 * h1 }
-    let body = part(l, 0, l.ops.len(), area, images, mut ids)?
+    let body = part(l, 0, l.ops.len(), area, images, "", mut ids)?
     if body.is_empty() { return "" }
     let size = ""
     put_num(mut size, w, 3)
@@ -42,8 +44,8 @@ pub fn svg(l: dlist.List, images: [str], w: f32, h: f32) -> str fails { Unfit } 
 
 /// The elements for the ops from `from` to `to`, whose groups and clips all end in there. `ids` counts the names
 /// that are taken, and nothing outside of `area` shows.
-pub fn part(l: dlist.List, from: u64, to: u64, area: geom.Rect, images: [str], mut ids: u32) -> str fails { Unfit } {
-    let s = Writer { open: [[]], clips: [""], ids, pen: .None, area }
+pub fn part(l: dlist.List, from: u64, to: u64, area: geom.Rect, images: [str], prefix: str, mut ids: u32) -> str fails { Unfit } {
+    let s = Writer { open: [[]], clips: [""], ids, prefix: prefix.clone(), pen: .None, area }
     for i in from..to {
         let op = l.ops[i]
         match op {
@@ -129,7 +131,7 @@ priv fn name(mut s: Writer) -> str {
     let n = s.ids
     s.ids += 1
     let letter = LETTERS[(n % 26).to_u64()..(n % 26).to_u64() + 1]
-    if n < 26 { letter.clone() } else { "$letter${n / 26}" }
+    if n < 26 { "${s.prefix}$letter" } else { "${s.prefix}$letter${n / 26}" }
 }
 
 priv fn append(mut s: Writer, text: str, blend: dlist.Blend) {

@@ -1,4 +1,5 @@
 /** What a page says before any script has run. Runs in build tools and on servers alike. */
+import { write, type Attributes, type Elements } from './elements.ts'
 
 export interface CompiledAnimation {
   /** For `src` of a player: the compiled file, or in development the source. */
@@ -9,6 +10,8 @@ export interface CompiledAnimation {
   still?: string
   /** The frame in that picture. */
   stillFrame?: number
+  /** With `render=css`, if it can be: the animation without any player. */
+  elements?: Elements
 }
 
 const escape = (text: string) => text.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
@@ -26,7 +29,7 @@ export function position(align: string | undefined) {
 }
 
 /** The `<img>` that goes into a `<bloddie-player>` with these attributes. */
-export function picture({ still, stillFrame, width, height }: CompiledAnimation, attributes: Record<string, string | undefined> = {}) {
+export function picture({ still, stillFrame, width, height }: CompiledAnimation, attributes: Attributes = {}) {
   if (!still) return ''
   // As for the canvas: what the page says about the ratio comes before that of the file.
   const w = Number(attributes.width) || width
@@ -37,10 +40,16 @@ export function picture({ still, stillFrame, width, height }: CompiledAnimation,
   return `<img data-still="${stillFrame}" src="${escape(still)}" width="${w}" height="${h}" alt=""${loading}${style && ` style="${style}"`}>`
 }
 
+const tag = (attributes: Attributes) =>
+  `<bloddie-player${Object.entries(attributes).map(([name, value]) => (value ? ` ${name}="${escape(value)}"` : value === '' ? ` ${name}` : '')).join('')}>`
+
+const styled = ({ styles, html }: ReturnType<typeof write>) => `<style>${styles.join('')}</style>${html}`
+
 /** A whole `<bloddie-player>`, for templates on a server. Attributes are those of the element. */
 export function markup(animation: CompiledAnimation, attributes: Record<string, string | number | boolean | undefined> = {}) {
-  const all: Record<string, string | undefined> = { src: animation.src, width: `${animation.width}`, height: `${animation.height}` }
+  const all: Attributes = { src: animation.src, width: `${animation.width}`, height: `${animation.height}` }
   for (const [name, value] of Object.entries(attributes)) if (value !== undefined && value !== false) all[name] = value === true ? '' : `${value}`
-  const text = Object.entries(all).map(([name, value]) => (value ? ` ${name}="${escape(value)}"` : ` ${name}`)).join('')
-  return `<bloddie-player${text}>${picture(animation, all)}</bloddie-player>`
+  if (animation.elements) Object.assign(all, { src: undefined, 'data-css': '' })
+  if (animation.elements) return `${tag(all)}${styled(write(animation.elements, all))}</bloddie-player>`
+  return `${tag(all)}${picture(animation, all)}</bloddie-player>`
 }

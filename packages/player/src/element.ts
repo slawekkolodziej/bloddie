@@ -88,6 +88,8 @@ export class BloddiePlayer extends Base {
   }
 
   connectedCallback() {
+    // Its elements are in the page, and a shadow root would hide them.
+    if (COMPILED && this.hasAttribute('data-css')) return
     if (!this.#canvas) {
       if (!sheet) {
         sheet = new CSSStyleSheet()

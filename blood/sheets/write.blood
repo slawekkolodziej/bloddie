@@ -1,8 +1,10 @@
 /// The elements and their CSS.
 ///
 /// Every length is a part of the box it is in, so all of it is as large as the page makes the outermost box. What
-/// moves counts in parts of that one: WebKit rounds an element to whole pixels before it takes parts of it. What moves is a `<div>` around a still `<svg>`: Chrome moves an
-/// `<svg>`, or a part of one, by `translate`, `rotate` and `scale` on the main thread.
+/// moves counts in parts of that one: WebKit rounds an element to whole pixels before it takes parts of it.
+///
+/// What moves is a `<div>` around a still `<svg>`: Chrome moves an `<svg>`, or a part of one, by `translate`, `rotate`
+/// and `scale` on the main thread. The outermost box, and how long and how often it all plays, are up to who uses it.
 namespace sheets
 
 priv struct Writer {
@@ -19,30 +21,29 @@ priv struct Writer {
     t: Vec<f32>
     /// Of the picture.
     width: f32
+    area: f32
 }
 
-pub struct Page { pub html: str, pub css: str, pub elements: u32 }
+pub struct Page {
+    pub html: str
+    pub css: str
+    pub elements: u32
+    /// Of all elements together, in pictures. Browsers keep the pixels of each.
+    pub area: f32
+}
 
 /// `shots` are in order, in pairs: at a frame, and right before the next or the end. `end` is when it starts over.
-pub fn page(move shots: Vec<Shot>, end: f32, fps: f32, name: str, move images: Vec<str>) -> Page fails { Unfit } {
+pub fn page(move shots: Vec<Shot>, end: f32, name: str, move images: Vec<str>) -> Page fails { Unfit } {
     let runs: Vec<Run> = [Run { from: 0, to: s.list.ops.len() } for s in shots]
     let all = nodes(shots, runs, 0)?
     let (w, h) = (shots[0].list.width.to_f32(), shots[0].list.height.to_f32())
     let (first, last) = (shots[0].at, end)
     let t: Vec<f32> = [(s.at - first) / (last - first) for s in shots]
     t[t.len() - 1] = 1.0
-    let s = Writer { name: name.clone(), shots, images, css: "", count: 0, ids: 0, known: Map.new(), t, width: w }
+    let s = Writer { name: name.clone(), shots, images, css: "", count: 0, ids: 0, known: Map.new(), t, width: w, area: 0.0 }
     let html = ""
     write(mut s, move all, geom.Rect { x0: 0.0, y0: 0.0, x1: w, y1: h }, mut html)?
-    let css = ".$name{position:relative;overflow:hidden;container-type:inline-size;aspect-ratio:"
-    still.put_num(mut css, w, 0)
-    css.push("/")
-    still.put_num(mut css, h, 0)
-    css.push("}.$name *{position:absolute}.$name svg{width:100%;height:100%}.$name :where(div){animation:")
-    still.put_num(mut css, (last - first) / fps, 3)
-    css.push("s linear infinite}@media(prefers-reduced-motion:reduce){.$name :where(div){animation-play-state:paused}}")
-    css.push(s.css)
-    Page { html: "<div class=\"$name\">$html</div>", css, elements: s.count }
+    Page { html, css: s.css, elements: s.count, area: s.area / (w * h) }
 }
 
 priv fn write(mut s: Writer, move all: Vec<Node>, frame: geom.Rect, mut html: str) fails { Unfit } {
@@ -53,6 +54,7 @@ priv fn write(mut s: Writer, move all: Vec<Node>, frame: geom.Rect, mut html: st
         match move n {
             .One { sheet } => {
                 let rule = place(sheet.bounds, frame)
+                s.area += (sheet.bounds.x1 - sheet.bounds.x0) * (sheet.bounds.y1 - sheet.bounds.y0)
                 motion(mut s, sheet, mut rule)
                 html.push("<div class=\"$id\"><svg preserveAspectRatio=\"none\" viewBox=\"")
                 let b = sheet.bounds
@@ -82,7 +84,7 @@ priv fn write(mut s: Writer, move all: Vec<Node>, frame: geom.Rect, mut html: st
 
 priv fn content(mut s: Writer, p: Part) -> str fails { Unfit } {
     if p.gain != 1.0 { brighten(mut s.shots[p.shot].list, p.run, p.gain) }
-    let body = still.part(s.shots[p.shot].list, p.run.from, p.run.to, covered(s.shots[p.shot].list, p.run), s.images, mut s.ids) catch { still.Unfit { reason } => fail Unfit { reason } }
+    let body = still.part(s.shots[p.shot].list, p.run.from, p.run.to, covered(s.shots[p.shot].list, p.run), s.images, s.name, mut s.ids) catch { still.Unfit { reason } => fail Unfit { reason } }
     if near(p.place, geom.IDENTITY, 0.0001) { return body }
     let g = "<g transform=\""
     still.put_mat(mut g, p.place)

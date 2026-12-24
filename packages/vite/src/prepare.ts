@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { moduleUrls } from '../../player/src/worker/modules.ts'
-import { compile, UnfitError, type Moment } from './compile.ts'
+import { compile, UnfitError, type Moment, type Sheets } from './compile.ts'
 
 export interface Limits {
   /** Pictures up to this many bytes, compressed, go into the page itself. */
@@ -23,14 +23,21 @@ export interface Prepared {
   width: number
   height: number
   still: { frame: number; svg: string; size: number } | undefined
+  /** With the size that it adds to a page, and larger images apart. `bloddie:0` stands for the URL of the first. */
+  elements: (Sheets & { size: number; images: { type: string; data: Buffer }[] }) | undefined
+  /** Why there are none. */
+  elementsProblem: string | undefined
+  /** The size of the source, as a server sends it. */
+  before: number
   report: string
 }
 
 const names = Object.keys(moduleUrls)
-const kb = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`
+export const kb = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`
 const zipped = (data: Uint8Array | string) => gzipSync(data, { level: 9 }).length
 
-export async function prepare(file: string, moment: Moment | undefined, limits: Limits): Promise<Prepared> {
+/** With `segment`, also as elements, which takes longer: all frames are compared. */
+export async function prepare(file: string, moment: Moment | undefined, limits: Limits, segment?: readonly number[]): Promise<Prepared> {
   const source = await readFile(file)
   const extension = /\.[^.]*$/.exec(file)![0]
   const name = basename(file, extension)
@@ -39,7 +46,7 @@ export async function prepare(file: string, moment: Moment | undefined, limits: 
   const load = ({ path }: { path: string }) =>
     /^https?:/.test(path) ? undefined : readFile(join(dirname(file), path)).catch(() => void missing.push(path))
   try {
-    const { data, still, stillProblem, needs, modules, width, height } = await compile(source, { load, ...(moment && { still: moment }) })
+    const { data, still, stillProblem, elements, elementsProblem, needs, modules, width, height } = await compile(source, { load, ...(moment && { still: moment }), ...(segment && { elements: segment }) })
     const uses = names.filter((_, i) => modules & (1 << i)).join(', ') || 'the core only'
     const notes = [`${kb(before)} -> ${kb(data.length)}`, `needs ${uses}`]
     if (missing.length) notes.push(`not found: ${missing.join(', ')}`)
@@ -52,7 +59,7 @@ export async function prepare(file: string, moment: Moment | undefined, limits: 
         notes.push(`picture ${kb(size)}`)
       }
     } else if (moment) notes.push(`no picture: ${stillProblem ?? 'it starts empty'}`)
-    return { name, data, extension: '.blo', hash: `#${needs}`, width, height, still: picture, report: notes.join(', ') }
+    return { name, data, extension: '.blo', hash: `#${needs}`, width, height, still: picture, elements: elements && apart(elements), elementsProblem, before, report: notes.join(', ') }
   } catch (error) {
     if (!(error instanceof UnfitError)) throw error
     let size = { w: 0, h: 0 }
@@ -61,8 +68,19 @@ export async function prepare(file: string, moment: Moment | undefined, limits: 
     } catch {
       // Then the player finds out.
     }
-    return { name, data: source, extension, hash: '', width: size.w, height: size.h, still: undefined, report: `not compiled: ${error.message}` }
+    return { name, data: source, extension, hash: '', width: size.w, height: size.h, still: undefined, elements: undefined, elementsProblem: error.message, before, report: `not compiled: ${error.message}` }
   }
+}
+
+/** Takes images out of the page, unless they are smaller than what it takes to ask for them. */
+function apart(elements: Sheets) {
+  const all = new Map<string, string>()
+  const html = elements.html.replace(/data:image\/(\w+)[^,]*,([^"]{1000,})/g, (_, type, data) => {
+    if (!all.has(data)) all.set(data, type)
+    return `bloddie:${[...all.keys()].indexOf(data)}`
+  })
+  const images = [...all].map(([data, type]) => ({ type, data: Buffer.from(data, 'base64') }))
+  return { ...elements, html, images, size: zipped(html + elements.css) }
 }
 
 /** Shorter than base64, and compresses better. */

@@ -2,7 +2,7 @@
  * Goes into pages with animations instead of the player. That is worth its download once an animation is
  * near the viewport, and no picture is waiting for anything but idle time.
  */
-const all = [...document.querySelectorAll('bloddie-player')]
+const all = [...document.querySelectorAll('bloddie-player:not([data-css])')]
 const load = () => import('./element.js' as string)
 
 function watch() {

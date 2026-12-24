@@ -22,7 +22,7 @@ priv fn film(n: u64, maps: (f32) -> Vec<geom.Mat>, grows: bool) -> Vec<Shot> {
     shots
 }
 
-priv fn made(move shots: Vec<Shot>, n: f32) -> Page fails { Unfit } { page(move shots, n, 10.0, "b", [])? }
+priv fn made(move shots: Vec<Shot>, n: f32) -> Page fails { Unfit } { page(move shots, n, "b", [])? }
 
 test "what moves is one box with two keyframes, and all lengths are parts of something" {
     let p = made(film(10, { at => [geom.Mat.translate(at * 5.0, 0.0)] }, false), 10.0)?
@@ -31,7 +31,6 @@ test "what moves is one box with two keyframes, and all lengths are parts of som
     assert p.css.contains("translate:0cqw 0cqw}")
     assert p.css.contains("100%{translate:49.99cqw 0cqw}")
     assert !p.css.contains("px")
-    assert p.css.contains("animation:1s linear infinite")
     assert p.html.contains("<div class=\"b0\"><svg preserveAspectRatio=\"none\" viewBox=\"-2 -2 404 404\">")
 }
 

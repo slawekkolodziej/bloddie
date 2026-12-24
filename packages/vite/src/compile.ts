@@ -1,7 +1,9 @@
 /** Lottie to a compiled animation, with the compiler in compiler.wasm. Knows nothing about bundlers. */
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { deflateRawSync } from 'node:zlib'
 import { BINARY } from '../../player/src/worker/modules.ts'
+import type { Elements } from './elements.ts'
 
 interface Exports {
   memory: WebAssembly.Memory
@@ -13,7 +15,7 @@ interface Exports {
   bc_warnings(h: bigint): number
   bc_asset(h: bigint, kind: number, index: number, ptr: number, len: number): number
   bc_picture(h: bigint, frame: number, most: number): number
-  bc_sheets(h: bigint, name: number, nameLen: number, most: number): number
+  bc_sheets(h: bigint, name: number, nameLen: number, first: number, last: number, most: number): number
   bc_write(h: bigint): number
   bc_out(h: bigint, ptr: number, len: number): number
 }
@@ -33,11 +35,8 @@ export interface CompileOptions {
    * a loop that starts empty one from its middle.
    */
   still?: Moment
-  /**
-   * Also as elements that only CSS moves, all names in them starting with this. An experiment: the plugin does not
-   * use it. Images are in it whatever their size.
-   */
-  elements?: string
+  /** Also as elements that only CSS moves: these frames, or all if it is empty. */
+  elements?: readonly number[]
   /** Deflate the result, for hosts that only compress files they know. The player inflates it. On by default. */
   pack?: boolean
 }
@@ -58,18 +57,18 @@ export interface Still {
   frame: number
 }
 
-/** An animation in which things only move, turn, grow and fade, without an engine or any other script. */
-export interface Elements {
-  /** One element, as wide as what it is in and as high as it has to be for that. */
-  html: string
-  css: string
+export interface Sheets extends Elements {
+  /** How many elements there are. */
+  count: number
+  /** What they cover together, in times of the picture. Browsers keep the pixels of each. */
+  area: number
 }
 
 export interface Compiled {
   still: Still | undefined
   /** Why there is no still, if one was asked for. */
   stillProblem: string | undefined
-  elements: Elements | undefined
+  elements: Sheets | undefined
   /** Why there are none, if they were asked for. */
   elementsProblem: string | undefined
   data: Uint8Array
@@ -99,7 +98,7 @@ const PACKED = 0xb2
 
 let compiler: WebAssembly.Module | undefined
 
-export async function compile(source: Uint8Array, { load, still: moment, elements: name, pack = true }: CompileOptions = {}): Promise<Compiled> {
+export async function compile(source: Uint8Array, { load, still: moment, elements: segment, pack = true }: CompileOptions = {}): Promise<Compiled> {
   compiler ??= new WebAssembly.Module(readFileSync(new URL('../dist/compiler.wasm', import.meta.url)))
   // An instance for each file: a trap leaves nothing behind, and memory is freed as a whole.
   const x = new WebAssembly.Instance(compiler).exports as unknown as Exports
@@ -125,9 +124,9 @@ export async function compile(source: Uint8Array, { load, still: moment, element
     const data = await load!({ kind: kind === '0' ? 'image' : 'font', index: Number(index), path })
     if (data) x.bc_asset(h, Number(kind), Number(index), ...put(data))
   }
-  const [info] = put(new Uint8Array(24))
-  x.bc_info(h, info, 6)
-  const [width, height, frameRate, firstFrame, lastFrame, modules] = new Float32Array(x.memory.buffer, info, 6)
+  const [info] = put(new Uint8Array(36))
+  x.bc_info(h, info, 9)
+  const [width, height, frameRate, firstFrame, lastFrame, modules, loops, speed, bounce] = new Float32Array(x.memory.buffer, info, 9)
   const warnings = lines(x.bc_warnings(h))
   const length = x.bc_write(h)
   if (length < 0) throw new UnfitError(new TextDecoder().decode(output(x.bc_out(h, 0, 0))))
@@ -152,14 +151,20 @@ export async function compile(source: Uint8Array, { load, still: moment, element
       if (length) break
     }
   }
-  let elements: Elements | undefined
+  let elements: Sheets | undefined
   let elementsProblem: string | undefined
-  if (name) {
-    const length = x.bc_sheets(h, ...put(new TextEncoder().encode(name)), 0xffffffff)
+  if (segment) {
+    const [from, to] = segment.length ? [Math.max(segment[0]!, firstFrame!), Math.min(segment[1]!, lastFrame!)] : [firstFrame!, lastFrame!]
+    // Two animations on one page must not share names, and one that is there twice should.
+    const name = `b${createHash('sha256').update(source).update(`${from} ${to}`).digest('hex').slice(0, 6)}_`
+    const length = x.bc_sheets(h, ...put(new TextEncoder().encode(name)), from, to, 0xffffffff)
     const text = new TextDecoder().decode(output(x.bc_out(h, 0, 0)))
-    const end = text.lastIndexOf('\n')
     if (length < 0) elementsProblem = text
-    else elements = { html: text.slice(0, end), css: text.slice(end + 1) }
+    else {
+      const [head, html, css] = text.split('\n') as [string, string, string]
+      const [count, area, ...rests] = head.split(' ').map(Number)
+      elements = { html, css, width: width!, height: height!, seconds: (to - from) / frameRate!, rests: rests as [number, number], settings: { loops: loops!, speed: speed!, bounce: !!bounce }, count: count!, area: area! }
+    }
   }
   const needs = modules! | BINARY
   return { data, elements, elementsProblem, still, stillProblem, modules: modules!, needs, width: width!, height: height!, frameRate: frameRate!, firstFrame: firstFrame!, lastFrame: lastFrame!, warnings }

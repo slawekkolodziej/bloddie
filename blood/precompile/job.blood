@@ -50,11 +50,13 @@ pub fn open(data: [u8]) -> u64 {
 /// 0, or why the file could not be opened.
 pub fn problem(h: u64) -> i32 { with_job(h) { mut j => j.problem } }
 
-/// Width, height, frame rate, first and last frame, and the modules it takes to draw it.
+/// Width, height, frame rate, first and last frame, the modules it takes to draw it, and how the file wants to be
+/// played: how often, how fast, and whether there and back.
 pub fn info(h: u64, mut out: [f32]) -> i32 {
     with_job(h) { mut j =>
         let c = j.anim.comp
-        let all = [c.width, c.height, c.fps, c.in_point, c.out_point, eval.needs(c).to_f32()]
+        let s = j.anim.settings
+        let all = [c.width, c.height, c.fps, c.in_point, c.out_point, eval.needs(c).to_f32(), s.loops.to_f32(), s.speed, if s.bounce { 1.0 } else { 0.0 }]
         for i in 0..std.num.min(all.len(), out.len()) { out[i] = all[i] }
         0
     }
@@ -195,15 +197,32 @@ pub fn picture(h: u64, frame: f32, most: u32) -> i32 {
 /// All frames of more than this many points together would not fit into memory.
 priv const MOST_POINTS: u64 = 100_000_000
 
-/// The animation as elements and their CSS, with a line break after the elements. All names in it start with `name`.
-pub fn sheet(h: u64, name: [u8], most: u32) -> i32 {
+/// Where to stand still for somebody who wants less motion, in parts of the way: as the player does it, at the marker
+/// for that or at the first of `parts` where there is something to see.
+priv fn rest(j: Job, shots: Vec<sheets.Shot>, last: f32, parts: [f32]) -> f32 {
+    let first = shots[0].at
+    for m in j.anim.comp.markers {
+        let letters: Vec<u8> = [c | 32 for c in j.anim.comp.names.at(m.name) if (c | 32) >= 'a' && (c | 32) <= 'z']
+        if letters == b"reducedmotion" { return geom.clamp((m.start - first) / (last - first), 0.0, 1.0) }
+    }
+    for p in parts {
+        for op in shots[(p * (shots.len() - 1).to_f32()).to_u64()].list.ops { if op is .Fill { .. } || op is .Image { .. } { return p } }
+    }
+    parts[0]
+}
+
+/// The frames from `first` to `last`, or all if those are the same, as elements and their CSS. The first line has how
+/// many elements there are, how many times the picture they cover, and where a loop and what plays once stand still
+/// for somebody who wants less motion. The elements are the second line. All names in it start with `name`.
+pub fn sheet(h: u64, name: [u8], first: f32, last: f32, most: u32) -> i32 {
     with_job(h) { mut j =>
+        if j.slots { return unfit(mut j, "it has slots, which scripts fill") }
         if prepared(mut j) is .Some(reason) { return unfit(mut j, reason) }
         let shared = engine.Shared.new()
         let used: Vec<bool> = [false for _ in j.anim.comp.images]
         let shots: Vec<sheets.Shot> = []
         let points: u64 = 0
-        let (first, last) = (j.anim.comp.in_point, j.anim.comp.out_point)
+        let (first, last) = if last > first { (first.max(j.anim.comp.in_point), last.min(j.anim.comp.out_point)) } else { (j.anim.comp.in_point, j.anim.comp.out_point) }
         let frame = first
         while frame < last {
             for part in [0.0f32, 0.95] {
@@ -222,8 +241,9 @@ pub fn sheet(h: u64, name: [u8], most: u32) -> i32 {
         }
         if shots.len() < 4 { return unfit(mut j, "it does not move") }
         let images = image_texts(j, used, most) catch { still.Unfit { reason } => return unfit(mut j, reason) }
-        let page = sheets.page(move shots, last, j.anim.comp.fps, std.text.from_utf8_lossy(name), move images) catch { sheets.Unfit { reason } => return unfit(mut j, reason) }
-        answer(mut j, "${page.html}\n${page.css}")
+        let rests = "${rest(j, shots, last, [0.5, 0.25, 0.75, 0.0])} ${rest(j, shots, last, [1.0, 0.5, 0.75, 0.0])}"
+        let page = sheets.page(move shots, last, std.text.from_utf8_lossy(name), move images) catch { sheets.Unfit { reason } => return unfit(mut j, reason) }
+        answer(mut j, "${page.elements} ${page.area} $rests\n${page.html}\n${page.css}")
     }
 }
 
