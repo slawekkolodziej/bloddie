@@ -29,7 +29,7 @@ priv fn hold(mut s: Script, e: u32, n: u32) -> u32 {
     if n > x.cap {
         x.held = s.held.len().to_u32()
         x.cap = n * 2
-        for _ in 0..x.cap { put(mut s.held, 0) }
+        fill(mut s.held, x.cap.to_u64(), 0)
     }
     s.spots[e] = x
     x.held

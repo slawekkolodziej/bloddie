@@ -50,10 +50,13 @@ expressions that are left keep their keyframes in that frame.
 
 - **Random values repeat.** `random`, `gaussRandom`, `wiggle` and `noise` depend on the frame, the property and the seed.
   The same frame always looks the same, whatever was shown before. lottie-web throws the dice at every evaluation.
+- **`wiggle` is that of After Effects**: smooth, as often as asked, and within the amount. lottie-web ignores the
+  frequency and adds up five random steps for each second so far, all new in every frame: a jitter that grows with time.
 - `velocityAtTime`, `pointOnPath` and eased values are exact where lottie-web interpolates in tables.
 - A layer that turns along its path follows the keyframes of its position, as in lottie-web, also when an expression
   moves it.
-- An undeclared variable can be assigned, as in After Effects. In lottie-web it throws.
+- An undeclared variable can be assigned, and `thisComp.duration` is known, as in After Effects. In lottie-web both
+  throw, so there a file may show its bare keyframes where After Effects and Bloddie move.
 - `sourceRectAtTime` measures embedded glyphs and guesses for other fonts, which only the page has. Solids, images and
   precompositions answer their size, where lottie-web answers 100 by 100.
 - A number becomes text with at most 15 digits, so `0.1 + 0.2` is `0.3`.
