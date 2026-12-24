@@ -72,8 +72,9 @@ test "round strokes cover exactly the points within half the width" (seed: u64) 
         for _ in 0..60u32 {
             let q = vec2(rng.range_f32(-20.0, 120.0), rng.range_f32(-20.0, 120.0))
             let d = distance_to(flat, q)
-            if d < width * 0.5 - 0.08 { assert winding_at(p, q) != 0 }
-            if d > width * 0.5 + 0.08 { assert winding_at(p, q) == 0 }
+            let painted = winding_at(p, q) != 0
+            assert painted || d > width * 0.5 - 0.08
+            assert !painted || d < width * 0.5 + 0.08
         }
     }
 }
@@ -136,4 +137,11 @@ test "stroke keeps an exact reversal of slanted lines in place" {
     for join in [Join.Miter, Join.Round, Join.Bevel] {
         assert stroked(p, Pen { width: 45.195812, join }).bounds().x1 < 140.0
     }
+}
+
+test "stroke goes round a hairpin whose offset turns back right at the end" {
+    let p = Path.new()
+    p.move_to(vec2(18.482567, 7.9263687))
+    p.cubic_to(vec2(62.4974, 99.86979), vec2(30.874296, 47.790554), vec2(25.377716, 43.087193))
+    assert winding_at(stroked(p, Pen { width: 9.63174 }), vec2(32.4031, 58.96973)) != 0
 }

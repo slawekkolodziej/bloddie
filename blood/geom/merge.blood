@@ -8,8 +8,8 @@ namespace geom
 @derive(Copy)
 priv struct Half { from: GridPoint, to: GridPoint, src: u32, t0: f32, t1: f32, used: bool }
 
-/// Combines the areas of `a` and `b`, replacing `out`. Curves stay curves; where outlines meet
-/// they are off by at most `tol`. Outer contours of the result run clockwise and holes
+/// Combines the areas of `a` and `b`, replacing `out`. Curves stay curves; only the points where
+/// outlines cross are approximate, by at most `tol`. Outer contours of the result run clockwise and holes
 /// counterclockwise, so either fill rule shows it. Input too intricate to resolve in reasonable
 /// time (tens of thousands of crossings) comes back as `Merge`.
 pub fn merge(a: Path, b: Path, op: MergeOp, tol: f32, mut s: Scratch, mut out: Path) {
@@ -26,7 +26,7 @@ pub fn merge(a: Path, b: Path, op: MergeOp, tol: f32, mut s: Scratch, mut out: P
         let step = if tol > 1e-6 { tol } else { 1e-6 }
         let fine = step.max((box.x1 - box.x0).max(box.y1 - box.y0) * 1e-6)
         s.plane.begin(box, fine / 16.0)
-        let ok = s.plane.load(a, false, fine * 0.5, mut s.contour) && s.plane.load(b, true, fine * 0.5, mut s.contour) && s.plane.arrange()
+        let ok = s.plane.load(a, false, fine, mut s.contour) && s.plane.load(b, true, fine, mut s.contour) && s.plane.arrange()
         if ok {
             s.plane.find_boundary(op)
             s.plane.trace(mut out)

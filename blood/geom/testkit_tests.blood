@@ -1,6 +1,7 @@
 /// Measuring helpers shared by the geometry tests.
 namespace geom
 
+@derive(Copy)
 priv struct Hit { x: f32, w: i32 }
 
 /// Area a nonzero (or even-odd) fill of `p` covers, by `rows` exact horizontal cuts.

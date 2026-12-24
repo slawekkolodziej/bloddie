@@ -29,8 +29,12 @@ priv struct Cut { edge: u32, along: i64, at: GridPoint }
 /// Reusable memory for [[merge]].
 pub struct Plane {
     pub segs: Vec<Seg>
+    /// Sorted by both ends, no two alike.
     pub edges: Vec<Edge>
-    next: Vec<Edge>
+    /// New and cut edges, still to be sorted into `edges`.
+    pub fresh: Vec<Edge>
+    /// The edges the last round left alone, in order.
+    kept: Vec<Edge>
     cuts: Vec<Cut>
     pub origin: Vec2
     pub unit: f32
@@ -41,7 +45,7 @@ pub struct Plane {
 }
 
 pub fn Plane.new() -> Plane {
-    Plane { segs: [], edges: [], next: [], cuts: [], origin: ORIGIN, unit: 1.0, starts: [], items: [], halves: [], ring: [] }
+    Plane { segs: [], edges: [], fresh: [], kept: [], cuts: [], origin: ORIGIN, unit: 1.0, starts: [], items: [], halves: [], ring: [] }
 }
 
 /// Limits that no real animation reaches; beyond them [[merge]] gives up instead of stalling.
@@ -54,6 +58,8 @@ const MAX_ROUNDS: u32 = 12
 pub fn Plane.begin(mut g: Plane, box: Rect, unit: f32) {
     g.segs.clear()
     g.edges.clear()
+    g.fresh.clear()
+    g.kept.clear()
     g.origin = vec2(0.5 * (box.x0 + box.x1), 0.5 * (box.y0 + box.y1))
     g.unit = unit.max((box.x1 - box.x0).max(box.y1 - box.y0) / GRID_MAX)
 }
@@ -79,7 +85,7 @@ pub fn Plane.load(mut g: Plane, p: Path, second: bool, tol: f32, mut c: Contour)
         let end = c.segs[n - 1].c.p3
         // Fills close open contours.
         if end != c.segs[0].c.p0 { g.add_seg(Seg { c: Cubic.line(end, c.segs[0].c.p0), line: true }, second, tol) }
-        if g.edges.len() > MAX_EDGES { return false }
+        if g.fresh.len() > MAX_EDGES { return false }
     }
     true
 }
@@ -94,7 +100,7 @@ priv fn Plane.add_seg(mut g: Plane, s: Seg, second: bool, tol: f32) {
         let t1 = if i == n { 1.0 } else { i.to_f32() / n.to_f32() }
         let to = g.snap(s.c.knot_at(t1))
         if to != from {
-            g.edges.push(edge_between(from, to, if second { 0 } else { 1 }, if second { 1 } else { 0 }, src, t0, t1, true))
+            g.fresh.push(edge_between(from, to, if second { 0 } else { 1 }, if second { 1 } else { 0 }, src, t0, t1, true))
             from = to
             t0 = t1
         }
@@ -115,35 +121,50 @@ pub fn Plane.arrange(mut g: Plane) -> bool {
         if !g.find_cuts(mut tests) { return false }
         if g.cuts.len() == 0 { return true }
         g.apply_cuts()
-        if g.edges.len() > MAX_EDGES * 4 { return false }
+        if g.kept.len() + g.fresh.len() > MAX_EDGES * 4 { return false }
     }
     // Rounding can keep moving edges across each other by one grid step; that is invisible.
     g.unify()
     true
 }
 
-/// Sorts edges and folds those on the same two points into one.
+/// Sorts the fresh edges in with the kept ones. Edges on the same two points become one, or
+/// none when they cancel.
 priv fn Plane.unify(mut g: Plane) {
-    g.edges.sort_unstable_by { x, y =>
-        if x.a.key != y.a.key { x.a.key.cmp(y.a.key) } else if x.b.key != y.b.key { x.b.key.cmp(y.b.key) } else { x.src.cmp(y.src) }
+    g.fresh.sort_unstable_by { x, y => if x.sorts_before(y) { Ordering.Less } else if y.sorts_before(x) { Ordering.Greater } else { Ordering.Equal } }
+    g.edges.clear()
+    let (i, k) = (0u64, 0u64)
+    while i < g.kept.len() || k < g.fresh.len() {
+        let old = k >= g.fresh.len() || (i < g.kept.len() && g.kept[i].sorts_before(g.fresh[k]))
+        let e = if old { g.kept[i] } else { g.fresh[k] }
+        if old { i += 1 } else { k += 1 }
+        fold_edge(mut g.edges, e)
     }
-    let kept: u64 = 0
-    for i in 0..g.edges.len() {
-        let e = g.edges[i]
-        if kept > 0 && g.edges[kept - 1].a == e.a && g.edges[kept - 1].b == e.b {
-            let into = g.edges[kept - 1]
-            into.wa += e.wa
-            into.wb += e.wb
-            into.fresh = into.fresh || e.fresh
-            g.edges[kept - 1] = into
-            continue
-        }
-        if kept > 0 && g.edges[kept - 1].wa == 0 && g.edges[kept - 1].wb == 0 { kept -= 1 }
-        g.edges[kept] = e
-        kept += 1
+    drop_cancelled(mut g.edges)
+}
+
+@inline
+priv fn Edge.sorts_before(e: Edge, f: Edge) -> bool {
+    if e.a.key != f.a.key { e.a.key < f.a.key } else if e.b.key != f.b.key { e.b.key < f.b.key } else { e.src < f.src }
+}
+
+@inline
+priv fn fold_edge(mut edges: Vec<Edge>, e: Edge) {
+    let n = edges.len()
+    if n > 0 && edges[n - 1].a == e.a && edges[n - 1].b == e.b {
+        edges[n - 1].wa += e.wa
+        edges[n - 1].wb += e.wb
+        edges[n - 1].fresh = edges[n - 1].fresh || e.fresh
+        return
     }
-    if kept > 0 && g.edges[kept - 1].wa == 0 && g.edges[kept - 1].wb == 0 { kept -= 1 }
-    g.edges.truncate(kept)
+    drop_cancelled(mut edges)
+    edges.push(e)
+}
+
+@inline
+priv fn drop_cancelled(mut edges: Vec<Edge>) {
+    let n = edges.len()
+    if n > 0 && edges[n - 1].wa == 0 && edges[n - 1].wb == 0 { edges.truncate(n - 1) }
 }
 
 /// Twice the signed area of the triangle `a`, `b`, `p`; positive when `p` is on the side a
@@ -213,13 +234,14 @@ priv fn cut_at(e: Edge, edge: u32, at: GridPoint, mut cuts: Vec<Cut>) {
 
 priv fn Plane.apply_cuts(mut g: Plane) {
     g.cuts.sort_unstable_by { x, y => if x.edge != y.edge { x.edge.cmp(y.edge) } else if x.along != y.along { x.along.cmp(y.along) } else { x.at.key.cmp(y.at.key) } }
-    g.next.clear()
+    g.kept.clear()
+    g.fresh.clear()
     let c: u64 = 0
     for i in 0..g.edges.len() {
         let e = g.edges[i]
         if c >= g.cuts.len() || g.cuts[c].edge.to_u64() != i {
             e.fresh = false
-            g.next.push(e)
+            g.kept.push(e)
             continue
         }
         let (dx, dy) = ((e.b.x() - e.a.x()).to_f64(), (e.b.y() - e.a.y()).to_f64())
@@ -232,11 +254,10 @@ priv fn Plane.apply_cuts(mut g: Plane) {
             if cut.at == from { continue }
             let k = (cut.along.to_f64() / whole).to_f32()
             let t1 = e.t0 + (e.t1 - e.t0) * k.max(0.0).min(1.0)
-            g.next.push(edge_between(from, cut.at, e.wa, e.wb, e.src, t0, t1, true))
+            g.fresh.push(edge_between(from, cut.at, e.wa, e.wb, e.src, t0, t1, true))
             from = cut.at
             t0 = t1
         }
-        if from != e.b { g.next.push(edge_between(from, e.b, e.wa, e.wb, e.src, t0, e.t1, true)) }
+        if from != e.b { g.fresh.push(edge_between(from, e.b, e.wa, e.wb, e.src, t0, e.t1, true)) }
     }
-    std.mem.swap(mut g.edges, mut g.next)
 }
