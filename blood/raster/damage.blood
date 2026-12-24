@@ -100,10 +100,7 @@ priv fn mark_ops(mut marks: Vec<Mark>, mut scopes: Vec<Scope>, l: dlist.List, mu
             }
             .Image { image, mat, alpha, blend, bounds } => {
                 h = mix_f(mix(mix_mat(h, mat), image.to_u64()), alpha, 0.0)
-                if place_image(images, image, mat) is .Some(p) {
-                    while images.list[p.image].levels.len() <= p.level { add_level(mut images.list[p.image]) }
-                    own = area_intersect(area_around(bounds), area_of(p, mat))
-                }
+                if modules & dlist.IMAGES != 0 { own = area_intersect(area_around(bounds), mark_image(mut images, image, mat)) }
                 mode = blend
             }
             .PushClip { path, rule, bounds } => {

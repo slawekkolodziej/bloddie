@@ -115,3 +115,22 @@ test('text that is no text does no harm', async ({ stand }) => {
   await expect.poll(async () => (await ink(stand, odd.length + 1)).count).toBeGreaterThan(300)
   expect(await stand.events('error')).toEqual([])
 })
+
+test('pictographs keep their colors, with the module for images', async ({ stand, browserName }) => {
+  await stand.open({ real: true })
+  await stand.add({ src: sign('\u{1F7E9}') })
+  await expect.poll(async () => (await ink(stand)).count).toBeGreaterThan(300)
+  const [r, g] = (await ink(stand)).color
+  expect(g).toBeGreaterThan(r!)
+  if (browserName === 'chromium') expect(stand.requests).toContain('/dist/images.wasm')
+})
+
+test('without the module for images pictographs have the color of the text', async ({ stand, page, browserName }) => {
+  test.skip(browserName !== 'chromium', blind)
+  await page.route('**/images.wasm', (route) => route.abort())
+  await stand.open({ real: true })
+  await stand.add({ src: sign('\u{1F7E9}') })
+  await expect.poll(async () => (await ink(stand)).count).toBeGreaterThan(300)
+  expect((await ink(stand)).color).toEqual([255, 0, 0])
+  expect(await stand.events('error')).toEqual([])
+})

@@ -11,7 +11,7 @@ export const ZIP = 8
 export const WARP = 16
 /** After Effects expressions. */
 export const EXPR = 32
-/** Decoded images: which are needed, how large, and what they are drawn with. */
+/** Decoded images: which are needed, how large, and drawing them. Glyphs with colors are images too. */
 export const IMAGES = 64
 
 /** In the order of their bits, and written out one by one: bundlers look for exactly this expression. */

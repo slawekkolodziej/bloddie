@@ -108,10 +108,12 @@ Chromium, timing from navigation so that work before the script runs counts too.
 
 A file says how large an image is, which is often many times what the canvas shows. So images are decoded
 for the canvas, and what is kept for later is their files. The engine plans that, in a module of its own
-(`album.blood`, `pictures.blood`); the worker (`images.ts`) downloads, decodes and hands over.
+(`album.blood`, `pictures.blood`), which also has the code that draws them; the worker (`images.ts`) downloads,
+decodes and hands over. Emoji are drawn as images too, so text with them asks for that module, and without it
+gets them in the color of the text.
 
-- **When**: the first frame waits for its own images and no others. After that a few of the coming frames are
-  evaluated with each one drawn, and images are decoded a second before they are seen. If one is late, the
+- **When**: the first frame waits for its own images and no others. After that up to three of the coming frames
+  are evaluated with each one drawn, until all are known, and images are decoded a second before they are seen. If one is late, the
   clock stands still instead of drawing a frame without it. Only a download does not hold it up.
 - **Size**: the size in the file, halved until it is just enough for the largest it gets on the canvas in the
   frames known so far. So it has one to two times the pixels a side that are shown, and most changes of the
@@ -127,11 +129,13 @@ for the canvas, and what is kept for later is their files. The engine plans that
   If the frames on display alone need more, all their images are decoded smaller, at exact sizes. None is left out.
 - **Sharing**: animations with equal images have their pixels once.
 
-Firefox and Safari need the page's main thread for decoding, so there a busy page delays images.
+Firefox and Safari need the page's main thread for decoding, so there a busy page delays images. No browser
+decodes SVG in a worker. Of 3727 files in the corpus, 408 have images and 1 has an SVG among them, so those are
+left out with a warning instead of having the page draw them.
 
 ## Size budget (gzip)
 
-Main-thread entry 3 KB, worker 6 KB, core 78.5 KB. Modules have their limits next to their names in
+Main-thread entry 3 KB, worker 6 KB, core 75.5 KB. Modules have their limits next to their names in
 `scripts/modules.txt`, about 5% above their size: raise one on purpose, or make two of it. Text without
 embedded glyphs loads another 2 KB (`fonts.js`) next to the worker, and files with images
 1.5 KB (`images.js`). `pnpm build` prints all of them, also with brotli. `std.json` is not used in the engine: its

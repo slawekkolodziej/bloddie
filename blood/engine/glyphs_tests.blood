@@ -56,6 +56,16 @@ test "a glyph with colors of its own keeps them" {
     assert spot(px, 5, 28) == 0xFFFF_FFFF
 }
 
+test "without the module for images a glyph with colors is refused" {
+    let h = engine_new()
+    assert have(h, dlist.ALL_MODULES & ~dlist.IMAGES) == 0
+    let id = sign(h)
+    let px = std.Vec.zeroed_u8(40 * 40 * 4)
+    let _ = draw(h, id, mut px)
+    assert give(h, id, 0, 4) == BAD_ARGUMENT
+    assert give(h, id, 0, 1) == 1
+}
+
 test "pictures that do not add up are refused, and late ones ignored" {
     let h = ready()
     let id = sign(h)

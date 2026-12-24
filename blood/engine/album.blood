@@ -3,7 +3,8 @@
 /// A file says how large an image is, which can be many times what the canvas shows. So the evaluator is
 /// asked what the current frame shows, and a few frames that come after it, and each image keeps the largest
 /// size it had. It is decoded at the size of its file halved so many times, whatever is just enough: that is
-/// what looks sharpest when it is drawn, and lasts while its size changes. An image that is needed now makes the clock stand still; others come when there is room.
+/// what looks sharpest when it is drawn, and lasts while its size changes. An image that is needed now makes
+/// the clock stand still; others come when there is room.
 ///
 /// This and pictures.blood are in a module of their own, `images`.
 namespace engine
@@ -63,6 +64,8 @@ pub struct Album {
     /// A bit for each frame of the file that was looked at.
     priv looked: Vec<u64>
     priv left: u64
+    /// So many frames can pass before it is worth to look ahead again.
+    pub calm: f32
     /// Pixels on the canvas in the fullest of them, and of what is decoded for it.
     priv crowd: f32
     priv crowd_halved: f32
@@ -84,7 +87,7 @@ pub struct Album {
 
 pub fn Album.new() -> Album {
     Album {
-        looked: [], left: 0, crowd: 0.0, crowd_halved: 0.0, home: 0, modules: 0, stale: true, since: std.f64.NAN
+        looked: [], left: 0, calm: 0.0, crowd: 0.0, crowd_halved: 0.0, home: 0, modules: 0, stale: true, since: std.f64.NAN
         served: false, waits: false, painted: false, away: false
     }
 }
@@ -104,23 +107,38 @@ priv fn look_ahead(mut a: Anim, mut s: Shared) {
     move_in(mut a, s.home)
     if a.album.stale || a.album.modules != s.evaluator.modules { start_over(mut a, s.evaluator.modules) }
     if a.album.left == 0 { return }
-    let looks: u64 = 0
-    let last = a.player.frames_in(LOOK_MS)
+    let stride = (a.player.frame() - a.drawn).abs()
+    a.album.calm -= stride
+    if a.album.calm > 0.0 { return }
     // As far apart as they are drawn, or it would fall behind when that is not every frame. In powers of two
     // and counted from the start of the file, so that it finds the frames it looked at before.
-    let stride = (a.player.frame() - a.drawn).abs()
     let step: u64 = 1
     while step < MAX_STEP && step.to_f32() * 2.0 <= stride { step *= 2 }
+    let last = a.player.frames_in(LOOK_MS)
+    let looks = look_every(mut a, mut s, step, last, 0)
+    // Then the ones in between, so that all are known at some time.
+    while step > 1 && looks < LOOKS {
+        step /= 2
+        looks = look_every(mut a, mut s, step, last, looks)
+    }
+    // Not so in a segment, which leaves others out for good.
+    if looks == 0 { a.album.calm = last.to_f32() / 4.0 }
+}
+
+/// Looks at new frames among each `step`th of the `last` that come next. Answers how many it
+/// were, with those of `before`.
+priv fn look_every(mut a: Anim, mut s: Shared, step: u64, last: u64, before: u64) -> u64 {
+    let looks = before
     let i = step - 1 - (a.player.frame() - a.comp.in_point).max(0.0).to_u64() % step
-    while i < last {
+    while i < last && looks < LOOKS {
         let frame = a.player.later(i + 1)
         i += step
         let (word, bit) = place_of(a, frame)
         if a.album.looked[word] & bit != 0 { continue }
         look_at(mut a, mut s, frame)
         looks += 1
-        if looks == LOOKS { return }
     }
+    looks
 }
 
 /// New buffers have none of the pictures.
@@ -133,6 +151,7 @@ priv fn move_in(mut a: Anim, home: u64) {
 priv fn start_over(mut a: Anim, modules: u32) {
     a.album.left = std.num.min((a.comp.out_point - a.comp.in_point).ceil().max(1.0).to_u64(), MAX_LOOKED)
     a.album.looked = Vec.filled<u64>(a.album.left / 64 + 1, 0)
+    a.album.calm = 0.0
     a.album.crowd = 0.0
     a.album.crowd_halved = 0.0
     a.album.modules = modules

@@ -70,6 +70,14 @@ priv fn new_bitmap(id: u32, width: u32, height: u32, rgba: [u8]) -> Bitmap {
     Bitmap { id, px: move px, levels: [Level { at: 0, w, h }], content }
 }
 
+@inline(never)
+priv fn put_image(mut s: Surface, id: u32, width: u32, height: u32, rgba: [u8]) {
+    if !is_picture(width, height, 4, rgba.len) { return }
+    let b = new_bitmap(id, width, height, rgba)
+    if find_image(s.images, id) is .Some(i) { s.images.list[i] = move b } else { s.images.list.push(move b) }
+    s.width = 0
+}
+
 /// An image as one op shows it.
 @derive(Copy)
 priv struct Placed {
@@ -80,6 +88,31 @@ priv struct Placed {
     priv inv: geom.Mat
     /// The part that shows anything, in pixels of the image.
     priv part: geom.Rect
+}
+
+/// What an image can touch, with the copy of it that is drawn made ready.
+@inline(never)
+priv fn mark_image(mut images: Images, image: u32, mat: geom.Mat) -> Area {
+    let .Some(p) = place_image(images, image, mat) else { return NO_AREA }
+    while images.list[p.image].levels.len() <= p.level { add_level(mut images.list[p.image]) }
+    area_of(p, mat)
+}
+
+/// Draws an image inside `part`, as a rectangle that is painted with it.
+@inline(never)
+priv fn draw_image(
+    mut s: Scratch, images: Images, image: u32, mat: geom.Mat, alpha: f32, blend: dlist.Blend, part: Clip, clip: Clip, mut dst: [u8], home: Area,
+    mut touched: Area,
+) {
+    let .Some(p) = place_image(images, image, mat) else { return }
+    let part = Clip { area: area_intersect(part.area, area_of(p, mat)), ..part }
+    let quad = std.mem.replace(mut s.quad, geom.Path.new())
+    quad.clear()
+    for c in corners(p.part) { if quad.pts.len() == 0 { quad.move_to(mat.apply(c)) } else { quad.line_to(mat.apply(c)) } }
+    let path = dlist.PathRef { verbs: dlist.Span { at: 0, len: 4 }, pts: dlist.Span { at: 0, len: 4 } }
+    let shade: Shade = .Bitmap { inv: p.inv, image: p.image, level: p.level }
+    fill(mut s, images, quad, path, false, shade, unit_byte(alpha), usable(s, blend), part, clip, mut dst, home, mut touched)
+    s.quad = move quad
 }
 
 /// Looks up an image and how to show it, if there is anything to show.
@@ -156,6 +189,7 @@ priv fn halve(mut px: Vec<u8>, big: Level, small: Level) {
 }
 
 /// Bilinear samples along a row. `inv` maps device space to pixels of the level.
+@inline(never)
 @overflow(wrap)
 priv fn bitmap_row(mut out: [u8], b: Bitmap, level: u64, inv: geom.Mat, x: i32, y: i32) {
     let l = b.levels[level]

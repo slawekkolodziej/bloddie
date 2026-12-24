@@ -385,3 +385,68 @@ test "looking ahead for images counts what expressions do to them" {
     let _ = opened(h, scaled, 200)
     assert wanted(h, 0.0) == "0 0 25x25"
 }
+
+/// Frames that nobody looked at yet, whether it goes on looking, and how many it keeps track of.
+priv fn unknown(h: u64, id: u32) -> (u64, bool, u64) {
+    let .Some(held) = check_out_anim(h, id) else { return (0, false, 0) }
+    let album = held.anim.view().album
+    let answer = (album.left, album.left > 0 && album.calm <= 0.0, album.looked.len())
+    put_back_anim(move held)
+    answer
+}
+
+/// Plays `count` frames of a display, `ms` apart.
+priv fn play(h: u64, id: u32, mut now: f64, count: u64, ms: f64) {
+    let out: [f32; 2] = [0.0; 2]
+    let px = canvas()
+    for _ in 0..count {
+        now += ms
+        let _ = serve(h, now)
+        let _ = tick(h, id, now, mut out)
+        let _ = shown(h, id, mut px, 0, 0)
+    }
+}
+
+test "looking ahead ends once all frames are known, also when some are not drawn" {
+    for fps in [60.0f64, 30.0, 13.0] {
+        let ms = 1000.0 / fps
+        let h = ready()
+        let id = opened(h, PAIR, 200)
+        assert command(h, id, 5, 0.0, 0.0) == 0
+        assert command(h, id, 1, 0.0, 0.0) == 0
+        let now = 0.0
+        play(h, id, mut now, (9100.0 / ms).to_u64(), ms)
+        assert unknown(h, id).0 == 0
+    }
+}
+
+test "what a segment leaves out is not searched for in every frame" {
+    let h = ready()
+    let id = opened(h, PAIR, 200)
+    assert command(h, id, 5, 0.0, 0.0) == 0
+    assert command(h, id, 6, 0.0, 60.0) == 0
+    assert command(h, id, 1, 0.0, 0.0) == 0
+    let now = 0.0
+    play(h, id, mut now, 60, 1000.0 / 60.0)
+    let searched: u64 = 0
+    for _ in 0..150 {
+        play(h, id, mut now, 1, 1000.0 / 60.0)
+        let (left, searches, _) = unknown(h, id)
+        assert left == 120
+        if searches { searched += 1 }
+    }
+    assert searched <= 3
+    // Somewhere else there may be news at once.
+    assert command(h, id, 6, 0.0, 180.0) == 0
+    play(h, id, mut now, 1, 1000.0 / 60.0)
+    assert unknown(h, id).0 == 117
+}
+
+test "a file without images keeps no track of its frames" {
+    let h = ready()
+    let id = opened(h, PAIR.replace("\"ty\":2", "\"ty\":3").replace("\"assets\":[", "\"assets\":[],\"x\":["), 200)
+    assert command(h, id, 1, 0.0, 0.0) == 0
+    let now = 0.0
+    play(h, id, mut now, 10, 1000.0 / 60.0)
+    assert unknown(h, id) == (0, false, 0)
+}
