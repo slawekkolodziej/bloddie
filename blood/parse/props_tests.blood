@@ -183,3 +183,10 @@ test "files that lottie-web has converted have absolute tangents" {
         assert d.nums.view_of()[d.beziers[0].at..][2..4] == [10.0f32, 21.0] && d.beziers[0].closed && !d.nums.contains(0.5)
     }
 }
+
+test "layers that lottie-web has converted say so themselves" {
+    let shapes = "\"ty\":4,\"shapes\":[{\"ty\":\"sh\",\"ks\":{\"k\":{\"i\":[[0,1]],\"o\":[[2,3]],\"v\":[[10,20]]}}}]"
+    let c = load("{\"layers\":[{\"completed\":true,$shapes},{$shapes}]}")?.comp
+    assert nums_at(c, c.beziers[0].at, 6) == [10.0, 20.0, 0.0, 1.0, 2.0, 3.0]
+    assert nums_at(c, c.beziers[1].at, 6) == [10.0, 20.0, 10.0, 21.0, 12.0, 23.0]
+}

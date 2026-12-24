@@ -98,6 +98,9 @@ priv fn chain(layers: [model.Layer], base: u32, i: u64, mattes: bool) -> u32 {
 priv fn layer(mut l: Loader, v: u32) {
     read(mut l, v, LAYER)
     let n = l.n
+    // lottie-web marks every layer it has converted, besides the file.
+    let file_converted = l.converted
+    l.converted = file_converted || flag(l, get(l, v, K_COMPLETED))
     let masks = list(mut l, if n[12] == 0.0 { 0 } else { get(l, v, K_MASKS) }, .Mask)
     if n[10] != ABSENT { put(mut l.inds, ind_key(n[10]) | l.c.layers.len()) }
     // A layer that does not say from when to when is never drawn, as in lottie-web.
@@ -125,6 +128,7 @@ priv fn layer(mut l: Loader, v: u32) {
         styles: list(mut l, get(l, v, K_SY), .Style)
     }
     put(mut l.c.layers, layer)
+    l.converted = file_converted
 }
 
 /// `masks` is the number of masks on the layer.
