@@ -9,21 +9,32 @@ priv fn layer(mut ev: Evaluator, comp: model.Comp, index: u64, scene: Scene, mut
     if alpha < FAINT { return }
     let .Some(m) = placed(mut ev, comp, index, scene) else { return }
 
-    let start = out.ops.len()
-    let open = masked(mut ev, comp, l, m, scene, mut out)
-    if out.ops.len() == start { return }
     let blend = blend_of(l.blend)
-    let fx = layer_fx(comp, l, m, scene.t, mut out)
+    let c = Chain.start(out)
+    if l.effects.len == 0 && l.styles.len == 0 {
+        c.open = masked(mut ev, comp, l, m, scene, mut out)
+        c.fx = out.fx.len()
+        if out.ops.len() == c.start { return }
+    } else {
+        affected(mut ev, mut c, comp, l, m, scene, mut out)
+        if out.ops.len() == c.start { return }
+    }
+    let fx = c.pending(out)
+    alpha *= c.alpha
     if l.matte != .None && l.matte_layer != model.NONE {
-        matted(mut ev, comp, l, start, open, fx, alpha, blend, scene, mut out)
+        matted(mut ev, comp, l, c, fx, alpha, blend, scene, mut out)
         return
     }
-    if !open && fx.len == 0 {
-        finish(mut out, start, alpha, blend)
+    if !c.open && fx.len == 0 {
+        finish(mut out, c.start, alpha, blend)
         return
     }
-    let r = seal(mut out, start, open)
-    out.ops.push(.Pop { alpha, blend, fx, bounds: spread(out, fx, r).intersect(scene.clip) })
+    let r = spread(out, fx, seal(mut out, c.start, c.open))
+    if r.is_empty() {
+        out.ops.truncate(c.start)
+        return
+    }
+    out.ops.push(.Pop { alpha, blend, fx, bounds: clipped(mut ev, scene.clip, r) })
 }
 
 /// Makes sure the ops since `start` sit in an open layer, and answers what it draws.
@@ -35,32 +46,35 @@ priv fn seal(mut out: dlist.List, start: u64, open: bool) -> geom.Rect {
 }
 
 /// Draws the matte source over the finished layer and keeps what the matte allows.
-priv fn matted(mut ev: Evaluator, comp: model.Comp, l: model.Layer, start: u64, open: bool, fx: dlist.Span, alpha: f32, blend: dlist.Blend, scene: Scene, mut out: dlist.List) {
-    let r = seal(mut out, start, open)
+priv fn matted(mut ev: Evaluator, comp: model.Comp, l: model.Layer, c: Chain, fx: dlist.Span, alpha: f32, blend: dlist.Blend, scene: Scene, mut out: dlist.List) {
+    let start = c.start
+    let r = seal(mut out, start, c.open)
     if fx.len > 0 {
         // Effects come before the matte, so they need a layer of their own.
-        r = spread(out, fx, r).intersect(scene.clip)
+        r = clipped(mut ev, scene.clip, spread(out, fx, r))
         out.ops.push(.Pop { alpha: 1.0, blend: .Normal, fx, bounds: r })
         wrap(mut out, start, r)
     }
-    let inverted = l.matte == .AlphaInverted || l.matte == .LumaInverted
+    let .Some(r) = keep_under(mut ev, comp, l.matte_layer, matte_mode(l.matte), r, scene, mut out) else {
+        out.ops.truncate(start)
+        return
+    }
+    out.ops.push(.Pop { alpha, blend, fx: NO_FX, bounds: r })
+}
+
+/// Draws layer `index` as a matte over the open layer covering `r`. Answers what may be left of it.
+priv fn keep_under(mut ev: Evaluator, comp: model.Comp, index: u32, mode: dlist.Matte, r: geom.Rect, scene: Scene, mut out: dlist.List) -> Option<geom.Rect> {
+    let inverted = mode == .AlphaInverted || mode == .LumaInverted
     let at = out.ops.len()
     // Only the part under the layer matters, but that cut is not a clip anyone has to honour.
     let spilled = ev.spilled
-    layer(mut ev, comp, l.matte_layer.to_u64(), Scene { clip: r, depth: scene.depth + 1, ..scene }, mut out)
+    layer(mut ev, comp, index.to_u64(), Scene { clip: r, depth: scene.depth + 1, ..scene }, mut out)
     ev.spilled = spilled
-    if out.ops.len() == at {
-        if !inverted {
-            out.ops.truncate(start)
-            return
-        }
-    } else {
-        let s = survey(out, at)
-        wrap(mut out, at, s.bounds)
-        out.ops.push(.PopMatte { mode: matte_mode(l.matte) })
-        if !inverted { r = r.intersect(s.bounds) }
-    }
-    out.ops.push(.Pop { alpha, blend, fx: NO_FX, bounds: r })
+    if out.ops.len() == at { return if inverted { .Some(r) } else { .None } }
+    let s = survey(out, at)
+    wrap(mut out, at, s.bounds)
+    out.ops.push(.PopMatte { mode })
+    .Some(if inverted { r } else { r.intersect(s.bounds) })
 }
 
 priv fn matte_mode(m: model.MatteKind) -> dlist.Matte {
