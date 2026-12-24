@@ -10,6 +10,7 @@ declare global {
     players: Player[]
     events: [index: number, type: string, detail?: unknown][]
     pixels(canvas: HTMLCanvasElement): Promise<ImageData>
+    trouble(): Promise<unknown>
   }
 }
 
@@ -47,10 +48,34 @@ function installPixels() {
         }
       })
     }
+    const began = performance.now()
     const copy = new OffscreenCanvas(canvas.width, canvas.height).getContext('2d')!
     copy.drawImage(canvas, 0, 0)
-    return copy.getImageData(0, 0, canvas.width, canvas.height)
+    const image = copy.getImageData(0, 0, canvas.width, canvas.height)
+    const took = performance.now() - began
+    if (took > slowest.took) slowest = { at: Math.round(began), took: Math.round(took) }
+    return image
   }
+
+  let slowest = { at: 0, took: 0 }
+  let stall = { at: 0, took: 0 }
+  let beat = performance.now()
+  setInterval(() => {
+    const now = performance.now()
+    if (now - beat > stall.took) stall = { at: Math.round(beat), took: Math.round(now - beat) }
+    beat = now
+  }, 100)
+  /** What to know when a test timed out: who stood still, when, and what the worker has done. */
+  window.trouble = async () => ({
+    now: Math.round(performance.now()),
+    page: { visibility: document.visibilityState, focused: document.hasFocus(), longestStall: stall, slowestCopy: slowest },
+    canvases: window.players?.map(({ canvas }) => {
+      const { top, width, height } = canvas.getBoundingClientRect()
+      return { top, width, height, pixels: [canvas.width, canvas.height] }
+    }),
+    events: window.events?.map(([index, type]) => `${index} ${type}`),
+    worker: await Promise.race([window.bloddie?.stats(), new Promise((done) => setTimeout(done, 1000, 'silent for a second'))]),
+  })
 }
 
 export class Stand {
@@ -143,9 +168,12 @@ export class Stand {
 }
 
 export const test = base.extend<{ stand: Stand }>({
-  page: async ({ page }, use) => {
+  page: async ({ page }, use, info) => {
     await page.addInitScript(installPixels)
     await use(page)
+    if (info.status === info.expectedStatus || page.isClosed()) return
+    const trouble = await page.evaluate(() => window.trouble()).catch((error: Error) => error.message)
+    console.log(`${info.title}: ${JSON.stringify(trouble, null, 1)}`)
   },
   stand: async ({ page }, use) => use(new Stand(page)),
 })
