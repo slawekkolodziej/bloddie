@@ -1,220 +1,116 @@
-/// Slot values changed at runtime. The composition's own properties are kept aside, and overrides
-/// live past the end of its pools, so changing one a hundred times takes no more memory than once.
+/// Slot values changed at runtime. An override goes into the source text and the file is loaded
+/// again: that takes a fraction of a frame, and one path through the parser sets up every property.
 namespace parse
 
 /// The state behind `Loaded.comp`'s slots. Keep it next to the composition it came with.
 pub struct Slots {
-    /// Every property with a slot, as loaded, in the order `walk` visits them.
-    priv saved: Vec<Slotted>
-    priv base: Pools
-    priv active: Vec<Override>
+    /// The JSON the composition came from; empty when it has no slots.
+    priv src: Vec<u8>
+    /// Slots that properties and images refer to, in the order the parser meets them, and the
+    /// property that overrides each, or nothing.
+    priv ids: Vec<str>
+    priv given: Vec<Vec<u8>>
 }
 
-priv struct Override { slot: str, json: Vec<u8> }
+/// The key that carries overrides into the parser: an array with one entry per `Slots.ids`.
+priv const K_GIVEN: u64 = key("~given~")
 
-/// `stops` is the number of color stops when the property is a gradient ramp.
-@derive(Copy)
-priv struct Slotted { prop: model.Prop, spec: Spec, stops: u32 }
-
-@derive(Copy)
-priv struct Pools { nums: u64 = 0, keys: u64 = 0, beziers: u64 = 0, docs: u64 = 0, names: u64 = 0, exprs: u64 = 0, fonts: u64 = 0 }
-
-priv fn new_slots(mut c: model.Comp) -> Slots {
-    let base = Pools {
-        nums: c.nums.len(), keys: c.keys.len(), beziers: c.beziers.len(), docs: c.docs.len(), names: c.names.len()
-        exprs: c.exprs.len(), fonts: c.fonts.len()
+priv fn new_slots(src: [u8], l: Loader) -> Slots {
+    let s = Slots { src: [], ids: [], given: [] }
+    let listed: Vec<bool> = Vec.filled<bool>(l.c.names.len(), false)
+    for at in l.sids {
+        if listed[at] { continue }
+        listed[at] = true
+        s.ids.push(l.c.names[at].clone())
+        s.given.push([])
     }
-    Slots { saved: collect(mut c), base, active: [] }
+    if s.ids.len() > 0 { s.src = src.to_vec() }
+    s
 }
 
 /// Overrides slot `slot` with a Lottie property such as `{"k": [1, 0, 0]}`, static or animated; empty
-/// `json` brings the original back. Answers whether any property uses the slot. On failure nothing changes.
+/// `json` brings the original back. Answers whether anything uses the slot. On failure nothing
+/// changes. Images, fonts and layers keep their indices.
 pub fn Slots.set(mut s: Slots, mut comp: model.Comp, slot: str, json: [u8]) -> bool fails { Error } {
-    if json.len() > 0 { let _ = index_json(json)? }
-    s.active.retain { o => o.slot != slot }
-    if json.len() > 0 { s.active.push(Override { slot: slot.clone(), json: json.to_vec() }) }
+    // Exactly one object, so that it cannot break out of the array below.
+    let end: u64 = if json.len() > 0 { index_json(json)?[0].end.to_u64() + 1 } else { 0 }
+    let at: u64 = 0
+    while at < s.ids.len() && s.ids[at] != slot { at += 1 }
+    if at == s.ids.len() { return false }
+    let before = s.given[at].clone()
+    s.given[at] = json[0..end].to_vec()
 
-    comp.nums.truncate(s.base.nums)
-    comp.keys.truncate(s.base.keys)
-    comp.beziers.truncate(s.base.beziers)
-    comp.docs.truncate(s.base.docs)
-    comp.names.truncate(s.base.names)
-    comp.exprs.truncate(s.base.exprs)
-    comp.fonts.truncate(s.base.fonts)
-    let now: Vec<Slotted> = s.saved.clone()
-    let used = false
-    for x in now { used = used || comp.names[x.prop.slot] == slot }
-    for i in 0..s.active.len() {
-        let marks = index_json(s.active[i].json)?
-        let l = new_loader(s.active[i].json, move marks, std.mem.replace(mut comp, model.Comp.new()))
-        for n in 0..now.len() { if l.c.names[now[n].prop.slot] == s.active[i].slot { now[n] = overridden(mut l, now[n]) } }
-        let Loader { c, .. } = move l
-        comp = move c
+    let text: Vec<u8> = Vec.with_capacity(s.src.len() + 64)
+    text.push_bytes(b"{\"~given~\":[")
+    for g in s.given {
+        // A number is no property, and keeps the place of one.
+        if g.len() == 0 { text.push('0') }
+        text.push_bytes(g)
+        text.push(',')
     }
-    let w = Walk { list: move now, at: 0, store: true }
-    walk(mut w, mut comp)
-    used
+    text.push_bytes(b"],")
+    // The rest of the root object, after its brace.
+    text.push_bytes(s.src.view_of()[find(s.src, '{') + 1..])
+    match (try map_json(text, s.ids)) {
+        .Ok(l) => {
+            let Loader { c, .. } = move l
+            comp = move c
+            true
+        }
+        .Err(e) => {
+            s.given[at] = move before
+            fail e
+        }
+    }
 }
 
-priv fn overridden(mut l: Loader, old: Slotted) -> Slotted {
-    let root = l.j.root()
-    let o = l.j.open(root)
-    let stops = get(l, o, 'p')
-    // A gradient comes as its ramp, or as the whole `{"p": stops, "k": ramp}`.
-    let v = if stops.exists() && l.j.is_object(get(l, o, 'k')) { get(l, o, 'k') } else { root }
-    let p = prop(mut l, v, old.spec)
-    let count = l.j.int(stops, old.stops)
+/// Puts the overrides into the slot table.
+priv fn override_slots(mut l: Loader, v: Val, ids: [str]) {
+    let it = l.j.items(v)
+    for id in ids {
+        let given = l.j.next(mut it)
+        let o = l.j.open(given)
+        let valued = get(l, o, 'k').exists()
+        l.j.close(o)
+        // Without a value the slot stays as the file has it.
+        if valued { set_slot(mut l, id.clone(), given) }
+    }
+}
+
+/// Registers the property that slot `id` holds.
+priv fn set_slot(mut l: Loader, move id: str, v: Val) {
+    let at = intern(mut l, move id)
+    while l.slots.len() <= at.to_u64() { l.slots.push(MISSING) }
+    l.slots[at] = v
+}
+
+/// The slots of the file.
+priv fn slot_table(mut l: Loader, v: Val) {
+    let o = l.j.open(v)
+    for i in o.from..o.to {
+        let f = l.j.field(i)
+        let entry = l.j.open(f.val)
+        let value = get(l, entry, 'p')
+        l.j.close(entry)
+        let id = l.j.key_text(f)
+        set_slot(mut l, move id, value)
+    }
     l.j.close(o)
-    let new = Slotted { prop: p, spec: old.spec, stops: 0 }
-    if old.stops > 0 { new.stops = fit_ramp(mut new.prop, count) }
-    if new.prop.is_absent() || old.stops > 0 && new.stops == 0 { return old }
-    new.prop.slot = old.prop.slot
-    new
 }
 
-/// Visits every property of a composition: to list the slotted ones, or to put them back in the
-/// same order.
-priv struct Walk { list: Vec<Slotted>, at: u64, store: bool }
-
-priv fn collect(mut c: model.Comp) -> Vec<Slotted> {
-    let w = Walk { list: [], at: 0, store: false }
-    // Most files have no slots; do not make them pay for the walk.
-    walk(mut w, mut c)
-    let Walk { list, .. } = move w
-    list
-}
-
-@inline
-priv fn visit(mut w: Walk, mut p: model.Prop, spec: Spec) { if p.slot != model.NONE { visit_slot(mut w, mut p, spec) } }
-
-@inline(never)
-priv fn visit_slot(mut w: Walk, mut p: model.Prop, spec: Spec) {
-    if w.store {
-        p = w.list[w.at].prop
-        w.at += 1
-    } else { w.list.push(Slotted { prop: p, spec, stops: 0 }) }
-}
-
-priv fn walk(mut w: Walk, mut c: model.Comp) {
-    for t in mut c.transforms { walk_transform(mut w, mut t) }
-    for s in mut c.strokes {
-        visit(mut w, mut s.width, SCALAR)
-        visit(mut w, mut s.miter, SCALAR)
-        visit(mut w, mut s.dash_offset, SCALAR)
+/// The value of the slot that `sid` names, or `MISSING`: it has none, or the budget for expanding
+/// slots is used up. `slot` becomes the name's index.
+priv fn slot_value(mut l: Loader, sid: Val, mut slot: u32) -> Val {
+    slot = id_name(mut l, sid)
+    if slot == 0 {
+        slot = model.NONE
+        return MISSING
     }
-    for d in mut c.dashes { visit(mut w, mut d, SCALAR) }
-    for g in mut c.gradients {
-        visit(mut w, mut g.start, POINT)
-        visit(mut w, mut g.end, POINT)
-        visit(mut w, mut g.highlight, SCALAR)
-        visit(mut w, mut g.highlight_angle, SCALAR)
-        if g.ramp.slot != model.NONE {
-            let at = w.at
-            visit(mut w, mut g.ramp, RAMP)
-            if w.store { g.color_stops = w.list[at].stops } else { w.list[w.list.len() - 1].stops = g.color_stops }
-        }
-    }
-    for m in mut c.masks {
-        visit(mut w, mut m.path, PATH)
-        visit(mut w, mut m.opacity, SCALAR)
-        visit(mut w, mut m.expand, SCALAR)
-        visit(mut w, mut m.feather, POINT)
-    }
-    for p in mut c.params { visit(mut w, mut p.value, if p.value.dims > 4 { RAMP } else { FREE }) }
-    for l in mut c.layers {
-        if l.kind is .Precomp { comp, width, height, remap } {
-            l.kind = .Precomp { comp, width, height, remap: seen(mut w, remap, SCALAR) }
-        } else if l.kind is .Camera(perspective) {
-            l.kind = .Camera { perspective: seen(mut w, perspective, SCALAR) }
-        }
-    }
-    for t in mut c.texts {
-        visit(mut w, mut t.doc, DOC)
-        visit(mut w, mut t.alignment, POINT)
-        visit(mut w, mut t.path_first_margin, SCALAR)
-        visit(mut w, mut t.path_last_margin, SCALAR)
-    }
-    for a in mut c.animators {
-        walk_selector(mut w, mut a.selector)
-        visit(mut w, mut a.fill, COLOR)
-        visit(mut w, mut a.fill_opacity, SCALAR)
-        visit(mut w, mut a.fill_hue, SCALAR)
-        visit(mut w, mut a.fill_sat, SCALAR)
-        visit(mut w, mut a.fill_bright, SCALAR)
-        visit(mut w, mut a.stroke, COLOR)
-        visit(mut w, mut a.stroke_opacity, SCALAR)
-        visit(mut w, mut a.stroke_width, SCALAR)
-        visit(mut w, mut a.tracking, SCALAR)
-        visit(mut w, mut a.line_spacing, SCALAR)
-        visit(mut w, mut a.blur, POINT)
-    }
-    for s in mut c.selectors { walk_selector(mut w, mut s) }
-    for s in mut c.shapes { s.kind = walk_shape(mut w, s.kind) }
-}
-
-priv fn walk_transform(mut w: Walk, mut t: model.Transform) {
-    visit(mut w, mut t.anchor, POSITION)
-    visit(mut w, mut t.pos, if t.split { SCALAR } else { POSITION })
-    visit(mut w, mut t.pos_y, SCALAR)
-    visit(mut w, mut t.pos_z, SCALAR)
-    visit(mut w, mut t.scale, SCALE)
-    visit(mut w, mut t.rot, SCALAR)
-    visit(mut w, mut t.rot_x, SCALAR)
-    visit(mut w, mut t.rot_y, SCALAR)
-    visit(mut w, mut t.orient, ANGLES)
-    visit(mut w, mut t.opacity, SCALAR)
-    visit(mut w, mut t.skew, SCALAR)
-    visit(mut w, mut t.skew_axis, SCALAR)
-}
-
-priv fn walk_selector(mut w: Walk, mut s: model.Selector) {
-    visit(mut w, mut s.start, SCALAR)
-    visit(mut w, mut s.end, SCALAR)
-    visit(mut w, mut s.offset, SCALAR)
-    visit(mut w, mut s.amount, SCALAR)
-    visit(mut w, mut s.ease_high, SCALAR)
-    visit(mut w, mut s.ease_low, SCALAR)
-    visit(mut w, mut s.smooth, SCALAR)
-}
-
-/// `visit` for a value: enum payloads cannot be edited in place.
-@inline
-priv fn seen(mut w: Walk, p: model.Prop, spec: Spec) -> model.Prop {
-    let q = p
-    visit(mut w, mut q, spec)
-    q
-}
-
-priv fn walk_shape(mut w: Walk, k: model.ShapeKind) -> model.ShapeKind {
-    match k {
-        .Group { .. } | .Merge(_) => k
-        .Path { bezier, reversed } => .Path { bezier: seen(mut w, bezier, PATH), reversed }
-        .Rect { center, size, round, reversed } => .Rect {
-            center: seen(mut w, center, POINT), size: seen(mut w, size, POINT), round: seen(mut w, round, SCALAR), reversed
-        }
-        .Ellipse { center, size, reversed } => .Ellipse { center: seen(mut w, center, POINT), size: seen(mut w, size, POINT), reversed }
-        .Star { center, points, rot, outer, outer_round, inner, inner_round, polygon, reversed } => .Star {
-            center: seen(mut w, center, POINT), points: seen(mut w, points, SCALAR), rot: seen(mut w, rot, SCALAR)
-            outer: seen(mut w, outer, SCALAR), outer_round: seen(mut w, outer_round, SCALAR)
-            inner: seen(mut w, inner, SCALAR), inner_round: seen(mut w, inner_round, SCALAR), polygon, reversed
-        }
-        .Fill { color, opacity, rule, blend } => .Fill { color: seen(mut w, color, COLOR), opacity: seen(mut w, opacity, SCALAR), rule, blend }
-        .GradFill { gradient, opacity, rule, blend } => .GradFill { gradient, opacity: seen(mut w, opacity, SCALAR), rule, blend }
-        .Stroke { color, opacity, stroke, blend } => .Stroke {
-            color: seen(mut w, color, COLOR), opacity: seen(mut w, opacity, SCALAR), stroke, blend
-        }
-        .GradStroke { gradient, opacity, stroke, blend } => .GradStroke { gradient, opacity: seen(mut w, opacity, SCALAR), stroke, blend }
-        .Trim { start, end, offset, each } => .Trim {
-            start: seen(mut w, start, SCALAR), end: seen(mut w, end, SCALAR), offset: seen(mut w, offset, SCALAR), each
-        }
-        .Repeater { copies, offset, above, transform, start_opacity, end_opacity } => .Repeater {
-            copies: seen(mut w, copies, SCALAR), offset: seen(mut w, offset, SCALAR), above, transform
-            start_opacity: seen(mut w, start_opacity, SCALAR), end_opacity: seen(mut w, end_opacity, SCALAR)
-        }
-        .Round(radius) => .Round { radius: seen(mut w, radius, SCALAR) }
-        .Pucker(amount) => .Pucker { amount: seen(mut w, amount, SCALAR) }
-        .Zigzag { size, ridges, smooth } => .Zigzag { size: seen(mut w, size, SCALAR), ridges: seen(mut w, ridges, SCALAR), smooth }
-        .Offset { amount, join, miter } => .Offset { amount: seen(mut w, amount, SCALAR), join, miter: seen(mut w, miter, SCALAR) }
-        .Twist { angle, center } => .Twist { angle: seen(mut w, angle, SCALAR), center: seen(mut w, center, POINT) }
-    }
+    l.sids.push(slot)
+    if slot.to_u64() >= l.slots.len() { return MISSING }
+    let v = l.slots[slot]
+    l.slot_bytes += l.j.weight(v)
+    if l.slot_bytes <= MAX_SLOT_BYTES { return v }
+    warn(mut l, "too many uses of large slots")
+    MISSING
 }

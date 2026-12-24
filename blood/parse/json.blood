@@ -4,16 +4,19 @@ namespace parse
 
 /// Where a value starts, and its number in `Json.marks` when it is an object or an array.
 @derive(Copy)
-pub struct Val { pub at: u32, pub mark: u32 }
+pub struct Val { bits: u64 }
 
-pub const MISSING: Val = Val { at: 0xFFFF_FFFF, mark: 0 }
+pub const MISSING: Val = Val { bits: 0xFFFF_FFFF }
 
-@inline pub fn Val.exists(v: Val) -> bool { v.at != MISSING.at }
+@inline @overflow(wrap) priv fn new_val(at: u32, mark: u32) -> Val { Val { bits: mark.to_u64() << 32 | at.to_u64() } }
+@inline @overflow(wrap) priv fn Val.at(v: Val) -> u32 { v.bits.to_u32() }
+@inline @overflow(wrap) priv fn Val.mark(v: Val) -> u32 { (v.bits >> 32).to_u32() }
+
+@inline pub fn Val.exists(v: Val) -> bool { v.bits != 0xFFFF_FFFF }
 
 /// The first eight bytes of a key, little endian, plus its length when longer.
-@overflow(wrap)
-pub fn key(name: str) -> u64 {
-    let b: [u8] = name
+@inline(never) @overflow(wrap)
+pub fn key(b: [u8]) -> u64 {
     let k: u64 = 0
     for i in 0..b.len() { if i < 8 { k |= b[i].to_u64() << (i * 8) } }
     if b.len() > 8 { k + b.len() } else { k }
@@ -44,10 +47,10 @@ pub fn Json.indexed(src: [u8], move marks: Vec<Mark>) -> Json { Json { src, mark
 pub fn Json.root(j: Json) -> Val {
     let at: u32 = 0
     while j.src[at] != '{' { at += 1 }
-    Val { at, mark: 0 }
+    new_val(at, 0)
 }
 
-@inline pub fn Json.first(j: Json, v: Val) -> u8 { if v.exists() { j.src[v.at] } else { 0 } }
+@inline pub fn Json.first(j: Json, v: Val) -> u8 { if v.exists() { j.src[v.at()] } else { 0 } }
 @inline pub fn Json.is_object(j: Json, v: Val) -> bool { j.first(v) == '{' }
 @inline pub fn Json.is_array(j: Json, v: Val) -> bool { j.first(v) == '[' }
 @inline pub fn Json.is_text(j: Json, v: Val) -> bool { j.first(v) == '"' }
@@ -55,7 +58,7 @@ pub fn Json.root(j: Json) -> Val {
 /// Length of an object or array in bytes.
 @overflow(wrap)
 pub fn Json.weight(j: Json, v: Val) -> u64 {
-    if j.is_object(v) || j.is_array(v) { (j.marks[v.mark].end - v.at).to_u64() } else { 0 }
+    if j.is_object(v) || j.is_array(v) { (j.marks[v.mark()].end - v.at()).to_u64() } else { 0 }
 }
 
 /// The closing quote of the string that opens at `at`. Indexing proved that there is one.
@@ -72,7 +75,7 @@ priv fn text_end(src: [u8], at: u32) -> u32 {
 /// Steps over the value at `at` and answers it. `mark` counts brackets along the way.
 @inline(never) @overflow(wrap)
 priv fn step_value(j: Json, mut at: u32, mut mark: u32) -> Val {
-    let v = Val { at, mark }
+    let v = new_val(at, mark)
     let c = j.src[at]
     if c == '{' || c == '[' {
         let m = j.marks[mark]
@@ -95,9 +98,9 @@ priv fn ends_scalar(c: u8) -> bool { c <= ' ' || c == ',' || c == '"' || (c | 0x
 pub fn Json.open(mut j: Json, v: Val) -> Obj {
     let from = j.fields.len().to_u32()
     if !j.is_object(v) { return Obj { from, to: from } }
-    let end = j.marks[v.mark].end
-    let mark = v.mark + 1
-    let at = v.at + 1
+    let end = j.marks[v.mark()].end
+    let mark = v.mark() + 1
+    let at = v.at() + 1
     loop {
         while at < end && (j.src[at] <= ' ' || j.src[at] == ',') { at += 1 }
         if at >= end || j.src[at] != '"' { break }
@@ -135,13 +138,13 @@ pub fn Json.get(j: Json, o: Obj, k: u64) -> Val {
 @inline pub fn Json.field(j: Json, i: u32) -> Field { j.fields[i] }
 
 /// The unpacked key.
-pub fn Json.key_text(j: Json, f: Field) -> str { j.text(Val { at: f.name, mark: 0 }) }
+pub fn Json.key_text(j: Json, f: Field) -> str { j.text(new_val(f.name, 0)) }
 
 /// Walks an array. A single value counts as an array of one, a missing one as empty.
 @inline(never)
 pub fn Json.items(j: Json, v: Val) -> Items {
-    if j.is_array(v) { return Items { at: v.at + 1, end: j.marks[v.mark].end, mark: v.mark + 1, single: false } }
-    Items { at: v.at, end: if v.exists() { v.at + 1 } else { v.at }, mark: v.mark, single: true }
+    if j.is_array(v) { return Items { at: v.at() + 1, end: j.marks[v.mark()].end, mark: v.mark() + 1, single: false } }
+    Items { at: v.at(), end: if v.exists() { v.at() + 1 } else { v.at() }, mark: v.mark(), single: true }
 }
 
 /// The next element, or `MISSING` at the end.
@@ -149,7 +152,7 @@ pub fn Json.items(j: Json, v: Val) -> Items {
 pub fn Json.next(j: Json, mut it: Items) -> Val {
     if it.single {
         if it.at >= it.end { return MISSING }
-        let v = Val { at: it.at, mark: it.mark }
+        let v = new_val(it.at, it.mark)
         it.at = it.end
         return v
     }
@@ -183,7 +186,7 @@ pub fn Json.next_num(j: Json, mut it: Items, mut out: f32) -> bool {
 @inline(never) @overflow(wrap)
 pub fn Json.num(j: Json, v: Val, default: f32) -> f32 {
     let c = j.first(v)
-    let at = v.at
+    let at = v.at()
     if c == '"' {
         at += 1
         c = j.src[at]
@@ -203,11 +206,20 @@ pub fn Json.int(j: Json, v: Val, default: u32) -> u32 { if v.exists() { j.num(v,
 @inline(never)
 pub fn Json.flag(j: Json, v: Val) -> bool { j.num(v, 0.0) != 0.0 }
 
+/// The bytes between the quotes, escapes and all; none for anything else.
+@inline(never) @overflow(wrap)
+pub fn Json.raw(j: Json, v: Val) -> [u8] {
+    if j.is_text(v) { j.src[v.at() + 1..text_end(j.src, v.at())] } else { j.src[0..0] }
+}
+
+/// A short string packed like a key, 0 for anything else.
+@inline(never)
+pub fn Json.word(j: Json, v: Val) -> u64 { key(j.raw(v)) }
+
 /// The unescaped string, "" for anything else. Broken UTF-8 and lone surrogates become U+FFFD.
 @inline(never) @overflow(wrap)
 pub fn Json.text(j: Json, v: Val) -> str {
-    if !j.is_text(v) { return "" }
-    let raw = j.src[v.at + 1..text_end(j.src, v.at)]
+    let raw = j.raw(v)
     let i = find(raw, '\\')
     if i == raw.len() { return to_text(raw) }
     let out: Vec<u8> = Vec.with_capacity(raw.len())
