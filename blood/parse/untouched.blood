@@ -1,8 +1,8 @@
 /// Layer styles that nobody chose. The bodymovin exporter writes a style if After Effects calls it
 /// `enabled` (`exportStyles` in `bundle/jsx/utils/layerStylesHelper.jsx`), and no field says more. For
 /// some projects that holds for every style of every layer, and the file has them all as After Effects
-/// first fills them in, down to a red outline. lottie-web draws no styles, so nobody noticed. `enabled`
-/// tells nothing apart on such a layer, but a changed value does: someone worked on that style.
+/// first fills them in, down to a red outline. lottie-web draws no styles, so it does not show there.
+/// `enabled` tells nothing apart on such a layer, but a changed value does: someone worked on that style.
 namespace parse
 
 /// Bits for the types the exporter knows: outline, both shadows and both glows until version 5.7.3, then
@@ -24,6 +24,7 @@ priv fn has_all_styles(l: Loader, v: u32) -> bool {
 }
 
 /// What After Effects puts in a style: a number, or a color as `0xRRGGBB`.
+@derive(Copy)
 priv struct Preset { ty: u32, key: u32, value: u32 }
 
 priv fn preset(ty: u32, name: [u8], value: u32) -> Preset { Preset { ty, key: key(name), value } }
@@ -48,7 +49,7 @@ priv const PRESETS: [Preset; 70] = [
 ]
 
 /// Whether style `v` is as After Effects made it.
-@cold @overflow(wrap)
+@cold
 priv fn is_untouched(mut l: Loader, v: u32) -> bool {
     let ty = num(l, get(l, v, K_TY), 9.0).to_u32()
     let f = l.nodes[v].child
