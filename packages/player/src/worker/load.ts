@@ -1,25 +1,18 @@
 /** Downloads: the engine, the animations and the code only some of them need. */
+import { compile, get } from '../download.ts'
 import type { Core, Exports } from './engine.ts'
+import { hints, moduleUrls } from './modules.ts'
 
-// Written out one by one: bundlers look for exactly this expression.
 const coreUrl = new URL('./engine.wasm', import.meta.url)
-/** The modules only some files need, in the order of their bits in `bl_needs`. */
-const moduleUrls = {
-  shapes: new URL('./shapes.wasm', import.meta.url),
-  fx: new URL('./fx.wasm', import.meta.url),
-  text: new URL('./text.wasm', import.meta.url),
-  zip: new URL('./zip.wasm', import.meta.url),
-  warp: new URL('./warp.wasm', import.meta.url),
-}
 
 /**
  * Parts of the worker itself that are rarely needed. Their addresses go through `new URL` as well, so that
  * bundlers copy the files, and build.ts marks the import so that they leave it alone. A plain import of the
  * name is an error in Vite before version 8, which makes a worker one file.
  */
-const load = (url: URL) => import(url.href)
-export const loadFonts = (): Promise<typeof import('./fonts.ts')> => load(new URL('./fonts.js', import.meta.url))
-export const loadImages = (): Promise<typeof import('./images.ts')> => load(new URL('./images.js', import.meta.url))
+const script = (url: URL) => import(url.href)
+export const loadFonts = (): Promise<typeof import('./fonts.ts')> => script(new URL('./fonts.js', import.meta.url))
+export const loadImages = (): Promise<typeof import('./images.ts')> => script(new URL('./images.js', import.meta.url))
 
 export type Part = keyof typeof moduleUrls
 export const parts = Object.keys(moduleUrls) as Part[]
@@ -28,12 +21,9 @@ export const parts = Object.keys(moduleUrls) as Part[]
 const MODULE_TIMEOUT_MS = 10_000
 
 const compiled = new Map<string, Promise<WebAssembly.Module>>()
-
-async function get(url: string, init?: RequestInit) {
-  const response = await fetch(url, init)
-  if (!response.ok) throw new Error(`${url} answered ${response.status}`)
-  return response
-}
+/** Takes the engine from the page, or nothing if it could not get it. */
+export let give: (core: WebAssembly.Module | undefined) => void
+const given = new Promise<WebAssembly.Module | undefined>((done) => (give = done))
 
 /** The promise kept under `key`, or a new one. A failed one is forgotten, so that the next caller tries again. */
 export function once<K, V>(kept: Map<K, Promise<V>>, key: K, make: () => Promise<V>): Promise<V> {
@@ -45,18 +35,25 @@ export function once<K, V>(kept: Map<K, Promise<V>>, key: K, make: () => Promise
   return promise
 }
 
-const compile = (url: string, init?: RequestInit) =>
-  once(compiled, url, async () => {
-    const response = await get(url, init)
-    // Compiling while downloading needs the right content type, which not every static host sends.
-    return /^application\/wasm/.test(response.headers.get('content-type') ?? '')
-      ? WebAssembly.compileStreaming(response)
-      : WebAssembly.compile(await response.arrayBuffer())
-  })
+const load = (url: string) => once(compiled, url, () => compile(url))
 
-/** A new engine instance. With a `wasmUrl` of its own, its modules are next to that. */
+/** Modules of a `wasmUrl` of its own are next to that. */
+const urlOf = (part: Part, wasmUrl: string | undefined) => (wasmUrl ? new URL(`./${part}.wasm`, wasmUrl) : moduleUrls[part]).href
+
+/**
+ * Starts the downloads that a file, or its URL, seems to need. The engine knows better, but only once it is
+ * there itself. On a first visit this saves a round trip; later the modules are there already.
+ */
+export function foresee(content: string, wasmUrl: string | undefined) {
+  for (const part of parts) if (hints[part]?.test(content)) load(urlOf(part, wasmUrl)).catch(() => {})
+  // Most text needs both.
+  if (hints.text!.test(content)) loadFonts().catch(() => {})
+}
+
+/** A new engine instance. */
 export async function instantiate(wasmUrl: string | undefined): Promise<Core> {
-  const core = await compile(wasmUrl ?? coreUrl.href)
+  const url = wasmUrl ?? coreUrl.href
+  const core = await once(compiled, url, async () => (await given) ?? compile(url))
   const { exports } = await WebAssembly.instantiate(core)
   // Modules import from a namespace named after their build. The names in it are short and mean something
   // else in every build, so a module from another one, out of some cache, must not fit.
@@ -64,32 +61,23 @@ export async function instantiate(wasmUrl: string | undefined): Promise<Core> {
   return {
     exports: exports as unknown as Exports,
     async extend(part) {
-      const url = wasmUrl ? new URL(`./${part}.wasm`, wasmUrl) : moduleUrls[part]
-      await WebAssembly.instantiate(await compile(url.href, { signal: AbortSignal.timeout(MODULE_TIMEOUT_MS) }), { [build]: exports })
+      const late = new Promise<never>((_, reject) => setTimeout(reject, MODULE_TIMEOUT_MS, new Error('timed out')))
+      await WebAssembly.instantiate(await Promise.race([load(urlOf(part, wasmUrl)), late]), { [build]: exports })
     },
   }
 }
 
-interface File {
-  users: number
-  bytes: Promise<Uint8Array>
-}
-
-const files = new Map<string, File>()
+const files = new Map<string, Promise<Uint8Array>>()
+const users = new Map<string, number>()
 
 /** The bytes at a URL, downloaded once for all animations that hold them. Pair with `release`. */
-export function acquire(url: string): File {
-  let file = files.get(url)
-  if (!file) {
-    file = { users: 0, bytes: get(url).then(async (response) => new Uint8Array(await response.arrayBuffer())) }
-    files.set(url, file)
-    // The next animation tries again.
-    file.bytes.catch(() => files.delete(url))
-  }
-  file.users++
-  return file
+export function acquire(url: string): Promise<Uint8Array> {
+  users.set(url, (users.get(url) ?? 0) + 1)
+  return once(files, url, async () => new Uint8Array(await (await get(url)).arrayBuffer()))
 }
 
-export function release(url: string, file: File) {
-  if (!--file.users && files.get(url) === file) files.delete(url)
+export function release(url: string) {
+  const left = users.get(url)! - 1
+  users.set(url, left)
+  if (!left) files.delete(url)
 }

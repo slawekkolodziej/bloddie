@@ -35,7 +35,6 @@ export class Player {
   #waiting: ToWorker[] | undefined = []
   #visible = false
   #destroyed = false
-  #draw: ((canvas: HTMLCanvasElement, bitmap: ImageBitmap) => void) | undefined
 
   constructor(canvas: HTMLCanvasElement, options: PlayerOptions) {
     this.canvas = canvas
@@ -133,7 +132,7 @@ export class Player {
     }
   }
 
-  async #load() {
+  #load() {
     const waiting = this.#waiting
     if (!waiting) return
     if (workerFailure()) return this.#receive('error', workerFailure())
@@ -144,12 +143,10 @@ export class Player {
     if (!key) {
       pin(canvas)
       key = ++lastKey
-      if (canvas.transferControlToOffscreen) {
-        try {
-          offscreen = canvas.transferControlToOffscreen()
-        } catch {
-          return this.#receive('error', new Error('This canvas already has a context, or other code transferred it'))
-        }
+      try {
+        offscreen = canvas.transferControlToOffscreen()
+      } catch {
+        return this.#receive('error', new Error('This canvas already has a context, other code transferred it, or the browser is too old'))
       }
       keys.set(canvas, key)
       forget ??= new FinalizationRegistry((key) => send([Op.Forget, key]))
@@ -165,13 +162,10 @@ export class Player {
     waiting.forEach((message) => this.#send(message))
     measure(canvas)
     startWhenIdle()
-    // Browsers without OffscreenCanvas get finished bitmaps instead.
-    if (!canvas.transferControlToOffscreen) this.#draw = (await import('./fallback.js')).draw
   }
 
   #receive(type: string, detail: any) {
     if (this.#destroyed) return
-    if (type === 'bitmap') return this.#draw?.(this.canvas, detail)
     if (type === 'ready') this.info = detail
     if (type === 'error') {
       if (!(detail instanceof Error)) detail = new Error(detail)

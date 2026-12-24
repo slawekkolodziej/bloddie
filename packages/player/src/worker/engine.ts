@@ -1,6 +1,7 @@
 /** A typed face for the WebAssembly ABI (docs/abi.md). Nothing here knows about canvases or the page. */
 import type { AnimationInfo } from '../types.ts'
 import { once, parts, type Part } from './load.ts'
+import { ZIP } from './modules.ts'
 
 export interface Exports {
   memory: WebAssembly.Memory
@@ -23,8 +24,6 @@ export interface Exports {
   bl_slot(h: bigint, id: number, name: number, nameLen: number, json: number, jsonLen: number): number
 }
 
-export const TEXT = 4
-export const ZIP = 8
 const NEEDS_ZIP = -6
 
 /** An instance of the core, and the way to add a module to it. */
@@ -55,22 +54,17 @@ export class EngineError extends Error {}
 /** The engine no longer knows an animation it should know, which happens when it trapped before. */
 export class LostError extends Error {}
 
-const reasons: Record<number, string> = {
-  [-2]: 'This is not a Lottie file',
-  [-3]: 'This file needs a feature that is not supported',
-  [-4]: 'This file is too large or too deeply nested',
-  [-5]: 'Bad argument',
-}
+/** From -2 down to -5; `load` deals with -6 itself. */
+const reasons = ['This is not a Lottie file', 'This file needs a feature that is not supported', 'This file is too large or too deeply nested', 'Bad argument']
 
 const check = (code: number) => {
   if (code === -1) throw new LostError('The engine lost this animation')
-  if (code < 0) throw new EngineError(reasons[code] ?? `Engine error ${code}`)
+  if (code < 0) throw new EngineError(reasons[-code - 2])
   return code
 }
 
-/** Bytes at the start of the scratch block used for numbers; the rest is for text. */
-const NUMBERS = 64
-const SCRATCH = 1024
+/** Bytes for the numbers of an answer. */
+const SCRATCH = 64
 
 export class Engine {
   /** Results of the last `tick`, `image` and `render`, valid until the next call. */
@@ -124,7 +118,8 @@ export class Engine {
     const load = () => this.lend(data, (ptr) => this.#x.bl_load(this.#h, ptr, data.length))
     let id = load()
     if (id === NEEDS_ZIP) {
-      if ((await this.extend(ZIP)).length) throw new Error('zip.wasm could not be loaded')
+      const [missing] = await this.extend(ZIP)
+      if (missing) throw new Error(missing)
       id = load()
     }
     return check(id)
@@ -135,11 +130,11 @@ export class Engine {
     return check(this.#x.bl_needs(this.#h, id))
   }
 
-  /** Adds modules, all at once. Answers the names of those that could not be had; features in them stay out. */
-  async extend(modules: number): Promise<Part[]> {
+  /** Adds modules, all at once. Answers what is wrong with those that could not be had; features in them stay out. */
+  async extend(modules: number): Promise<string[]> {
     const missing = parts.filter((_, i) => modules & ~this.modules & (1 << i))
-    const failed = await Promise.all(missing.map((part) => this.#add(part).then(() => [], () => [part])))
-    return failed.flat()
+    const failed = await Promise.all(missing.map((part) => this.#add(part).then(() => '', (error: Error) => error.message)))
+    return failed.filter(Boolean)
   }
 
   #add(part: Part): Promise<void> {
@@ -150,8 +145,9 @@ export class Engine {
         check(this.#x.bl_have(this.#h, bit))
         this.modules |= bit
       } catch (error) {
-        console.warn(`bloddie: ${part}.wasm could not be loaded: ${(error as Error).message}`)
-        throw error
+        const message = `${part}.wasm could not be loaded: ${(error as Error).message}`
+        console.warn('bloddie: ' + message)
+        throw new Error(message)
       }
     })
   }
@@ -186,18 +182,12 @@ export class Engine {
 
   /** A string of the file with the two numbers that belong to it. */
   text(id: number, kind: Text, index: number): { text: string; a: number; b: number } {
-    let room = SCRATCH - NUMBERS
-    let ptr = this.#scratch + NUMBERS
-    const read = () => check(this.#x.bl_string(this.#h, id, kind, index, ptr, room, this.#scratch, 2))
-    let length = read()
-    const large = length > room
-    if (large) {
-      room = length
-      ptr = this.alloc(room)
-      length = read()
-    }
-    const text = new TextDecoder().decode(this.bytes.subarray(ptr, ptr + length))
-    if (large) this.free(ptr, room)
+    const read = (ptr: number, room: number) => check(this.#x.bl_string(this.#h, id, kind, index, ptr, room, this.#scratch, 2))
+    const length = read(0, 0)
+    const text = this.lend(new Uint8Array(length), (ptr) => {
+      read(ptr, length)
+      return new TextDecoder().decode(this.bytes.subarray(ptr, ptr + length))
+    })
     const [a, b] = this.numbers(2)
     return { text, a: a!, b: b! }
   }
@@ -236,7 +226,7 @@ export class Engine {
   render(id: number, fresh: boolean, px: number, size: number): boolean {
     const changed = check(this.#x.bl_render(this.#h, id, +fresh, px, size, this.#scratch, 4))
     void this.bytes
-    for (let i = 0; i < 4; i++) this.rect[i] = this.#ints[(this.#scratch >> 2) + i]!
+    this.rect.set(this.#ints.subarray(this.#scratch >> 2, (this.#scratch >> 2) + 4))
     return changed > 0
   }
 

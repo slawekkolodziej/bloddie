@@ -65,7 +65,7 @@ test "bad arguments are refused" {
     let id = loaded(h)
     assert view_size(h, id, 10, 10, 5, 0.5, 0.5) == BAD_ARGUMENT
     assert view_size(h, id, 0xFFFF_FFFF, 0xFFFF_FFFF, 0, 0.5, 0.5) == TOO_BIG
-    assert command(h, id, 9, 0.0, 0.0) == BAD_ARGUMENT
+    assert command(h, id, 11, 0.0, 0.0) == BAD_ARGUMENT
     assert command(h, id, 3, std.f32.NAN, 0.0) == BAD_ARGUMENT
     assert view_size(h, id, 10, 10, 0, 0.5, 0.5) == 0
     let px: [u8; 4] = [0; 4]

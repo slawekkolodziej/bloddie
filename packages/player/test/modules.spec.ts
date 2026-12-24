@@ -127,3 +127,19 @@ test('a slot can make a module necessary', async ({ stand, page }) => {
   await expect.poll(side).toBe(255)
   expect(wasm(stand)).toEqual(['engine', 'shapes'])
 })
+
+test('modules are on their way before the engine is there', async ({ stand }) => {
+  await openWith(stand, 'late')
+  await stand.add({ src: cut })
+  await expect.poll(() => wasm(stand, 'late'), { timeout: 1200 }).toEqual(['engine', 'shapes'])
+  expect(await stand.events('ready')).toEqual([])
+  await stand.waitFor('ready')
+  expect(wasm(stand, 'late')).toEqual(['engine', 'shapes'])
+})
+
+test('without the page getting the engine the worker does', async ({ stand }) => {
+  await openWith(stand, 'shy')
+  await stand.add({ src: cut })
+  expect((await stand.waitFor('ready')).warnings).toEqual([])
+  expect(wasm(stand, 'shy').filter((name) => name === 'engine').length).toBe(2)
+})

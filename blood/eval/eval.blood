@@ -82,7 +82,7 @@ pub fn Evaluator.frame(mut ev: Evaluator, comp: model.Comp, frame: f32, view: ge
 }
 
 @inline
-priv fn has(ev: Evaluator, module: u32) -> bool { ev.modules & module != 0 }
+priv fn has(ev: Evaluator, module: u32) -> bool { ev.modules & module == module }
 
 /// Takes `n` units of work, or answers false when the frame has used its share.
 @inline

@@ -47,6 +47,8 @@ pub struct Player {
     priv done: u32
     /// Time of the previous tick, when there is one to measure from.
     priv last_ms: Option<f64>
+    /// The gap before the next tick counts, however long.
+    priv away: bool
     /// Time ticked but not played yet, because of the cap.
     priv held_ms: f64
     /// Where the current tick is in the cap's schedule.
@@ -64,7 +66,7 @@ pub fn Player.new(in_point: f32, out_point: f32, fps: f32) -> Player {
         frames_per_ms: rate / 1000.0
         speed: 1.0, reverse: false, bounce: false, loops: 0, cap: .Display
         playing: false, ended: false, at: 0.0, done: 0
-        last_ms: .None, held_ms: 0.0, cap_ms: 0.0
+        last_ms: .None, away: false, held_ms: 0.0, cap_ms: 0.0
     }
 }
 
@@ -94,6 +96,11 @@ pub fn Player.seek(mut p: Player, frame: f32) -> bool {
     if p.ended { p.done = 0 }
     place(mut p, x)
     true
+}
+
+/// Goes to a part of the segment, 0 for its first frame; 1 is the final held frame.
+pub fn Player.seek_part(mut p: Player, part: f32) -> bool {
+    p.seek((p.lo + (p.hi - p.lo) * part.to_f64()).to_f32())
 }
 
 /// Negative plays in reverse, 0 holds the frame. Clamped to `MAX_SPEED`.
@@ -157,10 +164,19 @@ pub fn Player.set_bounce(mut p: Player, on: bool) {
     p.ended = ended
 }
 
+/// Nobody ticks for a while. That time counts in full or not at all. Can be called again on the way:
+/// once some of it does not count, none does.
+pub fn Player.leave(mut p: Player, counts: bool) {
+    p.away = counts
+    if !counts { p.last_ms = .None }
+}
+
 /// Limits how often the frame changes: 0 follows the display, negative shows whole file frames only.
 pub fn Player.set_cap(mut p: Player, fps: f32) -> bool {
     if fps.is_nan() { return false }
-    p.cap = if fps == 0.0 { .Display } else if fps < 0.0 { .File } else { .Fps(1000.0 / fps.to_f64()) }
+    let cap: Cap = if fps == 0.0 { .Display } else if fps < 0.0 { .File } else { .Fps(1000.0 / fps.to_f64()) }
+    if cap == p.cap { return true }
+    p.cap = cap
     p.cap_ms = 0.0
     true
 }
@@ -173,9 +189,10 @@ pub fn Player.tick(mut p: Player, now_ms: f64) -> u32 {
     if now_ms.is_finite() {
         if p.last_ms is .Some(last) {
             let gap = now_ms - last
-            if gap > 0.0 && gap <= MAX_GAP_MS { elapsed = gap }
+            if gap > 0.0 && (gap <= MAX_GAP_MS || p.away) { elapsed = gap }
         }
         p.last_ms = .Some(now_ms)
+        p.away = false
     }
     p.held_ms += elapsed
     if p.cap is .Fps(interval) {

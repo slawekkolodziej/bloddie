@@ -41,6 +41,13 @@ const faces = () => (self as unknown as { fonts?: FontFaceSet }).fonts
 
 const quote = (family: string) => (generic.test(family) ? family : JSON.stringify(family.replace(/["\\\n\r\f]/g, '')))
 
+/** Finds the files behind the animation's fonts. A font without one is looked for on the device. */
+export async function hire(engine: Engine, id: number, base: string | undefined) {
+  const letterer = new Letterer(engine, id)
+  await letterer.open(base)
+  return letterer
+}
+
 export class Letterer {
   #engine: Engine
   #id: number
@@ -51,7 +58,6 @@ export class Letterer {
     this.#id = id
   }
 
-  /** Finds the files behind the animation's fonts. A font without one is looked for on the device. */
   async open(base: string | undefined) {
     const fonts = listFonts(this.#engine, this.#id)
     await Promise.all(

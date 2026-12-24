@@ -1,7 +1,7 @@
 /** The shipped wasm files against the same build in one piece. Needs no page, only the corpus. */
 import { readdirSync, readFileSync } from 'node:fs'
 import { Engine, type Exports } from '../src/worker/engine.ts'
-import type { Part } from '../src/worker/load.ts'
+import { parts as names, type Part } from '../src/worker/load.ts'
 import { expect, test } from './helpers.ts'
 
 const corpus = new URL('../../../corpus/', import.meta.url)
@@ -46,12 +46,12 @@ test('files draw the same with only the modules they ask for as with everything'
   test.setTimeout(180_000)
   const files = corpusFiles()
   const core = compile('engine')
-  const parts = { shapes: compile('shapes'), fx: compile('fx'), text: compile('text'), zip: compile('zip'), warp: compile('warp') }
+  const parts = Object.fromEntries(names.map((name) => [name, compile(name)])) as Record<Part, WebAssembly.Module>
   const whole = new Engine({ exports: new WebAssembly.Instance(compile('engine.whole')).exports as unknown as Exports, extend: async () => {} })
-  await whole.extend(31)
+  await whole.extend(-1)
 
   const different: string[] = []
-  const used: Record<string, number> = { shapes: 0, fx: 0, text: 0, zip: 0, warp: 0, none: 0 }
+  const used = Object.fromEntries([...names, 'none'].map((name) => [name, 0]))
   for (const name of files) {
     const data = readFileSync(new URL(name, corpus))
     const id = await whole.load(data).catch(() => -1)
