@@ -51,8 +51,11 @@ Give each agent that needs its own checkout a fast copy (`fast-copy-generic crea
 
 ## Keep it small
 
-Every byte of `engine.wasm` ships to every visitor. Before adding code, check that real animations
-need it (`corpus/android/lottiefiles` and `corpus/web` are real files; `corpus/skottie` and
-`corpus/lottiefiles` are feature tests). Prefer reusing a mechanism we already have over a second one:
-one general path plus a fast path only where a measurement demands it. No speculative options, caches,
-limits or API. A feature that rare files use must cost little or stay out of the default build.
+The engine supports everything Lottie can do. What varies is when the code is downloaded: a small core
+that every page loads, and wasm modules fetched on demand by files that need them (booleans and rare
+modifiers, effects and styles, text, archives). They are split from one build with `wasm-split`.
+
+- The corpus is a sample, not the spec: use it to decide what goes in the core, never to drop a feature.
+- Keep on-demand code behind a few `@inline(never)` entry points, so none of it is inlined into the core.
+- One mechanism, reused, instead of a second one: a fast path only where a measurement demands it.
+- No speculative options, caches, limits or API.
