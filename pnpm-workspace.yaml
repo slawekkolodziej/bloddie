@@ -1,2 +1,4 @@
 packages:
   - "packages/*"
+allowBuilds:
+  esbuild: false # its postinstall only swaps in the native binary; the optional dependency already works

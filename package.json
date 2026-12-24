@@ -4,6 +4,9 @@
   "type": "module",
   "packageManager": "pnpm@11.20.0",
   "scripts": {
-    "build:wasm": "mkdir -p packages/player/dist && blood build engine --release --target wasm32-unknown-unknown --emit cdylib -o packages/player/dist/engine.raw.wasm"
+    "build:wasm": "scripts/build-wasm.sh",
+    "build": "pnpm build:wasm && pnpm --filter bloddie build",
+    "test": "pnpm --filter bloddie types && pnpm --filter bloddie test",
+    "dev": "pnpm --filter bloddie-demo dev"
   }
 }

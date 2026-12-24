@@ -1,0 +1,7 @@
+{
+  "name": "bloddie-demo",
+  "private": true,
+  "type": "module",
+  "scripts": { "dev": "node serve.ts" },
+  "dependencies": { "bloddie": "workspace:*" }
+}

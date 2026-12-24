@@ -1,0 +1,108 @@
+namespace raster
+
+/// `round(c * k / 255)` in exact integer math.
+priv fn ref_mul(c: u32, k: u32) -> u32 { (c * k * 2 + 255) / 510 }
+
+priv fn ref_channel(px: u32, i: u32) -> u32 { (px >> (i * 8)) & 255 }
+
+priv fn ref_scale(px: u32, k: u32) -> u32 {
+    let out: u32 = 0
+    for i in 0u32..4 { out |= ref_mul(ref_channel(px, i), k) << (i * 8) }
+    out
+}
+
+/// Source-over by the formula: `s + d * (1 - sa)`.
+priv fn ref_over(dst: u32, src: u32) -> u32 { src + ref_scale(dst, 255 - (src >> 24u32)) }
+
+priv fn ref_unpremultiply(px: u32) -> u32 {
+    let a = px >> 24u32
+    if a == 0 { return 0 }
+    let out: u32 = a << 24u32
+    for i in 0u32..3 { out |= std.num.min((ref_channel(px, i) * 510 + a) / (a * 2), 255) << (i * 8) }
+    out
+}
+
+/// A valid premultiplied pixel, often clear or opaque.
+priv fn random_px(mut t: std.Tape) -> u32 {
+    let a: u32 = match t.pick(4) {
+        0 => 0
+        1 => 255
+        _ => t.uint_span(0, 255).to_u32()
+    }
+    let out = a << 24u32
+    for i in 0u32..3 { out |= t.uint_span(0, a.to_u64()).to_u32() << (i * 8) }
+    out
+}
+
+priv fn random_row(mut t: std.Tape, n: u64) -> Vec<u8> {
+    let v: Vec<u8> = []
+    for _ in 0..n { v.push_u32_le(random_px(mut t)) }
+    v
+}
+
+priv fn px_at(v: [u8], i: u64) -> u32 { std.bytes.load_u32_le(v, i * 4) }
+
+test "row kernels match the scalar formulas at every length" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    for n in 0u64..41 {
+        let d = random_row(mut t, n)
+        let s = random_row(mut t, n)
+        let color = random_px(mut t)
+        let k = t.uint_span(0, 255).to_u32()
+        let cov: Vec<u8> = []
+        for _ in 0..n { cov.push(if t.pick(3) == 0 { 255 } else { t.uint_span(0, 255).to_u8() }) }
+
+        let over = d.clone()
+        over_row(mut over, s)
+        let solid = d.clone()
+        over_solid(mut solid, color)
+        let filled = d.clone()
+        fill_row(mut filled, color)
+        let scaled = d.clone()
+        scale_row(mut scaled, k)
+        let masked = d.clone()
+        mask_row(mut masked, cov)
+        let straight = d.clone()
+        unpremultiply_row(mut straight)
+        let both = d.clone()
+        mask_cov(mut both, s)
+        for i in 0..n {
+            let p = px_at(d, i)
+            assert px_at(over, i) == ref_over(p, px_at(s, i))
+            assert px_at(solid, i) == ref_over(p, color)
+            assert px_at(filled, i) == color
+            assert px_at(scaled, i) == ref_scale(p, k)
+            assert px_at(masked, i) == ref_scale(p, cov[i].to_u32())
+            assert px_at(straight, i) == ref_unpremultiply(p)
+        }
+        for i in 0..n * 4 { assert both[i].to_u32() == ref_mul(d[i].to_u32(), s[i].to_u32()) }
+    }
+}
+
+test "one-pixel helpers agree with exact math for every byte pair" {
+    for a in 0u32..256 {
+        for k in 0u32..256 {
+            assert mul_byte(a, k) == ref_mul(a, k)
+            assert mul_px(a * 0x0101_0101, k) == ref_mul(a, k) * 0x0101_0101
+        }
+    }
+}
+
+test "unpremultiply is exact for every alpha and channel, vector and scalar" {
+    for a in 1u32..256 {
+        let row: Vec<u8> = []
+        for c in 0u32..a + 1 { row.push_u32_le(c | (a << 24u32)) }
+        let n = row.len() / 4
+        let got = row.clone()
+        unpremultiply_row(mut got)
+        for i in 0..n { assert px_at(got, i) == ref_unpremultiply(px_at(row, i)) }
+    }
+}
+
+test "colors pack to clamped premultiplied bytes" {
+    let c = dlist.Color { r: 1.0, g: 0.5, b: 0.0, a: 0.5 }
+    assert pack_color(c, 1.0) == 0x8000_4080
+    assert pack_color(c, 0.0) == 0
+    assert pack_color(dlist.Color { r: 9.0, g: std.f32.NAN, b: -4.0, a: 2.0 }, 1.0) == 0xFF00_00FF
+    assert pack_color(c, std.f32.NAN) == 0
+}

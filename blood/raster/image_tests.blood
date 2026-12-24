@@ -1,0 +1,71 @@
+namespace raster
+
+priv fn add_image(mut l: dlist.List, mat: geom.Mat, w: f32, h: f32, alpha: f32) {
+    let p = rect(0.0, 0.0, w, h)
+    let q = geom.Path.new()
+    q.append(p, mat)
+    l.ops.push(.Image { image: 7, mat, alpha, blend: .Normal, bounds: q.bounds() })
+}
+
+priv fn render_image(l: dlist.List, w: u32, h: u32, rgba: [u8]) -> Vec<u8> {
+    let r = Renderer.new()
+    let s = Surface.new()
+    s.set_image(7, w, h, rgba)
+    render_with(mut r, mut s, l)
+}
+
+test "an image at its own size is copied exactly" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    let rgba: Vec<u8> = []
+    for i in 0u64..13 * 7 * 4 { rgba.push(if i % 4 == 3 { 255 } else { t.pick(256).to_u8() }) }
+    let l = new_list(20, 10)
+    add_image(mut l, geom.Mat.translate(3.0, 2.0), 13.0, 7.0, 1.0)
+    let px = render_image(l, 13, 7, rgba)
+    for y in 0u64..10 {
+        for x in 0u64..20 {
+            let inside = x >= 3 && x < 16 && y >= 2 && y < 9
+            assert pixel(px, l, x, y) == if inside { px_at(rgba, (y - 2) * 13 + x - 3) } else { CLEAR }
+        }
+    }
+}
+
+test "image edges are smooth and alpha multiplies" {
+    let l = new_list(3, 1)
+    add_image(mut l, geom.Mat.translate(0.5, 0.0), 2.0, 1.0, 0.5)
+    let px = render_image(l, 2, 1, [255, 0, 0, 255, 255, 0, 0, 255])
+    assert [pixel(px, l, x, 0) for x in 0u64..3] == [0x4000_00FF, 0x8000_00FF, 0x4000_00FF]
+}
+
+test "enlarging blends neighbours evenly" {
+    let l = new_list(8, 1)
+    add_image(mut l, geom.Mat.scaling(4.0, 1.0), 2.0, 1.0, 1.0)
+    let px = render_image(l, 2, 1, [0, 0, 0, 255, 255, 255, 255, 255])
+    let row = [ref_channel(pixel(px, l, x, 0), 0) for x in 0u64..8]
+    assert row[0] == 0 && row[7] == 255
+    for i in 0u64..7 { assert row[i] <= row[i + 1] }
+    assert row[3] > 90 && row[3] < 100 && row[4] > 155 && row[4] < 165
+}
+
+test "shrinking a fine checkerboard gives its average" {
+    let rgba: Vec<u8> = []
+    for y in 0u64..128 {
+        for x in 0u64..128 { rgba.push_u32_le(if (x + y) % 2 == 0 { 0xFFFF_FFFF } else { 0xFF00_0000 }) }
+    }
+    let l = new_list(16, 16)
+    add_image(mut l, geom.Mat.scaling(0.11, 0.11), 128.0, 128.0, 1.0)
+    let px = render_image(l, 128, 128, rgba)
+    for y in 1u64..13 { for x in 1u64..13 { assert (ref_channel(pixel(px, l, x, y), 0).to_i32() - 128).abs() < 3 } }
+}
+
+test "odd images and matrices never trap" {
+    let nan = 0.0 / 0.0
+    let l = new_list(9, 9)
+    for m in [
+        geom.Mat.scaling(1e30, 1e-30), geom.Mat.scaling(1e-20, 1e-20), geom.Mat.scaling(nan, 1.0), geom.Mat.scaling(0.0, 1.0),
+        geom.Mat.scaling(-3.0, 1000.0), geom.Mat.translate(1e30, nan), geom.Mat.rotation(30.0),
+    ] {
+        l.ops.push(.Image { image: 7, mat: m, alpha: nan, blend: .Multiply, bounds: box_of(-1e30, -1e30, 1e30, 1e30) })
+        l.ops.push(.Image { image: 7, mat: m, alpha: 1.0, blend: .Normal, bounds: box_of(0.0, 0.0, 9.0, 9.0) })
+    }
+    assert render_image(l, 1, 5, Vec.filled<u8>(20, 200)).len() == 324
+}

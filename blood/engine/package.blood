@@ -9,6 +9,7 @@ Package {
         Dep { name: "model", caps: [] }
         Dep { name: "parse", caps: [] }
         Dep { name: "eval", caps: [] }
+        Dep { name: "playback", caps: [] }
     ]
     ffi: Ffi { symbols: ["bl_*"] }
 }

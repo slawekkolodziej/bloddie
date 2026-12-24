@@ -1,0 +1,47 @@
+/// How the composition sits in the output, like CSS `object-fit` and `object-position`.
+namespace engine
+
+@derive(Copy, Eq, Show)
+pub enum Fit { Contain, Cover, Fill, None, ScaleDown }
+
+pub fn Fit.from_code(code: u32) -> Option<Fit> {
+    match code {
+        0 => .Some(.Contain),
+        1 => .Some(.Cover),
+        2 => .Some(.Fill),
+        3 => .Some(.None),
+        4 => .Some(.ScaleDown),
+        _ => .None,
+    }
+}
+
+/// The matrix from composition units to device pixels. Alignment is 0 (left, top) to 1.
+///
+/// The composition's edges land on whole pixels wherever that costs less than a pixel of stretch,
+/// because the canvas was itself rounded to whole pixels, and offsets are whole always. Otherwise
+/// a full-bleed background would get a half-transparent border and straight edges would blur.
+pub fn fit_matrix(comp_w: f32, comp_h: f32, w: u32, h: u32, fit: Fit, ax: f32, ay: f32) -> geom.Mat {
+    let vw = w.to_f32()
+    let vh = h.to_f32()
+    if !(comp_w > 0.0 && comp_h > 0.0) || !comp_w.is_finite() || !comp_h.is_finite() { return geom.IDENTITY }
+    let kx = vw / comp_w
+    let ky = vh / comp_h
+    let k = match fit {
+        .Fill => return geom.Mat.scaling(kx, ky),
+        .Contain => kx.min(ky),
+        .Cover => kx.max(ky),
+        .None => 1.0,
+        .ScaleDown => kx.min(ky).min(1.0),
+    }
+    let (sx, tx) = place_axis(comp_w, vw, k, ax)
+    let (sy, ty) = place_axis(comp_h, vh, k, ay)
+    geom.Mat { a: sx, b: 0.0, c: 0.0, d: sy, tx, ty }
+}
+
+/// Scale and offset along one axis.
+priv fn place_axis(size: f32, view: f32, k: f32, align: f32) -> (f32, f32) {
+    let slack = view - size * k
+    if slack.abs() < 1.0 && view > 0.0 { return (view / size, 0.0) }
+    let at = if align.is_finite() { align.max(0.0).min(1.0) } else { 0.5 }
+    (k, (slack * at).round())
+}

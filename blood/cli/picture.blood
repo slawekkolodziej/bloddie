@@ -1,0 +1,33 @@
+namespace cli
+
+/// Straight RGBA8.
+pub struct Picture { pub w: u32, pub h: u32, pub px: Vec<u8> }
+
+pub fn Picture.new(w: u32, h: u32) -> Picture {
+    Picture { w, h, px: std.Vec.zeroed_u8(w.to_u64() * h.to_u64() * 4) }
+}
+
+pub fn Picture.read(path: str) -> Picture needs { std.sys.Fs } fails { Failure } {
+    decode_image(read_file(path)?, path)?
+}
+
+pub fn Picture.write(move p: Picture, path: str) needs { std.sys.Fs } fails { Failure } {
+    let source = image.Image { w: p.w, h: p.h, pixels: std.mem.take(mut p.px) }
+    try { std.sys.Fs.write(path, image.png_encode(source)?)? } catch {
+        std.sys.IoError { .. } => fail Failure { message: "$path: cannot write" },
+        e => fail Failure { message: "$path: cannot encode ($e)" },
+    }
+}
+
+/// Copies `src` with its top left corner at `x, y`; it has to fit.
+pub fn Picture.paste(mut p: Picture, src: Picture, x: u32, y: u32) {
+    let row = src.w.to_u64() * 4
+    for line in 0..src.h.to_u64() {
+        let to = ((y.to_u64() + line) * p.w.to_u64() + x.to_u64()) * 4
+        std.slice.copy_bytes(mut p.px[to..to + row], src.px[line * row..(line + 1) * row])
+    }
+}
+
+pub fn read_file(path: str) -> Vec<u8> needs { std.sys.Fs } fails { Failure } {
+    try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => fail Failure { message: "$path: cannot read" } }
+}

@@ -26,5 +26,26 @@ Commands: 0 pause, 1 play, 2 stop, 3 seek to frame `a`, 4 speed `a` (negative is
 count `a` (0 forever), 6 segment `a..b` (equal values reset), 7 bounce `a != 0`, 8 frame rate cap
 `a` (0 follows the display, negative follows the file).
 
+## Playback
+
+- Frames are the file's own numbers, `in` to `out`. The out point is exclusive: a loop lasts
+  `out - in` frames, but the last loop ends, and stays, on `out - 1`, as in lottie-web.
+- Reverse is forward backwards in time: `stop` goes to the last frame and playback ends on the first.
+  Changing direction on the way keeps the frame.
+- With bounce one loop is there and back, so a single loop ends where it began.
+- `play` after the end starts over. A seek, or turning around, continues from the current frame.
+- Seeking clamps to the segment. Loop counts are whole numbers; speed is clamped to 1000.
+- Fit `none` is one composition unit per device pixel. Scale the view for a CSS-pixel meaning.
+
 The clock belongs to the caller: a paused or off-screen animation is simply not ticked, and the gap
 is not counted when ticking resumes after `play`, or after a jump of more than 250 ms.
+
+## Traps
+
+A trap surfaces in JS as `WebAssembly.RuntimeError`. There is no unwinding, so what the call had in
+hand is lost: that animation answers `-1` from then on. Unload it, which frees its id. The others
+are not affected, and shared buffers are replaced on the next call.
+
+Its memory and the stack space of the trapped call are not recovered. Start a new instance after a
+handful of traps, or at once if a trap comes with "memory access out of bounds" or if a healthy
+animation starts to fail.

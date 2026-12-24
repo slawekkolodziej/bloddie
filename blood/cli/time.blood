@@ -1,0 +1,93 @@
+namespace cli
+
+/// Long animations are sampled evenly rather than cut off.
+priv const MAX_FRAMES: u32 = 1000
+priv const PARSE_RUNS: u64 = 5
+
+/// Milliseconds per frame.
+@derive(Copy, std.Json)
+pub struct Stat { pub mean: f64, pub p95: f64, pub max: f64 }
+
+@derive(std.Json)
+priv struct Timings {
+    width: u32
+    height: u32
+    frames: u64
+    /// Best of a few runs.
+    parse: f64
+    eval: Stat
+    /// Playing forward, redrawing only what changed.
+    raster: Stat
+    /// Redrawing everything.
+    full: Stat
+}
+
+pub fn Stat.of(mut ms: Vec<f64>) -> Stat {
+    if ms.len() == 0 { return Stat { mean: 0.0, p95: 0.0, max: 0.0 } }
+    let sum: f64 = 0.0
+    for x in ms { sum += x }
+    ms.sort_by { a, b => if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+    Stat {
+        mean: rounded(sum / ms.len().to_f64())
+        p95: rounded(ms[(ms.len() - 1) * 95 / 100])
+        max: rounded(ms[ms.len() - 1])
+    }
+}
+
+priv fn ms_since(start: u64) -> f64 { (std.perf.now_ns() - start).to_f64() / 1e6 }
+
+priv fn time(path: str, size: Option<(u32, u32)>, json: bool) needs { std.sys.Fs, std.sys.Stdio } fails { Failure } {
+    let data = read_file(path)?
+    let anim = open(path)?
+    let parse = std.f64.INFINITY
+    for _ in 0..PARSE_RUNS {
+        let start = std.perf.now_ns()
+        let again = try engine.Anim.load(data)
+        parse = parse.min(ms_since(start))
+        if again is .Err(_) { fail Failure { message: "$path: loads only once" } }
+    }
+    set_size(mut anim, size)?
+    let c = anim.comp
+    let first = c.in_point
+    let span = (c.out_point - c.in_point - 1.0).max(0.0)
+    let frames = std.num.min(span.to_u32() + 1, MAX_FRAMES)
+    let step = if frames > 1 { span / (frames - 1).to_f32() } else { 0.0 }
+
+    let shared = engine.Shared.new()
+    let canvas = Picture.new(anim.width, anim.height)
+    let rect: [i32; 4] = [0, 0, 0, 0]
+    let eval: Vec<f64> = []
+    let raster: Vec<f64> = []
+    let full: Vec<f64> = []
+    // The first lap only warms up buffers and caches.
+    for lap in 0..3 {
+        for i in 0..frames {
+            anim.player.seek(first + step * i.to_f32())
+            let t0 = std.perf.now_ns()
+            anim.evaluate(mut shared)
+            let eval_ms = ms_since(t0)
+            let t1 = std.perf.now_ns()
+            anim.paint(mut shared, lap == 2, mut canvas.px, mut rect)
+            let raster_ms = ms_since(t1)
+            if lap == 1 {
+                eval.push(eval_ms)
+                raster.push(raster_ms)
+            } else if lap == 2 {
+                full.push(raster_ms)
+            }
+        }
+    }
+    let t = Timings {
+        width: anim.width, height: anim.height, frames: frames.to_u64(), parse: rounded(parse)
+        eval: Stat.of(mut eval), raster: Stat.of(mut raster), full: Stat.of(mut full)
+    }
+    if json { return say("${std.json.encode(t)}\n")? }
+    say("${t.width}x${t.height}, ${t.frames} frames, parse ${t.parse} ms\n")?
+    say_stat("eval", t.eval)?
+    say_stat("raster", t.raster)?
+    say_stat("full redraw", t.full)?
+}
+
+priv fn say_stat(name: str, s: Stat) needs { std.sys.Stdio } fails { Failure } {
+    say("$name: mean ${s.mean}, p95 ${s.p95}, max ${s.max} ms\n")?
+}

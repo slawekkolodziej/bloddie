@@ -1,0 +1,104 @@
+namespace cli
+
+priv const SHEET_COLUMNS: u32 = 4
+priv const SHEET_ROWS: u32 = 3
+priv const SHEET_CELL: f32 = 256.0
+priv const SHEET_GAP: u32 = 4
+/// Mid gray, so that both white and black content shows.
+priv const SHEET_GRAY: u32 = 160
+
+pub fn open(path: str) -> engine.Anim needs { std.sys.Fs, std.sys.Stdio } fails { Failure } {
+    let data = read_file(path)?
+    let anim = try { engine.Anim.load(data)? } catch {
+        parse.Error.NotLottie => fail Failure { message: "$path: not a Lottie file" },
+        parse.Error.Limits => fail Failure { message: "$path: too big" },
+    }
+    load_images(mut anim, path)
+    anim
+}
+
+/// The composition's own size when none is given.
+pub fn set_size(mut anim: engine.Anim, size: Option<(u32, u32)>) fails { Failure } {
+    let (w, h) = size ?? (anim.comp.width.ceil().to_u32(), anim.comp.height.ceil().to_u32())
+    if !anim.set_view(w, h, .Contain, 0.5, 0.5) { fail Failure { message: "${w}x$h is too big" } }
+}
+
+/// Draws the frame on an empty canvas.
+pub fn draw(mut anim: engine.Anim, mut shared: engine.Shared, frame: f32) -> Picture {
+    let p = Picture.new(anim.width, anim.height)
+    let rect: [i32; 4] = [0, 0, 0, 0]
+    anim.player.seek(frame)
+    anim.evaluate(mut shared)
+    anim.paint(mut shared, true, mut p.px, mut rect)
+    p
+}
+
+priv fn render(path: str, frame: str, out: str, size: Option<(u32, u32)>) needs { std.sys.Fs, std.sys.Stdio } fails { Failure } {
+    let at = std.num.parse_f64(frame) catch { std.Malformed { .. } => fail Failure { message: "bad frame $frame" } }
+    let anim = open(path)?
+    set_size(mut anim, size)?
+    let shared = engine.Shared.new()
+    draw(mut anim, mut shared, at.to_f32()).write(out)?
+}
+
+priv fn sheet(path: str, out: str, size: Option<(u32, u32)>) needs { std.sys.Fs, std.sys.Stdio } fails { Failure } {
+    let anim = open(path)?
+    let c = anim.comp
+    let k = SHEET_CELL / c.width.max(c.height).max(1.0)
+    let cell = size ?? ((c.width * k).ceil().max(1.0).to_u32(), (c.height * k).ceil().max(1.0).to_u32())
+    let first = c.in_point
+    let span = (c.out_point - c.in_point - 1.0).max(0.0)
+    set_size(mut anim, .Some(cell))?
+    let (w, h) = cell
+    let all = Picture.new((w + SHEET_GAP) * SHEET_COLUMNS - SHEET_GAP, (h + SHEET_GAP) * SHEET_ROWS - SHEET_GAP)
+    let shared = engine.Shared.new()
+    let count = SHEET_COLUMNS * SHEET_ROWS
+    for i in 0..count {
+        let p = draw(mut anim, mut shared, first + span * i.to_f32() / (count - 1).to_f32())
+        put_on_gray(mut p.px)
+        all.paste(p, (i % SHEET_COLUMNS) * (w + SHEET_GAP), (i / SHEET_COLUMNS) * (h + SHEET_GAP))
+    }
+    all.write(out)?
+}
+
+priv fn put_on_gray(mut px: [u8]) {
+    for i in 0..px.len() / 4 {
+        let alpha = px[i * 4 + 3].to_u32()
+        for c in 0..3 {
+            let v = px[i * 4 + c].to_u32()
+            px[i * 4 + c] = ((v * alpha + SHEET_GRAY * (255 - alpha) + 127) / 255).to_u8()
+        }
+        px[i * 4 + 3] = 255
+    }
+}
+
+@derive(std.Json)
+priv struct Info {
+    width: f64
+    height: f64
+    fps: f64
+    in_point: f64
+    out_point: f64
+    layers: u64
+    shapes: u64
+    keyframes: u64
+    images: u64
+    fonts: u64
+    glyphs: u64
+    markers: u64
+    expressions: u64
+}
+
+priv fn info(path: str, json: bool) needs { std.sys.Fs, std.sys.Stdio } fails { Failure } {
+    let anim = open(path)?
+    let c = anim.comp
+    let i = Info {
+        width: rounded(c.width.to_f64()), height: rounded(c.height.to_f64()), fps: rounded(c.fps.to_f64())
+        in_point: rounded(c.in_point.to_f64()), out_point: rounded(c.out_point.to_f64())
+        layers: c.layers.len(), shapes: c.shapes.len(), keyframes: c.keys.len(), images: c.images.len()
+        fonts: c.fonts.len(), glyphs: c.glyphs.len(), markers: c.markers.len(), expressions: c.exprs.len()
+    }
+    if json { return say("${std.json.encode(i)}\n")? }
+    say("${i.width}x${i.height}, ${i.fps} fps, frames ${i.in_point} to ${i.out_point}\n")?
+    say("layers ${i.layers}, shapes ${i.shapes}, keyframes ${i.keyframes}, images ${i.images}, fonts ${i.fonts}, glyphs ${i.glyphs}, markers ${i.markers}, expressions ${i.expressions}\n")?
+}
