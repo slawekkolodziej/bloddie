@@ -95,7 +95,7 @@ priv fn comp_member(mut s: Script, comp: model.Comp, c: u32, name: u32) -> Value
         N_DURATION => number((comp.out_point - comp.in_point).to_f64() / comp.fps.to_f64())
         N_NAME | N_OWN_NAME => {
             let id = if c > 0 && s.home[c] != model.NONE { comp.layers[s.home[c]].name } else { comp.comps[c].name }
-            new_text(mut s, comp.names[id])
+            new_text(mut s, comp.names.at(id))
         }
         _ => UNDEFINED
     }
@@ -121,7 +121,7 @@ priv fn layer_member(mut s: Script, comp: model.Comp, i: u32, name: u32) -> Valu
         N_HAS_PARENT => boolean(l.parent != model.NONE)
         N_PARENT => if l.parent == model.NONE { oops(mut s) } else { thing(K_LAYER, l.parent) }
         N_INDEX => number(l.ind.to_f64())
-        N_NAME | N_OWN_NAME => new_text(mut s, comp.names[l.name])
+        N_NAME | N_OWN_NAME => new_text(mut s, comp.names.at(l.name))
         N_IN_POINT => number(l.in_point.to_f64() / fps)
         N_OUT_POINT => number(l.out_point.to_f64() / fps)
         N_START_TIME => number(l.start.to_f64())
@@ -168,7 +168,7 @@ priv fn node_member(mut s: Script, comp: model.Comp, node: Value, name: u32) -> 
                 K_MASK => comp.masks[node.a()].name
                 _ => return UNDEFINED
             }
-            new_text(mut s, comp.names[id])
+            new_text(mut s, comp.names.at(id))
         }
         N_PROPERTY_INDEX => match node.kind() {
             K_SHAPE => number(place_of(s, comp, node.a()).to_f64())

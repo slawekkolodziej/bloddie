@@ -1,0 +1,14 @@
+namespace model
+
+test "strings keep their bytes, their order and their borders" {
+    let s = Strings.new()
+    for text in ["", "ab", "", "abc"] { s.push(text) }
+    s.push(b"\xff\x00")
+    assert s.len() == 5 && s.at(0).is_empty() && s.at(2).is_empty() && s.at(4) == b"\xff\x00"
+    assert s.is(1, "ab") && s.is(3, "abc") && !s.is(1, "abc") && !s.is(3, "ab") && !s.is(3, "abd") && s.is(2, "")
+    assert s.start(3) == 2 && s.start(5) == 7
+}
+
+test "short names have numbers of their own" {
+    assert key("c") == 'c' && key("ab") != key("ba") && key("") == 0
+}

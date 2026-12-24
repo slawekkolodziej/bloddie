@@ -81,7 +81,7 @@ priv fn show(mut s: Script, mut comp: model.Comp, e: u32, t: f64) {
         if o.kind == .Text && s.fuel > s.texts[e].len() {
             s.fuel -= s.texts[e].len()
             d.text = comp.names.len().to_u32()
-            comp.names.push(std.text.from_utf8_lossy(s.texts[e]))
+            comp.names.push(s.texts[e])
         }
         comp.docs[spot.at] = d
         return

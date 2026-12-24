@@ -156,8 +156,8 @@ test "separate dimensions load with the flag before, after or missing" {
 test "expressions keep their source" {
     let c = with_ks("\"r\":{\"k\":5,\"x\":\"var $$bm_rt = time;\"},\"p\":{\"s\":true,\"x\":{\"k\":1,\"x\":\"a\"},\"y\":{\"k\":2}}")?
     let t = first_transform(c)
-    assert !t.rot.is_static() && c.exprs[t.rot.expr] == "var $$bm_rt = time;"
-    assert c.exprs[t.pos.expr] == "a" && t.pos_y.expr == model.NONE
+    assert !t.rot.is_static() && c.exprs.is(t.rot.expr, "var $$bm_rt = time;")
+    assert c.exprs.is(t.pos.expr, "a") && t.pos_y.expr == model.NONE
 }
 
 test "junk in place of a value never breaks loading" {

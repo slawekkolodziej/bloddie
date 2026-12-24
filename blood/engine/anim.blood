@@ -19,7 +19,7 @@ pub fn Shared.new() -> Shared {
 pub struct Anim {
     pub comp: model.Comp
     pub slots: parse.Slots
-    pub warnings: Vec<str>
+    pub warnings: model.Strings
     /// Files from a .lottie archive the host has not decoded yet.
     pub assets: Vec<parse.Asset>
     pub player: playback.Player

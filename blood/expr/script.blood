@@ -146,12 +146,12 @@ pub fn compile(mut s: Script, mut comp: model.Comp) {
     // Many properties share one source.
     let seen: Vec<u32> = []
     for _ in 0..comp.exprs.len() * 2 + 1 { put(mut seen, model.NONE) }
-    for i in 0..comp.exprs.len() {
-        let src: [u8] = comp.exprs[i]
+    for i in 0..comp.exprs.len().to_u32() {
+        let src = comp.exprs.at(i)
         let at = hash(src).to_u64() % seen.len()
-        while seen[at] != model.NONE && !same_bytes(comp.exprs[seen[at]], src) { at = (at + 1) % seen.len() }
+        while seen[at] != model.NONE && !comp.exprs.is(seen[at], src) { at = (at + 1) % seen.len() }
         if seen[at] == model.NONE {
-            seen[at] = i.to_u32()
+            seen[at] = i
             let f = compile_one(mut p, src)
             put(mut p.out.entry, f)
         } else { put(mut p.out.entry, p.out.entry[seen[at]]) }

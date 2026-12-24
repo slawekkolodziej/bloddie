@@ -172,3 +172,14 @@ test "the paragraph's direction places what is between the runs" {
     assert typed_by("ab, cd!", true) == "!ab, cd"
     assert typed_by("", true) == ""
 }
+
+test "bytes that are not UTF-8 show as unknown characters, and the text around them stays" {
+    let c = mk_comp()
+    c.names.push(b"a\xffb\xe2\x82")
+    let d = model.TextDoc { text: c.names.len().to_u32() - 1, ..mk_doc(mut c, "") }
+    let ev = Evaluator.new()
+    ev.budget = BUDGET
+    let w = new_typing()
+    split(mut ev, mut w, c, d, false)
+    assert w.chars.view_of() == b"a\xef\xbf\xbdb\xef\xbf\xbd\xef\xbf\xbd" && w.units.len() == 5
+}

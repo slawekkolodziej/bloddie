@@ -73,7 +73,7 @@ priv fn property_member(mut s: Script, comp: model.Comp, of: Value, name: u32) -
             let i = index_of(comp, r.node, r.role)
             if i == 0 { UNDEFINED } else { number(i.to_f64()) }
         }
-        N_NAME | N_OWN_NAME => new_text(mut s, comp.names[comp.layers[r.layer].name])
+        N_NAME | N_OWN_NAME => new_text(mut s, comp.names.at(comp.layers[r.layer].name))
         N_LENGTH => {
             let x = keyed(mut s, comp, of.a(), 0.0)
             if of.kind() == K_PROP && x.n > 1 { number(x.n.to_f64()) } else { UNDEFINED }

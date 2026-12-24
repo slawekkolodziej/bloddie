@@ -18,7 +18,7 @@ test "the expressions of every corpus file compile" {
             compile(mut s, mut c)
             files += 1
             total += c.exprs.len()
-            for i in 0..c.exprs.len() { if s.entry[i] == model.NONE { let _ = dbg("$path: ${c.exprs[i]}") } }
+            for i in 0..c.exprs.len() { if s.entry[i] == model.NONE { let _ = dbg("$path: ${std.text.from_utf8_lossy(c.exprs.at(i.to_u32()))}") } }
             for e in s.entry { assert e != model.NONE }
         }
         let _ = dbg("$total expressions of $files files")

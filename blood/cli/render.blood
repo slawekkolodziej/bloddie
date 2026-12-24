@@ -116,8 +116,8 @@ priv fn expressions(path: str, frame: str, json: bool) needs { std.sys.Fs, std.s
     let t = parse_frame(frame)?
     let script = expr.Script.new()
     expr.compile(mut script, mut anim.comp)
-    for i in 0..anim.comp.exprs.len() {
-        let e = Expression { source: anim.comp.exprs[i].clone(), value: expr.inspect(mut script, anim.comp, i.to_u32(), t) }
+    for i in 0..anim.comp.exprs.len().to_u32() {
+        let e = Expression { source: std.text.from_utf8_lossy(anim.comp.exprs.at(i)), value: expr.inspect(mut script, anim.comp, i, t) }
         if json { say("${std.json.encode(e)}\n")? } else { say("${e.value}\t${std.json.encode(e.source)}\n")? }
     }
 }

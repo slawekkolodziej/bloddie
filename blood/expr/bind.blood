@@ -12,7 +12,7 @@ priv fn bind(mut s: Script, comp: model.Comp) {
     s.turn += 1
     s.root_at = std.f64.NAN
     let none = Ref { p: model.Prop.absent(), layer: 0, node: UNDEFINED, role: 0, frame: std.f64.NAN }
-    for _ in comp.exprs {
+    for _ in 0..comp.exprs.len() {
         s.refs.push(none)
         s.outs.push(NO_OUT)
         s.spots.push(NO_SPOT)
@@ -100,7 +100,7 @@ priv fn bind_layer(mut s: Script, comp: model.Comp, i: u32, l: model.Layer) {
     for at in l.effects.at..l.effects.at + l.effects.len {
         let e = comp.effects[at]
         // Most effects are sliders and the like, which show nothing by themselves.
-        let drawn = e.enabled && !is_control(comp.names[e.match_name])
+        let drawn = e.enabled && !is_control(comp.names.at(e.match_name))
         for k in e.params.at..e.params.at + e.params.len { note(mut s, i, val(K_EFFECT, at, i), N_PARAMETER, comp.params[k].value, drawn) }
     }
     for at in l.styles.at..l.styles.at + l.styles.len {

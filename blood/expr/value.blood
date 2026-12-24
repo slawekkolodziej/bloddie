@@ -275,4 +275,4 @@ priv fn same_bytes(a: [u8], b: [u8]) -> bool {
 
 /// Whether text `v` is `Comp.names[name]`.
 @inline(never)
-priv fn is_named(s: Script, comp: model.Comp, v: Value, name: u32) -> bool { v.kind() == K_TEXT && same_bytes(bytes_of(s, v), comp.names[name]) }
+priv fn is_named(s: Script, comp: model.Comp, v: Value, name: u32) -> bool { v.kind() == K_TEXT && comp.names.is(name, bytes_of(s, v)) }

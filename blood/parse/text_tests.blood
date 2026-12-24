@@ -10,20 +10,20 @@ test "documents animate and refer to fonts" {
     let doc = c.texts[text].doc
     assert doc.keys.len == 2 && c.keys[doc.keys.at].hold
     let a = c.docs[c.keys[doc.keys.at].from]
-    assert c.names[a.text] == "a\rb" && a.size == 20.0 && a.justify == 2 && a.caps == 1 && a.tracking == 50.0
+    assert c.names.is(a.text, "a\rb") && a.size == 20.0 && a.justify == 2 && a.caps == 1 && a.tracking == 50.0
     assert a.line_height == 24.0 && a.baseline == 3.0 && a.has_fill && a.fill == [1.0, 0.0, 0.5, 1.0] && !a.has_stroke
     assert a.has_box && a.box_x == -1.0 && a.box_h == 20.0
     let f = c.fonts[a.font]
-    assert c.names[f.family] == "Lato" && f.weight == 600 && f.ascent == 72.0 && c.names[f.src] == "lato.ttf"
+    assert c.names.is(f.family, "Lato") && f.weight == 600 && f.ascent == 72.0 && c.names.is(f.src, "lato.ttf")
     let b = c.docs[c.keys[doc.keys.at + 1].from]
     assert b.has_stroke && b.stroke_over && b.stroke_width == 2.0 && b.line_height == 24.0 && !b.has_box
     // A font the list does not have is still announced.
-    assert c.names[c.fonts[b.font].family] == "Other" && c.fonts[b.font].weight == 900
+    assert c.names.is(c.fonts[b.font].family, "Other") && c.fonts[b.font].weight == 900
 }
 
 test "a bare document from before 4.4.14, and no document at all" {
     let c = with_layers("{\"ty\":5,\"t\":{\"d\":{\"s\":12,\"f\":\"A\",\"t\":\"old\"}}},{\"ty\":5}", "")?.comp
-    assert c.names[c.docs[c.texts[0].doc.at].text] == "old" && c.docs[c.texts[0].doc.at].size == 12.0
+    assert c.names.is(c.docs[c.texts[0].doc.at].text, "old") && c.docs[c.texts[0].doc.at].size == 12.0
     assert c.docs[c.texts[1].doc.at].font == model.NONE && c.texts[1].doc.dims == 1
 }
 
@@ -57,7 +57,7 @@ test "glyphs are outlines or compositions" {
         "", ",\"assets\":[{\"id\":\"g\",\"layers\":[{\"ty\":3}]},{\"id\":\"t\",\"layers\":[{\"ty\":5}]}],\"chars\":[{\"ch\":\"\\u00e9\",\"fFamily\":\"Lato\",\"style\":\"Bold\",\"size\":12,\"w\":55,\"data\":{\"shapes\":[{\"ty\":\"gr\",\"it\":[{\"ty\":\"sh\",\"ks\":{\"k\":$SQUARE}}]}]}},{\"ch\":\"b\",\"t\":1,\"data\":{\"refId\":\"g\"}},{\"ch\":\"c\",\"t\":1,\"data\":{\"refId\":\"t\"}},{\"ch\":\"d\"}]"
     )?.comp
     let g = c.glyphs[0]
-    assert g.ch == 0xE9 && c.names[g.family] == "Lato" && c.names[g.style] == "Bold" && g.width == 55.0 && g.items.len == 1 && g.comp == model.NONE
+    assert g.ch == 0xE9 && c.names.is(g.family, "Lato") && c.names.is(g.style, "Bold") && g.width == 55.0 && g.items.len == 1 && g.comp == model.NONE
     assert c.glyphs[1].comp == 1 && c.glyphs[3].items.len == 0
     // Text inside a glyph could contain that glyph.
     assert c.glyphs[2].comp == model.NONE

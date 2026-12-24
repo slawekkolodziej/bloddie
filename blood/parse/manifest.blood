@@ -4,7 +4,7 @@ namespace parse
 /// The animation to start with: version 2 names it in `initial.animation`, version 1 in
 /// `activeAnimationId`, and without either it is the first one listed.
 @cold
-priv fn initial_id(m: Loader) -> str {
+priv fn initial_id(m: Loader) -> Vec<u8> {
     let id = get(m, get(m, ROOT, K_INITIAL), K_ANIMATION)
     if id == 0 { id = get(m, ROOT, K_ACTIVE) }
     if id == 0 { id = get(m, items(m, get(m, ROOT, K_ANIMATIONS)), K_ID) }

@@ -24,7 +24,7 @@ priv fn plain_words(mut s: Script, comp: model.Comp, p: model.Prop, t: f64) -> V
     if p.is_absent() { return UNDEFINED }
     if p.keys.len > 0 { s.moves = true }
     let d = comp.docs[document(comp, p, t)]
-    new_text(mut s, comp.names[d.text])
+    new_text(mut s, comp.names.at(d.text))
 }
 
 @inline(never)

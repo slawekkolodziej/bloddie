@@ -18,7 +18,7 @@ priv fn split(mut ev: Evaluator, mut w: Typing, comp: model.Comp, doc: model.Tex
     w.stops.clear()
     if !spend(mut ev, comp.glyphs.len()) { return }
     let embedded = index_outlines(mut w, comp, doc.font)
-    let text: view str = comp.names[doc.text.to_u64()]
+    let text = comp.names.at(doc.text)
     let size = doc.size.max(MIN_SIZE).min(MAX_SIZE)
     let at: u64 = 0
     let before: u32 = 0
@@ -26,9 +26,14 @@ priv fn split(mut ev: Evaluator, mut w: Typing, comp: model.Comp, doc: model.Tex
     let joins = false
     let length: u32 = 0
     while at < text.len() && w.units.len() + w.stops.len() < MAX_UNITS {
-        let d = std.text.decode_char(text, at)
-        at += d.len
-        let c: u32 = d.c
+        let c: u32 = 0xFFFD
+        let len: u64 = 1
+        if (try std.bytes.decode_utf8_at(text, at)).ok() is .Some(d) {
+            let scalar: u32 = d.c
+            c = scalar
+            len = d.len
+        }
+        at += len
         let after_cr = before == '\r'
         before = c
         if c < ' ' && c != '\t' {

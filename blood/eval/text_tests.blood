@@ -8,7 +8,7 @@ namespace eval
 priv const LETTERS: str = "abcdefgh "
 
 priv fn mk_doc(mut c: model.Comp, text: str) -> model.TextDoc {
-    c.names.push(text.clone())
+    c.names.push(text)
     model.TextDoc {
         text: c.names.len().to_u32() - 1, font: 0, size: 10.0, line_height: 12.0, baseline: 0.0, tracking: 0.0, justify: 0, caps: 0
         fill: [1.0, 0.0, 0.0, 1.0], has_fill: true, stroke: [0.0, 0.0, 1.0, 1.0], stroke_width: 1.0, has_stroke: false, stroke_over: true

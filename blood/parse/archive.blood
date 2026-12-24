@@ -5,21 +5,21 @@ namespace parse
 pub enum AssetKind { Image, Font }
 
 /// A file from the archive that the composition refers to. `index` is in `Comp.images` or `Comp.fonts`.
-pub struct Asset { pub kind: AssetKind, pub index: u32, pub path: str, pub data: Vec<u8> }
+pub struct Asset { pub kind: AssetKind, pub index: u32, pub path: Vec<u8>, pub data: Vec<u8> }
 
 /// `id` picks an animation; "" or an unknown one gives the archive's initial or first animation.
 @cold @overflow(wrap)
-priv fn load_archive(src: [u8], id: str) -> Loaded fails { Error } {
+priv fn load_archive(src: [u8], id: [u8]) -> Loaded fails { Error } {
     let start = directory(src)?
     let text = manifest(src, start)
     let m = new_loader(text)?
-    let ids: Vec<str> = []
+    let ids = model.Strings.new()
     let active: u32 = 0
     let pick = choose(src, start, id, initial_id(m), mut ids, mut active)
     let r = load_entry(src, pick)?
     std.mem.swap(mut r.animations, mut ids)
     r.active = active
-    let listed = find_id(m, get(m, ROOT, K_ANIMATIONS), r.animations[active])
+    let listed = find_id(m, get(m, ROOT, K_ANIMATIONS), r.animations.at(active))
     r.settings = settings(m, listed)
     find_themes(src, start, m, listed, mut r)
     find_assets(src, start, mut r)
@@ -43,7 +43,7 @@ priv fn manifest(src: [u8], start: u32) -> Vec<u8> {
 
 /// Finds the entry of the animation to load, and the ids of all.
 @cold @overflow(wrap)
-priv fn choose(src: [u8], start: u32, id: str, initial: str, mut ids: Vec<str>, mut active: u32) -> Entry {
+priv fn choose(src: [u8], start: u32, id: [u8], initial: [u8], mut ids: model.Strings, mut active: u32) -> Entry {
     // The JSON files in `a/` (version 2) or `animations/` (version 1). Other folders hold themes and
     // state machines, unless this is a plain zip without either; then every JSON file counts.
     let filed = false
@@ -54,13 +54,13 @@ priv fn choose(src: [u8], start: u32, id: str, initial: str, mut ids: Vec<str>, 
     while walk(src, mut e) {
         let path = path_of(src, e)
         if !ends(path, ".json") || equal(path, "manifest.json") || in_folder(path) != filed || starts(path, "__MACOSX/") { continue }
-        let name = to_text(stem(path, 5))
+        let name = stem(path, 5)
         // The one asked for beats the initial one, which beats the first.
-        if pick.header == model.NONE || equal(name, id) || equal(name, initial) && !equal(ids[active], id) {
+        if pick.header == model.NONE || equal(name, id) || equal(name, initial) && !ids.is(active, id) {
             pick = e
             active = ids.len().to_u32()
         }
-        put(mut ids, move name)
+        ids.push(name)
     }
     pick
 }
@@ -89,18 +89,18 @@ priv fn find_assets(src: [u8], start: u32, mut r: Loaded) {
     let room = MAX_ASSET_BYTES
     for i in 0..r.comp.images.len().to_u32() {
         if i >= MAX_ENTRIES { break }
-        add_asset(src, start, .Image, i, r.comp.names[r.comp.images[i].src], "", mut room, mut r.assets)
+        add_asset(src, start, .Image, i, r.comp.names.at(r.comp.images[i].src), b"", mut room, mut r.assets)
     }
     for i in 0..r.comp.fonts.len().to_u32() {
         let f = r.comp.fonts[i]
-        add_asset(src, start, .Font, i, r.comp.names[f.src], r.comp.names[f.family], mut room, mut r.assets)
+        add_asset(src, start, .Font, i, r.comp.names.at(f.src), r.comp.names.at(f.family), mut room, mut r.assets)
     }
 }
 
 /// A file that is missing or damaged is left out, and the host falls back to the source path.
 @cold @overflow(wrap)
 priv fn add_asset(
-    src: [u8], start: u32, kind: AssetKind, index: u32, file: str, family: str, mut room: u64, mut out: Vec<Asset>
+    src: [u8], start: u32, kind: AssetKind, index: u32, file: [u8], family: [u8], mut room: u64, mut out: Vec<Asset>
 ) {
     if starts(file, "data:") { return }
     let e = before(start)
@@ -113,7 +113,7 @@ priv fn add_asset(
     if size > room { return }
     // Damaged files count as well, or many images could each ask for the same one.
     room -= size
-    if (try unpack(src, e, size)).ok() is .Some(data) { put(mut out, Asset { kind, index, path: to_text(path_of(src, e)), data }) }
+    if (try unpack(src, e, size)).ok() is .Some(data) { put(mut out, Asset { kind, index, path: copy(path_of(src, e)), data }) }
 }
 
 /// Goes by the file name alone, because folders differ between versions and exporters. A font can
