@@ -16,7 +16,7 @@ pub fn Letters.new() -> Letters { Letters { glyphs: GlyphBank.new(), typing: new
 priv fn text_layer(mut ev: Evaluator, comp: model.Comp, l: model.Layer, text: u32, m: geom.Mat, scene: Scene, mut out: dlist.List) {
     let layer = comp.texts[text.to_u64()]
     let doc = comp.docs[document_at(comp, layer.doc, scene.t).to_u64()]
-    let said = ev.script.is_ready() && ev.script.answer(layer.doc.expr) is .Text
+    let said = ev.script.says(layer.doc.expr)
     if doc.text == 0 && !said || !(doc.has_fill || doc.has_stroke) { return }
     if ev.letters.len() == 0 { ev.letters.push(Letters.new()) }
     let w = std.mem.replace(mut ev.letters[0].typing, new_typing())

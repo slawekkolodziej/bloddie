@@ -5,51 +5,53 @@
 namespace expr
 
 // Kinds of values, with what `a` and `b` are. A value is a double, and everything that is not a number
-// hides in the NaNs that no calculation makes: 18 bits of kind, 28 of `a` and 18 of `b`.
-priv const K_NUMBER: u32 = 0x3FFDF
-priv const K_UNDEFINED: u32 = 0x3FFE0
-priv const K_NULL: u32 = 0x3FFE1
+// hides in the NaNs that no calculation makes: 18 bits for the kind, 28 of `a` and 18 of `b`.
+priv const K_NUMBER: u32 = 0
+priv const K_UNDEFINED: u32 = 1
+priv const K_NULL: u32 = 2
 // `b` is 0 or 1.
-priv const K_BOOL: u32 = 0x3FFE2
+priv const K_BOOL: u32 = 3
 // `b` bytes at `a` in `Script.bytes`.
-priv const K_TEXT: u32 = 0x3FFE3
+priv const K_TEXT: u32 = 4
 // `Script.lists[a]`. `b` is 1 if the script made it, 0 for what lottie-web has as a typed array, which
 // is not an `instanceof Array`.
-priv const K_LIST: u32 = 0x3FFE4
+priv const K_LIST: u32 = 5
 // A list of names and values in turns.
-priv const K_RECORD: u32 = 0x3FFE5
+priv const K_RECORD: u32 = 6
 // `Script.funcs[a]` called in scope `b`.
-priv const K_FUNCTION: u32 = 0x3FFE6
+priv const K_FUNCTION: u32 = 7
 // The function of the object model called `a`.
-priv const K_NATIVE: u32 = 0x3FFE7
-priv const K_MATH: u32 = 0x3FFE8
+priv const K_NATIVE: u32 = 8
+priv const K_MATH: u32 = 9
 // `Comp.comps[a]`.
-priv const K_COMP: u32 = 0x3FFE9
+priv const K_COMP: u32 = 10
 // `Comp.layers[a]`.
-priv const K_LAYER: u32 = 0x3FFEA
+priv const K_LAYER: u32 = 11
 // The items of group `Comp.shapes[a]`, or of layer `b` when `a` is `ROOT`.
-priv const K_CONTENTS: u32 = 0x3FFEB
+priv const K_CONTENTS: u32 = 12
 // `Comp.shapes[a]`, in layer `b`.
-priv const K_SHAPE: u32 = 0x3FFEC
+priv const K_SHAPE: u32 = 13
 // `Comp.transforms[a]`, of a group or of layer `b`.
-priv const K_POSE: u32 = 0x3FFED
+priv const K_POSE: u32 = 14
 // The effects of layer `a`.
-priv const K_EFFECTS: u32 = 0x3FFEE
+priv const K_EFFECTS: u32 = 15
 // `Comp.effects[a]`, on layer `b`.
-priv const K_EFFECT: u32 = 0x3FFEF
+priv const K_EFFECT: u32 = 16
 // `Comp.masks[a]`, on layer `b`.
-priv const K_MASK: u32 = 0x3FFF0
+priv const K_MASK: u32 = 17
 // The text of layer `a`.
-priv const K_WORDS: u32 = 0x3FFF1
+priv const K_WORDS: u32 = 18
 // `Script.refs[a]`.
-priv const K_PROP: u32 = 0x3FFF2
+priv const K_PROP: u32 = 19
 // Path `Script.refs[a]`, which has the frame.
-priv const K_PATH: u32 = 0x3FFF3
+priv const K_PATH: u32 = 20
 // What `createPath` answers: list `a` of six numbers for each vertex, closed if `b` is 1.
-priv const K_DRAWN: u32 = 0x3FFF4
+priv const K_DRAWN: u32 = 21
 // Keyframe `b`, counted from 0, of `Script.refs[a]`.
-priv const K_KEY: u32 = 0x3FFF5
+priv const K_KEY: u32 = 22
 
+/// The upper bits of kind 0.
+priv const ABOVE: u32 = 0x3FFDF
 /// More than any index; stands for none where `a` holds one.
 priv const ROOT: u32 = 0x0FFF_FFFF
 priv const MAX_B: u32 = 0x3_FFFF
@@ -58,7 +60,7 @@ priv const MAX_B: u32 = 0x3_FFFF
 pub struct Value { bits: u64 }
 
 @inline(never) @overflow(wrap)
-priv fn val(kind: u32, a: u32, b: u32) -> Value { Value { bits: kind.to_u64() << 46 | (a & ROOT).to_u64() << 18 | (b & MAX_B).to_u64() } }
+priv fn val(kind: u32, a: u32, b: u32) -> Value { Value { bits: (kind + ABOVE).to_u64() << 46 | (a & ROOT).to_u64() << 18 | (b & MAX_B).to_u64() } }
 @inline(never)
 priv fn thing(kind: u32, a: u32) -> Value { val(kind, a, 0) }
 /// A NaN that came out of a calculation may have any sign, and becomes the one that is a number.
@@ -70,7 +72,7 @@ priv fn boolean(b: bool) -> Value { val(K_BOOL, 0, if b { 1 } else { 0 }) }
 @inline(never)
 pub fn Value.kind(v: Value) -> u32 {
     let k = (v.bits >> 46).to_u32()
-    if k < K_UNDEFINED { K_NUMBER } else { k }
+    if k <= ABOVE { K_NUMBER } else { k - ABOVE }
 }
 @inline(never)
 pub fn Value.a(v: Value) -> u32 { (v.bits >> 18).to_u32() & ROOT }

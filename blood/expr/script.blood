@@ -326,12 +326,10 @@ pub fn settle(mut s: Script, comp: model.Comp, list: u32, t: f32) {
     }
 }
 
-/// What an expression came to, apart from numbers, which are in `Comp.live`.
+/// What the expression of a path came to.
 pub enum Answer {
-    /// Nothing, or numbers: the keyframes hold.
+    /// Nothing, or no path: the keyframes hold.
     None
-    /// See [[Script.text]].
-    Text
     /// Another path property, at a frame of its own.
     Track { p: model.Prop, frame: f32 }
     /// See [[Script.path]].
@@ -342,7 +340,6 @@ pub fn Script.answer(s: Script, e: u32) -> Answer {
     if e >= s.outs.len() { return .None }
     let o = s.outs[e]
     match o.kind {
-        .Text => .Text
         .Track => .Track { p: o.p, frame: o.frame }
         .Drawn => .Path { closed: o.closed }
         _ => .None
@@ -351,6 +348,9 @@ pub fn Script.answer(s: Script, e: u32) -> Answer {
 
 /// Six numbers for each vertex, as `Comp.beziers` has them.
 pub fn Script.path(s: Script, e: u32) -> [f32] { s.drawn[s.outs[e].source] }
+
+/// Whether expression `e` came to a text, which [[Script.text]] has.
+pub fn Script.says(s: Script, e: u32) -> bool { e < s.outs.len() && s.outs[e].kind == .Text }
 
 pub fn Script.text(s: Script, e: u32) -> [u8] { s.texts[e] }
 

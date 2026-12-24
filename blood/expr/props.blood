@@ -16,24 +16,24 @@ priv struct Ref {
 }
 
 /// Roles by After Effects' own numbering, which files repeat as `ix`; 0 is a number without a role.
-priv const POSE_ROLES: [u32; 10] = [N_ANCHOR_POINT, N_POSITION, N_SCALE, N_SKEW, N_SKEW_AXIS, N_ROTATION, N_OPACITY, 0, 0, 0]
-priv const PATH_ROLES: [u32; 10] = [0, N_PATH, 0, 0, 0, 0, 0, 0, 0, 0]
-priv const BOX_ROLES: [u32; 10] = [0, N_SIZE, N_POSITION, N_ROUNDNESS, 0, 0, 0, 0, 0, 0]
-priv const STAR_ROLES: [u32; 10] = [0, 0, N_POINTS, N_POSITION, N_ROTATION, N_INNER_RADIUS, N_OUTER_RADIUS, N_INNER_ROUNDNESS, N_OUTER_ROUNDNESS, 0]
-priv const FILL_ROLES: [u32; 10] = [0, 0, 0, N_COLOR, N_OPACITY, 0, 0, 0, 0, 0]
-priv const STROKE_ROLES: [u32; 10] = [0, 0, N_COLOR, N_OPACITY, N_STROKE_WIDTH, 0, 0, 0, 0, 0]
-priv const GRADIENT_ROLES: [u32; 10] = [0, 0, 0, 0, N_START_POINT, N_END_POINT, 0, 0, 0, N_OPACITY]
-priv const GRADIENT_STROKE_ROLES: [u32; 10] = [0, 0, 0, N_START_POINT, N_END_POINT, 0, 0, 0, N_OPACITY, N_STROKE_WIDTH]
-priv const TRIM_ROLES: [u32; 10] = [N_START, N_END, N_OFFSET, 0, 0, 0, 0, 0, 0, 0]
-priv const REPEATER_ROLES: [u32; 10] = [N_COPIES, N_OFFSET, 0, 0, 0, 0, 0, 0, 0, 0]
-priv const ROUND_ROLES: [u32; 10] = [N_RADIUS, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+priv const POSE_ROLES: [u8; 10] = [N_ANCHOR_POINT.to_u8(), N_POSITION.to_u8(), N_SCALE.to_u8(), N_SKEW.to_u8(), N_SKEW_AXIS.to_u8(), N_ROTATION.to_u8(), N_OPACITY.to_u8(), 0, 0, 0]
+priv const PATH_ROLES: [u8; 10] = [0, N_PATH.to_u8(), 0, 0, 0, 0, 0, 0, 0, 0]
+priv const BOX_ROLES: [u8; 10] = [0, N_SIZE.to_u8(), N_POSITION.to_u8(), N_ROUNDNESS.to_u8(), 0, 0, 0, 0, 0, 0]
+priv const STAR_ROLES: [u8; 10] = [0, 0, N_POINTS.to_u8(), N_POSITION.to_u8(), N_ROTATION.to_u8(), N_INNER_RADIUS.to_u8(), N_OUTER_RADIUS.to_u8(), N_INNER_ROUNDNESS.to_u8(), N_OUTER_ROUNDNESS.to_u8(), 0]
+priv const FILL_ROLES: [u8; 10] = [0, 0, 0, N_COLOR.to_u8(), N_OPACITY.to_u8(), 0, 0, 0, 0, 0]
+priv const STROKE_ROLES: [u8; 10] = [0, 0, N_COLOR.to_u8(), N_OPACITY.to_u8(), N_STROKE_WIDTH.to_u8(), 0, 0, 0, 0, 0]
+priv const GRADIENT_ROLES: [u8; 10] = [0, 0, 0, 0, N_START_POINT.to_u8(), N_END_POINT.to_u8(), 0, 0, 0, N_OPACITY.to_u8()]
+priv const GRADIENT_STROKE_ROLES: [u8; 10] = [0, 0, 0, N_START_POINT.to_u8(), N_END_POINT.to_u8(), 0, 0, 0, N_OPACITY.to_u8(), N_STROKE_WIDTH.to_u8()]
+priv const TRIM_ROLES: [u8; 10] = [N_START.to_u8(), N_END.to_u8(), N_OFFSET.to_u8(), 0, 0, 0, 0, 0, 0, 0]
+priv const REPEATER_ROLES: [u8; 10] = [N_COPIES.to_u8(), N_OFFSET.to_u8(), 0, 0, 0, 0, 0, 0, 0, 0]
+priv const ROUND_ROLES: [u8; 10] = [N_RADIUS.to_u8(), 0, 0, 0, 0, 0, 0, 0, 0, 0]
 /// The other modifiers: how strong they are, and one more thing.
-priv const AMOUNT_ROLES: [u32; 10] = [N_AMOUNT, N_POINTS, 0, 0, 0, 0, 0, 0, 0, 0]
-priv const MASK_ROLES: [u32; 10] = [N_MASK_PATH, N_MASK_FEATHER, N_MASK_OPACITY, N_MASK_EXPANSION, 0, 0, 0, 0, 0, 0]
-priv const NO_ROLES: [u32; 10] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+priv const AMOUNT_ROLES: [u8; 10] = [N_AMOUNT.to_u8(), N_POINTS.to_u8(), 0, 0, 0, 0, 0, 0, 0, 0]
+priv const MASK_ROLES: [u8; 10] = [N_MASK_PATH.to_u8(), N_MASK_FEATHER.to_u8(), N_MASK_OPACITY.to_u8(), N_MASK_EXPANSION.to_u8(), 0, 0, 0, 0, 0, 0]
+priv const NO_ROLES: [u8; 10] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 
 @inline(never)
-priv fn shape_roles(k: model.ShapeKind) -> [u32; 10] {
+priv fn shape_roles(k: model.ShapeKind) -> [u8; 10] {
     match k {
         .Path { .. } => PATH_ROLES
         .Rect { .. } | .Ellipse { .. } => BOX_ROLES
@@ -162,12 +162,12 @@ priv fn missing(role: u32) -> Nums {
 @inline(never)
 priv fn index_of(comp: model.Comp, node: Value, role: u32) -> u32 {
     let roles = roles_of(comp, node)
-    for i in 0..10u32 { if roles[i] == role { return i + 1 } }
+    for i in 0..10u32 { if roles[i].to_u32() == role { return i + 1 } }
     0
 }
 
 @inline(never)
-priv fn roles_of(comp: model.Comp, node: Value) -> [u32; 10] {
+priv fn roles_of(comp: model.Comp, node: Value) -> [u8; 10] {
     match node.kind() {
         K_POSE => POSE_ROLES
         K_SHAPE => shape_roles(comp.shapes[node.a()].kind)
@@ -196,14 +196,14 @@ priv fn mention(mut s: Script, comp: model.Comp, layer: u32, node: Value, role: 
 @inline(never) @overflow(wrap)
 priv fn role_named(s: Script, name: [u8]) -> u32 {
     for r in N_ANCHOR_POINT..=N_TEXT { if ends_alike(name, name_bytes(s, r)) { return r } }
-    for r in N_CONTENTS..=N_POSITION2 { if ends_alike(name, name_bytes(s, r)) { return OTHER_ROLES[r - N_CONTENTS] } }
+    for r in N_CONTENTS..=N_POSITION2 { if ends_alike(name, name_bytes(s, r)) { return OTHER_ROLES[r - N_CONTENTS].to_u32() } }
     0
 }
 
 /// What the names from `N_CONTENTS` stand for.
-priv const OTHER_ROLES: [u32; 14] = [
-    N_CONTENT, N_CONTENT, N_EFFECT, N_EFFECT, N_TRANSFORM, N_TEXT, N_SOURCE_TEXT
-    N_PATH, N_ROTATION, N_X_ROTATION, N_Y_ROTATION, N_X_POSITION, N_Y_POSITION, N_Z_POSITION
+priv const OTHER_ROLES: [u8; 14] = [
+    N_CONTENT.to_u8(), N_CONTENT.to_u8(), N_EFFECT.to_u8(), N_EFFECT.to_u8(), N_TRANSFORM.to_u8(), N_TEXT.to_u8(), N_SOURCE_TEXT.to_u8()
+    N_PATH.to_u8(), N_ROTATION.to_u8(), N_X_ROTATION.to_u8(), N_Y_ROTATION.to_u8(), N_X_POSITION.to_u8(), N_Y_POSITION.to_u8(), N_Z_POSITION.to_u8()
 ]
 
 /// Whether `name` is `word` when case, spaces and underscores do not count, possibly after more words

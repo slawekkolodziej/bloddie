@@ -65,6 +65,15 @@ priv fn note_pose(mut s: Script, comp: model.Comp, layer: u32, transform: u32) {
     }
 }
 
+/// Notes the properties of a mask or shape.
+@inline(never)
+priv fn note_roles(mut s: Script, comp: model.Comp, layer: u32, node: Value) {
+    for r in roles_of(comp, node) {
+        let role = r.to_u32()
+        if role != 0 { note(mut s, layer, node, role, prop_of(comp, node, role), true) }
+    }
+}
+
 @overflow(wrap)
 priv fn bind_layer(mut s: Script, comp: model.Comp, i: u32, l: model.Layer) {
     note_pose(mut s, comp, i, l.transform)
@@ -83,7 +92,7 @@ priv fn bind_layer(mut s: Script, comp: model.Comp, i: u32, l: model.Layer) {
     }
     for at in l.masks.at..l.masks.at + l.masks.len {
         let node = val(K_MASK, at, i)
-        for role in MASK_ROLES { if role != 0 { note(mut s, i, node, role, prop_of(comp, node, role), true) } }
+        note_roles(mut s, comp, i, node)
     }
     for at in l.effects.at..l.effects.at + l.effects.len {
         let e = comp.effects[at]
@@ -116,7 +125,7 @@ priv fn bind_shapes(mut s: Script, comp: model.Comp, i: u32, items: model.Span) 
             s.layer_with[at] = i
             let k = comp.shapes[at].kind
             let node = val(K_SHAPE, at, i)
-            for role in shape_roles(k) { if role != 0 { note(mut s, i, node, role, prop_of(comp, node, role), true) } }
+            note_roles(mut s, comp, i, node)
             match k {
                 .Group { items, transform } => {
                     s.owner[transform] = at
