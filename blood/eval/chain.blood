@@ -91,7 +91,6 @@ pub fn Chain.vanish(mut c: Chain, mut out: dlist.List) {
 
 /// Adds an effect that works on pixels.
 @cold
-@overflow(wrap)
 pub fn Chain.add(mut c: Chain, f: dlist.Fx, mut out: dlist.List) {
     c.fade_now(mut out)
     out.fx.push(f)
@@ -120,7 +119,6 @@ priv fn push_nums(xs: [f32], mut out: dlist.List) -> dlist.Span {
 }
 
 @cold
-@overflow(wrap)
 priv fn push_matrix(m: [f32], mut out: dlist.List) {
     let at = push_nums(m, mut out)
     out.fx.push(.ColorMatrix { m: at })

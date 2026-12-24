@@ -6,6 +6,8 @@ pub struct Evaluator {
     priv worlds: Vec<World>
     /// Layers on the way up to the root while a parent chain is resolved.
     priv chain: Vec<u32>
+    /// Layers being drawn for an effect of another one; see [[lend]].
+    priv lent: Vec<u32>
     /// Identifies one visit of one composition's layer list; see [[World]].
     priv visit: u64
     /// Work left this frame. Nested precomps and repeaters multiply, so a tiny file could ask for
@@ -53,7 +55,7 @@ priv const MAX_DEPTH: u32 = 32
 
 pub fn Evaluator.new() -> Evaluator {
     Evaluator {
-        worlds: [], chain: [], visit: 0, budget: 0, spilled: false
+        worlds: [], chain: [], lent: [], visit: 0, budget: 0, spilled: false
         geo: geom.Path.new(), items: [], draws: [], uses: []
         src: geom.Path.new(), dst: geom.Path.new(), next: geom.Path.new(), work: geom.Scratch.new()
         memo: new_memo(), ramp: [], pattern: []

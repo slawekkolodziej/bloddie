@@ -86,7 +86,7 @@ pub enum Fx {
 }
 
 /// Where each pixel comes from. All start with thirteen numbers: the matrices from device to layer
-/// space and back, and how many source pixels become one. Their own follow, in layer space.
+/// space and back, and how many source pixels become one (not for `Map`). Their own follow, in layer space.
 @derive(Copy, Eq, Show)
 @repr(u8)
 pub enum Warp {

@@ -12,14 +12,14 @@ priv fn warp_head(m: geom.Mat, inv: geom.Mat, shrink: f32) -> [f32; 13] {
     [inv.a, inv.b, inv.c, inv.d, inv.tx, inv.ty, m.a, m.b, m.c, m.d, m.tx, m.ty, tame(shrink)]
 }
 
-/// Redraws the picture as `rest` says. It ends up inside `to`, or where it was if that is empty.
+/// Redraws the picture as `rest` says. It ends up inside `target`, or where it was if that is empty.
 @cold
 @overflow(wrap)
-priv fn warp(mut c: Chain, kind: dlist.Warp, m: geom.Mat, shrink: f32, rest: [f32], to: geom.Rect, mut out: dlist.List) {
+priv fn warp(mut c: Chain, kind: dlist.Warp, m: geom.Mat, shrink: f32, rest: [f32], target: geom.Rect, mut out: dlist.List) {
     let .Some(inv) = m.invert() else { return }
     let r = c.settle(mut out)
     if r.is_empty() { return }
-    let to = pixels(if to.is_empty() { r } else { to }).intersect(c.clip)
+    let to = pixels(if target.is_empty() { r } else { target }).intersect(c.clip)
     if to.is_empty() {
         c.vanish(mut out)
         return
@@ -117,10 +117,10 @@ priv fn displacement(mut ev: Evaluator, mut c: Chain, comp: model.Comp, l: model
     let far = geom.vec2(a.num(comp, 2, 0.0), a.num(comp, 4, 0.0))
     let (x, y) = ((a.num(comp, 1, 1.0) - 1.0).max(0.0).min(10.0), (a.num(comp, 3, 1.0) - 1.0).max(0.0).min(10.0))
     // Two constant channels move nothing.
-    if index < 0.0 || index.to_u64() >= comp.layers.len() || far == geom.ORIGIN || (x >= 8.0 && y >= 8.0) { return }
+    if far == geom.ORIGIN || (x >= 8.0 && y >= 8.0) { return }
     let .Some(inv) = m.invert() else { return }
     let r = c.settle(mut out)
-    if r.is_empty() { return }
+    if r.is_empty() || !lend(mut ev, comp, index) { return }
     if a.num(comp, 7, 0.0) != 0.0 {
         let by = placed_rect(geom.Mat { tx: 0.0, ty: 0.0, ..m }, -far.x.abs(), -far.y.abs(), 2.0 * far.x.abs(), 2.0 * far.y.abs())
         r = pixels(geom.Rect { x0: r.x0 + by.x0, y0: r.y0 + by.y0, x1: r.x1 + by.x1, y1: r.y1 + by.y1 }).intersect(c.clip)
@@ -137,6 +137,7 @@ priv fn displacement(mut ev: Evaluator, mut c: Chain, comp: model.Comp, l: model
     let spilled = ev.spilled
     layer(mut ev, comp, index.to_u64(), Scene { view: at, clip: tiles.clip, depth: scene.depth + 1, ..scene }, mut out)
     ev.spilled = spilled
+    ev.lent.truncate(ev.lent.len() - 1)
     if ways == 3.0 {
         tiles.fx = out.fx.len()
         let rest = [0.0f32, 0.0, own.x, own.y, own.x, own.y, 0.0, 0.0, size.x, size.y, 0.0, 0.0, 0.0]

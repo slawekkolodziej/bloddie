@@ -25,7 +25,6 @@ priv fn two_tone(dark: dlist.Color, light: dlist.Color) -> [f32; 20] {
 
 /// Every channel times `by` plus `more`.
 @cold
-@overflow(wrap)
 priv fn even_matrix(by: f32, more: f32) -> [f32; 20] {
     [by, 0.0, 0.0, 0.0, more, 0.0, by, 0.0, 0.0, more, 0.0, 0.0, by, 0.0, more, 0.0, 0.0, 0.0, 1.0, 0.0]
 }
@@ -120,7 +119,6 @@ priv fn hue(mut c: Chain, comp: model.Comp, a: Args, mut out: dlist.List) {
 }
 
 @cold
-@overflow(wrap)
 priv fn hsl(mut c: Chain, xs: [f32; 7], mut out: dlist.List) {
     let m = push_nums(xs, mut out)
     c.add(.Hsl { m }, mut out)

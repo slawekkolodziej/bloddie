@@ -11,7 +11,6 @@ priv fn paint_over(mut c: Chain, p: dlist.Paint, mut out: dlist.List) {
 }
 
 @cold
-@overflow(wrap)
 priv fn add_two_stops(from: dlist.Color, to: dlist.Color, mut out: dlist.List) -> dlist.Span {
     let at = out.stops.len().to_u32()
     out.stops.push(dlist.Stop { at: 0.0, color: from })
@@ -202,22 +201,33 @@ priv fn stroke_masks(mut ev: Evaluator, mut c: Chain, comp: model.Comp, l: model
     if !reveal { c.drawn(r.union(line), mut out) }
 }
 
+/// Whether an effect may draw layer `index`. If so, `ev.lent` has to lose its last entry after. A layer that
+/// needs itself, however indirectly, does not get it.
+@cold
+@overflow(wrap)
+priv fn lend(mut ev: Evaluator, comp: model.Comp, index: f32) -> bool {
+    if index < 0.0 || index.to_u64() >= comp.layers.len() { return false }
+    for i in ev.lent { if i == index.to_u32() { return false } }
+    ev.lent.push(index.to_u32())
+    true
+}
+
 /// Keeps the picture where another layer is. Like lottie-web, places that layer where it stands in
 /// the composition.
 @cold
 @overflow(wrap)
 priv fn set_matte(mut ev: Evaluator, mut c: Chain, comp: model.Comp, a: Args, scene: Scene, mut out: dlist.List) {
     let index = a.num(comp, 0, -1.0)
-    if index < 0.0 || index.to_u64() >= comp.layers.len() { return }
     let bright = a.num(comp, 1, 4.0) == 5.0
     let mode: dlist.Matte = if a.num(comp, 2, 0.0) != 0.0 {
         if bright { .LumaInverted } else { .AlphaInverted }
     } else if bright { .Luma } else { .Alpha }
     let r = c.settle(mut out)
-    if r.is_empty() { return }
-    if keep_under(mut ev, comp, index.to_u32(), mode, r, Scene { clip: c.clip, ..scene }, mut out) is .Some(_) {
+    if r.is_empty() || !lend(mut ev, comp, index) { return }
+    if keep_under(mut ev, comp, index.to_u32(), mode, r, scene, mut out) is .Some(_) {
         c.drawn(r, mut out)
     } else {
         c.vanish(mut out)
     }
+    ev.lent.truncate(ev.lent.len() - 1)
 }

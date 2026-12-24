@@ -35,13 +35,14 @@ test "random numbers and spans never trap" (seed: u64) {
             if at == 0 { continue }
             let any = dlist.Span { at: t.pick(40).to_u32(), len: t.pick(40).to_u32() }
             let bounds = box_of(wild(mut t), wild(mut t), wild(mut t), wild(mut t))
-            let op: dlist.Op = match t.pick(8) {
+            let op: dlist.Op = match t.pick(9) {
                 0 => .Push(bounds)
                 1 => .Push(EVERYWHERE)
                 2 => .PopClip
                 3 => .Pop { alpha: wild(mut t), blend: gen_blend(mut t), fx: any, bounds }
                 4 => .PopMatte(.Luma)
                 5 => .PushClip { path: dlist.PathRef { verbs: any, pts: any }, rule: .EvenOdd, bounds: EVERYWHERE }
+                8 => .PopMap(any)
                 6 => .Image { image: t.pick(2).to_u32(), mat: geom.Mat { a: wild(mut t), b: wild(mut t), c: wild(mut t), d: 1.0, tx: 0.0, ty: 3.0 }, alpha: 1.0, blend: gen_blend(mut t), bounds: EVERYWHERE }
                 _ => .Fill { path: dlist.PathRef { verbs: any, pts: any }, rule: .NonZero, paint: t.pick(3).to_u32(), blend: gen_blend(mut t), bounds: EVERYWHERE }
             }

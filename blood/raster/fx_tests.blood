@@ -153,6 +153,95 @@ test "tritone maps luma through three colors" {
     assert ref_channel(grey, 1) >= 253 && ref_channel(grey, 3) == 255
 }
 
+test "gray and HSL effects weigh and shift the color" {
+    let all = dlist.Span { at: 0, len: 6 }
+    assert recolored(RED, [0.6, 0.0, 0.0, 0.0, 0.0, 0.0], .Mono(all)).0 == 0xFF99_9999
+    assert recolored(GREEN, [0.6, 0.0, 0.2, 0.0, 0.0, 0.0], .Mono(all)).0 == 0xFF33_3333
+    let hsl: dlist.Fx = .Hsl(dlist.Span { at: 0, len: 7 })
+    // A third of a turn takes red to green; no saturation leaves the lightness.
+    assert recolored(RED, [1.0, 1.0 / 3.0, 1.0, 0.0, 1.0, 0.0, 1.0], hsl).0 == GREEN_PX
+    assert recolored(RED, [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0], hsl).0 == 0xFF80_8080
+}
+
+test "an outline surrounds the shape at its width, and shrinking takes it off" {
+    let shape = rect(8.0, 8.0, 16.0, 16.0)
+    let all = box_of(8.0, 8.0, 16.0, 16.0)
+    let (l, px) = with_fx(24, shape, RED, all, [.Outline { color: BLUE, width: 3.0 }])
+    assert [pixel(px, l, x, 12) for x in 4u64..10] == [CLEAR, BLUE_PX, BLUE_PX, BLUE_PX, RED_PX, RED_PX]
+    // Corners are round.
+    assert pixel(px, l, 5, 5) == CLEAR && pixel(px, l, 7, 7) == BLUE_PX
+    let (l, px) = with_fx(24, shape, RED, all, [.Shrink { by: 2.0 }])
+    for y in 0u64..24 {
+        for x in 0u64..24 { assert pixel(px, l, x, y) == if x >= 10 && x < 14 && y >= 10 && y < 14 { RED_PX } else { CLEAR } }
+    }
+}
+
+test "satin shades where the shape and its mirror image differ" {
+    let (l, px) = with_fx(24, rect(4.0, 4.0, 20.0, 20.0), RED, box_of(4.0, 4.0, 20.0, 20.0), [
+        .Satin { color: BLUE, dx: 3.0, dy: 0.0, sigma: 0.0, invert: false },
+    ])
+    assert [pixel(px, l, x, 12) for x in 3u64..9] == [CLEAR, BLUE_PX, BLUE_PX, BLUE_PX, RED_PX, RED_PX]
+    assert pixel(px, l, 17, 12) == BLUE_PX && pixel(px, l, 16, 12) == RED_PX
+}
+
+/// Four colored quarters of a 16 px square, moved by a `Warp` whose own numbers are `rest`.
+priv fn warped(kind: dlist.Warp, rest: [f32]) -> (dlist.List, Vec<u8>) {
+    let l = new_list(16, 16)
+    for x in [1.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0] { l.nums.push(x) }
+    for x in rest { l.nums.push(x) }
+    add_push(mut l, box_of(0.0, 0.0, 16.0, 16.0))
+    add_solid(mut l, rect(0.0, 0.0, 8.0, 8.0), RED)
+    add_solid(mut l, rect(8.0, 0.0, 16.0, 8.0), GREEN)
+    add_solid(mut l, rect(0.0, 8.0, 8.0, 16.0), BLUE)
+    add_solid(mut l, rect(8.0, 8.0, 16.0, 16.0), WHITE)
+    add_pop(mut l, 1.0, .Normal, [.Warp { kind, m: dlist.Span { at: 0, len: l.nums.len().to_u32() } }])
+    (l, render_once(l))
+}
+
+test "tiles repeat the layer, mirrored or shifted" {
+    let plain: [f32; 13] = [0.0, 0.0, 8.0, 8.0, 16.0, 16.0, 0.0, 0.0, 16.0, 16.0, 0.0, 0.0, 0.0]
+    let (l, px) = warped(.Tile, plain)
+    assert [pixel(px, l, x, 1) for x in [1u64, 6, 9, 14]] == [RED_PX, GREEN_PX, RED_PX, GREEN_PX]
+    let mirrored = plain
+    mirrored[10] = 1.0
+    let (l, px) = warped(.Tile, mirrored)
+    assert [pixel(px, l, x, 1) for x in [1u64, 6, 9, 14]] == [RED_PX, GREEN_PX, GREEN_PX, RED_PX]
+    let shifted = plain
+    shifted[11] = 0.5
+    let (l, px) = warped(.Tile, shifted)
+    assert [pixel(px, l, x, 1) for x in [1u64, 6, 9, 14]] == [RED_PX, GREEN_PX, BLUE_PX, 0xFFFF_FFFF]
+    let cut = plain
+    cut[8] = 8.0
+    let (l, px) = warped(.Tile, cut)
+    assert pixel(px, l, 7, 1) == GREEN_PX && pixel(px, l, 8, 1) == CLEAR
+}
+
+test "a pinned layer moves, and nothing shows from behind the viewer" {
+    let (l, px) = warped(.Pin, [1.0, 0.0, 4.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0])
+    assert [pixel(px, l, x, 2) for x in [2u64, 5, 11, 13]] == [RED_PX, GREEN_PX, GREEN_PX, CLEAR]
+    let (l, px) = warped(.Pin, [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, -1.0])
+    for y in 0u64..16 { for x in 0u64..16 { assert pixel(px, l, x, y) == CLEAR } }
+}
+
+test "a displacement map moves pixels by its colors" {
+    for (map, at) in [(WHITE, 4.0f32), (BLUE, -4.0)] {
+        let l = new_list(32, 32)
+        for x in [1.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0] { l.nums.push(x) }
+        // Red moves by 4 across, nothing by 0 down.
+        for x in [32.0f32, 32.0, 4.0, 0.0, 0.0, 0.0, 0.0] { l.nums.push(x) }
+        add_push(mut l, box_of(0.0, 0.0, 32.0, 32.0))
+        add_solid(mut l, rect(10.0, 10.0, 20.0, 20.0), RED)
+        add_push(mut l, box_of(0.0, 0.0, 32.0, 32.0))
+        add_solid(mut l, rect(0.0, 0.0, 32.0, 32.0), map)
+        l.ops.push(.PopMap { m: dlist.Span { at: 0, len: 20 } })
+        add_pop(mut l, 1.0, .Normal, [])
+        // Each pixel reads from further along, so the picture goes the other way.
+        let want = new_list(32, 32)
+        add_solid(mut want, rect(10.0 - at, 10.0, 20.0 - at, 20.0), RED)
+        assert render_once(l) == render_once(want)
+    }
+}
+
 test "absurd effects stay bounded" {
     let nan: f32 = 0.0 / 0.0
     for v in [nan, 1e38f32, -1e38, 1.0 / 0.0, 300.0] {
@@ -162,6 +251,9 @@ test "absurd effects stay bounded" {
             .InnerShadow { color: BLUE, dx: v, dy: v, sigma: v, blend: .Screen }
             .Blur { sigma_x: v, sigma_y: 0.0, repeat_edge: true }
             .Tritone { shadows: RED, mids: GREEN, highlights: BLUE, amount: v }
+            .Satin { color: BLUE, dx: v, dy: v, sigma: v, invert: true }
+            .Outline { color: BLUE, width: v }
+            .Shrink { by: v }
         ])
         assert px.len() == 4096
     }

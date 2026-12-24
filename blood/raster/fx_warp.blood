@@ -59,7 +59,8 @@ priv fn copy_layer(l: Layer, mut b: Bitmap, sources: f32) -> Area {
 priv fn warp(mut l: Layer, mut s: FxScratch, kind: dlist.Warp, v: [f32], bounds: Area, map: Vec<u8>, map_view: View, map_area: Area) {
     if area_is_empty(l.touched) { return }
     let to = area_union(l.touched, area_intersect(bounds, l.area))
-    let from = copy_layer(l, mut s.copy, v[12])
+    // Averages depend on where they start, and a map's layer may be cut to what is redrawn.
+    let from = copy_layer(l, mut s.copy, if kind is .Map { 1.0 } else { v[12] })
     let level = s.copy.levels[s.copy.levels.len() - 1]
     let texels = s.copy.px.view_of()[level.at..level.at + level.w * level.h * 4]
     let scale = 256.0 / (1u32 << (s.copy.levels.len() - 1).to_u32()).to_f32()

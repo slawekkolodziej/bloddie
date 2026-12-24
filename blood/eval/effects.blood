@@ -12,7 +12,6 @@ priv enum EffectKind {
 
 /// By match name, and for files without one by the number bodymovin gives it.
 @cold
-@overflow(wrap)
 priv fn kind_of(comp: model.Comp, e: model.Effect) -> EffectKind {
     if !e.enabled { return .Unknown }
     match comp.names[e.match_name.to_u64()] {
@@ -82,7 +81,6 @@ pub fn Args.num(a: Args, comp: model.Comp, i: u64, missing: f32) -> f32 { tame(n
 pub fn Args.share(a: Args, comp: model.Comp, i: u64, missing: f32) -> f32 { unit(a.num(comp, i, missing) * 0.01) }
 
 @cold
-@overflow(wrap)
 pub fn Args.color(a: Args, comp: model.Comp, i: u64) -> dlist.Color { color_at(comp, a.prop(comp, i), a.t) }
 
 @cold
@@ -98,7 +96,6 @@ priv const BLUR_SIGMA: f32 = 0.3
 /// The space effects measure in, as a matrix to device space. After Effects moves vector layers
 /// before it applies effects, so theirs is the composition's.
 @cold
-@overflow(wrap)
 priv fn effect_space(l: model.Layer, m: geom.Mat, scene: Scene) -> geom.Mat {
     if l.kind is .Shape { .. } || l.kind is .Text { .. } { scene.view } else { m }
 }
@@ -283,7 +280,6 @@ priv fn spread_along(m: geom.Mat, x: f32, y: f32) -> geom.Vec2 {
 priv const NO_BLUR: f32 = 0.05
 
 @cold
-@overflow(wrap)
 priv fn blur(mut c: Chain, x: f32, y: f32, repeat_edge: bool, m: geom.Mat, mut out: dlist.List) {
     let s = spread_along(m, x, y)
     if s.x < NO_BLUR && s.y < NO_BLUR { return }
