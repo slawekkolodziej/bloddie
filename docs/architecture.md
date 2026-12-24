@@ -84,8 +84,14 @@ player to the first frame. For the median file from a website (docs/corpus.md): 
 core, of which 0.6 s are the core itself, 0.8 s with a module or as an archive, and 1.8 s with 150 KB of
 embedded images.
 
-- **The page gets the core, the worker its own code, at the same time.** The page only starts the download
-  and hands over the compiled module; compiling happens on other threads. If that fails, the worker does it.
+- **The page gets the core and the first animations, the worker its own code, at the same time.** The page only
+  starts the downloads and hands over what arrives; compiling and parsing happen on other threads. If a download
+  fails, the worker tries again. Chromium gets the scripts of workers after everything else, photos included, so
+  nothing else may wait for `worker.js`.
+- **Everything asks to come last** (`priority: 'low'`). On hosts that follow such wishes, a page with a photo has its
+  largest paint 370 ms earlier than with an engine that goes first, and the animation starts no later, since it
+  waits for `worker.js` anyway.
+- **Only the worker waits for idle time**, not the downloads. So a page that is busy delays nothing.
 - **Modules start from a guess.** As soon as the file is there the worker looks for a few words in it, the
   lines with `?` in `scripts/modules.txt`, while the core is still arriving. The engine has the last word: a
   module nobody guessed is loaded later, and one guessed wrong is not used.
@@ -93,16 +99,38 @@ embedded images.
 Each saves a round trip. Of 178 website files that need a module, 149 have all of theirs guessed; the rest
 are archives, whose text cannot be searched before the module that unpacks them is there.
 
-When an animation is visible on first paint and the URLs are known, the HTML can start both downloads
-while the player script is still arriving. Use the exact URLs the player will request, with cacheable
-responses, and check the network panel for duplicate downloads. Leave these hints off lazy animations:
-they compete with the rest of the page. `PRELOAD=1 node test/load-cost.ts` compares both orders in
-Chromium, timing from navigation so that work before the script runs counts too.
+### An animation that is the first thing to see
+
+By default the rest of the page goes first. With many photos on a page that can take seconds. If an animation at
+the top matters as much as they do, start its downloads in the `<head>`, before any stylesheet or script:
 
 ```html
-<link rel="preload" as="fetch" crossorigin href="/dist/engine.wasm">
-<link rel="preload" as="fetch" crossorigin href="/hero.json">
+<script>
+  bloddieEarly = { worker: fetch('/dist/worker.js').then((response) => response.arrayBuffer()) }
+  for (const url of ['/dist/engine.wasm', '/hero.json'])
+    bloddieEarly[new URL(url, document.baseURI)] = fetch(url)
+</script>
 ```
+
+The player takes over these responses, so each file is downloaded once in Chromium, Firefox and WebKit. Only
+`worker.js` has to come out of the HTTP cache, so it needs a `Cache-Control` that allows that. A URL that nobody asks
+for later is a wasted download: use the exact ones, and with a bundler those it has made.
+
+Do not use `<link rel="preload" as="fetch">` for this. WebKit does not give those to `fetch()`, so Safari downloads
+the engine and the file again if they are still on their way.
+
+It is a trade, from navigation, on a page with its own code and one photo or seven, 4x CPU, 1.6 Mbps and 150 ms:
+
+| | largest paint | first motion |
+|---|---|---|
+| one photo | 812 ms | 1289 ms |
+| one photo, with the script | 1208 | 919 |
+| seven photos | 2280 | 3497 |
+| seven photos, with the script | 2696 | 914 |
+
+Those are for hosts that send what is urgent first. Where all downloads share the line evenly, the script makes the
+first paint 180 ms later and gains nothing, unless the page has little else to download: then it gains 175 ms.
+`PRELOAD=1 node test/load-cost.ts` compares both on an empty page.
 
 ## Images
 

@@ -14,7 +14,7 @@ export const enum Op {
   Remove,
   Forget,
   Stats,
-  Core,
+  Given,
 }
 
 /** Commands of `bl_command`. */
@@ -38,10 +38,14 @@ export const enum Listen {
   Loop = 2,
 }
 
+/** The engine, whose URL is empty, or an animation. */
+export type Given = WebAssembly.Module | ArrayBuffer
+
 export type Source = string | ArrayBuffer | ArrayBufferView
 
 export type ToWorker =
-  | [Op.Init, wasmUrl: string | undefined]
+  /** `coming`: what the page downloads for the worker. */
+  | [Op.Init, wasmUrl: string | undefined, coming: string[]]
   | [Op.Page, hidden: boolean, reducedMotion: boolean]
   /** `key` names the canvas: it can only be transferred once but may be used by several players in turn. */
   | [Op.Add, id: number, key: number, canvas: OffscreenCanvas | undefined, source: Source, options: PlayerOptions]
@@ -55,8 +59,8 @@ export type ToWorker =
   | [Op.Remove, id: number]
   | [Op.Forget, key: number]
   | [Op.Stats]
-  /** The engine, or nothing if the page could not get it. */
-  | [Op.Core, core: WebAssembly.Module | undefined]
+  /** One of those, or nothing if the page could not get it. */
+  | [Op.Given, url: string, what: Given | undefined]
 
 /** The worker's own additions to the public events; they never reach user handlers. */
 export interface WorkerEvents {

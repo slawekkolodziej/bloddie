@@ -1,4 +1,4 @@
-import { join, leave, measure, send, start, startWhenIdle, unwatch, watch, workerFailure } from './page.ts'
+import { join, leave, measure, prepare, send, start, unwatch, watch, workerFailure } from './page.ts'
 import { Cmd, Listen, Op, type Source, type ToWorker } from './protocol.ts'
 import type { AnimationInfo, LiveOptions, PlayerEvents, PlayerOptions } from './types.ts'
 
@@ -153,15 +153,16 @@ export class Player {
       forget.register(canvas, key)
     }
     let source = src as Source
+    let url: string | undefined
     if (typeof src === 'string') {
-      if (!/^\s*\{/.test(src)) source = new URL(src, document.baseURI).href
+      if (!/^\s*\{/.test(src)) source = url = new URL(src, document.baseURI).href
     } else if (!(src instanceof ArrayBuffer || ArrayBuffer.isView(src))) source = JSON.stringify(src)
 
     this.#waiting = undefined
     this.#send([Op.Add, this.#id, key, offscreen, source, options as PlayerOptions], offscreen)
     waiting.forEach((message) => this.#send(message))
     measure(canvas)
-    startWhenIdle()
+    prepare(url)
   }
 
   #receive(type: string, detail: any) {

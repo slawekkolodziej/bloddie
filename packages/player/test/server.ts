@@ -28,6 +28,9 @@ const folders: Record<string, string> = {
 
 const SLOW_MS = 1500
 
+/** What was sent from `/once-NAME/…`, a folder that browsers may cache. `/sent-NAME` answers with it. */
+const sent = new Map<string, string[]>()
+
 /** The worker's half of `pixels` in helpers.ts. Never opens a context itself, since the first one decides its settings. */
 const probe = `
 ;{
@@ -64,10 +67,16 @@ export function serve(port: number) {
     response.setHeader('access-control-allow-origin', '*')
     if (url.pathname === '/page') {
       response.setHeader('content-type', types['.html']!)
-      return response.end('<!doctype html><meta charset="utf-8"><title>test</title><body></body>')
+      return response.end(url.searchParams.get('html') ?? '<!doctype html><meta charset="utf-8"><title>test</title><body></body>')
     }
     const [, folder = '', ...rest] = decodeURIComponent(url.pathname).split('/')
-    const base = folders[folder]
+    const once = /^once-(.*)/.exec(folder)?.[1]
+    if (once) {
+      sent.set(once, [...(sent.get(once) ?? []), rest.join('/')])
+      response.setHeader('cache-control', 'max-age=3600')
+    }
+    if (folder.startsWith('sent-')) return response.end(JSON.stringify(sent.get(folder.slice(5))))
+    const base = once ? folders.dist : folders[folder]
     const file = base && normalize(join(base, ...rest))
     if (!file || !file.startsWith(base) || !existsSync(file) || !statSync(file).isFile()) {
       response.statusCode = 404

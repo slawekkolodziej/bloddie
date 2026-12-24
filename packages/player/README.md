@@ -16,6 +16,10 @@ the file arrives. Every option below is an attribute in kebab-case: `frame-rate=
 `segment="10,60"`, `align="0.5 1"`. The element fires `ready`, `loop`, `complete`, `frame` and `error`
 as events with the value in `detail`, and `element.player` is the `Player` behind it.
 
+Its downloads come after everything else the page needs. For an animation that is the first thing to see, a few
+lines in the `<head>` start them at once: see "The first animation" in
+[docs/architecture.md](../../docs/architecture.md#an-animation-that-is-the-first-thing-to-see).
+
 ## From JavaScript
 
 ```js
