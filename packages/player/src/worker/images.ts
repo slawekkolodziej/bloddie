@@ -95,7 +95,12 @@ export async function illustrate(
   await modules
   const album = (animation.album = new Album(engine, id, count, file, base, animation))
   animation.fit(engine)
-  // Without a size nothing is to be seen. Any other frame waits for its images when it is drawn.
+  if (!animation.width) {
+    // The page has not told the size of the canvas yet, or it has none and nothing is to be seen.
+    await album.download()
+    animation.fit(engine)
+  }
+  // Any other frame waits for its images when it is drawn.
   if (animation.width) await album.prepare(animation.frame || animation.range()[0])
   animation.info!.warnings.push(...album.warnings)
 }
@@ -146,6 +151,12 @@ export class Album {
     albums.add(this)
   }
 
+  /** Gets the files that did not come with the animation, which takes longer than the time images are decoded ahead. */
+  async download() {
+    const missing = this.#images.filter(({ source }) => !source.here)
+    await Promise.all(missing.map((image) => fileOf(image).catch((error) => fail(image, error))))
+  }
+
   /** Waits for the images of a frame. */
   async prepare(frame: number) {
     while (albums.has(this) && !this.#ready(frame)) await new Promise<void>((done) => (this.#waiting = done))
@@ -189,8 +200,7 @@ export class Album {
     const there = shown.every((image) => image.picture || image.failed || (painted && !image.source.here))
     if (there && !this.painted) {
       this.painted = true
-      // Downloads take longer than the time images are decoded ahead.
-      for (const image of this.#images) if (!embedded(image.source)) fileOf(image).catch(() => {})
+      this.download()
     }
     work(this)
     this.settled = this.known && this.#images.every((image) => !lacks(image))
@@ -426,7 +436,7 @@ function makeRoom(more: number, seconds: number): boolean {
 }
 
 async function load(image: Image, w: number, h: number, room: number) {
-  const { source, album, index } = image
+  const { source, album } = image
   const size = sizeOf(image)
   source.busy = true
   decoding++
@@ -437,10 +447,7 @@ async function load(image: Image, w: number, h: number, room: number) {
     source.pixels = fullWidth * fullHeight
     if (albums.has(album)) give(image, data, fullWidth, fullHeight)
   } catch (error) {
-    image.failed = true
-    const text = `Image ${index} was skipped: ${(error as Error).message}`
-    album.warnings.push(text)
-    if (album.painted) console.warn(`bloddie: ${text}`)
+    fail(image, error as Error)
   }
   source.busy = false
   decoding--
@@ -448,6 +455,15 @@ async function load(image: Image, w: number, h: number, room: number) {
   pixels -= room
   // Others may have waited for this one, or for its place.
   for (const other of albums) if (!other.settled) other.changed()
+}
+
+function fail(image: Image, { message }: Error) {
+  const { album, index, failed } = image
+  if (failed || !albums.has(album)) return
+  image.failed = true
+  const text = `Image ${index} was skipped: ${message}`
+  album.warnings.push(text)
+  if (album.painted) console.warn(`bloddie: ${text}`)
 }
 
 function give(image: Image, { width, height, data }: ImageData, fullWidth: number, fullHeight: number) {
