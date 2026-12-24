@@ -2,6 +2,7 @@
 import { read, type Scene } from './draw.ts'
 
 interface Player {
+  id: number
   to: OffscreenCanvasRenderingContext2D
   scene?: Scene
   /** Milliseconds from the first frame on. */
@@ -45,8 +46,6 @@ function paint(p: Player) {
   // Somebody who wants less motion gets a picture from the middle, or the end of what plays once.
   const at = p.calm ? (p.loop ? 0.5 : 1) : p.time / long
   const k = Math.min(width / s.width, height / s.height)
-  p.to.resetTransform()
-  p.to.clearRect(0, 0, width, height)
   s.draw(p.to, Math.min(s.last - 0.002, s.first + at * (s.last - s.first)), [k, 0, 0, k, (width - s.width * k) / 2, (height - s.height * k) / 2])
   p.stale = false
 }
@@ -80,13 +79,20 @@ async function load(p: Player, src: string) {
   await scene.images
   p.scene = scene
   p.stale = true
+  paint(p)
+  postMessage(p.id)
   wake()
 }
 
 onmessage = ({ data: { id, canvas, src, width, height, seek, gone, ...rest } }: MessageEvent<Message>) => {
-  if (canvas) players.set(id, { to: canvas.getContext('2d')!, time: 0, playing: true, visible: false, loop: true, calm: false, stale: true })
-  const p = players.get(id)!
-  if (gone) players.delete(id)
+  if (canvas) players.set(id, { id, to: canvas.getContext('2d')!, time: 0, playing: true, visible: false, loop: true, calm: false, stale: true })
+  const p = players.get(id)
+  // What the observers had still to say about it.
+  if (!p) return
+  if (gone) {
+    players.delete(id)
+    return
+  }
   Object.assign(p, rest)
   if (src) load(p, src)
   if (seek != null) p.time = seek * 1e3

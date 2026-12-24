@@ -1,0 +1,272 @@
+/// Writes the display list of a moment.
+namespace tiny
+
+/// Buffers that are used again for every frame.
+priv struct Pad {
+    /// The links at this moment.
+    mats: Vec<geom.Mat>
+    nums: Vec<f32>
+    dash: Vec<f32>
+    path: geom.Path
+    line: geom.Path
+    outline: geom.Path
+    scratch: geom.Scratch
+    /// The sizes of the decoded images.
+    sizes: Vec<geom.Vec2>
+}
+
+priv fn eased(e: Ease, x: f32) -> f32 {
+    let s: f32 = 0.5
+    let k: f32 = 0.25
+    while k > 1e-5 {
+        s += if along(e.x1, e.x2, s) < x { k } else { -k }
+        k *= 0.5
+    }
+    along(e.y1, e.y2, s)
+}
+
+@inline priv fn along(a: f32, b: f32, s: f32) -> f32 { ((1.0 - s) * (a * (1.0 - s) + b * s) * 3.0 + s * s) * s }
+
+/// The key at `t`, and how far it is to the next one.
+priv fn moment(f: Film, a: Track, t: f32) -> (u64, f32) {
+    let n = a.at.len()
+    if n < 2 || t <= a.at[0] { return (0, 0.0) }
+    let (lo, hi) = (0u64, n)
+    while lo + 1 < hi { let mid = (lo + hi) / 2; if a.at[mid] <= t { lo = mid } else { hi = mid } }
+    if lo + 1 == n { return (lo, 0.0) }
+    let way = a.ways[lo].to_u64()
+    let x = (t - a.at[lo]) / (a.at[lo + 1] - a.at[lo])
+    (lo, if way == 0 { 0.0 } else if way == 1 || way - 2 >= f.eases.len() { x } else { eased(f.eases[way - 2], x) })
+}
+
+/// Adds the numbers of `all` to `out`.
+priv fn numbers_at(f: Film, all: Vec<Track>, t: f32, mut out: Vec<f32>) {
+    for a in all {
+        let (i, x) = moment(f, a, t)
+        for k in 0..a.d {
+            if i * a.d + k >= a.v.len() { out.push(0.0); continue }
+            let v = a.v[i * a.d + k]
+            out.push(if x == 0.0 { v } else { v + (a.v[(i + 1) * a.d + k] - v) * x })
+        }
+    }
+}
+
+priv fn pair(f: Film, all: Vec<Track>, t: f32, mut p: Pad) -> geom.Vec2 {
+    p.nums.clear()
+    numbers_at(f, all, t, mut p.nums)
+    if p.nums.len() == 0 { return geom.vec2(0.0, 0.0) }
+    geom.vec2(p.nums[0], p.nums[p.nums.len() - 1])
+}
+
+priv fn fade_at(f: Film, all: Vec<Track>, t: f32, mut p: Pad) -> f32 { if all.is_empty() { 1.0 } else { pair(f, all, t, mut p).x } }
+
+priv fn link_at(f: Film, l: Link, t: f32, mut p: Pad) -> geom.Mat {
+    let v: [geom.Vec2; 5] = [geom.ORIGIN, geom.ORIGIN, geom.vec2(1.0, 1.0), geom.ORIGIN, geom.ORIGIN]
+    let k: u64 = 0
+    for i in 0..5u64 { if l.flags >> i.to_u32() & 1 != 0 { v[i] = pair(f, l.parts[k], t, mut p); k += 1 } }
+    let m = geom.Mat.translate(v[1].x, v[1].y).mul(geom.Mat.rotation(v[3].x))
+    if v[4].x != 0.0 {
+        let (s, c) = (v[4].x * (std.f32.PI / 180.0)).sin_cos()
+        m = m.mul(geom.Mat.rotation(-v[4].y)).mul(geom.Mat { a: 1.0, b: 0.0, c: -s / c, d: 1.0, tx: 0.0, ty: 0.0 }).mul(geom.Mat.rotation(v[4].y))
+    }
+    m.mul(geom.Mat { a: v[2].x, b: 0.0, c: 0.0, d: v[2].y, tx: -v[0].x * v[2].x, ty: -v[0].y * v[2].y })
+}
+
+priv fn go(steps: Vec<Step>, p: Pad, m: geom.Mat) -> geom.Mat {
+    let m = m
+    for s in steps { m = m.mul(match s { .Fixed { m } => m, .Moving { link } => p.mats[link] }) }
+    m
+}
+
+/// Puts the path into the list, through `m`.
+priv fn add_shape(f: Film, id: u64, t: f32, m: geom.Mat, mut p: Pad, mut l: dlist.List) -> dlist.PathRef {
+    if f.paths[id].pts.at.len() < 2 { return l.add_path(f.paths[id].path, m) }
+    morph(f, id, t, mut p)
+    l.add_path(p.path, m)
+}
+
+priv fn morph(f: Film, id: u64, t: f32, mut p: Pad) {
+    let s = f.paths[id]
+    let (i, x) = moment(f, s.pts, t)
+    p.path.clear()
+    for v in s.path.verbs { p.path.verbs.push(v) }
+    let (at, to) = (i * s.pts.d, if x == 0.0 { i * s.pts.d } else { (i + 1) * s.pts.d })
+    for k in 0..s.pts.d / 2 {
+        let a = geom.vec2(s.pts.v[at + k * 2], s.pts.v[at + k * 2 + 1])
+        let b = geom.vec2(s.pts.v[to + k * 2], s.pts.v[to + k * 2 + 1])
+        p.path.pts.push(a.lerp(b, x))
+    }
+}
+
+priv fn bounds_of(l: dlist.List, r: dlist.PathRef) -> geom.Rect {
+    let b = geom.NOWHERE
+    for i in r.pts.at.to_u64()..(r.pts.at + r.pts.len).to_u64() { b = b.include(l.path.pts[i]) }
+    b
+}
+
+/// The outline of the line that `pen` draws along the path, into `p.outline`. Answers false if there is none.
+priv fn trace(f: Film, id: u64, pen: Pen, t: f32, tol: f32, mut p: Pad) -> bool {
+    let width = pair(f, pen.width, t, mut p).x
+    if !(width > 0.0) { return false }
+    let offset: f32 = 0.0
+    p.dash.clear()
+    if !pen.dashes.is_empty() {
+        offset = pair(f, pen.offset, t, mut p).x
+        numbers_at(f, pen.dashes, t, mut p.dash)
+    }
+    if pen.trim.len() == 3 {
+        // One dash, which only starts again if it goes on at the start of the path.
+        let from = pair(f, pen.trim[0], t, mut p).x
+        let n = pair(f, pen.trim[1], t, mut p).x
+        let all = pair(f, pen.trim[2], t, mut p)
+        let slack = all.x * 1e-3
+        let begin = from - ((from + slack) / all.x).floor() * all.x
+        let wraps = begin + n > all.x + slack
+        if n < slack || (begin > all.y - slack && !wraps) { return false }
+        p.dash.clear()
+        offset = -begin
+        if n < all.x - slack { p.dash.push(n); p.dash.push(if wraps { all.x - n } else { 1e5 }) }
+    }
+    let moves = f.paths[id].pts.at.len() > 1
+    if moves { morph(f, id, t, mut p) }
+    let geo = geom.Pen { width, cap: pen.cap, join: pen.join, miter: pen.miter }
+    if !p.dash.is_empty() {
+        if moves { geom.dash(p.path, p.dash.view_of(), offset, mut p.scratch, mut p.line) } else { geom.dash(f.paths[id].path, p.dash.view_of(), offset, mut p.scratch, mut p.line) }
+        geom.stroke(p.line, geo, tol, mut p.scratch, mut p.outline)
+    } else if moves { geom.stroke(p.path, geo, tol, mut p.scratch, mut p.outline) } else { geom.stroke(f.paths[id].path, geo, tol, mut p.scratch, mut p.outline) }
+    p.outline.pts.len() > 0
+}
+
+priv fn paint_at(f: Film, ink: Ink, t: f32, m: geom.Mat, alpha: f32, mut p: Pad, mut l: dlist.List) -> Option<dlist.Paint> {
+    p.nums.clear()
+    numbers_at(f, ink.colors, t, mut p.nums)
+    if !ink.ramp { return .Some(.Solid { color: dlist.Color { r: p.nums[0], g: p.nums[1], b: p.nums[2], a: alpha } }) }
+    let at = l.stops.len()
+    let last: f32 = 0.0
+    for i in 0..p.nums.len() / 5 {
+        let k = i * 5
+        last = geom.clamp(p.nums[k], last, 1.0)
+        l.stops.push(dlist.Stop { at: last, color: dlist.Color { r: p.nums[k + 1], g: p.nums[k + 2], b: p.nums[k + 3], a: p.nums[k + 4] } })
+    }
+    let stops = dlist.Span { at: at.to_u32(), len: (l.stops.len() - at).to_u32() }
+    if stops.len == 0 { return .None }
+    p.nums.clear()
+    numbers_at(f, ink.ends, t, mut p.nums)
+    let (x, y) = (p.nums[0], p.nums[1])
+    let (dx, dy) = (p.nums[2] - x, p.nums[3] - y)
+    let .Some(inv) = m.mul(geom.Mat { a: dx, b: dy, c: -dy, d: dx, tx: x, ty: y }).invert() else {
+        let c = l.stops[l.stops.len() - 1].color
+        return .Some(.Solid { color: dlist.Color { a: c.a * alpha, ..c } })
+    }
+    if !ink.radial { return .Some(.Linear { inv, stops, alpha }) }
+    .Some(.Radial { inv, stops, alpha, focal: geom.clamp(pair(f, ink.focal, t, mut p).x, -0.999, 0.999) })
+}
+
+/// A little that nobody can see.
+priv const FAINT: f32 = 0.002
+
+/// Adds `nodes` and answers what they cover.
+priv fn put(f: Film, nodes: Vec<Node>, t: f32, m: geom.Mat, alpha: f32, mut p: Pad, mut l: dlist.List) -> geom.Rect {
+    let all = geom.NOWHERE
+    for n in nodes {
+        all = all.union(match n {
+            .Show { at, inside } => {
+                let on = false
+                for x in at { if t >= x { on = !on } }
+                if on { put(f, inside, t, m, alpha, mut p, mut l) } else { geom.NOWHERE }
+            }
+            .Place { steps, inside } => put(f, inside, t, go(steps, p, m), alpha, mut p, mut l)
+            .Group { whole, blend, fade, fx, inside } => {
+                let a = alpha * fade_at(f, fade, t, mut p)
+                if a < FAINT { geom.NOWHERE } else if !whole { put(f, inside, t, m, a, mut p, mut l) } else { layer(f, inside, t, m, geom.min(a, 1.0), blend, fx, mut p, mut l) }
+            }
+            .Clip { steps, path, even_odd, inside } => {
+                let own = go(steps, p, m)
+                let at = l.ops.len()
+                let shape = add_shape(f, path, t, own, mut p, mut l)
+                let bounds = bounds_of(l, shape)
+                l.ops.push(.PushClip { path: shape, rule: if even_odd { .EvenOdd } else { .NonZero }, bounds })
+                let drawn = put(f, inside, t, m, alpha, mut p, mut l)
+                if l.ops.len() == at + 1 { l.ops.truncate(at) } else { l.ops.push(.PopClip) }
+                drawn.intersect(bounds)
+            }
+            .Matte { inverted, inside } => {
+                let at = l.ops.len()
+                l.ops.push(.Push { bounds: geom.NOWHERE })
+                let bounds = put(f, inside, t, m, 1.0, mut p, mut l)
+                l.ops[at] = .Push { bounds }
+                l.ops.push(.PopMatte { mode: if inverted { .AlphaInverted } else { .Alpha } })
+                geom.NOWHERE
+            }
+            .Draw { ink } => draw(f, ink, t, m, alpha, mut p, mut l)
+            .Image { image, blend, fade } => {
+                let a = alpha * fade_at(f, fade, t, mut p)
+                let i = image.to_u64()
+                if a < FAINT || i >= f.pictures.len() || p.sizes[i].x == 0.0 { continue }
+                let (w, h) = (f.pictures[i].width, f.pictures[i].height)
+                let bounds = geom.NOWHERE
+                for c in [geom.ORIGIN, geom.vec2(w, 0.0), geom.vec2(0.0, h), geom.vec2(w, h)] { bounds = bounds.include(m.apply(c)) }
+                l.ops.push(.Image { image, mat: m.mul(geom.Mat.scaling(w / p.sizes[i].x, h / p.sizes[i].y)), alpha: geom.min(a, 1.0), blend, bounds })
+                bounds
+            }
+        })
+    }
+    all
+}
+
+priv fn draw(f: Film, ink: Ink, t: f32, m: geom.Mat, alpha: f32, mut p: Pad, mut l: dlist.List) -> geom.Rect {
+    let a = geom.min(alpha * fade_at(f, ink.fade, t, mut p), 1.0)
+    if a < FAINT { return geom.NOWHERE }
+    let (shape, rule): (dlist.PathRef, dlist.FillRule) = match ink.pen {
+        .Some(pen) => {
+            let scale = m.mean_scale()
+            if scale < 1e-6 || !trace(f, ink.path, pen, t, 0.1 / scale, mut p) { return geom.NOWHERE }
+            (l.add_path(p.outline, m), .NonZero)
+        }
+        .None => (add_shape(f, ink.path, t, m, mut p, mut l), if ink.even_odd { .EvenOdd } else { .NonZero })
+    }
+    let .Some(paint) = paint_at(f, ink, t, m, a, mut p, mut l) else { return geom.NOWHERE }
+    let bounds = bounds_of(l, shape)
+    let id = l.add_paint(paint)
+    l.ops.push(.Fill { path: shape, rule, paint: id, blend: ink.blend, bounds })
+    bounds
+}
+
+priv fn layer(f: Film, inside: Vec<Node>, t: f32, m: geom.Mat, alpha: f32, blend: dlist.Blend, fx: Vec<Fx>, mut p: Pad, mut l: dlist.List) -> geom.Rect {
+    let at = l.ops.len()
+    l.ops.push(.Push { bounds: geom.NOWHERE })
+    let drawn = put(f, inside, t, m, 1.0, mut p, mut l)
+    if l.ops.len() == at + 1 { l.ops.truncate(at); return geom.NOWHERE }
+    l.ops[at] = .Push { bounds: drawn }
+    let from = l.fx.len().to_u32()
+    let bounds = drawn
+    let k = m.mean_scale()
+    for e in fx {
+        let size = pair(f, e.size, t, mut p)
+        let s = (size.x + size.y) * 0.5 * k
+        let soft = bounds.inflate((s * 3.0).ceil())
+        if e.kind == 0 {
+            if s > 0.1 { l.fx.push(.Blur { sigma_x: s, sigma_y: s, repeat_edge: false }); bounds = soft }
+            continue
+        }
+        let by = pair(f, e.by, t, mut p)
+        let (dx, dy) = (m.a * by.x + m.c * by.y, m.b * by.x + m.d * by.y)
+        p.nums.clear()
+        numbers_at(f, e.color, t, mut p.nums)
+        let color = dlist.Color { r: p.nums[0], g: p.nums[1], b: p.nums[2], a: p.nums[3] }
+        l.fx.push(.Shadow { kind: if e.kind == 1 { .Alone } else { .Under }, color, dx, dy, size: s })
+        bounds = bounds.union(geom.Rect { x0: soft.x0 + dx, y0: soft.y0 + dy, x1: soft.x1 + dx, y1: soft.y1 + dy })
+    }
+    l.ops.push(.Pop { alpha, blend, fx: dlist.Span { at: from, len: l.fx.len().to_u32() - from }, bounds })
+    bounds
+}
+
+/// The list of frame `t` for a canvas of this size.
+priv fn frame(f: Film, t: f32, width: u32, height: u32, mut p: Pad, mut l: dlist.List) {
+    l.begin(width, height)
+    p.mats.clear()
+    for k in f.links { let m = link_at(f, k, t, mut p); p.mats.push(m) }
+    let (w, h) = (width.to_f32(), height.to_f32())
+    let k = geom.min(w / f.head[0], h / f.head[1])
+    let _ = put(f, f.nodes, t, geom.Mat { a: k, b: 0.0, c: 0.0, d: k, tx: (w - f.head[0] * k) * 0.5, ty: (h - f.head[1] * k) * 0.5 }, 1.0, mut p, mut l)
+}

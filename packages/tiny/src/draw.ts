@@ -13,6 +13,7 @@ export interface Scene {
   first: number
   last: number
   images: Promise<unknown>
+  /** All of the canvas. */
   draw(to: Context, frame: number, m: Matrix): void
 }
 
@@ -427,6 +428,8 @@ export function read(bytes: Uint8Array<ArrayBuffer>): Scene {
     draw(to, frame, m) {
       c = to
       now = frame
+      c.resetTransform()
+      c.clearRect(0, 0, c.canvas.width, c.canvas.height)
       draw(m, 1)
     },
   }

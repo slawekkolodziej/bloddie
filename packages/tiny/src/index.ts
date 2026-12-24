@@ -1,10 +1,14 @@
-/** `<bloddie-tiny src="file.fl" loop="false">`: all of it that runs on the page's own thread. */
+/**
+ * `<bloddie-tiny src="file.fl" loop="false" autoplay="false">`: all of it that runs on the page's own thread.
+ * It sends `ready` when its first picture is drawn.
+ */
 import type { Message } from './worker.ts'
 
 const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' })
-const ids = new WeakMap<Element, number>()
+const elements = new Map<number, BloddieTiny>()
 let last = 0
-const tell = (e: Element, message: Omit<Message, 'id'>, move: Transferable[] = []) => worker.postMessage({ id: ids.get(e), ...message }, move)
+const tell = (e: Element, message: Omit<Message, 'id'>, move: Transferable[] = []) => worker.postMessage({ id: (e as BloddieTiny).id_, ...message }, move)
+worker.onmessage = ({ data }) => elements.get(data)?.dispatchEvent(new Event('ready'))
 
 const sizes = new ResizeObserver((all) => {
   for (const { target, devicePixelContentBoxSize: exact, contentRect: r } of all) {
@@ -19,17 +23,17 @@ const sight = new IntersectionObserver((all) => {
   for (const e of all) tell(e.target, { visible: e.isIntersecting })
 }, { rootMargin: '10%' })
 const calm = matchMedia('(prefers-reduced-motion:reduce)')
+calm.addEventListener('change', () => elements.forEach((e) => tell(e, { calm: calm.matches })))
 
 export class BloddieTiny extends HTMLElement {
+  id_ = 0
   connectedCallback() {
-    if (!ids.has(this)) {
-      ids.set(this, ++last)
-      const root = this.attachShadow({ mode: 'open' })
-      root.innerHTML = '<style>:host{display:block}canvas{display:block;width:100%;height:100%}</style><canvas>'
-      const canvas = (root.lastChild as HTMLCanvasElement).transferControlToOffscreen()
-      tell(this, { canvas, src: new URL(this.getAttribute('src')!, document.baseURI).href, loop: this.getAttribute('loop') != 'false', playing: this.getAttribute('autoplay') != 'false', calm: calm.matches }, [canvas])
-      calm.addEventListener('change', () => tell(this, { calm: calm.matches }))
-    }
+    elements.set((this.id_ = ++last), this)
+    const root = this.shadowRoot ?? this.attachShadow({ mode: 'open' })
+    root.innerHTML = '<style>:host{display:block}canvas{display:block;width:100%;height:100%}</style><canvas>'
+    const canvas = (root.lastChild as HTMLCanvasElement).transferControlToOffscreen()
+    const not = (name: string) => this.getAttribute(name) != 'false'
+    tell(this, { canvas, src: new URL(this.getAttribute('src')!, document.baseURI).href, loop: not('loop'), playing: not('autoplay'), calm: calm.matches }, [canvas])
     try {
       sizes.observe(this, { box: 'device-pixel-content-box' })
     } catch {
@@ -41,7 +45,8 @@ export class BloddieTiny extends HTMLElement {
   disconnectedCallback() {
     sizes.unobserve(this)
     sight.unobserve(this)
-    tell(this, { visible: false })
+    tell(this, { gone: true })
+    elements.delete(this.id_)
   }
   play() {
     tell(this, { playing: true })

@@ -54,7 +54,7 @@ export async function serveStatic(
     let body: Buffer = readFileSync(file)
     if (file.endsWith(".ts")) body = Buffer.from(stripTypeScriptTypes(body.toString()))
     const headers: Record<string, string> = { ...ISOLATED, "content-type": TYPES[extname(file)] ?? "application/octet-stream" }
-    if (gzip) {
+    if (gzip && !file.includes("bench-fl.")) {
       if (!compressed.has(file)) compressed.set(file, gzipSync(body, { level: 9 }))
       body = compressed.get(file)!
       headers["content-encoding"] = "gzip"

@@ -1,7 +1,9 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs"
-import { cpus, loadavg } from "node:os"
+import { spawnSync } from "node:child_process"
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { cpus, loadavg, tmpdir } from "node:os"
 import { dirname, extname, join } from "node:path"
 import { parseArgs } from "node:util"
+import { deflateRawSync } from "node:zlib"
 import { type CorpusFile, findImage, fit, listCorpus, readLottie } from "../src/corpus.ts"
 import { packageFile, RENDERERS, renderMissing } from "../src/oracles.ts"
 import { ENGINE_WASM, ensureDir, OUT, PACKAGE } from "../src/paths.ts"
@@ -13,7 +15,7 @@ import { loadCosts } from "./loading.ts"
 import { buildCli, engineCost } from "./native.ts"
 import { type BenchResults, writeReport } from "./report.ts"
 
-const PLAYERS = ["bloddie", "bloddie page", "lottie-web svg", "lottie-web canvas", "skottie cpu", "skottie webgl", "dotlottie-web", "thorvg sw", "thorvg sw-lite"]
+const PLAYERS = ["bloddie", "tiny", "bloddie page", "tiny page", "lottie-web svg", "lottie-web canvas", "skottie cpu", "skottie webgl", "dotlottie-web", "thorvg sw", "thorvg sw-lite"]
 /** Chrome's stand-in for a mid-range phone. It slows the main thread only, not workers. */
 const THROTTLE = 4
 
@@ -23,6 +25,8 @@ const { values: options } = parseArgs({
     file: { type: "string" },
     mode: { type: "string", default: "headless" },
     /** Leaves out page loads and the engine alone, which are the same in every mode. */
+    /** Some of the players, separated by commas. */
+    players: { type: "string" },
     "only-frames": { type: "boolean", default: false },
     /** Files still to do when the time is up are left out, and the report says so. */
     minutes: { type: "string", default: "60" },
@@ -47,12 +51,23 @@ const sized = paths.flatMap((path): CorpusFile[] => {
 if (!sized.length) throw new Error("none of the benchmark's files are in the corpus; see docs/corpus.md")
 for (const oracle of Object.values(RENDERERS)) await renderMissing(oracle, sized, { workers: 8, timeoutMs: 60_000, retry: false })
 
+const TINY = join(PACKAGE, "../tiny/dist")
+const compiled = mkdtempSync(join(tmpdir(), "bench-fl."))
 const npm = dirname(dirname(packageFile("lottie-web", "package.json")))
-const dist = dirname(ENGINE_WASM)
+const dist = process.env.PLAYER_DIST ?? dirname(ENGINE_WASM)
 /** Every player gets plain JSON, because only some read archives. */
 const pages: Record<string, string> = { "/frames": page("background:transparent;overflow:hidden"), "/loading": page("") }
-const server = await serveStatic({ "/npm/": npm, "/player/": dist, "/bench/": join(PACKAGE, "bench"), "/src/": join(PACKAGE, "src") }, pages, { gzip: true })
+const server = await serveStatic({ "/npm/": npm, "/player/": dist, "/bench/": join(PACKAGE, "bench"), "/src/": join(PACKAGE, "src"), "/tiny/": TINY, "/fl/": compiled }, pages, { gzip: true })
 const browsers = new Browsers(mode)
+const players = options.players?.split(",") ?? PLAYERS
+
+/** For the player of compiled animations. */
+function compile(json: string, fps: number): void {
+  writeFileSync(join(compiled, "in.json"), json)
+  const { stdout } = spawnSync(join(TINY, "flatcli"), [join(compiled, "a.fl"), join(compiled, "in.json")], { encoding: "utf8" })
+  if (stdout?.startsWith("OK")) writeFileSync(join(compiled, "a.fl"), deflateRawSync(readFileSync(join(compiled, "a.fl")), { level: 9 }))
+  writeFileSync(join(compiled, "info.json"), JSON.stringify({ fps, fits: stdout?.startsWith("OK") ?? false }))
+}
 
 /** With its pictures inside, so that every player gets them in the same way. */
 function selfContained(path: string): string {
@@ -101,8 +116,9 @@ try {
     console.error(`${i + 1}/${sized.length} ${file.path}, load ${loadavg()[0].toFixed(0)}`)
     results.load.push(loadavg()[0])
     pages["/animation.json"] = selfContained(file.path)
+    if (players.some((p) => p.startsWith("tiny"))) compile(pages["/animation.json"], readLottie(file.path).fr)
     if (alone) results.engine[file.path] = await engineCost(file, file.shot.size)
-    const frames = await frameCosts(browsers, server.origin, file, file.shot.size, PLAYERS)
+    const frames = await frameCosts(browsers, server.origin, file, file.shot.size, players)
     results.frames[file.path] = frames
     writeFileSync(join(ensureDir(OUT), `bench-${mode}-${side}.json`), JSON.stringify(results, null, 1))
   }

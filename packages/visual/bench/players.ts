@@ -59,6 +59,56 @@ export const players: Record<string, Adapter> = {
     }
   },
 
+  /** Compiled by the build and drawn on a 2D canvas, in its worker. */
+  async tiny({ w, h, stage }) {
+    const code = `let n = 0
+      const { clearRect } = OffscreenCanvasRenderingContext2D.prototype
+      OffscreenCanvasRenderingContext2D.prototype.clearRect = function (...a) { n++; clearRect.apply(this, a) }
+      addEventListener("message", (e) => { if (e.data === "count") { e.stopImmediatePropagation(); postMessage(n) } })
+      await import("${location.origin}/tiny/worker.js")
+      postMessage(0)`
+    const worker = new Worker(URL.createObjectURL(new Blob([code], { type: "text/javascript" })), { type: "module" })
+    const answer = () => new Promise<number>((resolve, reject) => {
+      worker.onmessage = (e) => resolve(e.data)
+      worker.onerror = (e) => reject(new Error(e.message))
+    })
+    await answer()
+    const target = canvas(stage, w, h).transferControlToOffscreen()
+    const { fps, fits } = await (await fetch("/fl/info.json")).json()
+    if (!fits) throw new Error("it does not fit")
+    worker.postMessage({ id: 1, canvas: target, src: `${location.origin}/fl/a.fl`, playing: false, visible: true, width: w, height: h }, [target])
+    const count = async () => {
+      for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame)
+      const n = answer()
+      worker.postMessage("count")
+      return await n
+    }
+    // One is for the size, the next when it has loaded.
+    while (!(await count()));
+    return {
+      draw: (frame) => worker.postMessage({ id: 1, seek: (frame + 0.001) / fps }),
+      settle: count,
+    }
+  },
+
+  /** The same on the page's thread. */
+  async "tiny page"({ w, h, first, stage }) {
+    const { read } = await load("/tiny/draw.js")
+    if (!(await (await fetch("/fl/info.json")).json()).fits) throw new Error("it does not fit")
+    const data = (await fetch("/fl/a.fl")).body!.pipeThrough(new DecompressionStream("deflate-raw"))
+    const scene = read(new Uint8Array(await new Response(data).arrayBuffer()))
+    await scene.images
+    const context = canvas(stage, w, h).getContext("2d")!
+    const k = Math.min(w / scene.width, h / scene.height)
+    return {
+      draw(frame) {
+        context.resetTransform()
+        context.clearRect(0, 0, w, h)
+        scene.draw(context, Math.min(first + frame, scene.last - 0.002), [k, 0, 0, k, (w - scene.width * k) / 2, (h - scene.height * k) / 2])
+      },
+    }
+  },
+
   /** The shipped element, worker and all. Only for page loads: it decides itself when to draw. */
   async "bloddie element"({ url, w, h, stage }) {
     await load("/player/element.js")

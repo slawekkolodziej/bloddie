@@ -105,8 +105,9 @@ function prepareTiny(): Renderer {
   const dist = join(ROOT, "packages/tiny/dist")
   if (!options["no-build"]) execFileSync("sh", ["-c", "scripts/build-flat.sh && node packages/tiny/build.ts"], { cwd: ROOT, stdio: ["ignore", "ignore", "inherit"] })
   const hash = createHash("sha256")
-  for (const name of ["flatcli", "draw.js"]) hash.update(readFileSync(join(dist, name)))
-  const dir = ensureDir(join(OUT, "tiny"))
+  const backend = process.env.TINY_BACKEND ?? "draw"
+  for (const name of ["flatcli", `${backend}.js`, ...(backend === "raster" ? ["tiny.fx.wasm"] : [])]) hash.update(readFileSync(join(dist, name)))
+  const dir = ensureDir(join(OUT, backend === "raster" ? "tiny-raster" : "tiny"))
   const key = hash.digest("hex").slice(0, 12)
   for (const old of readdirSync(dir)) if (old !== key) rmSync(join(dir, old), { recursive: true })
   return { name: "tiny", key, worker: "tiny.ts", dir }
