@@ -1,0 +1,55 @@
+namespace eval
+
+// Builders for hand-made compositions, shared by this package's tests.
+
+priv fn mk_nums(mut c: model.Comp, xs: [f32]) -> u32 {
+    let at = c.nums.len().to_u32()
+    for x in xs { c.nums.push(x) }
+    at
+}
+
+priv fn mk_prop(mut c: model.Comp, xs: [f32]) -> model.Prop {
+    model.Prop { at: mk_nums(mut c, xs), keys: model.Span { at: 0, len: 0 }, dims: xs.len().to_u32() }
+}
+
+priv fn mk_num(mut c: model.Comp, x: f32) -> model.Prop { mk_prop(mut c, [x]) }
+priv fn mk_vec(mut c: model.Comp, x: f32, y: f32) -> model.Prop { mk_prop(mut c, [x, y]) }
+
+priv fn mk_key(t: f32, from: u32, to: u32) -> model.Key {
+    model.Key { t, from, to, ease: 0, ease_dims: 0, hold: false, spatial: model.NONE }
+}
+
+/// Turns keys into a property; the last key holds its `from`.
+priv fn mk_keys(mut c: model.Comp, dims: u32, keys: [model.Key]) -> model.Prop {
+    let at = c.keys.len().to_u32()
+    for k in keys { c.keys.push(k) }
+    model.Prop { at: 0, keys: model.Span { at, len: keys.len().to_u32() }, dims }
+}
+
+/// A linear ramp of one number from `a` at `t0` to `b` at `t1`.
+priv fn mk_ramp(mut c: model.Comp, t0: f32, a: f32, t1: f32, b: f32) -> model.Prop {
+    let x = mk_nums(mut c, [a])
+    let y = mk_nums(mut c, [b])
+    mk_keys(mut c, 1, [mk_key(t0, x, y), mk_key(t1, y, y)])
+}
+
+/// A path of straight segments through `pts` (x, y pairs).
+priv fn mk_poly(mut c: model.Comp, pts: [f32], closed: bool) -> u32 {
+    let at = c.nums.len().to_u32()
+    let n = pts.len() / 2
+    for i in 0..n {
+        for _ in 0u32..3 {
+            c.nums.push(pts[i * 2])
+            c.nums.push(pts[i * 2 + 1])
+        }
+    }
+    c.beziers.push(model.Bezier { at, len: n.to_u32(), closed })
+    c.beziers.len().to_u32() - 1
+}
+
+priv fn mk_path(at: u32) -> model.Prop {
+    model.Prop { at, keys: model.Span { at: 0, len: 0 }, dims: 1 }
+}
+
+priv fn near(a: f32, b: f32, tol: f32) -> bool { (a - b).abs() <= tol }
+priv fn near_pt(a: geom.Vec2, x: f32, y: f32, tol: f32) -> bool { near(a.x, x, tol) && near(a.y, y, tol) }
