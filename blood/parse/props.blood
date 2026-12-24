@@ -353,8 +353,9 @@ priv fn bezier(mut l: Loader, v: u32) -> u32 {
         push_num(mut l, y)
         for t in [i, o] {
             let (dx, dy) = pair(mut l, t)
-            push_num(mut l, x + dx)
-            push_num(mut l, y + dy)
+            let relative = !l.converted || t == 0
+            push_num(mut l, if relative { x + dx } else { dx })
+            push_num(mut l, if relative { y + dy } else { dy })
         }
         p = after(l, vs, p)
         i = after(l, is, i)

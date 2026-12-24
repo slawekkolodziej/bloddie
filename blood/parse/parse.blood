@@ -76,6 +76,8 @@ priv fn map_file(mut l: Loader) fails { Error } {
     // Everything absent: the identity.
     let _ = transform(mut l, 0)
     l.version = parse_version(raw(l, get(l, ROOT, 'v')))
+    l.converted = flag(l, get(l, ROOT, K_CONVERTED))
+    if l.converted { l.version = std.u32.MAX }
 
     read(mut l, ROOT, HEADER)
     l.c.width = l.n[0]

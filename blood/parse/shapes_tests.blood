@@ -127,7 +127,7 @@ test "effects flatten their groups and point at layers by index" {
 }
 
 test "layer styles keep every parameter under its key" {
-    let c = with_layer("\"sy\":[{\"nm\":\"Stroke\",\"ty\":0,\"c\":{\"k\":[1,0,0]},\"s\":{\"k\":4}},{\"ty\":8,\"gf\":{\"p\":2,\"k\":{\"k\":[0,1,1,1,1,0,0,0]}}}]")?
+    let c = with_layer("\"sy\":[{},{\"nm\":\"Stroke\",\"ty\":0,\"c\":{\"k\":[1,0,0]},\"s\":{\"k\":4}},{\"ty\":8,\"gf\":{\"p\":2,\"k\":{\"k\":[0,1,1,1,1,0,0,0]}}}]")?
     let l = c.layers[0]
     assert l.styles.len == 2 && c.styles[0].params.len == 2
     assert [c.names[p.name].clone() for p in c.params] == ["c", "s", "gf"]

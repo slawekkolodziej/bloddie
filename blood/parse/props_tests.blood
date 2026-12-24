@@ -151,3 +151,18 @@ test "junk in place of a value never breaks loading" {
         for x in c.nums { assert x.is_finite() }
     }
 }
+
+test "files that lottie-web has converted have absolute tangents" {
+    let path = "{\"i\":[[0,1],[9,9]],\"o\":[[2,3]],\"v\":[[10,20],[5,6]],\"c\":false}"
+    let file = "\"v\":\"4.0.0\",\"layers\":[{\"ty\":4,\"shapes\":[{\"ty\":\"sh\",\"closed\":true,\"ks\":{\"k\":$path}},{\"ty\":\"fl\",\"c\":{\"k\":[1,0.5,0]}}]}]}"
+    // As the converter leaves it, except that a vertex without a tangent stays one.
+    let c = load("{\"__complete\":true,$file")?.comp
+    let b = c.beziers[0]
+    assert c.nums.view_of()[b.at..b.at + 12] == [10.0f32, 20.0, 0.0, 1.0, 2.0, 3.0, 5.0, 6.0, 9.0, 9.0, 5.0, 6.0]
+    // The old version's flag and 0..255 colors are gone too.
+    assert !b.closed && c.nums.contains(0.5)
+    for start in ["{", "{\"__complete\":false,"] {
+        let d = load("$start$file")?.comp
+        assert d.nums.view_of()[d.beziers[0].at..][2..4] == [10.0f32, 21.0] && d.beziers[0].closed && !d.nums.contains(0.5)
+    }
+}
