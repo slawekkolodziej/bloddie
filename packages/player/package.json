@@ -2,7 +2,6 @@
   "name": "bloddie",
   "version": "0.0.0",
   "description": "A Lottie player that stays off the main thread: one worker, one small WebAssembly engine",
-  "license": "MIT",
   "type": "module",
   "sideEffects": [
     "./dist/element.js"

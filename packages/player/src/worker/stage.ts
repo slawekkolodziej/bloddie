@@ -85,10 +85,13 @@ export class Stage {
 
   #load(): Promise<Engine> {
     clearTimeout(this.#dropTimer)
-    this.#engine ??= this.#create(this.#wasmUrl).then((exports) => new Engine(exports))
+    if (this.#engine) return this.#engine
+    const loading = this.#create(this.#wasmUrl).then((exports) => new Engine(exports))
     // A failed download may work for the next animation.
-    this.#engine.catch(() => (this.#engine = undefined))
-    return this.#engine
+    loading.catch(() => {
+      if (this.#engine === loading) this.#engine = undefined
+    })
+    return (this.#engine = loading)
   }
 
   #add([, id, key, canvas, source, options]: ToWorker & { 0: Op.Add }) {

@@ -97,6 +97,16 @@ test('destroy frees everything and the canvas can be used again', async ({ stand
   expect(await stand.during(300)).toEqual({ wakeups: 0, renders: 0 })
 })
 
+test('gives the memory of the engine back when no animation is left', async ({ stand, page }) => {
+  await stand.open()
+  await stand.add({ src: file() })
+  await stand.waitFor('ready')
+  await page.evaluate(() => window.players[0]!.destroy())
+  await expect.poll(async () => (await stand.stats()).memory, { timeout: 14_000 }).toBe(0)
+  await stand.add({ src: file({ ip: 5 }) }, { top: 100 })
+  await expect.poll(() => stand.frame(1)).toBe(5)
+})
+
 test('two players on one canvas are refused', async ({ stand, page }) => {
   await stand.open()
   await stand.add({ src: file() })

@@ -4,6 +4,9 @@
   "type": "module",
   "packageManager": "pnpm@11.20.0",
   "scripts": {
-    "build:wasm": "scripts/build-wasm.sh"
+    "build:wasm": "scripts/build-wasm.sh",
+    "build": "pnpm build:wasm && pnpm --filter bloddie build",
+    "test": "pnpm --filter bloddie types && pnpm --filter bloddie test",
+    "dev": "pnpm --filter bloddie-demo dev"
   }
 }
