@@ -1,252 +1,230 @@
-/// A reader over indexed JSON. Values are positions, not copies; every accessor accepts a missing
-/// or mistyped value and answers a default, because real files contain all of them.
+/// JSON as a flat tree. One pass over the text makes a node for every value; after that a value is
+/// just the number of its node, and finding a key walks a short list. Every accessor accepts a
+/// missing or mistyped value and answers a default, because real files contain all of them.
 namespace parse
 
-/// Where a value starts, and its number in `Json.marks` when it is an object or an array.
+/// Nesting limit of the JSON itself. It also bounds every recursion over it.
+priv const MAX_DEPTH: u64 = 128
+priv const MAX_JSON: u64 = 32 << 20
+/// 128 MB of nodes. Real files have one for every six to ten bytes.
+priv const MAX_NODES: u64 = 8 << 20
+
+/// `key` is 0 for array elements. `at` is where the value starts in the text. `next` is the
+/// following value in the same object or array and `child` the first one inside; 0 is none.
 @derive(Copy)
-pub struct Val { bits: u64 }
+priv struct Node { key: u32, at: u32, next: u32, child: u32 }
 
-pub const MISSING: Val = Val { bits: 0xFFFF_FFFF }
+/// Node 0 stands for every missing value: it has no members and nothing after it. Its `at` is where
+/// the root object ends.
+priv const ROOT: u32 = 1
 
-@inline @overflow(wrap) priv fn new_val(at: u32, mark: u32) -> Val { Val { bits: mark.to_u64() << 32 | at.to_u64() } }
-@inline @overflow(wrap) priv fn Val.at(v: Val) -> u32 { v.bits.to_u32() }
-@inline @overflow(wrap) priv fn Val.mark(v: Val) -> u32 { (v.bits >> 32).to_u32() }
-
-@inline pub fn Val.exists(v: Val) -> bool { v.bits != 0xFFFF_FFFF }
-
-/// The first eight bytes of a key, little endian, plus its length when longer.
-@inline(never) @overflow(wrap)
-pub fn key(b: [u8]) -> u64 {
-    let k: u64 = 0
-    for i in 0..b.len() { if i < 8 { k |= b[i].to_u64() << (i * 8) } }
-    if b.len() > 8 { k + b.len() } else { k }
-}
-
-@derive(Copy)
-pub struct Field { pub key: u64, pub name: u32, pub val: Val }
-
-/// An opened object: a run of `Json.fields`.
-@derive(Copy)
-pub struct Obj { pub from: u32, pub to: u32 }
-
-/// A walk over an array.
-@derive(Copy)
-pub struct Items { priv at: u32, priv end: u32, priv mark: u32, priv single: bool }
-
-pub struct Json {
-    pub src: [u8]
-    priv marks: Vec<Mark>
-    /// A stack: `open` pushes the fields of one object, `close` drops them.
-    priv fields: Vec<Field>
-}
-
-pub fn Json.new(src: [u8]) -> Json fails { Error } { Json.indexed(src, index_json(src)?) }
-
-pub fn Json.indexed(src: [u8], move marks: Vec<Mark>) -> Json { Json { src, marks, fields: [] } }
-
-pub fn Json.root(j: Json) -> Val {
-    let at: u32 = 0
-    while j.src[at] != '{' { at += 1 }
-    new_val(at, 0)
-}
-
-@inline pub fn Json.first(j: Json, v: Val) -> u8 { if v.exists() { j.src[v.at()] } else { 0 } }
-@inline pub fn Json.is_object(j: Json, v: Val) -> bool { j.first(v) == '{' }
-@inline pub fn Json.is_array(j: Json, v: Val) -> bool { j.first(v) == '[' }
-@inline pub fn Json.is_text(j: Json, v: Val) -> bool { j.first(v) == '"' }
-
-/// Length of an object or array in bytes.
+/// A key as a number. Up to four ASCII letters are told apart exactly, so one-letter keys can be
+/// written as character literals.
 @overflow(wrap)
-pub fn Json.weight(j: Json, v: Val) -> u64 {
-    if j.is_object(v) || j.is_array(v) { (j.marks[v.mark()].end - v.at()).to_u64() } else { 0 }
+priv fn key(name: [u8]) -> u32 {
+    let k: u32 = 0
+    for c in name { k = k * 131 + c.to_u32() }
+    k
 }
 
-/// The closing quote of the string that opens at `at`. Indexing proved that there is one.
-@inline(never) @overflow(wrap)
-priv fn text_end(src: [u8], at: u32) -> u32 {
-    let i = at + 1
+/// The nodes of the object that `src` starts with. Whatever follows that object is ignored.
+@overflow(wrap)
+priv fn parse_tree(src: [u8]) -> Vec<Node> fails { Error } {
+    if src.len() > MAX_JSON { fail .Limits }
+    let nodes: Vec<Node> = Vec.with_capacity(src.len() / 8 + 2)
+    nodes.push(Node { key: 0, at: 0, next: 0, child: 0 })
+    // The open containers, and the last value seen in each.
+    let open: [u32; 129] = [0; 129]
+    let last: [u32; 129] = [0; 129]
+    let depth: u64 = 0
+    let k: u32 = 0
+    // Byte order mark.
+    let i: u32 = if byte(src, 0) == 0xEF { 3 } else { 0 }
     loop {
-        let c = src[i]
-        if c == '"' { return i }
-        i += if c == '\\' { 2 } else { 1 }
+        if i.to_u64() >= src.len() { fail .NotLottie }
+        let c = byte(src, i)
+        if c <= ' ' || c == ',' || c == ':' {
+            i += 1
+            continue
+        }
+        if depth == 0 && c != '{' { fail .NotLottie }
+        let parent = byte(src, nodes[open[depth]].at)
+        if c == '}' || c == ']' {
+            if parent + 2 != c { fail .NotLottie }
+            depth -= 1
+            i += 1
+            if depth == 0 {
+                nodes[0].at = i
+                return nodes
+            }
+            k = 0
+            continue
+        }
+        let at = i
+        i += 1
+        let container = c == '{' || c == '['
+        if c == '"' {
+            let hash: u32 = 0
+            let escaped = false
+            loop {
+                if i.to_u64() >= src.len() { fail .NotLottie }
+                let d = byte(src, i)
+                i += 1
+                if d == '"' && !escaped { break }
+                escaped = d == '\\' && !escaped
+                hash = hash * 131 + d.to_u32()
+            }
+            if parent == '{' && k == 0 {
+                k = if hash == 0 { 1 } else { hash }
+                continue
+            }
+        } else if !container { while !ends_scalar(byte(src, i)) { i += 1 } }
+        // A stray word between the members of an object.
+        if parent == '{' && k == 0 && !container && depth > 0 { continue }
+
+        let id = nodes.len().to_u32()
+        if nodes.len() == MAX_NODES || depth == MAX_DEPTH { fail .Limits }
+        nodes.push(Node { key: k, at, next: 0, child: 0 })
+        k = 0
+        if last[depth] > 0 { nodes[last[depth]].next = id } else if depth > 0 { nodes[open[depth]].child = id }
+        last[depth] = id
+        if container {
+            depth += 1
+            open[depth] = id
+            last[depth] = 0
+        }
     }
 }
 
-/// Steps over the value at `at` and answers it. `mark` counts brackets along the way.
-@inline(never) @overflow(wrap)
-priv fn step_value(j: Json, mut at: u32, mut mark: u32) -> Val {
-    let v = new_val(at, mark)
-    let c = j.src[at]
-    if c == '{' || c == '[' {
-        let m = j.marks[mark]
-        at = m.end + 1
-        mark = m.next
-    } else if c == '"' { at = text_end(j.src, at) + 1 } else {
-        // At least one byte, so a stray character cannot stall a walk.
-        at += 1
-        while !ends_scalar(j.src[at]) { at += 1 }
-    }
-    v
-}
+/// The byte at `i`, or 0 past the end.
+@overflow(wrap)
+priv fn byte(src: [u8], i: u32) -> u8 { if i.to_u64() < src.len() { src[i] } else { 0 } }
 
-/// Quotes and brackets end one too, so that broken input can never put `mark` out of step.
-@inline
+/// Quotes and brackets end one too, which keeps broken input in step.
+@overflow(wrap)
 priv fn ends_scalar(c: u8) -> bool { c <= ' ' || c == ',' || c == '"' || (c | 0x20) == 0x7B || (c | 0x20) == 0x7D }
 
-/// Lists the fields of an object; anything else has none. Pair with `close`.
+/// The first byte of a value, which tells its type; 0 when it is missing.
 @inline(never) @overflow(wrap)
-pub fn Json.open(mut j: Json, v: Val) -> Obj {
-    let from = j.fields.len().to_u32()
-    if !j.is_object(v) { return Obj { from, to: from } }
-    let end = j.marks[v.mark()].end
-    let mark = v.mark() + 1
-    let at = v.at() + 1
-    loop {
-        while at < end && (j.src[at] <= ' ' || j.src[at] == ',') { at += 1 }
-        if at >= end || j.src[at] != '"' { break }
-        at += 1
-        let k: u64 = 0
-        let start = at
-        while j.src[at] != '"' {
-            let n = at - start
-            if n < 8 { k |= j.src[at].to_u64() << (n * 8) }
-            at += if j.src[at] == '\\' { 2 } else { 1 }
-        }
-        if at - start > 8 { k += (at - start).to_u64() }
-        at += 1
-        while at < end && (j.src[at] <= ' ' || j.src[at] == ':') { at += 1 }
-        if at >= end { break }
-        let val = step_value(j, mut at, mut mark)
-        j.fields.push(Field { key: k, name: start - 1, val })
-    }
-    Obj { from, to: j.fields.len().to_u32() }
-}
+priv fn first(l: Loader, v: u32) -> u8 { if v == 0 { 0 } else { byte(l.src, l.nodes[v].at) } }
+@overflow(wrap)
+priv fn is_object(l: Loader, v: u32) -> bool { first(l, v) == '{' }
+@overflow(wrap)
+priv fn is_array(l: Loader, v: u32) -> bool { first(l, v) == '[' }
+@overflow(wrap)
+priv fn is_text(l: Loader, v: u32) -> bool { first(l, v) == '"' }
 
-pub fn Json.close(mut j: Json, o: Obj) { j.fields.truncate(o.from.to_u64()) }
-
-/// The last field with this key, as `JSON.parse` would keep, or `MISSING`.
+/// The last member with this key, as `JSON.parse` would keep, or 0.
 @inline(never) @overflow(wrap)
-pub fn Json.get(j: Json, o: Obj, k: u64) -> Val {
-    let i = o.to
-    while i > o.from {
-        i -= 1
-        if j.fields[i].key == k { return j.fields[i].val }
+priv fn get(l: Loader, v: u32, k: u32) -> u32 {
+    let found: u32 = 0
+    let i = l.nodes[v].child
+    while i != 0 {
+        let n = l.nodes[i]
+        if n.key == k { found = i }
+        i = n.next
     }
-    MISSING
+    found
 }
 
-@inline pub fn Json.field(j: Json, i: u32) -> Field { j.fields[i] }
-
-/// The unpacked key.
-pub fn Json.key_text(j: Json, f: Field) -> str { j.text(new_val(f.name, 0)) }
-
-/// Walks an array. A single value counts as an array of one, a missing one as empty.
-@inline(never)
-pub fn Json.items(j: Json, v: Val) -> Items {
-    if j.is_array(v) { return Items { at: v.at() + 1, end: j.marks[v.mark()].end, mark: v.mark() + 1, single: false } }
-    Items { at: v.at(), end: if v.exists() { v.at() + 1 } else { v.at() }, mark: v.mark(), single: true }
-}
-
-/// The next element, or `MISSING` at the end.
+/// The first value to visit in a list. A single value counts as a list of one: see `after`.
 @inline(never) @overflow(wrap)
-pub fn Json.next(j: Json, mut it: Items) -> Val {
-    if it.single {
-        if it.at >= it.end { return MISSING }
-        let v = new_val(it.at, it.mark)
-        it.at = it.end
-        return v
-    }
-    while it.at < it.end && (j.src[it.at] <= ' ' || j.src[it.at] == ',') { it.at += 1 }
-    if it.at >= it.end { return MISSING }
-    step_value(j, mut it.at, mut it.mark)
-}
+priv fn items(l: Loader, v: u32) -> u32 { if is_array(l, v) { l.nodes[v].child } else { v } }
 
-/// The next element as a number, without looking at it twice.
+/// The one after `item` in list `v`, or 0.
 @inline(never) @overflow(wrap)
-pub fn Json.next_num(j: Json, mut it: Items, mut out: f32) -> bool {
-    if it.single {
-        let v = j.next(mut it)
-        if v.exists() { out = j.num(v, 0.0) }
-        return v.exists()
-    }
-    while it.at < it.end && (j.src[it.at] <= ' ' || j.src[it.at] == ',') { it.at += 1 }
-    if it.at >= it.end { return false }
-    let c = j.src[it.at]
-    if c - '0' <= 9 || c == '-' {
-        out = read_number(j.src, mut it.at)
-        while !ends_scalar(j.src[it.at]) { it.at += 1 }
-    } else {
-        let v = step_value(j, mut it.at, mut it.mark)
-        out = j.num(v, 0.0)
-    }
-    true
-}
+priv fn after(l: Loader, v: u32, item: u32) -> u32 { if item == v { 0 } else { l.nodes[item].next } }
 
 /// A number, wherever it hides: `5`, `"5"`, `[5]`, `true`.
 @inline(never) @overflow(wrap)
-pub fn Json.num(j: Json, v: Val, default: f32) -> f32 {
-    let c = j.first(v)
-    let at = v.at()
+priv fn num(l: Loader, v: u32, default: f32) -> f32 {
+    let item = items(l, v)
+    let at = l.nodes[item].at
+    let c = first(l, item)
     if c == '"' {
         at += 1
-        c = j.src[at]
-    } else if c == '[' {
-        at += 1
-        while j.src[at] <= ' ' { at += 1 }
-        c = j.src[at]
+        c = byte(l.src, at)
     }
-    if c - '0' <= 9 || c == '-' || c == '.' { return read_number(j.src, mut at) }
+    if c - '0' <= 9 || c == '-' || c == '.' { return read_number(l.src, at) }
     if c == 't' { 1.0 } else if c == 'f' { 0.0 } else { default }
 }
 
-/// A small non-negative integer.
-@inline(never)
-pub fn Json.int(j: Json, v: Val, default: u32) -> u32 { if v.exists() { j.num(v, default.to_f32()).to_u32() } else { default } }
+@overflow(wrap)
+priv fn flag(l: Loader, v: u32) -> bool { num(l, v, 0.0) != 0.0 }
 
-@inline(never)
-pub fn Json.flag(j: Json, v: Val) -> bool { j.num(v, 0.0) != 0.0 }
-
-/// The bytes between the quotes, escapes and all; none for anything else.
+/// Reads up to `max` numbers into `l.x` and answers how many there were.
 @inline(never) @overflow(wrap)
-pub fn Json.raw(j: Json, v: Val) -> [u8] {
-    if j.is_text(v) { j.src[v.at() + 1..text_end(j.src, v.at())] } else { j.src[0..0] }
+priv fn numbers(mut l: Loader, v: u32, max: u32) -> u32 {
+    let n: u32 = 0
+    let i = items(l, v)
+    while i != 0 && n < max {
+        l.x[n] = num(l, i, 0.0)
+        n += 1
+        i = after(l, v, i)
+    }
+    n
 }
 
-/// A short string packed like a key, 0 for anything else.
-@inline(never)
-pub fn Json.word(j: Json, v: Val) -> u64 { key(j.raw(v)) }
+/// The text of the string at `start` between its quotes, escapes and all, or a number as it is written.
+@inline(never) @overflow(wrap)
+priv fn raw_at(src: [u8], start: u32) -> [u8] {
+    let at = start
+    let end = at
+    if byte(src, at) == '"' {
+        at += 1
+        end = at
+        while byte(src, end) != '"' { end += if byte(src, end) == '\\' { 2 } else { 1 } }
+    } else { while !ends_scalar(byte(src, end)) { end += 1 } }
+    src[at..end]
+}
+@overflow(wrap)
+priv fn raw(l: Loader, v: u32) -> [u8] { if v == 0 { b"" } else { raw_at(l.src, l.nodes[v].at) } }
+
+/// A short string as a number, like `key`.
+@inline(never) @overflow(wrap)
+priv fn word(l: Loader, v: u32) -> u32 { if is_text(l, v) { key(raw(l, v)) } else { 0 } }
 
 /// The unescaped string, "" for anything else. Lone surrogates become U+FFFD.
-@inline(never) @overflow(wrap)
-pub fn Json.text(j: Json, v: Val) -> str {
-    let raw = j.raw(v)
+priv fn text(l: Loader, v: u32) -> str { if is_text(l, v) { unescape(raw(l, v)) } else { "" } }
+
+@inline(never)
+priv fn unescape(s: [u8]) -> str {
     let out: Vec<u8> = []
-    loop {
-        let plain = find(raw, '\\')
-        out.push_bytes(raw[0..plain])
-        if plain + 1 >= raw.len() { return to_text(out) }
-        let e = raw[plain + 1]
-        raw = raw[plain + 2..]
-        let code = match e { 'n' => 10, 'r' => 13, 't' => 9, 'b' => 8, 'f' => 12, _ => e.to_u32() }
-        if e == 'u' {
-            code = hex4(raw)
-            raw = raw[std.num.min<u64>(4, raw.len())..]
-            if code >> 10 == 0x36 && raw.len() >= 6 && raw[0] == '\\' && raw[1] == 'u' && hex4(raw[2..]) >> 10 == 0x37 {
-                code = 0x10000 + ((code & 0x3FF) << 10) + (hex4(raw[2..]) & 0x3FF)
-                raw = raw[6..]
+    push_unescaped(mut out, s)
+    to_text(out)
+}
+
+@inline(never) @overflow(wrap)
+priv fn push_unescaped(mut out: Vec<u8>, s: [u8]) {
+    let i: u32 = 0
+    while i.to_u64() < s.len() {
+        let c = byte(s, i).to_u32()
+        i += 1
+        if c == '\\' {
+            let e = byte(s, i)
+            i += 1
+            c = match e { 'n' => 10, 'r' => 13, 't' => 9, 'b' => 8, 'f' => 12, _ => e.to_u32() }
+            if e == 'u' {
+                c = hex4(s, i)
+                i += 4
+                if c >> 10 == 0x36 && byte(s, i) == '\\' && hex4(s, i + 2) >> 10 == 0x37 {
+                    c = 0x10000 + ((c & 0x3FF) << 10) + (hex4(s, i + 2) & 0x3FF)
+                    i += 6
+                }
+                push_code(mut out, c)
+                continue
             }
         }
-        push_code(mut out, code)
+        out.push(c.to_u8())
     }
 }
 
-/// The first four hex digits, or U+FFFD.
+/// Four hex digits, or U+FFFD.
 @inline(never) @overflow(wrap)
-priv fn hex4(raw: [u8]) -> u32 {
-    if raw.len() < 4 { return 0xFFFD }
+priv fn hex4(s: [u8], at: u32) -> u32 {
     let v: u32 = 0
-    for i in 0..4u64 {
-        let d = hex_digit(raw[i])
+    for i in 0..4u32 {
+        let d = hex_digit(byte(s, at + i))
         if d > 15 { return 0xFFFD }
         v = v << 4 | d
     }
@@ -294,3 +272,7 @@ priv fn to_text(s: [u8]) -> str {
         }
     }
 }
+
+/// `push_bytes` is a kilobyte of copying loops wherever it is used.
+@inline(never) @overflow(wrap)
+priv fn append(mut out: Vec<u8>, s: [u8]) { out.push_bytes(s) }
