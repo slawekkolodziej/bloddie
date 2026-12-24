@@ -65,6 +65,10 @@ import { configure } from 'bloddie'
 configure({ workerUrl: '/static/worker.js', wasmUrl: '/static/engine.wasm' })
 ```
 
+Keep `fonts.js` next to `worker.js`: the worker loads it for files whose text has no embedded glyphs.
+Such text uses the font files the animation links to or carries, then fonts installed on the device.
+Fonts that the page itself loads do not reach the worker.
+
 Content-Security-Policy: `script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'`, and `connect-src` for
 the animations. Loading the package from another origin adds `blob:` to `worker-src`. No `unsafe-eval`,
 no inline styles.

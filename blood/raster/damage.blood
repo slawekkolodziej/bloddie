@@ -41,6 +41,7 @@ priv fn mix_paint(h: u64, l: dlist.List, paint: dlist.Paint) -> u64 {
         .Solid(color) => return mix(h, pack_color(color, 1.0).to_u64())
         .Linear { inv, stops, alpha } => (inv, stops, alpha, 2.0)
         .Radial { inv, stops, alpha, focal } => (inv, stops, alpha, focal)
+        .Stencil { image, inv, color } => return mix(mix(mix_mat(h, inv), image.to_u64()), pack_color(color, 1.0).to_u64())
     }
     let x = mix_f(mix_mat(h, inv), alpha, focal)
     for s in run_of(l.stops, stops) { x = mix_f(mix_f(mix_f(x, s.at, s.color.r), s.color.g, s.color.b), s.color.a, 0.0) }

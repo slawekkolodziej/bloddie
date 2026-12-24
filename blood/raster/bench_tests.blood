@@ -121,3 +121,28 @@ pub fn bench_fade_512(mut b: std.perf.Bencher) -> u64 { time_scene(mut b, .Fade,
 pub fn bench_blur_512(mut b: std.perf.Bencher) -> u64 { time_scene(mut b, .Blur, true) }
 pub fn bench_full_hd(mut b: std.perf.Bencher) -> u64 { time_scene(mut b, .FullHd, true) }
 pub fn bench_full_hd_move(mut b: std.perf.Bencher) -> u64 { time_scene(mut b, .FullHdMove, false) }
+
+/// 128 glyphs of 24 px as the host draws them, twice as large.
+pub fn bench_glyphs_128(mut b: std.perf.Bencher) -> u64 { stamp_glyphs(mut b, 0.0) }
+pub fn bench_turned_glyphs_128(mut b: std.perf.Bencher) -> u64 { stamp_glyphs(mut b, 20.0) }
+
+priv fn stamp_glyphs(mut b: std.perf.Bencher, angle: f32) -> u64 {
+    let l = dlist.List.new()
+    l.begin(512, 512)
+    let color = tint(3, 1.0)
+    for k in 0u64..128 {
+        let place = geom.Mat.translate((k % 16).to_f32() * 31.3 + 5.0, (k / 16).to_f32() * 60.7 + 9.0).mul(geom.Mat.rotation(angle)).mul(geom.Mat.scaling(0.5, 0.5))
+        if place.invert() is .Some(inv) {
+            let p = geom.Path.new()
+            p.append(rect_path(-2.0, -2.0, 34.0, 50.0), place)
+            put(mut l, p, .Stencil { image: 0, inv, color })
+        }
+    }
+    let r = Renderer.new()
+    let s = Surface.new()
+    s.set_stencil(0, 32, 48, Vec.filled<u8>(32 * 48, 180))
+    let px = Vec.filled<u8>(512 * 512 * 4, 0)
+    let sum: u64 = 0
+    while b.step() { sum += r.render(mut s, l, mut px.view_of_mut(), true).w.to_u64() }
+    sum
+}

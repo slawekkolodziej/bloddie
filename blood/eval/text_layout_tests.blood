@@ -1,0 +1,174 @@
+namespace eval
+
+/// `text` split and laid out with embedded letters 6 wide, 12 between lines, unless `change` says otherwise.
+priv fn laid(text: str, change: fn(model.TextDoc) -> model.TextDoc) -> Typing {
+    let c = mk_comp()
+    let d = change(mk_doc(mut c, text))
+    mk_font(mut c, true)
+    let ev = Evaluator.new()
+    ev.budget = BUDGET
+    ev.letters.push(Letters.new())
+    let w = new_typing()
+    split(mut ev, mut w, c, d, false)
+    let _ = measure_units(mut ev, mut w, c, d, geom.IDENTITY)
+    lay_out(mut w, d, 75.0)
+    find_groups(mut w)
+    w
+}
+
+/// The characters of each line, then a bar.
+priv fn lines_of(w: Typing) -> str {
+    let s = ""
+    for l in w.lines {
+        for i in l.at..l.at + l.len { let _ = s.push_scalar(w.units[i.to_u64()].c) }
+        s.push("|")
+    }
+    s
+}
+
+priv fn at_x(w: Typing, i: u64) -> f32 { w.units[i].x }
+
+test "carriage returns and U+0003 break lines, and a line feed after a return does not again" {
+    let w = laid("a\rb\u{3}c\r\nd\ne\r", { d => d })
+    assert lines_of(w) == "a|b|c|d|e||"
+    for i in 0u64..5 { assert near(w.units[i].y, i.to_f32() * 12.0, 1e-3) }
+}
+
+test "a line height of nothing is the usual 1.2 times the size" {
+    let w = laid("a\rb", { d => model.TextDoc { line_height: 0.0, size: 20.0, ..d } })
+    assert near(w.units[1].y, 24.0, 1e-3)
+}
+
+test "a box breaks lines after spaces and hyphens, which may hang over" {
+    assert lines_of(laid("ab cd ef", { d => mk_boxed(d, 25.0, 100.0) })) == "ab |cd |ef|"
+    assert lines_of(laid("abcd  ef", { d => mk_boxed(d, 25.0, 100.0) })) == "abcd  |ef|"
+    // A word that is too long is cut, and there is always one character on a line.
+    assert lines_of(laid("abcdefgh", { d => mk_boxed(d, 25.0, 100.0) })) == "abcd|efgh|"
+    assert lines_of(laid("abc", { d => mk_boxed(d, 0.0, 100.0) })) == "a|b|c|"
+}
+
+test "a box measured from its own text holds it" {
+    let w = laid("ab cd", { d => mk_boxed(d, 30.0, 100.0) })
+    assert lines_of(w) == "ab cd|"
+}
+
+test "paragraphs that start below their box are hidden" {
+    // The box has room for a baseline at 7.5 and at 19.5.
+    assert lines_of(laid("a\rb\rc\rd", { d => mk_boxed(d, 50.0, 20.0) })) == "a|b|"
+}
+
+test "the first baseline of a box is an ascent below its top" {
+    let w = laid("a", { d => model.TextDoc { box_x: 3.0, box_y: 4.0, baseline: 1.0, ..mk_boxed(d, 50.0, 50.0) } })
+    assert near(w.units[0].x, 3.0, 1e-3) && near(w.units[0].y, 10.5, 1e-3)
+}
+
+test "alignment leaves out spaces at the end and tracking after the last character" {
+    // Two letters with a gap of 1: 13 wide.
+    let w = laid("ab  ", { d => model.TextDoc { tracking: 100.0, justify: 1, ..d } })
+    assert near(at_x(w, 0), -13.0, 1e-3) && near(at_x(w, 1), -6.0, 1e-3)
+    let w = laid("ab", { d => model.TextDoc { justify: 2, ..d } })
+    assert near(at_x(w, 0), -6.0, 1e-3)
+}
+
+test "justified lines fill the box except the last one of a paragraph" {
+    // `ab cd` is 30 wide, so its one space takes the 10 left over.
+    let left = laid("ab cd ef", { d => model.TextDoc { justify: 3, ..mk_boxed(d, 40.0, 100.0) } })
+    let right = laid("ab cd ef", { d => model.TextDoc { justify: 4, ..mk_boxed(d, 40.0, 100.0) } })
+    let middle = laid("ab cd ef", { d => model.TextDoc { justify: 5, ..mk_boxed(d, 40.0, 100.0) } })
+    assert lines_of(left) == "ab cd |ef|"
+    assert near(at_x(left, 0), 0.0, 1e-3) && near(at_x(left, 3), 28.0, 1e-3)
+    assert near(at_x(left, 6), 0.0, 1e-3) && near(at_x(right, 6), 28.0, 1e-3) && near(at_x(middle, 6), 14.0, 1e-3)
+    let w = laid("a b", { d => model.TextDoc { justify: 6, ..mk_boxed(d, 40.0, 100.0) } })
+    assert near(at_x(w, 2), 34.0, 1e-3)
+}
+
+test "words and marks leave out the spaces" {
+    let w = laid("ab  c\rd", { d => d })
+    assert [g.at for g in w.words] == [0u32, 4, 5] && [g.len for g in w.words] == [2u32, 1, 1]
+    assert [g.at for g in w.marks] == [0u32, 1, 4, 5]
+}
+
+test "small capitals are capitals at four fifths of the size" {
+    let w = laid("aA", { d => model.TextDoc { caps: 2, ..d } })
+    assert w.units[0].c == 'A' && near(w.units[0].size, 8.0, 1e-3) && near(w.units[1].size, 10.0, 1e-3)
+    let w = laid("a", { d => model.TextDoc { caps: 1, ..d } })
+    assert w.units[0].c == 'A' && near(w.units[0].size, 10.0, 1e-3)
+}
+
+/// The pieces the host is asked for, separated by bars.
+priv fn pieces(text: str, whole: bool) -> str {
+    let c = mk_comp()
+    let d = mk_doc(mut c, text)
+    mk_font(mut c, false)
+    let ev = Evaluator.new()
+    ev.budget = BUDGET
+    let w = new_typing()
+    split(mut ev, mut w, c, d, whole)
+    let s = ""
+    for u in w.units {
+        s.push(std.text.from_utf8_lossy(w.chars.view_of()[u.from.to_u64()..u.to.to_u64()]))
+        s.push("|")
+    }
+    s
+}
+
+test "the host gets whole words when nothing moves inside them" {
+    assert pieces("ab cd-e", true) == "ab| |cd-|e|"
+    assert pieces("ab c", false) == "a|b| |c|"
+}
+
+test "marks, joined emoji and flags stay in one piece, and joined scripts in whole words" {
+    assert pieces("e\u{301}a", false) == "e\u{301}|a|"
+    assert pieces("\u{1f468}\u{200d}\u{1f469}a", false) == "\u{1f468}\u{200d}\u{1f469}|a|"
+    assert pieces("\u{1f1f5}\u{1f1f1}\u{1f1e9}\u{1f1ea}", false) == "\u{1f1f5}\u{1f1f1}|\u{1f1e9}\u{1f1ea}|"
+    assert pieces("\u{628}\u{627}\u{628} \u{628}", false) == "\u{628}\u{627}\u{628}| |\u{628}|"
+    assert pieces("\u{4e2d}\u{6587}", true) == "\u{4e2d}|\u{6587}|"
+}
+
+test "a word without end is asked for in pieces" {
+    let text = ""
+    for _ in 0u32..200 { text.push("x") }
+    let c = mk_comp()
+    let d = mk_doc(mut c, text)
+    let ev = Evaluator.new()
+    ev.budget = BUDGET
+    let w = new_typing()
+    split(mut ev, mut w, c, d, true)
+    for u in w.units { assert u.to - u.from <= MAX_WORD }
+}
+
+test "capitals of Latin, Greek and Cyrillic" {
+    for (small, large) in [("a", "A"), ("\u{e9}", "\u{c9}"), ("\u{ff}", "\u{178}"), ("\u{142}", "\u{141}"), ("\u{17c}", "\u{17b}"), ("\u{105}", "\u{104}"), ("\u{3b1}", "\u{391}"), ("\u{3c2}", "\u{3a3}"), ("\u{3af}", "\u{38a}"), ("\u{3cd}", "\u{38e}"), ("\u{436}", "\u{416}"), ("\u{457}", "\u{407}"), ("\u{f7}", "\u{f7}"), ("\u{df}", "\u{df}"), ("1", "1")] {
+        assert capital(std.text.decode_char(small, 0).c) == std.text.decode_char(large, 0).c
+        assert capital(std.text.decode_char(large, 0).c) == std.text.decode_char(large, 0).c
+    }
+}
+
+/// `text` as it reads from left to right, with capitals standing for right-to-left letters.
+priv fn seen(text: str, rtl: bool) -> str {
+    let w = new_typing()
+    for b in std.bytes.of_str(text) {
+        let c = b.to_u32()
+        let dir: Strong = if c >= 'A' && c <= 'Z' { .Right } else { direction(c) }
+        w.units.push(Unit { c, from: 0, to: 0, glyph: 0, host: 0, size: 1.0, advance: 1.0, x: 0.0, y: 0.0, space: c == ' ', breaks: false, dir })
+    }
+    let turned = visual_order(mut w, Group { at: 0, len: text.len().to_u32(), advance: 0.0 }, rtl)
+    let s = ""
+    for i in 0..text.len() { let _ = s.push_scalar(w.units[if turned { w.order[i].to_u64() } else { i }].c) }
+    s
+}
+
+test "right-to-left runs are reversed, and numbers in them are not" {
+    assert seen("abc 12, x", false) == "abc 12, x"
+    assert seen("ABC DEF", false) == "FED CBA"
+    assert seen("say ABC DEF now", false) == "say FED CBA now"
+    assert seen("AB 12 CD", false) == "DC 12 BA"
+    assert seen("ABC ?", false) == "CBA ?"
+}
+
+test "the paragraph's direction places what is between the runs" {
+    assert seen("ABC ?", true) == "? CBA"
+    assert seen("ABC xy z", true) == "xy z CBA"
+    assert seen("ab, cd!", true) == "!ab, cd"
+    assert seen("", true) == ""
+}

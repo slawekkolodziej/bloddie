@@ -12,6 +12,7 @@ priv enum Shade {
     /// Along `x` of the mapped point, or around the origin when `radial`.
     Gradient { inv: geom.Mat, radial: bool, focal: f32 }
     Bitmap { inv: geom.Mat, image: u64, level: u64 }
+    Stencil { inv: geom.Mat, image: u64, color: u32 }
 }
 
 /// Fills `ramp` with premultiplied colors by offset. Stops are interpolated in straight color, as
@@ -97,10 +98,11 @@ priv fn gradient_row(mut out: [u8], ramp: [u32; 1024], inv: geom.Mat, radial: bo
 }
 
 /// Writes the paint's pixels starting at device pixel `(x, y)`.
-priv fn shade_row(shade: Shade, ramp: [u32; 1024], images: Vec<Bitmap>, mut out: [u8], x: i32, y: i32) {
+priv fn shade_row(shade: Shade, ramp: [u32; 1024], images: Images, mut out: [u8], x: i32, y: i32) {
     match shade {
         .Solid(color) => fill_row(mut out, color)
         .Gradient { inv, radial, focal } => gradient_row(mut out, ramp, inv, radial, focal, x, y)
-        .Bitmap { inv, image, level } => bitmap_row(mut out, images[image], level, inv, x, y)
+        .Bitmap { inv, image, level } => bitmap_row(mut out, images.list[image], level, inv, x, y)
+        .Stencil { inv, image, color } => stencil_row(mut out, images.stencils[image], inv, color, x, y)
     }
 }

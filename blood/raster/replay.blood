@@ -44,7 +44,7 @@ priv fn reserve_work(mut s: Scratch, work: u64, bytes: u64) -> bool {
 /// answers the index of the op that closes the scope. `touched` grows by what was drawn.
 @overflow(wrap)
 priv fn replay(
-    mut s: Scratch, list: dlist.List, images: Vec<Bitmap>, from: u64, clip: Clip, mut dst: [u8], home: Area, mut touched: Area,
+    mut s: Scratch, list: dlist.List, images: Images, from: u64, clip: Clip, mut dst: [u8], home: Area, mut touched: Area,
 ) -> u64 {
     let i = from
     while i < list.ops.len() {
@@ -52,16 +52,16 @@ priv fn replay(
             .Fill { path, rule, paint, blend, bounds } => {
                 let part = Clip { area: area_intersect(area_around(bounds), clip.area), ..clip }
                 if !area_is_empty(part.area) || blend is .DstIn {
-                    let shade = load_paint(mut s.ramp, list, list.paints[paint.to_u64()])
+                    let shade = load_paint(mut s.ramp, list, images, list.paints[paint.to_u64()])
                     fill(mut s, images, list.path, path, rule is .EvenOdd, shade, 255, blend, part, clip, mut dst, home, mut touched)
                 }
             }
             .Image { image, mat, alpha, blend, bounds } => {
                 let part = Clip { area: area_intersect(area_around(bounds), clip.area), ..clip }
-                if image.to_u64() < images.len() && images[image.to_u64()].levels.len() > 0 {
+                if find_image(images, image) is .Some(at) {
                     if mat.invert() is .Some(inv) {
-                        let full = images[image.to_u64()].levels[0]
-                        let (level, inv) = pick_level(images[image.to_u64()], inv)
+                        let full = images.list[at].levels[0]
+                        let (level, inv) = pick_level(images.list[at], inv)
                         let quad = std.mem.replace(mut s.quad, geom.Path.new())
                         quad.clear()
                         let w = full.w.to_f32()
@@ -69,7 +69,7 @@ priv fn replay(
                         quad.move_to(mat.apply(geom.vec2(0.0, 0.0)))
                         for p in [geom.vec2(w, 0.0), geom.vec2(w, h), geom.vec2(0.0, h)] { quad.line_to(mat.apply(p)) }
                         let path = dlist.PathRef { verbs: dlist.Span { at: 0, len: 4 }, pts: dlist.Span { at: 0, len: 4 } }
-                        let shade: Shade = .Bitmap { inv, image: image.to_u64(), level }
+                        let shade: Shade = .Bitmap { inv, image: at, level }
                         fill(mut s, images, quad, path, false, shade, unit_byte(alpha), blend, part, clip, mut dst, home, mut touched)
                         s.quad = move quad
                     }
@@ -158,7 +158,7 @@ priv fn close_layer(mut s: Scratch, move l: Layer) {
 }
 
 /// Resolves a paint, building its color ramp.
-priv fn load_paint(mut ramp: [u32; 1024], list: dlist.List, paint: dlist.Paint) -> Shade {
+priv fn load_paint(mut ramp: [u32; 1024], list: dlist.List, images: Images, paint: dlist.Paint) -> Shade {
     match paint {
         .Solid(color) => .Solid(pack_color(color, 1.0))
         .Linear { inv, stops, alpha } => {
@@ -169,13 +169,16 @@ priv fn load_paint(mut ramp: [u32; 1024], list: dlist.List, paint: dlist.Paint) 
             build_ramp(mut ramp, run_of(list.stops, stops), finite_unit(alpha))
             .Gradient { inv, radial: true, focal }
         }
+        // One that has not arrived draws nothing.
+        .Stencil { image, inv, color } =>
+            if image.to_u64() < images.stencils.len() { .Stencil { inv, image: image.to_u64(), color: pack_color(color, 1.0) } } else { .Solid(0) }
     }
 }
 
 /// Fills a path inside `part`. `clip` is how far a shape that erases reaches.
 @overflow(wrap)
 priv fn fill(
-    mut s: Scratch, images: Vec<Bitmap>, path: geom.Path, at: dlist.PathRef, even_odd: bool, shade: Shade, alpha: u32,
+    mut s: Scratch, images: Images, path: geom.Path, at: dlist.PathRef, even_odd: bool, shade: Shade, alpha: u32,
     blend: dlist.Blend, part: Clip, clip: Clip, mut dst: [u8], home: Area, mut touched: Area,
 ) {
     if blend is .DstIn {
@@ -195,7 +198,7 @@ priv fn fill(
 
 @overflow(wrap)
 priv fn fill_rows(
-    mut s: Scratch, images: Vec<Bitmap>, path: geom.Path, at: dlist.PathRef, even_odd: bool, shade: Shade, alpha: u32,
+    mut s: Scratch, images: Images, path: geom.Path, at: dlist.PathRef, even_odd: bool, shade: Shade, alpha: u32,
     blend: dlist.Blend, clip: Clip, mut dst: [u8], home: Area,
 ) {
     let area = clip.area

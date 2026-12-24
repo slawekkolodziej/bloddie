@@ -1,17 +1,37 @@
 /// Decoded images with a chain of halved copies, so shrinking averages instead of skipping pixels.
 namespace raster
 
+priv struct Images {
+    priv list: Vec<Bitmap>
+    /// Glyph pictures by number; see stencil.blood.
+    priv stencils: Vec<Stencil>
+}
+
 priv struct Bitmap {
+    /// The host's number for it.
+    priv id: u32
     /// Premultiplied pixels of every level, one after another.
     priv px: Vec<u8>
-    /// Empty until the host supplies the image.
+    /// From full size down to a single pixel.
     priv levels: Vec<Level>
 }
 
 @derive(Copy)
 priv struct Level { priv at: u64, priv w: u64, priv h: u64 }
 
-priv fn new_bitmap(width: u32, height: u32, rgba: [u8]) -> Bitmap {
+priv fn find_image(m: Images, id: u32) -> Option<u64> {
+    for i in 0..m.list.len() {
+        if m.list[i].id == id { return .Some(i) }
+    }
+    .None
+}
+
+/// Whether `len` bytes hold a picture this size, of `depth` bytes per pixel.
+priv fn is_picture(width: u32, height: u32, depth: u64, len: u64) -> bool {
+    width > 0 && height > 0 && width <= MAX_SIDE && height <= MAX_SIDE && width.to_u64() * height.to_u64() * depth <= len
+}
+
+priv fn new_bitmap(id: u32, width: u32, height: u32, rgba: [u8]) -> Bitmap {
     let big = Level { at: 0, w: width.to_u64(), h: height.to_u64() }
     let px: Vec<u8> = []
     px.reserve(big.w * big.h * 4 / 3 * 4 + 64)
@@ -26,7 +46,7 @@ priv fn new_bitmap(width: u32, height: u32, rgba: [u8]) -> Bitmap {
         levels.push(small)
         big = small
     }
-    Bitmap { px: move px, levels: move levels }
+    Bitmap { id, px: move px, levels: move levels }
 }
 
 @overflow(wrap)

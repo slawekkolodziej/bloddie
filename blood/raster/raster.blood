@@ -25,8 +25,7 @@ pub struct Surface {
     /// Size of the last frame, 0 if the pixels cannot be reused.
     priv width: u32
     priv height: u32
-    /// By the host's id.
-    priv images: Vec<Bitmap>
+    priv images: Images
 }
 
 /// The rectangle of pixels a render changed. Empty (`w == 0`) when it changed none.
@@ -35,13 +34,28 @@ pub struct Damage { pub x: u32, pub y: u32, pub w: u32, pub h: u32 }
 
 @inline pub fn Damage.is_empty(d: Damage) -> bool { d.w == 0 }
 
-pub fn Surface.new() -> Surface { Surface { marks: [], width: 0, height: 0, images: [] } }
+pub fn Surface.new() -> Surface { Surface { marks: [], width: 0, height: 0, images: Images { list: [], stencils: [] } } }
 
 /// Stores or replaces a decoded image, `width * height` pixels of straight RGBA8, for `Op.Image`
-/// with the same id. The next render redraws everything.
+/// with the same id. The next render redraws everything. Ignored if a side is zero or above 16384
+/// or pixels are missing.
 pub fn Surface.set_image(mut s: Surface, id: u32, width: u32, height: u32, rgba: [u8]) {
-    while s.images.len() <= id.to_u64() { s.images.push(Bitmap { px: [], levels: [] }) }
-    s.images[id.to_u64()] = new_bitmap(width, height, rgba)
+    if !is_picture(width, height, 4, rgba.len) { return }
+    let b = new_bitmap(id, width, height, rgba)
+    if find_image(s.images, id) is .Some(i) { s.images.list[i] = move b } else { s.images.list.push(move b) }
+    s.width = 0
+}
+
+/// Stores the 8-bit coverage that `Paint.Stencil` draws through. Ignored like a bad image.
+pub fn Surface.set_stencil(mut s: Surface, id: u32, width: u32, height: u32, coverage: [u8]) {
+    put_stencil(mut s, id, width, height, coverage)
+}
+
+/// Forgets every glyph, the colored ones included.
+@inline(never)
+pub fn Surface.drop_stencils(mut s: Surface) {
+    s.images.stencils.clear()
+    s.images.list.retain({ b => b.id < dlist.GLYPH_IMAGES })
     s.width = 0
 }
 

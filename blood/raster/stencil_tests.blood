@@ -1,0 +1,95 @@
+namespace raster
+
+/// Picture 3 through `inv` in one color, over the whole list.
+priv fn add_stencil(mut l: dlist.List, inv: geom.Mat, color: dlist.Color) {
+    let path = l.add_path(rect(0.0, 0.0, l.width.to_f32(), l.height.to_f32()), geom.IDENTITY)
+    let paint = l.add_paint(.Stencil { image: 3, inv, color })
+    l.ops.push(.Fill { path, rule: .NonZero, paint, blend: .Normal, bounds: box_of(0.0, 0.0, l.width.to_f32(), l.height.to_f32()) })
+}
+
+/// The alpha of every pixel of `w` by `h` that shows a picture through `inv`.
+priv fn stamped(w: u32, h: u32, inv: geom.Mat, pw: u32, ph: u32, coverage: [u8]) -> Vec<u32> {
+    let l = new_list(w, h)
+    add_stencil(mut l, inv, dlist.Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 })
+    let r = Renderer.new()
+    let s = Surface.new()
+    s.set_stencil(3, pw, ph, coverage)
+    let px = render_with(mut r, mut s, l)
+    [px_at(px, i) >> 24 for i in 0..(w * h).to_u64()]
+}
+
+priv fn sum_of(v: Vec<u32>) -> u32 {
+    let sum: u32 = 0
+    for x in v { sum += x }
+    sum
+}
+
+test "a picture at its own size keeps its coverage and nothing is outside of it" {
+    let got = stamped(4, 3, geom.Mat.translate(-1.0, -1.0), 2, 1, [255, 90])
+    assert got == [0u32, 0, 0, 0, 0, 255, 90, 0, 0, 0, 0, 0]
+}
+
+test "a picture at twice the size is averaged over each pixel" {
+    let got = stamped(2, 1, geom.Mat.scaling(2.0, 2.0), 4, 2, [255, 255, 0, 0, 255, 255, 0, 100])
+    assert got == [255u32, 25]
+}
+
+test "between pixels a glyph is spread, not moved" {
+    let dot = Vec.filled<u8>(16, 255)
+    // Two pixels wide and high, starting a quarter right of pixel 1.
+    let got = stamped(5, 4, geom.Mat { tx: -2.5, ty: -2.0, ..geom.Mat.scaling(2.0, 2.0) }, 4, 4, dot)
+    assert got[5..10] == [0u32, 191, 255, 64, 0]
+    for step in 0u32..8 {
+        let inv = geom.Mat { tx: -2.0 - step.to_f32() * 0.25, ty: -2.0 - step.to_f32() * 0.125, ..geom.Mat.scaling(2.0, 2.0) }
+        assert (sum_of(stamped(5, 5, inv, 4, 4, dot)).to_i32() - 1020).abs() <= 5
+    }
+}
+
+test "a turned picture covers as much as an upright one" {
+    let block = Vec.filled<u8>(20 * 20, 255)
+    for i in 0u32..12 {
+        let turn = geom.Mat.translate(20.0, 20.0).mul(geom.Mat.rotation(i.to_f32() * 30.0)).mul(geom.Mat.scaling(0.5, 0.5)).mul(geom.Mat.translate(-10.0, -10.0))
+        let .Some(inv) = turn.invert() else { assert false; return }
+        assert (sum_of(stamped(40, 40, inv, 20, 20, block)).to_i32() - 25_500).abs() <= 260
+    }
+}
+
+test "the color and its alpha tint the coverage" {
+    let l = new_list(1, 1)
+    add_stencil(mut l, geom.IDENTITY, dlist.Color { r: 0.0, g: 1.0, b: 0.0, a: 0.5 })
+    let r = Renderer.new()
+    let s = Surface.new()
+    s.set_stencil(3, 1, 1, [255])
+    assert pixel(render_with(mut r, mut s, l), l, 0, 0) == 0x8000_FF00
+}
+
+test "a picture that arrives late is drawn by the next render, and dropped ones are gone" {
+    let l = new_list(2, 2)
+    add_stencil(mut l, geom.IDENTITY, dlist.Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 })
+    l.ops.push(.Image { image: dlist.GLYPH_IMAGES + 3, mat: geom.Mat.translate(1.0, 1.0), alpha: 1.0, blend: .Normal, bounds: box_of(1.0, 1.0, 2.0, 2.0) })
+    let r = Renderer.new()
+    let s = Surface.new()
+    let px = Vec.filled<u8>(16, 0)
+    let _ = r.render(mut s, l, mut px.view_of_mut(), true)
+    assert px == Vec.filled<u8>(16, 0)
+    s.set_stencil(3, 1, 1, [255])
+    s.set_image(dlist.GLYPH_IMAGES + 3, 1, 1, [0, 255, 0, 255])
+    assert !r.render(mut s, l, mut px.view_of_mut(), false).is_empty()
+    assert pixel(px, l, 0, 0) == RED_PX && pixel(px, l, 1, 1) == GREEN_PX
+    s.drop_stencils()
+    let _ = r.render(mut s, l, mut px.view_of_mut(), false)
+    assert px == Vec.filled<u8>(16, 0)
+}
+
+test "odd pictures and matrices never trap" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    for _ in 0..60 {
+        let (w, h) = (t.pick(9).to_u32(), t.pick(9).to_u32())
+        let inv = geom.Mat { a: wild(mut t), b: if t.pick(2) == 0 { 0.0 } else { wild(mut t) }, c: if t.pick(2) == 0 { 0.0 } else { wild(mut t) }, d: wild(mut t), tx: wild(mut t), ty: wild(mut t) }
+        let _ = stamped(8, 8, inv, w, h, Vec.filled<u8>(t.pick(90), 200))
+    }
+    let s = Surface.new()
+    s.set_stencil(0xFFFF_FFFF, 1, 1, [255])
+    s.set_stencil(1, 0xFFFF_FFFF, 0xFFFF_FFFF, [255])
+    assert s.images.stencils.len() == 0
+}

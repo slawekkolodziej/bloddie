@@ -1,0 +1,142 @@
+/// Pictures of glyphs: 8 bits of coverage per pixel, drawn in one color.
+///
+/// They come at about twice the size they are shown at. Averaging the picture over exactly the area of
+/// a device pixel then gives nearly the coverage of the glyph itself, wherever between pixels it sits.
+namespace raster
+
+priv struct Stencil { cov: Vec<u8>, w: u64, h: u64 }
+
+@inline(never)
+priv fn put_stencil(mut s: Surface, id: u32, width: u32, height: u32, coverage: [u8]) {
+    if !is_picture(width, height, 1, coverage.len) || id >= MAX_STENCILS { return }
+    let (w, h) = (width.to_u64(), height.to_u64())
+    let at = id.to_u64()
+    while s.images.stencils.len() <= at { s.images.stencils.push(Stencil { cov: [], w: 0, h: 0 }) }
+    let cov: Vec<u8> = Vec.zeroed_u8(w * h)
+    let _ = std.slice.copy_bytes(mut cov.view_of_mut(), coverage[0..w * h])
+    s.images.stencils[at] = Stencil { cov: move cov, w, h }
+    s.width = 0
+}
+
+/// Numbers are used as an index, so they have to be small.
+priv const MAX_STENCILS: u32 = 65536
+/// Samples per side of a device pixel for turned glyphs.
+priv const MAX_TAPS: u32 = 4
+
+@inline(never)
+priv fn stencil_row(mut out: [u8], s: Stencil, inv: geom.Mat, color: u32, x: i32, y: i32) {
+    if inv.b == 0.0 && inv.c == 0.0 && inv.a.abs() <= MAX_SHRINK {
+        upright_row(mut out, s, inv, color, x, y)
+        return
+    }
+    let side = geom.vec2(inv.a, inv.b).len().max(geom.vec2(inv.c, inv.d).len())
+    let n: u32 = 1
+    while n < MAX_TAPS && n.to_f32() < side - 0.01 { n += 1 }
+    let step = 1.0 / n.to_f32()
+    let share = step * step
+    let at: u64 = 0
+    let px = x.to_f32()
+    while at + 4 <= out.len {
+        let sum: f32 = 0.0
+        for j in 0..n {
+            for i in 0..n {
+                let p = inv.apply(geom.vec2(px + (i.to_f32() + 0.5) * step, y.to_f32() + (j.to_f32() + 0.5) * step))
+                sum += blend_texels(s, p.x - 0.5, p.y - 0.5)
+            }
+        }
+        std.bytes.store_u32_le_slice(mut out, at, mul_px(color, (sum * share + 0.5).to_u32()))
+        at += 4
+        px += 1.0
+    }
+}
+
+/// Bilinear, with nothing outside.
+@inline
+@overflow(wrap)
+priv fn blend_texels(s: Stencil, x: f32, y: f32) -> f32 {
+    // One texel of margin on each side, so that whole numbers can be cut off instead of rounded down.
+    let (u, v) = (x + 1.0, y + 1.0)
+    if !(u >= 0.0 && v >= 0.0 && u < (s.w + 1).to_f32() && v < (s.h + 1).to_f32()) { return 0.0 }
+    let (i, j) = (u.to_u32().to_u64(), v.to_u32().to_u64())
+    let (fx, fy) = (u - i.to_f32(), v - j.to_f32())
+    let top = if j > 0 { pair(s, i, j - 1, fx) } else { 0.0 }
+    let low = if j < s.h { pair(s, i, j, fx) } else { 0.0 }
+    top + (low - top) * fy
+}
+
+/// Between texels `i - 1` and `i` of row `j`.
+@inline
+@overflow(wrap)
+priv fn pair(s: Stencil, i: u64, j: u64, f: f32) -> f32 {
+    let row = j * s.w + i
+    let a = if i > 0 { s.cov[row - 1].to_f32() } else { 0.0 }
+    let b = if i < s.w { s.cov[row].to_f32() } else { 0.0 }
+    a + (b - a) * f
+}
+
+/// Texels `from..to` along one axis: the first and the last count only for the part that is inside.
+@derive(Copy)
+priv struct Under { from: u64, to: u64, lo: f32, hi: f32, len: f32 }
+
+/// The texels under a device pixel, at least one texel wide so that growing a glyph interpolates.
+@inline
+@overflow(wrap)
+priv fn reach_of(scale: f32, move_by: f32, at: i32, size: u64) -> Under {
+    let mid = scale * (at.to_f32() + 0.5) + move_by
+    let len = scale.abs().max(1.0)
+    let lo = (mid - len * 0.5).max(0.0).min(size.to_f32())
+    let hi = (mid + len * 0.5).max(0.0).min(size.to_f32())
+    // The last one may weigh nothing, which is cheaper than finding out.
+    Under { from: lo.to_u32().to_u64(), to: std.num.min(hi.to_u32().to_u64() + 1, size), lo, hi, len }
+}
+
+@inline
+priv fn weight(r: Under, i: u64) -> f32 { (r.hi.min((i + 1).to_f32()) - r.lo.max(i.to_f32())).max(0.0) }
+
+/// Columns added up at a time; one less than the length of `sums`.
+priv const SPAN: u64 = 127
+/// Texels per pixel that [[upright_row]] handles. Only a stand-in for a picture that is yet to come is
+/// ever shrunk as much, and that may be rough.
+priv const MAX_SHRINK: f32 = 32.0
+
+/// Neighbouring pixels share rows of the picture, so these are added up first. The sums run on from
+/// column to column, which makes the sum over any stretch of columns the difference of two of them.
+@overflow(wrap)
+priv fn upright_row(mut out: [u8], s: Stencil, inv: geom.Mat, color: u32, x: i32, y: i32) {
+    let rows = reach_of(inv.d, inv.ty, y, s.h)
+    let sums: [f32; 128] = [0.0; 128]
+    let share = 1.0 / (rows.len * inv.a.abs().max(1.0))
+    let n = out.len / 4
+    let stride = std.num.max(((SPAN - 2).to_f32() / inv.a.abs().max(1.0)).to_u32().to_u64() - 1, 1)
+    let from: u64 = 0
+    while from < n {
+        let to = std.num.min(from + stride, n)
+        let a = reach_of(inv.a, inv.tx, x + from.to_i32(), s.w)
+        let b = reach_of(inv.a, inv.tx, x + to.to_i32() - 1, s.w)
+        // Mirrored glyphs are read backwards.
+        let left = std.num.min(a.from, b.from)
+        let len = std.num.min(std.num.max(a.to, b.to) - left, SPAN)
+        for i in 0..len { sums[i + 1] = 0.0 }
+        for j in rows.from..rows.to {
+            let w = weight(rows, j) * share
+            let texels = s.cov.view_of()[j * s.w + left..j * s.w + left + len]
+            for i in 0..len { sums[i + 1] += texels[i].to_f32() * w }
+        }
+        for i in 0..len { sums[i + 1] += sums[i] }
+        for k in from..to {
+            let cols = reach_of(inv.a, inv.tx, x + k.to_i32(), s.w)
+            let cov = (sum_to(sums, len, cols.hi - left.to_f32()) - sum_to(sums, len, cols.lo - left.to_f32()) + 0.5).to_u32()
+            std.bytes.store_u32_le_slice(mut out, k * 4, if cov == 0 { 0 } else { mul_px(color, std.num.min(cov, 255)) })
+        }
+        from = to
+    }
+}
+
+/// The sum of the columns before `x`, the one it is in counting in part.
+@inline
+@overflow(wrap)
+priv fn sum_to(sums: [f32; 128], len: u64, x: f32) -> f32 {
+    let i = std.num.min(x.to_u32().to_u64(), len) & 127
+    let next = std.num.min(i + 1, len) & 127
+    sums[i] + (sums[next] - sums[i]) * (x - i.to_f32())
+}
