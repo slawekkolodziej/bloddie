@@ -10,10 +10,13 @@ pub struct Shared {
     pub evaluator: eval.Evaluator
     pub list: dlist.List
     pub renderer: raster.Renderer
+    pub pool: Pool
+    /// The handle of these buffers.
+    pub home: u64
 }
 
 pub fn Shared.new() -> Shared {
-    Shared { evaluator: eval.Evaluator.new(), list: dlist.List.new(), renderer: raster.Renderer.new() }
+    Shared { evaluator: eval.Evaluator.new(), list: dlist.List.new(), renderer: raster.Renderer.new(), pool: Pool.new(), home: 0 }
 }
 
 pub struct Anim {
@@ -23,8 +26,11 @@ pub struct Anim {
     /// Files from a .lottie archive the host has not decoded yet.
     pub assets: Vec<parse.Asset>
     pub player: playback.Player
+    /// What an archive says about playing it; the host decides.
+    pub settings: parse.Settings
     pub surface: raster.Surface
     pub images: Vec<Shown>
+    pub album: Album
     /// The state of its text, if it has any; see glyphs.blood.
     pub letters: Vec<eval.Letters>
     pub width: u32
@@ -36,22 +42,13 @@ pub struct Anim {
     pub drawn: f32
 }
 
-/// What an image of the file is drawn with.
-@derive(Copy)
-pub struct Shown {
-    /// The picture's number, 0 without one.
-    pub key: u32
-    /// Turns its declared size into the size that was decoded.
-    pub scale: geom.Vec2
-}
-
 pub fn Anim.load(data: [u8]) -> Anim fails { parse.Error } {
-    let parse.Loaded { comp, warnings, assets, slots, .. } = move parse.load(data)?
+    let parse.Loaded { comp, warnings, assets, slots, settings, .. } = move parse.load(data)?
     let player = playback.Player.new(comp.in_point, comp.out_point, comp.fps)
-    let images = Vec.filled<Shown>(comp.images.len(), Shown { key: 0, scale: geom.vec2(1.0, 1.0) })
+    let images = Vec.filled<Shown>(comp.images.len(), Shown.new())
     Anim {
-        comp: move comp, slots: move slots, warnings: move warnings, assets: move assets, player
-        surface: raster.Surface.new(), images: move images, letters: []
+        comp: move comp, slots: move slots, warnings: move warnings, assets: move assets, player, settings
+        surface: raster.Surface.new(), images: move images, album: Album.new(), letters: []
         width: 0, height: 0, mat: geom.IDENTITY, dirty: true, drawn: 0.0
     }
 }
@@ -63,8 +60,14 @@ pub fn Anim.set_view(mut a: Anim, w: u32, h: u32, fit: Fit, ax: f32, ay: f32) ->
     a.width = w
     a.height = h
     a.mat = mat
-    a.dirty = true
+    a.change()
     true
+}
+
+/// Its images may be elsewhere or of another size from now on.
+pub fn Anim.change(mut a: Anim) {
+    a.dirty = true
+    a.album.stale = true
 }
 
 @inline
@@ -72,43 +75,31 @@ pub fn Anim.needs_render(a: Anim) -> bool { a.dirty || a.player.frame() != a.dra
 
 /// Writes the display list of the current frame into `s.list`.
 pub fn Anim.evaluate(mut a: Anim, mut s: Shared) {
+    if a.comp.styles.len() > 0 && s.evaluator.modules & dlist.FX != 0 { eval.drop_untouched(mut a.comp) }
     let texts = a.comp.texts.len() > 0 && s.evaluator.modules & dlist.TEXT != 0
     if texts { begin_text(mut a, mut s) }
     s.evaluator.frame(a.comp, a.player.frame(), a.mat, a.width, a.height, mut s.list)
     if texts { std.mem.swap(mut a.letters, mut s.evaluator.letters) }
-    if a.images.len() == 0 { return }
+}
+
+/// Has the images of `s.list` drawn with their pictures.
+pub fn Anim.dress(a: Anim, mut s: Shared) {
     for op in mut s.list.ops {
         if op is .Image { image, mat, alpha, blend, bounds } && image < a.images.len() {
-            let Shown { key, scale } = a.images[image]
+            let Shown { key, scale, .. } = a.images[image]
             op = .Image { image: key, mat: mat.mul(geom.Mat.scaling(scale.x, scale.y)), alpha, blend, bounds }
         }
     }
 }
 
-/// Writes the width and height in device pixels that each image has in a frame, or in the current one for
-/// a NaN: the largest if it is there more than once, 0 if it is not to be seen. -1 for an image that has
-/// to be decoded first, because the file does not say how large it is.
-pub fn Anim.look(mut a: Anim, mut s: Shared, frame: f32, mut out: [f32]) -> i32 {
-    if out.len() != a.images.len() * 2 { return BAD_ARGUMENT }
-    for i in 0..a.images.len() {
-        let declared = a.comp.images[i]
-        let unknown = !(declared.width > 0.0 && declared.height > 0.0) && a.images[i].key == 0
-        out[i * 2] = if unknown { -1.0 } else { 0.0 }
-        out[i * 2 + 1] = out[i * 2]
-    }
-    // Text would ask for the glyphs of a frame that is not drawn.
-    let modules = std.mem.replace(mut s.evaluator.modules, s.evaluator.modules & ~dlist.TEXT)
-    s.evaluator.frame(a.comp, if frame.is_nan() { a.player.frame() } else { frame }, a.mat, a.width, a.height, mut s.list)
-    s.evaluator.modules = modules
-    for op in s.list.ops {
-        if op is .Image { image, mat, .. } && image < a.images.len() {
-            let i = image.to_u64()
-            let declared = a.comp.images[i]
-            out[i * 2] = out[i * 2].max(declared.width * geom.vec2(mat.a, mat.b).len())
-            out[i * 2 + 1] = out[i * 2 + 1].max(declared.height * geom.vec2(mat.c, mat.d).len())
-        }
-    }
-    0
+/// Takes a decoded image, straight RGBA, without an engine that has a pool. False when the numbers do not
+/// add up.
+pub fn Anim.set_image(mut a: Anim, index: u32, w: u32, h: u32, rgba: [u8]) -> bool {
+    let pixels = w.to_u64() * h.to_u64()
+    if index >= a.images.len() || pixels == 0 || pixels > MAX_PIXELS || rgba.len() != pixels * 4 { return false }
+    a.use_image(index, index + 1, w, h)
+    a.surface.set_image(index + 1, w, h, rgba)
+    true
 }
 
 /// Draws image `index` with picture `key` from now on, which is `w` by `h` pixels.
@@ -119,29 +110,18 @@ pub fn Anim.use_image(mut a: Anim, index: u32, key: u32, w: u32, h: u32) {
         a.comp.images[index].height = h.to_f32()
         declared = a.comp.images[index]
     }
-    a.images[index] = Shown { key, scale: geom.vec2(declared.width / w.to_f32(), declared.height / h.to_f32()) }
-    // The encoded file has done its job: the host keeps it.
-    for file in mut a.assets { if file.kind == .Image && file.index == index { file.data = [] } }
+    a.images[index].key = key
+    a.images[index].picture_w = w
+    a.images[index].picture_h = h
+    a.images[index].scale = geom.vec2(declared.width / w.to_f32(), declared.height / h.to_f32())
+    if a.assets.len() > 0 { drop_embedded(mut a, index) }
     a.dirty = true
-}
-
-/// Gives an animation outside of an engine a decoded image of its own, straight RGBA. False when the
-/// numbers do not add up.
-pub fn Anim.set_image(mut a: Anim, index: u32, w: u32, h: u32, rgba: [u8]) -> bool {
-    if index >= a.images.len() { return false }
-    let b = raster.Bitmap.new(w, h, rgba)
-    if b.is_empty() { return false }
-    a.surface.exchange(index + 1, mut b)
-    a.use_image(index, index + 1, w, h)
-    true
 }
 
 /// Draws `s.list` into `px`, which holds the previous frame unless `fresh`. Answers whether any
 /// pixel changed, and within which `x, y, w, h`.
 pub fn Anim.paint(mut a: Anim, mut s: Shared, fresh: bool, mut px: [u8], mut rect: [i32; 4]) -> bool {
     let d = s.renderer.render(mut a.surface, s.list, mut px, fresh)
-    a.dirty = false
-    a.drawn = a.player.frame()
     rect = [d.x.to_i32(), d.y.to_i32(), d.w.to_i32(), d.h.to_i32()]
     !d.is_empty()
 }
@@ -149,5 +129,9 @@ pub fn Anim.paint(mut a: Anim, mut s: Shared, fresh: bool, mut px: [u8], mut rec
 /// Brings `px` up to date. Answers whether any pixel changed; see [[Anim.paint]].
 pub fn Anim.render(mut a: Anim, mut s: Shared, fresh: bool, mut px: [u8], mut rect: [i32; 4]) -> bool {
     a.evaluate(mut s)
-    a.paint(mut s, fresh, mut px, mut rect)
+    a.dress(mut s)
+    let changed = a.paint(mut s, fresh, mut px, mut rect)
+    a.dirty = false
+    a.drawn = a.player.frame()
+    changed
 }

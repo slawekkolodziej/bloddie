@@ -31,6 +31,13 @@ export interface GlyphPicture {
   top: number
 }
 
+/** An image to decode at the size `shown`, from a file that is as large as `declared` for the animation. */
+export interface ImageWant {
+  index: number
+  shown: Size
+  declared: Size
+}
+
 export interface EngineImage {
   w: number
   h: number
@@ -54,7 +61,7 @@ export class Engine {
     this.bytes(data).set(json)
     const id = this.call("bl_load", data.ptr, data.len)
     this.#x.blood_free(data.ptr, data.len)
-    return new Animation(this, id)
+    return new Animation(this, id, json)
   }
 
   /** Calls an export with the engine handle in front, and throws its error code as words. */
@@ -100,7 +107,10 @@ export class Animation {
   #rect: Buffer_
   #changed = false
 
-  constructor(engine: Engine, id: number) {
+  #file: Uint8Array
+
+  constructor(engine: Engine, id: number, file: Uint8Array) {
+    this.#file = file
     this.#engine = engine
     this.#id = id
     this.#rect = engine.alloc(16)
@@ -121,8 +131,8 @@ export class Animation {
     const count = this.info()[5]
     if (!count || !e.has("bl_string")) return []
     let text = e.alloc(1 << 20)
-    const nums = e.alloc(8)
-    const read = (i: number) => e.call("bl_string", this.#id, 0, i, text.ptr, text.len, nums.ptr, 2)
+    const nums = e.alloc(16)
+    const read = (i: number) => e.call("bl_string", this.#id, 0, i, text.ptr, text.len, nums.ptr, 4)
     const sources = Array.from({ length: count }, (_, i) => {
       const length = read(i)
       if (length > text.len) {
@@ -130,6 +140,9 @@ export class Animation {
         text = e.alloc(length)
         read(i)
       }
+      // Embedded ones are read from the file.
+      const [, , at, size] = new Uint32Array(e.bytes(nums).slice().buffer)
+      if (size) return JSON.parse(`"${new TextDecoder().decode(this.#file.subarray(at, at! + size))}"`)
       return new TextDecoder().decode(e.bytes(text).slice(0, length))
     })
     e.free(text)
@@ -137,21 +150,24 @@ export class Animation {
     return sources
   }
 
-  /** The size of an image in the file, and the largest it is on the canvas in `frames`: 0 if it is not to be seen. */
-  imageSize(index: number, frames: number[]): { declared: Size; shown: Size } {
+  /** Images that the engine wants for what it drew last and what comes soon. It draws only once it has them. */
+  imageWants(): ImageWant[] {
     const e = this.#engine
-    const out = e.alloc(this.info()[5]! * 8)
-    const shown = { w: 0, h: 0 }
-    for (const frame of frames) {
-      e.call("bl_images", this.#id, frame, out.ptr, out.len / 4)
-      const [w, h] = e.floats(out).subarray(index * 2).map((size) => (size < 0 ? Infinity : Math.ceil(size - 0.01)))
-      shown.w = Math.max(shown.w, w!)
-      shown.h = Math.max(shown.h, h!)
+    const wants: ImageWant[] = []
+    if (!e.has("bl_image_want")) return wants
+    const out = e.alloc(24)
+    // Late enough for any size to be final.
+    while (e.call("bl_image_want", performance.now() + 1e6, out.ptr, 6) === 1) {
+      const [, index, w, h, dw, dh] = e.floats(out)
+      wants.push({ index: index!, shown: { w: w!, h: h! }, declared: { w: dw!, h: dh! } })
     }
-    e.call("bl_string", this.#id, 0, index, out.ptr, 0, out.ptr, 2)
-    const [w, h] = e.floats(out)
     e.free(out)
-    return { declared: { w: w!, h: h! }, shown }
+    return wants
+  }
+
+  /** Has it draw without an image. */
+  lose(index: number): void {
+    this.#engine.call("bl_image", this.#id, index, 0, 0, 0, 0)
   }
 
   supply(index: number, image: EngineImage): void {
@@ -206,7 +222,7 @@ export class Animation {
     const e = this.#engine
     const px = this.#pixels!
     e.call("bl_command", this.#id, SEEK, frame, 0)
-    this.#changed = 1 === e.call("bl_render", this.#id, fresh ? 1 : 0, px.ptr, px.len, this.#rect.ptr, 4)
+    this.#changed = (e.call("bl_render", this.#id, fresh ? 1 : 0, px.ptr, px.len, this.#rect.ptr, 4) & 1) > 0
     return e.bytes(px)
   }
 

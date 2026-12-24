@@ -62,8 +62,7 @@ priv fn link(mut layers: [model.Layer], base: u32, inds: [u64]) -> bool {
         layers[i].matte_layer = model.NONE
         if layers[i].matte == .None { continue }
         if tp != ABSENT { layers[i].matte_layer = find_layer(inds, tp) } else if i > 0 {
-            // The classic form: the layer above, which then only serves as a matte.
-            layers[i - 1].matte_source = true
+            // The classic form: the layer above. Only its own `td` says that it is nothing but a matte.
             layers[i].matte_layer = base + i.to_u32() - 1
         }
     }
@@ -99,8 +98,13 @@ priv fn chain(layers: [model.Layer], base: u32, i: u64, mattes: bool) -> u32 {
 priv fn layer(mut l: Loader, v: u32) {
     read(mut l, v, LAYER)
     let n = l.n
+    // lottie-web marks every layer it has converted, besides the file.
+    let file_converted = l.converted
+    l.converted = file_converted || flag(l, get(l, v, K_COMPLETED))
     let masks = list(mut l, if n[12] == 0.0 { 0 } else { get(l, v, K_MASKS) }, .Mask)
     if n[10] != ABSENT { put(mut l.inds, ind_key(n[10]) | l.c.layers.len()) }
+    // A layer that does not say from when to when is never drawn, as in lottie-web.
+    let timed = n[0] != ABSENT && n[1] != ABSENT
     let ks = get(l, v, K_KS)
     let layer = model.Layer {
         kind: layer_kind(mut l, v, masks.len)
@@ -109,8 +113,8 @@ priv fn layer(mut l: Loader, v: u32) {
         // Both stay an `ind` until `link` knows every layer.
         parent: num(l, get(l, v, K_PARENT), ABSENT).to_bits()
         matte_layer: n[11].to_bits()
-        in_point: if n[0] == ABSENT { l.c.in_point } else { n[0] }
-        out_point: if n[1] == ABSENT { l.c.out_point } else { n[1] }
+        in_point: if timed { n[0] } else { 0.0 }
+        out_point: if timed { n[1] } else { 0.0 }
         start: n[2]
         stretch: if n[3].abs() < 1e-4 { 1.0 } else { n[3] }
         hidden: n[4] != 0.0
@@ -124,6 +128,7 @@ priv fn layer(mut l: Loader, v: u32) {
         styles: list(mut l, get(l, v, K_SY), .Style)
     }
     put(mut l.c.layers, layer)
+    l.converted = file_converted
 }
 
 /// `masks` is the number of masks on the layer.
@@ -145,7 +150,7 @@ priv fn layer_kind(mut l: Loader, v: u32, masks: u32) -> model.LayerKind {
     }
     if ty == 1.0 { return .Solid { width: l.n[3], height: l.n[4], color: hex_color(raw(l, get(l, v, K_SC))) } }
     if ty == 3.0 { return .Null }
-    if ty == 4.0 { return .Shape { items: list(mut l, get(l, v, K_SHAPES), .Shape) } }
+    if ty == 4.0 { return .Shape { items: shape_items(mut l, get(l, v, K_SHAPES)) } }
     if ty == 5.0 { return .Text { text: text_layer(mut l, get(l, v, 't'), masks) } }
     if ty == 13.0 { return .Camera { perspective: l.p[5] } }
     .Other

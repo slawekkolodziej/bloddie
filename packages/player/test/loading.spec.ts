@@ -69,12 +69,44 @@ test('decodes images, also embedded ones, and skips broken ones', async ({ stand
   await expect.poll(() => stand.pixel()).toEqual([0, 8, 7, 255])
 })
 
+test('large images are made smaller when they would fill the memory together', async ({ stand, page }) => {
+  await stand.open({ real: true })
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 4000
+    const context = canvas.getContext('2d')!
+    context.fillStyle = 'rgb(9,8,7)'
+    context.fillRect(0, 0, 4000, 4000)
+    return canvas.toDataURL()
+  })
+  const assets = Array.from({ length: 4 }, (_, i) => ({ id: `${i}`, w: 4000, h: 4000, u: '', p: png, e: 1 }))
+  const still = (k: unknown) => ({ a: 0, k })
+  const ks = { o: still(100), r: still(0), p: still([0, 0, 0]), a: still([0, 0, 0]), s: still([2.5, 2.5, 100]) }
+  await stand.add({ src: file({ assets, layers: [{ ty: 2, refId: '3', ip: 0, op: 100, st: 0, ks }] }) })
+  expect((await stand.waitFor('ready')).warnings).toEqual([])
+  // Shown as large as before: it fills the canvas up to its corners.
+  await expect.poll(() => stand.pixel(0, 0.98, 0.98)).toEqual([9, 8, 7, 255])
+  // 244 MB of pixels.
+  expect((await stand.stats()).memory).toBeLessThan(150e6)
+})
+
 test('commands given before loading are not lost', async ({ stand, page }) => {
   await stand.open()
   await stand.add({ src: file() }, { top: 3000 })
   await page.evaluate(() => window.players[0]!.seek(42))
   await stand.scroll(3000)
   await expect.poll(() => stand.frame()).toBe(42)
+})
+
+test('options that are left out come from the file', async ({ stand }) => {
+  await stand.open()
+  const src = file({ op: 30, fake: { settings: [1, 0, -2, 1] } })
+  await stand.add({ src })
+  await stand.add({ src, autoplay: false, loop: false, speed: 1 })
+  const { settings } = await stand.waitFor('ready')
+  expect(settings).toEqual({ autoplay: true, loop: true, speed: 2, direction: -1, bounce: true })
+  await stand.waitFor('ready', 1)
+  await expect.poll(() => stand.stats()).toMatchObject({ loaded: 2, playing: 1 })
 })
 
 test('importing on a server does nothing and does not fail', async () => {

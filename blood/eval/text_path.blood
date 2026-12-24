@@ -18,7 +18,7 @@ priv fn load_walk(mut ev: Evaluator, mut k: Walk, comp: model.Comp, shape: model
     k.ends.clear()
     k.total = 0.0
     k.reversed = reversed
-    path_at(comp, shape, t, false, mut k.path)
+    path_at(comp, shape, t, mut k.path)
     if !k.path.is_sane() || !spend(mut ev, k.path.pts.len() * 4) { return }
     let from = geom.Cursor {}
     if !k.path.next_contour(mut from, mut k.line) { return }

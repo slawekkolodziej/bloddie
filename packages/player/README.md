@@ -33,6 +33,7 @@ player.on('error', (error) => showPlaceholder(error))
 | `loop` | `false` | `true`, or how many times to play |
 | `speed`, `direction`, `bounce` | `1`, `1`, `false` | `direction: -1` plays backwards, `bounce` there and back |
 | `segment` | `null` | `[start, end]` in frames, or the name of a marker |
+| `theme` | `null` | the name of a theme of a `.lottie` file, one of `info.themes` |
 | `fit`, `align` | `'contain'`, `[0.5, 0.5]` | like CSS `object-fit` and `object-position` |
 | `frameRate` | `'display'` | `'file'` for the authored rate, or a number as a cap |
 | `offscreen` | `'pause'` | `'continue'` lets time pass without drawing, `'render'` keeps drawing |
@@ -40,6 +41,10 @@ player.on('error', (error) => showPlaceholder(error))
 | `reducedMotion` | `'respect'` | shows a still instead of autoplaying; or `'ignore'` |
 | `maxPixelRatio`, `maxPixels` | `2`, `2073600` | limits of the canvas resolution, which is what drawing costs |
 | `preload` | `'300px'` | how far from the viewport loading starts |
+
+A `.lottie` file can say how it wants to be played. That counts for `autoplay`, `loop`, `speed`, `direction`
+and `bounce` where you leave them out, and is in `info.settings`. On the element, `autoplay` is only the
+attribute. The color it wants behind it is in `info.background`; drawing that is up to you.
 
 | Method | |
 |---|---|
@@ -66,7 +71,7 @@ configure({ workerUrl: '/static/worker.js', wasmUrl: '/static/engine.wasm' })
 ```
 
 Keep the files of the package together. Next to `engine.wasm` are its modules (`shapes.wasm`, `fx.wasm`,
-`warp.wasm`, `text.wasm`, `zip.wasm`), and next to `worker.js` are `fonts.js` and `images.js`. Each is
+`warp.wasm`, `text.wasm`, `zip.wasm`, `images.wasm`), and next to `worker.js` are `fonts.js` and `images.js`. Each is
 downloaded only when an animation needs it. If one is missing, the animation plays without that feature
 and says so in the `warnings` of `ready`.
 
@@ -83,6 +88,9 @@ such a policy blocks: set `build.assetsInlineLimit` to `0`.
 Chrome 103, Firefox 114, Safari 16.4 (17 for a bare canvas without a CSS size). Without module workers
 or WebAssembly SIMD there is an `error` event and no animation. Importing the package on a server does
 nothing.
+
+In Firefox, pause an animation before you copy its canvas, for a screenshot say. Copying a canvas while a
+worker draws to it often freezes that browser for 10 seconds, whatever library draws.
 
 `stats()` answers what the shared worker is doing: time spent, frames drawn, memory.
 

@@ -1,0 +1,91 @@
+/// Layer styles that nobody chose. The bodymovin exporter writes a style if After Effects calls it
+/// `enabled` (`exportStyles` in `bundle/jsx/utils/layerStylesHelper.jsx`), and no field says more. For
+/// some projects that holds for every style of every layer, and the file has them all as After Effects
+/// first fills them in, down to a red outline. lottie-web draws no styles, so it does not show there.
+/// `enabled` tells nothing apart on such a layer, but a changed value does: someone worked on that style.
+/// All of this is in module FX: few files need it, and without the module no styles are drawn.
+namespace eval
+
+/// Bits for the types the exporter knows: outline, both shadows and both glows until version 5.7.3, then
+/// also bevel, satin and the overlays.
+priv const FIRST_STYLES: u32 = 0b1_1111
+priv const ALL_STYLES: u32 = 0b1_1111_1111
+
+/// Takes the untouched styles from layers that have every style there is. Does so once; later calls
+/// cost nothing.
+@inline(never)
+@overflow(wrap)
+pub fn drop_untouched(mut comp: model.Comp) {
+    if comp.styles_sorted { return }
+    comp.styles_sorted = true
+    for i in 0..comp.layers.len() {
+        let s = comp.layers[i].styles
+        let from = s.at.to_u64()
+        let seen: u32 = 0
+        for k in from..from + s.len.to_u64() {
+            let ty = comp.styles[k].ty
+            seen |= if ty < 9 { 1 << ty } else { 1 << 9 }
+        }
+        if seen != FIRST_STYLES && seen != ALL_STYLES { continue }
+        let to = from
+        for k in from..from + s.len.to_u64() {
+            let style = comp.styles[k]
+            if is_untouched(comp, style) { continue }
+            comp.styles[to] = style
+            to += 1
+        }
+        comp.layers[i].styles.len = (to - from).to_u32()
+    }
+}
+
+/// What After Effects puts under `key` in a style of type `ty`: a number, or a color as `0xRRGGBB`.
+/// Code and not a table, because all tables are in the core, whoever reads them.
+@overflow(wrap)
+priv fn preset(ty: u32, key: str) -> Option<u32> {
+    .Some(match key {
+        "c" => if ty == OUTLINE || ty == COLOR_OVERLAY { 0xFF0000u32 } else if ty == OUTER_GLOW || ty == INNER_GLOW { 0xFFFFBE } else { 0 }
+        "s" => if ty == OUTLINE { 3u32 } else if ty == SATIN { 14 } else if ty == GRADIENT_OVERLAY { 100 } else { 5 }
+        "o" => if ty == SATIN { 50u32 } else if ty == GRADIENT_OVERLAY { 100 } else { 75 }
+        "a" => if ty == SATIN { 19u32 } else if ty == GRADIENT_OVERLAY { 90 } else { 120 }
+        "d" => if ty == SATIN { 11u32 } else { 5 }
+        "bm" => if ty == OUTER_GLOW || ty == INNER_GLOW { 11u32 } else if ty >= COLOR_OVERLAY { 1 } else { 5 }
+        "so" => if ty == COLOR_OVERLAY { 100u32 } else { 75 }
+        "sr" => if ty == INNER_GLOW { 1u32 } else { 100 }
+        "ch" | "no" | "j" | "sf" | "ga" | "re" | "of" | "sc" => 0u32
+        "lc" | "in" | "gt" | "al" | "bt" | "bd" => 1u32
+        "bs" => 2u32
+        "sm" => 5u32
+        "hm" => 11u32
+        "ll" => 30u32
+        "r" => 50u32
+        "ho" => 75u32
+        "gs" => 100u32
+        "hc" => 0xFFFFFFu32
+        _ => return .None
+    })
+}
+
+/// Whether all of a style is as After Effects made it.
+priv fn is_untouched(comp: model.Comp, s: model.Style) -> bool {
+    for i in s.params.at..s.params.at + s.params.len {
+        if !is_preset(comp, s.ty, comp.params[i.to_u64()]) { return false }
+    }
+    true
+}
+
+/// Whether the parameter stands still at its preset. The exporter cannot read gradients and leaves them
+/// without a value, which says nothing.
+@overflow(wrap)
+priv fn is_preset(comp: model.Comp, ty: u32, p: model.Param) -> bool {
+    let v = p.value
+    // Expressions and slots may give it any value.
+    if !v.is_static() || v.slot != model.NONE { return false }
+    if v.is_absent() { return true }
+    let x = comp.nums.view_of()[v.at.to_u64()..(v.at + v.dims).to_u64()]
+    let .Some(due) = preset(ty, comp.names[p.name.to_u64()]) else { return false }
+    if x.len == 1 { return x[0] == due.to_f32() }
+    for i in 0..std.num.min(x.len, 3) {
+        if (x[i] * 255.0 - ((due >> (16 - i.to_u32() * 8)) & 255).to_f32()).abs() > 0.1 { return false }
+    }
+    true
+}

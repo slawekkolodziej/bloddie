@@ -1,0 +1,255 @@
+/// Plans which images are decoded when, and how large.
+///
+/// A file says how large an image is, which can be many times what the canvas shows. So the evaluator is
+/// asked what the current frame shows, and a few frames that come after it, and each image keeps the largest
+/// size it had. An image that is needed now makes the clock stand still; others come when there is room.
+///
+/// This and pictures.blood are in a module of their own, `images`.
+namespace engine
+
+/// How long before it is seen an image is decoded.
+priv const AHEAD_MS: f64 = 1000.0
+/// How far ahead frames are looked at. Images that grow while they come in are then decoded large at once.
+priv const LOOK_MS: f64 = 5000.0
+/// Frames looked at with each one drawn, so that it is hardly noticed.
+priv const LOOKS: u64 = 3
+/// A longer way between two frames was a jump.
+priv const MAX_STEP: u64 = 16
+/// A canvas that changes its size does so many times over.
+priv const SETTLE_MS: f64 = 150.0
+/// Smaller versions wait longer: they save memory, but nobody sees the difference.
+priv const SHRINK_MS: f64 = 5000.0
+/// For an image that grows with the animation, so that it is not decoded again for every frame.
+priv const GROWTH: f32 = 1.4
+/// A longer file has the rest of its frames looked at when they are drawn.
+priv const MAX_LOOKED: u64 = 1 << 16
+/// What is out of sight is needed after everything that is not.
+priv const AWAY_MS: f64 = 1.0e9
+/// Rank of an image in the current frame.
+priv const NOW: f64 = -1.0
+
+/// An image of the file, and what it is drawn with.
+@derive(Copy)
+pub struct Shown {
+    /// The picture's number, 0 without one.
+    pub key: u32
+    /// Turns its declared size into the size that was decoded.
+    pub scale: geom.Vec2
+    /// The largest it is on the canvas in the frames looked at, in device pixels.
+    priv width: f32
+    priv height: f32
+    /// The first and last of those frames that show it.
+    priv from: f32
+    priv to: f32
+    /// In the current frame.
+    priv now: bool
+    /// The size the host was asked for last, and whether it still has to answer.
+    priv asked_w: u32
+    priv asked_h: u32
+    priv asked: bool
+    priv picture_w: u32
+    priv picture_h: u32
+    /// The picture has all pixels of the file, so there is no better one.
+    priv whole: bool
+    /// The view changed since the picture was asked for.
+    priv moved: bool
+    /// The host cannot get it, or not soon.
+    priv gone: bool
+}
+
+/// What is known about the images of an animation as a whole.
+pub struct Album {
+    /// A bit for each frame of the file that was looked at.
+    priv looked: Vec<u64>
+    priv left: u64
+    /// Pixels in the fullest of them.
+    priv crowd: f32
+    /// The buffers that hold its pictures. Others take over after a trap.
+    priv home: u64
+    priv modules: u32
+    /// The view or the file changed, so nothing above holds any more.
+    pub stale: bool
+    /// When it did, once the host told the time.
+    priv since: f64
+    /// The host asks which images to decode. Waiting for one that does not would never end.
+    priv served: bool
+    /// The current frame cannot be drawn yet.
+    pub waits: bool
+    /// Something was drawn, so from then on later images count as well.
+    pub painted: bool
+    pub away: bool
+}
+
+pub fn Album.new() -> Album {
+    Album {
+        looked: [], left: 0, crowd: 0.0, home: 0, modules: 0, stale: true, since: std.f64.NAN
+        served: false, waits: false, painted: false, away: false
+    }
+}
+
+pub fn Shown.new() -> Shown {
+    Shown {
+        key: 0, scale: geom.vec2(1.0, 1.0), width: 0.0, height: 0.0, from: 0.0, to: -1.0, now: false
+        asked_w: 0, asked_h: 0, asked: false, picture_w: 0, picture_h: 0, whole: false, moved: false, gone: false
+    }
+}
+
+priv fn has_size(a: Anim, i: u64) -> bool { a.comp.images[i].width > 0.0 && a.comp.images[i].height > 0.0 }
+
+/// Looks at some of the frames that come next.
+@inline(never)
+priv fn look_ahead(mut a: Anim, mut s: Shared) {
+    move_in(mut a, s.home)
+    if a.album.stale || a.album.modules != s.evaluator.modules { start_over(mut a, s.evaluator.modules) }
+    if a.album.left == 0 { return }
+    let looks: u64 = 0
+    let last = a.player.frames_in(LOOK_MS)
+    // As far apart as they are drawn, or it would fall behind when that is not every frame. In powers of two
+    // and counted from the start of the file, so that it finds the frames it looked at before.
+    let stride = (a.player.frame() - a.drawn).abs()
+    let step: u64 = 1
+    while step < MAX_STEP && step.to_f32() * 2.0 <= stride { step *= 2 }
+    let i = step - 1 - (a.player.frame() - a.comp.in_point).max(0.0).to_u64() % step
+    while i < last {
+        let frame = a.player.later(i + 1)
+        i += step
+        let (word, bit) = place_of(a, frame)
+        if a.album.looked[word] & bit != 0 { continue }
+        look_at(mut a, mut s, frame)
+        looks += 1
+        if looks == LOOKS { return }
+    }
+}
+
+/// New buffers have none of the pictures.
+priv fn move_in(mut a: Anim, home: u64) {
+    if a.album.home == home { return }
+    for it in mut a.images { it.key = 0 }
+    a.album.home = home
+}
+
+priv fn start_over(mut a: Anim, modules: u32) {
+    a.album.left = std.num.min((a.comp.out_point - a.comp.in_point).ceil().max(1.0).to_u64(), MAX_LOOKED)
+    a.album.looked = Vec.filled<u64>(a.album.left / 64 + 1, 0)
+    a.album.crowd = 0.0
+    a.album.modules = modules
+    a.album.stale = false
+    a.album.since = std.f64.NAN
+    for it in mut a.images {
+        it.width = 0.0
+        it.height = 0.0
+        it.from = 0.0
+        it.to = -1.0
+        it.moved = it.key != 0 || it.asked
+    }
+}
+
+/// Word and bit of a frame in `Album.looked`.
+priv fn place_of(a: Anim, frame: f32) -> (u64, u64) {
+    let at = std.num.min((frame - a.comp.in_point).max(0.0).to_u64(), MAX_LOOKED - 1)
+    (std.num.min(at / 64, a.album.looked.len() - 1), 1u64 << (at % 64))
+}
+
+/// Evaluates a frame without its text, which would ask for glyphs of a frame that is not drawn.
+priv fn look_at(mut a: Anim, mut s: Shared, frame: f32) {
+    let modules = s.evaluator.modules
+    s.evaluator.modules = modules & ~dlist.TEXT
+    s.evaluator.frame(a.comp, frame, a.mat, a.width, a.height, mut s.list)
+    s.evaluator.modules = modules
+    note(mut a, s.list, frame)
+}
+
+/// Notes how large the images of a frame are.
+priv fn note(mut a: Anim, l: dlist.List, frame: f32) {
+    let (word, bit) = place_of(a, frame)
+    if a.album.looked[word] & bit == 0 {
+        a.album.looked[word] |= bit
+        a.album.left -= std.num.min(a.album.left, 1)
+    }
+    let at = frame.floor()
+    let sum: f32 = 0.0
+    for op in l.ops {
+        if op is .Image { image, mat, .. } && image < a.images.len() {
+            let i = image.to_u64()
+            let it = a.images[i]
+            let w = a.comp.images[i].width * geom.vec2(mat.a, mat.b).len()
+            let h = a.comp.images[i].height * geom.vec2(mat.c, mat.d).len()
+            it.from = if it.to < it.from { at } else { it.from.min(at) }
+            it.to = it.to.max(at)
+            it.width = it.width.max(w)
+            it.height = it.height.max(h)
+            a.images[i] = it
+            sum += (w * h).min(file_pixels(a, i))
+        }
+    }
+    a.album.crowd = a.album.crowd.max(sum)
+}
+
+/// The most pixels its file seems to have. Those for screens with a higher density have more than they say.
+priv fn file_pixels(a: Anim, i: u64) -> f32 {
+    if has_size(a, i) { a.comp.images[i].width * a.comp.images[i].height * 4.0 } else { 4.0e6 }
+}
+
+/// Notes which images the current frame shows, from its list as evaluated, and whether one is missing.
+/// Answers `WAITS` and `WANTS`.
+priv fn note_current(mut a: Anim, l: dlist.List) -> i32 {
+    note(mut a, l, a.player.frame())
+    for it in mut a.images { it.now = false }
+    for op in l.ops { if op is .Image { image, .. } && image < a.images.len() { a.images[image].now = true } }
+    check_waits(mut a)
+    let bits = if a.album.waits { WAITS } else { 0 }
+    for i in 0..a.images.len() { if is_near(a, i) && !(lack(a, i, 0.0, 1.0) is .Nothing) { bits |= WANTS } }
+    bits
+}
+
+priv fn check_waits(mut a: Anim) {
+    a.album.waits = false
+    if !a.album.served { return }
+    for i in 0..a.images.len() {
+        let it = a.images[i]
+        if it.key == 0 && !it.gone && (it.now || !has_size(a, i)) { a.album.waits = true }
+    }
+}
+
+/// How soon an image is needed: `NOW`, or milliseconds.
+priv fn rank(a: Anim, i: u64) -> f64 {
+    let it = a.images[i]
+    if it.now || !has_size(a, i) { NOW } else if it.to < it.from { AWAY_MS } else { a.player.until(it.from, it.to) }
+}
+
+/// Whether it is time to decode it. The first frame needs its own images and no others.
+priv fn is_near(a: Anim, i: u64) -> bool { rank(a, i) <= if a.album.painted { AHEAD_MS } else { NOW } }
+
+@derive(Copy)
+priv enum Lack {
+    Nothing
+    /// In so many milliseconds.
+    Later { ms: f64 }
+    /// 0 by 0 is all there is.
+    Size { w: u32, h: u32 }
+}
+
+/// Which size an image should be decoded at, if not the one it has. `squeeze` makes all of them smaller.
+priv fn lack(a: Anim, i: u64, now: f64, squeeze: f32) -> Lack {
+    let it = a.images[i]
+    if it.gone || it.asked { return .Nothing }
+    if !has_size(a, i) { return if it.key == 0 { .Size { w: 0, h: 0 } } else { .Nothing } }
+    if it.width == 0.0 || it.height == 0.0 { return .Nothing }
+    let w = it.width * squeeze
+    let h = it.height * squeeze
+    if it.key == 0 { return size(w, h) }
+    // NaN right after the view changed.
+    let age = now - a.album.since
+    let more = (w / it.picture_w.to_f32()).max(h / it.picture_h.to_f32())
+    if more > 1.02 && !it.whole {
+        if !it.moved { return size(w * GROWTH, h * GROWTH) }
+        return if more < GROWTH && !(age >= SETTLE_MS) { .Later { ms: SETTLE_MS - age } } else { size(w, h) }
+    }
+    if !it.moved || a.album.left > 0 || w * h * 2.0 > it.picture_w.to_f32() * it.picture_h.to_f32() { return .Nothing }
+    if squeeze == 1.0 && !(age >= SHRINK_MS) { .Later { ms: SHRINK_MS - age } } else { size(w, h) }
+}
+
+priv fn size(w: f32, h: f32) -> Lack { .Size { w: pixels_of(w), h: pixels_of(h) } }
+
+/// A little more than a whole number is rounding.
+priv fn pixels_of(side: f32) -> u32 { (side - 0.01).ceil().max(1.0).min(MAX_SIDE.to_f32()).to_u32() }

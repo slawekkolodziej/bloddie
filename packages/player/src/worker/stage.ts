@@ -3,6 +3,7 @@ import { Cmd, Listen, Op, type FromWorker, type ToWorker, type WorkerEvents } fr
 import { Animation, type Surface } from './animation.ts'
 import { pace } from './budget.ts'
 import { Engine, EngineError, LostError, Tick, type Core } from './engine.ts'
+import { foresee, give } from './load.ts'
 
 /** Framebuffers of animations nobody has seen for this long are freed. */
 const EVICT_MS = 5000
@@ -11,11 +12,6 @@ const DROP_MS = 10_000
 const PACE_FRAMES = 30
 /** Every trap leaks a little of the engine's stack and memory, so it is replaced after this many. */
 const MAX_TRAPS = 5
-
-/** Safari only got it in workers later than it got workers that draw. */
-const nextFrame: (run: (now: number) => void) => void = self.requestAnimationFrame
-  ? (run) => self.requestAnimationFrame(run)
-  : (run) => setTimeout(() => run(performance.now()), 16)
 
 export class Stage {
   #create: (wasmUrl: string | undefined) => Promise<Core>
@@ -52,6 +48,8 @@ export class Stage {
         // Downloads next to the first animation instead of after it.
         this.#load().catch(() => {})
         return
+      case Op.Core:
+        return give(message[1])
       case Op.Page:
         return this.#page(message[1], message[2])
       case Op.Add:
@@ -96,12 +94,13 @@ export class Stage {
 
   #add([, id, key, canvas, source, options]: ToWorker & { 0: Op.Add }) {
     let surface = this.#surfaces.get(key)
-    if (!surface) this.#surfaces.set(key, (surface = { canvas, context: undefined }))
-    options.loop ??= false
+    if (!surface) this.#surfaces.set(key, (surface = { canvas: canvas!, context: undefined }))
     const animation = new Animation(id, key, surface, source, options, () => this.#wake())
     this.#animations.set(id, animation)
     const bytes = animation.bytes()
-    bytes.catch(() => {})
+    const look = (content: string) => foresee(content, this.#wasmUrl)
+    look(animation.url ?? '')
+    bytes.then((data) => look(new TextDecoder('latin1').decode(data))).catch(() => {})
     this.#open(animation, bytes, this.#load())
   }
 
@@ -120,16 +119,19 @@ export class Stage {
     if (!moved) this.#emit(animation, 'ready', animation.info!)
     // Before the commands that arrived while it was loading: those were given later.
     const { autoplay } = animation.options
-    const begin = () => (this.#still(animation) ? animation.still() : autoplay && animation.command(Cmd.Play))
+    const begin = () => (this.#reduced && this.#respects(animation) ? animation.still() : autoplay && animation.command(Cmd.Play))
     const steps = animation.setup(moved)
     if (!moved) steps.splice(1, 0, begin)
     for (const step of steps) if (!animation.failed) this.#guard(animation, step)
+    // Those nobody sees come after all others.
+    this.#moved(animation)
     this.#wake()
     this.#flush()
   }
 
-  #still(animation: Animation) {
-    return this.#reduced && animation.options.autoplay && animation.options.reducedMotion !== 'ignore'
+  /** Whether it has to stand still for a user who wants less motion. */
+  #respects({ options }: Animation) {
+    return options.autoplay && options.reducedMotion !== 'ignore'
   }
 
   #page(hidden: boolean, reduced: boolean) {
@@ -138,11 +140,8 @@ export class Stage {
     this.#reduced = reduced
     for (const animation of this.#animations.values()) {
       this.#moved(animation)
-      if (!changed || !animation.engine || animation.failed) continue
-      if (this.#still(animation)) this.#guard(animation, () => animation.still())
-      else if (animation.options.autoplay && animation.options.reducedMotion !== 'ignore') {
-        this.#guard(animation, () => animation.command(Cmd.Play))
-      }
+      if (!changed || !animation.engine || animation.failed || !this.#respects(animation)) continue
+      this.#guard(animation, () => (reduced ? animation.still() : animation.command(Cmd.Play)))
     }
   }
 
@@ -156,7 +155,7 @@ export class Stage {
     if (this.#active(animation)) return
     const { visible, options } = animation
     const { offscreen = 'pause', hiddenTab = 'pause' } = options
-    if ((this.#hidden && hiddenTab === 'pause') || (!visible && offscreen === 'pause')) animation.last = 0
+    this.#guard(animation, () => animation.leave(!(this.#hidden && hiddenTab === 'pause') && (visible || offscreen !== 'pause')))
     animation.seen = performance.now()
     this.#sweep()
   }
@@ -182,7 +181,7 @@ export class Stage {
     this.#guard(animation, () => animation.close())
     const { canvas } = animation.surface
     // Releases the backing store; the canvas itself stays for the next player.
-    if (canvas) canvas.width = canvas.height = 1
+    canvas.width = canvas.height = 1
     if (!this.#animations.size) {
       this.#dropTimer = setTimeout(() => (this.#engine = undefined), DROP_MS)
     }
@@ -194,7 +193,8 @@ export class Stage {
     for (const animation of this.#animations.values()) {
       if (this.#wants(animation)) {
         this.#scheduled = true
-        return nextFrame((now) => this.#frame(now))
+        requestAnimationFrame((now) => this.#frame(now))
+        return
       }
     }
     // The pause until the next frame says nothing about the refresh rate.
@@ -233,18 +233,13 @@ export class Stage {
 
   #advance(animation: Animation, now: number) {
     let bits = 0
-    const { frame, loops, options } = animation
+    const { frame, loops } = animation
     if (animation.playing && this.#active(animation)) {
-      bits = animation.tick(now, options.offscreen === 'continue' || options.hiddenTab === 'continue')
+      bits = animation.tick(now)
       if (animation.listens & Listen.Frame && animation.frame !== frame) this.#emit(animation, 'frame', animation.frame)
       if (animation.listens & Listen.Loop && animation.loops !== loops && bits & Tick.Looped) this.#emit(animation, 'loop', animation.loops)
     }
-    if ((bits & Tick.Draw || animation.dirty) && animation.draw()) {
-      this.#renders++
-      if (!animation.surface.canvas) {
-        animation.bitmap().then((bitmap) => postMessage([[animation.id, 'bitmap', bitmap]], { transfer: [bitmap] }))
-      }
-    }
+    if ((bits & Tick.Draw || animation.dirty) && animation.draw()) this.#renders++
     if (bits & Tick.Completed) this.#emit(animation, 'complete', undefined)
   }
 
@@ -299,27 +294,20 @@ export class Stage {
     this.#events = []
   }
 
-  #stats() {
+  async #stats() {
+    const engine = await this.#engine?.catch(() => undefined)
     const all = [...this.#animations.values()]
     const count = (test: (animation: Animation) => unknown) => all.filter(test).length
-    const send = (memory: number) =>
-      postMessage([
-        [
-          0,
-          'stats',
-          {
-            wakeups: this.#wakeups,
-            renders: this.#renders,
-            busy: this.#busy,
-            loaded: count((a) => a.engine),
-            visible: count((a) => a.engine && a.visible),
-            playing: count((a) => a.playing && this.#active(a)),
-            memory,
-            framebuffers: all.reduce((sum, a) => sum + a.framebuffer, 0),
-          },
-        ],
-      ] satisfies FromWorker[])
-    if (this.#engine) this.#engine.then((engine) => send(engine.memory), () => send(0))
-    else send(0)
+    const stats = {
+      wakeups: this.#wakeups,
+      renders: this.#renders,
+      busy: this.#busy,
+      loaded: count((a) => a.engine),
+      visible: count((a) => a.engine && a.visible),
+      playing: count((a) => a.playing && this.#active(a)),
+      memory: engine?.memory ?? 0,
+      framebuffers: all.reduce((sum, a) => sum + a.framebuffer, 0),
+    }
+    postMessage([[0, 'stats', stats]] satisfies FromWorker[])
   }
 }

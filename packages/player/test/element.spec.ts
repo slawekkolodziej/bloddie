@@ -42,12 +42,7 @@ test('takes the ratio of the file, and CSS wins over both', async ({ page }) => 
 test('attributes are options, also later', async ({ page }) => {
   await show(page, '<bloddie-player src="SRC" segment="20,25" style="width:100px"></bloddie-player>', file({ markers: [{ cm: 'end', tm: 50, dr: 10 }] }))
   const frame = () =>
-    page.evaluate(() => {
-      const { canvas } = document.querySelector('bloddie-player')!.player!
-      const copy = new OffscreenCanvas(1, 1).getContext('2d')!
-      copy.drawImage(canvas, 0, 0)
-      return copy.getImageData(0, 0, 1, 1).data[0]
-    })
+    page.evaluate(async () => (await window.pixels(document.querySelector('bloddie-player')!.player!.canvas)).data[0])
   await expect.poll(frame).toBe(20)
   await page.evaluate(() => document.querySelector('bloddie-player')!.setAttribute('segment', 'end'))
   await expect.poll(frame).toBe(50)

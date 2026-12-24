@@ -17,11 +17,8 @@ function sign(text: string, { font = {}, doc = {}, animators = [] as object[] } 
 
 /** How many pixels have ink, and the average color of those that are solid. */
 function ink(stand: Stand, index = 0) {
-  return stand.page.evaluate((index) => {
-    const { canvas } = window.players[index]!
-    const copy = new OffscreenCanvas(canvas.width, canvas.height).getContext('2d')!
-    copy.drawImage(canvas, 0, 0)
-    const { data } = copy.getImageData(0, 0, canvas.width, canvas.height)
+  return stand.page.evaluate(async (index) => {
+    const { data } = await window.pixels(window.players[index]!.canvas)
     let [count, solid, r, g, b] = [0, 0, 0, 0, 0]
     for (let i = 0; i < data.length; i += 4) {
       if (data[i + 3]! > 0) count++

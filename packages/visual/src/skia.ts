@@ -1,8 +1,7 @@
 import { dirname, join } from "node:path"
 import type { CanvasKit as Kit } from "canvaskit-wasm"
 import canvaskit from "canvaskit-wasm/full"
-import type { Size } from "./corpus.ts"
-import type { EngineImage } from "./engine.ts"
+import type { EngineImage, ImageWant } from "./engine.ts"
 import { packageFile } from "./oracles.ts"
 
 // The package describes its CommonJS export as an ES default.
@@ -17,30 +16,24 @@ const straight = (k: Kit, w: number, h: number) => ({
 })
 
 /**
- * Node can't decode images, and the browser that does it for the player isn't here. With `fit`, this does what
+ * Node can't decode images, and the browser that does it for the player isn't here. This does what
  * packages/player/src/worker/images.ts has the browser do: crop to the declared shape, shrink to the size shown.
  */
-export async function decodeImage(bytes: Uint8Array, fit?: { declared: Size; shown: Size }): Promise<EngineImage> {
+export async function decodeImage(bytes: Uint8Array, { shown, declared }: ImageWant): Promise<EngineImage> {
   const k = await skia()
   const image = k.MakeImageFromEncoded(bytes)
   if (!image) throw new Error("not a readable image")
-  const [iw, ih] = [image.width(), image.height()]
-  let [cw, ch] = [iw, ih]
-  if (fit) {
-    const scale = Math.min(iw / fit.declared.w, ih / fit.declared.h)
-    if (scale > 0 && scale < Infinity) [cw, ch] = [Math.max(1, Math.round(fit.declared.w * scale)), Math.max(1, Math.round(fit.declared.h * scale))]
-  }
-  const [x, y] = [(iw - cw) >> 1, (ih - ch) >> 1]
-  const [w, h] = [Math.min(cw, fit?.shown.w ?? cw), Math.min(ch, fit?.shown.h ?? ch)]
-  if (w === cw && h === ch) {
-    const rgba = image.readPixels(x, y, straight(k, w, h)) as Uint8Array
-    image.delete()
-    return { w, h, rgba }
-  }
-  const surface = k.MakeSurface(w, h)!
+  let [cw, ch] = [image.width(), image.height()]
+  const scale = Math.min(cw / declared.w, ch / declared.h)
+  if (scale < Infinity) [cw, ch] = [Math.max(1, Math.round(declared.w * scale)), Math.max(1, Math.round(declared.h * scale))]
+  const [x, y] = [(image.width() - cw) >> 1, (image.height() - ch) >> 1]
+  const [w, h] = [Math.min(cw, shown.w || cw), Math.min(ch, shown.h || ch)]
   const mipped = image.makeCopyWithDefaultMipmaps()
-  surface.getCanvas().drawImageRectOptions(mipped, k.XYWHRect(x, y, cw, ch), k.XYWHRect(0, 0, w, h), k.FilterMode.Linear, k.MipmapMode.Linear)
-  const rgba = surface.getCanvas().readPixels(0, 0, straight(k, w, h)) as Uint8Array
+  const surface = k.MakeSurface(w, h)!
+  const canvas = surface.getCanvas()
+  if (w === cw && h === ch) canvas.drawImage(image, -x, -y)
+  else canvas.drawImageRectOptions(mipped, k.XYWHRect(x, y, cw, ch), k.XYWHRect(0, 0, w, h), k.FilterMode.Linear, k.MipmapMode.Linear)
+  const rgba = canvas.readPixels(0, 0, straight(k, w, h)) as Uint8Array
   for (const it of [mipped, image, surface]) it.delete()
   return { w, h, rgba }
 }

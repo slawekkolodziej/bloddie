@@ -64,39 +64,59 @@ parallel and shows the first frame when they are there.
   which it is entered. `blood/split` walks the call graph and moves everything that only those reach, so
   shared code stays in the core. The build fails if an entry is gone, or if a function that has to be fast
   for every file ends up outside of the core.
-- **To add a module**: a line there, a bit in `blood/dlist/modules.blood`, a rule in `eval.needs`, and
-  its URL in `load.ts`. Under about 2 KB it is not worth the request.
+- **To add a module**, add a line there and run `scripts/modules.sh`, which generates the bits and URLs
+  for Blood and the worker. Then answer its bit in `eval.needs` and look for it before every call into the
+  module. Under about 2 KB it is not worth the request.
 - **Gates, not lazy loading.** The core checks a mask before it calls into a module. Loading at the first
   call would have to be synchronous, which stalls every animation on the page, and a failed download would
   leave a call half done.
 - A download that fails leaves features out of the animations that wanted them, with one warning. The next
   animation tries again.
 
+## The first animation
+
+On a slow connection the order of downloads matters more than their size. `node test/load-cost.ts` in
+`packages/player` measures it with 4x slower CPUs, 1.6 Mbps and round trips of 150 ms, from creating the
+player to the first frame. For the median file from a website (docs/corpus.md): 0.7 s if it needs only the
+core, of which 0.6 s are the core itself, 0.8 s with a module or as an archive, and 1.8 s with 150 KB of
+embedded images.
+
+- **The page gets the core, the worker its own code, at the same time.** The page only starts the download
+  and hands over the compiled module; compiling happens on other threads. If that fails, the worker does it.
+- **Modules start from a guess.** As soon as the file is there the worker looks for a few words in it, the
+  lines with `?` in `scripts/modules.txt`, while the core is still arriving. The engine has the last word: a
+  module nobody guessed is loaded later, and one guessed wrong is not used.
+
+Each saves a round trip. Of 178 website files that need a module, 149 have all of theirs guessed; the rest
+are archives, whose text cannot be searched before the module that unpacks them is there.
+
 ## Images
 
-A file says how large an image is, which is often many times what the canvas shows. So the worker
-(`images.ts`) asks the engine which images a frame has and how many device pixels each covers, and decodes
-just that:
+A file says how large an image is, which is often many times what the canvas shows. So images are decoded
+for the canvas, and what is kept for later is their files. The engine plans that, in a module of its own
+(`album.blood`, `pictures.blood`); the worker (`images.ts`) downloads, decodes and hands over.
 
-- **When**: the first frame waits for its own images and no others. After that images are decoded a second
-  before they are seen. If one is late, the clock stands still instead of drawing a frame without it.
-- **Size**: the largest it gets on the canvas in the frames known so far, never more than the file has.
-  When the canvas grows, the old version stays until the sharper one is there; smaller ones wait 5 seconds.
-- **Quality**: `createImageBitmap` shrinks with all pixels taken into account in Chromium and Firefox. A test
-  picture tells browsers that skip some, which halve step by step instead.
-- **Memory**: 12 million pixels for the whole page, so 64 MB with the smaller copies the rasterizer makes. Beyond
-  it, what is needed last goes first, and off-screen animations before all others. Only images of the frame
-  on display may exceed it, and those are made smaller if together they are too large. The files stay in memory.
-- **Sharing**: animations of the same file or image address share pixels in the engine.
+- **When**: the first frame waits for its own images and no others. After that a few of the coming frames are
+  evaluated with each one drawn, and images are decoded a second before they are seen. If one is late, the
+  clock stands still instead of drawing a frame without it. Only a download does not hold it up.
+- **Size**: the largest it gets on the canvas in the frames known so far, never more than the file has. When
+  the canvas grows, the old version stays until the sharper one is there; smaller ones wait 5 seconds.
+- **Quality**: the browser halves an image until it fits, because in one step WebKit on Linux skips most
+  pixels. What does not have the shape the animation says is cropped to it, as in lottie-web.
+- **Memory**: there is one limit, 12 million pixels for the whole page, so 64 MB with the smaller copies the
+  rasterizer makes. Beyond it, what is needed last goes first, and animations out of sight before all others.
+  If the frames on display alone need more, all their images are decoded smaller. None is left out.
+- **Sharing**: animations with equal images have their pixels once.
 
 Firefox and Safari need the page's main thread for decoding, so there a busy page delays images.
 
 ## Size budget (gzip)
 
-Main-thread entry 3 KB, worker 6 KB, core 110 KB, each module 30 KB: one that outgrows this should be
-two. Text without embedded glyphs loads another 2 KB (`fonts.js`) next to the worker, and files with images
-4 KB (`images.js`). `pnpm build` prints all of them, also with brotli. `std.json` is not used in the engine: its exact
-float tables alone are 33 KB.
+Main-thread entry 3 KB, worker 6 KB, core 78.5 KB. Modules have their limits next to their names in
+`scripts/modules.txt`, about 5% above their size: raise one on purpose, or make two of it. Text without
+embedded glyphs loads another 2 KB (`fonts.js`) next to the worker, and files with images
+1.5 KB (`images.js`). `pnpm build` prints all of them, also with brotli. `std.json` is not used in the engine: its
+exact float tables alone are 33 KB.
 
 ## Failure
 

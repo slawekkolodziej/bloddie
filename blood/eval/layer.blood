@@ -26,7 +26,8 @@ priv fn layer(mut ev: Evaluator, comp: model.Comp, index: u64, scene: Scene, mut
         return
     }
     if !c.open && fx.len == 0 {
-        finish(mut out, c.start, alpha, blend)
+        // Blend modes in a plain shape layer reach what is below the layer, as in lottie-web and Skottie.
+        if alpha < 1.0 || blend != .Normal || !(l.kind is .Shape { .. }) { finish(mut out, c.start, alpha, blend) }
         return
     }
     let r = spread(out, fx, seal(mut out, c.start, c.open))

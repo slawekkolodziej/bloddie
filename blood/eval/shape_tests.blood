@@ -5,7 +5,7 @@ priv fn mk_square(mut c: model.Comp, size: f32) -> model.ShapeKind {
 }
 
 priv fn mk_line(mut c: model.Comp, x0: f32, y0: f32, x1: f32, y1: f32) -> model.ShapeKind {
-    .Path { bezier: mk_path(mk_poly(mut c, [x0, y0, x1, y1], false)), reversed: false }
+    .Path { bezier: mk_path(mk_poly(mut c, [x0, y0, x1, y1], false)) }
 }
 
 priv fn mk_fill(mut c: model.Comp, r: f32, g: f32, b: f32) -> model.ShapeKind {
@@ -29,7 +29,7 @@ priv fn mk_items(mut c: model.Comp, kinds: [model.ShapeKind]) -> model.Span {
 
 priv fn mk_group(mut c: model.Comp, kinds: [model.ShapeKind], tr: model.Transform) -> model.ShapeKind {
     let items = mk_items(mut c, kinds)
-    .Group { items, transform: mk_tr(mut c, tr) }
+    .Group { items, transform: mk_tr(mut c, tr), blend: 0 }
 }
 
 /// The frame of a lone shape layer centred on the canvas.
@@ -280,4 +280,25 @@ test "merges of many paths combine them all" (seed: u64) {
             }
         }
     }
+}
+
+/// Two squares `apart`, painted in a group of blend mode `blend`, over a bigger square.
+priv fn mk_blended(apart: f32, blend: u8) -> dlist.List {
+    let c = mk_comp()
+    let red = mk_fill(mut c, 1.0, 0.0, 0.0)
+    let a = mk_group(mut c, [mk_square(mut c, 10.0), red], mk_transform())
+    let pos = mk_vec(mut c, apart, 0.0)
+    let b = mk_group(mut c, [mk_square(mut c, 10.0), red], model.Transform { pos, ..mk_transform() })
+    let items = mk_items(mut c, [a, b])
+    let both: model.ShapeKind = .Group { items, transform: mk_tr(mut c, mk_transform()), blend }
+    mk_shapes(mut c, [both, mk_square(mut c, 40.0), red])
+}
+
+test "a group with a blend mode blends as one picture" {
+    assert shape_of(mk_blended(5.0, 0)) == "FFF"
+    let l = mk_blended(5.0, 1)
+    assert shape_of(l) == "F[FF]" && blend_at(l, 0) == .Normal && blend_at(l, 2) == .Normal && blend_at(l, 4) == .Multiply
+    // It takes no layer where nothing overlaps.
+    let l = mk_blended(20.0, 1)
+    assert shape_of(l) == "FFF" && blend_at(l, 0) == .Normal && blend_at(l, 1) == .Multiply && blend_at(l, 2) == .Multiply
 }
