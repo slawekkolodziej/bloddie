@@ -25,7 +25,7 @@ evaluation, so there is no garbage collector and nothing is allocated once warm.
 
 | What | Limit |
 |---|---|
-| Work in a frame, for all expressions together | 2 M steps, about 10 ms |
+| Work in a frame, for all expressions together | 2 M steps: 5 to 35 ms in files made to be slow, under 0.4 ms in real ones |
 | Expressions that evaluate each other | 48 deep |
 | Calls in one expression | 256 deep |
 | Nesting in the source | 100 |
@@ -42,7 +42,7 @@ expressions that are left keep their keyframes in that frame.
   groups and paths), by name, number, match name or member. Besides those: `sourceRectAtTime`, `key`, `nearestKey`,
   `smooth`, `loopIn` and `loopOut` with their durations, `wiggle`, `noise`, `toComp` and its relatives, `createPath`.
 - **Not supported**: `for...in`, `for...of`, classes, template strings, destructuring, spread, regular expressions beyond
-  plain characters and flags, `eval` of anything but a chain of members, text styles, gradient stops, layers in 3D
+  plain characters, `?` and flags, `eval` of anything but a chain of members, text styles, gradient stops, layers in 3D
   (`toComp` and the like ignore depth), and one value per character (`textIndex` is always 1).
 
 ## Not as in lottie-web
@@ -60,5 +60,4 @@ expressions that are left keep their keyframes in that frame.
 `cli expressions FILE FRAME` prints what every expression of a file comes to. `blood/expr/random_tests.blood` runs
 programs nobody would write, and `corpus_tests.blood` compiles those of every file in the corpus.
 
-`pnpm visual expression --all` draws them next to lottie-web. Skottie ignores expressions, so a file that agrees only
-with Skottie is wrong here.
+`pnpm visual expression --all` draws them next to lottie-web, their only judge: Skottie ignores expressions.
