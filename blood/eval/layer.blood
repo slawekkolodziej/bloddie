@@ -16,16 +16,8 @@ priv fn layer(mut ev: Evaluator, comp: model.Comp, index: u64, scene: Scene, mut
         c.fx = out.fx.len()
         if out.ops.len() == c.start { return }
     } else {
-        let base = effect_space(l, m, scene)
-        // Blurs and shadows bring in what lies outside the clip.
-        c.clip = scene.clip.inflate(effects_reach(comp, l, 0, scene.t) * reach_scale(base, scene))
-        let inner = Scene { clip: c.clip, ..scene }
-        c.open = masked(mut ev, comp, l, before_effects(comp, l, m, base, scene.t), inner, mut out)
-        c.fx = out.fx.len()
-        add_effects(mut ev, mut c, comp, l, m, base, scene, mut out)
-        add_styles(mut ev, mut c, comp, l, m, scene, mut out)
+        affected(mut ev, mut c, comp, l, m, scene, mut out)
         if out.ops.len() == c.start { return }
-        if !c.open && c.pending(out).len == 0 { let _ = clipped(mut ev, scene.clip, survey(out, c.start).bounds) }
     }
     let fx = c.pending(out)
     alpha *= c.alpha

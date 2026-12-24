@@ -11,6 +11,7 @@ priv fn mat_at(v: [f32], at: u64) -> geom.Mat {
 }
 
 /// How far a displacement map moves pixels.
+@inline(never)
 @overflow(wrap)
 priv fn map_reach(nums: Vec<f32>, m: dlist.Span) -> Reach {
     let .Some(v) = nums_at(nums, m, warp_nums(.Map)) else { return NO_REACH }
@@ -98,6 +99,7 @@ priv fn warp(mut l: Layer, mut s: FxScratch, kind: dlist.Warp, v: [f32], bounds:
 }
 
 /// Moves the pixels of the layer below the top one as the top one says.
+@inline(never)
 @overflow(wrap)
 priv fn displace(mut l: Layers, mut s: FxScratch, nums: Vec<f32>, m: dlist.Span, bounds: Area) {
     let .Some(v) = nums_at(nums, m, warp_nums(.Map)) else { return }

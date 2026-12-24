@@ -29,7 +29,7 @@ priv fn mk_affected(mut c: model.Comp) -> dlist.List {
     mk_frame(c, 0.0)
 }
 
-priv fn affected(name: str, ps: [[f32]]) -> dlist.List {
+priv fn mk_one(name: str, ps: [[f32]]) -> dlist.List {
     let c = mk_comp()
     mk_effect(mut c, name, ps)
     mk_affected(mut c)
@@ -47,16 +47,16 @@ priv fn styled(ty: u32, ps: [(str, [f32])]) -> dlist.List {
 }
 
 test "Fill, Tint and Invert color the paint itself, without a layer" {
-    let l = affected("ADBE Fill", [[0.0], [0.0], [0.0, 1.0, 0.0], [0.0], [0.0], [0.0], [0.5]])
+    let l = mk_one("ADBE Fill", [[0.0], [0.0], [0.0, 1.0, 0.0], [0.0], [0.0], [0.0], [0.5]])
     assert shape_of(l) == "F" && color_of(l, 0) == dlist.Color { r: 0.0, g: 1.0, b: 0.0, a: 0.5 }
     // Red's luma, halfway from blue to white.
-    let l = affected("ADBE Tint", [[0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [100.0]])
+    let l = mk_one("ADBE Tint", [[0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [100.0]])
     assert shape_of(l) == "F" && color_of(l, 0).r < 0.001 && near(color_of(l, 0).b, 0.21, 0.01)
-    let l = affected("ADBE Invert", [[1.0], [0.0]])
+    let l = mk_one("ADBE Invert", [[1.0], [0.0]])
     assert shape_of(l) == "F" && color_of(l, 0) == dlist.Color { r: 0.0, g: 1.0, b: 1.0, a: 1.0 }
 }
 
-priv fn costs_nothing(name: str, ps: [[f32]]) -> bool { shape_of(affected(name, ps)) == "F" }
+priv fn costs_nothing(name: str, ps: [[f32]]) -> bool { shape_of(mk_one(name, ps)) == "F" }
 
 test "effects that change nothing cost nothing" {
     assert costs_nothing("ADBE Tint", [[0.0], [1.0], [0.0]])
@@ -70,7 +70,7 @@ test "effects that change nothing cost nothing" {
 }
 
 test "a complete wipe leaves nothing" {
-    for name in ["ADBE Linear Wipe", "ADBE Radial Wipe", "ADBE Venetian Blinds"] { assert affected(name, [[100.0f32], [0.0]]).ops.len() == 0 }
+    for name in ["ADBE Linear Wipe", "ADBE Radial Wipe", "ADBE Venetian Blinds"] { assert mk_one(name, [[100.0f32], [0.0]]).ops.len() == 0 }
 }
 
 test "neighbouring matrices and curves become one effect" {
@@ -105,7 +105,7 @@ test "blurs and shadows scale and turn with the layer, and widen its bounds" {
     assert near(dx, 10.0, 0.01) && near(dy, 0.0, 0.01)
     // The square covers 30..50 across.
     assert near(bounds_at(l, 2).x1, 60.0, 1.1)
-    let l = affected("ADBE Gaussian Blur 2", [[20.0], [2.0], [0.0]])
+    let l = mk_one("ADBE Gaussian Blur 2", [[20.0], [2.0], [0.0]])
     let .Blur { sigma_x, sigma_y, .. } = l.fx[0] else {
         assert false
         return
@@ -124,7 +124,7 @@ test "a shadow shows even when its layer is off canvas" {
 }
 
 test "a Transform effect moves the content without a layer" {
-    let l = affected("ADBE Geometry2", [[0.0, 0.0], [10.0, 5.0], [1.0], [50.0], [100.0], [0.0], [0.0], [0.0], [50.0]])
+    let l = mk_one("ADBE Geometry2", [[0.0, 0.0], [10.0, 5.0], [1.0], [50.0], [100.0], [0.0], [0.0], [0.0], [50.0]])
     assert shape_of(l) == "F" && bounds_at(l, 0) == mk_rect(50.0, 45.0, 60.0, 55.0) && color_of(l, 0).a == 0.5
 }
 
@@ -138,7 +138,7 @@ test "Set Matte keeps what another layer covers" {
 }
 
 test "Corner Pin maps the layer onto four points" {
-    let l = affected("ADBE Corner Pin", [[0.0, 0.0], [40.0, 0.0], [0.0, 10.0], [40.0, 10.0]])
+    let l = mk_one("ADBE Corner Pin", [[0.0, 0.0], [40.0, 0.0], [0.0, 10.0], [40.0, 10.0]])
     assert shape_of(l) == "[[F]]" && bounds_at(l, 4) == mk_rect(40.0, 40.0, 80.0, 50.0)
     // From the unit square's corners back onto the layer's.
     let own = l.nums.view_of()[13..22]

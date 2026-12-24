@@ -100,6 +100,22 @@ priv fn effect_space(l: model.Layer, m: geom.Mat, scene: Scene) -> geom.Mat {
     if l.kind is .Shape { .. } || l.kind is .Text { .. } { scene.view } else { m }
 }
 
+/// Draws the layer's content through its effects and styles. All of this code is reached from here
+/// only, so that files without any never have to load it.
+@inline(never)
+priv fn affected(mut ev: Evaluator, mut c: Chain, comp: model.Comp, l: model.Layer, m: geom.Mat, scene: Scene, mut out: dlist.List) {
+    let base = effect_space(l, m, scene)
+    // Blurs and shadows bring in what lies outside the clip.
+    c.clip = scene.clip.inflate(effects_reach(comp, l, 0, scene.t) * reach_scale(base, scene))
+    c.open = masked(mut ev, comp, l, before_effects(comp, l, m, base, scene.t), Scene { clip: c.clip, ..scene }, mut out)
+    c.fx = out.fx.len()
+    add_effects(mut ev, mut c, comp, l, m, base, scene, mut out)
+    add_styles(mut ev, mut c, comp, l, m, scene, mut out)
+    if !c.open && c.pending(out).len == 0 && out.ops.len() > c.start {
+        let _ = clipped(mut ev, scene.clip, survey(out, c.start).bounds)
+    }
+}
+
 /// Applies the layer's effects, top to bottom. `m` places the layer and `base` is its [[effect_space]];
 /// Transform effects are already part of how the content was drawn.
 @cold
