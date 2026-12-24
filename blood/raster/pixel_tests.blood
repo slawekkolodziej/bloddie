@@ -85,6 +85,17 @@ test "one-pixel helpers agree with exact math for every byte pair" {
     }
 }
 
+test "one translucent pixel among long opaque and clear runs is always converted" {
+    for at in 0u64..105 {
+        let row: Vec<u8> = []
+        for i in 0u64..105 {
+            row.push_u32_le(if i == at { 0x8040_2008 } else if i % 2 == 0 { 0 } else { 0xFF00_0000 })
+        }
+        unpremultiply_row(mut row)
+        assert px_at(row, at) == ref_unpremultiply(0x8040_2008)
+    }
+}
+
 test "unpremultiply is exact for every alpha and channel, vector and scalar" {
     for a in 1u32..256 {
         let row: Vec<u8> = []
