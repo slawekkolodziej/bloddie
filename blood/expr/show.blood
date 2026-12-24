@@ -126,29 +126,44 @@ priv fn show(mut s: Script, mut comp: model.Comp, e: u32, t: f64) {
         set_num(mut comp, at + i, x.v[i])
     }
     if role == N_POSITION && p.keys.len > 1 && comp.layers[s.refs[e].layer].auto_orient {
-        let d = heading(comp, p, t)
-        for i in 0..2u32 { set_num(mut comp, at + p.dims + i, x.v[i] + d.v[i]) }
+        let (dx, dy) = heading(comp, p, t)
+        set_num(mut comp, at + p.dims, x.v[0] + dx)
+        set_num(mut comp, at + p.dims + 1, x.v[1] + dy)
     }
 }
 
 @inline(never)
 priv fn set_num(mut comp: model.Comp, i: u32, x: f64) { comp.nums[i] = x.to_f32() }
 
-/// Where a property was going at frame `t`, or before that if it stands still. Like in lottie-web, the
-/// direction is that of the keyframes, also under an expression.
+/// Where the keyframes of a position go at frame `t`, as a vector of any length. One that stands still keeps the
+/// direction it arrived in, or if it has not moved yet, has the one it will leave in. Like in lottie-web, an
+/// expression does not change it.
 @overflow(wrap)
-priv fn heading(comp: model.Comp, p: model.Prop, t: f64) -> Nums {
-    let last = p.keys.at + p.keys.len - 1
-    let at = limit(t, comp.keys[p.keys.at].t.to_f64(), comp.keys[last].t.to_f64() - 0.01)
-    let i = locate(comp, p.keys, at).key
-    loop {
-        let a = sample(comp, p, at)
-        let b = sample(comp, p, at + 0.01)
-        for k in 0..2u64 { b.v[k] -= a.v[k] }
-        if b.v[0] != 0.0 || b.v[1] != 0.0 || i <= p.keys.at { return b }
-        at = comp.keys[i].t.to_f64() - 0.01
-        i -= 1
+priv fn heading(comp: model.Comp, p: model.Prop, t: f64) -> (f64, f64) {
+    let seg = locate(comp, p.keys, t)
+    let before = seg.key - p.keys.at
+    for n in 0..p.keys.len {
+        let k = comp.keys[if n <= before { seg.key - n } else { p.keys.at + n }]
+        if k.hold { continue }
+        let u = if n == 0 { eased(comp, k, 0, seg.u) } else if n <= before { 1.0 } else { 0.0 }
+        // Not quite at an end, where a curve without a handle has no direction.
+        let s = if k.spatial == model.NONE { 0.0 } else { limit(along(comp, k, u), 0.001, 0.999) }
+        let x = slope(comp, k, 0, s)
+        let y = slope(comp, k, 1, s)
+        if x != 0.0 || y != 0.0 { return (x, y) }
     }
+    (0.0, 0.0)
+}
+
+/// How fast number `i` of a motion path changes, `s` of the way along its curve.
+@inline(never) @overflow(wrap)
+priv fn slope(comp: model.Comp, k: model.Key, i: u32, s: f64) -> f64 {
+    let way = num(comp, k.to + i) - num(comp, k.from + i)
+    if k.spatial == model.NONE { return way }
+    let a = num(comp, k.spatial + i)
+    let c = num(comp, k.spatial + 2 + i)
+    let r = 1.0 - s
+    r * r * a + 2.0 * r * s * (way + c - a) - s * s * c
 }
 
 /// The path that expression `e` holds, or else `p` at frame `t`.

@@ -1,6 +1,6 @@
-/// The parsed composition. Immutable after parsing, except for slot overrides. Everything lives in
-/// flat pools and refers to other things by `u32` index, so loading is a handful of allocations and
-/// evaluation walks contiguous memory.
+/// The parsed composition. Immutable after parsing, except for slot overrides and the results of
+/// expressions. Everything lives in flat pools and refers to other things by `u32` index, so loading is a
+/// handful of allocations and evaluation walks contiguous memory.
 ///
 /// What the parser promises: every index is valid; parent, matte and precomp links have no cycles;
 /// key times of a track strictly increase, and its last key holds. A property missing from the file

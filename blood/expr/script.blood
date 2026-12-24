@@ -1,8 +1,8 @@
 /// The expressions of one composition, compiled, and everything they work with.
 namespace expr
 
-/// Work per frame for all expressions together, about one per operation: some 20 milliseconds.
-priv const FUEL: u64 = 1 << 21
+/// Work per frame for all expressions together, about one per operation: some 10 milliseconds.
+priv const FUEL: u64 = 1 << 20
 /// Expressions that read each other's properties, and functions called by native ones.
 priv const MAX_DEPTH: u32 = 48
 

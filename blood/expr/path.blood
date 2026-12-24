@@ -90,7 +90,7 @@ priv const PIECES: u32 = 64
 @overflow(wrap)
 priv fn walk(mut s: Script, d: Value, n: u32, share: f64) -> (f64, f64, f64, f64) {
     let curves = if d.b() != 0 { n } else { n - 1 }
-    spend(mut s, curves.to_u64() * PIECES.to_u64() / 2)
+    spend(mut s, curves.to_u64() * PIECES.to_u64() * 4)
     let total: f64 = 0.0
     let goal: f64 = 0.0
     let x = coord(s, d, 0)

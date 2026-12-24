@@ -344,6 +344,62 @@ test "a slot may change what an expression reads, or bring one" {
     assert alpha_of(h, id, 0.0) == 128
 }
 
+/// Whether files `a` and `b` look the same but for rounding, and not empty, in some frames.
+priv fn look_alike(a: str, b: str) -> bool {
+    let h = ready()
+    let shots: Vec<Vec<u8>> = []
+    for file in [a.clone(), b.clone()] {
+        let id = load(h, file).to_u32()
+        assert view_size(h, id, 100, 100, 0, 0.5, 0.5) == 0
+        for frame in [9.0f32, 0.0, 3.0, 4.5, 7.0] {
+            let px = std.Vec.zeroed_u8(100 * 100 * 4)
+            let r: [i32; 4] = [0; 4]
+            assert command(h, id, 3, frame, 0.0) == 0
+            assert render(h, id, 1, mut px, mut r) >= 0
+            let ink: u64 = 0
+            for x in px { ink += x.to_u64() }
+            assert ink > 0
+            shots.push(move px)
+        }
+    }
+    for i in 0u64..5 {
+        for k in 0..shots[i].len() { if shots[i][k].to_i32() - shots[i + 5][k].to_i32() > 1 || shots[i + 5][k].to_i32() - shots[i][k].to_i32() > 1 { return false } }
+    }
+    true
+}
+
+/// Two seconds of 100 by 100 at 10 frames a second.
+priv fn film(assets: str, layers: str) -> str {
+    "{\"fr\":10,\"ip\":0,\"op\":20,\"w\":100,\"h\":100,\"assets\":[$assets],\"layers\":[$layers]}"
+}
+
+/// A layer whose position, rotation and outline have keyframes, each with `x` after them.
+priv fn moving(x: str) -> str {
+    let ease = "\"i\":{\"x\":[0.4],\"y\":[1]},\"o\":{\"x\":[0.6],\"y\":[0]}"
+    let outline = "\"c\":true,\"i\":[[0,0],[0,0],[0,0]],\"o\":[[0,0],[9,4],[0,0]]"
+    "{\"ty\":4,\"ao\":1,\"ip\":0,\"op\":20,\"ks\":{\"p\":{\"k\":[{\"t\":0,\"s\":[20,20,0],\"to\":[20,0,0],\"ti\":[0,-20,0],$ease},{\"t\":8,\"s\":[70,70,0]}]$x},\"r\":{\"k\":[{\"t\":2,\"s\":[0],$ease},{\"t\":9,\"s\":[70]}]$x}},\"shapes\":[{\"ty\":\"sh\",\"ks\":{\"k\":[{\"t\":1,\"s\":[{$outline,\"v\":[[0,0],[20,0],[0,9]]}],$ease},{\"t\":6,\"s\":[{$outline,\"v\":[[0,0],[30,5],[0,20]]}]}]$x}},{\"ty\":\"fl\",\"c\":{\"k\":[1,0,0,1]},\"o\":{\"k\":100}}]}"
+}
+
+test "an expression that fails, or leaves the value as it is, looks like the keyframes" {
+    let plain = film("", moving(""))
+    for x in ["nothing.here", "while (true) {}", "var $$bm_rt = value;", "var $$bm_rt = time > 0.5 ? value : nothing;"] {
+        assert look_alike(film("", moving(",\"x\":\"$x\"")), plain)
+    }
+    assert !look_alike(film("", moving(",\"x\":\"var $$bm_rt = valueAtTime(time / 2);\"")), plain)
+}
+
+/// A layer that shows composition `id`, whose first frame is `start`.
+priv fn shown(id: str, start: str) -> str {
+    "{\"ty\":0,\"refId\":\"$id\",\"ip\":0,\"op\":20,\"st\":$start,\"w\":100,\"h\":100,\"ks\":{}}"
+}
+
+test "a composition shown twice has the expressions of either time" {
+    let layers = moving(",\"x\":\"var $$bm_rt = valueAtTime(time * 2);\"")
+    let one = "{\"id\":\"a\",\"layers\":[$layers]}"
+    let two = "{\"id\":\"b\",\"layers\":[$layers]}"
+    assert look_alike(film(one, "${shown("a", "0")},${shown("a", "-4")}"), film("$one,$two", "${shown("a", "0")},${shown("b", "-4")}"))
+}
+
 test "styles nobody touched never show, even if their module comes after a frame or a slot changes" {
     let slotted = TINY.replace("\"o\":{\"a\":0,\"k\":100}", "\"o\":{\"a\":0,\"k\":100,\"sid\":\"fade\"}")
     let all = "{\"ty\":0,\"s\":{\"k\":3}},{\"ty\":1,\"d\":{\"k\":5}},{\"ty\":2},{\"ty\":3},{\"ty\":4}"
