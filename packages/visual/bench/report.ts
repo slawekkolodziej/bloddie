@@ -2,12 +2,13 @@ import { writeFileSync } from "node:fs"
 import { cpus } from "node:os"
 import { basename, join } from "node:path"
 import { ensureDir, OUT } from "../src/paths.ts"
-import type { GpuStatus } from "./browser.ts"
+import type { GpuStatus, Mode } from "./browser.ts"
 import type { FrameCost } from "./frames.ts"
 import type { LoadCost } from "./loading.ts"
 import type { EngineCost } from "./native.ts"
 
 export interface BenchResults {
+  mode: Mode
   machine: string
   browser: string
   gpu: GpuStatus
@@ -27,31 +28,42 @@ export interface BenchResults {
 /** More than this and the player isn't drawing the same animation, so its time says little. */
 const DIFFERENT = 5
 
+const ABOUT: Record<Mode, string> = {
+  headless: "on the GPU, at the cost of a desktop with a compositor.",
+  xvfb: "an X server without a GPU, which copies every changed pixel once more on the CPU. Real computers don't.",
+  software: "everything drawn by the CPU.",
+}
+
+function engineTable(r: BenchResults): [string, string[][]] {
+  const rows = Object.entries(r.engine).map(([f, { native: n, wasm, error }]) => [
+    basename(f).replace(/\.\w+$/, "").slice(0, 40),
+    ...(n ? [n.eval, n.raster, n.full, n.parse, wasm!].map(ms) : [error ?? "failed", "", "", "", ""]),
+  ])
+  return ["The engine alone, mean ms per frame", [["file", "native eval", "native raster", "native raster, all of it", "native parse", "wasm in Node"], ...rows]]
+}
+
 /** Prints the tables and writes the same as a page. */
 export function writeReport(r: BenchResults): string {
   const files = Object.keys(r.frames)
   const players = Object.keys(r.frames[files[0]])
-  const fair = files.filter((f) => players.every((p) => !r.frames[f][p].error && (r.frames[f][p].wrong ?? 0) <= DIFFERENT))
+  const fair = files.filter((f) => players.every((p) => !r.frames[f][p].error && (r.frames[f][p].wrong ?? Infinity) <= DIFFERENT))
   const cell = (cost: FrameCost, value: number) => (cost.error ? "failed" : `${ms(value)}${(cost.wrong ?? 0) > DIFFERENT ? "*" : ""}`)
+  const short = (f: string) => f.replace(/^real\/website\//, "").replace(/(\/data)?\.\w+$/, "").slice(0, 40)
+  const mean = (values: number[]) => values.reduce((sum, v) => sum + v, 0) / values.length
   const frameTable = (value: (c: FrameCost) => number) => [
     ["file", ...players],
-    ...files.map((f) => [f.replace(/^real\/website\//, "").replace(/(\/data)?\.\w+$/, "").slice(0, 40), ...players.map((p) => cell(r.frames[f][p], value(r.frames[f][p])))]),
-    ["geometric mean", ...players.map((p) => ms(geometricMean(files.map((f) => value(r.frames[f][p])))))],
-    [`same, ${fair.length} files all draw right`, ...players.map((p) => ms(geometricMean(fair.map((f) => value(r.frames[f][p])))))],
+    ...files.map((f) => [short(f), ...players.map((p) => cell(r.frames[f][p], value(r.frames[f][p])))]),
+    [`geometric mean of ${fair.length} files`, ...players.map((p) => ms(geometricMean(fair.map((f) => value(r.frames[f][p])))))],
+    [`arithmetic mean of the same`, ...players.map((p) => ms(mean(fair.map((f) => value(r.frames[f][p])))))],
   ]
+  const others = players.filter((p) => p.startsWith("lottie-web"))
+  const lost = fair.filter((f) => r.frames[f].bloddie.cpu > Math.min(...others.map((p) => r.frames[f][p].cpu)))
+  const taken = files.map((f) => r.frames[f].bloddie.taken ?? 0)
   const sections: [title: string, rows: string[][]][] = [
     ["CPU of the whole browser, ms per frame at 60 fps (idle page subtracted)", frameTable((c) => c.cpu)],
+    ...(files.some((f) => r.frames[f].bloddie.gpu) ? [["GPU, ms per frame, on top of that", frameTable((c) => c.gpu)] as [string, string[][]]] : []),
     ["Script on the calling thread, mean ms per frame", frameTable((c) => c.script)],
-    [
-      "The engine alone, mean ms per frame",
-      [
-        ["file", "native eval", "native raster", "native raster, all of it", "native parse", "wasm in Node"],
-        ...files.map((f) => {
-          const { native: n, wasm, error } = r.engine[f]
-          return [basename(f).replace(/\.\w+$/, "").slice(0, 40), ...(n ? [n.eval, n.raster, n.full, n.parse, wasm!].map(ms) : [error ?? "failed", "", "", "", ""])]
-        }),
-      ],
-    ],
+    ...(Object.keys(r.engine).length ? [engineTable(r)] : []),
     ...Object.entries(r.loading).map(([rate, costs]): [string, string[][]] => [
       `Page load of ${basename(r.loaded ?? "")}, main thread slowed ${rate}`,
       [
@@ -61,15 +73,18 @@ export function writeReport(r: BenchResults): string {
     ]),
   ]
   const facts = [
-    `${r.machine}, Chromium ${r.browser}, longest side ${r.side} px.`,
+    `${r.machine}, Chromium ${r.browser}, longest side ${r.side} px, mode ${r.mode}: ${ABOUT[r.mode]}`,
     r.gpu.accelerated
-      ? `GPU in use, per chrome://gpu: ${r.gpu.renderer}; canvas, rasterization and WebGL hardware accelerated.`
-      : `NO GPU: ${r.gpu.renderer}; canvas ${r.gpu.canvas}, WebGL ${r.gpu.webgl}. Rows for lottie-web and skottie webgl are software-rendered and slower than on a real computer.`,
+      ? `GPU in use, per chrome://gpu: ${r.gpu.renderer}; canvas, compositing, rasterization and WebGL hardware accelerated.`
+      : `NO GPU: ${r.gpu.renderer}; canvas ${r.gpu.canvas}, compositing ${r.gpu.compositing}, WebGL ${r.gpu.webgl}. Rows for lottie-web and skottie webgl are software-rendered and slower than on a real computer.`,
     `Load average ${Math.min(...r.load).toFixed(0)} to ${Math.max(...r.load).toFixed(0)} on ${cpus().length} threads. Players took turns; every figure is the best of several rounds.`,
+    `Means are over the ${fair.length} of ${files.length} files that every player draws right.`,
+    `Bloddie costs more than the better of lottie-web's renderers on ${lost.length} of these ${fair.length}${lost.length ? ": " + lost.map((f) => `${short(f)} (${ms(r.frames[f].bloddie.cpu)} against ${ms(Math.min(...others.map((p) => r.frames[f][p].cpu)))})`).join(", ") : ""}.`,
+    `"bloddie" is the shipped player in its worker. It took on ${(100 * Math.min(...taken)).toFixed(0)}% or more of the frames it was asked for.`,
     `* more than ${DIFFERENT}% of the picture is clearly wrong, so the time is for a different animation.`,
   ]
   if (files.length < r.planned) facts.push(`TIME RAN OUT: ${files.length} of ${r.planned} files measured.`)
-  const file = join(ensureDir(OUT), `bench-${r.side}.html`)
+  const file = join(ensureDir(OUT), `bench-${r.mode}-${r.side}.html`)
   writeFileSync(file, html(facts, sections))
   return [...facts, "", ...sections.flatMap(([title, rows]) => [title, text(rows), ""]), file].join("\n")
 }

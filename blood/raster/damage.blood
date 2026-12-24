@@ -77,9 +77,14 @@ priv fn mix_paint(h: u64, l: dlist.List, paint: dlist.Paint) -> u64 {
     x
 }
 
+/// Where effects draw, all of them together, and how far the widest carries pixels.
+@derive(Copy)
+priv struct Effects { priv area: Area, priv reach: i32 }
+
 /// Describes every op of a list, in order.
 @overflow(wrap)
-priv fn mark_ops(mut marks: Vec<Mark>, mut scopes: Vec<Scope>, l: dlist.List, mut images: Images, modules: u32) {
+priv fn mark_ops(mut marks: Vec<Mark>, mut scopes: Vec<Scope>, l: dlist.List, mut images: Images, modules: u32) -> Effects {
+    let effects = Effects { area: NO_AREA, reach: 0 }
     let canvas = canvas_area(l.width, l.height)
     let now = Scope { hash: modules.to_u64(), clip: canvas, reach: NO_REACH, layer: canvas, whole: NO_AREA }
     // Tables are rare, so a change in any of them counts for every effect.
@@ -91,6 +96,7 @@ priv fn mark_ops(mut marks: Vec<Mark>, mut scopes: Vec<Scope>, l: dlist.List, mu
         let h = now.hash
         let own = NO_AREA
         let everywhere = false
+        let carried: i32 = 0
         let mode = dlist.Blend.Normal
         match l.ops[i] {
             .Fill { path, rule, paint, blend, bounds } => {
@@ -133,7 +139,9 @@ priv fn mark_ops(mut marks: Vec<Mark>, mut scopes: Vec<Scope>, l: dlist.List, mu
                     // Effects read the layer's edges.
                     for f in run_of(l.fx, fx) { h = mix(h, f.hash()) }
                     h = mix_area(mix(h, nums), layer)
-                    own = area_spread(layer, fx_total(l, fx, modules))
+                    let r = fx_total(l, fx, modules)
+                    carried = std.num.max(std.num.max(r.left, r.right), std.num.max(r.top, r.bottom))
+                    own = area_spread(layer, r)
                 }
             }
             .PopMatte(matte) => {
@@ -155,14 +163,15 @@ priv fn mark_ops(mut marks: Vec<Mark>, mut scopes: Vec<Scope>, l: dlist.List, mu
         if !area_is_empty(part) && !area_is_empty(now.whole) { part = now.whole }
         let area = area_intersect(area_spread(part, now.reach), canvas)
         marks.push(Mark { hash: mix(h, mode.hash()), area })
+        if carried > 0 { effects = Effects { area: area_union(effects.area, area), reach: std.num.max(effects.reach, carried) } }
     }
+    effects
 }
-
 
 /// Covers every pixel that changes from `a` to `b`. Ops before the first and after the last
 /// difference are taken as unchanged. What is left is compared in place, or else redrawn whole.
 @overflow(wrap)
-priv fn changed(a: Vec<Mark>, b: Vec<Mark>, mut parts: Vec<Area>) {
+priv fn changed(a: Vec<Mark>, b: Vec<Mark>, effects: Effects, mut parts: Vec<Area>) {
     let na = a.len()
     let nb = b.len()
     let least = std.num.min(na, nb)
@@ -175,17 +184,23 @@ priv fn changed(a: Vec<Mark>, b: Vec<Mark>, mut parts: Vec<Area>) {
         if i < na - tail { redraw(mut parts, a[i].area) }
         if i < nb - tail { redraw(mut parts, b[i].area) }
     }
-    // What lies in several parts is worked on for each, so they have to save a quarter.
+    // What lies in several parts is worked on for each, so they have to save a quarter. Effects do so for more
+    // than the part itself.
     let all = NO_AREA
     let pixels: u64 = 0
     for p in parts {
         all = area_union(all, p)
-        pixels += area_pixels(p)
+        pixels += area_pixels(with_effects(p, effects))
     }
-    if parts.len() > 1 && pixels * 4 > area_pixels(all) * 3 {
+    if parts.len() > 1 && pixels * 4 > area_pixels(with_effects(all, effects)) * 3 {
         parts.clear()
         parts.push(all)
     }
+}
+
+/// What is worked on to draw `a`.
+priv fn with_effects(a: Area, e: Effects) -> Area {
+    if area_is_empty(area_intersect(a, e.area)) { a } else { area_spread(a, even_reach(e.reach)) }
 }
 
 /// How many rectangles a frame is redrawn in at most.

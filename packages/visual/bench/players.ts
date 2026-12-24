@@ -7,6 +7,8 @@ import { Engine, type EngineImage } from "../src/engine.ts"
 
 export interface Drawing {
   draw(frame: number): void | Promise<void>
+  /** For a player that draws in a worker: ends when it has drawn, and answers how many frames it has taken on so far. */
+  settle?(): Promise<number>
 }
 
 export interface Subject {
@@ -21,7 +23,26 @@ export interface Subject {
 type Adapter = (subject: Subject) => Promise<Drawing>
 
 export const players: Record<string, Adapter> = {
+  /** As shipped, in its worker. It is told the frame, as a page that scrubs would, because it cannot be told the time. */
   async bloddie({ url, w, h, first, stage }) {
+    const { Player, stats } = await load("/player/index.js")
+    const target = canvas(stage, w, h)
+    const player = new Player(target, { src: url })
+    await new Promise((resolve, reject) => {
+      player.on("ready", resolve)
+      player.on("error", reject)
+    })
+    return {
+      draw: (frame) => player.seek(first + frame),
+      async settle() {
+        for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame)
+        return (await stats()).wakeups
+      },
+    }
+  },
+
+  /** The same engine on the page's thread, for what drawing takes there. */
+  async "bloddie page"({ url, w, h, first, stage }) {
     const engine = new Engine(await WebAssembly.compileStreaming(fetch("/player/engine.whole.wasm")))
     const animation = engine.load(await bytes(url))
     for (const [index, source] of animation.imageSources().entries()) if (source.startsWith("data:")) animation.supply(index, await decode(source))
