@@ -1,0 +1,270 @@
+/**
+ * What an animation at the top of a page costs it, on a slow connection and a slow device, from a cold cache:
+ *
+ *     node test/page-cost.ts FILE.json ...
+ *     LIGHTHOUSE=/path/to/node_modules/lighthouse node test/page-cost.ts FILE.json ...
+ *
+ * The same page is built with Vite in several ways: with an empty box, the live player, compiled animations
+ * without and with their picture and with `priority`, and both builds of lottie-web. Variants take turns. As in the player's load-cost.ts,
+ * the server is slow by itself and the browser shares its cores with busy loops, since Chromium slows neither
+ * workers nor their network down. HEAVY=1 gives the page a stylesheet, a script and a main image of its own, as
+ * most have, for the variants with `priority` to compete with. With LIGHTHOUSE, that measures the same pages with its mobile preset, which
+ * simulates the slowness; SLOW=1 makes it measure what really happened behind the slow server.
+ */
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { cpus, tmpdir } from 'node:os'
+import { basename, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { crc32, deflateSync, gzipSync } from 'node:zlib'
+import { chromium } from '@playwright/test'
+import { build, type InlineConfig } from 'vite'
+
+const { LIGHTHOUSE } = process.env
+const RUNS = Number(process.env.RUNS ?? 5)
+const SLOW = !LIGHTHOUSE || !!process.env.SLOW
+/** Seconds to watch it play. */
+const PLAY = Number(process.env.PLAY ?? 2)
+const HEAVY = !!process.env.HEAVY
+const [RTT, KBIT, CPU] = SLOW ? [150, 1600, 4] : [0, 0, 1]
+const CORES = 4
+const variants = (process.env.VARIANTS ?? 'none,live,compiled,priority,picture,picture-priority,lottie,lottie-light').split(',')
+
+const here = (path: string) => fileURLToPath(new URL(path, import.meta.url))
+const temp = mkdtempSync(join(tmpdir(), 'page-cost-'))
+const text = 'Teams use it to plan their week, share what they learned and see where the time goes. It works next to the tools they already have, and it is ready in a few minutes. '
+const { default: bloddie } = (await import('../dist/index.js' as string)) as typeof import('../src/plugin.ts')
+
+const size = (file: string) => {
+  const { w, h } = JSON.parse(readFileSync(file, 'utf8'))
+  return [w, h]
+}
+const page = (box: string, script: string, [w, h]: number[]) => `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Plan your week</title><meta name="description" content="A page like many">
+<link rel="icon" href="data:,"><link rel="stylesheet" href="./page.css">${HEAVY ? '<script type="module" src="./app.js"></script>' : ''}${script && `<script type="module" src="./${script}"></script>`}</head>
+<body><h1>Plan your week together</h1><p>${text}</p>${HEAVY ? '<img src="./photo.png" alt="" width="360" height="200" style="width:100%;height:auto">' : ''}<div class="box" style="aspect-ratio:${w}/${h}">${box}</div><main>${`<p>${text.repeat(3)}</p>`.repeat(6)}</main></body></html>`
+
+/** Noise that compresses by about half, always the same. */
+let seed = 1
+const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647
+const words = (n: number) => Array.from({ length: n }, () => 'c' + Math.floor(random() * 1e9).toString(36))
+const heavyCss = () => words(4200).map((name) => `.${name}{margin:${Math.floor(random() * 99)}px}`).join('')
+const heavyScript = () => `document.documentElement.dataset.words = ${JSON.stringify(words(16000).join(' '))}.length`
+function heavyImage() {
+  const [w, h] = [360, 200]
+  const rows = Buffer.concat(Array.from({ length: h }, () => Buffer.concat([Buffer.of(0), Buffer.from(Array.from({ length: w }, () => Math.floor(random() * 256)))])))
+  const chunk = (type: string, data: Buffer) => {
+    const all = Buffer.concat([Buffer.alloc(4), Buffer.from(type), data, Buffer.alloc(4)])
+    all.writeUInt32BE(data.length)
+    all.writeUInt32BE(crc32(all.subarray(4, -4)), all.length - 4)
+    return all
+  }
+  const header = Buffer.from([0, 0, 0, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0])
+  header.writeUInt32BE(w)
+  header.writeUInt32BE(h, 4)
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))])
+}
+
+async function prepare(file: string, variant: string) {
+  const root = join(temp, basename(file), variant)
+  mkdirSync(root, { recursive: true })
+  copyFileSync(file, join(root, 'file.json'))
+  const [w, h] = size(file)
+  const tag = `<bloddie-player src="./file.json" autoplay loop width="${w}" height="${h}"></bloddie-player>`
+  const lottie = (path: string) => `import lottie from '${here('../node_modules/lottie-web/' + path)}'
+import path from './file.json?url'
+lottie.loadAnimation({ container: document.querySelector('.box'), renderer: 'svg', loop: true, autoplay: true, path })`
+  const [box, script, code, plugins] = (
+    {
+      none: ['', '', '', []],
+      live: [tag.replace('./file.json', './file-as-it-is.json'), 'main.js', `import ${JSON.stringify(here('../../player/dist/element.js'))}`, []],
+      compiled: [tag, '', '', [bloddie({ still: false })]],
+      picture: [tag, '', '', [bloddie()]],
+      priority: [tag.replace(' autoplay', ' priority autoplay'), '', '', [bloddie({ still: false })]],
+      'picture-priority': [tag.replace(' autoplay', ' priority autoplay'), '', '', [bloddie()]],
+      lottie: ['', 'main.js', lottie('build/player/lottie.js'), []],
+      'lottie-light': ['', 'main.js', lottie('build/player/lottie_light.js'), []],
+    } as Record<string, [string, string, string, NonNullable<InlineConfig['plugins']>]>
+  )[variant.replace(/-(low|main)$/, '')]!
+  writeFileSync(join(root, 'page.css'), 'body{margin:0 auto;max-width:42rem;padding:1rem;font:1rem/1.6 system-ui,sans-serif}.box{width:100%;max-height:60vh}bloddie-player{width:100%;height:100%}' + (HEAVY ? heavyCss() : ''))
+  if (HEAVY) {
+    writeFileSync(join(root, 'app.js'), heavyScript())
+    writeFileSync(join(root, 'photo.png'), heavyImage())
+  }
+  if (script) writeFileSync(join(root, script), code)
+  writeFileSync(join(root, 'index.html'), page(box, script, [w, h]))
+  await build({ root, base: './', logLevel: 'error', build: { assetsInlineLimit: 0 }, plugins })
+  // Hints that ask to be sent after everything else, and those that only the core and the file get.
+  const html = join(root, 'dist/index.html')
+  if (variant.endsWith('-low')) writeFileSync(html, readFileSync(html, 'utf8').replaceAll(' data-bloddie', ' fetchpriority="low" data-bloddie'))
+  if (variant.endsWith('-main')) writeFileSync(html, readFileSync(html, 'utf8').replace(/<link [^>]*data-bloddie href="[^"]*(worker|binary)[^>]*>/g, ''))
+  if (variant === 'live') copyFileSync(file, join(root, 'dist/file-as-it-is.json'))
+}
+
+/** One narrow line for everything that is being sent, a packet each in turn. */
+const waiting: { left: number; done: () => void }[] = []
+let timer: ReturnType<typeof setTimeout> | undefined
+let credit = 0
+let then = 0
+function pump() {
+  const now = performance.now()
+  credit += ((now - then) * KBIT!) / 8
+  then = now
+  while (credit > 0 && waiting.length) {
+    const next = waiting.shift()!
+    const packet = Math.min(1400, next.left)
+    next.left -= packet
+    credit -= packet
+    if (next.left > 0) waiting.push(next)
+    else next.done()
+  }
+  timer = waiting.length ? setTimeout(pump, 2) : undefined
+}
+const send = (bytes: number) =>
+  new Promise<void>((done) => {
+    if (!KBIT) return done()
+    waiting.push({ left: bytes, done })
+    if (timer) return
+    credit = 0
+    then = performance.now()
+    timer = setTimeout(pump, 2)
+  })
+
+const types: Record<string, string> = { html: 'text/html', js: 'text/javascript', css: 'text/css', wasm: 'application/wasm', json: 'application/json', svg: 'image/svg+xml' }
+const packed = new Map<string, Buffer>()
+let log: number[] = []
+const server = createServer(async (request, response) => {
+  const path = new URL(request.url!, 'http://x').pathname
+  const file = join(temp, path.endsWith('/') ? path + 'index.html' : path)
+  if (!existsSync(file)) return void response.writeHead(404).end()
+  if (!packed.has(file)) packed.set(file, gzipSync(readFileSync(file), { level: 9 }))
+  const body = packed.get(file)!
+  if (RTT) await new Promise((done) => setTimeout(done, RTT))
+  await send(300)
+  response.writeHead(200, { 'content-type': types[file.split('.').pop()!] ?? 'application/octet-stream', 'content-encoding': 'gzip', 'content-length': body.length, 'cache-control': 'max-age=31536000' })
+  for (let at = 0; at < body.length; at += 7000) {
+    const piece = body.subarray(at, at + 7000)
+    await send(piece.length)
+    response.write(piece)
+  }
+  response.end()
+  log.push(body.length)
+})
+await new Promise<void>((done) => server.listen(0, () => done()))
+const origin = `http://localhost:${(server.address() as { port: number }).port}`
+
+const busy: ChildProcess[] = []
+/** Runs what starts a browser so that the browser gets one part in CPU of a few cores. */
+async function slowly<T>(start: () => Promise<T>) {
+  if (CPU === 1) return start()
+  const first = cpus().length - CORES
+  const cores = Array.from({ length: CORES }, (_, i) => first + i)
+  spawnSync('taskset', ['-apc', cores.join(','), `${process.pid}`])
+  if (!busy.length) for (const core of cores) for (let i = 1; i < CPU!; i++) busy.push(spawn('taskset', ['-c', `${core}`, 'sh', '-c', 'while :; do :; done']))
+  const result = await start()
+  spawnSync('taskset', ['-apc', `0-${first - 1}`, `${process.pid}`])
+  return result
+}
+
+const median = (all: number[]) => all.sort((a, b) => a - b)[all.length >> 1]!
+type Row = Record<string, number>
+const LONGEST = 20_000
+
+/** Notes when the animation is on the screen, by what each player does to the page. */
+function watch() {
+  const t: any = ((window as any).times = { shift: 0, lcp: 0, fcp: 0, runs: 0, what: '' })
+  const on = (type: string, each: (entry: any) => void) => new PerformanceObserver((list) => list.getEntries().forEach(each)).observe({ type, buffered: true })
+  on('layout-shift', (entry) => (t.shift += entry.value))
+  on('largest-contentful-paint', (entry) => Object.assign(t, { lcp: entry.startTime, what: entry.element?.tagName }))
+  on('paint', (entry) => entry.name === 'first-contentful-paint' && (t.fcp = entry.startTime))
+  t.tbt = 0
+  on('longtask', (entry) => (t.tbt += entry.duration - 50))
+  const look = () => {
+    const box = document.querySelector('.box')
+    const player: any = box?.querySelector('bloddie-player')
+    const still = player?.querySelector('img')
+    const runs = player ? (still ? still.style.visibility === 'hidden' : player.player?.info) : box?.querySelector('svg g')
+    // Its frame is on the screen in the frame after the next.
+    if (runs) requestAnimationFrame(() => requestAnimationFrame(() => (t.runs = performance.now())))
+    else setTimeout(look, 10)
+  }
+  look()
+}
+
+async function own(url: string, variant: string, browser: Awaited<ReturnType<typeof chromium.launch>>): Promise<Row> {
+  const context = await browser.newContext({ viewport: { width: 412, height: 823 }, deviceScaleFactor: 1.75, isMobile: true })
+  const tab = await context.newPage()
+  const said: string[] = []
+  tab.on('console', (message) => said.push(message.text()))
+  tab.on('pageerror', (error) => said.push(error.message))
+  const session = await context.newCDPSession(tab)
+  await session.send('Performance.enable')
+  await tab.addInitScript(watch)
+  await tab.goto(url)
+  if (variant !== 'none') await tab.waitForFunction(() => (window as any).times.runs, undefined, { timeout: LONGEST }).catch(() => {
+    throw new Error(`${url} never played: ${said.join('; ')}`)
+  })
+  await tab.waitForTimeout(500)
+  const times: Row = await tab.evaluate(() => (window as any).times)
+  // From here on it only plays.
+  const task = async () => (await session.send('Performance.getMetrics')).metrics.find((m) => m.name === 'TaskDuration')!.value * 1000
+  const loading = await task()
+  await tab.waitForTimeout(PLAY * 1000)
+  const playing = PLAY && ((await task()) - loading) / PLAY
+  await context.close()
+  return { ...times, loading, playing }
+}
+
+async function lighthouse(url: string, launch: () => Promise<{ port: number; kill(): void }>): Promise<Row> {
+  const { default: run } = await import(join(LIGHTHOUSE!, 'core/index.js'))
+  const chrome = await launch()
+  try {
+    const { lhr } = await run(url, { port: chrome.port, onlyCategories: ['performance'], logLevel: 'silent', ...(SLOW && { throttlingMethod: 'provided' }) })
+    if (lhr.runtimeError) throw new Error(lhr.runtimeError.message)
+    const of = (id: string) => lhr.audits[id]?.numericValue ?? 0
+    return {
+      score: lhr.categories.performance.score * 100,
+      fcp: of('first-contentful-paint'),
+      lcp: of('largest-contentful-paint'),
+      speed: of('speed-index'),
+      tbt: of('total-blocking-time'),
+      shift: of('cumulative-layout-shift'),
+      work: of('mainthread-work-breakdown'),
+    }
+  } finally {
+    chrome.kill()
+  }
+}
+
+try {
+  const files = process.argv.slice(2)
+  for (const file of files) for (const variant of variants) await prepare(file, variant)
+  const { launch } = LIGHTHOUSE ? await import(join(LIGHTHOUSE, '../chrome-launcher/dist/index.js')).catch(() => import(process.env.CHROME_LAUNCHER!)) : { launch: undefined }
+  const chrome = () => slowly(() => launch({ chromePath: chromium.executablePath(), chromeFlags: ['--headless=new', '--no-sandbox'] })) as Promise<{ port: number; kill(): void }>
+  const browser = LIGHTHOUSE ? undefined : await slowly(() => chromium.launch())
+  const rows = new Map<string, Row[]>()
+  for (let i = 0; i < RUNS; i++) {
+    for (const file of files) {
+      for (const variant of variants) {
+        const url = `${origin}/${basename(file)}/${variant}/dist/`
+        log = []
+        const row = LIGHTHOUSE ? await lighthouse(url, chrome) : await own(url, variant, browser!)
+        rows.set(url, [...(rows.get(url) ?? []), { ...row, requests: log.length, kb: log.reduce((a, b) => a + b, 0) / 1024 }])
+      }
+    }
+  }
+  for (const file of files) {
+    console.log(`\n${basename(file)}, ${(gzipSync(readFileSync(file), { level: 9 }).length / 1024).toFixed(1)} KB gzip`)
+    for (const variant of variants) {
+      const all = rows.get(`${origin}/${basename(file)}/${variant}/dist/`)!
+      const cells = Object.keys(all[0]!).map((key) => (typeof all[0]![key] === 'string' ? `${key} ${all[0]![key]}` : `${key} ${median(all.map((row) => row[key]!)).toFixed(key === 'shift' ? 3 : key === 'kb' ? 1 : 0)}`))
+      console.log(`  ${variant.padEnd(13)}${cells.map((cell) => cell.padEnd(12)).join('')}`)
+    }
+  }
+  await browser?.close()
+} finally {
+  for (const child of busy) child.kill()
+  server.close()
+  rmSync(temp, { recursive: true, force: true })
+}

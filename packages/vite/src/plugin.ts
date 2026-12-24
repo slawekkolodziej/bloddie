@@ -3,11 +3,12 @@
  * in HTML get a compiled file and, where that works, a picture of the first frame. In development both play the
  * source.
  */
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Plugin, ResolvedConfig, Rolldown } from 'vite'
 import type { Moment } from './compile.ts'
+import { IMAGES, moduleUrls } from '../../player/src/worker/modules.ts'
 import { css, picture, type CompiledAnimation } from './markup.ts'
 import { dataUri, prepare, type Limits, type Prepared } from './prepare.ts'
 
@@ -22,6 +23,7 @@ const DEFAULTS: Limits = { inline: 4096, most: 40_000 }
 /** What all pictures of one page may add to it. */
 const PAGE = 12_000
 
+const names = Object.keys(moduleUrls)
 const runtime = fileURLToPath(new URL('../dist/runtime/', import.meta.url))
 const QUERY = /\.(json|lottie)\?(.*&)?bloddie(&|$)/
 const TAG = /<bloddie-player((?:\s+[^\s=>"']+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+))?)*)\s*>/g
@@ -67,6 +69,17 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
 
   const file = (name: string, source: Uint8Array | string) => emit.emitFile({ type: 'asset', name, source })
 
+  /** The animations in a page whose files are there: where their tags are, and what they need. */
+  async function* tags(html: string, page: string) {
+    for (const match of html.matchAll(TAG)) {
+      const attributes = attributesOf(match[1]!)
+      const { src } = attributes
+      if (!src || !/\.(json|lottie)$/.test(src) || /^\w+:|^\/\//.test(src)) continue
+      const path = [src[0] === '/' ? join(config.root, src) : join(dirname(page), src), join(config.publicDir, src)].find((path) => existsSync(path))
+      if (path) yield { match, attributes, it: await get(path, attributes) }
+    }
+  }
+
   const main: Plugin = {
     name: 'bloddie',
     enforce: 'pre',
@@ -97,7 +110,8 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
     },
 
     async resolveId(id, importer) {
-      if (id === '/@bloddie/client') return runtime + 'client.js'
+      const own = /^\/@bloddie\/(client|element)$/.exec(id)
+      if (own) return `${runtime}${own[1]}.js`
       if (!QUERY.test(id)) return
       const [path, query] = id.split('?')
       const found = await this.resolve(path!, importer, { skipSelf: true })
@@ -126,33 +140,54 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
     transformIndexHtml: {
       // After Vite: it would not find files that this has only just made.
       order: 'post',
-      async handler(html, { filename }) {
+      async handler(html, { filename, bundle }) {
         if (!/<bloddie-player\b/.test(html)) return
         const build = config.command === 'build'
         const url = (name: string) => (config.base === './' || !config.base ? relative(dirname(relative(config.root, filename)), name) || name : config.base + name)
+        /** A file of the player, by what it is called and what is in it: the name alone could be anybody's. */
+        const part = (name: string) => {
+          const source = readFileSync(runtime + name)
+          const [stem, extension] = name.split('.')
+          const same = Object.values(bundle ?? {}).find(
+            ({ fileName, ...file }) => fileName.includes(stem!) && fileName.endsWith(extension!) && (extension === 'js' || (file.type === 'asset' && source.equals(Buffer.from(file.source)))),
+          )
+          return same && url(same.fileName)
+        }
+        const hints = new Set<string | undefined>()
+        let compiled = true
         let left = PAGE
         let result = ''
         let at = 0
-        for (const match of html.matchAll(TAG)) {
-          const attributes = attributesOf(match[1]!)
+        for await (const { match, attributes, it } of tags(html, filename)) {
           const { src } = attributes
-          const path = src && !/^\w+:|^\/\//.test(src) ? [src[0] === '/' ? join(config.root, src) : join(dirname(filename), src), join(config.publicDir, src)].find((path) => existsSync(path)) : undefined
-          if (!path || !/\.(json|lottie)$/.test(path)) continue
-          const it = await get(path, attributes)
           const animation: CompiledAnimation = { src: src!, width: it.width, height: it.height }
           if (build) animation.src = url(emit.getFileName(file(it.name + it.extension, it.data))) + it.hash
           if (it.still) {
             animation.stillFrame = it.still.frame
-            const inline = !build || (it.still.size <= limits.inline && it.still.size <= left)
+            // Behind the hints, a picture in a file of its own would come late.
+            const most = Math.min(left, 'priority' in attributes ? limits.inline * 4 : limits.inline)
+            const inline = !build || it.still.size <= most
             if (inline) left -= it.still.size
             animation.still = inline ? dataUri(it.still.svg) : url(emit.getFileName(file(it.name + '.svg', it.still.svg)))
+          }
+          compiled &&= it.extension === '.blo'
+          if (build && 'priority' in attributes) {
+            hints.add(animation.src.replace(/#.*/, ''))
+            hints.add(part('worker.js'))
+            const needs = Number(it.hash.slice(1))
+            names.forEach((name, i) => needs & (1 << i) && hints.add(part(name + '.wasm')))
+            if (needs & IMAGES) hints.add(part('images.js'))
           }
           let tag = match[0].replace(/(\ssrc\s*=\s*)("[^"]*"|'[^']*'|[^\s"'>]+)/, (_, before) => `${before}"${animation.src}"`)
           if (!('width' in attributes || 'height' in attributes) && it.width) tag = tag.replace(/\s*>$/, ` width="${it.width}" height="${it.height}">`)
           result += html.slice(at, match.index) + tag + picture(animation, attributes)
           at = match.index + match[0].length
         }
-        const style = `<style>${css}</style>`
+        // With other animations on the page, only the browser finds out which of the two cores it takes.
+        if (hints.size && compiled && !html.slice(at).includes('<bloddie-player')) hints.add(part('lean.wasm'))
+        // `fetch` for everything, since the worker does not see what is preloaded. It finds them in the HTTP cache.
+        const links = [...hints].map((href) => href && `<link rel="preload" as="fetch" crossorigin data-bloddie href="${href}">`).join('')
+        const style = `<style>${css}</style>${links}`
         result += html.slice(at)
         // Early, so that every style of the page wins, but the charset has to be within the first kilobyte.
         const place = [/<meta\s+charset[^>]*>/i, /<head[^>]*>/i, /<html[^>]*>/i, /^/].find((place) => place.test(result))!
@@ -167,14 +202,20 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
       reports.clear()
     },
   }
-  return [main, loader]
-}
 
-/** Puts the loader into pages. Before Vite, which bundles it. */
-const loader: Plugin = {
-  name: 'bloddie:loader',
-  transformIndexHtml: {
-    order: 'pre',
-    handler: (html) => (/<bloddie-player\b/.test(html) ? [{ tag: 'script', attrs: { type: 'module', src: '/@bloddie/client' }, injectTo: 'head' }] : undefined),
-  },
+  /** What starts the player. Before Vite, which bundles it. */
+  const loader: Plugin = {
+    name: 'bloddie:loader',
+    transformIndexHtml: {
+      order: 'pre',
+      async handler(html, { filename }) {
+        let left = html.match(/<bloddie-player\b/g)?.length
+        if (!left) return
+        // Without a picture there is nothing to see until the player is there, so it should not wait.
+        for await (const { it, attributes } of tags(html, filename)) if (it.still && !('priority' in attributes)) left--
+        return [{ tag: 'script', attrs: { type: 'module', src: `/@bloddie/${left ? 'element' : 'client'}` }, injectTo: 'head' }]
+      },
+    },
+  }
+  return [main, loader]
 }
