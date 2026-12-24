@@ -48,6 +48,12 @@ pub fn Chain.settle(mut c: Chain, mut out: dlist.List) -> geom.Rect {
     r
 }
 
+/// Applies the waiting effects, then lowers what may still matter to `clip`.
+pub fn Chain.clip_next(mut c: Chain, clip: geom.Rect, mut out: dlist.List) {
+    let _ = c.settle(mut out)
+    c.clip = clip
+}
+
 /// After drawing onto the open layer: effects used along the way are not waiting ones.
 pub fn Chain.drawn(mut c: Chain, r: geom.Rect, mut out: dlist.List) {
     c.fx = out.fx.len()
@@ -182,7 +188,7 @@ pub fn Chain.repaint(c: Chain, m: [f32; 20], mut out: dlist.List) -> bool {
             .Fill { blend, .. } => mixes_linearly(blend)
             .Pop { blend, fx, .. } => fx.len == 0 && mixes_linearly(blend)
             .PopMatte { mode } => mode == .Alpha || mode == .AlphaInverted
-            .Image { .. } => false
+            .Image { .. } | .PopMap { .. } => false
             .Push { .. } | .PushClip { .. } | .PopClip => true
         }
         if !plain { return false }

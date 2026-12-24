@@ -40,9 +40,9 @@ priv struct Curve { in_black: f32, in_white: f32, power: f32, out_black: f32, ou
 priv fn curve_at(comp: model.Comp, a: Args, i: u64, clips: u64) -> Curve {
     let out_black = a.num(comp, i + 3, 0.0)
     let out_white = a.num(comp, i + 4, 1.0)
-    // 1 is on. A curve that goes down clips the other way round.
-    let black = if a.num(comp, clips, 1.0) == 1.0 { unit(out_black) } else if out_black <= out_white { 0.0 } else { 1.0 }
-    let white = if a.num(comp, clips + 1, 1.0) == 1.0 { unit(out_white) } else if out_black <= out_white { 1.0 } else { 0.0 }
+    // 2 is off; 3 is off for 32-bit color only. A curve that goes down clips the other way round.
+    let black = if a.num(comp, clips, 1.0) != 2.0 { unit(out_black) } else if out_black <= out_white { 0.0 } else { 1.0 }
+    let white = if a.num(comp, clips + 1, 1.0) != 2.0 { unit(out_white) } else if out_black <= out_white { 1.0 } else { 0.0 }
     Curve {
         in_black: a.num(comp, i, 0.0), in_white: a.num(comp, i + 1, 1.0), power: 1.0 / a.num(comp, i + 2, 1.0).max(0.001)
         out_black, out_white, low: black.min(white), high: black.max(white)

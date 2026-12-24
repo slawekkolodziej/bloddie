@@ -7,6 +7,7 @@ priv const MAX_EFFECTS: u32 = 64
 priv enum EffectKind {
     Unknown, Fill, Tint, Tritone, Stroke, Levels, EasyLevels, Shadow, Blur, RadialWipe, Matte, Brightness, Hue
     Invert, Gray, Ramp, Transform, Threshold, Shift, LinearWipe, Blinds, Choke
+    Pin, Tile, Bulge, Displace
 }
 
 /// By match name, and for files without one by the number bodymovin gives it.
@@ -37,6 +38,10 @@ priv fn kind_of(comp: model.Comp, e: model.Effect) -> EffectKind {
         "ADBE Linear Wipe" => .LinearWipe
         "ADBE Venetian Blinds" => .Blinds
         "ADBE Simple Choker" => .Choke
+        "ADBE Corner Pin" => .Pin
+        "ADBE Tile" => .Tile
+        "ADBE Bulge" => .Bulge
+        "ADBE Displacement Map" => .Displace
         _ => match e.ty {
             20 => .Tint
             21 => .Fill
@@ -45,6 +50,7 @@ priv fn kind_of(comp: model.Comp, e: model.Effect) -> EffectKind {
             24 => .Levels
             25 => .Shadow
             26 => .RadialWipe
+            27 => .Displace
             28 => .Matte
             29 => .Blur
             _ => .Unknown
@@ -156,6 +162,13 @@ priv fn add_effects(mut ev: Evaluator, mut c: Chain, comp: model.Comp, l: model.
             .RadialWipe => radial_wipe(mut c, comp, a, own, mut out)
             .Stroke => stroke_masks(mut ev, mut c, comp, l, a, carried(m, base, own), mut out)
             .Matte => set_matte(mut ev, mut c, comp, a, scene, mut out)
+            .Pin | .Tile => {
+                // They bring the picture in from anywhere, but only what the rest can use matters now.
+                c.clip_next(scene.clip.inflate(effects_reach(comp, l, i + 1, scene.t) * reach_scale(base, scene)), mut out)
+                if kind is .Pin { corner_pin(mut c, comp, l, a, own, mut out) } else { motion_tile(mut c, comp, l, a, own, mut out) }
+            }
+            .Bulge => bulge(mut c, comp, a, own, mut out)
+            .Displace => displacement(mut ev, mut c, comp, l, a, own, scene, mut out)
         }
         if c.colors_nothing(out) { c.widen(frame_of(comp, l, own), mut out) }
     }
@@ -229,24 +242,30 @@ priv fn moved(comp: model.Comp, a: Args) -> geom.Mat {
 @overflow(wrap)
 priv fn stretch_of(m: geom.Mat) -> f32 { geom.vec2(m.a, m.b).len() + geom.vec2(m.c, m.d).len() }
 
-/// How far from the clip, in layer units, effects and styles may take pixels from.
+/// Effects measure in layer units and styles in the composition's: whichever is larger.
+priv fn reach_scale(base: geom.Mat, scene: Scene) -> f32 { stretch_of(base).max(stretch_of(scene.view)) }
+
+/// How far from the clip styles and effects from `first` on may take pixels from, in their units.
 @cold
 @overflow(wrap)
-priv fn effects_reach(comp: model.Comp, l: model.Layer, t: f32) -> f32 {
+priv fn effects_reach(comp: model.Comp, l: model.Layer, first: u64, t: f32) -> f32 {
     let far: f32 = 0.0
     let at = l.effects.at.to_u64()
-    for i in 0..effect_count(l) {
+    for i in first..effect_count(l) {
         let e = comp.effects[at + i]
         let a = args_of(e.params, t)
         far += match kind_of(comp, e) {
             .Blur => a.num(comp, 0, 0.0).abs()
             .Shadow => a.num(comp, 3, 0.0).abs() + a.num(comp, 4, 0.0).abs()
             .Choke => a.num(comp, 1, 0.0).abs() + 1.0
+            .Bulge => 2.0 * a.num(comp, 0, 0.0).abs().max(a.num(comp, 1, 0.0).abs())
+            .Displace => if a.num(comp, 6, 0.0) != 0.0 { ANYWHERE } else { a.num(comp, 2, 0.0).abs().max(a.num(comp, 4, 0.0).abs()) }
+            .Pin | .Tile => ANYWHERE
             _ => 0.0
         }
     }
-    let first = l.styles.at.to_u64()
-    for i in first..first + l.styles.len.to_u64() {
+    let styles = l.styles.at.to_u64()
+    for i in styles..styles + l.styles.len.to_u64() {
         let a = args_of(comp.styles[i].params, t)
         far += 2.0 * (a.named(comp, "d", 0.0).abs() + a.named(comp, "s", 0.0).abs())
     }

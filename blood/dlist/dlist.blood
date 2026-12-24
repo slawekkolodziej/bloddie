@@ -81,6 +81,25 @@ pub enum Fx {
     Outline { color: Color, width: f32 }
     /// Moves the layer's edge inward.
     Shrink { by: f32 }
+    /// Moves pixels: redraws all of the layer's `Push` bounds from what the layer holds in them.
+    Warp { kind: Warp, m: Span }
+}
+
+/// Where each pixel comes from. All start with thirteen numbers: the matrices from device to layer
+/// space and back, and how many source pixels become one. Their own follow, in layer space.
+@derive(Copy, Eq, Show)
+@repr(u8)
+pub enum Warp {
+    /// A row-major 3x3 projective map from result to source.
+    Pin
+    /// Tile x, y, width, height; layer width, height; result x0, y0, x1, y1; mirrored (0 or 1); how far
+    /// every other column is moved down, then every other row right, in tiles.
+    Tile
+    /// Center x, y; radius x, y; then the curve: 1/R, 1/asin(1/R), exponent, sign.
+    Bulge
+    /// Only in `PopMap`. Layer width, height; farthest move x, y; channel for x, y (0..10: red, green, blue,
+    /// alpha, luma, hue, lightness, saturation, one, half, zero); 1 if the layer wraps around.
+    Map
 }
 
 @derive(Copy, Eq, Show)
@@ -97,6 +116,9 @@ pub enum Op {
     Pop { alpha: f32, blend: Blend, fx: Span, bounds: geom.Rect }
     /// Multiplies the layer below by the top layer, which is dropped.
     PopMatte { mode: Matte }
+    /// Moves the pixels of the layer below by the colors of the top layer, which is dropped. `m` is
+    /// for [[Warp]]'s `Map`.
+    PopMap { m: Span }
 }
 
 /// Buffers are cleared and refilled every frame; after the first frames nothing allocates.
