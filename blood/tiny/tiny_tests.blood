@@ -1,0 +1,56 @@
+namespace tiny
+
+priv fn still(v: [f32]) -> flat.Tracks { flat.Tracks { all: [flat.Track.fixed(v, 0.0625)] } }
+priv fn bytes_of(v: [f32]) -> flat.Tracks { flat.Tracks { all: [flat.Track.fixed(v, flat.BYTE)] } }
+
+/// A square of 10 that goes from 0 to 40 in the second half of ten frames, from a layer that is there from frame 2 on.
+priv fn scene(move pen: Option<flat.Pen>) -> flat.Scene {
+    let pos = flat.Track { d: 2, keys: [flat.Key { t: 5.0, ease: .Linear }, flat.Key { t: 10.0, ease: .Hold }], v: [0.0, 0.0, 40.0, 0.0], grid: 0.0625 }
+    let square = flat.Shape { verbs: [.Move, .Line, .Line, .Line, .Close], pts: flat.Track.fixed([0.0, 0.0, 10.0, 0.0, 10.0, 10.0, 0.0, 10.0], 0.0625) }
+    let ink: flat.Node = .Draw { path: 0, even_odd: false, blend: 0, paint: .Solid { color: bytes_of([1.0, 0.0, 0.0]) }, alpha: bytes_of([1.0]), pen: move pen }
+    let moved: flat.Node = .Place { steps: [.Moving { link: 0 }], inside: [ink] }
+    flat.Scene {
+        width: 100.0, height: 50.0, fps: 25.0, first: 0.0, last: 10.0
+        links: [flat.Link { anchor: still([0.0, 0.0]), pos: flat.Tracks { all: [pos] }, scale: still([1.0, 1.0]), turn: still([0.0]), skew: still([0.0, 0.0]) }]
+        paths: [square]
+        nodes: [.Show { at: [2.0, 1e9], inside: [moved] }]
+    }
+}
+
+priv fn pad() -> Pad {
+    Pad { mats: [], nums: [], dash: [], path: geom.Path.new(), line: geom.Path.new(), outline: geom.Path.new(), scratch: geom.Scratch.new(), sizes: [] }
+}
+
+/// What the one thing in the picture covers on a canvas of twice the size, if there is one.
+priv fn shown(move pen: Option<flat.Pen>, t: f32) -> Option<geom.Rect> {
+    let film = read(flat.write(scene(move pen), []).view_of())
+    let (p, l) = (pad(), dlist.List.new())
+    frame(film, t, 200, 100, mut p, mut l)
+    if l.ops.len() == 1 && l.ops[0] is .Fill { bounds, .. } { .Some(bounds) } else { .None }
+}
+
+priv fn box(x0: f32, y0: f32, x1: f32, y1: f32) -> Option<geom.Rect> { .Some(geom.Rect { x0, y0, x1, y1 }) }
+
+test "what the compiler writes is drawn where and when it belongs" {
+    assert shown(.None, 1.0) == .None
+    assert shown(.None, 2.0) == box(0.0, 0.0, 20.0, 20.0)
+    assert shown(.None, 7.5) == box(40.0, 0.0, 60.0, 20.0)
+    assert shown(.None, 10.0) == box(80.0, 0.0, 100.0, 20.0)
+}
+
+test "a trimmed line is a part of the path" {
+    let trim = flat.Trim { from: still([10.0]), len: still([10.0]), all: still([40.0, 40.0]) }
+    let pen = flat.Pen { width: still([2.0]), cap: 0, join: 0, miter: 4.0, offset: still([0.0]), dashes: flat.Tracks { all: [] }, trim: .Some(trim) }
+    // The right side, one unit to either side.
+    assert shown(.Some(move pen), 3.0) == box(18.0, 0.0, 22.0, 20.0)
+}
+
+test "a file that ends too early gives an empty picture" {
+    let data = flat.write(scene(.None), [])
+    for n in 0..data.len() {
+        let film = read(data[0..n])
+        let (p, l) = (pad(), dlist.List.new())
+        frame(film, 3.0, 200, 100, mut p, mut l)
+        assert l.ops.len() <= 1
+    }
+}

@@ -13,7 +13,7 @@ const dist = process.env.TINY_DIST ?? join(ROOT, "packages/tiny/dist")
 /** `draw` for a 2D canvas or `raster` for blood/tiny. */
 const backend = process.env.TINY_BACKEND ?? "draw"
 /** Which browser draws. */
-const kind = (process.env.TINY_BROWSER ?? "chromium") as "chromium" | "firefox" | "webkit"
+const kind = (process.env.TINY_BROWSER || "chromium") as "chromium" | "firefox" | "webkit"
 const tmp = mkdtempSync(join(tmpdir(), "bloddie-tiny."))
 const server = await serveStatic({ "/dist/": dist, "/file/": tmp }, { "/": "<!doctype html>" })
 let browser: Browser | undefined

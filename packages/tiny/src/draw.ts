@@ -42,6 +42,12 @@ const mul = (m: Matrix, [a, b, c, d, e, f]: Matrix) => [
 const size = (m: Matrix) => Math.sqrt(Math.abs(m[0]! * m[3]! - m[1]! * m[2]!))
 const each = <T>(n: number, f: (i: number) => T) => Array.from({ length: n }, (_, i) => f(i))
 
+function half(p: ImageBitmap | OffscreenCanvas) {
+  const to = new OffscreenCanvas(Math.ceil(p.width / 2), Math.ceil(p.height / 2))
+  to.getContext('2d')!.drawImage(p, 0, 0, to.width, to.height)
+  return to
+}
+
 /** Draws on a layer of its own, which it answers. */
 function apart(draw: Draw, m: Matrix) {
   const below = c
@@ -264,7 +270,8 @@ export function read(bytes: Uint8Array<ArrayBuffer>): Scene {
     }
   }
 
-  const pictures: (ImageBitmap | undefined)[] = []
+  /** Each with copies of half the size, as many as were needed: Firefox and Safari skip pixels in larger steps. */
+  const pictures: (ImageBitmap | OffscreenCanvas)[][] = []
   const all = (nodes: Draw[]): Draw => (nodes.length == 1 ? nodes[0]! : (m, a) => { for (const f of nodes) f(m, a) })
   const inside = () => {
     const nodes: Draw[] = []
@@ -363,8 +370,11 @@ export function read(bytes: Uint8Array<ArrayBuffer>): Scene {
         const p = pictures[image]
         a *= fade()[0]!
         if (!p || a < 0.002) return
+        const [w, h] = [sizes[image * 2]!, sizes[image * 2 + 1]!]
+        let i = 0
+        for (; p[i]!.width > 1 && p[i]!.width / 2 >= w * size(m); i++) p[i + 1] ??= half(p[i]!)
         paint(m, a, blend)
-        c.drawImage(p, 0, 0, sizes[image * 2]!, sizes[image * 2 + 1]!)
+        c.drawImage(p[i]!, 0, 0, w, h)
       }
     }
     const flags = what()
@@ -408,7 +418,6 @@ export function read(bytes: Uint8Array<ArrayBuffer>): Scene {
     c.setTransform(...(m as [number, number, number, number, number, number]))
     c.globalAlpha = Math.min(1, a)
     c.globalCompositeOperation = blend
-    c.imageSmoothingQuality = 'high'
   }
   const draw = inside()
 
@@ -418,7 +427,7 @@ export function read(bytes: Uint8Array<ArrayBuffer>): Scene {
       sizes.push(what() / 16, what() / 16)
       const n = what()
       const blob = new Blob([bytes.subarray(start, (start += n))])
-      if (n) pictures[i] = await createImageBitmap(blob)
+      if (n) pictures[i] = [await createImageBitmap(blob)]
     }),
   )
   return {

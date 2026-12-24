@@ -102,7 +102,7 @@ function prepareEngine(): Renderer {
 }
 
 function prepareTiny(): Renderer {
-  const dist = join(ROOT, "packages/tiny/dist")
+  const dist = process.env.TINY_DIST ?? join(ROOT, "packages/tiny/dist")
   if (!options["no-build"]) execFileSync("sh", ["-c", "scripts/build-flat.sh && node packages/tiny/build.ts"], { cwd: ROOT, stdio: ["ignore", "ignore", "inherit"] })
   const hash = createHash("sha256")
   const backend = process.env.TINY_BACKEND ?? "draw"
