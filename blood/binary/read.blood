@@ -13,7 +13,7 @@ pub fn read(b: [u8]) -> model.Comp fails { Bad } {
     let src = b[HEAD..]
     if checksum(src) != sum { fail Bad {} }
     let r = Reader {
-        src, at: [0; 178], end: [0; 178], bad: false, c: model.Comp.new(), last: [], props: [], lists: [], eases: [], shapes: [], layer: blank_layer()
+        src, at: [0; 178], end: [0; 178], bad: false, c: model.Comp.new(), p: [ZERO; 13], n: [0.0; 17], last: [], props: [], lists: [], eases: [], shapes: [], layer: blank_layer()
     }
     if !find_lanes(mut r) { fail Bad {} }
     file(mut r)
@@ -57,54 +57,55 @@ priv fn blank_layer() -> model.Layer {
 
 @overflow(wrap)
 priv fn file(mut r: Reader) {
+    let t = NOTHING
     put(mut r.c.transforms, model.Transform {
-        anchor: NOTHING, pos: NOTHING, split: false, pos_y: NOTHING, pos_z: NOTHING, scale: NOTHING, rot: NOTHING, rot_x: NOTHING, rot_y: NOTHING
-        orient: NOTHING, opacity: NOTHING, skew: NOTHING, skew_axis: NOTHING
+        anchor: t, pos: t, split: false, pos_y: t, pos_z: t, scale: t, rot: t, rot_x: t, rot_y: t, orient: t, opacity: t, skew: t, skew_axis: t
     })
-    r.c.width = number(mut r, NUMBER)
-    r.c.height = number(mut r, NUMBER)
-    r.c.fps = number(mut r, NUMBER)
-    r.c.in_point = number(mut r, NUMBER)
-    r.c.out_point = number(mut r, NUMBER)
+    numbers(mut r, 5)
+    r.c.width = r.n[0]
+    r.c.height = r.n[1]
+    r.c.fps = r.n[2]
+    r.c.in_point = r.n[3]
+    r.c.out_point = r.n[4]
     if !(r.c.fps > 0.0) || !(r.c.out_point > r.c.in_point) { r.bad = true }
 
     for _ in 0..entries(mut r) {
-        let m = model.Marker { name: name(mut r), start: number(mut r, NUMBER), duration: number(mut r, NUMBER) }
-        put(mut r.c.markers, m)
+        let name = name(mut r)
+        numbers(mut r, 2)
+        put(mut r.c.markers, model.Marker { name, start: r.n[0], duration: r.n[1] })
     }
     for _ in 0..entries(mut r) {
-        let m = model.Image { name: 0, src: name(mut r), width: number(mut r, NUMBER), height: number(mut r, NUMBER) }
-        put(mut r.c.images, m)
+        let src = name(mut r)
+        numbers(mut r, 2)
+        put(mut r.c.images, model.Image { name: 0, src, width: r.n[0], height: r.n[1] })
     }
     for _ in 0..entries(mut r) {
         let f = model.Font { name: 0, family: name(mut r), style: name(mut r), src: name(mut r), ascent: number(mut r, NUMBER), weight: int(mut r, NUMBER) }
         put(mut r.c.fonts, f)
     }
+    let grid = below(mut r, EASE_VALUE, 8)
     for _ in 0..entries(mut r) {
         let dims = 1 + below(mut r, COUNT, 4)
-        let grid = below(mut r, EASE_VALUE, 8)
-        let e = model.Span { at: r.c.nums.len().to_u32(), len: dims }
+        put(mut r.eases, model.Span { at: r.c.nums.len().to_u32(), len: dims })
         for _ in 0..dims * 4 {
             let x = scaled(mut r, EASE_VALUE, grid)
             put(mut r.c.nums, x)
         }
-        put(mut r.eases, e)
     }
     let comps = entries(mut r)
     for _ in 0..comps { put(mut r.c.comps, model.CompRef { layers: NOTHING.keys }) }
     if comps == 0 { r.bad = true }
-    for i in 0..comps { if !r.bad { layers(mut r, i) } }
+    for i in 0..comps { layers(mut r, i) }
     let texts = check_nesting(mut r)
     for _ in 0..entries(mut r) {
+        let family = name(mut r)
+        let style = name(mut r)
+        numbers(mut r, 2)
         let g = model.Glyph {
-            ch: int(mut r, NUMBER), family: name(mut r), style: name(mut r), size: number(mut r, NUMBER), width: number(mut r, NUMBER)
-            transform: transform(mut r), comp: below(mut r, LINK, comps.to_u64() + 1), items: list(mut r, 0)
+            ch: int(mut r, NUMBER), family, style, size: r.n[0], width: r.n[1], transform: transform(mut r), comp: link(mut r, 0, comps), items: list(mut r, 0)
         }
         // One drawn from a composition with text in it could contain itself.
-        if g.comp == 0 { g.comp = model.NONE } else {
-            g.comp -= 1
-            if texts[g.comp] { r.bad = true }
-        }
+        if g.comp != model.NONE && texts[g.comp] { r.bad = true }
         put(mut r.c.glyphs, g)
     }
 }
@@ -150,44 +151,44 @@ priv fn link(mut r: Reader, at: u32, n: u32) -> u32 {
     if i == 0 { model.NONE } else { at + i - 1 }
 }
 
-/// A time, unless it is that of the layer before.
-@inline(never)
-priv fn time(mut r: Reader, other: u32, before: f32) -> f32 { if other == 0 { before } else { number(mut r, LAYER_TIME) } }
+priv const MASK: [u32; 4] = [PATH, OPACITY, SCALAR, POINT]
+priv const ONE: [u32; 1] = [FREE]
 
 @inline(never) @overflow(wrap)
 priv fn layer(mut r: Reader, own: u32, at: u32, n: u32) -> model.Layer {
     let l = r.layer
-    let times = int(mut r, FLAGS)
-    l.in_point = time(mut r, times & 1, l.in_point)
-    l.out_point = time(mut r, times & 2, l.out_point)
-    l.start = time(mut r, times & 4, l.start)
-    l.stretch = time(mut r, times & 8, l.stretch)
-    if l.stretch == 0.0 { r.bad = true }
-    r.layer = l
     let flags = int(mut r, FLAGS)
+    // Times are often those of the layer before.
+    let times: [f32; 4] = [l.in_point, l.out_point, l.start, l.stretch]
+    let which = int(mut r, FLAGS)
+    for i in 0..4u32 { if which >> i & 1 == 1 { times[i] = number(mut r, LAYER_TIME) } }
+    l.in_point = times[0]
+    l.out_point = times[1]
+    l.start = times[2]
+    l.stretch = times[3]
+    if l.stretch == 0.0 { r.bad = true }
     l.hidden = flags & 1 != 0
     l.auto_orient = flags & 2 != 0
     l.three_d = flags & 4 != 0
     l.matte_source = flags & 8 != 0
     l.parent = if flags & 16 != 0 { link(mut r, at, n) } else { model.NONE }
     l.matte_layer = if flags & 32 != 0 { link(mut r, at, n) } else { model.NONE }
-    l.matte = if l.matte_layer == model.NONE { .None } else { match int(mut r, ENUM) { 0 => .Alpha, 1 => .AlphaInverted, 2 => .Luma, _ => .LumaInverted } }
+    l.matte = .None
+    if l.matte_layer != model.NONE { l.matte = match int(mut r, ENUM) { 0 => .Alpha, 1 => .AlphaInverted, 2 => .Luma, _ => .LumaInverted } }
     l.blend = if flags & 64 != 0 { below(mut r, ENUM, 18).to_u8() } else { 0 }
     l.transform = transform(mut r)
     let masks = r.c.masks.len().to_u32()
-    if flags & 128 != 0 { for _ in 0..entries(mut r) {
-        let m = model.Mask {
-            mode: match int(mut r, ENUM) { 0 => .None, 1 => .Add, 2 => .Subtract, 3 => .Intersect, 4 => .Lighten, 5 => .Darken, _ => .Difference }
-            inverted: yes(mut r), path: prop(mut r, PATH), opacity: prop(mut r, OPACITY), expand: prop(mut r, SCALAR), feather: prop(mut r, POINT)
-        }
-        put(mut r.c.masks, m)
-    } }
-    l.masks = model.Span { at: masks, len: r.c.masks.len().to_u32() - masks }
     let effects = r.c.effects.len().to_u32()
     let styles = r.c.styles.len().to_u32()
-    if flags & 256 != 0 {
+    if flags & 128 != 0 {
         for _ in 0..entries(mut r) {
-            let e = model.Effect { ty: int(mut r, ENUM), name: 0, match_name: name(mut r), enabled: yes(mut r), params: params(mut r, at, n) }
+            let how = int(mut r, ENUM)
+            props(mut r, MASK)
+            let mode: model.MaskMode = match how >> 1 { 0 => .None, 1 => .Add, 2 => .Subtract, 3 => .Intersect, 4 => .Lighten, 5 => .Darken, _ => .Difference }
+            put(mut r.c.masks, model.Mask { mode, inverted: how & 1 != 0, path: r.p[0], opacity: r.p[1], expand: r.p[2], feather: r.p[3] })
+        }
+        for _ in 0..entries(mut r) {
+            let e = model.Effect { ty: int(mut r, ENUM), name: 0, match_name: name(mut r), enabled: int(mut r, FLAGS) != 0, params: params(mut r, at, n) }
             put(mut r.c.effects, e)
         }
         for _ in 0..entries(mut r) {
@@ -195,36 +196,49 @@ priv fn layer(mut r: Reader, own: u32, at: u32, n: u32) -> model.Layer {
             put(mut r.c.styles, s)
         }
     }
+    l.masks = model.Span { at: masks, len: r.c.masks.len().to_u32() - masks }
     l.effects = model.Span { at: effects, len: r.c.effects.len().to_u32() - effects }
     l.styles = model.Span { at: styles, len: r.c.styles.len().to_u32() - styles }
-    l.kind = match int(mut r, LAYER) {
+    let kind = int(mut r, LAYER)
+    // Compositions and solids have a size.
+    if kind < 2 { numbers(mut r, 2) }
+    let (width, height) = (r.n[0], r.n[1])
+    match kind {
         0 => {
             let comp = own + 1 + int(mut r, LINK)
             if comp >= r.c.comps.len() { r.bad = true }
-            .Precomp { comp, width: number(mut r, NUMBER), height: number(mut r, NUMBER), remap: prop(mut r, FREE) }
+            props(mut r, ONE)
+            l.kind = .Precomp { comp, width, height, remap: r.p[0] }
         }
-        1 => .Solid { width: number(mut r, NUMBER), height: number(mut r, NUMBER), color: int(mut r, NUMBER) & 0xFF_FFFF }
-        2 => .Image { image: below(mut r, LINK, r.c.images.len()) }
-        3 => .Null
-        4 => .Shape { items: list(mut r, 0) }
-        5 => .Text { text: text(mut r, l.masks.len) }
-        6 => .Camera { perspective: prop(mut r, FREE) }
-        _ => .Other
+        1 => l.kind = .Solid { width, height, color: int(mut r, NUMBER) & 0xFF_FFFF }
+        2 => {
+            l.kind = .Image { image: below(mut r, LINK, r.c.images.len()) }
+            // Without images there is no first one either.
+            if r.c.images.len() == 0 { r.bad = true }
+        }
+        3 => l.kind = .Null
+        4 => l.kind = .Shape { items: list(mut r, 0) }
+        5 => l.kind = .Text { text: text(mut r, l.masks.len) }
+        6 => {
+            props(mut r, ONE)
+            l.kind = .Camera { perspective: r.p[0] }
+        }
+        _ => l.kind = .Other
     }
-    // Without images there is no first one.
-    if l.kind is .Image { .. } && r.c.images.len() == 0 { r.bad = true }
+    r.layer = l
     l
 }
 
 /// Effect parameters; `at` and `n` are the layers that one of them may name.
-@overflow(wrap)
+@inline(never) @overflow(wrap)
 priv fn params(mut r: Reader, at: u32, n: u32) -> model.Span {
     let first = r.c.params.len().to_u32()
     for _ in 0..entries(mut r) {
         let p = model.Param { name: name(mut r), match_name: 0, kind: int(mut r, ENUM), value: NOTHING }
         if p.kind == 10 && p.name == 0 {
             let l = link(mut r, at, n)
-            p.value = model.Prop { at: r.c.nums.len().to_u32(), dims: 1, ..NOTHING }
+            p.value.at = r.c.nums.len().to_u32()
+            p.value.dims = 1
             put(mut r.c.nums, if l == model.NONE { -1.0 } else { l.to_f32() })
         } else { p.value = prop(mut r, FREE) }
         put(mut r.c.params, p)

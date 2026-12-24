@@ -192,11 +192,11 @@ priv fn put_eases(mut w: Writer, c: model.Comp) {
     let order: Vec<(Vec<u32>, u32)> = []
     for key in count.keys() { order.push((key.clone(), count.lookup(key) ?? 0)) }
     order.sort_by { a, b => b.1.cmp(a.1) }
+    put_int(mut w, binary.EASE_VALUE, w.ease_grid)
     put_int(mut w, binary.COUNT, order.len().to_u32())
     for i in 0..order.len() {
         let key = order[i].0.clone()
         put_int(mut w, binary.COUNT, (key.len() / 4 - 1).to_u32())
-        put_int(mut w, binary.EASE_VALUE, w.ease_grid)
         for x in key {
             if w.ease_grid == binary.RAW { put_raw(mut w, std.f32.from_bits(x)) } else { put_signed(mut w, binary.EASE_VALUE, x.to_i32()) }
         }

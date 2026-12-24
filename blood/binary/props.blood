@@ -3,6 +3,22 @@ namespace binary
 
 priv const NOTHING: model.Prop = model.Prop { at: 0, keys: model.Span { at: 0, len: 0 }, dims: 0 }
 
+/// Zeros are one `memory.fill`; an array of anything else is written out element by element.
+priv const ZERO: model.Prop = model.Prop { at: 0, keys: model.Span { at: 0, len: 0 }, dims: 0, expr: 0, slot: 0 }
+
+/// Reads one property for each role into `r.p`. A table and a loop are much smaller than a call for each.
+@inline(never) @overflow(wrap)
+priv fn props(mut r: Reader, roles: [u32]) {
+    let i: u64 = 0
+    for role in roles {
+        r.p[i] = prop(mut r, role)
+        i += 1
+    }
+}
+
+@inline(never) @overflow(wrap)
+priv fn numbers(mut r: Reader, count: u64) { for i in 0..count { r.n[i] = number(mut r, NUMBER) } }
+
 @inline(never) @overflow(wrap)
 priv fn prop(mut r: Reader, role: u32) -> model.Prop {
     let head = int(mut r, role * ROLE + KIND)

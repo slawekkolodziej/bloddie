@@ -1,10 +1,30 @@
-/// Text layers.
+/// Text layers and their documents.
 namespace binary
+
+/// The index of a new text document.
+@inline(never) @overflow(wrap)
+priv fn document(mut r: Reader) -> u32 {
+    let text = name(mut r)
+    let font = below(mut r, LINK, r.c.fonts.len() + 1)
+    numbers(mut r, 17)
+    let n = r.n
+    let flags = int(mut r, ENUM)
+    let doc = model.TextDoc {
+        text, font: if font == 0 { model.NONE } else { font - 1 }, size: n[0], line_height: n[1], baseline: n[2], tracking: n[3]
+        justify: std.num.min<u32>(int(mut r, ENUM), 6), caps: int(mut r, ENUM), fill: [n[4], n[5], n[6], n[7]], has_fill: flags & 1 != 0
+        stroke: [n[8], n[9], n[10], n[11]], stroke_width: n[12], has_stroke: flags & 2 != 0, stroke_over: flags & 4 != 0, rtl: flags & 8 != 0
+        has_box: flags & 16 != 0, box_x: n[13], box_y: n[14], box_w: n[15], box_h: n[16]
+    }
+    put(mut r.c.docs, doc)
+    r.c.docs.len().to_u32() - 1
+}
+
+priv const TEXT: [u32; 4] = [DOC, POINT, SCALAR, SCALAR]
+priv const ANIMATOR: [u32; 11] = [COLOR, OPACITY, SCALAR, SCALAR, SCALAR, COLOR, OPACITY, WIDTH, SCALAR, POINT, POINT]
+priv const SELECTOR: [u32; 7] = [TRIM, TRIM, TRIM, SCALAR, SCALAR, SCALAR, SCALAR]
 
 @inline(never) @overflow(wrap)
 priv fn text(mut r: Reader, masks: u32) -> u32 {
-    let doc = prop(mut r, DOC)
-    if doc.dims == 0 { r.bad = true }
     let first = r.c.animators.len().to_u32()
     for _ in 0..entries(mut r) {
         let a = animator(mut r)
@@ -12,35 +32,42 @@ priv fn text(mut r: Reader, masks: u32) -> u32 {
     }
     let mask = below(mut r, LINK, masks.to_u64() + 1)
     let flags = int(mut r, ENUM)
+    let grouping = int(mut r, ENUM)
+    props(mut r, TEXT)
+    if r.p[0].dims == 0 { r.bad = true }
     let t = model.TextLayer {
-        doc, animators: model.Span { at: first, len: r.c.animators.len().to_u32() - first }, grouping: int(mut r, ENUM), alignment: prop(mut r, POINT)
-        path_mask: if mask == 0 { model.NONE } else { mask - 1 }, path_first_margin: prop(mut r, SCALAR), path_last_margin: prop(mut r, SCALAR)
+        doc: r.p[0], animators: model.Span { at: first, len: r.c.animators.len().to_u32() - first }, grouping, alignment: r.p[1]
+        path_mask: if mask == 0 { model.NONE } else { mask - 1 }, path_first_margin: r.p[2], path_last_margin: r.p[3]
         path_perpendicular: flags & 1 != 0, path_reversed: flags & 2 != 0, path_force_align: flags & 4 != 0
     }
     put(mut r.c.texts, t)
     r.c.texts.len().to_u32() - 1
 }
 
-@overflow(wrap)
+@inline(never) @overflow(wrap)
 priv fn animator(mut r: Reader) -> model.Animator {
     let more = r.c.selectors.len().to_u32()
-    for _ in 0..entries(mut r) {
-        let s = selector(mut r)
-        put(mut r.c.selectors, s)
-    }
+    // The last one is the first: there always is one.
+    for _ in 0..entries(mut r) { selector(mut r) }
+    let len = r.c.selectors.len().to_u32() - more
+    selector(mut r)
+    let transform = transform(mut r)
+    props(mut r, ANIMATOR)
+    let p = r.p
     model.Animator {
-        more_selectors: model.Span { at: more, len: r.c.selectors.len().to_u32() - more }, selector: selector(mut r), transform: transform(mut r)
-        fill: prop(mut r, COLOR), fill_opacity: prop(mut r, OPACITY), fill_hue: prop(mut r, SCALAR), fill_sat: prop(mut r, SCALAR)
-        fill_bright: prop(mut r, SCALAR), stroke: prop(mut r, COLOR), stroke_opacity: prop(mut r, OPACITY), stroke_width: prop(mut r, WIDTH)
-        tracking: prop(mut r, SCALAR), line_spacing: prop(mut r, POINT), blur: prop(mut r, POINT)
+        selector: r.c.selectors[more + len], transform, fill: p[0], fill_opacity: p[1], fill_hue: p[2], fill_sat: p[3], fill_bright: p[4], stroke: p[5]
+        stroke_opacity: p[6], stroke_width: p[7], tracking: p[8], line_spacing: p[9], blur: p[10], more_selectors: model.Span { at: more, len }
     }
 }
 
-@inline(never)
-priv fn selector(mut r: Reader) -> model.Selector {
-    model.Selector {
-        start: prop(mut r, TRIM), end: prop(mut r, TRIM), offset: prop(mut r, TRIM), amount: prop(mut r, SCALAR), ease_high: prop(mut r, SCALAR)
-        ease_low: prop(mut r, SCALAR), smooth: prop(mut r, SCALAR), based_on: int(mut r, ENUM), shape: int(mut r, ENUM), index_units: yes(mut r)
-        randomize: yes(mut r)
-    }
+@inline(never) @overflow(wrap)
+priv fn selector(mut r: Reader) {
+    let flags = int(mut r, ENUM)
+    let based_on = int(mut r, ENUM)
+    props(mut r, SELECTOR)
+    let p = r.p
+    put(mut r.c.selectors, model.Selector {
+        start: p[0], end: p[1], offset: p[2], amount: p[3], ease_high: p[4], ease_low: p[5], smooth: p[6], based_on, shape: flags >> 2
+        index_units: flags & 1 != 0, randomize: flags & 2 != 0
+    })
 }

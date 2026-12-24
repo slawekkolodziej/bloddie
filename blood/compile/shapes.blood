@@ -21,13 +21,15 @@ priv fn put_transform(mut w: Writer, c: model.Comp, i: u32) {
     put_int(mut w, binary.TRANSFORM, 1)
     let deep = t.rot_x.dims + t.rot_y.dims + t.orient.dims + t.pos_z.dims > 0
     put_int(mut w, binary.FLAGS, (if t.split { 1 } else { 0 }) + (if deep { 2 } else { 0 }))
-    put_prop(mut w, c, t.anchor, binary.ANCHOR)
     put_prop(mut w, c, t.pos, binary.POSITION)
     if t.split { put_prop(mut w, c, t.pos_y, binary.POSITION) }
-    if t.split && deep { put_prop(mut w, c, t.pos_z, binary.POSITION) }
+    if deep {
+        put_prop(mut w, c, t.pos_z, binary.POSITION)
+        for p in [t.rot_x, t.rot_y, t.orient] { put_prop(mut w, c, p, binary.ANGLE) }
+    }
+    put_prop(mut w, c, t.anchor, binary.ANCHOR)
     put_prop(mut w, c, t.scale, binary.SCALE)
     put_prop(mut w, c, t.rot, binary.ANGLE)
-    if deep { for p in [t.rot_x, t.rot_y, t.orient] { put_prop(mut w, c, p, binary.ANGLE) } }
     put_prop(mut w, c, t.opacity, binary.OPACITY)
     put_prop(mut w, c, t.skew, binary.SCALAR)
     put_prop(mut w, c, t.skew_axis, binary.SCALAR)
@@ -61,141 +63,119 @@ priv fn put_shapes(mut w: Writer, c: model.Comp, items: model.Span, share: bool)
 
 priv fn put_items(mut w: Writer, c: model.Comp, items: model.Span, share: bool) {
     put_int(mut w, binary.COUNT, items.len)
-    for i in items.at..items.at + items.len {
-        let x = c.shapes[i]
-        put_yes(mut w, x.hidden)
-        put_shape(mut w, c, x.kind, share)
-    }
+    for i in items.at..items.at + items.len { put_shape(mut w, c, c.shapes[i], share) }
 }
 
-priv fn put_shape(mut w: Writer, c: model.Comp, kind: model.ShapeKind, share: bool) {
-    let tag = binary.SHAPE
-    match kind {
+/// The number of a shape's kind, and its flags: hidden, reversed and one more.
+@overflow(wrap)
+priv fn put_kind_of(mut w: Writer, x: model.Shape, kind: u32, reversed: bool, yes: bool) {
+    put_int(mut w, binary.SHAPE, kind)
+    put_int(mut w, binary.FLAGS, (if x.hidden { 1 } else { 0 }) + (if reversed { 2 } else { 0 }) + (if yes { 4 } else { 0 }))
+}
+
+priv fn put_props(mut w: Writer, c: model.Comp, all: [(model.Prop, u32)]) { for p in all { put_prop(mut w, c, p.0, p.1) } }
+
+priv fn put_shape(mut w: Writer, c: model.Comp, x: model.Shape, share: bool) {
+    let any = binary.SCALAR
+    match x.kind {
         .Group { items, transform } => {
-            put_int(mut w, tag, 0)
+            put_kind_of(mut w, x, 0, false, false)
             put_transform(mut w, c, transform)
             put_shapes(mut w, c, items, share)
         }
         .Path { bezier, reversed } => {
-            put_int(mut w, tag, 1)
+            put_kind_of(mut w, x, 1, reversed, false)
             put_prop(mut w, c, bezier, binary.PATH)
-            put_yes(mut w, reversed)
         }
         .Rect { center, size, round, reversed } => {
-            put_int(mut w, tag, 2)
-            put_prop(mut w, c, center, binary.POINT)
-            put_prop(mut w, c, size, binary.POINT)
-            put_prop(mut w, c, round, binary.SCALAR)
-            put_yes(mut w, reversed)
+            put_kind_of(mut w, x, 2, reversed, false)
+            put_props(mut w, c, [(center, binary.POINT), (size, binary.POINT), (round, any)])
         }
         .Ellipse { center, size, reversed } => {
-            put_int(mut w, tag, 3)
-            put_prop(mut w, c, center, binary.POINT)
-            put_prop(mut w, c, size, binary.POINT)
-            put_yes(mut w, reversed)
+            put_kind_of(mut w, x, 3, reversed, false)
+            put_props(mut w, c, [(center, binary.POINT), (size, binary.POINT)])
         }
         .Star { center, points, rot, outer, outer_round, inner, inner_round, polygon, reversed } => {
-            put_int(mut w, tag, 4)
-            put_prop(mut w, c, center, binary.POINT)
-            put_prop(mut w, c, points, binary.SCALAR)
-            put_prop(mut w, c, rot, binary.ANGLE)
-            for p in [outer, outer_round, inner, inner_round] { put_prop(mut w, c, p, binary.SCALAR) }
-            put_yes(mut w, polygon)
-            put_yes(mut w, reversed)
+            put_kind_of(mut w, x, 4, reversed, polygon)
+            put_props(mut w, c, [(center, binary.POINT), (points, any), (rot, binary.ANGLE), (outer, any), (outer_round, any), (inner, any), (inner_round, any)])
         }
         .Fill { color, opacity, rule, blend } => {
-            put_int(mut w, tag, 5)
-            put_prop(mut w, c, color, binary.COLOR)
-            put_fill(mut w, c, opacity, rule, blend)
+            put_kind_of(mut w, x, 5, false, false)
+            put_props(mut w, c, [(opacity, binary.OPACITY), (color, binary.COLOR)])
+            put_fill(mut w, rule, blend)
         }
         .GradFill { gradient, opacity, rule, blend } => {
-            put_int(mut w, tag, 6)
-            put_gradient(mut w, c, c.gradients[gradient])
-            put_fill(mut w, c, opacity, rule, blend)
+            put_gradient(mut w, c, x, 6, opacity, c.gradients[gradient])
+            put_fill(mut w, rule, blend)
         }
         .Stroke { color, opacity, stroke, blend } => {
-            put_int(mut w, tag, 7)
-            put_prop(mut w, c, color, binary.COLOR)
-            put_stroke(mut w, c, opacity, blend, c.strokes[stroke])
+            let k = c.strokes[stroke]
+            put_kind_of(mut w, x, 7, false, false)
+            put_props(mut w, c, [(opacity, binary.OPACITY), (color, binary.COLOR), (k.width, binary.WIDTH), (k.miter, any), (k.dash_offset, any)])
+            put_stroke(mut w, c, blend, k, false)
         }
         .GradStroke { gradient, opacity, stroke, blend } => {
-            put_int(mut w, tag, 8)
-            put_gradient(mut w, c, c.gradients[gradient])
-            put_stroke(mut w, c, opacity, blend, c.strokes[stroke])
+            put_gradient(mut w, c, x, 8, opacity, c.gradients[gradient])
+            put_stroke(mut w, c, blend, c.strokes[stroke], true)
         }
         .Trim { start, end, offset, each } => {
-            put_int(mut w, tag, 9)
-            for p in [start, end, offset] { put_prop(mut w, c, p, binary.TRIM) }
-            put_yes(mut w, each)
+            put_kind_of(mut w, x, 9, false, each)
+            put_props(mut w, c, [(start, binary.TRIM), (end, binary.TRIM), (offset, binary.TRIM)])
         }
         .Repeater { copies, offset, above, transform, start_opacity, end_opacity } => {
-            put_int(mut w, tag, 10)
-            put_prop(mut w, c, copies, binary.SCALAR)
-            put_prop(mut w, c, offset, binary.SCALAR)
+            put_kind_of(mut w, x, 10, false, above)
+            put_props(mut w, c, [(copies, any), (offset, any), (start_opacity, binary.OPACITY), (end_opacity, binary.OPACITY)])
             put_transform(mut w, c, transform)
-            put_yes(mut w, above)
-            put_prop(mut w, c, start_opacity, binary.OPACITY)
-            put_prop(mut w, c, end_opacity, binary.OPACITY)
         }
         .Round { radius } => {
-            put_int(mut w, tag, 11)
-            put_prop(mut w, c, radius, binary.SCALAR)
+            put_kind_of(mut w, x, 11, false, false)
+            put_prop(mut w, c, radius, any)
         }
         .Merge { mode } => {
-            put_int(mut w, tag, 12)
+            put_kind_of(mut w, x, 12, false, false)
             put_int(mut w, binary.ENUM, match mode { .Merge => 0, .Add => 1, .Subtract => 2, .Intersect => 3, .Exclude => 4 })
         }
         .Pucker { amount } => {
-            put_int(mut w, tag, 13)
-            put_prop(mut w, c, amount, binary.SCALAR)
+            put_kind_of(mut w, x, 13, false, false)
+            put_prop(mut w, c, amount, any)
         }
         .Zigzag { size, ridges, smooth } => {
-            put_int(mut w, tag, 14)
-            put_prop(mut w, c, size, binary.SCALAR)
-            put_prop(mut w, c, ridges, binary.SCALAR)
-            put_yes(mut w, smooth)
+            put_kind_of(mut w, x, 14, false, smooth)
+            put_props(mut w, c, [(size, any), (ridges, any)])
         }
         .Offset { amount, join, miter } => {
-            put_int(mut w, tag, 15)
-            put_prop(mut w, c, amount, binary.SCALAR)
+            put_kind_of(mut w, x, 15, false, false)
+            put_props(mut w, c, [(amount, any), (miter, any)])
             put_join(mut w, join)
-            put_prop(mut w, c, miter, binary.SCALAR)
         }
         .Twist { angle, center } => {
-            put_int(mut w, tag, 16)
-            put_prop(mut w, c, angle, binary.SCALAR)
-            put_prop(mut w, c, center, binary.POINT)
+            put_kind_of(mut w, x, 16, false, false)
+            put_props(mut w, c, [(angle, any), (center, binary.POINT)])
         }
     }
 }
 
 priv fn put_join(mut w: Writer, j: model.Join) { put_int(mut w, binary.ENUM, match j { .Miter => 0, .Round => 1, .Bevel => 2 }) }
 
-priv fn put_fill(mut w: Writer, c: model.Comp, opacity: model.Prop, rule: model.FillRule, blend: u8) {
-    put_prop(mut w, c, opacity, binary.OPACITY)
+priv fn put_fill(mut w: Writer, rule: model.FillRule, blend: u8) {
     put_int(mut w, binary.ENUM, blend.to_u32())
-    put_yes(mut w, rule == .EvenOdd)
+    put_int(mut w, binary.ENUM, if rule == .EvenOdd { 1 } else { 0 })
 }
 
-priv fn put_stroke(mut w: Writer, c: model.Comp, opacity: model.Prop, blend: u8, k: model.Stroke) {
-    put_prop(mut w, c, opacity, binary.OPACITY)
+/// `graded`: the width and the rest did not come with the color.
+priv fn put_stroke(mut w: Writer, c: model.Comp, blend: u8, k: model.Stroke, graded: bool) {
     put_int(mut w, binary.ENUM, blend.to_u32())
     put_int(mut w, binary.ENUM, match k.cap { .Butt => 0, .Round => 1, .Square => 2 })
-    put_prop(mut w, c, k.width, binary.WIDTH)
     put_join(mut w, k.join)
-    put_prop(mut w, c, k.miter, binary.SCALAR)
-    put_prop(mut w, c, k.dash_offset, binary.SCALAR)
+    if graded { put_props(mut w, c, [(k.width, binary.WIDTH), (k.miter, binary.SCALAR), (k.dash_offset, binary.SCALAR)]) }
     put_int(mut w, binary.COUNT, k.dashes.len / 2)
     for i in k.dashes.at..k.dashes.at + k.dashes.len { put_prop(mut w, c, c.dashes[i], binary.SCALAR) }
 }
 
-priv fn put_gradient(mut w: Writer, c: model.Comp, g: model.Gradient) {
-    put_yes(mut w, g.radial)
-    put_prop(mut w, c, g.start, binary.POINT)
-    put_prop(mut w, c, g.end, binary.POINT)
-    put_prop(mut w, c, g.highlight, binary.SCALAR)
-    put_prop(mut w, c, g.highlight_angle, binary.SCALAR)
-    put_prop(mut w, c, g.ramp, binary.RAMP)
+priv fn put_gradient(mut w: Writer, c: model.Comp, x: model.Shape, kind: u32, opacity: model.Prop, g: model.Gradient) {
+    let any = binary.SCALAR
+    put_kind_of(mut w, x, kind, false, g.radial)
+    put_props(mut w, c, [(opacity, binary.OPACITY), (g.start, binary.POINT), (g.end, binary.POINT), (g.highlight, any), (g.highlight_angle, any), (g.ramp, binary.RAMP)])
     put_int(mut w, binary.COUNT, g.color_stops)
 }
 

@@ -1,24 +1,40 @@
 /// Shapes, transforms and text documents.
 namespace binary
 
+/// Horizontal and vertical position after that, then depth and the angles of 3D layers.
+priv const FLAT: [u32; 6] = [ANCHOR, SCALE, ANGLE, OPACITY, SCALAR, SCALAR]
+priv const SPLIT: [u32; 2] = [POSITION, POSITION]
+priv const DEEP: [u32; 4] = [POSITION, ANGLE, ANGLE, ANGLE]
+
 /// The index of a transform: 0 is the identity.
 @inline(never) @overflow(wrap)
 priv fn transform(mut r: Reader) -> u32 {
-    let count = r.c.transforms.len().to_u32()
-    let back = below(mut r, TRANSFORM, r.c.transforms.len() + 1)
+    let count = r.c.transforms.len()
+    let back = below(mut r, TRANSFORM, count + 1)
     if back == 0 { return 0 }
-    if back > 1 { return count + 1 - back }
+    if back > 1 { return count.to_u32() + 1 - back }
     let flags = int(mut r, FLAGS)
-    let split = flags & 1 != 0
-    let deep = flags & 2 != 0
-    let t = model.Transform {
-        anchor: prop(mut r, ANCHOR), pos: prop(mut r, POSITION), split, pos_y: if split { prop(mut r, POSITION) } else { NOTHING }
-        pos_z: if split && deep { prop(mut r, POSITION) } else { NOTHING }, scale: prop(mut r, SCALE), rot: prop(mut r, ANGLE)
-        rot_x: if deep { prop(mut r, ANGLE) } else { NOTHING }, rot_y: if deep { prop(mut r, ANGLE) } else { NOTHING }
-        orient: if deep { prop(mut r, ANGLE) } else { NOTHING }, opacity: prop(mut r, OPACITY), skew: prop(mut r, SCALAR), skew_axis: prop(mut r, SCALAR)
+    let t = r.c.transforms[0]
+    t.split = flags & 1 != 0
+    props(mut r, SPLIT[0..1 + (flags & 1).to_u64()])
+    t.pos = r.p[0]
+    if t.split { t.pos_y = r.p[1] }
+    if flags & 2 != 0 {
+        props(mut r, DEEP)
+        t.pos_z = r.p[0]
+        t.rot_x = r.p[1]
+        t.rot_y = r.p[2]
+        t.orient = r.p[3]
     }
+    props(mut r, FLAT)
+    t.anchor = r.p[0]
+    t.scale = r.p[1]
+    t.rot = r.p[2]
+    t.opacity = r.p[3]
+    t.skew = r.p[4]
+    t.skew_axis = r.p[5]
     put(mut r.c.transforms, t)
-    count
+    count.to_u32()
 }
 
 /// A list of shapes: a new one or, by its place, an earlier one.
@@ -28,12 +44,9 @@ priv fn list(mut r: Reader, depth: u32) -> model.Span {
     if back > 0 { return r.lists[r.lists.len() - back.to_u64()] }
     let base = r.shapes.len()
     if depth == MAX_DEPTH { r.bad = true }
-    let n = int(mut r, COUNT)
-    for _ in 0..n {
+    for _ in 0..int(mut r, COUNT) {
         if r.bad { break }
-        let hidden = yes(mut r)
-        let kind = shape(mut r, depth)
-        put(mut r.shapes, model.Shape { kind, name: 0, hidden })
+        shape(mut r, depth)
     }
     let s = model.Span { at: r.c.shapes.len().to_u32(), len: (r.shapes.len() - base).to_u32() }
     for i in base..r.shapes.len() { put(mut r.c.shapes, r.shapes[i]) }
@@ -42,96 +55,97 @@ priv fn list(mut r: Reader, depth: u32) -> model.Span {
     s
 }
 
+/// The properties of each kind of shape, by its number; paints have more.
+priv const FIELDS: [[u32; 8]; 17] = [
+    [0, 0, 0, 0, 0, 0, 0, 0], [1, PATH, 0, 0, 0, 0, 0, 0], [3, POINT, POINT, SCALAR, 0, 0, 0, 0], [2, POINT, POINT, 0, 0, 0, 0, 0]
+    [7, POINT, SCALAR, ANGLE, SCALAR, SCALAR, SCALAR, SCALAR], [2, OPACITY, COLOR, 0, 0, 0, 0, 0], [6, OPACITY, POINT, POINT, SCALAR, SCALAR, RAMP, 0]
+    [5, OPACITY, COLOR, WIDTH, SCALAR, SCALAR, 0, 0], [6, OPACITY, POINT, POINT, SCALAR, SCALAR, RAMP, 0], [3, TRIM, TRIM, TRIM, 0, 0, 0, 0]
+    [4, SCALAR, SCALAR, OPACITY, OPACITY, 0, 0, 0], [1, SCALAR, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0], [1, SCALAR, 0, 0, 0, 0, 0, 0]
+    [2, SCALAR, SCALAR, 0, 0, 0, 0, 0], [2, SCALAR, SCALAR, 0, 0, 0, 0, 0], [2, SCALAR, POINT, 0, 0, 0, 0, 0]
+]
+
+/// Every kind goes to `add` on its own. Picking one with a big `match` expression makes LLVM take all of them
+/// apart field by field.
 @inline(never) @overflow(wrap)
-priv fn shape(mut r: Reader, depth: u32) -> model.ShapeKind {
-    match int(mut r, SHAPE) {
+priv fn shape(mut r: Reader, depth: u32) {
+    let kind = below(mut r, SHAPE, 17)
+    // Hidden, reversed and one more thing that is true or not.
+    let flags = int(mut r, FLAGS)
+    let yes = flags & 4 != 0
+    let reversed = flags & 2 != 0
+    let hidden = flags & 1 != 0
+    let fields = FIELDS[kind]
+    props(mut r, fields[1..1 + fields[0].to_u64()])
+    let p = r.p
+    match kind {
         0 => {
             let transform = transform(mut r)
-            .Group { items: list(mut r, depth + 1), transform }
+            let items = list(mut r, depth + 1)
+            add(mut r, hidden, .Group { items, transform })
         }
-        1 => .Path { bezier: prop(mut r, PATH), reversed: yes(mut r) }
-        2 => .Rect { center: prop(mut r, POINT), size: prop(mut r, POINT), round: prop(mut r, SCALAR), reversed: yes(mut r) }
-        3 => .Ellipse { center: prop(mut r, POINT), size: prop(mut r, POINT), reversed: yes(mut r) }
-        4 => {
-            let center = prop(mut r, POINT)
-            let points = prop(mut r, SCALAR)
-            let rot = prop(mut r, ANGLE)
-            let outer = prop(mut r, SCALAR)
-            let outer_round = prop(mut r, SCALAR)
-            let inner = prop(mut r, SCALAR)
-            let inner_round = prop(mut r, SCALAR)
-            .Star { center, points, rot, outer, outer_round, inner, inner_round, polygon: yes(mut r), reversed: yes(mut r) }
-        }
-        5 => paint(mut r, false, false)
-        6 => paint(mut r, true, false)
-        7 => paint(mut r, false, true)
-        8 => paint(mut r, true, true)
-        9 => .Trim { start: prop(mut r, TRIM), end: prop(mut r, TRIM), offset: prop(mut r, TRIM), each: yes(mut r) }
+        1 => add(mut r, hidden, .Path { bezier: p[0], reversed })
+        2 => add(mut r, hidden, .Rect { center: p[0], size: p[1], round: p[2], reversed })
+        3 => add(mut r, hidden, .Ellipse { center: p[0], size: p[1], reversed })
+        4 => add(mut r, hidden, .Star { center: p[0], points: p[1], rot: p[2], outer: p[3], outer_round: p[4], inner: p[5], inner_round: p[6], polygon: yes, reversed })
+        9 => add(mut r, hidden, .Trim { start: p[0], end: p[1], offset: p[2], each: yes })
         10 => {
-            let copies = prop(mut r, SCALAR)
-            let offset = prop(mut r, SCALAR)
             let transform = transform(mut r)
-            .Repeater { copies, offset, above: yes(mut r), transform, start_opacity: prop(mut r, OPACITY), end_opacity: prop(mut r, OPACITY) }
+            add(mut r, hidden, .Repeater { copies: p[0], offset: p[1], above: yes, transform, start_opacity: p[2], end_opacity: p[3] })
         }
-        11 => .Round { radius: prop(mut r, SCALAR) }
-        12 => .Merge { mode: match int(mut r, ENUM) { 1 => .Add, 2 => .Subtract, 3 => .Intersect, 4 => .Exclude, _ => .Merge } }
-        13 => .Pucker { amount: prop(mut r, SCALAR) }
-        14 => .Zigzag { size: prop(mut r, SCALAR), ridges: prop(mut r, SCALAR), smooth: yes(mut r) }
-        15 => .Offset { amount: prop(mut r, SCALAR), join: join(mut r), miter: prop(mut r, SCALAR) }
-        _ => .Twist { angle: prop(mut r, SCALAR), center: prop(mut r, POINT) }
+        11 => add(mut r, hidden, .Round { radius: p[0] })
+        12 => {
+            let mode: model.MergeMode = match int(mut r, ENUM) { 1 => .Add, 2 => .Subtract, 3 => .Intersect, 4 => .Exclude, _ => .Merge }
+            add(mut r, hidden, .Merge { mode })
+        }
+        13 => add(mut r, hidden, .Pucker { amount: p[0] })
+        14 => add(mut r, hidden, .Zigzag { size: p[0], ridges: p[1], smooth: yes })
+        15 => {
+            let join = join(mut r)
+            add(mut r, hidden, .Offset { amount: p[0], join, miter: p[1] })
+        }
+        16 => add(mut r, hidden, .Twist { angle: p[0], center: p[1] })
+        _ => paint(mut r, kind, hidden, yes)
     }
 }
 
+@inline(never)
+priv fn add(mut r: Reader, hidden: bool, kind: model.ShapeKind) { put(mut r.shapes, model.Shape { kind, name: 0, hidden }) }
+
+@inline(never)
 priv fn join(mut r: Reader) -> model.Join { match int(mut r, ENUM) { 0 => .Miter, 1 => .Round, _ => .Bevel } }
 
-/// Fills and strokes.
+priv const OUTLINE: [u32; 3] = [WIDTH, SCALAR, SCALAR]
+
+/// Fills and strokes, kinds 5 to 8. `yes` is even-odd for fills, and radial for gradients.
 @inline(never) @overflow(wrap)
-priv fn paint(mut r: Reader, graded: bool, stroked: bool) -> model.ShapeKind {
-    let color = NOTHING
+priv fn paint(mut r: Reader, kind: u32, hidden: bool, yes: bool) {
+    let p = r.p
     let gradient = r.c.gradients.len().to_u32()
+    let graded = kind & 1 == 0
     if graded {
-        let g = model.Gradient {
-            radial: yes(mut r), start: prop(mut r, POINT), end: prop(mut r, POINT), highlight: prop(mut r, SCALAR), highlight_angle: prop(mut r, SCALAR)
-            ramp: prop(mut r, RAMP), color_stops: int(mut r, COUNT)
-        }
-        if g.color_stops == 0 || g.color_stops > g.ramp.dims / 4 || (g.ramp.dims - g.color_stops * 4) % 2 != 0 { r.bad = true }
+        let g = model.Gradient { radial: yes, start: p[1], end: p[2], highlight: p[3], highlight_angle: p[4], ramp: p[5], color_stops: int(mut r, COUNT) }
+        if g.color_stops == 0 || g.color_stops > g.ramp.dims / 4 || g.ramp.dims % 2 != 0 { r.bad = true }
         put(mut r.c.gradients, g)
-    } else { color = prop(mut r, COLOR) }
-    let opacity = prop(mut r, OPACITY)
+    }
+    let color = p[1]
+    let opacity = p[0]
     let blend = below(mut r, ENUM, 18).to_u8()
-    if !stroked {
-        let rule: model.FillRule = if yes(mut r) { .EvenOdd } else { .NonZero }
-        return if graded { .GradFill { gradient, opacity, rule, blend } } else { .Fill { color, opacity, rule, blend } }
+    if kind < 7 {
+        let rule: model.FillRule = if int(mut r, ENUM) == 1 { .EvenOdd } else { .NonZero }
+        if graded { add(mut r, hidden, .GradFill { gradient, opacity, rule, blend }) } else { add(mut r, hidden, .Fill { color, opacity, rule, blend }) }
+        return
     }
     let cap: model.Cap = match int(mut r, ENUM) { 0 => .Butt, 1 => .Round, _ => .Square }
-    let s = model.Stroke { width: prop(mut r, WIDTH), cap, join: join(mut r), miter: prop(mut r, SCALAR), dashes: NOTHING.keys, dash_offset: prop(mut r, SCALAR) }
-    let dashes = int(mut r, COUNT) * 2
-    s.dashes.at = r.c.dashes.len().to_u32()
-    for _ in 0..dashes {
+    let join = join(mut r)
+    if graded { props(mut r, OUTLINE) } else { for i in 0..3u64 { r.p[i] = p[i + 2] } }
+    let s = model.Stroke { width: r.p[0], cap, join, miter: r.p[1], dashes: model.Span { at: r.c.dashes.len().to_u32(), len: 0 }, dash_offset: r.p[2] }
+    for _ in 0..int(mut r, COUNT) * 2 {
         if r.bad { break }
-        let p = prop(mut r, SCALAR)
-        put(mut r.c.dashes, p)
+        let d = prop(mut r, SCALAR)
+        put(mut r.c.dashes, d)
         s.dashes.len += 1
     }
     let stroke = r.c.strokes.len().to_u32()
     put(mut r.c.strokes, s)
-    if graded { .GradStroke { gradient, opacity, stroke, blend } } else { .Stroke { color, opacity, stroke, blend } }
-}
-
-/// The index of a new text document.
-@inline(never) @overflow(wrap)
-priv fn document(mut r: Reader) -> u32 {
-    let text = name(mut r)
-    let font = below(mut r, LINK, r.c.fonts.len() + 1)
-    let n: [f32; 17] = [0.0; 17]
-    for i in 0..17 { n[i] = number(mut r, NUMBER) }
-    let flags = int(mut r, ENUM)
-    let doc = model.TextDoc {
-        text, font: if font == 0 { model.NONE } else { font - 1 }, size: n[0], line_height: n[1], baseline: n[2], tracking: n[3]
-        justify: std.num.min<u32>(int(mut r, ENUM), 6), caps: int(mut r, ENUM), fill: [n[4], n[5], n[6], n[7]], has_fill: flags & 1 != 0
-        stroke: [n[8], n[9], n[10], n[11]], stroke_width: n[12], has_stroke: flags & 2 != 0, stroke_over: flags & 4 != 0, rtl: flags & 8 != 0
-        has_box: flags & 16 != 0, box_x: n[13], box_y: n[14], box_w: n[15], box_h: n[16]
-    }
-    put(mut r.c.docs, doc)
-    r.c.docs.len().to_u32() - 1
+    if graded { add(mut r, hidden, .GradStroke { gradient, opacity, stroke, blend }) } else { add(mut r, hidden, .Stroke { color, opacity, stroke, blend }) }
 }

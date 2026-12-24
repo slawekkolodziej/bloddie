@@ -11,6 +11,9 @@ priv struct Reader {
     /// Set by the first thing that cannot be. From then on every integer is 0, so that all loops end.
     bad: bool
     c: model.Comp
+    /// What `props` and `numbers` read, until the next time.
+    p: [model.Prop; 13]
+    n: [f32; 17]
     /// The value read last, as multiples of its grid.
     last: Vec<i32>
     /// What can be used again.
@@ -69,9 +72,6 @@ priv fn below(mut r: Reader, lane: u32, limit: u64) -> u32 {
     r.bad = true
     0
 }
-
-@inline(never)
-priv fn yes(mut r: Reader) -> bool { int(mut r, FLAGS) != 0 }
 
 @inline(never)
 priv fn on_grid(x: i32, grid: u32) -> f32 { (x.to_f64() / GRIDS[grid & 7]).to_f32() }

@@ -42,8 +42,6 @@ priv fn put_int(mut w: Writer, lane: u32, x: u32) {
 @overflow(wrap)
 priv fn put_signed(mut w: Writer, lane: u32, x: i32) { put_int(mut w, lane, (x << 1 ^ x >> 31).to_u32()) }
 
-priv fn put_yes(mut w: Writer, one: bool) { put_int(mut w, binary.FLAGS, if one { 1 } else { 0 }) }
-
 priv fn put_raw(mut w: Writer, x: f32) { for i in 0..4u32 { w.lanes[binary.BITS].push((x.to_bits() >> 24 - i * 8).to_u8()) } }
 
 priv fn put_scaled(mut w: Writer, lane: u32, x: f32, grid: u32) { if grid == binary.RAW { put_raw(mut w, x) } else { put_signed(mut w, lane, to_grid(x, grid)) } }
