@@ -1,0 +1,35 @@
+// The list of modules as source code, so that everybody agrees on their bits.
+namespace split
+
+priv const ORIGIN: str = "Generated from scripts/modules.txt by scripts/modules.sh."
+
+pub fn in_blood(rules: Vec<Rule>) -> str {
+    let out = "// $ORIGIN\n"
+    out.push("/// The parts of the engine that are downloaded only for files that need them, as bits of a mask.\n")
+    out.push("/// `eval` and `raster` each hold the mask of what is there and look before every call into one, so\n")
+    out.push("/// that a missing part leaves its feature out and nothing else. See docs/architecture.md.\n")
+    out.push("namespace dlist\n\n")
+    let bit: u32 = 1
+    for r in rules {
+        if r.name == CORE { continue }
+        out.push("/// ${r.about}\npub const ${std.text.upper(r.name)}: u32 = $bit\n")
+        bit *= 2
+    }
+    out.push("pub const ALL_MODULES: u32 = ${bit - 1}\n")
+    out
+}
+
+pub fn in_ts(rules: Vec<Rule>) -> str {
+    let out = "// $ORIGIN\n"
+    let bit: u32 = 1
+    let urls = ""
+    for r in rules {
+        if r.name == CORE { continue }
+        out.push("/** ${r.about} */\nexport const ${std.text.upper(r.name)} = $bit\n")
+        urls.push("  ${r.name}: new URL('./${r.name}.wasm', import.meta.url),\n")
+        bit *= 2
+    }
+    out.push("\n/** In the order of their bits, and written out one by one: bundlers look for exactly this expression. */\n")
+    out.push("export const moduleUrls = {\n$urls}\n")
+    out
+}

@@ -22,24 +22,35 @@ priv const WAT: str = """
     )
     """
 
-priv fn split_by(rules: str) -> str fails { Problem } { manifest(read_graph(WAT), read_rules(rules))? }
+priv fn split_by(rules: str) -> str fails { Problem } { manifest(read_graph(WAT), read_rules(rules)?)? }
 
 test "a module takes along what only its entries reach" {
-    assert split_by("# comment\nextra app.rare\n")? == "extra:\nblood$$app_app.rare$$02\nblood$$app_app.deep$$04\n\n"
+    assert split_by("# comment\nextra 9 app.rare\n")? == "extra:\nblood$$app_app.rare$$02\nblood$$app_app.deep$$04\n\n"
 }
 
 test "what two modules share stays in the core" {
-    assert split_by("a app.rare\nb app.odd")? == "a:\nblood$$app_app.rare$$02\n\nb:\nblood$$app_app.odd$$06\n\n"
+    assert split_by("a 9 app.rare\nb 9 app.odd")? == "a:\nblood$$app_app.rare$$02\n\nb:\nblood$$app_app.odd$$06\n\n"
 }
 
 test "what a table refers to stays in the core" {
-    assert split_by("a app.rare\ncore app.closure app.shared")?.starts_with("a:\n")
+    assert split_by("a 9 app.rare\ncore 9 app.closure app.shared")?.starts_with("a:\n")
 }
 
 priv fn complaint(rules: str) -> str { try { split_by(rules)?; "" } catch { Problem { message } => message.clone() } }
 
 test "mistakes in the rules are reported" {
-    assert complaint("a app.gone").contains("app.gone")
-    assert complaint("a app.hot\ncore app.hot").contains("app.hot")
-    assert complaint("a app.rare\nb app.rare").contains("two modules")
+    assert complaint("a 9 app.gone").contains("app.gone")
+    assert complaint("a 9 app.hot\ncore 9 app.hot").contains("app.hot")
+    assert complaint("a 9 app.rare\nb 9 app.rare").contains("two modules")
+}
+
+test "every module gets the next bit and its comment, the core none" {
+    let rules = read_rules("# Header.\n\ncore 9 app.hot\n\n# Rare\n# things.\nrare 9 app.rare\nodd 1.5 app.odd\n")?
+    assert rules[2].limit == 1.5
+    let b = in_blood(rules)
+    assert b.contains("\n/// Rare things.\npub const RARE: u32 = 1\n") && b.contains("pub const ODD: u32 = 2\n")
+    assert b.contains("pub const ALL_MODULES: u32 = 3\n") && !b.contains("CORE") && !b.contains("Header")
+    let t = in_ts(rules)
+    assert t.contains("/** Rare things. */\nexport const RARE = 1\n")
+    assert t.contains("  odd: new URL('./odd.wasm', import.meta.url),\n") && !t.contains("core")
 }

@@ -67,6 +67,7 @@ priv fn apply(mut p: playback.Player, cmd: u32, a: f32, b: f32) -> bool {
         6 => return p.set_segment(a, b),
         7 => p.set_bounce(a != 0.0),
         8 => return p.set_cap(a),
+        9 => p.leave(a != 0.0),
         _ => return false,
     }
     true

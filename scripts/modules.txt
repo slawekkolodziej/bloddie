@@ -1,13 +1,26 @@
-# What is downloaded only by files that need it. One module per line: its name, then the functions
-# through which the rest of the engine enters it. Everything that nothing else uses goes along, so the
-# lists stay short and code the core needs cannot end up in a module.
+# The engine's files, one per line: name, largest size in KB of gzip, functions. The core is what every
+# file needs; the others are downloaded only by files that need them. This is the only list of them: the
+# build generates blood/dlist/modules.blood and packages/player/src/worker/modules.ts from it, also on its
+# own with scripts/modules.sh, which also turns the comment above a module into its description there.
 #
-# An entry has to be `@inline(never)`, and every call to it has to look first whether the module is there:
-# see blood/dlist/modules.blood.
-shapes eval.modify eval.expand eval.pose eval.look eval.filmed
-fx     eval.affected raster.apply_fx raster.fx_reach raster.displace raster.map_reach raster.blend_floats
-text   eval.text_layer engine.begin_text engine.read_want engine.take_glyph raster.stencil_row
-zip    parse.load_packed
+# To add a module, add its line, run that script, and
+#  - make `eval.needs` answer its bit for the files that need it;
+#  - look for that bit before every call to its functions, which have to be `@inline(never)`.
+#
+# The functions of a module are the ways into it. Everything that nothing else uses goes along, so code the
+# core needs cannot end up in a module. Those of the core are kernels that have to be fast for every file:
+# the build fails if one of them is found in a module.
 
-# Not a module: what every file needs. The build fails if one of these is found anywhere else.
-core   raster.step_row raster.cover_row raster.over_row raster.draw_into eval.walk geom.stroke geom.trim_run parse.map_file
+core   92   raster.step_row raster.cover_row raster.over_row raster.draw_into eval.walk geom.stroke geom.trim_run parse.map_file
+
+# Path booleans, all modifiers but trims, repeaters, mask expansion, 3D layers, cameras and auto-orient.
+shapes 16.5 eval.modify eval.expand eval.pose eval.look eval.filmed
+
+# Effects, layer styles, blurs and the blend modes that need floats.
+fx     30.2 eval.affected raster.apply_fx raster.fx_reach raster.displace raster.map_reach raster.blend_floats
+
+# Text layers.
+text   20.2 eval.text_layer engine.begin_text engine.read_want engine.take_glyph raster.stencil_row
+
+# Archives and compressed files.
+zip    4.1  parse.load_packed

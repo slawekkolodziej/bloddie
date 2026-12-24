@@ -1,10 +1,11 @@
 // Loads engine.wasm the way the worker does and plays one file: node engine-smoke.mjs [file.json]
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { moduleUrls, ZIP } from '../src/worker/modules.ts'
 
 const root = new URL('../../../', import.meta.url)
 const file = process.argv[2] ?? new URL('corpus/lottiefiles/shapes/ellipse.json', root)
-const parts = ['shapes', 'fx', 'text', 'zip']
+const parts = Object.keys(moduleUrls)
 const compile = (name) => new WebAssembly.Module(readFileSync(new URL(`packages/player/dist/${name}.wasm`, root)))
 const module = compile('engine')
 assert.deepEqual(WebAssembly.Module.imports(module), [], 'the engine must not import anything')
@@ -31,7 +32,7 @@ const data = room(Uint8Array, source.length)
 data.view().set(source)
 let id = e.bl_load(h, data.ptr, data.n)
 if (id === -6) {
-  extend(8)
+  extend(ZIP)
   id = e.bl_load(h, data.ptr, data.n)
 }
 data.free()

@@ -1,15 +1,8 @@
 /** Downloads: the engine, the animations and the code only some of them need. */
 import type { Core, Exports } from './engine.ts'
+import { moduleUrls } from './modules.ts'
 
-// Written out one by one: bundlers look for exactly this expression.
 const coreUrl = new URL('./engine.wasm', import.meta.url)
-/** The modules only some files need, in the order of their bits in `bl_needs`. */
-const moduleUrls = {
-  shapes: new URL('./shapes.wasm', import.meta.url),
-  fx: new URL('./fx.wasm', import.meta.url),
-  text: new URL('./text.wasm', import.meta.url),
-  zip: new URL('./zip.wasm', import.meta.url),
-}
 
 /**
  * Parts of the worker itself that are rarely needed. Their addresses go through `new URL` as well, so that
@@ -69,26 +62,17 @@ export async function instantiate(wasmUrl: string | undefined): Promise<Core> {
   }
 }
 
-interface File {
-  users: number
-  bytes: Promise<Uint8Array>
-}
-
-const files = new Map<string, File>()
+const files = new Map<string, Promise<Uint8Array>>()
+const users = new Map<string, number>()
 
 /** The bytes at a URL, downloaded once for all animations that hold them. Pair with `release`. */
-export function acquire(url: string): File {
-  let file = files.get(url)
-  if (!file) {
-    file = { users: 0, bytes: get(url).then(async (response) => new Uint8Array(await response.arrayBuffer())) }
-    files.set(url, file)
-    // The next animation tries again.
-    file.bytes.catch(() => files.delete(url))
-  }
-  file.users++
-  return file
+export function acquire(url: string): Promise<Uint8Array> {
+  users.set(url, (users.get(url) ?? 0) + 1)
+  return once(files, url, async () => new Uint8Array(await (await get(url)).arrayBuffer()))
 }
 
-export function release(url: string, file: File) {
-  if (!--file.users && files.get(url) === file) files.delete(url)
+export function release(url: string) {
+  const left = users.get(url)! - 1
+  users.set(url, left)
+  if (!left) files.delete(url)
 }

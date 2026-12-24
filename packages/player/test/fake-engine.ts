@@ -28,6 +28,7 @@ interface Anim {
   done: number
   playing: boolean
   last: number | undefined
+  away?: boolean
   drawn: number
   width: number
   height: number
@@ -140,6 +141,8 @@ export function fakeEngine(): Exports {
       if (cmd === 5) a.loops = x
       if (cmd === 6) [a.lo, a.hi] = x === y ? [a.json.ip, a.json.op] : [x, y]
       if (cmd === 6) a.frame = Math.min(Math.max(a.frame, a.lo), a.hi - 1)
+      if (cmd === 9) a.away = !!x
+      if (cmd === 9 && !x) a.last = undefined
       return 0
     },
     bl_tick(_, id, now, out) {
@@ -147,7 +150,8 @@ export function fakeEngine(): Exports {
       if (!a) return -1
       trap(a, 'tick')
       let bits = 0
-      const gap = a.last === undefined || now - a.last > 250 ? 0 : now - a.last
+      const gap = a.last === undefined || (now - a.last > 250 && !a.away) ? 0 : now - a.last
+      a.away = false
       a.last = now
       if (a.playing) {
         a.frame += (gap / 1000) * a.json.fr * a.speed

@@ -2,15 +2,13 @@
 import { Cmd, type Source } from '../protocol.ts'
 import type { AnimationInfo, PlayerOptions } from '../types.ts'
 import type { Paced } from './budget.ts'
-import { EngineError, TEXT, Tick, ZIP, type Engine } from './engine.ts'
+import { EngineError, Tick, type Engine } from './engine.ts'
 import type { Letterer } from './fonts.ts'
 import { acquire, loadFonts, loadImages, release } from './load.ts'
+import { TEXT, ZIP } from './modules.ts'
 
 const fits = ['contain', 'cover', 'fill', 'none', 'scale-down']
 
-/** The engine treats longer jumps as a pause, so a gap that has to count is ticked through in steps. */
-const STEP_MS = 240
-const MAX_STEPS = 100_000
 /** Placing glyphs can show that others are missing, but not many times over. */
 const MAX_ROUNDS = 4
 
@@ -47,13 +45,10 @@ export class Animation implements Paced {
   height = 0
   /** When it was last seen, for freeing its framebuffer. */
   seen = 0
-  /** Timestamp of the last tick; 0 means the gap until the next one does not count. */
-  last = 0
   /** Frames to try, best first, for a still that is not blank. */
   stills: number[] = []
 
   #handle = 0
-  #time = 0
   #px = 0
   #pxSize = 0
   #image: ImageData | undefined
@@ -91,12 +86,13 @@ export class Animation implements Paced {
     return typeof this.source === 'string' && this.source[0] !== '{' && !/^\s/.test(this.source) ? this.source : undefined
   }
 
-  bytes(): Promise<Uint8Array> {
+  async bytes(): Promise<Uint8Array> {
     const { source } = this
-    if (this.#url) return (this.#file ??= acquire(this.#url)).bytes
-    if (typeof source === 'string') return Promise.resolve(new TextEncoder().encode(source))
-    const view = ArrayBuffer.isView(source)
-    return Promise.resolve(view ? new Uint8Array(source.buffer, source.byteOffset, source.byteLength) : new Uint8Array(source))
+    if (this.#url) return (this.#file ??= acquire(this.#url))
+    if (typeof source === 'string') return new TextEncoder().encode(source)
+    // A buffer has no buffer of its own and no offset, which stands for all of it.
+    const { buffer = source, byteOffset, byteLength } = source as Uint8Array
+    return new Uint8Array(buffer as ArrayBuffer, byteOffset, byteLength)
   }
 
   /** Parses the file in `engine`. Answers false if the animation was removed meanwhile. */
@@ -125,7 +121,6 @@ export class Animation implements Paced {
     this.info = info
     this.#handle = handle
     this.#resized = true
-    this.last = 0
     return true
   }
 
@@ -151,8 +146,6 @@ export class Animation implements Paced {
     this.dirty = true
     if (cmd === Cmd.Play) this.playing = true
     if (cmd === Cmd.Pause || cmd === Cmd.Stop) this.playing = false
-    // Time between pausing and resuming is not animation time.
-    if (!this.playing) this.last = 0
   }
 
   /** Changes options; ones that were never set are at the engine's own defaults already. */
@@ -205,22 +198,18 @@ export class Animation implements Paced {
     this.#posing = true
   }
 
+  /** Nothing moves it for a while, which counts as time or does not. */
+  leave(counts: boolean) {
+    this.engine?.command(this.#handle, Cmd.Leave, +counts)
+  }
+
   /** Moves the clock to `now`. Answers `Tick` bits. */
-  tick(now: number, counting: boolean): number {
-    let gap = this.last ? now - this.last : 0
-    this.last = now
-    if (gap > STEP_MS) gap = counting ? this.#shorten(gap) : STEP_MS
-    let bits = 0
-    let steps = 0
-    do {
-      const step = Math.min(gap, STEP_MS)
-      gap -= step
-      this.#time += step
-      bits = (bits & ~Tick.Playing) | this.engine!.tick(this.#handle, this.#time)
-    } while (gap > 0 && bits & Tick.Playing && ++steps < MAX_STEPS)
+  tick(now: number): number {
+    const engine = this.engine!
+    const bits = engine.tick(this.#handle, now)
     this.playing = !!(bits & Tick.Playing)
-    this.frame = this.engine!.frame
-    this.loops = this.engine!.loops
+    this.frame = engine.frame
+    this.loops = engine.loops
     return bits
   }
 
@@ -239,7 +228,8 @@ export class Animation implements Paced {
       this.#px = engine.alloc(this.#pxSize)
     }
     let changed: boolean
-    if (this.stills.length) {
+    const posed = this.stills.length > 0
+    if (posed) {
       let blank = true
       for (const frame of [...this.stills, this.stills[0]!]) {
         this.frame = frame
@@ -251,13 +241,12 @@ export class Animation implements Paced {
       }
       // Text may be all there is to see, so with fonts on their way the search is repeated.
       if (!blank || !this.#lettering) this.stills = []
-      engine.rect.set([0, 0, this.width, this.height])
       changed = true
     } else {
       changed = this.#render(engine, fresh)
-      // The canvas may still show an older frame outside of what a fresh one covers.
-      if (fresh) engine.rect.set([0, 0, this.width, this.height])
     }
+    // The canvas may still show an older frame outside of what a fresh one covers.
+    if (fresh || posed) engine.rect.set([0, 0, this.width, this.height])
     if (changed || fresh) this.#present(engine)
     this.painted = true
     return changed || fresh
@@ -290,10 +279,7 @@ export class Animation implements Paced {
   }
 
   async #hire(engine: Engine) {
-    const { Letterer } = await loadFonts()
-    if (this.engine !== engine) return
-    const letterer = new Letterer(engine, this.#handle)
-    await letterer.open(this.#url)
+    const letterer = await (await loadFonts()).hire(engine, this.#handle, this.#url)
     if (this.engine === engine) this.#letterer = letterer
     else letterer.close()
   }
@@ -312,7 +298,7 @@ export class Animation implements Paced {
   }
 
   close() {
-    if (this.#file) release(this.#url!, this.#file)
+    if (this.#file) release(this.#url!)
     this.#file = undefined
     const { engine } = this
     this.#dismiss()
@@ -350,15 +336,6 @@ export class Animation implements Paced {
     const unknown = typeof segment === 'string' && !markers.some(({ name }) => name === segment)
     const [start, end] = unknown ? [0, 0] : this.#segment(segment)
     return start === end ? [firstFrame, lastFrame] : [start, end]
-  }
-
-  /** Whole cycles of an endless loop change nothing, so a day in a hidden tab costs no more than a minute. */
-  #shorten(gap: number) {
-    const { loop, speed = 1 } = this.options
-    const [start, end] = this.#range()
-    // Two iterations, because with `bounce` only every second one starts over.
-    const cycle = (2000 * Math.abs(end - start)) / (this.info!.frameRate * Math.abs(speed))
-    return loop === true && cycle > 0 ? gap % cycle : gap
   }
 
   #fit(engine: Engine) {

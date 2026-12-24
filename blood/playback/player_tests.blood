@@ -427,3 +427,23 @@ test "a fraction just below the out point does not round up to it" {
     r.at = 7.99999999999999
     assert r.frame() < -2.0
 }
+
+test "time away counts in full or not at all" {
+    let p = started(0.0, 60.0)
+    assert p.set_loops(5.0)
+    p.tick(16.0)
+    p.leave(true)
+    // Two and a half loops of 960 ms, in one step.
+    assert p.tick(16.0 + 2400.0) == PLAYING | LOOPED
+    assert p.loops_done() == 2 && p.frame() == 31.0
+    // Only that gap: another one is a page that was asleep.
+    assert p.tick(2416.0 + 5000.0) == PLAYING
+    assert p.frame() == 31.0
+    p.leave(true)
+    p.leave(false)
+    p.leave(true)
+    assert p.tick(7416.0 + 160.0) == PLAYING
+    assert p.frame() == 31.0
+    p.leave(true)
+    assert p.tick(1.0e9) == COMPLETED | LOOPED
+}

@@ -156,7 +156,7 @@ export class Stage {
     if (this.#active(animation)) return
     const { visible, options } = animation
     const { offscreen = 'pause', hiddenTab = 'pause' } = options
-    if ((this.#hidden && hiddenTab === 'pause') || (!visible && offscreen === 'pause')) animation.last = 0
+    this.#guard(animation, () => animation.leave(!(this.#hidden && hiddenTab === 'pause') && (visible || offscreen !== 'pause')))
     animation.seen = performance.now()
     this.#sweep()
   }
@@ -233,9 +233,9 @@ export class Stage {
 
   #advance(animation: Animation, now: number) {
     let bits = 0
-    const { frame, loops, options } = animation
+    const { frame, loops } = animation
     if (animation.playing && this.#active(animation)) {
-      bits = animation.tick(now, options.offscreen === 'continue' || options.hiddenTab === 'continue')
+      bits = animation.tick(now)
       if (animation.listens & Listen.Frame && animation.frame !== frame) this.#emit(animation, 'frame', animation.frame)
       if (animation.listens & Listen.Loop && animation.loops !== loops && bits & Tick.Looped) this.#emit(animation, 'loop', animation.loops)
     }

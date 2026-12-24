@@ -28,18 +28,14 @@ Every function answers a negative `i32` on failure: `-1` bad handle or id, `-2` 
 
 Commands: 0 pause, 1 play, 2 stop, 3 seek to frame `a`, 4 speed `a` (negative is reverse), 5 loop
 count `a` (0 forever), 6 segment `a..b` (equal values reset), 7 bounce `a != 0`, 8 frame rate cap
-`a` (0 follows the display, negative follows the file).
+`a` (0 follows the display, negative follows the file), 9 leave: nobody ticks for a while.
 
 ## Modules
 
-`engine.wasm` is the core. What only some files need is in modules that share its memory and table:
-
-| Bit | File | Has |
-|---|---|---|
-| 1 | `shapes.wasm` | boolean merges, shape modifiers except trims, repeaters, mask expansion, 3D, cameras, auto-orient |
-| 2 | `fx.wasm` | effects, layer styles, the rarer blend modes |
-| 4 | `text.wasm` | text |
-| 8 | `zip.wasm` | `.lottie` archives |
+`engine.wasm` is the core. What only some files need is in modules that share its memory and table.
+[`scripts/modules.txt`](../scripts/modules.txt) says what is in which. Their bits are 1, 2, 4... in the
+order of that list, and can change with it: use the constants generated from it, in
+`blood/dlist/modules.blood` and `packages/player/src/worker/modules.ts`.
 
 To add one, instantiate it once per core and then tell the engine:
 
@@ -55,7 +51,7 @@ coreInstance.exports.bl_have(h, bit)
   mask before each call into a module, so nothing can trap.
 - After `bl_have` render `fresh`: the previous frame may lack something.
 - `engine.whole.wasm` is the same build in one piece, for tests and profilers. It is not published, and
-  it needs `bl_have(h, 15)` too.
+  it needs `bl_have(h, -1)` too.
 
 ## Playback
 
@@ -68,8 +64,9 @@ coreInstance.exports.bl_have(h, bit)
 - Seeking clamps to the segment. Loop counts are whole numbers; speed is clamped to 1000.
 - Fit `none` is one composition unit per device pixel. Scale the view for a CSS-pixel meaning.
 
-The clock belongs to the caller: a paused or off-screen animation is simply not ticked, and the gap
-is not counted when ticking resumes after `play`, or after a jump of more than 250 ms.
+The clock belongs to the caller: a paused or off-screen animation is simply not ticked. The gap is not
+counted when ticking resumes after `play`, or when it is longer than 250 ms: then the page was asleep.
+Command 9 decides about the next gap: with `a != 0` it counts in full, loops and all, else not at all.
 
 ## Text without embedded glyphs
 

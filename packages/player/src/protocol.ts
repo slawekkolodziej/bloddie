@@ -27,6 +27,7 @@ export const enum Cmd {
   Segment,
   Bounce,
   FrameRate,
+  Leave,
 }
 
 /** Events that cost a message each, so the worker only sends them when somebody listens. */

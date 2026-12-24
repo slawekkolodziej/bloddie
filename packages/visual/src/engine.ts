@@ -46,7 +46,7 @@ export class Engine {
     this.#x = new WebAssembly.Instance(module, {}).exports as unknown as Exports
     this.#handle = this.#x.bl_engine_new()
     // Everything is in the file, so nothing has to be fetched.
-    this.#x.bl_have(this.#handle, 15)
+    this.#x.bl_have(this.#handle, -1)
   }
 
   load(json: Uint8Array): Animation {
