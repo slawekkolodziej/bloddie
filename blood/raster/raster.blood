@@ -32,7 +32,7 @@ pub struct Damage { pub x: u32, pub y: u32, pub w: u32, pub h: u32 }
 @inline pub fn Damage.is_empty(d: Damage) -> bool { d.w == 0 || d.h == 0 }
 
 pub fn Surface.new() -> Surface {
-    Surface { last: dlist.List.new(), drawn: false, images: Images { list: [], version: 0 }, seen: 0 }
+    Surface { last: dlist.List.new(), drawn: false, images: Images { list: [], version: 0, stencils: [] }, seen: 0 }
 }
 
 /// Stores or replaces a decoded image, straight RGBA8, for `Op.Image` with the same id. The next
@@ -43,6 +43,16 @@ pub fn Surface.set_image(mut s: Surface, id: u32, width: u32, height: u32, rgba:
 
 pub fn Surface.drop_images(mut s: Surface) {
     s.images.list.clear()
+    s.images.version += 1
+}
+
+/// Stores the 8-bit coverage that `Paint.Stencil` draws through. Ignored like a bad image.
+pub fn Surface.set_stencil(mut s: Surface, id: u32, width: u32, height: u32, coverage: [u8]) {
+    put_stencil(mut s.images, id, width, height, coverage)
+}
+
+pub fn Surface.drop_stencils(mut s: Surface) {
+    s.images.stencils.clear()
     s.images.version += 1
 }
 

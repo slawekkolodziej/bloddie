@@ -60,7 +60,7 @@ priv fn replay(
             .Fill { path, rule, paint, blend, bounds } => {
                 let part = area_intersect(area_around(bounds), clip_area(s.clips))
                 if !area_is_empty(part) || blend is .DstIn {
-                    if load_paint(mut s.ramp, list, paint, bounds) is .Some(shade) {
+                    if load_paint(mut s.ramp, list, images, paint, bounds) is .Some(shade) {
                         let job = Job { path, even_odd: rule is .EvenOdd, shade, alpha: 255, blend, area: part }
                         draw(mut s, mut l, list, images, list.path, job, mut px)
                     }

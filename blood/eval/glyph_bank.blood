@@ -1,0 +1,204 @@
+/// Glyphs that only the host can draw, because the file names a font but does not embed it.
+///
+/// Evaluation asks the bank for a piece of text at a size. What the bank does not have goes on a list
+/// for the host, which answers with an 8-bit picture of it and its metrics. The pictures themselves
+/// belong to the rasterizer; the bank knows them by number.
+///
+/// Pictures are asked for at twice the size they are shown at, so the rasterizer can put them between
+/// pixels, turn them and scale them a little without blur. That is also why an animated size does not
+/// ask again every frame: a picture serves from three quarters to one and a half times its size.
+namespace eval
+
+pub struct GlyphBank {
+    priv entries: Vec<Word>
+    /// Open addressing over `entries`, holding index + 1; a power of two long.
+    priv table: Vec<u32>
+    priv shots: Vec<Shot>
+    /// Shots the host still owes, in the order they were first needed.
+    priv wanted: Vec<u32>
+    /// Counts frames, to tell what is in use.
+    priv clock: u32
+    priv live: u64
+    /// Bytes the rasterizer holds for this bank, and how many of them the current frame draws.
+    priv bytes: u64
+    priv live_bytes: u64
+    /// Bumped when everything is thrown out, so that late answers are recognised.
+    priv round: u32
+}
+
+/// One piece of text in one font.
+priv struct Word { hash: u64, font: u32, text: Vec<u8>, advance: f32, known: bool, first: u32, used: u32 }
+
+/// One picture of an entry. Lengths are pixels of the picture.
+@derive(Copy)
+priv struct Shot {
+    entry: u32
+    /// Another shot of the same entry, or `NONE`.
+    next: u32
+    /// Font size.
+    size: f32
+    /// Line width as a fraction of the size; 0 is a filled glyph.
+    stroke: f32
+    ready: bool
+    left: f32
+    top: f32
+    width: f32
+    height: f32
+    used: u32
+}
+
+/// What the host is asked to draw: [[GlyphBank.want_text]] in font `font`.
+@derive(Copy)
+pub struct GlyphWant { pub slot: u32, pub font: u32, pub size: f32, pub stroke: f32 }
+
+/// Slots are a shot and a round in 24 bits, which a float still holds exactly.
+priv const MAX_SHOTS: u64 = 16384
+priv const ROUNDS: u32 = 1024
+/// The bank is emptied beyond this if most of it has gone out of use.
+priv const FULL_BYTES: u64 = 16 << 20
+/// And beyond this no more pictures are taken, whatever a frame needs.
+priv const MAX_BYTES: u64 = 64 << 20
+/// Largest font size asked for. Bigger text is scaled up, where softness does not show.
+priv const MAX_SHOT_SIZE: f32 = 512.0
+priv const MIN_SHOT_SIZE: f32 = 8.0
+/// Requests per frame. A longer text arrives over several.
+priv const MAX_WANTED: u64 = 1024
+
+pub fn GlyphBank.new() -> GlyphBank {
+    GlyphBank { entries: [], table: [], shots: [], wanted: [], clock: 0, live: 0, bytes: 0, live_bytes: 0, round: 0 }
+}
+
+/// Starts a frame. Answers true when every picture was dropped, so the rasterizer can do the same.
+@overflow(wrap)
+pub fn GlyphBank.begin(mut b: GlyphBank) -> bool {
+    let full = b.shots.len() >= MAX_SHOTS || b.bytes > FULL_BYTES
+    let idle = b.live * 2 < b.shots.len() || b.live_bytes * 2 < b.bytes
+    b.clock += 1
+    b.live = 0
+    b.live_bytes = 0
+    b.wanted.clear()
+    if !(full && idle) { return false }
+    b.entries.clear()
+    b.table.clear()
+    b.shots.clear()
+    b.bytes = 0
+    b.round = (b.round + 1) % ROUNDS
+    true
+}
+
+/// How many pictures the last frame lacked.
+pub fn GlyphBank.wanted(b: GlyphBank) -> u64 { b.wanted.len() }
+
+/// Request `i`, below [[GlyphBank.wanted]].
+pub fn GlyphBank.want(b: GlyphBank, i: u64) -> GlyphWant {
+    let s = b.wanted[i]
+    let shot = b.shots[s.to_u64()]
+    let font = b.entries[shot.entry.to_u64()].font
+    GlyphWant { slot: b.round * MAX_SHOTS.to_u32() + s, font, size: shot.size, stroke: shot.stroke * shot.size }
+}
+
+/// The UTF-8 text of request `i`.
+pub fn GlyphBank.want_text(b: GlyphBank, i: u64) -> [u8] { b.entries[b.shots[b.wanted[i].to_u64()].entry.to_u64()].text.view_of() }
+
+/// Takes the metrics of the picture for `slot`, all in its pixels; `left` and `top` go from the
+/// origin on the baseline to its corner. Answers the number to store the picture under, or `.None`
+/// when it is not waited for.
+pub fn GlyphBank.supply(mut b: GlyphBank, slot: u32, width: u32, height: u32, advance: f32, left: f32, top: f32) -> Option<u32> {
+    let s = (slot % MAX_SHOTS.to_u32()).to_u64()
+    if slot / MAX_SHOTS.to_u32() != b.round || s >= b.shots.len() || b.shots[s].ready { return .None }
+    if !advance.is_finite() || !left.is_finite() || !top.is_finite() { return .None }
+    let shot = b.shots[s]
+    let e = shot.entry.to_u64()
+    if !b.entries[e].known {
+        b.entries[e].known = true
+        b.entries[e].advance = advance / shot.size
+    }
+    let size = width.to_u64() * height.to_u64()
+    let fits = b.bytes + size <= MAX_BYTES
+    if fits { b.bytes += size }
+    b.shots[s] = Shot {
+        ready: true, left, top, width: if fits { width.to_f32() } else { 0.0 }, height: if fits { height.to_f32() } else { 0.0 }, ..shot
+    }
+    if fits { .Some(s.to_u32()) } else { .None }
+}
+
+/// The entry for `text`, made if need be. `NONE` when the bank is full.
+priv fn glyph_entry(mut b: GlyphBank, font: u32, text: [u8]) -> u32 {
+    let h = mix(font.to_u64(), text.len())
+    for c in text { h = mix(h, c.to_u64()) }
+    if b.table.len() < b.entries.len() * 2 + 64 { grow_table(mut b) }
+    let mask = b.table.len() - 1
+    let i = h & mask
+    while b.table[i] != 0 {
+        let at = b.table[i] - 1
+        let k = at.to_u64()
+        if b.entries[k].hash == h && b.entries[k].font == font && b.entries[k].text.view_of().eq(text) { return at }
+        i = (i + 1) & mask
+    }
+    if b.entries.len() >= MAX_SHOTS { return model.NONE }
+    let kept: Vec<u8> = []
+    for c in text { kept.push(c) }
+    b.entries.push(Word { hash: h, font, text: move kept, advance: 0.0, known: false, first: model.NONE, used: 0 })
+    b.table[i] = b.entries.len().to_u32()
+    b.entries.len().to_u32() - 1
+}
+
+priv fn grow_table(mut b: GlyphBank) {
+    let n: u64 = 256
+    while n < b.entries.len() * 4 { n *= 2 }
+    b.table = Vec.filled(n, 0)
+    for k in 0..b.entries.len() {
+        let i = b.entries[k].hash & (n - 1)
+        while b.table[i] != 0 { i = (i + 1) & (n - 1) }
+        b.table[i] = k.to_u32() + 1
+    }
+}
+
+/// The best picture of `entry` for a font that is `size` device pixels tall, with a line `stroke`
+/// times the size wide or filled when 0. Asks the host for a better one if it is too far off.
+priv fn glyph_shot(mut b: GlyphBank, entry: u32, size: f32, stroke: f32) -> Option<u32> {
+    let want = (size * 2.0).max(MIN_SHOT_SIZE).min(MAX_SHOT_SIZE)
+    let best = model.NONE
+    let off: f32 = std.f32.INFINITY
+    let settled = false
+    let i = b.entries[entry.to_u64()].first
+    while i != model.NONE {
+        let s = b.shots[i.to_u64()]
+        // Line widths within a quarter of a pixel look the same.
+        let same = (s.stroke == 0.0) == (stroke == 0.0) && (s.stroke - stroke).abs() * want <= 0.5
+        let ratio = s.size / want
+        if same && ratio >= 0.75 && ratio <= 1.5 {
+            settled = true
+            if !s.ready { ask(mut b, i) }
+        }
+        let miss = if ratio < 1.0 { 1.0 / ratio } else { ratio } + (s.stroke - stroke).abs() * 1000.0
+        if s.ready && (s.stroke == 0.0) == (stroke == 0.0) && miss < off {
+            best = i
+            off = miss
+        }
+        i = s.next
+    }
+    if !settled && b.shots.len() < MAX_SHOTS {
+        let first = b.entries[entry.to_u64()].first
+        b.shots.push(Shot {
+            entry, next: first, size: want, stroke, ready: false, left: 0.0, top: 0.0, width: 0.0, height: 0.0, used: 0
+        })
+        let made = b.shots.len().to_u32() - 1
+        b.entries[entry.to_u64()].first = made
+        ask(mut b, made)
+    }
+    if best == model.NONE { return .None }
+    let k = best.to_u64()
+    if b.shots[k].used != b.clock {
+        b.shots[k].used = b.clock
+        b.live += 1
+        b.live_bytes += (b.shots[k].width * b.shots[k].height).to_u64()
+    }
+    .Some(best)
+}
+
+priv fn ask(mut b: GlyphBank, shot: u32) {
+    if b.shots[shot.to_u64()].used == b.clock || b.wanted.len() >= MAX_WANTED { return }
+    b.shots[shot.to_u64()].used = b.clock
+    b.wanted.push(shot)
+}

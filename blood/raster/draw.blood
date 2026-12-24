@@ -2,7 +2,7 @@
 namespace raster
 
 /// Resolves a paint, building its color ramp. Nothing if it can't be drawn.
-priv fn load_paint(mut ramp: Vec<u32>, list: dlist.List, paint: u32, bounds: geom.Rect) -> Option<Shade> {
+priv fn load_paint(mut ramp: Vec<u32>, list: dlist.List, images: Images, paint: u32, bounds: geom.Rect) -> Option<Shade> {
     let .Some(p) = list.paints.get_view(paint.to_u64()) else { return .None }
     let size = std.num.max(bounds.x1 - bounds.x0, bounds.y1 - bounds.y0)
     let steps = if size > 256.0 { RAMP_LARGE } else { RAMP_SMALL }
@@ -20,6 +20,8 @@ priv fn load_paint(mut ramp: Vec<u32>, list: dlist.List, paint: u32, bounds: geo
             let f = if focal.is_finite() { focal.max(-0.999).min(0.999) } else { 0.0 }
             .Some(.Radial { inv, focal: f })
         }
+        .Stencil { image, inv, color } =>
+            if image.to_u64() < images.stencils.len() { .Some(.Stencil { inv, image: image.to_u64(), color: pack_color(color, 1.0) }) } else { .None }
     }
 }
 

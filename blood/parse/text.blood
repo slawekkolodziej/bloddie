@@ -92,7 +92,8 @@ priv fn document(mut l: Loader, v: Val) -> u32 {
         stroke: rgba(l.j, line)
         stroke_width: num(l, o, K_SW, 0.0)
         has_stroke: l.j.is_array(line)
-        stroke_over: flag(l, o, K_OF)
+        // After Effects draws the stroke on top unless told otherwise, and old exports do not say.
+        stroke_over: !get(l, o, K_OF).exists() || flag(l, o, K_OF)
         has_box: l.j.is_array(box_size)
         box_x, box_y, box_w, box_h
     }
@@ -175,7 +176,7 @@ priv fn animator(mut l: Loader, v: Val) {
         stroke_opacity: field(mut l, a, K_SO, SCALAR)
         stroke_width: field(mut l, a, K_SW, SCALAR)
         tracking: field(mut l, a, 't', SCALAR)
-        line_spacing: field(mut l, a, K_LS, SCALAR)
+        line_spacing: field(mut l, a, K_LS, POINT)
         blur: field(mut l, a, K_BL, POINT)
         more_selectors: model.Span { at: at.to_u32(), len: (l.c.selectors.len() - at).to_u32() }
     }
@@ -217,6 +218,9 @@ priv fn glyph_list(mut l: Loader, v: Val) {
             let at = id_name(mut l, id)
             if at.to_u64() < l.defs.len() && l.defs[at] is .Comp(index) { comp = index }
         }
+        let ks = l.j.open(get(l, data, K_KS))
+        let transform = if ks.to > ks.from { transform(mut l, ks) } else { 0u32 }
+        l.j.close(ks)
         let ch = text(l, o, K_CH)
         let glyph = model.Glyph {
             ch: if ch.is_empty() { 0 } else { std.text.decode_char(ch, 0).c }
@@ -226,6 +230,7 @@ priv fn glyph_list(mut l: Loader, v: Val) {
             width: num(l, o, 'w', 0.0)
             items: shape_list(mut l, get(l, data, K_SHAPES))
             comp
+            transform
         }
         l.c.glyphs.push(glyph)
         l.j.close(data)

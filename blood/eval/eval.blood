@@ -28,6 +28,12 @@ pub struct Evaluator {
     priv memo: Memo
     priv ramp: Vec<f32>
     priv pattern: Vec<f32>
+
+    // Text layers; see text.blood.
+    priv typing: Typing
+    /// Glyphs of the composition being drawn that only the host can draw. They belong to one
+    /// composition, so whoever has several swaps the right one in before each frame.
+    pub glyphs: GlyphBank
 }
 
 /// A layer's transform with its parents applied, valid while `visit` matches.
@@ -56,7 +62,7 @@ pub fn Evaluator.new() -> Evaluator {
         worlds: [], chain: [], visit: 0, budget: 0, spilled: false
         geo: geom.Path.new(), items: [], draws: [], uses: []
         src: geom.Path.new(), dst: geom.Path.new(), next: geom.Path.new(), work: geom.Scratch.new()
-        memo: new_memo(), ramp: [], pattern: []
+        memo: new_memo(), ramp: [], pattern: [], typing: new_typing(), glyphs: GlyphBank.new()
     }
 }
 

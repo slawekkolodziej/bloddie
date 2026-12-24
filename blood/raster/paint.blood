@@ -13,6 +13,7 @@ priv enum Shade {
     Linear { inv: geom.Mat }
     Radial { inv: geom.Mat, focal: f32 }
     Bitmap { inv: geom.Mat, image: u64, level: u64 }
+    Stencil { inv: geom.Mat, image: u64, color: u32 }
 }
 
 /// Fills `ramp` with `size` premultiplied colors. Stops are interpolated in straight color, as the
@@ -136,5 +137,6 @@ priv fn shade_row(shade: Shade, ramp: Vec<u32>, images: Images, mut out: [u8], x
         .Linear(inv) => linear_row(mut out, ramp, inv, x, y)
         .Radial { inv, focal } => radial_row(mut out, ramp, inv, focal, x, y)
         .Bitmap { inv, image, level } => bitmap_row(mut out, images.list[image], level, inv, x, y)
+        .Stencil { inv, image, color } => stencil_row(mut out, images.stencils[image], inv, color, x, y)
     }
 }

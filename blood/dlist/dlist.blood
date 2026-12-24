@@ -29,6 +29,9 @@ pub enum Paint {
     Linear { inv: geom.Mat, stops: Span, alpha: f32 }
     /// Unit circle at the origin with the focal point at `(focal, 0)`, `|focal| < 1`.
     Radial { inv: geom.Mat, stops: Span, alpha: f32, focal: f32 }
+    /// One color through the host's 8-bit picture number `image`: a glyph. `inv` maps device space to
+    /// its pixels, and there is nothing outside of it.
+    Stencil { image: u32, inv: geom.Mat, color: Color }
 }
 
 /// The first sixteen are the Lottie `bm` values in order. The rest only appear on mask layers.
