@@ -45,12 +45,14 @@ priv fn animation_files(src: [u8], entries: Vec<Entry>) -> Vec<Entry> {
 /// `activeAnimationId`, and without either it is the first one listed.
 priv fn initial_id(src: [u8], entries: Vec<Entry>) -> str {
     for e in entries {
-        if equal(path_of(src, e), "manifest.json") { return try { read_manifest(unpack(src, e, MAX_JSON)?)? } catch { _ => "" } }
+        // A damaged manifest is as good as none: the files are still there.
+        if equal(path_of(src, e), "manifest.json") { return (try manifest_id(src, e)).ok() ?? "" }
     }
     ""
 }
 
-priv fn read_manifest(json: [u8]) -> str fails { Error } {
+priv fn manifest_id(src: [u8], e: Entry) -> str fails { Error } {
+    let json = unpack(src, e, MAX_JSON)?
     let j = Json.new(json)?
     let root = j.open(j.root())
     let initial = j.open(j.get(root, K_INITIAL))
