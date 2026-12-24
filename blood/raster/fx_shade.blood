@@ -100,8 +100,8 @@ priv fn inks(blend: dlist.Blend, ink: u32) -> Option<(u32, u32)> {
 @derive(Copy)
 priv enum Side { Inside, Outside, Everywhere }
 
-/// Takes `less` of the pixels where `cov`, or with `flip` of 255 its inverse, says, and adds `more`
-/// as far as `side` says. The row in `cov` has room for a whole word.
+/// Takes `less` of the pixels where `cov` says, or its inverse if `flip` is 255, and adds `more` as far as
+/// `side` says. The row in `cov` has room for a whole word.
 @inline(never)
 @overflow(wrap)
 priv fn tint_row(mut px: [u8], cov: [u8], flip: u32, less: u32, more: u32, side: Side) {

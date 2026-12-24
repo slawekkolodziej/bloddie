@@ -141,8 +141,7 @@ priv struct Cast { priv to: Area, priv sigma: f32, priv room: i32 }
 priv const NO_CAST: Cast = Cast { to: NO_AREA, sigma: -1.0, room: -1 }
 
 /// Blurs the layer's alpha into `s.plane`, to be looked up `d` away. Returns the area it covers, with a
-/// clear edge. If the
-/// alpha is still the `same` as for the last one, that may do.
+/// clear edge. If the alpha is still the `same` as for the last one, that may do.
 @overflow(wrap)
 priv fn cast_shadow(l: Layer, mut s: FxScratch, sigma: f32, d: geom.Vec2, same: bool) -> Area {
     // Generous, so that a glow's will also do for the shadow next to it.

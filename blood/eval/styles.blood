@@ -27,8 +27,8 @@ priv const STYLE_MODES: [dlist.Blend; 31] = [
     .Saturation, .Color, .Luminosity
 ]
 
-/// Applies the layer styles after the layer's effects. `own` is layer to device space, but styles come
-/// after the transform and so measure in the composition's.
+/// Applies the layer styles, except gradients, after the layer's effects. They come after the transform
+/// and so measure in the composition's space.
 @inline(never)
 @overflow(wrap)
 priv fn add_styles(mut c: Chain, comp: model.Comp, l: model.Layer, scene: Scene, mut out: dlist.List) {
