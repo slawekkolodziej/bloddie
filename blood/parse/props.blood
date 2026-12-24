@@ -270,7 +270,16 @@ priv fn ease(mut l: Loader, v: u32, dims: u32, mut key: model.Key) {
         let b = lane(mut l, o, 'y', d, 0.0)
         let c = lane(mut l, i, 'x', d, 1.0)
         let e = lane(mut l, i, 'y', d, 1.0)
-        linear = linear && a == b && c == e
+        // Handles on the diagonal are linear, even far outside: some exporters write (1.4, 1.4).
+        let straight = a == b && c == e
+        linear = linear && straight
+        // x is time, which only runs forward; y may overshoot.
+        a = clamp(a, 0.0, 1.0)
+        c = clamp(c, 0.0, 1.0)
+        if straight {
+            b = a
+            e = c
+        }
         push_num(mut l, a)
         push_num(mut l, b)
         push_num(mut l, c)

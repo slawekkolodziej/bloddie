@@ -96,6 +96,10 @@ test "easing time is clamped and value may overshoot" {
     assert nums_at(c, c.keys[0].ease, 4) == [0.0, -2.0, 1.0, 2.0]
 }
 
+test "handles on the diagonal are linear, also beyond the ends" {
+    assert eased_track("\"o\":{\"x\":1.42,\"y\":1.42},\"i\":{\"x\":0.82,\"y\":0.82}")?.keys[0].ease_dims == 0
+}
+
 priv fn moving(rest: str) -> model.Comp fails { Error } {
     with_ks("\"p\":{\"k\":[{\"t\":0,\"s\":[0,0,0],$rest},{\"t\":9,\"s\":[100,0,0]}]}")?
 }
