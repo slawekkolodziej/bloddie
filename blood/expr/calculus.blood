@@ -1,0 +1,124 @@
+/// Sines, logarithms and the like in double precision. Those of `std` are exact to the last bit and
+/// take 9 KB with their tables; these are short sums that miss it by a few units.
+namespace expr
+
+/// `(sin, cos)`.
+@inline(never)
+priv fn wave(x: f64) -> (f64, f64) {
+    // Quarter turns, then Taylor within an eighth. Half of pi in three parts keeps the rest exact.
+    let turns = (x * 0.636_619_772_367_581_3 + 0.5).floor()
+    if !(turns.abs() < 1e15) { return (std.f64.NAN, std.f64.NAN) }
+    let r = x - turns * 1.570_796_310_901_641_8
+    r = r - turns * 1.589_325_471_229_585_7e-08
+    r = r - turns * 6.123_233_995_736_765e-17
+    let s = series(r, -r * r, 2.0)
+    let c = series(1.0, -r * r, 1.0)
+    let quarter = (turns - (turns * 0.25).floor() * 4.0).to_u32()
+    let (s, c) = if quarter & 1 != 0 { (c, -s) } else { (s, c) }
+    if quarter & 2 != 0 { (-s, -c) } else { (s, c) }
+}
+
+/// The sum of terms that start with `first`, each `by / (n * (n + 1))` of the last, with `n`
+/// two more every time.
+@inline(never)
+priv fn series(first: f64, by: f64, from: f64) -> f64 {
+    let (term, n) = (first, from)
+    let sum: f64 = 0.0
+    for _ in 0..11 {
+        sum += term
+        term *= by / (n * (n + 1.0))
+        n += 2.0
+    }
+    sum
+}
+
+/// The angle of `(x, y)`.
+@inline(never)
+priv fn angle(y: f64, x: f64) -> f64 {
+    if x != x || y != y { return std.f64.NAN }
+    let (a, b) = (x.abs(), y.abs())
+    let steep = b > a
+    let t = if a == b { if a == 0.0 { 0.0 } else { 1.0 } } else if steep { a / b } else { b / a }
+    // Half the angle three times over, which leaves little for the series.
+    for _ in 0..3 { t = t / (1.0 + (1.0 + t * t).sqrt()) }
+    let r = odds(t, -t * t) * 8.0
+    if steep { r = std.f64.HALF_PI - r }
+    if x < 0.0 || x == 0.0 && x.to_bits() != 0 { r = std.f64.PI - r }
+    if y < 0.0 || y == 0.0 && y.to_bits() != 0 { -r } else { r }
+}
+
+/// `first + first * by / 3 + first * by^2 / 5 ...`
+@inline(never)
+priv fn odds(first: f64, by: f64) -> f64 {
+    let term = first
+    let sum: f64 = 0.0
+    let n: f64 = 1.0
+    for _ in 0..14 {
+        sum += term / n
+        term *= by
+        n += 2.0
+    }
+    sum
+}
+
+/// The natural logarithm.
+@inline(never) @overflow(wrap)
+priv fn log(x: f64) -> f64 {
+    if !(x > 0.0) { return if x == 0.0 { -std.f64.INFINITY } else { std.f64.NAN } }
+    if x > std.f64.MAX { return x }
+    let x = x
+    let shift: f64 = 0.0
+    if x < 1e-300 {
+        x *= 18_446_744_073_709_551_616.0
+        shift = 64.0
+    } else if x > 1e300 {
+        x /= 18_446_744_073_709_551_616.0
+        shift = -64.0
+    }
+    // x is m * 2^e with m around 1.
+    let e = (x.to_bits() + 0x0009_5F61_9980_C433 >> 52).to_i64() - 1023
+    let m = x * two_to(-e)
+    let t = (m - 1.0) / (m + 1.0)
+    odds(t, t * t) * 2.0 + (e.to_f64() - shift) * 0.693_147_180_559_945_3
+}
+
+/// Two to the power of `e`, which is within -1022 and 1023.
+@inline @overflow(wrap)
+priv fn two_to(e: i64) -> f64 { std.f64.from_bits(((e + 1023) << 52).to_u64()) }
+
+@inline(never)
+priv fn exponential(x: f64) -> f64 {
+    if x != x { return x }
+    if x > 709.8 { return std.f64.INFINITY }
+    if x < -746.0 { return 0.0 }
+    let e = (x * 1.442_695_040_888_963_4 + 0.5).floor()
+    let r = x - e * 0.693_147_180_369_123_8 - e * 1.908_214_929_270_587_7e-10
+    let sum: f64 = 1.0
+    for k in 0..15 { sum = sum * r / (15 - k).to_f64() + 1.0 }
+    let half = (e * 0.5).floor()
+    sum * two_to(half.to_i64()) * two_to((e - half).to_i64())
+}
+
+/// `a ** b`, where JavaScript differs from C.
+@inline(never)
+priv fn power(a: f64, b: f64) -> f64 {
+    if b != b || a.abs() == 1.0 && b.is_infinite() { return std.f64.NAN }
+    let n = b.abs()
+    if n == 0.5 && a >= 0.0 { return if b > 0.0 { a.sqrt() } else { 1.0 / a.sqrt() } }
+    let whole = n == n.floor()
+    if whole && n <= 1024.0 {
+        // By squares, which is exact for what is small.
+        let k = n.to_u32()
+        let a = a
+        let x: f64 = 1.0
+        while k != 0 {
+            if k & 1 != 0 { x *= a }
+            a *= a
+            k = k >> 1
+        }
+        return if b < 0.0 { 1.0 / x } else { x }
+    }
+    if a < 0.0 && !whole && a > -std.f64.INFINITY { return std.f64.NAN }
+    let x = exponential(b * log(a.abs()))
+    if a < 0.0 && whole && n % 2.0 == 1.0 { -x } else { x }
+}

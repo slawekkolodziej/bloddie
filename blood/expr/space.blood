@@ -15,11 +15,11 @@ priv fn then(m: Affine, n: Affine) -> Affine {
     }
 }
 
-/// Turns clockwise by `angle` degrees.
+/// Turns clockwise by so many degrees.
 @inline(never)
-priv fn turned(angle: f64) -> Affine {
-    if angle == 0.0 { return STILL }
-    let (s, c) = (angle * (std.f64.PI / 180.0)).sin_cos()
+priv fn turned(by: f64) -> Affine {
+    if by == 0.0 { return STILL }
+    let (s, c) = wave(by * (std.f64.PI / 180.0))
     Affine { a: c, b: s, c: -s, d: c, x: 0.0, y: 0.0 }
 }
 
@@ -42,7 +42,8 @@ priv fn pose(mut s: Script, comp: model.Comp, layer: u32, at: f64) -> Affine {
     let skew = posed(mut s, comp, layer, N_SKEW, at).v[0]
     if skew != 0.0 {
         let axis = posed(mut s, comp, layer, N_SKEW_AXIS, at).v[0]
-        let bent = Affine { c: -(limit(skew, -85.0, 85.0) * (std.f64.PI / 180.0)).tan(), ..STILL }
+        let (a, b) = wave(limit(skew, -85.0, 85.0) * (std.f64.PI / 180.0))
+        let bent = Affine { c: -a / b, ..STILL }
         m = then(then(then(m, turned(axis)), bent), turned(-axis))
     }
     m = then(m, turned(posed(mut s, comp, layer, N_ROTATION, at).v[0]))

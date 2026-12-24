@@ -134,7 +134,7 @@ priv fn glyph_path(mut ev: Evaluator, comp: model.Comp, items: model.Span, t: f3
             }
             .Path { .. } | .Rect { .. } | .Ellipse { .. } | .Star { .. } => {
                 let from = path.pts.len()
-                outline(ev.scripts, comp, s.kind, t, mut path)
+                outline(ev.script, comp, s.kind, t, mut path)
                 if !spend(mut ev, path.pts.len() - from) { return }
                 for k in from..path.pts.len() { path.pts[k] = m.apply(path.pts[k]) }
             }

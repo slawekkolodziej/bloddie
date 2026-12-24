@@ -71,7 +71,7 @@ priv fn maths(mut s: Script, comp: model.Comp, name: u32, at: u64, n: u32) -> Va
         return number(if name == N_HYPOT { best.sqrt() } else { best })
     }
     if name == N_POW { return number(power(x, num_arg(mut s, comp, at, 1))) }
-    if name == N_ATAN2 { return number(x.atan2(num_arg(mut s, comp, at, 1))) }
+    if name == N_ATAN2 { return number(angle(x, num_arg(mut s, comp, at, 1))) }
     number(match name {
         N_ABS => x.abs()
         N_FLOOR => x.floor()
@@ -81,16 +81,16 @@ priv fn maths(mut s: Script, comp: model.Comp, name: u32, at: u64, n: u32) -> Va
         N_SIGN => if x > 0.0 { 1.0 } else if x < 0.0 { -1.0 } else { x }
         N_SQRT => x.sqrt()
         N_CBRT => if x < 0.0 { -power(-x, 1.0 / 3.0) } else { power(x, 1.0 / 3.0) }
-        N_SIN => x.sin_cos().0
-        N_COS => x.sin_cos().1
-        N_TAN => x.tan()
-        N_ATAN => x.atan2(1.0)
-        N_ASIN => x.atan2(((1.0 - x) * (1.0 + x)).sqrt())
-        N_ACOS => ((1.0 - x) * (1.0 + x)).sqrt().atan2(x)
-        N_EXP => x.exp()
-        N_LOG => x.ln()
-        N_LOG2 => x.ln() / 0.693_147_180_559_945_3
-        N_LOG10 => x.ln() / 2.302_585_092_994_046
+        N_SIN => wave(x).0
+        N_COS => wave(x).1
+        N_TAN => { let (a, b) = wave(x); a / b }
+        N_ATAN => angle(x, 1.0)
+        N_ASIN => angle(x, ((1.0 - x) * (1.0 + x)).sqrt())
+        N_ACOS => angle(((1.0 - x) * (1.0 + x)).sqrt(), x)
+        N_EXP => exponential(x)
+        N_LOG => log(x)
+        N_LOG2 => log(x) / 0.693_147_180_559_945_3
+        N_LOG10 => log(x) / 2.302_585_092_994_046
         _ => return oops(mut s)
     })
 }
@@ -246,7 +246,7 @@ priv fn vectors(mut s: Script, comp: model.Comp, name: u32, a: Value, b: Value) 
         N_LOOK_AT => {
             let (dx, dy, dz) = (q[0] - p[0], q[1] - p[1], q[2] - p[2])
             let k = 180.0 / std.f64.PI
-            x = Nums { v: [-dy.atan2(dz) * k, dx.atan2((dy * dy + dz * dz).sqrt()) * k, 0.0, 0.0], n: 3 }
+            x = Nums { v: [-angle(dy, dz) * k, angle(dx, (dy * dy + dz * dz).sqrt()) * k, 0.0, 0.0], n: 3 }
         }
         N_RGB_TO_HSL => x = to_hsl(p)
         _ => x = to_rgb(p)

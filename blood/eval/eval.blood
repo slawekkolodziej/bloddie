@@ -37,8 +37,8 @@ pub struct Evaluator {
     /// What text layers need, or nothing before the first one; see [[Letters]].
     pub letters: Vec<Letters>
 
-    /// The expressions of the composition being drawn, or nothing if it has none.
-    pub scripts: Vec<expr.Script>
+    /// The expressions of the composition being drawn, which is not ready if it has none.
+    pub script: expr.Script
 }
 
 /// A layer's transform with its parents applied, valid while `visit` matches.
@@ -67,7 +67,7 @@ pub fn Evaluator.new() -> Evaluator {
         worlds: [], chain: [], lent: [], visit: 0, budget: 0, spilled: false
         geo: geom.Path.new(), items: [], draws: [], uses: []
         src: geom.Path.new(), dst: geom.Path.new(), next: geom.Path.new(), work: geom.Scratch.new()
-        memo: new_memo(), ramp: [], pattern: [], modules: dlist.ALL_MODULES, letters: [], scripts: []
+        memo: new_memo(), ramp: [], pattern: [], modules: dlist.ALL_MODULES, letters: [], script: expr.Script.new()
     }
 }
 
@@ -148,7 +148,7 @@ priv fn clip_ops(mut out: dlist.List, from: u64, quad: [geom.Vec2; 4], bounds: g
 priv fn layers(mut ev: Evaluator, comp: model.Comp, index: u32, width: f32, height: f32, outer: Scene, mut out: dlist.List) {
     let list = comp.comps[index].layers
     if !spend(mut ev, list.len.to_u64()) { return }
-    if ev.scripts.len() > 0 { expr.settle(mut ev.scripts[0], comp, index, outer.t) }
+    if ev.script.is_ready() { expr.settle(mut ev.script, comp, index, outer.t) }
     ev.visit += 1
     let scene = Scene { visit: ev.visit, camera: .None, ..outer }
     scene.camera = camera(mut ev, comp, list, width, height, scene)

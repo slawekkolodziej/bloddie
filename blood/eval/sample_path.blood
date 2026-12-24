@@ -18,9 +18,9 @@ priv fn vertex(nums: [f32], b: model.Bezier, n: u32) -> Vertex {
 }
 
 /// Appends the path value of `p` at `t` as one contour.
-priv fn path_at(scripts: [expr.Script], comp: model.Comp, p: model.Prop, t: f32, reversed: bool, mut out: geom.Path) {
+priv fn path_at(script: expr.Script, comp: model.Comp, p: model.Prop, t: f32, reversed: bool, mut out: geom.Path) {
     if p.dims == 0 { return }
-    if p.expr != model.NONE && scripts.len() > 0 && made_path(scripts[0], comp, p.expr, reversed, mut out) { return }
+    if p.expr != model.NONE && script.is_ready() && made_path(script, comp, p.expr, reversed, mut out) { return }
     keyed_path(comp, p, t, reversed, mut out)
 }
 

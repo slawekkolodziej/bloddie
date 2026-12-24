@@ -107,8 +107,9 @@ pub struct Script {
     priv seeded: bool
 }
 
+/// One that has nothing to do.
 @inline(never)
-priv fn new_script() -> Script {
+pub fn Script.new() -> Script {
     Script {
         code: [], consts: [], funcs: [], entry: [], names: [], table: [], kept_bytes: 0
         stack: [], cells: [], lists: [], bytes: [], scopes: [], frames: [], handlers: [], refs: [], kept_refs: 0
@@ -119,12 +120,15 @@ priv fn new_script() -> Script {
     }
 }
 
-/// Compiles the expressions of `comp`. One that cannot be compiled leaves its property alone.
+/// Whether it has been compiled.
+pub fn Script.is_ready(s: Script) -> bool { s.names.len() > 0 }
+
+/// Compiles the expressions of `comp` into a new script. One that cannot be compiled leaves its
+/// property alone.
 @inline(never) @overflow(wrap)
-pub fn compile(mut comp: model.Comp) -> Script {
+pub fn compile(mut s: Script, mut comp: model.Comp) {
     comp.live.clear()
     for _ in comp.exprs { comp.live.push(std.cell.Cell.new([std.f32.NAN; 4])) }
-    let s = new_script()
     let from: u64 = 0
     let words: [u8] = WORDS
     for i in 0..=words.len() {
@@ -134,9 +138,10 @@ pub fn compile(mut comp: model.Comp) -> Script {
         }
     }
     let p = Parser {
-        lex: Lexer { src: "", at: 0, start: 0, token: 0, name: 0, number: 0.0, fresh: false }, out: move s, failed: false, nesting: 0, text: []
+        lex: Lexer { src: "", at: 0, start: 0, token: 0, name: 0, number: 0.0, fresh: false }, out: Script.new(), failed: false, nesting: 0, text: []
         locals: [], scope: 0, uses: [], hoisted: [], exits: [], loops: 0, switches: 0, tries: 0, loop_tries: 0, again_tries: 0, inside: 0, place: 0
     }
+    std.mem.swap(mut p.out, mut s)
     // Many properties share one source.
     let seen: Vec<u32> = []
     for _ in 0..comp.exprs.len() * 2 + 1 { put(mut seen, model.NONE) }
@@ -150,10 +155,9 @@ pub fn compile(mut comp: model.Comp) -> Script {
             put(mut p.out.entry, f)
         } else { put(mut p.out.entry, p.out.entry[seen[at]]) }
     }
-    let Parser { out: s, .. } = move p
+    std.mem.swap(mut p.out, mut s)
     s.kept_bytes = s.bytes.len()
     bind(mut s, comp)
-    s
 }
 
 // Names.

@@ -43,3 +43,12 @@ test "mistakes in the rules are reported" {
     assert complaint("a app.hot\ncore app.hot").contains("app.hot")
     assert complaint("a app.rare\nb app.rare").contains("two modules")
 }
+
+test "texts go where they are read, at the address they had" {
+    let core = "(module\n (data $$a (i32.const 1000) \"x\\00\\n\\\\one two three!\")\n)\n"
+    let moved = read_moved("# +extra no\n+extra 'one' 'three'\nextra app.rare\n")
+    let (left, segments) = move_texts(core, moved)?
+    assert left == "(module\n (data $$a (i32.const 1000) \"x\\00\\n\\\\\")\n (data (i32.const 1017) \"!\")\n)\n"
+    assert with_segments("(module\n)\n", segments, "extra")? == "(module\n (data (i32.const 1004) \"one two three\")\n)\n"
+    assert with_segments("(module\n)\n", segments, "other")? == "(module\n)\n"
+}

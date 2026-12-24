@@ -125,15 +125,6 @@ priv fn remainder(a: f64, b: f64) -> f64 {
     if q == 0.0 { a } else { a - q * b }
 }
 
-/// JavaScript differs from C where the base is 1 or -1 and the exponent has no value.
-@inline(never)
-priv fn power(a: f64, b: f64) -> f64 {
-    if b != b || (a.abs() == 1.0 && b.is_infinite()) { return std.f64.NAN }
-    if b == 2.0 { return a * a }
-    if b == 0.5 && a >= 0.0 { return a.sqrt() }
-    a.pow(b)
-}
-
 @inline(never)
 priv fn operate(mut s: Script, comp: model.Comp, op: u32, a: Value, b: Value) -> Value {
     match op {

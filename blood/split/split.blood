@@ -15,11 +15,13 @@ pub struct Rule { name: str, entries: Vec<str> }
 
 /// The name of a section of `modules.txt` that is not a module.
 priv const CORE: str = "core"
+/// How lines start that move a text.
+priv const TEXT: str = "+"
 
 pub fn read_rules(text: str) -> Vec<Rule> {
     let rules: Vec<Rule> = []
     for line in std.text.lines(text) {
-        if line.starts_with("#") { continue }
+        if line.starts_with("#") || line.starts_with(TEXT) { continue }
         let words = std.text.split_whitespace(line)
         if words.len() > 0 { rules.push(Rule { name: words[0].clone(), entries: [w.clone() for w in words[1..]] }) }
     }
@@ -134,15 +136,73 @@ pub fn manifest(g: Graph, rules: Vec<Rule>) -> str fails { Problem } {
     out
 }
 
-/// `split modules.txt engine.wat` prints the manifest.
+/// A constant text of the core that only one module reads.
+pub struct Moved { module: str, first: str, last: str }
+
+/// The lines `+MODULE 'first words' 'last words'`.
+pub fn read_moved(text: str) -> Vec<Moved> {
+    let out: Vec<Moved> = []
+    for line in std.text.lines(text) {
+        let parts = std.text.split(line, "'")
+        if line.starts_with(TEXT) && parts.len() == 5 { out.push(Moved { module: parts[0][TEXT.len()..].trim().clone(), first: parts[1].clone(), last: parts[3].clone() }) }
+    }
+    out
+}
+
+/// Takes the texts of `module` out of the memory that `wat`, the core, starts with. Answers the core
+/// without them, and the data segments that put them back where they were.
+pub fn move_texts(wat: str, moved: Vec<Moved>) -> (str, Vec<(str, str)>) fails { Problem } {
+    let core = wat.clone()
+    let segments: Vec<(str, str)> = []
+    for m in moved {
+        let gone = Problem { message: "${m.module}: the text from ${m.first} to ${m.last} is not in the core" }
+        let from = core.find(m.first) catch { NotFound => fail gone }
+        let to = from + (core[from..].find(m.last) catch { NotFound => fail gone }) + m.last.len()
+        // The line is `(data $name (i32.const ADDRESS) "bytes")`.
+        let start = from
+        let b: [u8] = core
+        while b[start] != '\n' { start -= 1 }
+        let quote = start + (core[start..].find("\"") catch { NotFound => fail gone }) + 1
+        let base = start + (core[start..].find("i32.const ") catch { NotFound => fail gone }) + 10
+        if quote > from || !core[start..].trim_start().starts_with("(data ") { fail gone }
+        let digits = core[base..quote - 3]
+        let address = std.text.parse_u64(digits) catch { _ => fail gone }
+        let begin = address + size_of(core[quote..from])
+        let text = core[from..to].clone()
+        segments.push((m.module.clone(), " (data (i32.const $begin) \"$text\")\n"))
+        core = "${core[..from]}\")\n (data (i32.const ${begin + text.len()}) \"${core[to..]}"
+    }
+    (core, segments)
+}
+
+/// How many bytes a string of the text format stands for.
+priv fn size_of(s: str) -> u64 {
+    let b: [u8] = s
+    let (i, n) = (0u64, 0u64)
+    while i < b.len() {
+        if b[i] == '\\' { i += if is_hex(b[i + 1]) { 3 } else { 2 } } else { i += 1 }
+        n += 1
+    }
+    n
+}
+
+priv fn is_hex(c: u8) -> bool { c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F' }
+
+/// `split modules.txt engine.wat` prints the manifest. With the text form of a module and its name
+/// after that, it prints the module with its texts; with `core` as the name, the core without them.
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
     let args = std.os.args()
-    if args.len() != 2 {
-        std.sys.Stdio.eprintln("usage: split RULES WAT")
+    if args.len() != 2 && args.len() != 4 {
+        std.sys.Stdio.eprintln("usage: split RULES WAT [PART_WAT NAME]")
         return 2
     }
     try {
-        let text = manifest(read_graph(read_text(args[1])?), read_rules(read_text(args[0])?))?
+        let rules = read_text(args[0])?
+        let wat = read_text(args[1])?
+        let text = if args.len() == 2 { manifest(read_graph(wat), read_rules(rules))? } else {
+            let (core, segments) = move_texts(wat, read_moved(rules))?
+            if args[3] == CORE { core } else { with_segments(read_text(args[2])?, segments, args[3])? }
+        }
         std.sys.Stdio.write_out(text)?
         0
     } catch {
@@ -152,6 +212,15 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
             1
         }
     }
+}
+
+/// `wat` with the segments of `module` as its last fields.
+priv fn with_segments(wat: str, segments: Vec<(str, str)>, module: str) -> str fails { Problem } {
+    let end = wat.rfind(")") catch { NotFound => fail Problem { message: "$module is not a module" } }
+    let out = wat[..end].clone()
+    for (m, s) in segments { if m == module { out.push(s) } }
+    out.push(")\n")
+    out
 }
 
 priv fn read_text(path: str) -> str needs { std.sys.Fs } fails { Problem } {

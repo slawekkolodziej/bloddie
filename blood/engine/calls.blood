@@ -104,7 +104,7 @@ pub fn slot(h: u64, id: u32, name: [u8], json: [u8]) -> i32 {
         a.dirty = true
         match (try a.slots.set(mut a.comp, id_text, json)) {
             .Ok(used) => {
-                if a.scripts.len() > 0 { expr.bind(mut a.scripts[0], a.comp) }
+                if a.script.is_ready() { expr.bind(mut a.script, a.comp) }
                 if used { 0 } else { BAD_ARGUMENT }
             }
             .Err(e) => error_code(e),

@@ -45,7 +45,7 @@ priv fn chances(mut s: Script, comp: model.Comp, name: u32, at: u64) -> Value {
     if name == N_GAUSS_RANDOM {
         // 90 % of them within the range, as documented for After Effects.
         let v = chance(mut s)
-        u = 0.5 + 0.304 * (-2.0 * (1.0 - u).ln()).sqrt() * (v * std.f64.TAU).sin_cos().1
+        u = 0.5 + 0.304 * (-2.0 * log(1.0 - u)).sqrt() * wave(v * std.f64.TAU).1
     }
     for i in 0..b.n { b.v[i] = a.v[i] + u * (b.v[i] - a.v[i]) }
     boxed(mut s, b)
