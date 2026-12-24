@@ -228,3 +228,56 @@ test "groups nested beyond reason are cut off, not followed" {
     for _ in 0u32..200 { g = mk_group(mut c, [g], mk_transform()) }
     assert mk_shapes(mut c, [g]).ops.len() == 0
 }
+
+/// Whether the fill's outline goes round the point, for straight edges.
+priv fn covers_point(l: dlist.List, x: f32, y: f32) -> bool {
+    let wind: i32 = 0
+    let (from, start) = (geom.ORIGIN, geom.ORIGIN)
+    let i: u64 = 0
+    for v in l.path.verbs {
+        let to = if v == .Close { start } else { l.path.pts[i] }
+        if v != .Close { i += 1 }
+        if v == .Move { start = to } else if (from.y > y) != (to.y > y) && from.x + (y - from.y) / (to.y - from.y) * (to.x - from.x) > x {
+            wind += if to.y > from.y { 1 } else { -1 }
+        }
+        from = to
+    }
+    wind != 0
+}
+
+test "merges of many paths combine them all" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for mode in [model.MergeMode.Add, .Subtract, .Intersect, .Exclude] {
+        for n in 1u64..8 {
+            let c = mk_comp()
+            let boxes: Vec<geom.Rect> = []
+            let kinds: Vec<model.ShapeKind> = []
+            for _ in 0..n {
+                let (w, h) = (rng.range_f32(15.0, 45.0), rng.range_f32(15.0, 45.0))
+                let (x, y) = (rng.range_f32(-10.0, 10.0), rng.range_f32(-10.0, 10.0))
+                boxes.push(mk_rect(x - w * 0.5, y - h * 0.5, x + w * 0.5, y + h * 0.5))
+                kinds.push(.Rect { center: mk_vec(mut c, x, y), size: mk_vec(mut c, w, h), round: mk_num(mut c, 0.0), reversed: rng.below(2) == 0 })
+            }
+            kinds.push(.Merge { mode })
+            kinds.push(mk_fill(mut c, 1.0, 0.0, 0.0))
+            let l = mk_shapes(mut c, kinds)
+            for i in 0u32..100 {
+                let (x, y) = ((i % 10).to_f32() * 7.0 - 31.5, (i / 10).to_f32() * 7.0 - 31.5)
+                let hits: u64 = 0
+                let near = false
+                for b in boxes {
+                    if x > b.x0 && x < b.x1 && y > b.y0 && y < b.y1 { hits += 1 }
+                    near = near || (x - b.x0).abs() < 0.1 || (x - b.x1).abs() < 0.1 || (y - b.y0).abs() < 0.1 || (y - b.y1).abs() < 0.1
+                }
+                let first = x > boxes[0].x0 && x < boxes[0].x1 && y > boxes[0].y0 && y < boxes[0].y1
+                let want = match mode {
+                    .Merge | .Add => hits > 0
+                    .Subtract => first && hits == 1
+                    .Intersect => hits == n
+                    .Exclude => hits % 2 == 1
+                }
+                assert near || covers_point(l, x + 50.0, y + 50.0) == want
+            }
+        }
+    }
+}
