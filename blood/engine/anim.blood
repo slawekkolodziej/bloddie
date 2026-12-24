@@ -1,0 +1,69 @@
+/// One loaded animation: its composition, clock, view and what is on its canvas.
+namespace engine
+
+/// Above this a frame no longer fits in memory next to the layers it needs.
+priv const MAX_PIXELS: u64 = 1 << 25
+
+/// Evaluation and raster buffers. Only used within a call, so all animations share one set.
+pub struct Shared {
+    pub list: dlist.List
+}
+
+pub fn Shared.new() -> Shared { Shared { list: dlist.List.new() } }
+
+pub struct Anim {
+    pub comp: model.Comp
+    pub player: playback.Player
+    pub width: u32
+    pub height: u32
+    pub mat: geom.Mat
+    /// Something other than the frame changed: view, image or slot.
+    pub dirty: bool
+    /// The frame on the canvas.
+    pub drawn: f32
+}
+
+pub fn Anim.load(data: [u8]) -> Result<Anim, i32> {
+    let comp = model.Comp.new()
+    if data.len() == 0 { return .Err(NOT_LOTTIE) }
+    comp.width = 100.0
+    comp.height = 100.0
+    comp.out_point = 60.0
+    comp.fps = 62.5
+    let player = playback.Player.new(comp.in_point, comp.out_point, comp.fps)
+    .Ok(Anim { comp, player, width: 0, height: 0, mat: geom.IDENTITY, dirty: true, drawn: 0.0 })
+}
+
+pub fn Anim.set_view(mut a: Anim, w: u32, h: u32, fit: Fit, ax: f32, ay: f32) -> bool {
+    if w.to_u64() * h.to_u64() > MAX_PIXELS { return false }
+    let mat = fit_matrix(a.comp.width, a.comp.height, w, h, fit, ax, ay)
+    if w == a.width && h == a.height && mat == a.mat { return true }
+    a.width = w
+    a.height = h
+    a.mat = mat
+    a.dirty = true
+    true
+}
+
+@inline
+pub fn Anim.needs_render(a: Anim) -> bool { a.dirty || a.player.frame() != a.drawn }
+
+/// Writes the display list of the current frame into `s.list`.
+pub fn Anim.evaluate(mut a: Anim, mut s: Shared) {
+    s.list.begin(a.width, a.height)
+}
+
+/// Draws `s.list` into `px`, which holds the previous frame unless `fresh`. Answers whether any
+/// pixel changed, and within which `x, y, w, h`.
+pub fn Anim.paint(mut a: Anim, mut s: Shared, fresh: bool, mut px: [u8], mut rect: [i32; 4]) -> bool {
+    false
+}
+
+/// Brings `px` up to date. Answers whether any pixel changed; see [[Anim.paint]].
+pub fn Anim.render(mut a: Anim, mut s: Shared, fresh: bool, mut px: [u8], mut rect: [i32; 4]) -> bool {
+    a.evaluate(mut s)
+    let changed = a.paint(mut s, fresh, mut px, mut rect)
+    a.dirty = false
+    a.drawn = a.player.frame()
+    changed
+}

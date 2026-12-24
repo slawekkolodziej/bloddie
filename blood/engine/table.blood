@@ -1,0 +1,74 @@
+/// Who owns what, and what survives a trap.
+///
+/// WebAssembly has no unwinding: a trap leaves the call without running any `defer`, so whatever
+/// box that call had checked out stays checked out for good. Therefore every animation has a box of
+/// its own, the buffers they share have another that is replaced when lost, and the box of the slot
+/// table itself is only ever held for a few loads and stores that cannot trap. A bad animation
+/// thus takes down itself and nothing else, until `bl_unload` frees its id.
+namespace engine
+
+/// Checked out boxes answer this too: a trapped animation is gone.
+pub const BAD_ID: i32 = -1
+pub const NOT_LOTTIE: i32 = -2
+pub const UNSUPPORTED: i32 = -3
+pub const TOO_BIG: i32 = -4
+pub const BAD_ARGUMENT: i32 = -5
+
+priv const MAX_ANIMS: u64 = 4096
+
+pub struct Engine {
+    /// Box handles of the animations, indexed by id; 0 is a free id.
+    priv anims: Vec<u64>
+    priv shared: u64
+}
+
+priv fn engine_open() -> u64 {
+    std.hot.box_new<Engine>(Engine { anims: [], shared: std.hot.box_new<Shared>(Shared.new()) })
+}
+
+/// Stores an animation under the first free id.
+priv fn anim_add(h: u64, move anim: Anim) -> i32 {
+    // Boxed before the table is held, since boxing allocates.
+    let .Ok(raw) = std.hot.try_box_new<Anim>(move anim) else { return TOO_BIG }
+    let id = std.hot.try_with_box_mut<Engine, i32>(h) { e =>
+        let free: u64 = 0
+        while free < e.anims.len() && e.anims[free] != 0 { free += 1 }
+        if free == MAX_ANIMS {
+            TOO_BIG
+        } else {
+            if free == e.anims.len() { e.anims.push(raw) } else { e.anims[free] = raw }
+            free.to_i32()
+        }
+    } ?? BAD_ID
+    if id < 0 { let _ = std.hot.try_box_drop<Anim>(raw) }
+    id
+}
+
+/// Frees the id at once. The memory of an animation that trapped cannot be reclaimed.
+priv fn anim_remove(h: u64, id: u32) -> i32 {
+    let raw = std.hot.try_with_box_mut<Engine, u64>(h) { e =>
+        if id < e.anims.len() { std.mem.replace(mut e.anims[id], 0) } else { 0 }
+    } ?? 0
+    if raw == 0 { return BAD_ID }
+    let _ = std.hot.try_box_drop<Anim>(raw)
+    0
+}
+
+priv fn anim_handle(h: u64, id: u32) -> u64 {
+    std.hot.try_with_box<Engine, u64>(h) { e => if id < e.anims.len() { e.anims[id] } else { 0 } } ?? 0
+}
+
+priv fn with_anim(h: u64, id: u32, f: (mut Anim) -> i32) -> i32 {
+    std.hot.try_with_box_mut<Anim, i32>(anim_handle(h, id)) { a => f(mut a) } ?? BAD_ID
+}
+
+/// The shared buffers are lost with the call that trapped while using them; new ones take over.
+priv fn with_shared(h: u64, f: (mut Shared) -> i32) -> i32 {
+    let raw = std.hot.try_with_box<Engine, u64>(h) { e => e.shared } ?? 0
+    if raw == 0 { return BAD_ID }
+    let done = std.hot.try_with_box_mut<Shared, i32>(raw) { s => f(mut s) }
+    if done is .Some(answer) { return answer }
+    let fresh = std.hot.box_new<Shared>(Shared.new())
+    std.hot.try_with_box_mut<Engine, ()>(h) { e => e.shared = fresh }
+    std.hot.try_with_box_mut<Shared, i32>(fresh) { s => f(mut s) } ?? BAD_ID
+}

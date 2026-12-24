@@ -1,0 +1,30 @@
+/// The exports of docs/abi.md, one line each; see calls.blood.
+namespace engine
+
+@export("bl_engine_new")
+pub fn bl_engine_new() -> u64 { engine_new() }
+
+@export("bl_load")
+pub fn bl_load(h: u64, data: [u8]) -> i32 { load(h, data) }
+
+@export("bl_unload")
+pub fn bl_unload(h: u64, id: u32) -> i32 { unload(h, id) }
+
+@export("bl_info")
+pub fn bl_info(h: u64, id: u32, mut out: [f32]) -> i32 { info(h, id, mut out) }
+
+@export("bl_view")
+pub fn bl_view(h: u64, id: u32, w: u32, height: u32, fit: u32, ax: f32, ay: f32) -> i32 {
+    view_size(h, id, w, height, fit, ax, ay)
+}
+
+@export("bl_command")
+pub fn bl_command(h: u64, id: u32, cmd: u32, a: f32, b: f32) -> i32 { command(h, id, cmd, a, b) }
+
+@export("bl_tick")
+pub fn bl_tick(h: u64, id: u32, now_ms: f64, mut out: [f32]) -> i32 { tick(h, id, now_ms, mut out) }
+
+@export("bl_render")
+pub fn bl_render(h: u64, id: u32, fresh: u32, mut px: [u8], mut rect: [i32]) -> i32 {
+    render(h, id, fresh, mut px, mut rect)
+}

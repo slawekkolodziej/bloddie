@@ -4,6 +4,6 @@
   "type": "module",
   "packageManager": "pnpm@11.20.0",
   "scripts": {
-    "build:wasm": "mkdir -p packages/player/dist && blood build engine --release --target wasm32-unknown-unknown --emit cdylib -o packages/player/dist/engine.raw.wasm"
+    "build:wasm": "scripts/build-wasm.sh"
   }
 }
