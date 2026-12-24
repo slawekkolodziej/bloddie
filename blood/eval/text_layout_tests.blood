@@ -145,7 +145,7 @@ test "capitals of Latin, Greek and Cyrillic" {
 }
 
 /// `text` as it reads from left to right, with capitals standing for right-to-left letters.
-priv fn seen(text: str, rtl: bool) -> str {
+priv fn typed_by(text: str, rtl: bool) -> str {
     let w = new_typing()
     for b in std.bytes.of_str(text) {
         let c = b.to_u32()
@@ -159,16 +159,16 @@ priv fn seen(text: str, rtl: bool) -> str {
 }
 
 test "right-to-left runs are reversed, and numbers in them are not" {
-    assert seen("abc 12, x", false) == "abc 12, x"
-    assert seen("ABC DEF", false) == "FED CBA"
-    assert seen("say ABC DEF now", false) == "say FED CBA now"
-    assert seen("AB 12 CD", false) == "DC 12 BA"
-    assert seen("ABC ?", false) == "CBA ?"
+    assert typed_by("abc 12, x", false) == "abc 12, x"
+    assert typed_by("ABC DEF", false) == "FED CBA"
+    assert typed_by("say ABC DEF now", false) == "say FED CBA now"
+    assert typed_by("AB 12 CD", false) == "DC 12 BA"
+    assert typed_by("ABC ?", false) == "CBA ?"
 }
 
 test "the paragraph's direction places what is between the runs" {
-    assert seen("ABC ?", true) == "? CBA"
-    assert seen("ABC xy z", true) == "xy z CBA"
-    assert seen("ab, cd!", true) == "!ab, cd"
-    assert seen("", true) == ""
+    assert typed_by("ABC ?", true) == "? CBA"
+    assert typed_by("ABC xy z", true) == "xy z CBA"
+    assert typed_by("ab, cd!", true) == "!ab, cd"
+    assert typed_by("", true) == ""
 }

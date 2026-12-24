@@ -6,12 +6,14 @@ handle (`u64`, a `BigInt` in JS); `id` is an animation. Re-create typed array vi
 that can allocate, because `memory.grow` detaches them.
 
 Every function answers a negative `i32` on failure: `-1` bad handle or id, `-2` not a Lottie file,
-`-3` unsupported, `-4` limits exceeded, `-5` bad argument.
+`-3` unsupported, `-4` limits exceeded, `-5` bad argument, `-6` needs the module that unpacks archives.
 
 | Export | Does |
 |---|---|
 | `bl_engine_new() -> u64` | The engine. One per worker. |
-| `bl_load(h, data: [u8]) -> i32` | Parses JSON or a `.lottie` archive. Answers the id. The bytes can be freed after. |
+| `bl_have(h, modules: u32) -> i32` | Says that these modules are there, added to earlier ones. |
+| `bl_needs(h, id) -> i32` | The modules it takes to draw this animation in full. Ask after `bl_load` and after `bl_slot`. |
+| `bl_load(h, data: [u8]) -> i32` | Parses JSON or a `.lottie` archive. Answers the id. The bytes can be freed after. `-6`: add the module `zip` and call it again. |
 | `bl_unload(h, id) -> i32` | Frees it. Ids are reused. |
 | `bl_info(h, id, mut out: [f32]) -> i32` | `width, height, fps, in, out, images, markers, fonts, warnings` |
 | `bl_string(h, id, kind, index, mut out: [u8], mut nums: [f32]) -> i32` | Byte length of a string, copied if it fits. Kinds: 0 image source (`nums` = width, height), 1 marker name (`start, duration`), 2 font family (`weight, ascent`), 3 warning, 4 font style, 5 font source |
@@ -27,6 +29,33 @@ Every function answers a negative `i32` on failure: `-1` bad handle or id, `-2` 
 Commands: 0 pause, 1 play, 2 stop, 3 seek to frame `a`, 4 speed `a` (negative is reverse), 5 loop
 count `a` (0 forever), 6 segment `a..b` (equal values reset), 7 bounce `a != 0`, 8 frame rate cap
 `a` (0 follows the display, negative follows the file).
+
+## Modules
+
+`engine.wasm` is the core. What only some files need is in modules that share its memory and table:
+
+| Bit | File | Has |
+|---|---|---|
+| 1 | `shapes.wasm` | boolean merges, shape modifiers except trims, repeaters, mask expansion, 3D, cameras, auto-orient |
+| 2 | `fx.wasm` | effects, layer styles, the rarer blend modes |
+| 4 | `text.wasm` | text |
+| 8 | `zip.wasm` | `.lottie` archives |
+
+To add one, instantiate it once per core and then tell the engine:
+
+```js
+const build = new TextDecoder().decode(WebAssembly.Module.customSections(core, 'build')[0])
+await WebAssembly.instantiate(module, { [build]: coreInstance.exports })
+coreInstance.exports.bl_have(h, bit)
+```
+
+- A module fits only the core of its own build: the names it imports are short and change meaning. The
+  namespace is the name of the build, so instantiating a module from another one fails.
+- Without a module everything still works, with the features in it left out. The engine looks at the
+  mask before each call into a module, so nothing can trap.
+- After `bl_have` render `fresh`: the previous frame may lack something.
+- `engine.whole.wasm` is the same build in one piece, for tests and profilers. It is not published, and
+  it needs `bl_have(h, 15)` too.
 
 ## Playback
 

@@ -2,8 +2,8 @@
  * Text the file has no outlines for, drawn with the browser's fonts. Loaded only once an animation
  * asks for such text.
  */
-import type { Engine } from './engine.ts'
-import { dataUri } from './load.ts'
+import { Text, type Engine } from './engine.ts'
+import { dataUri } from './data-uri.ts'
 
 interface Font {
   /** Everything of the `font` shorthand but the size. */
@@ -53,7 +53,7 @@ export class Letterer {
 
   /** Finds the files behind the animation's fonts. A font without one is looked for on the device. */
   async open(base: string | undefined) {
-    const fonts = this.#engine.fonts(this.#id, MAX_FONTS)
+    const fonts = listFonts(this.#engine, this.#id)
     await Promise.all(
       fonts.map(async ({ family, style, source, weight }, index) => {
         const alias = `bloddie-${count++}`
@@ -101,7 +101,7 @@ export class Letterer {
     const wants: Want[] = []
     const room = engine.alloc(TEXT_ROOM)
     for (;;) {
-      const next = engine.want(this.#id, wants.length, room, TEXT_ROOM)
+      const next = want(engine, this.#id, wants.length, room)
       if (!next) break
       const [length, slot, font, size, stroke] = next
       // Longer than any word; drawn as nothing instead of being asked for again and again.
@@ -129,7 +129,7 @@ export class Letterer {
     const w = Math.min(MAX_SIDE, Math.ceil(r) + margin - left)
     const h = Math.min(MAX_SIDE, Math.ceil(d) + margin - top)
     const blank = !(l + r > 0 && a + d > 0)
-    if (blank) return this.#engine.glyph(this.#id, slot, 0, 0, new Uint8Array(), advance, 0, 0)
+    if (blank) return give(this.#engine, this.#id, slot, 0, 0, new Uint8Array(), advance, 0, 0)
 
     const { canvas } = context
     if (canvas.width < w || canvas.height < h) {
@@ -142,11 +142,34 @@ export class Letterer {
     else context.fillText(text, -left, -top)
     const { data } = context.getImageData(0, 0, w, h)
     const pixels = pictures.test(text) && data.some((value, i) => value > 0 && i % 4 < 3) ? data : data.filter((_, i) => i % 4 === 3)
-    this.#engine.glyph(this.#id, slot, w, h, pixels, advance, left, top)
+    give(this.#engine, this.#id, slot, w, h, pixels, advance, left, top)
   }
 }
 
 const fallback: Font = { style: 'normal 400', families: 'sans-serif', faces: [], known: new Set() }
+
+function listFonts(engine: Engine, id: number) {
+  engine.ask((x, h, nums) => x.bl_info(h, id, nums, 9))
+  return Array.from({ length: Math.min(MAX_FONTS, engine.numbers(8)[7]!) }, (_, i) => {
+    const { text: family, a: weight } = engine.text(id, Text.Font, i)
+    return { family, weight, style: engine.text(id, Text.FontStyle, i).text, source: engine.text(id, Text.FontSource, i).text }
+  })
+}
+
+/** The text's length, slot, font, size and line width of a missing glyph; its text goes to `ptr`. */
+function want(engine: Engine, id: number, index: number, ptr: number): number[] | undefined {
+  const length = engine.ask((x, h, nums) => x.bl_glyph_want(h, id, index, ptr, TEXT_ROOM, nums, 4))
+  return length < 0 ? undefined : [length, ...engine.numbers(4)]
+}
+
+function give(engine: Engine, id: number, slot: number, w: number, height: number, pixels: Uint8Array | Uint8ClampedArray, ...placed: [advance: number, left: number, top: number]) {
+  engine.lend(pixels, (ptr) =>
+    engine.ask((x, h, nums) => {
+      new Float32Array(x.memory.buffer, nums, 3).set(placed)
+      return x.bl_glyph(h, id, slot, w, height, ptr, pixels.length, nums, 3)
+    }),
+  )
+}
 
 /** Loads what a font needs for some characters. Ones that fail are drawn with the next family. */
 async function fetchFor(font: Font, characters: Set<string>) {

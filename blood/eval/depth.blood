@@ -1,7 +1,7 @@
 namespace eval
 
-// 3D layers, cameras and auto-orient. The build may ship this apart from the core, so the core
-// reaches it through `pose`, `look` and `filmed` alone.
+// 3D layers, cameras and auto-orient. This is not part of the core, which reaches it through `pose`,
+// `look` and `filmed` alone; see `dlist.SHAPES`.
 
 /// Where a layer is in its parent when a flat matrix cannot say: 3D layers, cameras, and layers
 /// that turn along their path.

@@ -1,7 +1,7 @@
 namespace eval
 
-// Everything shapes can do besides plain paths, trims and paints. The build may ship this apart from
-// the core, so the core reaches it through `modify` alone.
+// Everything shapes can do besides plain paths, trims, merges that only join, and paints. This is not
+// part of the core, which reaches it through `modify` alone; see `dlist.SHAPES`.
 
 /// Applies a modifier to every path collected since `first`, and for repeaters and merges to every
 /// paint since `first_draw`. Each path is modified in its own space, with lengths scaled so that
@@ -17,9 +17,11 @@ priv fn modify(mut ev: Evaluator, comp: model.Comp, kind: model.ShapeKind, t: f3
         return
     }
     if kind is .Merge { mode } {
-        merge(mut ev, mode, first)
         // After Effects drops the paints above a merge.
         ev.draws.truncate(first_draw)
+        if ev.items.len() == first { return }
+        combine(mut ev, bool_op(mode), first)
+        collapse(mut ev, first)
         return
     }
     for i in first..ev.items.len() {
@@ -46,20 +48,6 @@ priv fn modify(mut ev: Evaluator, comp: model.Comp, kind: model.ShapeKind, t: f3
         }
         store_item(mut ev, i)
     }
-}
-
-/// Combines every path since `first` into one, in the group's space.
-priv fn merge(mut ev: Evaluator, mode: model.MergeMode, first: u64) {
-    if ev.items.len() == first { return }
-    if mode == .Merge {
-        ev.dst.clear()
-        for i in first..ev.items.len() { append_run(mut ev.dst, ev.geo, ev.items[i].path, ev.items[i].mat) }
-    } else {
-        combine(mut ev, bool_op(mode), first)
-    }
-    ev.items.truncate(first + 1)
-    ev.items[first].mat = geom.IDENTITY
-    store_item(mut ev, first)
 }
 
 /// Writes the boolean combination of every path since `first` to `ev.dst`. By far the slowest path

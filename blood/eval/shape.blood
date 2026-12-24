@@ -66,9 +66,30 @@ priv fn walk(mut ev: Evaluator, comp: model.Comp, list: model.Span, t: f32, dept
                 if uses.len > 0 { ev.draws.push(Draw { shape: i.to_u32(), uses, mat: geom.IDENTITY, alpha: 1.0 }) }
             }
             .Trim { start, end, offset, each } => trim_since(mut ev, comp, start, end, offset, each, t, first_item)
-            _ => modify(mut ev, comp, s.kind, t, first_item, first_draw)
+            .Merge { mode: .Merge } => join(mut ev, first_item, first_draw)
+            _ => {
+                if has(ev, dlist.SHAPES) { modify(mut ev, comp, s.kind, t, first_item, first_draw) } else if s.kind is .Merge { .. } {
+                    join(mut ev, first_item, first_draw)
+                }
+            }
         }
     }
+}
+
+/// Makes one path of all since `first`, each as it is. After Effects drops the paints above a merge.
+priv fn join(mut ev: Evaluator, first: u64, first_draw: u64) {
+    ev.draws.truncate(first_draw)
+    if ev.items.len() == first { return }
+    ev.dst.clear()
+    for i in first..ev.items.len() { append_run(mut ev.dst, ev.geo, ev.items[i].path, ev.items[i].mat) }
+    collapse(mut ev, first)
+}
+
+/// Replaces every path since `first` with `ev.dst`, which is in the group's space.
+priv fn collapse(mut ev: Evaluator, first: u64) {
+    ev.items.truncate(first + 1)
+    ev.items[first].mat = geom.IDENTITY
+    store_item(mut ev, first)
 }
 
 /// Moves what a group collected into its parent's space.

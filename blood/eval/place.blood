@@ -1,6 +1,7 @@
 namespace eval
 
-// Where layers are: parents, and what is on. 3D and cameras are in depth.blood.
+// Where layers are: parents, and what is on. 3D and cameras are in depth.blood, which is in the module
+// `dlist.SHAPES`. Without it layers are flat and there is no camera.
 
 /// Longer parent chains are cut; it also ends cycles.
 priv const MAX_CHAIN: u64 = 512
@@ -23,17 +24,21 @@ priv fn world(mut ev: Evaluator, comp: model.Comp, index: u64, scene: Scene) -> 
     while i > 0 {
         i -= 1
         let k = ev.chain[i].to_u64()
-        space = then(space, local(comp, k, scene.t))
+        space = then(space, local(ev, comp, k, scene.t))
         ev.worlds[k] = World { visit: scene.visit, space }
     }
     space
 }
 
-priv fn local(comp: model.Comp, index: u64, t: f32) -> Space {
+priv fn local(ev: Evaluator, comp: model.Comp, index: u64, t: f32) -> Space {
     let l = comp.layers[index]
-    if l.three_d || l.auto_orient || l.kind is .Camera { .. } { return pose(comp, l, t) }
+    if is_deep(l) && has(ev, dlist.SHAPES) { return pose(comp, l, t) }
     lift(matrix_at(comp, comp.transforms[l.transform.to_u64()], t, 0.0))
 }
+
+/// Whether a flat matrix from the layer's properties cannot say where it is.
+@inline
+priv fn is_deep(l: model.Layer) -> bool { l.three_d || l.auto_orient || l.kind is .Camera { .. } }
 
 /// Layer to device space, or `.None` when it cannot be seen from here.
 priv fn placed(mut ev: Evaluator, comp: model.Comp, index: u64, scene: Scene) -> Option<geom.Mat> {
@@ -51,6 +56,7 @@ priv fn placed(mut ev: Evaluator, comp: model.Comp, index: u64, scene: Scene) ->
 
 /// The topmost camera on now, if any layer needs one.
 priv fn camera(mut ev: Evaluator, comp: model.Comp, list: model.Span, width: f32, height: f32, scene: Scene) -> Option<Camera> {
+    if !has(ev, dlist.SHAPES) { return .None }
     let at = list.at.to_u64()
     for i in at..at + list.len.to_u64() {
         let l = comp.layers[i]

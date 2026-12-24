@@ -24,7 +24,7 @@ priv fn give(h: u64, id: u32, i: u32, depth: u64) -> i32 {
 }
 
 test "a render lists the words it lacks, and drawing them makes them show" {
-    let h = engine_new()
+    let h = ready()
     let id = sign(h)
     let px = std.Vec.zeroed_u8(40 * 40 * 4)
     assert draw(h, id, mut px) == 1
@@ -47,7 +47,7 @@ test "a render lists the words it lacks, and drawing them makes them show" {
 }
 
 test "a glyph with colors of its own keeps them" {
-    let h = engine_new()
+    let h = ready()
     let id = sign(h)
     let px = std.Vec.zeroed_u8(40 * 40 * 4)
     let _ = draw(h, id, mut px)
@@ -57,7 +57,7 @@ test "a glyph with colors of its own keeps them" {
 }
 
 test "pictures that do not add up are refused, and late ones ignored" {
-    let h = engine_new()
+    let h = ready()
     let id = sign(h)
     let n = [1.0f32, 0.0, 0.0]
     let one = [255u8]
@@ -74,7 +74,7 @@ test "pictures that do not add up are refused, and late ones ignored" {
 }
 
 test "two animations do not share glyphs" {
-    let h = engine_new()
+    let h = ready()
     let (a, b) = (sign(h), sign(h))
     let px = std.Vec.zeroed_u8(40 * 40 * 4)
     let _ = draw(h, a, mut px)

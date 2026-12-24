@@ -9,6 +9,8 @@ priv struct Scratch {
     priv scan: Scanner
     priv clips: Clips
     priv fx: FxScratch
+    /// Without it effects are skipped and rare blend modes draw normally.
+    priv has_fx: bool
     priv ramp: Ramp
     /// One row of paint on its way to the target, and mask coverage for a row.
     priv row: Vec<u8>
@@ -19,9 +21,12 @@ priv struct Scratch {
 
 priv struct Layers { priv list: Vec<Layer>, priv depth: u64 }
 
+@inline
+priv fn usable(s: Scratch, b: dlist.Blend) -> dlist.Blend { if s.has_fx || !b.is_rare() { b } else { .Normal } }
+
 priv fn new_scratch() -> Scratch {
     Scratch {
-        scan: new_scanner(), clips: new_clips(), fx: new_fx_scratch(), ramp: new_ramp(), row: [], cov: []
+        scan: new_scanner(), clips: new_clips(), fx: new_fx_scratch(), has_fx: true, ramp: new_ramp(), row: [], cov: []
         quad: geom.Path.new()
     }
 }
@@ -60,14 +65,14 @@ priv fn replay(
                 let part = area_intersect(area_around(bounds), clip_area(s.clips))
                 if !area_is_empty(part) || blend is .DstIn {
                     if load_paint(mut s.ramp, list, images, paint, bounds) is .Some(shade) {
-                        let job = Job { path, even_odd: rule is .EvenOdd, shade, alpha: 255, blend, area: part }
+                        let job = Job { path, even_odd: rule is .EvenOdd, shade, alpha: 255, blend: usable(s, blend), area: part }
                         draw(mut s, mut l, list, images, list.path, job, mut px)
                     }
                 }
             }
             .Image { image, mat, alpha, blend, bounds } => {
                 let part = area_intersect(area_around(bounds), clip_area(s.clips))
-                if !area_is_empty(part) || blend is .DstIn { draw_image(mut s, mut l, list, images, image, mat, alpha, blend, part, mut px) }
+                if !area_is_empty(part) || blend is .DstIn { draw_image(mut s, mut l, list, images, image, mat, alpha, usable(s, blend), part, mut px) }
             }
             .PushClip { path, rule, bounds } => {
                 if scopes.mate[i] != NO_OP {
@@ -100,6 +105,7 @@ priv fn replay(
                     let top = l.depth - 1
                     let spread = NO_REACH
                     for f in fx_of(list, fx) {
+                        if !s.has_fx { break }
                         s.scan.work += area_pixels(l.list[top].touched) * 4
                         if s.scan.work < MAX_WORK { apply_fx(mut l.list[top], mut s.fx, f, list.nums, bounds, spread) }
                         spread = add_reach(spread, fx_reach(f))
@@ -108,7 +114,7 @@ priv fn replay(
                     if blend is .DstIn {
                         keep_under(mut s, mut l, list, .Alpha, unit_byte(alpha), mut px)
                     } else {
-                        merge_layer(mut s, mut l, list, unit_byte(alpha), blend, mut px)
+                        merge_layer(mut s, mut l, list, unit_byte(alpha), usable(s, blend), mut px)
                     }
                     close_top(mut l)
                 }
@@ -123,7 +129,7 @@ priv fn replay(
             .PopMap(m) => {
                 if scopes.mate[i] != NO_OP {
                     s.clips.depth = l.list[l.depth - 1].clips
-                    if l.depth > 1 {
+                    if s.has_fx && l.depth > 1 {
                         s.scan.work += area_pixels(l.list[l.depth - 2].area) * 8
                         displace(mut l, mut s.fx, list.nums, m, layer_area(list, scopes, scopes.parent[i], NO_AREA))
                     }
