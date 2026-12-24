@@ -10,38 +10,39 @@ priv const FONT_SOURCE: u32 = 5
 
 /// The host sizes its buffer by asking twice, so a string too long for `out` is not copied at all.
 pub fn string(h: u64, id: u32, kind: u32, index: u32, mut out: [u8], mut nums: [f32]) -> i32 {
-    with_anim(h, id) { mut a =>
-        let c = a.comp
-        let n = match kind {
-            IMAGE_SOURCE => c.images.len(),
-            MARKER_NAME => c.markers.len(),
-            WARNING => a.warnings.len(),
-            FONT_FAMILY | FONT_STYLE | FONT_SOURCE => c.fonts.len(),
-            _ => 0,
-        }
-        if index >= n { return BAD_ARGUMENT }
-        match kind {
-            IMAGE_SOURCE => {
-                let image = c.images[index]
-                put_pair(mut nums, image.width, image.height)
-                source(a, .Image, index, c.names[image.src], mut out)
-            },
-            MARKER_NAME => {
-                let marker = c.markers[index]
-                put_pair(mut nums, marker.start, marker.duration)
-                put(mut out, c.names[marker.name])
-            },
-            WARNING => put(mut out, a.warnings[index]),
-            _ => {
-                let font = c.fonts[index]
-                put_pair(mut nums, font.weight.to_f32(), font.ascent)
-                if kind == FONT_SOURCE {
-                    source(a, .Font, index, c.names[font.src], mut out)
-                } else {
-                    put(mut out, c.names[if kind == FONT_STYLE { font.style } else { font.family }])
-                }
-            },
-        }
+    let .Some(held) = check_out_anim(h, id) else { return BAD_ID }
+    defer put_back_anim(move held)
+    let a = held.anim.view()
+    let c = a.comp
+    let n = match kind {
+        IMAGE_SOURCE => c.images.len(),
+        MARKER_NAME => c.markers.len(),
+        WARNING => a.warnings.len(),
+        FONT_FAMILY | FONT_STYLE | FONT_SOURCE => c.fonts.len(),
+        _ => 0,
+    }
+    if index >= n { return BAD_ARGUMENT }
+    match kind {
+        IMAGE_SOURCE => {
+            let image = c.images[index]
+            put_pair(mut nums, image.width, image.height)
+            source(a, .Image, index, c.names[image.src], mut out)
+        },
+        MARKER_NAME => {
+            let marker = c.markers[index]
+            put_pair(mut nums, marker.start, marker.duration)
+            put(mut out, c.names[marker.name])
+        },
+        WARNING => put(mut out, a.warnings[index]),
+        _ => {
+            let font = c.fonts[index]
+            put_pair(mut nums, font.weight.to_f32(), font.ascent)
+            if kind == FONT_SOURCE {
+                source(a, .Font, index, c.names[font.src], mut out)
+            } else {
+                put(mut out, c.names[if kind == FONT_STYLE { font.style } else { font.family }])
+            }
+        },
     }
 }
 

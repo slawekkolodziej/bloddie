@@ -15,19 +15,24 @@ pub fn begin_text(mut a: Anim, mut s: Shared) {
 /// Copies the text of request `index` like [[string]] does, with `slot, font, size, line width` in
 /// `nums`. `BAD_ARGUMENT` past the last one.
 pub fn glyph_want(h: u64, id: u32, index: u32, mut out: [u8], mut nums: [f32]) -> i32 {
-    with_anim(h, id) { mut a => if a.letters.len() == 0 { BAD_ARGUMENT } else { read_want(a, index.to_u64(), mut out, mut nums) } }
+    let .Some(held) = check_out_anim(h, id) else { return BAD_ID }
+    defer put_back_anim(move held)
+    let a = held.anim.view()
+    if a.letters.len() == 0 { BAD_ARGUMENT } else { read_want(a, index.to_u64(), mut out, mut nums) }
 }
 
 /// `nums` holds `advance, left, top`. `pixels` is a byte of coverage each, or straight RGBA8 for a
 /// glyph that has its own colors. An empty picture is an answer too: a space, or a glyph the font does
 /// not have. Answers 1, or 0 if the picture has no use, because it came too late or memory is full.
 pub fn glyph(h: u64, id: u32, slot: u32, w: u32, height: u32, pixels: [u8], nums: [f32]) -> i32 {
-    with_anim(h, id) { mut a => if a.letters.len() == 0 { 0 } else { take_glyph(mut a, slot, w, height, pixels, nums) } }
+    let .Some(held) = check_out_anim(h, id) else { return BAD_ID }
+    defer put_back_anim(move held)
+    let a = held.anim.view_of_mut()
+    if a[0].letters.len() == 0 { 0 } else { take_glyph(mut a[0], slot, w, height, pixels, nums) }
 }
 
 // Only an animation whose text was drawn has letters, so past that check the text module is there.
-// Not written into the closures above: those are reached through a table, which would keep all of
-// this in the part of the engine that every page downloads.
+// Functions of their own, since the exports stay in the part of the engine that every page downloads.
 
 @inline(never)
 priv fn read_want(a: Anim, i: u64, mut out: [u8], mut nums: [f32]) -> i32 {

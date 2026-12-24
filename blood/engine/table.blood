@@ -1,10 +1,10 @@
 /// Who owns what, and what survives a trap.
 ///
-/// WebAssembly has no unwinding: a trap leaves the call without running any `defer`, so whatever
-/// box that call had checked out stays checked out for good. Therefore every animation has a box of
-/// its own, the buffers they share have another that is replaced when lost, and the box of the slot
-/// table itself is only ever held for a few loads and stores that cannot trap. A bad animation
-/// thus takes down itself and nothing else, until `bl_unload` frees its id.
+/// WebAssembly has no unwinding: a trap leaves the call without running any `defer`, so whatever box
+/// that call had checked out stays checked out for good. Therefore every animation has a box of its own,
+/// the buffers they share have another that is replaced when lost, and the box of the engine itself is
+/// only ever held for a few loads and stores that cannot trap. A bad animation thus takes down itself
+/// and nothing else, until `bl_unload` frees its id.
 namespace engine
 
 /// Checked out boxes answer this too: a trapped animation is gone.
@@ -18,65 +18,106 @@ pub const NEEDS_ZIP: i32 = -6
 
 priv const MAX_ANIMS: u64 = 4096
 
-pub struct Engine {
-    /// Box handles of the animations, indexed by id; 0 is a free id.
+/// What a handle leads to: an engine, one of its animations, or its shared buffers. One type for all
+/// three, since every type in std.hot costs half a KB, and small, since it is moved out and back.
+pub struct Part {
+    /// An engine's animations by id, as handles; 0 is a free id.
     priv anims: Vec<u64>
     priv shared: u64
     /// The modules the host has loaded; see `dlist.SHAPES`.
     priv modules: u32
+    priv anim: Option<Box<Anim>>
+    priv buffers: Option<Box<Shared>>
 }
 
-// Computed here once: without keys std.hot hashes the type's name with BLAKE3 on every access, which
-// costs more than the access and ships the hash.
-priv const ENGINE: std.hot.BoxKey<Engine> = std.hot.box_key<Engine>()
-priv const SHARED: std.hot.BoxKey<Shared> = std.hot.box_key<Shared>()
-priv const ANIM: std.hot.BoxKey<Anim> = std.hot.box_key<Anim>()
+priv fn Part.empty() -> Part { Part { anims: [], shared: 0, modules: 0, anim: .None, buffers: .None } }
 
-/// Lends out what a box holds. `.None` if the handle is bad or a trap kept the content.
-priv fn lend<T: std.Portable + std.Storable, R>(raw: u64, key: std.hot.BoxKey<T>, f: (mut T) -> R) -> Option<R> {
-    match move std.hot.try_box_ticket<T>(raw, key) {
+/// A part that is checked out. Linear, so the compiler sees to it that every way out of a call gives
+/// it back.
+priv linear struct Held {
+    lease: std.hot.BoxLease<Part>
+    part: Part
+}
+
+priv linear struct HeldAnim {
+    lease: std.hot.BoxLease<Part>
+    anim: Box<Anim>
+}
+
+// Computed here once: without a key std.hot hashes the type's name with BLAKE3 on every access, which
+// costs more than the access and ships the hash.
+priv const PART: std.hot.BoxKey<Part> = std.hot.box_key<Part>()
+
+/// `.None` if the handle is bad or a trap kept the part.
+@inline(never)
+priv fn check_out(raw: u64) -> Option<Held> {
+    match move std.hot.try_box_ticket<Part>(raw, PART) {
         .Claimed(ticket) => {
-            let (lease, value) = std.hot.box_open<T>(move ticket)
-            let answer = f(mut value)
-            std.hot.box_restore<T>(move lease, move value)
-            .Some(answer)
+            let (lease, part) = std.hot.box_open<Part>(move ticket)
+            .Some(Held { lease: move lease, part: move part })
         },
         .Busy => .None,
         .Invalid => .None,
     }
 }
 
+@inline(never)
+priv fn put_back(move held: Held) {
+    let Held { lease, part } = move held
+    std.hot.box_restore<Part>(move lease, move part)
+}
+
 /// Frees a box and its content.
-priv fn retire<T: std.Portable + std.Storable>(raw: u64, key: std.hot.BoxKey<T>) {
-    match move std.hot.try_box_ticket<T>(raw, key) {
-        .Claimed(ticket) => {
-            let (lease, _value) = std.hot.box_open<T>(move ticket)
-            std.hot.box_retire<T>(move lease)
-        },
-        .Busy => {},
-        .Invalid => {},
-    }
+priv fn retire(raw: u64) {
+    let .Some(held) = check_out(raw) else { return }
+    let Held { lease, .. } = move held
+    std.hot.box_retire<Part>(move lease)
 }
 
 /// 0 when out of memory or box slots, which every later call answers with `BAD_ID`.
-priv fn store<T: std.Portable + std.Storable>(move value: T, key: std.hot.BoxKey<T>) -> u64 {
-    match move std.hot.try_box_new_shared_with_key<T>(move value, key) {
+@inline(never)
+priv fn store(move part: Part) -> u64 {
+    match move std.hot.try_box_new_shared_with_key<Part>(move part, PART) {
         .Ok(raw) => raw,
         .Err(_) => 0,
     }
 }
 
+priv fn store_buffers() -> u64 {
+    let part = Part.empty()
+    part.buffers = .Some(Box.new(Shared.new()))
+    store(move part)
+}
+
 priv fn engine_open() -> u64 {
-    store<Engine>(Engine { anims: [], shared: store<Shared>(Shared.new(), SHARED), modules: 0 }, ENGINE)
+    let part = Part.empty()
+    part.shared = store_buffers()
+    store(move part)
+}
+
+/// Adds to the modules the host has loaded, and answers them all.
+priv fn add_modules(h: u64, more: u32) -> Option<u32> {
+    let .Some(held) = check_out(h) else { return .None }
+    held.part.modules |= more
+    let all = held.part.modules
+    put_back(move held)
+    .Some(all)
 }
 
 /// Stores an animation under the first free id.
 priv fn anim_add(h: u64, move anim: Anim) -> i32 {
     // Boxed before the table is held, since boxing allocates.
-    let raw = store<Anim>(move anim, ANIM)
+    let part = Part.empty()
+    part.anim = .Some(Box.new(move anim))
+    let raw = store(move part)
     if raw == 0 { return TOO_BIG }
-    let id = lend<Engine, i32>(h, ENGINE) { mut e => take_id(mut e.anims, raw) } ?? BAD_ID
-    if id < 0 { retire<Anim>(raw, ANIM) }
+    let .Some(held) = check_out(h) else {
+        retire(raw)
+        return BAD_ID
+    }
+    let id = take_id(mut held.part.anims, raw)
+    put_back(move held)
+    if id < 0 { retire(raw) }
     id
 }
 
@@ -88,38 +129,91 @@ priv fn take_id(mut anims: Vec<u64>, raw: u64) -> i32 {
     free.to_i32()
 }
 
+/// The handle of an animation, or 0.
+priv fn anim_handle(h: u64, id: u32, remove: bool) -> u64 {
+    let .Some(held) = check_out(h) else { return 0 }
+    let raw: u64 = 0
+    if id < held.part.anims.len() {
+        raw = held.part.anims[id]
+        if remove { held.part.anims[id] = 0 }
+    }
+    put_back(move held)
+    raw
+}
+
 /// Frees the id at once. The memory of an animation that trapped cannot be reclaimed.
 priv fn anim_remove(h: u64, id: u32) -> i32 {
-    let raw = lend<Engine, u64>(h, ENGINE) { mut e =>
-        if id < e.anims.len() { std.mem.replace(mut e.anims[id], 0) } else { 0 }
-    } ?? 0
+    let raw = anim_handle(h, id, true)
     if raw == 0 { return BAD_ID }
-    retire<Anim>(raw, ANIM)
+    retire(raw)
     0
 }
 
-priv fn anim_handle(h: u64, id: u32) -> u64 {
-    lend<Engine, u64>(h, ENGINE) { mut e => if id < e.anims.len() { e.anims[id] } else { 0 } } ?? 0
-}
-
-priv fn modules_of(h: u64) -> u32 { lend<Engine, u32>(h, ENGINE) { mut e => e.modules } ?? 0 }
-
-priv fn with_anim(h: u64, id: u32, f: (mut Anim) -> i32) -> i32 {
-    lend<Anim, i32>(anim_handle(h, id), ANIM) { mut a => f(mut a) } ?? BAD_ID
-}
-
-/// The shared buffers are lost with the call that trapped while using them; new ones take over.
-priv fn with_shared(h: u64, f: (mut Shared) -> i32) -> i32 {
-    let (raw, modules) = lend<Engine, (u64, u32)>(h, ENGINE) { mut e => (e.shared, e.modules) } ?? (0, 0)
-    if raw == 0 { return BAD_ID }
-    let done = lend<Shared, i32>(raw, SHARED) { mut s =>
-        s.evaluator.modules = modules
-        s.renderer.modules = modules
-        f(mut s)
+@inline(never)
+priv fn check_out_anim(h: u64, id: u32) -> Option<HeldAnim> {
+    let .Some(held) = check_out(anim_handle(h, id, false)) else { return .None }
+    let Held { lease, part } = move held
+    match move part.anim {
+        .Some(anim) => .Some(HeldAnim { lease: move lease, anim: move anim }),
+        .None => {
+            std.hot.box_restore<Part>(move lease, Part.empty())
+            .None
+        },
     }
-    if done is .Some(answer) { return answer }
-    let fresh = store<Shared>(Shared.new(), SHARED)
-    let _ = lend<Engine, ()>(h, ENGINE) { mut e => e.shared = fresh }
-    // One level deep: the new buffers are only ever lost by another trap.
-    if fresh == 0 { BAD_ID } else { with_shared(h, f) }
+}
+
+@inline(never)
+priv fn put_back_anim(move held: HeldAnim) {
+    let HeldAnim { lease, anim } = move held
+    let part = Part.empty()
+    part.anim = .Some(move anim)
+    put_back(Held { lease: move lease, part: move part })
+}
+
+priv linear struct HeldShared {
+    lease: std.hot.BoxLease<Part>
+    buffers: Box<Shared>
+}
+
+/// The shared buffers, which know the engine's modules. A call that traps loses them, and the next one
+/// gets new ones.
+priv fn check_out_shared(h: u64) -> Option<HeldShared> {
+    let .Some(engine) = check_out(h) else { return .None }
+    let Held { lease, part } = move engine
+    let raw = part.shared
+    let modules = part.modules
+    std.hot.box_restore<Part>(move lease, move part)
+    match move open_shared(raw, modules) {
+        .Some(found) => return .Some(move found),
+        .None => {},
+    }
+    let fresh = store_buffers()
+    let .Some(again) = check_out(h) else { return .None }
+    again.part.shared = fresh
+    put_back(move again)
+    open_shared(fresh, modules)
+}
+
+priv fn open_shared(raw: u64, modules: u32) -> Option<HeldShared> {
+    let .Some(held) = check_out(raw) else { return .None }
+    let Held { lease, part } = move held
+    match move part.buffers {
+        .Some(buffers) => {
+            let s = buffers.view_of_mut()
+            s[0].evaluator.modules = modules
+            s[0].renderer.modules = modules
+            .Some(HeldShared { lease: move lease, buffers: move buffers })
+        },
+        .None => {
+            std.hot.box_restore<Part>(move lease, Part.empty())
+            .None
+        },
+    }
+}
+
+priv fn put_back_shared(move held: HeldShared) {
+    let HeldShared { lease, buffers } = move held
+    let part = Part.empty()
+    part.buffers = .Some(move buffers)
+    put_back(Held { lease: move lease, part: move part })
 }

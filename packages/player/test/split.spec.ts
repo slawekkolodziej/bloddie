@@ -2,7 +2,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { Engine, type Exports } from '../src/worker/engine.ts'
 import { parts as names, type Part } from '../src/worker/load.ts'
-import { expect, test } from './helpers.ts'
+import { expect, file, test } from './helpers.ts'
 
 const corpus = new URL('../../../corpus/', import.meta.url)
 const FRAMES = 7
@@ -101,4 +101,24 @@ test('without the modules every file still draws, only with less in it', async (
   console.warn = warn
   expect(lacking).toBeGreaterThan(100)
   expect(complaints.length).toBeGreaterThanOrEqual(lacking)
+})
+
+test('a trap costs one animation, not the engine', async ({ browserName }) => {
+  test.skip(browserName !== 'chromium', 'runs without a browser, so once is enough')
+  const engine = split(compile('engine'), {} as Record<Part, WebAssembly.Module>, [])
+  const data = new TextEncoder().encode(JSON.stringify(file()))
+  const other = await engine.load(data)
+  const before = draw(engine, await engine.load(data))
+  const outside = 2 ** 32 - 65_536
+  for (let i = 0; i < 300; i++) {
+    const id = await engine.load(data)
+    engine.view(id, 100, 100, 0, 0.5, 0.5)
+    // Pixels where there is no memory: the trap comes in the middle of drawing.
+    expect(() => engine.render(id, true, outside, 40_000)).toThrow(WebAssembly.RuntimeError)
+    expect(() => engine.command(id, 1)).toThrow()
+    engine.unload(id)
+  }
+  expect(engine.info(other).width).toBe(100)
+  expect(draw(engine, other)).toEqual(before)
+  expect(draw(engine, await engine.load(data))).toEqual(before)
 })

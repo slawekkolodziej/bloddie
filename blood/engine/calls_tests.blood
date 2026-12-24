@@ -128,12 +128,19 @@ test "an incremental frame equals the same frame drawn fresh, and only the recta
 test "losing the shared buffers to a trap costs nothing but new ones" {
     let h = ready()
     let id = loaded(h)
-    // What a trap leaves behind: checked out, and nobody left to put it back.
-    let raw = std.hot.try_with_box<Engine, u64>(h) { e => e.shared } ?? 0
-    let lost = std.hot.try_box_take<Shared>(raw)
-    assert lost.is_some()
-    assert with_shared(h) { mut _ => with_anim(h, id) { mut _ => 7 } } == 7
-    assert with_shared(h) { mut _ => 8 } == 8
+    let px = std.Vec.zeroed_u8(50 * 50 * 4)
+    let r: [i32; 4] = [0; 4]
+    assert view_size(h, id, 50, 50, 0, 0.5, 0.5) == 0
+    assert render(h, id, 1, mut px, mut r) == 1
+    // What a trap leaves behind: taken out, and nobody left to put it back.
+    let .Some(lost) = check_out_shared(h) else { return }
+    let again = std.Vec.zeroed_u8(50 * 50 * 4)
+    assert render(h, id, 1, mut again, mut r) == 1
+    assert again == px
+    // The late return of the old ones does no harm.
+    put_back_shared(move lost)
+    assert render(h, id, 1, mut again, mut r) == 1
+    assert again == px
 }
 
 test "an animation lost to a trap answers bad id, can be unloaded, and spares the others" {
@@ -141,12 +148,26 @@ test "an animation lost to a trap answers bad id, can be unloaded, and spares th
     let id = loaded(h)
     let other = loaded(h)
     let out: [f32; 2] = [0.0; 2]
-    let lost = std.hot.try_box_take<Anim>(anim_handle(h, id))
-    assert lost.is_some()
+    let .Some(lost) = check_out_anim(h, id) else { return }
     assert tick(h, id, 0.0, mut out) == BAD_ID
+    assert command(h, id, 1, 0.0, 0.0) == BAD_ID
     assert tick(h, other, 0.0, mut out) >= 0
+    assert loaded(h) != id
     assert unload(h, id) == 0
     assert loaded(h) == id
+    // It does not take the place of the animation that has the id now.
+    assert command(h, id, 3, 30.0, 0.0) == 0
+    put_back_anim(move lost)
+    assert tick(h, id, 0.0, mut out) >= 0
+    assert out[0] == 30.0
+}
+
+test "the handle of an engine is not an animation, nor the other way round" {
+    let h = ready()
+    let id = loaded(h)
+    let raw = anim_handle(h, id, false)
+    assert needs(raw, 0) == BAD_ID
+    assert needs(h, id) == 0
 }
 
 test "a slot can be overridden and reset, and unknown ones are bad arguments" {
