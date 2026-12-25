@@ -1,0 +1,42 @@
+namespace engine
+
+priv const LOUD: str = r##"{"fr":30,"ip":0,"op":60,"layers":[{"ty":6,"refId":"a","ip":0,"op":30,"st":0}],"assets":[{"id":"a","u":"loud\/","p":"a.mp3"}]}"##
+
+test "a score says where in the JSON the files are, and when they play" {
+    let h = ready()
+    let out: [u32; 32] = [0; 32]
+    let size: i32 = (3 + 4 + 8) * 4
+    let none: Vec<u32> = []
+    assert sound(h, LOUD, "", mut none) == size
+    assert sound(h, LOUD, "", mut out) == size
+    assert out[0] == 1 && out[1] == 1 && f32.from_bits(out[2]) == 30.0
+    let json = std.bytes.of_str(LOUD)
+    assert json[out[3].to_u64()..(out[3] + out[4]).to_u64()] == b"loud\\/"
+    assert json[out[5].to_u64()..(out[5] + out[6]).to_u64()] == b"a.mp3"
+    assert out[7] == 0 && out[8] == 0
+    let note: [f32; 6] = [0.0, 30.0, 0.0, 1.0, 1.0, 1.0]
+    for i in 0..6 { assert (f32.from_bits(out[9 + i]) - note[i]).abs() < 0.001 }
+}
+
+test "an archive gives its JSON and its files, whatever their size" {
+    let h = ready()
+    let zip = zip_of([("manifest.json", r##"{"animations":[{"id":"x"}]}"##), ("a/x.json", LOUD), ("u/a.mp3", "12345")])
+    let out: [u32; 64] = [~0; 64]
+    let size = sound(h, zip, "", mut out)
+    assert size == LOUD.len().to_i32()
+    for i in 0..LOUD.len() { assert (out[i / 4] >> ((i % 4).to_u32() * 8)) & 255 == std.bytes.of_str(LOUD)[i].to_u32() }
+    assert sound(h, zip, "loud/a.mp3", mut out) == 5
+    assert out[0] == 0x34333231 && out[1] == 0x35
+    assert sound(h, zip, "gone.mp3", mut out) == NOT_LOTTIE
+}
+
+test "without its module, or for what is no file, nothing is done" {
+    let h = engine_new()
+    let out: [u32; 32] = [0; 32]
+    assert sound(h, LOUD, "", mut out) == BAD_ARGUMENT
+    assert have(h, dlist.SOUND) == 0
+    assert sound(h, LOUD, "", mut out) > 0
+    assert sound(h, zip_of([("x.json", LOUD)]), "", mut out) == BAD_ARGUMENT
+    assert sound(h, "nonsense", "", mut out) == NOT_LOTTIE
+    assert sound(h, "", "", mut out) == NOT_LOTTIE
+}

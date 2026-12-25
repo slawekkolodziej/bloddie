@@ -20,7 +20,7 @@ export interface Options extends Omit<PlayerOptions, 'src' | 'priority'> {
 }
 
 /** Vue has them with dashes, too. */
-const OPTION = /^(autoplay|loop|speed|direction|bounce|segment|theme|fit|align|frame-?rate|offscreen|hidden-?tab|reduced-?motion|max-?pixel(s|-?ratio)|adaptive-?resolution|preload|priority|width|height|loading)$/i
+const OPTION = /^(autoplay|loop|speed|direction|bounce|segment|theme|fit|align|frame-?rate|offscreen|hidden-?tab|reduced-?motion|max-?pixel(s|-?ratio)|adaptive-?resolution|sound|volume|preload|priority|width|height|loading)$/i
 /** Vue adds `Once`. */
 const EVENT = /^on(ready|loop|complete|frame|error)(once)?$/i
 

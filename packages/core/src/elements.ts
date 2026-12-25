@@ -56,6 +56,9 @@ export function needsEngine(attributes: Attributes) {
   if (attributes.speed && !(+attributes.speed > 0)) return 'its speed is not above 0'
 }
 
+/** Whether its sounds should be heard, if it has any. */
+export const wantsSound = ({ sound }: Attributes) => sound !== undefined && sound !== 'false'
+
 /** Whether it comes to an end. Only some browsers can wait with that until somebody sees it. */
 export const ends = (attributes: Attributes, settings: Settings) => playback(attributes, settings).loops > 0
 

@@ -1,5 +1,6 @@
 import { hurry, join, leave, measure, prepare, send, start, unwatch, watch, workerFailure } from './page.ts'
 import { Cmd, Listen, Op, type Options, type Source, type ToWorker } from './protocol.ts'
+import type { Sound } from './sound.ts'
 import type { AnimationInfo, LiveOptions, PlayerEvents, PlayerOptions } from './types.ts'
 
 const VISIBLE = '0px'
@@ -8,6 +9,7 @@ const VISIBLE = '0px'
 const keys = new WeakMap<HTMLCanvasElement, number>()
 let lastKey = 0
 let forget: FinalizationRegistry<number> | undefined
+let sounds: typeof import('./sound.ts') | undefined
 
 /**
  * Fixes the layout the canvas has now. Its size attributes follow the backing store, so without this
@@ -29,6 +31,7 @@ export class Player {
   /** Size, length and markers of the animation. Set once `ready` fired. */
   info: AnimationInfo | undefined
   #options: PlayerOptions
+  #sound: Sound | undefined
   #id: number
   #handlers: { [K in keyof PlayerEvents]?: Set<(detail: PlayerEvents[K]) => void> } = {}
   /** Messages from before the animation was handed to the worker; `undefined` from then on. */
@@ -70,7 +73,9 @@ export class Player {
   }
 
   /** Changes any of the options that can change while playing. */
-  set(options: Partial<LiveOptions>) {
+  set({ sound = this.#options.sound, volume = this.#options.volume, ...options }: Partial<LiveOptions>) {
+    this.#options = { ...this.#options, sound, volume }
+    this.#hear()
     this.#send([Op.Set, this.#id, options])
   }
 
@@ -104,6 +109,7 @@ export class Player {
     if (this.#destroyed) return
     this.#send([Op.Remove, this.#id])
     this.#destroyed = true
+    this.#sound?.close()
     leave(this.#id, this.canvas)
   }
 
@@ -111,6 +117,20 @@ export class Player {
     if (this.#destroyed) return
     if (this.#waiting) this.#waiting.push(message)
     else send(message, transfer)
+  }
+
+  /** Loads what plays sounds, once the page has said whether it wants any. After that it does not wait, for the sake of clicks. */
+  #hear() {
+    if (this.#options.sound === undefined || this.#waiting || this.#destroyed) return
+    if (sounds) (this.#sound ??= new sounds.Sound((port) => this.#send([Op.Sound, this.#id, port], port))).set(this.#options)
+    else
+      import('./sound.js').then(
+        (it) => {
+          sounds = it
+          this.#hear()
+        },
+        (error) => console.warn(`bloddie: sound.js could not be loaded: ${error.message}`),
+      )
   }
 
   #command(cmd: Cmd, a?: number) {
@@ -163,6 +183,7 @@ export class Player {
     this.#send([Op.Add, this.#id, key, offscreen, source, { ...options, empty } as Options], offscreen)
     waiting.forEach((message) => this.#send(message))
     measure(canvas)
+    this.#hear()
     prepare(url, this.#options.priority)
   }
 

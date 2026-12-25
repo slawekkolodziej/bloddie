@@ -1,0 +1,83 @@
+namespace eval
+
+/// The score of a file of 60 frames at 30 fps with a sound `a` and these layers and assets, one note after the other.
+priv fn played(layers: str, assets: str) -> str fails { parse.Error } {
+    let more = if assets.is_empty() { "" } else { ",$assets" }
+    let s = parse.read_sounds("{\"fr\":30,\"ip\":0,\"op\":60,\"layers\":[$layers],\"assets\":[{\"id\":\"a\",\"u\":\"\",\"p\":\"a.mp3\"}$more]}")?
+    let out = ""
+    for n in score(s) {
+        if !out.is_empty() { out.push(" | ") }
+        let go = if n.joined { "+" } else { "" }
+        out.push("$go${n.file}: ${n.from}..${n.to} at ${hundredths(n.at)} x${hundredths(n.rate)} vol ${hundredths(n.gain)}..${hundredths(n.gain_to)}")
+    }
+    out
+}
+
+priv fn notes_in(played: str) -> u64 { std.bytes.of_str(played).count { b => b == ':' } }
+
+priv fn hundredths(x: f32) -> f32 { (x * 100.0).round() / 100.0 }
+
+priv fn audio(more: str) -> str { "{\"ty\":6,\"refId\":\"a\",\"ip\":0,\"op\":60,\"st\":0,\"sr\":1$more}" }
+
+test "a sound plays from its in point to its out point, from the place its start says" {
+    std.test.assert_eq_str("notes", played(audio(""), "")?, "0: 0.0..60.0 at 0.0 x1.0 vol 1.0..1.0")
+    std.test.assert_eq_str("notes", played("{\"ty\":6,\"refId\":\"a\",\"ip\":15,\"op\":45,\"st\":-15,\"sr\":1}", "")?, "0: 15.0..45.0 at 1.0 x1.0 vol 1.0..1.0")
+    // It cannot sound before its beginning.
+    std.test.assert_eq_str("notes", played("{\"ty\":6,\"refId\":\"a\",\"ip\":0,\"op\":90,\"st\":30,\"sr\":1}", "")?, "0: 30.0..60.0 at 0.0 x1.0 vol 1.0..1.0")
+}
+
+test "stretched and reversed layers play slower and backwards" {
+    std.test.assert_eq_str("notes", played("{\"ty\":6,\"refId\":\"a\",\"ip\":0,\"op\":60,\"st\":0,\"sr\":2}", "")?, "0: 0.0..60.0 at 0.0 x0.5 vol 1.0..1.0")
+    std.test.assert_eq_str("notes", played("{\"ty\":6,\"refId\":\"a\",\"ip\":0,\"op\":60,\"st\":60,\"sr\":-1}", "")?, "0: 0.0..60.0 at 2.0 x-1.0 vol 1.0..1.0")
+}
+
+test "a level is in percent, or in decibels if it is ever below zero" {
+    std.test.assert_eq_str("notes", played(audio(",\"au\":{\"lv\":{\"k\":[50,20]}}"), "")?, "0: 0.0..60.0 at 0.0 x1.0 vol 0.5..0.5")
+    std.test.assert_eq_str("notes", played(audio(",\"au\":{\"lv\":{\"k\":[500,500]}}"), "")?, "0: 0.0..60.0 at 0.0 x1.0 vol 1.0..1.0")
+    std.test.assert_eq_str("notes", played(audio(",\"au\":{\"lv\":{\"k\":[-6.02,-6.02]}}"), "")?, "0: 0.0..60.0 at 0.0 x1.0 vol 0.5..0.5")
+    let faded = played(audio(",\"au\":{\"lv\":{\"a\":1,\"k\":[{\"t\":0,\"s\":[0,0],\"i\":{\"x\":1,\"y\":1},\"o\":{\"x\":0,\"y\":0}},{\"t\":30,\"s\":[100,100]}]}}"), "")?
+    std.test.assert_eq_str("notes", faded, "0: 0.0..30.0 at 0.0 x1.0 vol 0.0..1.0 | +0: 30.0..60.0 at 1.0 x1.0 vol 1.0..1.0")
+}
+
+test "a precomp hands its times on, each time it is used" {
+    let inner = "{\"id\":\"c\",\"layers\":[{\"ty\":4},${audio("")}]}"
+    let layers = "{\"ty\":0,\"refId\":\"c\",\"ip\":10,\"op\":20,\"st\":10,\"sr\":1},{\"ty\":0,\"refId\":\"c\",\"ip\":30,\"op\":60,\"st\":0,\"sr\":0.5}"
+    std.test.assert_eq_str("notes", played(layers, inner)?, "0: 10.0..20.0 at 0.0 x1.0 vol 1.0..1.0")
+    std.test.assert_eq_str("notes", played(layers.replace("0.5", "2"), inner)?, "0: 10.0..20.0 at 0.0 x1.0 vol 1.0..1.0 | 0: 30.0..60.0 at 0.5 x0.5 vol 1.0..1.0")
+    let hidden = layers.replace("\"st\":10", "\"hd\":true,\"st\":10")
+    assert played(hidden, inner)?.is_empty()
+}
+
+test "remapped time changes the speed, and holds and jumps in it are silence and new starts" {
+    let keys = "\"tm\":{\"a\":1,\"k\":[{\"t\":0,\"s\":[0],\"i\":{\"x\":1,\"y\":1},\"o\":{\"x\":0,\"y\":0}},{\"t\":15,\"s\":[1],\"i\":{\"x\":1,\"y\":1},\"o\":{\"x\":0,\"y\":0}},{\"t\":30,\"s\":[1.25],\"h\":1},{\"t\":45,\"s\":[5],\"i\":{\"x\":1,\"y\":1},\"o\":{\"x\":0,\"y\":0}},{\"t\":60,\"s\":[4.5]}]}"
+    std.test.assert_eq_str("notes", played(audio(",$keys"), "")?, "0: 0.0..15.0 at 0.0 x2.0 vol 1.0..1.0 | +0: 15.0..30.0 at 1.0 x0.5 vol 1.0..1.0 | 0: 45.0..60.0 at 5.0 x-1.0 vol 1.0..1.0")
+}
+
+test "an eased remap stays within a few milliseconds of the curve with few notes" {
+    let curve = "{\"ty\":6,\"refId\":\"a\",\"ip\":0,\"op\":60,\"st\":0,\"tm\":{\"a\":1,\"k\":[{\"t\":0,\"s\":[0],\"i\":{\"x\":0.5,\"y\":1},\"o\":{\"x\":0.5,\"y\":0}},{\"t\":60,\"s\":[2]}]}}"
+    let s = parse.read_sounds("{\"fr\":30,\"ip\":0,\"op\":60,\"layers\":[$curve],\"assets\":[{\"id\":\"a\",\"p\":\"a.mp3\"}]}")?
+    let notes = score(s)
+    assert notes.len() > 3 && notes.len() < 20
+    for i in 0u32..60 {
+        let Some(want) = place_at(s, s.voices[0], false, i.to_f32()) else { continue }
+        for n in notes { if i.to_f32() >= n.from && i.to_f32() < n.to { assert (n.at + n.rate * (i.to_f32() - n.from) / 30.0 - want.at).abs() < 0.0045 } }
+    }
+}
+
+test "files that contain themselves, or thousands of sounds, or nonsense are played as far as they can be" {
+    let loop_ = "{\"id\":\"c\",\"layers\":[{\"ty\":0,\"refId\":\"c\",\"ip\":0,\"op\":60},{\"ty\":0,\"refId\":\"c\",\"ip\":0,\"op\":60},${audio("")}]}"
+    let count = notes_in(played("{\"ty\":0,\"refId\":\"c\",\"ip\":0,\"op\":60}", loop_)?)
+    assert count > 0 && count <= parse.MAX_VOICES
+    let many = audio("")
+    for _ in 0..200 { many.push(",${audio("")}") }
+    assert notes_in(played(many, "")?) == parse.MAX_VOICES
+    for odd in ["{\"ty\":6}", "{\"ty\":6,\"refId\":\"a\"}", "{\"ty\":6,\"refId\":\"a\",\"ip\":0,\"op\":1e30,\"st\":-1e30}", "{\"ty\":6,\"refId\":\"gone\",\"ip\":0,\"op\":9}", "5", "{\"ty\":6,\"refId\":\"a\",\"ip\":0,\"op\":9,\"tm\":{\"k\":\"x\"},\"au\":7}"] {
+        assert !played(odd, "")?.contains("|")
+    }
+    assert (try parse.read_sounds("[]")).is_err()
+}
+
+test "a file of days is done in time" {
+    let s = parse.read_sounds("{\"fr\":60,\"ip\":0,\"op\":900000,\"layers\":[{\"ty\":6,\"refId\":\"a\",\"ip\":0,\"op\":900000}],\"assets\":[{\"id\":\"a\",\"p\":\"a.mp3\"}]}")?
+    assert score(s).len() <= 3
+}

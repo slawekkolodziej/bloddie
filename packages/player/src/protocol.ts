@@ -16,6 +16,7 @@ export const enum Op {
   Stats,
   Given,
   Calls,
+  Sound,
 }
 
 /** Commands of `bl_command`. */
@@ -69,6 +70,27 @@ export type ToWorker =
   | [Op.Given, url: string, what: Given | undefined]
   /** When `requestAnimationFrame` called the page, in milliseconds since 1970: clocks of workers start later. */
   | [Op.Calls, times: number[]]
+  /** Asks for the sounds of an animation. From then on the worker talks as in `FromScore`, until it gets any answer. */
+  | [Op.Sound, id: number, port: MessagePort]
+
+/** Where the picture was at a time, in milliseconds since 1970, and how many frames it moves in one of them. */
+export interface Anchor {
+  frame: number
+  time: number
+  speed: number
+}
+
+/**
+ * A piece of a sound during which it keeps its speed and its volume changes evenly. It can go on with the piece before.
+ * `at` is where in the sound it starts, in seconds, and a negative rate is backwards.
+ */
+export type Note = [file: number, joined: boolean, from: number, to: number, at: number, rate: number, gain: number, gainTo: number]
+
+export type FromScore =
+  | { rate: number; notes: Note[] }
+  | { file: number; data: ArrayBuffer }
+  /** Nothing if there should be silence. */
+  | { anchor: Anchor | undefined }
 
 /**
  * Scripts for rare things that only a page can do, each in a file of its own. They export `serve(port)`; what they and the

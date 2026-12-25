@@ -1,0 +1,55 @@
+/// What a host needs to play the sounds of a file: see docs/abi.md. It holds nothing, so nobody pays for it who does not ask.
+namespace engine
+
+priv const HEAD: u64 = 3
+priv const FILE_WORDS: u64 = 4
+priv const NOTE_WORDS: u64 = 8
+
+@inline(never)
+priv fn write_score(json: [u8], mut out: [u32]) -> i32 {
+    let s = try { parse.read_sounds(json)? } catch { e => return error_code(e) }
+    let notes = eval.score(s)
+    let size = (HEAD + s.files.len() * FILE_WORDS + notes.len() * NOTE_WORDS) * 4
+    if size > out.len() * 4 { return size.to_i32() }
+    out[0] = s.files.len().to_u32()
+    out[1] = notes.len().to_u32()
+    out[2] = s.comp.fps.to_bits()
+    let at = HEAD
+    for f in s.files {
+        for n in [f.folder.at, f.folder.len, f.name.at, f.name.len] {
+            out[at] = n
+            at += 1
+        }
+    }
+    for n in notes {
+        out[at] = n.file
+        out[at + 1] = if n.joined { 1 } else { 0 }
+        at += 2
+        for x in [n.from, n.to, n.at, n.rate, n.gain, n.gain_to] {
+            out[at] = x.to_bits()
+            at += 1
+        }
+    }
+    size.to_i32()
+}
+
+/// The bytes of a file in an archive, four in a number.
+@inline(never)
+priv fn unpack_file(data: [u8], name: [u8], mut out: [u32]) -> i32 {
+    let file = try { parse.unpacked(data, name)? } catch { e => return error_code(e) }
+    if file.len() <= out.len() * 4 {
+        for i in 0..file.len() {
+            let shift = (i % 4).to_u32() * 8
+            out[i / 4] = (if shift == 0 { 0 } else { out[i / 4] }) | file[i].to_u32() << shift
+        }
+    }
+    file.len().to_i32()
+}
+
+/// The part in the core, one call for both, since each costs every page a little.
+pub fn sound(h: u64, data: [u8], name: [u8], mut out: [u32]) -> i32 {
+    if parse.is_packed(data) {
+        if has_module(h, dlist.ZIP) { return unpack_file(data, name, mut out) }
+    } else if has_module(h, dlist.SOUND) { return write_score(data, mut out) }
+    BAD_ARGUMENT
+}

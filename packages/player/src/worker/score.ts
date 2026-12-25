@@ -1,0 +1,121 @@
+/**
+ * The sounds of animations, for the page to play: which files there are, when each one sounds, and where the picture is.
+ * Loaded only once a page wants to hear one.
+ */
+import { get } from '../download.ts'
+import type { Anchor, FromScore, Note } from '../protocol.ts'
+import type { Animation } from './animation.ts'
+import { dataUri } from './data-uri.ts'
+import { check, type Engine } from './engine.ts'
+import { SOUND, ZIP } from './modules.ts'
+
+/** The largest score there can be, with 64 files and 4096 notes: see docs/abi.md. */
+const SCORE_BYTES = 4 * (3 + 64 * 4 + 4096 * 8)
+/** Decoded, that is a few hundred. */
+const MAX_BYTES = 16e6
+/** The picture may be so far from where the page thinks it is, in milliseconds, until it is told. */
+const SLACK_MS = 60
+
+interface Followed {
+  animation: Animation
+  port: MessagePort
+  read: boolean
+  /** What the page goes by, if there should be sound. */
+  anchor: Anchor | undefined
+  /** Where it was when it last had a turn, and when that was. */
+  frame: number
+  drawn: number
+}
+
+const all = new Set<Followed>()
+
+/** Tells the page at the other end of `port` about an animation, until it answers. What this answers has to be called after every change. */
+export function follow(animation: Animation, port: MessagePort) {
+  const it: Followed = { animation, port, read: false, anchor: undefined, frame: 0, drawn: -1 }
+  all.add(it)
+  port.onmessage = () => all.delete(it)
+  return (hidden: boolean, time: number) => all.forEach((it) => look(it, hidden, time))
+}
+
+const say = (port: MessagePort, what: FromScore, transfer: Transferable[] = []) => port.postMessage(what, transfer)
+
+function look(it: Followed, hidden: boolean, time: number) {
+  const { animation, port, anchor } = it
+  const { engine, info, frame, drawn, playing, visible, failed, options } = animation
+  const stop = () => {
+    if (it.anchor) say(port, { anchor: (it.anchor = undefined) })
+  }
+  if (engine && !it.read) {
+    it.read = true
+    read(it, engine).catch(skipped)
+  }
+  const moved = frame - it.frame
+  const turn = drawn !== it.drawn
+  Object.assign(it, { frame, drawn })
+  if (!engine || failed || hidden || !visible || !playing) return stop()
+  if (!turn) return
+  const { speed = 1, direction = 1, bounce, frameRate } = options
+  const way = bounce ? moved || (anchor?.speed ?? 0) : speed * direction
+  const pace = (Math.sign(way) * Math.abs(speed) * info!.frameRate) / 1000
+  const wait = 1000 / ((frameRate === 'file' ? info!.frameRate : Number(frameRate)) || Infinity)
+  time += performance.timeOrigin
+  if (anchor && anchor.speed === pace && Math.abs(anchor.frame + (time - anchor.time) * pace - frame) <= (SLACK_MS + wait) * pace) return
+  // It waits for an image, or goes backwards.
+  if (!moved || pace <= 0) return stop()
+  say(port, { anchor: (it.anchor = { frame, time, speed: pace }) })
+}
+
+const skipped = (error: Error) => console.warn(`bloddie: Sound was skipped: ${error.message}`)
+
+async function read(it: Followed, engine: Engine) {
+  const { animation, port } = it
+  const file = await animation.bytes()
+  // Of an archive and of gzip.
+  const packed = file[0] === 80 || file[0] === 31
+  // What is missing then has been said there.
+  if ((await engine.extend(packed ? SOUND | ZIP : SOUND)).length) return
+  // It was moved to another engine.
+  if (animation.engine !== engine) return void (it.read = false)
+  const json = packed ? ask(engine, file, '') : file
+  const { buffer } = ask(engine, json, '', SCORE_BYTES)
+  const [files = 0, count = 0] = new Uint32Array(buffer)
+  const places = new Uint32Array(buffer, 12, files * 4)
+  const rate = new Float32Array(buffer)[2]!
+  const notes = Array.from({ length: count }, (_, i): Note => {
+    const at = 12 + files * 16 + i * 32
+    const [file, joined] = new Uint32Array(buffer, at, 2) as unknown as [number, number]
+    return [file, !!joined, ...(new Float32Array(buffer, at + 8, 6) as unknown as [number, number, number, number, number, number])]
+  })
+  say(port, { rate, notes })
+  const text = (at: number) => {
+    const text = new TextDecoder().decode(json.subarray(places[at]!, places[at]! + places[at + 1]!))
+    return text.includes('\\') ? JSON.parse(`"${text}"`) : text
+  }
+  for (let i = 0; i < files; i++) {
+    fetched(engine, file, animation.url, text(i * 4), text(i * 4 + 2)).then((data) => {
+      if (data.byteLength > MAX_BYTES) throw new Error('it is too large')
+      say(port, { file: i, data }, [data])
+    }).catch(skipped)
+  }
+}
+
+/** The file of a sound, in the JSON, in the archive or next to them. */
+async function fetched(engine: Engine, file: Uint8Array, base: string | undefined, folder: string, name: string): Promise<ArrayBuffer> {
+  if (name.startsWith('data:')) return dataUri(name).arrayBuffer()
+  if (file[0] === 80) return ask(engine, file, name).buffer
+  return (await get(new URL(folder + name, base).href)).arrayBuffer()
+}
+
+/** Calls the module, again if the answer turns out to need more room. */
+function ask(engine: Engine, data: Uint8Array, name: string, room = data.length * 2 + 4): Uint8Array<ArrayBuffer> {
+  const title = new TextEncoder().encode(name)
+  const out = engine.alloc(room)
+  let size
+  try {
+    size = check(engine.lend(data, (d) => engine.lend(title, (n) => engine.ask((x, h) => x.bl_sound(h, d, data.length, n, title.length, out, room >> 2)))))
+    if (size <= room - 4) return engine.bytes.slice(out, out + size) as Uint8Array<ArrayBuffer>
+  } finally {
+    engine.free(out, room)
+  }
+  return ask(engine, data, name, size + 8)
+}

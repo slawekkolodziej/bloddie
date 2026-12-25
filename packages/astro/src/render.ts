@@ -1,7 +1,7 @@
 /** What `<Bloddie>` writes. Runs wherever Astro renders: at build time, or on any kind of server. */
 import { AstroError } from 'astro/errors'
 import { hurry, isRestful } from '../../core/src/early.ts'
-import { asksToCompile, needsEngine, type Attributes } from '../../core/src/elements.ts'
+import { asksToCompile, needsEngine, wantsSound, type Attributes } from '../../core/src/elements.ts'
 import { content, picture, type BuiltAnimation } from '../../core/src/markup.ts'
 import { FILE, isFile, SOURCE, type Source } from './source.ts'
 import { instead } from './instead.ts'
@@ -39,11 +39,12 @@ export function render({ src, ...props }: Record<string, unknown>, { later, onDe
   const add = (query: string) => instead(`<Bloddie> with ${file} on the page ${page}`, `/${file}`, undefined, query)
 
   if (it.elements) {
-    const no = needsEngine(attributes)
+    const no = needsEngine(attributes) ?? (wantsSound(attributes) ? 'sound needs the engine' : undefined)
     if (no) throw new AstroError(`<Bloddie> on the page ${page}: ${file} is imported as CSS with "render=css", but ${no}.`, 'Leave "&render=css" out of the import.')
     if (other === 'segment') throw new AstroError(...add(`&render=css&segment=${attributes.segment}`))
     return { attributes: { ...size, ...own, 'data-css': '' }, inside: content(it, attributes), player: '', early: '' }
   }
+  if (asksToCompile(asked) && wantsSound(attributes)) throw new AstroError(`<Bloddie> on the page ${page}: ${file} is imported as a compiled file with "render=${asked.render}", but sound needs the engine.`, `Leave "&render=${asked.render}" out of the import, or \`sound\` out of the tag.`)
   // One way for all modes: on demand it would be too late to ask for it here.
   if (attributes.render === 'css' && asked.render !== 'css') throw new AstroError(...add('&render=css'))
   if (onDemand && asksToCompile(attributes) && !asksToCompile(asked)) throw new AstroError(...add(`&render=${attributes.render}`))

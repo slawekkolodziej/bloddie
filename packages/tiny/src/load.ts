@@ -7,10 +7,11 @@ import type { Exports } from './engine.ts'
 export { acquire, expect, give, once, release } from '../../player/src/worker/load.ts'
 
 export const parts = []
-/** Nobody calls the last two: text in a compiled file is shapes, and its images are loaded with it. */
+/** Nobody calls the last three: text in a compiled file is shapes, its images are loaded with it, and it has no sound. */
 export const foresee = () => {}
 export const loadFonts = foresee
 export const loadImages = foresee
+export const loadScore = foresee
 
 export async function instantiate(wasmUrl: string): Promise<Exports> {
   const module = await once(compiled, wasmUrl, async () => ((await take('')) as Given as WebAssembly.Module | undefined) ?? compile(wasmUrl))

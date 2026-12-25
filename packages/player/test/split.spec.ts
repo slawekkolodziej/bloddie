@@ -71,7 +71,10 @@ test('files draw the same with only the modules they ask for as with everything'
   console.log(`${files.length} files; needed`, used)
   expect(different).toEqual([])
   expect(files.length).toBeGreaterThan(500)
-  for (const count of Object.values(used)) expect(count).toBeGreaterThan(0)
+  // Only a page asks for sound, never a file.
+  const { sound, ...rest } = used
+  expect(sound).toBe(0)
+  for (const count of Object.values(rest)) expect(count).toBeGreaterThan(0)
 })
 
 test('without the modules every file still draws, only with less in it', async ({ browserName }) => {
