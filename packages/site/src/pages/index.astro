@@ -60,7 +60,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
         a <em>lottie player</em> that stays off the <em>main thread</em>.<br />
         one worker draws every animation on a page. <br class="wide" />nothing is loaded until you are <em class="drips">about to see it</em>.
       </p>
-      <p class="early"><strong>early.</strong> {published ? 'things still change every week.' : 'not on npm yet.'} do not run a hospital on it.</p>
+      <p class="early"><strong>early.</strong> {published ? 'things still change every week.' : 'not on npm yet.'} do not run a hospital on it. MIT license.</p>
       <Tabs id="get" label="How to get it" tabs={{ npm: 'npm', blood: 'what is it made of' }}>
         <div slot="npm"><pre tabindex="0"><code>{!published && <i># soon. it is not published yet<br /></i>}npm install bloddie</code></pre></div>
         <div slot="blood"><p class="box">blood. the whole engine is written in <a class="out" href={blood}>Blood</a>, a language that is younger than your lockfile, and compiled to webassembly. no rust was harmed.</p></div>
@@ -98,7 +98,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
             <div><dt>worker, ms for all of them</dt><dd data-count="busy">–</dd></div>
           </dl>
           <p class="actions"><button type="button" class="push" id="clamp">clamp the main thread</button><button type="button" class="push quiet" id="squash">squash one</button></p>
-          <p id="clamped" role="status">for two seconds nothing on this page will answer you. they won't notice.</p>
+          <p id="clamped" role="status">for two seconds nothing on this page will answer you. they won't notice. (firefox stops showing them after a moment, though the worker goes on.)</p>
         </div>
       </div>
     </section>

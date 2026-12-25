@@ -1,4 +1,8 @@
-/** What to write, checked against the READMEs of the packages. */
+/**
+ * What to write once everything is one package, `bloddie`, with subpaths. Until the packages are joined, what is here as
+ * `bloddie/vite`, `bloddie/webpack`, `bloddie/rsbuild` and `bloddie/astro` is `@bloddie/vite`, `@bloddie/rspack` and
+ * `@bloddie/astro` in this repository. Check these examples then: nothing else on the page names a package.
+ */
 export const how = {
   html: {
     name: 'html',
@@ -14,7 +18,7 @@ export const how = {
     name: 'vite',
     say: 'a plugin, and no script at all. it turns each file into the smallest thing that looks the same.',
     code: `// vite.config.js
-import bloddie from '@bloddie/vite'
+import bloddie from 'bloddie/vite'
 export default { plugins: [bloddie()] }
 
 <!-- index.html -->
@@ -24,16 +28,16 @@ export default { plugins: [bloddie()] }
     name: 'astro',
     say: 'works like an image. this page is made with it.',
     code: `---
-import Bloddie from '@bloddie/astro/Bloddie.astro'
+import Bloddie from 'bloddie/astro/Bloddie.astro'
 import hero from './hero.json?bloddie'
 ---
 <Bloddie src={hero} autoplay loop />`,
   },
   webpack: {
     name: 'webpack',
-    say: 'webpack, rspack and rsbuild share a plugin. it does what the one for vite does.',
-    code: `// rspack.config.js
-import { BloddiePlugin } from '@bloddie/rspack'
+    say: 'the same for rspack. rsbuild has its own, from bloddie/rsbuild. they do what the one for vite does.',
+    code: `// webpack.config.js
+import { BloddiePlugin } from 'bloddie/webpack'
 export default { plugins: [new BloddiePlugin()] }
 
 <!-- index.html -->
