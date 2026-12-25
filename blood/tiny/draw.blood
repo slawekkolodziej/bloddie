@@ -119,10 +119,10 @@ priv fn trace(f: Film, id: u64, pen: Pen, t: f32, tol: f32, mut p: Pad) -> bool 
         let from = pair(f, pen.trim[0], t, mut p).x
         let n = pair(f, pen.trim[1], t, mut p).x
         let all = pair(f, pen.trim[2], t, mut p)
-        let slack = all.x * 1e-3
+        let slack = all.x * 1e-4
         let begin = from - ((from + slack) / all.x).floor() * all.x
         let wraps = begin + n > all.x + slack
-        if n < slack || (begin > all.y - slack && !wraps) { return false }
+        if n < 1e-3 || (begin > all.y - slack && !wraps) { return false }
         p.dash.clear()
         offset = -begin
         if n < all.x - slack { p.dash.push(n); p.dash.push(if wraps { all.x - n } else { 1e5 }) }

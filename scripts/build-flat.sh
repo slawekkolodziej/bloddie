@@ -2,7 +2,7 @@
 # Builds blood/flatcli into packages/tiny/dist/flatcli. Its evaluator says more than the engine's; see `dlist.PENS`.
 set -eu
 cd "$(dirname "$0")/.."
-out=$PWD/packages/tiny/dist
+out=${1:-$PWD/packages/tiny/dist}
 mkdir -p "$out"
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/bloddie.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT

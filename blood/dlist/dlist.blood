@@ -177,6 +177,8 @@ pub const BEYOND: u32 = 1 << 16
 /// For the compiler too: lists of the kind that `eval.plain` describes. Its notes are lines as above, whose first number
 /// is one of these.
 pub const PLAIN: u32 = 1 << 17
+/// For the compiler to see what the engine draws: neither lines nor any other notes.
+pub const PLAYED: u32 = 1 << 18
 /// The ops of a layer: its number, and the time in its composition.
 pub const NOTE_LAYER: f32 = -1.0
 /// A path of a shape: a matrix, the shape's number and then links, or -1 if they do not say all.

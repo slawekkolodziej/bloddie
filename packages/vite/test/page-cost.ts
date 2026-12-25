@@ -55,7 +55,7 @@ let seed = 1
 const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647
 const words = (n: number) => Array.from({ length: n }, () => 'c' + Math.floor(random() * 1e9).toString(36))
 const heavyCss = () => words(4200).map((name) => `.${name}{margin:${Math.floor(random() * 99)}px}`).join('')
-const heavyScript = () => `document.documentElement.dataset.words = ${JSON.stringify(words(16000).join(' '))}.length`
+const heavyScript = () => `window.words = ${JSON.stringify(words(16000).join(' '))}`
 function heavyImage() {
   const [w, h] = [360, 200]
   const rows = Buffer.concat(Array.from({ length: h }, () => Buffer.concat([Buffer.of(0), Buffer.from(Array.from({ length: w }, () => Math.floor(random() * 256)))])))
@@ -71,17 +71,29 @@ function heavyImage() {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))])
 }
 
-/** The page of packages/tiny: its element in the page itself, and early requests for all that the worker is going to want. */
-function prepareTiny(root: string, file: string, variant: string) {
+/**
+ * The page of packages/tiny: its element in the page itself, and early requests for all that the worker is going to
+ * want. `tiny-still` has the first picture in the page as well. In `tiny+tiny+live` there are three next to each
+ * other, of FILE and those in EXTRA.
+ */
+function prepareTiny(root: string, files: string[], variant: string) {
   const dist = here('../../tiny/dist/')
   const out = join(root, 'dist')
-  const said = spawnSync(join(dist, 'flatcli'), [join(out, 'a.fl'), file], { encoding: 'utf8' }).stdout
-  if (!said.startsWith('OK')) throw new Error(`${file} does not fit: ${said}`)
-  writeFileSync(join(out, 'a.fl'), deflateRawSync(readFileSync(join(out, 'a.fl')), { level: 9 }))
-  const wants = ['a.fl', 'worker.js']
-  copyFileSync(join(dist, variant === 'tiny-raster' ? 'worker.raster.js' : 'worker.js'), join(out, 'worker.js'))
-  if (variant === 'tiny-raster') {
-    const part = /blur|shadow|blend/.test(said) ? '.fx' : /images=0/.test(said) ? '' : '.images'
+  const wants: string[] = []
+  const raster = variant.includes('raster')
+  let part = ''
+  variant.split('+').forEach((kind, i) => {
+    if (!kind.startsWith('tiny')) return
+    const said = spawnSync(join(dist, 'flatcli'), [join(out, `a${i}.fl`), files[i]!], { encoding: 'utf8' }).stdout
+    if (!said.startsWith('OK')) throw new Error(`${files[i]} does not fit: ${said}`)
+    writeFileSync(join(out, `a${i}.fl`), deflateRawSync(readFileSync(join(out, `a${i}.fl`)), { level: 9 }))
+    wants.push(`a${i}.fl`)
+    if (/blur|shadow|blend/.test(said)) part = '.fx'
+    else if (!/images=0/.test(said)) part ||= '.images'
+  })
+  wants.push('worker.js')
+  copyFileSync(join(dist, raster ? 'worker.raster.js' : 'worker.js'), join(out, 'worker.js'))
+  if (raster) {
     copyFileSync(join(dist, `tiny${part}.wasm`), join(out, 'tiny.fx.wasm'))
     wants.push('tiny.fx.wasm')
   }
@@ -90,6 +102,8 @@ function prepareTiny(root: string, file: string, variant: string) {
   const html = join(out, 'index.html')
   writeFileSync(html, readFileSync(html, 'utf8').replace('</head>', () => `${early}${code}</head>`))
 }
+
+const EXTRA = process.env.EXTRA?.split(',') ?? []
 
 async function prepare(file: string, variant: string) {
   const root = join(temp, basename(file), variant)
@@ -100,11 +114,13 @@ async function prepare(file: string, variant: string) {
   const lottie = (path: string) => `import lottie from '${here('../node_modules/lottie-web/' + path)}'
 import path from './file.json?url'
 lottie.loadAnimation({ container: document.querySelector('.box'), renderer: 'svg', loop: true, autoplay: true, path })`
-  const [box, script, code, plugins] = (
+  const tiny = (i: number) => `<bloddie-tiny src="a${i}.fl" style="width:100%;height:100%"></bloddie-tiny>`
+  const element = `import ${JSON.stringify(here('../../player/dist/element.js'))}`
+  let [box, script, code, plugins] = (
     {
       none: ['', '', '', []],
-      tiny: ['<bloddie-tiny src="a.fl" style="width:100%;height:100%"></bloddie-tiny>', '', '', []],
-      live: [tag.replace('./file.json', './file-as-it-is.json'), 'main.js', `import ${JSON.stringify(here('../../player/dist/element.js'))}`, []],
+      tiny: [tiny(0), '', '', []],
+      live: [tag.replace('./file.json', './file-as-it-is.json'), 'main.js', element, []],
       compiled: [tag, '', '', [bloddie({ css: false, still: false })]],
       picture: [tag, '', '', [bloddie({ css: false })]],
       priority: [tag.replace(' autoplay', ' priority autoplay'), '', '', [bloddie({ css: false, still: false })]],
@@ -113,7 +129,19 @@ lottie.loadAnimation({ container: document.querySelector('.box'), renderer: 'svg
       lottie: ['', 'main.js', lottie('build/player/lottie.js'), []],
       'lottie-light': ['', 'main.js', lottie('build/player/lottie_light.js'), []],
     } as Record<string, [string, string, string, NonNullable<InlineConfig['plugins']>]>
-  )[variant.startsWith('tiny') ? 'tiny' : variant.replace(/-(low|high)$/, '')]!
+  )[variant.startsWith('tiny') ? 'tiny' : variant.replace(/-(low|high)$|[+].*/, '')]!
+  const kinds = variant.split('+')
+  if (kinds.length > 1) {
+    const boxes = kinds.map((kind, i) => `<div style="flex:1;min-width:0">${kind === 'live' ? tag.replace('./file.json', `./live${i}.json`) : tiny(i)}</div>`)
+    box = `<div style="display:flex;height:100%">${boxes.join('')}</div>`
+    if (kinds.includes('live')) [script, code] = ['main.js', element]
+  }
+  if (variant.endsWith('-still')) {
+    // The very picture that the plugin makes, below the canvas until that has one.
+    if (!existsSync(join(temp, basename(file), 'picture/dist'))) await prepare(file, 'picture')
+    const still = /<img data-still[^>]*>/.exec(readFileSync(join(temp, basename(file), 'picture/dist/index.html'), 'utf8'))![0]
+    box = `<div style="position:relative;height:100%">${still.replace('>', ' style="position:absolute;width:100%;height:100%;object-fit:contain">')}${box}<script>document.currentScript.previousSibling.addEventListener("ready",e=>e.target.previousSibling.remove())</script></div>`.replace('"></bloddie', ';position:relative"></bloddie')
+  }
   writeFileSync(join(root, 'page.css'), 'body{margin:0 auto;max-width:42rem;padding:1rem;font:1rem/1.6 system-ui,sans-serif}.box{width:100%;max-height:60vh}bloddie-player{width:100%;height:100%}' + (HEAVY ? heavyCss() : ''))
   if (HEAVY) {
     writeFileSync(join(root, 'app.js'), heavyScript())
@@ -122,7 +150,9 @@ lottie.loadAnimation({ container: document.querySelector('.box'), renderer: 'svg
   if (script) writeFileSync(join(root, script), code)
   writeFileSync(join(root, 'index.html'), page(box, script, [w, h]))
   await build({ root, base: './', logLevel: 'error', build: { assetsInlineLimit: 0 }, plugins })
-  if (variant.startsWith('tiny')) return prepareTiny(root, file, variant)
+  const files = [file, ...EXTRA]
+  if (kinds.length > 1) kinds.forEach((kind, i) => kind === 'live' && copyFileSync(files[i]!, join(root, `dist/live${i}.json`)))
+  if (variant.includes('tiny')) return prepareTiny(root, files, variant)
   // Hints that ask to be sent before or after everything else, whatever the plugin has decided.
   const html = join(root, 'dist/index.html')
   if (/-(low|high)$/.test(variant)) writeFileSync(html, readFileSync(html, 'utf8').replaceAll(',{priority:"low"})', ')').replace(/<script>fetch.*?<\/script>/, (script) => (variant.endsWith('low') ? script.replace(/\)(;b|<)/g, ',{priority:"low"})$1') : script)))
@@ -224,10 +254,16 @@ function watch() {
   const look = () => {
     const box = document.querySelector('.box')
     const player: any = box?.querySelector('bloddie-player')
-    const tiny: any = box?.querySelector('bloddie-tiny')
-    if (tiny) {
-      tiny.addEventListener('ready', () => requestAnimationFrame(() => requestAnimationFrame(() => (t.runs = performance.now()))))
-      return
+    const tiny = [...(box?.querySelectorAll('bloddie-tiny') ?? [])]
+    if (tiny.length || (box?.querySelectorAll('bloddie-player').length ?? 0) > 1) {
+      const live: any[] = [...box!.querySelectorAll('bloddie-player')]
+      let left = tiny.length
+      for (const each of tiny) each.addEventListener('ready', () => left--)
+      const wait = () => {
+        if (left || !live.every((each) => each.player?.info)) return void setTimeout(wait, 5)
+        requestAnimationFrame(() => requestAnimationFrame(() => (t.runs = performance.now())))
+      }
+      return wait()
     }
     const still = player?.querySelector('img')
     const runs = player ? 'css' in player.dataset || (still ? still.style.visibility === 'hidden' : player.player?.info) : box?.querySelector('svg g')

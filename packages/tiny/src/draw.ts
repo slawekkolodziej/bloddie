@@ -258,10 +258,10 @@ export function read(bytes: Uint8Array<ArrayBuffer>): Scene {
         // A trimmed line is one dash, which only starts again if it goes on at the start of the path.
         const [every, whole] = all!() as [number, number]
         const n = long!()[0]!
-        const slack = every * 1e-3
+        const slack = every * 1e-4
         const begin = from()[0]! - Math.floor((from()[0]! + slack) / every) * every
         const wraps = begin + n > every + slack
-        if (n < slack || (begin > whole - slack && !wraps)) return false
+        if (n < 1e-3 || (begin > whole - slack && !wraps)) return false
         if (n < every - slack) dash = [n, wraps ? every - n : 1e5]
         c.lineDashOffset = -begin
       }

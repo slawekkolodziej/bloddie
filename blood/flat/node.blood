@@ -13,7 +13,7 @@ priv fn one(s: Stage, mut out: Out, part: [Run], here: Here, depth: u32) -> Vec<
                 let nodes = build(s, mut out, inside_of(part), here, depth + 1)?
                 if nodes.is_empty() { return [] }
                 let path = shape(s, mut out, part, here.maps, false)
-                return [.Clip { steps: [], path, even_odd: rule == .EvenOdd, inside: move nodes }]
+                return cut(s, out, part, here, [], path, rule == .EvenOdd, move nodes)
             }
             let kind = l.nums[n.at]
             if kind == dlist.NOTE_LAYER {
@@ -31,7 +31,7 @@ priv fn one(s: Stage, mut out: Out, part: [Run], here: Here, depth: u32) -> Vec<
                 let nodes = build(s, mut out, inside_of(within), here, depth + 1)?
                 if nodes.is_empty() { return [] }
                 let path = shape(s, mut out, within, here.maps, true)
-                return [.Clip { steps: [], path, even_odd: true, inside: move nodes }]
+                return cut(s, out, within, here, [], path, true, move nodes)
             }
             draw(s, mut out, part, here)?
         }
@@ -133,7 +133,9 @@ priv fn covered(s: Stage, take: u64, run: Run, m: geom.Mat) -> Vec<geom.Rect> {
     let l = s.takes[take].list
     let out: Vec<geom.Rect> = []
     let up: Vec<(u64, geom.Mat, f32)> = [(run.to, m, 0.0)]
+    let next = run.from
     for i in run.from..run.to {
+        if i < next { continue }
         while up.len() > 1 && up[up.len() - 1].0 <= i { let _ = up.pop() ?? break }
         let (_, m, pen) = up[up.len() - 1]
         let r = geom.NOWHERE
@@ -154,6 +156,8 @@ priv fn covered(s: Stage, take: u64, run: Run, m: geom.Mat) -> Vec<geom.Rect> {
                 if kind == dlist.NOTE_DRAW || kind == dlist.NOTE_GLYPH || kind == dlist.NOTE_PLACE { up.push((end, m.mul(mat_at(l, n.at.to_u64() + 1)), pen)) }
                 continue
             }
+            // A matte only takes away.
+            .Push { .. } => { if i > run.from && l.ops[s.takes[take].ends[i]] is .PopMatte { .. } { next = s.takes[take].ends[i].to_u64() + 1 }; continue }
             .Pop { fx, .. } => { if fx.len > 0 { out.push(geom.Rect { x0: -1e6, y0: -1e6, x1: 1e6, y1: 1e6 }) }; continue }
             _ => continue
         }
@@ -202,7 +206,7 @@ priv fn group(s: Stage, mut out: Out, part: [Run], here: Here, depth: u32) -> Ve
     let whole = blend != .Normal || fx.len > 0
     for n in nodes { if cuts(n) { whole = true } }
     whole = whole || !full && overlap(s, part, here, alpha)
-    if whole && blend == .Normal && fx.len == 0 { nodes = as_clip(move nodes) ; whole = false; for n in nodes { if cuts(n) { whole = true } }; whole = whole || !full && overlap(s, part, here, alpha) }
+    if whole && blend == .Normal && fx.len == 0 { nodes = as_clip(s, out, part, here, move nodes); whole = false; for n in nodes { if cuts(n) { whole = true } }; whole = whole || !full && overlap(s, part, here, alpha) }
     if full && !whole { return nodes }
     if fades.is_fixed() && fades.all[0].v[0] < 0.002 && code_of(blend) < CUTS { return [] }
     [.Group { alpha: move fades, blend: code_of(blend), whole, fx: move effects, inside: move nodes }]
@@ -227,7 +231,7 @@ priv fn blends(n: Node) -> bool {
 }
 
 /// A matte that is one solid shape is a clip.
-priv fn as_clip(move nodes: Vec<Node>) -> Vec<Node> {
+priv fn as_clip(s: Stage, out: Out, part: [Run], here: Here, move nodes: Vec<Node>) -> Vec<Node> {
     let last = nodes.len() - 1
     if last == 0 || !(nodes[last] is .Matte { .. }) { return nodes }
     for i in 0..last { if cuts(nodes[i]) { return nodes } }
@@ -235,7 +239,45 @@ priv fn as_clip(move nodes: Vec<Node>) -> Vec<Node> {
     if nodes[last] is .Matte { mode: 0, inside } { found = solid_of(inside) }
     let .Some((steps, path, even_odd)) = found else { return nodes }
     let _ = nodes.pop() ?? Node.Matte { mode: 0, inside: [] }
-    [.Clip { steps, path, even_odd, inside: move nodes }]
+    cut(s, out, part, here, move steps, path, even_odd, move nodes)
+}
+
+/// `nodes` where the path is. A clip softens the edge of each draw in it, so where several are on top of each other the
+/// edge gets hard. Then they are one picture first.
+priv fn cut(s: Stage, out: Out, part: [Run], here: Here, move steps: Vec<Step>, path: u32, even_odd: bool, move nodes: Vec<Node>) -> Vec<Node> {
+    for n in nodes { if blends(n) || cuts(n) { return [.Clip { steps, path, even_odd, inside: nodes }] } }
+    if is_upright(out, here, steps, path) || !stacked(s, part, here) { return [.Clip { steps, path, even_odd, inside: nodes }] }
+    let full = Tracks { all: [Track.fixed([1.0], BYTE)] }
+    let shape: Node = .Draw { path, even_odd, blend: 0, paint: .Solid { color: Tracks { all: [Track.fixed([1.0, 1.0, 1.0], BYTE)] } }, alpha: full.clone(), pen: .None }
+    nodes.push(.Matte { mode: 0, inside: placed(move steps, [shape]) })
+    [.Group { alpha: full, blend: 0, whole: true, fx: [], inside: move nodes }]
+}
+
+/// Whether the path is a box that never turns. Its edges are straight lines, soft or not.
+priv fn is_upright(out: Out, here: Here, steps: Vec<Step>, path: u32) -> bool {
+    let p = out.paths[path]
+    if !p.pts.is_fixed() || p.pts.d != 8 { return false }
+    for i in 0..4u64 {
+        let k = (i + 1) % 4
+        if (p.pts.v[i * 2] - p.pts.v[k * 2]).abs() > 0.01 && (p.pts.v[i * 2 + 1] - p.pts.v[k * 2 + 1]).abs() > 0.01 { return false }
+    }
+    for m in here.maps { if m.b.abs() + m.c.abs() > 1e-4 { return false } }
+    for x in steps { match x { .Fixed { m } => { if m.b.abs() + m.c.abs() > 1e-4 { return false } }, .Moving { link } => { if !is_all(out.links[link].turn, 0.0) || !is_all(out.links[link].skew, 0.0) { return false } } } }
+    true
+}
+
+/// Whether things are on top of each other in some of the moments.
+priv fn stacked(s: Stage, part: [Run], here: Here) -> bool {
+    let i: u64 = 0
+    while i < part.len() {
+        if !gone(part[i]) {
+            let all = covered(s, i, part[i], here.maps[i])
+            if all.len() > 150 { return true }
+            for x in 0..all.len() { for y in 0..x { if !all[x].intersect(all[y]).is_empty() { return true } } }
+        }
+        i += part.len() / 16 + 1
+    }
+    false
 }
 
 priv fn solid_of(nodes: Vec<Node>) -> Option<(Vec<Step>, u32, bool)> {
@@ -378,7 +420,8 @@ priv fn pen_of(s: Stage, part: [Run], hints: [Hint], room: f32) -> Pen {
         }
         if line.trim is .Some(k) {
             from.put(at, [l.nums[k + 1]])
-            len.put(at, [l.nums[k + 2]])
+            // Something tiny is still a dot, and must not be rounded to nothing.
+            len.put(at, [if l.nums[k + 2] > 0.0 { geom.max(l.nums[k + 2], len.grid) } else { 0.0 }])
             all.put(at, [l.nums[k + 3], l.nums[k + 4]])
         }
     }

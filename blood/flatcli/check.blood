@@ -1,0 +1,88 @@
+/// Whether a file shows what the engine does: both drawn by the same rasterizer, and compared as `pnpm visual` does.
+namespace flatcli
+
+/// The longer side of the pictures, and how many moments, spread evenly and most of them between frames.
+priv const SIDE: f32 = 400.0
+priv const MOMENTS: u64 = 24
+
+/// An animation as the engine draws it, and its file.
+priv struct Pair {
+    comp: model.Comp
+    ev: eval.Evaluator
+    list: dlist.List
+    renderer: raster.Renderer
+    surface: raster.Surface
+    player: tiny.Player
+    view: geom.Mat
+    w: u32
+    h: u32
+}
+
+priv fn pair_of(data: [u8], file: [u8]) -> Pair fails { parse.Error } {
+    let comp = parse.load(data)?.comp
+    if comp.styles.len() > 0 { eval.drop_untouched(mut comp) }
+    let k = SIDE / geom.max(comp.width, comp.height)
+    let (w, h) = (geom.max(comp.width * k, 1.0).round(), geom.max(comp.height * k, 1.0).round())
+    let ev = eval.Evaluator.new()
+    ev.modules |= dlist.PLAYED
+    let surface = raster.Surface.new()
+    let player = tiny.Player.new(file)
+    for i in 0..comp.images.len() {
+        let (w, h) = (comp.images[i].width.to_u32(), comp.images[i].height.to_u32())
+        let px = pattern(w, h)
+        surface.set_image(i.to_u32(), w, h, px.view_of())
+        player.set_image(i.to_u32(), w, h, px.view_of())
+    }
+    let view = geom.Mat { a: k, b: 0.0, c: 0.0, d: k, tx: (w - comp.width * k) * 0.5, ty: (h - comp.height * k) * 0.5 }
+    Pair { comp: move comp, ev: move ev, list: dlist.List.new(), renderer: raster.Renderer.new(), surface: move surface, player: move player, view, w: w.to_u32(), h: h.to_u32() }
+}
+
+/// What both show at `t`, the engine first.
+priv fn shown(mut p: Pair, t: f32) -> (Vec<u8>, Vec<u8>) {
+    let n = p.w.to_u64() * p.h.to_u64() * 4
+    let (a, b) = (std.Vec.zeroed_u8(n), std.Vec.zeroed_u8(n))
+    p.ev.frame(mut p.comp, t, p.view, p.w, p.h, mut p.list)
+    let _ = p.renderer.render(mut p.surface, p.list, mut a, true)
+    let _ = p.player.draw(t, p.w, p.h, mut b, true)
+    (a, b)
+}
+
+/// How far off each moment is, as a multiple of what the harness allows.
+priv fn differences(mut p: Pair, moments: u64) -> Vec<(f32, f32)> {
+    let all: Vec<(f32, f32)> = []
+    for i in 0..moments {
+        let t = p.comp.in_point + (p.comp.out_point - p.comp.in_point) * (i.to_f32() + 0.37) / moments.to_f32()
+        let (a, b) = shown(mut p, t)
+        all.push((t, apart(p.w, p.h, move a, move b)))
+    }
+    all
+}
+
+priv fn apart(w: u32, h: u32, move a: Vec<u8>, move b: Vec<u8>) -> f32 {
+    let (a, b) = (score.Planes.of(image.Image { w, h, pixels: a }), score.Planes.of(image.Image { w, h, pixels: b }))
+    let .Some(e) = score.errors(a, b) else { return 100.0 }
+    let d = score.summarize(a, b, e)
+    let ink = std.num.max(d.ink, 1).to_f32()
+    geom.max(d.wrong.to_f32() / ink / 0.01, geom.max(d.peak.to_f32() / 60.0, d.error.to_f32() / ink / 255.0 / 0.025))
+}
+
+/// Both next to each other as a PNG, for whoever looks for the reason.
+priv fn picture(mut p: Pair, t: f32) -> Vec<u8> fails { Skip } {
+    let (a, b) = shown(mut p, t)
+    let px: Vec<u8> = []
+    let row = p.w.to_u64() * 4
+    for y in 0..p.h.to_u64() { for v in a[y * row..(y + 1) * row] { px.push(v) }; for v in b[y * row..(y + 1) * row] { px.push(v) } }
+    image.png_encode(image.Image { w: p.w * 2, h: p.h, pixels: px }) catch { e => fail Skip { why: "$e" } }
+}
+
+/// Stands in for an image, whose pixels are for the browser to read. Every place in it looks different.
+priv fn pattern(w: u32, h: u32) -> Vec<u8> {
+    let px: Vec<u8> = []
+    for y in 0..h { for x in 0..w {
+        px.push((x * 255 / w).to_u8())
+        px.push((y * 255 / h).to_u8())
+        px.push(if (x * 12 / w + y * 12 / h) % 2 == 0 { 200 } else { 40 })
+        px.push(255)
+    } }
+    px
+}

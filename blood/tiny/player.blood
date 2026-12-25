@@ -1,0 +1,27 @@
+/// An animation that is played. The compiler checks its files with this too.
+namespace tiny
+
+pub struct Player { priv film: Film, priv pad: Pad, priv list: dlist.List, priv renderer: raster.Renderer, priv surface: raster.Surface }
+
+pub fn Player.new(data: [u8]) -> Player {
+    let film = read(data)
+    let sizes = Vec.filled<geom.Vec2>(film.pictures.len(), geom.ORIGIN)
+    Player {
+        film: move film
+        pad: Pad { mats: [], nums: [], dash: [], path: geom.Path.new(), line: geom.Path.new(), outline: geom.Path.new(), scratch: geom.Scratch.new(), sizes: move sizes }
+        list: dlist.List.new(), renderer: raster.Renderer.new(), surface: raster.Surface.new()
+    }
+}
+
+/// Straight RGBA8. Images without pixels are left out.
+pub fn Player.set_image(mut p: Player, index: u32, width: u32, height: u32, rgba: [u8]) {
+    if index.to_u64() >= p.pad.sizes.len() { return }
+    p.pad.sizes[index.to_u64()] = geom.vec2(width.to_f32(), height.to_f32())
+    p.surface.set_image(index, width, height, rgba)
+}
+
+/// Draws a frame into `px`, straight RGBA8 that holds the last frame unless `fresh`. Answers what changed.
+pub fn Player.draw(mut p: Player, t: f32, width: u32, height: u32, mut px: [u8], fresh: bool) -> raster.Damage {
+    frame(p.film, t, width, height, mut p.pad, mut p.list)
+    p.renderer.render(mut p.surface, p.list, mut px, fresh)
+}

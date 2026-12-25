@@ -1,8 +1,10 @@
 /// `flatcli OUT FILE` writes a file and prints what is in it; `flatcli FILE` only prints, and `flatcli --show FILE` all of it.
+/// `flatcli --check FILE` lists the moments that look different from what the engine draws, and `flatcli --at=12.3 FILE`
+/// puts both pictures of one into at.png.
 namespace flatcli
 
 priv struct Skip { why: str }
-priv const MOST_POINTS: u64 = 150_000_000
+priv const MOST_POINTS: u64 = 300_000_000
 
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
     let args = std.os.args()
@@ -13,14 +15,14 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
 }
 
 /// Lists of the frames, or of the frames and what is between them.
-priv fn takes_of(mut ev: eval.Evaluator, mut comp: model.Comp, times: Vec<f32>) -> Vec<flat.Take> fails { Skip } {
+priv fn takes_of(mut ev: eval.Evaluator, mut comp: model.Comp, times: Vec<f32>, gap: f32) -> Vec<flat.Take> fails { Skip } {
     let takes: Vec<flat.Take> = []
     let points: u64 = 0
     let (w, h) = (geom.max(comp.width, 1.0).round().to_u32(), geom.max(comp.height, 1.0).round().to_u32())
     for i in 0..times.len() {
         let l = dlist.List.new()
         // A little later, so that rounding does not make it the moment before.
-        let whole = i == 0 || times[i] - times[i - 1] < 0.06
+        let whole = i == 0 || times[i] - times[i - 1] < gap * 1.2
         ev.frame(mut comp, if whole { times[i] + 0.0003 } else { times[i] }, geom.IDENTITY, w, h, mut l)
         points += l.path.pts.len() + l.ops.len() * 4 + l.nums.len() / 2
         if points > MOST_POINTS { fail Skip { why: "it is too large to compare all frames" } }
@@ -29,33 +31,40 @@ priv fn takes_of(mut ev: eval.Evaluator, mut comp: model.Comp, times: Vec<f32>) 
     takes
 }
 
-/// Moments, and one right before each to tell a jump from a move.
-priv fn times_of(comp: model.Comp, move whole: Vec<f32>) -> Vec<f32> {
+/// Moments, and one `gap` before each to tell a jump from a move.
+priv fn times_of(comp: model.Comp, move whole: Vec<f32>, gap: f32) -> Vec<f32> {
     whole.sort_by { a, b => if a < b { .Less } else if a > b { .Greater } else { .Equal } }
     let out: Vec<f32> = []
     for t in whole {
-        if out.len() > 0 && t - 0.05 > out[out.len() - 1] + 0.05 { out.push(t - 0.05) }
+        if out.len() > 0 && t - gap > out[out.len() - 1] + gap { out.push(t - gap) }
         out.push(t)
     }
     out.push(comp.out_point - 0.002)
     out
 }
 
-priv fn report(path: str, to: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, Skip } {
-    let data = std.sys.Fs.read(path)?
-    let loaded = parse.load(data) catch { e => fail Skip { why: "$e" } }
-    let comp = loaded.comp
-    if comp.texts.len() > 0 && comp.fonts.len() > 0 && comp.glyphs.is_empty() { fail Skip { why: "it has text in a font" } }
+priv fn scene_of(mut comp: model.Comp) -> flat.Scene fails { Skip } {
     if comp.styles.len() > 0 { eval.drop_untouched(mut comp) }
     // One for both, because scripts belong to it.
     let ev = eval.Evaluator.new()
     ev.modules |= dlist.PLAIN
     let frames: Vec<f32> = []
-    let frame = comp.in_point
-    while frame < comp.out_point - 0.01 { frames.push(frame); frame += 1.0 }
-    for t in flat.moments(comp, takes_of(mut ev, mut comp, frames)?, 600) { frames.push(t) }
-    let takes = takes_of(mut ev, mut comp, times_of(comp, move frames))?
-    let scene = flat.compile(comp, move takes, comp.out_point) catch { flat.Unfit { reason } => fail Skip { why: reason } }
+    // All whole frames, and what is between them as often as screens show something new.
+    let parts = geom.clamp((60.0 / comp.fps - 0.1).ceil(), 1.0, 12.0)
+    let gap = 0.1 / parts
+    let i: f32 = 0.0
+    while comp.in_point + i / parts < comp.out_point - 0.01 { frames.push(comp.in_point + i / parts); i += 1.0 }
+    for t in flat.moments(comp, takes_of(mut ev, mut comp, frames, gap)?, 600) { frames.push(t) }
+    let takes = takes_of(mut ev, mut comp, times_of(comp, move frames, gap), gap)?
+    flat.compile(comp, move takes, comp.out_point) catch { flat.Unfit { reason } => fail Skip { why: reason } }
+}
+
+priv fn report(path: str, to: str) -> str needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, Skip } {
+    let data = std.sys.Fs.read(path)?
+    let loaded = parse.load(data) catch { e => fail Skip { why: "$e" } }
+    let comp = loaded.comp
+    if comp.texts.len() > 0 && comp.fonts.len() > 0 && comp.glyphs.is_empty() { fail Skip { why: "it has text in a font" } }
+    let scene = scene_of(mut comp)?
     let used = [false for _ in comp.images]
     note_images(scene.nodes, mut used)
     let pictures: Vec<flat.Picture> = []
@@ -66,9 +75,20 @@ priv fn report(path: str, to: str) -> str needs { std.sys.Fs } fails { std.sys.I
         pictures.push(flat.Picture { width: comp.images[i].width, height: comp.images[i].height, data: move image })
     }
     let file = flat.write(scene, pictures)
-    if to != "" && to != "--show" { std.sys.Fs.write(to, file)? }
+    let pair = pair_of(data, file) catch { e => fail Skip { why: "$e" } }
+    if to.starts_with("--at=") {
+        std.sys.Fs.write("at.png", picture(mut pair, std.num.parse_f32(to[5..]) ?? 0.0)?)?
+        return "at.png"
+    }
+    let (off, when) = (0.0f32, 0.0f32)
+    for (t, x) in differences(mut pair, if to == "--check" { 400 } else { MOMENTS }) {
+        if to == "--check" && x > 1.0 { std.sys.Stdio.write_out("$t\t$x\n")? }
+        if x > off { off = x; when = t }
+    }
+    if off > 1.0 && to != "--show" { fail Skip { why: "it looks different: ${off} at $when" } }
+    if to != "" && !to.starts_with("--") { std.sys.Fs.write(to, file)? }
     if to == "--show" { return flat.show(scene) }
-    let s = "OK\timages=$total"
+    let s = "OK\timages=$total\toff=$off"
     let c = flat.count(scene)
     for name in c.keys_view() { s.push("\t$name=${c.get_cloned(name) ?? 0}") }
     s

@@ -91,6 +91,7 @@ pub fn Evaluator.frame(mut ev: Evaluator, mut comp: model.Comp, frame: f32, view
 }
 
 @inline
+priv fn takes_notes(ev: Evaluator) -> bool { dlist.PENS && ev.modules & dlist.PLAYED == 0 }
 priv fn is_beyond(ev: Evaluator) -> bool { dlist.PENS && ev.modules & dlist.BEYOND != 0 }
 
 priv const FAR: f32 = 1000000.0
@@ -189,6 +190,6 @@ priv fn layers(mut ev: Evaluator, mut comp: model.Comp, index: u32, width: f32, 
         if l.hidden || l.matte_source { continue }
         let start = out.ops.len()
         layer(mut ev, mut comp, i, scene, mut out)
-        if dlist.PENS && out.ops.len() > start { name_ops(mut out, start, i, scene.t) }
+        if takes_notes(ev) && out.ops.len() > start { name_ops(mut out, start, i, scene.t) }
     }
 }

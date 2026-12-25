@@ -54,3 +54,9 @@ test "a file that ends too early gives an empty picture" {
         assert l.ops.len() <= 1
     }
 }
+
+test "every blend mode of the format is the one the compiler means" {
+    let all = [dlist.Blend.Normal, .Multiply, .Screen, .Overlay, .Darken, .Lighten, .ColorDodge, .ColorBurn, .HardLight, .SoftLight, .Difference, .Exclusion
+        .Hue, .Saturation, .Color, .Luminosity, .Add, .DstOut, .DstIn, .Xor, .Atop]
+    for i in 0..all.len() { assert blend_of(i.to_u32()) == all[i] }
+}
