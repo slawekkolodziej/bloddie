@@ -97,7 +97,7 @@ function prepareTiny(root: string, files: string[], variant: string) {
     copyFileSync(join(dist, `tiny${part}.wasm`), join(out, 'tiny.fx.wasm'))
     wants.push('tiny.fx.wasm')
   }
-  const early = `<script>for(let u of ${JSON.stringify(wants)})fetch(u${variant === 'tiny-low' ? ',{priority:"low"}' : ''})</script>`
+  const early = `<script>for(let u of ${JSON.stringify(wants)})fetch(u${variant.includes('-low') ? ',{priority:"low"}' : ''})</script>`
   const code = `<script type="module">${readFileSync(join(dist, 'index.js'), 'utf8')}</script>`
   const html = join(out, 'index.html')
   writeFileSync(html, readFileSync(html, 'utf8').replace('</head>', () => `${early}${code}</head>`))
@@ -138,9 +138,10 @@ lottie.loadAnimation({ container: document.querySelector('.box'), renderer: 'svg
   }
   if (variant.endsWith('-still')) {
     // The very picture that the plugin makes, below the canvas until that has one.
-    if (!existsSync(join(temp, basename(file), 'picture/dist'))) await prepare(file, 'picture')
-    const still = /<img data-still[^>]*>/.exec(readFileSync(join(temp, basename(file), 'picture/dist/index.html'), 'utf8'))![0]
-    box = `<div style="position:relative;height:100%">${still.replace('>', ' style="position:absolute;width:100%;height:100%;object-fit:contain">')}${box}<script>document.currentScript.previousSibling.addEventListener("ready",e=>e.target.previousSibling.remove())</script></div>`.replace('"></bloddie', ';position:relative"></bloddie')
+    if (!existsSync(join(temp, basename(file), 'picture-priority/dist'))) await prepare(file, 'picture-priority')
+    const still = /<img data-still.*? alt=""[^>]*>/.exec(readFileSync(join(temp, basename(file), 'picture-priority/dist/index.html'), 'utf8'))![0].replace(/ style="[^"]*"/, '')
+    if (!still.includes('src="data:')) throw new Error(`the first picture of ${file} is too large for the page`)
+    box = `<div style="position:relative;height:100%">${still.replace(' alt=""', ' alt="" style="position:absolute;width:100%;height:100%;object-fit:contain"')}${box}<script>document.currentScript.previousSibling.addEventListener("ready",e=>e.target.previousSibling.remove())</script></div>`.replace('"></bloddie', ';position:relative"></bloddie')
   }
   writeFileSync(join(root, 'page.css'), 'body{margin:0 auto;max-width:42rem;padding:1rem;font:1rem/1.6 system-ui,sans-serif}.box{width:100%;max-height:60vh}bloddie-player{width:100%;height:100%}' + (HEAVY ? heavyCss() : ''))
   if (HEAVY) {
