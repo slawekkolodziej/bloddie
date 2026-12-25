@@ -1,0 +1,455 @@
+namespace eval
+
+// Effects that hardly any file has, all in the RARE module, which builds on WARP and always loads with FX. The core
+// only knows that such an effect is there; which one it is, `apply_rare` finds out. What Skottie knows follows
+// it: Fractal Noise, CC Sphere, CC Toner, Directional Blur and Sharpen. The others follow After Effects' manual, which
+// has no formulas: what is large, where it is and which way it moves are right, single pixels are not.
+
+/// Applies an effect by its match name.
+@inline(never)
+@overflow(wrap)
+priv fn apply_rare(mut ev: Evaluator, mut c: Chain, e: model.Effect, a: Args, mut comp: model.Comp, l: model.Layer, scene: Scene, mut out: dlist.List) {
+    // They cost up to a hundred times what a plain effect does, so a frame has room for 32 of them.
+    if !spend(mut ev, BUDGET / 32) { return }
+    match model.key(comp.names.at(e.match_name)) {
+        k if k == FAST_BLUR => gauss(mut ev, mut c, a.num(0), a.or(1, 1.0), a.num(2), a, mut comp, l, scene, mut out)
+        k if k == BOX_BLUR => {
+            // Boxes of `2 r + 1`, one after another, come close to a Gaussian of the same variance.
+            let r = geom.max(a.num(0), 0.0)
+            gauss(mut ev, mut c, (geom.clamp(a.or(1, 3.0), 1.0, 50.0) * r * (r + 1.0) / 3.0).sqrt() / BLUR_SIGMA, a.or(2, 1.0), a.num(3), a, mut comp, l, scene, mut out)
+        }
+        k if k == PUPPET => pins(mut c, comp, l, e.params, scene, a.m, mut out)
+        k if k == ECHO => echo(mut ev, mut c, a, mut comp, l, scene, mut out)
+        k if k == GLOW => glow(mut c, a, mut out)
+        k if k == CHANGE_COLOR => swap_color(mut c, a, mut out)
+        k if k == FRACTAL_NOISE => fractal(mut c, a, mut out)
+        k if k == TURBULENT => stir(mut c, a, size_of(comp, l), mut out)
+        k if k == ROUGHEN => roughen(mut c, a, mut out)
+        k if k == WAVE => wave(mut c, a, scene.t / geom.max(comp.fps, 1.0), mut out)
+        k if k == WARP_STYLE => {
+            let size = size_of(comp, l)
+            let to = placed_rect(a.m, -size.x, -size.y, 3.0 * size.x, 3.0 * size.y)
+            let part = [a.num(2), a.num(3), a.num(4)]
+            if part == [0.0f32, 0.0, 0.0] { return }
+            warp(mut c, .Rare, a.m, 1.0, [
+                dlist.RARE_BEND, size.x, size.y, a.or(0, 1.0), if a.num(1) == 2.0 { 1.0f32 } else { 0.0 }
+                geom.clamp(part[0] * 0.01, -1.0, 1.0), geom.clamp(part[1] * 0.01, -1.0, 1.0), geom.clamp(part[2] * 0.01, -1.0, 1.0)
+            ], to, mut out)
+        }
+        k if k == DIRECTIONAL_BLUR => {
+            let t = a.turn(0, 0.0)
+            let by = turned(a.m, geom.vec2(t.x, -t.y).scale(geom.min(geom.max(a.num(1), 0.0), 2000.0) * BLUR_SIGMA))
+            if by.len() < NO_BLUR { return }
+            let r = c.settle(mut out)
+            warp(mut c, .Rare, a.m, 1.0, [dlist.RARE_SMEAR, by.x, by.y], soften(r, by.x.abs(), by.y.abs()), mut out)
+        }
+        k if k == GRAIN => {
+            let much = a.share(0, 0.0)
+            if much <= 0.0 { return }
+            // Specks of the layer's own pixels, which average out where many of them are one pixel here.
+            let part = geom.min(a.m.mean_scale(), 1.0)
+            warp(mut c, .Rare, a.m, 1.0, [dlist.RARE_GRAIN, much * part, a.num(1), scene.t.floor()], geom.NOWHERE, mut out)
+        }
+        k if k == FOUR_COLORS => {
+            let v = [0.0f32; 23]
+            v[0] = dlist.RARE_FOUR
+            v[1] = geom.max(a.or(10, 100.0), 0.0)
+            v[2] = a.share(12, 100.0)
+            for i in 0u64..4 {
+                let (p, k) = (a.point(1 + i * 2), a.color(2 + i * 2))
+                let own = [p.x, p.y, k.r, k.g, k.b]
+                for j in 0u64..5 { v[3 + i * 5 + j] = own[j] }
+            }
+            warp(mut c, .Rare, a.m, 1.0, v, geom.NOWHERE, mut out)
+        }
+        k if k == SHARPEN => if a.num(0) > 0.0 { warp(mut c, .Rare, a.m, 1.0, [dlist.RARE_SHARPEN, a.num(0) * 0.01], geom.NOWHERE, mut out) }
+        k if k == SPHERE => ball(mut c, a, size_of(comp, l), mut out)
+        k if k == TONER => {
+            // From the lightest: one tone, two, three, or five, of which the second and fourth hardly differ from a mix.
+            let (light, middle, dark) = (a.color(1), a.color(3), a.color(5))
+            let tones = a.or(0, 2.0)
+            if tones == 1.0 { middle = dlist.Color { r: (light.r + dark.r) * 0.5, g: (light.g + dark.g) * 0.5, b: (light.b + dark.b) * 0.5, a: 1.0 } }
+            if tones > 3.0 { light = middle; dark = middle }
+            let own = Args { ..a }
+            put_color(mut own, 0, light)
+            put_color(mut own, 1, middle)
+            put_color(mut own, 2, dark)
+            own.v[12] = a.num(6)
+            if has(ev, dlist.FX) { apply_effect(mut ev, mut c, .Tritone, own, mut comp, l, scene, mut out) }
+        }
+        k if k == TILT => tilt(mut c, a, comp, l, mut out)
+        k if k == CIRCLE => circle(mut c, a, comp, l, mut out)
+        _ => {}
+    }
+}
+
+priv const FAST_BLUR: u32 = model.key("ADBE Fast Blur")
+priv const BOX_BLUR: u32 = model.key("ADBE Box Blur2")
+priv const PUPPET: u32 = model.key("ADBE FreePin3")
+priv const PIN: u32 = model.key("ADBE FreePin3 PosPin Position")
+priv const ECHO: u32 = model.key("ADBE Echo")
+priv const GLOW: u32 = model.key("ADBE Glo2")
+priv const CHANGE_COLOR: u32 = model.key("ADBE Change To Color")
+priv const FRACTAL_NOISE: u32 = model.key("ADBE Fractal Noise")
+priv const TURBULENT: u32 = model.key("ADBE Turbulent Displace")
+priv const ROUGHEN: u32 = model.key("ADBE Roughen Edges")
+priv const WAVE: u32 = model.key("ADBE Wave Warp")
+priv const WARP_STYLE: u32 = model.key("ADBE WRPMESH")
+priv const DIRECTIONAL_BLUR: u32 = model.key("ADBE Motion Blur")
+priv const GRAIN: u32 = model.key("ADBE Noise2")
+priv const FOUR_COLORS: u32 = model.key("ADBE 4ColorGradient")
+priv const SHARPEN: u32 = model.key("ADBE Sharpen")
+priv const SPHERE: u32 = model.key("CC Sphere")
+priv const TONER: u32 = model.key("CC Toner")
+priv const TILT: u32 = model.key("ADBE Basic 3D")
+priv const CIRCLE: u32 = model.key("ADBE Circle")
+
+@overflow(wrap)
+priv fn put_color(mut a: Args, i: u64, c: dlist.Color) {
+    a.v[i * 4] = c.r
+    a.v[i * 4 + 1] = c.g
+    a.v[i * 4 + 2] = c.b
+}
+
+/// Blurs like the Gaussian Blur effect with these settings.
+priv fn gauss(mut ev: Evaluator, mut c: Chain, size: f32, ways: f32, repeat: f32, a: Args, mut comp: model.Comp, l: model.Layer, scene: Scene, mut out: dlist.List) {
+    let own = Args { ..a }
+    own.v[0] = size
+    own.v[4] = ways
+    own.v[8] = repeat
+    if has(ev, dlist.FX) { apply_effect(mut ev, mut c, .Blur, own, mut comp, l, scene, mut out) }
+}
+
+/// Images of the layer from other times. Earlier effects do not count, as in After Effects. Vector layers move before
+/// their effects, so their echoes show where they were; those of other layers only show what they showed.
+@overflow(wrap)
+priv fn echo(mut ev: Evaluator, mut c: Chain, a: Args, mut comp: model.Comp, l: model.Layer, scene: Scene, mut out: dlist.List) {
+    let every = a.or(0, -0.033) * comp.fps
+    let n = geom.clamp(a.or(1, 1.0), 0.0, MAX_ECHOES)
+    if n < 1.0 || every == 0.0 { return }
+    let mode = a.or(4, 1.0)
+    let blend: dlist.Blend = if mode == 1.0 { .Add } else if mode == 2.0 { .Lighten } else if mode == 3.0 { .Darken } else if mode == 4.0 { .Screen } else { .Normal }
+    let index: u64 = 0
+    while index < comp.layers.len() && comp.layers[index].transform != l.transform { index += 1 }
+    if index == comp.layers.len() { return }
+    let vector = l.kind is .Shape { .. } || l.kind is .Text { .. }
+    c.vanish(mut out)
+    c.alpha = 1.0
+    out.ops.push(.Push { bounds: geom.NOWHERE })
+    let seen = false
+    for i in 0..n.to_u32() + 1 {
+        // The current image is at the back, unless the echoes go behind it.
+        let k = (if mode == 6.0 { n.to_u32() - i } else { i }).to_f32()
+        let t = scene.t + k * every
+        let alpha = unit(a.or(2, 1.0) * geom.power(a.or(3, 1.0), k))
+        if mode == 7.0 { alpha = 1.0 / (k + 1.0) }
+        if k == 0.0 { alpha = unit(a.or(2, 1.0)) }
+        if !active(l, t) || alpha < FAINT || !spend(mut ev, 1) { continue }
+        ev.visit += 1
+        let then = Scene { t, visit: ev.visit, clip: c.clip, ..scene }
+        let place = a.m
+        if vector {
+            let m = scene.view.mul(flatten(world(mut ev, comp, index, then)))
+            if !(m.det().abs() > 1e-12 && m.det().is_finite()) { continue }
+            place = carried(m, scene.view, a.m)
+        }
+        let start = out.ops.len()
+        let open = masked(mut ev, mut comp, l, place, then, mut out)
+        if out.ops.len() == start { continue }
+        // The first one has nothing to blend with.
+        let blend = if seen { blend } else { dlist.Blend.Normal }
+        seen = true
+        if open {
+            let bounds = seal(mut out, start, true)
+            out.ops.push(.Pop { alpha, blend, fx: NO_FX, bounds })
+        } else { finish(mut out, start, alpha, blend) }
+    }
+    if !seen {
+        out.ops.truncate(c.start)
+        return
+    }
+    c.open = true
+    c.drawn(survey(out, c.start + 1).bounds, mut out)
+}
+
+/// More cannot be told apart.
+priv const MAX_ECHOES: f32 = 64.0
+
+/// Draws the open picture once more, into a layer of its own that is still open. False if it is too much of one.
+@overflow(wrap)
+priv fn again(c: Chain, mut out: dlist.List) -> bool {
+    let n = out.ops.len()
+    if n - c.start > MAX_REPAINT { return false }
+    for i in c.start..n { out.ops.push(out.ops[i]) }
+    true
+}
+
+/// Light around what is bright. Of the colors only the first of two is used, and no loops.
+@overflow(wrap)
+priv fn glow(mut c: Chain, a: Args, mut out: dlist.List) {
+    let much = geom.min(a.num(3), 255.0)
+    let from = a.num(1) / 255.0
+    let r = c.settle(mut out)
+    if much <= 0.0 || from >= 1.0 || r.is_empty() || !again(c, mut out) { return }
+    let fx = out.fx.len().to_u32()
+    let m = SAME_COLOR
+    if a.or(0, 2.0) == 2.0 {
+        // Steep, but no hard edge.
+        let k = geom.max(8.0, 1.0 / (1.0 - from))
+        for i in 0u64..3 { m[15 + i] = LUMA[i] * k }
+        m[19] = -from * k - 1.0 + 0.004 * k
+        m[18] = 1.0
+    }
+    if a.or(6, 1.0) == 2.0 {
+        let by = a.color(11)
+        let own = [by.r, by.g, by.b]
+        for i in 0u64..3 {
+            m[i * 6] = 0.0
+            m[i * 5 + 4] = own[i]
+        }
+    }
+    push_matrix(m, mut out)
+    let size = geom.max(a.num(2), 0.0) * BLUR_SIGMA
+    let ways = a.or(13, 1.0)
+    let s = spread_along(a.m, if ways == 3.0 { 0.0 } else { size }, if ways == 2.0 { 0.0 } else { size })
+    out.fx.push(.Blur { sigma_x: s.x, sigma_y: s.y, repeat_edge: false })
+    m = SAME_COLOR
+    m[18] = much
+    push_matrix(m, mut out)
+    let fx = dlist.Span { at: fx, len: 3 }
+    let on = soften(r, s.x, s.y)
+    let mode = a.or(5, 3.0)
+    let blend: dlist.Blend = if mode == 2.0 { .Normal } else if mode == 4.0 { .Multiply } else if mode == 6.0 { .Screen } else { .Add }
+    out.ops.push(.Pop { alpha: 1.0, blend, fx, bounds: on })
+    c.drawn(r.union(on), mut out)
+    let first = out.ops.len()
+    if a.or(4, 1.0) == 1.0 && blend == .Normal {
+        // The layer lies on its glow.
+        for i in c.start..c.start + (first - c.start) / 2 { out.ops.push(out.ops[i]) }
+        out.ops.push(.Pop { alpha: 1.0, blend: .Normal, fx: NO_FX, bounds: r })
+    }
+}
+
+/// The matrix, planes and so on of `dlist.NOISE_NUMS`, for cells that `m` maps to device space. Turns count from the
+/// start; whoever wants more than one kind of noise asks for another `seed`.
+@overflow(wrap)
+priv fn noise_nums(m: geom.Mat, sub: geom.Mat, turns: f32, seed: f32, octaves: f32, each: f32, filter: f32, kind: f32) -> [f32; 19] {
+    let inv = m.invert() ?? geom.IDENTITY
+    let at = turns.floor()
+    [
+        inv.a, inv.b, inv.c, inv.d, inv.tx, inv.ty, sub.a, sub.b, sub.c, sub.d, sub.tx, sub.ty, at + seed, at + 1.0 + seed, turns - at
+        geom.clamp(octaves, 1.0, 20.0), geom.clamp(each, 0.0, 100.0), filter, kind
+    ]
+}
+
+/// Skottie's constant for how fast noise changes, per radian.
+priv const NOISE_PACE: f32 = 0.25
+
+/// Both in a row, and how many that makes.
+@overflow(wrap)
+priv fn in_a_row(a: [f32], b: [f32; 19], mut to: [f32; 32]) -> u64 {
+    for i in 0..a.len { to[i] = a[i] }
+    for i in 0u64..19 { to[a.len + i] = b[i] }
+    a.len + 19
+}
+
+/// Fractal Noise as Skottie has it, with contrast, brightness, inversion and opacity.
+@overflow(wrap)
+priv fn fractal(mut c: Chain, a: Args, mut out: dlist.List) {
+    let even = a.or(8, 0.0) == 1.0
+    let wide = a.or(if even { 9 } else { 10 }, 100.0)
+    let high = a.or(if even { 9 } else { 11 }, 100.0)
+    let by = a.point(12)
+    let m = a.m.mul(geom.Mat.translate(by.x, by.y)).mul(geom.Mat.scaling(geom.clamp(wide, 1.0, 10000.0) * 0.01, geom.clamp(high, 1.0, 10000.0) * 0.01))
+        .mul(geom.Mat.rotation(a.num(7))).mul(geom.Mat.scaling(64.0, 64.0))
+    let off = a.point(20)
+    let k = 100.0 / geom.clamp(a.or(18, 50.0), 10.0, 10000.0)
+    let sub = geom.Mat.translate(-off.x * 0.01, -off.y * 0.01).mul(geom.Mat.rotation(-a.num(19))).mul(geom.Mat.scaling(k, k))
+    let turns = a.num(23) * (std.f32.PI / 180.0) * NOISE_PACE
+    let seed = skia_random(a.num(27))
+    let kind = a.or(0, 1.0)
+    let v = noise_nums(m, sub, turns, seed, a.or(15, 1.0), a.or(17, 100.0) * 0.01, a.or(1, 3.0), if kind == 1.0 { 0.0 } else if kind == 3.0 { 2.0 } else if kind == 4.0 { 1.0 } else { 3.0 })
+    if a.on(25) {
+        // Whole planes, or the end would not meet the start.
+        let round = geom.max(a.num(26), 1.0) * 2.0 * std.f32.PI
+        let cycle = (round * NOISE_PACE + 0.5).floor()
+        let turns = turns / (round * NOISE_PACE) * cycle
+        let at = turns.floor()
+        v[12] = at - cycle * (at / cycle).floor() + seed
+        v[13] = at + 1.0 - cycle * ((at + 1.0) / cycle).floor() + seed
+        v[14] = turns - at
+    }
+    let all: [f32; 32] = [0.0f32; 32]
+    let n = in_a_row([dlist.RARE_NOISE, a.or(3, 100.0) * 0.01, a.num(4) * 0.01, a.share(29, 100.0), if a.on(2) { 1.0f32 } else { 0.0 }], v, mut all)
+    warp(mut c, .Rare, a.m, 1.0, all[0..n], geom.NOWHERE, mut out)
+}
+
+/// The first number of `SkRandom` with this seed, 0..100.
+@overflow(wrap)
+priv fn skia_random(seed: f32) -> f32 {
+    let from = geom.clamp(seed, 0.0, HUGE).to_u32()
+    let k = 1664525 * from + 1013904223
+    let j = 1664525 * k + 1013904223
+    k = 30345 * (k & 0xFFFF) + (k >> 16)
+    j = 18000 * (j & 0xFFFF) + (j >> 16)
+    ((k << 16) | (k >> 16)).wrapping_add(j).to_f32() / 4294967296.0 * 100.0
+}
+
+/// Noise in the layer's space, with cells of `size` units and finer octaves.
+priv fn plain_noise(a: Args, size: geom.Vec2, by: geom.Vec2, octaves: f32, degrees: f32, seed: f32) -> [f32; 19] {
+    let m = a.m.mul(geom.Mat.translate(by.x, by.y)).mul(geom.Mat.scaling(geom.max(size.x, 0.1), geom.max(size.y, 0.1)))
+    noise_nums(m, geom.Mat { tx: 7.3, ty: 3.1, ..geom.Mat.scaling(2.0, 2.0) }, degrees * (std.f32.PI / 180.0) * NOISE_PACE, geom.clamp(seed, 0.0, 9999.0), octaves, 0.5, 3.0, 0.0)
+}
+
+/// Turbulent Displace. All its kinds move pixels by noise, or across or down only.
+@overflow(wrap)
+priv fn stir(mut c: Chain, a: Args, size: geom.Vec2, mut out: dlist.List) {
+    let kind = a.or(0, 1.0)
+    let cell = geom.max(a.or(2, 100.0), 2.0)
+    let far = a.num(1) * 0.01 * cell
+    if far == 0.0 { return }
+    // One of the cells moves by all of it, most by far less.
+    let by = geom.vec2(if kind == 7.0 { 0.0 } else { far }, if kind == 8.0 { 0.0 } else { far })
+    let pinned = a.or(11, 1.0) > 1.0
+    let all: [f32; 32] = [0.0f32; 32]
+    let hold = if pinned { size } else { geom.ORIGIN }
+    let n = in_a_row([dlist.RARE_STIR, by.x, by.y, hold.x, hold.y], plain_noise(a, geom.vec2(cell, cell), a.point(3), a.or(4, 1.0), a.num(5), a.num(9)), mut all)
+    let r = c.settle(mut out)
+    let reach = turned(a.m, geom.vec2(far.abs(), far.abs())).len()
+    warp(mut c, .Rare, a.m, 1.0, all[0..n], r.inflate(reach), mut out)
+}
+
+/// Eats into the edge: where the picture, blurred, is more than the noise there. Only shapes the edge, whatever the
+/// type says about its color.
+@overflow(wrap)
+priv fn roughen(mut c: Chain, a: Args, mut out: dlist.List) {
+    let border = geom.max(a.num(2), 0.0)
+    let r = c.settle(mut out)
+    if border <= 0.0 || r.is_empty() || !again(c, mut out) { return }
+    let fx = out.fx.len().to_u32()
+    let s = spread_along(a.m, border * 0.5, border * 0.5)
+    out.fx.push(.Blur { sigma_x: s.x, sigma_y: s.y, repeat_edge: false })
+    let scale = geom.max(a.or(5, 100.0), 1.0) * 0.25
+    let stretch = geom.clamp(a.num(6), -100.0, 100.0) * 0.05
+    let cell = geom.vec2(scale * (1.0 + geom.max(stretch, 0.0)), scale * (1.0 + geom.max(-stretch, 0.0)))
+    let steep = geom.max(border * a.m.mean_scale() * geom.max(a.or(3, 1.0), 0.0) * 0.5, 1.0)
+    let inv = a.m.invert() ?? geom.IDENTITY
+    let span = push_nums(warp_head(a.m, inv, 1.0), mut out)
+    let all: [f32; 32] = [0.0f32; 32]
+    let n = in_a_row([dlist.RARE_ROUGH, geom.clamp(a.or(4, 1.0), 0.0, 10.0), steep], plain_noise(a, cell, a.point(7), a.or(8, 2.0), a.num(9), a.num(13)), mut all)
+    let _ = push_nums(all[0..n], mut out)
+    out.fx.push(.Warp { kind: .Rare, m: dlist.Span { len: span.len + n.to_u32(), ..span } })
+    out.ops.push(.Pop { alpha: 1.0, blend: .DstIn, fx: dlist.Span { at: fx, len: 2 }, bounds: r })
+    c.drawn(r, mut out)
+}
+
+/// Runs by itself, a number of waves each second.
+@overflow(wrap)
+priv fn wave(mut c: Chain, a: Args, seconds: f32, mut out: dlist.List) {
+    let high = a.num(1) * 0.5
+    if high == 0.0 { return }
+    let t = a.turn(3, 90.0)
+    let phase = seconds * a.or(4, 1.0) - a.num(6) / 360.0
+    let r = c.settle(mut out)
+    let reach = turned(a.m, geom.vec2(high.abs(), high.abs())).len() + 1.0
+    warp(mut c, .Rare, a.m, 1.0, [dlist.RARE_WAVE, t.x, -t.y, high, 1.0 / geom.max(a.or(2, 40.0), 1.0), phase - phase.floor(), a.or(0, 1.0)], r.inflate(reach), mut out)
+}
+
+priv fn swap_color(mut c: Chain, a: Args, mut out: dlist.List) {
+    let (from, to) = (a.color(0), a.color(1))
+    warp(mut c, .Rare, a.m, 1.0, [
+        dlist.RARE_SWAP, from.r, from.g, from.b, to.r, to.g, to.b, a.or(2, 1.0), a.num(5), a.num(6), a.num(7), a.num(9)
+    ], geom.NOWHERE, mut out)
+}
+
+/// The three turns of CC Sphere in the order its menu gives them: x, y and z after each other, first to last.
+@overflow(wrap)
+priv fn ball(mut c: Chain, a: Args, size: geom.Vec2, mut out: dlist.List) {
+    let radius = a.num(6)
+    if radius <= 0.0 {
+        c.vanish(mut out)
+        return
+    }
+    let order = [[0u64, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]][geom.clamp(a.or(4, 1.0) - 1.0, 0.0, 5.0).to_u64()]
+    let m = [1.0f32, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+    for axis in order {
+        let t = a.turn(1 + axis, 0.0)
+        let s = if axis == 2 { -t.x } else { t.x }
+        // Columns turn: `m` times the turn about the axis.
+        let (p, q) = ((axis + 1) % 3, (axis + 2) % 3)
+        for row in 0u64..3 {
+            let (x, y) = (m[row * 3 + p], m[row * 3 + q])
+            m[row * 3 + p] = x * t.y + y * s
+            m[row * 3 + q] = y * t.y - x * s
+        }
+    }
+    let center = a.point(7)
+    let side = a.or(8, 1.0)
+    let light = geom.clamp(a.num(10) * 0.01, 0.0, 10.0)
+    let z = (geom.clamp(a.num(12) * 0.01, -1.0, 1.0) * std.f32.PI * 0.5).sin_cos().0
+    let t = a.turn(13, 0.0)
+    let k = geom.max(1.0 - z * z, 0.0).sqrt()
+    let color = a.color(11)
+    warp(mut c, .Rare, a.m, 1.0, [
+        dlist.RARE_BALL, center.x, center.y, radius, size.x, size.y, if side == 1.0 { 3.0 } else if side == 2.0 { 1.0 } else { 2.0 }
+        m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8]
+        geom.clamp(a.or(16, 100.0) * 0.01, 0.0, 2.0), a.share(17, 0.0) * light, a.share(18, 0.0) * light, 1.0 / geom.clamp(a.or(19, 0.5), 0.001, 0.5)
+        t.x * k, -t.y * k, z, color.r, color.g, color.b
+    ], placed_rect(a.m, center.x - radius, center.y - radius, 2.0 * radius, 2.0 * radius), mut out)
+}
+
+/// Basic 3D: turns the layer about its middle and moves it away, seen from twice its size.
+@overflow(wrap)
+priv fn tilt(mut c: Chain, a: Args, comp: model.Comp, l: model.Layer, mut out: dlist.List) {
+    if a.num(0) == 0.0 && a.num(1) == 0.0 && a.num(2) == 0.0 { return }
+    let (s, t) = (a.turn(0, 0.0), a.turn(1, 0.0))
+    let size = size_of(comp, l)
+    let eye = 2.0 * geom.max(geom.max(size.x, size.y), 1.0)
+    let own = Args { ..a }
+    for i in 0u64..4 {
+        let p = geom.vec2(if i % 2 == 0 { -0.5 } else { 0.5 } * size.x, if i < 2 { -0.5 } else { 0.5 } * size.y)
+        let deep = p.x * s.x * t.y - p.y * t.x
+        let k = eye / geom.max(eye + deep + a.num(2) * 0.01 * eye, 0.01 * eye)
+        own.v[i * 4] = size.x * 0.5 + p.x * s.y * k
+        own.v[i * 4 + 1] = size.y * 0.5 + (p.y * t.y + p.x * s.x * t.x) * k
+    }
+    corner_pin(mut c, comp, l, own, mut out)
+}
+
+/// A disc or ring with soft edges, instead of the layer or on it.
+@overflow(wrap)
+priv fn circle(mut c: Chain, a: Args, comp: model.Comp, l: model.Layer, mut out: dlist.List) {
+    let radius = geom.max(a.num(1), 0.0)
+    let thick = geom.max(a.num(3), 0.0)
+    let inner = match a.or(2, 1.0).to_i32() {
+        2 => thick
+        3 => radius - thick
+        4 => radius - thick * radius * 0.01
+        _ => -1.0
+    }
+    let (soft_out, soft_in) = (geom.max(a.num(5), 0.0), geom.max(a.num(6), 0.0))
+    if a.or(2, 1.0) == 1.0 { soft_in = 0.0 }
+    let edge = 1.0 / geom.max(a.m.mean_scale(), 1e-3)
+    let far = geom.max(radius + soft_out, edge)
+    let center = a.point(0)
+    let .Some(inv) = a.m.mul(geom.Mat.translate(center.x, center.y)).mul(geom.Mat.scaling(far, far)).invert() else { return }
+    let size = size_of(comp, l)
+    let r = placed_rect(a.m, 0.0, 0.0, size.x, size.y).intersect(c.clip)
+    if a.or(11, 1.0) == 1.0 { c.vanish(mut out) }
+    if r.is_empty() { return }
+    // Room for all of it, whatever the layer covers.
+    let own = c.settle(mut out)
+    out.ops[c.start] = .Push { bounds: own.union(r) }
+    let at = out.stops.len().to_u32()
+    let shown = a.color(9)
+    let flip = a.on(8)
+    let last: f32 = 0.0
+    for (x, cover) in [(inner - soft_in - edge, 0.0f32), (inner, 1.0), (radius - edge, 1.0), (far, 0.0)] {
+        if x < 0.0 && cover == 0.0 { continue }
+        last = geom.max(last, unit(x / far))
+        out.stops.push(dlist.Stop { at: last, color: dlist.Color { a: if flip { 1.0 - cover } else { cover }, ..shown } })
+    }
+    let stops = dlist.Span { at, len: out.stops.len().to_u32() - at }
+    flood(r, .Radial { inv, stops, alpha: a.share(10, 100.0), focal: 0.0 }, .Normal, mut out)
+    c.drawn(own.union(r), mut out)
+}

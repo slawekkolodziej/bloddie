@@ -45,6 +45,10 @@ zip    6.9  parse.load_packed engine.embedded engine.drop_embedded engine.wear
 warp   9.2  eval.apply_mover eval.add_gradients raster.apply_warp raster.move_pixels
 ? "ty":\s*(8|2[267])\b|"ADBE (Ramp|Stroke|Linear|Ven|Corner|Tile|Bulge)
 
+# Effects that hardly any file has: puppet pins, echoes, glows, noise and what else bends, blurs or recolors.
+rare   20.0 +warp eval.apply_rare raster.apply_rare
+# It has no hint, since they are too few for every page to carry one.
+
 # After Effects expressions.
 expr   35   expr.settle
 ? "x":\s*"[^"]

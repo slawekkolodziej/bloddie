@@ -9,10 +9,12 @@ export const TEXT = 4
 export const ZIP = 8
 /** Rare effects: wipes, strokes along masks, gradients and those that move pixels. */
 export const WARP = 16
+/** Effects that hardly any file has: puppet pins, echoes, glows, noise and what else bends, blurs or recolors. */
+export const RARE = 48
 /** After Effects expressions. */
-export const EXPR = 32
+export const EXPR = 64
 /** Decoded images: which are needed, how large, and drawing them. Glyphs with colors are images too. */
-export const IMAGES = 64
+export const IMAGES = 128
 
 /** In the order of their bits, and written out one by one: bundlers look for exactly this expression. */
 export const moduleUrls = {
@@ -21,6 +23,7 @@ export const moduleUrls = {
   text: /* @__PURE__ */ new URL('./text.wasm', import.meta.url),
   zip: /* @__PURE__ */ new URL('./zip.wasm', import.meta.url),
   warp: /* @__PURE__ */ new URL('./warp.wasm', import.meta.url),
+  rare: /* @__PURE__ */ new URL('./rare.wasm', import.meta.url),
   expr: /* @__PURE__ */ new URL('./expr.wasm', import.meta.url),
   images: /* @__PURE__ */ new URL('./images.wasm', import.meta.url),
 }

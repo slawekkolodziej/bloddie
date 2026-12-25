@@ -1,0 +1,293 @@
+namespace raster
+
+// Pictures on a net: cells of the layer, each drawn as two triangles wherever its corners have gone.
+
+/// Cells along the longer side, at most.
+priv const NET: u64 = 32
+
+priv struct Net {
+    priv from: geom.Vec2
+    /// Of one cell, in pixels.
+    priv size: geom.Vec2
+    priv w: u64
+    priv h: u64
+    /// Cells that show anything, by row.
+    priv used: [u32; 32]
+    /// Where the corners are now, in device space.
+    priv at: [geom.Vec2; 1089]
+}
+
+@inline
+@overflow(wrap)
+priv fn Net.rest(n: Net, x: u64, y: u64) -> geom.Vec2 { geom.vec2(n.from.x + x.to_f32() * n.size.x, n.from.y + y.to_f32() * n.size.y) }
+
+@inline
+priv fn Net.uses(n: Net, x: u64, y: u64) -> bool { x < n.w && y < n.h && (n.used[y] >> x.to_u32()) & 1 != 0 }
+
+/// A net over `r` that nothing has moved yet.
+@overflow(wrap)
+priv fn new_net(r: geom.Rect, w: u64, h: u64) -> Net {
+    let n = Net { from: geom.vec2(r.x0, r.y0), size: geom.vec2((r.x1 - r.x0) / w.to_f32(), (r.y1 - r.y0) / h.to_f32()), w, h, used: [0xFFFF_FFFFu32; 32], at: [geom.ORIGIN; 1089] }
+    for y in 0..h + 1 { for x in 0..w + 1 { n.at[y * (w + 1) + x] = n.rest(x, y) } }
+    n
+}
+
+/// Draws the layer again as the net has it.
+@overflow(wrap)
+priv fn cast_net(mut l: Layer, mut s: FxScratch, n: Net, to: Area) {
+    let b = keep_copy(l, mut s)
+    clear_area(mut l, l.touched)
+    for y in 0..n.h {
+        for x in 0..n.w {
+            if !n.uses(x, y) { continue }
+            let i = y * (n.w + 1) + x
+            let q = [n.at[i], n.at[i + 1], n.at[i + n.w + 1], n.at[i + n.w + 2]]
+            let p = [n.rest(x, y), n.rest(x + 1, y), n.rest(x, y + 1), n.rest(x + 1, y + 1)]
+            triangle(mut l, s.copy.px, b, to, [q[0], q[1], q[2]], [p[0], p[1], p[2]])
+            triangle(mut l, s.copy.px, b, to, [q[1], q[3], q[2]], [p[1], p[3], p[2]])
+        }
+    }
+}
+
+/// Puts what was in the triangle `p` into `q`. Each pixel whose middle is inside gets it once, whichever way
+/// round `q` is, and none twice where two triangles meet.
+@overflow(wrap)
+priv fn triangle(mut l: Layer, px: Vec<u8>, b: Before, to: Area, q: [geom.Vec2; 3], p: [geom.Vec2; 3]) {
+    let (u, v) = (q[1].sub(q[0]), q[2].sub(q[0]))
+    let det = u.cross(v)
+    if !(det.abs() > 1e-6 && det.abs() < 1e12) { return }
+    let (pu, pv) = (p[1].sub(p[0]), p[2].sub(p[0]))
+    // From `q` to `p`.
+    let m = geom.Mat {
+        a: (pu.x * v.y - pv.x * u.y) / det, b: (pu.y * v.y - pv.y * u.y) / det, c: (pv.x * u.x - pu.x * v.x) / det, d: (pv.y * u.x - pu.y * v.x) / det, tx: 0.0, ty: 0.0
+    }
+    let top = q[0].y.min(q[1].y).min(q[2].y)
+    let end = q[0].y.max(q[1].y).max(q[2].y)
+    let y0 = std.num.max((top - 0.5).max(-1e6).ceil().to_i32(), to.y0)
+    let y1 = std.num.min((end - 0.5).min(1e6).ceil().to_i32(), to.y1)
+    for y in y0..y1 {
+        let cy = y.to_f32() + 0.5
+        let (left, right) = (1e9f32, -1e9f32)
+        for i in 0u64..3 {
+            let (a, c) = (q[i], q[(i + 1) % 3])
+            if a.y > c.y || (a.y == c.y && a.x > c.x) {
+                let low = a
+                a = c
+                c = low
+            }
+            // The same edge gives both of its triangles the same place, since it always starts at the top.
+            if cy < a.y || cy >= c.y { continue }
+            let x = a.x + (cy - a.y) * (c.x - a.x) / (c.y - a.y)
+            left = left.min(x)
+            right = right.max(x)
+        }
+        let x = std.num.max((left - 0.5).max(-1e6).min(1e6).ceil().to_i32(), to.x0)
+        let x1 = std.num.min((right - 0.5).max(-1e6).min(1e6).ceil().to_i32(), to.x1)
+        while x < x1 {
+            let (xs, ys) = ([0.0f32; 8], [0.0f32; 8])
+            for i in 0u64..8 {
+                let d = geom.vec2(x.to_f32() + i.to_f32() + 0.5, cy).sub(q[0])
+                xs[i] = p[0].x + m.a * d.x + m.c * d.y
+                ys[i] = p[0].y + m.b * d.x + m.d * d.y
+            }
+            let out: [u8; 32] = [0u8; 32]
+            std.simd.u32x8.store(seen_before(px, b, xs, ys), mut out, 0)
+            let n = std.num.min((x1 - x).to_u64(), 8) * 4
+            let at = offset_in(view_of(l.area), x, y)
+            over_row(mut l.px.slice_mut(at, at + n), out[0..n])
+            x += 8
+        }
+    }
+}
+
+/// Moves the picture with the pins in `v`: their number, then x, y before and after of each. Around every corner of the net
+/// the pins agree on a turn and a shift, the near ones having the most to say (Schaefer and others, "Image Deformation
+/// Using Moving Least Squares", 2006). How near they are counts along the picture, so legs do not move with each other,
+/// and what no pin holds stays. After Effects relaxes springs in its own net, which comes to much the same.
+@overflow(wrap)
+priv fn pull_pins(mut l: Layer, mut s: FxScratch, v: [f32], inv: geom.Mat, back: geom.Mat, to: Area) {
+    let t = l.touched
+    let long = std.num.max(area_width(t), area_height(t)).to_f32()
+    let side = (long / NET.to_f32()).max(4.0)
+    let (w, h) = ((area_width(t).to_f32() / side).ceil().max(1.0), (area_height(t).to_f32() / side).ceil().max(1.0))
+    let r = geom.Rect { x0: t.x0.to_f32(), y0: t.y0.to_f32(), x1: t.x0.to_f32() + w * side, y1: t.y0.to_f32() + h * side }
+    let net = new_net(r, std.num.min(w.to_u64(), NET), std.num.min(h.to_u64(), NET))
+    net.used = [0u32; 32]
+    for y in t.y0..t.y1 {
+        let row = std.num.min(((y - t.y0).to_f32() / side).to_u64(), net.h - 1)
+        let at = offset_in(view_of(l.area), t.x0, y)
+        for x in 0..net.w {
+            if net.uses(x, row) { continue }
+            let first = (x.to_f32() * side).to_u64()
+            let last = std.num.min(((x + 1).to_f32() * side).ceil().to_u64(), area_width(t))
+            if first < last && !row_is_clear(l.px.view_of()[at + first * 4..at + last * 4]) { net.used[row] |= 1u32 << x.to_u32() }
+        }
+    }
+    let count = std.num.min(v[0].max(0.0).to_u64(), (v.len - 1) / 4)
+    let corners = (net.w + 1) * (net.h + 1)
+    grow_bytes(mut s.plane, count * corners * 4)
+    for i in 0..count {
+        let far = s.plane.slice_mut(i * corners * 4, (i + 1) * corners * 4)
+        measure_from(net, back.apply(geom.vec2(v[1 + i * 4], v[2 + i * 4])), mut far)
+    }
+    for k in 0..corners {
+        let (sum, p, q) = (0.0f32, geom.ORIGIN, geom.ORIGIN)
+        for i in 0..count {
+            let w = pull_of(s.plane, i * corners + k)
+            sum += w
+            p = p.add(geom.vec2(v[1 + i * 4], v[2 + i * 4]).scale(w))
+            q = q.add(geom.vec2(v[3 + i * 4], v[4 + i * 4]).scale(w))
+        }
+        if !(sum > 0.0) { continue }
+        p = p.scale(1.0 / sum)
+        q = q.scale(1.0 / sum)
+        let turn = geom.ORIGIN
+        for i in 0..count {
+            let w = pull_of(s.plane, i * corners + k)
+            let a = geom.vec2(v[1 + i * 4], v[2 + i * 4]).sub(p)
+            let b = geom.vec2(v[3 + i * 4], v[4 + i * 4]).sub(q)
+            turn = turn.add(geom.vec2(a.dot(b), a.cross(b)).scale(w))
+        }
+        let len = turn.len()
+        turn = if len > 1e-9 { turn.scale(1.0 / len) } else { geom.vec2(1.0, 0.0) }
+        let d = inv.apply(net.at[k]).sub(p)
+        net.at[k] = back.apply(geom.vec2(q.x + d.x * turn.x - d.y * turn.y, q.y + d.x * turn.y + d.y * turn.x))
+    }
+    cast_net(mut l, mut s, net, to)
+}
+
+/// How much a pin has to say at a corner.
+@inline
+@overflow(wrap)
+priv fn pull_of(plane: Vec<u8>, i: u64) -> f32 {
+    let d = std.f32.from_bits(std.bytes.load_u32_le(plane, i * 4))
+    if d < FAR_AWAY { 1.0 / (d * d * d + 1e-3) } else { 0.0 }
+}
+
+priv const FAR_AWAY: f32 = 1e9
+
+/// Writes how far each corner of the net is from `p` along cells that show something, in cells.
+@overflow(wrap)
+priv fn measure_from(n: Net, p: geom.Vec2, mut out: [u8]) {
+    let wide = n.w + 1
+    for i in 0..out.len / 4 { std.bytes.store_u32_le_slice(mut out, i * 4, FAR_AWAY.to_bits()) }
+    // A pin beside the picture holds the part next to it.
+    let (best, cx, cy) = (FAR_AWAY, 0u64, 0u64)
+    for y in 0..n.h {
+        for x in 0..n.w {
+            if !n.uses(x, y) { continue }
+            let a = n.rest(x, y)
+            let d = geom.vec2(p.x - geom.clamp(p.x, a.x, a.x + n.size.x), p.y - geom.clamp(p.y, a.y, a.y + n.size.y)).len()
+            if d < best {
+                best = d
+                cx = x
+                cy = y
+            }
+        }
+    }
+    if best >= FAR_AWAY { return }
+    let unit = 1.0 / n.size.x
+    for (x, y) in [(cx, cy), (cx + 1, cy), (cx, cy + 1), (cx + 1, cy + 1)] {
+        std.bytes.store_u32_le_slice(mut out, (y * wide + x) * 4, (n.rest(x, y).sub(p).len() * unit).to_bits())
+    }
+    // Back and forth until nothing gets nearer. Winding pictures take more rounds than there are, and then parts of
+    // them count as further away.
+    for round in 0u64..24 {
+        let same = true
+        for k in 0..n.w * n.h {
+            let k = if round % 2 == 0 { k } else { n.w * n.h - 1 - k }
+            let (x, y) = (k % n.w, k / n.w)
+            if !n.uses(x, y) { continue }
+            let at = [(y * wide + x) * 4, (y * wide + x + 1) * 4, ((y + 1) * wide + x) * 4, ((y + 1) * wide + x + 1) * 4]
+            let d = [0.0f32; 4]
+            for i in 0u64..4 { d[i] = std.f32.from_bits(std.bytes.load_u32_le(out, at[i])) }
+            for i in 0u64..4 {
+                let near = d[i].min(d[i ^ 1] + 1.0).min(d[i ^ 2] + 1.0).min(d[i ^ 3] + 1.414_213_6)
+                if near < d[i] - 1e-4 {
+                    d[i] = near
+                    same = false
+                    std.bytes.store_u32_le_slice(mut out, at[i], near.to_bits())
+                }
+            }
+        }
+        if same { break }
+    }
+    // Steps along the net make slanted ways up to a twelfth too long; a straight one is as long as it is.
+    for y in 0..n.h + 1 {
+        for x in 0..wide {
+            let i = (y * wide + x) * 4
+            let d = std.f32.from_bits(std.bytes.load_u32_le(out, i))
+            if d >= FAR_AWAY { continue }
+            let direct = n.rest(x, y).sub(p).len() * unit
+            std.bytes.store_u32_le_slice(mut out, i, (direct + (d - direct * 1.0824 - 0.8).max(0.0)).to_bits())
+        }
+    }
+}
+
+/// The styles of the Warp effect, with its bend and distortions, after the look of each in its menu.
+@overflow(wrap)
+priv fn bend(mut l: Layer, mut s: FxScratch, v: [f32], back: geom.Mat, to: Area) {
+    if v.len < 7 { return }
+    let half = geom.vec2(v[0] * 0.5, v[1] * 0.5)
+    if !(half.x > 0.0 && half.y > 0.0) { return }
+    // Rest places are device pixels, so a turned layer goes through its own net: see below.
+    let t = l.touched
+    let net = new_net(geom.Rect { x0: t.x0.to_f32(), y0: t.y0.to_f32(), x1: t.x1.to_f32(), y1: t.y1.to_f32() }, NET, NET)
+    let .Some(inv) = back.invert() else { return }
+    let down = v[3] != 0.0
+    for k in 0..net.at.len {
+        let p = inv.apply(net.at[k])
+        let u = geom.vec2(p.x / half.x - 1.0, p.y / half.y - 1.0)
+        let shape = half
+        if down {
+            u = geom.vec2(u.y, u.x)
+            shape = geom.vec2(half.y, half.x)
+        }
+        let q = bent(v[2], v[4], u, shape)
+        q = geom.vec2(q.x * (1.0 + v[6] * u.y), q.y * (1.0 + v[5] * u.x))
+        if down { q = geom.vec2(q.y, q.x) }
+        net.at[k] = back.apply(geom.vec2(q.x + half.x, q.y + half.y))
+    }
+    cast_net(mut l, mut s, net, to)
+}
+
+/// Where the point `u` of a layer of -1..1 goes, in units from its middle; `half` is half the layer's size.
+@overflow(wrap)
+priv fn bent(style: f32, b: f32, u: geom.Vec2, half: geom.Vec2) -> geom.Vec2 {
+    let p = geom.vec2(u.x * half.x, u.y * half.y)
+    let hill = (geom.clamp(u.x, -1.5, 1.5) * std.f32.PI * 0.5).sin_cos()
+    let top = (1.0 - u.y) * 0.5
+    let swing = (u.x * std.f32.PI).sin_cos().0
+    let lift = b * half.y
+    match style.to_i32() {
+        1 => {
+            if b.abs() < 1e-3 { return p }
+            // Along a circle whose arc through the middle is as long as the layer is wide.
+            let turn = b * std.f32.PI * 0.5
+            let r = half.x / turn
+            let (s, c) = (u.x * turn).sin_cos()
+            geom.vec2((r - p.y) * s, r - (r - p.y) * c)
+        }
+        2 => geom.vec2(p.x, p.y + lift * hill.1 * (1.0 - top))
+        3 => geom.vec2(p.x, p.y - lift * hill.1 * top)
+        4 => geom.vec2(p.x, p.y - lift * hill.1)
+        5 => geom.vec2(p.x, p.y + lift * hill.1 * u.y)
+        6 => geom.vec2(p.x * (1.0 + b * 0.5 * (1.0 - top)), p.y + lift * 0.5 * hill.1 * (1.0 - top))
+        7 => geom.vec2(p.x * (1.0 + b * 0.5 * top), p.y - lift * 0.5 * hill.1 * top)
+        8 => geom.vec2(p.x, p.y - lift * swing)
+        9 => geom.vec2(p.x, p.y - lift * swing * (1.0 - u.y * u.y))
+        10 => geom.vec2(p.x, p.y * (1.0 - b * swing))
+        11 => geom.vec2(p.x, p.y - lift * hill.0)
+        12 | 13 => {
+            let k = 1.0 + b * 0.5 * (1.0 - u.x * u.x).max(0.0) * (1.0 - u.y * u.y).max(0.0)
+            if style == 12.0 { p.scale(k) } else { geom.vec2(p.x * (1.0 + b * 0.5 * (1.0 - u.y * u.y)), p.y * (1.0 + b * 0.5 * (1.0 - u.x * u.x))) }
+        }
+        14 => geom.vec2(p.x * (1.0 - b * 0.5 * (1.0 - u.y * u.y)), p.y * (1.0 + b * 0.5 * (1.0 - u.x * u.x)))
+        15 => {
+            let far = (1.0 - u.len()).max(0.0)
+            let (s, c) = (b * std.f32.PI * far * far).sin_cos()
+            geom.vec2(p.x * c - p.y * s, p.x * s + p.y * c)
+        }
+        _ => p
+    }
+}

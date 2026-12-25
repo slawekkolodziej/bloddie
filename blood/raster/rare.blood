@@ -1,0 +1,451 @@
+/// Effects that hardly any file has, in the module RARE: `apply_rare` does what `dlist.RARE_PINS` and the constants
+/// after it say. Work goes in runs of 64 pixels, so that what only depends on the place is computed in plain
+/// loops over numbers.
+namespace raster
+
+priv const RUN: u64 = 64
+
+/// The layer as it was, for effects that read other pixels than the one they write.
+@derive(Copy)
+priv struct Before { priv from: Area, priv level: Level }
+
+@overflow(wrap)
+priv fn keep_copy(l: Layer, mut s: FxScratch) -> Before {
+    let from = copy_layer(l, mut s.copy, 1.0)
+    Before { from, level: s.copy.levels[0] }
+}
+
+/// What the copy shows at eight places in device space.
+@inline
+@overflow(wrap)
+priv fn seen_before(px: Vec<u8>, b: Before, x: [f32], y: [f32]) -> simd<u32, 8> {
+    let us: [u32; 8] = [0u32; 8]
+    let vs: [u32; 8] = [0u32; 8]
+    for i in 0u64..8 {
+        us[i] = texel_at((x[i] - b.from.x0.to_f32()) * 256.0, b.level.w)
+        vs[i] = texel_at((y[i] - b.from.y0.to_f32()) * 256.0, b.level.h)
+    }
+    sample_any(px, b.level, std.simd.u32x8.from_array(us), std.simd.u32x8.from_array(vs))
+}
+
+/// Applies the effect whose numbers are at `m`, over all of `bounds`.
+@inline(never)
+@overflow(wrap)
+priv fn apply_rare(mut l: Layer, mut s: FxScratch, nums: Vec<f32>, m: dlist.Span, bounds: Area) {
+    let .Some(v) = nums_at(nums, m, 14) else { return }
+    if area_is_empty(l.touched) { return }
+    s.cast = NO_CAST
+    let to = area_union(l.touched, area_intersect(bounds, l.area))
+    let what = v[13]
+    // As many as any of them reads.
+    let own = [0.0f32; 32]
+    for i in 14..std.num.min(m.len.to_u64(), 46) { own[i - 14] = v[i] }
+    let (inv, back) = (mat_at(v, 0), mat_at(v, 6))
+    if what == dlist.RARE_PINS || what == dlist.RARE_BEND {
+        let own = nums.view_of()[m.at.to_u64() + 14..m.at.to_u64() + m.len.to_u64()]
+        if what == dlist.RARE_PINS { pull_pins(mut l, mut s, own, inv, back, to) } else { bend(mut l, mut s, own, back, to) }
+        l.touched = to
+        return
+    }
+    if what == dlist.RARE_SMEAR {
+        smear(mut l, mut s, geom.vec2(own[0], own[1]), to)
+        l.touched = to
+        return
+    }
+    if what == dlist.RARE_SHARPEN {
+        sharpen(mut l, mut s, own[0])
+        return
+    }
+    if what == dlist.RARE_BALL {
+        wrap_ball(mut l, mut s, own, inv, back, to)
+        l.touched = to
+        return
+    }
+    let moves = what == dlist.RARE_WAVE || what == dlist.RARE_STIR
+    let area = if moves { to } else { l.touched }
+    let before = if moves { keep_copy(l, mut s) } else { Before { from: NO_AREA, level: Level { at: 0, w: 0, h: 0 } } }
+    let noisy: Option<u64> = if what == dlist.RARE_NOISE { .Some(4) } else if what == dlist.RARE_STIR { .Some(4) } else if what == dlist.RARE_ROUGH { .Some(2) } else { .None }
+    let noise = new_noise(own[noisy ?? 0..])
+    if noisy is .Some(_) { table_noise(mut noise, area, mut s.plane) }
+    let other = noise
+    if what == dlist.RARE_STIR {
+        // The other way takes noise of its own, as far as anyone can tell.
+        other.m.tx += 57.3
+        other.m.ty -= 31.7
+        other.tabled = 0
+        table_more(mut other, area, mut s.plane)
+    }
+    let view = view_of(l.area)
+    for y in area.y0..area.y1 {
+        let x = area.x0
+        while x < area.x1 {
+            let n = std.num.min(RUN, (area.x1 - x).to_u64())
+            let at = offset_in(view, x, y)
+            let px = l.px.slice_mut(at, at + n * 4)
+            if moves {
+                let (px_x, px_y) = ([0.0f32; 64], [0.0f32; 64])
+                if what == dlist.RARE_WAVE { waved(own, inv, back, x, y, mut px_x, mut px_y) } else {
+                    stirred(own, noise, other, s.plane, inv, back, x, y, mut px_x, mut px_y)
+                }
+                let i: u64 = 0
+                while i < n {
+                    put_8(mut px, i * 4, seen_before(s.copy.px, before, px_x[i..i + 8], px_y[i..i + 8]))
+                    i += 8
+                }
+            } else if !row_is_clear(px) {
+                let grain: [f32; 64] = [0.0f32; 64]
+                if noisy is .Some(_) { noise_run(noise, s.plane, x, y, mut grain) }
+                if what == dlist.RARE_SWAP { swap_run(mut px, own) } else if what == dlist.RARE_FOUR { four_run(mut px, own, inv, x, y) } else if what == dlist.RARE_GRAIN {
+                    speckle(mut px, own, inv, x, y)
+                } else if what == dlist.RARE_NOISE { cloud(mut px, own, grain) } else if what == dlist.RARE_ROUGH { eat(mut px, own, grain) }
+            }
+            x += n.to_i32()
+        }
+    }
+    l.touched = area
+}
+
+priv fn row_is_clear(px: [u8]) -> bool {
+    let i: u64 = 0
+    while i < px.len {
+        if std.bytes.load_u32_le(px, i) != 0 { return false }
+        i += 4
+    }
+    true
+}
+
+/// Where the pixels from `(x, y)` on read from, once a wave of type `v[5]` has moved them.
+@overflow(wrap)
+priv fn waved(v: [f32; 32], inv: geom.Mat, back: geom.Mat, x: i32, y: i32, mut px: [f32; 64], mut py: [f32; 64]) {
+    for i in 0u64..64 {
+        let p = inv.apply(geom.vec2(x.to_f32() + i.to_f32() + 0.5, y.to_f32() + 0.5))
+        let by = v[2] * shape_of_wave(v[5], (p.x * v[0] + p.y * v[1]) * v[3] - v[4])
+        let q = back.apply(geom.vec2(p.x - v[1] * by, p.y + v[0] * by))
+        px[i] = q.x
+        py[i] = q.y
+    }
+}
+
+/// -1..1 at `t` turns.
+@overflow(wrap)
+priv fn shape_of_wave(kind: f32, t: f32) -> f32 {
+    let f = fract(t)
+    let half = fract(t * 2.0) * 2.0 - 1.0
+    let sign: f32 = if f < 0.5 { 1.0 } else { -1.0 }
+    match kind.to_i32() {
+        2 => sign
+        3 => 1.0 - 4.0 * (fract(f + 0.25) - 0.5).abs()
+        4 => 2.0 * f - 1.0
+        5 => sign * (1.0 - half * half).max(0.0).sqrt()
+        6 => 2.0 * (1.0 - (2.0 * f - 1.0) * (2.0 * f - 1.0)).max(0.0).sqrt() - 1.0
+        7 => sign * (1.0 - (1.0 - (1.0 - half.abs()) * (1.0 - half.abs())).max(0.0).sqrt())
+        8 => 2.0 * lattice(t.floor(), 0.0, 0.0) - 1.0
+        9 => {
+            let k = f * f * (3.0 - 2.0 * f)
+            2.0 * (lattice(t.floor(), 0.0, 0.0) * (1.0 - k) + lattice(t.floor() + 1.0, 0.0, 0.0) * k) - 1.0
+        }
+        _ => {
+            // A parabola each half turn, bent into a sine.
+            let y = sign * (1.0 - half * half)
+            y * (0.775 + 0.225 * y.abs())
+        }
+    }
+}
+
+/// The same for noise, `v[0]` and `v[1]` far, less near the edges of a layer `v[2]` by `v[3]`.
+@overflow(wrap)
+priv fn stirred(v: [f32; 32], a: Noise, b: Noise, tables: Vec<u8>, inv: geom.Mat, back: geom.Mat, x: i32, y: i32, mut px: [f32; 64], mut py: [f32; 64]) {
+    noise_run(a, tables, x, y, mut px)
+    noise_run(b, tables, x, y, mut py)
+    for i in 0u64..64 {
+        let p = inv.apply(geom.vec2(x.to_f32() + i.to_f32() + 0.5, y.to_f32() + 0.5))
+        let by = geom.vec2((px[i] * 2.0 - 1.0) * v[0], (py[i] * 2.0 - 1.0) * v[1])
+        if v[2] > 0.0 {
+            by.x *= within(p.x.min(v[2] - p.x) / v[0].abs().max(1.0))
+            by.y *= within(p.y.min(v[3] - p.y) / v[1].abs().max(1.0))
+        }
+        let q = back.apply(p.sub(by))
+        px[i] = q.x
+        py[i] = q.y
+    }
+}
+
+/// Gray noise with the pixels' own alpha.
+@overflow(wrap)
+priv fn cloud(mut px: [u8], v: [f32; 32], n: [f32; 64]) {
+    for i in 0..px.len / 4 {
+        let own = std.bytes.load_u32_le(px, i * 4)
+        if own == 0 { continue }
+        let x = (n[i] - 0.5) * v[0] + 0.5 + v[1]
+        if v[3] != 0.0 { x = 1.0 - x }
+        let a = own >> 24u32
+        let g = mul_byte(unit_byte(within(x)), a)
+        std.bytes.store_u32_le_slice(mut px, i * 4, mix_two(own, g | (g << 8u32) | (g << 16u32) | (a << 24u32), (within(v[2]) * 256.0).to_u32()))
+    }
+}
+
+/// Of a picture that is half covered at its edge and fully inside: what is left when the edge follows the noise.
+@overflow(wrap)
+priv fn eat(mut px: [u8], v: [f32; 32], n: [f32; 64]) {
+    for i in 0..px.len / 4 {
+        let deep = (std.bytes.load_u32_le(px, i * 4) >> 24u32).to_f32() * (2.0 / 255.0) - 1.0
+        let least = 0.5 + (n[i] - 0.5) * v[0]
+        let k = if deep <= 0.0 { 0.0 } else if deep >= 0.99 { 1.0 } else { within((deep - least) * v[1] + 0.5) }
+        std.bytes.store_u32_le_slice(mut px, i * 4, unit_byte(k) << 24u32)
+    }
+}
+
+@overflow(wrap)
+priv fn speckle(mut px: [u8], v: [f32; 32], inv: geom.Mat, x: i32, y: i32) {
+    for i in 0..px.len / 4 {
+        let own = std.bytes.load_u32_le(px, i * 4)
+        if own == 0 { continue }
+        let p = inv.apply(geom.vec2(x.to_f32() + i.to_f32() + 0.5, y.to_f32() + 0.5))
+        let k = scramble(p.x.floor().to_i32().to_u32() * 0x9E37_79B1 ^ p.y.floor().to_i32().to_u32() * 0x85EB_CA77 ^ v[2].to_i32().to_u32() * 0xC2B2_AE3D)
+        let c = straight(own)
+        let first = speck(k, v[0])
+        let (g, b) = if v[1] != 0.0 { (speck(k << 8u32, v[0]), speck(k >> 8u32, v[0])) } else { (first, first) }
+        std.bytes.store_u32_le_slice(mut px, i * 4, pack_color(dlist.Color { r: c.r + first, g: c.g + g, b: c.b + b, a: c.a }, 1.0))
+    }
+}
+
+@inline
+@overflow(wrap)
+priv fn speck(k: u32, much: f32) -> f32 { (((k >> 16u32) & 255).to_f32() * (2.0 / 255.0) - 1.0) * much }
+
+/// Mixes all bits, after MurmurHash3.
+@inline
+@overflow(wrap)
+priv fn scramble(x: u32) -> u32 {
+    let k = (x ^ (x >> 16u32)) * 0x85EB_CA6B
+    let k = (k ^ (k >> 13u32)) * 0xC2B2_AE35
+    k ^ (k >> 16u32)
+}
+
+/// Colors by how near their points are.
+@overflow(wrap)
+priv fn four_run(mut px: [u8], v: [f32; 32], inv: geom.Mat, x: i32, y: i32) {
+    for i in 0..px.len / 4 {
+        let own = std.bytes.load_u32_le(px, i * 4)
+        if own == 0 { continue }
+        let p = inv.apply(geom.vec2(x.to_f32() + i.to_f32() + 0.5, y.to_f32() + 0.5))
+        let sum = 0.0
+        let c = dlist.Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 }
+        for k in 0u64..4 {
+            let q = v[2 + k * 5..7 + k * 5]
+            let (dx, dy) = (p.x - q[0], p.y - q[1])
+            let w = 1.0 / (dx * dx + dy * dy + v[0] * v[0] + 1.0)
+            sum += w
+            c.r += q[2] * w
+            c.g += q[3] * w
+            c.b += q[4] * w
+        }
+        let c = pack_color(dlist.Color { r: c.r / sum, g: c.g / sum, b: c.b / sum, a: (own >> 24u32).to_f32() / 255.0 }, 1.0)
+        std.bytes.store_u32_le_slice(mut px, i * 4, mix_two(own, c, (within(v[1]) * 256.0).to_u32()))
+    }
+}
+
+@overflow(wrap)
+priv fn swap_run(mut px: [u8], v: [f32; 32]) {
+    let last: u32 = 0
+    let answer: u32 = 0
+    for i in 0..px.len / 4 {
+        let own = std.bytes.load_u32_le(px, i * 4)
+        if own != last {
+            last = own
+            answer = pack_color(swapped(v, straight(own)), 1.0)
+        }
+        std.bytes.store_u32_le_slice(mut px, i * 4, answer)
+    }
+}
+
+@overflow(wrap)
+priv fn swapped(v: [f32; 32], c: dlist.Color) -> dlist.Color {
+    let to = dlist.Color { r: v[3], g: v[4], b: v[5], a: 1.0 }
+    let (own, from, want) = (hsl_of(c), hsl_of(dlist.Color { r: v[0], g: v[1], b: v[2], a: 1.0 }), hsl_of(to))
+    // Grays have no hue to be off by.
+    let turn = if own.s < 0.02 || from.s < 0.02 { 0.0 } else { (fract(own.h - from.h + 0.5) - 0.5).abs() * 2.0 }
+    let k: f32 = 1.0
+    for (off, may) in [(turn, v[7]), ((own.l - from.l).abs(), v[8]), ((own.s - from.s).abs(), v[9])] {
+        k = k.min(within(1.0 - (off - may) / v[10].max(0.01)))
+    }
+    if k <= 0.0 { return c }
+    let made = to
+    if v[6] < 4.0 {
+        let l = if v[6] == 2.0 { want.l } else { own.l }
+        let chroma = (1.0 - (2.0 * l - 1.0).abs()) * if v[6] == 3.0 { want.s } else { own.s }
+        made = dlist.Color { r: l + chroma * pure_hue(want.h), g: l + chroma * pure_hue(want.h + 2.0 / 3.0), b: l + chroma * pure_hue(want.h + 1.0 / 3.0), a: 1.0 }
+    }
+    dlist.Color { r: c.r + (made.r - c.r) * k, g: c.g + (made.g - c.g) * k, b: c.b + (made.b - c.b) * k, a: c.a }
+}
+
+/// Red of the pure hue `h`, around zero.
+@overflow(wrap)
+priv fn pure_hue(h: f32) -> f32 { ((fract(h) * 6.0 - 3.0).abs() - 1.0).max(0.0).min(1.0) - 0.5 }
+
+/// Blurs along `by`, a standard deviation in pixels, in steps whose reach doubles: four samples each, weighed 1, 3, 3
+/// and 1, add up to a smooth bell.
+@overflow(wrap)
+priv fn smear(mut l: Layer, mut s: FxScratch, by: geom.Vec2, to: Area) {
+    let sigma = by.len().min(600.0)
+    if !(sigma > 0.0) { return }
+    let dir = by.scale(1.0 / by.len())
+    // After n steps, the first with samples one pixel apart, the variance is (4^n - 1) / 4.
+    let n: u32 = 1
+    let var: f32 = 0.75
+    while var < sigma * sigma {
+        n += 1
+        var = var * 4.0 + 0.75
+    }
+    let gap = sigma / var.sqrt()
+    for _ in 0..n {
+        let b = keep_copy(l, mut s)
+        let half = dir.scale(gap * 0.5)
+        for y in to.y0..to.y1 {
+            let at = offset_in(view_of(l.area), to.x0, y)
+            let row = l.px.slice_mut(at, at + area_width(to) * 4)
+            let x = to.x0
+            let done: u64 = 0
+            while done < row.len {
+                let (px, py) = ([0.0f32; 8], [0.0f32; 8])
+                let sums = [std.simd.u16x16.splat(4u16), std.simd.u16x16.splat(4u16)]
+                for (far, w) in [(-3.0f32, 1u16), (-1.0, 3), (1.0, 3), (3.0, 1)] {
+                    for i in 0u64..8 {
+                        px[i] = x.to_f32() + i.to_f32() + 0.5 + half.x * far
+                        py[i] = y.to_f32() + 0.5 + half.y * far
+                    }
+                    let c = as_halves(seen_before(s.copy.px, b, px, py))
+                    sums[0] = sums[0] + (c & std.simd.u16x16.splat(255u16)) * std.simd.u16x16.splat(w)
+                    sums[1] = sums[1] + (c >> std.simd.u16x16.splat(8u16)) * std.simd.u16x16.splat(w)
+                }
+                let three = std.simd.u16x16.splat(3u16)
+                put_8(mut row, done, as_words((sums[0] >> three) | ((sums[1] >> three) << std.simd.u16x16.splat(8u16))))
+                done += 32
+                x += 8
+            }
+        }
+        l.touched = to
+        gap *= 2.0
+    }
+}
+
+/// Takes the average of the eight pixels around away from each, and as much more of itself.
+@overflow(wrap)
+priv fn sharpen(mut l: Layer, mut s: FxScratch, much: f32) {
+    let b = keep_copy(l, mut s)
+    let stride = b.level.w * 4
+    let k = (much.min(100.0) * 32.0).to_i32()
+    for y in l.touched.y0..l.touched.y1 {
+        let to = offset_in(view_of(l.area), l.touched.x0, y)
+        let from = (y - b.from.y0).to_u64() * stride + (l.touched.x0 - b.from.x0).to_u64() * 4
+        for i in 0..area_width(l.touched) {
+            let at = from + i * 4
+            let sums = [0u32, 0]
+            for p in [at - stride - 4, at - stride, at - stride + 4, at - 4, at + 4, at + stride - 4, at + stride, at + stride + 4] {
+                let c = std.bytes.load_u32_le(s.copy.px, p)
+                sums[0] += c & 0x00FF_00FF
+                sums[1] += (c >> 8u32) & 0x00FF_00FF
+            }
+            let own = std.bytes.load_u32_le(s.copy.px, at)
+            if own == 0 && sums[0] | sums[1] == 0 { continue }
+            let a = sharper(own >> 24u32, sums[1] >> 16u32, k)
+            let r = std.num.min(sharper(own, sums[0], k), a)
+            let g = std.num.min(sharper(own >> 8u32, sums[1], k), a)
+            let blue = std.num.min(sharper(own >> 16u32, sums[0] >> 16u32, k), a)
+            std.bytes.store_u32_le(mut l.px.items, to + i * 4, r | (g << 8u32) | (blue << 16u32) | (a << 24u32))
+        }
+    }
+}
+
+/// NaN counts as 0. The core has this and the next, too, but only inlined.
+@overflow(wrap)
+priv fn within(x: f32) -> f32 { if x >= 1.0 { 1.0 } else if x > 0.0 { x } else { 0.0 } }
+
+/// `k` of 256 parts `b`, the rest `a`.
+@overflow(wrap)
+priv fn mix_two(a: u32, b: u32, k: u32) -> u32 {
+    let low: u32 = 0x00FF_00FF
+    let even = ((a & low) * (256 - k) + (b & low) * k + 0x0080_0080) >> 8u32
+    let odd = ((a >> 8u32) & low) * (256 - k) + ((b >> 8u32) & low) * k + 0x0080_0080
+    (even & low) | (odd & 0xFF00_FF00)
+}
+
+/// The lowest byte of `own`, whose eight neighbours add up to the lower half of `sum`. `k` is in 1/256 of all of them.
+@inline
+@overflow(wrap)
+priv fn sharper(own: u32, sum: u32, k: i32) -> u32 {
+    let v = (own & 255).to_i32()
+    std.num.min(std.num.max(v + (((v * 8 - (sum & 0xFFFF).to_i32()) * k) >> 8), 0), 255).to_u32()
+}
+
+/// CC Sphere, after Skottie: the eye is 5.5 radii away, light is Phong's.
+@overflow(wrap)
+priv fn wrap_ball(mut l: Layer, mut s: FxScratch, v: [f32; 32], inv: geom.Mat, back: geom.Mat, to: Area) {
+    let b = keep_copy(l, mut s)
+    let scale = back.mean_scale() * v[2]
+    for y in to.y0..to.y1 {
+        let at = offset_in(view_of(l.area), to.x0, y)
+        let row = l.px.slice_mut(at, at + area_width(to) * 4)
+        for i in 0..row.len / 4 {
+            let p = inv.apply(geom.vec2((to.x0 + i.to_i32()).to_f32() + 0.5, y.to_f32() + 0.5))
+            let e = [(p.x - v[0]) / v[2], (p.y - v[1]) / v[2], EYE]
+            let far = e[0] * e[0] + e[1] * e[1]
+            let edge = within((1.0 - far.sqrt()) * scale + 0.5)
+            let sum: u32 = 0
+            if edge > 0.0 {
+                // The far side first.
+                for (bit, side) in [(2.0f32, 1.0f32), (1.0, -1.0)] {
+                    if v[5] != 3.0 && v[5] != bit { continue }
+                    let c = ball_side(v, e, far.min(0.9999), side, s.copy.px, b, back)
+                    sum = c + mul_px(sum, 255 - (c >> 24u32))
+                }
+                sum = mul_px(sum, unit_byte(edge))
+            }
+            std.bytes.store_u32_le_slice(mut row, i * 4, sum)
+        }
+    }
+}
+
+priv const EYE: f32 = -5.5
+
+/// What the ray `e` hits, on the side of the eye for `side` -1 and beyond for 1.
+@overflow(wrap)
+priv fn ball_side(v: [f32; 32], e: [f32; 3], far: f32, side: f32, px: Vec<u8>, b: Before, back: geom.Mat) -> u32 {
+    let a = far + EYE * EYE
+    let half = EYE * EYE
+    let t = (half + side * (half * half - a * (half - 1.0)).max(0.0).sqrt()) / a
+    let n = [e[0] * t, e[1] * t, EYE * t - EYE]
+    let r = [0.0f32; 3]
+    for k in 0u64..3 { r[k] = v[6 + k * 3] * n[0] + v[7 + k * 3] * n[1] + v[8 + k * 3] * n[2] }
+    // Around, from the back, and down, both 0..1.
+    let wide = geom.vec2(r[0], r[2]).len().max(1e-6)
+    let turn = geom.arc_sine(r[0].abs().min(r[2].abs()) / wide) * (0.5 / std.f32.PI)
+    if r[0].abs() > r[2].abs() { turn = 0.25 - turn }
+    if r[2] < 0.0 { turn = 0.5 - turn }
+    if r[0] < 0.0 { turn = -turn }
+    let down = geom.arc_sine(r[1].abs().min(1.0)) / std.f32.PI
+    let q = back.apply(geom.vec2(inside(fract(0.5 + turn), v[3]), inside(0.5 + if r[1] < 0.0 { -down } else { down }, v[4])))
+    let c = std.simd.u32x8.lane(seen_before(px, b, [q.x; 8], [q.y; 8]), 0)
+    if c == 0 { return 0 }
+    let (ambient, diffuse, specular) = (v[15], v[16], v[17])
+    let lit = 0.0
+    let shine = 0.0
+    if diffuse > 0.0 || specular > 0.0 {
+        // The light turns with the side, so that the inside is lit from within.
+        let light = [v[19] * -side, v[20] * -side, v[21] * -side]
+        let on = light[0] * n[0] + light[1] * n[1] + light[2] * n[2]
+        lit = diffuse * on.max(0.0)
+        // The ray meets the light mirrored by the ball.
+        let dot = 0.0
+        for k in 0u64..3 { dot += e[k] * (-light[k] * side + 2.0 * on * side * n[k]) }
+        shine = specular * geom.power((dot / a.sqrt()).max(0.0), v[18]).min(1.0)
+    }
+    let alpha = (c >> 24u32).to_f32()
+    let out = c & 0xFF00_0000
+    for k in 0u64..3 {
+        let shift = k.to_u32() * 8
+        let x = ((c >> shift) & 255).to_f32() * (ambient + lit * v[22 + k]) + shine * v[22 + k] * alpha
+        out |= (x + 0.5).max(0.0).min(alpha).to_u32() << shift
+    }
+    out
+}
