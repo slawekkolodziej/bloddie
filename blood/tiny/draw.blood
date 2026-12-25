@@ -46,14 +46,28 @@ priv fn shape(mut p: Player, id: u32, m: geom.Mat, mut to: geom.Path) {
         let run = next_on(mut p)
         if run == 0 { break }
         let verb: geom.Verb = match run & 3 { 0 => .Move, 1 => .Line, 2 => .Cubic, _ => .Close }
-        for _ in 0..run >> 2 { to.verbs.push(verb) }
+        add_verbs(verb, (run >> 2).to_u64(), mut to.verbs)
     }
-    p.v.clear()
-    track(mut p, grid)
-    let n = p.v.len() / 2
-    to.pts.reserve(n)
-    for i in 0..n { to.pts.push(m.apply(geom.vec2(p.v[i * 2], p.v[i * 2 + 1]))) }
+    let k = place(mut p)
+    points(p.tape.view_of()[k.a..k.a + k.d], p.tape.view_of()[k.b..k.b + k.d], k.x, m.mul(geom.Mat.scaling(grid, grid)), mut to.pts)
     p.at = back
+}
+
+priv fn add_verbs(verb: geom.Verb, n: u64, mut to: Vec<geom.Verb>) {
+    to.reserve(n)
+    for _ in 0..n { to.push(verb) }
+}
+
+/// Adds points `x` of the way from `a` to `b`, through `m`.
+@overflow(wrap)
+priv fn points(a: [u32], b: [u32], x: f32, m: geom.Mat, mut to: Vec<geom.Vec2>) {
+    let n = a.len / 2
+    to.reserve(n)
+    for i in 0..n {
+        let at = geom.vec2(whole(a[i * 2]), whole(a[i * 2 + 1]))
+        if x > 0.0 { at = at.lerp(geom.vec2(whole(b[i * 2]), whole(b[i * 2 + 1])), x) }
+        to.push(m.apply(at))
+    }
 }
 
 /// A path that is in the list from here on.

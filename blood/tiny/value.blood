@@ -43,10 +43,14 @@ priv fn along(p: Player, at: u64, s: f32) -> f32 {
 /// When the key at a place of the tape is.
 priv fn time_at(p: Player, i: u64) -> f32 { whole(on(p, 6 + on(p, i).to_u64())) / 64.0 }
 
-/// Adds what a track is now to `p.v`.
+/// Where a track is: `x` of the way from the `d` numbers at `a` to those at `b`.
+@derive(Copy)
+priv struct Place { a: u64, b: u64, d: u64, x: f32 }
+
+/// Finds that for the track that is next, and goes on after it.
 @inline(never)
 @overflow(wrap)
-priv fn track(mut p: Player, grid: f32) {
+priv fn place(mut p: Player) -> Place {
     let d = next_on(mut p).to_u64()
     let n = next_on(mut p).to_u64()
     let (lo, hi) = (0u64, n)
@@ -63,14 +67,9 @@ priv fn track(mut p: Player, grid: f32) {
         }
     }
     let a = p.at + lo * d
-    let b = if x == 0.0 { a } else { a + d }
     p.at += n * d
-    if p.at > p.tape.len() || d > p.tape.len() { return }
-    p.v.reserve(d)
-    for k in 0..d {
-        let v = whole(p.tape[a + k])
-        p.v.push((v + (whole(p.tape[b + k]) - v) * x) * grid)
-    }
+    if n == 0 || p.at > p.tape.len() { return Place { a: 0, b: 0, d: 0, x } }
+    Place { a, b: if x == 0.0 { a } else { a + d }, d, x }
 }
 
 /// Reads a value into `p.v`.
@@ -79,7 +78,11 @@ priv fn value(mut p: Player) {
     p.v.clear()
     let n = next_on(mut p)
     let grid = next_grid(mut p)
-    for _ in 0..n { if p.at < p.tape.len() { track(mut p, grid) } else { break } }
+    for _ in 0..n {
+        let k = place(mut p)
+        if k.d == 0 { break }
+        for i in 0..k.d { let v = whole(p.tape[k.a + i]); p.v.push((v + (whole(p.tape[k.b + i]) - v) * k.x) * grid) }
+    }
 }
 
 /// A value of one number, or of two.
