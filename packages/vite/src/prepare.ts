@@ -34,8 +34,7 @@ export const kb = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`
 const zipped = (data: Uint8Array | string) => gzipSync(data, { level: 9 }).length
 
 /** With `segment`, also as elements, which takes longer: all frames are compared. */
-export async function prepare(file: string, moment: Moment | undefined, limits: Limits, segment?: readonly number[]): Promise<Prepared> {
-  const source = await readFile(file)
+export async function prepare(file: string, source: Uint8Array, moment: Moment | undefined, limits: Limits, segment?: readonly number[]): Promise<Prepared> {
   const extension = /\.[^.]*$/.exec(file)![0]
   const name = basename(file, extension)
   const before = extension === '.lottie' ? source.length : zipped(source)

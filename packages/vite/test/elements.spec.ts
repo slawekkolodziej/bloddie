@@ -1,9 +1,11 @@
 import { expect, test, type Page } from '@playwright/test'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createServer } from 'vite'
 import { convert } from '../src/convert.ts'
 import { ends, needsEngine, write } from '../src/elements.ts'
 import { dataUri } from '../src/prepare.ts'
 import { mention } from '../src/scripts.ts'
+import { crossing } from './crossing.ts'
 import { apart } from './pixels.ts'
 
 /** Where the box is, from the middle of the element with this id, and how wide the picture is. */
@@ -146,6 +148,36 @@ test('an import gets elements if it asks for them', async ({ page }) => {
   expect(await page.locator('#here canvas').count()).toBe(0)
   await stop(page, 1000)
   expect((await at(page, 'here>*')).width).toBe(300)
+})
+
+test('in development, what asks for CSS is what a build makes of it', async ({ page }, info) => {
+  await page.goto('css/script.html')
+  const built = await page.locator('#here').innerHTML()
+  const root = info.outputPath('site') + '/'
+  mkdirSync(root, { recursive: true })
+  const put = (name: string, text: string) => writeFileSync(root + name, text)
+  const inputs = new URL('.site/css/', import.meta.url)
+  for (const name of ['crossing.json', 'css.js', 'script.html']) put(name, readFileSync(new URL(name, inputs), 'utf8'))
+  put('tags.html', '<bloddie-player id="asked" src="crossing.json" autoplay loop render="css"></bloddie-player><bloddie-player id="other" src="crossing.json" autoplay loop></bloddie-player>')
+  const { default: bloddie } = (await import('../dist/index.js' as string)) as typeof import('../src/plugin.ts')
+  // Playwright's Firefox does not survive the WebSocket for hot reloads.
+  const server = await createServer({ root, configFile: false, logLevel: 'error', cacheDir: root + 'cache', server: { host: '127.0.0.1', port: 0, watch: null, ws: false, hmr: false }, plugins: [bloddie()] })
+  try {
+    await server.listen()
+    const [url] = server.resolvedUrls!.local
+    await page.goto(url + 'script.html')
+    await expect.poll(() => page.locator('#here').innerHTML()).toBe(built)
+    await page.goto(url + 'tags.html')
+    await expect.poll(() => page.evaluate(() => !!document.querySelector<any>('#other').player?.info)).toBe(true)
+    expect(await page.evaluate(() => document.querySelector('#asked')!.getAnimations({ subtree: true }).length)).toBeGreaterThan(0)
+    // An edited file is another one.
+    const before = await page.locator('#asked').innerHTML()
+    put('crossing.json', JSON.stringify({ ...crossing, fr: crossing.fr / 2 }))
+    await page.goto(url + 'tags.html')
+    expect(await page.locator('#asked').innerHTML()).not.toBe(before)
+  } finally {
+    await server.close()
+  }
 })
 
 test('what leaves the picture stays one thing', async () => {
