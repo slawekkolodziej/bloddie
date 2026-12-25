@@ -120,19 +120,25 @@ bloddie({ fonts: 'src/fonts' })                            // only those
 The build turns the text into shapes, so nobody downloads the font. `path` is a file, a folder, or several of them. A font has to have the name that the animation says, or its
 family, weight and style: another one never takes its place. Without it the engine plays the animation, with the fonts of whoever looks at it.
 
-A system font is only there on some machines, so the build says which one it was, and has the command that copies it into the project:
+A system font is only there on some machines, and without it, on CI for example, the page gets the engine. So a build in a terminal offers to save the letters that an animation
+uses in the animation itself, as After Effects can do, too:
 
 ```
-  hero.json: text in the system font "Inter SemiBold" (/usr/share/fonts/inter/Inter-SemiBold.otf).
-  A machine without it, CI for example, gives the pages of such an animation the full engine instead.
-  To get the same result everywhere, add the font to the project. If its license allows copies (those of fonts that come with Windows or macOS usually do not):
-    mkdir -p src/fonts && cp "/usr/share/fonts/inter/Inter-SemiBold.otf" src/fonts/
-    bloddie({ fonts: { path: 'src/fonts', allowSystemFonts: true } })
+  "Inter SemiBold": Copyright 2020 The Inter Project Authors
+  License: This Font Software is licensed under the SIL Open Font License, Version 1.1. (https://openfontlicense.org)
+  Embedding in documents: installable
+Save the letters of "Inter SemiBold" in src/hero.json? The build won't need the font any more. [y/N]
 ```
 
-**Not every font may be copied.** Read its license before you add it to a repository. Microsoft says that [fonts of Windows](https://learn.microsoft.com/en-us/typography/fonts/font-faq)
-may not go to other computers or servers, and Apple's San Francisco is only for designs of apps on its own systems. Fonts under the
-[SIL Open Font License](https://openfontlicense.org), like most of Google Fonts, can be copied along with their license.
+- It asks once for each file, at the end of the build. No answer within 30 seconds is a no. In development, Vite has the key `g` for it.
+- Only the letters go into the file, and everything else in it stays as it is. The build looks the same afterwards, or it does not ask. Other players find the letters, too, but do
+  not know which of them are closer together (kerning), as with files from After Effects.
+- What it shows is what the font says about itself, and no advice. If you change the text later, the build needs the font for letters that are new.
+- `fonts: { allowSystemFonts: true, ask: false }` never asks, and neither do builds with `CI` set. Files in `node_modules`, outside of the project or ignored by Git are not offered.
+
+The other way is to put the font into the project and name it in `path`, if its license allows that. Microsoft says that [fonts of Windows](https://learn.microsoft.com/en-us/typography/fonts/font-faq)
+may not go to other computers or servers. Apple's San Francisco is only for designs of apps on its own systems. Fonts under the [SIL Open Font License](https://openfontlicense.org), like
+most of Google Fonts, can be copied along with their license.
 
 TrueType, OpenType, WOFF, WOFF2 and collections (`.ttc`) work. A variable font has only the weight that it starts with. Arabic, Hebrew, Hindi and other scripts whose letters join or go
 to the left, and emoji, need the engine. Builds download nothing: save a font that an animation has at a URL next to it.

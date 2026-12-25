@@ -138,6 +138,26 @@ pub fn Face.card(f: Face) -> Card {
     c
 }
 
+/// What it says about itself in English, or else in the first language it has: 0 is the copyright, 4 its name, 13 the
+/// license, and 14 where that is.
+pub fn Face.says(f: Face, what: u32) -> str {
+    let b = table(f, T_NAME)
+    let texts = rest(b, word(b, 4).to_u64())
+    let found = ""
+    for i in 0..std.num.min(word(b, 2), 1024) {
+        let at = 6 + i.to_u64() * 12
+        if word(b, at + 6) != what { continue }
+        let english = word(b, at) == 3 && word(b, at + 4) == 0x409
+        if !found.is_empty() && !english { continue }
+        let s = name_text(part(texts, word(b, at + 10).to_u64(), std.num.min(word(b, at + 8), 4096).to_u64()), word(b, at) != 1)
+        if !s.is_empty() { found = s }
+    }
+    found
+}
+
+/// `fsType`: whether it may be part of documents.
+pub fn Face.embedding(f: Face) -> Option<u32> { let os2 = table(f, T_OS2); if os2.len() < 10 { .None } else { .Some(word(os2, 8)) } }
+
 /// Without line breaks and tabs, which lists of names are made with.
 priv fn name_text(b: [u8], wide: bool) -> str {
     let s = ""

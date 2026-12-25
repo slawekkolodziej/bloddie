@@ -244,12 +244,14 @@ export class BloddiePlugin implements RspackPluginInstance {
       }
     })
 
-    compiler.hooks.done.tap(NAME, () => {
-      const lines = all.report()
+    compiler.hooks.done.tap(NAME, (stats) => {
+      const once = !compiler.watchMode
+      const lines = all.report(once ? 'end' : 'build')
       const text = ['Lottie animations:', ...lines].join('\n  ')
       // Rsbuild keeps what plugins say to itself, unless it is an error.
       const rsbuild = options.plugins.some((plugin) => plugin?.constructor?.name.startsWith('Rsbuild'))
       if (lines.length) rsbuild ? console.log(text) : logger.info(text)
+      if (once && !stats.hasErrors()) all.saveAtEnd()
     })
   }
 }

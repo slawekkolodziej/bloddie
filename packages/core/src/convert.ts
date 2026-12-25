@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import type { Elements } from './elements.ts'
 import type { Named } from '../../tiny/parts.ts'
+import { lettered, type Lettered } from './letters.ts'
 import { letter, type FontFile, type FontUse } from './fonts.ts'
 
 /** Those of blood/precompile. */
@@ -28,6 +29,9 @@ export interface Exports {
   bc_pick(h: bigint, cards: number, cardsLen: number): number
   bc_used(h: bigint): number
   bc_font(h: bigint, index: number, which: number, name: number, nameLen: number, ptr: number, len: number, unpacked: number, unpackedLen: number): number
+  bc_terms(h: bigint): number
+  bc_letters(h: bigint, ptr: number, len: number): number
+  bc_astray(h: bigint, ptr: number, len: number): number
   bc_out(h: bigint, ptr: number, len: number): number
 }
 
@@ -49,6 +53,8 @@ export interface ConvertOptions {
   slots?: boolean
   /** The theme that everything has, if not the one that the file starts with. */
   theme?: string
+  /** With `film`: also the animation itself with the letters that it takes from fonts. */
+  letters?: boolean
 }
 
 /** Which colors a compiled file has: those of a theme, if not of the one it starts with, and whether scripts can change them. */
@@ -101,6 +107,7 @@ export interface Converted {
   fonts: FontUse[] | undefined
   /** Whether it has slots. Without the engine they keep their values. */
   slots: boolean
+  lettered: Lettered | undefined
   /** Bits of the engine's modules that it takes to draw it. */
   modules: number
   width: number
@@ -156,7 +163,7 @@ function slotsIn(text: string) {
  * Fails if it is no Lottie file, or one that the player would not take either. Nothing else runs meanwhile, which can
  * be seconds: builds use `convert` of apart.ts.
  */
-export async function convertHere(source: Uint8Array, { load, fonts, still: moment, elements: segment, film: wanted, slots: open, theme }: ConvertOptions = {}, precompile = compiler()): Promise<Converted> {
+export async function convertHere(source: Uint8Array, { load, fonts, still: moment, elements: segment, film: wanted, slots: open, theme, letters }: ConvertOptions = {}, precompile = compiler()): Promise<Converted> {
   const own = start(precompile)
   const { x, put } = own
   const h = x.bc_open(...put(source))
@@ -205,6 +212,7 @@ export async function convertHere(source: Uint8Array, { load, fonts, still: mome
     if (length < 0) filmProblem = text(all)
     else film = { ...(stiff && { stiff }), data: Buffer.concat([all.subarray(start), tail]), facts: Object.fromEntries((named ? [['slots', 1]] : []).concat(text(all.subarray(0, start)).trim().split(' ').filter(Boolean).map((fact) => [fact.split('=')[0]!, Number(fact.split('=')[1])]))) }
   }
+  const inside = letters ? (film ? await lettered(own, h, source, (data) => convertHere(data, { film: true, ...(load && { load }) }, precompile)) : { problem: filmProblem!, terms: [] }) : undefined
   let still: Still | undefined
   let stillProblem: string | undefined
   if (moment) {
@@ -238,5 +246,5 @@ export async function convertHere(source: Uint8Array, { load, fonts, still: mome
   }
   // Only the engine knows what to do then.
   if (themeless) [still, elements, film, stillProblem, elementsProblem, filmProblem] = [undefined, undefined, undefined, themeless, themeless, themeless]
-  return { still, stillProblem, elements, elementsProblem, film, filmProblem, fonts: used?.(), slots: !!slots, modules: modules!, width: width!, height: height!, frameRate: frameRate!, firstFrame: firstFrame!, lastFrame: lastFrame! }
+  return { still, stillProblem, elements, elementsProblem, film, filmProblem, fonts: used?.(), slots: !!slots, lettered: inside, modules: modules!, width: width!, height: height!, frameRate: frameRate!, firstFrame: firstFrame!, lastFrame: lastFrame! }
 }

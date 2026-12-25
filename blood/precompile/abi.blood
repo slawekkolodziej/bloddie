@@ -31,6 +31,15 @@ pub fn bc_film(h: u64, slots: u32) -> i32 { film(h, slots != 0) }
 @export("bc_theme")
 pub fn bc_theme(h: u64, name: [u8]) -> i32 { theme(h, name) }
 
+@export("bc_letters")
+pub fn bc_letters(h: u64, src: [u8]) -> i32 { letters(h, src) }
+
+@export("bc_astray")
+pub fn bc_astray(h: u64, file: [u8]) -> i32 { astray(h, file) }
+
+@export("bc_terms")
+pub fn bc_terms(h: u64) -> i32 { terms(h) }
+
 @export("bc_slots")
 pub fn bc_slots(h: u64) -> i32 { slots(h) }
 

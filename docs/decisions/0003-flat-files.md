@@ -152,6 +152,14 @@ of letters differ, less than between Chromium with and without hinting. 390,000 
 A font has to have the right name, or family, weight and slant. What stands in for a missing one in a browser is not the author's choice either, but it is the reader's own font, and a
 build has no reader. So nothing stands in, and the engine plays the file. System fonts are only used if the option says so: a build must not depend on the machine without a word.
 
+**Letters in the file.** Instead of copying a font into a project, which many licenses forbid, a build offers to write the outlines of the letters that an animation shows into its `chars`
+(`blood/precompile/letters.blood`). Other players know that list from After Effects. It has one width for each letter and no place for pairs, and 13 of 23 files with text in free fonts have
+words with kerning, up to 6% of the size. So a letter can have a key of our own, `"bloddie:kern": [86, -7.4]`: the character that comes next, and how much further away it is, in
+hundredths of the size. The compiler and the engine use it where they would have a word in one piece, so it looks as with the font. The specification of Lottie allows other data in
+all objects, none of its schemas forbids it, and lottie-web, dotlottie-web and Skottie draw the same pixels with and without it. The engine has 0.25 KB more for it. A build only
+offers it if the file it would write, compiled without any font, looks like the one with the font: 21 of the 23 do. One measures its own text with scripts, the other has two fonts of
+one name. lottie-web draws nothing for a letter that is missing, so it is always all fonts of a file.
+
 **Slots and themes.** A color that never changes is three numbers in a compiled file. For pages with `setSlot()` or themes the build compiles everything a second time, with other colors in
 the slots: the two files may only differ in such numbers, and the second one has to look like the engine as well. So nothing has to know which steps of the compiler keep a color as it is; if one
 does not, the file goes to the engine. The file then says where the colors of each slot are, and what every theme has for them. `raster-slots.js` or `canvas-slots.js` write them over

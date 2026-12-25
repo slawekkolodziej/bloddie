@@ -63,6 +63,14 @@ test "glyphs are outlines or compositions" {
     assert c.glyphs[2].comp == model.NONE
 }
 
+test "a glyph has its own places for what comes next, and nonsense there does nothing" {
+    let glyphs = "{\"ch\":\"A\",\"bloddie:kern\":[86,-7.5,87,1]},{\"ch\":\"B\",\"bloddie:kern\":[86]},{\"ch\":\"C\",\"bloddie:kern\":{\"a\":\"b\"}},{\"ch\":\"D\"}"
+    let c = with_layers("", ",\"chars\":[$glyphs]")?.comp
+    let k = c.glyphs[0].kern
+    assert k.len == 2 && c.nums[k.at] == 86.0 && c.nums[k.at + 1] == -7.5 && c.nums[k.at + 3] == 1.0
+    for i in 1u64..4 { assert c.glyphs[i].kern.len == 0 }
+}
+
 test "weights come from style names" {
     for (style, weight) in [("Bold", 700u32), ("Regular", 400), ("ExtraBold", 800), ("Semi Bold", 600), ("Light Italic", 300), ("", 400)] {
         assert font_weight(style, 0) == weight

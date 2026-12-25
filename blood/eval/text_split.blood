@@ -67,6 +67,10 @@ priv fn split(mut ev: Evaluator, mut w: Typing, comp: model.Comp, doc: model.Tex
                 continue
             }
         }
+        if whole && glyph != model.NONE && w.units.len() > 0 && !starts_line(w) {
+            let last = w.units.len() - 1
+            w.units[last].advance = kern(comp, w.units[last], shown, own)
+        }
         joins = false
         length = 1
         w.units.push(Unit {
@@ -75,6 +79,21 @@ priv fn split(mut ev: Evaluator, mut w: Typing, comp: model.Comp, doc: model.Tex
             space, breaks: space && c != 0xA0 || ends_word(c), dir
         })
     }
+}
+
+/// How much further than its width `u` goes before `c`, if both have the same size.
+@inline(never) @overflow(wrap)
+priv fn kern(comp: model.Comp, u: Unit, c: u32, size: f32) -> f32 {
+    let x: f32 = 0.0
+    if u.glyph != model.NONE && u.size == size {
+        let all = comp.glyphs[u.glyph.to_u64()].kern
+        while all.len > 0 {
+            all.len -= 1
+            if comp.nums[all.at] == c.to_f32() { x = comp.nums[all.at + 1] * size * 0.01 }
+            all.at += 2
+        }
+    }
+    x
 }
 
 /// Marks a unit that has no picture anywhere: a space missing from the embedded glyphs.

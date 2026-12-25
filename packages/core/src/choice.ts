@@ -1,9 +1,11 @@
 /** What can become of an animation, by itself, and what a build says about it. Knows no bundler and no page. */
 import { readFileSync } from 'node:fs'
 import { relative } from 'node:path'
+import { ask, atEnd, canAsk, isEditable, session, type Offer, type Terminal } from './ask.ts'
+import { convert } from './apart.ts'
 import { compile, FULL, together } from './compiled.ts'
 import type { Colors, Moment } from './convert.ts'
-import { fontFiles, missingFonts, systemFonts, textIn, type FontFile, type Fonts, type FontUse, type Letters } from './fonts.ts'
+import { fontFiles, missingFonts, systemFonts, textIn, type FontFile, type Fonts, type FontUse, type Letters, type Saving } from './fonts.ts'
 import { loader, shrinker } from './images.ts'
 import { ends, needsEngine, segmentOf, type Attributes, type Backend, type Render } from './elements.ts'
 import { kb, prepare, type Limits, type Prepared } from './prepare.ts'
@@ -86,6 +88,9 @@ function kept<T>(make: (file: string, source: Buffer, ...more: any[]) => Promise
   }
 }
 
+/** Files that somebody has been asked about, with the font: once is enough, also when a server starts again. */
+const asked = session('asked', () => new Set<string>())
+
 export function choices(options: BloddieOptions, host: () => Host) {
   const limits = { ...STILL, ...(typeof options.still === 'object' && options.still) }
   const css = { ...CSS, ...(typeof options.css === 'object' && options.css) }
@@ -130,11 +135,11 @@ export function choices(options: BloddieOptions, host: () => Host) {
 
   /** Those that text needs, of all animations since the last report. */
   let letters: Letters[] = []
-  const place = () => ({ fonts: options.fonts, root: host().root, cwd: process.cwd(), call: host().call })
+  const place = () => ({ fonts: options.fonts, root: host().root, call: host().call })
 
   /** Keeps what became of it for the report. `how`: what plays it if it is not CSS, with `fonts`, which it may only be built with. */
   function tell(file: string, it: Prepared, no: string | undefined, how = `engine, ${it.report}`, fonts: FontUse[] = [], strict = false) {
-    letters.push(...(no === undefined ? it.fonts : fonts).map((use) => ({ ...use, name: name(file), ...(strict && { strict }) })))
+    letters.push(...(no === undefined ? it.fonts : fonts).map((use) => ({ ...use, name: name(file), file, ...(strict && { strict }) })))
     const made = it.elements && `CSS, ${kb(it.before)} -> ${kb(it.elements.size)} in the page, ${it.elements.count} elements, no player${it.images}${textIn(it.fonts)}${it.slots ? FIXED : ''}`
     reports.add(`${name(file)}: ${no === undefined ? made : `${how}; not CSS: ${no}`}`)
   }
@@ -145,16 +150,44 @@ export function choices(options: BloddieOptions, host: () => Host) {
     warned.add(line)
   }
 
-  /** The lines that are new since the last time. */
+  /** Files that nobody has been asked about yet. */
+  const offers = new Map<string, Offer>()
+  const mayAsk = !(typeof options.fonts === 'object' && options.fonts.ask === false)
+  /** Offers to save the letters of system fonts in the animations that `report` was about. */
+  async function save(...how: [terminal?: Terminal, seconds?: number]) {
+    const all = [...offers.values()]
+    offers.clear()
+    for (const { path, fonts } of all) for (const font of fonts) asked.add(`${path}\n${font}`)
+    await ask(all, async (path, source) => (await convert(source, { film: true, letters: true, load: load(path), fonts: fonts() })).lettered!, ...how)
+  }
+  let waiting = false
+  /** The same, once the process has nothing else to do. */
+  const saveAtEnd = () => {
+    if (!waiting && offers.size) atEnd(save)
+    waiting ||= !!offers.size
+  }
+
+  /** The lines that are new since the last time. `how`: when it can offer to save letters. */
   let told = new Set<string>()
   /** Whether it has said what `sharp` would do. */
   let advised = false
-  function report() {
+  function report(how?: Saving) {
     const all = new Set(reports)
     const missed = shrinking?.missed()
     if (missed && !advised) all.add(`${kb(missed)} of PNG and JPEG images stay as they are. With "sharp" in the project they would take about ${kb(missed * TYPICAL)}; "images: false" says that they should stay.`)
     advised ||= !!missed
-    for (const text of [systemFonts(letters, place()), missingFonts(letters, place())]) if (text) all.add(text.replaceAll('\n', '\n  '))
+    // Who said no has seen it.
+    letters = letters.filter(({ file, font, system }) => !system || !asked.has(`${file}\n${font}`))
+    const editable = new Map(letters.flatMap(({ file, path, system }) => (path && system && mayAsk ? [file!] : [])).map((file) => [file, isEditable(file, host().root)]))
+    if (how !== 'build' && canAsk()) {
+      for (const { file, name, font, path, system } of letters) {
+        if (!path || !system || !editable.get(file!)) continue
+        const { fonts } = offers.get(file!) ?? offers.set(file!, { path: file!, name, fonts: [] }).get(file!)!
+        if (!fonts.includes(font)) fonts.push(font)
+      }
+    } else if (how) how = 'build'
+    const system = [true, false].map((some) => systemFonts(letters.filter(({ file }) => !!editable.get(file!) === some), place(), some ? how : undefined))
+    for (const text of [...system, missingFonts(letters, place())]) if (text) all.add(text.replaceAll('\n', '\n  '))
     const fresh = [...all].filter((line) => !told.has(line))
     told = all
     reports.clear()
@@ -182,5 +215,5 @@ export function choices(options: BloddieOptions, host: () => Host) {
   /** How to get the fonts that a file lacks. */
   const lacking = (file: string, fonts: FontUse[] = []) => missingFonts(fonts.map((use) => ({ ...use, name: name(file) })), place())
 
-  return { limits, lacking, share, shared, settle, app: () => app, page: css.page, render: options.render ?? 'raster', name, forced, get, compile: compiled, objection, tell, warn, report }
+  return { limits, lacking, share, shared, settle, save, saveAtEnd, app: () => app, page: css.page, render: options.render ?? 'raster', name, forced, get, compile: compiled, objection, tell, warn, report }
 }

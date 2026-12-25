@@ -308,9 +308,10 @@ pub struct TextLayer {
 @derive(Copy, Eq, Show)
 pub struct Font { pub name: u32, pub family: u32, pub style: u32, pub src: u32, pub ascent: f32, pub weight: u32 }
 
-/// An embedded glyph (`chars`): outlines at size 100, or a precomp glyph placed by `transform`.
+/// An embedded glyph (`chars`): outlines at size 100, or a precomp glyph placed by `transform`. `kern` has pairs of a
+/// character that can come next in a word, and how much further away that is then than `width`.
 @derive(Copy, Eq, Show)
-pub struct Glyph { pub ch: u32, pub family: u32, pub style: u32, pub size: f32, pub width: f32, pub items: Span, pub comp: u32, pub transform: u32 = 0 }
+pub struct Glyph { pub ch: u32, pub family: u32, pub style: u32, pub size: f32, pub width: f32, pub items: Span, pub comp: u32, pub transform: u32 = 0, pub kern: Span = Span { at: 0, len: 0 } }
 
 pub struct Comp {
     pub width: f32
