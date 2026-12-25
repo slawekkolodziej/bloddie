@@ -81,6 +81,8 @@ Islands and components on a page share one player, the smallest that can play al
 why. A page rendered on demand is only put together by the server: there the console of the browser has the error, what came second stays its first picture, and
 if a script of such a page uses `Player` of `bloddie`, nobody notices that it is a second one.
 
+Sounds that are files next to the JSON take `./hero.json?bloddie&sound` there.
+
 What decides about the first frame belongs into the import there, and to see the picture in development:
 `'./hero.json?bloddie&segment=10,60'`, `&direction=-1` or `&still=42`. If the component says something else, there is no picture.
 

@@ -40,11 +40,17 @@ export function follow(animation: Animation, port: MessagePort) {
 const say = (port: MessagePort, what: FromScore, transfer: Transferable[] = []) => port.postMessage(what, transfer)
 
 function look(it: Followed, hidden: boolean, time: number) {
-  const { animation, port, anchor } = it
-  const { engine, info, frame, drawn, playing, visible, failed, options } = animation
+  const { port } = it
   const stop = () => {
     if (it.anchor) say(port, { anchor: (it.anchor = undefined) })
   }
+  const { heir } = it.animation
+  if (heir) {
+    stop()
+    Object.assign(it, { animation: heir, read: false })
+  }
+  const { animation, anchor } = it
+  const { engine, info, frame, drawn, playing, visible, failed, blends, options } = animation
   if (engine && !it.read) {
     it.read = true
     read(it, engine).catch(skipped)
@@ -52,7 +58,7 @@ function look(it: Followed, hidden: boolean, time: number) {
   const moved = frame - it.frame
   const turn = drawn !== it.drawn
   Object.assign(it, { frame, drawn })
-  if (!engine || failed || hidden || !visible || !playing) return stop()
+  if (!engine || failed || hidden || !visible || !playing || blends) return stop()
   if (!turn) return
   const { speed = 1, direction = 1, bounce, frameRate } = options
   const way = bounce ? moved || (anchor?.speed ?? 0) : speed * direction
@@ -74,6 +80,7 @@ async function read(it: Followed, engine: Engine) {
   const packed = file[0] === 80 || file[0] === 31
   // What is missing then has been said there.
   if ((await engine.extend(packed ? SOUND | ZIP : SOUND)).length) return
+  if (it.animation !== animation) return
   // It was moved to another engine.
   if (animation.engine !== engine) return void (it.read = false)
   const json = packed ? ask(engine, file, '') : file
@@ -94,7 +101,7 @@ async function read(it: Followed, engine: Engine) {
   for (let i = 0; i < files; i++) {
     fetched(engine, file, animation.url, text(i * 4), text(i * 4 + 2)).then((data) => {
       if (data.byteLength > MAX_BYTES) throw new Error('it is too large')
-      say(port, { file: i, data }, [data])
+      if (it.animation === animation) say(port, { file: i, data }, [data])
     }).catch(skipped)
   }
 }

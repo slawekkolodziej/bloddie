@@ -23,6 +23,7 @@ export interface Exports {
   bl_render(h: bigint, id: number, fresh: number, px: number, len: number, rect: number, n: number): number
   bl_glyph_want(h: bigint, id: number, index: number, out: number, n: number, nums: number, m: number): number
   bl_glyph(h: bigint, id: number, slot: number, w: number, height: number, ptr: number, len: number, nums: number, m: number): number
+  bl_machine(h: bigint, id: number, machine: bigint, op: number, a: number, b: number, name: number, len: number, value: number, valueLen: number, out: number, n: number): number
   bl_sound(h: bigint, data: number, len: number, name: number, nameLen: number, out: number, n: number): number
   bl_theme(h: bigint, id: number, name: number, len: number): number
   bl_slot(h: bigint, id: number, name: number, nameLen: number, json: number, jsonLen: number): number
@@ -180,7 +181,8 @@ export class Engine {
         loop: loops! > 1 ? loops! : !loops,
         speed: Math.abs(speed!),
         direction: speed! < 0 ? -1 : 1,
-        bounce: !!bounce,
+        bounce: !!(bounce! & 1),
+        stateMachine: bounce! > 1,
       },
       background: background ? `#${background.toString(16).padStart(8, '0')}` : undefined,
       warnings: texts(Text.Warning, warnings!).map(({ text }) => text),

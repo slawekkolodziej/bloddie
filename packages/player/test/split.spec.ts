@@ -71,9 +71,9 @@ test('files draw the same with only the modules they ask for as with everything'
   console.log(`${files.length} files; needed`, used)
   expect(different).toEqual([])
   expect(files.length).toBeGreaterThan(500)
-  // Only a page asks for sound, never a file.
-  const { sound, ...rest } = used
-  expect(sound).toBe(0)
+  // Only pages ask for these, never a file.
+  const { sound, machine, ...rest } = used
+  expect([sound, machine]).toEqual([0, 0])
   for (const count of Object.values(rest)) expect(count).toBeGreaterThan(0)
 })
 

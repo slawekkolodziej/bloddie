@@ -78,6 +78,10 @@ export class Stage {
         return this.#moved(animation)
       case Op.Size:
         return this.#guard(animation, () => animation.resize(message[2], message[3], message[4]))
+      case Op.Input:
+        // Without a machine nobody would ever take them out.
+        if (!animation.engine || animation.options.stateMachine) animation.inputs.push(message)
+        return animation.machine?.input()
       case Op.Listen:
         animation.listens = message[2]
         return
@@ -111,7 +115,16 @@ export class Stage {
   #add([, id, key, canvas, source, options]: ToWorker & { 0: Op.Add }) {
     let surface = this.#surfaces.get(key)
     if (!surface) this.#surfaces.set(key, (surface = { canvas: canvas!, context: undefined }))
-    const animation = new Animation(id, surface, source, options, () => this.#wake())
+    let animation = new Animation(id, surface, source, options, (run, instead) => {
+      if (instead) {
+        this.#animations.set(id, (animation = instead))
+        this.#moved(animation)
+      }
+      if (run) this.#guard(animation, run)
+      this.#wake()
+      this.#flush()
+      return this.#reduced
+    })
     this.#animations.set(id, animation)
     const bytes = animation.bytes()
     const look = (content: string) => foresee(content, this.#wasmUrl)
@@ -134,8 +147,7 @@ export class Stage {
     }
     if (!moved) this.#emit(animation, 'ready', animation.info!)
     // Before the commands that arrived while it was loading: those were given later.
-    const { autoplay } = animation.options
-    const begin = () => (this.#reduced && this.#respects(animation) ? animation.still() : autoplay && animation.command(Cmd.Play))
+    const begin = () => (this.#reduced && this.#respects(animation) ? animation.still() : animation.options.autoplay && animation.command(Cmd.Play))
     const steps = animation.setup(moved)
     if (!moved) steps.splice(1, 0, begin)
     for (const step of steps) if (!animation.failed) this.#guard(animation, step)
@@ -168,7 +180,9 @@ export class Stage {
 
   /** The canvas or the whole page went in or out of view. */
   #moved(animation: Animation) {
-    if (this.#active(animation)) return
+    const active = this.#active(animation)
+    animation.machine?.awaken(active)
+    if (active) return
     const { visible, options } = animation
     const { offscreen = 'pause', hiddenTab = 'pause' } = options
     this.#guard(animation, () => animation.leave(!(this.#hidden && hiddenTab === 'pause') && (visible || offscreen !== 'pause')))
@@ -290,6 +304,7 @@ export class Stage {
       if (moves) bits = animation.tick(now)
       if (bits & Tick.Draw || dirty) bits = (bits & ~Tick.Draw) | (animation.draw() ? Tick.Draw : 0)
     }
+    if (bits & (Tick.Looped | Tick.Completed) && animation.machine) bits = animation.machine.played(bits)
     if (moves && listens & Listen.Frame && animation.frame !== frame) this.#emit(animation, 'frame', animation.frame)
     if (listens & Listen.Loop && bits & Tick.Looped && animation.loops !== loops) this.#emit(animation, 'loop', animation.loops)
     if (bits & Tick.Draw) this.#renders++

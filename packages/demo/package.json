@@ -1,6 +1,7 @@
 {
   "name": "bloddie-demo",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": { "dev": "node serve.ts" },
   "dependencies": { "bloddie": "workspace:*" }

@@ -1,0 +1,2 @@
+/// State machines of dotLottie files: from inputs and events to orders for the player. No I/O, no clock.
+Package { name: "machine", caps: [], deps: [Dep { name: "model", caps: [] }] }

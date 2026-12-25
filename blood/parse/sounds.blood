@@ -168,7 +168,7 @@ pub fn unpacked(src: [u8], name: [u8]) -> Vec<u8> fails { Error } {
     if name.is_empty() {
         let m = new_loader(manifest(src, start))?
         let active: u32 = 0
-        return unpack(src, choose(src, start, b"", initial_id(m), mut model.Strings.new(), mut active), MAX_JSON)?
+        return unpack(src, choose(src, start, tail(src)?, initial_id(m), mut model.Strings.new(), mut active), MAX_JSON)?
     }
     let e = before(start)
     while walk(src, mut e) { if equal(base_name(path_of(src, e)), base_name(name)) { return unpack(src, e, MAX_ASSET_BYTES)? } }

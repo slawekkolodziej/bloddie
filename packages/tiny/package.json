@@ -1,6 +1,7 @@
 {
   "name": "@bloddie/tiny",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "Plays compiled files without an engine. Builds the players that the plugins put into pages",
   "scripts": { "build": "node build.ts" },
