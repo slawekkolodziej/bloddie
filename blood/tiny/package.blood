@@ -1,5 +1,5 @@
-/// Plays files of `flat` with `raster`, for browsers and pages where a canvas of the browser will not do. The
-/// alternative to packages/tiny/src/draw.ts, for the same files.
+/// Plays files of `flat` with `raster`, by the clock of the engine. A build without `dlist.PIXELS` is that clock alone, for
+/// packages/tiny/src/draw.ts, which draws the same files on a canvas of the browser.
 Package {
     name: "tiny"
     caps: []

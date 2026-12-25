@@ -9,7 +9,7 @@
     "bench": "pnpm --filter @bloddie/visual -s bench",
     "build:precompile": "scripts/build-precompile.sh",
     "build": "pnpm build:wasm && pnpm --filter bloddie build",
-    "build:vite": "pnpm build:precompile && pnpm --filter @bloddie/vite build",
+    "build:vite": "pnpm build:precompile && pnpm --filter @bloddie/tiny build && pnpm --filter @bloddie/vite build",
     "test": "pnpm --filter bloddie types && pnpm --filter bloddie test",
     "dev": "pnpm --filter bloddie-demo dev"
   }

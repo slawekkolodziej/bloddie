@@ -39,11 +39,19 @@ budget per canvas, and skipping frames that evaluate to the same display list.
 | `engine` | the C ABI in [abi.md](abi.md) | calls into all of the above; the only package with FFI |
 | `still` | `dlist.List` | SVG; build time only |
 | `sheets` | the lists of all frames | elements and their CSS; build time only |
-| `precompile` | Lottie | both of these, as wasm for Node; build time only |
+| `tween` | samples of numbers | keyframes that stay close to them; build time only |
+| `flat` | the lists of all frames | a compiled file: drawings with keyframed numbers; build time only |
+| `precompile` | Lottie | all of these, checked against the engine, as wasm for Node; build time only |
+| `tiny` | a compiled file + frame | `dlist.List`, and pixels with `raster`; a wasm of its own instead of `engine` |
 | `cli` | a file and a frame | PNG, timings; developer tool, never shipped |
 
 Dependencies only point down: `geom <- dlist <- raster`, `model <- {parse, expr}`, `{geom, dlist, model, expr} <- eval`,
-everything `<- engine`. At build time `dlist <- still <- sheets` and `{engine, still, sheets} <- precompile`.
+everything `<- engine`. At build time `dlist <- still <- sheets`, `tween <- {sheets, flat}` and
+`{engine, still, sheets, flat, tiny} <- precompile`.
+
+**Compiled files.** The Vite plugin turns most animations into files that need no engine ([0003](decisions/0003-flat-files.md)). Pages
+with them run the same element, `Player`, `Stage`, pacing and clock as all others: `packages/tiny/build.ts` bundles the player's worker
+with `engine.ts` replaced by one that calls `blood/tiny`, and for the 2D canvas also `animation.ts`. So a change to the worker reaches them, too.
 
 ## Rules that keep it fast
 
