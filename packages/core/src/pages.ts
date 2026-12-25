@@ -57,11 +57,13 @@ interface Tag {
 
 /** The animations in a page whose files are there: where their tags are, and what they need. */
 async function* tags(html: string, page: Page, choices: Choices): AsyncGenerator<Tag> {
-  for (const match of html.matchAll(TAG)) {
+  const all = [...html.matchAll(TAG)].flatMap((match) => {
     const attributes = attributesOf(match[1]!)
     const path = isLocal(attributes.src) && page.find(attributes.src)
-    if (path) yield { match, attributes, path, it: await choices.get(path, attributes) }
-  }
+    return path ? [{ match, attributes, path }] : []
+  })
+  all.forEach(({ path }) => choices.ahead(path))
+  for (const tag of all) yield { ...tag, it: await choices.get(tag.path, tag.attributes) }
 }
 
 /** The picture for before the engine. It would not have the same font. */

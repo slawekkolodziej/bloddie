@@ -24,13 +24,7 @@
   ],
   "peerDependencies": {
     "astro": ">=7",
-    "bloddie": "workspace:*",
-    "sharp": ">=0.33"
-  },
-  "peerDependenciesMeta": {
-    "sharp": {
-      "optional": true
-    }
+    "bloddie": "workspace:*"
   },
   "scripts": {
     "build": "node build.ts",
@@ -51,7 +45,6 @@
     "esbuild": "^0.28.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "sharp": "^0.35.6",
     "typescript": "^7.1.2"
   }
 }

@@ -20,7 +20,7 @@ const having = (png: Buffer, type: string, data: number[]) => Buffer.concat([png
 const pixels = (data: Buffer) => sharp(data).ensureAlpha().raw().toBuffer()
 
 test('flat ones lose nothing, soft ones hardly anything, and the rest of the file stays as it is', async ({}, info) => {
-  const { slim } = shrinker(75, { root: '/', cache: info.outputPath('cache') })
+  const { slim } = shrinker(80, { cache: info.outputPath('cache') })
   const webp = await sharp(photo).webp().toBuffer()
   const source = file(['png', flat], ['png', photo], ['webp', webp], ['png', photo], ['jpeg', await sharp(photo).jpeg({ quality: 95 }).toBuffer()])
   const { source: made, sizes } = await slim(source)
@@ -40,7 +40,7 @@ test('flat ones lose nothing, soft ones hardly anything, and the rest of the fil
 })
 
 test('those that move, have other colors, or gain nothing stay as they are', async ({}, info) => {
-  const { slim } = shrinker(75, { root: '/', cache: info.outputPath('cache') })
+  const { slim } = shrinker(80, { cache: info.outputPath('cache') })
   const same = async (type: string, data: Buffer) => {
     const source = file([type, data])
     expect((await slim(source)).source).toBe(source)
@@ -53,13 +53,19 @@ test('those that move, have other colors, or gain nothing stay as they are', asy
   await same('jpeg', await sharp(photo).toColourspace('cmyk').jpeg().toBuffer())
   await same('jpeg', await sharp(photo).withMetadata({ orientation: 6 }).jpeg({ quality: 95 }).toBuffer())
   await same('jpeg', await sharp(photo).jpeg({ quality: 10 }).toBuffer())
-  await same('png', Buffer.concat([photo.subarray(0, 60), Buffer.alloc(300)]))
-  const ours = file(['png', having(photo, 'cICP', [1, 13, 0, 1])])
-  expect((await slim(ours)).source).not.toBe(ours)
+  // Damaged ones, whatever their codecs do then.
+  const jpeg = await sharp(photo).jpeg({ quality: 95 }).toBuffer()
+  const scan = jpeg.indexOf(Buffer.from([0xff, 0xda]))
+  for (const damaged of [photo.subarray(0, 60), photo.subarray(0, photo.length / 2)]) await same('png', Buffer.concat([damaged, Buffer.alloc(300)]))
+  for (const damaged of [jpeg.subarray(0, 60), jpeg.subarray(0, scan)]) await same('jpeg', Buffer.concat([damaged, Buffer.alloc(300)]))
+  await same('jpeg', await sharp(photo).withIccProfile('p3').jpeg({ quality: 95 }).toBuffer())
+  // What says that it is as usual is not in the way.
+  const usual = [having(photo, 'cICP', [1, 13, 0, 1]), await sharp(photo).withIccProfile('srgb').png().toBuffer(), await sharp(photo).withIccProfile('srgb').withMetadata({ orientation: 1 }).jpeg({ quality: 95 }).toBuffer()]
+  for (const [i, data] of usual.entries()) expect((await slim(file(['png', data]))).sizes.after, `${i}`).toBeLessThan(data.length * 0.6)
 })
 
 test('an archive stays one, and the player finds the images in it', async ({}, info) => {
-  const { slim } = shrinker(75, { root: '/', cache: info.outputPath('cache') })
+  const { slim } = shrinker(80, { cache: info.outputPath('cache') })
   const json = file(['png', flat]).toString().replace(/"p":"[^"]*"/, '"p":"photo.png","e":0')
   const entry = (name: string, data: string | Buffer) => ({ name, flags: 0, time: 0, ...packed(Buffer.from(data as string)) })
   const both = json.replace('"assets":[', `"assets":[${JSON.stringify(JSON.parse(file(['png', flat]).toString()).assets[0]).replace('"id":"0"', '"id":"1"')},`)
@@ -78,25 +84,51 @@ test('an archive stays one, and the player finds the images in it', async ({}, i
   await expect(slim(damaged)).rejects.toThrow()
 })
 
+test('there can be more of them than threads', async ({}, info) => {
+  const { shrink } = shrinker(80, { cache: info.outputPath('cache') })
+  const all = await Promise.all(Array.from({ length: 40 }, (_, i) => drawn(`<circle cx="${i * 5}" cy="150" r="70" fill="#07f"/>`).png({ compressionLevel: 0 }).toBuffer()))
+  // One in between that says it is an image, but breaks off.
+  all.splice(20, 0, Buffer.concat([photo.subarray(0, 60), Buffer.alloc(300)]))
+  const made = await Promise.all(all.map((image) => shrink(image)))
+  for (const [i, image] of all.entries()) {
+    if (i === 20) expect(made[i]).toBe(image)
+    else expect((await pixels(made[i]!)).equals(await pixels(image)), `${i}`).toBe(true)
+  }
+  expect(new Set(made.map((image) => image.toString('latin1'))).size).toBe(41)
+})
+
+test('one with very many pixels keeps its size, and one with even more stays', async ({}, info) => {
+  const { shrink } = shrinker(80, { cache: info.outputPath('cache') })
+  const large = (width: number) => sharp(photo).resize(width, 3000, { fit: 'fill' }).jpeg({ quality: 95 }).toBuffer()
+  const eleven = await large(3700)
+  const made = await shrink(eleven)
+  expect(made.length).toBeLessThan(eleven.length / 2)
+  expect(await sharp(made).metadata()).toMatchObject({ width: 3700, height: 3000 })
+  // How colors are stored, in the settings of AV1.
+  const halved = (data: Buffer) => (data[data.indexOf('av1C') + 6]! & 12) === 12
+  expect(halved(made)).toBe(true)
+  expect(halved(await shrink(await sharp(photo).jpeg({ quality: 95 }).toBuffer()))).toBe(false)
+  const thirty = await large(10000)
+  expect(await shrink(thirty)).toBe(thirty)
+})
+
 test('later builds take what an earlier one has made, and other settings make their own', async ({}, info) => {
   const cache = info.outputPath('cache')
   const source = file(['png', photo])
-  const first = (await shrinker(75, { root: '/', cache }).slim(source)).source
+  const first = (await shrinker(80, { cache }).slim(source)).source
   expect(readdirSync(cache)).toHaveLength(1)
   const began = performance.now()
-  expect((await shrinker(75, { root: '/', cache }).slim(source)).source.equals(first)).toBe(true)
+  expect((await shrinker(80, { cache }).slim(source)).source.equals(first)).toBe(true)
   expect(performance.now() - began).toBeLessThan(100)
-  const [{ data: exact, type }] = imagesOf((await shrinker('lossless', { root: '/', cache }).slim(source)).source)
+  // Without it, the same comes out again.
+  expect((await shrinker(80, { cache: info.outputPath('other') }).slim(source)).source.equals(first)).toBe(true)
+  const [{ data: exact, type }] = imagesOf((await shrinker('lossless', { cache }).slim(source)).source)
   expect(type).toBe('webp')
   expect((await pixels(exact)).equals(await pixels(photo))).toBe(true)
-  expect(imagesOf((await shrinker(40, { root: '/', cache }).slim(source)).source)[0].data.length).toBeLessThan(imagesOf(first)[0].data.length)
+  expect(imagesOf((await shrinker(40, { cache }).slim(source)).source)[0].data.length).toBeLessThan(imagesOf(first)[0].data.length)
   expect(readdirSync(cache)).toHaveLength(3)
-  expect((await shrinker(false, { root: '/', cache }).slim(source)).source).toBe(source)
-})
-
-test('without sharp images stay, and it is known how many bytes that takes', async ({}, info) => {
-  const { slim, missed } = shrinker(75, { root: '/', cache: info.outputPath('cache') }, async () => undefined)
-  const source = file(['png', photo], ['png', photo])
-  expect((await slim(source)).source).toBe(source)
-  expect(missed()).toBe(photo.length)
+  expect((await shrinker(false, { cache }).slim(source)).source).toBe(source)
+  // A JPEG has lost something already, and would only get larger.
+  const jpeg = file(['jpeg', await sharp(photo).jpeg({ quality: 95 }).toBuffer()])
+  expect((await shrinker('lossless', { cache }).slim(jpeg)).source).toBe(jpeg)
 })

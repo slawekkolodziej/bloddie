@@ -105,12 +105,26 @@ test('a frame that takes longer than a refresh is shown at an even half of the r
     return (times.at(-1)! - times[0]!) / 29
   })
   // More than one refresh, and well within two.
-  await stand.add({ src: file({ fake: { slow: refresh * 1.2 } }), autoplay: true, loop: true, adaptiveResolution: false })
+  const fr = 1000 / refresh
+  await stand.add({ src: file({ fr, op: 100_000, fake: { slow: refresh * 1.2 } }), autoplay: true, loop: true, adaptiveResolution: false })
   await stand.waitFor('ready')
   await page.waitForTimeout(2000)
-  const { renders } = await stand.during(2000)
-  const rate = (renders / 2000) * refresh
-  console.log(`shown on ${rate.toFixed(2)} of the refreshes, one every ${refresh.toFixed(1)} ms`)
-  expect(rate).toBeGreaterThan(0.4)
-  expect(rate).toBeLessThan(0.6)
+  // The file has a frame for each refresh. So their numbers tell how many refreshes lie between two that were shown, by
+  // the clock of the worker and however late the page hears of it.
+  const frames = await page.evaluate(async () => {
+    const frames: number[] = []
+    window.players[0]!.on('frame', (frame) => frames.push(frame))
+    await new Promise((resolve) => setTimeout(resolve, 4000))
+    return frames
+  })
+  const steps = frames.slice(1).map((frame, i) => frame - frames[i]!)
+  // Now and then it tries every refresh for half a second, which is too much. In between, all steps are the same.
+  let even = 0
+  let longest = 0
+  for (const step of steps) longest = Math.max(longest, (even = Math.abs(step - 2) < 0.3 ? even + 1 : 0))
+  const usual = [...steps].sort((a, b) => a - b)[steps.length >> 1]!
+  console.log(`one frame every ${usual.toFixed(2)} refreshes of ${refresh.toFixed(1)} ms, ${longest} times in a row`)
+  expect(Math.abs(usual - 2)).toBeLessThan(0.3)
+  // Without ever longer waits between the tries it would be less than 20.
+  expect(longest).toBeGreaterThan(25)
 })

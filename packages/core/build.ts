@@ -1,5 +1,6 @@
 /** Builds what all adapters bring along into dist/, next to precompile.wasm and the players for compiled files. The player has to be built before. */
-import { readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { build } from 'esbuild'
@@ -14,6 +15,15 @@ await build({
 })
 writeFileSync(join(dist, 'still.css'), css)
 await build({ absWorkingDir: import.meta.dirname, bundle: true, format: 'esm', target: 'es2022', platform: 'node', logLevel: 'warning', entryPoints: ['src/worker.ts'], outdir: 'dist' })
+
+// The thread that writes images, with the codecs of jSquash as they are.
+const encode = join(dist, 'encode')
+mkdirSync(encode, { recursive: true })
+await build({ absWorkingDir: import.meta.dirname, bundle: true, format: 'esm', target: 'es2022', platform: 'node', logLevel: 'warning', minify: true, entryPoints: ['src/encoder.ts'], outdir: encode })
+const { resolve } = createRequire(import.meta.url)
+for (const [name, path] of [['avif', 'avif/codec/enc/avif_enc'], ['webp', 'webp/codec/enc/webp_enc_simd'], ['png', 'png/codec/pkg/squoosh_png_bg'], ['jpeg', 'jpeg/codec/dec/mozjpeg_dec']])
+  copyFileSync(resolve(`@jsquash/${path}.wasm`), join(encode, `${name}.wasm`))
+copyFileSync(join(import.meta.dirname, 'src/encoder.LICENSES.txt'), join(encode, 'LICENSES.txt'))
 
 const size = gzipSync(readFileSync(join(dist, 'element.js')), { level: 9 }).length
 // 1.4 KB of it are the class of the player, which a page then does not load again.

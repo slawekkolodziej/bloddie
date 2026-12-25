@@ -1,16 +1,12 @@
-/**
- * Makes the images in an animation smaller, once and for all that can become of it. Encoding is left to `sharp`, which a
- * project has or has not. Knows nothing about bundlers.
- */
+/** Makes the images in an animation smaller, once and for all that can become of it. Knows nothing about bundlers. */
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { crc32, deflateRawSync, inflateRawSync } from 'node:zlib'
-import type Sharp from 'sharp'
+import { fileURLToPath } from 'node:url'
+import { crc32, deflateRawSync, inflateRawSync, inflateSync } from 'node:zlib'
 import type { Images } from './choice.ts'
+import { pool } from './pool.ts'
 import type { Sizes } from './prepare.ts'
 
 /** How much smaller one has to get, to be another file than the original. */
@@ -18,23 +14,19 @@ const WORTH = 0.9
 /** How much larger one without loss may be than one with. */
 const NEARLY = 1.25
 
-/** Encoders that run at the same time. Three take 2.5 GB with the largest images, and all at once 4.5 GB. */
-const AT_ONCE = 3
+/** Bytes of a PNG for a million pixels, up to which it has flat colors rather than photos. */
+const FLAT = 30_000
+/** If AVIF takes less of a PNG than this, WebP without loss would take far more. */
+const PHOTO = 0.24
+/** If that takes fewer bytes than this for a million pixels, AVIF would hardly take less. */
+const TINY = 12_500
+/** Millions of pixels: more than this have colors at half the size, and more than that stay as they are, for the memory it takes. */
+const LARGE = 10
+const MOST = 24
+
+const encoders = new URL('../dist/encode/', import.meta.url)
 
 const hashOf = (...parts: (string | Uint8Array)[]) => parts.reduce((hash, part) => hash.update(part), createHash('sha256')).digest('hex').slice(0, 24)
-
-/** That of the project, or the one that Astro has brought. */
-async function find(root: string): Promise<typeof Sharp | undefined> {
-  const from = createRequire(join(root, 'package.json'))
-  const places = [() => from.resolve('sharp'), () => createRequire(import.meta.url).resolve('sharp'), () => createRequire(from.resolve('astro')).resolve('sharp')]
-  for (const place of places) {
-    try {
-      return (await import(pathToFileURL(place()).href)).default
-    } catch {
-      // The next one, or it lacks the part for this machine.
-    }
-  }
-}
 
 /** Writes a file that another build may read meanwhile. */
 export function keep(path: string, data: Uint8Array | string) {
@@ -47,71 +39,109 @@ const isPng = (data: Buffer) => data.length > 32 && data.readUInt32BE(0) === 0x8
 const isWebp = (data: Buffer) => data.toString('latin1', 8, 12) === 'WEBP'
 const isJpeg = (data: Buffer) => data.length > 32 && data.readUInt16BE(0) === 0xffd8
 
-/** Whether a PNG moves, or says more about its colors than that they are the usual ones, which could get lost. */
-function isOdd(data: Buffer) {
+/** Whether a color profile is the usual one. */
+const isUsual = (profile: Buffer) => /s\0?R\0?G\0?B/.test(profile.toString('latin1'))
+
+/** Millions of pixels, or nothing if it moves, has more than 8 bits, or colors other than the usual ones, which could get lost. */
+function millionsOf(data: Buffer): number | undefined {
+  return isPng(data) ? ofPng(data) : ofJpeg(data)
+}
+
+function ofPng(data: Buffer) {
+  if (data[24]! > 8) return
   let usual = false
   let gamma = false
   for (let at = 8; at + 12 <= data.length; at += 12 + data.readUInt32BE(at)) {
     const type = data.toString('latin1', at + 4, at + 8)
     if (type === 'IDAT') break
-    if (type === 'acTL') return true
+    if (type === 'acTL') return
     // Primaries and curve of sRGB.
-    if (type === 'cICP' && (data[at + 8] !== 1 || data[at + 9] !== 13)) return true
+    if (type === 'cICP' && (data[at + 8] !== 1 || data[at + 9] !== 13)) return
+    // Its name, a zero, and a byte that says how it is packed.
+    if (type === 'iCCP' && !isUsual(inflateSync(data.subarray(data.indexOf(0, at + 8) + 2, at + 8 + data.readUInt32BE(at))))) return
     if (type === 'sRGB') usual = true
     if (type === 'gAMA') gamma = data.readUInt32BE(at + 8) !== 45455
   }
-  return gamma && !usual
+  if (!gamma || usual) return (data.readUInt32BE(16) * data.readUInt32BE(20)) / 1e6
+}
+
+function ofJpeg(data: Buffer) {
+  const profile: Buffer[] = []
+  for (let at = 2; at + 10 <= data.length && data[at] === 0xff; at += 2 + data.readUInt16BE(at + 2)) {
+    const type = data[at + 1]!
+    const body = data.subarray(at + 4, at + 2 + data.readUInt16BE(at + 2))
+    const name = body.toString('latin1', 0, 11)
+    if (name === 'ICC_PROFILE') profile.push(body)
+    if (name.startsWith('Exif') && isTurned(body.subarray(6))) return
+    // The frame. Those three among them are tables.
+    if (type >= 0xc0 && type <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(type)) {
+      const [bits, components] = [body[0], body[5]!]
+      if (bits !== 8 || components > 3 || (profile.length && !isUsual(Buffer.concat(profile)))) return
+      return (body.readUInt16BE(1) * body.readUInt16BE(3)) / 1e6
+    }
+  }
+}
+
+/** Whether EXIF data says that it is to be shown another way up. */
+function isTurned(tiff: Buffer) {
+  const little = tiff[0] === 0x49
+  const short = (at: number) => (little ? tiff.readUInt16LE(at) : tiff.readUInt16BE(at))
+  const first = little ? tiff.readUInt32LE(4) : tiff.readUInt32BE(4)
+  for (let i = 0; i < short(first); i++) if (short(first + 2 + i * 12) === 0x0112) return short(first + 10 + i * 12) !== 1
+  return false
 }
 
 /** Finds the images that `file` only refers to. */
 export const loader = (file: string, shrink: (data: Buffer) => Promise<Buffer>) => (path: string) =>
   /^https?:/.test(path) ? undefined : readFile(join(dirname(file), path)).then((data) => shrink(data), () => undefined)
 
+/** One for all: what a build may take is for all of its plugins together. */
+let run: ReturnType<typeof pool> | undefined
+let version: string | undefined
+
+/** Another version of the codecs, or of these rules, makes other files. */
+const versionOf = () => hashOf(readFileSync(fileURLToPath(import.meta.url)), ...['encoder.js', 'avif.wasm', 'webp.wasm', 'png.wasm', 'jpeg.wasm'].map((name) => readFileSync(new URL(name, encoders))))
+
 /** Reads and writes images, and remembers in `cache` what became of each. */
-export function shrinker(setting: Images, { root, cache }: { root: string; cache: string }, load = find) {
-  let sharp: Promise<typeof Sharp | undefined> | undefined
+export function shrinker(setting: Images, { cache }: { cache: string }) {
   /** By content, as exporters write the same one many times. Nothing for those that stay. */
   const known = new Map<string, Promise<Buffer | undefined>>()
-  /** Bytes of those that nobody could make smaller. */
-  let missed = 0
 
-  async function encode(sharp: typeof Sharp, data: Buffer): Promise<Buffer | undefined> {
-    const { space, depth, icc, orientation = 1 } = await sharp(data).metadata()
-    if (!/^(srgb|b-w)$/.test(space!) || depth !== 'uchar' || orientation !== 1 || (icc && !/s\0?R\0?G\0?B/.test(icc.toString('latin1')))) return
-    const exact = await sharp(data).webp({ lossless: true, effort: 4 }).toBuffer()
-    if (setting === 'lossless') return exact
-    // At the same distance from the original AVIF is a third smaller than WebP, and keeps the edges between colors.
-    const close = await sharp(data).avif({ quality: setting as number, effort: 4, chromaSubsampling: '4:4:4' }).toBuffer()
+  async function encode(data: Buffer): Promise<Uint8Array | undefined> {
+    const millions = millionsOf(data)
+    if (!millions || millions > MOST) return
+    run ??= pool(new URL('encoder.js', encoders))
+    const write = (to: 'webp' | 'avif') => run!({ data, to, quality: setting === 'lossless' ? 100 : (setting as number), half: to === 'avif' && millions > LARGE }, millions)
+    if (!isPng(data)) return setting === 'lossless' ? undefined : write('avif')
+    if (setting === 'lossless') return write('webp')
+    // What is likely to win goes first, as it can spare the other one. Some PNGs are not packed at all.
+    const size = deflateRawSync(data, { level: 1 }).length
+    let close = size > millions * FLAT ? await write('avif') : undefined
+    if (close && close.length < size * PHOTO) return close
+    const exact = await write('webp')
+    if (exact.length < millions * TINY) return exact
+    close ??= await write('avif')
     return exact.length <= close.length * NEARLY ? exact : close
   }
 
-  /** A large image takes hundreds of megabytes while it is encoded, so only some are at a time. */
-  const lanes = Array.from({ length: AT_ONCE }, () => Promise.resolve())
-  let turn = 0
-  function queued<T>(job: () => Promise<T>) {
-    const lane = turn++ % AT_ONCE
-    const it = lanes[lane]!.then(job)
-    lanes[lane] = it.then(() => {}, () => {})
-    return it
-  }
-
   async function make(data: Buffer): Promise<Buffer | undefined> {
-    const it = await (sharp ??= load(root))
-    if (!it) {
-      missed += data.length
-      return
-    }
-    const kept = join(cache, `${hashOf(data, `${setting} ${JSON.stringify(it.versions)}`)}.image`)
-    let made: Buffer
+    const kept = join(cache, `${hashOf(data, `${setting} ${(version ??= versionOf())}`)}.image`)
+    let made: Uint8Array
     try {
       made = readFileSync(kept)
     } catch {
-      const smaller = isPng(data) && isOdd(data) ? undefined : await queued(() => encode(it, data)).catch(() => undefined)
+      let smaller: Uint8Array | undefined
+      try {
+        smaller = await encode(data)
+      } catch {
+        // It stays as it is, and the next build tries again: there may only have been too little memory.
+        return
+      }
       // An empty file stands for the original.
-      made = smaller && smaller.length < data.length * WORTH ? smaller : Buffer.alloc(0)
+      made = smaller && smaller.length < data.length * WORTH ? smaller : new Uint8Array()
       keep(kept, made)
     }
-    return made.length ? made : undefined
+    return made.length ? Buffer.from(made) : undefined
   }
 
   /** An image, or what it is already if there is nothing to gain. */
@@ -161,7 +191,7 @@ export function shrinker(setting: Images, { root, cache }: { root: string; cache
     return { source: sizes.after < sizes.before ? archive(all) : source, sizes }
   }
 
-  return { shrink, slim, missed: () => missed }
+  return { shrink, slim }
 }
 
 interface Entry {
