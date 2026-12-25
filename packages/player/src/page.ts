@@ -137,11 +137,23 @@ function create() {
   worker.onmessage = ({ data }: MessageEvent<FromWorker[]>) => {
     for (const [id, type, detail] of data) {
       if (type === 'stats') statsWaiters.splice(0).forEach((resolve) => resolve(detail))
+      else if (type === 'calls') note(detail)
       else clients.get(id)?.receive(type, detail)
     }
   }
   queue.unshift([Op.Init, absolute(config.wasmUrl), coming])
   flush()
+}
+
+/** Tells the worker when the page is called for a refresh, which its own browser may not. */
+function note(count: number) {
+  const times: number[] = []
+  const call = (now: number) => {
+    times.push(performance.timeOrigin + now)
+    if (times.length < count) requestAnimationFrame(call)
+    else send([Op.Calls, times])
+  }
+  requestAnimationFrame(call)
 }
 
 function flush() {

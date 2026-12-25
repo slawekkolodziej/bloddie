@@ -1,0 +1,109 @@
+/**
+ * Says when to draw the next frame. Browsers should call a worker once per refresh of the display, but WebKit has a
+ * plain timer of 15 ms there, which drifts through the refreshes and misses some. There the page says when it is
+ * called, now and then, and a timer of our own follows that.
+ */
+
+/** So many frames more that show a plain timer than the display settle it. */
+const VOTES = 20
+/** Calls of the page to note at first, or when they come faster or slower than before. */
+const MANY = 20
+const FEW = 3
+
+export class Clock {
+  /** Milliseconds between two refreshes. */
+  refresh = 1000 / 60
+  #ask: (calls: number) => void
+  #votes = 0
+  /** When the page is called on time, any one of them. */
+  #beat = 0
+  /** When to ask the page again, and for how many calls. */
+  #again = 0
+  #calls = MANY
+  #pause = 0
+  #late = false
+
+  constructor(ask: (calls: number) => void) {
+    this.#ask = ask
+  }
+
+  /** Calls back for the refresh after the one at `previous`. `cost`: how long the work will take. */
+  request(callback: (refresh: number) => void, previous: number, cost: number) {
+    const now = performance.now()
+    if (this.#votes > VOTES && now > this.#again) {
+      this.#again = Infinity
+      this.#ask(this.#calls)
+    }
+    if (this.#beat) {
+      const [refresh, wait] = this.next(now, previous, cost)
+      setTimeout(() => callback(refresh), wait)
+      return
+    }
+    requestAnimationFrame((time) => {
+      // A frame of the display begins a little before its callbacks run. The timer passes the current time.
+      this.#votes += Math.abs(performance.now() - time) < 0.05 ? 1 : -1
+      callback(time)
+    })
+  }
+
+  /**
+   * The next refresh to work for and how long to wait. The display takes what there is shortly before the page is
+   * called. So work ends in the middle between two calls, as far from both as can be.
+   */
+  next(now: number, previous: number, cost: number): [refresh: number, wait: number] {
+    const { refresh } = this
+    const start = this.#beat + refresh * 0.45 - Math.min(cost, refresh * 0.75)
+    // The one after the last, or else the first that is not much too late.
+    const n = Math.max(Math.round((previous - this.#beat) / refresh) + 1, Math.ceil((now - start) / refresh - 0.3))
+    // Timers are up to 2 ms late.
+    return [this.#beat + n * refresh, start + n * refresh - now - 1]
+  }
+
+  /** Learns from a frame that came `passed` after the last one, without much work in between. */
+  passed(passed: number) {
+    // Those that were missed must not count much.
+    if (!this.#beat) this.refresh += (passed - this.refresh) * (passed < this.refresh ? 0.1 : 0.02)
+  }
+
+  /** Takes the times at which the page was called. A busy page is called late, but never early. */
+  heard(times: number[]) {
+    const [a, b, c] = times as [number, number, number]
+    const first = times.length > FEW
+    const middle = (values: number[]) => values.sort((a, b) => a - b)[values.length >> 1]!
+    /** How long after a refresh the calls came, if there is one at `beat` and one every `refresh`. */
+    const lates = (beat: number, refresh: number) => times.map((time) => time - beat - Math.round((time - beat) / refresh) * refresh)
+    if (first) {
+      this.#beat = a
+      this.#pause = 125
+      const gap = middle(times.slice(1).map((time, i) => time - times[i]!))
+      let least = Infinity
+      for (let refresh = gap * 0.92; refresh < gap * 1.08; refresh += gap / 1000) {
+        // With the right one, most calls are about as early as the earliest.
+        const late = lates(a, refresh)
+        const spread = middle(late) - Math.min(...late)
+        if (spread < least) {
+          least = spread
+          this.refresh = refresh
+        }
+      }
+    }
+    const { refresh } = this
+    const count = Math.round((a - this.#beat) / refresh)
+    const late = Math.min(...lates(this.#beat, refresh))
+    // Another display or Low Power Mode, or it drifted too far to tell which refresh is which. After a long pause it may
+    // be any of them. Too late once is a busy page.
+    const known = count < 500
+    const lost =
+      !first &&
+      ([b - a, c - b, (c - a) / 2].every((gap) => Math.abs(gap / refresh - 1) > 0.25) ||
+        (known && (late < -3 || (late > 2 && this.#late))))
+    this.#late = late > 2
+    this.#calls = lost ? MANY : FEW
+    // The better it is known, the longer it can be left alone.
+    if (!this.#late) this.#pause = Math.min(2000, this.#pause * 2)
+    this.#again = lost ? 0 : performance.now() + this.#pause
+    if (lost || this.#late) return
+    this.#beat += count * refresh + late
+    if (count && known) this.refresh += late / count / 2
+  }
+}

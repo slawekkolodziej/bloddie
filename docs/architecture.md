@@ -71,8 +71,19 @@ with `engine.ts` replaced by one that calls `blood/tiny`, and for the 2D canvas 
   once they loop and 3.5% on the first play (up to 4 seconds). It is a few expensive files that gain: 27 by more than
   5%, some of them half. It costs 0.9 KB.
 - **An even rhythm before a high rate.** Where frames take too long for every display refresh, as on slow phones,
-  the most expensive animations draw on every 2nd, 3rd or 4th one: the fastest that the worker can keep. Tuned on
-  simulated phones; [a real one](../packages/visual/README.md#on-a-phone) is faster than those.
+  the most expensive animations draw on every 2nd, 3rd or 4th one: the fastest that the worker can keep. Work may take
+  three quarters of a refresh. A dear frame now and then does not count, and because processors make frames dearer
+  when there are fewer of them, a slowed animation tries the faster rhythm early, but after each failure half as often.
+  Tuned on [a real phone](../packages/visual/README.md#on-a-phone).
+- **Frames follow the display.** Chromium and Firefox call `requestAnimationFrame` of a worker for each refresh. WebKit
+  has a timer of 15 ms there that knows nothing of the display
+  ([bug 232918](https://bugs.webkit.org/show_bug.cgi?id=232918), open since 2021), so some refreshes get no frame and
+  others two. The worker tells by behaviour: only the timer passes the current time. Once WebKit follows the display
+  there as well, this never starts. Where it is a timer, the page notes when `requestAnimationFrame` calls it, 20 times
+  at first and then 3 times every other second, with no work in those calls and none at all while nothing plays or
+  nobody looks. `clock.ts` finds the refreshes from that and sets its own timer, so that frames are done in the middle
+  between two of them: the display takes them shortly before a call, and that is as far from both ends as it gets. It
+  goes with Low Power Mode and other displays, and a page that is busy and called late misleads it little.
 - **A file downloads only what it uses.** See below.
 
 ## Modules
@@ -192,7 +203,7 @@ left out with a warning instead of having the page draw them.
 
 ## Size budget (gzip)
 
-Main-thread entry 3 KB, worker 6 KB, core 75.5 KB. Modules have their limits next to their names in
+Main-thread entry 3 KB, worker 6.75 KB, core 75.5 KB. Modules have their limits next to their names in
 `scripts/modules.txt`, about 5% above their size: raise one on purpose, or make two of it. Text without
 embedded glyphs loads another 2 KB (`fonts.js`) next to the worker, and files with images
 1.5 KB (`images.js`). `pnpm build` prints all of them, also with brotli. `std.json` is not used in the engine: its

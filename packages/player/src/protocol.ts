@@ -15,6 +15,7 @@ export const enum Op {
   Forget,
   Stats,
   Given,
+  Calls,
 }
 
 /** Commands of `bl_command`. */
@@ -61,6 +62,8 @@ export type ToWorker =
   | [Op.Stats]
   /** One of those, or nothing if the page could not get it. */
   | [Op.Given, url: string, what: Given | undefined]
+  /** When `requestAnimationFrame` called the page, in milliseconds since 1970: clocks of workers start later. */
+  | [Op.Calls, times: number[]]
 
 /** The worker's own additions to the public events; they never reach user handlers. */
 export interface WorkerEvents {
@@ -70,6 +73,8 @@ export interface WorkerEvents {
   frame: number
   error: string
   stats: Stats
+  /** Asks for the times of so many calls. */
+  calls: number
 }
 
 export type FromWorker = {

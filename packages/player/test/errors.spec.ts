@@ -78,7 +78,7 @@ test('a canvas somebody else uses is an error', async ({ stand, page }) => {
 
 test('too much work slows down the expensive animations, not the cheap ones', async ({ stand, page }) => {
   await stand.open()
-  for (let i = 0; i < 3; i++) await stand.add({ src: file({ fake: { slow: 5 } }), autoplay: true, loop: true }, { top: i * 100 })
+  for (let i = 0; i < 3; i++) await stand.add({ src: file({ fake: { slow: 9 } }), autoplay: true, loop: true }, { top: i * 100 })
   await stand.add({ src: file(), autoplay: true, loop: true }, { top: 300 })
   await stand.waitFor('ready', 3)
   await page.waitForTimeout(2500)
@@ -93,7 +93,7 @@ test('too much work slows down the expensive animations, not the cheap ones', as
     expect(slow).toBeLessThan(cheap * 0.7)
     expect(slow).toBeGreaterThan(cheap * 0.2)
   }
-  // 15 ms of work per refresh would have left little of this.
+  // 27 ms of work per refresh would have left little of this.
   expect(cheap).toBeGreaterThan(65)
 })
 

@@ -51,8 +51,8 @@ plays them knows no layers, shapes or modifiers.
 
 | | page.js | worker | wasm |
 |---|---|---|---|
-| Rasterizer | 4.3 | 5.4 | one of the builds below |
-| 2D canvas | 4.3 | 8.4 | 5.9, the clock |
+| Rasterizer | 4.3 | 6.1 | one of the builds below |
+| 2D canvas | 4.3 | 9.1 | 5.9, the clock |
 
 | Build | Shapes in solid colors | Shapes, images | Shapes, lines | Shapes, lines, gradients, layers | Those, images | Everything, with effects |
 |---|---|---|---|---|---|---|

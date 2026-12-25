@@ -182,9 +182,27 @@ seconds each. `b51b970`, one run:
 - *Even* is the share of frames that stood as long as most did. A page cannot see painting, compositing or the GPU, so
   those are only in the frame rate and the gaps.
 - Bloddie took 1 to 3 times as long as on the development machine, not the 4 to 6 times of the simulated phones.
-- Light files miss 3 to 6% of the refreshes, and most of that is real: the worker delivered some 290 frames, not 300. In
-  WebKit `requestAnimationFrame` of a worker is a timer of 15 ms from one callback to the next (`WorkerAnimationController`)
-  that knows nothing of the display. On Linux that makes 66 callbacks a second, here about 58.
-- `quickbooks` is uneven because what it takes lies at the limit where [pacing](../../docs/architecture.md) halves the rate.
+- Light files missed 3 to 6% of the refreshes, and most of that is real: the worker delivered some 290 frames, not 300. In
+  WebKit `requestAnimationFrame` of a worker is a timer of 15 ms from one callback to the next (`WorkerAnimationController`,
+  [bug 232918](https://bugs.webkit.org/show_bug.cgi?id=232918)) that knows nothing of the display. On Linux that makes 66
+  callbacks a second, here about 58.
+- `quickbooks` was uneven because what it takes lay at the limit where pacing halved the rate: half of a refresh.
 - Without HTTPS nothing measured on an iPhone means anything: since iOS 27 WebKit does not compile scripts or wasm there
   ([bug 324968](https://bugs.webkit.org/show_bug.cgi?id=324968)), which made Bloddie 13 to 50 times slower.
+
+Both have been changed since: [frames follow the display](../../docs/architecture.md#rules-that-keep-it-fast), and work may
+take 75% of a refresh. The experiment that decided it, on the same phone and day, 4 seconds each, with the frames, the timer
+and the rule of a changed worker around the same engine:
+
+| File | Before: frames per second | Even | Timer: frames per second | Even | Timer and 75%: frames per second | Even |
+|---|---|---|---|---|---|---|
+| `arc` | 57.7 | 91% | 59.0, 60.0 | 95%, 100% | | |
+| `truemeds` | 58.0 | 95% | 58.7 | 98% | | |
+| `quickbooks` | 47.2, 57.7 | 74%, 97% | 58.2, 47.5 | 97%, 80% | 59.0, 58.7 | 98%, 98% |
+| `media6degrees` | 30.0 | 88% | 39.7 | 61% | 59.5 | 100% |
+
+- Two numbers are two runs. What lies at the limit of a rule comes out differently each time.
+- The timer needs the page only now and then: with the page asleep it kept 59.7 and 60.0 frames per second.
+- Frames that are drawn less often take longer: `media6degrees` 8.4 ms at 30 frames per second and 7.4 at 60,
+  `quickbooks` up to 11.5 instead of 5.7. Probably the processor slows down. A rule that wanted them to be cheap before
+  it sped up again kept `quickbooks` at 30.
