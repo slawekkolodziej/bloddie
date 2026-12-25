@@ -2,7 +2,7 @@ import { createHash } from "node:crypto"
 import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { basename, dirname, join, sep } from "node:path"
 import { features } from "./features.ts"
-import { CORPUS, ROOT } from "./paths.ts"
+import { CORPUS, isFile, ROOT } from "./paths.ts"
 import { isPacked, parseJson, unpack } from "./unpack.ts"
 
 /** Longest side of a comparison render, in pixels. */
@@ -85,7 +85,7 @@ export function externalImages(path: string, lottie: Lottie): ExternalImage[] {
 export function findImage(path: string, source: string): { path: string; file?: string } {
   const relative = join(dirname(path), source)
   const file = join(CORPUS, relative)
-  return { path: relative, file: file.startsWith(CORPUS + sep) && existsSync(file) ? file : undefined }
+  return { path: relative, file: file.startsWith(CORPUS + sep) && isFile(file) ? file : undefined }
 }
 
 /** A row of scripts/corpus.tsv: a file found in use, or from another player's tests. */
