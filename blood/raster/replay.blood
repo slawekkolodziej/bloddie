@@ -281,6 +281,8 @@ priv fn fill_rows(
         let y = area.y0 + k.to_i32()
         let line = offset_in(view, area.x0, y)
         let n = s.scan.count
+        if n == 0 { continue }
+        let shade = shade_of_row(shade, s.ramp, area.x0 + s.scan.spans[0].from.to_i32(), area.x0 + s.scan.spans[n - 1].to.to_i32(), y)
         if shade is .Solid(color) && blend is .Normal && clip.mask == NO_MASK {
             // The hot path: straight from the spans.
             for p in found(s.scan) { paint_span(mut dst[line + p.from * 4..line + p.to * 4], color, p.cov) }

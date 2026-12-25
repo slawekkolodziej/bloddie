@@ -83,3 +83,32 @@ test "every gradient survives broken matrices" {
         assert render_once(l).len() == 160
     }
 }
+
+test "a row counts as one color exactly if all its pixels have it" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    // No color twice.
+    let ramp: [u32; 1024] = [0u32; 1024]
+    for i in 0u64..1024 { ramp[i] = i.to_u32() }
+    let nan: f32 = 0.0 / 0.0
+    let slope = match t.pick(5) {
+        0 => 0.0
+        1 => (unit(mut t) - 0.5) * 1e-4
+        2 => (unit(mut t) - 0.5) * 0.01
+        3 => unit(mut t) - 0.5
+        _ => [nan, 1.0 / 0.0, -1.0 / 0.0, 1e38f32, -1e38f32][t.pick(5)]
+    }
+    let start = if t.pick(8) == 0 { [nan, 1.0 / 0.0, -1.0 / 0.0][t.pick(3)] } else { unit(mut t) * 2.0 - 0.5 }
+    let inv = geom.Mat { a: slope, b: 0.0, c: unit(mut t) * 0.01, d: 1.0, tx: start, ty: 0.0 }
+    let last: f32 = if t.pick(2) == 0 { 255.0 } else { 1023.0 }
+    let x = t.pick(100).to_i32() - 20
+    let y = t.pick(100).to_i32()
+    let n = t.pick(300) + 1
+    let row = Vec.filled<u8>(n * 4, 0)
+    gradient_row(mut row, ramp, inv, false, 0.0, last, x, y)
+    let same = true
+    for i in 1..n { if px_at(row, i) != px_at(row, 0) { same = false } }
+    match shade_of_row(.Gradient { inv, radial: false, focal: 0.0, last }, ramp, x, x + n.to_i32(), y) {
+        .Solid(color) => { assert same && color == px_at(row, 0) }
+        _ => { assert !same }
+    }
+}

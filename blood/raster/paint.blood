@@ -66,13 +66,32 @@ priv fn put_8(mut out: [u8], i: u64, v: simd<u32, 8>) {
     }
 }
 
+/// The entries of the ramp for eight offsets, where 1 is entry `last`. NaN reads the first color.
+@inline(always)
+priv fn ramp_entries(t: simd<f32, 8>, last: f32) -> [u32; 8] {
+    let last = std.simd.f32x8.splat(last)
+    let at = std.simd.f32x8.max(std.simd.f32x8.min(t * last, last), std.simd.f32x8.splat(0.0))
+    std.simd.u32x8.to_array(lanes_u32(at) & std.simd.u32x8.splat(1023u32))
+}
+
+/// `shade` for the pixels `x0..x1` of row `y`: a solid color if they all have the same, as in any gradient that runs
+/// straight down. Along a row the offset only rises or only falls, so it is enough to look at both ends.
+priv fn shade_of_row(shade: Shade, ramp: [u32; 1024], x0: i32, x1: i32, y: i32) -> Shade {
+    if shade is .Gradient { inv, radial: false, last, .. } {
+        let (from, to) = (x0.to_f32() + 0.5, x1.to_f32() - 0.5)
+        let base = inv.c * (y.to_f32() + 0.5) + inv.tx
+        let ends = std.simd.f32x8.from_array([from, to, from, from, from, from, from, from])
+        let at = ramp_entries(std.simd.f32x8.splat(inv.a) * ends + std.simd.f32x8.splat(base), last)
+        if at[0] == at[1] { return .Solid(ramp[at[0].to_u64()]) }
+    }
+    shade
+}
+
 /// The offset is `x` in gradient space or, for a radial gradient, the size of the circle through
 /// the pixel, whose center slides from the focal point to the origin.
 @overflow(wrap)
 priv fn gradient_row(mut out: [u8], ramp: [u32; 1024], inv: geom.Mat, radial: bool, focal: f32, last: f32, x: i32, y: i32) {
     let cy = y.to_f32() + 0.5
-    let last = std.simd.f32x8.splat(last)
-    let zero = std.simd.f32x8.splat(0.0)
     let base_u = std.simd.f32x8.splat(inv.c * cy + inv.tx - focal)
     let base_v = std.simd.f32x8.splat(inv.d * cy + inv.ty)
     let step_u = std.simd.f32x8.splat(inv.a)
@@ -87,10 +106,7 @@ priv fn gradient_row(mut out: [u8], ramp: [u32; 1024], inv: geom.Mat, radial: bo
             let root = std.simd.f32x8.sqrt(t * t + std.simd.f32x8.splat(rest) * v * v)
             t = (t * std.simd.f32x8.splat(focal) + root) * std.simd.f32x8.splat(1.0 / rest)
         }
-        // NaN reads the first color.
-        let at = std.simd.u32x8.to_array(
-            lanes_u32(std.simd.f32x8.max(std.simd.f32x8.min(t * last, last), zero)) & std.simd.u32x8.splat(1023u32),
-        )
+        let at = ramp_entries(t, last)
         let colors = std.simd.u32x8.from_array([
             ramp[at[0].to_u64()], ramp[at[1].to_u64()], ramp[at[2].to_u64()], ramp[at[3].to_u64()],
             ramp[at[4].to_u64()], ramp[at[5].to_u64()], ramp[at[6].to_u64()], ramp[at[7].to_u64()],
