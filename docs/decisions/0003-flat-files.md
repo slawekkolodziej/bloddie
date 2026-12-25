@@ -27,8 +27,8 @@ plays them knows no layers, shapes or modifiers.
 |---|---|
 | Fit | 313 of 352, holdout 109 of 119 |
 | Refused | 25 differ, 14 have what the format leaves out: effects on colors, layer styles, mattes by brightness, text in a font, too large |
-| Verdicts, refused files on the engine | rasterizer: the same as the engine for all 352. 2D canvas: 5 worse in Chromium, 4 in Firefox, 10 in WebKit; 4 better |
-| Player | rasterizer 43.9 (images 45.4, effects 57.2), 2D canvas 4.7 |
+| Verdicts, refused files on the engine | rasterizer: the same as the engine for all 352. 2D canvas: 5 worse in Chromium, 4 in Firefox, 11 in WebKit; 3 to 4 better |
+| Player | rasterizer 42.8 (with images 44.3, with effects 55.8), 2D canvas 4.6 |
 
 | Whole download | p25 | p50 | p75 | p90 |
 |---|---|---|---|---|
@@ -55,5 +55,5 @@ Text and color slots, markers, themes, scripts that read the page, and hit testi
 ## Before it ships
 
 - `flatcli` is a native program. The build must run it as wasm, as it does `precompile`, and it keeps all samples in
-  memory: up to 1.9 GB for files that fit. It has to work in pieces first.
+  memory: up to 1.7 GB for files that fit. It has to work in pieces first.
 - `sheets/tween.blood` and `flat/tween.blood` do the same thing and should be one. `draw.ts` should go.
