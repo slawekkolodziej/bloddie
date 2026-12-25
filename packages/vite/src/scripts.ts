@@ -32,15 +32,18 @@ export const serving = ({ environments: { client }, config }: ViteDevServer, pag
   },
 })
 
+/** What a page says itself, and its scripts in `public`, which are not bundled. */
+export async function loose(html: string, publicDir: string) {
+  const sources = [...html.matchAll(/<script\b[^>]*\ssrc\s*=\s*["']?(\/[^"'\s>]+)/gi)].map(([, source]) => source!)
+  return [inline(html), ...(await Promise.all(sources.map((source) => readFile(join(publicDir, source), 'utf8').catch(() => ''))))].join('\n')
+}
+
 /** What the scripts of a page say and bring. */
 export async function saidBy(html: string, root: string, publicDir: string, { resolve, read }: Modules, isOurs: (id: string) => boolean) {
-  const others = [inline(html)]
   const ids = new Set<string>()
   const start = async (source: string) => {
     const id = await resolve(source)
     if (id) ids.add(id)
-    // Scripts that are no modules are not bundled.
-    else if (source[0] === '/') others.push(await readFile(join(publicDir, source), 'utf8').catch(() => ''))
   }
   for (const [, attributes, code] of html.matchAll(/<script\b([^>]*)>([^]*?)<\/script>/gi)) {
     const source = /\ssrc\s*=\s*["']?([^"'\s>]+)/.exec(attributes!)?.[1]
@@ -48,5 +51,5 @@ export async function saidBy(html: string, root: string, publicDir: string, { re
     for (const [, , path] of code!.matchAll(/\b(from|import)\s*\(?\s*["']([^"']+)["']/g)) await start(path!)
   }
   const said = await follow(ids, { at: (id) => id, read, isOurs, name: (path) => relative(root, path) })
-  return { ...said, code: [...others, said.code].join('\n') }
+  return { ...said, code: `${await loose(html, publicDir)}\n${said.code}` }
 }

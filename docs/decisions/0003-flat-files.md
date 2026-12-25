@@ -141,6 +141,8 @@ time, and no score is further off than 0.5. The canvas has no worse verdict eith
 | Text in fonts, slots with their values | 328 | 2,434 | 640 | 3,402 |
 | The same with the free fonts that files ask for | 329 | 2,455 | 641 | 3,425 |
 | Slots and themes that change colors, without those fonts | 328 | 2,434 | 640 | 3,402 |
+| Effects on colors, without those fonts | 331 | 2,445 | 643 | 3,419 |
+| The same with them | 332 | 2,466 | 644 | 3,442 |
 
 Five files of the first line had fitted by mistake: they have only some of their letters, and the others were left out without a word.
 
@@ -151,6 +153,18 @@ of letters differ, less than between Chromium with and without hinting. 390,000 
 
 A font has to have the right name, or family, weight and slant. What stands in for a missing one in a browser is not the author's choice either, but it is the reader's own font, and a
 build has no reader. So nothing stands in, and the engine plays the file. System fonts are only used if the option says so: a build must not depend on the machine without a word.
+
+**Imports.** Nobody knows which animation a script means that has an import, so the code of the whole app counts: if it says `setSlot` or theme anywhere, the shared player can change
+colors, 0.5 KB too much at worst. That is only known when all modules are, and a server that is built apart never knows it, but both have to name the same file. So the file of
+an import always has the places of its colors, about 0.1 KB for the few files with slots, and only the player is chosen late.
+
+**Letters in the file.** Instead of copying a font into a project, which many licenses forbid, a build offers to write the outlines of the letters that an animation shows into its `chars`
+(`blood/precompile/letters.blood`). Other players know that list from After Effects. It has one width for each letter and no place for pairs, and 13 of 23 files with text in free fonts have
+words with kerning, up to 6% of the size. So a letter can have a key of our own, `"bloddie:kern": [86, -7.4]`: the character that comes next, and how much further away it is, in
+hundredths of the size. The compiler and the engine use it where they would have a word in one piece, so it looks as with the font. The specification of Lottie allows other data in
+all objects, none of its schemas forbids it, and lottie-web, dotlottie-web and Skottie draw the same pixels with and without it. The engine has 0.2 KB more for it. A build only
+offers it if the file it would write, compiled without any font, looks like the one with the font: 21 of the 23 do. One measures its own text with scripts, the other has two fonts of
+one name. lottie-web draws nothing for a letter that is missing, so it is always all fonts of a file.
 
 **Slots and themes.** A color that never changes is three numbers in a compiled file. For pages with `setSlot()` or themes the build compiles everything a second time, with other colors in
 the slots: the two files may only differ in such numbers, and the second one has to look like the engine as well. So nothing has to know which steps of the compiler keep a color as it is; if one
@@ -183,3 +197,13 @@ and takes the engine. What it cannot see gives an error once, with what to write
 
 A canvas softens a clip's edge again with every drawing in it, which shows. Drawing such clips on a layer repairs that, and
 made `sutd` cost 16.5 ms GPU at 1000 px, where the rasterizer needs 1.6. So it is one of the files that the guard keeps from it.
+
+**Effects on colors.** Tints, fills, levels, hue and the like (`blood/precompile/colors.blood`) become the colors that they make: each fill, each stop of a gradient and each shadow before
+the effect gets its new color at every moment, before anything else looks at them. A gradient gets five more stops where the effect bends it, at the places that matter if it has an edge.
+Where translucent shapes of one layer overlap, the engine changes the mixed color and a player mixes changed ones: that is only the same if the effect is linear, and the comparison refuses
+the rest. An image gets a copy with other pixels, made from the original by the encoder of the build with the same formulas, or is a matte over one color if that is what the effect
+leaves. A copy next to the original costs its bytes twice, so with more than 40 KB of that, or colors that move, the engine plays it. The same goes for effects that make opacity of
+colors. Of 31 files that had such an effect as their reason, 17 fit.
+
+**Images of another shape.** The engine crops an image whose file has another shape than the animation says. Compiled files squeezed it in, which nobody had noticed, as the comparison has no
+pixels of images. Now the build reads the size in each file and puts a clip around those that need it (`crop.blood`, 4 files of the corpus, at most 40 bytes each).

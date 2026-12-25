@@ -25,7 +25,7 @@ That is all: the page needs no script. For Vite 6 and later; there is the same f
 Lottie animations:
   logo.json: CSS, 1.5 KB -> 1.2 KB in the page, 6 elements, no player
   hero.json: compiled for raster, 2.4 KB -> 2.7 KB, picture 1.8 KB; not CSS: it has an effect
-  team.json: engine, 9.1 KB, no picture; not compiled: it has an effect on colors; not CSS: it has an effect
+  team.json: engine, 9.1 KB, no picture; not compiled: it has a layer style; not CSS: it has an effect
 ```
 
 The first build with a file takes half a second for most and up to 20 for the largest, because it compares what it has compiled with
@@ -56,7 +56,7 @@ the report says so; where a script changes one of them, or puts on a theme that 
 **Compiled** animations do all of that like the engine, because everything but the drawing is the same code: `play()`, `pause()`,
 `seek()`, `speed`, `loop`, segments, markers, events, `priority`, less motion. A page needs the engine if
 
-- a file does not fit: it has effects on colors, layer styles, mattes by brightness, text in a font [that the build does not have](#fonts), or looks different when compiled;
+- a file does not fit: it has layer styles, mattes by brightness, text in a font [that the build does not have](#fonts), or looks different when compiled;
 - a script changes more than colors with `setSlot()` or a theme, reads `info.warnings`, or gives an element another `src`;
 - a script brings the engine or makes players of its own: it imports `bloddie`, or an animation with `?bloddie` alone, or creates a `<bloddie-player>`;
 - an element has a `src` that is not a file of the project.
@@ -116,19 +116,25 @@ bloddie({ fonts: 'src/fonts' })                            // only those
 The build turns the text into shapes, so nobody downloads the font. `path` is a file, a folder, or several of them. A font has to have the name that the animation says, or its
 family, weight and style: another one never takes its place. Without it the engine plays the animation, with the fonts of whoever looks at it.
 
-A system font is only there on some machines, so the build says which one it was, and has the command that copies it into the project:
+A system font is only there on some machines, and without it, on CI for example, the page gets the engine. So a build in a terminal offers to save the letters that an animation
+uses in the animation itself, as After Effects can do, too:
 
 ```
-  hero.json: text in the system font "Inter SemiBold" (/usr/share/fonts/inter/Inter-SemiBold.otf).
-  A machine without it, CI for example, gives the pages of such an animation the full engine instead.
-  To get the same result everywhere, add the font to the project. If its license allows copies (those of fonts that come with Windows or macOS usually do not):
-    mkdir -p src/fonts && cp "/usr/share/fonts/inter/Inter-SemiBold.otf" src/fonts/
-    bloddie({ fonts: { path: 'src/fonts', allowSystemFonts: true } })
+  "Inter SemiBold": Copyright 2020 The Inter Project Authors
+  License: This Font Software is licensed under the SIL Open Font License, Version 1.1. (https://openfontlicense.org)
+  Embedding in documents: installable
+Save the letters of "Inter SemiBold" in src/hero.json? The build won't need the font any more. [y/N]
 ```
 
-**Not every font may be copied.** Read its license before you add it to a repository. Microsoft says that [fonts of Windows](https://learn.microsoft.com/en-us/typography/fonts/font-faq)
-may not go to other computers or servers, and Apple's San Francisco is only for designs of apps on its own systems. Fonts under the
-[SIL Open Font License](https://openfontlicense.org), like most of Google Fonts, can be copied along with their license.
+- It asks once for each file, at the end of the build. No answer within 30 seconds is a no. In development, Vite has the key `g` for it.
+- Only the letters go into the file, and everything else in it stays as it is. The build looks the same afterwards, or it does not ask. Other players find the letters, too, but do
+  not know which of them are closer together (kerning), as with files from After Effects.
+- What it shows is what the font says about itself, and no advice. If you change the text later, the build needs the font for letters that are new.
+- `fonts: { allowSystemFonts: true, ask: false }` never asks, and neither do builds with `CI` set. Files in `node_modules`, outside of the project or ignored by Git are not offered.
+
+The other way is to put the font into the project and name it in `path`, if its license allows that. Microsoft says that [fonts of Windows](https://learn.microsoft.com/en-us/typography/fonts/font-faq)
+may not go to other computers or servers. Apple's San Francisco is only for designs of apps on its own systems. Fonts under the [SIL Open Font License](https://openfontlicense.org), like
+most of Google Fonts, can be copied along with their license.
 
 TrueType, OpenType, WOFF, WOFF2 and collections (`.ttc`) work. A variable font has only the weight that it starts with. Arabic, Hebrew, Hindi and other scripts whose letters join or go
 to the left, and emoji, need the engine. Builds download nothing: save a font that an animation has at a URL next to it.
@@ -194,9 +200,10 @@ them; development takes the one with everything. **A page can only have one play
 
 - a compiled import in an app that also imports `bloddie`, `bloddie/element` or a file with `?bloddie` alone, in whatever chunk,
 - a compiled import on a page with a tag that needs the engine,
-- a compiled import of a file that cannot be compiled.
+- a compiled import of a file that cannot be compiled, or whose slot a script sets that is not only for colors.
 
-For `setSlot()` and themes, add `&slots`: `?bloddie&render=raster&slots`. A theme that stays goes into the query as well, `&theme=dark`.
+`setSlot()`, `markup(hero, { theme: 'dark' })` and themes that change work by themselves: if the code of the app mentions any of them, the player can change colors. If only code does
+that the build never sees, such as that of a server that is built apart, insist with `&slots`. A theme that always stays can go into the query, `&theme=dark`, and costs nothing.
 
 Another `src`, and what a compiled import has no slot for, does nothing, and no build notices that. It fires `error`, or the console has it if nobody listens: once for
 each, with what to write instead.

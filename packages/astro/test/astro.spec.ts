@@ -8,7 +8,7 @@ import react from '@astrojs/react'
 import { expect, test } from '@playwright/test'
 import { build, dev, type AstroInlineConfig } from 'astro'
 import { listen, site } from '../../core/test/adapters.ts'
-import { kinds, watch } from '../../core/test/page.ts'
+import { kinds, middle, watch } from '../../core/test/page.ts'
 import { serve } from '../../core/test/serve.ts'
 
 process.env.ASTRO_TELEMETRY_DISABLED = '1'
@@ -40,6 +40,20 @@ async function built(name: string, pages: Record<string, string>, more?: AstroIn
   const { root, config } = await make(name, pages, more, other)
   const [, said] = await listen(() => build(config))
   return { root, said, files: readdirSync(`${root}dist`, { recursive: true, encoding: 'utf8' }), read: (file: string) => readFileSync(join(root, 'dist', file), 'utf8') }
+}
+
+/** What Astro has built for a server, while it runs. */
+async function running(root: string, run: (url: string) => Promise<void>) {
+  const server = spawn(process.execPath, [`${root}dist/server/entry.mjs`], { env: { ...process.env, HOST: '127.0.0.1', PORT: '0' }, stdio: 'pipe' })
+  try {
+    await run(await new Promise<string>((done, fail) => {
+      let said = ''
+      const hear = (data: Buffer) => { said += data; const found = /http:\/\/127\.0\.0\.1:\d+/.exec(said); if (found) done(found[0]) }
+      server.stdout.on('data', hear); server.stderr.on('data', hear); server.on('exit', () => fail(new Error(said)))
+    }))
+  } finally {
+    server.kill()
+  }
 }
 
 const wrong: Record<string, [front: string, body: string, says: RegExp[]]> = {
@@ -210,6 +224,20 @@ test('a page whose component needs the engine and whose island does not is not b
   await expect(listen(() => build(config))).rejects.toThrow(/with "render=raster", which brings the player for compiled files, but the animations in the HTML .*: it has no theme "dark"/)
 })
 
+test('a page made on demand that changes colors gets a player for it', async ({ page: tab }) => {
+  const { root } = await built('server-colors', {
+    index: page(`import inked from '../anim/inked.json?bloddie&render=raster'\nexport const prerender = false`, `<Bloddie id="inked" src={inked} ${play} /><script is:inline>document.addEventListener('ready', ({ target }) => target.player.setSlot('ink', { k: [0, 0.5, 0.2] }), true)</script>`),
+  }, { output: 'server', adapter: node({ mode: 'standalone' }) })
+  await running(root, async (url) => {
+    const { wrong, wasm } = watch(tab)
+    await tab.goto(url)
+    await expect.poll(() => kinds(tab)).toEqual([['inked', 'compiled']])
+    expect(wasm().join()).toMatch(/lines-slots/)
+    await expect.poll(() => middle(tab, '#inked')).toEqual([0, 128, 51])
+    expect(wrong).toEqual([])
+  })
+})
+
 test('a page made on demand has the player, or CSS if the import asks for it', async ({ page: tab }) => {
   const front = `import line from '../anim/line.json?bloddie'\nimport css from '../anim/orbit.json?bloddie&render=css'\nimport orbit from '../anim/orbit.json?bloddie'\nexport const prerender = false\nconst id = Astro.url.searchParams.get('id')`
   const { root, said, files } = await built('server', {
@@ -227,13 +255,7 @@ import line from './anim/line.json?bloddie'
 <Bloddie id="later" src={line} ${play} />` })
   expect(said).toMatch(/line.json: engine.*not CSS: no finished page has it/)
   expect(files.filter((file) => /client.*engine/.test(file))).toHaveLength(1)
-  const server = spawn(process.execPath, [`${root}dist/server/entry.mjs`], { env: { ...process.env, HOST: '127.0.0.1', PORT: '0' }, stdio: 'pipe' })
-  try {
-    const url = await new Promise<string>((done, fail) => {
-      let said = ''
-      const hear = (data: Buffer) => { said += data; const found = /http:\/\/127\.0\.0\.1:\d+/.exec(said); if (found) done(found[0]) }
-      server.stdout.on('data', hear); server.stderr.on('data', hear); server.on('exit', () => fail(new Error(said)))
-    })
+  await running(root, async (url) => {
     const { wrong, wasm } = watch(tab)
     await tab.goto(`${url}/only`)
     await expect.poll(() => kinds(tab)).toEqual([['css', 'css']])
@@ -256,9 +278,7 @@ import line from './anim/line.json?bloddie'
     await expect.poll(async () => (await kinds(tab)).map(([, kind]) => kind).sort()).toEqual([expect.stringMatching(/compiled|engine/), 'nothing'])
     await expect.poll(() => wrong.join()).toContain('This page has compiled animations and others that need the engine')
     expect(await tab.evaluate(() => [...document.querySelectorAll<HTMLElement>('bloddie-player>img')].map((it) => it.style.visibility).sort())).toEqual(['', 'hidden'])
-  } finally {
-    server.kill()
-  }
+  })
 })
 
 test('with a Content-Security-Policy of Astro everything plays, with a player', async ({ page: tab }) => {

@@ -4,6 +4,7 @@ import { readdirSync } from 'node:fs'
 import sharp from 'sharp'
 import { convert } from '../src/apart.ts'
 import { archive, entries, packed, shrinker, unpack } from '../src/images.ts'
+import { headOf } from '../../tiny/src/head.ts'
 import { photo } from './adapters.ts'
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'needs no browser')
@@ -151,4 +152,36 @@ test('later builds take what an earlier one has made, and other settings make th
   // A JPEG has lost something already, and would only get larger.
   const jpeg = file(['jpeg', await sharp(photo).jpeg({ quality: 95 }).toBuffer()])
   expect((await shrinker('lossless', { cache }).slim(jpeg)).source).toBe(jpeg)
+})
+
+test('an effect on the colors of an image makes another image, which is the only one if it can be', async ({}, info) => {
+  const { paint, shrink } = shrinker(80, { cache: info.outputPath('cache') })
+  let painter = paint
+  const tint = (dark: number[], light: number[]) => ({ ty: 20, ef: [dark, light, 100].map((k) => ({ v: { a: 0, k } })) })
+  const compiled = async (data: Buffer, type: string, ...tints: object[]) => {
+    const it = JSON.parse(file([type, data]).toString())
+    it.layers = tints.map((ef, i) => ({ ...it.layers[0], ind: i + 1, ef: [ef], ks: { s: { a: 0, k: [50, 50] }, p: { a: 0, k: [i * 150, 0] } } }))
+    const { film, filmProblem } = await convert(Buffer.from(JSON.stringify(it)), { film: true, paint: painter })
+    return filmProblem ?? Promise.all(headOf(Uint8Array.from(film!.data)).images.filter((image) => image).map(async (image) => Buffer.from(await image!.arrayBuffer())))
+  }
+  const red = tint([255, 0, 0].map((c) => c / 255), [1, 1, 1])
+  // The flat one has clear places, and an orange that is half clear.
+  const [one, none] = (await compiled(flat, 'png', red)) as Buffer[]
+  expect(none).toBeUndefined()
+  const now = await pixels(one!)
+  const before = await pixels(flat)
+  const at = (x: number, y: number) => [...now.subarray((y * 300 + x) * 4, (y * 300 + x) * 4 + 4)]
+  const light = Math.round(255 * (0.7152 * (0x77 / 255) + 0.0722))
+  for (const [i, value] of [255, light, light, 255].entries()) expect(Math.abs(at(50, 50)[i]! - value)).toBeLessThanOrEqual(1)
+  expect(at(150, 200)[3]).toBe(before[(200 * 300 + 150) * 4 + 3])
+  expect(at(5, 5)[3]).toBe(0)
+  // It is made of the original, not of what a build has made of that.
+  const slim = await shrink(photo)
+  expect(slim.length).toBeLessThan(photo.length)
+  expect(((await compiled(slim, 'avif', red)) as Buffer[])[0]!.equals((await compiled(photo, 'png', red))[0] as Buffer)).toBe(true)
+  // Two are fine if they are small, but with large ones the engine is less to load.
+  expect(await compiled(flat, 'png', red, tint([0, 0, 0], [0, 1, 0]))).toHaveLength(2)
+  expect(await compiled(await sharp(flat).webp().toBuffer(), 'webp', red)).toMatch(/only browsers can read/)
+  painter = shrinker('lossless', { cache: info.outputPath('cache') }).paint
+  expect(await compiled(photo, 'png', red, tint([0, 0, 0], [0, 1, 0]))).toMatch(/several colors/)
 })

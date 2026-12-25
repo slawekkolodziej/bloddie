@@ -50,10 +50,8 @@ interface More extends Pick<ConvertOptions, 'load' | 'fonts' | 'theme'> {
   /** The file as it was before its images got smaller. */
   original: Uint8Array
   sizes: Sizes
-  /** Makes the images in a picture much smaller, from what they were before. */
+  /** Makes the images in a picture much smaller. */
   rough(svg: string): Promise<string>
-  /** Finds images that nobody has made smaller. */
-  loadOriginal: ConvertOptions['load']
 }
 
 /** Images in a picture travel twice, so more bytes than this are not worth it. */
@@ -64,7 +62,7 @@ const imagesIn = (svg: string) => [...new Set(svg.match(/"data:image[^"]*/g))].r
 export const kb = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`
 const zipped = (data: Uint8Array | string) => gzipSync(data, { level: 9 }).length
 
-export async function prepare(file: string, source: Uint8Array, moment: Moment | undefined, { limits, segment, load, loadOriginal, fonts, theme, original, sizes, rough }: More): Promise<Prepared> {
+export async function prepare(file: string, source: Uint8Array, moment: Moment | undefined, { limits, segment, load, fonts, theme, original, sizes, rough }: More): Promise<Prepared> {
   const extension = /\.[^.]*$/.exec(file)![0]
   const name = basename(file, extension)
   const before = extension === '.lottie' ? original.length : zipped(original)
@@ -76,10 +74,7 @@ export async function prepare(file: string, source: Uint8Array, moment: Moment |
     if (!moment) return it
     let svg = still?.svg ?? ''
     const small = imagesIn(svg) > MAX_IMAGES
-    if (small) {
-      const { still: whole } = await convert(original, { ...(loadOriginal && { load: loadOriginal }), ...(fonts && { fonts }), ...(theme && { theme }), still: { frame: still!.frame } })
-      svg = await rough(whole!.svg)
-    }
+    if (small) svg = await rough(svg)
     const size = svg ? zipped(svg) : 0
     const problem = stillProblem ?? (!size ? 'it starts empty' : imagesIn(svg) > MAX_IMAGES ? 'its images are too large for it' : size > limits.most ? `it would be ${kb(size)}` : undefined)
     if (!problem) it.still = { frame: still!.frame, svg, size }

@@ -69,7 +69,7 @@ async function* tags(html: string, page: Page, choices: Choices): AsyncGenerator
 /** The picture for before the engine. It would not have the same font. */
 const live = ({ still, fonts }: Prepared) => (fonts.length ? undefined : still)
 
-const compiledFor = (backend: Backend, it: Prepared, { film, fonts }: Compiled) => `compiled for ${backend}, ${it.report.replace(/^[^,]*/, (before) => `${before} -> ${kb(film!.data.length)}`)}${textIn(fonts)}${film!.facts.slots ? ', colors in slots can change' : it.slots ? FIXED : ''}`
+const compiledFor = (backend: Backend, it: Prepared, { film, fonts }: Compiled, open = !!film!.facts.slots) => `compiled for ${backend}, ${it.report.replace(/^[^,]*/, (before) => `${before} -> ${kb(film!.data.length)}`)}${textIn(fonts)}${open ? ', colors in slots can change' : it.slots ? FIXED : ''}`
 
 /** Between the two times that a page is looked at, tags say what plays them. */
 const COMPILED = /\sdata-compiled="(\w+)\/([\w-]+)(\/open)?"/
@@ -237,11 +237,11 @@ export async function imported(path: string, query: string, choices: Choices, pu
   const it = await choices.get(path, wanted ? { ...attributes, autoplay: '' } : { ...attributes, render: 'engine' })
   const all: BuiltAnimation = { src: '', width: it.width, height: it.height }
   let backend: Backend | undefined
-  let how: string | undefined
+  let how: (() => string) | undefined
   let fonts: FontUse[] | undefined
   if (asksToCompile(attributes)) {
     const { colors } = compiledImport(`${path}?${query}`)!
-    const made = await choices.compile(path, colors)
+    const made = await choices.open(path, colors)
     const { film, problem } = made
     // The page would need the engine for this one, and may have the other player for the next.
     if (!film) {
@@ -250,8 +250,8 @@ export async function imported(path: string, query: string, choices: Choices, pu
     }
     if (!engine) {
       backend = attributes.render as Backend
-      choices.share(path, backend, colors)
-      how = compiledFor(backend, it, made)
+      choices.share(path, backend, colors, true)
+      how = () => compiledFor(backend!, it, made, !!film.facts.slots && choices.isOpen())
       fonts = made.fonts
       all.src = put?.(it.name + '.bin', film.data) ?? `data:application/octet-stream;base64,${Buffer.from(film.data).toString('base64')}`
     }

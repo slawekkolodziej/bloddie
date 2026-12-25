@@ -47,6 +47,13 @@ const files = {
   },
   orbit: example('orbit'),
   line: example('check'),
+  // A square with slots for its color and for the line around it.
+  inked: {
+    v: '5.9.0', fr: 60, ip: 0, op: 60, w: 200, h: 200, slots: { ink: { p: { a: 0, k: [0.8, 0.1, 0.1] } }, size: { p: { a: 0, k: 8 } } },
+    layers: [{ ty: 4, ind: 1, ip: 0, op: 60, st: 0, ks: { r: { a: 1, k: [{ t: 0, s: [0], i: { x: 1, y: 1 }, o: { x: 0, y: 0 } }, { t: 60, s: [3] }] } }, shapes: [{ ty: 'gr', it: [
+      { ty: 'rc', p: { a: 0, k: [100, 100] }, s: { a: 0, k: [120, 120] }, r: { a: 0, k: 0 } }, { ty: 'st', c: { a: 0, k: [0, 0, 0] }, o: { a: 0, k: 100 }, w: { sid: 'size' }, lc: 1, lj: 1 }, { ty: 'fl', c: { sid: 'ink' }, o: { a: 0, k: 100 } }, { ty: 'tr' },
+    ] }] }],
+  },
   // Layer styles are not compiled.
   odd: { ...hero, layers: hero.layers.map((layer: object) => ({ ...layer, sy: [{ ty: 0, s: { a: 0, k: 9 }, c: { a: 0, k: [1, 0, 0, 1] } }] })) },
   // Takes a module of the engine.

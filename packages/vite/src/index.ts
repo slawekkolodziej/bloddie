@@ -8,13 +8,17 @@ import { fileURLToPath } from 'node:url'
 import type { Plugin, ResolvedConfig, Rolldown, ViteDevServer } from 'vite'
 import { choices, type BloddieOptions } from '../../core/src/choice.ts'
 import { fill, mark, needsElement, type Page } from '../../core/src/pages.ts'
+import { session } from '../../core/src/ask.ts'
 import { APP, appIn, imports, isOurs, playerFolder } from '../../core/src/vite.ts'
-import { building, saidBy, serving } from './scripts.ts'
+import { building, loose, saidBy, serving } from './scripts.ts'
 
 export type { BloddieOptions, CssLimits } from '../../core/src/choice.ts'
 export type { BuiltAnimation } from '../../core/src/markup.ts'
 
 const own = fileURLToPath(new URL('../dist/', import.meta.url))
+
+/** What our key does for each project whose server has it. */
+const keys = session('keys', () => new Map<string, () => Promise<void>>())
 
 export default function bloddie(options: BloddieOptions = {}): Plugin[] {
   const player = playerFolder()
@@ -25,9 +29,23 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
   const shown = new Set<string>()
   const all = choices(options, () => ({ root: config.root, cache: join(config.cacheDir, 'bloddie'), call: 'bloddie', warn: (text) => config.logger.warn(text) }))
 
-  function say() {
-    const lines = all.report()
+  function say(error?: unknown) {
+    const lines = all.report(server ? (keys.has(config.root) ? 'key' : 'build') : config.build.watch ? 'build' : 'end')
     if (lines.length) config.logger.info(['Lottie animations:', ...lines].join('\n  '))
+    if (!server && !config.build.watch && !error) all.saveAtEnd()
+  }
+
+  /** Adds one to the keys that Vite has, if it has any. It alone reads what somebody types. */
+  function bind(started: ViteDevServer) {
+    const { root } = config
+    const usual = started.bindCLIShortcuts.bind(started)
+    // A server that starts again keeps its keys without another word.
+    if (keys.has(root)) keys.set(root, all.save)
+    started.bindCLIShortcuts = (options) => {
+      keys.set(root, all.save)
+      const ours = { key: 'g', description: 'save letters of system fonts in animations', action: () => keys.get(root)!() }
+      usual({ ...options, customShortcuts: [...(options?.customShortcuts ?? []).filter(({ key }) => key !== ours.key), ours] })
+    }
   }
 
   function pageOf(html: string, filename: string, bundle?: Rolldown.OutputBundle): Page {
@@ -63,7 +81,10 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
     {
       name: 'bloddie:marks',
       configResolved: (resolved) => void (config = resolved),
-      configureServer: (started) => void (server = started),
+      configureServer(started) {
+        server = started
+        bind(started)
+      },
       // No module stands for them.
       hotUpdate({ file }) {
         if (shown.has(file) && this.environment.name === 'client') this.environment.hot.send({ type: 'full-reload' })
@@ -82,13 +103,14 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
       transformIndexHtml: {
         order: 'pre',
         async handler(html, { filename }) {
+          if (!server) all.loose.add(await loose(html, config.publicDir))
           const [marked] = await mark([html], pageOf(html, filename), all)
           // For tags and scripts, so that the page does not get it twice.
           if (marked!.includes('data-compiled="app/')) emit.emitFile({ type: 'chunk', id: APP, name: 'bloddie' })
           return needsElement(marked!) ? { html: marked!, tags: [{ tag: 'script', attrs: { type: 'module', src: '/@bloddie/element' }, injectTo: 'head' }] } : marked
         },
       },
-      closeBundle: say,
+      closeBundle: (error?: unknown) => say(error),
     },
     {
       name: 'bloddie:pages',

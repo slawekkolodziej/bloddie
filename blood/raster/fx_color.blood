@@ -85,8 +85,12 @@ priv fn matrix_lane(m: [f32], i: u64, r: simd<f32, 8>, g: simd<f32, 8>, b: simd<
 }
 
 @overflow(wrap)
-priv fn recolor_px(how: dlist.Recolor, v: [f32], px: u32) -> u32 {
-    let c = straight(px)
+priv fn recolor_px(how: dlist.Recolor, v: [f32], px: u32) -> u32 { pack_color(recolor_one(how, v, straight(px)), 1.0) }
+
+/// What becomes of one color, unless it is by a matrix. The compiler asks, too.
+@inline
+@overflow(wrap)
+pub fn recolor_one(how: dlist.Recolor, v: [f32], c: dlist.Color) -> dlist.Color {
     let x = [c.r, c.g, c.b, c.a]
     let out = x
     match how {
@@ -97,7 +101,7 @@ priv fn recolor_px(how: dlist.Recolor, v: [f32], px: u32) -> u32 {
             for i in 0u64..3 { out[i] = x[i] + (to[i] - x[i]) * k }
         }
     }
-    pack_color(dlist.Color { r: out[0], g: out[1], b: out[2], a: out[3] }, 1.0)
+    dlist.Color { r: out[0], g: out[1], b: out[2], a: out[3] }
 }
 
 /// Apart from the common ones, so that only those are built for speed.

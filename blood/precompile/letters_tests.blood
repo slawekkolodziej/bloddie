@@ -1,0 +1,20 @@
+namespace precompile
+
+priv fn put_in(src: str) -> str { if with_chars(std.bytes.of_str(src), std.slice.to_vec(b"{1}")) is .Some(out) { std.text.from_utf8_lossy(out) } else { "no" } }
+
+test "letters go to the end of their list or of the file, and nothing else changes" {
+    assert put_in("{\"v\":\"5\",\"layers\":[{\"nm\":\"}]\\\"\"}]}") == "{\"v\":\"5\",\"layers\":[{\"nm\":\"}]\\\"\"}],\"chars\":[{1}]}"
+    assert put_in("\u{FEFF}{\n  \"w\": 1\n}\n") == "\u{FEFF}{\n  \"w\": 1,\"chars\":[{1}]\n}\n"
+    assert put_in("{\"chars\":[ ],\"w\":1}") == "{\"chars\":[{1} ],\"w\":1}"
+    assert put_in("{\"chars\" : [{\"ch\":\"]\",\"data\":{\"shapes\":[]}}\n], \"w\":1}") == "{\"chars\" : [{\"ch\":\"]\",\"data\":{\"shapes\":[]}},{1}\n], \"w\":1}"
+    // Only its own list counts.
+    assert put_in("{\"a\":{\"chars\":[2]},\"b\":\"chars\"}") == "{\"a\":{\"chars\":[2]},\"b\":\"chars\",\"chars\":[{1}]}"
+    for bad in ["", "{", "{\"chars\":null}", "{\"chars\":{},\"w\":1}", "]", "{\"a\":\"", "{\"chars\":[1}"] { assert put_in(bad) == "no" }
+}
+
+test "numbers have three decimals at most, and names are escaped" {
+    let texts = [decimal(0.0), decimal(-0.0002), decimal(-7.45), decimal(60.0), decimal(0.0204), decimal(1.9996)]
+    let as_written = ["0", "0", "-7.45", "60", "0.02", "2"]
+    for i in 0..6u64 { assert texts[i] == as_written[i] }
+    assert json_text(b"a\"\\\n\xC3\xA9") == "\"a\\\"\\\\\\u000a\u{E9}\""
+}

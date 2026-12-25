@@ -1,0 +1,210 @@
+/// The letters that an animation shows, written into it as `chars`, so that nobody needs the font any more. Other
+/// players know these from After Effects. What they have no place for is how much closer some letters are next to each
+/// other, which goes into a key of our own: see `model.Glyph.kern`.
+namespace precompile
+
+/// One letter alone.
+priv struct Cast { c: u32, width: f32, path: geom.Path, kern: Vec<(u32, f32)> }
+
+/// What is closer, in hundredths of the size, is in the same place.
+priv const SAME: f32 = 0.03
+
+/// The JSON `src` of the animation with the letters of all fonts that it was given, or why they would not do.
+/// Everything else in it stays as it is.
+pub fn letters(h: u64, src: [u8]) -> i32 {
+    with_job(h) { mut j =>
+        if prepared(mut j) is .Some(reason) { return unfit(mut j, reason) }
+        let all: Vec<u8> = []
+        let done: Vec<u32> = []
+        for w in j.words {
+            let f = j.anim.comp.fonts[w.index]
+            let at = given(j, w.index)
+            // Players tell them apart by nothing else.
+            for i in done { let other = j.anim.comp.fonts[i]; if other.family == f.family && other.style == f.style { return unfit(mut j, "it has two fonts that are both called \"${label_of(j, f)}\"") } }
+            done.push(w.index)
+            let casts: Vec<Cast> = []
+            for text in w.texts { if cast(j.fonts[at].faces, text, mut casts) is .Some(reason) { return unfit(mut j, "for \"${label_of(j, f)}\", $reason") } }
+            // In order, whatever comes first in the texts.
+            let least: u32 = 0
+            for _ in 0..casts.len() {
+                let next = casts.len()
+                for i in 0..casts.len() { if casts[i].c >= least && (next == casts.len() || casts[i].c < casts[next].c) { next = i } }
+                if !all.is_empty() { all.push(',') }
+                write_letter(mut all, casts[next], j.anim.comp.names.at(f.family), j.anim.comp.names.at(f.style))
+                least = casts[next].c + 1
+            }
+        }
+        match move with_chars(src, all) { .Some(json) => { j.out = move json; j.out.len().to_i32() }, .None => unfit(mut j, "its list of letters is not one") }
+    }
+}
+
+/// How far a compiled file is from what the animation shows here, in hundredths of what is allowed.
+pub fn astray(h: u64, file: [u8]) -> i32 {
+    with_job(h) { mut j =>
+        let pair = Pair.new(j.anim.comp, file, j.tints)
+        let most: f32 = 0.0
+        for (_, x) in differences(mut pair, MOMENTS, 0) { most = geom.max(most, x) }
+        geom.min(most * 100.0, 1e6).ceil().to_i32()
+    }
+}
+
+/// What the fonts of its text say about themselves, a line for each file with tabs: the number of the font, what it is called, who
+/// has the copyright, the license, where that is, and what it says about being embedded, as OS/2 has it, or nothing.
+pub fn terms(h: u64) -> i32 {
+    with_job(h) { mut j =>
+        let s = ""
+        for g in j.fonts { for i in g.used {
+            let f = g.faces[i]
+            s.push("${g.index}\t${f.says(4)}\t${f.says(0)}\t${f.says(13)}\t${f.says(14)}\t${if f.embedding() is .Some(x) { "$x" } else { "" }}\n")
+        } }
+        answer(mut j, s)
+    }
+}
+
+priv fn outline_of(faces: Vec<font.Face>, text: [u8], mut path: geom.Path) -> Option<f32> {
+    let used: Vec<u64> = []
+    (try font.outline(faces, text, mut path, mut used)).ok()
+}
+
+priv fn bytes_of(c: u32) -> Vec<u8> { std.slice.to_vec(std.bytes.of_str(std.text.from_scalar(c))) }
+
+/// Adds the letters of `text` that are new, and what is between them. Answers why it is more than its letters.
+priv fn cast(faces: Vec<font.Face>, text: [u8], mut casts: Vec<Cast>) -> Option<str> {
+    let together = geom.Path.new()
+    let x: f32 = 0.0
+    let before: Option<u64> = .None
+    let at: u64 = 0
+    while at < text.len() {
+        let (c, len) = (0xFFFDu32, 1u64)
+        if (try std.bytes.decode_utf8_at(text, at)).ok() is .Some(d) { let scalar: u32 = d.c; c = scalar; len = d.len }
+        at += len
+        let i: u64 = 0
+        while i < casts.len() && casts[i].c != c { i += 1 }
+        if i == casts.len() {
+            let path = geom.Path.new()
+            let width = outline_of(faces, bytes_of(c), mut path) ?? 0.0
+            casts.push(Cast { c, width, path, kern: [] })
+        }
+        if before is .Some(b) {
+            let kern: Option<f32> = .None
+            for (next, by) in casts[b].kern { if next == c { kern = .Some(by) } }
+            if kern is .None {
+                let two = bytes_of(casts[b].c)
+                two.append_copy(bytes_of(c))
+                let scratch = geom.Path.new()
+                let by = (outline_of(faces, two, mut scratch) ?? 0.0) - casts[b].width - casts[i].width
+                casts[b].kern.push((c, by))
+                kern = .Some(by)
+            }
+            x += kern ?? 0.0
+        }
+        for v in casts[i].path.verbs { together.verbs.push(v) }
+        for p in casts[i].path.pts { together.pts.push(p.add(geom.vec2(x, 0.0))) }
+        x += casts[i].width
+        before = .Some(i)
+    }
+    let whole = geom.Path.new()
+    let width = outline_of(faces, text, mut whole) ?? 0.0
+    let same = (width - x).abs() < SAME && whole.verbs == together.verbs && whole.pts.len() == together.pts.len()
+    if same { for i in 0..whole.pts.len() { let d = whole.pts[i].sub(together.pts[i]); same = same && d.x.abs() < SAME && d.y.abs() < SAME } }
+    if same { .None } else { .Some("letters of \"${std.text.from_utf8_lossy(text)}\" have another form or place there than alone, for which the file has no place") }
+}
+
+priv fn write_letter(mut b: Vec<u8>, c: Cast, family: [u8], style: [u8]) {
+    put_text(mut b, "{\"ch\":${json_text(bytes_of(c.c))},\"size\":100,\"style\":${json_text(style)},\"w\":${decimal(c.width)},\"data\":{\"shapes\":[{\"ty\":\"gr\",\"it\":[")
+    let seg = geom.Contour.new()
+    let cursor = geom.Cursor {}
+    let first = true
+    while c.path.next_contour(mut cursor, mut seg) {
+        let n = seg.segs.len()
+        if n == 0 { continue }
+        let (v, i, o) = ("", "", "")
+        for k in 0..n {
+            // The curves on both sides of a point: the last ends where the first starts.
+            let (a, d) = (seg.segs[(k + n - 1) % n], seg.segs[k])
+            let p = d.c.p0
+            let (before, after) = (if a.line { p } else { a.c.p2 }, if d.line { p } else { d.c.p1 })
+            let comma = if k == 0 { "" } else { "," }
+            v.push("$comma[${decimal(p.x)},${decimal(p.y)}]")
+            i.push("$comma[${decimal(before.x - p.x)},${decimal(before.y - p.y)}]")
+            o.push("$comma[${decimal(after.x - p.x)},${decimal(after.y - p.y)}]")
+        }
+        put_text(mut b, "${if first { "" } else { "," }}{\"ty\":\"sh\",\"ks\":{\"a\":0,\"k\":{\"i\":[$i],\"o\":[$o],\"v\":[$v],\"c\":true}}}")
+        first = false
+    }
+    put_text(mut b, "]}]},\"fFamily\":${json_text(family)}")
+    let kern = ""
+    for (next, by) in c.kern { if by.abs() >= 0.0005 { kern.push("${if kern.is_empty() { "" } else { "," }}$next,${decimal(by)}") } }
+    if !kern.is_empty() { put_text(mut b, ",\"bloddie:kern\":[$kern]") }
+    put_text(mut b, "}")
+}
+
+priv fn put_text(mut b: Vec<u8>, s: str) { for x in std.bytes.of_str(s) { b.push(x) } }
+
+/// With up to three decimals.
+priv fn decimal(x: f32) -> str {
+    let n = (x * 1000.0).round().to_i32()
+    let (whole, part) = (n.abs() / 1000, n.abs() % 1000)
+    let s = "${if n < 0 { "-" } else { "" }}$whole"
+    if part > 0 {
+        s.push(if part < 10 { ".00" } else if part < 100 { ".0" } else { "." })
+        while part % 10 == 0 { part /= 10 }
+        s.push("$part")
+    }
+    s
+}
+
+priv fn json_text(s: [u8]) -> str {
+    let out: Vec<u8> = ['"']
+    for c in s {
+        if c < 32 {
+            put_text(mut out, "\\u00")
+            for x in [c >> 4, c & 15] { out.push(if x < 10 { '0' + x } else { 'a' + x - 10 }) }
+            continue
+        }
+        if c == '"' || c == '\\' { out.push('\\') }
+        out.push(c)
+    }
+    out.push('"')
+    std.text.from_utf8_lossy(out)
+}
+
+/// Puts `letters` at the end of the list `chars`, or makes that the last member of the file. Nothing if it is no list.
+priv fn with_chars(src: [u8], letters: Vec<u8>) -> Option<Vec<u8>> {
+    let (depth, start, end) = (0u32, 0u64, 0u64)
+    // Whether the value is that of `chars`, and where the last thing ended that is not a space.
+    let (ours, last, i) = (false, 0u64, 0u64)
+    let to: Option<(u64, bool)> = .None
+    while i < src.len() {
+        let c = src[i]
+        if c == '"' {
+            start = i + 1
+            i += 1
+            while i < src.len() && src[i] != '"' { i += if src[i] == '\\' { 2 } else { 1 } }
+            end = std.num.min(i, src.len())
+            last = i + 1
+            i += 1
+            continue
+        }
+        if c == ':' && depth == 1 { ours = src[start..end] == b"chars"; if ours { to = .None } }
+        if c == ',' && depth == 1 { if ours && to is .None { return .None }; ours = false }
+        if c == '{' || c == '[' { depth += 1 }
+        if c == ']' && depth == 2 && ours { to = .Some((last, src[last - 1] == '[')) }
+        if c == '}' && depth == 1 {
+            if ours && to is .None { return .None }
+            let out: Vec<u8> = []
+            let (at, empty) = to ?? (last, false)
+            out.append_copy(std.slice.to_vec(src[0..at]))
+            if !empty { out.push(',') }
+            if to is .None { put_text(mut out, "\"chars\":[") }
+            out.append_copy(letters)
+            if to is .None { out.push(']') }
+            out.append_copy(std.slice.to_vec(src[at..]))
+            return .Some(out)
+        }
+        if c == '}' || c == ']' { if depth == 0 { return .None }; depth -= 1 }
+        if c > ' ' { last = i + 1 }
+        i += 1
+    }
+    .None
+}

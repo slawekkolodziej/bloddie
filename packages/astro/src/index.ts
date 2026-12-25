@@ -78,7 +78,7 @@ export default function bloddie(given: BloddieOptions = {}): AstroIntegration {
                 async moduleParsed({ id }) {
                   if (id !== `\0${APP}` || this.environment.name !== 'client') return
                   // Astro has made the pages' own side by now.
-                  for (const path of others) if ((await all.compile(path)).film) all.share(path, all.render as Backend)
+                  for (const path of others) if ((await all.compile(path)).film) all.share(path, all.render as Backend, {}, true)
                   // For components and scripts, so that a page with both does not get it twice.
                   if (others.size) this.emitFile({ type: 'chunk', id: APP, name: 'bloddie' })
                 },
@@ -118,8 +118,10 @@ export default function bloddie(given: BloddieOptions = {}): AstroIntegration {
           if (no !== ASK) all.tell(path, it, no, ...more)
           else if (!seen.has(path)) all.tell(path, it, 'no finished page has it. For islands and pages rendered on demand, "&render=css" in the import makes it CSS')
         }
-        const lines = all.report()
+        const lines = all.report('end')
         if (lines.length) logger.info(['Lottie animations:', ...lines].join('\n  '))
+        // Astro ends the process when it is done, so there is no later.
+        await all.save()
       },
     },
   }

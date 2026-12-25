@@ -5,8 +5,8 @@ import { expect, test, type Page } from '@playwright/test'
 import sharp from 'sharp'
 import { TWO } from '../src/element.ts'
 import { adapters, photo, poster } from './adapters.ts'
-import { broken, canvas, cases, hot } from './cases.ts'
-import { kinds, watch } from './page.ts'
+import { broken, canvas, cases, hot, painted } from './cases.ts'
+import { kinds, middle, watch } from './page.ts'
 import { serve } from './serve.ts'
 import type { Made } from './setup.ts'
 
@@ -172,19 +172,21 @@ for (const name of names) {
       for (const part of ['fonts', 'images']) expect(readFileSync(new URL(`../../player/dist/${part}.js`, import.meta.url)).length).toBeGreaterThanOrEqual(4096)
     })
 
-    test('imports for the canvas get it, unless another one needs the rasterizer', async ({ page, browserName }) => {
+    test('imports for the canvas get it, unless another one needs the rasterizer, and those whose colors change can do that', async ({ page, browserName }) => {
       test.skip(browserName !== 'chromium', 'the others have the page with a tag for it')
       test.setTimeout(60_000)
       const compiled = new URL('../dist/compiled/', import.meta.url)
       const players = new Map(readdirSync(compiled).map((file) => [readFileSync(new URL(file, compiled)).toString('base64'), file]))
-      for (const [i, [it, expected]] of canvas.entries()) {
+      const slots: typeof canvas = [[painted, ['lines-slots.wasm', 'raster-slots.js']]]
+      for (const [i, [it, expected]] of [...canvas, ...slots].entries()) {
         const { folder } = await adapters[name]!({ page: it }, `canvas-${name}-${i}`).build()
         const files = readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter((file) => /\.(js|wasm)$/.test(file))
         expect(files.flatMap((file) => players.get(readFileSync(join(folder, file)).toString('base64')) ?? []).filter((file) => file !== 'page.js').sort()).toEqual(expected)
         const host = await serve(folder)
         const { wrong } = watch(page)
         await page.goto(host.url + path(name, 'page'))
-        await expect.poll(() => kinds(page).then((all) => all.map(([, kind]) => kind))).toEqual(i ? ['compiled', 'compiled'] : ['compiled'])
+        await expect.poll(() => kinds(page).then((all) => all.map(([, kind]) => kind))).toEqual(i === 1 ? ['compiled', 'compiled'] : ['compiled'])
+        if (it === painted) await expect.poll(() => middle(page, '#inked')).toEqual([0, 128, 51])
         expect(wrong).toEqual([])
         host.close()
       }

@@ -23,7 +23,8 @@ pub struct Pair {
     layers: f32
 }
 
-pub fn Pair.new(comp: model.Comp, file: [u8]) -> Pair {
+/// `tints`: copies of images that the file has.
+pub fn Pair.new(comp: model.Comp, file: [u8], tints: Tints) -> Pair {
     let k = SIDE / geom.max(comp.width, comp.height)
     let (w, h) = (geom.max(comp.width * k, 1.0).round(), geom.max(comp.height * k, 1.0).round())
     let ev = eval.Evaluator.new()
@@ -35,7 +36,18 @@ pub fn Pair.new(comp: model.Comp, file: [u8]) -> Pair {
         let (w, h) = (stand_in(m.width), stand_in(m.height))
         let px = pattern(w, h)
         surface.set_image(i.to_u32(), w, h, px.view_of())
+        if i < tints.sizes.len() && is_cropped(tints.places[i], tints.sizes[i]) {
+            px = more_of(px, w, h, tints.places[i], tints.sizes[i])
+            w = stand_in(tints.sizes[i].width)
+            h = stand_in(tints.sizes[i].height)
+        }
         player.set_image(i.to_u32(), w, h, px.view_of())
+        for k in 0..tints.all.len() {
+            if tints.all[k].image != i.to_u32() { continue }
+            let copy = px.clone()
+            for x in tints.all[k].steps { let _ = paint_over(mut copy, code_of(x.kind), x.v) }
+            player.set_image(tints.count + k.to_u32(), w, h, copy.view_of())
+        }
     }
     let view = geom.Mat { a: k, b: 0.0, c: 0.0, d: k, tx: (w - comp.width * k) * 0.5, ty: (h - comp.height * k) * 0.5 }
     Pair { comp: comp.clone(), ev: move ev, list: dlist.List.new(), renderer: raster.Renderer.new(), surface: move surface, player: move player, view, w: w.to_u32(), h: h.to_u32(), shown: 0.0, area: 0.0, layers: 0.0 }
@@ -85,6 +97,19 @@ priv fn apart(w: u32, h: u32, move a: Vec<u8>, move b: Vec<u8>) -> f32 {
 
 /// How large what stands in for an image is.
 priv fn stand_in(side: f32) -> u32 { geom.clamp(side, 1.0, 256.0).to_u32() }
+
+/// The same picture, `w` by `h` pixels, in the middle of one that covers its place.
+priv fn more_of(px: Vec<u8>, w: u32, h: u32, place: model.Image, size: model.Image) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let (wide, high) = (stand_in(size.width), stand_in(size.height))
+    for y in 0..high { for x in 0..wide {
+        let u = ((x.to_f32() + 0.5) / wide.to_f32() * size.width - (size.width - place.width) * 0.5) / place.width * w.to_f32()
+        let v = ((y.to_f32() + 0.5) / high.to_f32() * size.height - (size.height - place.height) * 0.5) / place.height * h.to_f32()
+        let at = (geom.clamp(v, 0.0, h.to_f32() - 1.0).to_u64() * w.to_u64() + geom.clamp(u, 0.0, w.to_f32() - 1.0).to_u64()) * 4
+        for k in 0..4u64 { out.push(px[at + k]) }
+    } }
+    out
+}
 
 /// Stands in for an image, whose pixels are for the browser to read. Every place in it looks different.
 priv fn pattern(w: u32, h: u32) -> Vec<u8> {

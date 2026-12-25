@@ -1,9 +1,12 @@
 /** What can become of an animation, by itself, and what a build says about it. Knows no bundler and no page. */
 import { readFileSync } from 'node:fs'
 import { relative } from 'node:path'
-import { compile, FULL, together } from './compiled.ts'
+import { ask, atEnd, canAsk, isEditable, session, type Offer, type Terminal } from './ask.ts'
+import { convert } from './apart.ts'
+import { asksTooMuch, compile, FULL, opens, together } from './compiled.ts'
+import { hasSlots } from '../../tiny/parts.ts'
 import type { Colors, Moment } from './convert.ts'
-import { fontFiles, missingFonts, systemFonts, textIn, type FontFile, type Fonts, type FontUse, type Letters } from './fonts.ts'
+import { fontFiles, missingFonts, systemFonts, textIn, type FontFile, type Fonts, type FontUse, type Letters, type Saving } from './fonts.ts'
 import { loader, shrinker } from './images.ts'
 import { ends, needsEngine, segmentOf, type Attributes, type Backend, type Render } from './elements.ts'
 import { kb, prepare, type Limits, type Prepared } from './prepare.ts'
@@ -84,10 +87,13 @@ function kept<T>(make: (file: string, source: Buffer, ...more: any[]) => Promise
   }
 }
 
+/** Files that somebody has been asked about, with the font: once is enough, also when a server starts again. */
+const asked = session('asked', () => new Set<string>())
+
 export function choices(options: BloddieOptions, host: () => Host) {
   const limits = { ...STILL, ...(typeof options.still === 'object' && options.still) }
   const css = { ...CSS, ...(typeof options.css === 'object' && options.css) }
-  const reports = new Set<string>()
+  const reports: (() => string)[] = []
   const warned = new Set<string>()
 
   let shrinking: ReturnType<typeof shrinker> | undefined
@@ -97,13 +103,12 @@ export function choices(options: BloddieOptions, host: () => Host) {
   /** Starts with the images of a file, which other threads can do while this one is busy. */
   const ahead = (file: string) => void slimmed(file)
   const load = (file: string) => loader(file, images().shrink)
-  const loadOriginal = (file: string) => loader(file, async (data) => data)
   let listed: FontFile[] | undefined
   const fonts = () => (listed ??= fontFiles(options.fonts, host().root))
 
   const converted = kept(async (file, original, moment: Moment | undefined, segment: readonly number[] | undefined, theme: string | undefined) => {
     const { source, sizes } = await slimmed(file)
-    return prepare(file, source, moment, { limits, segment, load: load(file), loadOriginal: loadOriginal(file), fonts: fonts(), ...(theme && { theme }), original, sizes, rough: images().rough })
+    return prepare(file, source, moment, { limits, segment, load: load(file), fonts: fonts(), ...(theme && { theme }), original, sizes, rough: images().rough })
   })
   const get = (file: string, attributes: Attributes) => converted(file, options.still === false ? undefined : momentOf(attributes), refusal(attributes) ? undefined : segmentOf(attributes), attributes.theme)
 
@@ -131,13 +136,13 @@ export function choices(options: BloddieOptions, host: () => Host) {
 
   /** Those that text needs, of all animations since the last report. */
   let letters: Letters[] = []
-  const place = () => ({ fonts: options.fonts, root: host().root, cwd: process.cwd(), call: host().call })
+  const place = () => ({ fonts: options.fonts, root: host().root, call: host().call })
 
-  /** Keeps what became of it for the report. `how`: what plays it if it is not CSS, with `fonts`, which it may only be built with. */
-  function tell(file: string, it: Prepared, no: string | undefined, how = `engine, ${it.report}`, fonts: FontUse[] = [], strict = false) {
-    letters.push(...(no === undefined ? it.fonts : fonts).map((use) => ({ ...use, name: name(file), ...(strict && { strict }) })))
+  /** Keeps what became of it for the report. `how`: what plays it if it is not CSS, which may only be known then, with `fonts`, which it may only be built with. */
+  function tell(file: string, it: Prepared, no: string | undefined, how: string | (() => string) = `engine, ${it.report}`, fonts: FontUse[] = [], strict = false) {
+    letters.push(...(no === undefined ? it.fonts : fonts).map((use) => ({ ...use, name: name(file), file, ...(strict && { strict }) })))
     const made = it.elements && `CSS, ${kb(it.before)} -> ${kb(it.elements.size)} in the page, ${it.elements.count} elements, no player${it.images}${textIn(it.fonts)}${it.slots ? FIXED : ''}`
-    reports.add(`${name(file)}: ${no === undefined ? made : `${how}; not CSS: ${no}`}`)
+    reports.push(() => `${name(file)}: ${no === undefined ? made : `${typeof how === 'string' ? how : how()}; not CSS: ${no}`}`)
   }
 
   function warn(file: string, text: string) {
@@ -146,31 +151,79 @@ export function choices(options: BloddieOptions, host: () => Host) {
     warned.add(line)
   }
 
-  /** The lines that are new since the last time. */
+  /** Files that nobody has been asked about yet. */
+  const offers = new Map<string, Offer>()
+  const mayAsk = !(typeof options.fonts === 'object' && options.fonts.ask === false)
+  /** Offers to save the letters of system fonts in the animations that `report` was about. */
+  async function save(...how: [terminal?: Terminal, seconds?: number]) {
+    const all = [...offers.values()]
+    offers.clear()
+    for (const { path, fonts } of all) for (const font of fonts) asked.add(`${path}\n${font}`)
+    await ask(all, async (path, source) => (await convert(source, { film: true, letters: true, load: load(path), paint: images().paint, fonts: fonts() })).lettered!, ...how)
+  }
+  let waiting = false
+  /** The same, once the process has nothing else to do. */
+  const saveAtEnd = () => {
+    if (!waiting && offers.size) atEnd(save)
+    waiting ||= !!offers.size
+  }
+
+  /** The lines that are new since the last time. `how`: when it can offer to save letters. */
   let told = new Set<string>()
-  function report() {
-    const all = new Set(reports)
-    for (const text of [systemFonts(letters, place()), missingFonts(letters, place())]) if (text) all.add(text.replaceAll('\n', '\n  '))
+  function report(how?: Saving) {
+    const all = new Set(reports.map((line) => line()))
+    // Who said no has seen it.
+    letters = letters.filter(({ file, font, system }) => !system || !asked.has(`${file}\n${font}`))
+    const editable = new Map(letters.flatMap(({ file, path, system }) => (path && system && mayAsk ? [file!] : [])).map((file) => [file, isEditable(file, host().root)]))
+    if (how !== 'build' && canAsk()) {
+      for (const { file, name, font, path, system } of letters) {
+        if (!path || !system || !editable.get(file!)) continue
+        const { fonts } = offers.get(file!) ?? offers.set(file!, { path: file!, name, fonts: [] }).get(file!)!
+        if (!fonts.includes(font)) fonts.push(font)
+      }
+    } else if (how) how = 'build'
+    const system = [true, false].map((some) => systemFonts(letters.filter(({ file }) => !!editable.get(file!) === some), place(), some ? how : undefined))
+    for (const text of [...system, missingFonts(letters, place())]) if (text) all.add(text.replaceAll('\n', '\n  '))
     const fresh = [...all].filter((line) => !told.has(line))
     told = all
-    reports.clear()
+    reports.length = 0
     letters = []
     return fresh
   }
 
-  const every = kept(async (file, _, colors: Colors) => compile((await slimmed(file)).source, host().cache, load(file), fonts(), colors))
+  const every = kept(async (file, _, colors: Colors) => compile((await slimmed(file)).source, host().cache, { load: load(file), paint: images().paint }, fonts(), colors))
   const compiled = (file: string, { slots, theme }: Colors = {}) => every(file, { ...(slots && { slots }), ...(theme && { theme }) })
 
+  /**
+   * An import, with places for its colors. Its file does not wait for what scripts do, which is known much later or, in
+   * the build of a server, not at all, and both sides have to name the same one. Without slots in it, it is as any other.
+   */
+  const open = (file: string, colors: Colors) => compiled(file, { ...colors, slots: true })
+  /** Whether scripts can change colors in imports. */
+  const isOpen = () => !app || hasSlots(app.build)
+
   /** What compiled imports ask for, and tags on the same page: all of them share one player, whichever chunk comes first. */
-  const shared = new Map<string, { path: string; backend: Backend; colors: Colors }>()
-  const share = (path: string, backend: Backend, colors: Colors = {}) => void shared.set(`${backend} ${path} ${JSON.stringify(colors)}`, { path, backend, colors })
+  const shared = new Map<string, { path: string; backend: Backend; colors: Colors; free: boolean }>()
+  /** `free`: what the code of the app does to its colors is not known yet. */
+  const share = (path: string, backend: Backend, colors: Colors = {}, free = false) => void shared.set(JSON.stringify([backend, path, colors, free]), { path, backend, colors, free })
+  /** Code that is not among the modules of the browser: scripts in pages, and what makes pages on a server. */
+  const loose = new Set<string>()
   let app: { backend: Backend; build: string } | undefined
-  /** Decides which player that is, once all are known. `full`: one that can play whatever comes next. */
-  async function settle(full = false) {
+  /** Decides which player that is, once all are known, with the code of the app. `full`: one that can play whatever comes next. */
+  async function settle(code: string, full = false) {
+    code = [code, ...loose].join('\n')
     const all = [...shared.values()]
-    const films = await Promise.all(all.map(async ({ path, colors }) => (await compiled(path, colors)).film))
+    const films = await Promise.all(all.map(async ({ path, colors, free }) => (await (free ? open(path, colors) : compiled(path, colors))).film))
     const both = all.flatMap((it, i) => (films[i] ? [{ ...it, film: films[i] }] : []))
-    const { backend, build, notes } = together(both.map(({ film }) => film), both.map(({ backend }) => backend))
+    const free = both.filter(({ free }) => free)
+    for (const [i, { problem, warning }] of asksTooMuch(free.map(({ film }) => film), code).entries()) {
+      const { path, backend } = free[i]!
+      if (problem) throw new Error(`${name(path)} is imported as a compiled file, but ${problem}. Leave "render=${backend}" out of the import, and the engine plays it.`)
+      if (warning) warn(path, warning)
+    }
+    // Without a word about colors, a player that cannot change them plays the same file.
+    const plain = ({ film, free, colors }: (typeof both)[number]) => (free && !opens(code, colors) ? { ...film, facts: { ...film.facts, slots: 0 } } : film)
+    const { backend, build, notes } = together(both.map(plain), both.map(({ backend }) => backend))
     notes.forEach((note, i) => note && warn(both[i]!.path, `is not for canvas, and gets the rasterizer: ${note}`))
     return (app = { backend, build: full ? FULL[backend] : build })
   }
@@ -178,5 +231,5 @@ export function choices(options: BloddieOptions, host: () => Host) {
   /** How to get the fonts that a file lacks. */
   const lacking = (file: string, fonts: FontUse[] = []) => missingFonts(fonts.map((use) => ({ ...use, name: name(file) })), place())
 
-  return { limits, lacking, share, shared, settle, app: () => app, page: css.page, render: options.render ?? 'raster', name, forced, ahead, get, compile: compiled, objection, tell, warn, report }
+  return { limits, lacking, share, shared, loose, settle, open, isOpen, save, saveAtEnd, app: () => app, page: css.page, render: options.render ?? 'raster', name, forced, ahead, get, compile: compiled, objection, tell, warn, report }
 }

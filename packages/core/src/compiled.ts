@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { deflateRawSync } from 'node:zlib'
 import { buildFor, BUILDS, hasSlots, partsOf } from '../../tiny/parts.ts'
 import { convert } from './apart.ts'
-import type { Colors, ConvertOptions, Film } from './convert.ts'
+import type { Colors, ConvertOptions, Film, Paint } from './convert.ts'
 import type { FontFile, FontUse } from './fonts.ts'
 import { keep } from './images.ts'
 import { asksToCompile, type Attributes, type Backend, type Render } from './elements.ts'
@@ -29,7 +29,7 @@ let version: string | undefined
 const hashOf = (...parts: (string | Uint8Array)[]) => parts.reduce((hash, part) => hash.update(part), createHash('sha256')).digest('hex').slice(0, 16)
 
 /** Compiles a file, or takes what an earlier build has left in `cache`. It can take seconds. */
-export async function compile(source: Uint8Array, cache: string, load: NonNullable<ConvertOptions['load']>, files: FontFile[] = [], colors: Colors = {}): Promise<Compiled> {
+export async function compile(source: Uint8Array, cache: string, { load, paint }: { load: NonNullable<ConvertOptions['load']>; paint?: Paint }, files: FontFile[] = [], colors: Colors = {}): Promise<Compiled> {
   version ??= hashOf(readFileSync(`${dist}precompile.wasm`), readFileSync(fileURLToPath(import.meta.url)))
   const listed = hashOf(JSON.stringify(files))
   const kept = join(cache, `${hashOf(source, version, ...(colors.slots || colors.theme ? [JSON.stringify([colors.slots, colors.theme])] : []))}.json`)
@@ -51,6 +51,7 @@ export async function compile(source: Uint8Array, cache: string, load: NonNullab
       film: true,
       fonts: files,
       ...colors,
+      ...(paint && { paint }),
       load: async (path) => {
         const image = await load(path)
         images[path] = hashOf(image ?? '')
@@ -83,10 +84,32 @@ export function colorsOf({ code }: Pick<Said, 'code'>, attributes: Attributes) {
   return { about, colors: { ...(attributes.theme && { theme: attributes.theme }), ...(slots && { slots }) } satisfies Colors }
 }
 
+/** The first argument of each call of `setSlot()`, if it is written there. */
+const slotsSet = (code: string) => [...code.matchAll(/\bsetSlot\b(?:\s*\(\s*(["'`])((?:(?!\1)[^$\\])*)\1)?/g)].map(([, , name]) => name)
+
+/**
+ * Whether the code of an app may change the colors of what it imports. There is no telling which it means, so all of it
+ * counts, but a theme in the import says that this one stays.
+ */
+export const opens = (code: string, { slots, theme }: Colors) => !!slots || (theme ? /\bsetSlot\b/ : /\b(setSlot|themes?)\b/).test(code)
+
+/** What an app wants of its compiled imports that only the engine can do: `problem` if it is sure, and what may not work as a warning. */
+export function asksTooMuch(films: Film[], code: string) {
+  const names = slotsSet(code)
+  return films.map(({ stiff }) => {
+    if (!stiff) return {}
+    // Another animation may have one for colors with that name.
+    const slot = stiff.slots.find((slot) => names.includes(slot) && !films.some((it) => it.stiff?.colors.includes(slot)))
+    if (slot !== undefined) return { problem: `a script sets its slot "${slot}", which is not only for colors that never change` }
+    const maybe = names.includes(undefined) ? stiff.slots[0] : stiff.slots.find((slot) => names.includes(slot))
+    return maybe === undefined ? {} : { warning: `keeps its slot "${maybe}" as it is, whatever setSlot() says: it is not only for colors that never change` }
+  })
+}
+
 /** Why scripts need the live player for an animation, by the slots and themes that change more than its colors. */
 export function stiffness({ stiff }: Film, about: string) {
   if (!stiff) return
-  const names = [...about.matchAll(/\bsetSlot\b(?:\s*\(\s*(["'`])((?:(?!\1)[^$\\])*)\1)?/g)].map(([, , name]) => name)
+  const names = slotsSet(about)
   const slot = stiff.slots.find((slot) => names.some((name) => name === undefined || name === slot))
   if (slot !== undefined) return `a script needs it for setSlot(), as the slot "${slot}" is not only for colors that never change`
   // Only one that has its name in the script is known to be another.
