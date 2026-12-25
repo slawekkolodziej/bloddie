@@ -8,7 +8,7 @@ import type { AstroConfig, AstroIntegration } from 'astro'
 import { choices, type BloddieOptions, type Choices } from '../../core/src/choice.ts'
 import { ASK } from '../../core/src/pages.ts'
 import { compiledImport, follow, type Said } from '../../core/src/scripts.ts'
-import { APP, graph, imports, playerFolder } from '../../core/src/vite.ts'
+import { APP, appIn, graph, imports, playerFolder } from '../../core/src/vite.ts'
 import type { Backend } from '../../core/src/elements.ts'
 import { finish } from './finish.ts'
 import { SOURCE } from './source.ts'
@@ -33,6 +33,8 @@ export default function bloddie(given: BloddieOptions = {}): AstroIntegration {
   let warn = console.warn
   /** Tells what the scripts of a page say, by its HTML. */
   let said: (html: string) => Promise<Said> = () => Promise.reject(new Error('The scripts are not built'))
+  /** The script that starts the player for compiled imports, if it is one alone. */
+  let app: string | undefined
   /** Imports that finished pages can have compiled. */
   const others = new Set<string>()
   /** Whether one of the pages imports a compiled file, and not only their scripts. */
@@ -73,13 +75,16 @@ export default function bloddie(given: BloddieOptions = {}): AstroIntegration {
                   // Astro builds the script whether a page on demand needs it or not.
                   if (id === `\0${COMPONENT}`) return onServer ? `import ${JSON.stringify(APP)}` : 'export {}'
                 },
-                async buildStart() {
+                async moduleParsed({ id }) {
+                  if (id !== `\0${APP}` || this.environment.name !== 'client') return
                   // Astro has made the pages' own side by now.
-                  if (this.environment.name !== 'client' || !all.shared.size) return
                   for (const path of others) if ((await all.compile(path)).film) all.share(path, all.render as Backend)
+                  // For components and scripts, so that a page with both does not get it twice.
+                  if (others.size) this.emitFile({ type: 'chunk', id: APP, name: 'bloddie' })
                 },
                 generateBundle(_, bundle) {
                   if (this.environment.name !== 'client') return
+                  app = appIn(bundle)
                   // Later nobody knows them any more.
                   const known = new Map([...this.getModuleIds()].map((id) => [id, this.getModuleInfo(id)!]))
                   const modules = graph({ getModuleInfo: (id) => known.get(id) ?? null }, root, [own, player])
@@ -108,7 +113,7 @@ export default function bloddie(given: BloddieOptions = {}): AstroIntegration {
       },
 
       async 'astro:build:done'({ dir, logger }) {
-        const seen = await finish({ config, root, folder: fileURLToPath(dir), player, said, choices: all, warn })
+        const seen = await finish({ config, root, folder: fileURLToPath(dir), player, app, said, choices: all, warn })
         for (const [path, it, no, how] of told) {
           if (no !== ASK) all.tell(path, it, no, how)
           else if (!seen.has(path)) all.tell(path, it, 'no finished page has it. For islands and pages rendered on demand, "&render=css" in the import makes it CSS')

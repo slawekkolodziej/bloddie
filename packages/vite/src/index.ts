@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import type { Plugin, ResolvedConfig, Rolldown, ViteDevServer } from 'vite'
 import { choices, type BloddieOptions } from '../../core/src/choice.ts'
 import { fill, mark, needsElement, type Page } from '../../core/src/pages.ts'
-import { imports, isOurs, playerFolder } from '../../core/src/vite.ts'
+import { APP, appIn, imports, isOurs, playerFolder } from '../../core/src/vite.ts'
 import { building, saidBy, serving } from './scripts.ts'
 
 export type { BloddieOptions, CssLimits } from '../../core/src/choice.ts'
@@ -31,6 +31,7 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
   }
 
   function pageOf(html: string, filename: string, bundle?: Rolldown.OutputBundle): Page {
+    const app = bundle && appIn(bundle)
     const url = (name: string) => (config.base === './' || !config.base ? relative(dirname(relative(config.root, filename)), name) || name : config.base + name)
     return {
       find(src) {
@@ -43,6 +44,7 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
       },
       said: () => saidBy(html, config.root, config.publicDir, server ? serving(server, filename) : building(emit, filename), (id) => isOurs(id, [own, player])),
       ...(server ? { at: (path) => `${config.base}@fs${path}` } : { put: (name, source) => url(emit.getFileName(emit.emitFile({ type: 'asset', name, source }))) }),
+      ...(app && { app: url(app) }),
       ...(bundle && {
         /** Vite has given it another name. */
         part(name) {
@@ -81,6 +83,8 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
         order: 'pre',
         async handler(html, { filename }) {
           const [marked] = await mark([html], pageOf(html, filename), all)
+          // For tags and scripts, so that the page does not get it twice.
+          if (marked!.includes('data-compiled="app/')) emit.emitFile({ type: 'chunk', id: APP, name: 'bloddie' })
           return needsElement(marked!) ? { html: marked!, tags: [{ tag: 'script', attrs: { type: 'module', src: '/@bloddie/element' }, injectTo: 'head' }] } : marked
         },
       },

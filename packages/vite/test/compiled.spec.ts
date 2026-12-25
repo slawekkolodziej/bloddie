@@ -1,10 +1,13 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type ConsoleMessage, type Page } from '@playwright/test'
+import vue from '@vitejs/plugin-vue'
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { build, createServer } from 'vite'
+import { build, createServer, type InlineConfig } from 'vite'
 import { compile, plan, scriptNeeds, type Compiled } from '../../core/src/compiled.ts'
 import type {} from '../../core/src/element.ts'
 import type { Attributes } from '../../core/src/elements.ts'
 import { conflict, follow } from '../../core/src/scripts.ts'
+import { kinds, watch } from '../../core/test/page.ts'
+import { serve } from '../../core/test/serve.ts'
 import { apart } from './pixels.ts'
 import { PLAYERS } from './players.ts'
 
@@ -82,8 +85,76 @@ test('scripts find the same in every player', async ({ page }) => {
   }
   expect((all.engine as unknown[]).length).toBeGreaterThan(12)
   expect(all.engine).toContainEqual(['marker', 20])
-  expect(all.raster).toEqual(all.engine)
-  expect(all.canvas).toEqual(all.engine)
+  // The one before the last is about a slot, which compiled files do not have.
+  const rest = (said: unknown) => (said as unknown[]).toSpliced(-2, 1)
+  expect(rest(all.raster)).toEqual(rest(all.engine))
+  expect(rest(all.canvas)).toEqual(rest(all.engine))
+})
+
+test('what only the engine can do is said once, with what to write', async ({ page }) => {
+  for (const player of ['raster', 'canvas']) {
+    const said: string[] = []
+    // Firefox does not put the text of an error into that of the message.
+    const hear = async (message: ConsoleMessage) => {
+      if (/^bloddie:/.test(message.text())) said.push(await message.args()[1]!.evaluate((error: Error) => error.message))
+    }
+    page.on('console', hear)
+    await page.goto(url(player, 'fits'))
+    await ready(page)
+    await page.evaluate(() => {
+      const [one, other] = document.querySelectorAll('bloddie-player')
+      // Taking off what is not there is no mistake.
+      one!.player!.setSlot('color', null)
+      one!.setAttribute('theme', '')
+      for (const name of ['color', 'size', 'color']) one!.player!.setSlot(name, { k: 1 })
+      for (const theme of ['dark', 'light']) one!.setAttribute('theme', theme)
+      other!.src = { v: '5.9.0', fr: 60, ip: 0, op: 60, w: 9, h: 9, layers: [] }
+    })
+    await expect.poll(() => said.length).toBe(3)
+    await page.waitForTimeout(300)
+    expect(said.map((text) => /no setSlot|no themes|another src/.exec(text)?.[0]).sort()).toEqual(['another src', 'no setSlot', 'no themes'])
+    for (const text of said) expect(text).toMatch(/write render="engine" on the tag, or import the file with "\?bloddie" and without "render"/)
+    page.off('console', hear)
+  }
+})
+
+test('Vue shows a compiled import with v-html, and leaves it alone when it renders again', async ({ page }, info) => {
+  const root = info.outputPath('vue') + '/'
+  mkdirSync(root, { recursive: true })
+  writeFileSync(root + 'hero.json', readFileSync(new URL('../example/orbit.json', import.meta.url)))
+  writeFileSync(root + 'index.html', '<div id="app"></div><script type="module" src="./main.js"></script>')
+  writeFileSync(root + 'main.js', `import { createApp } from 'vue'\nimport App from './App.vue'\ncreateApp(App).mount('#app')`)
+  writeFileSync(root + 'App.vue', `<script setup>
+import { ref } from 'vue'
+import { markup } from '@bloddie/vite/markup'
+import hero from './hero.json?bloddie&render=raster'
+const html = markup(hero, { id: 'hero', autoplay: true, loop: true })
+const count = ref(0)
+</script>
+<template><button @click="count++">{{ count }}</button><div v-html="html" :title="count" style="width:200px" /></template>`)
+  const { default: bloddie } = (await import('../dist/index.js' as string)) as typeof import('../src/index.ts')
+  const config = { root, configFile: false, base: './', logLevel: 'error', cacheDir: root + 'cache', plugins: [vue(), bloddie()] } satisfies InlineConfig
+  await build(config)
+  const host = await serve(root + 'dist')
+  const server = await createServer({ ...config, base: '/', server: { host: '127.0.0.1', port: 0, watch: null, ws: false, hmr: false } })
+  try {
+    await server.listen()
+    for (const url of [`${host.url}index.html`, server.resolvedUrls!.local[0]!]) {
+      const { wrong } = watch(page)
+      await page.goto(url)
+      await expect.poll(() => kinds(page)).toEqual([['hero', 'compiled']])
+      await expect(page.locator('#hero>img')).toHaveCSS('visibility', 'hidden')
+      await page.evaluate(() => ((window as any).before = document.querySelector('#hero')))
+      await page.getByRole('button').click()
+      await expect(page.getByTitle('1')).toBeVisible()
+      expect(await page.evaluate(() => (window as any).before === document.querySelector('#hero'))).toBe(true)
+      expect(wrong).toEqual([])
+    }
+  } finally {
+    host.close()
+    await server.close()
+  }
+  rmSync(root, { recursive: true })
 })
 
 test('every player shows the same frame in the same place', async ({ page }) => {

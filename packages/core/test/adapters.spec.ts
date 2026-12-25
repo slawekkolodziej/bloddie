@@ -2,6 +2,7 @@
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
+import { TWO } from '../src/element.ts'
 import { adapters } from './adapters.ts'
 import { broken, canvas, cases, hot } from './cases.ts'
 import { kinds, watch } from './page.ts'
@@ -45,7 +46,7 @@ for (const name of names) {
       })
 
       test('compiled imports, those of chunks that load later and tags share one player', async ({ page }) => {
-        const { wrong, wasm } = watch(page)
+        const { wrong, wasm, asked } = watch(page)
         await open(page, 'late')
         // Astro's development server plays everything with the engine.
         const kind = chooses ? 'compiled' : 'engine'
@@ -54,7 +55,14 @@ for (const name of names) {
         await expect.poll(() => kinds(page)).toEqual([['tag', kind], ['line', kind], ['orbit', kind]])
         await expect.poll(() => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('bloddie-player>img')].map((it) => it.style.visibility))).toEqual(['hidden', 'hidden', 'hidden'])
         expect(new Set(wasm()).size).toBe(1)
-        if (mode === 'build') expect((await (await page.request.get(wasm()[0]!)).body()).equals(readFileSync(new URL('../dist/compiled/drawings.wasm', import.meta.url)))).toBe(true)
+        if (mode === 'build') {
+          // In Astro what other pages have counts, too, and one has a blur: it chooses before pages are finished.
+          const file = new URL(`../dist/compiled/${name === 'astro' ? 'all' : 'drawings'}.wasm`, import.meta.url)
+          expect((await (await page.request.get(wasm()[0]!)).body()).equals(readFileSync(file))).toBe(true)
+          const scripts = await Promise.all([...new Set(asked)].filter((url) => /\.js$/.test(url)).map(async (url) => (await page.request.get(url)).text()))
+          // Rspack and webpack have no way to give a script of the page to its tags.
+          expect(scripts.filter((script) => script.includes(TWO)).length).toBe(['vite', 'astro'].includes(name) ? 1 : 2)
+        }
         expect(wrong).toEqual([])
       })
 
