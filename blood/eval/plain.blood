@@ -53,7 +53,9 @@ priv fn plain_layer(mut ev: Evaluator, mut comp: model.Comp, index: u64, alpha: 
     let own = acts(comp, l)
     if own {
         let c = Chain.start(out)
-        affected(mut ev, mut c, mut comp, l, if vector { m } else { geom.IDENTITY }, Scene { view: if vector { scene.view } else { geom.IDENTITY }, ..scene }, mut out)
+        // Other layers are placed when all is done, so what measures in the composition's space has to undo that.
+        let view = if vector { scene.view } else if m.invert() is .Some(back) { back.mul(scene.view) } else { scene.view }
+        affected(mut ev, mut c, mut comp, l, if vector { m } else { geom.IDENTITY }, Scene { view, ..scene }, mut out)
         if out.ops.len() == start { return }
         let fx = c.pending(out)
         if c.open || fx.len > 0 {
