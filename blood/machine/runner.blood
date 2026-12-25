@@ -1,0 +1,536 @@
+/// A machine at work. Inputs, pointers and the end of an animation go in; out come orders for the player, in
+/// the order they have to be done, and messages for the page. Transitions go on until none is left whose
+/// guards hold.
+namespace machine
+
+@derive(Copy, Eq, Show)
+pub enum Order {
+    /// Plays what the state says from now on.
+    Enter { state: u32 }
+    /// Blends into the state this transition leads to, and calls [[Runner.arrive]] when it is there.
+    Blend { transition: u32 }
+    Frame { x: f32 }
+    /// Percent of the animation.
+    Progress { x: f32 }
+    /// Index in `Runner.words`.
+    Theme { word: u32 }
+}
+
+// Messages, each a JSON array that starts with its number.
+pub const STARTED: u32 = 0
+pub const STOPPED: u32 = 1
+/// Both states.
+pub const TRANSITION: u32 = 2
+pub const ENTERED: u32 = 3
+pub const LEFT: u32 = 4
+/// The text of the action.
+pub const TOLD: u32 = 5
+/// It went round in circles and was stopped.
+pub const ENDLESS: u32 = 6
+/// Input, value before, value now. Numbers are the bits of an `f32`.
+pub const FLAG_CHANGED: u32 = 7
+pub const NUMBER_CHANGED: u32 = 8
+pub const TEXT_CHANGED: u32 = 9
+pub const FIRED: u32 = 10
+/// URL and target.
+pub const URL: u32 = 11
+
+/// As in dotlottie-rs: how often states may come up again after one thing happened.
+priv const MAX_CYCLES: u32 = 20
+/// Guards and actions one call may take. What gets there never ends, or is made to take long.
+priv const MAX_WORK: u32 = 100_000
+/// Layers looked for under the pointer.
+priv const MAX_LAYERS: u64 = 64
+/// Longest text an input may have, and what is kept for the page at most.
+priv const MAX_TEXT: u64 = 1 << 16
+priv const MAX_SAID: u64 = 1 << 20
+
+/// Seconds until time matters when it never does.
+pub const NEVER: f32 = 1.0e9
+
+/// What an input holds; see `Input`.
+priv struct Value { number: f32, text: Vec<u8> }
+
+pub struct Runner {
+    priv values: Vec<Value>
+    /// Where it is, or `NONE`.
+    pub state: u32
+    /// The state it blends into, or `NONE`. Until it is there no transition is looked at.
+    pub target: u32
+    pub running: bool
+    /// The animation that plays, as a name of the plan. `NONE` if it has none there.
+    pub shown: u32
+    /// The input that was fired and not used up yet, or `NONE`.
+    priv event: u32
+    /// An action of a state changed an input.
+    priv touched: bool
+    priv elapsed: f32
+    /// Layers the pointer is on.
+    priv inside: Vec<u32>
+    priv random: u64
+    priv work: u32
+    /// States since the last time one came up again.
+    priv trail: Vec<u32>
+    pub orders: Vec<Order>
+    pub words: model.Strings
+    /// Messages, with a comma before each.
+    pub said: Vec<u8>
+}
+
+pub fn Runner.new(p: Plan) -> Runner {
+    let r = Runner {
+        values: [], state: NONE, target: NONE, running: false, shown: NONE, event: NONE, touched: false, elapsed: 0.0
+        inside: [], random: 0, work: 0, trail: [], orders: [], words: model.Strings.new(), said: []
+    }
+    for i in p.inputs { r.values.push(Value { number: i.number, text: copy(p.names.at(i.text)) }) }
+    r
+}
+
+/// Enters the first state. The same `seed` gives the same random numbers, and 0 those of dotlottie-rs.
+pub fn Runner.start(mut r: Runner, p: Plan, seed: u32) {
+    if r.running || p.initial == NONE { return }
+    r.running = true
+    r.event = NONE
+    r.elapsed = 0.0
+    r.inside.clear()
+    r.seed(if seed == 0 { 0x853C_49E6_748F_EA9B } else { seed.to_u64() })
+    r.work = MAX_WORK
+    say(mut r, STARTED)
+    end_message(mut r)
+    r.enter(p, p.initial)
+    r.settle(p)
+}
+
+pub fn Runner.stop(mut r: Runner) {
+    if !r.running { return }
+    r.running = false
+    r.target = NONE
+    r.event = NONE
+    say(mut r, STOPPED)
+    end_message(mut r)
+}
+
+/// Sets an input to a number, or a flag to 0 or 1.
+pub fn Runner.set_number(mut r: Runner, p: Plan, input: u32, x: f32) {
+    r.work = MAX_WORK
+    r.put_number(p, input, x)
+    r.settle(p)
+}
+
+pub fn Runner.set_text(mut r: Runner, p: Plan, input: u32, text: [u8]) {
+    r.work = MAX_WORK
+    r.put_text(p, input, copy(text))
+    r.settle(p)
+}
+
+pub fn Runner.fire(mut r: Runner, p: Plan, input: u32) {
+    if !r.running { return }
+    r.work = MAX_WORK
+    r.put_event(p, input)
+    r.settle(p)
+}
+
+/// The names of the layers to look for under the pointer, for [[Runner.point]].
+pub fn Runner.asks(r: Runner, p: Plan, cue: Cue) -> Vec<u32> {
+    let names: Vec<u32> = []
+    // Whoever left the picture left all layers.
+    if !r.running || cue == .Exit { return names }
+    for i in p.interactions {
+        if i.on != 0 && names.len() < MAX_LAYERS && (i.cue == cue || crosses(i.cue)) && !has(names, i.on) { names.push(i.on) }
+    }
+    names
+}
+
+/// The pointer did something while over those layers.
+pub fn Runner.point(mut r: Runner, p: Plan, cue: Cue, move over: Vec<u32>) {
+    if !r.running { return }
+    let due: Vec<u32> = []
+    for n in 0..p.interactions.len().to_u32() {
+        let i = p.interactions[n]
+        if i.cue == cue && (i.on == 0 || !crosses(cue) && has(over, i.on)) { due.push(n) }
+    }
+    // A click comes when a finger has left already.
+    if cue != .Click {
+        for wanted in [Cue.Exit, Cue.Enter] {
+            for n in 0..p.interactions.len().to_u32() {
+                let i = p.interactions[n]
+                if i.cue != wanted || i.on == 0 { continue }
+                let (was, now) = (has(r.inside, i.on), has(over, i.on))
+                if was != now && now == (wanted == .Enter) { due.push(n) }
+            }
+        }
+        r.inside = move over
+    }
+    r.react(p, due)
+}
+
+/// The animation came to the end of a loop, or to its own.
+pub fn Runner.ended(mut r: Runner, p: Plan, looped: bool, completed: bool) {
+    if !r.running || r.target != NONE { return }
+    let due: Vec<u32> = []
+    // The last loop is one as well.
+    let last = completed && r.state != NONE && p.states[r.state].loops > 1
+    for n in 0..p.interactions.len().to_u32() {
+        let i = p.interactions[n]
+        if i.on == r.state && (i.cue == .Loop && (looped || last) || i.cue == .Complete && completed) { due.push(n) }
+    }
+    r.react(p, due)
+}
+
+/// Blending is over.
+pub fn Runner.arrive(mut r: Runner, p: Plan) {
+    if r.target == NONE { return }
+    let to = r.target
+    r.target = NONE
+    r.work = MAX_WORK
+    r.enter(p, to)
+    r.settle(p)
+}
+
+/// So many seconds went by.
+pub fn Runner.pass(mut r: Runner, p: Plan, seconds: f32) {
+    if !r.running || !(seconds > 0.0) { return }
+    let due = r.wait(p) <= seconds
+    r.elapsed += seconds
+    r.work = MAX_WORK
+    if due { r.settle(p) }
+}
+
+/// Seconds until time alone can make a guard hold.
+pub fn Runner.wait(r: Runner, p: Plan) -> f32 {
+    let least = NEVER
+    if !r.running || r.target != NONE { return least }
+    for s in [r.state, p.global] {
+        if s == NONE { continue }
+        let ways = p.states[s].transitions
+        for t in ways.at..ways.at + ways.len {
+            let list = p.transitions[t].guards
+            for g in list.at..list.at + list.len {
+                let Guard { left, right, .. } = p.guards[g]
+                let other = if left == .Elapsed { right } else if right == .Elapsed { left } else { continue }
+                let wait = (r.number(other) ?? 0.0) - r.elapsed
+                if wait >= 0.0 && wait < least { least = wait }
+            }
+        }
+    }
+    least
+}
+
+/// Whether an interaction with this cue is about coming to a layer or leaving it.
+@inline
+priv fn crosses(c: Cue) -> bool { c == .Enter || c == .Exit }
+
+priv fn has(list: Vec<u32>, x: u32) -> bool {
+    for y in list { if x == y { return true } }
+    false
+}
+
+/// Does what interactions ask for. Every action counts by itself, as if somebody had waited in between.
+priv fn Runner.react(mut r: Runner, p: Plan, due: Vec<u32>) {
+    r.work = MAX_WORK
+    for n in due {
+        let list = p.interactions[n].actions
+        for a in list.at..list.at + list.len {
+            if !r.running { return }
+            r.act(p, p.actions[a])
+            r.settle(p)
+        }
+    }
+}
+
+/// Takes transitions for as long as there are any.
+priv fn Runner.settle(mut r: Runner, p: Plan) {
+    r.trail.clear()
+    r.touched = false
+    let cycles: u32 = 0
+    let globally = true
+    while r.running && r.target == NONE && r.state != NONE {
+        if has(r.trail, r.state) {
+            cycles += 1
+            r.trail.clear()
+        }
+        r.trail.push(r.state)
+        if cycles == MAX_CYCLES || r.work == 0 {
+            r.stop()
+            say(mut r, ENDLESS)
+            end_message(mut r)
+            return
+        }
+        if globally && p.global != NONE {
+            let t = r.pick(p, p.global)
+            if t != NONE && p.transitions[t].to == r.state {
+                // It is there already.
+                if p.transitions[t].by_event { r.event = NONE }
+            } else if t != NONE {
+                r.take(p, t)
+                if r.changed() { continue }
+                if !r.running || r.target != NONE { return }
+            }
+        }
+        let t = r.pick(p, r.state)
+        if t == NONE { return }
+        r.take(p, t)
+        // Only what actions did can make a difference to the global state.
+        globally = r.changed()
+    }
+}
+
+/// Whether the last transition gave the guards something new to look at.
+priv fn Runner.changed(mut r: Runner) -> bool {
+    let touched = r.touched
+    r.touched = false
+    touched || r.event != NONE
+}
+
+/// The transition to take from a state, or `NONE`: first those that wait for an event, then those with other
+/// guards, and one without any if nothing else is left.
+priv fn Runner.pick(mut r: Runner, p: Plan, state: u32) -> u32 {
+    for round in 0..3u32 {
+        let ways = p.states[state].transitions
+        for n in ways.at..ways.at + ways.len {
+            let t = p.transitions[n]
+            let kind: u32 = if t.by_event { 0 } else if t.guards.len > 0 { 1 } else { 2 }
+            if kind != round || !r.spend() { continue }
+            let holds = true
+            let list = t.guards
+            for g in list.at..list.at + list.len { holds = holds && r.spend() && r.holds(p, p.guards[g]) }
+            if holds { return n }
+        }
+    }
+    NONE
+}
+
+priv fn Runner.spend(mut r: Runner) -> bool {
+    if r.work == 0 { return false }
+    r.work -= 1
+    true
+}
+
+priv fn Runner.holds(r: Runner, p: Plan, g: Guard) -> bool {
+    match g.type {
+        .Event => g.left is .Input { index } && index == r.event
+        .Text => {
+            let (.Some(a), .Some(b)) = (r.text(p, g.left), r.text(p, g.right)) else { return false }
+            if g.how == .Equal { same(a, b) } else { g.how == .NotEqual && !same(a, b) }
+        }
+        _ => {
+            let (.Some(a), .Some(b)) = (r.number(g.left), r.number(g.right)) else { return false }
+            match g.how {
+                .Equal => a == b
+                .NotEqual => a != b
+                // Flags have no order.
+                .Greater => a > b && g.type == .Number
+                .GreaterOrEqual => a >= b && g.type == .Number
+                .Less => a < b && g.type == .Number
+                .LessOrEqual => a <= b && g.type == .Number
+            }
+        }
+    }
+}
+
+priv fn Runner.number(r: Runner, o: Operand) -> Option<f32> {
+    match o {
+        .Number { x } => .Some(x)
+        .Input { index } => .Some(r.values[index].number)
+        .Elapsed => .Some(r.elapsed)
+        _ => .None
+    }
+}
+
+priv fn Runner.text(r: Runner, p: Plan, o: Operand) -> Option<Vec<u8>> {
+    match o {
+        .Text { text } => .Some(copy(p.names.at(text)))
+        .Input { index } => .Some(copy(r.values[index].text))
+        _ => .None
+    }
+}
+
+/// Leaves the state it is in. The other one begins now, or when blending is over.
+priv fn Runner.take(mut r: Runner, p: Plan, n: u32) {
+    let t = p.transitions[n]
+    let from = p.states[r.state]
+    let to = p.states[t.to]
+    say(mut r, TRANSITION)
+    quote(mut r, p.names.at(from.name))
+    quote(mut r, p.names.at(to.name))
+    end_message(mut r)
+    r.run(p, from.leave)
+    say(mut r, LEFT)
+    quote(mut r, p.names.at(from.name))
+    end_message(mut r)
+    // Those of its own actions are for the next state only if it takes them now, like the one that led here.
+    r.event = NONE
+    if t.ms > 0.0 && !to.everywhere && (to.animation == 0 || to.animation == r.shown) {
+        r.target = t.to
+        r.orders.push(.Blend { transition: n })
+    } else { r.enter(p, t.to) }
+}
+
+priv fn Runner.enter(mut r: Runner, p: Plan, state: u32) {
+    r.state = state
+    let s = p.states[state]
+    say(mut r, ENTERED)
+    quote(mut r, p.names.at(s.name))
+    end_message(mut r)
+    if !s.everywhere {
+        if s.animation != 0 { r.shown = s.animation }
+        r.orders.push(.Enter { state })
+    }
+    r.run(p, s.enter)
+    if s.last { r.stop() }
+}
+
+/// Runs the actions of a state.
+priv fn Runner.run(mut r: Runner, p: Plan, actions: model.Span) {
+    for a in actions.at..actions.at + actions.len { r.act(p, p.actions[a]) }
+}
+
+priv fn Runner.act(mut r: Runner, p: Plan, a: Action) {
+    if !r.spend() { return }
+    let now = if a.input == NONE { 0.0 } else { r.values[a.input].number }
+    let x = r.number(a.a)
+    match a.kind {
+        .OpenUrl => {
+            let (.Some(url), .Some(target)) = (r.text(p, a.a), r.text(p, a.b)) else { return }
+            say(mut r, URL)
+            quote(mut r, url)
+            quote(mut r, target)
+            end_message(mut r)
+        }
+        .Tell => {
+            say(mut r, TOLD)
+            quote(mut r, r.text(p, a.a) ?? [])
+            end_message(mut r)
+        }
+        .Theme => {
+            r.orders.push(.Theme { word: r.words.len().to_u32() })
+            r.words.push(r.text(p, a.a) ?? [])
+        }
+        .Frame => { if x is .Some(x) { r.orders.push(.Frame { x }) } }
+        .Progress => { if x is .Some(x) { r.orders.push(.Progress { x }) } }
+        .Add => r.put_number(p, a.input, now + (x ?? 1.0))
+        .Subtract => r.put_number(p, a.input, now - (x ?? 1.0))
+        .Toggle => r.put_number(p, a.input, 1.0 - now)
+        .Set => {
+            if p.inputs[a.input].type == .Text { if r.text(p, a.a) is .Some(text) { r.put_text(p, a.input, text) } }
+            else if x is .Some(x) { r.put_number(p, a.input, x) }
+        }
+        .Multiply => { if x is .Some(x) { r.put_number(p, a.input, now * x) } }
+        .Floor => r.put_number(p, a.input, now.floor())
+        .Clamp | .Random => {
+            if a.a == .Unknown || a.b == .Unknown { return }
+            let random = a.kind == .Random
+            let lo = x ?? (if random { 0.0 } else { -std.f32.INFINITY })
+            let hi = r.number(a.b) ?? (if random { 1.0 } else { std.f32.INFINITY })
+            if !(lo <= hi) { return }
+            if !random { r.put_number(p, a.input, now.max(lo).min(hi)) } else {
+                let part = (r.draw() >> 8).to_f32() / 16777216.0
+                r.put_number(p, a.input, if a.whole { lo + (part * (hi - lo + 1.0)).floor() } else { lo + part * (hi - lo) })
+            }
+        }
+        .Fire => r.put_event(p, a.input)
+        .Reset => {
+            let first = p.inputs[a.input]
+            if first.type == .Text { r.put_text(p, a.input, copy(p.names.at(first.text))) } else { r.put_number(p, a.input, first.number) }
+        }
+    }
+}
+
+priv fn Runner.put_number(mut r: Runner, p: Plan, input: u32, x: f32) {
+    let old = r.values[input].number
+    r.touched = true
+    if x == old || x.is_nan() { return }
+    r.values[input].number = x
+    let flag = p.inputs[input].type == .Flag
+    say(mut r, if flag { FLAG_CHANGED } else { NUMBER_CHANGED })
+    quote(mut r, p.names.at(p.inputs[input].name))
+    for v in [old, x] {
+        put(mut r.said, ',')
+        number(mut r.said, if flag { v.to_u32() } else { v.to_bits() })
+    }
+    end_message(mut r)
+}
+
+priv fn Runner.put_text(mut r: Runner, p: Plan, input: u32, move text: Vec<u8>) {
+    r.touched = true
+    if text.len() > MAX_TEXT || same(text, r.values[input].text) { return }
+    say(mut r, TEXT_CHANGED)
+    quote(mut r, p.names.at(p.inputs[input].name))
+    quote(mut r, copy(r.values[input].text))
+    quote(mut r, text)
+    end_message(mut r)
+    r.values[input].text = move text
+}
+
+priv fn Runner.put_event(mut r: Runner, p: Plan, input: u32) {
+    r.event = input
+    say(mut r, FIRED)
+    quote(mut r, p.names.at(p.inputs[input].name))
+    end_message(mut r)
+}
+
+// PCG32 with the numbers of oorandom, which dotlottie-rs uses.
+priv const STEP: u64 = 1442695040888963407 << 1 | 1
+
+priv fn Runner.seed(mut r: Runner, seed: u64) {
+    r.random = STEP + seed
+    let _ = r.draw()
+}
+
+@overflow(wrap)
+priv fn Runner.draw(mut r: Runner) -> u32 {
+    let s = r.random
+    r.random = s * 6364136223846793005 + STEP
+    let x = ((s >> 18 ^ s) >> 27).to_u32()
+    let turn = (s >> 59).to_u32()
+    x >> turn | x << (32 - turn & 31)
+}
+
+// Writing messages.
+
+priv fn say(mut r: Runner, kind: u32) {
+    // A machine that says so much is not worth listening to.
+    if r.said.len() > MAX_SAID { r.said.clear() }
+    put(mut r.said, ',')
+    put(mut r.said, '[')
+    number(mut r.said, kind)
+}
+
+priv fn end_message(mut r: Runner) { put(mut r.said, ']') }
+
+@inline(never) @overflow(wrap)
+priv fn number(mut out: Vec<u8>, x: u32) {
+    if x > 9 { number(mut out, x / 10) }
+    put(mut out, '0' + (x % 10).to_u8())
+}
+
+/// Appends a comma and `text` as a JSON string.
+@inline(never) @overflow(wrap)
+priv fn quote(mut r: Runner, text: [u8]) {
+    put(mut r.said, ',')
+    put(mut r.said, '"')
+    for c in text {
+        if c == '"' || c == '\\' { put(mut r.said, '\\') }
+        // Control characters are not allowed, and mean nothing in a name.
+        put(mut r.said, if c < ' ' { ' ' } else { c })
+    }
+    put(mut r.said, '"')
+}
+
+@inline(never)
+priv fn put(mut out: Vec<u8>, c: u8) { out.push(c) }
+
+@inline(never)
+priv fn copy(s: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for c in s { put(mut out, c) }
+    out
+}
+
+/// Byte by byte: comparing slices with `==` brings in 5 KB of vector code.
+@inline(never)
+priv fn same(a: [u8], b: [u8]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if a[i] != b[i] { return false } }
+    true
+}
