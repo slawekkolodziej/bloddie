@@ -260,7 +260,7 @@ priv fn way(s: Writer, m: Vec<geom.Mat>, c: geom.Vec2) -> u64 {
         go.v.push(o.x)
         go.v.push(o.y)
     }
-    if stays(go, 0.0) { 0 } else if go.is_still() { 1 } else { tween.stops(go, []).len() }
+    if stays(go, 0.0) { 0 } else if go.is_still() { 1 } else { tween.stops(go, [], false).len() }
 }
 
 priv fn named(names: Vec<str>) -> str {
@@ -292,7 +292,7 @@ priv fn channel(mut s: Writer, a: tween.Values, what: str, mut rule: str, mut na
         rule.push("$what:$text;")
         return
     }
-    let stops = tween.stops(a, [])
+    let stops = tween.stops(a, [], false)
     // Without one at the end CSS goes to what the element is without all this.
     if stops[stops.len() - 1].at + 1 < a.t.len() { stops.push(tween.Stop { at: a.t.len() - 1, ease: .Linear }) }
     for i in 0..stops.len() {

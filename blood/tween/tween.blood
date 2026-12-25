@@ -29,6 +29,15 @@ pub fn Values.close(a: Values, i: u64, j: u64) -> bool {
     true
 }
 
+/// This many samples are worth a key of their own, a quarter of a second or less.
+priv const CALM: u64 = 15
+
+/// Whether the value at sample `i` does until `j`, and there too.
+priv fn Values.stays(a: Values, i: u64, j: u64) -> bool {
+    for s in i + 1..=j { if !a.close(i, s) { return false } }
+    true
+}
+
 /// Whether one value does for all of them.
 pub fn Values.is_still(a: Values) -> bool {
     // Around the middle of all, so that it may go a little either way.
@@ -64,7 +73,8 @@ priv fn Values.find(a: Values, t: f32) -> Option<u64> {
 }
 
 /// Where to put keys. `hints` are in the order of `from`. After a last key that holds, nothing changes any more.
-pub fn stops(a: Values, hints: [Hint]) -> Vec<Stop> {
+/// `calm` is for who draws again whatever changes: what is as good as still is so then, and what comes to rest gets a key there.
+pub fn stops(a: Values, hints: [Hint], calm: bool) -> Vec<Stop> {
     let n = a.t.len()
     let out: Vec<Stop> = []
     if n == 0 { return out }
@@ -78,8 +88,8 @@ pub fn stops(a: Values, hints: [Hint]) -> Vec<Stop> {
         }
         let last = i
         while last + 1 < n && !(last > i && a.jumps(last)) { last += 1 }
-        let (good, ease) = next_stop(a, i, last, hints)
-        out.push(Stop { at: i, ease })
+        let (good, ease) = next_stop(a, i, last, hints, calm)
+        out.push(Stop { at: i, ease: if calm && a.stays(i, good) { .Hold } else { ease } })
         i = good
     }
     if out.is_empty() || out[out.len() - 1].ease != .Hold || !a.close(n - 1, out[out.len() - 1].at) { out.push(Stop { at: n - 1, ease: .Hold }) }
@@ -87,7 +97,7 @@ pub fn stops(a: Values, hints: [Hint]) -> Vec<Stop> {
 }
 
 /// Where the next key is, and how to get there.
-priv fn next_stop(a: Values, i: u64, last: u64, hints: [Hint]) -> (u64, Ease) {
+priv fn next_stop(a: Values, i: u64, last: u64, hints: [Hint], calm: bool) -> (u64, Ease) {
     // Not a hundredth of what would show.
     let still = i
     while still < last && a.same(i, still + 1) { still += 1 }
@@ -99,8 +109,17 @@ priv fn next_stop(a: Values, i: u64, last: u64, hints: [Hint]) -> (u64, Ease) {
     }
     if far > i && from == i { return known(a, i, last, hints) }
     if far > i { return (from, .Hold) }
-    let (good, best) = longest(a, i, last)
+    let rest = if calm { i + 1 } else { last }
+    while rest < last && !a.rests(rest, last) { rest += 1 }
+    let (good, best) = longest(a, i, rest)
     if still > i && good <= still { (still, .Hold) } else { (good, best) }
+}
+
+/// Whether nothing changes for some time after sample `i`.
+priv fn Values.rests(a: Values, i: u64, last: u64) -> bool {
+    if i + CALM > last { return false }
+    for j in i + 1..=i + CALM { if !a.same(i, j) { return false } }
+    true
 }
 
 priv fn Values.same(a: Values, i: u64, j: u64) -> bool {

@@ -40,7 +40,7 @@ priv fn grid_for(tol: f32) -> f32 {
 priv fn track(a: tween.Values, grid: f32, hints: [tween.Hint]) -> Track {
     if a.is_still() { return middle(a, grid) }
     let out = Track { d: a.d, keys: [], v: [], grid }
-    for s in tween.stops(a, hints) {
+    for s in tween.stops(a, hints, true) {
         out.keys.push(Key { t: a.t[s.at], ease: s.ease })
         for k in 0..a.d { out.v.push(a.at(s.at, k)) }
     }
