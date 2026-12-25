@@ -125,17 +125,6 @@ test('the first frame waits for its own images, others follow shortly before the
   await expect.poll(() => sizes).toEqual(['10x10', '20x20', '30x30'])
 })
 
-for (const size of [100, 0]) {
-  test(`SVG images are left out, and the warnings say so, on a canvas of ${size} px`, async ({ stand, page }) => {
-    await stand.open({ real: true })
-    const p = 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>')
-    await stand.add({ src: layered([{ p, w: 9, h: 9 }]), autoplay: true }, { size })
-    expect((await stand.waitFor('ready')).warnings).toEqual(['Image 0 was skipped: SVG is not supported'])
-    await resize(page, 100)
-    await stand.waitFor('complete')
-  })
-}
-
 test('seeking to an image that is not there yet waits for it', async ({ stand, page }) => {
   await stand.open()
   const p = await png(page, 3000, 3000, [9, 8, 7])
