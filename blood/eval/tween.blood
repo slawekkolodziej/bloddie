@@ -1,0 +1,460 @@
+/// Blending from one frame of a composition into another, which takes time and goes where no frame of the
+/// file is, for state machines.
+///
+/// The layers that are on in the first frame are written once more, at the end of the pools of the same
+/// composition. Every property that moves gets two keyframes, with its values in both frames, and a
+/// precomp shown twice becomes two, since each has times of its own. The evaluator then draws that like
+/// any other file. What there is only one of, like a text or a fill rule, is that of the first frame, as in
+/// ThorVG.
+namespace eval
+
+/// Lengths of the pools before, and what else has to be put back. See [[Tween.undo]].
+pub struct Tween {
+    priv nums: u64
+    priv keys: u64
+    priv beziers: u64
+    priv transforms: u64
+    priv strokes: u64
+    priv dashes: u64
+    priv gradients: u64
+    priv shapes: u64
+    priv masks: u64
+    priv params: u64
+    priv effects: u64
+    priv styles: u64
+    priv layers: u64
+    priv comps: u64
+    priv docs: u64
+    priv texts: u64
+    priv animators: u64
+    priv selectors: u64
+    priv root: model.CompRef
+    priv in_point: f32
+    priv out_point: f32
+    priv exprs: model.Strings
+}
+
+/// Layers, shapes, properties and vertices. A file with more jumps instead, which is better than to stop for long.
+priv const MAX_WOVEN: u32 = 200_000
+
+@derive(Copy, Eq) @repr(u8) priv enum Woven { Numbers, Path, Words, Turn }
+
+/// A property whose values are still to be filled in: at `at` in the pool, for `Words` in `Comp.texts`.
+@derive(Copy)
+priv struct Due { p: model.Prop, at: u32, kind: Woven, transform: u32 }
+
+/// A layer list to write, at its times in both frames, for the new layer `layer`.
+@derive(Copy)
+priv struct Copy { list: u32, from: f32, to: f32, layer: u32, old: u32 }
+
+priv struct Loom { end: f32, ease: u32, left: u32, due: Vec<Due>, lists: Vec<Copy>, turns: bool }
+
+/// Makes `comp` show frame `from` at 0, frame `to` at `ms`, and what is between them on the way. `ease` is
+/// the curve. `.None` if that would take too much; then nothing has changed. Until [[Tween.undo]] nothing
+/// else may add to the pools.
+pub fn begin_tween(mut script: expr.Script, mut comp: model.Comp, modules: u32, from: f32, to: f32, ms: f32, ease: [f32; 4]) -> Option<Tween> {
+    if comp.comps.len() == 0 { return .None }
+    let scripted = comp.exprs.len() > 0 && modules & dlist.EXPR != 0
+    // The first time it adds to the pools for good.
+    if scripted { expr.settle(mut script, mut comp, 0, to) }
+    let t = Tween {
+        nums: comp.nums.len(), keys: comp.keys.len(), beziers: comp.beziers.len(), transforms: comp.transforms.len()
+        strokes: comp.strokes.len(), dashes: comp.dashes.len(), gradients: comp.gradients.len(), shapes: comp.shapes.len()
+        masks: comp.masks.len(), params: comp.params.len(), effects: comp.effects.len(), styles: comp.styles.len()
+        layers: comp.layers.len(), comps: comp.comps.len(), docs: comp.docs.len(), texts: comp.texts.len()
+        animators: comp.animators.len(), selectors: comp.selectors.len()
+        root: comp.comps[0], in_point: comp.in_point, out_point: comp.out_point, exprs: model.Strings.new()
+    }
+    let w = Loom { end: ms, ease: comp.nums.len().to_u32(), left: MAX_WOVEN, due: [], lists: [], turns: modules & dlist.SHAPES != 0 }
+    for x in ease { push_num(mut comp, x) }
+    w.lists.push(Copy { list: 0, from, to, layer: model.NONE, old: 0 })
+    let n: u64 = 0
+    while n < w.lists.len() && w.left > 0 {
+        let first = w.lists.len()
+        let c = w.lists[n]
+        let made = weave_list(mut w, mut comp, c)
+        for (late, at) in [(true, c.to), (false, c.from)] {
+            if scripted {
+                let before = comp.nums.len()
+                expr.settle(mut script, mut comp, c.list, at)
+                // A longer path needed more room, which stays.
+                if comp.nums.len() > before { t.nums = comp.nums.len() }
+            }
+            for d in w.due { fill_in(mut comp, d, at, late) }
+            for i in first..w.lists.len() {
+                let inner = inner_time(comp, comp.layers[w.lists[i].old], at)
+                if late { w.lists[i].to = inner } else { w.lists[i].from = inner }
+            }
+        }
+        w.due.clear()
+        if c.layer != model.NONE && comp.layers[c.layer].kind is .Precomp { width, height, .. } {
+            comp.layers[c.layer].kind = .Precomp { comp: made, width, height, remap: model.Prop.absent() }
+        }
+        n += 1
+    }
+    // The values are all there, so nobody has to run them until then.
+    std.mem.swap(mut comp.exprs, mut t.exprs)
+    if w.left == 0 {
+        t.undo(mut comp)
+        return .None
+    }
+    comp.comps[0] = comp.comps[t.comps]
+    comp.in_point = 0.0
+    comp.out_point = ms + 1.0
+    .Some(move t)
+}
+
+/// Makes `comp` what it was.
+pub fn Tween.undo(mut t: Tween, mut comp: model.Comp) {
+    comp.nums.truncate(t.nums)
+    comp.keys.truncate(t.keys)
+    comp.beziers.truncate(t.beziers)
+    comp.transforms.truncate(t.transforms)
+    comp.strokes.truncate(t.strokes)
+    comp.dashes.truncate(t.dashes)
+    comp.gradients.truncate(t.gradients)
+    comp.shapes.truncate(t.shapes)
+    comp.masks.truncate(t.masks)
+    comp.params.truncate(t.params)
+    comp.effects.truncate(t.effects)
+    comp.styles.truncate(t.styles)
+    comp.layers.truncate(t.layers)
+    comp.comps.truncate(t.comps)
+    comp.docs.truncate(t.docs)
+    comp.texts.truncate(t.texts)
+    comp.animators.truncate(t.animators)
+    comp.selectors.truncate(t.selectors)
+    comp.comps[0] = t.root
+    comp.in_point = t.in_point
+    comp.out_point = t.out_point
+    std.mem.swap(mut comp.exprs, mut t.exprs)
+}
+
+@inline(never)
+priv fn push_num(mut comp: model.Comp, x: f32) { comp.nums.push(x) }
+
+/// Takes `n` from what is left. False if that was too much.
+@inline(never)
+priv fn Loom.takes(mut w: Loom, n: u32) -> bool {
+    w.left = if w.left > n { w.left - n } else { 0 }
+    w.left > 0
+}
+
+/// Writes the layers of list `c` without the values of what moves, and answers which list it became.
+@overflow(wrap)
+priv fn weave_list(mut w: Loom, mut comp: model.Comp, c: Copy) -> u32 {
+    let old = comp.comps[c.list]
+    let at = comp.layers.len().to_u32()
+    let made = comp.comps.len().to_u32()
+    if !w.takes(old.layers.len + 1) { return made }
+    // How much further back everything is that layers call each other by.
+    let by = at - old.layers.at
+    comp.comps.push(model.CompRef { layers: model.Span { at, len: old.layers.len }, name: old.name })
+    for i in 0..old.layers.len {
+        let l = comp.layers[old.layers.at + i]
+        let on = active(l, c.from)
+        if l.parent != model.NONE { l.parent += by }
+        if l.matte_layer != model.NONE { l.matte_layer += by }
+        l.in_point = if on { -1.0 } else { 0.0 }
+        l.out_point = if on { w.end + 2.0 } else { 0.0 }
+        l.start = 0.0
+        l.stretch = 1.0
+        comp.layers.push(l)
+    }
+    for i in 0..old.layers.len {
+        let l = comp.layers[at + i]
+        let turned: u32 = if l.auto_orient && w.turns { l.transform } else { model.NONE }
+        l.transform = weave_transform(mut w, mut comp, l.transform, turned)
+        // Its angle is a number now.
+        if turned != model.NONE { l.auto_orient = false }
+        if l.out_point == 0.0 {
+            // It is off, but others may still be attached to it.
+            l.masks.len = 0
+            l.effects.len = 0
+            l.styles.len = 0
+            if !(l.kind is .Camera { .. }) { l.kind = .Null }
+        }
+        l.kind = match l.kind {
+            .Precomp { width, height, .. } => {
+                w.lists.push(Copy { list: if comp.layers[old.layers.at + i].kind is .Precomp { comp: inner, .. } { inner } else { 0 }, from: 0.0, to: 0.0, layer: at + i, old: old.layers.at + i })
+                .Precomp { comp: 0, width, height, remap: model.Prop.absent() }
+            }
+            .Shape { items } => .Shape { items: weave_shapes(mut w, mut comp, items) }
+            .Text { text } => .Text { text: weave_text(mut w, mut comp, text) }
+            .Camera { perspective } => .Camera { perspective: w.num(mut comp, perspective) }
+            _ => l.kind
+        }
+        l.masks = weave_masks(mut w, mut comp, l.masks)
+        l.effects = weave_effects(mut w, mut comp, l.effects, by)
+        l.styles = weave_styles(mut w, mut comp, l.styles, by)
+        comp.layers[at + i] = l
+    }
+    made
+}
+
+@inline(never)
+priv fn Loom.num(mut w: Loom, mut comp: model.Comp, p: model.Prop) -> model.Prop { w.weave(mut comp, p, .Numbers, 0) }
+
+/// The property with a keyframe for either frame, whose values come later. One that stands still stays as it is.
+@inline(never) @overflow(wrap)
+priv fn Loom.weave(mut w: Loom, mut comp: model.Comp, p: model.Prop, kind: Woven, transform: u32) -> model.Prop {
+    if p.is_static() && kind != .Turn || !w.takes(1) { return p }
+    let dims: u32 = std.num.max<u32>(p.dims, 1)
+    let at = if kind == .Path { comp.beziers.len().to_u32() } else { comp.nums.len().to_u32() }
+    let step = if kind == .Path { 1 } else { dims }
+    w.due.push(Due { p, at, kind, transform })
+    if kind == .Path {
+        for _ in 0..2u32 { comp.beziers.push(model.Bezier { at: 0, len: 0, closed: false }) }
+    } else {
+        // One more for a turn, see `fill_in`.
+        for _ in 0..dims * 2 + 1 { push_num(mut comp, 0.0) }
+    }
+    let keys = model.Span { at: comp.keys.len().to_u32(), len: 2 }
+    comp.keys.push(model.Key { t: 0.0, from: at, to: at + step, ease: w.ease, ease_dims: 1, hold: false, spatial: model.NONE })
+    comp.keys.push(model.Key { t: w.end, from: at + step, to: at + step, ease: 0, ease_dims: 0, hold: true, spatial: model.NONE })
+    model.Prop { at, keys, dims }
+}
+
+/// Puts the value at `t` in its place, `late` for the second frame, which comes first.
+@overflow(wrap)
+priv fn fill_in(mut comp: model.Comp, d: Due, t: f32, late: bool) {
+    let p = d.p
+    match d.kind {
+        .Words => {
+            if late { return }
+            let doc = comp.docs[document_at(comp, p, t)]
+            comp.texts[d.at].doc = model.Prop { at: comp.docs.len().to_u32(), ..model.Prop.absent() }
+            comp.texts[d.at].doc.dims = p.dims
+            comp.docs.push(doc)
+        }
+        .Path => {
+            let at = d.at + if late { 1 } else { 0 }
+            comp.beziers[at] = path_between(mut comp, p, t)
+        }
+        .Turn => {
+            let tr = comp.transforms[d.transform]
+            let heading = heading_at(comp, tr, t)
+            let x = num_at(comp, p, t, 0.0) + heading
+            if late {
+                comp.nums[d.at + 1] = x
+                comp.nums[d.at + 2] = heading
+                return
+            }
+            comp.nums[d.at] = x
+            // The short way round, whatever the numbers are.
+            let by = comp.nums[d.at + 2] - heading
+            if by.abs() > 180.0 { comp.nums[d.at + 1] -= if by > 0.0 { 360.0 } else { -360.0 } }
+        }
+        .Numbers => {
+            let at = d.at + if late { p.dims } else { 0 }
+            for i in 0..p.dims { comp.nums[at + i] = dim_at(comp, p, i, t) }
+            if p.dims == 2 || p.dims == 3 {
+                // It may move along a curve.
+                let v = vec2_at(comp, p, t, geom.ORIGIN)
+                comp.nums[at] = v.x
+                comp.nums[at + 1] = v.y
+            }
+        }
+    }
+}
+
+/// The value of a path at `t`, as one that is there to stay.
+@overflow(wrap)
+priv fn path_between(mut comp: model.Comp, p: model.Prop, t: f32) -> model.Bezier {
+    let a = comp.beziers[if p.keys.len == 0 { p.at } else { comp.keys[locate(comp, p.keys, t).key].from }]
+    let b = a
+    let u: f32 = 0.0
+    if p.keys.len > 0 {
+        let seg = locate(comp, p.keys, t)
+        let k = comp.keys[seg.key]
+        if seg.u > 0.0 {
+            b = comp.beziers[k.to]
+            u = eased(comp, k, 0, seg.u)
+        }
+    }
+    // Scripts write over theirs.
+    if u == 0.0 && p.expr == model.NONE || a.len == 0 || b.len == 0 { return a }
+    let len = if u == 0.0 { a.len } else { std.num.max<u32>(a.len, b.len) }
+    let at = comp.nums.len().to_u32()
+    for i in 0..len {
+        let v = blend(comp, a, b, u, i)
+        for q in [v.v, v.i, v.o] {
+            push_num(mut comp, q.x)
+            push_num(mut comp, q.y)
+        }
+    }
+    model.Bezier { at, len, closed: a.closed }
+}
+
+@overflow(wrap)
+priv fn weave_transform(mut w: Loom, mut comp: model.Comp, index: u32, turned: u32) -> u32 {
+    let t = comp.transforms[index]
+    let made = model.Transform {
+        anchor: w.num(mut comp, t.anchor), pos: w.num(mut comp, t.pos), split: t.split
+        pos_y: w.num(mut comp, t.pos_y), pos_z: w.num(mut comp, t.pos_z), scale: w.num(mut comp, t.scale)
+        rot: if turned == model.NONE { w.num(mut comp, t.rot) } else { w.weave(mut comp, t.rot, .Turn, turned) }
+        rot_x: w.num(mut comp, t.rot_x), rot_y: w.num(mut comp, t.rot_y), orient: w.num(mut comp, t.orient)
+        opacity: w.num(mut comp, t.opacity), skew: w.num(mut comp, t.skew), skew_axis: w.num(mut comp, t.skew_axis)
+    }
+    if made == t { return index }
+    comp.transforms.push(made)
+    comp.transforms.len().to_u32() - 1
+}
+
+@overflow(wrap)
+priv fn weave_stroke(mut w: Loom, mut comp: model.Comp, index: u32) -> u32 {
+    let s = comp.strokes[index]
+    let at = comp.dashes.len().to_u32()
+    for i in s.dashes.at..s.dashes.at + s.dashes.len {
+        let p = w.num(mut comp, comp.dashes[i])
+        comp.dashes.push(p)
+    }
+    s.dashes.at = at
+    s.width = w.num(mut comp, s.width)
+    s.miter = w.num(mut comp, s.miter)
+    s.dash_offset = w.num(mut comp, s.dash_offset)
+    comp.strokes.push(s)
+    comp.strokes.len().to_u32() - 1
+}
+
+@overflow(wrap)
+priv fn weave_gradient(mut w: Loom, mut comp: model.Comp, index: u32) -> u32 {
+    let g = comp.gradients[index]
+    comp.gradients.push(model.Gradient {
+        start: w.num(mut comp, g.start), end: w.num(mut comp, g.end), highlight: w.num(mut comp, g.highlight)
+        highlight_angle: w.num(mut comp, g.highlight_angle), ramp: w.num(mut comp, g.ramp), ..g
+    })
+    comp.gradients.len().to_u32() - 1
+}
+
+@overflow(wrap)
+priv fn weave_shapes(mut w: Loom, mut comp: model.Comp, items: model.Span) -> model.Span {
+    let at = comp.shapes.len().to_u32()
+    if !w.takes(items.len) { return model.Span { at: 0, len: 0 } }
+    for i in items.at..items.at + items.len {
+        let s = comp.shapes[i]
+        comp.shapes.push(s)
+    }
+    for i in at..at + items.len {
+        let kind: model.ShapeKind = match comp.shapes[i].kind {
+            .Group { items, transform, blend } => .Group { items: weave_shapes(mut w, mut comp, items), transform: weave_transform(mut w, mut comp, transform, model.NONE), blend }
+            .Path { bezier } => .Path { bezier: w.weave(mut comp, bezier, .Path, 0) }
+            .Rect { center, size, round, reversed } => .Rect { center: w.num(mut comp, center), size: w.num(mut comp, size), round: w.num(mut comp, round), reversed }
+            .Ellipse { center, size, reversed } => .Ellipse { center: w.num(mut comp, center), size: w.num(mut comp, size), reversed }
+            .Star { center, points, rot, outer, outer_round, inner, inner_round, polygon, reversed } => .Star {
+                center: w.num(mut comp, center), points: w.num(mut comp, points), rot: w.num(mut comp, rot), outer: w.num(mut comp, outer)
+                outer_round: w.num(mut comp, outer_round), inner: w.num(mut comp, inner), inner_round: w.num(mut comp, inner_round), polygon, reversed
+            }
+            .Fill { color, opacity, rule, blend } => .Fill { color: w.num(mut comp, color), opacity: w.num(mut comp, opacity), rule, blend }
+            .GradFill { gradient, opacity, rule, blend } => .GradFill { gradient: weave_gradient(mut w, mut comp, gradient), opacity: w.num(mut comp, opacity), rule, blend }
+            .Stroke { color, opacity, stroke, blend } => .Stroke { color: w.num(mut comp, color), opacity: w.num(mut comp, opacity), stroke: weave_stroke(mut w, mut comp, stroke), blend }
+            .GradStroke { gradient, opacity, stroke, blend } => .GradStroke {
+                gradient: weave_gradient(mut w, mut comp, gradient), opacity: w.num(mut comp, opacity), stroke: weave_stroke(mut w, mut comp, stroke), blend
+            }
+            .Trim { start, end, offset, each } => .Trim { start: w.num(mut comp, start), end: w.num(mut comp, end), offset: w.num(mut comp, offset), each }
+            .Repeater { copies, offset, above, transform, start_opacity, end_opacity } => .Repeater {
+                copies: w.num(mut comp, copies), offset: w.num(mut comp, offset), above, transform: weave_transform(mut w, mut comp, transform, model.NONE)
+                start_opacity: w.num(mut comp, start_opacity), end_opacity: w.num(mut comp, end_opacity)
+            }
+            .Round { radius } => .Round { radius: w.num(mut comp, radius) }
+            .Merge { mode } => .Merge { mode }
+            .Pucker { amount } => .Pucker { amount: w.num(mut comp, amount) }
+            .Zigzag { size, ridges, smooth } => .Zigzag { size: w.num(mut comp, size), ridges: w.num(mut comp, ridges), smooth }
+            .Offset { amount, join, miter } => .Offset { amount: w.num(mut comp, amount), join, miter: w.num(mut comp, miter) }
+            .Twist { angle, center } => .Twist { angle: w.num(mut comp, angle), center: w.num(mut comp, center) }
+        }
+        comp.shapes[i].kind = kind
+    }
+    model.Span { at, len: items.len }
+}
+
+@overflow(wrap)
+priv fn weave_masks(mut w: Loom, mut comp: model.Comp, s: model.Span) -> model.Span {
+    let at = comp.masks.len().to_u32()
+    for i in s.at..s.at + s.len {
+        let k = comp.masks[i]
+        k.path = w.weave(mut comp, k.path, .Path, 0)
+        k.opacity = w.num(mut comp, k.opacity)
+        k.expand = w.num(mut comp, k.expand)
+        k.feather = w.num(mut comp, k.feather)
+        comp.masks.push(k)
+    }
+    model.Span { at, len: s.len }
+}
+
+/// `by` as in [[weave_list]]: some parameters name a layer.
+@overflow(wrap)
+priv fn weave_params(mut w: Loom, mut comp: model.Comp, s: model.Span, by: u32) -> model.Span {
+    let at = comp.params.len().to_u32()
+    for i in s.at..s.at + s.len {
+        let q = comp.params[i]
+        if q.kind != 10 || q.value.is_absent() { q.value = w.num(mut comp, q.value) } else {
+            let x = dim_at(comp, q.value, 0, -std.f32.INFINITY)
+            q.value = model.Prop { at: comp.nums.len().to_u32(), dims: 1, ..model.Prop.absent() }
+            push_num(mut comp, if x < 0.0 { x } else { x + by.to_f32() })
+        }
+        comp.params.push(q)
+    }
+    model.Span { at, len: s.len }
+}
+
+@overflow(wrap)
+priv fn weave_effects(mut w: Loom, mut comp: model.Comp, s: model.Span, by: u32) -> model.Span {
+    let at = comp.effects.len().to_u32()
+    for i in s.at..s.at + s.len {
+        let e = comp.effects[i]
+        // A stroke names one of the layer's masks.
+        e.params = weave_params(mut w, mut comp, e.params, if e.ty == 22 { 0 } else { by })
+        comp.effects.push(e)
+    }
+    model.Span { at, len: s.len }
+}
+
+@overflow(wrap)
+priv fn weave_styles(mut w: Loom, mut comp: model.Comp, s: model.Span, by: u32) -> model.Span {
+    let at = comp.styles.len().to_u32()
+    for i in s.at..s.at + s.len {
+        let e = comp.styles[i]
+        e.params = weave_params(mut w, mut comp, e.params, by)
+        comp.styles.push(e)
+    }
+    model.Span { at, len: s.len }
+}
+
+@overflow(wrap)
+priv fn weave_text(mut w: Loom, mut comp: model.Comp, index: u32) -> u32 {
+    let made = comp.texts.len().to_u32()
+    let t = comp.texts[index]
+    if !t.doc.is_static() { w.due.push(Due { p: t.doc, at: made, kind: .Words, transform: 0 }) }
+    let at = comp.animators.len().to_u32()
+    for i in t.animators.at..t.animators.at + t.animators.len {
+        let a = comp.animators[i]
+        let more = comp.selectors.len().to_u32()
+        for k in a.more_selectors.at..a.more_selectors.at + a.more_selectors.len {
+            let s = weave_selector(mut w, mut comp, comp.selectors[k])
+            comp.selectors.push(s)
+        }
+        comp.animators.push(model.Animator {
+            selector: weave_selector(mut w, mut comp, a.selector)
+            transform: weave_transform(mut w, mut comp, a.transform, model.NONE)
+            fill: w.num(mut comp, a.fill), fill_opacity: w.num(mut comp, a.fill_opacity), fill_hue: w.num(mut comp, a.fill_hue)
+            fill_sat: w.num(mut comp, a.fill_sat), fill_bright: w.num(mut comp, a.fill_bright), stroke: w.num(mut comp, a.stroke)
+            stroke_opacity: w.num(mut comp, a.stroke_opacity), stroke_width: w.num(mut comp, a.stroke_width), tracking: w.num(mut comp, a.tracking)
+            line_spacing: w.num(mut comp, a.line_spacing), blur: w.num(mut comp, a.blur)
+            more_selectors: model.Span { at: more, len: a.more_selectors.len }
+        })
+    }
+    t.animators.at = at
+    t.alignment = w.num(mut comp, t.alignment)
+    t.path_first_margin = w.num(mut comp, t.path_first_margin)
+    t.path_last_margin = w.num(mut comp, t.path_last_margin)
+    comp.texts.push(t)
+    made
+}
+
+priv fn weave_selector(mut w: Loom, mut comp: model.Comp, s: model.Selector) -> model.Selector {
+    model.Selector {
+        start: w.num(mut comp, s.start), end: w.num(mut comp, s.end), offset: w.num(mut comp, s.offset), amount: w.num(mut comp, s.amount)
+        ease_high: w.num(mut comp, s.ease_high), ease_low: w.num(mut comp, s.ease_low), smooth: w.num(mut comp, s.smooth), ..s
+    }
+}

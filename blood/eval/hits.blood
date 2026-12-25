@@ -1,0 +1,59 @@
+/// Which layers a point is on, for state machines.
+namespace eval
+
+/// Far enough for any picture, and still exact to a part of a pixel.
+priv const OVERALL: geom.Rect = geom.Rect { x0: -FAR, y0: -FAR, x1: FAR, y1: FAR }
+
+
+/// Those of `names` with a layer under the device pixel `at` that is on and not fully transparent. As in ThorVG
+/// that is the box around what the layer draws, turned with it, without its masks. Takes the same as
+/// [[Evaluator.frame]].
+pub fn Evaluator.under(mut ev: Evaluator, mut comp: model.Comp, frame: f32, view: geom.Mat, names: Vec<u32>, at: geom.Vec2) -> Vec<u32> {
+    let found: Vec<u32> = []
+    if names.len() == 0 || comp.comps.len() == 0 { return found }
+    ev.budget = BUDGET
+    while ev.worlds.len() < comp.layers.len() { ev.worlds.push(World { visit: 0, space: FLAT }) }
+    let scratch = dlist.List.new()
+    let scene = Scene { view, clip: OVERALL, t: frame, depth: 0, visit: 0, camera: .None }
+    look_in(mut ev, mut comp, 0, comp.width, comp.height, scene, names, at, mut found, mut scratch)
+    found
+}
+
+/// Looks in one layer list, which is as large as that and placed by `outer`.
+@overflow(wrap)
+priv fn look_in(mut ev: Evaluator, mut comp: model.Comp, index: u32, width: f32, height: f32, outer: Scene, names: Vec<u32>, at: geom.Vec2, mut found: Vec<u32>, mut scratch: dlist.List) {
+    let list = comp.comps[index].layers
+    if outer.depth > MAX_DEPTH || !spend(mut ev, list.len.to_u64() + 1) { return }
+    if comp.exprs.len() > 0 && has(ev, dlist.EXPR) { expr.settle(mut ev.script, mut comp, index, outer.t) }
+    ev.visit += 1
+    let scene = Scene { visit: ev.visit, camera: .None, ..outer }
+    scene.camera = camera(mut ev, comp, list, width, height, scene)
+    for i in list.at..list.at + list.len {
+        let l = comp.layers[i]
+        if found.len() == names.len() { return }
+        if l.hidden || l.matte_source || !active(l, scene.t) || opacity_at(comp, comp.transforms[l.transform].opacity, scene.t) < FAINT { continue }
+        let .Some(m) = placed(mut ev, comp, i.to_u64(), scene) else { continue }
+        let .Some(back) = m.invert() else { continue }
+        // Where it is in the layer.
+        let inside = back.apply(at)
+        for n in names {
+            if n != l.name || is_among(found, n) { continue }
+            // As large as it is on the canvas, or curves would be coarse.
+            let k = m.mean_scale()
+            scratch.begin(1, 1)
+            content(mut ev, mut comp, l, geom.Mat.scaling(k, k), Scene { camera: .None, ..scene }, mut scratch)
+            let r = survey(scratch, 0).bounds
+            let p = inside.scale(k)
+            if p.x >= r.x0 && p.x <= r.x1 && p.y >= r.y0 && p.y <= r.y1 { found.push(n) }
+        }
+        if l.kind is .Precomp { comp: inner, width, height, .. } {
+            if !(inside.x >= 0.0 && inside.y >= 0.0 && inside.x <= width && inside.y <= height) { continue }
+            look_in(mut ev, mut comp, inner, width, height, Scene { view: m, t: inner_time(comp, l, scene.t), depth: scene.depth + 1, ..scene }, names, at, mut found, mut scratch)
+        }
+    }
+}
+
+priv fn is_among(list: Vec<u32>, x: u32) -> bool {
+    for y in list { if x == y { return true } }
+    false
+}
