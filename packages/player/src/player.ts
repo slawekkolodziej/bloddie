@@ -88,6 +88,26 @@ export class Player {
     this.#send([Op.Slot, this.#id, name, value ? JSON.stringify(value) : ''])
   }
 
+  /** Starts a state machine of the file, by default the one it starts with. The same as the option `stateMachine`. */
+  stateMachineStart(name: string | true = true) {
+    this.set({ stateMachine: name })
+  }
+
+  /** Goes on without the state machine. */
+  stateMachineStop() {
+    this.set({ stateMachine: null })
+  }
+
+  /** Sets an input of the state machine, which has to be of the type of `value`. */
+  stateMachineSetInput(name: string, value: boolean | number | string) {
+    this.#send([Op.Input, this.#id, name, value])
+  }
+
+  /** Fires an event of the state machine. */
+  stateMachineFireEvent(name: string) {
+    this.#send([Op.Input, this.#id, name])
+  }
+
   /** Listens to an event. Returns a function that stops listening. */
   on<K extends keyof PlayerEvents>(type: K, handler: (detail: PlayerEvents[K]) => void): () => void {
     const handlers: Set<(detail: PlayerEvents[K]) => void> = ((this.#handlers[type] as any) ??= new Set())
@@ -118,8 +138,11 @@ export class Player {
   }
 
   #listen() {
-    const { frame, loop } = this.#handlers
-    this.#send([Op.Listen, this.#id, (frame?.size ? Listen.Frame : 0) | (loop?.size ? Listen.Loop : 0)])
+    let mask = 0
+    for (const type in this.#handlers) {
+      if (this.#handlers[type as 'loop']!.size) mask |= type === 'frame' ? Listen.Frame : type === 'loop' ? Listen.Loop : /^stateM/.test(type) ? Listen.Machine : 0
+    }
+    this.#send([Op.Listen, this.#id, mask])
   }
 
   #seen(margin: string, near: boolean) {

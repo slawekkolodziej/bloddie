@@ -4,7 +4,8 @@ import type { AnimationInfo, PlayerOptions } from '../types.ts'
 import type { Paced } from './budget.ts'
 import { EngineError, Tick, type Engine } from './engine.ts'
 import type { Letterer } from './fonts.ts'
-import { acquire, loadFonts, loadImages, release } from './load.ts'
+import { acquire, loadFonts, loadImages, loadMachine, release } from './load.ts'
+import type { Machine } from './machine.ts'
 
 const fits = ['contain', 'cover', 'fill', 'none', 'scale-down']
 
@@ -43,8 +44,14 @@ export class Animation implements Paced {
   declare readonly surface: Surface
   declare readonly source: Source
   declare options: PlayerOptions
-  /** Asks for a frame when something arrived. */
-  declare readonly wake: () => void
+  /**
+   * Asks for a frame when something arrived. Can run something for this animation before, and put another one in its place.
+   * Answers whether the user wants less motion.
+   */
+  declare readonly wake: (run?: () => void, instead?: Animation) => boolean
+  declare machine: Machine | undefined
+  /** For its state machine, until that is there. */
+  inputs: [name: string, value?: boolean | number | string][] = []
   cost = 0
   every = 1
   phase = 0
@@ -89,7 +96,7 @@ export class Animation implements Paced {
   /** Where to look, best first, for a still that is not blank. */
   stills: [Cmd, number][] = []
 
-  #handle = 0
+  handle = 0
   /** When its picture last changed. */
   #moved = 0
   /** What is in the framebuffer has another size. */
@@ -98,9 +105,9 @@ export class Animation implements Paced {
   #pxSize = 0
   #image: ImageData | undefined
   #memory: ArrayBufferLike | undefined
-  #target = [0, 0, 1]
+  target: [number, number, number] = [0, 0, 1]
   #resized = false
-  #slots = new Map<string, string>()
+  slots = new Map<string, string>()
   /** Commands that arrived before there was an engine to give them to. */
   #early: [Cmd, number?][] = []
   #file: ReturnType<typeof acquire> | undefined
@@ -116,7 +123,7 @@ export class Animation implements Paced {
   /** What the framebuffer has and the canvas does not: left, top, right and bottom. */
   #owed: [number, number, number, number] | undefined
 
-  constructor(id: number, surface: Surface, source: Source, options: PlayerOptions, wake: () => void) {
+  constructor(id: number, surface: Surface, source: Source, options: PlayerOptions, wake: Animation['wake']) {
     this.id = id
     this.surface = surface
     this.source = source
@@ -146,7 +153,7 @@ export class Animation implements Paced {
   async open(engine: Engine, bytes: Promise<Uint8Array>, alive: () => boolean): Promise<boolean> {
     const data = await bytes
     if (!alive()) return false
-    const handle = (this.#handle = await engine.load(data))
+    const handle = (this.handle = await engine.load(data))
     const { images, ...info } = engine.info(handle)
     this.#asked = engine.needs(handle)
     const loading = images && loadImages()
@@ -172,7 +179,7 @@ export class Animation implements Paced {
   /** What makes a freshly opened file this animation. Separate steps, since one failing should not stop the rest. */
   setup(moved: boolean): (() => void)[] {
     const steps = [() => this.apply(this.options)]
-    this.#slots.forEach((json, name) => steps.push(() => this.slot(name, json)))
+    this.slots.forEach((json, name) => steps.push(() => this.slot(name, json)))
     if (moved) {
       const { playing, frame } = this
       steps.push(() => this.command(Cmd.Seek, frame))
@@ -186,7 +193,7 @@ export class Animation implements Paced {
   drop() {
     const { next } = this
     this.next = undefined
-    if (next) this.engine?.command(this.#handle, Cmd.Back)
+    if (next) this.engine?.command(this.handle, Cmd.Back)
   }
 
   #touch() {
@@ -197,8 +204,8 @@ export class Animation implements Paced {
   command(cmd: Cmd, a = 0) {
     if (!this.engine) return void this.#early.push([cmd, a])
     this.#touch()
-    if (cmd === Cmd.Play && this.#posing) this.engine.command(this.#handle, Cmd.Stop)
-    this.engine.command(this.#handle, cmd, a)
+    if (cmd === Cmd.Play && this.#posing) this.engine.command(this.handle, Cmd.Stop)
+    this.engine.command(this.handle, cmd, a)
     this.#posing = false
     this.stills = []
     // Pause, play and stop. The others leave it as it is.
@@ -211,7 +218,7 @@ export class Animation implements Paced {
     if (!this.engine) return
     this.#touch()
     const { speed = 1, direction = 1, loop = false, segment, bounce, frameRate = 'display' } = this.options
-    const run = (cmd: Cmd, a: number, b?: number) => this.engine!.command(this.#handle, cmd, a, b)
+    const run = (cmd: Cmd, a: number, b?: number) => this.engine!.command(this.handle, cmd, a, b)
     // Repeating what is so already changes nothing.
     run(Cmd.Speed, speed * direction)
     run(Cmd.Bounce, +!!bounce)
@@ -220,15 +227,26 @@ export class Animation implements Paced {
     // `fit`, `align`, `maxPixels` and `maxPixelRatio`. The others must not make it draw everything again.
     if (/fit|align|max/.test(`${Object.keys(options)}`)) this.#resized = true
     this.#allow()
+    if ('stateMachine' in options) this.#act()
     // Last, because these can fail, and one that does must not stop the other.
     try {
       if ('theme' in options) {
-        this.engine.theme(this.#handle, options.theme ?? '')
+        this.engine.theme(this.handle, options.theme ?? '')
         this.#gather()
       }
     } finally {
       if ('segment' in options) run(Cmd.Segment, ...this.#segment(segment))
     }
+  }
+
+  /** Starts the state machine it should have, and ends the one it has. */
+  #act() {
+    const { machine, options } = this
+    machine?.close(true)
+    if (!options.stateMachine) return
+    // Whether something moves is up to its states.
+    options.autoplay = false
+    loadMachine().then(({ run }) => run(this)).catch((error) => console.warn('bloddie: the state machine does not work:', error))
   }
 
   /** Fewer pixels may help from now on, even if they did not at another size. */
@@ -237,25 +255,25 @@ export class Animation implements Paced {
   }
 
   slot(name: string, json: string) {
-    if (json) this.#slots.set(name, json)
-    else this.#slots.delete(name)
+    if (json) this.slots.set(name, json)
+    else this.slots.delete(name)
     this.#touch()
     if (!this.engine) return
-    this.engine.slot(this.#handle, name, json)
+    this.engine.slot(this.handle, name, json)
     this.#gather()
   }
 
   /** Gets the modules that a slot or a theme made necessary. */
   #gather() {
     const engine = this.engine!
-    const needs = engine.needs(this.#handle)
+    const needs = engine.needs(this.handle)
     if (!(needs & ~this.#asked)) return
     this.#asked |= needs
     engine.extend(needs).then(() => this.refresh())
   }
 
   resize(width: number, height: number, ratio: number) {
-    this.#target = [width, height, ratio]
+    this.target = [width, height, ratio]
     this.#allow()
     this.#resized = true
     this.#touch()
@@ -274,13 +292,13 @@ export class Animation implements Paced {
   /** Nothing moves it for a while, which counts as time or does not. */
   leave(counts: boolean) {
     this.drop()
-    this.engine?.command(this.#handle, Cmd.Leave, +counts)
+    this.engine?.command(this.handle, Cmd.Leave, +counts)
   }
 
   /** Moves the clock to `now`. Answers `Tick` bits. */
   tick(now: number): number {
     const engine = this.engine!
-    const bits = engine.tick(this.#handle, now)
+    const bits = engine.tick(this.handle, now)
     this.playing = !!(bits & Tick.Playing)
     this.frame = engine.frame
     this.loops = engine.loops
@@ -327,7 +345,7 @@ export class Animation implements Paced {
     let blank = true
     if (pose) {
       for (const still of [...this.stills, pose]) {
-        engine.command(this.#handle, ...still)
+        engine.command(this.handle, ...still)
         this.#render(engine, true)
         blank = !new Uint32Array(engine.bytes.buffer, this.#px, size >> 2).some(Boolean)
         if (engine.waits || !blank) break
@@ -355,10 +373,10 @@ export class Animation implements Paced {
 
   #render(engine: Engine, fresh: boolean): boolean {
     const size = this.width * this.height * 4
-    let changed = engine.render(this.#handle, fresh, this.#px, size)
-    for (let i = 0; i < MAX_ROUNDS && !this.#lettering && engine.lacks(this.#handle); i++) {
+    let changed = engine.render(this.handle, fresh, this.#px, size)
+    for (let i = 0; i < MAX_ROUNDS && !this.#lettering && engine.lacks(this.handle); i++) {
       const got = this.#letterer ? this.#letterer.supply() : this.#hire(engine)
-      if (got === true) changed = engine.render(this.#handle, false, this.#px, size) || changed
+      if (got === true) changed = engine.render(this.handle, false, this.#px, size) || changed
       else if (got) this.#await(got)
     }
     return changed
@@ -380,7 +398,7 @@ export class Animation implements Paced {
   }
 
   async #hire(engine: Engine) {
-    const letterer = await (await loadFonts()).hire(engine, this.#handle, this.url)
+    const letterer = await (await loadFonts()).hire(engine, this.handle, this.url)
     if (this.engine === engine) this.#letterer = letterer
     else letterer.close()
   }
@@ -399,11 +417,12 @@ export class Animation implements Paced {
     const { engine } = this
     this.evict()
     this.abandon()
-    engine?.unload(this.#handle)
+    engine?.unload(this.handle)
   }
 
   /** Forgets the engine without touching it: it is broken and about to be replaced. */
   abandon() {
+    this.machine?.close()
     this.#letterer?.close()
     this.#letterer = undefined
     this.#lettering = false
@@ -413,7 +432,7 @@ export class Animation implements Paced {
 
   /** Throws if the engine cannot answer for this animation any more. */
   probe() {
-    this.engine!.info(this.#handle)
+    this.engine!.info(this.handle)
   }
 
   #segment(segment: PlayerOptions['segment']): readonly [number, number] {
@@ -429,7 +448,7 @@ export class Animation implements Paced {
   fit(engine: Engine, part = 1) {
     this.drawnAt = part
     const { fit = 'contain', align = [0.5, 0.5], maxPixelRatio = 2, maxPixels = 2_073_600 } = this.options
-    const [w, h, ratio] = this.#target as [number, number, number]
+    const [w, h, ratio] = this.target
     const scale = Math.min(1, maxPixelRatio / ratio, Math.sqrt(maxPixels / (w * h)))
     let width = w && h && (Math.round(w * scale) || 1)
     let height = w && h && (Math.round(h * scale) || 1)
@@ -456,7 +475,7 @@ export class Animation implements Paced {
       this.#stale = true
       this.#image = this.#owed = undefined
     } else this.evict()
-    engine.view(this.#handle, width, height, Math.max(0, fits.indexOf(fit)), align[0], align[1], (ratio * scale * width) / all, width / all, same)
+    engine.view(this.handle, width, height, Math.max(0, fits.indexOf(fit)), align[0], align[1], (ratio * scale * width) / all, width / all, same)
   }
 
   #present(engine: Engine): boolean {

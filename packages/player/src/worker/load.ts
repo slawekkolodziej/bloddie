@@ -14,6 +14,7 @@ const coreUrl = /* @__PURE__ */ new URL('./engine.wasm', import.meta.url)
 const script = (url: URL) => import(url.href)
 export const loadFonts = (): Promise<typeof import('./fonts.ts')> => script(new URL('./fonts.js', import.meta.url))
 export const loadImages = (): Promise<typeof import('./images.ts')> => script(new URL('./images.js', import.meta.url))
+export const loadMachine = (): Promise<typeof import('./machine.ts')> => script(new URL('./machine.js', import.meta.url))
 
 export type Part = keyof typeof moduleUrls
 export const parts = /* @__PURE__ */ Object.keys(moduleUrls) as Part[]

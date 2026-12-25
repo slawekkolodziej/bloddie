@@ -1,0 +1,340 @@
+/**
+ * The state machines of `.lottie` files. Loaded only for an animation that uses one.
+ *
+ * The engine knows the rules (`bl_machine` in docs/abi.md). This brings it what happens, does what only a worker can do
+ * about it, and tells the page. What the page has to do itself, like listening to the pointer, is in `interact.ts`.
+ */
+import { Listen, type Clicked, type FromWorker, type MachineEvents, type Told } from '../protocol.ts'
+import type { PlayerOptions } from '../types.ts'
+import type { Animation } from './animation.ts'
+import type { Engine } from './engine.ts'
+import { MACHINE, ZIP } from './modules.ts'
+
+const enum Do {
+  Open,
+  Free,
+  Start,
+  Stop,
+  Number,
+  Flag,
+  Text,
+  Fire,
+  Played,
+  Time,
+  Obey,
+  Read,
+  Finish,
+  TakeOver,
+  Wait,
+  Pointer = 16,
+}
+
+/** What `Do.Open` answers: the pointer in all its ways, and time. */
+const POINTER = 63
+const TIMED = 256
+
+/** Bits of a tick. */
+const LOOPED = 2
+const COMPLETED = 4
+
+/** How the page wants an animation played. A state has a say in that. */
+type Way = Pick<PlayerOptions, 'speed' | 'direction' | 'loop' | 'bounce' | 'segment'>
+const wayOf = ({ speed = 1, direction = 1, loop = false, bounce = false, segment = null }: Way): Way => ({ speed, direction, loop, bounce, segment })
+
+/** Archives with several animations can show many, but each takes memory. */
+const MAX_OTHERS = 16
+
+/** The archives, by their copies with a name behind them. */
+const archives = new WeakMap<Uint8Array, Uint8Array>()
+
+const float = (bits: number) => new Float32Array(new Uint32Array([bits]).buffer)[0]!
+const encode = (text: string) => new TextEncoder().encode(text)
+
+/** The events of the messages that are one, by number: the name after `stateMachine`, and the parts of the detail. */
+const events: [string, ...string[]][] = [
+  ['Start'],
+  ['Stop'],
+  ['Transition', 'fromState', 'toState'],
+  ['StateEntered', 'state'],
+  ['StateExit', 'state'],
+  ['CustomEvent', 'eventName'],
+  ['Error'],
+  ['BooleanInputValueChange', 'inputName', 'oldValue', 'newValue'],
+  ['NumericInputValueChange', 'inputName', 'oldValue', 'newValue'],
+  ['StringInputValueChange', 'inputName', 'oldValue', 'newValue'],
+  ['InputFired', 'inputName'],
+]
+
+export type Machine = Awaited<ReturnType<typeof run>>
+
+/** Has the machine that `animation.options` names play it, and takes `animation.inputs` from then on. */
+export async function run(animation: Animation) {
+  const engine = animation.engine!
+  const { wake } = animation
+  const { stateMachine } = animation.options
+  const bytes = await animation.bytes()
+  const file = archives.get(bytes) ?? bytes
+  const failed = await engine.extend(MACHINE | ZIP)
+  /** The animations of the archive that were shown, by name. That of the first one is not known. */
+  const others = new Map<string, Animation>([['', animation]])
+  let current = animation
+  let own = wayOf(animation.options)
+  let handle = 0n
+  let port: MessagePort | undefined
+  let page: FromWorker[] = []
+  let timer: ReturnType<typeof setTimeout>
+  let since = 0
+  let awake = true
+  let tweening = false
+  let frames = 0
+  let cues = 0
+  let asked = 0
+
+  const alive = () => current.machine === machine && !current.failed
+  const machine = { input, played, awaken, close }
+
+  const say = (name: string, detail: object) => {
+    if (!(current.listens & Listen.Machine)) return
+    if (!page.length) queueMicrotask(() => (postMessage(page), (page = [])))
+    page.push([animation.id, `stateMachine${name}` as 'stateMachineStart', detail as MachineEvents['stateMachineStart']])
+  }
+  const complain = (error: string) => {
+    if (!(current.listens & Listen.Machine)) console.warn(`bloddie: ${error}`)
+    say('Error', { error })
+  }
+
+  const call = (op: number, a = 0, b = 0, name = '', value: Uint8Array = encode(''), out = 0, room = 0) => {
+    const text = encode(name)
+    return engine.lend(text, (n) =>
+      engine.lend(value, (v) => engine.ask((x, h) => x.bl_machine(h, current.handle, handle, op, a, b, n, text.length, v, value.length, out, room))),
+    )
+  }
+
+  /** Modules that a theme may have made necessary. */
+  const gather = () => {
+    const needs = engine.needs(current.handle)
+    if (needs & ~engine.modules & ~asked) engine.extend(needs).then(() => alive() && current.refresh())
+    asked |= needs
+  }
+
+  /** Whatever happens goes through here: the machine hears it, gets what it wants, and has its say. */
+  const tell = (op: number, a = 0, b = 0, name = '', value?: Uint8Array) =>
+    wake(() => {
+      if (cues & TIMED && awake && op > Do.Stop) {
+        const now = performance.now()
+        const passed = (now - since) / 1000
+        since = now
+        follow(call(Do.Time, passed))
+      }
+      follow(call(op, a, b, name, value), name)
+      arm()
+    })
+
+  const follow = (answer: number, name = '') => {
+    // The engine lost the animation, and says so in its own way.
+    if (answer === -1) current.probe()
+    if (answer < 0) return complain(`There is no input "${name}" of that type`)
+    if (answer & 1) {
+      current.drop()
+      current.dirty = true
+      answer = call(Do.Obey)
+      gather()
+    }
+    if (!(answer & 2)) return
+    const length = call(Do.Read)
+    const said = engine.lend(new Uint8Array(length), (ptr) => {
+      call(Do.Read, 0, 0, '', undefined, ptr, length)
+      return new TextDecoder().decode(engine.bytes.subarray(ptr, ptr + length))
+    })
+    for (const [kind, ...what] of JSON.parse(`[${said.slice(1)}]`)) hear(kind, what)
+  }
+
+  const hear = (kind: number, what: any[]) => {
+    const [a, b, c, d] = what
+    if (kind === 6) return complain('The state machine went in circles and was stopped')
+    // Flags and numbers come as bits.
+    if (kind === 7) what = [a, !!b, !!c]
+    if (kind === 8) what = [a, float(b), float(c)]
+    const event = events[kind]
+    if (event) return say(event[0], Object.fromEntries(event.slice(1).map((key, i) => [key, what[i]])))
+    if (kind === 11) reach({ url: a, target: b, allowed: current.options.openUrls })
+    if (kind === 12) switchTo(a)
+    if (kind === 13) reach({ background: a && `#${a.toString(16).padStart(8, '0')}` })
+    if (kind === 14) moves(a, b, c, float(d))
+  }
+
+  /** What the engine did to the clock. */
+  const moves = (how: number, loops: number, bounce: number, speed: number) => {
+    current.playing = !!how
+    current.stills = []
+    if (how < 2) {
+      // Setting any option sets these as well.
+      Object.assign(current.options, { speed: Math.abs(speed), direction: speed < 0 ? -1 : 1, loop: !loops || loops, bounce: !!bounce })
+    }
+    if (tweening === how > 1) return
+    tweening = how > 1
+    if (tweening) {
+      // Nobody can follow the frames of a tween, so they are none.
+      frames = current.listens & Listen.Frame
+      current.listens &= ~Listen.Frame
+    } else current.listens |= frames
+  }
+
+  /** What changes the file or the clock needs both as they were before a tween. */
+  const watch = (it: Animation) => {
+    const { apply, slot, command } = it
+    const finish = () => tweening && alive() && tell(Do.Finish)
+    it.apply = (options) => {
+      finish()
+      own = wayOf({ ...own, ...options })
+      apply.call(it, options)
+    }
+    it.slot = (...args) => (finish(), slot.apply(it, args))
+    it.command = (cmd, a) => {
+      if (cmd > 1) finish()
+      command.call(it, cmd, a)
+    }
+  }
+  const unwatch = (it: Animation) => ['apply', 'slot', 'command'].forEach((name) => delete (it as any)[name])
+
+  const reach = (what: Told) => {
+    if (!port) {
+      const { port1, port2 } = new MessageChannel()
+      port = port1
+      port.onmessage = ({ data }: MessageEvent<Clicked | Error>) => {
+        if (data instanceof Error) complain(data.message)
+        else if (alive()) tell(Do.Pointer + data[0], data[1], data[2])
+      }
+      postMessage([[animation.id, 'helper', ['interact', port2]]] satisfies FromWorker[], [port2])
+    }
+    port.postMessage(what)
+  }
+
+  /** Shows another animation of the archive in the same place. */
+  const switchTo = async (name: string) => {
+    let next = others.get(name)
+    try {
+      if (!next) {
+        // Its name behind the archive says which one it is.
+        const id = encode(name)
+        const named = new Uint8Array(file.length + id.length)
+        named.set(file)
+        named.set(id, file.length)
+        archives.set(named, file)
+        const { constructor, id: number, surface, source, options, slots, target } = current
+        const other = (next = new (constructor as typeof Animation)(number, surface, source, { ...options, segment: null }, wake))
+        // Also for a new engine, if this one breaks.
+        other.bytes = async () => named
+        other.slots = slots
+        if (!(await other.open(engine, other.bytes(), alive))) return
+        const { theme } = options
+        if (theme && !other.info!.themes.includes(theme)) delete other.options.theme
+        // This is its machine already.
+        delete other.options.stateMachine
+        other.resize(...target)
+        for (const step of other.setup(false)) wake(step)
+        other.options.stateMachine = stateMachine
+        for (const [key, old] of others) {
+          if (others.size < MAX_OTHERS) break
+          if (old === current) continue
+          others.delete(key)
+          old.close()
+        }
+        others.set(name, next)
+      }
+    } catch (error) {
+      complain((error as Error).message)
+      next = undefined
+    }
+    if (!alive()) return
+    if (next && next !== current) {
+      const last = current
+      const { visible, listens, target } = last
+      Object.assign(next, { visible, listens, machine, dirty: true })
+      Object.assign(last, { machine: undefined, playing: false })
+      last.drop()
+      last.evict()
+      unwatch(last)
+      next.resize(...target)
+      watch(next)
+      wake(undefined, (current = next))
+    }
+    tell(Do.TakeOver)
+  }
+
+  const arm = () => {
+    clearTimeout(timer)
+    if (cues & TIMED && awake && alive()) {
+      const wait = call(Do.Wait)
+      if (wait < 1e9) timer = setTimeout(() => alive() && tell(Do.Time), wait + 1)
+    }
+  }
+
+  function input(name: string, value?: boolean | number | string) {
+    if (value === undefined) tell(Do.Fire, 0, 0, name)
+    else if (typeof value === 'string') tell(Do.Text, 0, 0, name, encode(value))
+    else tell(typeof value === 'number' ? Do.Number : Do.Flag, +value, 0, name)
+  }
+
+  /** Something came to an end. Answers what of it the page should hear. */
+  function played(bits: number) {
+    const between = tweening
+    tell(Do.Played, bits)
+    return between ? bits & ~(LOOPED | COMPLETED) : bits
+  }
+
+  /** Time counts only while it can be seen. */
+  function awaken(on: boolean) {
+    if (on === awake) return
+    if (!on) tell(Do.Time)
+    awake = on
+    since = performance.now()
+    arm()
+  }
+
+  /** The end, for the page's own reasons or because the engine is gone. */
+  function close(ended?: boolean) {
+    current.machine = undefined
+    clearTimeout(timer)
+    unwatch(current)
+    port?.postMessage(null)
+    port?.close()
+    if (ended) {
+      wake(() => {
+        follow(call(Do.Finish))
+        follow(call(Do.Stop))
+        current.apply(own)
+      })
+    }
+    try {
+      call(Do.Free)
+      for (const it of others.values()) if (it !== current) it.close()
+    } catch {
+      // It is broken, which is why this one is over.
+    }
+  }
+
+  // Meanwhile it can have got another one, or none.
+  if (animation.engine !== engine || animation.options.stateMachine !== stateMachine || animation.machine) return
+  const refuse = (error: string) => {
+    animation.options.stateMachine = null
+    complain(error)
+  }
+  if (failed.length) return refuse(failed[0]!)
+  const name = typeof stateMachine === 'string' ? stateMachine : ''
+  cues = engine.ask((_, h, nums) => {
+    const answer = call(Do.Open, 0, 0, name, bytes, nums, 8)
+    handle = new BigUint64Array(engine.numbers(2).buffer)[0]!
+    return answer
+  })
+  if (cues < 0) return refuse(name ? `There is no state machine "${name}"` : 'This file has no state machine')
+  animation.machine = machine
+  watch(animation)
+  if (cues & POINTER) reach({ cues })
+  since = performance.now()
+  // It may be out of view.
+  const calm = wake(undefined, animation) && animation.options.reducedMotion !== 'ignore'
+  tell(Do.Start, 0, +calm)
+  for (const args of animation.inputs.splice(0)) input(...args)
+  return machine
+}

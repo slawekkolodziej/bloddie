@@ -32,7 +32,7 @@ pub fn load_machine(src: [u8], id: [u8]) -> Option<(machine.Plan, u32)> fails { 
     let plan = read_machine(json)?
     let ids = model.Strings.new()
     let active: u32 = 0
-    let _ = choose(src, start, b"", initial_id(m), mut ids, mut active)
+    let _ = choose(src, start, tail(src)?, initial_id(m), mut ids, mut active)
     let shown: u32 = machine.NONE
     for s in plan.states { if s.animation != 0 && plan.names.is(s.animation, ids.at(active)) { shown = s.animation } }
     .Some((plan, shown))

@@ -26,6 +26,8 @@ const live: { [name: string]: (value: string) => Partial<LiveOptions> } = {
   'max-pixel-ratio': (v) => ({ maxPixelRatio: number(v) }),
   'max-pixels': (v) => ({ maxPixels: number(v) }),
   'adaptive-resolution': (v) => ({ adaptiveResolution: flag(v) }),
+  'state-machine': (v) => ({ stateMachine: flag(v) && (v || true) }),
+  'open-urls': (v) => ({ openUrls: flag(v) && (v ? v.split(/[\s,]+/) : true) }),
 }
 
 /** What an attribute goes back to when it is removed. */
@@ -45,6 +47,8 @@ const defaults: Partial<LiveOptions> = {
   maxPixelRatio: 2,
   maxPixels: 2_073_600,
   adaptiveResolution: true,
+  stateMachine: null,
+  openUrls: false,
 }
 
 function read(name: string, value: string | null): Partial<LiveOptions> {
@@ -64,8 +68,8 @@ const Base = globalThis.HTMLElement ?? (class {} as typeof HTMLElement)
  * `<bloddie-player src="hello.json" autoplay loop></bloddie-player>`
  *
  * Attributes are the options of `Player` in kebab-case. `width` and `height` reserve the aspect ratio,
- * as on `<img>`; the size itself comes from CSS. Fires `ready`, `loop`, `complete`, `frame` and
- * `error` as events that do not bubble, with the value in `detail`.
+ * as on `<img>`; the size itself comes from CSS. Fires `ready`, `loop`, `complete`, `frame`,
+ * `error` and those of state machines as events that do not bubble, with the value in `detail`.
  */
 export class BloddiePlayer extends Base {
   static observedAttributes = ['src', 'width', 'height', ...Object.keys(live)]
@@ -124,8 +128,8 @@ export class BloddiePlayer extends Base {
 
   addEventListener(...args: Parameters<HTMLElement['addEventListener']>) {
     const [type] = args
-    // Frames cost a message each, so the player only hears about them once somebody asks.
-    if (type === 'frame' && !this.#heard.has(type)) this.#forwardFrames()
+    // They cost a message each, so the player only hears about them once somebody asks.
+    if (!this.#heard.has(type)) this.#forward(type)
     this.#heard.add(type)
     super.addEventListener(...args)
   }
@@ -142,8 +146,8 @@ export class BloddiePlayer extends Base {
     this.player?.stop()
   }
 
-  #forwardFrames() {
-    this.player?.on('frame', (frame) => this.#fire('frame', frame))
+  #forward(type: string) {
+    if (/^(frame$|stateM)/.test(type)) this.player?.on(type as 'frame', (detail) => this.#fire(type, detail))
   }
 
   #fire(type: string, detail?: unknown) {
@@ -181,7 +185,7 @@ export class BloddiePlayer extends Base {
       if (!this.#heard.has('error')) console.error('bloddie:', error)
       this.#fire('error', error)
     })
-    if (this.#heard.has('frame')) this.#forwardFrames()
+    this.#heard.forEach((type) => this.#forward(type))
   }
 }
 
