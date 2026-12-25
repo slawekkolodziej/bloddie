@@ -248,7 +248,7 @@ export function read(bytes: Uint8Array<ArrayBuffer>): Scene {
           begin -= every
           wraps = false
         }
-        if (n < every * 1e-5 || (!wraps && whole < every - slack && whole - begin < Math.min(dot, n / 2))) return false
+        if (n < every * 1e-5 || (!wraps && n < every - slack && whole < every - slack && whole - begin < Math.min(dot, n / 2))) return false
         if (n < every - slack) dash = [n, wraps ? every - n : 1e5]
         // Browsers find curves a little shorter than they are, and then a dot at the very end would never begin.
         c.lineDashOffset = wraps || n > dot ? -begin : -Math.min(begin, whole - Math.min(dot, whole / 400))

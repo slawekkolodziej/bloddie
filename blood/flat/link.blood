@@ -69,6 +69,12 @@ priv fn column(a: tween.Values, at: u64, n: u64, tol: [f32]) -> tween.Values {
     tween.Values { t: a.t.clone(), v, d: n, tol: Vec.filled<f32>(n, tol[0]) }
 }
 
+/// Whether a matrix goes to a place that shows when it is written in 16ths, as in something small that is made large.
+priv fn is_coarse(s: Stage, m: geom.Mat, outer: f32) -> bool {
+    let off = geom.max((m.tx - round_to(m.tx, 16.0)).abs(), (m.ty - round_to(m.ty, 16.0)).abs())
+    off * outer > s.tol * 4.0
+}
+
 priv fn link_of(s: Stage, mut out: Out, a: tween.Values, outer: f32, inner: f32, hints: [tween.Hint]) -> Step {
     let (outer, inner) = (geom.max(outer, 0.001), geom.max(inner, 0.001))
     let scale = [s.tol * inner / outer / s.size]
@@ -93,7 +99,7 @@ priv fn link_of(s: Stage, mut out: Out, a: tween.Values, outer: f32, inner: f32,
         if pos.is_fixed() {
             let v = std.slice.to_vec(a.v.view_of()[0..9])
             let m = link_mat(v)
-            return .Fixed { m }
+            if !is_coarse(s, m, outer) { return .Fixed { m } }
         }
         let none = Tracks { all: [Track.fixed([0.0, 0.0], 1.0)] }
         let k = std.slice.to_vec(a.v.view_of()[4..9])
@@ -130,6 +136,6 @@ priv fn step_of(s: Stage, mut out: Out, part: [u32], mats: Vec<geom.Mat>, here: 
         let skew = if sy.abs() < 1e-6 { 0.0 } else { -(along / sy).atan() * (180.0 / std.f32.PI) }
         a.put(s.reel.at[i], [0.0, 0.0, m.tx, m.ty, sx, sy, turn, skew, 0.0])
     }
-    if still { return .Fixed { m: mats[f] } }
+    if still && !is_coarse(s, mats[f], outer) { return .Fixed { m: mats[f] } }
     link_of(s, mut out, a, outer, inner, s.hints[clock_of(s, here.outer)])
 }
