@@ -74,6 +74,29 @@ priv fn sane(frame: f32) -> f64 {
     if frame.is_finite() { frame.to_f64().max(-MAX_FRAME).min(MAX_FRAME) } else { 0.0 }
 }
 
+/// Two of the commands.
+pub const PAUSE: u32 = 0
+pub const LEAVE: u32 = 9
+
+/// Does what the host asks for, by the numbers in docs/abi.md. False if it makes no sense.
+pub fn Player.command(mut p: Player, cmd: u32, a: f32, b: f32) -> bool {
+    match cmd {
+        PAUSE => p.pause(),
+        1 => p.play(),
+        2 => p.stop(),
+        3 => return p.seek(a),
+        4 => return p.set_speed(a),
+        5 => return p.set_loops(a),
+        6 => return p.set_segment(a, b),
+        7 => p.set_bounce(a != 0.0),
+        8 => return p.set_cap(a),
+        LEAVE => p.leave(a != 0.0),
+        10 => return p.seek_part(a),
+        _ => return false,
+    }
+    true
+}
+
 pub fn Player.play(mut p: Player) {
     if p.playing { return }
     if p.ended { rewind(mut p) }

@@ -179,6 +179,10 @@ pub const LAYERS: u32 = 1 << 19
 pub const RAMPS: u32 = 1 << 20
 /// Lines, trimmed or not. They are shapes in a list, so only blood/tiny asks.
 pub const LINES: u32 = 1 << 21
+/// Drawing at all. Without it blood/tiny is the clock alone, for where the browser draws.
+pub const PIXELS: u32 = 1 << 22
+/// The picture of what lies still, see raster/backdrop.blood. Drawing without it is right, too.
+pub const BACKDROP: u32 = 1 << 23
 
 /// Whether a part is in this build, for what every engine has.
 @inline pub fn built(part: u32) -> bool { BUILT & part != 0 }

@@ -4,7 +4,7 @@ import type { Given } from '../protocol.ts'
 import type { Core, Exports } from './engine.ts'
 import { hints, moduleUrls } from './modules.ts'
 
-const coreUrl = new URL('./engine.wasm', import.meta.url)
+const coreUrl = /* @__PURE__ */ new URL('./engine.wasm', import.meta.url)
 
 /**
  * Parts of the worker itself that are rarely needed. Their addresses go through `new URL` as well, so that
@@ -16,12 +16,12 @@ export const loadFonts = (): Promise<typeof import('./fonts.ts')> => script(new 
 export const loadImages = (): Promise<typeof import('./images.ts')> => script(new URL('./images.js', import.meta.url))
 
 export type Part = keyof typeof moduleUrls
-export const parts = Object.keys(moduleUrls) as Part[]
+export const parts = /* @__PURE__ */ Object.keys(moduleUrls) as Part[]
 
 /** A file without a module it needs is better than one that keeps waiting for it. */
 const MODULE_TIMEOUT_MS = 10_000
 
-const compiled = new Map<string, Promise<WebAssembly.Module>>()
+export const compiled = new Map<string, Promise<WebAssembly.Module>>()
 /** What the page downloads for the worker. */
 const coming = new Map<string, Promise<Given | undefined>>()
 const arrivals = new Map<string, (what: Given | undefined) => void>()
@@ -29,7 +29,7 @@ export const expect = (url: string) => coming.set(url, new Promise((done) => arr
 export const give = (url: string, what: Given | undefined) => arrivals.get(url)!(what)
 
 /** What the page has for a URL, once, or nothing. */
-function take(url: string) {
+export function take(url: string) {
   const what = coming.get(url)
   coming.delete(url)
   return what

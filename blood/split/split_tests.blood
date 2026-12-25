@@ -61,7 +61,7 @@ test "every module gets the next bit and its comment, the core none" {
     assert b.contains("pub const ALL_MODULES: u32 = 3\n") && !b.contains("CORE") && !b.contains("Header")
     let t = in_ts(rules)
     assert t.contains("/** Rare things. */\nexport const RARE = 1\n")
-    assert t.contains("  odd: new URL('./odd.wasm', import.meta.url),\n") && !t.contains("core")
+    assert t.contains("  odd: /* @__PURE__ */ new URL('./odd.wasm', import.meta.url),\n") && !t.contains("core")
     assert t.contains(" = {\n  odd: /^PK|x/,\n}\n")
 }
 

@@ -16,7 +16,7 @@ const MAX_ROUNDS = 4
  * CPU canvas costs 1.7 times as much in total, and makes no difference in Firefox. WebKit is the
  * exception: accelerated worker canvases crash WebKitGTK. ImageBitmaps are 3 to 10 times slower.
  */
-const cpuCanvas = /AppleWebKit(?!.*Chrome)/.test(navigator.userAgent)
+export const cpuCanvas = /AppleWebKit(?!.*Chrome)/.test(navigator.userAgent)
 
 /** The canvas side of an animation, kept when a player is destroyed so that the next one can use it. */
 export interface Surface {
