@@ -8,6 +8,7 @@ import type {} from '../../core/src/element.ts'
 import type { Attributes } from '../../core/src/elements.ts'
 import { archive, loader, packed } from '../../core/src/images.ts'
 import { conflict, follow } from '../../core/src/scripts.ts'
+import { listen, sounding } from '../../player/test/chirp.ts'
 import { font, sign } from '../../core/test/font.ts'
 import { kinds, watch } from '../../core/test/page.ts'
 import { serve } from '../../core/test/serve.ts'
@@ -387,6 +388,42 @@ test('development shows what a build will, and a build says what became of each'
   expect(text).toMatch(/hero\.json: compiled for canvas/)
   expect(text).toMatch(/hero\.json is not compiled: it has no theme "dark"/)
   rmSync(root, { recursive: true })
+})
+
+test('a file that is to be heard gets the engine, and one that is not says that it is silent', async ({ page }, info) => {
+  const root = info.outputPath('site') + '/'
+  mkdirSync(root, { recursive: true })
+  const [line] = JSON.parse(readFileSync(new URL('../example/orbit.json', import.meta.url), 'utf8')).layers
+  const file = sounding()
+  writeFileSync(root + 'loud.json', JSON.stringify({ ...file, layers: [...file.layers, { ...line, ip: 0, op: 240 }] }))
+  writeFileSync(root + 'still.json', JSON.stringify({ ...file, layers: [{ ...line, ip: 0, op: 240 }] }))
+  const tag = (src: string, more: string) => `<bloddie-player src="./${src}.json" autoplay loop style="width:100px" ${more}></bloddie-player>`
+  const pages: Record<string, string> = {
+    heard: tag('loud', 'sound volume="0.5"'), css: tag('loud', 'sound render="css"'), silent: tag('loud', ''), off: tag('loud', 'sound="false" render="raster"'), none: tag('still', 'sound'),
+    script: tag('loud', 'id="it" render="raster"') + `<script type="module" src="./script.js"></script>`,
+  }
+  writeFileSync(root + 'script.js', `addEventListener('click', () => document.querySelector('#it').setAttribute('sound', ''))`)
+  for (const name in pages) writeFileSync(`${root}${name}.html`, pages[name]!)
+  const { default: bloddie } = (await import('../dist/index.js' as string)) as typeof import('../src/index.ts')
+  const said: string[] = []
+  const say = (text: string) => void said.push(text)
+  const customLogger = { ...createLogger('silent'), info: say, warn: say, warnOnce: say }
+  await build({ root, base: './', configFile: false, customLogger, cacheDir: root + 'cache', build: { rollupOptions: { input: Object.keys(pages).map((name) => `${root}${name}.html`) } }, plugins: [bloddie()] })
+  const text = said.join('\n')
+  expect(text).toMatch(/loud\.json: engine, .*not compiled: it is to be heard, which takes the engine; not CSS: it is to be heard/)
+  expect(text).toMatch(/loud\.json needs a player and is not CSS: it is to be heard/)
+  expect(text).toMatch(/loud\.json: CSS, .*, without its sound/)
+  expect(text).toMatch(/loud\.json: compiled for raster, .*, without its sound/)
+  expect(text).not.toMatch(/still\.json.*(sound|heard)/)
+  await page.addInitScript(listen)
+  const host = await serve(root + 'dist')
+  const level = () => page.evaluate(() => Math.round(window.heard().level * 20) / 20)
+  for (const [name, much] of [['heard', 0.25], ['css', 0.5], ['script', 0.5]] as const) {
+    await page.goto(`${host.url}${name}.html`)
+    await page.locator('bloddie-player').click()
+    await expect.poll(level, name).toBe(much)
+  }
+  host.close()
 })
 
 test('text in fonts of the project goes where the engine puts it, and slots keep their values', async ({ page }, info) => {

@@ -30,6 +30,8 @@ export interface Prepared {
   still: { frame: number; svg: string; size: number } | undefined
   /** Whether it has slots, which only the engine can change. */
   slots: boolean
+  /** Whether anything in it sounds, which only the engine can play. */
+  sounds: boolean
   /** The fonts of the project or of this system that it is drawn with. The engine does not have them. */
   fonts: FontUse[]
   /** With the size that it adds to a page, and larger images apart. `bloddie:0` stands for the URL of the first. */
@@ -60,10 +62,10 @@ export async function prepare(file: string, source: Uint8Array, moment: Moment |
   const name = basename(file, extension)
   const before = extension === '.lottie' ? original.length : zipped(original)
   const images = sizes.after < sizes.before ? `, images ${kb(sizes.before)} -> ${kb(sizes.after)}` : ''
-  const it: Prepared = { name, data: source, extension, modules: 0, width: 0, height: 0, still: undefined, fonts: [], slots: false, elements: undefined, elementsProblem: undefined, before, report: kb(before) + images, images }
+  const it: Prepared = { name, data: source, extension, modules: 0, width: 0, height: 0, still: undefined, fonts: [], slots: false, sounds: false, elements: undefined, elementsProblem: undefined, before, report: kb(before) + images, images }
   try {
-    const { still, stillProblem, elements, elementsProblem, fonts: used, slots, modules, width, height } = await convert(source, { ...(load && { load }), ...(fonts && { fonts }), ...(theme && { theme }), ...(moment && { still: moment }), ...(segment && { elements: segment }) })
-    Object.assign(it, { fonts: (used ?? []).filter(({ path }) => path), slots, modules, width, height, elements: elements && apart(elements), elementsProblem })
+    const { still, stillProblem, elements, elementsProblem, fonts: used, slots, sounds, modules, width, height } = await convert(source, { ...(load && { load }), ...(fonts && { fonts }), ...(theme && { theme }), ...(moment && { still: moment }), ...(segment && { elements: segment }) })
+    Object.assign(it, { fonts: (used ?? []).filter(({ path }) => path), slots, sounds, modules, width, height, elements: elements && apart(elements), elementsProblem })
     if (!moment) return it
     const size = still?.svg ? zipped(still.svg) : 0
     if (size && size <= limits.most) it.still = { frame: still!.frame, svg: still!.svg, size }

@@ -23,6 +23,7 @@ export interface Exports {
   bl_render(h: bigint, id: number, fresh: number, px: number, len: number, rect: number, n: number): number
   bl_glyph_want(h: bigint, id: number, index: number, out: number, n: number, nums: number, m: number): number
   bl_glyph(h: bigint, id: number, slot: number, w: number, height: number, ptr: number, len: number, nums: number, m: number): number
+  bl_sound(h: bigint, data: number, len: number, name: number, nameLen: number, out: number, n: number): number
   bl_theme(h: bigint, id: number, name: number, len: number): number
   bl_slot(h: bigint, id: number, name: number, nameLen: number, json: number, jsonLen: number): number
 }
