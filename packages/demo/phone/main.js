@@ -231,6 +231,12 @@ const files = await (await fetch('files.json')).json()
 const LOW_POWER = 'The display runs at 30 Hz only. Is Low Power Mode on? Please turn it off in Settings > Battery first.'
 
 if ((await refresh(700)) > 25) $('status').textContent = LOW_POWER
+// Since iOS 27 WebKit runs pages without HTTPS in an interpreter, 13 to 50 times slower here, so nothing measured there
+// means anything (https://bugs.webkit.org/show_bug.cgi?id=324968).
+if (!isSecureContext) {
+  $('status').textContent = 'Please open this page over HTTPS. Without it, the phone does not compile scripts and every number is wrong.'
+  $('go').disabled = true
+}
 
 $('go').onclick = async () => {
   const started = Date.now()
