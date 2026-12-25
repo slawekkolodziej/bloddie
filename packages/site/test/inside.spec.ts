@@ -8,7 +8,10 @@ const test = base.extend<{ said: string[] }, { url: string }>({
   baseURL: async ({ url }, use) => use(url),
   said: [async ({ page }, use) => {
     const said: string[] = []
-    page.on('console', (message) => { if (/error|warning/.test(message.type())) said.push(message.text()) })
+    page.on('console', (message) => { 
+      // Firefox says that when the machine is slow and a test looks at the frame while it loads.
+      if (/error|warning/.test(message.type()) && !message.text().includes('Layout was forced before the page was fully loaded')) said.push(message.text())
+    })
     page.on('pageerror', (error) => said.push(`${error}`))
     await use(said)
     expect(said).toEqual([])
