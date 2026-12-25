@@ -18,18 +18,23 @@ missing() {
     $sum -c "$tmp/sums" 2> /dev/null | sed -n 's/: FAILED.*//p'
 }
 
+# At most two requests at a time to the same server, where curl can count them (8.16).
+polite=""
+if curl --help all | grep -q -e --parallel-max-host; then polite="--parallel-max-host 2"; fi
+
 # Reads `url<tab>file` lines. A URL that fails does not stop the others.
 download() {
     awk -F'\t' '{ printf "url = \"%s\"\noutput = \"%s\"\n", $1, $2 }' > "$tmp/urls"
     [ -s "$tmp/urls" ] || return 0
-    curl -sL --fail --proto =https --proto-redir =https --compressed -A "$agent" --retry 3 --max-time 180 \
+    # shellcheck disable=SC2086
+    curl -sL --globoff $polite --fail --proto =https --proto-redir =https --compressed -A "$agent" --retry 3 --max-time 180 \
         --max-filesize 62914560 --create-dirs --parallel --parallel-max 12 -K "$tmp/urls" || true
 }
 
 missing > "$tmp/missing"
-# Rows of the files to get: path, url, member.
-awk -F'\t' 'NR == FNR { want[$0]; next } ("corpus/" $1) in want { print "corpus/" $1 "\t" $2 "\t" $3 }' \
-    "$tmp/missing" "$list" > "$tmp/rows"
+# Rows of the files to get: path, url, member. In the order of their hashes, which spreads the files of a site.
+awk -F'\t' 'NR == FNR { want[$0]; next } ("corpus/" $1) in want { print $4 "\tcorpus/" $1 "\t" $2 "\t" $3 }' \
+    "$tmp/missing" "$list" | sort | cut -f 2- > "$tmp/rows"
 
 awk -F'\t' '$3 == "" { print $2 "\t" $1 }' "$tmp/rows" | download
 
