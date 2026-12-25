@@ -10,6 +10,8 @@ export interface Item {
 export interface Case {
   /** A module of the page. */
   script?: string
+  /** What that imports. */
+  modules?: Record<string, string>
   /** What else is in the page. */
   body?: string
   items: Item[]
@@ -48,6 +50,52 @@ document.querySelector('#here').innerHTML = markup(line, { id: 'line', autoplay:
     body: '<div id="here" style="width:200px"></div>',
     items: [],
   },
+  // A chunk that loads later needs more of the player than what is there before, and the tag has the same.
+  late: {
+    script: `import { markup } from 'MARKUP'
+import line from './line.json?bloddie&render=raster'
+document.querySelector('#here').innerHTML = markup(line, { id: 'line', autoplay: true, loop: true })
+document.querySelector('button').onclick = () => import('./later.js')`,
+    modules: { later: `import { markup } from 'MARKUP'
+import orbit from './orbit.json?bloddie&render=raster'
+document.querySelector('#there').innerHTML = markup(orbit, { id: 'orbit', autoplay: true, loop: true })` },
+    body: '<button>later</button><div id="here" style="width:200px"></div><div id="there" style="width:200px"></div>',
+    items: [item('line', 'compiled', { id: 'tag' })],
+  },
+}
+
+/** For somebody who edits its animations. */
+export const hot: Case = {
+  script: `import { markup } from 'MARKUP'
+import line from './line.json?bloddie&render=raster'
+document.querySelector('#here').innerHTML = markup(line, { id: 'line', autoplay: true, loop: true })`,
+  body: '<div id="here" style="width:200px"></div>',
+  items: [item('orbit', 'css', { id: 'css', render: 'css' }), item('line', 'compiled', { id: 'tag' })],
+}
+
+const asks = (file: string, render: string) => `import { markup } from 'MARKUP'
+import it from './${file}.json?bloddie&render=${render}'
+document.querySelector('#here').innerHTML += markup(it, { id: '${file}', autoplay: true, loop: true })`
+/** What draws the imports of an app, by what they ask for. */
+export const canvas: [Case, string[]][] = [
+  [{ script: asks('line', 'canvas'), body: '<div id="here" style="width:200px"></div>', items: [] }, ['canvas.js', 'clock.wasm']],
+  // One is enough: there is one player for all.
+  [{ script: `${asks('line', 'canvas')}\nimport './other.js'`, modules: { other: asks('orbit', 'raster') }, body: '<div id="here" style="width:200px"></div>', items: [] }, ['drawings.wasm', 'raster.js']],
+]
+
+const raster = `import line from './line.json?bloddie&render=raster'\nconsole.log(line)`
+/** Sites that no build may finish, and what it says. */
+export const broken: Record<string, [Case, RegExp]> = {
+  'an import that cannot be compiled': [{ script: `import odd from './odd.json?bloddie&render=raster'\nconsole.log(odd)`, items: [] }, /odd\.json cannot be compiled, which its import asks for with "render=raster": \w/],
+  'a compiled import, and one for the engine in a later chunk': [
+    { script: `${raster}\nimport('./later.js')`, modules: { later: `import orbit from './orbit.json?bloddie'\nconsole.log(orbit)` }, items: [] },
+    /line\.json with "render=raster", but \S*later\.js imports \S*orbit\.json\. .*a page can only have one/,
+  ],
+  "a compiled import, and the player's own class": [
+    { script: `${raster}\nimport('./later.js')`, modules: { later: `import { Player } from 'bloddie'\nconsole.log(new Player(document.createElement('canvas'), { src: '/a.json' }))` }, items: [] },
+    /line\.json with "render=raster", but \S*later\.js imports the player\. .*a page can only have one/,
+  ],
+  'a compiled import, and a tag that needs the engine': [{ script: raster, items: [item('orbit', 'engine', { id: 'tag', render: 'engine' })] }, /line\.json with "render=raster", which brings the player for compiled files, but the animations in the HTML .*: as asked/],
 }
 
 export const attributesText = (attributes: Record<string, string>) => Object.entries(attributes).map(([name, value]) => (value ? ` ${name}="${value}"` : ` ${name}`)).join('')

@@ -8,10 +8,10 @@ import { readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { deflateRawSync } from 'node:zlib'
-import { buildFor } from '../../tiny/parts.ts'
+import { buildFor, BUILDS, partsOf } from '../../tiny/parts.ts'
 import { convert, type Film } from './convert.ts'
-import type { Attributes, Backend, Render } from './elements.ts'
-import { mention } from './scripts.ts'
+import { asksToCompile, type Attributes, type Backend, type Render } from './elements.ts'
+import { mention, type Said } from './scripts.ts'
 
 /** A file for them, packed as they read it, or why there is none. */
 export type Compiled = { film: Film; problem?: undefined } | { film?: undefined; problem: string }
@@ -70,20 +70,14 @@ const LIVE = [
   [/\.src\s*=(?!=)|\bsetAttribute\(\s*["'`]src\b/, 'another src'],
 ] as const
 
-/** A player of the script's own, which would be a second one on the page. */
-const OWN = [
-  [/["'`]bloddie(\/element)?["'`]/, 'it imports the player'],
-  [/["'`][^"'`]*\?([^"'`]*&)?bloddie(?![\w-])(?![^"'`]*\brender=css)/, 'it imports an animation'],
-  [/<bloddie-player|\bcreateElement\(\s*["'`]bloddie-player/, 'it makes a player'],
-] as const
+const find = (code: string) => LIVE.find(([rule]) => rule.test(code))?.[1]
 
-const find = (rules: typeof LIVE | typeof OWN, code: string) => rules.find(([rule]) => rule.test(code))?.[1]
-
-/** Why the scripts of a page, whose code this is, need the live player for these elements. */
-export function scriptNeeds(code: string, all: Attributes[]) {
-  const own = find(OWN, code)
-  if (own) return `a script needs it: ${own}`
-  const live = all.some((attributes) => mention(code, attributes)) && find(LIVE, code)
+/** Why the scripts of a page need the live player for these elements. */
+export function scriptNeeds({ code, engine }: Pick<Said, 'code' | 'engine'>, all: Attributes[]) {
+  // One of the script's own would be a second one on the page.
+  if (engine.length) return `a script needs it: ${engine[0]}`
+  if (/<bloddie-player|\bcreateElement\(\s*["'`]bloddie-player/.test(code)) return 'a script needs it: it makes a player'
+  const live = all.some((attributes) => mention(code, attributes)) && find(code)
   return live ? `a script needs it for ${live}` : undefined
 }
 
@@ -91,11 +85,9 @@ export function scriptNeeds(code: string, all: Attributes[]) {
 function attributesNeed(attributes: Attributes) {
   if (attributes.render === 'engine') return 'as asked'
   if (attributes.theme) return 'it has a theme'
-  const live = find(LIVE, Object.keys(attributes).filter((name) => /^on/.test(name)).map((name) => attributes[name]).join('\n'))
+  const live = find(Object.keys(attributes).filter((name) => /^on/.test(name)).map((name) => attributes[name]).join('\n'))
   return live && `its handlers need it for ${live}`
 }
-
-export const asksToCompile = ({ render }: Attributes) => render === 'raster' || render === 'canvas'
 
 interface Page {
   /** What the plugin is told to use for elements that do not say. */
@@ -122,11 +114,20 @@ export async function plan(all: { name: string; attributes: Attributes; compile(
     if (!film) return engine(i, problem)
     films.push(film)
   }
-  const wanted = all.map(({ attributes }) => (asksToCompile(attributes) ? attributes.render : render) as Backend)
-  const notes = films.map(({ facts }, i) => (wanted[i] === 'canvas' ? canvasProblem(facts) : undefined))
-  if (wanted.every((backend) => backend === 'canvas') && !notes.some(Boolean)) return { backend: 'canvas', build: 'clock', films, notes }
-  return { backend: 'raster', build: buildFor(...films.map(({ facts }) => facts)), films, notes: notes.map((note, i) => note ?? (wanted[i] === 'canvas' ? 'another animation on the page needs the rasterizer' : undefined)) }
+  return { ...together(films, all.map(({ attributes }) => (asksToCompile(attributes) ? attributes.render : render) as Backend)), films }
 }
+
+/** One player for some files: where one needs the rasterizer, all get it. */
+export function together(films: Film[], wanted: Backend[]) {
+  const notes = films.map(({ facts }, i) => (wanted[i] === 'canvas' ? canvasProblem(facts) : undefined))
+  if (wanted.every((backend) => backend === 'canvas') && !notes.some(Boolean)) return { backend: 'canvas' as Backend, build: 'clock', notes }
+  return { backend: 'raster' as Backend, build: buildFor(...films.map(({ facts }) => facts)), notes: notes.map((note, i) => note ?? (wanted[i] === 'canvas' ? 'another animation needs the rasterizer' : undefined)) }
+}
+
+/** The builds with everything, for development. */
+export const FULL = { raster: 'all', canvas: 'clock' }
+/** Whether a build can play a file. */
+export const plays = (build: string, { facts }: Film) => build === 'clock' ? !canvasProblem(facts) : partsOf(facts).every((part) => BUILDS[build]!.includes(part))
 
 /**
  * Up to how much of each the browser's 2D canvas gets. By what differed in Chromium, Firefox or Safari, or took them too

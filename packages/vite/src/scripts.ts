@@ -1,6 +1,6 @@
 /** Reads the scripts of a page with all that they import. */
 import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import type { Rolldown, ViteDevServer } from 'vite'
 import { follow, inline } from '../../core/src/scripts.ts'
 
@@ -15,7 +15,8 @@ export const building = (context: Rolldown.PluginContext, page: string): Modules
     return found && !found.external ? found.id : undefined
   },
   async read(id) {
-    const { code, importedIds, dynamicallyImportedIds } = await context.load({ id })
+    // Else its imports are missing if it is just being loaded, and with Rollup always.
+    const { code, importedIds, dynamicallyImportedIds } = await context.load({ id, resolveDependencies: true })
     return { code, imports: [...importedIds, ...dynamicallyImportedIds] }
   },
 })
@@ -31,19 +32,21 @@ export const serving = ({ environments: { client }, config }: ViteDevServer, pag
   },
 })
 
-export async function codeOf(html: string, publicDir: string, { resolve, read }: Modules, isOurs: (id: string) => boolean) {
-  const said = [inline(html)]
+/** What the scripts of a page say and bring. */
+export async function saidBy(html: string, root: string, publicDir: string, { resolve, read }: Modules, isOurs: (id: string) => boolean) {
+  const others = [inline(html)]
   const ids = new Set<string>()
   const start = async (source: string) => {
     const id = await resolve(source)
     if (id) ids.add(id)
     // Scripts that are no modules are not bundled.
-    else if (source[0] === '/') said.push(await readFile(join(publicDir, source), 'utf8').catch(() => ''))
+    else if (source[0] === '/') others.push(await readFile(join(publicDir, source), 'utf8').catch(() => ''))
   }
   for (const [, attributes, code] of html.matchAll(/<script\b([^>]*)>([^]*?)<\/script>/gi)) {
     const source = /\ssrc\s*=\s*["']?([^"'\s>]+)/.exec(attributes!)?.[1]
     if (source) await start(source)
     for (const [, , path] of code!.matchAll(/\b(from|import)\s*\(?\s*["']([^"']+)["']/g)) await start(path!)
   }
-  return [...said, await follow(ids, isOurs, read)].join('\n')
+  const said = await follow(ids, { at: (id) => id, read, isOurs, name: (path) => relative(root, path) })
+  return { ...said, code: [...others, said.code].join('\n') }
 }

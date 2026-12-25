@@ -7,7 +7,7 @@ import { AstroError } from 'astro/errors'
 import { attributesOf, TAG } from '../../core/src/attributes.ts'
 import type { Choices } from '../../core/src/choice.ts'
 import { fill, mark, needsElement, type Page } from '../../core/src/pages.ts'
-import { inline, PLAYER } from '../../core/src/scripts.ts'
+import { conflict, inline, type Said } from '../../core/src/scripts.ts'
 import { instead } from './instead.ts'
 import { lost } from './lost.ts'
 import { FILE } from './source.ts'
@@ -19,7 +19,7 @@ export interface Site {
   folder: string
   player: string
   /** What the scripts of a page say, by its HTML. */
-  code(html: string): Promise<string>
+  said(html: string): Promise<Said>
   choices: Choices
   warn(text: string): void
 }
@@ -29,7 +29,7 @@ const OURS = '/@bloddie/'
 const SCRIPT = /<!--bloddie-->([^]*?)<!--\/bloddie-->/g
 
 /** Tells which files it has found in pages. */
-export async function finish({ config, root, folder, player, code, choices, warn }: Site) {
+export async function finish({ config, root, folder, player, said, choices, warn }: Site) {
   const { assets, assetsPrefix } = config.build
   const seen = new Set<string>()
   const names = new Map<string, string>()
@@ -72,14 +72,15 @@ export async function finish({ config, root, folder, player, code, choices, warn
   })
 
   /** With the scripts in files that Astro has not made, but without the one that our component writes. */
-  const codeOf = async (whole: string) => {
+  const saidBy = async (whole: string): Promise<Said> => {
     const html = whole.replace(SCRIPT, '')
-    const all = [await code(html), inline(html)]
+    const scripts = await said(html)
+    const all = [scripts.code, inline(html)]
     for (const [, src] of html.matchAll(/<script\b[^>]*\ssrc\s*=\s*["']?(\/[^"'\s>]+)/gi)) {
       const file = join(folder, src!.slice(config.base.replace(/\/$/, '').length).replace(/\?.*$/, ''))
       if (!file.startsWith(join(folder, assets)) && existsSync(file)) all.push(readFileSync(file, 'utf8'))
     }
-    return all.join('\n')
+    return { ...scripts, code: all.join('\n') }
   }
 
   const ours = pages.map(({ name, html, path }) => {
@@ -101,12 +102,18 @@ export async function finish({ config, root, folder, player, code, choices, warn
   // With `<ClientRouter />`, one page turns into another without a new start. So they share their scripts and one player.
   const whole = ours.some((html) => html.includes('astro-view-transitions-enabled'))
   for (const group of whole ? [[...pages.keys()]] : [...pages.keys()].map((i) => [i])) {
+    const all = await Promise.all(group.map((i) => saidBy(pages[i]!.html)))
+    const together: Said = { code: all.map(({ code }) => code).join('\n'), element: all.some(({ element }) => element), engine: all.flatMap(({ engine }) => engine), compiled: all.flatMap(({ compiled }) => compiled) }
+    // Also without a tag: islands may write theirs later.
+    const problem = conflict(together)
+    if (problem) throw new AstroError(`${pages[group[0]!]!.name}: ${problem}`)
     if (!group.some((i) => ours[i]!.includes('<bloddie-player'))) continue
-    const said = (await Promise.all(group.map((i) => codeOf(pages[i]!.html)))).join('\n')
     const page: Page = {
       find: (src) => (src.startsWith(OURS) ? join(root, src.slice(OURS.length)) : undefined),
       put,
-      code: async () => said,
+      said: async () => together,
+      // Pages on demand are not among these.
+      shares: whole && choices.shared.size > 0,
       ...(!config.security.csp && { part }),
       styled: true,
     }
@@ -114,7 +121,7 @@ export async function finish({ config, root, folder, player, code, choices, warn
     for (const [at, i] of group.entries()) {
       const { name, html } = pages[i]!
       const live = needsElement(marked[at]!)
-      if (live && html.search(SCRIPT) < 0 && !said.includes(PLAYER)) warn(`${name} has a <bloddie-player> but no script that starts it. Write <Bloddie src="..."> instead, or add <script>import 'bloddie/element'</script>.`)
+      if (live && html.search(SCRIPT) < 0 && !together.element) warn(`${name} has a <bloddie-player> but no script that starts it. Write <Bloddie src="..."> instead, or add <script>import 'bloddie/element'</script>.`)
       writeFileSync(join(folder, name), (await fill(marked[at]!, page, choices)).replace(SCRIPT, live ? '$1' : ''))
     }
   }

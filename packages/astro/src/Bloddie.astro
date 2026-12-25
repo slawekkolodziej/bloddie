@@ -2,6 +2,7 @@
 import type { HTMLAttributes } from 'astro/types'
 import type { BuiltAnimation } from './markup.js'
 import engine from 'bloddie/engine.wasm?url'
+import { building } from 'virtual:bloddie/where'
 import { render } from './render.js'
 import './still.css'
 
@@ -18,7 +19,7 @@ export interface Props extends Omit<HTMLAttributes<'div'>, 'autoplay' | 'loop' |
   fit?: 'contain' | 'cover' | 'fill' | 'none' | 'scale-down'
   align?: string
   priority?: boolean | 'high' | 'low'
-  /** For CSS, ask in the import: `'./hero.json?bloddie&render=css'`. */
+  /** For CSS, and on pages rendered on demand, ask in the import: `'./hero.json?bloddie&render=css'`. */
   render?: 'raster' | 'canvas' | 'engine'
   width?: number
   height?: number
@@ -29,7 +30,7 @@ export interface Props extends Omit<HTMLAttributes<'div'>, 'autoplay' | 'loop' |
 }
 
 // The build finishes its pages once all of their scripts are known.
-const later = import.meta.env.PROD && Astro.isPrerendered
-const { attributes, inside, live, early } = render(Astro.props, later, import.meta.env.PROD ? engine : '', Astro.routePattern)
+const later = building && Astro.isPrerendered
+const { attributes, inside, player, early } = render(Astro.props, { later, onDemand: !Astro.isPrerendered, engine: building ? engine : '', page: Astro.routePattern })
 ---
-{early && <script is:inline set:html={early} />}<bloddie-player {...attributes} set:html={inside} />{later && live && <Fragment set:html="<!--bloddie-->" />}{live && <script>import './element.js'</script>}{later && live && <Fragment set:html="<!--/bloddie-->" />}
+{early && <script is:inline set:html={early} />}<bloddie-player {...attributes} set:html={inside} />{later && player && <Fragment set:html="<!--bloddie-->" />}{player === 'engine' && <script>import './element.js'</script>}{player === 'app' && <script>import 'virtual:bloddie/component'</script>}{later && player && <Fragment set:html="<!--/bloddie-->" />}

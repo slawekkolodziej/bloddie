@@ -1,9 +1,11 @@
 /** The same for all adapters, so that none of them can go its own way. */
-import { readdirSync, readFileSync } from 'node:fs'
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
-import { cases } from './cases.ts'
+import { adapters } from './adapters.ts'
+import { broken, canvas, cases, hot } from './cases.ts'
 import { kinds, watch } from './page.ts'
+import { serve } from './serve.ts'
 import type { Made } from './setup.ts'
 
 const names = ['vite', 'rspack', 'webpack', 'webpack-html', 'rsbuild', 'astro'].filter((name) => !process.env.ONLY || process.env.ONLY.split(',').includes(name))
@@ -18,8 +20,8 @@ for (const name of names) {
       const chooses = mode === 'build' || whole.includes(name)
       const open = (page: Page, which: string) => page.goto(made(name)[mode] + path(name, which))
 
-      for (const [which, { items }] of Object.entries(cases)) {
-        if (!items.length) continue
+      for (const [which, { items, script }] of Object.entries(cases)) {
+        if (!items.length || /innerHTML/.test(script ?? '')) continue
         test(`${which}: each animation is what it can be, and plays`, async ({ page }) => {
           const { wrong, wasm } = watch(page)
           await open(page, which)
@@ -39,6 +41,20 @@ for (const name of names) {
         await open(page, 'imports')
         await expect.poll(() => kinds(page)).toEqual([['line', 'engine'], ['orbit', 'css']])
         expect(await page.locator('#line>img').getAttribute('src')).toMatch(/^data:image\/svg/)
+        expect(wrong).toEqual([])
+      })
+
+      test('compiled imports, those of chunks that load later and tags share one player', async ({ page }) => {
+        const { wrong, wasm } = watch(page)
+        await open(page, 'late')
+        // Astro's development server plays everything with the engine.
+        const kind = chooses ? 'compiled' : 'engine'
+        await expect.poll(() => kinds(page)).toEqual([['tag', kind], ['line', kind]])
+        await page.getByRole('button').click()
+        await expect.poll(() => kinds(page)).toEqual([['tag', kind], ['line', kind], ['orbit', kind]])
+        await expect.poll(() => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('bloddie-player>img')].map((it) => it.style.visibility))).toEqual(['hidden', 'hidden', 'hidden'])
+        expect(new Set(wasm()).size).toBe(1)
+        if (mode === 'build') expect((await (await page.request.get(wasm()[0]!)).body()).equals(readFileSync(new URL('../dist/compiled/drawings.wasm', import.meta.url)))).toBe(true)
         expect(wrong).toEqual([])
       })
 
@@ -105,6 +121,68 @@ for (const name of names) {
       expect(scripts.filter((script) => script.includes('AGFzbQ'))).toEqual([])
     })
 
+    test('imports for the canvas get it, unless another one needs the rasterizer', async ({ page, browserName }) => {
+      test.skip(browserName !== 'chromium', 'the others have the page with a tag for it')
+      test.setTimeout(60_000)
+      const compiled = new URL('../dist/compiled/', import.meta.url)
+      const players = new Map(readdirSync(compiled).map((file) => [readFileSync(new URL(file, compiled)).toString('base64'), file]))
+      for (const [i, [it, expected]] of canvas.entries()) {
+        const { folder } = await adapters[name]!({ page: it }, `canvas-${name}-${i}`).build()
+        const files = readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter((file) => /\.(js|wasm)$/.test(file))
+        expect(files.flatMap((file) => players.get(readFileSync(join(folder, file)).toString('base64')) ?? []).filter((file) => file !== 'page.js').sort()).toEqual(expected)
+        const host = await serve(folder)
+        const { wrong } = watch(page)
+        await page.goto(host.url + path(name, 'page'))
+        await expect.poll(() => kinds(page).then((all) => all.map(([, kind]) => kind))).toEqual(i ? ['compiled', 'compiled'] : ['compiled'])
+        expect(wrong).toEqual([])
+        host.close()
+      }
+    })
+
+    test('an edited animation shows without a reload by hand', async ({ page, browserName }) => {
+      test.skip(browserName !== 'chromium', 'Playwright\'s Firefox does not survive the socket')
+      test.skip(name === 'webpack-html', 'webpack-dev-server cannot build HTML entries, with or without the plugin')
+      test.setTimeout(60_000)
+      // As their own commands say. A build in the same process has left another.
+      process.env.NODE_ENV = 'development'
+      const adapter = adapters[name]!({ edit: hot }, `hot-${name}`)
+      const server = await adapter.dev(true)
+      try {
+        const { wrong } = watch(page)
+        await page.goto(server.url + path(name, 'edit'))
+        const kind = whole.includes(name) ? 'compiled' : 'engine'
+        const all = [['css', 'css'], ['tag', kind], ['line', kind]]
+        await expect.poll(() => kinds(page), { timeout: 20_000 }).toEqual(all)
+        // While it reloads there is nothing.
+        const shown = () => page.evaluate(() => [...document.querySelectorAll('bloddie-player')].map((it) => it.getAttribute('width') ?? it.innerHTML)).catch(() => [])
+        const [css, ...before] = await shown()
+        const edit = (file: string) => writeFileSync(`${adapter.files}${file}.json`, readFileSync(`${adapter.files}${file}.json`, 'utf8').replace(/"w":\d+/, '"w":160'))
+        // Not in the moment in which the server has read it.
+        await page.waitForTimeout(1500)
+        edit('line')
+        await expect.poll(shown, { timeout: 15_000 }).toEqual([css, '160', '160'])
+        await expect.poll(() => kinds(page)).toEqual(all)
+        expect(before).toEqual(['200', '200'])
+        await page.waitForTimeout(1500)
+        edit('orbit')
+        await expect.poll(async () => (await shown())[0] ?? css, { timeout: 15_000 }).not.toBe(css)
+        await expect.poll(() => kinds(page).catch(() => [])).toEqual(all)
+        expect(wrong).toEqual([])
+      } finally {
+        await server.close()
+        delete process.env.NODE_ENV
+      }
+    })
+
+    test('where a page would get two players, or a file cannot be compiled, nothing is built', async ({ browserName }) => {
+      test.skip(browserName !== 'chromium', 'needs no browser')
+      test.setTimeout(60_000)
+      for (const [i, [what, [it, says]]] of Object.entries(broken).entries()) {
+        const failed = await adapters[name]!({ index: it }, `broken-${name}-${i}`).build().then(() => 'it was built', (error: Error) => `${error.message}`)
+        expect(failed.replace(/\s+/g, ' '), what).toMatch(says)
+      }
+    })
+
     test('the report says why something is not CSS', async () => {
       const { said } = made(name)
       const lines = said.replaceAll('src/pages/_parts/', '').split('\n').filter((line) => /(CSS|engine|raster|canvas), /.test(line)).map((line) => line.replace(/^.*?(\w+\.json)/, '$1'))
@@ -115,10 +193,12 @@ for (const name of names) {
         'blur.json: engine, 0.9 KB, picture 1.5 KB; not CSS: as asked',
         'line.json: compiled for canvas, 0.4 KB -> 0.2 KB, picture 0.2 KB; not CSS: as asked',
         'line.json: compiled for raster, 0.4 KB -> 0.2 KB, picture 0.2 KB; not CSS: a line changes',
+        'line.json: compiled for raster, 0.4 KB -> 0.2 KB, picture 0.2 KB; not CSS: as asked',
         `${other.replace('orbit.json: engine, 0.7 KB, picture 0.6 KB', 'line.json: engine, 0.4 KB, picture 0.2 KB')}a line changes`,
         'orbit.json: CSS, 0.7 KB -> 1.2 KB in the page, 5 elements, no player',
         'orbit.json: CSS, 0.7 KB -> 1.7 KB in the page, 5 elements, no player',
         'orbit.json: compiled for raster, 0.7 KB -> 0.5 KB, picture 0.6 KB; not CSS: a script mentions "held"',
+        'orbit.json: compiled for raster, 0.7 KB -> 0.5 KB, picture 0.6 KB; not CSS: as asked',
         'orbit.json: engine, 0.7 KB, picture 0.6 KB; not CSS: as asked',
         `${other}a script listens to it`,
         `${other}a script mentions "named"`,

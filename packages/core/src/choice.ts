@@ -1,9 +1,9 @@
 /** What can become of an animation, by itself, and what a build says about it. Knows no bundler and no page. */
 import { readFileSync } from 'node:fs'
 import { relative } from 'node:path'
-import { compile } from './compiled.ts'
+import { compile, FULL, together } from './compiled.ts'
 import type { Moment } from './convert.ts'
-import { ends, needsEngine, segmentOf, type Attributes, type Render } from './elements.ts'
+import { ends, needsEngine, segmentOf, type Attributes, type Backend, type Render } from './elements.ts'
 import { kb, prepare, type Limits, type Prepared } from './prepare.ts'
 import { momentOf } from './attributes.ts'
 
@@ -112,5 +112,21 @@ export function choices(options: BloddieOptions, host: () => Host) {
     return fresh
   }
 
-  return { limits, page: css.page, render: options.render ?? 'raster', name, forced, get, compile: kept((file, source) => compile(file, source, host().cache)), objection, tell, warn, report }
+  const compiled = kept((file, source) => compile(file, source, host().cache))
+
+  /** What compiled imports ask for, and tags on the same page: all of them share one player, whichever chunk comes first. */
+  const shared = new Map<string, { path: string; backend: Backend }>()
+  const share = (path: string, backend: Backend) => void shared.set(`${backend} ${path}`, { path, backend })
+  let app: { backend: Backend; build: string } | undefined
+  /** Decides which player that is, once all are known. `full`: one that can play whatever comes next. */
+  async function settle(full = false) {
+    const all = [...shared.values()]
+    const films = await Promise.all(all.map(async ({ path }) => (await compiled(path)).film))
+    const both = all.flatMap((it, i) => (films[i] ? [{ ...it, film: films[i] }] : []))
+    const { backend, build, notes } = together(both.map(({ film }) => film), both.map(({ backend }) => backend))
+    notes.forEach((note, i) => note && warn(both[i]!.path, `is not for canvas, and gets the rasterizer: ${note}`))
+    return (app = { backend, build: full ? FULL[backend] : build })
+  }
+
+  return { limits, share, shared, settle, app: () => app, page: css.page, render: options.render ?? 'raster', name, forced, get, compile: compiled, objection, tell, warn, report }
 }

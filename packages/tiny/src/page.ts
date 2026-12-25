@@ -1,6 +1,6 @@
 /** The page's side of a compiled animation: `<bloddie-player>` with everything it needs in one file. */
 import { configure } from '../../player/src/index.ts'
-import { BloddiePlayer } from '../../core/src/element.ts'
+import { BloddiePlayer, TWO } from '../../core/src/element.ts'
 
 export { configure, Player, stats } from '../../player/src/index.ts'
 
@@ -13,7 +13,10 @@ interface Files {
 /** Makes the elements of the page play. build.ts takes the definitions out of what is imported, so `customElements` is only there by way of `window`. */
 export function start({ workerUrl, wasmUrl }: Files) {
   const registry = globalThis.window?.customElements
-  if (!registry || registry.get('bloddie-player')) return
+  const known = registry?.get('bloddie-player') as typeof BloddiePlayer | undefined
+  if (known && !known.compiled) console.error(TWO)
+  if (!registry || known) return
+  BloddiePlayer.compiled = true
   configure({ workerUrl, wasmUrl })
   registry.define('bloddie-player', BloddiePlayer)
 }

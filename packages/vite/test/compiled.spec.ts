@@ -4,6 +4,7 @@ import { build, createServer } from 'vite'
 import { compile, plan, scriptNeeds, type Compiled } from '../../core/src/compiled.ts'
 import type {} from '../../core/src/element.ts'
 import type { Attributes } from '../../core/src/elements.ts'
+import { conflict, follow } from '../../core/src/scripts.ts'
 import { apart } from './pixels.ts'
 import { PLAYERS } from './players.ts'
 
@@ -133,15 +134,27 @@ test('one player for a whole page: the smallest that can play all of it', async 
   expect(await page([[{ onclick: 'this.pause()' }]])).toMatchObject({ backend: 'raster' })
 })
 
-test('scripts that need the live player are found', () => {
+test('scripts that need the live player are found', async () => {
   const hero = [{ id: 'hero', class: 'big' }]
+  const needs = (code: string) => scriptNeeds({ code, engine: [] }, hero)
   for (const code of [
-    `import 'bloddie/element'`, `import { Player } from "bloddie"`, `import a from './a.json?bloddie'`, `x.innerHTML = '<bloddie-player src="a.json">'`, `document.createElement("bloddie-player")`,
+    `x.innerHTML = '<bloddie-player src="a.json">'`, `document.createElement("bloddie-player")`,
     `$('#hero').player.setSlot('a', b)`, `const h = q('.big'); h.src = other`, `q('bloddie-player').setAttribute('src', x)`, `q('#hero').player.info.themes`,
-  ]) expect(scriptNeeds(code, hero), code).toBeTruthy()
-  for (const code of [
-    `q('#hero').play()`, `q('bloddie-player').player.seek(3)`, `image.src = 'a.png'`, `q('#heroes').src = 1`, `import a from './a.json?bloddie&render=css'`, `q('#hero').src === 'x'`, `import b from './bloddie-theme'`,
-  ]) expect(scriptNeeds(code, hero), code).toBeUndefined()
+  ]) expect(needs(code), code).toBeTruthy()
+  for (const code of [`q('#hero').play()`, `q('bloddie-player').player.seek(3)`, `image.src = 'a.png'`, `q('#heroes').src = 1`, `q('#hero').src === 'x'`]) expect(needs(code), code).toBeUndefined()
+
+  // What they import, however far away.
+  const folder = '/site/node_modules/bloddie/dist/'
+  const modules: Record<string, string[]> = {
+    '/site/a.js': ['/site/b.js'], '/site/b.js': [`${folder}index.js`, '/site/x.json?bloddie&loop&render=raster', '/site/y.json?bloddie&render=css'],
+    '/site/c.js': ['/site/z.json?bloddie&loop', '/site/a.css'], '/site/d.js': ['/site/node_modules/@bloddie/vite/dist/element.js'],
+  }
+  const said = (...ids: string[]) => follow(ids, { at: (id) => id, isOurs: (id) => id.includes('@bloddie/vite/'), name: (path) => path.replace('/site/', ''), read: async (id) => ({ code: id, imports: modules[id] ?? [] }) })
+  expect(await said('/site/a.js')).toEqual({ code: '/site/a.js\n/site/b.js\n', element: false, engine: ['b.js imports the player'], compiled: [{ path: '/site/x.json', backend: 'raster', who: 'b.js imports x.json with "render=raster"' }] })
+  expect(await said('/site/c.js')).toMatchObject({ element: false, engine: ['c.js imports z.json'], compiled: [] })
+  expect(await said('/site/d.js')).toMatchObject({ element: true, engine: ['d.js imports the player'] })
+  expect(conflict(await said('/site/a.js'))).toMatch(/x\.json with "render=raster", but b\.js imports the player/)
+  expect([conflict(await said('/site/c.js')), scriptNeeds(await said('/site/c.js'), hero)]).toEqual([undefined, 'a script needs it: c.js imports z.json'])
 })
 
 test('a build takes what an earlier one has compiled, unless something is new', async ({}, info) => {

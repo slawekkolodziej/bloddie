@@ -32,18 +32,27 @@ builds on a server.
 A tag that a template only makes when it runs, say with a loop in EJS, is found as well. But then the page has to bring the player itself, with
 `import 'bloddie/element'`; a warning says so.
 
-## From JavaScript
+## React, Vue and other scripts
 
-```js
-import 'bloddie/element'
+```jsx
+// Hero.jsx
 import { markup } from '@bloddie/rspack/markup'
-import hero from './hero.json?bloddie&loop'
-import logo from './logo.json?bloddie&render=css'
+import hero from './hero.json?bloddie&render=raster'
 
-element.innerHTML = markup(hero, { autoplay: true, loop: true }) + markup(logo, { autoplay: true, loop: true })
+// Outside of the component: React would start the animation again for every new object.
+const html = { __html: markup(hero, { autoplay: true, loop: true, fit: 'cover' }) }
+
+export const Hero = () => <div dangerouslySetInnerHTML={html} />
 ```
 
-Add `/// <reference types="@bloddie/rspack/types" />` for TypeScript. Files are named by `output.assetModuleFilename`.
+That is all: the import brings the player. [@bloddie/vite](../vite#react-vue-and-other-scripts) has the rest, which is the same here: what else an import can become, other
+frameworks, and why a page can only have one player. Add `/// <reference types="@bloddie/rspack/types" />` for TypeScript. Files are named by
+`output.assetModuleFilename`.
+
+## Hot reload
+
+A page loads again when one of its animations is edited, also if only its HTML has it. With HTML files as entries,
+`webpack-dev-server` 5.2 fails unless `hot` and `client` are `false`, with or without this plugin.
 
 ## Working on it
 

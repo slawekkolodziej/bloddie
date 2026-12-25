@@ -11,7 +11,7 @@ looks at them, built and in development, in three browsers. `ONLY=vite,astro` le
 | `src/elements.ts`, `src/markup.ts` | elements for CSS, and what a page says before any script has run. Run on servers, too |
 | `src/choice.ts` | what an animation can become by itself, and the report |
 | `src/compiled.ts` | whether the animations of a page can be compiled, for which player, and the cache |
-| `src/scripts.ts` | what the scripts of a page may do to its animations |
+| `src/scripts.ts` | what the scripts of a page may do to its animations, and which players they bring |
 | `src/pages.ts` | decides for a page (`mark`), writes into it (`fill`), and what an import exports |
 | `src/early.ts` | the head start of `priority` |
 | `src/element.ts` | `<bloddie-player>` with a picture in it, in browsers |
@@ -20,4 +20,5 @@ looks at them, built and in development, in three browsers. `ONLY=vite,astro` le
 `build.ts` makes `dist/`, next to `precompile.wasm` and the players of [packages/tiny](../tiny); `adapter.ts` bundles an adapter with it.
 
 What an adapter adds is a `Page`: how to find a file, how to add one to the output, the code of a page's scripts, and which URLs the files of
-the player have got. It also has to bring `bloddie/element` into pages where `needsElement` says so. A compiled animation brings its player by itself.
+the player have got. It also has to bring `bloddie/element` into pages where `needsElement` says so. A compiled animation brings its player by itself. For compiled imports it calls `choices.settle()` when all modules are known, and only then says where
+the files of their player are.

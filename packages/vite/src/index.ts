@@ -9,7 +9,7 @@ import type { Plugin, ResolvedConfig, Rolldown, ViteDevServer } from 'vite'
 import { choices, type BloddieOptions } from '../../core/src/choice.ts'
 import { fill, mark, needsElement, type Page } from '../../core/src/pages.ts'
 import { imports, isOurs, playerFolder } from '../../core/src/vite.ts'
-import { building, codeOf, serving } from './scripts.ts'
+import { building, saidBy, serving } from './scripts.ts'
 
 export type { BloddieOptions, CssLimits } from '../../core/src/choice.ts'
 export type { BuiltAnimation } from '../../core/src/markup.ts'
@@ -21,6 +21,8 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
   let config: ResolvedConfig
   let server: ViteDevServer | undefined
   let emit: Rolldown.PluginContext
+  /** Files of tags in HTML, in development. */
+  const shown = new Set<string>()
   const all = choices(options, () => ({ root: config.root, cache: join(config.cacheDir, 'bloddie'), warn: (text) => config.logger.warn(text) }))
 
   function say() {
@@ -31,8 +33,15 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
   function pageOf(html: string, filename: string, bundle?: Rolldown.OutputBundle): Page {
     const url = (name: string) => (config.base === './' || !config.base ? relative(dirname(relative(config.root, filename)), name) || name : config.base + name)
     return {
-      find: (src) => [src[0] === '/' ? join(config.root, src) : join(dirname(filename), src), join(config.publicDir, src)].find((path) => existsSync(path)),
-      code: () => codeOf(html, config.publicDir, server ? serving(server, filename) : building(emit, filename), (id) => isOurs(id, [own, player])),
+      find(src) {
+        const path = [src[0] === '/' ? join(config.root, src) : join(dirname(filename), src), join(config.publicDir, src)].find((path) => existsSync(path))
+        if (path && server) {
+          shown.add(path)
+          server.watcher.add(path)
+        }
+        return path
+      },
+      said: () => saidBy(html, config.root, config.publicDir, server ? serving(server, filename) : building(emit, filename), (id) => isOurs(id, [own, player])),
       ...(server ? { at: (path) => `${config.base}@fs${path}` } : { put: (name, source) => url(emit.getFileName(emit.emitFile({ type: 'asset', name, source }))) }),
       ...(bundle && {
         /** Vite has given it another name. */
@@ -53,6 +62,10 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
       name: 'bloddie:marks',
       configResolved: (resolved) => void (config = resolved),
       configureServer: (started) => void (server = started),
+      // No module stands for them.
+      hotUpdate({ file }) {
+        if (shown.has(file) && this.environment.name === 'client') this.environment.hot.send({ type: 'full-reload' })
+      },
       buildStart() {
         emit = this as unknown as Rolldown.PluginContext
       },

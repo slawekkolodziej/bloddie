@@ -101,7 +101,18 @@ wasm one after the other. No variant of ours blocked the page or moved its layou
 ## What it cannot do
 
 Slots, themes, another `src` set by a script, `info.warnings`, and players that scripts make themselves. The build finds these in the scripts of the page
-and takes the engine. An import (`?bloddie`) always gets the engine or CSS.
+and takes the engine.
+
+## Imports
+
+`?bloddie&render=raster` (or `canvas`) brings the player along; without it an import is for the engine, as nobody can know what scripts do with it.
+
+- **One player for all chunks.** The build knows all imports before it names its files, and takes the smallest rasterizer that has the parts of all, tags on the same pages included. Vite gets
+  the names in `renderChunk`, before it hashes the chunks; Rspack and webpack build the module that starts the player once more in `finishMake`. Astro's finished
+  pages come after its scripts, so all imports of its pages count.
+- **Two players stop the build**: each entry and page is followed through all its imports, also those that load later, for the engine and for compiled files.
+- **What a server puts together** only the browser sees. The second of two gives an error in the console and stays a picture. It does not see `new Player()` from
+  `bloddie`, as the player itself knows nothing of compiled files.
 
 A canvas softens a clip's edge again with every drawing in it, which shows. Drawing such clips on a layer repairs that, and
 made `sutd` cost 16.5 ms GPU at 1000 px, where the rasterizer needs 1.6. So it is one of the files that the guard keeps from it.
