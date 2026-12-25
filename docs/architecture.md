@@ -56,6 +56,8 @@ everything `<- engine`. At build time `dlist <- still <- sheets` and `{engine, s
 - **The page pays nothing up front.** The worker and wasm load only when the first animation nears
   the viewport.
 
+- **An even rhythm before a high rate.** Where frames take too long for every display refresh, as on slow phones,
+  the most expensive animations draw on every 2nd, 3rd or 4th one: the fastest that the worker can keep.
 - **A file downloads only what it uses.** See below.
 
 ## Modules
