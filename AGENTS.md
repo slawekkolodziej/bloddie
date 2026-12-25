@@ -31,6 +31,7 @@ blood check && blood lint
 blood bench -k NAME     # hot-path numbers
 pnpm build              # wasm + TypeScript into packages/player/dist
 pnpm build:vite         # the Vite plugin and its players (packages/vite, packages/tiny), after pnpm build; pnpm --filter @bloddie/vite test
+pnpm build:plugins      # and those for Rspack and Astro; pnpm --filter @bloddie/core test holds all of them to the same
 pnpm test               # browser tests
 pnpm visual [FILTER]    # corpus files against lottie-web, Skottie and After Effects (packages/visual); --quick for 210
 pnpm bench              # frame cost and page load next to other players

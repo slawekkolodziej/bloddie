@@ -1,0 +1,35 @@
+---
+import type { HTMLAttributes } from 'astro/types'
+import type { BuiltAnimation } from './markup.js'
+import engine from 'bloddie/engine.wasm?url'
+import { render } from './render.js'
+import './still.css'
+
+export interface Props extends Omit<HTMLAttributes<'div'>, 'autoplay' | 'loop' | 'width' | 'height'> {
+  /** `import hero from './hero.json?bloddie'`, or the URL of a file in `public/` or on another host. */
+  src: BuiltAnimation | `/${string}` | `http${string}`
+  autoplay?: boolean
+  loop?: boolean | number
+  speed?: number
+  direction?: 1 | -1
+  bounce?: boolean
+  segment?: string
+  still?: number | 'none'
+  fit?: 'contain' | 'cover' | 'fill' | 'none' | 'scale-down'
+  align?: string
+  priority?: boolean | 'high' | 'low'
+  /** For CSS, ask in the import: `'./hero.json?bloddie&render=css'`. */
+  render?: 'engine'
+  width?: number
+  height?: number
+  theme?: string
+  'frame-rate'?: number | 'display' | 'file'
+  'reduced-motion'?: 'respect' | 'ignore'
+  [attribute: string]: unknown
+}
+
+// The build finishes its pages once all of their scripts are known.
+const later = import.meta.env.PROD && Astro.isPrerendered
+const { attributes, inside, live, early } = render(Astro.props, later, import.meta.env.PROD ? engine : '', Astro.routePattern)
+---
+{early && <script is:inline set:html={early} />}<bloddie-player {...attributes} set:html={inside} />{later && live && <Fragment set:html="<!--bloddie-->" />}{live && <script>import './element.js'</script>}{later && live && <Fragment set:html="<!--/bloddie-->" />}

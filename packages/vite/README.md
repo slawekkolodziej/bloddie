@@ -18,7 +18,8 @@ export default { plugins: [bloddie()] }
 <bloddie-player src="./hero.json" autoplay loop fit="cover"></bloddie-player>
 ```
 
-That is all: the page needs no script. For Vite 6 and later. In development the player plays all of them,
+That is all: the page needs no script. For Vite 6 and later; there is the same for [Rspack, webpack and Rsbuild](../rspack) and for
+[Astro](../astro). In development the player plays all of them,
 except where you ask for something else with `render`: that
 is shown as it will be built, or the terminal says why it cannot be. A build says what became of each:
 
@@ -59,7 +60,8 @@ that scripts want, events, `fit="fill"`, a `segment` that is the name of a marke
 - an element has a `theme`, or a `src` that is not a file of the project.
 
 Then all animations of the page that are not CSS go to the engine, because two players cost more than one. The plugin looks through
-the scripts of the page for all of this. It cannot see scripts from other hosts, so say `render="engine"` there.
+the scripts of the page for all of this, by `bloddie-player` and the element's id and classes; `bloddie-player#hero` only means
+that one. It cannot see scripts from other hosts, so say `render="engine"` there.
 
 ### `raster` or `canvas`
 

@@ -10,6 +10,7 @@
     "build:precompile": "scripts/build-precompile.sh",
     "build": "pnpm build:wasm && pnpm --filter bloddie build",
     "build:vite": "pnpm build:precompile && pnpm --filter @bloddie/tiny build && pnpm --filter @bloddie/vite build",
+    "build:plugins": "pnpm build:vite && pnpm --filter @bloddie/rspack --filter @bloddie/astro build",
     "test": "pnpm --filter bloddie types && pnpm --filter bloddie test",
     "dev": "pnpm --filter bloddie-demo dev"
   }
