@@ -42,7 +42,7 @@ const EYES = `
   }, 8)
 }`
 
-/** A host that sends animations only as far as the test says. In small parts, as WebKit keeps the last one to itself until the next is there. `more`: goes to the end of the worker's script. */
+/** A host that sends animations only as far as the test says. Beyond that it goes on byte by byte, as WebKit keeps the last part to itself until the next is there. `more`: goes to the end of the worker's script. */
 export async function drip(folder: string, more = '') {
   let part = 0
   const { url, close } = await serve(folder, (file, response) => {
@@ -53,7 +53,7 @@ export async function drip(folder: string, more = '') {
     let at = 0
     response.flushHeaders()
     const timer = setInterval(() => {
-      if (at < data.length * part) response.write(data.subarray(at, (at += 5000)))
+      if (at < data.length && part >= 0) response.write(data.subarray(at, (at += at < data.length * part ? 5000 : 1)))
       if (at < data.length && part >= 0) return
       clearInterval(timer)
       if (part < 0) response.destroy()
