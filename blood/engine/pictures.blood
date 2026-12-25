@@ -62,7 +62,10 @@ priv fn no_picture() -> Picture { Picture { key: 0, users: 0, width: 0, height: 
 @inline(never)
 priv fn hang(mut a: Anim, mut s: Shared) -> i32 {
     let bits = note_current(mut a, s.list)
-    if bits & WAITS != 0 { return bits }
+    if bits & WAITS != 0 {
+        a.album.due = true
+        return bits
+    }
     a.dress(mut s)
     lend(mut a, mut s.pool, true)
     bits
@@ -72,6 +75,7 @@ priv fn hang(mut a: Anim, mut s: Shared) -> i32 {
 priv fn take_down(mut a: Anim, mut s: Shared) {
     lend(mut a, mut s.pool, false)
     a.album.painted = true
+    a.album.due = false
 }
 
 /// Moves the pictures of the current frame to the surface or back. Two images can have the same one.
@@ -121,7 +125,7 @@ priv fn choose(h: u64, mut s: Shared, now: f64, mut out: [f32]) -> i32 {
             a[0].album.served = true
             if first || a[0].album.stale || a[0].album.home != s.home { survey(mut a[0], mut s) }
             if a[0].album.since.is_nan() { a[0].album.since = now }
-            if !a[0].album.away {
+            if !is_away(a[0]) {
                 crowd += a[0].album.crowd
                 crowd_halved += a[0].album.crowd_halved
             }
@@ -145,7 +149,7 @@ priv fn choose(h: u64, mut s: Shared, now: f64, mut out: [f32]) -> i32 {
         let a = held.anim.view()
         if a.width > 0 { for i in 0..a.images.len() {
             if !is_near(a, i) { continue }
-            let soon = rank(a, i) + if a.album.away { AWAY_MS } else { 0.0 }
+            let soon = rank(a, i) + if is_away(a) { AWAY_MS } else { 0.0 }
             if best is .Some(b) && b.soon <= soon { continue }
             match lack(a, i, now, squeeze) {
                 .Nothing => {}
@@ -159,9 +163,7 @@ priv fn choose(h: u64, mut s: Shared, now: f64, mut out: [f32]) -> i32 {
         put_back_anim(move held)
     }
     let .Some(b) = best else {
-        if wait == AWAY_MS { return 0 }
-        out[0] = wait.to_f32()
-        return ASK_AGAIN
+        return ask_later(wait, mut out)
     }
     // One by itself may be as large as it likes.
     if coming > 0 && coming_pixels + b.pixels > MAX_COMING_PIXELS { return 0 }
@@ -170,7 +172,7 @@ priv fn choose(h: u64, mut s: Shared, now: f64, mut out: [f32]) -> i32 {
         let before = pixels_in(s.pool)
         if !drop_last(h, count, mut s.pool, b.soon) {
             if b.soon == NOW { break }
-            return 0
+            return ask_later(wait, mut out)
         }
         used -= before - pixels_in(s.pool)
     }
@@ -186,6 +188,17 @@ priv fn choose(h: u64, mut s: Shared, now: f64, mut out: [f32]) -> i32 {
     for i in 0..answer.len() { out[i] = answer[i] }
     DECODE
 }
+
+/// Nothing to decode, but there may be in `wait` milliseconds.
+priv fn ask_later(wait: f64, mut out: [f32]) -> i32 {
+    if wait == AWAY_MS { return 0 }
+    out[0] = wait.to_f32()
+    ASK_AGAIN
+}
+
+/// Out of sight, for all the engine knows: one that stands still is not ticked when it comes back. So whoever tried to
+/// draw counts as seen until that has worked, or it might never get its images, or lose them before they are drawn.
+priv fn is_away(a: Anim) -> bool { a.album.away && !a.album.due }
 
 @derive(Copy)
 priv struct Choice { id: u32, i: u64, soon: f64, w: u32, h: u32, size: geom.Vec2, pixels: f32 }
@@ -206,7 +219,7 @@ priv fn drop_last(h: u64, count: u32, mut p: Pool, soon: f64) -> bool {
         let a = held.anim.view()
         for i in 0..a.images.len() {
             if a.images[i].key == 0 { continue }
-            let its = rank(a, i) + if a.album.away { AWAY_MS } else { 0.0 }
+            let its = rank(a, i) + if is_away(a) { AWAY_MS } else { 0.0 }
             if its > last {
                 last = its
                 from = .Some((id, i))
@@ -233,8 +246,8 @@ priv fn supply(mut a: Anim, mut s: Shared, index: u32, w: u32, h: u32, rgba: [u8
     a.dirty = true
     a.images[i].asked = false
     if b.is_empty() {
-        release(mut s.pool, mut a.images[i])
-        a.images[i].gone = true
+        // Rather a picture of another size than none.
+        if a.images[i].key == 0 { a.images[i].gone = true } else { a.images[i].whole = true }
         check_waits(mut a)
         return 0
     }
