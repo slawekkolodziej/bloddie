@@ -147,7 +147,7 @@ for (const name of names) {
       // All of the engine, and of the others only what a page here needs.
       expect(wasm.map((file) => names.get(readFileSync(join(made(name).folder, file)).toString('base64'))).sort()).toEqual([
         'compiled/all.wasm', 'compiled/clock.wasm', 'compiled/drawings.wasm', 'compiled/images.wasm', 'compiled/lines.wasm',
-        'engine.wasm', 'expr.wasm', 'fx.wasm', 'images.wasm', 'shapes.wasm', 'text.wasm', 'warp.wasm', 'zip.wasm',
+        'engine.wasm', 'expr.wasm', 'fx.wasm', 'images.wasm', 'machine.wasm', 'shapes.wasm', 'text.wasm', 'warp.wasm', 'zip.wasm',
       ])
       for (const file of all.filter((file) => /\.(wasm|js|json|bin)$/.test(file))) expect(file).toMatch(/[-.\/\w]*[\w-]{8,}/)
       const scripts = all.filter((file) => file.endsWith('.js')).map((file) => readFileSync(join(made(name).folder, file), 'utf8'))

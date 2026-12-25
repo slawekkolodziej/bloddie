@@ -78,6 +78,7 @@ export function write(it: Elements, attributes: Attributes = {}): string {
   }
   const [x, y] = (attributes.align ?? '').split(/[\s,]+/).map(Number)
   const rest = it.rests[loops ? 1 : 0]
+  const moves = attributes.autoplay !== undefined
   const style = [
     `--r:${ratio}`,
     `--t:${+(it.seconds / speed).toFixed(3)}s`,
@@ -86,7 +87,8 @@ export function write(it: Elements, attributes: Attributes = {}): string {
     // There and back count as one loop, but are two for CSS.
     loops && `--n:${loops * (bounce ? 2 : 1)}`,
     (backwards || bounce) && `--d:${bounce ? 'alternate' : ''}${backwards && bounce ? '-' : ''}${backwards ? 'reverse' : ''}`,
-    `--s:${+(backwards ? 1 - rest : rest).toFixed(3)}`,
+    // Without autoplay the first frame is all there is to see, as with the player, also for who wants less motion.
+    moves ? `--s:${+(backwards ? 1 - rest : rest).toFixed(3)}` : '--p:paused',
   ]
   // As for the canvas: what the page says about the ratio comes before that of the file.
   const [w, h] = [Number(attributes.width) || it.width, Number(attributes.height) || it.height]

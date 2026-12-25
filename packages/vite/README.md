@@ -196,7 +196,7 @@ What an import becomes is up to its query, as nobody can know what scripts do wi
 | | |
 |---|---|
 | `?bloddie&render=raster` | Compiled. `render=canvas` is the same for the [2D canvas](#raster-or-canvas). |
-| `?bloddie&render=css` | CSS, without any player. It moves whether it has `autoplay` or not, and cannot do [what scripts want](#css-compiled-or-the-engine). |
+| `?bloddie&render=css` | CSS, without any player. Without `autoplay` it shows the first frame and never moves. It cannot do [what scripts want](#css-compiled-or-the-engine). |
 | `?bloddie` | For the engine, with themes, slots and `new Player(canvas, { src: hero.src })`. |
 
 Compiled imports of an app share one player with each other and with the tags on their pages, whichever chunk comes first. The build takes the smallest that can play all of

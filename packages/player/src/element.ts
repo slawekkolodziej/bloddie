@@ -76,6 +76,8 @@ export class BloddiePlayer extends Base {
 
   /** The player behind this element, for `seek()` and the rest. Exists while it is in the document. */
   player: Player | undefined
+  /** For components that come later: the last `ready`, `complete` and `error` with their values. Whoever passes one on takes it out. */
+  readonly past = new Map<string, unknown>()
   #canvas: HTMLCanvasElement | undefined
   #source: PlayerOptions['src'] | undefined
   /** Event types somebody listens to here. */
@@ -151,6 +153,7 @@ export class BloddiePlayer extends Base {
   }
 
   #fire(type: string, detail?: unknown) {
+    if (/ready|complete|error/.test(type)) this.past.set(type, detail)
     this.dispatchEvent(new CustomEvent(type, { detail }))
   }
 
@@ -166,6 +169,7 @@ export class BloddiePlayer extends Base {
   #restart() {
     this.player?.destroy()
     this.player = undefined
+    this.past.clear()
     const { src } = this
     if (!src || !this.#canvas) return
     const options: PlayerOptions = { src, autoplay: this.hasAttribute('autoplay') }

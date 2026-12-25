@@ -68,6 +68,7 @@ document.querySelector('#here').innerHTML = markup(hero, { autoplay: true, fit: 
       ['width:120px;height:90px', 'height:100%'], ['width:33%', ''], ['width:300px', 'width:50%;height:40px'],
     ].map(([outside, own]) => `<section style="${outside}">${css('', 'loop', own)}${css('', 'loop render="engine"', own)}</section>`).join('')),
     script: page('<div id="here" style="width:300px"></div>', '<script type="module" src="./css.js"></script>'),
+    stands: page('<div id="here" style="width:200px"></div>', '<script type="module" src="./stands.js"></script>'),
   }
   mkdirSync(new URL('css/', site))
   write('css/crossing.json', JSON.stringify(crossing))
@@ -76,6 +77,10 @@ document.querySelector('#here').innerHTML = markup(hero, { autoplay: true, fit: 
   write('css/css.js', `import { markup } from '@bloddie/vite/markup'
 import crossing from './crossing.json?bloddie&render=css'
 document.querySelector('#here').innerHTML = markup(crossing, { autoplay: true, loop: true })`)
+  write('css/stands.js', `import { markup } from '@bloddie/vite/markup'
+import css from './crossing.json?bloddie&render=css'
+import engine from './crossing.json?bloddie&still=none'
+document.querySelector('#here').innerHTML = [{}, { direction: -1 }, { loop: 2, bounce: true, direction: -1 }].map((options) => markup(css, { ...options, autoplay: false }) + markup(engine, options)).join('')`)
   for (const [name, html] of Object.entries(pages)) write(`${name}.html`, html)
   for (const [name, html] of Object.entries(cssPages)) write(`css/${name}.html`, html)
   const { default: bloddie } = (await import('../dist/index.js' as string)) as typeof import('../src/index.ts')

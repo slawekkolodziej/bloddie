@@ -64,8 +64,9 @@ Svelte 5:
 - `ref` in React and `bind:element` in Svelte give the `<bloddie-player>`, with `play()`, `pause()` and `stop()`, and the `Player` in `player`. In Vue the ref has `player`, and the
   element in `$el`.
 - Another prop changes the animation while it plays. `autoplay`, `preload` and `priority` only count at the start: use `play()` and `pause()` later. Another `src` is a new element.
-- On a server they write the picture of the first frame, if a plugin has made one. The animation does not wait for the framework, so it may be over before that listens: `ready` is told
-  later then, but `complete`, `loop` and `error` are not.
+- CSS has neither `play()` nor `pause()`: without `autoplay` its first frame stands still, and turning that on starts it from the beginning.
+- On a server they write the picture of the first frame, if a plugin has made one. The animation does not wait for the framework, so it may be over before that listens: `ready`, `complete`
+  and the last `error` are told then, once each. What was missed of `loop` is not.
 - Listening to `frame` costs a message per frame, and none while there is no handler.
 
 **With one of the plugins, an import brings its player, and the component brings none.** So compiled files and CSS never load the engine because of it. There a URL needs one line more,

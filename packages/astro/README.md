@@ -49,6 +49,8 @@ Whoever knows that no script needs it asks for CSS in the import, and gets it ev
 import hero from './hero.json?bloddie&render=css'
 ```
 
+Without `autoplay` it then is a picture of the first frame.
+
 ## Images
 
 PNG and JPEG images in animations get smaller in the build: see [@bloddie/vite](../vite#images) for what becomes of them,
