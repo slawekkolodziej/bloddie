@@ -18,6 +18,14 @@ const MAX_ROUNDS = 4
  */
 export const cpuCanvas = /AppleWebKit(?!.*Chrome)/.test(navigator.userAgent)
 
+/** A frame that is drawn, but not shown yet. */
+interface Ahead {
+  bits: number
+  frame: number
+  loops: number
+  playing: boolean
+}
+
 /** The canvas side of an animation, kept when a player is destroyed so that the next one can use it. */
 export interface Surface {
   canvas: OffscreenCanvas
@@ -25,6 +33,8 @@ export interface Surface {
 }
 
 export class Animation implements Paced {
+  /** Whether it can draw what is shown only later. */
+  static ahead = true
   // `declare` keeps those that get no value here out of the bundle.
   declare readonly id: number
   declare readonly surface: Surface
@@ -37,6 +47,15 @@ export class Animation implements Paced {
   phase = 0
   patience = 1
   rest = 0
+  /** The refresh it last had a turn at. */
+  drawn = 0
+  /** Milliseconds it took since the last callback began. */
+  took = 0
+  /** Something other than the clock had changed it, or it drew nothing ahead: the last callback was not like others. */
+  changed = false
+  usual = false
+  /** What the framebuffer has is for the next time. */
+  next: Ahead | undefined
   declare engine: Engine | undefined
   declare info: AnimationInfo | undefined
   listens = 0
@@ -76,6 +95,8 @@ export class Animation implements Paced {
   #asked = 0
   /** Modules there were when it was last drawn. */
   #modules = 0
+  /** What the framebuffer has and the canvas does not: left, top, right and bottom. */
+  #owed: [number, number, number, number] | undefined
 
   constructor(id: number, surface: Surface, source: Source, options: PlayerOptions, wake: () => void) {
     this.id = id
@@ -126,7 +147,7 @@ export class Animation implements Paced {
 
   /** Something arrived, so the frame may look different. */
   refresh() {
-    this.dirty = true
+    this.#touch()
     this.wake()
   }
 
@@ -143,13 +164,25 @@ export class Animation implements Paced {
     return steps
   }
 
+  /** What waits is not what should come next any more. The canvas is still without it, so the clock has to be, too. */
+  drop() {
+    const { next } = this
+    this.next = undefined
+    if (next) this.engine?.command(this.#handle, Cmd.Back)
+  }
+
+  #touch() {
+    this.drop()
+    this.dirty = true
+  }
+
   command(cmd: Cmd, a = 0) {
     if (!this.engine) return void this.#early.push([cmd, a])
+    this.#touch()
     if (cmd === Cmd.Play && this.#posing) this.engine.command(this.#handle, Cmd.Stop)
     this.engine.command(this.#handle, cmd, a)
     this.#posing = false
     this.stills = []
-    this.dirty = true
     // Pause, play and stop. The others leave it as it is.
     if (cmd <= Cmd.Stop) this.playing = cmd === Cmd.Play
   }
@@ -158,6 +191,7 @@ export class Animation implements Paced {
   apply(options: Partial<PlayerOptions>) {
     Object.assign(this.options, options)
     if (!this.engine) return
+    this.#touch()
     const { speed = 1, direction = 1, loop = false, segment, bounce, frameRate = 'display' } = this.options
     const run = (cmd: Cmd, a: number, b?: number) => this.engine!.command(this.#handle, cmd, a, b)
     // Repeating what is so already changes nothing.
@@ -167,7 +201,6 @@ export class Animation implements Paced {
     run(Cmd.Loop, loop === true ? 0 : loop || 1)
     // `fit`, `align`, `maxPixels` and `maxPixelRatio`. The others must not make it draw everything again.
     if (/fit|align|max/.test(`${Object.keys(options)}`)) this.#resized = true
-    this.dirty = true
     // Last, because these can fail, and one that does must not stop the other.
     try {
       if ('theme' in options) {
@@ -182,7 +215,7 @@ export class Animation implements Paced {
   slot(name: string, json: string) {
     if (json) this.#slots.set(name, json)
     else this.#slots.delete(name)
-    this.dirty = true
+    this.#touch()
     if (!this.engine) return
     this.engine.slot(this.#handle, name, json)
     this.#gather()
@@ -200,7 +233,7 @@ export class Animation implements Paced {
   resize(width: number, height: number, ratio: number) {
     this.#target = [width, height, ratio]
     this.#resized = true
-    this.dirty = true
+    this.#touch()
   }
 
   /** Shows a frame that stands for the whole animation instead of playing it. */
@@ -215,6 +248,7 @@ export class Animation implements Paced {
 
   /** Nothing moves it for a while, which counts as time or does not. */
   leave(counts: boolean) {
+    this.drop()
     this.engine?.command(this.#handle, Cmd.Leave, +counts)
   }
 
@@ -228,8 +262,28 @@ export class Animation implements Paced {
     return bits
   }
 
-  /** Draws the current frame. Answers false if nothing was drawn. */
-  draw(): boolean {
+  /** Draws what comes at `time`, for later. */
+  prepare(time: number) {
+    const { frame, loops, playing } = this
+    const bits = this.tick(time)
+    this.next = { bits, frame: this.frame, loops: this.loops, playing: this.playing }
+    Object.assign(this, { frame, loops, playing })
+    if (!(bits & Tick.Draw)) return
+    this.draw(true)
+    // It lacks an image, which may be there when its time comes.
+    if (this.engine!.waits) this.drop()
+  }
+
+  /** Shows what was drawn ahead. Answers what [[tick]] would have, with the bit for drawing only if there was any. */
+  show(): number {
+    const { bits, ...rest } = this.next!
+    this.next = undefined
+    Object.assign(this, rest)
+    return (bits & ~Tick.Draw) | (this.#present(this.engine!) ? Tick.Draw : 0)
+  }
+
+  /** Draws the current frame, and shows it unless it is `ahead`. Answers false if there was nothing new. */
+  draw(ahead = false): boolean {
     this.dirty = false
     const engine = this.engine!
     if (this.#resized) this.fit(engine)
@@ -264,9 +318,12 @@ export class Animation implements Paced {
     if (pose) this.tick(0)
     // The canvas may still show an older frame outside of what a fresh one covers.
     if (fresh || pose) engine.rect.set([0, 0, this.width, this.height])
-    if (changed || fresh) this.#present(engine)
-    this.painted = true
-    return changed || fresh
+    if (changed || fresh) {
+      const [x, y, w, h] = engine.rect as unknown as [number, number, number, number]
+      const [a, b, c, d] = this.#owed ?? [x, y, 0, 0]
+      this.#owed = [Math.min(a, x), Math.min(b, y), Math.max(c, x + w), Math.max(d, y + h)]
+    }
+    return !ahead && this.#present(engine)
   }
 
   #render(engine: Engine, fresh: boolean): boolean {
@@ -304,7 +361,7 @@ export class Animation implements Paced {
   evict() {
     if (this.#px) this.engine?.free(this.#px, this.#pxSize)
     this.#px = this.#pxSize = 0
-    this.#image = undefined
+    this.#image = this.#owed = undefined
   }
 
   close() {
@@ -321,7 +378,7 @@ export class Animation implements Paced {
     this.#letterer?.close()
     this.#letterer = undefined
     this.#lettering = false
-    this.engine = undefined
+    this.engine = this.next = undefined
     this.evict()
   }
 
@@ -352,7 +409,9 @@ export class Animation implements Paced {
     engine.view(this.#handle, width, height, Math.max(0, fits.indexOf(fit)), align[0], align[1], ratio * scale)
   }
 
-  #present(engine: Engine) {
+  #present(engine: Engine): boolean {
+    this.painted = true
+    if (!this.#owed) return false
     const { width, height, surface } = this
     const { canvas } = surface
     const { buffer } = engine.bytes
@@ -365,7 +424,9 @@ export class Animation implements Paced {
     if (canvas.width !== width) canvas.width = width
     if (canvas.height !== height) canvas.height = height
     surface.context ??= canvas.getContext('2d', { willReadFrequently: cpuCanvas })!
-    const [x, y, w, h] = engine.rect as unknown as [number, number, number, number]
-    surface.context.putImageData(this.#image, 0, 0, x, y, w, h)
+    const [x, y, right, bottom] = this.#owed
+    this.#owed = undefined
+    surface.context.putImageData(this.#image, 0, 0, x, y, right - x, bottom - y)
+    return true
   }
 }

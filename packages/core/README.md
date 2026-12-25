@@ -8,6 +8,7 @@ looks at them, built and in development, in three browsers. `ONLY=vite,astro` le
 |---|---|
 | `src/attributes.ts` | the tag in HTML, and which frame shows first |
 | `src/prepare.ts`, `src/convert.ts` | what `precompile.wasm` makes of a file: a picture, elements for CSS, a compiled file |
+| `src/images.ts` | makes the images in a file smaller with `sharp`, before anything else |
 | `src/elements.ts`, `src/markup.ts` | elements for CSS, and what a page says before any script has run. Run on servers, too |
 | `src/choice.ts` | what an animation can become by itself, and the report |
 | `src/compiled.ts` | whether the animations of a page can be compiled, for which player, and the cache |

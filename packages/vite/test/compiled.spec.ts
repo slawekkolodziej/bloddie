@@ -6,6 +6,7 @@ import { convert } from '../../core/src/apart.ts'
 import { compile, plan, scriptNeeds, type Compiled } from '../../core/src/compiled.ts'
 import type {} from '../../core/src/element.ts'
 import type { Attributes } from '../../core/src/elements.ts'
+import { loader } from '../../core/src/images.ts'
 import { conflict, follow } from '../../core/src/scripts.ts'
 import { kinds, watch } from '../../core/test/page.ts'
 import { serve } from '../../core/test/serve.ts'
@@ -233,20 +234,21 @@ test('a build takes what an earlier one has compiled, unless something is new', 
   const cache = info.outputPath('cache')
   const file = new URL('../example/hero.json', import.meta.url).pathname
   const source = readFileSync(file)
-  const first = await compile(file, source, cache)
+  const load = loader(file, async (image) => image)
+  const first = await compile(source, cache, load)
   const [name] = readdirSync(cache)
   expect(readdirSync(cache).length).toBe(1)
-  expect(await compile(file, source, cache)).toEqual(first)
+  expect(await compile(source, cache, load)).toEqual(first)
   // It is the kept file that was read.
   const kept = JSON.parse(readFileSync(`${cache}/${name}`, 'utf8'))
   writeFileSync(`${cache}/${name}`, JSON.stringify({ ...kept, facts: { kept: 1 } }))
-  expect((await compile(file, source, cache)).film!.facts).toEqual({ kept: 1 })
+  expect((await compile(source, cache, load)).film!.facts).toEqual({ kept: 1 })
   // An image next to it has changed.
   writeFileSync(`${cache}/${name}`, JSON.stringify({ ...kept, facts: { kept: 1 }, images: { 'example/hero.json': 'other' } }))
-  expect((await compile(file, source, cache)).film!.facts).toEqual(first.film!.facts)
-  await compile(file, Buffer.concat([source, Buffer.from('\n')]), cache)
+  expect((await compile(source, cache, load)).film!.facts).toEqual(first.film!.facts)
+  await compile(Buffer.concat([source, Buffer.from('\n')]), cache, load)
   expect(readdirSync(cache).length).toBe(2)
-  expect((await compile(file, Buffer.from('{'), cache)).problem).toBeTruthy()
+  expect((await compile(Buffer.from('{'), cache, load)).problem).toBeTruthy()
 })
 
 /** Pictures of 100 by 100, 10 frames at 30 per second, each of which was once compiled into something else. The compiler compares what it made. */

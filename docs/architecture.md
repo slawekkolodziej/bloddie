@@ -72,7 +72,7 @@ with `engine.ts` replaced by one that calls `blood/tiny`, and for the 2D canvas 
   5%, some of them half. It costs 0.9 KB.
 - **An even rhythm before a high rate.** Where frames take too long for every display refresh, as on slow phones,
   the most expensive animations draw on every 2nd, 3rd or 4th one: the fastest that the worker can keep. Work may take
-  three quarters of a refresh. A dear frame now and then does not count, and because processors make frames dearer
+  nine tenths of a refresh. A dear frame now and then does not count, and because processors make frames dearer
   when there are fewer of them, a slowed animation tries the faster rhythm early, but after each failure half as often.
   Tuned on [a real phone](../packages/visual/README.md#on-a-phone).
 - **Frames follow the display.** Chromium and Firefox call `requestAnimationFrame` of a worker for each refresh. WebKit
@@ -80,10 +80,21 @@ with `engine.ts` replaced by one that calls `blood/tiny`, and for the 2D canvas 
   ([bug 232918](https://bugs.webkit.org/show_bug.cgi?id=232918), open since 2021), so some refreshes get no frame and
   others two. The worker tells by behaviour: only the timer passes the current time. Once WebKit follows the display
   there as well, this never starts. Where it is a timer, the page notes when `requestAnimationFrame` calls it, 20 times
-  at first and then 3 times every other second, with no work in those calls and none at all while nothing plays or
+  at first and then 4 times every other second, with no work in those calls and none at all while nothing plays or
   nobody looks. `clock.ts` finds the refreshes from that and sets its own timer, so that frames are done in the middle
   between two of them: the display takes them shortly before a call, and that is as far from both ends as it gets. It
-  goes with Low Power Mode and other displays, and a page that is busy and called late misleads it little.
+  goes with Low Power Mode and other displays. Once the refreshes are known, a page that is called at another time does
+  not move them: Safari does that for seconds after its layers were late once. Only when it stays so for 6 seconds, or
+  comes at another pace, are they looked for again.
+- **Frames are drawn ahead.** At each refresh the worker first shows what it drew the last time, and then draws the next
+  frame. So frames come at the same early moment whatever they cost, and one may take nearly a whole refresh, or longer
+  now and then. It is one frame and no more, and the picture is not later than before: a frame is drawn for the time it
+  is shown at. Whatever changes the animation takes it back (command 11), clock included, and what is drawn then is shown
+  at once. While something changes in every frame, as with scrolling, nothing is drawn ahead. Events come with the frame on
+  screen. It takes no more work and no memory, since the framebuffer is there anyway, and 0.4 KB. `ahead.spec.ts` runs
+  random pages with and without it, and every refresh has to be the same. The small player on the browser's canvas does
+  without: it only gives orders there, in under 1 ms, and the browser carries them out later in either case. A second
+  canvas would cost memory and a copy to save nothing.
 - **A file downloads only what it uses.** See below.
 
 ## Modules
@@ -203,7 +214,7 @@ left out with a warning instead of having the page draw them.
 
 ## Size budget (gzip)
 
-Main-thread entry 3 KB, worker 6.75 KB, core 75.5 KB. Modules have their limits next to their names in
+Main-thread entry 3 KB, worker 7.25 KB, core 75.5 KB. Modules have their limits next to their names in
 `scripts/modules.txt`, about 5% above their size: raise one on purpose, or make two of it. Text without
 embedded glyphs loads another 2 KB (`fonts.js`) next to the worker, and files with images
 1.5 KB (`images.js`). `pnpm build` prints all of them, also with brotli. `std.json` is not used in the engine: its

@@ -489,3 +489,28 @@ test "looking ahead goes around as playing would" {
     assert p.until(15.0, 19.0) == NEVER
     assert p.frames_in(1000.0) == 120
 }
+
+test "a tick can be taken back, unless something else was asked for since" {
+    let p = started(0.0, 60.0)
+    assert p.set_loops(1.0)
+    p.tick(16.0)
+    p.tick(500.0 / 3.0)
+    let frame = p.frame()
+    assert p.tick(400.0) == PLAYING
+    assert p.command(11, 0.0, 0.0)
+    assert p.frame() == frame
+    // The next one counts from where that was, and not twice.
+    p.tick(400.0)
+    let there = p.frame()
+    p.command(11, 0.0, 0.0)
+    p.command(11, 0.0, 0.0)
+    assert p.frame() == frame
+    p.tick(400.0)
+    assert p.frame() == there
+    assert p.command(3, 58.9, 0.0) && p.command(11, 0.0, 0.0)
+    assert p.frame() == 58.9
+    // Also the one that ended it.
+    assert p.tick(500.0) == COMPLETED && !p.is_playing()
+    p.command(11, 0.0, 0.0)
+    assert p.is_playing() && p.frame() == 58.9
+}

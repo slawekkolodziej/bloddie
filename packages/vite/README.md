@@ -77,6 +77,32 @@ that one. It cannot see scripts from other hosts, so say `render="engine"` there
 Files that browsers draw wrong or too slowly that way get the rasterizer and a message, and so do all others on their page: those with blurs, shadows or
 blend modes, with very many shapes, clips or layers, and those that paint large areas several times.
 
+## Images
+
+Most animations with images have large PNGs in them. Add `sharp` to the project, and builds make PNG and JPEG images smaller, for CSS, compiled files and
+the engine alike:
+
+```sh
+npm install --save-dev sharp
+```
+
+```
+  phone.json: compiled for raster, 167.9 KB -> 27.3 KB, images 166.8 KB -> 27.6 KB, picture 27.6 KB; not CSS: ...
+```
+
+Those of 87 websites went from 39.9 to 11.2 MB, and an animation with 480 KB of them plays after 1.8 instead of 3 s on a slow connection. Images with flat colors and text
+mostly become WebP without any loss, photos AVIF of quality 75, which one can tell from the original only when enlarged. Their size in pixels stays.
+
+| | |
+|---|---|
+| `bloddie({ images: 90 })` | Another quality for AVIF, up to 100. |
+| `bloddie({ images: 'lossless' })` | Only WebP without loss: about a third smaller instead of two thirds. |
+| `bloddie({ images: false })` | Images stay as they are. |
+
+It does not help where images are WebP, AVIF, GIF or SVG already; these are never touched, nor are PNGs that move or have special colors. Images that are files next to a
+JSON get smaller for CSS and compiled files, not for the engine. An image takes half a second the first time, and the largest files up to a minute; later builds
+have it in the `cacheDir`. How it was chosen, with numbers: [0004-images.md](../../docs/decisions/0004-images.md).
+
 ## CSS in the background
 
 As CSS, an animation pauses out of sight in Chrome and Safari 26. In Firefox and older versions of Safari it is not drawn, but its

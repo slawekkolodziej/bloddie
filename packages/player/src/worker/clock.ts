@@ -6,9 +6,16 @@
 
 /** So many frames more that show a plain timer than the display settle it. */
 const VOTES = 20
-/** Calls of the page to note at first, or when they come faster or slower than before. */
-const MANY = 20
-const FEW = 3
+/**
+ * Calls of the page to note at first, or when they come faster or slower than before. The first of them does not count:
+ * a page that did nothing is called at once, wherever the display is.
+ */
+const MANY = 21
+const FEW = 4
+/** Milliseconds between two looks at a page once its refreshes are known well. */
+const SELDOM = 2000
+/** After so many without the page being called when it should be, the display is looked for again. */
+const STUBBORN = SELDOM + 4000
 
 export class Clock {
   /** Milliseconds between two refreshes. */
@@ -17,11 +24,12 @@ export class Clock {
   #votes = 0
   /** When the page is called on time, any one of them. */
   #beat = 0
+  /** When that was last found to be so. */
+  #sure = 0
   /** When to ask the page again, and for how many calls. */
   #again = 0
   #calls = MANY
   #pause = 0
-  #late = false
 
   constructor(ask: (calls: number) => void) {
     this.#ask = ask
@@ -52,9 +60,11 @@ export class Clock {
    */
   next(now: number, previous: number, cost: number): [refresh: number, wait: number] {
     const { refresh } = this
-    const start = this.#beat + refresh * 0.45 - Math.min(cost, refresh * 0.75)
+    const work = Math.min(cost, refresh * 0.75)
+    // Frames that wait already go early, so that one that is still being drawn then does not come too late.
+    const start = this.#beat + refresh * 0.45 - Math.max(work, refresh * 0.15)
     // The one after the last, or else the first that is not much too late.
-    const n = Math.max(Math.round((previous - this.#beat) / refresh) + 1, Math.ceil((now - start) / refresh - 0.3))
+    const n = Math.max(Math.round((previous - this.#beat) / refresh) + 1, Math.ceil((now + work - this.#beat) / refresh - 0.75))
     // Timers are up to 2 ms late.
     return [this.#beat + n * refresh, start + n * refresh - now - 1]
   }
@@ -65,10 +75,11 @@ export class Clock {
     if (!this.#beat) this.refresh += (passed - this.refresh) * (passed < this.refresh ? 0.1 : 0.02)
   }
 
-  /** Takes the times at which the page was called. A busy page is called late, but never early. */
-  heard(times: number[]) {
+  /** Takes the times at which the page was called. A busy page is called late, and never early. */
+  heard([, ...times]: number[]) {
+    const now = performance.now()
     const [a, b, c] = times as [number, number, number]
-    const first = times.length > FEW
+    const first = times.length >= FEW
     const middle = (values: number[]) => values.sort((a, b) => a - b)[values.length >> 1]!
     /** How long after a refresh the calls came, if there is one at `beat` and one every `refresh`. */
     const lates = (beat: number, refresh: number) => times.map((time) => time - beat - Math.round((time - beat) / refresh) * refresh)
@@ -90,20 +101,23 @@ export class Clock {
     const { refresh } = this
     const count = Math.round((a - this.#beat) / refresh)
     const late = Math.min(...lates(this.#beat, refresh))
-    // Another display or Low Power Mode, or it drifted too far to tell which refresh is which. After a long pause it may
-    // be any of them. Too late once is a busy page.
-    const known = count < 500
+    const agrees = first || Math.abs(late) < refresh * 0.12
+    if (agrees) {
+      // The better it is known, the longer it can be left alone.
+      this.#pause = Math.min(SELDOM, this.#pause * 2)
+      this.#sure = now
+      this.#beat += count * refresh + late
+      if (count) this.refresh += late / count / 2
+    }
+    // Another display or Low Power Mode, or so long ago that nobody knows any more which refresh is which. Otherwise the
+    // display goes on as it did, and it is the page that is called at another time: once its layers were late for a
+    // refresh, that can last for seconds. What is not known well yet gets no such trust.
     const lost =
       !first &&
       ([b - a, c - b, (c - a) / 2].every((gap) => Math.abs(gap / refresh - 1) > 0.25) ||
-        (known && (late < -3 || (late > 2 && this.#late))))
-    this.#late = late > 2
+        count > 500 ||
+        (!agrees && (this.#pause < SELDOM || now - this.#sure > STUBBORN)))
     this.#calls = lost ? MANY : FEW
-    // The better it is known, the longer it can be left alone.
-    if (!this.#late) this.#pause = Math.min(2000, this.#pause * 2)
-    this.#again = lost ? 0 : performance.now() + (this.#late ? 100 : this.#pause)
-    if (lost || this.#late) return
-    this.#beat += count * refresh + late
-    if (count && known) this.refresh += late / count / 2
+    this.#again = lost ? 0 : now + (agrees ? this.#pause : 250)
   }
 }

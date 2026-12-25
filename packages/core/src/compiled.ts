@@ -3,14 +3,14 @@
  * the page needs for it. Knows nothing about bundlers.
  */
 import { createHash } from 'node:crypto'
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { deflateRawSync } from 'node:zlib'
 import { buildFor, BUILDS, partsOf } from '../../tiny/parts.ts'
 import { convert } from './apart.ts'
-import type { Film } from './convert.ts'
+import type { ConvertOptions, Film } from './convert.ts'
+import { keep } from './images.ts'
 import { asksToCompile, type Attributes, type Backend, type Render } from './elements.ts'
 import { mention, type Said } from './scripts.ts'
 
@@ -28,9 +28,8 @@ let version: string | undefined
 const hashOf = (...parts: (string | Uint8Array)[]) => parts.reduce((hash, part) => hash.update(part), createHash('sha256')).digest('hex').slice(0, 16)
 
 /** Compiles a file, or takes what an earlier build has left in `cache`. It can take seconds. */
-export async function compile(file: string, source: Uint8Array, cache: string): Promise<Compiled> {
+export async function compile(source: Uint8Array, cache: string, load: NonNullable<ConvertOptions['load']>): Promise<Compiled> {
   version ??= hashOf(readFileSync(`${dist}precompile.wasm`), readFileSync(fileURLToPath(import.meta.url)))
-  const load = (path: string) => (/^https?:/.test(path) ? undefined : readFile(join(dirname(file), path)).catch(() => undefined))
   const kept = join(cache, `${hashOf(source, version)}.json`)
   try {
     const { images, data, facts, problem } = JSON.parse(readFileSync(kept, 'utf8'))
@@ -56,10 +55,7 @@ export async function compile(file: string, source: Uint8Array, cache: string): 
   } catch (error) {
     done = { problem: (error as Error).message }
   }
-  mkdirSync(cache, { recursive: true })
-  // Another build may read it meanwhile.
-  writeFileSync(`${kept}.${process.pid}`, JSON.stringify({ images, ...(done.film ? { data: Buffer.from(done.film.data).toString('base64'), facts: done.film.facts } : { problem: done.problem }) }))
-  renameSync(`${kept}.${process.pid}`, kept)
+  keep(kept, JSON.stringify({ images, ...(done.film ? { data: Buffer.from(done.film.data).toString('base64'), facts: done.film.facts } : { problem: done.problem }) }))
   return done
 }
 

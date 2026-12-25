@@ -32,6 +32,11 @@ builds on a server.
 A tag that a template only makes when it runs, say with a loop in EJS, is found as well. But then the page has to bring the player itself, with
 `import 'bloddie/element'`; a warning says so.
 
+## Images
+
+With `sharp` in the project, PNG and JPEG images in animations get smaller in the build, mostly by two thirds: see [@bloddie/vite](../vite#images). Without it the build says what that
+would save.
+
 ## React, Vue and other scripts
 
 ```jsx

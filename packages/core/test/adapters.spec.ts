@@ -2,8 +2,9 @@
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
+import sharp from 'sharp'
 import { TWO } from '../src/element.ts'
-import { adapters } from './adapters.ts'
+import { adapters, photo } from './adapters.ts'
 import { broken, canvas, cases, hot } from './cases.ts'
 import { kinds, watch } from './page.ts'
 import { serve } from './serve.ts'
@@ -92,6 +93,27 @@ for (const name of names) {
   }
 
   test.describe(`${name}, build`, () => {
+    test('images get smaller, and every player shows them', async ({ page }) => {
+      const { wrong } = watch(page)
+      const { channels } = await sharp(photo).stats()
+      for (const [which, ids] of [['photo', ['css', 'compiled']], ['live', ['engine']]] as const) {
+        await page.goto(made(name).build + path(name, which))
+        await expect.poll(() => kinds(page)).toEqual(ids.map((id) => [id, id]))
+        for (const id of ids) {
+          if (id !== 'css') await expect(page.locator(`#${id}>img`)).toHaveCSS('visibility', 'hidden')
+          const shown = await sharp(await page.locator(`#${id}`).screenshot()).stats()
+          // It moves a little.
+          channels.slice(0, 3).forEach(({ mean }, i) => expect(Math.abs(shown.channels[i]!.mean - mean), `${id}, color ${i}`).toBeLessThan(8))
+        }
+      }
+      expect(wrong).toEqual([])
+      const { folder, said } = made(name)
+      const all = readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter((file) => /\.\w+$/.test(file)).map((file) => readFileSync(join(folder, file), 'latin1'))
+      const start = photo.subarray(0, 60)
+      expect(all.filter((text) => text.includes(start.toString('latin1')) || text.includes(photo.toString('base64', 0, 60)))).toEqual([])
+      expect(said).toMatch(/photo\.json: engine, [\d.]+ KB, images [\d.]+ KB -> [\d.]+ KB/)
+    })
+
     // In this order: the worker, the wasm, the animation, and for the engine a module for its blur.
     for (const [which, kind, files] of [['priority', 'engine', 4], ['urgent', 'compiled', 3]] as const) test(`${which} starts the downloads in the head, under the names that the player asks for`, async ({ page }) => {
       const { asked, wrong } = watch(page)
@@ -121,7 +143,7 @@ for (const name of names) {
       }))
       // All of the engine, and of the others only what a page here needs.
       expect(wasm.map((file) => names.get(readFileSync(join(made(name).folder, file)).toString('base64'))).sort()).toEqual([
-        'compiled/all.wasm', 'compiled/clock.wasm', 'compiled/drawings.wasm', 'compiled/lines.wasm',
+        'compiled/all.wasm', 'compiled/clock.wasm', 'compiled/drawings.wasm', 'compiled/images.wasm', 'compiled/lines.wasm',
         'engine.wasm', 'expr.wasm', 'fx.wasm', 'images.wasm', 'shapes.wasm', 'text.wasm', 'warp.wasm', 'zip.wasm',
       ])
       for (const file of all.filter((file) => /\.(wasm|js|json|bin)$/.test(file))) expect(file).toMatch(/[-.\/\w]*[\w-]{8,}/)
@@ -194,7 +216,7 @@ for (const name of names) {
     test('the report says why something is not CSS', async () => {
       const { said } = made(name)
       const lines = said.replaceAll('src/pages/_parts/', '').split('\n').filter((line) => /(CSS|engine|raster|canvas), /.test(line)).map((line) => line.replace(/^.*?(\w+\.json)/, '$1'))
-      const tags = [...new Set(lines)].filter((line) => !/import/.test(line)).sort()
+      const tags = [...new Set(lines)].filter((line) => !/import|^photo/.test(line)).sort()
       const other = 'orbit.json: engine, 0.7 KB, picture 0.6 KB; not compiled: orbit.json on the same page needs the engine: as asked; not CSS: '
       expect(tags).toEqual([
         'blur.json: compiled for raster, 0.9 KB -> 0.9 KB, picture 1.5 KB; not CSS: as asked',

@@ -32,7 +32,7 @@ export class Stage {
   #ticks = 0
   /** Milliseconds of work in the last callback, or infinite if it was the last for now. */
   #worked = Infinity
-  /** Milliseconds that a callback with work in it takes. */
+  /** How much of that comes before frames are shown. */
   #cost = 0
   #wakeups = 0
   #renders = 0
@@ -75,7 +75,7 @@ export class Stage {
         animation.visible = message[2]
         return this.#moved(animation)
       case Op.Size:
-        return animation.resize(message[2], message[3], message[4])
+        return this.#guard(animation, () => animation.resize(message[2], message[3], message[4]))
       case Op.Listen:
         animation.listens = message[2]
         return
@@ -232,35 +232,61 @@ export class Stage {
     this.#previous = now
     // About twice a second.
     if (!(this.#wakeups & 31)) {
-      pace([...this.#animations.values()].filter((a) => a.playing && this.#active(a)), refresh)
+      pace([...this.#animations.values()].filter((a) => a.playing && this.#active(a)), refresh, Animation.ahead ? 0.1 : 0.25)
+    }
+    const due: Animation[] = []
+    for (const animation of this.#animations.values()) {
+      animation.took = 0
+      // Two that take longer than a refresh can miss the turns of one again and again.
+      const starved = this.#ticks - animation.drawn >= animation.every * 2
+      if (this.#wants(animation) && (animation.dirty || starved || (this.#ticks + animation.phase) % animation.every < late)) {
+        animation.drawn = this.#ticks
+        due.push(animation)
+      }
     }
     const began = performance.now()
     let from = began
-    for (const animation of this.#animations.values()) {
-      if (!this.#wants(animation)) continue
-      const { dirty } = animation
-      if (!dirty && (this.#ticks + animation.phase) % animation.every >= late) continue
-      this.#guard(animation, () => this.#advance(animation, now))
+    const each = (animation: Animation, run: () => void) => {
+      // A trap in one before may have taken its engine.
+      if (animation.engine && !animation.failed) this.#guard(animation, run)
       const until = performance.now()
-      // First frames and new sizes are like no others.
-      if (!dirty) animation.cost = learn(animation.cost, until - from, refresh)
+      animation.took += until - from
       from = until
     }
+    // First all that is shown now, at the same early moment of every refresh. Then there is time for the next frames.
+    for (const animation of due) {
+      const { dirty, next } = animation
+      each(animation, () => this.#advance(animation, now))
+      // First frames and new sizes are like no others, and what had none waiting draws two.
+      animation.usual = !dirty && (!!next || !Animation.ahead)
+    }
+    if (from - began > 0.1) this.#cost = learn(this.#cost, from - began, refresh)
+    for (const animation of due) {
+      const { usual, cost, every } = animation
+      // While something changes it all the time, what was drawn ahead would never be shown.
+      if (Animation.ahead && animation.playing && this.#active(animation) && !animation.changed) {
+        each(animation, () => animation.prepare(now + every * refresh))
+      }
+      if (usual) animation.cost = learn(cost, animation.took, refresh)
+    }
     this.#busy += this.#worked = from - began
-    if (this.#worked > 0.1) this.#cost = learn(this.#cost, this.#worked, refresh)
     this.#wake()
     this.#flush()
   }
 
   #advance(animation: Animation, now: number) {
+    const { frame, loops, dirty, listens } = animation
+    const moves = animation.next || (animation.playing && this.#active(animation))
     let bits = 0
-    const { frame, loops } = animation
-    if (animation.playing && this.#active(animation)) {
-      bits = animation.tick(now)
-      if (animation.listens & Listen.Frame && animation.frame !== frame) this.#emit(animation, 'frame', animation.frame)
-      if (animation.listens & Listen.Loop && animation.loops !== loops && bits & Tick.Looped) this.#emit(animation, 'loop', animation.loops)
+    animation.changed = dirty
+    if (animation.next) bits = animation.show()
+    else {
+      if (moves) bits = animation.tick(now)
+      if (bits & Tick.Draw || dirty) bits = (bits & ~Tick.Draw) | (animation.draw() ? Tick.Draw : 0)
     }
-    if ((bits & Tick.Draw || animation.dirty) && animation.draw()) this.#renders++
+    if (moves && listens & Listen.Frame && animation.frame !== frame) this.#emit(animation, 'frame', animation.frame)
+    if (listens & Listen.Loop && bits & Tick.Looped && animation.loops !== loops) this.#emit(animation, 'loop', animation.loops)
+    if (bits & Tick.Draw) this.#renders++
     if (bits & Tick.Completed) this.#emit(animation, 'complete', undefined)
   }
 
