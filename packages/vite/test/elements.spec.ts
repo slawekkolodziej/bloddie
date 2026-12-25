@@ -151,6 +151,25 @@ test('an import gets elements if it asks for them', async ({ page }) => {
   expect((await at(page, 'here>*')).width).toBe(300)
 })
 
+for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+  test(`an import without autoplay stands still on the frame that the player starts with, with ${reducedMotion}`, async ({ browser, baseURL }) => {
+    const context = await browser.newContext({ baseURL: baseURL!, reducedMotion })
+    const page = await context.newPage()
+    await page.goto('css/stands.html')
+    await expect.poll(() => page.evaluate(() => [...document.querySelectorAll('bloddie-player:not([data-css])')].filter((it) => (it as any).player?.info).length)).toBe(3)
+    // Which goes back to where `play()` starts.
+    await page.evaluate(() => document.querySelectorAll('bloddie-player:not([data-css])').forEach((it) => (it as any).stop()))
+    await page.waitForTimeout(500)
+    const all = page.locator('bloddie-player')
+    for (const [i, x] of [-80, 80, 80].entries()) {
+      expect((await at(page, `here>:nth-child(${i * 2 + 1})`)).x).toBeCloseTo(x, 0)
+      expect((await apart(page, await all.nth(i * 2).screenshot(), await all.nth(i * 2 + 1).screenshot())).visible, `${i}`).toBeLessThan(0.01)
+    }
+    expect(await page.evaluate(() => document.getAnimations().filter((it) => (it as CSSAnimation).animationName !== 'bloddie-seen' && it.playState === 'running').length)).toBe(0)
+    await context.close()
+  })
+}
+
 test('development shows what a build makes of an animation', async ({ page }, info) => {
   await page.goto('css/script.html')
   const built = await page.locator('#here').innerHTML()

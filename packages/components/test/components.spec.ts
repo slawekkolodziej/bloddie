@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
+import { hear, mounted } from '../src/component.ts'
 import { kinds, watch } from '../../core/test/page.ts'
 import { cases, frameworks } from './apps.ts'
 import type { Made } from './setup.ts'
@@ -11,6 +12,9 @@ type Window = typeof globalThis & {
   set(props: Record<string, unknown>): void
   hero(): { player?: import('bloddie').Player } | null | undefined
   stats(): Promise<import('bloddie').Stats>
+  held: Promise<void>
+  go(): void
+  others: string[]
   changes: unknown[]
 }
 
@@ -45,8 +49,7 @@ for (const name of Object.keys(frameworks)) {
           expect(wasm()).toEqual([])
           expect(await page.evaluate(() => !!customElements.get('bloddie-player'))).toBe(false)
         } else {
-          // React's strict mode runs all effects twice.
-          await expect.poll(() => heard(page, 'ready').then((all) => [...new Set(all)])).toEqual([200])
+          await expect.poll(() => heard(page, 'ready')).toEqual([200])
           if (which !== 'url') await expect(page.locator('#hero>img')).toHaveCSS('visibility', 'hidden')
         }
         const files = readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter((file) => file.endsWith('.wasm'))
@@ -126,5 +129,90 @@ for (const name of Object.keys(frameworks)) {
       await expect.poll(() => kinds(page)).toEqual([['hero', becomes]])
       expect(await box(page)).toEqual(before)
     })
+
+    if (becomes === 'css') {
+      test(`${name}: CSS without autoplay stands still, until it has it`, async ({ page }) => {
+        await page.goto(made(`${name} css server`).url)
+        const moves = () => page.evaluate(() => [...new Set(document.querySelector('bloddie-player')!.getAnimations({ subtree: true }).filter((it) => (it as CSSAnimation).animationName !== 'bloddie-seen').map((it) => it.playState))])
+        await expect.poll(moves).toEqual(['running'])
+        await expect.poll(() => page.evaluate(() => 'set' in window)).toBe(true)
+        await set(page, { autoplay: false })
+        await expect.poll(moves).toEqual(['paused'])
+        expect(await page.evaluate(() => document.querySelector('bloddie-player')!.getAnimations({ subtree: true }).every((it) => !it.currentTime || (it as CSSAnimation).animationName === 'bloddie-seen'))).toBe(true)
+        await set(page, { autoplay: true })
+        await expect.poll(moves).toEqual(['running'])
+      })
+      continue
+    }
+
+    /** The page of a server, which plays, and has a listener that is not of the framework. */
+    const early = async (page: Page) => {
+      await page.addInitScript(() => {
+        const it = window as unknown as Window
+        it.held = new Promise((done) => (it.go = done))
+        it.others = []
+        new MutationObserver((_, observer) => {
+          const hero = document.querySelector('#hero')
+          if (!hero) return
+          observer.disconnect()
+          for (const type of ['ready', 'complete', 'error']) hero.addEventListener(type, () => it.others.push(type))
+        }).observe(document, { childList: true, subtree: true })
+      })
+      await page.goto(made(`${name} ${which} server`).url)
+    }
+    const others = (page: Page) => page.evaluate(() => (window as unknown as Window).others)
+    const all = (page: Page) => page.evaluate(() => (window as unknown as Window).heard)
+
+    test(`${name}, ${which}: what is over before the framework comes is told then, once`, async ({ page }) => {
+      const { wrong } = listen(page)
+      await early(page)
+      await expect.poll(() => others(page)).toEqual(['ready'])
+      // The picture has to be gone, which sets the speed.
+      await page.waitForTimeout(700)
+      await page.evaluate(() => document.querySelector('bloddie-player')!.player!.set({ loop: false, speed: 20 }))
+      await expect.poll(() => others(page)).toEqual(['ready', 'complete'])
+      expect(await all(page)).toEqual([])
+      await page.evaluate(() => (window as unknown as Window).go())
+      await expect.poll(() => all(page)).toEqual([['ready', 200], ['complete', undefined]])
+      // Afterwards they come as usual.
+      await page.evaluate(() => document.querySelector('bloddie-player')!.play())
+      await expect.poll(() => heard(page, 'complete').then((all) => all.length)).toBe(2)
+      expect(await heard(page, 'ready')).toEqual([200])
+      expect(wrong).toEqual([])
+    })
+
+    test(`${name}, ${which}: a file that failed before the framework comes is told then, once`, async ({ page }) => {
+      await page.route(/line[^/]*\.(json|bin)$/, (route) => route.fulfill({ status: 404 }))
+      await early(page)
+      await expect.poll(() => others(page)).toEqual(['error'])
+      expect(await all(page)).toEqual([])
+      await page.evaluate(() => (window as unknown as Window).go())
+      await expect.poll(() => all(page)).toEqual([['error', expect.stringContaining('404')]])
+      // Another file is another animation, with nothing behind it.
+      await set(page, { name: 'second' })
+      await expect.poll(() => heard(page, 'ready')).toEqual([400])
+      expect(await heard(page, 'error')).toHaveLength(1)
+    })
   }
 }
+
+test('an event between listening and mounting is told once, and mounting again tells nothing', () => {
+  const scope = globalThis as { customElements?: unknown }
+  scope.customElements = { get: () => true }
+  try {
+    const past = new Map<string, unknown>()
+    const element = Object.assign(new EventTarget(), { past, hasAttribute: () => false })
+    const fire = (type: string, detail: unknown) => (past.set(type, detail), element.dispatchEvent(new CustomEvent(type, { detail })))
+    const said: unknown[] = []
+    const say = (what: string) => (detail: unknown) => said.push([what, detail])
+    const handlers = { onError: say('error'), onReady: [say('one'), say('two')], onReadyOnce: say('three') }
+    fire('ready', 1)
+    element.addEventListener('error', hear(handlers.onError))
+    fire('error', 2)
+    expect(said).toEqual([['error', 2]])
+    for (let i = 0; i < 2; i++) mounted(element as any, handlers)
+    expect(said).toEqual([['error', 2], ['one', 1], ['two', 1], ['three', 1]])
+  } finally {
+    delete scope.customElements
+  }
+})

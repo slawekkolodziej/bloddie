@@ -53,10 +53,21 @@ export const inside = (src: any, attributes: Attributes) => (src?.width && conte
 const room = ({ width, height }: Attributes) =>
   width && height ? `<svg width="${+width}" height="${+height}" style="display:block;width:100%;height:100%;aspect-ratio:${+width}/${+height}"><style>:where(bloddie-player:not([hidden])){display:block}</style></svg>` : ''
 
-/** For an element that is in the page now. */
-export function mounted(element: BloddiePlayer, ready?: (info: any) => void) {
+function tell(element: any, type: string, handler: any, detail: unknown) {
+  // Once is enough, also where a framework listens first and mounts later, or mounts twice.
+  element.past?.delete(type)
+  // Vue has lists of them.
+  for (const it of [handler].flat()) it(detail)
+}
+
+/** What listens to the element for a handler, which gets the value itself. */
+export const hear = (handler: any) => ({ currentTarget, type, detail }: any) => tell(currentTarget, type, handler, detail)
+
+/** For an element that is in the page now, and listened to. */
+export function mounted(element: BloddiePlayer, handlers: Record<string, any>) {
   if (element.hasAttribute('data-css')) return
   if (!customElements.get('bloddie-player')) console.error(`bloddie: nothing here plays ${element.getAttribute('src')}. With a plugin, URLs need import 'bloddie/element', and files an import in code for browsers.`)
   // Where a server wrote the page, the animation did not wait for the framework.
-  else if (ready && element.player?.info) ready(element.player.info)
+  else for (const [type, detail] of element.past)
+    for (const name in handlers) if (name.toLowerCase().includes(type)) tell(element, type, handlers[name], detail)
 }

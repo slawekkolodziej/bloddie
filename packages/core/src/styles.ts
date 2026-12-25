@@ -22,8 +22,8 @@ export const base =
   `${outer}{position:relative;width:100%;height:100%}` +
   `${outer}>svg{display:block;width:100%;height:100%}` +
   `${box}{position:absolute;inset:0;overflow:hidden;container-type:size;content-visibility:auto}` +
-  `${stage}{--w:min(100cqw,100cqh*var(--r));--x:.5;--y:.5;--n:infinite;--d:normal;--s:0;position:absolute;overflow:hidden;container-type:inline-size;aspect-ratio:var(--r);width:var(--w);left:calc((100cqw - var(--w))*var(--x));top:calc((100cqh - var(--w)/var(--r))*var(--y))}` +
-  `${stage} div{position:absolute;animation-duration:var(--t);animation-timing-function:linear;animation-iteration-count:var(--n);animation-direction:var(--d);animation-fill-mode:both}` +
+  `${stage}{--w:min(100cqw,100cqh*var(--r));--x:.5;--y:.5;--n:infinite;--d:normal;--p:running;--s:0;position:absolute;overflow:hidden;container-type:inline-size;aspect-ratio:var(--r);width:var(--w);left:calc((100cqw - var(--w))*var(--x));top:calc((100cqh - var(--w)/var(--r))*var(--y))}` +
+  `${stage} div{position:absolute;animation-duration:var(--t);animation-timing-function:linear;animation-iteration-count:var(--n);animation-direction:var(--d);animation-play-state:var(--p);animation-fill-mode:both}` +
   `${stage} svg{position:absolute;width:100%;height:100%}` +
   `@supports(animation-timeline:view()){${box}{animation:bloddie-seen linear both;animation-timeline:view()}}` +
   '@keyframes bloddie-seen{0%,100%{--bloddie-seen:0}.1%,99.9%{--bloddie-seen:1}}' +

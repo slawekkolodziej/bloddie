@@ -62,7 +62,7 @@ const wrong: Record<string, [front: string, body: string, says: RegExp[]]> = {
   'an import without its query': [`import orbit from '../anim/orbit.json'`, `<Bloddie src={orbit} />`, [/lacks "\?bloddie"/]],
   'a segment that the CSS does not have': [`import orbit from '../anim/orbit.json?bloddie&render=css'`, `<Bloddie src={orbit} autoplay loop segment="3,9" />`, [/import orbit from '\/src\/anim\/orbit.json\?bloddie&render=css&segment=3,9'/]],
   'CSS on the component': [`import orbit from '../anim/orbit.json?bloddie'`, `<Bloddie src={orbit} autoplay loop render="css" />`, [/import orbit from '\/src\/anim\/orbit.json\?bloddie&render=css'/]],
-  'CSS that nothing would start': [`import orbit from '../anim/orbit.json?bloddie&render=css'`, `<Bloddie src={orbit} loop />`, [/without autoplay a script has to start it/]],
+  'CSS that a script listens to': [`import orbit from '../anim/orbit.json?bloddie&render=css'`, `<Bloddie src={orbit} loop onclick="go()" />`, [/a script listens to it/]],
 }
 for (const [what, [front, body, says]] of Object.entries(wrong)) {
   test(`${what} stops the build and the page in development, and says what to write`, async ({ browserName }) => {
@@ -78,6 +78,18 @@ for (const [what, [front, body, says]] of Object.entries(wrong)) {
     await server.stop()
   })
 }
+
+test('CSS without autoplay is a picture that needs no script', async ({ page: tab }) => {
+  const { root } = await built('stands', { index: page(`import orbit from '../anim/orbit.json?bloddie&render=css'`, `<Bloddie id="orbit" src={orbit} loop autoplay={false} style="width:200px" />`) })
+  const host = await serve(`${root}dist`)
+  const { wrong, asked } = watch(tab)
+  await tab.goto(host.url)
+  expect(await kinds(tab)).toEqual([['orbit', 'css']])
+  expect(await tab.evaluate(() => [...new Set(document.getAnimations().filter((it) => (it as CSSAnimation).animationName !== 'bloddie-seen').map((it) => it.playState))])).toEqual(['paused'])
+  expect(asked.filter((url) => /\.(js|wasm)$/.test(url))).toEqual([])
+  expect(wrong).toEqual([])
+  host.close()
+})
 
 test('a build is one whatever NODE_ENV says', async ({ browserName }) => {
   test.skip(browserName !== 'chromium', 'needs no browser')

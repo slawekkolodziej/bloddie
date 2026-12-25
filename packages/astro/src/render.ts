@@ -39,7 +39,8 @@ export function render({ src, ...props }: Record<string, unknown>, { later, onDe
   const add = (query: string) => instead(`<Bloddie> with ${file} on the page ${page}`, `/${file}`, undefined, query)
 
   if (it.elements) {
-    const no = needsEngine(attributes)
+    // Without autoplay it is a picture, and nothing has to start it.
+    const no = needsEngine({ autoplay: '', ...attributes })
     if (no) throw new AstroError(`<Bloddie> on the page ${page}: ${file} is imported as CSS with "render=css", but ${no}.`, 'Leave "&render=css" out of the import.')
     if (other === 'segment') throw new AstroError(...add(`&render=css&segment=${attributes.segment}`))
     return { attributes: { ...size, ...own, 'data-css': '' }, inside: content(it, attributes), player: '', early: '' }
