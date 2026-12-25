@@ -1,0 +1,91 @@
+/// Text as one outline.
+namespace font
+
+@derive(Copy)
+pub enum Lack {
+    /// None of the faces has this character.
+    Missing { c: u32 }
+    /// It goes together with others in ways that take more than this knows.
+    Script { c: u32 }
+}
+
+/// Whether single characters next to each other are all there is to a text. Not for scripts whose letters join, stack or
+/// go to the left, and not for marks.
+priv fn is_simple(c: u32) -> bool {
+    if c < 0x300 { return true }
+    if c < 0x370 { return false }
+    if c < 0x590 { return c < 0x483 || c > 0x489 }
+    if c >= 0x10A0 && c < 0x1100 { return true }
+    if c >= 0x1E00 && c < 0x2D00 { return !(c >= 0x202A && c < 0x202F) && c != 0x200E && c != 0x200F && c != 0x200C && c != 0x200D && !(c >= 0x20D0 && c < 0x2100) }
+    if c >= 0x2E80 && c < 0xA4D0 { return !(c >= 0x302A && c < 0x3030) && c != 0x3099 && c != 0x309A }
+    (c >= 0xAC00 && c < 0xD7A4) || (c >= 0xF900 && c < 0xFB07) || (c >= 0xFF01 && c < 0xFFF0) || c == 0xFFFD || (c >= 0x1D400 && c < 0x1D800) || (c >= 0x20000 && c < 0x32000)
+}
+
+/// Not drawn and without a width, whatever the font has for it.
+priv fn is_nothing(c: u32) -> bool { c == 0xAD || c == 0x200B || c == 0x2060 }
+
+/// Other characters for one that a font does not have, as browsers know them.
+priv fn stand_in(c: u32) -> u32 { match c { 0xA0 => 0x20, 0x2011 => 0x2010, 0x2010 => 0x2D, _ => c } }
+
+/// The script for the rules of a font.
+priv fn script_of(text: Vec<u32>) -> u32 {
+    for c in text {
+        if (c | 32) >= 'a' && (c | 32) <= 'z' || (c >= 0xC0 && c < 0x250 && c != 0xD7 && c != 0xF7) || (c >= 0x1E00 && c < 0x1F00) { return 0x6C61_746E }
+        if (c >= 0x370 && c < 0x400) || (c >= 0x1F00 && c < 0x2000) { return 0x6772_656B }
+        if c >= 0x400 && c < 0x530 { return 0x6379_726C }
+        if c >= 0x3040 && c < 0x3100 { return 0x6B61_6E61 }
+        if c >= 0x2E80 && c < 0xA4D0 && c >= 0x3400 { return 0x6861_6E69 }
+        if c >= 0xAC00 && c < 0xD7A4 { return 0x6861_6E67 }
+    }
+    0
+}
+
+/// Appends the outline of `text` at size 100, with y down, and answers how far it goes. Of `faces`, which are pieces of
+/// one font, each character takes the first that has it, and `used` gets the numbers of those.
+pub fn outline(faces: Vec<Face>, text: [u8], mut out: geom.Path, mut used: Vec<u64>) -> f32 fails { Error, Lack } {
+    let chars: Vec<u32> = []
+    let at: u64 = 0
+    while at < text.len() {
+        if (try std.bytes.decode_utf8_at(text, at)).ok() is .Some(d) { let c: u32 = d.c; chars.push(c); at += d.len } else { chars.push(0xFFFD); at += 1 }
+    }
+    let script = script_of(chars)
+    let purse = Purse { points: MOST_POINTS }
+    let left = MOST_RULES
+    let x: f32 = 0.0
+    let run: Vec<u32> = []
+    let now: u64 = 0
+    for c in chars {
+        if !is_simple(c) { fail Lack.Script { c } }
+        if is_nothing(c) { continue }
+        let (own, glyph) = found(faces, c)
+        if glyph == 0 { let other = found(faces, stand_in(c)); own = other.0; glyph = other.1 }
+        if glyph == 0 { fail Lack.Missing { c } }
+        if own != now && !run.is_empty() { x = faces[now].place(move run, script, x, mut left, mut purse, mut out)?; run = [] }
+        now = own
+        if !used.contains(own) { used.push(own) }
+        run.push(glyph)
+    }
+    if run.is_empty() { return x }
+    faces[now].place(move run, script, x, mut left, mut purse, mut out)?
+}
+
+priv fn found(faces: Vec<Face>, c: u32) -> (u64, u32) {
+    for i in 0..faces.len() { let g = glyph_of(faces[i], c); if g != 0 { return (i, g) } }
+    (0, 0)
+}
+
+/// Glyphs of one face, from `x` on.
+priv fn Face.place(f: Face, move run: Vec<u32>, script: u32, start: f32, mut left: u32, mut purse: Purse, mut out: geom.Path) -> f32 fails { Error } {
+    let k = 100.0 / f.units
+    let x = start
+    // One character has nothing to join or kern with. But it may have another form.
+    substitute(table(f, T_GSUB), script, ["rvrn", "ccmp", "rlig", "liga", "clig", "calt"], mut run, mut left)
+    let pairs = lookups(table(f, T_GPOS), script, ["kern"])
+    for i in 0..run.len() {
+        let m = geom.Mat { a: k, b: 0.0, c: 0.0, d: -k, tx: x, ty: 0.0 }
+        match f.outlines { .Cff => drawn_cff(f, run[i], m, mut purse, mut out)?, _ => drawn_glyf(f, run[i], m, 0, mut purse, mut out)? }
+        x += advance(f, run[i]) * k
+        if i + 1 < run.len() { x += kerning(f, pairs, run[i], run[i + 1]) * k }
+    }
+    x
+}

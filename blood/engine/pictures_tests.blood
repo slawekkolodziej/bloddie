@@ -414,7 +414,7 @@ test "looking ahead ends once all frames are known, also when some are not drawn
         let id = opened(h, PAIR, 200)
         assert command(h, id, 5, 0.0, 0.0) == 0
         assert command(h, id, 1, 0.0, 0.0) == 0
-        let now = 0.0
+        let now: f64 = 0.0
         play(h, id, mut now, (9100.0 / ms).to_u64(), ms)
         assert unknown(h, id).0 == 0
     }
@@ -426,7 +426,7 @@ test "what a segment leaves out is not searched for in every frame" {
     assert command(h, id, 5, 0.0, 0.0) == 0
     assert command(h, id, 6, 0.0, 60.0) == 0
     assert command(h, id, 1, 0.0, 0.0) == 0
-    let now = 0.0
+    let now: f64 = 0.0
     play(h, id, mut now, 60, 1000.0 / 60.0)
     let searched: u64 = 0
     for _ in 0..150 {
@@ -446,7 +446,34 @@ test "a file without images keeps no track of its frames" {
     let h = ready()
     let id = opened(h, PAIR.replace("\"ty\":2", "\"ty\":3").replace("\"assets\":[", "\"assets\":[],\"x\":["), 200)
     assert command(h, id, 1, 0.0, 0.0) == 0
-    let now = 0.0
+    let now: f64 = 0.0
     play(h, id, mut now, 10, 1000.0 / 60.0)
     assert unknown(h, id) == (0, false, 0)
+}
+
+test "a canvas that is smaller for a while gets no other images, and one of another size does" {
+    let h = ready()
+    let id = opened(h, PAIR.replace("180", "3").replace("\"ip\":90", "\"ip\":1"), 400)
+    let px = std.Vec.zeroed_u8(400 * 400 * 4)
+    let r: [i32; 4] = [0; 4]
+    let _ = serve(h, 0.0)
+    assert render(h, id, 1, mut px, mut r) & 1 == 1
+    let _ = serve(h, 0.0)
+    let now: f64 = 0.0
+    for side in [200u32, 400, 280, 400, 200] {
+        assert command(h, id, 12, side.to_f32() / 400.0, 1.0) == 0
+        assert view_size(h, id, side, side, 0, 0.5, 0.5, 1.0) == 0
+        assert render(h, id, 1, mut px, mut r) & 1 == 1
+        for _ in 0..3 {
+            assert wanted(h, now) == "0"
+            now += 1.0e5
+        }
+    }
+    // The page wants the same size from now on, and that is another thing.
+    assert command(h, id, 12, 1.0, 0.0) == 0
+    assert view_size(h, id, 200, 200, 0, 0.5, 0.5, 1.0) == 0
+    assert render(h, id, 1, mut px, mut r) & 1 == 1
+    assert wanted(h, now) == "wait 5000"
+    assert serve(h, now + 5000.0) == ["0 0 50x50", "0 1 100x50"]
+    for bad in [0.0f32, -1.0, 2.0, std.f32.NAN] { assert command(h, id, 12, bad, 1.0) == BAD_ARGUMENT }
 }

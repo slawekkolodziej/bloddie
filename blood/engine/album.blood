@@ -76,6 +76,10 @@ pub struct Album {
     pub stale: bool
     /// When it did, once the host told the time.
     priv since: f64
+    /// How much smaller the canvas is than it should be, for now. Images are not decoded again for that.
+    pub scale: f32
+    /// The next view differs from the last only in that.
+    pub scaled: bool
     /// The host asks which images to decode. Waiting for one that does not would never end.
     priv served: bool
     /// The current frame cannot be drawn yet.
@@ -88,7 +92,7 @@ pub struct Album {
 pub fn Album.new() -> Album {
     Album {
         looked: [], left: 0, calm: 0.0, crowd: 0.0, crowd_halved: 0.0, home: 0, modules: 0, stale: true, since: std.f64.NAN
-        served: false, waits: false, painted: false, away: false
+        scale: 1.0, scaled: false, served: false, waits: false, painted: false, away: false
     }
 }
 
@@ -195,8 +199,8 @@ priv fn note(mut a: Anim, l: dlist.List, frame: f32) {
         if op is .Image { image, mat, .. } && image < a.images.len() {
             let i = image.to_u64()
             let it = a.images[i]
-            let w = a.comp.images[i].width * geom.vec2(mat.a, mat.b).len()
-            let h = a.comp.images[i].height * geom.vec2(mat.c, mat.d).len()
+            let w = a.comp.images[i].width * geom.vec2(mat.a, mat.b).len() / a.album.scale
+            let h = a.comp.images[i].height * geom.vec2(mat.c, mat.d).len() / a.album.scale
             it.from = if it.to < it.from { at } else { it.from.min(at) }
             it.to = it.to.max(at)
             it.width = it.width.max(w)

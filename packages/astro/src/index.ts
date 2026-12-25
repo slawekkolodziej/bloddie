@@ -40,7 +40,7 @@ export default function bloddie(given: BloddieOptions = {}): AstroIntegration {
   /** Whether one of the pages imports a compiled file, and not only their scripts. */
   let onServer = false
   const told: Parameters<Choices['tell']>[] = []
-  const all = choices(options, () => ({ root, cache: fileURLToPath(new URL('bloddie', config.cacheDir)), warn: (text) => warn(text) }))
+  const all = choices(options, () => ({ root, cache: fileURLToPath(new URL('bloddie', config.cacheDir)), call: 'bloddie', warn: (text) => warn(text) }))
 
   return {
     name: '@bloddie/astro',
@@ -114,8 +114,8 @@ export default function bloddie(given: BloddieOptions = {}): AstroIntegration {
 
       async 'astro:build:done'({ dir, logger }) {
         const seen = await finish({ config, root, folder: fileURLToPath(dir), player, app, said, choices: all, warn })
-        for (const [path, it, no, how] of told) {
-          if (no !== ASK) all.tell(path, it, no, how)
+        for (const [path, it, no, ...more] of told) {
+          if (no !== ASK) all.tell(path, it, no, ...more)
           else if (!seen.has(path)) all.tell(path, it, 'no finished page has it. For islands and pages rendered on demand, "&render=css" in the import makes it CSS')
         }
         const lines = all.report()

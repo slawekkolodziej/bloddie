@@ -2,7 +2,7 @@
 namespace flat
 
 /// More than this is not small any more.
-priv const MOST: u64 = 6000
+pub const MOST_PARTS: u64 = 6000
 
 /// What is made on the way.
 priv struct Out { links: Vec<Link>, made: Map<u64, u32>, paths: Vec<Shape>, known: Map<u64, Vec<u32>>, nodes: u64 }
@@ -38,7 +38,7 @@ priv fn split(s: Stage, things: [u32]) -> Vec<Vec<u32>> fails { Unfit } {
                 k = at
                 keys.insert(k, key) ?? ()
                 parts.insert(k, Vec.filled<u32>(things.len(), NONE)) ?? ()
-                if keys.len() > MOST { fail Unfit { reason: "its shapes are others all the time" } }
+                if keys.len() > MOST_PARTS { fail Unfit { reason: "its shapes are others all the time" } }
             }
             parts[k][i] = id
             at = k + 1
@@ -58,7 +58,7 @@ priv fn build(s: Stage, mut out: Out, things: [u32], here: Here, depth: u32) -> 
     let nodes: Vec<Node> = []
     for part in split(s, things)? {
         out.nodes += 1
-        if out.nodes > MOST { fail Unfit { reason: "it has too many parts" } }
+        if out.nodes > MOST_PARTS { fail Unfit { reason: "it has too many parts" } }
         let made = one(s, mut out, part, here, depth)?
         if made.is_empty() { continue }
         let at = shown(s, things, part)

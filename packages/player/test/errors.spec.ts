@@ -78,7 +78,7 @@ test('a canvas somebody else uses is an error', async ({ stand, page }) => {
 
 test('too much work slows down the expensive animations, not the cheap ones', async ({ stand, page }) => {
   await stand.open()
-  for (let i = 0; i < 3; i++) await stand.add({ src: file({ fake: { slow: 9 } }), autoplay: true, loop: true }, { top: i * 100 })
+  for (let i = 0; i < 3; i++) await stand.add({ src: file({ fake: { slow: 9 } }), autoplay: true, loop: true, adaptiveResolution: false }, { top: i * 100 })
   await stand.add({ src: file(), autoplay: true, loop: true }, { top: 300 })
   await stand.waitFor('ready', 3)
   await page.waitForTimeout(2500)
@@ -105,7 +105,7 @@ test('a frame that takes longer than a refresh is shown at an even half of the r
     return (times.at(-1)! - times[0]!) / 29
   })
   // More than one refresh, and well within two.
-  await stand.add({ src: file({ fake: { slow: refresh * 1.2 } }), autoplay: true, loop: true })
+  await stand.add({ src: file({ fake: { slow: refresh * 1.2 } }), autoplay: true, loop: true, adaptiveResolution: false })
   await stand.waitFor('ready')
   await page.waitForTimeout(2000)
   const { renders } = await stand.during(2000)

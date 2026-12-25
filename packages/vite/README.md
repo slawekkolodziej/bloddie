@@ -28,7 +28,7 @@ Lottie animations:
   team.json: engine, 9.1 KB, no picture; not compiled: it has an effect on colors; not CSS: it has an effect
 ```
 
-The first build with a file takes half a second for most and up to 16 for the largest, because it compares what it has compiled with
+The first build with a file takes half a second for most and up to 20 for the largest, because it compares what it has compiled with
 what the engine draws. Later ones take it from Vite's `cacheDir`, which is worth keeping between builds on a server.
 
 ## CSS, compiled or the engine
@@ -49,10 +49,12 @@ Where that is not possible, a message says why, and the next one gets it.
 (30,720), elements (25), and how many times the picture they may cover together (8). It cannot do `play()`, `seek()` and all
 that scripts want, events, `fit="fill"`, a `segment` that is the name of a marker, `frame-rate`, and elements without `autoplay`.
 
+Slots keep the values that they have in the file, and the report says so. Where a script or a `theme` changes them, the engine plays it.
+
 **Compiled** animations do all of that like the engine, because everything but the drawing is the same code: `play()`, `pause()`,
 `seek()`, `speed`, `loop`, segments, markers, events, `priority`, less motion. A page needs the engine if
 
-- a file does not fit: it has effects on colors, layer styles, text in a font, slots, mattes by brightness, or looks different when compiled;
+- a file does not fit: it has effects on colors, layer styles, mattes by brightness, text in a font [that the build does not have](#fonts), or looks different when compiled;
 - a script uses themes, `setSlot()`, `info.warnings`, or gives an element another `src`;
 - a script brings the engine or makes players of its own: it imports `bloddie`, or an animation with `?bloddie` alone, or creates a `<bloddie-player>`;
 - an element has a `theme`, or a `src` that is not a file of the project.
@@ -102,6 +104,34 @@ mostly become WebP without any loss, photos AVIF of quality 75, which one can te
 It does not help where images are WebP, AVIF, GIF or SVG already; these are never touched, nor are PNGs that move or have special colors. Images that are files next to a
 JSON get smaller for CSS and compiled files, not for the engine. An image takes half a second the first time, and the largest files up to a minute; later builds
 have it in the `cacheDir`. How it was chosen, with numbers: [0004-images.md](../../docs/decisions/0004-images.md).
+
+## Fonts
+
+Text whose letters are not in the animation needs its font. A font in the file or next to it is found. For others there is an option:
+
+```js
+bloddie({ fonts: { allowSystemFonts: true } })             // those that this system has
+bloddie({ fonts: { path: 'src/fonts', allowSystemFonts: true } }) // first those of the project
+bloddie({ fonts: 'src/fonts' })                            // only those
+```
+
+The build turns the text into shapes, so nobody downloads the font. `path` is a file, a folder, or several of them. A font has to have the name that the animation says, or its
+family, weight and style: another one never takes its place. Without it the engine plays the animation, with the fonts of whoever looks at it.
+
+A system font is only there on some machines, so the build says which one it was, and has the command that copies it into the project:
+
+```
+  hero.json: text in the system font "Inter SemiBold" (/usr/share/fonts/inter/Inter-SemiBold.otf).
+  A machine without it, CI for example, gives the pages of such an animation the full engine instead.
+  To get the same result everywhere, add the font to the project:
+    mkdir -p src/fonts && cp "/usr/share/fonts/inter/Inter-SemiBold.otf" src/fonts/
+    bloddie({ fonts: { path: 'src/fonts', allowSystemFonts: true } })
+```
+
+Check that the license of a font allows it before you add it to a repository.
+
+TrueType, OpenType, WOFF, WOFF2 and collections (`.ttc`) work. A variable font has only the weight that it starts with. Arabic, Hebrew, Hindi and other scripts whose letters join or go
+to the left, and emoji, need the engine. Builds download nothing: save a font that an animation has at a URL next to it.
 
 ## CSS in the background
 

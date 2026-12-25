@@ -157,7 +157,7 @@ priv fn surround(mut l: Layer, mut s: FxScratch, width: f32, color: Option<u32>,
     }
     grow_bytes(mut s.base, l.px.len())
     let _ = std.slice.copy_bytes(mut s.base.view_of_mut(), l.px)
-    blur_layer(mut l, mut s, grow_width(width), grow_width(width), false, bounds, to)
+    blur_layer(mut l, mut s, blur_of(l, grow_width(width), grow_width(width), false, bounds, to))
     l.touched = area_union(l.touched, to)
     grow_bytes(mut s.row, area_width(to) * 4)
     for y in to.y0..to.y1 {

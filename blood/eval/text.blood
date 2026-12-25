@@ -64,8 +64,17 @@ priv fn lay_and_draw(mut ev: Evaluator, mut w: Typing, mut comp: model.Comp, l: 
 priv fn measure_units(mut ev: Evaluator, mut w: Typing, comp: model.Comp, doc: model.TextDoc, m: geom.Mat) -> bool {
     let missing = false
     let stretch = stretch_of(m)
+    let near: u64 = 0
     for i in 0..w.units.len() {
         let u = w.units[i]
+        if dlist.PENS && u.glyph == model.NONE && u.host != NO_HOST {
+            u.glyph = word_outline(mut ev, comp, doc.font, w.chars.view_of()[u.from.to_u64()..u.to.to_u64()], mut near)
+            w.units[i].glyph = u.glyph
+            if u.glyph == model.NONE {
+                missing = true
+                continue
+            }
+        }
         if u.glyph != model.NONE {
             w.units[i].advance = comp.glyphs[u.glyph.to_u64()].width * u.size * 0.01
             continue

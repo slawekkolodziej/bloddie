@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { relative } from 'node:path'
 import { compile, FULL, together } from './compiled.ts'
 import type { Moment } from './convert.ts'
+import { fontFiles, missingFonts, systemFonts, textIn, type FontFile, type Fonts, type FontUse, type Letters } from './fonts.ts'
 import { loader, shrinker } from './images.ts'
 import { ends, needsEngine, segmentOf, type Attributes, type Backend, type Render } from './elements.ts'
 import { kb, prepare, type Limits, type Prepared } from './prepare.ts'
@@ -24,7 +25,15 @@ export interface BloddieOptions {
    * quality, 80 if it is left out. `'lossless'` never takes the second, and `false` leaves them alone.
    */
   images?: Images
+  /**
+   * Fonts for text that has no outlines in the animation: a font file or a folder, or `path` with several and
+   * `allowSystemFonts` for those of the machine that builds. With them such text can be compiled, and without the
+   * engine draws it. They are never loaded from the web, and another font never takes the place of one that is missing.
+   */
+  fonts?: Fonts
 }
+
+export type { Fonts } from './fonts.ts'
 
 /** The quality of those that may lose something, only without any loss, or none at all. */
 export type Images = number | 'lossless' | false
@@ -53,8 +62,13 @@ export interface Host {
   root: string
   /** Where compiled files are kept from one build to the next. */
   cache: string
+  /** How the plugin is written in a config, for advice. */
+  call: string
   warn(text: string): void
 }
+
+/** What the report says about slots. */
+export const FIXED = ', slots stay as they are in the file'
 
 export type Choices = ReturnType<typeof choices>
 
@@ -83,10 +97,12 @@ export function choices(options: BloddieOptions, host: () => Host) {
   /** Starts with the images of a file, which other threads can do while this one is busy. */
   const ahead = (file: string) => void slimmed(file)
   const load = (file: string) => loader(file, images().shrink)
+  let listed: FontFile[] | undefined
+  const fonts = () => (listed ??= fontFiles(options.fonts, host().root))
 
   const converted = kept(async (file, original, moment: Moment | undefined, segment: readonly number[] | undefined) => {
     const { source, sizes } = await slimmed(file)
-    return prepare(file, source, moment, { limits, segment, load: load(file), original, sizes })
+    return prepare(file, source, moment, { limits, segment, load: load(file), fonts: fonts(), original, sizes })
   })
   const get = (file: string, attributes: Attributes) => converted(file, options.still === false ? undefined : momentOf(attributes), refusal(attributes) ? undefined : segmentOf(attributes))
 
@@ -112,9 +128,14 @@ export function choices(options: BloddieOptions, host: () => Host) {
 
   const name = (file: string) => relative(host().root, file)
 
-  /** Keeps what became of it for the report. `how`: what plays it if it is not CSS. */
-  function tell(file: string, it: Prepared, no: string | undefined, how = `engine, ${it.report}`) {
-    const made = it.elements && `CSS, ${kb(it.before)} -> ${kb(it.elements.size)} in the page, ${it.elements.count} elements, no player${it.images}`
+  /** Those that text needs, of all animations since the last report. */
+  let letters: Letters[] = []
+  const place = () => ({ fonts: options.fonts, root: host().root, cwd: process.cwd(), call: host().call })
+
+  /** Keeps what became of it for the report. `how`: what plays it if it is not CSS, with `fonts`, which it may only be built with. */
+  function tell(file: string, it: Prepared, no: string | undefined, how = `engine, ${it.report}`, fonts: FontUse[] = [], strict = false) {
+    letters.push(...(no === undefined ? it.fonts : fonts).map((use) => ({ ...use, name: name(file), ...(strict && { strict }) })))
+    const made = it.elements && `CSS, ${kb(it.before)} -> ${kb(it.elements.size)} in the page, ${it.elements.count} elements, no player${it.images}${textIn(it.fonts)}${it.slots ? FIXED : ''}`
     reports.add(`${name(file)}: ${no === undefined ? made : `${how}; not CSS: ${no}`}`)
   }
 
@@ -128,13 +149,15 @@ export function choices(options: BloddieOptions, host: () => Host) {
   let told = new Set<string>()
   function report() {
     const all = new Set(reports)
+    for (const text of [systemFonts(letters, place()), missingFonts(letters, place())]) if (text) all.add(text.replaceAll('\n', '\n  '))
     const fresh = [...all].filter((line) => !told.has(line))
     told = all
     reports.clear()
+    letters = []
     return fresh
   }
 
-  const compiled = kept(async (file) => compile((await slimmed(file)).source, host().cache, load(file)))
+  const compiled = kept(async (file) => compile((await slimmed(file)).source, host().cache, load(file), fonts()))
 
   /** What compiled imports ask for, and tags on the same page: all of them share one player, whichever chunk comes first. */
   const shared = new Map<string, { path: string; backend: Backend }>()
@@ -150,5 +173,8 @@ export function choices(options: BloddieOptions, host: () => Host) {
     return (app = { backend, build: full ? FULL[backend] : build })
   }
 
-  return { limits, share, shared, settle, app: () => app, page: css.page, render: options.render ?? 'raster', name, forced, ahead, get, compile: compiled, objection, tell, warn, report }
+  /** How to get the fonts that a file lacks. */
+  const lacking = (file: string, fonts: FontUse[] = []) => missingFonts(fonts.map((use) => ({ ...use, name: name(file) })), place())
+
+  return { limits, lacking, share, shared, settle, app: () => app, page: css.page, render: options.render ?? 'raster', name, forced, ahead, get, compile: compiled, objection, tell, warn, report }
 }

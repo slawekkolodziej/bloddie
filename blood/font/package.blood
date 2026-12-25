@@ -1,0 +1,7 @@
+/// Outlines and advances of text from a font file: TrueType and CFF, plain or as WOFF and WOFF2. For the compiler
+/// only; no player has it. The files are untrusted: whatever is damaged reads as zeros or fails, and work is bounded.
+Package {
+    name: "font"
+    caps: []
+    deps: [Dep { name: "geom", caps: [] }]
+}

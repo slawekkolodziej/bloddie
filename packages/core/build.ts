@@ -14,6 +14,7 @@ await build({
   plugins: [{ name: 'player', setup: ({ onResolve }) => void onResolve({ filter: /^\.\/index\.js$/ }, () => ({ path: 'bloddie', external: true })) }],
 })
 writeFileSync(join(dist, 'still.css'), css)
+await build({ absWorkingDir: import.meta.dirname, bundle: true, format: 'esm', target: 'es2022', platform: 'node', logLevel: 'warning', entryPoints: ['src/worker.ts'], outdir: 'dist' })
 
 // The thread that writes images, with the codecs of jSquash as they are.
 const encode = join(dist, 'encode')

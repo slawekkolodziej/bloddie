@@ -1,0 +1,239 @@
+/// What a font says about characters next to each other: other forms, ligatures and kerning. Not kerning that depends
+/// on more than two of them.
+namespace font
+
+/// What may be done to one word in total.
+priv const MOST_RULES: u32 = 2_000_000
+
+/// Which glyph class or place in a coverage table: `NOT_COVERED` if it is not there.
+priv const NOT_COVERED: u32 = 0xFFFF_FFFF
+
+priv fn covered(b: [u8], at: u64, glyph: u32) -> u32 {
+    let n = word(b, at + 2)
+    let list = rest(b, at + 4)
+    if word(b, at) == 1 { return match sought(list, n, 2, glyph) { .Some(i) => i.to_u32(), .None => NOT_COVERED } }
+    if range_of(list, n, glyph) is .Some(i) { return word(list, i + 4) + glyph - word(list, i) }
+    NOT_COVERED
+}
+
+priv fn class_of(b: [u8], at: u64, glyph: u32) -> u32 {
+    if word(b, at) == 1 {
+        let first = word(b, at + 2)
+        return if glyph >= first && glyph - first < word(b, at + 4) { word(b, at + 6 + (glyph - first).to_u64() * 2) } else { 0 }
+    }
+    let list = rest(b, at + 4)
+    if range_of(list, word(b, at + 2), glyph) is .Some(i) { word(list, i + 4) } else { 0 }
+}
+
+/// Where the range is that has `glyph`, of `n` with a first and a last glyph and something of two bytes.
+priv fn range_of(b: [u8], n: u32, glyph: u32) -> Option<u64> {
+    let (lo, hi) = (0u64, n.to_u64())
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if glyph < word(b, mid * 6) { hi = mid } else if glyph > word(b, mid * 6 + 2) { lo = mid + 1 } else { return .Some(mid * 6) }
+    }
+    .None
+}
+
+priv fn script_at(b: [u8], tag: u32) -> u64 {
+    let list = word(b, 4).to_u64()
+    for i in 0..std.num.min(word(b, list), 512).to_u64() { if long(b, list + 2 + i * 6) == tag { return list + word(b, list + 6 + i * 6).to_u64() } }
+    0
+}
+
+/// The lookups that some features ask for, in the order of the font. `script` is a tag, or 0.
+priv fn lookups(b: [u8], script: u32, features: [str]) -> Vec<u32> {
+    let all: Vec<u32> = []
+    if b.len() < 10 { return all }
+    let at: u64 = 0
+    for tag in [script, 0x4446_4C54, 0x6466_6C74, 0x6C61_746E] { if at == 0 && tag != 0 { at = script_at(b, tag) } }
+    if at == 0 || word(b, at) == 0 { return all }
+    let system = at + word(b, at).to_u64()
+    let known = word(b, 6).to_u64()
+    // The first one is on, whatever it is called.
+    for i in 0..std.num.min(word(b, system + 4), 1024).to_u64() + 1 {
+        let feature = word(b, system + 2 + if i == 0 { 0 } else { 2 + i * 2 })
+        if feature >= word(b, known) { continue }
+        let slot = known + 2 + feature.to_u64() * 6
+        let wanted = i == 0
+        for f in features { if long(std.bytes.of_str(f), 0) == long(b, slot) { wanted = true } }
+        if !wanted { continue }
+        let to = known + word(b, slot + 4).to_u64()
+        for k in 0..std.num.min(word(b, to + 2), 1024).to_u64() { let l = word(b, to + 4 + k * 2); if !all.contains(l) { all.push(l) } }
+    }
+    all.sort()
+    all
+}
+
+/// Its kind and the places of its subtables, without the detour that large fonts take to them.
+priv fn subtables(b: [u8], lookup: u32, detour: u32) -> (u32, Vec<u64>) {
+    let list = word(b, 8).to_u64()
+    if lookup >= word(b, list) { return (0, []) }
+    let at = list + word(b, list + 2 + lookup.to_u64() * 2).to_u64()
+    let kind = word(b, at)
+    let all: Vec<u64> = []
+    for i in 0..std.num.min(word(b, at + 4), 1024).to_u64() {
+        let to = at + word(b, at + 6 + i * 2).to_u64()
+        if word(b, at) == detour { kind = word(b, to + 2); to += long(b, to + 4).to_u64() }
+        all.push(to)
+    }
+    (kind, all)
+}
+
+/// Replaces glyphs as `features` say.
+priv fn substitute(b: [u8], script: u32, features: [str], mut run: Vec<u32>, mut left: u32) {
+    for l in lookups(b, script, features) {
+        let i: u64 = 0
+        while i < run.len() { i += std.num.max(replace(b, l, mut run, i, 0, mut left), 1) }
+    }
+}
+
+/// Does what one lookup says at one place. Answers how many glyphs it has dealt with, or 0 if it says nothing.
+priv fn replace(b: [u8], lookup: u32, mut run: Vec<u32>, i: u64, depth: u32, mut left: u32) -> u64 {
+    let (kind, tables) = subtables(b, lookup, 7)
+    for at in tables {
+        if left == 0 { return 0 }
+        left -= 1
+        if kind == 6 {
+            if depth < 4 { let n = in_context(b, at, mut run, i, depth, mut left); if n > 0 { return n } }
+            continue
+        }
+        let k = covered(b, at + word(b, at + 2).to_u64(), run[i])
+        if k == NOT_COVERED { continue }
+        if kind == 1 {
+            if word(b, at) == 1 { run[i] = (run[i] + word(b, at + 4)) & 0xFFFF } else if k < word(b, at + 4) { run[i] = word(b, at + 6 + k.to_u64() * 2) }
+            return 1
+        }
+        if kind == 4 && k < word(b, at + 4) {
+            let set = at + word(b, at + 6 + k.to_u64() * 2).to_u64()
+            for n in 0..word(b, set).to_u64() {
+                let one = set + word(b, set + 2 + n * 2).to_u64()
+                let parts = word(b, one + 2).to_u64()
+                if parts == 0 || i + parts > run.len() || left == 0 { continue }
+                left -= 1
+                let same = true
+                for p in 1..parts { same = same && run[i + p] == word(b, one + 2 + p * 2) }
+                if !same { continue }
+                run[i] = word(b, one)
+                // The others are part of it now.
+                let rest: Vec<u32> = [run[k] for k in i + parts..run.len()]
+                run.truncate(i + 1)
+                for g in rest { run.push(g) }
+                return 1
+            }
+        }
+    }
+    0
+}
+
+/// How rules name glyphs: 1 by number, 2 by class, or 3 by a coverage table for each. `tables` has where the classes
+/// are for those before, in and after the place, and then the offsets of 3 start at the first.
+@derive(Copy)
+priv struct Terms { kind: u32, tables: [u64; 3] }
+
+priv fn Terms.fit(t: Terms, b: [u8], where: u64, value: u32, glyph: u32) -> bool {
+    match t.kind { 1 => value == glyph, 2 => class_of(b, t.tables[where], glyph) == value, _ => covered(b, t.tables[where] + value.to_u64(), glyph) != NOT_COVERED }
+}
+
+/// Rules for glyphs between others. Answers how many glyphs the first that fits is about.
+priv fn in_context(b: [u8], at: u64, mut run: Vec<u32>, i: u64, depth: u32, mut left: u32) -> u64 {
+    let kind = word(b, at)
+    if kind == 3 { return rule(b, Terms { kind, tables: [at; 3] }, at + 2, mut run, i, depth, mut left) }
+    let k = covered(b, at + word(b, at + 2).to_u64(), run[i])
+    if k == NOT_COVERED || kind > 2 { return 0 }
+    let t = Terms { kind, tables: [at + word(b, at + 4).to_u64(), at + word(b, at + 6).to_u64(), at + word(b, at + 8).to_u64()] }
+    if kind == 2 { k = class_of(b, t.tables[1], run[i]) }
+    let sets = at + if kind == 2 { 10 } else { 4 }
+    if k >= word(b, sets) { return 0 }
+    let set = word(b, sets + 2 + k.to_u64() * 2).to_u64()
+    if set == 0 { return 0 }
+    for r in 0..word(b, at + set).to_u64() {
+        if left == 0 { return 0 }
+        left -= 1
+        let n = rule(b, t, at + set + word(b, at + set + 2 + r * 2).to_u64(), mut run, i, depth, mut left)
+        if n > 0 { return n }
+    }
+    0
+}
+
+priv fn rule(b: [u8], t: Terms, start: u64, mut run: Vec<u32>, i: u64, depth: u32, mut left: u32) -> u64 {
+    let place = start
+    let before = word(b, place).to_u64()
+    if before > i { return 0 }
+    for k in 0..before { if !t.fit(b, 0, word(b, place + 2 + k * 2), run[i - 1 - k]) { return 0 } }
+    place += 2 + before * 2
+    let n = word(b, place).to_u64()
+    if n == 0 || i + n > run.len() { return 0 }
+    // Which rules it is about has told the first one already, unless each has a table.
+    let first: u64 = if t.kind == 3 { 0 } else { 1 }
+    for k in first..n { if !t.fit(b, 1, word(b, place + 2 + (k - first) * 2), run[i + k]) { return 0 } }
+    place += 2 + (n - first) * 2
+    let after = word(b, place).to_u64()
+    if i + n + after > run.len() { return 0 }
+    for k in 0..after { if !t.fit(b, 2, word(b, place + 2 + k * 2), run[i + n + k]) { return 0 } }
+    place += 2 + after * 2
+    for k in 0..std.num.min(word(b, place), 64).to_u64() {
+        let (where, what) = (word(b, place + 2 + k * 4).to_u64(), word(b, place + 4 + k * 4))
+        if where >= n || i + where >= run.len() { continue }
+        let had = run.len()
+        let _ = replace(b, what, mut run, i + where, depth + 1, mut left)
+        n -= std.num.min(had - run.len(), n - 1)
+    }
+    n
+}
+
+/// How much closer the second of two glyphs is.
+priv fn kerning(f: Face, of_pairs: Vec<u32>, a: u32, c: u32) -> f32 {
+    let b = table(f, T_GPOS)
+    let sum: f32 = 0.0
+    if !of_pairs.is_empty() {
+        for l in of_pairs {
+            let (kind, tables) = subtables(b, l, 9)
+            if kind != 2 { continue }
+            for at in tables { if pair(b, at, a, c) is .Some(x) { sum += x; break } }
+        }
+        return sum
+    }
+    let k = table(f, T_KERN)
+    // The one of Apple has longer numbers in front.
+    let old = word(k, 0) == 1
+    let at: u64 = if old { 8 } else { 4 }
+    for _ in 0..std.num.min(if old { long(k, 4) } else { word(k, 2) }, 16) {
+        let about = word(k, at + 4)
+        // Format 0, for lines from left to right.
+        if about == if old { 0 } else { 1 } {
+            let list = at + if old { 16 } else { 14 }
+            let (lo, hi) = (0u64, word(k, list - 8).to_u64())
+            let both = a << 16 | c
+            while lo < hi {
+                let mid = (lo + hi) / 2
+                let x = long(k, list + mid * 6)
+                if x == both { sum += short(k, list + 4 + mid * 6).to_f32(); break }
+                if x < both { lo = mid + 1 } else { hi = mid }
+            }
+        }
+        at += if old { long(k, at) } else { word(k, at + 2) }.to_u64()
+    }
+    sum
+}
+
+/// What a table of pairs says about one, if it has it.
+priv fn pair(b: [u8], at: u64, a: u32, c: u32) -> Option<f32> {
+    let k = covered(b, at + word(b, at + 2).to_u64(), a)
+    if k == NOT_COVERED { return .None }
+    let (first, second) = (word(b, at + 4), word(b, at + 6))
+    let size = ((first & 0xFF).popcount() + (second & 0xFF).popcount()).to_u64() * 2
+    // The advance comes after how far it moves in both directions.
+    let skip = (first & 3).popcount().to_u64() * 2
+    if word(b, at) == 1 {
+        if k >= word(b, at + 8) { return .None }
+        let set = at + word(b, at + 10 + k.to_u64() * 2).to_u64()
+        let i = sought(rest(b, set + 2), word(b, set), 2 + size, c)?
+        return .Some(if first & 4 == 0 { 0.0 } else { short(b, set + 4 + i * (2 + size) + skip).to_f32() })
+    }
+    if word(b, at) != 2 { return .None }
+    let (x, y) = (class_of(b, at + word(b, at + 8).to_u64(), a), class_of(b, at + word(b, at + 10).to_u64(), c))
+    let (rows, columns) = (word(b, at + 12), word(b, at + 14))
+    if x >= rows || y >= columns { return .None }
+    .Some(if first & 4 == 0 { 0.0 } else { short(b, at + 16 + (x * columns + y).to_u64() * size + skip).to_f32() })
+}

@@ -1,0 +1,243 @@
+/// TrueType outlines, as they are or as WOFF2 packs them.
+namespace font
+
+/// Where a glyph's parts are in the streams of WOFF2, in which each starts where the one before ends.
+@derive(Copy)
+priv struct Woven { contours: i32, counts: u32, flags: u32, points: u32, parts: u32 }
+
+@derive(Copy)
+priv struct Dot { at: geom.Vec2, on: bool }
+
+/// What one text may take, so that no font can make a glyph of glyphs of glyphs without end.
+@derive(Copy)
+priv struct Purse { points: u32 }
+priv const MOST_POINTS: u32 = 200_000
+priv const MOST_DEPTH: u32 = 8
+
+priv const DAMAGED: str = "one of its characters is damaged"
+
+/// Appends the outline of `glyph` in units of the font, with y up, mapped through `m`.
+priv fn drawn_glyf(f: Face, glyph: u32, m: geom.Mat, depth: u32, mut purse: Purse, mut out: geom.Path) fails { Error } {
+    if depth > MOST_DEPTH || glyph >= f.glyphs { fail Error { reason: DAMAGED } }
+    let dots: Vec<Dot> = []
+    let ends: Vec<u32> = []
+    let shift: f32 = 0.0
+    match f.outlines {
+        .Woven { all } => {
+            let w = all[glyph]
+            let b = table(f, T_GLYF)
+            if w.contours == 0 { return }
+            if w.contours < 0 { return f.parts(rest(b, w.parts.to_u64()), m, depth, mut purse, mut out)? }
+            woven_dots(b, w, mut purse, mut dots, mut ends)?
+            let left: f32 = std.f32.INFINITY
+            for d in dots { left = geom.min(left, d.at.x) }
+            if bearing(f, glyph) is .Some(x) { shift = x - left }
+        }
+        _ => {
+            let long_ones = word(table(f, T_HEAD), 50) != 0
+            let i = glyph.to_u64()
+            let loca = table(f, T_LOCA)
+            let (from, to) = if long_ones { (long(loca, i * 4).to_u64(), long(loca, i * 4 + 4).to_u64()) } else { (word(loca, i * 2).to_u64() * 2, word(loca, i * 2 + 2).to_u64() * 2) }
+            if to <= from { return }
+            let b = part(table(f, T_GLYF), from, to - from)
+            // Whoever draws text puts the left edge where the metrics say, which some fonts need.
+            if bearing(f, glyph) is .Some(x) { shift = x - short(b, 2).to_f32() }
+            if short(b, 0) < 0 { return f.parts(rest(b, 10), if depth == 0 { m.mul(geom.Mat.translate(shift, 0.0)) } else { m }, depth, mut purse, mut out)? }
+            plain_dots(b, mut purse, mut dots, mut ends)?
+        }
+    }
+    // Only of what is a character by itself.
+    let place = if depth == 0 { m.mul(geom.Mat.translate(shift, 0.0)) } else { m }
+    let from: u64 = 0
+    for end in ends {
+        contour(dots[from..end.to_u64()], place, mut out)
+        from = end.to_u64()
+    }
+}
+
+/// A glyph that is made of others.
+priv fn Face.parts(f: Face, b: [u8], m: geom.Mat, depth: u32, mut purse: Purse, mut out: geom.Path) fails { Error } {
+    let at: u64 = 0
+    loop {
+        if at + 4 > b.len() || purse.points < 10 { fail Error { reason: DAMAGED } }
+        purse.points -= 10
+        let (flags, glyph) = (word(b, at), word(b, at + 2))
+        at += 4
+        // The other way to say where it goes is by two points that meet, which no font has had for decades.
+        if flags & 2 == 0 { fail Error { reason: "it puts characters together in a way that is not supported" } }
+        let (x, y) = if flags & 1 != 0 { (short(b, at), short(b, at + 2)) } else { (tiny(b, at), tiny(b, at + 1)) }
+        at += if flags & 1 != 0 { 4 } else { 2 }
+        let own = geom.IDENTITY
+        let turn: [f32; 4] = [0.0; 4]
+        for i in 0u64..4 { turn[i] = short(b, at + i * 2).to_f32() / 16384.0 }
+        if flags & 8 != 0 { own.a = turn[0]; own.d = own.a; at += 2 }
+        else if flags & 0x40 != 0 { own.a = turn[0]; own.d = turn[1]; at += 4 }
+        else if flags & 0x80 != 0 { own = geom.Mat { a: turn[0], b: turn[1], c: turn[2], d: turn[3], tx: 0.0, ty: 0.0 }; at += 8 }
+        let to = geom.vec2(x.to_f32(), y.to_f32())
+        if flags & 0x800 != 0 { to = geom.vec2(to.x * geom.vec2(own.a, own.b).len(), to.y * geom.vec2(own.c, own.d).len()) }
+        own.tx = to.x
+        own.ty = to.y
+        drawn_glyf(f, glyph, m.mul(own), depth + 1, mut purse, mut out)?
+        if flags & 0x20 == 0 { return }
+    }
+}
+
+priv fn tiny(b: [u8], at: u64) -> i32 { let x = byte(b, at).to_i32(); if x > 127 { x - 256 } else { x } }
+
+priv fn plain_dots(b: [u8], mut purse: Purse, mut dots: Vec<Dot>, mut ends: Vec<u32>) fails { Error } {
+    let n = word(b, 0)
+    let count: u32 = 0
+    for i in 0..n {
+        let end = word(b, 10 + i.to_u64() * 2) + 1
+        if end < count { fail Error { reason: DAMAGED } }
+        ends.push(end)
+        count = end
+    }
+    if count > purse.points || count.to_u64() > b.len() * 256 { fail Error { reason: DAMAGED } }
+    purse.points -= count
+    let at = 10 + n.to_u64() * 2
+    at += 2 + word(b, at).to_u64()
+    let flags: Vec<u32> = []
+    while flags.len() < count.to_u64() {
+        if at >= b.len() { fail Error { reason: DAMAGED } }
+        let flag = byte(b, at)
+        at += 1
+        let more = if flag & 8 != 0 { at += 1; byte(b, at - 1) } else { 0 }
+        for _ in 0..more + 1 { flags.push(flag) }
+    }
+    for i in 0..count.to_u64() { dots.push(Dot { at: geom.ORIGIN, on: flags[i] & 1 != 0 }) }
+    // All x, then all y.
+    for k in 0u32..2 {
+        let x: i32 = 0
+        for i in 0..count.to_u64() {
+            let flag = flags[i] >> k
+            if flag & 2 != 0 {
+                x += if flag & 16 != 0 { byte(b, at).to_i32() } else { -byte(b, at).to_i32() }
+                at += 1
+            } else if flag & 16 == 0 {
+                x += short(b, at)
+                at += 2
+            }
+            if k == 0 { dots[i].at.x = x.to_f32() } else { dots[i].at.y = x.to_f32() }
+        }
+    }
+}
+
+/// Finds out where each glyph is in the streams.
+priv fn unweave(b: [u8], glyphs: u32) -> Vec<Woven> fails { Error } {
+    let sizes: [u64; 7] = [0; 7]
+    for i in 0u64..7 { sizes[i] = long(b, 8 + i * 4).to_u64() }
+    let starts: [u64; 7] = [36; 7]
+    for i in 1u64..7 { starts[i] = starts[i - 1] + sizes[i - 1] }
+    if starts[6] > b.len() || word(b, 4) != glyphs { fail Error { reason: "it is damaged" } }
+    let (counts, flags, points, parts) = (starts[1], starts[2], starts[3], starts[4])
+    let all: Vec<Woven> = []
+    for g in 0..glyphs.to_u64() {
+        let n = short(b, starts[0] + g * 2)
+        all.push(Woven { contours: n, counts: counts.to_u32(), flags: flags.to_u32(), points: points.to_u32(), parts: parts.to_u32() })
+        if n > 0 {
+            for _ in 0..n {
+                for _ in 0..packed_word(b, mut counts) {
+                    points += triplet_size(byte(b, flags) & 127)
+                    flags += 1
+                }
+                if flags > starts[3] { fail Error { reason: "it is damaged" } }
+            }
+            // How many bytes of instructions it has, which are elsewhere.
+            let _ = packed_word(b, mut points)
+        } else if n < 0 {
+            let told = false
+            loop {
+                let flag = word(b, parts)
+                parts += 6 + if flag & 1 != 0 { 2 } else { 0 } + if flag & 8 != 0 { 2 } else if flag & 0x40 != 0 { 4 } else if flag & 0x80 != 0 { 8 } else { 0 }
+                told = told || flag & 0x100 != 0
+                if flag & 0x20 == 0 { break }
+                if parts > starts[5] { fail Error { reason: "it is damaged" } }
+            }
+            if told { let _ = packed_word(b, mut points) }
+        }
+    }
+    all
+}
+
+/// The format's own way to write a number in one to three bytes.
+priv fn packed_word(b: [u8], mut at: u64) -> u32 {
+    let x = byte(b, at)
+    at += 1
+    if x < 253 { return x }
+    if x == 253 { at += 2; return word(b, at - 2) }
+    at += 1
+    byte(b, at - 1) + if x == 254 { 506 } else { 253 }
+}
+
+@inline
+priv fn triplet_size(flag: u32) -> u64 { if flag < 84 { 1 } else if flag < 120 { 2 } else if flag < 124 { 3 } else { 4 } }
+
+priv fn woven_dots(b: [u8], w: Woven, mut purse: Purse, mut dots: Vec<Dot>, mut ends: Vec<u32>) fails { Error } {
+    let (counts, flags, points) = (w.counts.to_u64(), w.flags.to_u64(), w.points.to_u64())
+    let at = geom.ORIGIN
+    for _ in 0..w.contours {
+        let n = packed_word(b, mut counts)
+        if n > purse.points { fail Error { reason: DAMAGED } }
+        purse.points -= n
+        for _ in 0..n {
+            let flag = byte(b, flags)
+            flags += 1
+            at = at.add(triplet(b, points, flag & 127))
+            points += triplet_size(flag & 127)
+            dots.push(Dot { at, on: flag < 128 })
+        }
+        ends.push(dots.len().to_u32())
+    }
+}
+
+priv fn signed(flag: u32, x: u32) -> f32 { if flag & 1 != 0 { x.to_f32() } else { -x.to_f32() } }
+
+/// How far the next point is, which the flag says how to read.
+priv fn triplet(b: [u8], at: u64, flag: u32) -> geom.Vec2 {
+    let (b0, b1, b2, b3) = (byte(b, at), byte(b, at + 1), byte(b, at + 2), byte(b, at + 3))
+    if flag < 10 { return geom.vec2(0.0, signed(flag, ((flag & 14) << 7) + b0)) }
+    if flag < 20 { return geom.vec2(signed(flag, ((flag - 10 & 14) << 7) + b0), 0.0) }
+    if flag < 84 {
+        let k = flag - 20
+        return geom.vec2(signed(flag, 1 + (k & 0x30) + (b0 >> 4)), signed(flag >> 1, 1 + ((k & 12) << 2) + (b0 & 15)))
+    }
+    if flag < 120 {
+        let k = flag - 84
+        return geom.vec2(signed(flag, 1 + (k / 12 << 8) + b0), signed(flag >> 1, 1 + (k % 12 >> 2 << 8) + b1))
+    }
+    if flag < 124 { return geom.vec2(signed(flag, (b0 << 4) + (b1 >> 4)), signed(flag >> 1, ((b1 & 15) << 8) + b2)) }
+    geom.vec2(signed(flag, (b0 << 8) + b1), signed(flag >> 1, (b2 << 8) + b3))
+}
+
+priv fn bend(m: geom.Mat, from: geom.Vec2, p: geom.Vec2, to: geom.Vec2, mut out: geom.Path) {
+    out.cubic_to(m.apply(from.lerp(p, 2.0 / 3.0)), m.apply(to.lerp(p, 2.0 / 3.0)), m.apply(to))
+}
+
+/// Points off the curve pull it, and between two of them is one that is on it.
+priv fn contour(dots: [Dot], m: geom.Mat, mut out: geom.Path) {
+    let n = dots.len()
+    if n < 2 { return }
+    let first: u64 = 0
+    while first < n && !dots[first].on { first += 1 }
+    let any = first < n
+    let start = if any { dots[first].at } else { dots[n - 1].at.lerp(dots[0].at, 0.5) }
+    if !any { first = n - 1 }
+    out.move_to(m.apply(start))
+    let from = start
+    let pull: Option<geom.Vec2> = .None
+    for i in 1..if any { n } else { n + 1 } {
+        let d = dots[(first + i) % n]
+        if pull is .Some(p) {
+            let to = if d.on { d.at } else { p.lerp(d.at, 0.5) }
+            bend(m, from, p, to, mut out)
+            from = to
+        } else if d.on {
+            out.line_to(m.apply(d.at))
+            from = d.at
+        }
+        pull = if d.on { .None } else { .Some(d.at) }
+    }
+    if pull is .Some(p) { bend(m, from, p, start, mut out) }
+    out.close()
+}

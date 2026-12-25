@@ -195,7 +195,8 @@ priv fn ways(shapes: Vec<Sign>, at: u64) -> (Vec<geom.Mat>, Vec<f32>) fails { Un
 /// The path of the clip that starts at `at`.
 priv fn outline(l: dlist.List, at: u64) -> Sign {
     let s = new_sign()
-    if l.ops[at] is .PushClip { path, .. } { sign_path(mut s, l, path) }
+    // Not of a note, whose path is no path.
+    if l.ops[at] is .PushClip { path, .. } && path.pts.len > 0 { sign_path(mut s, l, path) }
     s
 }
 

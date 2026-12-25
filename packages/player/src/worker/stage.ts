@@ -258,16 +258,17 @@ export class Stage {
       const { dirty, next } = animation
       each(animation, () => this.#advance(animation, now))
       // First frames and new sizes are like no others, and what had none waiting draws two.
-      animation.usual = !dirty && (!!next || !Animation.ahead)
+      animation.usual = !dirty && !animation.resized && (!!next || !Animation.ahead)
     }
     if (from - began > 0.1) this.#cost = learn(this.#cost, from - began, refresh)
     for (const animation of due) {
-      const { usual, cost, every } = animation
+      const { cost, every } = animation
       // While something changes it all the time, what was drawn ahead would never be shown.
       if (Animation.ahead && animation.playing && this.#active(animation) && !animation.changed) {
         each(animation, () => animation.prepare(now + every * refresh))
+        animation.usual &&= !animation.resized
       }
-      if (usual) animation.cost = learn(cost, animation.took, refresh)
+      if (animation.usual) animation.cost = learn(cost, animation.took, refresh)
     }
     this.#busy += this.#worked = from - began
     this.#wake()
@@ -288,6 +289,8 @@ export class Stage {
     if (listens & Listen.Loop && bits & Tick.Looped && animation.loops !== loops) this.#emit(animation, 'loop', animation.loops)
     if (bits & Tick.Draw) this.#renders++
     if (bits & Tick.Completed) this.#emit(animation, 'complete', undefined)
+    // It stands still from now on, so it has to be sharp.
+    if (!animation.playing && animation.drawnAt < 1) animation.dirty = true
   }
 
   /** Runs engine code for one animation, so that whatever goes wrong stays with it. */
@@ -354,6 +357,7 @@ export class Stage {
       playing: count((a) => a.playing && this.#active(a)),
       memory: engine?.bytes.length ?? 0,
       framebuffers: all.reduce((sum, a) => sum + a.framebuffer, 0),
+      scale: Math.min(1, ...all.map((a) => a.drawnAt)),
     }
     postMessage([[0, 'stats', stats]] satisfies FromWorker[])
   }

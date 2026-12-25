@@ -1,0 +1,258 @@
+/// The outlines of OpenType fonts that are not TrueType: programs that draw, one for each glyph.
+namespace font
+
+/// Numbered pieces of bytes: where the table of their places is, how many there are, and how many bytes a place takes.
+@derive(Copy)
+priv struct Index { at: u64, count: u32, size: u32 }
+
+priv struct Cff {
+    glyphs: Index
+    global: Index
+    /// Shared pieces of programs, of the font or of each part of one that has several.
+    local: Vec<Index>
+    /// Which part a glyph belongs to; 0 if there is only one.
+    select: u64
+}
+
+priv const NO_INDEX: Index = Index { at: 0, count: 0, size: 1 }
+priv fn no_cff() -> Cff { Cff { glyphs: NO_INDEX, global: NO_INDEX, local: [], select: 0 } }
+
+/// The index at `at`, which becomes the place behind it.
+priv fn index_at(b: [u8], mut at: u64) -> Index {
+    let i = Index { at: at + 3, count: word(b, at), size: byte(b, at + 2) }
+    if i.count == 0 || i.size == 0 || i.size > 4 { at += 2; return NO_INDEX }
+    at = i.place(b, i.count)
+    i
+}
+
+/// Where piece `n` starts.
+priv fn Index.place(i: Index, b: [u8], n: u32) -> u64 {
+    let x: u64 = 0
+    for k in 0..i.size.to_u64() { x = x << 8 | byte(b, i.at + n.to_u64() * i.size.to_u64() + k).to_u64() }
+    i.at + (i.count.to_u64() + 1) * i.size.to_u64() + x - std.num.min(x, 1)
+}
+
+priv fn Index.piece(i: Index, b: [u8], n: u32) -> [u8] {
+    if n >= i.count { return b[0..0] }
+    let (from, to) = (i.place(b, n), i.place(b, n + 1))
+    if to < from { b[0..0] } else { part(b, from, to - from) }
+}
+
+/// The numbers before operator `op` in a dictionary; 12 makes the next byte part of the operator.
+priv fn entry(d: [u8], op: u32) -> (u64, u64) {
+    let last: [u64; 2] = [0; 2]
+    let i: u64 = 0
+    while i < d.len() {
+        let b = byte(d, i)
+        i += 1
+        if b <= 21 {
+            if b == 12 { b = 1200 + byte(d, i); i += 1 }
+            if b == op { return (last[0], last[1]) }
+            last = [0; 2]
+            continue
+        }
+        let x: i32 = 0
+        if b == 28 { x = short(d, i); i += 2 }
+        else if b == 29 { x = long(d, i).to_i32(); i += 4 }
+        else if b == 30 { while i < d.len() && byte(d, i) & 15 != 15 { i += 1 }; i += 1 }
+        else if b < 247 { x = b.to_i32() - 139 }
+        else if b < 251 { x = (b.to_i32() - 247) * 256 + byte(d, i).to_i32() + 108; i += 1 }
+        else { x = -(b.to_i32() - 251) * 256 - byte(d, i).to_i32() - 108; i += 1 }
+        last = [last[1], if x > 0 { x.to_u64() } else { 0 }]
+    }
+    (0, 0)
+}
+
+priv fn open_cff(b: [u8]) -> Cff fails { Error } {
+    let at = byte(b, 2).to_u64()
+    let _ = index_at(b, mut at)
+    let tops = index_at(b, mut at)
+    let _ = index_at(b, mut at)
+    let global = index_at(b, mut at)
+    let top = tops.piece(b, 0)
+    let (_, start) = entry(top, 17)
+    let glyphs = index_at(b, mut start)
+    let (_, kind) = entry(top, 1206)
+    // An entry that is not there means the second kind, too.
+    if glyphs.count == 0 || kind == 1 { fail Error { reason: "it is damaged" } }
+    let (_, many) = entry(top, 1236)
+    let (_, select) = entry(top, 1237)
+    if many == 0 { return Cff { glyphs, global, local: [locals(b, top)], select: 0 } }
+    let parts = index_at(b, mut many)
+    let local: Vec<Index> = [locals(b, parts.piece(b, i)) for i in 0..std.num.min(parts.count, 256)]
+    if local.is_empty() || select == 0 { fail Error { reason: "it is damaged" } }
+    Cff { glyphs, global, local, select }
+}
+
+/// The shared pieces that a dictionary leads to.
+priv fn locals(b: [u8], d: [u8]) -> Index {
+    let (size, at) = entry(d, 18)
+    let (_, more) = entry(part(b, at, size), 19)
+    if more == 0 { return NO_INDEX }
+    let to = at + more
+    index_at(b, mut to)
+}
+
+priv fn Cff.part_of(c: Cff, b: [u8], glyph: u32) -> Index {
+    let k: u32 = 0
+    if c.select > 0 {
+        if byte(b, c.select) == 0 { k = byte(b, c.select + 1 + glyph.to_u64()) } else {
+            // Runs, each with its first glyph.
+            for i in 0..word(b, c.select + 1).to_u64() {
+                if word(b, c.select + 3 + i * 3) > glyph { break }
+                k = byte(b, c.select + 5 + i * 3)
+            }
+        }
+    }
+    c.local[std.num.min(k.to_u64(), c.local.len() - 1)]
+}
+
+priv struct Drawer {
+    stack: Vec<f32>
+    at: geom.Vec2
+    mat: geom.Mat
+    /// How many hints there are: masks have a bit for each.
+    hints: u32
+    /// Whether the width, which only the first operator can have, is behind it.
+    begun: bool
+    open: bool
+    steps: u32
+    done: bool
+}
+
+priv const MOST_STEPS: u32 = 200_000
+priv const MOST_STACK: u64 = 64
+
+/// Appends the outline of `glyph`, as `drawn_glyf`.
+priv fn drawn_cff(f: Face, glyph: u32, m: geom.Mat, mut purse: Purse, mut out: geom.Path) fails { Error } {
+    let b = table(f, T_CFF)
+    let d = Drawer { stack: [], at: geom.ORIGIN, mat: m, hints: 0, begun: false, open: false, steps: 0, done: false }
+    let from = out.pts.len()
+    d.run(b, f.cff, f.cff.glyphs.piece(b, glyph), f.cff.part_of(b, glyph), 0, mut out)?
+    if d.open { out.close() }
+    let n = (out.pts.len() - from).to_u32()
+    if n > purse.points { fail Error { reason: DAMAGED } }
+    purse.points -= n
+}
+
+priv fn Drawer.go(mut d: Drawer, dx: f32, dy: f32, mut out: geom.Path) {
+    if d.open { out.close() }
+    d.open = true
+    d.at = d.at.add(geom.vec2(dx, dy))
+    out.move_to(d.mat.apply(d.at))
+}
+
+priv fn Drawer.line(mut d: Drawer, dx: f32, dy: f32, mut out: geom.Path) {
+    if !d.open { return }
+    d.at = d.at.add(geom.vec2(dx, dy))
+    out.line_to(d.mat.apply(d.at))
+}
+
+/// Each point from the one before.
+priv fn Drawer.curve(mut d: Drawer, x1: f32, y1: f32, x2: f32, y2: f32, x3: f32, y3: f32, mut out: geom.Path) {
+    if !d.open { return }
+    let a = d.at.add(geom.vec2(x1, y1))
+    let b = a.add(geom.vec2(x2, y2))
+    d.at = b.add(geom.vec2(x3, y3))
+    out.cubic_to(d.mat.apply(a), d.mat.apply(b), d.mat.apply(d.at))
+}
+
+priv fn Drawer.run(mut d: Drawer, b: [u8], c: Cff, code: [u8], local: Index, depth: u32, mut out: geom.Path) fails { Error } {
+    if depth > 10 { fail Error { reason: DAMAGED } }
+    let i: u64 = 0
+    while i < code.len() && !d.done {
+        d.steps += 1
+        if d.steps > MOST_STEPS { fail Error { reason: DAMAGED } }
+        let op = byte(code, i)
+        i += 1
+        if op == 28 || op >= 32 {
+            if d.stack.len() >= MOST_STACK { fail Error { reason: DAMAGED } }
+            let x: f32 = 0.0
+            if op == 28 { x = short(code, i).to_f32(); i += 2 }
+            else if op < 247 { x = op.to_f32() - 139.0 }
+            else if op < 251 { x = (op.to_f32() - 247.0) * 256.0 + byte(code, i).to_f32() + 108.0; i += 1 }
+            else if op < 255 { x = -(op.to_f32() - 251.0) * 256.0 - byte(code, i).to_f32() - 108.0; i += 1 }
+            else { x = fixed(code, i); i += 4 }
+            d.stack.push(x)
+            continue
+        }
+        if op == 10 || op == 29 {
+            let subs = if op == 10 { local } else { c.global }
+            let bias: i32 = if subs.count < 1240 { 107 } else if subs.count < 33900 { 1131 } else { 32768 }
+            let n = (d.stack.pop() ?? 0.0).to_i32() + bias
+            if n < 0 || n.to_u32() >= subs.count { fail Error { reason: DAMAGED } }
+            d.run(b, c, subs.piece(b, n.to_u32()), local, depth + 1, mut out)?
+            continue
+        }
+        if op == 11 { return }
+        d.first(op)
+        let s = std.mem.replace(mut d.stack, [])
+        let n = s.len()
+        // Whatever is missing is 0.
+        for _ in 0u32..16 { s.push(0.0) }
+        match op {
+            1 | 3 | 18 | 23 => { d.hints += (n / 2).to_u32() }
+            19 | 20 => { d.hints += (n / 2).to_u32(); i += ((d.hints + 7) / 8).to_u64() }
+            21 => d.go(s[0], s[1], mut out)
+            22 => d.go(s[0], 0.0, mut out)
+            4 => d.go(0.0, s[0], mut out)
+            5 => { for k in 0..n / 2 { d.line(s[k * 2], s[k * 2 + 1], mut out) } }
+            6 | 7 => { for k in 0..n { if (k % 2 == 0) == (op == 6) { d.line(s[k], 0.0, mut out) } else { d.line(0.0, s[k], mut out) } } }
+            8 | 24 | 25 => {
+                let k: u64 = 0
+                if op == 25 { while k + 6 < n { d.line(s[k], s[k + 1], mut out); k += 2 } }
+                while k + 6 <= n { d.curve(s[k], s[k + 1], s[k + 2], s[k + 3], s[k + 4], s[k + 5], mut out); k += 6 }
+                if op == 24 { d.line(s[k], s[k + 1], mut out) }
+            }
+            26 | 27 => {
+                // Both ends go up, or both go right, but for one number that comes first.
+                let k = n % 4 % 2
+                let side = if k == 1 { s[0] } else { 0.0 }
+                while k + 4 <= n {
+                    if op == 26 { d.curve(side, s[k], s[k + 1], s[k + 2], 0.0, s[k + 3], mut out) } else { d.curve(s[k], side, s[k + 1], s[k + 2], s[k + 3], 0.0, mut out) }
+                    side = 0.0
+                    k += 4
+                }
+            }
+            30 | 31 => {
+                let (k, flat) = (0u64, op == 31)
+                while k + 4 <= n {
+                    let more = if n - k == 5 { s[k + 4] } else { 0.0 }
+                    if flat { d.curve(s[k], 0.0, s[k + 1], s[k + 2], more, s[k + 3], mut out) } else { d.curve(0.0, s[k], s[k + 1], s[k + 2], s[k + 3], more, mut out) }
+                    flat = !flat
+                    k += 4
+                }
+            }
+            14 => {
+                // An old way to put an accent on a letter.
+                if n >= 4 { fail Error { reason: "it puts characters together in a way that is not supported" } }
+                d.done = true
+            }
+            12 => {
+                let kind = byte(code, i)
+                i += 1
+                match kind {
+                    34 => { d.curve(s[0], 0.0, s[1], s[2], s[3], 0.0, mut out); d.curve(s[4], 0.0, s[5], -s[2], s[6], 0.0, mut out) }
+                    35 => { d.curve(s[0], s[1], s[2], s[3], s[4], s[5], mut out); d.curve(s[6], s[7], s[8], s[9], s[10], s[11], mut out) }
+                    36 => { d.curve(s[0], s[1], s[2], s[3], s[4], 0.0, mut out); d.curve(s[5], 0.0, s[6], s[7], s[8], -(s[1] + s[3] + s[7]), mut out) }
+                    37 => {
+                        let (x, y) = (s[0] + s[2] + s[4] + s[6] + s[8], s[1] + s[3] + s[5] + s[7] + s[9])
+                        d.curve(s[0], s[1], s[2], s[3], s[4], s[5], mut out)
+                        if x.abs() > y.abs() { d.curve(s[6], s[7], s[8], s[9], s[10], -y, mut out) } else { d.curve(s[6], s[7], s[8], s[9], -x, s[10], mut out) }
+                    }
+                    _ => fail Error { reason: "its characters are made in a way that is not supported" }
+                }
+            }
+            _ => fail Error { reason: DAMAGED }
+        }
+    }
+}
+
+/// Takes the width away, which the first operator has as one number too many.
+priv fn Drawer.first(mut d: Drawer, op: u32) {
+    if d.begun { return }
+    d.begun = true
+    let n = d.stack.len()
+    let extra = match op { 1 | 3 | 18 | 19 | 20 | 23 => n % 2 == 1, 21 => n > 2, 4 | 22 => n > 1, 14 => n == 1 || n == 5, _ => false }
+    if extra { d.stack = [d.stack[i] for i in 1..n] }
+}

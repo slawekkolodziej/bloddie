@@ -1,85 +1,70 @@
 /// Shadows, glows and satin: a color laid under, over or instead of a layer by its blurred alpha.
 namespace raster
 
-/// Shades a layer, or what is around it, by the coverage of `to` in `s.plane`, looked up `d` away.
+/// Shades a layer, or what is around it, by its blurred alpha in `FxScratch.cast`, looked up `d` away.
 @overflow(wrap)
-priv fn shade(mut l: Layer, mut s: FxScratch, kind: dlist.Shadow, to: Area, ink: u32, d: geom.Vec2, gain: f32, blend: dlist.Blend) {
-    if kind is .Below { set_aside(mut l, mut s.aside) }
+priv fn shade(mut l: Layer, mut s: FxScratch, kind: dlist.Shadow, ink: u32, d: geom.Vec2, gain: f32, blend: dlist.Blend) {
     if kind is .Alone {
         clear_area(mut l, l.touched)
         l.touched = NO_AREA
     }
-    let outside = kind is .Under || kind is .Alone || kind is .Below
+    let outside = kind is .Under || kind is .Alone
     let part = l.touched
     if outside {
-        let by = Reach { left: -d.x.floor().to_i32(), top: -d.y.floor().to_i32(), right: d.x.ceil().to_i32(), bottom: d.y.ceil().to_i32() }
-        part = area_intersect(area_spread(to, by), l.area)
+        part = area_intersect(seen_at(s.cast, d), l.area)
         l.touched = area_union(l.touched, part)
     }
+    if area_is_empty(part) { return }
     let satin = kind is .Satin || kind is .SatinInverted
     let flip: u32 = if kind is .Inner || kind is .SatinInverted { 255 } else { 0 }
-    let k = if gain > 1.0 { (gain.min(65536.0) * 256.0).to_u32() } else { 256 }
+    let back = geom.vec2(-d.x, -d.y)
+    let there = area_intersect(seen_at(s.cast, d), part)
+    let here = area_intersect(seen_at(s.cast, back), part)
+    let rows = stretch(mut s.soft.now, s.soft.next, s.cast.cells, there, d)
+    let others = if satin { stretch(mut s.plane, s.soft.next, s.cast.cells, here, back) } else { rows }
     let n = area_width(part)
     grow_bytes(mut s.cov, padded(n))
     grow_bytes(mut s.row, padded(n))
-    grow_bytes(mut s.line, padded(n))
     let (less, more) = if outside { (0u32, ink) } else { inks(blend, ink) ?? (0, 0) }
     let simple = outside || inks(blend, ink) is .Some(_)
     for y in part.y0..part.y1 {
-        look_up(mut s.cov, mut s.line, s.plane, to, part, y, d)
+        cover_row(mut s.cov, s.soft.now, rows, there, part, y)
         if satin {
-            look_up(mut s.row, mut s.line, s.plane, to, part, y, geom.vec2(-d.x, -d.y))
+            cover_row(mut s.row, s.plane, others, here, part, y)
             for i in 0..padded(n) / 32 {
                 let a = std.simd.u8x32.load(s.cov, i * 32)
                 let b = std.simd.u8x32.load(s.row, i * 32)
                 std.simd.u8x32.store(std.simd.u8x32.sat_sub(a, b) | std.simd.u8x32.sat_sub(b, a), mut s.cov, i * 32)
             }
         }
-        if k != 256 || !simple { for i in 0..n { s.cov[i] = std.num.min(((s.cov[i].to_u32() ^ flip) * k + 128) >> 8u32, 255).to_u8() } }
+        if gain > 1.0 || !simple { gain_row(mut s.cov.slice_mut(0, n), gain, flip) }
         let at = offset_in(view_of(l.area), part.x0, y)
-        if simple { tint_row(mut l.px.slice_mut(at, at + n * 4), s.cov, if k == 256 { flip } else { 0 }, less, more, if outside { .Outside } else { .Inside }) } else { blend_inside(mut l.px.slice_mut(at, at + n * 4), mut s, ink, blend) }
+        if simple { tint_row(mut l.px.slice_mut(at, at + n * 4), s.cov, if gain > 1.0 { 0 } else { flip }, less, more, if outside { .Outside } else { .Inside }) } else { blend_inside(mut l.px.slice_mut(at, at + n * 4), mut s, ink, blend) }
     }
 }
 
-/// Puts the layer away, leaving a clear one in its place.
-priv fn set_aside(mut l: Layer, mut aside: Layer) {
-    grow_bytes(mut aside.px, l.px.len())
-    std.mem.swap(mut l.px, mut aside.px)
-    aside.touched = l.touched
-    l.touched = NO_AREA
-}
-
-/// Undoes it, if there was anything to put away.
-@inline(never)
-priv fn bring_back(mut l: Layer, mut s: FxScratch) {
-    if area_is_empty(s.aside.touched) { return }
-    clear_area(mut l, l.touched)
-    std.mem.swap(mut l.px, mut s.aside.px)
-    l.touched = s.aside.touched
-    s.aside.touched = NO_AREA
-}
-
-/// Reads the coverage `d` away from row `y` of `part` into `cov`, between pixels if need be. There is none
-/// outside of `to`, and none at its edge. Zeros follow the row, enough for a kernel to load.
+/// Multiplies coverage, or its inverse if `flip` is 255.
 @overflow(wrap)
-priv fn look_up(mut cov: Vec<u8>, mut line: Vec<u8>, plane: [u8], to: Area, part: Area, y: i32, d: geom.Vec2) {
-    let x0 = part.x0 - d.x.ceil().to_i32()
-    let row = y - d.y.ceil().to_i32()
-    let from = std.num.max(to.x0 - x0, 0)
-    let end = std.num.min(to.x1 - 1 - x0, part.x1 - part.x0)
-    if row < to.y0 || row >= to.y1 - 1 { end = from }
-    if end > from {
-        let n = words((end - from).to_u64())
-        lerp_rows(mut line.slice_mut(0, n + 4), plane, plane_at(to, x0 + from, row), padded(area_width(to)), part_of(d.y))
-        lerp_rows(mut cov.slice_mut(from.to_u64(), from.to_u64() + n), line, 0, 1, part_of(d.x))
-    }
-    let n = padded(area_width(part))
-    for i in 0..std.num.min(from.to_u64(), n) { cov[i] = 0 }
-    for i in std.num.max(from, end).to_u64()..n { cov[i] = 0 }
+priv fn gain_row(mut cov: [u8], gain: f32, flip: u32) {
+    let k = if gain > 1.0 { (gain.min(65536.0) * 256.0).to_u32() } else { 256 }
+    if k == 256 && flip == 0 { return }
+    for i in 0..cov.len { cov[i] = std.num.min(((cov[i].to_u32() ^ flip) * k + 128) >> 8u32, 255).to_u8() }
 }
 
-/// How far looking `d` back lands after a pixel, in 1/256.
-priv fn part_of(d: f32) -> u32 { ((d.ceil() - d) * 256.0 + 0.5).to_u32() }
+/// Reads the coverage in row `y` of `part`: from `rows` in `seen`, and none outside of that. Zeros follow the row,
+/// enough for a kernel to load.
+@overflow(wrap)
+priv fn cover_row(mut cov: Vec<u8>, px: [u8], rows: Rows, seen: Area, part: Area, y: i32) {
+    let row = cov.slice_mut(0, padded(area_width(part)))
+    let from = (seen.x0 - part.x0).to_u64()
+    let end = from + area_width(seen)
+    if y < seen.y0 || y >= seen.y1 { end = 0 }
+    if end > 0 {
+        blur_row(mut row[from..from + words(end - from)], px, rows, y)
+        for i in 0..from { row[i] = 0 }
+    }
+    for i in end..row.len { row[i] = 0 }
+}
 
 /// Blending a color onto a layer without changing its alpha comes down to taking `less` of what is there
 /// and adding `more` in proportion to its alpha. Answers both, or nothing for modes that are not so simple.

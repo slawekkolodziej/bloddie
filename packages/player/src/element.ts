@@ -25,6 +25,7 @@ const live: { [name: string]: (value: string) => Partial<LiveOptions> } = {
   'reduced-motion': (v) => ({ reducedMotion: v as 'respect' }),
   'max-pixel-ratio': (v) => ({ maxPixelRatio: number(v) }),
   'max-pixels': (v) => ({ maxPixels: number(v) }),
+  'adaptive-resolution': (v) => ({ adaptiveResolution: flag(v) }),
 }
 
 /** What an attribute goes back to when it is removed. */
@@ -43,6 +44,7 @@ const defaults: Partial<LiveOptions> = {
   reducedMotion: 'respect',
   maxPixelRatio: 2,
   maxPixels: 2_073_600,
+  adaptiveResolution: true,
 }
 
 function read(name: string, value: string | null): Partial<LiveOptions> {

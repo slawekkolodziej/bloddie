@@ -33,3 +33,24 @@ pub fn bc_listing(h: u64) -> i32 { listing(h) }
 
 @export("bc_out")
 pub fn bc_out(h: u64, mut out: [u8]) -> i32 { copy_out(h, mut out) }
+
+@export("bc_fonts")
+pub fn bc_fonts(h: u64) -> i32 { fonts(h) }
+
+@export("bc_enclosed")
+pub fn bc_enclosed(h: u64, index: u32) -> i32 { enclosed(h, index) }
+
+@export("bc_packed")
+pub fn bc_packed(h: u64, data: [u8]) -> i32 { packed(h, data) }
+
+@export("bc_card")
+pub fn bc_card(h: u64, data: [u8], unpacked: [u8]) -> i32 { card(h, data, unpacked) }
+
+@export("bc_pick")
+pub fn bc_pick(h: u64, cards: [u8]) -> i32 { pick(h, cards) }
+
+@export("bc_used")
+pub fn bc_used(h: u64) -> i32 { used(h) }
+
+@export("bc_font")
+pub fn bc_font(h: u64, index: u32, which: u32, name: [u8], data: [u8], unpacked: [u8]) -> i32 { font_file(h, index, which, name, data, unpacked) }

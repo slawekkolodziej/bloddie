@@ -2,7 +2,7 @@
 import { expect, test } from '@playwright/test'
 import { readdirSync } from 'node:fs'
 import sharp from 'sharp'
-import { convert } from '../src/convert.ts'
+import { convert } from '../src/apart.ts'
 import { archive, entries, packed, shrinker, unpack } from '../src/images.ts'
 import { photo } from './adapters.ts'
 

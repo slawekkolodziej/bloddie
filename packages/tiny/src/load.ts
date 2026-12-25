@@ -7,7 +7,7 @@ import type { Exports } from './engine.ts'
 export { acquire, expect, give, once, release } from '../../player/src/worker/load.ts'
 
 export const parts = []
-/** Nobody calls the last two: no compiled file has text in a font, and its images are loaded with it. */
+/** Nobody calls the last two: text in a compiled file is shapes, and its images are loaded with it. */
 export const foresee = () => {}
 export const loadFonts = foresee
 export const loadImages = foresee

@@ -110,7 +110,7 @@ async function compiled(subject: Subject, backend: "raster" | "canvas"): Promise
 
 /** In its worker, playing by its own clock. Telling it every frame would wake up the page as well. */
 async function shipped({ url, rate, w, h, first, stage }: Subject, Player: any, stats: any): Promise<Drawing> {
-  const player = new Player(canvas(stage, w, h), { src: url, loop: true, speed: REFRESH / rate })
+  const player = new Player(canvas(stage, w, h), { src: url, loop: true, speed: REFRESH / rate, adaptiveResolution: false })
   await new Promise((resolve, reject) => {
     player.on("ready", resolve)
     player.on("error", reject)

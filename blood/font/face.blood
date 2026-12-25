@@ -1,0 +1,178 @@
+/// A font that is open, and what it says about itself.
+namespace font
+
+pub struct Face {
+    priv data: Vec<u8>
+    priv tables: Vec<Table>
+    /// Units in the height of a line.
+    priv units: f32
+    priv glyphs: u32
+    /// How many glyphs have an advance of their own.
+    priv wide: u32
+    priv outlines: Outlines
+    /// Where characters are looked up, in `cmap`.
+    priv chars: u64
+    priv cff: Cff
+}
+
+priv enum Outlines { Glyf, Woven { all: Vec<Woven> }, Cff }
+
+/// How a font is called, for whoever looks for one.
+pub struct Card {
+    pub post_script: str
+    pub full: str
+    pub families: Vec<str>
+    pub weight: u32
+    pub italic: bool
+    /// What it can become, if its weight is not fixed.
+    pub weights: Option<(u32, u32)>
+}
+
+/// Font `which` of a file, which is 0 for all but collections.
+pub fn open(move data: Vec<u8>, unpacked: [u8], which: u32) -> Face fails { Error } {
+    let tables = directory(mut data, unpacked, which)?
+    let f = Face { data, tables, units: 0.0, glyphs: 0, wide: 0, outlines: .Glyf, chars: 0, cff: no_cff() }
+    f.units = word(table(f, T_HEAD), 18).to_f32()
+    f.glyphs = word(table(f, T_MAXP), 4)
+    f.wide = std.num.min(word(table(f, T_HHEA), 34), f.glyphs)
+    if f.units < 16.0 || f.wide == 0 || table(f, T_CMAP).is_empty() { fail Error { reason: "it is damaged" } }
+    // The first two have colors, and the others are pictures.
+    for tag in ["COLR", "SVG ", "CBDT", "sbix", "EBDT"] { if !table(f, long(std.bytes.of_str(tag), 0)).is_empty() && !(tag == "EBDT" && f.has_outlines()) { fail Error { reason: "it has pictures or colors for characters" } } }
+    if !table(f, T_CFF2).is_empty() { fail Error { reason: "it is a variable font of a kind that is not supported (CFF2)" } }
+    f.chars = find_chars(table(f, T_CMAP))?
+    if !table(f, T_CFF).is_empty() {
+        f.cff = open_cff(table(f, T_CFF))?
+        f.outlines = .Cff
+    } else if !f.has_outlines() { fail Error { reason: "it has no outlines" } } else {
+        for t in f.tables { if t.tag == T_GLYF && t.how == 1 { f.outlines = .Woven { all: unweave(table(f, T_GLYF), f.glyphs)? } } }
+    }
+    f
+}
+
+priv fn Face.has_outlines(f: Face) -> bool { !table(f, T_GLYF).is_empty() || !table(f, T_CFF).is_empty() }
+
+priv fn table(f: Face, tag: u32) -> [u8] {
+    for t in f.tables { if t.tag == tag { return part(f.data, t.at, t.len) } }
+    f.data.view_of()[0..0]
+}
+
+/// The advance of a glyph in its own units.
+priv fn advance(f: Face, glyph: u32) -> f32 {
+    let i = std.num.min(glyph, f.wide - 1).to_u64()
+    for t in f.tables { if t.tag == T_HMTX && t.how == 1 { return word(table(f, T_HMTX), 1 + i * 2).to_f32() } }
+    word(table(f, T_HMTX), i * 4).to_f32()
+}
+
+/// How far left of its place the outline starts, if the file says so.
+priv fn bearing(f: Face, glyph: u32) -> Option<f32> {
+    for t in f.tables { if t.tag == T_HMTX && t.how == 1 { return .None } }
+    let at = if glyph < f.wide { glyph.to_u64() * 4 + 2 } else { f.wide.to_u64() * 4 + (glyph - f.wide).to_u64() * 2 }
+    if at + 2 > table(f, T_HMTX).len() { return .None }
+    .Some(short(table(f, T_HMTX), at).to_f32())
+}
+
+/// Where the best table for Unicode is. Formats 12 and 4 are all that fonts have for it.
+priv fn find_chars(b: [u8]) -> u64 fails { Error } {
+    let (best, rank) = (0u64, 0u32)
+    for i in 0..std.num.min(word(b, 2), 64) {
+        let at = 4 + i.to_u64() * 8
+        let (platform, encoding, to) = (word(b, at), word(b, at + 2), long(b, at + 4).to_u64())
+        if platform != 0 && !(platform == 3 && (encoding == 1 || encoding == 10)) { continue }
+        let r = match word(b, to) { 12 => 2u32, 4 => 1, _ => 0 }
+        if r > rank { best = to; rank = r }
+    }
+    if rank == 0 { fail Error { reason: "it does not say which characters it has" } }
+    best
+}
+
+/// The glyph for a character, or 0.
+priv fn glyph_of(f: Face, c: u32) -> u32 {
+    let b = rest(table(f, T_CMAP), f.chars)
+    if word(b, 0) == 12 {
+        let (lo, hi) = (0u64, std.num.min(long(b, 12).to_u64(), b.len() / 12))
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            let at = 16 + mid * 12
+            if c > long(b, at + 4) { lo = mid + 1 } else if c < long(b, at) { hi = mid } else {
+                let g = long(b, at + 8).to_u64() + (c - long(b, at)).to_u64()
+                return if g < f.glyphs.to_u64() { g.to_u32() } else { 0 }
+            }
+        }
+        return 0
+    }
+    if c > 0xFFFF { return 0 }
+    let n = (word(b, 6) / 2).to_u64()
+    for i in 0..n {
+        if word(b, 14 + i * 2) < c { continue }
+        let (start, delta, slot) = (word(b, 16 + (n + i) * 2), word(b, 16 + (n * 2 + i) * 2), 16 + (n * 3 + i) * 2)
+        if start > c { return 0 }
+        let offset = word(b, slot).to_u64()
+        let g = if offset == 0 { c } else { word(b, slot + offset + (c - start).to_u64() * 2) }
+        if g == 0 { return 0 }
+        g = (g + delta) & 0xFFFF
+        return if g < f.glyphs { g } else { 0 }
+    }
+    0
+}
+
+pub fn Face.has(f: Face, c: u32) -> bool { glyph_of(f, c) != 0 }
+
+pub fn Face.card(f: Face) -> Card {
+    let os2 = table(f, T_OS2)
+    let mac = word(table(f, T_HEAD), 44)
+    let c = Card { post_script: "", full: "", families: [], weight: if mac & 1 != 0 { 700 } else { 400 }, italic: mac & 2 != 0, weights: .None }
+    if os2.len() > 64 { c.weight = word(os2, 4); c.italic = c.italic || word(os2, 62) & 0x201 != 0 }
+    let b = table(f, T_NAME)
+    let texts = rest(b, word(b, 4).to_u64())
+    for i in 0..std.num.min(word(b, 2), 1024) {
+        let at = 6 + i.to_u64() * 12
+        let what = word(b, at + 6)
+        if what != 1 && what != 4 && what != 6 && what != 16 { continue }
+        let s = name_text(part(texts, word(b, at + 10).to_u64(), std.num.min(word(b, at + 8), 256).to_u64()), word(b, at) != 1)
+        if s.is_empty() { continue }
+        if what == 6 { if c.post_script.is_empty() { c.post_script = s } }
+        else if what == 4 { if c.full.is_empty() { c.full = s } }
+        else if !c.families.contains(s) { c.families.push(s) }
+    }
+    if f.axis(WEIGHT) is .Some((lo, _, hi)) { c.weights = .Some((lo.to_u32(), hi.to_u32())) }
+    c
+}
+
+/// Without line breaks and tabs, which lists of names are made with.
+priv fn name_text(b: [u8], wide: bool) -> str {
+    let s = ""
+    let i: u64 = 0
+    while i < b.len() {
+        let c = if wide { word(b, i) } else { byte(b, i) }
+        i += if wide { 2 } else { 1 }
+        if c >= 0xD800 && c < 0xDC00 { c = 0x10000 + ((c & 0x3FF) << 10) + (word(b, i) & 0x3FF); i += 2 }
+        // Names for the Mac are in one of its own encodings, but only for letters that no name needs.
+        if c < 32 || (!wide && c > 126) { continue }
+        s.push_scalar(c)
+    }
+    s
+}
+
+priv const WEIGHT: u32 = 0x7767_6874
+
+/// The smallest, usual and largest value of an axis of a variable font.
+priv fn Face.axis(f: Face, tag: u32) -> Option<(f32, f32, f32)> {
+    let b = table(f, T_FVAR)
+    for i in 0..std.num.min(word(b, 8), 64) {
+        let at = word(b, 4).to_u64() + i.to_u64() * word(b, 10).to_u64()
+        if long(b, at) == tag { return .Some((fixed(b, at + 4), fixed(b, at + 8), fixed(b, at + 12))) }
+    }
+    .None
+}
+
+priv fn fixed(b: [u8], at: u64) -> f32 { long(b, at).to_i32().to_f32() / 65536.0 }
+
+/// Why it cannot be used for this weight, if that is so. Of a variable font there is only what it is without a choice.
+pub fn Face.fits(f: Face, weight: u32) -> Option<str> {
+    if f.axis(WEIGHT) is .Some((lo, usual, hi)) {
+        let wanted = geom.clamp(weight.to_f32(), lo, hi)
+        if wanted != usual { return .Some("it is a variable font, of which only the weight ${usual.to_u32()} can be used, and not ${wanted.to_u32()}") }
+    }
+    if f.axis(0x6F70_737A) is .Some(_) { return .Some("it is a variable font that changes with its size") }
+    .None
+}

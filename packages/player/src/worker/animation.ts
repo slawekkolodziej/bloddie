@@ -18,6 +18,9 @@ const MAX_ROUNDS = 4
  */
 export const cpuCanvas = /AppleWebKit(?!.*Chrome)/.test(navigator.userAgent)
 
+/** What has not moved for this long can be sharp. */
+const STILL_MS = 500
+
 /** A frame that is drawn, but not shown yet. */
 interface Ahead {
   bits: number
@@ -47,6 +50,17 @@ export class Animation implements Paced {
   phase = 0
   patience = 1
   rest = 0
+  scale = 1
+  soft = false
+  level = 0
+  strain = 0
+  known: [number, number] = [0, 0]
+  /** What it costs is known here, so it shows whether fewer pixels help. */
+  measured = true
+  /** The scale it is drawn at now. When it stands still that is always 1. */
+  drawnAt = 1
+  /** The last drawing began with a new size. */
+  resized = false
   /** The refresh it last had a turn at. */
   drawn = 0
   /** Milliseconds it took since the last callback began. */
@@ -76,6 +90,10 @@ export class Animation implements Paced {
   stills: [Cmd, number][] = []
 
   #handle = 0
+  /** When its picture last changed. */
+  #moved = 0
+  /** What is in the framebuffer has another size. */
+  #stale = false
   #px = 0
   #pxSize = 0
   #image: ImageData | undefined
@@ -201,6 +219,7 @@ export class Animation implements Paced {
     run(Cmd.Loop, loop === true ? 0 : loop || 1)
     // `fit`, `align`, `maxPixels` and `maxPixelRatio`. The others must not make it draw everything again.
     if (/fit|align|max/.test(`${Object.keys(options)}`)) this.#resized = true
+    this.#allow()
     // Last, because these can fail, and one that does must not stop the other.
     try {
       if ('theme' in options) {
@@ -210,6 +229,11 @@ export class Animation implements Paced {
     } finally {
       if ('segment' in options) run(Cmd.Segment, ...this.#segment(segment))
     }
+  }
+
+  /** Fewer pixels may help from now on, even if they did not at another size. */
+  #allow() {
+    this.soft = this.measured && this.options.adaptiveResolution !== false
   }
 
   slot(name: string, json: string) {
@@ -232,6 +256,7 @@ export class Animation implements Paced {
 
   resize(width: number, height: number, ratio: number) {
     this.#target = [width, height, ratio]
+    this.#allow()
     this.#resized = true
     this.#touch()
   }
@@ -286,16 +311,17 @@ export class Animation implements Paced {
   draw(ahead = false): boolean {
     this.dirty = false
     const engine = this.engine!
-    if (this.#resized) this.fit(engine)
+    // Whoever stands still has time to be sharp.
+    const scale = this.soft && this.playing && performance.now() - this.#moved < STILL_MS ? this.scale : 1
+    if ((this.resized = this.#resized || scale !== this.drawnAt)) this.fit(engine, scale)
     // What is drawn already may lack something that came with a new module.
     if (this.#modules !== engine.modules) this.evict()
     this.#modules = engine.modules
     if (!this.width) return false
-    const fresh = !this.#px
-    if (fresh) {
-      this.#pxSize = this.width * this.height * 4
-      this.#px = engine.alloc(this.#pxSize)
-    }
+    const size = this.width * this.height * 4
+    const fresh = this.#stale || !this.#px
+    this.#stale = false
+    if (!this.#px) this.#px = engine.alloc((this.#pxSize = size))
     const pose = this.stills[0]
     let changed = !!pose
     let blank = true
@@ -303,7 +329,7 @@ export class Animation implements Paced {
       for (const still of [...this.stills, pose]) {
         engine.command(this.#handle, ...still)
         this.#render(engine, true)
-        blank = !new Uint32Array(engine.bytes.buffer, this.#px, this.#pxSize >> 2).some(Boolean)
+        blank = !new Uint32Array(engine.bytes.buffer, this.#px, size >> 2).some(Boolean)
         if (engine.waits || !blank) break
       }
     } else changed = this.#render(engine, fresh)
@@ -318,6 +344,7 @@ export class Animation implements Paced {
     if (pose) this.tick(0)
     // The canvas may still show an older frame outside of what a fresh one covers.
     if (fresh || pose) engine.rect.set([0, 0, this.width, this.height])
+    if (changed && !this.resized) this.#moved = performance.now()
     if (changed || fresh) {
       const [x, y, w, h] = engine.rect as unknown as [number, number, number, number]
       const [a, b, c, d] = this.#owed ?? [x, y, 0, 0]
@@ -327,10 +354,11 @@ export class Animation implements Paced {
   }
 
   #render(engine: Engine, fresh: boolean): boolean {
-    let changed = engine.render(this.#handle, fresh, this.#px, this.#pxSize)
+    const size = this.width * this.height * 4
+    let changed = engine.render(this.#handle, fresh, this.#px, size)
     for (let i = 0; i < MAX_ROUNDS && !this.#lettering && engine.lacks(this.#handle); i++) {
       const got = this.#letterer ? this.#letterer.supply() : this.#hire(engine)
-      if (got === true) changed = engine.render(this.#handle, false, this.#px, this.#pxSize) || changed
+      if (got === true) changed = engine.render(this.#handle, false, this.#px, size) || changed
       else if (got) this.#await(got)
     }
     return changed
@@ -359,6 +387,7 @@ export class Animation implements Paced {
 
   /** Frees the pixels. The canvas keeps showing them; the next draw starts over. */
   evict() {
+    this.#stale = false
     if (this.#px) this.engine?.free(this.#px, this.#pxSize)
     this.#px = this.#pxSize = 0
     this.#image = this.#owed = undefined
@@ -396,17 +425,38 @@ export class Animation implements Paced {
     return segment ?? [0, 0]
   }
 
-  /** Takes the size of its canvas. */
-  fit(engine: Engine) {
+  /** Takes the size of its canvas, or a part of that for a while. */
+  fit(engine: Engine, part = 1) {
+    this.drawnAt = part
     const { fit = 'contain', align = [0.5, 0.5], maxPixelRatio = 2, maxPixels = 2_073_600 } = this.options
     const [w, h, ratio] = this.#target as [number, number, number]
     const scale = Math.min(1, maxPixelRatio / ratio, Math.sqrt(maxPixels / (w * h)))
-    const width = (this.width = w && h && (Math.round(w * scale) || 1))
-    const height = (this.height = w && h && (Math.round(h * scale) || 1))
+    let width = w && h && (Math.round(w * scale) || 1)
+    let height = w && h && (Math.round(h * scale) || 1)
+    const all = width
+    if (part < 1) {
+      // Both sides have to be whole. Of some sizes the one that keeps the shape best, or everything would move a little.
+      const shape = height / width
+      const most = width * (part + 0.04)
+      let least = 1
+      let side = (width = Math.ceil(width * part))
+      do {
+        const off = Math.abs(side * shape - Math.round(side * shape))
+        if (off < least - 0.01) [least, width] = [off, side]
+      } while (++side < most)
+      height = Math.round(width * shape) || 1
+    }
+    const same = !this.#resized
     this.#resized = false
+    this.width = width
+    this.height = height
     if (!width) return
-    this.evict()
-    engine.view(this.#handle, width, height, Math.max(0, fits.indexOf(fit)), align[0], align[1], ratio * scale)
+    // A smaller picture fits where the larger one was, and that one comes back.
+    if (same && this.#px && width * height * 4 <= this.#pxSize) {
+      this.#stale = true
+      this.#image = this.#owed = undefined
+    } else this.evict()
+    engine.view(this.#handle, width, height, Math.max(0, fits.indexOf(fit)), align[0], align[1], (ratio * scale * width) / all, width / all, same)
   }
 
   #present(engine: Engine): boolean {
@@ -419,7 +469,7 @@ export class Animation implements Paced {
     // for asking the old image which memory it was.
     if (!this.#image || this.#memory !== buffer) {
       this.#memory = buffer
-      this.#image = new ImageData(new Uint8ClampedArray(buffer as ArrayBuffer, this.#px, this.#pxSize), width, height)
+      this.#image = new ImageData(new Uint8ClampedArray(buffer as ArrayBuffer, this.#px, width * height * 4), width, height)
     }
     if (canvas.width !== width) canvas.width = width
     if (canvas.height !== height) canvas.height = height

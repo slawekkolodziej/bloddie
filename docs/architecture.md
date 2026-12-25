@@ -41,6 +41,7 @@ budget per canvas, and skipping frames that evaluate to the same display list.
 | `sheets` | the lists of all frames | elements and their CSS; build time only |
 | `tween` | samples of numbers | keyframes that stay close to them; build time only |
 | `flat` | the lists of all frames | a compiled file: drawings with keyframed numbers; build time only |
+| `font` | TrueType, CFF, WOFF and WOFF2 files, text | its outline; build time only |
 | `precompile` | Lottie | all of these, checked against the engine, as wasm for Node; build time only |
 | `tiny` | a compiled file + frame | `dlist.List`, and pixels with `raster`; a wasm of its own instead of `engine` |
 | `cli` | a file and a frame | PNG, timings; developer tool, never shipped |
@@ -70,22 +71,39 @@ with `engine.ts` replaced by one that calls `blood/tiny`, and for the 2D canvas 
   takes about a second until the picture is ready. Over 352 website files at 1000 px that saves 5.1% of all drawing
   once they loop and 3.5% on the first play (up to 4 seconds). It is a few expensive files that gain: 27 by more than
   5%, some of them half. It costs 0.9 KB.
-- **An even rhythm before a high rate.** Where frames take too long for every display refresh, as on slow phones,
-  the most expensive animations draw on every 2nd, 3rd or 4th one: the fastest that the worker can keep. Work may take
+- **Fewer pixels before fewer frames.** Where frames take too long for 60 a second, or for every refresh of a slower
+  display, the most expensive animations are drawn at 0.85 and then 0.7 of each side, and the browser scales them up.
+  That takes a half of the time and shows in fine text and hard edges only
+  ([measured](../packages/visual/README.md#on-a-desktop)). It has to be too much twice in a row, about a second, so
+  single dear frames change nothing.
+  - *Back*: what more pixels cost only trying can tell. It takes one step back at a time, the first after 4 seconds, and
+    after each failure it waits twice as long, up to 2 minutes, or an eighth of that where frames became cheap.
+  - *Sharp when still*: what is paused, at its end, or has not changed for half a second gets all its pixels at once.
+  - *Nothing jumps*: of the sizes near by it takes one that has the same shape in whole pixels. The canvas gets its new
+    size and its picture in the same step. Images are not decoded again for it.
+  - *Where 0.7 is not enough*, or it is not the pixels that take the time, it is sharp again and draws on every other
+    refresh, and only gives up pixels if that is too much as well.
+  - The small player whose canvas the browser draws has no part in it: what a frame costs there nobody tells it.
+- **An even rhythm before a high rate.** Where that is not enough, as on slow phones,
+  the most expensive animations draw on every 2nd, 3rd or 4th one: the fastest that the worker can keep. Displays with
+  more than 60 Hz get down to 60 first, before anything loses pixels. Work may take
   nine tenths of a refresh. A dear frame now and then does not count, and because processors make frames dearer
   when there are fewer of them, a slowed animation tries the faster rhythm early, but after each failure half as often.
   Tuned on [a real phone](../packages/visual/README.md#on-a-phone).
 - **Frames follow the display.** Chromium and Firefox call `requestAnimationFrame` of a worker for each refresh. WebKit
   has a timer of 15 ms there that knows nothing of the display
   ([bug 232918](https://bugs.webkit.org/show_bug.cgi?id=232918), open since 2021), so some refreshes get no frame and
-  others two. The worker tells by behaviour: only the timer passes the current time. Once WebKit follows the display
-  there as well, this never starts. Where it is a timer, the page notes when `requestAnimationFrame` calls it, 20 times
+  others two. The worker tells by behaviour: only the timer passes the current time. Sites that aren't cross-origin
+  isolated have clocks with whole milliseconds, where the display can look like that too. So the worker also compares
+  its own calls with those of the page: a timer drifts through them. Once WebKit follows the display there as well,
+  this never starts, or on such sites ends after one look. Where it is a timer, the page notes when `requestAnimationFrame` calls it, 20 times
   at first and then 4 times every other second, with no work in those calls and none at all while nothing plays or
   nobody looks. `clock.ts` finds the refreshes from that and sets its own timer, so that frames are done in the middle
   between two of them: the display takes them shortly before a call, and that is as far from both ends as it gets. It
   goes with Low Power Mode and other displays. Once the refreshes are known, a page that is called at another time does
   not move them: Safari does that for seconds after its layers were late once. Only when it stays so for 6 seconds, or
-  comes at another pace, are they looked for again.
+  comes at another pace, are they looked for again. On a busy page, where each look finds something else, they
+  get rarer: it must not be asked more because it is called late.
 - **Frames are drawn ahead.** At each refresh the worker first shows what it drew the last time, and then draws the next
   frame. So frames come at the same early moment whatever they cost, and one may take nearly a whole refresh, or longer
   now and then. It is one frame and no more, and the picture is not later than before: a frame is drawn for the time it
@@ -214,7 +232,7 @@ left out with a warning instead of having the page draw them.
 
 ## Size budget (gzip)
 
-Main-thread entry 3 KB, worker 7.25 KB, core 75.5 KB. Modules have their limits next to their names in
+Main-thread entry 3 KB, worker 8 KB, core 75.5 KB. Modules have their limits next to their names in
 `scripts/modules.txt`, about 5% above their size: raise one on purpose, or make two of it. Text without
 embedded glyphs loads another 2 KB (`fonts.js`) next to the worker, and files with images
 1.5 KB (`images.js`). `pnpm build` prints all of them, also with brotli. `std.json` is not used in the engine: its

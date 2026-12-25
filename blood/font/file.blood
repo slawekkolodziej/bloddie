@@ -1,0 +1,135 @@
+/// The file itself: which tables it has and where.
+namespace font
+
+pub struct Error { pub reason: str }
+
+/// A part of a file that is packed, which the host has to unpack: `inflate` or Brotli.
+@derive(Copy)
+pub struct Packed { pub brotli: bool, pub at: u32, pub len: u32, pub size: u32 }
+
+/// `how` is 1 for what WOFF2 has turned into something else.
+@derive(Copy)
+priv struct Table { tag: u32, at: u64, len: u64, how: u32 }
+
+priv const MOST_TABLES: u32 = 64
+/// Of one font. Those for Chinese, Japanese and Korean have up to 30 MB.
+pub const MOST_BYTES: u64 = 64 << 20
+
+priv const WOFF: u32 = 0x774F_4646
+priv const WOFF2: u32 = 0x774F_4632
+
+priv const T_HEAD: u32 = 0x6865_6164
+priv const T_HHEA: u32 = 0x6868_6561
+priv const T_HMTX: u32 = 0x686D_7478
+priv const T_MAXP: u32 = 0x6D61_7870
+priv const T_CMAP: u32 = 0x636D_6170
+priv const T_GLYF: u32 = 0x676C_7966
+priv const T_LOCA: u32 = 0x6C6F_6361
+priv const T_CFF: u32 = 0x4346_4620
+priv const T_CFF2: u32 = 0x4346_4632
+priv const T_NAME: u32 = 0x6E61_6D65
+priv const T_OS2: u32 = 0x4F53_2F32
+priv const T_FVAR: u32 = 0x6676_6172
+priv const T_KERN: u32 = 0x6B65_726E
+priv const T_GPOS: u32 = 0x4750_4F53
+priv const T_GSUB: u32 = 0x4753_5542
+
+/// The tags that WOFF2 has numbers for, in their order.
+priv const KNOWN: str = "cmapheadhheahmtxmaxpnameOS/2postcvt fpgmglyflocaprepCFF VORGEBDTEBLCgasphdmxkernLTSHPCLTVDMXvheavmtxBASEGDEFGPOSGSUBEBSCJSTFMATHCBDTCBLCCOLRCPALSVG sbixacntavarbdatblocbslncvarfdscfeatfmtxfvargvarhstyjustlcarmortmorxopbdproptrakZapfSilfGlatGlocFeatSill"
+
+priv const COLLECTION: u32 = 0x7474_6366
+priv const MOST_FONTS: u32 = 256
+
+/// How many fonts are in a file. They share most of what is in it.
+pub fn count(data: [u8]) -> u32 { if long(data, 0) == COLLECTION { std.num.min(long(data, 8), MOST_FONTS) } else { 1 } }
+
+/// What has to be unpacked before `open`, in the order in which it wants it.
+pub fn packed(data: [u8]) -> Vec<Packed> fails { Error } {
+    let all: Vec<Packed> = []
+    let total: u64 = 0
+    if long(data, 0) == WOFF {
+        for i in 0..woff_count(data)? {
+            let at = 44 + i.to_u64() * 20
+            let (len, size) = (long(data, at + 8), long(data, at + 12))
+            if len < size { all.push(Packed { brotli: false, at: long(data, at + 4), len, size }); total += size.to_u64() }
+        }
+    } else if long(data, 0) == WOFF2 {
+        let (tables, at) = woff2_tables(data)?
+        for t in tables { total += t.len }
+        all.push(Packed { brotli: true, at: at.to_u32(), len: long(data, 20), size: total.to_u32() })
+    }
+    if total > MOST_BYTES { fail Error { reason: "it is too large" } }
+    for p in all { if p.at.to_u64() + p.len.to_u64() > data.len() { fail Error { reason: "it is damaged" } } }
+    all
+}
+
+priv fn woff_count(data: [u8]) -> u32 fails { Error } {
+    let n = word(data, 12)
+    if n > MOST_TABLES { fail Error { reason: "it is damaged" } }
+    n
+}
+
+/// The tables by their place in what is unpacked, and where that starts in the file.
+priv fn woff2_tables(data: [u8]) -> (Vec<Table>, u64) fails { Error } {
+    let n = word(data, 12)
+    if n > MOST_TABLES { fail Error { reason: "it is damaged" } }
+    if long(data, 4) == COLLECTION { fail Error { reason: "it is a packed collection of fonts" } }
+    let at: u64 = 48
+    let from: u64 = 0
+    let all: Vec<Table> = []
+    for _ in 0..n {
+        let flags = byte(data, at)
+        at += 1
+        let tag: u32 = 0
+        if flags & 63 == 63 { tag = long(data, at); at += 4 } else { tag = long(std.bytes.of_str(KNOWN), (flags & 63).to_u64() * 4) }
+        let size = base128(data, mut at)
+        // Of glyf and loca, 3 means as they are, and of all others 0.
+        let outlines = tag == T_GLYF || tag == T_LOCA
+        let turned = flags >> 6 != if outlines { 3 } else { 0 }
+        if turned { size = base128(data, mut at) }
+        all.push(Table { tag, at: from, len: size.to_u64(), how: if turned { 1 } else { 0 } })
+        from += size.to_u64()
+    }
+    (all, at)
+}
+
+/// Seven bits in each byte, and whether more follow.
+@overflow(wrap)
+priv fn base128(data: [u8], mut at: u64) -> u32 {
+    let x: u32 = 0
+    for _ in 0u32..5 {
+        let b = byte(data, at)
+        at += 1
+        x = x << 7 | b & 127
+        if b < 128 { break }
+    }
+    x
+}
+
+/// Finds the tables. `unpacked` is what `packed` has asked for, one after the other, and gets behind the file.
+/// `which` counts the fonts of a collection.
+priv fn directory(mut data: Vec<u8>, unpacked: [u8], which: u32) -> Vec<Table> fails { Error } {
+    if data.len() > MOST_BYTES || unpacked.len() > MOST_BYTES { fail Error { reason: "it is too large" } }
+    let all: Vec<Table> = []
+    let start = data.len()
+    let head: u64 = if long(data, 0) == COLLECTION { long(data, 12 + which.to_u64() * 4).to_u64() } else { 0 }
+    let kind = long(data, head)
+    if kind == WOFF {
+        for i in 0..woff_count(data)? {
+            let at = 44 + i.to_u64() * 20
+            let (len, size) = (long(data, at + 8).to_u64(), long(data, at + 12).to_u64())
+            all.push(Table { tag: long(data, at), at: if len < size { start } else { long(data, at + 4).to_u64() }, len: size, how: 0 })
+            if len < size { start += size }
+        }
+    } else if kind == WOFF2 {
+        let (tables, _) = woff2_tables(data)?
+        for t in tables { all.push(Table { at: t.at + start, ..t }) }
+    } else if kind == 0x0001_0000 || kind == 0x4F54_544F || kind == 0x7472_7565 {
+        for i in 0..std.num.min(word(data, head + 4), MOST_TABLES) {
+            let at = head + 12 + i.to_u64() * 16
+            all.push(Table { tag: long(data, at), at: long(data, at + 8).to_u64(), len: long(data, at + 12).to_u64(), how: 0 })
+        }
+    } else { fail Error { reason: "it is no font file" } }
+    data.append_copy(std.slice.to_vec(unpacked))
+    all
+}

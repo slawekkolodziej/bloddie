@@ -1,12 +1,14 @@
 import { expect, test, type ConsoleMessage, type Page } from '@playwright/test'
 import vue from '@vitejs/plugin-vue'
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { build, createServer, type InlineConfig } from 'vite'
+import { build, createServer, preview, type InlineConfig } from 'vite'
+import { convert } from '../../core/src/apart.ts'
 import { compile, plan, scriptNeeds, type Compiled } from '../../core/src/compiled.ts'
 import type {} from '../../core/src/element.ts'
 import type { Attributes } from '../../core/src/elements.ts'
 import { loader } from '../../core/src/images.ts'
 import { conflict, follow } from '../../core/src/scripts.ts'
+import { font, sign } from '../../core/test/font.ts'
 import { kinds, watch } from '../../core/test/page.ts'
 import { serve } from '../../core/test/serve.ts'
 import { apart } from './pixels.ts'
@@ -250,6 +252,78 @@ test('a build takes what an earlier one has compiled, unless something is new', 
   expect((await compile(Buffer.from('{'), cache, load)).problem).toBeTruthy()
 })
 
+/** Pictures of 100 by 100, 10 frames at 30 per second, each of which was once compiled into something else. The compiler compares what it made. */
+const square = (x: number, k: number[], bm = 0) => ({
+  ty: 'gr',
+  it: [
+    { ty: 'rc', p: { a: 0, k: [x, 50] }, s: { a: 0, k: [40, 70] }, r: { a: 0, k: 0 } },
+    { ty: 'fl', bm, c: { a: 0, k }, o: { a: 0, k: 100 } },
+    { ty: 'tr' },
+  ],
+})
+const shape = (ks: object, shapes: object[], more = {}) => ({ ty: 4, ind: 1, ip: 0, op: 10, st: 0, ks, shapes, ...more })
+const corners = (t: number, ...v: number[][]) => ({ t, h: 1, s: [{ c: true, v, i: v.map(() => [0, 0]), o: v.map(() => [0, 0]) }] })
+const HARD: Record<string, { layers: object[]; assets?: object[] }> = {
+  'a layer in a turned composition has a place of its own': {
+    layers: [{ ty: 0, ind: 1, refId: 'a', w: 100, h: 100, ip: 0, op: 10, st: 0, ks: { r: { a: 0, k: 20 }, p: { a: 0, k: [60, 40] }, a: { a: 0, k: [50, 50] } } }],
+    assets: [{ id: 'a', layers: [shape({ p: { a: 0, k: [20, 10] } }, [square(25, [1, 0, 0])])] }],
+  },
+  'what jumps between two frames jumps there': {
+    layers: [shape({ p: { a: 1, k: [{ t: 0, s: [-20, 0], h: 1 }, { t: 3.4, s: [20, 0], h: 1 }, { t: 6.7, s: [0, 0] }] } }, [square(50, [1, 0, 0])])],
+  },
+  'a mask gets other corners': {
+    layers: [
+      shape({}, [square(50, [1, 0, 0])], {
+        hasMask: true,
+        masksProperties: [{ mode: 'a', inv: false, o: { a: 0, k: 100 }, pt: { a: 1, k: [corners(0, [0, 0], [90, 0], [90, 90], [0, 90]), corners(5, [0, 0], [90, 0], [0, 90])] } }],
+      }),
+    ],
+  },
+  'a color that is mixed sees what is in its own layer only': {
+    layers: [shape({ o: { a: 0, k: 40 } }, [square(60, [0, 1, 0], 1)]), shape({}, [square(40, [1, 0, 0])])],
+  },
+  'a line grows from nothing, and is nothing again': {
+    layers: [
+      shape({}, [
+        {
+          ty: 'gr',
+          it: [
+            { ty: 'sh', ks: { a: 0, k: { c: false, v: [[20, 20], [80, 80]], i: [[0, 0], [0, 0]], o: [[0, 0], [0, 0]] } } },
+            { ty: 'tm', m: 1, o: { a: 0, k: 0 }, s: { a: 1, k: [{ t: 5, s: [0], i: { x: [0.6], y: [1] }, o: { x: [0.3], y: [0] } }, { t: 9, s: [100] }] }, e: { a: 1, k: [{ t: 1, s: [0], i: { x: [0.6], y: [1] }, o: { x: [0.3], y: [0] } }, { t: 5, s: [100] }] } },
+            { ty: 'st', lc: 2, lj: 2, w: { a: 0, k: 12 }, c: { a: 0, k: [0, 0, 1] }, o: { a: 0, k: 100 } },
+            { ty: 'tr' },
+          ],
+        },
+      ]),
+    ],
+  },
+}
+
+test('what is hard to compile looks as in the engine', async ({ browserName }) => {
+  test.skip(browserName !== 'chromium', 'no browser takes part')
+  for (const [name, it] of Object.entries(HARD)) {
+    const made = await convert(Buffer.from(JSON.stringify({ w: 100, h: 100, fr: 30, ip: 0, op: 10, ...it })), { film: true })
+    expect.soft(made.filmProblem, name).toBeUndefined()
+    expect.soft(made.film?.facts.off, name).toBeLessThanOrEqual(1)
+  }
+})
+
+test('no file holds up a build: what takes too long is given up, and others go on', async ({ browserName }) => {
+  test.skip(browserName !== 'chromium', 'no browser takes part')
+  const hero = readFileSync(new URL('../example/hero.json', import.meta.url))
+  let turns = 0
+  const beat = setInterval(() => turns++, 5)
+  const all = await Promise.allSettled([
+    convert(hero, { film: true }, 1),
+    ...Array.from({ length: 6 }, () => convert(hero, { film: true })),
+    convert(Buffer.from('{}'), { film: true }),
+    convert(hero, { film: true }),
+  ])
+  clearInterval(beat)
+  expect(all.map((it) => (it.status === 'rejected' ? it.reason.message : !!it.value.film))).toEqual(['it takes more than 0.001 s to compile', ...Array(6).fill(true), 'it is not a Lottie file', true])
+  expect(turns, 'the process does other things meanwhile').toBeGreaterThan(5)
+})
+
 test('development shows what a build will, and a build says what became of each', async ({ page }, info) => {
   const root = info.outputPath('site') + '/'
   mkdirSync(root, { recursive: true })
@@ -284,5 +358,51 @@ test('development shows what a build will, and a build says what became of each'
   expect(text).toMatch(/hero\.json: compiled for raster, [\d.]+ KB -> [\d.]+ KB, picture/)
   expect(text).toMatch(/hero\.json: compiled for canvas/)
   expect(text).toMatch(/hero\.json is not compiled: it has a theme/)
+  rmSync(root, { recursive: true })
+})
+
+test('text in fonts of the project goes where the engine puts it, and slots keep their values', async ({ page }, info) => {
+  const root = info.outputPath('site') + '/'
+  mkdirSync(root + 'fonts', { recursive: true })
+  writeFileSync(root + 'fonts/sample.woff2', font({}, 'woff2'))
+  const slotted = { slots: { ink: { p: { a: 0, k: [0, 0.4, 1] } } } }
+  const text = { ...sign('AV xA VAV AxxA', { doc: { sz: [180, 150], ps: [0, -60], j: 2, lh: 45, s: 40 } }), ...slotted }
+  text.layers.push({ ...text.layers[0], ty: 4, shapes: [{ ty: 'gr', it: [{ ty: 'rc', p: { a: 0, k: [90, -70] }, s: { a: 0, k: [60, 20] }, r: { a: 0, k: 0 } }, { ty: 'fl', c: { sid: 'ink' }, o: { a: 0, k: 100 } }, { ty: 'tr' }] }] } as any)
+  // The engine only knows what is in the animation or on the machine.
+  const live = structuredClone(text)
+  Object.assign(live.fonts.list[0]!, { origin: 3, fPath: `data:font/ttf;base64,${font().toString('base64')}` })
+  const tag = (name: string, more = '') => `<!doctype html><body style="margin:0"><bloddie-player src="./${name}.json" style="width:400px;height:400px" ${more}></bloddie-player>`
+  for (const [name, it] of Object.entries({ text, live })) writeFileSync(`${root}${name}.json`, JSON.stringify(it))
+  writeFileSync(root + 'text.html', tag('text'))
+  writeFileSync(root + 'live.html', tag('live', 'render="engine"'))
+  writeFileSync(root + 'change.html', tag('text', 'id="it"') + `<script type="module">document.querySelector('#it').player.setSlot('ink', { k: [1, 0, 0] })</script>`)
+  const { default: bloddie } = (await import('../dist/index.js' as string)) as typeof import('../src/index.ts')
+  const said: string[] = []
+  const say = (text: string) => void said.push(text)
+  const logger = { info: say, warn: say, warnOnce: say, error: () => {}, clearScreen: () => {}, hasErrorLogged: () => false, hasWarned: false }
+  const plugins = [bloddie({ css: false, fonts: './fonts' })]
+  await build({ root, configFile: false, customLogger: logger, cacheDir: root + 'cache', build: { rollupOptions: { input: ['text', 'live', 'change'].map((name) => `${root}${name}.html`) } }, plugins })
+  const lines = said.join('\n')
+  expect(lines).toMatch(/text\.json: compiled for raster, .*, text from sample\.woff2, slots stay as they are in the file/)
+  expect(lines).toMatch(/text\.json: engine, .* not compiled: a script needs it for setSlot\(\)/)
+  // Its first picture would have a font that the engine does not have.
+  expect(readFileSync(root + 'dist/change.html', 'utf8')).not.toMatch(/<img[^>]*data-still/)
+  expect(readFileSync(root + 'dist/live.html', 'utf8')).toMatch(/<img[^>]*data-still/)
+  const server = await preview({ root, configFile: false, logLevel: 'error', preview: { host: '127.0.0.1', port: 0 } })
+  try {
+    const shots: Buffer[] = []
+    for (const name of ['text', 'live']) {
+      await page.goto(`${server.resolvedUrls!.local[0]}${name}.html`)
+      await ready(page)
+      await page.evaluate(() => document.querySelector('bloddie-player')!.player!.seek(30))
+      await page.waitForTimeout(500)
+      shots.push(await page.screenshot())
+    }
+    const { mean, visible } = await apart(page, shots[0]!, shots[1]!)
+    expect(mean).toBeLessThan(0.5)
+    expect(visible).toBeLessThan(0.003)
+  } finally {
+    await server.close()
+  }
   rmSync(root, { recursive: true })
 })
