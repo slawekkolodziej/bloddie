@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import { expect, test, type Stand } from './helpers.ts'
 
@@ -348,3 +349,45 @@ test('the element has it as an attribute', async ({ page }) => {
   await page.waitForTimeout(100)
   expect(await states(page)).toEqual(['left', 'right'])
 })
+
+/** Files that people have made, and what dotlottie-web 0.85 does with them after the same input. */
+const real: Record<string, [machine: string, input: (page: Page) => Promise<unknown>, states: string[], timeout?: number]> = {
+  'real/illustration-app/movistrato-faro-Toogle.lottie': ['StateMachine1', async (page) => {
+    // The sun is in the left half, and nothing is in the corner.
+    await page.mouse.click(2, 2)
+    await page.mouse.click(35, 50)
+    await expect.poll(async () => (await states(page)).at(-1)).toBe('Night Idle')
+    await page.mouse.click(65, 50)
+  }, ['Day Idle', 'Day to Night', 'Night Idle', 'Night to Day', 'Day Idle']],
+  'suites/LottieFiles-dotlottie-ios-adding-guests.lottie': ['StateMachine1', (page) => page.evaluate(() => {
+    const [player] = window.players
+    for (const [event, count] of [['increased', 1], ['increased', 2], ['decreased', 1]] as const) {
+      player!.stateMachineSetInput('counter', count)
+      player!.stateMachineFireEvent(event)
+    }
+  }), ['GLOBAL STATE', '1', '2', '2_1']],
+  'suites/LottieFiles-dotlottie-rs-elapsed_time.lottie': ['timer', async () => {}, ['1', '2', '3', '4']],
+  'suites/LottieFiles-dotlottie-rs-set_random.lottie': ['random', async () => {}, ['dice', 'countdown', 'timer']],
+  'suites/LottieFiles-dotlottie-rs-sm-tween.lottie': ['StateMachine1', (page) => page.evaluate(() => window.players[0]!.stateMachineSetInput('seg', true)), ['GLOBAL STATE', 'Fwd', 'A-Fwd'], 12_000],
+  'suites/afromero-kin3o-mascot.lottie': ['mascot-sm', async (page) => {
+    await page.mouse.move(50, 50)
+    await page.mouse.move(300, 300)
+  }, ['idle_state', 'hover_state', 'idle_state']],
+}
+
+for (const [name, [machine, input, expected, timeout = 8000]] of Object.entries(real)) {
+  test(`${name.replace(/.*\//, '')} goes through its states`, async ({ stand, page }) => {
+    const file = new URL(`../../../corpus/${name}`, import.meta.url)
+    test.skip(!existsSync(file), 'the corpus is not here')
+    test.slow()
+    await put(page, readFileSync(file).toString('base64'), { stateMachine: machine })
+    await expect.poll(async () => (await states(page)).length).toBeGreaterThan(0)
+    if (/Toogle|mascot/.test(name)) {
+      await expect.poll(() => stand.requests.filter((url) => /interact/.test(url)).length).toBe(1)
+      await page.waitForTimeout(300)
+    }
+    await input(page)
+    await expect.poll(async () => (await states(page)).slice(0, expected.length), { timeout }).toEqual(expected)
+    expect((await page.evaluate(() => window.events)).filter(([, type]) => /error/i.test(type))).toEqual([])
+  })
+}

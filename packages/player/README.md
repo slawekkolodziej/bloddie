@@ -13,12 +13,12 @@ animation on the page. Nothing is downloaded until an animation is about to scro
 
 Size the element with CSS. `width` and `height` only reserve the aspect ratio, so nothing shifts when
 the file arrives. Every option below is an attribute in kebab-case: `frame-rate="file"`,
-`segment="10,60"`, `align="0.5 1"`. The element fires `ready`, `loop`, `complete`, `frame` and `error`
-as events with the value in `detail`, and `element.player` is the `Player` behind it.
+`segment="10,60"`, `align="0.5 1"`. The element fires `ready`, `loop`, `complete`, `frame`, `error`
+and those of [state machines](#state-machines) as events with the value in `detail`, and `element.player` is the `Player` behind it.
 
 ## React, Vue and Svelte
 
-A component for each, with the options below as props and the events `ready`, `loop`, `complete`, `frame` and `error`, whose handlers get the value itself. `src` is a URL, or what a
+A component for each, with the options below as props and the events `ready`, `loop`, `complete`, `frame`, `error` and those of [state machines](#state-machines) (`onStateMachineTransition`), whose handlers get the value itself. `src` is a URL, or what a
 [plugin](../vite) makes of a file: compiled, CSS, or for the engine. All other props go to the element. Give `width` and `height` with a URL, so that nothing moves when the file arrives.
 
 React 18 and 19, also in server components:
@@ -97,6 +97,8 @@ player.on('error', (error) => showPlaceholder(error))
 | `reducedMotion` | `'respect'` | shows a still instead of autoplaying; or `'ignore'` |
 | `maxPixelRatio`, `maxPixels` | `2`, `2073600` | limits of the canvas resolution, which is what drawing costs |
 | `adaptiveResolution` | `true` | while the device cannot keep up otherwise, draws down to 0.7 of the pixels on each side before it draws fewer frames. Whatever stands still is sharp. `false` always draws all of them; as an attribute, `adaptive-resolution="false"` |
+| `stateMachine` | what the file says | the name of a [state machine](#state-machines) of a `.lottie` file, `true` for its first one, or `null` for none |
+| `openUrls` | `false` | whether a state machine may open web pages: `true`, or a list of hosts |
 | `preload` | `'300px'` | how far from the viewport loading starts |
 | `priority` | `'low'` | `'high'` downloads before the photos of the page, [see below](#an-animation-that-is-the-first-thing-to-see); as an attribute, `priority` alone is enough |
 
@@ -110,6 +112,7 @@ attribute. The color it wants behind it is in `info.background`; drawing that is
 | `set(options)` | changes any option but `src`, `autoplay`, `preload` and `priority` |
 | `setSpeed(n)`, `setSegment(s)` | shorthands |
 | `setSlot(name, value)` | overrides a slot, `{ k: [1, 0, 0] }`; `null` resets it |
+| `stateMachineStart(name)`, `stateMachineStop()`, `stateMachineSetInput(name, value)`, `stateMachineFireEvent(name)` | [see below](#state-machines) |
 | `on(event, handler)` | returns a function that stops listening |
 | `destroy()` | frees everything; the canvas can be given to a new `Player` |
 
@@ -117,6 +120,51 @@ attribute. The color it wants behind it is in `info.background`; drawing that is
 time out of sight are delivered on return.
 
 A canvas belongs to the worker once its animation loads, so it cannot have a context of its own.
+
+## State machines
+
+A `.lottie` file can have state machines: which part plays, and what clicks, the pointer, time or your code change about
+that. They cost nothing until one is used, and then 24 KB once per page.
+
+```html
+<bloddie-player src="toggle.lottie" state-machine="switch" width="200" height="100"></bloddie-player>
+```
+
+```js
+const player = new Player(canvas, { src: 'toggle.lottie', stateMachine: 'switch' })
+player.on('stateMachineStateEntered', ({ state }) => console.log(state))
+player.stateMachineSetInput('on', true) // a boolean, a number or a string, as the input has it
+player.stateMachineFireEvent('reset')
+```
+
+`state-machine` alone takes the one that the file starts with, or its first. A file that names one to start with uses it
+without being asked, which few do; `stateMachine: null` or `state-machine="false"` says no.
+
+While a machine runs, it decides what plays: `autoplay` counts for nothing, and each state sets `speed`, `direction`, `loop`,
+`bounce` and `segment` anew. `play()`, `pause()` and `seek()` work until the next state. After `stateMachineStop()` the animation stays
+where it is, with your options again.
+
+| Event | `detail` |
+|---|---|
+| `stateMachineStart`, `stateMachineStop` | |
+| `stateMachineTransition` | `fromState`, `toState` |
+| `stateMachineStateEntered`, `stateMachineStateExit` | `state` |
+| `stateMachineCustomEvent` | `eventName`, from an action of the machine |
+| `stateMachineBooleanInputValueChange`, and the same with `Numeric` and `String` | `inputName`, `oldValue`, `newValue` |
+| `stateMachineInputFired` | `inputName` |
+| `stateMachineError` | `error`: no such machine or input, or it went in circles and was stopped |
+
+They have the names and details of dotlottie-web. Without a listener, no messages are sent, and errors go to the console.
+
+- **Links** stay closed until you allow them: `openUrls: ['example.com']`, or `open-urls="example.com"`. Then only `http` and `https`, and
+  only right after the user has clicked or pressed a key.
+- **Less motion**: machines run for who wants that, too, but states that loop for ever stand still on their first frame.
+- **Out of sight** nothing happens, and time for the machine stands still.
+- A blend from one state to the next moves points, colors and sizes from where they are to where the next state begins. As the specification
+  has it, nothing else counts until that is over: dotlottie-web follows a change of mind in the middle.
+- Exit actions also run where a global state leads on, which the specification has and dotlottie-web leaves out.
+- State machines of dotLottie version 1 are not supported. dotlottie-web has dropped them, too.
+- With a [plugin](../vite), a file whose machine is used gets the engine; the report of the build says so.
 
 ## An animation that is the first thing to see
 
@@ -157,7 +205,8 @@ configure({ workerUrl: '/static/worker.js', wasmUrl: '/static/engine.wasm' })
 ```
 
 Keep the files of the package together. Next to `engine.wasm` are its modules (`shapes.wasm`, `fx.wasm`,
-`warp.wasm`, `text.wasm`, `zip.wasm`, `images.wasm`), next to `worker.js` are `fonts.js` and `images.js`, and next to `index.js` is `svg.js`. Each is
+`warp.wasm`, `text.wasm`, `zip.wasm`, `images.wasm`, `expr.wasm`, `machine.wasm`), next to `worker.js` are `fonts.js`, `images.js` and `machine.js`, and next to `index.js` are `svg.js` and
+`interact.js`. Each is
 downloaded only when an animation needs it. If one is missing, the animation plays without that feature
 and says so in the `warnings` of `ready`.
 

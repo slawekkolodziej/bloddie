@@ -47,7 +47,7 @@ Where that is not possible, a message says why, and the next one gets it.
 **CSS** is for files that allow it and are cheap. `bloddie({ css: false })` never chooses it by itself, and
 `bloddie({ css: { most, page, elements, area } })` changes what is cheap: bytes of gzip for one animation (10,240) and for a page
 (30,720), elements (25), and how many times the picture they may cover together (8). It cannot do `play()`, `seek()` and all
-that scripts want, events, `fit="fill"`, a `segment` that is the name of a marker, `frame-rate`, and elements without `autoplay`.
+that scripts want, events, `fit="fill"`, a `segment` that is the name of a marker, `frame-rate`, state machines, and elements without `autoplay`.
 
 **Slots and themes** change colors in compiled files, too: fills and strokes of a single color that does not move. A `theme` that no script changes is part of the file and costs nothing.
 Where a script uses `setSlot()` or themes, the page gets a player that is 0.5 KB larger and the file about 0.1 KB. Slots for anything else keep the values that they have in the file, and
@@ -57,6 +57,7 @@ the report says so; where a script changes one of them, or puts on a theme that 
 `seek()`, `speed`, `loop`, segments, markers, events, `priority`, less motion. A page needs the engine if
 
 - a file does not fit: it has rare layer styles, text in a font [that the build does not have](#fonts), or looks different when compiled;
+- a [state machine](../player#state-machines) plays a file: an element has `state-machine`, a script starts one, or the file says that it starts with one and the element does not say `state-machine="false"`;
 - a script changes more than colors with `setSlot()` or a theme, reads `info.warnings`, or gives an element another `src`;
 - a script brings the engine or makes players of its own: it imports `bloddie`, or an animation with `?bloddie` alone, or creates a `<bloddie-player>`;
 - an element has a `src` that is not a file of the project.
