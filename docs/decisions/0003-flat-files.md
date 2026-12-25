@@ -101,7 +101,7 @@ wasm one after the other. No variant of ours blocked the page or moved its layou
 ## What it cannot do
 
 Slots, themes, another `src` set by a script, `info.warnings`, and players that scripts make themselves. The build finds these in the scripts of the page
-and takes the engine.
+and takes the engine. What it cannot see gives an error once, with what to write instead. The worker says it, so the page's script is no larger for it.
 
 ## Imports
 
@@ -110,6 +110,8 @@ and takes the engine.
 - **One player for all chunks.** The build knows all imports before it names its files, and takes the smallest rasterizer that has the parts of all, tags on the same pages included. Vite gets
   the names in `renderChunk`, before it hashes the chunks; Rspack and webpack build the module that starts the player once more in `finishMake`. Astro's finished
   pages come after its scripts, so all imports of its pages count.
+- **One script for tags and imports.** Vite and Astro make a chunk of what starts the player, and tags use that. Rspack and webpack cannot add a chunk that entries share
+  once their modules are known, so there it is loaded twice, 4.5 KB.
 - **Two players stop the build**: each entry and page is followed through all its imports, also those that load later, for the engine and for compiled files.
 - **What a server puts together** only the browser sees. The second of two gives an error in the console and stays a picture. It does not see `new Player()` from
   `bloddie`, as the player itself knows nothing of compiled files.

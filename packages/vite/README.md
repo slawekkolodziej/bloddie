@@ -136,7 +136,8 @@ them; development takes the one with everything. **A page can only have one play
 - a compiled import on a page with a tag that needs the engine,
 - a compiled import of a file that cannot be compiled.
 
-Themes, `setSlot()` and another `src` do nothing for a compiled import, and no build notices that.
+Themes, `setSlot()` and another `src` do nothing for a compiled import, and no build notices that. It fires `error`, or the console has it if nobody listens: once for
+each, with what to write instead.
 
 What decides about the first frame goes into the query, too: `loop`, `segment=10,60`, `direction=-1`, or a frame itself, `still=42`. The import has `src`, `width`,
 `height`, `still` (a URL) and `stillFrame`. For TypeScript, add `/// <reference types="@bloddie/vite/types" />`, and put `render` last.

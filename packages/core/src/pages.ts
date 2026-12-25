@@ -27,6 +27,8 @@ export interface Page {
   shares?: boolean
   /** The URL that a file of the player has got, for `priority`. */
   part?(name: string): string | undefined
+  /** The script that starts the player for compiled imports, if it is a file of its own. Else tags bring theirs. */
+  app?: string
   /** The page has the styles of the pictures already. */
   styled?: boolean
 }
@@ -162,7 +164,7 @@ export async function fill(html: string, page: Page, choices: Choices) {
         if (app && !plays(app.build, film)) throw new Error(`${choices.name(path)} came too late: the player of the page was chosen before, for what its scripts import. Import it in one of them with "?bloddie&render=${app.backend}", too.`)
         animation.src = page.put?.(it.name + '.bin', data) ?? `data:application/octet-stream;base64,${Buffer.from(data).toString('base64')}`
         // It finds the other two by its own tag; see packages/tiny/src/page.ts.
-        start = `<script type="module" src="${ours(files.page)}" data-bloddie data-worker-url="${ours(files.worker)}" data-wasm-url="${ours(files.wasm)}"></script>`
+        start = app && page.app ? `<script type="module" src="${page.app}"></script>` : `<script type="module" src="${ours(files.page)}" data-bloddie data-worker-url="${ours(files.worker)}" data-wasm-url="${ours(files.wasm)}"></script>`
       } else if (page.put) animation.src = page.put(it.name + it.extension, it.data)
       if (it.still) {
         animation.stillFrame = it.still.frame

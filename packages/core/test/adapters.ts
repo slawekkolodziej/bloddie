@@ -120,9 +120,11 @@ function pack(name: 'rspack' | 'webpack' | 'webpack-html', pages: Pages = cases,
       return { folder: `${root}dist/`, said: all }
     },
     async dev(hot) {
-      const found = await load('rspack', name === 'rspack' ? '@rspack/dev-server' : 'webpack-dev-server')
-      const RspackDevServer = found.RspackDevServer ?? found.default
-      const server = new RspackDevServer({ host: '127.0.0.1', port: 0, static: false, ...(!hot && { hot: false, liveReload: false, webSocketServer: false, client: false }) }, await start('development', hot))
+      const { RspackDevServer } = await load('rspack', '@rspack/dev-server')
+      const compiler = await start('development', hot)
+      // Then it serves webpack as well, whose own server would bring 1600 lines of lockfile.
+      compiler.rspack ??= compiler.webpack
+      const server = new RspackDevServer({ host: '127.0.0.1', port: 0, static: false, ...(!hot && { hot: false, liveReload: false, webSocketServer: false, client: false }) }, compiler)
       const ready = new Promise((done) => server.compiler.hooks.done.tap('test', done))
       await listen(() => Promise.all([server.start(), ready]))
       return { url: `http://127.0.0.1:${(server.server.address() as AddressInfo).port}/`, close: () => server.stop() }
@@ -179,8 +181,15 @@ function astro(pages: Pages = cases, folder = 'shared'): Adapter {
     name: 'astro', files: `${root}src/pages/_parts/`, path: (page) => page,
     async build() {
       const { build } = await load('astro', 'astro')
-      const [, said] = await listen(async () => build(await config()))
-      return { folder: `${root}dist/`, said }
+      // Astro keeps its own files in the working directory if the site is not below it, and there builds delete those of each other.
+      const before = process.cwd()
+      process.chdir(root)
+      try {
+        const [, said] = await listen(async () => build(await config()))
+        return { folder: `${root}dist/`, said }
+      } finally {
+        process.chdir(before)
+      }
     },
     async dev(hot) {
       const { dev } = await load('astro', 'astro')
