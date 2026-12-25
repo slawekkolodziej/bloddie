@@ -93,7 +93,8 @@ test('it works with the keyboard alone', async ({ page }) => {
   await page.keyboard.press('Escape')
   await expect(page.locator('iframe')).toHaveCount(0, { timeout: 20_000 })
   await expect(page.locator('#rhesus')).toBeFocused()
-  expect(await page.evaluate(() => scrollY)).toBe(top)
+  // Firefox rounds.
+  expect(Math.abs((await page.evaluate(() => scrollY)) - top)).toBeLessThanOrEqual(1)
 })
 
 test('a click, a drag and who wants less motion do not open it', async ({ page, browser, url }) => {

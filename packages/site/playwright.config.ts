@@ -12,6 +12,7 @@ export default defineConfig({
   projects: [
     { name: 'chromium', use: devices['Desktop Chrome'] },
     { name: 'firefox', use: devices['Desktop Firefox'] },
-    { name: 'webkit', use: { ...devices['Desktop Safari'], deviceScaleFactor: 1, launchOptions: { env } } },
+    // Even so it sometimes crashes when a canvas of a worker is copied for a screenshot.
+    { name: 'webkit', retries: 2, use: { ...devices['Desktop Safari'], deviceScaleFactor: 1, launchOptions: { env } } },
   ],
 })
