@@ -172,7 +172,7 @@ export async function run(animation: Animation) {
       Object.assign(current.options, { speed: Math.abs(speed), direction: speed < 0 ? -1 : 1, loop: !loops || loops, bounce: !!bounce })
     }
     if (tweening === how > 1) return
-    tweening = how > 1
+    tweening = current.blends = how > 1
     if (tweening) {
       // Nobody can follow the frames of a tween, so they are none.
       frames = current.listens & Listen.Frame
@@ -226,12 +226,13 @@ export async function run(animation: Animation) {
         // Also for a new engine, if this one breaks.
         other.bytes = async () => named
         other.slots = slots
+        // Its images are wanted at that size.
+        other.resize(...target)
         if (!(await other.open(engine, other.bytes(), alive))) return
         const { theme } = options
         if (theme && !other.info!.themes.includes(theme)) delete other.options.theme
         // This is its machine already.
         delete other.options.stateMachine
-        other.resize(...target)
         for (const step of other.setup(false)) wake(step)
         other.options.stateMachine = stateMachine
         for (const [key, old] of others) {
@@ -250,8 +251,8 @@ export async function run(animation: Animation) {
     if (next && next !== current) {
       const last = current
       const { visible, listens, target } = last
-      Object.assign(next, { visible, listens, machine, dirty: true })
-      Object.assign(last, { machine: undefined, playing: false })
+      Object.assign(next, { visible, listens, machine, dirty: true, heir: undefined })
+      Object.assign(last, { machine: undefined, playing: false, heir: next })
       last.drop()
       last.evict()
       unwatch(last)
@@ -270,10 +271,13 @@ export async function run(animation: Animation) {
     }
   }
 
-  function input(name: string, value?: boolean | number | string) {
-    if (value === undefined) tell(Do.Fire, 0, 0, name)
-    else if (typeof value === 'string') tell(Do.Text, 0, 0, name, encode(value))
-    else tell(typeof value === 'number' ? Do.Number : Do.Flag, +value, 0, name)
+  /** Takes what the page has sent. */
+  function input() {
+    for (const [, , name, value] of current.inputs.splice(0)) {
+      if (value === undefined) tell(Do.Fire, 0, 0, name)
+      else if (typeof value === 'string') tell(Do.Text, 0, 0, name, encode(value))
+      else tell(typeof value === 'number' ? Do.Number : Do.Flag, +value, 0, name)
+    }
   }
 
   /** Something came to an end. Answers what of it the page should hear. */
@@ -335,6 +339,6 @@ export async function run(animation: Animation) {
   // It may be out of view.
   const calm = wake(undefined, animation) && animation.options.reducedMotion !== 'ignore'
   tell(Do.Start, 0, +calm)
-  for (const args of animation.inputs.splice(0)) input(...args)
+  input()
   return machine
 }

@@ -26,6 +26,7 @@ Every function answers a negative `i32` on failure: `-1` bad handle or id, `-2` 
 | `bl_glyph_want(h, id, index: u32, mut out: [u8], mut nums: [f32]) -> i32` | Request `index` for text the last render lacked: byte length of its UTF-8, copied if it fits, with `nums = slot, font, font size, line width` in pixels of the picture. `-5` past the last one. |
 | `bl_glyph(h, id, slot: u32, w: u32, height: u32, pixels: [u8], nums: [f32]) -> i32` | Answers a request; `nums = advance, left, top`. Answers 1, or 0 if nobody waits for it any more. See below. |
 | `bl_slot(h, id, name: [u8], json: [u8]) -> i32` | Overrides a slot with a Lottie property value (`{"k": ...}`). Empty `json` resets it. |
+| `bl_sound(h, data: [u8], name: [u8], mut out: [u32]) -> i32` | What sounds in a file, or a file out of an archive. Byte length of the answer, copied if it fits. See below. |
 | `bl_theme(h, id, name: [u8]) -> i32` | Puts on a theme of the archive; empty takes it off. Overrides from `bl_slot` stay on top. `-5` if there is none of that name. |
 | `bl_machine(h, id, machine: u64, op: u32, a: f32, b: f32, name: [u8], value: [u8], mut out: [u8]) -> i32` | State machines; see below. Only in the module `machine`. |
 
@@ -104,6 +105,26 @@ without images, at once.
   render waited for is not taken back before it is drawn, not even after command 9.
 - Equal pixels are kept once, whichever animations they are for.
 - What `bl_string` tells about an image from an archive is gone once it was supplied.
+
+## Sounds
+
+The engine only knows when which sound plays; loading, decoding and playing them is up to the host. `bl_sound` looks at the
+bytes of a file again and keeps nothing, so an animation costs nothing more until somebody wants to hear it. It takes the
+module `sound` for JSON and `zip` for an archive or gzip, and answers `-5` without. `bl_needs` never asks for `sound`.
+
+- **JSON** gives a score: the number of files and of notes, and the frame rate; for each file four numbers, which say at
+  which byte its folder `u` starts, how long that is, and the same for its name `p`, with JSON escapes still in them; and for
+  each note `file, joined, from, to, at, rate, gain, gain to`. The first two of a note are `u32`, the others `f32`.
+- **A note** is a piece of a sound between two frames that plays at one speed, with a volume that changes evenly. `at` is
+  where in the sound it starts, in seconds; a negative `rate` plays backwards from there. One that is `joined` goes on with
+  the note before, without a gap. Together they stay within 4 ms and 1% of volume of what the file says.
+- **An archive** answers its JSON for an empty `name`, else its file of that name, whatever folder that is in.
+
+What is inside follows lottie-web: a layer of type 6 sounds from `ip` to `op`, inside of those of the precomps around it; `st`,
+`sr` and `tm` say where in the sound it is; `au.lv` is the volume in percent, of which the left channel counts. Only where
+a level is ever below 0 it is in decibels, as After Effects has it and its plugin can write it. Hidden layers are silent. Where time
+stands still or is faster than 8 times, there is silence. A file has up to 64 sounding layers, counted once for each use
+of their precomp, and 4096 notes.
 
 ## Text without embedded glyphs
 

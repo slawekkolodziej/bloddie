@@ -100,6 +100,7 @@ player.on('error', (error) => showPlaceholder(error))
 | `adaptiveResolution` | `true` | while the device cannot keep up otherwise, draws down to 0.7 of the pixels on each side before it draws fewer frames. Whatever stands still is sharp. `false` always draws all of them; as an attribute, `adaptive-resolution="false"` |
 | `stateMachine` | what the file says | the name of a [state machine](#state-machines) of a `.lottie` file, `true` for its first one, or `null` for none |
 | `openUrls` | `false` | whether a state machine may open web pages: `true`, or a list of hosts |
+| `sound`, `volume` | `false`, `1` | plays the sounds in the file, [see below](#sound); `volume` is `0` to `1` |
 | `preload` | `'300px'` | how far from the viewport loading starts |
 | `priority` | `'low'` | `'high'` downloads before the photos of the page, [see below](#an-animation-that-is-the-first-thing-to-see); as an attribute, `priority` alone is enough |
 
@@ -159,6 +160,7 @@ They have the names and details of dotlottie-web. Without a listener, no message
 
 - **Links** stay closed until you allow them: `openUrls: ['example.com']`, or `open-urls="example.com"`. Then only `http` and `https`, and
   only right after the user has clicked or pressed a key.
+- **Sound**: with `sound`, each state is heard as it plays, and a blend is silent.
 - **Less motion**: machines run for who wants that, too, but states that loop for ever stand still on their first frame.
 - **Out of sight** nothing happens, and time for the machine stands still.
 - A blend from one state to the next moves points, colors and sizes from where they are to where the next state begins. As the specification
@@ -166,6 +168,23 @@ They have the names and details of dotlottie-web. Without a listener, no message
 - Exit actions also run where a global state leads on, which the specification has and dotlottie-web leaves out.
 - State machines of dotLottie version 1 are not supported. dotlottie-web has dropped them, too.
 - With a [plugin](../vite), a file whose machine is used gets the engine; the report of the build says so.
+
+## Sound
+
+A file with sound is silent until you say so, with `sound: true` or the attribute `sound`. Nothing is loaded for it before that.
+
+```js
+const player = new Player(canvas, { src: 'party.json', autoplay: true, sound: false })
+button.onclick = () => player.set({ sound: true })
+```
+
+- Browsers allow sound only after a click, a tap or a key, anywhere on the page. Until then the picture plays alone, and then the sound joins it in the right place.
+- Say `sound: false` if a button will turn it on: that loads 1.5 KB ahead, so that the first click is enough in Safari, too. Leave `sound` out if the page never uses it.
+- It is heard only while the animation plays forwards and can be seen, also with `offscreen: 'continue'` and `hiddenTab: 'continue'`. Another speed changes the pitch.
+- Sounds can be in the JSON, in the archive, or in files next to the JSON, up to 16 MB each, in any format that the browser knows. MP3 works everywhere. One that cannot be
+  loaded is left out, with a warning in the console.
+- With a build plugin, an animation with `sound` gets the engine; compiled files and CSS are silent. The report says so. Put its sounds into the JSON or use a
+  `.lottie`: the plugins do not copy files next to it.
 
 ## An animation that is the first thing to see
 
@@ -206,8 +225,8 @@ configure({ workerUrl: '/static/worker.js', wasmUrl: '/static/engine.wasm' })
 ```
 
 Keep the files of the package together. Next to `engine.wasm` are its modules (`shapes.wasm`, `fx.wasm`,
-`warp.wasm`, `text.wasm`, `zip.wasm`, `images.wasm`, `expr.wasm`, `machine.wasm`), next to `worker.js` are `fonts.js`, `images.js` and `machine.js`, and next to `index.js` are `svg.js` and
-`interact.js`. Each is
+`warp.wasm`, `text.wasm`, `zip.wasm`, `images.wasm`, `expr.wasm`, `sound.wasm`, `machine.wasm`), next to `worker.js` are `fonts.js`, `images.js`, `score.js` and
+`machine.js`, and next to `index.js` are `svg.js`, `sound.js` and `interact.js`. Each is
 downloaded only when an animation needs it. If one is missing, the animation plays without that feature
 and says so in the `warnings` of `ready`.
 

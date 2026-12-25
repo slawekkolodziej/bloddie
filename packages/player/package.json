@@ -32,6 +32,7 @@
     "./worker.js": "./dist/worker.js",
     "./fonts.js": "./dist/fonts.js",
     "./images.js": "./dist/images.js",
+    "./score.js": "./dist/score.js",
     "./*.wasm": "./dist/*.wasm"
   },
   "files": [

@@ -8,7 +8,7 @@ import { hasSlots } from '../../tiny/parts.ts'
 import type { Colors, Moment } from './convert.ts'
 import { fontFiles, missingFonts, systemFonts, textIn, type FontFile, type Fonts, type FontUse, type Letters, type Saving } from './fonts.ts'
 import { loader, shrinker } from './images.ts'
-import { ACTS, ends, isActed, needsEngine, segmentOf, type Attributes, type Backend, type Render } from './elements.ts'
+import { ACTS, ends, isActed, needsEngine, segmentOf, wantsSound, type Attributes, type Backend, type Render } from './elements.ts'
 import { kb, prepare, type Limits, type Prepared } from './prepare.ts'
 import { momentOf } from './attributes.ts'
 
@@ -70,6 +70,10 @@ export interface Host {
   warn(text: string): void
 }
 
+/** Why it takes the engine to hear a file. */
+export const SOUND = 'it is to be heard, which takes the engine'
+/** What the report says about a file that plays without the engine. */
+export const SILENT = ', without its sound'
 /** What the report says about slots. */
 export const FIXED = ', slots stay as they are in the file'
 
@@ -122,8 +126,8 @@ export function choices(options: BloddieOptions, host: () => Host) {
   }
 
   /** The same with the file, and `left` bytes for the page. Whoever asks for CSS decides what is too much. */
-  function objection(attributes: Attributes, { elements: it, elementsProblem }: Prepared, left = css.page) {
-    const no = refusal(attributes) ?? (it ? undefined : elementsProblem)
+  function objection(attributes: Attributes, { elements: it, elementsProblem, sounds }: Prepared, left = css.page) {
+    const no = refusal(attributes) ?? (sounds && wantsSound(attributes) ? SOUND : it ? undefined : elementsProblem)
     if (no || !it || forced(attributes)) return no
     if (isActed(attributes, it.settings.acts)) return ACTS
     if (!('priority' in attributes) && ends(attributes, it.settings)) return 'it ends, and not all browsers would wait for it to be seen'
@@ -142,7 +146,7 @@ export function choices(options: BloddieOptions, host: () => Host) {
   /** Keeps what became of it for the report. `how`: what plays it if it is not CSS, which may only be known then, with `fonts`, which it may only be built with. */
   function tell(file: string, it: Prepared, no: string | undefined, how: string | (() => string) = `engine, ${it.report}`, fonts: FontUse[] = [], strict = false) {
     letters.push(...(no === undefined ? it.fonts : fonts).map((use) => ({ ...use, name: name(file), file, ...(strict && { strict }) })))
-    const made = it.elements && `CSS, ${kb(it.before)} -> ${kb(it.elements.size)} in the page, ${it.elements.count} elements, no player${it.images}${textIn(it.fonts)}${it.slots ? FIXED : ''}`
+    const made = it.elements && `CSS, ${kb(it.before)} -> ${kb(it.elements.size)} in the page, ${it.elements.count} elements, no player${it.images}${textIn(it.fonts)}${it.slots ? FIXED : ''}${it.sounds ? SILENT : ''}`
     reports.push(() => `${name(file)}: ${no === undefined ? made : `${typeof how === 'string' ? how : how()}; not CSS: ${no}`}`)
   }
 

@@ -6,7 +6,7 @@ import type { Stats } from './types.ts'
 /** The player side that this module talks to. */
 export interface Client {
   canvas: HTMLCanvasElement
-  seen(margin: string, near: boolean): void
+  seen(margin: string, near: boolean, empty: boolean): void
   resized(width: number, height: number): void
   receive(type: string, detail: unknown): void
 }
@@ -194,7 +194,7 @@ export function watch(margin: string, canvas: Element) {
     // scrollMargin does for nested scrollers what rootMargin does for the page.
     const init = { rootMargin: margin, scrollMargin: margin }
     observer = new IntersectionObserver((entries) => {
-      for (const entry of entries) byCanvas.get(entry.target)?.seen(margin, entry.isIntersecting)
+      for (const { target, isIntersecting, boundingClientRect: { width, height } } of entries) byCanvas.get(target)?.seen(margin, isIntersecting, !(width && height))
     }, init)
     margins.set(margin, observer)
   }

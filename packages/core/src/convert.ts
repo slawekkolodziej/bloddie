@@ -116,6 +116,8 @@ export interface Converted {
   fonts: FontUse[] | undefined
   /** Whether it has slots. Without the engine they keep their values. */
   slots: boolean
+  /** Whether anything in it sounds, which only the engine can play. */
+  sounds: boolean
   lettered: Lettered | undefined
   /** Bits of the engine's modules that it takes to draw it. */
   modules: number
@@ -214,9 +216,9 @@ export async function convertHere(source: Uint8Array, { load, paint, fonts, stil
     }
   }
   const used = moment || segment || wanted ? await letter(own, h, precompile, load, fonts) : undefined
-  const [info] = put(new Uint8Array(48))
-  x.bc_info(h, info, 12)
-  const [width, height, frameRate, firstFrame, lastFrame, modules, loops, speed, ways, autoplay, , slots] = new Float32Array(x.memory.buffer, info, 12)
+  const [info] = put(new Uint8Array(52))
+  x.bc_info(h, info, 13)
+  const [width, height, frameRate, firstFrame, lastFrame, modules, loops, speed, ways, autoplay, , slots, sounds] = new Float32Array(x.memory.buffer, info, 13)
   const bounce = !!(ways! & 1)
   /** It starts with a state machine. */
   const acts = ways! > 1
@@ -284,5 +286,5 @@ export async function convertHere(source: Uint8Array, { load, paint, fonts, stil
   }
   // Only the engine knows what to do then.
   if (themeless) [still, elements, film, stillProblem, elementsProblem, filmProblem] = [undefined, undefined, undefined, themeless, themeless, themeless]
-  return { still, stillProblem, elements, elementsProblem, film, filmProblem, fonts: used?.(), slots: !!slots, lettered: inside, modules: modules!, width: width!, height: height!, frameRate: frameRate!, firstFrame: firstFrame!, lastFrame: lastFrame! }
+  return { still, stillProblem, elements, elementsProblem, film, filmProblem, fonts: used?.(), slots: !!slots, sounds: !!sounds, lettered: inside, modules: modules!, width: width!, height: height!, frameRate: frameRate!, firstFrame: firstFrame!, lastFrame: lastFrame! }
 }

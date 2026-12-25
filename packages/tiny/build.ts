@@ -36,12 +36,22 @@ const replace = (files: Record<string, string>): Plugin => ({
       return name && (importer.startsWith(player + '/worker/') || importer === here('test/draw.ts')) ? { path: here(`src/${name}`) } : undefined
     }),
 })
+/** What the page loads for things that no compiled file has: images are pixels already, and sound takes the engine. */
+const without: Plugin = {
+  name: 'without',
+  setup: (build) => {
+    build.onResolve({ filter: /^\.\/(svg|sound)\.js$/ }, ({ path }) => ({ path, namespace: 'without' }))
+    build.onLoad({ filter: /svg/, namespace: 'without' }, () => ({ contents: '' }))
+    // It may be asked for all the same. The report of the build says which files had some.
+    build.onLoad({ filter: /sound/, namespace: 'without' }, () => ({ contents: 'export class Sound { set() {} close() {} }' }))
+  },
+}
 /** For the pages, and with `test/draw.ts` for whoever wants to see single frames. */
 const worker = (name: string, files: Record<string, string>) =>
   build({ ...common, entryPoints: { [name]: `${player}/worker/main.ts`, [`${name}.test`]: 'test/draw.ts' }, plugins: [replace({ 'load.ts': 'load.ts', ...files })] })
 
 await Promise.all([
-  build({ ...common, entryPoints: { page: 'src/page.ts' }, define: { ...common.define, 'globalThis.customElements': 'undefined', customElements: 'undefined' }, alias: { 'bloddie/element': `${player}/element.ts` }, plugins: [{ name: 'one file', setup: (b) => b.onResolve({ filter: /^\.\/index\.js$/ }, () => ({ path: `${player}/index.ts` })) }] }),
+  build({ ...common, entryPoints: { page: 'src/page.ts' }, define: { ...common.define, 'globalThis.customElements': 'undefined', customElements: 'undefined' }, alias: { 'bloddie/element': `${player}/element.ts` }, plugins: [without, { name: 'one file', setup: (b) => b.onResolve({ filter: /^\.\/index\.js$/ }, () => ({ path: `${player}/index.ts` })) }] }),
   worker('raster', { 'engine.ts': 'raster.ts' }),
   worker('canvas', { 'engine.ts': 'canvas.ts', 'animation.ts': 'painter.ts' }),
   worker('raster-slots', { 'engine.ts': 'raster-slots.ts' }),

@@ -1,25 +1,10 @@
 import { existsSync, readFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
+import { listen, sounding, zip } from './chirp.ts'
+import { loud, silent, together, watch } from './ear.ts'
 import { expect, test, type Stand } from './helpers.ts'
 
-/** An archive of files as they are, without compression. The engine does not look at checksums. */
-function archive(files: Record<string, object>): string {
-  const u16 = (n: number) => [n & 255, n >> 8]
-  const u32 = (n: number) => [...u16(n & 0xffff), ...u16(n >>> 16)]
-  const out: number[] = []
-  const list: number[] = []
-  let count = 0
-  for (const [name, content] of Object.entries(files)) {
-    const data = [...Buffer.from(JSON.stringify(content))]
-    const path = [...Buffer.from(name)]
-    const sizes = [...u32(0), ...u32(data.length), ...u32(data.length), ...u16(path.length), ...u16(0)]
-    list.push(...u32(0x02014b50), ...u16(20), ...u16(20), ...u32(0), ...u32(0), ...sizes, ...Array(10).fill(0), ...u32(out.length), ...path)
-    out.push(...u32(0x04034b50), ...u16(20), ...u32(0), ...u32(0), ...sizes, ...path, ...data)
-    count++
-  }
-  const end = [...u32(0x06054b50), ...u32(0), ...u16(count), ...u16(count), ...u32(list.length), ...u32(out.length), ...u16(0)]
-  return Buffer.from([...out, ...list, ...end]).toString('base64')
-}
+const archive = (files: Record<string, object>) => zip(Object.fromEntries(Object.entries(files).map(([name, it]) => [name, JSON.stringify(it)]))).toString('base64')
 
 /** A box of 40 that goes from the left to the right in 60 frames, on a canvas of 100. */
 const film = (color: string) => ({
@@ -219,6 +204,40 @@ test('a state can show another animation of the file, and go back', async ({ sta
   await isAt(stand, 'left')
   await page.evaluate(() => window.players[0]!.destroy())
   await expect.poll(() => page.evaluate(() => window.bloddie.stats().then((it) => [it!.loaded, it!.framebuffers]))).toEqual([0, 0])
+})
+
+test('each animation has its own sounds, and none while states blend', async ({ stand, page }) => {
+  await page.addInitScript(listen)
+  await stand.open({ real: true })
+  const machine = pair()
+  Object.assign(machine.states[0]!, { animation: 'one', segment: '', autoplay: true, loop: true })
+  Object.assign(machine.states[1]!, { animation: 'two', segment: '', autoplay: true, loop: true })
+  const blend = { ...go('again', [{ type: 'Event', inputName: 'ping' }]), type: 'Tweened', duration: 1.5, easing: [0, 0, 1, 1] }
+  machine.states[1]!.transitions.push(blend)
+  machine.states.push(state('again', '', [], { animation: 'two', autoplay: true, loop: true }))
+  const file = archive({
+    'manifest.json': { version: '2', animations: [{ id: 'one' }, { id: 'two' }], stateMachines: [{ id: 'm' }] },
+    'a/one.json': film('#ff0000'), 'a/two.json': sounding(), 's/m.json': machine,
+  })
+  await put(page, file, { stateMachine: 'm', sound: true })
+  await watch(page)
+  await expect.poll(() => states(page)).toEqual(['left'])
+  await page.mouse.click(300, 300)
+  await page.waitForTimeout(300)
+  await silent(page)
+  await page.evaluate(() => window.players[0]!.stateMachineSetInput('on', true))
+  await loud(page)
+  await together(page)
+  await page.evaluate(() => window.players[0]!.stateMachineSetInput('on', false))
+  await silent(page)
+  await page.evaluate(() => window.players[0]!.stateMachineSetInput('on', true))
+  await loud(page)
+  await page.evaluate(() => window.players[0]!.stateMachineFireEvent('ping'))
+  await silent(page)
+  expect((await states(page)).at(-1)).toBe('right')
+  await expect.poll(async () => (await states(page)).at(-1)).toBe('again')
+  await loud(page)
+  await together(page)
 })
 
 test('time alone can lead on, and only while it is seen', async ({ stand, page }) => {

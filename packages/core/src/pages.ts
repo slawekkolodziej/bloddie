@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import { colorsOf, FULL, plan, plays, runtime, scriptNeeds, stiffness, type Compiled } from './compiled.ts'
 import type { Colors } from './convert.ts'
-import { ACTS, asksToCompile, isActed, write, type Attributes, type Backend } from './elements.ts'
+import { ACTS, asksToCompile, isActed, wantsSound, write, type Attributes, type Backend } from './elements.ts'
 import { picture, type BuiltAnimation } from './markup.ts'
 import { base, css } from './styles.ts'
 import { dataUri, kb, type Prepared } from './prepare.ts'
@@ -11,7 +11,7 @@ import { compiledImport, conflict, mention, type Said } from './scripts.ts'
 import { moduleUrls } from '../../player/src/worker/modules.ts'
 import { hurry, isRestful } from './early.ts'
 import { attributesOf, isLocal, SRC, TAG } from './attributes.ts'
-import { FIXED, type Choices } from './choice.ts'
+import { FIXED, SILENT, SOUND, type Choices } from './choice.ts'
 import { textIn, type FontUse } from './fonts.ts'
 
 /** Adds a file to the output and tells its URL. */
@@ -70,7 +70,7 @@ async function* tags(html: string, page: Page, choices: Choices): AsyncGenerator
 /** The picture for before the engine. It would not have the same font. */
 const live = ({ still, fonts }: Prepared) => (fonts.length ? undefined : still)
 
-const compiledFor = (backend: Backend, it: Prepared, { film, fonts }: Compiled, open = !!film!.facts.slots) => `compiled for ${backend}, ${it.report.replace(/^[^,]*/, (before) => `${before} -> ${kb(film!.data.length)}`)}${textIn(fonts)}${open ? ', colors in slots can change' : it.slots ? FIXED : ''}`
+const compiledFor = (backend: Backend, it: Prepared, { film, fonts }: Compiled, open = !!film!.facts.slots) => `compiled for ${backend}, ${it.report.replace(/^[^,]*/, (before) => `${before} -> ${kb(film!.data.length)}`)}${textIn(fonts)}${open ? ', colors in slots can change' : it.slots ? FIXED : ''}${it.sounds ? SILENT : ''}`
 
 /** Between the two times that a page is looked at, tags say what plays them. */
 const COMPILED = /\sdata-compiled="(\w+)\/([\w-]+)(\/open)?"/
@@ -110,14 +110,15 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
   const colors: Colors[] = []
   const wanted = imports.length || rest.some(({ attributes }) => choices.render !== 'engine' || asksToCompile(attributes))
   const needs = async () => (strangers ? 'the page has an animation whose file is not known' : scriptNeeds(await said(), rest.map(({ attributes }) => attributes)))
-  const compiled = async (path: string, attributes: Attributes): Promise<Compiled> => {
+  const compiled = async (path: string, attributes: Attributes, sounds: boolean): Promise<Compiled> => {
     const it = colorsOf(await said(), attributes)
+    if (sounds && (wantsSound(attributes) || /\bsound\b/.test(it.about))) return { problem: SOUND }
     colors.push(it.colors)
     const { film, ...made } = await choices.compile(path, it.colors)
     const problem = !film ? made.problem : isActed(attributes, !!film.facts.acts) ? ACTS : stiffness(film, it.about)
     return problem ? { ...made, problem } : { ...made, film: film!, problem: undefined }
   }
-  const made = wanted ? await plan(rest.map(({ path, attributes }) => ({ name: choices.name(path), attributes, compile: () => compiled(path, attributes) })), { render: choices.render, needs: await needs() }) : undefined
+  const made = wanted ? await plan(rest.map(({ path, attributes, it }) => ({ name: choices.name(path), attributes, compile: () => compiled(path, attributes, it.sounds) })), { render: choices.render, needs: await needs() }) : undefined
   if (imports.length && made?.backend === 'engine') {
     throw new Error(`${imports[0]!.who}, which brings the player for compiled files, but the animations in the HTML of that page need the engine, and a page can only have one of them: ${made.reasons[0] ?? (await needs())}. Leave "render=${imports[0]!.backend}" out.`)
   }

@@ -23,7 +23,7 @@ export interface Options extends Omit<PlayerOptions, 'src' | 'priority'> {
 export type Acts = { [K in keyof MachineEvents as `on${Capitalize<K>}`]?: (detail: MachineEvents[K]) => void }
 
 /** Vue has them with dashes, too. */
-const OPTION = /^(autoplay|loop|speed|direction|bounce|segment|theme|fit|align|frame-?rate|offscreen|hidden-?tab|reduced-?motion|max-?pixel(s|-?ratio)|adaptive-?resolution|state-?machine|open-?urls|preload|priority|width|height|loading)$/i
+const OPTION = /^(autoplay|loop|speed|direction|bounce|segment|theme|fit|align|frame-?rate|offscreen|hidden-?tab|reduced-?motion|max-?pixel(s|-?ratio)|adaptive-?resolution|state-?machine|open-?urls|sound|volume|preload|priority|width|height|loading)$/i
 /** Vue adds `Once`. */
 const EVENT = /^on(ready|loop|complete|frame|error|stateMachine\w+)(once)?$/i
 /** The event that a handler is for. */

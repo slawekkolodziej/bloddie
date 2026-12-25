@@ -73,6 +73,7 @@ export function fakeEngine(): Exports {
     bl_engine_new: () => 1n,
     bl_have: () => 0,
     bl_machine: () => -5,
+    bl_sound: () => -5,
     bl_needs: (_, id) => (get(id) ? 0 : -1),
     bl_load(_, ptr, len) {
       let json: any

@@ -11,7 +11,7 @@ const ref = createRef<BloddiePlayer>()
 
 type Props = ComponentPropsWithRef<typeof ForReact>
 createElement(ForReact, { src: hero } satisfies Props)
-export const good: Props = { src: hero, autoplay: true, loop: 3, segment: [1, 2], ref, className: 'big', onReady: ({ duration }) => duration.toFixed(), onError: ({ message }) => message, onClick: ({ clientX }) => clientX }
+export const good: Props = { src: hero, autoplay: true, sound: true, volume: 0.5, loop: 3, segment: [1, 2], ref, className: 'big', onReady: ({ duration }) => duration.toFixed(), onError: ({ message }) => message, onClick: ({ clientX }) => clientX }
 ref.current?.player?.seek(3)
 // @ts-expect-error
 export const bad: Props = { src: hero, fit: 'wrong' }

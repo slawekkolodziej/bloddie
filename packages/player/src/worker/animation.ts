@@ -1,5 +1,5 @@
 /** One animation: its options, its place in the engine and its canvas. */
-import { Cmd, type Source } from '../protocol.ts'
+import { Cmd, type Op, type Options, type Source, type ToWorker } from '../protocol.ts'
 import type { AnimationInfo, PlayerOptions } from '../types.ts'
 import type { Paced } from './budget.ts'
 import { EngineError, Tick, type Engine } from './engine.ts'
@@ -43,15 +43,19 @@ export class Animation implements Paced {
   declare readonly id: number
   declare readonly surface: Surface
   declare readonly source: Source
-  declare options: PlayerOptions
+  declare options: Options
   /**
    * Asks for a frame when something arrived. Can run something for this animation before, and put another one in its place.
    * Answers whether the user wants less motion.
    */
   declare readonly wake: (run?: () => void, instead?: Animation) => boolean
   declare machine: Machine | undefined
-  /** For its state machine, until that is there. */
-  inputs: [name: string, value?: boolean | number | string][] = []
+  /** What its state machine shows in its place now. */
+  declare heir: Animation | undefined
+  /** On the way from one state to the next, where frames mean nothing. */
+  declare blends: boolean | undefined
+  /** For its state machine, once that is there. */
+  inputs: (ToWorker & { 0: Op.Input })[] = []
   cost = 0
   every = 1
   phase = 0
@@ -123,7 +127,7 @@ export class Animation implements Paced {
   /** What the framebuffer has and the canvas does not: left, top, right and bottom. */
   #owed: [number, number, number, number] | undefined
 
-  constructor(id: number, surface: Surface, source: Source, options: PlayerOptions, wake: Animation['wake']) {
+  constructor(id: number, surface: Surface, source: Source, options: Options, wake: Animation['wake']) {
     this.id = id
     this.surface = surface
     this.source = source
@@ -246,7 +250,7 @@ export class Animation implements Paced {
     if (!options.stateMachine) return
     // Whether something moves is up to its states.
     options.autoplay = false
-    loadMachine().then(({ run }) => run(this)).catch((error) => console.warn('bloddie: the state machine does not work:', error))
+    loadMachine().then(({ run }) => run(this)).catch(console.warn)
   }
 
   /** Fewer pixels may help from now on, even if they did not at another size. */

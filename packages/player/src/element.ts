@@ -25,9 +25,11 @@ const live: { [name: string]: (value: string) => Partial<LiveOptions> } = {
   'reduced-motion': (v) => ({ reducedMotion: v as 'respect' }),
   'max-pixel-ratio': (v) => ({ maxPixelRatio: number(v) }),
   'max-pixels': (v) => ({ maxPixels: number(v) }),
+  sound: (v) => ({ sound: flag(v) }),
+  volume: (v) => ({ volume: number(v) }),
   'adaptive-resolution': (v) => ({ adaptiveResolution: flag(v) }),
   'state-machine': (v) => ({ stateMachine: flag(v) && (v || true) }),
-  'open-urls': (v) => ({ openUrls: flag(v) && (v ? v.split(/[\s,]+/) : true) }),
+  'open-urls': (v) => ({ openUrls: flag(v) && (!v || v.split(/[\s,]+/)) }),
 }
 
 /** What an attribute goes back to when it is removed. */
@@ -46,6 +48,8 @@ const defaults: Partial<LiveOptions> = {
   reducedMotion: 'respect',
   maxPixelRatio: 2,
   maxPixels: 2_073_600,
+  sound: false,
+  volume: 1,
   adaptiveResolution: true,
   stateMachine: null,
   openUrls: false,

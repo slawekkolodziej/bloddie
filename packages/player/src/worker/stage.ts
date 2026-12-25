@@ -4,7 +4,7 @@ import { Animation, type Surface } from './animation.ts'
 import { learn, pace } from './budget.ts'
 import { Clock } from './clock.ts'
 import { Engine, EngineError, LostError, Tick, type Core } from './engine.ts'
-import { expect, foresee, give } from './load.ts'
+import { expect, foresee, give, loadScore } from './load.ts'
 
 /** Framebuffers of animations nobody has seen for this long are freed. */
 const EVICT_MS = 5000
@@ -25,6 +25,8 @@ export class Stage {
   #events: FromWorker[] = []
   #sweeping = false
   #traps = 0
+  /** Tells the page where the pictures are that it plays sounds for. */
+  #hear: ((hidden: boolean, time: number) => void) | undefined
   #dropTimer: ReturnType<typeof setTimeout> | undefined
   #clock = new Clock((calls) => postMessage([[0, 'calls', calls]] satisfies FromWorker[]))
   #previous = 0
@@ -76,18 +78,20 @@ export class Stage {
         return this.#moved(animation)
       case Op.Size:
         return this.#guard(animation, () => animation.resize(message[2], message[3], message[4]))
-      case Op.Input: {
-        const { machine, engine, options, inputs } = animation
-        const [, , ...input] = message
-        if (machine) machine.input(...input)
-        else if (!engine || options.stateMachine) inputs.push(input)
-        return
-      }
+      case Op.Input:
+        // Without a machine nobody would ever take them out.
+        if (!animation.engine || animation.options.stateMachine) animation.inputs.push(message)
+        return animation.machine?.input()
       case Op.Listen:
         animation.listens = message[2]
         return
       case Op.Remove:
         return this.#remove(animation)
+      case Op.Sound:
+        return void loadScore().then(({ follow }) => {
+          this.#hear = follow(animation, message[2])
+          this.#flush()
+        })
     }
     if (animation.failed) return
     this.#guard(animation, () => {
@@ -355,6 +359,7 @@ export class Stage {
 
   /** All events of a frame travel in one message. */
   #flush() {
+    this.#hear?.(this.#hidden, this.#previous)
     if (!this.#events.length) return
     postMessage(this.#events)
     this.#events = []
