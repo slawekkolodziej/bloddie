@@ -5,6 +5,11 @@ declare module '*?bloddie' {
   export default animation
 }
 
+declare module '*&sound' {
+  const animation: import('@bloddie/rspack/markup').BuiltAnimation
+  export default animation
+}
+
 declare module '*&render=css' {
   const animation: import('@bloddie/rspack/markup').BuiltAnimation
   export default animation

@@ -7,6 +7,7 @@ import { asksTooMuch, compile, FULL, opens, together } from './compiled.ts'
 import { hasSlots } from '../../tiny/parts.ts'
 import type { Colors, Moment } from './convert.ts'
 import { fontFiles, missingFonts, systemFonts, textIn, type FontFile, type Fonts, type FontUse, type Letters, type Saving } from './fonts.ts'
+import { whole } from './beside.ts'
 import { loader, shrinker } from './images.ts'
 import { ends, needsEngine, segmentOf, wantsSound, type Attributes, type Backend, type Render } from './elements.ts'
 import { kb, prepare, type Limits, type Prepared } from './prepare.ts'
@@ -115,6 +116,17 @@ export function choices(options: BloddieOptions, host: () => Host) {
     return prepare(file, source, moment, { limits, segment, load: load(file), fonts: fonts(), ...(theme && { theme }), original, sizes })
   })
   const get = (file: string, attributes: Attributes) => converted(file, options.still === false ? undefined : momentOf(attributes), refusal(attributes) ? undefined : segmentOf(attributes), attributes.theme)
+
+  const joined = kept(async (file, _, sounds: boolean) => {
+    const { source } = await slimmed(file)
+    return file.endsWith('.json') ? whole(source, load(file), sounds) : { data: source, note: '', silent: false, problems: [] }
+  })
+  /** What the engine gets: the file with those next to it, and their sounds if somebody wants to hear them. */
+  async function live(file: string, sounds: boolean) {
+    const it = await joined(file, sounds)
+    for (const problem of it.problems) warn(file, problem)
+    return it
+  }
 
   const forced = ({ render }: Attributes) => render === 'css'
 
@@ -235,5 +247,5 @@ export function choices(options: BloddieOptions, host: () => Host) {
   /** How to get the fonts that a file lacks. */
   const lacking = (file: string, fonts: FontUse[] = []) => missingFonts(fonts.map((use) => ({ ...use, name: name(file) })), place())
 
-  return { limits, lacking, share, shared, loose, settle, open, isOpen, save, saveAtEnd, app: () => app, page: css.page, render: options.render ?? 'raster', name, forced, ahead, get, compile: compiled, objection, tell, warn, report }
+  return { limits, lacking, share, shared, loose, settle, open, isOpen, save, saveAtEnd, app: () => app, page: css.page, render: options.render ?? 'raster', name, forced, ahead, get, live, compile: compiled, objection, tell, warn, report }
 }

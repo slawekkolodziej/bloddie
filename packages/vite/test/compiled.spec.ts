@@ -8,7 +8,7 @@ import type {} from '../../core/src/element.ts'
 import type { Attributes } from '../../core/src/elements.ts'
 import { archive, loader, packed } from '../../core/src/images.ts'
 import { conflict, follow } from '../../core/src/scripts.ts'
-import { listen, sounding } from '../../player/test/chirp.ts'
+import { chirp, listen, sounding } from '../../player/test/chirp.ts'
 import { font, sign } from '../../core/test/font.ts'
 import { kinds, watch } from '../../core/test/page.ts'
 import { serve } from '../../core/test/serve.ts'
@@ -397,9 +397,11 @@ test('a file that is to be heard gets the engine, and one that is not says that 
   const file = sounding()
   writeFileSync(root + 'loud.json', JSON.stringify({ ...file, layers: [...file.layers, { ...line, ip: 0, op: 240 }] }))
   writeFileSync(root + 'still.json', JSON.stringify({ ...file, layers: [{ ...line, ip: 0, op: 240 }] }))
+  writeFileSync(root + 'near.json', JSON.stringify(sounding('near.wav')))
+  writeFileSync(root + 'near.wav', chirp())
   const tag = (src: string, more: string) => `<bloddie-player src="./${src}.json" autoplay loop style="width:100px" ${more}></bloddie-player>`
   const pages: Record<string, string> = {
-    heard: tag('loud', 'sound volume="0.5"'), css: tag('loud', 'sound render="css"'), silent: tag('loud', ''), off: tag('loud', 'sound="false" render="raster"'), none: tag('still', 'sound'),
+    heard: tag('loud', 'sound volume="0.5"'), css: tag('loud', 'sound render="css"'), silent: tag('loud', ''), off: tag('loud', 'sound="false" render="raster"'), none: tag('still', 'sound'), near: tag('near', 'sound'),
     script: tag('loud', 'id="it" render="raster"') + `<script type="module" src="./script.js"></script>`,
   }
   writeFileSync(root + 'script.js', `addEventListener('click', () => document.querySelector('#it').setAttribute('sound', ''))`)
@@ -418,7 +420,7 @@ test('a file that is to be heard gets the engine, and one that is not says that 
   await page.addInitScript(listen)
   const host = await serve(root + 'dist')
   const level = () => page.evaluate(() => Math.round(window.heard().level * 20) / 20)
-  for (const [name, much] of [['heard', 0.25], ['css', 0.5], ['script', 0.5]] as const) {
+  for (const [name, much] of [['heard', 0.25], ['css', 0.5], ['script', 0.5], ['near', 0.5]] as const) {
     await page.goto(`${host.url}${name}.html`)
     await page.locator('bloddie-player').click()
     await expect.poll(level, name).toBe(much)

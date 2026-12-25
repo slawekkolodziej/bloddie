@@ -38,6 +38,22 @@ for (const name of names) {
         })
       }
 
+      test('files next to a JSON come with it, and its sounds only where somebody wants to hear them', async ({ page }) => {
+        const { wrong } = watch(page)
+        await open(page, 'beside')
+        await expect.poll(() => kinds(page)).toEqual([['heard', 'engine'], ['quiet', 'engine'], ['imported', 'engine']])
+        expect(await page.evaluate(() => document.body.title)).toBe('true,')
+        // The photo is red in the middle. Its picture in the page is not what counts here.
+        await page.addStyleTag({ content: 'bloddie-player>img{visibility:hidden!important}' })
+        for (const id of ['heard', 'quiet', 'imported']) await expect.poll(async () => (await middle(page, `#${id}`)).map((it, i) => Math.abs(it - [226, 53, 43][i]!) < 12), id).toEqual([true, true, true])
+        expect(wrong).toEqual([])
+        if (mode === 'dev') return
+        const found = await page.evaluate(() => Promise.all([...document.querySelectorAll('bloddie-player')].map(async (it) => (await (await fetch(it.getAttribute('src')!)).json()).assets.map(({ p }: { p: string }) => p.slice(0, 14)))))
+        expect(found).toEqual([['data:image/avi', 'data:audio/wav'], ['data:image/avi', 'chirp.wav'], ['data:image/avi', 'data:audio/wav']])
+        if (name !== 'astro') expect(made(name).said).toContain('without the sounds next to it, which take "&sound" in the import')
+        expect(made(name).said).toMatch(/beside\.json: engine, .*, files next to it 5\d\.\d KB/)
+      })
+
       test('an import gives scripts the same', async ({ page }) => {
         const { wrong } = watch(page)
         await open(page, 'imports')
@@ -221,7 +237,7 @@ for (const name of names) {
     test('the report says why something is not CSS', async () => {
       const { said } = made(name)
       const lines = said.replaceAll('src/pages/_parts/', '').split('\n').filter((line) => /(CSS|engine|raster|canvas), /.test(line)).map((line) => line.replace(/^.*?(\w+\.json)/, '$1'))
-      const tags = [...new Set(lines)].filter((line) => !/import|^photo/.test(line)).sort()
+      const tags = [...new Set(lines)].filter((line) => !/import|^(photo|beside)/.test(line)).sort()
       const other = 'orbit.json: engine, 0.7 KB, picture 0.6 KB; not compiled: orbit.json on the same page needs the engine: as asked; not CSS: '
       expect(tags).toEqual([
         'blur.json: compiled for raster, 0.9 KB -> 0.9 KB, picture 1.5 KB; not CSS: as asked',

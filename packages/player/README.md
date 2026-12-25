@@ -134,8 +134,10 @@ button.onclick = () => player.set({ sound: true })
 - It is heard only while the animation plays forwards and can be seen, also with `offscreen: 'continue'` and `hiddenTab: 'continue'`. Another speed changes the pitch.
 - Sounds can be in the JSON, in the archive, or in files next to the JSON, up to 16 MB each, in any format that the browser knows. MP3 works everywhere. One that cannot be
   loaded is left out, with a warning in the console.
-- With a build plugin, an animation with `sound` gets the engine; compiled files and CSS are silent. The report says so. Put its sounds into the JSON or use a
-  `.lottie`: the plugins do not copy files next to it.
+- With a build plugin, an animation with `sound` gets the engine; compiled files and CSS are silent. The report says so. Sounds that are
+  files next to the JSON are put into it, but only where somebody wants to hear them: a tag with `sound`, or an import with `&sound`. That way they are loaded before the picture shows, so a long
+  one is better off in `public/`: if the JSON says where that is from the root of the site, `"u": "/sounds/"`, or with `https://…`, it stays a file of its own and the picture does not wait for it.
+- Whether a file has sound, for a button that turns it on, is in what an import gives: `hero.sound` is `true` if there is something to hear. `info` does not say it, as finding out takes a look at the whole file.
 
 ## An animation that is the first thing to see
 

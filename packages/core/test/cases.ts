@@ -39,6 +39,15 @@ export const cases: Record<string, Case> = {
   handler: { body: `<button onclick="document.getElementById('held').pause()">x</button>`, items: [item('orbit', 'compiled', { id: 'held' })] },
   photo: { items: [item('photo', 'css', { id: 'css' }), item('photo', 'compiled', { id: 'compiled', render: 'raster' })] },
   live: { items: [item('photo', 'engine', { id: 'engine', render: 'engine' })] },
+  beside: {
+    script: `import { markup } from 'MARKUP'
+import loud from './beside.json?bloddie&sound'
+import other from './beside.json?bloddie'
+document.body.title = [loud.sound, other.sound].join()
+document.querySelector('#here').innerHTML = markup(loud, { id: 'imported', autoplay: true, loop: true })`,
+    body: '<div id="here" style="width:200px"></div>',
+    items: [item('beside', 'engine', { id: 'heard', sound: '' }), item('beside', 'engine', { id: 'quiet', render: 'engine' })],
+  },
   forced: { items: [{ file: 'orbit', becomes: 'css', attributes: once }] },
   segment: { items: [item('line', 'compiled', { id: 'part', segment: '12,30' })] },
   priority: { items: [item('blur', 'engine', { id: 'first', priority: '', render: 'engine' })] },

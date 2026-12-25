@@ -10,6 +10,8 @@ export interface BuiltAnimation {
   still?: string
   /** The frame in that picture. */
   stillFrame?: number
+  /** Whether there is something to hear in it, for a button that turns on `sound`. Missing if not. */
+  sound?: true
   /** With `render=css`, if it can be: the animation without any player, and all styles for it. */
   elements?: Elements
 }
