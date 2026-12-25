@@ -44,6 +44,9 @@ export const enum Listen {
 /** The engine, whose URL is empty, or an animation. */
 export type Given = WebAssembly.Module | ArrayBuffer
 
+/** `empty`: the canvas has no size, about which nobody else would say anything. */
+export type Options = PlayerOptions & { empty?: boolean }
+
 export type Source = string | ArrayBuffer | ArrayBufferView
 
 export type ToWorker =
@@ -51,7 +54,7 @@ export type ToWorker =
   | [Op.Init, wasmUrl: string | undefined, coming: string[]]
   | [Op.Page, hidden: boolean, reducedMotion: boolean]
   /** `key` names the canvas: it can only be transferred once but may be used by several players in turn. */
-  | [Op.Add, id: number, key: number, canvas: OffscreenCanvas | undefined, source: Source, options: PlayerOptions]
+  | [Op.Add, id: number, key: number, canvas: OffscreenCanvas | undefined, source: Source, options: Options]
   | [Op.Set, id: number, options: Partial<PlayerOptions>]
   | [Op.Command, id: number, cmd: Cmd, a?: number]
   | [Op.Slot, id: number, name: string, json: string]

@@ -1,5 +1,5 @@
 import { hurry, join, leave, measure, prepare, send, start, unwatch, watch, workerFailure } from './page.ts'
-import { Cmd, Listen, Op, type Source, type ToWorker } from './protocol.ts'
+import { Cmd, Listen, Op, type Options, type Source, type ToWorker } from './protocol.ts'
 import type { AnimationInfo, LiveOptions, PlayerEvents, PlayerOptions } from './types.ts'
 
 const VISIBLE = '0px'
@@ -41,7 +41,7 @@ export class Player {
     this.#options = options
     this.#id = join({
       canvas,
-      seen: (margin, near) => this.#seen(margin, near),
+      seen: (margin, near, empty) => this.#seen(margin, near, empty),
       resized: (width, height) => this.#send([Op.Size, this.#id, width, height, devicePixelRatio]),
       receive: (type, detail) => this.#receive(type, detail),
     })
@@ -122,8 +122,8 @@ export class Player {
     this.#send([Op.Listen, this.#id, (frame?.size ? Listen.Frame : 0) | (loop?.size ? Listen.Loop : 0)])
   }
 
-  #seen(margin: string, near: boolean) {
-    if (near) this.#load()
+  #seen(margin: string, near: boolean, empty: boolean) {
+    if (near) this.#load(empty)
     if (margin !== VISIBLE) {
       if (near) unwatch(margin, this.canvas)
     } else if (near !== this.#visible) {
@@ -133,7 +133,7 @@ export class Player {
     }
   }
 
-  #load() {
+  #load(empty: boolean) {
     const waiting = this.#waiting
     if (!waiting) return
     if (workerFailure()) return this.#receive('error', workerFailure())
@@ -160,7 +160,7 @@ export class Player {
     } else if (!(src instanceof ArrayBuffer || ArrayBuffer.isView(src))) source = JSON.stringify(src)
 
     this.#waiting = undefined
-    this.#send([Op.Add, this.#id, key, offscreen, source, options as PlayerOptions], offscreen)
+    this.#send([Op.Add, this.#id, key, offscreen, source, { ...options, empty } as Options], offscreen)
     waiting.forEach((message) => this.#send(message))
     measure(canvas)
     prepare(url, this.#options.priority)
