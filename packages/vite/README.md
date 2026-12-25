@@ -16,8 +16,9 @@ export default { plugins: [bloddie()] }
 <bloddie-player src="./hero.json" autoplay loop fit="cover"></bloddie-player>
 ```
 
-That is all: the page needs no script. For Vite 6 and later. In development the player plays all of them. A build says
-what became of each:
+That is all: the page needs no script. For Vite 6 and later. In development the player plays all of them,
+except where you ask for CSS with `render="css"`: that
+is shown as it will be built, or the terminal says why it cannot be. A build says what became of each:
 
 ```
 Lottie animations:
