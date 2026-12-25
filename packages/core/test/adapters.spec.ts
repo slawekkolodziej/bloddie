@@ -192,6 +192,8 @@ for (const name of names) {
       expect(asked.filter((it) => it.includes(backend))).not.toEqual([])
       expect(wrong).toEqual([])
       close()
+    })
+
     test('large images are in the first picture, too, but small', async ({ browser }) => {
       const context = await browser.newContext({ javaScriptEnabled: false })
       const page = await context.newPage()

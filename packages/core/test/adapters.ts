@@ -32,7 +32,6 @@ const example = (name: string) => JSON.parse(readFileSync(new URL(`vite/example/
 const hero = example('hero')
 const blur = { ty: 29, ef: [{ v: { a: 0, k: 4 } }, { v: { a: 0, k: 1 } }, { v: { a: 0, k: 0 } }] }
 /** Soft like a photo, which costs much without loss, and with text. */
-export const photo = await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"><filter id="f"><feTurbulence baseFrequency=".02" numOctaves="4" seed="3"/><feColorMatrix values="1 0 0 0 .2 0 1 0 0 0 0 0 1 0 0 0 0 0 0 1"/></filter><rect width="300" height="300" filter="url(#f)"/><circle cx="150" cy="150" r="60" fill="#e2352b"/></svg>`)).png().toBuffer()
 /** Four of one color each, more or less, one after the other for three quarters of a second. In the file they are the other way round, after one that nothing shows. */
 export const ALBUM = [[210, 60, 50], [60, 170, 70], [60, 90, 210], [220, 180, 40]]
 const album = await Promise.all([...ALBUM, [0, 0, 0]].map(([r, g, b], i) => sharp({ create: { width: 700, height: 700, channels: 3, background: { r: r!, g: g!, b: b! }, noise: { type: 'gaussian', mean: 128, sigma: 40 } } }).blur(1 + i / 10).composite([{ input: { create: { width: 700, height: 700, channels: 4, background: { r: r!, g: g!, b: b!, alpha: 0.7 } } } }]).jpeg({ quality: 95 }).toBuffer()))
