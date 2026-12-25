@@ -137,3 +137,29 @@ rhesus.onclick = () => {
     code.textContent = code.textContent!.replace(/ ?direction="-1"/, '') + (negative ? ' direction="-1"' : '')
   }
 }
+
+// What is in the drop of the name? Nothing of it is loaded until somebody holds it, or the key B.
+if (!still.matches) {
+  const mark = document.querySelector<Element>('.mark')!, WAIT = 280
+  let waiting = 0, egg: typeof import('./egg.ts') | undefined, from = [0, 0]
+  const press = () => { waiting ||= setTimeout(async () => { egg ??= await import('./egg.ts'); if (waiting) egg.hold(mark, mark.dataset.inside!) }, WAIT) as unknown as number }
+  const release = () => {
+    if (!waiting) return
+    clearTimeout(waiting)
+    waiting = 0
+    egg?.release()
+  }
+  mark.addEventListener('pointerdown', (event) => {
+    const { left, top, width } = mark.getBoundingClientRect(), one = width / 700, x = (event.clientX - left) / one - 239, y = (event.clientY - top) / one - 235
+    if (event.button || Math.hypot(x / 62, y / 84) > 1) return
+    from = [event.clientX, event.clientY]
+    mark.setPointerCapture(event.pointerId)
+    press()
+  })
+  mark.addEventListener('contextmenu', (event) => { if (waiting) event.preventDefault() })
+  addEventListener('pointermove', (event) => { if (waiting && Math.hypot(event.clientX - from[0]!, event.clientY - from[1]!) > 40 && event.pointerType) release() })
+  for (const type of ['pointerup', 'pointercancel', 'blur']) addEventListener(type, release)
+  addEventListener('keydown', (event) => { if (event.key === 'b' && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) { from = [NaN, 0]; press() } })
+  addEventListener('keyup', ({ key }) => { if (key === 'b') release() })
+  console.log('%cdo not hold the drop in the name. if you have no mouse, do not hold b.', 'color:#ea2a44')
+}

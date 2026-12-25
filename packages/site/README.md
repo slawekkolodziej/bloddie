@@ -1,0 +1,54 @@
+# The page for Bloddie
+
+One page about the player, made with it. Static files, built with Astro and [`@bloddie/astro`](../astro).
+
+```sh
+pnpm animations [NAME...]   # draws src/anim/*.json and inside.lottie anew
+pnpm build                  # into dist
+pnpm dev
+pnpm test                   # the built page in Chromium, Firefox and WebKit
+pnpm lighthouse [RUNS]      # the built page against a budget: 100 four times, and no layout shift. Needs an idle machine
+node scripts/relative.ts FOLDER   # builds it for any folder, with relative URLs only
+```
+
+Build the player and the plugins first: `pnpm build && pnpm build:plugins` in the root.
+
+## Where things are
+
+- `animations/` has the scripts that draw. `lottie.ts` knows the format, and each other file draws one animation. `look.sh` shows frames as a picture.
+- `src/anim/` has what they wrote. A build turns it into CSS or compiled files.
+- `src/data/numbers.ts` has every number that is not measured by the build itself, with its source. `scripts/weigh.ts` fills in the others.
+- `src/data/links.ts` is empty until there is a repository and a package. `src/data/snippets.ts` has all examples, written for the one package `bloddie`.
+- `src/pages/try.astro` plays files of visitors, so it is the one with the full engine. Nothing is uploaded.
+- `src/pages/inside.astro` is what happens to who holds the drop in the name. The page loads it into a frame only then, since a page has one kind of player.
+
+## Inside the drop
+
+`inside.lottie` has the picture, the sounds and the state machine. The page only says `hold`, `leave` and whom somebody pokes.
+
+- `inside-times.ts` has the times that the picture and the sounds share, and `inside-sound.ts` makes the sounds from sines and noise. That needs `ffmpeg` with `libmp3lame`.
+- All parts begin with the same pose, and the vessel is a loop of one beat, in which everything moves on to where its neighbour was. So a blend is short, wherever one was.
+- Parts that follow each other on the timeline sound without a gap between them. All others end in silence.
+- It makes no sound before somebody has clicked, typed or tapped, stops when one leaves, and is not there for who asked for less motion.
+
+## Hosting
+
+Any host for static files does. `scripts/serve.ts` is an example with all of this:
+
+- Compress HTML, JS, SVG, WebAssembly and `.bin` files, with Brotli if possible. Fonts and `.lottie` are compressed already.
+- `_astro/*` has a hash in every name: `cache-control: public, max-age=31536000, immutable`. All other files: `public, max-age=300`.
+- `content-type: application/wasm` for `.wasm`, or browsers compile it later than they could.
+- These headers. The inline scripts and styles are why there is `'unsafe-inline'`; the page takes no input from anybody that it would show.
+
+```
+content-security-policy: default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; media-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'
+strict-transport-security: max-age=63072000; includeSubDomains
+x-content-type-options: nosniff
+referrer-policy: strict-origin-when-cross-origin
+cross-origin-opener-policy: same-origin
+permissions-policy: camera=(), microphone=(), geolocation=()
+```
+
+Set `SITE=https://…` for canonical links, and `BASE=/folder` if it is not in the root.
+
+The typeface is Spline Sans Mono (SIL Open Font License), reduced to the letters that the page has.

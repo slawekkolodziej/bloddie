@@ -54,7 +54,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
     </nav>
     <div class="intro">
       <h1>
-        <Bloddie src={mark} data-name="mark" autoplay loop role="img" aria-label="bloddie" class="mark" width={700} height={340} />
+        <Bloddie src={mark} data-name="mark" data-inside={`${base}/inside${import.meta.env.DEV ? '' : '.html'}`} autoplay loop role="img" aria-label="bloddie" class="mark" width={700} height={340} />
       </h1>
       <p class="lead">
         a <em>lottie player</em> that stays off the <em>main thread</em>.<br />
@@ -267,7 +267,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
     <Bloddie src={flood} data-name="flood" autoplay loop fit="cover" align="0.5 1" role="img" aria-label="A drop floats on a red sea in a swim ring. A fin goes by." width={1440} height={340} />
     <div class="sea">
       <p>made with bloddie, <a class="out" href={blood}>Blood</a> and no blood.</p>
-      <p>this page asks for less motion if you do. it has no cookies, no tracking and no pulse.</p>
+      <p>this page asks for less motion if you do. it has no cookies, no tracking and no pulse. <span class="hint egg">the drop in the name does not like to be held.</span></p>
     </div>
   </footer>
   <script src="../scripts/page.ts"></script>
