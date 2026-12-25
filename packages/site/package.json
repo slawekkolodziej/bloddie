@@ -1,0 +1,26 @@
+{
+  "name": "@bloddie/site",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "animations": "node animations/make.ts",
+    "build": "astro build",
+    "dev": "astro dev",
+    "types": "tsc --noEmit",
+    "test": "playwright test",
+    "lighthouse": "node scripts/lighthouse.ts"
+  },
+  "devDependencies": {
+    "@bloddie/astro": "workspace:*",
+    "@fontsource/spline-sans-mono": "^5.3.1",
+    "@playwright/test": "1.61.1",
+    "@types/node": "^24.19.5",
+    "astro": "7.5.3",
+    "bloddie": "workspace:*",
+    "chrome-launcher": "^1.2.3",
+    "lighthouse": "^13.9.1",
+    "subset-font": "^2.10.0",
+    "typescript": "^7.1.2"
+  }
+}

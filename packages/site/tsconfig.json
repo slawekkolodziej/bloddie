@@ -1,0 +1,6 @@
+{
+  "extends": "astro/tsconfigs/strictest",
+  "include": ["src", "animations", "scripts", "test", "*.ts", ".astro/types.d.ts"],
+  "exclude": ["dist"],
+  "compilerOptions": { "allowImportingTsExtensions": true, "noEmit": true, "exactOptionalPropertyTypes": false, "noPropertyAccessFromIndexSignature": false, "types": ["node"], "lib": ["esnext", "dom", "dom.iterable"] }
+}

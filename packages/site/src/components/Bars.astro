@@ -1,0 +1,17 @@
+---
+/** Horizontal bars in a table, so that whoever cannot see the bars still has the numbers. */
+interface Props { head: string; unit: string; most?: number; digits?: number; rows: { name: string; value: number; of?: number; ours?: boolean; note?: string }[] }
+const { head, unit, rows, digits = 0 } = Astro.props
+const most = Astro.props.most ?? Math.max(...rows.map((row) => row.value))
+---
+<table class="bars">
+  <thead><tr><th scope="col">{head}</th><th scope="col">{unit}</th></tr></thead>
+  <tbody>
+    {rows.map(({ name, value, ours, note }) => (
+      <tr class:list={[ours && 'ours']}>
+        <th scope="row">{name}{note && <small>{note}</small>}</th>
+        <td><span class="bar" style={`--w:${Math.round((value / most) * 1000) / 10}%`}></span><b>{value.toFixed(digits)}</b></td>
+      </tr>
+    ))}
+  </tbody>
+</table>

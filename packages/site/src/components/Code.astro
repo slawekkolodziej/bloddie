@@ -1,0 +1,7 @@
+---
+/** Colors for the few words that matter. A real highlighter would add more bytes than the snippets have. */
+interface Props { code: string }
+const text = Astro.props.code.trim().replace(/&/g, '&amp;').replace(/</g, '&lt;')
+const html = text.replace(/(&lt;!--.*?-->|(?<![:\w])\/\/.*$|^#.*$|  # .*$)|(['"`][^'"`\n]*['"`])|\b(import|from|export|default|const|new)\b|(&lt;\/?[\w-]+|(?<=^|[^-])\/?>)/gm, (all, note, string, word, tag) => (note ? `<i>${note}</i>` : string ? `<b>${string}</b>` : word || tag ? `<u>${all}</u>` : all))
+---
+<pre tabindex="0"><code set:html={html} /></pre>
