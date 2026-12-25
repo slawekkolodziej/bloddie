@@ -61,7 +61,7 @@ export async function choose(html: string, tags: AsyncIterable<Tag>, host: Host)
   for await (const tag of tags) all.push({ ...tag, no: await host.objection(tag) })
   const rest = all.filter(({ no }) => no !== undefined)
   const strangers = html.match(/<bloddie-player\b/g)!.length > all.length
-  const wanted = rest.length > 0 && (building || rest.some(({ attributes }) => asksToCompile(attributes)))
+  const wanted = rest.some(({ attributes }) => asksToCompile(attributes)) || (rest.length > 0 && building && host.render !== 'engine')
   const needs = async () => (strangers ? 'the page has an animation whose file is not known' : building ? scriptNeeds(await host.code(), rest.map(({ attributes }) => attributes)) : undefined)
   const made = wanted ? await plan(rest.map(({ path, attributes }) => ({ name: name(path), attributes, compile: () => host.compile(path) })), { render: host.render, needs: await needs() }) : undefined
 
@@ -72,7 +72,8 @@ export async function choose(html: string, tags: AsyncIterable<Tag>, host: Host)
     const i = rest.findIndex((tag) => tag.match === match)
     let how: string | undefined
     if (i >= 0 && made?.backend === 'engine') {
-      how = `engine, ${it.report}; not compiled: ${made.reasons[i]}`
+      // Who asks for the engine knows why.
+      if (attributes.render !== 'engine') how = `engine, ${it.report}; not compiled: ${made.reasons[i]}`
       if (asksToCompile(attributes)) host.warn(`${name(path)} is not compiled: ${made.reasons[i]}`)
     } else if (i >= 0 && made) {
       const { films, notes, backend } = made as Exclude<typeof made, { backend: 'engine' }>

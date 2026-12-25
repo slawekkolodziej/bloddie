@@ -60,10 +60,11 @@ export async function listen<T>(run: () => Promise<T>): Promise<[T, string]> {
   }
 }
 
+/** Without compiled files, which the other adapters do not make yet. */
 function vite(): Adapter {
   const { root, write } = site('vite', 'vite')
   for (const [page, it] of Object.entries(cases)) write(`${page}.html`, html(it, it.script && `<script type="module" src="./${page}.js"></script>`))
-  const start = async () => ({ ...(await load('vite', 'vite')), config: { root, base: './', configFile: false, plugins: [(await own('vite')).default()] } })
+  const start = async () => ({ ...(await load('vite', 'vite')), config: { root, base: './', configFile: false, plugins: [(await own('vite')).default({ render: 'engine' })] } })
   return {
     name: 'vite', whole: false, path: (page) => `${page}.html`,
     async build() {
