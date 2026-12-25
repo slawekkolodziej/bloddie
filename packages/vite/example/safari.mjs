@@ -9,7 +9,7 @@ import { dataUri } from '../src/prepare.ts'
 
 const styles = new Set()
 const files = {}
-for (const name of ['orbit', 'cards', 'hero']) {
+for (const name of ['orbit', 'cards', 'windows', 'hero']) {
   const source = readFileSync(new URL(`${name}.json`, import.meta.url))
   const { elements, elementsProblem, firstFrame, lastFrame } = await convert(source, { elements: [] })
   if (!elements) throw new Error(`${name}: ${elementsProblem}`)
@@ -36,7 +36,8 @@ const body = `<header>
 <main>
 <h2>1. Moving and pictures</h2>
 <p>Press “Stand still”. Then left and right must look the same. Press it again to go on.</p>
-<section class="pairs">${['orbit', 'cards', 'hero'].map(pair).join('')}</section>
+<p>In the third, waves and ball must never leave the round edges, and the two discs turn orange where they meet.</p>
+<section class="pairs">${['orbit', 'cards', 'windows', 'hero'].map(pair).join('')}</section>
 <h2>2. One file, any size</h2>
 <p>Turn the phone or resize the window. Nothing may be blurred, cut off or in the wrong place: the first is 48 px wide, the second fills its box and is cut on purpose, the third fits in with space around it.</p>
 <section class="sizes">${css('orbit', {}, 'width:48px')}${css('hero', { fit: 'cover' }, 'width:34%;height:220px')}${css('hero', {}, 'width:40%;height:220px;background:#e7eaf1')}</section>

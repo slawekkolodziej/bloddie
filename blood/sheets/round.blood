@@ -1,0 +1,128 @@
+/// Shapes that a box with round corners has as well. Behind any other clip or mask, Firefox moves things on the main
+/// thread.
+namespace sheets
+
+/// A rectangle, upright before `turn`, and how far its corners reach along both sides, clockwise from the top left one.
+priv struct Round { box: geom.Rect, x: [f32; 4], y: [f32; 4], turn: geom.Mat }
+
+/// How far, in units of a picture `still.SIDE` large, an outline may be off.
+priv const SLACK: f32 = 1.5
+
+/// What `path` is, if it is that.
+priv fn round(l: dlist.List, path: dlist.PathRef) -> Option<Round> {
+    if turned_round(l, path, 0.0) is .Some(r) { return .Some(r) }
+    // As its first straight side is.
+    let at = path.pts.at
+    for i in path.verbs.at..path.verbs.at + path.verbs.len {
+        match l.path.verbs[i] {
+            .Line => {
+                let d = l.path.pts[at].sub(l.path.pts[at - 1])
+                if d.len() > 1.0 {
+                    // The smallest turn that makes it upright.
+                    let quarter = std.f32.PI * 0.5
+                    let angle = d.y.atan2(d.x)
+                    return turned_round(l, path, angle - (angle / quarter).round() * quarter)
+                }
+                at += 1
+            }
+            .Cubic => at += 3
+            .Move => at += 1
+            .Close => {}
+        }
+    }
+    .None
+}
+
+priv fn turned_round(l: dlist.List, path: dlist.PathRef, angle: f32) -> Option<Round> {
+    let (ends_of, all): (Vec<geom.Vec2>, Vec<geom.Vec2>) = ([], [])
+    let (s, c) = angle.sin_cos()
+    let p: Vec<geom.Vec2> = [geom.vec2(l.path.pts[i].x * c + l.path.pts[i].y * s, l.path.pts[i].y * c - l.path.pts[i].x * s) for i in path.pts.at..path.pts.at + path.pts.len]
+    let at: u64 = 0
+    for i in path.verbs.at..path.verbs.at + path.verbs.len {
+        match l.path.verbs[i] {
+            .Move => {
+                if i > path.verbs.at { return .None }
+                all.push(p[at])
+                at += 1
+            }
+            .Line => {
+                line(mut all, p[at])
+                at += 1
+            }
+            .Cubic => {
+                let c = geom.Cubic { p0: all[all.len() - 1], p1: p[at], p2: p[at + 1], p3: p[at + 2] }
+                for k in 1..9 { all.push(c.at(k.to_f32() / 8.0)) }
+                at += 3
+            }
+            .Close => {}
+        }
+        ends_of.push(all[all.len() - 1])
+    }
+    if all.len() < 4 { return .None }
+    line(mut all, all[0])
+
+    let b = geom.NOWHERE
+    for q in all { b = b.include(q) }
+    // Where the straight part of a side ends is how far the corner reaches.
+    let r = Round { box: b, x: [b.x1 - b.x0; 4], y: [b.y1 - b.y0; 4], turn: geom.Mat { a: c, b: s, c: -s, d: c, tx: 0.0, ty: 0.0 } }
+    for q in ends_of {
+        for k in 0..4u64 {
+            let (dx, dy) = corner(b, k, q)
+            if dy < 0.1 { r.x[k] = geom.min(r.x[k], dx) }
+            if dx < 0.1 { r.y[k] = geom.min(r.y[k], dy) }
+        }
+    }
+    let size = (b.x1 - b.x0) * (b.y1 - b.y0)
+    for k in 0..4u64 { size -= r.x[k] * r.y[k] * 0.2146 }
+    let area: f32 = 0.0
+    for i in 0..all.len() - 1 {
+        let (q, next) = (all[i], all[i + 1])
+        area += (q.x - b.x0) * (next.y - b.y0) - (next.x - b.x0) * (q.y - b.y0)
+        let off = geom.min(geom.min(q.x - b.x0, b.x1 - q.x), geom.min(q.y - b.y0, b.y1 - q.y))
+        for k in 0..4u64 {
+            let (dx, dy) = corner(b, k, q)
+            let (rx, ry) = (r.x[k], r.y[k])
+            if dx < rx && dy < ry { off = (geom.vec2(1.0 - dx / rx, 1.0 - dy / ry).len() - 1.0).abs() * geom.min(rx, ry) }
+        }
+        if !(off < SLACK) { return .None }
+    }
+    // Once around, not there and back.
+    if !((area.abs() * 0.5 - size).abs() <= size * 0.02 + 4.0) { return .None }
+    .Some(r)
+}
+
+/// How far `q` is from the sides at a corner.
+priv fn corner(b: geom.Rect, k: u64, q: geom.Vec2) -> (f32, f32) {
+    (if k == 0 || k == 3 { q.x - b.x0 } else { b.x1 - q.x }, if k < 2 { q.y - b.y0 } else { b.y1 - q.y })
+}
+
+priv fn line(mut all: Vec<geom.Vec2>, to: geom.Vec2) {
+    let a = all[all.len() - 1]
+    for k in 1..9 { all.push(a.lerp(to, k.to_f32() / 8.0)) }
+}
+
+/// The only thing in a run, and its opacity, if that is a path in one color, for a mask of this kind.
+priv fn only(l: dlist.List, r: Run, matte: dlist.Matte) -> Option<(dlist.PathRef, f32)> {
+    if matte != .Alpha && matte != .Luma { return .None }
+    let found: Option<dlist.PathRef> = .None
+    let strong: f32 = 1.0
+    for i in r.from..r.to {
+        match l.ops[i] {
+            .Fill { path, paint, .. } => {
+                let .Solid { color: c } = l.paints[paint] else { return .None }
+                if found is .Some(_) || matte == .Luma && geom.min(c.r, geom.min(c.g, c.b)) < 0.998 { return .None }
+                found = .Some(path)
+                strong *= c.a
+            }
+            .Pop { alpha, fx, .. } => {
+                if fx.len > 0 { return .None }
+                strong *= alpha
+            }
+            .PushClip { path, .. } => { if clip_kind(l, path) == .Real || clip_kind(l, path) == .Pen { return .None } }
+            .Push { .. } | .PopClip => {}
+            _ => return .None
+        }
+    }
+    let .Some(path) = found else { return .None }
+    .Some((path, strong))
+}

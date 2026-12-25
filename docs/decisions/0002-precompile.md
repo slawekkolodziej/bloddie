@@ -64,21 +64,28 @@ An `<img>` in the element, and not inline `<svg>`: `object-fit` and `object-posi
   which is the limit. Up to 4,096 bytes it is part of the HTML, above that a file.
 - **It matches**: at 500 px the mean difference to the engine is 0.18 of 255 at the median and 0.74 at p95. That is
   antialiasing.
-- **The swap** is in `packages/vite/src/element.ts` (0.7 KB) and only uses what the player offers everybody. The canvas
+- **The swap** is in `packages/vite/src/element.ts` (0.9 KB) and only uses what the player offers everybody. The canvas
   lies over the picture. The player goes to the same frame and plays at a hundredth of its speed; the first `frame` event says
   that it has drawn, two animation frames later the picture is hidden, and then the speed is what it should be. Not
   one of 25 recordings of every frame shows neither or both.
+
+- **Less motion.** Who asks for that sees the picture and nothing else is downloaded: no engine, no worker, no file, also
+  not with `priority`. The first script that uses the player starts it, and so does turning the setting off. An element
+  without a picture loads as before.
 
 ## CSS
 
 `blood/sheets` compares the display lists of all frames, two for each, and finds what keeps its look under a map and an
 opacity. Each such thing is a `<div>` with a still `<svg>` in it, moved by `translate`, `rotate`, `scale` and `opacity`
 with as few keyframes and curves as stay within a quarter pixel at 1000. How the file makes things move does not
-matter, so parents, nested compositions and expressions are covered.
+matter, so parents, nested compositions and expressions are covered. Movement behind a clip, a mask or a matte that is a
+rectangle or an ellipse, with round corners or turned, still or moving, is in a box with `overflow: hidden` and
+`border-radius`. Blend modes are `mix-blend-mode`.
 
-**Which files.** 80 of 352 website files can be CSS, and 67 are by default. The others: a shape changes (55), a
-line is drawn or changes (53), movement behind a matte (49) or a mask (47), effects (33), color (12), missing images (9),
-blend modes (6), too many elements (6), other (2). The 13 that could be and are not are beyond a limit:
+**Which files.** 90 of 352 website files can be CSS, and 73 are by default. The others: a shape changes (67), a
+line is drawn or changes (59), effects (35), movement behind a shape that no box has (25), color (16), masks that change
+their shape (15), grow from almost nothing (9) or come and go (17), missing images (9), too many elements (8), other (2).
+The 17 that could be and are not are beyond a limit:
 
 | Limit | Why |
 |---|---|
@@ -86,9 +93,9 @@ blend modes (6), too many elements (6), other (2). The 13 that could be and are 
 | 25 elements | Up to 22 elements CSS took less CPU than the engine in all 6 files measured, from 23 on in some (Chromium, no GPU) |
 | 8 times the area of the picture | Each element is a layer in memory; a canvas is one |
 
-The median of the 67 adds 1.4 KB to the page and has 4 elements; p90 is 7.7 KB and 15.
+The median of the 73 adds 1.4 KB to the page and has 5 elements; p90 is 6.7 KB and 15.
 
-**Match.** All 80 compared with the engine at 150 and 700 px in Chromium, Firefox and WebKit: none is visibly off. Small
+**Match.** All 90 compared with the engine at 150 and 700 px in Chromium, Firefox and WebKit: none is visibly off. Small
 ones are a bit softer. For every `fit` and `align` it is within half a pixel of the player, and in grids, flex rows and boxes
 of any size it takes the same room.
 
@@ -101,7 +108,20 @@ of any size it takes the same room.
 | Firefox: all of them | yes | yes | yes |
 
 That is why everything is a `<div>`. WebKit on Linux stops everything, also a plain `<div>`, so it says nothing about Safari:
-`packages/vite/example/safari.html` is one file to open there.
+`packages/vite/example/safari.html` is one file to open there. On an iPhone (iOS version not noted) all of it went on while
+blocked. That was before the page had round boxes and blend modes, and a Mac is still to come.
+
+The same for things that move behind something:
+
+| goes on while blocked | Chromium | Firefox |
+|---|---|---|
+| in `overflow: hidden` with `border-radius`, still, moving or turned | yes | yes |
+| `mix-blend-mode`, also in groups | yes | yes |
+| behind `mask-image`, or `clip-path` of any kind | yes | **no**, only `opacity` does |
+
+So there are no masks: with them 100 files could be CSS instead of 90. Five of the new ones took 36 to 92% of the
+engine's CPU in Chromium and 21 to 39% in Firefox. On Linux, WebKit without a GPU needs a whole core for any CSS animation, so its
+numbers say nothing.
 
 **Playing.** `loop`, counted loops, `speed`, `direction`, `bounce`, a `segment` in frames, `fit`, `align` and what a
 `.lottie` file says about itself are the same as in the player. Who wants less motion sees the frame that the player would
@@ -156,4 +176,5 @@ was good, so those are what to look at if it ever comes back.
 | An engine tree-shaken for each animation | Measured before this started: not worth it |
 | Expressions turned into keyframes at build time | Only made sense with a format of our own |
 | A player built once more for pages with pictures | The public API of the usual one is enough |
+| Something against `worker.js` being downloaded twice with `priority` in WebKit | Seen in Playwright's sessions without a disk cache; with a normal profile it is downloaded once. It is 6 KB. A cure needs a change of the player |
 | `<link rel="preload" as="fetch">` for `priority` | Safari does not give those to `fetch()` and downloads the files again |

@@ -95,7 +95,9 @@ pub fn part(l: dlist.List, from: u64, to: u64, area: geom.Rect, images: [str], p
                     add(mut s, "$start<g filter=\"url(#$id)\"$how>$inside</g>", blend)?
                     continue
                 }
-                add(mut s, "<g${opacity(alpha)}$MARK>$inside</g>", blend)?
+                // What blends in it sees nothing outside of it.
+                let own = if blend == .Normal && inside.contains("mix-blend-mode") { " style=\"isolation:isolate\"" } else { "" }
+                add(mut s, "<g${opacity(alpha)}$own$MARK>$inside</g>", blend)?
             }
             .PopMatte { mode } => {
                 let _ = s.clips.pop() ?? ""
@@ -233,14 +235,19 @@ priv fn attribute(name: str, x: f32) -> str {
 }
 
 priv fn mode(b: dlist.Blend) -> str {
-    let name = match b {
+    let name = blend_name(b)
+    if name.is_empty() { "" } else { " style=\"mix-blend-mode:$name\"" }
+}
+
+/// What CSS calls it, if it has it.
+pub fn blend_name(b: dlist.Blend) -> str {
+    match b {
         .Multiply => "multiply", .Screen => "screen", .Overlay => "overlay", .Darken => "darken", .Lighten => "lighten"
         .ColorDodge => "color-dodge", .ColorBurn => "color-burn", .HardLight => "hard-light", .SoftLight => "soft-light"
         .Difference => "difference", .Exclusion => "exclusion", .Hue => "hue", .Saturation => "saturation", .Color => "color"
         .Luminosity => "luminosity", .Add => "plus-lighter"
-        _ => return ""
+        _ => ""
     }
-    " style=\"mix-blend-mode:$name\""
 }
 
 priv fn data(l: dlist.List, p: dlist.PathRef, ends: bool) -> str {

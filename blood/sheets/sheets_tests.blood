@@ -68,3 +68,55 @@ test "keyframes are few and close" {
     assert stops.len() <= 4
     for i in 1..stops.len() { assert meets(a, stops[i - 1].at, stops[i].at, stops[i - 1].ease) }
 }
+
+/// A square that moves behind `shape`, which moves like `clips`, as a clip or as a matte.
+priv fn window(shape: geom.Path, clips: (f32) -> geom.Mat, matte: bool) -> Vec<Shot> {
+    let shots = film(10, { at => [geom.Mat.translate(at * 5.0, 0.0)] }, false)
+    let all = geom.Rect { x0: 0.0, y0: 0.0, x1: 4000.0, y1: 4000.0 }
+    for s in mut shots {
+        let path = s.list.add_path(shape, geom.Mat.scaling(40.0, 40.0).mul(clips(s.at)))
+        if matte {
+            let paint = s.list.add_paint(.Solid { color: dlist.Color { r: 1.0, g: 0.0, b: 0.0, a: 0.5 } })
+            s.list.ops.insert(0, .Push { bounds: all }) ?? ()
+            s.list.ops.push(.Push { bounds: all })
+            s.list.ops.push(.Fill { path, rule: .NonZero, paint, blend: .Normal, bounds: all })
+            s.list.ops.push(.PopMatte { mode: .Alpha })
+            s.list.ops.push(.Pop { alpha: 1.0, blend: .Normal, fx: dlist.Span { at: 0, len: 0 }, bounds: all })
+        } else {
+            s.list.ops.insert(0, .PushClip { path, rule: .NonZero, bounds: all }) ?? ()
+            s.list.ops.push(.PopClip)
+        }
+    }
+    shots
+}
+
+test "what moves behind something round is in a box with round corners" {
+    let shape = geom.Path.new()
+    shape.add_ellipse(geom.vec2(20.0, 5.0), geom.vec2(40.0, 10.0), false)
+    let clip = made(window(shape, { _ => geom.IDENTITY }, false), 10.0)?
+    assert clip.elements == 2
+    assert clip.css.contains(".b0{left:0%;top:0%;width:40%;height:10%;overflow:hidden;border-radius:50%}")
+    let matte = made(window(shape, { _ => geom.IDENTITY }, true), 10.0)?
+    assert matte.css.contains("opacity:.5")
+    assert matte.css.contains("overflow:hidden;border-radius:50%")
+}
+
+test "a rectangle that turns while something else moves in it is a box that turns" {
+    let shape = geom.Path.new()
+    shape.add_rect(geom.vec2(20.0, 5.0), geom.vec2(40.0, 10.0), 2.0, false)
+    let p = made(window(shape, { at => geom.Mat.rotation(0.3 + at * 9.0) }, false), 10.0)?
+    assert p.elements == 2
+    assert p.css.contains("overflow:hidden;border-radius:5%/20%")
+}
+
+test "movement behind any other shape is refused" {
+    let shape = geom.Path.new()
+    shape.move_to(geom.vec2(0.0, 0.0))
+    shape.line_to(geom.vec2(40.0, 0.0))
+    shape.line_to(geom.vec2(20.0, 40.0))
+    shape.close()
+    for matte in [false, true] {
+        let why = made(window(shape, { _ => geom.IDENTITY }, matte), 10.0) catch { Unfit { reason } => { assert reason == NO_BOX; continue } }
+        assert why.elements == 99
+    }
+}

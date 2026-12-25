@@ -58,3 +58,43 @@ const card = (i, hex) =>
     r: moving([10 * i, 25], [40 + 10 * i, 6 - 6 * i]), s: moving([10 * i, 50, 50], [40 + 10 * i, 100, 100]), o: moving([10 * i, 0], [25 + 10 * i, 100]),
   })
 writeFileSync(new URL('cards.json', import.meta.url), JSON.stringify(file(400, 360, [card(2, '7b2cbf'), card(1, 'ef476f'), card(0, '118ab2'), layer('table', [group([rect(400, 360), fill('f1f3f8')])], { p: still([200, 180]) })])))
+/** A wave as wide as three pictures, so that it can go on for one without an end. */
+const wave = (hex, y, by) => {
+  const v = Array.from({ length: 13 }, (_, i) => [i * 50 - 300, i % 2 ? 9 : -9])
+  const handles = (x) => [...v.map(() => [x, 0]), [0, 0], [0, 0]]
+  return layer('wave', [group([{ ty: 'sh', ks: still({ c: true, v: [...v, [300, 200], [-300, 200]], i: handles(-20), o: handles(20) }) }, fill(hex)])], {
+    p: { a: 1, k: [{ t: 0, s: [150, y], i: { x: [1], y: [1] }, o: { x: [0], y: [0] } }, { t: 180, s: [150 + by, y] }] },
+  })
+}
+const disc = (hex, ...to) => ({ ...layer('disc', [group([ellipse(110, 110), fill(hex)])], { p: moving(...to) }), bm: 1 })
+const inside = (refId, w, h, ks, more) => ({ ...layer(refId, undefined, { a: still([w / 2, h / 2]), ...ks }), ty: 0, refId, w, h, ...more })
+const round = (w, h, r) => {
+  const k = r * 0.45
+  const v = [[r, 0], [w - r, 0], [w, r], [w, h - r], [w - r, h], [r, h], [0, h - r], [0, r]]
+  const i = [[k - r, 0], [0, 0], [0, k - r], [0, 0], [r - k, 0], [0, 0], [0, r - k], [0, 0]]
+  const o = [[0, 0], [r - k, 0], [0, 0], [0, r - k], [0, 0], [k - r, 0], [0, 0], [0, k - r]]
+  return { inv: false, mode: 'a', o: still(100), x: still(0), pt: still({ c: true, v, i, o }) }
+}
+// Things that move in a circle that stays, and in a card that moves itself, and colors that mix.
+writeFileSync(new URL('windows.json', import.meta.url), JSON.stringify({
+  ...file(400, 400, [
+    { ...layer('porthole', [group([ellipse(200, 200), fill('ffffff')])], { p: still([125, 125]) }), td: 1 },
+    inside('sea', 300, 300, { p: still([125, 125]) }, { tt: 1 }),
+    inside('card', 150, 210, { p: moving([0, 300, 130], [90, 300, 160], [180, 300, 130]), r: moving([0, -5], [90, 5], [180, -5]) }, { hasMask: true, masksProperties: [round(150, 210, 30)] }),
+    disc('ffd60a', [0, 80, 310], [90, 230, 310], [180, 80, 310]),
+    disc('ff70a6', [0, 230, 330], [90, 90, 330], [180, 230, 330]),
+    layer('wall', [group([rect(400, 400, 40), fill('f1f3f8')])], { p: still([200, 200]) }),
+  ]),
+  assets: [
+    { id: 'sea', layers: file(300, 300, [
+      wave('1d3557', 210, 100),
+      layer('boat', [group([rect(70, 18, 9), fill('e63946')], { p: still([0, 20]) }), group([rect(6, 60, 3), fill('5b3a1a')], { p: still([0, -14]) })], { p: still([150, 168]), r: moving([0, -7], [90, 7], [180, -7]) }),
+      wave('457b9d', 190, -100),
+      layer('sky', [group([rect(300, 300), fill('a8dadc')])], { p: still([150, 150]) }),
+    ]).layers },
+    { id: 'card', layers: file(150, 210, [
+      layer('ball', [group([ellipse(120, 120), fill('ffffff')])], { p: moving([0, 20, 40], [90, 130, 170], [180, 20, 40]), o: still(70) }),
+      layer('paper', [group([rect(150, 210), fill('7b2cbf')])], { p: still([75, 105]) }),
+    ]).layers },
+  ],
+}))

@@ -1,7 +1,7 @@
 # @bloddie/vite
 
 A Vite plugin that puts Lottie animations into the page when it is built. Those that only move, turn, scale and fade
-things become a few elements that CSS moves, without any script. The others are played by [bloddie](../player), with a
+things, also in round windows, become a few elements that CSS moves, without any script. The others are played by [bloddie](../player), with a
 picture of their first frame in the page from the start. How and why, with numbers:
 [docs/decisions/0002-precompile.md](../../docs/decisions/0002-precompile.md).
 
@@ -53,6 +53,8 @@ An SVG in an `<img>`, laid out as the animation will be at any size. The animati
 | On the element | |
 |---|---|
 | `still="42"`, `still="none"` | Which frame it shows, or no picture. |
+
+Who asks for less motion gets the picture alone, and no engine until a script uses the player.
 
 `bloddie({ still: false })` leaves out all pictures. `bloddie({ still: { inline, most } })` sets up to how many bytes
 of gzip a picture goes into the page itself (4,096), and up to how many there is one at all (40,000).

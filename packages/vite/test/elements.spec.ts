@@ -1,8 +1,10 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { convert } from '../src/convert.ts'
-import { ends, needsEngine } from '../src/elements.ts'
+import { ends, needsEngine, write } from '../src/elements.ts'
+import { dataUri } from '../src/prepare.ts'
 import { mention } from '../src/scripts.ts'
+import { apart } from './pixels.ts'
 
 /** Where the box is, from the middle of the element with this id, and how wide the picture is. */
 const at = (page: Page, id: string) =>
@@ -142,6 +144,27 @@ test('what leaves the picture stays one thing', async () => {
   const { elements, elementsProblem } = await convert(readFileSync(new URL('../example/cards.json', import.meta.url)), { elements: [] })
   expect(elementsProblem).toBeUndefined()
   expect(elements!.count).toBe(4)
+})
+
+test('round windows, still and moving, and colors that mix look as the engine draws them', async ({ page }) => {
+  const file = readFileSync(new URL('../example/windows.json', import.meta.url))
+  const { elements } = await convert(file, { elements: [] })
+  // Firefox moves nothing behind these without the main thread.
+  expect(elements!.css).not.toMatch(/mask|clip-path/)
+  const { styles, html } = write(elements!, { loop: '' })
+  const show = (inside: string) => page.setContent(`<!doctype html><style>body{margin:0;width:400px}img{display:block;width:400px}${styles.join('')}</style>${inside}`)
+  await page.setViewportSize({ width: 400, height: 400 })
+  // The discs are over each other in the second.
+  for (const frame of [0, 45, 100]) {
+    await show(`<bloddie-player data-css>${html}</bloddie-player>`)
+    // There is nothing to stop until it is drawn for the first time.
+    await page.waitForFunction(() => document.getAnimations().length > 5)
+    await stop(page, (frame / 60) * 1000)
+    await page.waitForTimeout(100)
+    const moving = await page.screenshot()
+    await show(`<img src="${dataUri((await convert(file, { still: { frame } })).still!.svg)}">`)
+    expect((await apart(page, moving, await page.screenshot())).visible, `frame ${frame}`).toBeLessThan(0.01)
+  }
 })
 
 test('what the engine is needed for', () => {
