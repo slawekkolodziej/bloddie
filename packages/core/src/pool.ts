@@ -18,7 +18,11 @@ interface Task extends Job {
   fail: (error: Error) => void
 }
 
-export function pool(file: URL) {
+/**
+ * `modules`: what each thread gets. They stay here, because V8 of Node 24 can crash if the last thread that has some wasm
+ * ends while another one starts with the same, and because they are compiled only once.
+ */
+export function pool(file: URL, modules: Record<string, WebAssembly.Module>) {
   const waiting: Task[] = []
   let running = 0
   let used = 0
@@ -28,7 +32,7 @@ export function pool(file: URL) {
     const at = running < THREADS ? waiting.findIndex(({ cost }) => used + cost <= MOST || !running) : -1
     if (at < 0) return void worker?.terminate()
     const [task] = waiting.splice(at, 1) as [Task]
-    const thread = worker ?? new Worker(file, { execArgv: [] })
+    const thread = worker ?? new Worker(file, { execArgv: [], workerData: modules })
     running++
     used += task.cost
     const end = (alive: boolean) => {
@@ -55,14 +59,14 @@ export function pool(file: URL) {
     thread.on('message', finish)
     thread.on('error', fail)
     thread.on('exit', fail)
-    const { data, to, quality, half } = task
+    const { data, to, quality, half, width } = task
     // A copy, as it can be a part of an archive, all of which would go along.
-    thread.postMessage({ data: Uint8Array.from(data), to, quality, half })
+    thread.postMessage({ data: Uint8Array.from(data), to, quality, half, width })
     if (waiting.length) next()
   }
 
   return (job: Job, millions: number) => new Promise<Uint8Array>((done, fail) => {
-    waiting.push({ ...job, done, fail, cost: BASE + millions * (PER_MILLION.decode + PER_MILLION[job.half ? 'half' : job.to]) })
+    waiting.push({ ...job, done, fail, cost: BASE + millions * (PER_MILLION.decode + (job.width ? 0 : PER_MILLION[job.half ? 'half' : job.to])) })
     next()
   })
 }

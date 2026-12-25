@@ -152,6 +152,10 @@ Who asks for less motion gets the picture alone, and no player until a script us
 `bloddie({ still: false })` leaves out all pictures. `bloddie({ still: { inline, most } })` sets up to how many bytes
 of gzip a picture goes into the page itself (4,096), and up to how many there is one at all (40,000).
 
+Where the images in that frame are more than 30 KB, the picture has small ones, a few KB in all, and the report says `picture 6.8 KB, small`. Photos are
+a little soft until the animation runs; shapes and text are sharp. With `images: false` or `'lossless'` such an animation has no picture, nor
+where an image is a GIF, an AVIF, has special colors, or is over 24 million pixels, and does not fit as it is.
+
 ## `priority`
 
 For one animation that is visible at once and matters as much as the photos: as in

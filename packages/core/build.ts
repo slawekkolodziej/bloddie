@@ -21,7 +21,7 @@ const encode = join(dist, 'encode')
 mkdirSync(encode, { recursive: true })
 await build({ absWorkingDir: import.meta.dirname, bundle: true, format: 'esm', target: 'es2022', platform: 'node', logLevel: 'warning', minify: true, entryPoints: ['src/encoder.ts'], outdir: encode })
 const { resolve } = createRequire(import.meta.url)
-for (const [name, path] of [['avif', 'avif/codec/enc/avif_enc'], ['webp', 'webp/codec/enc/webp_enc_simd'], ['png', 'png/codec/pkg/squoosh_png_bg'], ['jpeg', 'jpeg/codec/dec/mozjpeg_dec']])
+for (const [name, path] of [['avif', 'avif/codec/enc/avif_enc'], ['webp', 'webp/codec/enc/webp_enc_simd'], ['unwebp', 'webp/codec/dec/webp_dec'], ['png', 'png/codec/pkg/squoosh_png_bg'], ['jpeg', 'jpeg/codec/dec/mozjpeg_dec']])
   copyFileSync(resolve(`@jsquash/${path}.wasm`), join(encode, `${name}.wasm`))
 copyFileSync(join(import.meta.dirname, 'src/encoder.LICENSES.txt'), join(encode, 'LICENSES.txt'))
 

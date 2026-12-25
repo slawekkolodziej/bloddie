@@ -97,12 +97,13 @@ export function choices(options: BloddieOptions, host: () => Host) {
   /** Starts with the images of a file, which other threads can do while this one is busy. */
   const ahead = (file: string) => void slimmed(file)
   const load = (file: string) => loader(file, images().shrink)
+  const loadOriginal = (file: string) => loader(file, async (data) => data)
   let listed: FontFile[] | undefined
   const fonts = () => (listed ??= fontFiles(options.fonts, host().root))
 
   const converted = kept(async (file, original, moment: Moment | undefined, segment: readonly number[] | undefined, theme: string | undefined) => {
     const { source, sizes } = await slimmed(file)
-    return prepare(file, source, moment, { limits, segment, load: load(file), fonts: fonts(), ...(theme && { theme }), original, sizes })
+    return prepare(file, source, moment, { limits, segment, load: load(file), loadOriginal: loadOriginal(file), fonts: fonts(), ...(theme && { theme }), original, sizes, rough: images().rough })
   })
   const get = (file: string, attributes: Attributes) => converted(file, options.still === false ? undefined : momentOf(attributes), refusal(attributes) ? undefined : segmentOf(attributes), attributes.theme)
 
