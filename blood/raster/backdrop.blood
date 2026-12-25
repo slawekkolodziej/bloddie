@@ -1,0 +1,101 @@
+/// What lies still under everything that moves, kept as a finished picture. Where something moves over it, it is
+/// copied instead of drawn again.
+///
+/// The picture is taken from the canvas, halfway through a frame that has to draw what is missing in it: no frame
+/// draws more than it would without.
+///
+/// It takes as much memory as the canvas, so only animations get one that keep drawing a good part of a canvas
+/// for nothing. Giving it up at any time costs a few frames of drawing as before.
+namespace raster
+
+priv struct Backdrop {
+    /// Premultiplied pixels of the canvas. It takes a few frames until there is room for all.
+    priv px: Vec<u8>
+    /// What is drawn already in each row.
+    priv rows: Vec<Span>
+    /// The first ops of the list are in it, this many. None if there is no picture.
+    priv ops: u64
+    /// Of the last few frames: how many there were, how many ops stayed the same in all of them, and how much work
+    /// it was to draw those.
+    priv frames: u64
+    priv still: u64
+    priv spent: u64
+}
+
+/// Frames to look at before making a picture.
+priv const WINDOW: u64 = 8
+
+priv fn no_backdrop() -> Backdrop { Backdrop { px: [], rows: [], ops: 0, frames: 0, still: 0, spent: 0 } }
+
+/// Gives up the picture's memory, for when nothing will be drawn for a while.
+@inline(never)
+pub fn Surface.rest(mut s: Surface) { s.backdrop = no_backdrop() }
+
+/// Bytes that the picture takes.
+pub fn Surface.held(s: Surface) -> u64 { s.backdrop.px.len() }
+
+/// Looks at the frame about to be drawn, whose marks are still in `r`, and decides about the picture. Answers how many
+/// ops belong into it, or 0 as long as it cannot be used.
+@inline(never)
+@overflow(wrap)
+priv fn prepare_backdrop(r: Renderer, mut s: Surface, l: dlist.List, canvas: Area) -> u64 {
+    let same: u64 = 0
+    while same < std.num.min(s.marks.len(), r.marks.len()) && s.marks[same].hash == r.marks[same].hash { same += 1 }
+    // Up to where no scope is open.
+    let n: u64 = 0
+    while n < same {
+        let next = scope_of(l, n, r.modules).end + 1
+        if next > same { break }
+        n = next
+    }
+    decide(mut s.backdrop, n, canvas)
+}
+
+/// `n` ops are the same as in the last frame.
+@overflow(wrap)
+priv fn decide(mut b: Backdrop, n: u64, canvas: Area) -> u64 {
+    if n < b.ops { b = no_backdrop() }
+    if b.frames == 0 || n < b.still { b.still = n }
+    b.frames += 1
+    let size = area_pixels(canvas)
+    if b.frames > WINDOW {
+        // It has to save half the canvas each time: the copy is not free either, as the picture has left the cache by
+        // the next frame.
+        if b.still > b.ops && b.spent * 2 >= size * WINDOW {
+            b.ops = b.still
+            b.rows.clear()
+            grow(mut b.rows, area_height(canvas), Span { from: 0, to: 0, cov: 0 })
+        }
+        b.frames = 0
+        b.spent = 0
+    }
+    if b.ops == 0 { return 0 }
+    size *= 4
+    let held = b.px.len()
+    if held == size { return b.ops }
+    // Clearing all of it at once would be one slow frame.
+    b.px.reserve(size - held)
+    b.px.resize_u8(std.num.min(held + size / 64 + 1, size), 0)
+    0
+}
+
+/// Books `part` as drawn, and answers whether some of it was not yet.
+@overflow(wrap)
+priv fn add_part(mut b: Backdrop, part: Area) -> bool {
+    let new = false
+    for y in part.y0.to_u64()..part.y1.to_u64() {
+        let row = b.rows[y]
+        let from = part.x0.to_u64()
+        let to = part.x1.to_u64()
+        // A row has no gaps: what is apart from the new pixels is given up.
+        if from <= row.to && row.from <= to {
+            from = std.num.min(from, row.from)
+            to = std.num.max(to, row.to)
+        }
+        if from != row.from || to != row.to {
+            b.rows[y] = Span { from, to, cov: 0 }
+            new = true
+        }
+    }
+    new
+}

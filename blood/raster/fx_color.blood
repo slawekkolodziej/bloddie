@@ -6,10 +6,17 @@ priv fn recolor_nums(kind: dlist.Recolor) -> u64 {
     match kind { .Matrix => 20, .Table => 1024, .Tritone => 10, .Hsl => 8, .Mono => 7 }
 }
 
-/// Pixel-by-pixel color effects. Flat art repeats colors, so the last answer is kept.
+/// Pixel-by-pixel color effects. All but the matrix are rare. Flat art repeats colors, so the last answer is kept.
 @overflow(wrap)
 priv fn recolor(mut l: Layer, how: dlist.Recolor, v: [f32]) {
     let t = l.touched
+    if how is .Matrix {
+        for y in t.y0..t.y1 {
+            let at = offset_in(view_of(l.area), t.x0, y)
+            matrix_row(mut l.px.slice_mut(at, at + area_width(t) * 4), v)
+        }
+        return
+    }
     let last: u32 = 0
     let answer = recolor_px(how, v, last)
     for y in t.y0..t.y1 {
@@ -26,16 +33,63 @@ priv fn recolor(mut l: Layer, how: dlist.Recolor, v: [f32]) {
     }
 }
 
+/// Every color times the matrix `m`, four rows of `r, g, b, a, 1`, and kept within 0..1.
+@inline(never)
+@overflow(wrap)
+priv fn matrix_row(mut px: [u8], m: [f32]) {
+    let last = std.simd.u32x8.splat(0u32)
+    let answer = last
+    let first = true
+    let i: u64 = 0
+    while i + 32 <= px.len {
+        let v = std.simd.u32x8.load(px, i)
+        if first || (v != last).any() {
+            first = false
+            last = v
+            answer = matrix_8(v, m)
+        }
+        std.simd.u32x8.store(answer, mut px, i)
+        i += 32
+    }
+    if i < px.len {
+        let d = last_8(px, i)
+        matrix_row(mut d, m)
+        put_last(mut px, i, d)
+    }
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn matrix_8(v: simd<u32, 8>, m: [f32]) -> simd<u32, 8> {
+    let low = std.simd.u32x8.splat(255u32)
+    let alpha = lanes_f32(v >> 24u32)
+    // Clear pixels have no color to divide.
+    let k = std.simd.f32x8.splat(1.0) / std.simd.f32x8.max(alpha, std.simd.f32x8.splat(1.0))
+    let r = lanes_f32(v & low) * k
+    let g = lanes_f32((v >> 8u32) & low) * k
+    let b = lanes_f32((v >> 16u32) & low) * k
+    let a = alpha / std.simd.f32x8.splat(255.0)
+    let share = matrix_lane(m, 15, r, g, b, a)
+    let full = std.simd.f32x8.splat(255.0)
+    lanes_u32(matrix_lane(m, 0, r, g, b, a) * share * full) | (lanes_u32(matrix_lane(m, 5, r, g, b, a) * share * full) << 8u32)
+        | (lanes_u32(matrix_lane(m, 10, r, g, b, a) * share * full) << 16u32) | (lanes_u32(share * full) << 24u32)
+}
+
+/// One channel of the answer, from the row at `i`. NaN is 0.
+@inline(always)
+@overflow(wrap)
+priv fn matrix_lane(m: [f32], i: u64, r: simd<f32, 8>, g: simd<f32, 8>, b: simd<f32, 8>, a: simd<f32, 8>) -> simd<f32, 8> {
+    let x = std.simd.f32x8.splat(m[i + 4]) + std.simd.f32x8.splat(m[i]) * r + std.simd.f32x8.splat(m[i + 1]) * g
+        + std.simd.f32x8.splat(m[i + 2]) * b + std.simd.f32x8.splat(m[i + 3]) * a
+    std.simd.f32x8.select(x > std.simd.f32x8.splat(0.0), std.simd.f32x8.min(x, std.simd.f32x8.splat(1.0)), std.simd.f32x8.splat(0.0))
+}
+
 @overflow(wrap)
 priv fn recolor_px(how: dlist.Recolor, v: [f32], px: u32) -> u32 {
     let c = straight(px)
     let x = [c.r, c.g, c.b, c.a]
     let out = x
     match how {
-        .Matrix => for i in 0u64..4 {
-            out[i] = v[i * 5 + 4]
-            for k in 0u64..4 { out[i] += v[i * 5 + k] * x[k] }
-        }
         .Table => for i in 0u64..4 { out[i] = v[i * 256 + unit_byte(x[i]).to_u64()] }
         _ => {
             let to = rare_recolor(how, v, c)

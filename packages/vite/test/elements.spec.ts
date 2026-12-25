@@ -1,9 +1,11 @@
 import { expect, test, type Page } from '@playwright/test'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createServer } from 'vite'
 import { convert } from '../src/convert.ts'
 import { ends, needsEngine, write } from '../src/elements.ts'
 import { dataUri } from '../src/prepare.ts'
 import { mention } from '../src/scripts.ts'
+import { crossing } from './crossing.ts'
 import { apart } from './pixels.ts'
 
 /** Where the box is, from the middle of the element with this id, and how wide the picture is. */
@@ -62,6 +64,12 @@ test('it takes the room that the player would take, wherever it is', async ({ pa
   for (const [css, engine] of sizes) expect(css).toEqual(engine)
 })
 
+test('it can be hidden', async ({ page }) => {
+  await page.goto('css/plain.html')
+  await page.evaluate(() => (document.querySelector<HTMLElement>('#wide')!.hidden = true))
+  await expect(page.locator('#wide')).toBeHidden()
+})
+
 test('loops, speed and direction are those of the player', async ({ page }) => {
   await page.goto('css/plain.html')
   const timing = (id: string) => page.evaluate((id) => {
@@ -118,18 +126,20 @@ test('next to animations that need the engine it stays as it is', async ({ page 
 })
 
 test('the player on the same page does not make it start again', async ({ page }) => {
-  await page.addInitScript(() => {
-    const seen = ((window as any).seen = new Set())
-    const look = () => {
-      for (const a of document.getAnimations()) if (/_k0$/.test((a as CSSAnimation).animationName) && document.querySelector('#wide')?.contains((a.effect as KeyframeEffect).target)) seen.add(a)
-      requestAnimationFrame(look)
-    }
-    look()
+  // A script that comes late finds everything moving already.
+  await page.route('**/*.js', async (route) => {
+    await page.waitForFunction(() => document.getAnimations().some((a) => /_k0$/.test((a as CSSAnimation).animationName) && Number(a.currentTime) > 100))
+    await page.evaluate(() => ((window as any).before ??= document.getAnimations().filter((a) => a.constructor === CSSAnimation && /_k/.test((a as CSSAnimation).animationName))))
+    await route.continue()
   })
   await page.goto('css/mixed.html')
-  await expect.poll(() => page.evaluate(() => !!document.querySelector('bloddie-player#engine')?.shadowRoot)).toBe(true)
-  await page.waitForTimeout(300)
-  expect(await page.evaluate(() => (window as any).seen.size)).toBe(1)
+  await expect.poll(() => page.evaluate(() => !!document.querySelector<any>('#engine').player?.info)).toBe(true)
+  const [before, same] = await page.evaluate(() => {
+    const all = new Set(document.getAnimations())
+    return [(window as any).before.length, (window as any).before.filter((a: Animation) => all.has(a)).length]
+  })
+  expect(before).toBeGreaterThan(0)
+  expect(same).toBe(before)
 })
 
 test('an import gets elements if it asks for them', async ({ page }) => {
@@ -138,6 +148,36 @@ test('an import gets elements if it asks for them', async ({ page }) => {
   expect(await page.locator('#here canvas').count()).toBe(0)
   await stop(page, 1000)
   expect((await at(page, 'here>*')).width).toBe(300)
+})
+
+test('in development, what asks for CSS is what a build makes of it', async ({ page }, info) => {
+  await page.goto('css/script.html')
+  const built = await page.locator('#here').innerHTML()
+  const root = info.outputPath('site') + '/'
+  mkdirSync(root, { recursive: true })
+  const put = (name: string, text: string) => writeFileSync(root + name, text)
+  const inputs = new URL('.site/css/', import.meta.url)
+  for (const name of ['crossing.json', 'css.js', 'script.html']) put(name, readFileSync(new URL(name, inputs), 'utf8'))
+  put('tags.html', '<bloddie-player id="asked" src="crossing.json" autoplay loop render="css"></bloddie-player><bloddie-player id="other" src="crossing.json" autoplay loop></bloddie-player>')
+  const { default: bloddie } = (await import('../dist/index.js' as string)) as typeof import('../src/plugin.ts')
+  // Playwright's Firefox does not survive the WebSocket for hot reloads.
+  const server = await createServer({ root, configFile: false, logLevel: 'error', cacheDir: root + 'cache', server: { host: '127.0.0.1', port: 0, watch: null, ws: false, hmr: false }, plugins: [bloddie()] })
+  try {
+    await server.listen()
+    const [url] = server.resolvedUrls!.local
+    await page.goto(url + 'script.html')
+    await expect.poll(() => page.locator('#here').innerHTML()).toBe(built)
+    await page.goto(url + 'tags.html')
+    await expect.poll(() => page.evaluate(() => !!document.querySelector<any>('#other').player?.info)).toBe(true)
+    expect(await page.evaluate(() => document.querySelector('#asked')!.getAnimations({ subtree: true }).length)).toBeGreaterThan(0)
+    // An edited file is another one.
+    const before = await page.locator('#asked').innerHTML()
+    put('crossing.json', JSON.stringify({ ...crossing, fr: crossing.fr / 2 }))
+    await page.goto(url + 'tags.html')
+    expect(await page.locator('#asked').innerHTML()).not.toBe(before)
+  } finally {
+    await server.close()
+  }
 })
 
 test('what leaves the picture stays one thing', async () => {

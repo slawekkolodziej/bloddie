@@ -64,7 +64,7 @@ An `<img>` in the element, and not inline `<svg>`: `object-fit` and `object-posi
   which is the limit. Up to 4,096 bytes it is part of the HTML, above that a file.
 - **It matches**: at 500 px the mean difference to the engine is 0.18 of 255 at the median and 0.74 at p95. That is
   antialiasing.
-- **The swap** is in `packages/vite/src/element.ts` (0.9 KB) and only uses what the player offers everybody. The canvas
+- **The swap** is in `packages/vite/src/element.ts` (0.6 KB on top of the player's own element) and only uses what the player offers everybody. The canvas
   lies over the picture. The player goes to the same frame and plays at a hundredth of its speed; the first `frame` event says
   that it has drawn, two animation frames later the picture is hidden, and then the speed is what it should be. Not
   one of 25 recordings of every frame shows neither or both.
@@ -136,6 +136,9 @@ show. The rest takes the engine, and the plugin says so: starting without `autop
   gets there, and stays with the engine, unless `priority` says that it is visible at once.
 - In a hidden tab the time goes on as well.
 - Scripts from other hosts, and those that find the element by anything but its name, id or class, go unnoticed.
+
+Next to animations that need the engine, the element of a CSS one is defined as well, but gets no shadow root: in Chromium that
+alone starts all animations in it again, however soon a slot follows.
 
 Three surprises worth keeping: WebKit takes percentages in `translate` from a box rounded to whole pixels, so moves are
 in `cqw`; Firefox wants a space before a minus sign in `viewBox`; and a `<div>` with `contain-intrinsic-size` cannot get

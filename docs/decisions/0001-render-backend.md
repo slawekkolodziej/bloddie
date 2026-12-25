@@ -55,8 +55,15 @@ players taking turns, best of three. The alternatives were throwaway prototypes 
   prototype could not draw 2 of the 25 files, because it had no effects.
 
 About half of our CPU time per frame is presenting (0.87 of 1.66 ms), not 80%, and 0.8 ms of that is the price of
-showing any change at all, a single pixel included. Up to a million pixels, the area adds about 0.2 ms. So skipping frames
-that change nothing helps presenting; fewer changed pixels help `raster`.
+showing any change at all, a single pixel included. A repainted `div` costs the same, and most of it is spent in the
+browser's GPU process. It is paid once per displayed frame: four canvases that change together cost 1.2 ms, not four
+times 0.8. The area comes on top, about 0.5 ms for a million pixels. So skipping frames that change nothing helps
+presenting most, and fewer changed pixels help `raster` more than presenting.
+
+The player presents as cheaply as we know how. From a worker it costs no more than from the page. `putImageData` reads the wasm memory
+directly. Of the options of the context, `desynchronized` changes nothing, `alpha: false` saves 0.14 ms for a million
+pixels and nothing for a tenth of that, `willReadFrequently` costs 0.2 to 0.5 ms more, and handing over an `ImageBitmap`
+0.3 to 1.2 ms more.
 
 Not measured: phones, Safari, Windows, battery use, and a GPU backend that rasterizes in shaders.
 

@@ -9,7 +9,6 @@ import { expect, foresee, give } from './load.ts'
 const EVICT_MS = 5000
 /** Wasm memory never shrinks, so an engine without animations is dropped instead. */
 const DROP_MS = 10_000
-const PACE_FRAMES = 30
 /** Every trap leaks a little of the engine's stack and memory, so it is replaced after this many. */
 const MAX_TRAPS = 5
 
@@ -28,6 +27,10 @@ export class Stage {
   #dropTimer: ReturnType<typeof setTimeout> | undefined
   #refresh = 1000 / 60
   #previous = 0
+  /** Refreshes that went by, with those that were missed. */
+  #ticks = 0
+  /** Milliseconds of work in the last callback, or infinite if it was the last for now. */
+  #worked = Infinity
   #wakeups = 0
   #renders = 0
   #busy = 0
@@ -168,9 +171,10 @@ export class Stage {
       this.#sweeping = false
       const now = performance.now()
       for (const animation of this.#animations.values()) {
-        if (!animation.framebuffer || this.#active(animation)) continue
-        if (now - animation.seen >= EVICT_MS) animation.evict()
-        else this.#sweep()
+        if (animation.framebuffer && !this.#active(animation)) {
+          if (now - animation.seen >= EVICT_MS) animation.evict()
+          else this.#sweep()
+        }
       }
     }, EVICT_MS + 100)
   }
@@ -196,36 +200,47 @@ export class Stage {
         return
       }
     }
-    // The pause until the next frame says nothing about the refresh rate.
-    this.#previous = 0
+    this.#worked = Infinity
   }
 
   #wants(animation: Animation) {
-    if (!animation.engine || animation.failed) return false
-    if (this.#active(animation)) return animation.playing || animation.dirty
-    // Preloaded animations draw one frame, so that they never scroll in empty.
-    return !this.#hidden && !animation.painted && animation.dirty
+    return (
+      animation.engine &&
+      !animation.failed &&
+      // Preloaded animations draw one frame, so that they never scroll in empty.
+      (this.#active(animation) ? animation.playing || animation.dirty : !this.#hidden && !animation.painted && animation.dirty)
+    )
   }
 
   #frame(now: number) {
     this.#scheduled = false
     this.#wakeups++
-    if (this.#previous) this.#refresh += (now - this.#previous - this.#refresh) * 0.1
+    const passed = now - this.#previous
+    // After a pause or much work, how long it took says nothing about the display.
+    if (this.#worked < this.#refresh / 2) this.#refresh += (passed - this.#refresh) * 0.1
+    const step = Math.round(passed / this.#refresh) || 1
+    this.#ticks += step
     this.#previous = now
-    if (this.#wakeups % PACE_FRAMES === 0) {
+    // About twice a second.
+    if (!(this.#wakeups & 31)) {
       pace([...this.#animations.values()].filter((a) => a.playing && this.#active(a)), this.#refresh)
     }
     const began = performance.now()
     let from = began
     for (const animation of this.#animations.values()) {
       if (!this.#wants(animation)) continue
-      if (!animation.dirty && (this.#wakeups + animation.phase) % animation.every) continue
+      const { dirty } = animation
+      // Its turn may have come at any of the refreshes that went by.
+      if (!dirty && (this.#ticks + animation.phase) % animation.every >= step) continue
       this.#guard(animation, () => this.#advance(animation, now))
       const until = performance.now()
-      animation.cost += (until - from - animation.cost) * 0.1
+      const more = until - from - animation.cost
+      // Falls slowly, so that the rhythm does not change with every easy stretch. First frames and new sizes are
+      // like no others.
+      if (!dirty) animation.cost += more * (more > 0 ? 0.1 : 0.02)
       from = until
     }
-    this.#busy += from - began
+    this.#busy += this.#worked = from - began
     this.#wake()
     this.#flush()
   }

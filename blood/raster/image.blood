@@ -17,6 +17,8 @@ pub struct Bitmap {
     priv levels: Vec<Level>
     /// Around all pixels that are not clear. Exports are often as large as the canvas and nearly empty.
     priv content: Area = NO_AREA
+    /// Whether so much of it is clear that looking for it saves time.
+    priv sparse: bool = false
 }
 
 @derive(Copy, Eq)
@@ -54,9 +56,17 @@ priv fn new_bitmap(id: u32, width: u32, height: u32, rgba: [u8]) -> Bitmap {
     let h = height.to_u64()
     let px = rgba[0..w * h * 4].to_vec()
     let (left, right, top, bottom) = (w, 0u64, h, 0u64)
+    let (seen, blank) = (0u64, 0u64)
     for y in 0..h {
         let row = px.slice_mut(y * w * 4, (y + 1) * w * 4)
         premultiply_row(mut row)
+        // One pixel in sixteen is enough to know how much is clear.
+        let i = y & 15
+        while i < w {
+            if row[i * 4 + 3] == 0 { blank += 1 }
+            seen += 1
+            i += 16
+        }
         let clear = clear_start(row)
         if clear == w { continue }
         left = std.num.min(left, clear)
@@ -67,7 +77,7 @@ priv fn new_bitmap(id: u32, width: u32, height: u32, rgba: [u8]) -> Bitmap {
         bottom = y + 1
     }
     let content = Area { x0: left.to_i32(), y0: top.to_i32(), x1: right.to_i32(), y1: bottom.to_i32() }
-    Bitmap { id, px: move px, levels: [Level { at: 0, w, h }], content }
+    Bitmap { id, px: move px, levels: [Level { at: 0, w, h }], content, sparse: blank * 4 > seen }
 }
 
 @inline(never)
@@ -194,6 +204,7 @@ priv fn halve(mut px: Vec<u8>, big: Level, small: Level) {
 priv fn bitmap_row(mut out: [u8], b: Bitmap, level: u64, inv: geom.Mat, x: i32, y: i32) {
     let l = b.levels[level]
     let texels = b.px.view_of()[l.at..l.at + l.w * l.h * 4]
+    let sparse = b.sparse
     let cy = y.to_f32() + 0.5
     let k = std.simd.f32x8.splat(256.0)
     let zero = std.simd.f32x8.splat(0.0)
@@ -204,60 +215,119 @@ priv fn bitmap_row(mut out: [u8], b: Bitmap, level: u64, inv: geom.Mat, x: i32, 
     let max_v = std.simd.f32x8.splat(((l.h - 1) * 256).to_f32())
     let step_u = std.simd.f32x8.splat(inv.a) * k
     let step_v = std.simd.f32x8.splat(inv.b) * k
+    let stride = l.w * 4
+    // Most images are upright, so a row of the canvas stays in one row of theirs.
+    let upright = inv.b == 0.0
     let at: u64 = 0
     let px = x
+    let v = std.simd.u32x8.splat(0u32)
+    let rows = v
+    let deep = false
     while at < out.len {
         let c = centers(px)
         let u = lanes_u32(std.simd.f32x8.max(std.simd.f32x8.min(step_u * c + base_u, max_u), zero))
-        let v = lanes_u32(std.simd.f32x8.max(std.simd.f32x8.min(step_v * c + base_v, max_v), zero))
-        put_8(mut out, at, sample_8(texels, l, u, v))
+        if !upright || at == 0 {
+            v = lanes_u32(std.simd.f32x8.max(std.simd.f32x8.min(step_v * c + base_v, max_v), zero))
+            let cv = v >> 8u32
+            rows = cv * std.simd.u32x8.splat(stride.to_u32())
+            deep = last_of(cv) + 1 < l.h
+        }
+        let cu = u >> 8u32
+        put_8(mut out, at, if deep && last_of(cu) + 1 < l.w {
+            sample_8(texels, stride, rows + (cu << 2u32), u, v, sparse)
+        } else {
+            sample_any(texels, l, u, v)
+        })
         at += 32
         px += 8
     }
 }
 
-/// The value repeated in both halves of each lane.
+/// The highest of eight numbers that only rise or only fall.
 @inline(always)
-@overflow(wrap)
-priv fn twin(v: simd<u32, 8>) -> simd<u16, 16> { as_halves(v | (v << 16u32)) }
+priv fn last_of(v: simd<u32, 8>) -> u64 { std.num.max(std.simd.u32x8.lane(v, 0), std.simd.u32x8.lane(v, 7)).to_u64() }
 
-/// The texel at `at` and the one after it, or itself once more at the end of a row.
+/// The value repeated in both halves of each lane. Added as halves, because LLVM turns `v | v << 16` into a slow
+/// 32-bit multiply.
 @inline(always)
 @overflow(wrap)
-priv fn two_texels(texels: [u8], at: u64, more: bool) -> u64 {
-    if more { std.bytes.load_u64_le(texels, at) } else { std.bytes.load_u32_le(texels, at).to_u64() * 0x1_0000_0001 }
+priv fn twin(v: simd<u32, 8>) -> simd<u16, 16> { as_halves(v) + as_halves(v << 16u32) }
+
+/// The texel at `at + down` and the one after it, in the only kind of number that has vectors of 64-bit lanes.
+@inline(always)
+@overflow(wrap)
+priv fn pair_at(texels: [u8], at: u32, down: u64) -> f64 { f64.from_bits(std.bytes.load_u64_le(texels, at.to_u64() + down)) }
+
+@inline(always)
+priv fn four_pairs(texels: [u8], a: u32, b: u32, c: u32, d: u32, down: u64) -> simd<u32, 8> {
+    let v = std.simd.f64x4.from_array([pair_at(texels, a, down), pair_at(texels, b, down), pair_at(texels, c, down), pair_at(texels, d, down)])
+    let bytes: [u8; 32] = [0u8; 32]
+    std.simd.f64x4.store(v, mut bytes, 0)
+    std.simd.u32x8.load(bytes, 0)
 }
 
 /// The first and the second pixels of eight pairs.
 @inline(always)
-priv fn unzip(pairs: [u8; 64]) -> (simd<u16, 16>, simd<u16, 16>) {
-    let p = std.simd.u32x8.to_array(std.simd.u32x8.load(pairs, 0))
-    let q = std.simd.u32x8.to_array(std.simd.u32x8.load(pairs, 32))
+priv fn unzip(p: simd<u32, 8>, q: simd<u32, 8>) -> (simd<u16, 16>, simd<u16, 16>) {
+    let p = std.simd.u32x8.to_array(p)
+    let q = std.simd.u32x8.to_array(q)
     (
         as_halves(std.simd.u32x8.from_array([p[0], p[2], p[4], p[6], q[0], q[2], q[4], q[6]])),
         as_halves(std.simd.u32x8.from_array([p[1], p[3], p[5], p[7], q[1], q[3], q[5], q[7]])),
     )
 }
 
+/// Eight texels and their right neighbours.
+@inline(always)
+priv fn eight_pairs(texels: [u8], at: [u32; 8], down: u64) -> (simd<u16, 16>, simd<u16, 16>) {
+    unzip(four_pairs(texels, at[0], at[1], at[2], at[3], down), four_pairs(texels, at[4], at[5], at[6], at[7], down))
+}
+
+/// What eight positions show, whose texels are at `at` and have neighbours to the right and `stride` bytes below.
 @inline(always)
 @overflow(wrap)
-priv fn sample_8(texels: [u8], l: Level, u: simd<u32, 8>, v: simd<u32, 8>) -> simd<u32, 8> {
+priv fn sample_8(texels: [u8], stride: u64, at: simd<u32, 8>, u: simd<u32, 8>, v: simd<u32, 8>, sparse: bool) -> simd<u32, 8> {
+    let at = std.simd.u32x8.to_array(at)
+    let (a, b) = eight_pairs(texels, at, 0)
+    let (c, d) = eight_pairs(texels, at, stride)
+    if sparse {
+        let all = as_words(a | b | c | d)
+        if !std.simd.boolx8.any(all != std.simd.u32x8.splat(0u32)) { return all }
+    }
+    weigh(a, b, c, d, u, v)
+}
+
+/// The same for positions anywhere. Texels without a neighbour to the right or below count once more themselves.
+@inline(never)
+@overflow(wrap)
+priv fn sample_any(texels: [u8], l: Level, u: simd<u32, 8>, v: simd<u32, 8>) -> simd<u32, 8> {
     let us = std.simd.u32x8.to_array(u >> 8u32)
     let vs = std.simd.u32x8.to_array(v >> 8u32)
-    // Left and right neighbours, side by side.
-    let top: [u8; 64] = [0u8; 64]
-    let under: [u8; 64] = [0u8; 64]
-    let stride = l.w * 4
+    let a: [u32; 8] = [0u32; 8]
+    let (b, c, d) = (a, a, a)
     for i in 0u64..8 {
         let cu = us[i].to_u64()
         let cv = vs[i].to_u64()
-        let at = cv * stride + cu * 4
-        let down: u64 = if cv + 1 < l.h { stride } else { 0 }
-        std.bytes.store_u64_le_slice(mut top, i * 8, two_texels(texels, at, cu + 1 < l.w))
-        std.bytes.store_u64_le_slice(mut under, i * 8, two_texels(texels, at + down, cu + 1 < l.w))
+        let at = (cv * l.w + cu) * 4
+        let right: u64 = if cu + 1 < l.w { 4 } else { 0 }
+        let down: u64 = if cv + 1 < l.h { l.w * 4 } else { 0 }
+        a[i] = std.bytes.load_u32_le(texels, at)
+        b[i] = std.bytes.load_u32_le(texels, at + right)
+        c[i] = std.bytes.load_u32_le(texels, at + down)
+        d[i] = std.bytes.load_u32_le(texels, at + down + right)
     }
-    let (a, b) = unzip(top)
-    let (c, d) = unzip(under)
+    weigh(halves_of(a), halves_of(b), halves_of(c), halves_of(d), u, v)
+}
+
+@inline(always)
+priv fn halves_of(px: [u32; 8]) -> simd<u16, 16> { as_halves(std.simd.u32x8.from_array(px)) }
+
+/// What eight positions show between four texels each: `a` and `b` above `c` and `d`.
+@inline(always)
+@overflow(wrap)
+priv fn weigh(
+    a: simd<u16, 16>, b: simd<u16, 16>, c: simd<u16, 16>, d: simd<u16, 16>, u: simd<u32, 8>, v: simd<u32, 8>,
+) -> simd<u32, 8> {
     let low = std.simd.u32x8.splat(255u32)
     let fu = twin(u & low)
     let fv = twin(v & low)

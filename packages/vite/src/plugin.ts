@@ -79,15 +79,22 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
   const cssLimits = { ...CSS, ...(typeof options.css === 'object' && options.css) }
   let config: ResolvedConfig
   let emit: Rolldown.PluginContext
-  const done = new Map<string, Promise<Prepared>>()
+  /** What came of a file, and of which content. */
+  const done = new Map<string, { source: Buffer; it: Promise<Prepared> }>()
   const reports = new Set<string>()
+
+  const building = () => config.command === 'build'
+  /** In development, only what asks for CSS: whether a script needs the player is known from a whole build alone. */
+  const decides = (attributes: Attributes) => building() || forced(attributes)
 
   function get(file: string, attributes: Attributes) {
     const moment = options.still === false ? undefined : momentOf(attributes)
-    const segment = config.command === 'build' && !refusal(attributes) ? segmentOf(attributes) : undefined
+    const segment = decides(attributes) && !refusal(attributes) ? segmentOf(attributes) : undefined
     const key = file + JSON.stringify([moment, segment])
-    if (!done.has(key)) done.set(key, prepare(file, moment, limits, segment))
-    return done.get(key)!
+    const source = readFileSync(file)
+    let known = done.get(key)
+    if (!known?.source.equals(source)) done.set(key, (known = { source, it: prepare(file, source, moment, limits, segment) }))
+    return known!.it
   }
 
   const forced = ({ render }: Attributes) => render === 'css'
@@ -111,16 +118,20 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
   }
 
   function tell(file: string, it: Prepared, no: string | undefined) {
+    if (!building()) {
+      if (no !== undefined) config.logger.warnOnce(`${relative(config.root, file)} needs the player and is not CSS: ${no}`)
+      return
+    }
     const css = it.elements && `CSS, ${kb(it.before)} -> ${kb(it.elements.size)} in the page, ${it.elements.count} elements, no player`
     reports.add(`${relative(config.root, file)}: ${no === undefined ? css : `engine, ${it.report}; not CSS: ${no}`}`)
   }
 
   const file = (name: string, source: Uint8Array | string) => emit.emitFile({ type: 'asset', name, source })
 
-  /** The elements, with their images in files. `at` makes a URL of one. */
+  /** The elements, with their images in files, of which `at` makes a URL. In development there are no such files. */
   function placed({ name, elements }: Prepared, at: (ref: string) => string) {
     const { html, css, width, height, seconds, rests, settings, images } = elements!
-    const urls = images.map(({ type, data }) => at(file(`${name}.${type}`, data)))
+    const urls = images.map(({ type, data }) => (building() ? at(file(`${name}.${type}`, data)) : `data:image/${type};base64,${data.toString('base64')}`))
     return { html: html.replace(/bloddie:(\d+)/g, (_, i) => urls[i]!), css, width, height, seconds, rests, settings }
   }
 
@@ -164,7 +175,7 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
     },
 
     async resolveId(id, importer) {
-      if (id === ELEMENT || (id === 'bloddie/element' && importer !== element)) return element
+      if (id === ELEMENT || id === 'bloddie/element') return element
       if (!QUERY.test(id)) return
       const [path, query] = id.split('?')
       const found = await this.resolve(path!, importer, { skipSelf: true })
@@ -180,10 +191,10 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
       const wanted = forced(attributes)
       const it = await get(path, wanted ? { ...attributes, autoplay: '' } : { ...attributes, render: 'engine' })
       const all: BuiltAnimation = { src: '', width: it.width, height: it.height }
-      const build = config.command === 'build'
+      const build = building()
       let first = ''
-      if (build) tell(path, it, wanted ? (it.elements ? undefined : it.elementsProblem) : 'an import has to ask for it with "&render=css"')
-      if (build && it.elements) {
+      if (build || wanted) tell(path, it, wanted ? (it.elements ? undefined : it.elementsProblem) : 'an import has to ask for it with "&render=css"')
+      if (it.elements) {
         all.elements = placed(it, (ref) => `__VITE_ASSET__${ref}__`)
         return { code: `export default ${JSON.stringify(all)}`, moduleType: 'js' as const }
       }
@@ -203,7 +214,7 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
       order: 'post',
       async handler(html, { filename, bundle }) {
         if (!/<bloddie-player\b/.test(html)) return
-        const build = config.command === 'build'
+        const build = building()
         const url = (name: string) => (config.base === './' || !config.base ? relative(dirname(relative(config.root, filename)), name) || name : config.base + name)
         /** A file of the player, which Vite has given another name. */
         const part = (name: string) => {
@@ -284,19 +295,19 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
       order: 'pre',
       async handler(html, { filename }) {
         if (!/<bloddie-player\b/.test(html)) return
-        const build = config.command === 'build'
         let code: string | undefined
         let left = cssLimits.page
         let result = ''
         let at = 0
         for await (const { match, attributes, path, it } of tags(html, filename)) {
-          let no = build ? objection(attributes, it, left) : ''
+          if (!decides(attributes)) continue
+          let no = objection(attributes, it, left)
           if (no === undefined && !forced(attributes)) {
             code ??= await codeOf(html, filename, config.publicDir, [element, player], emit)
             const name = mention(code, attributes)
             if (name) no = `a script mentions "${name}"`
           }
-          if (build) tell(path, it, no)
+          tell(path, it, no)
           if (no === undefined) {
             left -= it.elements!.size
             result += html.slice(at, match.index) + match[0].replace(/\s*>$/, ' data-css>')

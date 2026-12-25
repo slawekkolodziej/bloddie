@@ -25,11 +25,18 @@ export interface Surface {
 }
 
 export class Animation implements Paced {
+  // `declare` keeps those that get no value here out of the bundle.
+  declare readonly id: number
+  declare readonly surface: Surface
+  declare readonly source: Source
+  declare options: PlayerOptions
+  /** Asks for a frame when something arrived. */
+  declare readonly wake: () => void
   cost = 0
   every = 1
   phase = 0
-  engine: Engine | undefined
-  info: AnimationInfo | undefined
+  declare engine: Engine | undefined
+  declare info: AnimationInfo | undefined
   listens = 0
   visible = false
   playing = false
@@ -67,14 +74,13 @@ export class Animation implements Paced {
   /** Modules there were when it was last drawn. */
   #modules = 0
 
-  constructor(
-    readonly id: number,
-    readonly surface: Surface,
-    readonly source: Source,
-    public options: PlayerOptions,
-    /** Asks for a frame when something arrived. */
-    readonly wake: () => void,
-  ) {}
+  constructor(id: number, surface: Surface, source: Source, options: PlayerOptions, wake: () => void) {
+    this.id = id
+    this.surface = surface
+    this.source = source
+    this.options = options
+    this.wake = wake
+  }
 
   get framebuffer() {
     return this.#pxSize
@@ -82,7 +88,7 @@ export class Animation implements Paced {
 
   /** Where it comes from, if not from the page itself. */
   get url() {
-    return typeof this.source === 'string' && this.source[0] !== '{' && !/^\s/.test(this.source) ? this.source : undefined
+    return typeof this.source === 'string' && !/^[\s{]/.test(this.source) ? this.source : undefined
   }
 
   async bytes(): Promise<Uint8Array> {
@@ -141,8 +147,8 @@ export class Animation implements Paced {
     this.#posing = false
     this.stills = []
     this.dirty = true
-    if (cmd === Cmd.Play) this.playing = true
-    if (cmd === Cmd.Pause || cmd === Cmd.Stop) this.playing = false
+    // Pause, play and stop. The others leave it as it is.
+    if (cmd <= Cmd.Stop) this.playing = cmd === Cmd.Play
   }
 
   /** Changes options. */
@@ -174,9 +180,8 @@ export class Animation implements Paced {
     if (json) this.#slots.set(name, json)
     else this.#slots.delete(name)
     this.dirty = true
-    const { engine } = this
-    if (!engine) return
-    engine.slot(this.#handle, name, json)
+    if (!this.engine) return
+    this.engine.slot(this.#handle, name, json)
     this.#gather()
   }
 
@@ -234,11 +239,11 @@ export class Animation implements Paced {
       this.#pxSize = this.width * this.height * 4
       this.#px = engine.alloc(this.#pxSize)
     }
-    const posed = this.stills.length > 0
-    let changed = posed
+    const pose = this.stills[0]
+    let changed = !!pose
     let blank = true
-    if (posed) {
-      for (const still of [...this.stills, this.stills[0]!]) {
+    if (pose) {
+      for (const still of [...this.stills, pose]) {
         engine.command(this.#handle, ...still)
         this.#render(engine, true)
         blank = !new Uint32Array(engine.bytes.buffer, this.#px, this.#pxSize >> 2).some(Boolean)
@@ -253,9 +258,9 @@ export class Animation implements Paced {
     // Text may be all there is to see, so with fonts on their way the search is repeated.
     if (!blank || !this.#lettering) this.stills = []
     // It stands still, so this only asks for the frame.
-    if (posed) this.tick(0)
+    if (pose) this.tick(0)
     // The canvas may still show an older frame outside of what a fresh one covers.
-    if (fresh || posed) engine.rect.set([0, 0, this.width, this.height])
+    if (fresh || pose) engine.rect.set([0, 0, this.width, this.height])
     if (changed || fresh) this.#present(engine)
     this.painted = true
     return changed || fresh
@@ -335,12 +340,10 @@ export class Animation implements Paced {
   fit(engine: Engine) {
     const { fit = 'contain', align = [0.5, 0.5], maxPixelRatio = 2, maxPixels = 2_073_600 } = this.options
     const [w, h, ratio] = this.#target as [number, number, number]
-    const scale = Math.min(1, maxPixelRatio / ratio, Math.sqrt(maxPixels / (w * h || 1)))
-    const width = w && h && Math.max(1, Math.round(w * scale))
-    const height = w && h && Math.max(1, Math.round(h * scale))
+    const scale = Math.min(1, maxPixelRatio / ratio, Math.sqrt(maxPixels / (w * h)))
+    const width = (this.width = w && h && (Math.round(w * scale) || 1))
+    const height = (this.height = w && h && (Math.round(h * scale) || 1))
     this.#resized = false
-    this.width = width
-    this.height = height
     if (!width) return
     this.evict()
     engine.view(this.#handle, width, height, Math.max(0, fits.indexOf(fit)), align[0], align[1], ratio * scale)

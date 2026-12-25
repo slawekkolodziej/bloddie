@@ -96,3 +96,21 @@ test('too much work slows down the expensive animations, not the cheap ones', as
   // 15 ms of work per refresh would have left little of this.
   expect(cheap).toBeGreaterThan(65)
 })
+
+test('a frame that takes longer than a refresh is shown at an even half of the rate', async ({ stand, page }) => {
+  await stand.open()
+  const refresh = await page.evaluate(async () => {
+    const times: number[] = []
+    for (let i = 0; i < 30; i++) times.push(await new Promise(requestAnimationFrame))
+    return (times.at(-1)! - times[0]!) / 29
+  })
+  // More than one refresh, and well within two.
+  await stand.add({ src: file({ fake: { slow: refresh * 1.2 } }), autoplay: true, loop: true })
+  await stand.waitFor('ready')
+  await page.waitForTimeout(2000)
+  const { renders } = await stand.during(2000)
+  const rate = (renders / 2000) * refresh
+  console.log(`shown on ${rate.toFixed(2)} of the refreshes, one every ${refresh.toFixed(1)} ms`)
+  expect(rate).toBeGreaterThan(0.4)
+  expect(rate).toBeLessThan(0.6)
+})

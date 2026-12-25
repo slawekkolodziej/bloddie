@@ -3,8 +3,9 @@
 /// - One [[Renderer]] per engine owns every scratch buffer. All animations share it.
 /// - One [[Surface]] per animation remembers its images and a mark for each op it last drew.
 ///
-/// There is no second canvas: the damaged rectangle of the caller's pixels is cleared, drawn
-/// premultiplied in place, and turned back to straight alpha at the end.
+/// There is no second canvas: the damaged rectangle of the caller's pixels is cleared, or covered with what
+/// lies still at the bottom (see backdrop.blood), drawn premultiplied in place, and turned back to straight
+/// alpha at the end.
 ///
 /// Lists come from the evaluator, so their structure is trusted: scopes are balanced and spans lie
 /// inside their pools. Numbers come from files and are not.
@@ -30,6 +31,7 @@ pub struct Surface {
     priv width: u32
     priv height: u32
     priv images: Images
+    priv backdrop: Backdrop
 }
 
 /// The rectangle of pixels a render changed. Empty (`w == 0`) when it changed none.
@@ -38,7 +40,7 @@ pub struct Damage { pub x: u32, pub y: u32, pub w: u32, pub h: u32 }
 
 @inline pub fn Damage.is_empty(d: Damage) -> bool { d.w == 0 }
 
-pub fn Surface.new() -> Surface { Surface { marks: [], width: 0, height: 0, images: Images { list: [], stencils: [] } } }
+pub fn Surface.new() -> Surface { Surface { marks: [], width: 0, height: 0, images: Images { list: [], stencils: [] }, backdrop: no_backdrop() } }
 
 /// Stores or replaces a decoded image, `width * height` pixels of straight RGBA8, for `Op.Image`
 /// with the same id. The next render redraws everything. Ignored if a side is zero or above 16384
@@ -147,7 +149,7 @@ priv fn each_row(mut px: [u8], canvas: Area, area: Area, job: RowJob) {
 
 /// Draws anew what lies in `Renderer.parts`, and answers what is around all of them. The host presents that in
 /// one go: in Chrome, a `putImageData` for each part gained nothing, even where it was a third of the area.
-priv fn draw_parts(mut r: Renderer, images: Images, list: dlist.List, mut px: [u8], canvas: Area) -> Area {
+priv fn draw_parts(mut r: Renderer, mut s: Surface, list: dlist.List, mut px: [u8], canvas: Area, kept: u64) -> Area {
     r.scratch.scan.work = 0
     let area = NO_AREA
     for part in r.parts {
@@ -155,8 +157,20 @@ priv fn draw_parts(mut r: Renderer, images: Images, list: dlist.List, mut px: [u
         let touched = NO_AREA
         let base = background(list, part)
         let clip = Clip { layer: NO_AREA, ..plain_clip(part) }
-        if base == NO_OP { each_row(mut px, canvas, part, .Clear) }
-        let _ = replay(mut r.scratch, list, images, if base == NO_OP { 0 } else { base }, clip, mut px, canvas, mut touched)
+        let from = if base == NO_OP { 0 } else { base }
+        let save = kept > from && add_part(mut s.backdrop, part)
+        if kept > from && !save {
+            touched = part
+            copy_area(mut px, s.backdrop.px, canvas, part)
+            from = kept
+        } else if base == NO_OP { each_row(mut px, canvas, part, .Clear) }
+        // What lies still comes first, then the rest.
+        let before = r.scratch.scan.work
+        r.scratch.stop = if save { kept } else { s.backdrop.still }
+        from = replay(mut r.scratch, list, s.images, from, clip, mut px, canvas, mut touched)
+        if save { copy_area(mut s.backdrop.px.view_of_mut(), px, canvas, part) } else { s.backdrop.spent += r.scratch.scan.work - before }
+        r.scratch.stop = list.ops.len()
+        let _ = replay(mut r.scratch, list, s.images, from, clip, mut px, canvas, mut touched)
         if base == NO_OP { each_row(mut px, canvas, touched, .Finish) }
     }
     area
@@ -174,10 +188,12 @@ pub fn Renderer.render(mut r: Renderer, mut s: Surface, list: dlist.List, mut px
     r.parts.clear()
     if known { changed(s.marks, r.marks, effects, mut r.parts) } else { redraw(mut r.parts, canvas) }
     if r.parts.len() == 0 { return Damage { x: 0, y: 0, w: 0, h: 0 } }
+    if !known { s.rest() }
+    let kept = if known { prepare_backdrop(r, mut s, list, canvas) } else { 0 }
     std.mem.swap(mut s.marks, mut r.marks)
     s.width = list.width
     s.height = list.height
 
-    let area = draw_parts(mut r, s.images, list, mut px, canvas)
+    let area = draw_parts(mut r, mut s, list, mut px, canvas, kept)
     Damage { x: area.x0.to_u32(), y: area.y0.to_u32(), w: area_width(area).to_u32(), h: area_height(area).to_u32() }
 }

@@ -61,7 +61,7 @@ priv fn gen_fx(mut t: std.Tape, mut l: dlist.List) -> dlist.Fx {
         0 => .Blur { sigma_x: sigma, sigma_y: if t.pick(2) == 0 { sigma } else { 0.0 }, repeat_edge: t.pick(3) == 0 }
         1 => {
             let at = l.nums.len().to_u32()
-            for i in 0..20 { l.nums.push(if i % 6 == 0 { 0.9 } else { unit(mut t) * 0.3 - 0.1 }) }
+            for i in 0..90 { l.nums.push(if i % 6 == 0 { 0.9 } else { unit(mut t) * 0.3 - 0.1 }) }
             .Recolor { kind: .Matrix, m: dlist.Span { at, len: 20 } }
         }
         2 => {
@@ -227,7 +227,7 @@ test "drawing any parts of a picture again leaves it as it was" (seed: u64) {
             let (x, y) = (t.pick(39).to_i32(), t.pick(39).to_i32())
             r.parts.push(Area { x0: x, y0: y, x1: x + 1 + t.pick(39 - x.to_u64()).to_i32(), y1: y + 1 + t.pick(39 - y.to_u64()).to_i32() })
         }
-        let _ = draw_parts(mut r, s.images, list, mut px.view_of_mut(), canvas_area(40, 40))
+        let _ = draw_parts(mut r, mut s, list, mut px.view_of_mut(), canvas_area(40, 40), 0)
         assert px == want
     }
 }
@@ -409,4 +409,43 @@ test "mirrored, swapped and barely moved points change a path's hash" (seed: u64
     }
     seen.sort()
     for i in 1..seen.len() { assert seen[i] != seen[i - 1] }
+}
+
+test "what lies still is kept as a picture, and nobody can tell" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    let r = Renderer.new()
+    let s = Surface.new()
+    let below = gen_list(mut t, 40)
+    let px = Vec.filled<u8>(40 * 40 * 4, 0)
+    for i in 0..120 {
+        if t.pick(40) == 0 { below = gen_edit(mut t, below) }
+        let list = below.clone()
+        // Large enough for the picture to pay.
+        add_solid(mut list, rect((i % 7).to_f32(), 0.0, 33.0 + (i % 5).to_f32(), 40.0), dlist.Color { r: 1.0, g: 0.0, b: 0.0, a: 0.5 })
+        if i > 0 && t.pick(30) == 0 { s.rest() }
+        let _ = r.render(mut s, list, mut px, i == 0)
+        assert px == render_with(mut Renderer.new(), mut Surface.new(), list)
+    }
+}
+
+test "a still picture is made only where it pays, and given up again" {
+    let r = Renderer.new()
+    let s = Surface.new()
+    let px = Vec.filled<u8>(100 * 100 * 4, 0)
+    let play: u32 = 0
+    for (layers, wanted) in [(1u32, false), (4, true)] {
+        s.rest()
+        for i in 0..90 {
+            let l = new_list(100, 100)
+            for k in 0..layers { add_solid(mut l, rect(1.0 + k.to_f32(), 1.0, 99.0, 99.0), RED) }
+            let x = if layers == 1 { (i % 3).to_f32() } else { (i % 3).to_f32() * 20.0 }
+            add_solid(mut l, rect(x, 0.0, x + 10.0, if layers == 1 { 10.0 } else { 100.0 }), RED)
+            let _ = r.render(mut s, l, mut px, play == 0)
+            play += 1
+        }
+        assert (s.backdrop.px.len() == px.len()) == wanted
+    }
+    // Another size is another picture.
+    let _ = r.render(mut s, new_list(50, 50), mut px, false)
+    assert s.backdrop.px.len() == 0
 }

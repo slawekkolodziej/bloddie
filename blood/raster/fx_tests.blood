@@ -137,6 +137,35 @@ test "a color matrix works on straight color, clear pixels included" {
     assert recolored(RED, fill, .Recolor { kind: .Matrix, m: dlist.Span { at: 0, len: 20 } }) == (0xFF33_FF00, 0xFF33_0000)
 }
 
+test "a color matrix maps every pixel of a row as its formula says" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    let n = t.pick(20) + 1
+    let px = random_row(mut t, n)
+    let m: Vec<f32> = []
+    for _ in 0..20 { m.push(if t.pick(3) == 0 { 0.0 } else { unit(mut t) * 3.0 - 1.0 }) }
+    let out = px.clone()
+    matrix_row(mut out, m)
+    for i in 0..n {
+        let v = px_at(px, i)
+        let a = ref_unit(v, 3)
+        let from: [f64; 5] = [0.0, 0.0, 0.0, a, 1.0]
+        for k in 0u32..3 { if a > 0.0 { from[k.to_u64()] = ref_unit(v, k) / a } }
+        let to: [f64; 4] = [0.0f64; 4]
+        for k in 0u64..4 {
+            for c in 0u64..5 { to[k] += m[k * 5 + c].to_f64() * from[c] }
+            to[k] = to[k].max(0.0).min(1.0)
+        }
+        for k in 0u32..4 {
+            let want = 255.0 * if k == 3 { to[3] } else { to[k.to_u64()] * to[3] }
+            assert (ref_channel(px_at(out, i), k).to_f64() - want).abs() < 0.502
+        }
+    }
+    // Numbers from a file can be anything.
+    let hostile: [f32; 4] = [0.0f32 / 0.0, 1.0 / 0.0, -1.0 / 0.0, 3e38]
+    m[t.pick(20)] = hostile[t.pick(4)]
+    matrix_row(mut px, m)
+}
+
 test "lookup tables map each channel" {
     let v: Vec<f32> = []
     for i in 0..1024 {

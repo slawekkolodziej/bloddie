@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Bloddie on this phone</title>
+  <style>
+    :root { color-scheme: light dark; font: 16px/1.4 system-ui, sans-serif }
+    * { box-sizing: border-box }
+    body { margin: 0 }
+    header, section { padding: 12px 16px }
+    h1 { font-size: 1.25rem; margin: 0 0 4px }
+    p { margin: 0 0 10px }
+    button { font: inherit; font-weight: 600; width: 100%; min-height: 52px; border: 0; border-radius: 12px; background: #c2283a; color: #fff; touch-action: manipulation }
+    .second { background: #8883; color: inherit }
+    #status { min-height: 2.8em; margin: 0; font-variant-numeric: tabular-nums }
+    #stage { width: 100%; background: #fff; overflow: hidden }
+    #stage > * { display: block; width: 100%; height: 100% }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums }
+    th, td { padding: 4px 0 4px 6px; text-align: right; font-weight: 400 }
+    th { opacity: .7; vertical-align: bottom }
+    :is(th, td):first-child { text-align: left; padding-left: 0 }
+    .file td { padding-top: 12px; font-weight: 600 }
+    small { display: block; margin: 12px 0; opacity: .8 }
+    textarea { width: 100%; height: 120px; font: 16px monospace }
+    [hidden] { display: none !important }
+  </style>
+  <header>
+    <h1>Bloddie on this phone</h1>
+    <p id="intro">Plays six animations with three players each. It takes about two and a half minutes. Leave the phone alone until the table appears.</p>
+    <button id="go">Start</button>
+    <p id="status" role="status"></p>
+  </header>
+  <div id="stage" hidden></div>
+  <section id="done" hidden>
+    <button id="copy">Copy all results</button>
+    <textarea id="text" readonly hidden></textarea>
+    <table id="table"></table>
+    <small>
+      <b>fps</b>: refreshes of the display per second that got a new frame. <b>even</b>: share of the frames that stood as long as most
+      did. <b>worker</b>, <b>page</b>: milliseconds of script per frame there; a page script blocks taps and scrolling.
+      <b>gaps</b>: times the page stood still for over 50 ms, and the longest.
+    </small>
+    <small>
+      A web page cannot read the GPU or the CPU use of the whole browser, so those are missing: painting an SVG, for
+      example, is not in the milliseconds and shows only in the other numbers. Bloddie draws at up to 2 pixels per CSS pixel and lottie-web on a canvas at all the display has;
+      those are their defaults.
+    </small>
+  </section>
+  <script src="build.js"></script>
+  <script src="lottie.min.js"></script>
+  <script type="module" src="main.js"></script>
+</html>

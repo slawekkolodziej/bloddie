@@ -1,18 +1,27 @@
 /**
  * `<bloddie-player>` of the player, for pages in which the plugin has put something into it: a picture of the first
  * frame, or elements that CSS moves. The player knows nothing about either; this only uses what everybody can.
+ * build.ts takes the class from the player without its definition, which happens here.
  */
-import { BloddiePlayer } from 'bloddie/element'
+import { BloddiePlayer as Player } from 'bloddie/element'
 
 /** A hundredth of the usual speed is enough to be told about frames, and nobody can see it. */
 const ALMOST_STILL = 0.01
+
+export class BloddiePlayer extends Player {
+  connectedCallback() {
+    // In Chromium a shadow root alone makes all animations in the element start again.
+    if (this.hasAttribute('data-css')) return
+    const known = this.shadowRoot
+    super.connectedCallback()
+    if (!known) dress(this)
+  }
+}
 
 /** Has to run in the task in which the element got its shadow root, before that is painted. */
 function dress(element: BloddiePlayer) {
   const root = element.shadowRoot!
   const canvas = root.querySelector('canvas')!
-  const slot = document.createElement('slot')
-  if (element.hasAttribute('data-css')) return root.replaceChildren(slot)
   const still = element.querySelector<HTMLImageElement>(':scope>img[data-still]')
   if (!still) return
   // The canvas lies over the picture, which gives both their size.
@@ -20,7 +29,7 @@ function dress(element: BloddiePlayer) {
   box.style.cssText = 'position:relative;width:100%;height:100%'
   canvas.style.cssText += ';position:absolute;inset:0'
   canvas.replaceWith(box)
-  box.append(slot, canvas)
+  box.append(document.createElement('slot'), canvas)
   if (!element.player) return
   const motion = matchMedia('(prefers-reduced-motion:reduce)')
   if (motion.matches && element.hasAttribute('autoplay') && element.getAttribute('reduced-motion') !== 'ignore') rest(element, still, canvas, motion)
@@ -81,14 +90,4 @@ function replace(element: BloddiePlayer, still: HTMLImageElement, canvas: HTMLCa
   })
 }
 
-// Those that are there have just become what they are.
-if (globalThis.document) for (const element of document.querySelectorAll('bloddie-player')) dress(element)
-// Later ones ask for their shadow root first.
-const { prototype } = BloddiePlayer
-const { attachShadow } = globalThis.Element?.prototype ?? {}
-prototype.attachShadow = function (options) {
-  queueMicrotask(() => dress(this))
-  return attachShadow.call(this, options)
-}
-
-export * from 'bloddie/element'
+if (typeof customElements === 'object' && !customElements.get('bloddie-player')) customElements.define('bloddie-player', BloddiePlayer)
