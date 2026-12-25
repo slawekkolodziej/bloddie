@@ -12,7 +12,8 @@ export interface BenchResults {
   machine: string
   browser: string
   gpu: GpuStatus
-  side: number
+  /** Pixels of the longest side, or as many pixels as a player draws at most. */
+  side: number | "large"
   /** One-minute load average when each file started. */
   load: number[]
   /** Files that were asked for; fewer if the time ran out. */
@@ -78,7 +79,7 @@ export function writeReport(r: BenchResults): string {
     ]),
   ]
   const facts = [
-    `${r.machine}, Chromium ${r.browser}, longest side ${r.side} px, mode ${r.mode}: ${ABOUT[r.mode]}`,
+    `${r.machine}, Chromium ${r.browser}, ${r.side === "large" ? "2 megapixels each" : `longest side ${r.side} px`}, mode ${r.mode}: ${ABOUT[r.mode]}`,
     r.gpu.accelerated
       ? `GPU in use, per chrome://gpu: ${r.gpu.renderer}; canvas, compositing, rasterization and WebGL hardware accelerated.`
       : `NO GPU: ${r.gpu.renderer}; canvas ${r.gpu.canvas}, compositing ${r.gpu.compositing}, WebGL ${r.gpu.webgl}. Rows for lottie-web and skottie webgl are software-rendered and slower than on a real computer.`,

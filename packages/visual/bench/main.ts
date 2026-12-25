@@ -22,6 +22,8 @@ const THROTTLE = 4
 const { values: options } = parseArgs({
   options: {
     size: { type: "string", default: "400" },
+    /** Files with effects, as large as a player draws by default. */
+    large: { type: "boolean", default: false },
     /** Parts of paths, separated by commas. */
     file: { type: "string" },
     mode: { type: "string", default: "headless" },
@@ -42,12 +44,15 @@ const page = (style: string) => `<!doctype html><meta charset="utf-8"><style>htm
 
 buildScorer()
 if (!options["only-frames"]) buildCli()
-const paths = (JSON.parse(readFileSync(join(PACKAGE, "bench/files.json"), "utf8")) as string[]).filter((p) => !options.file || options.file.split(",").some((part) => p.includes(part)))
+const paths = (JSON.parse(readFileSync(join(PACKAGE, options.large ? "bench/large.json" : "bench/files.json"), "utf8")) as string[]).filter((p) => !options.file || options.file.split(",").some((part) => p.includes(part)))
 const every = new Map(listCorpus({ scope: "all" }).files.map((f) => [f.path, f]))
-const side = Number(options.size)
+/** `maxPixels` of the player. */
+const LARGE = 2_073_600
+const side = options.large ? "large" : Number(options.size)
+const sizeOf = ({ w, h }: { w: number; h: number }) => fit({ w, h }, side === "large" ? Math.floor(Math.sqrt((LARGE * Math.max(w, h)) / Math.min(w, h))) : side)
 const sized = paths.flatMap((path): CorpusFile[] => {
   const file = every.get(path)
-  return file ? [{ ...file, shot: { ...file.shot, size: fit(file.shot.size, side) } }] : []
+  return file ? [{ ...file, shot: { ...file.shot, size: sizeOf(file.shot.size) } }] : []
 })
 if (!sized.length) throw new Error("none of the benchmark's files are in the corpus; see docs/corpus.md")
 for (const oracle of Object.values(RENDERERS)) await renderMissing(oracle, sized, { workers: 8, timeoutMs: 60_000, retry: false })
