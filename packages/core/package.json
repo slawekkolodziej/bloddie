@@ -2,6 +2,7 @@
   "name": "@bloddie/core",
   "version": "0.0.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "What the Bloddie plugins of all bundlers share: they are bundled with it, so it is not published",
   "devDependencies": {
