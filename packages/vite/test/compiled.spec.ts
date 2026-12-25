@@ -2,6 +2,7 @@ import { expect, test, type ConsoleMessage, type Page } from '@playwright/test'
 import vue from '@vitejs/plugin-vue'
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { build, createServer, type InlineConfig } from 'vite'
+import { convert } from '../../core/src/apart.ts'
 import { compile, plan, scriptNeeds, type Compiled } from '../../core/src/compiled.ts'
 import type {} from '../../core/src/element.ts'
 import type { Attributes } from '../../core/src/elements.ts'
@@ -246,6 +247,78 @@ test('a build takes what an earlier one has compiled, unless something is new', 
   await compile(file, Buffer.concat([source, Buffer.from('\n')]), cache)
   expect(readdirSync(cache).length).toBe(2)
   expect((await compile(file, Buffer.from('{'), cache)).problem).toBeTruthy()
+})
+
+/** Pictures of 100 by 100, 10 frames at 30 per second, each of which was once compiled into something else. The compiler compares what it made. */
+const square = (x: number, k: number[], bm = 0) => ({
+  ty: 'gr',
+  it: [
+    { ty: 'rc', p: { a: 0, k: [x, 50] }, s: { a: 0, k: [40, 70] }, r: { a: 0, k: 0 } },
+    { ty: 'fl', bm, c: { a: 0, k }, o: { a: 0, k: 100 } },
+    { ty: 'tr' },
+  ],
+})
+const shape = (ks: object, shapes: object[], more = {}) => ({ ty: 4, ind: 1, ip: 0, op: 10, st: 0, ks, shapes, ...more })
+const corners = (t: number, ...v: number[][]) => ({ t, h: 1, s: [{ c: true, v, i: v.map(() => [0, 0]), o: v.map(() => [0, 0]) }] })
+const HARD: Record<string, { layers: object[]; assets?: object[] }> = {
+  'a layer in a turned composition has a place of its own': {
+    layers: [{ ty: 0, ind: 1, refId: 'a', w: 100, h: 100, ip: 0, op: 10, st: 0, ks: { r: { a: 0, k: 20 }, p: { a: 0, k: [60, 40] }, a: { a: 0, k: [50, 50] } } }],
+    assets: [{ id: 'a', layers: [shape({ p: { a: 0, k: [20, 10] } }, [square(25, [1, 0, 0])])] }],
+  },
+  'what jumps between two frames jumps there': {
+    layers: [shape({ p: { a: 1, k: [{ t: 0, s: [-20, 0], h: 1 }, { t: 3.4, s: [20, 0], h: 1 }, { t: 6.7, s: [0, 0] }] } }, [square(50, [1, 0, 0])])],
+  },
+  'a mask gets other corners': {
+    layers: [
+      shape({}, [square(50, [1, 0, 0])], {
+        hasMask: true,
+        masksProperties: [{ mode: 'a', inv: false, o: { a: 0, k: 100 }, pt: { a: 1, k: [corners(0, [0, 0], [90, 0], [90, 90], [0, 90]), corners(5, [0, 0], [90, 0], [0, 90])] } }],
+      }),
+    ],
+  },
+  'a color that is mixed sees what is in its own layer only': {
+    layers: [shape({ o: { a: 0, k: 40 } }, [square(60, [0, 1, 0], 1)]), shape({}, [square(40, [1, 0, 0])])],
+  },
+  'a line grows from nothing, and is nothing again': {
+    layers: [
+      shape({}, [
+        {
+          ty: 'gr',
+          it: [
+            { ty: 'sh', ks: { a: 0, k: { c: false, v: [[20, 20], [80, 80]], i: [[0, 0], [0, 0]], o: [[0, 0], [0, 0]] } } },
+            { ty: 'tm', m: 1, o: { a: 0, k: 0 }, s: { a: 1, k: [{ t: 5, s: [0], i: { x: [0.6], y: [1] }, o: { x: [0.3], y: [0] } }, { t: 9, s: [100] }] }, e: { a: 1, k: [{ t: 1, s: [0], i: { x: [0.6], y: [1] }, o: { x: [0.3], y: [0] } }, { t: 5, s: [100] }] } },
+            { ty: 'st', lc: 2, lj: 2, w: { a: 0, k: 12 }, c: { a: 0, k: [0, 0, 1] }, o: { a: 0, k: 100 } },
+            { ty: 'tr' },
+          ],
+        },
+      ]),
+    ],
+  },
+}
+
+test('what is hard to compile looks as in the engine', async ({ browserName }) => {
+  test.skip(browserName !== 'chromium', 'no browser takes part')
+  for (const [name, it] of Object.entries(HARD)) {
+    const made = await convert(Buffer.from(JSON.stringify({ w: 100, h: 100, fr: 30, ip: 0, op: 10, ...it })), { film: true })
+    expect.soft(made.filmProblem, name).toBeUndefined()
+    expect.soft(made.film?.facts.off, name).toBeLessThanOrEqual(1)
+  }
+})
+
+test('no file holds up a build: what takes too long is given up, and others go on', async ({ browserName }) => {
+  test.skip(browserName !== 'chromium', 'no browser takes part')
+  const hero = readFileSync(new URL('../example/hero.json', import.meta.url))
+  let turns = 0
+  const beat = setInterval(() => turns++, 5)
+  const all = await Promise.allSettled([
+    convert(hero, { film: true }, 1),
+    ...Array.from({ length: 6 }, () => convert(hero, { film: true })),
+    convert(Buffer.from('{}'), { film: true }),
+    convert(hero, { film: true }),
+  ])
+  clearInterval(beat)
+  expect(all.map((it) => (it.status === 'rejected' ? it.reason.message : !!it.value.film))).toEqual(['it takes more than 0.001 s to compile', ...Array(6).fill(true), 'it is not a Lottie file', true])
+  expect(turns, 'the process does other things meanwhile').toBeGreaterThan(5)
 })
 
 test('development shows what a build will, and a build says what became of each', async ({ page }, info) => {

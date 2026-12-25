@@ -2,7 +2,8 @@
 import { readFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { gzipSync } from 'node:zlib'
-import { convert, type Moment, type Sheets } from './convert.ts'
+import { convert } from './apart.ts'
+import type { Moment, Sheets } from './convert.ts'
 
 export interface Limits {
   /** Pictures up to this many bytes, compressed, go into the page itself. */

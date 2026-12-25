@@ -13,6 +13,7 @@ await build({
   plugins: [{ name: 'player', setup: ({ onResolve }) => void onResolve({ filter: /^\.\/index\.js$/ }, () => ({ path: 'bloddie', external: true })) }],
 })
 writeFileSync(join(dist, 'still.css'), css)
+await build({ absWorkingDir: import.meta.dirname, bundle: true, format: 'esm', target: 'es2022', platform: 'node', logLevel: 'warning', entryPoints: ['src/worker.ts'], outdir: 'dist' })
 
 const size = gzipSync(readFileSync(join(dist, 'element.js')), { level: 9 }).length
 // 1.4 KB of it are the class of the player, which a page then does not load again.
