@@ -8,11 +8,6 @@ type Numbers = () => ArrayLike<number>
 type Draw = (m: Matrix, alpha: number) => void
 
 export interface Scene {
-  width: number
-  height: number
-  fps: number
-  first: number
-  last: number
   images: Promise<unknown>
   /** All of the canvas. */
   draw(to: Context, frame: number, m: Matrix): void
@@ -22,9 +17,6 @@ const BLENDS =
   'source-over,multiply,screen,overlay,darken,lighten,color-dodge,color-burn,hard-light,soft-light,difference,exclusion,hue,saturation,color,luminosity,lighter,destination-out,destination-in,xor,source-atop'.split(
     ',',
   ) as GlobalCompositeOperation[]
-
-/** What to wait for before `read`; see raster.ts. */
-export const ready = 0 as unknown
 
 /** Layers of the animation that is being drawn. Shared ones would change their size for every animation. */
 let layers: Context[]
@@ -109,7 +101,7 @@ function unpack(bytes: Uint8Array, at: number[], end: number) {
 }
 
 export function read(bytes: Uint8Array<ArrayBuffer>): Scene {
-  const { sizes: lengths, streams, start, ...head } = headOf(bytes)
+  const { width, height, streams, images: files } = headOf(bytes)
   const tape = unpack(bytes, streams, streams[1]!)
   let at = 6
   const what = () => tape[at++]!
@@ -412,15 +404,8 @@ export function read(bytes: Uint8Array<ArrayBuffer>): Scene {
   const draw = inside(tape.length)
   const own: Context[] = []
 
-  let from = start
-  const images = Promise.all(
-    lengths.map(async (n, i) => {
-      const blob = new Blob([bytes.subarray(from, (from += n))])
-      if (n) pictures[i] = [await createImageBitmap(blob)]
-    }),
-  )
+  const images = Promise.all(files.map(async (file, i) => file && (pictures[i] = [await createImageBitmap(file)])))
   return {
-    ...head,
     images,
     draw(to, frame, m) {
       c = to
@@ -428,7 +413,14 @@ export function read(bytes: Uint8Array<ArrayBuffer>): Scene {
       layers = own
       c.resetTransform()
       c.clearRect(0, 0, c.canvas.width, c.canvas.height)
+      // Like the engine: what leaves the picture ends there, where the canvas is larger.
+      c.save()
+      c.setTransform(...(m as [number, number, number, number, number, number]))
+      c.beginPath()
+      c.rect(0, 0, width, height)
+      c.clip()
       draw(m, 1)
+      c.restore()
     },
   }
 }

@@ -1,0 +1,19 @@
+/** Draws single frames as the worker does, for the tools that compare and measure. */
+import { Cmd } from '../../player/src/protocol.ts'
+import { Animation } from '../../player/src/worker/animation.ts'
+import { Engine } from '../../player/src/worker/engine.ts'
+
+export { instantiate } from '../../player/src/worker/load.ts'
+
+/** `packed`: a file as the plugin makes it. */
+export async function open(exports: any, packed: Uint8Array, canvas: OffscreenCanvas) {
+  const { width, height } = canvas
+  const engine = new Engine(exports)
+  const animation = new Animation(1, { canvas, context: undefined }, packed, {}, () => {})
+  await animation.open(engine, animation.bytes(), () => true)
+  animation.resize(width, height, 1)
+  return (frame: number) => {
+    animation.command(Cmd.Seek, frame)
+    animation.draw()
+  }
+}

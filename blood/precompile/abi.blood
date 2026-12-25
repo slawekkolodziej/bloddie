@@ -13,6 +13,9 @@ pub fn bc_info(h: u64, mut out: [f32]) -> i32 { info(h, mut out) }
 @export("bc_sources")
 pub fn bc_sources(h: u64) -> i32 { sources(h) }
 
+@export("bc_markers")
+pub fn bc_markers(h: u64) -> i32 { markers(h) }
+
 @export("bc_image")
 pub fn bc_image(h: u64, index: u32, data: [u8]) -> i32 { image(h, index, data) }
 

@@ -17,6 +17,10 @@ pub struct Pair {
     view: geom.Mat
     w: u32
     h: u32
+    /// Of all moments shown: how many there were, and the sum of `tiny.Player.effort`.
+    shown: f32
+    area: f32
+    layers: f32
 }
 
 pub fn Pair.new(comp: model.Comp, file: [u8]) -> Pair {
@@ -34,7 +38,7 @@ pub fn Pair.new(comp: model.Comp, file: [u8]) -> Pair {
         player.set_image(i.to_u32(), w, h, px.view_of())
     }
     let view = geom.Mat { a: k, b: 0.0, c: 0.0, d: k, tx: (w - comp.width * k) * 0.5, ty: (h - comp.height * k) * 0.5 }
-    Pair { comp: comp.clone(), ev: move ev, list: dlist.List.new(), renderer: raster.Renderer.new(), surface: move surface, player: move player, view, w: w.to_u32(), h: h.to_u32() }
+    Pair { comp: comp.clone(), ev: move ev, list: dlist.List.new(), renderer: raster.Renderer.new(), surface: move surface, player: move player, view, w: w.to_u32(), h: h.to_u32(), shown: 0.0, area: 0.0, layers: 0.0 }
 }
 
 /// What both show at `t`, the engine first.
@@ -49,7 +53,11 @@ pub fn Pair.show(mut p: Pair, t: f32) -> (Vec<u8>, Vec<u8>) {
         }
     }
     let _ = p.renderer.render(mut p.surface, p.list, mut a, true)
-    let _ = p.player.draw(t, p.w, p.h, mut b, true)
+    let _ = p.player.draw(t, p.view, p.w, p.h, mut b, true)
+    let (area, layers) = p.player.effort()
+    p.shown += 1.0
+    p.area += area
+    p.layers += layers
     (a, b)
 }
 

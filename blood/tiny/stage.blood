@@ -1,0 +1,84 @@
+/// An animation on a canvas: when and where, as the engine has it, and what draws it.
+namespace tiny
+
+/// Bit 1 of what [[Stage.tick]] answers; the others are `playback`'s.
+priv const NEEDS_RENDER: u32 = 1
+/// Answers of the exports, as in docs/abi.md.
+priv const BAD_ID: i32 = -1
+priv const BAD_ARGUMENT: i32 = -5
+/// The engine's limits for a canvas.
+priv const MAX_PIXELS: u64 = 1 << 25
+priv const MAX_SIDE: u32 = 16384
+
+pub struct Stage {
+    priv clock: playback.Player
+    priv size: geom.Vec2
+    priv width: u32
+    priv height: u32
+    priv mat: geom.Mat
+    /// Something other than the frame changed.
+    priv dirty: bool
+    /// The frame on the canvas.
+    priv drawn: f32
+    /// Empty where the browser draws, see packages/tiny/src/canvas.ts.
+    priv player: Box<Player>
+}
+
+priv fn float(data: [u8], i: u64) -> f32 { f32.from_bits(word(data, i).to_u32()) }
+
+/// `data` can be the start of a file alone if nothing here draws it.
+pub fn Stage.new(data: [u8]) -> Stage {
+    Stage {
+        clock: playback.Player.new(float(data, 8), float(data, 9), float(data, 7)), size: geom.vec2(float(data, 5), float(data, 6))
+        width: 0, height: 0, mat: geom.IDENTITY, dirty: true, drawn: 0.0
+        player: Box.new(Player.new(data))
+    }
+}
+
+pub fn Stage.view(mut s: Stage, width: u32, height: u32, fit: u32, ax: f32, ay: f32, unit: f32) -> bool {
+    let .Some(mode) = geom.Fit.from_code(fit) else { return false }
+    if width > MAX_SIDE || height > MAX_SIDE || width.to_u64() * height.to_u64() > MAX_PIXELS { return false }
+    let mat = geom.fit_matrix(s.size.x, s.size.y, width, height, mode, ax, ay, unit)
+    if width != s.width || height != s.height || mat != s.mat { s.dirty = true }
+    s.width = width
+    s.height = height
+    s.mat = mat
+    true
+}
+
+/// While nothing moves, its memory is of use elsewhere.
+pub fn Stage.rest(mut s: Stage) {
+    if dlist.built(dlist.BACKDROP) {
+        let p = s.player.view_of_mut()
+        p[0].surface.rest()
+    }
+}
+
+pub fn Stage.command(mut s: Stage, cmd: u32, a: f32, b: f32) -> bool {
+    if cmd == playback.LEAVE || cmd == playback.PAUSE { s.rest() }
+    s.clock.command(cmd, a, b)
+}
+
+pub fn Stage.tick(mut s: Stage, now: f64) -> u32 {
+    let events = s.clock.tick(now)
+    if events & playback.COMPLETED != 0 { s.rest() }
+    if s.dirty || s.clock.frame() != s.drawn { events | NEEDS_RENDER } else { events }
+}
+
+/// Answers 1 if any pixel changed, and within which `x, y, w, h`. If somebody else draws, that is whether they have to,
+/// and the bits of the frame.
+pub fn Stage.render(mut s: Stage, fresh: bool, mut px: [u8], mut rect: [i32]) -> i32 {
+    if !fresh && !s.dirty && s.clock.frame() == s.drawn { return 0 }
+    if rect.len() < 4 || (dlist.built(dlist.PIXELS) && px.len() != s.width.to_u64() * s.height.to_u64() * 4) { return BAD_ARGUMENT }
+    s.dirty = false
+    s.drawn = s.clock.frame()
+    if !dlist.built(dlist.PIXELS) {
+        rect[0] = s.drawn.to_bits().to_i32()
+        return 1
+    }
+    let p = s.player.view_of_mut()
+    let d = p[0].draw(s.drawn, s.mat, s.width, s.height, mut px, fresh)
+    let area = [d.x, d.y, d.w, d.h]
+    for i in 0..4u64 { rect[i] = area[i].to_i32() }
+    if d.is_empty() { 0 } else { 1 }
+}

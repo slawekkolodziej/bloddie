@@ -25,7 +25,7 @@ pub struct Player {
 
 pub fn Player.new(data: [u8]) -> Player {
     Player {
-        tape: unpack(data), at: 0, t: 0.0, v: [], mats: [], sizes: []
+        tape: if dlist.built(dlist.PIXELS) { unpack(data) } else { [] }, at: 0, t: 0.0, v: [], mats: [], sizes: []
         dash: [], path: geom.Path.new(), line: geom.Path.new(), outline: geom.Path.new(), scratch: geom.Scratch.new()
         list: dlist.List.new(), renderer: raster.Renderer.new(), surface: raster.Surface.new()
     }
@@ -40,7 +40,25 @@ pub fn Player.set_image(mut p: Player, index: u32, width: u32, height: u32, rgba
 }
 
 /// Draws a frame into `px`, straight RGBA8 that holds the last frame unless `fresh`. Answers what changed.
-pub fn Player.draw(mut p: Player, t: f32, width: u32, height: u32, mut px: [u8], fresh: bool) -> raster.Damage {
-    frame(mut p, t, width, height)
+pub fn Player.draw(mut p: Player, t: f32, view: geom.Mat, width: u32, height: u32, mut px: [u8], fresh: bool) -> raster.Damage {
+    frame(mut p, t, view, width, height)
     p.renderer.render(mut p.surface, p.list, mut px, fresh)
 }
+
+/// What a canvas of the browser would have to do for the frame drawn last: how many times it paints over the picture,
+/// and how many layers of its size it takes.
+pub fn Player.effort(p: Player) -> (f32, f32) {
+    let all = geom.Rect { x0: 0.0, y0: 0.0, x1: p.list.width.to_f32(), y1: p.list.height.to_f32() }
+    let (area, layers) = (0.0f32, 0.0f32)
+    for op in p.list.ops {
+        match op {
+            .Fill { bounds, .. } => area += size_of(bounds.intersect(all))
+            .Image { bounds, .. } => area += size_of(bounds.intersect(all))
+            .Push { .. } => layers += 1.0
+            _ => {}
+        }
+    }
+    (area / size_of(all), layers)
+}
+
+priv fn size_of(r: geom.Rect) -> f32 { geom.max(r.x1 - r.x0, 0.0) * geom.max(r.y1 - r.y0, 0.0) }

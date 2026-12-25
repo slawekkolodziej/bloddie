@@ -292,8 +292,8 @@ priv fn layer(mut p: Player, end: u64, m: geom.Mat, alpha: f32, blend: dlist.Ble
     bounds
 }
 
-/// The list of frame `t` for a canvas of this size.
-priv fn frame(mut p: Player, t: f32, width: u32, height: u32) {
+/// The list of frame `t` for a canvas of this size, where `view` places the picture.
+priv fn frame(mut p: Player, t: f32, view: geom.Mat, width: u32, height: u32) {
     p.t = t
     p.list.begin(width, height)
     p.mats.clear()
@@ -301,9 +301,18 @@ priv fn frame(mut p: Player, t: f32, width: u32, height: u32) {
     let end = on(p, 4).to_u64()
     while p.at < end && p.at < p.tape.len() { let m = link(mut p); p.mats.push(m) }
     p.at = on(p, 5).to_u64()
-    let (w, h) = (width.to_f32(), height.to_f32())
-    let (w0, h0) = (whole(on(p, 0)) / 128.0, whole(on(p, 1)) / 128.0)
-    let k = geom.min(w / w0, h / h0)
     let end = p.tape.len()
-    let _ = put(mut p, end, geom.Mat { a: k, b: 0.0, c: 0.0, d: k, tx: (w - w0 * k) * 0.5, ty: (h - h0 * k) * 0.5 }, 1.0)
+    // Like the engine: what leaves the picture ends there, where the canvas is larger.
+    let (w, h) = (whole(on(p, 0)) * 0.0078125, whole(on(p, 1)) * 0.0078125)
+    let edge = geom.Path.new()
+    edge.move_to(geom.ORIGIN)
+    for c in [geom.vec2(w, 0.0), geom.vec2(w, h), geom.vec2(0.0, h)] { edge.line_to(c) }
+    edge.close()
+    p.list.path.append(edge, view)
+    let (path, bounds) = ref_from(p.list, 0, 0)
+    p.list.ops.push(.PushClip { path, rule: .NonZero, bounds })
+    let drawn = put(mut p, end, view, 1.0).intersect(geom.Rect { x0: 0.0, y0: 0.0, x1: width.to_f32(), y1: height.to_f32() })
+    let near = bounds.inflate(0.01)
+    let inside = near.x0 <= drawn.x0 && near.y0 <= drawn.y0 && near.x1 >= drawn.x1 && near.y1 >= drawn.y1
+    if drawn.is_empty() || inside { let _ = try p.list.ops.remove(0) } else { p.list.ops.push(.PopClip) }
 }

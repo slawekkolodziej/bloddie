@@ -20,7 +20,7 @@ priv fn scene(move pen: Option<flat.Pen>) -> flat.Scene {
 /// What the one thing in the picture covers on a canvas of twice the size, if there is one.
 priv fn shown(move pen: Option<flat.Pen>, t: f32) -> Option<geom.Rect> {
     let p = Player.new(flat.write(scene(move pen), []))
-    frame(mut p, t, 200, 100)
+    frame(mut p, t, geom.Mat.scaling(2.0, 2.0), 200, 100)
     if p.list.ops.len() == 1 && p.list.ops[0] is .Fill { bounds, .. } { .Some(bounds) } else { .None }
 }
 
@@ -44,7 +44,7 @@ test "a file that ends too early gives an empty picture" {
     let data = flat.write(scene(.None), [])
     for n in 0..data.len() {
         let p = Player.new(data[0..n])
-        frame(mut p, 3.0, 200, 100)
+        frame(mut p, 3.0, geom.IDENTITY, 200, 100)
         assert p.list.ops.len() <= 1
     }
 }
@@ -63,9 +63,35 @@ test "a damaged file is drawn somehow, whatever its bytes say" {
             let bad = data.clone()
             bad[i] = x
             let p = Player.new(bad.view_of())
-            let _ = p.draw(7.0, 40, 20, mut px.view_of_mut(), true)
+            let _ = p.draw(7.0, geom.Mat.scaling(0.4, 0.4), 40, 20, mut px.view_of_mut(), true)
             // No path is longer than the file.
             assert p.list.path.verbs.len() <= bad.len()
         }
     }
+}
+
+test "it plays by the clock and the place that the host has set" {
+    let s = Stage.new(flat.write(scene(.None), []))
+    let px = Vec.zeroed_u8(100 * 100 * 4)
+    let rect: [i32; 4] = [0, 0, 0, 0]
+    assert s.view(100, 100, 1, 0.0, 0.5, 1.0) && s.command(3, 7.5, 0.0)
+    assert s.tick(0.0) & NEEDS_RENDER != 0
+    assert s.render(true, mut px.view_of_mut(), mut rect) == 1
+    // Cover makes it twice as large. The square is at 20 by then.
+    assert px[(10 * 100 + 50) * 4] == 255 && px[(10 * 100 + 30) * 4] == 0
+    assert s.tick(16.0) == 0 && s.render(false, mut px.view_of_mut(), mut rect) == 0
+    let short = Vec.zeroed_u8(8)
+    assert s.render(true, mut short.view_of_mut(), mut rect) < 0 && !s.view(1 << 20, 1, 0, 0.5, 0.5, 1.0)
+}
+
+test "nothing is drawn outside of the picture" {
+    // At its end the square of 10 is at 40, and the picture ends at 45.
+    let p = Player.new(flat.write(flat.Scene { width: 45.0, ..scene(.None) }, []))
+    frame(mut p, 10.0, geom.IDENTITY, 100, 50)
+    assert p.list.ops.len() == 3 && p.list.ops[0] is .PushClip { .. }
+    frame(mut p, 5.0, geom.IDENTITY, 100, 50)
+    assert p.list.ops.len() == 1
+    // There is no canvas out there.
+    frame(mut p, 10.0, geom.IDENTITY, 45, 50)
+    assert p.list.ops.len() == 1
 }

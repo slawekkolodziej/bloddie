@@ -1,42 +1,56 @@
-/** Builds the player into dist/, or what is given, and says how large it is. `--js` leaves out the rasterizer. */
+/**
+ * Builds the players for compiled animations into the plugin's dist/compiled/, and says how large they are: the page's
+ * part, a worker for each way to draw, and the builds of blood/tiny. `--js` leaves out the last.
+ */
 import { execFile } from 'node:child_process'
-import { mkdirSync, readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { basename, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { brotliCompressSync, gzipSync } from 'node:zlib'
-import { build, type BuildOptions } from 'esbuild'
+import { build, type BuildOptions, type Plugin } from 'esbuild'
 import { BUILDS } from './parts.ts'
 
-const args = process.argv.slice(2)
-const outdir = args.find((arg) => !arg.startsWith('--')) ?? 'dist'
-const here = fileURLToPath(new URL('.', import.meta.url))
-const names = ['draw', 'raster', 'worker', 'index', 'worker.raster'].map((name) => `${name}.js`)
-const all = {
-  absWorkingDir: here,
+const here = (path: string) => fileURLToPath(new URL(path, import.meta.url))
+const outdir = here('../vite/dist/compiled')
+const player = here('../player/src')
+
+const common = {
+  absWorkingDir: here('.'),
   bundle: true,
   format: 'esm',
   target: 'es2022',
   minify: true,
   outdir,
   logLevel: 'warning',
-  external: ['./worker.js'],
+  // The plugin says where the files are. Bundlers must not look for those of the live player.
+  define: { 'import.meta.url': '""' },
 } satisfies BuildOptions
-await build({ ...all, entryPoints: ['draw', 'raster', 'worker', 'index'].map((name) => `src/${name}.ts`) })
-// The same worker with the other way to draw.
-await build({
-  ...all,
-  entryPoints: { 'worker.raster': 'src/worker.ts' },
-  plugins: [{ name: 'raster', setup: (b) => b.onResolve({ filter: /draw\.ts$/ }, () => ({ path: resolve(here, 'src/raster.ts') })) }],
+
+/** The player's own worker, with some of its files replaced by those here. */
+const replace = (files: Record<string, string>): Plugin => ({
+  name: 'replace',
+  setup: (build) =>
+    build.onResolve({ filter: /\.ts$/ }, ({ importer, path }) => {
+      const name = files[basename(path)]
+      return name && (importer.startsWith(player + '/worker/') || importer === here('test/draw.ts')) ? { path: here(`src/${name}`) } : undefined
+    }),
 })
-if (!args.includes('--js')) {
-  mkdirSync(resolve(here, outdir), { recursive: true })
-  await Promise.all(
-    Object.entries(BUILDS).map(([name, parts]) => promisify(execFile)(resolve(here, '../../scripts/build-tiny-wasm.sh'), [resolve(here, outdir, `tiny.${name}.wasm`), ...parts])),
-  )
-  names.push(...Object.keys(BUILDS).map((name) => `tiny.${name}.wasm`))
+/** For the pages, and with `test/draw.ts` for whoever wants to see single frames. */
+const worker = (name: string, files: Record<string, string>) =>
+  build({ ...common, entryPoints: { [name]: `${player}/worker/main.ts`, [`${name}.test`]: 'test/draw.ts' }, plugins: [replace({ 'load.ts': 'load.ts', ...files })] })
+
+await Promise.all([
+  build({ ...common, entryPoints: { page: 'src/page.ts' }, define: { ...common.define, 'globalThis.customElements': 'undefined' }, alias: { 'bloddie/element': `${player}/element.ts` }, plugins: [{ name: 'one file', setup: (b) => b.onResolve({ filter: /^\.\/index\.js$/ }, () => ({ path: `${player}/index.ts` })) }] }),
+  worker('raster', { 'engine.ts': 'raster.ts' }),
+  worker('canvas', { 'engine.ts': 'canvas.ts', 'animation.ts': 'painter.ts' }),
+])
+if (!process.argv.includes('--js')) {
+  mkdirSync(outdir, { recursive: true })
+  await Promise.all(Object.entries(BUILDS).map(([name, parts]) => promisify(execFile)(here('../../scripts/build-tiny-wasm.sh'), [resolve(outdir, `${name}.wasm`), ...parts])))
 }
-for (const name of names) {
-  const data = readFileSync(resolve(here, outdir, name))
+for (const name of ['page.js', 'raster.js', 'canvas.js', ...Object.keys(BUILDS).map((name) => `${name}.wasm`)]) {
+  if (!existsSync(resolve(outdir, name))) continue
+  const data = readFileSync(resolve(outdir, name))
   console.log(`${name.padEnd(18)} ${data.length} bytes, ${gzipSync(data, { level: 9 }).length} gzip, ${brotliCompressSync(data).length} brotli`)
 }

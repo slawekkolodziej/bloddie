@@ -46,7 +46,7 @@ priv fn film_of(mut j: Job) -> Vec<u8> fails { flat.Unfit } {
             if x > 1.0 { known.push(t) }
         }
         if off <= 1.0 {
-            let s = "images=$total off=$off rounds=${round + 1}"
+            let s = "images=$total off=$off rounds=${round + 1} area=${pair.area / pair.shown} layers=${pair.layers / pair.shown}"
             let c = flat.count(scene)
             for name in c.keys_view() { s.push(" $name=${c.get_cloned(name) ?? 0}") }
             s.push("\n")
