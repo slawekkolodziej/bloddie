@@ -58,6 +58,7 @@ export class Animation implements Paced {
   #px = 0
   #pxSize = 0
   #image: ImageData | undefined
+  #memory: ArrayBufferLike | undefined
   #target = [0, 0, 1]
   #resized = false
   #slots = new Map<string, string>()
@@ -353,8 +354,10 @@ export class Animation implements Paced {
     const { width, height, surface } = this
     const { canvas } = surface
     const { buffer } = engine.bytes
-    // A view into wasm memory, so presenting copies the damage and nothing else.
-    if (this.#image?.data.buffer !== buffer) {
+    // A view into wasm memory, so presenting copies the damage and nothing else. When that has grown, Safari may throw
+    // for asking the old image which memory it was.
+    if (!this.#image || this.#memory !== buffer) {
+      this.#memory = buffer
       this.#image = new ImageData(new Uint8ClampedArray(buffer as ArrayBuffer, this.#px, this.#pxSize), width, height)
     }
     if (canvas.width !== width) canvas.width = width
