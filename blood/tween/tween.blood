@@ -29,6 +29,9 @@ pub fn Values.close(a: Values, i: u64, j: u64) -> bool {
     true
 }
 
+/// How far the control points of a curve that is not from the file may be from the middle, in ways from end to end.
+priv const STEEP: f32 = 2.5
+
 /// This many samples are worth a key of their own, a quarter of a second or less.
 priv const CALM: u64 = 15
 
@@ -172,7 +175,7 @@ priv fn Values.curve(a: Values, i: u64, j: u64) -> Option<Ease> {
         let way = (a.at(j, k) - a.at(i, k)) / a.tol[k]
         whole += way * way
     }
-    if whole < 1.0 { return .None }
+    if whole < 1.0 || !could_curve(a, i, j, whole) { return .None }
     let part: Vec<geom.Vec2> = []
     let every = (j - i) / 24 + 1
     let s = i + 1
@@ -183,8 +186,11 @@ priv fn Values.curve(a: Values, i: u64, j: u64) -> Option<Ease> {
         s += every
     }
     let (best, least) = (geom.vec2(0.5, 0.5), 1e30f32)
-    for x in 0..11u64 { for y in 0..11u64 { try_curve(part, geom.vec2(x.to_f32() * 0.1, y.to_f32() * 0.1), mut best, mut least) } }
-    for step in [0.05f32, 0.02, 0.01] {
+    // Every other sample tells well enough where to look closer. This is most of the time that compiling takes.
+    let some: Vec<geom.Vec2> = [part[s] for s in 0..part.len() if s % 2 == 0 || part.len() < 8]
+    for x in 0..6u64 { for y in 0..6u64 { try_curve(some, geom.vec2(x.to_f32() * 0.2, y.to_f32() * 0.2), mut best, mut least) } }
+    least = 1e30
+    for step in [0.1f32, 0.05, 0.02, 0.01] {
         let c = best
         for dx in [-1.0f32, 0.0, 1.0] { for dy in [-1.0f32, 0.0, 1.0] {
             try_curve(part, geom.vec2(geom.clamp(c.x + dx * step, 0.0, 1.0), geom.clamp(c.y + dy * step, 0.0, 1.0)), mut best, mut least)
@@ -192,8 +198,60 @@ priv fn Values.curve(a: Values, i: u64, j: u64) -> Option<Ease> {
     }
     let x = geom.vec2((best.x * 100.0).round() / 100.0, (best.y * 100.0).round() / 100.0)
     let (y1, y2, _) = heights(part, x)
+    // The file rounds the values at both ends, and what goes this far beyond them makes that so many times worse.
+    if geom.max((y1 - 0.5).abs(), (y2 - 0.5).abs()) > STEEP { return .None }
     let e: Ease = .Curve { x1: x.x, y1: (y1 * 1000.0).round() / 1000.0, x2: x.y, y2: (y2 * 1000.0).round() / 1000.0 }
-    if meets(a, i, j, e) { .Some(e) } else { .None }
+    if meets(a, i, j, e) && !strays(a, i, j, e) { .Some(e) } else { .None }
+}
+
+/// Whether a curve goes far away between two samples that it meets: where its time all but stands still, it can do
+/// anything.
+priv fn strays(a: Values, i: u64, j: u64, e: Ease) -> bool {
+    let .Curve { x1, y1, x2, y2 } = e else { return false }
+    let m = i
+    for q in 1..48u64 {
+        let s = q.to_f32() / 48.0
+        let r = 1.0 - s
+        let t = a.t[i] + (a.t[j] - a.t[i]) * (3.0 * r * r * s * x1 + 3.0 * r * s * s * x2 + s * s * s)
+        let y = 3.0 * r * r * s * y1 + 3.0 * r * s * s * y2 + s * s * s
+        while m + 1 < j && a.t[m + 1] < t { m += 1 }
+        for k in 0..a.d {
+            let (b, c) = (a.at(m, k), a.at(m + 1, k))
+            let room = (c - b).abs() * 0.5 + a.tol[k] * 2.0
+            let v = a.at(i, k) + (a.at(j, k) - a.at(i, k)) * y
+            if v < geom.min(b, c) - room || v > geom.max(b, c) + room { return true }
+        }
+    }
+    false
+}
+
+/// Whether the search for a curve could end well, which is found out much faster: all samples have to be near the
+/// straight way from `i` to `j`, and a curve turns back twice at most.
+priv fn could_curve(a: Values, i: u64, j: u64, whole: f32) -> bool {
+    let d = a.d.to_f32()
+    // How far off the way, and how far along it, a sample may be when each number is as far off as it may be.
+    let (aside, slack) = (d * 1.02, (d / whole).sqrt() * 1.01)
+    let (far, turns, sign) = (0.0f32, 0u32, 0.0f32)
+    for s in i + 1..=j {
+        let (p, all) = (0.0f32, 0.0f32)
+        for k in 0..a.d {
+            let (way, now) = ((a.at(j, k) - a.at(i, k)) / a.tol[k], (a.at(s, k) - a.at(i, k)) / a.tol[k])
+            p += way * now
+            all += now * now
+        }
+        p /= whole
+        if all - p * p * whole > aside + all * 1e-5 { return false }
+        // Since the last turn it went on, or it comes back by more than what may be off.
+        if sign == 0.0 {
+            if (p - far).abs() > slack * 2.0 { sign = if p > far { 1.0 } else { -1.0 }; far = p }
+        } else if (p - far) * sign > 0.0 { far = p } else if (far - p) * sign > slack * 2.0 {
+            turns += 1
+            sign = -sign
+            far = p
+            if turns > 2 { return false }
+        }
+    }
+    true
 }
 
 priv fn try_curve(part: Vec<geom.Vec2>, x: geom.Vec2, mut best: geom.Vec2, mut least: f32) {
