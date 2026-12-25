@@ -25,12 +25,14 @@ priv struct Scratch {
     priv quad: geom.Path
     priv held: u64
     priv depth: u32
+    /// Draws no op from this one on. No scope may be open there.
+    priv stop: u64
 }
 
 priv fn new_scratch() -> Scratch {
     Scratch {
         scan: new_scanner(), masks: [], masked: 0, spare: [], fx: new_fx_scratch(), modules: dlist.ALL_MODULES, ramp: [0u32; 1024], row: []
-        quad: geom.Path.new(), held: 0, depth: 0
+        quad: geom.Path.new(), held: 0, depth: 0, stop: 0
     }
 }
 
@@ -53,7 +55,7 @@ priv fn replay(
     mut s: Scratch, list: dlist.List, images: Images, from: u64, clip: Clip, mut dst: [u8], home: Area, mut touched: Area,
 ) -> u64 {
     let i = from
-    while i < list.ops.len() {
+    while i < s.stop {
         match list.ops[i] {
             .Fill { path, rule, paint, blend, bounds } => {
                 let part = clip_to(clip, area_around(bounds))

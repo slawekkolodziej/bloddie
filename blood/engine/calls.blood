@@ -81,16 +81,18 @@ pub fn command(h: u64, id: u32, cmd: u32, a: f32, b: f32) -> i32 {
     defer put_back_anim(move held)
     let anim = held.anim.view_of_mut()
     if cmd == LEAVE { anim[0].album.away = true }
+    if cmd == LEAVE || cmd == PAUSE { anim[0].surface.rest() }
     // Other frames may come next.
     anim[0].album.calm = 0.0
     if apply(mut anim[0].player, cmd, a, b) { 0 } else { BAD_ARGUMENT }
 }
 
+priv const PAUSE: u32 = 0
 priv const LEAVE: u32 = 9
 
 priv fn apply(mut p: playback.Player, cmd: u32, a: f32, b: f32) -> bool {
     match cmd {
-        0 => p.pause(),
+        PAUSE => p.pause(),
         1 => p.play(),
         2 => p.stop(),
         3 => return p.seek(a),
@@ -115,6 +117,7 @@ pub fn tick(h: u64, id: u32, now_ms: f64, mut out: [f32]) -> i32 {
     if waits { a[0].player.leave(false) }
     a[0].album.away = false
     let events = a[0].player.tick(now_ms)
+    if events & playback.COMPLETED != 0 { a[0].surface.rest() }
     if waits { events |= WAITS_FOR_IMAGES } else if a[0].needs_render() { events |= NEEDS_RENDER }
     if out.len() >= 2 {
         out[0] = a[0].player.frame()

@@ -56,6 +56,9 @@ everything `<- engine`. At build time `dlist <- still <- sheets` and `{engine, s
 - **The page pays nothing up front.** The worker and wasm load only when the first animation nears
   the viewport.
 
+- **What lies still is drawn once.** Where that saves drawing half a canvas in every frame, the ops at the bottom
+  that do not change are kept as a finished picture and copied. It takes as much memory as the canvas, which is given
+  back on a new size, a pause, at the end, and when nobody looks.
 - **An even rhythm before a high rate.** Where frames take too long for every display refresh, as on slow phones,
   the most expensive animations draw on every 2nd, 3rd or 4th one: the fastest that the worker can keep.
 - **A file downloads only what it uses.** See below.

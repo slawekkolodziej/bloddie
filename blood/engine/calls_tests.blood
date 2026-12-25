@@ -427,3 +427,39 @@ test "styles nobody touched never show, even if their module comes after a frame
         assert (shots[at + 2] == shots[at]) == (step == 0)
     }
 }
+
+/// Three large boxes that stay, and one that moves over them.
+priv const STACKED: str = r##"{"v":"5.7.0","fr":60,"ip":0,"op":60,"w":100,"h":100,"layers":[{"ty":1,"ip":0,"op":60,"st":0,"sw":60,"sh":90,"sc":"#ff0000","ks":{"p":{"a":1,"k":[{"t":0,"s":[20,50],"e":[80,50],"i":{"x":1,"y":1},"o":{"x":0,"y":0}},{"t":59,"s":[80,50]}]},"a":{"k":[30,45]}}},{"ty":1,"ip":0,"op":60,"st":0,"sw":98,"sh":98,"sc":"#00ff00","ks":{"o":{"k":50},"p":{"k":[50,50]},"a":{"k":[49,49]}}},{"ty":1,"ip":0,"op":60,"st":0,"sw":97,"sh":97,"sc":"#00ff00","ks":{"o":{"k":50},"p":{"k":[50,50]},"a":{"k":[49,49]}}},{"ty":1,"ip":0,"op":60,"st":0,"sw":96,"sh":96,"sc":"#00ff00","ks":{"o":{"k":50},"p":{"k":[50,50]},"a":{"k":[49,49]}}}]}"##
+
+test "the picture of what lies still is given up when nobody looks, on a pause and at the end" {
+    let h = ready()
+    let id = load(h, STACKED).to_u32()
+    assert view_size(h, id, 100, 100, 0, 0.5, 0.5, 1.0) == 0
+    let px = Vec.filled<u8>(40000, 0)
+    let r: [i32; 4] = [0; 4]
+    let out: [f32; 2] = [0.0; 2]
+    let now = 0.0f64
+    for end in 0..3 {
+        assert command(h, id, 5, 1.0, 0.0) == 0
+        assert command(h, id, 2, 0.0, 0.0) == 0
+        assert command(h, id, 1, 0.0, 0.0) == 0
+        for _ in 0..30 {
+            now += 16.0
+            let _ = tick(h, id, now, mut out)
+            assert render(h, id, 0, mut px, mut r) >= 0
+        }
+        assert has_backdrop(h, id)
+        if end == 0 { assert command(h, id, 9, 0.0, 0.0) == 0 }
+        if end == 1 { assert command(h, id, 0, 0.0, 0.0) == 0 }
+        if end == 2 { while tick(h, id, now, mut out) & 4 == 0 { now += 16.0 } }
+        assert !has_backdrop(h, id)
+    }
+}
+
+priv fn has_backdrop(h: u64, id: u32) -> bool {
+    let .Some(held) = check_out_anim(h, id) else { return false }
+    let a = held.anim.view_of()
+    let has = a[0].surface.held() > 0
+    put_back_anim(move held)
+    has
+}

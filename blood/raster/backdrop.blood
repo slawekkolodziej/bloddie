@@ -1,0 +1,82 @@
+/// What lies still under everything that moves, kept as a finished picture. Where something moves over it, it is
+/// copied instead of drawn again.
+///
+/// It takes as much memory as the canvas, so only animations get one that keep drawing a good part of a canvas
+/// for nothing. Giving it up at any time costs a few frames of drawing as before.
+namespace raster
+
+priv struct Backdrop {
+    /// Premultiplied pixels of the canvas, as far down as they are drawn yet.
+    priv px: Vec<u8>
+    /// The first ops of the list are in it, this many. None if there is no picture.
+    priv ops: u64
+    /// Of the last few frames: how many there were, how many ops stayed the same in all of them, and about how many
+    /// pixels it took to draw those.
+    priv frames: u64
+    priv still: u64
+    priv spent: u64
+}
+
+/// Frames to look at before making a picture, and to make it in: all at once would be one slow frame.
+priv const STEPS: u64 = 8
+
+priv fn no_backdrop() -> Backdrop { Backdrop { px: [], ops: 0, frames: 0, still: ANY, spent: 0 } }
+
+priv const ANY: u64 = 0xFFFF_FFFF
+
+/// Gives up the picture's memory, for when nothing will be drawn for a while.
+@inline(never)
+pub fn Surface.rest(mut s: Surface) { s.backdrop = no_backdrop() }
+
+/// Bytes that the picture takes.
+pub fn Surface.held(s: Surface) -> u64 { s.backdrop.px.len() }
+
+/// Looks at the frame about to be drawn, whose marks are still in `r`, and works on the picture. Answers how many ops
+/// need not be drawn, as they are in it.
+@inline(never)
+@overflow(wrap)
+priv fn prepare_backdrop(mut r: Renderer, mut s: Surface, l: dlist.List, canvas: Area) -> u64 {
+    let same: u64 = 0
+    while same < std.num.min(s.marks.len(), r.marks.len()) && s.marks[same].hash == r.marks[same].hash { same += 1 }
+    // Up to where no scope is open.
+    let n: u64 = 0
+    while n < same {
+        let next = scope_of(l, n, r.modules).end + 1
+        if next > same { break }
+        n = next
+    }
+    s.backdrop.still = std.num.min(s.backdrop.still, n)
+    s.backdrop.frames += 1
+    if s.backdrop.still < s.backdrop.ops { s.rest() }
+    if s.backdrop.frames > STEPS {
+        // Of its size, a picture has to save half each time: the copy is not free either, as
+        // the picture has left the cache by the next frame.
+        if s.backdrop.still > s.backdrop.ops && s.backdrop.spent * 2 >= area_pixels(canvas) * STEPS {
+            s.backdrop.ops = s.backdrop.still
+            s.backdrop.px.clear()
+        }
+        s.backdrop.frames = 0
+        s.backdrop.still = ANY
+        s.backdrop.spent = 0
+    }
+    if s.backdrop.ops == 0 { return 0 }
+    let line = area_width(canvas) * 4
+    let y = (s.backdrop.px.len() / line).to_i32()
+    if y == canvas.y1 { return s.backdrop.ops }
+    let band = Area { y0: y, y1: std.num.min(y + canvas.y1 / STEPS.to_i32() + 1, canvas.y1), ..canvas }
+    s.backdrop.px.resize_u8(band.y1.to_u64() * line, 0)
+    r.scratch.scan.work = 0
+    r.scratch.stop = s.backdrop.ops
+    let clip = Clip { layer: NO_AREA, ..plain_clip(band) }
+    let touched = NO_AREA
+    let _ = replay(mut r.scratch, l, s.images, 0, clip, mut s.backdrop.px.view_of_mut(), canvas, mut touched)
+    0
+}
+
+/// About how many pixels it takes to draw some ops inside `part`, with those of images and layers counted as several.
+@overflow(wrap)
+priv fn pixels_of(l: dlist.List, marks: Vec<Mark>, part: Area, from: u64, to: u64) -> u64 {
+    let sum: u64 = 0
+    for i in from..to { sum += area_pixels(area_intersect(marks[i].area, part)) * if l.ops[i] is .Fill { .. } { 1 } else { 4 } }
+    sum
+}
