@@ -29,7 +29,7 @@ const lottieWeb = `${version("lottie-web")}-3`
 export const RENDERERS: Record<OracleName, Renderer> = {
   "lottie-svg": { name: "lottie-svg", key: `lottie-svg@${lottieWeb}`, worker: "lottie-web.ts", dir: REFS },
   "lottie-canvas": { name: "lottie-canvas", key: `lottie-canvas@${lottieWeb}`, worker: "lottie-web.ts", dir: REFS },
-  skottie: { name: "skottie", key: `skottie@${version("canvaskit-wasm")}-3`, worker: "skottie.ts", dir: REFS },
+  skottie: { name: "skottie", key: `skottie@${version("canvaskit-wasm")}-4`, worker: "skottie.ts", dir: REFS },
 }
 
 export interface RenderJob {
