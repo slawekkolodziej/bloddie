@@ -194,6 +194,14 @@ What blurs, shadows, mattes and images cost was cut since, all of 352 website fi
 19.9%, with mattes by 16.0% and with images by 13.7%. On the development machine one of the 352 then takes longer than a refresh at
 60 Hz on average, and seven in their dearest frames.
 
+What is still too much gets fewer pixels for as long as it is ([why and how](../../docs/architecture.md)). Files at 2
+megapixels, 12 seconds in headless Chromium at 60 Hz on the development machine, frames per second without and with that:
+`quickbooks.com-Prospects` 43 and 54, `media6degrees` 31 and 37, where 0.7 of each side is not enough and it goes on sharp
+at half the rate. `pnpm bench` always draws all pixels.
+
+Drawing time at 0.85, 0.7 and 0.5 of each side, 14 files with dear frames: 74%, 54% and 30%. At 0.7 fine text and hard edges
+are a little softer, at 0.5 everything is.
+
 Looked at and left out, since it would gain 1 to 2% for more than a kilobyte each: the first and last pixel of each row of a layer,
 to skip what is empty (blending layers is 3.7% of all time, clearing them 1.3%), and mattes with one byte per pixel (2.5%).
 
