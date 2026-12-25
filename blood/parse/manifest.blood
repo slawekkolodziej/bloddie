@@ -23,14 +23,19 @@ priv fn find_id(l: Loader, list: u32, id: [u8]) -> u32 {
 @cold @overflow(wrap)
 priv fn settings(m: Loader, v: u32) -> Settings {
     let loops = get(m, v, K_LOOP)
-    // As a whole number, because an `f32` would lose the last bits.
-    let background: u32 = 0
-    for c in raw(m, get(m, v, K_BACKGROUND)) { background = background * 10 + (c - '0').to_u32() }
     Settings {
         autoplay: flag(m, get(m, v, K_AUTOPLAY))
         loops: if first(m, loops) == 't' { 0 } else { num(m, loops, 1.0).max(1.0).to_u32() }
         speed: num(m, get(m, v, K_SPEED), 1.0) * if num(m, get(m, v, K_DIRECTION), 1.0) < 0.0 { -1.0 } else { 1.0 }
         bounce: word(m, get(m, v, K_PLAY_MODE)) == K_BOUNCE || word(m, get(m, v, K_MODE)) == K_BOUNCE
-        background
+        background: whole(m, get(m, v, K_BACKGROUND))
     }
+}
+
+/// A color as a whole number, because an `f32` would lose the last bits.
+@cold @overflow(wrap)
+priv fn whole(l: Loader, v: u32) -> u32 {
+    let n: u32 = 0
+    for c in raw(l, v) { n = n * 10 + (c - '0').to_u32() }
+    n
 }

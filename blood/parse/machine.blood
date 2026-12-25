@@ -13,7 +13,7 @@ priv const MAX_BLEND: f32 = 600_000.0
 /// Reads a state machine of the archive: the one with this `id`, or for "" the one the manifest starts with or
 /// lists first. Nothing if there is none. Next to it comes the animation the archive starts with, as an index
 /// in `Plan.names`, or `NONE` when no state plays it by name.
-@cold @inline(never) @overflow(wrap)
+@cold @overflow(wrap)
 pub fn load_machine(src: [u8], id: [u8]) -> Option<(machine.Plan, u32)> fails { Error } {
     if !is_zip(src) { return .None }
     let start = directory(src)?
@@ -119,7 +119,7 @@ priv fn state_named(mut l: Loader, p: machine.Plan, v: u32) -> u32 {
 }
 
 /// All of a state but its lists.
-@cold @overflow(wrap)
+@cold
 priv fn state(mut l: Loader, mut p: machine.Plan, v: u32, everywhere: bool) {
     if everywhere && p.global == machine.NONE { p.global = p.states.len().to_u32() }
     let mode = word(l, get(l, v, K_MODE))
@@ -261,7 +261,7 @@ priv fn action(mut l: Loader, p: machine.Plan, v: u32) -> Option<machine.Action>
     let ranged = kind == .Clamp || kind == .Random
     let first = if kind == .OpenUrl { K_URL } else if ranged { K_MIN } else { K_VALUE }
     let a = if kind == .Tell { machine.Operand.Text { text: id_name(mut l, get(l, v, first)) } } else { operand(mut l, p, get(l, v, first), of) }
-    if kind == .Set && a == .Missing { a = if of == .Text { .Text { text: 0 } } else if of == .Flag { .Number { x: 1.0 } } else { return .None } }
+    if kind == .Set && a == .Missing { a = if of == .Text { .Text { text: 0 } } else { .Number { x: if of == .Flag { 1.0 } else { 0.0 } } } }
     let b = operand(mut l, p, get(l, v, if ranged { K_MAX } else { K_TARGET }), of)
     .Some(machine.Action { kind, input, a, b, whole: flag(l, get(l, v, K_INTEGER)) })
 }
@@ -282,3 +282,77 @@ priv fn interaction(mut l: Loader, mut p: machine.Plan, v: u32) {
     let actions = actions(mut l, mut p, get(l, v, K_ACTIONS))
     if on != machine.NONE { put(mut p.interactions, machine.Interaction { cue, on, actions }) }
 }
+
+// Its keys and words, which nothing else looks up.
+priv const K_ACTIONS: u32 = key("actions")
+priv const K_BACKGROUND_COLOR: u32 = key("backgroundColor")
+priv const K_BOOLEAN: u32 = key("Boolean")
+priv const K_BOUNCE_MODE: u32 = key("Bounce")
+priv const K_CLAMP: u32 = key("Clamp")
+priv const K_CLICK: u32 = key("Click")
+priv const K_COMPARE_TO: u32 = key("compareTo")
+priv const K_CONDITION_TYPE: u32 = key("conditionType")
+priv const K_CUSTOM_EVENT: u32 = key("FireCustomEvent")
+priv const K_DECREMENT: u32 = key("Decrement")
+priv const K_DURATION: u32 = key("duration")
+priv const K_EASING: u32 = key("easing")
+priv const K_ENTRY_ACTIONS: u32 = key("entryActions")
+priv const K_EQUAL: u32 = key("Equal")
+priv const K_EQUALS: u32 = key("equals")
+priv const K_EVENT: u32 = key("Event")
+priv const K_EXIT_ACTIONS: u32 = key("exitActions")
+priv const K_FINAL: u32 = key("final")
+priv const K_FIRE: u32 = key("Fire")
+priv const K_FLOOR: u32 = key("Floor")
+priv const K_GLOBAL_STATE: u32 = key("GlobalState")
+priv const K_GREATER: u32 = key("GreaterThan")
+priv const K_GREATER_OR_EQUAL: u32 = key("GreaterThanOrEqual")
+priv const K_GUARDS: u32 = key("guards")
+priv const K_INCREMENT: u32 = key("Increment")
+priv const K_INPUTS: u32 = key("inputs")
+priv const K_INPUT_NAME: u32 = key("inputName")
+priv const K_INTEGER: u32 = key("integer")
+priv const K_INTERACTIONS: u32 = key("interactions")
+priv const K_LAYER_NAME: u32 = key("layerName")
+priv const K_LESS: u32 = key("LessThan")
+priv const K_LESS_OR_EQUAL: u32 = key("LessThanOrEqual")
+priv const K_LOOP_COUNT: u32 = key("loopCount")
+priv const K_MAX: u32 = key("max")
+priv const K_MIN: u32 = key("min")
+priv const K_MULTIPLY: u32 = key("Multiply")
+priv const K_NAME: u32 = key("name")
+priv const K_NOT_EQUAL: u32 = key("NotEqual")
+priv const K_NUMERIC: u32 = key("Numeric")
+priv const K_ON_COMPLETE: u32 = key("OnComplete")
+priv const K_ON_LOOP_COMPLETE: u32 = key("OnLoopComplete")
+priv const K_OPEN_URL: u32 = key("OpenUrl")
+priv const K_PLAYBACK_STATE: u32 = key("PlaybackState")
+priv const K_POINTER_DOWN: u32 = key("PointerDown")
+priv const K_POINTER_ENTER: u32 = key("PointerEnter")
+priv const K_POINTER_EXIT: u32 = key("PointerExit")
+priv const K_POINTER_MOVE: u32 = key("PointerMove")
+priv const K_POINTER_UP: u32 = key("PointerUp")
+priv const K_RESET: u32 = key("Reset")
+priv const K_REVERSE: u32 = key("Reverse")
+priv const K_REVERSE_BOUNCE: u32 = key("ReverseBounce")
+priv const K_SEGMENT: u32 = key("segment")
+priv const K_SET_BOOLEAN: u32 = key("SetBoolean")
+priv const K_SET_FRAME: u32 = key("SetFrame")
+priv const K_SET_NUMERIC: u32 = key("SetNumeric")
+priv const K_SET_PROGRESS: u32 = key("SetProgress")
+priv const K_SET_RANDOM: u32 = key("SetRandom")
+priv const K_SET_STRING: u32 = key("SetString")
+priv const K_SET_THEME: u32 = key("SetTheme")
+priv const K_STATES: u32 = key("states")
+priv const K_STATE_MACHINE: u32 = key("stateMachine")
+priv const K_STATE_MACHINES: u32 = key("stateMachines")
+priv const K_STATE_NAME: u32 = key("stateName")
+priv const K_STRING: u32 = key("String")
+priv const K_TARGET: u32 = key("target")
+priv const K_TOGGLE: u32 = key("Toggle")
+priv const K_TO_STATE: u32 = key("toState")
+priv const K_TRANSITION: u32 = key("Transition")
+priv const K_TRANSITIONS: u32 = key("transitions")
+priv const K_TWEENED: u32 = key("Tweened")
+priv const K_TYPE: u32 = key("type")
+priv const K_URL: u32 = key("url")

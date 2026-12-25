@@ -130,6 +130,12 @@ pub fn Runner.fire(mut r: Runner, p: Plan, input: u32) {
     r.settle(p)
 }
 
+/// What an input holds as a number, or 0 if there is none of that name.
+pub fn Runner.value(r: Runner, p: Plan, name: [u8]) -> f32 {
+    let i = p.input(name)
+    if i == NONE { 0.0 } else { r.values[i].number }
+}
+
 /// The names of the layers to look for under the pointer, for [[Runner.point]].
 pub fn Runner.asks(r: Runner, p: Plan, cue: Cue) -> Vec<u32> {
     let names: Vec<u32> = []
