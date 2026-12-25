@@ -21,7 +21,7 @@ plays them knows no layers, shapes or modifiers.
 - `blood/tween` finds the keyframes, for `sheets` as well. What stands still has to do so in the file too: a value that creeps
   on unseen makes the player draw its area again for every frame, up to three times what the live engine does.
 - **The check** (`precompile/check.blood`) draws the engine's lists and the written file with the same rasterizer, compares
-  them as `pnpm visual` does at 100 moments, and samples again where they differ, up to three times. Each round looks at other
+  them as `pnpm visual` does at 100 moments, and samples again where they differ, up to four times. Each round looks at other
   moments. What still differs is refused, with the reason.
 - **It all runs in `precompile.wasm`**, which grows from 692 to 1,120 KB; browsers never load it. What moments have in common is
   in memory once: 228 MB of wasm memory for the worst file, where the prototype took 2.7 GB. A file whose samples need more
@@ -34,11 +34,14 @@ plays them knows no layers, shapes or modifiers.
 - **The canvas has a guard** (`canvasProblem` in `packages/core/src/compiled.ts`), by what is in a file: blurs, shadows, blend modes, shapes cut
   out of others, more than 60 clips, 12 layers or 1,500 drawings, or five canvases of paint in a frame. 75 of 321 files have one of these and get
   the rasterizer.
+- **No file holds up a build.** Files are compiled in up to four threads (`packages/core/src/apart.ts`) that are ended after a minute, with at most 2 GB of memory
+  each. Before that, the compiler gives up by itself after so many points and keys, not after so much time, so that a file ends the same on every machine.
+  What fails goes to the engine, and that is cached, too.
 - **Compiled files are cached** in Vite's or Astro's `cacheDir`, or `node_modules/.cache/bloddie` for the others, by their content, that of their images, and the compiler.
 
 ## Measurements
 
-352 website files; the holdout was only counted. Sizes in KB gzip.
+352 website files, as of the decision; the holdout was only counted. Sizes in KB gzip. For all kinds of files see [below](#the-whole-corpus).
 
 | | |
 |---|---|
@@ -97,6 +100,43 @@ in brackets KB for the whole page. The second half has a stylesheet, a script an
 
 Without `priority`, lottie-web light starts sooner than the rasterizer for the two small files, because it is one script and we load page, worker and
 wasm one after the other. No variant of ours blocked the page or moved its layout.
+
+## The whole corpus
+
+All 3,677 files, with the compiler of 2026-12-25; holdout files were only counted. 3,359 fit (91 %), of the holdout 636 of 678 (94 %).
+None traps, hangs, or takes more than 20 s with 10 at a time: p50 0.4 s, p90 0.9 s, p99 4.9 s, slowest 19 s. The most memory is 1.2 GB, for CSS.
+
+| Files | Fit | | Files | Fit | | Files | Fit |
+|---|---|---|---|---|---|---|---|
+| android | 402 of 437 | | loader | 144 of 150 | | dataviz | 83 of 90 |
+| website | 329 of 352 | | status | 132 of 135 | | lottiefiles | 80 of 80 |
+| suites | 213 of 251 | | exporters | 114 of 128 | | logo | 73 of 75 |
+| illustration-app | 182 of 188 | | game | 114 of 120 | | text | 34 of 45 |
+| illustration-web | 180 of 188 | | marketing | 111 of 120 | | images | 29 of 38 |
+| skottie | 121 of 187 | | onboarding | 95 of 105 | | dotlottie | 23 of 35 |
+| icon | 158 of 165 | | sticker | 102 of 105 | | web | 4 of 5 |
+
+| Why not | Files |
+|---|---|
+| Text in a font, without its letters as paths | 83 |
+| It looks different | 69 |
+| Slots | 44 |
+| An image that is not there | 43 |
+| Effects on colors | 31 |
+| Layer styles | 17 |
+| Mattes by brightness | 12 |
+| Effects that move pixels, blend modes, too many parts, an SVG as an image | 19 |
+
+The player for a single file, page, worker and wasm together, and how many files take it: shapes 36.8 KB (793), shapes and images 41.4 (115), lines 43.2 (1,112), gradients
+and layers 50.3 (973), those with images 54.6 (144), everything 68.6 (222). With the file, p50 is 46.3 KB and p90 74.5. The canvas is for 3,008 of them, with p50 21.9 KB.
+
+**The check holds outside of websites.** For 201 files from all other categories, spread by chance, `pnpm visual` in Chromium gives the rasterizer the verdict of the engine every
+time, and no score is further off than 0.5. The canvas has no worse verdict either, and one better; 19 of the 201 get the rasterizer instead.
+
+**Text** with its letters in the file becomes paths: 239 of 267 such files fit, and what stops the others has nothing to do with text. 16 more have a font linked or inside.
+
+What looks different is mostly one of a kind: things that turn by more than half a circle between frames, shapes that merge into others with every frame, effects that wipe,
+feathered masks. 14 are off by less than one and a half times what is allowed.
 
 ## What it cannot do
 

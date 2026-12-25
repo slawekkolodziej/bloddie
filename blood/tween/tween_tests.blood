@@ -48,3 +48,20 @@ test "what is as good as still is still for who has to draw it again" {
     for s in stops(a, [], true) { assert s.ease == .Hold }
     assert stops(a, [], false)[0].ease == .Linear
 }
+
+test "a curve that is found does not go far beyond the values at its ends" {
+    // Up and back to nearly the same: what the file rounds there would be that much larger in between.
+    let t: Vec<f32> = [i.to_f32() / 60.0 for i in 0..61u64]
+    let v: Vec<f32> = [10.0 * (x * std.f32.PI).sin() + x * 0.02 for x in t]
+    for s in stops(Values { t, v, d: 1, tol: [0.05] }, [], true) {
+        if s.ease is .Curve { y1, y2, .. } { assert (y1 - 0.5).abs() <= STEEP && (y2 - 0.5).abs() <= STEEP }
+    }
+}
+
+test "what no curve can do is known before one is looked for" {
+    let t: Vec<f32> = [i.to_f32() / 60.0 for i in 0..61u64]
+    let a = Values { t: t.clone(), v: [10.0 * (x * 20.0).sin() + x * 5.0 for x in t], d: 1, tol: [0.05] }
+    assert !could_curve(a, 0, 60, 1e4)
+    let b = Values { t: t.clone(), v: [5.0 * eased(EASE, x) for x in t], d: 1, tol: [0.05] }
+    assert could_curve(b, 0, 60, 1e4)
+}

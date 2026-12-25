@@ -239,11 +239,19 @@ export function read(bytes: Uint8Array<ArrayBuffer>): Scene {
         const [every, whole] = all!() as [number, number]
         const n = long!()[0]!
         const slack = every * 1e-4
-        const begin = from()[0]! - Math.floor((from()[0]! + slack) / every) * every
-        const wraps = begin + n > every + slack
-        if (n < 1e-3 || (begin > whole - slack && !wraps)) return false
+        // As in blood/tiny/draw.blood.
+        const dot = Math.max(width()[0]! / 8, slack)
+        const start = from()[0]!
+        let begin = Math.abs(start) < slack ? start : start - Math.floor(start / every) * every
+        let wraps = begin + n > every + dot
+        if (wraps && begin > whole - dot) {
+          begin -= every
+          wraps = false
+        }
+        if (n < 1e-3 || (!wraps && whole < every - slack && whole - begin < Math.min(dot, n / 2))) return false
         if (n < every - slack) dash = [n, wraps ? every - n : 1e5]
-        c.lineDashOffset = -begin
+        // Browsers find curves a little shorter than they are, and then a dot at the very end would never begin.
+        c.lineDashOffset = wraps || n > dot ? -begin : -Math.min(begin, whole - Math.min(dot, whole / 400))
       }
       c.setLineDash(dash)
       return width()[0]! > 0

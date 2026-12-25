@@ -1,0 +1,63 @@
+/** `convert` in threads of their own, so that no file can stop a build or a development server: not for long, and not for good. */
+import { availableParallelism } from 'node:os'
+import { Worker } from 'node:worker_threads'
+import { compiler, type Converted, type ConvertOptions } from './convert.ts'
+
+/** The slowest file of the corpus takes a quarter of that. A slow machine gets some room, and an endless loop an end. */
+const MOST_MS = 60_000
+const MOST_THREADS = Math.max(1, Math.min(4, availableParallelism() - 1))
+
+/** What a thread is asked. */
+export type Job = { source: Uint8Array; options: Omit<ConvertOptions, 'load'>; loads: boolean } | { data: Uint8Array | undefined }
+/** What it says: that it needs an image, or how it went. */
+export type Reply = { path: string } | { done: Converted } | { problem: string }
+
+const idle: Worker[] = []
+let busy = 0
+const waiting: (() => void)[] = []
+
+function start() {
+  const worker = new Worker(new URL('../dist/worker.js', import.meta.url), { workerData: compiler(), execArgv: [], stdin: false })
+  // Nothing waits for one that has nothing to do.
+  worker.unref()
+  return worker
+}
+
+/** As `convertHere`, but it also fails after a minute, or if it takes more memory than there is. */
+export async function convert(source: Uint8Array, { load, ...options }: ConvertOptions = {}, most = MOST_MS): Promise<Converted> {
+  if (busy >= MOST_THREADS) await new Promise<void>((go) => waiting.push(go))
+  else busy++
+  const worker = idle.pop() ?? start()
+  let fine = false
+  let timer: NodeJS.Timeout | undefined
+  try {
+    return await new Promise<Converted>((resolve, reject) => {
+      timer = setTimeout(() => reject(new Error(`it takes more than ${most / 1000} s to compile`)), most)
+      worker.on('error', reject)
+      worker.on('exit', () => reject(new Error('its thread has ended')))
+      worker.on('message', async (reply: Reply) => {
+        if ('path' in reply) return worker.postMessage({ data: await Promise.resolve(load!(reply.path)).catch(() => undefined) } satisfies Job)
+        fine = true
+        if ('done' in reply) resolve(reply.done)
+        else reject(new Error(reply.problem))
+      })
+      worker.ref()
+      worker.postMessage({ source, options, loads: !!load } satisfies Job)
+    })
+  } finally {
+    clearTimeout(timer)
+    // By name, because without one it also loses the listeners that Node needs to pass messages on.
+    for (const event of ['error', 'exit', 'message']) worker.removeAllListeners(event)
+    if (fine) {
+      worker.unref()
+      idle.push(worker)
+    } else {
+      // It may still be running.
+      worker.on('error', () => {})
+      void worker.terminate()
+    }
+    const next = waiting.shift()
+    if (next) next()
+    else busy--
+  }
+}

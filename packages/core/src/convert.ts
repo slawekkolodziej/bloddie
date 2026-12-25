@@ -90,10 +90,13 @@ const problems: Record<string, string> = { '-2': 'it is not a Lottie file', '-4'
 const MAX_IMAGES = 30_000
 
 let precompile: WebAssembly.Module | undefined
+export const compiler = () => (precompile ??= new WebAssembly.Module(readFileSync(new URL('../dist/precompile.wasm', import.meta.url))))
 
-/** Fails if it is no Lottie file, or one that the player would not take either. */
-export async function convert(source: Uint8Array, { load, still: moment, elements: segment, film: wanted }: ConvertOptions = {}): Promise<Converted> {
-  precompile ??= new WebAssembly.Module(readFileSync(new URL('../dist/precompile.wasm', import.meta.url)))
+/**
+ * Fails if it is no Lottie file, or one that the player would not take either. Nothing else runs meanwhile, which can
+ * be seconds: builds use `convert` of apart.ts.
+ */
+export async function convertHere(source: Uint8Array, { load, still: moment, elements: segment, film: wanted }: ConvertOptions = {}, precompile = compiler()): Promise<Converted> {
   // An instance for each file: a trap leaves nothing behind, and memory is freed as a whole.
   const x = new WebAssembly.Instance(precompile).exports as unknown as Exports
   const put = (data: Uint8Array): [ptr: number, len: number] => {

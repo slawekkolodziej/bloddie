@@ -28,7 +28,7 @@ Lottie animations:
   team.json: engine, 9.1 KB, no picture; not compiled: it has an effect on colors; not CSS: it has an effect
 ```
 
-The first build with a file takes half a second for most and up to 16 for the largest, because it compares what it has compiled with
+The first build with a file takes half a second for most and up to 20 for the largest, because it compares what it has compiled with
 what the engine draws. Later ones take it from Vite's `cacheDir`, which is worth keeping between builds on a server.
 
 ## CSS, compiled or the engine

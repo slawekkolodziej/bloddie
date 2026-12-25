@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'vite'
-import { convert } from '../../core/src/convert.ts'
+import { convertHere as convert } from '../../core/src/convert.ts'
 import { ends, needsEngine, write } from '../../core/src/elements.ts'
 import { dataUri } from '../../core/src/prepare.ts'
 import { mention } from '../../core/src/scripts.ts'
