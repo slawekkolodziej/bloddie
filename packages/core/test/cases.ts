@@ -44,6 +44,8 @@ export const cases: Record<string, Case> = {
   // Its images come one after the other.
   album: { items: [item('album', 'compiled', { id: 'album', render: 'raster', priority: '' })] },
   gallery: { items: [item('album', 'compiled', { id: 'gallery', render: 'canvas' })] },
+  // The first frame backwards, as the picture has it, and as the player has it by itself.
+  backwards: { items: [item('album', 'compiled', { id: 'picture', render: 'raster', direction: '-1' }), item('album', 'compiled', { id: 'player', render: 'raster', direction: '-1', still: 'none', speed: '0.001' })] },
   // Their pictures have smaller ones than they do.
   poster: { items: [item('poster', 'compiled', { id: 'compiled', render: 'raster', priority: '' }), item('orbit', 'css', { id: 'css' })] },
   billboard: { items: [item('poster', 'engine', { id: 'engine', render: 'engine' })] },

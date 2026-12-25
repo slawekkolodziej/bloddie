@@ -260,7 +260,8 @@ export async function convertHere(source: Uint8Array, { load, paint, fonts, stil
   let stillProblem: string | undefined
   if (moment) {
     const [first, last] = moment.segment ?? [firstFrame!, lastFrame!]
-    const begin = typeof moment.frame === 'number' ? moment.frame : moment.backwards ? last! : first!
+    // At the end itself all layers are over, so the player begins one frame before it, see blood/playback.
+    const begin = typeof moment.frame === 'number' ? moment.frame : moment.backwards ? Math.max(first!, Math.min(last!, lastFrame!) - 1) : first!
     const frames = [begin]
     // Only what repeats can start anywhere without skipping something.
     if (moment.frame === 'first' && moment.loop) for (const part of [0.5, 0.25, 0.75]) frames.push(first! + (last! - first!) * part)

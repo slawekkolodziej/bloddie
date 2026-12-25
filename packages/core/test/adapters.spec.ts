@@ -5,7 +5,7 @@ import { expect, test, type Page } from '@playwright/test'
 import sharp from 'sharp'
 import { TWO } from '../src/element.ts'
 import { adapters, photo, poster } from './adapters.ts'
-import { broken, canvas, cases, hot, painted } from './cases.ts'
+import { ALBUM, broken, canvas, cases, hot, painted } from './cases.ts'
 import { follow, kinds, look, middle, watch } from './page.ts'
 import { drip, serve } from './serve.ts'
 import type { Made } from './setup.ts'
@@ -140,6 +140,17 @@ for (const name of names) {
       expect(made(name).said).toContain(`album.json: compiled for ${backend}`)
       expect(wrong).toEqual([])
       close()
+    })
+
+    test('backwards, the first picture is the frame that the player begins with', async ({ browser, page }) => {
+      const context = await browser.newContext({ javaScriptEnabled: false })
+      const plain = await context.newPage()
+      for (const it of [plain, page]) await it.goto(made(name).build + path(name, 'backwards'))
+      await expect.poll(async () => (await kinds(page))[1]).toEqual(['player', 'compiled'])
+      const [picture, player] = [await middle(plain, '#picture'), () => middle(page, '#player')]
+      for (const [i, x] of ALBUM[3]!.entries()) expect(Math.abs(picture[i]! - x)).toBeLessThan(50)
+      await expect.poll(async () => Math.max(...(await player()).map((x, i) => Math.abs(x - picture[i]!)))).toBeLessThan(12)
+      await context.close()
     })
 
     test('large images are in the first picture, too, but small', async ({ browser }) => {
