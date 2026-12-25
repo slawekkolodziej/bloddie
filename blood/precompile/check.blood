@@ -52,7 +52,8 @@ pub fn Pair.new(comp: model.Comp, file: [u8], pictures: Vec<Picture>, tints: Tin
             player.set_image(tints.count + k.to_u32(), w, h, copy.view_of())
         }
     }
-    let view = geom.Mat { a: k, b: 0.0, c: 0.0, d: k, tx: (w - comp.width * k) * 0.5, ty: (h - comp.height * k) * 0.5 }
+    // All of the pixels, or those at an edge would be half in the picture, where it matters how often something is cut there.
+    let view = geom.Mat.scaling(w / geom.max(comp.width, 0.001), h / geom.max(comp.height, 0.001))
     Pair { comp: comp.clone(), ev: move ev, list: dlist.List.new(), renderer: raster.Renderer.new(), surface: move surface, player: move player, view, w: w.to_u32(), h: h.to_u32(), shown: 0.0, area: 0.0, layers: 0.0 }
 }
 
