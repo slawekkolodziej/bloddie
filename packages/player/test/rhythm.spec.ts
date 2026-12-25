@@ -64,14 +64,16 @@ interface Display {
   /** What the clocks of the browser are rounded to. */
   coarse?: number
   /** How much later than the refresh the page is called. */
-  late?: () => number
+  late?: (beat: number) => number
   /** Whether workers are called by the display. */
   driven?: boolean
+  /** A page that does nothing else is called at once when it asks for the first time. */
+  idle?: boolean
 }
 
 /** Runs a clock on a pretended display. Answers how far between two refreshes each frame was done. */
 function run(seconds: number, display: Display, pause?: [from: number, to: number]) {
-  const { refresh, coarse = 0.02, late = () => random() * 0.3, driven } = display
+  const { refresh, coarse = 0.02, late = () => random() * 0.3, driven, idle } = display
   let seed = 7
   const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647
   const beats = [5.3]
@@ -88,7 +90,8 @@ function run(seconds: number, display: Display, pause?: [from: number, to: numbe
   const clock = new Clock((count) => {
     calls += count
     const i = after(now)
-    const times = beats.slice(i, i + count).map((beat) => beat + late())
+    const times = beats.slice(i, i + count).map((beat) => beat + late(beat))
+    if (idle) times.unshift(now + 0.1), times.pop()
     events.push([times.at(-1)! + 0.2, () => clock.heard(times.map(see))])
   })
   const work = (time: number) => {
@@ -142,8 +145,8 @@ for (const hz of [30, 59.94, 60.01, 75, 120]) {
     test(`a plain timer is replaced by one that hits every refresh at ${hz} Hz, with clocks of ${coarse} ms`, () => {
       const { between, calls } = run(30, { refresh: () => 1000 / hz, coarse })
       safe(between(3, 30))
-      // Some 20 to begin with, then 3 every other second.
-      expect(calls).toBeLessThan(80)
+      // Some 20 to begin with, then 4 every other second.
+      expect(calls).toBeLessThan(120)
     })
   }
 }
@@ -167,6 +170,23 @@ test('a page that is often called late misleads it little', () => {
   const { between } = run(60, { refresh: () => 1000 / 60, late: () => (random() < 0.3 ? random() * 12 : random() * 0.5) })
   // The timer of WebKit misses 1 in 20.
   expect(between(3, 60).missed).toBeLessThan(57 * 60 * 0.02)
+})
+
+test('is not misled by a page that did nothing before, whose first call has nothing to do with the display', () => {
+  for (const hz of [60, 120]) safe(run(30, { refresh: () => 1000 / hz, idle: true }).between(3, 30))
+})
+
+test('stays where it is when the page is called at another time for seconds', () => {
+  // As Safari does while its layers are late for the refresh.
+  for (const by of [4, 8, 12]) {
+    const { between } = run(60, { refresh: () => 1000 / 59.99, late: (beat) => (beat % 10_000 > 6000 && beat % 10_000 < 9000 ? by : 0) })
+    safe(between(3, 60))
+  }
+})
+
+test('one that starts on such a page finds the display soon after', () => {
+  const { between } = run(30, { refresh: () => 1000 / 60, late: (beat) => (beat < 2000 ? 8 : 0) })
+  safe(between(4, 30))
 })
 
 test('finds the refreshes again after a pause', () => {

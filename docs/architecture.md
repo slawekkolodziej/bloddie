@@ -80,7 +80,7 @@ with `engine.ts` replaced by one that calls `blood/tiny`, and for the 2D canvas 
   ([bug 232918](https://bugs.webkit.org/show_bug.cgi?id=232918), open since 2021), so some refreshes get no frame and
   others two. The worker tells by behaviour: only the timer passes the current time. Once WebKit follows the display
   there as well, this never starts. Where it is a timer, the page notes when `requestAnimationFrame` calls it, 20 times
-  at first and then 3 times every other second, with no work in those calls and none at all while nothing plays or
+  at first and then 4 times every other second, with no work in those calls and none at all while nothing plays or
   nobody looks. `clock.ts` finds the refreshes from that and sets its own timer, so that frames are done in the middle
   between two of them: the display takes them shortly before a call, and that is as far from both ends as it gets. It
   goes with Low Power Mode and other displays, and a page that is busy and called late misleads it little.
