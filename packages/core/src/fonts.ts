@@ -251,7 +251,7 @@ export function systemFonts(all: Letters[], place: Place): string | undefined {
   return [
     ...(one ? [`${list(used[0]!.names)}: text in the system font "${used[0]!.font}" (${used[0]!.path}).`] : ['System fonts in animations:', ...used.map(({ font, path, names }) => `  "${font}" (${path}) in ${list(names)}`)]),
     `A machine without ${one ? 'it' : 'one of them'}, CI for example, ${[free && 'gives the pages of such an animation the full engine instead', strict.length && `fails to build ${list(strict)}, because ${strict.length < 2 ? 'its import asks' : 'their imports ask'} for a compiled file`].filter(Boolean).join(', and ')}.`,
-    `To get the same result everywhere, add the font${one ? '' : 's'} to the project${(place.platform ?? process.platform) === 'win32' ? ' (in PowerShell)' : ''}:`,
+    `To get the same result everywhere, add the font${one ? '' : 's'} to the project. If ${one ? 'its license allows' : 'their licenses allow'} copies (those of fonts that come with Windows or macOS usually do not)${(place.platform ?? process.platform) === 'win32' ? ', in PowerShell' : ''}:`,
     `  ${copies([...new Set(used.map(({ path }) => path!))], folder, place)}`,
     ...(config ? [`  ${config}`] : []),
   ].join('\n')

@@ -144,7 +144,7 @@ test.describe('the advice about fonts', () => {
     mkdirSync(join(root, 'src'), { recursive: true })
     expect(systemFonts([letters('/usr/share/fonts/inter/Inter-SemiBold.otf')], place(root))).toBe(`hero.json: text in the system font "Inter SemiBold" (/usr/share/fonts/inter/Inter-SemiBold.otf).
 A machine without it, CI for example, gives the pages of such an animation the full engine instead.
-To get the same result everywhere, add the font to the project:
+To get the same result everywhere, add the font to the project. If its license allows copies (those of fonts that come with Windows or macOS usually do not):
   mkdir -p src/fonts && cp "/usr/share/fonts/inter/Inter-SemiBold.otf" src/fonts/
   bloddie({ fonts: { path: 'src/fonts', allowSystemFonts: true } })`)
     expect(systemFonts([letters('/a.otf', { system: undefined }), letters()], place(root))).toBeUndefined()
@@ -171,7 +171,7 @@ To get the same result everywhere, add the font to the project:
     const root = info.outputPath('project')
     mkdirSync(root, { recursive: true })
     const text = systemFonts([letters('C:\\Windows\\Fonts\\arial.ttf'), letters("C:\\it's\\b[x].ttf", { font: 'B' })], place(root, { platform: 'win32', root: '.', cwd: '.' }))
-    expect(text).toContain("(in PowerShell):\n  New-Item -ItemType Directory -Force ")
+    expect(text).toContain("usually do not), in PowerShell:\n  New-Item -ItemType Directory -Force ")
     expect(text).toContain(" | Out-Null; Copy-Item -LiteralPath 'C:\\Windows\\Fonts\\arial.ttf', 'C:\\it''s\\b[x].ttf' ")
   })
 
