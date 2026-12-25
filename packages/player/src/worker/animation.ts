@@ -47,6 +47,8 @@ export class Animation implements Paced {
   phase = 0
   patience = 1
   rest = 0
+  /** The refresh it last had a turn at. */
+  drawn = 0
   /** Milliseconds it took since the last callback began. */
   took = 0
   /** Something other than the clock had changed it, or it drew nothing ahead: the last callback was not like others. */

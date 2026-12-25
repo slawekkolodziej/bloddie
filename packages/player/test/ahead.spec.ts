@@ -74,8 +74,8 @@ interface Seen {
 
 const hash = (pixels: Uint32Array) => pixels.reduce((sum, pixel) => Math.imul(sum ^ pixel, 0x01000193), pixels.length)
 
-/** Runs what `steps` has for a refresh between that and the one before. `cost`: milliseconds of drawing one frame. */
-async function run(ahead: boolean, refreshes: number, steps: Map<number, Step[]>, { create = real, cost = 0 } = {}): Promise<Seen> {
+/** Runs what `steps` has for a refresh between that and the one before. `cost`: milliseconds of drawing one frame of one. */
+async function run(ahead: boolean, refreshes: number, steps: Map<number, Step[]>, { create = real, cost = (_id: number): number => 0 } = {}): Promise<Seen> {
   const { Animation, Clock, Stage } = parts
   const names = ['self', 'postMessage', 'requestAnimationFrame', 'performance', 'ImageData', 'createImageBitmap'] as const
   const before = names.map((name) => Object.getOwnPropertyDescriptor(globalThis, name))
@@ -106,7 +106,7 @@ async function run(ahead: boolean, refreshes: number, steps: Map<number, Step[]>
       prepare.call(this, time)
     }
     Animation.prototype.draw = function (later) {
-      now += cost
+      now += cost(this.id)
       return draw.call(this, later)
     }
     new Stage(create)
@@ -241,16 +241,28 @@ function moments({ events }: Seen, id: number, from: number, fps: number) {
   return { count: off.length, uneven: off.filter((it, i) => i && Math.abs(it - off[i - 1]!) > 0.05).length }
 }
 
+const long = (frames: number) => JSON.stringify({ ...JSON.parse(colored), op: frames })
+
 test('those that take turns move evenly', async () => {
-  const long = (frames: number) => JSON.stringify({ ...JSON.parse(colored), op: frames })
   for (const [cost, share] of [[6, 1], [8, 0.5], [10, 0.5], [12, 0.5], [14, 0.5]] as const) {
     const steps = new Map([[1, [add(1, long(5000), { autoplay: true }), add(2, long(5001), { autoplay: true })]]])
-    const seen = await run(true, 900, steps, { cost })
+    const seen = await run(true, 900, steps, { cost: () => cost })
     for (const id of [1, 2]) {
       const { count, uneven } = moments(seen, id, 300, 50)
       expect(count / 600, `${cost} ms`).toBeGreaterThan(share * 0.7)
       // Every few seconds it tries to draw more often, which is too much here.
       expect(uneven, `${cost} ms`).toBeLessThan(count * 0.05)
+    }
+  }
+})
+
+test('nobody waits long for a turn, even if every frame takes longer than a refresh', async () => {
+  for (const costs of [[20, 20], [20, 20, 20], [18, 18]]) {
+    const steps = new Map([[1, costs.map((_, i) => add(i + 1, long(5000 + i), { autoplay: true }))]])
+    const { events } = await run(true, 1800, steps, { cost: (id) => costs[id - 1]! })
+    for (const id of costs.keys()) {
+      const at = events.flatMap((of, i) => (of.some((e) => e[0] === id + 1 && e[1] === 'frame') ? [i] : []))
+      expect(Math.max(...at.slice(1).map((it, i) => it - at[i]!)), `${costs}`).toBeLessThan(12)
     }
   }
 })

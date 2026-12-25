@@ -237,7 +237,12 @@ export class Stage {
     const due: Animation[] = []
     for (const animation of this.#animations.values()) {
       animation.took = 0
-      if (this.#wants(animation) && (animation.dirty || (this.#ticks + animation.phase) % animation.every < late)) due.push(animation)
+      // Two that take longer than a refresh can miss the turns of one again and again.
+      const starved = this.#ticks - animation.drawn >= animation.every * 2
+      if (this.#wants(animation) && (animation.dirty || starved || (this.#ticks + animation.phase) % animation.every < late)) {
+        animation.drawn = this.#ticks
+        due.push(animation)
+      }
     }
     const began = performance.now()
     let from = began
