@@ -439,8 +439,7 @@ priv fn pen_of(s: Stage, part: [u32], hints: [tween.Hint], room: f32) -> Pen {
             all.put(at, [n[3], n[4]])
         }
     }
-    if from.t.len() == width.t.len() && brushes(from, len, all, width, off * 4.0) {
-        let near = grid_for(off) * 4.0
+    if from.t.len() == width.t.len() && brushes(from, len, all, width, off * 4.0) is .Some(near) {
         let more = tween.Values.new(3, off)
         for i in 0..all.t.len() { more.put(all.t[i], [all.v[i * 2], all.v[i * 2 + 1], near]) }
         all = more
@@ -450,18 +449,36 @@ priv fn pen_of(s: Stage, part: [u32], hints: [tween.Hint], room: f32) -> Pen {
     Pen { width: tracks(width, hints), cap, join, miter, offset: tracks(offset, hints), dashes: if dashes.d == 0 { none } else { tracks(dashes, hints) }, trim: move trim }
 }
 
-/// Whether there is ever so little of a trimmed line at the start or at the end of its path that players would take it
-/// for what is off, by an eighth of its width, but more than `least`.
-priv fn brushes(from: tween.Values, len: tween.Values, all: tween.Values, width: tween.Values, least: f32) -> bool {
-    for i in 0..from.t.len() {
-        let (n, total, own, most) = (len.v[i], all.v[i * 2], all.v[i * 2 + 1], width.v[i] * 0.125)
-        if !(n > least && total > 0.0) { continue }
-        let begin = from.v[i] - (from.v[i] / total).floor() * total
-        let (over, left) = (begin + n - total, own - begin)
-        if over > least && over <= most && n < total - least { return true }
-        if over <= least && own < total - least && left > least && left < geom.min(most, n * 0.5) { return true }
+/// How little of a trimmed line at the start or at the end of its path players may take for what is off, if there is ever
+/// less than an eighth of its width, which they drop otherwise. `least` is what the numbers may be off.
+priv fn brushes(from: tween.Values, len: tween.Values, all: tween.Values, width: tween.Values, least: f32) -> Option<f32> {
+    let count = from.t.len()
+    let near = least
+    // Where a line ends right where its path does, its start and its length have to add up, and both are as late or early
+    // as the times of keys are rounded.
+    for i in 0..count {
+        let (a, b) = (if i > 0 { i - 1 } else { 0 }, std.num.min(i + 1, count - 1))
+        let time = from.t[b] - from.t[a]
+        if !(time > 0.0) { continue }
+        let off = least + ((from.v[b] - from.v[a]).abs() + (len.v[b] - len.v[a]).abs()) / time * 0.5 / TICKS
+        let (over, left) = ends_at(from.v[i], len.v[i], all.v[i * 2], all.v[i * 2 + 1])
+        if over.abs() <= off || left.abs() <= off { near = geom.max(near, off) }
     }
-    false
+    for i in 0..count {
+        let (n, total, own, most) = (len.v[i], all.v[i * 2], all.v[i * 2 + 1], width.v[i] * 0.125)
+        if !(n > near && total > 0.0) { continue }
+        let (over, left) = ends_at(from.v[i], n, total, own)
+        if over > near && over <= most && n < total - near { return .Some(near) }
+        if over <= near && own < total - near && left > near && left < geom.min(most, n * 0.5) { return .Some(near) }
+    }
+    .None
+}
+
+/// How much of a trimmed line is past the end of all paths, and how much of its own path is after its start.
+priv fn ends_at(from: f32, n: f32, total: f32, own: f32) -> (f32, f32) {
+    if !(total > 0.0) { return (-1e9, 1e9) }
+    let begin = from - (from / total).floor() * total
+    (begin + n - total, own - begin)
 }
 
 /// The length of a trimmed line so that it is there exactly when it is longer than nothing: with round ends the least
