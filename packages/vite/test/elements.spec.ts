@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'vite'
 import { convertHere as convert } from '../../core/src/convert.ts'
 import { ends, needsEngine, write } from '../../core/src/elements.ts'
+import { base } from '../../core/src/styles.ts'
 import { dataUri } from '../../core/src/prepare.ts'
 import { mention } from '../../core/src/scripts.ts'
 import { crossing } from './crossing.ts'
@@ -190,7 +191,8 @@ test('round windows, still and moving, and colors that mix look as the engine dr
   const { elements } = await convert(file, { elements: [] })
   // Firefox moves nothing behind these without the main thread.
   expect(elements!.css).not.toMatch(/mask|clip-path/)
-  const { styles, html } = write(elements!, { loop: '' })
+  const html = write(elements!, { loop: '' })
+  const styles = [base, elements!.css]
   const show = (inside: string) => page.setContent(`<!doctype html><style>body{margin:0;width:400px}img{display:block;width:400px}${styles.join('')}</style>${inside}`)
   await page.setViewportSize({ width: 400, height: 400 })
   // The discs are over each other in the second.

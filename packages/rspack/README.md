@@ -37,21 +37,17 @@ A tag that a template only makes when it runs, say with a loop in EJS, is found 
 PNG and JPEG images in animations get smaller in the build, mostly by two thirds: see [@bloddie/vite](../vite#images), and
 `new BloddiePlugin({ images: false })` if they should stay.
 
-## React, Vue and other scripts
+## React, Vue, Svelte and other scripts
 
 ```jsx
-// Hero.jsx
-import { markup } from '@bloddie/rspack/markup'
+import { Bloddie } from 'bloddie/react' // or bloddie/vue, bloddie/svelte
 import hero from './hero.json?bloddie&render=raster'
 
-// Outside of the component: React would start the animation again for every new object.
-const html = { __html: markup(hero, { autoplay: true, loop: true, fit: 'cover' }) }
-
-export const Hero = () => <div dangerouslySetInnerHTML={html} />
+<Bloddie src={hero} autoplay loop fit="cover" />
 ```
 
-That is all: the import brings the player. [@bloddie/vite](../vite#react-vue-and-other-scripts) has the rest, which is the same here: what else an import can become, other
-frameworks, and why a page can only have one player. Add `/// <reference types="@bloddie/rspack/types" />` for TypeScript. Files are named by
+That is all: the import brings the player. [@bloddie/vite](../vite#react-vue-svelte-and-other-scripts) has the rest, which is the same here: what else an import can become, other
+frameworks (`markup` is in `@bloddie/rspack/markup`), and why a page can only have one player. Add `/// <reference types="@bloddie/rspack/types" />` for TypeScript. Files are named by
 `output.assetModuleFilename`. A page with compiled animations in its HTML and in its scripts loads one script of the player twice, 4.5 KB, as
 these bundlers have no way to share it.
 
