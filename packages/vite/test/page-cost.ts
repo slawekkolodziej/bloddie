@@ -163,11 +163,13 @@ async function answer(request: IncomingMessage, response: ServerResponse) {
   if (RTT) await new Promise((done) => setTimeout(done, RTT))
   await send(300, urgency)
   response.writeHead(200, { 'content-type': types[file.split('.').pop()!] ?? 'application/octet-stream', 'content-encoding': 'gzip', 'content-length': body.length, 'cache-control': 'max-age=31536000' })
-  for (let at = 0; at < body.length; at += 7000) {
+  // What a closed page has not got yet must not hold up the next one.
+  for (let at = 0; at < body.length && !response.destroyed; at += 7000) {
     const piece = body.subarray(at, at + 7000)
     await send(piece.length, urgency)
     response.write(piece)
   }
+  if (response.destroyed) return
   response.end()
   log.push(path)
   bytes += body.length
