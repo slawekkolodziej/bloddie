@@ -63,3 +63,6 @@ pub fn bl_glyph_want(h: u64, id: u32, index: u32, mut out: [u8], mut nums: [f32]
 pub fn bl_glyph(h: u64, id: u32, slot: u32, w: u32, height: u32, pixels: [u8], nums: [f32]) -> i32 {
     glyph(h, id, slot, w, height, pixels, nums)
 }
+
+@export("bl_sound")
+pub fn bl_sound(h: u64, data: [u8], name: [u8], mut out: [u32]) -> i32 { sound(h, data, name, mut out) }

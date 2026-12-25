@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { build } from 'esbuild'
-import { css } from './src/markup.ts'
+import { css } from './src/styles.ts'
 
 const dist = join(import.meta.dirname, 'dist')
 await build({
@@ -28,4 +28,4 @@ copyFileSync(join(import.meta.dirname, 'src/encoder.LICENSES.txt'), join(encode,
 const size = gzipSync(readFileSync(join(dist, 'element.js')), { level: 9 }).length
 // 1.4 KB of it are the class of the player, which a page then does not load again.
 console.log(`element.js ${size} bytes gzip`)
-if (size > 2200) process.exit(1)
+if (size > 2300) process.exit(1)

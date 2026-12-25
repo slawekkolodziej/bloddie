@@ -93,3 +93,18 @@ test('causes no layout shift', async ({ page, browserName }) => {
   })
   expect(shift).toBe(0)
 })
+
+test('remembers what is final for who listens later, until it gets another file', async ({ page }) => {
+  await show(page, '<bloddie-player src="SRC" autoplay loop="2" speed="8" style="width:100px"></bloddie-player>')
+  const past = () => page.evaluate(() => [...document.querySelector('bloddie-player')!.past].map(([type, detail]) => [type, detail instanceof Error ? 'an error' : typeof detail]))
+  // Frames and loops are heard, but not kept.
+  await page.evaluate(() => ['frame', 'loop'].forEach((type) => document.querySelector('bloddie-player')!.addEventListener(type, () => {})))
+  await expect.poll(past).toEqual([['ready', 'object'], ['complete', 'undefined']])
+  const left = await page.evaluate(() => {
+    const it = document.querySelector('bloddie-player')!
+    it.src = '/none.json'
+    return it.past.size
+  })
+  expect(left).toBe(0)
+  await expect.poll(past).toEqual([['error', 'an error']])
+})

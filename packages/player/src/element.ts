@@ -25,6 +25,8 @@ const live: { [name: string]: (value: string) => Partial<LiveOptions> } = {
   'reduced-motion': (v) => ({ reducedMotion: v as 'respect' }),
   'max-pixel-ratio': (v) => ({ maxPixelRatio: number(v) }),
   'max-pixels': (v) => ({ maxPixels: number(v) }),
+  sound: (v) => ({ sound: flag(v) }),
+  volume: (v) => ({ volume: number(v) }),
   'adaptive-resolution': (v) => ({ adaptiveResolution: flag(v) }),
 }
 
@@ -44,6 +46,8 @@ const defaults: Partial<LiveOptions> = {
   reducedMotion: 'respect',
   maxPixelRatio: 2,
   maxPixels: 2_073_600,
+  sound: false,
+  volume: 1,
   adaptiveResolution: true,
 }
 
@@ -72,6 +76,8 @@ export class BloddiePlayer extends Base {
 
   /** The player behind this element, for `seek()` and the rest. Exists while it is in the document. */
   player: Player | undefined
+  /** For components that come later: the last `ready`, `complete` and `error` with their values. Whoever passes one on takes it out. */
+  readonly past = new Map<string, unknown>()
   #canvas: HTMLCanvasElement | undefined
   #source: PlayerOptions['src'] | undefined
   /** Event types somebody listens to here. */
@@ -112,7 +118,9 @@ export class BloddiePlayer extends Base {
     })
   }
 
-  attributeChangedCallback(name: string, _: string | null, value: string | null) {
+  attributeChangedCallback(name: string, old: string | null, value: string | null) {
+    // Vue and Svelte write all attributes once more when they take over the page of a server.
+    if (old === value && !this.#source) return
     if (name === 'src') {
       this.#source = undefined
       if (this.isConnected) this.#restart()
@@ -145,6 +153,7 @@ export class BloddiePlayer extends Base {
   }
 
   #fire(type: string, detail?: unknown) {
+    if (/ready|complete|error/.test(type)) this.past.set(type, detail)
     this.dispatchEvent(new CustomEvent(type, { detail }))
   }
 
@@ -160,6 +169,7 @@ export class BloddiePlayer extends Base {
   #restart() {
     this.player?.destroy()
     this.player = undefined
+    this.past.clear()
     const { src } = this
     if (!src || !this.#canvas) return
     const options: PlayerOptions = { src, autoplay: this.hasAttribute('autoplay') }

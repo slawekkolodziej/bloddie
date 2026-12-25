@@ -52,10 +52,12 @@ document.querySelector('#here').innerHTML = markup(line, { id: 'line', autoplay:
     body: '<div id="here" style="width:200px"></div>',
     items: [],
   },
-  // A chunk that loads later needs more of the player than what is there before, and the tag has the same.
+  // A chunk that loads later needs more of the player than what is there before, and the tag has the same. The components bring none.
   late: {
     script: `import { markup } from 'MARKUP'
 import line from './line.json?bloddie&render=raster'
+import { Bloddie } from 'bloddie/vue'
+document.body.id = Bloddie.name
 document.querySelector('#here').innerHTML = markup(line, { id: 'line', autoplay: true, loop: true })
 document.querySelector('button').onclick = () => import('./later.js')`,
     modules: { later: `import { markup } from 'MARKUP'

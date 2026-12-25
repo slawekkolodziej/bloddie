@@ -37,6 +37,9 @@ export function compiledImport(id: string) {
   return render === 'raster' || render === 'canvas' ? { path, backend: render as Backend, colors: { ...(theme && { theme }), ...(all.has('slots') && { slots: true }) } as Colors } : undefined
 }
 
+/** Whether an import is for the engine, and brings it: all that ask for nothing else. */
+export const bringsEngine = (id: string) => QUERY.test(id) && !compiledImport(id) && !/[?&]render=css\b/.test(id)
+
 /** Reads some modules, and all that they import. */
 export async function follow<T>(starts: Iterable<T>, { at, read, isOurs, name }: Modules<T>): Promise<Said> {
   const all: Said = { code: '', element: false, engine: [], compiled: [] }
@@ -50,7 +53,10 @@ export async function follow<T>(starts: Iterable<T>, { at, read, isOurs, name }:
       const compiled = compiledImport(id)
       const who = `${from} imports ${name(path)}`
       if (compiled) all.compiled.push({ ...compiled, who: `${who} with "render=${compiled.backend}"` })
-      else if (!/[?&]render=css\b/.test(id)) all.engine.push(who)
+      else if (bringsEngine(id)) {
+        all.element = true
+        all.engine.push(who)
+      }
       return
     }
     // In whatever copy, also without the element: `Player` alone is the engine, too.

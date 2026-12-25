@@ -49,6 +49,8 @@ Whoever knows that no script needs it asks for CSS in the import, and gets it ev
 import hero from './hero.json?bloddie&render=css'
 ```
 
+Without `autoplay` it then is a picture of the first frame.
+
 ## Images
 
 PNG and JPEG images in animations get smaller in the build: see [@bloddie/vite](../vite#images) for what becomes of them,
@@ -62,20 +64,17 @@ without either.
 
 ```jsx
 // Hero.jsx
-import { markup } from '@bloddie/astro/markup'
+import { Bloddie } from 'bloddie/react' // or bloddie/vue, bloddie/svelte
 import hero from './hero.json?bloddie&render=raster'
 
-// Outside of the component: React would start the animation again for every new object.
-const html = { __html: markup(hero, { autoplay: true, loop: true, fit: 'cover' }) }
-
-export const Hero = () => <div dangerouslySetInnerHTML={html} suppressHydrationWarning />
+export const Hero = () => <Bloddie src={hero} autoplay loop fit="cover" />
 ```
 
 ```astro
 <Hero client:load />
 ```
 
-`suppressHydrationWarning` is for development, where React complains when the animation runs before it does. On pages rendered on demand and in server islands, `<Bloddie src={hero} />`
+[Its README](../player/README.md#react-vue-and-svelte) has the props, events and refs. On pages rendered on demand and in server islands, `<Bloddie src={hero} />`
 takes the same import.
 
 Islands and components on a page share one player, the smallest that can play all of them. Where a finished page would need the engine as well, the build stops and says

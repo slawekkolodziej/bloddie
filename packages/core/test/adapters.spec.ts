@@ -62,7 +62,10 @@ for (const name of names) {
           expect((await (await page.request.get(wasm()[0]!)).body()).equals(readFileSync(file))).toBe(true)
           const scripts = await Promise.all([...new Set(asked)].filter((url) => /\.js$/.test(url)).map(async (url) => (await page.request.get(url)).text()))
           // Rspack and webpack have no way to give a script of the page to its tags.
-          expect(scripts.filter((script) => script.includes(TWO)).length).toBe(['vite', 'astro'].includes(name) ? 1 : 2)
+          const players = ['vite', 'astro'].includes(name) ? 1 : 2
+          expect(scripts.filter((script) => script.includes(TWO)).length).toBe(players)
+          // Nor does a component bring that of the engine.
+          expect(scripts.join('').split('observedAttributes').length - 1).toBe(players)
         }
         expect(wrong).toEqual([])
       })
@@ -144,7 +147,7 @@ for (const name of names) {
       // All of the engine, and of the others only what a page here needs.
       expect(wasm.map((file) => names.get(readFileSync(join(made(name).folder, file)).toString('base64'))).sort()).toEqual([
         'compiled/all.wasm', 'compiled/clock.wasm', 'compiled/drawings.wasm', 'compiled/images.wasm', 'compiled/lines.wasm',
-        'engine.wasm', 'expr.wasm', 'fx.wasm', 'images.wasm', 'shapes.wasm', 'text.wasm', 'warp.wasm', 'zip.wasm',
+        'engine.wasm', 'expr.wasm', 'fx.wasm', 'images.wasm', 'shapes.wasm', 'sound.wasm', 'text.wasm', 'warp.wasm', 'zip.wasm',
       ])
       for (const file of all.filter((file) => /\.(wasm|js|json|bin)$/.test(file))) expect(file).toMatch(/[-.\/\w]*[\w-]{8,}/)
       const scripts = all.filter((file) => file.endsWith('.js')).map((file) => readFileSync(join(made(name).folder, file), 'utf8'))

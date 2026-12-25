@@ -10,6 +10,8 @@ declare global {
     players: Player[]
     events: [index: number, type: string, detail?: unknown][]
     pixels(canvas: HTMLCanvasElement): Promise<ImageData>
+    /** Starts to note every color that the middle of a canvas has. The answer tells those until it is called. */
+    middles(canvas: HTMLCanvasElement): () => Promise<string[]>
     trouble(): Promise<unknown>
   }
 }
@@ -20,7 +22,7 @@ export function file(changes: Record<string, unknown> & { fake?: Trouble } = {})
 }
 
 /**
- * Installs `pixels`, which answers what a canvas shows. Not in Firefox: about every second page that copies a
+ * Installs `pixels` and `middles`, which answer what a canvas shows. Not in Firefox: about every second page that copies a
  * canvas while a worker draws to it freezes for exactly 10 seconds, both threads, with a few lines of plain
  * code, too. There the worker is asked for its side of the canvas; server.ts teaches it to answer.
  */
@@ -34,6 +36,27 @@ function installPixels() {
     const half = transferControlToOffscreen.call(this)
     keys.set(this, ++last)
     return half
+  }
+  window.middles = (canvas) => {
+    if (firefox) {
+      const channel = new BroadcastChannel('middles')
+      channel.postMessage([keys.get(canvas)])
+      return () =>
+        new Promise((resolve) => {
+          channel.onmessage = ({ data }) => resolve(data)
+          channel.postMessage([keys.get(canvas), true])
+        })
+    }
+    const seen = new Set<string>()
+    const copy = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true })!
+    const look = () => {
+      copy.clearRect(0, 0, 1, 1)
+      copy.drawImage(canvas, 0, 0, 1, 1)
+      seen.add(copy.getImageData(0, 0, 1, 1).data.join())
+      requestAnimationFrame(look)
+    }
+    look()
+    return async () => [...seen]
   }
   window.pixels = async (canvas) => {
     if (firefox && keys.has(canvas)) {

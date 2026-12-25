@@ -1,0 +1,146 @@
+/// When which sound plays, how fast and how loud: a score that a host can follow with a clock of its own, without asking
+/// again for every frame.
+namespace eval
+
+/// A piece of a sound during which its speed stays the same and its volume changes evenly.
+@derive(Copy, Show)
+pub struct Note {
+    /// In `parse.Sounds.files`.
+    pub file: u32
+    /// Goes on with the note before it, without a gap.
+    pub joined: bool
+    /// Frames of the file.
+    pub from: f32
+    pub to: f32
+    /// Where in the sound it starts, in seconds, and how fast it goes on. Negative is backwards.
+    pub at: f32
+    pub rate: f32
+    /// 0..1, at both ends.
+    pub gain: f32
+    pub gain_to: f32
+}
+
+pub const MAX_NOTES: u64 = 4096
+/// How far a sound may be from where it should be, in seconds, and a volume.
+priv const DRIFT: f32 = 0.004
+priv const GAIN_DRIFT: f32 = 0.01
+/// Beyond these it is not played faster or slower: it jumps, or stands still.
+priv const MAX_RATE: f32 = 8.0
+priv const MIN_RATE: f32 = 0.05
+/// Times that are looked up, with those of the precomps around the sounds.
+priv const MAX_LOOKUPS: f32 = 4.0e6
+
+/// Where a voice is at a frame: in its sound, in seconds, and how loud.
+@derive(Copy)
+priv struct Place { frame: f32, at: f32, gain: f32 }
+
+/// A line from `start` that passes near every place up to `last`, with the slopes per frame that do.
+@derive(Copy)
+priv struct Line { start: Place, last: Place, low: f32, high: f32, gain_low: f32, gain_high: f32 }
+
+/// Goes through all frames of a file, voice by voice.
+@inline(never)
+pub fn score(s: parse.Sounds) -> Vec<Note> {
+    let notes: Vec<Note> = []
+    let first = s.comp.in_point.ceil()
+    let frames = (s.comp.out_point - first).max(0.0)
+    // Hours of it are looked at less closely.
+    let stride = (frames * s.steps.len().to_f32() / MAX_LOOKUPS).ceil().max(1.0)
+    let count = (frames / stride).ceil().to_u32()
+    for v in s.voices {
+        let decibels = is_ever_negative(s.comp, v.level)
+        let line: Option<Line> = .None
+        // The speed of the note before, if this one goes on with it.
+        let before: f32 = 0.0
+        // One more than there are, to end the last line.
+        for i in 0..count + 1 {
+            let frame = (first + i.to_f32() * stride).min(s.comp.out_point)
+            let place: Option<Place> = if i < count { place_at(s, v, decibels, frame) } else { .None }
+            let next: Option<Line> = .None
+            if place is .Some(p) { next = .Some(line_from(p)) }
+            let .Some(l) = line else {
+                line = next
+                continue
+            }
+            let until = frame
+            let turned = false
+            if place is .Some(p) {
+                if led_to(l, p) is .Some(longer) {
+                    line = .Some(longer)
+                    continue
+                }
+                turned = ((p.at - l.last.at) / (p.frame - l.last.frame) * s.comp.fps).abs() < MAX_RATE
+                if turned { until = l.last.frame }
+            }
+            // From where the line has come to, and not where it should be, so that nothing adds up.
+            let reached = add_note(mut notes, v.file, l, until, s.comp.fps, mut before)
+            if !turned { before = 0.0 } else if place is .Some(p) && led_to(line_from(reached), p) is .Some(on) { next = .Some(on) }
+            line = next
+        }
+    }
+    notes
+}
+
+priv fn line_from(p: Place) -> Line { Line { start: p, last: p, low: -1.0e9, high: 1.0e9, gain_low: -1.0e9, gain_high: 1.0e9 } }
+
+/// The line with one more place on it, if a line passes them all.
+priv fn led_to(l: Line, p: Place) -> Option<Line> {
+    let frames = p.frame - l.start.frame
+    let on = Line {
+        start: l.start, last: p
+        low: l.low.max((p.at - DRIFT - l.start.at) / frames), high: l.high.min((p.at + DRIFT - l.start.at) / frames)
+        gain_low: l.gain_low.max((p.gain - GAIN_DRIFT - l.start.gain) / frames)
+        gain_high: l.gain_high.min((p.gain + GAIN_DRIFT - l.start.gain) / frames)
+    }
+    if frames > 0.0 && on.low <= on.high && on.gain_low <= on.gain_high { .Some(on) } else { .None }
+}
+
+/// Writes down `l` until `frame`, and answers where it is then. `before` is the speed of the note it goes on with, or 0.
+priv fn add_note(mut notes: Vec<Note>, file: u32, l: Line, frame: f32, fps: f32, mut before: f32) -> Place {
+    let known = l.last.frame - l.start.frame
+    // One place alone says nothing about the speed.
+    let speed = if known > 0.0 { ((l.last.at - l.start.at) / known).max(l.low).min(l.high) } else { 1.0 / fps }
+    let growth = if known > 0.0 { ((l.last.gain - l.start.gain) / known).max(l.gain_low).min(l.gain_high) } else { 0.0 }
+    let frames = frame - l.start.frame
+    let end = Place { frame, at: l.start.at + speed * frames, gain: unit(l.start.gain + growth * frames) }
+    let rate = speed * fps
+    let plays = rate.abs() >= MIN_RATE && rate.abs() <= MAX_RATE && notes.len() < MAX_NOTES
+    if plays && frames > 0.0 {
+        notes.push(Note { file, joined: before * rate > 0.0, from: l.start.frame, to: frame, at: l.start.at, rate, gain: l.start.gain, gain_to: end.gain })
+    }
+    before = if plays { rate } else { 0.0 }
+    end
+}
+
+/// Where a voice is at a frame of the file, if it sounds then.
+priv fn place_at(s: parse.Sounds, v: parse.Voice, decibels: bool, frame: f32) -> Option<Place> {
+    let t = frame
+    let gain: f32 = 0.0
+    let last = v.steps.at + v.steps.len - 1
+    for i in v.steps.at..last + 1 {
+        let step = s.steps[i]
+        if !(t >= step.in_point && t < step.out_point) { return .None }
+        if i == last { gain = gain_at(s.comp, v.level, decibels, t) }
+        if step.remap.dims == 0 {
+            t = (t - step.start) / step.stretch
+            continue
+        }
+        t = num_at(s.comp, step.remap, t, 0.0) * s.comp.fps
+        if i != last && near_enough(t, step.out_point) { t -= 1.0 }
+    }
+    let at = t / s.comp.fps
+    if at >= 0.0 && at < 1.0e5 { .Some(Place { frame, at, gain }) } else { .None }
+}
+
+/// Percent, as lottie-web has it. The plugin for After Effects writes levels as they are there if it is told not to mix
+/// them into the sound, which is in decibels: 0 is as loud as it was, and what is less is below it. No percent is.
+priv fn gain_at(comp: model.Comp, level: model.Prop, decibels: bool, t: f32) -> f32 {
+    let x = num_at(comp, level, t, 100.0)
+    unit(if decibels { std.f32.exp2(x / 6.0206) } else { x * 0.01 })
+}
+
+priv fn is_ever_negative(comp: model.Comp, p: model.Prop) -> bool {
+    if p.dims == 0 { return false }
+    for i in p.keys.at..p.keys.at + p.keys.len { if comp.nums[comp.keys[i].from] < 0.0 || comp.nums[comp.keys[i].to] < 0.0 { return true } }
+    comp.nums[p.at] < 0.0
+}
