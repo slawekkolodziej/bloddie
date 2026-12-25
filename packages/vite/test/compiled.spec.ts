@@ -395,7 +395,8 @@ test('text in fonts of the project goes where the engine puts it, and slots keep
       await page.goto(`${server.resolvedUrls!.local[0]}${name}.html`)
       await ready(page)
       await page.evaluate(() => document.querySelector('bloddie-player')!.player!.seek(30))
-      await page.waitForTimeout(500)
+      // The picture goes half a second after something that does not play is there.
+      await page.waitForTimeout(900)
       shots.push(await page.screenshot())
     }
     const { mean, visible } = await apart(page, shots[0]!, shots[1]!)
