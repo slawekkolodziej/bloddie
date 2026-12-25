@@ -12,7 +12,7 @@ pnpm visual --holdout                # hold-out files, totals only
 pnpm visual --baseline               # exit 1 if a file got worse than baseline.json says
 pnpm visual --update-baseline        # accept the current results
 pnpm visual --oracles                # compare the oracles only
-pnpm bench                           # 400 px; --size 1000, --file NAME, --mode xvfb, --only-frames
+pnpm bench                           # 400 px; --size 1000 or --large, --file NAME, --players A,B, --mode xvfb, --only-frames
 ```
 
 Results land in `dist/`: `report/index.html` (pictures side by side), `results.json`, `bench-MODE-SIZE.html`.
@@ -149,6 +149,53 @@ Caveats:
   phones better than milliseconds do, and neither carries over exactly. See [below](#on-a-phone).
 - The best of a few rounds removes most noise, not all of it: caches and clock speed still suffer under load.
   Rerun when a difference is small.
+
+## On a desktop
+
+A canvas may have 2 megapixels, and then frames cost up to 10 times as much as at 400 px. A desktop with Chrome 159 and 75 Hz on
+2026-12-25, animations about 2 megapixels large, before frames were drawn row by row and ahead of time:
+
+| File | Bloddie: frames per second | Worker, ms per frame | lottie-web svg: frames per second | lottie-web canvas |
+|---|---|---|---|---|
+| `templafy` | 75.0 | 2.27 | 71 to 75 | 72 to 75 |
+| `arc` | 75.0 | 1.93 | 71 to 75 | 72 to 75 |
+| `elementor` | 74.5 | 3.17 | 71 to 75 | 72 to 75 |
+| `truemeds` | 63.6 | 5.34 | 71 to 75 | 72 to 75 |
+| `media6degrees` | 26.0 | 26.67 | 71 to 75 | 17.3 |
+| `quickbooks` | 25.0 | 21.26 | 71 to 75 | 72 to 75 |
+
+`pnpm bench --large` measures those and six files with blurs or shadows that nobody picked (the lowest hashes) at that size, in
+`bench/large.json`.
+
+CPU of the whole browser and GPU, ms per frame on the development machine, with the changes below. A `*` is a wrong picture:
+
+| File | Bloddie | lottie-web svg | lottie-web canvas | Skottie WebGL |
+|---|---|---|---|---|
+| `airbnb.jp-cb064759` | 8.18 + 1.73 | 6.97 + 11.8 | 2.14* + 4.88* | 5.68 + 7.00 |
+| `arc` | 3.36 + 3.20 | 3.12 + 2.86 | 2.32 + 4.38 | 2.36 + 2.99 |
+| `downloadhelper` | 0.88 + 0.21 | 2.86 + 1.30 | 6.42 + 5.73 | 4.28 + 6.47 |
+| `elementor` | 3.52 + 3.31 | 2.88 + 3.53 | 2.93 + 4.97 | 2.89 + 3.14 |
+| `harness.io` | 7.83 + 3.55 | 5.10 + 7.89 | 3.83* + 6.15* | 4.20 + 5.91 |
+| `media6degrees` | 11.0 + 1.40 | 7.25 + 11.4 | 42.4* + 21.8* | 3.44 + 8.20 |
+| `narvar` | 2.34 + 1.86 | 2.04 + 3.67 | 0.69* + 0.68* | 3.31 + 4.57 |
+| `public.com` | 2.65 + 1.91 | 3.15 + 2.09 | 3.05 + 3.52 | 3.25 + 3.53 |
+| `qonto` | 2.27 + 2.38 | 2.88 + 3.12 | 1.47* + 0.92* | 3.04 + 5.52 |
+| `quickbooks` | 7.04 + 2.06 | 12.8 + 13.8 | 6.95 + 13.0 | 5.26 + 6.53 |
+| `templafy` | 1.86 + 2.92 | 2.73 + 2.81 | 2.49 + 7.86 | 2.61 + 3.03 |
+| `truemeds` | 5.48 + 3.15 | 2.29 + 3.99 | 2.10 + 3.60 | 2.59 + 3.79 |
+
+- Bloddie's CPU is the highest where most of a large canvas changes, and its GPU time is low, since the GPU only shows what
+  the worker drew.
+- What takes longer than a refresh is drawn less often, so the CPU of `media6degrees` and `quickbooks` is for 83 to 91% of the
+  frames.
+- The two best rounds of 17 of these 48 cells were more than 15% apart: other work ran on the machine.
+
+What blurs, shadows, mattes and images cost was cut since, all of 352 website files at that size by 10.9%, those with blurs by
+19.9%, with mattes by 16.0% and with images by 13.7%. On the development machine one of the 352 then takes longer than a refresh at
+60 Hz on average, and seven in their dearest frames.
+
+Looked at and left out, since it would gain 1 to 2% for more than a kilobyte each: the first and last pixel of each row of a layer,
+to skip what is empty (blending layers is 3.7% of all time, clearing them 1.3%), and mattes with one byte per pixel (2.5%).
 
 ## On a phone
 
