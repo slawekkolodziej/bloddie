@@ -7,14 +7,14 @@ namespace eval
 priv fn apply_mover(mut ev: Evaluator, mut c: Chain, kind: EffectKind, i: u64, a: Args, mut comp: model.Comp, l: model.Layer, m: geom.Mat, scene: Scene, mut out: dlist.List) {
     let base = effect_space(l, m, scene)
     // These bring the picture in from anywhere, but only what the rest can use matters now.
-    if kind is .Pin || kind is .Tile || kind is .Rare { c.clip_next(clip_before(has(ev, dlist.FX), comp, l, i + 1, base, scene), mut out) }
+    if kind is .Pin || kind is .Tile { c.clip_next(clip_before(has(ev, dlist.FX), comp, l, i + 1, base, scene), mut out) }
     match kind {
         .Pin => corner_pin(mut c, comp, l, a, mut out)
         .Tile => motion_tile(mut c, comp, l, a, mut out)
         .Bulge => bulge(mut c, a, mut out)
         .Ramp => ramp(mut c, a, mut out)
         .Stroke => stroke_masks(mut ev, mut c, comp, l, a, carried(m, base, a.m), scene.t, mut out)
-        .Rare => apply_rare(mut ev, mut c, comp.effects[l.effects.at.to_u64() + i], a, mut comp, l, scene, mut out)
+        .Rare => apply_rare(mut ev, mut c, i, a, mut comp, l, m, scene, mut out)
         .Displace => displacement(mut ev, mut c, mut comp, l, a, scene, mut out)
         _ => wipe(mut c, kind, comp, l, a, mut out)
     }
