@@ -1,9 +1,10 @@
 /// Whether a file shows what the engine does: both drawn by the same rasterizer, and compared as `pnpm visual` does.
 namespace flatcli
 
-/// The longer side of the pictures, and how many moments, spread evenly and most of them between frames.
+/// The longer side of the pictures, and how many moments: the first and the last, which stay when it does not play,
+/// and what is spread evenly between them, mostly between frames.
 priv const SIDE: f32 = 400.0
-priv const MOMENTS: u64 = 24
+priv const MOMENTS: u64 = 100
 
 /// An animation as the engine draws it, and its file.
 priv struct Pair {
@@ -47,11 +48,13 @@ priv fn shown(mut p: Pair, t: f32) -> (Vec<u8>, Vec<u8>) {
     (a, b)
 }
 
-/// How far off each moment is, as a multiple of what the harness allows.
-priv fn differences(mut p: Pair, moments: u64) -> Vec<(f32, f32)> {
+/// How far off each moment is, as a multiple of what the harness allows. Every round looks at others, so that a file
+/// can't pass by being right only where it was looked at.
+priv fn differences(mut p: Pair, moments: u64, round: u64) -> Vec<(f32, f32)> {
     let all: Vec<(f32, f32)> = []
     for i in 0..moments {
-        let t = p.comp.in_point + (p.comp.out_point - p.comp.in_point) * (i.to_f32() + 0.37) / moments.to_f32()
+        let (from, to) = (p.comp.in_point, p.comp.out_point - 0.002)
+        let t = if i == 0 { from } else if i == 1 { to } else { from + (to - from) * (i.to_f32() - 1.63 + round.to_f32() * 0.236) / (moments - 2).to_f32() }
         let (a, b) = shown(mut p, t)
         all.push((t, apart(p.w, p.h, move a, move b)))
     }

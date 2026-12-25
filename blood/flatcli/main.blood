@@ -4,6 +4,8 @@
 namespace flatcli
 
 priv struct Skip { why: str }
+/// How often it may try again with the moments that were off.
+priv const ROUNDS: u64 = 4
 priv const MOST_POINTS: u64 = 300_000_000
 
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
@@ -43,7 +45,8 @@ priv fn times_of(comp: model.Comp, move whole: Vec<f32>, gap: f32) -> Vec<f32> {
     out
 }
 
-priv fn scene_of(mut comp: model.Comp) -> flat.Scene fails { Skip } {
+/// `known` are moments to look at besides those that are found.
+priv fn scene_of(mut comp: model.Comp, known: Vec<f32>) -> flat.Scene fails { Skip } {
     if comp.styles.len() > 0 { eval.drop_untouched(mut comp) }
     // One for both, because scripts belong to it.
     let ev = eval.Evaluator.new()
@@ -55,6 +58,7 @@ priv fn scene_of(mut comp: model.Comp) -> flat.Scene fails { Skip } {
     let i: f32 = 0.0
     while comp.in_point + i / parts < comp.out_point - 0.01 { frames.push(comp.in_point + i / parts); i += 1.0 }
     for t in flat.moments(comp, takes_of(mut ev, mut comp, frames, gap)?, 600) { frames.push(t) }
+    for t in known { frames.push(t) }
     let takes = takes_of(mut ev, mut comp, times_of(comp, move frames, gap), gap)?
     flat.compile(comp, move takes, comp.out_point) catch { flat.Unfit { reason } => fail Skip { why: reason } }
 }
@@ -64,34 +68,48 @@ priv fn report(path: str, to: str) -> str needs { std.sys.Fs, std.sys.Stdio } fa
     let loaded = parse.load(data) catch { e => fail Skip { why: "$e" } }
     let comp = loaded.comp
     if comp.texts.len() > 0 && comp.fonts.len() > 0 && comp.glyphs.is_empty() { fail Skip { why: "it has text in a font" } }
-    let scene = scene_of(mut comp)?
+    let known: Vec<f32> = []
+    let round: u64 = 0
+    loop {
+        let scene = scene_of(mut comp, known)?
+        if to == "--show" { return flat.show(scene) }
+        let (pictures, total) = pictures_of(scene, comp, loaded.assets, data, path)?
+        let file = flat.write(scene, pictures)
+        let pair = pair_of(data, file) catch { e => fail Skip { why: "$e" } }
+        if to.starts_with("--at=") {
+            std.sys.Fs.write("at.png", picture(mut pair, std.num.parse_f32(to[5..]) ?? 0.0)?)?
+            return "at.png"
+        }
+        let (off, when) = (0.0f32, 0.0f32)
+        for (t, x) in differences(mut pair, if to == "--check" { 400 } else { MOMENTS }, round) {
+            if to == "--check" && x > 1.0 { std.sys.Stdio.write_out("$t\t$x\n")? }
+            if x > off { off = x; when = t }
+            // Something happens there that the samples have missed.
+            if x > 1.0 { known.push(t) }
+        }
+        round += 1
+        if off > 1.0 && round < ROUNDS { continue }
+        if off > 1.0 { fail Skip { why: "it looks different: $off at $when" } }
+        if to != "" && !to.starts_with("--") { std.sys.Fs.write(to, file)? }
+        let s = "OK\timages=$total\toff=$off\trounds=$round"
+        let c = flat.count(scene)
+        for name in c.keys_view() { s.push("\t$name=${c.get_cloned(name) ?? 0}") }
+        return s
+    }
+}
+
+/// The images that `scene` shows, and how many bytes they are.
+priv fn pictures_of(scene: flat.Scene, comp: model.Comp, assets: Vec<parse.Asset>, data: [u8], path: str) -> (Vec<flat.Picture>, u64) needs { std.sys.Fs } fails { Skip } {
     let used = [false for _ in comp.images]
     note_images(scene.nodes, mut used)
     let pictures: Vec<flat.Picture> = []
     let total: u64 = 0
     for i in 0..comp.images.len() {
-        let image: Vec<u8> = if used[i] { bytes_of(loaded.assets, comp, i, data, path)? } else { [] }
+        let image: Vec<u8> = if used[i] { bytes_of(assets, comp, i, data, path)? } else { [] }
         total += image.len()
         pictures.push(flat.Picture { width: comp.images[i].width, height: comp.images[i].height, data: move image })
     }
-    let file = flat.write(scene, pictures)
-    let pair = pair_of(data, file) catch { e => fail Skip { why: "$e" } }
-    if to.starts_with("--at=") {
-        std.sys.Fs.write("at.png", picture(mut pair, std.num.parse_f32(to[5..]) ?? 0.0)?)?
-        return "at.png"
-    }
-    let (off, when) = (0.0f32, 0.0f32)
-    for (t, x) in differences(mut pair, if to == "--check" { 400 } else { MOMENTS }) {
-        if to == "--check" && x > 1.0 { std.sys.Stdio.write_out("$t\t$x\n")? }
-        if x > off { off = x; when = t }
-    }
-    if off > 1.0 && to != "--show" { fail Skip { why: "it looks different: ${off} at $when" } }
-    if to != "" && !to.starts_with("--") { std.sys.Fs.write(to, file)? }
-    if to == "--show" { return flat.show(scene) }
-    let s = "OK\timages=$total\toff=$off"
-    let c = flat.count(scene)
-    for name in c.keys_view() { s.push("\t$name=${c.get_cloned(name) ?? 0}") }
-    s
+    (pictures, total)
 }
 
 priv fn note_images(nodes: Vec<flat.Node>, mut used: Vec<bool>) {

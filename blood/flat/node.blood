@@ -420,8 +420,7 @@ priv fn pen_of(s: Stage, part: [Run], hints: [Hint], room: f32) -> Pen {
         }
         if line.trim is .Some(k) {
             from.put(at, [l.nums[k + 1]])
-            // Something tiny is still a dot, and must not be rounded to nothing.
-            len.put(at, [if l.nums[k + 2] > 0.0 { geom.max(l.nums[k + 2], len.grid) } else { 0.0 }])
+            len.put(at, [l.nums[k + 2]])
             all.put(at, [l.nums[k + 3], l.nums[k + 4]])
         }
     }

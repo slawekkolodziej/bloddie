@@ -10,7 +10,7 @@ priv fn square(x: i32, color: str) -> str {
 
 priv fn compiled(json: str) -> flat.Scene fails { parse.Error, Skip } {
     let comp = parse.load(std.bytes.of_str(json))?.comp
-    scene_of(mut comp)?
+    scene_of(mut comp, [])?
 }
 
 test "things on top of each other in a round mask are cut once, so that its edge stays soft" {
@@ -24,7 +24,7 @@ test "a file that shows something else than the engine is noticed" {
     let json = masked(square(50, "[1,0,0]"))
     let other = masked(square(50, "[0,1,0]"))
     let same = pair_of(std.bytes.of_str(json), flat.write(compiled(json)?, []))?
-    for (_, off) in differences(mut same, 3) { assert off <= 1.0 }
+    for (_, off) in differences(mut same, 3, 0) { assert off <= 1.0 }
     let wrong = pair_of(std.bytes.of_str(json), flat.write(compiled(other)?, []))?
-    for (_, off) in differences(mut wrong, 3) { assert off > 1.0 }
+    for (_, off) in differences(mut wrong, 3, 0) { assert off > 1.0 }
 }
