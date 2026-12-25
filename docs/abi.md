@@ -36,7 +36,8 @@ Commands: 0 pause, 1 play, 2 stop, 3 seek to frame `a`, 4 speed `a` (negative is
 count `a` (0 forever), 6 segment `a..b` (equal values reset), 7 bounce `a != 0`, 8 frame rate cap
 `a` (0 follows the display, negative follows the file), 9 leave: nobody ticks
 for a while, 10 seek to a part of the segment, 0..1, 11 take back the last tick, which does nothing when another
-command came since.
+command came since, 12 the next `bl_view` is `a` times (0.1..1) as large as it should be, for a while: images
+are asked for as if it were not. `b != 0`: apart from that it is the same as the last one.
 
 ## Modules
 

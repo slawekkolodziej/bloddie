@@ -232,6 +232,34 @@ test "drawing any parts of a picture again leaves it as it was" (seed: u64) {
     }
 }
 
+/// `l` with a clear shape as large as the canvas around everything that cuts a layer, so that nobody can tell from the
+/// ops what is left of it or where it is empty.
+priv fn blindfold(l: dlist.List) -> dlist.List {
+    let out = l.clone()
+    let size = l.width.to_f32()
+    add_solid(mut out, rect(0.0, 0.0, size, size), dlist.Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 })
+    let clear = out.ops.pop() ?? .PopClip
+    out.ops.clear()
+    for op in l.ops {
+        if op is .Push(_) { out.ops.push(clear) }
+        out.ops.push(op)
+        if op is .PopMatte(_) || op is .Fill { blend: .DstIn, .. } { out.ops.push(clear) }
+    }
+    out
+}
+
+test "skipping what a matte cuts off changes nothing" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    for _ in 0..12 {
+        let list = gen_list(mut t, 40)
+        let skip = false
+        for op in list.ops { if op is .PopMap(_) { skip = true } }
+        for f in list.fx { if f is .Warp { .. } { skip = true } }
+        if skip { continue }
+        assert render_once(list) == render_once(blindfold(list))
+    }
+}
+
 /// Four in the corners, and one next to the first.
 priv fn five_far_apart(x: f32) -> dlist.List {
     let l = new_list(400, 400)

@@ -1,4 +1,5 @@
 /** A typed face for the WebAssembly ABI (docs/abi.md). Nothing here knows about canvases or the page. */
+import { Cmd } from '../protocol.ts'
 import type { AnimationInfo } from '../types.ts'
 import { once, parts, type Part } from './load.ts'
 import { ZIP } from './modules.ts'
@@ -203,8 +204,9 @@ export class Engine {
     return this.#x.bl_glyph_want(this.#h, id, 0, 0, 0, 0, 0) >= 0
   }
 
-  /** `unit`: how many of these pixels a CSS pixel has. */
-  view(id: number, width: number, height: number, fit: number, x: number, y: number, unit = 1) {
+  /** `unit`: how many of these pixels a CSS pixel has. `part`: how much smaller it is than it should be, and `same` if only that is new. */
+  view(id: number, width: number, height: number, fit: number, x: number, y: number, unit = 1, part = 1, same = false) {
+    this.command(id, Cmd.Rescale, part, +same)
     check(this.#x.bl_view(this.#h, id, width, height, fit, x, y, unit))
   }
 

@@ -44,7 +44,7 @@ for (const name of readdirSync(dist).filter((name) => name.endsWith('.d.ts'))) {
   writeFileSync(file, readFileSync(file, 'utf8').replace(/(from '\.\/[\w-]+)\.ts'/g, "$1.js'"))
 }
 
-const budgets: Record<string, number> = { 'index.js': 3, 'element.js': 1.5, 'worker.js': 7.25, 'fonts.js': 2.25, 'images.js': 1.5 }
+const budgets: Record<string, number> = { 'index.js': 3, 'element.js': 1.5, 'worker.js': 8, 'fonts.js': 2.25, 'images.js': 1.5 }
 // The wasm files have theirs in the list of modules.
 const modules = readFileSync(new URL('../../scripts/modules.txt', import.meta.url), 'utf8')
 for (const [, name, limit] of modules.matchAll(/^(\w+) +([\d.]+) /gm)) budgets[name === 'core' ? 'engine.wasm' : `${name}.wasm`] = Number(limit)

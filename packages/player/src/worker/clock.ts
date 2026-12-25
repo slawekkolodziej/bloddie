@@ -4,8 +4,10 @@
  * called, now and then, and a timer of our own follows that.
  */
 
-/** So many frames more that show a plain timer than the display settle it. */
-const VOTES = 20
+/** After so many frames more that look like a plain timer than like the display, the page is asked. */
+const VOTES = 8
+/** So many the other way round when it says that it was the display after all. */
+const TRUST = -2000
 /**
  * Calls of the page to note at first, or when they come faster or slower than before. The first of them does not count:
  * a page that did nothing is called at once, wherever the display is.
@@ -22,6 +24,8 @@ export class Clock {
   refresh = 1000 / 60
   #ask: (calls: number) => void
   #votes = 0
+  /** When the worker was called lately. */
+  #own: number[] = []
   /** When the page is called on time, any one of them. */
   #beat = 0
   /** When that was last found to be so. */
@@ -30,6 +34,8 @@ export class Clock {
   #again = 0
   #calls = MANY
   #pause = 0
+  /** Looks that found something else than the one before, lately. */
+  #doubts = 0
 
   constructor(ask: (calls: number) => void) {
     this.#ask = ask
@@ -49,7 +55,9 @@ export class Clock {
     }
     requestAnimationFrame((time) => {
       // A frame of the display begins a little before its callbacks run. The timer passes the current time.
+      // Where clocks have whole milliseconds, both can look the same.
       this.#votes += Math.abs(performance.now() - time) < 0.05 ? 1 : -1
+      if (this.#own.push(time) > MANY) this.#own.shift()
       callback(time)
     })
   }
@@ -97,11 +105,23 @@ export class Clock {
           this.refresh = refresh
         }
       }
+      // A timer drifts through the refreshes. If the worker was always called at the same moment, it is by the display.
+      const own = this.#own.map((time) => {
+        const turns = (time - this.#own[0]!) / this.refresh
+        return Math.abs(turns - Math.round(turns))
+      })
+      this.#own = []
+      if (own.length > VOTES && middle(own) < 0.12) {
+        this.#votes = TRUST
+        this.#beat = this.#again = 0
+        return
+      }
     }
     const { refresh } = this
     const count = Math.round((a - this.#beat) / refresh)
     const late = Math.min(...lates(this.#beat, refresh))
-    const agrees = first || Math.abs(late) < refresh * 0.12
+    // Clocks of ordinary sites are off by up to 1 ms.
+    const agrees = first || Math.abs(late) < Math.max(refresh * 0.12, 1.5)
     if (agrees) {
       // The better it is known, the longer it can be left alone.
       this.#pause = Math.min(SELDOM, this.#pause * 2)
@@ -118,6 +138,9 @@ export class Clock {
         count > 500 ||
         (!agrees && (this.#pause < SELDOM || now - this.#sure > STUBBORN)))
     this.#calls = lost ? MANY : FEW
-    this.#again = lost ? 0 : now + (agrees ? this.#pause : 250)
+    // A busy page is called late, and every look finds something else. To ask it ever more would make that worse.
+    const wait = 250 * 2 ** Math.max(0, this.#doubts - 1)
+    this.#again = now + (agrees ? Math.max(this.#pause, wait / 2) : lost ? wait - 250 : wait)
+    if (!first) this.#doubts = Math.min(4, Math.max(0, this.#doubts + (agrees ? -1 : 1)))
   }
 }

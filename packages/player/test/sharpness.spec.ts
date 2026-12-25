@@ -1,0 +1,118 @@
+/** Fewer pixels while the device cannot keep up, and all of them as soon as it can or nothing moves. */
+import { Cmd, Op } from '../src/protocol.ts'
+import { add, colored, run, type PlayerOptions, type Step } from './display.ts'
+import { expect, test } from './helpers.ts'
+
+const SIDE = 200
+const FULL = `${SIDE}x${SIDE}`
+/** A square that goes back and forth for `op` frames, 50 a second, or for only the first `until`. */
+function moving(op = 5000, until = op) {
+  const file = JSON.parse(colored)
+  const [layer] = file.layers
+  const ways = { i: { x: 1, y: 1 }, o: { x: 0, y: 0 } }
+  layer.ks.p.k = Array.from({ length: until / 50 + 1 }, (_, i) => ({ t: i * 50, s: i & 1 ? [90, 90] : [10, 10], ...ways }))
+  layer.op = op
+  return JSON.stringify({ ...file, op })
+}
+/** Milliseconds a frame takes that takes `ms` with all pixels. */
+const dear = (ms: number) => (_: number, pixels: number) => (ms * pixels) / SIDE ** 2
+const seconds = (n: number) => Math.round(n * 60)
+
+const one = (options: PlayerOptions = {}, source = moving()) => new Map<number, Step[]>([[1, [add(1, source, { autoplay: true, ...options }, SIDE)]]])
+const at = (steps: Map<number, Step[]>, second: number, step: Step) => steps.set(seconds(second), [step])
+const frames = ({ events }: Awaited<ReturnType<typeof run>>, id: number, from: number, to: number) =>
+  events.slice(seconds(from), seconds(to)).flat().filter((e) => e[0] === id && e[1] === 'frame').length / (to - from)
+
+/** The size it has most of the time from `second` on: now and then it tries a larger one. */
+function usual(sizes: string[][], second: number) {
+  const counts = new Map<string, number>()
+  for (const [size] of sizes.slice(seconds(second))) counts.set(size!, (counts.get(size!) ?? 0) + 1)
+  return [...counts].sort((a, b) => b[1] - a[1])[0]![0]
+}
+
+test('draws less sharp instead of less often', async () => {
+  const { sizes, flashes, canvases } = await run(true, seconds(20), one(), { cost: dear(25) })
+  expect(sizes[seconds(1)]).toEqual([FULL])
+  expect(usual(sizes, 5)).toBe('140x140')
+  expect(flashes).toBe(0)
+  // At nearly every refresh there is another picture.
+  const late = canvases.slice(seconds(4)).map(String)
+  expect(late.filter((it, i) => it !== late[i - 1]).length / late.length).toBeGreaterThan(0.93)
+})
+
+test('keeps all pixels where the device keeps up, for single dear frames, and where it is told to', async () => {
+  let n = 0
+  for (const [cost, options] of [[dear(12), {}], [() => (++n % 60 ? 5 : 30), {}], [dear(25), { adaptiveResolution: false }]] as const) {
+    const { sizes } = await run(true, seconds(15), one(options), { cost })
+    expect(new Set(sizes.slice(2).flat())).toEqual(new Set([FULL]))
+  }
+})
+
+test('gets all pixels back when the device can keep up again, and tries ever less often while it cannot', async () => {
+  let now = 0
+  const cost = (_: number, pixels: number) => dear(now++ < 1500 ? 17 : 6)(0, pixels)
+  const { sizes } = await run(true, seconds(60), one(), { cost })
+  const changes = sizes.flat().flatMap((size, i, all) => (size !== all[i - 1] ? [i] : []))
+  // The first is the canvas itself. Then down, and up and down for each try.
+  const downs = changes.slice(1).filter((_, i) => !(i & 1))
+  const gaps = downs.slice(1).map((it, i) => it - downs[i]!)
+  expect(gaps.length).toBeGreaterThan(1)
+  expect(gaps.length).toBeLessThan(4)
+  for (let i = 1; i < gaps.length; i++) expect(gaps[i]).toBeGreaterThan(gaps[i - 1]! * 1.5)
+  expect(sizes.at(-1)).toEqual([FULL])
+})
+
+test('whatever stands still has all pixels: paused, at the end, and where nothing moves', async () => {
+  const paused = at(one(), 6, (post) => post([Op.Command, 1, Cmd.Pause]))
+  at(paused, 8, (post) => post([Op.Command, 1, Cmd.Play]))
+  const { sizes, last, events } = await run(true, seconds(9), paused, { cost: dear(25) })
+  expect(sizes[seconds(6) - 2]).toEqual(['140x140'])
+  expect(sizes[seconds(6) + 3]).toEqual([FULL])
+  expect(sizes[seconds(8) - 1]).toEqual([FULL])
+  // It is known already.
+  expect(sizes[seconds(8) + 15]).toEqual(['140x140'])
+  expect(events.flat().filter((e) => e[1] === 'error')).toEqual([])
+  expect(last[0]!.some(Boolean)).toBe(true)
+
+  const ended = await run(true, seconds(9), one({}, moving(300)), { cost: dear(25) })
+  expect(ended.sizes[seconds(5)]).toEqual(['140x140'])
+  expect(ended.events.flat().filter((e) => e[1] === 'complete')).toHaveLength(1)
+  expect(ended.sizes.at(-1)).toEqual([FULL])
+  // What it shows at the end is what it shows without any of this.
+  const plain = await run(true, seconds(9), one({ adaptiveResolution: false }, moving(300)))
+  expect(ended.last).toEqual(plain.last)
+
+  // Half of the file is a pause.
+  const resting = await run(true, seconds(9), one({ loop: true }, moving(500, 250)), { cost: dear(25) })
+  expect(resting.sizes[seconds(4.5)]).toEqual(['140x140'])
+  expect(resting.sizes[seconds(7)]).toEqual([FULL])
+})
+
+test('every animation gives up sharpness before one draws less often', async () => {
+  const two = new Map([[1, [add(1, moving(), { autoplay: true }, SIDE), add(2, moving(5001), { autoplay: true }, SIDE)]]])
+  const seen = await run(true, seconds(15), two, { cost: dear(12) })
+  for (const id of [0, 1]) expect(usual(seen.sizes.map((all) => [all[id]!]), 5)).not.toBe(FULL)
+  for (const id of [1, 2]) expect(frames(seen, id, 5, 15)).toBeGreaterThan(46)
+
+  const heavy = await run(true, seconds(15), one(), { cost: dear(45) })
+  expect(usual(heavy.sizes, 5)).toBe('140x140')
+  expect(frames(heavy, 1, 5, 15)).toBeGreaterThan(24)
+})
+
+test('stays sharp where it is not the pixels that take the time', async () => {
+  const { sizes } = await run(true, seconds(60), one(), { cost: () => 22 })
+  expect(usual(sizes, 25)).toBe(FULL)
+})
+
+test('keeps its shape and place at every size', async () => {
+  for (const [w, h] of [[200, 200], [333, 187], [411, 96], [97, 640]] as const) {
+    const steps = one({ fit: 'fill' })
+    steps.get(1)!.push((post) => post([Op.Size, 1, w, h, 1]))
+    const { sizes } = await run(true, seconds(8), steps, { cost: (_, pixels) => (25 * pixels) / (w * h) })
+    const [a, b] = usual(sizes, 3).split('x').map(Number) as [number, number]
+    expect(a / w).toBeLessThan(0.8)
+    expect(a / w).toBeGreaterThan(0.69)
+    // The browser stretches it over the same box. Nothing is off by more than a quarter of a pixel of the screen.
+    expect(Math.abs((a / w) * h - b) * (h / b)).toBeLessThan(0.25)
+  }
+})

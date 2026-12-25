@@ -46,6 +46,11 @@ export interface PlayerOptions {
   /** Upper bound for the pixels of the canvas; a larger canvas is scaled up by CSS. Default `2_073_600`. */
   maxPixels?: number
   /**
+   * Draws fewer pixels while the device cannot keep up otherwise, down to 0.7 of each side, before it draws fewer
+   * frames. Whatever stands still is sharp. Default `true`.
+   */
+  adaptiveResolution?: boolean
+  /**
    * `'high'` downloads the player and this animation before the photos of the page, for an animation that matters
    * as much as they do. Default `'low'`: after everything else.
    */
@@ -109,4 +114,6 @@ export interface Stats {
   /** Bytes held by the engine, framebuffers included. */
   memory: number
   framebuffers: number
+  /** How sharp the least sharp animation is at the moment: 1, or 0.7 at the lowest. See `adaptiveResolution`. */
+  scale: number
 }

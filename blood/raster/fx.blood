@@ -11,25 +11,23 @@ priv struct Layer {
 
 priv struct FxScratch {
     priv soft: Soft
-    /// Shadow coverage, one byte per pixel of the shadow's area.
-    priv plane: Vec<u8>
-    /// Whose it is, for the shadow after it.
+    /// What is in there, for the shadow after it.
     priv cast: Cast
+    /// Coverage of a line around the layer, one byte per pixel.
+    priv plane: Vec<u8>
     priv row: Vec<u8>
     priv base: Vec<u8>
     priv cov: Vec<u8>
     priv line: Vec<u8>
     priv far: Distances
-    /// The layer while its shadow is in its place. Clear at any other time.
-    priv aside: Layer
     /// The layer as it was, for effects that move pixels.
     priv copy: Bitmap
 }
 
 priv fn new_fx_scratch() -> FxScratch {
     FxScratch {
-        soft: Soft { now: [], next: [] }, plane: [], cast: NO_CAST, row: [], base: [], cov: [], line: [], far: new_distances()
-        aside: Layer { px: [], area: NO_AREA, touched: NO_AREA }, copy: Bitmap { id: 0, px: [], levels: [] }
+        soft: Soft { now: [], next: [], line: [] }, plane: [], cast: NO_CAST, row: [], base: [], cov: [], line: [], far: new_distances()
+        copy: Bitmap { id: 0, px: [], levels: [] }
     }
 }
 
@@ -94,14 +92,14 @@ priv fn apply_fx(mut l: Layer, mut s: FxScratch, f: dlist.Fx, nums: Vec<f32>, bo
     if fx_fills(f, nums) { l.touched = area_intersect(area_spread(bounds, spread), l.area) }
     if area_is_empty(l.touched) { return }
     match f {
-        .Blur { sigma_x, sigma_y, repeat_edge } => blur_layer(mut l, mut s, sigma_x, sigma_y, repeat_edge, bounds, l.area)
+        .Blur { sigma_x, sigma_y, repeat_edge } => blur_layer(mut l, mut s, blur_of(l, sigma_x, sigma_y, repeat_edge, bounds, l.area))
         .Shadow { kind, color, dx, dy, size, gain, blend, same } => match kind {
             .Outline => surround(mut l, mut s, size, .Some(pack_color(color, 1.0)), bounds)
             .Choke => if size < 0.0 { surround(mut l, mut s, -size, .None, bounds) } else { shrink(mut l, mut s, size) }
             _ => {
                 let d = geom.vec2(offset_of(dx), offset_of(dy))
-                let to = cast_shadow(l, mut s, size, d, same)
-                shade(mut l, mut s, kind, to, pack_color(color, 1.0), d, gain, blend)
+                cast_shadow(l, mut s, size, d, same)
+                shade(mut l, mut s, kind, pack_color(color, 1.0), d, gain, blend)
             }
         }
         .Recolor { kind, m } => if nums_at(nums, m, recolor_nums(kind)) is .Some(v) { recolor(mut l, kind, v) }
@@ -120,41 +118,133 @@ priv fn pixels_at(l: Layer, a: Area) -> Plane {
     Plane { at: offset_in(view, a.x0, a.y0), stride: view.stride, step: 4 }
 }
 
+/// One blur of a layer: from where to where, and how.
+@derive(Copy)
+priv struct Blur { priv from: Area, priv to: Area, priv x: Kernel, priv y: Kernel, priv repeat: bool }
+
 @overflow(wrap)
-priv fn blur_layer(mut l: Layer, mut s: FxScratch, sigma_x: f32, sigma_y: f32, repeat: bool, bounds: Area, limit: Area) {
+priv fn blur_of(l: Layer, sigma_x: f32, sigma_y: f32, repeat: bool, bounds: Area, limit: Area) -> Blur {
     let x = kernel_for(sigma_x)
     let y = kernel_for(sigma_y)
     let from = if repeat { area_intersect(bounds, l.area) } else { l.touched }
     let to = if repeat { from } else {
         area_intersect(area_spread(from, Reach { left: kernel_reach(x), top: kernel_reach(y), right: kernel_reach(x), bottom: kernel_reach(y) }), limit)
     }
-    if area_is_empty(to) { return }
-    let rows = blur(mut s.soft, l.px, pixels_at(l, from), from, 4, to, x, y, repeat)
-    put_rows(mut l.px, pixels_at(l, to), s.soft, rows, to)
-    l.touched = area_union(l.touched, to)
+    Blur { from, to, x, y, repeat }
 }
 
-/// What the coverage in `FxScratch.plane` was made from.
-@derive(Copy)
-priv struct Cast { priv to: Area, priv sigma: f32, priv room: i32 }
-
-priv const NO_CAST: Cast = Cast { to: NO_AREA, sigma: -1.0, room: -1 }
-
-/// Blurs the layer's alpha into `s.plane`, to be looked up `d` away. Returns the area it covers, with a
-/// clear edge. If the alpha is still the `same` as for the last one, that may do.
 @overflow(wrap)
-priv fn cast_shadow(l: Layer, mut s: FxScratch, sigma: f32, d: geom.Vec2, same: bool) -> Area {
+priv fn blur_layer(mut l: Layer, mut s: FxScratch, b: Blur) {
+    if area_is_empty(b.to) { return }
+    s.cast = NO_CAST
+    let cells = blur(mut s.soft, l.px, pixels_at(l, b.from), b.from, 4, b.to, b.x, b.y, b.repeat)
+    let rows = stretch(mut s.soft.now, s.soft.next, cells, b.to, geom.ORIGIN)
+    let n = area_width(b.to) * 4
+    for y in b.to.y0..b.to.y1 {
+        let at = offset_in(view_of(l.area), b.to.x0, y)
+        blur_row(mut l.px.slice_mut(at, at + n), s.soft.now, rows, y)
+    }
+    l.touched = area_union(l.touched, b.to)
+}
+
+/// Blurs a layer and puts it onto `dst` in one go, which is what [[composite]] would do with it next: large pictures
+/// do not fit the caches, but their rows do. The layer stays as it is.
+@inline(never)
+@overflow(wrap)
+priv fn lay_blur(
+    mut s: Scratch, l: Layer, sigma_x: f32, sigma_y: f32, repeat: bool, bounds: Area, blend: dlist.Blend, alpha: u32, clip: Clip, mut dst: [u8],
+    home: Area, mut touched: Area,
+) {
+    let b = blur_of(l, sigma_x, sigma_y, repeat, bounds, l.area)
+    let clip = clip_to(clip, b.to)
+    let part = clip.area
+    if !begin_rows(mut s, part, blend, mut touched) { return }
+    s.fx.cast = NO_CAST
+    let cells = blur(mut s.fx.soft, l.px, pixels_at(l, b.from), b.from, 4, part, b.x, b.y, b.repeat)
+    let rows = stretch(mut s.fx.soft.now, s.fx.soft.next, cells, part, geom.ORIGIN)
+    for y in part.y0..part.y1 {
+        blur_row(mut s.row.slice_mut(0, area_width(part) * 4), s.fx.soft.now, rows, y)
+        put_row(mut s, y, blend, alpha, clip, mut dst, home)
+    }
+}
+
+/// Lays a layer's shadow onto `dst`, as the layer itself will be.
+@inline(never)
+@overflow(wrap)
+priv fn lay_shadow(
+    mut s: Scratch, l: Layer, f: dlist.Fx, over: dlist.Blend, alpha: u32, clip: Clip, mut dst: [u8], home: Area, mut touched: Area,
+) {
+    let .Shadow { color, dx, dy, size, gain, same, .. } = f else { return }
+    let d = geom.vec2(offset_of(dx), offset_of(dy))
+    cast_shadow(l, mut s.fx, size, d, same)
+    let clip = clip_to(clip, area_intersect(seen_at(s.fx.cast, d), l.area))
+    let part = clip.area
+    if !begin_rows(mut s, part, over, mut touched) { return }
+    let rows = stretch(mut s.fx.soft.now, s.fx.soft.next, s.fx.cast.cells, part, d)
+    let n = area_width(part)
+    grow_bytes(mut s.fx.cov, padded(n))
+    for y in part.y0..part.y1 {
+        blur_row(mut s.fx.cov.slice_mut(0, words(n)), s.fx.soft.now, rows, y)
+        gain_row(mut s.fx.cov.slice_mut(0, n), gain, 0)
+        let row = s.row.slice_mut(0, n * 4)
+        fill_row(mut row, 0)
+        tint_row(mut row, s.fx.cov, 0, 0, pack_color(color, 1.0), .Outside)
+        put_row(mut s, y, over, alpha, clip, mut dst, home)
+    }
+}
+
+/// Makes `Scratch.row` ready for the rows of `part`, if they are to be drawn.
+@overflow(wrap)
+priv fn begin_rows(mut s: Scratch, part: Area, blend: dlist.Blend, mut touched: Area) -> bool {
+    if area_is_empty(part) || !reserve_work(mut s, area_pixels(part) * if blend is .Normal { 1 } else { 5 }, 0) { return false }
+    touched = area_union(touched, part)
+    grow_bytes(mut s.row, area_width(part) * 4)
+    true
+}
+
+/// Blends `Scratch.row` onto row `y` of `dst`, as wide as the clip.
+@overflow(wrap)
+priv fn put_row(mut s: Scratch, y: i32, blend: dlist.Blend, alpha: u32, clip: Clip, mut dst: [u8], home: Area) {
+    let part = clip.area
+    let n = area_width(part) * 4
+    let row = s.row.slice_mut(0, n)
+    scale_row(mut row, alpha)
+    if clip.mask != NO_MASK {
+        let from = mask_at(clip, part.x0, y)
+        mask_row(mut row, s.masks.view_of()[from..from + n / 4])
+    }
+    let at = offset_in(view_of(home), part.x0, y)
+    blend_row(blend, mut dst[at..at + n], row)
+}
+
+/// A layer's blurred alpha: small, in `Soft.next`, all of it within `to` and clear at the edge of that.
+@derive(Copy)
+priv struct Cast {
+    priv to: Area
+    priv sigma: f32
+    priv room: i32
+    priv cells: Cells
+}
+
+/// Where it can show when moved by `d`.
+@overflow(wrap)
+priv fn seen_at(c: Cast, d: geom.Vec2) -> Area {
+    area_spread(c.to, Reach { left: -d.x.floor().to_i32(), top: -d.y.floor().to_i32(), right: d.x.ceil().to_i32(), bottom: d.y.ceil().to_i32() })
+}
+
+priv const NO_CAST: Cast = Cast { to: NO_AREA, sigma: -1.0, room: -1, cells: Cells { area: NO_AREA, at: 0, stride: 0, step: 1, x: 0, y: 0 } }
+
+/// Blurs the layer's alpha for a shadow `d` away. If it is still the `same` as for the last one, that may do.
+@overflow(wrap)
+priv fn cast_shadow(l: Layer, mut s: FxScratch, sigma: f32, d: geom.Vec2, same: bool) {
     // Generous, so that a glow's will also do for the shadow next to it.
     let room = (std.f32.max(d.x.abs(), d.y.abs()).ceil().to_i32() / 16 + 1) * 16
-    if same && s.cast.sigma == sigma && s.cast.room >= room { return s.cast.to }
+    if same && s.cast.sigma == sigma && s.cast.room >= room { return }
     let k = kernel_for(sigma)
     let to = area_intersect(area_spread(l.touched, even_reach(kernel_reach(k) + 1)), area_spread(l.area, even_reach(room)))
-    s.cast = Cast { to, sigma, room }
-    if area_is_empty(to) { return to }
-    let target = plane_of(mut s.plane, to, 1)
-    let rows = blur(mut s.soft, l.px, pixels_at(l, l.touched), l.touched, 1, to, k, k, false)
-    put_rows(mut s.plane, target, s.soft, rows, to)
-    to
+    s.cast = Cast { to, sigma, room, ..NO_CAST }
+    if area_is_empty(to) { return }
+    s.cast.cells = blur(mut s.soft, l.px, pixels_at(l, l.touched), l.touched, 1, area_spread(to, even_reach(1)), k, k, false)
 }
 
 /// Where in `FxScratch.plane` the coverage of a pixel is, if the plane covers `to`.

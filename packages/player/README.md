@@ -40,6 +40,7 @@ player.on('error', (error) => showPlaceholder(error))
 | `hiddenTab` | `'pause'` | or `'continue'` |
 | `reducedMotion` | `'respect'` | shows a still instead of autoplaying; or `'ignore'` |
 | `maxPixelRatio`, `maxPixels` | `2`, `2073600` | limits of the canvas resolution, which is what drawing costs |
+| `adaptiveResolution` | `true` | while the device cannot keep up otherwise, draws down to 0.7 of the pixels on each side before it draws fewer frames. Whatever stands still is sharp. `false` always draws all of them; as an attribute, `adaptive-resolution="false"` |
 | `preload` | `'300px'` | how far from the viewport loading starts |
 | `priority` | `'low'` | `'high'` downloads before the photos of the page, [see below](#an-animation-that-is-the-first-thing-to-see); as an attribute, `priority` alone is enough |
 
@@ -124,7 +125,8 @@ nothing.
 In Firefox, pause an animation before you copy its canvas, for a screenshot say. Copying a canvas while a
 worker draws to it often freezes that browser for 10 seconds, whatever library draws.
 
-`stats()` answers what the shared worker is doing: time spent, frames drawn, memory.
+`stats()` answers what the shared worker is doing: time spent, frames drawn, memory, and in `scale` how sharp the least
+sharp animation is at the moment, 1 to 0.7.
 
 ## Development
 
