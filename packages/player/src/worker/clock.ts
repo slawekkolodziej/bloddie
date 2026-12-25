@@ -103,7 +103,7 @@ export class Clock {
     this.#calls = lost ? MANY : FEW
     // The better it is known, the longer it can be left alone.
     if (!this.#late) this.#pause = Math.min(2000, this.#pause * 2)
-    this.#again = lost ? 0 : performance.now() + this.#pause
+    this.#again = lost ? 0 : performance.now() + (this.#late ? 100 : this.#pause)
     if (lost || this.#late) return
     this.#beat += count * refresh + late
     if (count && known) this.refresh += late / count / 2
