@@ -29,6 +29,8 @@ priv fn piece<T>(p: Pool<T>, s: dlist.Span) -> [T] {
     p.blocks[s.at.to_u64() / BLOCK][from..from + s.len.to_u64()]
 }
 
+@inline priv fn get<T: Copy>(p: Pool<T>, i: u32) -> T { p.blocks[i.to_u64() / BLOCK][i.to_u64() % BLOCK] }
+
 priv fn is_there<T: Eq>(p: Pool<T>, at: u32, part: [T]) -> bool {
     let (block, from) = (at.to_u64() / BLOCK, at.to_u64() % BLOCK)
     block < p.blocks.len() && from + part.len() <= p.blocks[block].len() && p.blocks[block][from..from + part.len()] == part

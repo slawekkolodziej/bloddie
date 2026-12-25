@@ -25,7 +25,7 @@ priv const CUTS: u8 = 17
 
 /// What is in some things: in one order for all moments, and which one each of it is in each.
 priv fn split(s: Stage, things: [u32]) -> Vec<Vec<u32>> fails { Unfit } {
-    let keys: Vec<u64> = []
+    let keys: Vec<u32> = []
     let parts: Vec<Vec<u32>> = []
     for i in 0..things.len() {
         if gone(things[i]) { continue }

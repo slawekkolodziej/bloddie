@@ -39,7 +39,7 @@ priv fn one(s: Stage, mut out: Out, part: [u32], here: Here, depth: u32) -> Vec<
             for i in 0..part.len() {
                 if gone(part[i]) { mats.push(geom.IDENTITY); continue }
                 let .Image { at, .. } = s.reel.what(part[i]) else { continue }
-                let v = piece(s.reel.nums, at)
+                let v = piece(s.reel.nums, dlist.Span { at, len: 7 })
                 mats.push(mat_at(v, 0))
                 alpha.put(s.reel.at[i], [v[6]])
             }
@@ -145,11 +145,11 @@ priv fn cover(s: Stage, id: u32, m: geom.Mat, pen: f32, mut out: Vec<geom.Rect>)
     let r = geom.NOWHERE
     match s.reel.what(id) {
         .Fill { path, .. } => {
-            for p in piece(s.reel.pts, path.pts) { r = r.include(m.apply(p)) }
+            for p in s.reel.pts_of(path) { r = r.include(m.apply(p)) }
             r = r.inflate(pen * size_of(m))
         }
         .Image { image, at, .. } => {
-            let (m, d) = (m.mul(mat_at(piece(s.reel.nums, at), 0)), if image < s.images.len() { s.images[image] } else { geom.vec2(1e6, 1e6) })
+            let (m, d) = (m.mul(mat_at(piece(s.reel.nums, dlist.Span { at, len: 7 }), 0)), if image < s.images.len() { s.images[image] } else { geom.vec2(1e6, 1e6) })
             for p in [geom.ORIGIN, geom.vec2(d.x, 0.0), geom.vec2(0.0, d.y), d] { r = r.include(m.apply(p)) }
         }
         .Note { about } => {
@@ -421,7 +421,7 @@ priv fn pen_of(s: Stage, part: [u32], hints: [tween.Hint], room: f32) -> Pen {
 /// The path of a fill or a clip. `hides`: all but what is in it.
 priv fn shape(s: Stage, mut out: Out, part: [u32], maps: Vec<geom.Mat>, clock: u64, hides: bool) -> u32 {
     let room: f32 = 0.0001
-    let all: Vec<(f32, dlist.PathRef)> = []
+    let all: Vec<(f32, u32)> = []
     let same = true
     for i in 0..part.len() {
         if gone(part[i]) { continue }
@@ -436,12 +436,12 @@ priv fn shape(s: Stage, mut out: Out, part: [u32], maps: Vec<geom.Mat>, clock: u
     let a = tween.Values.new(0, 0.0)
     for (at, path) in all {
         if verbs.is_empty() {
-            for v in piece(s.reel.verbs, path.verbs) { verbs.push(v) }
+            for v in s.reel.verbs_of(path) { verbs.push(v) }
             if hides { for v in [geom.Verb.Move, .Line, .Line, .Line, .Close] { verbs.push(v) } }
-            a.d = (path.pts.len.to_u64() + if hides { 4 } else { 0 }) * 2
+            a.d = (s.reel.pts_of(path).len() + if hides { 4 } else { 0 }) * 2
         }
         a.t.push(at)
-        for p in piece(s.reel.pts, path.pts) { a.v.push(p.x); a.v.push(p.y) }
+        for p in s.reel.pts_of(path) { a.v.push(p.x); a.v.push(p.y) }
         if hides { for x in [-9999.0f32, -9999.0, 9999.0, -9999.0, 9999.0, 9999.0, -9999.0, 9999.0] { a.v.push(x) } }
     }
     let off = s.tol / room
