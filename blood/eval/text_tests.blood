@@ -31,7 +31,7 @@ priv fn mk_font(mut c: model.Comp, embedded: bool) {
             c.shapes.push(model.Shape { kind: .Path { bezier: mk_path(b) }, name: 0, hidden: false })
         }
         let items = model.Span { at, len: c.shapes.len().to_u32() - at }
-        c.glyphs.push(model.Glyph { ch: ch.to_u32(), family, style: 0, size: 10.0, width: 60.0, items, comp: model.NONE })
+        c.glyphs.push(model.Glyph { ch: ch.to_u32(), family, style: 0, width: 60.0, items, comp: model.NONE })
     }
 }
 

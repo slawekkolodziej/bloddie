@@ -191,7 +191,7 @@ priv fn kerned(text: str, whole: bool, i: u64) -> f32 {
     mk_font(mut c, true)
     let at = c.nums.len().to_u32()
     for x in [99.0f32, 5.0, 98.0, -30.0] { c.nums.push(x) }
-    for k in 0..c.glyphs.len() { if c.glyphs[k].ch == 'a' { c.glyphs[k].kern = model.Span { at, len: 2 } } }
+    for k in 0..c.glyphs.len() { if c.glyphs[k].ch == 'a' { c.glyphs[k].kern = model.Span { at, len: 5 } } }
     let ev = Evaluator.new()
     ev.budget = BUDGET
     ev.letters.push(Letters.new())

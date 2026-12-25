@@ -87,8 +87,8 @@ priv fn kern(comp: model.Comp, u: Unit, c: u32, size: f32) -> f32 {
     let x: f32 = 0.0
     if u.glyph != model.NONE && u.size == size {
         let all = comp.glyphs[u.glyph.to_u64()].kern
-        while all.len > 0 {
-            all.len -= 1
+        // Only so many, whatever the file has.
+        for _ in 0..std.num.min<u32>(all.len / 2, 255) {
             if comp.nums[all.at] == c.to_f32() { x = comp.nums[all.at + 1] * size * 0.01 }
             all.at += 2
         }

@@ -156,7 +156,7 @@ build has no reader. So nothing stands in, and the engine plays the file. System
 (`blood/precompile/letters.blood`). Other players know that list from After Effects. It has one width for each letter and no place for pairs, and 13 of 23 files with text in free fonts have
 words with kerning, up to 6% of the size. So a letter can have a key of our own, `"bloddie:kern": [86, -7.4]`: the character that comes next, and how much further away it is, in
 hundredths of the size. The compiler and the engine use it where they would have a word in one piece, so it looks as with the font. The specification of Lottie allows other data in
-all objects, none of its schemas forbids it, and lottie-web, dotlottie-web and Skottie draw the same pixels with and without it. The engine has 0.25 KB more for it. A build only
+all objects, none of its schemas forbids it, and lottie-web, dotlottie-web and Skottie draw the same pixels with and without it. The engine has 0.2 KB more for it. A build only
 offers it if the file it would write, compiled without any font, looks like the one with the font: 21 of the 23 do. One measures its own text with scripts, the other has two fonts of
 one name. lottie-web draws nothing for a letter that is missing, so it is always all fonts of a file.
 

@@ -281,7 +281,7 @@ priv fn set_word(mut j: Job, at: u64, text: Vec<u8>) -> Option<str> {
     let style = j.anim.comp.names.len().to_u32()
     j.anim.comp.names.push(text)
     j.anim.comp.glyphs.push(model.Glyph {
-        ch: eval.WORDS + j.fonts[at].index, family: model.NONE, style, size: 100.0, width
+        ch: eval.WORDS + j.fonts[at].index, family: model.NONE, style, width
         items: model.Span { at: first, len: j.anim.comp.shapes.len().to_u32() - first }, comp: model.NONE
     })
     .None
