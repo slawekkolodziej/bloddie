@@ -58,15 +58,18 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
     name: 'bloddie',
     enforce: 'pre',
 
-    config: () => ({ optimizeDeps: { exclude: ['bloddie', '@bloddie/vite', '@bloddie/astro'] } }),
-
-    configResolved(resolved) {
-      config = resolved
-      const { assetsInlineLimit: usual } = resolved.build
-      // Inlined, the rarely needed parts of the worker would always be downloaded, a third larger.
-      resolved.build.assetsInlineLimit = (path, content) =>
-        path.startsWith(player) || path.startsWith(dirname(element)) ? false : typeof usual === 'function' ? usual(path, content) : content.length < usual
+    // The last to say so, and before Vite copies its settings for the bundle of the worker.
+    config: {
+      order: 'post',
+      handler({ build: { assetsInlineLimit: usual = 4096 } = {} }) {
+        // Inlined, the rarely needed parts of the worker would always be downloaded, a third larger.
+        const assetsInlineLimit = (path: string, content: Buffer) =>
+          path.startsWith(player) || path.startsWith(dirname(element)) ? false : typeof usual === 'function' ? usual(path, content) : content.length < usual
+        return { build: { assetsInlineLimit }, optimizeDeps: { exclude: ['bloddie', '@bloddie/vite', '@bloddie/astro'] } }
+      },
     },
+
+    configResolved: (resolved) => void (config = resolved),
 
     async resolveId(id, importer) {
       if (id.replace('\0', '').startsWith(APP)) return `\0${id.replace('\0', '')}`

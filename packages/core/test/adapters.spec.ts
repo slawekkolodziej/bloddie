@@ -148,7 +148,9 @@ for (const name of names) {
       ])
       for (const file of all.filter((file) => /\.(wasm|js|json|bin)$/.test(file))) expect(file).toMatch(/[-.\/\w]*[\w-]{8,}/)
       const scripts = all.filter((file) => file.endsWith('.js')).map((file) => readFileSync(join(made(name).folder, file), 'utf8'))
-      expect(scripts.filter((script) => script.includes('AGFzbQ'))).toEqual([])
+      expect(scripts.filter((script) => script.includes('AGFzbQ') || script.includes('data:text/javascript'))).toEqual([])
+      // Without our plugin, Vite would inline them if they were smaller.
+      for (const part of ['fonts', 'images']) expect(readFileSync(new URL(`../../player/dist/${part}.js`, import.meta.url)).length).toBeGreaterThanOrEqual(4096)
     })
 
     test('imports for the canvas get it, unless another one needs the rasterizer', async ({ page, browserName }) => {

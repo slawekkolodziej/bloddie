@@ -35,6 +35,15 @@ await Promise.all([
 const worker = new URL('worker.js', dist)
 writeFileSync(worker, readFileSync(worker, 'utf8').replace(/\bimport\((?!\.)/g, 'import(/*webpackIgnore:true*//*@vite-ignore*/'))
 
+// Vite makes a data: URL of files under 4096 bytes. All pages would download these with the worker then, and many
+// policies forbid scripts from such URLs. Packed, a long comment takes 20 bytes.
+for (const name of ['fonts.js', 'images.js']) {
+  const file = new URL(name, dist)
+  const code = readFileSync(file, 'utf8')
+  const missing = 4096 - Buffer.byteLength(code)
+  if (missing > 0) writeFileSync(file, `${code}/*${' '.repeat(missing)}*/`)
+}
+
 const types = spawnSync('node_modules/.bin/tsc', ['-p', 'tsconfig.build.json'], { cwd: root, stdio: 'inherit' })
 if (types.error) throw types.error
 if (types.status) process.exit(types.status)
@@ -44,7 +53,7 @@ for (const name of readdirSync(dist).filter((name) => name.endsWith('.d.ts'))) {
   writeFileSync(file, readFileSync(file, 'utf8').replace(/(from '\.\/[\w-]+)\.ts'/g, "$1.js'"))
 }
 
-const budgets: Record<string, number> = { 'index.js': 3, 'element.js': 1.5, 'worker.js': 8, 'fonts.js': 2.25, 'images.js': 1.5 }
+const budgets: Record<string, number> = { 'index.js': 3, 'element.js': 1.5, 'worker.js': 8, 'fonts.js': 2.25, 'images.js': 1.55 }
 // The wasm files have theirs in the list of modules.
 const modules = readFileSync(new URL('../../scripts/modules.txt', import.meta.url), 'utf8')
 for (const [, name, limit] of modules.matchAll(/^(\w+) +([\d.]+) /gm)) budgets[name === 'core' ? 'engine.wasm' : `${name}.wasm`] = Number(limit)

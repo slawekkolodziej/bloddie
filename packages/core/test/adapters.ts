@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url'
 import sharp from 'sharp'
 import { attributesText, cases, html, type Case } from './cases.ts'
 
+/** Whoever wants all files up to this in the scripts still gets those of the player as files. */
+const INLINE = 60_000
 const POLL = { usePolling: true, interval: 100 }
 
 export interface Adapter {
@@ -85,7 +87,7 @@ function vite(pages: Pages = cases, folder = 'vite'): Adapter {
     async build() {
       const { build, config } = await start()
       const input = Object.keys(pages).map((page) => `${root}${page}.html`)
-      const [, said] = await listen(() => build({ ...config, build: { rollupOptions: { input } } }))
+      const [, said] = await listen(() => build({ ...config, build: { rollupOptions: { input }, assetsInlineLimit: INLINE } }))
       return { folder: `${root}dist/`, said }
     },
     async dev(hot) {
@@ -114,6 +116,7 @@ function pack(name: 'rspack' | 'webpack' | 'webpack-html', pages: Pages = cases,
       entry: plain ? Object.fromEntries(Object.keys(pages).map((page) => [page, `${root}${page}.html`])) : entries(root, pages),
       output: { path: `${root}dist`, filename: mode === 'development' ? '[name].js' : '[name].[contenthash:8].js', ...(plain && { htmlFilename: '[name].html' }) },
       watchOptions: hot ? { poll: 100 } : { ignored: /./ },
+      module: { rules: [{ dependency: 'url', type: 'asset', parser: { dataUrlCondition: { maxSize: INLINE } } }] },
       plugins: [...(plain ? [] : Object.keys(pages)).map((page) => new Html({ template: `./${page}.html`, filename: `${page}.html`, chunks: [page] })), new BloddiePlugin()],
     })
   }
@@ -150,7 +153,7 @@ function rsbuild(pages: Pages = cases, folder = 'rsbuild'): Adapter {
       rsbuildConfig: {
         source: { entry: entries(root, pages) },
         html: { template: ({ entryName }: { entryName: string }) => `./${entryName}.html` },
-        server: { host: '127.0.0.1', port: 4300 + (process.pid % 90) }, dev: { hmr: !!hot, liveReload: !!hot, watchFiles: [] },
+        output: { dataUriLimit: INLINE }, server: { host: '127.0.0.1', port: 4300 + (process.pid % 90) }, dev: { hmr: !!hot, liveReload: !!hot, watchFiles: [] },
         tools: { rspack: { plugins: [new BloddiePlugin()], watchOptions: hot ? { poll: 100 } : { ignored: /./ } } },
       },
     })
@@ -183,7 +186,7 @@ ${body}${script ? `<script>import './_parts/${page}.js'</script>` : ''}</body></
 function astro(pages: Pages = cases, folder = 'shared'): Adapter {
   const { root, write } = site('astro', folder, 'src/pages/_parts/', pages)
   for (const [page, it] of Object.entries(pages)) write(`src/pages/${page}.astro`, astroPage(page, it))
-  const config = async () => ({ root, configFile: false as const, build: { format: 'file' }, integrations: [(await own('astro')).default()], devToolbar: { enabled: false } })
+  const config = async () => ({ root, configFile: false as const, build: { format: 'file' }, integrations: [(await own('astro')).default()], vite: { build: { assetsInlineLimit: INLINE } }, devToolbar: { enabled: false } })
   return {
     name: 'astro', files: `${root}src/pages/_parts/`, path: (page) => page,
     async build() {

@@ -78,6 +78,8 @@ export class BloddiePlugin implements RspackPluginInstance {
     options.module.rules.push({ test: /\.(json|lottie)$/, resourceQuery: /[?&]bloddie(&|$)/, type: 'javascript/auto', use: [{ loader, options: { choices: all } }] })
     options.module.rules.push({ resourceQuery: new RegExp(`^\\${APP}$`), type: 'javascript/auto', use: [{ loader: app, options: { choices: all } }] })
     options.module.rules.push({ resourceQuery: new RegExp(`^\\${SHOWN}`), type: 'javascript/auto', use: [{ loader: app, options: { choices: all, shown } }] })
+    // Whatever other rules say: inlined, the rarely needed parts of the worker would always be downloaded, a third larger.
+    options.module.rules.push({ include: [player, own], dependency: 'url', type: 'asset/resource' })
     options.resolve.alias = { ...(options.resolve.alias || {}), 'bloddie/element$': element }
 
     const pages = () => (options.plugins as unknown as HtmlPlugin[]).filter((plugin) => /^Html(Rspack|Webpack)Plugin$/.test(plugin?.constructor?.name))
