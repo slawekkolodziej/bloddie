@@ -23,8 +23,8 @@ pub struct Pair {
     layers: f32
 }
 
-/// `tints`: copies of images that the file has.
-pub fn Pair.new(comp: model.Comp, file: [u8], tints: Tints) -> Pair {
+/// `pictures`: the files of images, for the shapes they really have. `tints`: copies of images that the file has.
+pub fn Pair.new(comp: model.Comp, file: [u8], pictures: Vec<Picture>, tints: Tints) -> Pair {
     let k = SIDE / geom.max(comp.width, comp.height)
     let (w, h) = (geom.max(comp.width * k, 1.0).round(), geom.max(comp.height * k, 1.0).round())
     let ev = eval.Evaluator.new()
@@ -33,14 +33,17 @@ pub fn Pair.new(comp: model.Comp, file: [u8], tints: Tints) -> Pair {
     let player = tiny.Player.new(file)
     for i in 0..comp.images.len() {
         let m = comp.images[i]
-        let (w, h) = (stand_in(m.width), stand_in(m.height))
-        let px = pattern(w, h)
-        surface.set_image(i.to_u32(), w, h, px.view_of())
-        if i < tints.sizes.len() && is_cropped(tints.places[i], tints.sizes[i]) {
-            px = more_of(px, w, h, tints.places[i], tints.sizes[i])
-            w = stand_in(tints.sizes[i].width)
-            h = stand_in(tints.sizes[i].height)
-        }
+        // A player draws all of the file, the engine as much from its middle as has the shape that the animation says.
+        let place = geom.vec2(geom.max(m.width, 1.0), geom.max(m.height, 1.0))
+        let all = place
+        for p in pictures { if p.index == i.to_u32() { if size_in(p.data) is .Some(size) { all = size } } }
+        let part = place.scale(geom.min(all.x / place.x, all.y / place.y))
+        let (w, h) = (stand_in(place.x), stand_in(place.y))
+        surface.set_image(i.to_u32(), w, h, pattern(w, h, part.x / all.x, part.y / all.y).view_of())
+        // As many pixels for the same part.
+        w = stand_in(w.to_f32() * all.x / part.x)
+        h = stand_in(h.to_f32() * all.y / part.y)
+        let px = pattern(w, h, 1.0, 1.0)
         player.set_image(i.to_u32(), w, h, px.view_of())
         for k in 0..tints.all.len() {
             if tints.all[k].image != i.to_u32() { continue }
@@ -98,26 +101,16 @@ priv fn apart(w: u32, h: u32, move a: Vec<u8>, move b: Vec<u8>) -> f32 {
 /// How large what stands in for an image is.
 priv fn stand_in(side: f32) -> u32 { geom.clamp(side, 1.0, 256.0).to_u32() }
 
-/// The same picture, `w` by `h` pixels, in the middle of one that covers its place.
-priv fn more_of(px: Vec<u8>, w: u32, h: u32, place: model.Image, size: model.Image) -> Vec<u8> {
-    let out: Vec<u8> = []
-    let (wide, high) = (stand_in(size.width), stand_in(size.height))
-    for y in 0..high { for x in 0..wide {
-        let u = ((x.to_f32() + 0.5) / wide.to_f32() * size.width - (size.width - place.width) * 0.5) / place.width * w.to_f32()
-        let v = ((y.to_f32() + 0.5) / high.to_f32() * size.height - (size.height - place.height) * 0.5) / place.height * h.to_f32()
-        let at = (geom.clamp(v, 0.0, h.to_f32() - 1.0).to_u64() * w.to_u64() + geom.clamp(u, 0.0, w.to_f32() - 1.0).to_u64()) * 4
-        for k in 0..4u64 { out.push(px[at + k]) }
-    } }
-    out
-}
-
-/// Stands in for an image, whose pixels are for the browser to read. Every place in it looks different.
-priv fn pattern(w: u32, h: u32) -> Vec<u8> {
+/// Stands in for an image, whose pixels are for the browser to read. Every place in it looks different. These are the
+/// `w` by `h` pixels of its middle, which is `across` of its width and `down` of its height.
+priv fn pattern(w: u32, h: u32, across: f32, down: f32) -> Vec<u8> {
     let px: Vec<u8> = []
     for y in 0..h { for x in 0..w {
-        px.push((x * 255 / w).to_u8())
-        px.push((y * 255 / h).to_u8())
-        px.push(if (x * 12 / w + y * 12 / h) % 2 == 0 { 200 } else { 40 })
+        let u = 0.5 + ((x.to_f32() + 0.5) / w.to_f32() - 0.5) * across
+        let v = 0.5 + ((y.to_f32() + 0.5) / h.to_f32() - 0.5) * down
+        px.push((u * 255.0).to_u8())
+        px.push((v * 255.0).to_u8())
+        px.push(if ((u * 12.0).to_u32() + (v * 12.0).to_u32()) % 2 == 0 { 200 } else { 40 })
         px.push(255)
     } }
     px

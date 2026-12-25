@@ -41,10 +41,11 @@ function installPixels() {
         const channel = new BroadcastChannel('pixels')
         const ask = setInterval(() => channel.postMessage(keys.get(canvas)), 20)
         channel.onmessage = ({ data }) => {
-          if (!(data instanceof ImageData)) return
+          // Late answers can be for a canvas that was asked for before.
+          if (data[0] !== keys.get(canvas)) return
           clearInterval(ask)
           channel.close()
-          resolve(data)
+          resolve(data[1])
         }
       })
     }

@@ -143,6 +143,8 @@ time, and no score is further off than 0.5. The canvas has no worse verdict eith
 | Slots and themes that change colors, without those fonts | 328 | 2,434 | 640 | 3,402 |
 | Effects on colors, without those fonts | 331 | 2,445 | 643 | 3,419 |
 | The same with them | 332 | 2,466 | 644 | 3,442 |
+| Mattes by brightness, without those fonts | 332 | 2,451 | 647 | 3,430 |
+| The same with them | 333 | 2,472 | 648 | 3,453 |
 
 Five files of the first line had fitted by mistake: they have only some of their letters, and the others were left out without a word.
 
@@ -206,4 +208,10 @@ leaves. A copy next to the original costs its bytes twice, so with more than 40 
 colors. Of 31 files that had such an effect as their reason, 17 fit.
 
 **Images of another shape.** The engine crops an image whose file has another shape than the animation says. Compiled files squeezed it in, which nobody had noticed, as the comparison has no
-pixels of images. Now the build reads the size in each file and puts a clip around those that need it (`crop.blood`, 4 files of the corpus, at most 40 bytes each).
+pixels of images. Now the build reads the size in each file and puts a clip around those that need it (`crop.blood`, 8 files of the corpus, at most 40 bytes each), and what stands in for an
+image in the comparison has the shape of the file, on the side of the engine cropped as the player does it.
+
+**Mattes by brightness.** What is in such a matte becomes as opaque as it is bright, in white (`blood/precompile/bright.blood`), so it is a matte by opacity. One color on another takes away
+what is below it with its own opacity and then adds its part, which is exactly the brightness of what the engine would have there. A layer with a gradient over it, the usual way to a soft
+matte, keeps its shape and gets the brightness of the gradient. What casts a shadow, has a blend mode or is an image stays with the engine, unless all of it is white. 11 of 12 files fit; the other
+has a line that is a dot for a moment.

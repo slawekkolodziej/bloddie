@@ -324,6 +324,65 @@ test "what is out of sight makes room for what is not" {
     assert pool_size(h) == (3, 12_000_000)
 }
 
+/// `count` animations at 2000 px that are paused on an empty frame, out of sight and back in it, which the engine is not
+/// told about those that stand still. Next to them all memory is taken by images on display.
+priv fn paused_beside_a_full_pool(h: u64, count: u32) {
+    let full = opened(h, sequence(3, 1).replace("\"op\":1,", "\"op\":3,").replace("\"op\":2,", "\"op\":3,"), 200)
+    assert view_size(h, full, 2000, 2000, 0, 0.5, 0.5, 1.0) == 0
+    assert command(h, full, 3, 2.0, 0.0) == 0
+    let out: [f32; 6] = [0.0; 6]
+    let px = flat(2000, 2000, 80)
+    while image_want(h, 0.0, mut out) == DECODE {
+        px[0] += 1
+        assert image(h, full, out[1].to_u32(), 2000, 2000, px) == 0
+    }
+    assert pool_size(h).1 == 12_000_000
+    let r: [i32; 4] = [0; 4]
+    assert render(h, full, 1, mut px, mut r) & WAITS == 0
+    for i in 1..count + 1 {
+        let id = opened(h, PAIR.replace("\"ip\":0,\"op\":180,\"st\"", "\"ip\":90,\"op\":180,\"st\""), 200)
+        assert id == i && wanted(h, 0.0) == "0"
+        let small = canvas()
+        assert shown(h, id, mut small, 0, 0).1 & WAITS == 0
+        assert command(h, id, 9, 0.0, 0.0) == 0
+        assert command(h, id, 3, 120.0, 0.0) == 0
+    }
+}
+
+test "a paused animation that was out of sight gets its images, however full the memory is" {
+    let h = ready()
+    paused_beside_a_full_pool(h, 1)
+    let px = canvas()
+    assert shown(h, 1, mut px, 150, 120) == (0, WAITS | WANTS)
+    assert serve(h, 0.0).len() == 2
+    assert shown(h, 1, mut px, 150, 120) == (20, 1)
+}
+
+test "an image stays until it was drawn, or two animations would take them from each other for ever" {
+    let h = ready()
+    paused_beside_a_full_pool(h, 2)
+    let px = canvas()
+    let other = canvas()
+    assert shown(h, 1, mut px, 150, 120) == (0, WAITS | WANTS)
+    assert shown(h, 2, mut other, 150, 120) == (0, WAITS | WANTS)
+    assert serve(h, 0.0).len() == 4
+    assert shown(h, 1, mut px, 150, 120) == (20, 1)
+    assert shown(h, 2, mut other, 150, 120) == (20, 1)
+}
+
+test "a better version that cannot be had leaves the one there is" {
+    let h = ready()
+    let id = opened(h, PAIR, 200)
+    let px = canvas()
+    let _ = serve(h, 0.0)
+    assert view_size(h, id, 400, 400, 0, 0.5, 0.5, 1.0) == 0
+    assert wanted(h, 1000.0) == "0 0 100x100"
+    assert image(h, id, 0, 0, 0, []) == 0
+    assert wanted(h, 1000.0) == "0"
+    assert view_size(h, id, 200, 200, 0, 0.5, 0.5, 1.0) == 0
+    assert shown(h, id, mut px, 20, 20).0 == 10
+}
+
 test "a trap that takes the pictures along has them decoded again" {
     let h = ready()
     let id = opened(h, PAIR, 200)

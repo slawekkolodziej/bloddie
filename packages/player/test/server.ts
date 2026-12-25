@@ -3,6 +3,7 @@ import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { crc32, deflateSync } from 'node:zlib'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const types: Record<string, string> = {
@@ -52,9 +53,100 @@ const probe = `
     const canvas = canvases.get(key)
     if (!canvas) return
     const { width, height } = canvas
-    channel.postMessage(contexts.get(canvas)?.getImageData(0, 0, width, height) ?? new ImageData(width, height))
+    channel.postMessage([key, contexts.get(canvas)?.getImageData(0, 0, width, height) ?? new ImageData(width, height)])
   }
 }`
+
+/**
+ * Makes things go wrong for a worker opened as `worker.js?faults=fail,hang`. The first time that an image is decoded one
+ * of these happens to it, which one depends on the image and on `seed`: `fail`, `hang` for good, `slow`, or `ok`. With
+ * `times` it takes that many tries until it works. A message on the channel `faults` is what happens to all from then on.
+ *
+ * But `sleep` is what a phone does to a worker when its screen goes off for a while: time is up for every timer at once,
+ * downloads break off, and what is being decoded fails or never comes.
+ */
+const faults = `
+;{
+  const { searchParams } = new URL(import.meta.url)
+  const plan = searchParams.get('faults').split(',')
+  const seed = Number(searchParams.get('seed')), times = Number(searchParams.get('times') ?? 1)
+  const { createImageBitmap, fetch, setTimeout, clearTimeout } = self
+  const tries = new Map(), timers = new Map(), asleep = new Set()
+  let all, naps = 0
+  new BroadcastChannel('faults').onmessage = ({ data }) => {
+    if (data !== 'sleep') return (all = data)
+    naps++
+    const late = [...timers]
+    timers.clear()
+    for (const [id, run] of late) {
+      clearTimeout(id)
+      run()
+    }
+    asleep.forEach((wake) => wake())
+  }
+  self.setTimeout = (run, ms, ...how) => {
+    const id = setTimeout(() => {
+      timers.delete(id)
+      run(...how)
+    }, ms)
+    timers.set(id, () => run(...how))
+    return id
+  }
+  self.clearTimeout = (id) => {
+    timers.delete(id)
+    clearTimeout(id)
+  }
+  AbortSignal.timeout = (ms) => {
+    const stop = new AbortController()
+    self.setTimeout(() => stop.abort(new DOMException('Too late', 'TimeoutError')), ms)
+    return stop.signal
+  }
+  self.fetch = async (url, how) => {
+    const stop = new AbortController()
+    const wake = () => stop.abort(new TypeError('Asleep'))
+    asleep.add(wake)
+    how?.signal?.addEventListener('abort', () => stop.abort(how.signal.reason))
+    try {
+      const it = await fetch(url, { ...how, signal: stop.signal })
+      return new Response(await it.arrayBuffer(), it)
+    } finally {
+      asleep.delete(wake)
+    }
+  }
+  self.createImageBitmap = async (from, ...how) => {
+    const nap = naps
+    const decode = async () => {
+      const it = await createImageBitmap(from, ...how)
+      if (nap === naps) return it
+      if (naps & 1) return new Promise(() => {})
+      throw new DOMException('Asleep', 'InvalidStateError')
+    }
+    if (!(from instanceof Blob)) return decode()
+    let key = seed
+    for (const byte of new Uint8Array(await from.arrayBuffer())) key = (Math.imul(key, 31) + byte) >>> 0
+    const count = tries.get(key) ?? 0
+    tries.set(key, count + 1)
+    const fault = all ?? (count < times ? plan[(key >>> 5) % plan.length] : 'ok')
+    if (fault === 'fail') throw new DOMException('Injected', 'InvalidStateError')
+    if (fault === 'hang') return new Promise(() => {})
+    if (fault === 'slow') await new Promise((done) => setTimeout(done, 100 + ((key >>> 9) % 900)))
+    return decode()
+  }
+}`
+
+/** A PNG of one pixel. */
+function pixel(...color: number[]) {
+  const part = (name: string, body: Buffer) => {
+    const data = Buffer.concat([Buffer.from(name), body])
+    const [length, sum] = [Buffer.alloc(4), Buffer.alloc(4)]
+    length.writeUInt32BE(body.length)
+    sum.writeUInt32BE(crc32(data))
+    return Buffer.concat([length, data, sum])
+  }
+  const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
+  const header = Buffer.from([0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0])
+  return Buffer.concat([signature, part('IHDR', header), part('IDAT', deflateSync(Buffer.from([0, ...color]))), part('IEND', Buffer.alloc(0))])
+}
 
 /** What a page has asked for since it was opened with `?count` at its end, for each browser. */
 const counts = new Map<string, string[]>()
@@ -79,6 +171,15 @@ export function serve(port: number) {
       response.setHeader('content-type', types['.html']!)
       return response.end(url.searchParams.get('html') ?? '<!doctype html><meta charset="utf-8"><title>test</title><body></body>')
     }
+    // `/pixel/200,30,90.png`, half a second later.
+    const color = /^\/pixel\/([\d,]+)/.exec(url.pathname)?.[1]
+    if (color) {
+      response.setHeader('content-type', 'image/png')
+      return void setTimeout(() => response.end(pixel(...color.split(',').map(Number))), 500)
+    }
+    // `/said/{…}.json`, as slow as a module from `slow`.
+    const said = /^\/said\/(.*)\.json$/.exec(url.pathname)?.[1]
+    if (said) return void setTimeout(() => response.end(decodeURIComponent(said)), SLOW_MS)
     const [, folder = '', ...rest] = decodeURIComponent(url.pathname).split('/')
     const once = /^once-(.*)/.exec(folder)?.[1]
     if (once) {
@@ -113,7 +214,7 @@ export function serve(port: number) {
       data[data.length - 1]! ^= 1
       return response.end(data)
     }
-    if (file.endsWith('worker.js') && request.headers['user-agent']?.includes('Firefox')) return response.end(readFileSync(file) + probe)
+    if (file.endsWith('worker.js')) return response.end(readFileSync(file) + (agent.includes('Firefox') ? probe : '') + (url.searchParams.has('faults') ? faults : ''))
     createReadStream(file).pipe(response)
   }).listen(port)
 }
