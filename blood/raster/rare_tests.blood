@@ -86,10 +86,11 @@ test "noise from tables is noise without them" {
     assert fast.tables[0].w > 0
     let slow = fast
     for i in 0..slow.tables.len { slow.tables[i].w = 0 }
-    for (x, y) in [(-70i32, 0i32), (0, 50), (64, 99)] {
+    // The last run ends in the corner of the area, where the tables do.
+    for (x, y, n) in [(-70i32, 0i32, 64u64), (0, 50, 64), (125, 99, 3)] {
         let (a, b) = ([0.0f32; 64], [0.0f32; 64])
-        noise_run(fast, tables, x, y, mut a)
-        noise_run(slow, tables, x, y, mut b)
+        noise_run(fast, tables, x, y, n, mut a)
+        noise_run(slow, tables, x, y, n, mut b)
         assert a == b
         for k in a { assert k >= 0.0 && k <= 1.0 }
     }

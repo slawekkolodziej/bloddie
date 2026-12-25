@@ -89,9 +89,9 @@ priv fn lattice(x: f32, y: f32, z: f32) -> f32 {
     fract((a + d + b + d) * (c + d))
 }
 
-/// The noise of 64 pixels from `(x, y)` on, 0..1.
+/// The noise of `count` pixels, up to 64, from `(x, y)` on, 0..1.
 @overflow(wrap)
-priv fn noise_run(n: Noise, tables: Vec<u8>, x: i32, y: i32, mut out: [f32; 64]) {
+priv fn noise_run(n: Noise, tables: Vec<u8>, x: i32, y: i32, count: u64, mut out: [f32; 64]) {
     for i in 0u64..64 { out[i] = 0.0 }
     let m = n.m
     let left = n.octaves
@@ -105,7 +105,7 @@ priv fn noise_run(n: Noise, tables: Vec<u8>, x: i32, y: i32, mut out: [f32; 64])
         let filter = if m.mean_scale() > 1.0 { 1.0 } else { n.filter }
         if filter != 1.0 { from = from.sub(geom.vec2(0.5, 0.5)) }
         let t = n.tables[k]
-        for i in 0u64..64 {
+        for i in 0..count {
             let (px, py) = (from.x + m.a * i.to_f32(), from.y + m.b * i.to_f32())
             let (cx, cy) = (px.floor(), py.floor())
             let (u, v) = (px - cx, py - cy)
@@ -147,5 +147,5 @@ priv fn noise_run(n: Noise, tables: Vec<u8>, x: i32, y: i32, mut out: [f32; 64])
         amp *= n.each
         m = n.sub.mul(m)
     }
-    if sum > 0.0 { for i in 0u64..64 { out[i] /= sum } }
+    if sum > 0.0 { for i in 0..count { out[i] /= sum } }
 }

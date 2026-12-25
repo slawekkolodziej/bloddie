@@ -84,7 +84,7 @@ priv fn apply_rare(mut l: Layer, mut s: FxScratch, nums: Vec<f32>, m: dlist.Span
             if moves {
                 let (px_x, px_y) = ([0.0f32; 64], [0.0f32; 64])
                 if what == dlist.RARE_WAVE { waved(own, inv, back, x, y, mut px_x, mut px_y) } else {
-                    stirred(own, noise, other, s.plane, inv, back, x, y, mut px_x, mut px_y)
+                    stirred(own, noise, other, s.plane, inv, back, x, y, n, mut px_x, mut px_y)
                 }
                 let i: u64 = 0
                 while i < n {
@@ -93,7 +93,7 @@ priv fn apply_rare(mut l: Layer, mut s: FxScratch, nums: Vec<f32>, m: dlist.Span
                 }
             } else if !row_is_clear(px) {
                 let grain: [f32; 64] = [0.0f32; 64]
-                if noisy is .Some(_) { noise_run(noise, s.plane, x, y, mut grain) }
+                if noisy is .Some(_) { noise_run(noise, s.plane, x, y, n, mut grain) }
                 if what == dlist.RARE_SWAP { swap_run(mut px, own) } else if what == dlist.RARE_TONES { tone_run(mut px, own) } else if what == dlist.RARE_FOUR { four_run(mut px, own, inv, x, y) } else if what == dlist.RARE_GRAIN {
                     speckle(mut px, own, inv, x, y)
                 } else if what == dlist.RARE_NOISE { cloud(mut px, own, grain) } else if what == dlist.RARE_ROUGH { eat(mut px, own, grain) }
@@ -153,9 +153,9 @@ priv fn shape_of_wave(kind: f32, t: f32) -> f32 {
 
 /// The same for noise, `v[0]` and `v[1]` far, less near the edges of a layer `v[2]` by `v[3]`.
 @overflow(wrap)
-priv fn stirred(v: [f32; 32], a: Noise, b: Noise, tables: Vec<u8>, inv: geom.Mat, back: geom.Mat, x: i32, y: i32, mut px: [f32; 64], mut py: [f32; 64]) {
-    noise_run(a, tables, x, y, mut px)
-    noise_run(b, tables, x, y, mut py)
+priv fn stirred(v: [f32; 32], a: Noise, b: Noise, tables: Vec<u8>, inv: geom.Mat, back: geom.Mat, x: i32, y: i32, n: u64, mut px: [f32; 64], mut py: [f32; 64]) {
+    noise_run(a, tables, x, y, n, mut px)
+    noise_run(b, tables, x, y, n, mut py)
     for i in 0u64..64 {
         let p = inv.apply(geom.vec2(x.to_f32() + i.to_f32() + 0.5, y.to_f32() + 0.5))
         let by = geom.vec2((px[i] * 2.0 - 1.0) * v[0], (py[i] * 2.0 - 1.0) * v[1])
