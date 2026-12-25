@@ -141,3 +141,66 @@ test "a moving image redraws only around what is not clear in it" {
     let d = r.render(mut s, next, mut px.view_of_mut(), false)
     assert d.x >= 15 && d.y >= 45 && d.w <= 20 && d.h <= 15
 }
+
+/// One number of the matrix: at rest, like in a file, or anything at all.
+priv fn any_number(mut t: std.Tape, rest: f32) -> f32 {
+    match t.pick(8) {
+        0 => f32.from_bits(t.pick(0x1_0000_0000).to_u32())
+        1 | 2 => rest
+        _ => rest + (t.pick(4001).to_f32() - 2000.0) / 1000.0
+    }
+}
+
+@overflow(wrap)
+priv fn ref_sample(px: [u8], w: u64, h: u64, u: u32, v: u32) -> u32 {
+    let (x, y) = ((u >> 8u32).to_u64(), (v >> 8u32).to_u64())
+    let (right, down) = (std.num.min(x + 1, w - 1), std.num.min(y + 1, h - 1))
+    let (fu, fv) = (u & 255, v & 255)
+    let both = (fu * fv + 128) >> 8u32
+    let sum = 0u32
+    for c in 0u32..4 {
+        let a = (px_at(px, y * w + x) >> (c * 8)) & 255
+        let b = (px_at(px, y * w + right) >> (c * 8)) & 255
+        let d = (px_at(px, down * w + x) >> (c * 8)) & 255
+        let e = (px_at(px, down * w + right) >> (c * 8)) & 255
+        let mixed = a * (256 - fu - (fv - both)) + b * (fu - both) + d * (fv - both) + e * both
+        sum |= (((mixed + 128) >> 8u32) & 255) << (c * 8)
+    }
+    sum
+}
+
+/// Where a pixel lands along one side, in 256ths of a texel from the center of the first.
+@overflow(wrap)
+priv fn ref_place(center: simd<f32, 8>, slope: f32, base: f32, side: u64) -> u32 {
+    let at = std.simd.f32x8.splat(slope) * std.simd.f32x8.splat(256.0) * center + std.simd.f32x8.splat(base * 256.0 - 128.0)
+    let most = std.simd.f32x8.splat(((side - 1) * 256).to_f32())
+    std.simd.u32x8.lane(lanes_u32(std.simd.f32x8.max(std.simd.f32x8.min(at, most), std.simd.f32x8.splat(0.0))), 0)
+}
+
+test "every pixel of an image mixes the four around its place" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    let (w, h) = (1 + t.pick(20), 1 + t.pick(12))
+    let clear = t.pick(5)
+    let rgba: Vec<u8> = []
+    for i in 0..w * h {
+        let color = if (i / 6 + i / w) % 4 < clear { 0u32 } else { t.pick(0x1_0000_0000).to_u32() }
+        rgba.push_u32_le(color)
+    }
+    let b = Bitmap.new(w.to_u32(), h.to_u32(), rgba)
+    let upright = t.pick(2) == 0
+    let inv = geom.Mat {
+        a: any_number(mut t, 1.0), b: if upright { 0.0 } else { any_number(mut t, 0.0) }, c: any_number(mut t, 0.0),
+        d: any_number(mut t, 1.0), tx: any_number(mut t, 0.0), ty: any_number(mut t, 0.0),
+    }
+    let (x, y) = (t.pick(40).to_i32() - 10, t.pick(30).to_i32() - 10)
+    let n = 1 + t.pick(40)
+    let out = Vec.filled<u8>(n * 4, 7)
+    bitmap_row(mut out, b, 0, inv, x, y)
+    for i in 0..n {
+        let c = std.simd.f32x8.splat((x + i.to_i32()).to_f32() + 0.5)
+        let cy = y.to_f32() + 0.5
+        let u = ref_place(c, inv.a, inv.c * cy + inv.tx, w)
+        let v = ref_place(c, inv.b, inv.d * cy + inv.ty, h)
+        assert px_at(out, i) == ref_sample(b.px, w, h, u, v)
+    }
+}

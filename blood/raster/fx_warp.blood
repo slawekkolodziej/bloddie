@@ -82,7 +82,7 @@ priv fn apply_warp(mut l: Layer, map: Layer, mut s: FxScratch, kind: dlist.Warp,
                 vs[i] = texel_at((q.y - from.y0.to_f32()) * scale, level.h)
                 x += 1
             }
-            put_8(mut row, done, sample_8(texels, level, std.simd.u32x8.from_array(us), std.simd.u32x8.from_array(vs)))
+            put_8(mut row, done, sample_any(texels, level, std.simd.u32x8.from_array(us), std.simd.u32x8.from_array(vs)))
             done += 32
         }
     }
