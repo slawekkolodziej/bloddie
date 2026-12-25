@@ -303,6 +303,25 @@ test "images that are too large together are decoded smaller, not left out" {
     assert sum < 12.1e6
 }
 
+test "drawings that have as many pixels as anyone wants still stay within the memory" {
+    let h = ready()
+    let assets = ""
+    let layers = ""
+    for i in 0..20 {
+        if i > 0 { assets.push(","); layers.push(",") }
+        assets.push("{\"id\":\"$i\",\"w\":100,\"h\":100,\"u\":\"\",\"p\":\"$i.svg\"}")
+        layers.push("{\"ty\":2,\"refId\":\"$i\",\"ip\":0,\"op\":60,\"st\":0,\"ks\":{}}")
+    }
+    let _ = opened(h, "{\"v\":\"5.7.0\",\"fr\":60,\"ip\":0,\"op\":60,\"w\":100,\"h\":100,\"assets\":[$assets],\"layers\":[$layers]}", 1600)
+    let sizes = serve(h, 0.0)
+    assert sizes.len() == 20
+    assert sizes[0] == "0 0 1600x1600"
+    assert sizes[19] == "0 19 128x128"
+    assert pool_size(h).1 <= 12_500_000
+    // And that is final.
+    assert wanted(h, 1.0e6) == "0"
+}
+
 test "what is out of sight makes room for what is not" {
     let h = ready()
     let away = opened(h, sequence(3, 1), 200)

@@ -89,7 +89,8 @@ without images, at once.
 - Each image is asked for at its size in the file, halved until it is just enough for the canvas, shortly
   before it is seen, and again when that size has changed for good. The old version is drawn until the new
   one is there. A width of 0 is an image without a size in the file: decode what there is.
-- Never supply more pixels than the file of the image has. Fewer than asked for means that there are no more.
+- Never supply more pixels than the file of the image has, unless it is a drawing without pixels of its own: then as many
+  as asked for. Fewer means that there are no more.
 - The picture is stretched to the size in the file, so crop what has another shape.
 - `bl_render` does not draw a frame while one of its images is missing, and the clock stands still. If it
   takes long, `bl_image` without pixels has it drawn without that image, and it can still be supplied then.

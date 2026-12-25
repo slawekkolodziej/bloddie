@@ -228,19 +228,45 @@ gets them in the color of the text.
 - **Failures**: a phone that is short of memory, or whose screen goes off, can fail to decode an image that is fine, never
   answer, or break off a download. So a second try follows at once, or after 2 s of silence. If that fails, too, the
   animation goes on without the image, and tries again and again, each time after twice as long. Only what a server
-  refuses, and SVG, is final. The file, the engine and its modules get two more tries when a download breaks off, and a
+  refuses is final. The file, the engine and its modules get two more tries when a download breaks off, and a
   module has three times 3 s, since all timers are due at once after a sleep. `faults.spec.ts` injects all of this and puts the worker to sleep.
 
-Firefox and Safari need the page's main thread for decoding, so there a busy page delays images. No browser
-decodes SVG in a worker. Of 3727 files in the corpus, 408 have images and 1 has an SVG among them, so those are
-left out with a warning instead of having the page draw them.
+Firefox and Safari need the page's main thread for decoding, so there a busy page delays images.
+
+**SVG images** are drawn by the page, since no browser decodes them in a worker. Of 3757 files in the corpus 1 has any, so
+the page loads the script for it (`svg.ts`, 0.4 KB) only when the worker meets one, see
+[below](#scripts-for-the-page). It draws an `<img>` at the size the engine asks for, up to 4 million pixels, so they are
+sharp at every size, and nothing in them runs or loads anything. It takes a `data:` URL: from a blob, Chromium and Safari let
+nobody read a drawing with HTML in it, and a `Content-Security-Policy` has to allow the URL in `img-src`. Where it does not,
+the image is left out with a warning.
+
+It keeps the main thread busy for so long each time, in Chromium, and with a CPU four times slower:
+
+| | 400 px a side | 1500 px |
+|---|---|---|
+| the icon in the corpus | 2 ms, 6 | 22 ms, 83 |
+| 100 shapes | 3, 10 | 13, 50 |
+| 2000 shapes | 23, 94 | 76, 454 |
+
+Firefox and WebKit take about as long. An image is drawn once, and again when it is needed at twice the size.
+
+## Scripts for the page
+
+What only the page can do, and few animations need, is in scripts of their own. The worker sends the event `helper`, with the
+name of one and an end of a `MessageChannel`. The page imports it and calls its `serve(port)`, and is out of it from then on.
+
+- To add one, export `serve` from a file in `src`, and add its name to `Helper` in `protocol.ts`, its import to `helpers` in
+  `page.ts`, and the file to `build.ts`, with a budget.
+- What is sent before the script is there waits in the channel. If it cannot be loaded, the error comes out of the port.
+  Browsers remember that for as long as the page is open, so there is no point in asking again.
+- Firefox loses an `ImageBitmap` in a port between a page and a worker. Send pixels.
 
 ## Size budget (gzip)
 
 Main-thread entry 3 KB, worker 8 KB, core 75.5 KB. Modules have their limits next to their names in
 `scripts/modules.txt`, about 5% above their size: raise one on purpose, or make two of it. Text without
 embedded glyphs loads another 2 KB (`fonts.js`) next to the worker, and files with images
-1.75 KB (`images.js`). `pnpm build` prints all of them, also with brotli. `std.json` is not used in the engine: its
+1.85 KB (`images.js`). The page loads 0.5 KB (`svg.js`) if there is an SVG among them. `pnpm build` prints all of them, also with brotli. `std.json` is not used in the engine: its
 exact float tables alone are 33 KB.
 
 ## Failure
