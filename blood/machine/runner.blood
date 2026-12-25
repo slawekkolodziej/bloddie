@@ -95,8 +95,8 @@ pub fn Runner.start(mut r: Runner, p: Plan, seed: u32) {
     r.inside.clear()
     r.seed(if seed == 0 { 0x853C_49E6_748F_EA9B } else { seed.to_u64() })
     r.work = MAX_WORK
-    say(mut r, STARTED)
-    end_message(mut r)
+    r.say(STARTED)
+    r.end()
     r.enter(p, p.initial)
     r.settle(p)
 }
@@ -106,8 +106,8 @@ pub fn Runner.stop(mut r: Runner) {
     r.running = false
     r.target = NONE
     r.event = NONE
-    say(mut r, STOPPED)
-    end_message(mut r)
+    r.say(STOPPED)
+    r.end()
 }
 
 /// Sets an input to a number, or a flag to 0 or 1.
@@ -214,7 +214,7 @@ pub fn Runner.wait(r: Runner, p: Plan) -> f32 {
             for g in list.at..list.at + list.len {
                 let Guard { left, right, .. } = p.guards[g]
                 let other = if left == .Elapsed { right } else if right == .Elapsed { left } else { continue }
-                let wait = (r.number(other) ?? 0.0) - r.elapsed
+                let wait = (r.number_of(other) ?? 0.0) - r.elapsed
                 if wait >= 0.0 && wait < least { least = wait }
             }
         }
@@ -258,8 +258,8 @@ priv fn Runner.settle(mut r: Runner, p: Plan) {
         r.trail.push(r.state)
         if cycles == MAX_CYCLES || r.work == 0 {
             r.stop()
-            say(mut r, ENDLESS)
-            end_message(mut r)
+            r.say(ENDLESS)
+            r.end()
             return
         }
         if globally && p.global != NONE {
@@ -316,11 +316,11 @@ priv fn Runner.holds(r: Runner, p: Plan, g: Guard) -> bool {
     match g.type {
         .Event => g.left is .Input { index } && index == r.event
         .Text => {
-            let (.Some(a), .Some(b)) = (r.text(p, g.left), r.text(p, g.right)) else { return false }
+            let (.Some(a), .Some(b)) = (r.text_of(p, g.left), r.text_of(p, g.right)) else { return false }
             if g.how == .Equal { same(a, b) } else { g.how == .NotEqual && !same(a, b) }
         }
         _ => {
-            let (.Some(a), .Some(b)) = (r.number(g.left), r.number(g.right)) else { return false }
+            let (.Some(a), .Some(b)) = (r.number_of(g.left), r.number_of(g.right)) else { return false }
             match g.how {
                 .Equal => a == b
                 .NotEqual => a != b
@@ -334,7 +334,7 @@ priv fn Runner.holds(r: Runner, p: Plan, g: Guard) -> bool {
     }
 }
 
-priv fn Runner.number(r: Runner, o: Operand) -> Option<f32> {
+priv fn Runner.number_of(r: Runner, o: Operand) -> Option<f32> {
     match o {
         .Number { x } => .Some(x)
         .Input { index } => .Some(r.values[index].number)
@@ -343,7 +343,7 @@ priv fn Runner.number(r: Runner, o: Operand) -> Option<f32> {
     }
 }
 
-priv fn Runner.text(r: Runner, p: Plan, o: Operand) -> Option<Vec<u8>> {
+priv fn Runner.text_of(r: Runner, p: Plan, o: Operand) -> Option<Vec<u8>> {
     match o {
         .Text { text } => .Some(copy(p.names.at(text)))
         .Input { index } => .Some(copy(r.values[index].text))
@@ -356,14 +356,14 @@ priv fn Runner.take(mut r: Runner, p: Plan, n: u32) {
     let t = p.transitions[n]
     let from = p.states[r.state]
     let to = p.states[t.to]
-    say(mut r, TRANSITION)
-    quote(mut r, p.names.at(from.name))
-    quote(mut r, p.names.at(to.name))
-    end_message(mut r)
+    r.say(TRANSITION)
+    r.quote(p.names.at(from.name))
+    r.quote(p.names.at(to.name))
+    r.end()
     r.run(p, from.leave)
-    say(mut r, LEFT)
-    quote(mut r, p.names.at(from.name))
-    end_message(mut r)
+    r.say(LEFT)
+    r.quote(p.names.at(from.name))
+    r.end()
     // Those of its own actions are for the next state only if it takes them now, like the one that led here.
     r.event = NONE
     if t.ms > 0.0 && !to.everywhere && (to.animation == 0 || to.animation == r.shown) {
@@ -375,9 +375,9 @@ priv fn Runner.take(mut r: Runner, p: Plan, n: u32) {
 priv fn Runner.enter(mut r: Runner, p: Plan, state: u32) {
     r.state = state
     let s = p.states[state]
-    say(mut r, ENTERED)
-    quote(mut r, p.names.at(s.name))
-    end_message(mut r)
+    r.say(ENTERED)
+    r.quote(p.names.at(s.name))
+    r.end()
     if !s.everywhere {
         if s.animation != 0 { r.shown = s.animation }
         r.orders.push(.Enter { state })
@@ -394,23 +394,23 @@ priv fn Runner.run(mut r: Runner, p: Plan, actions: model.Span) {
 priv fn Runner.act(mut r: Runner, p: Plan, a: Action) {
     if !r.spend() { return }
     let now = if a.input == NONE { 0.0 } else { r.values[a.input].number }
-    let x = r.number(a.a)
+    let x = r.number_of(a.a)
     match a.kind {
         .OpenUrl => {
-            let (.Some(url), .Some(target)) = (r.text(p, a.a), r.text(p, a.b)) else { return }
-            say(mut r, URL)
-            quote(mut r, url)
-            quote(mut r, target)
-            end_message(mut r)
+            let (.Some(url), .Some(target)) = (r.text_of(p, a.a), r.text_of(p, a.b)) else { return }
+            r.say(URL)
+            r.quote(url)
+            r.quote(target)
+            r.end()
         }
         .Tell => {
-            say(mut r, TOLD)
-            quote(mut r, r.text(p, a.a) ?? [])
-            end_message(mut r)
+            r.say(TOLD)
+            r.quote(r.text_of(p, a.a) ?? [])
+            r.end()
         }
         .Theme => {
             r.orders.push(.Theme { word: r.words.len().to_u32() })
-            r.words.push(r.text(p, a.a) ?? [])
+            r.words.push(r.text_of(p, a.a) ?? [])
         }
         .Frame => { if x is .Some(x) { r.orders.push(.Frame { x }) } }
         .Progress => { if x is .Some(x) { r.orders.push(.Progress { x }) } }
@@ -418,7 +418,7 @@ priv fn Runner.act(mut r: Runner, p: Plan, a: Action) {
         .Subtract => r.put_number(p, a.input, now - (x ?? 1.0))
         .Toggle => r.put_number(p, a.input, 1.0 - now)
         .Set => {
-            if p.inputs[a.input].type == .Text { if r.text(p, a.a) is .Some(text) { r.put_text(p, a.input, text) } }
+            if p.inputs[a.input].type == .Text { if r.text_of(p, a.a) is .Some(text) { r.put_text(p, a.input, text) } }
             else if x is .Some(x) { r.put_number(p, a.input, x) }
         }
         .Multiply => { if x is .Some(x) { r.put_number(p, a.input, now * x) } }
@@ -427,7 +427,7 @@ priv fn Runner.act(mut r: Runner, p: Plan, a: Action) {
             if a.a == .Unknown || a.b == .Unknown { return }
             let random = a.kind == .Random
             let lo = x ?? (if random { 0.0 } else { -std.f32.INFINITY })
-            let hi = r.number(a.b) ?? (if random { 1.0 } else { std.f32.INFINITY })
+            let hi = r.number_of(a.b) ?? (if random { 1.0 } else { std.f32.INFINITY })
             if !(lo <= hi) { return }
             if !random { r.put_number(p, a.input, now.max(lo).min(hi)) } else {
                 let part = (r.draw() >> 8).to_f32() / 16777216.0
@@ -448,31 +448,30 @@ priv fn Runner.put_number(mut r: Runner, p: Plan, input: u32, x: f32) {
     if x == old || x.is_nan() { return }
     r.values[input].number = x
     let flag = p.inputs[input].type == .Flag
-    say(mut r, if flag { FLAG_CHANGED } else { NUMBER_CHANGED })
-    quote(mut r, p.names.at(p.inputs[input].name))
+    r.say(if flag { FLAG_CHANGED } else { NUMBER_CHANGED })
+    r.quote(p.names.at(p.inputs[input].name))
     for v in [old, x] {
-        put(mut r.said, ',')
-        number(mut r.said, if flag { v.to_u32() } else { v.to_bits() })
+        r.number(if flag { v.to_u32() } else { v.to_bits() })
     }
-    end_message(mut r)
+    r.end()
 }
 
 priv fn Runner.put_text(mut r: Runner, p: Plan, input: u32, move text: Vec<u8>) {
     r.touched = true
     if text.len() > MAX_TEXT || same(text, r.values[input].text) { return }
-    say(mut r, TEXT_CHANGED)
-    quote(mut r, p.names.at(p.inputs[input].name))
-    quote(mut r, copy(r.values[input].text))
-    quote(mut r, text)
-    end_message(mut r)
+    r.say(TEXT_CHANGED)
+    r.quote(p.names.at(p.inputs[input].name))
+    r.quote(copy(r.values[input].text))
+    r.quote(text)
+    r.end()
     r.values[input].text = move text
 }
 
 priv fn Runner.put_event(mut r: Runner, p: Plan, input: u32) {
     r.event = input
-    say(mut r, FIRED)
-    quote(mut r, p.names.at(p.inputs[input].name))
-    end_message(mut r)
+    r.say(FIRED)
+    r.quote(p.names.at(p.inputs[input].name))
+    r.end()
 }
 
 // PCG32 with the numbers of oorandom, which dotlottie-rs uses.
@@ -494,25 +493,32 @@ priv fn Runner.draw(mut r: Runner) -> u32 {
 
 // Writing messages.
 
-priv fn say(mut r: Runner, kind: u32) {
+/// Starts a message.
+pub fn Runner.say(mut r: Runner, kind: u32) {
     // A machine that says so much is not worth listening to.
     if r.said.len() > MAX_SAID { r.said.clear() }
     put(mut r.said, ',')
     put(mut r.said, '[')
-    number(mut r.said, kind)
+    digits(mut r.said, kind)
 }
 
-priv fn end_message(mut r: Runner) { put(mut r.said, ']') }
+pub fn Runner.end(mut r: Runner) { put(mut r.said, ']') }
+
+/// Appends a comma and a number.
+pub fn Runner.number(mut r: Runner, x: u32) {
+    put(mut r.said, ',')
+    digits(mut r.said, x)
+}
 
 @inline(never) @overflow(wrap)
-priv fn number(mut out: Vec<u8>, x: u32) {
-    if x > 9 { number(mut out, x / 10) }
+priv fn digits(mut out: Vec<u8>, x: u32) {
+    if x > 9 { digits(mut out, x / 10) }
     put(mut out, '0' + (x % 10).to_u8())
 }
 
 /// Appends a comma and `text` as a JSON string.
 @inline(never) @overflow(wrap)
-priv fn quote(mut r: Runner, text: [u8]) {
+pub fn Runner.quote(mut r: Runner, text: [u8]) {
     put(mut r.said, ',')
     put(mut r.said, '"')
     for c in text {

@@ -13,6 +13,8 @@ export const WARP = 16
 export const EXPR = 32
 /** Decoded images: which are needed, how large, and drawing them. Glyphs with colors are images too. */
 export const IMAGES = 64
+/** State machines of archives: their rules, blending from state to state, and what is under the pointer. */
+export const MACHINE = 136
 
 /** In the order of their bits, and written out one by one: bundlers look for exactly this expression. */
 export const moduleUrls = {
@@ -23,6 +25,7 @@ export const moduleUrls = {
   warp: /* @__PURE__ */ new URL('./warp.wasm', import.meta.url),
   expr: /* @__PURE__ */ new URL('./expr.wasm', import.meta.url),
   images: /* @__PURE__ */ new URL('./images.wasm', import.meta.url),
+  machine: /* @__PURE__ */ new URL('./machine.wasm', import.meta.url),
 }
 
 /** What a file that needs the module seems to have in it, or in its URL. */

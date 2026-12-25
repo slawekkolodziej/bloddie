@@ -40,7 +40,12 @@ priv fn look_in(mut ev: Evaluator, mut comp: model.Comp, index: u32, width: f32,
             if n != l.name || is_among(found, n) { continue }
             // As large as it is on the canvas, or curves would be coarse.
             let k = m.mean_scale()
-            scratch.begin(1, 1)
+            scratch.ops.clear()
+            scratch.path.clear()
+            scratch.paints.clear()
+            scratch.stops.clear()
+            scratch.fx.clear()
+            scratch.nums.clear()
             content(mut ev, mut comp, l, geom.Mat.scaling(k, k), Scene { camera: .None, ..scene }, mut scratch)
             let r = survey(scratch, 0).bounds
             let p = inside.scale(k)

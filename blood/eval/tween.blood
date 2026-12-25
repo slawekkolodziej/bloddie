@@ -222,7 +222,7 @@ priv fn fill_in(mut comp: model.Comp, d: Due, t: f32, late: bool) {
     match d.kind {
         .Words => {
             if late { return }
-            let doc = comp.docs[document_at(comp, p, t)]
+            let doc = comp.docs[if p.keys.len == 0 { p.at } else { comp.keys[locate(comp, p.keys, t).key].from }]
             comp.texts[d.at].doc = model.Prop { at: comp.docs.len().to_u32(), ..model.Prop.absent() }
             comp.texts[d.at].doc.dims = p.dims
             comp.docs.push(doc)

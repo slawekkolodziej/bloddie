@@ -11,6 +11,10 @@ pub struct Asset { pub kind: AssetKind, pub index: u32, pub path: Vec<u8>, pub d
 @cold @overflow(wrap)
 priv fn load_archive(src: [u8], id: [u8]) -> Loaded fails { Error } {
     let start = directory(src)?
+    // The host can write it behind the archive.
+    let end = end_record(src)? + 22
+    let tail = src[std.num.min(end + u16_at(src, end - 2).to_u64(), src.len())..]
+    let id = if id.is_empty() { tail } else { id }
     let text = manifest(src, start)
     let m = new_loader(text)?
     let ids = model.Strings.new()

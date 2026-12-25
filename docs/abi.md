@@ -15,7 +15,7 @@ Every function answers a negative `i32` on failure: `-1` bad handle or id, `-2` 
 | `bl_needs(h, id) -> i32` | The modules it takes to draw this animation in full. Ask after `bl_load`, `bl_slot` and `bl_theme`. |
 | `bl_load(h, data: [u8]) -> i32` | Parses JSON or a `.lottie` archive. Answers the id. The bytes can be freed after. `-6`: add the module `zip` and call it again. |
 | `bl_unload(h, id) -> i32` | Frees it. Ids are reused. |
-| `bl_info(h, id, mut out: [f32]) -> i32` | `width, height, fps, in, out, images, markers, fonts, warnings, themes`, then how a `.lottie` archive wants to be played, for the host to follow or not: `autoplay, loops, speed, bounce, background`. The last is a `u32`, `0xRRGGBBAA`; anything else answers `0, 1, 1, 0, 0`. |
+| `bl_info(h, id, mut out: [f32]) -> i32` | `width, height, fps, in, out, images, markers, fonts, warnings, themes`, then how a `.lottie` archive wants to be played, for the host to follow or not: `autoplay, loops, speed, bounce, background`. `bounce` is 2 more if the archive starts with a state machine. The last is a `u32`, `0xRRGGBBAA`; anything else answers `0, 1, 1, 0, 0`. |
 | `bl_string(h, id, kind, index, mut out: [u8], mut nums: [f32]) -> i32` | Byte length of a string, copied if it fits. Kinds: 0 image source (`nums` = width, height, and two `u32`: see below), 1 marker name (`start, duration`), 2 font family (`weight, ascent`), 3 warning, 4 font style, 5 font source, 6 theme |
 | `bl_image_want(h, now_ms: f64, mut out: [f32]) -> i32` | What to decode next, over all animations: 1 with `out = id, index, w, height`, then the size in the file; 2 to ask again in `out[0]` milliseconds; 0 nothing. See below. |
 | `bl_image(h, id, index, w: u32, height: u32, rgba: [u8]) -> i32` | Supplies a decoded image, straight alpha, or a better version of it. Without pixels it is left out until it is supplied after all. |
@@ -27,6 +27,10 @@ Every function answers a negative `i32` on failure: `-1` bad handle or id, `-2` 
 | `bl_glyph(h, id, slot: u32, w: u32, height: u32, pixels: [u8], nums: [f32]) -> i32` | Answers a request; `nums = advance, left, top`. Answers 1, or 0 if nobody waits for it any more. See below. |
 | `bl_slot(h, id, name: [u8], json: [u8]) -> i32` | Overrides a slot with a Lottie property value (`{"k": ...}`). Empty `json` resets it. |
 | `bl_theme(h, id, name: [u8]) -> i32` | Puts on a theme of the archive; empty takes it off. Overrides from `bl_slot` stay on top. `-5` if there is none of that name. |
+| `bl_machine(h, id, machine: u64, op: u32, a: f32, b: f32, name: [u8], value: [u8], mut out: [u8]) -> i32` | State machines; see below. Only in the module `machine`. |
+
+What follows the end of a `.lottie` archive in `data` is the id of the animation to load from it, instead of the one it
+starts with.
 
 An image that is embedded in the JSON as a `data:` URI has an empty source. It can take megabytes, so the
 engine does not copy it: the `u32` say at which byte of what `bl_load` got it starts, and how long it is, or 0
@@ -118,6 +122,47 @@ that render can ask for more once everything is measured.
   answer comes back with every render.
 - Sizes are about twice the size on the canvas and are reused while text grows or shrinks, so an
   animated scale asks a few times, not every frame.
+
+## State machines
+
+`bl_machine` is in the module `machine`, so nobody may call it before that is there. No file asks for it with `bl_needs`:
+whether a machine is used is up to the host. A machine works on one animation; `machine` is its handle.
+
+| `op` | Does |
+|---|---|
+| 0 open | Reads the machine called `name` out of the archive `value`; "" is the one the manifest starts with, or the first. Writes its handle into `out`, a `u64`. Answers what to listen to, as bits: 1 down, 2 up, 4 move, 8 enter, 16 exit, 32 click, 64 complete, 128 loop, 256 time. `-5` if there is none. |
+| 1 free | |
+| 2 start | From the first state. `a`: bits of a `u32` that makes the random numbers, 0 for those of dotlottie-rs. `b != 0`: states that play for ever stand still. |
+| 3 stop | The animation stays as it is. |
+| 4 number, 5 flag, 6 text | Sets the input `name` to `a`, or to the text `value`. `-5` if there is none of that name and type. |
+| 7 fire | An event. `-5` if there is none of that name. |
+| 8 played | `a`: what `bl_tick` answered, once that is seen. |
+| 9 time | `a` seconds went by. Only for machines that wait for time. |
+| 10 obey | Does what the machine wants. |
+| 11 read | The length of what it has said, copied to `out` and forgotten if it fits. |
+| 12 finish | Ends the way from one state to the next at once. Before anything but `pause`, `play` and `leave` is done to the animation, or a slot or theme is set. |
+| 13 take over | `id` is the animation it asked for; or still the old one, if that cannot be had. |
+| 14 wait | Milliseconds until time alone can make a difference, at most 1e9. |
+| 16 and more | The pointer went down, up, moved, entered, left or clicked, in this order, at `a`, `b`, from 0 to 1 across the canvas. |
+
+All from 2 to 9, 12, 13 and 16 on answer bits: 1 it wants something done, 2 it has said something. Obeying is a call of its
+own, so that the host can take back a tick that it did ahead of time (command 11) if there is something to do.
+
+What it says are JSON arrays, each with a comma before it: a number, then
+
+| | |
+|---|---|
+| 0 started, 1 stopped | |
+| 2 transition | both states |
+| 3 entered, 4 left | the state |
+| 5 custom event | its text |
+| 6 endless | It went in circles, and has stopped. |
+| 7 flag, 8 number, 9 text | an input has changed: its name, the value before and the one now; numbers as the bits of an `f32` |
+| 10 fired | the event |
+| 11 open a URL | URL and target |
+| 12 other animation | A state shows the animation with this id. Nothing goes on until 13. |
+| 13 background | `0xRRGGBBAA`, or 0 |
+| 14 moves | 0 stands still, 1 plays, each followed by loops (0 for ever), bounce (0 or 1) and the bits of the speed; 2 is on the way from one state to the next. Then the frames that `bl_tick` answers mean nothing. |
 
 ## Traps
 
