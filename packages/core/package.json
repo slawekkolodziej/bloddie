@@ -5,12 +5,13 @@
   "type": "module",
   "description": "What the Bloddie plugins of all bundlers share: they are bundled with it, so it is not published",
   "devDependencies": {
-    "@types/node": "^24.19.5",
-    "esbuild": "^0.28.2",
-    "typescript": "^7.1.2",
-    "vite": "8.4.5",
     "@playwright/test": "1.61.1",
-    "bloddie": "workspace:*"
+    "@types/node": "^24.19.5",
+    "bloddie": "workspace:*",
+    "esbuild": "^0.28.2",
+    "sharp": "^0.35.6",
+    "typescript": "^7.1.2",
+    "vite": "8.4.5"
   },
   "scripts": {
     "build": "node build.ts",
