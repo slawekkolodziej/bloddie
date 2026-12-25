@@ -4,7 +4,8 @@
   "description": "A Lottie player that stays off the main thread: one worker, one small WebAssembly engine",
   "type": "module",
   "sideEffects": [
-    "./dist/element.js"
+    "./dist/element.js",
+    "./dist/engine.js"
   ],
   "exports": {
     ".": {
@@ -15,6 +16,19 @@
       "types": "./dist/element.d.ts",
       "default": "./dist/element.js"
     },
+    "./react": {
+      "types": "./dist/react.d.ts",
+      "react-server": "./dist/react.server.js",
+      "default": "./dist/react.js"
+    },
+    "./vue": {
+      "types": "./dist/vue.d.ts",
+      "default": "./dist/vue.js"
+    },
+    "./svelte": {
+      "types": "./dist/svelte.d.ts",
+      "svelte": "./dist/svelte.js"
+    },
     "./worker.js": "./dist/worker.js",
     "./fonts.js": "./dist/fonts.js",
     "./images.js": "./dist/images.js",
@@ -24,8 +38,25 @@
     "dist/*.js",
     "dist/*.d.ts",
     "dist/*.wasm",
+    "dist/*.svelte",
     "!dist/engine.whole.wasm"
   ],
+  "peerDependencies": {
+    "react": ">=18",
+    "svelte": ">=5",
+    "vue": ">=3.5"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "svelte": {
+      "optional": true
+    },
+    "vue": {
+      "optional": true
+    }
+  },
   "scripts": {
     "build": "node build.ts",
     "types": "tsc --noEmit",
@@ -35,6 +66,9 @@
     "@playwright/test": "1.61.1",
     "@types/node": "^24.19.5",
     "esbuild": "^0.28.2",
-    "typescript": "^7.1.2"
+    "react": "^19.3.1",
+    "svelte": "^5.63.0",
+    "typescript": "^7.1.2",
+    "vue": "^3.5.48"
   }
 }
