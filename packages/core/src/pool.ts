@@ -59,9 +59,9 @@ export function pool(file: URL, modules: Record<string, WebAssembly.Module>) {
     thread.on('message', finish)
     thread.on('error', fail)
     thread.on('exit', fail)
-    const { data, to, quality, half, width } = task
+    const { data, to, quality, half, steps, width } = task
     // A copy, as it can be a part of an archive, all of which would go along.
-    thread.postMessage({ data: Uint8Array.from(data), to, quality, half, width })
+    thread.postMessage({ data: Uint8Array.from(data), to, quality, half, ...(steps && { steps }), ...(width && { width }) })
     if (waiting.length) next()
   }
 

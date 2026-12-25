@@ -1,10 +1,11 @@
 /**
  * Stands in for the player's engine.ts in the workers for compiled animations: the same face over blood/tiny, whose
- * clock is that of the engine. raster.ts and canvas.ts add what draws.
+ * clock is that of the engine. As it is it draws with blood/tiny. canvas.ts lets the browser do it, images.ts adds images,
+ * and slots.ts colors that change.
  */
 import type { AnimationInfo } from '../../player/src/types.ts'
 import { check, EngineError, LostError } from '../../player/src/worker/engine.ts'
-import { type headOf, whole } from './head.ts'
+import { headOf, moreOf } from './head.ts'
 
 export { EngineError, LostError, Text, Tick } from '../../player/src/worker/engine.ts'
 
@@ -37,18 +38,11 @@ export interface Film {
   said: Set<string>
 }
 
-/** A file: its head, what blood/tiny takes, what of `info` is not as usual, and what images.ts adds to the animation. */
-interface Opened extends Pick<ReturnType<typeof headOf>, 'width' | 'height' | 'fps' | 'first' | 'last'> {
-  data: Uint8Array<ArrayBuffer>
-  more: object
-  film?: object
-}
-
 export class Engine<F extends Film = Film> {
   readonly rect = new Int32Array(4)
   frame = 0
   loops = 0
-  // Compiled animations lack nothing, but may wait for images.
+  // Compiled animations lack nothing, and wait for nothing but images.
   readonly waits: boolean = false
   readonly modules = 0
   readonly needs = () => 0
@@ -77,11 +71,10 @@ export class Engine<F extends Film = Film> {
     this.x.blood_free(ptr, size)
   }
 
-  async load(source: Response | Uint8Array): Promise<F> {
-    // A copy, as others may want it, too.
-    const { body } = source instanceof Response ? source.clone() : new Response(source as BodyInit)
-    const stream = body!.pipeThrough(new DecompressionStream('deflate-raw'))
-    const { width, height, fps: frameRate, first: firstFrame, last: lastFrame, data, more, film } = await this.read(stream).catch(() => Promise.reject(instead('This player only plays files that the build has compiled, so it cannot take another src')))
+  async load(packed: Uint8Array): Promise<F> {
+    const stream = new Response(packed as BlobPart as BodyInit).body!.pipeThrough(new DecompressionStream('deflate-raw'))
+    const { data, more, ...film } = await this.read(stream).catch(() => Promise.reject(instead('This player only plays files that the build has compiled, so it cannot take another src')))
+    const { width, height, fps: frameRate, first: firstFrame, last: lastFrame } = headOf(data)
     const info: AnimationInfo = {
       width,
       height,
@@ -101,12 +94,12 @@ export class Engine<F extends Film = Film> {
     return this.open({ h, info, said: new Set(), ...film }, data)
   }
 
-  /** Reads a file. images.ts does that otherwise. */
-  protected read(stream: ReadableStream): Promise<Opened> {
-    return whole(stream)
+  /** What blood/tiny takes, what of the player's `info` is not as usual, and what else the animation gets. */
+  protected async read(stream: ReadableStream): Promise<{ data: Uint8Array<ArrayBuffer>; more: object }> {
+    const data = new Uint8Array(await new Response(stream).arrayBuffer())
+    return { data, more: moreOf(data.subarray(headOf(data).streams[4])) }
   }
 
-  /** What else belongs to an animation. */
   protected open(film: Film, _data: Uint8Array<ArrayBuffer>): F {
     return film as F
   }

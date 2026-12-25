@@ -1,8 +1,9 @@
 /** Font files for text in animations: where they are, and how the compiler gets them. What is in them only blood/font knows. */
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import path, { basename, join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import { brotliDecompressSync, inflateSync } from 'node:zlib'
+import { clean } from './ask.ts'
 import { start, type ConvertOptions } from './convert.ts'
 
 /**
@@ -14,6 +15,8 @@ export type Fonts = string | {
   path?: string | string[]
   /** Also those of the machine that builds. Another one may not have them. */
   allowSystemFonts?: boolean
+  /** `false`: never offers in the terminal to save the letters of system fonts in the animations. */
+  ask?: boolean
 }
 
 export interface FontFile {
@@ -124,7 +127,7 @@ export async function letter(own: Compiler, h: bigint, precompile: WebAssembly.M
   const give = (index: number, name: string, data: Uint8Array, which = 0) => x.bc_font(h, index, which, ...put(bytesOf(name)), ...put(data), ...put(unpack(own, h, data)))
 
   x.bc_fonts(h)
-  const wanted = text(h).split('\n').slice(0, -1).map((line) => line.split('\t') as [index: string, where: string, font: string, src: string])
+  const wanted = text(h).split('\n').slice(0, -1).map((line) => line.split('\t') as [index: string, where: string, font: string, src: string]).map(([index, where, font, src]) => [index, where, clean(font, 80), src] as const)
   if (!wanted.length) return
   const near = new Set<number>()
   for (const [at, where, , path] of wanted) {
@@ -172,14 +175,11 @@ export function textIn(fonts: FontUse[] = []) {
 }
 
 /** An animation that needs a font. `strict` is a build that fails without it. */
-export type Letters = FontUse & { name: string; strict?: boolean }
+export type Letters = FontUse & { name: string; file?: string; strict?: boolean }
 
 interface Place {
   fonts: Fonts | undefined
   root: string
-  /** Where a command starts, and for which system it is. */
-  cwd: string
-  platform?: NodeJS.Platform
   /** How the plugin is written in a config. */
   call: string
 }
@@ -206,54 +206,25 @@ function home({ fonts, root, call }: Place, system: boolean) {
   return { folder, paths, config: known === undefined ? `${call}({ fonts: ${system ? `{ path: ${path}, allowSystemFonts: true }` : path} })` : undefined }
 }
 
-/** Ready to paste: copies files into a folder, under names that nothing there has. */
-function copies(files: string[], folder: string, { root, cwd, platform = process.platform }: Place) {
-  const windows = platform === 'win32'
-  const { win32, posix } = path
-  const { relative, basename, extname } = windows ? win32 : posix
-  const quote = (text: string) => (windows ? `'${text.replace(/'/g, "''")}'` : /[$`"\\!]/.test(text) ? `'${text.replace(/'/g, `'\\''`)}'` : `"${text}"`)
-  const bare = (text: string) => (/^[\w./\\][\w./\\-]*$/.test(text) ? text : quote(text))
-  const target = resolve(root, folder)
-  const to = relative(cwd, target) || '.'
-  const there = statSync(target, { throwIfNoEntry: false })
-  const taken = new Set((there ? readdirSync(target) : []).map((name) => name.toLowerCase()))
-  const plain: string[] = []
-  const renamed: [string, string][] = []
-  for (const file of files) {
-    let name = basename(file)
-    for (let i = 2; taken.has(name.toLowerCase()); i++) name = `${basename(file, extname(file))}-${i}${extname(file)}`
-    taken.add(name.toLowerCase())
-    if (name === basename(file)) plain.push(file)
-    else renamed.push([file, name])
-  }
-  if (windows) {
-    return [
-      ...(there ? [] : [`New-Item -ItemType Directory -Force ${bare(to)} | Out-Null`]),
-      ...(plain.length ? [`Copy-Item -LiteralPath ${plain.map(quote).join(', ')} ${bare(to)}`] : []),
-      ...renamed.map(([file, name]) => `Copy-Item -LiteralPath ${quote(file)} ${bare(win32.join(to, name))}`),
-    ].join('; ')
-  }
-  return [
-    ...(there ? [] : [`mkdir -p ${bare(to)}`]),
-    ...(plain.length ? [`cp ${plain.map(quote).join(' ')} ${bare(`${to}/`)}`] : []),
-    ...renamed.map(([file, name]) => `cp ${quote(file)} ${bare(`${to}/${name}`)}`),
-  ].join(' && ')
-}
+/** How somebody can have letters saved in animations: at the end of this build, with a key, with another build, or not at all. */
+export type Saving = 'end' | 'key' | 'build'
 
 /** What can go wrong with the system's fonts, and how to settle it for good: one text for all animations of a build. */
-export function systemFonts(all: Letters[], place: Place): string | undefined {
+export function systemFonts(all: Letters[], place: Place, how?: Saving): string | undefined {
   const used = grouped(all.filter(({ path, system }) => path && system))
   if (!used.length) return
   const one = used.length < 2
   const strict = [...new Set(all.filter(({ system, strict }) => system && strict).map(({ name }) => name))]
   const free = all.some(({ system, strict }) => system && !strict)
   const { folder, config } = home(place, true)
+  const names = [...new Set(used.flatMap(({ names }) => names))]
+  const ways = how === 'end' ? `let this build save the letters in the animation${names.length < 2 ? '' : 's'}, which it offers when it is done, or ` : how === 'build' ? 'run a build in a terminal, which offers to save the letters in the animation, or ' : ''
   return [
     ...(one ? [`${list(used[0]!.names)}: text in the system font "${used[0]!.font}" (${used[0]!.path}).`] : ['System fonts in animations:', ...used.map(({ font, path, names }) => `  "${font}" (${path}) in ${list(names)}`)]),
     `A machine without ${one ? 'it' : 'one of them'}, CI for example, ${[free && 'gives the pages of such an animation the full engine instead', strict.length && `fails to build ${list(strict)}, because ${strict.length < 2 ? 'its import asks' : 'their imports ask'} for a compiled file`].filter(Boolean).join(', and ')}.`,
-    `To get the same result everywhere, add the font${one ? '' : 's'} to the project. If ${one ? 'its license allows' : 'their licenses allow'} copies (those of fonts that come with Windows or macOS usually do not)${(place.platform ?? process.platform) === 'win32' ? ', in PowerShell' : ''}:`,
-    `  ${copies([...new Set(used.map(({ path }) => path!))], folder, place)}`,
+    `To get the same result everywhere, ${ways}put a font file whose license allows it into ${folder}${config ? ' and name that in the config:' : '.'}`,
     ...(config ? [`  ${config}`] : []),
+    ...(how === 'key' ? [`Or press g + enter to save ${one ? 'its' : 'their'} letters in ${list(names)}.`] : []),
   ].join('\n')
 }
 
@@ -273,6 +244,6 @@ export function missingFonts(all: Letters[], place: Place): string | undefined {
       : [`No file for these fonts ${where}, so only the full engine can show them:`, ...missing.map(({ font, url, names }) => `  "${font}" in ${list(names)}${at(url)}`)]),
     `To have ${them} compiled, put the font file${missing.length < 2 ? '' : 's'} (TTF, OTF, WOFF or WOFF2) into ${folder}${config ? ' and name that in the config:' : '.'}`,
     ...(config ? [`  ${config}`] : []),
-    allowed ? `Where the font is installed, a build says which file it is, with a command that copies it.` : `Or "allowSystemFonts: true" in the option "fonts" takes ${them} from a system that has ${them}.`,
+    allowed ? `Where the font is installed, a build says which file it is, and offers to save its letters in the animation.` : `Or "allowSystemFonts: true" in the option "fonts" takes ${them} from a system that has ${them}.`,
   ].join('\n')
 }

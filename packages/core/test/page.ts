@@ -1,5 +1,7 @@
 import type { Page } from '@playwright/test'
+import sharp from 'sharp'
 import type {} from '../src/element.ts'
+import { ALBUM } from './cases.ts'
 
 /** What a page asks for and complains about. */
 export function watch(page: Page) {
@@ -13,6 +15,33 @@ export function watch(page: Page) {
   return { asked, wrong, wasm: () => asked.filter((url) => /\.wasm$/.test(url)) }
 }
 
+/** The color in the middle of an element, as red, green and blue. */
+export async function middle(page: Page, what: string) {
+  const { data, info } = await sharp(await page.locator(what).screenshot()).raw().toBuffer({ resolveWithObject: true })
+  const at = (Math.floor(info.height / 2) * info.width + Math.floor(info.width / 2)) * info.channels
+  return [...data.subarray(at, at + 3)]
+}
+
 /** What became of each animation. */
 export const kinds = (page: Page) =>
   page.evaluate(() => [...document.querySelectorAll('bloddie-player')].map((it) => [it.id, it.hasAttribute('data-css') ? (it.getAnimations({ subtree: true }).length ? 'css' : 'still') : !it.player?.info ? 'nothing' : /\.bin$|^data:/.test(it.getAttribute('src')!) ? 'compiled' : 'engine']))
+
+/**
+ * Which image of the album is on the canvas, again and again since the first one: `-1` for none, or for another. It is the
+ * worker that tells, see `EYES` in serve.ts, as Firefox does not let the page read such a canvas.
+ */
+export async function look(page: Page) {
+  await page.addInitScript((album) => {
+    const seen: number[] = ((window as any).seen = [])
+    new BroadcastChannel('seen').onmessage = ({ data: [r, g, b, a] }) => {
+      if (a || seen.length) seen.push(album.findIndex((color) => a === 255 && [r, g, b].every((x, i) => Math.abs(x - color[i]!) < 50)))
+    }
+  }, ALBUM)
+  return () => page.evaluate(() => (window as any).seen as number[])
+}
+
+/** Tells at which frame the first animation is. */
+export async function follow(page: Page) {
+  await page.evaluate(() => document.querySelector('bloddie-player')!.player!.on('frame', (frame) => ((window as any).frame = frame)))
+  return () => page.evaluate(() => (window as any).frame ?? 0)
+}

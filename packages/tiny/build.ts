@@ -41,7 +41,8 @@ const replace = (files: Record<string, string>): Plugin => ({
 })
 /** For the pages, and with `test/draw.ts` for whoever wants to see single frames. */
 const worker = (name: string) => {
-  const files = { 'engine.ts': `${name}.ts`, 'load.ts': name.includes('images') ? 'load-images.ts' : 'load.ts', ...(name.startsWith('canvas') && { 'animation.ts': 'painter.ts' }) }
+  const more = name.includes('images') ? '-images' : ''
+  const files = { 'engine.ts': name === 'raster' ? 'engine.ts' : `${name}.ts`, 'load.ts': `load${more}.ts`, ...(name.startsWith('canvas') && { 'animation.ts': `painter${more}.ts` }) }
   return build({ ...common, entryPoints: { [name]: `${player}/worker/main.ts`, [`${name}.test`]: 'test/draw.ts' }, plugins: [replace(files)] })
 }
 

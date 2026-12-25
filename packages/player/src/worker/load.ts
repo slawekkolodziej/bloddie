@@ -18,8 +18,11 @@ export const loadImages = (): Promise<typeof import('./images.ts')> => script(ne
 export type Part = keyof typeof moduleUrls
 export const parts = /* @__PURE__ */ Object.keys(moduleUrls) as Part[]
 
-/** A file without a module it needs is better than one that keeps waiting for it. */
-const MODULE_TIMEOUT_MS = 10_000
+/**
+ * A file without a module it needs is better than one that keeps waiting for it. This is a third of the wait: when the
+ * screen of a phone was off, a timer is due at once, and then the others still give the module its time.
+ */
+const MODULE_TIMEOUT_MS = 3000
 
 export const compiled = new Map<string, Promise<WebAssembly.Module>>()
 /** What the page downloads for the worker. */
@@ -35,11 +38,22 @@ export function take(url: string) {
   return what
 }
 
-/** The promise kept under `key`, or a new one. A failed one is forgotten, so that the next caller tries again. */
+/** Resolves to the same time, so that another pause can follow with `then(pause)`. */
+const pause = (ms: number) => new Promise<number>((done) => setTimeout(done, ms, ms))
+
+/**
+ * The promise kept under `key`, or a new one. A failed one is forgotten, so that the next caller tries again. But first
+ * there are two more tries, since downloads break off when a phone sleeps. What a server says is final: only that is a
+ * plain Error.
+ */
 export function once<K, V>(kept: Map<K, Promise<V>>, key: K, make: () => Promise<V>): Promise<V> {
   let promise = kept.get(key)
   if (!promise) {
-    kept.set(key, (promise = make()))
+    const again = (error: Error) => {
+      if (error.constructor === Error) throw error
+      return pause(500).then(make)
+    }
+    kept.set(key, (promise = make().catch(again).catch(again)))
     promise.catch(() => kept.delete(key))
   }
   return promise
@@ -72,8 +86,9 @@ export async function instantiate(wasmUrl: string | undefined): Promise<Core> {
   return {
     exports: exports as unknown as Exports,
     async extend(part) {
-      const late = new Promise<never>((_, reject) => setTimeout(reject, MODULE_TIMEOUT_MS, new Error('timed out')))
-      await WebAssembly.instantiate(await Promise.race([load(urlOf(part, wasmUrl)), late]), { [build]: exports })
+      const module = await Promise.race([load(urlOf(part, wasmUrl)), pause(MODULE_TIMEOUT_MS).then(pause).then(pause)])
+      if (!(module instanceof WebAssembly.Module)) throw new Error('timeout')
+      return WebAssembly.instantiate(module, { [build]: exports })
     },
   }
 }
@@ -88,7 +103,6 @@ export function acquire(url: string): Promise<Uint8Array> {
 }
 
 export function release(url: string) {
-  const left = users.get(url)! - 1
-  users.set(url, left)
-  if (!left) files.delete(url)
+  users.set(url, users.get(url)! - 1)
+  if (!users.get(url)) files.delete(url)
 }

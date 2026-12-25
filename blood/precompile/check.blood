@@ -23,8 +23,8 @@ pub struct Pair {
     layers: f32
 }
 
-/// `order`: which of its images the file has.
-pub fn Pair.new(comp: model.Comp, file: [u8], order: Vec<u32>) -> Pair {
+/// `pictures`: the files of images, for the shapes they really have. `tints`: copies of images that the file has.
+pub fn Pair.new(comp: model.Comp, file: [u8], pictures: Vec<Picture>, tints: Tints) -> Pair {
     let k = SIDE / geom.max(comp.width, comp.height)
     let (w, h) = (geom.max(comp.width * k, 1.0).round(), geom.max(comp.height * k, 1.0).round())
     let ev = eval.Evaluator.new()
@@ -33,10 +33,24 @@ pub fn Pair.new(comp: model.Comp, file: [u8], order: Vec<u32>) -> Pair {
     let player = tiny.Player.new(file)
     for i in 0..comp.images.len() {
         let m = comp.images[i]
-        let (w, h) = (stand_in(m.width), stand_in(m.height))
-        let px = pattern(w, h)
-        surface.set_image(i.to_u32(), w, h, px.view_of())
-        for k in 0..order.len() { if order[k] == i.to_u32() { player.set_image(k.to_u32(), w, h, px.view_of()) } }
+        // A player draws all of the file, the engine as much from its middle as has the shape that the animation says.
+        let place = geom.vec2(geom.max(m.width, 1.0), geom.max(m.height, 1.0))
+        let all = place
+        for p in pictures { if p.index == i.to_u32() { if size_in(p.data) is .Some(size) { all = size } } }
+        let part = place.scale(geom.min(all.x / place.x, all.y / place.y))
+        let (w, h) = (stand_in(place.x), stand_in(place.y))
+        surface.set_image(i.to_u32(), w, h, pattern(w, h, part.x / all.x, part.y / all.y).view_of())
+        // As many pixels for the same part.
+        w = stand_in(w.to_f32() * all.x / part.x)
+        h = stand_in(h.to_f32() * all.y / part.y)
+        let px = pattern(w, h, 1.0, 1.0)
+        player.set_image(i.to_u32(), w, h, px.view_of())
+        for k in 0..tints.all.len() {
+            if tints.all[k].image != i.to_u32() { continue }
+            let copy = px.clone()
+            for x in tints.all[k].steps { let _ = paint_over(mut copy, code_of(x.kind), x.v) }
+            player.set_image(tints.count + k.to_u32(), w, h, copy.view_of())
+        }
     }
     let view = geom.Mat { a: k, b: 0.0, c: 0.0, d: k, tx: (w - comp.width * k) * 0.5, ty: (h - comp.height * k) * 0.5 }
     Pair { comp: comp.clone(), ev: move ev, list: dlist.List.new(), renderer: raster.Renderer.new(), surface: move surface, player: move player, view, w: w.to_u32(), h: h.to_u32(), shown: 0.0, area: 0.0, layers: 0.0 }
@@ -62,25 +76,31 @@ pub fn Pair.show(mut p: Pair, t: f32) -> (Vec<u8>, Vec<u8>) {
     (a, b)
 }
 
-/// From which frame on the file, whose `order` this is, needs each of its images. `times`: when something in it changes.
-/// Whole frames alone would miss what comes and goes between them.
-pub fn Pair.arrivals(mut p: Pair, order: Vec<u32>, move times: Vec<f32>, mut pictures: Vec<flat.Picture>) {
+/// How many frames after the first one the file needs each of the images that it has, which are those `shown`. `times`:
+/// when something in it changes. Whole frames alone would miss what comes and goes between them.
+pub fn Pair.arrivals(mut p: Pair, move times: Vec<f32>, shown: Vec<bool>) -> Vec<Option<f32>> {
     let (from, to) = (p.comp.in_point, p.comp.out_point)
     let (w, h) = (geom.max(p.comp.width, 1.0).ceil().to_u32(), geom.max(p.comp.height, 1.0).ceil().to_u32())
     let t = from
     while t < to { times.push(t); t += 1.0 }
     times.sort_by(ordered)
-    for i in order { pictures[i].first = to }
-    let (left, before) = (order.len(), from)
+    // Those that are never found come last.
+    let out: Vec<Option<f32>> = [if x { .Some(to - from) } else { .None } for x in shown]
+    let left: u64 = 0
+    for x in shown { if x { left += 1 } }
+    let before = from
     for t in times {
         if left == 0 { break }
         if t < from || t >= to { continue }
         for k in p.player.images_at(t, w, h) {
+            if out[k] != .Some(to - from) { continue }
             // It may have come at any time since then.
-            if pictures[order[k]].first == to { pictures[order[k]].first = if t == from { from } else { before + 0.016 }; left -= 1 }
+            out[k] = .Some(before - from)
+            left -= 1
         }
         before = t
     }
+    out
 }
 
 /// How far off each moment is, as a multiple of what the harness allows. Every round looks at others, so that a file
@@ -108,13 +128,16 @@ priv fn apart(w: u32, h: u32, move a: Vec<u8>, move b: Vec<u8>) -> f32 {
 /// How large what stands in for an image is.
 priv fn stand_in(side: f32) -> u32 { geom.clamp(side, 1.0, 256.0).to_u32() }
 
-/// Stands in for an image, whose pixels are for the browser to read. Every place in it looks different.
-priv fn pattern(w: u32, h: u32) -> Vec<u8> {
+/// Stands in for an image, whose pixels are for the browser to read. Every place in it looks different. These are the
+/// `w` by `h` pixels of its middle, which is `across` of its width and `down` of its height.
+priv fn pattern(w: u32, h: u32, across: f32, down: f32) -> Vec<u8> {
     let px: Vec<u8> = []
     for y in 0..h { for x in 0..w {
-        px.push((x * 255 / w).to_u8())
-        px.push((y * 255 / h).to_u8())
-        px.push(if (x * 12 / w + y * 12 / h) % 2 == 0 { 200 } else { 40 })
+        let u = 0.5 + ((x.to_f32() + 0.5) / w.to_f32() - 0.5) * across
+        let v = 0.5 + ((y.to_f32() + 0.5) / h.to_f32() - 0.5) * down
+        px.push((u * 255.0).to_u8())
+        px.push((v * 255.0).to_u8())
+        px.push(if ((u * 12.0).to_u32() + (v * 12.0).to_u32()) % 2 == 0 { 200 } else { 40 })
         px.push(255)
     } }
     px

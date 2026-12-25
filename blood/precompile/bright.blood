@@ -1,0 +1,221 @@
+/// Mattes by brightness as mattes by opacity, which is all that players of compiled files know: what is in one becomes
+/// as opaque as it is bright. White is that already. Anything else takes away what is below it first and then adds its own
+/// part, which comes to exactly the brightness of what would be there: b * a + below * (1 - a).
+namespace precompile
+
+/// As raster has it for mattes.
+priv const BRIGHT: [f32; 3] = [77.0 / 256.0, 151.0 / 256.0, 28.0 / 256.0]
+/// More than this is white.
+priv const WHITE: f32 = 0.998
+
+/// Turns all of them that can be.
+pub fn by_opacity(mut l: dlist.List) {
+    let i: u64 = 0
+    // Those in others come first.
+    while i < l.ops.len() {
+        if l.ops[i] is .PopMatte { mode } && (mode == .Luma || mode == .LumaInverted) {
+            let start = start_of(l.ops, i)
+            let (old, new, under) = (std.slice.to_vec(l.ops[start + 1..i]), (move head_of(l.ops, start + 1)), false)
+            if brightened(mut l, old, 0, old.len(), mut new, mut under) {
+                new.push(.PopMatte { mode: if mode == .Luma { .Alpha } else { .AlphaInverted } })
+                let next = new.len()
+                for k in i + 1..l.ops.len() { new.push(l.ops[k]) }
+                l.ops = move new
+                i = next
+                continue
+            }
+        }
+        i += 1
+    }
+}
+
+priv fn head_of(ops: Vec<dlist.Op>, n: u64) -> Vec<dlist.Op> { std.slice.to_vec(ops[0..n]) }
+
+priv fn is_open(op: dlist.Op) -> bool { op is .Push { .. } || op is .PushClip { .. } }
+
+/// Where what ends at `i` begins, and the other way round.
+priv fn start_of(ops: Vec<dlist.Op>, i: u64) -> u64 {
+    let (k, depth) = (i, 1u64)
+    while depth > 0 && k > 0 {
+        k -= 1
+        if is_open(ops[k]) { depth -= 1 } else if !(ops[k] is .Fill { .. } || ops[k] is .Image { .. }) { depth += 1 }
+    }
+    k
+}
+priv fn end_of(ops: Vec<dlist.Op>, i: u64) -> u64 {
+    if !is_open(ops[i]) { return i }
+    let (k, depth) = (i, 1u64)
+    while depth > 0 && k + 1 < ops.len() {
+        k += 1
+        if is_open(ops[k]) { depth += 1 } else if !(ops[k] is .Fill { .. } || ops[k] is .Image { .. }) { depth -= 1 }
+    }
+    k
+}
+
+/// Writes `old[from..to]` into `out` with opacity for brightness, and answers whether that can be. `under`: whether there is
+/// something below it.
+priv fn brightened(mut l: dlist.List, old: Vec<dlist.Op>, from: u64, to: u64, mut out: Vec<dlist.Op>, mut under: bool) -> bool {
+    let i = from
+    // A ramp over all that a layer has, the usual way to a soft matte. Of what is below it only the opacity is left.
+    let over = flooded(l, old, from, to)
+    while i < over {
+        out.push(old[i])
+        i += 1
+    }
+    if over > from && old[over] is .Fill { path, rule, paint, bounds, .. } {
+        let own = opaque(mut l, paint)
+        out.push(.Fill { path, rule, paint: own, blend: .DstIn, bounds })
+        under = true
+        i += 1
+    }
+    while i < to {
+        let end = end_of(old, i)
+        let kept = match old[end] {
+            .PopMatte { .. } => true
+            .Fill { blend, .. } | .Pop { blend, .. } => blend == .DstOut || blend == .DstIn || is_white(l, old, i, end)
+            _ => false
+        }
+        if kept {
+            for k in i..end + 1 { out.push(old[k]) }
+            // What only takes away leaves nothing to be under.
+            under = under || !(old[end] is .PopMatte { .. })
+        } else {
+            match old[end] {
+                .PopClip => {
+                    let at = only_fill(old, i)
+                    if at == i {
+                        out.push(old[i])
+                        if !brightened(mut l, old, i + 1, end, mut out, mut under) { return false }
+                        out.push(old[end])
+                    } else if !dimmed(mut l, old, i, at, end, mut out, mut under) { return false }
+                }
+                .Fill { .. } => { if !dimmed(mut l, old, i, i, i, mut out, mut under) { return false } }
+                .Pop { alpha, blend, fx, bounds } => {
+                    if blend != .Normal && blend != .Add { return false }
+                    for k in fx.at..fx.at + fx.len { if !(l.fx[k] is .Blur { .. }) { return false } }
+                    if under && blend == .Normal {
+                        for k in i..end { out.push(old[k]) }
+                        out.push(.Pop { alpha, blend: .DstOut, fx, bounds })
+                    }
+                    out.push(old[i])
+                    let own = false
+                    if !brightened(mut l, old, i + 1, end, mut out, mut own) { return false }
+                    out.push(.Pop { alpha, blend: if under { .Add } else { .Normal }, fx, bounds })
+                    under = true
+                }
+                _ => return false
+            }
+        }
+        i = end + 1
+    }
+    true
+}
+
+/// Where the last opaque color is that covers all before it, but only that, or `from` if there is none.
+priv fn flooded(l: dlist.List, ops: Vec<dlist.Op>, from: u64, to: u64) -> u64 {
+    let (i, last) = (from, from)
+    while i < to {
+        if ops[i] is .Fill { paint, blend: .Atop, .. } {
+            let whole = match l.paints[paint] {
+                .Solid { color } => color.a > 0.998
+                .Linear { stops, alpha, .. } | .Radial { stops, alpha, .. } => { let all = alpha > 0.998; for k in stops.at..stops.at + stops.len { if l.stops[k].color.a < 0.998 { all = false } }; all }
+                _ => false
+            }
+            if whole { last = i }
+        }
+        i = end_of(ops, i) + 1
+    }
+    last
+}
+
+/// One path, at `at` in `old[from..=to]`, whose rest says what it is.
+priv fn dimmed(mut l: dlist.List, old: Vec<dlist.Op>, from: u64, at: u64, to: u64, mut out: Vec<dlist.Op>, mut under: bool) -> bool {
+    let .Fill { path, rule, paint, blend, bounds } = old[at] else { return false }
+    if blend == .DstOut || blend == .DstIn || is_white(l, old, at, at) {
+        for k in from..to + 1 { out.push(old[k]) }
+        under = true
+        return true
+    }
+    if blend != .Normal && blend != .Add || l.paints[paint] is .Stencil { .. } { return false }
+    if under && blend == .Normal { for k in from..to + 1 { out.push(if k == at { dlist.Op.Fill { path, rule, paint, blend: .DstOut, bounds } } else { old[k] }) } }
+    let own = opaque(mut l, paint)
+    for k in from..to + 1 { out.push(if k == at { dlist.Op.Fill { path, rule, paint: own, blend: if under { .Add } else { .Normal }, bounds } } else { old[k] }) }
+    under = true
+    true
+}
+
+/// Where the one path is that notes are about, or `i`.
+priv fn only_fill(ops: Vec<dlist.Op>, i: u64) -> u64 {
+    let k = i
+    while ops[k] is .PushClip { path, .. } && path.pts.len == 0 && path.verbs.len > 0 && k + 1 < ops.len() {
+        if ops[k + 1] is .Fill { .. } { return if ops[k + 2] is .PopClip { k + 1 } else { i } }
+        if !(ops[k + 1] is .PushClip { .. }) || end_of(ops, k + 1) + 1 != end_of(ops, k) { return i }
+        k += 1
+    }
+    i
+}
+
+priv fn brightness_of(c: dlist.Color) -> f32 { c.r * BRIGHT[0] + c.g * BRIGHT[1] + c.b * BRIGHT[2] }
+
+/// Whether all that has a color is white.
+priv fn is_white(l: dlist.List, ops: Vec<dlist.Op>, from: u64, to: u64) -> bool {
+    let i = from
+    while i <= to {
+        if i > from && ops[i] is .Push { .. } {
+            let end = end_of(ops, i)
+            if ops[end] is .PopMatte { .. } { i = end + 1; continue }
+        }
+        match ops[i] {
+            .Image { .. } | .PopMap { .. } => return false
+            .Fill { paint, blend, .. } => {
+                if blend == .DstOut || blend == .DstIn { i += 1; continue }
+                if blend != .Normal && blend != .Add { return false }
+                match l.paints[paint] {
+                    .Solid { color } => { if brightness_of(color) < WHITE { return false } }
+                    .Linear { stops, .. } | .Radial { stops, .. } => { for k in stops.at..stops.at + stops.len { if brightness_of(l.stops[k].color) < WHITE { return false } } }
+                    _ => return false
+                }
+            }
+            .Pop { blend, fx, .. } => {
+                if blend != .Normal && blend != .Add && blend != .DstOut && blend != .DstIn { return false }
+                for k in fx.at..fx.at + fx.len {
+                    match l.fx[k] { .Blur { .. } => {}, .Shadow { color, .. } => { if brightness_of(color) < WHITE { return false } }, _ => return false }
+                }
+            }
+            _ => {}
+        }
+        i += 1
+    }
+    true
+}
+
+/// The paint in white, as opaque as it was bright.
+priv fn opaque(mut l: dlist.List, paint: u32) -> u32 {
+    let new: dlist.Paint = match l.paints[paint] {
+        .Solid { color } => dlist.Paint.Solid { color: lit(color) }
+        .Linear { inv, stops, alpha } => .Linear { inv, stops: lit_ramp(mut l, stops), alpha }
+        .Radial { inv, stops, alpha, focal } => .Radial { inv, stops: lit_ramp(mut l, stops), alpha, focal }
+        x => x
+    }
+    l.add_paint(new)
+}
+
+priv fn lit(c: dlist.Color) -> dlist.Color { dlist.Color { r: 1.0, g: 1.0, b: 1.0, a: brightness_of(c) * c.a } }
+
+priv fn lit_ramp(mut l: dlist.List, s: dlist.Span) -> dlist.Span {
+    let old = std.slice.to_vec(l.stops[s.at.to_u64()..s.at.to_u64() + s.len.to_u64()])
+    // It is a line unless both change.
+    let clear = false
+    for x in old { if x.color.a < 0.998 { clear = true } }
+    let (at, pieces) = (l.stops.len().to_u32(), if clear { PIECES } else { 1u64 })
+    for i in 0..old.len() {
+        let x = old[i]
+        l.stops.push(dlist.Stop { at: x.at, color: lit(x.color) })
+        if i + 1 == old.len() || old[i + 1].at - x.at < 0.001 { continue }
+        for k in 1..pieces {
+            let t = k.to_f32() / pieces.to_f32()
+            l.stops.push(dlist.Stop { at: between(x.at, old[i + 1].at, t), color: lit(mixed(x.color, old[i + 1].color, t)) })
+        }
+    }
+    dlist.Span { at, len: l.stops.len().to_u32() - at }
+}

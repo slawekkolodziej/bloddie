@@ -1,4 +1,4 @@
-import { createReadStream, existsSync, statSync } from 'node:fs'
+import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs'
 import { createServer, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { extname, join } from 'node:path'
@@ -19,4 +19,51 @@ export async function serve(folder: string, slowly?: (file: string, response: Se
   })
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
   return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`, close: () => (server.closeAllConnections(), server.close()) }
+}
+
+/** At the end of the script of a worker: says what color the middle of its canvas has. */
+const EYES = `
+;{
+  const { getContext } = OffscreenCanvas.prototype
+  const contexts = new Map()
+  let canvas
+  OffscreenCanvas.prototype.getContext = function (...how) {
+    const context = getContext.apply(this, how)
+    contexts.set(this, context)
+    return context
+  }
+  addEventListener('message', ({ data }) => {
+    for (const [op, , , given] of data) if (op === 2 && given) canvas = given
+  })
+  const channel = new BroadcastChannel('seen')
+  setInterval(() => {
+    const context = contexts.get(canvas)
+    if (context) channel.postMessage([...context.getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data])
+  }, 8)
+}`
+
+/** A host that sends animations only as far as the test says. In small parts, as WebKit keeps the last one to itself until the next is there. `more`: goes to the end of the worker's script. */
+export async function drip(folder: string, more = '') {
+  let part = 0
+  const { url, close } = await serve(folder, (file, response) => {
+    if (/(raster|canvas)-images[^/]*\.js$/.test(file)) return response.end(readFileSync(file, 'utf8') + EYES + more), true
+    if (!file.endsWith('.bin')) return false
+    const data = readFileSync(file)
+    let at = 0
+    response.flushHeaders()
+    const timer = setInterval(() => {
+      if (at < data.length * part) response.write(data.subarray(at, (at += 5000)))
+      if (at < data.length && part >= 0) return
+      clearInterval(timer)
+      if (part < 0) response.destroy()
+      else response.end()
+    }, 2)
+    return true
+  })
+  return {
+    url,
+    close,
+    /** Less than nothing breaks it off. */
+    send: (upTo: number) => void (part = upTo),
+  }
 }

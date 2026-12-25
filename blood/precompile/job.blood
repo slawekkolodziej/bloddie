@@ -24,6 +24,9 @@ pub struct Job {
     priv looked: bool
     /// What `slots` says.
     priv named: str
+    /// Copies of images with other colors, and when the last `film` needs each image, those included, if ever.
+    priv tints: Tints
+    priv arrivals: Vec<Option<f32>>
     /// The answer of the last call that has one.
     priv out: Vec<u8>
 }
@@ -56,7 +59,7 @@ pub fn open(data: [u8]) -> u64 {
         }
     }
     let assets = std.mem.replace(mut anim.assets, [])
-    let job = Job { anim: move anim, pictures: [], problem, fonts: [], enclosed: [], words: [], looked: false, named: "", out: [] }
+    let job = Job { tints: Tints.new(anim.comp, []), arrivals: [], anim: move anim, pictures: [], problem, fonts: [], enclosed: [], words: [], looked: false, named: "", out: [] }
     for a in assets { if a.kind == .Image { put_picture(mut job, a.index, a.data.clone()) } else { job.enclosed.push(Picture { index: a.index, data: a.data.clone() }) } }
     for i in 0..job.anim.comp.images.len().to_u32() { embed(mut job, data, i) }
     match move std.hot.try_box_new_shared_with_key<Job>(move job, JOB) { .Ok(h) => h, .Err(_) => 0 }

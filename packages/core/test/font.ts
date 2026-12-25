@@ -18,6 +18,9 @@ export interface Letters {
   letters?: Record<string, [x: number, y: number][]>
   /** How much closer two of them are, by both. */
   pairs?: Record<string, number>
+  /** What it says about its license, by their numbers in `name`, and in `fsType`. */
+  says?: Partial<Record<0 | 13 | 14, string>>
+  embedding?: number
 }
 
 const LETTERS: Letters['letters'] = {
@@ -28,7 +31,7 @@ const LETTERS: Letters['letters'] = {
 }
 const ADVANCE = 600
 
-function tables({ family = 'Sample', style = 'Regular', weight = 400, letters = LETTERS!, pairs = { AV: -200 } }: Letters) {
+function tables({ family = 'Sample', style = 'Regular', weight = 400, letters = LETTERS!, pairs = { AV: -200 }, says = {}, embedding = 0 }: Letters) {
   const all = Object.entries(letters).sort(([a], [b]) => a.codePointAt(0)! - b.codePointAt(0)!)
   const glyphs = all.map(([, corners]) => {
     if (!corners.length) return Buffer.alloc(0)
@@ -41,12 +44,12 @@ function tables({ family = 'Sample', style = 'Regular', weight = 400, letters = 
   for (const { length } of glyphs) places.push(places.at(-1)! + length)
   const codes = all.map(([c]) => c.codePointAt(0)!)
   const n = codes.length + 1
-  const names = [[1, family], [2, style], [4, `${family} ${style}`], [6, `${family}-${style}`.replace(/ /g, '')]] as const
+  const names = Object.entries({ 1: family, 2: style, 4: `${family} ${style}`, 6: `${family}-${style}`.replace(/ /g, ''), ...says }).map(([id, text]) => [Number(id), text] as const)
   const texts = names.map(([, text]) => Buffer.from(text, 'utf16le').swap16())
   const both = Object.entries(pairs).map(([two, by]) => [codes.indexOf(two.charCodeAt(0)) + 1, codes.indexOf(two.charCodeAt(1)) + 1, by] as const).sort(([a, b], [c, d]) => a - c || b - d)
   return {
     counts: all.map(([, corners]) => corners),
-    'OS/2': Buffer.concat([words(4, ADVANCE, weight, 5), Buffer.alloc(60), words(700, -300, 0, 700, 300), Buffer.alloc(18)]),
+    'OS/2': Buffer.concat([words(4, ADVANCE, weight, 5, embedding), Buffer.alloc(58), words(700, -300, 0, 700, 300), Buffer.alloc(18)]),
     cmap: Buffer.concat([words(0, 1, 3, 1), long(12), words(4, 16 + n * 8, 0, n * 2, ...search(n, 2), ...codes, 0xffff, 0, ...codes, 0xffff, ...codes.map((c, i) => i + 1 - c), 1, ...Array(n).fill(0))]),
     glyf: Buffer.concat(glyphs),
     head: Buffer.concat([long(0x10000, 0x10000, 0, 0x5f0f3cf5), words(0, 1000), Buffer.alloc(16), words(0, 0, 700, 700, 0, 8, 2, 1, 0)]),

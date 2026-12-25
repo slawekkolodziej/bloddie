@@ -1,16 +1,16 @@
 /** `convert` in threads of their own, so that no file can stop a build or a development server: not for long, and not for good. */
 import { availableParallelism } from 'node:os'
 import { Worker } from 'node:worker_threads'
-import { compiler, type Converted, type ConvertOptions } from './convert.ts'
+import { compiler, type Converted, type ConvertOptions, type Step } from './convert.ts'
 
 /** The slowest file of the corpus takes a quarter of that. A slow machine gets some room, and an endless loop an end. */
 const MOST_MS = 60_000
 const MOST_THREADS = Math.max(1, Math.min(4, availableParallelism() - 1))
 
 /** What a thread is asked. */
-export type Job = { source: Uint8Array; options: Omit<ConvertOptions, 'load'>; loads: boolean } | { data: Uint8Array | undefined }
-/** What it says: that it needs an image, or how it went. */
-export type Reply = { path: string } | { done: Converted } | { problem: string }
+export type Job = { source: Uint8Array; options: Omit<ConvertOptions, 'load' | 'paint'>; loads: boolean; paints: boolean } | { data: Uint8Array | undefined }
+/** What it says: that it needs an image, or one with other colors, or how it went. */
+export type Reply = { path: string } | { image: Uint8Array; steps: Step[] } | { done: Converted } | { problem: string }
 
 const idle: Worker[] = []
 let busy = 0
@@ -24,7 +24,7 @@ function start() {
 }
 
 /** As `convertHere`, but it also fails after a minute, or if it takes more memory than there is. */
-export async function convert(source: Uint8Array, { load, ...options }: ConvertOptions = {}, most = MOST_MS): Promise<Converted> {
+export async function convert(source: Uint8Array, { load, paint, ...options }: ConvertOptions = {}, most = MOST_MS): Promise<Converted> {
   if (busy >= MOST_THREADS) await new Promise<void>((go) => waiting.push(go))
   else busy++
   const worker = idle.pop() ?? start()
@@ -36,13 +36,16 @@ export async function convert(source: Uint8Array, { load, ...options }: ConvertO
       worker.on('error', reject)
       worker.on('exit', () => reject(new Error('its thread has ended')))
       worker.on('message', async (reply: Reply) => {
-        if ('path' in reply) return worker.postMessage({ data: await Promise.resolve(load!(reply.path)).catch(() => undefined) } satisfies Job)
+        if ('path' in reply || 'image' in reply) {
+          const wanted = 'path' in reply ? load!(reply.path) : paint!(reply.image, reply.steps)
+          return worker.postMessage({ data: await Promise.resolve(wanted).catch(() => undefined) } satisfies Job)
+        }
         fine = true
         if ('done' in reply) resolve(reply.done)
         else reject(new Error(reply.problem))
       })
       worker.ref()
-      worker.postMessage({ source, options, loads: !!load } satisfies Job)
+      worker.postMessage({ source, options, loads: !!load, paints: !!paint } satisfies Job)
     })
   } finally {
     clearTimeout(timer)

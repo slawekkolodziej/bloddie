@@ -84,6 +84,8 @@ pub struct Album {
     priv served: bool
     /// The current frame cannot be drawn yet.
     pub waits: bool
+    /// It was to be drawn while it lacked an image, and still is.
+    priv due: bool
     /// Something was drawn, so from then on later images count as well.
     pub painted: bool
     pub away: bool
@@ -92,7 +94,7 @@ pub struct Album {
 pub fn Album.new() -> Album {
     Album {
         looked: [], left: 0, calm: 0.0, crowd: 0.0, crowd_halved: 0.0, home: 0, modules: 0, stale: true, since: std.f64.NAN
-        scale: 1.0, scaled: false, served: false, waits: false, painted: false, away: false
+        scale: 1.0, scaled: false, served: false, waits: false, due: false, painted: false, away: false
     }
 }
 

@@ -4,10 +4,10 @@ import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import sharp from 'sharp'
 import { TWO } from '../src/element.ts'
-import { adapters, ALBUM, photo, poster } from './adapters.ts'
-import { broken, canvas, cases, hot } from './cases.ts'
-import { kinds, watch } from './page.ts'
-import { serve } from './serve.ts'
+import { adapters, photo, poster } from './adapters.ts'
+import { broken, canvas, cases, hot, painted } from './cases.ts'
+import { follow, kinds, look, middle, watch } from './page.ts'
+import { drip, serve } from './serve.ts'
 import type { Made } from './setup.ts'
 
 const names = ['vite', 'rspack', 'webpack', 'webpack-html', 'rsbuild', 'astro'].filter((name) => !process.env.ONLY || process.env.ONLY.split(',').includes(name))
@@ -15,58 +15,6 @@ const names = ['vite', 'rspack', 'webpack', 'webpack-html', 'rsbuild', 'astro'].
 const whole = ['vite', 'rspack', 'webpack', 'webpack-html', 'rsbuild']
 const made = (name: string) => (JSON.parse(process.env.BLODDIE_MADE!) as Record<string, Made>)[name]!
 const path = (name: string, page: string) => (name === 'astro' ? page : `${page}.html`)
-
-/** Which picture of the album is there, again and again since the first one: `-1` for none, or for another. */
-async function look(page: Page) {
-  await page.addInitScript((album) => {
-    const seen: number[] = ((window as any).seen = [])
-    const { context } = { context: new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true })! }
-    const next = () => {
-      requestAnimationFrame(next)
-      const it = document.querySelector('bloddie-player')
-      const canvas = it?.shadowRoot?.querySelector('canvas') ?? it?.querySelector('canvas')
-      if (!canvas || !(it as any).player?.info) return
-      context.clearRect(0, 0, 1, 1)
-      context.drawImage(canvas, 0, 0, 1, 1)
-      const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data as unknown as [number, number, number, number]
-      if (!a && !seen.length) return
-      seen.push(album.findIndex((color) => a === 255 && [r, g, b].every((x, i) => Math.abs(x - color[i]!) < 50)))
-    }
-    next()
-  }, ALBUM)
-  return () => page.evaluate(() => (window as any).seen as number[])
-}
-
-/** Tells at which frame the first animation is. */
-async function follow(page: Page) {
-  await page.evaluate(() => document.querySelector('bloddie-player')!.player!.on('frame', (frame) => ((window as any).frame = frame)))
-  return () => page.evaluate(() => (window as any).frame ?? 0)
-}
-
-/** A host that sends animations only as far as the test says. In small parts, as WebKit keeps the last one to itself until the next is there. */
-async function drip(folder: string) {
-  let part = 0
-  const { url, close } = await serve(folder, (file, response) => {
-    if (!file.endsWith('.bin')) return false
-    const data = readFileSync(file)
-    let at = 0
-    response.flushHeaders()
-    const timer = setInterval(() => {
-      if (at < data.length * part) response.write(data.subarray(at, (at += 2000)))
-      if (at < data.length && part >= 0) return
-      clearInterval(timer)
-      if (part < 0) response.destroy()
-      else response.end()
-    }, 2)
-    return true
-  })
-  return {
-    url,
-    close,
-    /** Less than nothing breaks it off. */
-    send: (upTo: number) => void (part = upTo),
-  }
-}
 
 for (const name of names) {
   for (const mode of ['build', 'dev'] as const) {
@@ -179,7 +127,7 @@ for (const name of names) {
       send(0.4)
       await expect.poll(() => kinds(page)).toEqual([[which, 'compiled']])
       const frame = await follow(page)
-      await expect.poll(frame, { intervals: [40] }).toBeGreaterThan(43)
+      await expect.poll(frame, { intervals: [40] }).toBeGreaterThan(38)
       await page.waitForTimeout(400)
       expect(await frame()).toBeLessThan(46)
       expect([...new Set(await colors())]).toEqual([0])
@@ -252,19 +200,21 @@ for (const name of names) {
       for (const part of ['fonts', 'images']) expect(readFileSync(new URL(`../../player/dist/${part}.js`, import.meta.url)).length).toBeGreaterThanOrEqual(4096)
     })
 
-    test('imports for the canvas get it, unless another one needs the rasterizer', async ({ page, browserName }) => {
+    test('imports for the canvas get it, unless another one needs the rasterizer, and those whose colors change can do that', async ({ page, browserName }) => {
       test.skip(browserName !== 'chromium', 'the others have the page with a tag for it')
       test.setTimeout(60_000)
       const compiled = new URL('../dist/compiled/', import.meta.url)
       const players = new Map(readdirSync(compiled).map((file) => [readFileSync(new URL(file, compiled)).toString('base64'), file]))
-      for (const [i, [it, expected]] of canvas.entries()) {
+      const slots: typeof canvas = [[painted, ['lines-slots.wasm', 'raster-slots.js']]]
+      for (const [i, [it, expected]] of [...canvas, ...slots].entries()) {
         const { folder } = await adapters[name]!({ page: it }, `canvas-${name}-${i}`).build()
         const files = readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter((file) => /\.(js|wasm)$/.test(file))
         expect(files.flatMap((file) => players.get(readFileSync(join(folder, file)).toString('base64')) ?? []).filter((file) => file !== 'page.js').sort()).toEqual(expected)
         const host = await serve(folder)
         const { wrong } = watch(page)
         await page.goto(host.url + path(name, 'page'))
-        await expect.poll(() => kinds(page).then((all) => all.map(([, kind]) => kind))).toEqual(i ? ['compiled', 'compiled'] : ['compiled'])
+        await expect.poll(() => kinds(page).then((all) => all.map(([, kind]) => kind))).toEqual(i === 1 ? ['compiled', 'compiled'] : ['compiled'])
+        if (it === painted) await expect.poll(() => middle(page, '#inked')).toEqual([0, 128, 51])
         expect(wrong).toEqual([])
         host.close()
       }

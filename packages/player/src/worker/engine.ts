@@ -32,7 +32,7 @@ const NEEDS_ZIP = -6
 /** An instance of the core, and the way to add a module to it. */
 export interface Core {
   exports: Exports
-  extend(part: Part): Promise<void>
+  extend(part: Part): Promise<unknown>
 }
 
 export const enum Text {
@@ -144,7 +144,7 @@ export class Engine {
         this.modules |= bit
       } catch (error) {
         const message = `${part}.wasm could not be loaded: ${(error as Error).message}`
-        console.warn('bloddie: ' + message)
+        console.warn(`bloddie: ${message}`)
         throw new Error(message)
       }
     })

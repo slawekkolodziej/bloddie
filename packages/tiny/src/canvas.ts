@@ -10,7 +10,7 @@ export interface Drawn extends Film {
 
 export class Engine extends Base<Drawn> {
   /** The last one that had its size set, and the matrix for that. */
-  protected film: Drawn | undefined
+  film: Drawn | undefined
   #matrix: number[] = []
 
   protected override open(film: Film, data: Uint8Array<ArrayBuffer>) {
@@ -23,15 +23,10 @@ export class Engine extends Base<Drawn> {
     this.#matrix = [...this.numbers(6)]
   }
 
-  /** Goes to a frame of the animation that `view` was last called for, and answers whether that can be drawn. */
-  goes(seek?: [cmd: number, a: number]) {
-    if (seek) this.command(this.film!, ...seek)
-    return true
-  }
-
-  /** Draws the frame that it is at. Answers false if it is on the canvas already. */
-  paint(to: OffscreenCanvasRenderingContext2D, fresh: boolean): boolean {
+  /** Draws the frame of the animation that `view` was last called for. Answers false if it is on the canvas already. */
+  paint(to: OffscreenCanvasRenderingContext2D, fresh: boolean, seek?: [cmd: number, a: number]): boolean {
     const film = this.film!
+    if (seek) this.command(film, ...seek)
     if (!this.render(film, fresh, 0, 0)) return false
     film.scene.draw(to, this.numbers(1)[0]!, this.#matrix)
     return true

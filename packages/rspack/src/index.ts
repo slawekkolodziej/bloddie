@@ -162,6 +162,7 @@ export class BloddiePlugin implements RspackPluginInstance {
       let needed = false
       shown.clear()
       const compiled: Said['compiled'] = []
+      const code: string[] = []
       if ([...compilation.modules].some((module) => compiledImport((module as { resource?: string }).resource ?? ''))) {
         // By entry, as Rspack also keeps modules that nobody imports any more.
         for (const name of compilation.entries.keys()) {
@@ -169,14 +170,16 @@ export class BloddiePlugin implements RspackPluginInstance {
           const problem = conflict(said)
           if (problem) throw new Error(problem)
           compiled.push(...said.compiled)
+          code.push(said.code)
         }
       }
       // Some may be gone since the last time.
       all.shared.clear()
-      for (const { path, backend, colors } of compiled) all.share(path, backend, colors)
+      for (const { path, backend, colors } of compiled) all.share(path, backend, colors, true)
       for (const settings of [...pages().map(optionsOf), ...entries(compilation).map(({ settings }) => settings)]) {
         const template = templateOf(settings, context)
         const html = typeof settings.templateContent === 'string' ? settings.templateContent : template && existsSync(template) ? readFileSync(template, 'utf8') : ''
+        code.push(inline(html))
         const found = new Set<string>()
         const [marked] = await mark([html], pageOf(compilation, html, settings, '', found), { ...all, tell() {}, warn() {} })
         if (needsElement(marked!) && !(await scripts(compilation, settings)).element) needed = true
@@ -185,7 +188,7 @@ export class BloddiePlugin implements RspackPluginInstance {
       }
       if (compiled.length) {
         // In development the next edit may bring another one.
-        await all.settle(!production)
+        await all.settle(code.join('\n'), !production)
         const start = [...compilation.modules].find((module) => (module as { resource?: string }).resource?.endsWith(APP))
         if (start) await new Promise<void>((done, fail) => compilation.rebuildModule(start, (error) => (error ? fail(error) : done())))
       }
@@ -246,12 +249,14 @@ export class BloddiePlugin implements RspackPluginInstance {
       }
     })
 
-    compiler.hooks.done.tap(NAME, () => {
-      const lines = all.report()
+    compiler.hooks.done.tap(NAME, (stats) => {
+      const once = !compiler.watchMode
+      const lines = all.report(once ? 'end' : 'build')
       const text = ['Lottie animations:', ...lines].join('\n  ')
       // Rsbuild keeps what plugins say to itself, unless it is an error.
       const rsbuild = options.plugins.some((plugin) => plugin?.constructor?.name.startsWith('Rsbuild'))
       if (lines.length) rsbuild ? console.log(text) : logger.info(text)
+      if (once && !stats.hasErrors()) all.saveAtEnd()
     })
   }
 }

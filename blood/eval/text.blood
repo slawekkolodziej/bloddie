@@ -76,7 +76,7 @@ priv fn measure_units(mut ev: Evaluator, mut w: Typing, comp: model.Comp, doc: m
             }
         }
         if u.glyph != model.NONE {
-            w.units[i].advance = comp.glyphs[u.glyph.to_u64()].width * u.size * 0.01
+            w.units[i].advance += comp.glyphs[u.glyph.to_u64()].width * u.size * 0.01
             continue
         }
         if u.host == NO_HOST { continue }

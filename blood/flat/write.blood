@@ -1,8 +1,8 @@
 /// The file: a tape of whole numbers that a player walks along for every frame, and how to unpack it.
 ///
 /// It begins with 32-bit words, for JavaScript as well: how many images there are, how long the four streams are,
-/// width, height, frames a second, first and last frame as floats, and how long the bytes of each image are. After the
-/// streams comes for each from when on it is needed, in 64ths of a frame after the first one, and then the images. The streams are LEB128, those of numbers that can be negative folded. Alike numbers are
+/// width, height, frames a second, first and last frame as floats, and how long the bytes of each image are. Those
+/// come after the streams. The streams are LEB128, those of numbers that can be negative folded. Alike numbers are
 /// in one stream, because that packs better: what there is, when, how much, and points.
 ///
 /// The first stream says how to fill the tape. The lowest two bits of a number are what to do with the rest, `x`:
@@ -55,17 +55,8 @@ priv fn ticks(t: f32) -> i32 { (geom.clamp(t, -EVER, EVER) * TICKS).round().to_i
 /// Not before `t`, when something else is there: what comes a little after the start is not in the first frame.
 priv fn ticks_after(t: f32) -> i32 { (geom.clamp(t, -EVER, EVER) * TICKS - 0.1).ceil().to_i32() }
 
-/// An image as the browser reads it, how large it is in the picture, and the frame from which on it takes it. Without data
-/// nothing shows it, and it is not part of the file.
-pub struct Picture { pub width: f32, pub height: f32, pub data: Vec<u8>, pub first: f32 }
-
-/// The pictures of a file in the order in which it has them: a player that is still reading it then has those that it
-/// needs first.
-pub fn order_of(pictures: Vec<Picture>) -> Vec<u32> {
-    let all = [i.to_u32() for i in 0..pictures.len() if !pictures[i].data.is_empty()]
-    all.sort_by { a, b => let (x, y) = (pictures[a].first, pictures[b].first); if x < y { .Less } else if x > y { .Greater } else { .Equal } }
-    all
-}
+/// An image as the browser reads it, and how large it is in the picture.
+pub struct Picture { pub width: f32, pub height: f32, pub data: Vec<u8> }
 
 pub fn write(s: Scene, pictures: Vec<Picture>) -> Vec<u8> { written(s, pictures, false).0 }
 
@@ -82,7 +73,6 @@ priv fn written(s: Scene, pictures: Vec<Picture>, wide: bool) -> (Vec<u8>, Vec<u
     w.times = kept
 
     // Where the parts are is only known once they are written.
-    let order = order_of(pictures)
     let marks: [u32; 4] = [0, 0, 0, 0]
     for round in 0..2u64 {
         w.streams = [[], [], [], []]
@@ -104,18 +94,17 @@ priv fn written(s: Scene, pictures: Vec<Picture>, wide: bool) -> (Vec<u8>, Vec<u
         for id in w.paths.clone() { put_path(mut w, s.paths[id]) }
         marks[3] = w.tape.len().to_u32()
         w.named = (0, 0)
-        for n in s.nodes { put_node(mut w, s, pictures, order, n) }
+        for n in s.nodes { put_node(mut w, s, pictures, n) }
     }
 
     let out: Vec<u8> = []
-    word(mut out, order.len().to_u32())
+    word(mut out, pictures.len().to_u32())
     for x in w.streams { word(mut out, x.len().to_u32()) }
     for x in [s.width, s.height, s.fps, s.first, s.last] { word(mut out, x.to_bits()) }
-    for i in order { word(mut out, pictures[i].data.len().to_u32()) }
+    for p in pictures { word(mut out, p.data.len().to_u32()) }
     let start = out.len() + w.streams[WHAT].len() + w.streams[WHEN].len()
     for x in w.streams { out.append_copy(x) }
-    for i in order { word(mut out, ticks(geom.max(pictures[i].first - s.first, 0.0)).to_u32()) }
-    for i in order { out.append_copy(pictures[i].data) }
+    for p in pictures { out.append_copy(p.data) }
     (out, [start + at for at in w.places])
 }
 
@@ -338,18 +327,18 @@ priv fn put_steps(mut w: Writer, all: Vec<Step>) {
 }
 
 /// Each is a scope with its kind, and has what is inside of it at the end.
-priv fn put_node(mut w: Writer, s: Scene, pictures: Vec<Picture>, order: Vec<u32>, n: Node) {
+priv fn put_node(mut w: Writer, s: Scene, pictures: Vec<Picture>, n: Node) {
     match n {
         .Show { at, inside } => {
             w.open(1)
             w.number(at.len().to_u32())
             w.run(WHEN, [place_of(w.times, ticks_after(t)).to_i32() for t in at], 0)
-            for x in inside { put_node(mut w, s, pictures, order, x) }
+            for x in inside { put_node(mut w, s, pictures, x) }
         }
         .Place { steps, inside } => {
             w.open(2)
             put_steps(mut w, steps)
-            for x in inside { put_node(mut w, s, pictures, order, x) }
+            for x in inside { put_node(mut w, s, pictures, x) }
         }
         .Group { alpha, blend, whole, fx, inside } => {
             w.open(3)
@@ -362,18 +351,18 @@ priv fn put_node(mut w: Writer, s: Scene, pictures: Vec<Picture>, order: Vec<u32
                     .Shadow { alone, color, by, size, .. } => { w.number(if alone { 1 } else { 2 }); put_value(mut w, size); put_value(mut w, by); put_value(mut w, color) }
                 }
             }
-            for x in inside { put_node(mut w, s, pictures, order, x) }
+            for x in inside { put_node(mut w, s, pictures, x) }
         }
         .Clip { steps, path, even_odd, inside } => {
             w.open(if even_odd { 5 } else { 4 })
             put_steps(mut w, steps)
             w.name(path, true)
-            for x in inside { put_node(mut w, s, pictures, order, x) }
+            for x in inside { put_node(mut w, s, pictures, x) }
         }
         .Matte { mode, inside } => {
             w.open(6)
             w.number(mode.to_u32())
-            for x in inside { put_node(mut w, s, pictures, order, x) }
+            for x in inside { put_node(mut w, s, pictures, x) }
         }
         .Draw { path, even_odd, blend, paint, alpha, pen } => {
             let flags: u32 = 0
@@ -405,9 +394,7 @@ priv fn put_node(mut w: Writer, s: Scene, pictures: Vec<Picture>, order: Vec<u32
         .Image { image, blend, alpha } => {
             w.open(8)
             put_value(mut w, alpha)
-            let place: u32 = 0
-            while order[place] != image { place += 1 }
-            w.number(place)
+            w.number(image)
             w.number(blend.to_u32())
             let p = pictures[image]
             for x in [p.width, p.height] { w.number(steps(geom.max(x, 0.0), 0.0625).to_u32()) }

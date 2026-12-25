@@ -10,8 +10,8 @@ priv fn square(x: i32, color: str) -> str {
 
 priv fn compiled(json: str) -> flat.Scene fails { parse.Error, flat.Unfit } {
     let comp = parse.load(std.bytes.of_str(json))?.comp
-    let work: f32 = 0.0
-    scene_of(comp, [], 1.0, mut work)?
+    let (work, tints) = (0.0f32, Tints.new(comp, []))
+    scene_of(comp, [], 1.0, mut work, mut tints)?
 }
 
 test "things on top of each other in a round mask are cut once, so that its edge stays soft" {
@@ -25,9 +25,9 @@ test "a file that shows something else than the engine is noticed" {
     let json = masked(square(50, "[1,0,0]"))
     let other = masked(square(50, "[0,1,0]"))
     let comp = parse.load(std.bytes.of_str(json))?.comp
-    let same = Pair.new(comp, flat.write(compiled(json)?, []), [])
+    let same = Pair.new(comp, flat.write(compiled(json)?, []), [], Tints.new(comp, []))
     for (_, off) in differences(mut same, 3, 0) { assert off <= 1.0 }
-    let wrong = Pair.new(comp, flat.write(compiled(other)?, []), [])
+    let wrong = Pair.new(comp, flat.write(compiled(other)?, []), [], Tints.new(comp, []))
     for (_, off) in differences(mut wrong, 3, 0) { assert off > 1.0 }
 }
 
@@ -37,6 +37,7 @@ test "a file with places for other colors shows the same, and differs from one w
     assert places.len() == 1 && places == others && a.len() == b.len()
     for i in 0..a.len() { assert a[i] == b[i] || (i >= places[0] && i < places[0] + 6) }
     assert color_at(a, places[0]) == [255, 0, 0] && color_at(b, places[0]) == [0, 51, 255]
-    let pair = Pair.new(parse.load(std.bytes.of_str(masked(square(50, "[1,0,0]"))))?.comp, a, [])
+    let comp = parse.load(std.bytes.of_str(masked(square(50, "[1,0,0]"))))?.comp
+    let pair = Pair.new(comp, a, [], Tints.new(comp, []))
     for (_, off) in differences(mut pair, 3, 0) { assert off <= 1.0 }
 }

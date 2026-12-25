@@ -1,0 +1,92 @@
+namespace precompile
+
+/// A layer with `shapes` and `effects`, and what else it has in `more`.
+priv fn painted(shapes: str, effects: str, more: str) -> str {
+    "{\"w\":100,\"h\":100,\"fr\":30,\"ip\":0,\"op\":10,\"layers\":[{\"ty\":4,\"ip\":0,\"op\":10,\"st\":0,\"ks\":{},$more\"ef\":[$effects],\"shapes\":[$shapes]}]}"
+}
+priv const RAMP: str = "{\"ty\":\"gr\",\"it\":[{\"ty\":\"rc\",\"p\":{\"a\":0,\"k\":[50,50]},\"s\":{\"a\":0,\"k\":[80,80]},\"r\":{\"a\":0,\"k\":0}},{\"ty\":\"gf\",\"t\":1,\"o\":{\"a\":0,\"k\":100},\"s\":{\"a\":0,\"k\":[10,50]},\"e\":{\"a\":0,\"k\":[90,50]},\"g\":{\"p\":2,\"k\":{\"a\":0,\"k\":[0,0,0.2,1,1,1,0.9,0]}}},{\"ty\":\"tr\"}]}"
+/// From red to blue by brightness, `amount` percent of it.
+priv fn tint(amount: str) -> str { "{\"ty\":20,\"ef\":[{\"v\":{\"a\":0,\"k\":[1,0,0]}},{\"v\":{\"a\":0,\"k\":[0,0,1]}},{\"v\":$amount}]}" }
+priv const THRESHOLD: str = "{\"ty\":5,\"mn\":\"ADBE Threshold2\",\"ef\":[{\"v\":{\"a\":0,\"k\":128}}]}"
+
+/// How far from what the engine shows the worst of 20 moments is, and what is in the file.
+priv fn result(json: str) -> (f32, str) fails { parse.Error, flat.Unfit } {
+    let comp = parse.load(std.bytes.of_str(json))?.comp
+    let (work, tints) = (0.0f32, Tints.new(comp, []))
+    let scene = scene_of(comp, [], 1.0, mut work, mut tints)?
+    let pair = Pair.new(comp, flat.write(scene, [flat.Picture { width: m.width, height: m.height, data: [] } for m in tints.every()]), [], tints)
+    let worst: f32 = 0.0
+    for (_, off) in differences(mut pair, 20, 0) { worst = geom.max(worst, off) }
+    (worst, flat.show(scene))
+}
+
+test "an effect on colors becomes the colors, also of gradients and where it moves" {
+    let moving = "{\"a\":1,\"k\":[{\"t\":0,\"s\":[0],\"o\":{\"x\":[0.3],\"y\":[0]},\"i\":{\"x\":[0.7],\"y\":[1]}},{\"t\":9,\"s\":[100]}]}"
+    for shapes in [square(50, "[0.2,1,0.4]"), RAMP] {
+        for amount in ["{\"a\":0,\"k\":60}", moving.clone()] {
+            let (off, _) = result(painted(shapes, tint(amount), ""))?
+            assert off < 0.3
+        }
+    }
+}
+
+test "a gradient keeps the edge that an effect makes in it" {
+    let (off, _) = result(painted(RAMP, THRESHOLD, ""))?
+    assert off < 1.0
+}
+
+test "effects on colors go one after the other, and none of them colors a matte" {
+    let json = painted(square(50, "[0.2,1,0.4]"), "${tint("{\"a\":0,\"k\":100}")},$THRESHOLD", "")
+    assert result(json)?.0 < 0.1
+    let mask = "\"hasMask\":true,\"masksProperties\":[{\"mode\":\"a\",\"inv\":false,\"o\":{\"a\":0,\"k\":50},\"f\":{\"a\":0,\"k\":[9,9]},\"pt\":{\"a\":0,\"k\":{\"c\":true,\"v\":[[50,0],[100,50],[50,100],[0,50]],\"i\":[[0,0],[0,0],[0,0],[0,0]],\"o\":[[0,0],[0,0],[0,0],[0,0]]}}}],"
+    assert result(painted(square(50, "[0.2,1,0.4]"), tint("{\"a\":0,\"k\":100}"), mask))?.0 < 0.3
+}
+
+test "what makes opacity of colors stays with the engine" {
+    // Inverts alpha.
+    let json = painted(square(50, "[1,0,0]"), "{\"ty\":5,\"mn\":\"ADBE Invert\",\"ef\":[{\"v\":{\"a\":0,\"k\":16}},{\"v\":{\"a\":0,\"k\":0}}]}", "")
+    let comp = parse.load(std.bytes.of_str(json))?.comp
+    let (work, tints) = (0.0f32, Tints.new(comp, []))
+    match (move try scene_of(comp, [], 1.0, mut work, mut tints)) {
+        .Ok(_) => assert false
+        .Err(flat.Unfit { reason }) => assert reason.contains("makes opacity of colors")
+    }
+}
+
+priv fn pictured(effects: str) -> str {
+    "{\"w\":100,\"h\":100,\"fr\":30,\"ip\":0,\"op\":10,\"assets\":[{\"id\":\"a\",\"w\":80,\"h\":60,\"p\":\"a.png\"}],\"layers\":[{\"ty\":2,\"refId\":\"a\",\"ip\":0,\"op\":10,\"st\":0,\"ks\":{\"p\":{\"a\":0,\"k\":[10,10]}},\"ef\":[$effects]}]}"
+}
+
+test "an image gets a copy with other colors, or is only a shape if there is one color" {
+    let (off, show) = result(pictured(tint("{\"a\":0,\"k\":100}")))?
+    assert off < 0.1 && show.contains("image 1") && !show.contains("image 0")
+    let fill = "{\"ty\":21,\"ef\":[{},{},{\"v\":{\"a\":0,\"k\":[1,0,0.5]}},{},{},{},{\"v\":{\"a\":0,\"k\":1}}]}"
+    let (off2, show2) = result(pictured(fill))?
+    assert off2 < 0.1 && show2.contains("image 0") && !show2.contains("image 1") && show2.contains("matte")
+}
+
+test "an image of another shape is cropped to its place, as the engine does, and squeezing it in is noticed" {
+    let comp = parse.load(std.bytes.of_str(pictured("")))?.comp
+    // A PNG of 100 by 50 pixels, as far as anybody asks: 60 units high it is 120 wide.
+    let png = [0x89u8, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 100, 0, 0, 0, 50, 8, 6, 0, 0, 0, 0, 0, 0, 0]
+    let files: Vec<Picture> = [Picture { index: 0, data: std.slice.to_vec(png) }]
+    for width in [120.0f32, 80.0] {
+        let (work, tints) = (0.0f32, if width > 100.0 { Tints.new(comp, files) } else { Tints.new(comp, []) })
+        assert (tints.sizes[0].width - width).abs() < 0.01 && (tints.sizes[0].height - 60.0).abs() < 0.01
+        let scene = scene_of(comp, [], 1.0, mut work, mut tints)?
+        let pair = Pair.new(comp, flat.write(scene, [flat.Picture { width, height: 60.0, data: [] }]), files, tints)
+        for (_, off) in differences(mut pair, 3, 0) { assert if width > 100.0 { off <= 1.0 } else { off > 1.0 } }
+    }
+}
+
+/// The start of a photo, 30 by 20 pixels, that says which way up it is.
+priv fn jpeg(turned: u8) -> [u8; 51] {
+    [0xFF, 0xD8, 0xFF, 0xE1, 0, 34, 69, 120, 105, 102, 0, 0, 77, 77, 0, 42, 0, 0, 0, 8, 0, 1, 1, 18, 0, 3, 0, 0, 0, 1, 0, turned, 0, 0, 0, 0, 0, 0, 0xFF, 0xC0, 0, 17, 8, 0, 20, 0, 30, 3, 0, 0, 0]
+}
+
+test "sizes of images are read from their files" {
+    assert size_in(jpeg(1)) == .Some(geom.vec2(30.0, 20.0)) && size_in(jpeg(6)) == .Some(geom.vec2(20.0, 30.0))
+    let webp = b"RIFF\x00\x00\x00\x00WEBPVP8X\x0a\x00\x00\x00\x00\x00\x00\x00\x63\x00\x00\x31\x00\x00\x00\x00"
+    assert size_in(webp) == .Some(geom.vec2(100.0, 50.0))
+    assert size_in(b"nothing that anybody would show, but long enough") is .None
+}

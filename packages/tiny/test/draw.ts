@@ -14,7 +14,7 @@ export async function open(exports: any, packed: Uint8Array, canvas: OffscreenCa
   engine.load = async (data: Uint8Array) => (film = await load(data))
   const animation = new Animation(1, { canvas, context: undefined }, packed, {}, () => {})
   await animation.open(engine, animation.bytes(), () => true)
-  // All images have to be there, as nothing here waits for a frame.
+  // Nothing here waits for a frame, so all images have to be there.
   while (film!.until! < Infinity) await new Promise((done) => setTimeout(done, 5))
   animation.resize(width, height, 1)
   return (frame: number) => {

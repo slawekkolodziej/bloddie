@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'
 import type { AddressInfo } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import sharp from 'sharp'
-import { attributesText, cases, html, type Case } from './cases.ts'
+import { ALBUM, attributesText, cases, html, type Case } from './cases.ts'
 
 /** Whoever wants all files up to this in the scripts still gets those of the player as files. */
 const INLINE = 60_000
@@ -31,10 +31,9 @@ const own = (name: string, file = 'index') => import(new URL(`${name}/dist/${fil
 const example = (name: string) => JSON.parse(readFileSync(new URL(`vite/example/${name}.json`, packages), 'utf8'))
 const hero = example('hero')
 const blur = { ty: 29, ef: [{ v: { a: 0, k: 4 } }, { v: { a: 0, k: 1 } }, { v: { a: 0, k: 0 } }] }
-/** Soft like a photo, which costs much without loss, and with text. */
 /** Four of one color each, more or less, one after the other for three quarters of a second. In the file they are the other way round, after one that nothing shows. */
-export const ALBUM = [[210, 60, 50], [60, 170, 70], [60, 90, 210], [220, 180, 40]]
 const album = await Promise.all([...ALBUM, [0, 0, 0]].map(([r, g, b], i) => sharp({ create: { width: 700, height: 700, channels: 3, background: { r: r!, g: g!, b: b! }, noise: { type: 'gaussian', mean: 128, sigma: 40 } } }).blur(1 + i / 10).composite([{ input: { create: { width: 700, height: 700, channels: 4, background: { r: r!, g: g!, b: b!, alpha: 0.7 } } } }]).jpeg({ quality: 95 }).toBuffer()))
+/** Soft like a photo, which costs much without loss, and with text. */
 const soft = (size: number) => sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 300 300"><filter id="f"><feTurbulence baseFrequency=".02" numOctaves="${size / 75}" seed="3"/><feColorMatrix values="1 0 0 0 .2 0 1 0 0 0 0 0 1 0 0 0 0 0 0 1"/></filter><rect width="300" height="300" filter="url(#f)"/><circle cx="150" cy="150" r="60" fill="#e2352b"/></svg>`))
 export const photo = await soft(300).png().toBuffer()
 /** Too large for the picture of a first frame. */
@@ -55,6 +54,13 @@ const files = {
   },
   orbit: example('orbit'),
   line: example('check'),
+  // A square with slots for its color and for the line around it.
+  inked: {
+    v: '5.9.0', fr: 60, ip: 0, op: 60, w: 200, h: 200, slots: { ink: { p: { a: 0, k: [0.8, 0.1, 0.1] } }, size: { p: { a: 0, k: 8 } } },
+    layers: [{ ty: 4, ind: 1, ip: 0, op: 60, st: 0, ks: { r: { a: 1, k: [{ t: 0, s: [0], i: { x: 1, y: 1 }, o: { x: 0, y: 0 } }, { t: 60, s: [3] }] } }, shapes: [{ ty: 'gr', it: [
+      { ty: 'rc', p: { a: 0, k: [100, 100] }, s: { a: 0, k: [120, 120] }, r: { a: 0, k: 0 } }, { ty: 'st', c: { a: 0, k: [0, 0, 0] }, o: { a: 0, k: 100 }, w: { sid: 'size' }, lc: 1, lj: 1 }, { ty: 'fl', c: { sid: 'ink' }, o: { a: 0, k: 100 } }, { ty: 'tr' },
+    ] }] }],
+  },
   // Layer styles are not compiled.
   odd: { ...hero, layers: hero.layers.map((layer: object) => ({ ...layer, sy: [{ ty: 0, s: { a: 0, k: 9 }, c: { a: 0, k: [1, 0, 0, 1] } }] })) },
   // Takes a module of the engine.

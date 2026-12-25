@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import type { Elements } from './elements.ts'
 import type { Named } from '../../tiny/parts.ts'
+import { lettered, type Lettered } from './letters.ts'
 import { letter, type FontFile, type FontUse } from './fonts.ts'
 
 /** Those of blood/precompile. */
@@ -19,6 +20,9 @@ export interface Exports {
   bc_sheets(h: bigint, name: number, nameLen: number, first: number, last: number): number
   bc_film(h: bigint, slots: number): number
   bc_slots(h: bigint): number
+  bc_tints(h: bigint): number
+  bc_image_file(h: bigint, index: number): number
+  bc_paint(ptr: number, len: number, kind: number, numbers: number, count: number): number
   bc_theme(h: bigint, name: number, len: number): number
   bc_listing(h: bigint): number
   bc_fonts(h: bigint): number
@@ -28,6 +32,9 @@ export interface Exports {
   bc_pick(h: bigint, cards: number, cardsLen: number): number
   bc_used(h: bigint): number
   bc_font(h: bigint, index: number, which: number, name: number, nameLen: number, ptr: number, len: number, unpacked: number, unpackedLen: number): number
+  bc_terms(h: bigint): number
+  bc_letters(h: bigint, ptr: number, len: number): number
+  bc_astray(h: bigint, ptr: number, len: number): number
   bc_out(h: bigint, ptr: number, len: number): number
 }
 
@@ -36,6 +43,8 @@ export interface ConvertOptions {
   fonts?: FontFile[]
   /** Finds the images and fonts that the file only refers to. */
   load?: (path: string) => Promise<Uint8Array | undefined> | Uint8Array | undefined
+  /** Makes a copy of an image with other colors, for effects on it. Without it such a file is not compiled. */
+  paint?: Paint
   /**
    * The frame to make a picture of, for before the engine is there. `'first'` is the one it starts with, or for
    * a loop that starts empty one from its middle.
@@ -49,7 +58,13 @@ export interface ConvertOptions {
   slots?: boolean
   /** The theme that everything has, if not the one that the file starts with. */
   theme?: string
+  /** With `film`: also the animation itself with the letters that it takes from fonts. */
+  letters?: boolean
 }
+
+/** What an effect does to colors, for `bc_paint`: which kind it is, and its numbers. */
+export type Step = [kind: number, ...numbers: number[]]
+export type Paint = (image: Uint8Array, steps: Step[]) => Promise<Uint8Array | undefined>
 
 /** Which colors a compiled file has: those of a theme, if not of the one it starts with, and whether scripts can change them. */
 export type Colors = Pick<ConvertOptions, 'theme' | 'slots'>
@@ -84,7 +99,7 @@ export interface Film {
   /** How often it has what, and how far off it is at worst, where 1 is the most that is allowed. */
   facts: Record<string, number>
   /** Slots and themes that change more than colors, and so stay as they are. Only if they were asked for. */
-  stiff?: { slots: string[]; themes: string[] }
+  stiff?: { slots: string[]; themes: string[]; /** The slots that can change. */ colors: string[] }
 }
 
 export interface Converted {
@@ -101,6 +116,7 @@ export interface Converted {
   fonts: FontUse[] | undefined
   /** Whether it has slots. Without the engine they keep their values. */
   slots: boolean
+  lettered: Lettered | undefined
   /** Bits of the engine's modules that it takes to draw it. */
   modules: number
   width: number
@@ -133,12 +149,6 @@ export function start(precompile: WebAssembly.Module) {
   return { x, put, bytes, text: (h: bigint) => new TextDecoder().decode(bytes(h)) }
 }
 
-/** Where in a file of blood/flat/write.blood its images begin, if it has any. */
-function imagesAt(file: Uint8Array) {
-  const [count, ...streams] = new Uint32Array(file.slice(0, 20).buffer) as unknown as [number, ...number[]]
-  return count && 40 + count * 8 + streams.reduce((sum, n) => sum + n)
-}
-
 /** Reads the lines of blood/precompile/slots.blood. */
 function slotsIn(text: string) {
   const named: Named = { slots: {}, wear: {} }
@@ -151,15 +161,50 @@ function slotsIn(text: string) {
     else if (what === 'initial') named.theme = name
     else stiff[what === 'lost' ? 'themes' : 'slots'].push(name)
   }
-  const themes = Object.keys(named.wear)
-  return { ...((themes.length || Object.keys(named.slots).length) && { named, themes }), stiff }
+  const [themes, colors] = [Object.keys(named.wear), Object.keys(named.slots)]
+  return { ...((themes.length || colors.length) && { named, themes }), stiff: { ...stiff, colors } }
+}
+
+/** Bytes of images that a compiled file may have more than once, with other colors. With more the engine is less to load. */
+const MOST_AGAIN = 40_000
+
+/**
+ * `film` as the players take it, or why it cannot be. Those that show images begin before all are there, so images are the
+ * last, in the order in which they are needed, and `more` says which one is from when on, and how long. Behind the words
+ * at the start, where blood/flat/write.blood has their lengths, is that of `more`: see packages/tiny/src/images.ts.
+ */
+async function finished({ x, bytes, text }: ReturnType<typeof start>, h: bigint, film: Uint8Array, more: object, firsts: [index: number, first: number][], paint: Paint | undefined) {
+  const [count, ...streams] = new Uint32Array(film.slice(0, 20).buffer) as unknown as [number, ...number[]]
+  const words = 40 + count * 4
+  const end = streams.reduce((sum, n) => sum + n, words)
+  let at = end
+  const images: Uint8Array[] = [...new Uint32Array(film.slice(40, words).buffer)].map((length) => film.subarray(at, (at += length)))
+  const shown = new Set<string>()
+  let again = 0
+  x.bc_tints(h)
+  for (const line of text(h).split('\n').slice(0, -1)) {
+    const [number, image, ...steps] = line.split(' ')
+    x.bc_image_file(h, Number(image))
+    const made = await paint?.(bytes(h).slice(), steps.map((step) => step.split(',').map(Number) as Step))
+    if (!made) return 'it has an effect on the colors of an image that only browsers can read'
+    if (shown.has(image!) || images[Number(image)]!.length) again += made.length
+    shown.add(image!)
+    images[Number(number)] = made
+  }
+  if (again > MOST_AGAIN) return 'it has a large image in several colors'
+  const order = firsts.sort(([, a], [, b]) => a - b).map(([index, first]) => [index, Math.floor(first * 100) / 100, images[index]!.length] as const)
+  const all = { ...more, ...(order.length && { images: order }) }
+  const tail = Buffer.from(Object.keys(all).length ? JSON.stringify(all) : '')
+  const main = Buffer.from(film.subarray(0, end))
+  if (order.length) main.fill(0, 40, words).writeUInt32LE(tail.length, 40)
+  return Buffer.concat([main, tail, ...order.map(([index]) => images[index]!)])
 }
 
 /**
  * Fails if it is no Lottie file, or one that the player would not take either. Nothing else runs meanwhile, which can
  * be seconds: builds use `convert` of apart.ts.
  */
-export async function convertHere(source: Uint8Array, { load, fonts, still: moment, elements: segment, film: wanted, slots: open, theme }: ConvertOptions = {}, precompile = compiler()): Promise<Converted> {
+export async function convertHere(source: Uint8Array, { load, paint, fonts, still: moment, elements: segment, film: wanted, slots: open, theme, letters }: ConvertOptions = {}, precompile = compiler()): Promise<Converted> {
   const own = start(precompile)
   const { x, put } = own
   const h = x.bc_open(...put(source))
@@ -204,13 +249,13 @@ export async function convertHere(source: Uint8Array, { load, fonts, still: mome
       ...(themes?.length && { themes }),
       ...(background && { background: `#${background.toString(16).padStart(8, '0')}` }),
     }
-    const tail = Buffer.from(Object.keys(more).length && wanted !== 'listing' ? JSON.stringify(more) : '')
-    const made = all.subarray(start)
-    /** Images are last, so that whoever is still reading them knows all else. */
-    const at = wanted === 'listing' || length < 0 ? 0 : imagesAt(made)
-    if (length < 0) filmProblem = text(all)
-    else film = { ...(stiff && { stiff }), data: Buffer.concat(at ? [made.subarray(0, at), new Uint8Array(Uint32Array.of(tail.length).buffer), tail, made.subarray(at)] : [made, tail]), facts: Object.fromEntries((named ? [['slots', 1]] : []).concat(text(all.subarray(0, start)).trim().split(' ').filter(Boolean).map((fact) => [fact.split('=')[0]!, Number(fact.split('=')[1])]))) }
+    const facts = text(all.subarray(0, start)).trim().split(' ').filter(Boolean).map((fact) => [fact.split('=')[0]!, Number(fact.split('=')[1])] as [string, number])
+    const firsts = facts.filter(([name]) => name[0] === '@').map(([name, first]) => [Number(name.slice(1)), first] as [number, number])
+    const data = length < 0 ? text(all) : wanted === 'listing' ? all : await finished(own, h, all.subarray(start), more, firsts, paint)
+    if (typeof data === 'string') filmProblem = data
+    else film = { ...(stiff && { stiff }), data, facts: Object.fromEntries([...(named ? [['slots', 1]] : []), ...facts.filter(([name]) => name[0] !== '@')]) }
   }
+  const inside = letters ? (film ? await lettered(own, h, source, (data) => convertHere(data, { film: true, ...(load && { load }), ...(paint && { paint }) }, precompile)) : { problem: filmProblem!, terms: [] }) : undefined
   let still: Still | undefined
   let stillProblem: string | undefined
   if (moment) {
@@ -244,5 +289,5 @@ export async function convertHere(source: Uint8Array, { load, fonts, still: mome
   }
   // Only the engine knows what to do then.
   if (themeless) [still, elements, film, stillProblem, elementsProblem, filmProblem] = [undefined, undefined, undefined, themeless, themeless, themeless]
-  return { still, stillProblem, elements, elementsProblem, film, filmProblem, fonts: used?.(), slots: !!slots, modules: modules!, width: width!, height: height!, frameRate: frameRate!, firstFrame: firstFrame!, lastFrame: lastFrame! }
+  return { still, stillProblem, elements, elementsProblem, film, filmProblem, fonts: used?.(), slots: !!slots, lettered: inside, modules: modules!, width: width!, height: height!, frameRate: frameRate!, firstFrame: firstFrame!, lastFrame: lastFrame! }
 }

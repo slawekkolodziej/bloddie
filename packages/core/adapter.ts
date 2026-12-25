@@ -23,7 +23,7 @@ export async function adapter(root: string, entries: string[], external: string[
     const { status } = spawnSync('node_modules/.bin/tsc', ['-p', '.', '--noEmit', 'false', '--declaration', '--emitDeclarationOnly', '--rootDir', '..', '--outDir', types], { cwd: root, stdio: 'inherit' })
     if (status) process.exit(status)
     const from = join(types, basename(root), 'src')
-    const files = [...readdirSync(from).map((name) => join(from, name)), ...['choice', 'prepare', 'convert', 'fonts', 'elements', 'markup'].map((name) => join(types, `core/src/${name}.d.ts`))]
+    const files = [...readdirSync(from).map((name) => join(from, name)), ...['choice', 'prepare', 'convert', 'fonts', 'letters', 'ask', 'elements', 'markup'].map((name) => join(types, `core/src/${name}.d.ts`))]
     // Only what the public ones are made of: the rest is nobody's business.
     const wanted = new Set(['index', 'markup'])
     const texts = new Map(files.map((file) => [basename(file, '.d.ts'), readFileSync(file, 'utf8').replace(/(from|import\()\s*'\.[^']*?([\w-]+)\.ts'/g, "$1 './$2.js'").replace("import( '", "import('")]))

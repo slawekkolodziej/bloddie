@@ -198,15 +198,16 @@ priv fn glyph(mut l: Loader, v: u32) {
             if l.c.shapes[i].kind is .Group { items: outline, blend, .. } { l.c.shapes[i].kind = .Group { items: outline, transform: 0, blend } }
         }
     }
+    let kern = animatable(mut l, get(l, v, K_KERN), .Ramp)
     let glyph = model.Glyph {
         ch: first_char(ch)
         family: name(mut l, v, K_FFAMILY)
         style: name(mut l, v, K_STYLE)
-        size: num(l, get(l, v, K_SIZE), 100.0)
         width: num(l, get(l, v, 'w'), 0.0)
         items
         comp: if def != 0 && def & 1 == 0 { def / 2 } else { model.NONE }
         transform
+        kern: model.Span { at: kern.at, len: kern.dims }
     }
     put(mut l.c.glyphs, glyph)
 }

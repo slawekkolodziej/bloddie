@@ -1,5 +1,6 @@
 /** A thread that writes images, one after the other, with the codecs of jSquash. Core's build bundles it into dist/encode/, next to their wasm. */
 import { parentPort, workerData } from 'node:worker_threads'
+import type { Exports, Step } from './convert.ts'
 import avif from '@jsquash/avif/codec/enc/avif_enc.js'
 import jpeg from '@jsquash/jpeg/codec/dec/mozjpeg_dec.js'
 import { decode as png, initSync } from '@jsquash/png/codec/pkg/squoosh_png.js'
@@ -12,6 +13,8 @@ export interface Job {
   to: 'webp' | 'avif'
   quality: number
   half: boolean
+  /** Effects that the colors go through first. */
+  steps?: Step[]
   /** At most so many pixels wide, as whichever of both is smaller, and rough: for a picture that is there for a moment. */
   width?: number
 }
@@ -48,6 +51,20 @@ async function decode(data: Uint8Array) {
   if (!ready) initSync(wasm.png!)
   ready = true
   return png(data)
+}
+
+/** The compiler has the effects, as those of the engine. */
+function paint(pixels: Uint8Array, steps: Step[]) {
+  const x = new WebAssembly.Instance(wasm.precompile!).exports as unknown as Exports
+  const at = x.blood_alloc(pixels.length, 16) >>> 0
+  if (!at) throw new Error('out of memory')
+  new Uint8Array(x.memory.buffer).set(pixels, at)
+  for (const [kind, ...numbers] of steps) {
+    const place = x.blood_alloc(numbers.length * 4, 16) >>> 0
+    new Float32Array(x.memory.buffer, place, numbers.length).set(numbers)
+    if (x.bc_paint(at, pixels.length, kind, place, numbers.length)) throw new Error('not a step')
+  }
+  return new Uint8Array(x.memory.buffer, at, pixels.length).slice()
 }
 
 const LOSSLESS = {
@@ -88,16 +105,16 @@ function scaled({ data, width, height }: ImageData, to: number): ImageData {
 }
 
 // What fails ends the thread, as a codec may be in any state after that.
-parentPort!.on('message', async ({ data, to, quality, half, width }: Job) => {
+parentPort!.on('message', async ({ data, to, quality, half, steps, width }: Job) => {
   const whole = await decode(data)
   if (!whole) throw new Error('not an image')
   const image = width ? scaled(whole, width) : whole
-  const pixels = new Uint8Array(image.data.buffer)
+  const own = new Uint8Array(image.data.buffer)
+  const pixels = steps ? paint(own, steps) : own
   const write = async (name: 'webp' | 'avif', options: object) => {
     const made = (await codecs[name]()).encode(pixels, image.width, image.height, options)
     if (!made) throw new Error('not encoded')
-    // The next one may take its place.
-    return made.slice()
+    return made
   }
   if (!width) return parentPort!.postMessage(await (to === 'webp' ? write('webp', LOSSLESS) : write('avif', { ...LOSSY, quality, qualityAlpha: Math.max(quality, LOSSY.qualityAlpha), subsample: half ? 1 : 3 })))
   const [exact, rough] = [await write('webp', LOSSLESS), await write('avif', ROUGH)]

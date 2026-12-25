@@ -8,9 +8,4 @@ export class Engine extends withImages(Canvas) {
   override put({ scene }: Drawn & Streamed, index: number, image: ImageBitmap) {
     scene.pictures[index] = [image]
   }
-
-  override goes(seek?: [cmd: number, a: number]) {
-    super.goes(seek)
-    return !this.lacking(this.film as Drawn & Streamed)
-  }
 }

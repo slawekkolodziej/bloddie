@@ -17,7 +17,7 @@ priv const KEY_WORK: f32 = 2500.0
 /// Bytes for all moments together. The largest animation of the corpus takes 160 million.
 priv const MOST_BYTES: u64 = 400_000_000
 
-/// A line that says what is in the file, and the file. To be called before what draws `j.anim`.
+/// A line that says what is in the file, with `@` when it needs each of its images, and the file. To be called before what draws `j.anim`.
 ///
 /// With `slots`, the colors of slots can change in it; see `slots.blood` for what that is about.
 pub fn film(h: u64, slots: bool) -> i32 {
@@ -34,8 +34,8 @@ pub fn film(h: u64, slots: bool) -> i32 {
 pub fn listing(h: u64) -> i32 {
     with_job(h) { mut j =>
         if prepared(mut j) is .Some(reason) { return unfit(mut j, reason) }
-        let work: f32 = 0.0
-        match (move try scene_of(j.anim.comp, [], 1.0, mut work)) {
+        let (work, tints) = (0.0f32, Tints.new(j.anim.comp, j.pictures))
+        match (move try scene_of(j.anim.comp, [], 1.0, mut work, mut tints)) {
             .Ok(scene) => answer(mut j, flat.show(scene))
             .Err(flat.Unfit { reason }) => unfit(mut j, reason)
         }
@@ -44,16 +44,15 @@ pub fn listing(h: u64) -> i32 {
 
 priv fn film_of(mut j: Job, slots: bool) -> Vec<u8> fails { flat.Unfit } {
     let known: Vec<f32> = []
-    let (finer, work) = (1.0f32, 0.0f32)
+    let (finer, work, tints) = (1.0f32, 0.0f32, Tints.new(j.anim.comp, j.pictures))
     for round in 0..ROUNDS {
-        let scene = scene_of(j.anim.comp, known, finer, mut work)?
+        let scene = scene_of(j.anim.comp, known, finer, mut work, mut tints)?
         work += flat.keys_of(scene).to_f32() * KEY_WORK
-        let pictures = pictures_of(j, scene)?
+        let pictures = pictures_of(j, scene, tints)?
         let total: u64 = 0
         for p in pictures { total += p.data.len() }
         let file = flat.write(scene, pictures)
-        let order = flat.order_of(pictures)
-        let pair = Pair.new(j.anim.comp, file, order)
+        let pair = Pair.new(j.anim.comp, file, j.pictures, tints)
         let (off, when, bad) = (0.0f32, 0.0f32, 0u32)
         for (t, x) in differences(mut pair, MOMENTS, round) {
             if x > off { off = x; when = t }
@@ -61,15 +60,15 @@ priv fn film_of(mut j: Job, slots: bool) -> Vec<u8> fails { flat.Unfit } {
             if x > 1.0 { known.push(t); bad += 1 }
         }
         if off <= 1.0 {
-            pair.arrivals(order, flat.times_of(scene), mut pictures)
-            let start: u64 = 0
-            for p in pictures { if p.first == j.anim.comp.in_point { start += p.data.len() } }
-            let s = "images=$total start=$start off=$off rounds=${round + 1} area=${pair.area / pair.shown} layers=${pair.layers / pair.shown}"
+            let s = "images=$total off=$off rounds=${round + 1} area=${pair.area / pair.shown} layers=${pair.layers / pair.shown}"
             let c = flat.count(scene)
             for name in c.keys_view() { s.push(" $name=${c.get_cloned(name) ?? 0}") }
+            j.arrivals = pair.arrivals(flat.times_of(scene), shown_in(scene, pictures.len()))
+            for i in 0..j.arrivals.len() { if j.arrivals[i] is .Some(first) { s.push(" @$i=$first") } }
             s.push("\n")
             let all = std.slice.to_vec(std.bytes.of_str(s))
-            all.append_copy(if slots { opened(mut j, scene, pictures, known, finer) } else { flat.write(scene, pictures) })
+            all.append_copy(if slots { opened(mut j, scene, pictures, known, finer, mut tints) } else { file })
+            j.tints = move tints
             return all
         }
         // Not here and there, but wherever something moves.
@@ -83,36 +82,41 @@ priv fn ordered(a: f32, b: f32) -> std.Ordering { if a < b { .Less } else if a >
 
 /// Finds out when between two of the moments something jumps, near `t` where the file was wrong: always the half in
 /// which more happens. If nothing jumps, some more moments there do no harm.
-priv fn sought(mut ev: eval.Evaluator, mut comp: model.Comp, frames: Vec<f32>, t: f32, mut more: Vec<f32>) {
+priv fn sought(mut ev: eval.Evaluator, mut comp: model.Comp, mut tints: Tints, frames: Vec<f32>, t: f32, mut more: Vec<f32>) {
     let (lo, hi) = (0u64, frames.len())
     while lo < hi { let mid = (lo + hi) / 2; if frames[mid] < t { lo = mid + 1 } else { hi = mid } }
     let from = if lo == 0 { comp.in_point } else { frames[lo - 1] }
     let to = if lo == frames.len() { comp.out_point - 0.002 } else { frames[lo] }
-    let (w, h) = (geom.max(comp.width, 1.0).round().to_u32(), geom.max(comp.height, 1.0).round().to_u32())
     let (a, c) = (dlist.List.new(), dlist.List.new())
-    ev.frame(mut comp, from + 0.0003, geom.IDENTITY, w, h, mut a)
-    ev.frame(mut comp, to, geom.IDENTITY, w, h, mut c)
-    halved(mut ev, mut comp, from, to, move a, move c, mut more)
+    frame(mut ev, mut comp, mut tints, from + 0.0003, mut a)
+    frame(mut ev, mut comp, mut tints, to, mut c)
+    halved(mut ev, mut comp, mut tints, from, to, move a, move c, mut more)
 }
 
 /// The same for two frames of which the second has other parts, unless they come with the frame.
-priv fn turned(mut ev: eval.Evaluator, mut comp: model.Comp, from: f32, to: f32, gap: f32, mut more: Vec<f32>) {
-    let (w, h) = (geom.max(comp.width, 1.0).round().to_u32(), geom.max(comp.height, 1.0).round().to_u32())
+priv fn turned(mut ev: eval.Evaluator, mut comp: model.Comp, mut tints: Tints, from: f32, to: f32, gap: f32, mut more: Vec<f32>) {
     let (a, c) = (dlist.List.new(), dlist.List.new())
-    ev.frame(mut comp, from + 0.0003, geom.IDENTITY, w, h, mut a)
-    ev.frame(mut comp, to - gap, geom.IDENTITY, w, h, mut c)
-    if change(a, c) >= OTHER { halved(mut ev, mut comp, from, to - gap, move a, move c, mut more) }
+    frame(mut ev, mut comp, mut tints, from + 0.0003, mut a)
+    frame(mut ev, mut comp, mut tints, to - gap, mut c)
+    if change(a, c) >= OTHER { halved(mut ev, mut comp, mut tints, from, to - gap, move a, move c, mut more) }
 }
 
-priv fn halved(mut ev: eval.Evaluator, mut comp: model.Comp, first: f32, last: f32, move before: dlist.List, move after: dlist.List, mut more: Vec<f32>) {
-    let (w, h) = (geom.max(comp.width, 1.0).round().to_u32(), geom.max(comp.height, 1.0).round().to_u32())
+priv fn halved(mut ev: eval.Evaluator, mut comp: model.Comp, mut tints: Tints, first: f32, last: f32, move before: dlist.List, move after: dlist.List, mut more: Vec<f32>) {
     let (from, to, a, b, c) = (first, last, before, dlist.List.new(), after)
     while to - from > 0.01 {
         let mid = (from + to) * 0.5
-        ev.frame(mut comp, mid, geom.IDENTITY, w, h, mut b)
+        frame(mut ev, mut comp, mut tints, mid, mut b)
         more.push(mid)
         if change(a, b) > change(b, c) { to = mid; std.mem.swap(mut b, mut c) } else { from = mid; std.mem.swap(mut a, mut b) }
     }
+}
+
+/// What the evaluator draws at a moment, with images and colors as players of compiled files have them.
+priv fn frame(mut ev: eval.Evaluator, mut comp: model.Comp, mut tints: Tints, t: f32, mut l: dlist.List) {
+    ev.frame(mut comp, t, geom.IDENTITY, geom.max(comp.width, 1.0).round().to_u32(), geom.max(comp.height, 1.0).round().to_u32(), mut l)
+    crop(mut l, tints.places, tints.sizes)
+    recolor(mut l, mut tints)
+    by_opacity(mut l)
 }
 
 /// How much is different in two lists, in units of the picture or 255ths of a color, or a lot if they are made of other things.
@@ -137,14 +141,13 @@ priv fn change(a: dlist.List, b: dlist.List) -> f32 {
 }
 
 /// What the evaluator draws at these moments, for `each`.
-priv fn draw_all(mut ev: eval.Evaluator, mut comp: model.Comp, times: Vec<f32>, gap: f32, each: |f32, dlist.List| -> bool) -> bool {
-    let (w, h) = (geom.max(comp.width, 1.0).round().to_u32(), geom.max(comp.height, 1.0).round().to_u32())
+priv fn draw_all(mut ev: eval.Evaluator, mut comp: model.Comp, mut tints: Tints, times: Vec<f32>, gap: f32, each: |f32, dlist.List| -> bool) -> bool {
     let l = dlist.List.new()
     for i in 0..times.len() {
         // A little later, so that rounding does not make it the moment before.
         let whole = i == 0 || times[i] - times[i - 1] < gap * 1.2
         // But nothing comes after the last.
-        ev.frame(mut comp, if whole && i + 1 < times.len() { times[i] + 0.0003 } else { times[i] }, geom.IDENTITY, w, h, mut l)
+        frame(mut ev, mut comp, mut tints, if whole && i + 1 < times.len() { times[i] + 0.0003 } else { times[i] }, mut l)
         if !each(times[i], l) { return false }
     }
     true
@@ -169,7 +172,7 @@ priv fn times_of(comp: model.Comp, move whole: Vec<f32>, gap: f32) -> Vec<f32> {
 
 /// `known` are moments to look at besides those that are found, and `finer` how much more often than usual. `work` goes
 /// up by what there was to do.
-priv fn scene_of(all: model.Comp, known: Vec<f32>, finer: f32, mut work: f32) -> flat.Scene fails { flat.Unfit } {
+priv fn scene_of(all: model.Comp, known: Vec<f32>, finer: f32, mut work: f32, mut tints: Tints) -> flat.Scene fails { flat.Unfit } {
     // Scripts write into it, and stop for good where they fail. So everybody who draws starts with one that is new.
     let comp = all.clone()
     let ev = eval.Evaluator.new()
@@ -183,24 +186,25 @@ priv fn scene_of(all: model.Comp, known: Vec<f32>, finer: f32, mut work: f32) ->
     let clocks = flat.Stage.new(comp)
     // Where the picture gets other parts.
     let (turns, start): (Vec<f32>, f32) = ([], comp.in_point)
-    let before = dlist.List.new()
-    let few = draw_all(mut ev, mut comp, frames, gap) { t, l =>
+    let (before, left) = (dlist.List.new(), "it has too many parts")
+    let few = draw_all(mut ev, mut comp, mut tints, frames, gap) { t, l =>
         clocks.glance(t, l)
         if clocks.too_many() { return false }
+        if colors_left(l) is .Some(why) { left = why; return false }
         if t > start && turns.len() <= MOST_TURNS && change(before, l) >= OTHER { turns.push(t) }
         before = l.clone()
         true
     }
-    if !few { fail flat.Unfit { reason: "it has too many parts" } }
+    if !few { fail flat.Unfit { reason: left } }
     if frames.len() > 1 { for t in (move clocks).moments(comp, frames[0], frames[frames.len() - 1], 600) { frames.push(t) } }
     frames.sort_by(ordered)
     let more: Vec<f32> = []
-    if turns.len() <= MOST_TURNS { for t in turns { turned(mut ev, mut comp, t - 1.0 / parts, t, gap, mut more) } }
-    for i in 0..std.num.min(known.len(), MOST_SOUGHT) { sought(mut ev, mut comp, frames, known[i], mut more) }
+    if turns.len() <= MOST_TURNS { for t in turns { turned(mut ev, mut comp, mut tints, t - 1.0 / parts, t, gap, mut more) } }
+    for i in 0..std.num.min(known.len(), MOST_SOUGHT) { sought(mut ev, mut comp, mut tints, frames, known[i], mut more) }
     for t in known { frames.push(t) }
     for t in more { frames.push(t) }
-    let stage = flat.Stage.new(comp)
-    let fits = draw_all(mut ev, mut comp, times_of(comp, move frames, gap), gap) { t, l =>
+    let stage = flat.Stage.new(model.Comp { images: tints.every(), ..comp.clone() })
+    let fits = draw_all(mut ev, mut comp, mut tints, times_of(comp, move frames, gap), gap) { t, l =>
         work += 200.0 + (l.path.pts.len() + l.nums.len()).to_f32()
         stage.add(t, l)
         stage.size() <= MOST_BYTES
@@ -210,22 +214,32 @@ priv fn scene_of(all: model.Comp, known: Vec<f32>, finer: f32, mut work: f32) ->
     flat.compile(comp, move stage, comp.out_point)?
 }
 
-/// The images that `scene` shows, and nothing for the others.
-priv fn pictures_of(j: Job, scene: flat.Scene) -> Vec<flat.Picture> fails { flat.Unfit } {
-    let used = [false for _ in j.anim.comp.images]
-    note_shown(scene.nodes, mut used)
+/// The images that `scene` shows, and nothing for the others and for copies.
+priv fn pictures_of(j: Job, scene: flat.Scene, tints: Tints) -> Vec<flat.Picture> fails { flat.Unfit } {
+    let images = tints.every()
+    let used = shown_in(scene, images.len())
     let all: Vec<flat.Picture> = []
     for i in 0..used.len() {
-        let m = j.anim.comp.images[i]
+        let m = images[i]
         let data: Vec<u8> = []
         if used[i] {
-            for p in j.pictures { if p.index == i.to_u32() { data = p.data.clone() } }
+            let index = if i < tints.count.to_u64() { i.to_u32() } else { tints.all[i - tints.count.to_u64()].image }
+            for p in j.pictures { if p.index == index { data = p.data.clone() } }
             if data.is_empty() { fail flat.Unfit { reason: "it has an image that is not part of it" } }
             if data[0] == '<' { fail flat.Unfit { reason: "it has an SVG as an image" } }
+            // The host puts them in.
+            if i >= tints.count.to_u64() { data = [] }
         }
-        all.push(flat.Picture { width: m.width, height: m.height, data: move data, first: 0.0 })
+        all.push(flat.Picture { width: m.width, height: m.height, data: move data })
     }
     all
+}
+
+/// Which images there are in it.
+priv fn shown_in(scene: flat.Scene, count: u64) -> Vec<bool> {
+    let used = Vec.filled<bool>(count, false)
+    note_shown(scene.nodes, mut used)
+    used
 }
 
 priv fn note_shown(nodes: Vec<flat.Node>, mut used: Vec<bool>) {
