@@ -6,11 +6,24 @@ namespace eval
 priv fn find_files(dir: str, mut out: Vec<str>, depth: u32) needs { std.sys.Fs } fails { std.sys.IoError } {
     if depth > 6 || !std.sys.Fs.exists(dir)? { return }
     for e in std.sys.Fs.list(dir)? {
+        // Such as the oracle cache of packages/visual.
+        if e.name.starts_with(".") { continue }
         let path = std.path.join(dir, e.name)
         if e.kind == .Dir { find_files(path, mut out, depth + 1)? } else {
             if path.ends_with(".json") || path.ends_with(".lottie") || path.ends_with(".zip") { out.push(path) }
         }
     }
+}
+
+/// The files that came to the list after its first batch. There are thousands of them, too many for a test that runs all the time.
+priv fn later_files() -> Map<str, bool> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let m: Map<str, bool> = Map.new()
+    if !std.sys.Fs.exists("scripts/corpus.tsv")? { return m }
+    for line in std.text.lines(std.sys.Fs.read_text("scripts/corpus.tsv")?) {
+        let columns = std.text.split(line, "\t")
+        if columns.len() > 11 && columns[11] != "1" { m.insert("corpus/${columns[0]}", true) }
+    }
+    m
 }
 
 /// Everything the rasterizer relies on.
@@ -52,12 +65,14 @@ test "every corpus file evaluates to a sound list, the same each time" {
     provide { std.sys.Host } {
         let files: Vec<str> = []
         find_files("corpus", mut files, 0)?
+        let later = later_files()?
         let ev = Evaluator.new()
         let a = dlist.List.new()
         let b = dlist.List.new()
         let loaded: u64 = 0
         let drawn: u64 = 0
         for f in files {
+            if later.contains_str(f) { continue }
             let data = std.sys.Fs.read(f)?
             let .Ok(l) = try parse.load(data) else { continue }
             loaded += 1
