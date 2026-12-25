@@ -211,7 +211,32 @@ to skip what is empty (blending layers is 3.7% of all time, clearing them 1.3%),
 simulated one: a desktop browser with drawing made 4 or 6 times slower.
 
 An iPhone with Safari 27.2 on 2026-12-25, animations 402 CSS pixels wide on a 3x display with 60 Hz, default options, 5
-seconds each. `b51b970`, one run:
+seconds each. `7c480d5`, one run:
+
+| File | Player | Frames per second | Even | Worker, ms per frame | Page, ms per frame | Gaps over 50 ms | Longest gap, ms |
+|---|---|---|---|---|---|---|---|
+| `templafy` | Bloddie | 60.0 | 100% | 1.35 | 0.00 | 0 | 18 |
+| | lottie-web svg | 6.0 | 97% | | 0.13 | 30 | 175 |
+| | lottie-web canvas | 27.2 | 100% | | 0.26 | 0 | 40 |
+| `arc` | Bloddie | 60.0 | 100% | 1.77 | 0.00 | 0 | 17 |
+| | lottie-web svg | 59.8 | 100% | | 0.39 | 0 | 36 |
+| | lottie-web canvas | 60.0 | 100% | | 0.60 | 0 | 19 |
+| `elementor` | Bloddie | 59.8 | 100% | 3.37 | 0.00 | 0 | 17 |
+| | lottie-web svg | 60.0 | 100% | | 0.34 | 0 | 17 |
+| | lottie-web canvas | 60.0 | 100% | | 2.87 | 0 | 17 |
+| `truemeds` | Bloddie | 60.0 | 100% | 3.58 | 0.00 | 0 | 17 |
+| | lottie-web svg | 60.0 | 100% | | 0.07 | 0 | 25 |
+| | lottie-web canvas | 59.6 | 99% | | 0.43 | 0 | 36 |
+| `media6degrees` | Bloddie | 59.6 | 99% | 6.67 | 0.00 | 0 | 17 |
+| | lottie-web svg | 22.2 | 52% | | 0.20 | 48 | 114 |
+| | lottie-web canvas | 13.2 | 40% | | 3.49 | 49 | 109 |
+| `quickbooks` | Bloddie | 59.8 | 100% | 5.37 | 0.00 | 0 | 17 |
+| | lottie-web svg | 5.0 | 25% | | 1.70 | 25 | 466 |
+| | lottie-web canvas | 49.2 | 90% | | 2.49 | 0 | 31 |
+
+lottie-web's canvas has all 3x3 pixels of the display, Bloddie at most 2x2.
+
+Earlier that day, `b51b970`, before most of what this page led to:
 
 | File | Player | Frames per second | Even | Worker, ms per frame | Page, ms per frame | Gaps over 50 ms | Longest gap, ms |
 |---|---|---|---|---|---|---|---|
