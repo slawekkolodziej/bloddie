@@ -65,7 +65,8 @@ directly. Of the options of the context, `desynchronized` changes nothing, `alph
 pixels and nothing for a tenth of that, `willReadFrequently` costs 0.2 to 0.5 ms more, and handing over an `ImageBitmap`
 0.3 to 1.2 ms more.
 
-Not measured: phones, Safari, Windows, battery use, and a GPU backend that rasterizes in shaders.
+Measured on [one iPhone](../../packages/visual/README.md#on-a-phone) only as frame rate and script time. Not measured:
+presenting on phones and in Safari, Windows, battery use, and a GPU backend that rasterizes in shaders.
 
 | Fact | Source |
 |---|---|
