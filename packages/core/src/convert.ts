@@ -136,6 +136,12 @@ export function start(precompile: WebAssembly.Module) {
   return { x, put, bytes, text: (h: bigint) => new TextDecoder().decode(bytes(h)) }
 }
 
+/** Where in a file of blood/flat/write.blood its images begin, if it has any. */
+function imagesAt(file: Uint8Array) {
+  const [count, ...streams] = new Uint32Array(file.slice(0, 20).buffer) as unknown as [number, ...number[]]
+  return count && 40 + count * 8 + streams.reduce((sum, n) => sum + n)
+}
+
 /** Reads the lines of blood/precompile/slots.blood. */
 function slotsIn(text: string) {
   const named: Named = { slots: {}, wear: {} }
@@ -201,9 +207,12 @@ export async function convertHere(source: Uint8Array, { load, fonts, still: mome
       ...(themes?.length && { themes }),
       ...(background && { background: `#${background.toString(16).padStart(8, '0')}` }),
     }
-    const tail = new TextEncoder().encode(Object.keys(more).length && wanted !== 'listing' ? JSON.stringify(more) : '')
+    const tail = Buffer.from(Object.keys(more).length && wanted !== 'listing' ? JSON.stringify(more) : '')
+    const made = all.subarray(start)
+    /** Images are last, so that whoever is still reading them knows all else. */
+    const at = wanted === 'listing' || length < 0 ? 0 : imagesAt(made)
     if (length < 0) filmProblem = text(all)
-    else film = { ...(stiff && { stiff }), data: Buffer.concat([all.subarray(start), tail]), facts: Object.fromEntries((named ? [['slots', 1]] : []).concat(text(all.subarray(0, start)).trim().split(' ').filter(Boolean).map((fact) => [fact.split('=')[0]!, Number(fact.split('=')[1])]))) }
+    else film = { ...(stiff && { stiff }), data: Buffer.concat(at ? [made.subarray(0, at), new Uint8Array(Uint32Array.of(tail.length).buffer), tail, made.subarray(at)] : [made, tail]), facts: Object.fromEntries((named ? [['slots', 1]] : []).concat(text(all.subarray(0, start)).trim().split(' ').filter(Boolean).map((fact) => [fact.split('=')[0]!, Number(fact.split('=')[1])]))) }
   }
   let still: Still | undefined
   let stillProblem: string | undefined

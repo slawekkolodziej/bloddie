@@ -9,11 +9,14 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { brotliCompressSync, gzipSync } from 'node:zlib'
 import { build, type BuildOptions, type Plugin } from 'esbuild'
-import { BUILDS } from './parts.ts'
+import { BUILDS, workerOf } from './parts.ts'
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 const outdir = here('../core/dist/compiled')
 const player = here('../player/src')
+
+/** The one for canvas and everything is for development, as no build makes files with both. */
+const WORKERS = [...new Set([...Object.keys(BUILDS), 'clock-images', 'clock-slots', 'clock-images-slots'].map(workerOf))]
 
 const common = {
   absWorkingDir: here('.'),
@@ -33,25 +36,24 @@ const replace = (files: Record<string, string>): Plugin => ({
   setup: (build) =>
     build.onResolve({ filter: /\.ts$/ }, ({ importer, path }) => {
       const name = files[basename(path)]
-      return name && (importer.startsWith(player + '/worker/') || importer === here('test/draw.ts')) ? { path: here(`src/${name}`) } : undefined
+      return name && (importer.startsWith(player) || importer === here('test/draw.ts')) ? { path: here(`src/${name}`) } : undefined
     }),
 })
 /** For the pages, and with `test/draw.ts` for whoever wants to see single frames. */
-const worker = (name: string, files: Record<string, string>) =>
-  build({ ...common, entryPoints: { [name]: `${player}/worker/main.ts`, [`${name}.test`]: 'test/draw.ts' }, plugins: [replace({ 'load.ts': 'load.ts', ...files })] })
+const worker = (name: string) => {
+  const files = { 'engine.ts': `${name}.ts`, 'load.ts': name.includes('images') ? 'load-images.ts' : 'load.ts', ...(name.startsWith('canvas') && { 'animation.ts': 'painter.ts' }) }
+  return build({ ...common, entryPoints: { [name]: `${player}/worker/main.ts`, [`${name}.test`]: 'test/draw.ts' }, plugins: [replace(files)] })
+}
 
 await Promise.all([
-  build({ ...common, entryPoints: { page: 'src/page.ts' }, define: { ...common.define, 'globalThis.customElements': 'undefined', customElements: 'undefined' }, alias: { 'bloddie/element': `${player}/element.ts` }, plugins: [{ name: 'one file', setup: (b) => b.onResolve({ filter: /^\.\/index\.js$/ }, () => ({ path: `${player}/index.ts` })) }] }),
-  worker('raster', { 'engine.ts': 'raster.ts' }),
-  worker('canvas', { 'engine.ts': 'canvas.ts', 'animation.ts': 'painter.ts' }),
-  worker('raster-slots', { 'engine.ts': 'raster-slots.ts' }),
-  worker('canvas-slots', { 'engine.ts': 'canvas-slots.ts', 'animation.ts': 'painter.ts' }),
+  build({ ...common, entryPoints: { page: 'src/page.ts' }, define: { ...common.define, 'globalThis.customElements': 'undefined', customElements: 'undefined' }, alias: { 'bloddie/element': `${player}/element.ts` }, plugins: [{ name: 'one file', setup: (b) => b.onResolve({ filter: /^\.\/index\.js$/ }, () => ({ path: `${player}/index.ts` })) }, replace({ 'download.ts': 'download.ts' })] }),
+  ...WORKERS.map(worker),
 ])
 if (!process.argv.includes('--js')) {
   mkdirSync(outdir, { recursive: true })
   await Promise.all(Object.entries(BUILDS).map(([name, parts]) => promisify(execFile)(here('../../scripts/build-tiny-wasm.sh'), [resolve(outdir, `${name}.wasm`), ...parts])))
 }
-for (const name of ['page.js', 'raster.js', 'canvas.js', 'raster-slots.js', 'canvas-slots.js', ...Object.keys(BUILDS).map((name) => `${name}.wasm`)]) {
+for (const name of ['page.js', ...WORKERS.map((name) => `${name}.js`), ...Object.keys(BUILDS).map((name) => `${name}.wasm`)]) {
   if (!existsSync(resolve(outdir, name))) continue
   const data = readFileSync(resolve(outdir, name))
   console.log(`${name.padEnd(18)} ${data.length} bytes, ${gzipSync(data, { level: 9 }).length} gzip, ${brotliCompressSync(data).length} brotli`)

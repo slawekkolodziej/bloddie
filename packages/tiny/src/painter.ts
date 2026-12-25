@@ -12,7 +12,8 @@ export class Animation extends Base {
     const engine = this.engine as unknown as Engine
     this.fit(this.engine!)
     const { width, height, surface, stills } = this
-    if (!width) return false
+    // First, as another size would clear the canvas.
+    if (!width || !engine.goes(stills[0])) return false
     const { canvas } = surface
     const context = (surface.context ??= canvas.getContext('2d', { willReadFrequently: cpuCanvas })!)
     const fresh = !this.painted || canvas.width !== width || canvas.height !== height
@@ -22,7 +23,8 @@ export class Animation extends Base {
     if (!stills.length) return engine.paint(context, fresh)
     // The first that is not blank, or else the first.
     for (const still of [...stills, stills[0]!]) {
-      engine.paint(context, true, still)
+      if (!engine.goes(still)) return false
+      engine.paint(context, true)
       if (new Uint32Array(context.getImageData(0, 0, width, height).data.buffer).some(Boolean)) break
     }
     this.stills = []

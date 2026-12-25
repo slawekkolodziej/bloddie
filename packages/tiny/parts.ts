@@ -8,7 +8,7 @@ const rich: Part[] = ['PIXELS', 'LINES', 'RAMPS', 'LAYERS', 'BACKDROP']
 
 /** From small to large, the last with everything. These serve the files of the corpus best: a build for each mix would save 2 KB more. */
 export const BUILDS: Record<string, Part[]> = {
-  /** For a canvas that the browser draws. */
+  /** For a canvas that the browser draws, with `-images` and `-slots` behind it for the same wasm with other workers. */
   clock: [],
   shapes: ['PIXELS'],
   images: ['PIXELS', 'IMAGES'],
@@ -21,8 +21,12 @@ export const BUILDS: Record<string, Part[]> = {
   'all-slots': [...rich, 'IMAGES', 'FX', 'SLOTS'],
 }
 
-/** Whether the worker for a build has to know of slots. */
+/** Whether the worker for a build has to know of slots, and of images. */
 export const hasSlots = (build: string) => /-slots$/.test(build)
+export const hasImages = (build: string) => /images/.test(build) || !!BUILDS[build]?.includes('IMAGES')
+
+/** Both parts of the worker cost only where they are needed. The browser draws where there is just a clock. */
+export const workerOf = (build: string) => `${/^clock/.test(build) ? 'canvas' : 'raster'}${hasImages(build) ? '-images' : ''}${hasSlots(build) ? '-slots' : ''}`
 
 /** What it takes to draw a file. Blend modes are in the same part as effects, and those need layers. */
 export function partsOf(n: Film['facts']): Part[] {

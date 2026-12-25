@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import sharp from 'sharp'
 import { TWO } from '../src/element.ts'
-import { adapters, photo } from './adapters.ts'
+import { adapters, ALBUM, photo } from './adapters.ts'
 import { broken, canvas, cases, hot } from './cases.ts'
 import { kinds, watch } from './page.ts'
 import { serve } from './serve.ts'
@@ -15,6 +15,58 @@ const names = ['vite', 'rspack', 'webpack', 'webpack-html', 'rsbuild', 'astro'].
 const whole = ['vite', 'rspack', 'webpack', 'webpack-html', 'rsbuild']
 const made = (name: string) => (JSON.parse(process.env.BLODDIE_MADE!) as Record<string, Made>)[name]!
 const path = (name: string, page: string) => (name === 'astro' ? page : `${page}.html`)
+
+/** Which picture of the album is there, again and again since the first one: `-1` for none, or for another. */
+async function look(page: Page) {
+  await page.addInitScript((album) => {
+    const seen: number[] = ((window as any).seen = [])
+    const { context } = { context: new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true })! }
+    const next = () => {
+      requestAnimationFrame(next)
+      const it = document.querySelector('bloddie-player')
+      const canvas = it?.shadowRoot?.querySelector('canvas') ?? it?.querySelector('canvas')
+      if (!canvas || !(it as any).player?.info) return
+      context.clearRect(0, 0, 1, 1)
+      context.drawImage(canvas, 0, 0, 1, 1)
+      const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data as unknown as [number, number, number, number]
+      if (!a && !seen.length) return
+      seen.push(album.findIndex((color) => a === 255 && [r, g, b].every((x, i) => Math.abs(x - color[i]!) < 50)))
+    }
+    next()
+  }, ALBUM)
+  return () => page.evaluate(() => (window as any).seen as number[])
+}
+
+/** Tells at which frame the first animation is. */
+async function follow(page: Page) {
+  await page.evaluate(() => document.querySelector('bloddie-player')!.player!.on('frame', (frame) => ((window as any).frame = frame)))
+  return () => page.evaluate(() => (window as any).frame ?? 0)
+}
+
+/** A host that sends animations only as far as the test says. In small parts, as WebKit keeps the last one to itself until the next is there. */
+async function drip(folder: string) {
+  let part = 0
+  const { url, close } = await serve(folder, (file, response) => {
+    if (!file.endsWith('.bin')) return false
+    const data = readFileSync(file)
+    let at = 0
+    response.flushHeaders()
+    const timer = setInterval(() => {
+      if (at < data.length * part) response.write(data.subarray(at, (at += 2000)))
+      if (at < data.length && part >= 0) return
+      clearInterval(timer)
+      if (part < 0) response.destroy()
+      else response.end()
+    }, 2)
+    return true
+  })
+  return {
+    url,
+    close,
+    /** Less than nothing breaks it off. */
+    send: (upTo: number) => void (part = upTo),
+  }
+}
 
 for (const name of names) {
   for (const mode of ['build', 'dev'] as const) {
@@ -112,6 +164,34 @@ for (const name of names) {
       const start = photo.subarray(0, 60)
       expect(all.filter((text) => text.includes(start.toString('latin1')) || text.includes(photo.toString('base64', 0, 60)))).toEqual([])
       expect(said).toMatch(/photo\.json: engine, [\d.]+ KB, images [\d.]+ KB -> [\d.]+ KB/)
+    })
+
+    for (const [which, backend] of [['album', 'raster'], ['gallery', 'canvas']] as const) test(`${which} plays before all of its images are there, and stands still where one is missing`, async ({ page }) => {
+      const { asked, wrong } = watch(page)
+      const { url, send, close } = await drip(made(name).folder)
+      const colors = await look(page)
+      await page.goto(url + path(name, which))
+      // Not all of the first image.
+      send(0.15)
+      await page.waitForTimeout(400)
+      expect(await kinds(page)).toEqual([[which, 'nothing']])
+      // Half of the second.
+      send(0.4)
+      await expect.poll(() => kinds(page)).toEqual([[which, 'compiled']])
+      const frame = await follow(page)
+      await expect.poll(frame, { intervals: [40] }).toBeGreaterThan(43)
+      await page.waitForTimeout(400)
+      expect(await frame()).toBeLessThan(46)
+      expect([...new Set(await colors())]).toEqual([0])
+      send(1)
+      await expect.poll(frame, { intervals: [40] }).toBeGreaterThan(160)
+      await expect.poll(frame, { intervals: [40] }).toBeLessThan(20)
+      // All of them, in their order, and never none.
+      expect([...new Set(await colors())]).toEqual([0, 1, 2, 3])
+      expect(asked.filter((it) => /\.bin/.test(it))).toHaveLength(1)
+      expect(asked.filter((it) => it.includes(backend))).not.toEqual([])
+      expect(wrong).toEqual([])
+      close()
     })
 
     // In this order: the worker, the wasm, the animation, and for the engine a module for its blur.
@@ -218,7 +298,7 @@ for (const name of names) {
     test('the report says why something is not CSS', async () => {
       const { said } = made(name)
       const lines = said.replaceAll('src/pages/_parts/', '').split('\n').filter((line) => /(CSS|engine|raster|canvas), /.test(line)).map((line) => line.replace(/^.*?(\w+\.json)/, '$1'))
-      const tags = [...new Set(lines)].filter((line) => !/import|^photo/.test(line)).sort()
+      const tags = [...new Set(lines)].filter((line) => !/import|^photo|^album/.test(line)).sort()
       const other = 'orbit.json: engine, 0.7 KB, picture 0.6 KB; not compiled: orbit.json on the same page needs the engine: as asked; not CSS: '
       expect(tags).toEqual([
         'blur.json: compiled for raster, 0.9 KB -> 0.9 KB, picture 1.5 KB; not CSS: as asked',

@@ -5,8 +5,10 @@ import { withSlots } from './slots.ts'
 
 export * from './engine.ts'
 
-export class Engine extends withSlots(Canvas) {
-  override again = (film: { data: Uint8Array<ArrayBuffer>; scene?: Scene }) => {
-    film.scene = read(film.data)
+export const recolored = <T extends new (...all: any[]) => Canvas>(Base: T) =>
+  class extends withSlots(Base) {
+    override again = (film: { data: Uint8Array<ArrayBuffer>; scene?: Scene }) => {
+      film.scene = read(film.data)
+    }
   }
-}
+export class Engine extends recolored(Canvas) {}

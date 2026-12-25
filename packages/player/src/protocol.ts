@@ -41,8 +41,8 @@ export const enum Listen {
   Loop = 2,
 }
 
-/** The engine, whose URL is empty, or an animation. */
-export type Given = WebAssembly.Module | ArrayBuffer
+/** The engine, whose URL is empty, or an animation, for compiled ones as packages/tiny/src/download.ts sends it. */
+export type Given = WebAssembly.Module | ArrayBuffer | MessagePort
 
 export type Source = string | ArrayBuffer | ArrayBufferView
 

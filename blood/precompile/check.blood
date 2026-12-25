@@ -23,7 +23,8 @@ pub struct Pair {
     layers: f32
 }
 
-pub fn Pair.new(comp: model.Comp, file: [u8]) -> Pair {
+/// `order`: which of its images the file has.
+pub fn Pair.new(comp: model.Comp, file: [u8], order: Vec<u32>) -> Pair {
     let k = SIDE / geom.max(comp.width, comp.height)
     let (w, h) = (geom.max(comp.width * k, 1.0).round(), geom.max(comp.height * k, 1.0).round())
     let ev = eval.Evaluator.new()
@@ -35,7 +36,7 @@ pub fn Pair.new(comp: model.Comp, file: [u8]) -> Pair {
         let (w, h) = (stand_in(m.width), stand_in(m.height))
         let px = pattern(w, h)
         surface.set_image(i.to_u32(), w, h, px.view_of())
-        player.set_image(i.to_u32(), w, h, px.view_of())
+        for k in 0..order.len() { if order[k] == i.to_u32() { player.set_image(k.to_u32(), w, h, px.view_of()) } }
     }
     let view = geom.Mat { a: k, b: 0.0, c: 0.0, d: k, tx: (w - comp.width * k) * 0.5, ty: (h - comp.height * k) * 0.5 }
     Pair { comp: comp.clone(), ev: move ev, list: dlist.List.new(), renderer: raster.Renderer.new(), surface: move surface, player: move player, view, w: w.to_u32(), h: h.to_u32(), shown: 0.0, area: 0.0, layers: 0.0 }
@@ -59,6 +60,27 @@ pub fn Pair.show(mut p: Pair, t: f32) -> (Vec<u8>, Vec<u8>) {
     p.area += area
     p.layers += layers
     (a, b)
+}
+
+/// From which frame on the file, whose `order` this is, needs each of its images. `times`: when something in it changes.
+/// Whole frames alone would miss what comes and goes between them.
+pub fn Pair.arrivals(mut p: Pair, order: Vec<u32>, move times: Vec<f32>, mut pictures: Vec<flat.Picture>) {
+    let (from, to) = (p.comp.in_point, p.comp.out_point)
+    let (w, h) = (geom.max(p.comp.width, 1.0).ceil().to_u32(), geom.max(p.comp.height, 1.0).ceil().to_u32())
+    let t = from
+    while t < to { times.push(t); t += 1.0 }
+    times.sort_by(ordered)
+    for i in order { pictures[i].first = to }
+    let (left, before) = (order.len(), from)
+    for t in times {
+        if left == 0 { break }
+        if t < from || t >= to { continue }
+        for k in p.player.images_at(t, w, h) {
+            // It may have come at any time since then.
+            if pictures[order[k]].first == to { pictures[order[k]].first = if t == from { from } else { before + 0.016 }; left -= 1 }
+        }
+        before = t
+    }
 }
 
 /// How far off each moment is, as a multiple of what the harness allows. Every round looks at others, so that a file

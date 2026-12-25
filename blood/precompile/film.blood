@@ -52,7 +52,8 @@ priv fn film_of(mut j: Job, slots: bool) -> Vec<u8> fails { flat.Unfit } {
         let total: u64 = 0
         for p in pictures { total += p.data.len() }
         let file = flat.write(scene, pictures)
-        let pair = Pair.new(j.anim.comp, file)
+        let order = flat.order_of(pictures)
+        let pair = Pair.new(j.anim.comp, file, order)
         let (off, when, bad) = (0.0f32, 0.0f32, 0u32)
         for (t, x) in differences(mut pair, MOMENTS, round) {
             if x > off { off = x; when = t }
@@ -60,12 +61,15 @@ priv fn film_of(mut j: Job, slots: bool) -> Vec<u8> fails { flat.Unfit } {
             if x > 1.0 { known.push(t); bad += 1 }
         }
         if off <= 1.0 {
-            let s = "images=$total off=$off rounds=${round + 1} area=${pair.area / pair.shown} layers=${pair.layers / pair.shown}"
+            pair.arrivals(order, flat.times_of(scene), mut pictures)
+            let start: u64 = 0
+            for p in pictures { if p.first == j.anim.comp.in_point { start += p.data.len() } }
+            let s = "images=$total start=$start off=$off rounds=${round + 1} area=${pair.area / pair.shown} layers=${pair.layers / pair.shown}"
             let c = flat.count(scene)
             for name in c.keys_view() { s.push(" $name=${c.get_cloned(name) ?? 0}") }
             s.push("\n")
             let all = std.slice.to_vec(std.bytes.of_str(s))
-            all.append_copy(if slots { opened(mut j, scene, pictures, known, finer) } else { file })
+            all.append_copy(if slots { opened(mut j, scene, pictures, known, finer) } else { flat.write(scene, pictures) })
             return all
         }
         // Not here and there, but wherever something moves.
@@ -219,7 +223,7 @@ priv fn pictures_of(j: Job, scene: flat.Scene) -> Vec<flat.Picture> fails { flat
             if data.is_empty() { fail flat.Unfit { reason: "it has an image that is not part of it" } }
             if data[0] == '<' { fail flat.Unfit { reason: "it has an SVG as an image" } }
         }
-        all.push(flat.Picture { width: m.width, height: m.height, data: move data })
+        all.push(flat.Picture { width: m.width, height: m.height, data: move data, first: 0.0 })
     }
     all
 }

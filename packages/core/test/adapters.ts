@@ -33,7 +33,15 @@ const hero = example('hero')
 const blur = { ty: 29, ef: [{ v: { a: 0, k: 4 } }, { v: { a: 0, k: 1 } }, { v: { a: 0, k: 0 } }] }
 /** Soft like a photo, which costs much without loss, and with text. */
 export const photo = await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"><filter id="f"><feTurbulence baseFrequency=".02" numOctaves="4" seed="3"/><feColorMatrix values="1 0 0 0 .2 0 1 0 0 0 0 0 1 0 0 0 0 0 0 1"/></filter><rect width="300" height="300" filter="url(#f)"/><circle cx="150" cy="150" r="60" fill="#e2352b"/></svg>`)).png().toBuffer()
+/** Four of one color each, more or less, one after the other for three quarters of a second. In the file they are the other way round, after one that nothing shows. */
+export const ALBUM = [[210, 60, 50], [60, 170, 70], [60, 90, 210], [220, 180, 40]]
+const album = await Promise.all([...ALBUM, [0, 0, 0]].map(([r, g, b], i) => sharp({ create: { width: 700, height: 700, channels: 3, background: { r: r!, g: g!, b: b! }, noise: { type: 'gaussian', mean: 128, sigma: 40 } } }).blur(1 + i / 10).composite([{ input: { create: { width: 700, height: 700, channels: 4, background: { r: r!, g: g!, b: b!, alpha: 0.7 } } } }]).jpeg({ quality: 95 }).toBuffer()))
 const files = {
+  album: {
+    v: '5.9.0', fr: 60, ip: 0, op: 180, w: 700, h: 700,
+    assets: album.map((data, i) => ({ id: `${i}`, w: 700, h: 700, u: '', e: 1, p: `data:image/jpeg;base64,${data.toString('base64')}` })).reverse(),
+    layers: album.map((_, i) => ({ ty: 2, ind: i + 1, ip: i < 4 ? i * 45 : 0, op: i < 4 ? i * 45 + 45 : 180, st: 0, refId: `${i}`, ks: { o: { a: 0, k: i < 4 ? 100 : 0 } } })),
+  },
   photo: {
     v: '5.9.0', fr: 60, ip: 0, op: 120, w: 300, h: 300, assets: [{ id: 'photo', w: 300, h: 300, u: '', e: 1, p: `data:image/png;base64,${photo.toString('base64')}` }],
     layers: [{ ty: 2, ind: 1, ip: 0, op: 120, st: 0, refId: 'photo', ks: { o: { a: 0, k: 100 }, r: { a: 0, k: 0 }, a: { a: 0, k: [150, 150] }, s: { a: 0, k: [100, 100] }, p: { a: 1, k: [{ t: 0, s: [150, 150], e: [150, 160], o: { x: [0.3], y: [0.3] }, i: { x: [0.7], y: [0.7] } }, { t: 120, s: [150, 160] }] } } }],

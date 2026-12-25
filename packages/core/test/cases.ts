@@ -38,6 +38,9 @@ export const cases: Record<string, Case> = {
   canvas: { items: [item('line', 'compiled', { id: 'line', render: 'canvas' })] },
   handler: { body: `<button onclick="document.getElementById('held').pause()">x</button>`, items: [item('orbit', 'compiled', { id: 'held' })] },
   photo: { items: [item('photo', 'css', { id: 'css' }), item('photo', 'compiled', { id: 'compiled', render: 'raster' })] },
+  // Its images come one after the other.
+  album: { items: [item('album', 'compiled', { id: 'album', render: 'raster', priority: '' })] },
+  gallery: { items: [item('album', 'compiled', { id: 'gallery', render: 'canvas' })] },
   live: { items: [item('photo', 'engine', { id: 'engine', render: 'engine' })] },
   forced: { items: [{ file: 'orbit', becomes: 'css', attributes: once }] },
   segment: { items: [item('line', 'compiled', { id: 'part', segment: '12,30' })] },

@@ -24,7 +24,7 @@ export default async function (this: LoaderContext<{ choices: Choices }>) {
     const { all, backend } = await imported(this.resourcePath, this.resourceQuery.slice(1), this.getOptions().choices, put)
     // The quote at the end of a mark ends the string, which goes on after the URL.
     const code = JSON.stringify(all).replace(/bloddie:url:([^"\\]*)\\"/g, '"+__webpack_public_path__+"$1')
-    done(null, `${backend ? `import ${JSON.stringify(runtime(backend, '').page + APP)}\n` : ''}${all.still ? style + '\n' : ''}export default ${code}`)
+    done(null, `${backend ? `import ${JSON.stringify(runtime('').page + APP)}\n` : ''}${all.still ? style + '\n' : ''}export default ${code}`)
   } catch (error) {
     done(error as Error)
   }

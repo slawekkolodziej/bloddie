@@ -88,7 +88,7 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       const at = (path: string) => JSON.stringify(build || server ? path : `${config.base}${path[0] === '\0' ? `@id/__x00__${path.slice(1)}` : `@fs${path}`}`)
       if (id.startsWith(`\0${APP}`)) {
         const backend = (id.split('?')[1] ?? 'raster') as Backend
-        const files = runtime(backend, FULL[backend])
+        const files = runtime(FULL[backend])
         const urls = build ? `start(${JSON.stringify(LATE)})` : `import workerUrl from ${JSON.stringify(files.worker + '?url')}\nimport wasmUrl from ${JSON.stringify(files.wasm + '?url')}\nstart({ workerUrl, wasmUrl })`
         return `import { start } from ${JSON.stringify(files.page)}\n${urls}`
       }
@@ -116,7 +116,7 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       if (!choices.shared.size) return
       const { backend, build } = await choices.settle()
       if (!ids.includes(`\0${APP}`)) return
-      const { worker, wasm } = runtime(backend, build)
+      const { worker, wasm } = runtime(build)
       const put = (name: string, path: string) => `__VITE_ASSET__${this.emitFile({ type: 'asset', name, source: readFileSync(path) })}__`
       late.set(this.environment ?? config, { [LATE.workerUrl]: put(`${backend}.js`, worker), [LATE.wasmUrl]: put(`${build}.wasm`, wasm) })
     },

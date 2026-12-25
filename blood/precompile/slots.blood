@@ -110,7 +110,7 @@ priv fn found(j: Job, scene: flat.Scene, pictures: Vec<flat.Picture>, known: Vec
         } else { if file[i] != file2[i] { return false }; i += 1 }
     }
     // What shines through or blends may still be another sum.
-    let pair = Pair.new(comp, file2)
+    let pair = Pair.new(comp, file2, flat.order_of(pictures))
     for (_, x) in differences(mut pair, MOMENTS, 0) { if x > 1.0 { return false } }
     true
 }
