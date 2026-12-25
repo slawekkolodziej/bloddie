@@ -16,13 +16,13 @@ export const IMAGES = 64
 
 /** In the order of their bits, and written out one by one: bundlers look for exactly this expression. */
 export const moduleUrls = {
-  shapes: new URL('./shapes.wasm', import.meta.url),
-  fx: new URL('./fx.wasm', import.meta.url),
-  text: new URL('./text.wasm', import.meta.url),
-  zip: new URL('./zip.wasm', import.meta.url),
-  warp: new URL('./warp.wasm', import.meta.url),
-  expr: new URL('./expr.wasm', import.meta.url),
-  images: new URL('./images.wasm', import.meta.url),
+  shapes: /* @__PURE__ */ new URL('./shapes.wasm', import.meta.url),
+  fx: /* @__PURE__ */ new URL('./fx.wasm', import.meta.url),
+  text: /* @__PURE__ */ new URL('./text.wasm', import.meta.url),
+  zip: /* @__PURE__ */ new URL('./zip.wasm', import.meta.url),
+  warp: /* @__PURE__ */ new URL('./warp.wasm', import.meta.url),
+  expr: /* @__PURE__ */ new URL('./expr.wasm', import.meta.url),
+  images: /* @__PURE__ */ new URL('./images.wasm', import.meta.url),
 }
 
 /** What a file that needs the module seems to have in it, or in its URL. */

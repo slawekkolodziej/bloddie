@@ -108,13 +108,13 @@ priv fn blend_row(mode: dlist.Blend, mut dst: [u8], src: [u8]) {
     // same of `sa`. Each comes from its alpha by one AND and one XOR.
     match mode {
         .Normal => over_row(mut dst, src)
-        .Add => sum_row(mut dst, src, 0, 255, 0, 255)
-        .DstOut => sum_row(mut dst, src, 0, 0, 255, 255)
-        .Xor => sum_row(mut dst, src, 255, 255, 255, 255)
-        .Atop => sum_row(mut dst, src, 255, 0, 255, 255)
-        .Multiply => multiply_row(mut dst, src, 0)
-        .Screen => multiply_row(mut dst, src, 255)
-        _ => mix_row(mode, mut dst, src)
+        .Add if dlist.built(dlist.LAYERS) => sum_row(mut dst, src, 0, 255, 0, 255)
+        .DstOut if dlist.built(dlist.LAYERS) => sum_row(mut dst, src, 0, 0, 255, 255)
+        .Xor if dlist.built(dlist.LAYERS) => sum_row(mut dst, src, 255, 255, 255, 255)
+        .Atop if dlist.built(dlist.LAYERS) => sum_row(mut dst, src, 255, 0, 255, 255)
+        .Multiply if dlist.built(dlist.FX) => multiply_row(mut dst, src, 0)
+        .Screen if dlist.built(dlist.FX) => multiply_row(mut dst, src, 255)
+        _ => if dlist.built(dlist.FX) { mix_row(mode, mut dst, src) }
     }
 }
 

@@ -1,4 +1,4 @@
-/** What a Lottie file can become without an engine: a picture, or elements that CSS moves. Knows nothing about bundlers. */
+/** What a Lottie file can become without the engine: a picture, elements that CSS moves, or a file for packages/tiny. Knows nothing about bundlers. */
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import type { Elements } from './elements.ts'
@@ -11,9 +11,12 @@ interface Exports {
   bc_problem(h: bigint): number
   bc_info(h: bigint, out: number, n: number): number
   bc_sources(h: bigint): number
+  bc_markers(h: bigint): number
   bc_image(h: bigint, index: number, ptr: number, len: number): number
   bc_picture(h: bigint, frame: number, most: number): number
   bc_sheets(h: bigint, name: number, nameLen: number, first: number, last: number, most: number): number
+  bc_film(h: bigint): number
+  bc_listing(h: bigint): number
   bc_out(h: bigint, ptr: number, len: number): number
 }
 
@@ -27,6 +30,8 @@ export interface ConvertOptions {
   still?: Moment
   /** Also as elements that only CSS moves: these frames, or all if it is empty. */
   elements?: readonly number[]
+  /** Also as a file for packages/tiny, or with `'listing'` as text that says what would be in that. */
+  film?: boolean | 'listing'
 }
 
 /** `loop`: it repeats and does not have to start where it starts. */
@@ -52,6 +57,14 @@ export interface Sheets extends Elements {
   area: number
 }
 
+/** A file for packages/tiny. */
+export interface Film {
+  /** To be packed with raw deflate. */
+  data: Uint8Array
+  /** How often it has what, and how far off it is at worst, where 1 is the most that is allowed. */
+  facts: Record<string, number>
+}
+
 export interface Converted {
   still: Still | undefined
   /** Why there is no still, if one was asked for. */
@@ -59,6 +72,9 @@ export interface Converted {
   elements: Sheets | undefined
   /** Why there are none, if they were asked for. */
   elementsProblem: string | undefined
+  film: Film | undefined
+  /** Why there is none, if it was asked for. */
+  filmProblem: string | undefined
   /** Bits of the engine's modules that it takes to draw it. */
   modules: number
   width: number
@@ -76,7 +92,7 @@ const MAX_IMAGES = 30_000
 let precompile: WebAssembly.Module | undefined
 
 /** Fails if it is no Lottie file, or one that the player would not take either. */
-export async function convert(source: Uint8Array, { load, still: moment, elements: segment }: ConvertOptions = {}): Promise<Converted> {
+export async function convert(source: Uint8Array, { load, still: moment, elements: segment, film: wanted }: ConvertOptions = {}): Promise<Converted> {
   precompile ??= new WebAssembly.Module(readFileSync(new URL('../dist/precompile.wasm', import.meta.url)))
   // An instance for each file: a trap leaves nothing behind, and memory is freed as a whole.
   const x = new WebAssembly.Instance(precompile).exports as unknown as Exports
@@ -87,11 +103,12 @@ export async function convert(source: Uint8Array, { load, still: moment, element
     return [ptr, data.length]
   }
   /** The answer of the last call. */
-  const output = () => {
+  const bytes = () => {
     const [ptr, length] = put(new Uint8Array(x.bc_out(h, 0, 0)))
     x.bc_out(h, ptr, length)
-    return new TextDecoder().decode(new Uint8Array(x.memory.buffer, ptr, length))
+    return new Uint8Array(x.memory.buffer, ptr, length)
   }
+  const output = () => new TextDecoder().decode(bytes())
 
   const h = x.bc_open(...put(source))
   const problem = x.bc_problem(h)
@@ -104,9 +121,34 @@ export async function convert(source: Uint8Array, { load, still: moment, element
       if (data) x.bc_image(h, Number(index), ...put(data))
     }
   }
-  const [info] = put(new Uint8Array(36))
-  x.bc_info(h, info, 9)
-  const [width, height, frameRate, firstFrame, lastFrame, modules, loops, speed, bounce] = new Float32Array(x.memory.buffer, info, 9)
+  const [info] = put(new Uint8Array(44))
+  x.bc_info(h, info, 11)
+  const [width, height, frameRate, firstFrame, lastFrame, modules, loops, speed, bounce, autoplay] = new Float32Array(x.memory.buffer, info, 11)
+  const background = new Uint32Array(x.memory.buffer, info, 11)[10]!
+  // First, because scripts of the animation leave traces when it is drawn.
+  let film: Film | undefined
+  let filmProblem: string | undefined
+  if (wanted) {
+    const length = wanted === 'listing' ? x.bc_listing(h) : x.bc_film(h)
+    const all = bytes().slice()
+    // The first line says what is in the rest.
+    const start = wanted === 'listing' || length < 0 ? 0 : all.indexOf(10) + 1
+    const text = (part: Uint8Array) => new TextDecoder().decode(part)
+    x.bc_markers(h)
+    const markers = output().split('\n').slice(0, -1).map((line) => {
+      const [, start, duration, name] = /^(\S+) (\S+) (.*)/.exec(line)!
+      return { name, start: Number(start), duration: Number(duration) }
+    })
+    /** What of the player's `info` is not as for most files. */
+    const more = {
+      ...(markers.length && { markers }),
+      ...((loops !== 1 || speed !== 1 || bounce || autoplay) && { settings: { autoplay: !!autoplay, loop: loops! > 1 ? loops! : !loops, speed: Math.abs(speed!), direction: speed! < 0 ? -1 : 1, bounce: !!bounce } }),
+      ...(background && { background: `#${background.toString(16).padStart(8, '0')}` }),
+    }
+    const tail = new TextEncoder().encode(Object.keys(more).length && wanted !== 'listing' ? JSON.stringify(more) : '')
+    if (length < 0) filmProblem = text(all)
+    else film = { data: Buffer.concat([all.subarray(start), tail]), facts: Object.fromEntries(text(all.subarray(0, start)).trim().split(' ').filter(Boolean).map((fact) => [fact.split('=')[0]!, Number(fact.split('=')[1])])) }
+  }
   let still: Still | undefined
   let stillProblem: string | undefined
   if (moment) {
@@ -138,5 +180,5 @@ export async function convert(source: Uint8Array, { load, still: moment, element
       elements = { html, css, width: width!, height: height!, seconds: (to - from) / frameRate!, rests: rests as [number, number], settings: { loops: loops!, speed: speed!, bounce: !!bounce }, count: count!, area: area! }
     }
   }
-  return { still, stillProblem, elements, elementsProblem, modules: modules!, width: width!, height: height!, frameRate: frameRate!, firstFrame: firstFrame!, lastFrame: lastFrame! }
+  return { still, stillProblem, elements, elementsProblem, film, filmProblem, modules: modules!, width: width!, height: height!, frameRate: frameRate!, firstFrame: firstFrame!, lastFrame: lastFrame! }
 }

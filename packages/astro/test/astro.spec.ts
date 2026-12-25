@@ -4,6 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { AddressInfo } from 'node:net'
 import node from '@astrojs/node'
+import react from '@astrojs/react'
 import { expect, test } from '@playwright/test'
 import { build, dev, type AstroInlineConfig } from 'astro'
 import { listen, site } from '../../core/test/adapters.ts'
@@ -32,7 +33,7 @@ async function make(name: string, pages: Record<string, string>, more: AstroInli
   for (const [page, text] of Object.entries(pages)) write(`src/pages/${page}.astro`, text)
   for (const [file, text] of Object.entries(files)) write(file, text)
   const { default: bloddie } = (await import('../dist/index.js' as string)) as typeof import('../src/index.ts')
-  return { root, config: { root, configFile: false, build: { format: 'file' }, integrations: [bloddie()], devToolbar: { enabled: false }, ...more } as AstroInlineConfig }
+  return { root, config: { root, configFile: false, build: { format: 'file' }, integrations: [bloddie(), react()], devToolbar: { enabled: false }, ...more } as AstroInlineConfig }
 }
 
 async function built(name: string, pages: Record<string, string>, more?: AstroInlineConfig, other?: Record<string, string>) {
@@ -64,6 +65,19 @@ for (const [what, [front, body, says]] of Object.entries(wrong)) {
   })
 }
 
+test('a build is one whatever NODE_ENV says', async ({ browserName }) => {
+  test.skip(browserName !== 'chromium', 'needs no browser')
+  const { NODE_ENV } = process.env
+  process.env.NODE_ENV = 'development'
+  try {
+    const { read } = await built('env', { index: page(`import line from '../anim/line.json?bloddie'`, `<Bloddie src={line} ${play} />`) })
+    expect(read('index.html')).toMatch(/src="[^"]*\.bin"/)
+  } finally {
+    if (NODE_ENV === undefined) delete process.env.NODE_ENV
+    else process.env.NODE_ENV = NODE_ENV
+  }
+})
+
 test('a URL stays what it is, and gets the player', async ({ page: tab }) => {
   const { root, said, files } = await built('public', {
     index: page('', `<Bloddie id="component" src="/pub.json" ${play} /><Bloddie id="other" src="https://example.com/none.json" ${play} />`),
@@ -73,33 +87,29 @@ test('a URL stays what it is, and gets the player', async ({ page: tab }) => {
   const host = await serve(`${root}dist`)
   await tab.route('https://example.com/**', (route) => route.abort())
   await tab.goto(host.url)
-  await expect.poll(async () => (await kinds(tab))[0]).toEqual(['component', 'player'])
+  await expect.poll(async () => (await kinds(tab))[0]).toEqual(['component', 'engine'])
   await tab.goto(`${host.url}relative`)
-  await expect.poll(() => kinds(tab)).toEqual([['near', 'player']])
+  await expect.poll(() => kinds(tab)).toEqual([['near', 'engine']])
   expect(files.filter((file) => /engine/.test(file))).toHaveLength(1)
-  expect(said).not.toContain('plain.html has')
-  host.close()
-})
-
-test('the build tells about a plain tag that no script starts', async ({ browserName }) => {
-  test.skip(browserName !== 'chromium', 'needs no browser')
-  const { said } = await built('dead', { plain: page('', `<bloddie-player src="/pub.json" ${play}></bloddie-player>`) })
+  // Only there does no script start it.
   expect(said).toContain('plain.html has a <bloddie-player> but no script that starts it')
+  expect(said).not.toContain('relative.html has')
+  host.close()
 })
 
 test('with a base and the first animation urgent, all URLs are right and each file is there once', async ({ page: tab }) => {
   const { root, files, read } = await built('base', { index: page(`import line from '../anim/line.json?bloddie'\nimport orbit from '../anim/orbit.json?bloddie'`, `<Bloddie id="line" src={line} priority ${play} /><Bloddie id="orbit" src={orbit} ${play} />`) }, { base: '/docs' })
   expect(files.filter((file) => /engine/.test(file))).toHaveLength(1)
-  expect(files.filter((file) => /line/.test(file))).toHaveLength(1)
-  expect(read('index.html')).not.toMatch(/data-bloddie|<!--/)
+  expect(files.filter((file) => /line.*bin/.test(file))).toHaveLength(1)
+  expect(read('index.html')).not.toMatch(/data-bloddie-file|<!--/)
   const host = await serve(`${root}dist`)
   const { wrong, asked } = watch(tab)
   // The host has them at its root.
   await tab.route(/\/docs\//, async (route) => route.fulfill({ response: await route.fetch({ url: route.request().url().replace('/docs/', '/') }) }))
   await tab.goto(`${host.url}docs/index.html`)
-  await expect.poll(() => kinds(tab)).toEqual([['line', 'player'], ['orbit', 'css']])
+  await expect.poll(() => kinds(tab)).toEqual([['line', 'compiled'], ['orbit', 'css']])
   expect(wrong).toEqual([])
-  expect(asked.filter((url) => /engine/.test(url))).toHaveLength(1)
+  expect(asked.filter((url) => /wasm/.test(url)).map((url) => url.replace(/.*\/|\..*/g, ''))).toEqual(['lines'])
   host.close()
 })
 
@@ -118,10 +128,10 @@ test('from page to page without a new start, animations go on where they can', a
   await expect.poll(() => kinds(tab)).toEqual([['orbit', 'css']])
   expect(wasm()).toEqual([])
   await tab.getByText('one', { exact: true }).click()
-  await expect.poll(() => kinds(tab)).toEqual([['kept', 'player']])
+  await expect.poll(() => kinds(tab)).toEqual([['kept', 'compiled']])
   await tab.evaluate(() => ((window as any).player = document.querySelector('bloddie-player')!.player))
   await tab.getByRole('link', { name: 'two' }).click()
-  await expect.poll(() => kinds(tab)).toEqual([['kept', 'player'], ['orbit', 'css']])
+  await expect.poll(() => kinds(tab)).toEqual([['kept', 'compiled'], ['orbit', 'css']])
   expect(await tab.evaluate(() => [(window as any).same, document.querySelector('bloddie-player')!.player === (window as any).player])).toEqual([true, true])
   const moves = () => tab.evaluate(() => new Promise<number>((done) => { const off = (window as any).player.on('frame', (frame: number) => (off(), done(frame))) }))
   const before = await moves()
@@ -129,10 +139,75 @@ test('from page to page without a new start, animations go on where they can', a
   await tab.getByText('css', { exact: true }).click()
   await expect.poll(() => kinds(tab)).toEqual([['orbit', 'css']])
   await tab.getByText('one', { exact: true }).click()
-  await expect.poll(() => kinds(tab)).toEqual([['kept', 'player']])
-  expect(asked.filter((url) => /engine.*wasm/.test(url)).length).toBeLessThanOrEqual(2)
+  await expect.poll(() => kinds(tab)).toEqual([['kept', 'compiled']])
+  expect(new Set(wasm()).size).toBe(1)
+  expect(asked.filter((url) => /engine/.test(url))).toEqual([])
   expect(wrong).toEqual([])
   host.close()
+})
+
+/** As the README has it. */
+const component = (file: string, id: string) => `import { useState } from 'react'
+import { markup } from '@bloddie/astro/markup'
+import animation from './anim/${file}.json?bloddie&render=raster'
+
+const html = { __html: markup(animation, { id: '${id}', autoplay: true, loop: true }) }
+
+export default function Hero() {
+  const [count, setCount] = useState(0)
+  return <><div style={{ width: 200 }} dangerouslySetInnerHTML={html} suppressHydrationWarning /><button onClick={() => setCount(count + 1)}>${id} {count}</button></>
+}
+`
+const islands = { 'src/Hero.jsx': component('orbit', 'hero'), 'src/Later.jsx': component('line', 'later') }
+const withIslands = page(`import line from '../anim/line.json?bloddie'\nimport Hero from '../Hero.jsx'\nimport Later from '../Later.jsx'`, `<Bloddie id="line" src={line} ${play} /><Hero client:load /><Later client:only="react" />`)
+
+test('islands of React play compiled files, with the same player as components', async ({ page: tab }) => {
+  const { root } = await built('react', { index: withIslands, island: page(`import Hero from '../Hero.jsx'`, `<Hero client:visible />`) }, {}, islands)
+  const host = await serve(`${root}dist`)
+  const { wrong, wasm } = watch(tab)
+  await tab.goto(host.url)
+  await expect.poll(() => kinds(tab)).toEqual([['line', 'compiled'], ['hero', 'compiled'], ['later', 'compiled']])
+  // Orbit needs more than lines.
+  expect(new Set(wasm()).size).toBe(1)
+  expect(wasm()[0]).toMatch(/drawings/)
+  await tab.evaluate(() => ((window as any).before = document.querySelector('#hero')))
+  await tab.getByRole('button', { name: 'hero 0' }).click()
+  await expect(tab.getByRole('button', { name: 'hero 1' })).toBeVisible()
+  expect(await tab.evaluate(() => (window as any).before === document.querySelector('#hero'))).toBe(true)
+  // The picture is there without any script.
+  expect(readFileSync(`${root}dist/island.html`, 'utf8')).toMatch(/<bloddie-player [^>]*id="hero"[^>]*><img data-still/)
+  await tab.goto(`${host.url}island`)
+  await expect.poll(() => kinds(tab)).toEqual([['hero', 'compiled']])
+  expect(wrong).toEqual([])
+  host.close()
+})
+
+test('a component gets all it needs from the player that a script brings', async ({ page: tab }) => {
+  const script = `import { markup } from '@bloddie/astro/markup'\nimport line from '../anim/line.json?bloddie&render=raster'\ndocument.querySelector('#here').innerHTML = markup(line, { id: 'line', autoplay: true, loop: true })`
+  const { root } = await built('script', { index: page(`import blur from '../anim/blur.json?bloddie'`, `<Bloddie id="blur" src={blur} render="raster" ${play} /><div id="here" style="width:200px"></div><script>${script}</script>`) })
+  const host = await serve(`${root}dist`)
+  const { wrong, wasm } = watch(tab)
+  await tab.goto(host.url)
+  await expect.poll(() => kinds(tab)).toEqual([['blur', 'compiled'], ['line', 'compiled']])
+  expect(wasm().map((url) => url.replace(/.*\/|\..*/g, ''))).toEqual(['all'])
+  expect(wrong).toEqual([])
+  host.close()
+})
+
+test('in development the engine plays islands, too', async ({ page: tab }) => {
+  const { config } = await make('react-dev', { index: withIslands }, {}, islands)
+  const [server] = await listen(() => dev({ ...config, logLevel: 'error', server: { host: '127.0.0.1', port: 0 }, vite: { server: { watch: { ignored: () => true }, hmr: false, ws: false } } }))
+  const { wrong } = watch(tab)
+  await tab.goto(`http://127.0.0.1:${(server.address as AddressInfo).port}/`)
+  await expect.poll(() => kinds(tab), { timeout: 20_000 }).toEqual([['line', 'engine'], ['hero', 'engine'], ['later', 'engine']])
+  expect(wrong).toEqual([])
+  await server.stop()
+})
+
+test('a page whose component needs the engine and whose island does not is not built', async ({ browserName }) => {
+  test.skip(browserName !== 'chromium', 'needs no browser')
+  const { config } = await make('react-both', { index: withIslands.replace('id="line"', 'id="line" theme="dark"') }, {}, islands)
+  await expect(listen(() => build(config))).rejects.toThrow(/with "render=raster", which brings the player for compiled files, but the animations in the HTML .*: it has a theme/)
 })
 
 test('a page made on demand has the player, or CSS if the import asks for it', async ({ page: tab }) => {
@@ -141,6 +216,9 @@ test('a page made on demand has the player, or CSS if the import asks for it', a
     index: page(front, `<Bloddie id={id} src={line} priority ${play} /><Bloddie id="css" src={css} ${play} /><Bloddie id="orbit" src={orbit} ${play} />`),
     only: page(front, `<Bloddie id="css" src={css} ${play} />`),
     island: page(`import Later from '../Later.astro'`, `<Later server:defer />`),
+    compiled: page(`import orbit from '../anim/orbit.json?bloddie&render=raster'\nexport const prerender = false`, `<Bloddie id="orbit" src={orbit} ${play} />`),
+    // Nobody knows before what a server puts together.
+    both: page(`import orbit from '../anim/orbit.json?bloddie&render=raster'\nimport line from '../anim/line.json?bloddie'\nexport const prerender = false`, `<Bloddie id="orbit" src={orbit} ${play} /><Bloddie id="line" src={line} ${play} />`),
     still: page(`import orbit from '../anim/orbit.json?bloddie'`, `<Bloddie id="orbit" src={orbit} ${play} />`),
   }, { output: 'server', adapter: node({ mode: 'standalone' }) }, { 'src/Later.astro': `---
 import Bloddie from '@bloddie/astro/Bloddie.astro'
@@ -164,23 +242,32 @@ import line from './anim/line.json?bloddie'
     expect(html).toContain('bloddieEarly={}')
     expect(html).not.toMatch(/data-bloddie|<!--/)
     await tab.goto(`${url}/?id=mine`)
-    await expect.poll(() => kinds(tab)).toEqual([['mine', 'player'], ['css', 'css'], ['orbit', 'player']])
+    await expect.poll(() => kinds(tab)).toEqual([['mine', 'engine'], ['css', 'css'], ['orbit', 'engine']])
     expect(new Set(wasm()).size).toBe(1)
+    const before = wasm().length
+    await tab.goto(`${url}/compiled`)
+    await expect.poll(() => kinds(tab)).toEqual([['orbit', 'compiled']])
+    expect(wasm().slice(before).join()).toMatch(/^[^,]*drawings[^,]*$/)
     await tab.goto(`${url}/island`)
-    await expect.poll(() => kinds(tab)).toEqual([['later', 'player']])
+    await expect.poll(() => kinds(tab)).toEqual([['later', 'engine']])
     expect(wrong).toEqual([])
+    // One of them has to stay a picture, and the console says why.
+    await tab.goto(`${url}/both`)
+    await expect.poll(async () => (await kinds(tab)).map(([, kind]) => kind).sort()).toEqual([expect.stringMatching(/compiled|engine/), 'nothing'])
+    await expect.poll(() => wrong.join()).toContain('This page has compiled animations and others that need the engine')
+    expect(await tab.evaluate(() => [...document.querySelectorAll<HTMLElement>('bloddie-player>img')].map((it) => it.style.visibility).sort())).toEqual(['', 'hidden'])
   } finally {
     server.kill()
   }
 })
 
-test('with a Content-Security-Policy of Astro everything plays, with the player', async ({ page: tab }) => {
+test('with a Content-Security-Policy of Astro everything plays, with a player', async ({ page: tab }) => {
   const { root, said } = await built('policy', { index: page(`import orbit from '../anim/orbit.json?bloddie'`, `<Bloddie id="orbit" src={orbit} priority autoplay loop width={200} height={200} />`) }, { security: { csp: { scriptDirective: { resources: ["'self'", "'wasm-unsafe-eval'"] } } } })
   expect(said).toContain('the Content-Security-Policy of Astro forbids its styles')
   const host = await serve(`${root}dist`)
   const { wrong } = watch(tab)
   await tab.goto(host.url)
-  await expect.poll(() => kinds(tab)).toEqual([['orbit', 'player']])
+  await expect.poll(() => kinds(tab)).toEqual([['orbit', 'compiled']])
   expect(wrong).toEqual([])
   host.close()
 })

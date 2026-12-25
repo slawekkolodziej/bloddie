@@ -16,7 +16,7 @@ const MAX_ROUNDS = 4
  * CPU canvas costs 1.7 times as much in total, and makes no difference in Firefox. WebKit is the
  * exception: accelerated worker canvases crash WebKitGTK. ImageBitmaps are 3 to 10 times slower.
  */
-const cpuCanvas = /AppleWebKit(?!.*Chrome)/.test(navigator.userAgent)
+export const cpuCanvas = /AppleWebKit(?!.*Chrome)/.test(navigator.userAgent)
 
 /** The canvas side of an animation, kept when a player is destroyed so that the next one can use it. */
 export interface Surface {
@@ -35,6 +35,8 @@ export class Animation implements Paced {
   cost = 0
   every = 1
   phase = 0
+  patience = 1
+  rest = 0
   declare engine: Engine | undefined
   declare info: AnimationInfo | undefined
   listens = 0
@@ -58,6 +60,7 @@ export class Animation implements Paced {
   #px = 0
   #pxSize = 0
   #image: ImageData | undefined
+  #memory: ArrayBufferLike | undefined
   #target = [0, 0, 1]
   #resized = false
   #slots = new Map<string, string>()
@@ -353,8 +356,10 @@ export class Animation implements Paced {
     const { width, height, surface } = this
     const { canvas } = surface
     const { buffer } = engine.bytes
-    // A view into wasm memory, so presenting copies the damage and nothing else.
-    if (this.#image?.data.buffer !== buffer) {
+    // A view into wasm memory, so presenting copies the damage and nothing else. When that has grown, Safari may throw
+    // for asking the old image which memory it was.
+    if (!this.#image || this.#memory !== buffer) {
+      this.#memory = buffer
       this.#image = new ImageData(new Uint8ClampedArray(buffer as ArrayBuffer, this.#px, this.#pxSize), width, height)
     }
     if (canvas.width !== width) canvas.width = width

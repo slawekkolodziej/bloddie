@@ -62,7 +62,7 @@ export class LostError extends Error {}
 /** From -2 down to -5, without -3, which is no longer used; `load` deals with -6 itself. */
 const reasons = ['This is not a Lottie file', , 'This file is too large or too deeply nested', 'Bad argument']
 
-const check = (code: number) => {
+export const check = (code: number) => {
   if (code === -1) throw new LostError('The engine lost this animation')
   if (code < 0) throw new EngineError(reasons[-code - 2])
   return code

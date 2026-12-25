@@ -1,11 +1,14 @@
 /** Puts animations into HTML and into modules. What a bundler does differently is in `Page`. */
-import { write, type Attributes } from '../../vite/src/elements.ts'
-import { css, picture, type BuiltAnimation } from '../../vite/src/markup.ts'
-import { dataUri, type Prepared } from '../../vite/src/prepare.ts'
-import { mention } from '../../vite/src/scripts.ts'
+import { readFileSync } from 'node:fs'
+import { basename } from 'node:path'
+import { FULL, plan, plays, runtime, scriptNeeds, type Compiled } from './compiled.ts'
+import { asksToCompile, write, type Attributes, type Backend } from './elements.ts'
+import { css, picture, type BuiltAnimation } from './markup.ts'
+import { dataUri, kb, type Prepared } from './prepare.ts'
+import { conflict, mention, type Said } from './scripts.ts'
 import { moduleUrls } from '../../player/src/worker/modules.ts'
 import { hurry, isRestful } from './early.ts'
-import { attributesOf, isLocal, needsPlayer, SRC, TAG } from './attributes.ts'
+import { attributesOf, isLocal, SRC, TAG } from './attributes.ts'
 import type { Choices } from './choice.ts'
 
 /** Adds a file to the output and tells its URL. */
@@ -16,10 +19,16 @@ export interface Page {
   find(src: string): string | undefined
   /** Not there in a development server that has no output: then images are in the page and `src` stays. */
   put?: Put
-  /** The code of all scripts of the page. */
-  code(): Promise<string>
+  /** Without `put`, the URL of a file that is ours. */
+  at?(path: string): string
+  /** What all scripts of the page say and bring. */
+  said(): Promise<Said>
+  /** Another page with compiled imports can take its place without a new start. */
+  shares?: boolean
   /** The URL that a file of the player has got, for `priority`. */
   part?(name: string): string | undefined
+  /** The script that starts the player for compiled imports, if it is a file of its own. Else tags bring theirs. */
+  app?: string
   /** The page has the styles of the pictures already. */
   styled?: boolean
 }
@@ -34,8 +43,15 @@ export function placed({ name, elements }: Prepared, put?: Put) {
   return { html: html.replace(/bloddie:(\d+)/g, (_, i) => urls[i]!), css, width, height, seconds, rests, settings }
 }
 
+interface Tag {
+  match: RegExpExecArray
+  attributes: Attributes
+  path: string
+  it: Prepared
+}
+
 /** The animations in a page whose files are there: where their tags are, and what they need. */
-async function* tags(html: string, page: Page, choices: Choices) {
+async function* tags(html: string, page: Page, choices: Choices): AsyncGenerator<Tag> {
   for (const match of html.matchAll(TAG)) {
     const attributes = attributesOf(match[1]!)
     const path = isLocal(attributes.src) && page.find(attributes.src)
@@ -43,27 +59,77 @@ async function* tags(html: string, page: Page, choices: Choices) {
   }
 }
 
-/** Marks what becomes CSS with `data-css`. The rest needs the player. */
-export async function mark(html: string, page: Page, choices: Choices) {
-  let code: string | undefined
-  let left = choices.page
-  let result = ''
-  let at = 0
-  for await (const { match, attributes, path, it } of tags(html, page, choices)) {
-    if (!choices.decides(attributes)) continue
-    let no = choices.objection(attributes, it, left)
-    if (no === undefined && !choices.forced(attributes)) {
-      code ??= await page.code()
-      const name = mention(code, attributes)
+const compiledFor = (backend: Backend, it: Prepared, { data }: NonNullable<Compiled['film']>) => `compiled for ${backend}, ${it.report.replace(/^[^,]*/, (before) => `${before} -> ${kb(data.length)}`)}`
+
+/** Between the two times that a page is looked at, tags say what plays them. */
+const COMPILED = /\sdata-compiled="(\w+)\/(\w+)"/
+/** What the players in a page are, also those that `markup()` has written on a server. */
+const players = (html: string) => (html.match(/<bloddie-player\b[^>]*/g) ?? []).map((tag) => (/\sdata-css(?![\w-])/.test(tag) ? 'css' : COMPILED.test(tag) || /\ssrc="?([^"\s]*\.bin|data:application\/octet-stream)\b/.test(tag) ? 'compiled' : 'engine'))
+/** Whether something in a page needs the live player. */
+export const needsElement = (html: string) => players(html).includes('engine')
+
+/**
+ * Decides what becomes of the animations in some pages, and marks their tags. There is one player for all that is not
+ * CSS: usually these are the same page, unless one of them can turn into another without a new start.
+ */
+export async function mark(htmls: string[], page: Page, choices: Choices): Promise<string[]> {
+  let known: Said | undefined
+  const said = async () => (known ??= await page.said())
+  const all: (Tag & { no: string | undefined })[][] = []
+  for (const html of htmls) {
+    let left = choices.page
+    const here: (typeof all)[number] = []
+    for await (const tag of tags(html, page, choices)) {
+      const { attributes, it } = tag
+      let no = choices.objection(attributes, it, left)
+      const name = no === undefined && !choices.forced(attributes) && mention((await said()).code, attributes)
       if (name) no = `a script mentions "${name}"`
+      if (no === undefined) left -= it.elements!.size
+      here.push({ ...tag, no })
     }
-    choices.tell(path, it, no)
-    if (no !== undefined) continue
-    left -= it.elements!.size
-    result += html.slice(at, match.index) + match[0].replace(/\s*>$/, ' data-css>')
-    at = match.index + match[0].length
+    all.push(here)
   }
-  return result + html.slice(at)
+
+  const rest = all.flat().filter(({ no }) => no !== undefined)
+  const strangers = htmls.some((html, i) => players(html).filter((it) => it === 'engine').length > all[i]!.length)
+  const imports = rest.length || strangers ? (await said()).compiled : []
+  const problem = imports.length && conflict(await said())
+  if (problem) throw new Error(problem)
+  const wanted = imports.length || rest.some(({ attributes }) => choices.render !== 'engine' || asksToCompile(attributes))
+  const needs = async () => (strangers ? 'the page has an animation whose file is not known' : scriptNeeds(await said(), rest.map(({ attributes }) => attributes)))
+  const made = wanted ? await plan(rest.map(({ path, attributes }) => ({ name: choices.name(path), attributes, compile: () => choices.compile(path) })), { render: choices.render, needs: await needs() }) : undefined
+  if (imports.length && made?.backend === 'engine') {
+    throw new Error(`${imports[0]!.who}, which brings the player for compiled files, but the animations in the HTML of that page need the engine, and a page can only have one of them: ${made.reasons[0] ?? (await needs())}. Leave "render=${imports[0]!.backend}" out.`)
+  }
+
+  let player = made && made.backend !== 'engine' ? `${made.backend}/${made.build}` : undefined
+  if (player && made?.backend !== 'engine' && (imports.length || page.shares)) {
+    rest.forEach(({ path, attributes }) => choices.share(path, asksToCompile(attributes) ? (attributes.render as Backend) : (choices.render as Backend)))
+    // A development server knows no last import.
+    player = page.put ? 'app/app' : `${made!.backend}/${FULL[made!.backend as Backend]}`
+  }
+
+  rest.forEach(({ path, it, attributes, no }, i) => {
+    let how: string | undefined
+    if (made?.backend === 'engine') {
+      // Who asks for the engine knows why.
+      if (attributes.render !== 'engine') how = `engine, ${it.report}; not compiled: ${made.reasons[i]}`
+      if (asksToCompile(attributes)) choices.warn(path, `is not compiled: ${made.reasons[i]}`)
+    } else if (made) {
+      const { films, notes, backend } = made
+      how = `${compiledFor(backend, it, films[i]!)}${notes[i] ? `; not for canvas: ${notes[i]}` : ''}`
+      if (notes[i] && attributes.render === 'canvas') choices.warn(path, `is not for canvas, and gets the rasterizer: ${notes[i]}`)
+    }
+    if (choices.forced(attributes)) choices.warn(path, `needs a player and is not CSS: ${no}`)
+    choices.tell(path, it, no, how)
+  })
+  return htmls.map((html, i) => {
+    for (const { match, path, it, no } of all[i]!.reverse()) {
+      if (no === undefined) choices.tell(path, it, no)
+      html = html.slice(0, match.index) + match[0].replace(/\s*>$/, `${no === undefined ? ' data-css' : player ? ` data-compiled="${player}"` : ''}>`) + html.slice(match.index + match[0].length)
+    }
+    return html
+  })
 }
 
 export const modulesOf = (it: Prepared) => Object.keys(moduleUrls).filter((_, i) => it.modules & (1 << i)).map((name) => name + '.wasm')
@@ -77,7 +143,10 @@ export async function fill(html: string, page: Page, choices: Choices) {
   let left = PICTURES
   let result = ''
   let at = 0
-  for await (const { match, attributes, it } of tags(html, page, choices)) {
+  let start = ''
+  let worker: string | undefined
+  const ours = (path: string) => page.put?.(basename(path), readFileSync(path)) ?? page.at!(path)
+  for await (const { match, attributes, path, it } of tags(html, page, choices)) {
     let tag: string
     if (it.elements && 'data-css' in attributes) {
       const { styles: all, html: inside } = write(placed(it, page.put), attributes)
@@ -85,7 +154,18 @@ export async function fill(html: string, page: Page, choices: Choices) {
       fresh.forEach((style) => styles.add(style))
       tag = match[0].replace(SRC, '') + (fresh.length ? `<style>${fresh.join('')}</style>` : '') + inside
     } else {
-      const animation: BuiltAnimation = { src: page.put?.(it.name + it.extension, it.data) ?? attributes.src!, width: it.width, height: it.height }
+      const [, backend, build] = COMPILED.exec(match[0]) ?? []
+      const app = backend === 'app' ? choices.app()! : undefined
+      const files = backend && runtime(app?.backend ?? (backend as Backend), app?.build ?? build!)
+      const animation: BuiltAnimation = { src: attributes.src!, width: it.width, height: it.height }
+      if (files) {
+        const film = (await choices.compile(path)).film!
+        const { data } = film
+        if (app && !plays(app.build, film)) throw new Error(`${choices.name(path)} came too late: the player of the page was chosen before, for what its scripts import. Import it in one of them with "?bloddie&render=${app.backend}", too.`)
+        animation.src = page.put?.(it.name + '.bin', data) ?? `data:application/octet-stream;base64,${Buffer.from(data).toString('base64')}`
+        // It finds the other two by its own tag; see packages/tiny/src/page.ts.
+        start = app && page.app ? `<script type="module" src="${page.app}"></script>` : `<script type="module" src="${ours(files.page)}" data-bloddie data-worker-url="${ours(files.worker)}" data-wasm-url="${ours(files.wasm)}"></script>`
+      } else if (page.put) animation.src = page.put(it.name + it.extension, it.data)
       if (it.still) {
         animation.stillFrame = it.still.frame
         // Behind the hints, a picture in a file of its own would come late.
@@ -96,10 +176,11 @@ export async function fill(html: string, page: Page, choices: Choices) {
       }
       if (page.part && 'priority' in attributes) {
         restful &&= isRestful(!!it.still, attributes)
-        urgent.add(page.part('engine.wasm')).add(animation.src)
-        for (const name of modulesOf(it)) modules.add(page.part(name))
+        worker = files ? ours(files.worker) : page.part('worker.js')
+        urgent.add(files ? ours(files.wasm) : page.part('engine.wasm')).add(animation.src)
+        if (!files) for (const name of modulesOf(it)) modules.add(page.part(name))
       }
-      tag = match[0].replace(SRC, () => ` src="${animation.src}"`)
+      tag = match[0].replace(COMPILED, '').replace(SRC, () => ` src="${animation.src}"`)
       if (!('width' in attributes || 'height' in attributes) && it.width) tag = tag.replace(/\s*>$/, ` width="${it.width}" height="${it.height}">`)
       tag += picture(animation, attributes)
     }
@@ -107,15 +188,11 @@ export async function fill(html: string, page: Page, choices: Choices) {
     at = match.index + match[0].length
   }
   result += html.slice(at)
-  if (!needsPlayer(result)) return result
+  if (players(result).every((it) => it === 'css')) return result
   // Before any stylesheet, which scripts wait for.
-  const script = urgent.size ? `<script>${hurry(urgent, modules, page.part?.('worker.js'), restful)}</script>` : ''
-  return intoHead(result, script + (page.styled ? '' : `<style>${css}</style>`))
+  const script = urgent.size ? `<script>${hurry(urgent, modules, worker, restful)}</script>` : ''
+  return intoHead(result, script + (page.styled ? '' : `<style>${css}</style>`) + start)
 }
-
-/** What its scripts and handlers say, without those in files. */
-export const inline = (html: string) =>
-  [...html.matchAll(/<script\b[^>]*>([^]*?)<\/script>|\son\w+\s*=\s*("[^"]*"|'[^']*')/gi)].map(([, script, handler]) => script ?? handler!.slice(1, -1)).join('\n')
 
 /** Early, so that every style of the page wins, but the charset has to be within the first kilobyte. */
 export function intoHead(html: string, what: string) {
@@ -123,24 +200,42 @@ export function intoHead(html: string, what: string) {
   return html.replace(place, (before) => before + what)
 }
 
+/** Why an import without a wish is not CSS. */
+export const ASK = 'an import has to ask for it with "&render=css", or with "&render=raster" to be compiled'
+
 /**
- * `import hero from './hero.json?bloddie'`: what the module exports, and why it is not CSS. `src` is missing where there
- * is nothing to put.
+ * `import hero from './hero.json?bloddie'`: what the module exports. `src` is missing where there is nothing to put.
+ * With `backend` the module also has to start the player for compiled files; `engine` takes that of the engine instead.
  */
-export async function imported(path: string, query: string, choices: Choices, put?: Put) {
+export async function imported(path: string, query: string, choices: Choices, put?: Put, engine = false) {
   const attributes: Attributes = Object.fromEntries(new URLSearchParams(query))
   // Who imports it may do anything with it, so CSS has to be asked for. How it plays is up to `markup()`.
   const wanted = choices.forced(attributes)
   const it = await choices.get(path, wanted ? { ...attributes, autoplay: '' } : { ...attributes, render: 'engine' })
   const all: BuiltAnimation = { src: '', width: it.width, height: it.height }
+  let backend: Backend | undefined
+  let how: string | undefined
+  if (asksToCompile(attributes)) {
+    const { film, problem } = await choices.compile(path)
+    // The page would need the engine for this one, and may have the other player for the next.
+    if (!film) throw new Error(`${choices.name(path)} cannot be compiled, which its import asks for with "render=${attributes.render}": ${problem}. Leave that out, and the engine plays it.`)
+    if (!engine) {
+      backend = attributes.render as Backend
+      choices.share(path, backend)
+      how = compiledFor(backend, it, film)
+      all.src = put?.(it.name + '.bin', film.data) ?? `data:application/octet-stream;base64,${Buffer.from(film.data).toString('base64')}`
+    }
+  }
   if (it.elements) all.elements = placed(it, put)
   else {
-    if (put) all.src = put(it.name + it.extension, it.data)
+    if (put && !backend) all.src = put(it.name + it.extension, it.data)
     if (it.still) {
       all.stillFrame = it.still.frame
       all.still = put && it.still.size > choices.limits.inline ? put(it.name + '.svg', it.still.svg) : dataUri(it.still.svg)
     }
   }
-  const no = wanted ? (it.elements ? undefined : it.elementsProblem) : 'an import has to ask for it with "&render=css"'
-  return { all, it, no }
+  const no = wanted ? (it.elements ? undefined : it.elementsProblem) : backend ? 'as asked' : ASK
+  if (wanted && no) choices.warn(path, `needs a player and is not CSS: ${no}`)
+  choices.tell(path, it, no, how)
+  return { all, backend }
 }

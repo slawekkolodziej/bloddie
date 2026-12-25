@@ -3,17 +3,20 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import type { AddressInfo } from 'node:net'
 import { fileURLToPath } from 'node:url'
-import { attributesText, cases, html } from './cases.ts'
+import { attributesText, cases, html, type Case } from './cases.ts'
+
+const POLL = { usePolling: true, interval: 100 }
 
 export interface Adapter {
   name: string
-  /** Whether its development server chooses CSS by itself, as the build does. */
-  whole: boolean
   /** The path of a page. */
   path(page: string): string
   /** Tells where the finished site is, and what the build has said. */
   build(): Promise<{ folder: string; said: string }>
-  dev(): Promise<{ url: string; close(): Promise<unknown> }>
+  /** `hot`: as somebody has it who works on the site. It polls: a machine has only so many watchers. */
+  dev(hot?: boolean): Promise<{ url: string; close(): Promise<unknown> }>
+  /** Where its animations are. */
+  files: string
 }
 
 const packages = new URL('../../', import.meta.url)
@@ -28,12 +31,14 @@ const blur = { ty: 29, ef: [{ v: { a: 0, k: 4 } }, { v: { a: 0, k: 1 } }, { v: {
 const files = {
   orbit: example('orbit'),
   line: example('check'),
+  // Layer styles are not compiled.
+  odd: { ...hero, layers: hero.layers.map((layer: object) => ({ ...layer, sy: [{ ty: 0, s: { a: 0, k: 9 }, c: { a: 0, k: [1, 0, 0, 1] } }] })) },
   // Takes a module of the engine.
   blur: { ...hero, layers: hero.layers.map((layer: object, i: number) => (i ? layer : { ...layer, ef: [blur] })) },
 }
 
 /** A fresh folder in the package of the adapter, where its imports are found. */
-export function site(name: string, folder: string, inside = '') {
+export function site(name: string, folder: string, inside = '', pages = cases) {
   const root = new URL(`${name}/test/.site/${folder}/`, packages)
   rmSync(root, { recursive: true, force: true })
   const write = (file: string, text: string) => {
@@ -42,7 +47,9 @@ export function site(name: string, folder: string, inside = '') {
     writeFileSync(at, text)
   }
   for (const [file, data] of Object.entries(files)) write(`${inside}${file}.json`, JSON.stringify(data))
-  for (const [page, { script }] of Object.entries(cases)) write(`${inside}${page}.js`, (script ?? '').replace('MARKUP', `@bloddie/${name}/markup`))
+  for (const [page, { script = '', modules }] of Object.entries(pages)) {
+    for (const [file, text] of Object.entries({ ...modules, [page]: script })) write(`${inside}${file}.js`, text.replace('MARKUP', `@bloddie/${name}/markup`))
+  }
   return { root: fileURLToPath(root), write }
 }
 
@@ -60,57 +67,64 @@ export async function listen<T>(run: () => Promise<T>): Promise<[T, string]> {
   }
 }
 
-function vite(): Adapter {
-  const { root, write } = site('vite', 'vite')
-  for (const [page, it] of Object.entries(cases)) write(`${page}.html`, html(it, it.script && `<script type="module" src="./${page}.js"></script>`))
+type Pages = Record<string, Case>
+
+function vite(pages: Pages = cases, folder = 'vite'): Adapter {
+  const { root, write } = site('vite', folder, '', pages)
+  for (const [page, it] of Object.entries(pages)) write(`${page}.html`, html(it, it.script && `<script type="module" src="./${page}.js"></script>`))
   const start = async () => ({ ...(await load('vite', 'vite')), config: { root, base: './', configFile: false, plugins: [(await own('vite')).default()] } })
   return {
-    name: 'vite', whole: false, path: (page) => `${page}.html`,
+    name: 'vite', files: root, path: (page) => `${page}.html`,
     async build() {
       const { build, config } = await start()
-      const input = Object.keys(cases).map((page) => `${root}${page}.html`)
+      const input = Object.keys(pages).map((page) => `${root}${page}.html`)
       const [, said] = await listen(() => build({ ...config, build: { rollupOptions: { input } } }))
       return { folder: `${root}dist/`, said }
     },
-    async dev() {
+    async dev(hot) {
       const { createServer, config } = await start()
-      const server = await createServer({ ...config, base: '/', logLevel: 'error', server: { host: '127.0.0.1', port: 0, watch: null, hmr: false, ws: false } })
+      const server = await createServer({ ...config, base: '/', logLevel: 'error', server: hot ? { host: '127.0.0.1', port: 5300 + (process.pid % 90), watch: POLL } : { host: '127.0.0.1', port: 0, watch: null, hmr: false, ws: false } })
       await server.listen()
       return { url: server.resolvedUrls.local[0], close: () => server.close() }
     },
   }
 }
 
-const entries = (root: string) => Object.fromEntries(Object.keys(cases).map((page) => [page, `${root}${page}.js`]))
+const entries = (root: string, pages: Pages) => Object.fromEntries(Object.keys(pages).map((page) => [page, `${root}${page}.js`]))
 
 /** `webpack-html`: with the pages as entries, which only webpack has. */
-function pack(name: 'rspack' | 'webpack' | 'webpack-html'): Adapter {
-  const { root, write } = site('rspack', name)
+function pack(name: 'rspack' | 'webpack' | 'webpack-html', pages: Pages = cases, folder: string = name): Adapter {
+  const { root, write } = site('rspack', folder, '', pages)
   const plain = name === 'webpack-html'
-  for (const [page, it] of Object.entries(cases)) write(`${page}.html`, html(it, plain && it.script ? `<script type="module" src="./${page}.js"></script>` : ''))
-  async function start(mode: string) {
+  for (const [page, it] of Object.entries(pages)) write(`${page}.html`, html(it, plain && it.script ? `<script type="module" src="./${page}.js"></script>` : ''))
+  async function start(mode: string, hot?: boolean) {
     const found = await load('rspack', name === 'rspack' ? '@rspack/core' : 'webpack')
     const make = found.rspack ?? found.default
     const Html = name === 'rspack' ? found.HtmlRspackPlugin : (await load('rspack', 'html-webpack-plugin')).default
     const { BloddiePlugin } = await own('rspack')
     return make({
       mode, context: root, performance: { hints: false },
-      entry: plain ? Object.fromEntries(Object.keys(cases).map((page) => [page, `${root}${page}.html`])) : entries(root),
-      output: { path: `${root}dist`, filename: plain && mode === 'development' ? '[name].js' : '[name].[contenthash:8].js', ...(plain && { htmlFilename: '[name].html' }) },
-      watchOptions: { ignored: /./ },
-      plugins: [...(plain ? [] : Object.keys(cases)).map((page) => new Html({ template: `./${page}.html`, filename: `${page}.html`, chunks: [page] })), new BloddiePlugin()],
+      entry: plain ? Object.fromEntries(Object.keys(pages).map((page) => [page, `${root}${page}.html`])) : entries(root, pages),
+      output: { path: `${root}dist`, filename: mode === 'development' ? '[name].js' : '[name].[contenthash:8].js', ...(plain && { htmlFilename: '[name].html' }) },
+      watchOptions: hot ? { poll: 100 } : { ignored: /./ },
+      plugins: [...(plain ? [] : Object.keys(pages)).map((page) => new Html({ template: `./${page}.html`, filename: `${page}.html`, chunks: [page] })), new BloddiePlugin()],
     })
   }
   return {
-    name, whole: true, path: (page) => `${page}.html`,
+    name, files: root, path: (page) => `${page}.html`,
     async build() {
       const compiler = await start('production')
       const [stats, said] = await listen(() => new Promise<any>((done, fail) => compiler.run((error: Error, stats: unknown) => (error ? fail(error) : done(stats)))))
-      return { folder: `${root}dist/`, said: said + stats.toString({ all: false, errors: true, warnings: true }) }
+      const all = said + stats.toString({ all: false, errors: true, warnings: true })
+      if (stats.hasErrors()) throw new Error(all)
+      return { folder: `${root}dist/`, said: all }
     },
-    async dev() {
+    async dev(hot) {
       const { RspackDevServer } = await load('rspack', '@rspack/dev-server')
-      const server = new RspackDevServer({ host: '127.0.0.1', port: 0, hot: false, liveReload: false, webSocketServer: false, client: false, static: false }, await start('development'))
+      const compiler = await start('development', hot)
+      // Then it serves webpack as well, whose own server would bring 1600 lines of lockfile.
+      compiler.rspack ??= compiler.webpack
+      const server = new RspackDevServer({ host: '127.0.0.1', port: 0, static: false, ...(!hot && { hot: false, liveReload: false, webSocketServer: false, client: false }) }, compiler)
       const ready = new Promise((done) => server.compiler.hooks.done.tap('test', done))
       await listen(() => Promise.all([server.start(), ready]))
       return { url: `http://127.0.0.1:${(server.server.address() as AddressInfo).port}/`, close: () => server.stop() }
@@ -118,64 +132,75 @@ function pack(name: 'rspack' | 'webpack' | 'webpack-html'): Adapter {
   }
 }
 
-function rsbuild(): Adapter {
-  const { root, write } = site('rspack', 'rsbuild')
-  for (const [page, it] of Object.entries(cases)) write(`${page}.html`, html(it))
-  const start = async (): Promise<any> => {
+function rsbuild(pages: Pages = cases, folder = 'rsbuild'): Adapter {
+  const { root, write } = site('rspack', folder, '', pages)
+  for (const [page, it] of Object.entries(pages)) write(`${page}.html`, html(it))
+  const start = async (hot?: boolean): Promise<any> => {
     const { createRsbuild } = await load('rspack', '@rsbuild/core')
     const { BloddiePlugin } = await own('rspack')
     return createRsbuild({
       cwd: root,
       rsbuildConfig: {
-        source: { entry: entries(root) },
+        source: { entry: entries(root, pages) },
         html: { template: ({ entryName }: { entryName: string }) => `./${entryName}.html` },
-        server: { host: '127.0.0.1', port: 4300 + (process.pid % 90) }, dev: { hmr: false, liveReload: false, watchFiles: [] },
-        tools: { rspack: { plugins: [new BloddiePlugin()], watchOptions: { ignored: /./ } } },
+        server: { host: '127.0.0.1', port: 4300 + (process.pid % 90) }, dev: { hmr: !!hot, liveReload: !!hot, watchFiles: [] },
+        tools: { rspack: { plugins: [new BloddiePlugin()], watchOptions: hot ? { poll: 100 } : { ignored: /./ } } },
       },
     })
   }
   return {
-    name: 'rsbuild', whole: true, path: (page) => `${page}.html`,
+    name: 'rsbuild', files: root, path: (page) => `${page}.html`,
     async build() {
       const [, said] = await listen(async () => (await start()).build())
       return { folder: `${root}dist/`, said }
     },
-    async dev() {
-      const [{ urls, server }] = await listen(async () => (await start()).startDevServer())
+    async dev(hot) {
+      const [{ urls, server }] = await listen(async () => (await start(hot)).startDevServer())
       return { url: `${urls[0].replace(/\/$/, '')}/`, close: () => server.close() }
     },
   }
 }
 
 /** The same page, written as one does it in Astro. */
-export function astroPage(page: string, items = cases[page]!.items, body = cases[page]!.body ?? '', script = cases[page]!.script) {
+export function astroPage(page: string, { items, body = '', script }: Case) {
   const queries = items.map(({ attributes: { render, segment } }) => (render === 'css' ? '&render=css' : '') + (segment ? `&segment=${segment}` : ''))
   return `---
 import Bloddie from '@bloddie/astro/Bloddie.astro'
 ${items.map(({ file }, i) => `import it${i} from './_parts/${file}.json?bloddie${queries[i]}'`).join('\n')}
 ---
 <html><head><meta charset="utf-8"><title>test</title></head><body>
-${items.map(({ attributes: { render, ...rest } }, i) => `<Bloddie src={it${i}}${attributesText(render === 'engine' ? { render, ...rest } : rest)} />`).join('\n')}
+${items.map(({ attributes: { render, ...rest } }, i) => `<Bloddie src={it${i}}${attributesText(render && render !== 'css' ? { render, ...rest } : rest)} />`).join('\n')}
 ${body}${script ? `<script>import './_parts/${page}.js'</script>` : ''}</body></html>`
 }
 
-function astro(): Adapter {
-  const { root, write } = site('astro', 'shared', 'src/pages/_parts/')
-  for (const page of Object.keys(cases)) write(`src/pages/${page}.astro`, astroPage(page))
+function astro(pages: Pages = cases, folder = 'shared'): Adapter {
+  const { root, write } = site('astro', folder, 'src/pages/_parts/', pages)
+  for (const [page, it] of Object.entries(pages)) write(`src/pages/${page}.astro`, astroPage(page, it))
   const config = async () => ({ root, configFile: false as const, build: { format: 'file' }, integrations: [(await own('astro')).default()], devToolbar: { enabled: false } })
   return {
-    name: 'astro', whole: false, path: (page) => page,
+    name: 'astro', files: `${root}src/pages/_parts/`, path: (page) => page,
     async build() {
       const { build } = await load('astro', 'astro')
-      const [, said] = await listen(async () => build(await config()))
-      return { folder: `${root}dist/`, said }
+      // Astro keeps its own files in the working directory if the site is not below it, and there builds delete those of each other.
+      const before = process.cwd()
+      process.chdir(root)
+      try {
+        const [, said] = await listen(async () => build(await config()))
+        return { folder: `${root}dist/`, said }
+      } finally {
+        process.chdir(before)
+      }
     },
-    async dev() {
+    async dev(hot) {
       const { dev } = await load('astro', 'astro')
-      const [server] = await listen(async () => dev({ ...(await config()), logLevel: 'error', server: { host: '127.0.0.1', port: 0 }, vite: { server: { watch: { ignored: () => true }, hmr: false, ws: false } } }))
+      // It has settings of its own for its watcher.
+      if (hot) process.env.CHOKIDAR_USEPOLLING = '1'
+      const [server] = await listen(async () => dev({ ...(await config()), logLevel: 'error', server: { host: '127.0.0.1', port: 0 }, vite: { server: hot ? {} : { watch: { ignored: () => true }, hmr: false, ws: false } } }))
       return { url: `http://127.0.0.1:${(server as { address: AddressInfo }).address.port}/`, close: () => (server as any).stop() }
     },
   }
 }
 
-export const adapters: Record<string, () => Adapter> = { vite, rspack: () => pack('rspack'), webpack: () => pack('webpack'), 'webpack-html': () => pack('webpack-html'), rsbuild, astro }
+const packed = (name: Parameters<typeof pack>[0]) => (pages?: Pages, folder?: string) => pack(name, pages, folder)
+/** `pages` go into `folder`, below `test/.site/` of the adapter. */
+export const adapters: Record<string, (pages?: Pages, folder?: string) => Adapter> = { vite, rspack: packed('rspack'), webpack: packed('webpack'), 'webpack-html': packed('webpack-html'), rsbuild, astro }

@@ -1,0 +1,106 @@
+/// Finds what is the same in all moments, and how the rest changes.
+namespace flat
+
+/// More than this is not small any more.
+priv const MOST: u64 = 6000
+
+/// What is made on the way.
+priv struct Out { links: Vec<Link>, made: Map<u64, u32>, paths: Vec<Shape>, known: Map<u64, Vec<u32>>, nodes: u64 }
+
+/// Where a run is: from there to the picture, at each moment.
+priv struct Here { maps: Vec<geom.Mat>, outer: u64, chain: u64 }
+
+pub fn compile(comp: model.Comp, move s: Stage, last: f32) -> Scene fails { Unfit } {
+    if s.reel.at.is_empty() { fail Unfit { reason: "it does not move" } }
+    let first = s.reel.at[0]
+    s.settle(comp)
+    let out = Out { links: [], made: Map.new(), paths: [], known: Map.new(), nodes: 0 }
+    let nodes = build(s, mut out, s.reel.roots, Here { maps: Vec.filled<geom.Mat>(s.reel.at.len(), geom.IDENTITY), outer: 0, chain: 1 }, 0)?
+    let Out { links, paths, .. } = move out
+    Scene { width: comp.width, height: comp.height, fps: comp.fps, first, last, links: move links, paths: move paths, nodes: move nodes }
+}
+
+/// From here on they change what the picture has already.
+priv const CUTS: u8 = 17
+
+/// What is in some things: in one order for all moments, and which one each of it is in each.
+priv fn split(s: Stage, things: [u32]) -> Vec<Vec<u32>> fails { Unfit } {
+    let keys: Vec<u32> = []
+    let parts: Vec<Vec<u32>> = []
+    for i in 0..things.len() {
+        if gone(things[i]) { continue }
+        let at: u64 = 0
+        for id in s.reel.inside(things[i]) {
+            let key = s.reel.thing(id).key
+            let k = at
+            while k < keys.len() && keys[k] != key { k += 1 }
+            if k == keys.len() {
+                k = at
+                keys.insert(k, key) ?? ()
+                parts.insert(k, Vec.filled<u32>(things.len(), NONE)) ?? ()
+                if keys.len() > MOST { fail Unfit { reason: "its shapes are others all the time" } }
+            }
+            parts[k][i] = id
+            at = k + 1
+        }
+    }
+    parts
+}
+
+priv fn first_of(part: [u32]) -> u64 {
+    for i in 0..part.len() { if !gone(part[i]) { return i } }
+    0
+}
+
+/// Nodes for what is in some things.
+priv fn build(s: Stage, mut out: Out, things: [u32], here: Here, depth: u32) -> Vec<Node> fails { Unfit } {
+    if depth > 200 { fail Unfit { reason: "it is nested too deeply" } }
+    let nodes: Vec<Node> = []
+    for part in split(s, things)? {
+        out.nodes += 1
+        if out.nodes > MOST { fail Unfit { reason: "it has too many parts" } }
+        let made = one(s, mut out, part, here, depth)?
+        if made.is_empty() { continue }
+        let at = shown(s, things, part)
+        if at.is_empty() { for n in move made { put(mut nodes, move n) } } else { nodes.push(.Show { at, inside: move made }) }
+    }
+    nodes
+}
+
+/// When a part is there, or nothing if it is whenever the rest is.
+priv fn shown(s: Stage, things: [u32], part: [u32]) -> Vec<f32> {
+    let at: Vec<f32> = []
+    let (on, always) = (false, true)
+    for i in 0..part.len() {
+        let now = if gone(things[i]) { on } else { !gone(part[i]) }
+        always = always && (now || gone(things[i]))
+        if now != on { at.push(if i == 0 { -1e9 } else { s.reel.at[i] }) }
+        on = now
+    }
+    if on { at.push(1e9) }
+    if always { [] } else { at }
+}
+
+/// Adds a node, into the one before if that goes to the same place.
+priv fn put(mut all: Vec<Node>, move n: Node) {
+    match move n {
+        .Place { steps, inside } => {
+            let last = all.len()
+            if last > 0 && all[last - 1] is .Place { steps: before, .. } && steps.len() >= before.len() && steps[0..before.len()] == before {
+                let old = all.pop() ?? Node.Matte { mode: 0, inside: [] }
+                if move old is .Place { steps: a, inside: b } {
+                    if steps.len() == a.len() { for x in move inside { put(mut b, move x) } } else { put(mut b, .Place { steps: std.slice.to_vec(steps[a.len()..]), inside: move inside }) }
+                    all.push(.Place { steps: a, inside: b })
+                }
+                return
+            }
+            all.push(.Place { steps: move steps, inside: move inside })
+        }
+        .Show { at, inside } => all.push(.Show { at: move at, inside: move inside })
+        .Group { alpha, blend, whole, fx, inside } => all.push(.Group { alpha: move alpha, blend, whole, fx: move fx, inside: move inside })
+        .Clip { steps, path, even_odd, inside } => all.push(.Clip { steps: move steps, path, even_odd, inside: move inside })
+        .Matte { mode, inside } => all.push(.Matte { mode, inside: move inside })
+        .Draw { path, even_odd, blend, paint, alpha, pen } => all.push(.Draw { path, even_odd, blend, paint: move paint, alpha: move alpha, pen: move pen })
+        .Image { image, blend, alpha } => all.push(.Image { image, blend, alpha: move alpha })
+    }
+}

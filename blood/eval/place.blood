@@ -50,7 +50,7 @@ priv fn placed(mut ev: Evaluator, comp: model.Comp, index: u64, scene: Scene) ->
     } else { flatten(space) }
     let m = scene.view.mul(m)
     // Zero scale draws nothing, and neither does an overflowing one.
-    if !(m.det().abs() > 1e-12) || !m.det().is_finite() { return .None }
+    if !(m.det().abs() > 1e-12) && !is_plain(ev) || !m.det().is_finite() { return .None }
     .Some(m)
 }
 

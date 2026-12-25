@@ -34,7 +34,7 @@ priv fn new_fx_scratch() -> FxScratch {
 /// How far one effect moves or spreads pixels, if its module is there.
 priv fn carried_by(f: dlist.Fx, modules: u32) -> Reach {
     if f is .Warp { .. } { return WHOLE_LAYER }
-    if modules & dlist.FX != 0 { fx_reach(f) } else { NO_REACH }
+    if dlist.has(modules, dlist.FX) { fx_reach(f) } else { NO_REACH }
 }
 
 @inline(never)

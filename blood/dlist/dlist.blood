@@ -170,9 +170,51 @@ pub enum Op {
 /// the ops in it are those of the layer whose number follows.
 pub const PENS: bool = false
 
+/// What a build can draw, for those smaller than the engine: scripts/build-tiny-wasm.sh writes the parts below, and those of
+/// `Evaluator.modules`, that one has. The rest is not in its code. What takes it must not be in a list then.
+pub const BUILT: u32 = 0xFFFF_FFFF
+/// Layers of their own, mattes and blend modes that need no other part.
+pub const LAYERS: u32 = 1 << 19
+/// Gradients.
+pub const RAMPS: u32 = 1 << 20
+/// Lines, trimmed or not. They are shapes in a list, so only blood/tiny asks.
+pub const LINES: u32 = 1 << 21
+/// Drawing at all. Without it blood/tiny is the clock alone, for where the browser draws.
+pub const PIXELS: u32 = 1 << 22
+/// The picture of what lies still, see raster/backdrop.blood. Drawing without it is right, too.
+pub const BACKDROP: u32 = 1 << 23
+
+/// Whether a part is in this build, for what every engine has.
+@inline pub fn built(part: u32) -> bool { BUILT & part != 0 }
+/// Whether a part is in this build and loaded.
+@inline pub fn has(modules: u32, part: u32) -> bool { modules & BUILT & part != 0 }
+
 /// For the build tools as well, next to the parts in `Evaluator.modules`: what leaves the picture stays whole, instead of
 /// losing the paths that nobody can see.
 pub const BEYOND: u32 = 1 << 16
+
+/// For the compiler too: lists of the kind that `eval.plain` describes. Its notes are lines as above, whose first number
+/// is one of these.
+pub const PLAIN: u32 = 1 << 17
+/// For the compiler to see what the engine draws: neither lines nor any other notes.
+pub const PLAYED: u32 = 1 << 18
+/// The ops of a layer: its number, and the time in its composition.
+pub const NOTE_LAYER: f32 = -1.0
+/// A path of a shape: a matrix, the shape's number and then links, or -1 if they do not say all.
+pub const NOTE_DRAW: f32 = -2.0
+/// A mask as a clip: its place among the masks of the layer, and whether it hides what is inside.
+pub const NOTE_MASK: f32 = -3.0
+/// The place of a layer in its composition: a matrix and then links, if they come to the same.
+pub const NOTE_PLACE: f32 = -4.0
+/// Letters: a matrix, and which they are.
+pub const NOTE_GLYPH: f32 = -5.0
+/// What is cut to a composition's frame: width, height and a matrix.
+pub const NOTE_FRAME: f32 = -6.0
+/// A line that is trimmed: where it begins and how long it is, the length after which that repeats, and the
+/// length of the path.
+pub const NOTE_TRIM: f32 = -7.0
+/// Numbers in a link: a transform, its anchor, position, scale, rotation, skew and the axis of that.
+pub const LINK: u32 = 10
 
 /// Buffers are cleared and refilled every frame; after the first frames nothing allocates.
 pub struct List {

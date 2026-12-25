@@ -158,8 +158,8 @@ priv fn draw_parts(mut r: Renderer, mut s: Surface, list: dlist.List, mut px: [u
         let base = background(list, part)
         let clip = Clip { layer: NO_AREA, ..plain_clip(part) }
         let from = if base == NO_OP { 0 } else { base }
-        let save = kept > from && add_part(mut s.backdrop, part)
-        if kept > from && !save {
+        let save = dlist.built(dlist.BACKDROP) && kept > from && add_part(mut s.backdrop, part)
+        if dlist.built(dlist.BACKDROP) && kept > from && !save {
             touched = part
             copy_area(mut px, s.backdrop.px, canvas, part)
             from = kept
@@ -168,7 +168,7 @@ priv fn draw_parts(mut r: Renderer, mut s: Surface, list: dlist.List, mut px: [u
         let before = r.scratch.scan.work
         r.scratch.stop = if save { kept } else { s.backdrop.still }
         from = replay(mut r.scratch, list, s.images, from, clip, mut px, canvas, mut touched)
-        if save { copy_area(mut s.backdrop.px.view_of_mut(), px, canvas, part) } else { s.backdrop.spent += r.scratch.scan.work - before }
+        if dlist.built(dlist.BACKDROP) && save { copy_area(mut s.backdrop.px.view_of_mut(), px, canvas, part) } else { s.backdrop.spent += r.scratch.scan.work - before }
         r.scratch.stop = list.ops.len()
         let _ = replay(mut r.scratch, list, s.images, from, clip, mut px, canvas, mut touched)
         if base == NO_OP { each_row(mut px, canvas, touched, .Finish) }
@@ -189,7 +189,7 @@ pub fn Renderer.render(mut r: Renderer, mut s: Surface, list: dlist.List, mut px
     if known { changed(s.marks, r.marks, effects, mut r.parts) } else { redraw(mut r.parts, canvas) }
     if r.parts.len() == 0 { return Damage { x: 0, y: 0, w: 0, h: 0 } }
     if !known { s.rest() }
-    let kept = if known { prepare_backdrop(r, mut s, list, canvas) } else { 0 }
+    let kept = if dlist.built(dlist.BACKDROP) && known { prepare_backdrop(r, mut s, list, canvas) } else { 0 }
     std.mem.swap(mut s.marks, mut r.marks)
     s.width = list.width
     s.height = list.height

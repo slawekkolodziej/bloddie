@@ -1,0 +1,49 @@
+/// A scene as text, for whoever looks for a mistake.
+namespace flat
+
+pub fn show(s: Scene) -> str {
+    let out = "${s.width} x ${s.height}, ${s.first} to ${s.last} at ${s.fps}\n"
+    for n in s.nodes { show_node(mut out, s, n, "") }
+    for i in 0..s.links.len() {
+        let l = s.links[i]
+        out.push("link $i: anchor ${show_all(l.anchor)} pos ${show_all(l.pos)} scale ${show_all(l.scale)} turn ${show_all(l.turn)} skew ${show_all(l.skew)}\n")
+    }
+    out
+}
+
+priv fn show_all(g: Tracks) -> str {
+    let out = ""
+    for t in g.all {
+        out.push("[")
+        for i in 0..std.num.min(t.keys.len(), 12) {
+            if t.keys.len() > 1 { out.push(" @${t.keys[i].t}") }
+            for k in 0..std.num.min(t.d, 8) { out.push(" ${round_to(t.v[i * t.d + k], 1000.0)}") }
+        }
+        out.push(" ]")
+    }
+    out
+}
+
+priv fn show_steps(steps: Vec<Step>) -> str {
+    let out = ""
+    for x in steps { match x { .Fixed { m } => out.push(" (${m.a} ${m.b} ${m.c} ${m.d} ${m.tx} ${m.ty})"), .Moving { link } => out.push(" link $link") } }
+    out
+}
+
+priv fn show_node(mut out: str, s: Scene, n: Node, pad: str) {
+    let deep = "$pad  "
+    match n {
+        .Show { at, inside } => { out.push("${pad}show"); for t in at { out.push(" $t") }; out.push("\n"); for x in inside { show_node(mut out, s, x, deep) } }
+        .Place { steps, inside } => { out.push("${pad}place${show_steps(steps)}\n"); for x in inside { show_node(mut out, s, x, deep) } }
+        .Group { alpha, blend, whole, fx, inside } => { out.push("${pad}group alpha ${show_all(alpha)} blend ${blend.to_u64()} whole $whole fx ${fx.len()}\n"); for x in inside { show_node(mut out, s, x, deep) } }
+        .Clip { steps, path, even_odd, inside } => { out.push("${pad}clip path $path of ${s.paths[path].verbs.len()} even_odd $even_odd${show_steps(steps)}\n"); for x in inside { show_node(mut out, s, x, deep) } }
+        .Matte { mode, inside } => { out.push("${pad}matte ${mode.to_u64()}\n"); for x in inside { show_node(mut out, s, x, deep) } }
+        .Draw { path, blend, paint, alpha, pen, .. } => {
+            out.push("${pad}draw path $path of ${s.paths[path].verbs.len()} ${s.paths[path].pts.keys.len()} keys blend ${blend.to_u64()} alpha ${show_all(alpha)}")
+            match paint { .Solid { color } => out.push(" color ${show_all(color)}"), .Ramp { stops, ends, .. } => out.push(" ramp ${show_all(ends)} ${show_all(stops)}") }
+            if pen is .Some(p) { out.push(" pen ${show_all(p.width)}"); if p.trim is .Some(t) { out.push(" trim ${show_all(t.from)} ${show_all(t.len)} ${show_all(t.all)}") } }
+            out.push("\n")
+        }
+        .Image { image, alpha, .. } => out.push("${pad}image $image ${show_all(alpha)}\n")
+    }
+}

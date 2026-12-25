@@ -5,8 +5,8 @@
  *     LIGHTHOUSE=/path/to/node_modules/lighthouse node test/page-cost.ts FILE.json ...
  *
  * The same page is built with Vite in several ways: with an empty box, the live player as somebody would use it
- * without the plugin, with a picture of the first frame, that with `priority`, an animation that only CSS moves, and
- * both builds of lottie-web. Variants take turns. As in the player's load-cost.ts,
+ * without the plugin, with a picture of the first frame, that with `priority`, the same for compiled files on `raster` and
+ * `canvas`, an animation that only CSS moves, and both builds of lottie-web. Variants take turns. As in the player's load-cost.ts,
  * the server is slow by itself and the browser shares its cores with busy loops, since Chromium slows neither
  * workers nor their network down. HEAVY=1 gives the page a stylesheet, a script and a main image of its own, as
  * most have, for the variants with `priority` to compete with. By default all responses share the line, as with
@@ -34,12 +34,12 @@ const H2 = !!process.env.H2
 const HEAVY = !!process.env.HEAVY
 const [RTT, KBIT, CPU] = SLOW ? [150, 1600, 4] : [0, 0, 1]
 const CORES = 4
-const variants = (process.env.VARIANTS ?? 'none,live,picture,picture-priority,css,lottie,lottie-light').split(',')
+const variants = (process.env.VARIANTS ?? 'none,live,picture,picture-priority,raster,raster-priority,canvas,canvas-priority,css,lottie,lottie-light').split(',')
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 const temp = mkdtempSync(join(tmpdir(), 'page-cost-'))
 const text = 'Teams use it to plan their week, share what they learned and see where the time goes. It works next to the tools they already have, and it is ready in a few minutes. '
-const { default: bloddie } = (await import('../dist/index.js' as string)) as typeof import('../src/plugin.ts')
+const { default: bloddie } = (await import('../dist/index.js' as string)) as typeof import('../src/index.ts')
 
 const size = (file: string) => {
   const { w, h } = JSON.parse(readFileSync(file, 'utf8'))
@@ -55,7 +55,7 @@ let seed = 1
 const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647
 const words = (n: number) => Array.from({ length: n }, () => 'c' + Math.floor(random() * 1e9).toString(36))
 const heavyCss = () => words(4200).map((name) => `.${name}{margin:${Math.floor(random() * 99)}px}`).join('')
-const heavyScript = () => `document.documentElement.dataset.words = ${JSON.stringify(words(16000).join(' '))}.length`
+const heavyScript = () => `window.words = ${JSON.stringify(words(16000).join(' '))}`
 function heavyImage() {
   const [w, h] = [360, 200]
   const rows = Buffer.concat(Array.from({ length: h }, () => Buffer.concat([Buffer.of(0), Buffer.from(Array.from({ length: w }, () => Math.floor(random() * 256)))])))
@@ -80,13 +80,19 @@ async function prepare(file: string, variant: string) {
   const lottie = (path: string) => `import lottie from '${here('../node_modules/lottie-web/' + path)}'
 import path from './file.json?url'
 lottie.loadAnimation({ container: document.querySelector('.box'), renderer: 'svg', loop: true, autoplay: true, path })`
+  const urgent = tag.replace(' autoplay', ' priority autoplay')
+  const element = `import ${JSON.stringify(here('../../player/dist/element.js'))}`
   const [box, script, code, plugins] = (
     {
       none: ['', '', '', []],
-      live: [tag.replace('./file.json', './file-as-it-is.json'), 'main.js', `import ${JSON.stringify(here('../../player/dist/element.js'))}`, []],
-      picture: [tag, '', '', [bloddie({ css: false })]],
-      priority: [tag.replace(' autoplay', ' priority autoplay'), '', '', [bloddie({ css: false, still: false })]],
-      'picture-priority': [tag.replace(' autoplay', ' priority autoplay'), '', '', [bloddie({ css: false })]],
+      live: [tag.replace('./file.json', './file-as-it-is.json'), 'main.js', element, []],
+      picture: [tag, '', '', [bloddie({ css: false, render: 'engine' })]],
+      raster: [tag, '', '', [bloddie({ css: false })]],
+      canvas: [tag, '', '', [bloddie({ css: false, render: 'canvas' })]],
+      'raster-priority': [urgent, '', '', [bloddie({ css: false })]],
+      'canvas-priority': [urgent, '', '', [bloddie({ css: false, render: 'canvas' })]],
+      priority: [urgent, '', '', [bloddie({ css: false, still: false, render: 'engine' })]],
+      'picture-priority': [urgent, '', '', [bloddie({ css: false, render: 'engine' })]],
       css: [tag.replace(' autoplay', ' render="css" autoplay'), '', '', [bloddie()]],
       lottie: ['', 'main.js', lottie('build/player/lottie.js'), []],
       'lottie-light': ['', 'main.js', lottie('build/player/lottie_light.js'), []],

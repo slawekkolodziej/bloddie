@@ -2,7 +2,9 @@
 import type { LoaderContext } from '@rspack/core'
 import type { Choices } from '../../core/src/choice.ts'
 import { imported } from '../../core/src/pages.ts'
-import { css } from '../../vite/src/markup.ts'
+import { css } from '../../core/src/markup.ts'
+import { runtime } from '../../core/src/compiled.ts'
+import { APP } from './app.ts'
 import { nameOf } from './output.ts'
 
 /** Stands for a URL until it is code: how those start is only known in the browser. */
@@ -19,12 +21,10 @@ export default async function (this: LoaderContext<{ choices: Choices }>) {
       this.emitFile(file, typeof data === 'string' ? data : Buffer.from(data))
       return `${MARK}${file}"`
     }
-    const { choices } = this.getOptions()
-    const { all, it, no } = await imported(this.resourcePath, this.resourceQuery.slice(1), choices, put)
-    choices.tell(this.resourcePath, it, no)
+    const { all, backend } = await imported(this.resourcePath, this.resourceQuery.slice(1), this.getOptions().choices, put)
     // The quote at the end of a mark ends the string, which goes on after the URL.
     const code = JSON.stringify(all).replace(/bloddie:url:([^"\\]*)\\"/g, '"+__webpack_public_path__+"$1')
-    done(null, `${all.still ? style + '\n' : ''}export default ${code}`)
+    done(null, `${backend ? `import ${JSON.stringify(runtime(backend, '').page + APP)}\n` : ''}${all.still ? style + '\n' : ''}export default ${code}`)
   } catch (error) {
     done(error as Error)
   }

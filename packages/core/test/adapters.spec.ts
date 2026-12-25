@@ -1,14 +1,17 @@
 /** The same for all adapters, so that none of them can go its own way. */
-import { readdirSync, readFileSync } from 'node:fs'
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
-import { cases } from './cases.ts'
+import { TWO } from '../src/element.ts'
+import { adapters } from './adapters.ts'
+import { broken, canvas, cases, hot } from './cases.ts'
 import { kinds, watch } from './page.ts'
+import { serve } from './serve.ts'
 import type { Made } from './setup.ts'
 
 const names = ['vite', 'rspack', 'webpack', 'webpack-html', 'rsbuild', 'astro'].filter((name) => !process.env.ONLY || process.env.ONLY.split(',').includes(name))
 /** Those whose development server knows all scripts of a page, and so chooses as the build does. */
-const whole = ['rspack', 'webpack', 'webpack-html', 'rsbuild']
+const whole = ['vite', 'rspack', 'webpack', 'webpack-html', 'rsbuild']
 const made = (name: string) => (JSON.parse(process.env.BLODDIE_MADE!) as Record<string, Made>)[name]!
 const path = (name: string, page: string) => (name === 'astro' ? page : `${page}.html`)
 
@@ -18,12 +21,12 @@ for (const name of names) {
       const chooses = mode === 'build' || whole.includes(name)
       const open = (page: Page, which: string) => page.goto(made(name)[mode] + path(name, which))
 
-      for (const [which, { items }] of Object.entries(cases)) {
-        if (!items.length) continue
+      for (const [which, { items, script }] of Object.entries(cases)) {
+        if (!items.length || /innerHTML/.test(script ?? '')) continue
         test(`${which}: each animation is what it can be, and plays`, async ({ page }) => {
           const { wrong, wasm } = watch(page)
           await open(page, which)
-          const expected = items.map(({ becomes, attributes }) => [attributes.id, becomes === 'css' && (chooses || attributes.render === 'css') ? 'css' : 'player'])
+          const expected = items.map(({ becomes, attributes }) => [attributes.id, chooses || becomes === attributes.render ? becomes : 'engine'])
           await expect.poll(() => kinds(page)).toEqual(expected)
           if (expected.every(([, kind]) => kind === 'css')) {
             await page.waitForTimeout(300)
@@ -37,8 +40,29 @@ for (const name of names) {
       test('an import gives scripts the same', async ({ page }) => {
         const { wrong } = watch(page)
         await open(page, 'imports')
-        await expect.poll(() => kinds(page)).toEqual([['line', 'player'], ['orbit', 'css']])
+        await expect.poll(() => kinds(page)).toEqual([['line', 'engine'], ['orbit', 'css']])
         expect(await page.locator('#line>img').getAttribute('src')).toMatch(/^data:image\/svg/)
+        expect(wrong).toEqual([])
+      })
+
+      test('compiled imports, those of chunks that load later and tags share one player', async ({ page }) => {
+        const { wrong, wasm, asked } = watch(page)
+        await open(page, 'late')
+        // Astro's development server plays everything with the engine.
+        const kind = chooses ? 'compiled' : 'engine'
+        await expect.poll(() => kinds(page)).toEqual([['tag', kind], ['line', kind]])
+        await page.getByRole('button').click()
+        await expect.poll(() => kinds(page)).toEqual([['tag', kind], ['line', kind], ['orbit', kind]])
+        await expect.poll(() => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('bloddie-player>img')].map((it) => it.style.visibility))).toEqual(['hidden', 'hidden', 'hidden'])
+        expect(new Set(wasm()).size).toBe(1)
+        if (mode === 'build') {
+          // In Astro what other pages have counts, too, and one has a blur: it chooses before pages are finished.
+          const file = new URL(`../dist/compiled/${name === 'astro' ? 'all' : 'drawings'}.wasm`, import.meta.url)
+          expect((await (await page.request.get(wasm()[0]!)).body()).equals(readFileSync(file))).toBe(true)
+          const scripts = await Promise.all([...new Set(asked)].filter((url) => /\.js$/.test(url)).map(async (url) => (await page.request.get(url)).text()))
+          // Rspack and webpack have no way to give a script of the page to its tags.
+          expect(scripts.filter((script) => script.includes(TWO)).length).toBe(['vite', 'astro'].includes(name) ? 1 : 2)
+        }
         expect(wrong).toEqual([])
       })
 
@@ -68,10 +92,11 @@ for (const name of names) {
   }
 
   test.describe(`${name}, build`, () => {
-    test('priority starts the downloads in the head, under the names that the player asks for', async ({ page }) => {
+    // In this order: the worker, the wasm, the animation, and for the engine a module for its blur.
+    for (const [which, kind, files] of [['priority', 'engine', 4], ['urgent', 'compiled', 3]] as const) test(`${which} starts the downloads in the head, under the names that the player asks for`, async ({ page }) => {
       const { asked, wrong } = watch(page)
-      await page.goto(made(name).build + path(name, 'priority'))
-      await expect.poll(() => kinds(page)).toEqual([['first', 'player']])
+      await page.goto(made(name).build + path(name, which))
+      await expect.poll(() => kinds(page)).toEqual([['first', kind]])
       const { early, meta } = await page.evaluate(() => {
         const script = [...document.head.querySelectorAll('script')].find((it) => it.textContent!.includes('bloddieEarly='))!
         const urls = [...script.textContent!.matchAll(/["`]([^"`]+\.\w+)["`]/g)].map(([, url]) => new URL(url!, document.baseURI).href)
@@ -79,8 +104,7 @@ for (const name of names) {
         return { early: urls, meta: [...document.head.children].slice(0, [...document.head.children].indexOf(script)).map((it) => it.tagName) }
       })
       expect(meta.filter((tag) => tag !== 'META')).toEqual([])
-      // In this order: the worker, the engine, the animation, and one module for its blur.
-      expect(early).toHaveLength(4)
+      expect(early).toHaveLength(files)
       for (const url of early) expect(asked).toContain(url)
       const wasm = [...new Set(asked.filter((url) => /\.wasm/.test(url)))]
       expect(wasm.sort()).toEqual(early.filter((url) => /\.wasm/.test(url)).sort())
@@ -91,28 +115,102 @@ for (const name of names) {
     test('the player is in files of its own, each of them once and with a hash in its name', async () => {
       const all = readdirSync(made(name).folder, { recursive: true, encoding: 'utf8' })
       const wasm = all.filter((file) => file.endsWith('.wasm'))
-      const contents = wasm.map((file) => readFileSync(join(made(name).folder, file)).toString('base64'))
-      expect(wasm).toHaveLength(8)
-      expect(new Set(contents).size).toBe(8)
-      for (const file of all.filter((file) => /\.(wasm|js|json)$/.test(file))) expect(file).toMatch(/[-.\/\w]*[\w-]{8,}/)
+      const names = new Map(['../../player/dist/', '../dist/compiled/'].flatMap((from) => {
+        const folder = new URL(from, import.meta.url)
+        return readdirSync(folder).filter((file) => file.endsWith('.wasm')).map((file) => [readFileSync(new URL(file, folder)).toString('base64'), (from.includes('compiled') ? 'compiled/' : '') + file] as const)
+      }))
+      // All of the engine, and of the others only what a page here needs.
+      expect(wasm.map((file) => names.get(readFileSync(join(made(name).folder, file)).toString('base64'))).sort()).toEqual([
+        'compiled/all.wasm', 'compiled/clock.wasm', 'compiled/drawings.wasm', 'compiled/lines.wasm',
+        'engine.wasm', 'expr.wasm', 'fx.wasm', 'images.wasm', 'shapes.wasm', 'text.wasm', 'warp.wasm', 'zip.wasm',
+      ])
+      for (const file of all.filter((file) => /\.(wasm|js|json|bin)$/.test(file))) expect(file).toMatch(/[-.\/\w]*[\w-]{8,}/)
       const scripts = all.filter((file) => file.endsWith('.js')).map((file) => readFileSync(join(made(name).folder, file), 'utf8'))
       expect(scripts.filter((script) => script.includes('AGFzbQ'))).toEqual([])
     })
 
+    test('imports for the canvas get it, unless another one needs the rasterizer', async ({ page, browserName }) => {
+      test.skip(browserName !== 'chromium', 'the others have the page with a tag for it')
+      test.setTimeout(60_000)
+      const compiled = new URL('../dist/compiled/', import.meta.url)
+      const players = new Map(readdirSync(compiled).map((file) => [readFileSync(new URL(file, compiled)).toString('base64'), file]))
+      for (const [i, [it, expected]] of canvas.entries()) {
+        const { folder } = await adapters[name]!({ page: it }, `canvas-${name}-${i}`).build()
+        const files = readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter((file) => /\.(js|wasm)$/.test(file))
+        expect(files.flatMap((file) => players.get(readFileSync(join(folder, file)).toString('base64')) ?? []).filter((file) => file !== 'page.js').sort()).toEqual(expected)
+        const host = await serve(folder)
+        const { wrong } = watch(page)
+        await page.goto(host.url + path(name, 'page'))
+        await expect.poll(() => kinds(page).then((all) => all.map(([, kind]) => kind))).toEqual(i ? ['compiled', 'compiled'] : ['compiled'])
+        expect(wrong).toEqual([])
+        host.close()
+      }
+    })
+
+    test('an edited animation shows without a reload by hand', async ({ page, browserName }) => {
+      test.skip(browserName !== 'chromium', 'Playwright\'s Firefox does not survive the socket')
+      test.skip(name === 'webpack-html', 'webpack-dev-server cannot build HTML entries, with or without the plugin')
+      test.setTimeout(60_000)
+      // As their own commands say. A build in the same process has left another.
+      process.env.NODE_ENV = 'development'
+      const adapter = adapters[name]!({ edit: hot }, `hot-${name}`)
+      const server = await adapter.dev(true)
+      try {
+        const { wrong } = watch(page)
+        await page.goto(server.url + path(name, 'edit'))
+        const kind = whole.includes(name) ? 'compiled' : 'engine'
+        const all = [['css', 'css'], ['tag', kind], ['line', kind]]
+        await expect.poll(() => kinds(page), { timeout: 20_000 }).toEqual(all)
+        // While it reloads there is nothing.
+        const shown = () => page.evaluate(() => [...document.querySelectorAll('bloddie-player')].map((it) => it.getAttribute('width') ?? it.innerHTML)).catch(() => [])
+        const [css, ...before] = await shown()
+        const edit = (file: string) => writeFileSync(`${adapter.files}${file}.json`, readFileSync(`${adapter.files}${file}.json`, 'utf8').replace(/"w":\d+/, '"w":160'))
+        // Not in the moment in which the server has read it.
+        await page.waitForTimeout(1500)
+        edit('line')
+        await expect.poll(shown, { timeout: 15_000 }).toEqual([css, '160', '160'])
+        await expect.poll(() => kinds(page)).toEqual(all)
+        expect(before).toEqual(['200', '200'])
+        await page.waitForTimeout(1500)
+        edit('orbit')
+        await expect.poll(async () => (await shown())[0] ?? css, { timeout: 15_000 }).not.toBe(css)
+        await expect.poll(() => kinds(page).catch(() => [])).toEqual(all)
+        expect(wrong).toEqual([])
+      } finally {
+        await server.close()
+        delete process.env.NODE_ENV
+      }
+    })
+
+    test('where a page would get two players, or a file cannot be compiled, nothing is built', async ({ browserName }) => {
+      test.skip(browserName !== 'chromium', 'needs no browser')
+      test.setTimeout(60_000)
+      for (const [i, [what, [it, says]]] of Object.entries(broken).entries()) {
+        const failed = await adapters[name]!({ index: it }, `broken-${name}-${i}`).build().then(() => 'it was built', (error: Error) => `${error.message}`)
+        expect(failed.replace(/\s+/g, ' '), what).toMatch(says)
+      }
+    })
+
     test('the report says why something is not CSS', async () => {
       const { said } = made(name)
-      const lines = said.split('\n').filter((line) => /(CSS|engine), /.test(line)).map((line) => line.replace(/^.*?(\w+\.json)/, '$1'))
+      const lines = said.replaceAll('src/pages/_parts/', '').split('\n').filter((line) => /(CSS|engine|raster|canvas), /.test(line)).map((line) => line.replace(/^.*?(\w+\.json)/, '$1'))
       const tags = [...new Set(lines)].filter((line) => !/import/.test(line)).sort()
+      const other = 'orbit.json: engine, 0.7 KB, picture 0.6 KB; not compiled: orbit.json on the same page needs the engine: as asked; not CSS: '
       expect(tags).toEqual([
+        'blur.json: compiled for raster, 0.9 KB -> 0.9 KB, picture 1.5 KB; not CSS: as asked',
         'blur.json: engine, 0.9 KB, picture 1.5 KB; not CSS: as asked',
-        'line.json: engine, 0.4 KB, picture 0.2 KB; not CSS: a line changes',
+        'line.json: compiled for canvas, 0.4 KB -> 0.2 KB, picture 0.2 KB; not CSS: as asked',
+        'line.json: compiled for raster, 0.4 KB -> 0.2 KB, picture 0.2 KB; not CSS: a line changes',
+        'line.json: compiled for raster, 0.4 KB -> 0.2 KB, picture 0.2 KB; not CSS: as asked',
+        `${other.replace('orbit.json: engine, 0.7 KB, picture 0.6 KB', 'line.json: engine, 0.4 KB, picture 0.2 KB')}a line changes`,
         'orbit.json: CSS, 0.7 KB -> 1.2 KB in the page, 5 elements, no player',
         'orbit.json: CSS, 0.7 KB -> 1.7 KB in the page, 5 elements, no player',
-        'orbit.json: engine, 0.7 KB, picture 0.6 KB; not CSS: a script listens to it',
-        'orbit.json: engine, 0.7 KB, picture 0.6 KB; not CSS: a script mentions "held"',
-        'orbit.json: engine, 0.7 KB, picture 0.6 KB; not CSS: a script mentions "named"',
-        'orbit.json: engine, 0.7 KB, picture 0.6 KB; not CSS: a script mentions "script"',
+        'orbit.json: compiled for raster, 0.7 KB -> 0.5 KB, picture 0.6 KB; not CSS: a script mentions "held"',
+        'orbit.json: compiled for raster, 0.7 KB -> 0.5 KB, picture 0.6 KB; not CSS: as asked',
         'orbit.json: engine, 0.7 KB, picture 0.6 KB; not CSS: as asked',
+        `${other}a script listens to it`,
+        `${other}a script mentions "named"`,
+        `${other}a script mentions "script"`,
       ])
     })
   })

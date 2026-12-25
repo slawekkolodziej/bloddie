@@ -7,24 +7,18 @@ looks at them, built and in development, in three browsers. `ONLY=vite,astro` le
 | | |
 |---|---|
 | `src/attributes.ts` | the tag in HTML, and which frame shows first |
-| `src/choice.ts` | CSS or the engine, the cache, the report |
-| `src/pages.ts` | writes animations into HTML, and what an import exports |
+| `src/prepare.ts`, `src/convert.ts` | what `precompile.wasm` makes of a file: a picture, elements for CSS, a compiled file |
+| `src/elements.ts`, `src/markup.ts` | elements for CSS, and what a page says before any script has run. Run on servers, too |
+| `src/choice.ts` | what an animation can become by itself, and the report |
+| `src/compiled.ts` | whether the animations of a page can be compiled, for which player, and the cache |
+| `src/scripts.ts` | what the scripts of a page may do to its animations, and which players they bring |
+| `src/pages.ts` | decides for a page (`mark`), writes into it (`fill`), and what an import exports |
 | `src/early.ts` | the head start of `priority` |
-| `src/vite.ts` | imports in Vite, for Astro and later for `@bloddie/vite` |
+| `src/element.ts` | `<bloddie-player>` with a picture in it, in browsers |
+| `src/vite.ts` | imports in Vite, for `@bloddie/vite` and Astro |
+
+`build.ts` makes `dist/`, next to `precompile.wasm` and the players of [packages/tiny](../tiny); `adapter.ts` bundles an adapter with it.
 
 What an adapter adds is a `Page`: how to find a file, how to add one to the output, the code of a page's scripts, and which URLs the files of
-the player have got.
-
-## Until `@bloddie/vite` uses it
-
-`packages/vite/src/plugin.ts` still has its own copy of the first four. A change there has to be made here, too. `prepare.ts`, `convert.ts`, `elements.ts`,
-`markup.ts`, `scripts.ts` and `element.ts` are imported from there and not copied. What differs:
-
-| | `plugin.ts` | here |
-|---|---|---|
-| `priority`, `<ClientRouter />` | the script always runs | only if there is no `bloddieEarly` yet (`early.ts`) |
-| Our own modules in a page's scripts | `markup()` and `?bloddie` imports count as a mention of `bloddie-player`, so tags on that page stay with the engine | skipped (`QUERY`, `dist/`) |
-| Styles of pictures | always in the page | not if `Page.styled` |
-
-With the extraction, `plugin.ts` keeps: its `Page` (`find`, `emitFile`, `part` by content), `codeOf` from `scripts.ts`, and the two hooks. `imports()` in `vite.ts`
-replaces its `resolveId` and `load`. The six files above move here, with `build.ts` for `element.js`.
+the player have got. It also has to bring `bloddie/element` into pages where `needsElement` says so. A compiled animation brings its player by itself. For compiled imports it calls `choices.settle()` when all modules are known, and only then says where
+the files of their player are.

@@ -1,9 +1,11 @@
 # @bloddie/vite
 
 A Vite plugin that puts Lottie animations into the page when it is built. Those that only move, turn, scale and fade
-things, also in round windows, become a few elements that CSS moves, without any script. The others are played by [bloddie](../player), with a
+things, also in round windows, become a few elements that CSS moves, without any script. Most others are compiled into small
+files that a player without an engine draws. What is left is played by [bloddie](../player) as it is. Both have a
 picture of their first frame in the page from the start. How and why, with numbers:
-[docs/decisions/0002-precompile.md](../../docs/decisions/0002-precompile.md).
+[0002-precompile.md](../../docs/decisions/0002-precompile.md) about CSS and
+[0003-flat-files.md](../../docs/decisions/0003-flat-files.md) about compiled files.
 
 ```js
 // vite.config.js
@@ -17,35 +19,68 @@ export default { plugins: [bloddie()] }
 ```
 
 That is all: the page needs no script. For Vite 6 and later; there is the same for [Rspack, webpack and Rsbuild](../rspack) and for
-[Astro](../astro). In development the player plays all of them,
-except where you ask for CSS with `render="css"`: that
-is shown as it will be built, or the terminal says why it cannot be. A build says what became of each:
+[Astro](../astro). Development shows what a build will, also after an edit, and both say what became of each:
 
 ```
 Lottie animations:
   logo.json: CSS, 1.5 KB -> 1.2 KB in the page, 6 elements, no player
-  hero.json: engine, 2.4 KB, picture 1.8 KB; not CSS: it has an effect
+  hero.json: compiled for raster, 2.4 KB -> 2.7 KB, picture 1.8 KB; not CSS: it has an effect
+  team.json: engine, 9.1 KB, no picture; not compiled: it has an effect on colors; not CSS: it has an effect
 ```
 
-## CSS or the engine
+The first build with a file takes half a second for most and up to 16 for the largest, because it compares what it has compiled with
+what the engine draws. Later ones take it from Vite's `cacheDir`, which is worth keeping between builds on a server.
 
-It is CSS if the file allows it and it is cheap. On the element:
+## CSS, compiled or the engine
+
+The first that works, in this order. `render` on the element asks for one:
 
 | | |
 |---|---|
-| `render="css"` | CSS even if it is large or plays only once. If the file does not allow it, the message says why. |
-| `render="engine"` | The player. |
+| `render="css"` | CSS even if it is large or plays only once. |
+| `render="raster"` | Compiled, drawn by Bloddie's rasterizer: the same pixels as with the engine. |
+| `render="canvas"` | Compiled, drawn by the browser's 2D canvas. See [below](#raster-or-canvas). |
+| `render="engine"` | The player as it is. |
 
-`bloddie({ css: false })` never chooses CSS by itself. `bloddie({ css: { most, page, elements, area } })` changes when it is cheap:
-bytes of gzip for one animation (10,240) and for a page (30,720), elements (25), and how many times the picture
-they may cover together (8).
+Where that is not possible, a message says why, and the next one gets it.
 
-These need the engine: `play()`, `seek()` and all other scripts, events, themes, slots, `fit="fill"`, a `segment` that is
-the name of a marker, `frame-rate`, and an element without `autoplay`. The plugin looks through the scripts of the page for
-`bloddie-player` and the element's id and classes; `bloddie-player#hero` only means that one. It cannot see scripts from other hosts, so say `render="engine"` there.
+**CSS** is for files that allow it and are cheap. `bloddie({ css: false })` never chooses it by itself, and
+`bloddie({ css: { most, page, elements, area } })` changes what is cheap: bytes of gzip for one animation (10,240) and for a page
+(30,720), elements (25), and how many times the picture they may cover together (8). It cannot do `play()`, `seek()` and all
+that scripts want, events, `fit="fill"`, a `segment` that is the name of a marker, `frame-rate`, and elements without `autoplay`.
+
+**Compiled** animations do all of that like the engine, because everything but the drawing is the same code: `play()`, `pause()`,
+`seek()`, `speed`, `loop`, segments, markers, events, `priority`, less motion. A page needs the engine if
+
+- a file does not fit: it has effects on colors, layer styles, text in a font, slots, mattes by brightness, or looks different when compiled;
+- a script uses themes, `setSlot()`, `info.warnings`, or gives an element another `src`;
+- a script brings the engine or makes players of its own: it imports `bloddie`, or an animation with `?bloddie` alone, or creates a `<bloddie-player>`;
+- an element has a `theme`, or a `src` that is not a file of the project.
+
+Then all animations of the page that are not CSS go to the engine, because two players cost more than one. The plugin looks through
+the scripts of the page for all of this, by `bloddie-player` and the element's id and classes; `bloddie-player#hero` only means
+that one. It cannot see scripts from other hosts, so say `render="engine"` there.
+
+### `raster` or `canvas`
+
+`bloddie({ render })` says what is used where an element does not: `'raster'` unless you change it, `'canvas'`, or `'engine'`.
+
+`canvas` is for pages with a small animation or two where every kilobyte counts. Compared with `raster`:
+
+| | |
+|---|---|
+| Download | 19 KB of gzip and the file, instead of 34 to 65: 16 to 47 KB less |
+| Until it plays, on a slow connection and device | 0.08 to 0.1 s sooner |
+| GPU, per frame | twice the time: 1.7 instead of 0.8 ms at 400 px, 2.9 instead of 1.4 ms at 1000 px |
+| Looks | small differences between browsers, at the edges of shapes |
+
+Files that browsers draw wrong or too slowly that way get the rasterizer and a message, and so do all others on their page: those with blurs, shadows or
+blend modes, with very many shapes, clips or layers, and those that paint large areas several times.
+
+## CSS in the background
 
 As CSS, an animation pauses out of sight in Chrome and Safari 26. In Firefox and older versions of Safari it is not drawn, but its
-time goes on, so an animation that plays only once stays with the engine, unless it has `priority` or `render="css"`. In a
+time goes on, so an animation that plays only once has a player, unless it has `priority` or `render="css"`. In a
 hidden tab the time goes on in all of them.
 
 ## The first picture
@@ -56,7 +91,7 @@ An SVG in an `<img>`, laid out as the animation will be at any size. The animati
 |---|---|
 | `still="42"`, `still="none"` | Which frame it shows, or no picture. |
 
-Who asks for less motion gets the picture alone, and no engine until a script uses the player.
+Who asks for less motion gets the picture alone, and no player until a script uses the player.
 
 `bloddie({ still: false })` leaves out all pictures. `bloddie({ still: { inline, most } })` sets up to how many bytes
 of gzip a picture goes into the page itself (4,096), and up to how many there is one at all (40,000).
@@ -69,23 +104,43 @@ head that starts all downloads. With hosts that send what is urgent first (HTTP/
 sooner on a slow connection, and a photo on the page can come up to 700 ms later. On hosts that share the line evenly both get
 worse. Where a Content-Security-Policy forbids inline scripts, everything loads as usual.
 
-## From JavaScript
+## React, Vue and other scripts
 
-For frameworks, and for servers that render HTML:
-
-```js
-import 'bloddie/element'
+```jsx
+// Hero.jsx
 import { markup } from '@bloddie/vite/markup'
-import hero from './hero.json?bloddie&loop'
-import logo from './logo.json?bloddie&render=css'
+import hero from './hero.json?bloddie&render=raster'
 
-element.innerHTML = markup(hero, { autoplay: true, loop: true }) + markup(logo, { autoplay: true, loop: true })
+// Outside of the component: React would start the animation again for every new object.
+const html = { __html: markup(hero, { autoplay: true, loop: true, fit: 'cover' }) }
+
+export const Hero = () => <div dangerouslySetInnerHTML={html} />
 ```
 
-`hero` has `src`, `width`, `height`, `still` (a URL) and `stillFrame`. `new Player(canvas, { src: hero.src })` works,
-too. What decides about the first frame goes into the query: `loop`, `segment=10,60`, `direction=-1`, or a frame itself,
-`still=42`. An import only becomes CSS if it asks for it, and `logo` does not need `bloddie/element`. Add
-`/// <reference types="@bloddie/vite/types" />` for TypeScript.
+That is all: the import brings the player. In Vue it is `v-html="html"`, in Svelte `{@html html}`, and without a framework `element.innerHTML = html`. On a
+server it writes the picture into the page, too; then add `suppressHydrationWarning` to the `<div>`, as React in development complains when the animation runs
+before it does.
+
+What an import becomes is up to its query, as nobody can know what scripts do with it:
+
+| | |
+|---|---|
+| `?bloddie&render=raster` | Compiled. `render=canvas` is the same for the [2D canvas](#raster-or-canvas). |
+| `?bloddie&render=css` | CSS, without any player. It cannot do [what scripts want](#css-compiled-or-the-engine). |
+| `?bloddie` | For the engine, with themes, slots and `new Player(canvas, { src: hero.src })`. This one needs `import 'bloddie/element'` for `markup()`. |
+
+Compiled imports of an app share one player with each other and with the tags on their pages, whichever chunk comes first. The build takes the smallest that can play all of
+them; development takes the one with everything. **A page can only have one player**, so these stop the build and it says why:
+
+- a compiled import in an app that also imports `bloddie`, `bloddie/element` or a file with `?bloddie` alone, in whatever chunk,
+- a compiled import on a page with a tag that needs the engine,
+- a compiled import of a file that cannot be compiled.
+
+Themes, `setSlot()` and another `src` do nothing for a compiled import, and no build notices that. It fires `error`, or the console has it if nobody listens: once for
+each, with what to write instead.
+
+What decides about the first frame goes into the query, too: `loop`, `segment=10,60`, `direction=-1`, or a frame itself, `still=42`. The import has `src`, `width`,
+`height`, `still` (a URL) and `stillFrame`. For TypeScript, add `/// <reference types="@bloddie/vite/types" />`, and put `render` last.
 
 ## The server
 
@@ -105,6 +160,6 @@ A Content-Security-Policy needs `img-src data:` for pictures, or `still: { inlin
 
 ## Working on it
 
-`pnpm build && pnpm build:vite`, then in this folder `pnpm test` and `pnpm example`. `example/safari.html` is one file to
+`pnpm build && pnpm build:plugins`, which includes the players in [packages/tiny](../tiny), then in this folder `pnpm test` and `pnpm example`. `example/safari.html` is one file to
 open in a real Safari; `node example/safari.mjs` writes it. `node test/page-cost.ts FILE.json` measures what an
 animation costs a page.

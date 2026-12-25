@@ -1,12 +1,15 @@
-/** `import hero from './hero.json?bloddie'` in Vite, and the files of the player. */
+/** `import hero from './hero.json?bloddie'` in Vite, and the files of the player: for the plugin, and for Astro. */
+import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { Plugin, ResolvedConfig } from 'vite'
-import type { BuiltAnimation } from '../../vite/src/markup.ts'
-import type { Prepared } from '../../vite/src/prepare.ts'
+import type { Plugin, ResolvedConfig, Rolldown } from 'vite'
 import { QUERY } from './attributes.ts'
 import type { Choices } from './choice.ts'
+import type { BuiltAnimation } from './markup.ts'
+import { FULL, runtime } from './compiled.ts'
 import { imported } from './pages.ts'
+import { compiledImport, conflict, follow } from './scripts.ts'
+import type { Backend } from './elements.ts'
 
 export interface Imports {
   choices: Choices
@@ -14,49 +17,117 @@ export interface Imports {
   element: string
   /** Where the player is. */
   player: string
+  /** In development, compiled imports get the engine, too. */
+  plain?: boolean
   /** Hears of each import, and may add code after what it exports as `it`. */
-  heard(path: string, query: string, server: boolean, it: Prepared, no: string | undefined): string
+  heard?(path: string, query: string, server: boolean): string
 }
 
-export function imports({ choices, element, player, heard }: Imports): Plugin {
+const STYLE = /\.(css|s[ac]ss|less|styl|stylus|pcss|postcss)(\?|$)|[?&]type=style\b/
+
+/** Whether what a module says is not about the animations of a page. */
+export const isOurs = (id: string, folders: string[]) => folders.some((folder) => id.startsWith(folder)) || QUERY.test(id) || STYLE.test(id)
+
+/** Starts the player for compiled imports. In development the backend follows. */
+export const APP = 'virtual:bloddie/app'
+/** Stand for URLs until all modules are known. */
+const LATE = { workerUrl: 'bloddie:late:worker', wasmUrl: 'bloddie:late:wasm' }
+
+/** The file that starts the player, if the bundler has made one of it alone. */
+export const appIn = (bundle: Rolldown.OutputBundle) =>
+  Object.values(bundle).find((it) => it.type === 'chunk' && it.moduleIds.includes(`\0${APP}`) && it.moduleIds.every((id) => id[0] === '\0' || id.endsWith('/compiled/page.js')))?.fileName
+
+/** For `follow`, in a build whose modules are all there. */
+export function graph(context: Pick<Rolldown.PluginContext, 'getModuleInfo'>, root: string, folders: string[]) {
+  return {
+    at: (id: string) => id,
+    isOurs: (id: string) => isOurs(id, folders),
+    name: (path: string) => nameOf(root, path),
+    async read(id: string) {
+      const it = context.getModuleInfo(id)
+      return { code: it?.code, imports: [...(it?.importedIds ?? []), ...(it?.dynamicallyImportedIds ?? [])] }
+    },
+  }
+}
+
+export function imports({ choices, element, player, plain, heard }: Imports): Plugin {
   let config: ResolvedConfig
+  /** What stands in for `LATE`, for each bundle that is made. */
+  const late = new WeakMap<object, Record<string, string>>()
   return {
     name: 'bloddie',
     enforce: 'pre',
 
-    config: () => ({ optimizeDeps: { exclude: ['bloddie'] } }),
+    config: () => ({ optimizeDeps: { exclude: ['bloddie', '@bloddie/vite', '@bloddie/astro'] } }),
 
     configResolved(resolved) {
       config = resolved
       const { assetsInlineLimit: usual } = resolved.build
       // Inlined, the rarely needed parts of the worker would always be downloaded, a third larger.
       resolved.build.assetsInlineLimit = (path, content) =>
-        path.startsWith(player) ? false : typeof usual === 'function' ? usual(path, content) : content.length < usual
+        path.startsWith(player) || path.startsWith(dirname(element)) ? false : typeof usual === 'function' ? usual(path, content) : content.length < usual
     },
 
     async resolveId(id, importer) {
-      if (id === 'bloddie/element') return element
+      if (id.replace('\0', '').startsWith(APP)) return `\0${id.replace('\0', '')}`
+      if (id === 'bloddie/element' || id === '/@bloddie/element') return element
       if (!QUERY.test(id)) return
       const [path, query] = id.split('?')
       const found = await this.resolve(path!, importer, { skipSelf: true })
-      return found && `${found.id}?${query}`
+      // Before version 8, `moduleType` says nothing to Vite, and it would read the code as JSON unless somebody wants it raw.
+      return found && `${found.id}?${query}${'rolldownVersion' in this.meta || /&raw$/.test(query!) ? '' : '&raw'}`
     },
 
     async load(id) {
+      const build = config.command === 'build'
+      const server = this.environment?.config.consumer === 'server'
+      // Vite does not look for imports in modules that are called .json, so in development browsers get these as they are.
+      const at = (path: string) => JSON.stringify(build || server ? path : `${config.base}${path[0] === '\0' ? `@id/__x00__${path.slice(1)}` : `@fs${path}`}`)
+      if (id.startsWith(`\0${APP}`)) {
+        const backend = (id.split('?')[1] ?? 'raster') as Backend
+        const files = runtime(backend, FULL[backend])
+        const urls = build ? `start(${JSON.stringify(LATE)})` : `import workerUrl from ${JSON.stringify(files.worker + '?url')}\nimport wasmUrl from ${JSON.stringify(files.wasm + '?url')}\nstart({ workerUrl, wasmUrl })`
+        return `import { start } from ${JSON.stringify(files.page)}\n${urls}`
+      }
       if (!QUERY.test(id)) return
       const [path, query] = id.split('?') as [string, string]
       this.addWatchFile(path)
-      const build = config.command === 'build'
       const put = (name: string, source: Uint8Array | string) => `__VITE_ASSET__${this.emitFile({ type: 'asset', name, source })}__`
-      const { all, it, no } = await imported(path, query, choices, build ? put : undefined)
+      const { all, backend } = await imported(path, query, choices, build ? put : undefined, plain && !build)
       // The development server serves the file itself.
-      const src = build || all.elements ? '' : `import src from ${JSON.stringify(`${path}?url`)}\n`
-      const style = all.still ? `import ${JSON.stringify(join(dirname(element), 'still.css'))}\n` : ''
-      const code = heard(path, query, this.environment?.config.consumer === 'server', it, no)
-      return { code: `${src}${style}const it = { ...${JSON.stringify(all satisfies BuiltAnimation)}${src && ', src'} }\n${code}\nexport default it`, moduleType: 'js' as const }
+      const src = build || all.elements || backend ? '' : `import src from ${at(`${path}?url`)}\n`
+      const style = all.still ? `import ${at(join(dirname(element), 'still.css'))}\n` : ''
+      const start = server ? '' : backend ? `import ${at(`\0${APP}${build ? '' : `?${backend}`}`)}\n` : compiledImport(id) ? `import ${at(element)}\n` : ''
+      return { code: `${src}${style}${start}const it = { ...${JSON.stringify(all)}${src && ', src'} }\n${heard?.(path, query, server) ?? ''}\nexport default it`, moduleType: 'js' as const }
+    },
+
+    // Now all imports are known, and the names of the chunks are not made yet.
+    async renderStart() {
+      if (this.environment?.config.consumer === 'server') return
+      const ids = [...this.getModuleIds()]
+      const modules = graph(this, config.root, [dirname(element) + '/', player])
+      for (const id of ids) {
+        const problem = this.getModuleInfo(id)?.isEntry && conflict(await follow([id], modules))
+        if (problem) this.error(problem)
+      }
+      if (!choices.shared.size) return
+      const { backend, build } = await choices.settle()
+      if (!ids.includes(`\0${APP}`)) return
+      const { worker, wasm } = runtime(backend, build)
+      const put = (name: string, path: string) => `__VITE_ASSET__${this.emitFile({ type: 'asset', name, source: readFileSync(path) })}__`
+      late.set(this.environment ?? config, { [LATE.workerUrl]: put(`${backend}.js`, worker), [LATE.wasmUrl]: put(`${build}.wasm`, wasm) })
+    },
+
+    renderChunk(code) {
+      const urls = late.get(this.environment ?? config)
+      if (!urls || !code.includes('bloddie:late:')) return
+      return { code: code.replace(/bloddie:late:\w+/g, (it) => urls[it]!), map: null }
     },
   }
 }
+
+/** The name of a file in messages. */
+const nameOf = (root: string, path: string) => (path.startsWith(root) ? path.slice(root.length).replace(/^\//, '') : path)
 
 /** The folder of the player, as a bundler sees it. */
 export const playerFolder = () => fileURLToPath(new URL('.', import.meta.resolve('bloddie')))

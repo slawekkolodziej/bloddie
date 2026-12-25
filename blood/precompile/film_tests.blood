@@ -1,0 +1,31 @@
+namespace precompile
+
+/// A round mask over `layers`, all of them squares that cover it.
+priv fn masked(squares: str) -> str {
+    "{\"w\":100,\"h\":100,\"fr\":30,\"ip\":0,\"op\":10,\"layers\":[{\"ty\":4,\"ip\":0,\"op\":10,\"st\":0,\"ks\":{},\"hasMask\":true,\"masksProperties\":[{\"mode\":\"a\",\"inv\":false,\"o\":{\"a\":0,\"k\":100},\"pt\":{\"a\":0,\"k\":{\"c\":true,\"v\":[[50,0],[100,50],[50,100],[0,50]],\"i\":[[-28,0],[0,-28],[28,0],[0,28]],\"o\":[[28,0],[0,28],[-28,0],[0,-28]]}}}],\"shapes\":[$squares]}]}"
+}
+priv fn square(x: i32, color: str) -> str {
+    "{\"ty\":\"gr\",\"it\":[{\"ty\":\"rc\",\"p\":{\"a\":0,\"k\":[$x,50]},\"s\":{\"a\":0,\"k\":[40,90]},\"r\":{\"a\":0,\"k\":0}},{\"ty\":\"fl\",\"c\":{\"a\":0,\"k\":$color},\"o\":{\"a\":0,\"k\":100}},{\"ty\":\"tr\"}]}"
+}
+
+priv fn compiled(json: str) -> flat.Scene fails { parse.Error, flat.Unfit } {
+    let comp = parse.load(std.bytes.of_str(json))?.comp
+    scene_of(comp, [])?
+}
+
+test "things on top of each other in a round mask are cut once, so that its edge stays soft" {
+    let apart = flat.show(compiled(masked("${square(25, "[1,0,0]")},${square(75, "[0,0,1]")}"))?)
+    assert apart.contains("clip") && !apart.contains("matte")
+    let stacked = flat.show(compiled(masked("${square(45, "[1,0,0]")},${square(55, "[0,0,1]")}"))?)
+    assert !stacked.contains("clip") && stacked.contains("matte")
+}
+
+test "a file that shows something else than the engine is noticed" {
+    let json = masked(square(50, "[1,0,0]"))
+    let other = masked(square(50, "[0,1,0]"))
+    let comp = parse.load(std.bytes.of_str(json))?.comp
+    let same = Pair.new(comp, flat.write(compiled(json)?, []))
+    for (_, off) in differences(mut same, 3, 0) { assert off <= 1.0 }
+    let wrong = Pair.new(comp, flat.write(compiled(other)?, []))
+    for (_, off) in differences(mut wrong, 3, 0) { assert off > 1.0 }
+}

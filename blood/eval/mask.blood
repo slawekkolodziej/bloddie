@@ -6,6 +6,10 @@ priv const FEATHER_SIGMA: f32 = 0.38
 /// Draws the layer's content through its masks. Answers true when that left a layer open, whose
 /// `Push` is the first op.
 priv fn masked(mut ev: Evaluator, mut comp: model.Comp, l: model.Layer, m: geom.Mat, scene: Scene, mut out: dlist.List) -> bool {
+    if is_plain(ev) {
+        plain_masked(mut ev, mut comp, l, m, scene, mut out)
+        return false
+    }
     let at = l.masks.at.to_u64()
     let end = at + l.masks.len.to_u64()
     let count: u64 = 0

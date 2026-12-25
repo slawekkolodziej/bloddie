@@ -1,0 +1,56 @@
+/**
+ * Builds the players for compiled animations into the plugin's dist/compiled/, and says how large they are: the page's
+ * part, a worker for each way to draw, and the builds of blood/tiny. `--js` leaves out the last.
+ */
+import { execFile } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { basename, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
+import { brotliCompressSync, gzipSync } from 'node:zlib'
+import { build, type BuildOptions, type Plugin } from 'esbuild'
+import { BUILDS } from './parts.ts'
+
+const here = (path: string) => fileURLToPath(new URL(path, import.meta.url))
+const outdir = here('../core/dist/compiled')
+const player = here('../player/src')
+
+const common = {
+  absWorkingDir: here('.'),
+  bundle: true,
+  format: 'esm',
+  target: 'es2022',
+  minify: true,
+  outdir,
+  logLevel: 'warning',
+  // The plugin says where the files are. Bundlers must not look for those of the live player.
+  define: { 'import.meta.url': '""' },
+} satisfies BuildOptions
+
+/** The player's own worker, with some of its files replaced by those here. */
+const replace = (files: Record<string, string>): Plugin => ({
+  name: 'replace',
+  setup: (build) =>
+    build.onResolve({ filter: /\.ts$/ }, ({ importer, path }) => {
+      const name = files[basename(path)]
+      return name && (importer.startsWith(player + '/worker/') || importer === here('test/draw.ts')) ? { path: here(`src/${name}`) } : undefined
+    }),
+})
+/** For the pages, and with `test/draw.ts` for whoever wants to see single frames. */
+const worker = (name: string, files: Record<string, string>) =>
+  build({ ...common, entryPoints: { [name]: `${player}/worker/main.ts`, [`${name}.test`]: 'test/draw.ts' }, plugins: [replace({ 'load.ts': 'load.ts', ...files })] })
+
+await Promise.all([
+  build({ ...common, entryPoints: { page: 'src/page.ts' }, define: { ...common.define, 'globalThis.customElements': 'undefined', customElements: 'undefined' }, alias: { 'bloddie/element': `${player}/element.ts` }, plugins: [{ name: 'one file', setup: (b) => b.onResolve({ filter: /^\.\/index\.js$/ }, () => ({ path: `${player}/index.ts` })) }] }),
+  worker('raster', { 'engine.ts': 'raster.ts' }),
+  worker('canvas', { 'engine.ts': 'canvas.ts', 'animation.ts': 'painter.ts' }),
+])
+if (!process.argv.includes('--js')) {
+  mkdirSync(outdir, { recursive: true })
+  await Promise.all(Object.entries(BUILDS).map(([name, parts]) => promisify(execFile)(here('../../scripts/build-tiny-wasm.sh'), [resolve(outdir, `${name}.wasm`), ...parts])))
+}
+for (const name of ['page.js', 'raster.js', 'canvas.js', ...Object.keys(BUILDS).map((name) => `${name}.wasm`)]) {
+  if (!existsSync(resolve(outdir, name))) continue
+  const data = readFileSync(resolve(outdir, name))
+  console.log(`${name.padEnd(18)} ${data.length} bytes, ${gzipSync(data, { level: 9 }).length} gzip, ${brotliCompressSync(data).length} brotli`)
+}

@@ -68,9 +68,10 @@ priv fn mix_path(h: u64, l: dlist.List, at: dlist.PathRef, rule: dlist.FillRule)
 priv fn mix_paint(h: u64, l: dlist.List, paint: dlist.Paint) -> u64 {
     let (inv, stops, alpha, focal): (geom.Mat, dlist.Span, f32, f32) = match paint {
         .Solid(color) => return mix(h, pack_color(color, 1.0).to_u64())
-        .Linear { inv, stops, alpha } => (inv, stops, alpha, 2.0)
-        .Radial { inv, stops, alpha, focal } => (inv, stops, alpha, focal)
-        .Stencil { image, inv, color } => return mix(mix(mix_mat(h, inv), image.to_u64()), pack_color(color, 1.0).to_u64())
+        .Linear { inv, stops, alpha } if dlist.built(dlist.RAMPS) => (inv, stops, alpha, 2.0)
+        .Radial { inv, stops, alpha, focal } if dlist.built(dlist.RAMPS) => (inv, stops, alpha, focal)
+        .Stencil { image, inv, color } if dlist.built(dlist.TEXT) => return mix(mix(mix_mat(h, inv), image.to_u64()), pack_color(color, 1.0).to_u64())
+        _ => return h
     }
     let x = mix_f(mix_mat(h, inv), alpha, focal)
     for s in run_of(l.stops, stops) { x = mix_f(mix_f(mix_f(x, s.at, s.color.r), s.color.g, s.color.b), s.color.a, 0.0) }
@@ -106,7 +107,7 @@ priv fn mark_ops(mut marks: Vec<Mark>, mut scopes: Vec<Scope>, l: dlist.List, mu
             }
             .Image { image, mat, alpha, blend, bounds } => {
                 h = mix_f(mix(mix_mat(h, mat), image.to_u64()), alpha, 0.0)
-                if modules & dlist.IMAGES != 0 { own = area_intersect(area_around(bounds), mark_image(mut images, image, mat)) }
+                if dlist.has(modules, dlist.IMAGES) { own = area_intersect(area_around(bounds), mark_image(mut images, image, mat)) }
                 mode = blend
             }
             .PushClip { path, rule, bounds } => {
@@ -114,7 +115,7 @@ priv fn mark_ops(mut marks: Vec<Mark>, mut scopes: Vec<Scope>, l: dlist.List, mu
                 now.hash = mix_path(h, l, path, rule)
                 now.clip = area_intersect(now.clip, area_around(bounds))
             }
-            .Push(bounds) => {
+            .Push(bounds) => if dlist.built(dlist.LAYERS) {
                 scopes.push(now)
                 let reach = scope_of(l, i, modules).reach
                 let layer = area_around(bounds)
@@ -129,7 +130,7 @@ priv fn mark_ops(mut marks: Vec<Mark>, mut scopes: Vec<Scope>, l: dlist.List, mu
                 }
             }
             .PopClip => { now = scopes.pop() ?? now }
-            .Pop { alpha, blend, fx, .. } => {
+            .Pop { alpha, blend, fx, .. } => if dlist.built(dlist.LAYERS) {
                 let layer = now.layer
                 now = scopes.pop() ?? now
                 h = mix_f(now.hash, alpha, 0.0)
@@ -144,12 +145,12 @@ priv fn mark_ops(mut marks: Vec<Mark>, mut scopes: Vec<Scope>, l: dlist.List, mu
                     own = area_spread(layer, r)
                 }
             }
-            .PopMatte(matte) => {
+            .PopMatte(matte) => if dlist.built(dlist.LAYERS) {
                 now = scopes.pop() ?? now
                 h = mix(now.hash, matte.hash())
                 mode = .DstIn
             }
-            .PopMap(m) => {
+            .PopMap(m) => if dlist.built(dlist.WARP) {
                 now = scopes.pop() ?? now
                 h = mix_area(mix(mix(now.hash, nums), m.at.to_u64()), now.layer)
                 mode = .DstIn

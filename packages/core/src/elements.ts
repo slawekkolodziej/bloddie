@@ -23,6 +23,10 @@ export interface Settings {
 }
 
 export type Attributes = Record<string, string | undefined>
+/** `raster` and `canvas` play compiled files, with the pixels from Bloddie's rasterizer or from the browser's 2D canvas. */
+export type Backend = 'raster' | 'canvas'
+export type Render = Backend | 'engine'
+export const asksToCompile = ({ render }: Attributes) => render === 'raster' || render === 'canvas'
 
 /** What the attributes say, as the player reads them, and else the file. */
 function playback(attributes: Attributes, { loops, speed, bounce }: Settings) {

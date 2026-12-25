@@ -59,16 +59,6 @@ test "a shape that changes is refused" {
     assert why.elements == 99
 }
 
-test "keyframes are few and close" {
-    let t: Vec<f32> = [i.to_f32() / 60.0 for i in 0..61u64]
-    let ease: Ease = .Curve { x1: 0.42, y1: 0.0, x2: 0.58, y2: 1.0 }
-    let v: Vec<f32> = [if x < 0.25 { 0.0 } else { 100.0 * eased(ease, (x - 0.25) / 0.75) } for x in t]
-    let a = Values { t, v, d: 1, tol: [0.5] }
-    let stops = tween(a)
-    assert stops.len() <= 4
-    for i in 1..stops.len() { assert meets(a, stops[i - 1].at, stops[i].at, stops[i - 1].ease) }
-}
-
 /// A square that moves behind `shape`, which moves like `clips`, as a clip or as a matte.
 priv fn window(shape: geom.Path, clips: (f32) -> geom.Mat, matte: bool) -> Vec<Shot> {
     let shots = film(10, { at => [geom.Mat.translate(at * 5.0, 0.0)] }, false)

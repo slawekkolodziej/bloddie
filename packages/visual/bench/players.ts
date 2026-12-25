@@ -30,28 +30,9 @@ const REFRESH = 60
 type Adapter = (subject: Subject) => Promise<Drawing>
 
 export const players: Record<string, Adapter> = {
-  /** As shipped, in its worker, playing by its own clock. Telling it every frame would wake up the page as well. */
-  async bloddie({ url, rate, w, h, first, stage }) {
+  async bloddie(subject) {
     const { Player, stats } = await load("/player/index.js")
-    const target = canvas(stage, w, h)
-    const player = new Player(target, { src: url, loop: true, speed: REFRESH / rate })
-    await new Promise((resolve, reject) => {
-      player.on("ready", resolve)
-      player.on("error", reject)
-    })
-    return {
-      draw: (frame) => player.seek(first + frame),
-      async play(frame, count) {
-        player.seek(first + frame)
-        player.play()
-        await new Promise((resolve) => setTimeout(resolve, (count * 1000) / REFRESH))
-        player.pause()
-      },
-      async settle() {
-        for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame)
-        return stats()
-      },
-    }
+    return shipped(subject, Player, stats)
   },
 
   /** The same engine on the page's thread, for what drawing takes there. */
@@ -71,6 +52,10 @@ export const players: Record<string, Adapter> = {
       },
     }
   },
+
+  /** Compiled by the build, with the player for that. */
+  "bloddie raster": (subject) => compiled(subject, "raster"),
+  "bloddie canvas": (subject) => compiled(subject, "canvas"),
 
   /** The shipped element, worker and all. Only for page loads: it decides itself when to draw. */
   async "bloddie element"({ url, w, h, stage }) {
@@ -113,6 +98,36 @@ export const players: Record<string, Adapter> = {
 
   /** Nothing, to subtract what an idle page costs. */
   idle: async () => ({ draw() {} }),
+}
+
+async function compiled(subject: Subject, backend: "raster" | "canvas"): Promise<Drawing> {
+  const { build } = await (await fetch("/fl/info.json")).json()
+  if (!build) throw new Error("it does not fit")
+  const { configure, Player, stats } = await load("/compiled/page.js")
+  configure({ workerUrl: `/compiled/${backend}.js`, wasmUrl: `/compiled/${backend === "canvas" ? "clock" : build}.wasm` })
+  return shipped({ ...subject, url: "/fl/a.fl" }, Player, stats)
+}
+
+/** In its worker, playing by its own clock. Telling it every frame would wake up the page as well. */
+async function shipped({ url, rate, w, h, first, stage }: Subject, Player: any, stats: any): Promise<Drawing> {
+  const player = new Player(canvas(stage, w, h), { src: url, loop: true, speed: REFRESH / rate })
+  await new Promise((resolve, reject) => {
+    player.on("ready", resolve)
+    player.on("error", reject)
+  })
+  return {
+    draw: (frame) => player.seek(first + frame),
+    async play(frame, count) {
+      player.seek(first + frame)
+      player.play()
+      await new Promise((resolve) => setTimeout(resolve, (count * 1000) / REFRESH))
+      player.pause()
+    },
+    async settle() {
+      for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame)
+      return stats()
+    },
+  }
 }
 
 async function lottieWeb({ url, w, h, stage }: Subject, renderer: string): Promise<Drawing> {

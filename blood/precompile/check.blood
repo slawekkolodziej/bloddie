@@ -1,0 +1,98 @@
+/// Whether a file shows what the engine does: both drawn by the same rasterizer, and compared as `pnpm visual` does.
+namespace precompile
+
+/// The longer side of the pictures, and how many moments: the first and the last, which stay when it does not play,
+/// and what is spread evenly between them, mostly between frames.
+priv const SIDE: f32 = 400.0
+priv const MOMENTS: u64 = 100
+
+/// What draws an animation as the engine does, and its file.
+pub struct Pair {
+    comp: model.Comp
+    ev: eval.Evaluator
+    list: dlist.List
+    renderer: raster.Renderer
+    surface: raster.Surface
+    player: tiny.Player
+    view: geom.Mat
+    w: u32
+    h: u32
+    /// Of all moments shown: how many there were, and the sum of `tiny.Player.effort`.
+    shown: f32
+    area: f32
+    layers: f32
+}
+
+pub fn Pair.new(comp: model.Comp, file: [u8]) -> Pair {
+    let k = SIDE / geom.max(comp.width, comp.height)
+    let (w, h) = (geom.max(comp.width * k, 1.0).round(), geom.max(comp.height * k, 1.0).round())
+    let ev = eval.Evaluator.new()
+    ev.modules |= dlist.PLAYED
+    let surface = raster.Surface.new()
+    let player = tiny.Player.new(file)
+    for i in 0..comp.images.len() {
+        let m = comp.images[i]
+        let (w, h) = (stand_in(m.width), stand_in(m.height))
+        let px = pattern(w, h)
+        surface.set_image(i.to_u32(), w, h, px.view_of())
+        player.set_image(i.to_u32(), w, h, px.view_of())
+    }
+    let view = geom.Mat { a: k, b: 0.0, c: 0.0, d: k, tx: (w - comp.width * k) * 0.5, ty: (h - comp.height * k) * 0.5 }
+    Pair { comp: comp.clone(), ev: move ev, list: dlist.List.new(), renderer: raster.Renderer.new(), surface: move surface, player: move player, view, w: w.to_u32(), h: h.to_u32(), shown: 0.0, area: 0.0, layers: 0.0 }
+}
+
+/// What both show at `t`, the engine first.
+pub fn Pair.show(mut p: Pair, t: f32) -> (Vec<u8>, Vec<u8>) {
+    let n = p.w.to_u64() * p.h.to_u64() * 4
+    let (a, b) = (std.Vec.zeroed_u8(n), std.Vec.zeroed_u8(n))
+    p.ev.frame(mut p.comp, t, p.view, p.w, p.h, mut p.list)
+    for i in 0..p.list.ops.len() {
+        if p.list.ops[i] is .Image { image, mat, alpha, blend, bounds } {
+            let m = p.comp.images[image]
+            p.list.ops[i] = .Image { image, mat: mat.mul(geom.Mat.scaling(m.width / stand_in(m.width).to_f32(), m.height / stand_in(m.height).to_f32())), alpha, blend, bounds }
+        }
+    }
+    let _ = p.renderer.render(mut p.surface, p.list, mut a, true)
+    let _ = p.player.draw(t, p.view, p.w, p.h, mut b, true)
+    let (area, layers) = p.player.effort()
+    p.shown += 1.0
+    p.area += area
+    p.layers += layers
+    (a, b)
+}
+
+/// How far off each moment is, as a multiple of what the harness allows. Every round looks at others, so that a file
+/// can't pass by being right only where it was looked at.
+priv fn differences(mut p: Pair, moments: u64, round: u64) -> Vec<(f32, f32)> {
+    let all: Vec<(f32, f32)> = []
+    for i in 0..moments {
+        let (from, to) = (p.comp.in_point, p.comp.out_point - 0.002)
+        let t = if i == 0 { from } else if i == 1 { to } else { from + (to - from) * (i.to_f32() - 1.63 + round.to_f32() * 0.236) / (moments - 2).to_f32() }
+        let (a, b) = p.show(t)
+        all.push((t, apart(p.w, p.h, move a, move b)))
+    }
+    all
+}
+
+priv fn apart(w: u32, h: u32, move a: Vec<u8>, move b: Vec<u8>) -> f32 {
+    let (a, b) = (score.Planes.of(image.Image { w, h, pixels: a }), score.Planes.of(image.Image { w, h, pixels: b }))
+    let .Some(e) = score.errors(a, b) else { return 100.0 }
+    let d = score.summarize(a, b, e)
+    let ink = std.num.max(d.ink, 1).to_f32()
+    geom.max(d.wrong.to_f32() / ink / 0.01, geom.max(d.peak.to_f32() / 60.0, d.error.to_f32() / ink / 255.0 / 0.025))
+}
+
+/// How large what stands in for an image is.
+priv fn stand_in(side: f32) -> u32 { geom.clamp(side, 1.0, 256.0).to_u32() }
+
+/// Stands in for an image, whose pixels are for the browser to read. Every place in it looks different.
+priv fn pattern(w: u32, h: u32) -> Vec<u8> {
+    let px: Vec<u8> = []
+    for y in 0..h { for x in 0..w {
+        px.push((x * 255 / w).to_u8())
+        px.push((y * 255 / h).to_u8())
+        px.push(if (x * 12 / w + y * 12 / h) % 2 == 0 { 200 } else { 40 })
+        px.push(255)
+    } }
+    px
+}

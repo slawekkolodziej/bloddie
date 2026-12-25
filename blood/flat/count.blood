@@ -1,0 +1,41 @@
+/// What is in a scene, for whoever wants to know what a player needs.
+namespace flat
+
+pub fn count(s: Scene) -> Map<str, u64> {
+    let m: Map<str, u64> = Map.new()
+    for l in s.links { if !is_all(l.skew, 0.0) { add(mut m, "skew") }; add(mut m, "links") }
+    for p in s.paths { add(mut m, "paths"); if !p.pts.is_fixed() { add(mut m, "morph") } }
+    for n in s.nodes { count_node(mut m, n, 0) }
+    m
+}
+
+priv fn add(mut m: Map<str, u64>, name: str) {
+    let n = m.remove(name) ?? 0
+    m.insert(name.clone(), n + 1)
+}
+
+priv fn count_node(mut m: Map<str, u64>, n: Node, depth: u32) {
+    match n {
+        .Show { inside, .. } => { add(mut m, "show"); for x in inside { count_node(mut m, x, depth) } }
+        .Place { inside, .. } => for x in inside { count_node(mut m, x, depth) }
+        .Group { whole, fx, inside, blend, .. } => {
+            if whole { add(mut m, "whole") } else { add(mut m, "fade") }
+            if blend != 0 { add(mut m, if blend < CUTS { "blend" } else { "cut" }) }
+            for f in fx { add(mut m, match f { .Blur { .. } => "blur", .Shadow { alone, .. } => if alone { "shadow-alone" } else { "shadow" } }) }
+            for x in inside { count_node(mut m, x, depth) }
+        }
+        .Clip { inside, .. } => { add(mut m, "clip"); for x in inside { count_node(mut m, x, depth) } }
+        .Matte { mode, inside } => { add(mut m, if mode < 2 { "matte" } else { "luma" }); for x in inside { count_node(mut m, x, depth) } }
+        .Draw { blend, paint, pen, .. } => {
+            add(mut m, "draw")
+            if blend != 0 { add(mut m, if blend < CUTS { "blend" } else { "cut" }) }
+            if paint is .Ramp { radial, .. } { add(mut m, if radial { "radial" } else { "linear" }) }
+            if pen is .Some(p) {
+                add(mut m, "stroke")
+                if p.trim is .Some(_) { add(mut m, "trim") }
+                if !p.dashes.all.is_empty() { add(mut m, "dash") }
+            }
+        }
+        .Image { .. } => add(mut m, "image")
+    }
+}

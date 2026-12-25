@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Vite plugin for Bloddie: animations as CSS where that is enough, and first frames that are there before any script",
+  "description": "Vite plugin for Bloddie: animations as CSS or compiled where that is enough, and first frames that are there before any script",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -19,6 +19,7 @@
   },
   "files": [
     "dist",
+    "!dist/compiled/*.test.js",
     "types.d.ts"
   ],
   "peerDependencies": {
@@ -28,11 +29,13 @@
   "devDependencies": {
     "@playwright/test": "1.61.1",
     "@types/node": "^24.19.5",
+    "@vitejs/plugin-vue": "^6.1.2",
     "bloddie": "workspace:*",
     "esbuild": "^0.28.2",
     "lottie-web": "5.13.0",
     "typescript": "^7.1.2",
-    "vite": "8.4.5"
+    "vite": "8.4.5",
+    "vue": "^3.5.48"
   },
   "scripts": {
     "build": "node build.ts",

@@ -1,8 +1,10 @@
-/** What becomes of an animation: elements that CSS moves, or the player with a picture. Knows no bundler and no page. */
+/** What can become of an animation, by itself, and what a build says about it. Knows no bundler and no page. */
 import { readFileSync } from 'node:fs'
 import { relative } from 'node:path'
-import { ends, needsEngine, segmentOf, type Attributes } from '../../vite/src/elements.ts'
-import { kb, prepare, type Limits, type Prepared } from '../../vite/src/prepare.ts'
+import { compile, FULL, together } from './compiled.ts'
+import type { Moment } from './convert.ts'
+import { ends, needsEngine, segmentOf, type Attributes, type Backend, type Render } from './elements.ts'
+import { kb, prepare, type Limits, type Prepared } from './prepare.ts'
 import { momentOf } from './attributes.ts'
 
 export interface BloddieOptions {
@@ -10,6 +12,12 @@ export interface BloddieOptions {
   still?: boolean | Partial<Limits>
   /** When an animation becomes elements that only CSS moves, if it can: `false` is never, except with `render="css"`. */
   css?: boolean | Partial<CssLimits>
+  /**
+   * What plays the others, where `render` on the element does not say. `'raster'`, the default, and `'canvas'` play files
+   * that the build has compiled, with Bloddie's rasterizer or the browser's 2D canvas. `'engine'` is the live player,
+   * which both leave the pages to that need it.
+   */
+  render?: Render
 }
 
 export interface CssLimits {
@@ -32,40 +40,39 @@ const CSS: CssLimits = { most: 10_240, page: 30_720, elements: 25, area: 8 }
 export interface Host {
   /** The folder of the project. */
   root: string
-  /**
-   * Whether the scripts of a page can be known. In a development server that serves one module at a time they cannot,
-   * so there only what asks for CSS gets it.
-   */
-  whole: boolean
+  /** Where compiled files are kept from one build to the next. */
+  cache: string
   warn(text: string): void
 }
 
 export type Choices = ReturnType<typeof choices>
 
+/** Keeps what came of a file as long as its content is the same. */
+function kept<T>(make: (file: string, source: Buffer, ...more: any[]) => Promise<T>) {
+  const all = new Map<string, { source: Buffer; it: Promise<T> }>()
+  return (file: string, ...more: unknown[]) => {
+    const key = file + JSON.stringify(more)
+    const source = readFileSync(file)
+    let known = all.get(key)
+    if (!known?.source.equals(source)) all.set(key, (known = { source, it: make(file, source, ...more) }))
+    return known!.it
+  }
+}
+
 export function choices(options: BloddieOptions, host: () => Host) {
   const limits = { ...STILL, ...(typeof options.still === 'object' && options.still) }
   const css = { ...CSS, ...(typeof options.css === 'object' && options.css) }
-  /** What came of a file, and of which content. */
-  const done = new Map<string, { source: Buffer; it: Promise<Prepared> }>()
   const reports = new Set<string>()
   const warned = new Set<string>()
 
+  const converted = kept((file, source, moment: Moment | undefined, segment: readonly number[] | undefined) => prepare(file, source, moment, limits, segment))
+  const get = (file: string, attributes: Attributes) => converted(file, options.still === false ? undefined : momentOf(attributes), refusal(attributes) ? undefined : segmentOf(attributes))
+
   const forced = ({ render }: Attributes) => render === 'css'
-  const decides = (attributes: Attributes) => host().whole || forced(attributes)
 
-  function get(file: string, attributes: Attributes) {
-    const moment = options.still === false ? undefined : momentOf(attributes)
-    const segment = decides(attributes) && !refusal(attributes) ? segmentOf(attributes) : undefined
-    const key = file + JSON.stringify([moment, segment])
-    const source = readFileSync(file)
-    let known = done.get(key)
-    if (!known?.source.equals(source)) done.set(key, (known = { source, it: prepare(file, source, moment, limits, segment) }))
-    return known!.it
-  }
-
-  /** Why it is for the engine, without a look at the file. */
+  /** Why it is not CSS, without a look at the file. */
   function refusal(attributes: Attributes) {
-    if (attributes.render === 'engine') return 'as asked'
+    if (attributes.render && !forced(attributes)) return 'as asked'
     if (options.css === false && !forced(attributes)) return 'the option is off'
     return needsEngine(attributes)
   }
@@ -81,17 +88,18 @@ export function choices(options: BloddieOptions, host: () => Host) {
     if (it.area > css.area) return `its layers cover ${it.area.toFixed(0)} times the picture`
   }
 
-  /** Keeps what became of it for the report. */
-  function tell(file: string, it: Prepared, no: string | undefined) {
-    const name = relative(host().root, file)
-    if (!host().whole) {
-      const text = `${name} needs the player and is not CSS: ${no}`
-      if (no !== undefined && !warned.has(text)) host().warn(text)
-      warned.add(text)
-      return
-    }
+  const name = (file: string) => relative(host().root, file)
+
+  /** Keeps what became of it for the report. `how`: what plays it if it is not CSS. */
+  function tell(file: string, it: Prepared, no: string | undefined, how = `engine, ${it.report}`) {
     const made = it.elements && `CSS, ${kb(it.before)} -> ${kb(it.elements.size)} in the page, ${it.elements.count} elements, no player`
-    reports.add(`${name}: ${no === undefined ? made : `engine, ${it.report}; not CSS: ${no}`}`)
+    reports.add(`${name(file)}: ${no === undefined ? made : `${how}; not CSS: ${no}`}`)
+  }
+
+  function warn(file: string, text: string) {
+    const line = `${name(file)} ${text}`
+    if (!warned.has(line)) host().warn(line)
+    warned.add(line)
   }
 
   /** The lines that are new since the last time. */
@@ -104,5 +112,21 @@ export function choices(options: BloddieOptions, host: () => Host) {
     return fresh
   }
 
-  return { limits, page: css.page, forced, decides, get, refusal, objection, tell, report }
+  const compiled = kept((file, source) => compile(file, source, host().cache))
+
+  /** What compiled imports ask for, and tags on the same page: all of them share one player, whichever chunk comes first. */
+  const shared = new Map<string, { path: string; backend: Backend }>()
+  const share = (path: string, backend: Backend) => void shared.set(`${backend} ${path}`, { path, backend })
+  let app: { backend: Backend; build: string } | undefined
+  /** Decides which player that is, once all are known. `full`: one that can play whatever comes next. */
+  async function settle(full = false) {
+    const all = [...shared.values()]
+    const films = await Promise.all(all.map(async ({ path }) => (await compiled(path)).film))
+    const both = all.flatMap((it, i) => (films[i] ? [{ ...it, film: films[i] }] : []))
+    const { backend, build, notes } = together(both.map(({ film }) => film), both.map(({ backend }) => backend))
+    notes.forEach((note, i) => note && warn(both[i]!.path, `is not for canvas, and gets the rasterizer: ${note}`))
+    return (app = { backend, build: full ? FULL[backend] : build })
+  }
+
+  return { limits, share, shared, settle, app: () => app, page: css.page, render: options.render ?? 'raster', name, forced, get, compile: compiled, objection, tell, warn, report }
 }

@@ -1,0 +1,135 @@
+/// Transforms: as the file has them if possible.
+namespace flat
+
+pub fn link_mat(v: [f32]) -> geom.Mat {
+    let (ax, ay, x, y, sx, sy, turn, skew, axis) = (v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8])
+    let m = geom.Mat.rotation(turn)
+    if skew != 0.0 { m = m.mul(geom.Mat.rotation(-axis)).mul(geom.Mat { c: -(skew * (std.f32.PI / 180.0)).tan(), ..geom.IDENTITY }).mul(geom.Mat.rotation(axis)) }
+    m = m.mul(geom.Mat.scaling(sx, sy))
+    let o = m.apply(geom.vec2(-ax, -ay))
+    geom.Mat { tx: x + o.x, ty: y + o.y, ..m }
+}
+
+/// The steps of the note that each thing is, which has a matrix at `mat` and links from `links` on, and
+/// where they lead.
+priv fn steps_of(s: Stage, mut out: Out, part: [u32], mat: u64, links: u64, here: Here) -> (Vec<Step>, Vec<geom.Mat>) {
+    let (mats, maps): (Vec<geom.Mat>, Vec<geom.Mat>) = ([], [])
+    let ids: Vec<u64> = []
+    let (first, same) = (true, true)
+    for i in 0..part.len() {
+        if gone(part[i]) { mats.push(geom.IDENTITY); maps.push(geom.IDENTITY); continue }
+        let n = s.reel.note(part[i])
+        if n.is_empty() { continue }
+        let m = mat_at(n, mat)
+        mats.push(m)
+        maps.push(here.maps[i].mul(m))
+        let k = links
+        let product = geom.IDENTITY
+        let count: u64 = 0
+        if n.len() < links + dlist.LINK.to_u64() { same = same && (m == geom.IDENTITY && links < 1000) ; if first { first = false }; if ids.len() > 0 { same = false }; continue }
+        while k + dlist.LINK.to_u64() <= n.len() {
+            let id = n[k].to_u64()
+            if first { ids.push(id) } else if count >= ids.len() || ids[count] != id { same = false; break }
+            product = product.mul(link_mat(n[k + 1..k + dlist.LINK.to_u64()]))
+            count += 1
+            k += dlist.LINK.to_u64()
+        }
+        first = false
+        same = same && count == ids.len()
+        for p in [geom.ORIGIN, geom.vec2(s.size, 0.0), geom.vec2(0.0, s.size)] {
+            let d = m.apply(p).sub(product.apply(p))
+            if !(d.len() <= s.tol * 4.0 * geom.max(1.0, size_of(m))) { same = false }
+        }
+    }
+    if !same { return ([step_of(s, mut out, part, mats, here)], maps) }
+    let steps: Vec<Step> = []
+    for id in ids { steps.push(kept(s, mut out, mixed(here.outer, id), here.outer)) }
+    (steps, maps)
+}
+
+/// The transform of the file, for everybody who uses it.
+priv fn kept(s: Stage, mut out: Out, key: u64, clock: u64) -> Step {
+    if out.made.lookup(key) is .Some(i) { return if i < 1 << 31 { .Moving { link: i } } else { fixed_of(s, key) } }
+    let .Some(m) = s.moves.get_view(key) else { return .Fixed { m: geom.IDENTITY } }
+    let step = link_of(s, mut out, spread(s, m), m.outer, m.inner, s.hints[clock_of(s, clock)])
+    out.made.insert(key, if step is .Moving { link } { link } else { 1 << 31 })
+    step
+}
+
+priv fn fixed_of(s: Stage, key: u64) -> Step {
+    let .Some(m) = s.moves.get_view(key) else { return .Fixed { m: geom.IDENTITY } }
+    let a = spread(s, m)
+    let all: Vec<f32> = [middle(column(a, k, 1, [0.0]), 1.0).v[0] for k in 0..9u64]
+    .Fixed { m: link_mat(all) }
+}
+
+priv fn column(a: tween.Values, at: u64, n: u64, tol: [f32]) -> tween.Values {
+    let v: Vec<f32> = []
+    for i in 0..a.t.len() { for k in at..at + n { v.push(a.at(i, k)) } }
+    tween.Values { t: a.t.clone(), v, d: n, tol: Vec.filled<f32>(n, tol[0]) }
+}
+
+priv fn link_of(s: Stage, mut out: Out, a: tween.Values, outer: f32, inner: f32, hints: [tween.Hint]) -> Step {
+    let (outer, inner) = (geom.max(outer, 0.001), geom.max(inner, 0.001))
+    let scale = [s.tol * inner / outer / s.size]
+    let turn = tracks(column(a, 6, 1, [0.03]), hints)
+    let skew = tracks(column(a, 7, 2, [0.03]), hints)
+    let size = tracks(column(a, 4, 2, scale), hints)
+    let anchor = tracks(column(a, 0, 2, [s.tol / inner]), hints)
+    let straight = turn.is_fixed() && skew.is_fixed() && size.is_fixed()
+    if straight && anchor.is_fixed() {
+        // It only moves. So the anchor can be part of that.
+        let v = std.slice.to_vec(a.v.view_of()[0..9])
+        v[0] = 0.0
+        v[1] = 0.0
+        let m = link_mat(v)
+        let p = column(a, 2, 2, [s.tol / outer])
+        for i in 0..p.t.len() {
+            let o = link_mat([a.at(i, 0), a.at(i, 1), a.at(i, 2), a.at(i, 3), v[4], v[5], v[6], v[7], v[8]])
+            p.v[i * 2] = o.tx
+            p.v[i * 2 + 1] = o.ty
+        }
+        let pos = tracks(p, hints)
+        if pos.is_fixed() {
+            let v = std.slice.to_vec(a.v.view_of()[0..9])
+            let m = link_mat(v)
+            return .Fixed { m }
+        }
+        let none = Tracks { all: [Track.fixed([0.0, 0.0], 1.0)] }
+        let k = std.slice.to_vec(a.v.view_of()[4..9])
+        out.links.push(Link { anchor: none, pos: move pos, scale: Tracks { all: [Track.fixed(k[0..2], grid_for(scale[0]))] }, turn: Tracks { all: [Track.fixed(k[2..3], 0.03125)] }, skew: Tracks { all: [Track.fixed(k[3..5], 0.03125)] } })
+        let _ = m
+    } else {
+        out.links.push(Link { anchor: move anchor, pos: tracks(column(a, 2, 2, [s.tol / outer]), hints), scale: move size, turn: move turn, skew: move skew })
+    }
+    .Moving { link: out.links.len().to_u32() - 1 }
+}
+
+/// Any matrices, taken apart.
+priv fn step_of(s: Stage, mut out: Out, part: [u32], mats: Vec<geom.Mat>, here: Here) -> Step {
+    let f = first_of(part)
+    let still = true
+    let (outer, inner) = (0.0f32, 0.0f32)
+    let a = tween.Values.new(9, 0.0)
+    let turn: f32 = 0.0
+    for i in 0..part.len() {
+        if gone(part[i]) { continue }
+        let m = mats[i]
+        still = still && m == mats[f]
+        outer = geom.max(outer, size_of(here.maps[i]))
+        inner = geom.max(inner, size_of(here.maps[i].mul(m)))
+        // The first axis turns and grows; the second does the rest, the way that a skew along the first does.
+        let sx = geom.vec2(m.a, m.b).len()
+        if sx < 1e-6 { a.put(s.reel.at[i], [0.0, 0.0, m.tx, m.ty, 0.0, geom.vec2(m.c, m.d).len(), turn, 0.0, 0.0]); continue }
+        let now = m.b.atan2(m.a) * (180.0 / std.f32.PI)
+        while now - turn > 180.0 { now -= 360.0 }
+        while now - turn < -180.0 { now += 360.0 }
+        turn = now
+        let sy = m.det() / sx
+        let along = (m.a * m.c + m.b * m.d) / sx
+        let skew = if sy.abs() < 1e-6 { 0.0 } else { -(along / sy).atan() * (180.0 / std.f32.PI) }
+        a.put(s.reel.at[i], [0.0, 0.0, m.tx, m.ty, sx, sy, turn, skew, 0.0])
+    }
+    if still { return .Fixed { m: mats[f] } }
+    link_of(s, mut out, a, outer, inner, s.hints[clock_of(s, here.outer)])
+}

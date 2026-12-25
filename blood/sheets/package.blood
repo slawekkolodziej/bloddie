@@ -3,5 +3,5 @@
 Package {
     name: "sheets"
     caps: []
-    deps: [Dep { name: "geom", caps: [] }, Dep { name: "dlist", caps: [] }, Dep { name: "still", caps: [] }]
+    deps: [Dep { name: "geom", caps: [] }, Dep { name: "tween", caps: [] }, Dep { name: "dlist", caps: [] }, Dep { name: "still", caps: [] }]
 }

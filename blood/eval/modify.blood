@@ -8,6 +8,7 @@ namespace eval
 /// they come out right in the modifier's group.
 @inline(never)
 priv fn modify(mut ev: Evaluator, comp: model.Comp, kind: model.ShapeKind, t: f32, first: u64, first_draw: u64) {
+    if is_plain(ev) && !(kind is .Repeater { .. }) { settle_cuts(mut ev, first) }
     if kind is .Repeater { copies, offset, above, transform, start_opacity, end_opacity } {
         let r = Repeat {
             copies: num_at(comp, copies, t, 0.0), offset: num_at(comp, offset, t, 0.0), above

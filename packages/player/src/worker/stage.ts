@@ -1,7 +1,8 @@
 /** Owns the engine and all animations: takes the page's messages, runs the one frame loop, answers with events. */
 import { Cmd, Listen, Op, type FromWorker, type ToWorker, type WorkerEvents } from '../protocol.ts'
 import { Animation, type Surface } from './animation.ts'
-import { pace } from './budget.ts'
+import { learn, pace } from './budget.ts'
+import { Clock } from './clock.ts'
 import { Engine, EngineError, LostError, Tick, type Core } from './engine.ts'
 import { expect, foresee, give } from './load.ts'
 
@@ -25,12 +26,14 @@ export class Stage {
   #sweeping = false
   #traps = 0
   #dropTimer: ReturnType<typeof setTimeout> | undefined
-  #refresh = 1000 / 60
+  #clock = new Clock((calls) => postMessage([[0, 'calls', calls]] satisfies FromWorker[]))
   #previous = 0
   /** Refreshes that went by, with those that were missed. */
   #ticks = 0
   /** Milliseconds of work in the last callback, or infinite if it was the last for now. */
   #worked = Infinity
+  /** Milliseconds that a callback with work in it takes. */
+  #cost = 0
   #wakeups = 0
   #renders = 0
   #busy = 0
@@ -60,6 +63,8 @@ export class Stage {
         return this.#add(message)
       case Op.Forget:
         return void this.#surfaces.delete(message[1])
+      case Op.Calls:
+        return this.#clock.heard(message[1].map((time) => time - performance.timeOrigin))
       case Op.Stats:
         return this.#stats()
     }
@@ -196,7 +201,7 @@ export class Stage {
     for (const animation of this.#animations.values()) {
       if (this.#wants(animation)) {
         this.#scheduled = true
-        requestAnimationFrame((now) => this.#frame(now))
+        this.#clock.request((now) => this.#frame(now), this.#previous, this.#cost)
         return
       }
     }
@@ -217,30 +222,32 @@ export class Stage {
     this.#wakeups++
     const passed = now - this.#previous
     // After a pause or much work, how long it took says nothing about the display.
-    if (this.#worked < this.#refresh / 2) this.#refresh += (passed - this.#refresh) * 0.1
-    const step = Math.round(passed / this.#refresh) || 1
+    if (this.#worked < this.#clock.refresh / 2) this.#clock.passed(passed)
+    const { refresh } = this.#clock
+    const step = Math.round(passed / refresh) || 1
+    // A turn may have come at any of the refreshes that went by. But if everybody always made up for that, all would
+    // draw at once, miss the next refresh with that, and never begin to take turns.
+    const late = this.#wakeups & 1 ? step : 1
     this.#ticks += step
     this.#previous = now
     // About twice a second.
     if (!(this.#wakeups & 31)) {
-      pace([...this.#animations.values()].filter((a) => a.playing && this.#active(a)), this.#refresh)
+      pace([...this.#animations.values()].filter((a) => a.playing && this.#active(a)), refresh)
     }
     const began = performance.now()
     let from = began
     for (const animation of this.#animations.values()) {
       if (!this.#wants(animation)) continue
       const { dirty } = animation
-      // Its turn may have come at any of the refreshes that went by.
-      if (!dirty && (this.#ticks + animation.phase) % animation.every >= step) continue
+      if (!dirty && (this.#ticks + animation.phase) % animation.every >= late) continue
       this.#guard(animation, () => this.#advance(animation, now))
       const until = performance.now()
-      const more = until - from - animation.cost
-      // Falls slowly, so that the rhythm does not change with every easy stretch. First frames and new sizes are
-      // like no others.
-      if (!dirty) animation.cost += more * (more > 0 ? 0.1 : 0.02)
+      // First frames and new sizes are like no others.
+      if (!dirty) animation.cost = learn(animation.cost, until - from, refresh)
       from = until
     }
     this.#busy += this.#worked = from - began
+    if (this.#worked > 0.1) this.#cost = learn(this.#cost, this.#worked, refresh)
     this.#wake()
     this.#flush()
   }

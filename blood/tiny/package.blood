@@ -1,0 +1,9 @@
+/// Plays files of `flat` with `raster`, by the clock of the engine. A build without `dlist.PIXELS` is that clock alone, for
+/// packages/tiny/src/draw.ts, which draws the same files on a canvas of the browser.
+Package {
+    name: "tiny"
+    caps: []
+    deps: [Dep { name: "geom", caps: [] }, Dep { name: "dlist", caps: [] }, Dep { name: "raster", caps: [] }, Dep { name: "playback", caps: [] }]
+    test_deps: [Dep { name: "flat", caps: [], allow_ffi: true }]
+    ffi: Ffi { symbols: ["tn_*"] }
+}

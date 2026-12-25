@@ -21,6 +21,10 @@ pub struct Evaluator {
     priv items: Vec<Item>
     priv draws: Vec<Draw>
     priv uses: Vec<Use>
+    // Only for the compiler; see plain.blood.
+    priv cuts: Vec<Cut>
+    priv trail: Vec<u32>
+    priv trails: Vec<u32>
 
     // Operands of path operations: they read `src` and write `dst`.
     priv src: geom.Path
@@ -66,7 +70,7 @@ priv const MAX_DEPTH: u32 = 32
 pub fn Evaluator.new() -> Evaluator {
     Evaluator {
         worlds: [], chain: [], lent: [], visit: 0, budget: 0, spilled: false
-        geo: geom.Path.new(), items: [], draws: [], uses: []
+        geo: geom.Path.new(), items: [], draws: [], uses: [], cuts: [], trail: [], trails: []
         src: geom.Path.new(), dst: geom.Path.new(), next: geom.Path.new(), work: geom.Scratch.new()
         memo: new_memo(), ramp: [], pattern: [], modules: dlist.ALL_MODULES, letters: [], script: expr.Script.new()
     }
@@ -81,10 +85,13 @@ pub fn Evaluator.frame(mut ev: Evaluator, mut comp: model.Comp, frame: f32, view
     while ev.worlds.len() < comp.layers.len() { ev.worlds.push(World { visit: 0, space: FLAT }) }
     let canvas = geom.Rect { x0: 0.0, y0: 0.0, x1: width.to_f32(), y1: height.to_f32() }
     if canvas.is_empty() || comp.comps.len() == 0 { return }
-    let scene = Scene { view, clip: canvas, t: frame, depth: 0, visit: 0, camera: .None }
+    let clip = if is_plain(ev) { WHOLE } else if is_beyond(ev) { canvas.inflate(FAR) } else { canvas }
+    let scene = Scene { view, clip, t: frame, depth: 0, visit: 0, camera: .None }
     composition(mut ev, mut comp, 0, comp.width, comp.height, scene, mut out)
 }
 
+@inline
+priv fn takes_notes(ev: Evaluator) -> bool { dlist.PENS && ev.modules & dlist.PLAYED == 0 }
 @inline
 priv fn is_beyond(ev: Evaluator) -> bool { dlist.PENS && ev.modules & dlist.BEYOND != 0 }
 
@@ -112,6 +119,12 @@ priv fn spend(mut ev: Evaluator, n: u64) -> bool {
 /// Draws layer list `index` cut to its size. `scene` carries the place and time.
 priv fn composition(mut ev: Evaluator, mut comp: model.Comp, index: u32, width: f32, height: f32, scene: Scene, mut out: dlist.List) {
     if index.to_u64() >= comp.comps.len() || scene.depth > MAX_DEPTH { return }
+    if is_plain(ev) {
+        let start = out.ops.len()
+        layers(mut ev, mut comp, index, width, height, scene, mut out)
+        if out.ops.len() > start && scene.depth > 0 { plain_frame(mut out, start, scene.view, width, height) }
+        return
+    }
     let quad = corners(scene.view, width, height)
     let .Some(frame) = quad_bounds(quad) else { return }
     let inner = if is_beyond(ev) && fills(frame, out) { if scene.depth == 0 { geom.Rect { x0: -FAR, y0: -FAR, x1: FAR, y1: FAR } } else { scene.clip } } else { pixels(frame).intersect(scene.clip) }
@@ -163,8 +176,9 @@ priv fn named_layer(mut ev: Evaluator, mut comp: model.Comp, index: u64, scene: 
     let at = out.nums.len().to_u32()
     out.nums.push(-1.0)
     out.nums.push(index.to_f32())
+    out.nums.push(scene.t)
     let none = dlist.Span { at: 0, len: 0 }
-    put_before(mut out, from, .PushClip { path: dlist.PathRef { verbs: dlist.Span { at, len: 2 }, pts: none }, rule: .NonZero, bounds: geom.NOWHERE })
+    put_before(mut out, from, .PushClip { path: dlist.PathRef { verbs: dlist.Span { at, len: 3 }, pts: none }, rule: .NonZero, bounds: geom.NOWHERE })
     emit(mut out, .PopClip)
 }
 
@@ -181,6 +195,6 @@ priv fn layers(mut ev: Evaluator, mut comp: model.Comp, index: u32, width: f32, 
     while i > at {
         i -= 1
         let l = comp.layers[i]
-        if !l.hidden && !l.matte_source { if dlist.PENS { named_layer(mut ev, mut comp, i, scene, mut out) } else { layer(mut ev, mut comp, i, scene, mut out) } }
+        if !l.hidden && !l.matte_source { if takes_notes(ev) { named_layer(mut ev, mut comp, i, scene, mut out) } else { layer(mut ev, mut comp, i, scene, mut out) } }
     }
 }

@@ -1,0 +1,64 @@
+/// Unpacks the tape of a file; see blood/flat/write.blood. Where a file ends too early the tape does too, and past its
+/// end there are only zeros, for whoever walks along it.
+namespace tiny
+
+/// Scopes inside of each other. Deeper ones are cut off.
+priv const MAX_DEPTH: u64 = 200
+/// The words at the start, without those about images.
+priv const WORDS: u64 = 10
+
+@overflow(wrap)
+priv fn word(data: [u8], i: u64) -> u64 { if i * 4 + 4 <= data.len { std.bytes.load_u32_le(data, i * 4).to_u64() } else { 0 } }
+
+/// The next number of a stream that goes on at `at`.
+@inline(never)
+@overflow(wrap)
+priv fn next(data: [u8], mut at: u64) -> u32 {
+    let x: u32 = 0
+    let shift: u32 = 0
+    while at < data.len && shift < 35 {
+        let b = data[at].to_u32()
+        at += 1
+        x |= (b & 127) << shift
+        shift += 7
+        if b < 128 { break }
+    }
+    x
+}
+
+@overflow(wrap)
+priv fn unpack(data: [u8]) -> Vec<u32> {
+    let tape: Vec<u32> = []
+    let at: [u64; 5] = [0; 5]
+    at[0] = (WORDS + word(data, 0)) * 4
+    for i in 0..4u64 { at[i + 1] = at[i] + word(data, i + 1) }
+    let end = at[1]
+    // Where scopes are that have not ended.
+    let open: Vec<u64> = []
+    // How many links and paths there were.
+    let named: [u32; 2] = [0, 0]
+    while at[0] < end && at[0] < data.len && open.len() < MAX_DEPTH {
+        let x = next(data, mut at[0])
+        let (code, x) = (x & 3, x >> 2)
+        if code == 1 {
+            let back = next(data, mut at[0]).to_u64()
+            let stream = (x & 3).to_u64()
+            for _ in 0..x >> 2 {
+                if at[stream] >= data.len { break }
+                let v = next(data, mut at[stream])
+                let v = (v >> 1) ^ (0 - (v & 1))
+                tape.push(v + if back - 1 < tape.len() { tape[tape.len() - back] } else { 0 })
+            }
+        } else if code == 3 {
+            if x == 0 { let i = open.pop() ?? break; tape[i] = tape.len().to_u32(); continue }
+            let i = (x & 1).to_u64()
+            tape.push(named[i] - ((x >> 1) - 1))
+            if x < 4 { named[i] += 1 }
+        } else {
+            tape.push(x)
+            if code == 2 { open.push(tape.len()); tape.push(0) }
+        }
+    }
+    for i in open { tape[i] = tape.len().to_u32() }
+    tape
+}

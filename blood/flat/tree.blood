@@ -1,0 +1,53 @@
+/// What is written: a tree of drawings, and tables of what they share.
+namespace flat
+
+pub struct Unfit { pub reason: str }
+
+/// A transform in the order of After Effects: move, turn, skew, scale, move the anchor to the origin.
+@derive(Eq)
+pub struct Link { pub anchor: Tracks, pub pos: Tracks, pub scale: Tracks, pub turn: Tracks, pub skew: Tracks }
+
+@derive(Copy, Eq, Show)
+pub enum Step { Fixed { m: geom.Mat }, Moving { link: u32 } }
+
+@derive(Eq)
+pub struct Shape { pub verbs: Vec<geom.Verb>, pub pts: Track }
+
+pub enum Paint {
+    Solid { color: Tracks }
+    /// From and to, or the center and a point on the edge, and as fifths the stops.
+    Ramp { radial: bool, ends: Tracks, focal: Tracks, stops: Tracks }
+}
+
+pub struct Trim { pub from: Tracks, pub len: Tracks, pub all: Tracks }
+pub struct Pen { pub width: Tracks, pub cap: u8, pub join: u8, pub miter: f32, pub offset: Tracks, pub dashes: Tracks, pub trim: Option<Trim> }
+
+pub enum Fx {
+    Blur { size: Tracks }
+    /// Beneath the layer, or `alone` instead of it.
+    Shadow { alone: bool, color: Tracks, by: Tracks, size: Tracks, gain: f32 }
+}
+
+pub enum Node {
+    /// Pairs of when it comes and when it goes.
+    Show { at: Vec<f32>, inside: Vec<Node> }
+    Place { steps: Vec<Step>, inside: Vec<Node> }
+    /// `whole`: what is inside is one picture before it is faded, mixed or changed.
+    Group { alpha: Tracks, blend: u8, whole: bool, fx: Vec<Fx>, inside: Vec<Node> }
+    Clip { steps: Vec<Step>, path: u32, even_odd: bool, inside: Vec<Node> }
+    /// Cuts the group it is in.
+    Matte { mode: u8, inside: Vec<Node> }
+    Draw { path: u32, even_odd: bool, blend: u8, paint: Paint, alpha: Tracks, pen: Option<Pen> }
+    Image { image: u32, blend: u8, alpha: Tracks }
+}
+
+pub struct Scene {
+    pub width: f32
+    pub height: f32
+    pub fps: f32
+    pub first: f32
+    pub last: f32
+    pub links: Vec<Link>
+    pub paths: Vec<Shape>
+    pub nodes: Vec<Node>
+}

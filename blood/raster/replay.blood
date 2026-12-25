@@ -37,7 +37,7 @@ priv fn new_scratch() -> Scratch {
 }
 
 @inline
-priv fn usable(s: Scratch, b: dlist.Blend) -> dlist.Blend { if s.modules & dlist.FX != 0 || !b.is_rare() { b } else { .Normal } }
+priv fn usable(s: Scratch, b: dlist.Blend) -> dlist.Blend { if dlist.has(s.modules, dlist.FX) || !b.is_rare() { b } else { .Normal } }
 
 /// Books work about to be done and bytes to be held along with it, or answers false.
 @overflow(wrap)
@@ -65,7 +65,7 @@ priv fn replay(
                 }
             }
             .Image { image, mat, alpha, blend, bounds } => {
-                if s.modules & dlist.IMAGES != 0 {
+                if dlist.has(s.modules, dlist.IMAGES) {
                     let part = clip_to(clip, area_around(bounds))
                     draw_image(mut s, images, image, mat, alpha, blend, part, clip, mut dst, home, mut touched)
                 }
@@ -84,7 +84,7 @@ priv fn replay(
                     s.held = held
                 }
             }
-            .Push(bounds) => {
+            .Push(bounds) => if dlist.built(dlist.LAYERS) {
                 let Extent { end, reach, keep } = scope_of(list, i, s.modules)
                 let own = area_around(bounds)
                 // What it draws, spread by its effects, as far as that can still reach the clip.
@@ -108,7 +108,7 @@ priv fn replay(
                         if !laid { composite(mut s, mut layer, usable(s, blend), .Alpha, unit_byte(alpha), clip, mut dst, home, mut touched) }
                     }
                     .PopMatte(mode) => composite(mut s, mut layer, .DstIn, mode, 255, clip, mut dst, home, mut touched)
-                    .PopMap(m) => if s.modules & dlist.WARP != 0 { move_pixels(mut s, layer, list, m, clip.layer, mut dst, home, mut touched) }
+                    .PopMap(m) => if dlist.has(s.modules, dlist.WARP) { move_pixels(mut s, layer, list, m, clip.layer, mut dst, home, mut touched) }
                     _ => {}
                 }
                 close_layer(mut s, move layer)
@@ -188,10 +188,10 @@ priv fn run_fx(
         left -= 1
         if !reserve_work(mut s, area_pixels(l.area) * 4, 0) { return false }
         if f is .Warp { kind, m } {
-            if s.modules & dlist.WARP != 0 {
+            if dlist.has(s.modules, dlist.WARP) {
                 apply_warp(mut l, Layer { px: [], area: NO_AREA, touched: NO_AREA }, mut s.fx, kind, list.nums, m, area_spread(bounds, spread))
             }
-        } else if s.modules & dlist.FX != 0 {
+        } else if dlist.has(s.modules, dlist.FX) {
             if left == 0 && f is .Blur { sigma_x, sigma_y, repeat_edge } && !(over is .DstIn) {
                 lay_blur(mut s, l, sigma_x, sigma_y, repeat_edge, bounds, over, alpha, clip, mut dst, home, mut touched)
                 return true
@@ -267,17 +267,17 @@ priv fn load_paint(mut ramp: [u32; 1024], list: dlist.List, images: Images, pain
     let last = (size - 1).to_f32()
     match paint {
         .Solid(color) => .Solid(pack_color(color, 1.0))
-        .Linear { inv, stops, alpha } => {
+        .Linear { inv, stops, alpha } if dlist.built(dlist.RAMPS) => {
             build_ramp(mut ramp, size, run_of(list.stops, stops), finite_unit(alpha))
             .Gradient { inv, radial: false, focal: 0.0, last }
         }
-        .Radial { inv, stops, alpha, focal } => {
+        .Radial { inv, stops, alpha, focal } if dlist.built(dlist.RAMPS) => {
             build_ramp(mut ramp, size, run_of(list.stops, stops), finite_unit(alpha))
             .Gradient { inv, radial: true, focal, last }
         }
         // One that has not arrived draws nothing.
-        .Stencil { image, inv, color } =>
-            if image.to_u64() < images.stencils.len() { .Stencil { inv, image: image.to_u64(), color: pack_color(color, 1.0) } } else { .Solid(0) }
+        .Stencil { image, inv, color } if dlist.built(dlist.TEXT) && image.to_u64() < images.stencils.len() => .Stencil { inv, image: image.to_u64(), color: pack_color(color, 1.0) }
+        _ => .Solid(0)
     }
 }
 
@@ -287,7 +287,7 @@ priv fn fill(
     mut s: Scratch, images: Images, path: geom.Path, at: dlist.PathRef, even_odd: bool, shade: Shade, alpha: u32,
     blend: dlist.Blend, part: Clip, clip: Clip, mut dst: [u8], home: Area, mut touched: Area,
 ) {
-    if blend is .DstIn {
+    if blend is .DstIn && dlist.built(dlist.LAYERS) {
         // Everything outside the shape has to go too, so the shape becomes a layer.
         let held = s.held
         let layer = open_layer(mut s, part.area)

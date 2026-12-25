@@ -120,8 +120,8 @@ priv fn gradient_row(mut out: [u8], ramp: [u32; 1024], inv: geom.Mat, radial: bo
 priv fn shade_row(shade: Shade, ramp: [u32; 1024], images: Images, mut out: [u8], mut line: Vec<u8>, x: i32, y: i32) {
     match shade {
         .Solid(color) => fill_row(mut out, color)
-        .Gradient { inv, radial, focal, last } => gradient_row(mut out, ramp, inv, radial, focal, last, x, y)
-        .Bitmap { inv, image, level } => bitmap_row(mut out, mut line, images.list[image], level, inv, x, y)
-        .Stencil { inv, image, color } => stencil_row(mut out, images.stencils[image], inv, color, x, y)
+        .Gradient { inv, radial, focal, last } => if dlist.built(dlist.RAMPS) { gradient_row(mut out, ramp, inv, radial, focal, last, x, y) }
+        .Bitmap { inv, image, level } => if dlist.built(dlist.IMAGES) { bitmap_row(mut out, mut line, images.list[image], level, inv, x, y) }
+        .Stencil { inv, image, color } => if dlist.built(dlist.TEXT) { stencil_row(mut out, images.stencils[image], inv, color, x, y) }
     }
 }

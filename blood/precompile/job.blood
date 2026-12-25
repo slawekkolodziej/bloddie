@@ -1,5 +1,5 @@
-/// One animation, and what it can become without an engine: a picture, or elements that CSS moves. The host uses a fresh instance for each, so that
-/// one that traps takes nothing with it.
+/// One animation, and what it can become without the engine: a picture, elements that CSS moves, or a file
+/// (film.blood). The host uses a fresh instance for each, so that one that traps takes nothing with it.
 namespace precompile
 
 pub const NOT_LOTTIE: i32 = -2
@@ -57,12 +57,12 @@ pub fn open(data: [u8]) -> u64 {
 pub fn problem(h: u64) -> i32 { with_job(h) { mut j => j.problem } }
 
 /// Width, height, frame rate, first and last frame, the modules it takes to draw it, and how the file wants to be
-/// played: how often, how fast, and whether there and back.
+/// played: how often, how fast, whether there and back, whether at once, and the bits of the color behind it.
 pub fn info(h: u64, mut out: [f32]) -> i32 {
     with_job(h) { mut j =>
         let c = j.anim.comp
         let s = j.anim.settings
-        let all = [c.width, c.height, c.fps, c.in_point, c.out_point, eval.needs(c).to_f32(), s.loops.to_f32(), s.speed, if s.bounce { 1.0 } else { 0.0 }]
+        let all = [c.width, c.height, c.fps, c.in_point, c.out_point, eval.needs(c).to_f32(), s.loops.to_f32(), s.speed, if s.bounce { 1.0 } else { 0.0 }, if s.autoplay { 1.0 } else { 0.0 }, f32.from_bits(s.background)]
         for i in 0..std.num.min(all.len(), out.len()) { out[i] = all[i] }
         0
     }
@@ -107,6 +107,18 @@ pub fn sources(h: u64) -> i32 {
 priv fn answer(mut j: Job, s: [u8]) -> i32 {
     j.out = std.slice.to_vec(s)
     s.len().to_i32()
+}
+
+/// Its markers, a line each: where it starts, how long it is, and the name, in which spaces stand for line breaks.
+pub fn markers(h: u64) -> i32 {
+    with_job(h) { mut j =>
+        let s = ""
+        for m in j.anim.comp.markers {
+            let name: Vec<u8> = [if c < 32 { 32u8 } else { c } for c in j.anim.comp.names.at(m.name)]
+            s.push("${m.start} ${m.duration} ${std.text.from_utf8_lossy(name)}\n")
+        }
+        answer(mut j, s)
+    }
 }
 
 /// Puts an image into the animation, or replaces one.

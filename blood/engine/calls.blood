@@ -69,7 +69,7 @@ pub fn info(h: u64, id: u32, mut out: [f32]) -> i32 {
 }
 
 pub fn view_size(h: u64, id: u32, w: u32, height: u32, fit: u32, ax: f32, ay: f32, unit: f32) -> i32 {
-    let .Some(mode) = Fit.from_code(fit) else { return BAD_ARGUMENT }
+    let .Some(mode) = geom.Fit.from_code(fit) else { return BAD_ARGUMENT }
     let .Some(held) = check_out_anim(h, id) else { return BAD_ID }
     defer put_back_anim(move held)
     let a = held.anim.view_of_mut()
@@ -80,32 +80,11 @@ pub fn command(h: u64, id: u32, cmd: u32, a: f32, b: f32) -> i32 {
     let .Some(held) = check_out_anim(h, id) else { return BAD_ID }
     defer put_back_anim(move held)
     let anim = held.anim.view_of_mut()
-    if cmd == LEAVE { anim[0].album.away = true }
-    if cmd == LEAVE || cmd == PAUSE { anim[0].surface.rest() }
+    if cmd == playback.LEAVE { anim[0].album.away = true }
+    if cmd == playback.LEAVE || cmd == playback.PAUSE { anim[0].surface.rest() }
     // Other frames may come next.
     anim[0].album.calm = 0.0
-    if apply(mut anim[0].player, cmd, a, b) { 0 } else { BAD_ARGUMENT }
-}
-
-priv const PAUSE: u32 = 0
-priv const LEAVE: u32 = 9
-
-priv fn apply(mut p: playback.Player, cmd: u32, a: f32, b: f32) -> bool {
-    match cmd {
-        PAUSE => p.pause(),
-        1 => p.play(),
-        2 => p.stop(),
-        3 => return p.seek(a),
-        4 => return p.set_speed(a),
-        5 => return p.set_loops(a),
-        6 => return p.set_segment(a, b),
-        7 => p.set_bounce(a != 0.0),
-        8 => return p.set_cap(a),
-        LEAVE => p.leave(a != 0.0),
-        10 => return p.seek_part(a),
-        _ => return false,
-    }
-    true
+    if anim[0].player.command(cmd, a, b) { 0 } else { BAD_ARGUMENT }
 }
 
 pub fn tick(h: u64, id: u32, now_ms: f64, mut out: [f32]) -> i32 {

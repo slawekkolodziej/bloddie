@@ -28,7 +28,7 @@ pub fn in_ts(rules: Vec<Rule>) -> str {
         let r = rules[i]
         if r.name == CORE { continue }
         out.push("/** ${r.about} */\nexport const ${std.text.upper(r.name)} = ${mask_of(rules, i)}\n")
-        urls.push("  ${r.name}: new URL('./${r.name}.wasm', import.meta.url),\n")
+        urls.push("  ${r.name}: /* @__PURE__ */ new URL('./${r.name}.wasm', import.meta.url),\n")
         if r.hint.len() > 0 { hints.push("  ${r.name}: /${r.hint}/,\n") }
     }
     out.push("\n/** In the order of their bits, and written out one by one: bundlers look for exactly this expression. */\n")

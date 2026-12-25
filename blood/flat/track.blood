@@ -1,0 +1,79 @@
+/// Numbers over time, as they are written.
+namespace flat
+
+/// `d` numbers that change together. One key is a constant. They are written as multiples of `grid`.
+@derive(Eq)
+pub struct Track { pub d: u64, pub keys: Vec<Key>, pub v: Vec<f32>, pub grid: f32 }
+
+@derive(Copy, Eq, Show)
+pub struct Key { pub t: f32, pub ease: tween.Ease }
+
+/// For colors and opacity.
+pub const BYTE: f32 = 1.0 / 255.0
+priv const BYTES: f32 = 0.004
+
+pub fn Track.fixed(v: [f32], grid: f32) -> Track { Track { d: v.len(), keys: [Key { t: 0.0, ease: .Hold }], v: std.slice.to_vec(v), grid } }
+pub fn Track.is_fixed(t: Track) -> bool { t.keys.len() == 1 }
+pub fn Track.is_always(t: Track, x: f32, off: f32) -> bool {
+    for y in t.v { if !((x - y).abs() <= off) { return false } }
+    true
+}
+
+/// Numbers that may have keys of their own: together if that is shorter, else one by one.
+@derive(Eq)
+pub struct Tracks { pub all: Vec<Track> }
+
+pub fn Tracks.is_fixed(t: Tracks) -> bool {
+    for x in t.all { if !x.is_fixed() { return false } }
+    true
+}
+
+/// The coarsest power of 2 that is still about as good as `tol`.
+priv fn grid_for(tol: f32) -> f32 {
+    let g: f32 = 1.0
+    while g > tol * 1.4 && g > 1e-6 { g *= 0.5 }
+    while g < tol * 0.7 { g *= 2.0 }
+    g
+}
+
+/// Keys for all numbers of `a` together.
+priv fn track(a: tween.Values, grid: f32, hints: [tween.Hint]) -> Track {
+    if a.is_still() { return middle(a, grid) }
+    let out = Track { d: a.d, keys: [], v: [], grid }
+    for s in tween.stops(a, hints, true) {
+        out.keys.push(Key { t: a.t[s.at], ease: s.ease })
+        for k in 0..a.d { out.v.push(a.at(s.at, k)) }
+    }
+    out
+}
+
+priv fn middle(a: tween.Values, grid: f32) -> Track {
+    let v: Vec<f32> = []
+    for k in 0..a.d {
+        let (lo, hi) = (1e30f32, -1e30f32)
+        for i in 0..a.t.len() { lo = geom.min(lo, a.at(i, k)); hi = geom.max(hi, a.at(i, k)) }
+        // Exactly the number of the file if it never changes.
+        v.push(if a.t.is_empty() { 0.0 } else if lo == hi { lo } else { (lo + hi) * 0.5 })
+    }
+    Track.fixed(v, grid)
+}
+
+/// The same tolerance for all, and a grid that suits it.
+priv fn tracks(a: tween.Values, hints: [tween.Hint]) -> Tracks { tracks_on(a, if a.d == 0 { 1.0 } else { grid_for(a.tol[0]) }, hints) }
+/// Colors and opacity, which may be off by `BYTES`.
+priv fn shades(a: tween.Values, hints: [tween.Hint]) -> Tracks { tracks_on(a, BYTE, hints) }
+
+/// `a` with one set of keys, or with one for each number if that takes less.
+priv fn tracks_on(a: tween.Values, grid: f32, hints: [tween.Hint]) -> Tracks {
+    let one = track(a, grid, hints)
+    if a.d == 1 || one.is_fixed() { return Tracks { all: [one] } }
+    let all: Vec<Track> = []
+    let cost: u64 = 0
+    for k in 0..a.d {
+        let v: Vec<f32> = [a.at(i, k) for i in 0..a.t.len()]
+        let t = track(tween.Values { t: a.t.clone(), v, d: 1, tol: [a.tol[k]] }, grid, hints)
+        cost += 1 + t.keys.len() * 4
+        all.push(t)
+    }
+    if cost < one.keys.len() * (2 + 2 * a.d) { Tracks { all } } else { Tracks { all: [one] } }
+}

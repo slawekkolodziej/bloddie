@@ -1,0 +1,120 @@
+# 0003: Draw lists instead of animations, played by the rasterizer alone
+
+Decided 2026-12-25. `blood/flat` turns a Lottie file into drawings with keyframed numbers when a page is built. What
+plays them knows no layers, shapes or modifiers.
+
+## Decision
+
+- **Both ways to draw ship.** Our rasterizer (`blood/tiny`) is the default, for every file that passes the check of the build. The 2D
+  canvas (`packages/tiny/src/draw.ts`) is an option for small animations where every kilobyte counts.
+- **The order is CSS, compiled, engine**, for each page: where one file or script needs the engine, all that is not CSS goes there. Never
+  two players on a page.
+- **What it gains is loading**, not playing.
+- **The page cannot tell the players apart.** They run the live player's own element, `Player`, worker loop, pacing and clock, bundled with
+  other files in place of `engine.ts`. That costs more than the small players of their own did that were here before: 34 instead of 23 KB for the
+  smallest rasterizer, 19 instead of 5 for the canvas. It buys the same behavior by construction: a test compares what scripts see in all three.
+
+## How it works
+
+- The evaluator runs with `dlist.PLAIN` and gives lists with paths as they are in the file, transforms next to them,
+  lines instead of outlines. `flat` samples them at least 60 times a second and puts keyframes back in, those of the file where they fit.
+- `blood/tween` finds the keyframes, for `sheets` as well. What stands still has to do so in the file too: a value that creeps
+  on unseen makes the player draw its area again for every frame, up to three times what the live engine does.
+- **The check** (`precompile/check.blood`) draws the engine's lists and the written file with the same rasterizer, compares
+  them as `pnpm visual` does at 100 moments, and samples again where they differ, up to three times. Each round looks at other
+  moments. What still differs is refused, with the reason.
+- **It all runs in `precompile.wasm`**, which grows from 692 to 1,120 KB; browsers never load it. What moments have in common is
+  in memory once: 228 MB of wasm memory for the worst file, where the prototype took 2.7 GB. A file whose samples need more
+  than 400 MB is refused.
+- **The file is a tape of numbers** (`flat/write.blood` describes it) that the player walks along for every frame, without trees
+  or types of its own. Whatever bytes are damaged, it draws something: 12,780 damaged files gave no trap.
+- **The rasterizer comes in six builds**, without the parts that a page's files do not need. `packages/tiny/parts.ts` has the list and
+  picks one. With its small build each file gets the same pixels as with the full one. The live engine pays nothing for this.
+
+- **The canvas has a guard** (`canvasProblem` in `packages/core/src/compiled.ts`), by what is in a file: blurs, shadows, blend modes, shapes cut
+  out of others, more than 60 clips, 12 layers or 1,500 drawings, or five canvases of paint in a frame. 75 of 321 files have one of these and get
+  the rasterizer.
+- **Compiled files are cached** in Vite's or Astro's `cacheDir`, or `node_modules/.cache/bloddie` for the others, by their content, that of their images, and the compiler.
+
+## Measurements
+
+352 website files; the holdout was only counted. Sizes in KB gzip.
+
+| | |
+|---|---|
+| Fit | 321 of 352, holdout 110 of 119 |
+| Refused | 14 look different, 6 lack an image, 11 have what the format leaves out: effects on colors, layer styles, mattes by brightness, text in a font, a shadow with a blend mode |
+| Verdicts, rasterizer | the same as the engine in Chromium, Firefox and WebKit |
+| Verdicts, 2D canvas with its guard | worse for 1 file in Chromium and Firefox and 3 in WebKit, by antialiasing alone; 2 or 3 better |
+| Not judged | two files of honeycomb.io, which take 17 s to compile, more than `pnpm visual` waits |
+| Build time per file | p50 0.5 s, p90 2 s, slowest 17 s, with 10 at a time |
+
+| | page.js | worker | wasm |
+|---|---|---|---|
+| Rasterizer | 4.3 | 6.1 | one of the builds below |
+| 2D canvas | 4.3 | 9.1 | 5.9, the clock |
+
+| Build | Shapes in solid colors | Shapes, images | Shapes, lines | Shapes, lines, gradients, layers | Those, images | Everything, with effects |
+|---|---|---|---|---|---|---|
+| KB | 24.6 | 29.1 | 30.8 | 37.8 | 42.0 | 55.6 |
+| Files | 25 | 28 | 63 | 92 | 63 | 50 |
+
+The last three keep what lies still as a finished picture, as the engine does. That is 1 KB, and pays for 20 of their 200 files, but only
+for 1 in 110 of the others. A page with several files needs the build that has the parts of all.
+
+| Player and file | p25 | p50 | p75 | p90 |
+|---|---|---|---|---|
+| 2D canvas | 19.6 | 26.3 | 79.2 | 297.3 |
+| Rasterizer | 45.3 | 55.6 | 115.8 | 342.3 |
+| Live, core only | 74.4 | 92.2 | 175.8 | 463.8 |
+
+CPU of the whole browser and GPU, ms per frame, geometric mean of 10 files, each player with its own clock:
+
+| | CPU 400 px | GPU 400 px | CPU 1000 px | GPU 1000 px |
+|---|---|---|---|---|
+| Live engine | 0.74 | 0.76 | 1.14 | 1.42 |
+| Rasterizer | 0.70 | 0.86 | 1.11 | 1.44 |
+| 2D canvas | 1.38 | 2.16 | 1.40 | 3.88 |
+| lottie-web svg | 1.12 | 1.04 | 1.42 | 1.69 |
+| 2D canvas, the 8 files that its guard lets through | 1.07 | 1.69 | 1.16 | 2.92 |
+| Rasterizer, the same 8 | 0.71 | 0.83 | 1.08 | 1.38 |
+
+The live engine and the rasterizer are within what two runs differ by.
+
+From a cold cache, on a slow connection and device, as the plugin builds the pages (`packages/vite/test/page-cost.ts`), median of 5. In ms until it plays;
+in brackets KB for the whole page. The second half has a stylesheet, a script and a photo of its own, 172 KB, over HTTP/2.
+
+| | telesign, 2.7 KB | quore, 36 KB | orbit, 0.7 KB | telesign, with a photo | quore, with a photo | orbit, with a photo |
+|---|---|---|---|---|---|---|
+| Live player | 917 (88) | 1144 (122) | 929 (86) | 1674 | 1875 | 1668 |
+| Live, `priority` | 825 (90) | 1059 (126) | 807 (87) | 1428 | 1634 | 1420 |
+| `raster` | 793 (43) | 833 (56) | 795 (50) | 1493 | 1561 | 1517 |
+| `raster`, `priority` | 607 | 683 | 651 | 1177 | 1242 | 1214 |
+| `canvas` | 710 (22) | 743 (27) | 689 (21) | 1389 | 1416 | 1367 |
+| `canvas`, `priority` | 550 | 594 | 545 | 1057 | 1117 | 1062 |
+| CSS | cannot be | 384 (7) | 347 (3) | cannot be | 503 | 479 |
+| lottie-web light | 729 (49) | 914 (83) | 720 (47) | 1293 | 1519 | 1286 |
+
+Without `priority`, lottie-web light starts sooner than the rasterizer for the two small files, because it is one script and we load page, worker and
+wasm one after the other. No variant of ours blocked the page or moved its layout.
+
+## What it cannot do
+
+Slots, themes, another `src` set by a script, `info.warnings`, and players that scripts make themselves. The build finds these in the scripts of the page
+and takes the engine. What it cannot see gives an error once, with what to write instead. The worker says it, so the page's script is no larger for it.
+
+## Imports
+
+`?bloddie&render=raster` (or `canvas`) brings the player along; without it an import is for the engine, as nobody can know what scripts do with it.
+
+- **One player for all chunks.** The build knows all imports before it names its files, and takes the smallest rasterizer that has the parts of all, tags on the same pages included. Vite gets
+  the names in `renderChunk`, before it hashes the chunks; Rspack and webpack build the module that starts the player once more in `finishMake`. Astro's finished
+  pages come after its scripts, so all imports of its pages count.
+- **One script for tags and imports.** Vite and Astro make a chunk of what starts the player, and tags use that. Rspack and webpack cannot add a chunk that entries share
+  once their modules are known, so there it is loaded twice, 4.5 KB.
+- **Two players stop the build**: each entry and page is followed through all its imports, also those that load later, for the engine and for compiled files.
+- **What a server puts together** only the browser sees. The second of two gives an error in the console and stays a picture. It does not see `new Player()` from
+  `bloddie`, as the player itself knows nothing of compiled files.
+
+A canvas softens a clip's edge again with every drawing in it, which shows. Drawing such clips on a layer repairs that, and
+made `sutd` cost 16.5 ms GPU at 1000 px, where the rasterizer needs 1.6. So it is one of the files that the guard keeps from it.

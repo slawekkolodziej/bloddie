@@ -1,0 +1,318 @@
+/// Writes the display list of a moment, walking along the tape.
+namespace tiny
+
+/// The transform that is next.
+priv fn link(mut p: Player) -> geom.Mat {
+    let flags = next_on(mut p)
+    let anchor = if flags & 1 != 0 { two(mut p) } else { geom.ORIGIN }
+    let pos = if flags & 2 != 0 { two(mut p) } else { geom.ORIGIN }
+    let scale = if flags & 4 != 0 { two(mut p) } else { geom.vec2(1.0, 1.0) }
+    let m = geom.Mat.translate(pos.x, pos.y)
+    if flags & 8 != 0 { m = m.mul(geom.Mat.rotation(one(mut p))) }
+    if flags & 16 != 0 {
+        let skew = two(mut p)
+        let lean = geom.Mat.rotation(skew.x)
+        m = m.mul(geom.Mat.rotation(-skew.y)).mul(geom.Mat { a: 1.0, b: 0.0, c: -lean.b / lean.a, d: 1.0, tx: 0.0, ty: 0.0 }).mul(geom.Mat.rotation(skew.y))
+    }
+    m.mul(geom.Mat { a: scale.x, b: 0.0, c: 0.0, d: scale.y, tx: -anchor.x * scale.x, ty: -anchor.y * scale.y })
+}
+
+/// Where the steps that are next lead from `m`.
+priv fn steps(mut p: Player, m: geom.Mat) -> geom.Mat {
+    let m = m
+    loop {
+        let code = next_on(mut p)
+        if code == 0 { return m }
+        let next = geom.IDENTITY
+        if code == 1 {
+            let i = next_on(mut p)
+            if i < p.mats.len() { next = p.mats[i] }
+        } else {
+            if code == 3 { take(mut p, 4, 1.0 / 4096.0); next = geom.Mat { a: num(p, 0), b: num(p, 1), c: num(p, 2), d: num(p, 3), tx: 0.0, ty: 0.0 } }
+            take(mut p, 2, 0.0625)
+            next.tx = num(p, 0)
+            next.ty = num(p, 1)
+        }
+        m = m.mul(next)
+    }
+}
+
+/// Adds the path with this number to `to`, through `m`. One whose verbs and points do not belong together is empty.
+priv fn shape(mut p: Player, id: u32, m: geom.Mat, mut to: geom.Path) {
+    let back = p.at
+    p.at = on(p, on(p, 4).to_u64() + id.to_u64()).to_u64()
+    let grid = next_grid(mut p)
+    let from = to.verbs.len()
+    let need: u64 = 0
+    loop {
+        let run = next_on(mut p)
+        let n = (run >> 2).to_u64()
+        if n == 0 || to.verbs.len() - from + n > p.tape.len() { break }
+        let (verb, pts): (geom.Verb, u64) = match run & 3 { 0 => (.Move, 1), 1 => (.Line, 1), 2 => (.Cubic, 3), _ => (.Close, 0) }
+        add_verbs(verb, n, mut to.verbs)
+        need += n * pts
+    }
+    let k = place(mut p)
+    if k.d != need * 2 { to.verbs.truncate(from) } else { points(p.tape.view_of()[k.a..k.a + k.d], p.tape.view_of()[k.b..k.b + k.d], k.x, m.mul(geom.Mat.scaling(grid, grid)), mut to.pts) }
+    p.at = back
+}
+
+priv fn add_verbs(verb: geom.Verb, n: u64, mut to: Vec<geom.Verb>) {
+    to.reserve(n)
+    for _ in 0..n { to.push(verb) }
+}
+
+/// Adds points `x` of the way from `a` to `b`, through `m`.
+@overflow(wrap)
+priv fn points(a: [u32], b: [u32], x: f32, m: geom.Mat, mut to: Vec<geom.Vec2>) {
+    let n = a.len / 2
+    to.reserve(n)
+    for i in 0..n {
+        let at = geom.vec2(whole(a[i * 2]), whole(a[i * 2 + 1]))
+        if x > 0.0 { at = at.lerp(geom.vec2(whole(b[i * 2]), whole(b[i * 2 + 1])), x) }
+        to.push(m.apply(at))
+    }
+}
+
+/// A path that is in the list from here on.
+priv fn ref_from(l: dlist.List, verbs: u64, pts: u64) -> (dlist.PathRef, geom.Rect) {
+    let b = geom.NOWHERE
+    for i in pts..l.path.pts.len() { b = b.include(l.path.pts[i]) }
+    (dlist.PathRef {
+        verbs: dlist.Span { at: verbs.to_u32(), len: (l.path.verbs.len() - verbs).to_u32() }
+        pts: dlist.Span { at: pts.to_u32(), len: (l.path.pts.len() - pts).to_u32() }
+    }, b)
+}
+
+/// The outline of a path's line, with the pen that is next, into `p.outline`.
+priv fn trace(mut p: Player, id: u32, flags: u32, tol: f32) {
+    if !dlist.built(dlist.LINES) { return }
+    let ends = next_on(mut p)
+    let miter = whole(next_on(mut p)) * 0.0625
+    let width = one(mut p)
+    let offset: f32 = 0.0
+    let none = !(width > 0.0)
+    p.dash.clear()
+    p.outline.clear()
+    if flags & 32 != 0 {
+        // One dash, which only starts again if it goes on at the start of the path.
+        let from = one(mut p)
+        let n = one(mut p)
+        let all = two(mut p)
+        let slack = all.x * 1e-4
+        let begin = from - ((from + slack) / all.x).floor() * all.x
+        let wraps = begin + n > all.x + slack
+        if n < 1e-3 || (begin > all.y - slack && !wraps) { none = true }
+        offset = -begin
+        if n < all.x - slack { p.dash.push(n); p.dash.push(if wraps { all.x - n } else { 1e5 }) }
+    }
+    if flags & 64 != 0 {
+        offset = one(mut p)
+        value(mut p)
+        std.mem.swap(mut p.v, mut p.dash)
+    }
+    if none { return }
+    let pen = geom.Pen {
+        width, miter
+        cap: match ends % 3 { 0 => .Butt, 1 => .Round, _ => .Square }
+        join: match ends / 3 { 0 => .Miter, 1 => .Round, _ => .Bevel }
+    }
+    let path = std.mem.replace(mut p.path, geom.Path.new())
+    path.clear()
+    shape(mut p, id, geom.IDENTITY, mut path)
+    if !p.dash.is_empty() {
+        geom.dash(path, p.dash.view_of(), offset, mut p.scratch, mut p.line)
+        std.mem.swap(mut path, mut p.line)
+    }
+    geom.stroke(path, pen, tol, mut p.scratch, mut p.outline)
+    p.path = path
+}
+
+/// The color or gradient that is next.
+priv fn paint(mut p: Player, flags: u32, m: geom.Mat, alpha: f32) -> dlist.Paint {
+    value(mut p)
+    if flags & 4 == 0 || !dlist.built(dlist.RAMPS) { return .Solid { color: dlist.Color { r: num(p, 0), g: num(p, 1), b: num(p, 2), a: alpha } } }
+    let at = p.list.stops.len()
+    let last: f32 = 0.0
+    let c = dlist.Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }
+    let k: u64 = 0
+    loop {
+        last = geom.clamp(num(p, k), last, 1.0)
+        c = dlist.Color { r: num(p, k + 1), g: num(p, k + 2), b: num(p, k + 3), a: num(p, k + 4) }
+        p.list.stops.push(dlist.Stop { at: last, color: c })
+        k += 5
+        if k >= p.v.len() { break }
+    }
+    let stops = dlist.Span { at: at.to_u32(), len: (p.list.stops.len() - at).to_u32() }
+    value(mut p)
+    let (x, y) = (num(p, 0), num(p, 1))
+    let (dx, dy) = (num(p, 2) - x, num(p, 3) - y)
+    let .Some(inv) = m.mul(geom.Mat { a: dx, b: dy, c: -dy, d: dx, tx: x, ty: y }).invert() else { return .Solid { color: dlist.Color { a: c.a * alpha, ..c } } }
+    if flags & 8 == 0 { return .Linear { inv, stops, alpha } }
+    .Radial { inv, stops, alpha, focal: geom.clamp(one(mut p), -0.999, 0.999) }
+}
+
+priv fn blend_of(code: u32) -> dlist.Blend {
+    match code {
+        1 => .Multiply, 2 => .Screen, 3 => .Overlay, 4 => .Darken, 5 => .Lighten, 6 => .ColorDodge, 7 => .ColorBurn
+        8 => .HardLight, 9 => .SoftLight, 10 => .Difference, 11 => .Exclusion, 12 => .Hue, 13 => .Saturation
+        14 => .Color, 15 => .Luminosity, 16 => .Add
+        17 => .DstOut, 18 => .DstIn, 19 => .Xor, 20 => .Atop, _ => .Normal
+    }
+}
+
+/// A little that nobody can see.
+priv const FAINT: f32 = 0.002
+
+/// Adds the nodes until `end` and answers what they cover.
+priv fn put(mut p: Player, end: u64, m: geom.Mat, alpha: f32) -> geom.Rect {
+    let all = geom.NOWHERE
+    while p.at < end {
+        let kind = next_on(mut p)
+        let next = next_on(mut p).to_u64()
+        // Never in a file that is whole.
+        if next <= p.at || next > end { break }
+        all = all.union(node(mut p, kind, next, m, alpha))
+        p.at = next
+    }
+    all
+}
+
+priv fn node(mut p: Player, kind: u32, end: u64, m: geom.Mat, alpha: f32) -> geom.Rect {
+    match kind {
+        1 => {
+            let on = false
+            for _ in 0..next_on(mut p) { if p.at >= end { break }; if p.t >= time_at(p, p.at) { on = !on }; p.at += 1 }
+            if on { put(mut p, end, m, alpha) } else { geom.NOWHERE }
+        }
+        2 => { let m = steps(mut p, m); put(mut p, end, m, alpha) }
+        3 => {
+            let a = alpha * one(mut p)
+            let flags = next_on(mut p)
+            let blend = blend_of(next_on(mut p))
+            if a < FAINT { return geom.NOWHERE }
+            if flags & 1 == 0 || !dlist.built(dlist.LAYERS) { put(mut p, end, m, a) } else { layer(mut p, end, m, geom.min(a, 1.0), blend, flags >> 1) }
+        }
+        4 | 5 => {
+            let own = steps(mut p, m)
+            let id = next_on(mut p)
+            let at = p.list.ops.len()
+            let (path, bounds) = add_shape(mut p, id, own)
+            p.list.ops.push(.PushClip { path, rule: if kind == 5 { .EvenOdd } else { .NonZero }, bounds })
+            let drawn = put(mut p, end, m, alpha)
+            if p.list.ops.len() == at + 1 { p.list.ops.truncate(at) } else { p.list.ops.push(.PopClip) }
+            drawn.intersect(bounds)
+        }
+        6 => if !dlist.built(dlist.LAYERS) { geom.NOWHERE } else {
+            let inverted = next_on(mut p) != 0
+            let at = p.list.ops.len()
+            p.list.ops.push(.Push { bounds: geom.NOWHERE })
+            let bounds = put(mut p, end, m, 1.0)
+            p.list.ops[at] = .Push { bounds }
+            p.list.ops.push(.PopMatte { mode: if inverted { .AlphaInverted } else { .Alpha } })
+            geom.NOWHERE
+        }
+        7 => draw(mut p, m, alpha)
+        _ => image(mut p, m, alpha)
+    }
+}
+
+priv fn add_shape(mut p: Player, id: u32, m: geom.Mat) -> (dlist.PathRef, geom.Rect) {
+    let to = std.mem.replace(mut p.list.path, geom.Path.new())
+    let (verbs, pts) = (to.verbs.len(), to.pts.len())
+    shape(mut p, id, m, mut to)
+    p.list.path = to
+    ref_from(p.list, verbs, pts)
+}
+
+priv fn image(mut p: Player, m: geom.Mat, alpha: f32) -> geom.Rect {
+    if !dlist.built(dlist.IMAGES) { return geom.NOWHERE }
+    let a = alpha * one(mut p)
+    let i = next_on(mut p)
+    let blend = blend_of(next_on(mut p))
+    take(mut p, 2, 0.0625)
+    let (w, h) = (num(p, 0), num(p, 1))
+    if a < FAINT || i >= p.sizes.len() || p.sizes[i].x == 0.0 { return geom.NOWHERE }
+    let bounds = geom.NOWHERE
+    for c in [geom.ORIGIN, geom.vec2(w, 0.0), geom.vec2(0.0, h), geom.vec2(w, h)] { bounds = bounds.include(m.apply(c)) }
+    p.list.ops.push(.Image { image: i, mat: m.mul(geom.Mat.scaling(w / p.sizes[i].x, h / p.sizes[i].y)), alpha: geom.min(a, 1.0), blend, bounds })
+    bounds
+}
+
+priv fn draw(mut p: Player, m: geom.Mat, alpha: f32) -> geom.Rect {
+    let flags = next_on(mut p)
+    let id = next_on(mut p)
+    let blend = blend_of(next_on(mut p))
+    let a = if flags & 2 != 0 { geom.min(alpha * one(mut p), 1.0) } else { geom.min(alpha, 1.0) }
+    let scale = m.mean_scale()
+    if a < FAINT || (flags & 16 != 0 && scale < 1e-6) { return geom.NOWHERE }
+    let (path, bounds) = if flags & 16 != 0 {
+        trace(mut p, id, flags, 0.1 / scale)
+        if p.outline.is_empty() { return geom.NOWHERE }
+        let (verbs, pts) = (p.list.path.verbs.len(), p.list.path.pts.len())
+        p.list.path.append(p.outline, m)
+        ref_from(p.list, verbs, pts)
+    } else { add_shape(mut p, id, m) }
+    let ink = paint(mut p, flags, m, a)
+    let paint = p.list.add_paint(ink)
+    p.list.ops.push(.Fill { path, rule: if flags & 17 == 1 { .EvenOdd } else { .NonZero }, paint, blend, bounds })
+    bounds
+}
+
+/// What is next as one picture, with `effects` on it.
+priv fn layer(mut p: Player, end: u64, m: geom.Mat, alpha: f32, blend: dlist.Blend, effects: u32) -> geom.Rect {
+    let at = p.list.ops.len()
+    p.list.ops.push(.Push { bounds: geom.NOWHERE })
+    let from = p.list.fx.len().to_u32()
+    let k = m.mean_scale()
+    for _ in 0..effects {
+        if p.at >= end || !dlist.built(dlist.FX) { break }
+        let kind = next_on(mut p)
+        let size = two(mut p)
+        let s = (size.x + size.y) * 0.5 * k
+        if kind == 0 { if s > 0.1 { p.list.fx.push(.Blur { sigma_x: s, sigma_y: s, repeat_edge: false }) }; continue }
+        let by = two(mut p)
+        value(mut p)
+        let color = dlist.Color { r: num(p, 0), g: num(p, 1), b: num(p, 2), a: num(p, 3) }
+        p.list.fx.push(.Shadow { kind: if kind == 1 { .Alone } else { .Under }, color, dx: m.a * by.x + m.c * by.y, dy: m.b * by.x + m.d * by.y, size: s })
+    }
+    let to = p.list.fx.len().to_u32()
+    let drawn = put(mut p, end, m, 1.0)
+    if p.list.ops.len() == at + 1 { p.list.ops.truncate(at); return geom.NOWHERE }
+    p.list.ops[at] = .Push { bounds: drawn }
+    let bounds = drawn
+    for i in from..to {
+        match p.list.fx[i] {
+            .Blur { sigma_x: s, .. } => { bounds = bounds.inflate((s * 3.0).ceil()) }
+            .Shadow { dx, dy, size: s, .. } => { let r = bounds.inflate((s * 3.0).ceil()); bounds = bounds.union(geom.Rect { x0: r.x0 + dx, y0: r.y0 + dy, x1: r.x1 + dx, y1: r.y1 + dy }) }
+            _ => {}
+        }
+    }
+    p.list.ops.push(.Pop { alpha, blend, fx: dlist.Span { at: from, len: to - from }, bounds })
+    bounds
+}
+
+/// The list of frame `t` for a canvas of this size, where `view` places the picture.
+priv fn frame(mut p: Player, t: f32, view: geom.Mat, width: u32, height: u32) {
+    p.t = t
+    p.list.begin(width, height)
+    p.mats.clear()
+    p.at = on(p, 3).to_u64()
+    let end = on(p, 4).to_u64()
+    while p.at < end && p.at < p.tape.len() { let m = link(mut p); p.mats.push(m) }
+    p.at = on(p, 5).to_u64()
+    let end = p.tape.len()
+    // Like the engine: what leaves the picture ends there, where the canvas is larger.
+    let (w, h) = (whole(on(p, 0)) * 0.0078125, whole(on(p, 1)) * 0.0078125)
+    let edge = geom.Path.new()
+    edge.move_to(geom.ORIGIN)
+    for c in [geom.vec2(w, 0.0), geom.vec2(w, h), geom.vec2(0.0, h)] { edge.line_to(c) }
+    edge.close()
+    p.list.path.append(edge, view)
+    let (path, bounds) = ref_from(p.list, 0, 0)
+    p.list.ops.push(.PushClip { path, rule: .NonZero, bounds })
+    let drawn = put(mut p, end, view, 1.0).intersect(geom.Rect { x0: 0.0, y0: 0.0, x1: width.to_f32(), y1: height.to_f32() })
+    let near = bounds.inflate(0.01)
+    let inside = near.x0 <= drawn.x0 && near.y0 <= drawn.y0 && near.x1 >= drawn.x1 && near.y1 >= drawn.y1
+    if drawn.is_empty() || inside { let _ = try p.list.ops.remove(0) } else { p.list.ops.push(.PopClip) }
+}

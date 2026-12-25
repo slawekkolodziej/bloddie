@@ -1,4 +1,4 @@
-/// What a build tool can do with an animation, as WebAssembly: exports named `bc_*`, called by packages/vite/src/compile.ts.
+/// What a build tool can do with an animation, as WebAssembly: exports named `bc_*`, called by packages/vite/src/convert.ts.
 Package {
     name: "precompile"
     caps: []
@@ -11,6 +11,11 @@ Package {
         Dep { name: "still", caps: [] }
         Dep { name: "sheets", caps: [] }
         Dep { name: "engine", caps: [], allow_ffi: true }
+        Dep { name: "flat", caps: [] }
+        Dep { name: "raster", caps: [] }
+        Dep { name: "tiny", caps: [], allow_ffi: true }
+        Dep { name: "score", caps: [] }
+        Dep { name: "image", source: .Blood }
     ]
     ffi: Ffi { symbols: ["bc_*"] }
 }

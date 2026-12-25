@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { build } from 'vite'
 import { crossing } from './crossing.ts'
+import { PLAYERS } from './players.ts'
 
 const site = new URL('./.site/', import.meta.url)
 const page = (body: string, head = '') => `<!doctype html><html><head><meta charset="utf-8"><title>test</title>
@@ -41,7 +42,10 @@ export default async function setup() {
     priority: page('<bloddie-player src="./blur.json" autoplay loop priority></bloddie-player>'),
     speed: page('<bloddie-player src="./hero.json" autoplay loop speed="0.5"></bloddie-player>'),
     script: page('<div id="here"></div>', '<script type="module" src="./script.js"></script>'),
+    api: page('<bloddie-player id="api" src="./marked.json" autoplay loop="2" speed="2" style="width:400px"></bloddie-player>'),
   }
+  // With names for some of its frames.
+  write('marked.json', JSON.stringify({ ...hero, op: 60, markers: [{ cm: 'middle "part"', tm: 20, dr: 10 }] }))
   write('script.js', `import 'bloddie/element'
 import { markup } from '@bloddie/vite/markup'
 import hero from './hero.json?bloddie'
@@ -74,7 +78,7 @@ import crossing from './crossing.json?bloddie&render=css'
 document.querySelector('#here').innerHTML = markup(crossing, { autoplay: true, loop: true })`)
   for (const [name, html] of Object.entries(pages)) write(`${name}.html`, html)
   for (const [name, html] of Object.entries(cssPages)) write(`css/${name}.html`, html)
-  const { default: bloddie } = (await import('../dist/index.js' as string)) as typeof import('../src/plugin.ts')
+  const { default: bloddie } = (await import('../dist/index.js' as string)) as typeof import('../src/index.ts')
   const make = (root: URL, outDir: string, names: string[], options?: Parameters<typeof bloddie>[0]) =>
     build({
       root: fileURLToPath(root),
@@ -83,6 +87,6 @@ document.querySelector('#here').innerHTML = markup(crossing, { autoplay: true, l
       build: { rollupOptions: { input: names.map((name) => fileURLToPath(new URL(`${name}.html`, root))) }, outDir, emptyOutDir: true },
       plugins: [bloddie(options)],
     })
-  await make(site, 'dist', Object.keys(pages), { css: false })
+  for (const render of PLAYERS) await make(site, `dist/${render}`, Object.keys(pages), { css: false, render })
   await make(new URL('css/', site), '../dist/css', Object.keys(cssPages))
 }
