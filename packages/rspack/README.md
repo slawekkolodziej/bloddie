@@ -34,10 +34,8 @@ A tag that a template only makes when it runs, say with a loop in EJS, is found 
 
 ## Images
 
-With `sharp` in the project, PNG and JPEG images in animations get smaller in the build, mostly by two thirds: see [@bloddie/vite](../vite#images). Without it the build says what that
-would save.
-
-Text in a font that is not in the animation needs the option [`fonts`](../vite#fonts) to be compiled.
+PNG and JPEG images in animations get smaller in the build, mostly by two thirds: see [@bloddie/vite](../vite#images), and
+`new BloddiePlugin({ images: false })` if they should stay.
 
 ## React, Vue and other scripts
 

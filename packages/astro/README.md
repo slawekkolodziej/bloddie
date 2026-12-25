@@ -51,7 +51,7 @@ import hero from './hero.json?bloddie&render=css'
 
 ## Images
 
-PNG and JPEG images in animations get smaller in the build, with the `sharp` that Astro brings: see [@bloddie/vite](../vite#images) for what becomes of them,
+PNG and JPEG images in animations get smaller in the build: see [@bloddie/vite](../vite#images) for what becomes of them,
 and `bloddie({ images: false })` if they should stay. Files in `public/` stay as they are.
 Text in a font that is not in the animation needs the option [`fonts`](../vite#fonts) to be compiled.
 

@@ -81,19 +81,15 @@ blend modes, with very many shapes, clips or layers, and those that paint large 
 
 ## Images
 
-Most animations with images have large PNGs in them. Add `sharp` to the project, and builds make PNG and JPEG images smaller, for CSS, compiled files and
-the engine alike:
-
-```sh
-npm install --save-dev sharp
-```
+Most animations with images have large PNGs in them. Builds make PNG and JPEG images smaller, for CSS, compiled files and the engine alike. There is
+nothing to install, and browsers get none of what does it:
 
 ```
-  phone.json: compiled for raster, 167.9 KB -> 27.3 KB, images 166.8 KB -> 27.6 KB, picture 27.6 KB; not CSS: ...
+  phone.json: compiled for raster, 167.9 KB -> 36.7 KB, images 166.8 KB -> 37.0 KB, ...
 ```
 
-Those of 87 websites went from 39.9 to 11.2 MB, and an animation with 480 KB of them plays after 1.8 instead of 3 s on a slow connection. Images with flat colors and text
-mostly become WebP without any loss, photos AVIF of quality 75, which one can tell from the original only when enlarged. Their size in pixels stays.
+Those of 87 websites went from 39.9 to 12.6 MB, and an animation with 480 KB of them plays after 1.8 instead of 3 s on a slow connection. Images with flat colors and text
+mostly become WebP without any loss, photos AVIF of quality 80, which one can tell from the original only when enlarged. Their size in pixels stays.
 
 | | |
 |---|---|
@@ -101,9 +97,9 @@ mostly become WebP without any loss, photos AVIF of quality 75, which one can te
 | `bloddie({ images: 'lossless' })` | Only WebP without loss: about a third smaller instead of two thirds. |
 | `bloddie({ images: false })` | Images stay as they are. |
 
-It does not help where images are WebP, AVIF, GIF or SVG already; these are never touched, nor are PNGs that move or have special colors. Images that are files next to a
-JSON get smaller for CSS and compiled files, not for the engine. An image takes half a second the first time, and the largest files up to a minute; later builds
-have it in the `cacheDir`. How it was chosen, with numbers: [0004-images.md](../../docs/decisions/0004-images.md).
+It does not help where images are WebP, AVIF, GIF or SVG already; these are never touched, nor are PNGs that move, and images with special colors or over 24
+million pixels. Images that are files next to a JSON get smaller for CSS and compiled files, not for the engine. The first build with 50 large animations takes
+25 to 40 s longer and up to 1 GB more memory; later builds have the images in the `cacheDir`. How it was chosen, with numbers: [0004-images.md](../../docs/decisions/0004-images.md).
 
 ## Fonts
 
