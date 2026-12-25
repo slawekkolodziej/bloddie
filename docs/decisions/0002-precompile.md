@@ -109,7 +109,7 @@ of any size it takes the same room.
 
 That is why everything is a `<div>`. WebKit on Linux stops everything, also a plain `<div>`, so it says nothing about Safari:
 `packages/vite/example/safari.html` is one file to open there. On an iPhone (iOS version not noted) all of it went on while
-blocked. That was before the page had round boxes and blend modes, and a Mac is still to come.
+blocked, and later the round boxes and blend modes as well, which also looked right. Not tried: Safari on a Mac.
 
 The same for things that move behind something:
 
