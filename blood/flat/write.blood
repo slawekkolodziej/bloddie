@@ -28,6 +28,9 @@ priv struct Writer {
     links: Vec<u32>
     paths: Vec<u32>
     named: (u64, u64)
+    /// Colors that never change take two bytes a number, whatever they are, and `places` has where in their stream.
+    wide: bool
+    places: Vec<u64>
 }
 
 priv const WHAT: u64 = 0
@@ -48,8 +51,14 @@ priv fn ticks_after(t: f32) -> i32 { (geom.clamp(t, -EVER, EVER) * TICKS - 0.1).
 /// An image as the browser reads it, and how large it is in the picture.
 pub struct Picture { pub width: f32, pub height: f32, pub data: Vec<u8> }
 
-pub fn write(s: Scene, pictures: Vec<Picture>) -> Vec<u8> {
-    let w = Writer { streams: [[], [], [], []], tape: [], times: [], eases: [], links: [], paths: [], named: (0, 0) }
+pub fn write(s: Scene, pictures: Vec<Picture>) -> Vec<u8> { written(s, pictures, false).0 }
+
+/// A file in which other colors can take the place of those that never change, and where these are: red, green and
+/// blue, folded, in two bytes each.
+pub fn write_open(s: Scene, pictures: Vec<Picture>) -> (Vec<u8>, Vec<u64>) { written(s, pictures, true) }
+
+priv fn written(s: Scene, pictures: Vec<Picture>, wide: bool) -> (Vec<u8>, Vec<u64>) {
+    let w = Writer { streams: [[], [], [], []], tape: [], times: [], eases: [], links: [], paths: [], named: (0, 0), wide, places: [] }
     for n in s.nodes { note_node(mut w, s, n) }
     w.times.sort()
     let kept: Vec<i32> = []
@@ -61,6 +70,7 @@ pub fn write(s: Scene, pictures: Vec<Picture>) -> Vec<u8> {
     for round in 0..2u64 {
         w.streams = [[], [], [], []]
         w.tape = []
+        w.places = []
         for x in [s.width, s.height] { w.number(steps(x, 0.0078125).to_u32()) }
         for x in marks { w.number(x) }
         w.run(WHEN, w.times.clone(), 1)
@@ -85,9 +95,10 @@ pub fn write(s: Scene, pictures: Vec<Picture>) -> Vec<u8> {
     for x in w.streams { word(mut out, x.len().to_u32()) }
     for x in [s.width, s.height, s.fps, s.first, s.last] { word(mut out, x.to_bits()) }
     for p in pictures { word(mut out, p.data.len().to_u32()) }
+    let start = out.len() + w.streams[WHAT].len() + w.streams[WHEN].len()
     for x in w.streams { out.append_copy(x) }
     for p in pictures { out.append_copy(p.data) }
-    out
+    (out, [start + at for at in w.places])
 }
 
 @overflow(wrap)
@@ -257,6 +268,23 @@ priv fn put_value(mut w: Writer, g: Tracks) {
     for t in g.all { put_track(mut w, t) }
 }
 
+priv fn put_color(mut w: Writer, g: Tracks) {
+    if !w.wide || g.all.len() != 1 || !g.all[0].is_fixed() || g.all[0].grid != BYTE { return put_value(mut w, g) }
+    let v = [steps(x, BYTE) for x in g.all[0].v]
+    for x in v { if x < 0 || x > 255 { return put_value(mut w, g) } }
+    w.number(1)
+    w.number(0)
+    put_keys(mut w, g.all[0])
+    w.leb(WHAT, (v.len().to_u32() << 2 | MUCH.to_u32()) << 2 | 1)
+    w.leb(WHAT, 0)
+    w.places.push(w.streams[MUCH].len())
+    for x in v {
+        w.streams[MUCH].push((x * 2 & 127 | 128).to_u8())
+        w.streams[MUCH].push((x >> 6).to_u8())
+        w.tape.push(x)
+    }
+}
+
 priv fn is_all(g: Tracks, x: f32) -> bool {
     for t in g.all { if !t.is_fixed() || !t.is_always(x, 1e-6) { return false } }
     true
@@ -352,7 +380,7 @@ priv fn put_node(mut w: Writer, s: Scene, pictures: Vec<Picture>, n: Node) {
                 if flags & 64 != 0 { put_value(mut w, p.offset); put_value(mut w, p.dashes) }
             }
             match paint {
-                .Solid { color } => put_value(mut w, color)
+                .Solid { color } => put_color(mut w, color)
                 .Ramp { radial, ends, focal, stops } => { put_value(mut w, stops); put_value(mut w, ends); if radial { put_value(mut w, focal) } }
             }
         }

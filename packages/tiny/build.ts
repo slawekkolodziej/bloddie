@@ -44,12 +44,14 @@ await Promise.all([
   build({ ...common, entryPoints: { page: 'src/page.ts' }, define: { ...common.define, 'globalThis.customElements': 'undefined', customElements: 'undefined' }, alias: { 'bloddie/element': `${player}/element.ts` }, plugins: [{ name: 'one file', setup: (b) => b.onResolve({ filter: /^\.\/index\.js$/ }, () => ({ path: `${player}/index.ts` })) }] }),
   worker('raster', { 'engine.ts': 'raster.ts' }),
   worker('canvas', { 'engine.ts': 'canvas.ts', 'animation.ts': 'painter.ts' }),
+  worker('raster-slots', { 'engine.ts': 'raster-slots.ts' }),
+  worker('canvas-slots', { 'engine.ts': 'canvas-slots.ts', 'animation.ts': 'painter.ts' }),
 ])
 if (!process.argv.includes('--js')) {
   mkdirSync(outdir, { recursive: true })
   await Promise.all(Object.entries(BUILDS).map(([name, parts]) => promisify(execFile)(here('../../scripts/build-tiny-wasm.sh'), [resolve(outdir, `${name}.wasm`), ...parts])))
 }
-for (const name of ['page.js', 'raster.js', 'canvas.js', ...Object.keys(BUILDS).map((name) => `${name}.wasm`)]) {
+for (const name of ['page.js', 'raster.js', 'canvas.js', 'raster-slots.js', 'canvas-slots.js', ...Object.keys(BUILDS).map((name) => `${name}.wasm`)]) {
   if (!existsSync(resolve(outdir, name))) continue
   const data = readFileSync(resolve(outdir, name))
   console.log(`${name.padEnd(18)} ${data.length} bytes, ${gzipSync(data, { level: 9 }).length} gzip, ${brotliCompressSync(data).length} brotli`)

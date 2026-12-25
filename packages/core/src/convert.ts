@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import type { Elements } from './elements.ts'
+import type { Named } from '../../tiny/parts.ts'
 import { letter, type FontFile, type FontUse } from './fonts.ts'
 
 /** Those of blood/precompile. */
@@ -16,7 +17,9 @@ export interface Exports {
   bc_image(h: bigint, index: number, ptr: number, len: number): number
   bc_picture(h: bigint, frame: number, most: number): number
   bc_sheets(h: bigint, name: number, nameLen: number, first: number, last: number, most: number): number
-  bc_film(h: bigint): number
+  bc_film(h: bigint, slots: number): number
+  bc_slots(h: bigint): number
+  bc_theme(h: bigint, name: number, len: number): number
   bc_listing(h: bigint): number
   bc_fonts(h: bigint): number
   bc_enclosed(h: bigint, index: number): number
@@ -42,7 +45,14 @@ export interface ConvertOptions {
   elements?: readonly number[]
   /** Also as a file for packages/tiny, or with `'listing'` as text that says what would be in that. */
   film?: boolean | 'listing'
+  /** Colors in slots can change in that file. */
+  slots?: boolean
+  /** The theme that everything has, if not the one that the file starts with. */
+  theme?: string
 }
+
+/** Which colors a compiled file has: those of a theme, if not of the one it starts with, and whether scripts can change them. */
+export type Colors = Pick<ConvertOptions, 'theme' | 'slots'>
 
 /** `loop`: it repeats and does not have to start where it starts. */
 export interface Moment {
@@ -73,6 +83,8 @@ export interface Film {
   data: Uint8Array
   /** How often it has what, and how far off it is at worst, where 1 is the most that is allowed. */
   facts: Record<string, number>
+  /** Slots and themes that change more than colors, and so stay as they are. Only if they were asked for. */
+  stiff?: { slots: string[]; themes: string[] }
 }
 
 export interface Converted {
@@ -124,11 +136,27 @@ export function start(precompile: WebAssembly.Module) {
   return { x, put, bytes, text: (h: bigint) => new TextDecoder().decode(bytes(h)) }
 }
 
+/** Reads the lines of blood/precompile/slots.blood. */
+function slotsIn(text: string) {
+  const named: Named = { slots: {}, wear: {} }
+  const stiff = { slots: [] as string[], themes: [] as string[] }
+  const color = (text: string) => text.split(',').map(Number) as [number, number, number]
+  for (const [what, name, ...rest] of text.split('\n').slice(0, -1).map((line) => line.split('\t') as [string, string, string, string])) {
+    if (what === 'slot') named.slots[name] = [color(rest[0]), ...(rest[1] ? rest[1].split(',').map(Number) : [])]
+    else if (what === 'theme') named.wear[name] = {}
+    else if (what === 'wear') named.wear[name]![rest[0]] = color(rest[1])
+    else if (what === 'initial') named.theme = name
+    else stiff[what === 'lost' ? 'themes' : 'slots'].push(name)
+  }
+  const themes = Object.keys(named.wear)
+  return { ...((themes.length || Object.keys(named.slots).length) && { named, themes }), stiff }
+}
+
 /**
  * Fails if it is no Lottie file, or one that the player would not take either. Nothing else runs meanwhile, which can
  * be seconds: builds use `convert` of apart.ts.
  */
-export async function convertHere(source: Uint8Array, { load, fonts, still: moment, elements: segment, film: wanted }: ConvertOptions = {}, precompile = compiler()): Promise<Converted> {
+export async function convertHere(source: Uint8Array, { load, fonts, still: moment, elements: segment, film: wanted, slots: open, theme }: ConvertOptions = {}, precompile = compiler()): Promise<Converted> {
   const own = start(precompile)
   const { x, put } = own
   const h = x.bc_open(...put(source))
@@ -136,6 +164,7 @@ export async function convertHere(source: Uint8Array, { load, fonts, still: mome
   const output = () => own.text(h)
   const problem = x.bc_problem(h)
   if (problem) throw new Error(problems[problem] ?? 'it cannot be read')
+  const themeless = theme && x.bc_theme(h, ...put(new TextEncoder().encode(theme))) < 0 ? output() : undefined
   if (load) {
     x.bc_sources(h)
     for (const line of output().split('\n')) {
@@ -153,7 +182,7 @@ export async function convertHere(source: Uint8Array, { load, fonts, still: mome
   let film: Film | undefined
   let filmProblem: string | undefined
   if (wanted) {
-    const length = wanted === 'listing' ? x.bc_listing(h) : x.bc_film(h)
+    const length = wanted === 'listing' ? x.bc_listing(h) : x.bc_film(h, +!!open)
     const all = bytes().slice()
     // The first line says what is in the rest.
     const start = wanted === 'listing' || length < 0 ? 0 : all.indexOf(10) + 1
@@ -163,15 +192,18 @@ export async function convertHere(source: Uint8Array, { load, fonts, still: mome
       const [, start, duration, name] = /^(\S+) (\S+) (.*)/.exec(line)!
       return { name, start: Number(start), duration: Number(duration) }
     })
-    /** What of the player's `info` is not as for most files. */
+    const { named, themes, stiff } = open && length >= 0 ? (x.bc_slots(h), slotsIn(output())) : {}
+    /** What of the player's `info` is not as for most files, and what packages/tiny/src/slots.ts needs. */
     const more = {
       ...(markers.length && { markers }),
       ...((loops !== 1 || speed !== 1 || bounce || autoplay) && { settings: { autoplay: !!autoplay, loop: loops! > 1 ? loops! : !loops, speed: Math.abs(speed!), direction: speed! < 0 ? -1 : 1, bounce: !!bounce } }),
+      ...(named && { named }),
+      ...(themes?.length && { themes }),
       ...(background && { background: `#${background.toString(16).padStart(8, '0')}` }),
     }
     const tail = new TextEncoder().encode(Object.keys(more).length && wanted !== 'listing' ? JSON.stringify(more) : '')
     if (length < 0) filmProblem = text(all)
-    else film = { data: Buffer.concat([all.subarray(start), tail]), facts: Object.fromEntries(text(all.subarray(0, start)).trim().split(' ').filter(Boolean).map((fact) => [fact.split('=')[0]!, Number(fact.split('=')[1])])) }
+    else film = { ...(stiff && { stiff }), data: Buffer.concat([all.subarray(start), tail]), facts: Object.fromEntries((named ? [['slots', 1]] : []).concat(text(all.subarray(0, start)).trim().split(' ').filter(Boolean).map((fact) => [fact.split('=')[0]!, Number(fact.split('=')[1])]))) }
   }
   let still: Still | undefined
   let stillProblem: string | undefined
@@ -204,5 +236,7 @@ export async function convertHere(source: Uint8Array, { load, fonts, still: mome
       elements = { html, css, width: width!, height: height!, seconds: (to - from) / frameRate!, rests: rests as [number, number], settings: { loops: loops!, speed: speed!, bounce: !!bounce }, count: count!, area: area! }
     }
   }
+  // Only the engine knows what to do then.
+  if (themeless) [still, elements, film, stillProblem, elementsProblem, filmProblem] = [undefined, undefined, undefined, themeless, themeless, themeless]
   return { still, stillProblem, elements, elementsProblem, film, filmProblem, fonts: used?.(), slots: !!slots, modules: modules!, width: width!, height: height!, frameRate: frameRate!, firstFrame: firstFrame!, lastFrame: lastFrame! }
 }

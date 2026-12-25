@@ -11,6 +11,7 @@ built=0
 for part in "$@"; do built="$built | $part"; done
 cp workspace.blood package.lock "$tmp"
 cp -r blood "$tmp/blood"
+case " $* " in *" SLOTS "*) ;; *) rm "$tmp/blood/tiny/slots.blood" ;; esac
 sed -i.old "s/^pub const BUILT: u32 = .*/pub const BUILT: u32 = $built/" "$tmp/blood/dlist/dlist.blood"
 grep -qxF "pub const BUILT: u32 = $built" "$tmp/blood/dlist/dlist.blood"
 (cd "$tmp" && BLOOD_CC="$here/scripts/cc-wasm.sh" blood build tiny --release --opt z --symbols \

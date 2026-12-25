@@ -1,7 +1,7 @@
 /** Which parts of the rasterizer the builds of blood/tiny have; see `dlist.BUILT`. */
 import type { Film } from '../core/src/convert.ts'
 
-export type Part = 'PIXELS' | 'LINES' | 'RAMPS' | 'LAYERS' | 'IMAGES' | 'FX' | 'BACKDROP'
+export type Part = 'PIXELS' | 'LINES' | 'RAMPS' | 'LAYERS' | 'IMAGES' | 'FX' | 'BACKDROP' | 'SLOTS'
 
 /** How many of the files that are like the corpus pay for the picture of what lies still: 20 in 200 of the larger builds, 1 in 110 of the others. */
 const rich: Part[] = ['PIXELS', 'LINES', 'RAMPS', 'LAYERS', 'BACKDROP']
@@ -16,12 +16,18 @@ export const BUILDS: Record<string, Part[]> = {
   drawings: rich,
   pictures: [...rich, 'IMAGES'],
   all: [...rich, 'IMAGES', 'FX'],
+  /** Where a script or a theme changes colors. Their workers are others, too. */
+  'lines-slots': ['PIXELS', 'LINES', 'SLOTS'],
+  'all-slots': [...rich, 'IMAGES', 'FX', 'SLOTS'],
 }
+
+/** Whether the worker for a build has to know of slots. */
+export const hasSlots = (build: string) => /-slots$/.test(build)
 
 /** What it takes to draw a file. Blend modes are in the same part as effects, and those need layers. */
 export function partsOf(n: Film['facts']): Part[] {
   const fx = n.blur || n.shadow || n['shadow-alone'] || n.blend
-  const parts: Partial<Record<Part, unknown>> = { PIXELS: true, LINES: n.stroke, RAMPS: n.linear || n.radial, LAYERS: fx || n.whole || n.matte || n.cut, IMAGES: n.image, FX: fx }
+  const parts: Partial<Record<Part, unknown>> = { PIXELS: true, LINES: n.stroke, RAMPS: n.linear || n.radial, LAYERS: fx || n.whole || n.matte || n.cut, IMAGES: n.image, FX: fx, SLOTS: n.slots }
   return (Object.keys(parts) as Part[]).filter((part) => parts[part])
 }
 
@@ -29,4 +35,16 @@ export function partsOf(n: Film['facts']): Part[] {
 export function buildFor(...files: Film['facts'][]): string {
   const parts = files.flatMap(partsOf)
   return Object.keys(BUILDS).find((name) => parts.every((part) => BUILDS[name]!.includes(part)))!
+}
+
+/** In 255ths. */
+export type Color = [red: number, green: number, blue: number]
+/** The slots and themes of a file for a build that has them. */
+export interface Named {
+  /** The color without a theme, and where it is in the file. */
+  slots: Record<string, [color: Color, ...at: number[]]>
+  /** Only what is not so without them. */
+  wear: Record<string, Record<string, Color>>
+  /** The theme that is on at first. */
+  theme?: string
 }

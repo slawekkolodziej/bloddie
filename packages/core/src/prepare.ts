@@ -43,7 +43,7 @@ export interface Prepared {
   images: string
 }
 
-interface More extends Pick<ConvertOptions, 'load' | 'fonts'> {
+interface More extends Pick<ConvertOptions, 'load' | 'fonts' | 'theme'> {
   limits: Limits
   /** Also as elements, which takes longer: all frames are compared. */
   segment?: readonly number[] | undefined
@@ -55,14 +55,14 @@ interface More extends Pick<ConvertOptions, 'load' | 'fonts'> {
 export const kb = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`
 const zipped = (data: Uint8Array | string) => gzipSync(data, { level: 9 }).length
 
-export async function prepare(file: string, source: Uint8Array, moment: Moment | undefined, { limits, segment, load, fonts, original, sizes }: More): Promise<Prepared> {
+export async function prepare(file: string, source: Uint8Array, moment: Moment | undefined, { limits, segment, load, fonts, theme, original, sizes }: More): Promise<Prepared> {
   const extension = /\.[^.]*$/.exec(file)![0]
   const name = basename(file, extension)
   const before = extension === '.lottie' ? original.length : zipped(original)
   const images = sizes.after < sizes.before ? `, images ${kb(sizes.before)} -> ${kb(sizes.after)}` : ''
   const it: Prepared = { name, data: source, extension, modules: 0, width: 0, height: 0, still: undefined, fonts: [], slots: false, elements: undefined, elementsProblem: undefined, before, report: kb(before) + images, images }
   try {
-    const { still, stillProblem, elements, elementsProblem, fonts: used, slots, modules, width, height } = await convert(source, { ...(load && { load }), ...(fonts && { fonts }), ...(moment && { still: moment }), ...(segment && { elements: segment }) })
+    const { still, stillProblem, elements, elementsProblem, fonts: used, slots, modules, width, height } = await convert(source, { ...(load && { load }), ...(fonts && { fonts }), ...(theme && { theme }), ...(moment && { still: moment }), ...(segment && { elements: segment }) })
     Object.assign(it, { fonts: (used ?? []).filter(({ path }) => path), slots, modules, width, height, elements: elements && apart(elements), elementsProblem })
     if (!moment) return it
     const size = still?.svg ? zipped(still.svg) : 0

@@ -171,7 +171,7 @@ export class BloddiePlugin implements RspackPluginInstance {
       }
       // Some may be gone since the last time.
       all.shared.clear()
-      for (const { path, backend } of compiled) all.share(path, backend)
+      for (const { path, backend, colors } of compiled) all.share(path, backend, colors)
       for (const settings of [...pages().map(optionsOf), ...entries(compilation).map(({ settings }) => settings)]) {
         const template = templateOf(settings, context)
         const html = typeof settings.templateContent === 'string' ? settings.templateContent : template && existsSync(template) ? readFileSync(template, 'utf8') : ''

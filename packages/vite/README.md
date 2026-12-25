@@ -49,15 +49,17 @@ Where that is not possible, a message says why, and the next one gets it.
 (30,720), elements (25), and how many times the picture they may cover together (8). It cannot do `play()`, `seek()` and all
 that scripts want, events, `fit="fill"`, a `segment` that is the name of a marker, `frame-rate`, and elements without `autoplay`.
 
-Slots keep the values that they have in the file, and the report says so. Where a script or a `theme` changes them, the engine plays it.
+**Slots and themes** change colors in compiled files, too: fills and strokes of a single color that does not move. A `theme` that no script changes is part of the file and costs nothing.
+Where a script uses `setSlot()` or themes, the page gets a player that is 0.5 KB larger and the file about 0.1 KB. Slots for anything else keep the values that they have in the file, and
+the report says so; where a script changes one of them, or puts on a theme that does, the engine plays it.
 
 **Compiled** animations do all of that like the engine, because everything but the drawing is the same code: `play()`, `pause()`,
 `seek()`, `speed`, `loop`, segments, markers, events, `priority`, less motion. A page needs the engine if
 
 - a file does not fit: it has effects on colors, layer styles, mattes by brightness, text in a font [that the build does not have](#fonts), or looks different when compiled;
-- a script uses themes, `setSlot()`, `info.warnings`, or gives an element another `src`;
+- a script changes more than colors with `setSlot()` or a theme, reads `info.warnings`, or gives an element another `src`;
 - a script brings the engine or makes players of its own: it imports `bloddie`, or an animation with `?bloddie` alone, or creates a `<bloddie-player>`;
-- an element has a `theme`, or a `src` that is not a file of the project.
+- an element has a `src` that is not a file of the project.
 
 Then all animations of the page that are not CSS go to the engine, because two players cost more than one. The plugin looks through
 the scripts of the page for all of this, by `bloddie-player` and the element's id and classes; `bloddie-player#hero` only means
@@ -123,12 +125,14 @@ A system font is only there on some machines, so the build says which one it was
 ```
   hero.json: text in the system font "Inter SemiBold" (/usr/share/fonts/inter/Inter-SemiBold.otf).
   A machine without it, CI for example, gives the pages of such an animation the full engine instead.
-  To get the same result everywhere, add the font to the project:
+  To get the same result everywhere, add the font to the project. If its license allows copies (those of fonts that come with Windows or macOS usually do not):
     mkdir -p src/fonts && cp "/usr/share/fonts/inter/Inter-SemiBold.otf" src/fonts/
     bloddie({ fonts: { path: 'src/fonts', allowSystemFonts: true } })
 ```
 
-Check that the license of a font allows it before you add it to a repository.
+**Not every font may be copied.** Read its license before you add it to a repository. Microsoft says that [fonts of Windows](https://learn.microsoft.com/en-us/typography/fonts/font-faq)
+may not go to other computers or servers, and Apple's San Francisco is only for designs of apps on its own systems. Fonts under the
+[SIL Open Font License](https://openfontlicense.org), like most of Google Fonts, can be copied along with their license.
 
 TrueType, OpenType, WOFF, WOFF2 and collections (`.ttc`) work. A variable font has only the weight that it starts with. Arabic, Hebrew, Hindi and other scripts whose letters join or go
 to the left, and emoji, need the engine. Builds download nothing: save a font that an animation has at a URL next to it.
@@ -192,7 +196,9 @@ them; development takes the one with everything. **A page can only have one play
 - a compiled import on a page with a tag that needs the engine,
 - a compiled import of a file that cannot be compiled.
 
-Themes, `setSlot()` and another `src` do nothing for a compiled import, and no build notices that. It fires `error`, or the console has it if nobody listens: once for
+For `setSlot()` and themes, add `&slots`: `?bloddie&render=raster&slots`. A theme that stays goes into the query as well, `&theme=dark`.
+
+Another `src`, and what a compiled import has no slot for, does nothing, and no build notices that. It fires `error`, or the console has it if nobody listens: once for
 each, with what to write instead.
 
 What decides about the first frame goes into the query, too: `loop`, `segment=10,60`, `direction=-1`, or a frame itself, `still=42`. The import has `src`, `width`,

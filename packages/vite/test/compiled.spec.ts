@@ -3,10 +3,10 @@ import vue from '@vitejs/plugin-vue'
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { build, createServer, preview, type InlineConfig } from 'vite'
 import { convert } from '../../core/src/apart.ts'
-import { compile, plan, scriptNeeds, type Compiled } from '../../core/src/compiled.ts'
+import { colorsOf, compile, plan, scriptNeeds, stiffness, type Compiled } from '../../core/src/compiled.ts'
 import type {} from '../../core/src/element.ts'
 import type { Attributes } from '../../core/src/elements.ts'
-import { loader } from '../../core/src/images.ts'
+import { archive, loader, packed } from '../../core/src/images.ts'
 import { conflict, follow } from '../../core/src/scripts.ts'
 import { font, sign } from '../../core/test/font.ts'
 import { kinds, watch } from '../../core/test/page.ts'
@@ -200,7 +200,7 @@ test('one player for a whole page: the smallest that can play all of it', async 
   for (const [name, much] of Object.entries({ blur: 1, cut: 1, layers: 40, area: 9, draw: 3000 })) expect(await page([[{}, film({ [name]: much })], [{}]], 'canvas')).toMatchObject({ backend: 'raster', notes: [expect.stringMatching(/^it /), expect.stringMatching(/another/)] })
   expect(await page([[{}, film({ draw: 300, clip: 9, area: 2 })]], 'canvas')).toMatchObject({ backend: 'canvas' })
   // Where one needs the engine, all get it, and nothing is compiled for nothing.
-  for (const other of [{ render: 'engine' }, { theme: 'dark' }, { onclick: `this.src = 'b.json'` }] satisfies Attributes[]) {
+  for (const other of [{ render: 'engine' }, { onclick: `this.src = 'b.json'` }] satisfies Attributes[]) {
     const never = { name: 'a.json', attributes: {}, compile: () => Promise.reject(new Error('this is slow')) }
     expect(await plan([never, { name: 'b.json', attributes: other, compile: async () => film() }], { render: 'raster', needs: undefined })).toMatchObject({ backend: 'engine', reasons: [expect.stringMatching(/^b\.json on the same page/), expect.not.stringMatching(/^b\.json/)] })
   }
@@ -213,7 +213,7 @@ test('scripts that need the live player are found', async () => {
   const needs = (code: string) => scriptNeeds({ code, engine: [] }, hero)
   for (const code of [
     `x.innerHTML = '<bloddie-player src="a.json">'`, `document.createElement("bloddie-player")`,
-    `$('#hero').player.setSlot('a', b)`, `const h = q('.big'); h.src = other`, `q('bloddie-player').setAttribute('src', x)`, `q('#hero').player.info.themes`,
+    `const h = q('.big'); h.src = other`, `q('bloddie-player').setAttribute('src', x)`, `q('#hero').player.info.warnings`,
   ]) expect(needs(code), code).toBeTruthy()
   for (const code of [`q('#hero').play()`, `q('bloddie-player').player.seek(3)`, `image.src = 'a.png'`, `q('#heroes').src = 1`, `q('#hero').src === 'x'`]) expect(needs(code), code).toBeUndefined()
 
@@ -224,7 +224,7 @@ test('scripts that need the live player are found', async () => {
     '/site/c.js': ['/site/z.json?bloddie&loop', '/site/a.css'], '/site/d.js': ['/site/node_modules/@bloddie/vite/dist/element.js'],
   }
   const said = (...ids: string[]) => follow(ids, { at: (id) => id, isOurs: (id) => id.includes('@bloddie/vite/'), name: (path) => path.replace('/site/', ''), read: async (id) => ({ code: id, imports: modules[id] ?? [] }) })
-  expect(await said('/site/a.js')).toEqual({ code: '/site/a.js\n/site/b.js\n', element: false, engine: ['b.js imports the player'], compiled: [{ path: '/site/x.json', backend: 'raster', who: 'b.js imports x.json with "render=raster"' }] })
+  expect(await said('/site/a.js')).toEqual({ code: '/site/a.js\n/site/b.js\n', element: false, engine: ['b.js imports the player'], compiled: [{ path: '/site/x.json', backend: 'raster', colors: {}, who: 'b.js imports x.json with "render=raster"' }] })
   expect(await said('/site/c.js')).toMatchObject({ element: false, engine: ['c.js imports z.json'], compiled: [] })
   expect(await said('/site/d.js')).toMatchObject({ element: true, engine: ['d.js imports the player'] })
   expect(conflict(await said('/site/a.js'))).toMatch(/x\.json with "render=raster", but b\.js imports the player/)
@@ -333,7 +333,7 @@ test('development shows what a build will, and a build says what became of each'
   writeFileSync(root + 'other.html', tag(''))
   // What a script does counts here, too.
   writeFileSync(root + 'script.html', tag('id="hero"') + `<script type="module" src="./script.js"></script>`)
-  writeFileSync(root + 'script.js', `document.querySelector('#hero').player.setSlot('a', {})`)
+  writeFileSync(root + 'script.js', `document.querySelector('#hero').player.info?.warnings`)
   writeFileSync(root + 'theme.html', tag('render="canvas" theme="dark"'))
   const { default: bloddie } = (await import('../dist/index.js' as string)) as typeof import('../src/index.ts')
   const server = await createServer({ root, configFile: false, logLevel: 'error', cacheDir: root + 'cache', server: { host: '127.0.0.1', port: 0, watch: null, ws: false, hmr: false }, plugins: [bloddie({ css: false })] })
@@ -357,7 +357,7 @@ test('development shows what a build will, and a build says what became of each'
   const text = said.join('\n')
   expect(text).toMatch(/hero\.json: compiled for raster, [\d.]+ KB -> [\d.]+ KB, picture/)
   expect(text).toMatch(/hero\.json: compiled for canvas/)
-  expect(text).toMatch(/hero\.json is not compiled: it has a theme/)
+  expect(text).toMatch(/hero\.json is not compiled: it has no theme "dark"/)
   rmSync(root, { recursive: true })
 })
 
@@ -365,9 +365,9 @@ test('text in fonts of the project goes where the engine puts it, and slots keep
   const root = info.outputPath('site') + '/'
   mkdirSync(root + 'fonts', { recursive: true })
   writeFileSync(root + 'fonts/sample.woff2', font({}, 'woff2'))
-  const slotted = { slots: { ink: { p: { a: 0, k: [0, 0.4, 1] } } } }
+  const slotted = { slots: { ink: { p: { a: 0, k: [0, 0.4, 1] } }, size: { p: { a: 0, k: [60, 20] } } } }
   const text = { ...sign('AV xA VAV AxxA', { doc: { sz: [180, 150], ps: [0, -60], j: 2, lh: 45, s: 40 } }), ...slotted }
-  text.layers.push({ ...text.layers[0], ty: 4, shapes: [{ ty: 'gr', it: [{ ty: 'rc', p: { a: 0, k: [90, -70] }, s: { a: 0, k: [60, 20] }, r: { a: 0, k: 0 } }, { ty: 'fl', c: { sid: 'ink' }, o: { a: 0, k: 100 } }, { ty: 'tr' }] }] } as any)
+  text.layers.push({ ...text.layers[0], ty: 4, shapes: [{ ty: 'gr', it: [{ ty: 'rc', p: { a: 0, k: [90, -70] }, s: { sid: 'size' }, r: { a: 0, k: 0 } }, { ty: 'fl', c: { sid: 'ink' }, o: { a: 0, k: 100 } }, { ty: 'tr' }] }] } as any)
   // The engine only knows what is in the animation or on the machine.
   const live = structuredClone(text)
   Object.assign(live.fonts.list[0]!, { origin: 3, fPath: `data:font/ttf;base64,${font().toString('base64')}` })
@@ -375,7 +375,7 @@ test('text in fonts of the project goes where the engine puts it, and slots keep
   for (const [name, it] of Object.entries({ text, live })) writeFileSync(`${root}${name}.json`, JSON.stringify(it))
   writeFileSync(root + 'text.html', tag('text'))
   writeFileSync(root + 'live.html', tag('live', 'render="engine"'))
-  writeFileSync(root + 'change.html', tag('text', 'id="it"') + `<script type="module">document.querySelector('#it').player.setSlot('ink', { k: [1, 0, 0] })</script>`)
+  writeFileSync(root + 'change.html', tag('text', 'id="it"') + `<script type="module">document.querySelector('#it').player.setSlot('size', { k: [1, 0] })</script>`)
   const { default: bloddie } = (await import('../dist/index.js' as string)) as typeof import('../src/index.ts')
   const said: string[] = []
   const say = (text: string) => void said.push(text)
@@ -405,4 +405,99 @@ test('text in fonts of the project goes where the engine puts it, and slots keep
     await server.close()
   }
   rmSync(root, { recursive: true })
+})
+
+/** A .lottie with a color and a line width in slots, and three themes: one for the color, one for both, and one that changes nothing. */
+function dressed() {
+  const size = { a: 0, k: [80, 80] }
+  const stroke = { ty: 'st', c: { a: 0, k: [0, 0, 0] }, o: { a: 0, k: 100 }, w: { a: 0, k: 4, sid: 'width' }, lc: 1, lj: 1 }
+  const shape = (x: number, c: object, o: number) => ({ ty: 'gr', it: [{ ty: 'rc', p: { a: 0, k: [x, 100] }, s: size, r: { a: 0, k: 8 } }, stroke, { ty: 'fl', c, o: { a: 0, k: o } }, { ty: 'tr', p: { a: 0, k: [0, 0] }, r: { a: 1, k: [{ t: 0, s: [0], i: { x: 1, y: 1 }, o: { x: 0, y: 0 } }, { t: 60, s: [20] }] } }] })
+  const json = {
+    v: '5.9.0', fr: 60, ip: 0, op: 60, w: 200, h: 200, slots: { ink: { p: { a: 0, k: [0.7, 0.2, 0.2] } }, width: { p: { a: 0, k: 4 } } },
+    layers: [{ ty: 4, ind: 1, ip: 0, op: 60, st: 0, ks: {}, shapes: [shape(60, { sid: 'ink' }, 100), shape(110, { sid: 'ink' }, 60), shape(150, { a: 0, k: [0.7, 0.2, 0.2] }, 100)] }],
+  }
+  const color = (value: number[]) => ({ id: 'ink', type: 'Color', value })
+  const files = {
+    'manifest.json': { version: '2', animations: [{ id: 'one', initialTheme: 'sea' }] },
+    'a/one.json': json,
+    't/sea.json': { rules: [color([0, 0.4, 0.8]), { id: 'width', type: 'Scalar', value: 4 }] },
+    't/sun.json': { rules: [color([1, 0.7, 0])] },
+    't/fat.json': { rules: [color([0, 0, 0]), { id: 'width', type: 'Scalar', value: 20 }] },
+  }
+  return archive(Object.entries(files).map(([name, it]) => ({ name, flags: 0, time: 0, ...packed(Buffer.from(JSON.stringify(it))) })))
+}
+
+test('themes and slots for colors need no engine, and look as with it', async ({ page }, info) => {
+  test.setTimeout(90_000)
+  const root = info.outputPath('site') + '/'
+  mkdirSync(root, { recursive: true })
+  writeFileSync(root + 'it.lottie', dressed())
+  const script = (code: string) => `<script type="module">const it = document.querySelector('#it'); const go = () => { const p = it.player; p.pause(); p.seek(20); ${code} }; it.player.info ? go() : it.addEventListener('ready', go)</script>`
+  const pages: Record<string, [attributes: string, after: string, player: RegExp]> = {
+    plain: ['', '', /^shapes|^lines/],
+    // Nobody changes it, so the file has it.
+    fixed: ['theme="sun"', '', /^lines\.wasm/],
+    switched: ['id="it"', script(`it.setAttribute('theme', 'sun')`), /^lines-slots/],
+    off: ['id="it" theme="sun"', script(`it.removeAttribute('theme')`), /^lines-slots/],
+    set: ['id="it"', script(`p.setSlot('ink', { k: [0, 0.6, 0.3] })`), /^lines-slots/],
+    both: ['id="it"', script(`p.setSlot('ink', { a: 0, k: [0, 0.6, 0.3, 1] }); it.setAttribute('theme', 'sun'); p.setSlot('ink', { k: [0.2, 0.2, 0.2] }); p.setSlot('ink', null)`), /^lines-slots/],
+    // These change more than a color.
+    width: ['id="it"', script(`p.setSlot('width', { k: 20 })`), /^engine/],
+    fat: ['theme="fat"', '', /^lines\.wasm/],
+  }
+  const input: string[] = []
+  for (const [name, [attributes, after]] of Object.entries(pages)) {
+    for (const [kind, more] of Object.entries({ raster: '', canvas: 'render="canvas"', engine: 'render="engine"' })) {
+      const file = `${root}${name}-${kind}.html`
+      input.push(file)
+      writeFileSync(file, `<!doctype html><body style="margin:0"><bloddie-player src="./it.lottie" style="width:300px;height:300px" ${attributes} ${more}></bloddie-player>${after}`)
+    }
+  }
+  const { default: bloddie } = (await import('../dist/index.js' as string)) as typeof import('../src/index.ts')
+  await build({ root, configFile: false, logLevel: 'silent', cacheDir: root + 'cache', build: { rollupOptions: { input } }, plugins: [bloddie({ css: false })] })
+  const server = await preview({ root, configFile: false, logLevel: 'error', preview: { host: '127.0.0.1', port: 0 } })
+  try {
+    let wasm: string[] = []
+    page.on('request', (request) => /wasm$/.test(request.url()) && wasm.push(request.url().replace(/.*\//, '').replace(/-[\w-]{8}\.wasm$/, '.wasm')))
+    page.on('console', (message) => expect(message.text()).not.toMatch(/bloddie:/))
+    const seen: Buffer[] = []
+    for (const [name, [, , player]] of Object.entries(pages)) {
+      const shots: Buffer[] = []
+      for (const kind of ['engine', 'raster', 'canvas']) {
+        wasm = []
+        await page.goto(`${server.resolvedUrls!.local[0]}${name}-${kind}.html`)
+        await ready(page)
+        // The picture goes half a second after something that does not play is there.
+        await page.waitForTimeout(700)
+        await page.evaluate(() => document.querySelector('bloddie-player')!.player!.seek(30))
+        await page.waitForTimeout(250)
+        shots.push(await page.screenshot())
+        if (kind === 'raster') expect(wasm[0], name).toMatch(player)
+        if (kind === 'canvas' && !`${player}`.includes('engine')) expect(wasm, name).toEqual(['clock.wasm'])
+      }
+      for (const shot of shots.slice(1)) expect((await apart(page, shots[0]!, shot)).visible, name).toBeLessThan(0.002)
+      seen.push(shots[0]!)
+    }
+    // Each is something else, but for the two that wear the sun.
+    const same = (a: number, b: number) => seen[a]!.equals(seen[b]!)
+    expect([same(0, 1), same(1, 2), same(0, 3), same(3, 4), same(2, 5), same(0, 6), same(6, 7)]).toEqual([false, true, false, false, true, false, false])
+  } finally {
+    await server.close()
+  }
+  rmSync(root, { recursive: true })
+})
+
+test('scripts get the engine only if they change more than a compiled file can', async () => {
+  const hero = { id: 'hero' }
+  expect(colorsOf({ code: `$('#hero').play(); setSlot('a')` }, hero).colors).toEqual({ slots: true })
+  expect(colorsOf({ code: `$('#other').setSlot('a')` }, hero).colors).toEqual({})
+  expect(colorsOf({ code: '' }, { ...hero, theme: 'sun' }).colors).toEqual({ theme: 'sun' })
+  expect(colorsOf({ code: '' }, { onclick: `this.setAttribute('theme', 'sun')` }).colors).toEqual({ slots: true })
+  const it = { data: new Uint8Array(), facts: {}, stiff: { slots: ['width'], themes: ['fat'] } }
+  for (const code of [`p.setSlot('ink', x)`, `p.setSlot( "ink" , x); q('#width')`]) expect(stiffness(it, code), code).toBeUndefined()
+  for (const code of [`p.setSlot('width', x)`, `p.setSlot(name, x)`, 'p.setSlot(`${a}`, x)', `p.setSlot('ink', x); const f = p.setSlot; f('width')`]) expect(stiffness(it, code), code).toMatch(/for setSlot\(\), as the slot "width"/)
+  expect(stiffness(it, `p.set({ theme })`)).toMatch(/theme "fat"/)
+  for (const code of [`it.setAttribute('theme', 'sun'); it.removeAttribute('theme')`, `p.set({ theme: "sun" })`, `it.theme = ''`]) expect(stiffness(it, code), code).toBeUndefined()
+  for (const code of [`it.setAttribute('theme', 'fat')`, `it.setAttribute('theme', name)`, `it.theme = 'sun'; it.theme = name`]) expect(stiffness(it, code), code).toMatch(/theme "fat"/)
+  expect(stiffness({ ...it, stiff: { slots: ['width'], themes: [] } }, `p.set({ theme })`)).toBeUndefined()
 })

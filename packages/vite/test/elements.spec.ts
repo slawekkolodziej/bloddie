@@ -210,7 +210,7 @@ test('what the engine is needed for', () => {
   const file = { loops: 1, speed: 1, bounce: false }
   const loop = { autoplay: '', loop: '' }
   expect(needsEngine({ ...loop, fit: 'cover', align: '0 1', speed: '2', bounce: '', segment: '10,60' })).toBeUndefined()
-  for (const other of [{ autoplay: undefined }, { theme: 'dark' }, { fit: 'fill' }, { segment: 'intro' }, { 'frame-rate': '12' }, { onloop: 'x()' }, { speed: '0' }]) expect(needsEngine({ ...loop, ...other })).toBeTruthy()
+  for (const other of [{ autoplay: undefined }, { fit: 'fill' }, { segment: 'intro' }, { 'frame-rate': '12' }, { onloop: 'x()' }, { speed: '0' }]) expect(needsEngine({ ...loop, ...other })).toBeTruthy()
   expect([ends(loop, file), ends({}, file), ends({ loop: '3' }, file), ends({ loop: 'false' }, { ...file, loops: 0 }), ends({}, { ...file, loops: 0 })]).toEqual([false, true, true, true, false])
   expect(mention(`document.querySelector('.hero').play()`, { class: 'big hero' })).toBe('hero')
   expect(mention(`$("#hero-2") + 'heroes'`, { id: 'hero', class: 'hero' })).toBeUndefined()

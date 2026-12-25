@@ -36,6 +36,12 @@ priv fn new_slots(mut l: Loader) -> Slots {
 /// Whether anything in the animation takes its value from one.
 pub fn Slots.any(s: Slots) -> bool { !s.uses.is_empty() }
 
+/// The slot of each place that has one, for build tools.
+pub fn Slots.names(s: Slots) -> Vec<Vec<u8>> { [unescape(raw_at(s.src, at)) for at in s.uses] }
+
+/// The theme that is on, or nothing.
+pub fn Slots.worn(s: Slots) -> Vec<u8> { if s.worn == 0 { [] } else { copy(s.themes.at((s.worn - 1).to_u32())) } }
+
 /// Overrides slot `slot` with a Lottie property such as `{"k": [1, 0, 0]}`, static or animated; empty
 /// `json` brings the original back. Answers whether anything uses the slot. On failure nothing
 /// changes. Images, fonts and layers keep their indices.

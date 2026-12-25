@@ -26,7 +26,13 @@ pub fn bc_picture(h: u64, frame: f32, most: u32) -> i32 { picture(h, frame, most
 pub fn bc_sheets(h: u64, name: [u8], first: f32, last: f32, most: u32) -> i32 { sheet(h, name, first, last, most) }
 
 @export("bc_film")
-pub fn bc_film(h: u64) -> i32 { film(h) }
+pub fn bc_film(h: u64, slots: u32) -> i32 { film(h, slots != 0) }
+
+@export("bc_theme")
+pub fn bc_theme(h: u64, name: [u8]) -> i32 { theme(h, name) }
+
+@export("bc_slots")
+pub fn bc_slots(h: u64) -> i32 { slots(h) }
 
 @export("bc_listing")
 pub fn bc_listing(h: u64) -> i32 { listing(h) }

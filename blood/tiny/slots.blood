@@ -1,0 +1,13 @@
+/// For builds with `dlist.SLOTS` only, scripts/build-tiny-wasm.sh leaves this file out of all others.
+namespace tiny
+
+/// Goes on with a file that is the same but for some of its numbers.
+@export("tn_again")
+pub fn tn_again(h: u64, data: [u8]) -> i32 {
+    with_stage(h) { mut s =>
+        let p = s.player.view_of_mut()
+        p[0].tape = unpack(data)
+        s.dirty = true
+        0
+    }
+}

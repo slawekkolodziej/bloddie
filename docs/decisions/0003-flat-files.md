@@ -151,6 +151,12 @@ of letters differ, less than between Chromium with and without hinting. 390,000 
 A font has to have the right name, or family, weight and slant. What stands in for a missing one in a browser is not the author's choice either, but it is the reader's own font, and a
 build has no reader. So nothing stands in, and the engine plays the file. System fonts are only used if the option says so: a build must not depend on the machine without a word.
 
+**Slots and themes.** A color that never changes is three numbers in a compiled file. For pages with `setSlot()` or themes the build compiles everything a second time, with other colors in
+the slots: the two files may only differ in such numbers, and the second one has to look like the engine as well. So nothing has to know which steps of the compiler keep a color as it is; if one
+does not, the file goes to the engine. The file then says where the colors of each slot are, and what every theme has for them. `raster-slots.js` or `canvas-slots.js` write them over
+and read the file again. These workers have 0.4 KB more, the two rasterizers with `SLOTS` less than 0.1, and all other players are the same byte for byte. Of the 42 files with slots that fit, 40
+have some for colors, and all of these can change, as can their themes but for those of one file: one of them moves a color, and that takes the engine. Everything but colors keeps its value.
+
 **Text** with its letters in the file becomes paths: 239 of 267 such files fit, and what stops the others has nothing to do with text. 16 more have a font linked or inside.
 
 What looks different is mostly one of a kind: things that turn by more than half a circle between frames, shapes that merge into others with every frame, effects that wipe,
@@ -158,7 +164,7 @@ feathered masks. 14 are off by less than one and a half times what is allowed.
 
 ## What it cannot do
 
-Changes to slots, themes, another `src` set by a script, `info.warnings`, and players that scripts make themselves. The build finds these in the scripts of the page
+Changes to slots that are not for colors, another `src` set by a script, `info.warnings`, and players that scripts make themselves. The build finds these in the scripts of the page
 and takes the engine. What it cannot see gives an error once, with what to write instead. The worker says it, so the page's script is no larger for it.
 
 ## Imports

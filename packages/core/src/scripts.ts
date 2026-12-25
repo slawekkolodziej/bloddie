@@ -1,6 +1,7 @@
 /** What the scripts of a page may do to its animations, as far as that can be told from their code. */
 
 import { QUERY } from './attributes.ts'
+import type { Colors } from './convert.ts'
 import type { Backend } from './elements.ts'
 
 /** What the scripts and handlers in a page say, without those in files. */
@@ -15,7 +16,7 @@ export interface Said {
   /** Who needs the engine, in words. */
   engine: string[]
   /** Who brings compiled files, and with them their player. */
-  compiled: { path: string; backend: Backend; who: string }[]
+  compiled: { path: string; backend: Backend; colors: Colors; who: string }[]
 }
 
 interface Modules<T> {
@@ -31,8 +32,9 @@ interface Modules<T> {
 /** An animation that is imported for compiled files, and what is to draw it. */
 export function compiledImport(id: string) {
   const [path, query] = id.split('?') as [string, string?]
-  const render = QUERY.test(id) && new URLSearchParams(query).get('render')
-  return render === 'raster' || render === 'canvas' ? { path, backend: render as Backend } : undefined
+  const all = new URLSearchParams(QUERY.test(id) ? query : '')
+  const [render, theme] = [all.get('render'), all.get('theme')]
+  return render === 'raster' || render === 'canvas' ? { path, backend: render as Backend, colors: { ...(theme && { theme }), ...(all.has('slots') && { slots: true }) } as Colors } : undefined
 }
 
 /** Reads some modules, and all that they import. */

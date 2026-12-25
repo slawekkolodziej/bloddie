@@ -183,6 +183,8 @@ pub const LINES: u32 = 1 << 21
 pub const PIXELS: u32 = 1 << 22
 /// The picture of what lies still, see raster/backdrop.blood. Drawing without it is right, too.
 pub const BACKDROP: u32 = 1 << 23
+/// Colors that slots and themes change, in blood/tiny.
+pub const SLOTS: u32 = 1 << 24
 
 /// Whether a part is in this build, for what every engine has.
 @inline pub fn built(part: u32) -> bool { BUILT & part != 0 }

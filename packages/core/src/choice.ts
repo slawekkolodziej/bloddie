@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { relative } from 'node:path'
 import { compile, FULL, together } from './compiled.ts'
-import type { Moment } from './convert.ts'
+import type { Colors, Moment } from './convert.ts'
 import { fontFiles, missingFonts, systemFonts, textIn, type FontFile, type Fonts, type FontUse, type Letters } from './fonts.ts'
 import { loader, shrinker } from './images.ts'
 import { ends, needsEngine, segmentOf, type Attributes, type Backend, type Render } from './elements.ts'
@@ -100,11 +100,11 @@ export function choices(options: BloddieOptions, host: () => Host) {
   let listed: FontFile[] | undefined
   const fonts = () => (listed ??= fontFiles(options.fonts, host().root))
 
-  const converted = kept(async (file, original, moment: Moment | undefined, segment: readonly number[] | undefined) => {
+  const converted = kept(async (file, original, moment: Moment | undefined, segment: readonly number[] | undefined, theme: string | undefined) => {
     const { source, sizes } = await slimmed(file)
-    return prepare(file, source, moment, { limits, segment, load: load(file), fonts: fonts(), original, sizes })
+    return prepare(file, source, moment, { limits, segment, load: load(file), fonts: fonts(), ...(theme && { theme }), original, sizes })
   })
-  const get = (file: string, attributes: Attributes) => converted(file, options.still === false ? undefined : momentOf(attributes), refusal(attributes) ? undefined : segmentOf(attributes))
+  const get = (file: string, attributes: Attributes) => converted(file, options.still === false ? undefined : momentOf(attributes), refusal(attributes) ? undefined : segmentOf(attributes), attributes.theme)
 
   const forced = ({ render }: Attributes) => render === 'css'
 
@@ -162,16 +162,17 @@ export function choices(options: BloddieOptions, host: () => Host) {
     return fresh
   }
 
-  const compiled = kept(async (file) => compile((await slimmed(file)).source, host().cache, load(file), fonts()))
+  const every = kept(async (file, _, colors: Colors) => compile((await slimmed(file)).source, host().cache, load(file), fonts(), colors))
+  const compiled = (file: string, { slots, theme }: Colors = {}) => every(file, { ...(slots && { slots }), ...(theme && { theme }) })
 
   /** What compiled imports ask for, and tags on the same page: all of them share one player, whichever chunk comes first. */
-  const shared = new Map<string, { path: string; backend: Backend }>()
-  const share = (path: string, backend: Backend) => void shared.set(`${backend} ${path}`, { path, backend })
+  const shared = new Map<string, { path: string; backend: Backend; colors: Colors }>()
+  const share = (path: string, backend: Backend, colors: Colors = {}) => void shared.set(`${backend} ${path} ${JSON.stringify(colors)}`, { path, backend, colors })
   let app: { backend: Backend; build: string } | undefined
   /** Decides which player that is, once all are known. `full`: one that can play whatever comes next. */
   async function settle(full = false) {
     const all = [...shared.values()]
-    const films = await Promise.all(all.map(async ({ path }) => (await compiled(path)).film))
+    const films = await Promise.all(all.map(async ({ path, colors }) => (await compiled(path, colors)).film))
     const both = all.flatMap((it, i) => (films[i] ? [{ ...it, film: films[i] }] : []))
     const { backend, build, notes } = together(both.map(({ film }) => film), both.map(({ backend }) => backend))
     notes.forEach((note, i) => note && warn(both[i]!.path, `is not for canvas, and gets the rasterizer: ${note}`))

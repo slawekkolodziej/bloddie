@@ -7,9 +7,9 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { deflateRawSync } from 'node:zlib'
-import { buildFor, BUILDS, partsOf } from '../../tiny/parts.ts'
+import { buildFor, BUILDS, hasSlots, partsOf } from '../../tiny/parts.ts'
 import { convert } from './apart.ts'
-import type { ConvertOptions, Film } from './convert.ts'
+import type { Colors, ConvertOptions, Film } from './convert.ts'
 import type { FontFile, FontUse } from './fonts.ts'
 import { keep } from './images.ts'
 import { asksToCompile, type Attributes, type Backend, type Render } from './elements.ts'
@@ -23,21 +23,21 @@ export type Plan = { backend: Backend; build: string; compiled: Compiled[]; note
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url))
 /** The page's side of the player and its element, a worker for each backend, and the wasm of each build. */
-export const runtime = (backend: Backend, build: string) => ({ page: `${dist}compiled/page.js`, worker: `${dist}compiled/${backend}.js`, wasm: `${dist}compiled/${build}.wasm` })
+export const runtime = (backend: Backend, build: string) => ({ page: `${dist}compiled/page.js`, worker: `${dist}compiled/${backend}${hasSlots(build) ? '-slots' : ''}.js`, wasm: `${dist}compiled/${build.replace(/^clock.*/, 'clock')}.wasm` })
 
 let version: string | undefined
 const hashOf = (...parts: (string | Uint8Array)[]) => parts.reduce((hash, part) => hash.update(part), createHash('sha256')).digest('hex').slice(0, 16)
 
 /** Compiles a file, or takes what an earlier build has left in `cache`. It can take seconds. */
-export async function compile(source: Uint8Array, cache: string, load: NonNullable<ConvertOptions['load']>, files: FontFile[] = []): Promise<Compiled> {
+export async function compile(source: Uint8Array, cache: string, load: NonNullable<ConvertOptions['load']>, files: FontFile[] = [], colors: Colors = {}): Promise<Compiled> {
   version ??= hashOf(readFileSync(`${dist}precompile.wasm`), readFileSync(fileURLToPath(import.meta.url)))
   const listed = hashOf(JSON.stringify(files))
-  const kept = join(cache, `${hashOf(source, version)}.json`)
+  const kept = join(cache, `${hashOf(source, version, ...(colors.slots || colors.theme ? [JSON.stringify([colors.slots, colors.theme])] : []))}.json`)
   try {
-    const { images, data, facts, problem, fonts, among } = JSON.parse(readFileSync(kept, 'utf8'))
+    const { images, data, facts, stiff, problem, fonts, among } = JSON.parse(readFileSync(kept, 'utf8'))
     // Images in files of their own can change without the animation, and so can fonts.
     if ((among ?? listed) === listed && (await Promise.all(Object.entries(images).map(async ([path, hash]) => hashOf((await load(path)) ?? '') === hash))).every(Boolean)) {
-      return { ...(problem ? { problem } : { film: { data: Buffer.from(data, 'base64'), facts } }), ...(fonts && { fonts }) }
+      return { ...(problem ? { problem } : { film: { data: Buffer.from(data, 'base64'), facts, ...(stiff && { stiff }) } }), ...(fonts && { fonts }) }
     }
   } catch {
     // The first time.
@@ -50,6 +50,7 @@ export async function compile(source: Uint8Array, cache: string, load: NonNullab
     const { film, filmProblem, fonts } = await convert(source, {
       film: true,
       fonts: files,
+      ...colors,
       load: async (path) => {
         const image = await load(path)
         images[path] = hashOf(image ?? '')
@@ -61,19 +62,37 @@ export async function compile(source: Uint8Array, cache: string, load: NonNullab
   } catch (error) {
     done = { problem: (error as Error).message }
   }
-  keep(kept, JSON.stringify({ images, among, fonts: done.fonts, ...(done.film ? { data: Buffer.from(done.film.data).toString('base64'), facts: done.film.facts } : { problem: done.problem }) }))
+  keep(kept, JSON.stringify({ images, among, fonts: done.fonts, ...(done.film ? { data: Buffer.from(done.film.data).toString('base64'), facts: done.film.facts, stiff: done.film.stiff } : { problem: done.problem }) }))
   return done
 }
 
 /** What only the live player has. Any of it in the scripts of a page that reach for its animations counts. */
 const LIVE = [
-  [/\bsetSlot\b/, 'setSlot()'],
-  [/\bthemes?\b/, 'a theme'],
   [/\bwarnings\b/, 'its warnings'],
   [/\.src\s*=(?!=)|\bsetAttribute\(\s*["'`]src\b/, 'another src'],
 ] as const
 
 const find = (code: string) => LIVE.find(([rule]) => rule.test(code))?.[1]
+
+const handlersOf = (attributes: Attributes) => Object.keys(attributes).filter((name) => /^on/.test(name)).map((name) => attributes[name]).join('\n')
+
+/** What the scripts of a page say that may be about the colors of an animation, and its colors. */
+export function colorsOf({ code }: Pick<Said, 'code'>, attributes: Attributes) {
+  const about = [handlersOf(attributes), mention(code, attributes) ? code : ''].join('\n')
+  const slots = /\b(setSlot|themes?)\b/.test(about)
+  return { about, colors: { ...(attributes.theme && { theme: attributes.theme }), ...(slots && { slots }) } satisfies Colors }
+}
+
+/** Why scripts need the live player for an animation, by the slots and themes that change more than its colors. */
+export function stiffness({ stiff }: Film, about: string) {
+  if (!stiff) return
+  const names = [...about.matchAll(/\bsetSlot\b(?:\s*\(\s*(["'`])((?:(?!\1)[^$\\])*)\1)?/g)].map(([, , name]) => name)
+  const slot = stiff.slots.find((slot) => names.some((name) => name === undefined || name === slot))
+  if (slot !== undefined) return `a script needs it for setSlot(), as the slot "${slot}" is not only for colors that never change`
+  // Only one that has its name in the script is known to be another.
+  const rest = about.replace(/\btheme["'`]?\s*[,:=]\s*(["'`])((?:(?!\1)[^$\\])*)\1|\bremoveAttribute\(\s*(["'`])theme\3/g, (text, _, name) => (stiff.themes.includes(name) ? text : ''))
+  if (stiff.themes.length && /\bthemes?\b/.test(rest)) return `a script needs it for the theme "${stiff.themes[0]}", which changes more than colors`
+}
 
 /** Why the scripts of a page need the live player for these elements. */
 export function scriptNeeds({ code, engine }: Pick<Said, 'code' | 'engine'>, all: Attributes[]) {
@@ -87,8 +106,7 @@ export function scriptNeeds({ code, engine }: Pick<Said, 'code' | 'engine'>, all
 /** The same for an element, without a look at the file. */
 function attributesNeed(attributes: Attributes) {
   if (attributes.render === 'engine') return 'as asked'
-  if (attributes.theme) return 'it has a theme'
-  const live = find(Object.keys(attributes).filter((name) => /^on/.test(name)).map((name) => attributes[name]).join('\n'))
+  const live = find(handlersOf(attributes))
   return live && `its handlers need it for ${live}`
 }
 
@@ -123,14 +141,14 @@ export async function plan(all: { name: string; attributes: Attributes; compile(
 /** One player for some files: where one needs the rasterizer, all get it. */
 export function together(films: Film[], wanted: Backend[]) {
   const notes = films.map(({ facts }, i) => (wanted[i] === 'canvas' ? canvasProblem(facts) : undefined))
-  if (wanted.every((backend) => backend === 'canvas') && !notes.some(Boolean)) return { backend: 'canvas' as Backend, build: 'clock', notes }
+  if (wanted.every((backend) => backend === 'canvas') && !notes.some(Boolean)) return { backend: 'canvas' as Backend, build: films.some(({ facts }) => facts.slots) ? 'clock-slots' : 'clock', notes }
   return { backend: 'raster' as Backend, build: buildFor(...films.map(({ facts }) => facts)), notes: notes.map((note, i) => note ?? (wanted[i] === 'canvas' ? 'another animation needs the rasterizer' : undefined)) }
 }
 
 /** The builds with everything, for development. */
-export const FULL = { raster: 'all', canvas: 'clock' }
+export const FULL = { raster: 'all-slots', canvas: 'clock-slots' }
 /** Whether a build can play a file. */
-export const plays = (build: string, { facts }: Film) => build === 'clock' ? !canvasProblem(facts) : partsOf(facts).every((part) => BUILDS[build]!.includes(part))
+export const plays = (build: string, { facts }: Film) => /^clock/.test(build) ? !canvasProblem(facts) && (!facts.slots || hasSlots(build)) : partsOf(facts).every((part) => BUILDS[build]!.includes(part))
 
 /**
  * Up to how much of each the browser's 2D canvas gets. By what differed in Chromium, Firefox or Safari, or took them too
@@ -148,4 +166,5 @@ const CANVAS: Record<string, [number, string]> = {
 }
 
 /** Why the browser's canvas would show a file wrongly, or too slowly. */
-export const canvasProblem = (facts: Film['facts']): string | undefined => Object.entries(CANVAS).find(([name, [most]]) => (facts[name] ?? 0) > most)?.[1][1]
+export const canvasProblem = (facts: Film['facts']): string | undefined =>
+  facts.slots && facts.image ? 'it has images, and slots that change' : Object.entries(CANVAS).find(([name, [most]]) => (facts[name] ?? 0) > most)?.[1][1]

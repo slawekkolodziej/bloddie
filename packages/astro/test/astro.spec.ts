@@ -207,7 +207,7 @@ test('in development the engine plays islands, too', async ({ page: tab }) => {
 test('a page whose component needs the engine and whose island does not is not built', async ({ browserName }) => {
   test.skip(browserName !== 'chromium', 'needs no browser')
   const { config } = await make('react-both', { index: withIslands.replace('id="line"', 'id="line" theme="dark"') }, {}, islands)
-  await expect(listen(() => build(config))).rejects.toThrow(/with "render=raster", which brings the player for compiled files, but the animations in the HTML .*: it has a theme/)
+  await expect(listen(() => build(config))).rejects.toThrow(/with "render=raster", which brings the player for compiled files, but the animations in the HTML .*: it has no theme "dark"/)
 })
 
 test('a page made on demand has the player, or CSS if the import asks for it', async ({ page: tab }) => {

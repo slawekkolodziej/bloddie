@@ -18,10 +18,12 @@ priv const KEY_WORK: f32 = 2500.0
 priv const MOST_BYTES: u64 = 400_000_000
 
 /// A line that says what is in the file, and the file. To be called before what draws `j.anim`.
-pub fn film(h: u64) -> i32 {
+///
+/// With `slots`, the colors of slots can change in it; see `slots.blood` for what that is about.
+pub fn film(h: u64, slots: bool) -> i32 {
     with_job(h) { mut j =>
         if prepared(mut j) is .Some(reason) { return unfit(mut j, reason) }
-        match (move try film_of(mut j)) {
+        match (move try film_of(mut j, slots)) {
             .Ok(all) => { j.out = move all; j.out.len().to_i32() }
             .Err(flat.Unfit { reason }) => unfit(mut j, reason)
         }
@@ -40,7 +42,7 @@ pub fn listing(h: u64) -> i32 {
     }
 }
 
-priv fn film_of(mut j: Job) -> Vec<u8> fails { flat.Unfit } {
+priv fn film_of(mut j: Job, slots: bool) -> Vec<u8> fails { flat.Unfit } {
     let known: Vec<f32> = []
     let (finer, work) = (1.0f32, 0.0f32)
     for round in 0..ROUNDS {
@@ -63,7 +65,7 @@ priv fn film_of(mut j: Job) -> Vec<u8> fails { flat.Unfit } {
             for name in c.keys_view() { s.push(" $name=${c.get_cloned(name) ?? 0}") }
             s.push("\n")
             let all = std.slice.to_vec(std.bytes.of_str(s))
-            all.append_copy(file)
+            all.append_copy(if slots { opened(mut j, scene, pictures, known, finer) } else { file })
             return all
         }
         // Not here and there, but wherever something moves.

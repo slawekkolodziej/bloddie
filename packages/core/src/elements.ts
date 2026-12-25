@@ -50,7 +50,6 @@ export function segmentOf({ segment }: Attributes): readonly number[] | undefine
 export function needsEngine(attributes: Attributes) {
   if (attributes.autoplay === undefined) return 'without autoplay a script has to start it'
   if (Object.keys(attributes).some((name) => /^on/.test(name))) return 'a script listens to it'
-  if (attributes.theme) return 'it has a theme'
   if (attributes.fit === 'fill') return 'fit="fill" stretches it'
   if (!segmentOf(attributes)) return 'its segment is a marker'
   if (!/^(display)?$/.test(attributes['frame-rate'] ?? '')) return 'it has a frame rate of its own'

@@ -1,0 +1,170 @@
+/// Slots in compiled files. One that is only for colors that never change can get another: these are three numbers in
+/// the file. Which ones shows a second file, of the same animation with other colors in its slots: it has to be the same
+/// but for those. All other slots keep their values, and whoever wants to change them needs the engine.
+namespace precompile
+
+/// The properties that have a slot for a color, with its name.
+priv fn inks(c: model.Comp) -> Vec<model.Prop> {
+    let all: Vec<model.Prop> = []
+    for s in c.shapes {
+        let color = match s.kind { .Fill { color, .. } => color, .Stroke { color, .. } => color, _ => continue }
+        if color.slot != model.NONE && color.dims >= 3 && color.is_static() { all.push(color) }
+    }
+    all
+}
+
+priv fn bytes_at(c: model.Comp, p: model.Prop) -> [i32; 3] {
+    let out: [i32; 3] = [0; 3]
+    for i in 0..3u64 { out[i] = (c.nums[p.at.to_u64() + i] / flat.BYTE).round().to_i32() }
+    out
+}
+
+/// A color that slot `k` never has: none of its numbers is the same as in `own`, or in that of another slot.
+priv fn strange(k: u64, own: [i32; 3]) -> [i32; 3] {
+    let out: [i32; 3] = [0; 3]
+    for i in 0..3u64 {
+        let x = ((k * 2 + 1) * 37 % 251).to_i32()
+        out[i] = if x == own[i] { 255 - x } else { x }
+    }
+    out
+}
+
+/// Puts a theme on before anything else is asked. `UNFIT` if there is none with this name.
+pub fn theme(h: u64, name: [u8]) -> i32 {
+    with_job(h) { mut j =>
+        let comp = j.anim.comp.clone()
+        if !((try j.anim.slots.wear(mut comp, name)).ok() ?? false) { return unfit(mut j, "it has no theme \"${std.text.from_utf8_lossy(name)}\"") }
+        // Those that were found are where they were.
+        for i in 0..std.num.min(comp.images.len(), j.anim.comp.images.len()) { if j.anim.comp.images[i].data.len == 0 { comp.images[i].data = model.Span { at: 0, len: 0 } } }
+        j.anim.comp = move comp
+        0
+    }
+}
+
+/// What became of the slots in the last `film` that was to have them. A line each, with tabs: `slot`, a name, its color
+/// without a theme, and where that is in the file; `other` and the name of a slot that cannot change; `wear`, a theme,
+/// a slot and its color; `theme`, the name of one that can be put on; `lost`, of one that cannot; `initial`, that of the one that is.
+pub fn slots(h: u64) -> i32 { with_job(h) { mut j => let s = j.named; answer(mut j, s) } }
+
+/// The file of `scene`, with places for the colors in slots.
+priv fn opened(mut j: Job, scene: flat.Scene, pictures: Vec<flat.Picture>, known: Vec<f32>, finer: f32) -> Vec<u8> {
+    let (file, places) = flat.write_open(scene, pictures)
+    let used = inks(j.anim.comp)
+    let names: Vec<Vec<u8>> = []
+    for p in used { let name = std.slice.to_vec(j.anim.comp.names.at(p.slot)); if !names.contains(name) { names.push(name) } }
+    // A slot may also be for something else.
+    let all = j.anim.slots.names()
+    let others: Vec<Vec<u8>> = []
+    for name in all { if !names.contains(name) && !others.contains(name) { others.push(name.clone()) } }
+    for k in 0..names.len() {
+        let (n, m) = (0u64, 0u64)
+        for name in all { if name == names[k] { n += 1 } }
+        for p in used { if j.anim.comp.names.at(p.slot) == names[k] { m += 1 } }
+        if n != m || names[k].contains(9) || names[k].contains(10) { others.push(names[k].clone()) }
+    }
+    names.retain { name => !others.contains(name) }
+
+    let s = ""
+    let at: Vec<Vec<u64>> = [[] for _ in names]
+    if (try found(j, scene, pictures, known, finer, names, file, places, mut at)).ok() is .Some(true) {
+        themes(mut j, names, at, mut s)
+    } else { for name in names { others.push(name.clone()) } }
+    for name in others { s.push("other\t${one_line(std.text.from_utf8_lossy(name))}\n") }
+    j.named = s
+    if names.is_empty() { flat.write(scene, pictures) } else { file }
+}
+
+/// Looks for the places of each slot, and answers whether nothing else depends on them.
+priv fn found(j: Job, scene: flat.Scene, pictures: Vec<flat.Picture>, known: Vec<f32>, finer: f32, names: Vec<Vec<u8>>, file: Vec<u8>, places: Vec<u64>, mut at: Vec<Vec<u64>>) -> bool fails { flat.Unfit } {
+    if names.is_empty() { return true }
+    let comp = j.anim.comp.clone()
+    let pairs: Vec<([i32; 3], [i32; 3], u64)> = []
+    for p in inks(comp) {
+        for k in 0..names.len() {
+            if comp.names.at(p.slot) != names[k] { continue }
+            let own = bytes_at(j.anim.comp, p)
+            let other = strange(k, own)
+            for i in 0..3u64 { comp.nums[p.at.to_u64() + i] = other[i].to_f32() / 255.0 }
+            pairs.push((own, other, k))
+        }
+    }
+    let work: f32 = 0.0
+    let (file2, places2) = flat.write_open(scene_of(comp, known, finer, mut work)?, pictures)
+    if file.len() != file2.len() || places != places2 { return false }
+    let next: u64 = 0
+    let i: u64 = 0
+    while i < file.len() {
+        if next < places.len() && places[next] == i {
+            next += 1
+            i += 6
+            let (a, b) = (color_at(file, i - 6), color_at(file2, i - 6))
+            if a == b { continue }
+            let k = names.len()
+            for (own, other, slot) in pairs {
+                if other != b { continue }
+                if own != a || (k < names.len() && k != slot) { return false }
+                k = slot
+            }
+            if k == names.len() { return false }
+            at[k].push(i - 6)
+        } else { if file[i] != file2[i] { return false }; i += 1 }
+    }
+    // What shines through or blends may still be another sum.
+    let pair = Pair.new(comp, file2)
+    for (_, x) in differences(mut pair, MOMENTS, 0) { if x > 1.0 { return false } }
+    true
+}
+
+priv fn color_at(file: [u8], at: u64) -> [i32; 3] {
+    let out: [i32; 3] = [0; 3]
+    for i in 0..3u64 { out[i] = ((file[at + i * 2] & 127).to_i32() | (file[at + i * 2 + 1].to_i32() << 7)) / 2 }
+    out
+}
+
+/// Writes the slots, and the colors that each theme has for them. Themes that change anything else are left out.
+priv fn themes(mut j: Job, names: Vec<Vec<u8>>, at: Vec<Vec<u64>>, mut s: str) {
+    let initial = j.anim.slots.worn()
+    let all: Vec<Vec<u8>> = [[]]
+    for i in 0..j.anim.slots.themes.len() { all.push(std.slice.to_vec(j.anim.slots.themes.at(i.to_u32()))) }
+    let comp = j.anim.comp.clone()
+    let (plain, rest): (Vec<[i32; 3]>, model.Comp) = ([], comp.clone())
+    // With the one that the file starts with, whatever it is, everything has to be as it was compiled.
+    let same = false
+    for t in all {
+        let ok = (try j.anim.slots.wear(mut comp, t)).ok() ?? false
+        let colors: Vec<[i32; 3]> = [[0; 3] for _ in names]
+        let bare = comp.clone()
+        for p in inks(comp) {
+            for k in 0..names.len() { if comp.names.at(p.slot) == names[k] { colors[k] = bytes_at(comp, p) } }
+            for i in 0..3u64 { bare.nums[p.at.to_u64() + i] = 0.0 }
+        }
+        if t.is_empty() {
+            for k in 0..names.len() { s.push("slot\t${std.text.from_utf8_lossy(names[k])}\t${colors[k][0]},${colors[k][1]},${colors[k][2]}\t${listed(at[k])}\n") }
+            plain = colors
+            rest = move bare
+            continue
+        }
+        let name = one_line(std.text.from_utf8_lossy(t))
+        if !ok || !is_same(bare, rest) { s.push("lost\t$name\n"); continue }
+        if t == initial { same = true }
+        s.push("theme\t$name\n")
+        for k in 0..names.len() { if colors[k] != plain[k] { s.push("wear\t$name\t${std.text.from_utf8_lossy(names[k])}\t${colors[k][0]},${colors[k][1]},${colors[k][2]}\n") } }
+    }
+    if same { s.push("initial\t${one_line(std.text.from_utf8_lossy(initial))}\n") }
+    // Without it the file would have to look otherwise.
+    if !same && !initial.is_empty() { s = "" ; for name in names { s.push("other\t${std.text.from_utf8_lossy(name)}\n") } }
+    let _ = (try j.anim.slots.wear(mut comp, initial)).ok()
+}
+
+priv fn listed(all: Vec<u64>) -> str {
+    let s = ""
+    for x in all { s.push("${if s.is_empty() { "" } else { "," }}$x") }
+    s
+}
+
+/// Whether two states of an animation have the same numbers and texts.
+priv fn is_same(a: model.Comp, b: model.Comp) -> bool {
+    if a.nums != b.nums || a.keys != b.keys || a.names.len() != b.names.len() || a.shapes.len() != b.shapes.len() { return false }
+    for i in 0..a.names.len() { if a.names.at(i.to_u32()) != b.names.at(i.to_u32()) { return false } }
+    true
+}
