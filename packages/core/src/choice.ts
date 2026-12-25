@@ -20,8 +20,8 @@ export interface BloddieOptions {
    */
   render?: Render
   /**
-   * PNG and JPEG images in animations get smaller if the project has `sharp`: without loss as WebP where that is about as small,
-   * else as AVIF of this quality, 75 if it is left out. `'lossless'` never takes the second, and `false` leaves them alone.
+   * PNG and JPEG images in animations get smaller: without loss as WebP where that is about as small, else as AVIF of this
+   * quality, 80 if it is left out. `'lossless'` never takes the second, and `false` leaves them alone.
    */
   images?: Images
 }
@@ -46,9 +46,7 @@ const STILL: Limits = { inline: 4096, most: 40_000 }
  */
 const CSS: CssLimits = { most: 10_240, page: 30_720, elements: 25, area: 8 }
 
-/** What is left of 863 PNG and JPEG images of websites. */
-const TYPICAL = 0.35
-const QUALITY = 75
+const QUALITY = 80
 
 export interface Host {
   /** The folder of the project. */
@@ -82,6 +80,8 @@ export function choices(options: BloddieOptions, host: () => Host) {
   const images = () => (shrinking ??= shrinker(options.images ?? QUALITY, host()))
   /** What everything else starts from. */
   const slimmed = kept((file, source) => images().slim(source).catch(() => ({ source, sizes: { before: 0, after: 0 } })))
+  /** Starts with the images of a file, which other threads can do while this one is busy. */
+  const ahead = (file: string) => void slimmed(file)
   const load = (file: string) => loader(file, images().shrink)
 
   const converted = kept(async (file, original, moment: Moment | undefined, segment: readonly number[] | undefined) => {
@@ -126,13 +126,8 @@ export function choices(options: BloddieOptions, host: () => Host) {
 
   /** The lines that are new since the last time. */
   let told = new Set<string>()
-  /** Whether it has said what `sharp` would do. */
-  let advised = false
   function report() {
     const all = new Set(reports)
-    const missed = shrinking?.missed()
-    if (missed && !advised) all.add(`${kb(missed)} of PNG and JPEG images stay as they are. With "sharp" in the project they would take about ${kb(missed * TYPICAL)}; "images: false" says that they should stay.`)
-    advised ||= !!missed
     const fresh = [...all].filter((line) => !told.has(line))
     told = all
     reports.clear()
@@ -155,5 +150,5 @@ export function choices(options: BloddieOptions, host: () => Host) {
     return (app = { backend, build: full ? FULL[backend] : build })
   }
 
-  return { limits, share, shared, settle, app: () => app, page: css.page, render: options.render ?? 'raster', name, forced, get, compile: compiled, objection, tell, warn, report }
+  return { limits, share, shared, settle, app: () => app, page: css.page, render: options.render ?? 'raster', name, forced, ahead, get, compile: compiled, objection, tell, warn, report }
 }
