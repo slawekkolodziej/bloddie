@@ -22,6 +22,7 @@ priv struct Net {
 priv fn Net.rest(n: Net, x: u64, y: u64) -> geom.Vec2 { geom.vec2(n.from.x + x.to_f32() * n.size.x, n.from.y + y.to_f32() * n.size.y) }
 
 @inline
+@overflow(wrap)
 priv fn Net.uses(n: Net, x: u64, y: u64) -> bool { x < n.w && y < n.h && (n.used[y] >> x.to_u32()) & 1 != 0 }
 
 /// A net over `r` that nothing has moved yet.

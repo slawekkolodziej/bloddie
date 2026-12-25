@@ -38,7 +38,6 @@ priv fn new_noise(v: [f32]) -> Noise {
 }
 
 /// Fills the tables for the pixels of `area`.
-@overflow(wrap)
 priv fn table_noise(mut n: Noise, area: Area, mut out: Vec<u8>) {
     out.clear()
     table_more(mut n, area, mut out)
