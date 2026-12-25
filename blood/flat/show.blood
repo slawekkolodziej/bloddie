@@ -4,6 +4,7 @@ namespace flat
 pub fn show(s: Scene) -> str {
     let out = "${s.width} x ${s.height}, ${s.first} to ${s.last} at ${s.fps}\n"
     for n in s.nodes { show_node(mut out, s, n, "") }
+    for i in 0..s.paths.len() { if !s.paths[i].pts.is_fixed() { out.push("path $i: ${show_all(Tracks { all: [s.paths[i].pts.clone()] })}\n") } }
     for i in 0..s.links.len() {
         let l = s.links[i]
         out.push("link $i: anchor ${show_all(l.anchor)} pos ${show_all(l.pos)} scale ${show_all(l.scale)} turn ${show_all(l.turn)} skew ${show_all(l.skew)}\n")
@@ -16,7 +17,7 @@ priv fn show_all(g: Tracks) -> str {
     for t in g.all {
         out.push("[")
         for i in 0..std.num.min(t.keys.len(), 12) {
-            if t.keys.len() > 1 { out.push(" @${t.keys[i].t}") }
+            if t.keys.len() > 1 { out.push(" @${t.keys[i].t}"); if t.keys[i].ease is .Curve { x1, y1, x2, y2 } { out.push("~$x1,$y1,$x2,$y2") } else if t.keys[i].ease == .Hold { out.push("=") } }
             for k in 0..std.num.min(t.d, 8) { out.push(" ${round_to(t.v[i * t.d + k], 1000.0)}") }
         }
         out.push(" ]")

@@ -67,7 +67,8 @@ pub fn Stage.settle(mut s: Stage, comp: model.Comp) {
         settle(mut c, all)
         s.clock_ids.insert(key, s.hints.len())
         s.hints.push(std.mem.take(mut c.hints))
-        c.t = []
+        // Where time does not just go on, [[Stage.moments]] has to look for them.
+        if c.k != 0.0 { c.t = [] }
         s.clocks.insert(key, move c)
     }
 }
@@ -174,16 +175,38 @@ pub fn Stage.moments(move s: Stage, comp: model.Comp, first: f32, last: f32, mos
     s.settle(comp)
     let seen: Set<i64> = Set.new()
     let out: Vec<f32> = []
+    // What holds is no curve, so the hints lack it, but it ends as suddenly as a layer.
+    let events: Vec<f32> = [k.t for k in comp.keys if k.hold]
+    for l in comp.layers { events.push(l.in_point); events.push(l.out_point) }
+    events.sort_by { a, b => if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+    events.dedup()
     for key in s.clocks.keys_view() {
         let .Some(c) = s.clocks.get_view(key) else { continue }
-        if c.k == 0.0 { continue }
         let all: Vec<f32> = []
+        if c.k == 0.0 { crossed(c.t, events, most, mut all) } else {
+            for t in events { all.push((t - c.c) / c.k) }
+        }
         for h in s.hints[clock_of(s, key)] { all.push(h.from); all.push(h.to) }
-        for l in comp.layers { all.push((l.in_point - c.c) / c.k); all.push((l.out_point - c.c) / c.k) }
         for t in all {
             if !(t > first && t < last) || (t - t.round()).abs() < 0.02 || out.len() >= most { continue }
             if seen.insert((t * 64.0).round().to_i64()) { out.push(t) }
         }
     }
     out
+}
+
+/// When a clock that goes its own way, faster, slower or back, is at one of `events`, which are in order.
+priv fn crossed(clock: Vec<geom.Vec2>, events: [f32], most: u64, mut out: Vec<f32>) {
+    for i in 1..clock.len() {
+        let (a, b) = (clock[i - 1], clock[i])
+        if a.y == b.y { continue }
+        let (low, high) = (geom.min(a.y, b.y), geom.max(a.y, b.y))
+        let (lo, hi) = (0u64, events.len())
+        while lo < hi { let mid = (lo + hi) / 2; if events[mid] < low { lo = mid + 1 } else { hi = mid } }
+        while lo < events.len() && events[lo] <= high {
+            if out.len() >= most * 4 { return }
+            out.push(a.x + (b.x - a.x) * (events[lo] - a.y) / (b.y - a.y))
+            lo += 1
+        }
+    }
 }

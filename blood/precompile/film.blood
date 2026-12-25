@@ -2,8 +2,18 @@
 /// needs a build with `dlist.PENS`, or strokes are shapes.
 namespace precompile
 
-/// How often it may try again with the moments that were off.
-priv const ROUNDS: u64 = 4
+/// How often it may try again, with the moments that were off and more between all others.
+priv const ROUNDS: u64 = 5
+/// How often the picture may get other parts for it to find out when exactly.
+priv const MOST_TURNS: u64 = 60
+priv const OTHER: f32 = 1e9
+/// Around how many moments that were off it looks closer in each round.
+priv const MOST_SOUGHT: u64 = 40
+/// It does not try again after so many points and numbers, which take some seconds. What the evaluator draws of a
+/// moment counts, so the same file has the same end on every machine.
+priv const MOST_WORK: f32 = 1e8
+/// What it takes to find one key of a transform.
+priv const KEY_WORK: f32 = 2500.0
 /// Bytes for all moments together. The largest animation of the corpus takes 160 million.
 priv const MOST_BYTES: u64 = 400_000_000
 
@@ -23,7 +33,8 @@ pub fn film(h: u64) -> i32 {
 pub fn listing(h: u64) -> i32 {
     with_job(h) { mut j =>
         if prepared(mut j) is .Some(reason) { return unfit(mut j, reason) }
-        match (move try scene_of(j.anim.comp, [])) {
+        let work: f32 = 0.0
+        match (move try scene_of(j.anim.comp, [], 1.0, mut work)) {
             .Ok(scene) => answer(mut j, flat.show(scene))
             .Err(flat.Unfit { reason }) => unfit(mut j, reason)
         }
@@ -32,18 +43,20 @@ pub fn listing(h: u64) -> i32 {
 
 priv fn film_of(mut j: Job) -> Vec<u8> fails { flat.Unfit } {
     let known: Vec<f32> = []
+    let (finer, work) = (1.0f32, 0.0f32)
     for round in 0..ROUNDS {
-        let scene = scene_of(j.anim.comp, known)?
+        let scene = scene_of(j.anim.comp, known, finer, mut work)?
+        work += flat.keys_of(scene).to_f32() * KEY_WORK
         let pictures = pictures_of(j, scene)?
         let total: u64 = 0
         for p in pictures { total += p.data.len() }
         let file = flat.write(scene, pictures)
         let pair = Pair.new(j.anim.comp, file)
-        let (off, when) = (0.0f32, 0.0f32)
+        let (off, when, bad) = (0.0f32, 0.0f32, 0u32)
         for (t, x) in differences(mut pair, MOMENTS, round) {
             if x > off { off = x; when = t }
             // Something happens there that the samples have missed.
-            if x > 1.0 { known.push(t) }
+            if x > 1.0 { known.push(t); bad += 1 }
         }
         if off <= 1.0 {
             let s = "images=$total off=$off rounds=${round + 1} area=${pair.area / pair.shown} layers=${pair.layers / pair.shown}"
@@ -54,9 +67,68 @@ priv fn film_of(mut j: Job) -> Vec<u8> fails { flat.Unfit } {
             all.append_copy(file)
             return all
         }
-        if round + 1 == ROUNDS { fail flat.Unfit { reason: "it looks different: $off at $when" } }
+        // Not here and there, but wherever something moves.
+        if bad > 5 && finer < 4.0 { finer *= 2.0 }
+        if round + 1 == ROUNDS || work > MOST_WORK { fail flat.Unfit { reason: "it looks different: $off at $when" } }
     }
     []
+}
+
+priv fn ordered(a: f32, b: f32) -> std.Ordering { if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+
+/// Finds out when between two of the moments something jumps, near `t` where the file was wrong: always the half in
+/// which more happens. If nothing jumps, some more moments there do no harm.
+priv fn sought(mut ev: eval.Evaluator, mut comp: model.Comp, frames: Vec<f32>, t: f32, mut more: Vec<f32>) {
+    let (lo, hi) = (0u64, frames.len())
+    while lo < hi { let mid = (lo + hi) / 2; if frames[mid] < t { lo = mid + 1 } else { hi = mid } }
+    let from = if lo == 0 { comp.in_point } else { frames[lo - 1] }
+    let to = if lo == frames.len() { comp.out_point - 0.002 } else { frames[lo] }
+    let (w, h) = (geom.max(comp.width, 1.0).round().to_u32(), geom.max(comp.height, 1.0).round().to_u32())
+    let (a, c) = (dlist.List.new(), dlist.List.new())
+    ev.frame(mut comp, from + 0.0003, geom.IDENTITY, w, h, mut a)
+    ev.frame(mut comp, to, geom.IDENTITY, w, h, mut c)
+    halved(mut ev, mut comp, from, to, move a, move c, mut more)
+}
+
+/// The same for two frames of which the second has other parts, unless they come with the frame.
+priv fn turned(mut ev: eval.Evaluator, mut comp: model.Comp, from: f32, to: f32, gap: f32, mut more: Vec<f32>) {
+    let (w, h) = (geom.max(comp.width, 1.0).round().to_u32(), geom.max(comp.height, 1.0).round().to_u32())
+    let (a, c) = (dlist.List.new(), dlist.List.new())
+    ev.frame(mut comp, from + 0.0003, geom.IDENTITY, w, h, mut a)
+    ev.frame(mut comp, to - gap, geom.IDENTITY, w, h, mut c)
+    if change(a, c) >= OTHER { halved(mut ev, mut comp, from, to - gap, move a, move c, mut more) }
+}
+
+priv fn halved(mut ev: eval.Evaluator, mut comp: model.Comp, first: f32, last: f32, move before: dlist.List, move after: dlist.List, mut more: Vec<f32>) {
+    let (w, h) = (geom.max(comp.width, 1.0).round().to_u32(), geom.max(comp.height, 1.0).round().to_u32())
+    let (from, to, a, b, c) = (first, last, before, dlist.List.new(), after)
+    while to - from > 0.01 {
+        let mid = (from + to) * 0.5
+        ev.frame(mut comp, mid, geom.IDENTITY, w, h, mut b)
+        more.push(mid)
+        if change(a, b) > change(b, c) { to = mid; std.mem.swap(mut b, mut c) } else { from = mid; std.mem.swap(mut a, mut b) }
+    }
+}
+
+/// How much is different in two lists, in units of the picture or 255ths of a color, or a lot if they are made of other things.
+priv fn change(a: dlist.List, b: dlist.List) -> f32 {
+    if a.ops.len() != b.ops.len() || a.nums.len() != b.nums.len() || a.path.pts.len() != b.path.pts.len() || a.path.verbs != b.path.verbs { return OTHER }
+    let most: f32 = 0.0
+    for i in 0..a.nums.len() { most = geom.max(most, (a.nums[i] - b.nums[i]).abs()) }
+    for i in 0..a.path.pts.len() { let d = a.path.pts[i].sub(b.path.pts[i]); most = geom.max(most, geom.max(d.x.abs(), d.y.abs())) }
+    for i in 0..a.ops.len() {
+        let d = match (a.ops[i], b.ops[i]) {
+            (.Pop { alpha: x, .. }, .Pop { alpha: y, .. }) => (x - y).abs()
+            (.Image { alpha: x, .. }, .Image { alpha: y, .. }) => (x - y).abs()
+            (.Fill { paint: x, .. }, .Fill { paint: y, .. }) => match (a.paints[x], b.paints[y]) {
+                (.Solid { color: x }, .Solid { color: y }) => geom.max(geom.max((x.r - y.r).abs(), (x.g - y.g).abs()), geom.max((x.b - y.b).abs(), (x.a - y.a).abs()))
+                _ => 0.0
+            }
+            _ => 0.0
+        }
+        most = geom.max(most, d * 255.0)
+    }
+    most
 }
 
 /// What the evaluator draws at these moments, for `each`.
@@ -66,7 +138,8 @@ priv fn draw_all(mut ev: eval.Evaluator, mut comp: model.Comp, times: Vec<f32>, 
     for i in 0..times.len() {
         // A little later, so that rounding does not make it the moment before.
         let whole = i == 0 || times[i] - times[i - 1] < gap * 1.2
-        ev.frame(mut comp, if whole { times[i] + 0.0003 } else { times[i] }, geom.IDENTITY, w, h, mut l)
+        // But nothing comes after the last.
+        ev.frame(mut comp, if whole && i + 1 < times.len() { times[i] + 0.0003 } else { times[i] }, geom.IDENTITY, w, h, mut l)
         if !each(times[i], l) { return false }
     }
     true
@@ -74,34 +147,59 @@ priv fn draw_all(mut ev: eval.Evaluator, mut comp: model.Comp, times: Vec<f32>, 
 
 /// Moments, and one `gap` before each to tell a jump from a move.
 priv fn times_of(comp: model.Comp, move whole: Vec<f32>, gap: f32) -> Vec<f32> {
-    whole.sort_by { a, b => if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+    whole.sort_by(ordered)
     let out: Vec<f32> = []
     for t in whole {
-        if out.len() > 0 && t - gap > out[out.len() - 1] + gap { out.push(t - gap) }
+        if out.len() > 0 {
+            let before = t - out[out.len() - 1]
+            if before < 0.001 { continue }
+            // Closer, where that is close already: what tells them apart is how much closer it is.
+            if before > gap * 2.0 { out.push(t - gap) } else if before > gap * 1.2 { out.push(t - before * 0.125) }
+        }
         out.push(t)
     }
     out.push(comp.out_point - 0.002)
     out
 }
 
-/// `known` are moments to look at besides those that are found.
-priv fn scene_of(all: model.Comp, known: Vec<f32>) -> flat.Scene fails { flat.Unfit } {
+/// `known` are moments to look at besides those that are found, and `finer` how much more often than usual. `work` goes
+/// up by what there was to do.
+priv fn scene_of(all: model.Comp, known: Vec<f32>, finer: f32, mut work: f32) -> flat.Scene fails { flat.Unfit } {
     // Scripts write into it, and stop for good where they fail. So everybody who draws starts with one that is new.
     let comp = all.clone()
     let ev = eval.Evaluator.new()
     ev.modules |= dlist.PLAIN
     let frames: Vec<f32> = []
     // All whole frames, and what is between them as often as screens show something new.
-    let parts = geom.clamp((60.0 / comp.fps - 0.1).ceil(), 1.0, 12.0)
+    let parts = geom.clamp((60.0 / comp.fps - 0.1).ceil(), 1.0, 12.0) * finer
     let gap = 0.1 / parts
     let i: f32 = 0.0
     while comp.in_point + i / parts < comp.out_point - 0.01 { frames.push(comp.in_point + i / parts); i += 1.0 }
     let clocks = flat.Stage.new(comp)
-    let _ = draw_all(mut ev, mut comp, frames, gap) { t, l => clocks.glance(t, l); true }
+    // Where the picture gets other parts.
+    let (turns, start): (Vec<f32>, f32) = ([], comp.in_point)
+    let before = dlist.List.new()
+    let few = draw_all(mut ev, mut comp, frames, gap) { t, l =>
+        // Each of them would be a part, or several.
+        let fills: u64 = 0
+        for op in l.ops { if op is .Fill { .. } { fills += 1 } }
+        if fills > flat.MOST_PARTS { return false }
+        clocks.glance(t, l)
+        if t > start && turns.len() <= MOST_TURNS && change(before, l) >= OTHER { turns.push(t) }
+        before = l.clone()
+        true
+    }
+    if !few { fail flat.Unfit { reason: "it has too many parts" } }
     if frames.len() > 1 { for t in (move clocks).moments(comp, frames[0], frames[frames.len() - 1], 600) { frames.push(t) } }
+    frames.sort_by(ordered)
+    let more: Vec<f32> = []
+    if turns.len() <= MOST_TURNS { for t in turns { turned(mut ev, mut comp, t - 1.0 / parts, t, gap, mut more) } }
+    for i in 0..std.num.min(known.len(), MOST_SOUGHT) { sought(mut ev, mut comp, frames, known[i], mut more) }
     for t in known { frames.push(t) }
+    for t in more { frames.push(t) }
     let stage = flat.Stage.new(comp)
     let fits = draw_all(mut ev, mut comp, times_of(comp, move frames, gap), gap) { t, l =>
+        work += 200.0 + (l.path.pts.len() + l.nums.len()).to_f32()
         stage.add(t, l)
         stage.size() <= MOST_BYTES
     }

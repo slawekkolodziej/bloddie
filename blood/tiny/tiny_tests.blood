@@ -40,6 +40,18 @@ test "a trimmed line is a part of the path" {
     assert shown(.Some(move pen), 3.0) == box(18.0, 0.0, 22.0, 20.0)
 }
 
+priv fn line(from: f32, len: f32) -> flat.Pen {
+    let trim = flat.Trim { from: still([from]), len: still([len]), all: still([40.0, 40.0]) }
+    flat.Pen { width: still([2.0]), cap: 0, join: 0, miter: 4.0, offset: still([0.0]), dashes: flat.Tracks { all: [] }, trim: .Some(trim) }
+}
+
+test "a trimmed line that ends where the path does is not a dot at its start by a little" {
+    // The left side, up to the corner where the path starts.
+    assert shown(.Some(line(30.0, 10.125)), 3.0) == box(-2.0, 0.0, 2.0, 20.0)
+    // From just before that corner the top, and nothing of the left side.
+    assert shown(.Some(line(39.9375, 10.0625)), 3.0) == box(0.0, -2.0, 20.0, 2.0)
+}
+
 test "a file that ends too early gives an empty picture" {
     let data = flat.write(scene(.None), [])
     for n in 0..data.len() {
