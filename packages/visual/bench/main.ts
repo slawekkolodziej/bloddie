@@ -20,6 +20,7 @@ const THROTTLE = 4
 const { values: options } = parseArgs({
   options: {
     size: { type: "string", default: "400" },
+    /** Parts of paths, separated by commas. */
     file: { type: "string" },
     mode: { type: "string", default: "headless" },
     /** Leaves out page loads and the engine alone, which are the same in every mode. */
@@ -37,7 +38,7 @@ const page = (style: string) => `<!doctype html><meta charset="utf-8"><style>htm
 
 buildScorer()
 if (!options["only-frames"]) buildCli()
-const paths = (JSON.parse(readFileSync(join(PACKAGE, "bench/files.json"), "utf8")) as string[]).filter((p) => !options.file || p.includes(options.file))
+const paths = (JSON.parse(readFileSync(join(PACKAGE, "bench/files.json"), "utf8")) as string[]).filter((p) => !options.file || options.file.split(",").some((part) => p.includes(part)))
 const every = new Map(listCorpus({ scope: "all" }).files.map((f) => [f.path, f]))
 const side = Number(options.size)
 const sized = paths.flatMap((path): CorpusFile[] => {
