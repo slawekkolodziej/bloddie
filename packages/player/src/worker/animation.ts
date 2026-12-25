@@ -1,5 +1,5 @@
 /** One animation: its options, its place in the engine and its canvas. */
-import { Cmd, type Source } from '../protocol.ts'
+import { Cmd, type Options, type Source } from '../protocol.ts'
 import type { AnimationInfo, PlayerOptions } from '../types.ts'
 import type { Paced } from './budget.ts'
 import { EngineError, Tick, type Engine } from './engine.ts'
@@ -42,7 +42,7 @@ export class Animation implements Paced {
   declare readonly id: number
   declare readonly surface: Surface
   declare readonly source: Source
-  declare options: PlayerOptions
+  declare options: Options
   /** Asks for a frame when something arrived. */
   declare readonly wake: () => void
   cost = 0
@@ -116,7 +116,7 @@ export class Animation implements Paced {
   /** What the framebuffer has and the canvas does not: left, top, right and bottom. */
   #owed: [number, number, number, number] | undefined
 
-  constructor(id: number, surface: Surface, source: Source, options: PlayerOptions, wake: () => void) {
+  constructor(id: number, surface: Surface, source: Source, options: Options, wake: () => void) {
     this.id = id
     this.surface = surface
     this.source = source

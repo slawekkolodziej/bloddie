@@ -22,6 +22,8 @@ pub struct Job {
     /// The words that need one, once somebody has looked for them.
     priv words: Vec<Words>
     priv looked: bool
+    /// Whether anything in it sounds.
+    priv sounds: bool
     /// What `slots` says.
     priv named: str
     /// Copies of images with other colors, and when the last `film` needs each image, those included, if ever.
@@ -59,22 +61,28 @@ pub fn open(data: [u8]) -> u64 {
         }
     }
     let assets = std.mem.replace(mut anim.assets, [])
-    let job = Job { tints: Tints.new(anim.comp, []), arrivals: [], anim: move anim, pictures: [], problem, fonts: [], enclosed: [], words: [], looked: false, named: "", out: [] }
+    let job = Job { tints: Tints.new(anim.comp, []), arrivals: [], anim: move anim, pictures: [], problem, fonts: [], enclosed: [], words: [], looked: false, sounds: has_sounds(data), named: "", out: [] }
     for a in assets { if a.kind == .Image { put_picture(mut job, a.index, a.data.clone()) } else { job.enclosed.push(Picture { index: a.index, data: a.data.clone() }) } }
     for i in 0..job.anim.comp.images.len().to_u32() { embed(mut job, data, i) }
     match move std.hot.try_box_new_shared_with_key<Job>(move job, JOB) { .Ok(h) => h, .Err(_) => 0 }
+}
+
+priv fn has_sounds(data: [u8]) -> bool {
+    let json = if parse.is_packed(data) { (try parse.unpacked(data, [])).ok() ?? [] } else { std.slice.to_vec(data) }
+    if (try parse.read_sounds(json)).ok() is .Some(it) { !it.voices.is_empty() } else { false }
 }
 
 /// 0, or why the file could not be opened.
 pub fn problem(h: u64) -> i32 { with_job(h) { mut j => j.problem } }
 
 /// Width, height, frame rate, first and last frame, the modules it takes to draw it, and how the file wants to be
-/// played: how often, how fast, whether there and back, whether at once, the bits of the color behind it, and whether it has slots.
+/// played: how often, how fast, whether there and back, whether at once, the bits of the color behind it, whether it has slots,
+/// and whether it has sounds.
 pub fn info(h: u64, mut out: [f32]) -> i32 {
     with_job(h) { mut j =>
         let c = j.anim.comp
         let s = j.anim.settings
-        let all = [c.width, c.height, c.fps, c.in_point, c.out_point, eval.needs(c).to_f32(), s.loops.to_f32(), s.speed, if s.bounce { 1.0 } else { 0.0 }, if s.autoplay { 1.0 } else { 0.0 }, f32.from_bits(s.background), if j.anim.slots.any() { 1.0 } else { 0.0 }]
+        let all = [c.width, c.height, c.fps, c.in_point, c.out_point, eval.needs(c).to_f32(), s.loops.to_f32(), s.speed, if s.bounce { 1.0 } else { 0.0 }, if s.autoplay { 1.0 } else { 0.0 }, f32.from_bits(s.background), if j.anim.slots.any() { 1.0 } else { 0.0 }, if j.sounds { 1.0 } else { 0.0 }]
         for i in 0..std.num.min(all.len(), out.len()) { out[i] = all[i] }
         0
     }

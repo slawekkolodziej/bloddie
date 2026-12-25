@@ -39,12 +39,14 @@ const replace = (files: Record<string, string>): Plugin => ({
       return name && (importer.startsWith(player) || importer === here('test/draw.ts')) ? { path: here(`src/${name}`) } : undefined
     }),
 })
-/** Files with SVG images are not compiled, so the page's part does not need what draws those. */
-const none: Plugin = {
-  name: 'none',
+/** What the page loads for things that no compiled file has: images are pixels already, and sound takes the engine. */
+const without: Plugin = {
+  name: 'without',
   setup: (build) => {
-    build.onResolve({ filter: /^\.\/svg\.js$/ }, () => ({ path: 'none', namespace: 'none' }))
-    build.onLoad({ filter: /./, namespace: 'none' }, () => ({ contents: '' }))
+    build.onResolve({ filter: /^\.\/(svg|sound)\.js$/ }, ({ path }) => ({ path, namespace: 'without' }))
+    build.onLoad({ filter: /svg/, namespace: 'without' }, () => ({ contents: '' }))
+    // It may be asked for all the same. The report of the build says which files had some.
+    build.onLoad({ filter: /sound/, namespace: 'without' }, () => ({ contents: 'export class Sound { set() {} close() {} }' }))
   },
 }
 /** For the pages, and with `test/draw.ts` for whoever wants to see single frames. */
@@ -55,7 +57,7 @@ const worker = (name: string) => {
 }
 
 await Promise.all([
-  build({ ...common, entryPoints: { page: 'src/page.ts' }, define: { ...common.define, 'globalThis.customElements': 'undefined', customElements: 'undefined' }, alias: { 'bloddie/element': `${player}/element.ts` }, plugins: [{ name: 'one file', setup: (b) => b.onResolve({ filter: /^\.\/index\.js$/ }, () => ({ path: `${player}/index.ts` })) }, none, replace({ 'download.ts': 'download.ts' })] }),
+  build({ ...common, entryPoints: { page: 'src/page.ts' }, define: { ...common.define, 'globalThis.customElements': 'undefined', customElements: 'undefined' }, alias: { 'bloddie/element': `${player}/element.ts` }, plugins: [{ name: 'one file', setup: (b) => b.onResolve({ filter: /^\.\/index\.js$/ }, () => ({ path: `${player}/index.ts` })) }, without, replace({ 'download.ts': 'download.ts' })] }),
   ...WORKERS.map(worker),
 ])
 if (!process.argv.includes('--js')) {

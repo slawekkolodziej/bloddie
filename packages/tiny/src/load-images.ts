@@ -4,7 +4,7 @@ import { once, take } from '../../player/src/worker/load.ts'
 import * as images from './images.ts'
 
 export { expect, give, once } from '../../player/src/worker/load.ts'
-export { foresee, instantiate, loadFonts, parts } from './load.ts'
+export { foresee, instantiate, loadFonts, loadScore, parts } from './load.ts'
 export const loadImages = async () => images
 
 /** After so long without a byte a download is not coming any more. */

@@ -255,6 +255,27 @@ It keeps the main thread busy for so long each time, in Chromium, and with a CPU
 
 Firefox and WebKit take about as long. An image is drawn once, and again when it is needed at twice the size.
 
+## Sound
+
+Of 3757 files in the corpus two have a sound layer, and one of those a sound. So nothing of it is loaded, nor looked for, until a page
+sets `sound`. Then the page loads `sound.ts` (1.5 KB), and the worker `score.ts` (1.5 KB) and the module `sound` (3.6 KB). A page that never
+does pays 0.2 KB of the core, 0.15 KB of `index.js` and 0.06 KB of the worker.
+
+- **The worker** has the engine write a score, see [abi.md](abi.md#sounds), gets the files and sends both to the page through a `MessagePort`.
+  From then on it says where the picture is, `{ frame, time, speed }`, but only when that is not where one would expect it from the last time:
+  after a start, seek, loop or change of speed, or a hiccup of more than 60 ms. While something just plays there are no messages.
+- **The page** plans all notes at once on the clock of the audio hardware, with Web Audio: one source for each run of joined notes. One `AudioContext`
+  serves all players, and is suspended after a second of silence.
+- **In step**: the time of the picture is that of the display refresh, and the latency of the audio output is taken off. A sound whose pitch
+  tells the place in it is 25 to 57 ms from the picture in the three browsers, measured before the audio output, whose latency nobody can check from a page. What would start less than 100 ms late starts from its beginning, since a short sound
+  without its attack is not the same sound.
+- **Blocked** by the browser until a visitor clicks or types: the picture never waits. The hardware starts with the first such event anywhere on the page,
+  and then sound begins where the picture is. For Safari it has to start in the event itself, so `set({ sound: true })` does not wait
+  for anything once `sound.js` is there. An explicit `sound: false` loads it ahead.
+- **Silent** while the animation is paused, waits for an image, plays backwards, or cannot be seen: out of view and in a hidden tab, whatever `offscreen` and
+  `hiddenTab` say about the clock.
+- **Speed** changes the pitch, as in After Effects and lottie-web.
+
 ## Scripts for the page
 
 What only the page can do, and few animations need, is in scripts of their own. The worker sends the event `helper`, with the
@@ -268,10 +289,10 @@ name of one and an end of a `MessageChannel`. The page imports it and calls its 
 
 ## Size budget (gzip)
 
-Main-thread entry 3 KB, worker 8 KB, core 75.5 KB. Modules have their limits next to their names in
+Main-thread entry 3 KB, worker 8.1 KB, core 75.75 KB. Modules have their limits next to their names in
 `scripts/modules.txt`, about 5% above their size: raise one on purpose, or make two of it. Text without
 embedded glyphs loads another 2 KB (`fonts.js`) next to the worker, and files with images
-1.85 KB (`images.js`). The page loads 0.5 KB (`svg.js`) if there is an SVG among them. `pnpm build` prints all of them, also with brotli. `std.json` is not used in the engine: its
+1.9 KB (`images.js`). The page loads 0.5 KB (`svg.js`) if there is an SVG among them. For sound it is 1.75 KB (`sound.js`), and 1.6 KB for the worker (`score.js`). `pnpm build` prints all of them, also with brotli. `std.json` is not used in the engine: its
 exact float tables alone are 33 KB.
 
 ## Failure

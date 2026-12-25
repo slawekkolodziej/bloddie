@@ -46,6 +46,14 @@ export interface PlayerOptions {
   /** Upper bound for the pixels of the canvas; a larger canvas is scaled up by CSS. Default `2_073_600`. */
   maxPixels?: number
   /**
+   * Plays the sounds of the file, in step with the picture and only while it plays forwards and is seen. Browsers allow
+   * that once the visitor has clicked or typed something; until then the picture plays alone. Costs nothing if it is
+   * left out. An explicit `false` loads what a later `true` needs. Default `false`.
+   */
+  sound?: boolean
+  /** How loud, `0..1`. Default `1`. */
+  volume?: number
+  /**
    * Draws fewer pixels while the device cannot keep up otherwise, down to 0.7 of each side, before it draws fewer
    * frames. Whatever stands still is sharp. Default `true`.
    */

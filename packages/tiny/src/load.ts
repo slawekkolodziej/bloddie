@@ -10,10 +10,11 @@ export { acquire, expect, once, release } from '../../player/src/worker/load.ts'
 export const give = (url: string, what: Given | undefined) => keep(url, (url && what ? new Response(what as BodyInit).arrayBuffer() : what) as Given)
 
 export const parts = []
-/** Nobody calls the last two: text in a compiled file is shapes, and load-images.ts has its own. */
+/** Nobody calls the last three: text in a compiled file is shapes, load-images.ts has its own for images, and it has no sound. */
 export const foresee = () => {}
 export const loadFonts = foresee
 export const loadImages: () => unknown = foresee
+export const loadScore = foresee
 
 export async function instantiate(wasmUrl: string): Promise<Exports> {
   const module = await once(compiled, wasmUrl, async () => ((await take('')) as Given as WebAssembly.Module | undefined) ?? compile(wasmUrl))

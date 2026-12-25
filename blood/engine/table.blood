@@ -103,6 +103,10 @@ priv fn add_modules(h: u64, more: u32) -> Option<u32> {
     .Some(all)
 }
 
+/// Whether a module is there.
+@inline(never)
+priv fn has_module(h: u64, module: u32) -> bool { (add_modules(h, 0) ?? 0) & module != 0 }
+
 /// Stores an animation under the first free id.
 priv fn anim_add(h: u64, move anim: Anim) -> i32 {
     // Boxed before the table is held, since boxing allocates.
