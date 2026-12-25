@@ -1,9 +1,9 @@
 /** A thread that writes images, one after the other, with the codecs of jSquash. Core's build bundles it into dist/encode/, next to their wasm. */
-import { readFileSync } from 'node:fs'
-import { parentPort } from 'node:worker_threads'
+import { parentPort, workerData } from 'node:worker_threads'
 import avif from '@jsquash/avif/codec/enc/avif_enc.js'
 import jpeg from '@jsquash/jpeg/codec/dec/mozjpeg_dec.js'
 import { decode as png, initSync } from '@jsquash/png/codec/pkg/squoosh_png.js'
+import unwebp from '@jsquash/webp/codec/dec/webp_dec.js'
 import webp from '@jsquash/webp/codec/enc/webp_enc_simd.js'
 
 /** `quality` is for AVIF, and WebP has none: it loses nothing. `half`: colors at half the size, which takes half the memory. */
@@ -12,6 +12,8 @@ export interface Job {
   to: 'webp' | 'avif'
   quality: number
   half: boolean
+  /** At most so many pixels wide, as whichever of both is smaller, and rough: for a picture that is there for a moment. */
+  width?: number
 }
 
 // What the decoders give back. Node has none.
@@ -19,30 +21,31 @@ globalThis.ImageData ??= class {
   constructor(readonly data: Uint8ClampedArray, readonly width: number, readonly height: number) {}
 } as unknown as typeof ImageData
 
-const wasm = (name: string) => new WebAssembly.Module(readFileSync(new URL(`${name}.wasm`, import.meta.url)))
+const wasm = workerData as Record<string, WebAssembly.Module>
 
 interface Encoder {
   encode(pixels: Uint8Array, width: number, height: number, options: object): Uint8Array | null
 }
 interface Decoder {
-  decode(data: Uint8Array, turn: boolean): ImageData | null
+  decode(data: Uint8Array, turn?: boolean): ImageData | null
 }
 
 /** Starts the codec at the first call, and keeps it for the next image. */
 function codec<T>(name: string, start: (options: object) => Promise<unknown>) {
   let it: Promise<T> | undefined
   return () => (it ??= (start as (options: object) => Promise<T>)({ instantiateWasm: (imports: WebAssembly.Imports, done: (it: WebAssembly.Instance) => void) => {
-    const instance = new WebAssembly.Instance(wasm(name), imports)
+    const instance = new WebAssembly.Instance(wasm[name]!, imports)
     done(instance)
     return instance.exports
   } }))
 }
-const codecs = { avif: codec<Encoder>('avif', avif), webp: codec<Encoder>('webp', webp), jpeg: codec<Decoder>('jpeg', jpeg) }
+const codecs = { avif: codec<Encoder>('avif', avif), webp: codec<Encoder>('webp', webp), jpeg: codec<Decoder>('jpeg', jpeg), unwebp: codec<Decoder>('unwebp', unwebp) }
 let ready = false
 
 async function decode(data: Uint8Array) {
+  if (data[0] === 0x52) return (await codecs.unwebp()).decode(data)
   if (data[0] !== 0x89) return (await codecs.jpeg()).decode(data, false)
-  if (!ready) initSync(wasm('png'))
+  if (!ready) initSync(wasm.png!)
   ready = true
   return png(data)
 }
@@ -57,14 +60,46 @@ const LOSSLESS = {
 /** Speed 8 takes a quarter of the time of 6, for 6% more bytes. Transparency hardly loses anything at 90, and nothing at 100 for a tenth more. */
 const LOSSY = { speed: 8, qualityAlpha: 90, denoiseLevel: 0, tileColsLog2: 0, tileRowsLog2: 0, chromaDeltaQ: false, sharpness: 0, tune: 0, enableSharpYUV: false, bitDepth: 8 }
 
+/** For a picture that is there for a moment. Edges of transparency need more than colors. */
+const ROUGH = { ...LOSSY, quality: 35, qualityAlpha: 60, subsample: 1 }
+
+/** The mean of all that comes together in a pixel, so nothing gets lost. */
+function scaled({ data, width, height }: ImageData, to: number): ImageData {
+  if (to >= width) return { data, width, height } as ImageData
+  const [w, h] = [to, Math.max(1, Math.round((height * to) / width))]
+  const sums = new Float64Array(w * h * 5)
+  for (let y = 0, from = 0; y < height; y++) {
+    const row = Math.min(h - 1, Math.floor((y * h) / height)) * w
+    for (let x = 0; x < width; x++, from += 4) {
+      const at = (row + Math.floor((x * w) / width)) * 5
+      const alpha = data[from + 3]!
+      for (let i = 0; i < 3; i++) sums[at + i]! += data[from + i]! * alpha
+      sums[at + 3]! += alpha
+      sums[at + 4]!++
+    }
+  }
+  const small = new Uint8ClampedArray(w * h * 4)
+  for (let at = 0, i = 0; i < small.length; at += 5, i += 4) {
+    const alpha = sums[at + 3]!
+    for (let c = 0; c < 3; c++) small[i + c] = sums[at + c]! / (alpha || 1)
+    small[i + 3] = alpha / sums[at + 4]!
+  }
+  return { data: small, width: w, height: h } as ImageData
+}
+
 // What fails ends the thread, as a codec may be in any state after that.
-parentPort!.on('message', async ({ data, to, quality, half }: Job) => {
-  const image = await decode(data)
-  if (!image) throw new Error('not an image')
+parentPort!.on('message', async ({ data, to, quality, half, width }: Job) => {
+  const whole = await decode(data)
+  if (!whole) throw new Error('not an image')
+  const image = width ? scaled(whole, width) : whole
   const pixels = new Uint8Array(image.data.buffer)
-  const made = to === 'webp'
-    ? (await codecs.webp()).encode(pixels, image.width, image.height, LOSSLESS)
-    : (await codecs.avif()).encode(pixels, image.width, image.height, { ...LOSSY, quality, qualityAlpha: Math.max(quality, LOSSY.qualityAlpha), subsample: half ? 1 : 3 })
-  if (!made) throw new Error('not encoded')
-  parentPort!.postMessage(made)
+  const write = async (name: 'webp' | 'avif', options: object) => {
+    const made = (await codecs[name]()).encode(pixels, image.width, image.height, options)
+    if (!made) throw new Error('not encoded')
+    // The next one may take its place.
+    return made.slice()
+  }
+  if (!width) return parentPort!.postMessage(await (to === 'webp' ? write('webp', LOSSLESS) : write('avif', { ...LOSSY, quality, qualityAlpha: Math.max(quality, LOSSY.qualityAlpha), subsample: half ? 1 : 3 })))
+  const [exact, rough] = [await write('webp', LOSSLESS), await write('avif', ROUGH)]
+  parentPort!.postMessage(exact.length <= rough.length ? exact : rough)
 })

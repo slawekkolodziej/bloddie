@@ -84,6 +84,26 @@ test('an archive stays one, and the player finds the images in it', async ({}, i
   await expect(slim(damaged)).rejects.toThrow()
 })
 
+test('those in a first picture are rough and no larger than they show, whatever the original is', async ({}, info) => {
+  const cache = info.outputPath('cache')
+  const { rough } = shrinker(80, { cache })
+  const picture = (...uris: string[]) => `<svg>${uris.map((uri, i) => `<image href="${uri}" width="300.0" height="300.0" transform="matrix(${i ? '0-2 2' : '4 0 0'} 4 0 0)"/>`).join('')}</svg>`
+  const uri = (type: string, data: Buffer) => `data:image/${type};base64,${data.toString('base64')}`
+  const all = [uri('png', photo), uri('jpeg', await sharp(photo).jpeg({ quality: 95 }).toBuffer()), uri('webp', await sharp(photo).webp().toBuffer()), uri('webp', await sharp(photo).joinChannel(await sharp({ create: { width: 300, height: 300, channels: 3, background: '#808080' } }).extractChannel(0).png().toBuffer()).webp({ lossless: true }).toBuffer())]
+  const made = [...(await rough(picture(...all))).matchAll(/data:image\/(\w+);base64,([^"]*)/g)].map(([, type, data]) => ({ type, data: Buffer.from(data!, 'base64') }))
+  expect(await Promise.all(made.map(async ({ data }) => (await sharp(data).metadata()).width))).toEqual([96, 48, 48, 48])
+  for (const { data } of made) expect(data.length).toBeLessThan(1500)
+  const mean = async (data: Buffer) => (await sharp(data).stats()).channels.map(({ mean }) => mean)
+  const [before, after] = [await mean(photo), await mean(made[3]!.data)]
+  after.forEach((it, i) => expect(Math.abs(it - (i === 3 ? 128 : before[i]!)), `${i}`).toBeLessThan(4))
+  // One that is there twice counts at its largest.
+  expect(await rough(picture(all[0]!, all[0]!))).toContain(made[0]!.data.toString('base64'))
+  // What cannot be read stays, and so do all for whoever wants no other ones.
+  const odd = picture(uri('gif', photo), 'data:image/svg+xml,%3Csvg/>', uri('png', photo.subarray(0, 200)))
+  expect(await rough(odd)).toContain('data:image/svg+xml,%3Csvg/>')
+  for (const setting of ['lossless', false] as const) expect(await shrinker(setting, { cache }).rough(picture(...all))).toBe(picture(...all))
+})
+
 test('there can be more of them than threads', async ({}, info) => {
   const { shrink } = shrinker(80, { cache: info.outputPath('cache') })
   const all = await Promise.all(Array.from({ length: 40 }, (_, i) => drawn(`<circle cx="${i * 5}" cy="150" r="70" fill="#07f"/>`).png({ compressionLevel: 0 }).toBuffer()))

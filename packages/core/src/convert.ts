@@ -15,8 +15,8 @@ export interface Exports {
   bc_sources(h: bigint): number
   bc_markers(h: bigint): number
   bc_image(h: bigint, index: number, ptr: number, len: number): number
-  bc_picture(h: bigint, frame: number, most: number): number
-  bc_sheets(h: bigint, name: number, nameLen: number, first: number, last: number, most: number): number
+  bc_picture(h: bigint, frame: number): number
+  bc_sheets(h: bigint, name: number, nameLen: number, first: number, last: number): number
   bc_film(h: bigint, slots: number): number
   bc_slots(h: bigint): number
   bc_theme(h: bigint, name: number, len: number): number
@@ -111,9 +111,6 @@ export interface Converted {
 }
 
 const problems: Record<string, string> = { '-2': 'it is not a Lottie file', '-4': 'it is too large or too deeply nested' }
-
-/** Pictures inside of a still travel twice, so those above this many bytes are not worth it. */
-const MAX_IMAGES = 30_000
 
 let precompile: WebAssembly.Module | undefined
 export const compiler = () => (precompile ??= new WebAssembly.Module(readFileSync(new URL('../dist/precompile.wasm', import.meta.url))))
@@ -214,7 +211,7 @@ export async function convertHere(source: Uint8Array, { load, fonts, still: mome
     // Only what repeats can start anywhere without skipping something.
     if (moment.frame === 'first' && moment.loop) for (const part of [0.5, 0.25, 0.75]) frames.push(first! + (last! - first!) * part)
     for (const frame of frames) {
-      const length = x.bc_picture(h, frame, MAX_IMAGES)
+      const length = x.bc_picture(h, frame)
       const svg = output()
       if (length < 0) stillProblem = svg
       else if (svg || !still) still = { svg, frame }
@@ -227,7 +224,7 @@ export async function convertHere(source: Uint8Array, { load, fonts, still: mome
     const [from, to] = segment.length ? [Math.max(segment[0]!, firstFrame!), Math.min(segment[1]!, lastFrame!)] : [firstFrame!, lastFrame!]
     // Two animations on one page must not share names, and one that is there twice should.
     const name = `b${createHash('sha256').update(source).update(`${from} ${to}`).digest('hex').slice(0, 6)}_`
-    const length = x.bc_sheets(h, ...put(new TextEncoder().encode(name)), from, to, 0xffffffff)
+    const length = x.bc_sheets(h, ...put(new TextEncoder().encode(name)), from, to)
     const text = output()
     if (length < 0) elementsProblem = text
     else {

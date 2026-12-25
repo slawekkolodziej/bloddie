@@ -38,6 +38,9 @@ export const cases: Record<string, Case> = {
   canvas: { items: [item('line', 'compiled', { id: 'line', render: 'canvas' })] },
   handler: { body: `<button onclick="document.getElementById('held').pause()">x</button>`, items: [item('orbit', 'compiled', { id: 'held' })] },
   photo: { items: [item('photo', 'css', { id: 'css' }), item('photo', 'compiled', { id: 'compiled', render: 'raster' })] },
+  // Their pictures have smaller ones than they do.
+  poster: { items: [item('poster', 'compiled', { id: 'compiled', render: 'raster', priority: '' }), item('orbit', 'css', { id: 'css' })] },
+  billboard: { items: [item('poster', 'engine', { id: 'engine', render: 'engine' })] },
   live: { items: [item('photo', 'engine', { id: 'engine', render: 'engine' })] },
   forced: { items: [{ file: 'orbit', becomes: 'css', attributes: once }] },
   segment: { items: [item('line', 'compiled', { id: 'part', segment: '12,30' })] },

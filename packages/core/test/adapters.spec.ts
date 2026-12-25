@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import sharp from 'sharp'
 import { TWO } from '../src/element.ts'
-import { adapters, photo } from './adapters.ts'
+import { adapters, photo, poster } from './adapters.ts'
 import { broken, canvas, cases, hot } from './cases.ts'
 import { kinds, watch } from './page.ts'
 import { serve } from './serve.ts'
@@ -114,6 +114,25 @@ for (const name of names) {
       expect(said).toMatch(/photo\.json: engine, [\d.]+ KB, images [\d.]+ KB -> [\d.]+ KB/)
     })
 
+    test('large images are in the first picture, too, but small', async ({ browser }) => {
+      const context = await browser.newContext({ javaScriptEnabled: false })
+      const page = await context.newPage()
+      const { channels } = await sharp(poster).stats()
+      for (const [which, id] of [['poster', 'compiled'], ['billboard', 'engine']] as const) {
+        await page.goto(made(name).build + path(name, which))
+        const picture = page.locator(`#${id}>img`)
+        const src = (await picture.getAttribute('src'))!
+        const svg = src.startsWith('data:') ? decodeURIComponent(src) : await (await page.request.get(new URL(src, page.url()).href)).text()
+        const image = Buffer.from(/base64,([^"']*)/.exec(svg)![1]!, 'base64')
+        expect(image.length).toBeLessThan(poster.length / 20)
+        expect((await sharp(image).metadata()).width).toBe(320)
+        const shown = await sharp(await picture.screenshot()).stats()
+        channels.slice(0, 3).forEach(({ mean }, i) => expect(Math.abs(shown.channels[i]!.mean - mean), `${id}, color ${i}`).toBeLessThan(4))
+      }
+      expect(made(name).said).toMatch(/poster\.json: engine, [\d.]+ KB, images [\d.]+ KB -> [\d.]+ KB, picture [\d.]+ KB, small/)
+      await context.close()
+    })
+
     // In this order: the worker, the wasm, the animation, and for the engine a module for its blur.
     for (const [which, kind, files] of [['priority', 'engine', 4], ['urgent', 'compiled', 3]] as const) test(`${which} starts the downloads in the head, under the names that the player asks for`, async ({ page }) => {
       const { asked, wrong } = watch(page)
@@ -218,7 +237,7 @@ for (const name of names) {
     test('the report says why something is not CSS', async () => {
       const { said } = made(name)
       const lines = said.replaceAll('src/pages/_parts/', '').split('\n').filter((line) => /(CSS|engine|raster|canvas), /.test(line)).map((line) => line.replace(/^.*?(\w+\.json)/, '$1'))
-      const tags = [...new Set(lines)].filter((line) => !/import|^photo/.test(line)).sort()
+      const tags = [...new Set(lines)].filter((line) => !/import|^photo|^poster/.test(line)).sort()
       const other = 'orbit.json: engine, 0.7 KB, picture 0.6 KB; not compiled: orbit.json on the same page needs the engine: as asked; not CSS: '
       expect(tags).toEqual([
         'blur.json: compiled for raster, 0.9 KB -> 0.9 KB, picture 1.5 KB; not CSS: as asked',
