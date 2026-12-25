@@ -107,17 +107,16 @@ seen(dish, (is) => {
 const clamp = by<HTMLButtonElement>('clamp'), clamped = by('clamped')
 clamp.onclick = async () => {
   clamp.disabled = true
-  clamped.textContent = 'clamped.'
-  const start = await stats()
-  // Once the words are on the screen.
-  requestAnimationFrame(() => setTimeout(async () => {
-    const from = performance.now()
+  clamped.textContent = 'clamping.'
+  // Firefox often holds up canvases of workers, too, if the page gets stuck right after a click, with any code that draws there.
+  setTimeout(async () => {
+    const start = await stats(), from = performance.now()
     while (performance.now() - from < 2000);
     const end = await stats()
     clamped.textContent = `the main thread stood still for ${((performance.now() - from) / 1000).toFixed(1)} s. the worker drew ${end.wakeups - start.wakeups} frames meanwhile, ${(end.renders - start.renders).toLocaleString('en')} pictures.`
     clamp.disabled = false
     before = undefined
-  }))
+  }, 400)
 }
 
 // Blood types: a tap plays, and rhesus turns time around.

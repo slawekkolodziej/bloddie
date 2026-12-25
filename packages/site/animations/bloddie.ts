@@ -1,5 +1,5 @@
 /** The drop that this site is about, and the letters of its name. */
-import { BONE, circle, DARK, draw, hatch, INK, type Drawing, type Point, RED } from './lottie.ts'
+import { BONE, circle, DARK, draw, hatch, INK, type Drawing, RED } from './lottie.ts'
 
 /** A drop around the middle of its round part, whose radius is 50. */
 export const DROP = 'M7 -101C13 -76 50 -43 50 0C50 27.6 27.6 50 0 50C-27.6 50 -50 27.6 -50 0C-50 -38 -9 -62 7 -101Z'

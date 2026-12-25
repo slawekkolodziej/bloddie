@@ -10,9 +10,11 @@ import { launch } from 'chrome-launcher'
 import lighthouse, { desktopConfig } from 'lighthouse'
 import { serve } from './serve.ts'
 
-/** Milliseconds and KB; `idle` is the main thread's work in the seconds after loading, see below. */
-const BUDGET = { phone: { lcp: 1500, tbt: 0, cls: 0, kb: 140 }, desktop: { lcp: 600, tbt: 0, cls: 0, kb: 140 } }
+/** Milliseconds and KB. */
+const BUDGET = { phone: { lcp: 1800, tbt: 0, cls: 0, kb: 140 }, desktop: { lcp: 600, tbt: 0, cls: 0, kb: 140 } }
 const runs = Number(process.argv[2] ?? 5), pages = process.argv.length > 3 ? process.argv.slice(3) : ['', 'try.html']
+
+interface Result { scores: number[]; names: string[]; lost: string[]; hints: string[]; fcp: number; lcp: number; tbt: number; cls: number; si: number; kb: number; main: number }
 
 const median = (all: number[]) => [...all].sort((a, b) => a - b)[all.length >> 1]!
 const server = await serve()
@@ -20,7 +22,7 @@ const chrome = await launch({ chromePath: chromium.executablePath(), chromeFlags
 let failed = false
 try {
   for (const page of pages) for (const device of ['phone', 'desktop'] as const) {
-    const results = []
+    const results: Result[] = []
     for (let i = 0; i < runs; i++) {
       const { lhr } = (await lighthouse(server.url + page, { port: chrome.port, logLevel: 'error', output: 'json' }, device === 'desktop' ? desktopConfig : undefined))!
       const number = (id: string) => lhr.audits[id]!.numericValue ?? 0

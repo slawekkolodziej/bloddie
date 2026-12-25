@@ -31,7 +31,7 @@ const tail = (phase: number, x: number, y: number) => smooth(Array.from({ length
 const four = (of: (phase: number) => string) => [0, 1, 2, 3].map((i) => of(-(Math.PI / 2) * i))
 /** As often as it takes for a quick thing. */
 const again = (paths: string[], times: number) => wobble(Array.from({ length: times }, () => paths).flat())
-const amoeba = (phase: number) => smooth(around(9, (i, a) => 34 + 6 * Math.sin(a * 2 + phase) + 6 * Math.cos(a * 3 - phase)), true)
+const amoeba = (phase: number) => smooth(around(9, (_, a) => 34 + 6 * Math.sin(a * 2 + phase) + 6 * Math.cos(a * 3 - phase)), true)
 const spikes = Array.from({ length: 9 }, (_, i) => (Math.PI * 2 * i) / 9)
 const bump = smooth(around(16, (i) => (i % 2 ? 36 : 30)), true)
 const rod = box(62, 34, 17)

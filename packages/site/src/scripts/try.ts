@@ -47,8 +47,8 @@ addEventListener('drop', (event) => {
 
 let before: [Stats, number] | undefined
 setInterval(async () => {
-  if (document.hidden) return
-  const now = await stats(), time = performance.now()
+  const now = document.hidden ? undefined : await stats(), time = performance.now()
+  if (!now) return
   if (before && now.renders > before[0].renders) {
     const frames = now.renders - before[0].renders
     by('rate').textContent = `${Math.round((frames * 1000) / (time - before[1]))}`

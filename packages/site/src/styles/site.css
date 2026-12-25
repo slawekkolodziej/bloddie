@@ -56,7 +56,8 @@ pre, .box { background: var(--box); padding: 19px 22px; margin: 0 }
 pre { overflow-x: auto; font: inherit; font-size: 14px; line-height: 24px; tab-size: 2 }
 code { font: inherit }
 pre i { color: var(--grey); font-style: normal }
-pre u { text-decoration: none; color: var(--red) }
+/* The red is too dark for small letters on this box. */
+pre u, .box a { text-decoration: none; color: #f0475c }
 pre b { font-weight: 400; color: #d8b9a4 }
 
 /* The runner */
@@ -178,7 +179,7 @@ footer bloddie-player { height: 340px; width: 100% }
 .ward h1 { font-size: 19px; text-transform: uppercase; letter-spacing: .1em; margin-bottom: 14px }
 .ward .home { width: 170px; display: block; margin: 0 0 34px -8px }
 .ward nav { grid-column: 1 / -1 }
-.ward dl { display: flex; flex-wrap: wrap; gap: 0 40px; margin-top: 26px }
+.ward dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0 24px; margin-top: 26px }
 .ward dd { font-size: 17px; line-height: 24px }
 .bed { height: min(620px, 70vh); background: var(--box); position: relative }
 .bed.paper { background: var(--bone) }
