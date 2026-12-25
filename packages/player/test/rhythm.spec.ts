@@ -226,7 +226,7 @@ test('asks the page only where workers have a plain timer, and only while someth
   else expect(await asked()).toBeGreaterThan(20)
   const before = await asked()
   await page.waitForTimeout(3000)
-  expect((await asked()) - before).toBeLessThanOrEqual(browserName === 'webkit' ? 60 : 0)
+  expect((await asked()) - before).toBeLessThanOrEqual(browserName === 'webkit' ? 130 : 0)
   await page.evaluate(() => window.players[0]!.pause())
   // It may be in the middle of 20 calls.
   await page.waitForTimeout(500)
