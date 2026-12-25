@@ -68,7 +68,7 @@ const stage = `${box}>div`
  * pauses at once, as in the player. All that has a name here has one that no page uses.
  */
 const base =
-  ':where(bloddie-player){display:block}' +
+  ':where(bloddie-player:not([hidden])){display:block}' +
   `${outer}{position:relative;width:100%;height:100%}` +
   `${outer}>svg{display:block;width:100%;height:100%}` +
   `${box}{position:absolute;inset:0;overflow:hidden;container-type:size;content-visibility:auto}` +

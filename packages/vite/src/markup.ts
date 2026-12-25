@@ -18,7 +18,7 @@ const escape = (text: string) => text.replace(/&/g, '&amp;').replace(/"/g, '&quo
 
 /** The size of the element is that of the picture, as later that of the canvas, and both follow the page. */
 export const css =
-  ':where(bloddie-player){display:block}' +
+  ':where(bloddie-player:not([hidden])){display:block}' +
   'bloddie-player>img[data-still]{display:block;width:100%;height:100%;max-width:none;object-fit:contain}' +
   ['cover', 'fill', 'none', 'scale-down'].map((fit) => `bloddie-player[fit=${fit}]>img[data-still]{object-fit:${fit}}`).join('')
 

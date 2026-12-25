@@ -164,7 +164,7 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
     },
 
     async resolveId(id, importer) {
-      if (id === ELEMENT || (id === 'bloddie/element' && importer !== element)) return element
+      if (id === ELEMENT || id === 'bloddie/element') return element
       if (!QUERY.test(id)) return
       const [path, query] = id.split('?')
       const found = await this.resolve(path!, importer, { skipSelf: true })

@@ -62,6 +62,12 @@ test('it takes the room that the player would take, wherever it is', async ({ pa
   for (const [css, engine] of sizes) expect(css).toEqual(engine)
 })
 
+test('it can be hidden', async ({ page }) => {
+  await page.goto('css/plain.html')
+  await page.evaluate(() => (document.querySelector<HTMLElement>('#wide')!.hidden = true))
+  await expect(page.locator('#wide')).toBeHidden()
+})
+
 test('loops, speed and direction are those of the player', async ({ page }) => {
   await page.goto('css/plain.html')
   const timing = (id: string) => page.evaluate((id) => {
@@ -118,18 +124,20 @@ test('next to animations that need the engine it stays as it is', async ({ page 
 })
 
 test('the player on the same page does not make it start again', async ({ page }) => {
-  await page.addInitScript(() => {
-    const seen = ((window as any).seen = new Set())
-    const look = () => {
-      for (const a of document.getAnimations()) if (/_k0$/.test((a as CSSAnimation).animationName) && document.querySelector('#wide')?.contains((a.effect as KeyframeEffect).target)) seen.add(a)
-      requestAnimationFrame(look)
-    }
-    look()
+  // A script that comes late finds everything moving already.
+  await page.route('**/*.js', async (route) => {
+    await page.waitForFunction(() => document.getAnimations().some((a) => /_k0$/.test((a as CSSAnimation).animationName) && Number(a.currentTime) > 100))
+    await page.evaluate(() => ((window as any).before ??= document.getAnimations().filter((a) => a.constructor === CSSAnimation && /_k/.test((a as CSSAnimation).animationName))))
+    await route.continue()
   })
   await page.goto('css/mixed.html')
-  await expect.poll(() => page.evaluate(() => !!document.querySelector('bloddie-player#engine')?.shadowRoot)).toBe(true)
-  await page.waitForTimeout(300)
-  expect(await page.evaluate(() => (window as any).seen.size)).toBe(1)
+  await expect.poll(() => page.evaluate(() => !!document.querySelector<any>('#engine').player?.info)).toBe(true)
+  const [before, same] = await page.evaluate(() => {
+    const all = new Set(document.getAnimations())
+    return [(window as any).before.length, (window as any).before.filter((a: Animation) => all.has(a)).length]
+  })
+  expect(before).toBeGreaterThan(0)
+  expect(same).toBe(before)
 })
 
 test('an import gets elements if it asks for them', async ({ page }) => {
