@@ -187,6 +187,17 @@ test('a page that is often called late misleads it little', () => {
   expect(between(3, 60).missed).toBeLessThan(57 * 60 * 0.02)
 })
 
+test('a page that is always called late is not asked all the time', () => {
+  for (const most of [16, 40]) {
+    let seed = 5
+    const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647
+    const late = () => random() * most
+    const [short, long] = [5, 65].map((seconds) => run(seconds, { refresh: () => 1000 / 60, late: (seed = 5, late) }).calls) as [number, number]
+    // It could be 60 a second, and was 30.
+    expect((long - short) / 60).toBeLessThan(12)
+  }
+})
+
 test('is not misled by a page that did nothing before, whose first call has nothing to do with the display', () => {
   for (const hz of [60, 120]) safe(run(30, { refresh: () => 1000 / hz, idle: true }).between(3, 30))
 })
@@ -226,7 +237,8 @@ test('asks the page only where workers have a plain timer, and only while someth
   else expect(await asked()).toBeGreaterThan(20)
   const before = await asked()
   await page.waitForTimeout(3000)
-  expect((await asked()) - before).toBeLessThanOrEqual(browserName === 'webkit' ? 130 : 0)
+  // How often it is asked in WebKit depends on how busy the machine is, and has a test above.
+  if (browserName !== 'webkit') expect((await asked()) - before).toBe(0)
   await page.evaluate(() => window.players[0]!.pause())
   // It may be in the middle of 20 calls.
   await page.waitForTimeout(500)
