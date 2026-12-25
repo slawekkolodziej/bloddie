@@ -193,12 +193,16 @@ priv fn group(s: Stage, mut out: Out, part: [u32], here: Here, blend: u8, fx: u3
     if blend > 20 { fail Unfit { reason: "it has a blend mode of its own" } }
     let effects: Vec<Fx> = []
     for k in 0..fx { effects.push(move effect(s, part, k, s.hints[hints])?) }
+    // What is in a layer is mixed only with what else is in there. If nothing is, it just covers.
+    let mixes = false
+    for n in nodes { if blends(n) { mixes = true } }
+    if mixes && !stacked(s, part, here) { nodes = unmix(move nodes); mixes = false }
     let fades = shades(alpha, s.hints[hints])
     let full = fades.is_fixed() && fades.all[0].v[0] > 0.996
-    let whole = blend != 0 || fx > 0
+    let whole = blend != 0 || fx > 0 || mixes
     for n in nodes { if cuts(n) { whole = true } }
     whole = whole || !full && overlap(s, part, here, alpha)
-    if whole && blend == 0 && fx == 0 { nodes = as_clip(s, out, part, here, move nodes); whole = false; for n in nodes { if cuts(n) { whole = true } }; whole = whole || !full && overlap(s, part, here, alpha) }
+    if whole && blend == 0 && fx == 0 && !mixes { nodes = as_clip(s, out, part, here, move nodes); whole = false; for n in nodes { if cuts(n) { whole = true } }; whole = whole || !full && overlap(s, part, here, alpha) }
     if full && !whole { return nodes }
     if fades.is_fixed() && fades.all[0].v[0] < 0.002 && blend < CUTS { return [] }
     [.Group { alpha: move fades, blend, whole, fx: move effects, inside: move nodes }]
@@ -209,6 +213,25 @@ priv fn cuts(n: Node) -> bool {
         .Matte { .. } => true
         .Draw { blend, .. } | .Group { blend, .. } | .Image { blend, .. } => blend >= CUTS
         .Show { inside, .. } | .Place { inside, .. } | .Clip { inside, .. } => { for x in inside { if cuts(x) { return true } }; false }
+    }
+}
+
+priv fn unmix(move all: Vec<Node>) -> Vec<Node> {
+    let out: Vec<Node> = []
+    for n in move all { out.push(unmixed(move n)) }
+    out
+}
+
+/// The node without the blend modes of what is in it.
+priv fn unmixed(move n: Node) -> Node {
+    match move n {
+        .Draw { path, even_odd, blend, paint, alpha, pen } => .Draw { path, even_odd, blend: if blend < CUTS { 0 } else { blend }, paint, alpha, pen }
+        .Image { image, blend, alpha } => .Image { image, blend: if blend < CUTS { 0 } else { blend }, alpha }
+        .Group { alpha, blend, whole, fx, inside } => .Group { alpha, blend: if blend < CUTS { 0 } else { blend }, whole, fx, inside: if whole { inside } else { unmix(inside) } }
+        .Show { at, inside } => .Show { at, inside: unmix(inside) }
+        .Place { steps, inside } => .Place { steps, inside: unmix(inside) }
+        .Clip { steps, path, even_odd, inside } => .Clip { steps, path, even_odd, inside: unmix(inside) }
+        .Matte { mode, inside } => .Matte { mode, inside }
     }
 }
 
@@ -409,13 +432,46 @@ priv fn pen_of(s: Stage, part: [u32], hints: [tween.Hint], room: f32) -> Pen {
         if !gone(line.trim) {
             let n = s.reel.note(line.trim)
             from.put(at, [n[1]])
-            len.put(at, [n[2]])
+            // As geom.trim_run has it: so little is nothing.
+            len.put(at, [if n[2] > n[3] * 1e-5 { n[2] } else { 0.0 }])
             all.put(at, [n[3], n[4]])
         }
     }
-    let trim: Option<Trim> = if from.t.is_empty() { .None } else { .Some(Trim { from: tracks(from, hints), len: tracks(len, hints), all: tracks(all, hints) }) }
+    let trim: Option<Trim> = if from.t.is_empty() { .None } else { .Some(Trim { from: tracks(from, hints), len: tracks(dotted(len, off), hints), all: tracks(all, hints) }) }
     let none = Tracks { all: [] }
     Pen { width: tracks(width, hints), cap, join, miter, offset: tracks(offset, hints), dashes: if dashes.d == 0 { none } else { tracks(dashes, hints) }, trim: move trim }
+}
+
+/// The length of a trimmed line so that it is there exactly when it is longer than nothing: with round ends the least
+/// of it is a dot. `off` is how far a length may be off.
+priv fn dotted(a: tween.Values, off: f32) -> tween.Values {
+    let all = a.t.len()
+    // Moments are looked at 0.0003 frames late, so where a line begins to grow it has begun already.
+    let there: Vec<bool> = []
+    for i in 0..all {
+        let (n, near) = (a.v[i], i + 1 < all && a.v[i] < off * 8.0)
+        there.push(n > 0.0 && !(near && n * (a.t[i + 1] - a.t[i]) < (a.v[i + 1] - n) * 0.002))
+    }
+    let out = tween.Values.new(1, off)
+    // Where it is nothing for a moment only, that is where it turns, and the file has a key there. At the end it would
+    // be too little to tell from nothing.
+    let (brief, since) = (all > 1 && !(there[all - 1] && a.v[all - 1] < off * 8.0), -1.0f32)
+    for i in 0..all {
+        if there[i] { since = -1.0; continue }
+        if since < 0.0 { since = a.t[i] }
+        if a.t[i] - since > 0.2 { brief = false }
+    }
+    if brief {
+        for i in 0..all { out.put(a.t[i], [if there[i] { a.v[i] } else { 0.0 }]) }
+        return out
+    }
+    let (least, soon) = (off * 3.0, 0.03125f32)
+    for i in 0..all {
+        let t = a.t[i]
+        if i > 0 && there[i] != there[i - 1] && t - a.t[i - 1] > soon * 1.5 { out.put(if there[i] { a.t[i - 1] + soon } else { t - soon }, [least]) }
+        out.put(t, [if there[i] { geom.max(a.v[i], least) } else { -least }])
+    }
+    out
 }
 
 /// The path of a fill or a clip. `hides`: all but what is in it.

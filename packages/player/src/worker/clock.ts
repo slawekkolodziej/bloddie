@@ -34,6 +34,8 @@ export class Clock {
   #again = 0
   #calls = MANY
   #pause = 0
+  /** Looks that found something else than the one before, lately. */
+  #doubts = 0
 
   constructor(ask: (calls: number) => void) {
     this.#ask = ask
@@ -136,6 +138,9 @@ export class Clock {
         count > 500 ||
         (!agrees && (this.#pause < SELDOM || now - this.#sure > STUBBORN)))
     this.#calls = lost ? MANY : FEW
-    this.#again = lost ? 0 : now + (agrees ? this.#pause : 250)
+    // A busy page is called late, and every look finds something else. To ask it ever more would make that worse.
+    const wait = 250 * 2 ** Math.max(0, this.#doubts - 1)
+    this.#again = now + (agrees ? Math.max(this.#pause, wait / 2) : lost ? wait - 250 : wait)
+    if (!first) this.#doubts = Math.min(4, Math.max(0, this.#doubts + (agrees ? -1 : 1)))
   }
 }

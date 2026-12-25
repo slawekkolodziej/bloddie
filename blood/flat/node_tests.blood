@@ -1,0 +1,17 @@
+namespace flat
+
+test "a trimmed line is there exactly while it is longer than nothing" {
+    let a = tween.Values.new(1, 0.1)
+    // It begins to grow at frame 1, which is looked at a little later, and is nothing again from frame 4 on.
+    for (t, n) in [(0.0f32, 0.0f32), (0.9, 0.0), (1.0, 0.003), (1.9, 9.0), (2.0, 10.0), (3.9, 1.0), (4.0, 0.0), (4.9, 0.0), (5.0, 0.0)] { a.put(t, [n]) }
+    let b = dotted(a, 0.1)
+    for i in 0..b.t.len() { assert (b.v[i] > 0.0) == (b.t[i] > 1.0 && b.t[i] < 4.0) && b.v[i].abs() > 0.2 }
+    // Right after the one and right before the other.
+    assert b.t.len() == 11 && b.t[3] < 1.05 && b.t[7] > 3.95
+}
+
+test "a trimmed line that is nothing for a moment only keeps its lengths" {
+    let a = tween.Values.new(1, 0.1)
+    for (t, n) in [(0.0f32, 9.0f32), (1.0, 4.0), (1.9, 0.4), (2.0, 0.0), (3.0, 4.0), (4.0, 9.0)] { a.put(t, [n]) }
+    assert dotted(a, 0.1).v == a.v
+}

@@ -9,6 +9,18 @@ pub fn count(s: Scene) -> Map<str, u64> {
     m
 }
 
+/// How many keys its transforms have, which take the longest to find.
+pub fn keys_of(s: Scene) -> u64 {
+    let n: u64 = 0
+    for l in s.links { n += keys_in(l.anchor) + keys_in(l.pos) + keys_in(l.scale) + keys_in(l.turn) + keys_in(l.skew) }
+    n
+}
+priv fn keys_in(all: Tracks) -> u64 {
+    let n: u64 = 0
+    for t in all.all { n += t.keys.len() }
+    n
+}
+
 priv fn add(mut m: Map<str, u64>, name: str) {
     let n = m.remove(name) ?? 0
     m.insert(name.clone(), n + 1)

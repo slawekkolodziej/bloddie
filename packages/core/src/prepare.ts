@@ -1,7 +1,8 @@
 /** From a Lottie file on disk to what a build has to put somewhere. Knows nothing about bundlers. */
 import { basename } from 'node:path'
 import { gzipSync } from 'node:zlib'
-import { convert, type ConvertOptions, type Moment, type Sheets } from './convert.ts'
+import { convert } from './apart.ts'
+import type { ConvertOptions, Moment, Sheets } from './convert.ts'
 
 export interface Limits {
   /** Pictures up to this many bytes, compressed, go into the page itself. */

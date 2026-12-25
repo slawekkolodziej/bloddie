@@ -101,7 +101,8 @@ with `engine.ts` replaced by one that calls `blood/tiny`, and for the 2D canvas 
   between two of them: the display takes them shortly before a call, and that is as far from both ends as it gets. It
   goes with Low Power Mode and other displays. Once the refreshes are known, a page that is called at another time does
   not move them: Safari does that for seconds after its layers were late once. Only when it stays so for 6 seconds, or
-  comes at another pace, are they looked for again.
+  comes at another pace, are they looked for again. On a busy page, where each look finds something else, they
+  get rarer: it must not be asked more because it is called late.
 - **Frames are drawn ahead.** At each refresh the worker first shows what it drew the last time, and then draws the next
   frame. So frames come at the same early moment whatever they cost, and one may take nearly a whole refresh, or longer
   now and then. It is one frame and no more, and the picture is not later than before: a frame is drawn for the time it

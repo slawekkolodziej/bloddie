@@ -67,7 +67,8 @@ priv fn differences(mut p: Pair, moments: u64, round: u64) -> Vec<(f32, f32)> {
     let all: Vec<(f32, f32)> = []
     for i in 0..moments {
         let (from, to) = (p.comp.in_point, p.comp.out_point - 0.002)
-        let t = if i == 0 { from } else if i == 1 { to } else { from + (to - from) * (i.to_f32() - 1.63 + round.to_f32() * 0.236) / (moments - 2).to_f32() }
+        // Never after the end, where the engine shows nothing and a player never is.
+        let t = if i == 0 { from } else if i == 1 { to } else { from + (to - from) * ((i - 2).to_f32() + (0.37 + round.to_f32() * 0.236).fract()) / (moments - 2).to_f32() }
         let (a, b) = p.show(t)
         all.push((t, apart(p.w, p.h, move a, move b)))
     }

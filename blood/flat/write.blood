@@ -42,6 +42,8 @@ priv const EVER: f32 = 1e6
 
 priv fn steps(x: f32, grid: f32) -> i32 { geom.clamp((x / grid).round(), -1e9, 1e9).to_i32() }
 priv fn ticks(t: f32) -> i32 { (geom.clamp(t, -EVER, EVER) * TICKS).round().to_i32() }
+/// Not before `t`, when something else is there: what comes a little after the start is not in the first frame.
+priv fn ticks_after(t: f32) -> i32 { (geom.clamp(t, -EVER, EVER) * TICKS - 0.1).ceil().to_i32() }
 
 /// An image as the browser reads it, and how large it is in the picture.
 pub struct Picture { pub width: f32, pub height: f32, pub data: Vec<u8> }
@@ -151,7 +153,7 @@ priv fn note_path(mut w: Writer, s: Scene, id: u32) { if !w.paths.contains(id) {
 /// Finds the times, eases, links and paths that something uses, the latter in the order in which it does.
 priv fn note_node(mut w: Writer, s: Scene, n: Node) {
     match n {
-        .Show { at, inside } => { for t in at { w.times.push(ticks(t)) }; for x in inside { note_node(mut w, s, x) } }
+        .Show { at, inside } => { for t in at { w.times.push(ticks_after(t)) }; for x in inside { note_node(mut w, s, x) } }
         .Place { steps, inside } => { note_steps(mut w, s, steps); for x in inside { note_node(mut w, s, x) } }
         .Clip { steps, path, inside, .. } => { note_steps(mut w, s, steps); note_path(mut w, s, path); for x in inside { note_node(mut w, s, x) } }
         .Matte { inside, .. } => for x in inside { note_node(mut w, s, x) }
@@ -295,7 +297,7 @@ priv fn put_node(mut w: Writer, s: Scene, pictures: Vec<Picture>, n: Node) {
         .Show { at, inside } => {
             w.open(1)
             w.number(at.len().to_u32())
-            w.run(WHEN, [place_of(w.times, ticks(t)).to_i32() for t in at], 0)
+            w.run(WHEN, [place_of(w.times, ticks_after(t)).to_i32() for t in at], 0)
             for x in inside { put_node(mut w, s, pictures, x) }
         }
         .Place { steps, inside } => {

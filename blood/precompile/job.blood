@@ -227,7 +227,8 @@ priv fn shots_of(mut j: Job, first: f32, last: f32, beyond: u32, mut used: Vec<b
             note_images(shared.list, mut used)
             points += shared.list.path.pts.len() + shared.list.ops.len()
             if points > MOST_POINTS { fail sheets.Unfit { reason: "it is too large to compare all frames" } }
-            let l = std.mem.replace(mut shared.list, dlist.List.new())
+            // A copy has no room left over, which in thousands of them is half of all memory.
+            let l = shared.list.clone()
             show_whole(mut l, j.anim.comp.images)
             shots.push(sheets.Shot { at, list: move l })
         }
