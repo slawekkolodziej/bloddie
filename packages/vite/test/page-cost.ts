@@ -6,7 +6,7 @@
  *
  * The same page is built with Vite in several ways: with an empty box, the live player as somebody would use it
  * without the plugin, with a picture of the first frame, that with `priority`, the same for compiled files on `raster` and
- * `canvas`, an animation that only CSS moves, and both builds of lottie-web. Variants take turns. As in the player's load-cost.ts,
+ * `canvas` (`raster-images` and `picture-images` leave its images as they are), an animation that only CSS moves, and both builds of lottie-web. Variants take turns. As in the player's load-cost.ts,
  * the server is slow by itself and the browser shares its cores with busy loops, since Chromium slows neither
  * workers nor their network down. HEAVY=1 gives the page a stylesheet, a script and a main image of its own, as
  * most have, for the variants with `priority` to compete with. By default all responses share the line, as with
@@ -89,6 +89,9 @@ lottie.loadAnimation({ container: document.querySelector('.box'), renderer: 'svg
       picture: [tag, '', '', [bloddie({ css: false, render: 'engine' })]],
       raster: [tag, '', '', [bloddie({ css: false })]],
       canvas: [tag, '', '', [bloddie({ css: false, render: 'canvas' })]],
+      // With its images as they are.
+      'raster-images': [tag, '', '', [bloddie({ css: false, images: false })]],
+      'picture-images': [tag, '', '', [bloddie({ css: false, render: 'engine', images: false })]],
       'raster-priority': [urgent, '', '', [bloddie({ css: false })]],
       'canvas-priority': [urgent, '', '', [bloddie({ css: false, render: 'canvas' })]],
       priority: [urgent, '', '', [bloddie({ css: false, still: false, render: 'engine' })]],
@@ -298,7 +301,7 @@ try {
     for (const variant of variants) {
       const all = rows.get(`${origin}/${basename(file)}/${variant}/dist/`)!
       const cells = Object.keys(all[0]!).map((key) => (typeof all[0]![key] === 'string' ? `${key} ${all[0]![key]}` : `${key} ${median(all.map((row) => row[key]!)).toFixed(key === 'shift' ? 3 : key === 'kb' ? 1 : 0)}`))
-      console.log(`  ${variant.padEnd(13)}${cells.map((cell) => cell.padEnd(12)).join('')}`)
+      console.log(`  ${variant.padEnd(16)}${cells.map((cell) => cell.padEnd(13)).join('')}`)
     }
   }
   if (repeated) console.log(`\n${repeated} runs repeated because of the network`)

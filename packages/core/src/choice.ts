@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { relative } from 'node:path'
 import { compile, FULL, together } from './compiled.ts'
 import type { Moment } from './convert.ts'
+import { loader, shrinker } from './images.ts'
 import { ends, needsEngine, segmentOf, type Attributes, type Backend, type Render } from './elements.ts'
 import { kb, prepare, type Limits, type Prepared } from './prepare.ts'
 import { momentOf } from './attributes.ts'
@@ -18,7 +19,15 @@ export interface BloddieOptions {
    * which both leave the pages to that need it.
    */
   render?: Render
+  /**
+   * PNG and JPEG images in animations get smaller if the project has `sharp`: without loss as WebP where that is about as small,
+   * else as AVIF of this quality, 75 if it is left out. `'lossless'` never takes the second, and `false` leaves them alone.
+   */
+  images?: Images
 }
+
+/** The quality of those that may lose something, only without any loss, or none at all. */
+export type Images = number | 'lossless' | false
 
 export interface CssLimits {
   /** Bytes of gzip that one animation may add to a page, and that all of them may. */
@@ -36,6 +45,10 @@ const STILL: Limits = { inline: 4096, most: 40_000 }
  * stay far below that. Each element costs a layer, in memory and with every frame, where the engine has one canvas.
  */
 const CSS: CssLimits = { most: 10_240, page: 30_720, elements: 25, area: 8 }
+
+/** What is left of 863 PNG and JPEG images of websites. */
+const TYPICAL = 0.35
+const QUALITY = 75
 
 export interface Host {
   /** The folder of the project. */
@@ -65,7 +78,16 @@ export function choices(options: BloddieOptions, host: () => Host) {
   const reports = new Set<string>()
   const warned = new Set<string>()
 
-  const converted = kept((file, source, moment: Moment | undefined, segment: readonly number[] | undefined) => prepare(file, source, moment, limits, segment))
+  let shrinking: ReturnType<typeof shrinker> | undefined
+  const images = () => (shrinking ??= shrinker(options.images ?? QUALITY, host()))
+  /** What everything else starts from. */
+  const slimmed = kept((file, source) => images().slim(source).catch(() => ({ source, sizes: { before: 0, after: 0 } })))
+  const load = (file: string) => loader(file, images().shrink)
+
+  const converted = kept(async (file, original, moment: Moment | undefined, segment: readonly number[] | undefined) => {
+    const { source, sizes } = await slimmed(file)
+    return prepare(file, source, moment, { limits, segment, load: load(file), original, sizes })
+  })
   const get = (file: string, attributes: Attributes) => converted(file, options.still === false ? undefined : momentOf(attributes), refusal(attributes) ? undefined : segmentOf(attributes))
 
   const forced = ({ render }: Attributes) => render === 'css'
@@ -92,7 +114,7 @@ export function choices(options: BloddieOptions, host: () => Host) {
 
   /** Keeps what became of it for the report. `how`: what plays it if it is not CSS. */
   function tell(file: string, it: Prepared, no: string | undefined, how = `engine, ${it.report}`) {
-    const made = it.elements && `CSS, ${kb(it.before)} -> ${kb(it.elements.size)} in the page, ${it.elements.count} elements, no player`
+    const made = it.elements && `CSS, ${kb(it.before)} -> ${kb(it.elements.size)} in the page, ${it.elements.count} elements, no player${it.images}`
     reports.add(`${name(file)}: ${no === undefined ? made : `${how}; not CSS: ${no}`}`)
   }
 
@@ -104,15 +126,20 @@ export function choices(options: BloddieOptions, host: () => Host) {
 
   /** The lines that are new since the last time. */
   let told = new Set<string>()
+  /** Whether it has said what `sharp` would do. */
+  let advised = false
   function report() {
     const all = new Set(reports)
+    const missed = shrinking?.missed()
+    if (missed && !advised) all.add(`${kb(missed)} of PNG and JPEG images stay as they are. With "sharp" in the project they would take about ${kb(missed * TYPICAL)}; "images: false" says that they should stay.`)
+    advised ||= !!missed
     const fresh = [...all].filter((line) => !told.has(line))
     told = all
     reports.clear()
     return fresh
   }
 
-  const compiled = kept((file, source) => compile(file, source, host().cache))
+  const compiled = kept(async (file) => compile((await slimmed(file)).source, host().cache, load(file)))
 
   /** What compiled imports ask for, and tags on the same page: all of them share one player, whichever chunk comes first. */
   const shared = new Map<string, { path: string; backend: Backend }>()
