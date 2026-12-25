@@ -180,11 +180,8 @@ priv fn scene_of(all: model.Comp, known: Vec<f32>, finer: f32, mut work: f32) ->
     let (turns, start): (Vec<f32>, f32) = ([], comp.in_point)
     let before = dlist.List.new()
     let few = draw_all(mut ev, mut comp, frames, gap) { t, l =>
-        // Each of them would be a part, or several.
-        let fills: u64 = 0
-        for op in l.ops { if op is .Fill { .. } { fills += 1 } }
-        if fills > flat.MOST_PARTS { return false }
         clocks.glance(t, l)
+        if clocks.too_many() { return false }
         if t > start && turns.len() <= MOST_TURNS && change(before, l) >= OTHER { turns.push(t) }
         before = l.clone()
         true

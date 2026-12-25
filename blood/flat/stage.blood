@@ -32,13 +32,15 @@ pub struct Stage {
     hints: Vec<Vec<tween.Hint>>
     clock_ids: Map<u64, u64>
     moves: Map<u64, Moves>
+    /// The shapes that were there at any moment.
+    seen: Set<u64>
 }
 
 pub fn Stage.new(comp: model.Comp) -> Stage {
     let size = geom.max(comp.width, comp.height)
     Stage {
         reel: no_reel(), size, tol: size / 8000.0, canvas: geom.vec2(comp.width, comp.height)
-        images: [geom.vec2(m.width, m.height) for m in comp.images], clocks: Map.new(), hints: [[]], clock_ids: Map.new(), moves: Map.new()
+        images: [geom.vec2(m.width, m.height) for m in comp.images], clocks: Map.new(), hints: [[]], clock_ids: Map.new(), moves: Map.new(), seen: Set.new()
     }
 }
 
@@ -50,6 +52,9 @@ pub fn Stage.add(mut s: Stage, at: f32, l: dlist.List) {
 
 /// The same for [[Stage.moments]] alone, which only wants to know what time it is in each composition.
 pub fn Stage.glance(mut s: Stage, at: f32, l: dlist.List) { survey(mut s, at, l, false) }
+
+/// Whether it has more parts than a file may have, as far as [[Stage.glance]] has seen.
+pub fn Stage.too_many(s: Stage) -> bool { s.seen.len() > MOST_PARTS }
 
 /// About how many bytes it takes.
 pub fn Stage.size(s: Stage) -> u64 {
@@ -111,7 +116,10 @@ priv fn survey(mut s: Stage, at: f32, l: dlist.List, with_moves: bool) {
             up.push(Level { end, outer: now.chain, chain: mixed(now.chain, l.nums[n.at + 1].to_u64()), at: t, scale: now.scale })
             continue
         }
-        if !with_moves { continue }
+        if !with_moves {
+            if kind == dlist.NOTE_DRAW { let _ = s.seen.insert(mixed(now.chain, l.nums[n.at + 7].to_u64())) }
+            continue
+        }
         let first = if kind == dlist.NOTE_DRAW { n.at + 8 } else if kind == dlist.NOTE_PLACE { n.at + 7 } else { continue }
         let scale = now.scale
         let k = first
