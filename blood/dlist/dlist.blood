@@ -167,6 +167,8 @@ pub const RARE_SWAP: f32 = 9.0
 pub const RARE_SMEAR: f32 = 10.0
 /// Sharpens, by so much.
 pub const RARE_SHARPEN: f32 = 11.0
+/// Gives colors by brightness. How much of it, then r, g, b of five, from the darkest to the lightest.
+pub const RARE_TONES: f32 = 12.0
 /// How many numbers noise takes: a matrix from device space to its cells and one from each octave to the next, the two
 /// planes it lies between and where, how many octaves, how much each counts, how it goes from cell to cell and what is
 /// made of it.

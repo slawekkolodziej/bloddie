@@ -75,17 +75,25 @@ priv fn apply_rare(mut ev: Evaluator, mut c: Chain, i: u64, a: Args, mut comp: m
         k if k == SHARPEN => warp(mut c, .Rare, a.m, 1.0, [dlist.RARE_SHARPEN, a.num(0) * 0.01], geom.NOWHERE, mut out)
         k if k == SPHERE => ball(mut c, a, size_of(comp, l), mut out)
         k if k == TONER => {
-            // From the lightest: one tone, two, three, or five, of which the second and fourth hardly differ from a mix.
-            let (light, middle, dark) = (a.color(1), a.color(3), a.color(5))
+            // From the darkest to the lightest.
+            let v = [0.0f32; 17]
+            v[0] = dlist.RARE_TONES
+            v[1] = 1.0 - a.share(6, 0.0)
             let tones = a.or(0, 2.0)
-            if tones == 1.0 { middle = dlist.Color { r: (light.r + dark.r) * 0.5, g: (light.g + dark.g) * 0.5, b: (light.b + dark.b) * 0.5, a: 1.0 } }
-            if tones > 3.0 { light = middle; dark = middle }
-            let own = Args { ..a }
-            put_color(mut own, 0, light)
-            put_color(mut own, 1, middle)
-            put_color(mut own, 2, dark)
-            own.v[12] = a.num(6)
-            if has(ev, dlist.FX) { apply_effect(mut ev, mut c, .Tritone, own, mut comp, l, scene, mut out) }
+            let (dark, light) = (a.color(5), a.color(1))
+            let middle = if tones == 1.0 { mix_colors(dark, light) } else { a.color(3) }
+            let all = [dark, mix_colors(dark, middle), middle, mix_colors(middle, light), light]
+            if tones == 3.0 {
+                all[1] = a.color(4)
+                all[3] = a.color(2)
+            }
+            for i in 0u64..5 {
+                let c = if tones < 1.0 || tones > 3.0 { middle } else { all[i] }
+                v[2 + i * 3] = c.r
+                v[3 + i * 3] = c.g
+                v[4 + i * 3] = c.b
+            }
+            warp(mut c, .Rare, a.m, 1.0, v, geom.NOWHERE, mut out)
         }
         k if k == TILT => tilt(mut c, a, comp, l, mut out)
         k if k == CIRCLE => circle(mut c, a, comp, l, mut out)
@@ -128,11 +136,8 @@ priv const TONER: u32 = model.key("CC Toner")
 priv const TILT: u32 = model.key("ADBE Basic 3D")
 priv const CIRCLE: u32 = model.key("ADBE Circle")
 
-@overflow(wrap)
-priv fn put_color(mut a: Args, i: u64, c: dlist.Color) {
-    a.v[i * 4] = c.r
-    a.v[i * 4 + 1] = c.g
-    a.v[i * 4 + 2] = c.b
+priv fn mix_colors(a: dlist.Color, b: dlist.Color) -> dlist.Color {
+    dlist.Color { r: (a.r + b.r) * 0.5, g: (a.g + b.g) * 0.5, b: (a.b + b.b) * 0.5, a: 1.0 }
 }
 
 /// Blurs like the Gaussian Blur effect with these settings.
@@ -308,7 +313,7 @@ priv fn fractal(mut c: Chain, a: Args, mut out: dlist.List) {
     warp(mut c, .Rare, a.m, 1.0, all[0..n], geom.NOWHERE, mut out)
 }
 
-/// The first number of `SkRandom` with this seed, 0..100.
+/// `SkRandom(seed).nextRangeU(0, 100)`.
 @overflow(wrap)
 priv fn skia_random(seed: f32) -> f32 {
     let from = geom.clamp(seed, 0.0, HUGE).to_u32()
@@ -316,7 +321,7 @@ priv fn skia_random(seed: f32) -> f32 {
     let j = 1664525 * k + 1013904223
     k = 30345 * (k & 0xFFFF) + (k >> 16)
     j = 18000 * (j & 0xFFFF) + (j >> 16)
-    ((k << 16) | (k >> 16)).wrapping_add(j).to_f32() / 4294967296.0 * 100.0
+    ((((k << 16) | (k >> 16)) + j) % 101).to_f32()
 }
 
 /// Noise in the layer's space, with cells of `size` units and finer octaves.
@@ -414,7 +419,8 @@ priv fn ball(mut c: Chain, a: Args, size: geom.Vec2, mut out: dlist.List) {
     let color = a.color(11)
     warp(mut c, .Rare, a.m, 1.0, [
         dlist.RARE_BALL, center.x, center.y, radius, size.x, size.y, if side == 1.0 { 3.0 } else if side == 2.0 { 1.0 } else { 2.0 }
-        m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8]
+        // Skottie hands the matrix over with rows for columns, and its pictures are right that way.
+        m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]
         geom.clamp(a.or(16, 100.0) * 0.01, 0.0, 2.0), a.share(17, 0.0) * light, a.share(18, 0.0) * light, 1.0 / geom.clamp(a.or(19, 0.5), 0.001, 0.5)
         t.x * k, -t.y * k, z, color.r, color.g, color.b
     ], placed_rect(a.m, center.x - radius, center.y - radius, 2.0 * radius, 2.0 * radius), mut out)

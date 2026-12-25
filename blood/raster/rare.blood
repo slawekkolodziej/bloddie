@@ -22,8 +22,8 @@ priv fn seen_before(px: Vec<u8>, b: Before, x: [f32], y: [f32]) -> simd<u32, 8> 
     let us: [u32; 8] = [0u32; 8]
     let vs: [u32; 8] = [0u32; 8]
     for i in 0u64..8 {
-        us[i] = texel_at((x[i] - b.from.x0.to_f32()) * 256.0, b.level.w)
-        vs[i] = texel_at((y[i] - b.from.y0.to_f32()) * 256.0, b.level.h)
+        us[i] = texel_at((x[i] - b.from.x0.to_f32()) * 256.0 + 0.5, b.level.w)
+        vs[i] = texel_at((y[i] - b.from.y0.to_f32()) * 256.0 + 0.5, b.level.h)
     }
     sample_any(px, b.level, std.simd.u32x8.from_array(us), std.simd.u32x8.from_array(vs))
 }
@@ -32,18 +32,17 @@ priv fn seen_before(px: Vec<u8>, b: Before, x: [f32], y: [f32]) -> simd<u32, 8> 
 @inline(never)
 @overflow(wrap)
 priv fn apply_rare(mut l: Layer, mut s: FxScratch, nums: Vec<f32>, m: dlist.Span, bounds: Area) {
-    let .Some(v) = nums_at(nums, m, 14) else { return }
-    if area_is_empty(l.touched) { return }
+    let .Some(v) = nums_at(nums, m, m.len.to_u64()) else { return }
+    if v.len < 14 || area_is_empty(l.touched) { return }
     s.cast = NO_CAST
     let to = area_union(l.touched, area_intersect(bounds, l.area))
     let what = v[13]
     // As many as any of them reads.
     let own = [0.0f32; 32]
-    for i in 14..std.num.min(m.len.to_u64(), 46) { own[i - 14] = v[i] }
+    for i in 14..std.num.min(v.len, 46) { own[i - 14] = v[i] }
     let (inv, back) = (mat_at(v, 0), mat_at(v, 6))
     if what == dlist.RARE_PINS || what == dlist.RARE_BEND {
-        let own = nums.view_of()[m.at.to_u64() + 14..m.at.to_u64() + m.len.to_u64()]
-        if what == dlist.RARE_PINS { pull_pins(mut l, mut s, own, inv, back, to) } else { bend(mut l, mut s, own, back, to) }
+        if what == dlist.RARE_PINS { pull_pins(mut l, mut s, v[14..], inv, back, to) } else { bend(mut l, mut s, v[14..], back, to) }
         l.touched = to
         return
     }
@@ -95,7 +94,7 @@ priv fn apply_rare(mut l: Layer, mut s: FxScratch, nums: Vec<f32>, m: dlist.Span
             } else if !row_is_clear(px) {
                 let grain: [f32; 64] = [0.0f32; 64]
                 if noisy is .Some(_) { noise_run(noise, s.plane, x, y, mut grain) }
-                if what == dlist.RARE_SWAP { swap_run(mut px, own) } else if what == dlist.RARE_FOUR { four_run(mut px, own, inv, x, y) } else if what == dlist.RARE_GRAIN {
+                if what == dlist.RARE_SWAP { swap_run(mut px, own) } else if what == dlist.RARE_TONES { tone_run(mut px, own) } else if what == dlist.RARE_FOUR { four_run(mut px, own, inv, x, y) } else if what == dlist.RARE_GRAIN {
                     speckle(mut px, own, inv, x, y)
                 } else if what == dlist.RARE_NOISE { cloud(mut px, own, grain) } else if what == dlist.RARE_ROUGH { eat(mut px, own, grain) }
             }
@@ -242,6 +241,21 @@ priv fn four_run(mut px: [u8], v: [f32; 32], inv: geom.Mat, x: i32, y: i32) {
         }
         let c = pack_color(dlist.Color { r: c.r / sum, g: c.g / sum, b: c.b / sum, a: (own >> 24u32).to_f32() / 255.0 }, 1.0)
         std.bytes.store_u32_le_slice(mut px, i * 4, mix_two(own, c, (within(v[1]) * 256.0).to_u32()))
+    }
+}
+
+@overflow(wrap)
+priv fn tone_run(mut px: [u8], v: [f32; 32]) {
+    for i in 0..px.len / 4 {
+        let own = std.bytes.load_u32_le(px, i * 4)
+        if own == 0 { continue }
+        let c = straight(own)
+        let x = within(luma_of(c)) * 4.0
+        let at = x.min(3.0).floor()
+        let k = x - at
+        let q = v[1 + at.to_u64() * 3..7 + at.to_u64() * 3]
+        let to = pack_color(dlist.Color { r: q[0] + (q[3] - q[0]) * k, g: q[1] + (q[4] - q[1]) * k, b: q[2] + (q[5] - q[2]) * k, a: c.a }, 1.0)
+        std.bytes.store_u32_le_slice(mut px, i * 4, mix_two(own, to, (within(v[0]) * 256.0).to_u32()))
     }
 }
 
