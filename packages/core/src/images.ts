@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { crc32, deflateRawSync, inflateRawSync, inflateSync } from 'node:zlib'
 import type { Images } from './choice.ts'
+import type { Step } from './convert.ts'
 import { pool } from './pool.ts'
 import type { Sizes } from './prepare.ts'
 
@@ -100,20 +101,22 @@ let run: ReturnType<typeof pool> | undefined
 let version: string | undefined
 
 /** Another version of the codecs, or of these rules, makes other files. */
-const versionOf = () => hashOf(readFileSync(fileURLToPath(import.meta.url)), ...['encoder.js', 'avif.wasm', 'webp.wasm', 'png.wasm', 'jpeg.wasm'].map((name) => readFileSync(new URL(name, encoders))))
+const versionOf = () => hashOf(readFileSync(fileURLToPath(import.meta.url)), ...['encoder.js', '../precompile.wasm', 'avif.wasm', 'webp.wasm', 'png.wasm', 'jpeg.wasm'].map((name) => readFileSync(new URL(name, encoders))))
 
 /** Reads and writes images, and remembers in `cache` what became of each. */
-export function shrinker(setting: Images, { cache }: { cache: string }) {
+export function shrinker(usual: Images, { cache }: { cache: string }) {
   /** By content, as exporters write the same one many times. Nothing for those that stay. */
   const known = new Map<string, Promise<Buffer | undefined>>()
+  /** Where those that got smaller come from, by the hash of what they are now. */
+  const origins = new Map<string, Buffer>()
 
-  async function encode(data: Buffer): Promise<Uint8Array | undefined> {
+  async function encode(data: Buffer, steps?: Step[], setting = usual): Promise<Uint8Array | undefined> {
     const millions = millionsOf(data)
     if (!millions || millions > MOST) return
     run ??= pool(new URL('encoder.js', encoders))
-    const write = (to: 'webp' | 'avif') => run!({ data, to, quality: setting === 'lossless' ? 100 : (setting as number), half: to === 'avif' && millions > LARGE }, millions)
-    if (!isPng(data)) return setting === 'lossless' ? undefined : write('avif')
-    if (setting === 'lossless') return write('webp')
+    const write = (to: 'webp' | 'avif') => run!({ data, to, quality: setting === 'lossless' ? 100 : (setting as number), half: to === 'avif' && millions > LARGE, ...(steps && { steps }) }, millions)
+    if (setting === 'lossless') return isPng(data) || steps ? write('webp') : undefined
+    if (!isPng(data)) return write('avif')
     // What is likely to win goes first, as it can spare the other one. Some PNGs are not packed at all.
     const size = deflateRawSync(data, { level: 1 }).length
     let close = size > millions * FLAT ? await write('avif') : undefined
@@ -125,7 +128,7 @@ export function shrinker(setting: Images, { cache }: { cache: string }) {
   }
 
   async function make(data: Buffer): Promise<Buffer | undefined> {
-    const kept = join(cache, `${hashOf(data, `${setting} ${(version ??= versionOf())}`)}.image`)
+    const kept = join(cache, `${hashOf(data, `${usual} ${(version ??= versionOf())}`)}.image`)
     let made: Uint8Array
     try {
       made = readFileSync(kept)
@@ -141,12 +144,28 @@ export function shrinker(setting: Images, { cache }: { cache: string }) {
       made = smaller && smaller.length < data.length * WORTH ? smaller : new Uint8Array()
       keep(kept, made)
     }
-    return made.length ? Buffer.from(made) : undefined
+    if (!made.length) return
+    origins.set(hashOf(made), data)
+    return Buffer.from(made)
+  }
+
+  /** An image after effects on its colors, or nothing if it is something else than a usual PNG or JPEG. */
+  async function paint(image: Uint8Array, steps: Step[]): Promise<Uint8Array | undefined> {
+    const data = origins.get(hashOf(image)) ?? Buffer.from(image)
+    if (!(isPng(data) || isJpeg(data))) return
+    const kept = join(cache, `${hashOf(data, `${usual} ${JSON.stringify(steps)} ${(version ??= versionOf())}`)}.image`)
+    try {
+      return readFileSync(kept)
+    } catch {
+      const made = await encode(data, steps, usual === false ? 'lossless' : usual)
+      if (made) keep(kept, made)
+      return made
+    }
   }
 
   /** An image, or what it is already if there is nothing to gain. */
   async function shrink(data: Buffer, sizes?: Sizes): Promise<Buffer> {
-    if (setting === false || !(isPng(data) || isJpeg(data))) return data
+    if (usual === false || !(isPng(data) || isJpeg(data))) return data
     const key = hashOf(data)
     if (!known.has(key)) known.set(key, make(data))
     const made = (await known.get(key)) ?? data
@@ -179,7 +198,7 @@ export function shrinker(setting: Images, { cache }: { cache: string }) {
   /** A Lottie file with smaller images. It stays what it is, JSON or an archive, and the same if there is nothing to gain. */
   async function slim(source: Buffer): Promise<{ source: Buffer; sizes: Sizes }> {
     const sizes = { before: 0, after: 0 }
-    if (setting === false) return { source, sizes }
+    if (usual === false) return { source, sizes }
     if (source.readUInt32BE(0) !== 0x504b0304) return { source: await inJson(source, sizes), sizes }
     // The player says what is wrong with an archive.
     const files = entries(source).map(async (file) => {
@@ -191,7 +210,7 @@ export function shrinker(setting: Images, { cache }: { cache: string }) {
     return { source: sizes.after < sizes.before ? archive(all) : source, sizes }
   }
 
-  return { shrink, slim }
+  return { shrink, slim, paint }
 }
 
 interface Entry {

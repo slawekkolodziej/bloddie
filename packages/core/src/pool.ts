@@ -55,9 +55,9 @@ export function pool(file: URL) {
     thread.on('message', finish)
     thread.on('error', fail)
     thread.on('exit', fail)
-    const { data, to, quality, half } = task
+    const { data, to, quality, half, steps } = task
     // A copy, as it can be a part of an archive, all of which would go along.
-    thread.postMessage({ data: Uint8Array.from(data), to, quality, half })
+    thread.postMessage({ data: Uint8Array.from(data), to, quality, half, ...(steps && { steps }) })
     if (waiting.length) next()
   }
 

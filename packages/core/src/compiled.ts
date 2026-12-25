@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { deflateRawSync } from 'node:zlib'
 import { buildFor, BUILDS, hasSlots, partsOf } from '../../tiny/parts.ts'
 import { convert } from './apart.ts'
-import type { Colors, ConvertOptions, Film } from './convert.ts'
+import type { Colors, ConvertOptions, Film, Paint } from './convert.ts'
 import type { FontFile, FontUse } from './fonts.ts'
 import { keep } from './images.ts'
 import { asksToCompile, type Attributes, type Backend, type Render } from './elements.ts'
@@ -29,7 +29,7 @@ let version: string | undefined
 const hashOf = (...parts: (string | Uint8Array)[]) => parts.reduce((hash, part) => hash.update(part), createHash('sha256')).digest('hex').slice(0, 16)
 
 /** Compiles a file, or takes what an earlier build has left in `cache`. It can take seconds. */
-export async function compile(source: Uint8Array, cache: string, load: NonNullable<ConvertOptions['load']>, files: FontFile[] = [], colors: Colors = {}): Promise<Compiled> {
+export async function compile(source: Uint8Array, cache: string, { load, paint }: { load: NonNullable<ConvertOptions['load']>; paint?: Paint }, files: FontFile[] = [], colors: Colors = {}): Promise<Compiled> {
   version ??= hashOf(readFileSync(`${dist}precompile.wasm`), readFileSync(fileURLToPath(import.meta.url)))
   const listed = hashOf(JSON.stringify(files))
   const kept = join(cache, `${hashOf(source, version, ...(colors.slots || colors.theme ? [JSON.stringify([colors.slots, colors.theme])] : []))}.json`)
@@ -51,6 +51,7 @@ export async function compile(source: Uint8Array, cache: string, load: NonNullab
       film: true,
       fonts: files,
       ...colors,
+      ...(paint && { paint }),
       load: async (path) => {
         const image = await load(path)
         images[path] = hashOf(image ?? '')

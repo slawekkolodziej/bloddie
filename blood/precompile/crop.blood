@@ -1,0 +1,104 @@
+/// Images whose files have another shape than the animation says. The engine crops them to that, as lottie-web does; players of
+/// compiled files draw all of an image at the size that it has in the file. So there it is as large as it takes to cover its
+/// place, and that cuts it.
+namespace precompile
+
+/// So much more of an image, in units of the animation, comes from rounding or nobody sees it. It is squeezed in.
+priv const ROUNDED: f32 = 2.01
+
+/// How large each image has to be to cover its place.
+priv fn covering(images: Vec<model.Image>, pictures: Vec<Picture>) -> Vec<model.Image> {
+    let all = images.clone()
+    for p in pictures {
+        if p.index >= all.len() { continue }
+        let .Some(size) = size_in(p.data) else { continue }
+        let (w, h) = (all[p.index].width, all[p.index].height)
+        if !(w > 0.0 && h > 0.0) { continue }
+        let k = geom.max(w / size.x, h / size.y)
+        if size.x * k - w <= ROUNDED && size.y * k - h <= ROUNDED { continue }
+        all[p.index].width = size.x * k
+        all[p.index].height = size.y * k
+    }
+    all
+}
+
+/// Cuts the images in `l`, which have the sizes `places`, out of larger ones.
+priv fn crop(mut l: dlist.List, places: Vec<model.Image>, sizes: Vec<model.Image>) {
+    let some = false
+    for i in 0..places.len() { if is_cropped(places[i], sizes[i]) { some = true } }
+    if !some { return }
+    let old = std.mem.take(mut l.ops)
+    for op in old {
+        let .Image { image, mat, alpha, blend, bounds } = op else { l.ops.push(op); continue }
+        if image >= places.len() || !is_cropped(places[image], sizes[image]) { l.ops.push(op); continue }
+        let (p, s) = (places[image], sizes[image])
+        let box = geom.Path.new()
+        box.add_rect(geom.vec2(p.width * 0.5, p.height * 0.5), geom.vec2(p.width, p.height), 0.0, false)
+        let path = l.add_path(box, mat)
+        l.ops.push(.PushClip { path, rule: .NonZero, bounds })
+        l.ops.push(.Image { image, mat: mat.mul(geom.Mat { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: (p.width - s.width) * 0.5, ty: (p.height - s.height) * 0.5 }), alpha, blend, bounds })
+        l.ops.push(.PopClip)
+    }
+}
+
+priv fn is_cropped(place: model.Image, size: model.Image) -> bool { place.width != size.width || place.height != size.height }
+
+/// The size that a file says its image has, if it is of a kind that browsers show.
+priv fn size_in(b: [u8]) -> Option<geom.Vec2> {
+    if b.len() < 32 { return .None }
+    if b[0] == 0x89 { return some_size(big(b, 16, 4), big(b, 20, 4)) }
+    if b[0..3] == b"GIF" { return some_size(little(b, 6, 2), little(b, 8, 2)) }
+    if b[0] == 0xFF { return size_in_jpeg(b) }
+    if b[8..12] == b"WEBP" {
+        if b[12..16] == b"VP8X" { return some_size(little(b, 24, 3) + 1, little(b, 27, 3) + 1) }
+        if b[12..16] == b"VP8L" { let x = little(b, 21, 4); return some_size((x & 0x3FFF) + 1, ((x >> 14) & 0x3FFF) + 1) }
+        return some_size(little(b, 26, 2) & 0x3FFF, little(b, 28, 2) & 0x3FFF)
+    }
+    if b[4..8] != b"ftyp" { return .None }
+    // AVIF: the first box with a size is that of the picture.
+    for i in 12..std.num.min(b.len(), 4096) - 16 { if b[i..i + 4] == b"ispe" { return some_size(big(b, i + 8, 4), big(b, i + 12, 4)) } }
+    .None
+}
+
+priv fn size_in_jpeg(b: [u8]) -> Option<geom.Vec2> {
+    let (i, turned) = (2u64, false)
+    while i + 9 < b.len() && b[i] == 0xFF {
+        let type = b[i + 1]
+        if type == 0xE1 { turned = turned || is_turned(b, i) }
+        // The frame. Those three among them are tables.
+        if type >= 0xC0 && type <= 0xCF && type != 0xC4 && type != 0xC8 && type != 0xCC {
+            let (w, h) = (big(b, i + 7, 2), big(b, i + 5, 2))
+            return if turned { some_size(h, w) } else { some_size(w, h) }
+        }
+        i += 2 + big(b, i + 2, 2).to_u64()
+    }
+    .None
+}
+
+/// Whether the notes of a camera at `at` say that it lies on its side.
+priv fn is_turned(b: [u8], at: u64) -> bool {
+    let end = std.num.min(at + big(b, at + 2, 2).to_u64(), b.len())
+    if at + 20 > end || b[at + 4..at + 8] != b"Exif" { return false }
+    let order = b[at + 10] == 'M'
+    for i in at + 18..end - 9 {
+        if order && big(b, i, 4) == 0x01120003 { return b[i + 9] >= 5 }
+        if !order && little(b, i, 4) == 0x00030112 { return b[i + 8] >= 5 }
+    }
+    false
+}
+
+priv fn some_size(w: u32, h: u32) -> Option<geom.Vec2> { if w > 0 && h > 0 && w < 100000 && h < 100000 { .Some(geom.vec2(w.to_f32(), h.to_f32())) } else { .None } }
+
+/// A number of `n` bytes at `at`.
+@overflow(wrap)
+priv fn big(b: [u8], at: u64, n: u64) -> u32 {
+    let x: u32 = 0
+    for i in 0..n { x = x << 8 | (if at + i < b.len() { b[at + i].to_u32() } else { 0 }) }
+    x
+}
+@overflow(wrap)
+priv fn little(b: [u8], at: u64, n: u64) -> u32 {
+    let x: u32 = 0
+    for i in 0..n { x = x << 8 | (if at + n - 1 - i < b.len() { b[at + n - 1 - i].to_u32() } else { 0 }) }
+    x
+}

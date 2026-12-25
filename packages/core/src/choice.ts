@@ -159,7 +159,7 @@ export function choices(options: BloddieOptions, host: () => Host) {
     const all = [...offers.values()]
     offers.clear()
     for (const { path, fonts } of all) for (const font of fonts) asked.add(`${path}\n${font}`)
-    await ask(all, async (path, source) => (await convert(source, { film: true, letters: true, load: load(path), fonts: fonts() })).lettered!, ...how)
+    await ask(all, async (path, source) => (await convert(source, { film: true, letters: true, load: load(path), paint: images().paint, fonts: fonts() })).lettered!, ...how)
   }
   let waiting = false
   /** The same, once the process has nothing else to do. */
@@ -191,7 +191,7 @@ export function choices(options: BloddieOptions, host: () => Host) {
     return fresh
   }
 
-  const every = kept(async (file, _, colors: Colors) => compile((await slimmed(file)).source, host().cache, load(file), fonts(), colors))
+  const every = kept(async (file, _, colors: Colors) => compile((await slimmed(file)).source, host().cache, { load: load(file), paint: images().paint }, fonts(), colors))
   const compiled = (file: string, { slots, theme }: Colors = {}) => every(file, { ...(slots && { slots }), ...(theme && { theme }) })
 
   /**

@@ -141,6 +141,8 @@ time, and no score is further off than 0.5. The canvas has no worse verdict eith
 | Text in fonts, slots with their values | 328 | 2,434 | 640 | 3,402 |
 | The same with the free fonts that files ask for | 329 | 2,455 | 641 | 3,425 |
 | Slots and themes that change colors, without those fonts | 328 | 2,434 | 640 | 3,402 |
+| Effects on colors, without those fonts | 331 | 2,445 | 643 | 3,419 |
+| The same with them | 332 | 2,466 | 644 | 3,442 |
 
 Five files of the first line had fitted by mistake: they have only some of their letters, and the others were left out without a word.
 
@@ -195,3 +197,13 @@ and takes the engine. What it cannot see gives an error once, with what to write
 
 A canvas softens a clip's edge again with every drawing in it, which shows. Drawing such clips on a layer repairs that, and
 made `sutd` cost 16.5 ms GPU at 1000 px, where the rasterizer needs 1.6. So it is one of the files that the guard keeps from it.
+
+**Effects on colors.** Tints, fills, levels, hue and the like (`blood/precompile/colors.blood`) become the colors that they make: each fill, each stop of a gradient and each shadow before
+the effect gets its new color at every moment, before anything else looks at them. A gradient gets five more stops where the effect bends it, at the places that matter if it has an edge.
+Where translucent shapes of one layer overlap, the engine changes the mixed color and a player mixes changed ones: that is only the same if the effect is linear, and the comparison refuses
+the rest. An image gets a copy with other pixels, made from the original by the encoder of the build with the same formulas, or is a matte over one color if that is what the effect
+leaves. A copy next to the original costs its bytes twice, so with more than 40 KB of that, or colors that move, the engine plays it. The same goes for effects that make opacity of
+colors. Of 31 files that had such an effect as their reason, 17 fit.
+
+**Images of another shape.** The engine crops an image whose file has another shape than the animation says. Compiled files squeezed it in, which nobody had noticed, as the comparison has no
+pixels of images. Now the build reads the size in each file and puts a clip around those that need it (`crop.blood`, 4 files of the corpus, at most 40 bytes each).

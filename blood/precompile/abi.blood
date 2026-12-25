@@ -28,6 +28,15 @@ pub fn bc_sheets(h: u64, name: [u8], first: f32, last: f32, most: u32) -> i32 { 
 @export("bc_film")
 pub fn bc_film(h: u64, slots: u32) -> i32 { film(h, slots != 0) }
 
+@export("bc_tints")
+pub fn bc_tints(h: u64) -> i32 { tints(h) }
+
+@export("bc_image_file")
+pub fn bc_image_file(h: u64, index: u32) -> i32 { image_file(h, index) }
+
+@export("bc_paint")
+pub fn bc_paint(mut px: [u8], code: u32, v: [f32]) -> i32 { paint_over(mut px, code, v) }
+
 @export("bc_theme")
 pub fn bc_theme(h: u64, name: [u8]) -> i32 { theme(h, name) }
 

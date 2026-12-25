@@ -25,7 +25,7 @@ That is all: the page needs no script. For Vite 6 and later; there is the same f
 Lottie animations:
   logo.json: CSS, 1.5 KB -> 1.2 KB in the page, 6 elements, no player
   hero.json: compiled for raster, 2.4 KB -> 2.7 KB, picture 1.8 KB; not CSS: it has an effect
-  team.json: engine, 9.1 KB, no picture; not compiled: it has an effect on colors; not CSS: it has an effect
+  team.json: engine, 9.1 KB, no picture; not compiled: it has a layer style; not CSS: it has an effect
 ```
 
 The first build with a file takes half a second for most and up to 20 for the largest, because it compares what it has compiled with
@@ -56,7 +56,7 @@ the report says so; where a script changes one of them, or puts on a theme that 
 **Compiled** animations do all of that like the engine, because everything but the drawing is the same code: `play()`, `pause()`,
 `seek()`, `speed`, `loop`, segments, markers, events, `priority`, less motion. A page needs the engine if
 
-- a file does not fit: it has effects on colors, layer styles, mattes by brightness, text in a font [that the build does not have](#fonts), or looks different when compiled;
+- a file does not fit: it has layer styles, mattes by brightness, text in a font [that the build does not have](#fonts), or looks different when compiled;
 - a script changes more than colors with `setSlot()` or a theme, reads `info.warnings`, or gives an element another `src`;
 - a script brings the engine or makes players of its own: it imports `bloddie`, or an animation with `?bloddie` alone, or creates a `<bloddie-player>`;
 - an element has a `src` that is not a file of the project.

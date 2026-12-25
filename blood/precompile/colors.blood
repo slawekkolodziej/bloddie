@@ -1,0 +1,349 @@
+/// Effects on colors, worked out before anything is compiled: whatever a layer has drawn gets the color that the effect
+/// makes of it, moment by moment, and the effect is gone. An image gets a copy with other pixels, which the host makes.
+/// That is the same picture where each pixel has one color, and where several mix if the effect is linear. Elsewhere it is
+/// close or it is not, which the comparison with the engine finds out.
+namespace precompile
+
+/// How many pieces a gradient has between two stops if the effect bends it.
+priv const PIECES: u64 = 6
+/// Where between two stops the pieces can start, and how far equal ones may be off before others are sought.
+priv const PLACES: u64 = 256
+priv const STEEP: f32 = 0.06
+/// How far what stands for an image goes beyond it, so that only the image has edges.
+priv const BEYOND: f32 = 4.0
+
+/// How many copies of one image there may be. With more its colors move, and each would be another file.
+priv const COPIES: u64 = 4
+
+/// An image with other colors: which one, and what it goes through, one after the other.
+pub struct Tint { image: u32, steps: Vec<Recoloring> }
+@derive(Eq)
+priv struct Recoloring { kind: dlist.Recolor, v: Vec<f32> }
+/// The images of an animation as they are in a compiled file, and copies of them. The first copy has the number after the last image.
+pub struct Tints { count: u32, all: Vec<Tint>, places: Vec<model.Image>, sizes: Vec<model.Image> }
+
+pub fn Tints.new(comp: model.Comp, pictures: Vec<Picture>) -> Tints { Tints { count: comp.images.len().to_u32(), all: [], places: comp.images.clone(), sizes: covering(comp.images, pictures) } }
+
+/// The number of a copy of `image`, or nothing if there are too many already.
+priv fn Tints.number(mut t: Tints, image: u32, kind: dlist.Recolor, v: [f32]) -> Option<u32> {
+    let (base, steps): (u32, Vec<Recoloring>) = if image >= t.count { let from = t.all[image - t.count]; (from.image, from.steps.clone()) } else { (image, []) }
+    steps.push(Recoloring { kind, v: std.slice.to_vec(v) })
+    let copies: u64 = 0
+    for i in 0..t.all.len() {
+        if t.all[i].image != base { continue }
+        copies += 1
+        if same_steps(t.all[i].steps, steps) { return .Some(t.count + i.to_u32()) }
+    }
+    if copies >= COPIES { return .None }
+    t.all.push(Tint { image: base, steps })
+    .Some(t.count + t.all.len().to_u32() - 1)
+}
+
+priv fn same_steps(a: Vec<Recoloring>, b: Vec<Recoloring>) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if a[i].kind != b[i].kind || a[i].v.len() != b[i].v.len() { return false }
+        for k in 0..a[i].v.len() { if (a[i].v[k] - b[i].v[k]).abs() > 0.002 { return false } }
+    }
+    true
+}
+
+/// How large all of them are, copies included.
+pub fn Tints.every(t: Tints) -> Vec<model.Image> {
+    let all = t.sizes.clone()
+    for x in t.all { all.push(t.sizes[x.image].clone()) }
+    all
+}
+
+/// Takes all effects on colors out of `l`, but for those that look at more than colors.
+pub fn recolor(mut l: dlist.List, mut tints: Tints) {
+    let any = false
+    for x in l.fx { if x is .Recolor { .. } { any = true } }
+    if !any { return }
+    let open: Vec<u64> = []
+    // What is instead of an image: one color where it is.
+    let flat: Vec<(u64, dlist.Color)> = []
+    for i in 0..l.ops.len() {
+        match l.ops[i] {
+            .Push { .. } | .PushClip { .. } => open.push(i)
+            .PopClip | .PopMatte { .. } | .PopMap { .. } => { let _ = open.pop() ?? 0 }
+            .Pop { alpha, blend, fx, bounds } => {
+                let start = open.pop() ?? 0
+                if recolored(mut l, start, i, fx, mut flat, mut tints) is .Some((fx, k)) { l.ops[i] = .Pop { alpha: alpha * k, blend, fx, bounds } }
+            }
+            _ => {}
+        }
+    }
+    if flat.len() > 0 { stamp(mut l, tints.every(), flat) }
+}
+
+/// Why an effect is still there after `recolor`.
+pub fn colors_left(l: dlist.List) -> Option<str> {
+    for op in l.ops {
+        let .Pop { fx, .. } = op else { continue }
+        for k in fx.at..fx.at + fx.len {
+            let .Recolor { kind, m } = l.fx[k] else { continue }
+            return .Some(if fade_of(kind, nums_at(l, m)) < 0.0 { "it has an effect that makes opacity of colors" } else { "it has an effect that keeps changing the colors of an image" })
+        }
+    }
+    .None
+}
+
+/// Colors what is between two ops, and answers which effects are left, and how much of the opacity.
+priv fn recolored(mut l: dlist.List, start: u64, end: u64, fx: dlist.Span, mut flat: Vec<(u64, dlist.Color)>, mut tints: Tints) -> Option<(dlist.Span, f32)> {
+    let all = std.slice.to_vec(l.fx[fx.at.to_u64()..fx.at.to_u64() + fx.len.to_u64()])
+    let any = false
+    for x in all {
+        let .Recolor { kind, m } = x else { continue }
+        any = true
+        if fade_of(kind, nums_at(l, m)) < 0.0 { return .None }
+    }
+    if !any { return .None }
+    let k: f32 = 1.0
+    let left: Vec<dlist.Fx> = []
+    for x in all {
+        let .Recolor { kind, m } = x else { left.push(x); continue }
+        let v = std.slice.to_vec(nums_at(l, m))
+        k *= fade_of(kind, v)
+        if !color_all(mut l, start, end, kind, v, mut flat, mut tints) { return .None }
+        // Shadows before it are part of the picture.
+        for j in 0..left.len() {
+            if left[j] is .Shadow { kind: how, color, dx, dy, size, gain, blend, same } { left[j] = .Shadow { kind: how, color: turned_into(kind, v, color), dx, dy, size, gain, blend, same } }
+        }
+    }
+    let at = l.fx.len().to_u32()
+    for x in left { l.fx.push(x) }
+    .Some((dlist.Span { at, len: left.len().to_u32() }, k))
+}
+
+priv fn nums_at(l: dlist.List, m: dlist.Span) -> [f32] { l.nums[m.at.to_u64()..m.at.to_u64() + m.len.to_u64()] }
+
+/// What is left of the opacity, or less than 0 if that depends on colors, or is there where nothing was.
+priv fn fade_of(kind: dlist.Recolor, v: [f32]) -> f32 {
+    match kind {
+        .Matrix => if v[15] == 0.0 && v[16] == 0.0 && v[17] == 0.0 && v[19] == 0.0 && v[18] >= 0.0 { geom.min(v[18], 1.0) } else { -1.0 }
+        .Table => { for i in 0..256u64 { if (v[768 + i] - i.to_f32() / 255.0).abs() > 0.002 { return -1.0 } }; 1.0 }
+        _ => 1.0
+    }
+}
+
+/// Whether every color becomes the same one.
+priv fn is_one(kind: dlist.Recolor, v: [f32]) -> bool {
+    if kind != .Matrix { return false }
+    for row in 0..3u64 { for i in 0..4u64 { if v[row * 5 + i].abs() > 0.0005 { return false } } }
+    true
+}
+
+/// Whether what is between two colors becomes what is between the two that they become.
+priv fn is_even(kind: dlist.Recolor, v: [f32]) -> bool {
+    if kind != .Matrix { return false }
+    for row in 0..3u64 {
+        let (low, high) = (v[row * 5 + 4], v[row * 5 + 4])
+        for i in 0..4u64 { let x = v[row * 5 + i]; if x > 0.0 { high += x } else { low += x } }
+        if low < -0.001 || high > 1.001 { return false }
+    }
+    true
+}
+
+/// The end of a matte that starts at `i`: its colors are not part of the picture.
+priv fn matte_end(l: dlist.List, i: u64) -> u64 {
+    if !(l.ops[i] is .Push { .. }) { return i }
+    let depth: u64 = 0
+    for k in i..l.ops.len() {
+        match l.ops[k] {
+            .Push { .. } | .PushClip { .. } => depth += 1
+            .PopClip | .Pop { .. } => { depth -= 1; if depth == 0 { return i } }
+            .PopMatte { .. } | .PopMap { .. } => { depth -= 1; if depth == 0 { return k } }
+            _ => {}
+        }
+    }
+    i
+}
+
+/// Answers whether it could.
+priv fn color_all(mut l: dlist.List, start: u64, end: u64, kind: dlist.Recolor, v: [f32], mut flat: Vec<(u64, dlist.Color)>, mut tints: Tints) -> bool {
+    let i = start + 1
+    while i < end {
+        i = matte_end(l, i)
+        match l.ops[i] {
+            // What only takes away has no color.
+            .Fill { path, rule, paint, blend, bounds } => if blend != .DstOut && blend != .DstIn {
+                let own = colored(mut l, paint, kind, v)
+                l.ops[i] = .Fill { path, rule, paint: own, blend, bounds }
+            }
+            .Image { image, mat, alpha, blend, bounds } => if !is_one(kind, v) && !is_flat(flat, i) {
+                let .Some(copy) = tints.number(image, kind, v) else { return false }
+                l.ops[i] = .Image { image: copy, mat, alpha, blend, bounds }
+            } else {
+                let c = dlist.Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 }
+                for (at, before) in flat { if at == i { c = before } }
+                flat.retain { x => x.0 != i }
+                flat.push((i, turned_into(kind, v, c)))
+            }
+            // A shadow of something in it.
+            .Pop { alpha, blend, fx, bounds } => {
+                let some = false
+                for k in fx.at..fx.at + fx.len { if l.fx[k] is .Shadow { .. } { some = true } }
+                if some {
+                    let at = l.fx.len().to_u32()
+                    for k in fx.at..fx.at + fx.len {
+                        let x = l.fx[k]
+                        l.fx.push(if x is .Shadow { kind: how, color, dx, dy, size, gain, blend, same } { dlist.Fx.Shadow { kind: how, color: turned_into(kind, v, color), dx, dy, size, gain, blend, same } } else { x })
+                    }
+                    l.ops[i] = .Pop { alpha, blend, fx: dlist.Span { at, len: fx.len }, bounds }
+                }
+            }
+            _ => {}
+        }
+        i += 1
+    }
+    true
+}
+
+/// The paint with other colors, as a new one: others may have the old one, too.
+priv fn colored(mut l: dlist.List, paint: u32, kind: dlist.Recolor, v: [f32]) -> u32 {
+    let new: dlist.Paint = match l.paints[paint] {
+        .Solid { color } => dlist.Paint.Solid { color: turned_into(kind, v, color) }
+        .Linear { inv, stops, alpha } => .Linear { inv, stops: ramp_into(mut l, stops, kind, v), alpha }
+        .Radial { inv, stops, alpha, focal } => .Radial { inv, stops: ramp_into(mut l, stops, kind, v), alpha, focal }
+        .Stencil { image, inv, color } => .Stencil { image, inv, color: turned_into(kind, v, color) }
+    }
+    l.add_paint(new)
+}
+
+priv fn ramp_into(mut l: dlist.List, s: dlist.Span, kind: dlist.Recolor, v: [f32]) -> dlist.Span {
+    let old = std.slice.to_vec(l.stops[s.at.to_u64()..s.at.to_u64() + s.len.to_u64()])
+    let (at, pieces) = (l.stops.len().to_u32(), if is_even(kind, v) { 1u64 } else { PIECES })
+    for i in 0..old.len() {
+        let x = old[i]
+        l.stops.push(dlist.Stop { at: x.at, color: turned_into(kind, v, x.color) })
+        if i + 1 == old.len() || old[i + 1].at - x.at < 0.001 { continue }
+        let y = old[i + 1]
+        if pieces == 1 { continue }
+        let all = [turned_into(kind, v, mixed(x.color, y.color, k.to_f32() / PLACES.to_f32())) for k in 0..PLACES + 1]
+        for k in starts(all) { if k > 0 && k < PLACES { l.stops.push(dlist.Stop { at: between(x.at, y.at, k.to_f32() / PLACES.to_f32()), color: all[k] }) } }
+    }
+    dlist.Span { at, len: l.stops.len().to_u32() - at }
+}
+
+/// Where the pieces start that come close to `all`, and where the last one ends: always as many, for them to move.
+priv fn starts(all: Vec<dlist.Color>) -> Vec<u64> {
+    let equal = [k * PLACES / PIECES for k in 0..PIECES + 1]
+    if farthest(all, equal).1 < STEEP { return equal }
+    let at: Vec<u64> = [0, PLACES]
+    while at.len() <= PIECES {
+        let (k, off) = farthest(all, at)
+        let new = k
+        // No need for more, but it has to have them.
+        if off < 0.002 { for i in 1..at.len() { if at[i] - at[i - 1] > 1 { new = at[i] - 1 } } }
+        at.push(new)
+        at.sort()
+    }
+    at
+}
+
+/// The place farthest from lines between those `at`, and how far it is.
+priv fn farthest(all: Vec<dlist.Color>, at: Vec<u64>) -> (u64, f32) {
+    let (place, most) = (0u64, 0.0f32)
+    for i in 1..at.len() {
+        let (a, b) = (at[i - 1], at[i])
+        for k in a + 1..b {
+            let c = mixed(all[a], all[b], (k - a).to_f32() / (b - a).to_f32())
+            let off = geom.max(geom.max((c.r - all[k].r).abs(), (c.g - all[k].g).abs()), (c.b - all[k].b).abs())
+            if off > most { place = k; most = off }
+        }
+    }
+    (place, most)
+}
+
+priv fn mixed(x: dlist.Color, y: dlist.Color, t: f32) -> dlist.Color {
+    dlist.Color { r: between(x.r, y.r, t), g: between(x.g, y.g, t), b: between(x.b, y.b, t), a: between(x.a, y.a, t) }
+}
+
+priv fn between(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+
+/// What an effect makes of a color. Opacity is `fade_of`'s.
+priv fn turned_into(kind: dlist.Recolor, v: [f32], c: dlist.Color) -> dlist.Color {
+    if kind != .Matrix { return dlist.Color { a: c.a, ..raster.recolor_one(kind, v, c) } }
+    let (from, to) = ([c.r, c.g, c.b, c.a, 1.0], [0.0f32; 3])
+    for row in 0..3u64 { for i in 0..5u64 { to[row] += v[row * 5 + i] * from[i] } }
+    dlist.Color { r: geom.clamp(to[0], 0.0, 1.0), g: geom.clamp(to[1], 0.0, 1.0), b: geom.clamp(to[2], 0.0, 1.0), a: c.a }
+}
+
+/// Puts one color where some images are, cut out by them.
+priv fn stamp(mut l: dlist.List, images: Vec<model.Image>, flat: Vec<(u64, dlist.Color)>) {
+    let ops: Vec<dlist.Op> = []
+    let old = std.mem.take(mut l.ops)
+    for i in 0..old.len() {
+        let color: Option<dlist.Color> = .None
+        for (at, c) in flat { if at == i { color = .Some(c) } }
+        let .Some(c) = color else { ops.push(old[i]); continue }
+        let .Image { image, mat, alpha, blend, bounds } = old[i] else { ops.push(old[i]); continue }
+        let m = images[image]
+        let box = geom.Path.new()
+        box.move_to(geom.vec2(-BEYOND, -BEYOND))
+        for p in [geom.vec2(m.width + BEYOND, -BEYOND), geom.vec2(m.width + BEYOND, m.height + BEYOND), geom.vec2(-BEYOND, m.height + BEYOND)] { box.line_to(p) }
+        box.close()
+        let path = l.add_path(box, mat)
+        let paint = l.add_paint(.Solid { color: c })
+        for op in [
+            dlist.Op.Push { bounds }, .Fill { path, rule: .NonZero, paint, blend: .Normal, bounds }, .Push { bounds }, .Image { image, mat, alpha: 1.0, blend: .Normal, bounds }
+            .PopMatte { mode: .Alpha }, .Pop { alpha, blend, fx: dlist.Span { at: 0, len: 0 }, bounds }
+        ] { ops.push(op) }
+    }
+    l.ops = move ops
+}
+
+priv fn is_flat(all: Vec<(u64, dlist.Color)>, i: u64) -> bool {
+    for (at, _) in all { if at == i { return true } }
+    false
+}
+
+/// The copies that the last `film` shows, a line each: its number, that of the image, and for each step the kind and its numbers.
+pub fn tints(h: u64) -> i32 {
+    with_job(h) { mut j =>
+        let s = ""
+        for i in 0..j.tints.all.len() {
+            if !j.shown[j.tints.count.to_u64() + i] { continue }
+            s.push("${j.tints.count + i.to_u32()} ${j.tints.all[i].image}")
+            for x in j.tints.all[i].steps {
+                s.push(" ${code_of(x.kind)}")
+                for y in x.v { s.push(",$y") }
+            }
+            s.push("\n")
+        }
+        answer(mut j, s)
+    }
+}
+
+/// The file of an image.
+pub fn image_file(h: u64, index: u32) -> i32 {
+    with_job(h) { mut j =>
+        let data: Vec<u8> = []
+        for p in j.pictures { if p.index == index { data = p.data.clone() } }
+        answer(mut j, data)
+    }
+}
+
+priv fn code_of(kind: dlist.Recolor) -> u32 { match kind { .Matrix => 0, .Table => 1, .Tritone => 2, .Hsl => 3, .Mono => 4 } }
+priv fn kind_at(code: u32) -> dlist.Recolor { match code { 0 => .Matrix, 1 => .Table, 2 => .Tritone, 3 => .Hsl, _ => .Mono } }
+
+/// Takes pixels, four bytes each and not premultiplied, through one step.
+pub fn paint_over(mut px: [u8], code: u32, v: [f32]) -> i32 {
+    let kind = kind_at(code)
+    if v.len() != [20u64, 1024, 10, 8, 7][std.num.min(code, 4)] { return BAD_ARGUMENT }
+    // Neighbours are often the same.
+    let (last, answer) = ([0u8; 4], [0u8; 4])
+    let i: u64 = 0
+    while i + 4 <= px.len() {
+        if i == 0 || px[i] != last[0] || px[i + 1] != last[1] || px[i + 2] != last[2] || px[i + 3] != last[3] {
+            for k in 0..4u64 { last[k] = px[i + k] }
+            let c = turned_into(kind, v, dlist.Color { r: last[0].to_f32() / 255.0, g: last[1].to_f32() / 255.0, b: last[2].to_f32() / 255.0, a: last[3].to_f32() / 255.0 })
+            answer = [byte_of(c.r), byte_of(c.g), byte_of(c.b), last[3]]
+        }
+        for k in 0..4u64 { px[i + k] = answer[k] }
+        i += 4
+    }
+    0
+}
+priv fn byte_of(x: f32) -> u8 { (geom.clamp(x, 0.0, 1.0) * 255.0).round().to_u8() }

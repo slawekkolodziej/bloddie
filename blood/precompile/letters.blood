@@ -41,7 +41,7 @@ pub fn letters(h: u64, src: [u8]) -> i32 {
 /// How far a compiled file is from what the animation shows here, in hundredths of what is allowed.
 pub fn astray(h: u64, file: [u8]) -> i32 {
     with_job(h) { mut j =>
-        let pair = Pair.new(j.anim.comp, file)
+        let pair = Pair.new(j.anim.comp, file, j.tints)
         let most: f32 = 0.0
         for (_, x) in differences(mut pair, MOMENTS, 0) { most = geom.max(most, x) }
         geom.min(most * 100.0, 1e6).ceil().to_i32()

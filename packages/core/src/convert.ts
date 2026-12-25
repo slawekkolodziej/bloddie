@@ -20,6 +20,9 @@ export interface Exports {
   bc_sheets(h: bigint, name: number, nameLen: number, first: number, last: number, most: number): number
   bc_film(h: bigint, slots: number): number
   bc_slots(h: bigint): number
+  bc_tints(h: bigint): number
+  bc_image_file(h: bigint, index: number): number
+  bc_paint(ptr: number, len: number, kind: number, numbers: number, count: number): number
   bc_theme(h: bigint, name: number, len: number): number
   bc_listing(h: bigint): number
   bc_fonts(h: bigint): number
@@ -40,6 +43,8 @@ export interface ConvertOptions {
   fonts?: FontFile[]
   /** Finds the images and fonts that the file only refers to. */
   load?: (path: string) => Promise<Uint8Array | undefined> | Uint8Array | undefined
+  /** Makes a copy of an image with other colors, for effects on it. Without it such a file is not compiled. */
+  paint?: Paint
   /**
    * The frame to make a picture of, for before the engine is there. `'first'` is the one it starts with, or for
    * a loop that starts empty one from its middle.
@@ -56,6 +61,10 @@ export interface ConvertOptions {
   /** With `film`: also the animation itself with the letters that it takes from fonts. */
   letters?: boolean
 }
+
+/** What an effect does to colors, for `bc_paint`: which kind it is, and its numbers. */
+export type Step = [kind: number, ...numbers: number[]]
+export type Paint = (image: Uint8Array, steps: Step[]) => Promise<Uint8Array | undefined>
 
 /** Which colors a compiled file has: those of a theme, if not of the one it starts with, and whether scripts can change them. */
 export type Colors = Pick<ConvertOptions, 'theme' | 'slots'>
@@ -159,11 +168,35 @@ function slotsIn(text: string) {
   return { ...((themes.length || colors.length) && { named, themes }), stiff: { ...stiff, colors } }
 }
 
+/** Bytes of images that a compiled file may have more than once, with other colors. With more the engine is less to load. */
+const MOST_AGAIN = 40_000
+
+/** `film` with the copies of images that it has a place for, or why there is one that cannot be. */
+async function painted({ x, bytes, text }: ReturnType<typeof start>, h: bigint, film: Uint8Array, paint: Paint | undefined) {
+  x.bc_tints(h)
+  const head = Buffer.from(film)
+  const copies: Uint8Array[] = []
+  const shown = new Set<string>()
+  let again = 0
+  for (const line of text(h).split('\n').slice(0, -1)) {
+    const [number, image, ...steps] = line.split(' ')
+    x.bc_image_file(h, Number(image))
+    const made = await paint?.(bytes(h).slice(), steps.map((step) => step.split(',').map(Number) as Step))
+    if (!made) return 'it has an effect on the colors of an image that only browsers can read'
+    // Images are the last in a file, in their order, and it says how long each is; see packages/tiny/src/head.ts.
+    if (shown.has(image!) || head.readUInt32LE(40 + Number(image) * 4)) again += made.length
+    shown.add(image!)
+    head.writeUInt32LE(made.length, 40 + Number(number) * 4)
+    copies.push(made)
+  }
+  return again > MOST_AGAIN ? 'it has a large image in several colors' : Buffer.concat([head, ...copies])
+}
+
 /**
  * Fails if it is no Lottie file, or one that the player would not take either. Nothing else runs meanwhile, which can
  * be seconds: builds use `convert` of apart.ts.
  */
-export async function convertHere(source: Uint8Array, { load, fonts, still: moment, elements: segment, film: wanted, slots: open, theme, letters }: ConvertOptions = {}, precompile = compiler()): Promise<Converted> {
+export async function convertHere(source: Uint8Array, { load, paint, fonts, still: moment, elements: segment, film: wanted, slots: open, theme, letters }: ConvertOptions = {}, precompile = compiler()): Promise<Converted> {
   const own = start(precompile)
   const { x, put } = own
   const h = x.bc_open(...put(source))
@@ -209,10 +242,12 @@ export async function convertHere(source: Uint8Array, { load, fonts, still: mome
       ...(background && { background: `#${background.toString(16).padStart(8, '0')}` }),
     }
     const tail = new TextEncoder().encode(Object.keys(more).length && wanted !== 'listing' ? JSON.stringify(more) : '')
+    const main = length < 0 || wanted === 'listing' ? all.subarray(start) : await painted(own, h, all.subarray(start), paint)
     if (length < 0) filmProblem = text(all)
-    else film = { ...(stiff && { stiff }), data: Buffer.concat([all.subarray(start), tail]), facts: Object.fromEntries((named ? [['slots', 1]] : []).concat(text(all.subarray(0, start)).trim().split(' ').filter(Boolean).map((fact) => [fact.split('=')[0]!, Number(fact.split('=')[1])]))) }
+    else if (typeof main === 'string') filmProblem = main
+    else film = { ...(stiff && { stiff }), data: Buffer.concat([main, tail]), facts: Object.fromEntries((named ? [['slots', 1]] : []).concat(text(all.subarray(0, start)).trim().split(' ').filter(Boolean).map((fact) => [fact.split('=')[0]!, Number(fact.split('=')[1])]))) }
   }
-  const inside = letters ? (film ? await lettered(own, h, source, (data) => convertHere(data, { film: true, ...(load && { load }) }, precompile)) : { problem: filmProblem!, terms: [] }) : undefined
+  const inside = letters ? (film ? await lettered(own, h, source, (data) => convertHere(data, { film: true, ...(load && { load }), ...(paint && { paint }) }, precompile)) : { problem: filmProblem!, terms: [] }) : undefined
   let still: Still | undefined
   let stillProblem: string | undefined
   if (moment) {

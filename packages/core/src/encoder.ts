@@ -1,6 +1,7 @@
 /** A thread that writes images, one after the other, with the codecs of jSquash. Core's build bundles it into dist/encode/, next to their wasm. */
 import { readFileSync } from 'node:fs'
 import { parentPort } from 'node:worker_threads'
+import type { Exports, Step } from './convert.ts'
 import avif from '@jsquash/avif/codec/enc/avif_enc.js'
 import jpeg from '@jsquash/jpeg/codec/dec/mozjpeg_dec.js'
 import { decode as png, initSync } from '@jsquash/png/codec/pkg/squoosh_png.js'
@@ -12,6 +13,8 @@ export interface Job {
   to: 'webp' | 'avif'
   quality: number
   half: boolean
+  /** Effects that the colors go through first. */
+  steps?: Step[]
 }
 
 // What the decoders give back. Node has none.
@@ -47,6 +50,20 @@ async function decode(data: Uint8Array) {
   return png(data)
 }
 
+/** The compiler has the effects, as those of the engine. */
+function paint(pixels: Uint8Array, steps: Step[]) {
+  const x = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(new URL('../precompile.wasm', import.meta.url)))).exports as unknown as Exports
+  const at = x.blood_alloc(pixels.length, 16) >>> 0
+  if (!at) throw new Error('out of memory')
+  new Uint8Array(x.memory.buffer).set(pixels, at)
+  for (const [kind, ...numbers] of steps) {
+    const place = x.blood_alloc(numbers.length * 4, 16) >>> 0
+    new Float32Array(x.memory.buffer, place, numbers.length).set(numbers)
+    if (x.bc_paint(at, pixels.length, kind, place, numbers.length)) throw new Error('not a step')
+  }
+  return new Uint8Array(x.memory.buffer, at, pixels.length).slice()
+}
+
 const LOSSLESS = {
   quality: 75, method: 4, lossless: 1, alpha_quality: 100, near_lossless: 100, exact: 0,
   // What libwebp has by itself, but the binding wants to hear.
@@ -58,10 +75,11 @@ const LOSSLESS = {
 const LOSSY = { speed: 8, qualityAlpha: 90, denoiseLevel: 0, tileColsLog2: 0, tileRowsLog2: 0, chromaDeltaQ: false, sharpness: 0, tune: 0, enableSharpYUV: false, bitDepth: 8 }
 
 // What fails ends the thread, as a codec may be in any state after that.
-parentPort!.on('message', async ({ data, to, quality, half }: Job) => {
+parentPort!.on('message', async ({ data, to, quality, half, steps }: Job) => {
   const image = await decode(data)
   if (!image) throw new Error('not an image')
-  const pixels = new Uint8Array(image.data.buffer)
+  const own = new Uint8Array(image.data.buffer)
+  const pixels = steps ? paint(own, steps) : own
   const made = to === 'webp'
     ? (await codecs.webp()).encode(pixels, image.width, image.height, LOSSLESS)
     : (await codecs.avif()).encode(pixels, image.width, image.height, { ...LOSSY, quality, qualityAlpha: Math.max(quality, LOSSY.qualityAlpha), subsample: half ? 1 : 3 })

@@ -104,7 +104,7 @@ test('damaged fonts are said to be damaged, and stop nothing', async () => {
 test('a build compiles text again when there are other fonts', async ({}, info) => {
   const root = info.outputPath('fonts')
   mkdirSync(root, { recursive: true })
-  const made = (it: object) => compile(json(it), info.outputPath('cache'), () => undefined, fontFiles(root, '/'))
+  const made = (it: object) => compile(json(it), info.outputPath('cache'), { load: () => undefined }, fontFiles(root, '/'))
   expect((await made(sign('A'))).problem).toMatch(/Sample Regular/)
   writeFileSync(join(root, 'a.ttf'), font())
   const { film, fonts } = await made(sign('A'))
