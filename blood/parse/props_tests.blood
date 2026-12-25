@@ -113,6 +113,16 @@ test "curved motion gets a normalised arc length table" {
     for i in 1..arc.len() { assert arc[i] > arc[i - 1] }
 }
 
+test "the depth of the tangents counts for the pace of a motion, but only if they have one" {
+    // In the plane both halves are as long. The dive at the start makes the first one longer.
+    let deep = moving("\"to\":[0,50,900],\"ti\":[0,50,0]")?
+    let arc = nums_at(deep, deep.keys[0].spatial + 4, model.ARC_STEPS + 1)
+    assert arc[32] == 1.0 && arc[16] > 0.55
+    let flat = moving("\"to\":[0,50],\"ti\":[0,50]")?
+    let same = moving("\"to\":[0,50,0],\"ti\":[0,50,0]")?
+    assert nums_at(flat, flat.keys[0].spatial, 37) == nums_at(same, same.keys[0].spatial, 37)
+}
+
 test "straight and zero tangents are dropped" {
     assert moving("\"to\":[0,0,0],\"ti\":[0,0,0]")?.keys[0].spatial == model.NONE
     assert moving("\"to\":[30,0],\"ti\":[-30,0]")?.keys[0].spatial == model.NONE
