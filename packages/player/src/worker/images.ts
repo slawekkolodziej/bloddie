@@ -11,7 +11,13 @@ import { Text, Tick, type Engine } from './engine.ts'
 /** For an image of which not even the animation says how large it is. */
 const MAX_PIXELS = 4e6
 
-interface Host {
+/**
+ * How long to wait for each try to decode an image. On phones one can fail for lack of memory, or never answer, and the
+ * next one is fine.
+ */
+const PATIENCE = [2000, 4000, 10_000, 30_000]
+
+export interface Host {
   file: Uint8Array
   base: string | undefined
   alive: () => boolean
@@ -26,14 +32,12 @@ interface Host {
   busy: Record<string, Promise<ImageData>>
 }
 
+const nothing = { width: 0, height: 0, data: new Uint8ClampedArray() }
 const files = new WeakMap<Uint8Array, Pick<Host, 'blobs' | 'busy'>>()
-const engines = new WeakMap<Engine, Host[]>()
-let timer = 0
 
 /** Gets the images of the first frame, and any others when it is time. Answers what went wrong until then. */
 export async function show(animation: Animation, engine: Engine, id: number, count: number, file: Uint8Array, alive: () => boolean) {
-  const hosts = engines.get(engine) ?? []
-  engines.set(engine, hosts)
+  const hosts = (engine.hosts ??= [])
   const pump = (engine.pump = () => serve(engine, hosts))
   const shared = files.get(file) ?? { blobs: [], busy: {} }
   files.set(file, shared)
@@ -67,11 +71,11 @@ export async function show(animation: Animation, engine: Engine, id: number, cou
 /** Starts to decode whatever the engine wants. */
 function serve(engine: Engine, hosts: Host[]) {
   for (const id in hosts) if (!hosts[id]!.alive()) delete hosts[id]
-  clearTimeout(timer)
+  clearTimeout(engine.timer)
   while (hosts.some(Boolean)) {
     const answer = engine.ask((x, h, nums) => x.bl_image_want(h, performance.now(), nums, 6))
     const [id, index, ...size] = engine.numbers(6) as unknown as number[]
-    if (answer === 2) timer = setTimeout(serve, id, engine, hosts) as unknown as number
+    if (answer === 2) engine.timer = setTimeout(engine.pump!, id)
     if (answer !== 1) return
     // One that came when this code could not be loaded has nobody to get its images.
     if (hosts[id!]) load(engine, hosts[id!]!, id!, index!, size)
@@ -79,24 +83,44 @@ function serve(engine: Engine, hosts: Host[]) {
   }
 }
 
+/** Whatever happens, the engine gets an answer: the clock stands still until then. */
 async function load(engine: Engine, host: Host, id: number, index: number, size: number[]) {
-  const { blobs, busy, alive } = host
+  const { blobs, busy, alive, file } = host
   const key = `${index} ${size}`
-  try {
-    const blob = blobOf(engine, host, id, index)
-    // Playing goes on while it downloads.
-    if (host.open && blob instanceof Promise) give(engine, id, index)
-    const { width, height, data } = await (busy[key] ??= decode(blob, size).finally(() => delete busy[key]))
-    if (alive()) give(engine, id, index, width, height, data)
-  } catch (error) {
-    delete blobs[index]
-    if (alive()) lose(engine, host, id, index, error)
+  const tries: Promise<ImageData>[] = []
+  for (const [n, ms] of PATIENCE.entries()) {
+    const late = sleep(ms)
+    let error: any
+    try {
+      const blob = blobOf(engine, host, id, index)
+      // Playing goes on while it downloads.
+      if (host.open && blob instanceof Promise) give(engine, id, index)
+      const ready = await blob
+      tries.push((busy[key] ??= decode(ready, size)))
+      const image = await Promise.race([Promise.any(tries), late])
+      if (!image) throw new Error('timed out')
+      if (alive()) give(engine, id, index, image)
+    } catch (reason) {
+      error = reason
+    }
+    delete busy[key]
+    if (!alive()) return
+    if (error) {
+      // Safari keeps the bytes of a blob in another process, so the next try has a new one. An archive's is the last.
+      if (file[0] !== 80) delete blobs[index]
+      // That try comes at once. Then the animation goes on without the image, which can still come later.
+      if (!n && tries[0]) continue
+      lose(engine, host, id, index, error.errors?.[0] ?? error)
+    }
+    host.arrived?.()
+    engine.pump!()
+    // What cannot be downloaded was tried again already.
+    if (!error || !tries[0]) return
+    await late
   }
-  host.arrived?.()
-  engine.pump!()
 }
 
-function give(engine: Engine, id: number, index: number, width = 0, height = 0, data = new Uint8ClampedArray()) {
+function give(engine: Engine, id: number, index: number, { width, height, data } = nothing) {
   // Running out of memory in the middle of a call would be the end of the engine, so that is tried first.
   engine.free(engine.alloc(data.length * 3), data.length * 3)
   engine.lend(data, (ptr) => engine.ask((x, h) => x.bl_image(h, id, index, width, height, ptr, data.length)))
@@ -127,15 +151,18 @@ function blobOf(engine: Engine, { blobs, file, base }: Host, id: number, index: 
   return text.startsWith('data:') ? keep(dataUri(text)) : (blobs[index] = download(new URL(text, base).href).then(keep))
 }
 
+const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms))
+
 async function download(url: string) {
-  const response = await fetch(url, { signal: AbortSignal.timeout(10_000) })
+  const get = () => fetch(url, { signal: AbortSignal.timeout(10_000) })
+  const response = await get().catch(() => sleep(1000).then(get))
   if (!response.ok) throw new Error(`${url} answered ${response.status}`)
   return response.blob()
 }
 
 /** Decodes a file for `w` by `h` pixels. What does not have the shape of the animation is cropped to it, as lottie-web does. */
-async function decode(blob: Blob | Promise<Blob>, [w, h, width, height]: number[]) {
-  let bitmap = await createImageBitmap(await blob)
+async function decode(blob: Blob, [w, h, width, height]: number[]) {
+  let bitmap = await createImageBitmap(blob)
   let { width: cw, height: ch } = bitmap
   if (width && height) {
     const scale = Math.min(cw / width, ch / height)
@@ -161,5 +188,8 @@ async function decode(blob: Blob | Promise<Blob>, [w, h, width, height]: number[
   const context = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true })!
   context.drawImage(bitmap, -x, -y)
   bitmap.close()
-  return context.getImageData(0, 0, w, h)
+  const pixels = context.getImageData(0, 0, w, h)
+  // Safari has a limit for all canvases together, and counts this one until it is collected.
+  context.canvas.width = 0
+  return pixels
 }

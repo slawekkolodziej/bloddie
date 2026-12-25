@@ -52,7 +52,34 @@ const probe = `
     const canvas = canvases.get(key)
     if (!canvas) return
     const { width, height } = canvas
-    channel.postMessage(contexts.get(canvas)?.getImageData(0, 0, width, height) ?? new ImageData(width, height))
+    channel.postMessage([key, contexts.get(canvas)?.getImageData(0, 0, width, height) ?? new ImageData(width, height)])
+  }
+}`
+
+/**
+ * Makes decoding go wrong for a worker opened as `worker.js?faults=fail,hang`. The first time that an image is decoded
+ * one of these happens to it, which one depends on the image and on `seed`: `fail`, `hang` for good, `slow`, or `ok`.
+ * With `times` it takes that many tries until it works. A message on the channel `faults` is what happens to all from then on.
+ */
+const faults = `
+;{
+  const { searchParams } = new URL(import.meta.url)
+  const plan = searchParams.get('faults')?.split(',')
+  const seed = Number(searchParams.get('seed')), times = Number(searchParams.get('times') ?? 1)
+  const tries = new Map(), { createImageBitmap } = self
+  let all
+  new BroadcastChannel('faults').onmessage = ({ data }) => (all = data)
+  if (plan) self.createImageBitmap = async (from, ...how) => {
+    if (!(from instanceof Blob)) return createImageBitmap(from, ...how)
+    let key = seed
+    for (const byte of new Uint8Array(await from.arrayBuffer())) key = (Math.imul(key, 31) + byte) >>> 0
+    const count = tries.get(key) ?? 0
+    tries.set(key, count + 1)
+    const fault = all ?? (count < times ? plan[(key >>> 5) % plan.length] : 'ok')
+    if (fault === 'fail') throw new DOMException('Injected', 'InvalidStateError')
+    if (fault === 'hang') return new Promise(() => {})
+    if (fault === 'slow') await new Promise((done) => setTimeout(done, 100 + ((key >>> 9) % 900)))
+    return createImageBitmap(from, ...how)
   }
 }`
 
@@ -113,7 +140,7 @@ export function serve(port: number) {
       data[data.length - 1]! ^= 1
       return response.end(data)
     }
-    if (file.endsWith('worker.js') && request.headers['user-agent']?.includes('Firefox')) return response.end(readFileSync(file) + probe)
+    if (file.endsWith('worker.js')) return response.end(readFileSync(file) + (agent.includes('Firefox') ? probe : '') + (url.searchParams.has('faults') ? faults : ''))
     createReadStream(file).pipe(response)
   }).listen(port)
 }

@@ -225,6 +225,9 @@ gets them in the color of the text.
   rasterizer makes. Beyond it, what is needed last goes first, and animations out of sight before all others.
   If the frames on display alone need more, all their images are decoded smaller, at exact sizes. None is left out.
 - **Sharing**: animations with equal images have their pixels once.
+- **Failures**: phones that are short of memory can fail to decode an image that is fine, or never answer. So a second try
+  follows at once, or after 2 s of silence. If that fails, too, the animation goes on without the image, and two more tries
+  come later. `faults.spec.ts` injects such failures.
 
 Firefox and Safari need the page's main thread for decoding, so there a busy page delays images. No browser
 decodes SVG in a worker. Of 3727 files in the corpus, 408 have images and 1 has an SVG among them, so those are
@@ -235,7 +238,7 @@ left out with a warning instead of having the page draw them.
 Main-thread entry 3 KB, worker 8 KB, core 75.5 KB. Modules have their limits next to their names in
 `scripts/modules.txt`, about 5% above their size: raise one on purpose, or make two of it. Text without
 embedded glyphs loads another 2 KB (`fonts.js`) next to the worker, and files with images
-1.5 KB (`images.js`). `pnpm build` prints all of them, also with brotli. `std.json` is not used in the engine: its
+1.75 KB (`images.js`). `pnpm build` prints all of them, also with brotli. `std.json` is not used in the engine: its
 exact float tables alone are 33 KB.
 
 ## Failure

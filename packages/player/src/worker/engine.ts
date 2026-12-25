@@ -1,4 +1,5 @@
 /** A typed face for the WebAssembly ABI (docs/abi.md). Nothing here knows about canvases or the page. */
+import type { Host } from './images.ts'
 import { Cmd } from '../protocol.ts'
 import type { AnimationInfo } from '../types.ts'
 import { once, parts, type Part } from './load.ts'
@@ -81,6 +82,9 @@ export class Engine {
   waits = 0
   /** Has the images decoded that `render` finds it should have. */
   pump: (() => void) | undefined
+  /** What images.ts knows about animations, by their number, and when it looks again. */
+  hosts: Host[] | undefined
+  timer: ReturnType<typeof setTimeout> | undefined
   /** Bits of the modules that are there. */
   modules = 0
   #x: Exports
