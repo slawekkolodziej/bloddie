@@ -25,6 +25,19 @@ priv const DEFAULT_FPS: f64 = 30.0
 /// 60 Hz display would alternate between two and three ticks.
 priv const CAP_SLACK_MS: f64 = 2.0
 
+/// What a tick changes.
+@derive(Copy)
+priv struct Point {
+    playing: bool
+    ended: bool
+    at: f64
+    done: u32
+    last_ms: Option<f64>
+    away: bool
+    held_ms: f64
+    cap_ms: f64
+}
+
 @derive(Copy, Eq, Show)
 priv enum Cap { Display, File, Fps { interval_ms: f64 } }
 
@@ -53,6 +66,8 @@ pub struct Player {
     priv held_ms: f64
     /// Where the current tick is in the cap's schedule.
     priv cap_ms: f64
+    /// How it was before the last tick, if that can still be taken back.
+    priv before: Option<Point>
 }
 
 /// Paused on the first frame. Nonsense bounds become a single frame, a nonsense rate 30 fps.
@@ -66,7 +81,7 @@ pub fn Player.new(in_point: f32, out_point: f32, fps: f32) -> Player {
         frames_per_ms: rate / 1000.0
         speed: 1.0, reverse: false, bounce: false, loops: 0, cap: .Display
         playing: false, ended: false, at: 0.0, done: 0
-        last_ms: .None, away: false, held_ms: 0.0, cap_ms: 0.0
+        last_ms: .None, away: false, held_ms: 0.0, cap_ms: 0.0, before: .None
     }
 }
 
@@ -77,10 +92,14 @@ priv fn sane(frame: f32) -> f64 {
 /// Two of the commands.
 pub const PAUSE: u32 = 0
 pub const LEAVE: u32 = 9
+priv const BACK: u32 = 11
 
 /// Does what the host asks for, by the numbers in docs/abi.md. False if it makes no sense.
 pub fn Player.command(mut p: Player, cmd: u32, a: f32, b: f32) -> bool {
+    if cmd == BACK { p.back() }
+    p.before = .None
     match cmd {
+        BACK => {},
         PAUSE => p.pause(),
         1 => p.play(),
         2 => p.stop(),
@@ -204,10 +223,26 @@ pub fn Player.set_cap(mut p: Player, fps: f32) -> bool {
     true
 }
 
+/// Takes back the last tick, for a frame that was drawn ahead of its time and is not wanted any more.
+priv fn Player.back(mut p: Player) {
+    let .Some(b) = p.before else { return }
+    p.playing = b.playing
+    p.ended = b.ended
+    p.at = b.at
+    p.done = b.done
+    p.last_ms = b.last_ms
+    p.away = b.away
+    p.held_ms = b.held_ms
+    p.cap_ms = b.cap_ms
+}
+
 /// Advances to `now_ms` on the caller's clock and answers event bits. Takes the same time however
 /// large the step is.
 pub fn Player.tick(mut p: Player, now_ms: f64) -> u32 {
+    p.before = .None
     if !p.playing { return 0 }
+    let Player { playing, ended, at, done, last_ms, away, held_ms, cap_ms, .. } = p
+    p.before = .Some(Point { playing, ended, at, done, last_ms, away, held_ms, cap_ms })
     let elapsed: f64 = 0.0
     if now_ms.is_finite() {
         if p.last_ms is .Some(last) {

@@ -35,6 +35,7 @@ interface Anim {
   width: number
   height: number
   painted?: boolean
+  before?: Partial<Anim> | undefined
 }
 
 const inFrame = (it: any, frame: number) => frame >= (it.from ?? 0) && frame < (it.to ?? Infinity)
@@ -159,6 +160,8 @@ export function fakeEngine(): Exports {
     bl_command(_, id, cmd, x, y) {
       const a = get(id)
       if (!a) return -1
+      if (cmd === 11) Object.assign(a, a.before)
+      a.before = undefined
       if (cmd === 0) a.playing = false
       if (cmd === 1) {
         if (a.done === a.loops && a.loops) [a.frame, a.done] = [a.lo, 0]
@@ -181,6 +184,8 @@ export function fakeEngine(): Exports {
       if (!a) return -1
       trap(a, 'tick')
       let bits = 0
+      const { frame, done, playing, last, away } = a
+      a.before = { frame, done, playing, last, away }
       if (waits(a)) a.last = undefined
       const gap = a.last === undefined || (now - a.last > 250 && !a.away) ? 0 : now - a.last
       a.away = false

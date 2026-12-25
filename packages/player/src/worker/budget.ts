@@ -15,8 +15,6 @@ export interface Paced {
 
 /** Nothing is slowed down any more once it is on screen for longer than this: some 15 frames a second. */
 const SLOWEST_MS = 60
-/** How much of a refresh stays free. With turns of several refreshes it is still one of them that has to. */
-const SPARE = 0.25
 /**
  * What is left of the cost of a frame when there are more of them. Processors slow down when they have little to do:
  * on an iPhone, frames that take 6 ms at 60 per second take 8 to 11 at 30.
@@ -32,8 +30,8 @@ const PATIENT = 64
 export const learn = (cost: number, took: number, refresh: number) =>
   cost + (took > cost ? Math.min(took - cost, refresh / 3) * 0.1 : (took - cost) * 0.02)
 
-/** Called about twice a second. */
-export function pace(animations: Paced[], refreshMs: number) {
+/** Called about twice a second. `spare`: how much of a refresh stays free. With turns of several it is still that of one. */
+export function pace(animations: Paced[], refreshMs: number, spare = 0.25) {
   const before = animations.map((a) => a.every)
   for (const a of animations) a.every = 1
   for (;;) {
@@ -49,7 +47,7 @@ export function pace(animations: Paced[], refreshMs: number) {
         worst = a
       }
     })
-    if (!worst || total <= refreshMs * (1 - SPARE / worst.every) || worst.every * refreshMs > SLOWEST_MS) break
+    if (!worst || total <= refreshMs * (1 - spare / worst.every) || worst.every * refreshMs > SLOWEST_MS) break
     worst.every++
   }
   // Consecutive phases, so that slowed animations do not all land on the same refresh.

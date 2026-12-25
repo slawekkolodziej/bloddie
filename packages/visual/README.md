@@ -237,7 +237,7 @@ seconds each. `b51b970`, one run:
 - Without HTTPS nothing measured on an iPhone means anything: since iOS 27 WebKit does not compile scripts or wasm there
   ([bug 324968](https://bugs.webkit.org/show_bug.cgi?id=324968)), which made Bloddie 13 to 50 times slower.
 
-Both have been changed since: [frames follow the display](../../docs/architecture.md#rules-that-keep-it-fast), and work may
+Both have been changed since: [frames follow the display](../../docs/architecture.md#rules-that-keep-it-fast), and work might
 take 75% of a refresh. The experiment that decided it, on the same phone and day, 4 seconds each, with the frames, the timer
 and the rule of a changed worker around the same engine:
 
@@ -253,3 +253,24 @@ and the rule of a changed worker around the same engine:
 - Frames that are drawn less often take longer: `media6degrees` 8.4 ms at 30 frames per second and 7.4 at 60,
   `quickbooks` up to 11.5 instead of 5.7. Probably the processor slows down. A rule that wanted them to be cheap before
   it sped up again kept `quickbooks` at 30.
+
+With that built, and with [frames drawn ahead](../../docs/architecture.md#rules-that-keep-it-fast), on the same phone and day,
+3.5 seconds each:
+
+| File | `d49be3d`: frames per second | Even | Display and 75%: frames per second | Even | Drawn ahead as well: frames per second | Even |
+|---|---|---|---|---|---|---|
+| `arc` | 56.9 | 94% | 59.7 | 97% | 60.0 | 96% |
+| `quickbooks` | 41.4 | 60% | 57.1, 53.1 | 93%, 88% | 59.7, 59.1 | 100%, 99% |
+| `media6degrees` | 56.8 | 93% | 59.7 | 100% | 59.4 | 99% |
+
+| Small player | Raster: frames per second | Worker, ms per frame | Canvas: frames per second | Worker, ms per frame |
+|---|---|---|---|---|
+| `arc` | 58.3 | 2.00 | 60.0 | 0.55 |
+| `elementor` | 59.7 | 3.66 | 60.0 | 0.90 |
+| `templafy` | 60.0 | 1.34 | 59.4 | 0.25 |
+
+- The canvas numbers are without what the browser draws later, on the GPU.
+- In some of these runs the moment in a refresh at which frames were handed over moved by 3 to 9 ms for seconds, up to the edge
+  where the display takes them. Most of what `quickbooks` missed was that. The clock has learned to stand still since.
+- What drawing ahead gives without that: with these costs on a display that never moves, `quickbooks` misses 0.6
+  refreshes a second without it, `media6degrees` 0.3 and `arc` none, and with it none of them any.

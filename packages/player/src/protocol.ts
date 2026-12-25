@@ -31,6 +31,7 @@ export const enum Cmd {
   FrameRate,
   Leave,
   SeekPart,
+  Back,
 }
 
 /** Events that cost a message each, so the worker only sends them when somebody listens. */
