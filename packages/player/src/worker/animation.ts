@@ -35,6 +35,8 @@ export class Animation implements Paced {
   cost = 0
   every = 1
   phase = 0
+  patience = 1
+  rest = 0
   declare engine: Engine | undefined
   declare info: AnimationInfo | undefined
   listens = 0
