@@ -19,7 +19,9 @@ export default async function (this: LoaderContext<{ choices: Choices }>) {
       this.emitFile(file, typeof data === 'string' ? data : Buffer.from(data))
       return `${MARK}${file}"`
     }
-    const all = await imported(this.resourcePath, this.resourceQuery.slice(1), this.getOptions().choices, put)
+    const { choices } = this.getOptions()
+    const { all, it, no } = await imported(this.resourcePath, this.resourceQuery.slice(1), choices, put)
+    choices.tell(this.resourcePath, it, no)
     // The quote at the end of a mark ends the string, which goes on after the URL.
     const code = JSON.stringify(all).replace(/bloddie:url:([^"\\]*)\\"/g, '"+__webpack_public_path__+"$1')
     done(null, `${all.still ? style + '\n' : ''}export default ${code}`)

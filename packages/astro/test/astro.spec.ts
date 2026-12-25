@@ -1,0 +1,186 @@
+/** What only Astro has. What it shares with the other adapters is in packages/core/test. */
+import { spawn } from 'node:child_process'
+import { readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
+import type { AddressInfo } from 'node:net'
+import node from '@astrojs/node'
+import { expect, test } from '@playwright/test'
+import { build, dev, type AstroInlineConfig } from 'astro'
+import { listen, site } from '../../core/test/adapters.ts'
+import { kinds, watch } from '../../core/test/page.ts'
+import { serve } from '../../core/test/serve.ts'
+
+process.env.ASTRO_TELEMETRY_DISABLED = '1'
+// Each of them builds a site.
+test.describe.configure({ mode: 'default', timeout: 60_000 })
+
+const page = (front: string, body: string, head = '') => `---
+import Bloddie from '@bloddie/astro/Bloddie.astro'
+${front}
+---
+<html><head><meta charset="utf-8"><title>test</title>${head}</head><body>
+${body}
+</body></html>`
+
+const play = 'autoplay loop style="width:200px"'
+
+/** `pages`: by their names. `public/pub.json` is there, too. */
+async function make(name: string, pages: Record<string, string>, more: AstroInlineConfig = {}, files: Record<string, string> = {}) {
+  const project = `${test.info().project.name}-${name}`
+  const { root, write } = site('astro', project, 'src/anim/')
+  write('public/pub.json', readFileSync(join(root, 'src/anim/line.json'), 'utf8'))
+  for (const [page, text] of Object.entries(pages)) write(`src/pages/${page}.astro`, text)
+  for (const [file, text] of Object.entries(files)) write(file, text)
+  const { default: bloddie } = (await import('../dist/index.js' as string)) as typeof import('../src/index.ts')
+  return { root, config: { root, configFile: false, build: { format: 'file' }, integrations: [bloddie()], devToolbar: { enabled: false }, ...more } as AstroInlineConfig }
+}
+
+async function built(name: string, pages: Record<string, string>, more?: AstroInlineConfig, other?: Record<string, string>) {
+  const { root, config } = await make(name, pages, more, other)
+  const [, said] = await listen(() => build(config))
+  return { root, said, files: readdirSync(`${root}dist`, { recursive: true, encoding: 'utf8' }), read: (file: string) => readFileSync(join(root, 'dist', file), 'utf8') }
+}
+
+const wrong: Record<string, [front: string, body: string, says: RegExp[]]> = {
+  'a plain tag with a path': ['', `<bloddie-player src="../anim/orbit.json" autoplay loop></bloddie-player>`, [/index/, /<bloddie-player src="..\/anim\/orbit.json"/, /import orbit from '..\/anim\/orbit.json\?bloddie'/, /<Bloddie src=\{orbit\} autoplay loop \/>/]],
+  'a component with a path': ['', `<Bloddie src="../anim/orbit.json" autoplay loop />`, [/<Bloddie src="..\/anim\/orbit.json"> on the page \/:/, /import orbit from '..\/anim\/orbit.json\?bloddie'/, /<Bloddie src=\{orbit\} autoplay loop \/>/]],
+  'an import without its query': [`import orbit from '../anim/orbit.json'`, `<Bloddie src={orbit} />`, [/lacks "\?bloddie"/]],
+  'a segment that the CSS does not have': [`import orbit from '../anim/orbit.json?bloddie&render=css'`, `<Bloddie src={orbit} autoplay loop segment="3,9" />`, [/import orbit from '\/src\/anim\/orbit.json\?bloddie&render=css&segment=3,9'/]],
+  'CSS on the component': [`import orbit from '../anim/orbit.json?bloddie'`, `<Bloddie src={orbit} autoplay loop render="css" />`, [/import orbit from '\/src\/anim\/orbit.json\?bloddie&render=css'/]],
+  'CSS that nothing would start': [`import orbit from '../anim/orbit.json?bloddie&render=css'`, `<Bloddie src={orbit} loop />`, [/without autoplay a script has to start it/]],
+}
+for (const [what, [front, body, says]] of Object.entries(wrong)) {
+  test(`${what} stops the build and the page in development, and says what to write`, async ({ browserName }) => {
+    test.skip(browserName !== 'chromium', 'needs no browser')
+    const { config } = await make(`wrong-${Object.keys(wrong).indexOf(what)}`, { index: page(front, body) })
+    const error = await listen(() => build(config)).then(() => new Error('it was built'), (error: Error) => error)
+    for (const text of says) expect(error.message).toMatch(text)
+    const [server] = await listen(() => dev({ ...config, logLevel: 'error', server: { host: '127.0.0.1', port: 0 }, vite: { server: { watch: { ignored: () => true }, hmr: false } } }))
+    // The page itself only gets it through the socket for hot reloads, as an overlay.
+    const [response, said] = await listen(() => fetch(`http://127.0.0.1:${(server.address as AddressInfo).port}/`))
+    expect(response.status).toBe(500)
+    for (const text of says.filter((it) => !/index/.test(it.source))) expect(said).toMatch(text)
+    await server.stop()
+  })
+}
+
+test('a URL stays what it is, and gets the player', async ({ page: tab }) => {
+  const { root, said, files } = await built('public', {
+    index: page('', `<Bloddie id="component" src="/pub.json" ${play} /><Bloddie id="other" src="https://example.com/none.json" ${play} />`),
+    plain: page('', `<bloddie-player src="/pub.json" ${play}></bloddie-player>`),
+    relative: page('', `<bloddie-player id="near" src="pub.json" ${play}></bloddie-player><script>import 'bloddie/element'</script>`),
+  })
+  const host = await serve(`${root}dist`)
+  await tab.route('https://example.com/**', (route) => route.abort())
+  await tab.goto(host.url)
+  await expect.poll(async () => (await kinds(tab))[0]).toEqual(['component', 'player'])
+  await tab.goto(`${host.url}relative`)
+  await expect.poll(() => kinds(tab)).toEqual([['near', 'player']])
+  expect(files.filter((file) => /engine/.test(file))).toHaveLength(1)
+  expect(said).not.toContain('plain.html has')
+  host.close()
+})
+
+test('the build tells about a plain tag that no script starts', async ({ browserName }) => {
+  test.skip(browserName !== 'chromium', 'needs no browser')
+  const { said } = await built('dead', { plain: page('', `<bloddie-player src="/pub.json" ${play}></bloddie-player>`) })
+  expect(said).toContain('plain.html has a <bloddie-player> but no script that starts it')
+})
+
+test('with a base and the first animation urgent, all URLs are right and each file is there once', async ({ page: tab }) => {
+  const { root, files, read } = await built('base', { index: page(`import line from '../anim/line.json?bloddie'\nimport orbit from '../anim/orbit.json?bloddie'`, `<Bloddie id="line" src={line} priority ${play} /><Bloddie id="orbit" src={orbit} ${play} />`) }, { base: '/docs' })
+  expect(files.filter((file) => /engine/.test(file))).toHaveLength(1)
+  expect(files.filter((file) => /line/.test(file))).toHaveLength(1)
+  expect(read('index.html')).not.toMatch(/data-bloddie|<!--/)
+  const host = await serve(`${root}dist`)
+  const { wrong, asked } = watch(tab)
+  // The host has them at its root.
+  await tab.route(/\/docs\//, async (route) => route.fulfill({ response: await route.fetch({ url: route.request().url().replace('/docs/', '/') }) }))
+  await tab.goto(`${host.url}docs/index.html`)
+  await expect.poll(() => kinds(tab)).toEqual([['line', 'player'], ['orbit', 'css']])
+  expect(wrong).toEqual([])
+  expect(asked.filter((url) => /engine/.test(url))).toHaveLength(1)
+  host.close()
+})
+
+test('from page to page without a new start, animations go on where they can', async ({ page: tab }) => {
+  const front = `import { ClientRouter } from 'astro:transitions'\nimport line from '../anim/line.json?bloddie'\nimport orbit from '../anim/orbit.json?bloddie'`
+  const links = '<a href="/">css</a> <a href="/one">one</a> <a href="/two">two</a>'
+  const { root } = await built('router', {
+    index: page(front, `${links}<Bloddie id="orbit" src={orbit} ${play} />`, '<ClientRouter />'),
+    one: page(front, `${links}<Bloddie id="kept" src={line} priority transition:persist="line" ${play} />`, '<ClientRouter />'),
+    two: page(front, `${links}<h1>two</h1><Bloddie id="kept" src={line} priority transition:persist="line" ${play} /><Bloddie id="orbit" src={orbit} ${play} />`, '<ClientRouter />'),
+  })
+  const host = await serve(`${root}dist`)
+  const { wrong, wasm, asked } = watch(tab)
+  await tab.goto(host.url)
+  await tab.evaluate(() => ((window as any).same = true))
+  await expect.poll(() => kinds(tab)).toEqual([['orbit', 'css']])
+  expect(wasm()).toEqual([])
+  await tab.getByText('one', { exact: true }).click()
+  await expect.poll(() => kinds(tab)).toEqual([['kept', 'player']])
+  await tab.evaluate(() => ((window as any).player = document.querySelector('bloddie-player')!.player))
+  await tab.getByRole('link', { name: 'two' }).click()
+  await expect.poll(() => kinds(tab)).toEqual([['kept', 'player'], ['orbit', 'css']])
+  expect(await tab.evaluate(() => [(window as any).same, document.querySelector('bloddie-player')!.player === (window as any).player])).toEqual([true, true])
+  const moves = () => tab.evaluate(() => new Promise<number>((done) => { const off = (window as any).player.on('frame', (frame: number) => (off(), done(frame))) }))
+  const before = await moves()
+  await expect.poll(moves).not.toBe(before)
+  await tab.getByText('css', { exact: true }).click()
+  await expect.poll(() => kinds(tab)).toEqual([['orbit', 'css']])
+  await tab.getByText('one', { exact: true }).click()
+  await expect.poll(() => kinds(tab)).toEqual([['kept', 'player']])
+  expect(asked.filter((url) => /engine.*wasm/.test(url)).length).toBeLessThanOrEqual(2)
+  expect(wrong).toEqual([])
+  host.close()
+})
+
+test('a page made on demand has the player, or CSS if the import asks for it', async ({ page: tab }) => {
+  const front = `import line from '../anim/line.json?bloddie'\nimport css from '../anim/orbit.json?bloddie&render=css'\nimport orbit from '../anim/orbit.json?bloddie'\nexport const prerender = false\nconst id = Astro.url.searchParams.get('id')`
+  const { root, said, files } = await built('server', {
+    index: page(front, `<Bloddie id={id} src={line} priority ${play} /><Bloddie id="css" src={css} ${play} /><Bloddie id="orbit" src={orbit} ${play} />`),
+    only: page(front, `<Bloddie id="css" src={css} ${play} />`),
+    island: page(`import Later from '../Later.astro'`, `<Later server:defer />`),
+    still: page(`import orbit from '../anim/orbit.json?bloddie'`, `<Bloddie id="orbit" src={orbit} ${play} />`),
+  }, { output: 'server', adapter: node({ mode: 'standalone' }) }, { 'src/Later.astro': `---
+import Bloddie from '@bloddie/astro/Bloddie.astro'
+import line from './anim/line.json?bloddie'
+---
+<Bloddie id="later" src={line} ${play} />` })
+  expect(said).toMatch(/line.json: engine.*not CSS: no finished page has it/)
+  expect(files.filter((file) => /client.*engine/.test(file))).toHaveLength(1)
+  const server = spawn(process.execPath, [`${root}dist/server/entry.mjs`], { env: { ...process.env, HOST: '127.0.0.1', PORT: '0' }, stdio: 'pipe' })
+  try {
+    const url = await new Promise<string>((done, fail) => {
+      let said = ''
+      const hear = (data: Buffer) => { said += data; const found = /http:\/\/127\.0\.0\.1:\d+/.exec(said); if (found) done(found[0]) }
+      server.stdout.on('data', hear); server.stderr.on('data', hear); server.on('exit', () => fail(new Error(said)))
+    })
+    const { wrong, wasm } = watch(tab)
+    await tab.goto(`${url}/only`)
+    await expect.poll(() => kinds(tab)).toEqual([['css', 'css']])
+    expect(wasm()).toEqual([])
+    const html = await (await fetch(`${url}/?id=mine`)).text()
+    expect(html).toContain('bloddieEarly={}')
+    expect(html).not.toMatch(/data-bloddie|<!--/)
+    await tab.goto(`${url}/?id=mine`)
+    await expect.poll(() => kinds(tab)).toEqual([['mine', 'player'], ['css', 'css'], ['orbit', 'player']])
+    expect(new Set(wasm()).size).toBe(1)
+    await tab.goto(`${url}/island`)
+    await expect.poll(() => kinds(tab)).toEqual([['later', 'player']])
+    expect(wrong).toEqual([])
+  } finally {
+    server.kill()
+  }
+})
+
+test('with a Content-Security-Policy of Astro everything plays, with the player', async ({ page: tab }) => {
+  const { root, said } = await built('policy', { index: page(`import orbit from '../anim/orbit.json?bloddie'`, `<Bloddie id="orbit" src={orbit} priority autoplay loop width={200} height={200} />`) }, { security: { csp: { scriptDirective: { resources: ["'self'", "'wasm-unsafe-eval'"] } } } })
+  expect(said).toContain('the Content-Security-Policy of Astro forbids its styles')
+  const host = await serve(`${root}dist`)
+  const { wrong } = watch(tab)
+  await tab.goto(host.url)
+  await expect.poll(() => kinds(tab)).toEqual([['orbit', 'player']])
+  expect(wrong).toEqual([])
+  host.close()
+})

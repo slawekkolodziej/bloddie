@@ -1,0 +1,19 @@
+---
+import Bloddie from '@bloddie/astro/Bloddie.astro'
+import hero from '../hero.json?bloddie'
+import orbit from '../orbit.json?bloddie'
+---
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Bloddie with Astro</title>
+  </head>
+  <body>
+    <Bloddie src={orbit} autoplay loop style="width: 300px" />
+    <Bloddie src={hero} id="hero" loop style="width: 600px" />
+    <button>Play</button>
+    <script>
+      document.querySelector('button')!.onclick = () => document.querySelector('bloddie-player#hero')!.play()
+    </script>
+  </body>
+</html>

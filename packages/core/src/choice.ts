@@ -47,7 +47,7 @@ export function choices(options: BloddieOptions, host: () => Host) {
   const css = { ...CSS, ...(typeof options.css === 'object' && options.css) }
   /** What came of a file, and of which content. */
   const done = new Map<string, { source: Buffer; it: Promise<Prepared> }>()
-  const reports = new Map<string, string>()
+  const reports = new Set<string>()
   const warned = new Set<string>()
 
   const forced = ({ render }: Attributes) => render === 'css'
@@ -81,8 +81,8 @@ export function choices(options: BloddieOptions, host: () => Host) {
     if (it.area > css.area) return `its layers cover ${it.area.toFixed(0)} times the picture`
   }
 
-  /** Keeps what became of it for the report. `where` tells the same file in several places apart. */
-  function tell(file: string, it: Prepared, no: string | undefined, where = '') {
+  /** Keeps what became of it for the report. */
+  function tell(file: string, it: Prepared, no: string | undefined) {
     const name = relative(host().root, file)
     if (!host().whole) {
       const text = `${name} needs the player and is not CSS: ${no}`
@@ -91,13 +91,13 @@ export function choices(options: BloddieOptions, host: () => Host) {
       return
     }
     const made = it.elements && `CSS, ${kb(it.before)} -> ${kb(it.elements.size)} in the page, ${it.elements.count} elements, no player`
-    reports.set(where + file + no, `${name}: ${no === undefined ? made : `engine, ${it.report}; not CSS: ${no}`}`)
+    reports.add(`${name}: ${no === undefined ? made : `engine, ${it.report}; not CSS: ${no}`}`)
   }
 
   /** The lines that are new since the last time. */
   let told = new Set<string>()
   function report() {
-    const all = new Set(reports.values())
+    const all = new Set(reports)
     const fresh = [...all].filter((line) => !told.has(line))
     told = all
     reports.clear()

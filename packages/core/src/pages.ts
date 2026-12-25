@@ -4,6 +4,7 @@ import { css, picture, type BuiltAnimation } from '../../vite/src/markup.ts'
 import { dataUri, type Prepared } from '../../vite/src/prepare.ts'
 import { mention } from '../../vite/src/scripts.ts'
 import { moduleUrls } from '../../player/src/worker/modules.ts'
+import { hurry, isRestful } from './early.ts'
 import { attributesOf, isLocal, needsPlayer, SRC, TAG } from './attributes.ts'
 import type { Choices } from './choice.ts'
 
@@ -19,6 +20,8 @@ export interface Page {
   code(): Promise<string>
   /** The URL that a file of the player has got, for `priority`. */
   part?(name: string): string | undefined
+  /** The page has the styles of the pictures already. */
+  styled?: boolean
 }
 
 /** What all pictures of one page may add to it. */
@@ -63,22 +66,6 @@ export async function mark(html: string, page: Page, choices: Choices) {
   return result + html.slice(at)
 }
 
-const early = (urls: Set<string | undefined>) => JSON.stringify([...urls].filter(Boolean)).replace(/</g, '\\u003c')
-
-/**
- * Starts the downloads of what is urgent. See `bloddieEarly` in the player's page.ts.
- * `restful`: there is nothing urgent for who wants less motion; see `rest` in element.ts.
- */
-export function hurry(urgent: Set<string | undefined>, modules: Set<string | undefined>, worker: string | undefined, restful: boolean) {
-  const first = worker ? `worker:fetch(${JSON.stringify(worker)}).then(r=>r.arrayBuffer())` : ''
-  // The worker finds modules in the HTTP cache. Safari does not while they are still on their way, and would
-  // download them again; it has no requestIdleCallback.
-  const late = modules.size ? `;if(self.requestIdleCallback)for(let u of${early(modules)})fetch(u)` : ''
-  const start = `bloddieEarly={${first}};for(let u of${early(urgent)})bloddieEarly[new URL(u,document.baseURI).href]=fetch(u)${late}`
-  return restful ? `if(!matchMedia('(prefers-reduced-motion:reduce)').matches){${start}}` : start
-}
-
-export const isRestful = (it: Prepared, attributes: Attributes) => !!it.still && 'autoplay' in attributes && attributes['reduced-motion'] !== 'ignore'
 export const modulesOf = (it: Prepared) => Object.keys(moduleUrls).filter((_, i) => it.modules & (1 << i)).map((name) => name + '.wasm')
 
 /** Writes elements and pictures into the tags of a page that `mark` has seen. */
@@ -108,7 +95,7 @@ export async function fill(html: string, page: Page, choices: Choices) {
         animation.still = inline ? dataUri(it.still.svg) : page.put!(it.name + '.svg', it.still.svg)
       }
       if (page.part && 'priority' in attributes) {
-        restful &&= isRestful(it, attributes)
+        restful &&= isRestful(!!it.still, attributes)
         urgent.add(page.part('engine.wasm')).add(animation.src)
         for (const name of modulesOf(it)) modules.add(page.part(name))
       }
@@ -123,8 +110,12 @@ export async function fill(html: string, page: Page, choices: Choices) {
   if (!needsPlayer(result)) return result
   // Before any stylesheet, which scripts wait for.
   const script = urgent.size ? `<script>${hurry(urgent, modules, page.part?.('worker.js'), restful)}</script>` : ''
-  return intoHead(result, `${script}<style>${css}</style>`)
+  return intoHead(result, script + (page.styled ? '' : `<style>${css}</style>`))
 }
+
+/** What its scripts and handlers say, without those in files. */
+export const inline = (html: string) =>
+  [...html.matchAll(/<script\b[^>]*>([^]*?)<\/script>|\son\w+\s*=\s*("[^"]*"|'[^']*')/gi)].map(([, script, handler]) => script ?? handler!.slice(1, -1)).join('\n')
 
 /** Early, so that every style of the page wins, but the charset has to be within the first kilobyte. */
 export function intoHead(html: string, what: string) {
@@ -132,14 +123,16 @@ export function intoHead(html: string, what: string) {
   return html.replace(place, (before) => before + what)
 }
 
-/** `import hero from './hero.json?bloddie'`: what the module exports. `src` is missing where there is nothing to put. */
+/**
+ * `import hero from './hero.json?bloddie'`: what the module exports, and why it is not CSS. `src` is missing where there
+ * is nothing to put.
+ */
 export async function imported(path: string, query: string, choices: Choices, put?: Put) {
   const attributes: Attributes = Object.fromEntries(new URLSearchParams(query))
   // Who imports it may do anything with it, so CSS has to be asked for. How it plays is up to `markup()`.
   const wanted = choices.forced(attributes)
   const it = await choices.get(path, wanted ? { ...attributes, autoplay: '' } : { ...attributes, render: 'engine' })
   const all: BuiltAnimation = { src: '', width: it.width, height: it.height }
-  if (choices.decides(attributes)) choices.tell(path, it, wanted ? (it.elements ? undefined : it.elementsProblem) : 'an import has to ask for it with "&render=css"')
   if (it.elements) all.elements = placed(it, put)
   else {
     if (put) all.src = put(it.name + it.extension, it.data)
@@ -148,5 +141,6 @@ export async function imported(path: string, query: string, choices: Choices, pu
       all.still = put && it.still.size > choices.limits.inline ? put(it.name + '.svg', it.still.svg) : dataUri(it.still.svg)
     }
   }
-  return all
+  const no = wanted ? (it.elements ? undefined : it.elementsProblem) : 'an import has to ask for it with "&render=css"'
+  return { all, it, no }
 }

@@ -16,7 +16,8 @@ export default { plugins: [bloddie()] }
 <bloddie-player src="./hero.json" autoplay loop fit="cover"></bloddie-player>
 ```
 
-That is all: the page needs no script. For Vite 6 and later. In development the player plays all of them,
+That is all: the page needs no script. For Vite 6 and later; there is the same for [Rspack, webpack and Rsbuild](../rspack) and for
+[Astro](../astro). In development the player plays all of them,
 except where you ask for CSS with `render="css"`: that
 is shown as it will be built, or the terminal says why it cannot be. A build says what became of each:
 
@@ -41,7 +42,7 @@ they may cover together (8).
 
 These need the engine: `play()`, `seek()` and all other scripts, events, themes, slots, `fit="fill"`, a `segment` that is
 the name of a marker, `frame-rate`, and an element without `autoplay`. The plugin looks through the scripts of the page for
-`bloddie-player` and the element's id and classes. It cannot see scripts from other hosts, so say `render="engine"` there.
+`bloddie-player` and the element's id and classes; `bloddie-player#hero` only means that one. It cannot see scripts from other hosts, so say `render="engine"` there.
 
 As CSS, an animation pauses out of sight in Chrome and Safari 26. In Firefox and older versions of Safari it is not drawn, but its
 time goes on, so an animation that plays only once stays with the engine, unless it has `priority` or `render="css"`. In a

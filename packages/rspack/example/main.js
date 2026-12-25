@@ -1,1 +1,1 @@
-document.title='main'
+document.querySelector('button').onclick = () => document.querySelector('#hero').play()

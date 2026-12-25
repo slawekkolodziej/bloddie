@@ -21,6 +21,24 @@
     "dist",
     "types.d.ts"
   ],
+  "peerDependencies": {
+    "@rspack/core": ">=2",
+    "bloddie": "workspace:*",
+    "webpack": ">=5"
+  },
+  "peerDependenciesMeta": {
+    "@rspack/core": {
+      "optional": true
+    },
+    "webpack": {
+      "optional": true
+    }
+  },
+  "scripts": {
+    "build": "node build.ts",
+    "types": "tsc --noEmit",
+    "example": "node example/dev.mjs"
+  },
   "devDependencies": {
     "@bloddie/vite": "workspace:*",
     "@playwright/test": "1.61.1",

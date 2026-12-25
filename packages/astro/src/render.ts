@@ -1,0 +1,47 @@
+/** What `<Bloddie>` writes. Runs wherever Astro renders: at build time, or on any kind of server. */
+import { AstroError } from 'astro/errors'
+import { hurry, isRestful } from '../../core/src/early.ts'
+import { needsEngine, write, type Attributes } from '../../vite/src/elements.ts'
+import { picture, type BuiltAnimation } from '../../vite/src/markup.ts'
+import { FILE, isFile, SOURCE, type Source } from './source.ts'
+import { instead } from './instead.ts'
+
+type Imported = BuiltAnimation & { [SOURCE]?: Source }
+
+export function render({ src, ...props }: Record<string, unknown>, later: boolean, engine: string, page: string) {
+  const own: Record<string, unknown> = {}
+  for (const [name, value] of Object.entries(props)) if (value !== undefined && value !== null && value !== false) own[name] = value === true ? '' : value
+  const attributes = Object.fromEntries(Object.entries(own).map(([name, value]) => [name, `${value}`])) as Attributes
+
+  if (typeof src === 'string') {
+    if (isFile(src)) throw new AstroError(...instead(`<Bloddie src="${src}"> on the page ${page}`, src))
+    return { attributes: { src, ...own }, inside: '', live: true, early: '' }
+  }
+  const it = src as Imported | undefined
+  if (typeof it?.src !== 'string') {
+    throw new AstroError(...instead(`<Bloddie> on the page ${page} without an animation as its \`src\``, './hero.json', it && 'layers' in it ? 'What it got is the content of the file: the import lacks "?bloddie".' : undefined))
+  }
+
+  const { file, query = '' } = it[SOURCE] ?? {}
+  const asked = Object.fromEntries(new URLSearchParams(query)) as Attributes
+  const size = { width: it.width, height: it.height }
+  /** What decides about the frames, and so has to be known when the file is converted. */
+  const other = ['segment', 'still', 'direction'].find((name) => attributes[name] !== undefined && attributes[name] !== asked[name])
+  const add = (query: string) => instead(`<Bloddie> with ${file} on the page ${page}`, `/${file}`, undefined, query)
+
+  if (it.elements) {
+    const no = needsEngine(attributes)
+    if (no) throw new AstroError(`<Bloddie> on the page ${page}: ${file} is imported as CSS with "render=css", but ${no}.`, 'Leave "&render=css" out of the import.')
+    if (other === 'segment') throw new AstroError(...add(`&render=css&segment=${attributes.segment}`))
+    const { styles, html } = write(it.elements, { ...attributes })
+    return { attributes: { ...size, ...own, 'data-css': '' }, inside: `<style>${styles.join('')}</style>${html}`, live: false, early: '' }
+  }
+  // One way for all modes: on demand it would be too late to ask for it here.
+  if (attributes.render === 'css' && asked.render !== 'css') throw new AstroError(...add('&render=css'))
+  const still = other ? '' : picture(it, attributes)
+  const early = !later && engine && 'priority' in attributes ? hurry(new Set([engine, it.src]), new Set(), undefined, isRestful(!!still, attributes)) : ''
+  return {
+    attributes: { src: it.src, ...size, ...(asked.still && { still: asked.still }), ...own, ...(later && file && { [FILE]: file }) },
+    inside: still, live: true, early,
+  }
+}
