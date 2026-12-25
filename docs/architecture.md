@@ -53,6 +53,7 @@ everything `<- engine`. At build time `dlist <- still <- sheets`, `tween <- {she
 **Compiled files.** The Vite plugin turns most animations into files that need no engine ([0003](decisions/0003-flat-files.md)). Pages
 with them run the same element, `Player`, `Stage`, pacing and clock as all others: `packages/tiny/build.ts` bundles the player's worker
 with `engine.ts` replaced by one that calls `blood/tiny`, and for the 2D canvas also `animation.ts`. So a change to the worker reaches them, too.
+Files with images get a worker that also plays them before all images are there ([0006](decisions/0006-images-while-playing.md)).
 
 **Components.** Those for React, Vue and Svelte (`packages/components`, built into the package `bloddie`) only write a `<bloddie-player>`: options are attributes, so the framework itself
 changes just those that differ, and no code of ours runs after a render. What goes into the element is written once, because the player hides the picture in it. They import the engine by way

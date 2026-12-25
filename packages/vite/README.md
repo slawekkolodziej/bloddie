@@ -93,6 +93,9 @@ nothing to install, and browsers get none of what does it:
 Those of 87 websites went from 39.9 to 12.6 MB, and an animation with 480 KB of them plays after 1.8 instead of 3 s on a slow connection. Images with flat colors and text
 mostly become WebP without any loss, photos AVIF of quality 80, which one can tell from the original only when enlarged. Their size in pixels stays.
 
+A compiled animation begins as soon as the images of its first frame are there and the others will be in time, which can be a fraction of the wait: 2.1 instead of 16.3 s for one with 2.5 MB of them.
+Where one is late, it stands still until it is there. This does not help where all images are in the first frame, nor in Safari before version 27: [0006-images-while-playing.md](../../docs/decisions/0006-images-while-playing.md).
+
 | | |
 |---|---|
 | `bloddie({ images: 90 })` | Another quality for AVIF, up to 100. |
