@@ -151,7 +151,6 @@ priv fn each_row(mut px: [u8], canvas: Area, area: Area, job: RowJob) {
 /// one go: in Chrome, a `putImageData` for each part gained nothing, even where it was a third of the area.
 priv fn draw_parts(mut r: Renderer, mut s: Surface, list: dlist.List, mut px: [u8], canvas: Area, kept: u64) -> Area {
     r.scratch.scan.work = 0
-    r.scratch.stop = list.ops.len()
     let area = NO_AREA
     for part in r.parts {
         area = area_union(area, part)
@@ -159,12 +158,18 @@ priv fn draw_parts(mut r: Renderer, mut s: Surface, list: dlist.List, mut px: [u
         let base = background(list, part)
         let clip = Clip { layer: NO_AREA, ..plain_clip(part) }
         let from = if base == NO_OP { 0 } else { base }
-        if kept > from {
-            from = kept
+        let save = kept > from && add_part(mut s.backdrop, part)
+        if kept > from && !save {
             touched = part
             copy_area(mut px, s.backdrop.px, canvas, part)
+            from = kept
         } else if base == NO_OP { each_row(mut px, canvas, part, .Clear) }
-        if s.backdrop.still != ANY { s.backdrop.spent += pixels_of(list, s.marks, part, from, s.backdrop.still) }
+        // What lies still comes first, then the rest.
+        let before = r.scratch.scan.work
+        r.scratch.stop = if save { kept } else { s.backdrop.still }
+        from = replay(mut r.scratch, list, s.images, from, clip, mut px, canvas, mut touched)
+        if save { copy_area(mut s.backdrop.px.view_of_mut(), px, canvas, part) } else { s.backdrop.spent += r.scratch.scan.work - before }
+        r.scratch.stop = list.ops.len()
         let _ = replay(mut r.scratch, list, s.images, from, clip, mut px, canvas, mut touched)
         if base == NO_OP { each_row(mut px, canvas, touched, .Finish) }
     }
@@ -184,7 +189,7 @@ pub fn Renderer.render(mut r: Renderer, mut s: Surface, list: dlist.List, mut px
     if known { changed(s.marks, r.marks, effects, mut r.parts) } else { redraw(mut r.parts, canvas) }
     if r.parts.len() == 0 { return Damage { x: 0, y: 0, w: 0, h: 0 } }
     if !known { s.rest() }
-    let kept = if known { prepare_backdrop(mut r, mut s, list, canvas) } else { 0 }
+    let kept = if known { prepare_backdrop(r, mut s, list, canvas) } else { 0 }
     std.mem.swap(mut s.marks, mut r.marks)
     s.width = list.width
     s.height = list.height
