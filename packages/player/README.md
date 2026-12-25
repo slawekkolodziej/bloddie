@@ -161,6 +161,7 @@ They have the names and details of dotlottie-web. Without a listener, no message
 - **Links** stay closed until you allow them: `openUrls: ['example.com']`, or `open-urls="example.com"`. Then only `http` and `https`, and
   only right after the user has clicked or pressed a key.
 - **Sound**: with `sound`, each state is heard as it plays, and a blend is silent.
+- **Clicks** and the pointer count on a layer where its box is, turned as the layer is. Masks and holes in it do not matter.
 - **Less motion**: machines run for who wants that, too, but states that loop for ever stand still on their first frame.
 - **Out of sight** nothing happens, and time for the machine stands still.
 - A blend from one state to the next moves points, colors and sizes from where they are to where the next state begins. As the specification

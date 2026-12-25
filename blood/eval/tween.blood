@@ -403,7 +403,8 @@ priv fn weave_effects(mut w: Loom, mut comp: model.Comp, s: model.Span, by: u32)
     let at = comp.effects.len().to_u32()
     for i in s.at..s.at + s.len {
         let e = comp.effects[i]
-        e.params = weave_params(mut w, mut comp, e.params, by)
+        // A stroke names one of the layer's masks.
+        e.params = weave_params(mut w, mut comp, e.params, if e.ty == 22 { 0 } else { by })
         comp.effects.push(e)
     }
     model.Span { at, len: s.len }

@@ -79,6 +79,7 @@ export class Stage {
       case Op.Size:
         return this.#guard(animation, () => animation.resize(message[2], message[3], message[4]))
       case Op.Input:
+        if (!ENGINE) return
         // Without a machine nobody would ever take them out.
         if (!animation.engine || animation.options.stateMachine) animation.inputs.push(message)
         return animation.machine?.input()
@@ -88,6 +89,7 @@ export class Stage {
       case Op.Remove:
         return this.#remove(animation)
       case Op.Sound:
+        if (!ENGINE) return
         return void loadScore().then(({ follow }) => {
           this.#hear = follow(animation, message[2])
           this.#flush()
@@ -116,7 +118,7 @@ export class Stage {
     let surface = this.#surfaces.get(key)
     if (!surface) this.#surfaces.set(key, (surface = { canvas: canvas!, context: undefined }))
     let animation = new Animation(id, surface, source, options, (run, instead) => {
-      if (instead) {
+      if (ENGINE && instead) {
         this.#animations.set(id, (animation = instead))
         this.#moved(animation)
       }
@@ -181,7 +183,7 @@ export class Stage {
   /** The canvas or the whole page went in or out of view. */
   #moved(animation: Animation) {
     const active = this.#active(animation)
-    animation.machine?.awaken(active)
+    if (ENGINE) animation.machine?.awaken(active)
     if (active) return
     const { visible, options } = animation
     const { offscreen = 'pause', hiddenTab = 'pause' } = options
@@ -304,7 +306,7 @@ export class Stage {
       if (moves) bits = animation.tick(now)
       if (bits & Tick.Draw || dirty) bits = (bits & ~Tick.Draw) | (animation.draw() ? Tick.Draw : 0)
     }
-    if (bits & (Tick.Looped | Tick.Completed) && animation.machine) bits = animation.machine.played(bits)
+    if (ENGINE && bits & (Tick.Looped | Tick.Completed) && animation.machine) bits = animation.machine.played(bits)
     if (moves && listens & Listen.Frame && animation.frame !== frame) this.#emit(animation, 'frame', animation.frame)
     if (listens & Listen.Loop && bits & Tick.Looped && animation.loops !== loops) this.#emit(animation, 'loop', animation.loops)
     if (bits & Tick.Draw) this.#renders++
@@ -359,7 +361,7 @@ export class Stage {
 
   /** All events of a frame travel in one message. */
   #flush() {
-    this.#hear?.(this.#hidden, this.#previous)
+    if (ENGINE) this.#hear?.(this.#hidden, this.#previous)
     if (!this.#events.length) return
     postMessage(this.#events)
     this.#events = []
