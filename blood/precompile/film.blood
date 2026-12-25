@@ -6,12 +6,14 @@ namespace precompile
 priv const ROUNDS: u64 = 8
 /// How often the picture may get other parts for it to find out when exactly.
 priv const MOST_TURNS: u64 = 400
+/// And not after so many times that made nothing better.
+priv const MOST_IDLE: u64 = 4
 priv const OTHER: f32 = 1e9
 /// Around how many moments that were off it looks closer in each round.
 priv const MOST_SOUGHT: u64 = 40
 /// It does not try again after so many points and numbers, which take some seconds. What the evaluator draws of a
 /// moment counts, so the same file has the same end on every machine.
-priv const MOST_WORK: f32 = 3e8
+priv const MOST_WORK: f32 = 5e8
 /// What it takes to find one key of a transform.
 priv const KEY_WORK: f32 = 2500.0
 /// Bytes for all moments together. The largest animation of the corpus takes 160 million.
@@ -49,6 +51,7 @@ pub fn listing(h: u64) -> i32 {
 
 priv fn film_of(mut j: Job, slots: bool) -> Vec<u8> fails { flat.Unfit } {
     let known: Vec<f32> = []
+    let (best, idle) = (1e9f32, 0u64)
     let (care, work, tints) = (Care {}, 0.0f32, Tints.new(j.anim.comp, j.pictures))
     for round in 0..ROUNDS {
         // Where looking closer does not help, it is what everything may be off that shows.
@@ -77,11 +80,13 @@ priv fn film_of(mut j: Job, slots: bool) -> Vec<u8> fails { flat.Unfit } {
             j.tints = move tints
             return all
         }
+        // When neither looking closer nor being more exact has helped, more of it will not.
+        if off < best * 0.8 { best = off; idle = 0 } else { idle += 1 }
         // About always, so it is not about when something happens.
         if bad > 30 { care.literal = !care.literal }
         // Not here and there, but wherever something moves, or here and there every time.
         if (bad > 5 || round % 2 == 1) && care.finer < 4.0 { care.finer *= 2.0 }
-        if round + 1 == ROUNDS || work > MOST_WORK { fail flat.Unfit { reason: "it looks different: $off at $when" } }
+        if round + 1 == ROUNDS || work > MOST_WORK || idle > MOST_IDLE { fail flat.Unfit { reason: "it looks different: $off at $when" } }
     }
     []
 }
@@ -152,7 +157,9 @@ priv fn change(a: dlist.List, b: dlist.List) -> f32 {
 /// What the evaluator draws at these moments, for `each`.
 priv fn draw_all(mut ev: eval.Evaluator, mut comp: model.Comp, mut tints: Tints, times: Vec<f32>, gap: f32, each: |f32, dlist.List| -> bool) -> bool {
     let l = dlist.List.new()
+    let done = comp.in_point - 1.0
     for i in 0..times.len() {
+        if times[i] <= done { continue }
         // A little later, so that rounding does not make it the moment before. But nothing comes after the last.
         let whole = i == 0 || times[i] - times[i - 1] < gap * 1.2
         frame(mut ev, mut comp, mut tints, if whole && i + 1 < times.len() { times[i] + 0.0003 } else { times[i] }, mut l)
@@ -164,7 +171,8 @@ priv fn draw_all(mut ev: eval.Evaluator, mut comp: model.Comp, mut tints: Tints,
                 if !each(times[0], first) { return false }
                 // The least that two times in a file can be apart.
                 frame(mut ev, mut comp, mut tints, times[0] + 0.015625, mut l)
-                if !each(times[0] + 0.015625, l) { return false }
+                done = times[0] + 0.015625
+                if !each(done, l) { return false }
                 continue
             }
         }
@@ -181,7 +189,8 @@ priv fn times_of(comp: model.Comp, move whole: Vec<f32>, gap: f32) -> Vec<f32> {
         if out.len() > 0 {
             let before = t - out[out.len() - 1]
             // It draws a little later, so the last of those that are as good as one shows what all of them do.
-            if before < 0.0005 { out[out.len() - 1] = t; continue }
+            // But the first is what everybody sees first, and what comes right after it is looked at anyway.
+            if before < 0.0005 { if out.len() > 1 { out[out.len() - 1] = t }; continue }
             // Closer, where that is close already: what tells them apart is how much closer it is.
             if before > gap * 1.2 { out.push(t - geom.min(gap, before * 0.125)) }
         }
