@@ -11,7 +11,7 @@ priv const OTHER: f32 = 1e9
 priv const MOST_SOUGHT: u64 = 40
 /// It does not try again after so many points and numbers, which take some seconds. What the evaluator draws of a
 /// moment counts, so the same file has the same end on every machine.
-priv const MOST_WORK: f32 = 1e8
+priv const MOST_WORK: f32 = 2e8
 /// What it takes to find one key of a transform.
 priv const KEY_WORK: f32 = 2500.0
 /// Bytes for all moments together. The largest animation of the corpus takes 160 million.

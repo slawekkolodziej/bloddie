@@ -51,7 +51,8 @@ priv fn one(s: Stage, mut out: Out, part: [u32], here: Here, depth: u32) -> Vec<
         .Matte { mode } => {
             if mode > 1 { fail Unfit { reason: "it has a matte by brightness" } }
             let nodes = build(s, mut out, part, here, depth + 1)?
-            if nodes.is_empty() { [] } else { [.Matte { mode, inside: move nodes }] }
+            // A matte with nothing in it leaves nothing.
+            if nodes.is_empty() && mode == 1 { [] } else { [.Matte { mode, inside: move nodes }] }
         }
         .Other => fail Unfit { reason: "it moves pixels by the colors of another layer" }
     }
@@ -184,6 +185,7 @@ priv fn overlap(s: Stage, part: [u32], here: Here, alpha: tween.Values) -> bool 
 priv fn group(s: Stage, mut out: Out, part: [u32], here: Here, blend: u8, fx: u32, depth: u32) -> Vec<Node> fails { Unfit } {
     let nodes = build(s, mut out, part, here, depth + 1)?
     if nodes.is_empty() { return [] }
+    for n in nodes { if n is .Matte { inside, .. } && inside.is_empty() { return [] } }
     let hints = clock_of(s, here.outer)
     let alpha = tween.Values.new(1, BYTES)
     for i in 0..part.len() {
