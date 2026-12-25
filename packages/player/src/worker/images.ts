@@ -4,6 +4,7 @@
  * The engine knows which image it needs when, and at what size. This gets the files, has the browser decode
  * them and hands over the pixels. What is kept is the files: pixels go when others need the room.
  */
+import type { FromWorker } from '../protocol.ts'
 import type { Animation } from './animation.ts'
 import { dataUri } from './data-uri.ts'
 import { Text, Tick, type Engine } from './engine.ts'
@@ -153,12 +154,7 @@ function blobOf(engine: Engine, { blobs, file, base }: Host, id: number, index: 
     text = new TextDecoder().decode(file.subarray(at, at! + length))
     if (text.includes('\\')) text = JSON.parse(`"${text}"`)
   }
-  const keep = (blob: Blob) => {
-    // Browsers only draw it in a page, and one of 400 files with images has any. Said here, before anything
-    // is decoded, so that it is among the first warnings.
-    if (/svg/.test(blob.type)) throw new Error('SVG is not supported')
-    return (blobs[index] = blob)
-  }
+  const keep = (blob: Blob) => (blobs[index] = blob)
   let url
   try {
     if (text.startsWith('data:')) return keep(dataUri(text))
@@ -178,8 +174,19 @@ async function download(url: string) {
   return response.blob()
 }
 
+/** Only a page can draw an SVG. */
+function drawn(...what: [Blob, ...number[]]) {
+  const { port1, port2 } = new MessageChannel()
+  postMessage([[0, 'helper', ['svg', port2]]] satisfies FromWorker[], [port2])
+  port1.postMessage(what)
+  return new Promise<ImageData>((done, fail) => {
+    port1.onmessage = ({ data }) => (data instanceof Error ? fail(data) : done(data))
+  })
+}
+
 /** Decodes a file for `w` by `h` pixels. What does not have the shape of the animation is cropped to it, as lottie-web does. */
 async function decode(blob: Blob, [w, h, width, height]: number[]) {
+  if (/svg/.test(blob.type)) return drawn(blob, w!, h!)
   let bitmap = await createImageBitmap(blob)
   let { width: cw, height: ch } = bitmap
   if (width && height) {

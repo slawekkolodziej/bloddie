@@ -67,6 +67,12 @@ export type ToWorker =
   /** When `requestAnimationFrame` called the page, in milliseconds since 1970: clocks of workers start later. */
   | [Op.Calls, times: number[]]
 
+/**
+ * Scripts for rare things that only a page can do, each in a file of its own. They export `serve(port)`; what they and the
+ * worker then say to each other is up to them. If one cannot be loaded, the error comes out of the port instead.
+ */
+export type Helper = 'svg'
+
 /** The worker's own additions to the public events; they never reach user handlers. */
 export interface WorkerEvents {
   ready: AnimationInfo
@@ -77,6 +83,8 @@ export interface WorkerEvents {
   stats: Stats
   /** Asks for the times of so many calls. */
   calls: number
+  /** Wants the page to load one of its scripts, and to give it this end of a channel. */
+  helper: [name: Helper, port: MessagePort]
 }
 
 export type FromWorker = {
