@@ -71,7 +71,8 @@ with `engine.ts` replaced by one that calls `blood/tiny`, and for the 2D canvas 
   once they loop and 3.5% on the first play (up to 4 seconds). It is a few expensive files that gain: 27 by more than
   5%, some of them half. It costs 0.9 KB.
 - **An even rhythm before a high rate.** Where frames take too long for every display refresh, as on slow phones,
-  the most expensive animations draw on every 2nd, 3rd or 4th one: the fastest that the worker can keep.
+  the most expensive animations draw on every 2nd, 3rd or 4th one: the fastest that the worker can keep. Tuned on
+  simulated phones; [a real one](../packages/visual/README.md#on-a-phone) is faster than those.
 - **A file downloads only what it uses.** See below.
 
 ## Modules
