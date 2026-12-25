@@ -102,12 +102,12 @@ function prepareEngine(): Renderer {
 }
 
 function prepareTiny(): Renderer {
-  const dist = process.env.TINY_DIST ?? join(ROOT, "packages/vite/dist/compiled")
+  const dist = process.env.TINY_DIST ?? join(ROOT, "packages/core/dist/compiled")
   if (!options["no-build"]) execFileSync("sh", ["-c", "scripts/build-precompile.sh && node packages/tiny/build.ts"], { cwd: ROOT, stdio: ["ignore", "ignore", "inherit"] })
   const hash = createHash("sha256")
   const backend = process.env.TINY_BACKEND ?? "raster"
   for (const name of readdirSync(dist).sort()) if (/\.(test\.js|wasm)$/.test(name)) hash.update(readFileSync(join(dist, name)))
-  for (const name of ["dist/precompile.wasm", "src/compiled.ts"]) hash.update(readFileSync(join(ROOT, "packages/vite", name)))
+  for (const name of ["dist/precompile.wasm", "src/compiled.ts"]) hash.update(readFileSync(join(ROOT, "packages/core", name)))
   const dir = ensureDir(join(OUT, ["tiny", backend, ...(process.env.TINY_BROWSER ? [process.env.TINY_BROWSER] : [])].join("-")))
   const key = hash.digest("hex").slice(0, 12)
   for (const old of readdirSync(dir)) if (old !== key) rmSync(join(dir, old), { recursive: true })

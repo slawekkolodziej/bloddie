@@ -1,5 +1,5 @@
 /** Which parts of the rasterizer the builds of blood/tiny have; see `dlist.BUILT`. */
-import type { Film } from '../vite/src/convert.ts'
+import type { Film } from '../core/src/convert.ts'
 
 export type Part = 'PIXELS' | 'LINES' | 'RAMPS' | 'LAYERS' | 'IMAGES' | 'FX' | 'BACKDROP'
 

@@ -2,7 +2,6 @@
 import type { MiddlewareHandler } from 'astro'
 import { AstroError } from 'astro/errors'
 import { attributesOf, TAG } from '../../core/src/attributes.ts'
-// @ts-expect-error made by the integration
 import { base, folder } from 'virtual:bloddie/where'
 import { instead } from './instead.ts'
 import { lost } from './lost.ts'

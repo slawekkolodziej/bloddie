@@ -3,13 +3,15 @@
 export interface Item {
   file: string
   attributes: Record<string, string>
-  /** CSS or the player, in a build. */
-  becomes: 'css' | 'player'
+  /** In a build, and in development where that knows all scripts of a page. */
+  becomes: 'css' | 'compiled' | 'engine'
 }
 
 export interface Case {
   /** A module of the page. */
   script?: string
+  /** What that imports. */
+  modules?: Record<string, string>
   /** What else is in the page. */
   body?: string
   items: Item[]
@@ -24,17 +26,21 @@ export const cases: Record<string, Case> = {
     script: `document.querySelector('#script')?.pause?.(); document.querySelector('.named')?.pause?.(); document.querySelector('bloddie-player#script')`,
     items: [
       item('orbit', 'css', { id: 'a' }),
-      item('line', 'player', { id: 'line' }),
-      item('orbit', 'player', { id: 'script' }),
-      item('orbit', 'player', { id: 'class', class: 'other named' }),
-      item('orbit', 'player', { id: 'asked', render: 'engine' }),
-      item('orbit', 'player', { id: 'onclick', onclick: 'this.pause()' }),
+      item('line', 'engine', { id: 'line' }),
+      item('orbit', 'engine', { id: 'script' }),
+      item('orbit', 'engine', { id: 'class', class: 'other named' }),
+      item('orbit', 'engine', { id: 'asked', render: 'engine' }),
+      item('orbit', 'engine', { id: 'onclick', onclick: 'this.pause()' }),
     ],
   },
-  handler: { body: `<button onclick="document.getElementById('held').pause()">x</button>`, items: [item('orbit', 'player', { id: 'held' })] },
+  // One that needs the engine takes all others there that are not CSS. Here is none.
+  compiled: { items: [item('orbit', 'css', { id: 'a' }), item('line', 'compiled', { id: 'line' }), item('blur', 'compiled', { id: 'blur', render: 'raster' })] },
+  canvas: { items: [item('line', 'compiled', { id: 'line', render: 'canvas' })] },
+  handler: { body: `<button onclick="document.getElementById('held').pause()">x</button>`, items: [item('orbit', 'compiled', { id: 'held' })] },
   forced: { items: [{ file: 'orbit', becomes: 'css', attributes: once }] },
-  segment: { items: [item('line', 'player', { id: 'part', segment: '12,30' })] },
-  priority: { items: [item('blur', 'player', { id: 'first', priority: '', render: 'engine' })] },
+  segment: { items: [item('line', 'compiled', { id: 'part', segment: '12,30' })] },
+  priority: { items: [item('blur', 'engine', { id: 'first', priority: '', render: 'engine' })] },
+  urgent: { items: [item('blur', 'compiled', { id: 'first', priority: '', render: 'raster' })] },
   imports: {
     script: `import 'bloddie/element'
 import { markup } from 'MARKUP'
@@ -44,6 +50,52 @@ document.querySelector('#here').innerHTML = markup(line, { id: 'line', autoplay:
     body: '<div id="here" style="width:200px"></div>',
     items: [],
   },
+  // A chunk that loads later needs more of the player than what is there before, and the tag has the same.
+  late: {
+    script: `import { markup } from 'MARKUP'
+import line from './line.json?bloddie&render=raster'
+document.querySelector('#here').innerHTML = markup(line, { id: 'line', autoplay: true, loop: true })
+document.querySelector('button').onclick = () => import('./later.js')`,
+    modules: { later: `import { markup } from 'MARKUP'
+import orbit from './orbit.json?bloddie&render=raster'
+document.querySelector('#there').innerHTML = markup(orbit, { id: 'orbit', autoplay: true, loop: true })` },
+    body: '<button>later</button><div id="here" style="width:200px"></div><div id="there" style="width:200px"></div>',
+    items: [item('line', 'compiled', { id: 'tag' })],
+  },
+}
+
+/** For somebody who edits its animations. */
+export const hot: Case = {
+  script: `import { markup } from 'MARKUP'
+import line from './line.json?bloddie&render=raster'
+document.querySelector('#here').innerHTML = markup(line, { id: 'line', autoplay: true, loop: true })`,
+  body: '<div id="here" style="width:200px"></div>',
+  items: [item('orbit', 'css', { id: 'css', render: 'css' }), item('line', 'compiled', { id: 'tag' })],
+}
+
+const asks = (file: string, render: string) => `import { markup } from 'MARKUP'
+import it from './${file}.json?bloddie&render=${render}'
+document.querySelector('#here').innerHTML += markup(it, { id: '${file}', autoplay: true, loop: true })`
+/** What draws the imports of an app, by what they ask for. */
+export const canvas: [Case, string[]][] = [
+  [{ script: asks('line', 'canvas'), body: '<div id="here" style="width:200px"></div>', items: [] }, ['canvas.js', 'clock.wasm']],
+  // One is enough: there is one player for all.
+  [{ script: `${asks('line', 'canvas')}\nimport './other.js'`, modules: { other: asks('orbit', 'raster') }, body: '<div id="here" style="width:200px"></div>', items: [] }, ['drawings.wasm', 'raster.js']],
+]
+
+const raster = `import line from './line.json?bloddie&render=raster'\nconsole.log(line)`
+/** Sites that no build may finish, and what it says. */
+export const broken: Record<string, [Case, RegExp]> = {
+  'an import that cannot be compiled': [{ script: `import odd from './odd.json?bloddie&render=raster'\nconsole.log(odd)`, items: [] }, /odd\.json cannot be compiled, which its import asks for with "render=raster": \w/],
+  'a compiled import, and one for the engine in a later chunk': [
+    { script: `${raster}\nimport('./later.js')`, modules: { later: `import orbit from './orbit.json?bloddie'\nconsole.log(orbit)` }, items: [] },
+    /line\.json with "render=raster", but \S*later\.js imports \S*orbit\.json\. .*a page can only have one/,
+  ],
+  "a compiled import, and the player's own class": [
+    { script: `${raster}\nimport('./later.js')`, modules: { later: `import { Player } from 'bloddie'\nconsole.log(new Player(document.createElement('canvas'), { src: '/a.json' }))` }, items: [] },
+    /line\.json with "render=raster", but \S*later\.js imports the player\. .*a page can only have one/,
+  ],
+  'a compiled import, and a tag that needs the engine': [{ script: raster, items: [item('orbit', 'engine', { id: 'tag', render: 'engine' })] }, /line\.json with "render=raster", which brings the player for compiled files, but the animations in the HTML .*: as asked/],
 }
 
 export const attributesText = (attributes: Record<string, string>) => Object.entries(attributes).map(([name, value]) => (value ? ` ${name}="${value}"` : ` ${name}`)).join('')

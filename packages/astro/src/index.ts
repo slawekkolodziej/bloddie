@@ -2,70 +2,92 @@
  * The integration for Astro. `<Bloddie src={hero}>` writes an animation that the player plays. In a build, when all
  * pages are done and all scripts are known, those that can are turned into elements that only CSS moves.
  */
-import { join } from 'node:path'
+import { basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { AstroConfig, AstroIntegration } from 'astro'
-import { QUERY } from '../../core/src/attributes.ts'
-import { choices, type BloddieOptions } from '../../core/src/choice.ts'
-import { imports, playerFolder } from '../../core/src/vite.ts'
-import type { Prepared } from '../../vite/src/prepare.ts'
-import { finish, type Site } from './finish.ts'
+import { choices, type BloddieOptions, type Choices } from '../../core/src/choice.ts'
+import { ASK } from '../../core/src/pages.ts'
+import { compiledImport, follow, type Said } from '../../core/src/scripts.ts'
+import { APP, graph, imports, playerFolder } from '../../core/src/vite.ts'
+import type { Backend } from '../../core/src/elements.ts'
+import { finish } from './finish.ts'
 import { SOURCE } from './source.ts'
 
 export type { BloddieOptions, CssLimits } from '../../core/src/choice.ts'
 
 const element = fileURLToPath(new URL('./element.js', import.meta.url))
 const own = fileURLToPath(new URL('.', import.meta.url))
-const component = fileURLToPath(new URL('./Bloddie.astro', import.meta.url))
 const WHERE = 'virtual:bloddie/where'
-const STYLE = /\.(css|s[ac]ss|less|styl|stylus|pcss|postcss)(\?|$)|[?&]type=style\b/
+/** Starts the player for compiled imports of pages on demand. */
+const COMPONENT = 'virtual:bloddie/component'
+
+/** Code as it is before and after Vite has put its last touches on it. */
+const plain = (code: string) => code.replace(/\/\*[^]*?\*\/|\s/g, '')
 
 export default function bloddie(given: BloddieOptions = {}): AstroIntegration {
   const options = { ...given }
   const player = playerFolder()
   let config: AstroConfig
+  let building = false
   let root = ''
   let warn = console.warn
-  let building = false
-  /** The code of all scripts, without the player, and whether one of them brings that. */
-  let scripts = ''
-  let brings = false
-  const heard = new Map<string, { it: Prepared; no: string | undefined }>()
-  const all = choices(options, () => ({ root, whole: building, warn: (text) => warn(text) }))
+  /** Tells what the scripts of a page say, by its HTML. */
+  let said: (html: string) => Promise<Said> = () => Promise.reject(new Error('The scripts are not built'))
+  /** Imports that finished pages can have compiled. */
+  const others = new Set<string>()
+  /** Whether one of the pages imports a compiled file, and not only their scripts. */
+  let onServer = false
+  const told: Parameters<Choices['tell']>[] = []
+  const all = choices(options, () => ({ root, cache: fileURLToPath(new URL('bloddie', config.cacheDir)), warn: (text) => warn(text) }))
 
   return {
     name: '@bloddie/astro',
     hooks: {
       'astro:config:setup'({ command, updateConfig, addMiddleware, config: { build } }) {
+        // `import.meta.env.PROD` also follows NODE_ENV.
         building = command === 'build'
         // A worker is a bundle of its own, with other names: without this, its files would be there twice.
         const output = { assetFileNames: `${build.assets}/[name].[hash][extname]` }
         updateConfig({
           vite: {
             worker: { rollupOptions: { output } },
-            optimizeDeps: { exclude: ['bloddie', '@bloddie/astro'] },
             ssr: { noExternal: ['@bloddie/astro'] },
             plugins: [
               imports({
-                choices: all, element, player,
-                heard(path, query, server, it, no) {
-                  heard.set(`${path}?${query}`, { it, no })
-                  if (!building && /(^|&)render=css(&|$)/.test(query)) all.tell(path, it, no)
+                // What becomes of most is only known at the end.
+                choices: { ...all, tell: (...it) => told.push(it) }, element, player,
+                // Finished pages are not known there, so nobody can say what shares one.
+                plain: true,
+                heard(path, query, server) {
+                  // Once the pages are finished it is too late to choose a player that can play these, too.
+                  if (server && options.render !== 'engine' && !/(^|&)render=/.test(query)) others.add(path)
+                  onServer ||= server && !!compiledImport(`${path}?${query}`)
                   return server ? `it[Symbol.for(${JSON.stringify(SOURCE.description)})] = ${JSON.stringify({ file: path.slice(root.length).replace(/^\//, ''), query })}` : ''
                 },
               }),
               {
                 name: 'bloddie:scripts',
-                resolveId: (id) => (id === WHERE ? `\0${WHERE}` : undefined),
-                load: (id) => (id === `\0${WHERE}` ? `export const folder = ${JSON.stringify(fileURLToPath(config.publicDir))}, base = ${JSON.stringify(config.base)}` : undefined),
-                generateBundle() {
+                resolveId: (id) => (id === WHERE || id === COMPONENT ? `\0${id}` : undefined),
+                load(id) {
+                  if (id === `\0${WHERE}`) return `export const folder = ${JSON.stringify(fileURLToPath(config.publicDir))}, base = ${JSON.stringify(config.base)}, building = ${building}`
+                  // Astro builds the script whether a page on demand needs it or not.
+                  if (id === `\0${COMPONENT}`) return onServer ? `import ${JSON.stringify(APP)}` : 'export {}'
+                },
+                async buildStart() {
+                  // Astro has made the pages' own side by now.
+                  if (this.environment.name !== 'client' || !all.shared.size) return
+                  for (const path of others) if ((await all.compile(path)).film) all.share(path, all.render as Backend)
+                },
+                generateBundle(_, bundle) {
                   if (this.environment.name !== 'client') return
-                  for (const id of this.getModuleIds()) {
-                    // What is ours says `bloddie-player` without a meaning, except that it brings the player.
-                    if (id.startsWith(player) || (id !== element && id.startsWith(own)) || QUERY.test(id) || STYLE.test(id)) continue
-                    const module = this.getModuleInfo(id)
-                    if (id === element) brings = !!module?.importers.some((from) => !from.startsWith(component))
-                    else scripts += `${module?.code ?? ''}\n`
+                  // Later nobody knows them any more.
+                  const known = new Map([...this.getModuleIds()].map((id) => [id, this.getModuleInfo(id)!]))
+                  const modules = graph({ getModuleInfo: (id) => known.get(id) ?? null }, root, [own, player])
+                  const starts = Object.values(bundle).flatMap((it) => (it.type === 'chunk' ? [{ file: basename(it.fileName), code: plain(it.code), ids: [it.facadeModuleId ?? [], it.moduleIds].flat() }] : []))
+                  said = (html) => {
+                    // Astro writes small ones into the page.
+                    const written = plain(html)
+                    return follow(starts.flatMap(({ file, code, ids }) => (html.includes(file) || (code && written.includes(code)) ? ids : [])), modules)
                   }
                 },
               },
@@ -86,11 +108,9 @@ export default function bloddie(given: BloddieOptions = {}): AstroIntegration {
       },
 
       async 'astro:build:done'({ dir, logger }) {
-        const site: Site = { config, root, folder: fileURLToPath(dir), player, scripts, brings, choices: all, warn }
-        const seen = await finish(site)
-        for (const [id, { it, no }] of heard) {
-          const [path, query] = id.split('?') as [string, string]
-          if (/(^|&)render=css(&|$)/.test(query)) all.tell(path, it, no)
+        const seen = await finish({ config, root, folder: fileURLToPath(dir), player, said, choices: all, warn })
+        for (const [path, it, no, how] of told) {
+          if (no !== ASK) all.tell(path, it, no, how)
           else if (!seen.has(path)) all.tell(path, it, 'no finished page has it. For islands and pages rendered on demand, "&render=css" in the import makes it CSS')
         }
         const lines = all.report()

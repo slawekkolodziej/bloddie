@@ -8,7 +8,13 @@ import { BloddiePlayer as Player } from 'bloddie/element'
 /** A hundredth of the usual speed is enough to be told about frames, and nobody can see it. */
 const ALMOST_STILL = 0.01
 
+/** Only a browser can know this of pages that a server puts together. */
+export const TWO = 'bloddie: This page has compiled animations and others that need the engine, but only the player for what came first. Import all of them with "render=raster", or none.'
+
 export class BloddiePlayer extends Player {
+  /** Whether it plays compiled files. */
+  static compiled = false
+
   connectedCallback() {
     // In Chromium a shadow root alone makes all animations in the element start again.
     if (this.hasAttribute('data-css')) return
@@ -90,4 +96,9 @@ function replace(element: BloddiePlayer, still: HTMLImageElement, canvas: HTMLCa
   })
 }
 
-if (typeof customElements === 'object' && !customElements.get('bloddie-player')) customElements.define('bloddie-player', BloddiePlayer)
+// packages/tiny takes this out, and defines it when it knows its files.
+if (typeof customElements === 'object') {
+  const known = customElements.get('bloddie-player') as typeof BloddiePlayer | undefined
+  if (!known) customElements.define('bloddie-player', BloddiePlayer)
+  else if (known.compiled) console.error(TWO)
+}

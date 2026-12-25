@@ -19,9 +19,7 @@ export default { plugins: [bloddie()] }
 ```
 
 That is all: the page needs no script. For Vite 6 and later; there is the same for [Rspack, webpack and Rsbuild](../rspack) and for
-[Astro](../astro). In development the player plays all of them,
-except where you ask for something else with `render`: that
-is shown as it will be built, or the terminal says why it cannot be. A build says what became of each:
+[Astro](../astro). Development shows what a build will, also after an edit, and both say what became of each:
 
 ```
 Lottie animations:
@@ -56,7 +54,7 @@ that scripts want, events, `fit="fill"`, a `segment` that is the name of a marke
 
 - a file does not fit: it has effects on colors, layer styles, text in a font, slots, mattes by brightness, or looks different when compiled;
 - a script uses themes, `setSlot()`, `info.warnings`, or gives an element another `src`;
-- a script makes players of its own: it imports `bloddie`, or an animation with `?bloddie`, or creates a `<bloddie-player>`;
+- a script brings the engine or makes players of its own: it imports `bloddie`, or an animation with `?bloddie` alone, or creates a `<bloddie-player>`;
 - an element has a `theme`, or a `src` that is not a file of the project.
 
 Then all animations of the page that are not CSS go to the engine, because two players cost more than one. The plugin looks through
@@ -106,23 +104,42 @@ head that starts all downloads. With hosts that send what is urgent first (HTTP/
 sooner on a slow connection, and a photo on the page can come up to 700 ms later. On hosts that share the line evenly both get
 worse. Where a Content-Security-Policy forbids inline scripts, everything loads as usual.
 
-## From JavaScript
+## React, Vue and other scripts
 
-For frameworks, and for servers that render HTML:
-
-```js
-import 'bloddie/element'
+```jsx
+// Hero.jsx
 import { markup } from '@bloddie/vite/markup'
-import hero from './hero.json?bloddie&loop'
-import logo from './logo.json?bloddie&render=css'
+import hero from './hero.json?bloddie&render=raster'
 
-element.innerHTML = markup(hero, { autoplay: true, loop: true }) + markup(logo, { autoplay: true, loop: true })
+// Outside of the component: React would start the animation again for every new object.
+const html = { __html: markup(hero, { autoplay: true, loop: true, fit: 'cover' }) }
+
+export const Hero = () => <div dangerouslySetInnerHTML={html} />
 ```
 
-`hero` has `src`, `width`, `height`, `still` (a URL) and `stillFrame`. `new Player(canvas, { src: hero.src })` works,
-too. What decides about the first frame goes into the query: `loop`, `segment=10,60`, `direction=-1`, or a frame itself,
-`still=42`. An import gets the engine, or CSS if it asks for it; it cannot be compiled. `logo` does not need `bloddie/element`. Add
-`/// <reference types="@bloddie/vite/types" />` for TypeScript.
+That is all: the import brings the player. In Vue it is `v-html="html"`, in Svelte `{@html html}`, and without a framework `element.innerHTML = html`. On a
+server it writes the picture into the page, too; then add `suppressHydrationWarning` to the `<div>`, as React in development complains when the animation runs
+before it does.
+
+What an import becomes is up to its query, as nobody can know what scripts do with it:
+
+| | |
+|---|---|
+| `?bloddie&render=raster` | Compiled. `render=canvas` is the same for the [2D canvas](#raster-or-canvas). |
+| `?bloddie&render=css` | CSS, without any player. It cannot do [what scripts want](#css-compiled-or-the-engine). |
+| `?bloddie` | For the engine, with themes, slots and `new Player(canvas, { src: hero.src })`. This one needs `import 'bloddie/element'` for `markup()`. |
+
+Compiled imports of an app share one player with each other and with the tags on their pages, whichever chunk comes first. The build takes the smallest that can play all of
+them; development takes the one with everything. **A page can only have one player**, so these stop the build and it says why:
+
+- a compiled import in an app that also imports `bloddie`, `bloddie/element` or a file with `?bloddie` alone, in whatever chunk,
+- a compiled import on a page with a tag that needs the engine,
+- a compiled import of a file that cannot be compiled.
+
+Themes, `setSlot()` and another `src` do nothing for a compiled import, and no build notices that.
+
+What decides about the first frame goes into the query, too: `loop`, `segment=10,60`, `direction=-1`, or a frame itself, `still=42`. The import has `src`, `width`,
+`height`, `still` (a URL) and `stillFrame`. For TypeScript, add `/// <reference types="@bloddie/vite/types" />`, and put `render` last.
 
 ## The server
 
@@ -142,6 +159,6 @@ A Content-Security-Policy needs `img-src data:` for pictures, or `still: { inlin
 
 ## Working on it
 
-`pnpm build && pnpm build:vite`, which includes the players in [packages/tiny](../tiny), then in this folder `pnpm test` and `pnpm example`. `example/safari.html` is one file to
+`pnpm build && pnpm build:plugins`, which includes the players in [packages/tiny](../tiny), then in this folder `pnpm test` and `pnpm example`. `example/safari.html` is one file to
 open in a real Safari; `node example/safari.mjs` writes it. `node test/page-cost.ts FILE.json` measures what an
 animation costs a page.

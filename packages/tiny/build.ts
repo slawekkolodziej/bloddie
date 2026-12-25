@@ -12,7 +12,7 @@ import { build, type BuildOptions, type Plugin } from 'esbuild'
 import { BUILDS } from './parts.ts'
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url))
-const outdir = here('../vite/dist/compiled')
+const outdir = here('../core/dist/compiled')
 const player = here('../player/src')
 
 const common = {

@@ -1,8 +1,10 @@
 import { expect, test, type Page } from '@playwright/test'
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { build, createServer } from 'vite'
-import { compile, plan, scriptNeeds, type Compiled } from '../src/compiled.ts'
-import type { Attributes } from '../src/elements.ts'
+import { compile, plan, scriptNeeds, type Compiled } from '../../core/src/compiled.ts'
+import type {} from '../../core/src/element.ts'
+import type { Attributes } from '../../core/src/elements.ts'
+import { conflict, follow } from '../../core/src/scripts.ts'
 import { apart } from './pixels.ts'
 import { PLAYERS } from './players.ts'
 
@@ -108,16 +110,6 @@ test('a page has one wasm file, and none of the engine', async ({ page }) => {
   expect([...all].filter((name) => /wasm|bin|json|raster|canvas|worker/.test(name)).sort()).toEqual(['drawings.wasm', 'hero.bin', 'raster.js'])
 })
 
-test('elements wait until the page knows where their player is', async ({ page }) => {
-  const errors: Error[] = []
-  page.on('pageerror', (error) => errors.push(error))
-  // Vite makes two scripts of it.
-  await page.route('**/drawings-*.js', async (route) => setTimeout(() => route.continue(), 400))
-  await page.goto(url('raster', 'moving'), { waitUntil: 'commit' })
-  await page.waitForFunction(() => document.querySelector('bloddie-player')?.player?.info)
-  expect(errors).toEqual([])
-})
-
 const film = (facts: Record<string, number> = {}): Compiled => ({ film: { data: new Uint8Array(1), facts } })
 const page = (all: [Attributes, Compiled?][], render: 'raster' | 'canvas' | 'engine' = 'raster', needs?: string) =>
   plan(all.map(([attributes, it = film()], i) => ({ name: `${i}.json`, attributes, compile: async () => it })), { render, needs })
@@ -142,15 +134,27 @@ test('one player for a whole page: the smallest that can play all of it', async 
   expect(await page([[{ onclick: 'this.pause()' }]])).toMatchObject({ backend: 'raster' })
 })
 
-test('scripts that need the live player are found', () => {
+test('scripts that need the live player are found', async () => {
   const hero = [{ id: 'hero', class: 'big' }]
+  const needs = (code: string) => scriptNeeds({ code, engine: [] }, hero)
   for (const code of [
-    `import 'bloddie/element'`, `import { Player } from "bloddie"`, `import a from './a.json?bloddie'`, `x.innerHTML = '<bloddie-player src="a.json">'`, `document.createElement("bloddie-player")`,
+    `x.innerHTML = '<bloddie-player src="a.json">'`, `document.createElement("bloddie-player")`,
     `$('#hero').player.setSlot('a', b)`, `const h = q('.big'); h.src = other`, `q('bloddie-player').setAttribute('src', x)`, `q('#hero').player.info.themes`,
-  ]) expect(scriptNeeds(code, hero), code).toBeTruthy()
-  for (const code of [
-    `q('#hero').play()`, `q('bloddie-player').player.seek(3)`, `image.src = 'a.png'`, `q('#heroes').src = 1`, `import a from './a.json?bloddie&render=css'`, `q('#hero').src === 'x'`, `import b from './bloddie-theme'`,
-  ]) expect(scriptNeeds(code, hero), code).toBeUndefined()
+  ]) expect(needs(code), code).toBeTruthy()
+  for (const code of [`q('#hero').play()`, `q('bloddie-player').player.seek(3)`, `image.src = 'a.png'`, `q('#heroes').src = 1`, `q('#hero').src === 'x'`]) expect(needs(code), code).toBeUndefined()
+
+  // What they import, however far away.
+  const folder = '/site/node_modules/bloddie/dist/'
+  const modules: Record<string, string[]> = {
+    '/site/a.js': ['/site/b.js'], '/site/b.js': [`${folder}index.js`, '/site/x.json?bloddie&loop&render=raster', '/site/y.json?bloddie&render=css'],
+    '/site/c.js': ['/site/z.json?bloddie&loop', '/site/a.css'], '/site/d.js': ['/site/node_modules/@bloddie/vite/dist/element.js'],
+  }
+  const said = (...ids: string[]) => follow(ids, { at: (id) => id, isOurs: (id) => id.includes('@bloddie/vite/'), name: (path) => path.replace('/site/', ''), read: async (id) => ({ code: id, imports: modules[id] ?? [] }) })
+  expect(await said('/site/a.js')).toEqual({ code: '/site/a.js\n/site/b.js\n', element: false, engine: ['b.js imports the player'], compiled: [{ path: '/site/x.json', backend: 'raster', who: 'b.js imports x.json with "render=raster"' }] })
+  expect(await said('/site/c.js')).toMatchObject({ element: false, engine: ['c.js imports z.json'], compiled: [] })
+  expect(await said('/site/d.js')).toMatchObject({ element: true, engine: ['d.js imports the player'] })
+  expect(conflict(await said('/site/a.js'))).toMatch(/x\.json with "render=raster", but b\.js imports the player/)
+  expect([conflict(await said('/site/c.js')), scriptNeeds(await said('/site/c.js'), hero)]).toEqual([undefined, 'a script needs it: c.js imports z.json'])
 })
 
 test('a build takes what an earlier one has compiled, unless something is new', async ({}, info) => {
@@ -173,22 +177,25 @@ test('a build takes what an earlier one has compiled, unless something is new', 
   expect((await compile(file, Buffer.from('{'), cache)).problem).toBeTruthy()
 })
 
-test('in development, what asks to be compiled is, and a build says what became of each', async ({ page }, info) => {
+test('development shows what a build will, and a build says what became of each', async ({ page }, info) => {
   const root = info.outputPath('site') + '/'
   mkdirSync(root, { recursive: true })
   writeFileSync(root + 'hero.json', readFileSync(new URL('../example/hero.json', import.meta.url)))
   const tag = (more: string) => `<bloddie-player src="./hero.json" autoplay loop ${more}></bloddie-player>`
   writeFileSync(root + 'asked.html', tag('render="raster"'))
   writeFileSync(root + 'other.html', tag(''))
+  // What a script does counts here, too.
+  writeFileSync(root + 'script.html', tag('id="hero"') + `<script type="module" src="./script.js"></script>`)
+  writeFileSync(root + 'script.js', `document.querySelector('#hero').player.setSlot('a', {})`)
   writeFileSync(root + 'theme.html', tag('render="canvas" theme="dark"'))
-  const { default: bloddie } = (await import('../dist/index.js' as string)) as typeof import('../src/plugin.ts')
+  const { default: bloddie } = (await import('../dist/index.js' as string)) as typeof import('../src/index.ts')
   const server = await createServer({ root, configFile: false, logLevel: 'error', cacheDir: root + 'cache', server: { host: '127.0.0.1', port: 0, watch: null, ws: false, hmr: false }, plugins: [bloddie({ css: false })] })
   try {
     await server.listen()
     const [url] = server.resolvedUrls!.local
     const wasm: string[] = []
     page.context().on('request', (request) => /wasm$/.test(request.url()) && wasm.push(request.url().replace(/.*\//, '')))
-    for (const name of ['asked', 'other']) {
+    for (const name of ['asked', 'other', 'script']) {
       await page.goto(`${url}${name}.html`)
       await ready(page)
     }

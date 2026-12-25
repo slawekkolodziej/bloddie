@@ -52,7 +52,7 @@ const sized = paths.flatMap((path): CorpusFile[] => {
 if (!sized.length) throw new Error("none of the benchmark's files are in the corpus; see docs/corpus.md")
 for (const oracle of Object.values(RENDERERS)) await renderMissing(oracle, sized, { workers: 8, timeoutMs: 60_000, retry: false })
 
-const COMPILED = join(PACKAGE, "../vite/dist/compiled")
+const COMPILED = join(PACKAGE, "../core/dist/compiled")
 const compiled = mkdtempSync(join(tmpdir(), "bench-fl."))
 const npm = dirname(dirname(packageFile("lottie-web", "package.json")))
 const dist = process.env.PLAYER_DIST ?? dirname(ENGINE_WASM)
