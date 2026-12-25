@@ -38,7 +38,7 @@ priv fn one(s: Stage, mut out: Out, part: [Run], here: Here, depth: u32) -> Vec<
         .Fill { .. } => draw(s, mut out, part, here)?
         .Image { image, blend, .. } => {
             let mats: Vec<geom.Mat> = []
-            let alpha = Values.bytes(1)
+            let alpha = tween.Values.new(1, BYTES)
             for i in 0..part.len() {
                 if gone(part[i]) { mats.push(geom.IDENTITY); continue }
                 let .Image { mat, alpha: a, .. } = s.takes[i].list.ops[part[i].from] else { continue }
@@ -47,7 +47,7 @@ priv fn one(s: Stage, mut out: Out, part: [Run], here: Here, depth: u32) -> Vec<
             }
             let steps: Vec<Step> = [step_of(s, mut out, part, mats, here)]
             let hints = clock_of(s, here.outer)
-            placed(move steps, [Node.Image { image, blend: code_of(blend), alpha: tween_each(alpha, s.hints[hints]) }])
+            placed(move steps, [Node.Image { image, blend: code_of(blend), alpha: shades(alpha, s.hints[hints]) }])
         }
         .Push { .. } => group(s, mut out, part, here, depth)?
         _ => fail Unfit { reason: "it has something without a beginning" }
@@ -167,7 +167,7 @@ priv fn covered(s: Stage, take: u64, run: Run, m: geom.Mat) -> Vec<geom.Rect> {
 }
 
 /// Whether things that fade together are on top of each other then.
-priv fn overlap(s: Stage, part: [Run], here: Here, alpha: Values) -> bool {
+priv fn overlap(s: Stage, part: [Run], here: Here, alpha: tween.Values) -> bool {
     let k: u64 = 0
     for i in 0..part.len() {
         if gone(part[i]) { continue }
@@ -192,7 +192,7 @@ priv fn group(s: Stage, mut out: Out, part: [Run], here: Here, depth: u32) -> Ve
         if matte_code(mode) > 1 { fail Unfit { reason: "it has a matte by brightness" } }
         return [.Matte { mode: matte_code(mode), inside: move nodes }]
     }
-    let alpha = Values.bytes(1)
+    let alpha = tween.Values.new(1, BYTES)
     for i in 0..part.len() {
         if gone(part[i]) { continue }
         let .Pop { alpha: a, .. } = s.takes[i].list.ops[part[i].to - 1] else { continue }
@@ -201,7 +201,7 @@ priv fn group(s: Stage, mut out: Out, part: [Run], here: Here, depth: u32) -> Ve
     if code_of(blend) > 20 { fail Unfit { reason: "it has a blend mode of its own" } }
     let effects: Vec<Fx> = []
     for k in 0..fx.len { effects.push(move effect(s, part, k, s.hints[hints])?) }
-    let fades = tween_each(alpha, s.hints[hints])
+    let fades = shades(alpha, s.hints[hints])
     let full = fades.is_fixed() && fades.all[0].v[0] > 0.996
     let whole = blend != .Normal || fx.len > 0
     for n in nodes { if cuts(n) { whole = true } }
@@ -297,10 +297,10 @@ priv fn solid_of(nodes: Vec<Node>) -> Option<(Vec<Step>, u32, bool)> {
     }
 }
 
-priv fn effect(s: Stage, part: [Run], k: u32, hints: [Hint]) -> Fx fails { Unfit } {
-    let sizes = Values.new(2, s.tol * 4.0)
-    let color = Values.bytes(4)
-    let by = Values.new(2, s.tol * 2.0)
+priv fn effect(s: Stage, part: [Run], k: u32, hints: [tween.Hint]) -> Fx fails { Unfit } {
+    let sizes = tween.Values.new(2, s.tol * 4.0)
+    let color = tween.Values.new(4, BYTES)
+    let by = tween.Values.new(2, s.tol * 2.0)
     let (alone, shadow, gain) = (false, false, 1.0f32)
     for i in 0..part.len() {
         if gone(part[i]) { continue }
@@ -323,9 +323,9 @@ priv fn effect(s: Stage, part: [Run], k: u32, hints: [Hint]) -> Fx fails { Unfit
             .Warp { .. } => fail Unfit { reason: "it has an effect that moves pixels" }
         }
     }
-    let size = tween_each(sizes, hints)
+    let size = tracks(sizes, hints)
     if !shadow { return .Blur { size } }
-    .Shadow { alone, color: tween_each(color, hints), by: tween_each(by, hints), size, gain }
+    .Shadow { alone, color: shades(color, hints), by: tracks(by, hints), size, gain }
 }
 
 /// What a line of a draw looks like at a moment: indices of notes and of the fill.
@@ -357,11 +357,11 @@ priv fn draw(s: Stage, mut out: Out, part: [Run], here: Here) -> Vec<Node> fails
     let room: f32 = 0.001
     for i in 0..part.len() { if !gone(part[i]) { room = geom.max(room, size_of(maps[i])) } }
 
-    let alpha = Values.bytes(1)
+    let alpha = tween.Values.new(1, BYTES)
     let stops: u64 = match l.paints[paint] { .Solid { .. } => 0, .Linear { stops, .. } | .Radial { stops, .. } => stops.len.to_u64(), .Stencil { .. } => fail Unfit { reason: "it has text in a font" } }
-    let colors = Values.bytes(if stops == 0 { 3 } else { stops * 5 })
-    let ends = Values.new(4, s.tol * 2.0 / room)
-    let focal = Values.new(1, 0.005)
+    let colors = tween.Values.new(if stops == 0 { 3 } else { stops * 5 }, BYTES)
+    let ends = tween.Values.new(4, s.tol * 2.0 / room)
+    let focal = tween.Values.new(1, 0.005)
     for i in 0..part.len() {
         if gone(part[i]) { continue }
         let l = s.takes[i].list
@@ -374,11 +374,11 @@ priv fn draw(s: Stage, mut out: Out, part: [Run], here: Here) -> Vec<Node> fails
             _ => fail Unfit { reason: "it has text in a font" }
         }
     }
-    let fades = tween_each(alpha, s.hints[hints])
+    let fades = shades(alpha, s.hints[hints])
     if fades.is_fixed() && fades.all[0].v[0] < 0.002 && code_of(blend) < CUTS { return [] }
-    let ink: Paint = if stops == 0 { .Solid { color: tween_each(colors, s.hints[hints]) } } else {
+    let ink: Paint = if stops == 0 { .Solid { color: shades(colors, s.hints[hints]) } } else {
         if ends.t.len() != alpha.t.len() { fail Unfit { reason: "it has a gradient without a size" } }
-        .Ramp { radial: focal.t.len() > 0, ends: tween_each(ends, s.hints[hints]), focal: tween_each(focal, s.hints[hints]), stops: tween_each(colors, s.hints[hints]) }
+        .Ramp { radial: focal.t.len() > 0, ends: tracks(ends, s.hints[hints]), focal: tracks(focal, s.hints[hints]), stops: shades(colors, s.hints[hints]) }
     }
     let pen: Option<Pen> = if line.pen is .Some(_) { .Some(pen_of(s, part, s.hints[hints], room)) } else { .None }
     if pen is .Some(p) && p.width.is_fixed() && p.width.all[0].v[0] <= 0.0 { return [] }
@@ -386,7 +386,7 @@ priv fn draw(s: Stage, mut out: Out, part: [Run], here: Here) -> Vec<Node> fails
     placed(move steps, [node])
 }
 
-priv fn ramp(mut colors: Values, mut ends: Values, at: f32, l: dlist.List, inv: geom.Mat, stops: dlist.Span) {
+priv fn ramp(mut colors: tween.Values, mut ends: tween.Values, at: f32, l: dlist.List, inv: geom.Mat, stops: dlist.Span) {
     let v: Vec<f32> = []
     for i in stops.at..stops.at + stops.len { let x = l.stops[i]; for y in [x.at, x.color.r, x.color.g, x.color.b, x.color.a] { v.push(y) } }
     colors.put(at, v)
@@ -394,14 +394,14 @@ priv fn ramp(mut colors: Values, mut ends: Values, at: f32, l: dlist.List, inv: 
     ends.put(at, [m.tx, m.ty, m.a + m.tx, m.b + m.ty])
 }
 
-priv fn pen_of(s: Stage, part: [Run], hints: [Hint], room: f32) -> Pen {
+priv fn pen_of(s: Stage, part: [Run], hints: [tween.Hint], room: f32) -> Pen {
     let off = s.tol / room
-    let width = Values.new(1, off * 0.5)
-    let offset = Values.new(1, off)
-    let from = Values.new(1, off)
-    let len = Values.new(1, off)
-    let all = Values.new(2, off)
-    let dashes = Values.new(0, off)
+    let width = tween.Values.new(1, off * 0.5)
+    let offset = tween.Values.new(1, off)
+    let from = tween.Values.new(1, off)
+    let len = tween.Values.new(1, off)
+    let all = tween.Values.new(2, off)
+    let dashes = tween.Values.new(0, off)
     let (cap, join, miter) = (0u8, 0u8, 4.0f32)
     for i in 0..part.len() {
         if gone(part[i]) { continue }
@@ -415,7 +415,7 @@ priv fn pen_of(s: Stage, part: [Run], hints: [Hint], room: f32) -> Pen {
             miter = l.nums[n.at + 3]
             offset.put(at, [l.nums[n.at + 4]])
             let v = l.nums.view_of()[n.at.to_u64() + 5..n.at.to_u64() + n.len.to_u64()]
-            if dashes.d == 0 && v.len() > 0 { dashes = Values.new(v.len(), off) }
+            if dashes.d == 0 && v.len() > 0 { dashes = tween.Values.new(v.len(), off) }
             dashes.put(at, v)
         }
         if line.trim is .Some(k) {
@@ -424,16 +424,16 @@ priv fn pen_of(s: Stage, part: [Run], hints: [Hint], room: f32) -> Pen {
             all.put(at, [l.nums[k + 3], l.nums[k + 4]])
         }
     }
-    let trim: Option<Trim> = if from.t.is_empty() { .None } else { .Some(Trim { from: tween_each(from, hints), len: tween_each(len, hints), all: tween_each(all, hints) }) }
+    let trim: Option<Trim> = if from.t.is_empty() { .None } else { .Some(Trim { from: tracks(from, hints), len: tracks(len, hints), all: tracks(all, hints) }) }
     let none = Tracks { all: [] }
-    Pen { width: tween_each(width, hints), cap, join, miter, offset: tween_each(offset, hints), dashes: if dashes.d == 0 { none } else { tween_each(dashes, hints) }, trim: move trim }
+    Pen { width: tracks(width, hints), cap, join, miter, offset: tracks(offset, hints), dashes: if dashes.d == 0 { none } else { tracks(dashes, hints) }, trim: move trim }
 }
 
 /// The path of the first op of each run. `hides`: all but what is in it.
 priv fn shape(s: Stage, mut out: Out, runs: [Run], maps: Vec<geom.Mat>, hides: bool) -> u32 {
     let room: f32 = 0.0001
     let verbs: Vec<geom.Verb> = []
-    let a = Values.new(0, 0.0)
+    let a = tween.Values.new(0, 0.0)
     for i in 0..runs.len() {
         if gone(runs[i]) { continue }
         room = geom.max(room, size_of(maps[i]))
@@ -450,9 +450,8 @@ priv fn shape(s: Stage, mut out: Out, runs: [Run], maps: Vec<geom.Mat>, hides: b
     }
     let off = s.tol / room
     a.tol = Vec.filled<f32>(a.d, off)
-    a.grid = grid_for(off)
     let clock = layer_clock(s, runs)
-    keep_path(mut out, Shape { verbs: move verbs, pts: tween(a, s.hints[clock_of(s, clock)]) })
+    keep_path(mut out, Shape { verbs: move verbs, pts: track(a, grid_for(off), s.hints[clock_of(s, clock)]) })
 }
 
 /// The clock of the layer that the ops are in.

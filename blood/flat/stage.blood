@@ -30,10 +30,10 @@ priv fn note_at(l: dlist.List, i: u64) -> Option<dlist.Span> {
 }
 
 /// The time in a composition for that of the picture: `t * k + c`. `k` is 0 if it is not that simple.
-priv struct Clock { t: Vec<geom.Vec2>, k: f32, c: f32, hints: Vec<Hint> }
+priv struct Clock { t: Vec<geom.Vec2>, k: f32, c: f32, hints: Vec<tween.Hint> }
 
 /// What the numbers of a transform are while somebody uses them.
-priv struct Moves { a: Values, outer: f32, inner: f32 }
+priv struct Moves { a: tween.Values, outer: f32, inner: f32 }
 
 priv struct Stage {
     takes: Vec<Take>
@@ -44,7 +44,7 @@ priv struct Stage {
     images: Vec<geom.Vec2>
     clocks: Map<u64, Clock>
     /// The curves of the file for each clock; the first is for those that have none.
-    hints: Vec<Vec<Hint>>
+    hints: Vec<Vec<tween.Hint>>
     clock_ids: Map<u64, u64>
     moves: Map<u64, Moves>
 }
@@ -101,7 +101,7 @@ priv fn survey(mut clocks: Map<u64, Clock>, mut moves: Map<u64, Moves>, take: Ta
         let k = first
         while k + dlist.LINK <= n.at + n.len {
             let key = mixed(now.outer, l.nums[k].to_u64())
-            let m = moves.remove(key) ?? Moves { a: Values.new(9, 0.0), outer: 0.0, inner: 0.0 }
+            let m = moves.remove(key) ?? Moves { a: tween.Values.new(9, 0.0), outer: 0.0, inner: 0.0 }
             let v = l.nums.view_of()[k.to_u64() + 1..k.to_u64() + dlist.LINK.to_u64()]
             if m.a.t.is_empty() || m.a.t[m.a.t.len() - 1] != take.at { m.a.put(take.at, v) }
             m.outer = geom.max(m.outer, scale)
@@ -115,15 +115,15 @@ priv fn survey(mut clocks: Map<u64, Clock>, mut moves: Map<u64, Moves>, take: Ta
 }
 
 /// The curves of the file, in its own time.
-priv fn hints_of(comp: model.Comp) -> Vec<Hint> {
-    let all: Vec<Hint> = []
+priv fn hints_of(comp: model.Comp) -> Vec<tween.Hint> {
+    let all: Vec<tween.Hint> = []
     let seen: Set<u64> = Set.new()
     for i in 0..comp.keys.len() {
         if i + 1 == comp.keys.len() || !(comp.keys[i + 1].t > comp.keys[i].t) || comp.keys[i].hold { continue }
         let k = comp.keys[i]
         let (from, to) = (k.t, comp.keys[i + 1].t)
         for d in 0..std.num.max(k.ease_dims, 1) {
-            let ease = Ease.Linear
+            let ease = tween.Ease.Linear
             if k.ease_dims > 0 {
                 let at = (k.ease + d * 4).to_u64()
                 let v = [round_to(comp.nums[at + j], 1000.0) for j in 0..4u64]
@@ -131,7 +131,7 @@ priv fn hints_of(comp: model.Comp) -> Vec<Hint> {
             }
             let id = mixed(mixed(7, from.to_bits().to_u64()), to.to_bits().to_u64())
             if ease is .Curve { x1, y1, x2, y2 } { for x in [x1, y1, x2, y2] { id = mixed(id, x.to_bits().to_u64()) } }
-            if seen.insert(id) { all.push(Hint { from, to, ease }) }
+            if seen.insert(id) { all.push(tween.Hint { from, to, ease }) }
         }
     }
     all.sort_by { a, b => if a.from < b.from { .Less } else if a.from > b.from { .Greater } else { .Equal } }
@@ -140,7 +140,7 @@ priv fn hints_of(comp: model.Comp) -> Vec<Hint> {
 
 priv fn round_to(x: f32, k: f32) -> f32 { (x * k).round() / k }
 
-priv fn settle(mut c: Clock, all: Vec<Hint>) {
+priv fn settle(mut c: Clock, all: Vec<tween.Hint>) {
     if c.t.len() < 2 { return }
     let (a, b) = (c.t[0], c.t[c.t.len() - 1])
     let k = (b.y - a.y) / (b.x - a.x)
@@ -149,7 +149,7 @@ priv fn settle(mut c: Clock, all: Vec<Hint>) {
     if (k - 1.0).abs() < 0.0001 { k = 1.0 }
     c.k = k
     c.c = a.y - a.x * k
-    for h in all { c.hints.push(Hint { from: (h.from - c.c) / k, to: (h.to - c.c) / k, ease: h.ease }) }
+    for h in all { c.hints.push(tween.Hint { from: (h.from - c.c) / k, to: (h.to - c.c) / k, ease: h.ease }) }
 }
 
 /// Moments between whole frames at which something begins or ends, but not more than `most`.

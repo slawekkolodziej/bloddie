@@ -1,0 +1,6 @@
+/// Finds keyframes for numbers that are known at many moments. For all build tools that write animations down.
+Package {
+    name: "tween"
+    caps: []
+    deps: [Dep { name: "geom", caps: [] }]
+}

@@ -59,23 +59,23 @@ priv fn kept(s: Stage, mut out: Out, key: u64, clock: u64) -> Step {
 
 priv fn fixed_of(s: Stage, key: u64) -> Step {
     let .Some(m) = s.moves.get_view(key) else { return .Fixed { m: geom.IDENTITY } }
-    let all: Vec<f32> = [middle(column(m.a, k, 1, [0.0])).v[0] for k in 0..9u64]
+    let all: Vec<f32> = [middle(column(m.a, k, 1, [0.0]), 1.0).v[0] for k in 0..9u64]
     .Fixed { m: link_mat(all) }
 }
 
-priv fn column(a: Values, at: u64, n: u64, tol: [f32]) -> Values {
+priv fn column(a: tween.Values, at: u64, n: u64, tol: [f32]) -> tween.Values {
     let v: Vec<f32> = []
     for i in 0..a.t.len() { for k in at..at + n { v.push(a.at(i, k)) } }
-    Values { t: a.t.clone(), v, d: n, tol: Vec.filled<f32>(n, tol[0]), grid: grid_for(tol[0]) }
+    tween.Values { t: a.t.clone(), v, d: n, tol: Vec.filled<f32>(n, tol[0]) }
 }
 
-priv fn link_of(s: Stage, mut out: Out, a: Values, outer: f32, inner: f32, hints: [Hint]) -> Step {
+priv fn link_of(s: Stage, mut out: Out, a: tween.Values, outer: f32, inner: f32, hints: [tween.Hint]) -> Step {
     let (outer, inner) = (geom.max(outer, 0.001), geom.max(inner, 0.001))
     let scale = [s.tol * inner / outer / s.size]
-    let turn = tween_each(column(a, 6, 1, [0.03]), hints)
-    let skew = tween_each(column(a, 7, 2, [0.03]), hints)
-    let size = tween_each(column(a, 4, 2, scale), hints)
-    let anchor = tween_each(column(a, 0, 2, [s.tol / inner]), hints)
+    let turn = tracks(column(a, 6, 1, [0.03]), hints)
+    let skew = tracks(column(a, 7, 2, [0.03]), hints)
+    let size = tracks(column(a, 4, 2, scale), hints)
+    let anchor = tracks(column(a, 0, 2, [s.tol / inner]), hints)
     let straight = turn.is_fixed() && skew.is_fixed() && size.is_fixed()
     if straight && anchor.is_fixed() {
         // It only moves. So the anchor can be part of that.
@@ -89,7 +89,7 @@ priv fn link_of(s: Stage, mut out: Out, a: Values, outer: f32, inner: f32, hints
             p.v[i * 2] = o.tx
             p.v[i * 2 + 1] = o.ty
         }
-        let pos = tween_each(p, hints)
+        let pos = tracks(p, hints)
         if pos.is_fixed() {
             let v = std.slice.to_vec(a.v.view_of()[0..9])
             let m = link_mat(v)
@@ -100,7 +100,7 @@ priv fn link_of(s: Stage, mut out: Out, a: Values, outer: f32, inner: f32, hints
         out.links.push(Link { anchor: none, pos: move pos, scale: Tracks { all: [Track.fixed(k[0..2], grid_for(scale[0]))] }, turn: Tracks { all: [Track.fixed(k[2..3], 0.03125)] }, skew: Tracks { all: [Track.fixed(k[3..5], 0.03125)] } })
         let _ = m
     } else {
-        out.links.push(Link { anchor: move anchor, pos: tween_each(column(a, 2, 2, [s.tol / outer]), hints), scale: move size, turn: move turn, skew: move skew })
+        out.links.push(Link { anchor: move anchor, pos: tracks(column(a, 2, 2, [s.tol / outer]), hints), scale: move size, turn: move turn, skew: move skew })
     }
     .Moving { link: out.links.len().to_u32() - 1 }
 }
@@ -110,7 +110,7 @@ priv fn step_of(s: Stage, mut out: Out, part: [Run], mats: Vec<geom.Mat>, here: 
     let f = first_of(part)
     let still = true
     let (outer, inner) = (0.0f32, 0.0f32)
-    let a = Values.new(9, 0.0)
+    let a = tween.Values.new(9, 0.0)
     let turn: f32 = 0.0
     for i in 0..part.len() {
         if gone(part[i]) { continue }

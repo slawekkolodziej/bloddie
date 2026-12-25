@@ -203,7 +203,7 @@ priv fn motion(mut s: Writer, moves: Vec<geom.Mat>, shot: u64, fade: Vec<f32>, b
         if turns[i].slant.abs() * far > OFF { slanted = true }
     }
     let wide = s.width
-    if !is_still(go) || !stays(go, 0.0) {
+    if !go.is_still() || !stays(go, 0.0) {
         channel(mut s, go, "translate", mut rule, mut names) { mut r, v =>
             part_of(mut r, v[0] / wide)
             r.push(" ")
@@ -260,7 +260,7 @@ priv fn way(s: Writer, m: Vec<geom.Mat>, c: geom.Vec2) -> u64 {
         go.v.push(o.x)
         go.v.push(o.y)
     }
-    if stays(go, 0.0) { 0 } else if is_still(go) { 1 } else { tween(go).len() }
+    if stays(go, 0.0) { 0 } else if go.is_still() { 1 } else { tween.stops(go, []).len() }
 }
 
 priv fn named(names: Vec<str>) -> str {
@@ -270,9 +270,9 @@ priv fn named(names: Vec<str>) -> str {
     r
 }
 
-priv fn series(s: Writer, d: u64, tol: [f32]) -> Values { Values { t: s.t.clone(), v: [], d, tol: std.slice.to_vec(tol) } }
+priv fn series(s: Writer, d: u64, tol: [f32]) -> tween.Values { tween.Values { t: s.t.clone(), v: [], d, tol: std.slice.to_vec(tol) } }
 
-priv fn stays(a: Values, x: f32) -> bool {
+priv fn stays(a: tween.Values, x: f32) -> bool {
     for i in 0..a.v.len() { if (a.v[i] - x).abs() > a.tol[i % a.d] { return false } }
     true
 }
@@ -285,14 +285,16 @@ priv fn fading(mut s: Writer, fade: Vec<f32>, mut rule: str, mut names: Vec<str>
 }
 
 /// Writes a value that stays into the rule, and keyframes for one that does not.
-priv fn channel(mut s: Writer, a: Values, what: str, mut rule: str, mut names: Vec<str>, value: (mut str, [f32]) -> ()) {
+priv fn channel(mut s: Writer, a: tween.Values, what: str, mut rule: str, mut names: Vec<str>, value: (mut str, [f32]) -> ()) {
     let text = ""
-    if is_still(a) {
+    if a.is_still() {
         value(mut text, a.v.view_of()[0..a.d])
         rule.push("$what:$text;")
         return
     }
-    let stops = tween(a)
+    let stops = tween.stops(a, [])
+    // Without one at the end CSS goes to what the element is without all this.
+    if stops[stops.len() - 1].at + 1 < a.t.len() { stops.push(tween.Stop { at: a.t.len() - 1, ease: .Linear }) }
     for i in 0..stops.len() {
         let k = stops[i]
         still.put_num(mut text, a.t[k.at] * 100.0, 3)
@@ -304,6 +306,7 @@ priv fn channel(mut s: Writer, a: Values, what: str, mut rule: str, mut names: V
             still.put_num(mut text, y2, 3)
             text.push(")")
         }
+        if k.ease == .Hold && i + 1 < stops.len() && !a.close(k.at, stops[i + 1].at) { text.push(";animation-timing-function:step-end") }
         text.push("}")
     }
     let n = s.known.len().to_u32()

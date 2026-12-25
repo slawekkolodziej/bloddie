@@ -2,7 +2,7 @@
 /// how much, and points. All of them are LEB128; those that can be negative are folded.
 namespace flat
 
-pub struct Writer { what: Vec<u8>, when: Vec<u8>, much: Vec<u8>, dots: Vec<u8>, times: Vec<i32>, eases: Vec<Ease>, links: Vec<u32>, paths: Vec<u32> }
+pub struct Writer { what: Vec<u8>, when: Vec<u8>, much: Vec<u8>, dots: Vec<u8>, times: Vec<i32>, eases: Vec<tween.Ease>, links: Vec<u32>, paths: Vec<u32> }
 
 /// How many units of time are in a frame.
 priv const TICKS: f32 = 64.0
@@ -125,7 +125,7 @@ priv fn place_of(times: Vec<i32>, t: i32) -> u32 {
     lo.to_u32()
 }
 
-priv fn ease_code(w: Writer, e: Ease) -> u32 {
+priv fn ease_code(w: Writer, e: tween.Ease) -> u32 {
     match e {
         .Hold => 0
         .Linear => 1

@@ -1,0 +1,38 @@
+namespace tween
+
+priv const EASE: Ease = .Curve { x1: 0.333, y1: 0.0, x2: 0.667, y2: 1.0 }
+
+/// Two samples a frame of something that goes from 0 to 6 in frames 3 to 6.
+priv fn film(d: u64) -> Values {
+    let a = Values.new(d, 0.01)
+    for i in 0..28 {
+        for part in [0.0f32, 0.95] {
+            let t = i.to_f32() + part
+            let x = if t < 3.0 { 0.0 } else if t >= 6.0 { 1.0 } else { eased(EASE, (t - 3.0) / 3.0) }
+            a.put(t, [x * 6.0 * (k + 1).to_f32() for k in 0..d])
+        }
+    }
+    a
+}
+
+test "keys of the file are kept" {
+    for d in 1..3u64 {
+        let t = stops(film(d), [Hint { from: 3.0, to: 6.0, ease: EASE }])
+        assert t == [Stop { at: 0, ease: .Hold }, Stop { at: 6, ease: EASE }, Stop { at: 12, ease: .Hold }]
+    }
+}
+
+test "without them a curve is found that is as good" {
+    let t = stops(film(1), [])
+    assert t.len() <= 5
+}
+
+test "keyframes are few and close" {
+    let t: Vec<f32> = [i.to_f32() / 60.0 for i in 0..61u64]
+    let ease: Ease = .Curve { x1: 0.42, y1: 0.0, x2: 0.58, y2: 1.0 }
+    let v: Vec<f32> = [if x < 0.25 { 0.0 } else { 100.0 * eased(ease, (x - 0.25) / 0.75) } for x in t]
+    let a = Values { t, v, d: 1, tol: [0.5] }
+    let all = stops(a, [])
+    assert all.len() <= 4
+    for i in 1..all.len() { assert meets(a, all[i - 1].at, all[i].at, all[i - 1].ease) }
+}
