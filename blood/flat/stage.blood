@@ -25,6 +25,8 @@ pub struct Stage {
     size: f32
     /// How far something may be off, in units of the picture.
     tol: f32
+    /// Whether each draw is cut by itself, as the engine does it, also where the edge would be cleaner if it was cut once.
+    literal: bool
     canvas: geom.Vec2
     images: Vec<geom.Vec2>
     clocks: Map<u64, Clock>
@@ -39,13 +41,16 @@ pub struct Stage {
 pub fn Stage.new(comp: model.Comp) -> Stage {
     let size = geom.max(comp.width, comp.height)
     Stage {
-        reel: no_reel(), size, tol: size / 8000.0, canvas: geom.vec2(comp.width, comp.height)
+        reel: no_reel(), size, tol: size / 8000.0, literal: false, canvas: geom.vec2(comp.width, comp.height)
         images: [geom.vec2(m.width, m.height) for m in comp.images], clocks: Map.new(), hints: [[]], clock_ids: Map.new(), moves: Map.new(), seen: Set.new()
     }
 }
 
 /// The same, but `k` times as exact, for files in which what is usual shows.
 pub fn Stage.finer(mut s: Stage, k: f32) { s.tol = s.size / 8000.0 / k }
+
+/// Cuts as the engine does, for files in which cleaner edges show.
+pub fn Stage.cut_each(mut s: Stage) { s.literal = true }
 
 /// Adds the picture at a moment, in frames, from an evaluator with `dlist.PLAIN`. The moments come in order.
 pub fn Stage.add(mut s: Stage, at: f32, l: dlist.List) {

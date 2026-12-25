@@ -13,7 +13,7 @@ priv const THRESHOLD: str = "{\"ty\":5,\"mn\":\"ADBE Threshold2\",\"ef\":[{\"v\"
 priv fn result(json: str) -> (f32, str) fails { parse.Error, flat.Unfit } {
     let comp = parse.load(std.bytes.of_str(json))?.comp
     let (work, tints) = (0.0f32, Tints.new(comp, []))
-    let scene = scene_of(comp, [], 1.0, 1.0, mut work, mut tints)?
+    let scene = scene_of(comp, [], Care {}, mut work, mut tints)?
     let pair = Pair.new(comp, flat.write(scene, [flat.Picture { width: m.width, height: m.height, data: [] } for m in tints.every()]), [], tints)
     let worst: f32 = 0.0
     for (_, off) in differences(mut pair, 20, 0) { worst = geom.max(worst, off) }
@@ -47,7 +47,7 @@ test "what makes opacity of colors stays with the engine" {
     let json = painted(square(50, "[1,0,0]"), "{\"ty\":5,\"mn\":\"ADBE Invert\",\"ef\":[{\"v\":{\"a\":0,\"k\":16}},{\"v\":{\"a\":0,\"k\":0}}]}", "")
     let comp = parse.load(std.bytes.of_str(json))?.comp
     let (work, tints) = (0.0f32, Tints.new(comp, []))
-    match (move try scene_of(comp, [], 1.0, 1.0, mut work, mut tints)) {
+    match (move try scene_of(comp, [], Care {}, mut work, mut tints)) {
         .Ok(_) => assert false
         .Err(flat.Unfit { reason }) => assert reason.contains("makes opacity of colors")
     }
@@ -73,7 +73,7 @@ test "an image of another shape is cropped to its place, as the engine does, and
     for width in [120.0f32, 80.0] {
         let (work, tints) = (0.0f32, if width > 100.0 { Tints.new(comp, files) } else { Tints.new(comp, []) })
         assert (tints.sizes[0].width - width).abs() < 0.01 && (tints.sizes[0].height - 60.0).abs() < 0.01
-        let scene = scene_of(comp, [], 1.0, 1.0, mut work, mut tints)?
+        let scene = scene_of(comp, [], Care {}, mut work, mut tints)?
         let pair = Pair.new(comp, flat.write(scene, [flat.Picture { width, height: 60.0, data: [] }]), files, tints)
         for (_, off) in differences(mut pair, 3, 0) { assert if width > 100.0 { off <= 1.0 } else { off > 1.0 } }
     }

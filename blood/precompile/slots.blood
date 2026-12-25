@@ -47,7 +47,7 @@ pub fn theme(h: u64, name: [u8]) -> i32 {
 pub fn slots(h: u64) -> i32 { with_job(h) { mut j => let s = j.named; answer(mut j, s) } }
 
 /// The file of `scene`, with places for the colors in slots.
-priv fn opened(mut j: Job, scene: flat.Scene, pictures: Vec<flat.Picture>, known: Vec<f32>, finer: f32, exact: f32, mut tints: Tints) -> Vec<u8> {
+priv fn opened(mut j: Job, scene: flat.Scene, pictures: Vec<flat.Picture>, known: Vec<f32>, care: Care, mut tints: Tints) -> Vec<u8> {
     let (file, places) = flat.write_open(scene, pictures)
     let used = inks(j.anim.comp)
     let names: Vec<Vec<u8>> = []
@@ -66,7 +66,7 @@ priv fn opened(mut j: Job, scene: flat.Scene, pictures: Vec<flat.Picture>, known
 
     let s = ""
     let at: Vec<Vec<u64>> = [[] for _ in names]
-    if (try found(j, scene, pictures, known, finer, exact, names, file, places, mut at, mut tints)).ok() is .Some(true) {
+    if (try found(j, scene, pictures, known, care, names, file, places, mut at, mut tints)).ok() is .Some(true) {
         themes(mut j, names, at, mut s)
     } else { for name in names { others.push(name.clone()) } }
     for name in others { s.push("other\t${one_line(std.text.from_utf8_lossy(name))}\n") }
@@ -75,7 +75,7 @@ priv fn opened(mut j: Job, scene: flat.Scene, pictures: Vec<flat.Picture>, known
 }
 
 /// Looks for the places of each slot, and answers whether nothing else depends on them.
-priv fn found(j: Job, scene: flat.Scene, pictures: Vec<flat.Picture>, known: Vec<f32>, finer: f32, exact: f32, names: Vec<Vec<u8>>, file: Vec<u8>, places: Vec<u64>, mut at: Vec<Vec<u64>>, mut tints: Tints) -> bool fails { flat.Unfit } {
+priv fn found(j: Job, scene: flat.Scene, pictures: Vec<flat.Picture>, known: Vec<f32>, care: Care, names: Vec<Vec<u8>>, file: Vec<u8>, places: Vec<u64>, mut at: Vec<Vec<u64>>, mut tints: Tints) -> bool fails { flat.Unfit } {
     if names.is_empty() { return true }
     let comp = j.anim.comp.clone()
     let pairs: Vec<([i32; 3], [i32; 3], u64)> = []
@@ -89,7 +89,7 @@ priv fn found(j: Job, scene: flat.Scene, pictures: Vec<flat.Picture>, known: Vec
         }
     }
     let work: f32 = 0.0
-    let (file2, places2) = flat.write_open(scene_of(comp, known, finer, exact, mut work, mut tints)?, pictures)
+    let (file2, places2) = flat.write_open(scene_of(comp, known, care, mut work, mut tints)?, pictures)
     if file.len() != file2.len() || places != places2 { return false }
     let next: u64 = 0
     let i: u64 = 0

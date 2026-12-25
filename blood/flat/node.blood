@@ -112,7 +112,7 @@ priv fn framed(s: Stage, mut out: Out, part: [u32], here: Here, depth: u32) -> V
     for n in nodes { if blends(n) { mixes = true } }
     if mixes { nodes = [.Group { alpha: Tracks { all: [Track.fixed([1.0], BYTE)] }, blend: 0, whole: true, fx: [], inside: move nodes }] }
     if !needed || nodes.is_empty() { return nodes }
-    if holds_all(s, part, here, mats, box) { return nodes }
+    if !s.literal && holds_all(s, part, here, mats, box) { return nodes }
     let steps: Vec<Step> = []
     join(mut steps, step_of(s, mut out, part, mats, here))
     let v = [0.0f32, 0.0, box.x, 0.0, box.x, box.y, 0.0, box.y]
@@ -250,7 +250,7 @@ priv fn blends(n: Node) -> bool {
 /// A matte that is one solid shape is a clip.
 priv fn as_clip(s: Stage, out: Out, part: [u32], here: Here, move nodes: Vec<Node>) -> Vec<Node> {
     let last = nodes.len() - 1
-    if last == 0 || !(nodes[last] is .Matte { .. }) { return nodes }
+    if s.literal || last == 0 || !(nodes[last] is .Matte { .. }) { return nodes }
     for i in 0..last { if cuts(nodes[i]) { return nodes } }
     let found: Option<(Vec<Step>, u32, bool)> = .None
     if nodes[last] is .Matte { mode: 0, inside } { found = solid_of(inside) }
@@ -263,7 +263,7 @@ priv fn as_clip(s: Stage, out: Out, part: [u32], here: Here, move nodes: Vec<Nod
 /// edge gets hard. Then they are one picture first.
 priv fn cut(s: Stage, out: Out, part: [u32], here: Here, move steps: Vec<Step>, path: u32, even_odd: bool, move nodes: Vec<Node>) -> Vec<Node> {
     for n in nodes { if blends(n) || cuts(n) { return [.Clip { steps, path, even_odd, inside: nodes }] } }
-    if is_upright(out, here, steps, path) || !stacked(s, part, here) { return [.Clip { steps, path, even_odd, inside: nodes }] }
+    if s.literal || is_upright(out, here, steps, path) || !stacked(s, part, here) { return [.Clip { steps, path, even_odd, inside: nodes }] }
     let full = Tracks { all: [Track.fixed([1.0], BYTE)] }
     let shape: Node = .Draw { path, even_odd, blend: 0, paint: .Solid { color: Tracks { all: [Track.fixed([1.0, 1.0, 1.0], BYTE)] } }, alpha: full.clone(), pen: .None }
     nodes.push(.Matte { mode: 0, inside: placed(move steps, [shape]) })

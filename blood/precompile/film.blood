@@ -11,11 +11,16 @@ priv const OTHER: f32 = 1e9
 priv const MOST_SOUGHT: u64 = 40
 /// It does not try again after so many points and numbers, which take some seconds. What the evaluator draws of a
 /// moment counts, so the same file has the same end on every machine.
-priv const MOST_WORK: f32 = 2e8
+priv const MOST_WORK: f32 = 3e8
 /// What it takes to find one key of a transform.
 priv const KEY_WORK: f32 = 2500.0
 /// Bytes for all moments together. The largest animation of the corpus takes 160 million.
 priv const MOST_BYTES: u64 = 400_000_000
+
+/// How carefully it looks: how much more often than usual, how much more exactly, and whether it cuts as the engine does,
+/// see `flat.Stage.cut_each`.
+@derive(Copy)
+priv struct Care { finer: f32 = 1.0, exact: f32 = 1.0, literal: bool = false }
 
 /// A line that says what is in the file, and the file. To be called before what draws `j.anim`.
 ///
@@ -35,7 +40,7 @@ pub fn listing(h: u64) -> i32 {
     with_job(h) { mut j =>
         if prepared(mut j) is .Some(reason) { return unfit(mut j, reason) }
         let (work, tints) = (0.0f32, Tints.new(j.anim.comp, j.pictures))
-        match (move try scene_of(j.anim.comp, [], 1.0, 1.0, mut work, mut tints)) {
+        match (move try scene_of(j.anim.comp, [], Care {}, mut work, mut tints)) {
             .Ok(scene) => answer(mut j, flat.show(scene))
             .Err(flat.Unfit { reason }) => unfit(mut j, reason)
         }
@@ -44,11 +49,11 @@ pub fn listing(h: u64) -> i32 {
 
 priv fn film_of(mut j: Job, slots: bool) -> Vec<u8> fails { flat.Unfit } {
     let known: Vec<f32> = []
-    let (finer, work, tints) = (1.0f32, 0.0f32, Tints.new(j.anim.comp, j.pictures))
+    let (care, work, tints) = (Care {}, 0.0f32, Tints.new(j.anim.comp, j.pictures))
     for round in 0..ROUNDS {
         // Where looking closer does not help, it is what everything may be off that shows.
-        let exact: f32 = if round < 3 { 1.0 } else if round < 5 { 2.0 } else { 4.0 }
-        let scene = scene_of(j.anim.comp, known, finer, exact, mut work, mut tints)?
+        care.exact = if round < 3 { 1.0 } else if round < 5 { 2.0 } else { 4.0 }
+        let scene = scene_of(j.anim.comp, known, care, mut work, mut tints)?
         work += flat.keys_of(scene).to_f32() * KEY_WORK
         let pictures = pictures_of(j, scene, tints)?
         let total: u64 = 0
@@ -67,13 +72,15 @@ priv fn film_of(mut j: Job, slots: bool) -> Vec<u8> fails { flat.Unfit } {
             for name in c.keys_view() { s.push(" $name=${c.get_cloned(name) ?? 0}") }
             s.push("\n")
             let all = std.slice.to_vec(std.bytes.of_str(s))
-            all.append_copy(if slots { opened(mut j, scene, pictures, known, finer, exact, mut tints) } else { file })
+            all.append_copy(if slots { opened(mut j, scene, pictures, known, care, mut tints) } else { file })
             j.shown = shown_in(scene, pictures.len())
             j.tints = move tints
             return all
         }
+        // About always, so it is not about when something happens.
+        if bad > 30 { care.literal = !care.literal }
         // Not here and there, but wherever something moves, or here and there every time.
-        if (bad > 5 || round % 2 == 1) && finer < 4.0 { finer *= 2.0 }
+        if (bad > 5 || round % 2 == 1) && care.finer < 4.0 { care.finer *= 2.0 }
         if round + 1 == ROUNDS || work > MOST_WORK { fail flat.Unfit { reason: "it looks different: $off at $when" } }
     }
     []
@@ -184,16 +191,15 @@ priv fn times_of(comp: model.Comp, move whole: Vec<f32>, gap: f32) -> Vec<f32> {
     out
 }
 
-/// `known` are moments to look at besides those that are found, and `finer` how much more often than usual, `exact` how much closer. `work` goes
-/// up by what there was to do.
-priv fn scene_of(all: model.Comp, known: Vec<f32>, finer: f32, exact: f32, mut work: f32, mut tints: Tints) -> flat.Scene fails { flat.Unfit } {
+/// `known` are moments to look at besides those that are found. `work` goes up by what there was to do.
+priv fn scene_of(all: model.Comp, known: Vec<f32>, care: Care, mut work: f32, mut tints: Tints) -> flat.Scene fails { flat.Unfit } {
     // Scripts write into it, and stop for good where they fail. So everybody who draws starts with one that is new.
     let comp = all.clone()
     let ev = eval.Evaluator.new()
     ev.modules |= dlist.PLAIN
     let frames: Vec<f32> = []
     // All whole frames, and what is between them as often as screens show something new.
-    let parts = geom.clamp((60.0 / comp.fps - 0.1).ceil(), 1.0, 12.0) * finer
+    let parts = geom.clamp((60.0 / comp.fps - 0.1).ceil(), 1.0, 12.0) * care.finer
     let gap = 0.1 / parts
     let i: f32 = 0.0
     while comp.in_point + i / parts < comp.out_point - 0.01 { frames.push(comp.in_point + i / parts); i += 1.0 }
@@ -219,7 +225,8 @@ priv fn scene_of(all: model.Comp, known: Vec<f32>, finer: f32, exact: f32, mut w
     for t in known { frames.push(t) }
     for t in more { frames.push(t) }
     let stage = flat.Stage.new(model.Comp { images: tints.every(), ..comp.clone() })
-    stage.finer(exact)
+    stage.finer(care.exact)
+    if care.literal { stage.cut_each() }
     let fits = draw_all(mut ev, mut comp, mut tints, times_of(comp, move frames, gap), gap) { t, l =>
         work += 200.0 + (l.path.pts.len() + l.nums.len()).to_f32()
         stage.add(t, l)
