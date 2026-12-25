@@ -5,7 +5,7 @@ namespace precompile
 /// How often it may try again, with the moments that were off and more between all others.
 priv const ROUNDS: u64 = 5
 /// How often the picture may get other parts for it to find out when exactly.
-priv const MOST_TURNS: u64 = 60
+priv const MOST_TURNS: u64 = 400
 priv const OTHER: f32 = 1e9
 /// Around how many moments that were off it looks closer in each round.
 priv const MOST_SOUGHT: u64 = 40
@@ -171,9 +171,10 @@ priv fn times_of(comp: model.Comp, move whole: Vec<f32>, gap: f32) -> Vec<f32> {
     for t in whole {
         if out.len() > 0 {
             let before = t - out[out.len() - 1]
-            if before < 0.001 { continue }
+            // It draws a little later, so the last of those that are as good as one shows what all of them do.
+            if before < 0.0005 { out[out.len() - 1] = t; continue }
             // Closer, where that is close already: what tells them apart is how much closer it is.
-            if before > gap * 2.0 { out.push(t - gap) } else if before > gap * 1.2 { out.push(t - before * 0.125) }
+            if before > gap * 1.2 { out.push(t - geom.min(gap, before * 0.125)) }
         }
         out.push(t)
     }

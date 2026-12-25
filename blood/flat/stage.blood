@@ -197,7 +197,8 @@ pub fn Stage.moments(move s: Stage, comp: model.Comp, first: f32, last: f32, mos
         for h in s.hints[clock_of(s, key)] { all.push(h.from); all.push(h.to) }
         for t in all {
             if !(t > first && t < last) || (t - t.round()).abs() < 0.02 || out.len() >= most { continue }
-            if seen.insert((t * 64.0).round().to_i64()) { out.push(t) }
+            // Files may have two keys closer to each other than times are written. Whoever draws has to see both.
+            if seen.insert((t * 2048.0).round().to_i64()) { out.push(t) }
         }
     }
     out
