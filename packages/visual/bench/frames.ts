@@ -14,10 +14,13 @@ export interface FrameCost {
   cpu: number
   /** The same for the GPU. */
   gpu: number
+  /** `cpu` of every round, best first. If the first two are far apart, something disturbed them, and the best may still be too high. */
+  rounds?: number[]
   /** Clearly wrong pixels in a middle frame against the closest oracle of another make, in percent. */
   wrong?: number
-  /** For a player with a worker: the share of the frames it was asked for that it took on. */
-  taken?: number
+  /** For a player with a worker: how often it woke up and how often it showed something new, per frame asked for. */
+  woken?: number
+  shown?: number
   error?: string
 }
 
@@ -27,10 +30,13 @@ const ROUNDS = 3
 const STRETCHES = 5
 const STRETCH = 15
 const LAP = 60
+/** Until everything is decoded and compiled, playing gets cheaper from one time to the next. */
+const WARM_UPS = 6
+const WARM = 0.9
 /** For one player and file, page load included. */
 const LIMIT_MS = 30_000
 
-type Measured = Busy & { script: number; taken?: number }
+type Measured = Busy & { script: number; rounds?: number[]; woken?: number; shown?: number }
 
 /** Players take turns, so that a busy minute hits all of them and not one. */
 export async function frameCosts(browsers: Browsers, origin: string, file: CorpusFile, size: Size, names: string[]): Promise<Record<string, FrameCost>> {
@@ -44,7 +50,7 @@ export async function frameCosts(browsers: Browsers, origin: string, file: Corpu
       try {
         const m = await browsers.limited(LIMIT_MS, (b) => measure(b, browsers.mode, origin, file, size, name, round === 0 ? middle : undefined))
         const known = best.get(name) ?? m
-        best.set(name, { script: Math.min(known.script, m.script), cpu: Math.min(known.cpu, m.cpu), gpu: Math.min(known.gpu, m.gpu), taken: m.taken })
+        best.set(name, { rounds: [...(known.rounds ?? []), m.cpu], script: Math.min(known.script, m.script), cpu: Math.min(known.cpu, m.cpu), gpu: Math.min(known.gpu, m.gpu), woken: m.woken, shown: m.shown })
       } catch (e) {
         errors.set(name, (e as Error).message.split("\n")[0])
       }
@@ -56,7 +62,7 @@ export async function frameCosts(browsers: Browsers, origin: string, file: Corpu
     names.map((name): [string, FrameCost] => {
       const m = best.get(name)
       if (!m || errors.has(name)) return [name, { script: NaN, cpu: NaN, gpu: NaN, error: errors.get(name) ?? "not measured" }]
-      return [name, { script: m.script, cpu: Math.max(0, m.cpu - idle.cpu), gpu: Math.max(0, m.gpu - idle.gpu), wrong: wrong[name], taken: m.taken }]
+      return [name, { script: m.script, cpu: Math.max(0, m.cpu - idle.cpu), gpu: Math.max(0, m.gpu - idle.gpu), rounds: m.rounds?.map((cpu) => cpu - idle.cpu).sort((a, b) => a - b), wrong: wrong[name], woken: m.woken, shown: m.shown }]
     }),
   )
 }
@@ -89,24 +95,29 @@ async function measure(b: BenchBrowser, mode: Mode, origin: string, file: Corpus
         await drawing.draw(0)
         Object.assign(window, { drawing })
       },
-      { name, url: "/animation.json", w: size.w, h: size.h, first: file.inPoint },
+      { name, url: "/animation.json", w: size.w, h: size.h, rate: file.rate, first: file.inPoint },
     )
     await page.evaluate(drawLap, { length: file.length, count: LAP })
     const script = await page.evaluate(drawLap, { length: file.length, count: LAP })
-    const settle = () => page.evaluate(() => (window as any).drawing.settle?.() as Promise<number> | undefined)
-    // The first time around pictures get decoded and buffers grow.
-    await present(b, page, file.length)
+    const settle = () => page.evaluate(() => (window as any).drawing.settle?.() as Promise<{ wakeups: number; renders: number }> | undefined)
+    let last = Infinity
+    for (let i = 0; i < WARM_UPS; i++) {
+      const { cpu } = await present(b, page, file.length)
+      if (cpu > last * WARM) break
+      last = cpu
+    }
     const before = await settle()
     const busy = await present(b, page, file.length)
-    // One more for the frame that settling waits for.
-    const taken = before === undefined ? undefined : ((await settle())! - before) / (STRETCHES * STRETCH)
+    const after = await settle()
+    const count = STRETCHES * STRETCH
+    const did = before && after && { woken: (after.wakeups - before.wakeups) / count, shown: (after.renders - before.renders) / count }
     if (shot !== undefined && name !== "idle") {
       await page.evaluate((frame) => (window as any).drawing.draw(frame), shot - Math.round(file.inPoint))
       await settle()
       ensureDir(join(OUT, "bench", mode))
       await page.screenshot({ path: shotOf(mode, name, file), omitBackground: true, clip: { x: 0, y: 0, width: size.w, height: size.h } })
     }
-    return { script, ...busy, taken }
+    return { script, ...busy, ...did }
   } finally {
     // Not awaited: a page that hangs would hang this too, and the time limit is already over then.
     page.close().catch(() => {})
@@ -130,6 +141,10 @@ async function present(b: BenchBrowser, page: Page, length: number): Promise<Bus
       const frames = Math.max(1, Math.floor(length))
       for (let s = 0; s < stretches; s++) {
         const start = Math.floor((s * frames) / stretches)
+        if (drawing.play) {
+          await drawing.play(start, stretch)
+          continue
+        }
         for (let i = 0; i < stretch; i++) {
           await new Promise(requestAnimationFrame)
           await drawing.draw((start + i) % frames)

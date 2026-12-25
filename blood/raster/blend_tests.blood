@@ -95,8 +95,8 @@ priv fn ref_blend(mode: dlist.Blend, dst: u32, src: u32) -> [f64; 4] {
 test "every blend mode matches its W3C formula within rounding" (seed: u64) {
     let t = std.tape.fresh(seed)
     for mode in ALL_BLENDS {
-        // Two products are rounded separately, and `ref` takes no part in that.
-        let slack = 1.6
+        // Two products are rounded separately, and `ref` takes no part in that. These two are rounded once.
+        let slack = if mode is .Multiply || mode is .Screen { 0.501 } else { 1.6 }
         for n in [1u64, 7, 8, 9, 64] {
             let d = random_row(mut t, n)
             let s = random_row(mut t, n)

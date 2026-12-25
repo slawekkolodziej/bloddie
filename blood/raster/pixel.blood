@@ -112,6 +112,8 @@ priv fn blend_row(mode: dlist.Blend, mut dst: [u8], src: [u8]) {
         .DstOut if dlist.built(dlist.LAYERS) => sum_row(mut dst, src, 0, 0, 255, 255)
         .Xor if dlist.built(dlist.LAYERS) => sum_row(mut dst, src, 255, 255, 255, 255)
         .Atop if dlist.built(dlist.LAYERS) => sum_row(mut dst, src, 255, 0, 255, 255)
+        .Multiply if dlist.built(dlist.FX) => multiply_row(mut dst, src, 0)
+        .Screen if dlist.built(dlist.FX) => multiply_row(mut dst, src, 255)
         _ => if dlist.built(dlist.FX) { mix_row(mode, mut dst, src) }
     }
 }
@@ -165,6 +167,39 @@ priv fn sum_row(mut dst: [u8], src: [u8], s_and: u16, s_xor: u16, d_and: u16, d_
     if i < dst.len {
         let d = last_8(dst, i)
         sum_row(mut d, last_8(src, i), s_and, s_xor, d_and, d_xor)
+        put_last(mut dst, i, d)
+    }
+}
+
+/// The two modes that mix without a division, once their formula is written for premultiplied colors: multiply is
+/// `s * (255 - da + d) + d * (255 - sa)`, and screen, with 255 for `flip`, `s * (255 - d) + d * 255`.
+@inline(never)
+@overflow(wrap)
+priv fn multiply_row(mut dst: [u8], src: [u8], flip: u16) {
+    let s8 = std.simd.u16x16.splat(8u16)
+    let all = std.simd.u16x16.splat(255u16)
+    let screen = std.simd.u16x16.splat(flip)
+    let plain = screen ^ all
+    let i: u64 = 0
+    while i + 32 <= dst.len {
+        if !clear_8(src, i) {
+            let s = std.simd.u32x8.load(src, i)
+            let d = std.simd.u32x8.load(dst, i)
+            let sh = as_halves(s)
+            let dh = as_halves(d)
+            let more = (alpha_halves(d) ^ all) & plain
+            let fd = (alpha_halves(s) & plain) ^ all
+            let lo = (sh & all) * (((dh & all) ^ screen) + more) + (dh & all) * fd + std.simd.u16x16.splat(128u16)
+            let hi = (sh >> s8) * (((dh >> s8) ^ screen) + more) + (dh >> s8) * fd + std.simd.u16x16.splat(128u16)
+            lo = (lo + (lo >> s8)) >> s8
+            hi = (hi + (hi >> s8)) & std.simd.u16x16.splat(0xFF00u16)
+            std.simd.u16x16.store(lo | hi, mut dst, i)
+        }
+        i += 32
+    }
+    if i < dst.len {
+        let d = last_8(dst, i)
+        multiply_row(mut d, last_8(src, i), flip)
         put_last(mut dst, i, d)
     }
 }

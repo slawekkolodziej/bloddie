@@ -7,12 +7,16 @@ import { Engine, type EngineImage } from "../src/engine.ts"
 
 export interface Drawing {
   draw(frame: number): void | Promise<void>
-  /** For a player that draws in a worker: ends when it has drawn, and answers how many frames it has taken on so far. */
-  settle?(): Promise<number>
+  /** For a player with a clock of its own: plays one frame of the file per display refresh from `frame` on, for `count` of them. */
+  play?(frame: number, count: number): Promise<void>
+  /** For a player that draws in a worker: ends when it has drawn, and answers what it has done so far. */
+  settle?(): Promise<{ wakeups: number; renders: number }>
 }
 
 export interface Subject {
   url: string
+  /** Frames per second of the file. */
+  rate: number
   w: number
   h: number
   /** The file's in point. Players number frames from 0. */
@@ -20,23 +24,32 @@ export interface Subject {
   stage: HTMLElement
 }
 
+/** Of a browser without a display, and of most displays. */
+export const REFRESH = 60
+
 type Adapter = (subject: Subject) => Promise<Drawing>
 
 export const players: Record<string, Adapter> = {
-  /** As shipped, in its worker. It is told the frame, as a page that scrubs would, because it cannot be told the time. */
-  async bloddie({ url, w, h, first, stage }) {
+  /** As shipped, in its worker, playing by its own clock. Telling it every frame would wake up the page as well. */
+  async bloddie({ url, rate, w, h, first, stage }) {
     const { Player, stats } = await load("/player/index.js")
     const target = canvas(stage, w, h)
-    const player = new Player(target, { src: url })
+    const player = new Player(target, { src: url, loop: true, speed: REFRESH / rate })
     await new Promise((resolve, reject) => {
       player.on("ready", resolve)
       player.on("error", reject)
     })
     return {
       draw: (frame) => player.seek(first + frame),
+      async play(frame, count) {
+        player.seek(first + frame)
+        player.play()
+        await new Promise((resolve) => setTimeout(resolve, (count * 1000) / REFRESH))
+        player.pause()
+      },
       async settle() {
         for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame)
-        return (await stats()).wakeups
+        return stats()
       },
     }
   },
@@ -124,7 +137,7 @@ export const players: Record<string, Adapter> = {
 }
 
 async function tiny({ w, h, stage }: Subject, script: string): Promise<Drawing> {
-  // Counts the frames it takes on, apart from the one that shows a new size.
+  // Counts the frames it takes on, apart from the one that shows a new size. It draws in each of them.
   const code = `let n = 0
     const { requestAnimationFrame: ask } = self
     self.requestAnimationFrame = (f) => ask((t) => { n++; f(t) })
@@ -139,18 +152,25 @@ async function tiny({ w, h, stage }: Subject, script: string): Promise<Drawing> 
   })
   await answer()
   const target = canvas(stage, w, h).transferControlToOffscreen()
-  const { fps, fits } = await (await fetch("/fl/info.json")).json()
+  const { fits } = await (await fetch("/fl/info.json")).json()
   if (!fits) throw new Error("it does not fit")
   worker.postMessage({ id: 1, canvas: target, src: `${location.origin}/fl/a.fl`, playing: false, visible: true, width: w, height: h }, [target])
+  const seek = (frame: number, playing: boolean) => worker.postMessage({ id: 1, seek: (frame + 0.001) / REFRESH, playing })
   const count = async () => {
     for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame)
     const n = answer()
     worker.postMessage("count")
-    return await n
+    const wakeups = await n
+    return { wakeups, renders: wakeups }
   }
   await loaded
   return {
-    draw: (frame) => worker.postMessage({ id: 1, seek: (frame + 0.001) / fps }),
+    draw: (frame) => seek(frame, false),
+    async play(frame, count) {
+      seek(frame, true)
+      await new Promise((resolve) => setTimeout(resolve, (count * 1000) / REFRESH))
+      worker.postMessage({ id: 1, playing: false })
+    },
     settle: count,
   }
 }

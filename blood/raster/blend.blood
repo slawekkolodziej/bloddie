@@ -1,6 +1,6 @@
 /// The blend modes that mix colors, following https://www.w3.org/TR/compositing-1/ :
 /// `co = s*(1-da) + d*(1-sa) + sa*da*B(cb, cs)` with `s` and `d` premultiplied.
-/// Few files use them, so one plain loop does for all, and the longer formulas are in the module
+/// Few files use them, so one plain loop does for all but multiply and screen, which have [[multiply_row]], and the longer formulas are in the module
 /// `dlist.FX`.
 namespace raster
 
@@ -37,8 +37,6 @@ priv fn blend_px(mode: dlist.Blend, dst: u32, src: u32) -> u32 {
     let cs = s / sa
     if mode is .Unfade { return pack(d / sa) }
     let mixed = match mode {
-        .Multiply => cb * cs
-        .Screen => cb + cs - cb * cs
         .Darken => std.simd.f32x4.min(cb, cs)
         .Lighten => std.simd.f32x4.max(cb, cs)
         .Difference => std.simd.f32x4.max(cb - cs, cs - cb)

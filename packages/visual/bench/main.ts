@@ -14,6 +14,7 @@ import { loadCosts } from "./loading.ts"
 import { buildCli, engineCost } from "./native.ts"
 import { type BenchResults, writeReport } from "./report.ts"
 import { compile } from "../../tiny/compile.ts"
+import { REFRESH } from "./players.ts"
 
 const PLAYERS = ["bloddie", "tiny", "bloddie page", "tiny page", "lottie-web svg", "lottie-web canvas", "skottie cpu", "skottie webgl", "dotlottie-web", "thorvg sw", "thorvg sw-lite"]
 /** Chrome's stand-in for a mid-range phone. It slows the main thread only, not workers. */
@@ -22,12 +23,12 @@ const THROTTLE = 4
 const { values: options } = parseArgs({
   options: {
     size: { type: "string", default: "400" },
-    /** Parts of names, separated by commas. */
+    /** Parts of paths, separated by commas. */
     file: { type: "string" },
     mode: { type: "string", default: "headless" },
-    /** Leaves out page loads and the engine alone, which are the same in every mode. */
     /** Some of the players, separated by commas. */
     players: { type: "string" },
+    /** Leaves out page loads and the engine alone, which are the same in every mode. */
     "only-frames": { type: "boolean", default: false },
     /** Files still to do when the time is up are left out, and the report says so. */
     minutes: { type: "string", default: "60" },
@@ -62,12 +63,13 @@ const server = await serveStatic({ "/npm/": npm, "/player/": dist, "/bench/": jo
 const browsers = new Browsers(mode)
 const players = options.players?.split(",") ?? PLAYERS
 
-/** For the player of compiled animations. */
-async function compileFor(json: string, fps: number): Promise<void> {
+/** For the player of compiled animations. It has no speed to set, so the file gets the rate of the display, as others play here. */
+async function compileFor(json: string): Promise<void> {
   writeFileSync(join(compiled, "in.json"), json)
   const film = await compile(join(compiled, "in.json")).catch(() => undefined)
+  if (film) new DataView(film.data.buffer, film.data.byteOffset).setFloat32(28, REFRESH, true)
   if (film) writeFileSync(join(compiled, "a.fl"), deflateRawSync(film.data, { level: 9 }))
-  writeFileSync(join(compiled, "info.json"), JSON.stringify({ fps, fits: !!film }))
+  writeFileSync(join(compiled, "info.json"), JSON.stringify({ fits: !!film }))
 }
 
 /** With its pictures inside, so that every player gets them in the same way. */
@@ -117,7 +119,7 @@ try {
     console.error(`${i + 1}/${sized.length} ${file.path}, load ${loadavg()[0].toFixed(0)}`)
     results.load.push(loadavg()[0])
     pages["/animation.json"] = selfContained(file.path)
-    if (players.some((p) => p.startsWith("tiny"))) await compileFor(pages["/animation.json"], readLottie(file.path).fr)
+    if (players.some((p) => p.startsWith("tiny"))) await compileFor(pages["/animation.json"])
     if (alone) results.engine[file.path] = await engineCost(file, file.shot.size)
     const frames = await frameCosts(browsers, server.origin, file, file.shot.size, players)
     results.frames[file.path] = frames
