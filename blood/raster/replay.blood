@@ -196,10 +196,10 @@ priv fn run_fx(
                 lay_blur(mut s, l, sigma_x, sigma_y, repeat_edge, bounds, over, alpha, clip, mut dst, home, mut touched)
                 return true
             }
-            apply_fx(mut l, mut s.fx, f, list.nums, bounds, spread)
             if f is .Shadow { kind: .Below, blend, .. } {
-                composite(mut s, mut l, usable(s, blend), .Alpha, alpha, clip, mut dst, home, mut touched)
-                bring_back(mut l, mut s.fx)
+                lay_shadow(mut s, l, f, usable(s, blend), alpha, clip, mut dst, home, mut touched)
+            } else {
+                apply_fx(mut l, mut s.fx, f, list.nums, bounds, spread)
             }
         }
         spread = add_reach(spread, carried_by(f, s.modules))

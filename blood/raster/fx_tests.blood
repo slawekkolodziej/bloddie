@@ -41,11 +41,16 @@ test "a blurred edge has the shape of a Gaussian at any sigma" {
 
 /// `from` as stored in `px`, blurred for `to`.
 priv fn blur_part(px: [u8], p: Plane, from: Area, to: Area, x: Kernel, y: Kernel, repeat: bool) -> Vec<u8> {
-    let soft = Soft { now: [], next: [] }
-    let rows = blur(mut soft, px, p, from, 4, to, x, y, repeat)
+    let soft = Soft { now: [], next: [], line: [] }
+    let cells = blur(mut soft, px, p, from, 4, to, x, y, repeat)
+    let rows = stretch(mut soft.now, soft.next, cells, to, geom.ORIGIN)
     let out: Vec<u8> = []
-    let target = plane_of(mut out, to, 4)
-    put_rows(mut out, target, soft, rows, to)
+    let n = area_width(to) * 4
+    for y in to.y0..to.y1 {
+        out.resize_u8(out.len() + n, 0)
+        let at = out.len() - n
+        blur_row(mut out.slice_mut(at, at + n), soft.now, rows, y)
+    }
     out
 }
 

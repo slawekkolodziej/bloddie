@@ -87,101 +87,136 @@ priv fn plane_of(mut v: Vec<u8>, area: Area, step: u64) -> Plane {
     Plane { at: 0, stride, step }
 }
 
-/// The picture on its way and room for the next step.
-priv struct Soft { priv now: Vec<u8>, priv next: Vec<u8> }
+/// The picture on its way, room for the next step, and one row.
+priv struct Soft { priv now: Vec<u8>, priv next: Vec<u8>, priv line: Vec<u8> }
 
-/// What is left to do: the answer's rows lie between rows of cells in `Soft.now`, which start with `first`.
+/// A blurred picture that is still small, in `Soft.next`: cells of so many pixels, of `step` bytes each.
 @derive(Copy)
-priv struct Rows { priv first: i32, priv stride: u64, priv halved: i32 }
+priv struct Cells { priv area: Area, priv at: u64, priv stride: u64, priv step: u64, priv x: i32, priv y: i32 }
 
-/// Where the middle of pixel `at` lies between the middles of cells, in 1/256 of one.
+/// The same as wide as it will be: rows of the answer lie between those here, which start with `first`. `down` is how
+/// far it moves, in 1/256 of a pixel.
+@derive(Copy)
+priv struct Rows { priv first: i32, priv stride: u64, priv halved: i32, priv down: i32 }
+
+/// Where the middle of pixel `at` lies between the middles of cells, in 1/256 of one, if the cells move by `moved` of
+/// 1/256 of a pixel.
 @inline
 @overflow(wrap)
-priv fn among_cells(at: i32, halved: i32) -> i32 { ((at * 2 + 1 - (1 << halved)) * 128) >> halved }
+priv fn among_cells(at: i32, halved: i32, moved: i32) -> i32 { ((at * 2 + 1 - (1 << halved)) * 128 - moved) >> halved }
 
 /// The whole cells that `a` touches.
 @overflow(wrap)
 priv fn cells_of(a: Area, x: i32, y: i32) -> Area { Area { x0: a.x0 >> x, y0: a.y0 >> y, x1: ((a.x1 - 1) >> x) + 1, y1: ((a.y1 - 1) >> y) + 1 } }
 
-/// Blurs `from`, all there is of a layer, so that [[put_rows]] can write `to`. Whole pixels, or alpha alone
-/// if `step` is 1.
+/// Blurs `from`, all there is of a layer, so that [[stretch]] can show it in `to`. Whole pixels, or alpha alone if
+/// `step` is 1.
 @inline(never)
 @overflow(wrap)
-priv fn blur(mut s: Soft, src: [u8], source: Plane, from: Area, step: u64, to: Area, x: Kernel, y: Kernel, repeat: bool) -> Rows {
+priv fn blur(mut s: Soft, src: [u8], source: Plane, from: Area, step: u64, to: Area, x: Kernel, y: Kernel, repeat: bool) -> Cells {
     let cells = cells_of(from, x.halved, y.halved)
     let whole = Area { x0: cells.x0 << x.halved, y0: cells.y0 << y.halved, x1: cells.x1 << x.halved, y1: cells.y1 << y.halved }
-    let p = plane_of(mut s.now, whole, step)
-    let _ = plane_of(mut s.next, whole, step)
     let w = area_width(whole)
     let h = area_height(whole)
-    // The first halving reads pixels where they are, but for rows that are not all there.
-    let direct = y.halved > 0 && step == source.step
-    if direct {
+    let (across, down) = (x.halved, y.halved)
+    let p = Plane { at: 0, stride: padded(w * step), step }
+    if down > 0 {
+        // The first halving reads pixels where they are, and goes both ways at once: one row fits the cache.
+        down -= 1
         h /= 2
-        let left = (from.x0 - whole.x0).to_u64() * step
-        let end = left + area_width(from) * step
-        for i in 0..h {
-            let y = whole.y0 + i.to_i32() * 2
-            let at = i * p.stride
-            if y < from.y0 || y + 1 >= from.y1 {
-                place(src, source, from, mut s.now, p, Area { y0: y, y1: y + 2, ..whole }, repeat)
-                lerp_rows(mut s.next.slice_mut(at, at + words(w * step)), s.now, 0, p.stride, 128)
-                continue
-            }
-            let row = s.next.slice_mut(at, at + p.stride)
-            lerp_rows(mut row[left..end], src, source.at + (y - from.y0).to_u64() * source.stride, source.stride, 128)
-            pad_row(mut row, left, end, step, repeat)
+        if across > 0 {
+            across -= 1
+            w /= 2
+            p.stride = padded(w * step)
         }
-        std.mem.swap(mut s.now, mut s.next)
-    } else { place(src, source, from, mut s.now, p, whole, repeat) }
-    let done: i32 = if direct { 1 } else { 0 }
-    for turn in done..x.halved + y.halved {
-        if turn < y.halved { h /= 2 } else { w /= 2 }
+        halve_both(mut s, src, source, from, whole, p, h, w, x.halved > 0, repeat)
+    } else {
+        let _ = plane_of(mut s.now, whole, step)
+        place(src, source, from, mut s.now, p, whole, repeat)
+    }
+    grow_bytes(mut s.next, p.stride * h + 32)
+    for turn in 0..across + down {
+        if turn < down { h /= 2 } else { w /= 2 }
         for i in 0..h {
             let at = i * p.stride
             let row = s.next.slice_mut(at, at + words(w * step))
-            if turn < y.halved { lerp_rows(mut row, s.now, at * 2, p.stride, 128) } else { resample_row(mut row, s.now, at, 128, 512, step) }
+            if turn < down { lerp_rows(mut row, s.now, at * 2, p.stride, 128) } else { resample_row(mut row, s.now, at, 128, 512, step) }
         }
         std.mem.swap(mut s.now, mut s.next)
     }
     // The cells that `to` lies between, and around them those the kernel reads.
-    let left = among_cells(to.x0, x.halved)
     let out = Area {
-        x0: left >> 8, y0: among_cells(to.y0, y.halved) >> 8
-        x1: (among_cells(to.x1 - 1, x.halved) >> 8) + 2, y1: (among_cells(to.y1 - 1, y.halved) >> 8) + 2
+        x0: among_cells(to.x0, x.halved, 0) >> 8, y0: among_cells(to.y0, y.halved, 0) >> 8
+        x1: (among_cells(to.x1 - 1, x.halved, 0) >> 8) + 2, y1: (among_cells(to.y1 - 1, y.halved, 0) >> 8) + 2
     }
     let grid = area_spread(out, Reach { left: x.radius, top: y.radius, right: x.radius, bottom: y.radius })
     let g = plane_of(mut s.next, grid, step)
     place(s.now, p, cells, mut s.next, g, grid, repeat)
-    let q = plane_of(mut s.now, Area { x0: to.x0, x1: to.x1, ..grid }, step)
     let _ = plane_of(mut s.now, grid, step)
     let first = x.radius.to_u64() * step
     let n = area_width(out) * step
     for i in 0..area_height(grid) { smooth_row(s.next, mut s.now, i * g.stride + first, n, step, x.taps[0..x.radius.to_u64() + 1]) }
     first += y.radius.to_u64() * g.stride
     for i in 0..area_height(out) { smooth_row(s.now, mut s.next, i * g.stride + first, n, g.stride, y.taps[0..y.radius.to_u64() + 1]) }
-    // Across first, since there are fewer rows of cells than of pixels.
-    for i in 0..area_height(out) {
-        let row = s.now.slice_mut(i * q.stride, i * q.stride + area_width(to) * step)
-        resample_row(mut row, s.next, i * g.stride + first, (left & 255).to_u64(), 256 >> x.halved.to_u64(), step)
-    }
-    Rows { first: out.y0, stride: q.stride, halved: y.halved }
+    Cells { area: out, at: first, stride: g.stride, step, x: x.halved, y: y.halved }
 }
 
+/// Writes `h` rows of averages of two rows of `whole`, and of two columns if `across`, to `Soft.now`.
 @overflow(wrap)
-priv fn put_rows(mut dst: Vec<u8>, target: Plane, s: Soft, r: Rows, to: Area) {
-    let wide = words(area_width(to) * target.step)
-    for y in to.y0..to.y1 {
-        let at = target.at + (y - to.y0).to_u64() * target.stride
-        blur_row(mut dst.slice_mut(at, at + wide), s, r, y)
+priv fn halve_both(mut s: Soft, src: [u8], source: Plane, from: Area, whole: Area, p: Plane, h: u64, w: u64, across: bool, repeat: bool) {
+    let full = padded(area_width(whole) * source.step)
+    grow_bytes(mut s.now, p.stride * h + 32)
+    grow_bytes(mut s.next, full * 2 + 32)
+    grow_bytes(mut s.line, full)
+    let two = Plane { at: 0, stride: full, step: source.step }
+    let left = (from.x0 - whole.x0).to_u64() * source.step
+    let end = left + area_width(from) * source.step
+    for i in 0..h {
+        let y = whole.y0 + i.to_i32() * 2
+        let line = s.line.slice_mut(0, full)
+        if y < from.y0 || y + 1 >= from.y1 {
+            place(src, source, from, mut s.next, two, Area { y0: y, y1: y + 2, ..whole }, repeat)
+            lerp_rows(mut line, s.next, 0, full, 128)
+        } else {
+            lerp_rows(mut line[left..end], src, source.at + (y - from.y0).to_u64() * source.stride, source.stride, 128)
+            pad_row(mut line, left, end, source.step, repeat)
+        }
+        let row = s.now.slice_mut(i * p.stride, i * p.stride + words(w * p.step))
+        if p.step == source.step {
+            if across { resample_row(mut row, s.line, 0, 128, 512, p.step) } else { let _ = std.slice.copy_bytes(mut row, s.line.view_of()[0..row.len]) }
+            continue
+        }
+        let half = s.next.slice_mut(0, w * source.step)
+        if across { resample_row(mut half, s.line, 0, 128, 512, source.step) } else { let _ = std.slice.copy_bytes(mut half, s.line.view_of()[0..half.len]) }
+        alpha_row(mut row[0..w], s.next, 3)
     }
 }
+
+/// Makes the rows of cells in `next` as wide as `to`, moved by `d` pixels, so that [[blur_row]] can write that. Down
+/// comes last, since there are fewer rows of cells than of pixels.
+@inline(never)
+@overflow(wrap)
+priv fn stretch(mut out: Vec<u8>, next: [u8], c: Cells, to: Area, d: geom.Vec2) -> Rows {
+    let left = among_cells(to.x0, c.x, in_256ths(d.x))
+    let n = area_width(to) * c.step
+    let r = Rows { first: c.area.y0, stride: padded(n), halved: c.y, down: in_256ths(d.y) }
+    let rows = if n > 0 { area_height(c.area) } else { 0 }
+    grow_bytes(mut out, r.stride * rows + 32)
+    let from = c.at + ((left >> 8) - c.area.x0).to_u64() * c.step
+    for i in 0..rows {
+        let row = out.slice_mut(i * r.stride, i * r.stride + words(n))
+        resample_row(mut row, next, from + i * c.stride, (left & 255).to_u64(), 256 >> c.x.to_u64(), c.step)
+    }
+    r
+}
+
+priv fn in_256ths(d: f32) -> i32 { (d * 256.0 + 0.5).floor().to_i32() }
 
 /// Row `y` of the blurred picture.
 @overflow(wrap)
-priv fn blur_row(mut out: [u8], s: Soft, r: Rows, y: i32) {
-    let at = among_cells(y, r.halved)
-    lerp_rows(mut out, s.now, ((at >> 8) - r.first).to_u64() * r.stride, r.stride, (at & 255).to_u32())
+priv fn blur_row(mut out: [u8], rows: [u8], r: Rows, y: i32) {
+    let at = among_cells(y, r.halved, r.down)
+    lerp_rows(mut out, rows, ((at >> 8) - r.first).to_u64() * r.stride, r.stride, (at & 255).to_u32())
 }
 
 /// Copies `from` to the start of a buffer, as the plane of `to`, and clears the rest of that or repeats the edges in it.
@@ -229,7 +264,7 @@ priv fn alpha_row(mut out: [u8], px: [u8], at: u64) {
 @overflow(wrap)
 priv fn resample_row(mut out: [u8], row: [u8], at: u64, start: u64, by: u64, step: u64) {
     if by == 256 {
-        let _ = std.slice.copy_bytes(mut out, row[at..at + out.len])
+        lerp_rows(mut out, row, at, step, start.to_u32())
         return
     }
     let pos = start

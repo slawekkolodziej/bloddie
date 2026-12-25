@@ -30,7 +30,7 @@ shapes 12.8 eval.modify eval.expand eval.pose eval.look eval.filmed
 ? "ty":\s*"(r[dp]|pb|zz|op|tw)"|"mm":\s*[2-5]|"ddd":\s*1|"ao":\s*1
 
 # Common effects, layer styles, blurs and the blend modes that need floats.
-fx     20.4 eval.apply_effect eval.add_styles eval.after_effect eval.reaching eval.drop_untouched raster.apply_fx raster.lay_blur raster.fx_reach raster.mix_rare raster.bring_back
+fx     20.4 eval.apply_effect eval.add_styles eval.after_effect eval.reaching eval.drop_untouched raster.apply_fx raster.lay_blur raster.fx_reach raster.mix_rare raster.lay_shadow
 ? "ty":\s*2[013-589]\b|"sy":\s*\[\s*\{|"bm":\s*([36-9]|1[0-57])\b|"ADBE (Geometry2|HUE|Bright|Inv|Black|Thr|Shift|Simple)
 
 # Text layers.
