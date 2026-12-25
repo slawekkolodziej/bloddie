@@ -52,7 +52,7 @@ priv fn film_of(mut j: Job, slots: bool) -> Vec<u8> fails { flat.Unfit } {
         let total: u64 = 0
         for p in pictures { total += p.data.len() }
         let file = flat.write(scene, pictures)
-        let pair = Pair.new(j.anim.comp, file, tints)
+        let pair = Pair.new(j.anim.comp, file, j.pictures, tints)
         let (off, when, bad) = (0.0f32, 0.0f32, 0u32)
         for (t, x) in differences(mut pair, MOMENTS, round) {
             if x > off { off = x; when = t }

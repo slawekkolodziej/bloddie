@@ -14,7 +14,7 @@ priv fn result(json: str) -> (f32, str) fails { parse.Error, flat.Unfit } {
     let comp = parse.load(std.bytes.of_str(json))?.comp
     let (work, tints) = (0.0f32, Tints.new(comp, []))
     let scene = scene_of(comp, [], 1.0, mut work, mut tints)?
-    let pair = Pair.new(comp, flat.write(scene, [flat.Picture { width: m.width, height: m.height, data: [] } for m in tints.every()]), tints)
+    let pair = Pair.new(comp, flat.write(scene, [flat.Picture { width: m.width, height: m.height, data: [] } for m in tints.every()]), [], tints)
     let worst: f32 = 0.0
     for (_, off) in differences(mut pair, 20, 0) { worst = geom.max(worst, off) }
     (worst, flat.show(scene))
@@ -65,15 +65,18 @@ test "an image gets a copy with other colors, or is only a shape if there is one
     assert off2 < 0.1 && show2.contains("image 0") && !show2.contains("image 1") && show2.contains("matte")
 }
 
-test "an image of another shape is cropped to its place, as the engine does" {
+test "an image of another shape is cropped to its place, as the engine does, and squeezing it in is noticed" {
     let comp = parse.load(std.bytes.of_str(pictured("")))?.comp
     // A PNG of 100 by 50 pixels, as far as anybody asks: 60 units high it is 120 wide.
     let png = [0x89u8, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 100, 0, 0, 0, 50, 8, 6, 0, 0, 0, 0, 0, 0, 0]
-    let (work, tints) = (0.0f32, Tints.new(comp, [Picture { index: 0, data: std.slice.to_vec(png) }]))
-    assert (tints.sizes[0].width - 120.0).abs() < 0.01 && (tints.sizes[0].height - 60.0).abs() < 0.01
-    let scene = scene_of(comp, [], 1.0, mut work, mut tints)?
-    let pair = Pair.new(comp, flat.write(scene, [flat.Picture { width: 120.0, height: 60.0, data: [] }]), tints)
-    for (_, off) in differences(mut pair, 3, 0) { assert off <= 1.0 }
+    let files: Vec<Picture> = [Picture { index: 0, data: std.slice.to_vec(png) }]
+    for width in [120.0f32, 80.0] {
+        let (work, tints) = (0.0f32, if width > 100.0 { Tints.new(comp, files) } else { Tints.new(comp, []) })
+        assert (tints.sizes[0].width - width).abs() < 0.01 && (tints.sizes[0].height - 60.0).abs() < 0.01
+        let scene = scene_of(comp, [], 1.0, mut work, mut tints)?
+        let pair = Pair.new(comp, flat.write(scene, [flat.Picture { width, height: 60.0, data: [] }]), files, tints)
+        for (_, off) in differences(mut pair, 3, 0) { assert if width > 100.0 { off <= 1.0 } else { off > 1.0 } }
+    }
 }
 
 /// The start of a photo, 30 by 20 pixels, that says which way up it is.

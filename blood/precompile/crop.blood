@@ -3,19 +3,18 @@
 /// place, and that cuts it.
 namespace precompile
 
-/// So much more of an image, in units of the animation, comes from rounding or nobody sees it. It is squeezed in.
-priv const ROUNDED: f32 = 2.01
-
-/// How large each image has to be to cover its place.
-priv fn covering(images: Vec<model.Image>, pictures: Vec<Picture>) -> Vec<model.Image> {
-    let all = images.clone()
+/// How large each image has to be to cover its place. Less than a pixel of the pictures that are compared (check.blood)
+/// comes from rounding or nobody sees it, so that much is squeezed in.
+priv fn covering(comp: model.Comp, pictures: Vec<Picture>) -> Vec<model.Image> {
+    let all = comp.images.clone()
+    let pixel = geom.max(comp.width, comp.height) / SIDE
     for p in pictures {
         if p.index >= all.len() { continue }
         let .Some(size) = size_in(p.data) else { continue }
         let (w, h) = (all[p.index].width, all[p.index].height)
         if !(w > 0.0 && h > 0.0) { continue }
         let k = geom.max(w / size.x, h / size.y)
-        if size.x * k - w <= ROUNDED && size.y * k - h <= ROUNDED { continue }
+        if size.x * k - w <= pixel && size.y * k - h <= pixel { continue }
         all[p.index].width = size.x * k
         all[p.index].height = size.y * k
     }
