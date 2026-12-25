@@ -8,7 +8,7 @@ import { hasSlots } from '../../tiny/parts.ts'
 import type { Colors, Moment } from './convert.ts'
 import { fontFiles, missingFonts, systemFonts, textIn, type FontFile, type Fonts, type FontUse, type Letters, type Saving } from './fonts.ts'
 import { loader, shrinker } from './images.ts'
-import { ends, needsEngine, segmentOf, type Attributes, type Backend, type Render } from './elements.ts'
+import { ACTS, ends, isActed, needsEngine, segmentOf, type Attributes, type Backend, type Render } from './elements.ts'
 import { kb, prepare, type Limits, type Prepared } from './prepare.ts'
 import { momentOf } from './attributes.ts'
 
@@ -125,6 +125,7 @@ export function choices(options: BloddieOptions, host: () => Host) {
   function objection(attributes: Attributes, { elements: it, elementsProblem }: Prepared, left = css.page) {
     const no = refusal(attributes) ?? (it ? undefined : elementsProblem)
     if (no || !it || forced(attributes)) return no
+    if (isActed(attributes, it.settings.acts)) return ACTS
     if (!('priority' in attributes) && ends(attributes, it.settings)) return 'it ends, and not all browsers would wait for it to be seen'
     if (it.size > css.most) return `it would add ${kb(it.size)} to the page`
     if (it.size > left) return `the page has ${kb(css.page - left)} of CSS animations already`

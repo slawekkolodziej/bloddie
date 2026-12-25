@@ -2,7 +2,7 @@
 import { compile } from '../../player/src/download.ts'
 import type { Given } from '../../player/src/protocol.ts'
 import { compiled, once, take } from '../../player/src/worker/load.ts'
-import type { Exports } from './engine.ts'
+import { instead, type Exports } from './engine.ts'
 
 export { acquire, expect, give, once, release } from '../../player/src/worker/load.ts'
 
@@ -11,6 +11,7 @@ export const parts = []
 export const foresee = () => {}
 export const loadFonts = foresee
 export const loadImages = foresee
+export const loadMachine = () => Promise.reject(instead('This player has no state machines'))
 
 export async function instantiate(wasmUrl: string): Promise<Exports> {
   const module = await once(compiled, wasmUrl, async () => ((await take('')) as Given as WebAssembly.Module | undefined) ?? compile(wasmUrl))

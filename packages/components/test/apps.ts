@@ -28,7 +28,7 @@ function Page() {
   const hero = useRef(null)
   globalThis.window && Object.assign(window, { set: (next) => change((all) => ({ ...all, ...next })), hero: () => hero.current })
   return <main>{shown && <Bloddie src={sources[name]} {...size} {...props} ref={hero} id="hero" className="big" style={{ width: 200 }}
-    onReady={hear('ready')} onLoop={hear('loop')} onComplete={hear('complete')} onFrame={frames && hear('frame')} onClick={() => hear('click')(1)} />}<p>below</p></main>
+    onReady={hear('ready')} onLoop={hear('loop')} onComplete={hear('complete')} onStateMachineError={hear('machine')} onFrame={frames && hear('frame')} onClick={() => hear('click')(1)} />}<p>below</p></main>
 }
 export const App = () => <StrictMode><Page /></StrictMode>`,
     client: `import { createElement } from 'react'
@@ -55,7 +55,7 @@ const hero = ref()
 globalThis.window && Object.assign(window, { set: (next) => Object.assign(all.value, next), hero: () => hero.value && { player: hero.value.player, element: hero.value.$el } })
 </script>
 <template><main><Bloddie v-if="all.shown" :src="sources[all.name]" v-bind="{ ...size, ...props }" ref="hero" id="hero" class="big" :style="{ width: '200px' }"
-  @ready="hear('ready')($event)" @loop="hear('loop')($event)" @complete="hear('complete')()" v-on="all.frames ? { frame: hear('frame') } : {}" @click="hear('click')(1)" /><p>below</p></main></template>`,
+  @ready="hear('ready')($event)" @loop="hear('loop')($event)" @complete="hear('complete')()" @state-machine-error="hear('machine')($event)" v-on="all.frames ? { frame: hear('frame') } : {}" @click="hear('click')(1)" /><p>below</p></main></template>`,
     client: `import { createApp, createSSRApp } from 'vue'
 import App from './App.vue'
 const root = document.querySelector('#app')
@@ -78,7 +78,7 @@ const props = $derived.by(() => { const { name, shown, frames, ...rest } = all; 
 globalThis.window && Object.assign(window, { set: (next) => Object.assign(all, next), hero: () => hero })
 </script>
 <main>{#if all.shown}<Bloddie src={sources[all.name]} {...size} {...props} bind:element={hero} id="hero" class="big" style="width:200px"
-  onready={hear('ready')} onloop={hear('loop')} oncomplete={hear('complete')} onframe={all.frames && hear('frame')} onclick={() => hear('click')(1)} />{/if}<p>below</p></main>`,
+  onready={hear('ready')} onloop={hear('loop')} oncomplete={hear('complete')} onstateMachineError={hear('machine')} onframe={all.frames && hear('frame')} onclick={() => hear('click')(1)} />{/if}<p>below</p></main>`,
     client: `import { hydrate, mount } from 'svelte'
 import App from './App.svelte'
 const target = document.querySelector('#app')

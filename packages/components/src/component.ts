@@ -2,7 +2,7 @@
 import type { Attributes } from '../../core/src/elements.ts'
 import { attributesFor, content, type BuiltAnimation } from '../../core/src/markup.ts'
 import type { BloddiePlayer } from '../../player/src/element.ts'
-import type { PlayerOptions } from '../../player/src/types.ts'
+import type { MachineEvents, PlayerOptions } from '../../player/src/types.ts'
 
 export type { BloddiePlayer, BuiltAnimation }
 
@@ -19,10 +19,15 @@ export interface Options extends Omit<PlayerOptions, 'src' | 'priority'> {
   loading?: 'lazy' | 'eager'
 }
 
+/** What a state machine does: `onStateMachineTransition` and so on. */
+export type Acts = { [K in keyof MachineEvents as `on${Capitalize<K>}`]?: (detail: MachineEvents[K]) => void }
+
 /** Vue has them with dashes, too. */
-const OPTION = /^(autoplay|loop|speed|direction|bounce|segment|theme|fit|align|frame-?rate|offscreen|hidden-?tab|reduced-?motion|max-?pixel(s|-?ratio)|adaptive-?resolution|preload|priority|width|height|loading)$/i
+const OPTION = /^(autoplay|loop|speed|direction|bounce|segment|theme|fit|align|frame-?rate|offscreen|hidden-?tab|reduced-?motion|max-?pixel(s|-?ratio)|adaptive-?resolution|state-?machine|open-?urls|preload|priority|width|height|loading)$/i
 /** Vue adds `Once`. */
-const EVENT = /^on(ready|loop|complete|frame|error)(once)?$/i
+const EVENT = /^on(ready|loop|complete|frame|error|stateMachine\w+)(once)?$/i
+/** The event that a handler is for. */
+export const typeOf = (name: string) => name[2]!.toLowerCase() + name.slice(3)
 
 /** Sorts what a component is given. */
 export function sort({ src, ...props }: Record<string, any>) {

@@ -93,6 +93,12 @@ for (const name of Object.keys(frameworks)) {
           expect((await heard(page, 'frame')).length).toBe(before)
           await set(page, { loop: false })
           await expect.poll(() => heard(page, 'complete').then((all) => all.length)).toBe(1)
+          if (becomes === 'engine') {
+            // Its name has more than one word, which frameworks write in their own ways.
+            await set(page, { stateMachine: 'none here' })
+            await expect.poll(() => heard(page, 'machine')).toEqual([{ error: 'There is no state machine "none here"' }])
+            await set(page, { stateMachine: false })
+          }
           // Whoever has the ref has the player.
           expect(await page.evaluate(() => (window as unknown as Window).hero()!.player === (window as unknown as Window).before.player)).toBe(true)
         }

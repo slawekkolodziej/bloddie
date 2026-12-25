@@ -1,12 +1,12 @@
 import { createElement, forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type HTMLAttributes, type Ref } from 'react'
 import type { PlayerEvents } from '../../player/src/types.ts'
-import { inside, mounted, sort, type BloddiePlayer, type BuiltAnimation, type Options } from './component.js'
+import { inside, mounted, sort, typeOf, type Acts, type BloddiePlayer, type BuiltAnimation, type Options } from './component.js'
 import './engine.js'
 
 export type { BloddiePlayer, BuiltAnimation }
 
 /** They get what the player says, not an event. */
-export interface Events {
+export interface Events extends Acts {
   onReady?(info: PlayerEvents['ready']): void
   onLoop?(loops: number): void
   onComplete?(): void
@@ -37,7 +37,7 @@ function Animation({ src, attributes, handlers, rest: { className, ...rest }, to
     if (!names) return
     const it = element.current!
     const stops = names.split(',').map((name) => {
-      const type = name.slice(2).toLowerCase()
+      const type = typeOf(name)
       const tell = (event: Event) => heard.current[name]?.((event as CustomEvent).detail)
       it.addEventListener(type, tell)
       return () => it.removeEventListener(type, tell)

@@ -1,14 +1,16 @@
 import type { Component } from 'svelte'
 import type { HTMLAttributes } from 'svelte/elements'
-import type { PlayerEvents } from '../../player/src/types.ts'
+import type { MachineEvents, PlayerEvents } from '../../player/src/types.ts'
 import type { BloddiePlayer, BuiltAnimation, Options } from './component.js'
 // @ts-ignore It is compiled where it is used.
 import Animation from './Bloddie.svelte'
 
 export type { BloddiePlayer, BuiltAnimation }
 
+type Acts = { [K in keyof MachineEvents as `on${K}`]?: (detail: MachineEvents[K]) => void }
+
 /** They get what the player says, not an event. */
-export interface Events {
+export interface Events extends Acts {
   onready?(info: PlayerEvents['ready']): void
   onloop?(loops: number): void
   oncomplete?(): void
