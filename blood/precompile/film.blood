@@ -144,10 +144,21 @@ priv fn change(a: dlist.List, b: dlist.List) -> f32 {
 priv fn draw_all(mut ev: eval.Evaluator, mut comp: model.Comp, mut tints: Tints, times: Vec<f32>, gap: f32, each: |f32, dlist.List| -> bool) -> bool {
     let l = dlist.List.new()
     for i in 0..times.len() {
-        // A little later, so that rounding does not make it the moment before.
+        // A little later, so that rounding does not make it the moment before. But nothing comes after the last.
         let whole = i == 0 || times[i] - times[i - 1] < gap * 1.2
-        // But nothing comes before the first and after the last.
-        frame(mut ev, mut comp, mut tints, if whole && i > 0 && i + 1 < times.len() { times[i] + 0.0003 } else { times[i] }, mut l)
+        frame(mut ev, mut comp, mut tints, if whole && i + 1 < times.len() { times[i] + 0.0003 } else { times[i] }, mut l)
+        if i == 0 {
+            // Nor before the first, and what is nothing then may be there at once.
+            let first = dlist.List.new()
+            frame(mut ev, mut comp, mut tints, times[0], mut first)
+            if change(first, l) >= 1.0 && times.len() > 1 {
+                if !each(times[0], first) { return false }
+                // The least that two times in a file can be apart.
+                frame(mut ev, mut comp, mut tints, times[0] + 0.015625, mut l)
+                if !each(times[0] + 0.015625, l) { return false }
+                continue
+            }
+        }
         if !each(times[i], l) { return false }
     }
     true

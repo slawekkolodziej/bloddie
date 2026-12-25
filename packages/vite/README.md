@@ -56,7 +56,7 @@ the report says so; where a script changes one of them, or puts on a theme that 
 **Compiled** animations do all of that like the engine, because everything but the drawing is the same code: `play()`, `pause()`,
 `seek()`, `speed`, `loop`, segments, markers, events, `priority`, less motion. A page needs the engine if
 
-- a file does not fit: it has layer styles, text in a font [that the build does not have](#fonts), or looks different when compiled;
+- a file does not fit: it has rare layer styles, text in a font [that the build does not have](#fonts), or looks different when compiled;
 - a script changes more than colors with `setSlot()` or a theme, reads `info.warnings`, or gives an element another `src`;
 - a script brings the engine or makes players of its own: it imports `bloddie`, or an animation with `?bloddie` alone, or creates a `<bloddie-player>`;
 - an element has a `src` that is not a file of the project.
