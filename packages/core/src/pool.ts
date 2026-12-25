@@ -28,7 +28,7 @@ export function pool(file: URL) {
     const at = running < THREADS ? waiting.findIndex(({ cost }) => used + cost <= MOST || !running) : -1
     if (at < 0) return void worker?.terminate()
     const [task] = waiting.splice(at, 1) as [Task]
-    const thread = worker ?? new Worker(file)
+    const thread = worker ?? new Worker(file, { execArgv: [] })
     running++
     used += task.cost
     const end = (alive: boolean) => {
