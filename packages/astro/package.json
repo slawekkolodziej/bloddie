@@ -1,0 +1,17 @@
+{
+  "name": "@bloddie/astro",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Bloddie for Astro: a component that writes animations as CSS where that is enough, or with a first picture",
+  "devDependencies": {
+    "@astrojs/node": "^11.2.2",
+    "@bloddie/vite": "workspace:*",
+    "@playwright/test": "1.61.1",
+    "@types/node": "^24.19.5",
+    "astro": "7.5.3",
+    "bloddie": "workspace:*",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2"
+  }
+}
