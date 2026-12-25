@@ -437,9 +437,29 @@ priv fn pen_of(s: Stage, part: [u32], hints: [tween.Hint], room: f32) -> Pen {
             all.put(at, [n[3], n[4]])
         }
     }
+    if from.t.len() == width.t.len() && brushes(from, len, all, width, off * 4.0) {
+        let near = grid_for(off) * 4.0
+        let more = tween.Values.new(3, off)
+        for i in 0..all.t.len() { more.put(all.t[i], [all.v[i * 2], all.v[i * 2 + 1], near]) }
+        all = more
+    }
     let trim: Option<Trim> = if from.t.is_empty() { .None } else { .Some(Trim { from: tracks(from, hints), len: tracks(dotted(len, off), hints), all: tracks(all, hints) }) }
     let none = Tracks { all: [] }
     Pen { width: tracks(width, hints), cap, join, miter, offset: tracks(offset, hints), dashes: if dashes.d == 0 { none } else { tracks(dashes, hints) }, trim: move trim }
+}
+
+/// Whether there is ever so little of a trimmed line at the start or at the end of its path that players would take it
+/// for what is off, by an eighth of its width, but more than `least`.
+priv fn brushes(from: tween.Values, len: tween.Values, all: tween.Values, width: tween.Values, least: f32) -> bool {
+    for i in 0..from.t.len() {
+        let (n, total, own, most) = (len.v[i], all.v[i * 2], all.v[i * 2 + 1], width.v[i] * 0.125)
+        if !(n > least && total > 0.0) { continue }
+        let begin = from.v[i] - (from.v[i] / total).floor() * total
+        let (over, left) = (begin + n - total, own - begin)
+        if over > least && over <= most && n < total - least { return true }
+        if over <= least && own < total - least && left > least && left < geom.min(most, n * 0.5) { return true }
+    }
+    false
 }
 
 /// The length of a trimmed line so that it is there exactly when it is longer than nothing: with round ends the least

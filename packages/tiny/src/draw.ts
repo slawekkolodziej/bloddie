@@ -236,11 +236,11 @@ export function read(bytes: Uint8Array<ArrayBuffer>): Scene {
       c.lineDashOffset = offset ? offset()[0]! : 0
       if (from) {
         // A trimmed line is one dash, which only starts again if it goes on at the start of the path.
-        const [every, whole] = all!() as [number, number]
+        const [every, whole, near] = all!() as [number, number, number?]
         const n = long!()[0]!
         const slack = every * 1e-4
         // As in blood/tiny/draw.blood.
-        const dot = Math.max(width()[0]! / 8, slack)
+        const dot = Math.max(near ?? width()[0]! / 8, slack)
         const start = from()[0]!
         let begin = Math.abs(start) < slack ? start : start - Math.floor(start / every) * every
         let wraps = begin + n > every + dot
@@ -248,7 +248,7 @@ export function read(bytes: Uint8Array<ArrayBuffer>): Scene {
           begin -= every
           wraps = false
         }
-        if (n < 1e-3 || (!wraps && whole < every - slack && whole - begin < Math.min(dot, n / 2))) return false
+        if (n < every * 1e-5 || (!wraps && whole < every - slack && whole - begin < Math.min(dot, n / 2))) return false
         if (n < every - slack) dash = [n, wraps ? every - n : 1e5]
         // Browsers find curves a little shorter than they are, and then a dot at the very end would never begin.
         c.lineDashOffset = wraps || n > dot ? -begin : -Math.min(begin, whole - Math.min(dot, whole / 400))

@@ -101,12 +101,13 @@ priv fn trace(mut p: Player, id: u32, flags: u32, tol: f32) {
         let all = two(mut p)
         let slack = all.x * 1e-4
         // Both ends are a little off, and with round ends a dot is what is left where they should meet the end of the path.
-        let dot = geom.max(width * 0.125, slack)
+        // The file says so if there really is so little of it at times.
+        let dot = geom.max(if p.v.len() > 2 { p.v[2] } else { width * 0.125 }, slack)
         let begin = if from.abs() < slack { from } else { from - (from / all.x).floor() * all.x }
         let wraps = begin + n > all.x + dot
         if wraps && begin > all.y - dot { begin -= all.x; wraps = false }
         // It may begin where the next of several contours does.
-        if n < 1e-3 || (!wraps && all.y < all.x - slack && all.y - begin < geom.min(dot, n * 0.5)) { none = true }
+        if n < all.x * 1e-5 || (!wraps && all.y < all.x - slack && all.y - begin < geom.min(dot, n * 0.5)) { none = true }
         offset = -begin
         if n < all.x - slack { p.dash.push(n); p.dash.push(if wraps { all.x - n } else { 1e5 }) }
     }
