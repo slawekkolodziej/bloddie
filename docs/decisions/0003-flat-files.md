@@ -133,6 +133,24 @@ and layers 50.3 (973), those with images 54.6 (144), everything 68.6 (222). With
 **The check holds outside of websites.** For 201 files from all other categories, spread by chance, `pnpm visual` in Chromium gives the rasterizer the verdict of the engine every
 time, and no score is further off than 0.5. The canvas has no worse verdict either, and one better; 19 of the 201 get the rasterizer instead.
 
+## What fits since then
+
+| After | Website files | Others | Holdout | All |
+|---|---|---|---|---|
+| All above | 329 of 352 | 2,394 of 2,647 | 636 of 678 | 3,359 of 3,677 |
+| Text in fonts, slots with their values | 328 | 2,434 | 640 | 3,402 |
+| The same with the free fonts that files ask for | 329 | 2,455 | 641 | 3,425 |
+
+Five files of the first line had fitted by mistake: they have only some of their letters, and the others were left out without a word.
+
+**Text in fonts.** The build reads the font (`blood/font`) and puts the outline of each word into the animation before anything else looks at it, so what comes after, the players included, knows
+nothing of fonts. What counts is what browsers draw: kerning, ligatures and contextual forms are done, and what takes more (letters that join, stack or go to the left, marks, emoji) is refused.
+Compared with HarfBuzz, 440 of 447 fonts of a Linux system give the same text; the rest are rare forms. Compared with the engine in Chromium with the same font, only the edges
+of letters differ, less than between Chromium with and without hinting. 390,000 damaged fonts made nothing trap.
+
+A font has to have the right name, or family, weight and slant. What stands in for a missing one in a browser is not the author's choice either, but it is the reader's own font, and a
+build has no reader. So nothing stands in, and the engine plays the file. System fonts are only used if the option says so: a build must not depend on the machine without a word.
+
 **Text** with its letters in the file becomes paths: 239 of 267 such files fit, and what stops the others has nothing to do with text. 16 more have a font linked or inside.
 
 What looks different is mostly one of a kind: things that turn by more than half a circle between frames, shapes that merge into others with every frame, effects that wipe,
@@ -140,7 +158,7 @@ feathered masks. 14 are off by less than one and a half times what is allowed.
 
 ## What it cannot do
 
-Slots, themes, another `src` set by a script, `info.warnings`, and players that scripts make themselves. The build finds these in the scripts of the page
+Changes to slots, themes, another `src` set by a script, `info.warnings`, and players that scripts make themselves. The build finds these in the scripts of the page
 and takes the engine. What it cannot see gives an error once, with what to write instead. The worker says it, so the page's script is no larger for it.
 
 ## Imports

@@ -49,5 +49,8 @@ pub fn bc_card(h: u64, data: [u8], unpacked: [u8]) -> i32 { card(h, data, unpack
 @export("bc_pick")
 pub fn bc_pick(h: u64, cards: [u8]) -> i32 { pick(h, cards) }
 
+@export("bc_used")
+pub fn bc_used(h: u64) -> i32 { used(h) }
+
 @export("bc_font")
-pub fn bc_font(h: u64, index: u32, name: [u8], data: [u8], unpacked: [u8]) -> i32 { font_file(h, index, name, data, unpacked) }
+pub fn bc_font(h: u64, index: u32, which: u32, name: [u8], data: [u8], unpacked: [u8]) -> i32 { font_file(h, index, which, name, data, unpacked) }

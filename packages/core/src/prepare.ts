@@ -2,7 +2,7 @@
 import { basename } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { convert } from './apart.ts'
-import type { FontFile } from './fonts.ts'
+import type { FontFile, FontUse } from './fonts.ts'
 import type { ConvertOptions, Moment, Sheets } from './convert.ts'
 
 export interface Limits {
@@ -28,8 +28,10 @@ export interface Prepared {
   width: number
   height: number
   still: { frame: number; svg: string; size: number } | undefined
-  /** The fonts of the project or of this machine that it is drawn with. The engine does not have them. */
-  fonts: FontFile[]
+  /** Whether it has slots, which only the engine can change. */
+  slots: boolean
+  /** The fonts of the project or of this system that it is drawn with. The engine does not have them. */
+  fonts: FontUse[]
   /** With the size that it adds to a page, and larger images apart. `bloddie:0` stands for the URL of the first. */
   elements: (Sheets & { size: number; images: { type: string; data: Buffer }[] }) | undefined
   /** Why there are none. */
@@ -58,10 +60,10 @@ export async function prepare(file: string, source: Uint8Array, moment: Moment |
   const name = basename(file, extension)
   const before = extension === '.lottie' ? original.length : zipped(original)
   const images = sizes.after < sizes.before ? `, images ${kb(sizes.before)} -> ${kb(sizes.after)}` : ''
-  const it: Prepared = { name, data: source, extension, modules: 0, width: 0, height: 0, still: undefined, fonts: [], elements: undefined, elementsProblem: undefined, before, report: kb(before) + images, images }
+  const it: Prepared = { name, data: source, extension, modules: 0, width: 0, height: 0, still: undefined, fonts: [], slots: false, elements: undefined, elementsProblem: undefined, before, report: kb(before) + images, images }
   try {
-    const { still, stillProblem, elements, elementsProblem, fonts: used, modules, width, height } = await convert(source, { ...(load && { load }), ...(fonts && { fonts }), ...(moment && { still: moment }), ...(segment && { elements: segment }) })
-    Object.assign(it, { fonts: used ?? [], modules, width, height, elements: elements && apart(elements), elementsProblem })
+    const { still, stillProblem, elements, elementsProblem, fonts: used, slots, modules, width, height } = await convert(source, { ...(load && { load }), ...(fonts && { fonts }), ...(moment && { still: moment }), ...(segment && { elements: segment }) })
+    Object.assign(it, { fonts: (used ?? []).filter(({ path }) => path), slots, modules, width, height, elements: elements && apart(elements), elementsProblem })
     if (!moment) return it
     const size = still?.svg ? zipped(still.svg) : 0
     if (size && size <= limits.most) it.still = { frame: still!.frame, svg: still!.svg, size }

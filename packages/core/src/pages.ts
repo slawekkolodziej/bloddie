@@ -9,8 +9,8 @@ import { conflict, mention, type Said } from './scripts.ts'
 import { moduleUrls } from '../../player/src/worker/modules.ts'
 import { hurry, isRestful } from './early.ts'
 import { attributesOf, isLocal, SRC, TAG } from './attributes.ts'
-import type { Choices } from './choice.ts'
-import { textIn } from './fonts.ts'
+import { FIXED, type Choices } from './choice.ts'
+import { textIn, type FontUse } from './fonts.ts'
 
 /** Adds a file to the output and tells its URL. */
 export type Put = (name: string, data: Uint8Array | string) => string
@@ -63,7 +63,7 @@ async function* tags(html: string, page: Page, choices: Choices): AsyncGenerator
 /** The picture for before the engine. It would not have the same font. */
 const live = ({ still, fonts }: Prepared) => (fonts.length ? undefined : still)
 
-const compiledFor = (backend: Backend, it: Prepared, { film, fonts }: Compiled) => `compiled for ${backend}, ${it.report.replace(/^[^,]*/, (before) => `${before} -> ${kb(film!.data.length)}`)}${textIn(fonts)}`
+const compiledFor = (backend: Backend, it: Prepared, { film, fonts }: Compiled) => `compiled for ${backend}, ${it.report.replace(/^[^,]*/, (before) => `${before} -> ${kb(film!.data.length)}`)}${textIn(fonts)}${it.slots ? FIXED : ''}`
 
 /** Between the two times that a page is looked at, tags say what plays them. */
 const COMPILED = /\sdata-compiled="(\w+)\/(\w+)"/
@@ -115,6 +115,7 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
 
   rest.forEach(({ path, it, attributes, no }, i) => {
     let how: string | undefined
+    const fonts = made?.compiled[i]?.fonts
     if (made?.backend === 'engine') {
       // Who asks for the engine knows why.
       if (attributes.render !== 'engine') how = `engine, ${it.report}; not compiled: ${made.reasons[i]}`
@@ -125,7 +126,8 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
       if (notes[i] && attributes.render === 'canvas') choices.warn(path, `is not for canvas, and gets the rasterizer: ${notes[i]}`)
     }
     if (choices.forced(attributes)) choices.warn(path, `needs a player and is not CSS: ${no}`)
-    choices.tell(path, it, no, how)
+    // The engine has none of those that were found.
+    choices.tell(path, it, no, how, made?.backend === 'engine' ? fonts?.filter(({ path }) => !path) : fonts)
   })
   return htmls.map((html, i) => {
     for (const { match, path, it, no } of all[i]!.reverse()) {
@@ -220,15 +222,20 @@ export async function imported(path: string, query: string, choices: Choices, pu
   const all: BuiltAnimation = { src: '', width: it.width, height: it.height }
   let backend: Backend | undefined
   let how: string | undefined
+  let fonts: FontUse[] | undefined
   if (asksToCompile(attributes)) {
     const made = await choices.compile(path)
     const { film, problem } = made
     // The page would need the engine for this one, and may have the other player for the next.
-    if (!film) throw new Error(`${choices.name(path)} cannot be compiled, which its import asks for with "render=${attributes.render}": ${problem}. Leave that out, and the engine plays it.`)
+    if (!film) {
+      const advice = choices.lacking(path, made.fonts)
+      throw new Error(`${choices.name(path)} cannot be compiled, which its import asks for with "render=${attributes.render}": ${problem}. Leave that out, and the engine plays it.${advice ? `\n${advice}` : ''}`)
+    }
     if (!engine) {
       backend = attributes.render as Backend
       choices.share(path, backend)
       how = compiledFor(backend, it, made)
+      fonts = made.fonts
       all.src = put?.(it.name + '.bin', film.data) ?? `data:application/octet-stream;base64,${Buffer.from(film.data).toString('base64')}`
     }
   }
@@ -243,6 +250,6 @@ export async function imported(path: string, query: string, choices: Choices, pu
   }
   const no = wanted ? (it.elements ? undefined : it.elementsProblem) : backend ? 'as asked' : ASK
   if (wanted && no) choices.warn(path, `needs a player and is not CSS: ${no}`)
-  choices.tell(path, it, no, how)
+  choices.tell(path, it, no, how, fonts, !!backend)
   return { all, backend }
 }

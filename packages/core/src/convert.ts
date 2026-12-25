@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import type { Elements } from './elements.ts'
-import { letter, type FontFile } from './fonts.ts'
+import { letter, type FontFile, type FontUse } from './fonts.ts'
 
 /** Those of blood/precompile. */
 export interface Exports {
@@ -23,7 +23,8 @@ export interface Exports {
   bc_packed(h: bigint, ptr: number, len: number): number
   bc_card(h: bigint, ptr: number, len: number, unpacked: number, unpackedLen: number): number
   bc_pick(h: bigint, cards: number, cardsLen: number): number
-  bc_font(h: bigint, index: number, name: number, nameLen: number, ptr: number, len: number, unpacked: number, unpackedLen: number): number
+  bc_used(h: bigint): number
+  bc_font(h: bigint, index: number, which: number, name: number, nameLen: number, ptr: number, len: number, unpacked: number, unpackedLen: number): number
   bc_out(h: bigint, ptr: number, len: number): number
 }
 
@@ -84,8 +85,10 @@ export interface Converted {
   film: Film | undefined
   /** Why there is none, if it was asked for. */
   filmProblem: string | undefined
-  /** The files of `fonts` that its text is drawn with, or nothing if it has no text that needs any. */
-  fonts: FontFile[] | undefined
+  /** What its text takes from `fonts`, or lacks. Nothing if it has none that needs any. */
+  fonts: FontUse[] | undefined
+  /** Whether it has slots. Without the engine they keep their values. */
+  slots: boolean
   /** Bits of the engine's modules that it takes to draw it. */
   modules: number
   width: number
@@ -142,9 +145,9 @@ export async function convertHere(source: Uint8Array, { load, fonts, still: mome
     }
   }
   const used = moment || segment || wanted ? await letter(own, h, precompile, load, fonts) : undefined
-  const [info] = put(new Uint8Array(44))
-  x.bc_info(h, info, 11)
-  const [width, height, frameRate, firstFrame, lastFrame, modules, loops, speed, bounce, autoplay] = new Float32Array(x.memory.buffer, info, 11)
+  const [info] = put(new Uint8Array(48))
+  x.bc_info(h, info, 12)
+  const [width, height, frameRate, firstFrame, lastFrame, modules, loops, speed, bounce, autoplay, , slots] = new Float32Array(x.memory.buffer, info, 12)
   const background = new Uint32Array(x.memory.buffer, info, 11)[10]!
   // First, because scripts of the animation leave traces when it is drawn.
   let film: Film | undefined
@@ -201,5 +204,5 @@ export async function convertHere(source: Uint8Array, { load, fonts, still: mome
       elements = { html, css, width: width!, height: height!, seconds: (to - from) / frameRate!, rests: rests as [number, number], settings: { loops: loops!, speed: speed!, bounce: !!bounce }, count: count!, area: area! }
     }
   }
-  return { still, stillProblem, elements, elementsProblem, film, filmProblem, fonts: used, modules: modules!, width: width!, height: height!, frameRate: frameRate!, firstFrame: firstFrame!, lastFrame: lastFrame! }
+  return { still, stillProblem, elements, elementsProblem, film, filmProblem, fonts: used?.(), slots: !!slots, modules: modules!, width: width!, height: height!, frameRate: frameRate!, firstFrame: firstFrame!, lastFrame: lastFrame! }
 }

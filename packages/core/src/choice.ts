@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { relative } from 'node:path'
 import { compile, FULL, together } from './compiled.ts'
 import type { Moment } from './convert.ts'
-import { fontFiles, textIn, type FontFile, type Fonts } from './fonts.ts'
+import { fontFiles, missingFonts, systemFonts, textIn, type FontFile, type Fonts, type FontUse, type Letters } from './fonts.ts'
 import { loader, shrinker } from './images.ts'
 import { ends, needsEngine, segmentOf, type Attributes, type Backend, type Render } from './elements.ts'
 import { kb, prepare, type Limits, type Prepared } from './prepare.ts'
@@ -64,8 +64,13 @@ export interface Host {
   root: string
   /** Where compiled files are kept from one build to the next. */
   cache: string
+  /** How the plugin is written in a config, for advice. */
+  call: string
   warn(text: string): void
 }
+
+/** What the report says about slots. */
+export const FIXED = ', slots stay as they are in the file'
 
 export type Choices = ReturnType<typeof choices>
 
@@ -123,9 +128,14 @@ export function choices(options: BloddieOptions, host: () => Host) {
 
   const name = (file: string) => relative(host().root, file)
 
-  /** Keeps what became of it for the report. `how`: what plays it if it is not CSS. */
-  function tell(file: string, it: Prepared, no: string | undefined, how = `engine, ${it.report}`) {
-    const made = it.elements && `CSS, ${kb(it.before)} -> ${kb(it.elements.size)} in the page, ${it.elements.count} elements, no player${it.images}${textIn(it.fonts)}`
+  /** Those that text needs, of all animations since the last report. */
+  let letters: Letters[] = []
+  const place = () => ({ fonts: options.fonts, root: host().root, cwd: process.cwd(), call: host().call })
+
+  /** Keeps what became of it for the report. `how`: what plays it if it is not CSS, with `fonts`, which it may only be built with. */
+  function tell(file: string, it: Prepared, no: string | undefined, how = `engine, ${it.report}`, fonts: FontUse[] = [], strict = false) {
+    letters.push(...(no === undefined ? it.fonts : fonts).map((use) => ({ ...use, name: name(file), ...(strict && { strict }) })))
+    const made = it.elements && `CSS, ${kb(it.before)} -> ${kb(it.elements.size)} in the page, ${it.elements.count} elements, no player${it.images}${textIn(it.fonts)}${it.slots ? FIXED : ''}`
     reports.add(`${name(file)}: ${no === undefined ? made : `${how}; not CSS: ${no}`}`)
   }
 
@@ -144,9 +154,11 @@ export function choices(options: BloddieOptions, host: () => Host) {
     const missed = shrinking?.missed()
     if (missed && !advised) all.add(`${kb(missed)} of PNG and JPEG images stay as they are. With "sharp" in the project they would take about ${kb(missed * TYPICAL)}; "images: false" says that they should stay.`)
     advised ||= !!missed
+    for (const text of [systemFonts(letters, place()), missingFonts(letters, place())]) if (text) all.add(text.replaceAll('\n', '\n  '))
     const fresh = [...all].filter((line) => !told.has(line))
     told = all
     reports.clear()
+    letters = []
     return fresh
   }
 
@@ -166,5 +178,8 @@ export function choices(options: BloddieOptions, host: () => Host) {
     return (app = { backend, build: full ? FULL[backend] : build })
   }
 
-  return { limits, share, shared, settle, app: () => app, page: css.page, render: options.render ?? 'raster', name, forced, get, compile: compiled, objection, tell, warn, report }
+  /** How to get the fonts that a file lacks. */
+  const lacking = (file: string, fonts: FontUse[] = []) => missingFonts(fonts.map((use) => ({ ...use, name: name(file) })), place())
+
+  return { limits, lacking, share, shared, settle, app: () => app, page: css.page, render: options.render ?? 'raster', name, forced, get, compile: compiled, objection, tell, warn, report }
 }

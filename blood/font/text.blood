@@ -41,8 +41,8 @@ priv fn script_of(text: Vec<u32>) -> u32 {
 }
 
 /// Appends the outline of `text` at size 100, with y down, and answers how far it goes. Of `faces`, which are pieces of
-/// one font, each character takes the first that has it.
-pub fn outline(faces: Vec<Face>, text: [u8], mut out: geom.Path) -> f32 fails { Error, Lack } {
+/// one font, each character takes the first that has it, and `used` gets the numbers of those.
+pub fn outline(faces: Vec<Face>, text: [u8], mut out: geom.Path, mut used: Vec<u64>) -> f32 fails { Error, Lack } {
     let chars: Vec<u32> = []
     let at: u64 = 0
     while at < text.len() {
@@ -62,6 +62,7 @@ pub fn outline(faces: Vec<Face>, text: [u8], mut out: geom.Path) -> f32 fails { 
         if glyph == 0 { fail Lack.Missing { c } }
         if own != now && !run.is_empty() { x = faces[now].place(move run, script, x, mut left, mut purse, mut out)?; run = [] }
         now = own
+        if !used.contains(own) { used.push(own) }
         run.push(glyph)
     }
     if run.is_empty() { return x }

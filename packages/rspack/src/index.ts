@@ -71,7 +71,7 @@ export class BloddiePlugin implements RspackPluginInstance {
     const production = (options.mode ?? 'production') === 'production'
     const logger = compiler.getInfrastructureLogger(NAME)
     // All modules are known before any page is written, also in development.
-    const all = choices(this.#options, () => ({ root: context, cache: join(context, 'node_modules/.cache/bloddie'), warn: (text) => logger.warn(text) }))
+    const all = choices(this.#options, () => ({ root: context, cache: join(context, 'node_modules/.cache/bloddie'), call: 'new BloddiePlugin', warn: (text) => logger.warn(text) }))
 
     /** The files in the HTML of a page, by its first entry. */
     const shown = new Map<string, string[]>()

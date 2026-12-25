@@ -3,8 +3,9 @@
 /// the rest `pick` chooses among the cards of what there is. Nothing ever stands in for another font.
 namespace precompile
 
-/// The file for one font of the animation, or the pieces of it: web fonts have one for each alphabet.
-priv struct Given { index: u32, name: str, faces: Vec<font.Face>, problem: str }
+/// The file for one font of the animation, or the pieces of it: web fonts have one for each alphabet. `from` has the
+/// number of each face among all `files` for it, and `used` those that have written something.
+priv struct Given { index: u32, name: str, faces: Vec<font.Face>, problem: str, files: u32, from: Vec<u32>, used: Vec<u64> }
 
 /// What there is to write in one font, which can be `NONE`.
 priv struct Words { index: u32, texts: Vec<Vec<u8>>, done: bool }
@@ -13,8 +14,8 @@ priv struct Words { index: u32, texts: Vec<Vec<u8>>, done: bool }
 priv const MOST_WORDS: u64 = 5000
 priv const LATE: str = "it has text that is there for less than a frame"
 
-/// A line for each font that needs a file: its number, and `in` if the animation brings that along, or `at` and where it
-/// says it is.
+/// A line for each font that needs a file, with tabs: its number, `in` if the animation brings that along or `at` if not,
+/// what it is called, and where it says that it is.
 pub fn fonts(h: u64) -> i32 {
     with_job(h) { mut j =>
         look(mut j)
@@ -22,8 +23,20 @@ pub fn fonts(h: u64) -> i32 {
         for w in j.words {
             if w.index == model.NONE { continue }
             let src = std.text.from_utf8_lossy(source_of(j, w.index))
-            s.push("${w.index} ${if src.starts_with("data:") || is_enclosed(j, w.index) { "in" } else { "at $src" }}\n")
+            let own = src.starts_with("data:") || is_enclosed(j, w.index)
+            s.push("${w.index}\t${if own { "in" } else { "at" }}\t${one_line(label_of(j, j.anim.comp.fonts[w.index]))}\t${if own { "" } else { one_line(src) }}\n")
         }
+        answer(mut j, s)
+    }
+}
+
+priv fn one_line(s: str) -> str { std.text.replace(std.text.replace(s, "\n", " "), "\t", " ") }
+
+/// Lines of the number of a font and of the files that its text was written with, among those it was given.
+pub fn used(h: u64) -> i32 {
+    with_job(h) { mut j =>
+        let s = ""
+        for g in j.fonts { for i in g.used { s.push("${g.index} ${g.from[i]}\n") } }
         answer(mut j, s)
     }
 }
@@ -95,18 +108,20 @@ pub fn packed(h: u64, data: [u8]) -> i32 {
     }
 }
 
-/// How a font file is called, for `pick`: a line of its names and numbers with tabs between them.
+/// How the fonts in a file are called, for `pick`: a line for each, of its names and numbers with tabs between them. It is
+/// empty for one that is of no use.
 pub fn card(h: u64, data: [u8], unpacked: [u8]) -> i32 {
     with_job(h) { mut j =>
-        match (move try font.open(std.slice.to_vec(data), unpacked)) {
-            .Ok(f) => {
+        let s = ""
+        for which in 0..font.count(data) {
+            if (move try font.open(std.slice.to_vec(data), unpacked, which)) is .Ok(f) {
                 let c = f.card()
-                let s = "${c.weight}\t${if c.italic { "1" } else { "0" }}\t${if c.weights is .Some(_) { "1" } else { "0" }}\t${c.post_script}\t${c.full}"
+                s.push("${c.weight}\t${if c.italic { "1" } else { "0" }}\t${if c.weights is .Some(_) { "1" } else { "0" }}\t${c.post_script}\t${c.full}")
                 for name in c.families { s.push("\t$name") }
-                answer(mut j, s)
             }
-            .Err(font.Error { reason }) => unfit(mut j, reason)
+            s.push("\n")
         }
+        answer(mut j, s)
     }
 }
 
@@ -182,19 +197,23 @@ priv fn is_given(j: Job, index: u32) -> bool { let at = given(j, index); at < j.
 
 priv fn place_for(mut j: Job, index: u32) -> u64 {
     let at = given(j, index)
-    if at == j.fonts.len() { j.fonts.push(Given { index, name: "", faces: [], problem: "" }) }
+    if at == j.fonts.len() { j.fonts.push(Given { index, name: "", faces: [], problem: "", files: 0, from: [], used: [] }) }
     at
 }
 
-/// Gives font `index` a file called `name`. More for the same font are for what the first ones do not have.
-pub fn font_file(h: u64, index: u32, name: [u8], data: [u8], unpacked: [u8]) -> i32 {
+/// Gives font `index` a file called `name`, or font `which` in there. More for the same font are for what the first ones do not have.
+pub fn font_file(h: u64, index: u32, which: u32, name: [u8], data: [u8], unpacked: [u8]) -> i32 {
     with_job(h) { mut j =>
         if index >= j.anim.comp.fonts.len() { return BAD_ARGUMENT }
         let at = place_for(mut j, index)
         if j.fonts[at].faces.is_empty() { j.fonts[at].name = std.text.from_utf8_lossy(name) }
         let f = j.anim.comp.fonts[index]
-        match (move try font.open(std.slice.to_vec(data), unpacked)) {
-            .Ok(face) => if face.fits(f.weight) is .Some(reason) { j.fonts[at].problem = reason } else { j.fonts[at].faces.push(move face) }
+        j.fonts[at].files += 1
+        match (move try font.open(std.slice.to_vec(data), unpacked, which)) {
+            .Ok(face) => if face.fits(f.weight) is .Some(reason) { j.fonts[at].problem = reason } else {
+                j.fonts[at].faces.push(move face)
+                j.fonts[at].from.push(j.fonts[at].files - 1)
+            }
             .Err(font.Error { reason }) => { j.fonts[at].problem = reason }
         }
         0
@@ -217,8 +236,7 @@ priv fn typeset(mut j: Job) -> Option<str> {
         let at = given(j, index)
         if at == j.fonts.len() {
             let src = std.text.from_utf8_lossy(j.anim.comp.names.at(f.src))
-            let place = if src.starts_with("http") { ", which is at $src. Builds download nothing" } else { ", which is not in it" }
-            return .Some("$label$place: the option \"fonts\" can name a file or folder with it")
+            return .Some("$label, and there is no file for it${if src.starts_with("http") { ": builds do not download $src" } else { "" }}")
         }
         if j.fonts[at].faces.is_empty() { return .Some("$label, and ${if j.fonts[at].name.is_empty() { "" } else { "for ${j.fonts[at].name} " }}${j.fonts[at].problem}") }
         for text in words[k].texts { if set_word(mut j, at, text) is .Some(reason) { return .Some("$label, and $reason") } }
@@ -235,11 +253,13 @@ priv fn label_of(j: Job, f: model.Font) -> str {
 
 priv fn set_word(mut j: Job, at: u64, text: Vec<u8>) -> Option<str> {
     let path = geom.Path.new()
-    let width = font.outline(j.fonts[at].faces, text, mut path) catch {
+    let used = j.fonts[at].used.clone()
+    let width = font.outline(j.fonts[at].faces, text, mut path, mut used) catch {
         font.Error { reason } => return .Some("for ${j.fonts[at].name} $reason")
         font.Lack.Missing { c } => return .Some("${j.fonts[at].name} has no ${quoted(c)}")
         font.Lack.Script { c } => return .Some("only a browser can put ${quoted(c)} next to other characters")
     }
+    j.fonts[at].used = move used
     let first = j.anim.comp.shapes.len().to_u32()
     let seg = geom.Contour.new()
     let cursor = geom.Cursor {}

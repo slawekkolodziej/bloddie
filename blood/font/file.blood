@@ -37,6 +37,12 @@ priv const T_GSUB: u32 = 0x4753_5542
 /// The tags that WOFF2 has numbers for, in their order.
 priv const KNOWN: str = "cmapheadhheahmtxmaxpnameOS/2postcvt fpgmglyflocaprepCFF VORGEBDTEBLCgasphdmxkernLTSHPCLTVDMXvheavmtxBASEGDEFGPOSGSUBEBSCJSTFMATHCBDTCBLCCOLRCPALSVG sbixacntavarbdatblocbslncvarfdscfeatfmtxfvargvarhstyjustlcarmortmorxopbdproptrakZapfSilfGlatGlocFeatSill"
 
+priv const COLLECTION: u32 = 0x7474_6366
+priv const MOST_FONTS: u32 = 256
+
+/// How many fonts are in a file. They share most of what is in it.
+pub fn count(data: [u8]) -> u32 { if long(data, 0) == COLLECTION { std.num.min(long(data, 8), MOST_FONTS) } else { 1 } }
+
 /// What has to be unpacked before `open`, in the order in which it wants it.
 pub fn packed(data: [u8]) -> Vec<Packed> fails { Error } {
     let all: Vec<Packed> = []
@@ -67,7 +73,7 @@ priv fn woff_count(data: [u8]) -> u32 fails { Error } {
 priv fn woff2_tables(data: [u8]) -> (Vec<Table>, u64) fails { Error } {
     let n = word(data, 12)
     if n > MOST_TABLES { fail Error { reason: "it is damaged" } }
-    if long(data, 4) == 0x7474_6366 { fail Error { reason: "it is a collection of fonts" } }
+    if long(data, 4) == COLLECTION { fail Error { reason: "it is a packed collection of fonts" } }
     let at: u64 = 48
     let from: u64 = 0
     let all: Vec<Table> = []
@@ -101,11 +107,13 @@ priv fn base128(data: [u8], mut at: u64) -> u32 {
 }
 
 /// Finds the tables. `unpacked` is what `packed` has asked for, one after the other, and gets behind the file.
-priv fn directory(mut data: Vec<u8>, unpacked: [u8]) -> Vec<Table> fails { Error } {
+/// `which` counts the fonts of a collection.
+priv fn directory(mut data: Vec<u8>, unpacked: [u8], which: u32) -> Vec<Table> fails { Error } {
     if data.len() > MOST_BYTES || unpacked.len() > MOST_BYTES { fail Error { reason: "it is too large" } }
     let all: Vec<Table> = []
     let start = data.len()
-    let kind = long(data, 0)
+    let head: u64 = if long(data, 0) == COLLECTION { long(data, 12 + which.to_u64() * 4).to_u64() } else { 0 }
+    let kind = long(data, head)
     if kind == WOFF {
         for i in 0..woff_count(data)? {
             let at = 44 + i.to_u64() * 20
@@ -117,11 +125,11 @@ priv fn directory(mut data: Vec<u8>, unpacked: [u8]) -> Vec<Table> fails { Error
         let (tables, _) = woff2_tables(data)?
         for t in tables { all.push(Table { at: t.at + start, ..t }) }
     } else if kind == 0x0001_0000 || kind == 0x4F54_544F || kind == 0x7472_7565 {
-        for i in 0..std.num.min(word(data, 4), MOST_TABLES) {
-            let at = 12 + i.to_u64() * 16
+        for i in 0..std.num.min(word(data, head + 4), MOST_TABLES) {
+            let at = head + 12 + i.to_u64() * 16
             all.push(Table { tag: long(data, at), at: long(data, at + 8).to_u64(), len: long(data, at + 12).to_u64(), how: 0 })
         }
-    } else if kind == 0x7474_6366 { fail Error { reason: "it is a collection of fonts" } } else { fail Error { reason: "it is no font file" } }
+    } else { fail Error { reason: "it is no font file" } }
     data.append_copy(std.slice.to_vec(unpacked))
     all
 }

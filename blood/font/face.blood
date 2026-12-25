@@ -28,8 +28,9 @@ pub struct Card {
     pub weights: Option<(u32, u32)>
 }
 
-pub fn open(move data: Vec<u8>, unpacked: [u8]) -> Face fails { Error } {
-    let tables = directory(mut data, unpacked)?
+/// Font `which` of a file, which is 0 for all but collections.
+pub fn open(move data: Vec<u8>, unpacked: [u8], which: u32) -> Face fails { Error } {
+    let tables = directory(mut data, unpacked, which)?
     let f = Face { data, tables, units: 0.0, glyphs: 0, wide: 0, outlines: .Glyf, chars: 0, cff: no_cff() }
     f.units = word(table(f, T_HEAD), 18).to_f32()
     f.glyphs = word(table(f, T_MAXP), 4)

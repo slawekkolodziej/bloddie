@@ -1,13 +1,14 @@
 import { expect, test, type ConsoleMessage, type Page } from '@playwright/test'
 import vue from '@vitejs/plugin-vue'
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { build, createServer, type InlineConfig } from 'vite'
+import { build, createServer, preview, type InlineConfig } from 'vite'
 import { convert } from '../../core/src/apart.ts'
 import { compile, plan, scriptNeeds, type Compiled } from '../../core/src/compiled.ts'
 import type {} from '../../core/src/element.ts'
 import type { Attributes } from '../../core/src/elements.ts'
 import { loader } from '../../core/src/images.ts'
 import { conflict, follow } from '../../core/src/scripts.ts'
+import { font, sign } from '../../core/test/font.ts'
 import { kinds, watch } from '../../core/test/page.ts'
 import { serve } from '../../core/test/serve.ts'
 import { apart } from './pixels.ts'
@@ -357,5 +358,51 @@ test('development shows what a build will, and a build says what became of each'
   expect(text).toMatch(/hero\.json: compiled for raster, [\d.]+ KB -> [\d.]+ KB, picture/)
   expect(text).toMatch(/hero\.json: compiled for canvas/)
   expect(text).toMatch(/hero\.json is not compiled: it has a theme/)
+  rmSync(root, { recursive: true })
+})
+
+test('text in fonts of the project goes where the engine puts it, and slots keep their values', async ({ page }, info) => {
+  const root = info.outputPath('site') + '/'
+  mkdirSync(root + 'fonts', { recursive: true })
+  writeFileSync(root + 'fonts/sample.woff2', font({}, 'woff2'))
+  const slotted = { slots: { ink: { p: { a: 0, k: [0, 0.4, 1] } } } }
+  const text = { ...sign('AV xA VAV AxxA', { doc: { sz: [180, 150], ps: [0, -60], j: 2, lh: 45, s: 40 } }), ...slotted }
+  text.layers.push({ ...text.layers[0], ty: 4, shapes: [{ ty: 'gr', it: [{ ty: 'rc', p: { a: 0, k: [90, -70] }, s: { a: 0, k: [60, 20] }, r: { a: 0, k: 0 } }, { ty: 'fl', c: { sid: 'ink' }, o: { a: 0, k: 100 } }, { ty: 'tr' }] }] } as any)
+  // The engine only knows what is in the animation or on the machine.
+  const live = structuredClone(text)
+  Object.assign(live.fonts.list[0]!, { origin: 3, fPath: `data:font/ttf;base64,${font().toString('base64')}` })
+  const tag = (name: string, more = '') => `<!doctype html><body style="margin:0"><bloddie-player src="./${name}.json" style="width:400px;height:400px" ${more}></bloddie-player>`
+  for (const [name, it] of Object.entries({ text, live })) writeFileSync(`${root}${name}.json`, JSON.stringify(it))
+  writeFileSync(root + 'text.html', tag('text'))
+  writeFileSync(root + 'live.html', tag('live', 'render="engine"'))
+  writeFileSync(root + 'change.html', tag('text', 'id="it"') + `<script type="module">document.querySelector('#it').player.setSlot('ink', { k: [1, 0, 0] })</script>`)
+  const { default: bloddie } = (await import('../dist/index.js' as string)) as typeof import('../src/index.ts')
+  const said: string[] = []
+  const say = (text: string) => void said.push(text)
+  const logger = { info: say, warn: say, warnOnce: say, error: () => {}, clearScreen: () => {}, hasErrorLogged: () => false, hasWarned: false }
+  const plugins = [bloddie({ css: false, fonts: './fonts' })]
+  await build({ root, configFile: false, customLogger: logger, cacheDir: root + 'cache', build: { rollupOptions: { input: ['text', 'live', 'change'].map((name) => `${root}${name}.html`) } }, plugins })
+  const lines = said.join('\n')
+  expect(lines).toMatch(/text\.json: compiled for raster, .*, text from sample\.woff2, slots stay as they are in the file/)
+  expect(lines).toMatch(/text\.json: engine, .* not compiled: a script needs it for setSlot\(\)/)
+  // Its first picture would have a font that the engine does not have.
+  expect(readFileSync(root + 'dist/change.html', 'utf8')).not.toMatch(/<img[^>]*data-still/)
+  expect(readFileSync(root + 'dist/live.html', 'utf8')).toMatch(/<img[^>]*data-still/)
+  const server = await preview({ root, configFile: false, logLevel: 'error', preview: { host: '127.0.0.1', port: 0 } })
+  try {
+    const shots: Buffer[] = []
+    for (const name of ['text', 'live']) {
+      await page.goto(`${server.resolvedUrls!.local[0]}${name}.html`)
+      await ready(page)
+      await page.evaluate(() => document.querySelector('bloddie-player')!.player!.seek(30))
+      await page.waitForTimeout(500)
+      shots.push(await page.screenshot())
+    }
+    const { mean, visible } = await apart(page, shots[0]!, shots[1]!)
+    expect(mean).toBeLessThan(0.5)
+    expect(visible).toBeLessThan(0.003)
+  } finally {
+    await server.close()
+  }
   rmSync(root, { recursive: true })
 })

@@ -23,7 +23,7 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
   let emit: Rolldown.PluginContext
   /** Files of tags in HTML, in development. */
   const shown = new Set<string>()
-  const all = choices(options, () => ({ root: config.root, cache: join(config.cacheDir, 'bloddie'), warn: (text) => config.logger.warn(text) }))
+  const all = choices(options, () => ({ root: config.root, cache: join(config.cacheDir, 'bloddie'), call: 'bloddie', warn: (text) => config.logger.warn(text) }))
 
   function say() {
     const lines = all.report()

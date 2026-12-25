@@ -10,16 +10,16 @@ import { deflateRawSync } from 'node:zlib'
 import { buildFor, BUILDS, partsOf } from '../../tiny/parts.ts'
 import { convert } from './apart.ts'
 import type { ConvertOptions, Film } from './convert.ts'
-import type { FontFile } from './fonts.ts'
+import type { FontFile, FontUse } from './fonts.ts'
 import { keep } from './images.ts'
 import { asksToCompile, type Attributes, type Backend, type Render } from './elements.ts'
 import { mention, type Said } from './scripts.ts'
 
-/** A file for them, packed as they read it, with the fonts that the option has given it, or why there is none. */
-export type Compiled = { film: Film; fonts?: FontFile[]; problem?: undefined } | { film?: undefined; fonts?: undefined; problem: string }
+/** A file for them, packed as they read it, or why there is none, and what fonts it needs that did not come with it. */
+export type Compiled = ({ film: Film; problem?: undefined } | { film?: undefined; problem: string }) & { fonts?: FontUse[] }
 
 /** What all animations of a page are played with that are not CSS. */
-export type Plan = { backend: Backend; build: string; compiled: Compiled[]; notes: (string | undefined)[] } | { backend: 'engine'; reasons: string[] }
+export type Plan = { backend: Backend; build: string; compiled: Compiled[]; notes: (string | undefined)[] } | { backend: 'engine'; compiled: Compiled[]; reasons: string[] }
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url))
 /** The page's side of the player and its element, a worker for each backend, and the wasm of each build. */
@@ -37,7 +37,7 @@ export async function compile(source: Uint8Array, cache: string, load: NonNullab
     const { images, data, facts, problem, fonts, among } = JSON.parse(readFileSync(kept, 'utf8'))
     // Images in files of their own can change without the animation, and so can fonts.
     if ((among ?? listed) === listed && (await Promise.all(Object.entries(images).map(async ([path, hash]) => hashOf((await load(path)) ?? '') === hash))).every(Boolean)) {
-      return problem ? { problem } : { film: { data: Buffer.from(data, 'base64'), facts }, fonts }
+      return { ...(problem ? { problem } : { film: { data: Buffer.from(data, 'base64'), facts } }), ...(fonts && { fonts }) }
     }
   } catch {
     // The first time.
@@ -57,11 +57,11 @@ export async function compile(source: Uint8Array, cache: string, load: NonNullab
       },
     })
     if (fonts) among = listed
-    done = film ? { film: { ...film, data: deflateRawSync(film.data, { level: 9 }) }, ...(fonts?.length && { fonts }) } : { problem: filmProblem! }
+    done = { ...(film ? { film: { ...film, data: deflateRawSync(film.data, { level: 9 }) } } : { problem: filmProblem! }), ...(fonts?.length && { fonts }) }
   } catch (error) {
     done = { problem: (error as Error).message }
   }
-  keep(kept, JSON.stringify({ images, among, ...(done.film ? { data: Buffer.from(done.film.data).toString('base64'), facts: done.film.facts, fonts: done.fonts } : { problem: done.problem }) }))
+  keep(kept, JSON.stringify({ images, among, fonts: done.fonts, ...(done.film ? { data: Buffer.from(done.film.data).toString('base64'), facts: done.film.facts } : { problem: done.problem }) }))
   return done
 }
 
@@ -104,18 +104,18 @@ interface Page {
  * engine, all get it, and where one needs the rasterizer, no canvas is worth its download.
  */
 export async function plan(all: { name: string; attributes: Attributes; compile(): Promise<Compiled> }[], { render, needs }: Page): Promise<Plan> {
-  const engine = (who: number, why: string): Plan => ({ backend: 'engine', reasons: all.map((_, i) => (i === who || who < 0 ? why : `${all[who]!.name} on the same page needs the engine: ${why}`)) })
+  const compiled: Compiled[] = []
+  const engine = (who: number, why: string): Plan => ({ backend: 'engine', compiled, reasons: all.map((_, i) => (i === who || who < 0 ? why : `${all[who]!.name} on the same page needs the engine: ${why}`)) })
   if (needs) return engine(-1, needs)
   // All that is quick first.
   for (const [i, { attributes }] of all.entries()) {
     const why = attributesNeed(attributes) ?? (render === 'engine' && !asksToCompile(attributes) ? 'the option says so' : undefined)
     if (why) return engine(i, why)
   }
-  const compiled: Compiled[] = []
   for (const [i, { compile }] of all.entries()) {
     const it = await compile()
-    if (!it.film) return engine(i, it.problem)
     compiled.push(it)
+    if (!it.film) return engine(i, it.problem)
   }
   return { ...together(compiled.map(({ film }) => film!), all.map(({ attributes }) => (asksToCompile(attributes) ? attributes.render : render) as Backend)), compiled }
 }
