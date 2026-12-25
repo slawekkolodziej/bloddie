@@ -162,14 +162,12 @@ test('from page to page without a new start, animations go on where they can', a
 
 /** As the README has it. */
 const component = (file: string, id: string) => `import { useState } from 'react'
-import { markup } from '@bloddie/astro/markup'
+import { Bloddie } from 'bloddie/react'
 import animation from './anim/${file}.json?bloddie&render=raster'
-
-const html = { __html: markup(animation, { id: '${id}', autoplay: true, loop: true }) }
 
 export default function Hero() {
   const [count, setCount] = useState(0)
-  return <><div style={{ width: 200 }} dangerouslySetInnerHTML={html} suppressHydrationWarning /><button onClick={() => setCount(count + 1)}>${id} {count}</button></>
+  return <><Bloddie src={animation} id="${id}" autoplay loop style={{ width: 200 }} /><button onClick={() => setCount(count + 1)}>${id} {count}</button></>
 }
 `
 const islands = { 'src/Hero.jsx': component('orbit', 'hero'), 'src/Later.jsx': component('line', 'later') }
@@ -189,7 +187,7 @@ test('islands of React play compiled files, with the same player as components',
   await expect(tab.getByRole('button', { name: 'hero 1' })).toBeVisible()
   expect(await tab.evaluate(() => (window as any).before === document.querySelector('#hero'))).toBe(true)
   // The picture is there without any script.
-  expect(readFileSync(`${root}dist/island.html`, 'utf8')).toMatch(/<bloddie-player [^>]*id="hero"[^>]*><img data-still/)
+  expect(readFileSync(`${root}dist/island.html`, 'utf8')).toMatch(/<bloddie-player [^>]*id="hero"[^>]*>\s*<img data-still/)
   await tab.goto(`${host.url}island`)
   await expect.poll(() => kinds(tab)).toEqual([['hero', 'compiled']])
   expect(wrong).toEqual([])

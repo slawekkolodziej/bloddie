@@ -16,6 +16,62 @@ the file arrives. Every option below is an attribute in kebab-case: `frame-rate=
 `segment="10,60"`, `align="0.5 1"`. The element fires `ready`, `loop`, `complete`, `frame` and `error`
 as events with the value in `detail`, and `element.player` is the `Player` behind it.
 
+## React, Vue and Svelte
+
+A component for each, with the options below as props and the events `ready`, `loop`, `complete`, `frame` and `error`, whose handlers get the value itself. `src` is a URL, or what a
+[plugin](../vite) makes of a file: compiled, CSS, or for the engine. All other props go to the element. Give `width` and `height` with a URL, so that nothing moves when the file arrives.
+
+React 18 and 19, also in server components:
+
+```jsx
+import { Bloddie } from 'bloddie/react'
+
+const hero = useRef(null)
+
+<Bloddie src="/hello.json" autoplay loop width={400} height={300} ref={hero} className="hero" onComplete={() => next()} />
+<button onClick={() => hero.current.player.seek(0)}>Again</button>
+```
+
+Vue 3.5:
+
+```vue
+<script setup>
+import { useTemplateRef } from 'vue'
+import { Bloddie } from 'bloddie/vue'
+
+const hero = useTemplateRef('hero')
+</script>
+
+<template>
+  <Bloddie src="/hello.json" autoplay loop :width="400" :height="300" ref="hero" class="hero" @complete="next" />
+  <button @click="hero.player.seek(0)">Again</button>
+</template>
+```
+
+Svelte 5:
+
+```svelte
+<script>
+  import { Bloddie } from 'bloddie/svelte'
+
+  let hero = $state()
+</script>
+
+<Bloddie src="/hello.json" autoplay loop width={400} height={300} bind:element={hero} class="hero" oncomplete={next} />
+<button onclick={() => hero.player.seek(0)}>Again</button>
+```
+
+- `ref` in React and `bind:element` in Svelte give the `<bloddie-player>`, with `play()`, `pause()` and `stop()`, and the `Player` in `player`. In Vue the ref has `player`, and the
+  element in `$el`.
+- Another prop changes the animation while it plays. `autoplay`, `preload` and `priority` only count at the start: use `play()` and `pause()` later. Another `src` is a new element.
+- On a server they write the picture of the first frame, if a plugin has made one. The animation does not wait for the framework, so it may be over before that listens: `ready` is told
+  later then, but `complete`, `loop` and `error` are not.
+- Listening to `frame` costs a message per frame, and none while there is no handler.
+
+**With one of the plugins, an import brings its player, and the component brings none.** So compiled files and CSS never load the engine because of it. There a URL needs one line more,
+once, in code that runs in browsers: `import 'bloddie/element'`. The console says so if it is missing. A page can only have one player, so that line and compiled imports exclude each other,
+and the build says that, too.
+
 ## From JavaScript
 
 ```js

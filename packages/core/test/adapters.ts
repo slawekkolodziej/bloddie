@@ -45,8 +45,8 @@ const files = {
       { ty: 'rc', p: { a: 0, k: [100, 100] }, s: { a: 0, k: [120, 120] }, r: { a: 0, k: 0 } }, { ty: 'st', c: { a: 0, k: [0, 0, 0] }, o: { a: 0, k: 100 }, w: { sid: 'size' }, lc: 1, lj: 1 }, { ty: 'fl', c: { sid: 'ink' }, o: { a: 0, k: 100 } }, { ty: 'tr' },
     ] }] }],
   },
-  // Layer styles are not compiled.
-  odd: { ...hero, layers: hero.layers.map((layer: object) => ({ ...layer, sy: [{ ty: 0, s: { a: 0, k: 9 }, c: { a: 0, k: [1, 0, 0, 1] } }] })) },
+  // Satin is not compiled.
+  odd: { ...hero, layers: hero.layers.map((layer: object) => ({ ...layer, sy: [{ ty: 6, s: { a: 0, k: 9 }, d: { a: 0, k: 9 }, a: { a: 0, k: 9 }, o: { a: 0, k: 50 }, bm: { a: 0, k: 1 }, c: { a: 0, k: [1, 0, 0, 1] } }] })) },
   // Takes a module of the engine.
   blur: { ...hero, layers: hero.layers.map((layer: object, i: number) => (i ? layer : { ...layer, ef: [blur] })) },
 }

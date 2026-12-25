@@ -145,6 +145,8 @@ time, and no score is further off than 0.5. The canvas has no worse verdict eith
 | The same with them | 332 | 2,466 | 644 | 3,442 |
 | Mattes by brightness, without those fonts | 332 | 2,451 | 647 | 3,430 |
 | The same with them | 333 | 2,472 | 648 | 3,453 |
+| Layer styles, without those fonts | 336 | 2,460 | 649 | 3,445 |
+| The same with them | 337 | 2,481 | 650 | 3,468 |
 
 Five files of the first line had fitted by mistake: they have only some of their letters, and the others were left out without a word.
 
@@ -215,3 +217,7 @@ image in the comparison has the shape of the file, on the side of the engine cro
 what is below it with its own opacity and then adds its part, which is exactly the brightness of what the engine would have there. A layer with a gradient over it, the usual way to a soft
 matte, keeps its shape and gets the brightness of the gradient. What casts a shadow, has a blend mode or is an image stays with the engine, unless all of it is white. 11 of 12 files fit; the other
 has a line that is a dot for a moment.
+
+**Layer styles.** They are drawn with what players have already (`blood/precompile/styles.blood`). A line around a layer is a line along each of its paths, twice as wide and below them; where
+something cuts the layer, the cut moves out by as much. What shades a layer from within is the layer in one color, less its own shadow, on top. A shadow that multiplies is a layer of its
+own below. A choked edge is a line taken away. Of 19 files 14 fit. Satin, spread shadows, lines around images and around some combinations of masks stay with the engine.

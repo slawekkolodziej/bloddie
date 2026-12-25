@@ -1,0 +1,414 @@
+/// Layer styles in terms that players of compiled files know. A line around a layer is lines along its paths, wide enough
+/// to stick out below it. What shades a layer from within is the layer once more in one color, less its shadow, on top.
+/// A shadow that blends with what is below the layer is a layer of its own there.
+namespace precompile
+
+/// How large a list may get by that: a style takes the layer up to three times.
+priv const MOST_OPS: u64 = 20000
+
+pub fn restyle(mut l: dlist.List) {
+    let any = false
+    for i in 0..l.fx.len() {
+        // Below the layer, but on nothing else, there is nothing to blend with.
+        if l.fx[i] is .Shadow { kind: .Under, color, dx, dy, size, gain, same, .. } { l.fx[i] = .Shadow { kind: .Under, color, dx, dy, size, gain, blend: .Normal, same } }
+        if is_style(l.fx[i]) { any = true }
+    }
+    if !any { return }
+    let i: u64 = 0
+    // Layers in others come first.
+    while i < l.ops.len() && l.ops.len() < MOST_OPS {
+        if l.ops[i] is .Pop { fx, .. } {
+            let some = false
+            for k in fx.at..fx.at + fx.len { if is_style(l.fx[k]) { some = true } }
+            if some { i = styled(mut l, i) }
+        }
+        i += 1
+    }
+}
+
+priv fn is_style(x: dlist.Fx) -> bool {
+    if x is .Shadow { kind, size, gain, .. } {
+        // No player has a gain, which is how a shadow spreads.
+        match kind { .Below | .Outline | .Center => true, .Choke => size > 0.0, .Inner => gain <= 1.0, _ => false }
+    } else { false }
+}
+
+/// Draws the styles of the layer that ends at `end`, unless one cannot be. Answers where it ends then.
+priv fn styled(mut l: dlist.List, end: u64) -> u64 {
+    let .Pop { alpha, blend, fx, bounds } = l.ops[end] else { return end }
+    let start = start_of(l.ops, end)
+    let now = std.slice.to_vec(l.ops[start + 1..end])
+    // Something with the same opacity, but maybe simpler, but for an edge that is `inset` further out.
+    let (mold, inset) = (now.clone(), 0.0f32)
+    let all = std.slice.to_vec(l.fx[fx.at.to_u64()..fx.at.to_u64() + fx.len.to_u64()])
+    let left: Vec<dlist.Fx> = []
+    let below: Vec<(Vec<dlist.Op>, dlist.Blend)> = []
+    for x in all {
+        if !is_style(x) { left.push(x); continue }
+        let .Shadow { kind, color, dx, dy, size, blend: mode, .. } = x else { continue }
+        if left.len() > 0 || inset > 0.0 && kind != .Outline {
+            if left.len() > 0 { now = grouped(mut l, now, left, 1.0, .Normal) }
+            left.clear()
+            mold = now.clone()
+            inset = 0.0
+        }
+        match kind {
+            .Outline => {
+                // Around something that has no size yet, the engine draws nothing.
+                if size > geom.max(l.width.to_f32(), l.height.to_f32()) * 20.0 { size = 0.0 }
+                let .Some(line) = outlined(mut l, mold, geom.max(size - inset, 0.0), color, false) else { return end }
+                for op in now { line.push(op) }
+                now = move line
+                mold = now.clone()
+                inset = 0.0
+            }
+            // An edge that moves inward is less by such a line.
+            .Choke => {
+                inset = size
+                // Lines around several shapes would go through others. If it is less than a pixel nobody sees it.
+                let shapes: u64 = 0
+                for op in mold { if op is .Fill { .. } { shapes += 1 } }
+                if shapes > 1 && size <= geom.max(l.width.to_f32(), l.height.to_f32()) / SIDE { continue }
+                if shapes > 1 { return end }
+                let .Some(line) = outlined(mut l, mold, size, dlist.Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 }, true) else { return end }
+                for op in grouped(mut l, line, [], 1.0, .DstOut) { now.push(op) }
+            }
+            .Inner | .Center => {
+                let ink = dlist.Color { a: 1.0, ..color }
+                let light = if kind == .Center && size > 0.0 {
+                    grouped(mut l, mold, [cast_in(ink, dx, dy, size)], 1.0, .Normal)
+                } else if painted_in(mut l, mold, ink) is .Some(ops) { ops } else { grouped(mut l, mold, [cast_in(ink, 0.0, 0.0, 0.0)], 1.0, .Normal) }
+                if kind == .Inner { for op in grouped(mut l, mold, [cast_in(ink, dx, dy, size)], 1.0, .DstOut) { light.push(op) } }
+                // Only where the layer is.
+                if mode != .Normal && kind == .Center && size > 0.0 {
+                    light.push(.Push { bounds })
+                    for op in mold { light.push(op) }
+                    light.push(.PopMatte { mode: .Alpha })
+                }
+                for op in grouped(mut l, light, [], color.a, if mode == .Normal { .Atop } else { mode }) { now.push(op) }
+            }
+            _ => below.push((grouped(mut l, mold, [cast_in(color, dx, dy, size)], 1.0, .Normal), mode))
+        }
+    }
+    let fx = kept_fx(mut l, left)
+    let ops = (move head_of(l.ops, start))
+    let after = std.slice.to_vec(l.ops[end + 1..])
+    let more: u64 = 0
+    if below.len() > 0 {
+        // The layer itself is around it, and what its place is.
+        let (from, to) = (start, end)
+        while from > 0 && to + 1 < l.ops.len() && l.ops[from - 1] is .PushClip { path, .. } && path.pts.len == 0 && path.verbs.len > 0 && l.ops[to + 1] is .PopClip { from -= 1; to += 1 }
+        if from == 0 || to + 1 >= l.ops.len() || !(l.ops[from - 1] is .Push { .. }) { return end }
+        let .Pop { alpha: fade, fx: none, bounds: b, .. } = l.ops[to + 1] else { return end }
+        if none.len > 0 || alpha < 0.998 { return end }
+        ops.truncate(from - 1)
+        for (shadow, mode) in below {
+            for k in from - 1..start { ops.push(l.ops[k]) }
+            for op in shadow { ops.push(op) }
+            for k in end + 1..to + 1 { ops.push(l.ops[k]) }
+            ops.push(.Pop { alpha: fade, blend: mode, fx: none, bounds: b })
+        }
+        for k in from - 1..start { ops.push(l.ops[k]) }
+    }
+    ops.push(.Push { bounds })
+    for op in now { ops.push(op) }
+    more = ops.len()
+    ops.push(.Pop { alpha, blend, fx, bounds })
+    for op in after { ops.push(op) }
+    l.ops = move ops
+    more
+}
+
+priv fn cast_in(color: dlist.Color, dx: f32, dy: f32, size: f32) -> dlist.Fx { .Shadow { kind: .Alone, color, dx, dy, size } }
+
+priv fn kept_fx(mut l: dlist.List, all: Vec<dlist.Fx>) -> dlist.Span {
+    let at = l.fx.len().to_u32()
+    for x in all { l.fx.push(x) }
+    dlist.Span { at, len: all.len().to_u32() }
+}
+
+priv fn grouped(mut l: dlist.List, ops: Vec<dlist.Op>, fx: Vec<dlist.Fx>, alpha: f32, blend: dlist.Blend) -> Vec<dlist.Op> {
+    let bounds = geom.Rect { x0: -1e6, y0: -1e6, x1: 1e6, y1: 1e6 }
+    let out: Vec<dlist.Op> = [.Push { bounds }]
+    for op in ops { out.push(op) }
+    out.push(.Pop { alpha, blend, fx: kept_fx(mut l, fx), bounds })
+    out
+}
+
+/// All of `ops` in one color, opaque where there is anything, if they only have paths.
+priv fn painted_in(mut l: dlist.List, ops: Vec<dlist.Op>, ink: dlist.Color) -> Option<Vec<dlist.Op>> {
+    let out: Vec<dlist.Op> = []
+    let i: u64 = 0
+    while i < ops.len() {
+        let op = ops[i]
+        match op {
+            .Push { .. } => {
+                let end = end_of(ops, i)
+                if ops[end] is .PopMatte { .. } { while i < end { out.push(ops[i]); i += 1 } }
+                out.push(ops[i])
+            }
+            .Image { .. } | .PopMap { .. } => return .None
+            .Pop { alpha, blend, fx, bounds } => {
+                if fx.len > 0 || blend != .Normal && alpha < 0.998 { return .None }
+                out.push(.Pop { alpha: 1.0, blend, fx, bounds })
+            }
+            .Fill { path, rule, paint, blend, bounds } => {
+                if blend != .Normal && blend != .DstOut && blend != .DstIn { return .None }
+                if blend != .Normal && !is_solid(l, paint) { return .None }
+                out.push(.Fill { path, rule, paint: l.add_paint(.Solid { color: ink }), blend, bounds })
+            }
+            _ => out.push(op)
+        }
+        i += 1
+    }
+    .Some(out)
+}
+
+/// Lines around all that `ops` draw, `size` wide, if that is only paths.
+priv fn outlined(mut l: dlist.List, ops: Vec<dlist.Op>, size: f32, color: dlist.Color, inward: bool) -> Option<Vec<dlist.Op>> {
+    let ink = l.add_paint(.Solid { color: dlist.Color { a: 1.0, ..color } })
+    let (out, solid): (Vec<dlist.Op>, bool) = ([], true)
+    if !around(mut l, ops, 0, ops.len(), Around { size, ink, full: false, scale: 1.0, inward }, mut out, mut solid) { return .None }
+    // It does not show through the layer.
+    if !solid && !inward {
+        let .Some(shape) = painted_in(mut l, ops, dlist.Color { a: 1.0, ..color }) else { return .None }
+        for op in grouped(mut l, shape, [], 1.0, .DstOut) { out.push(op) }
+        return .Some(grouped(mut l, out, [], color.a, .Normal))
+    }
+    .Some(if color.a > 0.998 { out } else { grouped(mut l, out, [], color.a, .Normal) })
+}
+
+/// What goes around things: how far, in which color, whether they are filled as well, and the scale that they have.
+/// `inward` is for what takes away: lines along all edges, whatever they cut.
+@derive(Copy)
+priv struct Around { size: f32, ink: u32, full: bool, scale: f32, inward: bool }
+
+@inline priv fn Around.width(a: Around) -> f32 { a.size * 2.0 / geom.max(a.scale, 1e-4) }
+
+/// What is cut has lines around it that are cut as well, that much further out. Only in corners that is not the same.
+priv fn around(mut l: dlist.List, ops: Vec<dlist.Op>, from: u64, to: u64, a: Around, mut out: Vec<dlist.Op>, mut solid: bool) -> bool {
+    let i = from
+    while i < to {
+        let end = end_of(ops, i)
+        match ops[i] {
+            .Fill { path, rule, paint, blend, bounds } => {
+                // Masks of a box that add to each other or make holes, whose edges are the same.
+                if (blend == .DstOut || blend == .DstIn) && i == from || blend == .DstIn && a.full { return false }
+                if blend != .Normal && blend != .Xor && blend != .DstOut && blend != .DstIn { return false }
+                if blend == .DstOut && a.full {
+                    less_hole(mut l, path, rule, bounds, a, mut out)
+                    i = end + 1
+                    continue
+                }
+                solid = solid && is_solid(l, paint)
+                put_line(mut l, path, rule, bounds, a, mut out)
+            }
+            .Push { bounds } => {
+                match ops[end] {
+                    .Pop { alpha, blend, fx, .. } => {
+                        if fx.len > 0 || blend != .Normal { return false }
+                        solid = solid && alpha > 0.998
+                        let cut = false
+                        let k = i + 1
+                        while k < end { k = end_of(ops, k); if ops[k] is .PopMatte { .. } { cut = true }; k += 1 }
+                        // A box behind a hole that is not larger looks like that.
+                        let last = if cut { start_of(ops, end - 1) } else { end }
+                        if cut && ops[end - 1] is .PopMatte { mode: .Alpha } && last == i + 2 && ops[i + 1] is .Fill { path: box, paint, blend: .Normal, .. } && holds_all(l, box, ops, last + 1, end - 1) {
+                            solid = solid && is_solid(l, paint)
+                            let any = true
+                            if !around(mut l, ops, last + 1, end - 1, a, mut out, mut any) { return false }
+                            solid = solid && any
+                        } else {
+                            out.push(ops[i])
+                            if !around(mut l, ops, i + 1, end, Around { full: a.full || cut && !a.inward, ..a }, mut out, mut solid) { return false }
+                            out.push(ops[end])
+                        }
+                    }
+                    .PopMatte { .. } if a.inward => { if !around(mut l, ops, i + 1, end, a, mut out, mut solid) { return false } }
+                    .PopMatte { mode: .Alpha } => {
+                        out.push(.Push { bounds })
+                        let any = true
+                        if !around(mut l, ops, i + 1, end, Around { full: true, ..a }, mut out, mut any) { return false }
+                        solid = solid && any
+                        out.push(ops[end])
+                    }
+                    _ => { return false }
+                }
+            }
+            .PushClip { path, rule, bounds } => {
+                if path.pts.len > 0 {
+                    // A box that is cut, as solids with masks are, has the shape of what cuts it.
+                    if ops[i + 1] is .Fill { path: box, paint, blend: .Normal, .. } && i + 2 == end && holds(l, box, path) {
+                        solid = solid && is_solid(l, paint)
+                        put_line(mut l, path, rule, bounds, a, mut out)
+                    } else if a.inward {
+                        if !around(mut l, ops, i + 1, end, a, mut out, mut solid) { return false }
+                        put_line(mut l, path, rule, bounds, a, mut out)
+                    } else {
+                        out.push(.Push { bounds })
+                        if !around(mut l, ops, i + 1, end, Around { full: true, ..a }, mut out, mut solid) { return false }
+                        out.push(.Push { bounds })
+                        put_line(mut l, path, rule, bounds, Around { full: true, ..a }, mut out)
+                        out.push(.PopMatte { mode: .Alpha })
+                        out.push(.Pop { alpha: 1.0, blend: .Normal, fx: dlist.Span { at: 0, len: 0 }, bounds })
+                    }
+                    i = end + 1
+                    continue
+                }
+                let n = std.slice.to_vec(l.nums[path.verbs.at.to_u64()..path.verbs.at.to_u64() + path.verbs.len.to_u64()])
+                if n[0] >= 0.0 && ops[i + 1] is .Fill { path: line, paint, .. } {
+                    // A line gets wider.
+                    n[0] += a.width()
+                    n[2] = 1.0
+                    solid = solid && is_solid(l, paint)
+                    put_pen(mut l, n, line, .NonZero, bounds, a.ink, .Normal, mut out)
+                    i = end + 1
+                    continue
+                }
+                if n[0] == dlist.NOTE_MASK {
+                    if n[2] == 0.0 || a.inward {
+                        if !around(mut l, ops, i + 1, end, a, mut out, mut solid) { return false }
+                    } else {
+                        let .PushClip { path: hole, .. } = ops[i + 1] else { return false }
+                        out.push(.Push { bounds })
+                        if !around(mut l, ops, i + 2, end - 1, Around { full: true, ..a }, mut out, mut solid) { return false }
+                        less_hole(mut l, hole, rule, bounds, a, mut out)
+                        out.push(.Pop { alpha: 1.0, blend: .Normal, fx: dlist.Span { at: 0, len: 0 }, bounds })
+                    }
+                    i = end + 1
+                    continue
+                }
+                let n = std.slice.to_vec(l.nums[path.verbs.at.to_u64()..path.verbs.at.to_u64() + path.verbs.len.to_u64()])
+                if n[0] >= 0.0 && ops[i + 1] is .Fill { path: line, paint, .. } {
+                    // A line gets wider.
+                    n[0] += a.width()
+                    n[2] = 1.0
+                    solid = solid && is_solid(l, paint)
+                    put_pen(mut l, n, line, .NonZero, bounds, a.ink, .Normal, mut out)
+                    i = end + 1
+                    continue
+                }
+                if n[0] == dlist.NOTE_MASK {
+                    if n[2] == 0.0 {
+                        if !around(mut l, ops, i + 1, end, a, mut out, mut solid) { return false }
+                    } else {
+                        let .PushClip { path: hole, .. } = ops[i + 1] else { return false }
+                        out.push(.Push { bounds })
+                        if !around(mut l, ops, i + 2, end - 1, Around { full: true, ..a }, mut out, mut solid) { return false }
+                        // The hole gets smaller.
+                        out.push(.Push { bounds })
+                        out.push(.Fill { path: hole, rule, paint: a.ink, blend: .Normal, bounds })
+                        put_pen(mut l, [a.width(), 1.0, 1.0, 4.0, 0.0], closed_path(mut l, hole), rule, bounds, a.ink, .DstOut, mut out)
+                        out.push(.Pop { alpha: 1.0, blend: .DstOut, fx: dlist.Span { at: 0, len: 0 }, bounds })
+                        out.push(.Pop { alpha: 1.0, blend: .Normal, fx: dlist.Span { at: 0, len: 0 }, bounds })
+                    }
+                    i = end + 1
+                    continue
+                }
+                let full = a.full
+                if n[0] == dlist.NOTE_FRAME && !a.inward {
+                    // So does the frame of a composition, with a line where something goes over it.
+                    let out_by = a.width() * 0.5
+                    let m = geom.Mat { a: n[3], b: n[4], c: n[5], d: n[6], tx: n[7], ty: n[8] }.mul(geom.Mat.translate(-out_by, -out_by))
+                    let at = l.nums.len().to_u32()
+                    for x in [n[0], n[1] + out_by * 2.0, n[2] + out_by * 2.0, m.a, m.b, m.c, m.d, m.tx, m.ty] { l.nums.push(x) }
+                    out.push(.PushClip { path: dlist.PathRef { verbs: dlist.Span { at, len: 9 }, pts: path.pts }, rule, bounds })
+                    full = true
+                } else {
+                    // Such a note is about one path, so the one that is filled has a note of its own.
+                    if (n[0] == dlist.NOTE_DRAW || n[0] == dlist.NOTE_GLYPH) && full {
+                        if ops[i + 1] is .Fill { path: inner, rule: way, .. } {
+                            out.push(ops[i])
+                            out.push(.Fill { path: inner, rule: way, paint: a.ink, blend: .Normal, bounds })
+                            out.push(ops[end])
+                        }
+                        full = false
+                    }
+                    out.push(ops[i])
+                }
+                let by = if n[0] == dlist.NOTE_DRAW || n[0] == dlist.NOTE_GLYPH || n[0] == dlist.NOTE_PLACE { (n[1] * n[4] - n[2] * n[3]).abs().sqrt() } else { 1.0 }
+                if !around(mut l, ops, i + 1, end, Around { scale: a.scale * by, full, ..a }, mut out, mut solid) { return false }
+                out.push(ops[end])
+            }
+            _ => { return false }
+        }
+        i = end + 1
+    }
+    true
+}
+
+/// Takes away a hole that has got smaller.
+priv fn less_hole(mut l: dlist.List, hole: dlist.PathRef, rule: dlist.FillRule, bounds: geom.Rect, a: Around, mut out: Vec<dlist.Op>) {
+    out.push(.Push { bounds })
+    out.push(.Fill { path: hole, rule, paint: a.ink, blend: .Normal, bounds })
+    let own = closed_path(mut l, hole)
+    put_pen(mut l, [a.width(), 1.0, 1.0, 4.0, 0.0], own, rule, bounds, a.ink, .DstOut, mut out)
+    out.push(.Pop { alpha: 1.0, blend: .DstOut, fx: dlist.Span { at: 0, len: 0 }, bounds })
+}
+
+/// Whether a box is around all paths there.
+priv fn holds_all(l: dlist.List, box: dlist.PathRef, ops: Vec<dlist.Op>, from: u64, to: u64) -> bool {
+    for k in from..to { if !(ops[k] is .Fill { path, .. } && holds(l, box, path)) { return false } }
+    true
+}
+
+priv fn is_solid(l: dlist.List, paint: u32) -> bool {
+    match l.paints[paint] {
+        .Solid { color } => color.a > 0.998
+        .Linear { stops, alpha, .. } | .Radial { stops, alpha, .. } => { for k in stops.at..stops.at + stops.len { if l.stops[k].color.a < 0.998 { return false } }; alpha > 0.998 }
+        _ => false
+    }
+}
+
+/// Whether a box is around all of a path.
+priv fn holds(l: dlist.List, box: dlist.PathRef, path: dlist.PathRef) -> bool {
+    if box.pts.len != 4 { return false }
+    let (r, q) = (geom.NOWHERE, geom.NOWHERE)
+    for i in 0..box.pts.len { r = r.include(l.path.pts[box.pts.at + i]) }
+    for i in 0..4u32 {
+        let (a, b) = (l.path.pts[box.pts.at + i], l.path.pts[box.pts.at + (i + 1) % 4])
+        if (a.x - b.x).abs() > 0.01 && (a.y - b.y).abs() > 0.01 { return false }
+    }
+    for i in 0..path.pts.len { q = q.include(l.path.pts[path.pts.at + i]) }
+    q.x0 >= r.x0 - 0.5 && q.y0 >= r.y0 - 0.5 && q.x1 <= r.x1 + 0.5 && q.y1 <= r.y1 + 0.5
+}
+
+/// A line all around a shape.
+priv fn put_line(mut l: dlist.List, path: dlist.PathRef, rule: dlist.FillRule, bounds: geom.Rect, a: Around, mut out: Vec<dlist.Op>) {
+    if a.full { out.push(.Fill { path, rule, paint: a.ink, blend: .Normal, bounds }) }
+    let own = closed_path(mut l, path)
+    put_pen(mut l, [a.width(), 1.0, 1.0, 4.0, 0.0], own, rule, bounds, a.ink, .Normal, mut out)
+}
+
+/// The path with all ends joined, which a fill does by itself.
+priv fn closed_path(mut l: dlist.List, path: dlist.PathRef) -> dlist.PathRef {
+    let verbs = std.slice.to_vec(l.path.verbs[path.verbs.at.to_u64()..path.verbs.at.to_u64() + path.verbs.len.to_u64()])
+    let (closed, open): (Vec<geom.Verb>, bool) = ([], false)
+    for v in verbs {
+        if v == .Move && open { closed.push(.Close) }
+        open = v != .Close && v != .Move
+        closed.push(v)
+    }
+    if open { closed.push(.Close) }
+    if closed.len() == verbs.len() { return path }
+    let at = l.path.verbs.len().to_u32()
+    for v in closed { l.path.verbs.push(v) }
+    dlist.PathRef { verbs: dlist.Span { at, len: closed.len().to_u32() }, pts: path.pts }
+}
+
+priv fn put_pen(mut l: dlist.List, pen: Vec<f32>, path: dlist.PathRef, rule: dlist.FillRule, bounds: geom.Rect, ink: u32, blend: dlist.Blend, mut out: Vec<dlist.Op>) {
+    let at = l.nums.len().to_u32()
+    for x in pen { l.nums.push(x) }
+    out.push(.PushClip { path: dlist.PathRef { verbs: dlist.Span { at, len: pen.len().to_u32() }, pts: dlist.Span { at: 0, len: 0 } }, rule: .NonZero, bounds })
+    out.push(.Fill { path, rule, paint: ink, blend, bounds })
+    out.push(.PopClip)
+}
+
+/// Whether there is still one after `restyle`.
+pub fn styles_left(l: dlist.List) -> bool {
+    for op in l.ops {
+        let .Pop { fx, .. } = op else { continue }
+        for k in fx.at..fx.at + fx.len { if l.fx[k] is .Shadow { kind, .. } && kind != .Under && kind != .Alone { return true } }
+    }
+    false
+}
