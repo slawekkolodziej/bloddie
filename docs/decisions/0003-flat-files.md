@@ -140,6 +140,7 @@ time, and no score is further off than 0.5. The canvas has no worse verdict eith
 | All above | 329 of 352 | 2,394 of 2,647 | 636 of 678 | 3,359 of 3,677 |
 | Text in fonts, slots with their values | 328 | 2,434 | 640 | 3,402 |
 | The same with the free fonts that files ask for | 329 | 2,455 | 641 | 3,425 |
+| Slots and themes that change colors, without those fonts | 328 | 2,434 | 640 | 3,402 |
 
 Five files of the first line had fitted by mistake: they have only some of their letters, and the others were left out without a word.
 
