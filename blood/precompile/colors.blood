@@ -51,7 +51,7 @@ priv fn same_steps(a: Vec<Recoloring>, b: Vec<Recoloring>) -> bool {
 /// How large all of them are, copies included.
 pub fn Tints.every(t: Tints) -> Vec<model.Image> {
     let all = t.sizes.clone()
-    for x in t.all { all.push(t.sizes[x.image].clone()) }
+    for x in t.all { all.push(t.sizes[x.image]) }
     all
 }
 

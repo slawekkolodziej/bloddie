@@ -1,0 +1,33 @@
+namespace precompile
+
+/// A layer that moves, turns and is half its size, with styles.
+priv fn dressed(shapes: str, styles: str, more: str) -> str {
+    let place = "\"ks\":{\"a\":{\"a\":0,\"k\":[50,50]},\"p\":{\"a\":0,\"k\":[50,50]},\"r\":{\"a\":0,\"k\":30},\"s\":{\"a\":1,\"k\":[{\"t\":0,\"s\":[50,50],\"o\":{\"x\":[0.3],\"y\":[0]},\"i\":{\"x\":[0.7],\"y\":[1]}},{\"t\":9,\"s\":[70,70]}]}}"
+    "{\"w\":100,\"h\":100,\"fr\":30,\"ip\":0,\"op\":10,\"assets\":[{\"id\":\"a\",\"layers\":[{\"ty\":4,\"ip\":0,\"op\":10,\"st\":0,\"ks\":{},\"shapes\":[$shapes]}]}],\"layers\":[{\"ty\":0,\"refId\":\"a\",\"w\":100,\"h\":100,\"ip\":0,\"op\":10,\"st\":0,$place,$more\"sy\":[$styles]},{\"ty\":1,\"ip\":0,\"op\":10,\"st\":0,\"ks\":{},\"sw\":100,\"sh\":100,\"sc\":\"#ffcc88\"}]}"
+}
+priv fn value(name: str, k: str) -> str { "\"$name\":{\"a\":0,\"k\":$k}" }
+priv fn shade(type: str, mode: str) -> str {
+    "{\"ty\":$type,${value("c", "[0,0.3,0.6]")},${value("o", "80")},${value("a", "120")},${value("s", "8")},${value("d", "9")},${value("ch", "0")},${value("bm", mode)},${value("sr", "1")}}"
+}
+
+test "satin stays with the engine" {
+    let comp = parse.load(std.bytes.of_str(dressed(square(50, "[0,1,0]"), shade("6", "1"), "")))?.comp
+    let (work, tints) = (0.0f32, Tints.new(comp, []))
+    match (move try scene_of(comp, [], 1.0, mut work, mut tints)) {
+        .Ok(_) => assert false
+        .Err(flat.Unfit { reason }) => assert reason.contains("layer style")
+    }
+}
+
+test "a line around a path goes all the way, as a fill does" {
+    let (l, path) = (dlist.List.new(), geom.Path.new())
+    for x in [0.0f32, 10.0] {
+        path.move_to(geom.vec2(x, 0.0))
+        path.line_to(geom.vec2(x + 5.0, 0.0))
+        path.line_to(geom.vec2(x, 5.0))
+    }
+    path.close()
+    let own = closed_path(mut l, l.add_path(path, geom.IDENTITY))
+    let verbs = std.slice.to_vec(l.path.verbs[own.verbs.at.to_u64()..own.verbs.at.to_u64() + own.verbs.len.to_u64()])
+    assert verbs == [geom.Verb.Move, .Line, .Line, .Close, .Move, .Line, .Line, .Close]
+}
