@@ -12,10 +12,16 @@ priv fn apply_rare(mut ev: Evaluator, mut c: Chain, i: u64, a: Args, mut comp: m
     let e = comp.effects[l.effects.at.to_u64() + i]
     let key = model.key(comp.names.at(e.match_name))
     let next = clip_before(has(ev, dlist.FX), comp, l, i + 1, effect_space(l, m, scene), scene)
-    // They cost up to a hundred times what a plain effect does, so a frame has room for 32 of them.
-    if is_idle(key, a) || !spend(mut ev, BUDGET / 32) {
+    // An open layer knows what is in it.
+    let r = if c.open { seal(mut out, c.start, true) } else { survey(out, c.start).bounds }
+    // They cost up to a hundred times what a plain effect does, so a frame has room for 32 that cover 2 megapixels.
+    // What is too much is left out, but not the layers after it.
+    let on = r.intersect(c.clip)
+    let cost = if on.is_empty() { 100 } else { (geom.min((on.x1 - on.x0) * (on.y1 - on.y0), 1e9) / 16.0).to_u64() + 100 }
+    let idle = is_idle(key, a) || cost > ev.budget
+    if !idle { ev.budget -= cost }
+    if idle {
         // It asked for more than the clip like all of them. What came may have to go again.
-        let r = survey(out, c.start).bounds
         if r.intersect(next) == r { c.clip = next } else { c.clip_next(next, mut out) }
         return
     }
@@ -32,6 +38,18 @@ priv fn apply_rare(mut ev: Evaluator, mut c: Chain, i: u64, a: Args, mut comp: m
     match key {
         k if k == PUPPET => pins(mut c, comp, l, e.params, scene, a.m, mut out)
         k if k == ECHO => echo(mut ev, mut c, a, mut comp, l, scene, mut out)
+        k if k == COMPOSITE => {
+            // Brings back the layer without the effects before this one. With only its colors none of theirs is left.
+            // Which of the ways to mix them it is does not matter here: all count as lying on top.
+            if a.on(2) {
+                out.ops.truncate(c.start)
+                out.ops.push(.Push { bounds: geom.NOWHERE })
+            }
+            let start = out.ops.len()
+            let open = masked(mut ev, mut comp, l, carried(m, effect_space(l, m, scene), a.m), Scene { clip: c.clip, ..scene }, mut out)
+            if open { out.ops.push(.Pop { alpha: 1.0, blend: .Normal, fx: NO_FX, bounds: seal(mut out, start, true) }) }
+            if out.ops.len() == c.start + 1 { c.vanish(mut out) } else { c.drawn(survey(out, c.start + 1).bounds, mut out) }
+        }
         k if k == GLOW => glow(mut c, a, mut out)
         k if k == CHANGE_COLOR => swap_color(mut c, a, mut out)
         k if k == FRACTAL_NOISE => fractal(mut c, a, mut out)
@@ -111,7 +129,7 @@ priv fn is_idle(key: u32, a: Args) -> bool {
         k if k == GLOW => a.num(3) <= 0.0
         k if k == TILT => a.num(0) == 0.0 && a.num(1) == 0.0 && a.num(2) == 0.0
         k if k == WARP_STYLE => a.num(2) == 0.0 && a.num(3) == 0.0 && a.num(4) == 0.0
-        k => k != PUPPET && k != ECHO && k != CHANGE_COLOR && k != FRACTAL_NOISE && k != FOUR_COLORS && k != SPHERE && k != TONER && k != CIRCLE
+        k => k != PUPPET && k != ECHO && k != CHANGE_COLOR && k != FRACTAL_NOISE && k != FOUR_COLORS && k != SPHERE && k != TONER && k != CIRCLE && k != COMPOSITE
     }
 }
 
@@ -120,6 +138,7 @@ priv const BOX_BLUR: u32 = model.key("ADBE Box Blur2")
 priv const PUPPET: u32 = model.key("ADBE FreePin3")
 priv const PIN: u32 = model.key("ADBE FreePin3 PosPin Position")
 priv const ECHO: u32 = model.key("ADBE Echo")
+priv const COMPOSITE: u32 = model.key("CC Composite")
 priv const GLOW: u32 = model.key("ADBE Glo2")
 priv const CHANGE_COLOR: u32 = model.key("ADBE Change To Color")
 priv const FRACTAL_NOISE: u32 = model.key("ADBE Fractal Noise")
@@ -443,6 +462,9 @@ priv fn tilt(mut c: Chain, a: Args, comp: model.Comp, l: model.Layer, mut out: d
     corner_pin(mut c, comp, l, own, mut out)
 }
 
+/// How far the handles of a quarter circle go.
+priv const ROUND: f32 = 0.552_284_8
+
 /// A disc or ring with soft edges, instead of the layer or on it.
 @overflow(wrap)
 priv fn circle(mut c: Chain, a: Args, comp: model.Comp, l: model.Layer, mut out: dlist.List) {
@@ -470,13 +492,34 @@ priv fn circle(mut c: Chain, a: Args, comp: model.Comp, l: model.Layer, mut out:
     let at = out.stops.len().to_u32()
     let shown = a.color(9)
     let flip = a.on(8)
+    let hard = soft_out == 0.0 && !flip
     let last: f32 = 0.0
-    for (x, cover) in [(inner - soft_in - edge, 0.0f32), (inner, 1.0), (radius - edge, 1.0), (far, 0.0)] {
+    // The middle may be on the way from nothing to all.
+    let from = inner - soft_in - edge
+    for (x, cover) in [(from, if from < 0.0 && inner > 0.0 { -from / (inner - from) } else { 0.0 }), (inner, 1.0), (radius - if hard { 0.0 } else { edge }, 1.0), (far, if hard { 1.0 } else { 0.0 })] {
         if x < 0.0 && cover == 0.0 { continue }
         last = geom.max(last, unit(x / far))
         out.stops.push(dlist.Stop { at: last, color: dlist.Color { a: if flip { 1.0 - cover } else { cover }, ..shown } })
     }
     let stops = dlist.Span { at, len: out.stops.len().to_u32() - at }
-    flood(r, .Radial { inv, stops, alpha: a.share(10, 100.0), focal: 0.0 }, .Normal, mut out)
+    let paint: dlist.Paint = .Radial { inv, stops, alpha: a.share(10, 100.0), focal: 0.0 }
+    if !hard { flood(r, paint, .Normal, mut out) } else {
+        // A path has a smoother edge than any gradient.
+        let from = mark(out)
+        let arm = geom.vec2(radius, 0.0)
+        out.path.move_to(a.m.apply(center.add(arm)))
+        for _ in 0u64..4 {
+            let next = geom.vec2(-arm.y, arm.x)
+            out.path.cubic_to(
+                a.m.apply(center.add(arm).add(next.scale(ROUND))), a.m.apply(center.add(next).add(arm.scale(ROUND))), a.m.apply(center.add(next))
+            )
+            arm = next
+        }
+        out.path.close()
+        let bounds = pixels(measure(out, from)).intersect(r)
+        let path = since(out, from)
+        let paint = out.add_paint(paint)
+        if !bounds.is_empty() { emit(mut out, .Fill { path, rule: .NonZero, paint, blend: .Normal, bounds }) }
+    }
     c.drawn(own.union(r), mut out)
 }
