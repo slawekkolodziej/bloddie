@@ -225,9 +225,10 @@ gets them in the color of the text.
   rasterizer makes. Beyond it, what is needed last goes first, and animations out of sight before all others.
   If the frames on display alone need more, all their images are decoded smaller, at exact sizes. None is left out.
 - **Sharing**: animations with equal images have their pixels once.
-- **Failures**: phones that are short of memory can fail to decode an image that is fine, or never answer. So a second try
-  follows at once, or after 2 s of silence. If that fails, too, the animation goes on without the image, and two more tries
-  come later. `faults.spec.ts` injects such failures.
+- **Failures**: a phone that is short of memory, or whose screen goes off, can fail to decode an image that is fine, never
+  answer, or break off a download. So a second try follows at once, or after 2 s of silence. If that fails, too, the
+  animation goes on without the image, and tries again and again, each time after twice as long. Only what a server
+  refuses, and SVG, is final. `faults.spec.ts` injects all of this and puts the worker to sleep.
 
 Firefox and Safari need the page's main thread for decoding, so there a busy page delays images. No browser
 decodes SVG in a worker. Of 3727 files in the corpus, 408 have images and 1 has an SVG among them, so those are

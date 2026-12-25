@@ -22,6 +22,22 @@ const slides = (stand: Stand, count: number, side: number, red = 200) =>
     return { v: '5.7.0', w: side!, h: side!, ip: 0, op: 60 + count! * 60, fr: 60, assets: images, layers }
   }, [count, side, red])
 
+/** The same image in the file or next to it. */
+const one = (p: string, ip = 60) => ({
+  v: '5.7.0', w: 100, h: 100, ip: 0, op: 120, fr: 60,
+  assets: [{ id: 'a', w: 100, h: 100, u: '', p, e: +p.startsWith('data:') }],
+  layers: [{ ty: 2, refId: 'a', ks: {}, ip, op: 120, st: 0 }],
+})
+
+/** The screen goes off and on again. `meanwhile` runs while the page is hidden. */
+async function nap(stand: Stand, meanwhile = async () => {}) {
+  await stand.hide(true)
+  await stand.page.evaluate(() => new BroadcastChannel('faults').postMessage('sleep'))
+  await meanwhile()
+  await stand.page.waitForTimeout(50)
+  await stand.hide(false)
+}
+
 const seek = (stand: Stand, frame: number) => stand.page.evaluate((frame) => window.players[0]!.seek(frame), frame)
 
 for (const fault of ['fail', 'hang']) {
@@ -45,6 +61,22 @@ test('after two failures it goes on without the image, which still comes later',
   expect(warnings).toEqual(['bloddie: Image 0 was skipped: Injected'])
 })
 
+test('an image that a server refuses is asked for once', async ({ stand, page, baseURL, browserName }) => {
+  test.skip(browserName === 'firefox', 'Playwright does not see what a worker downloads there')
+  await openWith(stand, 'ok')
+  await stand.add({ src: one(`${baseURL}/pixel/none.png`, 0) })
+  expect((await stand.waitFor('ready')).warnings).toEqual([expect.stringContaining('answered 404')])
+  await page.waitForTimeout(2500)
+  expect(stand.requests.filter((path) => path.endsWith('none.png'))).toHaveLength(1)
+})
+
+test('an image with an address that is none is reported, also when nothing can be seen yet', async ({ stand }) => {
+  await openWith(stand, 'ok')
+  await stand.add({ src: one('images/a.png', 0) }, { size: 0 })
+  await stand.add({ src: one('images/a.png', 0) }, { top: 100 })
+  for (const i of [0, 1]) expect((await stand.waitFor('ready', i)).warnings).toEqual([expect.stringContaining('Image 0 was skipped')])
+})
+
 test('an image without a sharper version keeps the one it has', async ({ stand, page }) => {
   await openWith(stand, 'ok')
   await stand.add({ src: await slides(stand, 1, 400) })
@@ -66,8 +98,54 @@ test('an image without a sharper version keeps the one it has', async ({ stand, 
   expect(seen.filter(([, alpha]) => alpha !== 255)).toEqual([])
 })
 
+// The first nap has what is being decoded never come, and the next has it fail.
+for (const naps of [1, 2]) {
+  const often = naps > 1 ? 'twice' : 'once'
+
+  test(`a phone that sleeps ${often} while an image is decoded`, async ({ stand, page }) => {
+    await openWith(stand, 'slow&times=9')
+    await stand.add({ src: await slides(stand, 1, 100) })
+    await stand.waitFor('ready')
+    await seek(stand, 90)
+    for (let i = 0; i < naps; i++) {
+      await page.waitForTimeout(100)
+      await nap(stand)
+    }
+    await expect.poll(() => stand.pixel(), { timeout: 6000 }).toEqual([200, 30, 90, 255])
+  })
+
+  for (const [when, ip] of [['later', 60], ['at first', 0]] as const) {
+    test(`a phone that sleeps ${often} while an image that is seen ${when} is downloaded`, async ({ stand, page, baseURL }) => {
+      await openWith(stand, 'ok')
+      await stand.add({ src: one(`${baseURL}/pixel/200,30,90.png`, ip) })
+      if (ip) await stand.waitFor('ready')
+      for (let i = 0; i < naps; i++) {
+        await page.waitForTimeout(250)
+        await nap(stand, () => seek(stand, 90))
+      }
+      await expect.poll(() => stand.pixel(), { timeout: 8000 }).toEqual([200, 30, 90, 255])
+    })
+  }
+
+  for (const what of ['engine', 'module', 'file'] as const) {
+    test(`a phone that sleeps ${often} while the ${what} is downloaded`, async ({ stand, page, baseURL }) => {
+      await openWith(stand, 'ok')
+      const wasmUrl = `/${{ engine: 'late', module: 'slow', file: 'dist' }[what]}/engine.wasm`
+      await page.evaluate((wasmUrl) => window.bloddie.configure({ workerUrl: '/dist/worker.js?faults=ok', wasmUrl }), wasmUrl)
+      const file = one(`${baseURL}/pixel/200,30,90.png`)
+      await stand.add({ src: what === 'file' ? `/said/${encodeURIComponent(JSON.stringify(file))}.json` : file })
+      for (let i = 0; i < naps; i++) {
+        await page.waitForTimeout(500)
+        await nap(stand, () => seek(stand, 90))
+      }
+      await expect.poll(() => stand.pixel(), { timeout: 9000 }).toEqual([200, 30, 90, 255])
+      expect(await stand.events('error')).toEqual([])
+    })
+  }
+}
+
 /**
- * Eight animations are sought, played, resized, scrolled away and hidden at random, then paused on some image each. With
+ * Eight animations are sought, played, resized, scrolled away and put to sleep at random, then paused on some image each. With
  * large canvases they show more than there is memory for.
  */
 for (const [what, side, faults] of [['with faults', 100, 'ok,fail,hang,slow'], ['short of memory', 700, 'ok,slow']] as const) {
@@ -87,6 +165,7 @@ for (const [what, side, faults] of [['with faults', 100, 'ok,fail,hang,slow'], [
           Object.defineProperty(document, 'hidden', { value: hidden, configurable: true })
           document.dispatchEvent(new Event('visibilitychange'))
         }
+        const channel = new BroadcastChannel('faults')
         document.body.style.height = '6000px'
         for (const until = performance.now() + 4000; performance.now() < until; await sleep(random(80))) {
           const player = window.players[random(8)]!
@@ -97,7 +176,9 @@ for (const [what, side, faults] of [['with faults', 100, 'ok,fail,hang,slow'], [
           else if (what === 8) player.pause()
           else if (what === 9) {
             hide(true)
+            if (random(2)) channel.postMessage('sleep')
             await sleep(random(60))
+            window.players[random(8)]!.seek(random(360))
             hide(false)
           } else if (what === 10) {
             scrollTo(0, 5000)
@@ -109,6 +190,7 @@ for (const [what, side, faults] of [['with faults', 100, 'ok,fail,hang,slow'], [
           const image = random(5)
           player.pause()
           player.seek(90 + image * 60)
+          if (i === 4) channel.postMessage('sleep')
           return [20 + i * 28, 30 + image * 40, 90, 255]
         })
       }, [seed, side])

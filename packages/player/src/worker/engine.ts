@@ -1,5 +1,4 @@
 /** A typed face for the WebAssembly ABI (docs/abi.md). Nothing here knows about canvases or the page. */
-import type { Host } from './images.ts'
 import { Cmd } from '../protocol.ts'
 import type { AnimationInfo } from '../types.ts'
 import { once, parts, type Part } from './load.ts'
@@ -33,7 +32,7 @@ const NEEDS_ZIP = -6
 /** An instance of the core, and the way to add a module to it. */
 export interface Core {
   exports: Exports
-  extend(part: Part): Promise<void>
+  extend(part: Part): Promise<unknown>
 }
 
 export const enum Text {
@@ -82,9 +81,6 @@ export class Engine {
   waits = 0
   /** Has the images decoded that `render` finds it should have. */
   pump: (() => void) | undefined
-  /** What images.ts knows about animations, by their number, and when it looks again. */
-  hosts: Host[] | undefined
-  timer: ReturnType<typeof setTimeout> | undefined
   /** Bits of the modules that are there. */
   modules = 0
   #x: Exports
@@ -148,7 +144,7 @@ export class Engine {
         this.modules |= bit
       } catch (error) {
         const message = `${part}.wasm could not be loaded: ${(error as Error).message}`
-        console.warn('bloddie: ' + message)
+        console.warn(`bloddie: ${message}`)
         throw new Error(message)
       }
     })

@@ -174,12 +174,10 @@ export class Stage {
     this.#sweeping = true
     setTimeout(() => {
       this.#sweeping = false
-      const now = performance.now()
       for (const animation of this.#animations.values()) {
-        if (animation.framebuffer && !this.#active(animation)) {
-          if (now - animation.seen >= EVICT_MS) animation.evict()
-          else this.#sweep()
-        }
+        if (!animation.framebuffer || this.#active(animation)) continue
+        if (performance.now() - animation.seen >= EVICT_MS) animation.evict()
+        else this.#sweep()
       }
     }, EVICT_MS + 100)
   }

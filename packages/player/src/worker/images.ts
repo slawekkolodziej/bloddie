@@ -12,12 +12,13 @@ import { Text, Tick, type Engine } from './engine.ts'
 const MAX_PIXELS = 4e6
 
 /**
- * How long to wait for each try to decode an image. On phones one can fail for lack of memory, or never answer, and the
- * next one is fine.
+ * How long to wait for the first try to decode an image. Each one after it gets twice the time of the one before, up to
+ * half a day, and it never gives up: a phone that is short of memory or whose screen goes off fails to decode an image
+ * that is fine, or never answers.
  */
-const PATIENCE = [2000, 4000, 10_000, 30_000]
+const PATIENCE_MS = 2000
 
-export interface Host {
+interface Host {
   file: Uint8Array
   base: string | undefined
   alive: () => boolean
@@ -32,12 +33,17 @@ export interface Host {
   busy: Record<string, Promise<ImageData>>
 }
 
+/** By the number of the animation, and when to look at them again. */
+type Hosts = Host[] & { timer?: ReturnType<typeof setTimeout> }
+
 const nothing = { width: 0, height: 0, data: new Uint8ClampedArray() }
+const engines = new WeakMap<Engine, Hosts>()
 const files = new WeakMap<Uint8Array, Pick<Host, 'blobs' | 'busy'>>()
 
 /** Gets the images of the first frame, and any others when it is time. Answers what went wrong until then. */
 export async function show(animation: Animation, engine: Engine, id: number, count: number, file: Uint8Array, alive: () => boolean) {
-  const hosts = (engine.hosts ??= [])
+  const hosts = engines.get(engine) ?? []
+  engines.set(engine, hosts)
   const pump = (engine.pump = () => serve(engine, hosts))
   const shared = files.get(file) ?? { blobs: [], busy: {} }
   files.set(file, shared)
@@ -47,7 +53,9 @@ export async function show(animation: Animation, engine: Engine, id: number, cou
     try {
       if (!host.warnings[index]) await blobOf(engine, host, id, index)
     } catch (error) {
-      if (alive()) lose(engine, host, id, index, error)
+      // Others are tried again once the image is needed.
+      if (alive() && isFinal(error as Error)) lose(engine, host, id, index, error)
+      delete host.blobs[index]
     }
   }))
   animation.fit(engine)
@@ -69,13 +77,13 @@ export async function show(animation: Animation, engine: Engine, id: number, cou
 }
 
 /** Starts to decode whatever the engine wants. */
-function serve(engine: Engine, hosts: Host[]) {
-  for (const id in hosts) if (!hosts[id]!.alive()) delete hosts[id]
-  clearTimeout(engine.timer)
+function serve(engine: Engine, hosts: Hosts) {
+  hosts.forEach((host, id) => host.alive() || delete hosts[id])
+  clearTimeout(hosts.timer)
   while (hosts.some(Boolean)) {
     const answer = engine.ask((x, h, nums) => x.bl_image_want(h, performance.now(), nums, 6))
     const [id, index, ...size] = engine.numbers(6) as unknown as number[]
-    if (answer === 2) engine.timer = setTimeout(engine.pump!, id)
+    if (answer === 2) hosts.timer = setTimeout(engine.pump!, id)
     if (answer !== 1) return
     // One that came when this code could not be loaded has nobody to get its images.
     if (hosts[id!]) load(engine, hosts[id!]!, id!, index!, size)
@@ -88,8 +96,8 @@ async function load(engine: Engine, host: Host, id: number, index: number, size:
   const { blobs, busy, alive, file } = host
   const key = `${index} ${size}`
   const tries: Promise<ImageData>[] = []
-  for (const [n, ms] of PATIENCE.entries()) {
-    const late = sleep(ms)
+  for (let n = 0; alive(); n++) {
+    const late = sleep(PATIENCE_MS << (n & 15))
     let error: any
     try {
       const blob = blobOf(engine, host, id, index)
@@ -98,27 +106,30 @@ async function load(engine: Engine, host: Host, id: number, index: number, size:
       const ready = await blob
       tries.push((busy[key] ??= decode(ready, size)))
       const image = await Promise.race([Promise.any(tries), late])
-      if (!image) throw new Error('timed out')
+      if (!image) throw new TypeError('timed out')
       if (alive()) give(engine, id, index, image)
     } catch (reason) {
-      error = reason
+      error = (reason as AggregateError).errors?.[0] ?? reason
     }
     delete busy[key]
     if (!alive()) return
     if (error) {
       // Safari keeps the bytes of a blob in another process, so the next try has a new one. An archive's is the last.
       if (file[0] !== 80) delete blobs[index]
-      // That try comes at once. Then the animation goes on without the image, which can still come later.
-      if (!n && tries[0]) continue
-      lose(engine, host, id, index, error.errors?.[0] ?? error)
+      // That try comes at once, unless a server has kept everybody waiting already. Then the animation goes on without
+      // the image, which can still come later.
+      if (!n && !isFinal(error) && error.name !== 'TimeoutError') continue
+      lose(engine, host, id, index, error)
     }
     host.arrived?.()
     engine.pump!()
-    // What cannot be downloaded was tried again already.
-    if (!error || !tries[0]) return
+    if (!error || isFinal(error)) return
     await late
   }
 }
+
+/** Whether there is no point in trying again. Errors of the browser have other classes than those from here. */
+const isFinal = (error: Error) => error.constructor === Error
 
 function give(engine: Engine, id: number, index: number, { width, height, data } = nothing) {
   // Running out of memory in the middle of a call would be the end of the engine, so that is tried first.
@@ -148,14 +159,21 @@ function blobOf(engine: Engine, { blobs, file, base }: Host, id: number, index: 
     if (/svg/.test(blob.type)) throw new Error('SVG is not supported')
     return (blobs[index] = blob)
   }
-  return text.startsWith('data:') ? keep(dataUri(text)) : (blobs[index] = download(new URL(text, base).href).then(keep))
+  let url
+  try {
+    if (text.startsWith('data:')) return keep(dataUri(text))
+    url = new URL(text, base).href
+  } catch (error) {
+    // No try after this one would do better.
+    throw new Error((error as Error).message)
+  }
+  return (blobs[index] = download(url).then(keep))
 }
 
 const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms))
 
 async function download(url: string) {
-  const get = () => fetch(url, { signal: AbortSignal.timeout(10_000) })
-  const response = await get().catch(() => sleep(1000).then(get))
+  const response = await fetch(url, { signal: AbortSignal.timeout(10_000) })
   if (!response.ok) throw new Error(`${url} answered ${response.status}`)
   return response.blob()
 }
