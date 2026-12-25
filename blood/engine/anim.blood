@@ -62,7 +62,10 @@ pub fn Anim.set_view(mut a: Anim, w: u32, h: u32, fit: geom.Fit, ax: f32, ay: f3
     a.width = w
     a.height = h
     a.mat = mat
+    let stale = a.album.stale
     a.change()
+    a.album.stale = stale || !a.album.scaled
+    a.album.scaled = false
     true
 }
 

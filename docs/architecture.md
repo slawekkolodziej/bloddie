@@ -70,8 +70,22 @@ with `engine.ts` replaced by one that calls `blood/tiny`, and for the 2D canvas 
   takes about a second until the picture is ready. Over 352 website files at 1000 px that saves 5.1% of all drawing
   once they loop and 3.5% on the first play (up to 4 seconds). It is a few expensive files that gain: 27 by more than
   5%, some of them half. It costs 0.9 KB.
-- **An even rhythm before a high rate.** Where frames take too long for every display refresh, as on slow phones,
-  the most expensive animations draw on every 2nd, 3rd or 4th one: the fastest that the worker can keep. Work may take
+- **Fewer pixels before fewer frames.** Where frames take too long for 60 a second, or for every refresh of a slower
+  display, the most expensive animations are drawn at 0.85 and then 0.7 of each side, and the browser scales them up.
+  That takes a half of the time and shows in fine text and hard edges only
+  ([measured](../packages/visual/README.md#on-a-desktop)). It has to be too much twice in a row, about a second, so
+  single dear frames change nothing.
+  - *Back*: what more pixels cost only trying can tell. It takes one step back at a time, the first after 4 seconds, and
+    after each failure it waits twice as long, up to 2 minutes, or an eighth of that where frames became cheap.
+  - *Sharp when still*: what is paused, at its end, or has not changed for half a second gets all its pixels at once.
+  - *Nothing jumps*: of the sizes near by it takes one that has the same shape in whole pixels. The canvas gets its new
+    size and its picture in the same step. Images are not decoded again for it.
+  - *Where 0.7 is not enough*, or it is not the pixels that take the time, it is sharp again and draws on every other
+    refresh, and only gives up pixels if that is too much as well.
+  - The small player whose canvas the browser draws has no part in it: what a frame costs there nobody tells it.
+- **An even rhythm before a high rate.** Where that is not enough, as on slow phones,
+  the most expensive animations draw on every 2nd, 3rd or 4th one: the fastest that the worker can keep. Displays with
+  more than 60 Hz get down to 60 first, before anything loses pixels. Work may take
   nine tenths of a refresh. A dear frame now and then does not count, and because processors make frames dearer
   when there are fewer of them, a slowed animation tries the faster rhythm early, but after each failure half as often.
   Tuned on [a real phone](../packages/visual/README.md#on-a-phone).
@@ -216,7 +230,7 @@ left out with a warning instead of having the page draw them.
 
 ## Size budget (gzip)
 
-Main-thread entry 3 KB, worker 7.3 KB, core 75.5 KB. Modules have their limits next to their names in
+Main-thread entry 3 KB, worker 8 KB, core 75.5 KB. Modules have their limits next to their names in
 `scripts/modules.txt`, about 5% above their size: raise one on purpose, or make two of it. Text without
 embedded glyphs loads another 2 KB (`fonts.js`) next to the worker, and files with images
 1.5 KB (`images.js`). `pnpm build` prints all of them, also with brotli. `std.json` is not used in the engine: its

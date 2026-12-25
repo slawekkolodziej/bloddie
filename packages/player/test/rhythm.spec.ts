@@ -3,7 +3,7 @@ import { learn, pace, type Paced } from '../src/worker/budget.ts'
 import { Clock } from '../src/worker/clock.ts'
 import { expect, file, test } from './helpers.ts'
 
-const paced = (cost = 0): Paced => ({ cost, every: 1, phase: 0, patience: 1, rest: 0 })
+const paced = (cost = 0): Paced => ({ cost, every: 1, phase: 0, patience: 1, rest: 0, scale: 1, soft: false, level: 0, strain: 0, known: [0, 0] })
 
 /** Plays one animation for `seconds`. `cost` answers what a frame at a refresh takes. */
 function play(hz: number, seconds: number, cost: (refresh: number, animation: Paced) => number) {

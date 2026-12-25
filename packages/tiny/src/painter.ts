@@ -4,6 +4,8 @@ import type { Engine } from './canvas.ts'
 
 export class Animation extends Base {
   static override ahead = false
+  /** The browser draws later and elsewhere. */
+  override measured = false
 
   override draw(): boolean {
     this.dirty = false

@@ -32,6 +32,7 @@ export const enum Cmd {
   Leave,
   SeekPart,
   Back,
+  Rescale,
 }
 
 /** Events that cost a message each, so the worker only sends them when somebody listens. */
