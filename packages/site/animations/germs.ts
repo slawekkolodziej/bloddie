@@ -26,8 +26,17 @@ function germ(name: string, look: string, seed: number, back: Drawing[], front: 
   ], { alive: [0, LIFE], gone: [LIFE, END] })
 }
 
-const worm = (phase: number) => smooth(Array.from({ length: 9 }, (_, i): Point => [-40 + i * 10, Math.sin(i * 1.15 + phase) * (8 + i * 0.6)]))
-const tail = (phase: number, x: number, y: number) => smooth(Array.from({ length: 6 }, (_, i): Point => [x - i * 5, y + Math.sin(i * 1.4 + phase) * i * 1.3]))
+/** Short hairs all around, which wave one after the other. */
+const hairs = (phase: number) => Array.from({ length: 26 }, (_, i) => {
+  // Along the outline of the rod: straight, round, straight, round.
+  const long = 28, around = long * 2 + Math.PI * 17, s = (((i / 26) * around * 2) % (around * 2)) / 2 * 2 % (around * 2)
+  const [x, y, a] = s < long * 2 ? [s - long, -17, -Math.PI / 2] : s < around ? [long, 0, (s - long * 2) / 17 - Math.PI / 2] : s < around + long * 2 ? [long - (s - around), 17, Math.PI / 2] : [-long, 0, (s - around - long * 2) / 17 + Math.PI / 2]
+  const from: Point = y ? [x * 0.5, y] : [x * 0.5 + Math.cos(a) * 17, Math.sin(a) * 17], b = a + 0.3 * Math.sin(phase + i * 0.7)
+  return `M${from[0]} ${from[1]}L${from[0] + Math.cos(b) * 9} ${from[1] + Math.sin(b) * 9}`
+}).join('')
+/** Round ones in a row, holding on to each other. */
+const chain = Array.from({ length: 5 }, (_, i) => i)
+const place = (i: number, sag: number): Point => [-36 + i * 18, sag * Math.cos(((i - 2) / 2) * 1.5) - sag * 0.6]
 const four = (of: (phase: number) => string) => [0, 1, 2, 3].map((i) => of(-(Math.PI / 2) * i))
 /** As often as it takes for a quick thing. */
 const again = (paths: string[], times: number) => wobble(Array.from({ length: times }, () => paths).flat())
@@ -41,7 +50,7 @@ export const germs = {
     draw(bump, { fill: RED }), draw(hatch(circle(29), { light: [-10, -8], gap: 7, edge: 1 }), { stroke: DARK, width: 2.5 }),
     group({ at: [[0, [-1, -3], 'hold'], [40, [-1, -3], ease.out], [48, [5, -3], 'hold'], [110, [5, -3], ease.out], [118, [-1, -3], 'hold']], size: blink(74, 150) }, ...eye(0, 0, 11))) ]),
   rod: germ('rod', BONE, 4, [], [group({ turn: sway(-32, -20), at: [[0, [2, 2], ease.soft], [45, [5, -1], ease.soft], [135, [-1, 3], ease.soft], [LIFE, [2, 2]]] },
-    draw(again(four((p) => tail(p, -28, 0)), 4), { stroke: BONE, width: 3 }),
+    draw(again(four(hairs), 3), { stroke: BONE, width: 2.5 }),
     draw(rod, { fill: BONE }), draw(hatch(rod, { light: [-12, -10], gap: 7, edge: 3 }), { stroke: '#c9b6aa', width: 2.5 }),
     group({ at: [12, -3], size: blink(30, 120) }, spot(-6, 0), spot(7, 0)), draw('M9 6C11 8 14 8 16 6', { stroke: INK, width: 2.5 })) ]),
   virus: germ('virus', DARK, 5, [], [group({ turn: [[0, 0, ease.linear], [LIFE, 40]] },
@@ -49,9 +58,10 @@ export const germs = {
     draw(spikes.map((a) => circle(5, Math.cos(a) * 39, Math.sin(a) * 39)).join(''), { fill: RED })),
     group({ size: breathe(3) }, draw(circle(27), { fill: DARK }), draw(hatch(circle(27), { light: [-9, -8], gap: 7, edge: 3 }), { stroke: RED, width: 2.5 })),
     group({ at: [-1, -3], size: blink(20, 100) }, ...eye(-9, 0, 7), ...eye(9, 0, 7)), draw('M-14 -15L-5 -11M14 -15L5 -11', { stroke: INK, width: 3 }) ]),
-  worm: germ('worm', RED, 6, [], [group({ turn: sway(24, 32) },
-    draw(again(four(worm), 3), { stroke: RED, width: 15 }),
-    group({ at: Array.from({ length: 13 }, (_, i): Key => [(LIFE / 12) * i, [39, Math.sin(8 * 1.15 - (Math.PI / 2) * i) * 12.5], ease.soft]), size: blink(66) }, ...eye(-3, -5, 5.5), ...eye(6, -5, 5.5))) ]),
+  chain: germ('chain', RED, 6, [], [group({ turn: sway(24, 32) },
+    ...chain.map((i) => group({ at: [[0, place(i, -9), ease.soft], [45 + i * 4, place(i, 9), ease.soft], [90, place(i, -9), ease.soft], [135 + i * 4, place(i, 9), ease.soft], [LIFE, place(i, -9)]] },
+      draw(circle(11.500), { fill: i % 2 ? DARK : RED }), ...(i % 2 ? [] : [draw(hatch(circle(11.500), { light: [-6, -5], gap: 5, edge: 2, least: 3 }), { stroke: DARK, width: 2 })]),
+      ...(i === 4 ? [group({ size: blink(66) }, ...eye(-4, -3, 5.500), ...eye(6, -3, 5.500))] : [])))) ]),
   amoeba: germ('amoeba', RED, 7, [], [group({ turn: sway(0, 10) },
     draw(wobble(four(amoeba)), { fill: DEEP }), draw(wobble(four(amoeba)), { stroke: RED, width: 3 }),
     group({ at: [[0, [4, 8], ease.soft], [90, [-6, 11], ease.soft], [LIFE, [4, 8]]] }, draw(circle(8), { fill: RED }), draw(circle(3, -2, -2), { fill: BONE })),

@@ -1,14 +1,16 @@
 ---
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import Bloddie from '@bloddie/astro/Bloddie.astro'
 import bat from '../anim/bat.json?bloddie'
 import cells from '../anim/cells.json?bloddie'
 import flood from '../anim/flood.json?bloddie'
 import amoeba from '../anim/germ-amoeba.json?bloddie'
 import blob from '../anim/germ-blob.json?bloddie'
+import chain from '../anim/germ-chain.json?bloddie'
 import rod from '../anim/germ-rod.json?bloddie'
 import twins from '../anim/germ-twins.json?bloddie'
 import virus from '../anim/germ-virus.json?bloddie'
-import worm from '../anim/germ-worm.json?bloddie'
 import hop from '../anim/hop.json?bloddie'
 import mark from '../anim/mark.json?bloddie'
 import press from '../anim/press.json?bloddie'
@@ -21,10 +23,12 @@ import { blood, published, repository } from '../data/links.ts'
 import { cost, faithful, frame, phone, websites } from '../data/numbers.ts'
 import { how } from '../data/snippets.ts'
 
+// Its package.json has the version, and nothing else of it is on the page before somebody asks for the comparison.
+const control = `lottie-web ${JSON.parse(readFileSync(createRequire(import.meta.url).resolve('lottie-web/package.json'), 'utf8')).version}`
 const base = import.meta.env.BASE_URL.replace(/\/$/, '')
 
 // The dish: rings of 1, 6, 12 and 18, each a little out of place.
-const kinds = { blob, rod, virus, worm, amoeba, twins }
+const kinds = { blob, rod, virus, chain, amoeba, twins }
 const names = Object.keys(kinds) as (keyof typeof kinds)[]
 const order = [0, 2, 1, 4, 3, 5, 1, 0, 3, 5, 2, 4, 0, 1, 5, 3, 2, 0, 4, 3, 0, 5, 1, 2, 4, 0, 3, 1, 5, 0, 2, 3, 4, 1, 0, 5, 2]
 const luck = (i: number) => ((i * 7919) % 97) / 97 - 0.5
@@ -82,24 +86,33 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
       <div class="about">
         <h2 id="idle">no pulse</h2>
         <p>that is the main thread. it only says what is visible. one worker parses, animates and draws all the rest.</p>
-        <p>these are <strong>37 players</strong> on 37 canvases. <span class="hint">squash one, they grow back.</span></p>
+        <p>these are <strong>37 players</strong> on 37 canvases. <span class="hint"><button type="button" class="link" id="squash">squash one</button>, they grow back.</span></p>
       </div>
       <div class="lab">
         <div class="dish" id="dish">
           {germs.map(({ name, left, top, size, speed, turn }) => (
-            <Bloddie src={kinds[name]} data-name={once(name)} class="germ" autoplay loop segment="0,180" speed={speed} aria-hidden="true" style={`left:${left.toFixed(1)}%;top:${top.toFixed(1)}%;width:${size.toFixed(1)}%;rotate:${turn}deg`} width={120} height={120} />
+            <Bloddie src={kinds[name]} data-name={once(name)} class="germ" data-kind={name} autoplay loop segment="0,180" speed={speed} aria-hidden="true" style={`left:${left.toFixed(1)}%;top:${top.toFixed(1)}%;width:${size.toFixed(1)}%;rotate:${turn}deg`} width={120} height={120} />
           ))}
         </div>
-        <div class="readout">
-          <dl id="counts">
-            <div><dt>playing now</dt><dd data-count="playing">37</dd></div>
-            <div><dt>workers</dt><dd>1</dd></div>
-            <div><dt>frames a second</dt><dd data-count="rate">–</dd></div>
-            <div><dt>worker, ms for all of them</dt><dd data-count="busy">–</dd></div>
-          </dl>
-          <p class="actions"><button type="button" class="push" id="clamp">clamp the main thread</button><button type="button" class="push quiet" id="squash">squash one</button></p>
-          <p id="clamped" role="status">for two seconds nothing on this page will answer you. they won't notice. (firefox stops showing them after a moment, though the worker goes on.)</p>
+        <div class="trial" id="trial">
+          <h3>a small clinical trial</h3>
+          <p class="what">pages get stuck: one heavy script is enough. the clamp does that to this page. it keeps the main thread busy for <strong>two seconds</strong>, in which nothing here scrolls or answers you, and then lets go. who draws in the dish meanwhile?</p>
+          <div class="groups" role="group" aria-label="Who plays the drawings in the dish">
+            <button type="button" aria-pressed="true" value="treatment"><b>treatment</b> bloddie</button>
+            <button type="button" aria-pressed="false" value="placebo"><b>placebo</b> {control}</button>
+          </div>
+          <p class="actions"><button type="button" class="push" id="clamp">clamp the main thread</button><span class="clock" aria-hidden="true">main thread, alive for <b id="alive">0.0</b> s</span></p>
+          <p id="clamped" role="status">no patients yet.</p>
+          <table class="list">
+            <thead><tr><th scope="col">group</th><th scope="col">before</th><th scope="col">clamped</th><th scope="col">longest stop</th></tr></thead>
+            <tbody>
+              <tr class="ours" data-group="treatment"><th scope="row">bloddie</th><td>–</td><td>–</td><td>–</td></tr>
+              <tr data-group="placebo"><th scope="row">lottie-web</th><td>–</td><td>–</td><td>–</td></tr>
+            </tbody>
+          </table>
+          <p class="fine">frames a second, counted in your browser when you press. the same files, sizes and speeds, and each player as it comes. lottie-web draws svg on the main thread. that is its design, not a mistake: it is why its drawings are part of the page. <span class="fox">firefox stops showing what a worker draws after a moment, though the worker goes on.</span></p>
         </div>
+        <p class="calm">you asked for less motion, so these stand still.</p>
       </div>
     </section>
 

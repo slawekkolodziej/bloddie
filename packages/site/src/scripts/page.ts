@@ -1,5 +1,6 @@
 /** What the page does itself: tabs, and the things that visitors can poke. All of it waits for them. */
-import type { Player, Stats } from 'bloddie'
+import type { Player } from 'bloddie'
+import type { Placebo } from './placebo.ts'
 
 type Element = HTMLElement & { player?: Player; play(): void }
 const by = <T extends HTMLElement = Element>(id: string) => document.getElementById(id) as T
@@ -55,6 +56,9 @@ addEventListener('scroll', () => {
 const dish = by('dish'), germs = [...dish.querySelectorAll<Element>('.germ')], gone = new Set<Element>()
 function squash(germ: Element | undefined) {
   if (!germ?.player || gone.has(germ)) return
+  // Lottie-web does the same with other words.
+  const other = placebo?.items[germs.indexOf(germ)]
+  if (other) return other.playSegments([[180, 300], [0, 180]], true)
   gone.add(germ)
   germ.player.set({ segment: [180, 300], loop: false, speed: 1 })
   germ.player.seek(180)
@@ -79,45 +83,87 @@ by('squash').onclick = () => {
   squash(alive[Math.floor(Math.random() * alive.length)])
 }
 
-// The worker knows what it does. The player's script is already there, this only gets hold of it.
-let ask: Promise<() => Promise<Stats>> | undefined
-const stats = async () => {
-  const src = document.querySelector<HTMLScriptElement>('script[data-bloddie]')?.src
-  ask ??= import(/* @vite-ignore */ src!).then((player: { stats(): Promise<Stats> }) => player.stats)
-  return (await ask)()
-}
-const count = (name: string, text: string) => { dish.parentElement!.querySelector(`[data-count=${name}]`)!.textContent = text }
-let before: [Stats, number] | undefined, counting = 0
-const tell = async () => {
-  const now = await stats(), time = performance.now()
-  if (before && now.wakeups > before[0].wakeups) {
-    const frames = now.wakeups - before[0].wakeups
-    count('rate', `${Math.round((frames * 1000) / (time - before[1]))}`)
-    count('busy', ((now.busy - before[0].busy) / frames).toFixed(1))
-    count('playing', `${now.playing}`)
+// The trial. Both groups are counted alike: one of the germs says which frame it draws, so what lies between two of those
+// is how long nothing new was drawn.
+const trial = by('trial'), clamp = by<HTMLButtonElement>('clamp'), clamped = by('clamped'), alive = by('alive')
+const groups = [...trial.querySelectorAll<HTMLButtonElement>('.groups button')]
+let placebo: Placebo | undefined, shown = false
+/** A frame has the time of the refresh it is for, so those next to the clamp may seem to be in it, in seconds. */
+const LIFE = 180, CLAMP = 2000, EDGE = 0.02
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
+const only = (player: Player | undefined, plays: boolean) => { if (plays) player?.play(); else player?.pause() }
+
+/** Plays either group. Nobody pays for the other one: it is gone, or stands still. */
+async function assign(group: string) {
+  groups.forEach((it) => it.setAttribute('aria-pressed', `${it.value === group}`))
+  if (group === 'placebo') {
+    if (placebo) return
+    clamp.disabled = true
+    clamped.textContent = 'getting lottie-web. until now this page had not loaded it.'
+    try {
+      placebo = await (await import('./placebo.ts')).give(germs)
+      clamped.textContent = 'now lottie-web plays them. can you tell? clamp it.'
+    } catch {
+      clamped.textContent = 'lottie-web did not arrive.'
+      return assign('treatment')
+    } finally { clamp.disabled = false }
+  } else {
+    placebo?.end()
+    placebo = undefined
+    clamped.textContent = 'back to bloddie.'
   }
-  before = [now, time]
+  dish.classList.toggle('control', !!placebo)
+  germs.forEach((germ) => only(germ.player, !placebo))
 }
-seen(dish, (is) => {
-  clearInterval(counting)
-  before = undefined
-  if (is) { setTimeout(tell, 300); counting = setInterval(tell, 1000) as unknown as number }
+trial.querySelector('.groups')!.addEventListener('click', ({ target }) => {
+  const button = (target as HTMLElement).closest('button')
+  if (button && !clamp.disabled) assign(button.value)
 })
 
-const clamp = by<HTMLButtonElement>('clamp'), clamped = by('clamped')
 clamp.onclick = async () => {
   clamp.disabled = true
-  clamped.textContent = 'clamping.'
-  // Firefox often holds up canvases of workers, too, if the page gets stuck right after a click, with any code that draws there.
-  setTimeout(async () => {
-    const start = await stats(), from = performance.now()
-    while (performance.now() - from < 2000);
-    const end = await stats()
-    clamped.textContent = `the main thread stood still for ${((performance.now() - from) / 1000).toFixed(1)} s. the worker drew ${end.wakeups - start.wakeups} frames meanwhile, ${(end.renders - start.renders).toLocaleString('en')} pictures.`
-    clamp.disabled = false
-    before = undefined
-  }, 400)
+  const index = germs.findIndex((germ) => !gone.has(germ)), germ = germs[index]!, speed = Number(germ.getAttribute('speed'))
+  /** When frames were drawn, in seconds of the animation. */
+  const drawn: number[] = []
+  let last: number | undefined, time = 0
+  const note = (frame: number) => {
+    if (last !== undefined) time += ((frame - last + LIFE) % LIFE) / (60 * speed)
+    last = frame
+    drawn.push(time)
+  }
+  const item = placebo?.items[index], hear = (event: Event) => note((event as CustomEvent<number>).detail)
+  const stop = item ? item.addEventListener('enterFrame', ({ currentTime }) => note(currentTime)) : (germ.addEventListener('frame', hear), () => germ.removeEventListener('frame', hear))
+  clamped.textContent = 'taking the pulse first.'
+  await wait(1000)
+  const rate = (drawn.length - 1) / time, begin = time, from = performance.now()
+  clamped.textContent = 'clamped.'
+  // Until that text is there. Firefox often stops the canvases of workers for good if a page gets stuck right after a click.
+  await wait(60)
+  const start = performance.now(), before = time
+  while (performance.now() - start < CLAMP);
+  const long = (performance.now() - start) / 1000
+  await wait(400)
+  stop()
+  const gaps = drawn.map((it, i) => (i && it > before ? it - drawn[i - 1]! : 0))
+  // After a long stop Bloddie goes on where it was, so its frames alone would not tell.
+  const missing = (performance.now() - from) / 1000 - (time - begin)
+  const longest = Math.max(...gaps, missing > 0.1 ? missing : 0), frames = drawn.filter((it) => it > before + EDGE && it < before + long - EDGE).length
+  const group = placebo ? 'placebo' : 'treatment', cells = trial.querySelectorAll(`[data-group=${group}] td`)
+  ;[`${Math.round(rate)}`, `${Math.round(frames / (long - 2 * EDGE))}`, longest < 1 ? `${Math.round(longest * 1000)} ms` : `${longest.toFixed(1)} s`].forEach((text, i) => { cells[i]!.textContent = text })
+  clamped.textContent = `the main thread stood still for ${long.toFixed(1)} s, and ${placebo ? 'lottie-web' : 'bloddie'} drew ${frames} frames meanwhile. ${placebo ? '' : 'now give them the placebo.'}`
+  clamp.disabled = false
 }
+// Its clock stops with it. That is all it is there for.
+let ticking = 0
+const born = performance.now()
+seen(dish, (is) => {
+  clearInterval(ticking)
+  if (still.matches) return
+  if (is) ticking = setInterval(() => { alive.textContent = ((performance.now() - born) / 1000).toFixed(1) }, 100) as unknown as number
+  // The others do that by themselves.
+  if (shown !== is) placebo?.items.forEach((it) => (is ? it.play() : it.pause()))
+  shown = is
+})
 
 // Blood types: a tap plays, and rhesus turns time around.
 const bank = by('bank')

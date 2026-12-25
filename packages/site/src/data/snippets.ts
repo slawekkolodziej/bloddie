@@ -1,6 +1,6 @@
 /**
  * What to write once everything is one package, `bloddie`, with subpaths. Until the packages are joined, what is here as
- * `bloddie/vite`, `bloddie/webpack`, `bloddie/rsbuild` and `bloddie/astro` is `@bloddie/vite`, `@bloddie/rspack` and
+ * `bloddie/vite`, `bloddie/rsbuild`, `bloddie/rspack` and `bloddie/astro` is `@bloddie/vite`, `@bloddie/rspack` (twice) and
  * `@bloddie/astro` in this repository. Check these examples then: nothing else on the page names a package.
  */
 export const how = {
@@ -24,6 +24,26 @@ export default { plugins: [bloddie()] }
 <!-- index.html -->
 <bloddie-player src="./hero.json" autoplay loop></bloddie-player>`,
   },
+  rsbuild: {
+    name: 'rsbuild',
+    say: 'does what the one for vite does.',
+    code: `// rsbuild.config.js
+import { BloddiePlugin } from 'bloddie/rsbuild'
+export default { tools: { rspack: { plugins: [new BloddiePlugin()] } } }
+
+<!-- the html template -->
+<bloddie-player src="./hero.json" autoplay loop></bloddie-player>`,
+  },
+  rspack: {
+    name: 'rspack',
+    say: 'the same again. it works in webpack 5, too.',
+    code: `// rspack.config.js
+import { BloddiePlugin } from 'bloddie/rspack'
+export default { plugins: [new BloddiePlugin()] }
+
+<!-- the html template -->
+<bloddie-player src="./hero.json" autoplay loop></bloddie-player>`,
+  },
   astro: {
     name: 'astro',
     say: 'works like an image. this page is made with it.',
@@ -32,16 +52,6 @@ import Bloddie from 'bloddie/astro/Bloddie.astro'
 import hero from './hero.json?bloddie'
 ---
 <Bloddie src={hero} autoplay loop />`,
-  },
-  webpack: {
-    name: 'webpack',
-    say: 'the same for rspack. rsbuild has its own, from bloddie/rsbuild. they do what the one for vite does.',
-    code: `// webpack.config.js
-import { BloddiePlugin } from 'bloddie/webpack'
-export default { plugins: [new BloddiePlugin()] }
-
-<!-- index.html -->
-<bloddie-player src="./hero.json" autoplay loop></bloddie-player>`,
   },
   react: {
     name: 'react',

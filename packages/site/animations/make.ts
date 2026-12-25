@@ -13,7 +13,7 @@ const all: Record<string, () => Promise<object>> = {
   bat: async () => (await import('./bat.ts')).bat,
   flood: async () => (await import('./flood.ts')).flood,
 }
-for (const name of ['blob', 'rod', 'virus', 'worm', 'amoeba', 'twins'] as const) all[`germ-${name}`] = async () => (await import('./germs.ts')).germs[name]
+for (const name of ['blob', 'rod', 'virus', 'chain', 'amoeba', 'twins'] as const) all[`germ-${name}`] = async () => (await import('./germs.ts')).germs[name]
 const wanted = process.argv.slice(2)
 const folder = new URL('../src/anim/', import.meta.url)
 mkdirSync(folder, { recursive: true })

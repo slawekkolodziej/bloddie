@@ -28,7 +28,7 @@ export const press = scene('press', [640, 360], LOOP, [
   ...[40, 152, 264, 376, 488, 600].map((x) => ({ ...roller(x), in: 'all' })),
   layer('drop', {
     in: 'all', from: SLAM, pivot: [0, 50],
-    at: [[SLAM, [PRESS, BELT], 'hold'], [out, [PRESS, BELT], ease.both], [out + 70, [PRESS + 192, BELT], 'hold'], [292, [PRESS + 192, BELT], ease.rise], [308, [PRESS + 262, BELT - 66], ease.fall], [326, [PRESS + 348, BELT - 20]]],
+    at: [[SLAM, [PRESS, BELT], 'hold'], [out, [PRESS, BELT], ease.both], [out + 70, [PRESS + 192, BELT], 'hold'], [292, [PRESS + 192, BELT], ease.rise], [308, [PRESS + 262, BELT - 66], ease.fall], [332, [PRESS + 410, BELT + 10]]],
     size: [[SLAM, [92, 8], 'hold'], [SLAM + 36, [92, 8], ease.out], [SLAM + 50, [45, 78], ease.soft], [SLAM + 62, [70, 53], ease.soft], [SLAM + 74, [60, 65], ease.soft], [SLAM + 86, [63, 63], 'hold'], [280, [63, 63], ease.soft], [290, [76, 47], ease.out], [297, [54, 76], ease.soft], [312, [63, 63]]],
   }, ...body()),
   layer('eyes', { in: 'drop', from: SLAM, at: [2, 2], size: [[SLAM + 36, [100, 8], 'hold'], [SLAM + 66, [100, 8], ease.out], [SLAM + 74, [104, 104], ease.soft], [SLAM + 82, [100, 100], 'hold'], [236, [100, 100], ease.in], [240, [110, 8], ease.out], [247, [100, 100]]] }, white(-15, 2, 12), white(19, 2, 12)),

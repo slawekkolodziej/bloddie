@@ -30,7 +30,7 @@ export function weigh(): AstroIntegration {
             const file = src && join(folder, src.slice(base.replace(/\/$/, '').length))
             const json = readFileSync(new URL(`../src/anim/${id}.json`, import.meta.url))
             if (!css && !(file && existsSync(file))) throw new Error(`${name}: nobody knows how large ${id} is`)
-            found.set(id, { tier: css ? 'css' : 'compiled', json: kb(size(json)), size: kb(css ? size(inside) : size(readFileSync(file!))), script: css ? 'no script' : 'one worker' })
+            found.set(id, { tier: css ? 'css' : file!.endsWith('.bin') ? 'compiled' : 'full engine', json: kb(size(json)), size: kb(css ? size(inside) : size(readFileSync(file!))) })
           }
           const filled = html.replace(/<data value="([\w-]+)\.(\w+)"([^>]*)><\/data>/g, (_, id: string, what: string, more: string) => {
             const text = found.get(id)?.[what]

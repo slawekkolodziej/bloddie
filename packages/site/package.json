@@ -20,6 +20,7 @@
     "bloddie": "workspace:*",
     "chrome-launcher": "^1.2.3",
     "lighthouse": "^13.9.1",
+    "lottie-web": "5.13.0",
     "subset-font": "^2.10.0",
     "typescript": "^7.1.2"
   }

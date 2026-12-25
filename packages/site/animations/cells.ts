@@ -28,6 +28,7 @@ const bumps = Array.from({ length: 10 }, (_, i) => {
 })
 
 // The one that the white cell is after.
+const spikes = Array.from({ length: 9 }, (_, i) => (Math.PI * 2 * i) / 9)
 const flight: [number, number, number, number][] = [[0, 460, 236, 20], [70, 452, 246, 8], [110, 560, 190, -30], [170, 552, 200, -20], [215, 700, 150, -20]]
 const back: [number, number, number, number][] = [[430, -60, 420, 10], [500, 120, 370, -20], [560, 128, 378, -10], [620, 300, 300, -30], [670, 296, 306, 0], [LOOP, 460, 236, 20]]
 const germ = [...flight, ...back]
@@ -44,9 +45,10 @@ export const cells = scene('cells', [SIZE, SIZE], LOOP, [
   ...row('far c', 3, 500, 42, true, -0.12, 1, 0.1),
   ...row('top', 2, 128, 60, false, -0.12, 2, 0.2),
   ...row('low', 2, 500, 74, false, -0.12, 1, 0.62),
-  layer('tail', { in: 'germ' }, draw([0, 1, 2, 3, 4, 5, 6, 7, 8].map((i): Key<string> => { const s = i % 2 ? 9 : -9; return [i * 90, `M-16 0C-26 ${-s} -32 ${-s} -40 0C-48 ${s} -54 ${s} -64 ${-s * 0.4}`, ease.soft] }), { stroke: BONE, width: 3 })),
   layer('germ', { at: germ.map(([t, x, y]): Key => [t, [x, y], t === 215 ? 'hold' : ease.both]), turn: germ.map(([t, , , a]): Key => [t, a, t === 215 ? 'hold' : ease.both]) },
-    draw(circle(20, 0, 0, 13), { fill: INK }), draw(circle(20, 0, 0, 13), { stroke: BONE, width: 3 }), draw(circle(3, 9, -2), { fill: BONE }), draw(circle(3, -1, -2), { fill: BONE })),
+    group({ turn: [[0, 0, ease.linear], [LOOP, 360]] },
+      draw(spikes.map((a) => `M${Math.cos(a) * 16} ${Math.sin(a) * 16}L${Math.cos(a) * 29} ${Math.sin(a) * 29}`).join(''), { stroke: BONE, width: 3 }), draw(spikes.map((a) => circle(4.5, Math.cos(a) * 31, Math.sin(a) * 31)).join(''), { fill: BONE })),
+    draw(circle(20), { fill: INK }), draw(circle(20), { stroke: BONE, width: 3 }), draw(circle(4.5, -7, -1, 5.5), { fill: BONE }), draw(circle(4.5, 7, -1, 5.5), { fill: BONE })),
   layer('white', { at: [[0, [250, 344], ease.soft], [90, [262, 326], ease.both], [190, [420, 268], ease.both], [330, [800, 130], 'hold'], [400, [-160, 480], ease.linear], [401, [-160, 480], ease.both], [610, [150, 386], ease.both], [LOOP, [250, 344]]], turn: [[0, -4, ease.soft], [180, 6, ease.soft], [401, -6, ease.soft], [600, 5, ease.soft], [LOOP, -4]] },
     ...bumps, draw(circle(60), { fill: BONE }),
     draw(hatch(circle(68), { light: [-20, -18], edge: 1, gap: 9 }), { stroke: '#c9b6aa', width: 3 })),

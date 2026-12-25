@@ -63,7 +63,7 @@ test('without JavaScript there are pictures, all texts and no dead buttons', asy
     await expect(it).toBeVisible()
   }
   for (const panel of await page.locator('[role=tabpanel]').all()) await expect(panel).toBeVisible()
-  for (const button of ['#clamp', '#squash', '#rhesus', '[role=tab] >> nth=0']) await expect(page.locator(button)).toBeHidden()
+  for (const button of ['#clamp', '#squash', '.trial', '#rhesus', '[role=tab] >> nth=0']) await expect(page.locator(button)).toBeHidden()
   const pictures = await page.locator('bloddie-player img').count()
   expect(pictures).toBeGreaterThan(40)
   await page.context().close()
@@ -87,8 +87,10 @@ test('nothing below is downloaded before it is near', async ({ page }) => {
   page.on('request', (request) => loaded.push(request.url()))
   await page.goto('/')
   expect(await moves(page, page.locator('.mark'))).toBe(true)
-  expect(loaded.filter((it) => /(press|hop|germ-\w+)\.[\w-]+\.bin/.test(it))).toEqual([])
+  expect(loaded.filter((it) => /(press|hop)\.[\w-]+\.bin/.test(it))).toEqual([])
   expect(loaded.filter((it) => /\.wasm/.test(it))).toHaveLength(1)
+  // Nor the engine at all, or what belongs to the other group and to the drop.
+  expect(loaded.filter((it) => /engine|lottie|placebo|inside|egg/.test(it))).toEqual([])
 })
 
 test('tabs work with the keyboard', async ({ page }) => {
@@ -114,15 +116,33 @@ test('a squashed germ grows back', async ({ page }) => {
   await expect.poll(() => frames.evaluate((all) => all.at(-1)! < 180 && all.some((frame) => frame > 290)), { timeout: 10_000 }).toBe(true)
 })
 
-test('the worker draws while the main thread is clamped', async ({ page, browserName }) => {
+test('under the clamp one group goes on, and the other stands still', async ({ page, browserName }) => {
+  const loaded: string[] = []
+  page.on('request', (request) => loaded.push(request.url()))
   await page.goto('/')
   await scrollTo(page.locator('#dish'))
   await draws(page.locator('.germ >> nth=0'))
-  await page.locator('#clamp').click()
-  await expect(page.locator('#clamped')).toContainText('stood still for', { timeout: 15_000 })
-  const frames = Number(/drew (\d+) frames/.exec((await page.locator('#clamped').textContent())!)![1])
-  // Firefox sometimes holds the worker up, too, as the page says. The others get to 120 if the machine has nothing else to do.
-  if (browserName !== 'firefox') expect(frames).toBeGreaterThan(20)
+  const measure = async (group: string) => {
+    await page.locator('#clamp').click()
+    const row = page.locator(`[data-group=${group}] td`)
+    await expect(row.last()).toHaveText(/s$/, { timeout: 15_000 })
+    return (await row.allTextContents()).map((text) => (text.endsWith(' s') ? 1000 : 1) * parseFloat(text)) as [number, number, number]
+  }
+  const ours = await measure('treatment')
+  expect(loaded.filter((it) => /lottie\.|placebo/.test(it))).toEqual([])
+  await page.getByRole('button', { name: 'placebo' }).click()
+  await expect(page.locator('.placebo svg')).toHaveCount(37)
+  // Only one of them plays.
+  await expect(page.locator('.germ >> nth=0')).toBeHidden()
+  const theirs = await measure('placebo')
+  expect(theirs[0]).toBeGreaterThan(5)
+  expect(theirs[1]).toBe(0)
+  expect(theirs[2]).toBeGreaterThanOrEqual(1900)
+  // Firefox sometimes holds the worker up, too. The others get to 60 if the machine has nothing else to do.
+  if (browserName !== 'firefox') { expect(ours[1]).toBeGreaterThan(10); expect(ours[2]).toBeLessThan(1000) }
+  await page.getByRole('button', { name: 'treatment' }).click()
+  await expect(page.locator('.placebo')).toHaveCount(0)
+  await draws(page.locator('.germ >> nth=0'))
 })
 
 test('rhesus negative plays backwards, and blood type O waits to be asked', async ({ page }) => {
@@ -141,7 +161,7 @@ test('rhesus negative plays backwards, and blood type O waits to be asked', asyn
   expect(steps.filter((step) => step < 0).length).toBeGreaterThan(5)
 })
 
-for (const width of [320, 360, 768, 1024, 1920]) {
+for (const width of [320, 360, 402, 600, 768, 861, 1024, 1241, 1280, 1920]) {
   test(`${width} px are enough`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 })
     for (const path of ['/', '/try.html']) {
@@ -149,6 +169,9 @@ for (const width of [320, 360, 768, 1024, 1920]) {
       // WebKit complains about a worker that a visitor leaves behind while it loads.
       await draws(page.locator('bloddie-player').first())
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), path).toBeLessThanOrEqual(0)
+      // Only the runner and the sea go on beyond the edges.
+      const cut = await page.evaluate(() => [...document.querySelectorAll('main *, header *')].filter((it) => { const { left, right, width } = it.getBoundingClientRect(); return width && (left < 0 || right > innerWidth + 0.5) && !it.closest('.run, footer, pre, svg, .skip') }).map((it) => it.className || it.tagName))
+      expect(cut, path).toEqual([])
     }
   })
 }
