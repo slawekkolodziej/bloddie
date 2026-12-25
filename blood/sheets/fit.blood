@@ -1,0 +1,77 @@
+/// How something got from one place to another.
+namespace sheets
+
+/// How far, in units of a picture `still.SIDE` large, a point may be off. A quarter pixel at 1000.
+priv const OFF: f32 = 1.0
+
+priv struct Sums { p: geom.Vec2, q: geom.Vec2, xx: f64, xy: f64, yy: f64, qxx: f64, qxy: f64, qyx: f64, qyy: f64 }
+
+/// Sums of products around the middles of `p` and `q`.
+priv fn sums(p: [geom.Vec2], q: [geom.Vec2]) -> Sums {
+    let (px, py, qx, qy) = (0.0f64, 0.0f64, 0.0f64, 0.0f64)
+    for i in 0..p.len() { px += p[i].x.to_f64(); py += p[i].y.to_f64(); qx += q[i].x.to_f64(); qy += q[i].y.to_f64() }
+    let n = p.len().to_f64()
+    let (px, py, qx, qy) = (px / n, py / n, qx / n, qy / n)
+    let s = Sums { p: geom.vec2(px.to_f32(), py.to_f32()), q: geom.vec2(qx.to_f32(), qy.to_f32()), xx: 0.0, xy: 0.0, yy: 0.0, qxx: 0.0, qxy: 0.0, qyx: 0.0, qyy: 0.0 }
+    for i in 0..p.len() {
+        let (x, y, u, v) = (p[i].x.to_f64() - px, p[i].y.to_f64() - py, q[i].x.to_f64() - qx, q[i].y.to_f64() - qy)
+        s.xx += x * x
+        s.xy += x * y
+        s.yy += y * y
+        s.qxx += u * x
+        s.qxy += u * y
+        s.qyx += v * x
+        s.qyy += v * y
+    }
+    s
+}
+
+/// How much there is of it, to find the frame in which it is largest.
+priv fn spread_of(s: Sign) -> f32 {
+    if s.pts.is_empty() { return 0.0 }
+    let m = sums(s.pts, s.pts)
+    (m.xx + m.yy).sqrt().to_f32()
+}
+
+priv fn mat_of(s: Sums, a: f64, b: f64, c: f64, d: f64) -> geom.Mat {
+    let m = geom.Mat { a: a.to_f32(), b: b.to_f32(), c: c.to_f32(), d: d.to_f32(), tx: 0.0, ty: 0.0 }
+    let o = m.apply(s.p)
+    geom.Mat { tx: s.q.x - o.x, ty: s.q.y - o.y, ..m }
+}
+
+priv fn holds(m: geom.Mat, p: [geom.Vec2], q: [geom.Vec2]) -> bool {
+    for i in 0..p.len() {
+        let d = m.apply(p[i]).sub(q[i])
+        if !(d.x.abs() <= OFF && d.y.abs() <= OFF) { return false }
+    }
+    true
+}
+
+/// The map that takes `p` to `q`, if there is one. Of those that do, one that keeps shapes comes first.
+priv fn fit(p: [geom.Vec2], q: [geom.Vec2]) -> Option<geom.Mat> {
+    if p.len() != q.len() || p.is_empty() { return .None }
+    let s = sums(p, q)
+    let size = s.xx + s.yy
+    if size < 1e-6 { return if holds(mat_of(s, 1.0, 0.0, 0.0, 1.0), p, q) { .Some(mat_of(s, 1.0, 0.0, 0.0, 1.0)) } else { .None } }
+    let (a, b) = ((s.qxx + s.qyy) / size, (s.qyx - s.qxy) / size)
+    let turned = mat_of(s, a, b, -b, a)
+    if holds(turned, p, q) { return .Some(turned) }
+    let det = s.xx * s.yy - s.xy * s.xy
+    if det < size * size * 1e-9 { return .None }
+    let any = mat_of(s, (s.qxx * s.yy - s.qxy * s.xy) / det, (s.qyx * s.yy - s.qyy * s.xy) / det, (s.qxy * s.xx - s.qxx * s.xy) / det, (s.qyy * s.xx - s.qyx * s.xy) / det)
+    if holds(any, p, q) { .Some(any) } else { .None }
+}
+
+/// Where `b` has what `a` shows, and how much more opaque.
+priv fn moved(a: Sign, b: Sign) -> Option<(geom.Mat, f32)> {
+    if a.hash != b.hash || a.pts.len() != b.pts.len() || a.lens.len() != b.lens.len() || a.same.len() != b.same.len() || a.tops.len() != b.tops.len() { return .None }
+    for i in 0..a.same.len() { if (a.same[i] - b.same[i]).abs() > 0.004 { return .None } }
+    let .Some(m) = fit(a.pts, b.pts) else { return .None }
+    let k = m.mean_scale()
+    for i in 0..a.lens.len() { if (a.lens[i] * k - b.lens[i]).abs() > OFF { return .None } }
+    let g: f32 = 1.0
+    let most: f32 = 0.0
+    for i in 0..a.tops.len() { if a.tops[i] > most { most = a.tops[i]; g = b.tops[i] / a.tops[i] } }
+    for i in 0..a.tops.len() { if (a.tops[i] * g - b.tops[i]).abs() > 0.004 { return .None } }
+    .Some((m, g))
+}

@@ -37,10 +37,13 @@ budget per canvas, and skipping frames that evaluate to the same display list.
 | `raster` | `dlist.List` | straight RGBA8, plus the damaged rectangle |
 | `playback` | clock ticks, commands | current frame, events |
 | `engine` | the C ABI in [abi.md](abi.md) | calls into all of the above; the only package with FFI |
+| `still` | `dlist.List` | SVG; build time only |
+| `sheets` | the lists of all frames | elements and their CSS; build time only |
+| `precompile` | Lottie | both of these, as wasm for Node; build time only |
 | `cli` | a file and a frame | PNG, timings; developer tool, never shipped |
 
 Dependencies only point down: `geom <- dlist <- raster`, `model <- {parse, expr}`, `{geom, dlist, model, expr} <- eval`,
-everything `<- engine`.
+everything `<- engine`. At build time `dlist <- still <- sheets` and `{engine, still, sheets} <- precompile`.
 
 ## Rules that keep it fast
 

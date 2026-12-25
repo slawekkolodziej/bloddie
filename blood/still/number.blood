@@ -1,0 +1,57 @@
+/// Text of numbers, as short as it gets.
+namespace still
+
+/// `x` with at most `digits` decimals.
+pub fn put_num(mut s: str, x: f32, digits: u32) {
+    let scale: i64 = 1
+    for _ in 0..digits { scale *= 10 }
+    let n = if x.is_finite() && x.abs() < 1e12 { (x.to_f64() * scale.to_f64()).round().to_i64() } else { 0 }
+    if n < 0 { s.push("-") }
+    let whole = n.abs() / scale
+    let rest = n.abs() % scale
+    if whole > 0 || rest == 0 { s.push("$whole") }
+    if rest == 0 { return }
+    s.push(".")
+    let place = scale / 10
+    while rest > 0 {
+        s.push("${rest / place}")
+        rest = rest % place
+        place /= 10
+    }
+}
+
+/// Digits that place `x`, a factor of coordinates up to a few thousand, to a small part of a unit.
+priv const FINE: u32 = 6
+
+/// Numbers with only the separators that they need.
+pub fn put_nums(mut s: str, all: [f32], digits: u32) {
+    for i in 0..all.len() {
+        let one = ""
+        put_num(mut one, all[i], digits)
+        if i > 0 && !one.starts_with("-") { s.push(" ") }
+        s.push(one)
+    }
+}
+
+pub fn put_mat(mut s: str, m: geom.Mat) {
+    s.push("matrix(")
+    put_nums(mut s, [m.a, m.b, m.c, m.d, m.tx, m.ty], FINE)
+    s.push(")")
+}
+
+/// `#rgb` or `#rrggbb`.
+priv fn hex(c: dlist.Color) -> str {
+    let digits = "0123456789abcdef"
+    let all: [u64; 6] = [0; 6]
+    let i: u64 = 0
+    for x in [c.r, c.g, c.b] {
+        let n = (geom.clamp(x, 0.0, 1.0) * 255.0).round().to_u64()
+        all[i] = n / 16
+        all[i + 1] = n % 16
+        i += 2
+    }
+    let short = all[0] == all[1] && all[2] == all[3] && all[4] == all[5]
+    let s = "#"
+    for k in 0..6u64 { if !short || k % 2 == 0 { s.push(digits[all[k]..all[k] + 1]) } }
+    s
+}

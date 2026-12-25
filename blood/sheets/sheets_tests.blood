@@ -1,0 +1,122 @@
+namespace sheets
+
+/// A square of 10 for each map, at two moments of each of `n` frames. The picture is 100 wide, in units of 40 as
+/// that is about as fine as it is for real.
+priv fn film(n: u64, maps: (f32) -> Vec<geom.Mat>, grows: bool) -> Vec<Shot> {
+    let shots: Vec<Shot> = []
+    for i in 0..n {
+        for part in [0.0f32, 0.95] {
+            let at = i.to_f32() + if part > 0.0 && i + 1 == n { 0.998 } else { part }
+            let l = dlist.List.new()
+            l.begin(4000, 4000)
+            for m in maps(at) {
+                let p = geom.Path.new()
+                p.add_rect(geom.vec2(5.0, 5.0), geom.vec2(10.0, if grows { 10.0 + at } else { 10.0 }), if grows { 2.0 } else { 0.0 }, false)
+                let path = l.add_path(p, geom.Mat.scaling(40.0, 40.0).mul(m))
+                let paint = l.add_paint(.Solid { color: dlist.Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 } })
+                l.ops.push(.Fill { path, rule: .NonZero, paint, blend: .Normal, bounds: geom.Rect { x0: 0.0, y0: 0.0, x1: 4000.0, y1: 4000.0 } })
+            }
+            shots.push(Shot { at, list: move l })
+        }
+    }
+    shots
+}
+
+priv fn made(move shots: Vec<Shot>, n: f32) -> Page fails { Unfit } { page(move shots, n, "b", [])? }
+
+test "what moves is one box with two keyframes, and all lengths are parts of something" {
+    let p = made(film(10, { at => [geom.Mat.translate(at * 5.0, 0.0)] }, false), 10.0)?
+    assert p.elements == 1
+    // There is some room around the square.
+    assert p.css.contains("translate:0cqw 0cqw}")
+    assert p.css.contains("100%{translate:49.99cqw 0cqw}")
+    assert !p.css.contains("px")
+    assert p.html.contains("<div class=\"b0\"><svg preserveAspectRatio=\"none\" viewBox=\"-2 -2 404 404\">")
+}
+
+test "a turn goes on past half a circle" {
+    let p = made(film(20, { at => [geom.Mat.translate(50.0, 50.0).mul(geom.Mat.rotation(at * 36.0)).mul(geom.Mat.scaling(3.0, 2.0))] }, false), 20.0)?
+    assert p.elements == 1
+    assert p.css.contains("rotate:0deg}")
+    assert p.css.contains("rotate:719.93deg}")
+}
+
+test "what turns while it moves turns about the point that is easy to follow" {
+    let p = made(film(20, { at => [geom.Mat.translate(at * 3.0 + 10.0, 50.0).mul(geom.Mat.rotation(at * 18.0)).mul(geom.Mat.translate(-5.0, -5.0))] }, false), 20.0)?
+    assert p.css.contains("0%{translate:0cqw 0cqw}100%{translate:59.99cqw 0cqw}")
+    assert !p.css.contains("transform-origin")
+}
+
+test "things that move alike are one element, others are not" {
+    let alike = made(film(10, { at => [geom.Mat.translate(at, 0.0), geom.Mat.translate(at, 30.0)] }, false), 10.0)?
+    assert alike.elements == 1
+    let apart = made(film(10, { at => [geom.Mat.translate(at, 0.0), geom.Mat.translate(0.0, at)] }, false), 10.0)?
+    assert apart.elements == 2
+}
+
+test "a shape that changes is refused" {
+    let why = made(film(10, { _ => [geom.IDENTITY] }, true), 10.0) catch { Unfit { reason } => { assert reason == "a shape changes"; return } }
+    assert why.elements == 99
+}
+
+test "keyframes are few and close" {
+    let t: Vec<f32> = [i.to_f32() / 60.0 for i in 0..61u64]
+    let ease: Ease = .Curve { x1: 0.42, y1: 0.0, x2: 0.58, y2: 1.0 }
+    let v: Vec<f32> = [if x < 0.25 { 0.0 } else { 100.0 * eased(ease, (x - 0.25) / 0.75) } for x in t]
+    let a = Values { t, v, d: 1, tol: [0.5] }
+    let stops = tween(a)
+    assert stops.len() <= 4
+    for i in 1..stops.len() { assert meets(a, stops[i - 1].at, stops[i].at, stops[i - 1].ease) }
+}
+
+/// A square that moves behind `shape`, which moves like `clips`, as a clip or as a matte.
+priv fn window(shape: geom.Path, clips: (f32) -> geom.Mat, matte: bool) -> Vec<Shot> {
+    let shots = film(10, { at => [geom.Mat.translate(at * 5.0, 0.0)] }, false)
+    let all = geom.Rect { x0: 0.0, y0: 0.0, x1: 4000.0, y1: 4000.0 }
+    for s in mut shots {
+        let path = s.list.add_path(shape, geom.Mat.scaling(40.0, 40.0).mul(clips(s.at)))
+        if matte {
+            let paint = s.list.add_paint(.Solid { color: dlist.Color { r: 1.0, g: 0.0, b: 0.0, a: 0.5 } })
+            s.list.ops.insert(0, .Push { bounds: all }) ?? ()
+            s.list.ops.push(.Push { bounds: all })
+            s.list.ops.push(.Fill { path, rule: .NonZero, paint, blend: .Normal, bounds: all })
+            s.list.ops.push(.PopMatte { mode: .Alpha })
+            s.list.ops.push(.Pop { alpha: 1.0, blend: .Normal, fx: dlist.Span { at: 0, len: 0 }, bounds: all })
+        } else {
+            s.list.ops.insert(0, .PushClip { path, rule: .NonZero, bounds: all }) ?? ()
+            s.list.ops.push(.PopClip)
+        }
+    }
+    shots
+}
+
+test "what moves behind something round is in a box with round corners" {
+    let shape = geom.Path.new()
+    shape.add_ellipse(geom.vec2(20.0, 5.0), geom.vec2(40.0, 10.0), false)
+    let clip = made(window(shape, { _ => geom.IDENTITY }, false), 10.0)?
+    assert clip.elements == 2
+    assert clip.css.contains(".b0{left:0%;top:0%;width:40%;height:10%;overflow:hidden;border-radius:50%}")
+    let matte = made(window(shape, { _ => geom.IDENTITY }, true), 10.0)?
+    assert matte.css.contains("opacity:.5")
+    assert matte.css.contains("overflow:hidden;border-radius:50%")
+}
+
+test "a rectangle that turns while something else moves in it is a box that turns" {
+    let shape = geom.Path.new()
+    shape.add_rect(geom.vec2(20.0, 5.0), geom.vec2(40.0, 10.0), 2.0, false)
+    let p = made(window(shape, { at => geom.Mat.rotation(0.3 + at * 9.0) }, false), 10.0)?
+    assert p.elements == 2
+    assert p.css.contains("overflow:hidden;border-radius:5%/20%")
+}
+
+test "movement behind any other shape is refused" {
+    let shape = geom.Path.new()
+    shape.move_to(geom.vec2(0.0, 0.0))
+    shape.line_to(geom.vec2(40.0, 0.0))
+    shape.line_to(geom.vec2(20.0, 40.0))
+    shape.close()
+    for matte in [false, true] {
+        let why = made(window(shape, { _ => geom.IDENTITY }, matte), 10.0) catch { Unfit { reason } => { assert reason == NO_BOX; continue } }
+        assert why.elements == 99
+    }
+}

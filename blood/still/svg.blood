@@ -1,0 +1,345 @@
+/// Display list to SVG. Only what looks the same in both is written; anything else is a reason not to.
+///
+/// Coordinates are whole units of a canvas a few thousand wide, which the picture then says is as large as the
+/// animation. Unlike decimals, those need no point, and at any size that fits a screen they are exact enough.
+namespace still
+
+pub struct Unfit { pub reason: str }
+
+/// What the longest side of the canvas should have for `svg`.
+pub const SIDE: f32 = 4000.0
+
+/// An element, with a mark in it where its blend mode goes.
+priv struct Element { text: str, blend: dlist.Blend }
+
+priv const MARK: str = "\u{1}"
+
+priv struct Writer {
+    /// The elements of every open layer or clip. The first is the picture itself.
+    open: Vec<Vec<Element>>
+    /// How each of them ends, for clips, which know that from the start.
+    clips: Vec<str>
+    ids: u32
+    /// What they all start with.
+    prefix: str
+    pen: Option<dlist.Span>
+    /// Where masks and filters have to work.
+    area: geom.Rect
+}
+
+/// The picture of `l`, `w` by `h` large. `images` are URIs. Empty when there is nothing to see.
+pub fn svg(l: dlist.List, images: [str], w: f32, h: f32) -> str fails { Unfit } {
+    let ids: u32 = 0
+    // A bit more than the picture, so that what a blur brings in from outside is there.
+    let (w1, h1) = (l.width.to_f32(), l.height.to_f32())
+    let area = geom.Rect { x0: -0.25 * w1, y0: -0.25 * h1, x1: 1.25 * w1, y1: 1.25 * h1 }
+    let body = part(l, 0, l.ops.len(), area, images, "", mut ids)?
+    if body.is_empty() { return "" }
+    let size = ""
+    put_num(mut size, w, 3)
+    size.push("\" height=\"")
+    put_num(mut size, h, 3)
+    "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"$size\" viewBox=\"0 0 ${l.width} ${l.height}\" preserveAspectRatio=\"none\">$body</svg>"
+}
+
+/// The elements for the ops from `from` to `to`, whose groups and clips all end in there. `ids` counts the names
+/// that are taken, and nothing outside of `area` shows.
+pub fn part(l: dlist.List, from: u64, to: u64, area: geom.Rect, images: [str], prefix: str, mut ids: u32) -> str fails { Unfit } {
+    let s = Writer { open: [[]], clips: [""], ids, prefix: prefix.clone(), pen: .None, area }
+    for i in from..to {
+        let op = l.ops[i]
+        match op {
+            .Fill { path, rule, paint, blend, .. } => {
+                let e = shape(mut s, l, path, rule, l.paints[paint])?
+                add(mut s, e, blend)?
+            }
+            .Image { image, mat, alpha, blend, .. } => {
+                // Its size is part of its URI: see precompile.
+                let e = "<image${images[image]}${opacity(alpha)}$MARK transform=\""
+                put_mat(mut e, mat)
+                e.push("\"/>")
+                add(mut s, e, blend)?
+            }
+            .PushClip { path, rule, .. } => {
+                let start = ""
+                if path.pts.len == 0 && path.verbs.len > 0 {
+                    if l.nums[path.verbs.at] >= 0.0 { s.pen = .Some(path.verbs) }
+                } else {
+                    let d = data(l, path, false)
+                    let id = name(mut s)
+                    let even = if rule == .EvenOdd { " clip-rule=\"evenodd\"" } else { "" }
+                    start = "<clipPath id=\"$id\"><path d=\"$d\"$even/></clipPath><g clip-path=\"url(#$id)\">"
+                }
+                s.open.push([])
+                s.clips.push(start)
+            }
+            .PopClip => {
+                let start = s.clips.pop() ?? ""
+                let inside = s.open.pop() ?? []
+                s.pen = .None
+                clip(mut s, start, inside)
+            }
+            .Push { .. } => {
+                s.open.push([])
+                s.clips.push("")
+            }
+            .Pop { alpha, blend, fx, .. } => {
+                let _ = s.clips.pop() ?? ""
+                let inside = joined(s.open.pop() ?? [])
+                if inside.is_empty() && blend != .DstIn { continue }
+                let start = ""
+                if fx.len > 0 {
+                    let id = name(mut s)
+                    start = "<filter id=\"$id\" ${everywhere(s)} color-interpolation-filters=\"sRGB\">${filter(l, fx)?}</filter>"
+                    let how = "${opacity(alpha)}$MARK"
+                    add(mut s, "$start<g filter=\"url(#$id)\"$how>$inside</g>", blend)?
+                    continue
+                }
+                // What blends in it sees nothing outside of it.
+                let own = if blend == .Normal && inside.contains("mix-blend-mode") { " style=\"isolation:isolate\"" } else { "" }
+                add(mut s, "<g${opacity(alpha)}$own$MARK>$inside</g>", blend)?
+            }
+            .PopMatte { mode } => {
+                let _ = s.clips.pop() ?? ""
+                let top = joined(s.open.pop() ?? [])
+                cut(mut s, top, mode)
+            }
+            .PopMap { .. } => fail Unfit { reason: "it moves pixels by the colors of another layer" }
+        }
+    }
+    ids = s.ids
+    joined(s.open.pop() ?? [])
+}
+
+priv fn everywhere(s: Writer) -> str { "filterUnits=\"userSpaceOnUse\" ${sides(s)}" }
+
+priv fn sides(s: Writer) -> str {
+    let a = s.area
+    let r = "x=\""
+    put_num(mut r, a.x0.floor(), 0)
+    r.push("\" y=\"")
+    put_num(mut r, a.y0.floor(), 0)
+    r.push("\" width=\"")
+    put_num(mut r, a.x1.ceil() - a.x0.floor(), 0)
+    r.push("\" height=\"")
+    put_num(mut r, a.y1.ceil() - a.y0.floor(), 0)
+    r.push("\"")
+    r
+}
+
+priv const LETTERS: str = "abcdefghijklmnopqrstuvwxyz"
+
+priv fn name(mut s: Writer) -> str {
+    let n = s.ids
+    s.ids += 1
+    let letter = LETTERS[(n % 26).to_u64()..(n % 26).to_u64() + 1]
+    if n < 26 { "${s.prefix}$letter" } else { "${s.prefix}$letter${n / 26}" }
+}
+
+priv fn append(mut s: Writer, text: str, blend: dlist.Blend) {
+    if text.is_empty() { return }
+    let last = s.open.len() - 1
+    s.open[last].push(Element { text: text.clone(), blend })
+}
+
+priv fn joined(all: Vec<Element>) -> str {
+    let s = ""
+    for e in all { s.push(e.text.replace(MARK, mode(e.blend))) }
+    s
+}
+
+/// Cuts elements to a clip that starts with `start`. A group is a layer in SVG, and what blends in it does not
+/// see what is below. So every element that blends is cut by itself.
+priv fn clip(mut s: Writer, start: str, inside: Vec<Element>) {
+    if start.is_empty() {
+        for e in inside { append(mut s, e.text, e.blend) }
+        return
+    }
+    let at = start.find("<g ") ?? 0
+    let shape = start[..at].clone()
+    let group = start[at..start.len() - 1].clone()
+    let run = ""
+    let any = false
+    for e in inside {
+        if e.blend == .Normal { run.push(e.text.replace(MARK, "")); continue }
+        if !run.is_empty() { append(mut s, "${if any { "" } else { shape }}$group>$run</g>", .Normal); any = true }
+        run = ""
+        append(mut s, "${if any { "" } else { shape }}$group$MARK>${e.text.replace(MARK, "")}</g>", e.blend)
+        any = true
+    }
+    if !run.is_empty() { append(mut s, "${if any { "" } else { shape }}$group>$run</g>", .Normal) }
+}
+
+/// Puts `e` over what is there, or uses it to cut that.
+priv fn add(mut s: Writer, e: str, blend: dlist.Blend) fails { Unfit } {
+    match blend {
+        .DstIn => cut(mut s, e.replace(MARK, ""), .Alpha)
+        // Masks are black, so on white they take away as much as they cover.
+        .DstOut => {
+            let id = name(mut s)
+            let below = joined(s.open.pop() ?? [])
+            s.open.push([])
+            append(mut s, "<mask id=\"$id\" ${whole(s)}>${white(s)}${e.replace(MARK, "")}</mask><g mask=\"url(#$id)\">$below</g>", .Normal)
+        }
+        .Xor | .Atop | .Unfade | .HardMix => fail Unfit { reason: "it uses a blend mode that browsers do not have" }
+        _ => append(mut s, e, blend)
+    }
+}
+
+priv fn whole(s: Writer) -> str { "maskUnits=\"userSpaceOnUse\" ${sides(s)}" }
+priv fn white(s: Writer) -> str { "<path fill=\"#fff\"${all_of(s)}/>" }
+
+priv fn all_of(s: Writer) -> str {
+    let a = s.area
+    let r = " d=\"M"
+    put_nums(mut r, [a.x0.floor(), a.y0.floor()], 0)
+    r.push("H${a.x1.ceil().to_i64()}V${a.y1.ceil().to_i64()}H${a.x0.floor().to_i64()}\"")
+    r
+}
+
+/// Leaves what `top` allows of the elements before it.
+priv fn cut(mut s: Writer, top: str, mode: dlist.Matte) {
+    let id = name(mut s)
+    let below = joined(s.open.pop() ?? [])
+    if below.is_empty() {
+        s.open.push([])
+        return
+    }
+    let start = "<mask id=\"$id\" ${whole(s)}"
+    let mask = match mode {
+        .Alpha => "$start style=\"mask-type:alpha\">$top"
+        .Luma => "$start>$top"
+        .AlphaInverted => {
+            let f = name(mut s)
+            "$start><filter id=\"$f\" color-interpolation-filters=\"sRGB\" ${everywhere(s)}><feColorMatrix values=\"0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0\"/></filter>${white(s)}<g filter=\"url(#$f)\">$top</g>"
+        }
+        .LumaInverted => {
+            let f = name(mut s)
+            let black = "<path${all_of(s)}/>"
+            "$start><filter id=\"$f\" color-interpolation-filters=\"sRGB\" ${everywhere(s)}><feColorMatrix type=\"luminanceToAlpha\"/></filter>${white(s)}<g filter=\"url(#$f)\">$black$top</g>"
+        }
+    }
+    s.open.push([])
+    append(mut s, "$mask</mask><g mask=\"url(#$id)\">$below</g>", .Normal)
+}
+
+priv fn opacity(alpha: f32) -> str { attribute("opacity", alpha) }
+
+/// Nothing for 1, the default.
+priv fn attribute(name: str, x: f32) -> str {
+    if x >= 0.9995 { return "" }
+    let s = " $name=\""
+    put_num(mut s, x, 3)
+    s.push("\"")
+    s
+}
+
+priv fn mode(b: dlist.Blend) -> str {
+    let name = blend_name(b)
+    if name.is_empty() { "" } else { " style=\"mix-blend-mode:$name\"" }
+}
+
+/// What CSS calls it, if it has it.
+pub fn blend_name(b: dlist.Blend) -> str {
+    match b {
+        .Multiply => "multiply", .Screen => "screen", .Overlay => "overlay", .Darken => "darken", .Lighten => "lighten"
+        .ColorDodge => "color-dodge", .ColorBurn => "color-burn", .HardLight => "hard-light", .SoftLight => "soft-light"
+        .Difference => "difference", .Exclusion => "exclusion", .Hue => "hue", .Saturation => "saturation", .Color => "color"
+        .Luminosity => "luminosity", .Add => "plus-lighter"
+        _ => ""
+    }
+}
+
+priv fn data(l: dlist.List, p: dlist.PathRef, ends: bool) -> str {
+    let verbs = l.path.verbs.view_of()[p.verbs.at..p.verbs.at + p.verbs.len]
+    path_data(verbs, l.path.pts.view_of()[p.pts.at..p.pts.at + p.pts.len], ends)
+}
+
+priv fn shape(mut s: Writer, l: dlist.List, path: dlist.PathRef, rule: dlist.FillRule, paint: dlist.Paint) -> str fails { Unfit } {
+    let kind = if s.pen is .Some(_) { "stroke" } else { "fill" }
+    let before = ""
+    let look = ""
+    let alpha: f32 = 1.0
+    match paint {
+        .Solid { color } => {
+            let c = hex(color)
+            alpha = color.a
+            // Black is what a fill is without a word.
+            if c != "#000" || kind == "stroke" { look = " $kind=\"$c\"" }
+        }
+        .Linear { inv, stops, alpha: a } => {
+            let id = name(mut s)
+            alpha = a
+            before = "<linearGradient id=\"$id\" gradientUnits=\"userSpaceOnUse\" x2=\"1\"${stretch(inv)?}>${ramp(l, stops)}</linearGradient>"
+            look = " $kind=\"url(#$id)\""
+        }
+        .Radial { inv, stops, alpha: a, focal } => {
+            let id = name(mut s)
+            alpha = a
+            let f = ""
+            if focal != 0.0 {
+                f.push(" fx=\"")
+                put_num(mut f, focal, 4)
+                f.push("\"")
+            }
+            before = "<radialGradient id=\"$id\" gradientUnits=\"userSpaceOnUse\" cx=\"0\" cy=\"0\" r=\"1\"$f${stretch(inv)?}>${ramp(l, stops)}</radialGradient>"
+            look = " $kind=\"url(#$id)\""
+        }
+        .Stencil { .. } => fail Unfit { reason: "it has text in a font" }
+    }
+    look.push(attribute("$kind-opacity", alpha))
+    if s.pen is .Some(p) { look = " fill=\"none\"$look${pen(l.nums.view_of()[p.at..p.at + p.len])}" } else if rule == .EvenOdd { look.push(" fill-rule=\"evenodd\"") }
+    let d = data(l, path, s.pen is .Some(_))
+    if d.is_empty() { return "" }
+    "$before<path$look$MARK d=\"$d\"/>"
+}
+
+priv fn pen(p: [f32]) -> str {
+    let s = " stroke-width=\""
+    put_num(mut s, p[0], 1)
+    s.push("\"")
+    if p[1] == 1.0 { s.push(" stroke-linecap=\"round\"") }
+    if p[1] == 2.0 { s.push(" stroke-linecap=\"square\"") }
+    if p[2] == 1.0 { s.push(" stroke-linejoin=\"round\"") }
+    if p[2] == 2.0 { s.push(" stroke-linejoin=\"bevel\"") }
+    if p[2] == 0.0 && p[3] != 4.0 {
+        s.push(" stroke-miterlimit=\"")
+        put_num(mut s, geom.max(p[3], 1.0), 2)
+        s.push("\"")
+    }
+    if p.len() == 5 { return s }
+    s.push(" stroke-dasharray=\"")
+    put_nums(mut s, p[5..], 1)
+    s.push("\"")
+    if p[4] == 0.0 { return s }
+    s.push(" stroke-dashoffset=\"")
+    put_num(mut s, p[4], 1)
+    s.push("\"")
+    s
+}
+
+priv fn stretch(inv: geom.Mat) -> str fails { Unfit } {
+    let .Some(m) = inv.invert() else { fail Unfit { reason: "it has a gradient without a size" } }
+    let s = " gradientTransform=\""
+    put_mat(mut s, m)
+    s.push("\"")
+    s
+}
+
+priv fn ramp(l: dlist.List, stops: dlist.Span) -> str {
+    let s = ""
+    for i in stops.at..stops.at + stops.len {
+        let stop = l.stops[i]
+        s.push("<stop")
+        if stop.at > 0.0 {
+            s.push(" offset=\"")
+            put_num(mut s, stop.at, 4)
+            s.push("\"")
+        }
+        let c = hex(stop.color)
+        if c != "#000" { s.push(" stop-color=\"$c\"") }
+        s.push(attribute("stop-opacity", stop.color.a))
+        s.push("/>")
+    }
+    s
+}

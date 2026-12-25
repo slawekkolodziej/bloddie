@@ -1,0 +1,48 @@
+/// Effects as SVG filters.
+namespace still
+
+priv fn filter(l: dlist.List, fx: dlist.Span) -> str fails { Unfit } {
+    let s = ""
+    for i in fx.at..fx.at + fx.len {
+        // Without an `in`, each takes what the one before it made.
+        let from = "p$i"
+        match l.fx[i] {
+            .Blur { sigma_x, sigma_y, repeat_edge: false } => {
+                s.push("<feGaussianBlur")
+                deviation(mut s, sigma_x, sigma_y)
+                s.push("/>")
+            }
+            .Shadow { kind, color, dx, dy, size, gain, .. } if kind == .Under || kind == .Alone => {
+                // The picture itself, under a name to come back to.
+                s.push("<feOffset result=\"$from\"/><feGaussianBlur")
+                deviation(mut s, size, size)
+                s.push("/><feOffset dx=\"")
+                put_num(mut s, dx, 1)
+                s.push("\" dy=\"")
+                put_num(mut s, dy, 1)
+                s.push("\"/><feColorMatrix values=\"")
+                put_nums(mut s, [0.0, 0.0, 0.0, 0.0, color.r, 0.0, 0.0, 0.0, 0.0, color.g, 0.0, 0.0, 0.0, 0.0, color.b, 0.0, 0.0, 0.0, gain, 0.0], 4)
+                s.push("\"/>")
+                if color.a < 1.0 {
+                    s.push("<feColorMatrix values=\"")
+                    put_nums(mut s, [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, color.a, 0.0], 4)
+                    s.push("\"/>")
+                }
+                if kind == .Under { s.push("<feMerge><feMergeNode/><feMergeNode in=\"$from\"/></feMerge>") }
+            }
+            .Recolor { kind: .Matrix, m } => {
+                s.push("<feColorMatrix values=\"")
+                put_nums(mut s, l.nums.view_of()[m.at..m.at + m.len], 4)
+                s.push("\"/>")
+            }
+            _ => fail Unfit { reason: "it uses an effect that SVG does not have" }
+        }
+    }
+    s
+}
+
+priv fn deviation(mut s: str, x: f32, y: f32) {
+    s.push(" stdDeviation=\"")
+    if x == y { put_num(mut s, x, 1) } else { put_nums(mut s, [x, y], 1) }
+    s.push("\"")
+}

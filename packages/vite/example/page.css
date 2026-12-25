@@ -1,0 +1,5 @@
+body { margin: 0; font: 1.1rem/1.6 system-ui, sans-serif; color: #17324d; }
+h1, main { max-width: 44rem; margin: 1.5rem auto; padding: 0 1rem; }
+.hero { width: 100%; height: clamp(16rem, 60vh, 40rem); }
+section { display: flex; gap: 2rem; margin-top: 110vh; }
+section > * { flex: 1; min-width: 0; }
