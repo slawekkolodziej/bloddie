@@ -5,8 +5,8 @@
  *     LIGHTHOUSE=/path/to/node_modules/lighthouse node test/page-cost.ts FILE.json ...
  *
  * The same page is built with Vite in several ways: with an empty box, the live player as somebody would use it
- * without the plugin, with a picture of the first frame, that with `priority`, an animation that only CSS moves, and
- * both builds of lottie-web. Variants take turns. As in the player's load-cost.ts,
+ * without the plugin, with a picture of the first frame, that with `priority`, the same for compiled files on `raster` and
+ * `canvas`, an animation that only CSS moves, and both builds of lottie-web. Variants take turns. As in the player's load-cost.ts,
  * the server is slow by itself and the browser shares its cores with busy loops, since Chromium slows neither
  * workers nor their network down. HEAVY=1 gives the page a stylesheet, a script and a main image of its own, as
  * most have, for the variants with `priority` to compete with. By default all responses share the line, as with
@@ -21,10 +21,7 @@ import { createSecureServer } from 'node:http2'
 import { cpus, tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { crc32, deflateRawSync, deflateSync, gzipSync } from 'node:zlib'
-import { compile } from '../../tiny/compile.ts'
-import { buildFor } from '../../tiny/parts.ts'
-import type { Film } from '../src/convert.ts'
+import { crc32, deflateSync, gzipSync } from 'node:zlib'
 import { chromium } from '@playwright/test'
 import { build, type InlineConfig } from 'vite'
 
@@ -37,7 +34,7 @@ const H2 = !!process.env.H2
 const HEAVY = !!process.env.HEAVY
 const [RTT, KBIT, CPU] = SLOW ? [150, 1600, 4] : [0, 0, 1]
 const CORES = 4
-const variants = (process.env.VARIANTS ?? 'none,live,picture,picture-priority,css,lottie,lottie-light').split(',')
+const variants = (process.env.VARIANTS ?? 'none,live,picture,picture-priority,raster,raster-priority,canvas,canvas-priority,css,lottie,lottie-light').split(',')
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 const temp = mkdtempSync(join(tmpdir(), 'page-cost-'))
@@ -74,38 +71,6 @@ function heavyImage() {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))])
 }
 
-/**
- * The page of packages/tiny: its element in the page itself, and early requests for all that the worker is going to
- * want. `tiny-still` has the first picture in the page as well. In `tiny+tiny+live` there are three next to each
- * other, of FILE and those in EXTRA.
- */
-async function prepareTiny(root: string, files: string[], variant: string) {
-  const dist = here('../../tiny/dist/')
-  const out = join(root, 'dist')
-  const wants: string[] = []
-  const raster = variant.includes('raster')
-  const all: Film['facts'][] = []
-  for (const [i, kind] of variant.split('+').entries()) {
-    if (!kind.startsWith('tiny')) continue
-    const { data, facts } = await compile(files[i]!)
-    writeFileSync(join(out, `a${i}.fl`), deflateRawSync(data, { level: 9 }))
-    wants.push(`a${i}.fl`)
-    all.push(facts)
-  }
-  wants.push('worker.js')
-  copyFileSync(join(dist, raster ? 'worker.raster.js' : 'worker.js'), join(out, 'worker.js'))
-  if (raster) {
-    copyFileSync(join(dist, `tiny.${buildFor(...all)}.wasm`), join(out, 'tiny.all.wasm'))
-    wants.push('tiny.all.wasm')
-  }
-  const early = `<script>for(let u of ${JSON.stringify(wants)})fetch(u${variant.includes('-low') ? ',{priority:"low"}' : ''})</script>`
-  const code = `<script type="module">${readFileSync(join(dist, 'index.js'), 'utf8')}</script>`
-  const html = join(out, 'index.html')
-  writeFileSync(html, readFileSync(html, 'utf8').replace('</head>', () => `${early}${code}</head>`))
-}
-
-const EXTRA = process.env.EXTRA?.split(',') ?? []
-
 async function prepare(file: string, variant: string) {
   const root = join(temp, basename(file), variant)
   mkdirSync(root, { recursive: true })
@@ -115,34 +80,24 @@ async function prepare(file: string, variant: string) {
   const lottie = (path: string) => `import lottie from '${here('../node_modules/lottie-web/' + path)}'
 import path from './file.json?url'
 lottie.loadAnimation({ container: document.querySelector('.box'), renderer: 'svg', loop: true, autoplay: true, path })`
-  const tiny = (i: number) => `<bloddie-tiny src="a${i}.fl" style="width:100%;height:100%"></bloddie-tiny>`
+  const urgent = tag.replace(' autoplay', ' priority autoplay')
   const element = `import ${JSON.stringify(here('../../player/dist/element.js'))}`
-  let [box, script, code, plugins] = (
+  const [box, script, code, plugins] = (
     {
       none: ['', '', '', []],
-      tiny: [tiny(0), '', '', []],
       live: [tag.replace('./file.json', './file-as-it-is.json'), 'main.js', element, []],
-      picture: [tag, '', '', [bloddie({ css: false })]],
-      priority: [tag.replace(' autoplay', ' priority autoplay'), '', '', [bloddie({ css: false, still: false })]],
-      'picture-priority': [tag.replace(' autoplay', ' priority autoplay'), '', '', [bloddie({ css: false })]],
+      picture: [tag, '', '', [bloddie({ css: false, render: 'engine' })]],
+      raster: [tag, '', '', [bloddie({ css: false })]],
+      canvas: [tag, '', '', [bloddie({ css: false, render: 'canvas' })]],
+      'raster-priority': [urgent, '', '', [bloddie({ css: false })]],
+      'canvas-priority': [urgent, '', '', [bloddie({ css: false, render: 'canvas' })]],
+      priority: [urgent, '', '', [bloddie({ css: false, still: false, render: 'engine' })]],
+      'picture-priority': [urgent, '', '', [bloddie({ css: false, render: 'engine' })]],
       css: [tag.replace(' autoplay', ' render="css" autoplay'), '', '', [bloddie()]],
       lottie: ['', 'main.js', lottie('build/player/lottie.js'), []],
       'lottie-light': ['', 'main.js', lottie('build/player/lottie_light.js'), []],
     } as Record<string, [string, string, string, NonNullable<InlineConfig['plugins']>]>
-  )[variant.startsWith('tiny') ? 'tiny' : variant.replace(/-(low|high)$|[+].*/, '')]!
-  const kinds = variant.split('+')
-  if (kinds.length > 1) {
-    const boxes = kinds.map((kind, i) => `<div style="flex:1;min-width:0">${kind === 'live' ? tag.replace('./file.json', `./live${i}.json`) : tiny(i)}</div>`)
-    box = `<div style="display:flex;height:100%">${boxes.join('')}</div>`
-    if (kinds.includes('live')) [script, code] = ['main.js', element]
-  }
-  if (variant.endsWith('-still')) {
-    // The very picture that the plugin makes, below the canvas until that has one.
-    if (!existsSync(join(temp, basename(file), 'picture-priority/dist'))) await prepare(file, 'picture-priority')
-    const still = /<img data-still.*? alt=""[^>]*>/.exec(readFileSync(join(temp, basename(file), 'picture-priority/dist/index.html'), 'utf8'))![0].replace(/ style="[^"]*"/, '')
-    if (!still.includes('src="data:')) throw new Error(`the first picture of ${file} is too large for the page`)
-    box = `<div style="position:relative;height:100%">${still.replace(' alt=""', ' alt="" style="position:absolute;width:100%;height:100%;object-fit:contain"')}${box}<script>document.currentScript.previousSibling.addEventListener("ready",e=>e.target.previousSibling.remove())</script></div>`.replace('"></bloddie', ';position:relative"></bloddie')
-  }
+  )[variant.replace(/-(low|high)$/, '')]!
   writeFileSync(join(root, 'page.css'), 'body{margin:0 auto;max-width:42rem;padding:1rem;font:1rem/1.6 system-ui,sans-serif}.box{width:100%;max-height:60vh}bloddie-player{width:100%;height:100%}' + (HEAVY ? heavyCss() : ''))
   if (HEAVY) {
     writeFileSync(join(root, 'app.js'), heavyScript())
@@ -151,9 +106,6 @@ lottie.loadAnimation({ container: document.querySelector('.box'), renderer: 'svg
   if (script) writeFileSync(join(root, script), code)
   writeFileSync(join(root, 'index.html'), page(box, script, [w, h]))
   await build({ root, base: './', logLevel: 'error', build: { assetsInlineLimit: 0 }, plugins })
-  const files = [file, ...EXTRA]
-  if (kinds.length > 1) kinds.forEach((kind, i) => kind === 'live' && copyFileSync(files[i]!, join(root, `dist/live${i}.json`)))
-  if (variant.includes('tiny')) return prepareTiny(root, files, variant)
   // Hints that ask to be sent before or after everything else, whatever the plugin has decided.
   const html = join(root, 'dist/index.html')
   if (/-(low|high)$/.test(variant)) writeFileSync(html, readFileSync(html, 'utf8').replaceAll(',{priority:"low"})', ')').replace(/<script>fetch.*?<\/script>/, (script) => (variant.endsWith('low') ? script.replace(/\)(;b|<)/g, ',{priority:"low"})$1') : script)))
@@ -255,17 +207,6 @@ function watch() {
   const look = () => {
     const box = document.querySelector('.box')
     const player: any = box?.querySelector('bloddie-player')
-    const tiny = [...(box?.querySelectorAll('bloddie-tiny') ?? [])]
-    if (tiny.length || (box?.querySelectorAll('bloddie-player').length ?? 0) > 1) {
-      const live: any[] = [...box!.querySelectorAll('bloddie-player')]
-      let left = tiny.length
-      for (const each of tiny) each.addEventListener('ready', () => left--)
-      const wait = () => {
-        if (left || !live.every((each) => each.player?.info)) return void setTimeout(wait, 5)
-        requestAnimationFrame(() => requestAnimationFrame(() => (t.runs = performance.now())))
-      }
-      return wait()
-    }
     const still = player?.querySelector('img')
     const runs = player ? 'css' in player.dataset || (still ? still.style.visibility === 'hidden' : player.player?.info) : box?.querySelector('svg g')
     // Its frame is on the screen in the frame after the next.
