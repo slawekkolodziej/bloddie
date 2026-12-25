@@ -336,7 +336,7 @@ priv fn fill_rows(
             }
             let x = area.x0 + first.to_i32()
             let row = s.row.slice_mut(0, (end - first) * 4)
-            shade_row(shade, s.ramp, images, mut row, x, y)
+            shade_row(shade, s.ramp, images, mut row, mut s.fx.line, x, y)
             while i < k {
                 let p = s.scan.spans[i]
                 scale_row(mut row[(p.from - first) * 4..(p.to - first) * 4], mul_byte(p.cov, alpha))

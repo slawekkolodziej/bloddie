@@ -201,46 +201,100 @@ priv fn halve(mut px: Vec<u8>, big: Level, small: Level) {
 /// Bilinear samples along a row. `inv` maps device space to pixels of the level.
 @inline(never)
 @overflow(wrap)
-priv fn bitmap_row(mut out: [u8], b: Bitmap, level: u64, inv: geom.Mat, x: i32, y: i32) {
+priv fn bitmap_row(mut out: [u8], mut mid: Vec<u8>, b: Bitmap, level: u64, inv: geom.Mat, x: i32, y: i32) {
     let l = b.levels[level]
     let texels = b.px.view_of()[l.at..l.at + l.w * l.h * 4]
-    let sparse = b.sparse
     let cy = y.to_f32() + 0.5
-    let k = std.simd.f32x8.splat(256.0)
-    let zero = std.simd.f32x8.splat(0.0)
     // Positions are 24.8 fixed point, shifted half a texel so whole numbers are texel centers.
-    let base_u = std.simd.f32x8.splat((inv.c * cy + inv.tx) * 256.0 - 128.0)
-    let base_v = std.simd.f32x8.splat((inv.d * cy + inv.ty) * 256.0 - 128.0)
-    let max_u = std.simd.f32x8.splat(((l.w - 1) * 256).to_f32())
-    let max_v = std.simd.f32x8.splat(((l.h - 1) * 256).to_f32())
-    let step_u = std.simd.f32x8.splat(inv.a) * k
-    let step_v = std.simd.f32x8.splat(inv.b) * k
+    let u = Line { step: inv.a * 256.0, base: (inv.c * cy + inv.tx) * 256.0 - 128.0, most: ((l.w - 1) * 256).to_f32() }
+    let v = Line { step: inv.b * 256.0, base: (inv.d * cy + inv.ty) * 256.0 - 128.0, most: ((l.h - 1) * 256).to_f32() }
+    if inv.b == 0.0 {
+        level_row(mut out, mut mid, texels, l, u, std.simd.u32x8.lane(along(v, x), 0), x)
+        return
+    }
     let stride = l.w * 4
-    // Most images are upright, so a row of the canvas stays in one row of theirs.
-    let upright = inv.b == 0.0
     let at: u64 = 0
     let px = x
-    let v = std.simd.u32x8.splat(0u32)
-    let rows = v
-    let deep = false
     while at < out.len {
-        let c = centers(px)
-        let u = lanes_u32(std.simd.f32x8.max(std.simd.f32x8.min(step_u * c + base_u, max_u), zero))
-        if !upright || at == 0 {
-            v = lanes_u32(std.simd.f32x8.max(std.simd.f32x8.min(step_v * c + base_v, max_v), zero))
-            let cv = v >> 8u32
-            rows = cv * std.simd.u32x8.splat(stride.to_u32())
-            deep = last_of(cv) + 1 < l.h
-        }
-        let cu = u >> 8u32
-        put_8(mut out, at, if deep && last_of(cu) + 1 < l.w {
-            sample_8(texels, stride, rows + (cu << 2u32), u, v, sparse)
+        let us = along(u, px)
+        let vs = along(v, px)
+        let cu = us >> 8u32
+        let cv = vs >> 8u32
+        put_8(mut out, at, if last_of(cu) + 1 < l.w && last_of(cv) + 1 < l.h {
+            sample_8(texels, stride, cv * std.simd.u32x8.splat(stride.to_u32()) + (cu << 2u32), us, vs, b.sparse)
         } else {
-            sample_any(texels, l, u, v)
+            sample_any(texels, l, us, vs)
         })
         at += 32
         px += 8
     }
+}
+
+/// Where the pixels of a row lie along one side of an image, in 1/256 of a texel.
+@derive(Copy)
+priv struct Line { priv step: f32, priv base: f32, priv most: f32 }
+
+/// The places of eight pixels starting at `x`.
+@inline(always)
+priv fn along(l: Line, x: i32) -> simd<u32, 8> {
+    let at = std.simd.f32x8.splat(l.step) * centers(x) + std.simd.f32x8.splat(l.base)
+    lanes_u32(std.simd.f32x8.max(std.simd.f32x8.min(at, std.simd.f32x8.splat(l.most)), std.simd.f32x8.splat(0.0)))
+}
+
+/// The same if the row stays at one height `v` of the image, as it does unless that is turned. Then the two rows it
+/// lies between are mixed first, as far as they are needed, which leaves two texels per pixel instead of four.
+@inline(never)
+@overflow(wrap)
+priv fn level_row(mut out: [u8], mut mid: Vec<u8>, texels: [u8], l: Level, across: Line, v: u32, x: i32) {
+    // At its own size an image has the same fraction everywhere. Rounding must not depend on where a row starts.
+    let u = across
+    if u.step == 256.0 { u.base = (u.base + 0.5).floor() }
+    let first = std.simd.u32x8.lane(along(u, x), 0)
+    let last = std.simd.u32x8.lane(along(u, x + ((out.len - 1) / 32 * 8).to_i32()), 7)
+    let from = std.num.min(first, last) >> 8u32
+    let most = (std.num.max(first, last) >> 8u32) - from
+    // With the texel after the last one. At the end of the row there is none, and it does not count.
+    let n = std.num.min(most.to_u64() + 2, l.w - from.to_u64()) * 4
+    grow_bytes(mut mid, most.to_u64() * 4 + 8)
+    mix_rows(mut mid.slice_mut(0, n), texels, ((v >> 8u32).to_u64() * l.w + from.to_u64()) * 4, l.w * 4, v & 255)
+    if u.step == 256.0 && most.to_u64() + 1 == (out.len + 31) / 32 * 8 {
+        mix_rows(mut out, mid, 0, 4, first & 255)
+        return
+    }
+    let at: u64 = 0
+    let px = x
+    while at < out.len {
+        let places = along(u, px)
+        // Only numbers that overflow go past the last.
+        let cu = std.simd.u32x8.to_array(std.simd.u32x8.min((places >> 8u32) - std.simd.u32x8.splat(from), std.simd.u32x8.splat(most)) << 2u32)
+        let (a, b) = eight_pairs(mid, cu, 0)
+        put_8(mut out, at, weigh_2(a, b, places))
+        at += 32
+        px += 8
+    }
+}
+
+/// [[lerp_rows]] for images, whose module may be the only one there.
+@inline(never)
+priv fn mix_rows(mut out: [u8], rows: [u8], at: u64, stride: u64, f: u32) {
+    if f == 0 {
+        let _ = std.slice.copy_bytes(mut out, rows[at..at + out.len])
+    } else {
+        lerp_from(mut out, rows, at, stride, f, 0)
+    }
+}
+
+/// What eight positions show between two texels each.
+@inline(always)
+@overflow(wrap)
+priv fn weigh_2(a: simd<u16, 16>, b: simd<u16, 16>, u: simd<u32, 8>) -> simd<u32, 8> {
+    let kb = twin(u & std.simd.u32x8.splat(255u32))
+    let ka = std.simd.u16x16.splat(256u16) - kb
+    let low = std.simd.u16x16.splat(255u16)
+    let half = std.simd.u16x16.splat(128u16)
+    let even = (a & low) * ka + (b & low) * kb + half
+    let odd = (a >> 8u16) * ka + (b >> 8u16) * kb + half
+    as_words((even >> 8u16) | (odd & std.simd.u16x16.splat(0xFF00u16)))
 }
 
 /// The highest of eight numbers that only rise or only fall.

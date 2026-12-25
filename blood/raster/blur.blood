@@ -309,6 +309,14 @@ priv fn lerp_rows(mut out: [u8], rows: [u8], at: u64, stride: u64, f: u32) {
         std.simd.u16x16.store(mean(std.simd.u16x16.load(rows, at + i), std.simd.u16x16.load(rows, at + stride + i)), mut out, i)
         i += 32
     }
+    lerp_from(mut out, rows, at, stride, f, i)
+}
+
+/// The same from byte `i` on.
+@inline(always)
+@overflow(wrap)
+priv fn lerp_from(mut out: [u8], rows: [u8], at: u64, stride: u64, f: u32, from: u64) {
+    let i = from
     let low = std.simd.u16x16.splat(255u16)
     let s8 = std.simd.u16x16.splat(8u16)
     let half = std.simd.u16x16.splat(128u16)
