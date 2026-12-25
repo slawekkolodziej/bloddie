@@ -218,7 +218,10 @@ export async function convertHere(source: Uint8Array, { load, paint, fonts, stil
   const used = moment || segment || wanted ? await letter(own, h, precompile, load, fonts) : undefined
   const [info] = put(new Uint8Array(52))
   x.bc_info(h, info, 13)
-  const [width, height, frameRate, firstFrame, lastFrame, modules, loops, speed, bounce, autoplay, , slots, sounds] = new Float32Array(x.memory.buffer, info, 13)
+  const [width, height, frameRate, firstFrame, lastFrame, modules, loops, speed, ways, autoplay, , slots, sounds] = new Float32Array(x.memory.buffer, info, 13)
+  const bounce = !!(ways! & 1)
+  /** It starts with a state machine. */
+  const acts = ways! > 1
   const background = new Uint32Array(x.memory.buffer, info, 11)[10]!
   // First, because scripts of the animation leave traces when it is drawn.
   let film: Film | undefined
@@ -238,7 +241,7 @@ export async function convertHere(source: Uint8Array, { load, paint, fonts, stil
     /** What of the player's `info` is not as for most files, and what packages/tiny/src/slots.ts needs. */
     const more = {
       ...(markers.length && { markers }),
-      ...((loops !== 1 || speed !== 1 || bounce || autoplay) && { settings: { autoplay: !!autoplay, loop: loops! > 1 ? loops! : !loops, speed: Math.abs(speed!), direction: speed! < 0 ? -1 : 1, bounce: !!bounce } }),
+      ...((loops !== 1 || speed !== 1 || bounce || autoplay) && { settings: { autoplay: !!autoplay, loop: loops! > 1 ? loops! : !loops, speed: Math.abs(speed!), direction: speed! < 0 ? -1 : 1, bounce } }),
       ...(named && { named }),
       ...(themes?.length && { themes }),
       ...(background && { background: `#${background.toString(16).padStart(8, '0')}` }),
@@ -247,7 +250,7 @@ export async function convertHere(source: Uint8Array, { load, paint, fonts, stil
     const main = length < 0 || wanted === 'listing' ? all.subarray(start) : await painted(own, h, all.subarray(start), paint)
     if (length < 0) filmProblem = text(all)
     else if (typeof main === 'string') filmProblem = main
-    else film = { ...(stiff && { stiff }), data: Buffer.concat([main, tail]), facts: Object.fromEntries((named ? [['slots', 1]] : []).concat(text(all.subarray(0, start)).trim().split(' ').filter(Boolean).map((fact) => [fact.split('=')[0]!, Number(fact.split('=')[1])]))) }
+    else film = { ...(stiff && { stiff }), data: Buffer.concat([main, tail]), facts: Object.fromEntries([...(named ? [['slots', 1]] : []), ...(acts ? [['acts', 1]] : [])].concat(text(all.subarray(0, start)).trim().split(' ').filter(Boolean).map((fact) => [fact.split('=')[0]!, Number(fact.split('=')[1])]))) }
   }
   const inside = letters ? (film ? await lettered(own, h, source, (data) => convertHere(data, { film: true, ...(load && { load }), ...(paint && { paint }) }, precompile)) : { problem: filmProblem!, terms: [] }) : undefined
   let still: Still | undefined
@@ -278,7 +281,7 @@ export async function convertHere(source: Uint8Array, { load, paint, fonts, stil
     else {
       const [head, html, css] = text.split('\n') as [string, string, string]
       const [count, area, ...rests] = head.split(' ').map(Number)
-      elements = { html, css, width: width!, height: height!, seconds: (to - from) / frameRate!, rests: rests as [number, number], settings: { loops: loops!, speed: speed!, bounce: !!bounce }, count: count!, area: area! }
+      elements = { html, css, width: width!, height: height!, seconds: (to - from) / frameRate!, rests: rests as [number, number], settings: { loops: loops!, speed: speed!, bounce, ...(acts && { acts }) }, count: count!, area: area! }
     }
   }
   // Only the engine knows what to do then.

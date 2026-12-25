@@ -1,0 +1,210 @@
+namespace eval
+
+priv const LINEAR: [f32; 4] = [0.0, 0.0, 1.0, 1.0]
+
+/// The boxes of all fills at `t`.
+priv fn fills_at(c: model.Comp, t: f32) -> Vec<geom.Rect> {
+    let l = mk_frame(c, t)
+    [ bounds_at(l, i) for i in 0..l.ops.len() if l.ops[i] is .Fill { .. } ]
+}
+
+priv fn tweened(mut c: model.Comp, from: f32, to: f32, ms: f32) -> Tween fails { NotFound } {
+    let s = expr.Script.new()
+    begin_tween(mut s, mut c, dlist.ALL_MODULES, from, to, ms, LINEAR).get()?
+}
+
+/// A solid of 10 that goes from 0 to 60 along x in 60 frames, back to 0 at frame 61, and stays.
+priv fn mk_runner() -> model.Comp {
+    let c = mk_comp()
+    let pos = mk_vec(mut c, 0.0, 0.0)
+    let (a, b) = (mk_nums(mut c, [0.0, 0.0]), mk_nums(mut c, [60.0, 0.0]))
+    pos = mk_keys(mut c, 2, [mk_key(0.0, a, b), mk_key(60.0, b, b)])
+    let transform = mk_tr(mut c, model.Transform { pos, ..mk_transform() })
+    let l = model.Layer { transform, out_point: 61.0, ..mk_solid(mut c, 10.0, 0xFF0000) }
+    let _ = mk_list(mut c, [l])
+    c
+}
+
+test "a tween goes straight from one frame to the other, in the time it has" {
+    let c = mk_runner()
+    let t = tweened(mut c, 10.0, 50.0, 400.0)?
+    for (ms, x) in [(0.0f32, 10.0f32), (100.0, 20.0), (200.0, 30.0), (400.0, 50.0)] { assert fills_at(c, ms) == [mk_rect(x, 0.0, x + 10.0, 10.0)] }
+    t.undo(mut c)
+    // Backwards as well.
+    let t = tweened(mut c, 50.0, 10.0, 400.0)?
+    assert fills_at(c, 100.0) == [mk_rect(40.0, 0.0, 50.0, 10.0)]
+    t.undo(mut c)
+    assert fills_at(c, 50.0) == [mk_rect(50.0, 0.0, 60.0, 10.0)]
+}
+
+test "a tween follows its curve" {
+    let c = mk_runner()
+    let s = expr.Script.new()
+    let t = begin_tween(mut s, mut c, dlist.ALL_MODULES, 0.0, 60.0, 100.0, [0.0, 1.0, 0.0, 1.0]).get()?
+    assert fills_at(c, 20.0)[0].x0 > 30.0
+    t.undo(mut c)
+}
+
+test "a tween shows the layers of the first frame until it is over" {
+    let c = mk_comp()
+    let early = model.Layer { out_point: 30.0, ..mk_solid(mut c, 10.0, 1) }
+    let late = model.Layer { in_point: 30.0, ..mk_solid(mut c, 20.0, 2) }
+    let hidden = model.Layer { hidden: true, ..mk_solid(mut c, 30.0, 3) }
+    let _ = mk_list(mut c, [early, late, hidden])
+    let t = tweened(mut c, 5.0, 45.0, 100.0)?
+    for ms in [0.0f32, 50.0, 100.0] { assert fills_at(c, ms) == [mk_rect(0.0, 0.0, 10.0, 10.0)] }
+    t.undo(mut c)
+    assert fills_at(c, 45.0) == [mk_rect(0.0, 0.0, 20.0, 20.0)]
+}
+
+test "a precomp that is shown twice moves in both places by its own time" {
+    let c = mk_runner()
+    // The runner is list 0; it becomes the precomp of a new root.
+    let inner = c.comps[0]
+    let at = c.layers.len().to_u32()
+    for (y, start) in [(0.0f32, 0.0f32), (50.0, -20.0)] {
+        let pos = mk_vec(mut c, 0.0, y)
+        let transform = mk_tr(mut c, model.Transform { pos, ..mk_transform() })
+        let l = model.Layer { transform, start, ..mk_layer(mut c, .Precomp { comp: 1, width: 100.0, height: 100.0, remap: model.Prop.absent() }) }
+        c.layers.push(l)
+    }
+    c.comps[0] = model.CompRef { layers: model.Span { at, len: 2 } }
+    c.comps.push(inner)
+    let t = tweened(mut c, 0.0, 20.0, 100.0)?
+    let r = fills_at(c, 50.0)
+    assert r == [mk_rect(30.0, 50.0, 40.0, 60.0), mk_rect(10.0, 0.0, 20.0, 10.0)]
+    t.undo(mut c)
+}
+
+test "a layer that turns along its path takes the short way round" {
+    let c = mk_comp()
+    // Up and to the left at first, then down and to the left: 170 and -170 degrees or so.
+    let (a, b, d) = (mk_nums(mut c, [50.0, 50.0]), mk_nums(mut c, [40.0, 51.0]), mk_nums(mut c, [30.0, 50.0]))
+    let pos = mk_keys(mut c, 2, [mk_key(0.0, a, b), mk_key(30.0, b, d), mk_key(60.0, d, d)])
+    let transform = mk_tr(mut c, model.Transform { pos, ..mk_transform() })
+    let l = model.Layer { transform, auto_orient: true, ..mk_layer(mut c, .Solid { width: 40.0, height: 2.0, color: 1 }) }
+    let _ = mk_list(mut c, [l])
+    let t = tweened(mut c, 10.0, 50.0, 100.0)?
+    // On the way it points to the left, so it is flat.
+    let r = fills_at(c, 50.0)[0]
+    assert r.y1 - r.y0 <= 4.0 && r.x1 - r.x0 >= 40.0
+    t.undo(mut c)
+}
+
+test "paths of different length meet in between" {
+    let c = mk_comp()
+    let (a, b) = (mk_poly(mut c, [0.0, 0.0, 10.0, 0.0, 10.0, 10.0], true), mk_poly(mut c, [0.0, 0.0, 30.0, 0.0, 30.0, 30.0, 0.0, 30.0], true))
+    let bezier = mk_keys(mut c, 1, [mk_key(0.0, a, b), mk_key(60.0, b, b)])
+    let color = mk_prop(mut c, [1.0, 0.0, 0.0])
+    let at = c.shapes.len().to_u32()
+    c.shapes.push(model.Shape { kind: .Path { bezier }, name: 0, hidden: false })
+    c.shapes.push(model.Shape { kind: .Fill { color, opacity: model.Prop.absent(), rule: .NonZero, blend: 0 }, name: 0, hidden: false })
+    let l = mk_layer(mut c, .Shape { items: model.Span { at, len: 2 } })
+    let _ = mk_list(mut c, [l])
+    let (first, last) = (fills_at(c, 15.0), fills_at(c, 59.0))
+    let t = tweened(mut c, 15.0, 59.0, 100.0)?
+    assert fills_at(c, 0.0) == first && fills_at(c, 100.0) == last
+    let middle = fills_at(c, 50.0)[0]
+    assert middle.x1 > first[0].x1 && middle.x1 < last[0].x1
+    t.undo(mut c)
+}
+
+test "a tween that takes too much is left out and changes nothing" {
+    let c = mk_runner()
+    // Each list shows the next one ten times.
+    let runner = c.comps[0]
+    for n in 1..8u32 {
+        let at = c.layers.len().to_u32()
+        for _ in 0..10u32 { c.layers.push(mk_layer(mut c, .Precomp { comp: n, width: 100.0, height: 100.0, remap: model.Prop.absent() })) }
+        c.comps[n - 1] = model.CompRef { layers: model.Span { at, len: 10 } }
+        c.comps.push(runner)
+    }
+    let (layers, nums) = (c.layers.len(), c.nums.len())
+    let s = expr.Script.new()
+    assert begin_tween(mut s, mut c, dlist.ALL_MODULES, 0.0, 30.0, 100.0, LINEAR) is .None
+    assert c.layers.len() == layers && c.nums.len() == nums && c.out_point == 60.0
+}
+
+test "a point is on a layer where its box is, however it is turned" {
+    let c = mk_comp()
+    // A square on its corner around 50, 50, and one in a precomp that is moved and half as large.
+    let (pos, rot, anchor) = (mk_vec(mut c, 50.0, 50.0), mk_num(mut c, 45.0), mk_vec(mut c, 10.0, 10.0))
+    let transform = mk_tr(mut c, model.Transform { pos, rot, anchor, ..mk_transform() })
+    let turned = model.Layer { name: 1, transform, ..mk_solid(mut c, 20.0, 1) }
+    let (at, scale) = (mk_vec(mut c, 0.0, 80.0), mk_vec(mut c, 50.0, 50.0))
+    let transform = mk_tr(mut c, model.Transform { pos: at, scale, ..mk_transform() })
+    let nest = model.Layer { name: 2, transform, ..mk_layer(mut c, .Precomp { comp: 1, width: 30.0, height: 30.0, remap: model.Prop.absent() }) }
+    let _ = mk_list(mut c, [turned, nest])
+    let _ = mk_list(mut c, [model.Layer { name: 3, ..mk_solid(mut c, 20.0, 1) }, model.Layer { name: 4, out_point: 5.0, ..mk_solid(mut c, 20.0, 1) }])
+    let ev = Evaluator.new()
+    for (x, y, on) in [(50.0f32, 50.0f32, "1"), (50.0, 37.0, "1"), (41.0, 41.0, ""), (59.0, 59.0, ""), (5.0, 85.0, "2 3"), (12.0, 92.0, ""), (30.0, 50.0, "")] {
+        let found = ev.under(mut c, 10.0, geom.IDENTITY, [1, 2, 3, 4], geom.vec2(x, y))
+        assert std.text.join([ "$n" for n in found ], " ") == on
+    }
+    // Only what is asked for, and as the view has it.
+    assert ev.under(mut c, 10.0, geom.Mat.scaling(2.0, 2.0), [3], geom.vec2(10.0, 170.0)) == [3]
+    assert ev.under(mut c, 2.0, geom.IDENTITY, [4], geom.vec2(5.0, 85.0)) == [4]
+    // One that is attached to nothing and transparent is not there.
+    c.transforms[c.layers[0].transform].opacity = mk_num(mut c, 0.0)
+    assert ev.under(mut c, 10.0, geom.IDENTITY, [1], geom.vec2(50.0, 50.0)).is_empty()
+}
+
+/// Lengths of the pools a tween adds to.
+priv fn pools(c: model.Comp) -> [u64; 8] { [c.nums.len(), c.keys.len(), c.shapes.len(), c.layers.len(), c.comps.len(), c.transforms.len(), c.docs.len(), c.beziers.len()] }
+
+test "a tween of any corpus file begins with its frame, ends like the other, and leaves no trace" {
+    provide { std.sys.Host } {
+        let files: Vec<str> = []
+        find_files("corpus", mut files, 0)?
+        let ev = Evaluator.new()
+        let (a, b) = (dlist.List.new(), dlist.List.new())
+        let (done, n, off, large): (u64, u64, u64, u64) = (0, 0, 0, 0)
+        for f in files {
+            n += 1
+            // All of them take minutes.
+            if n % 5 != 0 { continue }
+            let data = std.sys.Fs.read(f)?
+            let .Ok(l) = try parse.load(data) else { continue }
+            let c = l.comp
+            let (w, h) = (c.width.max(1.0).min(2000.0).to_u32(), c.height.max(1.0).min(2000.0).to_u32())
+            let (from, to) = (c.in_point + (c.out_point - c.in_point) * 0.3, c.in_point + (c.out_point - c.in_point) * 0.8)
+            ev.script = expr.Script.new()
+            ev.frame(mut c, from, geom.IDENTITY, w, h, mut a)
+            let before = pools(c)
+            let script = std.mem.replace(mut ev.script, expr.Script.new())
+            let t = begin_tween(mut script, mut c, dlist.ALL_MODULES, from, to, 300.0, LINEAR)
+            if t is .None {
+                large += 1
+                continue
+            }
+            ev.frame(mut c, 0.0, geom.IDENTITY, w, h, mut b)
+            if !alike(a, b) {
+                off += 1
+                let _ = dbg("$f starts differently: ${shape_of(a)} ${shape_of(b)}")
+            }
+            for ms in [150.0f32, 300.0] {
+                ev.frame(mut c, ms, geom.IDENTITY, w, h, mut b)
+                check_list(b, mk_rect(0.0, 0.0, w.to_f32(), h.to_f32()))
+            }
+            if t is .Some(t) { t.undo(mut c) }
+            ev.script = move script
+            if c.exprs.len() == 0 { assert pools(c) == before }
+            ev.frame(mut c, from, geom.IDENTITY, w, h, mut b)
+            if c.exprs.len() == 0 { assert same_list(a, b) }
+            done += 1
+        }
+        let _ = dbg("$done done, $large too large, $off off")
+        // Glyphs that are animations keep to the time of the file.
+        assert off < 3
+    }
+}
+
+/// The same ops in nearly the same places.
+priv fn alike(a: dlist.List, b: dlist.List) -> bool {
+    if a.ops.len() != b.ops.len() || a.path.pts.len() != b.path.pts.len() { return false }
+    for i in 0..a.path.pts.len() {
+        let (p, q) = (a.path.pts[i], b.path.pts[i])
+        if !near(p.x, q.x, 0.05) || !near(p.y, q.y, 0.05) { return false }
+    }
+    true
+}

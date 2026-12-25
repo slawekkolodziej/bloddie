@@ -31,14 +31,21 @@ priv fn u32_at(src: [u8], at: u64) -> u32 { u16_at(src, at) | u16_at(src, at + 2
 /// bytes on their way, so it only counts when something else sits in between.
 @cold @overflow(wrap)
 priv fn directory(src: [u8]) -> u32 fails { Error } {
+    let end = end_record(src)?
+    let start = end - u32_at(src, end + 12).to_u64()
+    if u32_at(src, start) == DIRECTORY { start.to_u32() } else { u32_at(src, end + 16) }
+}
+
+/// Where the last record is.
+@cold @overflow(wrap)
+priv fn end_record(src: [u8]) -> u64 fails { Error } {
     let end = src.len() - 22
     let floor = if end > 0xFFFF { end - 0xFFFF } else { 0 }
     while u32_at(src, end) != 0x0605_4B50 {
         if end == floor { fail .NotLottie }
         end -= 1
     }
-    let start = end - u32_at(src, end + 12).to_u64()
-    if u32_at(src, start) == DIRECTORY { start.to_u32() } else { u32_at(src, end + 16) }
+    end
 }
 
 /// Stands before the first entry of the directory at `start`. As a file it cannot be unpacked.

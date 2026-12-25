@@ -15,6 +15,8 @@ export const EXPR = 32
 export const IMAGES = 64
 /** Sounds: when which one plays. Only for hosts that play them. */
 export const SOUND = 128
+/** State machines of archives: their rules, blending from state to state, and what is under the pointer. */
+export const MACHINE = 264
 
 /** In the order of their bits, and written out one by one: bundlers look for exactly this expression. */
 export const moduleUrls = {
@@ -26,6 +28,7 @@ export const moduleUrls = {
   expr: /* @__PURE__ */ new URL('./expr.wasm', import.meta.url),
   images: /* @__PURE__ */ new URL('./images.wasm', import.meta.url),
   sound: /* @__PURE__ */ new URL('./sound.wasm', import.meta.url),
+  machine: /* @__PURE__ */ new URL('./machine.wasm', import.meta.url),
 }
 
 /** What a file that needs the module seems to have in it, or in its URL. */

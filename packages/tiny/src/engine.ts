@@ -83,10 +83,10 @@ export class Engine<F extends Film = Film> {
       duration: (lastFrame - firstFrame) / frameRate,
       markers: [],
       themes: [],
-      settings: { autoplay: false, loop: false, speed: 1, direction: 1, bounce: false },
       background: undefined,
       warnings: [],
       ...more,
+      settings: { autoplay: false, loop: false, speed: 1, direction: 1, bounce: false, stateMachine: false, ...more.settings },
     }
     const h = this.lend(data, (ptr) => this.x.tn_load(ptr, data.length))
     if (!h) throw new EngineError('Out of memory')

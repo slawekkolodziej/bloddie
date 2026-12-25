@@ -601,6 +601,49 @@ test('imports can change colors where the code of the app says so, and nobody ha
   expect([seen.sea!.equals(seen.sun!), seen.sun!.equals(seen.green!)]).toEqual([false, false])
 })
 
+/** A box that moves, in an archive with a state machine. */
+function acting(initial?: string) {
+  const json = { v: '5.9.0', fr: 60, ip: 0, op: 60, w: 100, h: 100, layers: [{ ty: 1, nm: 'box', ind: 1, ip: 0, op: 60, st: 0, sw: 40, sh: 40, sc: '#ff0000', ks: { p: { a: 1, k: [{ t: 0, s: [20, 50], i: { x: 1, y: 1 }, o: { x: 0, y: 0 } }, { t: 59, s: [80, 50] }] }, a: { a: 0, k: [20, 20] } } }] }
+  const machine = { initial: 'one', states: [{ type: 'PlaybackState', name: 'one', animation: '', autoplay: true, transitions: [] }], inputs: [] }
+  const manifest = { version: '2', animations: [{ id: 'one' }], stateMachines: [{ id: 'm' }], ...(initial && { initial: { stateMachine: initial } }) }
+  const files = { 'manifest.json': manifest, 'a/one.json': json, 's/m.json': machine }
+  return archive(Object.entries(files).map(([name, it]) => ({ name, flags: 0, time: 0, ...packed(Buffer.from(JSON.stringify(it))) })))
+}
+
+test('a file gets the engine for its state machine only where that plays', async ({ page }, info) => {
+  const root = info.outputPath('acts') + '/'
+  mkdirSync(root, { recursive: true })
+  writeFileSync(root + 'quiet.lottie', acting())
+  writeFileSync(root + 'eager.lottie', acting('m'))
+  const pages: Record<string, [file: string, attributes: string, after: string, says: RegExp]> = {
+    unused: ['quiet', 'autoplay loop', '', /^quiet\.lottie: CSS/],
+    compiled: ['quiet', 'autoplay loop render="raster"', '', /^quiet\.lottie: compiled for raster/],
+    asked: ['quiet', 'state-machine="m" render="raster"', '', /^quiet\.lottie: engine.*not compiled: a state machine plays it/],
+    script: ['quiet', 'id="it" autoplay render="raster"', `<script type="module">document.querySelector('#it').player?.stateMachineStart('m')</script>`, /^quiet\.lottie: engine.*not compiled: a script needs it for a state machine/],
+    itself: ['eager', 'autoplay loop', '', /^eager\.lottie: engine.*not compiled: the file starts with a state machine; not CSS: the file starts with a state machine/],
+    refused: ['eager', 'autoplay loop state-machine="false"', '', /^eager\.lottie: CSS/],
+  }
+  const { default: bloddie } = (await import('../dist/index.js' as string)) as typeof import('../src/index.ts')
+  for (const [name, [file, attributes, after, says]] of Object.entries(pages)) {
+    writeFileSync(root + 'index.html', `<!doctype html><body><bloddie-player src="./${file}.lottie" style="width:300px;height:300px" ${attributes}></bloddie-player>${after}`)
+    const said: string[] = []
+    const logger = createLogger()
+    logger.info = logger.warn = (text) => void said.push(...text.replace(/\x1b\[\d+m/g, '').split('\n').map((line) => line.trim()))
+    await build({ root, configFile: false, customLogger: logger, cacheDir: root + 'cache', plugins: [bloddie()] })
+    expect(said.filter((line) => line.startsWith(`${file}.lottie: `)), name).toEqual([expect.stringMatching(says)])
+    if (name !== 'itself') continue
+    const server = await preview({ root, configFile: false, logLevel: 'error', preview: { host: '127.0.0.1', port: 0 } })
+    await page.goto(server.resolvedUrls!.local[0]!)
+    await page.evaluate(() => {
+      const heard: string[] = ((window as any).heard = [])
+      document.querySelector('bloddie-player')!.addEventListener('stateMachineStateEntered', (event: any) => heard.push(event.detail.state))
+    })
+    await expect.poll(() => page.evaluate(() => (window as any).heard)).toEqual(['one'])
+    await server.close()
+  }
+  rmSync(root, { recursive: true })
+})
+
 test('what an app may do to the colors of its imports', () => {
   const film = (slots: string[], colors: string[]) => ({ data: new Uint8Array(), facts: {}, stiff: { slots, colors, themes: [] } })
   expect([opens('a.play()', {}), opens(`{ theme: 'dark' }`, {}), opens('x.setSlot(a)', {}), opens('', { slots: true })]).toEqual([false, true, true, true])
@@ -608,6 +651,7 @@ test('what an app may do to the colors of its imports', () => {
   expect([opens(`{ theme: 'dark' }`, { theme: 'sun' }), opens('x.setSlot(a)', { theme: 'sun' })]).toEqual([false, true])
   const one = film(['width'], ['ink'])
   expect(asksTooMuch([one], `x.setSlot('ink', a)`)).toEqual([{}])
+  expect(asksTooMuch([{ ...one, facts: { acts: 1 } }], '')).toEqual([{ warning: expect.stringMatching(/without the state machine/) }])
   expect(asksTooMuch([one], `x.setSlot('width', a)`)).toEqual([{ problem: expect.stringMatching(/"width"/) }])
   // It may be about the other one, or about nothing that is not a color.
   expect(asksTooMuch([one, film([], ['width'])], `x.setSlot('width', a)`)).toEqual([{ warning: expect.stringMatching(/"width"/) }, {}])

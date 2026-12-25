@@ -12,7 +12,7 @@ import { convert } from './apart.ts'
 import type { Colors, ConvertOptions, Film, Paint } from './convert.ts'
 import type { FontFile, FontUse } from './fonts.ts'
 import { keep } from './images.ts'
-import { asksToCompile, type Attributes, type Backend, type Render } from './elements.ts'
+import { asksToCompile, isActed, type Attributes, type Backend, type Render } from './elements.ts'
 import { mention, type Said } from './scripts.ts'
 
 /** A file for them, packed as they read it, or why there is none, and what fonts it needs that did not come with it. */
@@ -70,6 +70,7 @@ export async function compile(source: Uint8Array, cache: string, { load, paint }
 /** What only the live player has. Any of it in the scripts of a page that reach for its animations counts. */
 const LIVE = [
   [/\bwarnings\b/, 'its warnings'],
+  [/\bstateMachine|\bstate-machine\b/, 'a state machine'],
   [/\.src\s*=(?!=)|\bsetAttribute\(\s*["'`]src\b/, 'another src'],
 ] as const
 
@@ -96,7 +97,8 @@ export const opens = (code: string, { slots, theme }: Colors) => !!slots || (the
 /** What an app wants of its compiled imports that only the engine can do: `problem` if it is sure, and what may not work as a warning. */
 export function asksTooMuch(films: Film[], code: string) {
   const names = slotsSet(code)
-  return films.map(({ stiff }) => {
+  return films.map(({ stiff, facts }) => {
+    if (facts.acts) return { warning: 'plays without the state machine that it starts with' }
     if (!stiff) return {}
     // Another animation may have one for colors with that name.
     const slot = stiff.slots.find((slot) => names.includes(slot) && !films.some((it) => it.stiff?.colors.includes(slot)))
@@ -129,6 +131,7 @@ export function scriptNeeds({ code, engine }: Pick<Said, 'code' | 'engine'>, all
 /** The same for an element, without a look at the file. */
 function attributesNeed(attributes: Attributes) {
   if (attributes.render === 'engine') return 'as asked'
+  if (isActed(attributes)) return 'a state machine plays it'
   const live = find(handlersOf(attributes))
   return live && `its handlers need it for ${live}`
 }

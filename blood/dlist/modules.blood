@@ -20,4 +20,6 @@ pub const EXPR: u32 = 32
 pub const IMAGES: u32 = 64
 /// Sounds: when which one plays. Only for hosts that play them.
 pub const SOUND: u32 = 128
-pub const ALL_MODULES: u32 = 255
+/// State machines of archives: their rules, blending from state to state, and what is under the pointer.
+pub const MACHINE: u32 = 264
+pub const ALL_MODULES: u32 = 511

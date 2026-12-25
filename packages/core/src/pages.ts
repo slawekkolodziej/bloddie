@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import { colorsOf, FULL, plan, plays, runtime, scriptNeeds, stiffness, type Compiled } from './compiled.ts'
 import type { Colors } from './convert.ts'
-import { asksToCompile, wantsSound, write, type Attributes, type Backend } from './elements.ts'
+import { ACTS, asksToCompile, isActed, wantsSound, write, type Attributes, type Backend } from './elements.ts'
 import { picture, type BuiltAnimation } from './markup.ts'
 import { base, css } from './styles.ts'
 import { dataUri, kb, type Prepared } from './prepare.ts'
@@ -117,7 +117,7 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
     if (sounds && (await heard(attributes))) return { problem: SOUND }
     colors.push(it.colors)
     const { film, ...made } = await choices.compile(path, it.colors)
-    const problem = film ? stiffness(film, it.about) : made.problem
+    const problem = !film ? made.problem : isActed(attributes, !!film.facts.acts) ? ACTS : stiffness(film, it.about)
     return problem ? { ...made, problem } : { ...made, film: film!, problem: undefined }
   }
   const made = wanted ? await plan(rest.map(({ path, attributes, it }) => ({ name: choices.name(path), attributes, compile: () => compiled(path, attributes, it.sounds) })), { render: choices.render, needs: await needs() }) : undefined

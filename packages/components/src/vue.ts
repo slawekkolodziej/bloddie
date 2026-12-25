@@ -1,13 +1,13 @@
 import { createStaticVNode, defineComponent, h, onMounted, shallowRef, type DefineSetupFnComponent, type HTMLAttributes, type PublicProps } from 'vue'
 import type { Player } from '../../player/src/player.ts'
 import type { PlayerEvents } from '../../player/src/types.ts'
-import { hear, inside, mounted, sort, type BloddiePlayer, type BuiltAnimation, type Options } from './component.js'
+import { hear, inside, mounted, sort, typeOf, type Acts, type BloddiePlayer, type BuiltAnimation, type Options } from './component.js'
 import './engine.js'
 
 export type { BloddiePlayer, BuiltAnimation }
 
 /** `@ready`, `@loop` and so on. They get what the player says, not an event. */
-export interface Events {
+export interface Events extends Acts {
   onReady?(info: PlayerEvents['ready']): void
   onLoop?(loops: number): void
   onComplete?(): void
@@ -37,8 +37,9 @@ export const Bloddie = defineComponent(
         // As something that never changes, Vue leaves it alone when it takes over the page of a server.
         known = { key, content: html ? [createStaticVNode(html, src?.elements ? 2 : 1)] : [] }
       }
-      for (const name in handlers) handlers[name] = hear(handlers[name])
-      return h('bloddie-player', { ...rest, ...attributes, ...handlers, key, ref: element }, known.content)
+      // Without the colon Vue would write names of several words with dashes.
+      const heard = Object.fromEntries(Object.entries(handlers).map(([name, handler]) => [`on:${typeOf(name)}`, hear(handler)]))
+      return h('bloddie-player', { ...rest, ...attributes, ...heard, key, ref: element }, known.content)
     }
   },
   { name: 'Bloddie', inheritAttrs: false },

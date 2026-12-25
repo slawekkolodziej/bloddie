@@ -1,6 +1,6 @@
 /** `<bloddie-player>` in the text of a page. */
 import type { Moment } from './convert.ts'
-import type { Attributes } from './elements.ts'
+import { isActed, type Attributes } from './elements.ts'
 
 export const TAG = /<bloddie-player((?:\s+[^\s=>"']+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+))?)*)\s*>/g
 export const SRC = /\ssrc\s*=\s*("[^"]*"|'[^']*'|[^\s"'>]+)/
@@ -18,12 +18,13 @@ export function attributesOf(text: string) {
 }
 
 /** Which frame shows first, by the options of the player. */
-export function momentOf({ still, segment, loop, direction }: Attributes): Moment | undefined {
+export function momentOf(attributes: Attributes): Moment | undefined {
+  const { still, segment, loop, direction } = attributes
   if (still === 'none' || still === 'false') return
   const parts = segment?.split(/[\s,]+/).map(Number)
   const range = parts?.length === 2 && parts.every(Number.isFinite) ? ([parts[0]!, parts[1]!] as const) : undefined
-  // Which frames a marker stands for is only known in the file.
-  if (segment && !range && !still) return
+  // Which frames a marker or a state stands for is only known in the file.
+  if (!still && ((segment && !range) || isActed(attributes))) return
   return {
     frame: still && Number.isFinite(+still) ? +still : 'first',
     loop: loop !== undefined && loop !== 'false',

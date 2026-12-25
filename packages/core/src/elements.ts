@@ -20,6 +20,8 @@ export interface Settings {
   loops: number
   speed: number
   bounce: boolean
+  /** It starts with a state machine. */
+  acts?: boolean
 }
 
 export type Attributes = Record<string, string | undefined>
@@ -27,6 +29,11 @@ export type Attributes = Record<string, string | undefined>
 export type Backend = 'raster' | 'canvas'
 export type Render = Backend | 'engine'
 export const asksToCompile = ({ render }: Attributes) => render === 'raster' || render === 'canvas'
+
+/** Whether a state machine plays it, by its attributes, or what the file says if they say nothing. */
+export const isActed = (attributes: Attributes, file = false) => (attributes['state-machine'] === undefined ? file : attributes['state-machine'] !== 'false')
+
+export const ACTS = 'the file starts with a state machine'
 
 /** What the attributes say, as the player reads them, and else the file. */
 function playback(attributes: Attributes, { loops, speed, bounce }: Settings) {
@@ -48,6 +55,7 @@ export function segmentOf({ segment }: Attributes): readonly number[] | undefine
 
 /** Why a player with these attributes needs the engine, whatever is in the file. */
 export function needsEngine(attributes: Attributes) {
+  if (isActed(attributes)) return 'a state machine plays it'
   if (attributes.autoplay === undefined) return 'without autoplay a script has to start it'
   if (Object.keys(attributes).some((name) => /^on/.test(name))) return 'a script listens to it'
   if (attributes.fit === 'fill') return 'fit="fill" stretches it'

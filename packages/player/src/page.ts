@@ -44,7 +44,10 @@ const byCanvas = new Map<Element, Client>()
 const margins = new Map<string, IntersectionObserver>()
 
 /** Written out, so that bundlers find them. */
-const helpers: Record<Helper, () => Promise<{ serve(port: MessagePort): void }>> = { svg: () => import('./svg.js') }
+const helpers: Record<Helper, () => Promise<{ serve(port: MessagePort, canvas?: HTMLCanvasElement): void }>> = {
+  svg: () => import('./svg.js'),
+  interact: () => import('./interact.js') as Promise<any>,
+}
 
 /** Sets the locations of the worker and the engine. Call it before the first animation loads. */
 export function configure(options: Config) {
@@ -141,7 +144,7 @@ function create() {
     for (const [id, type, detail] of data) {
       if (type === 'stats') statsWaiters.splice(0).forEach((resolve) => resolve(detail))
       else if (type === 'calls') note(detail)
-      else if (type === 'helper') helpers[detail[0]]().then(({ serve }) => serve(detail[1]), (error) => detail[1].postMessage(error))
+      else if (type === 'helper') helpers[detail[0]]().then(({ serve }) => serve(detail[1], clients.get(id)?.canvas), (error) => detail[1].postMessage(error))
       else clients.get(id)?.receive(type, detail)
     }
   }
