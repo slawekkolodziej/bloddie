@@ -10,28 +10,27 @@ pub fn link_mat(v: [f32]) -> geom.Mat {
     geom.Mat { tx: x + o.x, ty: y + o.y, ..m }
 }
 
-/// The steps of the note that each run begins with, which has a matrix at `mat` and links from `links` on, and
+/// The steps of the note that each thing is, which has a matrix at `mat` and links from `links` on, and
 /// where they lead.
-priv fn steps_of(s: Stage, mut out: Out, part: [Run], mat: u64, links: u64, here: Here) -> (Vec<Step>, Vec<geom.Mat>) {
+priv fn steps_of(s: Stage, mut out: Out, part: [u32], mat: u64, links: u64, here: Here) -> (Vec<Step>, Vec<geom.Mat>) {
     let (mats, maps): (Vec<geom.Mat>, Vec<geom.Mat>) = ([], [])
     let ids: Vec<u64> = []
     let (first, same) = (true, true)
     for i in 0..part.len() {
         if gone(part[i]) { mats.push(geom.IDENTITY); maps.push(geom.IDENTITY); continue }
-        let l = s.takes[i].list
-        let .Some(n) = note_at(l, part[i].from) else { continue }
-        let m = mat_at(l, n.at.to_u64() + mat)
+        let n = s.reel.note(part[i])
+        if n.is_empty() { continue }
+        let m = mat_at(n, mat)
         mats.push(m)
         maps.push(here.maps[i].mul(m))
         let k = links
         let product = geom.IDENTITY
         let count: u64 = 0
-        if n.len.to_u64() < links + dlist.LINK.to_u64() { same = same && (m == geom.IDENTITY && links < 1000) ; if first { first = false }; if ids.len() > 0 { same = false }; continue }
-        while k + dlist.LINK.to_u64() <= n.len.to_u64() {
-            let at = n.at.to_u64() + k
-            let id = l.nums[at].to_u64()
+        if n.len() < links + dlist.LINK.to_u64() { same = same && (m == geom.IDENTITY && links < 1000) ; if first { first = false }; if ids.len() > 0 { same = false }; continue }
+        while k + dlist.LINK.to_u64() <= n.len() {
+            let id = n[k].to_u64()
             if first { ids.push(id) } else if count >= ids.len() || ids[count] != id { same = false; break }
-            product = product.mul(link_mat(l.nums.view_of()[at + 1..at + dlist.LINK.to_u64()]))
+            product = product.mul(link_mat(n[k + 1..k + dlist.LINK.to_u64()]))
             count += 1
             k += dlist.LINK.to_u64()
         }
@@ -52,14 +51,15 @@ priv fn steps_of(s: Stage, mut out: Out, part: [Run], mat: u64, links: u64, here
 priv fn kept(s: Stage, mut out: Out, key: u64, clock: u64) -> Step {
     if out.made.lookup(key) is .Some(i) { return if i < 1 << 31 { .Moving { link: i } } else { fixed_of(s, key) } }
     let .Some(m) = s.moves.get_view(key) else { return .Fixed { m: geom.IDENTITY } }
-    let step = link_of(s, mut out, m.a, m.outer, m.inner, s.hints[clock_of(s, clock)])
+    let step = link_of(s, mut out, spread(s, m), m.outer, m.inner, s.hints[clock_of(s, clock)])
     out.made.insert(key, if step is .Moving { link } { link } else { 1 << 31 })
     step
 }
 
 priv fn fixed_of(s: Stage, key: u64) -> Step {
     let .Some(m) = s.moves.get_view(key) else { return .Fixed { m: geom.IDENTITY } }
-    let all: Vec<f32> = [middle(column(m.a, k, 1, [0.0]), 1.0).v[0] for k in 0..9u64]
+    let a = spread(s, m)
+    let all: Vec<f32> = [middle(column(a, k, 1, [0.0]), 1.0).v[0] for k in 0..9u64]
     .Fixed { m: link_mat(all) }
 }
 
@@ -106,7 +106,7 @@ priv fn link_of(s: Stage, mut out: Out, a: tween.Values, outer: f32, inner: f32,
 }
 
 /// Any matrices, taken apart.
-priv fn step_of(s: Stage, mut out: Out, part: [Run], mats: Vec<geom.Mat>, here: Here) -> Step {
+priv fn step_of(s: Stage, mut out: Out, part: [u32], mats: Vec<geom.Mat>, here: Here) -> Step {
     let f = first_of(part)
     let still = true
     let (outer, inner) = (0.0f32, 0.0f32)
@@ -120,7 +120,7 @@ priv fn step_of(s: Stage, mut out: Out, part: [Run], mats: Vec<geom.Mat>, here: 
         inner = geom.max(inner, size_of(here.maps[i].mul(m)))
         // The first axis turns and grows; the second does the rest, the way that a skew along the first does.
         let sx = geom.vec2(m.a, m.b).len()
-        if sx < 1e-6 { a.put(s.takes[i].at, [0.0, 0.0, m.tx, m.ty, 0.0, geom.vec2(m.c, m.d).len(), turn, 0.0, 0.0]); continue }
+        if sx < 1e-6 { a.put(s.reel.at[i], [0.0, 0.0, m.tx, m.ty, 0.0, geom.vec2(m.c, m.d).len(), turn, 0.0, 0.0]); continue }
         let now = m.b.atan2(m.a) * (180.0 / std.f32.PI)
         while now - turn > 180.0 { now -= 360.0 }
         while now - turn < -180.0 { now += 360.0 }
@@ -128,7 +128,7 @@ priv fn step_of(s: Stage, mut out: Out, part: [Run], mats: Vec<geom.Mat>, here: 
         let sy = m.det() / sx
         let along = (m.a * m.c + m.b * m.d) / sx
         let skew = if sy.abs() < 1e-6 { 0.0 } else { -(along / sy).atan() * (180.0 / std.f32.PI) }
-        a.put(s.takes[i].at, [0.0, 0.0, m.tx, m.ty, sx, sy, turn, skew, 0.0])
+        a.put(s.reel.at[i], [0.0, 0.0, m.tx, m.ty, sx, sy, turn, skew, 0.0])
     }
     if still { return .Fixed { m: mats[f] } }
     link_of(s, mut out, a, outer, inner, s.hints[clock_of(s, here.outer)])

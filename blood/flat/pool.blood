@@ -1,0 +1,61 @@
+/// Buffers in which equal things are once.
+namespace flat
+
+/// Pieces of `T`, each next to its own. It grows in blocks, so that nothing is copied and never twice there.
+pub struct Pool<T> { blocks: Vec<Vec<T>> }
+
+priv const BLOCK: u64 = 1 << 14
+
+priv fn no_pool<T>() -> Pool<T> { Pool { blocks: [[]] } }
+
+/// Where the pieces are that it has seen lately. Looking for older ones is not worth the memory.
+priv struct Known { new: Map<u64, u32>, old: Map<u64, u32> }
+priv const LATELY: u64 = 200_000
+
+priv fn find(mut k: Known, h: u64) -> u32 {
+    if k.new.lookup(h) is .Some(at) { return at }
+    let .Some(at) = k.old.lookup(h) else { return NONE }
+    learn(mut k, h, at)
+    at
+}
+
+priv fn learn(mut k: Known, h: u64, at: u32) {
+    if k.new.len() >= LATELY { k.old = std.mem.replace(mut k.new, Map.new()) }
+    k.new.insert(h, at)
+}
+
+priv fn piece<T>(p: Pool<T>, s: dlist.Span) -> [T] {
+    let from = s.at.to_u64() % BLOCK
+    p.blocks[s.at.to_u64() / BLOCK][from..from + s.len.to_u64()]
+}
+
+priv fn is_there<T: Eq>(p: Pool<T>, at: u32, part: [T]) -> bool {
+    let (block, from) = (at.to_u64() / BLOCK, at.to_u64() % BLOCK)
+    block < p.blocks.len() && from + part.len() <= p.blocks[block].len() && p.blocks[block][from..from + part.len()] == part
+}
+
+/// Where `part` is in `p`, which gets it if it is new. `h` is its hash.
+priv fn stored<T: Copy + Eq>(mut known: Known, mut p: Pool<T>, part: [T], h: u64) -> dlist.Span {
+    let (h, len) = (mixed(h, part.len()), part.len().to_u32())
+    if len == 0 { return dlist.Span { at: 0, len } }
+    let at = find(mut known, h)
+    if !is_there(p, at, part) {
+        // What is longer than a block has one of its own.
+        let n = p.blocks.len()
+        if p.blocks[n - 1].len() + part.len() > BLOCK {
+            p.blocks.push(Vec.with_capacity<T>(std.num.max(part.len(), BLOCK)))
+            n += 1
+        }
+        at = ((n - 1) * BLOCK + p.blocks[n - 1].len()).to_u32()
+        for i in 0..part.len() { let x = part[i]; p.blocks[n - 1].push(move x) }
+        learn(mut known, h, at)
+    }
+    dlist.Span { at, len }
+}
+
+/// How many bytes it takes, with `size` for each.
+priv fn bytes_in<T>(p: Pool<T>, size: u64) -> u64 {
+    let n: u64 = 0
+    for b in p.blocks { n += std.num.max(b.cap(), b.len()) }
+    n * size
+}

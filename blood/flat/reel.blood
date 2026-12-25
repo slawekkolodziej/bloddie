@@ -1,0 +1,220 @@
+/// The display lists of all moments as trees. Whatever is the same in several of them is there once, and that is nearly
+/// everything: a layer that does not move is one number for each moment.
+namespace flat
+
+pub struct Reel {
+    /// Frames, in order, and the tree of each.
+    at: Vec<f32>
+    roots: Vec<u32>
+    things: Pool<Thing>
+    kids: Pool<u32>
+    nums: Pool<f32>
+    verbs: Pool<geom.Verb>
+    pts: Pool<geom.Vec2>
+    paints: Pool<dlist.Paint>
+    stops: Pool<dlist.Stop>
+    fx: Pool<dlist.Fx>
+    known: Known
+}
+
+/// `key` is the same for what is the same thing at another moment, although it may look different.
+@derive(Copy, Eq)
+pub struct Thing { what: What, kids: dlist.Span, key: u64 }
+
+/// An op of a display list with what closes it, but without bounds.
+@derive(Copy, Eq)
+pub enum What {
+    Fill { path: dlist.PathRef, even_odd: bool, paint: u32, blend: u8 }
+    /// `at` is where its matrix and its opacity are.
+    Image { image: u32, at: dlist.Span, blend: u8 }
+    Clip { path: dlist.PathRef, even_odd: bool }
+    /// Something the evaluator says about what is in it; see `dlist.PENS`.
+    Note { about: dlist.Span }
+    Layer { alpha: f32, blend: u8, fx: dlist.Span }
+    Matte { mode: u8 }
+    /// All of the picture, or something that is not for this compiler.
+    Other
+}
+
+/// Stands for something that is not there at a moment.
+priv const NONE: u32 = 0xffffffff
+@inline priv fn gone(id: u32) -> bool { id == NONE }
+
+priv fn no_reel() -> Reel {
+    Reel {
+        at: [], roots: [], things: no_pool(), kids: no_pool(), nums: no_pool(), verbs: no_pool(), pts: no_pool(), paints: no_pool(), stops: no_pool(), fx: no_pool()
+        known: Known { new: Map.new(), old: Map.new() }
+    }
+}
+
+/// About how many bytes it takes.
+pub fn Reel.size(r: Reel) -> u64 {
+    r.roots.len() * 8 + bytes_in(r.things, 48) + bytes_in(r.kids, 4) + bytes_in(r.nums, 4) + bytes_in(r.pts, 8) + bytes_in(r.verbs, 1) + bytes_in(r.paints, 44) + bytes_in(r.stops, 20)
+}
+
+@inline pub fn Reel.thing(r: Reel, id: u32) -> Thing { r.things.blocks[id.to_u64() / BLOCK][id.to_u64() % BLOCK] }
+pub fn Reel.paint_at(r: Reel, i: u32) -> dlist.Paint { r.paints.blocks[i.to_u64() / BLOCK][i.to_u64() % BLOCK] }
+pub fn Reel.what(r: Reel, id: u32) -> What { r.thing(id).what }
+pub fn Reel.inside(r: Reel, id: u32) -> [u32] { piece(r.kids, r.thing(id).kids) }
+/// The numbers of a note, or none if it is something else.
+pub fn Reel.note(r: Reel, id: u32) -> [f32] { piece(r.nums, if r.what(id) is .Note { about } { about } else { dlist.Span { at: 0, len: 0 } }) }
+
+pub fn Reel.add(mut r: Reel, at: f32, l: dlist.List) {
+    // What is open, and where in `ready` the things in it begin.
+    let open: Vec<(dlist.Op, u64)> = []
+    let ready: Vec<u32> = []
+    for op in l.ops {
+        match op {
+            .PushClip { .. } | .Push { .. } => open.push((op, ready.len()))
+            .Fill { .. } | .Image { .. } => { let id = r.keep(l, op, []); ready.push(id) }
+            .PopClip | .Pop { .. } | .PopMatte { .. } | .PopMap { .. } => {
+                let (start, from) = open.pop() ?? continue
+                let id = r.keep(l, if op is .PopClip { start } else { op }, ready.view_of()[from..])
+                ready.truncate(from)
+                ready.push(id)
+            }
+        }
+    }
+    let root = r.keep(l, .PopClip, ready)
+    r.at.push(at)
+    r.roots.push(root)
+}
+
+/// The place of an op with things in it.
+pub fn Reel.keep(mut r: Reel, l: dlist.List, op: dlist.Op, inside: [u32]) -> u32 {
+    let (what, h): (What, u64) = match op {
+        .Fill { path, rule, paint, blend, .. } => {
+            let (path, paint, blend, even_odd) = (r.path(l, path), r.paint(l, l.paints[paint]), code_of(blend), rule == .EvenOdd)
+            (.Fill { path, even_odd, paint, blend }, mixed(mixed(hash_ref(10, path), paint.to_u64()), blend.to_u64() * 2 + if even_odd { 1 } else { 0 }))
+        }
+        .PushClip { path, rule, .. } => if note_of(op) is .Some(n) {
+            let v = part_of(l.nums, n)
+            let about = stored(mut r.known, mut r.nums, v, hash_all(11, v))
+            (.Note { about }, hash_span(20, about))
+        } else {
+            let (path, even_odd) = (r.path(l, path), rule == .EvenOdd)
+            (.Clip { path, even_odd }, mixed(hash_ref(12, path), if even_odd { 1 } else { 0 }))
+        }
+        .Image { image, mat: m, alpha, blend, .. } => {
+            let v = [m.a, m.b, m.c, m.d, m.tx, m.ty, alpha]
+            let (at, blend) = (stored(mut r.known, mut r.nums, v, hash_all(11, v)), code_of(blend))
+            (.Image { image, at, blend }, mixed(mixed(hash_span(13, at), image.to_u64()), blend.to_u64()))
+        }
+        .Pop { alpha, blend, fx, .. } => {
+            let (fx, blend) = (r.effects(l, fx), code_of(blend))
+            (.Layer { alpha, blend, fx }, mixed(hash_span(hash_all(15, [alpha]), fx), blend.to_u64()))
+        }
+        .PopMatte { mode } => (.Matte { mode: matte_code(mode) }, mixed(17, matte_code(mode).to_u64()))
+        _ => (.Other, 18)
+    }
+    let k: u64 = 19
+    for x in inside { k = mixed(k, x.to_u64()) }
+    let kids = stored(mut r.known, mut r.kids, inside, k)
+    let thing = Thing { what, kids, key: key_of(r, what, inside) }
+    stored(mut r.known, mut r.things, [thing], hash_span(h, kids)).at
+}
+
+priv fn note_of(op: dlist.Op) -> Option<dlist.Span> {
+    if op is .PushClip { path, .. } && path.pts.len == 0 && path.verbs.len > 0 { .Some(path.verbs) } else { .None }
+}
+
+pub fn Reel.path(mut r: Reel, l: dlist.List, p: dlist.PathRef) -> dlist.PathRef {
+    let (h, k) = (2u64, 3u64)
+    let (verbs, pts) = (part_of(l.path.verbs, p.verbs), part_of(l.path.pts, p.pts))
+    for v in verbs { h = mixed(h, verb_code(v)) }
+    for q in pts { k = mixed(k, q.x.to_bits().to_u64() << 32 | q.y.to_bits().to_u64()) }
+    dlist.PathRef { verbs: stored(mut r.known, mut r.verbs, verbs, h), pts: stored(mut r.known, mut r.pts, pts, k) }
+}
+
+pub fn Reel.paint(mut r: Reel, l: dlist.List, p: dlist.Paint) -> u32 {
+    let (own, h) = match p {
+        .Solid { color: c } => (p, hash_all(4, [c.r, c.g, c.b, c.a]))
+        .Linear { inv, stops, alpha } => { let s = r.ramp(l, stops); (dlist.Paint.Linear { inv, stops: s, alpha }, hash_span(hash_mat(5, inv, alpha), s)) }
+        .Radial { inv, stops, alpha, focal } => { let s = r.ramp(l, stops); (dlist.Paint.Radial { inv, stops: s, alpha, focal }, hash_span(hash_all(hash_mat(6, inv, alpha), [focal]), s)) }
+        .Stencil { .. } => (p, 7u64)
+    }
+    stored(mut r.known, mut r.paints, [own], h).at
+}
+
+pub fn Reel.ramp(mut r: Reel, l: dlist.List, s: dlist.Span) -> dlist.Span {
+    let all = part_of(l.stops, s)
+    let h: u64 = 8
+    for x in all { h = hash_all(h, [x.at, x.color.r, x.color.g, x.color.b, x.color.a]) }
+    stored(mut r.known, mut r.stops, all, h)
+}
+
+/// Blurs and shadows are for this compiler. Of others it is enough that they are there.
+pub fn Reel.effects(mut r: Reel, l: dlist.List, s: dlist.Span) -> dlist.Span {
+    let all = part_of(l.fx, s)
+    let h: u64 = 9
+    for x in all {
+        h = match x {
+            .Blur { sigma_x, sigma_y, .. } => hash_all(h, [sigma_x, sigma_y])
+            .Shadow { color: c, dx, dy, size, gain, .. } => hash_all(h, [c.r, c.g, c.b, c.a, dx, dy, size, gain])
+            _ => mixed(h, 1)
+        }
+    }
+    stored(mut r.known, mut r.fx, all, h)
+}
+
+/// What does not change about a thing, or it is another one.
+priv fn key_of(r: Reel, what: What, inside: [u32]) -> u64 {
+    let first = if inside.len() > 0 { r.thing(inside[0]).key } else { 18 }
+    match what {
+        .Fill { path, even_odd, paint, blend } => {
+            let h = mixed(mixed(12, blend.to_u64()), if even_odd { 1 } else { 0 })
+            h = mixed(h, match r.paint_at(paint) { .Solid { .. } => 1, .Linear { stops, .. } => stops.len.to_u64() * 4 + 2, .Radial { stops, .. } => stops.len.to_u64() * 4 + 3, .Stencil { .. } => 4 })
+            hash_verbs(h, r, path)
+        }
+        .Image { image, blend, .. } => mixed(mixed(13, image.to_u64()), blend.to_u64())
+        .Clip { path, even_odd } => hash_verbs(if even_odd { 8 } else { 9 }, r, path)
+        .Note { about } => {
+            let n = piece(r.nums, about)
+            let kind = n[0]
+            if kind >= 0.0 { return mixed(mixed(mixed(21, n.len()), (n[1] * 3.0 + n[2]).to_u64()), first) }
+            let h = mixed(20, (-kind).to_u64())
+            if kind == dlist.NOTE_LAYER || kind == dlist.NOTE_MASK { return mixed(h, n[1].to_u64()) }
+            if kind == dlist.NOTE_DRAW || kind == dlist.NOTE_GLYPH { return mixed(mixed(h, n[7].to_u64()), first) }
+            if kind == dlist.NOTE_TRIM { mixed(h, first) } else { h }
+        }
+        .Layer { blend, fx, .. } => {
+            let h = mixed(15, blend.to_u64())
+            for x in piece(r.fx, fx) { h = mixed(h, match x { .Blur { .. } => 1, .Shadow { kind, .. } => match kind { .Under => 10, .Alone => 11, _ => 12 }, .Recolor { .. } => 2, .Warp { .. } => 3 }) }
+            h
+        }
+        .Matte { mode } => mixed(16, mode.to_u64())
+        .Other => 17
+    }
+}
+
+@inline @overflow(wrap)
+priv fn mixed(h: u64, x: u64) -> u64 {
+    let k = (h ^ x) * 0x9E3779B97F4A7C15
+    k ^ (k >> 29)
+}
+
+priv fn hash_all(h: u64, v: [f32]) -> u64 {
+    let h = h
+    for x in v { h = mixed(h, x.to_bits().to_u64()) }
+    h
+}
+priv fn hash_mat(h: u64, m: geom.Mat, x: f32) -> u64 { hash_all(h, [m.a, m.b, m.c, m.d, m.tx, m.ty, x]) }
+priv fn hash_span(h: u64, s: dlist.Span) -> u64 { mixed(h, s.at.to_u64() << 32 | s.len.to_u64()) }
+priv fn hash_ref(h: u64, p: dlist.PathRef) -> u64 { hash_span(hash_span(h, p.verbs), p.pts) }
+priv fn hash_verbs(h: u64, r: Reel, p: dlist.PathRef) -> u64 {
+    let h = h
+    for v in piece(r.verbs, p.verbs) { h = mixed(h, verb_code(v)) }
+    h
+}
+priv fn verb_code(v: geom.Verb) -> u64 { match v { .Move => 11, .Line => 12, .Cubic => 13, .Close => 14 } }
+
+/// A piece of a buffer of the list.
+priv fn part_of<T>(all: Vec<T>, s: dlist.Span) -> [T] { all[s.at.to_u64()..s.at.to_u64() + s.len.to_u64()] }
+
+priv fn code_of(b: dlist.Blend) -> u8 {
+    let all = [dlist.Blend.Normal, .Multiply, .Screen, .Overlay, .Darken, .Lighten, .ColorDodge, .ColorBurn, .HardLight, .SoftLight, .Difference, .Exclusion
+        .Hue, .Saturation, .Color, .Luminosity, .Add, .DstOut, .DstIn, .Xor, .Atop, .HardMix, .Unfade]
+    for i in 0..all.len() { if all[i] == b { return i.to_u8() } }
+    0
+}
+priv fn matte_code(m: dlist.Matte) -> u8 { match m { .Alpha => 0, .AlphaInverted => 1, .Luma => 2, .LumaInverted => 3 } }

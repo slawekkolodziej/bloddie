@@ -1,42 +1,27 @@
-/// The display lists of all moments, and what they have in common.
+/// What all moments have in common: the clocks of compositions and the transforms.
 namespace flat
-
-/// The picture at a moment, in frames, from an evaluator with `dlist.PLAIN`.
-pub struct Take { pub at: f32, pub list: dlist.List, priv ends: Vec<u32> }
-
-pub fn Take.new(at: f32, move list: dlist.List) -> Take {
-    let ends = Vec.filled<u32>(list.ops.len(), 0)
-    let open: Vec<u32> = []
-    for i in 0..list.ops.len() {
-        ends[i] = i.to_u32()
-        match list.ops[i] {
-            .PushClip { .. } | .Push { .. } => open.push(i.to_u32())
-            .PopClip | .Pop { .. } | .PopMatte { .. } | .PopMap { .. } => { ends[open.pop() ?? 0] = i.to_u32() }
-            _ => {}
-        }
-    }
-    Take { at, list: move list, ends: move ends }
-}
-
-@derive(Copy, Eq, Show)
-priv struct Run { from: u64, to: u64 }
-priv const NOTHING: Run = Run { from: 0, to: 0 }
-/// Whether it is not there, which is not the same as having nothing in it.
-@inline priv fn gone(r: Run) -> bool { r.to == 0 }
-
-/// The numbers of a note, if the op is one.
-priv fn note_at(l: dlist.List, i: u64) -> Option<dlist.Span> {
-    if l.ops[i] is .PushClip { path, .. } && path.pts.len == 0 && path.verbs.len > 0 { .Some(path.verbs) } else { .None }
-}
 
 /// The time in a composition for that of the picture: `t * k + c`. `k` is 0 if it is not that simple.
 priv struct Clock { t: Vec<geom.Vec2>, k: f32, c: f32, hints: Vec<tween.Hint> }
 
 /// What the numbers of a transform are while somebody uses them.
-priv struct Moves { a: tween.Values, outer: f32, inner: f32 }
+priv struct Moves {
+    /// Nine numbers for each of `spans`, and the first moment that has them and the one after the last.
+    v: Vec<f32>
+    spans: Vec<(u32, u32)>
+    outer: f32
+    inner: f32
+}
 
-priv struct Stage {
-    takes: Vec<Take>
+/// The numbers at every moment.
+priv fn spread(s: Stage, m: Moves) -> tween.Values {
+    let a = tween.Values.new(9, 0.0)
+    for i in 0..m.spans.len() { for k in m.spans[i].0..m.spans[i].1 { a.put(s.reel.at[k], m.v.view_of()[i * 9..i * 9 + 9]) } }
+    a
+}
+
+pub struct Stage {
+    reel: Reel
     size: f32
     /// How far something may be off, in units of the picture.
     tol: f32
@@ -49,19 +34,32 @@ priv struct Stage {
     moves: Map<u64, Moves>
 }
 
-@inline @overflow(wrap)
-priv fn mixed(h: u64, x: u64) -> u64 {
-    let k = (h ^ x) * 0x9E3779B97F4A7C15
-    k ^ (k >> 29)
-}
-
-pub fn Stage.new(comp: model.Comp, move takes: Vec<Take>) -> Stage {
+pub fn Stage.new(comp: model.Comp) -> Stage {
     let size = geom.max(comp.width, comp.height)
-    let s = Stage {
-        takes: move takes, size, tol: size / 8000.0, canvas: geom.vec2(comp.width, comp.height)
+    Stage {
+        reel: no_reel(), size, tol: size / 8000.0, canvas: geom.vec2(comp.width, comp.height)
         images: [geom.vec2(m.width, m.height) for m in comp.images], clocks: Map.new(), hints: [[]], clock_ids: Map.new(), moves: Map.new()
     }
-    for i in 0..s.takes.len() { survey(mut s.clocks, mut s.moves, s.takes[i]) }
+}
+
+/// Adds the picture at a moment, in frames, from an evaluator with `dlist.PLAIN`. The moments come in order.
+pub fn Stage.add(mut s: Stage, at: f32, l: dlist.List) {
+    survey(mut s, at, l, true)
+    s.reel.add(at, l)
+}
+
+/// The same for [[Stage.moments]] alone, which only wants to know what time it is in each composition.
+pub fn Stage.glance(mut s: Stage, at: f32, l: dlist.List) { survey(mut s, at, l, false) }
+
+/// About how many bytes it takes.
+pub fn Stage.size(s: Stage) -> u64 {
+    let n = s.reel.size()
+    for m in s.moves.values_view() { n += m.spans.len() * 44 }
+    n
+}
+
+/// Finds out how the compositions' times go with that of the picture.
+pub fn Stage.settle(mut s: Stage, comp: model.Comp) {
     let all = hints_of(comp)
     let keys = std.slice.to_vec(s.clocks.keys_view())
     for key in keys {
@@ -69,48 +67,67 @@ pub fn Stage.new(comp: model.Comp, move takes: Vec<Take>) -> Stage {
         settle(mut c, all)
         s.clock_ids.insert(key, s.hints.len())
         s.hints.push(std.mem.take(mut c.hints))
+        c.t = []
+        s.clocks.insert(key, move c)
     }
-    s
 }
 
 priv struct Level { end: u64, outer: u64, chain: u64, at: f32, scale: f32 }
 
 priv fn size_of(m: geom.Mat) -> f32 { geom.max(geom.vec2(m.a, m.b).len(), geom.vec2(m.c, m.d).len()) }
-priv fn mat_at(l: dlist.List, i: u64) -> geom.Mat { geom.Mat { a: l.nums[i], b: l.nums[i + 1], c: l.nums[i + 2], d: l.nums[i + 3], tx: l.nums[i + 4], ty: l.nums[i + 5] } }
+priv fn mat_at(v: [f32], i: u64) -> geom.Mat { geom.Mat { a: v[i], b: v[i + 1], c: v[i + 2], d: v[i + 3], tx: v[i + 4], ty: v[i + 5] } }
+
+/// Where what an op opens is closed; for others the op itself.
+priv fn ends_of(l: dlist.List) -> Vec<u32> {
+    let ends = Vec.filled<u32>(l.ops.len(), 0)
+    let open: Vec<u32> = []
+    for i in 0..l.ops.len() {
+        ends[i] = i.to_u32()
+        match l.ops[i] {
+            .PushClip { .. } | .Push { .. } => open.push(i.to_u32())
+            .PopClip | .Pop { .. } | .PopMatte { .. } | .PopMap { .. } => { ends[open.pop() ?? 0] = i.to_u32() }
+            _ => {}
+        }
+    }
+    ends
+}
 
 /// Notes when the layers are at what time, and what their transforms do.
-priv fn survey(mut clocks: Map<u64, Clock>, mut moves: Map<u64, Moves>, take: Take) {
-    let l = take.list
+priv fn survey(mut s: Stage, at: f32, l: dlist.List, with_moves: bool) {
+    let (ends, now_at) = (ends_of(l), s.reel.at.len().to_u32())
     let up: Vec<Level> = [Level { end: l.ops.len(), outer: 0, chain: 1, at: 0.0, scale: 1.0 }]
     for i in 0..l.ops.len() {
         while up.len() > 1 && up[up.len() - 1].end <= i { let _ = up.pop() ?? break }
-        let .Some(n) = note_at(l, i) else { continue }
+        let .Some(n) = note_of(l.ops[i]) else { continue }
         let kind = l.nums[n.at]
         let now = up[up.len() - 1]
-        let end = take.ends[i].to_u64()
+        let end = ends[i].to_u64()
         if kind == dlist.NOTE_LAYER {
             let t = l.nums[n.at + 2]
-            let c = clocks.remove(now.chain) ?? Clock { t: [], k: 0.0, c: 0.0, hints: [] }
-            if c.t.is_empty() || c.t[c.t.len() - 1].x != take.at { c.t.push(geom.vec2(take.at, t)) }
-            clocks.insert(now.chain, move c)
+            let c = s.clocks.remove(now.chain) ?? Clock { t: [], k: 0.0, c: 0.0, hints: [] }
+            if c.t.is_empty() || c.t[c.t.len() - 1].x != at { c.t.push(geom.vec2(at, t)) }
+            s.clocks.insert(now.chain, move c)
             up.push(Level { end, outer: now.chain, chain: mixed(now.chain, l.nums[n.at + 1].to_u64()), at: t, scale: now.scale })
             continue
         }
+        if !with_moves { continue }
         let first = if kind == dlist.NOTE_DRAW { n.at + 8 } else if kind == dlist.NOTE_PLACE { n.at + 7 } else { continue }
         let scale = now.scale
         let k = first
         while k + dlist.LINK <= n.at + n.len {
             let key = mixed(now.outer, l.nums[k].to_u64())
-            let m = moves.remove(key) ?? Moves { a: tween.Values.new(9, 0.0), outer: 0.0, inner: 0.0 }
+            let m = s.moves.remove(key) ?? Moves { v: [], spans: [], outer: 0.0, inner: 0.0 }
             let v = l.nums.view_of()[k.to_u64() + 1..k.to_u64() + dlist.LINK.to_u64()]
-            if m.a.t.is_empty() || m.a.t[m.a.t.len() - 1] != take.at { m.a.put(take.at, v) }
+            let n = m.spans.len()
+            if n > 0 && m.spans[n - 1].1 == now_at && m.v.view_of()[n * 9 - 9..] == v { m.spans[n - 1].1 = now_at + 1 }
+            else if n == 0 || m.spans[n - 1].1 <= now_at { m.spans.push((now_at, now_at + 1)); for x in v { m.v.push(x) } }
             m.outer = geom.max(m.outer, scale)
             scale *= geom.max(v[4].abs(), v[5].abs())
             m.inner = geom.max(m.inner, scale)
-            moves.insert(key, move m)
+            s.moves.insert(key, move m)
             k += dlist.LINK
         }
-        if kind == dlist.NOTE_PLACE { up.push(Level { end, outer: now.outer, chain: now.chain, at: now.at, scale: now.scale * size_of(mat_at(l, n.at.to_u64() + 1)) }) }
+        if kind == dlist.NOTE_PLACE { up.push(Level { end, outer: now.outer, chain: now.chain, at: now.at, scale: now.scale * size_of(mat_at(l.nums, n.at.to_u64() + 1)) }) }
     }
 }
 
@@ -153,10 +170,8 @@ priv fn settle(mut c: Clock, all: Vec<tween.Hint>) {
 }
 
 /// Moments between whole frames at which something begins or ends, but not more than `most`.
-pub fn moments(comp: model.Comp, move takes: Vec<Take>, most: u64) -> Vec<f32> {
-    if takes.len() < 2 { return [] }
-    let (first, last) = (takes[0].at, takes[takes.len() - 1].at)
-    let s = Stage.new(comp, move takes)
+pub fn Stage.moments(move s: Stage, comp: model.Comp, first: f32, last: f32, most: u64) -> Vec<f32> {
+    s.settle(comp)
     let seen: Set<i64> = Set.new()
     let out: Vec<f32> = []
     for key in s.clocks.keys_view() {

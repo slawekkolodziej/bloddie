@@ -29,7 +29,8 @@ priv fn pair_of(data: [u8], file: [u8]) -> Pair fails { parse.Error } {
     let surface = raster.Surface.new()
     let player = tiny.Player.new(file)
     for i in 0..comp.images.len() {
-        let (w, h) = (comp.images[i].width.to_u32(), comp.images[i].height.to_u32())
+        let m = comp.images[i]
+        let (w, h) = (stand_in(m.width), stand_in(m.height))
         let px = pattern(w, h)
         surface.set_image(i.to_u32(), w, h, px.view_of())
         player.set_image(i.to_u32(), w, h, px.view_of())
@@ -43,6 +44,12 @@ priv fn shown(mut p: Pair, t: f32) -> (Vec<u8>, Vec<u8>) {
     let n = p.w.to_u64() * p.h.to_u64() * 4
     let (a, b) = (std.Vec.zeroed_u8(n), std.Vec.zeroed_u8(n))
     p.ev.frame(mut p.comp, t, p.view, p.w, p.h, mut p.list)
+    for i in 0..p.list.ops.len() {
+        if p.list.ops[i] is .Image { image, mat, alpha, blend, bounds } {
+            let m = p.comp.images[image]
+            p.list.ops[i] = .Image { image, mat: mat.mul(geom.Mat.scaling(m.width / stand_in(m.width).to_f32(), m.height / stand_in(m.height).to_f32())), alpha, blend, bounds }
+        }
+    }
     let _ = p.renderer.render(mut p.surface, p.list, mut a, true)
     let _ = p.player.draw(t, p.w, p.h, mut b, true)
     (a, b)
@@ -77,6 +84,9 @@ priv fn picture(mut p: Pair, t: f32) -> Vec<u8> fails { Skip } {
     for y in 0..p.h.to_u64() { for v in a[y * row..(y + 1) * row] { px.push(v) }; for v in b[y * row..(y + 1) * row] { px.push(v) } }
     image.png_encode(image.Image { w: p.w * 2, h: p.h, pixels: px }) catch { e => fail Skip { why: "$e" } }
 }
+
+/// How large what stands in for an image is.
+priv fn stand_in(side: f32) -> u32 { geom.clamp(side, 1.0, 256.0).to_u32() }
 
 /// Stands in for an image, whose pixels are for the browser to read. Every place in it looks different.
 priv fn pattern(w: u32, h: u32) -> Vec<u8> {
