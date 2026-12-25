@@ -39,6 +39,37 @@ test "a blurred edge has the shape of a Gaussian at any sigma" {
     }
 }
 
+/// `from` as stored in `px`, blurred for `to`.
+priv fn blur_of(px: [u8], p: Plane, from: Area, to: Area, x: Kernel, y: Kernel, repeat: bool) -> Vec<u8> {
+    let soft = Soft { now: [], next: [] }
+    let rows = blur(mut soft, px, p, from, 4, to, x, y, repeat)
+    let out: Vec<u8> = []
+    let target = plane_of(mut out, to, 4)
+    put_rows(mut out, target, soft, rows, to)
+    out
+}
+
+test "a picture blurs the same if what is around it is stored as well, be it clear or its edge" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    for i in 0..30 {
+        let (x, y) = (t.pick(40).to_i32(), t.pick(40).to_i32())
+        let own = Area { x0: x, y0: y, x1: x + 1 + t.pick(24).to_i32(), y1: y + 1 + t.pick(24).to_i32() }
+        let px: Vec<u8> = []
+        let p = plane_of(mut px, own, 4)
+        for i in 0..px.len() { px[i] = t.pick(256).to_u8() }
+        let (kx, ky) = (kernel_for(unit(mut t) * 90.0), kernel_for(unit(mut t) * 90.0))
+        // Edges repeat by whole cells once the picture is small.
+        let cells = cells_of(own, kx.halved, ky.halved)
+        let more = Area { x0: cells.x0 << kx.halved, y0: cells.y0 << ky.halved, x1: cells.x1 << kx.halved, y1: cells.y1 << ky.halved }
+        let repeat = i % 2 == 0
+        let to = if repeat { own } else { Area { x0: 0, y0: 0, x1: 64, y1: 64 } }
+        let big: Vec<u8> = []
+        let q = plane_of(mut big, more, 4)
+        place(px, p, own, mut big, q, more, repeat)
+        assert blur_of(px, p, own, to, kx, ky, repeat) == blur_of(big, q, more, to, kx, ky, repeat)
+    }
+}
+
 test "blurring keeps the total and stays symmetric" {
     let (l, px) = with_fx(96, rect(40.0, 40.0, 56.0, 56.0), WHITE, box_of(40.0, 40.0, 56.0, 56.0), [
         .Blur { sigma_x: 6.0, sigma_y: 6.0, repeat_edge: false },

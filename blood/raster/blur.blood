@@ -112,10 +112,30 @@ priv fn blur(mut s: Soft, src: [u8], source: Plane, from: Area, step: u64, to: A
     let whole = Area { x0: cells.x0 << x.halved, y0: cells.y0 << y.halved, x1: cells.x1 << x.halved, y1: cells.y1 << y.halved }
     let p = plane_of(mut s.now, whole, step)
     let _ = plane_of(mut s.next, whole, step)
-    place(src, source, from, mut s.now, p, whole, repeat)
     let w = area_width(whole)
     let h = area_height(whole)
-    for turn in 0..x.halved + y.halved {
+    // The first halving reads pixels where they are, but for rows that are not all there.
+    let direct = y.halved > 0 && step == source.step
+    if direct {
+        h /= 2
+        let left = (from.x0 - whole.x0).to_u64() * step
+        let end = left + area_width(from) * step
+        for i in 0..h {
+            let y = whole.y0 + i.to_i32() * 2
+            let at = i * p.stride
+            if y < from.y0 || y + 1 >= from.y1 {
+                place(src, source, from, mut s.now, p, Area { y0: y, y1: y + 2, ..whole }, repeat)
+                lerp_rows(mut s.next.slice_mut(at, at + words(w * step)), s.now, 0, p.stride, 128)
+                continue
+            }
+            let row = s.next.slice_mut(at, at + p.stride)
+            lerp_rows(mut row[left..end], src, source.at + (y - from.y0).to_u64() * source.stride, source.stride, 128)
+            pad_row(mut row, left, end, step, repeat)
+        }
+        std.mem.swap(mut s.now, mut s.next)
+    } else { place(src, source, from, mut s.now, p, whole, repeat) }
+    let done: i32 = if direct { 1 } else { 0 }
+    for turn in done..x.halved + y.halved {
         if turn < y.halved { h /= 2 } else { w /= 2 }
         for i in 0..h {
             let at = i * p.stride
@@ -158,11 +178,12 @@ priv fn put_rows(mut dst: Vec<u8>, target: Plane, s: Soft, r: Rows, to: Area) {
     }
 }
 
-/// Copies `from` into the plane of `to`, and clears the rest of that or repeats the edges in it.
+/// Copies `from` to the start of a buffer, as the plane of `to`, and clears the rest of that or repeats the edges in it.
 @overflow(wrap)
 priv fn place(src: [u8], source: Plane, from: Area, mut dst: Vec<u8>, target: Plane, to: Area, repeat: bool) {
     let step = target.step
-    let both = area_intersect(from, to)
+    // The columns they share. Rows of `to` may all lie above or below `from`.
+    let both = area_intersect(Area { y0: to.y0, y1: to.y1, ..from }, to)
     let left = (both.x0 - to.x0).to_u64() * step
     let end = left + area_width(both) * step
     for y in to.y0..to.y1 {
@@ -173,19 +194,21 @@ priv fn place(src: [u8], source: Plane, from: Area, mut dst: Vec<u8>, target: Pl
             row.fill(0)
             continue
         }
-        for k in 0..left { row[k] = 0 }
-        for k in end..target.stride { row[k] = 0 }
         let i = source.at + (line - from.y0).to_u64() * source.stride + (both.x0 - from.x0).to_u64() * source.step
         if step == source.step {
             let _ = std.slice.copy_bytes(mut row[left..end], src[i..i + end - left])
         } else {
             alpha_row(mut row[left..end], src, i + 3)
         }
-        if repeat {
-            for k in 0..left { row[left - 1 - k] = row[left + step - 1 - k % step] }
-            for k in end..target.stride { row[k] = row[k - step] }
-        }
+        pad_row(mut row, left, end, step, repeat)
     }
+}
+
+/// Clears what is around the pixels of a row or repeats the outermost ones there.
+@overflow(wrap)
+priv fn pad_row(mut row: [u8], left: u64, end: u64, step: u64, repeat: bool) {
+    for k in 0..left { row[left - 1 - k] = if repeat { row[left + step - 1 - k % step] } else { 0 } }
+    for k in end..row.len { row[k] = if repeat { row[k - step] } else { 0 } }
 }
 
 /// Every fourth byte from `at` on.
@@ -204,7 +227,12 @@ priv fn resample_row(mut out: [u8], row: [u8], at: u64, start: u64, by: u64, ste
         return
     }
     let pos = start
-    for i in 0..out.len / step {
+    let i: u64 = 0
+    if by == 512 && start == 128 {
+        i = if step == 4 { halve_row(mut out, row, at) } else { 0 }
+        pos += i * by
+    }
+    while i < out.len / step {
         let from = at + (pos >> 8u64) * step
         let f = (pos & 255).to_u32()
         if step == 1 {
@@ -213,7 +241,29 @@ priv fn resample_row(mut out: [u8], row: [u8], at: u64, start: u64, by: u64, ste
             std.bytes.store_u32_le_slice(mut out, i * 4, mix_px(std.bytes.load_u32_le(row, from), std.bytes.load_u32_le(row, from + 4), f))
         }
         pos += by
+        i += 1
     }
+}
+
+/// Averages neighbouring pixels, as far as whole vectors go. Answers how many that made.
+@overflow(wrap)
+priv fn halve_row(mut out: [u8], row: [u8], at: u64) -> u64 {
+    let i: u64 = 0
+    while i + 32 <= out.len {
+        let a = std.simd.u32x8.load(row, at + i * 2)
+        let b = std.simd.u32x8.load(row, at + i * 2 + 32)
+        let (p, q) = unzip(a, b)
+        std.simd.u16x16.store(mean(p, q), mut out, i)
+        i += 32
+    }
+    i / 4
+}
+
+/// The average of every two bytes, rounded up: what both have, less half of where they differ.
+@inline(always)
+@overflow(wrap)
+priv fn mean(a: simd<u16, 16>, b: simd<u16, 16>) -> simd<u16, 16> {
+    (a | b) - (((a ^ b) & std.simd.u16x16.splat(0xFEFEu16)) >> std.simd.u16x16.splat(1u16))
 }
 
 /// One line of a kernel, given from its middle outward, over `n` bytes from `at`. Neighbours are `step` apart.
@@ -249,6 +299,10 @@ priv fn lerp_rows(mut out: [u8], rows: [u8], at: u64, stride: u64, f: u32) {
         return
     }
     let i: u64 = 0
+    while f == 128 && i + 32 <= out.len {
+        std.simd.u16x16.store(mean(std.simd.u16x16.load(rows, at + i), std.simd.u16x16.load(rows, at + stride + i)), mut out, i)
+        i += 32
+    }
     let low = std.simd.u16x16.splat(255u16)
     let s8 = std.simd.u16x16.splat(8u16)
     let half = std.simd.u16x16.splat(128u16)
