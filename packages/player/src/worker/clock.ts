@@ -52,9 +52,11 @@ export class Clock {
    */
   next(now: number, previous: number, cost: number): [refresh: number, wait: number] {
     const { refresh } = this
-    const start = this.#beat + refresh * 0.45 - Math.min(cost, refresh * 0.75)
+    const work = Math.min(cost, refresh * 0.75)
+    // Frames that wait already go early, so that one that is still being drawn then does not come too late.
+    const start = this.#beat + refresh * 0.45 - Math.max(work, refresh * 0.15)
     // The one after the last, or else the first that is not much too late.
-    const n = Math.max(Math.round((previous - this.#beat) / refresh) + 1, Math.ceil((now - start) / refresh - 0.3))
+    const n = Math.max(Math.round((previous - this.#beat) / refresh) + 1, Math.ceil((now + work - this.#beat) / refresh - 0.75))
     // Timers are up to 2 ms late.
     return [this.#beat + n * refresh, start + n * refresh - now - 1]
   }

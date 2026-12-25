@@ -3,6 +3,8 @@ import { Animation as Base, cpuCanvas } from '../../player/src/worker/animation.
 import type { Engine } from './canvas.ts'
 
 export class Animation extends Base {
+  static override ahead = false
+
   override draw(): boolean {
     this.dirty = false
     const engine = this.engine as unknown as Engine
