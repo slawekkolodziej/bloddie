@@ -4,7 +4,9 @@ namespace precompile
 
 /// How often it may try again, with the moments that were off and more between all others.
 priv const ROUNDS: u64 = 8
-/// How often the picture may get other parts for it to find out when exactly.
+/// How often the picture may get other parts for it to find out when exactly: at first, and once something was off. What
+/// is another shape in every frame gets twice as large by it.
+priv const FEW_TURNS: u64 = 60
 priv const MOST_TURNS: u64 = 400
 /// And not after so many times that made nothing better.
 priv const MOST_IDLE: u64 = 4
@@ -19,10 +21,10 @@ priv const KEY_WORK: f32 = 2500.0
 /// Bytes for all moments together. The largest animation of the corpus takes 160 million.
 priv const MOST_BYTES: u64 = 400_000_000
 
-/// How carefully it looks: how much more often than usual, how much more exactly, and whether it cuts as the engine does,
-/// see `flat.Stage.cut_each`.
+/// How carefully it looks: how much more often than usual, how much more exactly, whether it cuts as the engine does, see
+/// `flat.Stage.cut_each`, and for how many turns it finds out when they are.
 @derive(Copy)
-priv struct Care { finer: f32 = 1.0, exact: f32 = 1.0, literal: bool = false }
+priv struct Care { finer: f32 = 1.0, exact: f32 = 1.0, literal: bool = false, turns: u64 = FEW_TURNS }
 
 /// A line that says what is in the file, and the file. To be called before what draws `j.anim`.
 ///
@@ -82,6 +84,7 @@ priv fn film_of(mut j: Job, slots: bool) -> Vec<u8> fails { flat.Unfit } {
         }
         // When neither looking closer nor being more exact has helped, more of it will not.
         if off < best * 0.8 { best = off; idle = 0 } else { idle += 1 }
+        care.turns = MOST_TURNS
         // About always, so it is not about when something happens.
         if bad > 30 { care.literal = !care.literal }
         // Not here and there, but wherever something moves, or here and there every time.
@@ -221,7 +224,7 @@ priv fn scene_of(all: model.Comp, known: Vec<f32>, care: Care, mut work: f32, mu
         if clocks.too_many() { return false }
         if colors_left(l) is .Some(why) { left = why; return false }
         if styles_left(l) { left = "it has a layer style"; return false }
-        if t > start && turns.len() <= MOST_TURNS && change(before, l) >= OTHER { turns.push(t) }
+        if t > start && turns.len() <= care.turns && change(before, l) >= OTHER { turns.push(t) }
         before = l.clone()
         true
     }
@@ -229,7 +232,7 @@ priv fn scene_of(all: model.Comp, known: Vec<f32>, care: Care, mut work: f32, mu
     if frames.len() > 1 { for t in (move clocks).moments(comp, frames[0], frames[frames.len() - 1], 600) { frames.push(t) } }
     frames.sort_by(ordered)
     let more: Vec<f32> = []
-    if turns.len() <= MOST_TURNS { for t in turns { turned(mut ev, mut comp, mut tints, t - 1.0 / parts, t, gap, mut more) } }
+    if turns.len() <= care.turns { for t in turns { turned(mut ev, mut comp, mut tints, t - 1.0 / parts, t, gap, mut more) } }
     for i in 0..std.num.min(known.len(), MOST_SOUGHT) { sought(mut ev, mut comp, mut tints, frames, known[i], mut more) }
     for t in known { frames.push(t) }
     for t in more { frames.push(t) }

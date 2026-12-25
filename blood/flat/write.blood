@@ -376,6 +376,7 @@ priv fn put_node(mut w: Writer, s: Scene, pictures: Vec<Picture>, n: Node) {
                 w.number(p.cap.to_u32() + p.join.to_u32() * 3)
                 w.number(steps(p.miter, 0.0625).to_u32())
                 put_value(mut w, p.width)
+                // `all` can have a third number: how little of the line at an end of its path a player may drop.
                 if p.trim is .Some(t) { put_value(mut w, t.from); put_value(mut w, t.len); put_value(mut w, t.all) }
                 if flags & 64 != 0 { put_value(mut w, p.offset); put_value(mut w, p.dashes) }
             }

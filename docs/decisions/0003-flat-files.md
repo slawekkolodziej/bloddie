@@ -147,6 +147,8 @@ time, and no score is further off than 0.5. The canvas has no worse verdict eith
 | The same with them | 333 | 2,472 | 648 | 3,453 |
 | Layer styles, without those fonts | 336 | 2,460 | 649 | 3,445 |
 | The same with them | 337 | 2,481 | 650 | 3,468 |
+| What looked different, without those fonts | W6 | O6 | H6 | A6 |
+| The same with them | W7 | O7 | H7 | A7 |
 
 Five files of the first line had fitted by mistake: they have only some of their letters, and the others were left out without a word.
 
@@ -178,8 +180,25 @@ have some for colors, and all of these can change, as can their themes but for t
 
 **Text** with its letters in the file becomes paths: 239 of 267 such files fit, and what stops the others has nothing to do with text. 16 more have a font linked or inside.
 
-What looks different is mostly one of a kind: things that turn by more than half a circle between frames, shapes that merge into others with every frame, effects that wipe,
-feathered masks. 14 are off by less than one and a half times what is allowed.
+**What looked different.** Most of it had few causes, and none needed a player to know more:
+
+- Things that are there for less than a frame, or change twice within 1/100 of one. The compiler finds when exactly and takes the later of two keys that are as good as one. What
+  changes in the last 1/64 of a frame changes a little earlier, as that is the picture that stays.
+- Trimmed lines with very little at an end. Players drop up to an eighth of the width there, since numbers are rounded and a round end makes a dot of nothing. Where there really is
+  so little, the file has a third number in the trim's `all`: how little may be dropped. It depends on how fast the line moves, because times are rounded as well. No other file changes.
+- Small things that are shown large. Their place is kept as something that moves would be, not in 16ths.
+- A matte that has faded out left what it hides visible, and content outside of its composition came back when that was blurred.
+- Edges that are cut twice, by a composition's frame or a mask and by the shape itself. The engine softens them twice. The compiler does it once, which looks better, and does
+  as the engine only where a file is off nearly always because of it.
+
+Each round of the comparison is more exact than the last where that helps, and it stops when four of them have made nothing better.
+
+What is left is one of a kind, or [the engine's own choice](#blend-modes-in-a-layer).
+
+### Blend modes in a layer
+
+In After Effects a fill or a group with a blend mode is mixed with what else is in its layer. The engine lets it reach what is below the layer, as lottie-web and Skottie do, unless the
+layer is translucent. The compiler does it as After Effects does, so four files of the corpus stay with the engine.
 
 ## What it cannot do
 
