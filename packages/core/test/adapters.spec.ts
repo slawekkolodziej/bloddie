@@ -62,7 +62,10 @@ for (const name of names) {
           expect((await (await page.request.get(wasm()[0]!)).body()).equals(readFileSync(file))).toBe(true)
           const scripts = await Promise.all([...new Set(asked)].filter((url) => /\.js$/.test(url)).map(async (url) => (await page.request.get(url)).text()))
           // Rspack and webpack have no way to give a script of the page to its tags.
-          expect(scripts.filter((script) => script.includes(TWO)).length).toBe(['vite', 'astro'].includes(name) ? 1 : 2)
+          const players = ['vite', 'astro'].includes(name) ? 1 : 2
+          expect(scripts.filter((script) => script.includes(TWO)).length).toBe(players)
+          // Nor does a component bring that of the engine.
+          expect(scripts.join('').split('observedAttributes').length - 1).toBe(players)
         }
         expect(wrong).toEqual([])
       })

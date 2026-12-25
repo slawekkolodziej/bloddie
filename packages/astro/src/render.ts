@@ -1,8 +1,8 @@
 /** What `<Bloddie>` writes. Runs wherever Astro renders: at build time, or on any kind of server. */
 import { AstroError } from 'astro/errors'
 import { hurry, isRestful } from '../../core/src/early.ts'
-import { asksToCompile, needsEngine, write, type Attributes } from '../../core/src/elements.ts'
-import { picture, type BuiltAnimation } from '../../core/src/markup.ts'
+import { asksToCompile, needsEngine, type Attributes } from '../../core/src/elements.ts'
+import { content, picture, type BuiltAnimation } from '../../core/src/markup.ts'
 import { FILE, isFile, SOURCE, type Source } from './source.ts'
 import { instead } from './instead.ts'
 
@@ -42,8 +42,7 @@ export function render({ src, ...props }: Record<string, unknown>, { later, onDe
     const no = needsEngine(attributes)
     if (no) throw new AstroError(`<Bloddie> on the page ${page}: ${file} is imported as CSS with "render=css", but ${no}.`, 'Leave "&render=css" out of the import.')
     if (other === 'segment') throw new AstroError(...add(`&render=css&segment=${attributes.segment}`))
-    const { styles, html } = write(it.elements, { ...attributes })
-    return { attributes: { ...size, ...own, 'data-css': '' }, inside: `<style>${styles.join('')}</style>${html}`, player: '', early: '' }
+    return { attributes: { ...size, ...own, 'data-css': '' }, inside: content(it, attributes), player: '', early: '' }
   }
   // One way for all modes: on demand it would be too late to ask for it here.
   if (attributes.render === 'css' && asked.render !== 'css') throw new AstroError(...add('&render=css'))

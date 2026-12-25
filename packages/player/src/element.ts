@@ -112,7 +112,9 @@ export class BloddiePlayer extends Base {
     })
   }
 
-  attributeChangedCallback(name: string, _: string | null, value: string | null) {
+  attributeChangedCallback(name: string, old: string | null, value: string | null) {
+    // Vue and Svelte write all attributes once more when they take over the page of a server.
+    if (old === value && !this.#source) return
     if (name === 'src') {
       this.#source = undefined
       if (this.isConnected) this.#restart()

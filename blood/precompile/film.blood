@@ -116,6 +116,7 @@ priv fn frame(mut ev: eval.Evaluator, mut comp: model.Comp, mut tints: Tints, t:
     crop(mut l, tints.places, tints.sizes)
     recolor(mut l, mut tints)
     by_opacity(mut l)
+    restyle(mut l)
 }
 
 /// How much is different in two lists, in units of the picture or 255ths of a color, or a lot if they are made of other things.
@@ -143,10 +144,21 @@ priv fn change(a: dlist.List, b: dlist.List) -> f32 {
 priv fn draw_all(mut ev: eval.Evaluator, mut comp: model.Comp, mut tints: Tints, times: Vec<f32>, gap: f32, each: |f32, dlist.List| -> bool) -> bool {
     let l = dlist.List.new()
     for i in 0..times.len() {
-        // A little later, so that rounding does not make it the moment before.
+        // A little later, so that rounding does not make it the moment before. But nothing comes after the last.
         let whole = i == 0 || times[i] - times[i - 1] < gap * 1.2
-        // But nothing comes after the last.
         frame(mut ev, mut comp, mut tints, if whole && i + 1 < times.len() { times[i] + 0.0003 } else { times[i] }, mut l)
+        if i == 0 {
+            // Nor before the first, and what is nothing then may be there at once.
+            let first = dlist.List.new()
+            frame(mut ev, mut comp, mut tints, times[0], mut first)
+            if change(first, l) >= 1.0 && times.len() > 1 {
+                if !each(times[0], first) { return false }
+                // The least that two times in a file can be apart.
+                frame(mut ev, mut comp, mut tints, times[0] + 0.015625, mut l)
+                if !each(times[0] + 0.015625, l) { return false }
+                continue
+            }
+        }
         if !each(times[i], l) { return false }
     }
     true
@@ -190,6 +202,7 @@ priv fn scene_of(all: model.Comp, known: Vec<f32>, finer: f32, mut work: f32, mu
         clocks.glance(t, l)
         if clocks.too_many() { return false }
         if colors_left(l) is .Some(why) { left = why; return false }
+        if styles_left(l) { left = "it has a layer style"; return false }
         if t > start && turns.len() <= MOST_TURNS && change(before, l) >= OTHER { turns.push(t) }
         before = l.clone()
         true
