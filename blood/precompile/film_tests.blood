@@ -1,4 +1,4 @@
-namespace flatcli
+namespace precompile
 
 /// A round mask over `layers`, all of them squares that cover it.
 priv fn masked(squares: str) -> str {
@@ -8,9 +8,9 @@ priv fn square(x: i32, color: str) -> str {
     "{\"ty\":\"gr\",\"it\":[{\"ty\":\"rc\",\"p\":{\"a\":0,\"k\":[$x,50]},\"s\":{\"a\":0,\"k\":[40,90]},\"r\":{\"a\":0,\"k\":0}},{\"ty\":\"fl\",\"c\":{\"a\":0,\"k\":$color},\"o\":{\"a\":0,\"k\":100}},{\"ty\":\"tr\"}]}"
 }
 
-priv fn compiled(json: str) -> flat.Scene fails { parse.Error, Skip } {
+priv fn compiled(json: str) -> flat.Scene fails { parse.Error, flat.Unfit } {
     let comp = parse.load(std.bytes.of_str(json))?.comp
-    scene_of(mut comp, [])?
+    scene_of(comp, [])?
 }
 
 test "things on top of each other in a round mask are cut once, so that its edge stays soft" {
@@ -23,8 +23,9 @@ test "things on top of each other in a round mask are cut once, so that its edge
 test "a file that shows something else than the engine is noticed" {
     let json = masked(square(50, "[1,0,0]"))
     let other = masked(square(50, "[0,1,0]"))
-    let same = pair_of(std.bytes.of_str(json), flat.write(compiled(json)?, []))?
+    let comp = parse.load(std.bytes.of_str(json))?.comp
+    let same = Pair.new(comp, flat.write(compiled(json)?, []))
     for (_, off) in differences(mut same, 3, 0) { assert off <= 1.0 }
-    let wrong = pair_of(std.bytes.of_str(json), flat.write(compiled(other)?, []))?
+    let wrong = Pair.new(comp, flat.write(compiled(other)?, []))
     for (_, off) in differences(mut wrong, 3, 0) { assert off > 1.0 }
 }

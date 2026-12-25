@@ -22,6 +22,7 @@ import { cpus, tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { crc32, deflateRawSync, deflateSync, gzipSync } from 'node:zlib'
+import { compile } from '../../tiny/compile.ts'
 import { chromium } from '@playwright/test'
 import { build, type InlineConfig } from 'vite'
 
@@ -76,21 +77,20 @@ function heavyImage() {
  * want. `tiny-still` has the first picture in the page as well. In `tiny+tiny+live` there are three next to each
  * other, of FILE and those in EXTRA.
  */
-function prepareTiny(root: string, files: string[], variant: string) {
+async function prepareTiny(root: string, files: string[], variant: string) {
   const dist = here('../../tiny/dist/')
   const out = join(root, 'dist')
   const wants: string[] = []
   const raster = variant.includes('raster')
   let part = ''
-  variant.split('+').forEach((kind, i) => {
-    if (!kind.startsWith('tiny')) return
-    const said = spawnSync(join(dist, 'flatcli'), [join(out, `a${i}.fl`), files[i]!], { encoding: 'utf8' }).stdout
-    if (!said.startsWith('OK')) throw new Error(`${files[i]} does not fit: ${said}`)
-    writeFileSync(join(out, `a${i}.fl`), deflateRawSync(readFileSync(join(out, `a${i}.fl`)), { level: 9 }))
+  for (const [i, kind] of variant.split('+').entries()) {
+    if (!kind.startsWith('tiny')) continue
+    const { data, facts } = await compile(files[i]!)
+    writeFileSync(join(out, `a${i}.fl`), deflateRawSync(data, { level: 9 }))
     wants.push(`a${i}.fl`)
-    if (/blur|shadow|blend/.test(said)) part = '.fx'
-    else if (!/images=0/.test(said)) part ||= '.images'
-  })
+    if (facts.blur || facts.shadow || facts.blend) part = '.fx'
+    else if (facts.images) part ||= '.images'
+  }
   wants.push('worker.js')
   copyFileSync(join(dist, raster ? 'worker.raster.js' : 'worker.js'), join(out, 'worker.js'))
   if (raster) {

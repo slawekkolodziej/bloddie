@@ -22,5 +22,11 @@ pub fn bc_picture(h: u64, frame: f32, most: u32) -> i32 { picture(h, frame, most
 @export("bc_sheets")
 pub fn bc_sheets(h: u64, name: [u8], first: f32, last: f32, most: u32) -> i32 { sheet(h, name, first, last, most) }
 
+@export("bc_film")
+pub fn bc_film(h: u64) -> i32 { film(h) }
+
+@export("bc_listing")
+pub fn bc_listing(h: u64) -> i32 { listing(h) }
+
 @export("bc_out")
 pub fn bc_out(h: u64, mut out: [u8]) -> i32 { copy_out(h, mut out) }

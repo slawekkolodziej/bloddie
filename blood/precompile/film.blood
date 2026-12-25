@@ -1,0 +1,138 @@
+/// An animation as the file that packages/tiny plays: compiled by `flat`, and compared with what the engine draws. It
+/// needs a build with `dlist.PENS`, or strokes are shapes.
+namespace precompile
+
+/// How often it may try again with the moments that were off.
+priv const ROUNDS: u64 = 4
+/// Bytes for all moments together. The largest animation of the corpus takes 160 million.
+priv const MOST_BYTES: u64 = 400_000_000
+
+/// A line that says what is in the file, and the file. To be called before what draws `j.anim`.
+pub fn film(h: u64) -> i32 {
+    with_job(h) { mut j =>
+        if j.anim.slots.any() { return unfit(mut j, "it has slots, which scripts fill") }
+        if prepared(mut j) is .Some(reason) { return unfit(mut j, reason) }
+        match (move try film_of(mut j)) {
+            .Ok(all) => { j.out = move all; j.out.len().to_i32() }
+            .Err(flat.Unfit { reason }) => unfit(mut j, reason)
+        }
+    }
+}
+
+/// What the file would have in it, for people.
+pub fn listing(h: u64) -> i32 {
+    with_job(h) { mut j =>
+        if prepared(mut j) is .Some(reason) { return unfit(mut j, reason) }
+        match (move try scene_of(j.anim.comp, [])) {
+            .Ok(scene) => answer(mut j, flat.show(scene))
+            .Err(flat.Unfit { reason }) => unfit(mut j, reason)
+        }
+    }
+}
+
+priv fn film_of(mut j: Job) -> Vec<u8> fails { flat.Unfit } {
+    let known: Vec<f32> = []
+    for round in 0..ROUNDS {
+        let scene = scene_of(j.anim.comp, known)?
+        let pictures = pictures_of(j, scene)?
+        let total: u64 = 0
+        for p in pictures { total += p.data.len() }
+        let file = flat.write(scene, pictures)
+        let pair = Pair.new(j.anim.comp, file)
+        let (off, when) = (0.0f32, 0.0f32)
+        for (t, x) in differences(mut pair, MOMENTS, round) {
+            if x > off { off = x; when = t }
+            // Something happens there that the samples have missed.
+            if x > 1.0 { known.push(t) }
+        }
+        if off <= 1.0 {
+            let s = "images=$total off=$off rounds=${round + 1}"
+            let c = flat.count(scene)
+            for name in c.keys_view() { s.push(" $name=${c.get_cloned(name) ?? 0}") }
+            s.push("\n")
+            let all = std.slice.to_vec(std.bytes.of_str(s))
+            all.append_copy(file)
+            return all
+        }
+        if round + 1 == ROUNDS { fail flat.Unfit { reason: "it looks different: $off at $when" } }
+    }
+    []
+}
+
+/// What the evaluator draws at these moments, for `each`.
+priv fn draw_all(mut ev: eval.Evaluator, mut comp: model.Comp, times: Vec<f32>, gap: f32, each: |f32, dlist.List| -> bool) -> bool {
+    let (w, h) = (geom.max(comp.width, 1.0).round().to_u32(), geom.max(comp.height, 1.0).round().to_u32())
+    let l = dlist.List.new()
+    for i in 0..times.len() {
+        // A little later, so that rounding does not make it the moment before.
+        let whole = i == 0 || times[i] - times[i - 1] < gap * 1.2
+        ev.frame(mut comp, if whole { times[i] + 0.0003 } else { times[i] }, geom.IDENTITY, w, h, mut l)
+        if !each(times[i], l) { return false }
+    }
+    true
+}
+
+/// Moments, and one `gap` before each to tell a jump from a move.
+priv fn times_of(comp: model.Comp, move whole: Vec<f32>, gap: f32) -> Vec<f32> {
+    whole.sort_by { a, b => if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+    let out: Vec<f32> = []
+    for t in whole {
+        if out.len() > 0 && t - gap > out[out.len() - 1] + gap { out.push(t - gap) }
+        out.push(t)
+    }
+    out.push(comp.out_point - 0.002)
+    out
+}
+
+/// `known` are moments to look at besides those that are found.
+priv fn scene_of(all: model.Comp, known: Vec<f32>) -> flat.Scene fails { flat.Unfit } {
+    // Scripts write into it, and stop for good where they fail. So everybody who draws starts with one that is new.
+    let comp = all.clone()
+    let ev = eval.Evaluator.new()
+    ev.modules |= dlist.PLAIN
+    let frames: Vec<f32> = []
+    // All whole frames, and what is between them as often as screens show something new.
+    let parts = geom.clamp((60.0 / comp.fps - 0.1).ceil(), 1.0, 12.0)
+    let gap = 0.1 / parts
+    let i: f32 = 0.0
+    while comp.in_point + i / parts < comp.out_point - 0.01 { frames.push(comp.in_point + i / parts); i += 1.0 }
+    let clocks = flat.Stage.new(comp)
+    let _ = draw_all(mut ev, mut comp, frames, gap) { t, l => clocks.glance(t, l); true }
+    if frames.len() > 1 { for t in (move clocks).moments(comp, frames[0], frames[frames.len() - 1], 600) { frames.push(t) } }
+    for t in known { frames.push(t) }
+    let stage = flat.Stage.new(comp)
+    let fits = draw_all(mut ev, mut comp, times_of(comp, move frames, gap), gap) { t, l =>
+        stage.add(t, l)
+        stage.size() <= MOST_BYTES
+    }
+    if !fits { fail flat.Unfit { reason: "it is too large to compare all frames" } }
+    flat.compile(comp, move stage, comp.out_point)?
+}
+
+/// The images that `scene` shows, and nothing for the others.
+priv fn pictures_of(j: Job, scene: flat.Scene) -> Vec<flat.Picture> fails { flat.Unfit } {
+    let used = [false for _ in j.anim.comp.images]
+    note_shown(scene.nodes, mut used)
+    let all: Vec<flat.Picture> = []
+    for i in 0..used.len() {
+        let m = j.anim.comp.images[i]
+        let data: Vec<u8> = []
+        if used[i] {
+            for p in j.pictures { if p.index == i.to_u32() { data = p.data.clone() } }
+            if data.is_empty() { fail flat.Unfit { reason: "it has an image that is not part of it" } }
+            if data[0] == '<' { fail flat.Unfit { reason: "it has an SVG as an image" } }
+        }
+        all.push(flat.Picture { width: m.width, height: m.height, data: move data })
+    }
+    all
+}
+
+priv fn note_shown(nodes: Vec<flat.Node>, mut used: Vec<bool>) {
+    for n in nodes {
+        match n {
+            .Image { image, .. } => { if image < used.len() { used[image] = true } }
+            .Show { inside, .. } | .Place { inside, .. } | .Group { inside, .. } | .Clip { inside, .. } | .Matte { inside, .. } => note_shown(inside, mut used)
+            _ => {}
+        }
+    }
+}

@@ -1,13 +1,13 @@
 /// Whether a file shows what the engine does: both drawn by the same rasterizer, and compared as `pnpm visual` does.
-namespace flatcli
+namespace precompile
 
 /// The longer side of the pictures, and how many moments: the first and the last, which stay when it does not play,
 /// and what is spread evenly between them, mostly between frames.
 priv const SIDE: f32 = 400.0
 priv const MOMENTS: u64 = 100
 
-/// An animation as the engine draws it, and its file.
-priv struct Pair {
+/// What draws an animation as the engine does, and its file.
+pub struct Pair {
     comp: model.Comp
     ev: eval.Evaluator
     list: dlist.List
@@ -19,9 +19,7 @@ priv struct Pair {
     h: u32
 }
 
-priv fn pair_of(data: [u8], file: [u8]) -> Pair fails { parse.Error } {
-    let comp = parse.load(data)?.comp
-    if comp.styles.len() > 0 { eval.drop_untouched(mut comp) }
+pub fn Pair.new(comp: model.Comp, file: [u8]) -> Pair {
     let k = SIDE / geom.max(comp.width, comp.height)
     let (w, h) = (geom.max(comp.width * k, 1.0).round(), geom.max(comp.height * k, 1.0).round())
     let ev = eval.Evaluator.new()
@@ -36,11 +34,11 @@ priv fn pair_of(data: [u8], file: [u8]) -> Pair fails { parse.Error } {
         player.set_image(i.to_u32(), w, h, px.view_of())
     }
     let view = geom.Mat { a: k, b: 0.0, c: 0.0, d: k, tx: (w - comp.width * k) * 0.5, ty: (h - comp.height * k) * 0.5 }
-    Pair { comp: move comp, ev: move ev, list: dlist.List.new(), renderer: raster.Renderer.new(), surface: move surface, player: move player, view, w: w.to_u32(), h: h.to_u32() }
+    Pair { comp: comp.clone(), ev: move ev, list: dlist.List.new(), renderer: raster.Renderer.new(), surface: move surface, player: move player, view, w: w.to_u32(), h: h.to_u32() }
 }
 
 /// What both show at `t`, the engine first.
-priv fn shown(mut p: Pair, t: f32) -> (Vec<u8>, Vec<u8>) {
+pub fn Pair.show(mut p: Pair, t: f32) -> (Vec<u8>, Vec<u8>) {
     let n = p.w.to_u64() * p.h.to_u64() * 4
     let (a, b) = (std.Vec.zeroed_u8(n), std.Vec.zeroed_u8(n))
     p.ev.frame(mut p.comp, t, p.view, p.w, p.h, mut p.list)
@@ -62,7 +60,7 @@ priv fn differences(mut p: Pair, moments: u64, round: u64) -> Vec<(f32, f32)> {
     for i in 0..moments {
         let (from, to) = (p.comp.in_point, p.comp.out_point - 0.002)
         let t = if i == 0 { from } else if i == 1 { to } else { from + (to - from) * (i.to_f32() - 1.63 + round.to_f32() * 0.236) / (moments - 2).to_f32() }
-        let (a, b) = shown(mut p, t)
+        let (a, b) = p.show(t)
         all.push((t, apart(p.w, p.h, move a, move b)))
     }
     all
@@ -74,15 +72,6 @@ priv fn apart(w: u32, h: u32, move a: Vec<u8>, move b: Vec<u8>) -> f32 {
     let d = score.summarize(a, b, e)
     let ink = std.num.max(d.ink, 1).to_f32()
     geom.max(d.wrong.to_f32() / ink / 0.01, geom.max(d.peak.to_f32() / 60.0, d.error.to_f32() / ink / 255.0 / 0.025))
-}
-
-/// Both next to each other as a PNG, for whoever looks for the reason.
-priv fn picture(mut p: Pair, t: f32) -> Vec<u8> fails { Skip } {
-    let (a, b) = shown(mut p, t)
-    let px: Vec<u8> = []
-    let row = p.w.to_u64() * 4
-    for y in 0..p.h.to_u64() { for v in a[y * row..(y + 1) * row] { px.push(v) }; for v in b[y * row..(y + 1) * row] { px.push(v) } }
-    image.png_encode(image.Image { w: p.w * 2, h: p.h, pixels: px }) catch { e => fail Skip { why: "$e" } }
 }
 
 /// How large what stands in for an image is.

@@ -1,5 +1,5 @@
-/// One animation, and what it can become without an engine: a picture, or elements that CSS moves. The host uses a fresh instance for each, so that
-/// one that traps takes nothing with it.
+/// One animation, and what it can become without the engine: a picture, elements that CSS moves, or a file
+/// (film.blood). The host uses a fresh instance for each, so that one that traps takes nothing with it.
 namespace precompile
 
 pub const NOT_LOTTIE: i32 = -2

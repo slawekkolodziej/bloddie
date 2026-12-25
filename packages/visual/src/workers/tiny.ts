@@ -1,8 +1,8 @@
 /** Compiles a file with blood/flat and draws it with packages/tiny in Chromium, the way its worker does. */
-import { spawnSync } from "node:child_process"
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { compile } from "../../../tiny/compile.ts"
 import playwright, { type Browser } from "playwright"
 import type { RenderJob, RenderResult } from "../oracles.ts"
 import { CORPUS, ensureDir, ROOT } from "../paths.ts"
@@ -19,9 +19,8 @@ const server = await serveStatic({ "/dist/": dist, "/file/": tmp }, { "/": "<!do
 let browser: Browser | undefined
 
 serveJobs<RenderJob, RenderResult>(async ({ path, size, frames, outDir }) => {
-  const out = join(tmp, "a.fl")
-  const { stdout } = spawnSync(join(dist, "flatcli"), [out, join(CORPUS, path)], { encoding: "utf8" })
-  if (!stdout.startsWith("OK")) throw new Error(`does not fit: ${stdout.trim().split("\t")[1]}`)
+  const { data } = await compile(join(CORPUS, path)).catch((e: Error) => { throw new Error(`does not fit: ${e.message}`) })
+  writeFileSync(join(tmp, "a.fl"), data)
   browser ??= await playwright[kind].launch()
   const page = await browser.newPage()
   try {

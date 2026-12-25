@@ -1,4 +1,3 @@
-import { spawnSync } from "node:child_process"
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { cpus, loadavg, tmpdir } from "node:os"
 import { dirname, extname, join } from "node:path"
@@ -14,6 +13,7 @@ import { frameCosts } from "./frames.ts"
 import { loadCosts } from "./loading.ts"
 import { buildCli, engineCost } from "./native.ts"
 import { type BenchResults, writeReport } from "./report.ts"
+import { compile } from "../../tiny/compile.ts"
 
 const PLAYERS = ["bloddie", "tiny", "bloddie page", "tiny page", "lottie-web svg", "lottie-web canvas", "skottie cpu", "skottie webgl", "dotlottie-web", "thorvg sw", "thorvg sw-lite"]
 /** Chrome's stand-in for a mid-range phone. It slows the main thread only, not workers. */
@@ -63,11 +63,11 @@ const browsers = new Browsers(mode)
 const players = options.players?.split(",") ?? PLAYERS
 
 /** For the player of compiled animations. */
-function compile(json: string, fps: number): void {
+async function compileFor(json: string, fps: number): Promise<void> {
   writeFileSync(join(compiled, "in.json"), json)
-  const { stdout } = spawnSync(join(TINY, "flatcli"), [join(compiled, "a.fl"), join(compiled, "in.json")], { encoding: "utf8" })
-  if (stdout?.startsWith("OK")) writeFileSync(join(compiled, "a.fl"), deflateRawSync(readFileSync(join(compiled, "a.fl")), { level: 9 }))
-  writeFileSync(join(compiled, "info.json"), JSON.stringify({ fps, fits: stdout?.startsWith("OK") ?? false }))
+  const film = await compile(join(compiled, "in.json")).catch(() => undefined)
+  if (film) writeFileSync(join(compiled, "a.fl"), deflateRawSync(film.data, { level: 9 }))
+  writeFileSync(join(compiled, "info.json"), JSON.stringify({ fps, fits: !!film }))
 }
 
 /** With its pictures inside, so that every player gets them in the same way. */
@@ -117,7 +117,7 @@ try {
     console.error(`${i + 1}/${sized.length} ${file.path}, load ${loadavg()[0].toFixed(0)}`)
     results.load.push(loadavg()[0])
     pages["/animation.json"] = selfContained(file.path)
-    if (players.some((p) => p.startsWith("tiny"))) compile(pages["/animation.json"], readLottie(file.path).fr)
+    if (players.some((p) => p.startsWith("tiny"))) await compileFor(pages["/animation.json"], readLottie(file.path).fr)
     if (alone) results.engine[file.path] = await engineCost(file, file.shot.size)
     const frames = await frameCosts(browsers, server.origin, file, file.shot.size, players)
     results.frames[file.path] = frames

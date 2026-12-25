@@ -3,7 +3,6 @@
  * It counts the frames that the worker asks for, and looks at pixels.
  */
 import { strict as assert } from 'node:assert'
-import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync, mkdtempSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
@@ -11,6 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { deflateRawSync } from 'node:zlib'
+import { compile } from '../compile.ts'
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 const playwright = createRequire(here('../../visual/package.json'))('playwright') as typeof import('playwright')
@@ -23,8 +23,7 @@ const film = {
     shapes: [{ ty: 'gr', it: [{ ty: 'rc', p: { a: 0, k: [0, 0] }, s: { a: 0, k: [50, 50] }, r: { a: 0, k: 0 } }, { ty: 'fl', c: { a: 0, k: [1, 0, 0, 1] }, o: { a: 0, k: 100 } }, { ty: 'tr' }] }] }],
 }
 writeFileSync(join(temp, 'in.json'), JSON.stringify(film))
-execFileSync(here('../dist/flatcli'), [join(temp, 'a.fl'), join(temp, 'in.json')])
-const data = deflateRawSync(readFileSync(join(temp, 'a.fl')))
+const data = deflateRawSync((await compile(join(temp, 'in.json'))).data)
 const count = `let asked = 0; const ask = self.requestAnimationFrame.bind(self); self.requestAnimationFrame = (f) => ask((t) => { asked++; f(t) })
 new BroadcastChannel('ask').onmessage = () => new BroadcastChannel('answer').postMessage(asked)
 let last; const get = OffscreenCanvas.prototype.getContext; OffscreenCanvas.prototype.getContext = function (...a) { return (last = get.apply(this, a)) }

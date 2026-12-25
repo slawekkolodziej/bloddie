@@ -103,10 +103,11 @@ function prepareEngine(): Renderer {
 
 function prepareTiny(): Renderer {
   const dist = process.env.TINY_DIST ?? join(ROOT, "packages/tiny/dist")
-  if (!options["no-build"]) execFileSync("sh", ["-c", "scripts/build-flat.sh && node packages/tiny/build.ts"], { cwd: ROOT, stdio: ["ignore", "ignore", "inherit"] })
+  if (!options["no-build"]) execFileSync("sh", ["-c", "scripts/build-precompile.sh && node packages/tiny/build.ts"], { cwd: ROOT, stdio: ["ignore", "ignore", "inherit"] })
   const hash = createHash("sha256")
   const backend = process.env.TINY_BACKEND ?? "draw"
-  for (const name of ["flatcli", `${backend}.js`, ...(backend === "raster" ? ["tiny.fx.wasm"] : [])]) hash.update(readFileSync(join(dist, name)))
+  for (const name of [`${backend}.js`, ...(backend === "raster" ? ["tiny.fx.wasm"] : [])]) hash.update(readFileSync(join(dist, name)))
+  hash.update(readFileSync(join(ROOT, "packages/vite/dist/precompile.wasm")))
   const dir = ensureDir(join(OUT, ["tiny", ...(backend === "raster" ? ["raster"] : []), ...(process.env.TINY_BROWSER ? [process.env.TINY_BROWSER] : [])].join("-")))
   const key = hash.digest("hex").slice(0, 12)
   for (const old of readdirSync(dir)) if (old !== key) rmSync(join(dir, old), { recursive: true })
