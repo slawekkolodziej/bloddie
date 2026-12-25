@@ -228,7 +228,8 @@ gets them in the color of the text.
 - **Failures**: a phone that is short of memory, or whose screen goes off, can fail to decode an image that is fine, never
   answer, or break off a download. So a second try follows at once, or after 2 s of silence. If that fails, too, the
   animation goes on without the image, and tries again and again, each time after twice as long. Only what a server
-  refuses, and SVG, is final. `faults.spec.ts` injects all of this and puts the worker to sleep.
+  refuses, and SVG, is final. The file, the engine and its modules get two more tries when a download breaks off, and a
+  module has three times 3 s, since all timers are due at once after a sleep. `faults.spec.ts` injects all of this and puts the worker to sleep.
 
 Firefox and Safari need the page's main thread for decoding, so there a busy page delays images. No browser
 decodes SVG in a worker. Of 3727 files in the corpus, 408 have images and 1 has an SVG among them, so those are

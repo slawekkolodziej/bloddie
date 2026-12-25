@@ -70,6 +70,19 @@ test('an image that a server refuses is asked for once', async ({ stand, page, b
   expect(stand.requests.filter((path) => path.endsWith('none.png'))).toHaveLength(1)
 })
 
+test('a paused animation that was hidden until its memory was freed shows where it was sought meanwhile', async ({ stand, page }) => {
+  await openWith(stand, 'ok')
+  for (let i = 0; i < 2; i++) await stand.add({ src: await slides(stand, 1, 100) }, { top: i * 100 })
+  for (let i = 0; i < 2; i++) await stand.waitFor('ready', i)
+  await page.evaluate(() => window.players[1]!.seek(90))
+  await expect.poll(() => stand.pixel(1)).toEqual([200, 30, 90, 255])
+  await nap(stand, async () => {
+    await expect.poll(async () => (await stand.stats()).framebuffers, { timeout: 9000 }).toBe(0)
+    await page.evaluate(() => window.players[0]!.seek(90))
+  })
+  for (const i of [0, 1]) await expect.poll(() => stand.pixel(i)).toEqual([200, 30, 90, 255])
+})
+
 test('an image with an address that is none is reported, also when nothing can be seen yet', async ({ stand }) => {
   await openWith(stand, 'ok')
   await stand.add({ src: one('images/a.png', 0) }, { size: 0 })
