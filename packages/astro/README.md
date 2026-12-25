@@ -49,6 +49,11 @@ Whoever knows that no script needs it asks for CSS in the import, and gets it ev
 import hero from './hero.json?bloddie&render=css'
 ```
 
+## Images
+
+PNG and JPEG images in animations get smaller in the build, with the `sharp` that Astro brings: see [@bloddie/vite](../vite#images) for what becomes of them,
+and `bloddie({ images: false })` if they should stay. Files in `public/` stay as they are.
+
 ## Islands, and pages on demand
 
 No build can decide there, so the import says what it is to become: `render=raster` or `render=canvas` for a compiled file, `render=css` for CSS, and the engine

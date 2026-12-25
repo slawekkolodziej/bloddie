@@ -37,6 +37,8 @@ export const cases: Record<string, Case> = {
   compiled: { items: [item('orbit', 'css', { id: 'a' }), item('line', 'compiled', { id: 'line' }), item('blur', 'compiled', { id: 'blur', render: 'raster' })] },
   canvas: { items: [item('line', 'compiled', { id: 'line', render: 'canvas' })] },
   handler: { body: `<button onclick="document.getElementById('held').pause()">x</button>`, items: [item('orbit', 'compiled', { id: 'held' })] },
+  photo: { items: [item('photo', 'css', { id: 'css' }), item('photo', 'compiled', { id: 'compiled', render: 'raster' })] },
+  live: { items: [item('photo', 'engine', { id: 'engine', render: 'engine' })] },
   forced: { items: [{ file: 'orbit', becomes: 'css', attributes: once }] },
   segment: { items: [item('line', 'compiled', { id: 'part', segment: '12,30' })] },
   priority: { items: [item('blur', 'engine', { id: 'first', priority: '', render: 'engine' })] },
