@@ -54,3 +54,18 @@ test "every blend mode of the format is the one the compiler means" {
         .Hue, .Saturation, .Color, .Luminosity, .Add, .DstOut, .DstIn, .Xor, .Atop]
     for i in 0..all.len() { assert blend_of(i.to_u32()) == all[i] }
 }
+
+test "a damaged file is drawn somehow, whatever its bytes say" {
+    let data = flat.write(scene(.None), [])
+    let px = Vec.zeroed_u8(40 * 20 * 4)
+    for i in 0..data.len() {
+        for x in [0u8, 1, 13, 127, 128, 255] {
+            let bad = data.clone()
+            bad[i] = x
+            let p = Player.new(bad.view_of())
+            let _ = p.draw(7.0, 40, 20, mut px.view_of_mut(), true)
+            // No path is longer than the file.
+            assert p.list.path.verbs.len() <= bad.len()
+        }
+    }
+}

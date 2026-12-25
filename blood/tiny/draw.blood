@@ -37,19 +37,23 @@ priv fn steps(mut p: Player, m: geom.Mat) -> geom.Mat {
     }
 }
 
-/// Adds the path with this number to `to`, through `m`.
+/// Adds the path with this number to `to`, through `m`. One whose verbs and points do not belong together is empty.
 priv fn shape(mut p: Player, id: u32, m: geom.Mat, mut to: geom.Path) {
     let back = p.at
     p.at = on(p, on(p, 4).to_u64() + id.to_u64()).to_u64()
     let grid = next_grid(mut p)
+    let from = to.verbs.len()
+    let need: u64 = 0
     loop {
         let run = next_on(mut p)
-        if run == 0 { break }
-        let verb: geom.Verb = match run & 3 { 0 => .Move, 1 => .Line, 2 => .Cubic, _ => .Close }
-        add_verbs(verb, (run >> 2).to_u64(), mut to.verbs)
+        let n = (run >> 2).to_u64()
+        if n == 0 || to.verbs.len() - from + n > p.tape.len() { break }
+        let (verb, pts): (geom.Verb, u64) = match run & 3 { 0 => (.Move, 1), 1 => (.Line, 1), 2 => (.Cubic, 3), _ => (.Close, 0) }
+        add_verbs(verb, n, mut to.verbs)
+        need += n * pts
     }
     let k = place(mut p)
-    points(p.tape.view_of()[k.a..k.a + k.d], p.tape.view_of()[k.b..k.b + k.d], k.x, m.mul(geom.Mat.scaling(grid, grid)), mut to.pts)
+    if k.d != need * 2 { to.verbs.truncate(from) } else { points(p.tape.view_of()[k.a..k.a + k.d], p.tape.view_of()[k.b..k.b + k.d], k.x, m.mul(geom.Mat.scaling(grid, grid)), mut to.pts) }
     p.at = back
 }
 
