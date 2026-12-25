@@ -140,7 +140,7 @@ priv fn blur(mut s: Soft, src: [u8], source: Plane, from: Area, step: u64, to: A
         for i in 0..h {
             let at = i * p.stride
             let row = s.next.slice_mut(at, at + words(w * step))
-            if turn < down { lerp_rows(mut row, s.now, at * 2, p.stride, 128) } else { resample_row(mut row, s.now, at, 128, 512, step) }
+            if turn < down { mean_rows(mut row, s.now, at * 2, p.stride) } else { resample_row(mut row, s.now, at, 128, 512, step) }
         }
         std.mem.swap(mut s.now, mut s.next)
     }
@@ -176,9 +176,9 @@ priv fn halve_both(mut s: Soft, src: [u8], source: Plane, from: Area, whole: Are
         let line = s.line.slice_mut(0, full)
         if y < from.y0 || y + 1 >= from.y1 {
             place(src, source, from, mut s.next, two, Area { y0: y, y1: y + 2, ..whole }, repeat)
-            lerp_rows(mut line, s.next, 0, full, 128)
+            mean_rows(mut line, s.next, 0, full)
         } else {
-            lerp_rows(mut line[left..end], src, source.at + (y - from.y0).to_u64() * source.stride, source.stride, 128)
+            mean_rows(mut line[left..end], src, source.at + (y - from.y0).to_u64() * source.stride, source.stride)
             pad_row(mut line, left, end, source.step, repeat)
         }
         let row = s.now.slice_mut(i * p.stride, i * p.stride + words(w * p.step))
@@ -339,19 +339,25 @@ priv fn lerp_rows(mut out: [u8], rows: [u8], at: u64, stride: u64, f: u32) {
         let _ = std.slice.copy_bytes(mut out, rows[at..at + out.len])
         return
     }
+    lerp_from(mut out, rows, at, stride, f)
+}
+
+/// The average of the bytes at `at` and those `stride` after them. Writes whole words.
+@inline(never)
+@overflow(wrap)
+priv fn mean_rows(mut out: [u8], rows: [u8], at: u64, stride: u64) {
     let i: u64 = 0
-    while f == 128 && i + 32 <= out.len {
+    while i + 32 <= out.len {
         std.simd.u16x16.store(mean(std.simd.u16x16.load(rows, at + i), std.simd.u16x16.load(rows, at + stride + i)), mut out, i)
         i += 32
     }
-    lerp_from(mut out, rows, at, stride, f, i)
+    if i < out.len { lerp_rows(mut out[i..], rows, at + i, stride, 128) }
 }
 
-/// The same from byte `i` on.
 @inline(always)
 @overflow(wrap)
-priv fn lerp_from(mut out: [u8], rows: [u8], at: u64, stride: u64, f: u32, from: u64) {
-    let i = from
+priv fn lerp_from(mut out: [u8], rows: [u8], at: u64, stride: u64, f: u32) {
+    let i: u64 = 0
     let low = std.simd.u16x16.splat(255u16)
     let s8 = std.simd.u16x16.splat(8u16)
     let half = std.simd.u16x16.splat(128u16)

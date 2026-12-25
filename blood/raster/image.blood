@@ -280,7 +280,7 @@ priv fn mix_rows(mut out: [u8], rows: [u8], at: u64, stride: u64, f: u32) {
     if f == 0 {
         let _ = std.slice.copy_bytes(mut out, rows[at..at + out.len])
     } else {
-        lerp_from(mut out, rows, at, stride, f, 0)
+        lerp_from(mut out, rows, at, stride, f)
     }
 }
 
