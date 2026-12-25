@@ -53,6 +53,7 @@ everything `<- engine`. At build time `dlist <- still <- sheets`, `tween <- {she
 **Compiled files.** The Vite plugin turns most animations into files that need no engine ([0003](decisions/0003-flat-files.md)). Pages
 with them run the same element, `Player`, `Stage`, pacing and clock as all others: `packages/tiny/build.ts` bundles the player's worker
 with `engine.ts` replaced by one that calls `blood/tiny`, and for the 2D canvas also `animation.ts`. So a change to the worker reaches them, too.
+Files with images get a worker that also plays them before all images are there ([0006](decisions/0006-images-while-playing.md)).
 
 **Components.** Those for React, Vue and Svelte (`packages/components`, built into the package `bloddie`) only write a `<bloddie-player>`: options are attributes, so the framework itself
 changes just those that differ, and no code of ours runs after a render. What goes into the element is written once, because the player hides the picture in it. They import the engine by way
@@ -134,6 +135,13 @@ parallel and shows the first frame when they are there.
   module. Under about 2 KB it is not worth the request.
 - **Constants stay in the core**, whoever reads them. A line that starts with `>` moves a long text into the
   module above it, if nothing else reads that text.
+- **What hardly any file has goes into `rare`**, however little it is worth for the average: nobody else pays for it.
+  The core knows only that an effect is none of the common ones (`EffectKind.Rare`); the module looks at the name.
+  One that does nothing, such as a glow of strength 0, is dropped there. Each takes from the budget of the frame by the
+  area it covers, so a file full of them loses some instead of blocking the worker. At 2 megapixels most take 1 to
+  15 ms a frame, a blur along a line, fractal noise and CC Sphere 40 to 65 ms. Skottie draws those three, CC Toner
+  and Sharpen, and is what they are compared with. For the others neither Skottie nor lottie-web is a reference, so
+  `pnpm visual` counts files with them as wrong when they are right: look at them.
 - **Gates, not lazy loading.** The core checks a mask before it calls into a module. Loading at the first
   call would have to be synchronous, which stalls every animation on the page, and a failed download would
   leave a call half done.
@@ -286,12 +294,34 @@ name of one and an end of a `MessageChannel`. The page imports it and calls its 
   Browsers remember that for as long as the page is open, so there is no point in asking again.
 - Firefox loses an `ImageBitmap` in a port between a page and a worker. Send pixels.
 
+## State machines
+
+What a `.lottie` file says about interaction runs in the engine, in the module `machine`. No file asks for that by itself, and
+nothing of it is loaded until an animation has the option `stateMachine`, or a manifest that starts with one.
+
+- **`blood/machine` has the rules** and knows nothing about animations: states, guards, inputs, time. What it wants done
+  is a list of orders. `blood/engine/machine.blood` carries those out on the animation's player, and finds the layers at a point with
+  `Evaluator.under`, which tests the box that a layer draws in, turned with it.
+- **Deciding and obeying are two calls**, because a frame may be drawn ahead: only if there is something to do does the
+  worker take that one back.
+- **A blend** (`eval/tween.blood`) writes the composition once more behind itself, with two keys per property: where it is, and
+  where the next state begins. So all that draws knows nothing about blends, and to undo one is to cut the lists off.
+  A file with more than 200,000 values goes there at once.
+- **`machine.js`** in the worker brings the engine what happens, keeps one timer if there are guards on time, and sends events
+  only while somebody listens. If a state shows another animation of the archive, it loads that on the same canvas and
+  has it take the place of the first. `score.js` follows to the new one's sounds, and there are none during a blend.
+- **`interact.js`** in the page listens to those kinds of pointer events that the machine uses, no others, and sends the kind and two
+  numbers. It also has the CSS background and links: off by default, only `http` and `https`, only after a gesture.
+- **Bounds**, since files are untrusted: transitions in a row, names, inputs and text have limits in `blood/machine` and
+  `parse/machine.blood`. A machine that goes in circles is stopped and says so; the animation goes on.
+- An engine that is replaced after a trap starts its machines over.
+
 ## Size budget (gzip)
 
-Main-thread entry 3 KB, worker 8.1 KB, core 75.75 KB. Modules have their limits next to their names in
+Main-thread entry 3.05 KB, worker 8.3 KB, core 75.95 KB. Of those the hooks for state machines are 0.1, 0.2 and 0.25 KB, which pages without one pay, too. Modules have their limits next to their names in
 `scripts/modules.txt`, about 5% above their size: raise one on purpose, or make two of it. Text without
 embedded glyphs loads another 2 KB (`fonts.js`) next to the worker, and files with images
-1.85 KB (`images.js`). The page loads 0.5 KB (`svg.js`) if there is an SVG among them. For sound it is 1.75 KB (`sound.js`), and 1.6 KB for the worker (`score.js`). `pnpm build` prints all of them, also with brotli. `std.json` is not used in the engine: its
+1.9 KB (`images.js`), and those with a state machine that is used 2.5 KB (`machine.js`). The page loads 0.5 KB (`svg.js`) if there is an SVG among them, and 0.75 KB (`interact.js`) if a machine listens to the pointer. For sound it is 1.75 KB (`sound.js`), and 1.6 KB for the worker (`score.js`). `pnpm build` prints all of them, also with brotli. `std.json` is not used in the engine: its
 exact float tables alone are 33 KB.
 
 ## Failure

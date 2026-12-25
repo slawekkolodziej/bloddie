@@ -53,7 +53,8 @@ priv fn camera_pose(comp: model.Comp, tr: model.Transform, t: f32) -> Space {
     Space { tx: eye.x, ty: eye.y, tz: z, ..then(towards, turn_at(comp, tr, t)) }
 }
 
-/// Degrees that turn the x axis along the direction of travel.
+/// Degrees that turn the x axis along the direction of travel. An entry of the module, for tween.blood.
+@inline(never)
 priv fn heading_at(comp: model.Comp, tr: model.Transform, t: f32) -> f32 {
     let d = if tr.split { split_heading(comp, tr, t) } else { path_heading(comp, tr.pos, t) }
     if d.x == 0.0 && d.y == 0.0 { 0.0 } else { std.f32.atan2(d.y, d.x) * (180.0 / std.f32.PI) }

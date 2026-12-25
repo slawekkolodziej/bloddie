@@ -1,0 +1,384 @@
+namespace parse
+
+/// A machine at work, by names instead of numbers.
+priv struct Stage { plan: machine.Plan, runner: machine.Runner }
+
+priv fn begun(json: str) -> Stage fails { Error } {
+    let plan = read_machine(json)?
+    let runner = machine.Runner.new(plan)
+    runner.start(plan, 0)
+    Stage { plan: move plan, runner: move runner }
+}
+
+/// States, interactions and inputs as JSON, starting in state `a`.
+priv fn begun_with(states: str, interactions: str, inputs: str) -> Stage fails { Error } {
+    begun("{\"initial\":\"a\",\"states\":[$states],\"interactions\":[$interactions],\"inputs\":[$inputs]}")?
+}
+
+priv fn Stage.set(mut s: Stage, name: str, x: f32) { s.runner.set_number(s.plan, s.plan.input(name), x) }
+priv fn Stage.write(mut s: Stage, name: str, text: str) { s.runner.set_text(s.plan, s.plan.input(name), text) }
+priv fn Stage.fire(mut s: Stage, name: str) { s.runner.fire(s.plan, s.plan.input(name)) }
+
+/// The state it is in.
+priv fn Stage.at(s: Stage) -> str { std.text.from_utf8_lossy(s.plan.names.at(s.plan.states[s.runner.state].name)) }
+
+/// What it has said since the last time, and forgets the orders as well.
+priv fn Stage.said(mut s: Stage) -> str {
+    let text = std.text.from_utf8_lossy(s.runner.said)
+    s.runner.said.clear()
+    s.runner.orders.clear()
+    text
+}
+
+/// The pointer does something over the layers of these names.
+priv fn Stage.point(mut s: Stage, cue: machine.Cue, over: Vec<str>) {
+    let names: Vec<u32> = []
+    for n in s.runner.asks(s.plan, cue) { for o in over { if s.plan.names.is(n, o) { names.push(n) } } }
+    s.runner.point(s.plan, cue, names)
+}
+
+/// A state that does nothing but lead on.
+priv fn stop_at(name: str, transitions: str) -> str { "{\"type\":\"PlaybackState\",\"name\":\"$name\",\"animation\":\"\",\"transitions\":[$transitions]}" }
+priv fn global(transitions: str) -> str { "{\"type\":\"GlobalState\",\"name\":\"all\",\"transitions\":[$transitions]}" }
+/// A state with actions.
+priv fn doing(name: str, enter: str, leave: str, transitions: str) -> str {
+    "{\"type\":\"PlaybackState\",\"name\":\"$name\",\"animation\":\"\",\"entryActions\":[$enter],\"exitActions\":[$leave],\"transitions\":[$transitions]}"
+}
+priv fn to(state: str, guards: str) -> str { "{\"type\":\"Transition\",\"toState\":\"$state\",\"guards\":[$guards]}" }
+priv fn slowly(state: str, seconds: str, guards: str) -> str {
+    "{\"type\":\"Tweened\",\"toState\":\"$state\",\"duration\":$seconds,\"easing\":[0.4,0,0.2,1],\"guards\":[$guards]}"
+}
+priv fn when(kind: str, name: str, how: str, value: str) -> str {
+    "{\"type\":\"$kind\",\"inputName\":\"$name\",\"conditionType\":\"$how\",\"compareTo\":$value}"
+}
+priv fn on_event(name: str) -> str { "{\"type\":\"Event\",\"inputName\":\"$name\"}" }
+priv fn act(kind: str, name: str, more: str) -> str { "{\"type\":\"$kind\",\"inputName\":\"$name\"$more}" }
+priv fn number(name: str, x: str) -> str { "{\"type\":\"Numeric\",\"name\":\"$name\",\"value\":$x}" }
+priv fn flag_input(name: str) -> str { "{\"type\":\"Boolean\",\"name\":\"$name\",\"value\":false}" }
+priv fn string(name: str, text: str) -> str { "{\"type\":\"String\",\"name\":\"$name\",\"value\":\"$text\"}" }
+priv fn event(name: str) -> str { "{\"type\":\"Event\",\"name\":\"$name\"}" }
+
+test "a machine starts in its first state and says so" {
+    let s = begun_with(stop_at("a", ""), "", "")?
+    assert s.at() == "a" && s.runner.running
+    assert s.said() == ",[0],[3,\"a\"]"
+    s.runner.stop()
+    assert !s.runner.running && s.said() == ",[1]"
+}
+
+test "a machine without its first state does nothing" {
+    let s = begun("{\"initial\":\"b\",\"states\":[${stop_at("a", "")}]}")?
+    assert s.plan.initial == machine.NONE && !s.runner.running && s.said() == ""
+    assert (try read_machine("nonsense")) is .Err(.NotLottie)
+}
+
+test "numbers are compared in all six ways, with a number or with another input" {
+    for (how, below, equal, above) in [
+        ("Equal", false, true, false), ("NotEqual", true, false, true), ("GreaterThan", false, false, true)
+        ("GreaterThanOrEqual", false, true, true), ("LessThan", true, false, false), ("LessThanOrEqual", true, true, false)
+    ] {
+        for value in ["5", "\"$$limit\""] {
+            for (x, holds) in [(4.0f32, below), (5.0f32, equal), (6.0f32, above)] {
+                let s = begun_with("${stop_at("a", to("b", "${when("Numeric", "n", how, value)},${when("Boolean", "go", "Equal", "true")}"))},${stop_at("b", "")}", "", "${number("n", "0")},${number("limit", "5")},${flag_input("go")}")?
+                s.set("n", x)
+                s.set("go", 1.0)
+                assert (s.at() == "b") == holds
+            }
+        }
+    }
+}
+
+test "flags and texts are equal or not, and have no order" {
+    for (how, same, other) in [("Equal", true, false), ("equals", true, false), ("NotEqual", false, true), ("GreaterThan", false, false)] {
+        for (value, holds) in [("\"yes\"", same), ("\"no\"", other), ("\"$$other\"", other), ("\"$$twin\"", same), ("1", false)] {
+            let s = begun_with("${stop_at("a", to("b", when("String", "t", how, value)))},${stop_at("b", "")}", "", "${string("t", "yes")},${string("other", "maybe")},${string("twin", "yes")}")?
+            assert (s.at() == "b") == holds
+        }
+        for (value, holds) in [("false", same), ("true", other), ("\"$$on\"", same), ("0", false)] {
+            let s = begun_with("${stop_at("a", to("b", when("Boolean", "f", how, value)))},${stop_at("b", "")}", "", "${flag_input("f")},${flag_input("on")}")?
+            assert (s.at() == "b") == holds
+        }
+    }
+}
+
+test "a guard about an input that is not there never holds, and does not keep the rest from working" {
+    let s = begun_with("${stop_at("a", "${to("b", when("Numeric", "gone", "NotEqual", "5"))},${to("b", when("Numeric", "n", "NotEqual", "\"$$gone\""))},${to("b", on_event("gone"))},${to("nowhere", "")},${to("c", when("Numeric", "n", "Equal", "2"))}")},${stop_at("b", "")},${stop_at("c", "")}", "", number("n", "1"))?
+    assert s.at() == "a"
+    s.set("n", 2.0)
+    assert s.at() == "c"
+}
+
+test "what a newer format may add is left out, with the transition or action it is in" {
+    let s = begun_with(
+        "{\"type\":\"Dream\",\"name\":\"x\"},${doing("a", "{\"type\":\"Vibrate\"},${act("Fire", "go", "")}", "", "{\"type\":\"Spring\",\"toState\":\"b\"},${to("b", "{\"type\":\"Pressure\",\"inputName\":\"n\"}")},${to("b", when("Numeric", "n", "Near", "1"))},${to("c", on_event("go"))}")},${stop_at("b", "")},${stop_at("c", "")}"
+        "{\"type\":\"Shake\",\"actions\":[]}", "{\"type\":\"Color\",\"name\":\"c\"},${number("n", "1")},${number("@mine", "1")},${event("go")}"
+    )?
+    assert s.at() == "c" && s.plan.interactions.is_empty() && s.plan.inputs.len() == 2
+}
+
+test "transitions that wait for an event go first, then guarded ones, and one without guards last" {
+    let states = "${stop_at("a", "${to("d", "")},${to("c", when("Numeric", "n", "Equal", "1"))},${to("b", "${when("Numeric", "n", "Equal", "1")},${on_event("go")}")}")},${stop_at("b", "")},${stop_at("c", "")},${stop_at("d", "")}"
+    assert begun_with(states, "", "${number("n", "0")},${event("go")}")?.at() == "d"
+    assert begun_with(states, "", "${number("n", "1")},${event("go")}")?.at() == "c"
+    let held = "${doing("a", act("Fire", "go", ""), "", "${to("d", "")},${to("c", when("Numeric", "n", "Equal", "1"))},${to("b", on_event("go"))}")},${stop_at("b", "")},${stop_at("c", "")},${stop_at("d", "")}"
+    assert begun_with(held, "", "${number("n", "1")},${event("go")}")?.at() == "b"
+}
+
+test "an event waits for its guards until the state is left, and a newer one takes its place" {
+    let states = "${stop_at("a", "${to("d", when("Boolean", "abort", "Equal", "true"))},${to("b", "${on_event("loaded")},${when("Boolean", "ready", "Equal", "true")}")},${to("c", "${on_event("failed")},${when("Boolean", "ready", "Equal", "true")}")}")},${stop_at("b", "")},${stop_at("c", "")},${stop_at("d", to("b", on_event("loaded")))}"
+    let inputs = "${flag_input("ready")},${flag_input("abort")},${event("loaded")},${event("failed")}"
+    let s = begun_with(states, "", inputs)?
+    s.fire("loaded")
+    assert s.at() == "a"
+    s.set("ready", 1.0)
+    assert s.at() == "b"
+    let s = begun_with(states, "", inputs)?
+    s.fire("loaded")
+    s.fire("failed")
+    s.set("ready", 1.0)
+    assert s.at() == "c"
+    let s = begun_with(states, "", inputs)?
+    s.fire("loaded")
+    s.set("abort", 1.0)
+    s.set("ready", 1.0)
+    assert s.at() == "d"
+    s.fire("loaded")
+    assert s.at() == "b"
+}
+
+test "the global state goes first, wherever the machine is, and does not enter a state again" {
+    let rated = "${to("a", when("Numeric", "n", "Equal", "1"))},${to("b", when("Numeric", "n", "Equal", "2"))}"
+    let s = begun_with("${global(rated)},${stop_at("a", to("c", on_event("step")))},${stop_at("b", "")},${stop_at("c", to("d", ""))},${stop_at("d", "")}", "", "${number("n", "0")},${event("step")}")?
+    s.set("n", 2.0)
+    assert s.at() == "b"
+    let _ = s.said()
+    s.set("n", 2.0)
+    assert s.said() == ""
+    // What follows from there is up to the state itself.
+    s.set("n", 1.0)
+    s.fire("step")
+    assert s.at() == "d"
+}
+
+test "a machine can start in its global state, which plays nothing" {
+    let s = begun("{\"initial\":\"all\",\"states\":[${global(to("a", when("Numeric", "n", "Equal", "1")))},${stop_at("a", "")}],\"inputs\":[${number("n", "0")}]}")?
+    assert s.at() == "all" && s.runner.orders.is_empty()
+    s.set("n", 1.0)
+    assert s.at() == "a" && s.runner.orders == [.Enter(1)]
+}
+
+test "actions of a state give the global state another look" {
+    // Entering `a` changes the number, so `b` comes before the transition of `a` that has no guards.
+    let rated = "${to("a", when("Numeric", "n", "Equal", "1"))},${to("b", when("Numeric", "n", "Equal", "2"))}"
+    let states = "${global(rated)},${stop_at("s", "")},${doing("a", act("SetNumeric", "n", ",\"value\":2"), "", to("c", ""))},${stop_at("b", "")},${stop_at("c", "")}"
+    let s = begun("{\"initial\":\"s\",\"states\":[$states],\"inputs\":[${number("n", "0")}]}")?
+    s.set("n", 1.0)
+    assert s.at() == "b"
+    // So does leaving one.
+    let states = "${global(to("b", when("Boolean", "f", "Equal", "true")))},${doing("a", "", act("Toggle", "f", ""), to("c", on_event("step")))},${stop_at("b", "")},${stop_at("c", "")}"
+    let s = begun_with(states, "", "${flag_input("f")},${event("step")}")?
+    s.fire("step")
+    assert s.at() == "b"
+}
+
+test "leaving and entering a state runs its actions in that order" {
+    let s = begun_with("${doing("a", act("SetNumeric", "n", ",\"value\":1"), act("Multiply", "n", ",\"value\":10"), to("b", on_event("go")))},${doing("b", act("Increment", "n", ""), "", "")}", "", "${number("n", "0")},${event("go")}")?
+    let _ = s.said()
+    s.fire("go")
+    assert s.said() == ",[10,\"go\"],[2,\"a\",\"b\"],[8,\"n\",${(1.0f32).to_bits()},${(10.0f32).to_bits()}],[4,\"a\"],[3,\"b\"],[8,\"n\",${(10.0f32).to_bits()},${(11.0f32).to_bits()}]"
+}
+
+/// The number that is left in `n`, which was 7.5, after an action.
+priv fn after_action(action: str) -> f32 fails { Error } {
+    let s = begun_with(doing("a", action, "", ""), "", "${number("n", "7.5")},${number("m", "2")},${flag_input("f")},${string("t", "x")}")?
+    s.runner.value(s.plan, "n")
+}
+
+test "actions on numbers calculate with values and with other inputs" {
+    for (action, result) in [
+        (act("Increment", "n", ""), 8.5f32), (act("Increment", "n", ",\"value\":\"$$m\""), 9.5), (act("Decrement", "n", ",\"value\":0.5"), 7.0)
+        (act("SetNumeric", "n", ",\"value\":3"), 3.0), (act("SetNumeric", "n", ",\"value\":\"$$gone\""), 7.5), (act("Multiply", "n", ",\"value\":\"$$m\""), 15.0)
+        (act("Floor", "n", ""), 7.0), (act("Clamp", "n", ",\"max\":5"), 5.0), (act("Clamp", "n", ",\"min\":9,\"max\":\"$$m\""), 7.5)
+        (act("Clamp", "n", ",\"min\":9"), 9.0), (act("Clamp", "n", ",\"min\":\"$$gone\",\"max\":1"), 7.5), (act("Clamp", "n", ""), 7.5)
+        ("${act("Floor", "n", "")},${act("Reset", "n", "")}", 7.5), (act("Increment", "f", ""), 7.5), (act("SetNumeric", "n", ""), 0.0)
+        (act("SetRandom", "n", ",\"min\":3,\"max\":3"), 3.0), (act("SetRandom", "n", ",\"min\":3,\"max\":2"), 7.5)
+    ] { assert after_action(action)? == result }
+}
+
+test "random numbers stay in their range, and whole ones reach both ends" {
+    let seen: [bool; 8] = [false; 8]
+    for seed in 1..200u32 {
+        let plan = read_machine("{\"initial\":\"a\",\"states\":[${doing("a", act("SetRandom", "n", ",\"min\":1,\"max\":6,\"integer\":true"), "", "")}],\"inputs\":[${number("n", "0")}]}")?
+        let r = machine.Runner.new(plan)
+        r.start(plan, seed)
+        let n = r.value(plan, "n")
+        assert n >= 1.0 && n <= 6.0 && n.floor() == n
+        seen[n.to_u64()] = true
+    }
+    for i in 1..7u64 { assert seen[i] }
+}
+
+test "texts are set to texts and to those of other inputs" {
+    let s = begun_with(doing("a", "${act("SetString", "t", ",\"value\":\"$$u\"")},${act("SetString", "u", ",\"value\":\"$$5\"")},${act("Reset", "t", "")}", "", ""), "", "${string("t", "x")},${string("u", "say \\\"\\\\")}")?
+    assert s.said() == ",[0],[3,\"a\"],[9,\"t\",\"x\",\"say \\\"\\\\\"],[9,\"u\",\"say \\\"\\\\\",\"$$5\"],[9,\"t\",\"say \\\"\\\\\",\"x\"]"
+}
+
+test "orders for the player and messages for the page come in the order of the actions" {
+    let s = begun_with(doing("a", "{\"type\":\"SetFrame\",\"value\":\"$$n\"},{\"type\":\"SetProgress\",\"value\":0.5},{\"type\":\"SetTheme\",\"value\":\"$$t\"},{\"type\":\"FireCustomEvent\",\"value\":\"$$t\"},{\"type\":\"OpenUrl\",\"url\":\"$$t\",\"target\":\"_blank\"}", "", ""), "", "${number("n", "12")},${string("t", "dark")}")?
+    assert s.runner.orders == [.Enter(0), .Frame(12.0), .Progress(0.5), .Theme(0)] && s.runner.words.is(0, "dark")
+    assert s.said() == ",[0],[3,\"a\"],[5,\"$$t\"],[11,\"dark\",\"_blank\"]"
+}
+
+test "a state says how to play its animation" {
+    let s = begun("{\"initial\":\"a\",\"states\":[{\"type\":\"PlaybackState\",\"name\":\"a\",\"animation\":\"x\",\"loop\":true,\"loopCount\":3,\"autoplay\":true,\"mode\":\"ReverseBounce\",\"speed\":2,\"segment\":\"intro\",\"backgroundColor\":4278190335},{\"type\":\"PlaybackState\",\"name\":\"b\",\"animation\":\"\",\"loopCount\":3,\"speed\":-1}]}")?
+    let a = s.plan.states[0]
+    assert a.loops == 3 && a.autoplay && a.reverse && a.bounce && a.speed == 2.0 && a.background == 0xFF00_00FF && !a.last
+    assert s.plan.names.is(a.segment, "intro") && s.plan.names.is(a.animation, "x")
+    // Without `loop` it plays once.
+    let b = s.plan.states[1]
+    assert b.loops == 1 && !b.autoplay && !b.reverse && !b.bounce && b.speed == 1.0 && b.segment == 0
+}
+
+test "the last state ends the machine and still does what it says" {
+    let s = begun_with("${stop_at("a", to("b", on_event("go")))},{\"type\":\"PlaybackState\",\"name\":\"b\",\"final\":true,\"entryActions\":[{\"type\":\"FireCustomEvent\",\"value\":\"done\"}],\"transitions\":[${to("a", "")}]}", "", event("go"))?
+    let _ = s.said()
+    s.fire("go")
+    assert s.runner.orders == [.Enter(1)]
+    assert s.said() == ",[10,\"go\"],[2,\"a\",\"b\"],[4,\"a\"],[3,\"b\"],[5,\"done\"],[1]"
+    s.fire("go")
+    assert s.at() == "b" && s.said() == ""
+}
+
+test "a machine that goes round in circles is stopped" {
+    let s = begun_with("${stop_at("a", to("b", on_event("go")))},${stop_at("b", to("c", ""))},${stop_at("c", to("b", ""))}", "", event("go"))?
+    s.fire("go")
+    assert !s.runner.running && s.said().ends_with(",[1],[6]")
+    // Counting up to something is no circle.
+    let s = begun_with("${stop_at("a", to("b", on_event("go")))},${doing("b", act("Increment", "n", ""), "", "${to("c", when("Numeric", "n", "LessThan", "15"))}")},${stop_at("c", to("b", ""))}", "", "${event("go")},${number("n", "0")}")?
+    s.fire("go")
+    assert s.runner.running && s.at() == "b"
+}
+
+test "a machine made to take long is stopped in time" {
+    let many = act("Increment", "n", "")
+    for _ in 0..10u32 { many = "$many,$many" }
+    // Twenty circles with a thousand states that have a thousand actions each.
+    let states = ""
+    for i in 0..990u32 { states.push(",${stop_at("s$i", to("s${i + 1}", ""))}") }
+    let s = begun_with("${doing("a", many, many, to("s0", on_event("go")))}$states,${stop_at("s990", to("a", ""))}", "{\"type\":\"Click\",\"actions\":[$many]}", "${number("n", "0")},${event("go")}")?
+    for _ in 0..20u32 { s.point(.Click, []) }
+    s.fire("go")
+    assert s.runner.said.len() < 3_000_000
+}
+
+test "interactions with all of the picture do what they say, one action after the other" {
+    let states = "${stop_at("a", to("b", when("Numeric", "n", "Equal", "1")))},${stop_at("b", to("c", when("Numeric", "n", "Equal", "2")))},${stop_at("c", "")}"
+    for (name, cue) in [("PointerDown", machine.Cue.Down), ("PointerUp", .Up), ("PointerMove", .Move), ("PointerEnter", .Enter), ("PointerExit", .Exit), ("Click", .Click)] {
+        let s = begun_with(states, "{\"type\":\"$name\",\"actions\":[${act("Increment", "n", "")},${act("Increment", "n", "")}]}", number("n", "0"))?
+        assert s.plan.cues() == machine.bit(cue)
+        s.point(if cue == .Down { .Up } else { .Down }, [])
+        assert s.at() == "a"
+        s.point(cue, [])
+        assert s.at() == "c"
+    }
+}
+
+test "interactions with a layer need the pointer on it" {
+    let s = begun_with(stop_at("a", ""), "{\"type\":\"PointerDown\",\"layerName\":\"star\",\"actions\":[${act("Increment", "n", "")}]}", number("n", "0"))?
+    let _ = s.said()
+    s.point(.Down, [])
+    s.point(.Up, ["star"])
+    assert s.said() == ""
+    s.point(.Down, ["star"])
+    assert s.said() != ""
+}
+
+test "coming to a layer and leaving it counts once each, from one to the next as well" {
+    let told = [ "{\"type\":\"$kind\",\"layerName\":\"$layer\",\"actions\":[{\"type\":\"FireCustomEvent\",\"value\":\"$kind $layer\"}]}" for (kind, layer) in [("PointerEnter", "x"), ("PointerExit", "x"), ("PointerEnter", "y"), ("PointerExit", "y")] ]
+    let s = begun_with(stop_at("a", ""), std.text.join(told, ","), "")?
+    assert s.plan.cues() == machine.bit(.Enter) | machine.bit(.Exit) | machine.bit(.Move)
+    let _ = s.said()
+    s.point(.Enter, ["x"])
+    assert s.said() == ",[5,\"PointerEnter x\"]"
+    s.point(.Move, ["x"])
+    assert s.said() == ""
+    s.point(.Move, ["y"])
+    assert s.said() == ",[5,\"PointerExit x\"],[5,\"PointerEnter y\"]"
+    s.point(.Exit, [])
+    assert s.said() == ",[5,\"PointerExit y\"]"
+    // A finger is gone when the click comes.
+    s.point(.Click, ["y"])
+    assert s.said() == ""
+}
+
+test "the end of a loop and of the animation counts for the state it was in" {
+    let on = "{\"type\":\"OnLoopComplete\",\"stateName\":\"a\",\"actions\":[${act("Increment", "n", "")}]},{\"type\":\"OnComplete\",\"stateName\":\"a\",\"actions\":[${act("Fire", "go", "")}]},{\"type\":\"OnComplete\",\"stateName\":\"b\",\"actions\":[${act("Fire", "go", "")}]}"
+    let looping = "{\"type\":\"PlaybackState\",\"name\":\"a\",\"loop\":true,\"loopCount\":2,\"transitions\":[${to("b", on_event("go"))}]},${stop_at("b", to("c", on_event("go")))},${stop_at("c", "")}"
+    let s = begun_with(looping, on, "${number("n", "0")},${event("go")}")?
+    s.runner.ended(s.plan, true, false)
+    assert s.at() == "a" && s.runner.value(s.plan, "n") == 1.0
+    // The last loop is the end of a loop, too.
+    s.runner.ended(s.plan, false, true)
+    assert s.at() == "b" && s.runner.value(s.plan, "n") == 2.0
+}
+
+test "blending into a state takes a while, and the state begins after it" {
+    let s = begun_with("${doing("a", "", act("Increment", "n", ""), slowly("b", "0.5", when("Boolean", "f", "Equal", "true")))},${doing("b", act("Increment", "n", ""), "", "${slowly("a", "0.5", when("Boolean", "f", "Equal", "false"))},${to("c", on_event("go"))}")},${stop_at("c", "")}", "", "${flag_input("f")},${number("n", "0")},${event("go")}")?
+    let _ = s.said()
+    s.set("f", 1.0)
+    assert s.at() == "a" && s.runner.orders == [.Blend(0)] && s.runner.value(s.plan, "n") == 1.0
+    assert s.plan.transitions[0].ms == 500.0 && s.plan.transitions[0].ease == [0.4, 0.0, 0.2, 1.0]
+    // What happens on the way counts when it is there.
+    let _ = s.said()
+    s.fire("go")
+    assert s.at() == "a" && s.runner.target == 1 && s.runner.orders.is_empty()
+    s.runner.arrive(s.plan)
+    assert s.at() == "c" && s.runner.orders == [.Enter(1), .Enter(2)] && s.runner.target == machine.NONE
+    s.runner.arrive(s.plan)
+    assert s.at() == "c"
+}
+
+test "only a state with the same animation can be blended into, and only if it takes time" {
+    for (seconds, animation, shown, blends) in [("0.5", "", "x", true), ("0.5", "x", "x", true), ("0.5", "y", "x", false), ("0", "x", "x", false), ("-1", "x", "x", false)] {
+        let plan = read_machine("{\"initial\":\"a\",\"states\":[{\"type\":\"PlaybackState\",\"name\":\"a\",\"animation\":\"$shown\",\"transitions\":[${slowly("b", seconds, "")}]},{\"type\":\"PlaybackState\",\"name\":\"b\",\"animation\":\"$animation\"}]}")?
+        let r = machine.Runner.new(plan)
+        r.start(plan, 0)
+        assert (r.target == 1) == blends && (r.state == 1) == !blends
+    }
+}
+
+test "time makes a guard hold, and the machine knows when" {
+    let s = begun_with("${doing("a", "${act("SetNumeric", "until", ",\"value\":\"@elapsedTime\"")},${act("Increment", "until", ",\"value\":2")}", "", to("b", when("Numeric", "@elapsedTime", "GreaterThanOrEqual", "\"$$until\"")))},${stop_at("b", "")}", "", number("until", "0"))?
+    assert s.runner.wait(s.plan) == 2.0
+    s.runner.pass(s.plan, 1.5)
+    assert s.at() == "a" && s.runner.wait(s.plan) == 0.5
+    s.runner.pass(s.plan, 0.5)
+    assert s.at() == "b" && s.runner.wait(s.plan) == machine.NEVER
+}
+
+priv fn named(id: str) -> str { "{\"initial\":\"$id\",\"states\":[{\"type\":\"PlaybackState\",\"name\":\"$id\",\"animation\":\"$id\"}]}" }
+
+/// Two animations and two machines, called `one` and `two`.
+priv fn archive(more: str) -> Vec<u8> {
+    zip_of([
+        ("manifest.json", "{\"version\":\"2\",\"animations\":[{\"id\":\"one\"},{\"id\":\"two\"}]$more}")
+        ("a/one.json", "{\"layers\":[]}"), ("a/two.json", "{\"layers\":[]}"), ("s/one.json", named("one")), ("s/two.json", named("two"))
+    ])
+}
+
+/// The name of its first state.
+priv fn first_state(r: Option<(machine.Plan, u32)>) -> str {
+    if r is .Some(found) { std.text.from_utf8_lossy(found.0.names.at(found.0.states[0].name)) } else { "" }
+}
+
+test "the machine of an archive is found by name, by the manifest, or because it is the only one" {
+    assert first_state(load_machine(archive(""), b"two")?) == "two" && first_state(load_machine(archive(""), b"")?) == "one"
+    assert first_state(load_machine(archive(",\"stateMachines\":[{\"id\":\"two\"},{\"id\":\"one\"}]"), b"")?) == "two"
+    assert first_state(load_machine(archive(",\"initial\":{\"stateMachine\":\"two\"}"), b"")?) == "two"
+    assert load_machine(archive(""), b"three")? is .None && load_machine("{\"layers\":[]}", b"")? is .None
+    // It also knows whether it is about the animation that the archive starts with.
+    for (id, known) in [("one", true), ("two", false)] {
+        let .Some((_, shown)) = load_machine(archive(""), id)? else { assert false; return }
+        assert (shown != machine.NONE) == known
+    }
+}

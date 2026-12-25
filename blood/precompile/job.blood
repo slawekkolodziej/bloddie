@@ -26,9 +26,9 @@ pub struct Job {
     priv sounds: bool
     /// What `slots` says.
     priv named: str
-    /// Copies of images with other colors, and which images the last `film` shows, those included.
+    /// Copies of images with other colors, and when the last `film` needs each image, those included, if ever.
     priv tints: Tints
-    priv shown: Vec<bool>
+    priv arrivals: Vec<Option<f32>>
     /// The answer of the last call that has one.
     priv out: Vec<u8>
 }
@@ -61,7 +61,7 @@ pub fn open(data: [u8]) -> u64 {
         }
     }
     let assets = std.mem.replace(mut anim.assets, [])
-    let job = Job { tints: Tints.new(anim.comp, []), shown: [], anim: move anim, pictures: [], problem, fonts: [], enclosed: [], words: [], looked: false, sounds: has_sounds(data), named: "", out: [] }
+    let job = Job { tints: Tints.new(anim.comp, []), arrivals: [], anim: move anim, pictures: [], problem, fonts: [], enclosed: [], words: [], looked: false, sounds: has_sounds(data), named: "", out: [] }
     for a in assets { if a.kind == .Image { put_picture(mut job, a.index, a.data.clone()) } else { job.enclosed.push(Picture { index: a.index, data: a.data.clone() }) } }
     for i in 0..job.anim.comp.images.len().to_u32() { embed(mut job, data, i) }
     match move std.hot.try_box_new_shared_with_key<Job>(move job, JOB) { .Ok(h) => h, .Err(_) => 0 }
@@ -76,13 +76,13 @@ priv fn has_sounds(data: [u8]) -> bool {
 pub fn problem(h: u64) -> i32 { with_job(h) { mut j => j.problem } }
 
 /// Width, height, frame rate, first and last frame, the modules it takes to draw it, and how the file wants to be
-/// played: how often, how fast, whether there and back, whether at once, the bits of the color behind it, whether it has slots,
+/// played: how often, how fast, whether there and back and 2 more if with a state machine, whether at once, the bits of the color behind it, whether it has slots,
 /// and whether it has sounds.
 pub fn info(h: u64, mut out: [f32]) -> i32 {
     with_job(h) { mut j =>
         let c = j.anim.comp
         let s = j.anim.settings
-        let all = [c.width, c.height, c.fps, c.in_point, c.out_point, eval.needs(c).to_f32(), s.loops.to_f32(), s.speed, if s.bounce { 1.0 } else { 0.0 }, if s.autoplay { 1.0 } else { 0.0 }, f32.from_bits(s.background), if j.anim.slots.any() { 1.0 } else { 0.0 }, if j.sounds { 1.0 } else { 0.0 }]
+        let all = [c.width, c.height, c.fps, c.in_point, c.out_point, eval.needs(c).to_f32(), s.loops.to_f32(), s.speed, (if s.bounce { 1.0 } else { 0.0 }) + if s.acts { 2.0 } else { 0.0 }, if s.autoplay { 1.0 } else { 0.0 }, f32.from_bits(s.background), if j.anim.slots.any() { 1.0 } else { 0.0 }, if j.sounds { 1.0 } else { 0.0 }]
         for i in 0..std.num.min(all.len(), out.len()) { out[i] = all[i] }
         0
     }
@@ -150,8 +150,7 @@ pub fn image(h: u64, index: u32, data: [u8]) -> i32 {
     }
 }
 
-/// What the list writers need besides the display lists: a view, and images as text if they are not larger than
-/// `most` bytes in all. `used` says which. Answers why not.
+/// What the list writers need besides the display lists: a view, and text as shapes. Answers why not.
 priv fn prepared(mut j: Job) -> Option<str> {
     let c = j.anim.comp
     if !(c.width > 0.0 && c.height > 0.0) { return .Some("it has no size") }
@@ -180,10 +179,7 @@ priv fn show_whole(mut l: dlist.List, images: Vec<model.Image>) {
 }
 
 /// The attributes of an `<image>` for each that is used.
-priv fn image_texts(j: Job, used: Vec<bool>, most: u32) -> Vec<str> fails { still.Unfit } {
-    let total: u64 = 0
-    for p in j.pictures { if used[p.index] { total += p.data.len() } }
-    if total > most { fail still.Unfit { reason: "its images are too large for it" } }
+priv fn image_texts(j: Job, used: Vec<bool>) -> Vec<str> fails { still.Unfit } {
     let images: Vec<str> = []
     for i in 0..used.len() {
         if !used[i] {
@@ -199,8 +195,8 @@ priv fn image_texts(j: Job, used: Vec<bool>, most: u32) -> Vec<str> fails { stil
     images
 }
 
-/// The picture of a frame as SVG, without images larger than `most` bytes in all. 0 when it is empty.
-pub fn picture(h: u64, frame: f32, most: u32) -> i32 {
+/// The picture of a frame as SVG, with its images. 0 when it is empty.
+pub fn picture(h: u64, frame: f32) -> i32 {
     with_job(h) { mut j =>
         if prepared(mut j) is .Some(reason) { return unfit(mut j, reason) }
         let shared = engine.Shared.new()
@@ -208,7 +204,7 @@ pub fn picture(h: u64, frame: f32, most: u32) -> i32 {
         if shared.evaluator.lacking(0) is .Some(_) { return unfit(mut j, LATE) }
         let used: Vec<bool> = [false for _ in j.anim.comp.images]
         note_images(shared.list, mut used)
-        let text = try { still.svg(shared.list, image_texts(j, used, most)?, j.anim.comp.width, j.anim.comp.height)? }
+        let text = try { still.svg(shared.list, image_texts(j, used)?, j.anim.comp.width, j.anim.comp.height)? }
         match move text {
             .Ok(s) => answer(mut j, s)
             .Err(still.Unfit { reason }) => unfit(mut j, reason)
@@ -261,10 +257,10 @@ priv fn shots_of(mut j: Job, first: f32, last: f32, beyond: u32, mut used: Vec<b
     shots
 }
 
-priv fn sheet_of(mut j: Job, name: str, first: f32, last: f32, most: u32, beyond: u32) -> str fails { sheets.Unfit } {
+priv fn sheet_of(mut j: Job, name: str, first: f32, last: f32, beyond: u32) -> str fails { sheets.Unfit } {
     let used: Vec<bool> = [false for _ in j.anim.comp.images]
     let shots = shots_of(mut j, first, last, beyond, mut used)?
-    let images = image_texts(j, used, most) catch { still.Unfit { reason } => fail sheets.Unfit { reason } }
+    let images = image_texts(j, used) catch { still.Unfit { reason } => fail sheets.Unfit { reason } }
     let rests = "${rest(j, shots, last, [0.5, 0.25, 0.75, 0.0])} ${rest(j, shots, last, [1.0, 0.5, 0.75, 0.0])}"
     let page = sheets.page(move shots, last, name, move images)?
     "${page.elements} ${page.area} $rests\n${page.html}\n${page.css}"
@@ -273,7 +269,7 @@ priv fn sheet_of(mut j: Job, name: str, first: f32, last: f32, most: u32, beyond
 /// The frames from `from` to `to`, or all if those are the same, as elements and their CSS. The first line has how
 /// many elements there are, how many times the picture they cover, and where a loop and what plays once stand still
 /// for somebody who wants less motion. The elements are the second line. All names in it start with `name`.
-pub fn sheet(h: u64, name: [u8], from: f32, to: f32, most: u32) -> i32 {
+pub fn sheet(h: u64, name: [u8], from: f32, to: f32) -> i32 {
     with_job(h) { mut j =>
         if prepared(mut j) is .Some(reason) { return unfit(mut j, reason) }
         let (first, last) = if to > from { (from.max(j.anim.comp.in_point), to.min(j.anim.comp.out_point)) } else { (j.anim.comp.in_point, j.anim.comp.out_point) }
@@ -282,7 +278,7 @@ pub fn sheet(h: u64, name: [u8], from: f32, to: f32, most: u32) -> i32 {
         // Without what nobody sees there is less to follow. But something that loses its parts one by one on the way
         // out seems to change.
         for beyond in [0u32, dlist.BEYOND] {
-            match (move try sheet_of(mut j, start, first, last, most, beyond)) {
+            match (move try sheet_of(mut j, start, first, last, beyond)) {
                 .Ok(text) => return answer(mut j, text)
                 .Err(sheets.Unfit { reason }) => if problem.is_empty() { problem = reason }
             }

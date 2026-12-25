@@ -1,0 +1,332 @@
+/// The state machines of archives at work on an animation. `blood/machine` decides, and this does it: plays
+/// segments, blends, puts on themes. All of it is in the module `machine`, behind one export, so that the
+/// core gets by without a word about it.
+///
+/// What happened and what was to be done are two calls. Between them the host takes back a frame that it had
+/// drawn ahead, which only makes sense if there is something to do.
+namespace engine
+
+/// Operations of [[machine_call]]; see docs/abi.md.
+priv const OPEN: u32 = 0
+priv const FREE: u32 = 1
+priv const START: u32 = 2
+priv const STOP: u32 = 3
+priv const SET_NUMBER: u32 = 4
+priv const SET_FLAG: u32 = 5
+priv const SET_TEXT: u32 = 6
+priv const FIRE: u32 = 7
+priv const ENDED: u32 = 8
+priv const PASS: u32 = 9
+priv const OBEY: u32 = 10
+priv const READ: u32 = 11
+priv const FINISH: u32 = 12
+priv const TAKE_OVER: u32 = 13
+priv const WAIT: u32 = 14
+/// And the cue on top.
+priv const POINT: u32 = 16
+
+/// In the answer of `OPEN` next to the cues: time makes a difference.
+priv const TIMED: u32 = 1 << 8
+/// In all other answers: there is something to do, and something to read.
+priv const DUE: i32 = 1
+priv const SAID: i32 = 2
+
+// Messages of the engine, after those of `machine.Runner`.
+/// A state shows this animation of the archive; nothing goes on until `TAKE_OVER`.
+priv const OTHER: u32 = 12
+/// `0xRRGGBBAA`
+priv const BACKGROUND: u32 = 13
+/// 0 stands still, 1 plays, 2 is on the way from one state to the next.
+priv const MOVES: u32 = 14
+
+pub struct Rig {
+    priv plan: machine.Plan
+    priv runner: machine.Runner
+    /// The animation it works on, as a name of the plan.
+    priv here: u32
+    /// The first order that was not carried out yet.
+    priv next: u64
+    /// It waits for the other animation.
+    priv waits: bool
+    /// While it blends: what undoes that, the player to go on with, and where.
+    priv tween: Option<eval.Tween>
+    priv player: Option<playback.Player>
+    priv target: f32
+    /// A theme can only be put on after that.
+    priv theme: u32
+    priv background: u32
+    /// The user wants less motion: what would play for ever stands still.
+    priv calm: bool
+}
+
+/// Boxed, because it is moved out and back.
+pub struct Kept { priv rig: Option<Box<Rig>> }
+
+priv const RIG: std.hot.BoxKey<Kept> = std.hot.box_key<Kept>()
+
+@inline(never)
+pub fn machine_call(h: u64, id: u32, rig: u64, op: u32, a: f32, b: f32, name: [u8], value: [u8], mut out: [u8]) -> i32 {
+    match op {
+        OPEN => return open_rig(name, value, mut out),
+        FREE => {
+            if move std.hot.try_box_ticket<Kept>(rig, RIG) is .Claimed(ticket) {
+                let (lease, _) = std.hot.box_open<Kept>(move ticket)
+                std.hot.box_retire<Kept>(move lease)
+            }
+            return 0
+        },
+        _ => {},
+    }
+    match move std.hot.try_box_ticket<Kept>(rig, RIG) {
+        .Claimed(ticket) => {
+            let (lease, kept) = std.hot.box_open<Kept>(move ticket)
+            let answer = BAD_ID
+            if move kept.rig is .Some(r) {
+                let v = r.view_of_mut()
+                answer = work(h, id, mut v[0], op, a, b, name, value, mut out)
+                std.hot.box_restore<Kept>(move lease, Kept { rig: .Some(move r) })
+            } else { std.hot.box_restore<Kept>(move lease, Kept { rig: .None }) }
+            answer
+        },
+        .Busy => BAD_ID,
+        .Invalid => BAD_ID,
+    }
+}
+
+/// Writes the handle into `out`, and answers the cues to look out for. `BAD_ARGUMENT` if the archive has no such machine.
+priv fn open_rig(name: [u8], archive: [u8], mut out: [u8]) -> i32 {
+    let found = try { parse.load_machine(archive, name)? } catch { e => return error_code(e) }
+    let .Some((plan, here)) = move found else { return BAD_ARGUMENT }
+    let cues = plan.cues()
+    for g in plan.guards { if g.left == .Elapsed || g.right == .Elapsed { cues |= TIMED } }
+    let runner = machine.Runner.new(plan)
+    let rig = Rig {
+        plan: move plan, runner: move runner, here, next: 0, waits: false, tween: .None, player: .None, target: 0.0
+        theme: machine.NONE, background: 0, calm: false
+    }
+    match move std.hot.try_box_new_shared_with_key<Kept>(Kept { rig: .Some(Box.new(move rig)) }, RIG) {
+        .Ok(raw) => {
+            for i in 0..std.num.min(out.len(), 8) { out[i] = (raw >> (i * 8)).to_u8() }
+            cues.to_i32()
+        },
+        .Err(_) => TOO_BIG,
+    }
+}
+
+/// Every call but those that make and free one.
+priv fn work(h: u64, id: u32, mut r: Rig, op: u32, a: f32, b: f32, name: [u8], value: [u8], mut out: [u8]) -> i32 {
+    match op {
+        READ => {
+            let n = r.runner.said.len()
+            if out.len() >= n {
+                for i in 0..n { out[i] = r.runner.said[i] }
+                r.runner.said.clear()
+            }
+            return n.to_i32()
+        },
+        WAIT => return (r.runner.wait(r.plan).min(1.0e6) * 1000.0).ceil().to_i32(),
+        SET_NUMBER | SET_FLAG | SET_TEXT | FIRE => {
+            let i = r.plan.input(name)
+            let kind: machine.Type = if op == SET_NUMBER { .Number } else if op == SET_FLAG { .Flag } else if op == SET_TEXT { .Text } else { .Event }
+            if i == machine.NONE || r.plan.inputs[i].type != kind { return BAD_ARGUMENT }
+            if op == FIRE { r.runner.fire(r.plan, i) }
+            else if op == SET_TEXT { r.runner.set_text(r.plan, i, value) }
+            else { r.runner.set_number(r.plan, i, a) }
+        },
+        PASS => r.runner.pass(r.plan, a),
+        STOP => r.runner.stop(),
+        START | ENDED | FINISH | OBEY | TAKE_OVER => {
+            let .Some(held) = check_out_anim(h, id) else { return BAD_ID }
+            defer put_back_anim(move held)
+            let anim = held.anim.view_of_mut()
+            let modules = add_modules(h, 0) ?? 0
+            if op == START {
+                r.finish(mut anim[0], false)
+                r.calm = b != 0.0
+                r.runner.start(r.plan, a.to_bits())
+                // Nothing of what the page had asked for holds any more.
+                reset(mut anim[0])
+            } else if op == ENDED {
+                let bits = a.to_u32()
+                if r.tween is .None { r.runner.ended(r.plan, bits & playback.LOOPED != 0, bits & playback.COMPLETED != 0) }
+                else if bits & playback.COMPLETED != 0 { r.finish(mut anim[0], true) }
+            } else if op == TAKE_OVER {
+                // Whatever is there now is what was asked for, or the machine would ask for it for ever.
+                if r.next < r.runner.orders.len() && r.runner.orders[r.next] is .Enter { state } { r.here = r.plan.states[state].animation }
+                r.waits = false
+                reset(mut anim[0])
+            } else if op == FINISH { r.finish(mut anim[0], true) } else { r.obey(mut anim[0], modules) }
+        },
+        _ => {
+            let .Some(cue) = cue_of(op) else { return BAD_ARGUMENT }
+            let asked = r.runner.asks(r.plan, cue)
+            r.runner.point(r.plan, cue, if asked.len() == 0 { [] } else { layers_under(h, id, r.plan, asked, a, b) })
+        },
+    }
+    // A machine that was stopped has done everything until then.
+    (if r.next < r.runner.orders.len() && !r.waits { DUE } else { 0 }) | (if r.runner.said.len() > 0 { SAID } else { 0 })
+}
+
+priv fn cue_of(op: u32) -> Option<machine.Cue> {
+    for c in [machine.Cue.Down, .Up, .Move, .Enter, .Exit, .Click] { if op == POINT + c.tag().to_u32() { return .Some(c) } }
+    .None
+}
+
+/// Those of the layers `asked` that are at a point of the canvas, which goes from 0 to 1 both ways.
+priv fn layers_under(h: u64, id: u32, p: machine.Plan, asked: Vec<u32>, x: f32, y: f32) -> Vec<u32> {
+    let over: Vec<u32> = []
+    let .Some(held) = check_out_anim(h, id) else { return over }
+    defer put_back_anim(move held)
+    let .Some(shared) = check_out_shared(h) else { return over }
+    defer put_back_shared(move shared)
+    let a = held.anim.view_of_mut()
+    let s = shared.buffers.view_of_mut()
+    // The composition has numbers of its own for the same names.
+    let names: Vec<u32> = []
+    let whose: Vec<u32> = []
+    for n in asked {
+        let text = p.names.at(n)
+        for i in 0..a[0].comp.layers.len() {
+            let name = a[0].comp.layers[i].name
+            if a[0].comp.names.is(name, text) {
+                names.push(name)
+                whose.push(n)
+                break
+            }
+        }
+    }
+    let texts = a[0].comp.texts.len() > 0 && s[0].evaluator.modules & dlist.TEXT != 0
+    if texts { begin_text(mut a[0], mut s[0]) }
+    std.mem.swap(mut a[0].script, mut s[0].evaluator.script)
+    let at = geom.vec2(x * a[0].width.to_f32(), y * a[0].height.to_f32())
+    let found = s[0].evaluator.under(mut a[0].comp, a[0].player.frame(), a[0].mat, names, at)
+    std.mem.swap(mut a[0].script, mut s[0].evaluator.script)
+    if texts { std.mem.swap(mut a[0].letters, mut s[0].evaluator.letters) }
+    for i in 0..names.len() { for f in found { if f == names[i] { over.push(whose[i]) } } }
+    over
+}
+
+// Commands of the player. They are one function in the core, and the ones behind them would be five.
+priv const PLAY: u32 = 1
+/// On the first frame.
+priv const STAND: u32 = 2
+priv const SEEK: u32 = 3
+
+priv fn how(mut p: playback.Player, speed: f32, bounce: bool, loops: u32, from: f32, to: f32) {
+    let _ = p.command(playback.PAUSE, 0.0, 0.0)
+    let _ = p.command(4, speed, 0.0)
+    let _ = p.command(7, if bounce { 1.0 } else { 0.0 }, 0.0)
+    let _ = p.command(5, loops.to_f32(), 0.0)
+    let _ = p.command(6, from, to)
+}
+
+/// As it is before anybody says how to play it.
+priv fn reset(mut a: Anim) {
+    how(mut a.player, 1.0, false, 1, 0.0, 0.0)
+    let _ = a.player.command(STAND, 0.0, 0.0)
+    a.dirty = true
+}
+
+/// Carries out what the machine has ordered.
+priv fn Rig.obey(mut r: Rig, mut a: Anim, modules: u32) {
+    a.dirty = true
+    while r.next < r.runner.orders.len() {
+        let order = r.runner.orders[r.next]
+        match order {
+            .Enter { state } => {
+                let s = r.plan.states[state]
+                if s.animation != 0 && s.animation != r.here {
+                    r.runner.say(OTHER)
+                    r.runner.quote(r.plan.names.at(s.animation))
+                    r.runner.end()
+                    r.waits = true
+                    return
+                }
+                r.enter(mut a, s)
+            }
+            .Blend { transition } => r.blend(mut a, r.plan.transitions[transition], modules)
+            .Frame { x } => { if r.tween is .None { let _ = a.player.command(SEEK, x, 0.0) } }
+            .Progress { x } => {
+                if r.tween is .None { let _ = a.player.command(SEEK, a.comp.in_point + (a.comp.out_point - a.comp.in_point) * x * 0.01, 0.0) }
+            }
+            .Theme { word } => {
+                r.theme = word
+                if r.tween is .None { r.dress(mut a) }
+            }
+        }
+        r.next += 1
+    }
+    r.runner.orders.clear()
+    r.next = 0
+}
+
+priv fn Rig.tell_number(mut r: Rig, kind: u32, x: u32) {
+    r.runner.say(kind)
+    r.runner.number(x)
+    r.runner.end()
+}
+
+/// Puts on the theme that was asked for last.
+priv fn Rig.dress(mut r: Rig, mut a: Anim) {
+    if r.theme == machine.NONE { return }
+    if a.slots.themes.len() > 0 { let _ = wear(mut a, r.runner.words.at(r.theme)) }
+    r.theme = machine.NONE
+    r.runner.words = model.Strings.new()
+}
+
+/// Plays state `s`.
+priv fn Rig.enter(mut r: Rig, mut a: Anim, s: machine.State) {
+    let (from, to) = segment_of(r.plan, a.comp, s)
+    let still = r.calm && s.loops == 0
+    let plays = s.autoplay && !still
+    // Goes to its start unless it is in there.
+    how(mut a.player, if s.reverse { -s.speed } else { s.speed }, s.bounce, s.loops, from, to)
+    let _ = a.player.command(if still { STAND } else if plays { PLAY } else { playback.PAUSE }, 0.0, 0.0)
+    // Other frames may come next.
+    a.album.calm = 0.0
+    if s.background != r.background {
+        r.background = s.background
+        r.tell_number(BACKGROUND, s.background)
+    }
+    r.runner.say(MOVES)
+    for x in [if plays { 1u32 } else { 0 }, s.loops, if s.bounce { 1 } else { 0 }, (if s.reverse { -s.speed } else { s.speed }).to_bits()] { r.runner.number(x) }
+    r.runner.end()
+}
+
+/// The frames of a state's marker, or twice the same number for all. A marker that is not there is all as well.
+priv fn segment_of(p: machine.Plan, c: model.Comp, s: machine.State) -> (f32, f32) {
+    if s.segment != 0 { for m in c.markers { if c.names.is(m.name, p.names.at(s.segment)) { return (m.start, m.start + m.duration) } } }
+    (0.0, 0.0)
+}
+
+/// Starts on the way to the first frame of the state that `t` leads to.
+priv fn Rig.blend(mut r: Rig, mut a: Anim, t: machine.Transition, modules: u32) {
+    let s = r.plan.states[t.to]
+    let (from, to) = segment_of(r.plan, a.comp, s)
+    let (from, to) = if from == to { (a.comp.in_point, a.comp.out_point) } else { (from, to) }
+    r.target = if s.reverse { to - 1.0 } else { from }
+    let now = a.player.frame()
+    if a.comp.styles.len() > 0 && modules & dlist.FX != 0 { eval.drop_untouched(mut a.comp) }
+    let tween = eval.begin_tween(mut a.script, mut a.comp, modules, now, r.target, t.ms, t.ease)
+    let blends = tween is .Some(_)
+    r.tween = move tween
+    let own = a.player.aside(t.ms)
+    std.mem.swap(mut a.player, mut own)
+    r.player = .Some(move own)
+    if !blends { return r.finish(mut a, true) }
+    a.change()
+    r.tell_number(MOVES, 2)
+}
+
+/// Ends blending, if it does, and has the machine enter the state, or not.
+priv fn Rig.finish(mut r: Rig, mut a: Anim, enters: bool) {
+    let .Some(p) = std.mem.replace(mut r.player, .None) else { return }
+    if std.mem.replace(mut r.tween, .None) is .Some(t) { t.undo(mut a.comp) }
+    // The state's segment may be another one, and keeps a frame that is in it.
+    let _ = p.command(6, 0.0, 0.0)
+    let _ = p.command(SEEK, r.target, 0.0)
+    a.player = move p
+    a.change()
+    r.dress(mut a)
+    if enters { r.runner.arrive(r.plan) }
+}

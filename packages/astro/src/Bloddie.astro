@@ -28,6 +28,7 @@ export interface Props extends Omit<HTMLAttributes<'div'>, 'autoplay' | 'loop' |
   volume?: number
   'frame-rate'?: number | 'display' | 'file'
   'reduced-motion'?: 'respect' | 'ignore'
+  'state-machine'?: string | true
   [attribute: string]: unknown
 }
 

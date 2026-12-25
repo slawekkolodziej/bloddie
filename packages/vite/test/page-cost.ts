@@ -6,7 +6,7 @@
  *
  * The same page is built with Vite in several ways: with an empty box, the live player as somebody would use it
  * without the plugin, with a picture of the first frame, that with `priority`, the same for compiled files on `raster` and
- * `canvas` (`raster-images` and `picture-images` leave its images as they are), an animation that only CSS moves, and both builds of lottie-web. Variants take turns. As in the player's load-cost.ts,
+ * `canvas` (`raster-images` and `picture-images` leave its images as they are, `raster-bare` and `picture-bare` have no picture), an animation that only CSS moves, and both builds of lottie-web. Variants take turns. As in the player's load-cost.ts,
  * the server is slow by itself and the browser shares its cores with busy loops, since Chromium slows neither
  * workers nor their network down. HEAVY=1 gives the page a stylesheet, a script and a main image of its own, as
  * most have, for the variants with `priority` to compete with. By default all responses share the line, as with
@@ -92,6 +92,8 @@ lottie.loadAnimation({ container: document.querySelector('.box'), renderer: 'svg
       // With its images as they are.
       'raster-images': [tag, '', '', [bloddie({ css: false, images: false })]],
       'picture-images': [tag, '', '', [bloddie({ css: false, render: 'engine', images: false })]],
+      'raster-bare': [tag, '', '', [bloddie({ css: false, still: false })]],
+      'picture-bare': [tag, '', '', [bloddie({ css: false, still: false, render: 'engine' })]],
       'raster-priority': [urgent, '', '', [bloddie({ css: false })]],
       'canvas-priority': [urgent, '', '', [bloddie({ css: false, render: 'canvas' })]],
       priority: [urgent, '', '', [bloddie({ css: false, still: false, render: 'engine' })]],
@@ -161,11 +163,13 @@ async function answer(request: IncomingMessage, response: ServerResponse) {
   if (RTT) await new Promise((done) => setTimeout(done, RTT))
   await send(300, urgency)
   response.writeHead(200, { 'content-type': types[file.split('.').pop()!] ?? 'application/octet-stream', 'content-encoding': 'gzip', 'content-length': body.length, 'cache-control': 'max-age=31536000' })
-  for (let at = 0; at < body.length; at += 7000) {
+  // What a closed page has not got yet must not hold up the next one.
+  for (let at = 0; at < body.length && !response.destroyed; at += 7000) {
     const piece = body.subarray(at, at + 7000)
     await send(piece.length, urgency)
     response.write(piece)
   }
+  if (response.destroyed) return
   response.end()
   log.push(path)
   bytes += body.length

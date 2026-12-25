@@ -7,12 +7,12 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { deflateRawSync } from 'node:zlib'
-import { buildFor, BUILDS, hasSlots, partsOf } from '../../tiny/parts.ts'
+import { buildFor, BUILDS, hasImages, hasSlots, partsOf, workerOf } from '../../tiny/parts.ts'
 import { convert } from './apart.ts'
 import type { Colors, ConvertOptions, Film, Paint } from './convert.ts'
 import type { FontFile, FontUse } from './fonts.ts'
 import { keep } from './images.ts'
-import { asksToCompile, type Attributes, type Backend, type Render } from './elements.ts'
+import { asksToCompile, isActed, type Attributes, type Backend, type Render } from './elements.ts'
 import { mention, type Said } from './scripts.ts'
 
 /** A file for them, packed as they read it, or why there is none, and what fonts it needs that did not come with it. */
@@ -23,7 +23,7 @@ export type Plan = { backend: Backend; build: string; compiled: Compiled[]; note
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url))
 /** The page's side of the player and its element, a worker for each backend, and the wasm of each build. */
-export const runtime = (backend: Backend, build: string) => ({ page: `${dist}compiled/page.js`, worker: `${dist}compiled/${backend}${hasSlots(build) ? '-slots' : ''}.js`, wasm: `${dist}compiled/${build.replace(/^clock.*/, 'clock')}.wasm` })
+export const runtime = (build: string) => ({ page: `${dist}compiled/page.js`, worker: `${dist}compiled/${workerOf(build)}.js`, wasm: `${dist}compiled/${build.replace(/^clock.*/, 'clock')}.wasm` })
 
 let version: string | undefined
 const hashOf = (...parts: (string | Uint8Array)[]) => parts.reduce((hash, part) => hash.update(part), createHash('sha256')).digest('hex').slice(0, 16)
@@ -70,6 +70,7 @@ export async function compile(source: Uint8Array, cache: string, { load, paint }
 /** What only the live player has. Any of it in the scripts of a page that reach for its animations counts. */
 const LIVE = [
   [/\bwarnings\b/, 'its warnings'],
+  [/\bstateMachine|\bstate-machine\b/, 'a state machine'],
   [/\.src\s*=(?!=)|\bsetAttribute\(\s*["'`]src\b/, 'another src'],
 ] as const
 
@@ -96,7 +97,8 @@ export const opens = (code: string, { slots, theme }: Colors) => !!slots || (the
 /** What an app wants of its compiled imports that only the engine can do: `problem` if it is sure, and what may not work as a warning. */
 export function asksTooMuch(films: Film[], code: string) {
   const names = slotsSet(code)
-  return films.map(({ stiff }) => {
+  return films.map(({ stiff, facts }) => {
+    if (facts.acts) return { warning: 'plays without the state machine that it starts with' }
     if (!stiff) return {}
     // Another animation may have one for colors with that name.
     const slot = stiff.slots.find((slot) => names.includes(slot) && !films.some((it) => it.stiff?.colors.includes(slot)))
@@ -129,6 +131,7 @@ export function scriptNeeds({ code, engine }: Pick<Said, 'code' | 'engine'>, all
 /** The same for an element, without a look at the file. */
 function attributesNeed(attributes: Attributes) {
   if (attributes.render === 'engine') return 'as asked'
+  if (isActed(attributes)) return 'a state machine plays it'
   const live = find(handlersOf(attributes))
   return live && `its handlers need it for ${live}`
 }
@@ -164,14 +167,14 @@ export async function plan(all: { name: string; attributes: Attributes; compile(
 /** One player for some files: where one needs the rasterizer, all get it. */
 export function together(films: Film[], wanted: Backend[]) {
   const notes = films.map(({ facts }, i) => (wanted[i] === 'canvas' ? canvasProblem(facts) : undefined))
-  if (wanted.every((backend) => backend === 'canvas') && !notes.some(Boolean)) return { backend: 'canvas' as Backend, build: films.some(({ facts }) => facts.slots) ? 'clock-slots' : 'clock', notes }
+  if (wanted.every((backend) => backend === 'canvas') && !notes.some(Boolean)) return { backend: 'canvas' as Backend, build: `clock${films.some(({ facts }) => facts.image) ? '-images' : ''}${films.some(({ facts }) => facts.slots) ? '-slots' : ''}`, notes }
   return { backend: 'raster' as Backend, build: buildFor(...films.map(({ facts }) => facts)), notes: notes.map((note, i) => note ?? (wanted[i] === 'canvas' ? 'another animation needs the rasterizer' : undefined)) }
 }
 
 /** The builds with everything, for development. */
-export const FULL = { raster: 'all-slots', canvas: 'clock-slots' }
+export const FULL = { raster: 'all-slots', canvas: 'clock-images-slots' }
 /** Whether a build can play a file. */
-export const plays = (build: string, { facts }: Film) => /^clock/.test(build) ? !canvasProblem(facts) && (!facts.slots || hasSlots(build)) : partsOf(facts).every((part) => BUILDS[build]!.includes(part))
+export const plays = (build: string, { facts }: Film) => /^clock/.test(build) ? !canvasProblem(facts) && (!facts.slots || hasSlots(build)) && (!facts.image || hasImages(build)) : partsOf(facts).every((part) => BUILDS[build]!.includes(part))
 
 /**
  * Up to how much of each the browser's 2D canvas gets. By what differed in Chromium, Firefox or Safari, or took them too

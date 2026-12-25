@@ -122,6 +122,10 @@ export class Sound {
     if ('notes' in message) {
       const { notes, rate } = message
       this.#rate = rate
+      // A state machine may show another animation, with others.
+      this.#clips = []
+      this.#buffers = []
+      this.#reversed = []
       for (const note of notes) {
         if (note[1]) this.#clips.at(-1)!.push(note)
         else this.#clips.push([note])
@@ -129,10 +133,11 @@ export class Sound {
       return this.play()
     }
     const { file, data } = message
+    const buffers = this.#buffers
     context!.decodeAudioData(data).then(
       (buffer) => {
-        this.#buffers[file] = buffer
-        this.#start(file)
+        buffers[file] = buffer
+        if (buffers === this.#buffers) this.#start(file)
       },
       (error) => console.warn(`bloddie: Sound was skipped: ${error.message}`),
     )

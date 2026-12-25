@@ -2,6 +2,7 @@
   "name": "@bloddie/components",
   "version": "0.0.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "The components for React, Vue and Svelte that are part of the package bloddie",
   "scripts": {

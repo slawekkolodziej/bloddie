@@ -47,7 +47,7 @@ Where that is not possible, a message says why, and the next one gets it.
 **CSS** is for files that allow it and are cheap. `bloddie({ css: false })` never chooses it by itself, and
 `bloddie({ css: { most, page, elements, area } })` changes what is cheap: bytes of gzip for one animation (10,240) and for a page
 (30,720), elements (25), and how many times the picture they may cover together (8). It cannot do `play()`, `seek()` and all
-that scripts want, events, `fit="fill"`, a `segment` that is the name of a marker, `frame-rate`, and elements without `autoplay`.
+that scripts want, events, `fit="fill"`, a `segment` that is the name of a marker, `frame-rate`, state machines, and elements without `autoplay`.
 
 **Slots and themes** change colors in compiled files, too: fills and strokes of a single color that does not move. A `theme` that no script changes is part of the file and costs nothing.
 Where a script uses `setSlot()` or themes, the page gets a player that is 0.5 KB larger and the file about 0.1 KB. Slots for anything else keep the values that they have in the file, and
@@ -57,6 +57,7 @@ the report says so; where a script changes one of them, or puts on a theme that 
 `seek()`, `speed`, `loop`, segments, markers, events, `priority`, less motion. A page needs the engine if
 
 - a file does not fit: it has rare layer styles, text in a font [that the build does not have](#fonts), or looks different when compiled;
+- a [state machine](../player#state-machines) plays a file: an element has `state-machine`, a script starts one, or the file says that it starts with one and the element does not say `state-machine="false"`;
 - a script changes more than colors with `setSlot()` or a theme, reads `info.warnings`, or gives an element another `src`;
 - an animation with sound [is to be heard](../player#sound): it has the attribute `sound`, or a script that is about it says so;
 - a script brings the engine or makes players of its own: it imports `bloddie`, or an animation with `?bloddie` alone, or creates a `<bloddie-player>`;
@@ -94,6 +95,9 @@ nothing to install, and browsers get none of what does it:
 Those of 87 websites went from 39.9 to 12.6 MB, and an animation with 480 KB of them plays after 1.8 instead of 3 s on a slow connection. Images with flat colors and text
 mostly become WebP without any loss, photos AVIF of quality 80, which one can tell from the original only when enlarged. Their size in pixels stays.
 
+A compiled animation begins as soon as the images of its first frame are there and the others will be in time, which can be a fraction of the wait: 2.1 instead of 16.3 s for one with 2.5 MB of them.
+Where one is late, it stands still until it is there. This does not help where all images are in the first frame, nor in Safari before version 27: [0006-images-while-playing.md](../../docs/decisions/0006-images-while-playing.md).
+
 | | |
 |---|---|
 | `bloddie({ images: 90 })` | Another quality for AVIF, up to 100. |
@@ -101,8 +105,11 @@ mostly become WebP without any loss, photos AVIF of quality 80, which one can te
 | `bloddie({ images: false })` | Images stay as they are. |
 
 It does not help where images are WebP, AVIF, GIF or SVG already; these are never touched, nor are PNGs that move, and images with special colors or over 24
-million pixels. Images that are files next to a JSON get smaller for CSS and compiled files, not for the engine. The first build with 50 large animations takes
+million pixels. The first build with 50 large animations takes
 25 to 40 s longer and up to 1 GB more memory; later builds have the images in the `cacheDir`. How it was chosen, with numbers: [0004-images.md](../../docs/decisions/0004-images.md).
+
+Images and fonts can also be files next to the JSON, and so can [sounds](../player#sound). For the engine the build puts them into it, and says how much that is: `files next to it 34.1 KB`. If one is missing,
+or is something else than an image, a font or a sound, a message says so.
 
 ## Fonts
 
@@ -159,6 +166,11 @@ Who asks for less motion gets the picture alone, and no player until a script us
 `bloddie({ still: false })` leaves out all pictures. `bloddie({ still: { inline, most } })` sets up to how many bytes
 of gzip a picture goes into the page itself (4,096), and up to how many there is one at all (40,000).
 
+Where the images in that frame are more than 30 KB, the picture has small ones, a few KB in all, and the report says `picture 6.8 KB, small`. Photos are
+a little soft until the animation runs; shapes and text are sharp. With `images: false` or `'lossless'` such an animation has no picture, nor
+where an image is a GIF, an AVIF, has special colors, or is over 24 million pixels, and does not fit as it is.
+How small, and why: [0005-small-pictures.md](../../docs/decisions/0005-small-pictures.md).
+
 ## `priority`
 
 For one animation that is visible at once and matters as much as the photos: as in
@@ -198,6 +210,7 @@ What an import becomes is up to its query, as nobody can know what scripts do wi
 | `?bloddie&render=raster` | Compiled. `render=canvas` is the same for the [2D canvas](#raster-or-canvas). |
 | `?bloddie&render=css` | CSS, without any player. Without `autoplay` it shows the first frame and never moves. It cannot do [what scripts want](#css-compiled-or-the-engine). |
 | `?bloddie` | For the engine, with themes, slots and `new Player(canvas, { src: hero.src })`. |
+| `?bloddie&sound` | The same, with the [sounds](../player#sound) that are files next to it. Those in the file itself are always there. |
 
 Compiled imports of an app share one player with each other and with the tags on their pages, whichever chunk comes first. The build takes the smallest that can play all of
 them; development takes the one with everything. **A page can only have one player**, so these stop the build and it says why:
@@ -213,7 +226,7 @@ Another `src`, and what a compiled import has no slot for, does nothing, and no 
 each, with what to write instead.
 
 What decides about the first frame goes into the query, too: `loop`, `segment=10,60`, `direction=-1`, or a frame itself, `still=42`. The import has `src`, `width`,
-`height`, `still` (a URL) and `stillFrame`. For TypeScript, add `/// <reference types="@bloddie/vite/types" />`, and put `render` last.
+`height`, `still` (a URL), `stillFrame`, and `sound` if there is something to hear. For TypeScript, add `/// <reference types="@bloddie/vite/types" />`, and put `render` last.
 
 ## The server
 

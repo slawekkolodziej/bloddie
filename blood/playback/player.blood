@@ -85,6 +85,19 @@ pub fn Player.new(in_point: f32, out_point: f32, fps: f32) -> Player {
     }
 }
 
+/// A clock for `ms` milliseconds that begin now, a frame each and one that is held, drawn as often as with `p`.
+pub fn Player.aside(p: Player, ms: f32) -> Player {
+    let cap: Cap = if p.cap == .File { .Fps(1.0 / p.frames_per_ms) } else { p.cap }
+    let hi = ms.to_f64() + 1.0
+    Player {
+        file_lo: 0.0, file_hi: hi, lo: 0.0, hi
+        frames_per_ms: 1.0
+        speed: 1.0, reverse: false, bounce: false, loops: 1, cap
+        playing: true, ended: false, at: 0.0, done: 0
+        last_ms: .None, away: false, held_ms: 0.0, cap_ms: 0.0, before: .None
+    }
+}
+
 priv fn sane(frame: f32) -> f64 {
     if frame.is_finite() { frame.to_f64().max(-MAX_FRAME).min(MAX_FRAME) } else { 0.0 }
 }

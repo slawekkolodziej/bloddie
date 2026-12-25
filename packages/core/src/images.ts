@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { crc32, deflateRawSync, inflateRawSync, inflateSync } from 'node:zlib'
 import type { Images } from './choice.ts'
-import type { Step } from './convert.ts'
+import { compiler, type Step } from './convert.ts'
 import { pool } from './pool.ts'
 import type { Sizes } from './prepare.ts'
 
@@ -25,6 +25,12 @@ const TINY = 12_500
 const LARGE = 10
 const MOST = 24
 
+/** How wide those in the picture of a first frame are, if they are as wide as that, and at most twice that. Its own longer side is `still.SIDE`. */
+const ROUGH = 320
+const SIDE = 4000
+/** An image in such a picture: its data, its width, and the start of the matrix that places it. */
+const IMAGE = /<image href="(data:[^"]*)" width="([^"]*)"[^>]*matrix\((-?[\d.]+) ?(-?[\d.]+)/g
+
 const encoders = new URL('../dist/encode/', import.meta.url)
 
 const hashOf = (...parts: (string | Uint8Array)[]) => parts.reduce((hash, part) => hash.update(part), createHash('sha256')).digest('hex').slice(0, 24)
@@ -38,6 +44,7 @@ export function keep(path: string, data: Uint8Array | string) {
 
 const isPng = (data: Buffer) => data.length > 32 && data.readUInt32BE(0) === 0x89504e47
 const isWebp = (data: Buffer) => data.toString('latin1', 8, 12) === 'WEBP'
+const uriOf = (made: Buffer) => `data:image/${isWebp(made) ? 'webp' : 'avif'};base64,${made.toString('base64')}`
 const isJpeg = (data: Buffer) => data.length > 32 && data.readUInt16BE(0) === 0xffd8
 
 /** Whether a color profile is the usual one. */
@@ -45,7 +52,15 @@ const isUsual = (profile: Buffer) => /s\0?R\0?G\0?B/.test(profile.toString('lati
 
 /** Millions of pixels, or nothing if it moves, has more than 8 bits, or colors other than the usual ones, which could get lost. */
 function millionsOf(data: Buffer): number | undefined {
-  return isPng(data) ? ofPng(data) : ofJpeg(data)
+  return isPng(data) ? ofPng(data) : isWebp(data) ? ofWebp(data) : ofJpeg(data)
+}
+
+/** By its first chunk: with more to it, without loss, or with. */
+function ofWebp(data: Buffer) {
+  const kind = data[15]
+  if (kind === 0x58) return data[20]! & 2 ? undefined : ((data.readUIntLE(24, 3) + 1) * (data.readUIntLE(27, 3) + 1)) / 1e6
+  const size = data.readUInt32LE(kind === 0x4c ? 21 : 26)
+  return ((size & 0x3fff) * ((size >> (kind === 0x4c ? 14 : 16)) & 0x3fff)) / 1e6
 }
 
 function ofPng(data: Buffer) {
@@ -98,10 +113,12 @@ export const loader = (file: string, shrink: (data: Buffer) => Promise<Buffer>) 
 
 /** One for all: what a build may take is for all of its plugins together. */
 let run: ReturnType<typeof pool> | undefined
+const CODECS = ['avif', 'webp', 'unwebp', 'png', 'jpeg']
+const encoder = () => (run ??= pool(new URL('encoder.js', encoders), { precompile: compiler(), ...Object.fromEntries(CODECS.map((name) => [name, new WebAssembly.Module(readFileSync(new URL(`${name}.wasm`, encoders)))])) }))
 let version: string | undefined
 
 /** Another version of the codecs, or of these rules, makes other files. */
-const versionOf = () => hashOf(readFileSync(fileURLToPath(import.meta.url)), ...['encoder.js', '../precompile.wasm', 'avif.wasm', 'webp.wasm', 'png.wasm', 'jpeg.wasm'].map((name) => readFileSync(new URL(name, encoders))))
+const versionOf = () => hashOf(readFileSync(fileURLToPath(import.meta.url)), ...['encoder.js', '../precompile.wasm', ...CODECS.map((name) => `${name}.wasm`)].map((name) => readFileSync(new URL(name, encoders))))
 
 /** Reads and writes images, and remembers in `cache` what became of each. */
 export function shrinker(usual: Images, { cache }: { cache: string }) {
@@ -113,8 +130,7 @@ export function shrinker(usual: Images, { cache }: { cache: string }) {
   async function encode(data: Buffer, steps?: Step[], setting = usual): Promise<Uint8Array | undefined> {
     const millions = millionsOf(data)
     if (!millions || millions > MOST) return
-    run ??= pool(new URL('encoder.js', encoders))
-    const write = (to: 'webp' | 'avif') => run!({ data, to, quality: setting === 'lossless' ? 100 : (setting as number), half: to === 'avif' && millions > LARGE, ...(steps && { steps }) }, millions)
+    const write = (to: 'webp' | 'avif') => encoder()({ data, to, quality: setting === 'lossless' ? 100 : (setting as number), half: to === 'avif' && millions > LARGE, ...(steps && { steps }) }, millions)
     if (setting === 'lossless') return isPng(data) || steps ? write('webp') : undefined
     if (!isPng(data)) return write('avif')
     // What is likely to win goes first, as it can spare the other one. Some PNGs are not packed at all.
@@ -176,6 +192,35 @@ export function shrinker(usual: Images, { cache }: { cache: string }) {
     return made
   }
 
+  /**
+   * The picture of a first frame, of blood/still, with images of a few KB: it is only there until something plays. Shapes
+   * and text stay sharp. Not for whoever wants images as they are.
+   */
+  async function rough(svg: string): Promise<string> {
+    if (typeof usual !== 'number') return svg
+    const widths = new Map<string, number>()
+    for (const [, uri, width, a, b] of svg.matchAll(IMAGE)) widths.set(uri!, Math.max(widths.get(uri!) ?? 1, Math.min(Math.ceil((Number(width) * Math.hypot(Number(a), Number(b)) * ROUGH) / SIDE), ROUGH * 2)))
+    const made = new Map(await Promise.all([...widths].map(async ([uri, width]) => {
+      const image = Buffer.from(uri.slice(uri.indexOf(',') + 1), 'base64')
+      const data = await sketch(origins.get(hashOf(image)) ?? image, width).catch(() => undefined)
+      return [uri, data && data.length < image.length ? uriOf(data) : uri] as const
+    })))
+    return svg.replace(/data:image[^"]*/g, (uri) => made.get(uri) ?? uri)
+  }
+
+  async function sketch(data: Buffer, width: number): Promise<Buffer | undefined> {
+    const kept = join(cache, `${hashOf(data, `rough ${width} ${(version ??= versionOf())}`)}.image`)
+    try {
+      return readFileSync(kept)
+    } catch {
+      const millions = millionsOf(data)
+      if (!millions || millions > MOST) return
+      const made = await encoder()({ data, to: 'avif', quality: 0, half: false, width }, millions)
+      keep(kept, made)
+      return Buffer.from(made)
+    }
+  }
+
   /** Those that a Lottie file has in itself. */
   async function inJson(source: Buffer, sizes: Sizes): Promise<Buffer> {
     // Each byte is a character, so nothing else changes.
@@ -189,7 +234,7 @@ export function shrinker(usual: Images, { cache }: { cache: string }) {
     let at = 0
     for (const { index, length, made } of await Promise.all(all)) {
       if (!made) continue
-      parts.push(text.slice(at, index), `"data:image/${isWebp(made) ? 'webp' : 'avif'};base64,${made.toString('base64')}"`)
+      parts.push(text.slice(at, index), `"${uriOf(made)}"`)
       at = index + length
     }
     return at ? Buffer.from(parts.join('') + text.slice(at), 'latin1') : source
@@ -210,7 +255,7 @@ export function shrinker(usual: Images, { cache }: { cache: string }) {
     return { source: sizes.after < sizes.before ? archive(all) : source, sizes }
   }
 
-  return { shrink, slim, paint }
+  return { shrink, slim, paint, rough }
 }
 
 interface Entry {
