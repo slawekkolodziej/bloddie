@@ -85,10 +85,16 @@ export const canvas: [Case, string[]][] = [
   [{ script: `${asks('line', 'canvas')}\nimport './other.js'`, modules: { other: asks('orbit', 'raster') }, body: '<div id="here" style="width:200px"></div>', items: [] }, ['drawings.wasm', 'raster.js']],
 ]
 
+const paint = (slot: string, value: string) => `const paint = (player) => player.setSlot('${slot}', { a: 0, k: ${value} })
+export const go = () => { const it = document.querySelector('#inked'); it.player?.info ? paint(it.player) : it.addEventListener('ready', () => paint(it.player)) }`
+/** An app that changes a color, in code that comes later than its import. Nobody has to say so. */
+export const painted: Case = { script: `${asks('inked', 'raster')}\nimport('./paint.js').then(({ go }) => go())`, modules: { paint: paint('ink', '[0, 0.5, 0.2]') }, body: '<div id="here" style="width:200px"></div>', items: [] }
+
 const raster = `import line from './line.json?bloddie&render=raster'\nconsole.log(line)`
 /** Sites that no build may finish, and what it says. */
 export const broken: Record<string, [Case, RegExp]> = {
   'an import that cannot be compiled': [{ script: `import odd from './odd.json?bloddie&render=raster'\nconsole.log(odd)`, items: [] }, /odd\.json cannot be compiled, which its import asks for with "render=raster": \w/],
+  'a script that changes more than a color': [{ ...painted, modules: { paint: paint('size', '20') } }, /inked\.json is imported as a compiled file, but a script sets its slot "size", which is not only for colors that never change\. Leave "render=raster" out/],
   'a compiled import, and one for the engine in a later chunk': [
     { script: `${raster}\nimport('./later.js')`, modules: { later: `import orbit from './orbit.json?bloddie'\nconsole.log(orbit)` }, items: [] },
     /line\.json with "render=raster", but \S*later\.js imports \S*orbit\.json\. .*a page can only have one/,

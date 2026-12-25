@@ -29,7 +29,7 @@ interface Modules<T> {
   name(path: string): string
 }
 
-/** An animation that is imported for compiled files, and what is to draw it. */
+/** An animation that is imported for compiled files, and what is to draw it. `slots` insists on colors that can change, where the build cannot see who does it. */
 export function compiledImport(id: string) {
   const [path, query] = id.split('?') as [string, string?]
   const all = new URLSearchParams(QUERY.test(id) ? query : '')

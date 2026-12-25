@@ -78,7 +78,7 @@ export default function bloddie(given: BloddieOptions = {}): AstroIntegration {
                 async moduleParsed({ id }) {
                   if (id !== `\0${APP}` || this.environment.name !== 'client') return
                   // Astro has made the pages' own side by now.
-                  for (const path of others) if ((await all.compile(path)).film) all.share(path, all.render as Backend)
+                  for (const path of others) if ((await all.compile(path)).film) all.share(path, all.render as Backend, {}, true)
                   // For components and scripts, so that a page with both does not get it twice.
                   if (others.size) this.emitFile({ type: 'chunk', id: APP, name: 'bloddie' })
                 },

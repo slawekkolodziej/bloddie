@@ -83,10 +83,32 @@ export function colorsOf({ code }: Pick<Said, 'code'>, attributes: Attributes) {
   return { about, colors: { ...(attributes.theme && { theme: attributes.theme }), ...(slots && { slots }) } satisfies Colors }
 }
 
+/** The first argument of each call of `setSlot()`, if it is written there. */
+const slotsSet = (code: string) => [...code.matchAll(/\bsetSlot\b(?:\s*\(\s*(["'`])((?:(?!\1)[^$\\])*)\1)?/g)].map(([, , name]) => name)
+
+/**
+ * Whether the code of an app may change the colors of what it imports. There is no telling which it means, so all of it
+ * counts, but a theme in the import says that this one stays.
+ */
+export const opens = (code: string, { slots, theme }: Colors) => !!slots || (theme ? /\bsetSlot\b/ : /\b(setSlot|themes?)\b/).test(code)
+
+/** What an app wants of its compiled imports that only the engine can do: `problem` if it is sure, and what may not work as a warning. */
+export function asksTooMuch(films: Film[], code: string) {
+  const names = slotsSet(code)
+  return films.map(({ stiff }) => {
+    if (!stiff) return {}
+    // Another animation may have one for colors with that name.
+    const slot = stiff.slots.find((slot) => names.includes(slot) && !films.some((it) => it.stiff?.colors.includes(slot)))
+    if (slot !== undefined) return { problem: `a script sets its slot "${slot}", which is not only for colors that never change` }
+    const maybe = names.includes(undefined) ? stiff.slots[0] : stiff.slots.find((slot) => names.includes(slot))
+    return maybe === undefined ? {} : { warning: `keeps its slot "${maybe}" as it is, whatever setSlot() says: it is not only for colors that never change` }
+  })
+}
+
 /** Why scripts need the live player for an animation, by the slots and themes that change more than its colors. */
 export function stiffness({ stiff }: Film, about: string) {
   if (!stiff) return
-  const names = [...about.matchAll(/\bsetSlot\b(?:\s*\(\s*(["'`])((?:(?!\1)[^$\\])*)\1)?/g)].map(([, , name]) => name)
+  const names = slotsSet(about)
   const slot = stiff.slots.find((slot) => names.some((name) => name === undefined || name === slot))
   if (slot !== undefined) return `a script needs it for setSlot(), as the slot "${slot}" is not only for colors that never change`
   // Only one that has its name in the script is known to be another.

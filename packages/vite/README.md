@@ -196,9 +196,10 @@ them; development takes the one with everything. **A page can only have one play
 
 - a compiled import in an app that also imports `bloddie`, `bloddie/element` or a file with `?bloddie` alone, in whatever chunk,
 - a compiled import on a page with a tag that needs the engine,
-- a compiled import of a file that cannot be compiled.
+- a compiled import of a file that cannot be compiled, or whose slot a script sets that is not only for colors.
 
-For `setSlot()` and themes, add `&slots`: `?bloddie&render=raster&slots`. A theme that stays goes into the query as well, `&theme=dark`.
+`setSlot()`, `markup(hero, { theme: 'dark' })` and themes that change work by themselves: if the code of the app mentions any of them, the player can change colors. If only code does
+that the build never sees, such as that of a server that is built apart, insist with `&slots`. A theme that always stays can go into the query, `&theme=dark`, and costs nothing.
 
 Another `src`, and what a compiled import has no slot for, does nothing, and no build notices that. It fires `error`, or the console has it if nobody listens: once for
 each, with what to write instead.

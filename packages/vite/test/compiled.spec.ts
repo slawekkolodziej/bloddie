@@ -1,9 +1,9 @@
 import { expect, test, type ConsoleMessage, type Page } from '@playwright/test'
 import vue from '@vitejs/plugin-vue'
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { build, createServer, preview, type InlineConfig } from 'vite'
+import { build, createLogger, createServer, preview, type InlineConfig } from 'vite'
 import { convert } from '../../core/src/apart.ts'
-import { colorsOf, compile, plan, scriptNeeds, stiffness, type Compiled } from '../../core/src/compiled.ts'
+import { asksTooMuch, colorsOf, compile, opens, plan, scriptNeeds, stiffness, type Compiled } from '../../core/src/compiled.ts'
 import type {} from '../../core/src/element.ts'
 import type { Attributes } from '../../core/src/elements.ts'
 import { archive, loader, packed } from '../../core/src/images.ts'
@@ -488,17 +488,76 @@ test('themes and slots for colors need no engine, and look as with it', async ({
   rmSync(root, { recursive: true })
 })
 
+test('imports can change colors where the code of the app says so, and nobody has to ask for it', async ({ page }, info) => {
+  test.setTimeout(60_000)
+  const { default: bloddie } = (await import('../dist/index.js' as string)) as typeof import('../src/index.ts')
+  const app = (query: string, attributes: string, after = '') => `import { markup } from '@bloddie/vite/markup'\nimport it from './it.lottie?bloddie${query}'\n${query ? '' : `import 'bloddie/element'\n`}document.body.innerHTML = markup(it, { id: 'it', style: 'width:300px;height:300px'${attributes} })\n${after}`
+  const ready = `document.querySelector('#it').addEventListener('ready', ({ target }) => target.player`
+  const all: Record<string, [script: string, player: RegExp, same: string, html?: string]> = {
+    sea: [app('', ''), /^engine/, 'sea'],
+    sun: [app('', `, theme: 'sun'`), /^engine/, 'sun'],
+    green: [app('', '', `${ready}.setSlot('ink', { k: [0, 0.6, 0.3] }))`), /^engine/, 'green'],
+    plain: [app('&render=raster', ''), /^lines\.wasm/, 'sea'],
+    given: [app('&render=raster', `, theme: 'sun'`), /^lines-slots/, 'sun'],
+    baked: [app('&render=raster&theme=sun', ''), /^lines\.wasm/, 'sun'],
+    set: [app('&render=canvas', '', `${ready}.setSlot('ink', { k: [0, 0.6, 0.3] }))`), /^clock/, 'green'],
+    // A script that no bundler sees, in the page's own HTML and in public/.
+    inline: [app('&render=raster', ''), /^lines-slots/, 'green', `<script>document.addEventListener('ready', ({ target }) => target.player.setSlot('ink', { k: [0, 0.6, 0.3] }), true)</script>`],
+    public: [app('&render=raster', ''), /^lines-slots/, 'green', `<script src="/paint.js"></script>`],
+    insisted: [app('&render=raster&slots', ''), /^lines-slots/, 'sea'],
+  }
+  const seen: Record<string, Buffer> = {}
+  for (const [name, [script, player, same, html = '']] of Object.entries(all)) {
+    const root = `${info.outputPath(name)}/`
+    mkdirSync(`${root}public`, { recursive: true })
+    writeFileSync(root + 'it.lottie', dressed())
+    writeFileSync(root + 'public/paint.js', /<script>([^]*)<\/script>/.exec(all.inline![3]!)![1]!)
+    writeFileSync(root + 'app.js', script)
+    writeFileSync(root + 'index.html', `<!doctype html>${html}<body style="margin:0"><script type="module" src="./app.js"></script>`)
+    const said: string[] = []
+    const customLogger = { ...createLogger('silent'), info: (text: string) => void said.push(text) }
+    await build({ root, base: './', configFile: false, customLogger, cacheDir: root + 'cache', plugins: [bloddie({ css: false })] })
+    const host = await serve(root + 'dist')
+    const { wrong, wasm } = watch(page)
+    await page.goto(`${host.url}index.html`)
+    await page.waitForFunction(() => document.querySelector('bloddie-player')?.player?.info)
+    await page.waitForTimeout(700)
+    await page.evaluate(() => document.querySelector('bloddie-player')!.player!.seek(30))
+    await page.waitForTimeout(250)
+    seen[name] = await page.screenshot()
+    expect(wasm()[0]!.replace(/.*\/|-[\w-]{8}(?=\.wasm$)/g, ''), name).toMatch(player)
+    expect((await apart(page, seen[same]!, seen[name]!)).visible, name).toBeLessThan(0.002)
+    expect(said.join('\n').includes('colors in slots can change'), name).toBe(/slots/.test(`${player}`) || name === 'set')
+    expect(wrong).toEqual([])
+    host.close()
+  }
+  expect([seen.sea!.equals(seen.sun!), seen.sun!.equals(seen.green!)]).toEqual([false, false])
+})
+
+test('what an app may do to the colors of its imports', () => {
+  const film = (slots: string[], colors: string[]) => ({ data: new Uint8Array(), facts: {}, stiff: { slots, colors, themes: [] } })
+  expect([opens('a.play()', {}), opens(`{ theme: 'dark' }`, {}), opens('x.setSlot(a)', {}), opens('', { slots: true })]).toEqual([false, true, true, true])
+  // Who puts a theme into the import says that it stays.
+  expect([opens(`{ theme: 'dark' }`, { theme: 'sun' }), opens('x.setSlot(a)', { theme: 'sun' })]).toEqual([false, true])
+  const one = film(['width'], ['ink'])
+  expect(asksTooMuch([one], `x.setSlot('ink', a)`)).toEqual([{}])
+  expect(asksTooMuch([one], `x.setSlot('width', a)`)).toEqual([{ problem: expect.stringMatching(/"width"/) }])
+  // It may be about the other one, or about nothing that is not a color.
+  expect(asksTooMuch([one, film([], ['width'])], `x.setSlot('width', a)`)).toEqual([{ warning: expect.stringMatching(/"width"/) }, {}])
+  expect(asksTooMuch([one, film([], ['ink'])], `x.setSlot(name, a)`)).toEqual([{ warning: expect.stringMatching(/"width"/) }, {}])
+})
+
 test('scripts get the engine only if they change more than a compiled file can', async () => {
   const hero = { id: 'hero' }
   expect(colorsOf({ code: `$('#hero').play(); setSlot('a')` }, hero).colors).toEqual({ slots: true })
   expect(colorsOf({ code: `$('#other').setSlot('a')` }, hero).colors).toEqual({})
   expect(colorsOf({ code: '' }, { ...hero, theme: 'sun' }).colors).toEqual({ theme: 'sun' })
   expect(colorsOf({ code: '' }, { onclick: `this.setAttribute('theme', 'sun')` }).colors).toEqual({ slots: true })
-  const it = { data: new Uint8Array(), facts: {}, stiff: { slots: ['width'], themes: ['fat'] } }
+  const it = { data: new Uint8Array(), facts: {}, stiff: { slots: ['width'], themes: ['fat'], colors: ['ink'] } }
   for (const code of [`p.setSlot('ink', x)`, `p.setSlot( "ink" , x); q('#width')`]) expect(stiffness(it, code), code).toBeUndefined()
   for (const code of [`p.setSlot('width', x)`, `p.setSlot(name, x)`, 'p.setSlot(`${a}`, x)', `p.setSlot('ink', x); const f = p.setSlot; f('width')`]) expect(stiffness(it, code), code).toMatch(/for setSlot\(\), as the slot "width"/)
   expect(stiffness(it, `p.set({ theme })`)).toMatch(/theme "fat"/)
   for (const code of [`it.setAttribute('theme', 'sun'); it.removeAttribute('theme')`, `p.set({ theme: "sun" })`, `it.theme = ''`]) expect(stiffness(it, code), code).toBeUndefined()
   for (const code of [`it.setAttribute('theme', 'fat')`, `it.setAttribute('theme', name)`, `it.theme = 'sun'; it.theme = name`]) expect(stiffness(it, code), code).toMatch(/theme "fat"/)
-  expect(stiffness({ ...it, stiff: { slots: ['width'], themes: [] } }, `p.set({ theme })`)).toBeUndefined()
+  expect(stiffness({ ...it, stiff: { ...it.stiff, themes: [] } }, `p.set({ theme })`)).toBeUndefined()
 })

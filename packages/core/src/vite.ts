@@ -103,15 +103,23 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
 
     // Now all imports are known, and the names of the chunks are not made yet.
     async renderStart() {
-      if (this.environment?.config.consumer === 'server') return
       const ids = [...this.getModuleIds()]
-      const modules = graph(this, config.root, [dirname(element) + '/', player])
+      const folders = [dirname(element) + '/', player]
+      if (this.environment?.config.consumer === 'server') {
+        // In one process with the browser's side, that hears what pages say about their animations.
+        for (const id of ids) if (!isOurs(id, folders) && !id.includes('/node_modules/')) choices.loose.add(this.getModuleInfo(id)?.code ?? '')
+        return
+      }
+      const code: string[] = []
       for (const id of ids) {
-        const problem = this.getModuleInfo(id)?.isEntry && conflict(await follow([id], modules))
+        if (!this.getModuleInfo(id)?.isEntry) continue
+        const said = await follow([id], graph(this, config.root, folders))
+        const problem = conflict(said)
         if (problem) this.error(problem)
+        code.push(said.code)
       }
       if (!choices.shared.size) return
-      const { backend, build } = await choices.settle()
+      const { backend, build } = await choices.settle(code.join('\n')).catch((error: Error) => this.error(error.message))
       if (!ids.includes(`\0${APP}`)) return
       const { worker, wasm } = runtime(backend, build)
       const put = (name: string, path: string) => `__VITE_ASSET__${this.emitFile({ type: 'asset', name, source: readFileSync(path) })}__`

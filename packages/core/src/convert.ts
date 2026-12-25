@@ -90,7 +90,7 @@ export interface Film {
   /** How often it has what, and how far off it is at worst, where 1 is the most that is allowed. */
   facts: Record<string, number>
   /** Slots and themes that change more than colors, and so stay as they are. Only if they were asked for. */
-  stiff?: { slots: string[]; themes: string[] }
+  stiff?: { slots: string[]; themes: string[]; /** The slots that can change. */ colors: string[] }
 }
 
 export interface Converted {
@@ -155,8 +155,8 @@ function slotsIn(text: string) {
     else if (what === 'initial') named.theme = name
     else stiff[what === 'lost' ? 'themes' : 'slots'].push(name)
   }
-  const themes = Object.keys(named.wear)
-  return { ...((themes.length || Object.keys(named.slots).length) && { named, themes }), stiff }
+  const [themes, colors] = [Object.keys(named.wear), Object.keys(named.slots)]
+  return { ...((themes.length || colors.length) && { named, themes }), stiff: { ...stiff, colors } }
 }
 
 /**

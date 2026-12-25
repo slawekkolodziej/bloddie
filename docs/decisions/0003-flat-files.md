@@ -152,6 +152,10 @@ of letters differ, less than between Chromium with and without hinting. 390,000 
 A font has to have the right name, or family, weight and slant. What stands in for a missing one in a browser is not the author's choice either, but it is the reader's own font, and a
 build has no reader. So nothing stands in, and the engine plays the file. System fonts are only used if the option says so: a build must not depend on the machine without a word.
 
+**Imports.** Nobody knows which animation a script means that has an import, so the code of the whole app counts: if it says `setSlot` or theme anywhere, the shared player can change
+colors, 0.5 KB too much at worst. That is only known when all modules are, and a server that is built apart never knows it, but both have to name the same file. So the file of
+an import always has the places of its colors, about 0.1 KB for the few files with slots, and only the player is chosen late.
+
 **Letters in the file.** Instead of copying a font into a project, which many licenses forbid, a build offers to write the outlines of the letters that an animation shows into its `chars`
 (`blood/precompile/letters.blood`). Other players know that list from After Effects. It has one width for each letter and no place for pairs, and 13 of 23 files with text in free fonts have
 words with kerning, up to 6% of the size. So a letter can have a key of our own, `"bloddie:kern": [86, -7.4]`: the character that comes next, and how much further away it is, in

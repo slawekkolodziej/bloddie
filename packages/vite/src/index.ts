@@ -10,7 +10,7 @@ import { choices, type BloddieOptions } from '../../core/src/choice.ts'
 import { fill, mark, needsElement, type Page } from '../../core/src/pages.ts'
 import { session } from '../../core/src/ask.ts'
 import { APP, appIn, imports, isOurs, playerFolder } from '../../core/src/vite.ts'
-import { building, saidBy, serving } from './scripts.ts'
+import { building, loose, saidBy, serving } from './scripts.ts'
 
 export type { BloddieOptions, CssLimits } from '../../core/src/choice.ts'
 export type { BuiltAnimation } from '../../core/src/markup.ts'
@@ -103,6 +103,7 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
       transformIndexHtml: {
         order: 'pre',
         async handler(html, { filename }) {
+          if (!server) all.loose.add(await loose(html, config.publicDir))
           const [marked] = await mark([html], pageOf(html, filename), all)
           // For tags and scripts, so that the page does not get it twice.
           if (marked!.includes('data-compiled="app/')) emit.emitFile({ type: 'chunk', id: APP, name: 'bloddie' })
