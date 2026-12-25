@@ -46,9 +46,10 @@ const EYES = `
 export async function drip(folder: string, more = '') {
   let part = 0
   const { url, close } = await serve(folder, (file, response) => {
-    if (/(raster|canvas)-images[^/]*\.js$/.test(file)) return response.end(readFileSync(file, 'utf8') + EYES + more), true
-    if (!file.endsWith('.bin')) return false
+    if (!/\.(js|bin)$/.test(file)) return false
     const data = readFileSync(file)
+    // Only its worker decodes images, whatever it is called.
+    if (file.endsWith('.js')) return data.includes('createImageBitmap') && (response.end(data + EYES + more), true)
     let at = 0
     response.flushHeaders()
     const timer = setInterval(() => {

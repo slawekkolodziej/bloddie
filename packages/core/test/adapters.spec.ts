@@ -137,7 +137,7 @@ for (const name of names) {
       // All of them, in their order, and never none.
       expect([...new Set(await colors())]).toEqual([0, 1, 2, 3])
       expect(asked.filter((it) => /\.bin/.test(it))).toHaveLength(1)
-      expect(asked.filter((it) => it.includes(backend))).not.toEqual([])
+      expect(made(name).said).toContain(`album.json: compiled for ${backend}`)
       expect(wrong).toEqual([])
       close()
     })
