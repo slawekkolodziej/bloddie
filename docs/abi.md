@@ -93,8 +93,10 @@ without images, at once.
 - The picture is stretched to the size in the file, so crop what has another shape.
 - `bl_render` does not draw a frame while one of its images is missing, and the clock stands still. If it
   takes long, `bl_image` without pixels has it drawn without that image, and it can still be supplied then.
+  If there is an older version of it, that one stays.
 - Decoded pixels are limited to 12 million for all animations together. To stay within that, `bl_image_want`
-  asks for less at a time, takes back what is needed last, and in the end asks for smaller versions.
+  asks for less at a time, takes back what is needed last, and in the end asks for smaller versions. What a
+  render waited for is not taken back before it is drawn, not even after command 9.
 - Equal pixels are kept once, whichever animations they are for.
 - What `bl_string` tells about an image from an archive is gone once it was supplied.
 

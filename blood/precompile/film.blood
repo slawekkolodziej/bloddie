@@ -52,7 +52,7 @@ priv fn film_of(mut j: Job, slots: bool) -> Vec<u8> fails { flat.Unfit } {
         let total: u64 = 0
         for p in pictures { total += p.data.len() }
         let file = flat.write(scene, pictures)
-        let pair = Pair.new(j.anim.comp, file, tints)
+        let pair = Pair.new(j.anim.comp, file, j.pictures, tints)
         let (off, when, bad) = (0.0f32, 0.0f32, 0u32)
         for (t, x) in differences(mut pair, MOMENTS, round) {
             if x > off { off = x; when = t }
@@ -115,6 +115,7 @@ priv fn frame(mut ev: eval.Evaluator, mut comp: model.Comp, mut tints: Tints, t:
     ev.frame(mut comp, t, geom.IDENTITY, geom.max(comp.width, 1.0).round().to_u32(), geom.max(comp.height, 1.0).round().to_u32(), mut l)
     crop(mut l, tints.places, tints.sizes)
     recolor(mut l, mut tints)
+    by_opacity(mut l)
 }
 
 /// How much is different in two lists, in units of the picture or 255ths of a color, or a lot if they are made of other things.

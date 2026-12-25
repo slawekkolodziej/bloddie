@@ -1,0 +1,28 @@
+namespace precompile
+
+/// A blue square that `shapes` let through by brightness, or with 4 for `mode` where they are dark. `more` is for that layer.
+priv fn let_through(shapes: str, mode: i32, more: str) -> str {
+    "{\"w\":100,\"h\":100,\"fr\":30,\"ip\":0,\"op\":10,\"layers\":[{\"ty\":4,\"td\":1,\"ip\":0,\"op\":10,\"st\":0,$more\"shapes\":[$shapes]},{\"ty\":4,\"tt\":$mode,\"ip\":0,\"op\":10,\"st\":0,\"ks\":{},\"shapes\":[${square(50, "[0,0,1]")}]}]}"
+}
+priv const NO_MORE: str = "\"ks\":{},"
+
+test "a matte by brightness lets through as much as in the engine, one color on another, inverted and faded as well" {
+    let faded = "\"ks\":{\"o\":{\"a\":1,\"k\":[{\"t\":0,\"s\":[100],\"o\":{\"x\":[0.3],\"y\":[0]},\"i\":{\"x\":[0.7],\"y\":[1]}},{\"t\":9,\"s\":[20]}]}},"
+    let black_on_gray = "${square(40, "[0,0,0]")},${square(55, "[0.6,0.6,0.6]")},${square(65, "[1,1,1]")}"
+    let moving = "{\"a\":1,\"k\":[{\"t\":0,\"s\":[1,1,1],\"o\":{\"x\":[0.3],\"y\":[0]},\"i\":{\"x\":[0.7],\"y\":[1]}},{\"t\":9,\"s\":[0,0,0.5]}]}"
+    let colored = "${square(40, "[0.9,0.2,0]").replace("{\"a\":0,\"k\":[0.9,0.2,0]}", moving)},${square(55, "[0,1,0]")}"
+    for shapes in [black_on_gray, colored, RAMP] {
+        for more in [NO_MORE, faded.clone()] {
+            for mode in [3i32, 4] {
+                let (off, show) = result(let_through(shapes, mode, more))?
+                assert off < 0.3 && !show.contains("matte 2") && !show.contains("matte 3")
+            }
+        }
+    }
+}
+
+test "a gradient over a layer is a matte by brightness, whatever is below it" {
+    let ramp = "\"ks\":{},\"ef\":[{\"ty\":5,\"mn\":\"ADBE Ramp\",\"ef\":[{\"v\":{\"a\":0,\"k\":[10,50]}},{\"v\":{\"a\":0,\"k\":[1,1,1]}},{\"v\":{\"a\":0,\"k\":[90,50]}},{\"v\":{\"a\":0,\"k\":[0,0,0.4]}},{\"v\":{\"a\":0,\"k\":1}},{\"v\":{\"a\":0,\"k\":0}},{\"v\":{\"a\":0,\"k\":0}}]}],"
+    let (off, show) = result(let_through(square(40, "[0,0,0]"), 3, ramp))?
+    assert off < 0.3 && !show.contains("matte 2")
+}

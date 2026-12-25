@@ -22,7 +22,7 @@ priv struct Recoloring { kind: dlist.Recolor, v: Vec<f32> }
 /// The images of an animation as they are in a compiled file, and copies of them. The first copy has the number after the last image.
 pub struct Tints { count: u32, all: Vec<Tint>, places: Vec<model.Image>, sizes: Vec<model.Image> }
 
-pub fn Tints.new(comp: model.Comp, pictures: Vec<Picture>) -> Tints { Tints { count: comp.images.len().to_u32(), all: [], places: comp.images.clone(), sizes: covering(comp.images, pictures) } }
+pub fn Tints.new(comp: model.Comp, pictures: Vec<Picture>) -> Tints { Tints { count: comp.images.len().to_u32(), all: [], places: comp.images.clone(), sizes: covering(comp, pictures) } }
 
 /// The number of a copy of `image`, or nothing if there are too many already.
 priv fn Tints.number(mut t: Tints, image: u32, kind: dlist.Recolor, v: [f32]) -> Option<u32> {

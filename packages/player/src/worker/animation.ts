@@ -467,7 +467,7 @@ export class Animation implements Paced {
     const { buffer } = engine.bytes
     // A view into wasm memory, so presenting copies the damage and nothing else. When that has grown, Safari may throw
     // for asking the old image which memory it was.
-    if (!this.#image || this.#memory !== buffer) {
+    if (!this.#image || buffer !== this.#memory) {
       this.#memory = buffer
       this.#image = new ImageData(new Uint8ClampedArray(buffer as ArrayBuffer, this.#px, width * height * 4), width, height)
     }
