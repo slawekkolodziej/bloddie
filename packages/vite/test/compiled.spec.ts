@@ -225,7 +225,7 @@ test('scripts that need the live player are found', async () => {
   }
   const said = (...ids: string[]) => follow(ids, { at: (id) => id, isOurs: (id) => id.includes('@bloddie/vite/'), name: (path) => path.replace('/site/', ''), read: async (id) => ({ code: id, imports: modules[id] ?? [] }) })
   expect(await said('/site/a.js')).toEqual({ code: '/site/a.js\n/site/b.js\n', element: false, engine: ['b.js imports the player'], compiled: [{ path: '/site/x.json', backend: 'raster', colors: {}, who: 'b.js imports x.json with "render=raster"' }] })
-  expect(await said('/site/c.js')).toMatchObject({ element: false, engine: ['c.js imports z.json'], compiled: [] })
+  expect(await said('/site/c.js')).toMatchObject({ element: true, engine: ['c.js imports z.json'], compiled: [] })
   expect(await said('/site/d.js')).toMatchObject({ element: true, engine: ['d.js imports the player'] })
   expect(conflict(await said('/site/a.js'))).toMatch(/x\.json with "render=raster", but b\.js imports the player/)
   expect([conflict(await said('/site/c.js')), scriptNeeds(await said('/site/c.js'), hero)]).toEqual([undefined, 'a script needs it: c.js imports z.json'])

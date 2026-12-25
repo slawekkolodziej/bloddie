@@ -21,11 +21,11 @@ export async function adapter(root: string, entries: string[], external: string[
   declare(root, dist, ['index', 'markup'])
 }
 
-/** Writes the types of some files into `dist`, and those they are made of. The rest is nobody's business. `root`: the folder of their package. */
-export function declare(root: string, dist: string, names: string[]) {
+/** Writes the types of some files into `dist`, and those they are made of. The rest is nobody's business. `root`: the folder of their package. `project`: what to compile there. */
+export function declare(root: string, dist: string, names: string[], project = '.') {
   const types = mkdtempSync(join(tmpdir(), 'bloddie-types-'))
   try {
-    const { status } = spawnSync('node_modules/.bin/tsc', ['-p', '.', '--noEmit', 'false', '--declaration', '--emitDeclarationOnly', '--rootDir', '..', '--outDir', types], { cwd: root, stdio: 'inherit' })
+    const { status } = spawnSync('node_modules/.bin/tsc', ['-p', project, '--noEmit', 'false', '--declaration', '--emitDeclarationOnly', '--rootDir', '..', '--outDir', types], { cwd: root, stdio: 'inherit' })
     if (status) process.exit(status)
     const wanted = new Set(names.map((name) => [join(types, basename(root), 'src'), join(types, 'core/src')].map((from) => join(from, `${name}.d.ts`)).find((file) => existsSync(file))!))
     for (const file of wanted) {

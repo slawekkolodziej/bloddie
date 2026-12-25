@@ -166,30 +166,37 @@ head that starts all downloads. With hosts that send what is urgent first (HTTP/
 sooner on a slow connection, and a photo on the page can come up to 700 ms later. On hosts that share the line evenly both get
 worse. Where a Content-Security-Policy forbids inline scripts, everything loads as usual.
 
-## React, Vue and other scripts
+## React, Vue, Svelte and other scripts
 
 ```jsx
-// Hero.jsx
+import { Bloddie } from 'bloddie/react' // or bloddie/vue, bloddie/svelte
+import hero from './hero.json?bloddie&render=raster'
+
+<Bloddie src={hero} autoplay loop fit="cover" onComplete={() => next()} />
+```
+
+That is all: the import brings the player, and the component does not. [Its README](../player/README.md#react-vue-and-svelte) has the same for Vue and Svelte, and refs. On a server it
+writes the picture into the page, too. A URL as `src` needs `import 'bloddie/element'` once.
+
+In **server components** of React, `&render=css` takes no JavaScript at all. A file for a player has to be imported in a module with `'use client'`, as what a server component imports
+never reaches the browser.
+
+Without a framework, or in another one, `markup()` writes the same as text:
+
+```js
 import { markup } from '@bloddie/vite/markup'
 import hero from './hero.json?bloddie&render=raster'
 
-// Outside of the component: React would start the animation again for every new object.
-const html = { __html: markup(hero, { autoplay: true, loop: true, fit: 'cover' }) }
-
-export const Hero = () => <div dangerouslySetInnerHTML={html} />
+element.innerHTML = markup(hero, { autoplay: true, loop: true, fit: 'cover' })
 ```
-
-That is all: the import brings the player. In Vue it is `v-html="html"`, in Svelte `{@html html}`, and without a framework `element.innerHTML = html`. On a
-server it writes the picture into the page, too; then add `suppressHydrationWarning` to the `<div>`, as React in development complains when the animation runs
-before it does.
 
 What an import becomes is up to its query, as nobody can know what scripts do with it:
 
 | | |
 |---|---|
 | `?bloddie&render=raster` | Compiled. `render=canvas` is the same for the [2D canvas](#raster-or-canvas). |
-| `?bloddie&render=css` | CSS, without any player. It cannot do [what scripts want](#css-compiled-or-the-engine). |
-| `?bloddie` | For the engine, with themes, slots and `new Player(canvas, { src: hero.src })`. This one needs `import 'bloddie/element'` for `markup()`. |
+| `?bloddie&render=css` | CSS, without any player. It moves whether it has `autoplay` or not, and cannot do [what scripts want](#css-compiled-or-the-engine). |
+| `?bloddie` | For the engine, with themes, slots and `new Player(canvas, { src: hero.src })`. |
 
 Compiled imports of an app share one player with each other and with the tags on their pages, whichever chunk comes first. The build takes the smallest that can play all of
 them; development takes the one with everything. **A page can only have one player**, so these stop the build and it says why:

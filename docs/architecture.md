@@ -54,6 +54,10 @@ everything `<- engine`. At build time `dlist <- still <- sheets`, `tween <- {she
 with them run the same element, `Player`, `Stage`, pacing and clock as all others: `packages/tiny/build.ts` bundles the player's worker
 with `engine.ts` replaced by one that calls `blood/tiny`, and for the 2D canvas also `animation.ts`. So a change to the worker reaches them, too.
 
+**Components.** Those for React, Vue and Svelte (`packages/components`, built into the package `bloddie`) only write a `<bloddie-player>`: options are attributes, so the framework itself
+changes just those that differ, and no code of ours runs after a render. What goes into the element is written once, because the player hides the picture in it. They import the engine by way
+of `engine.js`, a file with nothing else, and the plugins replace it with nothing: there each import brings the player it needs, and the build knows from the imports alone which one that is.
+
 ## Rules that keep it fast
 
 - **No allocation per frame** once warm. Buffers are cleared and reused.

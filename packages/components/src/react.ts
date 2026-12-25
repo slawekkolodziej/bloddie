@@ -15,7 +15,7 @@ export interface Events {
   onError?(error: Error): void
 }
 
-export type BloddieProps = Options & Events & Omit<HTMLAttributes<BloddiePlayer>, keyof Options | keyof Events | 'children' | 'dangerouslySetInnerHTML'> & { [data: `data-${string}`]: unknown }
+export interface BloddieProps extends Options, Events, Omit<HTMLAttributes<BloddiePlayer>, keyof Options | keyof Events | 'children' | 'dangerouslySetInnerHTML'> {}
 
 /** React 18 warns about the other one on servers. */
 const useAttached = globalThis.document ? useLayoutEffect : useEffect
