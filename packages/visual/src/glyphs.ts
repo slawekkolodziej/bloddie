@@ -5,7 +5,7 @@ import type { Animation, GlyphPicture, GlyphWant } from "./engine.ts"
 import { fontFiles } from "./fonts.ts"
 import { skia } from "./skia.ts"
 
-/** Frames can need glyphs that only show once others have been placed. */
+/** Frames can need glyphs that only show once others have been placed, and images that only show with them. */
 const MAX_ROUNDS = 4
 /**
  * CanvasKit thins small dark text by up to a fifth and thickens light text by more; browsers stay within
@@ -17,12 +17,19 @@ const TRUE_SIZE = 256
  * Draws `frame`, playing the browser's part for text without embedded glyphs. The font files are the
  * ones the oracles get, so what is left of a difference is the engine's.
  */
-export function drawWithGlyphs(animation: Animation, frame: number, draw: GlyphPainter | undefined): Uint8Array {
+export async function drawWithGlyphs(
+  animation: Animation,
+  frame: number,
+  draw: GlyphPainter | undefined,
+  supplyImages: (frame: number) => Promise<void>,
+): Promise<Uint8Array> {
+  await supplyImages(frame)
   let pixels = animation.draw(frame, true)
   for (let i = 0; draw && i < MAX_ROUNDS; i++) {
     const wants = animation.glyphWants()
     if (!wants.length) break
     for (const want of wants) animation.supplyGlyph(want.slot, draw(want))
+    await supplyImages(frame)
     pixels = animation.draw(frame, true)
   }
   return pixels

@@ -25,7 +25,7 @@ export interface Renderer {
 export const ORACLES = ["lottie-svg", "lottie-canvas", "skottie"] as const
 export type OracleName = (typeof ORACLES)[number]
 
-const lottieWeb = `${version("lottie-web")}-3`
+const lottieWeb = `${version("lottie-web")}-4`
 export const RENDERERS: Record<OracleName, Renderer> = {
   "lottie-svg": { name: "lottie-svg", key: `lottie-svg@${lottieWeb}`, worker: "lottie-web.ts", dir: REFS },
   "lottie-canvas": { name: "lottie-canvas", key: `lottie-canvas@${lottieWeb}`, worker: "lottie-web.ts", dir: REFS },

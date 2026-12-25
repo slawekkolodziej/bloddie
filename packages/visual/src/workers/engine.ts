@@ -21,8 +21,7 @@ serveJobs<RenderJob, RenderResult>(async ({ path, size, frames, outDir }) => {
     const supply = imageSupplier(animation, path, warnings)
     ensureDir(outDir)
     for (const frame of frames) {
-      await supply(frame)
-      const pixels = drawWithGlyphs(animation, frame, painter)
+      const pixels = await drawWithGlyphs(animation, frame, painter, supply)
       writeFileSync(join(outDir, `${frame}.png`), await encodePng(pixels, size.w, size.h))
     }
     animation.unload()
