@@ -47,7 +47,8 @@ export const Hero = () => <div dangerouslySetInnerHTML={html} />
 
 That is all: the import brings the player. [@bloddie/vite](../vite#react-vue-and-other-scripts) has the rest, which is the same here: what else an import can become, other
 frameworks, and why a page can only have one player. Add `/// <reference types="@bloddie/rspack/types" />` for TypeScript. Files are named by
-`output.assetModuleFilename`.
+`output.assetModuleFilename`. A page with compiled animations in its HTML and in its scripts loads one script of the player twice, 4.5 KB, as
+these bundlers have no way to share it.
 
 ## Hot reload
 

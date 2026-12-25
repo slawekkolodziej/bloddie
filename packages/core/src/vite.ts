@@ -33,6 +33,10 @@ export const APP = 'virtual:bloddie/app'
 /** Stand for URLs until all modules are known. */
 const LATE = { workerUrl: 'bloddie:late:worker', wasmUrl: 'bloddie:late:wasm' }
 
+/** The file that starts the player, if the bundler has made one of it alone. */
+export const appIn = (bundle: Rolldown.OutputBundle) =>
+  Object.values(bundle).find((it) => it.type === 'chunk' && it.moduleIds.includes(`\0${APP}`) && it.moduleIds.every((id) => id[0] === '\0' || id.endsWith('/compiled/page.js')))?.fileName
+
 /** For `follow`, in a build whose modules are all there. */
 export function graph(context: Pick<Rolldown.PluginContext, 'getModuleInfo'>, root: string, folders: string[]) {
   return {

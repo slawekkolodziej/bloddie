@@ -18,6 +18,8 @@ export interface Site {
   /** Where the finished files are. */
   folder: string
   player: string
+  /** The script that starts the player for compiled imports, if it is one alone. */
+  app: string | undefined
   /** What the scripts of a page say, by its HTML. */
   said(html: string): Promise<Said>
   choices: Choices
@@ -29,7 +31,7 @@ const OURS = '/@bloddie/'
 const SCRIPT = /<!--bloddie-->([^]*?)<!--\/bloddie-->/g
 
 /** Tells which files it has found in pages. */
-export async function finish({ config, root, folder, player, said, choices, warn }: Site) {
+export async function finish({ config, root, folder, player, app, said, choices, warn }: Site) {
   const { assets, assetsPrefix } = config.build
   const seen = new Set<string>()
   const names = new Map<string, string>()
@@ -115,6 +117,7 @@ export async function finish({ config, root, folder, player, said, choices, warn
       // Pages on demand are not among these.
       shares: whole && choices.shared.size > 0,
       ...(!config.security.csp && { part }),
+      ...(app && { app: url(basename(app)) }),
       styled: true,
     }
     const marked = await mark(group.map((i) => ours[i]!), page, choices)

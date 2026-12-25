@@ -182,6 +182,18 @@ test('islands of React play compiled files, with the same player as components',
   host.close()
 })
 
+test('a component gets all it needs from the player that a script brings', async ({ page: tab }) => {
+  const script = `import { markup } from '@bloddie/astro/markup'\nimport line from '../anim/line.json?bloddie&render=raster'\ndocument.querySelector('#here').innerHTML = markup(line, { id: 'line', autoplay: true, loop: true })`
+  const { root } = await built('script', { index: page(`import blur from '../anim/blur.json?bloddie'`, `<Bloddie id="blur" src={blur} render="raster" ${play} /><div id="here" style="width:200px"></div><script>${script}</script>`) })
+  const host = await serve(`${root}dist`)
+  const { wrong, wasm } = watch(tab)
+  await tab.goto(host.url)
+  await expect.poll(() => kinds(tab)).toEqual([['blur', 'compiled'], ['line', 'compiled']])
+  expect(wasm().map((url) => url.replace(/.*\/|\..*/g, ''))).toEqual(['all'])
+  expect(wrong).toEqual([])
+  host.close()
+})
+
 test('in development the engine plays islands, too', async ({ page: tab }) => {
   const { config } = await make('react-dev', { index: withIslands }, {}, islands)
   const [server] = await listen(() => dev({ ...config, logLevel: 'error', server: { host: '127.0.0.1', port: 0 }, vite: { server: { watch: { ignored: () => true }, hmr: false, ws: false } } }))

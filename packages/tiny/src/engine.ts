@@ -26,10 +26,15 @@ export interface Exports {
 const SCRATCH = 32
 const NO_COMMAND = 99
 
+/** What to write for all that only the engine can do. The worker cannot know whether it is a tag or an import, so this says both. */
+const instead = (what: string) => new EngineError(`${what}. The engine can: write render="engine" on the tag, or import the file with "?bloddie" and without "render"`)
+
 /** An animation, which the player keeps where it has a number of the engine's. */
 export interface Film {
   h: bigint
   info: AnimationInfo
+  /** What it has complained about: once is enough. */
+  said: Set<string>
 }
 
 export class Engine<F extends Film = Film> {
@@ -67,7 +72,7 @@ export class Engine<F extends Film = Film> {
 
   async load(packed: Uint8Array): Promise<F> {
     const stream = new Response(packed as BlobPart as BodyInit).body!.pipeThrough(new DecompressionStream('deflate-raw'))
-    const data = new Uint8Array(await new Response(stream).arrayBuffer().catch(() => Promise.reject(new EngineError('This page only plays what was compiled for it. Its build has to use render="engine" for other files'))))
+    const data = new Uint8Array(await new Response(stream).arrayBuffer().catch(() => Promise.reject(instead('This player only plays files that the build has compiled, so it cannot take another src'))))
     const { width, height, fps: frameRate, first: firstFrame, last: lastFrame, images, more } = headOf(data)
     const info: AnimationInfo = {
       width,
@@ -85,7 +90,7 @@ export class Engine<F extends Film = Film> {
     }
     const h = this.lend(data, (ptr) => this.x.tn_load(ptr, data.length))
     if (!h) throw new EngineError('Out of memory')
-    return this.open({ h, info }, data, images)
+    return this.open({ h, info, said: new Set() }, data, images)
   }
 
   /** What has to be there before the first frame can be drawn. */
@@ -111,13 +116,19 @@ export class Engine<F extends Film = Film> {
     check(this.x.tn_command(h, cmd, a, b))
   }
 
-  /** No file with slots or themes is compiled, so this says what the engine says about those a file does not have. */
-  slot() {
-    check(-5)
+  /** Nothing to set is nothing to miss. */
+  slot(film: F, _: string, json: string) {
+    if (json) this.#cannot(film, 'setSlot()')
   }
 
-  theme(_: F, name: string) {
-    if (name) check(-5)
+  theme(film: F, name: string) {
+    if (name) this.#cannot(film, 'themes')
+  }
+
+  #cannot({ said }: F, what: string) {
+    if (said.has(what)) return
+    said.add(what)
+    throw instead(`A compiled animation has no ${what}`)
   }
 
   tick({ h }: F, now: number): number {
