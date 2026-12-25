@@ -1,4 +1,4 @@
-/** Bundles the plugin into dist/, next to what `pnpm build:compiler` and the player's build have put there. */
+/** Bundles the plugin into dist/, next to what `pnpm build:precompile` has put there. The player has to be built before. */
 import { spawnSync } from 'node:child_process'
 import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -10,7 +10,7 @@ import { build, type BuildOptions } from 'esbuild'
 const root = fileURLToPath(new URL('.', import.meta.url))
 const common: BuildOptions = { absWorkingDir: root, bundle: true, format: 'esm', target: 'es2022', logLevel: 'warning' }
 await build({ ...common, platform: 'node', entryPoints: { index: 'src/plugin.ts', markup: 'src/markup.ts' }, outdir: 'dist' })
-await build({ ...common, minify: true, entryPoints: ['src/client.ts'], external: ['./element.js'], outdir: 'dist/runtime' })
+await build({ ...common, minify: true, entryPoints: ['src/element.ts'], external: ['bloddie/element'], outdir: 'dist' })
 
 const { css } = (await import('./dist/markup.js' as string)) as typeof import('./src/markup.ts')
 writeFileSync(join(root, 'dist/still.css'), css)
@@ -27,6 +27,6 @@ try {
 } finally {
   rmSync(types, { recursive: true })
 }
-const client = gzipSync(readFileSync(join(root, 'dist/runtime/client.js')), { level: 9 }).length
-console.log(`client.js ${client} bytes gzip`)
-if (client > 400) process.exit(1)
+const size = gzipSync(readFileSync(join(root, 'dist/element.js')), { level: 9 }).length
+console.log(`element.js ${size} bytes gzip`)
+if (size > 1000) process.exit(1)

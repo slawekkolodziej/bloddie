@@ -1,8 +1,8 @@
 /** What a page says before any script has run. Runs in build tools and on servers alike. */
 import { write, type Attributes, type Elements } from './elements.ts'
 
-export interface CompiledAnimation {
-  /** For `src` of a player: the compiled file, or in development the source. */
+export interface BuiltAnimation {
+  /** For `src` of a player. */
   src: string
   width: number
   height: number
@@ -29,7 +29,7 @@ export function position(align: string | undefined) {
 }
 
 /** The `<img>` that goes into a `<bloddie-player>` with these attributes. */
-export function picture({ still, stillFrame, width, height }: CompiledAnimation, attributes: Attributes = {}) {
+export function picture({ still, stillFrame, width, height }: BuiltAnimation, attributes: Attributes = {}) {
   if (!still) return ''
   // As for the canvas: what the page says about the ratio comes before that of the file.
   const w = Number(attributes.width) || width
@@ -46,7 +46,7 @@ const tag = (attributes: Attributes) =>
 const styled = ({ styles, html }: ReturnType<typeof write>) => `<style>${styles.join('')}</style>${html}`
 
 /** A whole `<bloddie-player>`, for templates on a server. Attributes are those of the element. */
-export function markup(animation: CompiledAnimation, attributes: Record<string, string | number | boolean | undefined> = {}) {
+export function markup(animation: BuiltAnimation, attributes: Record<string, string | number | boolean | undefined> = {}) {
   const all: Attributes = { src: animation.src, width: `${animation.width}`, height: `${animation.height}` }
   for (const [name, value] of Object.entries(attributes)) if (value !== undefined && value !== false) all[name] = value === true ? '' : `${value}`
   if (animation.elements) Object.assign(all, { src: undefined, 'data-css': '' })

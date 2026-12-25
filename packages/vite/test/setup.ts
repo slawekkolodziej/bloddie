@@ -28,21 +28,18 @@ export default async function setup() {
   const hero = JSON.parse(readFileSync(new URL('../example/hero.json', import.meta.url), 'utf8'))
   write('hero.json', JSON.stringify(hero))
   write('frozen.json', JSON.stringify(freeze(hero)))
-  const red = { slots: { color: { p: { a: 0, k: [1, 0, 0, 1] } } } }
-  write('slots.json', JSON.stringify({ ...freeze(hero), ...red }).replace('"ty":"fl"', '"ty":"fl","c":{"sid":"color"}').replace(/("c":{"sid":"color"}.*?),"c":{"a":0,"k":\[[^\]]*\]}/, '$1'))
+  // A blur takes a module.
+  write('blur.json', JSON.stringify({ ...hero, layers: hero.layers.map((layer: object, i: number) => (i ? layer : { ...layer, ef: [{ ty: 29, ef: [{ v: { a: 0, k: 4 } }, { v: { a: 0, k: 1 } }, { v: { a: 0, k: 0 } }] }] })) }))
   write('late.json', JSON.stringify({ ...hero, layers: hero.layers.map((layer: object) => ({ ...layer, ip: 60 })) }))
   const pages: Record<string, string> = {
     fits: page(grid(FITS)),
-    // On dense screens the player counts the other two in device pixels, and CSS does not.
-    dense: page(grid(FITS.slice(0, 3))),
     frozen: page('<bloddie-player src="./frozen.json" autoplay loop style="width:60%"></bloddie-player><p>below</p>'),
     moving: page('<bloddie-player src="./hero.json" autoplay loop></bloddie-player><p>below</p>'),
     ratio: page('<bloddie-player src="./hero.json" width="3" height="1"></bloddie-player><p>below</p>'),
     below: page('<div style="height:3000px"></div><bloddie-player src="./hero.json" autoplay loop></bloddie-player>'),
-    both: page('<bloddie-player src="./hero.json" autoplay loop style="width:40%"></bloddie-player><bloddie-player src="./slots.json" autoplay loop style="width:40%"></bloddie-player>'),
     late: page('<bloddie-player src="./late.json" loop></bloddie-player><bloddie-player src="./late.json"></bloddie-player>'),
-    priority: page('<bloddie-player src="./hero.json" autoplay loop priority></bloddie-player>'),
-    mixed: page('<bloddie-player src="./hero.json" autoplay loop priority></bloddie-player><bloddie-player src="./slots.json" autoplay loop></bloddie-player>'),
+    priority: page('<bloddie-player src="./blur.json" autoplay loop priority></bloddie-player>'),
+    speed: page('<bloddie-player src="./hero.json" autoplay loop speed="0.5"></bloddie-player>'),
     script: page('<div id="here"></div>', '<script type="module" src="./script.js"></script>'),
   }
   write('script.js', `import 'bloddie/element'
@@ -61,6 +58,11 @@ document.querySelector('#here').innerHTML = markup(hero, { autoplay: true, fit: 
     ].join('')),
     below: page(css('top', 'loop', small) + '<div style="height:6000px"></div>' + css('once', 'render="css"', small) + '<div style="height:3000px"></div>'),
     mixed: page(css('wide', 'loop', small) + css('engine', 'loop', small, 'line') + css('script', 'loop', small) + css('asked', 'loop render="engine"', small) + css('once', '', small), `<script type="module">import './reach.js'</script>`),
+    // Each once as CSS and once with the engine.
+    layout: page([
+      ['display:grid;grid-template-columns:1fr 1fr 5fr;width:300px', ''], ['display:flex;width:300px', 'flex:1;min-width:0'], ['display:flex;width:100px;height:150px', 'width:100%'],
+      ['width:120px;height:90px', 'height:100%'], ['width:33%', ''], ['width:300px', 'width:50%;height:40px'],
+    ].map(([outside, own]) => `<section style="${outside}">${css('', 'loop', own)}${css('', 'loop render="engine"', own)}</section>`).join('')),
     script: page('<div id="here" style="width:300px"></div>', '<script type="module" src="./css.js"></script>'),
   }
   mkdirSync(new URL('css/', site))

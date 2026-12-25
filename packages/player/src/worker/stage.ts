@@ -16,7 +16,6 @@ const MAX_TRAPS = 5
 export class Stage {
   #create: (wasmUrl: string | undefined) => Promise<Core>
   #wasmUrl: string | undefined
-  #lean = false
   #engine: Promise<Engine> | undefined
   #animations = new Map<number, Animation>()
   #surfaces = new Map<number, Surface>()
@@ -47,7 +46,6 @@ export class Stage {
       case Op.Init:
         this.#wasmUrl = message[1]
         message[2].forEach(expect)
-        if (COMPILED) this.#lean = !!message[3]
         // Downloads next to the first animation instead of after it.
         this.#load().catch(() => {})
         return
@@ -101,7 +99,7 @@ export class Stage {
     const animation = new Animation(id, surface, source, options, () => this.#wake())
     this.#animations.set(id, animation)
     const bytes = animation.bytes()
-    const look = (content: string) => foresee(content, this.#wasmUrl, COMPILED && this.#lean)
+    const look = (content: string) => foresee(content, this.#wasmUrl)
     look(animation.url ?? '')
     bytes.then((data) => look(new TextDecoder('latin1').decode(data))).catch(() => {})
     this.#open(animation, bytes, this.#load())
@@ -240,9 +238,7 @@ export class Stage {
       if (animation.listens & Listen.Frame && animation.frame !== frame) this.#emit(animation, 'frame', animation.frame)
       if (animation.listens & Listen.Loop && animation.loops !== loops && bits & Tick.Looped) this.#emit(animation, 'loop', animation.loops)
     }
-    const { painted } = animation
     if ((bits & Tick.Draw || animation.dirty) && animation.draw()) this.#renders++
-    if (COMPILED && !painted && animation.painted) this.#emit(animation, 'shown', undefined)
     if (bits & Tick.Completed) this.#emit(animation, 'complete', undefined)
   }
 

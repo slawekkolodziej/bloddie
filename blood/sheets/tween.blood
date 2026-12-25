@@ -2,6 +2,7 @@
 namespace sheets
 
 /// The value at sample `at` and how to get to the next one.
+@derive(Copy)
 priv struct Stop { at: u64, ease: Ease }
 
 @derive(Copy, Eq, Show)

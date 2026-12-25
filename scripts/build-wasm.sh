@@ -1,7 +1,6 @@
 #!/bin/sh
-# Builds blood/engine into packages/player/dist: the core and one file for each module in modules.txt. The core
-# is there twice: lean.wasm, for pages with nothing but compiled animations, and engine.wasm, which has the
-# module `parse` in it and is for all others. Prints their sizes. engine.whole.wasm has everything in one file and keeps the
+# Builds blood/engine into packages/player/dist: engine.wasm, the core every page loads, and one file for
+# each module in modules.txt. Prints their sizes. engine.whole.wasm has everything in one file and keeps the
 # function names. It is not shipped: it is for profilers, and for the tests to compare the parts with.
 set -eu
 cd "$(dirname "$0")/.."
@@ -47,21 +46,14 @@ for part in $(awk '/^[a-z]/ { name = $1 } /^>/ { print name }' $rules | sort -u)
   wasm-opt $features "$tmp/moved.wat" -o "$file"
 done
 
-# As a file of its own the parser would compete with the animation for bandwidth, and so delay the modules
-# that are guessed from that. The merged core exports what the lean one does, so every module fits both.
-mv "$tmp/engine.wasm" "$tmp/lean.wasm"
-wasm-merge $features "$tmp/lean.wasm" "$build" "$tmp/parse.wasm" parse -o "$tmp/engine.wasm"
-
 rm -f "$out"/*.wasm
-for part in engine lean $(awk '/^[a-z]/ && $1 != "core" { print $1 }' $rules); do
+for part in engine $(awk '/^[a-z]/ && $1 != "core" { print $1 }' $rules); do
   # Worth 0.5 KB in the interpreter, which has no loops over pixels, and nothing in the others.
   [ $part != expr ] || wasm-opt $features --flatten --rereloop -Oz -Oz --low-memory-unused --reorder-locals \
     "$tmp/$part.wasm" -o "$tmp/$part.wasm"
   wasm-opt $features --strip-debug --strip-producers --strip-target-features "$tmp/$part.wasm" -o "$out/$part.wasm"
 done
-# A section without content that says what else is in it.
-printf '\000\006\005parse' >> "$out/engine.wasm"
-for core in engine lean; do printf '\000\016\005build%s' "$build" >> "$out/$core.wasm"; done
+printf '\000\016\005build%s' "$build" >> "$out/engine.wasm"
 node -e '
   const { readFileSync } = require("node:fs"), z = require("node:zlib")
   const kb = (n) => (n / 1024).toFixed(1).padStart(6) + " KB"

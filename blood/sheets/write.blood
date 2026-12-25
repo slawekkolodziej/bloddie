@@ -40,13 +40,15 @@ pub fn page(move shots: Vec<Shot>, end: f32, name: str, move images: Vec<str>) -
     let (first, last) = (shots[0].at, end)
     let t: Vec<f32> = [(s.at - first) / (last - first) for s in shots]
     t[t.len() - 1] = 1.0
+    let resting: Vec<geom.Mat> = [geom.IDENTITY for _ in t]
     let s = Writer { name: name.clone(), shots, images, css: "", count: 0, ids: 0, known: Map.new(), t, width: w, area: 0.0 }
     let html = ""
-    write(mut s, move all, geom.Rect { x0: 0.0, y0: 0.0, x1: w, y1: h }, mut html)?
+    write(mut s, move all, geom.Rect { x0: 0.0, y0: 0.0, x1: w, y1: h }, resting, mut html)?
     Page { html, css: s.css, elements: s.count, area: s.area / (w * h) }
 }
 
-priv fn write(mut s: Writer, move all: Vec<Node>, frame: geom.Rect, mut html: str) fails { Unfit } {
+/// `frame` is the box they are in, and `back` undoes what that does.
+priv fn write(mut s: Writer, move all: Vec<Node>, frame: geom.Rect, back: Vec<geom.Mat>, mut html: str) fails { Unfit } {
     for n in move all {
         let id = "${s.name}${s.count}"
         s.count += 1
@@ -55,26 +57,43 @@ priv fn write(mut s: Writer, move all: Vec<Node>, frame: geom.Rect, mut html: st
             .One { sheet } => {
                 let rule = place(sheet.bounds, frame)
                 s.area += (sheet.bounds.x1 - sheet.bounds.x0) * (sheet.bounds.y1 - sheet.bounds.y0)
-                motion(mut s, sheet, mut rule)
+                let names: Vec<str> = []
+                motion(mut s, within(back, sheet.moves), sheet.shot, sheet.fade, sheet.bounds, mut rule, mut names)
+                fading(mut s, sheet.fade, mut rule, mut names)
+                rule.push(named(names))
+                mix(sheet.how, mut rule)
                 html.push("<div class=\"$id\"><svg preserveAspectRatio=\"none\" viewBox=\"")
                 let b = sheet.bounds
                 // Firefox wants something between them, also before a minus sign.
                 still.put_num(mut html, b.x0, 0)
                 for x in [b.y0, b.x1 - b.x0, b.y1 - b.y0] { html.push(" "); still.put_num(mut html, x, 0) }
                 html.push("\">")
-                for p in sheet.parts { html.push(content(mut s, p)?) }
+                for p in sheet.parts { html.push(content(mut s, p, sheet.how.alone)?) }
                 html.push("</svg></div>")
                 s.css.push(".$id{$rule}")
             }
-            .Many { clip, fade, inside } => {
-                let box = clip ?? frame
+            .Many { clip, moves, how, fade, inside } => {
+                let box = if clip is .Some(r) { r.box } else { frame }
+                let around = back.clone()
+                if !moves.is_empty() {
+                    around = []
+                    for i in 0..moves.len() {
+                        let .Some(m) = moves[i].invert() else { fail Unfit { reason: "a mask grows from almost nothing" } }
+                        around.push(m)
+                    }
+                }
                 let rule = place(box, frame)
                 let names: Vec<str> = []
+                if !moves.is_empty() { motion(mut s, within(back, moves), 0, fade, box, mut rule, mut names) }
                 fading(mut s, fade, mut rule, mut names)
                 rule.push(named(names))
-                if clip is .Some(_) { rule.push(";overflow:hidden") }
+                if clip is .Some(r) {
+                    also(mut rule, "overflow:hidden")
+                    corners(mut rule, r)
+                }
+                mix(how, mut rule)
                 html.push("<div class=\"$id\">")
-                write(mut s, move inside, box, mut html)?
+                write(mut s, move inside, box, around, mut html)?
                 html.push("</div>")
                 s.css.push(".$id{$rule}")
             }
@@ -82,8 +101,39 @@ priv fn write(mut s: Writer, move all: Vec<Node>, frame: geom.Rect, mut html: st
     }
 }
 
-priv fn content(mut s: Writer, p: Part) -> str fails { Unfit } {
-    if p.gain != 1.0 { brighten(mut s.shots[p.shot].list, p.run, p.gain) }
+priv fn corners(mut rule: str, r: Round) {
+    let most: f32 = 0.0
+    for k in 0..4u64 { most = geom.max(most, geom.min(r.x[k], r.y[k])) }
+    if most < OFF { return }
+    let (x, y) = (reaches(r.x, r.box.x1 - r.box.x0), reaches(r.y, r.box.y1 - r.box.y0))
+    also(mut rule, if x == y { "border-radius:$x" } else { "border-radius:$x/$y" })
+}
+
+/// One value if all are the same.
+priv fn reaches(all: [f32; 4], side: f32) -> str {
+    let s = ""
+    let n: u64 = if (all[1] - all[0]).abs() + (all[2] - all[0]).abs() + (all[3] - all[0]).abs() < OFF { 1 } else { 4 }
+    for k in 0..n {
+        if k > 0 { s.push(" ") }
+        still.put_num(mut s, all[k] / side * 100.0, 2)
+        s.push("%")
+    }
+    s
+}
+
+priv fn also(mut rule: str, declaration: str) {
+    if !rule.ends_with(";") { rule.push(";") }
+    rule.push(declaration)
+}
+
+priv fn within(back: Vec<geom.Mat>, moves: Vec<geom.Mat>) -> Vec<geom.Mat> { [back[i].mul(moves[i]) for i in 0..moves.len()] }
+
+priv fn mix(how: Mix, mut rule: str) {
+    if how.blend != .Normal { also(mut rule, "mix-blend-mode:${still.blend_name(how.blend)}") } else if how.alone { also(mut rule, "isolation:isolate") }
+}
+
+priv fn content(mut s: Writer, p: Part, alone: bool) -> str fails { Unfit } {
+    brighten(mut s.shots[p.shot].list, p.run, p.gain, alone)
     let body = still.part(s.shots[p.shot].list, p.run.from, p.run.to, covered(s.shots[p.shot].list, p.run), s.images, s.name, mut s.ids) catch { still.Unfit { reason } => fail Unfit { reason } }
     if near(p.place, geom.IDENTITY, 0.0001) { return body }
     let g = "<g transform=\""
@@ -111,18 +161,18 @@ priv fn side(mut r: str, name: str, x: f32) {
     r.push("%;")
 }
 
-priv fn motion(mut s: Writer, a: Sheet, mut rule: str) {
-    let b = a.bounds
-    let n = a.moves.len()
+/// `shot` is one in which it is not turned.
+priv fn motion(mut s: Writer, moves: Vec<geom.Mat>, shot: u64, fade: Vec<f32>, b: geom.Rect, mut rule: str, mut names: Vec<str>) {
+    let n = moves.len()
     // While it cannot be seen it is where it comes back.
-    let m: Vec<geom.Mat> = [x for x in a.moves]
+    let m: Vec<geom.Mat> = [x for x in moves]
     let next: Option<geom.Mat> = .None
     for k in 0..n {
         let i = n - 1 - k
-        if a.fade[i] > 0.0 { next = .Some(m[i]) } else if next is .Some(x) { m[i] = x }
+        if fade[i] > 0.0 { next = .Some(m[i]) } else if next is .Some(x) { m[i] = x }
     }
-    let before = m[a.shot]
-    for i in 0..n { if a.fade[i] > 0.0 { before = m[i] } else if later(a.fade, i) { continue } else { m[i] = before } }
+    let before = m[shot]
+    for i in 0..n { if fade[i] > 0.0 { before = m[i] } else if later(fade, i) { continue } else { m[i] = before } }
 
     let middle = geom.vec2((b.x0 + b.x1) * 0.5, (b.y0 + b.y1) * 0.5)
     let c = middle
@@ -139,7 +189,7 @@ priv fn motion(mut s: Writer, a: Sheet, mut rule: str) {
     let far: f32 = 1.0
     for q in ends(b) { far = geom.max(far, q.sub(c).len()) }
 
-    let turns = turned(m, a.shot)
+    let turns = turned(m, shot)
     let (go, turn, grow, skew) = (series(s, 2, [OFF, OFF]), series(s, 1, [OFF / far]), series(s, 2, [OFF / far, OFF / far]), series(s, 4, [OFF / far, OFF / far, OFF / far, OFF / far]))
     let slanted = false
     for i in 0..n {
@@ -152,7 +202,6 @@ priv fn motion(mut s: Writer, a: Sheet, mut rule: str) {
         for v in [m[i].a, m[i].b, m[i].c, m[i].d] { skew.v.push(v) }
         if turns[i].slant.abs() * far > OFF { slanted = true }
     }
-    let names: Vec<str> = []
     let wide = s.width
     if !is_still(go) || !stays(go, 0.0) {
         channel(mut s, go, "translate", mut rule, mut names) { mut r, v =>
@@ -190,8 +239,6 @@ priv fn motion(mut s: Writer, a: Sheet, mut rule: str) {
             rule.push(";")
         }
     }
-    fading(mut s, a.fade, mut rule, mut names)
-    rule.push(named(names))
 }
 
 priv fn later(fade: Vec<f32>, i: u64) -> bool {

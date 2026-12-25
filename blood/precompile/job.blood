@@ -1,17 +1,19 @@
-/// One animation on its way from Lottie to a compiled file. The host uses a fresh instance for each, so that
+/// One animation, and what it can become without an engine: a picture, or elements that CSS moves. The host uses a fresh instance for each, so that
 /// one that traps takes nothing with it.
 namespace precompile
 
 pub const NOT_LOTTIE: i32 = -2
-/// The file has to stay as it is. The output says why.
+/// It takes the engine. The output says why.
 pub const UNFIT: i32 = -3
 pub const TOO_BIG: i32 = -4
 pub const BAD_ARGUMENT: i32 = -5
 
+/// An image that came with the file or that the host has found.
+priv struct Picture { index: u32, data: Vec<u8> }
+
 pub struct Job {
     priv anim: engine.Anim
-    priv pictures: Vec<compile.Picture>
-    priv slots: bool
+    priv pictures: Vec<Picture>
     priv problem: i32
     /// The answer of the last call that has one.
     priv out: Vec<u8>
@@ -32,18 +34,22 @@ priv fn with_job(h: u64, f: (mut Job) -> i32) -> i32 {
     }
 }
 
+/// Stands in for a file that cannot be opened.
+priv const NOTHING: str = "{\"w\":1,\"h\":1,\"op\":1,\"layers\":[]}"
+
 pub fn open(data: [u8]) -> u64 {
-    let job = Job { anim: engine.Anim.of(model.Comp.new(), parse.UNSAID, parse.Slots.none(), model.Strings.new(), []), pictures: [], slots: false, problem: 0, out: [] }
-    match (move try parse.load(data)) {
-        .Ok(loaded) => {
-            let parse.Loaded { comp, warnings, assets, slots, settings, .. } = move loaded
-            job.slots = slots.any()
-            job.anim = engine.Anim.of(move comp, settings, parse.Slots.none(), move warnings, [])
-            for a in assets { if a.kind == .Image { put_picture(mut job, a.index, a.data.clone()) } else { embed_font(mut job, a.index, a.data) } }
-            for i in 0..job.anim.comp.images.len().to_u32() { embed(mut job, data, i) }
+    let problem: i32 = 0
+    let anim = match (move try engine.Anim.load(data)) {
+        .Ok(a) => move a
+        .Err(e) => {
+            problem = match e { .NotLottie => NOT_LOTTIE, .Limits => TOO_BIG }
+            match (move try engine.Anim.load(NOTHING)) { .Ok(a) => move a, .Err(_) => return 0 }
         }
-        .Err(e) => job.problem = match e { .NotLottie => NOT_LOTTIE, .Limits => TOO_BIG }
     }
+    let assets = std.mem.replace(mut anim.assets, [])
+    let job = Job { anim: move anim, pictures: [], problem, out: [] }
+    for a in assets { if a.kind == .Image { put_picture(mut job, a.index, a.data.clone()) } }
+    for i in 0..job.anim.comp.images.len().to_u32() { embed(mut job, data, i) }
     match move std.hot.try_box_new_shared_with_key<Job>(move job, JOB) { .Ok(h) => h, .Err(_) => 0 }
 }
 
@@ -79,15 +85,9 @@ priv fn embed(mut j: Job, src: [u8], index: u32) {
     j.anim.comp.names.push(b)
 }
 
-/// Fonts are rare, and the browser wants them as text.
-priv fn embed_font(mut j: Job, index: u32, data: [u8]) {
-    j.anim.comp.fonts[index].src = j.anim.comp.names.len().to_u32()
-    j.anim.comp.names.push("data:font/ttf;base64,${std.enc.base64_str(data, .Standard)}")
-}
-
 priv fn put_picture(mut j: Job, index: u32, move data: Vec<u8>) {
     j.pictures.retain { p => p.index != index }
-    j.pictures.push(compile.Picture { index, data })
+    j.pictures.push(Picture { index, data })
 }
 
 priv fn has_picture(j: Job, index: u32) -> bool {
@@ -95,23 +95,11 @@ priv fn has_picture(j: Job, index: u32) -> bool {
     false
 }
 
-priv fn name_of(j: Job, i: u32) -> str { std.text.from_utf8_lossy(j.anim.comp.names.at(i)) }
-
-/// What the host may add: a line for every image (0) and font (1) that the file only refers to.
+/// The images that the file only refers to, a line each: the index and the path.
 pub fn sources(h: u64) -> i32 {
     with_job(h) { mut j =>
         let s = ""
-        for i in 0..j.anim.comp.images.len().to_u32() { if !has_picture(j, i) { s.push("0 $i ${name_of(j, j.anim.comp.images[i].src)}\n") } }
-        for i in 0..j.anim.comp.fonts.len().to_u32() { s.push("1 $i ${name_of(j, j.anim.comp.fonts[i].src)}\n") }
-        answer(mut j, s)
-    }
-}
-
-/// What the parser skipped or repaired, a line each.
-pub fn warnings(h: u64) -> i32 {
-    with_job(h) { mut j =>
-        let s = ""
-        for i in 0..j.anim.warnings.len().to_u32() { s.push("${std.text.from_utf8_lossy(j.anim.warnings.at(i))}\n") }
+        for i in 0..j.anim.comp.images.len().to_u32() { if !has_picture(j, i) { s.push("$i ${std.text.from_utf8_lossy(j.anim.comp.names.at(j.anim.comp.images[i].src))}\n") } }
         answer(mut j, s)
     }
 }
@@ -121,11 +109,11 @@ priv fn answer(mut j: Job, s: [u8]) -> i32 {
     s.len().to_i32()
 }
 
-/// Puts a file into the animation, or replaces one.
-pub fn asset(h: u64, kind: u32, index: u32, data: [u8]) -> i32 {
+/// Puts an image into the animation, or replaces one.
+pub fn image(h: u64, index: u32, data: [u8]) -> i32 {
     with_job(h) { mut j =>
-        if index >= (if kind == 0 { j.anim.comp.images.len() } else { j.anim.comp.fonts.len() }) { return BAD_ARGUMENT }
-        if kind == 0 { put_picture(mut j, index, std.slice.to_vec(data)) } else { embed_font(mut j, index, data) }
+        if index >= j.anim.comp.images.len() { return BAD_ARGUMENT }
+        put_picture(mut j, index, std.slice.to_vec(data))
         0
     }
 }
@@ -246,20 +234,20 @@ priv fn sheet_of(mut j: Job, name: str, first: f32, last: f32, most: u32, beyond
     "${page.elements} ${page.area} $rests\n${page.html}\n${page.css}"
 }
 
-/// The frames from `first` to `last`, or all if those are the same, as elements and their CSS. The first line has how
+/// The frames from `from` to `to`, or all if those are the same, as elements and their CSS. The first line has how
 /// many elements there are, how many times the picture they cover, and where a loop and what plays once stand still
 /// for somebody who wants less motion. The elements are the second line. All names in it start with `name`.
-pub fn sheet(h: u64, name: [u8], first: f32, last: f32, most: u32) -> i32 {
+pub fn sheet(h: u64, name: [u8], from: f32, to: f32, most: u32) -> i32 {
     with_job(h) { mut j =>
-        if j.slots { return unfit(mut j, "it has slots, which scripts fill") }
+        if j.anim.slots.any() { return unfit(mut j, "it has slots, which scripts fill") }
         if prepared(mut j) is .Some(reason) { return unfit(mut j, reason) }
-        let (first, last) = if last > first { (first.max(j.anim.comp.in_point), last.min(j.anim.comp.out_point)) } else { (j.anim.comp.in_point, j.anim.comp.out_point) }
-        let name = std.text.from_utf8_lossy(name)
+        let (first, last) = if to > from { (from.max(j.anim.comp.in_point), to.min(j.anim.comp.out_point)) } else { (j.anim.comp.in_point, j.anim.comp.out_point) }
+        let start = std.text.from_utf8_lossy(name)
         let problem = ""
         // Without what nobody sees there is less to follow. But something that loses its parts one by one on the way
         // out seems to change.
         for beyond in [0u32, dlist.BEYOND] {
-            match (move try sheet_of(mut j, name, first, last, most, beyond)) {
+            match (move try sheet_of(mut j, start, first, last, most, beyond)) {
                 .Ok(text) => return answer(mut j, text)
                 .Err(sheets.Unfit { reason }) => if problem.is_empty() { problem = reason }
             }
@@ -273,20 +261,6 @@ priv fn side(x: f32) -> u32 { std.num.max<f32>(x.round(), 1.0).to_u32() }
 priv fn kind_of(data: [u8]) -> str {
     if data.len() < 12 { return "image/png" }
     match data[0] { 0xFF => "image/jpeg", 'G' => "image/gif", 'R' => "image/webp", '<' => "image/svg+xml", 0 => "image/avif", _ => "image/png" }
-}
-
-/// Compiles. The output is the file, or the reason why there is none.
-pub fn write(h: u64) -> i32 {
-    with_job(h) { mut j =>
-        if j.slots { return unfit(mut j, "it has slots, which take the parser") }
-        match (move try compile.write(j.anim.comp, j.anim.settings, j.pictures)) {
-            .Ok(file) => {
-                j.out = move file
-                j.out.len().to_i32()
-            }
-            .Err(compile.Unfit { reason }) => unfit(mut j, reason)
-        }
-    }
 }
 
 priv fn unfit(mut j: Job, reason: str) -> i32 {

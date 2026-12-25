@@ -6,17 +6,13 @@ export const FX = 2
 /** Text layers. */
 export const TEXT = 4
 /** Archives and compressed files. */
-export const ZIP = 136
+export const ZIP = 8
 /** Rare effects: wipes, strokes along masks, gradients and those that move pixels. */
 export const WARP = 16
 /** After Effects expressions. */
 export const EXPR = 32
 /** Decoded images: which are needed, how large, and drawing them. Glyphs with colors are images too. */
 export const IMAGES = 64
-/** Lottie JSON. Everything needs it that is not compiled, which a URL says at its end and data at its start. */
-export const PARSE = 128
-/** Compiled animations. */
-export const BINARY = 256
 
 /** In the order of their bits, and written out one by one: bundlers look for exactly this expression. */
 export const moduleUrls = {
@@ -27,8 +23,6 @@ export const moduleUrls = {
   warp: new URL('./warp.wasm', import.meta.url),
   expr: new URL('./expr.wasm', import.meta.url),
   images: new URL('./images.wasm', import.meta.url),
-  parse: new URL('./parse.wasm', import.meta.url),
-  binary: new URL('./binary.wasm', import.meta.url),
 }
 
 /** What a file that needs the module seems to have in it, or in its URL. */
@@ -40,6 +34,4 @@ export const hints: { [K in keyof typeof moduleUrls]?: RegExp } = {
   warp: /"ty":\s*(8|2[267])\b|"ADBE (Ramp|Stroke|Linear|Ven|Corner|Tile|Bulge)/,
   expr: /"x":\s*"[^"]/,
   images: /"p":\s*"[^"]/,
-  parse: /^(?![\xb1\xb2]|[^{]*\.blo([?#]|$))[^]/,
-  binary: /^[\xb1\xb2]|\.blo([?#]|$)/,
 }

@@ -4,9 +4,9 @@
  *     node test/page-cost.ts FILE.json ...
  *     LIGHTHOUSE=/path/to/node_modules/lighthouse node test/page-cost.ts FILE.json ...
  *
- * The same page is built with Vite in several ways: with an empty box, the live player, compiled animations
- * without and with their picture and with `priority`, both builds of lottie-web, and if asked for with `css`
- * an animation that only CSS moves. Variants take turns. As in the player's load-cost.ts,
+ * The same page is built with Vite in several ways: with an empty box, the live player as somebody would use it
+ * without the plugin, with a picture of the first frame, that with `priority`, an animation that only CSS moves, and
+ * both builds of lottie-web. Variants take turns. As in the player's load-cost.ts,
  * the server is slow by itself and the browser shares its cores with busy loops, since Chromium slows neither
  * workers nor their network down. HEAVY=1 gives the page a stylesheet, a script and a main image of its own, as
  * most have, for the variants with `priority` to compete with. By default all responses share the line, as with
@@ -34,7 +34,7 @@ const H2 = !!process.env.H2
 const HEAVY = !!process.env.HEAVY
 const [RTT, KBIT, CPU] = SLOW ? [150, 1600, 4] : [0, 0, 1]
 const CORES = 4
-const variants = (process.env.VARIANTS ?? 'none,live,compiled,priority,picture,picture-priority,lottie,lottie-light').split(',')
+const variants = (process.env.VARIANTS ?? 'none,live,picture,picture-priority,css,lottie,lottie-light').split(',')
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 const temp = mkdtempSync(join(tmpdir(), 'page-cost-'))
@@ -121,7 +121,6 @@ lottie.loadAnimation({ container: document.querySelector('.box'), renderer: 'svg
       none: ['', '', '', []],
       tiny: [tiny(0), '', '', []],
       live: [tag.replace('./file.json', './file-as-it-is.json'), 'main.js', element, []],
-      compiled: [tag, '', '', [bloddie({ css: false, still: false })]],
       picture: [tag, '', '', [bloddie({ css: false })]],
       priority: [tag.replace(' autoplay', ' priority autoplay'), '', '', [bloddie({ css: false, still: false })]],
       'picture-priority': [tag.replace(' autoplay', ' priority autoplay'), '', '', [bloddie({ css: false })]],

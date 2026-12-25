@@ -18,8 +18,8 @@ priv struct Sign {
     same: Vec<f32>
     /// The opacity of what is not in a group.
     tops: Vec<f32>
-    /// Whether it sees what is below it.
-    blends: bool
+    /// How it is mixed with what is below it, if that is not in it.
+    blend: dlist.Blend
     /// What keeps it from being an element.
     problem: str
 }
@@ -94,7 +94,7 @@ priv fn is_cut(l: dlist.List, r: Run) -> bool {
         let to = end_of(l, i)
         match l.ops[to] {
             .PopMatte { .. } | .PopMap { .. } => return true
-            .Fill { blend, .. } | .Image { blend, .. } | .Pop { blend, .. } => { if blend == .DstIn || blend == .DstOut || blend == .Atop || blend == .Xor { return true } }
+            .Fill { blend, .. } | .Image { blend, .. } | .Pop { blend, .. } => { if cuts(blend) { return true } }
             _ => {}
         }
         i = to + 1
@@ -113,7 +113,8 @@ priv fn has_group(l: dlist.List, r: Run) -> bool {
 
 /// Takes off what is around everything in every shot. What is only around it in some of them says that the rest is
 /// not there now, except for groups, which are left out at full opacity. Answers the opacity of those.
-priv fn peel(shots: Vec<Shot>, mut runs: Vec<Run>) -> Vec<f32> {
+/// `alone`: something in it is mixed with what is below, but only as far as that is in it, too.
+priv fn peel(shots: Vec<Shot>, mut runs: Vec<Run>, mut alone: bool) -> Vec<f32> {
     let fade: Vec<f32> = [if r.to > r.from { 1.0 } else { 0.0 } for r in runs]
     while true {
         for i in 0..runs.len() { while is_open(shots[i].list, runs[i]) { runs[i] = Run { from: runs[i].from + 1, to: runs[i].to - 1 } } }
@@ -136,6 +137,7 @@ priv fn peel(shots: Vec<Shot>, mut runs: Vec<Run>) -> Vec<f32> {
             if !layers {
                 let .Some(k) = group_of(shots[i].list, r) else { continue }
                 fade[i] *= k
+                if mixes(shots[i].list, Run { from: r.from + 1, to: r.to - 1 }) { alone = true }
             }
             runs[i] = Run { from: r.from + 1, to: r.to - 1 }
         }
@@ -169,8 +171,10 @@ priv fn sign_ramp(mut s: Sign, l: dlist.List, inv: geom.Mat, stops: dlist.Span) 
     for p in [geom.ORIGIN, geom.vec2(1.0, 0.0), geom.vec2(0.0, 1.0)] { s.pts.push(m.apply(p)) }
 }
 
+priv fn new_sign() -> Sign { Sign { hash: 1, pts: [], lens: [], same: [], tops: [], blend: .Normal, problem: "" } }
+
 priv fn sign(l: dlist.List, run: Run) -> Sign {
-    let s = Sign { hash: 1, pts: [], lens: [], same: [], tops: [], blends: false, problem: "" }
+    let s = new_sign()
     // Which open clips are only there to say something.
     let quiet: Vec<bool> = []
     let depth: u32 = 0
@@ -232,9 +236,51 @@ priv fn sign(l: dlist.List, run: Run) -> Sign {
 
 priv fn sign_draw(mut s: Sign, alpha: f32, blend: dlist.Blend, depth: u32) {
     if blend != .Normal { s.hash = mixed(s.hash, 100 + code(blend)) }
-    if depth > 0 { s.same.push(alpha); return }
+    if depth > 0 || cuts(blend) { s.same.push(alpha); return }
     s.tops.push(alpha)
-    s.blends = s.blends || blend != .Normal
+    if blend != .Normal { s.blend = blend }
+}
+
+/// Whether it changes what is in the same layer instead of adding to it.
+priv fn cuts(b: dlist.Blend) -> bool { b == .DstIn || b == .DstOut || b == .Atop || b == .Xor }
+
+/// What takes something away from all before it in a layer.
+@derive(Copy)
+priv struct Cut { whole: Run, inside: Run, matte: dlist.Matte }
+
+/// The last of them in a run.
+priv fn cut_of(l: dlist.List, r: Run) -> Option<Cut> {
+    let last: Option<Cut> = .None
+    let i = r.from
+    while i < r.to {
+        let to = end_of(l, i)
+        let whole = Run { from: i, to: to + 1 }
+        match l.ops[to] {
+            .PopMatte { mode } => last = .Some(Cut { whole, inside: Run { from: i + 1, to }, matte: mode })
+            .Fill { blend, .. } | .Image { blend, .. } | .Pop { blend, .. } => {
+                if blend == .DstIn { last = .Some(Cut { whole, inside: whole, matte: .Alpha }) }
+                if blend == .DstOut { last = .Some(Cut { whole, inside: whole, matte: .AlphaInverted }) }
+            }
+            _ => {}
+        }
+        i = to + 1
+    }
+    last
+}
+
+/// Whether something in the run, but not in a layer of its own, is mixed with what is below it.
+priv fn mixes(l: dlist.List, r: Run) -> bool {
+    let i = r.from
+    while i < r.to {
+        if l.ops[i] is .PushClip { .. } || l.ops[i] is .PopClip { i += 1; continue }
+        let to = end_of(l, i)
+        match l.ops[to] {
+            .Fill { blend, .. } | .Image { blend, .. } | .Pop { blend, .. } => { if blend != .Normal && !cuts(blend) { return true } }
+            _ => {}
+        }
+        i = to + 1
+    }
+    false
 }
 
 priv fn code(b: dlist.Blend) -> u64 {

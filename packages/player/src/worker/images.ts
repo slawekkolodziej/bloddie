@@ -115,8 +115,6 @@ function blobOf(engine: Engine, { blobs, file, base }: Host, id: number, index: 
   let { text } = engine.text(id, Text.Image, index)
   const [, , at, length] = new Uint32Array(engine.numbers(4).buffer)
   if (length) {
-    // Compiled animations have the image itself there. The browser sees what kind it is.
-    if (COMPILED && file[0] === 0xb1) return (blobs[index] = new Blob([file.subarray(at, at! + length) as Uint8Array<ArrayBuffer>]))
     text = new TextDecoder().decode(file.subarray(at, at! + length))
     if (text.includes('\\')) text = JSON.parse(`"${text}"`)
   }

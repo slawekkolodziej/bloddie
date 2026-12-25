@@ -11,15 +11,11 @@ pub const FX: u32 = 2
 /// Text layers.
 pub const TEXT: u32 = 4
 /// Archives and compressed files.
-pub const ZIP: u32 = 136
+pub const ZIP: u32 = 8
 /// Rare effects: wipes, strokes along masks, gradients and those that move pixels.
 pub const WARP: u32 = 16
 /// After Effects expressions.
 pub const EXPR: u32 = 32
 /// Decoded images: which are needed, how large, and drawing them. Glyphs with colors are images too.
 pub const IMAGES: u32 = 64
-/// Lottie JSON. Everything needs it that is not compiled, which a URL says at its end and data at its start.
-pub const PARSE: u32 = 128
-/// Compiled animations.
-pub const BINARY: u32 = 256
-pub const ALL_MODULES: u32 = 511
+pub const ALL_MODULES: u32 = 127

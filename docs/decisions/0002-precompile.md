@@ -1,163 +1,103 @@
-# 0002: Compile animations at build time, next to the live player
+# 0002: What a build step does: first pictures and CSS, no format of our own
 
-Experiment, 2026-12-24. The format, the first picture and the Vite plugin are done; more work at build time and
-SVG layers are not.
+Decided 2026-12-24. `packages/vite` is a Vite plugin that needs no change to the player: `engine.wasm`, its modules and
+all of the player's JavaScript are the same bytes with and without it.
 
 ## Decision
 
-A build step turns a Lottie file into a `.blo` file that the same engine and worker draw. It replaces the
-parser (14.8 KB gzip) with a reader (7.6 KB) and the JSON with something smaller. Evaluation, rasterizing
-and every resolution-dependent choice stay at run time, so a compiled animation is as responsive as a live one.
+For each animation the plugin does one of two things:
 
-- **`blood/binary`** reads, **`blood/compile`** writes, **`blood/precompile`** is both plus the parser as wasm for
-  Node, with `packages/vite/src/compile.ts` around it. No native binary, no install script.
-- **The format** is a walk of `model.Comp` without loss. Integers are sorted by meaning into 89 lanes, which
-  deflate well; numbers are multiples of a decimal grid where that gives back the same `f32`, and raw bits
-  otherwise. Repeated properties, shape lists, transforms and easings are written once. Names go unless there
-  are expressions, which can ask for them. Files are deflated by us, so a host needs no setting for the type.
-- **A file only fits its version**: magic, version and a checksum of the content. Anything else is an error
-  with a message. Indices are valid by construction, sizes and depth are bounded, and every loop is paid for in
-  bytes of the file.
-- **Two cores from one build**: `engine.wasm` has the parser merged in; `lean.wasm` is for pages with only
-  compiled animations. Modules fit both.
-- **Files with slots stay Lottie**: a slot value is Lottie JSON and takes the parser.
+- **CSS**, where the file only moves, turns, scales and fades things and that is cheap: still `<svg>` elements that CSS
+  moves. No script, no wasm.
+- **The engine** otherwise, with the original file under a hashed name, and where it fits a picture of the first frame.
+  `priority` on the element adds a script to the head that starts the downloads.
 
-## Challenged, and dropped
+`blood/still` writes a frame as SVG, `blood/sheets` finds what moves as one piece, and `blood/precompile` is both with the
+parser and the evaluator as wasm for Node. There is one interpretation of a Lottie file: that of the engine. Two switches
+in the evaluator (`dlist.PENS` and `dlist.BEYOND`) keep lines as lines and what leaves the picture whole; they are off,
+and leave no trace, in the engine.
 
-| Idea | Why not |
-|---|---|
-| An engine tree-shaken for each animation | The user measured it before this started: not worth it |
-| A range coder | Smaller alone, but slower to read and no smaller once compared with deflated lanes |
-| Rounding coordinates to a tolerance | Saves about nothing over exact grids, and would show at large sizes |
-| The parser as its own file on live pages | 80 to 90 ms slower on a throttled network: it competed with the animation |
+## What a page gets
 
-## Measurements
+`packages/vite/test/page-cost.ts`: a page with 28 KB of its own code and a 70 KB photo above the animation, 4x CPU,
+1.6 Mbps, 150 ms, medians of 7, in ms. "Prioritized" is an HTTP/2 host that sends what is urgent first, "even" shares
+the line. KB are those over the page without an animation.
 
-352 website files, the holdout excluded. Sizes in KB, quantiles of each column on its own.
+| 1.5 KB file | paint, prioritized | moves | paint, even | moves | main thread, playing | KB | requests |
+|---|---|---|---|---|---|---|---|
+| no animation | 780 | | 788 | | | | |
+| live | 832 | 1309 | 844 | 1228 | 0 ms/s | 83 | 3 |
+| live, picture | 492 | 1377 | 656 | 1283 | 0 | 85 | 3 |
+| live, picture, `priority` | 496 | 1014 | 824 | 1400 | 0 | 85 | 3 |
+| CSS | 792 | 514 | 824 | 643 | 0 | 1.7 | 0 |
+| lottie-web | 1188 | 1130 | 1196 | 1482 | 20 | 76 | 1 |
+| lottie-web light | 1048 | 924 | 1052 | 1172 | 17 | 47 | 1 |
 
-| | p25 | p50 | p75 | p90 | sum |
-|---|---|---|---|---|---|
-| Lottie, gzip | 2.6 | 22.7 | 112.1 | 436.1 | 52.78 MB |
-| Lottie, brotli | 2.2 | 20.4 | 101.3 | 432.6 | 49.68 MB |
-| Compiled, as sent | 1.5 | 12.1 | 66.9 | 303.4 | 44.57 MB |
-| Whole page live, gzip | 90.4 | 125.3 | 222.0 | 538.2 | 86.28 MB |
-| Whole page compiled, gzip | 79.4 | 108.6 | 171.6 | 413.2 | 75.37 MB |
-| Whole page live, brotli | 79.8 | 109.2 | 194.5 | 522.1 | 79.21 MB |
-| Whole page compiled, brotli | 70.1 | 97.4 | 153.7 | 393.6 | 69.92 MB |
+| 24 KB file with an image | paint, prioritized | moves | paint, even | moves | main thread, playing | KB | requests |
+|---|---|---|---|---|---|---|---|
+| live | 824 | 1760 | 820 | 1564 | 0 ms/s | 137 | 6 |
+| live, picture | 944 | 1955 | 896 | 1707 | 0 | 154 | 7 |
+| live, picture, `priority` | 1592 | 1350 | 1612 | 1805 | 0 | 154 | 7 |
+| CSS | 864 | 525 | 900 | 725 | 0 | 17 | 1 |
+| lottie-web | 1308 | 1303 | 1200 | 1655 | 19 | 99 | 1 |
+| lottie-web light | 1152 | 1134 | 1044 | 1318 | 14 | 70 | 1 |
 
-The page is JavaScript, wasm with the modules the file needs, and data. 207 files need only the core.
+"Paint" is the largest contentful paint. Layout shift is 0 except for 0.002 with lottie-web. In the first table the
+picture itself is the largest paint, which is why it is so early.
 
-First animated frame in Chromium at 4x CPU, 1.6 Mbps and 150 ms, the best of 9 runs taking turns. `main` is the
-player without this work:
+Where it does not help:
 
-| File | main | live | compiled | page live | page compiled |
-|---|---|---|---|---|---|
-| p25 | 637 ms | 639 | 598 | 82.2 KB | 74.8 |
-| p50, needs `expr` | 809 | 808 | 777 | 118.5 | 110.9 |
-| p75 | 993 | 1013 | 872 | 107.2 | 86.3 |
-| p90 | 1505 | 1507 | 1018 | 206.4 | 151.3 |
-| one large image | 1876 | 1902 | 1631 | 227.8 | 218.3 |
-| several modules | 976 | 968 | 821 | 133.8 | 116.0 |
+- A picture makes the animation move 55 to 195 ms later than without one: it is on the page first, and with images in it
+  the image travels twice. What it gives is something to see at the first paint.
+- `priority` is for hosts that send what is urgent first. On the others it makes both numbers worse.
 
-Main-thread time is 31 to 56 ms in all of them, without a pattern: the work was in the worker already.
-Compiled pages make up to one request more, for the reader.
-
-Correctness: live and compiled pixels are equal in all 2,939 files of the corpus that compile, of 2,980, at six
-canvas sizes from 100 to 1600 pixels wide and four frames. The other 41 have slots. 339,065 damaged files
-with a repaired checksum were drawn without a trap.
-
-## Where it does not help
-
-- **Small files**: the core is most of the page. Half the pages shrink by 9% or less.
-- **Files with images** (104 of 352): images are compressed already. Against brotli they come to 37.1 MB
-  instead of 36.5 MB, and only recompressing the images could change that.
-- **Main-thread time**, as above.
-- 14 files are larger than their brotli JSON, 1 is larger than its gzip JSON.
-
-The live player pays 0.5 KB in the core and 0.3 KB in the worker for both kinds sharing them.
-
-## Next
-
-The core is the floor of about 70 KB that this format cannot go below. What gets under it is a first picture
-that needs no engine, and SVG layers for simple files. Before that, expressions turned into keyframes save
-the most of any build step: `expr` is 34 KB for files that often only loop.
+The player used to wait for the page to be idle when there was a picture. Since it asks for its files last anyway, that
+gained 40 ms of paint and cost 320 ms of motion and one request, so it is gone.
 
 ## The first picture
 
-`blood/still` writes the display list of one frame as SVG, and the plugin puts it into the page as an `<img>` in the
-element. An `<img>` and not inline `<svg>`: `object-fit` and `object-position` are exactly the player's `fit` and `align`,
-it is one node, its ids cannot clash, and it counts for LCP, which a canvas and inline SVG do not.
+An `<img>` in the element, and not inline `<svg>`: `object-fit` and `object-position` are exactly the player's `fit` and
+`align`, it is one node, its ids cannot clash, and it counts for the largest paint, which a canvas does not.
 
-- **264 of 352** website files get one; the median is 1.0 KB gzip, p75 4.7, p90 15.0. The others have images above
+- **264 of 352** website files can have one; the median is 1.0 KB gzip, p75 4.7, p90 15.0. The others have images above
   30,000 bytes (74), images elsewhere (8), an effect SVG lacks (5) or text in a font (1). Two are above 40,000 bytes,
   which is the limit. Up to 4,096 bytes it is part of the HTML, above that a file.
 - **It matches**: at 500 px the mean difference to the engine is 0.18 of 255 at the median and 0.74 at p95. That is
-  antialiasing. Over all 2,600 pictures of the corpus no file is visibly off in Chromium.
-- **The swap**: the canvas lies over the picture and draws the same frame, standing still. The worker says when that
-  frame is presented, two animation frames later the picture is hidden, and only then the animation plays. Without
-  the two frames 8 of 80 runs flickered; with them none of 80.
-- **Less motion**: with a picture there, nothing is downloaded until `play()`.
+  antialiasing.
+- **The swap** is in `packages/vite/src/element.ts` (0.9 KB) and only uses what the player offers everybody. The canvas
+  lies over the picture. The player goes to the same frame and plays at a hundredth of its speed; the first `frame` event says
+  that it has drawn, two animation frames later the picture is hidden, and then the speed is what it should be. Not
+  one of 25 recordings of every frame shows neither or both.
 
-The runtime for this is the player built once more with `COMPILED` set (`packages/vite/dist/runtime`), and the plugin
-makes it the only player of the page. So all animations share one worker and one core: `lean.wasm` if everything
-near the viewport is compiled when the worker starts, which gets the parser as a module if something else comes later,
-and `engine.wasm` otherwise.
+- **Less motion.** Who asks for that sees the picture and nothing else is downloaded: no engine, no worker, no file, also
+  not with `priority`. The first script that uses the player starts it, and so does turning the setting off. An element
+  without a picture loads as before.
 
-## What it does to a page
+## CSS
 
-`packages/vite/test/page-cost.ts`: a page with 28 KB of its own code and a 70 KB photo above the animation, 4x CPU,
-1.6 Mbps, 150 ms, medians of 5 to 7. "Prioritized" is an HTTP/2 host that sends what is urgent first, "even" shares the line.
+`blood/sheets` compares the display lists of all frames, two for each, and finds what keeps its look under a map and an
+opacity. Each such thing is a `<div>` with a still `<svg>` in it, moved by `translate`, `rotate`, `scale` and `opacity`
+with as few keyframes and curves as stay within a quarter pixel at 1000. How the file makes things move does not
+matter, so parents, nested compositions and expressions are covered. Movement behind a clip, a mask or a matte that is a
+rectangle or an ellipse, with round corners or turned, still or moving, is in a box with `overflow: hidden` and
+`border-radius`. Blend modes are `mix-blend-mode`.
 
-| p25 file (2 KB) | LCP, prioritized | moves | LCP, even | moves | main thread |
-|---|---|---|---|---|---|
-| no animation | 772 ms | | 796 | | 16 ms |
-| live | 1192 | 1430 | 820 | 1207 | 43 |
-| compiled | 812 | 1382 | 828 | 1193 | 39 |
-| compiled, picture | 772 | 1718 | 792 | 1593 | 54 |
-| picture, `priority` | 848 | 1285 | 1236 | 1356 | 52 |
-| lottie-web | 1192 | 1076 | 1192 | 1485 | 92 |
-| lottie-web light | 1040 | 905 | 1044 | 1177 | 76 |
+**Which files.** 90 of 352 website files can be CSS, and 73 are by default. The others: a shape changes (67), a
+line is drawn or changes (59), effects (35), movement behind a shape that no box has (25), color (16), masks that change
+their shape (15), grow from almost nothing (9) or come and go (17), missing images (9), too many elements (8), other (2).
+The 17 that could be and are not are beyond a limit:
 
-- The picture is there with the first paint of the page, 470 to 630 ms. The animation then starts later than without
-  one, because it waits for the page to be idle.
-- 310 ms of LCP on prioritized hosts come from one word: the player asks for its files with `priority: 'low'`. The live
-  player does the same since then, and has an LCP of 812 and moves at 1282.
-- Lighthouse (mobile) gives all of them 100 on this page, and 98 to lottie-web when the slowness is real. The score
-  does not tell these apart; LCP and the main thread do.
-- Layout shift is 0 everywhere.
+| Limit | Why |
+|---|---|
+| 10 KB gzip for one, 30 KB for a page | It is in the HTML, in the way of everything, where the 80 KB of the engine are not |
+| 25 elements | Up to 22 elements CSS took less CPU than the engine in all 6 files measured, from 23 on in some (Chromium, no GPU) |
+| 8 times the area of the picture | Each element is a layer in memory; a canvas is one |
 
-`priority` starts the downloads with an inline script instead of preload links, and the page hands the responses to
-the worker. Safari does not give `as=fetch` preloads to `fetch()`: with links, WebKit made 14 requests instead of 7.
-`worker.js` is among them because browsers ask for worker scripts last: without it the p25 file moves 390 ms later.
+The median of the 73 adds 1.4 KB to the page and has 5 elements; p90 is 6.7 KB and 15.
 
-## Without an engine: elements that CSS moves
-
-A prototype for files in which things only move, turn, grow and fade. `blood/sheets` compares the display lists of all
-frames, two for each, and finds what keeps its look under a map and an opacity. Each such thing is a `<div>` with a
-still `<svg>` in it, moved by `translate`, `rotate`, `scale` and `opacity` with as few keyframes and curves as stay
-within a quarter pixel at 1000. How the file makes things move does not matter, so parents, nested compositions and
-expressions are covered. `compile(file, { elements: 'name' })` returns `html` and `css`; the plugin does not use it yet.
-
-- **80 of 352** website files qualify (23%): 55 without images and 25 with. The others: a shape changes (55), a line is
-  drawn or changes (53), movement behind a matte (49) or a mask (47), effects (33), color (12), missing images (9), blend
-  modes (6), too many elements (6), other (2).
-- **Size**, HTML and CSS of the 55, gzip: 1.1 KB at p25, 1.9 at the median, 10.2 at p90, at most about 28. The JSON is
-  often larger, but 21 of 55 are not smaller than it. There is nothing else to load.
-- **Match**: compared at 150, 500 and 1300 px in Chromium, and at 150 and 500 in Firefox and WebKit, no file is visibly
-  off. Small pictures are a bit softer, since browsers scale what they have drawn once.
-- **Responsive** by CSS alone. Lengths are parts of the box, `contain` and `cover` are one `min()` or `max()` of container
-  units, and both are within 0.2 px in all three browsers for containers from 120 to 1400 px.
-
-| slow page as above, photo and own code, prioritized | LCP | moves | bytes over the empty page |
-|---|---|---|---|
-| 1.5 KB file: elements | 772 ms | 481 ms | 1.4 KB |
-| compiled, picture, `priority` | 508 | 1281 | 78 |
-| live | 812 | 1277 | 84 |
-| lottie-web light | 1024 | 901 | 47 |
-| 46 KB file: elements | 792 | 512 | 21 |
-| compiled, picture, `priority` | 492 | 1382 | 99 |
-| live | 812 | 1588 | 128 |
-| lottie-web light | 1368 | 1387 | 92 |
+**Match.** All 90 compared with the engine at 150 and 700 px in Chromium, Firefox and WebKit: none is visibly off. Small
+ones are a bit softer. For every `fit` and `align` it is within half a pixel of the player, and in grids, flex rows and boxes
+of any size it takes the same room.
 
 **What runs where.** Recorded from the screen while the main thread was blocked for 2 s:
 
@@ -167,17 +107,74 @@ expressions are covered. `compile(file, { elements: 'name' })` returns `html` an
 | Chromium: `transform`, `opacity` | yes | yes | yes |
 | Firefox: all of them | yes | yes | yes |
 
-Linux WebKit stops everything, also a plain `<div>`, so it says nothing about Safari. Safari documents all of these as
-accelerated for boxes, and for parts of an SVG only with its new SVG engine. That is why everything is a `<div>`. It has
-to be tried on a real Safari.
+That is why everything is a `<div>`. WebKit on Linux stops everything, also a plain `<div>`, so it says nothing about Safari:
+`packages/vite/example/safari.html` is one file to open there. On an iPhone (iOS version not noted) all of it went on while
+blocked, and later the round boxes and blend modes as well, which also looked right. Not tried: Safari on a Mac.
 
-**Cost of playing**, 400 px at 2x, CPU of all Chromium processes in ms per second, without a GPU, so that drawing the
-layers counts as well: elements 16 to 52 for seven files and the engine 44 to 94; with 57 elements 118 against 98. The
-main thread takes below 1 for both and 19 to 40 with lottie-web. Layers take 4.5 to 9.5 MB, a canvas 0.7 to 3.
+The same for things that move behind something:
 
-What it cannot do: no `play()`, `seek()`, events, markers or themes, only what CSS has. Files that play once would need
-`forwards`, and starting when scrolled into view needs a script or `animation-timeline`. The HTML grows with it, so a file of
-20 KB delays the first paint of everything by 40 ms.
+| goes on while blocked | Chromium | Firefox |
+|---|---|---|
+| in `overflow: hidden` with `border-radius`, still, moving or turned | yes | yes |
+| `mix-blend-mode`, also in groups | yes | yes |
+| behind `mask-image`, or `clip-path` of any kind | yes | **no**, only `opacity` does |
 
-Two surprises worth keeping: WebKit takes percentages in `translate` from a box rounded to whole pixels, so moves are
-in `cqw`; and Firefox wants a space before a minus sign in `viewBox`.
+So there are no masks: with them 100 files could be CSS instead of 90. Five of the new ones took 36 to 92% of the
+engine's CPU in Chromium and 21 to 39% in Firefox. On Linux, WebKit without a GPU needs a whole core for any CSS animation, so its
+numbers say nothing.
+
+**Playing.** `loop`, counted loops, `speed`, `direction`, `bounce`, a `segment` in frames, `fit`, `align` and what a
+`.lottie` file says about itself are the same as in the player. Who wants less motion sees the frame that the player would
+show. The rest takes the engine, and the plugin says so: starting without `autoplay`, scripts that reach for the element,
+`on...` attributes, themes, slots, `fit="fill"`, a segment by the name of a marker, and a frame rate of its own.
+
+**Out of sight.**
+
+- Chrome 115 and Safari 26 pause it where it is, with a view timeline. Under a parent with `overflow: hidden` or in a
+  sideways scroller that timeline does not run, and the next line applies.
+- Elsewhere, Firefox included, nothing is drawn but the time goes on. So what plays only once would be over before anybody
+  gets there, and stays with the engine, unless `priority` says that it is visible at once.
+- In a hidden tab the time goes on as well.
+- Scripts from other hosts, and those that find the element by anything but its name, id or class, go unnoticed.
+
+Three surprises worth keeping: WebKit takes percentages in `translate` from a box rounded to whole pixels, so moves are
+in `cqw`; Firefox wants a space before a minus sign in `viewBox`; and a `<div>` with `contain-intrinsic-size` cannot get
+narrower than that in a grid, where a canvas can, so an empty `<svg>` gives the size.
+
+## Dropped
+
+### A format of our own
+
+A compiled file, `.blo`, that the same engine drew with a small reader in place of the parser. It worked, and is under
+the tag **`experiment/binary-format`** with its code, tests and measurements: pixels equal to live in all 2,939 corpus files
+that compiled, and 339,065 damaged files without a trap. It is not here because the gain on a typical page does
+not pay for a second core, a reader, a writer and a version to keep:
+
+| 352 website files, KB | p25 | p50 | p75 | p90 |
+|---|---|---|---|---|
+| Lottie, gzip | 2.6 | 22.7 | 112.1 | 436.1 |
+| Compiled | 1.5 | 12.1 | 66.9 | 303.4 |
+| Whole page live, gzip | 90.4 | 125.3 | 222.0 | 538.2 |
+| Whole page compiled | 79.4 | 108.6 | 171.6 | 413.2 |
+
+| First frame at 4x CPU, 1.6 Mbps, 150 ms | live | compiled |
+|---|---|---|
+| p25 file | 639 ms | 598 |
+| p50 | 808 | 777 |
+| p75 | 1013 | 872 |
+| p90 | 1507 | 1018 |
+
+Half the pages shrank by 9% or less, main-thread time did not change, and files with images gained nothing against
+brotli. It cost the live player 0.5 KB in the core and 0.3 KB in the worker. Large files without images are where it
+was good, so those are what to look at if it ever comes back.
+
+### Others
+
+| Idea | Why not |
+|---|---|
+| Minifying the JSON | Whitespace is gone already in the median file. Dropping names and defaults saves 6% of gzip there, 0.4 KB, and expressions and scripts can ask for names |
+| An engine tree-shaken for each animation | Measured before this started: not worth it |
+| Expressions turned into keyframes at build time | Only made sense with a format of our own |
+| A player built once more for pages with pictures | The public API of the usual one is enough |
+| Something against `worker.js` being downloaded twice with `priority` in WebKit | Seen in Playwright's sessions without a disk cache; with a normal profile it is downloaded once. It is 6 KB. A cure needs a change of the player |
+| `<link rel="preload" as="fetch">` for `priority` | Safari does not give those to `fetch()` and downloads the files again |

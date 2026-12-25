@@ -1,20 +1,20 @@
 /**
  * The Vite plugin. In a build, `<bloddie-player src="./hero.json">` in HTML becomes elements that only CSS moves if the
- * animation allows it. All others, and `import hero from './hero.json?bloddie'`, get a compiled file and, where that
- * works, a picture of the first frame. In development all play the source.
+ * animation allows it. All others, and `import hero from './hero.json?bloddie'`, stay what they are and get, where that
+ * works, a picture of the first frame.
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Plugin, ResolvedConfig, Rolldown } from 'vite'
-import type { Moment } from './compile.ts'
 import { moduleUrls } from '../../player/src/worker/modules.ts'
+import type { Moment } from './convert.ts'
 import { ends, needsEngine, segmentOf, write, type Attributes } from './elements.ts'
-import { css, picture, type CompiledAnimation } from './markup.ts'
+import { css, picture, type BuiltAnimation } from './markup.ts'
 import { dataUri, kb, prepare, type Limits, type Prepared } from './prepare.ts'
 import { codeOf, mention } from './scripts.ts'
 
-export type { CompiledAnimation } from './markup.ts'
+export type { BuiltAnimation } from './markup.ts'
 
 export interface BloddieOptions {
   /** `false` leaves out the pictures of first frames. */
@@ -42,8 +42,10 @@ const PAGE = 12_000
  */
 const CSS: CssLimits = { most: 10_240, page: 30_720, elements: 25, area: 8 }
 
-const names = Object.keys(moduleUrls)
-const runtime = fileURLToPath(new URL('../dist/runtime/', import.meta.url))
+/** What stands for `bloddie/element` in a page, and the player itself. */
+const element = fileURLToPath(new URL('../dist/element.js', import.meta.url))
+const player = fileURLToPath(new URL('.', import.meta.resolve('bloddie')))
+const ELEMENT = '/@bloddie/element'
 const QUERY = /\.(json|lottie)\?(.*&)?bloddie(&|$)/
 /** One that needs the player. */
 const PLAYER = /<bloddie-player(?![^>]*\sdata-css[\s>])/
@@ -137,23 +139,14 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
     name: 'bloddie',
     enforce: 'pre',
 
-    config: () => ({
-      resolve: {
-        // One player for the whole page, so that all animations share one worker and one engine.
-        alias: [
-          { find: /^bloddie$/, replacement: runtime + 'index.js' },
-          { find: /^bloddie\/element$/, replacement: runtime + 'element.js' },
-        ],
-      },
-      optimizeDeps: { exclude: ['bloddie', '@bloddie/vite'] },
-    }),
+    config: () => ({ optimizeDeps: { exclude: ['bloddie', '@bloddie/vite'] } }),
 
     configResolved(resolved) {
       config = resolved
       const { assetsInlineLimit: usual } = resolved.build
       // Inlined, the rarely needed parts of the worker would always be downloaded, a third larger.
       resolved.build.assetsInlineLimit = (path, content) =>
-        path.startsWith(runtime) ? false : typeof usual === 'function' ? usual(path, content) : content.length < usual
+        path.startsWith(player) ? false : typeof usual === 'function' ? usual(path, content) : content.length < usual
     },
 
     buildStart() {
@@ -162,9 +155,16 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
       reports.clear()
     },
 
+    // Pages are made here, and Rollup, which Vite had before version 8, only takes files for them from this moment on.
+    generateBundle: {
+      order: 'pre',
+      handler() {
+        emit = this as unknown as Rolldown.PluginContext
+      },
+    },
+
     async resolveId(id, importer) {
-      const own = /^\/@bloddie\/(client|element)$/.exec(id)
-      if (own) return `${runtime}${own[1]}.js`
+      if (id === ELEMENT || (id === 'bloddie/element' && importer !== element)) return element
       if (!QUERY.test(id)) return
       const [path, query] = id.split('?')
       const found = await this.resolve(path!, importer, { skipSelf: true })
@@ -179,7 +179,7 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
       // Who imports it may do anything with it, so CSS has to be asked for. How it plays is up to `markup()`.
       const wanted = forced(attributes)
       const it = await get(path, wanted ? { ...attributes, autoplay: '' } : { ...attributes, render: 'engine' })
-      const all: CompiledAnimation = { src: '', width: it.width, height: it.height }
+      const all: BuiltAnimation = { src: '', width: it.width, height: it.height }
       const build = config.command === 'build'
       let first = ''
       if (build) tell(path, it, wanted ? (it.elements ? undefined : it.elementsProblem) : 'an import has to ask for it with "&render=css"')
@@ -187,14 +187,14 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
         all.elements = placed(it, (ref) => `__VITE_ASSET__${ref}__`)
         return { code: `export default ${JSON.stringify(all)}`, moduleType: 'js' as const }
       }
-      if (build) all.src = `__VITE_ASSET__${file(it.name + it.extension, it.data)}__${it.hash}`
+      if (build) all.src = `__VITE_ASSET__${file(it.name + it.extension, it.data)}__`
       else first = `import src from ${JSON.stringify(`${path}?url`)}\n`
       if (it.still) {
         all.stillFrame = it.still.frame
         const inline = !build || it.still.size <= limits.inline
         all.still = inline ? dataUri(it.still.svg) : `__VITE_ASSET__${file(it.name + '.svg', it.still.svg)}__`
       }
-      if (it.still) first += `import ${JSON.stringify(runtime + '../still.css')}\n`
+      if (it.still) first += `import ${JSON.stringify(join(element, '../still.css'))}\n`
       return { code: `${first}export default { ...${JSON.stringify(all)}${build ? '' : ', src'} }`, moduleType: 'js' as const }
     },
 
@@ -209,14 +209,15 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
         const part = (name: string) => {
           // Vite bundles the worker once more, so its content is not that of ours.
           if (name === 'worker.js') return Object.keys(bundle ?? {}).filter((name) => /\bworker-[\w-]+\.js$/.test(name)).map(url)[0]
-          const source = readFileSync(runtime + name)
+          const source = readFileSync(player + name)
           const same = Object.values(bundle ?? {}).find((file) => file.type === 'asset' && source.equals(Buffer.from(file.source)))
           return same && url(same.fileName)
         }
         const styles = new Set<string>()
-        const hints = new Set<string | undefined>()
-        let compiled = true
-        let urgent = false
+        const urgent = new Set<string | undefined>()
+        const modules = new Set<string | undefined>()
+        /** Whether nothing urgent has to be downloaded for who wants less motion; see `rest` in element.ts. */
+        let restful = true
         let left = PAGE
         let result = ''
         let at = 0
@@ -230,8 +231,8 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
             at = match.index + match[0].length
             continue
           }
-          const animation: CompiledAnimation = { src: src!, width: it.width, height: it.height }
-          if (build) animation.src = url(emit.getFileName(file(it.name + it.extension, it.data))) + it.hash
+          const animation: BuiltAnimation = { src: src!, width: it.width, height: it.height }
+          if (build) animation.src = url(emit.getFileName(file(it.name + it.extension, it.data)))
           if (it.still) {
             animation.stillFrame = it.still.frame
             // Behind the hints, a picture in a file of its own would come late.
@@ -240,28 +241,25 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
             if (inline) left -= it.still.size
             animation.still = inline ? dataUri(it.still.svg) : url(emit.getFileName(file(it.name + '.svg', it.still.svg)))
           }
-          compiled &&= it.extension === '.blo'
           if (build && 'priority' in attributes) {
-            urgent ||= !it.still
-            hints.add(animation.src.replace(/#.*/, ''))
-            const needs = Number(it.hash.slice(1))
-            names.forEach((name, i) => needs & (1 << i) && hints.add(part(name + '.wasm')))
+            restful &&= !!it.still && 'autoplay' in attributes && attributes['reduced-motion'] !== 'ignore'
+            urgent.add(part('engine.wasm')).add(animation.src)
+            Object.keys(moduleUrls).forEach((name, i) => it.modules & (1 << i) && modules.add(part(name + '.wasm')))
           }
           let tag = match[0].replace(SRC, () => ` src="${animation.src}"`)
           if (!('width' in attributes || 'height' in attributes) && it.width) tag = tag.replace(/\s*>$/, ` width="${it.width}" height="${it.height}">`)
           result += html.slice(at, match.index) + tag + picture(animation, attributes)
           at = match.index + match[0].length
         }
-        // With other animations on the page, only the browser finds out which of the two cores it takes.
-        if (hints.size && compiled && !PLAYER.test(html.slice(at))) hints.add(part('lean.wasm'))
-        const urls = JSON.stringify([...hints].filter(Boolean)).replace(/</g, '\\u003c')
-        // With a picture there already, what the rest of the page still needs comes first.
-        const rank = urgent ? '' : ',{priority:"low"}'
+        const list = (urls: Set<string | undefined>) => JSON.stringify([...urls].filter(Boolean)).replace(/</g, '\\u003c')
         // Before any stylesheet, which scripts wait for. See `bloddieEarly` in the player's page.ts.
-        // The worker's script can only come from the HTTP cache. Browsers ask for it last, and all else waits for it.
         const worker = part('worker.js')
-        const first = worker ? `worker:fetch(${JSON.stringify(worker)}${rank}).then(r=>r.arrayBuffer())` : ''
-        const early = hints.size ? `<script>bloddieEarly={${first}};for(let u of${urls})bloddieEarly[u=new URL(u,document.baseURI).href]=fetch(u${rank})</script>` : ''
+        const first = worker ? `worker:fetch(${JSON.stringify(worker)}).then(r=>r.arrayBuffer())` : ''
+        // The worker finds modules in the HTTP cache. Safari does not while they are still on their way, and would
+        // download them again; it has no requestIdleCallback.
+        const late = modules.size ? `;if(self.requestIdleCallback)for(let u of${list(modules)})fetch(u)` : ''
+        const start = `bloddieEarly={${first}};for(let u of${list(urgent)})bloddieEarly[new URL(u,document.baseURI).href]=fetch(u)${late}`
+        const early = urgent.size ? `<script>${restful ? `if(!matchMedia('(prefers-reduced-motion:reduce)').matches){${start}}` : start}</script>` : ''
         result += html.slice(at)
         if (!PLAYER.test(result)) return result
         const style = `${early}<style>${css}</style>`
@@ -289,13 +287,12 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
         const build = config.command === 'build'
         let code: string | undefined
         let left = cssLimits.page
-        let pictures = 0
         let result = ''
         let at = 0
         for await (const { match, attributes, path, it } of tags(html, filename)) {
           let no = build ? objection(attributes, it, left) : ''
           if (no === undefined && !forced(attributes)) {
-            code ??= await codeOf(html, filename, config.publicDir, runtime, emit)
+            code ??= await codeOf(html, filename, config.publicDir, [element, player], emit)
             const name = mention(code, attributes)
             if (name) no = `a script mentions "${name}"`
           }
@@ -304,14 +301,11 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
             left -= it.elements!.size
             result += html.slice(at, match.index) + match[0].replace(/\s*>$/, ' data-css>')
             at = match.index + match[0].length
-          } else if (it.still && !('priority' in attributes)) pictures++
+          }
         }
         result += html.slice(at)
-        const players = result.match(new RegExp(PLAYER, 'g'))?.length
-        if (!players) return result
-        // Without a picture there is nothing to see until the player is there, so it should not wait.
-        const script = `/@bloddie/${players > pictures ? 'element' : 'client'}`
-        return { html: result, tags: [{ tag: 'script', attrs: { type: 'module', src: script }, injectTo: 'head' }] }
+        if (!PLAYER.test(result)) return result
+        return { html: result, tags: [{ tag: 'script', attrs: { type: 'module', src: ELEMENT }, injectTo: 'head' }] }
       },
     },
   }

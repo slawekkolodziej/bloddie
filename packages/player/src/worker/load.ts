@@ -2,7 +2,7 @@
 import { compile, get } from '../download.ts'
 import type { Given } from '../protocol.ts'
 import type { Core, Exports } from './engine.ts'
-import { hints, IMAGES, moduleUrls, PARSE, TEXT } from './modules.ts'
+import { hints, moduleUrls } from './modules.ts'
 
 const coreUrl = new URL('./engine.wasm', import.meta.url)
 
@@ -45,11 +45,7 @@ export function once<K, V>(kept: Map<K, Promise<V>>, key: K, make: () => Promise
   return promise
 }
 
-const load = (url: string) =>
-  once(compiled, url, async () => {
-    const early = COMPILED && ((await take(url)) as ArrayBuffer | undefined)
-    return early ? WebAssembly.compile(early) : compile(url)
-  })
+const load = (url: string) => once(compiled, url, () => compile(url))
 
 /** Modules of a `wasmUrl` of its own are next to that. */
 const urlOf = (part: Part, wasmUrl: string | undefined) => (wasmUrl ? new URL(`./${part}.wasm`, wasmUrl) : moduleUrls[part]).href
@@ -58,16 +54,11 @@ const urlOf = (part: Part, wasmUrl: string | undefined) => (wasmUrl ? new URL(`.
  * Starts the downloads that a file, or its URL, seems to need. The engine knows better, but only once it is
  * there itself. On a first visit this saves a round trip; later the modules are there already.
  */
-export function foresee(content: string, wasmUrl: string | undefined, lean: boolean) {
-  // The URL of a compiled animation can end with what it takes.
-  const known = COMPILED && Number(/\.blo#(\d+)$/.exec(content)?.[1])
-  parts.forEach((part, i) => {
-    // Only the lean core lacks the parser.
-    if ((part !== 'parse' || lean) && (known ? known & (1 << i) : hints[part]?.test(content))) load(urlOf(part, wasmUrl)).catch(() => {})
-  })
+export function foresee(content: string, wasmUrl: string | undefined) {
+  for (const part of parts) if (hints[part]?.test(content)) load(urlOf(part, wasmUrl)).catch(() => {})
   // Most text needs both.
-  if (known && known & TEXT || hints.text!.test(content)) loadFonts().catch(() => {})
-  if (known && known & IMAGES || hints.images!.test(content)) loadImages().catch(() => {})
+  if (hints.text!.test(content)) loadFonts().catch(() => {})
+  if (hints.images!.test(content)) loadImages().catch(() => {})
 }
 
 /** A new engine instance. */
@@ -79,7 +70,6 @@ export async function instantiate(wasmUrl: string | undefined): Promise<Core> {
   // else in every build, so a module from another one, out of some cache, must not fit.
   const build = new TextDecoder().decode(WebAssembly.Module.customSections(core, 'build')[0])
   return {
-    has: WebAssembly.Module.customSections(core, 'parse').length ? PARSE : 0,
     exports: exports as unknown as Exports,
     async extend(part) {
       const late = new Promise<never>((_, reject) => setTimeout(reject, MODULE_TIMEOUT_MS, new Error('timed out')))
@@ -88,25 +78,13 @@ export async function instantiate(wasmUrl: string | undefined): Promise<Core> {
   }
 }
 
-/** The byte before a compiled animation that is deflated: hosts do not compress files they do not know. */
-const PACKED = 0xb2
-
-export async function unpack(data: Uint8Array): Promise<Uint8Array> {
-  if (data[0] !== PACKED) return data
-  const packed = new Blob([data.subarray(1) as Uint8Array<ArrayBuffer>]).stream()
-  return new Uint8Array(await new Response(packed.pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer())
-}
-
 const files = new Map<string, Promise<Uint8Array>>()
 const users = new Map<string, number>()
 
 /** The bytes at a URL, downloaded once for all animations that hold them. Pair with `release`. */
 export function acquire(url: string): Promise<Uint8Array> {
   users.set(url, (users.get(url) ?? 0) + 1)
-  return once(files, url, async () => {
-    const bytes = new Uint8Array(((await take(url)) as ArrayBuffer | undefined) ?? (await (await get(url)).arrayBuffer()))
-    return COMPILED ? unpack(bytes) : bytes
-  })
+  return once(files, url, async () => new Uint8Array(((await take(url)) as ArrayBuffer | undefined) ?? (await (await get(url)).arrayBuffer())))
 }
 
 export function release(url: string) {

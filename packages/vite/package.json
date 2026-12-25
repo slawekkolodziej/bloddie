@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Compiles Lottie animations at build time, and puts their first frame into the page",
+  "description": "Vite plugin for Bloddie: animations as CSS where that is enough, and first frames that are there before any script",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -15,14 +15,14 @@
     },
     "./types": {
       "types": "./types.d.ts"
-    },
-    "./runtime/*": "./dist/runtime/*"
+    }
   },
   "files": [
     "dist",
     "types.d.ts"
   ],
   "peerDependencies": {
+    "bloddie": "workspace:*",
     "vite": ">=6"
   },
   "devDependencies": {

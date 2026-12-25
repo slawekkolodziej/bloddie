@@ -1,6 +1,5 @@
 /** Registers `<bloddie-player>`. The only module of the package that does something on import. */
 import { Player } from './index.js'
-import { begin, css, drop, stack } from './still.ts'
 import type { Fit, LiveOptions, PlayerOptions } from './types.ts'
 
 const number = (value: string) => (Number.isFinite(+value) ? +value : undefined)
@@ -88,18 +87,15 @@ export class BloddiePlayer extends Base {
   }
 
   connectedCallback() {
-    // Its elements are in the page, and a shadow root would hide them.
-    if (COMPILED && this.hasAttribute('data-css')) return
     if (!this.#canvas) {
       if (!sheet) {
         sheet = new CSSStyleSheet()
         // Not a <style>: that would need an exception in a strict Content-Security-Policy.
-        sheet.replaceSync(':host{display:block}:host([hidden]){display:none}canvas{display:block;width:100%;height:100%}' + (COMPILED ? css : ''))
+        sheet.replaceSync(':host{display:block}:host([hidden]){display:none}canvas{display:block;width:100%;height:100%}')
       }
       const root = this.attachShadow({ mode: 'open' })
       root.adoptedStyleSheets = [sheet]
       this.#canvas = root.appendChild(document.createElement('canvas'))
-      if (COMPILED) stack(this, this.#canvas)
       this.#reserve()
     }
     // Moving an element disconnects and connects it; the player survives that.
@@ -131,7 +127,6 @@ export class BloddiePlayer extends Base {
   }
 
   play() {
-    if (COMPILED && !this.player) this.#restart(true)
     this.player?.play()
   }
 
@@ -160,8 +155,7 @@ export class BloddiePlayer extends Base {
     if (width && height) canvas.style.aspectRatio = `${width} / ${height}`
   }
 
-  #restart(asked?: boolean) {
-    if (COMPILED && this.player) drop(this, this.#canvas!)
+  #restart() {
     this.player?.destroy()
     this.player = undefined
     const { src } = this
@@ -171,8 +165,7 @@ export class BloddiePlayer extends Base {
     if (preload) options.preload = preload
     if (/^(high)?$/.test(this.getAttribute('priority') ?? 'low')) options.priority = 'high'
     for (const name in live) if (this.hasAttribute(name)) Object.assign(options, read(name, this.getAttribute(name)))
-    const player = (COMPILED ? begin(this, this.#canvas, options, asked) : new Player(this.#canvas, options))!
-    if (COMPILED && !player) return
+    const player = new Player(this.#canvas, options)
     this.player = player
     player.on('ready', (info) => {
       this.#reserve()

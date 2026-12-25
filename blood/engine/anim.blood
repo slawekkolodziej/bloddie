@@ -46,10 +46,6 @@ pub struct Anim {
 
 pub fn Anim.load(data: [u8]) -> Anim fails { parse.Error } {
     let parse.Loaded { comp, warnings, assets, slots, settings, .. } = move parse.load(data)?
-    Anim.of(move comp, settings, move slots, move warnings, move assets)
-}
-
-pub fn Anim.of(move comp: model.Comp, settings: parse.Settings, move slots: parse.Slots, move warnings: model.Strings, move assets: Vec<parse.Asset>) -> Anim {
     let player = playback.Player.new(comp.in_point, comp.out_point, comp.fps)
     let images = Vec.filled<Shown>(comp.images.len(), Shown.new())
     Anim {

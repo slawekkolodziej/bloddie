@@ -1,13 +1,17 @@
 import { expect, test, type Page } from '@playwright/test'
-import { ends, needsEngine } from '../src/elements.ts'
+import { readFileSync } from 'node:fs'
+import { convert } from '../src/convert.ts'
+import { ends, needsEngine, write } from '../src/elements.ts'
+import { dataUri } from '../src/prepare.ts'
 import { mention } from '../src/scripts.ts'
+import { apart } from './pixels.ts'
 
 /** Where the box is, from the middle of the element with this id, and how wide the picture is. */
 const at = (page: Page, id: string) =>
   page.evaluate((id) => {
-    const box = document.querySelector(`#${id} svg`)!.parentElement!.getBoundingClientRect()
+    const box = document.querySelector(`#${id} div div div svg`)!.parentElement!.getBoundingClientRect()
     const all = document.querySelector(`#${id}`)!.getBoundingClientRect()
-    const picture = document.querySelector(`#${id}>div>div`)!.getBoundingClientRect()
+    const picture = document.querySelector(`#${id}>div>div>div`)!.getBoundingClientRect()
     return { x: (box.left + box.right - all.left - all.right) / 2, y: (box.top + box.bottom - all.top - all.bottom) / 2, width: picture.width, height: all.height }
   }, id)
 
@@ -50,10 +54,18 @@ test('it is where the player would draw it, for every fit and align and size', a
   }
 })
 
+test('it takes the room that the player would take, wherever it is', async ({ page }) => {
+  await page.goto('css/layout.html')
+  await expect.poll(() => page.evaluate(() => [...document.querySelectorAll<any>('bloddie-player:not([data-css])')].every((each) => each.player?.info))).toBe(true)
+  const sizes = await page.evaluate(() => [...document.querySelectorAll('section')].map((section) => [...section.querySelectorAll('bloddie-player')].map((each) => [each.getBoundingClientRect().width, each.getBoundingClientRect().height].map(Math.round))))
+  expect(sizes.length).toBe(6)
+  for (const [css, engine] of sizes) expect(css).toEqual(engine)
+})
+
 test('loops, speed and direction are those of the player', async ({ page }) => {
   await page.goto('css/plain.html')
   const timing = (id: string) => page.evaluate((id) => {
-    const t = document.querySelector(`#${id} svg`)!.parentElement!.getAnimations()[0]!.effect!.getComputedTiming()
+    const t = document.querySelector(`#${id} div div div svg`)!.parentElement!.getAnimations()[0]!.effect!.getComputedTiming()
     return [t.duration, t.iterations, t.direction, t.fill]
   }, id)
   expect(await timing('wide')).toEqual([2000, Infinity, 'normal', 'both'])
@@ -105,12 +117,54 @@ test('next to animations that need the engine it stays as it is', async ({ page 
   expect(Math.abs(wide.x)).toBeLessThan(0.5)
 })
 
+test('the player on the same page does not make it start again', async ({ page }) => {
+  await page.addInitScript(() => {
+    const seen = ((window as any).seen = new Set())
+    const look = () => {
+      for (const a of document.getAnimations()) if (/_k0$/.test((a as CSSAnimation).animationName) && document.querySelector('#wide')?.contains((a.effect as KeyframeEffect).target)) seen.add(a)
+      requestAnimationFrame(look)
+    }
+    look()
+  })
+  await page.goto('css/mixed.html')
+  await expect.poll(() => page.evaluate(() => !!document.querySelector('bloddie-player#engine')?.shadowRoot)).toBe(true)
+  await page.waitForTimeout(300)
+  expect(await page.evaluate(() => (window as any).seen.size)).toBe(1)
+})
+
 test('an import gets elements if it asks for them', async ({ page }) => {
   await page.goto('css/script.html')
-  await expect.poll(() => page.locator('#here svg').count()).toBe(1)
+  await expect.poll(() => page.locator('#here div div div svg').count()).toBe(1)
   expect(await page.locator('#here canvas').count()).toBe(0)
   await stop(page, 1000)
   expect((await at(page, 'here>*')).width).toBe(300)
+})
+
+test('what leaves the picture stays one thing', async () => {
+  const { elements, elementsProblem } = await convert(readFileSync(new URL('../example/cards.json', import.meta.url)), { elements: [] })
+  expect(elementsProblem).toBeUndefined()
+  expect(elements!.count).toBe(4)
+})
+
+test('round windows, still and moving, and colors that mix look as the engine draws them', async ({ page }) => {
+  const file = readFileSync(new URL('../example/windows.json', import.meta.url))
+  const { elements } = await convert(file, { elements: [] })
+  // Firefox moves nothing behind these without the main thread.
+  expect(elements!.css).not.toMatch(/mask|clip-path/)
+  const { styles, html } = write(elements!, { loop: '' })
+  const show = (inside: string) => page.setContent(`<!doctype html><style>body{margin:0;width:400px}img{display:block;width:400px}${styles.join('')}</style>${inside}`)
+  await page.setViewportSize({ width: 400, height: 400 })
+  // The discs are over each other in the second.
+  for (const frame of [0, 45, 100]) {
+    await show(`<bloddie-player data-css>${html}</bloddie-player>`)
+    // There is nothing to stop until it is drawn for the first time.
+    await page.waitForFunction(() => document.getAnimations().length > 5)
+    await stop(page, (frame / 60) * 1000)
+    await page.waitForTimeout(100)
+    const moving = await page.screenshot()
+    await show(`<img src="${dataUri((await convert(file, { still: { frame } })).still!.svg)}">`)
+    expect((await apart(page, moving, await page.screenshot())).visible, `frame ${frame}`).toBeLessThan(0.01)
+  }
 })
 
 test('what the engine is needed for', () => {

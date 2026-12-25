@@ -17,14 +17,7 @@ pub fn engine_new() -> u64 { engine_open() }
 pub fn have(h: u64, modules: u32) -> i32 { if add_modules(h, modules) is .Some(_) { 0 } else { BAD_ID } }
 
 pub fn load(h: u64, data: [u8]) -> i32 {
-    let reader = if binary.is_binary(data) { dlist.BINARY } else if parse.is_packed(data) { dlist.ZIP } else { dlist.PARSE }
-    let .Some(there) = add_modules(h, 0) else { return BAD_ID }
-    let missing = reader & ~there
-    if missing != 0 { return NEEDS - missing.to_i32() }
-    if reader == dlist.BINARY {
-        let binary.File { comp, settings } = move try { binary.read(data)? } catch { _ => return DAMAGED }
-        return anim_add(h, Anim.of(move comp, settings, parse.Slots.none(), model.Strings.new(), []))
-    }
+    if parse.is_packed(data) && (add_modules(h, 0) ?? 0) & dlist.ZIP == 0 { return NEEDS_ZIP }
     let anim = try { Anim.load(data)? } catch { e => return error_code(e) }
     anim_add(h, move anim)
 }
@@ -170,8 +163,6 @@ pub fn slot(h: u64, id: u32, name: [u8], json: [u8]) -> i32 {
 }
 
 priv fn set_slot(mut a: Anim, name: [u8], json: [u8]) -> i32 {
-    // The code for them is only there if there can be some.
-    if !a.slots.any() { return BAD_ARGUMENT }
     a.change()
     match (try a.slots.set(mut a.comp, name, json)) {
         .Ok(used) => if used { 0 } else { BAD_ARGUMENT },

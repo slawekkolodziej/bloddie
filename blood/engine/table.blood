@@ -10,12 +10,10 @@ namespace engine
 /// Checked out boxes answer this too: a trapped animation is gone.
 pub const BAD_ID: i32 = -1
 pub const NOT_LOTTIE: i32 = -2
-/// A compiled file that is damaged, or for another version.
-pub const DAMAGED: i32 = -3
 pub const TOO_BIG: i32 = -4
 pub const BAD_ARGUMENT: i32 = -5
-/// This less the modules it takes: [[load]] cannot begin without them.
-pub const NEEDS: i32 = -64
+/// The file is packed and the module that unpacks is not there yet.
+pub const NEEDS_ZIP: i32 = -6
 
 priv const MAX_ANIMS: u64 = 4096
 

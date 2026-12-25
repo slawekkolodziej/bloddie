@@ -77,7 +77,7 @@ pub fn part(l: dlist.List, from: u64, to: u64, area: geom.Rect, images: [str], p
                 let start = s.clips.pop() ?? ""
                 let inside = s.open.pop() ?? []
                 s.pen = .None
-                clip(mut s, start, inside)?
+                clip(mut s, start, inside)
             }
             .Push { .. } => {
                 s.open.push([])
@@ -85,7 +85,7 @@ pub fn part(l: dlist.List, from: u64, to: u64, area: geom.Rect, images: [str], p
             }
             .Pop { alpha, blend, fx, .. } => {
                 let _ = s.clips.pop() ?? ""
-                let inside = joined(s.open.pop() ?? [])?
+                let inside = joined(s.open.pop() ?? [])
                 if inside.is_empty() && blend != .DstIn { continue }
                 let start = ""
                 if fx.len > 0 {
@@ -95,18 +95,20 @@ pub fn part(l: dlist.List, from: u64, to: u64, area: geom.Rect, images: [str], p
                     add(mut s, "$start<g filter=\"url(#$id)\"$how>$inside</g>", blend)?
                     continue
                 }
-                add(mut s, "<g${opacity(alpha)}$MARK>$inside</g>", blend)?
+                // What blends in it sees nothing outside of it.
+                let own = if blend == .Normal && inside.contains("mix-blend-mode") { " style=\"isolation:isolate\"" } else { "" }
+                add(mut s, "<g${opacity(alpha)}$own$MARK>$inside</g>", blend)?
             }
             .PopMatte { mode } => {
                 let _ = s.clips.pop() ?? ""
-                let top = joined(s.open.pop() ?? [])?
-                cut(mut s, top, mode)?
+                let top = joined(s.open.pop() ?? [])
+                cut(mut s, top, mode)
             }
             .PopMap { .. } => fail Unfit { reason: "it moves pixels by the colors of another layer" }
         }
     }
     ids = s.ids
-    joined(s.open.pop() ?? [])?
+    joined(s.open.pop() ?? [])
 }
 
 priv fn everywhere(s: Writer) -> str { "filterUnits=\"userSpaceOnUse\" ${sides(s)}" }
@@ -140,15 +142,15 @@ priv fn append(mut s: Writer, text: str, blend: dlist.Blend) {
     s.open[last].push(Element { text: text.clone(), blend })
 }
 
-priv fn joined(all: Vec<Element>) -> str fails { Unfit } {
+priv fn joined(all: Vec<Element>) -> str {
     let s = ""
-    for e in all { s.push(e.text.replace(MARK, mode(e.blend)?)) }
+    for e in all { s.push(e.text.replace(MARK, mode(e.blend))) }
     s
 }
 
 /// Cuts elements to a clip that starts with `start`. A group is a layer in SVG, and what blends in it does not
 /// see what is below. So every element that blends is cut by itself.
-priv fn clip(mut s: Writer, start: str, inside: Vec<Element>) fails { Unfit } {
+priv fn clip(mut s: Writer, start: str, inside: Vec<Element>) {
     if start.is_empty() {
         for e in inside { append(mut s, e.text, e.blend) }
         return
@@ -171,11 +173,11 @@ priv fn clip(mut s: Writer, start: str, inside: Vec<Element>) fails { Unfit } {
 /// Puts `e` over what is there, or uses it to cut that.
 priv fn add(mut s: Writer, e: str, blend: dlist.Blend) fails { Unfit } {
     match blend {
-        .DstIn => cut(mut s, e.replace(MARK, ""), .Alpha)?
+        .DstIn => cut(mut s, e.replace(MARK, ""), .Alpha)
         // Masks are black, so on white they take away as much as they cover.
         .DstOut => {
             let id = name(mut s)
-            let below = joined(s.open.pop() ?? [])?
+            let below = joined(s.open.pop() ?? [])
             s.open.push([])
             append(mut s, "<mask id=\"$id\" ${whole(s)}>${white(s)}${e.replace(MARK, "")}</mask><g mask=\"url(#$id)\">$below</g>", .Normal)
         }
@@ -196,9 +198,9 @@ priv fn all_of(s: Writer) -> str {
 }
 
 /// Leaves what `top` allows of the elements before it.
-priv fn cut(mut s: Writer, top: str, mode: dlist.Matte) fails { Unfit } {
+priv fn cut(mut s: Writer, top: str, mode: dlist.Matte) {
     let id = name(mut s)
-    let below = joined(s.open.pop() ?? [])?
+    let below = joined(s.open.pop() ?? [])
     if below.is_empty() {
         s.open.push([])
         return
@@ -232,15 +234,20 @@ priv fn attribute(name: str, x: f32) -> str {
     s
 }
 
-priv fn mode(b: dlist.Blend) -> str fails { Unfit } {
-    let name = match b {
+priv fn mode(b: dlist.Blend) -> str {
+    let name = blend_name(b)
+    if name.is_empty() { "" } else { " style=\"mix-blend-mode:$name\"" }
+}
+
+/// What CSS calls it, if it has it.
+pub fn blend_name(b: dlist.Blend) -> str {
+    match b {
         .Multiply => "multiply", .Screen => "screen", .Overlay => "overlay", .Darken => "darken", .Lighten => "lighten"
         .ColorDodge => "color-dodge", .ColorBurn => "color-burn", .HardLight => "hard-light", .SoftLight => "soft-light"
         .Difference => "difference", .Exclusion => "exclusion", .Hue => "hue", .Saturation => "saturation", .Color => "color"
         .Luminosity => "luminosity", .Add => "plus-lighter"
-        _ => return ""
+        _ => ""
     }
-    " style=\"mix-blend-mode:$name\""
 }
 
 priv fn data(l: dlist.List, p: dlist.PathRef, ends: bool) -> str {

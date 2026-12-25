@@ -84,16 +84,16 @@ export class Stand {
     page.context().on('request', (request) => this.requests.push(new URL(request.url()).pathname))
   }
 
-  /** Opens an empty page with the library imported, or with `compiled` the one that plays compiled animations. `real` uses the shipped worker instead of the fake engine. */
-  async open({ real = false, compiled = false, path = '/page' } = {}) {
+  /** Opens an empty page with the library imported. `real` uses the shipped worker instead of the fake engine. */
+  async open({ real = false, path = '/page' } = {}) {
     await this.page.goto(path)
-    await this.page.evaluate(async ([real, compiled]) => {
-      const url = compiled ? '/runtime/index.js' : '/dist/index.js'
+    await this.page.evaluate(async (real) => {
+      const url = '/dist/index.js'
       window.bloddie = await import(url)
       window.players = []
       window.events = []
       if (!real) window.bloddie.configure({ workerUrl: '/fake/worker.js' })
-    }, [real, compiled])
+    }, real)
   }
 
   /** Adds a canvas with a player; `top` pushes it down the page. Answers its index. */

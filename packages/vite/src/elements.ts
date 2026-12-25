@@ -56,23 +56,29 @@ export function needsEngine(attributes: Attributes) {
 /** Whether it comes to an end. Only some browsers can wait with that until somebody sees it. */
 export const ends = (attributes: Attributes, settings: Settings) => playback(attributes, settings).loops > 0
 
-const box = 'bloddie-player[data-css]>div'
+const outer = 'bloddie-player[data-css]>div'
+const box = `${outer}>div`
+const stage = `${box}>div`
 /**
- * For all of them. The box is what the canvas is to the player, and the stage in it follows `fit` and `align`.
+ * For all of them. An empty picture gives the size, as the canvas does for the player: unlike a `<div>`, it can also be
+ * narrower than what is in it, say in a grid. The box over it is what `fit` and `align` refer to, and the stage in
+ * that follows them.
  *
  * Off screen, `content-visibility` stops the work but not the time. Where there are view timelines, everything
  * pauses at once, as in the player. All that has a name here has one that no page uses.
  */
 const base =
   ':where(bloddie-player){display:block}' +
-  `${box}{position:relative;overflow:hidden;width:100%;height:100%;container-type:size;content-visibility:auto}` +
-  `${box}>div{--w:min(100cqw,100cqh*var(--r));--x:.5;--y:.5;--n:infinite;--d:normal;--s:0;position:absolute;overflow:hidden;container-type:inline-size;aspect-ratio:var(--r);width:var(--w);left:calc((100cqw - var(--w))*var(--x));top:calc((100cqh - var(--w)/var(--r))*var(--y))}` +
-  `${box}>div div{position:absolute;animation-duration:var(--t);animation-timing-function:linear;animation-iteration-count:var(--n);animation-direction:var(--d);animation-fill-mode:both}` +
-  `${box} svg{position:absolute;width:100%;height:100%}` +
+  `${outer}{position:relative;width:100%;height:100%}` +
+  `${outer}>svg{display:block;width:100%;height:100%}` +
+  `${box}{position:absolute;inset:0;overflow:hidden;container-type:size;content-visibility:auto}` +
+  `${stage}{--w:min(100cqw,100cqh*var(--r));--x:.5;--y:.5;--n:infinite;--d:normal;--s:0;position:absolute;overflow:hidden;container-type:inline-size;aspect-ratio:var(--r);width:var(--w);left:calc((100cqw - var(--w))*var(--x));top:calc((100cqh - var(--w)/var(--r))*var(--y))}` +
+  `${stage} div{position:absolute;animation-duration:var(--t);animation-timing-function:linear;animation-iteration-count:var(--n);animation-direction:var(--d);animation-fill-mode:both}` +
+  `${stage} svg{position:absolute;width:100%;height:100%}` +
   `@supports(animation-timeline:view()){${box}{animation:bloddie-seen linear both;animation-timeline:view()}}` +
   '@keyframes bloddie-seen{0%,100%{--bloddie-seen:0}.1%,99.9%{--bloddie-seen:1}}' +
-  `@container style(--bloddie-seen:0){${box}>div div{animation-play-state:paused}}` +
-  `@media(prefers-reduced-motion:reduce){bloddie-player[data-css]:not([reduced-motion=ignore])>div>div div{animation-play-state:paused;animation-delay:calc(var(--t)*-1*var(--s))}}`
+  `@container style(--bloddie-seen:0){${stage} div{animation-play-state:paused}}` +
+  `@media(prefers-reduced-motion:reduce){bloddie-player[data-css]:not([reduced-motion=ignore])>div>div>div div{animation-play-state:paused;animation-delay:calc(var(--t)*-1*var(--s))}}`
 
 /** The styles, each of which a page needs once, and what goes into a `<bloddie-player data-css>`. */
 export function write(it: Elements, attributes: Attributes = {}): { styles: string[]; html: string } {
@@ -97,6 +103,6 @@ export function write(it: Elements, attributes: Attributes = {}): { styles: stri
   ]
   // As for the canvas: what the page says about the ratio comes before that of the file.
   const [w, h] = [Number(attributes.width) || it.width, Number(attributes.height) || it.height]
-  const html = `<div style="aspect-ratio:${w}/${h};contain-intrinsic-size:${w}px ${h}px"><div style="${style.filter(Boolean).join(';')}">${it.html}</div></div>`
+  const html = `<div><svg width="${w}" height="${h}" style="aspect-ratio:${w}/${h}"></svg><div><div style="${style.filter(Boolean).join(';')}">${it.html}</div></div></div>`
   return { styles: [base, it.css], html }
 }

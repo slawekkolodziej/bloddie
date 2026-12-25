@@ -1,20 +1,20 @@
 /**
  * Writes safari.html: one file to open in a real Safari, on a Mac and on an iPhone, since no other WebKit moves
- * layers the way Safari does. `pnpm build && node example/safari.mjs`
+ * layers the way Safari does. `pnpm build && pnpm build:vite && node example/safari.mjs`
  */
 import { readFileSync, writeFileSync } from 'node:fs'
-import { compile } from '../src/compile.ts'
+import { convert } from '../src/convert.ts'
 import { write } from '../src/elements.ts'
 import { dataUri } from '../src/prepare.ts'
 
 const styles = new Set()
 const files = {}
-for (const name of ['orbit', 'cards', 'hero']) {
+for (const name of ['orbit', 'cards', 'windows', 'hero']) {
   const source = readFileSync(new URL(`${name}.json`, import.meta.url))
-  const { elements, elementsProblem, firstFrame, lastFrame } = await compile(source, { elements: [] })
+  const { elements, elementsProblem, firstFrame, lastFrame } = await convert(source, { elements: [] })
   if (!elements) throw new Error(`${name}: ${elementsProblem}`)
   // What the engine draws at the moment at which the page can be stopped.
-  const { still } = await compile(source, { still: { frame: firstFrame + (lastFrame - firstFrame) * elements.rests[0] } })
+  const { still } = await convert(source, { still: { frame: firstFrame + (lastFrame - firstFrame) * elements.rests[0] } })
   files[name] = { elements, still }
 }
 const css = (name, attributes = {}, style = '') => {
@@ -36,7 +36,8 @@ const body = `<header>
 <main>
 <h2>1. Moving and pictures</h2>
 <p>Press “Stand still”. Then left and right must look the same. Press it again to go on.</p>
-<section class="pairs">${['orbit', 'cards', 'hero'].map(pair).join('')}</section>
+<p>In the third, waves and ball must never leave the round edges, and the two discs turn orange where they meet.</p>
+<section class="pairs">${['orbit', 'cards', 'windows', 'hero'].map(pair).join('')}</section>
 <h2>2. One file, any size</h2>
 <p>Turn the phone or resize the window. Nothing may be blurred, cut off or in the wrong place: the first is 48 px wide, the second fills its box and is cut on purpose, the third fits in with space around it.</p>
 <section class="sizes">${css('orbit', {}, 'width:48px')}${css('hero', { fit: 'cover' }, 'width:34%;height:220px')}${css('hero', {}, 'width:40%;height:220px;background:#e7eaf1')}</section>
@@ -55,8 +56,8 @@ block.onclick = () => { block.textContent = 'Blocked …'; setTimeout(() => { co
 stop.onclick = () => { stop.textContent = document.body.classList.toggle('still') ? 'Go on' : 'Stand still'; for (const each of document.querySelectorAll('bloddie-player')) each.innerHTML = each.innerHTML }`
 const page = `*{box-sizing:border-box}body{margin:0 auto;max-width:60rem;padding:1rem;font:1rem/1.5 system-ui,sans-serif;color:#1c2333;background:#fff}h1{margin:.5rem 0}h2{margin:2rem 0 0}figure{margin:0}img{display:block;width:100%;height:auto}figcaption{color:#5b6478;font-size:.85rem}
 .bar{position:sticky;top:0;z-index:9;display:flex;gap:.5rem;align-items:center;padding:.5rem 0;background:#fff}button{font:inherit;padding:.6rem .8rem;border:0;border-radius:.5rem;background:#1c2333;color:#fff}.track{position:relative;flex:1;height:2rem;overflow:hidden}.track i{position:absolute;top:.25rem;width:1.5rem;height:1.5rem;margin-left:-.75rem;background:#8a93a6}
-.pairs{display:grid;grid-template-columns:1fr 1fr;gap:1rem}.sizes{display:flex;gap:1rem;align-items:flex-start}.gap{height:160vh;color:#5b6478}
-.still bloddie-player>div>div div{animation-play-state:paused!important;animation-delay:calc(var(--t)*-1*var(--s))!important}`
+.pairs{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1rem}.sizes{display:flex;gap:1rem;align-items:flex-start}.gap{height:160vh;color:#5b6478}
+.still bloddie-player>div>div>div div{animation-play-state:paused!important;animation-delay:calc(var(--t)*-1*var(--s))!important}`
 writeFileSync(new URL('safari.html', import.meta.url), `<!doctype html>
 <!-- Made by safari.mjs. -->
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bloddie in Safari</title>

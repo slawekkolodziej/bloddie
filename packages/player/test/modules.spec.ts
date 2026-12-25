@@ -6,7 +6,7 @@ const cut = '/corpus/android/lottiefiles/a_mountain.json'
 const shadow = '/corpus/android/lottiefiles/finish,done.json'
 
 const wasm = (stand: Stand, folder = 'dist') =>
-  stand.requests.filter((path) => path.startsWith(`/${folder}/`) && path.endsWith('.wasm')).map((path) => path.replace(/.*\/|\.wasm/g, '')).sort()
+  stand.requests.filter((path) => path.startsWith(`/${folder}/`) && path.endsWith('.wasm')).map((path) => path.replace(/.*\/|\.wasm/g, ''))
 
 /** Opens the real worker with an engine from a folder of the test server that has something wrong with it. */
 async function openWith(stand: Stand, folder: string) {
@@ -132,8 +132,7 @@ test('a failed module is tried again for the next animation', async ({ stand }) 
   await stand.waitFor('ready', 0)
   await stand.add({ src: cut }, { top: 100 })
   await stand.waitFor('ready', 1)
-  // More often if the first guess failed before the engine asked.
-  expect(wasm(stand, 'broken').filter((name) => name === 'shapes').length).toBeGreaterThanOrEqual(2)
+  expect(wasm(stand, 'broken')).toEqual(['engine', 'shapes', 'shapes'])
 })
 
 test('an archive that cannot be unpacked is an error', async ({ stand }) => {
@@ -201,48 +200,6 @@ test('without the page getting the engine the worker does', async ({ stand }) =>
   await stand.add({ src: cut })
   expect((await stand.waitFor('ready')).warnings).toEqual([])
   expect(wasm(stand, 'shy').filter((name) => name === 'engine').length).toBe(2)
-})
-
-test('a page with nothing but compiled animations loads the lean core and no parser', async ({ stand }) => {
-  await stand.open({ real: true, compiled: true })
-  await stand.add({ src: '/fake/plain.blo#256', autoplay: true, loop: true })
-  const { width, warnings } = await stand.waitFor('ready')
-  expect([width > 0, warnings]).toEqual([true, []])
-  await expect.poll(async () => (await stand.stats()).renders).toBeGreaterThan(3)
-  expect(wasm(stand, 'runtime')).toEqual(['binary', 'lean'])
-  // It says itself what it needs when its URL does not.
-  await stand.add({ src: '/fake/cut.blo' }, { top: 100 })
-  await stand.waitFor('ready', 1)
-  expect(wasm(stand, 'runtime')).toEqual(['binary', 'lean', 'shapes'])
-})
-
-test('compiled and other animations share one engine, whichever comes first', async ({ stand }) => {
-  await stand.open({ real: true, compiled: true })
-  await stand.add({ src: '/fake/plain.blo#256' })
-  await stand.waitFor('ready', 0)
-  await stand.add({ src: plain }, { top: 100 })
-  await stand.waitFor('ready', 1)
-  expect(wasm(stand, 'runtime')).toEqual(['binary', 'lean', 'parse'])
-  await stand.open({ real: true, compiled: true })
-  stand.requests.length = 0
-  await stand.add({ src: plain })
-  await stand.waitFor('ready', 0)
-  await stand.add({ src: '/fake/plain.blo#256' }, { top: 100 })
-  await stand.waitFor('ready', 1)
-  expect(wasm(stand, 'runtime')).toEqual(['binary', 'engine'])
-})
-
-test('a compiled animation of another version is an error', async ({ stand }) => {
-  await stand.open({ real: true, compiled: true })
-  await stand.add({ src: '/fake/plain-old.blo#256' })
-  expect(await stand.waitFor('error')).toContain('another version')
-})
-
-test('the image in a compiled animation is drawn', async ({ stand }) => {
-  await stand.open({ real: true, compiled: true })
-  await stand.add({ src: '/fake/image.blo#320' })
-  expect((await stand.waitFor('ready')).warnings).toEqual([])
-  await expect.poll(() => stand.pixel()).toEqual([255, 0, 0, 255])
 })
 
 for (const name of ['images.js', 'images.wasm']) {

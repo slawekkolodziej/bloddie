@@ -10,7 +10,6 @@ const types: Record<string, string> = {
   '.js': 'text/javascript',
   '.json': 'application/json',
   '.lottie': 'application/zip',
-  '.blo': 'application/octet-stream',
   '.wasm': 'application/wasm',
   '.png': 'image/png',
   '.css': 'text/css',
@@ -19,7 +18,6 @@ const types: Record<string, string> = {
 
 const folders: Record<string, string> = {
   dist: join(root, 'dist'),
-  runtime: join(root, '../vite/dist/runtime'),
   site: join(root, '../vite/test/.site/dist'),
   fake: join(root, 'test/.build'),
   corpus: join(root, '../../corpus'),
@@ -97,8 +95,8 @@ export function serve(port: number) {
     const type = url.searchParams.get('type') ?? types[extname(file)] ?? 'application/octet-stream'
     response.setHeader('content-type', type)
     // As a host should do it for names with a hash in them.
-    if (folder === 'site' && rest[0] === 'assets') response.setHeader('cache-control', 'max-age=31536000')
-    const isModule = !/(engine|lean)\.wasm$/.test(file)
+    if (folder === 'site' && rest.includes('assets')) response.setHeader('cache-control', 'max-age=31536000')
+    const isModule = !file.endsWith('engine.wasm')
     if (folder === 'broken' && isModule) {
       response.statusCode = 503
       return response.end()

@@ -130,6 +130,8 @@ Presenting is a large part of every player's cost, and it depends on what is beh
 - `headless` (the default) composites on the GPU without a display. This is what to judge by, because it costs what a
   desktop costs. Checked by showing the same pages under a GNOME compositor of its own on the same GPU, 1000x1000 px,
   CPU ms per frame: a repainted `div` 0.5 in both, a full `putImageData` 1.3 and 1.4, a WebGL texture 1.2 and 1.2.
+  Eleven of the benchmark's files, played both ways: Bloddie 1.98 there and 2.18 here, lottie-web svg 1.74 and 2.07, its
+  canvas 1.39 and 1.42. Under Xvfb they are 3.77, 3.86 and 4.59, another order.
 - `xvfb` is an X server without a GPU. The browser draws on the GPU, then reads the changed rectangle back and copies it
   on the CPU: 5 ms for that `div`. Every player pays it, so differences between them drown. No real desktop does it.
 - `software` has no GPU at all.

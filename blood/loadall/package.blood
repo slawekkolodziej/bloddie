@@ -2,5 +2,5 @@
 Package {
     name: "loadall"
     entry: "loadall.main"
-    deps: [Dep { name: "model", caps: [] }, Dep { name: "parse", caps: [] }, Dep { name: "binary", caps: [] }, Dep { name: "compile", caps: [] }]
+    deps: [Dep { name: "model", caps: [] }, Dep { name: "parse", caps: [] }]
 }

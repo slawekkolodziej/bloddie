@@ -2,8 +2,7 @@
 import { readFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { gzipSync } from 'node:zlib'
-import { moduleUrls } from '../../player/src/worker/modules.ts'
-import { compile, UnfitError, type Moment, type Sheets } from './compile.ts'
+import { convert, type Moment, type Sheets } from './convert.ts'
 
 export interface Limits {
   /** Pictures up to this many bytes, compressed, go into the page itself. */
@@ -15,11 +14,10 @@ export interface Limits {
 export interface Prepared {
   /** File name without its extension. */
   name: string
-  /** The compiled file, or the source if it has to stay as it is. */
   data: Uint8Array
   extension: string
-  /** For the end of its URL. */
-  hash: string
+  /** Bits of the engine's modules that it takes. */
+  modules: number
   width: number
   height: number
   still: { frame: number; svg: string; size: number } | undefined
@@ -27,12 +25,11 @@ export interface Prepared {
   elements: (Sheets & { size: number; images: { type: string; data: Buffer }[] }) | undefined
   /** Why there are none. */
   elementsProblem: string | undefined
-  /** The size of the source, as a server sends it. */
+  /** Its size, as a server sends it. */
   before: number
   report: string
 }
 
-const names = Object.keys(moduleUrls)
 export const kb = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`
 const zipped = (data: Uint8Array | string) => gzipSync(data, { level: 9 }).length
 
@@ -42,34 +39,20 @@ export async function prepare(file: string, moment: Moment | undefined, limits: 
   const extension = /\.[^.]*$/.exec(file)![0]
   const name = basename(file, extension)
   const before = extension === '.lottie' ? source.length : zipped(source)
-  const missing: string[] = []
-  const load = ({ path }: { path: string }) =>
-    /^https?:/.test(path) ? undefined : readFile(join(dirname(file), path)).catch(() => void missing.push(path))
+  const load = (path: string) => (/^https?:/.test(path) ? undefined : readFile(join(dirname(file), path)).catch(() => undefined))
+  const it: Prepared = { name, data: source, extension, modules: 0, width: 0, height: 0, still: undefined, elements: undefined, elementsProblem: undefined, before, report: kb(before) }
   try {
-    const { data, still, stillProblem, elements, elementsProblem, needs, modules, width, height } = await compile(source, { load, ...(moment && { still: moment }), ...(segment && { elements: segment }) })
-    const uses = names.filter((_, i) => modules & (1 << i)).join(', ') || 'the core only'
-    const notes = [`${kb(before)} -> ${kb(data.length)}`, `needs ${uses}`]
-    if (missing.length) notes.push(`not found: ${missing.join(', ')}`)
-    let picture: Prepared['still']
-    if (still?.svg) {
-      const size = zipped(still.svg)
-      if (size > limits.most) notes.push(`no picture: it would be ${kb(size)}`)
-      else {
-        picture = { frame: still.frame, svg: still.svg, size }
-        notes.push(`picture ${kb(size)}`)
-      }
-    } else if (moment) notes.push(`no picture: ${stillProblem ?? 'it starts empty'}`)
-    return { name, data, extension: '.blo', hash: `#${needs}`, width, height, still: picture, elements: elements && apart(elements), elementsProblem, before, report: notes.join(', ') }
+    const { still, stillProblem, elements, elementsProblem, modules, width, height } = await convert(source, { load, ...(moment && { still: moment }), ...(segment && { elements: segment }) })
+    Object.assign(it, { modules, width, height, elements: elements && apart(elements), elementsProblem })
+    if (!moment) return it
+    const size = still?.svg ? zipped(still.svg) : 0
+    if (size && size <= limits.most) it.still = { frame: still!.frame, svg: still!.svg, size }
+    it.report += it.still ? `, picture ${kb(size)}` : `, no picture: ${size ? `it would be ${kb(size)}` : (stillProblem ?? 'it starts empty')}`
   } catch (error) {
-    if (!(error instanceof UnfitError)) throw error
-    let size = { w: 0, h: 0 }
-    try {
-      size = JSON.parse(source.toString())
-    } catch {
-      // Then the player finds out.
-    }
-    return { name, data: source, extension, hash: '', width: size.w, height: size.h, still: undefined, elements: undefined, elementsProblem: error.message, before, report: `not compiled: ${error.message}` }
+    // The player says more about it.
+    it.elementsProblem = (error as Error).message
   }
+  return it
 }
 
 /** Takes images out of the page, unless they are smaller than what it takes to ask for them. */

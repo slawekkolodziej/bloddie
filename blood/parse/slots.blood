@@ -24,25 +24,22 @@ pub struct Slots {
     priv worn: u64
 }
 
-/// The slots of an animation without any.
-pub fn Slots.none() -> Slots { Slots { src: [], host_from: 0, uses: [], given: [], themes: model.Strings.new(), rules: [], worn: 0 } }
-
 @cold @overflow(wrap)
 priv fn new_slots(mut l: Loader) -> Slots {
-    let s = Slots.none()
-    s.host_from = l.host_from
+    let s = Slots { src: [], host_from: l.host_from, uses: [], given: [], themes: model.Strings.new(), rules: [], worn: 0 }
     std.mem.swap(mut s.uses, mut l.slot_uses)
     for _ in s.uses { put(mut s.given, []) }
     if !s.uses.is_empty() { append(mut s.src, l.src) }
     s
 }
 
-pub fn Slots.any(s: Slots) -> bool { !s.src.is_empty() }
+/// Whether anything in the animation takes its value from one.
+pub fn Slots.any(s: Slots) -> bool { !s.uses.is_empty() }
 
 /// Overrides slot `slot` with a Lottie property such as `{"k": [1, 0, 0]}`, static or animated; empty
 /// `json` brings the original back. Answers whether anything uses the slot. On failure nothing
 /// changes. Images, fonts and layers keep their indices.
-@inline(never)
+@cold
 pub fn Slots.set(mut s: Slots, mut comp: model.Comp, slot: [u8], json: [u8]) -> bool fails { Error } {
     // Exactly one object, so that it cannot break out of the one in `reload`.
     let end: u32 = if json.len() > 0 { parse_tree(json)?[0].at } else { 0 }

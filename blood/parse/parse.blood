@@ -37,8 +37,6 @@ pub struct Settings {
     pub background: u32
 }
 
-pub const UNSAID: Settings = Settings { autoplay: false, loops: 1, speed: 1.0, bounce: false, background: 0 }
-
 /// Loads Lottie JSON, a `.lottie` archive (its initial animation) or a gzipped or zipped JSON file.
 pub fn load(data: [u8]) -> Loaded fails { Error } { load_animation(data, b"")? }
 
@@ -59,12 +57,12 @@ priv fn load_packed(data: [u8], id: [u8]) -> Loaded fails { Error } {
 priv const MAX_FRAME: f32 = 1e6
 
 /// `host_from` is 0 if the host has `src`, and `NONE` if it does not.
-@inline(never) @overflow(wrap)
+@cold @overflow(wrap)
 priv fn load_json(src: [u8], host_from: u32) -> Loaded fails { Error } {
     let l = new_loader(src)?
     l.host_from = host_from
     map_file(mut l)?
-    let r = Loaded { comp: model.Comp.new(), warnings: warnings(l), assets: [], animations: model.Strings.new(), active: 0, slots: new_slots(mut l), settings: UNSAID }
+    let r = Loaded { comp: model.Comp.new(), warnings: warnings(l), assets: [], animations: model.Strings.new(), active: 0, slots: new_slots(mut l), settings: Settings { autoplay: false, loops: 1, speed: 1.0, bounce: false, background: 0 } }
     // Taking `l` apart instead would drop its other fields one by one.
     std.mem.swap(mut r.comp, mut l.c)
     r

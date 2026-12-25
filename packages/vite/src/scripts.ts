@@ -3,12 +3,12 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Rolldown } from 'vite'
 
-/** The code of all scripts of an HTML file and of what they import, without modules that start with `except`. */
-export async function codeOf(html: string, page: string, publicDir: string, except: string, context: Rolldown.PluginContext) {
+/** The code of all scripts of an HTML file and of what they import, without modules whose names start with one of `except`. */
+export async function codeOf(html: string, page: string, publicDir: string, except: string[], context: Rolldown.PluginContext) {
   const all: string[] = []
   const seen = new Set<string>()
   const walk = async (id: string) => {
-    if (seen.has(id) || id.startsWith(except) || id[0] === '\0') return
+    if (seen.has(id) || except.some((start) => id.startsWith(start)) || id[0] === '\0') return
     seen.add(id)
     const { code, importedIds, dynamicallyImportedIds } = await context.load({ id })
     all.push(code ?? '')

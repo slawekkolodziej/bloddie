@@ -44,8 +44,8 @@ export type Given = WebAssembly.Module | ArrayBuffer
 export type Source = string | ArrayBuffer | ArrayBufferView
 
 export type ToWorker =
-  /** `coming`: what the page downloads for the worker. `lean`: its core has no parser. */
-  | [Op.Init, wasmUrl: string | undefined, coming: string[], lean?: boolean]
+  /** `coming`: what the page downloads for the worker. */
+  | [Op.Init, wasmUrl: string | undefined, coming: string[]]
   | [Op.Page, hidden: boolean, reducedMotion: boolean]
   /** `key` names the canvas: it can only be transferred once but may be used by several players in turn. */
   | [Op.Add, id: number, key: number, canvas: OffscreenCanvas | undefined, source: Source, options: PlayerOptions]
@@ -64,8 +64,6 @@ export type ToWorker =
 
 /** The worker's own additions to the public events; they never reach user handlers. */
 export interface WorkerEvents {
-  /** The first frame is on the canvas. Only in the player for compiled animations. */
-  shown: undefined
   ready: AnimationInfo
   loop: number
   complete: undefined

@@ -1,4 +1,4 @@
-/// The compiler as WebAssembly, for build tools: exports named `bc_*`, called by packages/vite/src/compile.ts.
+/// What a build tool can do with an animation, as WebAssembly: exports named `bc_*`, called by packages/vite/src/compile.ts.
 Package {
     name: "precompile"
     caps: []
@@ -7,9 +7,7 @@ Package {
         Dep { name: "model", caps: [] }
         Dep { name: "dlist", caps: [] }
         Dep { name: "parse", caps: [] }
-        Dep { name: "binary", caps: [] }
         Dep { name: "eval", caps: [] }
-        Dep { name: "compile", caps: [] }
         Dep { name: "still", caps: [] }
         Dep { name: "sheets", caps: [] }
         Dep { name: "engine", caps: [], allow_ffi: true }

@@ -87,10 +87,6 @@ function script(): string {
 /** The engine and the worker matter as much as the photos of the page, if they are not on their way yet. */
 export const hurry = () => (urgent = true)
 
-/** Compiled animations take no parser. One that comes later and does gets it as a module. */
-let lean: boolean | undefined
-const isLean = () => (lean ??= queue.every((message) => message[0] !== Op.Add || /\.blo([?#]|$)/.test(`${message[4]}`)))
-
 /** Hands over a download. If it fails, the worker tries for itself and knows what to say. */
 function bring(url: string, what: Promise<Given>) {
   coming.push(url)
@@ -108,14 +104,7 @@ export function prepare(url: string | undefined, priority?: 'high' | 'low') {
   if (!coming.length) {
     const own = absolute(config.wasmUrl ?? (config.workerUrl && new URL('./engine.wasm', absolute(config.workerUrl))))
     const core = own ?? new URL('./engine.wasm', import.meta.url).href
-    const load = (url: string) => compile(url, early[url], urgent ? 'high' : 'low')
-    if (COMPILED) {
-      const light = (own ? new URL('./lean.wasm', own) : new URL('./lean.wasm', import.meta.url)).href
-      // Which one is known when all animations are that this task has found near the viewport.
-      bring('', Promise.resolve().then(() => load(isLean() ? light : core)))
-      // The plugin starts modules early as well.
-      for (const url in early) if (/\.wasm$/.test(url) && url !== core && url !== light) bring(url, get(url, early[url]).then((response) => response.arrayBuffer()))
-    } else bring('', load(core))
+    bring('', compile(core, early[core], urgent ? 'high' : 'low'))
     // Browsers download the script of a worker after everything else, unless it is in the HTTP cache by then. What a
     // blob imports is not that late.
     cached = early.worker
@@ -126,7 +115,7 @@ export function prepare(url: string | undefined, priority?: 'high' | 'low') {
     else if ('requestIdleCallback' in window) requestIdleCallback(start, { timeout: 1000 })
     else setTimeout(start, 100)
   }
-  if (url && !coming.includes(url)) bring(url, get(url, early[COMPILED ? url.replace(/#.*/, '') : url], priority).then((response) => response.arrayBuffer()))
+  if (url && !coming.includes(url)) bring(url, get(url, early[url], priority).then((response) => response.arrayBuffer()))
 }
 
 function fail(reason: string) {
@@ -151,7 +140,7 @@ function create() {
       else clients.get(id)?.receive(type, detail)
     }
   }
-  queue.unshift([Op.Init, absolute(config.wasmUrl), coming, COMPILED && isLean()])
+  queue.unshift([Op.Init, absolute(config.wasmUrl), coming])
   flush()
 }
 

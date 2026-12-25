@@ -1,5 +1,6 @@
 import { writeFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
+import { apart } from './pixels.ts'
 
 const swapped = (page: Page) =>
   page.waitForFunction(() => {
@@ -16,39 +17,12 @@ const wasm = (page: Page) => {
   return all
 }
 
-/** How far two screenshots are apart: the mean over all channels, and the part of pixels that differ visibly. */
-const apart = (page: Page, a: Buffer, b: Buffer) =>
-  page.evaluate(
-    async (sources) => {
-      const [a, b] = await Promise.all(
-        sources.map(async (source) => {
-          const image = new Image()
-          image.src = 'data:image/png;base64,' + source
-          await image.decode()
-          const context = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height }).getContext('2d')!
-          context.drawImage(image, 0, 0)
-          return context.getImageData(0, 0, image.width, image.height)
-        }),
-      )
-      if (a!.width !== b!.width || a!.height !== b!.height) return { mean: 255, visible: 1 }
-      let sum = 0
-      let visible = 0
-      for (let i = 0; i < a!.data.length; i += 4) {
-        const d = [0, 1, 2].map((c) => Math.abs(a!.data[i + c]! - b!.data[i + c]!))
-        sum += d[0]! + d[1]! + d[2]!
-        if (Math.max(...d) > 48) visible++
-      }
-      return { mean: sum / (a!.data.length * 0.75), visible: visible / (a!.data.length / 4) }
-    },
-    [a.toString('base64'), b.toString('base64')],
-  )
-
 for (const [width, scale] of [[1200, 1], [390, 1], [700, 2]] as const) {
   test(`the picture is where the animation will be, at ${width} px and ${scale}x`, async ({ browser, baseURL }) => {
     const of = async (javaScriptEnabled: boolean) => {
       const context = await browser.newContext({ baseURL: baseURL!, javaScriptEnabled, viewport: { width, height: 2600 }, deviceScaleFactor: scale })
       const page = await context.newPage()
-      await page.goto(scale > 1 ? 'dense.html' : 'fits.html')
+      await page.goto('fits.html')
       if (javaScriptEnabled) await swapped(page)
       await page.waitForTimeout(300)
       return { context, page, shot: await page.screenshot() }
@@ -90,7 +64,7 @@ test('no frame on the way from the picture to the animation shows neither or bot
   // The engine waits until somebody is watching.
   let start = () => {}
   const watching = new Promise<void>((done) => (start = done))
-  await page.route('**/lean-*.wasm', async (route) => {
+  await page.route('**/engine-*.wasm', async (route) => {
     await watching
     await route.continue()
   })
@@ -128,40 +102,79 @@ test('the ratio of the page comes before that of the file', async ({ page }) => 
   expect(await size()).toEqual(before)
 })
 
-test('far below, only the picture is loaded until somebody scrolls there', async ({ page }) => {
-  const modules = wasm(page)
+test('far below, no engine is loaded until somebody scrolls there', async ({ page }) => {
+  const files = wasm(page)
   await page.goto('below.html')
   await page.waitForTimeout(1500)
-  expect(modules).toEqual([])
-  expect(await page.evaluate(() => !!customElements.get('bloddie-player'))).toBe(false)
+  expect(files).toEqual([])
   await page.evaluate(() => scrollTo(0, 3000))
   await swapped(page)
-  expect(modules.sort()).toEqual(['binary', 'lean'])
+  expect(files).toEqual(['engine'])
 })
 
-test('who wants less motion sees the picture and loads no engine, until play() asks for it', async ({ browser, baseURL }) => {
+for (const name of ['moving', 'priority']) {
+  test(`who wants less motion sees the picture and loads no engine, until a script plays it: ${name}`, async ({ browser, baseURL }) => {
+    const context = await browser.newContext({ baseURL: baseURL!, reducedMotion: 'reduce' })
+    const page = await context.newPage()
+    const files = wasm(page)
+    let workers = 0
+    page.on('worker', () => workers++)
+    await page.goto(`${name}.html`)
+    await page.waitForTimeout(1500)
+    expect([files, workers]).toEqual([[], 0])
+    const still = await page.screenshot()
+    await page.evaluate(() => document.querySelector('bloddie-player')!.play())
+    await swapped(page)
+    expect(files).toContain('engine')
+    await page.waitForTimeout(600)
+    expect((await apart(page, still, await page.screenshot())).visible).toBeGreaterThan(0.005)
+    await context.close()
+  })
+}
+
+test('with less motion, a script that waits for the player gets it, and it shows the frame of the picture', async ({ browser, baseURL }) => {
   const context = await browser.newContext({ baseURL: baseURL!, reducedMotion: 'reduce' })
   const page = await context.newPage()
-  const modules = wasm(page)
   await page.goto('moving.html')
-  await page.waitForTimeout(1500)
-  expect(modules).toEqual([])
-  await page.evaluate(() => document.querySelector<any>('bloddie-player').play())
+  await page.evaluate(() => customElements.whenDefined('bloddie-player'))
+  const still = await page.screenshot()
+  await page.evaluate(() => new Promise((done) => document.querySelector('bloddie-player')!.addEventListener('ready', done)))
   await swapped(page)
-  expect(modules.length).toBe(2)
+  await page.waitForTimeout(300)
+  expect((await apart(page, still, await page.screenshot())).visible).toBeLessThan(0.002)
+  // Who changes their mind gets the motion.
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.waitForTimeout(700)
+  expect((await apart(page, still, await page.screenshot())).visible).toBeGreaterThan(0.005)
   await context.close()
 })
 
-test('compiled files and others share one worker and one engine', async ({ page }) => {
-  const modules = wasm(page)
-  let workers = 0
-  page.on('worker', () => workers++)
-  await page.goto('both.html')
-  expect(await page.locator('bloddie-player').evaluateAll((all) => all.map((each) => /\.\w+/.exec(each.getAttribute('src')!.replace(/.*\//, ''))![0]))).toEqual(['.blo', '.json'])
+test('another animation takes the place of the picture and brings its own size', async ({ page }) => {
+  await page.goto('moving.html')
   await swapped(page)
-  await expect.poll(() => page.evaluate(() => [...document.querySelectorAll<any>('bloddie-player')].every((player) => player.player?.info))).toBe(true)
-  expect(workers).toBe(1)
-  expect(modules.filter((name) => name === 'lean' || name === 'engine').length).toBe(1)
+  await page.evaluate(() => {
+    const player = document.querySelector('bloddie-player')!
+    player.removeAttribute('width')
+    player.removeAttribute('height')
+    player.src = { v: '5.7.0', fr: 30, ip: 0, op: 30, w: 300, h: 100, layers: [] }
+  })
+  await expect.poll(async () => { const box = await page.locator('bloddie-player').boundingBox(); return Math.round((box!.width / box!.height) * 10) }).toBe(30)
+  expect(await page.locator('bloddie-player>img').count()).toBe(0)
+})
+
+test('speed is what the page says once the picture is gone', async ({ page }) => {
+  await page.goto('speed.html')
+  await swapped(page)
+  const rate = await page.evaluate(async () => {
+    const player = document.querySelector('bloddie-player')!.player!
+    const seen: [number, number][] = []
+    player.on('frame', (frame) => seen.push([performance.now(), frame]))
+    await new Promise((done) => setTimeout(done, 700))
+    const [a, b] = [seen[2]!, seen.at(-1)!]
+    return ((b[1] - a[1]) / (b[0] - a[0])) * 1000 / player.info!.frameRate
+  })
+  expect(rate).toBeGreaterThan(0.4)
+  expect(rate).toBeLessThan(0.6)
 })
 
 test('a loop that starts empty starts from its middle, and what plays once has no picture then', async ({ page }) => {
@@ -180,29 +193,26 @@ test('priority starts all downloads in the head, each of them once', async ({ br
   // The server counts for each browser by its name.
   const context = await browser.newContext({ baseURL: baseURL!, userAgent: `count ${info.project.name} ${info.retry}.${info.repeatEachIndex}` })
   const page = await context.newPage()
-  const early = async () => [...(await page.content()).matchAll(/([a-z]+)-[\w-]+(\.\w+)"/g)].map((name) => name[1]! + name[2]!).filter((name) => /wasm|blo/.test(name))
   const said: string[] = []
   page.on('console', (message) => said.push(message.text()))
   await page.goto('priority.html?count')
   await swapped(page)
-  expect((await early()).sort()).toEqual(['binary.wasm', 'hero.blo', 'lean.wasm'])
   await page.waitForTimeout(500)
   const all: string[] = await (await page.request.get('/count')).json()
-  expect(all.filter((path) => /wasm|blo/.test(path)).length, all.join(' ')).toBe(3)
+  const names = (paths: string[]) => paths.map((path) => path.replace(/.*\/|-[\w-]+(?=\.\w+$)/g, '')).filter((name) => /wasm|json/.test(name)).sort()
+  expect(names(all), all.join(' ')).toEqual(['blur.json', 'engine.wasm', 'fx.wasm'])
+  const script = await page.evaluate(() => document.querySelector('script')!.textContent!)
+  expect(names([...script.matchAll(/"([^"]+)"/g)].map((url) => url[1]!))).toEqual(['blur.json', 'engine.wasm', 'fx.wasm'])
   expect(said).toEqual([])
-  // Which core it will be depends on what else is near the viewport.
-  await page.goto('mixed.html')
-  expect((await early()).sort()).toEqual(['binary.wasm', 'hero.blo'])
-  await expect.poll(() => page.evaluate(() => [...document.querySelectorAll<any>('bloddie-player')].every((player) => player.player?.info))).toBe(true)
   await context.close()
 })
 
 test('priority does no harm where a policy forbids its script, or the downloads fail', async ({ page }) => {
   await page.goto('priority.html?strict')
   await expect.poll(() => page.evaluate(() => !!document.querySelector<any>('bloddie-player').player?.info)).toBe(true)
-  // The first try of each fails, which is that of the page. The worker tries the other core then.
+  // The first try of each fails, which is that of the page. The worker tries again.
   const seen = new Set<string>()
-  await page.route(/(lean|binary|hero)-[^/]*$/, async (route) => {
+  await page.route(/(engine|blur)-[^/]*$/, async (route) => {
     const url = route.request().url()
     if (seen.has(url)) return route.continue()
     seen.add(url)
