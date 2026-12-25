@@ -52,7 +52,7 @@ priv fn reaching(comp: model.Comp, l: model.Layer, first: u64, base: geom.Mat, s
             .MatteChoker => a.num(0).abs() + a.num(3).abs()
             .Bulge => 2.0 * (a.num(0).abs() + a.num(1).abs())
             .Displace => if a.on(6) { ANYWHERE } else { a.num(2).abs() + a.num(4).abs() }
-            .Pin | .Tile => ANYWHERE
+            .Pin | .Tile | .Rare => ANYWHERE
             _ => 0.0
         }
     }

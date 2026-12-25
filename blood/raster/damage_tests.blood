@@ -72,7 +72,10 @@ priv fn gen_fx(mut t: std.Tape, mut l: dlist.List) -> dlist.Fx {
         }
         3 => .Recolor { kind: [dlist.Recolor.Tritone, .Hsl, .Mono][t.pick(3)], m: gen_nums(mut t, mut l, 10) }
         4 => .Warp { kind: .Tile, m: gen_warp(mut t, mut l, .Tile) }
-        5 => .Warp { kind: if t.pick(2) == 0 { .Bulge } else { .Pin }, m: gen_warp(mut t, mut l, .Bulge) }
+        5 => {
+            let kind = [dlist.Warp.Bulge, .Pin, .Rare][t.pick(3)]
+            .Warp { kind, m: gen_warp(mut t, mut l, kind) }
+        }
         _ => {
             let kind = [dlist.Shadow.Under, .Alone, .Inner, .Center, .Satin, .SatinInverted, .Outline, .Choke, .Below][t.pick(9)]
             let size = if kind is .Choke { sigma * (0.8 - unit(mut t)) } else { sigma }
@@ -95,6 +98,11 @@ priv fn gen_warp(mut t: std.Tape, mut l: dlist.List, kind: dlist.Warp) -> dlist.
     let rest: [f32; 13] = match kind {
         .Tile => [a.x, a.y, 5.0 + size * unit(mut t), 5.0 + size * unit(mut t), size, size, a.x * 0.5, 0.0, size, size, t.pick(2).to_f32(), unit(mut t), 0.0]
         .Map => [size, size, unit(mut t) * 20.0 - 10.0, unit(mut t) * 20.0, t.pick(11).to_f32(), t.pick(11).to_f32(), t.pick(2).to_f32(), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        .Rare => {
+            let own = [t.pick(13).to_f32(), 0.0f32, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+            for i in 1..own.len { own[i] = if t.pick(2) == 0 { unit(mut t) } else { unit(mut t) * size } }
+            own
+        }
         .Bulge | .Pin => [size * 0.5, size * 0.4, 9.0, 14.0, 0.8, 1.08, unit(mut t), 1.0, 1.0, 0.0, 0.0, 0.0, 0.0]
     }
     let m = geom.Mat.rotation(unit(mut t) * 40.0)

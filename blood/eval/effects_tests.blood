@@ -66,7 +66,11 @@ test "effects that change nothing cost nothing" {
     assert costs_nothing("ADBE Bulge", [[10.0], [10.0], [0.0]])
     assert costs_nothing("ADBE Simple Choker", [[1.0], [0.0], [0.0]])
     assert costs_nothing("ADBE Easy Levels2", [[1.0], [0.0], [0.0]])
-    assert costs_nothing("ADBE Fractal Noise", [[1.0], [2.0], [3.0]])
+    assert costs_nothing("ADBE Wave Warp", [[1.0], [0.0], [40.0], [90.0]])
+    assert costs_nothing("ADBE Turbulent Displace", [[1.0], [0.0], [40.0]])
+    assert costs_nothing("ADBE Box Blur2", [[0.0], [3.0], [1.0]])
+    assert costs_nothing("ADBE Basic 3D", [[0.0], [0.0], [0.0]])
+    assert costs_nothing("ADBE Nobody Knows", [[1.0], [2.0], [3.0]])
 }
 
 test "a complete wipe leaves nothing" {

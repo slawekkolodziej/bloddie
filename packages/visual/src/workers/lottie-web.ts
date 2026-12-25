@@ -9,7 +9,7 @@ import { Fatal, serveJobs } from "../pool.ts"
 import { serveStatic } from "../server.ts"
 
 const PAGE = `<!doctype html><meta charset="utf-8">
-<style>html,body{margin:0;background:transparent}#stage{overflow:hidden}#stage>*{display:block}</style>
+<style>html,body{margin:0;background:transparent}#stage{overflow:hidden}#stage>*{display:block;font-synthesis:none}</style>
 <div id="stage"></div><script src="/lottie/lottie.min.js"></script>`
 
 declare const lottie: any
@@ -26,13 +26,18 @@ serveJobs<RenderJob, RenderResult>(async ({ renderer, path, inPoint, size, frame
   const page = await browser.newPage({ viewport: { width: size.w, height: size.h }, deviceScaleFactor: 1 })
   const warnings = new Set<string>()
   const lottie = readLottie(path)
-  const fonts = fontFiles(lottie).map((f, i) => {
+  const files = fontFiles(lottie)
+  // Regular and SemiBold of a family are the same to lottie-web. Embedded glyphs go by the family, so it stays then.
+  const alone = !lottie.chars?.length && new Set(files.map((f) => f.family)).size < files.length
+  const fonts = files.map((f, i) => {
     mounts[`/font/${i}.`] = f.file
-    return { family: f.family, url: `/font/${i}.` }
+    const family = alone ? `font-${i}` : f.family
+    if (alone) for (const font of lottie.fonts!.list!) if (font?.fName === f.name) font.fFamily = family
+    return { family, url: `/font/${i}.` }
   })
   // The browser can't open archives. The name stays next to the original, where relative images are.
   const plain = path.endsWith(".json") ? path : `${path}.json`
-  if (plain !== path) pages[`/corpus/${plain}`] = JSON.stringify(lottie)
+  if (plain !== path || alone) pages[`/corpus/${plain}`] = JSON.stringify(lottie)
   page.on("pageerror", (e) => warnings.add(e.message))
   page.on("crash", () => process.exit(1))
   try {
@@ -75,7 +80,8 @@ async function loadAnimation({ kind, size, url, fonts }: Load): Promise<void> {
   w.problems = []
   await Promise.all(
     fonts.map(async (f) => {
-      const face = new FontFace(f.family, `url("${f.url}")`)
+      // The file is the one for the style asked for: the browser must not make it bold once more.
+      const face = new FontFace(f.family, `url("${f.url}")`, { weight: "1 1000" })
       document.fonts.add(await face.load())
     }),
   )
@@ -98,8 +104,14 @@ async function loadAnimation({ kind, size, url, fonts }: Load): Promise<void> {
       else w.problems.push(`${e.type}: ${e.nativeError?.message}`)
     })
   })
-  const hrefs = [...document.querySelectorAll("image")].map((i) => i.href.baseVal)
-  await Promise.all(hrefs.map((src) => Object.assign(new Image(), { src }).decode().catch(() => {})))
+  await Promise.all(
+    [...document.querySelectorAll("image")].map((i) =>
+      Object.assign(new Image(), { src: i.href.baseVal })
+        .decode()
+        // Players leave a picture out if there is none. The browser draws an icon for it.
+        .catch(() => void (i.style.visibility = "hidden")),
+    ),
+  )
 }
 
 /** Runs in the page. Answers the canvas as base64 PNG, or nothing for SVG, which needs a screenshot. */

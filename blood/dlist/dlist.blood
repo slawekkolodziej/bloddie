@@ -133,10 +133,46 @@ pub enum Warp {
     Tile
     /// Center x, y; radius x, y; then the curve: 1/R, 1/asin(1/R), exponent, sign.
     Bulge
+    /// Anything the module `RARE` does with pixels: which, by the constants below, and then its own numbers.
+    Rare
     /// Only in `PopMap`. Layer width, height; farthest move x, y; channel for x, y (0..10: red, green, blue,
     /// alpha, luma, hue, lightness, saturation, one, half, zero); 1 if the layer wraps around.
     Map
 }
+
+/// Moves what is around pins along with them. Their number, then where each was and where it is: x, y, x, y.
+pub const RARE_PINS: f32 = 0.0
+/// Bends the layer. Width, height; style, 1 if it runs down; bend, distortion across and down in -1..1.
+pub const RARE_BEND: f32 = 1.0
+/// Shifts pixels across the way a wave goes: that way x, y; half its height; waves per unit, turns; its type.
+pub const RARE_WAVE: f32 = 2.0
+/// Shifts pixels by noise: how far x, y; width and height of what holds still at its edges, or 0; the noise.
+pub const RARE_STIR: f32 = 3.0
+/// Wraps the layer around a ball. Center x, y; radius; layer width, height; 1 for the front, 2 for the back,
+/// 3 for both; a row-major 3x3 rotation; ambient, diffuse, specular light, its exponent; where the light is x, y, z;
+/// its color.
+pub const RARE_BALL: f32 = 4.0
+/// Noise instead of the layer's color. Contrast, brightness, opacity, 1 if inverted; the noise.
+pub const RARE_NOISE: f32 = 5.0
+/// Turns blurred coverage into a rough edge. How much is noise, how steep; the noise.
+pub const RARE_ROUGH: f32 = 6.0
+/// Random specks. How strong, 1 if colored, a seed.
+pub const RARE_GRAIN: f32 = 7.0
+/// Four colors around their points: softness, opacity, then x, y, r, g, b of each.
+pub const RARE_FOUR: f32 = 8.0
+/// Changes one color to another. Both r, g, b; what of it: 1 hue, 2 and lightness, 3 and saturation, 4 all; how far off
+/// hue, lightness and saturation may be; softness.
+pub const RARE_SWAP: f32 = 9.0
+/// Blurs along one line: x, y of a standard deviation in device pixels.
+pub const RARE_SMEAR: f32 = 10.0
+/// Sharpens, by so much.
+pub const RARE_SHARPEN: f32 = 11.0
+/// Gives colors by brightness. How much of it, then r, g, b of five, from the darkest to the lightest.
+pub const RARE_TONES: f32 = 12.0
+/// How many numbers noise takes: a matrix from device space to its cells and one from each octave to the next, the two
+/// planes it lies between and where, how many octaves, how much each counts, how it goes from cell to cell and what is
+/// made of it.
+pub const NOISE_NUMS: u64 = 19
 
 /// Images from this number on are glyphs with colors of their own, such as emoji.
 pub const GLYPH_IMAGES: u32 = 1 << 24

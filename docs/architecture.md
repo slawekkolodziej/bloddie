@@ -136,6 +136,13 @@ parallel and shows the first frame when they are there.
   module. Under about 2 KB it is not worth the request.
 - **Constants stay in the core**, whoever reads them. A line that starts with `>` moves a long text into the
   module above it, if nothing else reads that text.
+- **What hardly any file has goes into `rare`**, however little it is worth for the average: nobody else pays for it.
+  The core knows only that an effect is none of the common ones (`EffectKind.Rare`); the module looks at the name.
+  One that does nothing, such as a glow of strength 0, is dropped there. Each takes from the budget of the frame by the
+  area it covers, so a file full of them loses some instead of blocking the worker. At 2 megapixels most take 1 to
+  15 ms a frame, a blur along a line, fractal noise and CC Sphere 40 to 65 ms. Skottie draws those three, CC Toner
+  and Sharpen, and is what they are compared with. For the others neither Skottie nor lottie-web is a reference, so
+  `pnpm visual` counts files with them as wrong when they are right: look at them.
 - **Gates, not lazy loading.** The core checks a mask before it calls into a module. Loading at the first
   call would have to be synchronous, which stalls every animation on the page, and a failed download would
   leave a call half done.

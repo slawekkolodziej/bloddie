@@ -1,0 +1,39 @@
+namespace eval
+
+/// More pins than this on one layer are ignored.
+priv const MAX_PINS: u64 = 48
+
+/// The Puppet tool. The file has the pins but not the mesh, which the rasterizer makes from what the layer
+/// shows. A pin was put where its first key has it. Pins for the order and the stiffness of parts do nothing.
+@overflow(wrap)
+priv fn pins(mut c: Chain, comp: model.Comp, l: model.Layer, params: model.Span, scene: Scene, m: geom.Mat, mut out: dlist.List) {
+    let v = [0.0f32; 194]
+    let n: u64 = 0
+    let moved = false
+    let size = size_of(comp, l)
+    let strays: u32 = 0
+    for i in params.at..params.at + params.len {
+        let p = comp.params[i.to_u64()]
+        if n == MAX_PINS || p.value.dims < 2 || model.key(comp.names.at(p.match_name)) != PIN { continue }
+        let first = if p.value.keys.len > 0 { comp.keys[p.value.keys.at.to_u64()].t } else { 0.0 }
+        let rest = vec2_at(comp, p.value, first, geom.ORIGIN)
+        let now = vec2_at(comp, p.value, scene.t, geom.ORIGIN)
+        let own = [rest.x, rest.y, now.x, now.y]
+        for k in 0u64..4 { v[2 + n * 4 + k] = geom.clamp(own[k], -HUGE, HUGE) }
+        moved = moved || now.sub(rest).len() > 0.01
+        if rest.x < 0.0 || rest.y < 0.0 || rest.x > size.x || rest.y > size.y { strays += 1 }
+        n += 1
+    }
+    if !moved { return }
+    // A vector layer that became an image keeps its pins where the composition had them. Nothing in the file says so,
+    // but no pin can be outside of its layer.
+    let space = if strays > 0 && !(l.kind is .Shape { .. }) { scene.view } else { m }
+    v[0] = dlist.RARE_PINS
+    v[1] = n.to_f32()
+    let far: f32 = 0.0
+    for i in 0..n { far = geom.max(far, geom.vec2(v[4 + i * 4] - v[2 + i * 4], v[5 + i * 4] - v[3 + i * 4]).len()) }
+    let r = c.settle(mut out)
+    // What hangs loose behind a pin swings further than the pin.
+    let room = 3.0 * far * stretch_of(space)
+    warp(mut c, .Rare, space, 1.0, v[0..2 + n * 4], r.inflate(room), mut out)
+}
