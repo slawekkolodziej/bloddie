@@ -204,8 +204,8 @@ test('scripts get the same from an import', async ({ page }) => {
 })
 
 test('priority starts all downloads in the head, each of them once', async ({ browser, baseURL }, info) => {
-  // The server counts for each browser by its name.
-  const context = await browser.newContext({ baseURL: baseURL!, userAgent: `count ${info.project.name} ${info.retry}.${info.repeatEachIndex}` })
+  // The server counts for each name, and the same page in other browsers and with other players is open meanwhile.
+  const context = await browser.newContext({ baseURL: baseURL!, userAgent: `count ${info.testId} ${info.retry}` })
   const page = await context.newPage()
   const said: string[] = []
   page.on('console', (message) => said.push(message.text()))
