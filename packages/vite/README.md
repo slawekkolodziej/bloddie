@@ -101,8 +101,11 @@ mostly become WebP without any loss, photos AVIF of quality 80, which one can te
 | `bloddie({ images: false })` | Images stay as they are. |
 
 It does not help where images are WebP, AVIF, GIF or SVG already; these are never touched, nor are PNGs that move, and images with special colors or over 24
-million pixels. Images that are files next to a JSON get smaller for CSS and compiled files, not for the engine. The first build with 50 large animations takes
+million pixels. The first build with 50 large animations takes
 25 to 40 s longer and up to 1 GB more memory; later builds have the images in the `cacheDir`. How it was chosen, with numbers: [0004-images.md](../../docs/decisions/0004-images.md).
+
+Images and fonts can also be files next to the JSON, and so can [sounds](../player#sound). For the engine the build puts them into it, and says how much that is: `files next to it 34.1 KB`. If one is missing,
+or is something else than an image, a font or a sound, a message says so.
 
 ## Fonts
 
@@ -198,6 +201,7 @@ What an import becomes is up to its query, as nobody can know what scripts do wi
 | `?bloddie&render=raster` | Compiled. `render=canvas` is the same for the [2D canvas](#raster-or-canvas). |
 | `?bloddie&render=css` | CSS, without any player. Without `autoplay` it shows the first frame and never moves. It cannot do [what scripts want](#css-compiled-or-the-engine). |
 | `?bloddie` | For the engine, with themes, slots and `new Player(canvas, { src: hero.src })`. |
+| `?bloddie&sound` | The same, with the [sounds](../player#sound) that are files next to it. Those in the file itself are always there. |
 
 Compiled imports of an app share one player with each other and with the tags on their pages, whichever chunk comes first. The build takes the smallest that can play all of
 them; development takes the one with everything. **A page can only have one player**, so these stop the build and it says why:
@@ -213,7 +217,7 @@ Another `src`, and what a compiled import has no slot for, does nothing, and no 
 each, with what to write instead.
 
 What decides about the first frame goes into the query, too: `loop`, `segment=10,60`, `direction=-1`, or a frame itself, `still=42`. The import has `src`, `width`,
-`height`, `still` (a URL) and `stillFrame`. For TypeScript, add `/// <reference types="@bloddie/vite/types" />`, and put `render` last.
+`height`, `still` (a URL), `stillFrame`, and `sound` if there is something to hear. For TypeScript, add `/// <reference types="@bloddie/vite/types" />`, and put `render` last.
 
 ## The server
 

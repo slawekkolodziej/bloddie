@@ -4,6 +4,7 @@ import { createRequire } from 'node:module'
 import type { AddressInfo } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import sharp from 'sharp'
+import { chirp } from '../../player/test/chirp.ts'
 import { attributesText, cases, html, type Case } from './cases.ts'
 
 const POLL = { usePolling: true, interval: 100 }
@@ -51,16 +52,24 @@ const files = {
   blur: { ...hero, layers: hero.layers.map((layer: object, i: number) => (i ? layer : { ...layer, ef: [blur] })) },
 }
 
+/** The photo and a sound, each in a file of its own. */
+const beside = {
+  ...files.photo, assets: [{ ...files.photo.assets[0]!, u: 'img/', p: 'photo.png', e: 0 }, { id: 'chirp', u: 'img/', p: 'chirp.wav', e: 0 }],
+  layers: [...files.photo.layers, { ty: 6, ind: 2, ip: 0, op: 120, st: 0, sr: 1, refId: 'chirp' }],
+}
+
 /** A fresh folder in the package of the adapter, where its imports are found. */
 export function site(name: string, folder: string, inside = '', pages = cases) {
   const root = new URL(`${name}/test/.site/${folder}/`, packages)
   rmSync(root, { recursive: true, force: true })
-  const write = (file: string, text: string) => {
+  const write = (file: string, text: string | Buffer) => {
     const at = new URL(file, root)
     mkdirSync(new URL('.', at), { recursive: true })
     writeFileSync(at, text)
   }
-  for (const [file, data] of Object.entries(files)) write(`${inside}${file}.json`, JSON.stringify(data))
+  for (const [file, data] of Object.entries({ ...files, beside })) write(`${inside}${file}.json`, JSON.stringify(data))
+  write(`${inside}img/photo.png`, photo)
+  write(`${inside}img/chirp.wav`, chirp(1))
   for (const [page, { script = '', modules }] of Object.entries(pages)) {
     for (const [file, text] of Object.entries({ ...modules, [page]: script })) write(`${inside}${file}.js`, text.replace('MARKUP', `@bloddie/${name}/markup`))
   }
