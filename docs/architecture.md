@@ -78,8 +78,10 @@ with `engine.ts` replaced by one that calls `blood/tiny`, and for the 2D canvas 
 - **Frames follow the display.** Chromium and Firefox call `requestAnimationFrame` of a worker for each refresh. WebKit
   has a timer of 15 ms there that knows nothing of the display
   ([bug 232918](https://bugs.webkit.org/show_bug.cgi?id=232918), open since 2021), so some refreshes get no frame and
-  others two. The worker tells by behaviour: only the timer passes the current time. Once WebKit follows the display
-  there as well, this never starts. Where it is a timer, the page notes when `requestAnimationFrame` calls it, 20 times
+  others two. The worker tells by behaviour: only the timer passes the current time. Sites that aren't cross-origin
+  isolated have clocks with whole milliseconds, where the display can look like that too. So the worker also compares
+  its own calls with those of the page: a timer drifts through them. Once WebKit follows the display there as well,
+  this never starts, or on such sites ends after one look. Where it is a timer, the page notes when `requestAnimationFrame` calls it, 20 times
   at first and then 4 times every other second, with no work in those calls and none at all while nothing plays or
   nobody looks. `clock.ts` finds the refreshes from that and sets its own timer, so that frames are done in the middle
   between two of them: the display takes them shortly before a call, and that is as far from both ends as it gets. It
@@ -214,7 +216,7 @@ left out with a warning instead of having the page draw them.
 
 ## Size budget (gzip)
 
-Main-thread entry 3 KB, worker 7.25 KB, core 75.5 KB. Modules have their limits next to their names in
+Main-thread entry 3 KB, worker 7.3 KB, core 75.5 KB. Modules have their limits next to their names in
 `scripts/modules.txt`, about 5% above their size: raise one on purpose, or make two of it. Text without
 embedded glyphs loads another 2 KB (`fonts.js`) next to the worker, and files with images
 1.5 KB (`images.js`). `pnpm build` prints all of them, also with brotli. `std.json` is not used in the engine: its

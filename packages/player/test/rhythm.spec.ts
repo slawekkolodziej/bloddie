@@ -83,12 +83,15 @@ function run(seconds: number, display: Display, pause?: [from: number, to: numbe
   const real = [globalThis.performance, globalThis.requestAnimationFrame, globalThis.setTimeout] as const
   let now = 0
   let calls = 0
+  let asked = 0
+  let timers = 0
   const events: [time: number, run: () => void][] = []
   const frames: { time: number; phase: number }[] = []
   const shown = new Set<number>()
   let previous = 0
   const clock = new Clock((count) => {
     calls += count
+    asked++
     const i = after(now)
     const times = beats.slice(i, i + count).map((beat) => beat + late(beat))
     if (idle) times.unshift(now + 0.1), times.pop()
@@ -110,6 +113,7 @@ function run(seconds: number, display: Display, pause?: [from: number, to: numbe
     events.push(driven ? [beat + 0.15 + random() * 0.3, () => callback(see(beat))] : [now + 11.5 + random(), () => callback(see(now))])
   }) as any
   globalThis.setTimeout = ((callback: () => void, wait: number) => {
+    timers++
     events.push([now + Math.max(0, Math.floor(wait)) + random() * 2.2, callback])
   }) as any
   try {
@@ -130,7 +134,7 @@ function run(seconds: number, display: Display, pause?: [from: number, to: numbe
     for (let i = after(from * 1000); i < after(to * 1000); i++) if (!shown.has(i)) missed++
     return { missed, least: Math.min(...phases), most: Math.max(...phases) }
   }
-  return { between, calls, refresh: clock.refresh }
+  return { between, calls, asked, timers, refresh: clock.refresh }
 }
 
 /** Every refresh got a frame, and that was done at a safe distance from both ends. */
@@ -145,14 +149,25 @@ for (const hz of [30, 59.94, 60.01, 75, 120]) {
     test(`a plain timer is replaced by one that hits every refresh at ${hz} Hz, with clocks of ${coarse} ms`, () => {
       const { between, calls } = run(30, { refresh: () => 1000 / hz, coarse })
       safe(between(3, 30))
-      // Some 20 to begin with, then 4 every other second.
-      expect(calls).toBeLessThan(120)
+      // Some 20 to begin with, then 4 every other second. At 120 Hz rounded times may need a second and a third look.
+      expect(calls).toBeLessThan(hz > 100 && coarse === 1 ? 140 : 90)
     })
   }
 }
 
 test('leaves browsers alone whose display calls the worker', () => {
   for (const coarse of [0.005, 0.1]) expect(run(30, { refresh: () => 1000 / 60, coarse, driven: true }).calls).toBe(0)
+})
+
+test('finds out that the display calls the worker where clocks have whole milliseconds', () => {
+  // A call that begins within the same millisecond as its frame looks like one by a timer.
+  for (const hz of [59.99, 75, 120]) {
+    const { between, calls, asked, timers } = run(60, { refresh: () => 1000 / hz, coarse: 1, driven: true })
+    expect(timers).toBe(0)
+    expect(asked).toBeLessThanOrEqual(4)
+    expect(calls).toBeLessThan(90)
+    expect(between(0, 60).missed).toBeLessThan(3)
+  }
 })
 
 test('follows a display that becomes slower and faster', () => {
@@ -206,8 +221,8 @@ test('asks the page only where workers have a plain timer, and only while someth
   await stand.add({ src: file(), autoplay: true, loop: true })
   await stand.waitFor('ready')
   await page.waitForTimeout(3000)
-  // Playwright itself has one.
-  if (browserName !== 'webkit') expect(await asked()).toBeLessThan(3)
+  // Playwright and the player itself have a few.
+  if (browserName !== 'webkit') expect(await asked()).toBeLessThan(10)
   else expect(await asked()).toBeGreaterThan(20)
   const before = await asked()
   await page.waitForTimeout(3000)
