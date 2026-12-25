@@ -12,6 +12,9 @@ priv const MAX_POOL: f32 = 12.0e6
 priv const MAX_COMING: u64 = 4
 priv const MAX_COMING_PIXELS: f32 = 32.0e6
 
+/// Of an image that comes when all is taken.
+priv const LEAST: f32 = 16384.0
+
 /// Answers of [[image_want]].
 priv const DECODE: i32 = 1
 priv const ASK_AGAIN: i32 = 2
@@ -184,7 +187,11 @@ priv fn choose(h: u64, mut s: Shared, now: f64, mut out: [f32]) -> i32 {
     a[0].images[b.i].asked_h = b.h
     a[0].images[b.i].moved = false
     put_back_anim(move held)
-    let answer = [b.id.to_f32(), b.i.to_f32(), b.w.to_f32(), b.h.to_f32(), b.size.x, b.size.y]
+    // A drawing has as many pixels as it is asked for, whatever its size in the file. It gets what is left. As it is less
+    // than it was asked for, there will be no more.
+    let pixels = b.w.to_f32() * b.h.to_f32()
+    let part = if pixels > b.pixels { ((MAX_POOL - used).max(LEAST) / pixels).min(1.0).sqrt() } else { 1.0 }
+    let answer = [b.id.to_f32(), b.i.to_f32(), (b.w.to_f32() * part).ceil(), (b.h.to_f32() * part).ceil(), b.size.x, b.size.y]
     for i in 0..answer.len() { out[i] = answer[i] }
     DECODE
 }

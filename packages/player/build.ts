@@ -24,7 +24,9 @@ const common: BuildOptions = {
 }
 await Promise.all([
   // The entries stay separate files that import each other, so nothing is shipped twice.
-  build({ ...common, entryPoints: ['src/index.ts'] }),
+  build({ ...common, entryPoints: ['src/index.ts'], external: ['./svg.js'] }),
+  // The page loads this for the worker, once an animation has an SVG in it.
+  build({ ...common, entryPoints: ['src/svg.ts'] }),
   build({ ...common, entryPoints: ['src/element.ts'], external: ['./index.js'] }),
   build({ ...common, entryPoints: { worker: 'src/worker/main.ts' } }),
   // The worker loads these for files with text that needs the browser's fonts, and with images.
@@ -53,7 +55,7 @@ for (const name of readdirSync(dist).filter((name) => name.endsWith('.d.ts'))) {
   writeFileSync(file, readFileSync(file, 'utf8').replace(/(from '\.\/[\w-]+)\.ts'/g, "$1.js'"))
 }
 
-const budgets: Record<string, number> = { 'index.js': 3, 'element.js': 1.5, 'worker.js': 8, 'fonts.js': 2.25, 'images.js': 1.75 }
+const budgets: Record<string, number> = { 'index.js': 3, 'element.js': 1.5, 'svg.js': 0.5, 'worker.js': 8, 'fonts.js': 2.25, 'images.js': 1.85 }
 // The wasm files have theirs in the list of modules.
 const modules = readFileSync(new URL('../../scripts/modules.txt', import.meta.url), 'utf8')
 for (const [, name, limit] of modules.matchAll(/^(\w+) +([\d.]+) /gm)) budgets[name === 'core' ? 'engine.wasm' : `${name}.wasm`] = Number(limit)

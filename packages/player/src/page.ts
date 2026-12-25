@@ -1,6 +1,6 @@
 /** Everything players share on the main thread: the worker, the observers and the page listeners. */
 import { compile, content, get } from './download.ts'
-import { Op, type FromWorker, type Given, type ToWorker } from './protocol.ts'
+import { Op, type FromWorker, type Given, type Helper, type ToWorker } from './protocol.ts'
 import type { Stats } from './types.ts'
 
 /** The player side that this module talks to. */
@@ -42,6 +42,9 @@ const coming: string[] = []
 const clients = new Map<number, Client>()
 const byCanvas = new Map<Element, Client>()
 const margins = new Map<string, IntersectionObserver>()
+
+/** Written out, so that bundlers find them. */
+const helpers: Record<Helper, () => Promise<{ serve(port: MessagePort): void }>> = { svg: () => import('./svg.js') }
 
 /** Sets the locations of the worker and the engine. Call it before the first animation loads. */
 export function configure(options: Config) {
@@ -138,6 +141,7 @@ function create() {
     for (const [id, type, detail] of data) {
       if (type === 'stats') statsWaiters.splice(0).forEach((resolve) => resolve(detail))
       else if (type === 'calls') note(detail)
+      else if (type === 'helper') helpers[detail[0]]().then(({ serve }) => serve(detail[1]), (error) => detail[1].postMessage(error))
       else clients.get(id)?.receive(type, detail)
     }
   }

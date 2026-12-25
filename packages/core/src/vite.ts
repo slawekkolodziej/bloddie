@@ -8,7 +8,7 @@ import type { Choices } from './choice.ts'
 import type { BuiltAnimation } from './markup.ts'
 import { FULL, runtime } from './compiled.ts'
 import { imported } from './pages.ts'
-import { compiledImport, conflict, follow } from './scripts.ts'
+import { bringsEngine, compiledImport, conflict, follow } from './scripts.ts'
 import type { Backend } from './elements.ts'
 
 export interface Imports {
@@ -30,6 +30,7 @@ export const isOurs = (id: string, folders: string[]) => folders.some((folder) =
 
 /** Starts the player for compiled imports. In development the backend follows. */
 export const APP = 'virtual:bloddie/app'
+const NOTHING = '\0bloddie:nothing'
 /** Stand for URLs until all modules are known. */
 const LATE = { workerUrl: 'bloddie:late:worker', wasmUrl: 'bloddie:late:wasm' }
 
@@ -72,6 +73,8 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
     configResolved: (resolved) => void (config = resolved),
 
     async resolveId(id, importer) {
+      // Each import brings its player, so the components of the package must not bring the engine to all of them.
+      if (id === './engine.js' && importer?.startsWith(player)) return NOTHING
       if (id.replace('\0', '').startsWith(APP)) return `\0${id.replace('\0', '')}`
       if (id === 'bloddie/element' || id === '/@bloddie/element') return element
       if (!QUERY.test(id)) return
@@ -82,6 +85,7 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
     },
 
     async load(id) {
+      if (id === NOTHING) return ''
       const build = config.command === 'build'
       const server = this.environment?.config.consumer === 'server'
       // Vite does not look for imports in modules that are called .json, so in development browsers get these as they are.
@@ -100,7 +104,7 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       // The development server serves the file itself.
       const src = build || all.elements || backend ? '' : `import src from ${at(`${path}?url`)}\n`
       const style = all.still ? `import ${at(join(dirname(element), 'still.css'))}\n` : ''
-      const start = server ? '' : backend ? `import ${at(`\0${APP}${build ? '' : `?${backend}`}`)}\n` : compiledImport(id) ? `import ${at(element)}\n` : ''
+      const start = server ? '' : backend ? `import ${at(`\0${APP}${build ? '' : `?${backend}`}`)}\n` : compiledImport(id) || bringsEngine(id) ? `import ${at(element)}\n` : ''
       return { code: `${src}${style}${start}const it = { ...${JSON.stringify(all)}${src && ', src'} }\n${heard?.(path, query, server) ?? ''}\nexport default it`, moduleType: 'js' as const }
     },
 

@@ -16,6 +16,63 @@ the file arrives. Every option below is an attribute in kebab-case: `frame-rate=
 `segment="10,60"`, `align="0.5 1"`. The element fires `ready`, `loop`, `complete`, `frame` and `error`
 as events with the value in `detail`, and `element.player` is the `Player` behind it.
 
+## React, Vue and Svelte
+
+A component for each, with the options below as props and the events `ready`, `loop`, `complete`, `frame` and `error`, whose handlers get the value itself. `src` is a URL, or what a
+[plugin](../vite) makes of a file: compiled, CSS, or for the engine. All other props go to the element. Give `width` and `height` with a URL, so that nothing moves when the file arrives.
+
+React 18 and 19, also in server components:
+
+```jsx
+import { Bloddie } from 'bloddie/react'
+
+const hero = useRef(null)
+
+<Bloddie src="/hello.json" autoplay loop width={400} height={300} ref={hero} className="hero" onComplete={() => next()} />
+<button onClick={() => hero.current.player.seek(0)}>Again</button>
+```
+
+Vue 3.5:
+
+```vue
+<script setup>
+import { useTemplateRef } from 'vue'
+import { Bloddie } from 'bloddie/vue'
+
+const hero = useTemplateRef('hero')
+</script>
+
+<template>
+  <Bloddie src="/hello.json" autoplay loop :width="400" :height="300" ref="hero" class="hero" @complete="next" />
+  <button @click="hero.player.seek(0)">Again</button>
+</template>
+```
+
+Svelte 5:
+
+```svelte
+<script>
+  import { Bloddie } from 'bloddie/svelte'
+
+  let hero = $state()
+</script>
+
+<Bloddie src="/hello.json" autoplay loop width={400} height={300} bind:element={hero} class="hero" oncomplete={next} />
+<button onclick={() => hero.player.seek(0)}>Again</button>
+```
+
+- `ref` in React and `bind:element` in Svelte give the `<bloddie-player>`, with `play()`, `pause()` and `stop()`, and the `Player` in `player`. In Vue the ref has `player`, and the
+  element in `$el`.
+- Another prop changes the animation while it plays. `autoplay`, `preload` and `priority` only count at the start: use `play()` and `pause()` later. Another `src` is a new element.
+- CSS has neither `play()` nor `pause()`: without `autoplay` its first frame stands still, and turning that on starts it from the beginning.
+- On a server they write the picture of the first frame, if a plugin has made one. The animation does not wait for the framework, so it may be over before that listens: `ready`, `complete`
+  and the last `error` are told then, once each. What was missed of `loop` is not.
+- Listening to `frame` costs a message per frame, and none while there is no handler.
+
+**With one of the plugins, an import brings its player, and the component brings none.** So compiled files and CSS never load the engine because of it. There a URL needs one line more,
+once, in code that runs in browsers: `import 'bloddie/element'`. The console says so if it is missing. A page can only have one player, so that line and compiled imports exclude each other,
+and the build says that, too.
+
 ## From JavaScript
 
 ```js
@@ -101,15 +158,15 @@ configure({ workerUrl: '/static/worker.js', wasmUrl: '/static/engine.wasm' })
 ```
 
 Keep the files of the package together. Next to `engine.wasm` are its modules (`shapes.wasm`, `fx.wasm`,
-`warp.wasm`, `text.wasm`, `zip.wasm`, `images.wasm`), and next to `worker.js` are `fonts.js` and `images.js`. Each is
+`warp.wasm`, `text.wasm`, `zip.wasm`, `images.wasm`), next to `worker.js` are `fonts.js` and `images.js`, and next to `index.js` is `svg.js`. Each is
 downloaded only when an animation needs it. If one is missing, the animation plays without that feature
 and says so in the `warnings` of `ready`.
 
 Text without embedded glyphs uses the font files the animation links to or carries, then fonts installed on the device.
 Fonts that the page itself loads do not reach the worker.
 
-SVG images inside an animation are left out, with a warning: browsers do not decode them in a worker.
-Export them as PNG or WebP, or as shapes.
+SVG images inside an animation are drawn by the page, with a script that only such files load. If the page has a
+`Content-Security-Policy`, they need `data:` in `img-src`; without it they are left out, with a warning.
 
 Content-Security-Policy: `script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'`, and `connect-src` for
 the animations. Loading the package from another origin adds `blob:` to `worker-src`. No `unsafe-eval`,

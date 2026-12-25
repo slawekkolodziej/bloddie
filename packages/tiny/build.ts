@@ -39,6 +39,14 @@ const replace = (files: Record<string, string>): Plugin => ({
       return name && (importer.startsWith(player) || importer === here('test/draw.ts')) ? { path: here(`src/${name}`) } : undefined
     }),
 })
+/** Files with SVG images are not compiled, so the page's part does not need what draws those. */
+const none: Plugin = {
+  name: 'none',
+  setup: (build) => {
+    build.onResolve({ filter: /^\.\/svg\.js$/ }, () => ({ path: 'none', namespace: 'none' }))
+    build.onLoad({ filter: /./, namespace: 'none' }, () => ({ contents: '' }))
+  },
+}
 /** For the pages, and with `test/draw.ts` for whoever wants to see single frames. */
 const worker = (name: string) => {
   const more = name.includes('images') ? '-images' : ''
@@ -47,7 +55,7 @@ const worker = (name: string) => {
 }
 
 await Promise.all([
-  build({ ...common, entryPoints: { page: 'src/page.ts' }, define: { ...common.define, 'globalThis.customElements': 'undefined', customElements: 'undefined' }, alias: { 'bloddie/element': `${player}/element.ts` }, plugins: [{ name: 'one file', setup: (b) => b.onResolve({ filter: /^\.\/index\.js$/ }, () => ({ path: `${player}/index.ts` })) }, replace({ 'download.ts': 'download.ts' })] }),
+  build({ ...common, entryPoints: { page: 'src/page.ts' }, define: { ...common.define, 'globalThis.customElements': 'undefined', customElements: 'undefined' }, alias: { 'bloddie/element': `${player}/element.ts` }, plugins: [{ name: 'one file', setup: (b) => b.onResolve({ filter: /^\.\/index\.js$/ }, () => ({ path: `${player}/index.ts` })) }, none, replace({ 'download.ts': 'download.ts' })] }),
   ...WORKERS.map(worker),
 ])
 if (!process.argv.includes('--js')) {

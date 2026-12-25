@@ -75,12 +75,13 @@ export class BloddiePlugin implements RspackPluginInstance {
 
     /** The files in the HTML of a page, by its first entry. */
     const shown = new Map<string, string[]>()
-    options.module.rules.push({ test: /\.(json|lottie)$/, resourceQuery: /[?&]bloddie(&|$)/, type: 'javascript/auto', use: [{ loader, options: { choices: all } }] })
+    options.module.rules.push({ test: /\.(json|lottie)$/, resourceQuery: /[?&]bloddie(&|$)/, type: 'javascript/auto', use: [{ loader, options: { choices: all, element } }] })
     options.module.rules.push({ resourceQuery: new RegExp(`^\\${APP}$`), type: 'javascript/auto', use: [{ loader: app, options: { choices: all } }] })
     options.module.rules.push({ resourceQuery: new RegExp(`^\\${SHOWN}`), type: 'javascript/auto', use: [{ loader: app, options: { choices: all, shown } }] })
     // Whatever other rules say: inlined, the rarely needed parts of the worker would always be downloaded, a third larger.
     options.module.rules.push({ include: [player, own], dependency: 'url', type: 'asset/resource' })
-    options.resolve.alias = { ...(options.resolve.alias || {}), 'bloddie/element$': element }
+    // Each import brings its player, so the components of the package must not bring the engine to all of them.
+    options.resolve.alias = { ...(options.resolve.alias || {}), 'bloddie/element$': element, [`${player}engine.js`]: false }
 
     const pages = () => (options.plugins as unknown as HtmlPlugin[]).filter((plugin) => /^Html(Rspack|Webpack)Plugin$/.test(plugin?.constructor?.name))
     // Else an edited animation is not a reason to write the page again.

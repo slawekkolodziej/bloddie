@@ -4,7 +4,8 @@ import { basename } from 'node:path'
 import { colorsOf, FULL, plan, plays, runtime, scriptNeeds, stiffness, type Compiled } from './compiled.ts'
 import type { Colors } from './convert.ts'
 import { asksToCompile, write, type Attributes, type Backend } from './elements.ts'
-import { css, picture, type BuiltAnimation } from './markup.ts'
+import { picture, type BuiltAnimation } from './markup.ts'
+import { base, css } from './styles.ts'
 import { dataUri, kb, type Prepared } from './prepare.ts'
 import { compiledImport, conflict, mention, type Said } from './scripts.ts'
 import { moduleUrls } from '../../player/src/worker/modules.ts'
@@ -171,10 +172,10 @@ export async function fill(html: string, page: Page, choices: Choices) {
   for await (const { match, attributes, path, it } of tags(html, page, choices)) {
     let tag: string
     if (it.elements && 'data-css' in attributes) {
-      const { styles: all, html: inside } = write(placed(it, page.put), attributes)
-      const fresh = all.filter((style) => !styles.has(style))
+      const elements = placed(it, page.put)
+      const fresh = [base, elements.css].filter((style) => !styles.has(style))
       fresh.forEach((style) => styles.add(style))
-      tag = match[0].replace(SRC, '') + (fresh.length ? `<style>${fresh.join('')}</style>` : '') + inside
+      tag = match[0].replace(SRC, '') + (fresh.length ? `<style>${fresh.join('')}</style>` : '') + write(elements, attributes)
     } else {
       const [, backend, build, open] = COMPILED.exec(match[0]) ?? []
       const app = backend === 'app' ? choices.app()! : undefined
@@ -256,8 +257,10 @@ export async function imported(path: string, query: string, choices: Choices, pu
       all.src = put?.(it.name + '.bin', film.data) ?? `data:application/octet-stream;base64,${Buffer.from(film.data).toString('base64')}`
     }
   }
-  if (it.elements) all.elements = placed(it, put)
-  else {
+  if (it.elements) {
+    const elements = placed(it, put)
+    all.elements = { ...elements, css: base + elements.css }
+  } else {
     if (put && !backend) all.src = put(it.name + it.extension, it.data)
     const still = backend ? it.still : live(it)
     if (still) {
