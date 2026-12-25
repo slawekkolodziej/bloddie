@@ -69,7 +69,12 @@ that one. It cannot see scripts from other hosts, so say `render="engine"` there
 
 `canvas` is for pages with a small animation or two where every kilobyte counts. Compared with `raster`:
 
-@@CANVAS@@
+| | |
+|---|---|
+| Download | 19 KB of gzip and the file, instead of 34 to 65: 16 to 47 KB less |
+| Until it plays, on a slow connection and device | 0.08 to 0.1 s sooner |
+| GPU, per frame | twice the time: 1.7 instead of 0.8 ms at 400 px, 2.9 instead of 1.4 ms at 1000 px |
+| Looks | small differences between browsers, at the edges of shapes |
 
 Files that browsers draw wrong or too slowly that way get the rasterizer and a message, and so do all others on their page: those with blurs, shadows or
 blend modes, with very many shapes, clips or layers, and those that paint large areas several times.
