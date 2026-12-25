@@ -146,6 +146,45 @@ hardware accelerated. Look at compositing above all: with the flags usually give
 Caveats:
 
 - The development machine has a fast desktop CPU (Ryzen 9 9955HX). Ratios between players carry over to
-  phones better than milliseconds do, and neither carries over exactly.
+  phones better than milliseconds do, and neither carries over exactly. See [below](#on-a-phone).
 - The best of a few rounds removes most noise, not all of it: caches and clock speed still suffer under load.
   Rerun when a difference is small.
+
+## On a phone
+
+`packages/demo/phone.ts` puts a page into a folder that measures the players on a real phone. Elsewhere "phone" means a
+simulated one: a desktop browser with drawing made 4 or 6 times slower.
+
+An iPhone with Safari 27.2 on 2026-12-25, animations 402 CSS pixels wide on a 3x display with 60 Hz, default options, 5
+seconds each. `b51b970`, one run:
+
+| File | Player | Frames per second | Even | Worker, ms per frame | Page, ms per frame | Gaps over 50 ms | Longest gap, ms |
+|---|---|---|---|---|---|---|---|
+| `templafy` | Bloddie | 56.6 | 90% | 1.42 | 0.00 | 0 | 36 |
+| | lottie-web svg | 6.0 | 100% | | 0.12 | 30 | 170 |
+| | lottie-web canvas | 26.6 | 98% | | 0.30 | 0 | 42 |
+| `arc` | Bloddie | 56.8 | 93% | 1.76 | 0.00 | 0 | 33 |
+| | lottie-web svg | 58.2 | 98% | | 0.34 | 0 | 49 |
+| | lottie-web canvas | 59.6 | 99% | | 0.69 | 0 | 37 |
+| `elementor` | Bloddie | 57.0 | 93% | 3.14 | 0.00 | 0 | 36 |
+| | lottie-web svg | 60.0 | 100% | | 0.32 | 0 | 17 |
+| | lottie-web canvas | 60.0 | 98% | | 2.76 | 0 | 34 |
+| `truemeds` | Bloddie | 58.2 | 97% | 3.89 | 0.00 | 0 | 17 |
+| | lottie-web svg | 60.0 | 100% | | 0.07 | 0 | 17 |
+| | lottie-web canvas | 60.0 | 100% | | 0.45 | 0 | 17 |
+| `media6degrees` | Bloddie | 53.8 | 89% | 7.39 | 0.00 | 0 | 17 |
+| | lottie-web svg | 22.4 | 51% | | 0.20 | 48 | 108 |
+| | lottie-web canvas | 13.2 | 43% | | 3.34 | 49 | 108 |
+| `quickbooks` | Bloddie | 40.4 | 54% | 7.17 | 0.00 | 0 | 25 |
+| | lottie-web svg | 6.2 | 37% | | 1.62 | 31 | 456 |
+| | lottie-web canvas | 47.6 | 89% | | 2.56 | 0 | 29 |
+
+- *Even* is the share of frames that stood as long as most did. A page cannot see painting, compositing or the GPU, so
+  those are only in the frame rate and the gaps.
+- Bloddie took 1 to 3 times as long as on the development machine, not the 4 to 6 times of the simulated phones.
+- Light files miss 3 to 6% of the refreshes, and most of that is real: the worker delivered some 290 frames, not 300. In
+  WebKit `requestAnimationFrame` of a worker is a timer of 15 ms from one callback to the next (`WorkerAnimationController`)
+  that knows nothing of the display. On Linux that makes 66 callbacks a second, here about 58.
+- `quickbooks` is uneven because what it takes lies at the limit where [pacing](../../docs/architecture.md) halves the rate.
+- Without HTTPS nothing measured on an iPhone means anything: since iOS 27 WebKit does not compile scripts or wasm there
+  ([bug 324968](https://bugs.webkit.org/show_bug.cgi?id=324968)), which made Bloddie 13 to 50 times slower.
