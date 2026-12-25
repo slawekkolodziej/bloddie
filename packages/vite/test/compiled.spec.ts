@@ -299,6 +299,34 @@ const HARD: Record<string, { layers: object[]; assets?: object[] }> = {
   },
 }
 
+/** Styles on a layer that turns and grows from half its size, and on what is in it a layer of `shapes`. */
+const styled = (shapes: object[], sy: object[], more: object = {}) => ({
+  assets: [{ id: 'a', layers: [shape({}, shapes)] }],
+  layers: [
+    { ty: 0, refId: 'a', w: 100, h: 100, ip: 0, op: 10, st: 0, sy, ...more, ks: { a: { a: 0, k: [50, 50] }, p: { a: 0, k: [50, 50] }, r: { a: 0, k: 30 }, s: { a: 1, k: [{ t: 0, s: [50, 50], i: { x: [0.7], y: [1] }, o: { x: [0.3], y: [0] } }, { t: 9, s: [70, 70] }] } } },
+    { ty: 1, ip: 0, op: 10, st: 0, ks: {}, sw: 100, sh: 100, sc: '#ffcc88' },
+  ],
+})
+const box = (x: number, wide: number, color: number[], o = 100) => ({ ty: 'gr', it: [{ ty: 'rc', p: { a: 0, k: [x, 50] }, s: { a: 0, k: [wide, 80] }, r: { a: 0, k: 9 } }, { ty: 'fl', c: { a: 0, k: color }, o: { a: 0, k: o } }, { ty: 'tr' }] })
+const values = (all: Record<string, unknown>) => Object.fromEntries(Object.entries(all).map(([name, k]) => [name, { a: 0, k }]))
+const line = { ty: 0, ...values({ c: [1, 0, 0], s: 6 }) }
+/** 1 is a shadow and 2 one inside, 4 a glow inside. `bm` 6 multiplies, 12 is the opposite. */
+const shade = (ty: number, bm: number) => ({ ty, ...values({ c: [0, 0.3, 0.6], o: 80, a: 120, s: 8, d: 9, ch: 0, bm, sr: 1 }) })
+const two = [box(35, 40, [0.2, 1, 0.4]), box(65, 40, [0, 0, 0.4])]
+Object.assign(HARD, {
+  'a line around a layer': styled(two, [line]),
+  'a line around what is translucent': styled([box(50, 60, [0, 1, 0], 40)], [line]),
+  'a line around what masks leave': {
+    layers: [{ ty: 1, ip: 0, op: 10, st: 0, ks: {}, sw: 100, sh: 100, sc: '#00ff00', sy: [line], hasMask: true, masksProperties: ['a', 'a', 's'].map((mode, i) => ({ mode, inv: false, o: { a: 0, k: 100 }, pt: { a: 0, k: { c: true, i: [[0, 0], [0, 0], [0, 0]], o: [[0, 0], [0, 0], [0, 0]], v: [[[20, 20], [80, 20], [20, 80]], [[80, 80], [40, 80], [80, 40]], [[28, 28], [48, 28], [28, 48]]][i] } } })) }],
+  },
+  'a shadow that multiplies': styled(two, [shade(1, 6)]),
+  'a shadow inside': styled(two, [shade(2, 1)]),
+  'a shadow inside that brightens': styled(two, [shade(2, 12)]),
+  'a glow inside': styled(two, [shade(4, 1)]),
+  'several styles': styled(two, [line, shade(1, 6), shade(2, 1)]),
+  'an edge that moves inward': styled([box(50, 60, [0, 1, 0])], [], { ef: [{ ty: 5, mn: 'ADBE Simple Choker', ef: [{ v: { a: 0, k: 1 } }, { v: { a: 0, k: 7 } }] }] }),
+})
+
 test('what is hard to compile looks as in the engine', async ({ browserName }) => {
   test.skip(browserName !== 'chromium', 'no browser takes part')
   for (const [name, it] of Object.entries(HARD)) {
