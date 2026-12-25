@@ -304,7 +304,7 @@ pub fn tints(h: u64) -> i32 {
     with_job(h) { mut j =>
         let s = ""
         for i in 0..j.tints.all.len() {
-            if !j.shown[j.tints.count.to_u64() + i] { continue }
+            if j.arrivals[j.tints.count.to_u64() + i] is .None { continue }
             s.push("${j.tints.count + i.to_u32()} ${j.tints.all[i].image}")
             for x in j.tints.all[i].steps {
                 s.push(" ${code_of(x.kind)}")

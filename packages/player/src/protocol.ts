@@ -1,5 +1,7 @@
 /** What the page and the worker say to each other. Both ship together, so there is no versioning. */
-import type { AnimationInfo, PlayerOptions, Stats } from './types.ts'
+import type { AnimationInfo, MachineEvents, PlayerOptions, Stats } from './types.ts'
+
+export type { MachineEvents }
 
 export const enum Op {
   Init,
@@ -16,6 +18,8 @@ export const enum Op {
   Stats,
   Given,
   Calls,
+  Sound,
+  Input,
 }
 
 /** Commands of `bl_command`. */
@@ -39,10 +43,14 @@ export const enum Cmd {
 export const enum Listen {
   Frame = 1,
   Loop = 2,
+  Machine = 4,
 }
 
-/** The engine, whose URL is empty, or an animation. */
-export type Given = WebAssembly.Module | ArrayBuffer
+/** The engine, whose URL is empty, or an animation, for compiled ones as packages/tiny/src/download.ts sends it. */
+export type Given = WebAssembly.Module | ArrayBuffer | MessagePort
+
+/** `empty`: the canvas has no size, about which nobody else would say anything. */
+export type Options = PlayerOptions & { empty?: boolean }
 
 export type Source = string | ArrayBuffer | ArrayBufferView
 
@@ -51,10 +59,12 @@ export type ToWorker =
   | [Op.Init, wasmUrl: string | undefined, coming: string[]]
   | [Op.Page, hidden: boolean, reducedMotion: boolean]
   /** `key` names the canvas: it can only be transferred once but may be used by several players in turn. */
-  | [Op.Add, id: number, key: number, canvas: OffscreenCanvas | undefined, source: Source, options: PlayerOptions]
+  | [Op.Add, id: number, key: number, canvas: OffscreenCanvas | undefined, source: Source, options: Options]
   | [Op.Set, id: number, options: Partial<PlayerOptions>]
   | [Op.Command, id: number, cmd: Cmd, a?: number]
   | [Op.Slot, id: number, name: string, json: string]
+  /** For its state machine. Without a value it is an event. */
+  | [Op.Input, id: number, name: string, value?: boolean | number | string]
   | [Op.Visible, id: number, visible: boolean]
   /** Device pixels, not CSS pixels. */
   | [Op.Size, id: number, width: number, height: number, ratio: number]
@@ -66,15 +76,50 @@ export type ToWorker =
   | [Op.Given, url: string, what: Given | undefined]
   /** When `requestAnimationFrame` called the page, in milliseconds since 1970: clocks of workers start later. */
   | [Op.Calls, times: number[]]
+  /** Asks for the sounds of an animation. From then on the worker talks as in `FromScore`, until it gets any answer. */
+  | [Op.Sound, id: number, port: MessagePort]
+
+/** Where the picture was at a time, in milliseconds since 1970, and how many frames it moves in one of them. */
+export interface Anchor {
+  frame: number
+  time: number
+  speed: number
+}
+
+/**
+ * A piece of a sound during which it keeps its speed and its volume changes evenly. It can go on with the piece before.
+ * `at` is where in the sound it starts, in seconds, and a negative rate is backwards.
+ */
+export type Note = [file: number, joined: boolean, from: number, to: number, at: number, rate: number, gain: number, gainTo: number]
+
+export type FromScore =
+  | { rate: number; notes: Note[] }
+  | { file: number; data: ArrayBuffer }
+  /** Nothing if there should be silence. */
+  | { anchor: Anchor | undefined }
 
 /**
  * Scripts for rare things that only a page can do, each in a file of its own. They export `serve(port)`; what they and the
  * worker then say to each other is up to them. If one cannot be loaded, the error comes out of the port instead.
  */
-export type Helper = 'svg'
+export type Helper = 'svg' | 'interact'
+
+/** What a state machine tells `interact.js`; `null` is the end. */
+export interface Told {
+  /** What to listen to, as bits: down, up, move, enter, leave, click. */
+  cues?: number
+  /** A CSS color, or nothing for what was there before. */
+  background?: string | 0
+  url?: string
+  target?: string
+  allowed?: PlayerOptions['openUrls']
+}
+
+/** The answer: which of those it was, and where, from 0 to 1 across the canvas. */
+export type Clicked = [cue: number, x: number, y: number]
 
 /** The worker's own additions to the public events; they never reach user handlers. */
-export interface WorkerEvents {
+export interface WorkerEvents extends MachineEvents {
   ready: AnimationInfo
   loop: number
   complete: undefined

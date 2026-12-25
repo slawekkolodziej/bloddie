@@ -2,6 +2,7 @@
   "name": "@bloddie/rspack",
   "version": "0.0.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "Rspack plugin for Bloddie: animations as CSS where that is enough, and first frames that are there before any script",
   "exports": {

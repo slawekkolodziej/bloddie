@@ -2,7 +2,7 @@
 import type { Attributes } from '../../core/src/elements.ts'
 import { attributesFor, content, type BuiltAnimation } from '../../core/src/markup.ts'
 import type { BloddiePlayer } from '../../player/src/element.ts'
-import type { PlayerOptions } from '../../player/src/types.ts'
+import type { MachineEvents, PlayerOptions } from '../../player/src/types.ts'
 
 export type { BloddiePlayer, BuiltAnimation }
 
@@ -19,10 +19,15 @@ export interface Options extends Omit<PlayerOptions, 'src' | 'priority'> {
   loading?: 'lazy' | 'eager'
 }
 
+/** What a state machine does: `onStateMachineTransition` and so on. */
+export type Acts = { [K in keyof MachineEvents as `on${Capitalize<K>}`]?: (detail: MachineEvents[K]) => void }
+
 /** Vue has them with dashes, too. */
-const OPTION = /^(autoplay|loop|speed|direction|bounce|segment|theme|fit|align|frame-?rate|offscreen|hidden-?tab|reduced-?motion|max-?pixel(s|-?ratio)|adaptive-?resolution|preload|priority|width|height|loading)$/i
+const OPTION = /^(autoplay|loop|speed|direction|bounce|segment|theme|fit|align|frame-?rate|offscreen|hidden-?tab|reduced-?motion|max-?pixel(s|-?ratio)|adaptive-?resolution|state-?machine|open-?urls|sound|volume|preload|priority|width|height|loading)$/i
 /** Vue adds `Once`. */
-const EVENT = /^on(ready|loop|complete|frame|error)(once)?$/i
+const EVENT = /^on(ready|loop|complete|frame|error|stateMachine\w+)(once)?$/i
+/** The event that a handler is for. */
+export const typeOf = (name: string) => name[2]!.toLowerCase() + name.slice(3)
 
 /** Sorts what a component is given. */
 export function sort({ src, ...props }: Record<string, any>) {
@@ -53,10 +58,21 @@ export const inside = (src: any, attributes: Attributes) => (src?.width && conte
 const room = ({ width, height }: Attributes) =>
   width && height ? `<svg width="${+width}" height="${+height}" style="display:block;width:100%;height:100%;aspect-ratio:${+width}/${+height}"><style>:where(bloddie-player:not([hidden])){display:block}</style></svg>` : ''
 
-/** For an element that is in the page now. */
-export function mounted(element: BloddiePlayer, ready?: (info: any) => void) {
+function tell(element: any, type: string, handler: any, detail: unknown) {
+  // Once is enough, also where a framework listens first and mounts later, or mounts twice.
+  element.past?.delete(type)
+  // Vue has lists of them.
+  for (const it of [handler].flat()) it(detail)
+}
+
+/** What listens to the element for a handler, which gets the value itself. */
+export const hear = (handler: any) => ({ currentTarget, type, detail }: any) => tell(currentTarget, type, handler, detail)
+
+/** For an element that is in the page now, and listened to. */
+export function mounted(element: BloddiePlayer, handlers: Record<string, any>) {
   if (element.hasAttribute('data-css')) return
   if (!customElements.get('bloddie-player')) console.error(`bloddie: nothing here plays ${element.getAttribute('src')}. With a plugin, URLs need import 'bloddie/element', and files an import in code for browsers.`)
   // Where a server wrote the page, the animation did not wait for the framework.
-  else if (ready && element.player?.info) ready(element.player.info)
+  else for (const [type, detail] of element.past)
+    for (const name in handlers) if (typeOf(name).startsWith(type)) tell(element, type, handlers[name], detail)
 }

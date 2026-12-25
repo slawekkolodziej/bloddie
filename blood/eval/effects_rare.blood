@@ -8,10 +8,10 @@ namespace eval
 /// Applies the effect `i` of a layer, whose content is at `m`.
 @inline(never)
 @overflow(wrap)
-priv fn apply_rare(mut ev: Evaluator, mut c: Chain, i: u64, a: Args, mut comp: model.Comp, l: model.Layer, m: geom.Mat, scene: Scene, mut out: dlist.List) {
+priv fn apply_rare(mut ev: Evaluator, mut c: Chain, i: u64, a: Args, mut comp: model.Comp, l: model.Layer, m: geom.Mat, base: geom.Mat, scene: Scene, mut out: dlist.List) {
     let e = comp.effects[l.effects.at.to_u64() + i]
     let key = model.key(comp.names.at(e.match_name))
-    let next = clip_before(has(ev, dlist.FX), comp, l, i + 1, effect_space(l, m, scene), scene)
+    let next = clip_before(has(ev, dlist.FX), comp, l, i + 1, base, scene)
     // An open layer knows what is in it.
     let r = if c.open { seal(mut out, c.start, true) } else { survey(out, c.start).bounds }
     // They cost up to a hundred times what a plain effect does, so a frame has room for 32 that cover 2 megapixels.
@@ -46,7 +46,7 @@ priv fn apply_rare(mut ev: Evaluator, mut c: Chain, i: u64, a: Args, mut comp: m
                 out.ops.push(.Push { bounds: geom.NOWHERE })
             }
             let start = out.ops.len()
-            let open = masked(mut ev, mut comp, l, carried(m, effect_space(l, m, scene), a.m), Scene { clip: c.clip, ..scene }, mut out)
+            let open = masked(mut ev, mut comp, l, carried(m, base, a.m), Scene { clip: c.clip, ..scene }, mut out)
             if open { out.ops.push(.Pop { alpha: 1.0, blend: .Normal, fx: NO_FX, bounds: seal(mut out, start, true) }) }
             if out.ops.len() == c.start + 1 { c.vanish(mut out) } else { c.drawn(survey(out, c.start + 1).bounds, mut out) }
         }

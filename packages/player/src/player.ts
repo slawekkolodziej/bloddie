@@ -1,5 +1,6 @@
 import { hurry, join, leave, measure, prepare, send, start, unwatch, watch, workerFailure } from './page.ts'
-import { Cmd, Listen, Op, type Source, type ToWorker } from './protocol.ts'
+import { Cmd, Listen, Op, type Options, type Source, type ToWorker } from './protocol.ts'
+import type { Sound } from './sound.ts'
 import type { AnimationInfo, LiveOptions, PlayerEvents, PlayerOptions } from './types.ts'
 
 const VISIBLE = '0px'
@@ -8,6 +9,7 @@ const VISIBLE = '0px'
 const keys = new WeakMap<HTMLCanvasElement, number>()
 let lastKey = 0
 let forget: FinalizationRegistry<number> | undefined
+let sounds: typeof import('./sound.ts') | undefined
 
 /**
  * Fixes the layout the canvas has now. Its size attributes follow the backing store, so without this
@@ -29,6 +31,7 @@ export class Player {
   /** Size, length and markers of the animation. Set once `ready` fired. */
   info: AnimationInfo | undefined
   #options: PlayerOptions
+  #sound: Sound | undefined
   #id: number
   #handlers: { [K in keyof PlayerEvents]?: Set<(detail: PlayerEvents[K]) => void> } = {}
   /** Messages from before the animation was handed to the worker; `undefined` from then on. */
@@ -41,7 +44,7 @@ export class Player {
     this.#options = options
     this.#id = join({
       canvas,
-      seen: (margin, near) => this.#seen(margin, near),
+      seen: (margin, near, empty) => this.#seen(margin, near, empty),
       resized: (width, height) => this.#send([Op.Size, this.#id, width, height, devicePixelRatio]),
       receive: (type, detail) => this.#receive(type, detail),
     })
@@ -70,7 +73,9 @@ export class Player {
   }
 
   /** Changes any of the options that can change while playing. */
-  set(options: Partial<LiveOptions>) {
+  set({ sound = this.#options.sound, volume = this.#options.volume, ...options }: Partial<LiveOptions>) {
+    this.#options = { ...this.#options, sound, volume }
+    this.#hear()
     this.#send([Op.Set, this.#id, options])
   }
 
@@ -86,6 +91,26 @@ export class Player {
   /** Overrides a slot of the file with a Lottie property value such as `{ k: [1, 0, 0] }`; `null` resets it. */
   setSlot(name: string, value: object | null) {
     this.#send([Op.Slot, this.#id, name, value ? JSON.stringify(value) : ''])
+  }
+
+  /** Starts a state machine of the file, by default the one it starts with. The same as the option `stateMachine`. */
+  stateMachineStart(name: string | boolean = true) {
+    this.set({ stateMachine: name })
+  }
+
+  /** Goes on without the state machine. */
+  stateMachineStop() {
+    this.set({ stateMachine: false })
+  }
+
+  /** Sets an input of the state machine, which has to be of the type of `value`. */
+  stateMachineSetInput(name: string, value: boolean | number | string) {
+    this.#send([Op.Input, this.#id, name, value])
+  }
+
+  /** Fires an event of the state machine. */
+  stateMachineFireEvent(name: string) {
+    this.#send([Op.Input, this.#id, name])
   }
 
   /** Listens to an event. Returns a function that stops listening. */
@@ -104,6 +129,7 @@ export class Player {
     if (this.#destroyed) return
     this.#send([Op.Remove, this.#id])
     this.#destroyed = true
+    this.#sound?.close()
     leave(this.#id, this.canvas)
   }
 
@@ -113,17 +139,34 @@ export class Player {
     else send(message, transfer)
   }
 
+  /** Loads what plays sounds, once the page has said whether it wants any. After that it does not wait, for the sake of clicks. */
+  #hear() {
+    if (this.#options.sound === undefined || this.#waiting || this.#destroyed) return
+    if (sounds) (this.#sound ??= new sounds.Sound((port) => this.#send([Op.Sound, this.#id, port], port))).set(this.#options)
+    else
+      import('./sound.js').then(
+        (it) => {
+          sounds = it
+          this.#hear()
+        },
+        (error) => console.warn(`bloddie: sound.js could not be loaded: ${error.message}`),
+      )
+  }
+
   #command(cmd: Cmd, a?: number) {
     this.#send([Op.Command, this.#id, cmd, a])
   }
 
   #listen() {
-    const { frame, loop } = this.#handlers
-    this.#send([Op.Listen, this.#id, (frame?.size ? Listen.Frame : 0) | (loop?.size ? Listen.Loop : 0)])
+    let mask = 0
+    for (const type in this.#handlers) {
+      if (this.#handlers[type as 'loop']!.size) mask |= { frame: Listen.Frame, loop: Listen.Loop }[type] ?? (type[5] === 'M' ? Listen.Machine : 0)
+    }
+    this.#send([Op.Listen, this.#id, mask])
   }
 
-  #seen(margin: string, near: boolean) {
-    if (near) this.#load()
+  #seen(margin: string, near: boolean, empty: boolean) {
+    if (near) this.#load(empty)
     if (margin !== VISIBLE) {
       if (near) unwatch(margin, this.canvas)
     } else if (near !== this.#visible) {
@@ -133,7 +176,7 @@ export class Player {
     }
   }
 
-  #load() {
+  #load(empty: boolean) {
     const waiting = this.#waiting
     if (!waiting) return
     if (workerFailure()) return this.#receive('error', workerFailure())
@@ -160,9 +203,10 @@ export class Player {
     } else if (!(src instanceof ArrayBuffer || ArrayBuffer.isView(src))) source = JSON.stringify(src)
 
     this.#waiting = undefined
-    this.#send([Op.Add, this.#id, key, offscreen, source, options as PlayerOptions], offscreen)
+    this.#send([Op.Add, this.#id, key, offscreen, source, { ...options, empty } as Options], offscreen)
     waiting.forEach((message) => this.#send(message))
     measure(canvas)
+    this.#hear()
     prepare(url, this.#options.priority)
   }
 

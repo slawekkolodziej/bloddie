@@ -20,9 +20,9 @@ export const withSlots = <T extends new (...all: any[]) => Engine<any>>(Base: T)
     /** Goes on with other colors in `film.data`. */
     declare again: (film: Open) => void
 
-    protected override async open(film: Film, data: Uint8Array<ArrayBuffer>, images: (Blob | undefined)[]) {
+    protected override open(film: Film, data: Uint8Array<ArrayBuffer>) {
       const { named = { slots: {}, wear: {} }, ...info } = film.info as typeof film.info & { named?: Named }
-      return Object.assign(await super.open(film, data, images), { info, data, named, given: {} })
+      return Object.assign(super.open(film, data), { info, data, named, given: {} })
     }
 
     override slot(film: Open, name: string, json: string) {

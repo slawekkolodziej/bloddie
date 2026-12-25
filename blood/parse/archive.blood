@@ -11,6 +11,7 @@ pub struct Asset { pub kind: AssetKind, pub index: u32, pub path: Vec<u8>, pub d
 @cold @overflow(wrap)
 priv fn load_archive(src: [u8], id: [u8]) -> Loaded fails { Error } {
     let start = directory(src)?
+    let id = if id.is_empty() { tail(src)? } else { id }
     let text = manifest(src, start)
     let m = new_loader(text)?
     let ids = model.Strings.new()
@@ -39,6 +40,13 @@ priv fn manifest(src: [u8], start: u32) -> Vec<u8> {
     while walk(src, mut e) && !equal(path_of(src, e), "manifest.json") { }
     if (try unpack(src, e, MAX_JSON)).ok() is .Some(text) { if (try parse_tree(text)).ok() is .Some(_) { return text } }
     copy("{}")
+}
+
+/// What the host has written behind the archive: which animation it wants.
+@cold @overflow(wrap)
+priv fn tail(src: [u8]) -> [u8] fails { Error } {
+    let end = end_record(src)? + 22
+    src[std.num.min(end + u16_at(src, end - 2).to_u64(), src.len())..]
 }
 
 /// Finds the entry of the animation to load, and the ids of all.

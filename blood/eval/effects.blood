@@ -50,27 +50,28 @@ priv const NAMES: [u32; 27] = [
     model.key("ADBE Displacement Map")
 ]
 
-priv const KINDS: [EffectKind; 27] = [
+/// The last ones are for files without names, by the number bodymovin gives them, from 20 on.
+priv const KINDS: [EffectKind; 37] = [
     .Fill, .Tint, .Tritone, .Stroke, .Levels, .EasyLevels, .Shadow, .Blur, .Blur, .RadialWipe, .Matte
     .Brightness, .Hue, .Invert, .Gray, .Ramp, .Transform, .Threshold, .Shift, .LinearWipe, .Blinds, .Choke
     .MatteChoker, .Pin, .Tile, .Bulge, .Displace
+    .Tint, .Fill, .Stroke, .Tritone, .Levels, .Shadow, .RadialWipe, .Displace, .Matte, .Blur
 ]
 
-/// By match name, and for files without one by the number bodymovin gives it.
 @overflow(wrap)
 priv fn kind_of(comp: model.Comp, e: model.Effect) -> EffectKind {
     if !e.enabled { return .Unknown }
     let text = comp.names.at(e.match_name)
     let name = model.key(text)
-    for i in 0..NAMES.len { if NAMES[i] == name { return KINDS[i] } }
-    // After Effects' own and those of Cycore, but not `ADBE Slider Control` and its like.
-    if text.len > 0 && text[0] <= 'C' && text[text.len - 1] != 'l' { return .Rare }
-    let n = (e.ty - 20).to_u64()
-    if n < BY_NUMBER.len { BY_NUMBER[n] } else { .Unknown }
+    let i: u64 = 0
+    while i < NAMES.len && NAMES[i] != name { i += 1 }
+    if i == NAMES.len {
+        // After Effects' own and those of Cycore, but not `ADBE Slider Control` and its like.
+        if text.len > 0 && text[0] <= 'C' && text[text.len - 1] != 'l' { return .Rare }
+        i += (e.ty - 20).to_u64()
+    }
+    if i < KINDS.len { KINDS[i] } else { .Unknown }
 }
-
-/// From 20 on.
-priv const BY_NUMBER: [EffectKind; 10] = [.Tint, .Fill, .Stroke, .Tritone, .Levels, .Shadow, .RadialWipe, .Displace, .Matte, .Blur]
 
 /// The module that has the effect, or 0 if it takes none.
 priv fn module_of(kind: EffectKind) -> u32 {
@@ -111,7 +112,7 @@ priv fn affected(mut ev: Evaluator, mut c: Chain, mut comp: model.Comp, l: model
         let a = args_of(comp, e.params, scene.t, false, own)
         if module == dlist.FX {
             apply_effect(mut ev, mut c, kind, a, mut comp, l, scene, mut out)
-        } else if module != 0 { apply_mover(mut ev, mut c, kind, i, a, mut comp, l, m, scene, mut out) }
+        } else if module != 0 { apply_mover(mut ev, mut c, kind, i, a, mut comp, l, m, base, scene, mut out) }
     }
     if l.styles.len > 0 && has(ev, dlist.WARP) { add_gradients(mut ev, mut c, comp, l, m, scene, mut out) }
     if fx && l.styles.len > 0 { add_styles(mut c, comp, l, scene, mut out) }

@@ -19,6 +19,13 @@
 /// numbers for each. A value is how many tracks it has, its grid and those. For the rest see `put_link` and so on.
 namespace flat
 
+/// All moments at which anything in a scene begins to move, or stops.
+pub fn times_of(s: Scene) -> Vec<f32> {
+    let w = Writer { streams: [], tape: [], times: [], eases: [], links: [], paths: [], named: (0, 0), wide: false, places: [] }
+    for n in s.nodes { note_node(mut w, s, n) }
+    [t.to_f32() / TICKS for t in w.times]
+}
+
 priv struct Writer {
     streams: Vec<Vec<u8>>
     tape: Vec<i32>

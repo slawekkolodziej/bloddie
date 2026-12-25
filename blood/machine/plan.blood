@@ -1,0 +1,114 @@
+/// A state machine as its file describes it, https://dotlottie.io/spec/2.0/#state-machines. Flat pools
+/// like those of `model.Comp`; `parse.read_machine` fills them. What the parser promises: every index is
+/// valid, and an operand has the type of the input it is for.
+namespace machine
+
+pub const NONE: u32 = model.NONE
+
+@derive(Copy, Eq, Show) @repr(u8) pub enum Type { Number, Flag, Text, Event }
+
+/// `text` indexes `Plan.names`. A flag is 0 or 1 in `number`.
+@derive(Copy, Eq, Show)
+pub struct Input { pub name: u32, pub type: Type, pub number: f32, pub text: u32 }
+
+/// A value in a guard or an action.
+@derive(Copy, Eq, Show)
+pub enum Operand {
+    /// It was left out.
+    Missing
+    /// There is no such input, so what needs it does not happen.
+    Unknown
+    Number { x: f32 }
+    Text { text: u32 }
+    /// The value of another input.
+    Input { index: u32 }
+    /// Seconds since the machine was started.
+    Elapsed
+}
+
+@derive(Copy, Eq, Show) @repr(u8) pub enum Compare { Equal, NotEqual, Greater, GreaterOrEqual, Less, LessOrEqual }
+
+/// Holds if `left` compares to `right`, or for an event if that is the one that was fired.
+@derive(Copy, Eq, Show)
+pub struct Guard { pub type: Type, pub left: Operand, pub how: Compare, pub right: Operand }
+
+/// `ms` above 0 blends into the state, along the curve `ease`.
+@derive(Copy, Eq, Show)
+pub struct Transition { pub to: u32, pub guards: model.Span, pub by_event: bool, pub ms: f32, pub ease: [f32; 4] }
+
+@derive(Copy, Eq, Show)
+@repr(u8)
+pub enum Do { OpenUrl, Add, Subtract, Toggle, Set, Random, Multiply, Floor, Clamp, Fire, Reset, Theme, Frame, Progress, Tell }
+
+/// `input` is what it changes. The other operands mean what `kind` makes of them.
+@derive(Copy, Eq, Show)
+pub struct Action { pub kind: Do, pub input: u32, pub a: Operand, pub b: Operand, pub whole: bool }
+
+@derive(Copy, Eq, Show)
+pub struct State {
+    pub name: u32
+    /// Its transitions go first whatever the state is, and entering it changes nothing about playback.
+    pub everywhere: bool
+    /// The id of the animation, or 0 for the one that is there.
+    pub animation: u32
+    /// 0 is for ever.
+    pub loops: u32
+    pub autoplay: bool
+    pub last: bool
+    pub reverse: bool
+    pub bounce: bool
+    pub speed: f32
+    /// The name of a marker, or 0.
+    pub segment: u32
+    /// `0xRRGGBBAA`
+    pub background: u32
+    pub enter: model.Span
+    pub leave: model.Span
+    pub transitions: model.Span
+}
+
+@derive(Copy, Eq, Show, std.EnumTag) @repr(u8) pub enum Cue { Down, Up, Move, Enter, Exit, Click, Complete, Loop }
+
+/// `on` names a layer, 0 being all of the picture, or for the last two cues it is a state.
+@derive(Copy, Eq, Show)
+pub struct Interaction { pub cue: Cue, pub on: u32, pub actions: model.Span }
+
+pub struct Plan {
+    pub names: model.Strings
+    pub initial: u32
+    /// The state with `everywhere`, or `NONE`.
+    pub global: u32
+    pub states: Vec<State>
+    pub transitions: Vec<Transition>
+    pub guards: Vec<Guard>
+    pub actions: Vec<Action>
+    pub inputs: Vec<Input>
+    pub interactions: Vec<Interaction>
+}
+
+pub fn Plan.new() -> Plan {
+    Plan {
+        names: model.Strings.new(), initial: NONE, global: NONE
+        states: [], transitions: [], guards: [], actions: [], inputs: [], interactions: []
+    }
+}
+
+/// The input with this name, or `NONE`.
+pub fn Plan.input(p: Plan, name: [u8]) -> u32 {
+    for i in 0..p.inputs.len().to_u32() { if p.names.is(p.inputs[i].name, name) { return i } }
+    NONE
+}
+
+/// The cues something waits for, as bits.
+pub fn Plan.cues(p: Plan) -> u32 {
+    let bits: u32 = 0
+    for i in p.interactions {
+        bits |= bit(i.cue)
+        // Whether the pointer is on a layer takes all its moves.
+        if i.on != 0 && (i.cue == .Enter || i.cue == .Exit) { bits |= bit(.Move) | bit(.Exit) }
+    }
+    bits
+}
+
+@inline
+pub fn bit(c: Cue) -> u32 { 1u32 << c.tag().to_u32() }

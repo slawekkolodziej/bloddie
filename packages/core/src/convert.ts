@@ -16,8 +16,8 @@ export interface Exports {
   bc_sources(h: bigint): number
   bc_markers(h: bigint): number
   bc_image(h: bigint, index: number, ptr: number, len: number): number
-  bc_picture(h: bigint, frame: number, most: number): number
-  bc_sheets(h: bigint, name: number, nameLen: number, first: number, last: number, most: number): number
+  bc_picture(h: bigint, frame: number): number
+  bc_sheets(h: bigint, name: number, nameLen: number, first: number, last: number): number
   bc_film(h: bigint, slots: number): number
   bc_slots(h: bigint): number
   bc_tints(h: bigint): number
@@ -116,6 +116,8 @@ export interface Converted {
   fonts: FontUse[] | undefined
   /** Whether it has slots. Without the engine they keep their values. */
   slots: boolean
+  /** Whether anything in it sounds, which only the engine can play. */
+  sounds: boolean
   lettered: Lettered | undefined
   /** Bits of the engine's modules that it takes to draw it. */
   modules: number
@@ -127,9 +129,6 @@ export interface Converted {
 }
 
 const problems: Record<string, string> = { '-2': 'it is not a Lottie file', '-4': 'it is too large or too deeply nested' }
-
-/** Pictures inside of a still travel twice, so those above this many bytes are not worth it. */
-const MAX_IMAGES = 30_000
 
 let precompile: WebAssembly.Module | undefined
 export const compiler = () => (precompile ??= new WebAssembly.Module(readFileSync(new URL('../dist/precompile.wasm', import.meta.url))))
@@ -171,25 +170,36 @@ function slotsIn(text: string) {
 /** Bytes of images that a compiled file may have more than once, with other colors. With more the engine is less to load. */
 const MOST_AGAIN = 40_000
 
-/** `film` with the copies of images that it has a place for, or why there is one that cannot be. */
-async function painted({ x, bytes, text }: ReturnType<typeof start>, h: bigint, film: Uint8Array, paint: Paint | undefined) {
-  x.bc_tints(h)
-  const head = Buffer.from(film)
-  const copies: Uint8Array[] = []
+/**
+ * `film` as the players take it, or why it cannot be. Those that show images begin before all are there, so images are the
+ * last, in the order in which they are needed, and `more` says which one is from when on, and how long. Behind the words
+ * at the start, where blood/flat/write.blood has their lengths, is that of `more`: see packages/tiny/src/images.ts.
+ */
+async function finished({ x, bytes, text }: ReturnType<typeof start>, h: bigint, film: Uint8Array, more: object, firsts: [index: number, first: number][], paint: Paint | undefined) {
+  const [count, ...streams] = new Uint32Array(film.slice(0, 20).buffer) as unknown as [number, ...number[]]
+  const words = 40 + count * 4
+  const end = streams.reduce((sum, n) => sum + n, words)
+  let at = end
+  const images: Uint8Array[] = [...new Uint32Array(film.slice(40, words).buffer)].map((length) => film.subarray(at, (at += length)))
   const shown = new Set<string>()
   let again = 0
+  x.bc_tints(h)
   for (const line of text(h).split('\n').slice(0, -1)) {
     const [number, image, ...steps] = line.split(' ')
     x.bc_image_file(h, Number(image))
     const made = await paint?.(bytes(h).slice(), steps.map((step) => step.split(',').map(Number) as Step))
     if (!made) return 'it has an effect on the colors of an image that only browsers can read'
-    // Images are the last in a file, in their order, and it says how long each is; see packages/tiny/src/head.ts.
-    if (shown.has(image!) || head.readUInt32LE(40 + Number(image) * 4)) again += made.length
+    if (shown.has(image!) || images[Number(image)]!.length) again += made.length
     shown.add(image!)
-    head.writeUInt32LE(made.length, 40 + Number(number) * 4)
-    copies.push(made)
+    images[Number(number)] = made
   }
-  return again > MOST_AGAIN ? 'it has a large image in several colors' : Buffer.concat([head, ...copies])
+  if (again > MOST_AGAIN) return 'it has a large image in several colors'
+  const order = firsts.sort(([, a], [, b]) => a - b).map(([index, first]) => [index, Math.floor(first * 100) / 100, images[index]!.length] as const)
+  const all = { ...more, ...(order.length && { images: order }) }
+  const tail = Buffer.from(Object.keys(all).length ? JSON.stringify(all) : '')
+  const main = Buffer.from(film.subarray(0, end))
+  if (order.length) main.fill(0, 40, words).writeUInt32LE(tail.length, 40)
+  return Buffer.concat([main, tail, ...order.map(([index]) => images[index]!)])
 }
 
 /**
@@ -214,9 +224,12 @@ export async function convertHere(source: Uint8Array, { load, paint, fonts, stil
     }
   }
   const used = moment || segment || wanted ? await letter(own, h, precompile, load, fonts) : undefined
-  const [info] = put(new Uint8Array(48))
-  x.bc_info(h, info, 12)
-  const [width, height, frameRate, firstFrame, lastFrame, modules, loops, speed, bounce, autoplay, , slots] = new Float32Array(x.memory.buffer, info, 12)
+  const [info] = put(new Uint8Array(52))
+  x.bc_info(h, info, 13)
+  const [width, height, frameRate, firstFrame, lastFrame, modules, loops, speed, ways, autoplay, , slots, sounds] = new Float32Array(x.memory.buffer, info, 13)
+  const bounce = !!(ways! & 1)
+  /** It starts with a state machine. */
+  const acts = ways! > 1
   const background = new Uint32Array(x.memory.buffer, info, 11)[10]!
   // First, because scripts of the animation leave traces when it is drawn.
   let film: Film | undefined
@@ -236,28 +249,29 @@ export async function convertHere(source: Uint8Array, { load, paint, fonts, stil
     /** What of the player's `info` is not as for most files, and what packages/tiny/src/slots.ts needs. */
     const more = {
       ...(markers.length && { markers }),
-      ...((loops !== 1 || speed !== 1 || bounce || autoplay) && { settings: { autoplay: !!autoplay, loop: loops! > 1 ? loops! : !loops, speed: Math.abs(speed!), direction: speed! < 0 ? -1 : 1, bounce: !!bounce } }),
+      ...((loops !== 1 || speed !== 1 || bounce || autoplay) && { settings: { autoplay: !!autoplay, loop: loops! > 1 ? loops! : !loops, speed: Math.abs(speed!), direction: speed! < 0 ? -1 : 1, bounce } }),
       ...(named && { named }),
       ...(themes?.length && { themes }),
       ...(background && { background: `#${background.toString(16).padStart(8, '0')}` }),
     }
-    const tail = new TextEncoder().encode(Object.keys(more).length && wanted !== 'listing' ? JSON.stringify(more) : '')
-    const main = length < 0 || wanted === 'listing' ? all.subarray(start) : await painted(own, h, all.subarray(start), paint)
-    if (length < 0) filmProblem = text(all)
-    else if (typeof main === 'string') filmProblem = main
-    else film = { ...(stiff && { stiff }), data: Buffer.concat([main, tail]), facts: Object.fromEntries((named ? [['slots', 1]] : []).concat(text(all.subarray(0, start)).trim().split(' ').filter(Boolean).map((fact) => [fact.split('=')[0]!, Number(fact.split('=')[1])]))) }
+    const facts = text(all.subarray(0, start)).trim().split(' ').filter(Boolean).map((fact) => [fact.split('=')[0]!, Number(fact.split('=')[1])] as [string, number])
+    const firsts = facts.filter(([name]) => name[0] === '@').map(([name, first]) => [Number(name.slice(1)), first] as [number, number])
+    const data = length < 0 ? text(all) : wanted === 'listing' ? all : await finished(own, h, all.subarray(start), more, firsts, paint)
+    if (typeof data === 'string') filmProblem = data
+    else film = { ...(stiff && { stiff }), data, facts: Object.fromEntries([...(named ? [['slots', 1]] : []), ...(acts ? [['acts', 1]] : []), ...facts.filter(([name]) => name[0] !== '@')]) }
   }
   const inside = letters ? (film ? await lettered(own, h, source, (data) => convertHere(data, { film: true, ...(load && { load }), ...(paint && { paint }) }, precompile)) : { problem: filmProblem!, terms: [] }) : undefined
   let still: Still | undefined
   let stillProblem: string | undefined
   if (moment) {
     const [first, last] = moment.segment ?? [firstFrame!, lastFrame!]
-    const begin = typeof moment.frame === 'number' ? moment.frame : moment.backwards ? last! : first!
+    // At the end itself all layers are over, so the player begins one frame before it, see blood/playback.
+    const begin = typeof moment.frame === 'number' ? moment.frame : moment.backwards ? Math.max(first!, Math.min(last!, lastFrame!) - 1) : first!
     const frames = [begin]
     // Only what repeats can start anywhere without skipping something.
     if (moment.frame === 'first' && moment.loop) for (const part of [0.5, 0.25, 0.75]) frames.push(first! + (last! - first!) * part)
     for (const frame of frames) {
-      const length = x.bc_picture(h, frame, MAX_IMAGES)
+      const length = x.bc_picture(h, frame)
       const svg = output()
       if (length < 0) stillProblem = svg
       else if (svg || !still) still = { svg, frame }
@@ -270,16 +284,16 @@ export async function convertHere(source: Uint8Array, { load, paint, fonts, stil
     const [from, to] = segment.length ? [Math.max(segment[0]!, firstFrame!), Math.min(segment[1]!, lastFrame!)] : [firstFrame!, lastFrame!]
     // Two animations on one page must not share names, and one that is there twice should.
     const name = `b${createHash('sha256').update(source).update(`${from} ${to}`).digest('hex').slice(0, 6)}_`
-    const length = x.bc_sheets(h, ...put(new TextEncoder().encode(name)), from, to, 0xffffffff)
+    const length = x.bc_sheets(h, ...put(new TextEncoder().encode(name)), from, to)
     const text = output()
     if (length < 0) elementsProblem = text
     else {
       const [head, html, css] = text.split('\n') as [string, string, string]
       const [count, area, ...rests] = head.split(' ').map(Number)
-      elements = { html, css, width: width!, height: height!, seconds: (to - from) / frameRate!, rests: rests as [number, number], settings: { loops: loops!, speed: speed!, bounce: !!bounce }, count: count!, area: area! }
+      elements = { html, css, width: width!, height: height!, seconds: (to - from) / frameRate!, rests: rests as [number, number], settings: { loops: loops!, speed: speed!, bounce, ...(acts && { acts }) }, count: count!, area: area! }
     }
   }
   // Only the engine knows what to do then.
   if (themeless) [still, elements, film, stillProblem, elementsProblem, filmProblem] = [undefined, undefined, undefined, themeless, themeless, themeless]
-  return { still, stillProblem, elements, elementsProblem, film, filmProblem, fonts: used?.(), slots: !!slots, lettered: inside, modules: modules!, width: width!, height: height!, frameRate: frameRate!, firstFrame: firstFrame!, lastFrame: lastFrame! }
+  return { still, stillProblem, elements, elementsProblem, film, filmProblem, fonts: used?.(), slots: !!slots, sounds: !!sounds, lettered: inside, modules: modules!, width: width!, height: height!, frameRate: frameRate!, firstFrame: firstFrame!, lastFrame: lastFrame! }
 }

@@ -20,6 +20,8 @@ export interface Settings {
   loops: number
   speed: number
   bounce: boolean
+  /** It starts with a state machine. */
+  acts?: boolean
 }
 
 export type Attributes = Record<string, string | undefined>
@@ -27,6 +29,11 @@ export type Attributes = Record<string, string | undefined>
 export type Backend = 'raster' | 'canvas'
 export type Render = Backend | 'engine'
 export const asksToCompile = ({ render }: Attributes) => render === 'raster' || render === 'canvas'
+
+/** Whether a state machine plays it, by its attributes, or what the file says if they say nothing. */
+export const isActed = (attributes: Attributes, file = false) => (attributes['state-machine'] === undefined ? file : attributes['state-machine'] !== 'false')
+
+export const ACTS = 'the file starts with a state machine'
 
 /** What the attributes say, as the player reads them, and else the file. */
 function playback(attributes: Attributes, { loops, speed, bounce }: Settings) {
@@ -48,6 +55,7 @@ export function segmentOf({ segment }: Attributes): readonly number[] | undefine
 
 /** Why a player with these attributes needs the engine, whatever is in the file. */
 export function needsEngine(attributes: Attributes) {
+  if (isActed(attributes)) return 'a state machine plays it'
   if (attributes.autoplay === undefined) return 'without autoplay a script has to start it'
   if (Object.keys(attributes).some((name) => /^on/.test(name))) return 'a script listens to it'
   if (attributes.fit === 'fill') return 'fit="fill" stretches it'
@@ -55,6 +63,9 @@ export function needsEngine(attributes: Attributes) {
   if (!/^(display)?$/.test(attributes['frame-rate'] ?? '')) return 'it has a frame rate of its own'
   if (attributes.speed && !(+attributes.speed > 0)) return 'its speed is not above 0'
 }
+
+/** Whether its sounds should be heard, if it has any. */
+export const wantsSound = ({ sound }: Attributes) => sound !== undefined && sound !== 'false'
 
 /** Whether it comes to an end. Only some browsers can wait with that until somebody sees it. */
 export const ends = (attributes: Attributes, settings: Settings) => playback(attributes, settings).loops > 0
@@ -70,6 +81,7 @@ export function write(it: Elements, attributes: Attributes = {}): string {
   }
   const [x, y] = (attributes.align ?? '').split(/[\s,]+/).map(Number)
   const rest = it.rests[loops ? 1 : 0]
+  const moves = attributes.autoplay !== undefined
   const style = [
     `--r:${ratio}`,
     `--t:${+(it.seconds / speed).toFixed(3)}s`,
@@ -78,7 +90,8 @@ export function write(it: Elements, attributes: Attributes = {}): string {
     // There and back count as one loop, but are two for CSS.
     loops && `--n:${loops * (bounce ? 2 : 1)}`,
     (backwards || bounce) && `--d:${bounce ? 'alternate' : ''}${backwards && bounce ? '-' : ''}${backwards ? 'reverse' : ''}`,
-    `--s:${+(backwards ? 1 - rest : rest).toFixed(3)}`,
+    // Without autoplay the first frame is all there is to see, as with the player, also for who wants less motion.
+    moves ? `--s:${+(backwards ? 1 - rest : rest).toFixed(3)}` : '--p:paused',
   ]
   // As for the canvas: what the page says about the ratio comes before that of the file.
   const [w, h] = [Number(attributes.width) || it.width, Number(attributes.height) || it.height]

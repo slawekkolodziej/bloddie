@@ -278,14 +278,14 @@ priv fn to_rgb(c: [f64; 4]) -> Nums {
     x
 }
 
-/// `comp(name)`: a layer that shows a composition, the composition of the file, or any other one.
+/// `comp(name)`: a layer that shows a composition, the composition of the file, or any other one. Not those a tween adds.
 priv fn comp_named(mut s: Script, comp: model.Comp, name: Value) -> Value {
     spend(mut s, comp.comps.len())
     if name.kind() != K_TEXT { return thing(K_COMP, 0) }
-    for c in 1..comp.comps.len().to_u32() {
+    for c in 1..s.home.len().to_u32() {
         if s.home[c] != model.NONE && is_named(s, comp, name, comp.layers[s.home[c]].name) { return thing(K_COMP, c) }
     }
-    for c in 0..comp.comps.len().to_u32() { if is_named(s, comp, name, comp.comps[c].name) { return thing(K_COMP, c) } }
+    for c in 0..s.home.len().to_u32() { if is_named(s, comp, name, comp.comps[c].name) { return thing(K_COMP, c) } }
     thing(K_NULL, 0)
 }
 

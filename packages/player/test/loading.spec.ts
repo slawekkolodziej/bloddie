@@ -104,7 +104,7 @@ test('options that are left out come from the file', async ({ stand }) => {
   await stand.add({ src })
   await stand.add({ src, autoplay: false, loop: false, speed: 1 })
   const { settings } = await stand.waitFor('ready')
-  expect(settings).toEqual({ autoplay: true, loop: true, speed: 2, direction: -1, bounce: true })
+  expect(settings).toEqual({ autoplay: true, loop: true, speed: 2, direction: -1, bounce: true, stateMachine: false })
   await stand.waitFor('ready', 1)
   await expect.poll(() => stand.stats()).toMatchObject({ loaded: 2, playing: 1 })
 })

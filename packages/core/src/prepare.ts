@@ -30,6 +30,8 @@ export interface Prepared {
   still: { frame: number; svg: string; size: number } | undefined
   /** Whether it has slots, which only the engine can change. */
   slots: boolean
+  /** Whether anything in it sounds, which only the engine can play. */
+  sounds: boolean
   /** The fonts of the project or of this system that it is drawn with. The engine does not have them. */
   fonts: FontUse[]
   /** With the size that it adds to a page, and larger images apart. `bloddie:0` stands for the URL of the first. */
@@ -50,24 +52,35 @@ interface More extends Pick<ConvertOptions, 'load' | 'fonts' | 'theme'> {
   /** The file as it was before its images got smaller. */
   original: Uint8Array
   sizes: Sizes
+  /** Makes the images in a picture much smaller. */
+  rough(svg: string): Promise<string>
 }
+
+/** Images in a picture travel twice, so more bytes than this are not worth it. */
+const MAX_IMAGES = 30_000
+/** One that is there several times hardly counts twice when it is packed. */
+const imagesIn = (svg: string) => [...new Set(svg.match(/"data:image[^"]*/g))].reduce((sum, { length }) => sum + length * 0.75, 0)
 
 export const kb = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`
 const zipped = (data: Uint8Array | string) => gzipSync(data, { level: 9 }).length
 
-export async function prepare(file: string, source: Uint8Array, moment: Moment | undefined, { limits, segment, load, fonts, theme, original, sizes }: More): Promise<Prepared> {
+export async function prepare(file: string, source: Uint8Array, moment: Moment | undefined, { limits, segment, load, fonts, theme, original, sizes, rough }: More): Promise<Prepared> {
   const extension = /\.[^.]*$/.exec(file)![0]
   const name = basename(file, extension)
   const before = extension === '.lottie' ? original.length : zipped(original)
   const images = sizes.after < sizes.before ? `, images ${kb(sizes.before)} -> ${kb(sizes.after)}` : ''
-  const it: Prepared = { name, data: source, extension, modules: 0, width: 0, height: 0, still: undefined, fonts: [], slots: false, elements: undefined, elementsProblem: undefined, before, report: kb(before) + images, images }
+  const it: Prepared = { name, data: source, extension, modules: 0, width: 0, height: 0, still: undefined, fonts: [], slots: false, sounds: false, elements: undefined, elementsProblem: undefined, before, report: kb(before) + images, images }
   try {
-    const { still, stillProblem, elements, elementsProblem, fonts: used, slots, modules, width, height } = await convert(source, { ...(load && { load }), ...(fonts && { fonts }), ...(theme && { theme }), ...(moment && { still: moment }), ...(segment && { elements: segment }) })
-    Object.assign(it, { fonts: (used ?? []).filter(({ path }) => path), slots, modules, width, height, elements: elements && apart(elements), elementsProblem })
+    const { still, stillProblem, elements, elementsProblem, fonts: used, slots, sounds, modules, width, height } = await convert(source, { ...(load && { load }), ...(fonts && { fonts }), ...(theme && { theme }), ...(moment && { still: moment }), ...(segment && { elements: segment }) })
+    Object.assign(it, { fonts: (used ?? []).filter(({ path }) => path), slots, sounds, modules, width, height, elements: elements && apart(elements), elementsProblem })
     if (!moment) return it
-    const size = still?.svg ? zipped(still.svg) : 0
-    if (size && size <= limits.most) it.still = { frame: still!.frame, svg: still!.svg, size }
-    it.report += it.still ? `, picture ${kb(size)}` : `, no picture: ${size ? `it would be ${kb(size)}` : (stillProblem ?? 'it starts empty')}`
+    let svg = still?.svg ?? ''
+    const small = imagesIn(svg) > MAX_IMAGES
+    if (small) svg = await rough(svg)
+    const size = svg ? zipped(svg) : 0
+    const problem = stillProblem ?? (!size ? 'it starts empty' : imagesIn(svg) > MAX_IMAGES ? 'its images are too large for it' : size > limits.most ? `it would be ${kb(size)}` : undefined)
+    if (!problem) it.still = { frame: still!.frame, svg, size }
+    it.report += problem ? `, no picture: ${problem}` : `, picture ${kb(size)}${small ? ', small' : ''}`
   } catch (error) {
     // The player says more about it.
     it.elementsProblem = (error as Error).message

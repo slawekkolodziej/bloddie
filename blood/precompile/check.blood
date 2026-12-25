@@ -76,6 +76,33 @@ pub fn Pair.show(mut p: Pair, t: f32) -> (Vec<u8>, Vec<u8>) {
     (a, b)
 }
 
+/// How many frames after the first one the file needs each of the images that it has, which are those `shown`. `times`:
+/// when something in it changes. Whole frames alone would miss what comes and goes between them.
+pub fn Pair.arrivals(mut p: Pair, move times: Vec<f32>, shown: Vec<bool>) -> Vec<Option<f32>> {
+    let (from, to) = (p.comp.in_point, p.comp.out_point)
+    let (w, h) = (geom.max(p.comp.width, 1.0).ceil().to_u32(), geom.max(p.comp.height, 1.0).ceil().to_u32())
+    let t = from
+    while t < to { times.push(t); t += 1.0 }
+    times.sort_by(ordered)
+    // Those that are never found come last.
+    let out: Vec<Option<f32>> = [if x { .Some(to - from) } else { .None } for x in shown]
+    let left: u64 = 0
+    for x in shown { if x { left += 1 } }
+    let before = from
+    for t in times {
+        if left == 0 { break }
+        if t < from || t >= to { continue }
+        for k in p.player.images_at(t, w, h) {
+            if out[k] != .Some(to - from) { continue }
+            // It may have come at any time since then.
+            out[k] = .Some(before - from)
+            left -= 1
+        }
+        before = t
+    }
+    out
+}
+
 /// How far off each moment is, as a multiple of what the harness allows. Every round looks at others, so that a file
 /// can't pass by being right only where it was looked at.
 priv fn differences(mut p: Pair, moments: u64, round: u64) -> Vec<(f32, f32)> {
