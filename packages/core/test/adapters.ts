@@ -7,8 +7,6 @@ import { attributesText, cases, html } from './cases.ts'
 
 export interface Adapter {
   name: string
-  /** Whether its development server chooses CSS by itself, as the build does. */
-  whole: boolean
   /** The path of a page. */
   path(page: string): string
   /** Tells where the finished site is, and what the build has said. */
@@ -60,13 +58,12 @@ export async function listen<T>(run: () => Promise<T>): Promise<[T, string]> {
   }
 }
 
-/** Without compiled files, which the other adapters do not make yet. */
 function vite(): Adapter {
   const { root, write } = site('vite', 'vite')
   for (const [page, it] of Object.entries(cases)) write(`${page}.html`, html(it, it.script && `<script type="module" src="./${page}.js"></script>`))
-  const start = async () => ({ ...(await load('vite', 'vite')), config: { root, base: './', configFile: false, plugins: [(await own('vite')).default({ render: 'engine' })] } })
+  const start = async () => ({ ...(await load('vite', 'vite')), config: { root, base: './', configFile: false, plugins: [(await own('vite')).default()] } })
   return {
-    name: 'vite', whole: false, path: (page) => `${page}.html`,
+    name: 'vite', path: (page) => `${page}.html`,
     async build() {
       const { build, config } = await start()
       const input = Object.keys(cases).map((page) => `${root}${page}.html`)
@@ -103,7 +100,7 @@ function pack(name: 'rspack' | 'webpack' | 'webpack-html'): Adapter {
     })
   }
   return {
-    name, whole: true, path: (page) => `${page}.html`,
+    name, path: (page) => `${page}.html`,
     async build() {
       const compiler = await start('production')
       const [stats, said] = await listen(() => new Promise<any>((done, fail) => compiler.run((error: Error, stats: unknown) => (error ? fail(error) : done(stats)))))
@@ -136,7 +133,7 @@ function rsbuild(): Adapter {
     })
   }
   return {
-    name: 'rsbuild', whole: true, path: (page) => `${page}.html`,
+    name: 'rsbuild', path: (page) => `${page}.html`,
     async build() {
       const [, said] = await listen(async () => (await start()).build())
       return { folder: `${root}dist/`, said }
@@ -156,7 +153,7 @@ import Bloddie from '@bloddie/astro/Bloddie.astro'
 ${items.map(({ file }, i) => `import it${i} from './_parts/${file}.json?bloddie${queries[i]}'`).join('\n')}
 ---
 <html><head><meta charset="utf-8"><title>test</title></head><body>
-${items.map(({ attributes: { render, ...rest } }, i) => `<Bloddie src={it${i}}${attributesText(render === 'engine' ? { render, ...rest } : rest)} />`).join('\n')}
+${items.map(({ attributes: { render, ...rest } }, i) => `<Bloddie src={it${i}}${attributesText(render && render !== 'css' ? { render, ...rest } : rest)} />`).join('\n')}
 ${body}${script ? `<script>import './_parts/${page}.js'</script>` : ''}</body></html>`
 }
 
@@ -165,7 +162,7 @@ function astro(): Adapter {
   for (const page of Object.keys(cases)) write(`src/pages/${page}.astro`, astroPage(page))
   const config = async () => ({ root, configFile: false as const, build: { format: 'file' }, integrations: [(await own('astro')).default()], devToolbar: { enabled: false } })
   return {
-    name: 'astro', whole: false, path: (page) => page,
+    name: 'astro', path: (page) => page,
     async build() {
       const { build } = await load('astro', 'astro')
       const [, said] = await listen(async () => build(await config()))

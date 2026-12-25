@@ -1,16 +1,12 @@
 /** `<bloddie-player>` in the text of a page. */
-import type { Moment } from '../../vite/src/convert.ts'
-import type { Attributes } from '../../vite/src/elements.ts'
+import type { Moment } from './convert.ts'
+import type { Attributes } from './elements.ts'
 
 export const TAG = /<bloddie-player((?:\s+[^\s=>"']+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+))?)*)\s*>/g
 export const SRC = /\ssrc\s*=\s*("[^"]*"|'[^']*'|[^\s"'>]+)/
-/** One that needs the player. */
-const PLAYER = /<bloddie-player(?![^>]*\sdata-css[\s>])/
 const ATTRIBUTE = /([^\s=>"']+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g
 /** An animation that is imported to be shown. */
 export const QUERY = /\.(json|lottie)\?(.*&)?bloddie(&|$)/
-
-export const needsPlayer = (html: string) => PLAYER.test(html)
 
 /** Whether a `src` may be a file of the project. */
 export const isLocal = (src: string | undefined): src is string => !!src && /\.(json|lottie)$/.test(src) && !/^\w+:|^\/\//.test(src)

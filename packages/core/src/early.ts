@@ -1,5 +1,5 @@
 /** The head start of what is urgent. Runs in build tools and on servers. */
-import type { Attributes } from '../../vite/src/elements.ts'
+import type { Attributes } from './elements.ts'
 
 const early = (urls: Set<string | undefined>) => JSON.stringify([...urls].filter(Boolean)).replace(/</g, '\\u003c')
 

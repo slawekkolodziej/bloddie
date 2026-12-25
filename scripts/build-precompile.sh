@@ -1,8 +1,8 @@
 #!/bin/sh
-# Builds blood/precompile into packages/vite/dist/precompile.wasm. It runs in Node, so speed matters and size does not.
+# Builds blood/precompile into packages/core/dist/precompile.wasm. It runs in Node, so speed matters and size does not.
 set -eu
 cd "$(dirname "$0")/.."
-out=packages/vite/dist
+out=packages/core/dist
 mkdir -p "$out"
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/bloddie.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT

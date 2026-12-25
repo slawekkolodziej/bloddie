@@ -2,7 +2,7 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { deflateRawSync } from 'node:zlib'
-import { convert, type Film } from '../vite/src/convert.ts'
+import { convert, type Film } from '../core/src/convert.ts'
 
 /** Fails with the reason if it takes the engine. */
 export async function compile(path: string, film: true | 'listing' = true): Promise<Film> {

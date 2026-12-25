@@ -78,7 +78,7 @@ import crossing from './crossing.json?bloddie&render=css'
 document.querySelector('#here').innerHTML = markup(crossing, { autoplay: true, loop: true })`)
   for (const [name, html] of Object.entries(pages)) write(`${name}.html`, html)
   for (const [name, html] of Object.entries(cssPages)) write(`css/${name}.html`, html)
-  const { default: bloddie } = (await import('../dist/index.js' as string)) as typeof import('../src/plugin.ts')
+  const { default: bloddie } = (await import('../dist/index.js' as string)) as typeof import('../src/index.ts')
   const make = (root: URL, outDir: string, names: string[], options?: Parameters<typeof bloddie>[0]) =>
     build({
       root: fileURLToPath(root),

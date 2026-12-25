@@ -4,14 +4,14 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { compile, pack } from "../../../tiny/compile.ts"
 import { buildFor } from "../../../tiny/parts.ts"
-import { canvasProblem } from "../../../vite/src/compiled.ts"
+import { canvasProblem } from "../../../core/src/compiled.ts"
 import playwright, { type Browser } from "playwright"
 import type { RenderJob, RenderResult } from "../oracles.ts"
 import { CORPUS, ensureDir, ROOT } from "../paths.ts"
 import { Fatal, serveJobs } from "../pool.ts"
 import { serveStatic } from "../server.ts"
 
-const dist = process.env.TINY_DIST ?? join(ROOT, "packages/vite/dist/compiled")
+const dist = process.env.TINY_DIST ?? join(ROOT, "packages/core/dist/compiled")
 /** As the plugin decides: with "canvas", files that are not for it still get the rasterizer. */
 const wanted = process.env.TINY_BACKEND ?? "raster"
 /** Which browser draws. */

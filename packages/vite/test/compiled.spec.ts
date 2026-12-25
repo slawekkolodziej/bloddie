@@ -1,8 +1,9 @@
 import { expect, test, type Page } from '@playwright/test'
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { build, createServer } from 'vite'
-import { compile, plan, scriptNeeds, type Compiled } from '../src/compiled.ts'
-import type { Attributes } from '../src/elements.ts'
+import { compile, plan, scriptNeeds, type Compiled } from '../../core/src/compiled.ts'
+import type {} from '../../core/src/element.ts'
+import type { Attributes } from '../../core/src/elements.ts'
 import { apart } from './pixels.ts'
 import { PLAYERS } from './players.ts'
 
@@ -108,16 +109,6 @@ test('a page has one wasm file, and none of the engine', async ({ page }) => {
   expect([...all].filter((name) => /wasm|bin|json|raster|canvas|worker/.test(name)).sort()).toEqual(['drawings.wasm', 'hero.bin', 'raster.js'])
 })
 
-test('elements wait until the page knows where their player is', async ({ page }) => {
-  const errors: Error[] = []
-  page.on('pageerror', (error) => errors.push(error))
-  // Vite makes two scripts of it.
-  await page.route('**/drawings-*.js', async (route) => setTimeout(() => route.continue(), 400))
-  await page.goto(url('raster', 'moving'), { waitUntil: 'commit' })
-  await page.waitForFunction(() => document.querySelector('bloddie-player')?.player?.info)
-  expect(errors).toEqual([])
-})
-
 const film = (facts: Record<string, number> = {}): Compiled => ({ film: { data: new Uint8Array(1), facts } })
 const page = (all: [Attributes, Compiled?][], render: 'raster' | 'canvas' | 'engine' = 'raster', needs?: string) =>
   plan(all.map(([attributes, it = film()], i) => ({ name: `${i}.json`, attributes, compile: async () => it })), { render, needs })
@@ -173,22 +164,25 @@ test('a build takes what an earlier one has compiled, unless something is new', 
   expect((await compile(file, Buffer.from('{'), cache)).problem).toBeTruthy()
 })
 
-test('in development, what asks to be compiled is, and a build says what became of each', async ({ page }, info) => {
+test('development shows what a build will, and a build says what became of each', async ({ page }, info) => {
   const root = info.outputPath('site') + '/'
   mkdirSync(root, { recursive: true })
   writeFileSync(root + 'hero.json', readFileSync(new URL('../example/hero.json', import.meta.url)))
   const tag = (more: string) => `<bloddie-player src="./hero.json" autoplay loop ${more}></bloddie-player>`
   writeFileSync(root + 'asked.html', tag('render="raster"'))
   writeFileSync(root + 'other.html', tag(''))
+  // What a script does counts here, too.
+  writeFileSync(root + 'script.html', tag('id="hero"') + `<script type="module" src="./script.js"></script>`)
+  writeFileSync(root + 'script.js', `document.querySelector('#hero').player.setSlot('a', {})`)
   writeFileSync(root + 'theme.html', tag('render="canvas" theme="dark"'))
-  const { default: bloddie } = (await import('../dist/index.js' as string)) as typeof import('../src/plugin.ts')
+  const { default: bloddie } = (await import('../dist/index.js' as string)) as typeof import('../src/index.ts')
   const server = await createServer({ root, configFile: false, logLevel: 'error', cacheDir: root + 'cache', server: { host: '127.0.0.1', port: 0, watch: null, ws: false, hmr: false }, plugins: [bloddie({ css: false })] })
   try {
     await server.listen()
     const [url] = server.resolvedUrls!.local
     const wasm: string[] = []
     page.context().on('request', (request) => /wasm$/.test(request.url()) && wasm.push(request.url().replace(/.*\//, '')))
-    for (const name of ['asked', 'other']) {
+    for (const name of ['asked', 'other', 'script']) {
       await page.goto(`${url}${name}.html`)
       await ready(page)
     }

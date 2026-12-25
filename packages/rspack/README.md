@@ -1,8 +1,8 @@
 # @bloddie/rspack
 
 An Rspack plugin that puts Lottie animations into the page when it is built: as elements that only CSS moves, without any
-script, where the animation allows it, and else played by [bloddie](../player), with a picture of the first frame in the page from
-the start. It does what [@bloddie/vite](../vite) does, whose README has all attributes and options. Also runs in webpack 5 and Rsbuild.
+script, or compiled into small files for a player without an engine. What allows neither is played by [bloddie](../player). All that has a player has a
+picture of the first frame in the page from the start. It does what [@bloddie/vite](../vite) does, whose README has all attributes and options. Also runs in webpack 5 and Rsbuild.
 
 ```js
 // rspack.config.js
@@ -16,8 +16,10 @@ export default { plugins: [new rspack.HtmlRspackPlugin({ template: './index.html
 <bloddie-player src="./hero.json" autoplay loop fit="cover"></bloddie-player>
 ```
 
-That is all: the page needs no script. The build says what became of each animation. The development server does the same as the
-build, as Rspack knows all scripts of a page there, too.
+That is all: the page needs no script. The build says what became of each animation, and the development server does the same.
+
+Compiling a file for the first time takes half a second for most. Later builds take it from `node_modules/.cache/bloddie`, which is worth keeping between
+builds on a server.
 
 `src` is relative to the template, or with a `/` at its start to the project or its `public` folder. Tags are found in:
 

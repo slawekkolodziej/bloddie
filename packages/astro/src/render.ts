@@ -1,8 +1,8 @@
 /** What `<Bloddie>` writes. Runs wherever Astro renders: at build time, or on any kind of server. */
 import { AstroError } from 'astro/errors'
 import { hurry, isRestful } from '../../core/src/early.ts'
-import { needsEngine, write, type Attributes } from '../../vite/src/elements.ts'
-import { picture, type BuiltAnimation } from '../../vite/src/markup.ts'
+import { needsEngine, write, type Attributes } from '../../core/src/elements.ts'
+import { picture, type BuiltAnimation } from '../../core/src/markup.ts'
 import { FILE, isFile, SOURCE, type Source } from './source.ts'
 import { instead } from './instead.ts'
 

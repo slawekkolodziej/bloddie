@@ -64,7 +64,7 @@ An `<img>` in the element, and not inline `<svg>`: `object-fit` and `object-posi
   which is the limit. Up to 4,096 bytes it is part of the HTML, above that a file.
 - **It matches**: at 500 px the mean difference to the engine is 0.18 of 255 at the median and 0.74 at p95. That is
   antialiasing.
-- **The swap** is in `packages/vite/src/element.ts` (0.6 KB on top of the player's own element) and only uses what the player offers everybody. The canvas
+- **The swap** is in `packages/core/src/element.ts` (0.6 KB on top of the player's own element) and only uses what the player offers everybody. The canvas
   lies over the picture. The player goes to the same frame and plays at a hundredth of its speed; the first `frame` event says
   that it has drawn, two animation frames later the picture is hidden, and then the speed is what it should be. Not
   one of 25 recordings of every frame shows neither or both.

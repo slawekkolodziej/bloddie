@@ -1,3 +1,3 @@
-import { adapter, folder } from '../core/build.ts'
+import { adapter, folder } from '../core/adapter.ts'
 
 await adapter(folder(import.meta.url), ['index', 'loader'])

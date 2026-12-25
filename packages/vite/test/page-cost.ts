@@ -39,7 +39,7 @@ const variants = (process.env.VARIANTS ?? 'none,live,picture,picture-priority,ra
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 const temp = mkdtempSync(join(tmpdir(), 'page-cost-'))
 const text = 'Teams use it to plan their week, share what they learned and see where the time goes. It works next to the tools they already have, and it is ready in a few minutes. '
-const { default: bloddie } = (await import('../dist/index.js' as string)) as typeof import('../src/plugin.ts')
+const { default: bloddie } = (await import('../dist/index.js' as string)) as typeof import('../src/index.ts')
 
 const size = (file: string) => {
   const { w, h } = JSON.parse(readFileSync(file, 'utf8'))

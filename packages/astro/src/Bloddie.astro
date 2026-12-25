@@ -19,7 +19,7 @@ export interface Props extends Omit<HTMLAttributes<'div'>, 'autoplay' | 'loop' |
   align?: string
   priority?: boolean | 'high' | 'low'
   /** For CSS, ask in the import: `'./hero.json?bloddie&render=css'`. */
-  render?: 'engine'
+  render?: 'raster' | 'canvas' | 'engine'
   width?: number
   height?: number
   theme?: string

@@ -19,9 +19,7 @@ export default { plugins: [bloddie()] }
 ```
 
 That is all: the page needs no script. For Vite 6 and later; there is the same for [Rspack, webpack and Rsbuild](../rspack) and for
-[Astro](../astro). In development the player plays all of them,
-except where you ask for something else with `render`: that
-is shown as it will be built, or the terminal says why it cannot be. A build says what became of each:
+[Astro](../astro). Development shows what a build will, and both say what became of each:
 
 ```
 Lottie animations:
@@ -142,6 +140,6 @@ A Content-Security-Policy needs `img-src data:` for pictures, or `still: { inlin
 
 ## Working on it
 
-`pnpm build && pnpm build:vite`, which includes the players in [packages/tiny](../tiny), then in this folder `pnpm test` and `pnpm example`. `example/safari.html` is one file to
+`pnpm build && pnpm build:plugins`, which includes the players in [packages/tiny](../tiny), then in this folder `pnpm test` and `pnpm example`. `example/safari.html` is one file to
 open in a real Safari; `node example/safari.mjs` writes it. `node test/page-cost.ts FILE.json` measures what an
 animation costs a page.

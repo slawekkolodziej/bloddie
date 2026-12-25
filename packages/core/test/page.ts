@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import type {} from '../../vite/src/element.ts'
+import type {} from '../src/element.ts'
 
 /** What a page asks for and complains about. */
 export function watch(page: Page) {
@@ -15,4 +15,4 @@ export function watch(page: Page) {
 
 /** What became of each animation. */
 export const kinds = (page: Page) =>
-  page.evaluate(() => [...document.querySelectorAll('bloddie-player')].map((it) => [it.id, it.hasAttribute('data-css') ? (it.getAnimations({ subtree: true }).length ? 'css' : 'still') : it.player?.info ? 'player' : 'nothing']))
+  page.evaluate(() => [...document.querySelectorAll('bloddie-player')].map((it) => [it.id, it.hasAttribute('data-css') ? (it.getAnimations({ subtree: true }).length ? 'css' : 'still') : !it.player?.info ? 'nothing' : /\.bin$|^data:/.test(it.getAttribute('src')!) ? 'compiled' : 'engine']))

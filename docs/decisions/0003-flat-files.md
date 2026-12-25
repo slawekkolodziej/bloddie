@@ -31,10 +31,10 @@ plays them knows no layers, shapes or modifiers.
 - **The rasterizer comes in six builds**, without the parts that a page's files do not need. `packages/tiny/parts.ts` has the list and
   picks one. With its small build each file gets the same pixels as with the full one. The live engine pays nothing for this.
 
-- **The canvas has a guard** (`canvasProblem` in `packages/vite/src/compiled.ts`), by what is in a file: blurs, shadows, blend modes, shapes cut
+- **The canvas has a guard** (`canvasProblem` in `packages/core/src/compiled.ts`), by what is in a file: blurs, shadows, blend modes, shapes cut
   out of others, more than 60 clips, 12 layers or 1,500 drawings, or five canvases of paint in a frame. 75 of 321 files have one of these and get
   the rasterizer.
-- **Compiled files are cached** in Vite's `cacheDir`, by their content, that of their images, and the compiler.
+- **Compiled files are cached** in Vite's or Astro's `cacheDir`, or `node_modules/.cache/bloddie` for the others, by their content, that of their images, and the compiler.
 
 ## Measurements
 

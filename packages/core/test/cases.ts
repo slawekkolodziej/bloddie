@@ -3,8 +3,8 @@
 export interface Item {
   file: string
   attributes: Record<string, string>
-  /** CSS or the player, in a build. */
-  becomes: 'css' | 'player'
+  /** In a build, and in development where that knows all scripts of a page. */
+  becomes: 'css' | 'compiled' | 'engine'
 }
 
 export interface Case {
@@ -24,17 +24,21 @@ export const cases: Record<string, Case> = {
     script: `document.querySelector('#script')?.pause?.(); document.querySelector('.named')?.pause?.(); document.querySelector('bloddie-player#script')`,
     items: [
       item('orbit', 'css', { id: 'a' }),
-      item('line', 'player', { id: 'line' }),
-      item('orbit', 'player', { id: 'script' }),
-      item('orbit', 'player', { id: 'class', class: 'other named' }),
-      item('orbit', 'player', { id: 'asked', render: 'engine' }),
-      item('orbit', 'player', { id: 'onclick', onclick: 'this.pause()' }),
+      item('line', 'engine', { id: 'line' }),
+      item('orbit', 'engine', { id: 'script' }),
+      item('orbit', 'engine', { id: 'class', class: 'other named' }),
+      item('orbit', 'engine', { id: 'asked', render: 'engine' }),
+      item('orbit', 'engine', { id: 'onclick', onclick: 'this.pause()' }),
     ],
   },
-  handler: { body: `<button onclick="document.getElementById('held').pause()">x</button>`, items: [item('orbit', 'player', { id: 'held' })] },
+  // One that needs the engine takes all others there that are not CSS. Here is none.
+  compiled: { items: [item('orbit', 'css', { id: 'a' }), item('line', 'compiled', { id: 'line' }), item('blur', 'compiled', { id: 'blur', render: 'raster' })] },
+  canvas: { items: [item('line', 'compiled', { id: 'line', render: 'canvas' })] },
+  handler: { body: `<button onclick="document.getElementById('held').pause()">x</button>`, items: [item('orbit', 'compiled', { id: 'held' })] },
   forced: { items: [{ file: 'orbit', becomes: 'css', attributes: once }] },
-  segment: { items: [item('line', 'player', { id: 'part', segment: '12,30' })] },
-  priority: { items: [item('blur', 'player', { id: 'first', priority: '', render: 'engine' })] },
+  segment: { items: [item('line', 'compiled', { id: 'part', segment: '12,30' })] },
+  priority: { items: [item('blur', 'engine', { id: 'first', priority: '', render: 'engine' })] },
+  urgent: { items: [item('blur', 'compiled', { id: 'first', priority: '', render: 'raster' })] },
   imports: {
     script: `import 'bloddie/element'
 import { markup } from 'MARKUP'
