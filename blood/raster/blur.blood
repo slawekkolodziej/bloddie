@@ -171,11 +171,17 @@ priv fn blur(mut s: Soft, src: [u8], source: Plane, from: Area, step: u64, to: A
 @overflow(wrap)
 priv fn put_rows(mut dst: Vec<u8>, target: Plane, s: Soft, r: Rows, to: Area) {
     let wide = words(area_width(to) * target.step)
-    for line in to.y0..to.y1 {
-        let at = target.at + (line - to.y0).to_u64() * target.stride
-        let from = among_cells(line, r.halved)
-        lerp_rows(mut dst.slice_mut(at, at + wide), s.now, ((from >> 8) - r.first).to_u64() * r.stride, r.stride, (from & 255).to_u32())
+    for y in to.y0..to.y1 {
+        let at = target.at + (y - to.y0).to_u64() * target.stride
+        blur_row(mut dst.slice_mut(at, at + wide), s, r, y)
     }
+}
+
+/// Row `y` of the blurred picture.
+@overflow(wrap)
+priv fn blur_row(mut out: [u8], s: Soft, r: Rows, y: i32) {
+    let at = among_cells(y, r.halved)
+    lerp_rows(mut out, s.now, ((at >> 8) - r.first).to_u64() * r.stride, r.stride, (at & 255).to_u32())
 }
 
 /// Copies `from` to the start of a buffer, as the plane of `to`, and clears the rest of that or repeats the edges in it.

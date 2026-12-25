@@ -40,7 +40,7 @@ test "a blurred edge has the shape of a Gaussian at any sigma" {
 }
 
 /// `from` as stored in `px`, blurred for `to`.
-priv fn blur_of(px: [u8], p: Plane, from: Area, to: Area, x: Kernel, y: Kernel, repeat: bool) -> Vec<u8> {
+priv fn blur_part(px: [u8], p: Plane, from: Area, to: Area, x: Kernel, y: Kernel, repeat: bool) -> Vec<u8> {
     let soft = Soft { now: [], next: [] }
     let rows = blur(mut soft, px, p, from, 4, to, x, y, repeat)
     let out: Vec<u8> = []
@@ -66,7 +66,32 @@ test "a picture blurs the same if what is around it is stored as well, be it cle
         let big: Vec<u8> = []
         let q = plane_of(mut big, more, 4)
         place(px, p, own, mut big, q, more, repeat)
-        assert blur_of(px, p, own, to, kx, ky, repeat) == blur_of(big, q, more, to, kx, ky, repeat)
+        assert blur_part(px, p, own, to, kx, ky, repeat) == blur_part(big, q, more, to, kx, ky, repeat)
+    }
+}
+
+test "a blur at the end of a layer's effects draws like one before others" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    for _ in 0..20 {
+        let nothing: dlist.Fx = .Shadow { kind: .Inner, color: dlist.Color { a: 0.0, ..RED }, size: 0.0 }
+        let blur: dlist.Fx = .Blur { sigma_x: unit(mut t) * 12.0, sigma_y: unit(mut t) * 12.0, repeat_edge: t.pick(3) == 0 }
+        let shape = gen_path(mut t, 40.0)
+        let clip = gen_path(mut t, 40.0)
+        let alpha = unit(mut t)
+        let blend = [dlist.Blend.Normal, .Multiply, .DstIn, .Luminosity][t.pick(4)]
+        let px: [Vec<u8>; 2] = [[], []]
+        for turn in 0u64..2 {
+            let l = new_list(40, 40)
+            add_solid(mut l, rect(0.0, 9.0, 40.0, 30.0), GREEN)
+            add_clip(mut l, clip)
+            add_push(mut l, shape.bounds())
+            add_solid(mut l, shape, RED)
+            let both: [dlist.Fx; 2] = [blur, nothing]
+            add_pop(mut l, alpha, blend, both[0..turn + 1])
+            l.ops.push(.PopClip)
+            px[turn] = render_once(l)
+        }
+        assert px[0] == px[1]
     }
 }
 

@@ -104,8 +104,8 @@ priv fn replay(
                 }
                 match list.ops[end] {
                     .Pop { alpha, blend, fx, .. } => {
-                        if fx.len > 0 { run_fx(mut s, mut layer, list, fx, own, unit_byte(alpha), clip, mut dst, home, mut touched) }
-                        composite(mut s, mut layer, usable(s, blend), .Alpha, unit_byte(alpha), clip, mut dst, home, mut touched)
+                        let laid = fx.len > 0 && run_fx(mut s, mut layer, list, fx, own, usable(s, blend), unit_byte(alpha), clip, mut dst, home, mut touched)
+                        if !laid { composite(mut s, mut layer, usable(s, blend), .Alpha, unit_byte(alpha), clip, mut dst, home, mut touched) }
                     }
                     .PopMatte(mode) => composite(mut s, mut layer, .DstIn, mode, 255, clip, mut dst, home, mut touched)
                     .PopMap(m) => if s.modules & dlist.WARP != 0 { move_pixels(mut s, layer, list, m, clip.layer, mut dst, home, mut touched) }
@@ -175,19 +175,27 @@ priv fn scope_of(list: dlist.List, i: u64, modules: u32) -> Extent {
 }
 
 /// Applies a run of effects to a finished layer. `bounds` is what the layer may draw on. A shadow that goes
-/// below it is blended onto `dst` at once, as the layer will be, with `alpha`.
+/// below it is blended onto `dst` at once, as the layer will be, with `alpha`. Answers whether the layer is there
+/// too, which it is after a blur at the end.
 @overflow(wrap)
 priv fn run_fx(
-    mut s: Scratch, mut l: Layer, list: dlist.List, fx: dlist.Span, bounds: Area, alpha: u32, clip: Clip, mut dst: [u8], home: Area, mut touched: Area,
-) {
+    mut s: Scratch, mut l: Layer, list: dlist.List, fx: dlist.Span, bounds: Area, over: dlist.Blend, alpha: u32, clip: Clip, mut dst: [u8],
+    home: Area, mut touched: Area,
+) -> bool {
     let spread = NO_REACH
+    let left = fx.len
     for f in run_of(list.fx, fx) {
-        if !reserve_work(mut s, area_pixels(l.area) * 4, 0) { return }
+        left -= 1
+        if !reserve_work(mut s, area_pixels(l.area) * 4, 0) { return false }
         if f is .Warp { kind, m } {
             if s.modules & dlist.WARP != 0 {
                 apply_warp(mut l, Layer { px: [], area: NO_AREA, touched: NO_AREA }, mut s.fx, kind, list.nums, m, area_spread(bounds, spread))
             }
         } else if s.modules & dlist.FX != 0 {
+            if left == 0 && f is .Blur { sigma_x, sigma_y, repeat_edge } && !(over is .DstIn) {
+                lay_blur(mut s, l, sigma_x, sigma_y, repeat_edge, bounds, over, alpha, clip, mut dst, home, mut touched)
+                return true
+            }
             apply_fx(mut l, mut s.fx, f, list.nums, bounds, spread)
             if f is .Shadow { kind: .Below, blend, .. } {
                 composite(mut s, mut l, usable(s, blend), .Alpha, alpha, clip, mut dst, home, mut touched)
@@ -196,6 +204,7 @@ priv fn run_fx(
         }
         spread = add_reach(spread, carried_by(f, s.modules))
     }
+    false
 }
 
 /// How far a run of effects carries pixels.
