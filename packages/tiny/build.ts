@@ -41,7 +41,7 @@ const worker = (name: string, files: Record<string, string>) =>
   build({ ...common, entryPoints: { [name]: `${player}/worker/main.ts`, [`${name}.test`]: 'test/draw.ts' }, plugins: [replace({ 'load.ts': 'load.ts', ...files })] })
 
 await Promise.all([
-  build({ ...common, entryPoints: { page: 'src/page.ts' }, define: { ...common.define, 'globalThis.customElements': 'undefined' }, alias: { 'bloddie/element': `${player}/element.ts` }, plugins: [{ name: 'one file', setup: (b) => b.onResolve({ filter: /^\.\/index\.js$/ }, () => ({ path: `${player}/index.ts` })) }] }),
+  build({ ...common, entryPoints: { page: 'src/page.ts' }, define: { ...common.define, 'globalThis.customElements': 'undefined', customElements: 'undefined' }, alias: { 'bloddie/element': `${player}/element.ts` }, plugins: [{ name: 'one file', setup: (b) => b.onResolve({ filter: /^\.\/index\.js$/ }, () => ({ path: `${player}/index.ts` })) }] }),
   worker('raster', { 'engine.ts': 'raster.ts' }),
   worker('canvas', { 'engine.ts': 'canvas.ts', 'animation.ts': 'painter.ts' }),
 ])

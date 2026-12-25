@@ -1,6 +1,7 @@
 import { writeFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 import { apart } from './pixels.ts'
+import { PLAYERS } from './players.ts'
 
 const swapped = (page: Page) =>
   page.waitForFunction(() => {
@@ -16,6 +17,18 @@ const wasm = (page: Page) => {
   })
   return all
 }
+
+/** The first wasm file for `hero.json`, for `blur.json`, and all that `priority` downloads for that. */
+const FILES = {
+  engine: ['engine', 'engine', ['blur.json', 'engine.wasm', 'fx.wasm']],
+  raster: ['drawings', 'all', ['all.wasm', 'blur.bin']],
+  // Safari has no blur for it, so that page gets the rasterizer.
+  canvas: ['clock', 'all', ['all.wasm', 'blur.bin']],
+} as const
+
+for (const player of PLAYERS) test.describe(player, () => {
+const [moving, blurred, downloads] = FILES[player]
+test.use({ baseURL: `http://localhost:${process.env.PORT ?? 4318}/site/${player}/` })
 
 for (const [width, scale] of [[1200, 1], [390, 1], [700, 2]] as const) {
   test(`the picture is where the animation will be, at ${width} px and ${scale}x`, async ({ browser, baseURL }) => {
@@ -64,7 +77,7 @@ test('no frame on the way from the picture to the animation shows neither or bot
   // The engine waits until somebody is watching.
   let start = () => {}
   const watching = new Promise<void>((done) => (start = done))
-  await page.route('**/engine-*.wasm', async (route) => {
+  await page.route(`**/${moving}-*.wasm`, async (route) => {
     await watching
     await route.continue()
   })
@@ -109,7 +122,7 @@ test('far below, no engine is loaded until somebody scrolls there', async ({ pag
   expect(files).toEqual([])
   await page.evaluate(() => scrollTo(0, 3000))
   await swapped(page)
-  expect(files).toEqual(['engine'])
+  expect(files).toEqual([moving])
 })
 
 for (const name of ['moving', 'priority']) {
@@ -125,7 +138,7 @@ for (const name of ['moving', 'priority']) {
     const still = await page.screenshot()
     await page.evaluate(() => document.querySelector('bloddie-player')!.play())
     await swapped(page)
-    expect(files).toContain('engine')
+    expect(files).toContain(name === 'moving' ? moving : blurred)
     await page.waitForTimeout(600)
     expect((await apart(page, still, await page.screenshot())).visible).toBeGreaterThan(0.005)
     await context.close()
@@ -150,6 +163,7 @@ test('with less motion, a script that waits for the player gets it, and it shows
 })
 
 test('another animation takes the place of the picture and brings its own size', async ({ page }) => {
+  test.skip(player !== 'engine', 'the plugin leaves pages whose scripts do that to the engine')
   await page.goto('moving.html')
   await swapped(page)
   await page.evaluate(() => {
@@ -199,10 +213,10 @@ test('priority starts all downloads in the head, each of them once', async ({ br
   await swapped(page)
   await page.waitForTimeout(500)
   const all: string[] = await (await page.request.get('/count')).json()
-  const names = (paths: string[]) => paths.map((path) => path.replace(/.*\/|-[\w-]+(?=\.\w+$)/g, '')).filter((name) => /wasm|json/.test(name)).sort()
-  expect(names(all), all.join(' ')).toEqual(['blur.json', 'engine.wasm', 'fx.wasm'])
+  const names = (paths: string[]) => paths.map((path) => path.replace(/.*\/|-[\w-]+(?=\.\w+$)/g, '')).filter((name) => /wasm|json|bin/.test(name)).sort()
+  expect(names(all), all.join(' ')).toEqual(downloads)
   const script = await page.evaluate(() => document.querySelector('script')!.textContent!)
-  expect(names([...script.matchAll(/"([^"]+)"/g)].map((url) => url[1]!))).toEqual(['blur.json', 'engine.wasm', 'fx.wasm'])
+  expect(names([...script.matchAll(/"([^"]+)"/g)].map((url) => url[1]!))).toEqual(downloads)
   expect(said).toEqual([])
   await context.close()
 })
@@ -212,7 +226,7 @@ test('priority does no harm where a policy forbids its script, or the downloads 
   await expect.poll(() => page.evaluate(() => !!document.querySelector<any>('bloddie-player').player?.info)).toBe(true)
   // The first try of each fails, which is that of the page. The worker tries again.
   const seen = new Set<string>()
-  await page.route(/(engine|blur)-[^/]*$/, async (route) => {
+  await page.route(/(engine|all|clock|blur)-[^/]*$/, async (route) => {
     const url = route.request().url()
     if (seen.has(url)) return route.continue()
     seen.add(url)
@@ -220,4 +234,5 @@ test('priority does no harm where a policy forbids its script, or the downloads 
   })
   await page.goto('priority.html')
   await swapped(page)
+})
 })

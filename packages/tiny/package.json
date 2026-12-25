@@ -2,7 +2,7 @@
   "name": "@bloddie/tiny",
   "private": true,
   "type": "module",
-  "description": "Prototype: plays what blood/flat compiled, without an engine",
+  "description": "Plays compiled files without an engine. Builds the players that @bloddie/vite puts into pages",
   "scripts": { "build": "node build.ts" },
   "devDependencies": { "esbuild": "^0.28.2" }
 }

@@ -25,33 +25,14 @@ export interface Subject {
 }
 
 /** Of a browser without a display, and of most displays. */
-export const REFRESH = 60
+const REFRESH = 60
 
 type Adapter = (subject: Subject) => Promise<Drawing>
 
 export const players: Record<string, Adapter> = {
-  /** As shipped, in its worker, playing by its own clock. Telling it every frame would wake up the page as well. */
-  async bloddie({ url, rate, w, h, first, stage }) {
+  async bloddie(subject) {
     const { Player, stats } = await load("/player/index.js")
-    const target = canvas(stage, w, h)
-    const player = new Player(target, { src: url, loop: true, speed: REFRESH / rate })
-    await new Promise((resolve, reject) => {
-      player.on("ready", resolve)
-      player.on("error", reject)
-    })
-    return {
-      draw: (frame) => player.seek(first + frame),
-      async play(frame, count) {
-        player.seek(first + frame)
-        player.play()
-        await new Promise((resolve) => setTimeout(resolve, (count * 1000) / REFRESH))
-        player.pause()
-      },
-      async settle() {
-        for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame)
-        return stats()
-      },
-    }
+    return shipped(subject, Player, stats)
   },
 
   /** The same engine on the page's thread, for what drawing takes there. */
@@ -72,26 +53,9 @@ export const players: Record<string, Adapter> = {
     }
   },
 
-  /** Compiled by the build and drawn on a 2D canvas, in its worker. */
-  tiny: (subject) => tiny(subject, "worker.js"),
-  /** The same, but blood/tiny draws its pixels. */
-  "tiny raster": (subject) => tiny(subject, "worker.raster.js"),
-
-  /** The same on the page's thread. */
-  async "tiny page"({ w, h, first, stage }) {
-    const { read } = await load("/tiny/draw.js")
-    if (!(await (await fetch("/fl/info.json")).json()).fits) throw new Error("it does not fit")
-    const data = (await fetch("/fl/a.fl")).body!.pipeThrough(new DecompressionStream("deflate-raw"))
-    const scene = read(new Uint8Array(await new Response(data).arrayBuffer()))
-    await scene.images
-    const context = canvas(stage, w, h).getContext("2d")!
-    const k = Math.min(w / scene.width, h / scene.height)
-    return {
-      draw(frame) {
-        scene.draw(context, Math.min(first + frame, scene.last - 0.002), [k, 0, 0, k, (w - scene.width * k) / 2, (h - scene.height * k) / 2])
-      },
-    }
-  },
+  /** Compiled by the build, with the player for that. */
+  "bloddie raster": (subject) => compiled(subject, "raster"),
+  "bloddie canvas": (subject) => compiled(subject, "canvas"),
 
   /** The shipped element, worker and all. Only for page loads: it decides itself when to draw. */
   async "bloddie element"({ url, w, h, stage }) {
@@ -136,42 +100,33 @@ export const players: Record<string, Adapter> = {
   idle: async () => ({ draw() {} }),
 }
 
-async function tiny({ w, h, stage }: Subject, script: string): Promise<Drawing> {
-  // Counts the frames it takes on, apart from the one that shows a new size. It draws in each of them.
-  const code = `let n = 0
-    const { requestAnimationFrame: ask } = self
-    self.requestAnimationFrame = (f) => ask((t) => { n++; f(t) })
-    addEventListener("message", (e) => { if (e.data === "count") { e.stopImmediatePropagation(); postMessage(n) } })
-    await import("${location.origin}/tiny/${script}")
-    postMessage(-1)`
-  const worker = new Worker(URL.createObjectURL(new Blob([code], { type: "text/javascript" })), { type: "module" })
-  const loaded = new Promise((resolve) => worker.addEventListener("message", (e) => e.data === 1 && resolve(0)))
-  const answer = () => new Promise<number>((resolve, reject) => {
-    worker.onmessage = (e) => resolve(e.data)
-    worker.onerror = (e) => reject(new Error(e.message))
+async function compiled(subject: Subject, backend: "raster" | "canvas"): Promise<Drawing> {
+  const { build } = await (await fetch("/fl/info.json")).json()
+  if (!build) throw new Error("it does not fit")
+  const { configure, Player, stats } = await load("/compiled/page.js")
+  configure({ workerUrl: `/compiled/${backend}.js`, wasmUrl: `/compiled/${backend === "canvas" ? "clock" : build}.wasm` })
+  return shipped({ ...subject, url: "/fl/a.fl" }, Player, stats)
+}
+
+/** In its worker, playing by its own clock. Telling it every frame would wake up the page as well. */
+async function shipped({ url, rate, w, h, first, stage }: Subject, Player: any, stats: any): Promise<Drawing> {
+  const player = new Player(canvas(stage, w, h), { src: url, loop: true, speed: REFRESH / rate })
+  await new Promise((resolve, reject) => {
+    player.on("ready", resolve)
+    player.on("error", reject)
   })
-  await answer()
-  const target = canvas(stage, w, h).transferControlToOffscreen()
-  const { fits } = await (await fetch("/fl/info.json")).json()
-  if (!fits) throw new Error("it does not fit")
-  worker.postMessage({ id: 1, canvas: target, src: `${location.origin}/fl/a.fl`, playing: false, visible: true, width: w, height: h }, [target])
-  const seek = (frame: number, playing: boolean) => worker.postMessage({ id: 1, seek: (frame + 0.001) / REFRESH, playing })
-  const count = async () => {
-    for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame)
-    const n = answer()
-    worker.postMessage("count")
-    const wakeups = await n
-    return { wakeups, renders: wakeups }
-  }
-  await loaded
   return {
-    draw: (frame) => seek(frame, false),
+    draw: (frame) => player.seek(first + frame),
     async play(frame, count) {
-      seek(frame, true)
+      player.seek(first + frame)
+      player.play()
       await new Promise((resolve) => setTimeout(resolve, (count * 1000) / REFRESH))
-      worker.postMessage({ id: 1, playing: false })
+      player.pause()
     },
-    settle: count,
+    async settle() {
+      for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame)
+      return stats()
+    },
   }
 }
 

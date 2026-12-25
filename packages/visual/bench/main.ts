@@ -2,7 +2,6 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { cpus, loadavg, tmpdir } from "node:os"
 import { dirname, extname, join } from "node:path"
 import { parseArgs } from "node:util"
-import { deflateRawSync } from "node:zlib"
 import { type CorpusFile, findImage, fit, listCorpus, readLottie } from "../src/corpus.ts"
 import { packageFile, RENDERERS, renderMissing } from "../src/oracles.ts"
 import { ENGINE_WASM, ensureDir, OUT, PACKAGE } from "../src/paths.ts"
@@ -13,10 +12,10 @@ import { frameCosts } from "./frames.ts"
 import { loadCosts } from "./loading.ts"
 import { buildCli, engineCost } from "./native.ts"
 import { type BenchResults, writeReport } from "./report.ts"
-import { compile } from "../../tiny/compile.ts"
-import { REFRESH } from "./players.ts"
+import { compile, pack } from "../../tiny/compile.ts"
+import { buildFor } from "../../tiny/parts.ts"
 
-const PLAYERS = ["bloddie", "tiny", "bloddie page", "tiny page", "lottie-web svg", "lottie-web canvas", "skottie cpu", "skottie webgl", "dotlottie-web", "thorvg sw", "thorvg sw-lite"]
+const PLAYERS = ["bloddie", "bloddie raster", "bloddie canvas", "bloddie page", "lottie-web svg", "lottie-web canvas", "skottie cpu", "skottie webgl", "dotlottie-web", "thorvg sw", "thorvg sw-lite"]
 /** Chrome's stand-in for a mid-range phone. It slows the main thread only, not workers. */
 const THROTTLE = 4
 
@@ -53,23 +52,22 @@ const sized = paths.flatMap((path): CorpusFile[] => {
 if (!sized.length) throw new Error("none of the benchmark's files are in the corpus; see docs/corpus.md")
 for (const oracle of Object.values(RENDERERS)) await renderMissing(oracle, sized, { workers: 8, timeoutMs: 60_000, retry: false })
 
-const TINY = join(PACKAGE, "../tiny/dist")
+const COMPILED = join(PACKAGE, "../vite/dist/compiled")
 const compiled = mkdtempSync(join(tmpdir(), "bench-fl."))
 const npm = dirname(dirname(packageFile("lottie-web", "package.json")))
 const dist = process.env.PLAYER_DIST ?? dirname(ENGINE_WASM)
 /** Every player gets plain JSON, because only some read archives. */
 const pages: Record<string, string> = { "/frames": page("background:transparent;overflow:hidden"), "/loading": page("") }
-const server = await serveStatic({ "/npm/": npm, "/player/": dist, "/bench/": join(PACKAGE, "bench"), "/src/": join(PACKAGE, "src"), "/tiny/": TINY, "/fl/": compiled }, pages, { gzip: true })
+const server = await serveStatic({ "/npm/": npm, "/player/": dist, "/bench/": join(PACKAGE, "bench"), "/src/": join(PACKAGE, "src"), "/compiled/": COMPILED, "/fl/": compiled }, pages, { gzip: true })
 const browsers = new Browsers(mode)
 const players = options.players?.split(",") ?? PLAYERS
 
-/** For the player of compiled animations. It has no speed to set, so the file gets the rate of the display, as others play here. */
+/** For the players of compiled animations. */
 async function compileFor(json: string): Promise<void> {
   writeFileSync(join(compiled, "in.json"), json)
   const film = await compile(join(compiled, "in.json")).catch(() => undefined)
-  if (film) new DataView(film.data.buffer, film.data.byteOffset).setFloat32(28, REFRESH, true)
-  if (film) writeFileSync(join(compiled, "a.fl"), deflateRawSync(film.data, { level: 9 }))
-  writeFileSync(join(compiled, "info.json"), JSON.stringify({ fits: !!film }))
+  if (film) writeFileSync(join(compiled, "a.fl"), pack(film.data))
+  writeFileSync(join(compiled, "info.json"), JSON.stringify({ build: film && buildFor(film.facts) }))
 }
 
 /** With its pictures inside, so that every player gets them in the same way. */
@@ -119,7 +117,7 @@ try {
     console.error(`${i + 1}/${sized.length} ${file.path}, load ${loadavg()[0].toFixed(0)}`)
     results.load.push(loadavg()[0])
     pages["/animation.json"] = selfContained(file.path)
-    if (players.some((p) => p.startsWith("tiny"))) await compileFor(pages["/animation.json"])
+    if (players.some((p) => / (raster|canvas)$/.test(p))) await compileFor(pages["/animation.json"])
     if (alone) results.engine[file.path] = await engineCost(file, file.shot.size)
     const frames = await frameCosts(browsers, server.origin, file, file.shot.size, players)
     results.frames[file.path] = frames

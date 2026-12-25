@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Vite plugin for Bloddie: animations as CSS where that is enough, and first frames that are there before any script",
+  "description": "Vite plugin for Bloddie: animations as CSS or compiled where that is enough, and first frames that are there before any script",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -19,6 +19,7 @@
   },
   "files": [
     "dist",
+    "!dist/compiled/*.test.js",
     "types.d.ts"
   ],
   "peerDependencies": {

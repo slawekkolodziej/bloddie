@@ -102,13 +102,13 @@ function prepareEngine(): Renderer {
 }
 
 function prepareTiny(): Renderer {
-  const dist = process.env.TINY_DIST ?? join(ROOT, "packages/tiny/dist")
+  const dist = process.env.TINY_DIST ?? join(ROOT, "packages/vite/dist/compiled")
   if (!options["no-build"]) execFileSync("sh", ["-c", "scripts/build-precompile.sh && node packages/tiny/build.ts"], { cwd: ROOT, stdio: ["ignore", "ignore", "inherit"] })
   const hash = createHash("sha256")
-  const backend = process.env.TINY_BACKEND ?? "draw"
-  for (const name of readdirSync(dist).sort()) if (name === `${backend}.js` || (backend === "raster" && name.endsWith(".wasm"))) hash.update(readFileSync(join(dist, name)))
-  hash.update(readFileSync(join(ROOT, "packages/vite/dist/precompile.wasm")))
-  const dir = ensureDir(join(OUT, ["tiny", ...(backend === "raster" ? ["raster"] : []), ...(process.env.TINY_BROWSER ? [process.env.TINY_BROWSER] : [])].join("-")))
+  const backend = process.env.TINY_BACKEND ?? "raster"
+  for (const name of readdirSync(dist).sort()) if (/\.(test\.js|wasm)$/.test(name)) hash.update(readFileSync(join(dist, name)))
+  for (const name of ["dist/precompile.wasm", "src/compiled.ts"]) hash.update(readFileSync(join(ROOT, "packages/vite", name)))
+  const dir = ensureDir(join(OUT, ["tiny", backend, ...(process.env.TINY_BROWSER ? [process.env.TINY_BROWSER] : [])].join("-")))
   const key = hash.digest("hex").slice(0, 12)
   for (const old of readdirSync(dir)) if (old !== key) rmSync(join(dir, old), { recursive: true })
   return { name: "tiny", key, worker: "tiny.ts", dir }

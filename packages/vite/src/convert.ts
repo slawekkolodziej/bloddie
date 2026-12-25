@@ -11,6 +11,7 @@ interface Exports {
   bc_problem(h: bigint): number
   bc_info(h: bigint, out: number, n: number): number
   bc_sources(h: bigint): number
+  bc_markers(h: bigint): number
   bc_image(h: bigint, index: number, ptr: number, len: number): number
   bc_picture(h: bigint, frame: number, most: number): number
   bc_sheets(h: bigint, name: number, nameLen: number, first: number, last: number, most: number): number
@@ -58,6 +59,7 @@ export interface Sheets extends Elements {
 
 /** A file for packages/tiny. */
 export interface Film {
+  /** To be packed with raw deflate. */
   data: Uint8Array
   /** How often it has what, and how far off it is at worst, where 1 is the most that is allowed. */
   facts: Record<string, number>
@@ -119,20 +121,33 @@ export async function convert(source: Uint8Array, { load, still: moment, element
       if (data) x.bc_image(h, Number(index), ...put(data))
     }
   }
-  const [info] = put(new Uint8Array(36))
-  x.bc_info(h, info, 9)
-  const [width, height, frameRate, firstFrame, lastFrame, modules, loops, speed, bounce] = new Float32Array(x.memory.buffer, info, 9)
+  const [info] = put(new Uint8Array(44))
+  x.bc_info(h, info, 11)
+  const [width, height, frameRate, firstFrame, lastFrame, modules, loops, speed, bounce, autoplay] = new Float32Array(x.memory.buffer, info, 11)
+  const background = new Uint32Array(x.memory.buffer, info, 11)[10]!
   // First, because scripts of the animation leave traces when it is drawn.
   let film: Film | undefined
   let filmProblem: string | undefined
   if (wanted) {
     const length = wanted === 'listing' ? x.bc_listing(h) : x.bc_film(h)
-    const all = bytes()
+    const all = bytes().slice()
     // The first line says what is in the rest.
     const start = wanted === 'listing' || length < 0 ? 0 : all.indexOf(10) + 1
     const text = (part: Uint8Array) => new TextDecoder().decode(part)
+    x.bc_markers(h)
+    const markers = output().split('\n').slice(0, -1).map((line) => {
+      const [, start, duration, name] = /^(\S+) (\S+) (.*)/.exec(line)!
+      return { name, start: Number(start), duration: Number(duration) }
+    })
+    /** What of the player's `info` is not as for most files. */
+    const more = {
+      ...(markers.length && { markers }),
+      ...((loops !== 1 || speed !== 1 || bounce || autoplay) && { settings: { autoplay: !!autoplay, loop: loops! > 1 ? loops! : !loops, speed: Math.abs(speed!), direction: speed! < 0 ? -1 : 1, bounce: !!bounce } }),
+      ...(background && { background: `#${background.toString(16).padStart(8, '0')}` }),
+    }
+    const tail = new TextEncoder().encode(Object.keys(more).length && wanted !== 'listing' ? JSON.stringify(more) : '')
     if (length < 0) filmProblem = text(all)
-    else film = { data: all.slice(start), facts: Object.fromEntries(text(all.subarray(0, start)).trim().split(' ').filter(Boolean).map((fact) => [fact.split('=')[0]!, Number(fact.split('=')[1])])) }
+    else film = { data: Buffer.concat([all.subarray(start), tail]), facts: Object.fromEntries(text(all.subarray(0, start)).trim().split(' ').filter(Boolean).map((fact) => [fact.split('=')[0]!, Number(fact.split('=')[1])])) }
   }
   let still: Still | undefined
   let stillProblem: string | undefined

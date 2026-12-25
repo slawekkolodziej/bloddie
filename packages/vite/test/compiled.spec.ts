@@ -1,0 +1,208 @@
+import { expect, test, type Page } from '@playwright/test'
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { build, createServer } from 'vite'
+import { compile, plan, scriptNeeds, type Compiled } from '../src/compiled.ts'
+import type { Attributes } from '../src/elements.ts'
+import { apart } from './pixels.ts'
+import { PLAYERS } from './players.ts'
+
+const url = (player: string, page: string) => `http://localhost:${process.env.PORT ?? 4318}/site/${player}/${page}.html`
+const ready = (page: Page) => page.waitForFunction(() => [...document.querySelectorAll('bloddie-player')].every((each) => each.player?.info))
+
+test('scripts find the same in every player', async ({ page }) => {
+  test.setTimeout(60_000)
+  const all: Record<string, unknown> = {}
+  for (const player of PLAYERS) {
+    // Listeners are there before the element is.
+    await page.addInitScript(() => {
+      const log: unknown[] = ((window as any).log = [])
+      const own = customElements.define
+      customElements.define = function (name, type, ...rest) {
+        const element = document.querySelector('#api')
+        for (const event of ['ready', 'loop', 'complete', 'error']) element?.addEventListener(event, (e: any) => log.push([event, e.detail]))
+        own.call(this, name, type as any, ...rest)
+      }
+    })
+    await page.goto(url(player, 'api'))
+    // 60 frames at 60 a second, twice as fast, twice.
+    await page.waitForFunction(() => (window as any).log.some(([event]: string[]) => event === 'complete'))
+    all[player] = await page.evaluate(async () => {
+      const element = document.querySelector('bloddie-player')!
+      const player = element.player!
+      const said: unknown[] = [...(window as any).log]
+      let frame = -1
+      player.on('frame', (at) => (frame = at))
+      const wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
+      /** Where it stands, once it does. */
+      const stands = async () => {
+        for (let last = -2; last !== frame; await wait(150)) last = frame
+        return Math.round(frame * 100) / 100
+      }
+      const plays = async () => {
+        const before = frame
+        await wait(200)
+        return frame !== before
+      }
+      player.set({ loop: true })
+      player.stop()
+      element.play()
+      said.push(['plays', await plays()])
+      element.pause()
+      await wait(100)
+      const at = frame
+      said.push(['pauses', !(await plays()) && frame === at])
+      // Seeking tells of a frame only while it plays, so it plays without moving.
+      player.setSpeed(0)
+      element.play()
+      for (const to of [17.5, 1000, -5]) {
+        player.seek(to)
+        said.push(['seek', to, await stands()])
+      }
+      player.setSegment('middle "part"')
+      player.seek(0)
+      said.push(['marker', await stands()])
+      player.setSegment([10, 14])
+      player.seek(100)
+      said.push(['segment', await stands()])
+      player.setSegment(null)
+      element.setAttribute('loop', '1')
+      element.setAttribute('direction', '-1')
+      const end = new Promise((done) => element.addEventListener('complete', done, { once: true }))
+      element.setAttribute('speed', '4')
+      await end
+      said.push(['backwards', await stands()])
+      player.setSlot('none', { k: 1 })
+      player.setSegment('nowhere')
+      await wait(100)
+      said.push(...(window as any).log.slice(-2).map(([event, error]: [string, Error]) => [event, error.message]))
+      return said
+    })
+  }
+  expect((all.engine as unknown[]).length).toBeGreaterThan(12)
+  expect(all.engine).toContainEqual(['marker', 20])
+  expect(all.raster).toEqual(all.engine)
+  expect(all.canvas).toEqual(all.engine)
+})
+
+test('every player shows the same frame in the same place', async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 2600 })
+  const shots: Buffer[] = []
+  for (const player of PLAYERS) {
+    await page.goto(url(player, 'fits'))
+    await ready(page)
+    await page.evaluate(() => document.querySelectorAll('bloddie-player').forEach((each) => each.player!.seek(73.5)))
+    await page.waitForFunction(() => [...document.querySelectorAll<HTMLElement>('bloddie-player>img')].every((still) => still.style.visibility === 'hidden'))
+    await page.evaluate(() => document.querySelectorAll('bloddie-player').forEach((each) => each.player!.seek(73.5)))
+    await page.waitForTimeout(400)
+    shots.push(await page.screenshot())
+  }
+  for (const shot of shots.slice(1)) expect((await apart(page, shots[0]!, shot)).visible).toBeLessThan(0.002)
+})
+
+test('a page has one wasm file, and none of the engine', async ({ page }) => {
+  const all = new Set<string>()
+  page.context().on('request', (request) => all.add(request.url().replace(/.*\/|-[\w-]+(?=\.\w+$)/g, '')))
+  await page.goto(url('raster', 'moving'))
+  await ready(page)
+  await page.waitForTimeout(300)
+  expect([...all].filter((name) => /wasm|bin|json|raster|canvas|worker/.test(name)).sort()).toEqual(['drawings.wasm', 'hero.bin', 'raster.js'])
+})
+
+test('elements wait until the page knows where their player is', async ({ page }) => {
+  const errors: Error[] = []
+  page.on('pageerror', (error) => errors.push(error))
+  // Vite makes two scripts of it.
+  await page.route('**/drawings-*.js', async (route) => setTimeout(() => route.continue(), 400))
+  await page.goto(url('raster', 'moving'), { waitUntil: 'commit' })
+  await page.waitForFunction(() => document.querySelector('bloddie-player')?.player?.info)
+  expect(errors).toEqual([])
+})
+
+const film = (facts: Record<string, number> = {}): Compiled => ({ film: { data: new Uint8Array(1), facts } })
+const page = (all: [Attributes, Compiled?][], render: 'raster' | 'canvas' | 'engine' = 'raster', needs?: string) =>
+  plan(all.map(([attributes, it = film()], i) => ({ name: `${i}.json`, attributes, compile: async () => it })), { render, needs })
+
+test('one player for a whole page: the smallest that can play all of it', async () => {
+  expect(await page([[{}], [{}, film({ stroke: 1 })]])).toMatchObject({ backend: 'raster', build: 'lines' })
+  expect(await page([[{}, film({ image: 1 })], [{}, film({ blur: 1 })]])).toMatchObject({ build: 'all' })
+  expect(await page([[{}], [{}]], 'canvas')).toMatchObject({ backend: 'canvas', build: 'clock' })
+  // The rasterizer has to be there anyway.
+  const both = await page([[{ render: 'canvas' }], [{ render: 'raster' }]])
+  expect(both).toMatchObject({ backend: 'raster', notes: [expect.stringMatching(/another/), undefined] })
+  expect(await page([[{ render: 'canvas' }], [{}]], 'engine')).toMatchObject({ backend: 'engine' })
+  // What browsers would show differently, or too slowly.
+  for (const [name, much] of Object.entries({ blur: 1, cut: 1, layers: 40, area: 9, draw: 3000 })) expect(await page([[{}, film({ [name]: much })], [{}]], 'canvas')).toMatchObject({ backend: 'raster', notes: [expect.stringMatching(/^it /), expect.stringMatching(/another/)] })
+  expect(await page([[{}, film({ draw: 300, clip: 9, area: 2 })]], 'canvas')).toMatchObject({ backend: 'canvas' })
+  // Where one needs the engine, all get it, and nothing is compiled for nothing.
+  for (const other of [{ render: 'engine' }, { theme: 'dark' }, { onclick: `this.src = 'b.json'` }] satisfies Attributes[]) {
+    const never = { name: 'a.json', attributes: {}, compile: () => Promise.reject(new Error('this is slow')) }
+    expect(await plan([never, { name: 'b.json', attributes: other, compile: async () => film() }], { render: 'raster', needs: undefined })).toMatchObject({ backend: 'engine', reasons: [expect.stringMatching(/^b\.json on the same page/), expect.not.stringMatching(/^b\.json/)] })
+  }
+  expect(await page([[{}], [{}, { problem: 'it is odd' }]])).toMatchObject({ backend: 'engine', reasons: [expect.stringMatching(/1\.json.*odd/), 'it is odd'] })
+  expect(await page([[{ onclick: 'this.pause()' }]])).toMatchObject({ backend: 'raster' })
+})
+
+test('scripts that need the live player are found', () => {
+  const hero = [{ id: 'hero', class: 'big' }]
+  for (const code of [
+    `import 'bloddie/element'`, `import { Player } from "bloddie"`, `import a from './a.json?bloddie'`, `x.innerHTML = '<bloddie-player src="a.json">'`, `document.createElement("bloddie-player")`,
+    `$('#hero').player.setSlot('a', b)`, `const h = q('.big'); h.src = other`, `q('bloddie-player').setAttribute('src', x)`, `q('#hero').player.info.themes`,
+  ]) expect(scriptNeeds(code, hero), code).toBeTruthy()
+  for (const code of [
+    `q('#hero').play()`, `q('bloddie-player').player.seek(3)`, `image.src = 'a.png'`, `q('#heroes').src = 1`, `import a from './a.json?bloddie&render=css'`, `q('#hero').src === 'x'`, `import b from './bloddie-theme'`,
+  ]) expect(scriptNeeds(code, hero), code).toBeUndefined()
+})
+
+test('a build takes what an earlier one has compiled, unless something is new', async ({}, info) => {
+  const cache = info.outputPath('cache')
+  const file = new URL('../example/hero.json', import.meta.url).pathname
+  const source = readFileSync(file)
+  const first = await compile(file, source, cache)
+  const [name] = readdirSync(cache)
+  expect(readdirSync(cache).length).toBe(1)
+  expect(await compile(file, source, cache)).toEqual(first)
+  // It is the kept file that was read.
+  const kept = JSON.parse(readFileSync(`${cache}/${name}`, 'utf8'))
+  writeFileSync(`${cache}/${name}`, JSON.stringify({ ...kept, facts: { kept: 1 } }))
+  expect((await compile(file, source, cache)).film!.facts).toEqual({ kept: 1 })
+  // An image next to it has changed.
+  writeFileSync(`${cache}/${name}`, JSON.stringify({ ...kept, facts: { kept: 1 }, images: { 'example/hero.json': 'other' } }))
+  expect((await compile(file, source, cache)).film!.facts).toEqual(first.film!.facts)
+  await compile(file, Buffer.concat([source, Buffer.from('\n')]), cache)
+  expect(readdirSync(cache).length).toBe(2)
+  expect((await compile(file, Buffer.from('{'), cache)).problem).toBeTruthy()
+})
+
+test('in development, what asks to be compiled is, and a build says what became of each', async ({ page }, info) => {
+  const root = info.outputPath('site') + '/'
+  mkdirSync(root, { recursive: true })
+  writeFileSync(root + 'hero.json', readFileSync(new URL('../example/hero.json', import.meta.url)))
+  const tag = (more: string) => `<bloddie-player src="./hero.json" autoplay loop ${more}></bloddie-player>`
+  writeFileSync(root + 'asked.html', tag('render="raster"'))
+  writeFileSync(root + 'other.html', tag(''))
+  writeFileSync(root + 'theme.html', tag('render="canvas" theme="dark"'))
+  const { default: bloddie } = (await import('../dist/index.js' as string)) as typeof import('../src/plugin.ts')
+  const server = await createServer({ root, configFile: false, logLevel: 'error', cacheDir: root + 'cache', server: { host: '127.0.0.1', port: 0, watch: null, ws: false, hmr: false }, plugins: [bloddie({ css: false })] })
+  try {
+    await server.listen()
+    const [url] = server.resolvedUrls!.local
+    const wasm: string[] = []
+    page.context().on('request', (request) => /wasm$/.test(request.url()) && wasm.push(request.url().replace(/.*\//, '')))
+    for (const name of ['asked', 'other']) {
+      await page.goto(`${url}${name}.html`)
+      await ready(page)
+    }
+    expect(wasm.filter((name, i) => wasm.indexOf(name) === i)).toEqual(['drawings.wasm', 'engine.wasm'])
+  } finally {
+    await server.close()
+  }
+  const said: string[] = []
+  const say = (text: string) => void said.push(text)
+  const logger = { info: say, warn: say, warnOnce: say, error: () => {}, clearScreen: () => {}, hasErrorLogged: () => false, hasWarned: false }
+  await build({ root, configFile: false, customLogger: logger, cacheDir: root + 'cache', build: { rollupOptions: { input: ['asked', 'other', 'theme'].map((name) => `${root}${name}.html`) } }, plugins: [bloddie({ css: false, render: 'canvas' })] })
+  const text = said.join('\n')
+  expect(text).toMatch(/hero\.json: compiled for raster, [\d.]+ KB -> [\d.]+ KB, picture/)
+  expect(text).toMatch(/hero\.json: compiled for canvas/)
+  expect(text).toMatch(/hero\.json is not compiled: it has a theme/)
+  rmSync(root, { recursive: true })
+})
