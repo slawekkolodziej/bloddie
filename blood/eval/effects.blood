@@ -111,7 +111,8 @@ priv fn affected(mut ev: Evaluator, mut c: Chain, mut comp: model.Comp, l: model
     if l.styles.len > 0 && has(ev, dlist.WARP) { add_gradients(mut ev, mut c, comp, l, m, scene, mut out) }
     if fx && l.styles.len > 0 { add_styles(mut c, comp, l, scene, mut out) }
     if !c.open && c.pending(out).len == 0 && out.ops.len() > c.start {
-        let _ = clipped(mut ev, scene.clip, survey(out, c.start).bounds)
+        // It was drawn for effects that then did nothing, so all of it may lie outside.
+        if !is_plain(ev) && clipped(mut ev, scene.clip, survey(out, c.start).bounds).is_empty() { c.vanish(mut out) }
     }
 }
 

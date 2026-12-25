@@ -3,14 +3,24 @@ namespace parse
 
 priv const EFFECT: [Row; 3] = [plain(K_TY, 0.0), plain(K_EN, 1.0), opt('v', .Free)]
 
+@overflow(wrap)
 priv fn effect(mut l: Loader, v: u32) {
+    let known = l.layer_params.len()
     let params = list(mut l, get(l, v, K_EF), .Param)
     read(mut l, v, EFFECT)
     let effect = model.Effect {
         ty: l.n[0].to_u32(), name: name(mut l, v, K_NM), match_name: name(mut l, v, K_MN), enabled: l.n[1] != 0.0, params
     }
+    if effect.ty == STROKE || l.c.names.is(effect.match_name, "ADBE Stroke") {
+        // It has the number of a mask where others have a layer.
+        for i in known..l.layer_params.len() { l.c.params[l.layer_params[i]].kind = 0 }
+        l.layer_params.truncate(known)
+    }
     put(mut l.c.effects, effect)
 }
+
+/// The effect that draws along masks.
+priv const STROKE: u32 = 22
 
 /// The parameter type that refers to a layer.
 priv const LAYER_PARAM: u32 = 10

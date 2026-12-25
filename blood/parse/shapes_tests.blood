@@ -142,6 +142,15 @@ test "effects flatten their groups and point at layers by index" {
     assert p[4].value.is_absent()
 }
 
+test "a Stroke effect names a mask, not a layer" {
+    for named in ["\"ty\":22", "\"ty\":5,\"mn\":\"ADBE Stroke\""] {
+        let own = "\"ef\":[{\"ty\":10,\"v\":{\"k\":2}},{\"ty\":7,\"v\":{\"k\":0}}]"
+        let c = with_layer("\"ind\":7,\"ef\":[{\"ty\":21,\"ef\":[{\"ty\":10,\"v\":{\"k\":7}}]},{$named,$own},{\"ty\":28,\"ef\":[{\"ty\":10,\"v\":{\"k\":7}}]}]")?
+        assert [value_of(c, p.value)[0] for p in c.params] == [0.0, 2.0, 0.0, 0.0]
+        assert [p.kind for p in c.params] == [10, 0, 7, 10]
+    }
+}
+
 test "layer styles keep every parameter under its key" {
     let c = with_layer("\"sy\":[{},{\"nm\":\"Stroke\",\"ty\":0,\"c\":{\"k\":[1,0,0]},\"s\":{\"k\":4}},{\"ty\":8,\"gf\":{\"p\":2,\"k\":{\"k\":[0,1,1,1,1,0,0,0]}}}]")?
     let l = c.layers[0]
