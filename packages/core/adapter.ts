@@ -1,8 +1,8 @@
 /** Bundles an adapter into its dist/, with what build.ts has made for all of them. */
 import { spawnSync } from 'node:child_process'
-import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
 
@@ -18,19 +18,22 @@ export async function adapter(root: string, entries: string[], external: string[
   })
   cpSync(made, dist, { recursive: true, filter: (path) => !path.endsWith('.test.js') })
 
+  declare(root, dist, ['index', 'markup'])
+}
+
+/** Writes the types of some files into `dist`, and those they are made of. The rest is nobody's business. `root`: the folder of their package. `project`: what to compile there. */
+export function declare(root: string, dist: string, names: string[], project = '.') {
   const types = mkdtempSync(join(tmpdir(), 'bloddie-types-'))
   try {
-    const { status } = spawnSync('node_modules/.bin/tsc', ['-p', '.', '--noEmit', 'false', '--declaration', '--emitDeclarationOnly', '--rootDir', '..', '--outDir', types], { cwd: root, stdio: 'inherit' })
+    const { status } = spawnSync('node_modules/.bin/tsc', ['-p', project, '--noEmit', 'false', '--declaration', '--emitDeclarationOnly', '--rootDir', '..', '--outDir', types], { cwd: root, stdio: 'inherit' })
     if (status) process.exit(status)
-    const from = join(types, basename(root), 'src')
-    const files = [...readdirSync(from).map((name) => join(from, name)), ...['choice', 'prepare', 'convert', 'fonts', 'letters', 'ask', 'elements', 'markup'].map((name) => join(types, `core/src/${name}.d.ts`))]
-    // Only what the public ones are made of: the rest is nobody's business.
-    const wanted = new Set(['index', 'markup'])
-    const texts = new Map(files.map((file) => [basename(file, '.d.ts'), readFileSync(file, 'utf8').replace(/(from|import\()\s*'\.[^']*?([\w-]+)\.ts'/g, "$1 './$2.js'").replace("import( '", "import('")]))
-    for (const name of wanted) {
-      const text = texts.get(name)!
-      writeFileSync(`${dist}${name}.d.ts`, text)
-      for (const [, other] of text.matchAll(/'\.\/([\w-]+)\.js'/g)) wanted.add(other!)
+    const wanted = new Set(names.map((name) => [join(types, basename(root), 'src'), join(types, 'core/src')].map((from) => join(from, `${name}.d.ts`)).find((file) => existsSync(file))!))
+    for (const file of wanted) {
+      const text = readFileSync(file, 'utf8').replace(/(from|import\()\s*'(\.[^']*?)\.[jt]s'/g, (_, before, path) => {
+        wanted.add(join(dirname(file), `${path}.d.ts`))
+        return `${before === 'from' ? 'from ' : before}'./${basename(path)}.js'`
+      })
+      writeFileSync(join(dist, basename(file)), text)
     }
   } finally {
     rmSync(types, { recursive: true })

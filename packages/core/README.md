@@ -15,6 +15,7 @@ looks at them, built and in development, in three browsers. `ONLY=vite,astro` le
 | `src/compiled.ts` | whether the animations of a page can be compiled, for which player, and the cache |
 | `src/scripts.ts` | what the scripts of a page may do to its animations, and which players they bring |
 | `src/pages.ts` | decides for a page (`mark`), writes into it (`fill`), and what an import exports |
+| `src/styles.ts` | the styles that are the same for all animations |
 | `src/early.ts` | the head start of `priority` |
 | `src/element.ts` | `<bloddie-player>` with a picture in it, in browsers |
 | `src/vite.ts` | imports in Vite, for `@bloddie/vite` and Astro |

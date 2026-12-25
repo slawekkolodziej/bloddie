@@ -10,17 +10,11 @@ export interface BuiltAnimation {
   still?: string
   /** The frame in that picture. */
   stillFrame?: number
-  /** With `render=css`, if it can be: the animation without any player. */
+  /** With `render=css`, if it can be: the animation without any player, and all styles for it. */
   elements?: Elements
 }
 
 const escape = (text: string) => text.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
-
-/** The size of the element is that of the picture, as later that of the canvas, and both follow the page. */
-export const css =
-  ':where(bloddie-player:not([hidden])){display:block}' +
-  'bloddie-player>img[data-still]{display:block;width:100%;height:100%;max-width:none;object-fit:contain}' +
-  ['cover', 'fill', 'none', 'scale-down'].map((fit) => `bloddie-player[fit=${fit}]>img[data-still]{object-fit:${fit}}`).join('')
 
 /** The attribute `align` as CSS: one number for each axis, of 0 to 1. */
 export function position(align: string | undefined) {
@@ -43,13 +37,19 @@ export function picture({ still, stillFrame, width, height }: BuiltAnimation, at
 const tag = (attributes: Attributes) =>
   `<bloddie-player${Object.entries(attributes).map(([name, value]) => (value ? ` ${name}="${escape(value)}"` : value === '' ? ` ${name}` : '')).join('')}>`
 
-const styled = ({ styles, html }: ReturnType<typeof write>) => `<style>${styles.join('')}</style>${html}`
+/** The attributes of an animation, with those that somebody gives it. */
+export const attributesFor = ({ src, width, height, elements }: BuiltAnimation, given: Attributes): Attributes => ({ ...(elements ? { 'data-css': '' } : { src }), width: `${width}`, height: `${height}`, ...given })
+
+/** What goes into its element. */
+export function content(animation: BuiltAnimation, attributes: Attributes) {
+  const { elements } = animation
+  return elements ? `<style>${elements.css}</style>${write(elements, attributes)}` : picture(animation, attributes)
+}
 
 /** A whole `<bloddie-player>`, for templates on a server. Attributes are those of the element. */
 export function markup(animation: BuiltAnimation, attributes: Record<string, string | number | boolean | undefined> = {}) {
-  const all: Attributes = { src: animation.src, width: `${animation.width}`, height: `${animation.height}` }
-  for (const [name, value] of Object.entries(attributes)) if (value !== undefined && value !== false) all[name] = value === true ? '' : `${value}`
-  if (animation.elements) Object.assign(all, { src: undefined, 'data-css': '' })
-  if (animation.elements) return `${tag(all)}${styled(write(animation.elements, all))}</bloddie-player>`
-  return `${tag(all)}${picture(animation, all)}</bloddie-player>`
+  const given: Attributes = {}
+  for (const [name, value] of Object.entries(attributes)) if (value !== undefined && value !== false) given[name] = value === true ? '' : `${value}`
+  const all = attributesFor(animation, given)
+  return `${tag(all)}${content(animation, all)}</bloddie-player>`
 }

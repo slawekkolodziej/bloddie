@@ -1,0 +1,30 @@
+{
+  "name": "@bloddie/components",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The components for React, Vue and Svelte that are part of the package bloddie",
+  "scripts": {
+    "build": "node build.ts",
+    "types": "tsc --noEmit",
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@bloddie/vite": "workspace:*",
+    "@playwright/test": "1.61.1",
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
+    "@types/node": "^24.19.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-rsc": "^0.5.41",
+    "@vitejs/plugin-vue": "^6.1.2",
+    "bloddie": "workspace:*",
+    "esbuild": "^0.28.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "svelte": "^5.63.0",
+    "typescript": "^7.1.2",
+    "vite": "8.4.5",
+    "vue": "^3.5.48"
+  }
+}
