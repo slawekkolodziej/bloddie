@@ -10,15 +10,16 @@ import { deflateRawSync } from 'node:zlib'
 import { buildFor, BUILDS, partsOf } from '../../tiny/parts.ts'
 import { convert } from './apart.ts'
 import type { ConvertOptions, Film } from './convert.ts'
+import type { FontFile } from './fonts.ts'
 import { keep } from './images.ts'
 import { asksToCompile, type Attributes, type Backend, type Render } from './elements.ts'
 import { mention, type Said } from './scripts.ts'
 
-/** A file for them, packed as they read it, or why there is none. */
-export type Compiled = { film: Film; problem?: undefined } | { film?: undefined; problem: string }
+/** A file for them, packed as they read it, with the fonts that the option has given it, or why there is none. */
+export type Compiled = { film: Film; fonts?: FontFile[]; problem?: undefined } | { film?: undefined; fonts?: undefined; problem: string }
 
 /** What all animations of a page are played with that are not CSS. */
-export type Plan = { backend: Backend; build: string; films: Film[]; notes: (string | undefined)[] } | { backend: 'engine'; reasons: string[] }
+export type Plan = { backend: Backend; build: string; compiled: Compiled[]; notes: (string | undefined)[] } | { backend: 'engine'; reasons: string[] }
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url))
 /** The page's side of the player and its element, a worker for each backend, and the wasm of each build. */
@@ -28,34 +29,39 @@ let version: string | undefined
 const hashOf = (...parts: (string | Uint8Array)[]) => parts.reduce((hash, part) => hash.update(part), createHash('sha256')).digest('hex').slice(0, 16)
 
 /** Compiles a file, or takes what an earlier build has left in `cache`. It can take seconds. */
-export async function compile(source: Uint8Array, cache: string, load: NonNullable<ConvertOptions['load']>): Promise<Compiled> {
+export async function compile(source: Uint8Array, cache: string, load: NonNullable<ConvertOptions['load']>, files: FontFile[] = []): Promise<Compiled> {
   version ??= hashOf(readFileSync(`${dist}precompile.wasm`), readFileSync(fileURLToPath(import.meta.url)))
+  const listed = hashOf(JSON.stringify(files))
   const kept = join(cache, `${hashOf(source, version)}.json`)
   try {
-    const { images, data, facts, problem } = JSON.parse(readFileSync(kept, 'utf8'))
-    // Images in files of their own can change without the animation.
-    if ((await Promise.all(Object.entries(images).map(async ([path, hash]) => hashOf((await load(path)) ?? '') === hash))).every(Boolean)) {
-      return problem ? { problem } : { film: { data: Buffer.from(data, 'base64'), facts } }
+    const { images, data, facts, problem, fonts, among } = JSON.parse(readFileSync(kept, 'utf8'))
+    // Images in files of their own can change without the animation, and so can fonts.
+    if ((among ?? listed) === listed && (await Promise.all(Object.entries(images).map(async ([path, hash]) => hashOf((await load(path)) ?? '') === hash))).every(Boolean)) {
+      return problem ? { problem } : { film: { data: Buffer.from(data, 'base64'), facts }, fonts }
     }
   } catch {
     // The first time.
   }
   const images: Record<string, string> = {}
   let done: Compiled
+  /** For text that needs fonts, all that there were. */
+  let among: string | undefined
   try {
-    const { film, filmProblem } = await convert(source, {
+    const { film, filmProblem, fonts } = await convert(source, {
       film: true,
+      fonts: files,
       load: async (path) => {
         const image = await load(path)
         images[path] = hashOf(image ?? '')
         return image
       },
     })
-    done = film ? { film: { ...film, data: deflateRawSync(film.data, { level: 9 }) } } : { problem: filmProblem! }
+    if (fonts) among = listed
+    done = film ? { film: { ...film, data: deflateRawSync(film.data, { level: 9 }) }, ...(fonts?.length && { fonts }) } : { problem: filmProblem! }
   } catch (error) {
     done = { problem: (error as Error).message }
   }
-  keep(kept, JSON.stringify({ images, ...(done.film ? { data: Buffer.from(done.film.data).toString('base64'), facts: done.film.facts } : { problem: done.problem }) }))
+  keep(kept, JSON.stringify({ images, among, ...(done.film ? { data: Buffer.from(done.film.data).toString('base64'), facts: done.film.facts, fonts: done.fonts } : { problem: done.problem }) }))
   return done
 }
 
@@ -105,13 +111,13 @@ export async function plan(all: { name: string; attributes: Attributes; compile(
     const why = attributesNeed(attributes) ?? (render === 'engine' && !asksToCompile(attributes) ? 'the option says so' : undefined)
     if (why) return engine(i, why)
   }
-  const films: Film[] = []
+  const compiled: Compiled[] = []
   for (const [i, { compile }] of all.entries()) {
-    const { film, problem } = await compile()
-    if (!film) return engine(i, problem)
-    films.push(film)
+    const it = await compile()
+    if (!it.film) return engine(i, it.problem)
+    compiled.push(it)
   }
-  return { ...together(films, all.map(({ attributes }) => (asksToCompile(attributes) ? attributes.render : render) as Backend)), films }
+  return { ...together(compiled.map(({ film }) => film!), all.map(({ attributes }) => (asksToCompile(attributes) ? attributes.render : render) as Backend)), compiled }
 }
 
 /** One player for some files: where one needs the rasterizer, all get it. */

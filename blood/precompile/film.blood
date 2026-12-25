@@ -20,7 +20,6 @@ priv const MOST_BYTES: u64 = 400_000_000
 /// A line that says what is in the file, and the file. To be called before what draws `j.anim`.
 pub fn film(h: u64) -> i32 {
     with_job(h) { mut j =>
-        if j.anim.slots.any() { return unfit(mut j, "it has slots, which scripts fill") }
         if prepared(mut j) is .Some(reason) { return unfit(mut j, reason) }
         match (move try film_of(mut j)) {
             .Ok(all) => { j.out = move all; j.out.len().to_i32() }
@@ -201,6 +200,7 @@ priv fn scene_of(all: model.Comp, known: Vec<f32>, finer: f32, mut work: f32) ->
         stage.size() <= MOST_BYTES
     }
     if !fits { fail flat.Unfit { reason: "it is too large to compare all frames" } }
+    if ev.lacking(0) is .Some(_) { fail flat.Unfit { reason: LATE } }
     flat.compile(comp, move stage, comp.out_point)?
 }
 

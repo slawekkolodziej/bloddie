@@ -286,6 +286,34 @@ priv fn plain_glyphs(mut ev: Evaluator, w: Typing, comp: model.Comp, doc: model.
     }
 }
 
+/// As `Glyph.ch`, this and the number of a font stand for a piece of text in a font that is not in the file. Its `style`
+/// is that text. Whoever compiles puts them in, after `Evaluator.lacking` has told which there are.
+pub const WORDS: u32 = 0x20_0000
+
+/// Where the outline of a word is, or `NONE`, and then the word goes to the bank. `near` is where the last one was: they
+/// often come in the same order.
+priv fn word_outline(mut ev: Evaluator, comp: model.Comp, font: u32, text: [u8], mut near: u64) -> u32 {
+    let n = comp.glyphs.len()
+    if font != model.NONE {
+        for i in 0..n {
+            let k = (near + i) % n
+            if comp.glyphs[k].ch == WORDS + font && comp.names.is(comp.glyphs[k].style, text) {
+                near = k + 1
+                return k.to_u32()
+            }
+        }
+    }
+    let _ = glyph_entry(mut ev.letters[0].glyphs, font, text)
+    model.NONE
+}
+
+/// Piece `i` of all text so far that nobody has given an outline for, with its font, which can be `NONE`.
+pub fn Evaluator.lacking(ev: Evaluator, i: u64) -> Option<(u32, Vec<u8>)> {
+    if ev.letters.is_empty() || i >= ev.letters[0].glyphs.entries.len() { return .None }
+    let e = ev.letters[0].glyphs.entries[i]
+    .Some((e.font, e.text.clone()))
+}
+
 /// Fills what was added since `from`, or strokes it if there is a `width`. `id` tells it from others in the text.
 priv fn plain_unit(mut ev: Evaluator, from: Mark, id: u32, m: geom.Mat, width: f32, p: dlist.Paint, mut out: dlist.List) {
     let path = since(out, from)

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { relative } from 'node:path'
 import { compile, FULL, together } from './compiled.ts'
 import type { Moment } from './convert.ts'
+import { fontFiles, textIn, type FontFile, type Fonts } from './fonts.ts'
 import { loader, shrinker } from './images.ts'
 import { ends, needsEngine, segmentOf, type Attributes, type Backend, type Render } from './elements.ts'
 import { kb, prepare, type Limits, type Prepared } from './prepare.ts'
@@ -24,7 +25,15 @@ export interface BloddieOptions {
    * else as AVIF of this quality, 75 if it is left out. `'lossless'` never takes the second, and `false` leaves them alone.
    */
   images?: Images
+  /**
+   * Fonts for text that has no outlines in the animation: a font file or a folder, or `path` with several and
+   * `allowSystemFonts` for those of the machine that builds. With them such text can be compiled, and without the
+   * engine draws it. They are never loaded from the web, and another font never takes the place of one that is missing.
+   */
+  fonts?: Fonts
 }
+
+export type { Fonts } from './fonts.ts'
 
 /** The quality of those that may lose something, only without any loss, or none at all. */
 export type Images = number | 'lossless' | false
@@ -83,10 +92,12 @@ export function choices(options: BloddieOptions, host: () => Host) {
   /** What everything else starts from. */
   const slimmed = kept((file, source) => images().slim(source).catch(() => ({ source, sizes: { before: 0, after: 0 } })))
   const load = (file: string) => loader(file, images().shrink)
+  let listed: FontFile[] | undefined
+  const fonts = () => (listed ??= fontFiles(options.fonts, host().root))
 
   const converted = kept(async (file, original, moment: Moment | undefined, segment: readonly number[] | undefined) => {
     const { source, sizes } = await slimmed(file)
-    return prepare(file, source, moment, { limits, segment, load: load(file), original, sizes })
+    return prepare(file, source, moment, { limits, segment, load: load(file), fonts: fonts(), original, sizes })
   })
   const get = (file: string, attributes: Attributes) => converted(file, options.still === false ? undefined : momentOf(attributes), refusal(attributes) ? undefined : segmentOf(attributes))
 
@@ -114,7 +125,7 @@ export function choices(options: BloddieOptions, host: () => Host) {
 
   /** Keeps what became of it for the report. `how`: what plays it if it is not CSS. */
   function tell(file: string, it: Prepared, no: string | undefined, how = `engine, ${it.report}`) {
-    const made = it.elements && `CSS, ${kb(it.before)} -> ${kb(it.elements.size)} in the page, ${it.elements.count} elements, no player${it.images}`
+    const made = it.elements && `CSS, ${kb(it.before)} -> ${kb(it.elements.size)} in the page, ${it.elements.count} elements, no player${it.images}${textIn(it.fonts)}`
     reports.add(`${name(file)}: ${no === undefined ? made : `${how}; not CSS: ${no}`}`)
   }
 
@@ -139,7 +150,7 @@ export function choices(options: BloddieOptions, host: () => Host) {
     return fresh
   }
 
-  const compiled = kept(async (file) => compile((await slimmed(file)).source, host().cache, load(file)))
+  const compiled = kept(async (file) => compile((await slimmed(file)).source, host().cache, load(file), fonts()))
 
   /** What compiled imports ask for, and tags on the same page: all of them share one player, whichever chunk comes first. */
   const shared = new Map<string, { path: string; backend: Backend }>()

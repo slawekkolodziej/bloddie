@@ -8,13 +8,20 @@ pub const UNFIT: i32 = -3
 pub const TOO_BIG: i32 = -4
 pub const BAD_ARGUMENT: i32 = -5
 
-/// An image that came with the file or that the host has found.
+/// An image or font that came with the file, or an image that the host has found.
 priv struct Picture { index: u32, data: Vec<u8> }
 
 pub struct Job {
     priv anim: engine.Anim
     priv pictures: Vec<Picture>
     priv problem: i32
+    /// Files for the fonts of its text; see fonts.blood.
+    priv fonts: Vec<Given>
+    /// Font files that came with it.
+    priv enclosed: Vec<Picture>
+    /// The words that need one, once somebody has looked for them.
+    priv words: Vec<Words>
+    priv looked: bool
     /// The answer of the last call that has one.
     priv out: Vec<u8>
 }
@@ -47,8 +54,8 @@ pub fn open(data: [u8]) -> u64 {
         }
     }
     let assets = std.mem.replace(mut anim.assets, [])
-    let job = Job { anim: move anim, pictures: [], problem, out: [] }
-    for a in assets { if a.kind == .Image { put_picture(mut job, a.index, a.data.clone()) } }
+    let job = Job { anim: move anim, pictures: [], problem, fonts: [], enclosed: [], words: [], looked: false, out: [] }
+    for a in assets { if a.kind == .Image { put_picture(mut job, a.index, a.data.clone()) } else { job.enclosed.push(Picture { index: a.index, data: a.data.clone() }) } }
     for i in 0..job.anim.comp.images.len().to_u32() { embed(mut job, data, i) }
     match move std.hot.try_box_new_shared_with_key<Job>(move job, JOB) { .Ok(h) => h, .Err(_) => 0 }
 }
@@ -135,7 +142,8 @@ pub fn image(h: u64, index: u32, data: [u8]) -> i32 {
 priv fn prepared(mut j: Job) -> Option<str> {
     let c = j.anim.comp
     if !(c.width > 0.0 && c.height > 0.0) { return .Some("it has no size") }
-    if c.texts.len() > 0 && c.fonts.len() > 0 && c.glyphs.is_empty() { return .Some("it has text in a font") }
+    if typeset(mut j) is .Some(reason) { return .Some(reason) }
+    let c = j.anim.comp
     let k = still.SIDE / std.num.max<f32>(c.width, c.height)
     if !j.anim.set_view(side(c.width * k), side(c.height * k), .Fill, 0.5, 0.5, 1.0) { return .Some("it has no size") }
     if j.anim.comp.styles.len() > 0 { eval.drop_untouched(mut j.anim.comp) }
@@ -184,6 +192,7 @@ pub fn picture(h: u64, frame: f32, most: u32) -> i32 {
         if prepared(mut j) is .Some(reason) { return unfit(mut j, reason) }
         let shared = engine.Shared.new()
         j.anim.list_at(mut shared, frame)
+        if shared.evaluator.lacking(0) is .Some(_) { return unfit(mut j, LATE) }
         let used: Vec<bool> = [false for _ in j.anim.comp.images]
         note_images(shared.list, mut used)
         let text = try { still.svg(shared.list, image_texts(j, used, most)?, j.anim.comp.width, j.anim.comp.height)? }
@@ -234,6 +243,7 @@ priv fn shots_of(mut j: Job, first: f32, last: f32, beyond: u32, mut used: Vec<b
         }
         frame += 1.0
     }
+    if shared.evaluator.lacking(0) is .Some(_) { fail sheets.Unfit { reason: LATE } }
     if shots.len() < 4 { fail sheets.Unfit { reason: "it does not move" } }
     shots
 }
@@ -252,7 +262,6 @@ priv fn sheet_of(mut j: Job, name: str, first: f32, last: f32, most: u32, beyond
 /// for somebody who wants less motion. The elements are the second line. All names in it start with `name`.
 pub fn sheet(h: u64, name: [u8], from: f32, to: f32, most: u32) -> i32 {
     with_job(h) { mut j =>
-        if j.anim.slots.any() { return unfit(mut j, "it has slots, which scripts fill") }
         if prepared(mut j) is .Some(reason) { return unfit(mut j, reason) }
         let (first, last) = if to > from { (from.max(j.anim.comp.in_point), to.min(j.anim.comp.out_point)) } else { (j.anim.comp.in_point, j.anim.comp.out_point) }
         let start = std.text.from_utf8_lossy(name)

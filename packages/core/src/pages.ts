@@ -10,6 +10,7 @@ import { moduleUrls } from '../../player/src/worker/modules.ts'
 import { hurry, isRestful } from './early.ts'
 import { attributesOf, isLocal, SRC, TAG } from './attributes.ts'
 import type { Choices } from './choice.ts'
+import { textIn } from './fonts.ts'
 
 /** Adds a file to the output and tells its URL. */
 export type Put = (name: string, data: Uint8Array | string) => string
@@ -59,7 +60,10 @@ async function* tags(html: string, page: Page, choices: Choices): AsyncGenerator
   }
 }
 
-const compiledFor = (backend: Backend, it: Prepared, { data }: NonNullable<Compiled['film']>) => `compiled for ${backend}, ${it.report.replace(/^[^,]*/, (before) => `${before} -> ${kb(data.length)}`)}`
+/** The picture for before the engine. It would not have the same font. */
+const live = ({ still, fonts }: Prepared) => (fonts.length ? undefined : still)
+
+const compiledFor = (backend: Backend, it: Prepared, { film, fonts }: Compiled) => `compiled for ${backend}, ${it.report.replace(/^[^,]*/, (before) => `${before} -> ${kb(film!.data.length)}`)}${textIn(fonts)}`
 
 /** Between the two times that a page is looked at, tags say what plays them. */
 const COMPILED = /\sdata-compiled="(\w+)\/(\w+)"/
@@ -116,8 +120,8 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
       if (attributes.render !== 'engine') how = `engine, ${it.report}; not compiled: ${made.reasons[i]}`
       if (asksToCompile(attributes)) choices.warn(path, `is not compiled: ${made.reasons[i]}`)
     } else if (made) {
-      const { films, notes, backend } = made
-      how = `${compiledFor(backend, it, films[i]!)}${notes[i] ? `; not for canvas: ${notes[i]}` : ''}`
+      const { compiled, notes, backend } = made
+      how = `${compiledFor(backend, it, compiled[i]!)}${notes[i] ? `; not for canvas: ${notes[i]}` : ''}`
       if (notes[i] && attributes.render === 'canvas') choices.warn(path, `is not for canvas, and gets the rasterizer: ${notes[i]}`)
     }
     if (choices.forced(attributes)) choices.warn(path, `needs a player and is not CSS: ${no}`)
@@ -166,16 +170,17 @@ export async function fill(html: string, page: Page, choices: Choices) {
         // It finds the other two by its own tag; see packages/tiny/src/page.ts.
         start = app && page.app ? `<script type="module" src="${page.app}"></script>` : `<script type="module" src="${ours(files.page)}" data-bloddie data-worker-url="${ours(files.worker)}" data-wasm-url="${ours(files.wasm)}"></script>`
       } else if (page.put) animation.src = page.put(it.name + it.extension, it.data)
-      if (it.still) {
-        animation.stillFrame = it.still.frame
+      const still = files ? it.still : live(it)
+      if (still) {
+        animation.stillFrame = still.frame
         // Behind the hints, a picture in a file of its own would come late.
         const most = Math.min(left, 'priority' in attributes ? choices.limits.inline * 4 : choices.limits.inline)
-        const inline = !page.put || it.still.size <= most
-        if (inline) left -= it.still.size
-        animation.still = inline ? dataUri(it.still.svg) : page.put!(it.name + '.svg', it.still.svg)
+        const inline = !page.put || still.size <= most
+        if (inline) left -= still.size
+        animation.still = inline ? dataUri(still.svg) : page.put!(it.name + '.svg', still.svg)
       }
       if (page.part && 'priority' in attributes) {
-        restful &&= isRestful(!!it.still, attributes)
+        restful &&= isRestful(!!still, attributes)
         worker = files ? ours(files.worker) : page.part('worker.js')
         urgent.add(files ? ours(files.wasm) : page.part('engine.wasm')).add(animation.src)
         if (!files) for (const name of modulesOf(it)) modules.add(page.part(name))
@@ -216,22 +221,24 @@ export async function imported(path: string, query: string, choices: Choices, pu
   let backend: Backend | undefined
   let how: string | undefined
   if (asksToCompile(attributes)) {
-    const { film, problem } = await choices.compile(path)
+    const made = await choices.compile(path)
+    const { film, problem } = made
     // The page would need the engine for this one, and may have the other player for the next.
     if (!film) throw new Error(`${choices.name(path)} cannot be compiled, which its import asks for with "render=${attributes.render}": ${problem}. Leave that out, and the engine plays it.`)
     if (!engine) {
       backend = attributes.render as Backend
       choices.share(path, backend)
-      how = compiledFor(backend, it, film)
+      how = compiledFor(backend, it, made)
       all.src = put?.(it.name + '.bin', film.data) ?? `data:application/octet-stream;base64,${Buffer.from(film.data).toString('base64')}`
     }
   }
   if (it.elements) all.elements = placed(it, put)
   else {
     if (put && !backend) all.src = put(it.name + it.extension, it.data)
-    if (it.still) {
-      all.stillFrame = it.still.frame
-      all.still = put && it.still.size > choices.limits.inline ? put(it.name + '.svg', it.still.svg) : dataUri(it.still.svg)
+    const still = backend ? it.still : live(it)
+    if (still) {
+      all.stillFrame = still.frame
+      all.still = put && still.size > choices.limits.inline ? put(it.name + '.svg', still.svg) : dataUri(still.svg)
     }
   }
   const no = wanted ? (it.elements ? undefined : it.elementsProblem) : backend ? 'as asked' : ASK

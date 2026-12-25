@@ -1,0 +1,35 @@
+/// Numbers from bytes, the largest first. Behind the end everything is 0.
+namespace font
+
+@inline
+priv fn byte(b: [u8], at: u64) -> u32 { if at < b.len() { b[at].to_u32() } else { 0 } }
+
+@inline @overflow(wrap)
+priv fn word(b: [u8], at: u64) -> u32 { byte(b, at) << 8 | byte(b, at + 1) }
+
+@inline @overflow(wrap)
+priv fn long(b: [u8], at: u64) -> u32 { word(b, at) << 16 | word(b, at + 2) }
+
+/// With a sign.
+@inline
+priv fn short(b: [u8], at: u64) -> i32 { let x = word(b, at).to_i32(); if x >= 0x8000 { x - 0x10000 } else { x } }
+
+/// What is there of `len` bytes from `at`.
+priv fn part(b: [u8], at: u64, len: u64) -> [u8] {
+    let from = std.num.min(at, b.len())
+    b[from..from + std.num.min(len, b.len() - from)]
+}
+
+priv fn rest(b: [u8], at: u64) -> [u8] { part(b, at, b.len()) }
+
+/// The place of `x` among `n` records of `step` bytes that start with a sorted number of two bytes.
+priv fn sought(b: [u8], n: u32, step: u64, x: u32) -> Option<u64> {
+    let (lo, hi) = (0u64, n.to_u64())
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        let y = word(b, mid * step)
+        if y == x { return .Some(mid) }
+        if y < x { lo = mid + 1 } else { hi = mid }
+    }
+    .None
+}

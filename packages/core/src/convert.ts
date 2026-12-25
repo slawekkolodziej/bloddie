@@ -2,9 +2,10 @@
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import type { Elements } from './elements.ts'
+import { letter, type FontFile } from './fonts.ts'
 
 /** Those of blood/precompile. */
-interface Exports {
+export interface Exports {
   memory: WebAssembly.Memory
   blood_alloc(len: number, align: number): number
   bc_open(ptr: number, len: number): bigint
@@ -17,11 +18,19 @@ interface Exports {
   bc_sheets(h: bigint, name: number, nameLen: number, first: number, last: number, most: number): number
   bc_film(h: bigint): number
   bc_listing(h: bigint): number
+  bc_fonts(h: bigint): number
+  bc_enclosed(h: bigint, index: number): number
+  bc_packed(h: bigint, ptr: number, len: number): number
+  bc_card(h: bigint, ptr: number, len: number, unpacked: number, unpackedLen: number): number
+  bc_pick(h: bigint, cards: number, cardsLen: number): number
+  bc_font(h: bigint, index: number, name: number, nameLen: number, ptr: number, len: number, unpacked: number, unpackedLen: number): number
   bc_out(h: bigint, ptr: number, len: number): number
 }
 
 export interface ConvertOptions {
-  /** Finds the images that the file only refers to. */
+  /** Font files to choose from for text without outlines; see fonts.ts. */
+  fonts?: FontFile[]
+  /** Finds the images and fonts that the file only refers to. */
   load?: (path: string) => Promise<Uint8Array | undefined> | Uint8Array | undefined
   /**
    * The frame to make a picture of, for before the engine is there. `'first'` is the one it starts with, or for
@@ -75,6 +84,8 @@ export interface Converted {
   film: Film | undefined
   /** Why there is none, if it was asked for. */
   filmProblem: string | undefined
+  /** The files of `fonts` that its text is drawn with, or nothing if it has no text that needs any. */
+  fonts: FontFile[] | undefined
   /** Bits of the engine's modules that it takes to draw it. */
   modules: number
   width: number
@@ -92,12 +103,8 @@ const MAX_IMAGES = 30_000
 let precompile: WebAssembly.Module | undefined
 export const compiler = () => (precompile ??= new WebAssembly.Module(readFileSync(new URL('../dist/precompile.wasm', import.meta.url))))
 
-/**
- * Fails if it is no Lottie file, or one that the player would not take either. Nothing else runs meanwhile, which can
- * be seconds: builds use `convert` of apart.ts.
- */
-export async function convertHere(source: Uint8Array, { load, still: moment, elements: segment, film: wanted }: ConvertOptions = {}, precompile = compiler()): Promise<Converted> {
-  // An instance for each file: a trap leaves nothing behind, and memory is freed as a whole.
+/** A compiler of its own, which leaves nothing behind when it traps, and whose memory is freed as a whole. */
+export function start(precompile: WebAssembly.Module) {
   const x = new WebAssembly.Instance(precompile).exports as unknown as Exports
   const put = (data: Uint8Array): [ptr: number, len: number] => {
     const ptr = x.blood_alloc(data.length || 1, 16) >>> 0
@@ -106,14 +113,24 @@ export async function convertHere(source: Uint8Array, { load, still: moment, ele
     return [ptr, data.length]
   }
   /** The answer of the last call. */
-  const bytes = () => {
+  const bytes = (h: bigint) => {
     const [ptr, length] = put(new Uint8Array(x.bc_out(h, 0, 0)))
     x.bc_out(h, ptr, length)
     return new Uint8Array(x.memory.buffer, ptr, length)
   }
-  const output = () => new TextDecoder().decode(bytes())
+  return { x, put, bytes, text: (h: bigint) => new TextDecoder().decode(bytes(h)) }
+}
 
+/**
+ * Fails if it is no Lottie file, or one that the player would not take either. Nothing else runs meanwhile, which can
+ * be seconds: builds use `convert` of apart.ts.
+ */
+export async function convertHere(source: Uint8Array, { load, fonts, still: moment, elements: segment, film: wanted }: ConvertOptions = {}, precompile = compiler()): Promise<Converted> {
+  const own = start(precompile)
+  const { x, put } = own
   const h = x.bc_open(...put(source))
+  const bytes = () => own.bytes(h)
+  const output = () => own.text(h)
   const problem = x.bc_problem(h)
   if (problem) throw new Error(problems[problem] ?? 'it cannot be read')
   if (load) {
@@ -124,6 +141,7 @@ export async function convertHere(source: Uint8Array, { load, still: moment, ele
       if (data) x.bc_image(h, Number(index), ...put(data))
     }
   }
+  const used = moment || segment || wanted ? await letter(own, h, precompile, load, fonts) : undefined
   const [info] = put(new Uint8Array(44))
   x.bc_info(h, info, 11)
   const [width, height, frameRate, firstFrame, lastFrame, modules, loops, speed, bounce, autoplay] = new Float32Array(x.memory.buffer, info, 11)
@@ -183,5 +201,5 @@ export async function convertHere(source: Uint8Array, { load, still: moment, ele
       elements = { html, css, width: width!, height: height!, seconds: (to - from) / frameRate!, rests: rests as [number, number], settings: { loops: loops!, speed: speed!, bounce: !!bounce }, count: count!, area: area! }
     }
   }
-  return { still, stillProblem, elements, elementsProblem, film, filmProblem, modules: modules!, width: width!, height: height!, frameRate: frameRate!, firstFrame: firstFrame!, lastFrame: lastFrame! }
+  return { still, stillProblem, elements, elementsProblem, film, filmProblem, fonts: used, modules: modules!, width: width!, height: height!, frameRate: frameRate!, firstFrame: firstFrame!, lastFrame: lastFrame! }
 }
