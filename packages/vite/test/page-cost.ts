@@ -23,6 +23,8 @@ import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { crc32, deflateRawSync, deflateSync, gzipSync } from 'node:zlib'
 import { compile } from '../../tiny/compile.ts'
+import { buildFor } from '../../tiny/parts.ts'
+import type { Film } from '../src/convert.ts'
 import { chromium } from '@playwright/test'
 import { build, type InlineConfig } from 'vite'
 
@@ -82,20 +84,19 @@ async function prepareTiny(root: string, files: string[], variant: string) {
   const out = join(root, 'dist')
   const wants: string[] = []
   const raster = variant.includes('raster')
-  let part = ''
+  const all: Film['facts'][] = []
   for (const [i, kind] of variant.split('+').entries()) {
     if (!kind.startsWith('tiny')) continue
     const { data, facts } = await compile(files[i]!)
     writeFileSync(join(out, `a${i}.fl`), deflateRawSync(data, { level: 9 }))
     wants.push(`a${i}.fl`)
-    if (facts.blur || facts.shadow || facts.blend) part = '.fx'
-    else if (facts.images) part ||= '.images'
+    all.push(facts)
   }
   wants.push('worker.js')
   copyFileSync(join(dist, raster ? 'worker.raster.js' : 'worker.js'), join(out, 'worker.js'))
   if (raster) {
-    copyFileSync(join(dist, `tiny${part}.wasm`), join(out, 'tiny.fx.wasm'))
-    wants.push('tiny.fx.wasm')
+    copyFileSync(join(dist, `tiny.${buildFor(...all)}.wasm`), join(out, 'tiny.all.wasm'))
+    wants.push('tiny.all.wasm')
   }
   const early = `<script>for(let u of ${JSON.stringify(wants)})fetch(u${variant.includes('-low') ? ',{priority:"low"}' : ''})</script>`
   const code = `<script type="module">${readFileSync(join(dist, 'index.js'), 'utf8')}</script>`

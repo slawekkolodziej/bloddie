@@ -1,0 +1,87 @@
+/// Numbers on the tape, and those that change with time.
+namespace tiny
+
+/// The number at a place of the tape.
+@inline priv fn on(p: Player, i: u64) -> u32 { if i < p.tape.len() { p.tape[i] } else { 0 } }
+
+/// The next number.
+@inline(never) priv fn next_on(mut p: Player) -> u32 { p.at += 1; on(p, p.at - 1) }
+
+@inline @overflow(wrap) priv fn whole(x: u32) -> f32 { x.to_i32().to_f32() }
+
+/// The next `n` numbers go into `p.v`, times `grid`.
+priv fn take(mut p: Player, n: u32, grid: f32) {
+    p.v.clear()
+    for _ in 0..n { let x = next_on(mut p); p.v.push(whole(x) * grid) }
+}
+
+/// One of the numbers in `p.v`.
+priv fn num(p: Player, i: u64) -> f32 { if i < p.v.len() { p.v[i] } else { 0.0 } }
+
+priv fn next_grid(mut p: Player) -> f32 {
+    let code = next_on(mut p)
+    if code == 0 { return 1.0 / 255.0 }
+    // 64 and halves of that.
+    f32.from_bits((134 - std.num.min(code, 100)) << 23)
+}
+
+/// `x` on the way of an ease, whose four thousandths begin at `at`.
+priv fn eased(p: Player, at: u64, x: f32) -> f32 {
+    let (s, k): (f32, f32) = (0.5, 0.25)
+    while k > 1e-5 {
+        s += if along(p, at, s) < x { k } else { -k }
+        k *= 0.5
+    }
+    along(p, at + 1, s)
+}
+
+priv fn along(p: Player, at: u64, s: f32) -> f32 {
+    let (a, b) = (whole(on(p, at)) * 0.001, whole(on(p, at + 2)) * 0.001)
+    ((1.0 - s) * (a * (1.0 - s) + b * s) * 3.0 + s * s) * s
+}
+
+/// When the key at a place of the tape is.
+priv fn time_at(p: Player, i: u64) -> f32 { whole(on(p, 6 + on(p, i).to_u64())) / 64.0 }
+
+/// Adds what a track is now to `p.v`.
+@inline(never)
+@overflow(wrap)
+priv fn track(mut p: Player, grid: f32) {
+    let d = next_on(mut p).to_u64()
+    let n = next_on(mut p).to_u64()
+    let (lo, hi) = (0u64, n)
+    let from = p.at
+    let x: f32 = 0.0
+    if n > 1 {
+        while lo + 1 < hi { let mid = (lo + hi) / 2; if time_at(p, from + mid) <= p.t { lo = mid } else { hi = mid } }
+        p.at += n * 2 - 1
+        let way = on(p, from + n + lo).to_u64()
+        let start = time_at(p, from + lo)
+        if lo + 1 < n && way > 0 && p.t > start {
+            x = (p.t - start) / (time_at(p, from + lo + 1) - start)
+            if way > 1 { x = eased(p, on(p, 2).to_u64() + way * 4 - 8, x) }
+        }
+    }
+    let a = p.at + lo * d
+    let b = if x == 0.0 { a } else { a + d }
+    p.at += n * d
+    if p.at > p.tape.len() || d > p.tape.len() { return }
+    p.v.reserve(d)
+    for k in 0..d {
+        let v = whole(p.tape[a + k])
+        p.v.push((v + (whole(p.tape[b + k]) - v) * x) * grid)
+    }
+}
+
+/// Reads a value into `p.v`.
+@inline(never)
+priv fn value(mut p: Player) {
+    p.v.clear()
+    let n = next_on(mut p)
+    let grid = next_grid(mut p)
+    for _ in 0..n { if p.at < p.tape.len() { track(mut p, grid) } else { break } }
+}
+
+/// A value of one number, or of two.
+priv fn one(mut p: Player) -> f32 { value(mut p); num(p, 0) }
+priv fn two(mut p: Player) -> geom.Vec2 { value(mut p); geom.vec2(num(p, 0), num(p, 1)) }

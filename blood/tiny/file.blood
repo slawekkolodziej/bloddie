@@ -1,302 +1,64 @@
-/// Reads what blood/flat/write.blood writes. Where the file ends too early there are only zeros, which end all lists.
+/// Unpacks the tape of a file; see blood/flat/write.blood. Where a file ends too early the tape does too, and past its
+/// end there are only zeros, for whoever walks along it.
 namespace tiny
 
-/// `d` numbers for each key, or for all time if there are no keys. `ways` are places in `Film.eases` plus 2.
-priv struct Track { d: u64, at: Vec<f32>, ways: Vec<u32>, v: Vec<f32> }
-
-priv struct Link { flags: u32, parts: Vec<Vec<Track>> }
-
-@derive(Copy)
-priv enum Step { Fixed { m: geom.Mat }, Moving { link: u64 } }
-
-priv struct Shape { path: geom.Path, pts: Track }
-
-@derive(Copy)
-priv struct Ease { x1: f32, y1: f32, x2: f32, y2: f32 }
-
-priv struct Fx { kind: u32, size: Vec<Track>, by: Vec<Track>, color: Vec<Track> }
-
-/// Without `trim` it has none of its three numbers: where it begins, how long it is, and after how much it repeats.
-priv struct Pen { cap: geom.Cap, join: geom.Join, miter: f32, width: Vec<Track>, trim: Vec<Vec<Track>>, dashes: Vec<Track>, offset: Vec<Track> }
-
-priv struct Ink { path: u64, even_odd: bool, blend: dlist.Blend, fade: Vec<Track>, ramp: bool, radial: bool, colors: Vec<Track>, ends: Vec<Track>, focal: Vec<Track>, pen: Option<Pen> }
-
-priv enum Node {
-    Show { at: Vec<f32>, inside: Vec<Node> }
-    Place { steps: Vec<Step>, inside: Vec<Node> }
-    Group { whole: bool, blend: dlist.Blend, fade: Vec<Track>, fx: Vec<Fx>, inside: Vec<Node> }
-    Clip { steps: Vec<Step>, path: u64, even_odd: bool, inside: Vec<Node> }
-    Matte { inverted: bool, inside: Vec<Node> }
-    Draw { ink: Ink }
-    Image { image: u32, blend: dlist.Blend, fade: Vec<Track> }
-}
-
-/// How large an image is in the picture, and where its bytes are in the file.
-@derive(Copy)
-priv struct Picture { width: f32, height: f32, at: u32, len: u32 }
-
-priv struct Film {
-    /// Width, height, frames a second, the first frame and the one after the last.
-    head: Vec<f32>
-    times: Vec<f32>
-    eases: Vec<Ease>
-    links: Vec<Link>
-    paths: Vec<Shape>
-    nodes: Vec<Node>
-    pictures: Vec<Picture>
-}
-
-/// What there is, when, how much, and points.
-priv struct Reader { data: Vec<u8>, at: Vec<u64> }
-
-priv const WHAT: u64 = 0
-priv const WHEN: u64 = 1
-priv const MUCH: u64 = 2
-priv const DOTS: u64 = 3
+/// Scopes inside of each other. Deeper ones are cut off.
+priv const MAX_DEPTH: u64 = 200
+/// The words at the start, without those about images.
+priv const WORDS: u64 = 10
 
 @overflow(wrap)
-priv fn next(mut r: Reader, part: u64) -> u32 {
+priv fn word(data: [u8], i: u64) -> u64 { if i * 4 + 4 <= data.len { std.bytes.load_u32_le(data, i * 4).to_u64() } else { 0 } }
+
+/// The next number of a stream that goes on at `at`.
+@inline(never)
+@overflow(wrap)
+priv fn next(data: [u8], mut at: u64) -> u32 {
     let x: u32 = 0
     let shift: u32 = 0
-    let i = r.at[part]
-    while i < r.data.len() && shift < 35 {
-        let b = r.data[i].to_u32()
-        i += 1
+    while at < data.len && shift < 35 {
+        let b = data[at].to_u32()
+        at += 1
         x |= (b & 127) << shift
         shift += 7
         if b < 128 { break }
     }
-    r.at[part] = i
     x
 }
-
-@inline(never) priv fn what(mut r: Reader) -> u32 { next(mut r, WHAT) }
 
 @overflow(wrap)
-priv fn signed(mut r: Reader, part: u64) -> f32 {
-    let x = next(mut r, part)
-    let half = (x >> 1).to_f32()
-    if x & 1 != 0 { -half - 1.0 } else { half }
-}
-
-priv fn step(mut r: Reader) -> f32 { grid_of(what(mut r)) }
-
-priv fn grid_of(code: u32) -> f32 {
-    if code == 0 { return 1.0 / 255.0 }
-    let x: f32 = 64.0
-    for _ in 1..std.num.min(code, 64) { x *= 0.5 }
-    x
-}
-
-priv fn track(mut r: Reader, f: Film, d: u64, n: u64, grid: f32, path: bool) -> Track {
-    let t = Track { d, at: [], ways: [], v: [] }
-    if n > 1 {
-        let k: u64 = 0
-        for _ in 0..n { k += next(mut r, WHEN).to_u64(); t.at.push(if k < f.times.len() { f.times[k] } else { 0.0 }) }
-        for _ in 1..n { t.ways.push(next(mut r, WHEN)) }
-    }
-    let part = if path { DOTS } else { MUCH }
-    for i in 0..n { for k in 0..d {
-        let before = if i > 0 { t.v[(i - 1) * d + k] } else if path && k > 1 { t.v[k - 2] } else { 0.0 }
-        t.v.push(before + signed(mut r, part) * grid)
-    } }
-    t
-}
-
-/// One track for all of them, or one for each.
-priv fn plain(mut r: Reader, f: Film, d: u64, grid: f32) -> Vec<Track> {
-    let n = what(mut r)
-    if n & 1 == 0 { return [track(mut r, f, d, (n / 2).to_u64(), grid, false)] }
-    let all: Vec<Track> = []
-    for _ in 0..d {
-        let n = what(mut r).to_u64()
-        all.push(track(mut r, f, 1, n, grid, false))
-    }
-    all
-}
-
-priv fn bytes(mut r: Reader, f: Film, d: u64) -> Vec<Track> { plain(mut r, f, d, 1.0 / 255.0) }
-
-priv fn numbers(mut r: Reader, f: Film, d: u64) -> Vec<Track> {
-    let grid = step(mut r)
-    plain(mut r, f, d, grid)
-}
-
-priv fn read_steps(mut r: Reader, mut f: Film) -> Vec<Step> {
-    let all: Vec<Step> = []
-    loop {
-        let code = what(mut r)
-        if code == 0 { break }
+priv fn unpack(data: [u8]) -> Vec<u32> {
+    let tape: Vec<u32> = []
+    let at: [u64; 5] = [0; 5]
+    at[0] = (WORDS + word(data, 0)) * 4
+    for i in 0..4u64 { at[i + 1] = at[i] + word(data, i + 1) }
+    let end = at[1]
+    // Where scopes are that have not ended.
+    let open: Vec<u64> = []
+    // How many links and paths there were.
+    let named: [u32; 2] = [0, 0]
+    while at[0] < end && at[0] < data.len && open.len() < MAX_DEPTH {
+        let x = next(data, mut at[0])
+        let (code, x) = (x & 3, x >> 2)
         if code == 1 {
-            let flags = what(mut r)
-            let parts: Vec<Vec<Track>> = []
-            for i in 0..5u32 { if flags >> i & 1 != 0 { parts.push(numbers(mut r, f, if i == 3 { 1 } else { 2 })) } }
-            f.links.push(Link { flags, parts: move parts })
-            all.push(.Moving { link: f.links.len() - 1 })
-        } else if code > 4 {
-            let back = (code - 4).to_u64()
-            if back <= f.links.len() { all.push(.Moving { link: f.links.len() - back }) }
+            let back = next(data, mut at[0]).to_u64()
+            let stream = (x & 3).to_u64()
+            for _ in 0..x >> 2 {
+                if at[stream] >= data.len { break }
+                let v = next(data, mut at[stream])
+                let v = (v >> 1) ^ (0 - (v & 1))
+                tape.push(v + if back - 1 < tape.len() { tape[tape.len() - back] } else { 0 })
+            }
+        } else if code == 3 {
+            if x == 0 { let i = open.pop() ?? break; tape[i] = tape.len().to_u32(); continue }
+            let i = (x & 1).to_u64()
+            tape.push(named[i] - ((x >> 1) - 1))
+            if x < 4 { named[i] += 1 }
         } else {
-            let k: f32 = 1.0 / 4096.0
-            let m = geom.IDENTITY
-            if code > 2 { m.a = signed(mut r, MUCH) * k; m.d = signed(mut r, MUCH) * k }
-            if code > 3 { m.b = signed(mut r, MUCH) * k; m.c = signed(mut r, MUCH) * k }
-            m.tx = signed(mut r, MUCH) * 0.0625
-            m.ty = signed(mut r, MUCH) * 0.0625
-            all.push(.Fixed { m })
+            tape.push(x)
+            if code == 2 { open.push(tape.len()); tape.push(0) }
         }
     }
-    all
-}
-
-priv fn read_path(mut r: Reader, mut f: Film) -> u64 {
-    let back = what(mut r).to_u64()
-    if back != 0 { return if back <= f.paths.len() { f.paths.len() - back } else { 0 } }
-    let grid = step(mut r)
-    let n = what(mut r).to_u64()
-    let p = geom.Path.new()
-    let count: u64 = 0
-    loop {
-        let run = what(mut r)
-        if run == 0 { break }
-        let (verb, each): (geom.Verb, u64) = match run & 3 { 0 => (.Move, 2), 1 => (.Line, 2), 2 => (.Cubic, 6), _ => (.Close, 0) }
-        for _ in 0..run >> 2 { p.verbs.push(verb) }
-        count += (run >> 2).to_u64() * each
-    }
-    let pts = track(mut r, f, count, n, grid, true)
-    for i in 0..count / 2 { p.pts.push(geom.vec2(pts.v[i * 2], pts.v[i * 2 + 1])) }
-    f.paths.push(Shape { path: move p, pts: move pts })
-    f.paths.len() - 1
-}
-
-priv fn blend_of(code: u32) -> dlist.Blend {
-    match code {
-        1 => .Multiply, 2 => .Screen, 3 => .Overlay, 4 => .Darken, 5 => .Lighten, 6 => .ColorDodge, 7 => .ColorBurn
-        8 => .HardLight, 9 => .SoftLight, 10 => .Difference, 11 => .Exclusion, 12 => .Hue, 13 => .Saturation
-        14 => .Color, 15 => .Luminosity, 16 => .Add
-        17 => .DstOut, 18 => .DstIn, 19 => .Xor, 20 => .Atop, _ => .Normal
-    }
-}
-
-priv fn read_pen(mut r: Reader, f: Film, flags: u32) -> Pen {
-    let ends = what(mut r)
-    let miter = what(mut r).to_f32() * 0.0625
-    let width = numbers(mut r, f, 1)
-    let trim: Vec<Vec<Track>> = []
-    if flags & 64 != 0 { for d in [1u64, 1, 2] { trim.push(numbers(mut r, f, d)) } }
-    let (dashes, offset): (Vec<Track>, Vec<Track>) = ([], [])
-    if flags & 128 != 0 {
-        let count = what(mut r).to_u64()
-        dashes = numbers(mut r, f, count)
-        offset = numbers(mut r, f, 1)
-    }
-    Pen {
-        cap: match ends % 3 { 0 => .Butt, 1 => .Round, _ => .Square }
-        join: match ends / 3 { 0 => .Miter, 1 => .Round, _ => .Bevel }
-        miter, width: move width, trim: move trim, dashes: move dashes, offset: move offset
-    }
-}
-
-priv fn read_ink(mut r: Reader, mut f: Film) -> Ink {
-    let flags = what(mut r)
-    let path = read_path(mut r, mut f)
-    let blend = blend_of(if flags & 2 != 0 { what(mut r) } else { 0 })
-    let fade: Vec<Track> = if flags & 4 != 0 { bytes(mut r, f, 1) } else { [] }
-    let ramp = flags & 8 != 0
-    let (ends, focal): (Vec<Track>, Vec<Track>) = ([], [])
-    let count = if ramp { what(mut r).to_u64() } else { 3 }
-    let colors = bytes(mut r, f, count)
-    if ramp {
-        ends = numbers(mut r, f, 4)
-        if flags & 16 != 0 { focal = numbers(mut r, f, 1) }
-    }
-    let pen: Option<Pen> = if flags & 32 != 0 { .Some(read_pen(mut r, f, flags)) } else { .None }
-    Ink { path, even_odd: flags & 1 != 0, blend, fade: move fade, ramp, radial: flags & 16 != 0, colors: move colors, ends: move ends, focal: move focal, pen: move pen }
-}
-
-priv const MAX_DEPTH: u32 = 200
-
-priv fn read_nodes(mut r: Reader, mut f: Film, depth: u32) -> Vec<Node> {
-    let all: Vec<Node> = []
-    loop {
-        let kind = what(mut r)
-        if kind == 0 || depth > MAX_DEPTH { break }
-        all.push(read_node(mut r, mut f, kind, depth + 1))
-    }
-    all
-}
-
-priv fn read_node(mut r: Reader, mut f: Film, kind: u32, depth: u32) -> Node {
-    match kind {
-        1 => {
-            let at: Vec<f32> = []
-            for _ in 0..what(mut r) {
-                let k = next(mut r, WHEN).to_u64()
-                at.push(if k == 0 { -1e9 } else if k > f.times.len() { 1e9 } else { f.times[k - 1] })
-            }
-            .Show { at: move at, inside: read_nodes(mut r, mut f, depth) }
-        }
-        2 => {
-            let steps = read_steps(mut r, mut f)
-            .Place { steps: move steps, inside: read_nodes(mut r, mut f, depth) }
-        }
-        3 => {
-            let flags = what(mut r)
-            let blend = blend_of(if flags & 2 != 0 { what(mut r) } else { 0 })
-            let fade = bytes(mut r, f, 1)
-            let fx: Vec<Fx> = []
-            for _ in 0..flags >> 2 {
-                let kind = what(mut r)
-                let size = numbers(mut r, f, 2)
-                let (by, color): (Vec<Track>, Vec<Track>) = ([], [])
-                if kind != 0 { by = numbers(mut r, f, 2); color = bytes(mut r, f, 4) }
-                fx.push(Fx { kind, size: move size, by: move by, color: move color })
-            }
-            .Group { whole: flags & 1 != 0, blend, fade: move fade, fx: move fx, inside: read_nodes(mut r, mut f, depth) }
-        }
-        4 | 5 => {
-            let steps = read_steps(mut r, mut f)
-            let path = read_path(mut r, mut f)
-            .Clip { steps: move steps, path, even_odd: kind == 5, inside: read_nodes(mut r, mut f, depth) }
-        }
-        6 => {
-            let mode = what(mut r)
-            .Matte { inverted: mode != 0, inside: read_nodes(mut r, mut f, depth) }
-        }
-        7 => .Draw { ink: read_ink(mut r, mut f) }
-        _ => {
-            let image = what(mut r)
-            let blend = blend_of(what(mut r))
-            .Image { image, blend, fade: bytes(mut r, f, 1) }
-        }
-    }
-}
-
-priv fn read(data: [u8]) -> Film {
-    let r = Reader { data: std.slice.to_vec(data), at: [] }
-    let at: u64 = 16
-    for i in 0..4u64 {
-        r.at.push(at)
-        for k in 0..4u32 { if i * 4 + k.to_u64() < data.len { at += (data[i * 4 + k.to_u64()].to_u32() << (k * 8)).to_u64() } }
-    }
-    let f = Film { head: [], times: [], eases: [], links: [], paths: [], nodes: [], pictures: [] }
-    for _ in 0..5 { f.head.push(signed(mut r, WHAT) / 128.0) }
-    let sum: f32 = 0.0
-    for _ in 0..what(mut r) { sum += signed(mut r, WHEN); f.times.push(sum / 64.0) }
-    for _ in 0..what(mut r) {
-        let x1 = signed(mut r, WHEN) * 0.001
-        let y1 = signed(mut r, WHEN) * 0.001
-        let x2 = signed(mut r, WHEN) * 0.001
-        let y2 = signed(mut r, WHEN) * 0.001
-        f.eases.push(Ease { x1, y1, x2, y2 })
-    }
-    f.nodes = read_nodes(mut r, mut f, 0)
-    for _ in 0..what(mut r) {
-        let width = what(mut r).to_f32() * 0.0625
-        let height = what(mut r).to_f32() * 0.0625
-        let len = what(mut r)
-        f.pictures.push(Picture { width, height, at: at.to_u32(), len })
-        at += len.to_u64()
-    }
-    f
+    for i in open { tape[i] = tape.len().to_u32() }
+    tape
 }

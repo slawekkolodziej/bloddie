@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { compile } from "../../../tiny/compile.ts"
+import { buildFor } from "../../../tiny/parts.ts"
 import playwright, { type Browser } from "playwright"
 import type { RenderJob, RenderResult } from "../oracles.ts"
 import { CORPUS, ensureDir, ROOT } from "../paths.ts"
@@ -19,13 +20,13 @@ const server = await serveStatic({ "/dist/": dist, "/file/": tmp }, { "/": "<!do
 let browser: Browser | undefined
 
 serveJobs<RenderJob, RenderResult>(async ({ path, size, frames, outDir }) => {
-  const { data } = await compile(join(CORPUS, path)).catch((e: Error) => { throw new Error(`does not fit: ${e.message}`) })
+  const { data, facts } = await compile(join(CORPUS, path)).catch((e: Error) => { throw new Error(`does not fit: ${e.message}`) })
   writeFileSync(join(tmp, "a.fl"), data)
   browser ??= await playwright[kind].launch()
   const page = await browser.newPage()
   try {
     await page.goto(server.origin)
-    const pngs = await page.evaluate(drawFrames, { size, frames, backend })
+    const pngs = await page.evaluate(drawFrames, { size, frames, backend, build: buildFor(facts) })
     ensureDir(outDir)
     frames.forEach((f, i) => writeFileSync(join(outDir, `${f}.png`), Buffer.from(pngs[i]!, "base64")))
   } catch (e) {
@@ -37,7 +38,8 @@ serveJobs<RenderJob, RenderResult>(async ({ path, size, frames, outDir }) => {
   return { warnings: [] }
 })
 
-async function drawFrames({ size, frames, backend }: { size: { w: number; h: number }; frames: number[]; backend: string }): Promise<string[]> {
+async function drawFrames({ size, frames, backend, build }: { size: { w: number; h: number }; frames: number[]; backend: string; build: string }): Promise<string[]> {
+  Object.assign(self, { TINY_WASM: `/dist/tiny.${build}.wasm` })
   const { read, ready } = await import(`/dist/${backend}.js`)
   await ready
   const bytes = new Uint8Array(await (await fetch("/file/a.fl")).arrayBuffer())

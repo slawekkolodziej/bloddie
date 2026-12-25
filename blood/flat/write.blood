@@ -1,56 +1,130 @@
-/// The file. Numbers of a kind are together, because they are alike then and pack better: what there is, when,
-/// how much, and points. All of them are LEB128; those that can be negative are folded.
+/// The file: a tape of whole numbers that a player walks along for every frame, and how to unpack it.
+///
+/// It begins with 32-bit words, for JavaScript as well: how many images there are, how long the four streams are,
+/// width, height, frames a second, first and last frame as floats, and how long the bytes of each image are. Those
+/// come after the streams. The streams are LEB128, those of numbers that can be negative folded. Alike numbers are
+/// in one stream, because that packs better: what there is, when, how much, and points.
+///
+/// The first stream says how to fill the tape. The lowest two bits of a number are what to do with the rest, `x`:
+/// - 0: `x` goes onto the tape.
+/// - 1: `x >> 2` numbers of stream `x & 3` do. The number that follows is how far back on the tape there is one that
+///   each has to be added to, or 0.
+/// - 2: `x`, and then where its scope ends.
+/// - 3: the scope ends if `x` is 0. Else a new link, or path if `x` is odd: the one after those before, or that many
+///   back that are at least `2 * back + 2`.
+///
+/// On the tape are the size of the picture in 128ths, where eases, links, paths and nodes are, and from 6 on:
+/// the times that anything refers to, in 64ths of a frame; eases, four thousandths each; links; where the paths
+/// are; the paths; the nodes. A track is `d`, how many keys, their times and eases if there is more than one, and `d`
+/// numbers for each. A value is how many tracks it has, its grid and those. For the rest see `put_link` and so on.
 namespace flat
 
-pub struct Writer { what: Vec<u8>, when: Vec<u8>, much: Vec<u8>, dots: Vec<u8>, times: Vec<i32>, eases: Vec<tween.Ease>, links: Vec<u32>, paths: Vec<u32> }
+priv struct Writer {
+    streams: Vec<Vec<u8>>
+    tape: Vec<i32>
+    times: Vec<i32>
+    eases: Vec<tween.Ease>
+    /// Those that were there already, in their order, and how many of them the nodes have named.
+    links: Vec<u32>
+    paths: Vec<u32>
+    named: (u64, u64)
+}
+
+priv const WHAT: u64 = 0
+priv const WHEN: u64 = 1
+priv const MUCH: u64 = 2
+priv const DOTS: u64 = 3
 
 /// How many units of time are in a frame.
 priv const TICKS: f32 = 64.0
-
-@overflow(wrap)
-priv fn whole(mut to: Vec<u8>, x: u32) {
-    let x = x
-    while x > 127 { to.push((x & 127 | 128).to_u8()); x >>= 7 }
-    to.push(x.to_u8())
-}
-
-@overflow(wrap)
-priv fn signed(mut to: Vec<u8>, x: i32) { whole(mut to, if x < 0 { (-x).to_u32() * 2 - 1 } else { x.to_u32() * 2 }) }
+/// Before and after everything.
+priv const EVER: f32 = 1e6
 
 priv fn steps(x: f32, grid: f32) -> i32 { geom.clamp((x / grid).round(), -1e9, 1e9).to_i32() }
-priv fn ticks(t: f32) -> i32 { (geom.clamp(t, -1e6, 1e6) * TICKS).round().to_i32() }
+priv fn ticks(t: f32) -> i32 { (geom.clamp(t, -EVER, EVER) * TICKS).round().to_i32() }
 
 /// An image as the browser reads it, and how large it is in the picture.
 pub struct Picture { pub width: f32, pub height: f32, pub data: Vec<u8> }
 
 pub fn write(s: Scene, pictures: Vec<Picture>) -> Vec<u8> {
-    let w = Writer { what: [], when: [], much: [], dots: [], times: [], eases: [], links: [], paths: [] }
-    note_times(mut w, s)
+    let w = Writer { streams: [[], [], [], []], tape: [], times: [], eases: [], links: [], paths: [], named: (0, 0) }
+    for n in s.nodes { note_node(mut w, s, n) }
     w.times.sort()
     let kept: Vec<i32> = []
     for t in w.times { if kept.len() == 0 || kept[kept.len() - 1] != t { kept.push(t) } }
     w.times = kept
-    for x in [s.width, s.height, s.fps, s.first, s.last] { signed(mut w.what, steps(x, 0.0078125)) }
-    whole(mut w.what, w.times.len().to_u32())
-    let before: i32 = 0
-    for t in w.times { signed(mut w.when, t - before); before = t }
-    whole(mut w.what, w.eases.len().to_u32())
-    for e in w.eases { if e is .Curve { x1, y1, x2, y2 } { for x in [x1, y1, x2, y2] { signed(mut w.when, steps(x, 0.001)) } } }
-    for n in s.nodes { put_node(mut w, s, n) }
-    whole(mut w.what, 0)
-    whole(mut w.what, pictures.len().to_u32())
-    for p in pictures {
-        for x in [p.width, p.height] { whole(mut w.what, steps(geom.max(x, 0.0), 0.0625).to_u32()) }
-        whole(mut w.what, p.data.len().to_u32())
+
+    // Where the parts are is only known once they are written.
+    let marks: [u32; 4] = [0, 0, 0, 0]
+    for round in 0..2u64 {
+        w.streams = [[], [], [], []]
+        w.tape = []
+        for x in [s.width, s.height] { w.number(steps(x, 0.0078125).to_u32()) }
+        for x in marks { w.number(x) }
+        w.run(WHEN, w.times.clone(), 1)
+        marks[0] = w.tape.len().to_u32()
+        for e in w.eases { if e is .Curve { x1, y1, x2, y2 } { w.run(WHEN, [steps(x, 0.001) for x in [x1, y1, x2, y2]], 0) } }
+        marks[1] = w.tape.len().to_u32()
+        for id in w.links.clone() { put_link(mut w, s.links[id]) }
+        marks[2] = w.tape.len().to_u32()
+        // A place for each path, and one after the last.
+        let at: Vec<i32> = [w.tape.len().to_i32() + w.paths.len().to_i32()]
+        for id in w.paths { at.push(at[at.len() - 1] + size_of_path(s.paths[id])) }
+        let _ = at.pop() ?? 0
+        w.run(WHAT, at, 1)
+        for id in w.paths.clone() { put_path(mut w, s.paths[id]) }
+        marks[3] = w.tape.len().to_u32()
+        w.named = (0, 0)
+        for n in s.nodes { put_node(mut w, s, pictures, n) }
     }
+
     let out: Vec<u8> = []
-    for part in [w.what.len(), w.when.len(), w.much.len(), w.dots.len()] { for i in 0..4u32 { out.push((part >> (i * 8) & 255).to_u8()) } }
-    for x in w.what { out.push(x) }
-    for x in w.when { out.push(x) }
-    for x in w.much { out.push(x) }
-    for x in w.dots { out.push(x) }
-    for p in pictures { for x in p.data { out.push(x) } }
+    word(mut out, pictures.len().to_u32())
+    for x in w.streams { word(mut out, x.len().to_u32()) }
+    for x in [s.width, s.height, s.fps, s.first, s.last] { word(mut out, x.to_bits()) }
+    for p in pictures { word(mut out, p.data.len().to_u32()) }
+    for x in w.streams { out.append_copy(x) }
+    for p in pictures { out.append_copy(p.data) }
     out
+}
+
+@overflow(wrap)
+priv fn word(mut out: Vec<u8>, x: u32) { for i in 0..4u32 { out.push((x >> (i * 8) & 255).to_u8()) } }
+
+@overflow(wrap)
+pub fn Writer.leb(mut w: Writer, stream: u64, x: u32) {
+    let x = x
+    while x > 127 { w.streams[stream].push((x & 127 | 128).to_u8()); x >>= 7 }
+    w.streams[stream].push(x.to_u8())
+}
+
+pub fn Writer.number(mut w: Writer, x: u32) { w.leb(WHAT, x << 2); w.tape.push(x.to_i32()) }
+
+/// `back`: they are written as what they are more than those so far before them.
+@overflow(wrap)
+pub fn Writer.run(mut w: Writer, stream: u64, all: Vec<i32>, back: u64) {
+    if all.is_empty() { return }
+    w.leb(WHAT, (all.len().to_u32() << 2 | stream.to_u32()) << 2 | 1)
+    w.leb(WHAT, back.to_u32())
+    for v in all {
+        let x = v - if back > 0 { w.tape[w.tape.len() - back] } else { 0 }
+        w.leb(stream, if x < 0 { (-x).to_u32() * 2 - 1 } else { x.to_u32() * 2 })
+        w.tape.push(v)
+    }
+}
+
+pub fn Writer.open(mut w: Writer, kind: u32) { w.leb(WHAT, kind << 2 | 2); w.tape.push(kind.to_i32()); w.tape.push(0) }
+pub fn Writer.close(mut w: Writer) { w.leb(WHAT, 3) }
+
+/// Names a link or a path.
+pub fn Writer.name(mut w: Writer, id: u32, is_path: bool) {
+    let (all, n) = if is_path { (w.paths.view_of(), w.named.1) } else { (w.links.view_of(), w.named.0) }
+    let k: u64 = 0
+    while all[k] != id { k += 1 }
+    let back = if k == n { 0 } else { n - k }
+    if k == n { if is_path { w.named.1 += 1 } else { w.named.0 += 1 } }
+    w.leb(WHAT, (back.to_u32() * 2 + 2 + if is_path { 1 } else { 0 }) << 2 | 3)
+    w.tape.push(k.to_i32())
 }
 
 priv fn note_track(mut w: Writer, t: Track) {
@@ -60,19 +134,27 @@ priv fn note_track(mut w: Writer, t: Track) {
         if k.ease is .Curve { .. } && !w.eases.contains(k.ease) { w.eases.push(k.ease) }
     }
 }
-
-priv fn note_times(mut w: Writer, s: Scene) {
-    for l in s.links { for g in [l.anchor.clone(), l.pos.clone(), l.scale.clone(), l.turn.clone(), l.skew.clone()] { for t in g.all { note_track(mut w, t) } } }
-    for p in s.paths { note_track(mut w, p.pts) }
-    for n in s.nodes { note_node(mut w, n) }
-}
-
 priv fn note_all(mut w: Writer, g: Tracks) { for t in g.all { note_track(mut w, t) } }
 
-priv fn note_node(mut w: Writer, n: Node) {
+priv fn note_steps(mut w: Writer, s: Scene, all: Vec<Step>) {
+    for x in all {
+        if x is .Moving { link } && !w.links.contains(link) {
+            w.links.push(link)
+            let l = s.links[link]
+            for g in [l.anchor.clone(), l.pos.clone(), l.scale.clone(), l.turn.clone(), l.skew.clone()] { note_all(mut w, g) }
+        }
+    }
+}
+
+priv fn note_path(mut w: Writer, s: Scene, id: u32) { if !w.paths.contains(id) { w.paths.push(id); note_track(mut w, s.paths[id].pts) } }
+
+/// Finds the times, eases, links and paths that something uses, the latter in the order in which it does.
+priv fn note_node(mut w: Writer, s: Scene, n: Node) {
     match n {
-        .Show { at, inside } => { for t in at { if t.abs() < 1e8 { w.times.push(ticks(t)) } }; for x in inside { note_node(mut w, x) } }
-        .Place { inside, .. } | .Clip { inside, .. } | .Matte { inside, .. } => for x in inside { note_node(mut w, x) }
+        .Show { at, inside } => { for t in at { w.times.push(ticks(t)) }; for x in inside { note_node(mut w, s, x) } }
+        .Place { steps, inside } => { note_steps(mut w, s, steps); for x in inside { note_node(mut w, s, x) } }
+        .Clip { steps, path, inside, .. } => { note_steps(mut w, s, steps); note_path(mut w, s, path); for x in inside { note_node(mut w, s, x) } }
+        .Matte { inside, .. } => for x in inside { note_node(mut w, s, x) }
         .Group { alpha, fx, inside, .. } => {
             note_all(mut w, alpha)
             for f in fx {
@@ -81,9 +163,10 @@ priv fn note_node(mut w: Writer, n: Node) {
                     .Shadow { color, by, size, .. } => { note_all(mut w, color); note_all(mut w, by); note_all(mut w, size) }
                 }
             }
-            for x in inside { note_node(mut w, x) }
+            for x in inside { note_node(mut w, s, x) }
         }
-        .Draw { paint, alpha, pen, .. } => {
+        .Draw { path, paint, alpha, pen, .. } => {
+            note_path(mut w, s, path)
             note_all(mut w, alpha)
             match paint {
                 .Solid { color } => note_all(mut w, color)
@@ -100,23 +183,47 @@ priv fn note_node(mut w: Writer, n: Node) {
     }
 }
 
-/// How many keys, their moments and curves; the numbers of the first and what changes until each of the others.
-priv fn put_track(mut w: Writer, t: Track) {
-    let n = t.keys.len()
-    if n > 1 { put_keys(mut w, t) }
-    for i in 0..n { for k in 0..t.d {
-        signed(mut w.much, steps(t.v[i * t.d + k], t.grid) - if i > 0 { steps(t.v[(i - 1) * t.d + k], t.grid) } else { 0 })
-    } }
+/// Everything of a track before its numbers.
+priv fn put_keys(mut w: Writer, t: Track) {
+    w.number(t.d.to_u32())
+    w.number(t.keys.len().to_u32())
+    if t.is_fixed() { return }
+    w.run(WHEN, [place_of(w.times, ticks(k.t)).to_i32() for k in t.keys], 1)
+    w.run(WHEN, [ease_code(w, k.ease).to_i32() for k in t.keys[0..t.keys.len() - 1]], 0)
 }
 
-priv fn put_keys(mut w: Writer, t: Track) {
-    let before: u32 = 0
-    for k in t.keys {
-        let at = place_of(w.times, ticks(k.t))
-        whole(mut w.when, at - before)
-        before = at
+priv fn put_track(mut w: Writer, t: Track) {
+    put_keys(mut w, t)
+    let v = [steps(x, t.grid) for x in t.v]
+    w.run(MUCH, std.slice.to_vec(v[0..t.d]), 0)
+    w.run(MUCH, std.slice.to_vec(v[t.d..t.keys.len() * t.d]), t.d)
+}
+
+/// Each point from the one before, and those of later keys from the same one there. What is before the first is not a
+/// point, but both sides know what it is.
+priv fn put_path(mut w: Writer, p: Shape) {
+    w.number(grid_code(p.pts.grid))
+    // Runs of the same verb.
+    let i: u64 = 0
+    while i < p.verbs.len() {
+        let j = i
+        while j < p.verbs.len() && p.verbs[j] == p.verbs[i] { j += 1 }
+        w.number((j - i).to_u32() * 4 + match p.verbs[i] { .Move => 0, .Line => 1, .Cubic => 2, .Close => 3 })
+        i = j
     }
-    for i in 0..t.keys.len() - 1 { whole(mut w.when, ease_code(w, t.keys[i].ease)) }
+    w.number(0)
+    put_keys(mut w, p.pts)
+    let v = [steps(x, p.pts.grid) for x in p.pts.v]
+    let d = p.pts.d
+    w.run(DOTS, std.slice.to_vec(v[0..d]), 2)
+    w.run(DOTS, std.slice.to_vec(v[d..p.pts.keys.len() * d]), d)
+}
+
+/// How much of the tape it takes.
+priv fn size_of_path(p: Shape) -> i32 {
+    let n: u64 = 4
+    for i in 0..p.verbs.len() { if i == 0 || p.verbs[i] != p.verbs[i - 1] { n += 1 } }
+    (n + p.pts.keys.len() * p.pts.d + if p.pts.is_fixed() { 0 } else { p.pts.keys.len() * 2 - 1 }).to_i32()
 }
 
 priv fn place_of(times: Vec<i32>, t: i32) -> u32 {
@@ -133,29 +240,19 @@ priv fn ease_code(w: Writer, e: tween.Ease) -> u32 {
     }
 }
 
+/// 0 for 255ths, and then from 64 down, each half as large.
 priv fn grid_code(g: f32) -> u32 {
     if g == BYTE { return 0 }
-    // From 64 down.
     let (code, x) = (1u32, 64.0f32)
     while x > g * 1.01 { x *= 0.5; code += 1 }
     code
 }
 
-/// The number of keys times 2, or 1 and then that of each number by itself.
-priv fn put_plain(mut w: Writer, g: Tracks) {
-    if g.all.len() == 1 {
-        whole(mut w.what, g.all[0].keys.len().to_u32() * 2)
-        put_track(mut w, g.all[0])
-        return
-    }
-    whole(mut w.what, 1)
-    for t in g.all { whole(mut w.what, t.keys.len().to_u32()); put_track(mut w, t) }
-}
-
-/// With its grid before it.
-priv fn put_on(mut w: Writer, g: Tracks) {
-    whole(mut w.what, grid_code(g.all[0].grid))
-    put_plain(mut w, g)
+/// All tracks of a value have the same grid.
+priv fn put_value(mut w: Writer, g: Tracks) {
+    w.number(g.all.len().to_u32())
+    w.number(grid_code(g.all[0].grid))
+    for t in g.all { put_track(mut w, t) }
 }
 
 priv fn is_all(g: Tracks, x: f32) -> bool {
@@ -163,135 +260,108 @@ priv fn is_all(g: Tracks, x: f32) -> bool {
     true
 }
 
-/// 0 and then what it is if it is new, else how many before the last one.
-priv fn put_step(mut w: Writer, s: Scene, x: Step) {
-    match x {
-        .Fixed { m } => {
-            let flat = m.b == 0.0 && m.c == 0.0
-            let same = m.a == 1.0 && m.d == 1.0
-            whole(mut w.what, if flat && same { 2 } else if flat { 3 } else { 4 })
-            let grid: f32 = 0.0009765625 * 0.25
-            if !(flat && same) { for v in [m.a, m.d] { signed(mut w.much, steps(v, grid)) } }
-            if !flat { for v in [m.b, m.c] { signed(mut w.much, steps(v, grid)) } }
-            for v in [m.tx, m.ty] { signed(mut w.much, steps(v, 0.0625)) }
-        }
-        .Moving { link } => {
-            for i in 0..w.links.len() { if w.links[i] == link { whole(mut w.what, (w.links.len() - i).to_u32() + 4); return } }
-            w.links.push(link)
-            whole(mut w.what, 1)
-            let l = s.links[link]
-            let has = [!is_all(l.anchor, 0.0), !is_all(l.pos, 0.0), !is_all(l.scale, 1.0), !is_all(l.turn, 0.0), !is_all(l.skew, 0.0)]
-            let flags: u32 = 0
-            for i in 0..5u32 { if has[i] { flags |= 1 << i } }
-            whole(mut w.what, flags)
-            if has[0] { put_on(mut w, l.anchor) }
-            if has[1] { put_on(mut w, l.pos) }
-            if has[2] { put_on(mut w, l.scale) }
-            if has[3] { put_on(mut w, l.turn) }
-            if has[4] { put_on(mut w, l.skew) }
+/// Which of the values there are, and those.
+priv fn put_link(mut w: Writer, l: Link) {
+    let has = [!is_all(l.anchor, 0.0), !is_all(l.pos, 0.0), !is_all(l.scale, 1.0), !is_all(l.turn, 0.0), !is_all(l.skew, 0.0)]
+    let flags: u32 = 0
+    for i in 0..5u32 { if has[i] { flags |= 1 << i } }
+    w.number(flags)
+    if has[0] { put_value(mut w, l.anchor) }
+    if has[1] { put_value(mut w, l.pos) }
+    if has[2] { put_value(mut w, l.scale) }
+    if has[3] { put_value(mut w, l.turn) }
+    if has[4] { put_value(mut w, l.skew) }
+}
+
+/// Each is 1 and a link, 2 and how far to move in 16ths, or 3, a matrix without that in 4096ths, and that. 0 ends them.
+priv fn put_steps(mut w: Writer, all: Vec<Step>) {
+    for x in all {
+        match x {
+            .Fixed { m } => {
+                let moves = m.a == 1.0 && m.d == 1.0 && m.b == 0.0 && m.c == 0.0
+                w.number(if moves { 2 } else { 3 })
+                if !moves { w.run(MUCH, [steps(v, 1.0 / 4096.0) for v in [m.a, m.b, m.c, m.d]], 0) }
+                w.run(MUCH, [steps(v, 0.0625) for v in [m.tx, m.ty]], 0)
+            }
+            .Moving { link } => { w.number(1); w.name(link, false) }
         }
     }
+    w.number(0)
 }
 
-priv fn put_steps(mut w: Writer, s: Scene, all: Vec<Step>) {
-    for x in all { put_step(mut w, s, x) }
-    whole(mut w.what, 0)
-}
-
-priv fn put_path(mut w: Writer, s: Scene, id: u32) {
-    for i in 0..w.paths.len() { if w.paths[i] == id { whole(mut w.what, (w.paths.len() - i).to_u32()); return } }
-    w.paths.push(id)
-    whole(mut w.what, 0)
-    let p = s.paths[id]
-    whole(mut w.what, grid_code(p.pts.grid))
-    whole(mut w.what, p.pts.keys.len().to_u32())
-    // Runs of the same verb.
-    let i: u64 = 0
-    while i < p.verbs.len() {
-        let j = i
-        while j < p.verbs.len() && p.verbs[j] == p.verbs[i] { j += 1 }
-        whole(mut w.what, (j - i).to_u32() * 4 + match p.verbs[i] { .Move => 0, .Line => 1, .Cubic => 2, .Close => 3 })
-        i = j
-    }
-    whole(mut w.what, 0)
-    // Points from the one before, and then what changes about that.
-    let n = p.pts.d
-    for k in 0..n { signed(mut w.dots, steps(p.pts.v[k], p.pts.grid) - if k > 1 { steps(p.pts.v[k - 2], p.pts.grid) } else { 0 }) }
-    if p.pts.is_fixed() { return }
-    put_keys(mut w, p.pts)
-    for i in 1..p.pts.keys.len() { for k in 0..n { signed(mut w.dots, steps(p.pts.v[i * n + k], p.pts.grid) - steps(p.pts.v[(i - 1) * n + k], p.pts.grid)) } }
-}
-
-priv fn put_nodes(mut w: Writer, s: Scene, all: Vec<Node>) {
-    for x in all { put_node(mut w, s, x) }
-    whole(mut w.what, 0)
-}
-
-priv fn put_node(mut w: Writer, s: Scene, n: Node) {
+/// Each is a scope with its kind, and has what is inside of it at the end.
+priv fn put_node(mut w: Writer, s: Scene, pictures: Vec<Picture>, n: Node) {
     match n {
         .Show { at, inside } => {
-            whole(mut w.what, 1)
-            whole(mut w.what, at.len().to_u32())
-            for t in at { whole(mut w.when, if t < -1e8 { 0 } else if t > 1e8 { w.times.len().to_u32() + 1 } else { place_of(w.times, ticks(t)) + 1 }) }
-            put_nodes(mut w, s, inside)
+            w.open(1)
+            w.number(at.len().to_u32())
+            w.run(WHEN, [place_of(w.times, ticks(t)).to_i32() for t in at], 0)
+            for x in inside { put_node(mut w, s, pictures, x) }
         }
-        .Place { steps, inside } => { whole(mut w.what, 2); put_steps(mut w, s, steps); put_nodes(mut w, s, inside) }
-        .Group { alpha, blend, whole: solid, fx, inside } => {
-            whole(mut w.what, 3)
-            whole(mut w.what, (if solid { 1 } else { 0 }) + (if blend != 0 { 2 } else { 0 }) + fx.len().to_u32() * 4)
-            if blend != 0 { whole(mut w.what, blend.to_u32()) }
-            put_plain(mut w, alpha)
+        .Place { steps, inside } => {
+            w.open(2)
+            put_steps(mut w, steps)
+            for x in inside { put_node(mut w, s, pictures, x) }
+        }
+        .Group { alpha, blend, whole, fx, inside } => {
+            w.open(3)
+            put_value(mut w, alpha)
+            w.number((if whole { 1 } else { 0 }) + fx.len().to_u32() * 2)
+            w.number(blend.to_u32())
             for f in fx {
                 match f {
-                    .Blur { size } => { whole(mut w.what, 0); put_on(mut w, size) }
-                    .Shadow { alone, color, by, size, .. } => { whole(mut w.what, if alone { 1 } else { 2 }); put_on(mut w, size); put_on(mut w, by); put_plain(mut w, color) }
+                    .Blur { size } => { w.number(0); put_value(mut w, size) }
+                    .Shadow { alone, color, by, size, .. } => { w.number(if alone { 1 } else { 2 }); put_value(mut w, size); put_value(mut w, by); put_value(mut w, color) }
                 }
             }
-            put_nodes(mut w, s, inside)
+            for x in inside { put_node(mut w, s, pictures, x) }
         }
-        .Clip { steps, path, even_odd, inside } => { whole(mut w.what, if even_odd { 5 } else { 4 }); put_steps(mut w, s, steps); put_path(mut w, s, path); put_nodes(mut w, s, inside) }
-        .Matte { mode, inside } => { whole(mut w.what, 6); whole(mut w.what, mode.to_u32()); put_nodes(mut w, s, inside) }
+        .Clip { steps, path, even_odd, inside } => {
+            w.open(if even_odd { 5 } else { 4 })
+            put_steps(mut w, steps)
+            w.name(path, true)
+            for x in inside { put_node(mut w, s, pictures, x) }
+        }
+        .Matte { mode, inside } => {
+            w.open(6)
+            w.number(mode.to_u32())
+            for x in inside { put_node(mut w, s, pictures, x) }
+        }
         .Draw { path, even_odd, blend, paint, alpha, pen } => {
             let flags: u32 = 0
             if even_odd { flags |= 1 }
-            if blend != 0 { flags |= 2 }
-            if !is_all(alpha, 1.0) { flags |= 4 }
-            if paint is .Ramp { radial, .. } { flags |= if radial { 24 } else { 8 } }
+            if !is_all(alpha, 1.0) { flags |= 2 }
+            if paint is .Ramp { radial, .. } { flags |= if radial { 12 } else { 4 } }
             if pen is .Some(p) {
-                flags |= 32
-                if p.trim is .Some(_) { flags |= 64 }
-                if !p.dashes.all.is_empty() { flags |= 128 }
+                flags |= 16
+                if p.trim is .Some(_) { flags |= 32 }
+                if !p.dashes.all.is_empty() { flags |= 64 }
             }
-            whole(mut w.what, 7)
-            whole(mut w.what, flags)
-            put_path(mut w, s, path)
-            if blend != 0 { whole(mut w.what, blend.to_u32()) }
-            if flags & 4 != 0 { put_plain(mut w, alpha) }
+            w.open(7)
+            w.number(flags)
+            w.name(path, true)
+            w.number(blend.to_u32())
+            if flags & 2 != 0 { put_value(mut w, alpha) }
+            if pen is .Some(p) {
+                w.number(p.cap.to_u32() + p.join.to_u32() * 3)
+                w.number(steps(p.miter, 0.0625).to_u32())
+                put_value(mut w, p.width)
+                if p.trim is .Some(t) { put_value(mut w, t.from); put_value(mut w, t.len); put_value(mut w, t.all) }
+                if flags & 64 != 0 { put_value(mut w, p.offset); put_value(mut w, p.dashes) }
+            }
             match paint {
-                .Solid { color } => put_plain(mut w, color)
-                .Ramp { radial, ends, focal, stops } => {
-                    let count: u32 = 0
-                    for t in stops.all { count += t.d.to_u32() }
-                    whole(mut w.what, count)
-                    put_plain(mut w, stops)
-                    put_on(mut w, ends)
-                    if radial { put_on(mut w, focal) }
-                }
-            }
-            if pen is .Some(p) {
-                whole(mut w.what, p.cap.to_u32() + p.join.to_u32() * 3)
-                whole(mut w.what, steps(p.miter, 0.0625).to_u32())
-                put_on(mut w, p.width)
-                if p.trim is .Some(t) { put_on(mut w, t.from); put_on(mut w, t.len); put_on(mut w, t.all) }
-                if flags & 128 != 0 {
-                    let count: u32 = 0
-                    for t in p.dashes.all { count += t.d.to_u32() }
-                    whole(mut w.what, count)
-                    put_on(mut w, p.dashes)
-                    put_on(mut w, p.offset)
-                }
+                .Solid { color } => put_value(mut w, color)
+                .Ramp { radial, ends, focal, stops } => { put_value(mut w, stops); put_value(mut w, ends); if radial { put_value(mut w, focal) } }
             }
         }
-        .Image { image, blend, alpha } => { whole(mut w.what, 8); whole(mut w.what, image); whole(mut w.what, blend.to_u32()); put_plain(mut w, alpha) }
+        .Image { image, blend, alpha } => {
+            w.open(8)
+            put_value(mut w, alpha)
+            w.number(image)
+            w.number(blend.to_u32())
+            let p = pictures[image]
+            for x in [p.width, p.height] { w.number(steps(geom.max(x, 0.0), 0.0625).to_u32()) }
+        }
     }
+    w.close()
 }

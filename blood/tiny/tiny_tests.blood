@@ -17,16 +17,11 @@ priv fn scene(move pen: Option<flat.Pen>) -> flat.Scene {
     }
 }
 
-priv fn pad() -> Pad {
-    Pad { mats: [], nums: [], dash: [], path: geom.Path.new(), line: geom.Path.new(), outline: geom.Path.new(), scratch: geom.Scratch.new(), sizes: [] }
-}
-
 /// What the one thing in the picture covers on a canvas of twice the size, if there is one.
 priv fn shown(move pen: Option<flat.Pen>, t: f32) -> Option<geom.Rect> {
-    let film = read(flat.write(scene(move pen), []).view_of())
-    let (p, l) = (pad(), dlist.List.new())
-    frame(film, t, 200, 100, mut p, mut l)
-    if l.ops.len() == 1 && l.ops[0] is .Fill { bounds, .. } { .Some(bounds) } else { .None }
+    let p = Player.new(flat.write(scene(move pen), []))
+    frame(mut p, t, 200, 100)
+    if p.list.ops.len() == 1 && p.list.ops[0] is .Fill { bounds, .. } { .Some(bounds) } else { .None }
 }
 
 priv fn box(x0: f32, y0: f32, x1: f32, y1: f32) -> Option<geom.Rect> { .Some(geom.Rect { x0, y0, x1, y1 }) }
@@ -48,10 +43,9 @@ test "a trimmed line is a part of the path" {
 test "a file that ends too early gives an empty picture" {
     let data = flat.write(scene(.None), [])
     for n in 0..data.len() {
-        let film = read(data[0..n])
-        let (p, l) = (pad(), dlist.List.new())
-        frame(film, 3.0, 200, 100, mut p, mut l)
-        assert l.ops.len() <= 1
+        let p = Player.new(data[0..n])
+        frame(mut p, 3.0, 200, 100)
+        assert p.list.ops.len() <= 1
     }
 }
 

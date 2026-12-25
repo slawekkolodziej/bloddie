@@ -8,19 +8,6 @@ pub fn tn_load(data: [u8]) -> u64 {
     match move std.hot.try_box_new_shared_with_key<Player>(Player.new(data), PLAYER) { .Ok(h) => h, .Err(_) => 0 }
 }
 
-/// Width, height, frames a second, first and last frame, and then where the bytes of every image are, and how many.
-/// Answers how many numbers there are.
-@export("tn_info")
-pub fn tn_info(h: u64, mut out: [f32]) -> i32 {
-    let .Claimed(ticket) = std.hot.try_box_ticket<Player>(h, PLAYER) else { return -1 }
-    let (lease, p) = std.hot.box_open<Player>(move ticket)
-    let n: u64 = 0
-    for x in p.film.head { if n < out.len { out[n] = x }; n += 1 }
-    for x in p.film.pictures { for y in [x.at, x.len] { if n < out.len { out[n] = y.to_f32() }; n += 1 } }
-    std.hot.box_restore<Player>(move lease, move p)
-    n.to_i32()
-}
-
 @export("tn_image")
 pub fn tn_image(h: u64, index: u32, width: u32, height: u32, rgba: [u8]) -> i32 {
     let .Claimed(ticket) = std.hot.try_box_ticket<Player>(h, PLAYER) else { return -1 }
