@@ -39,7 +39,7 @@ plays them knows no layers, shapes or modifiers.
 | Player | rasterizer 2.2 and one of the builds below, 2D canvas 4.6 |
 | Build time per file | p50 0.5 s, p90 2 s, slowest 15 s, with 5 at a time |
 
-| Build | Shapes, solid colors | + images | + lines | Lines, gradients, layers | + images | Everything, with effects |
+| Build | Shapes in solid colors | Shapes, images | Shapes, lines | Shapes, lines, gradients, layers | Those, images | Everything, with effects |
 |---|---|---|---|---|---|---|
 | KB | 21.0 | 24.8 | 27.2 | 33.4 | 37.0 | 50.3 |
 | Files | 25 | 26 | 61 | 90 | 62 | 50 |
