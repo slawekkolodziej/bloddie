@@ -445,15 +445,31 @@ priv fn pen_of(s: Stage, part: [u32], hints: [tween.Hint], room: f32) -> Pen {
 /// The length of a trimmed line so that it is there exactly when it is longer than nothing: with round ends the least
 /// of it is a dot. `off` is how far a length may be off.
 priv fn dotted(a: tween.Values, off: f32) -> tween.Values {
+    let all = a.t.len()
+    // Moments are looked at 0.0003 frames late, so where a line begins to grow it has begun already.
+    let there: Vec<bool> = []
+    for i in 0..all {
+        let (n, near) = (a.v[i], i + 1 < all && a.v[i] < off * 8.0)
+        there.push(n > 0.0 && !(near && n * (a.t[i + 1] - a.t[i]) < (a.v[i + 1] - n) * 0.002))
+    }
     let out = tween.Values.new(1, off)
-    let (least, soon, was) = (off * 3.0, 0.03125f32, false)
-    for i in 0..a.t.len() {
-        let (t, n) = (a.t[i], a.v[i])
-        // Moments are looked at 0.0003 frames late, so where a line begins to grow it has begun already.
-        let there = n > 0.0 && !(i + 1 < a.t.len() && n < off * 8.0 && n * (a.t[i + 1] - t) < (a.v[i + 1] - n) * 0.002)
-        if i > 0 && there != was && t - a.t[i - 1] > soon * 1.5 { out.put(if there { a.t[i - 1] + soon } else { t - soon }, [least]) }
-        out.put(t, [if there { geom.max(n, least) } else { -least }])
-        was = there
+    // Where it is nothing for a moment only, that is where it turns, and the file has a key there. At the end it would
+    // be too little to tell from nothing.
+    let (brief, since) = (all > 1 && !(there[all - 1] && a.v[all - 1] < off * 8.0), -1.0f32)
+    for i in 0..all {
+        if there[i] { since = -1.0; continue }
+        if since < 0.0 { since = a.t[i] }
+        if a.t[i] - since > 0.2 { brief = false }
+    }
+    if brief {
+        for i in 0..all { out.put(a.t[i], [if there[i] { a.v[i] } else { 0.0 }]) }
+        return out
+    }
+    let (least, soon) = (off * 3.0, 0.03125f32)
+    for i in 0..all {
+        let t = a.t[i]
+        if i > 0 && there[i] != there[i - 1] && t - a.t[i - 1] > soon * 1.5 { out.put(if there[i] { a.t[i - 1] + soon } else { t - soon }, [least]) }
+        out.put(t, [if there[i] { geom.max(a.v[i], least) } else { -least }])
     }
     out
 }
