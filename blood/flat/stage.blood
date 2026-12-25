@@ -44,6 +44,9 @@ pub fn Stage.new(comp: model.Comp) -> Stage {
     }
 }
 
+/// The same, but `k` times as exact, for files in which what is usual shows.
+pub fn Stage.finer(mut s: Stage, k: f32) { s.tol = s.size / 8000.0 / k }
+
 /// Adds the picture at a moment, in frames, from an evaluator with `dlist.PLAIN`. The moments come in order.
 pub fn Stage.add(mut s: Stage, at: f32, l: dlist.List) {
     survey(mut s, at, l, true)

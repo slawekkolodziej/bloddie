@@ -11,7 +11,7 @@ priv fn square(x: i32, color: str) -> str {
 priv fn compiled(json: str) -> flat.Scene fails { parse.Error, flat.Unfit } {
     let comp = parse.load(std.bytes.of_str(json))?.comp
     let (work, tints) = (0.0f32, Tints.new(comp, []))
-    scene_of(comp, [], 1.0, mut work, mut tints)?
+    scene_of(comp, [], 1.0, 1.0, mut work, mut tints)?
 }
 
 test "things on top of each other in a round mask are cut once, so that its edge stays soft" {

@@ -13,7 +13,7 @@ priv fn shade(type: str, mode: str) -> str {
 test "satin stays with the engine" {
     let comp = parse.load(std.bytes.of_str(dressed(square(50, "[0,1,0]"), shade("6", "1"), "")))?.comp
     let (work, tints) = (0.0f32, Tints.new(comp, []))
-    match (move try scene_of(comp, [], 1.0, mut work, mut tints)) {
+    match (move try scene_of(comp, [], 1.0, 1.0, mut work, mut tints)) {
         .Ok(_) => assert false
         .Err(flat.Unfit { reason }) => assert reason.contains("layer style")
     }

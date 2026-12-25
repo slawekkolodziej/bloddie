@@ -35,7 +35,7 @@ pub fn listing(h: u64) -> i32 {
     with_job(h) { mut j =>
         if prepared(mut j) is .Some(reason) { return unfit(mut j, reason) }
         let (work, tints) = (0.0f32, Tints.new(j.anim.comp, j.pictures))
-        match (move try scene_of(j.anim.comp, [], 1.0, mut work, mut tints)) {
+        match (move try scene_of(j.anim.comp, [], 1.0, 1.0, mut work, mut tints)) {
             .Ok(scene) => answer(mut j, flat.show(scene))
             .Err(flat.Unfit { reason }) => unfit(mut j, reason)
         }
@@ -46,7 +46,9 @@ priv fn film_of(mut j: Job, slots: bool) -> Vec<u8> fails { flat.Unfit } {
     let known: Vec<f32> = []
     let (finer, work, tints) = (1.0f32, 0.0f32, Tints.new(j.anim.comp, j.pictures))
     for round in 0..ROUNDS {
-        let scene = scene_of(j.anim.comp, known, finer, mut work, mut tints)?
+        // Where looking closer does not help, it is what everything may be off that shows.
+        let exact: f32 = if round < 3 { 1.0 } else if round < 5 { 2.0 } else { 4.0 }
+        let scene = scene_of(j.anim.comp, known, finer, exact, mut work, mut tints)?
         work += flat.keys_of(scene).to_f32() * KEY_WORK
         let pictures = pictures_of(j, scene, tints)?
         let total: u64 = 0
@@ -65,7 +67,7 @@ priv fn film_of(mut j: Job, slots: bool) -> Vec<u8> fails { flat.Unfit } {
             for name in c.keys_view() { s.push(" $name=${c.get_cloned(name) ?? 0}") }
             s.push("\n")
             let all = std.slice.to_vec(std.bytes.of_str(s))
-            all.append_copy(if slots { opened(mut j, scene, pictures, known, finer, mut tints) } else { file })
+            all.append_copy(if slots { opened(mut j, scene, pictures, known, finer, exact, mut tints) } else { file })
             j.shown = shown_in(scene, pictures.len())
             j.tints = move tints
             return all
@@ -182,9 +184,9 @@ priv fn times_of(comp: model.Comp, move whole: Vec<f32>, gap: f32) -> Vec<f32> {
     out
 }
 
-/// `known` are moments to look at besides those that are found, and `finer` how much more often than usual. `work` goes
+/// `known` are moments to look at besides those that are found, and `finer` how much more often than usual, `exact` how much closer. `work` goes
 /// up by what there was to do.
-priv fn scene_of(all: model.Comp, known: Vec<f32>, finer: f32, mut work: f32, mut tints: Tints) -> flat.Scene fails { flat.Unfit } {
+priv fn scene_of(all: model.Comp, known: Vec<f32>, finer: f32, exact: f32, mut work: f32, mut tints: Tints) -> flat.Scene fails { flat.Unfit } {
     // Scripts write into it, and stop for good where they fail. So everybody who draws starts with one that is new.
     let comp = all.clone()
     let ev = eval.Evaluator.new()
@@ -217,6 +219,7 @@ priv fn scene_of(all: model.Comp, known: Vec<f32>, finer: f32, mut work: f32, mu
     for t in known { frames.push(t) }
     for t in more { frames.push(t) }
     let stage = flat.Stage.new(model.Comp { images: tints.every(), ..comp.clone() })
+    stage.finer(exact)
     let fits = draw_all(mut ev, mut comp, mut tints, times_of(comp, move frames, gap), gap) { t, l =>
         work += 200.0 + (l.path.pts.len() + l.nums.len()).to_f32()
         stage.add(t, l)
