@@ -78,6 +78,8 @@ export class BloddiePlugin implements RspackPluginInstance {
     options.module.rules.push({ test: /\.(json|lottie)$/, resourceQuery: /[?&]bloddie(&|$)/, type: 'javascript/auto', use: [{ loader, options: { choices: all, element } }] })
     options.module.rules.push({ resourceQuery: new RegExp(`^\\${APP}$`), type: 'javascript/auto', use: [{ loader: app, options: { choices: all } }] })
     options.module.rules.push({ resourceQuery: new RegExp(`^\\${SHOWN}`), type: 'javascript/auto', use: [{ loader: app, options: { choices: all, shown } }] })
+    // Whatever other rules say: inlined, the rarely needed parts of the worker would always be downloaded, a third larger.
+    options.module.rules.push({ include: [player, own], dependency: 'url', type: 'asset/resource' })
     // Each import brings its player, so the components of the package must not bring the engine to all of them.
     options.resolve.alias = { ...(options.resolve.alias || {}), 'bloddie/element$': element, [`${player}engine.js`]: false }
 

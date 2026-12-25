@@ -95,6 +95,9 @@ nothing to install, and browsers get none of what does it:
 Those of 87 websites went from 39.9 to 12.6 MB, and an animation with 480 KB of them plays after 1.8 instead of 3 s on a slow connection. Images with flat colors and text
 mostly become WebP without any loss, photos AVIF of quality 80, which one can tell from the original only when enlarged. Their size in pixels stays.
 
+A compiled animation begins as soon as the images of its first frame are there and the others will be in time, which can be a fraction of the wait: 2.1 instead of 16.3 s for one with 2.5 MB of them.
+Where one is late, it stands still until it is there. This does not help where all images are in the first frame, nor in Safari before version 27: [0006-images-while-playing.md](../../docs/decisions/0006-images-while-playing.md).
+
 | | |
 |---|---|
 | `bloddie({ images: 90 })` | Another quality for AVIF, up to 100. |
@@ -162,6 +165,11 @@ Who asks for less motion gets the picture alone, and no player until a script us
 
 `bloddie({ still: false })` leaves out all pictures. `bloddie({ still: { inline, most } })` sets up to how many bytes
 of gzip a picture goes into the page itself (4,096), and up to how many there is one at all (40,000).
+
+Where the images in that frame are more than 30 KB, the picture has small ones, a few KB in all, and the report says `picture 6.8 KB, small`. Photos are
+a little soft until the animation runs; shapes and text are sharp. With `images: false` or `'lossless'` such an animation has no picture, nor
+where an image is a GIF, an AVIF, has special colors, or is over 24 million pixels, and does not fit as it is.
+How small, and why: [0005-small-pictures.md](../../docs/decisions/0005-small-pictures.md).
 
 ## `priority`
 

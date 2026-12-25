@@ -4,10 +4,10 @@ import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import sharp from 'sharp'
 import { TWO } from '../src/element.ts'
-import { adapters, photo } from './adapters.ts'
-import { broken, canvas, cases, hot, painted } from './cases.ts'
-import { kinds, middle, watch } from './page.ts'
-import { serve } from './serve.ts'
+import { adapters, photo, poster } from './adapters.ts'
+import { ALBUM, broken, canvas, cases, hot, painted } from './cases.ts'
+import { follow, kinds, look, middle, watch } from './page.ts'
+import { drip, serve } from './serve.ts'
 import type { Made } from './setup.ts'
 
 const names = ['vite', 'rspack', 'webpack', 'webpack-html', 'rsbuild', 'astro'].filter((name) => !process.env.ONLY || process.env.ONLY.split(',').includes(name))
@@ -133,6 +133,64 @@ for (const name of names) {
       expect(said).toMatch(/photo\.json: engine, [\d.]+ KB, images [\d.]+ KB -> [\d.]+ KB/)
     })
 
+    for (const [which, backend] of [['album', 'raster'], ['gallery', 'canvas']] as const) test(`${which} plays before all of its images are there, and stands still where one is missing`, async ({ page }) => {
+      const { asked, wrong } = watch(page)
+      const { url, send, close } = await drip(made(name).folder)
+      const colors = await look(page)
+      await page.goto(url + path(name, which))
+      // Not all of the first image.
+      send(0.15)
+      await page.waitForTimeout(400)
+      expect(await kinds(page)).toEqual([[which, 'nothing']])
+      // Half of the second.
+      send(0.4)
+      await expect.poll(() => kinds(page)).toEqual([[which, 'compiled']])
+      const frame = await follow(page)
+      await expect.poll(frame, { intervals: [40] }).toBeGreaterThan(38)
+      await page.waitForTimeout(400)
+      expect(await frame()).toBeLessThan(46)
+      expect([...new Set(await colors())]).toEqual([0])
+      send(1)
+      await expect.poll(frame, { intervals: [40] }).toBeGreaterThan(160)
+      await expect.poll(frame, { intervals: [40] }).toBeLessThan(20)
+      // All of them, in their order, and never none.
+      expect([...new Set(await colors())]).toEqual([0, 1, 2, 3])
+      expect(asked.filter((it) => /\.bin/.test(it))).toHaveLength(1)
+      expect(made(name).said).toContain(`album.json: compiled for ${backend}`)
+      expect(wrong).toEqual([])
+      close()
+    })
+
+    test('backwards, the first picture is the frame that the player begins with', async ({ browser, page }) => {
+      const context = await browser.newContext({ javaScriptEnabled: false })
+      const plain = await context.newPage()
+      for (const it of [plain, page]) await it.goto(made(name).build + path(name, 'backwards'))
+      await expect.poll(async () => (await kinds(page))[1]).toEqual(['player', 'compiled'])
+      const [picture, player] = [await middle(plain, '#picture'), () => middle(page, '#player')]
+      for (const [i, x] of ALBUM[3]!.entries()) expect(Math.abs(picture[i]! - x)).toBeLessThan(50)
+      await expect.poll(async () => Math.max(...(await player()).map((x, i) => Math.abs(x - picture[i]!)))).toBeLessThan(12)
+      await context.close()
+    })
+
+    test('large images are in the first picture, too, but small', async ({ browser }) => {
+      const context = await browser.newContext({ javaScriptEnabled: false })
+      const page = await context.newPage()
+      const { channels } = await sharp(poster).stats()
+      for (const [which, id] of [['poster', 'compiled'], ['billboard', 'engine']] as const) {
+        await page.goto(made(name).build + path(name, which))
+        const picture = page.locator(`#${id}>img`)
+        const src = (await picture.getAttribute('src'))!
+        const svg = src.startsWith('data:') ? decodeURIComponent(src) : await (await page.request.get(new URL(src, page.url()).href)).text()
+        const image = Buffer.from(/base64,([^"']*)/.exec(svg)![1]!, 'base64')
+        expect(image.length).toBeLessThan(poster.length / 20)
+        expect((await sharp(image).metadata()).width).toBe(320)
+        const shown = await sharp(await picture.screenshot()).stats()
+        channels.slice(0, 3).forEach(({ mean }, i) => expect(Math.abs(shown.channels[i]!.mean - mean), `${id}, color ${i}`).toBeLessThan(4))
+      }
+      expect(made(name).said).toMatch(/poster\.json: engine, [\d.]+ KB, images [\d.]+ KB -> [\d.]+ KB, picture [\d.]+ KB, small/)
+      await context.close()
+    })
+
     // In this order: the worker, the wasm, the animation, and for the engine a module for its blur.
     for (const [which, kind, files] of [['priority', 'engine', 4], ['urgent', 'compiled', 3]] as const) test(`${which} starts the downloads in the head, under the names that the player asks for`, async ({ page }) => {
       const { asked, wrong } = watch(page)
@@ -167,7 +225,9 @@ for (const name of names) {
       ])
       for (const file of all.filter((file) => /\.(wasm|js|json|bin)$/.test(file))) expect(file).toMatch(/[-.\/\w]*[\w-]{8,}/)
       const scripts = all.filter((file) => file.endsWith('.js')).map((file) => readFileSync(join(made(name).folder, file), 'utf8'))
-      expect(scripts.filter((script) => script.includes('AGFzbQ'))).toEqual([])
+      expect(scripts.filter((script) => script.includes('AGFzbQ') || script.includes('data:text/javascript'))).toEqual([])
+      // Without our plugin, Vite would inline them if they were smaller.
+      for (const part of ['fonts', 'images', 'score']) expect(readFileSync(new URL(`../../player/dist/${part}.js`, import.meta.url)).length).toBeGreaterThanOrEqual(4096)
     })
 
     test('imports for the canvas get it, unless another one needs the rasterizer, and those whose colors change can do that', async ({ page, browserName }) => {
@@ -237,7 +297,7 @@ for (const name of names) {
     test('the report says why something is not CSS', async () => {
       const { said } = made(name)
       const lines = said.replaceAll('src/pages/_parts/', '').split('\n').filter((line) => /(CSS|engine|raster|canvas), /.test(line)).map((line) => line.replace(/^.*?(\w+\.json)/, '$1'))
-      const tags = [...new Set(lines)].filter((line) => !/import|^(photo|beside)/.test(line)).sort()
+      const tags = [...new Set(lines)].filter((line) => !/import|^(photo|beside|album|poster)/.test(line)).sort()
       const other = 'orbit.json: engine, 0.7 KB, picture 0.6 KB; not compiled: orbit.json on the same page needs the engine: as asked; not CSS: '
       expect(tags).toEqual([
         'blur.json: compiled for raster, 0.9 KB -> 0.9 KB, picture 1.5 KB; not CSS: as asked',

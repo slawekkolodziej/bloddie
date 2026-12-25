@@ -46,8 +46,8 @@ export const enum Listen {
   Machine = 4,
 }
 
-/** The engine, whose URL is empty, or an animation. */
-export type Given = WebAssembly.Module | ArrayBuffer
+/** The engine, whose URL is empty, or an animation, for compiled ones as packages/tiny/src/download.ts sends it. */
+export type Given = WebAssembly.Module | ArrayBuffer | MessagePort
 
 /** `empty`: the canvas has no size, about which nobody else would say anything. */
 export type Options = PlayerOptions & { empty?: boolean }

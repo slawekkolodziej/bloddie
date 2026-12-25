@@ -189,7 +189,7 @@ export async function fill(html: string, page: Page, choices: Choices) {
     } else {
       const [, backend, build, open] = COMPILED.exec(match[0]) ?? []
       const app = backend === 'app' ? choices.app()! : undefined
-      const files = backend && runtime(app?.backend ?? (backend as Backend), app?.build ?? build!)
+      const files = backend && runtime(app?.build ?? build!)
       const animation: BuiltAnimation = { src: attributes.src!, width: it.width, height: it.height }
       if (files) {
         const film = (await choices.compile(path, { slots: !!open, ...(attributes.theme && { theme: attributes.theme }) })).film!

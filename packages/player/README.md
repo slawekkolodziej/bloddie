@@ -240,8 +240,8 @@ SVG images inside an animation are drawn by the page, with a script that only su
 
 Content-Security-Policy: `script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'`, and `connect-src` for
 the animations. Loading the package from another origin adds `blob:` to `worker-src`. No `unsafe-eval`,
-no inline styles. Vite inlines small files as `data:` URLs, which
-such a policy blocks: set `build.assetsInlineLimit` to `0`.
+no inline styles. A bundler that is told to turn files of 4 KB and more into `data:` URLs has to leave out those of this
+package, or such a policy blocks them. By default none does, and with a plugin for Vite, Rspack or Astro they always stay files.
 
 ## Browsers
 

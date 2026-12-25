@@ -20,6 +20,9 @@ export interface Case {
 const item = (file: string, becomes: Item['becomes'], attributes: Record<string, string> = {}): Item => ({ file, becomes, attributes: { autoplay: '', loop: '', style: 'width:200px', ...attributes } })
 const { loop: _, ...once } = item('orbit', 'css', { id: 'once', render: 'css' }).attributes
 
+/** The colors of the four images of album.json. */
+export const ALBUM = [[210, 60, 50], [60, 170, 70], [60, 90, 210], [220, 180, 40]]
+
 export const cases: Record<string, Case> = {
   css: { items: [item('orbit', 'css', { id: 'a' }), item('orbit', 'css', { id: 'b', fit: 'cover', align: '0 1', segment: '10,40' })] },
   mixed: {
@@ -38,6 +41,14 @@ export const cases: Record<string, Case> = {
   canvas: { items: [item('line', 'compiled', { id: 'line', render: 'canvas' })] },
   handler: { body: `<button onclick="document.getElementById('held').pause()">x</button>`, items: [item('orbit', 'compiled', { id: 'held' })] },
   photo: { items: [item('photo', 'css', { id: 'css' }), item('photo', 'compiled', { id: 'compiled', render: 'raster' })] },
+  // Its images come one after the other.
+  album: { items: [item('album', 'compiled', { id: 'album', render: 'raster', priority: '' })] },
+  gallery: { items: [item('album', 'compiled', { id: 'gallery', render: 'canvas' })] },
+  // The first frame backwards, as the picture has it, and as the player has it by itself.
+  backwards: { items: [item('album', 'compiled', { id: 'picture', render: 'raster', direction: '-1' }), item('album', 'compiled', { id: 'player', render: 'raster', direction: '-1', still: 'none', speed: '0.001' })] },
+  // Their pictures have smaller ones than they do.
+  poster: { items: [item('poster', 'compiled', { id: 'compiled', render: 'raster', priority: '' }), item('orbit', 'css', { id: 'css' })] },
+  billboard: { items: [item('poster', 'engine', { id: 'engine', render: 'engine' })] },
   live: { items: [item('photo', 'engine', { id: 'engine', render: 'engine' })] },
   beside: {
     script: `import { markup } from 'MARKUP'

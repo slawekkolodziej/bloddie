@@ -113,7 +113,7 @@ export function choices(options: BloddieOptions, host: () => Host) {
 
   const converted = kept(async (file, original, moment: Moment | undefined, segment: readonly number[] | undefined, theme: string | undefined) => {
     const { source, sizes } = await slimmed(file)
-    return prepare(file, source, moment, { limits, segment, load: load(file), fonts: fonts(), ...(theme && { theme }), original, sizes })
+    return prepare(file, source, moment, { limits, segment, load: load(file), fonts: fonts(), ...(theme && { theme }), original, sizes, rough: images().rough })
   })
   const get = (file: string, attributes: Attributes) => converted(file, options.still === false ? undefined : momentOf(attributes), refusal(attributes) ? undefined : segmentOf(attributes), attributes.theme)
 

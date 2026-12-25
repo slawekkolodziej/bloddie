@@ -1,10 +1,11 @@
 /**
  * Stands in for the player's engine.ts in the workers for compiled animations: the same face over blood/tiny, whose
- * clock is that of the engine. raster.ts and canvas.ts add what draws.
+ * clock is that of the engine. As it is it draws with blood/tiny. canvas.ts lets the browser do it, images.ts adds images,
+ * and slots.ts colors that change.
  */
 import type { AnimationInfo } from '../../player/src/types.ts'
 import { check, EngineError, LostError } from '../../player/src/worker/engine.ts'
-import { headOf } from './head.ts'
+import { headOf, moreOf } from './head.ts'
 
 export { EngineError, LostError, Text, Tick } from '../../player/src/worker/engine.ts'
 
@@ -41,8 +42,8 @@ export class Engine<F extends Film = Film> {
   readonly rect = new Int32Array(4)
   frame = 0
   loops = 0
-  // Compiled animations wait for nothing and lack nothing.
-  readonly waits = 0
+  // Compiled animations lack nothing, and wait for nothing but images.
+  readonly waits: boolean = false
   readonly modules = 0
   readonly needs = () => 0
   readonly extend = async () => []
@@ -72,8 +73,8 @@ export class Engine<F extends Film = Film> {
 
   async load(packed: Uint8Array): Promise<F> {
     const stream = new Response(packed as BlobPart as BodyInit).body!.pipeThrough(new DecompressionStream('deflate-raw'))
-    const data = new Uint8Array(await new Response(stream).arrayBuffer().catch(() => Promise.reject(instead('This player only plays files that the build has compiled, so it cannot take another src'))))
-    const { width, height, fps: frameRate, first: firstFrame, last: lastFrame, images, more } = headOf(data)
+    const { data, more, ...film } = await this.read(stream).catch(() => Promise.reject(instead('This player only plays files that the build has compiled, so it cannot take another src')))
+    const { width, height, fps: frameRate, first: firstFrame, last: lastFrame } = headOf(data)
     const info: AnimationInfo = {
       width,
       height,
@@ -90,11 +91,16 @@ export class Engine<F extends Film = Film> {
     }
     const h = this.lend(data, (ptr) => this.x.tn_load(ptr, data.length))
     if (!h) throw new EngineError('Out of memory')
-    return this.open({ h, info, said: new Set() }, data, images)
+    return this.open({ h, info, said: new Set(), ...film }, data)
   }
 
-  /** What has to be there before the first frame can be drawn. */
-  protected async open(film: Film, _data: Uint8Array<ArrayBuffer>, _images: (Blob | undefined)[]): Promise<F> {
+  /** What blood/tiny takes, what of the player's `info` is not as usual, and what else the animation gets. */
+  protected async read(stream: ReadableStream): Promise<{ data: Uint8Array<ArrayBuffer>; more: object }> {
+    const data = new Uint8Array(await new Response(stream).arrayBuffer())
+    return { data, more: moreOf(data.subarray(headOf(data).streams[4])) }
+  }
+
+  protected open(film: Film, _data: Uint8Array<ArrayBuffer>): F {
     return film as F
   }
 

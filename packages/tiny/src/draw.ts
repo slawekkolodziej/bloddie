@@ -7,8 +7,11 @@ type Numbers = () => ArrayLike<number>
 /** Draws through a matrix, with an opacity. */
 type Draw = (m: Matrix, alpha: number) => void
 
+/** Each with copies of half the size, as many as were needed: Firefox and Safari skip pixels in larger steps. */
+type Pictures = (ImageBitmap | OffscreenCanvas)[][]
+
 export interface Scene {
-  images: Promise<unknown>
+  pictures: Pictures
   /** All of the canvas. */
   draw(to: Context, frame: number, m: Matrix): void
 }
@@ -100,8 +103,9 @@ function unpack(bytes: Uint8Array, at: number[], end: number) {
   return tape
 }
 
-export function read(bytes: Uint8Array<ArrayBuffer>): Scene {
-  const { width, height, streams, images: files } = headOf(bytes)
+/** `pictures`: those that it has, by number. Others can come later. */
+export function read(bytes: Uint8Array<ArrayBuffer>, pictures: Pictures = []): Scene {
+  const { width, height, streams } = headOf(bytes)
   const tape = unpack(bytes, streams, streams[1]!)
   let at = 6
   const what = () => tape[at++]!
@@ -258,8 +262,6 @@ export function read(bytes: Uint8Array<ArrayBuffer>): Scene {
     }
   }
 
-  /** Each with copies of half the size, as many as were needed: Firefox and Safari skip pixels in larger steps. */
-  const pictures: (ImageBitmap | OffscreenCanvas)[][] = []
   const all = (nodes: Draw[]): Draw => (nodes.length == 1 ? nodes[0]! : (m, a) => { for (const f of nodes) f(m, a) })
   const inside = (end: number) => {
     const nodes: Draw[] = []
@@ -412,9 +414,8 @@ export function read(bytes: Uint8Array<ArrayBuffer>): Scene {
   const draw = inside(tape.length)
   const own: Context[] = []
 
-  const images = Promise.all(files.map(async (file, i) => file && (pictures[i] = [await createImageBitmap(file)])))
   return {
-    images,
+    pictures,
     draw(to, frame, m) {
       c = to
       now = frame

@@ -5,8 +5,10 @@ import type { AddressInfo } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import sharp from 'sharp'
 import { chirp } from '../../player/test/chirp.ts'
-import { attributesText, cases, html, type Case } from './cases.ts'
+import { ALBUM, attributesText, cases, html, type Case } from './cases.ts'
 
+/** Whoever wants all files up to this in the scripts still gets those of the player as files. */
+const INLINE = 60_000
 const POLL = { usePolling: true, interval: 100 }
 
 export interface Adapter {
@@ -30,9 +32,23 @@ const own = (name: string, file = 'index') => import(new URL(`${name}/dist/${fil
 const example = (name: string) => JSON.parse(readFileSync(new URL(`vite/example/${name}.json`, packages), 'utf8'))
 const hero = example('hero')
 const blur = { ty: 29, ef: [{ v: { a: 0, k: 4 } }, { v: { a: 0, k: 1 } }, { v: { a: 0, k: 0 } }] }
+/** Four of one color each, more or less, one after the other for three quarters of a second. In the file they are the other way round, after one that nothing shows. */
+const album = await Promise.all([...ALBUM, [0, 0, 0]].map(([r, g, b], i) => sharp({ create: { width: 700, height: 700, channels: 3, background: { r: r!, g: g!, b: b! }, noise: { type: 'gaussian', mean: 128, sigma: 40 } } }).blur(1 + i / 10).composite([{ input: { create: { width: 700, height: 700, channels: 4, background: { r: r!, g: g!, b: b!, alpha: 0.7 } } } }]).jpeg({ quality: 95 }).toBuffer()))
 /** Soft like a photo, which costs much without loss, and with text. */
-export const photo = await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"><filter id="f"><feTurbulence baseFrequency=".02" numOctaves="4" seed="3"/><feColorMatrix values="1 0 0 0 .2 0 1 0 0 0 0 0 1 0 0 0 0 0 0 1"/></filter><rect width="300" height="300" filter="url(#f)"/><circle cx="150" cy="150" r="60" fill="#e2352b"/></svg>`)).png().toBuffer()
+const soft = (size: number) => sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 300 300"><filter id="f"><feTurbulence baseFrequency=".02" numOctaves="${size / 75}" seed="3"/><feColorMatrix values="1 0 0 0 .2 0 1 0 0 0 0 0 1 0 0 0 0 0 0 1"/></filter><rect width="300" height="300" filter="url(#f)"/><circle cx="150" cy="150" r="60" fill="#e2352b"/></svg>`))
+export const photo = await soft(300).png().toBuffer()
+/** Too large for the picture of a first frame. */
+export const poster = await soft(1200).jpeg({ quality: 95 }).toBuffer()
 const files = {
+  album: {
+    v: '5.9.0', fr: 60, ip: 0, op: 180, w: 700, h: 700,
+    assets: album.map((data, i) => ({ id: `${i}`, w: 700, h: 700, u: '', e: 1, p: `data:image/jpeg;base64,${data.toString('base64')}` })).reverse(),
+    layers: album.map((_, i) => ({ ty: 2, ind: i + 1, ip: i < 4 ? i * 45 : 0, op: i < 4 ? i * 45 + 45 : 180, st: 0, refId: `${i}`, ks: { o: { a: 0, k: i < 4 ? 100 : 0 } } })),
+  },
+  poster: {
+    v: '5.9.0', fr: 60, ip: 0, op: 120, w: 1200, h: 1200, assets: [{ id: 'poster', w: 1200, h: 1200, u: '', e: 1, p: `data:image/jpeg;base64,${poster.toString('base64')}` }],
+    layers: [{ ty: 2, ind: 1, ip: 0, op: 120, st: 0, refId: 'poster', ks: {} }],
+  },
   photo: {
     v: '5.9.0', fr: 60, ip: 0, op: 120, w: 300, h: 300, assets: [{ id: 'photo', w: 300, h: 300, u: '', e: 1, p: `data:image/png;base64,${photo.toString('base64')}` }],
     layers: [{ ty: 2, ind: 1, ip: 0, op: 120, st: 0, refId: 'photo', ks: { o: { a: 0, k: 100 }, r: { a: 0, k: 0 }, a: { a: 0, k: [150, 150] }, s: { a: 0, k: [100, 100] }, p: { a: 1, k: [{ t: 0, s: [150, 150], e: [150, 160], o: { x: [0.3], y: [0.3] }, i: { x: [0.7], y: [0.7] } }, { t: 120, s: [150, 160] }] } } }],
@@ -101,7 +117,7 @@ function vite(pages: Pages = cases, folder = 'vite'): Adapter {
     async build() {
       const { build, config } = await start()
       const input = Object.keys(pages).map((page) => `${root}${page}.html`)
-      const [, said] = await listen(() => build({ ...config, build: { rollupOptions: { input } } }))
+      const [, said] = await listen(() => build({ ...config, build: { rollupOptions: { input }, assetsInlineLimit: INLINE } }))
       return { folder: `${root}dist/`, said }
     },
     async dev(hot) {
@@ -130,6 +146,7 @@ function pack(name: 'rspack' | 'webpack' | 'webpack-html', pages: Pages = cases,
       entry: plain ? Object.fromEntries(Object.keys(pages).map((page) => [page, `${root}${page}.html`])) : entries(root, pages),
       output: { path: `${root}dist`, filename: mode === 'development' ? '[name].js' : '[name].[contenthash:8].js', ...(plain && { htmlFilename: '[name].html' }) },
       watchOptions: hot ? { poll: 100 } : { ignored: /./ },
+      module: { rules: [{ dependency: 'url', type: 'asset', parser: { dataUrlCondition: { maxSize: INLINE } } }] },
       plugins: [...(plain ? [] : Object.keys(pages)).map((page) => new Html({ template: `./${page}.html`, filename: `${page}.html`, chunks: [page] })), new BloddiePlugin()],
     })
   }
@@ -166,7 +183,7 @@ function rsbuild(pages: Pages = cases, folder = 'rsbuild'): Adapter {
       rsbuildConfig: {
         source: { entry: entries(root, pages) },
         html: { template: ({ entryName }: { entryName: string }) => `./${entryName}.html` },
-        server: { host: '127.0.0.1', port: 4300 + (process.pid % 90) }, dev: { hmr: !!hot, liveReload: !!hot, watchFiles: [] },
+        output: { dataUriLimit: INLINE }, server: { host: '127.0.0.1', port: 4300 + (process.pid % 90) }, dev: { hmr: !!hot, liveReload: !!hot, watchFiles: [] },
         tools: { rspack: { plugins: [new BloddiePlugin()], watchOptions: hot ? { poll: 100 } : { ignored: /./ } } },
       },
     })
@@ -199,7 +216,7 @@ ${body}${script ? `<script>import './_parts/${page}.js'</script>` : ''}</body></
 function astro(pages: Pages = cases, folder = 'shared'): Adapter {
   const { root, write } = site('astro', folder, 'src/pages/_parts/', pages)
   for (const [page, it] of Object.entries(pages)) write(`src/pages/${page}.astro`, astroPage(page, it))
-  const config = async () => ({ root, configFile: false as const, build: { format: 'file' }, integrations: [(await own('astro')).default()], devToolbar: { enabled: false } })
+  const config = async () => ({ root, configFile: false as const, build: { format: 'file' }, integrations: [(await own('astro')).default()], vite: { build: { assetsInlineLimit: INLINE } }, devToolbar: { enabled: false } })
   return {
     name: 'astro', files: `${root}src/pages/_parts/`, path: (page) => page,
     async build() {

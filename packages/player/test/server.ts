@@ -78,7 +78,7 @@ const probe = `
  * But `sleep` is what a phone does to a worker when its screen goes off for a while: time is up for every timer at once,
  * downloads break off, and what is being decoded fails or never comes.
  */
-const faults = `
+export const faults = `
 ;{
   const { searchParams } = new URL(import.meta.url)
   const plan = searchParams.get('faults').split(',')

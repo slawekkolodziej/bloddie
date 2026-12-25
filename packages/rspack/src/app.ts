@@ -27,7 +27,7 @@ export default function (this: LoaderContext<{ choices: Choices; shown: Map<stri
   const app = this.getOptions().choices.app()
   const start = `import { start } from ${JSON.stringify(this.resourcePath)}\n`
   if (!app) return start
-  const { worker, wasm } = runtime(app.backend, app.build)
+  const { worker, wasm } = runtime(app.build)
   const url = (path: string) => {
     const data = readFileSync(path)
     const file = nameOf(this._compilation, basename(path), data)

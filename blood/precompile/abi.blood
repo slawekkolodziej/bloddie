@@ -20,10 +20,10 @@ pub fn bc_markers(h: u64) -> i32 { markers(h) }
 pub fn bc_image(h: u64, index: u32, data: [u8]) -> i32 { image(h, index, data) }
 
 @export("bc_picture")
-pub fn bc_picture(h: u64, frame: f32, most: u32) -> i32 { picture(h, frame, most) }
+pub fn bc_picture(h: u64, frame: f32) -> i32 { picture(h, frame) }
 
 @export("bc_sheets")
-pub fn bc_sheets(h: u64, name: [u8], first: f32, last: f32, most: u32) -> i32 { sheet(h, name, first, last, most) }
+pub fn bc_sheets(h: u64, name: [u8], first: f32, last: f32) -> i32 { sheet(h, name, first, last) }
 
 @export("bc_film")
 pub fn bc_film(h: u64, slots: u32) -> i32 { film(h, slots != 0) }

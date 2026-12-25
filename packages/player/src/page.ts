@@ -1,5 +1,5 @@
 /** Everything players share on the main thread: the worker, the observers and the page listeners. */
-import { compile, get } from './download.ts'
+import { compile, content, get } from './download.ts'
 import { Op, type FromWorker, type Given, type Helper, type ToWorker } from './protocol.ts'
 import type { Stats } from './types.ts'
 
@@ -96,7 +96,7 @@ export const hurry = () => (urgent = true)
 /** Hands over a download. If it fails, the worker tries for itself and knows what to say. */
 function bring(url: string, what: Promise<Given>) {
   coming.push(url)
-  what.catch(() => undefined).then((data) => send([Op.Given, url, data], data instanceof ArrayBuffer ? data : undefined))
+  what.catch(() => undefined).then((data) => send([Op.Given, url, data], data instanceof WebAssembly.Module ? undefined : data))
 }
 
 /**
@@ -121,7 +121,7 @@ export function prepare(url: string | undefined, priority?: 'high' | 'low') {
     else if ('requestIdleCallback' in window) requestIdleCallback(start, { timeout: 1000 })
     else setTimeout(start, 100)
   }
-  if (url && !coming.includes(url)) bring(url, get(url, early[url], priority).then((response) => response.arrayBuffer()))
+  if (url && !coming.includes(url)) bring(url, get(url, early[url], priority).then(content))
 }
 
 function fail(reason: string) {

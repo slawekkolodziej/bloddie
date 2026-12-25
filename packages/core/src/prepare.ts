@@ -52,12 +52,19 @@ interface More extends Pick<ConvertOptions, 'load' | 'fonts' | 'theme'> {
   /** The file as it was before its images got smaller. */
   original: Uint8Array
   sizes: Sizes
+  /** Makes the images in a picture much smaller. */
+  rough(svg: string): Promise<string>
 }
+
+/** Images in a picture travel twice, so more bytes than this are not worth it. */
+const MAX_IMAGES = 30_000
+/** One that is there several times hardly counts twice when it is packed. */
+const imagesIn = (svg: string) => [...new Set(svg.match(/"data:image[^"]*/g))].reduce((sum, { length }) => sum + length * 0.75, 0)
 
 export const kb = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`
 const zipped = (data: Uint8Array | string) => gzipSync(data, { level: 9 }).length
 
-export async function prepare(file: string, source: Uint8Array, moment: Moment | undefined, { limits, segment, load, fonts, theme, original, sizes }: More): Promise<Prepared> {
+export async function prepare(file: string, source: Uint8Array, moment: Moment | undefined, { limits, segment, load, fonts, theme, original, sizes, rough }: More): Promise<Prepared> {
   const extension = /\.[^.]*$/.exec(file)![0]
   const name = basename(file, extension)
   const before = extension === '.lottie' ? original.length : zipped(original)
@@ -67,9 +74,13 @@ export async function prepare(file: string, source: Uint8Array, moment: Moment |
     const { still, stillProblem, elements, elementsProblem, fonts: used, slots, sounds, modules, width, height } = await convert(source, { ...(load && { load }), ...(fonts && { fonts }), ...(theme && { theme }), ...(moment && { still: moment }), ...(segment && { elements: segment }) })
     Object.assign(it, { fonts: (used ?? []).filter(({ path }) => path), slots, sounds, modules, width, height, elements: elements && apart(elements), elementsProblem })
     if (!moment) return it
-    const size = still?.svg ? zipped(still.svg) : 0
-    if (size && size <= limits.most) it.still = { frame: still!.frame, svg: still!.svg, size }
-    it.report += it.still ? `, picture ${kb(size)}` : `, no picture: ${size ? `it would be ${kb(size)}` : (stillProblem ?? 'it starts empty')}`
+    let svg = still?.svg ?? ''
+    const small = imagesIn(svg) > MAX_IMAGES
+    if (small) svg = await rough(svg)
+    const size = svg ? zipped(svg) : 0
+    const problem = stillProblem ?? (!size ? 'it starts empty' : imagesIn(svg) > MAX_IMAGES ? 'its images are too large for it' : size > limits.most ? `it would be ${kb(size)}` : undefined)
+    if (!problem) it.still = { frame: still!.frame, svg, size }
+    it.report += problem ? `, no picture: ${problem}` : `, picture ${kb(size)}${small ? ', small' : ''}`
   } catch (error) {
     // The player says more about it.
     it.elementsProblem = (error as Error).message

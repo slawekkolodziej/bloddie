@@ -17,7 +17,7 @@ priv const KEY_WORK: f32 = 2500.0
 /// Bytes for all moments together. The largest animation of the corpus takes 160 million.
 priv const MOST_BYTES: u64 = 400_000_000
 
-/// A line that says what is in the file, and the file. To be called before what draws `j.anim`.
+/// A line that says what is in the file, with `@` when it needs each of its images, and the file. To be called before what draws `j.anim`.
 ///
 /// With `slots`, the colors of slots can change in it; see `slots.blood` for what that is about.
 pub fn film(h: u64, slots: bool) -> i32 {
@@ -63,10 +63,11 @@ priv fn film_of(mut j: Job, slots: bool) -> Vec<u8> fails { flat.Unfit } {
             let s = "images=$total off=$off rounds=${round + 1} area=${pair.area / pair.shown} layers=${pair.layers / pair.shown}"
             let c = flat.count(scene)
             for name in c.keys_view() { s.push(" $name=${c.get_cloned(name) ?? 0}") }
+            j.arrivals = pair.arrivals(flat.times_of(scene), shown_in(scene, pictures.len()))
+            for i in 0..j.arrivals.len() { if j.arrivals[i] is .Some(first) { s.push(" @$i=$first") } }
             s.push("\n")
             let all = std.slice.to_vec(std.bytes.of_str(s))
             all.append_copy(if slots { opened(mut j, scene, pictures, known, finer, mut tints) } else { file })
-            j.shown = shown_in(scene, pictures.len())
             j.tints = move tints
             return all
         }
