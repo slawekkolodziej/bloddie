@@ -196,6 +196,16 @@ test('it works with the keyboard alone', async ({ page }) => {
   await expect(page.locator('.mark')).toBeInViewport({ ratio: 0.7 })
 })
 
+test('the buttons can be read under the pointer', async ({ page }) => {
+  await page.goto('/inside.html')
+  await page.addStyleTag({ content: '#top, #tap, #clear { visibility: visible !important; opacity: 1 !important; display: flex !important }' })
+  for (const button of await page.locator('#top button, #tap button').all()) {
+    await button.hover({ force: true })
+    const [color, behind] = await button.evaluate((it) => { const { color, backgroundColor } = getComputedStyle(it); return [color, backgroundColor] })
+    expect(color, (await button.textContent())!).not.toBe(behind)
+  }
+})
+
 test('a click, a drag and who wants less motion do not open it', async ({ page, browser, url }) => {
   const [x, y] = await drop(page)
   await page.mouse.click(x, y)

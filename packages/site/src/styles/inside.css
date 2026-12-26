@@ -28,9 +28,9 @@ h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: i
 button { font: inherit; font-weight: 600; font-size: 14px; text-transform: uppercase; letter-spacing: .02em; border: 0; cursor: pointer; padding: 10px 14px; min-height: 44px }
 #top button { background: var(--ink); color: var(--bone) }
 #top #out { background: var(--bone); color: var(--ink) }
-#tap span { font-size: 14px; text-transform: uppercase; background: var(--ink); padding: 10px 0 10px 16px }
+#tap span { font-size: 14px; text-transform: uppercase; background: var(--ink); padding: 10px 6px 10px 16px }
 #tap button { background: var(--ink); color: var(--bone); padding: 10px; text-decoration: underline; text-underline-offset: 6px; text-decoration-color: var(--red); text-decoration-thickness: 2px }
-button:hover { color: var(--ink); background: var(--bone) !important }
+button:hover { color: var(--ink) !important; background: var(--bone) !important }
 button:focus-visible { outline: 2px solid var(--bone); outline-offset: 3px }
 kbd { font: inherit; opacity: .75; margin-left: 4px }
 @media (hover: none) { kbd { display: none } }
