@@ -1,11 +1,14 @@
 /** The function for one file. What comes of compiled files in pages is in service.spec.ts. */
 import { expect, test } from '@playwright/test'
+import { readFileSync } from 'node:fs'
 import { inflateRawSync } from 'node:zlib'
 import sharp from 'sharp'
 import { FORMAT } from '../../tiny/parts.ts'
 import { headOf, moreOf } from '../../tiny/src/head.ts'
 import { archive, entries, packed, unpack } from '../src/images.ts'
+import { isolate } from '../src/isolate.ts'
 import { NotAnimation, optimize } from '../src/optimize.ts'
+import { optimizer } from '../src/optimizer.ts'
 import { photo } from './adapters.ts'
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'needs no browser')
@@ -99,6 +102,25 @@ test('when time is up the answer is the original, for now', async () => {
   const start = Date.now()
   const made = await optimize(heavy, { format: 'compiled', seconds: 1.5 })
   expect(Date.now() - start).toBeLessThan(5000)
-  expect(made).toMatchObject({ format: 'lottie', temporary: true, problem: 'not compiled: it takes too long' })
+  expect(made).toMatchObject({ format: 'lottie', temporary: true, problem: 'not compiled: it took too long' })
   expect(made.data.length).toBe(heavy.length)
+})
+
+test('where there is only one thread the same comes out, and what takes too much memory is refused', async () => {
+  const wasm = Object.fromEntries(['encode/webp', 'encode/unwebp', 'encode/png', 'encode/jpeg', 'precompile'].map((name) => [name.replace('encode/', ''), new WebAssembly.Module(readFileSync(new URL(`../dist/${name}.wasm`, import.meta.url)))]))
+  const alone = optimizer(isolate(wasm))
+  for (const format of ['lottie', 'compiled', 'svg'] as const) {
+    const [here, there] = [await alone(inside, { format }), await optimize(inside, { format })]
+    expect(here).toEqual(there)
+  }
+  // Three million pixels are more than it has memory for, so that image stays as it is.
+  const large = await sharp({ create: { width: 2000, height: 1500, channels: 3, background: '#07f' } }).png({ compressionLevel: 0 }).toBuffer()
+  const source = picture({ u: '', e: 1, p: `data:image/png;base64,${large.toString('base64')}` })
+  expect(uriOf((await alone(source)).data)).toMatch(/^data:image\/png/)
+  // A file that needs more than 80 MB, but less than Node has.
+  const k = { a: 1, k: Array.from({ length: 1500 }, (_, i) => ({ t: i, s: [(i * 37) % 100, (i * 53) % 100], i: { x: 0.4, y: 1 }, o: { x: 0.6, y: 0 } })) }
+  const heavy = Buffer.from(JSON.stringify({ ...base, op: 1500, layers: Array.from({ length: 120 }, (_, i) => ({ ...shape, ind: i + 1, op: 1500, ks: { p: k, s: k } })) }))
+  const error = await alone(heavy, { format: 'compiled' }).catch((error) => error)
+  expect(error.message).toMatch(/memory/)
+  expect(error).not.toBeInstanceOf(NotAnimation)
 })

@@ -1,0 +1,9 @@
+{
+  "name": "optimize",
+  "main": "index.js",
+  "compatibility_date": "2026-12-01",
+  // Keep results in Cloudflare's cache, so each file is compiled once.
+  "cache": { "enabled": true },
+  // Most files take 1 to 3 seconds of CPU time, a few take 20. The free plan allows 10 ms, so you need a paid plan.
+  "limits": { "cpu_ms": 60000 }
+}

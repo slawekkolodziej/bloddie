@@ -60,6 +60,8 @@ const SAFE = {
 }
 
 const PARAMETERS = ['file', 'format', 'v']
+/** What leads out of a folder, for whoever loads from one. */
+const CLIMBS = /(^|[/\\])\.\.([/\\]|$)/
 const text = (status: number, message: string, headers = {}) => new Response(`${message}\n`, { status, headers: { ...SAFE, 'content-type': 'text/plain; charset=utf-8', 'cache-control': SHORT, ...headers } })
 /** Problems have words of strangers in them. */
 const plain = (words: string) => words.replace(/[^ -~]+/g, ' ').slice(0, 300)
@@ -67,18 +69,19 @@ const copy = (data: Uint8Array | ArrayBuffer) => (ArrayBuffer.isView(data) ? Buf
 
 export function handler(options: OptimizerOptions, { optimize, fetch, shares }: Platform) {
   const { allow, load, store, seconds = 25 } = options ?? {}
-  if (!allow === !load) throw new Error(`bloddie: createOptimizer needs ${allow ? 'only one of "allow" and "load"' : 'to know which files it may open'}. Write { allow: ['example.com'] } for URLs on that host, or { load: async (file) => bytes } to get them yourself`)
+  if (!allow === !load) throw new Error(`bloddie: createOptimizer needs ${allow ? 'only one of "allow" and "load"' : '"allow" or "load"'}. Use { allow: ['example.com'] } to load files from that host, or { load: async (file) => bytes } to load them yourself`)
   const allowed = allow && allowing(allow)
   const running = new Map<string, Promise<Optimized>>()
 
   /** What the page asks for, or what is wrong with that. Others than these are refused, as each would be compiled and kept on its own. */
   function read(url: URL): { file: string; format: Format; v: string | null } {
     const odd = [...url.searchParams.keys()].find((name, i, all) => !PARAMETERS.includes(name) || all.indexOf(name) !== i)
-    if (odd !== undefined) throw new Refusal(400, `${PARAMETERS.includes(odd) ? 'There can only be one' : 'There is no'} parameter "${plain(odd)}"`)
+    if (odd !== undefined) throw new Refusal(400, PARAMETERS.includes(odd) ? `The parameter "${odd}" is there twice` : `Unknown parameter "${plain(odd)}"`)
     const [file, format, v] = [url.searchParams.get('file'), (url.searchParams.get('format') ?? 'lottie') as Format, url.searchParams.get('v')]
-    if (!file) throw new Refusal(400, 'Which file? Add ?file=')
-    if (!FORMATS.includes(format)) throw new Refusal(400, `"format" can be ${FORMATS.join(', ')}`)
-    if ((format === 'compiled') !== (v !== null)) throw new Refusal(400, 'Compiled files are for one version of the player, so "format=compiled" and "v" go together')
+    if (!file) throw new Refusal(400, 'The "file" parameter is missing')
+    if (load && CLIMBS.test(file)) throw new Refusal(400, '"file" must not contain ".."')
+    if (!FORMATS.includes(format)) throw new Refusal(400, `"format" must be one of: ${FORMATS.join(', ')}`)
+    if ((format === 'compiled') !== (v !== null)) throw new Refusal(400, 'Use "format=compiled" and "v" together. "v" is the format version that your player reads')
     return { file, format, v }
   }
 
@@ -87,7 +90,7 @@ export function handler(options: OptimizerOptions, { optimize, fetch, shares }: 
     const end = Date.now() + seconds * 1000
     const signal = AbortSignal.timeout(seconds * 1000)
     const budget = new Budget(MOST)
-    const inTime = <T>(work: Promise<T>) => Promise.race([work, new Promise<never>((_, fail) => signal.addEventListener('abort', () => fail(new Refusal(504, 'It takes too long to get the file')), { once: true }))])
+    const inTime = <T>(work: Promise<T>) => Promise.race([work, new Promise<never>((_, fail) => signal.addEventListener('abort', () => fail(new Refusal(504, 'Loading the file took too long')), { once: true }))])
     const open = async (name: string) => {
       if (allowed) return reach(name, { allowed, fetch }, budget, signal)
       const data = await inTime(Promise.resolve(load!(name, request)))
@@ -98,11 +101,11 @@ export function handler(options: OptimizerOptions, { optimize, fetch, shares }: 
     /** Images and fonts that a JSON refers to: from where it is itself, and nothing above that. */
     const near = async (path: string) => {
       if (allowed) return open(new URL(path, file).href)
-      return /^(\/|\w[\w+.-]*:)|(^|[/\\])\.\.([/\\]|$)/.test(path) ? undefined : open(posix.join(posix.dirname(file), path))
+      return /^(\/|\w[\w+.-]*:)/.test(path) || CLIMBS.test(path) ? undefined : open(posix.join(posix.dirname(file), path))
     }
 
     const source = await open(file)
-    if (!source?.length) throw new Refusal(404, 'There is no such file')
+    if (!source?.length) throw new Refusal(404, 'File not found')
 
     // By what is in the file, so one that changes is another. That is also why a page that asks again for what it has costs no compiling.
     const older = format === 'compiled' && v !== `${FORMAT}`
@@ -129,8 +132,8 @@ export function handler(options: OptimizerOptions, { optimize, fetch, shares }: 
         making.finally(() => running.delete(key)).catch(() => {})
       }
     }
-    const made = await making.catch((error) => Promise.reject(error instanceof NotAnimation ? new Refusal(415, `This is no animation: ${error.message}`) : new Refusal(422, `There is no ${wanted} of it: ${error.message}`)))
-    const problem = [older && `not compiled: the player is of version ${plain(v!)}, and this service of ${FORMAT}`, made.problem].filter(Boolean).join('; ')
+    const made = await making.catch((error) => Promise.reject(error instanceof NotAnimation ? new Refusal(415, `This is not a Lottie animation: ${error.message}`) : new Refusal(422, `Could not create ${wanted}: ${error.message}`)))
+    const problem = [older && `not compiled: the player reads format version ${plain(v!)}, but this service writes version ${FORMAT}`, made.problem].filter(Boolean).join('; ')
     const lasting = !older && !made.temporary
     return new Response(made.data as Uint8Array<ArrayBuffer>, {
       headers: { ...SAFE, 'content-type': made.type, 'content-length': `${made.data.length}`, 'cache-control': lasting ? LONG : SHORT, 'x-bloddie': plain(`${made.format}${problem && `; ${problem}`}`), ...(lasting && { etag }) },
@@ -139,11 +142,11 @@ export function handler(options: OptimizerOptions, { optimize, fetch, shares }: 
 
   return async (request: Request): Promise<Response> => {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...SAFE, 'access-control-allow-methods': 'GET, HEAD', 'access-control-allow-headers': '*', 'access-control-max-age': '86400' } })
-    if (request.method !== 'GET' && request.method !== 'HEAD') return text(405, 'Only GET and HEAD', { allow: 'GET, HEAD, OPTIONS' })
+    if (request.method !== 'GET' && request.method !== 'HEAD') return text(405, 'Only GET and HEAD are supported', { allow: 'GET, HEAD, OPTIONS' })
     const response = await answer(request).catch((error) => {
       if (error instanceof Refusal) return text(error.status, plain(error.message))
       console.error('bloddie:', error)
-      return text(500, 'Something went wrong')
+      return text(500, 'Internal error')
     })
     return request.method === 'HEAD' ? new Response(null, response) : response
   }

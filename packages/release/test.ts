@@ -2,7 +2,7 @@
  * Installs the packed file into empty projects outside of the repository, with npm and pnpm, builds a page in each as its users would, with the command of the bundler,
  * and looks at it in a browser. The examples of the README are among them. Before that, publint and attw look at the package. Reads from the npm registry, sends nothing.
  *
- * ONLY=vite,astro       only those
+ * ONLY=vite,optimize    only those
  * MANAGERS=npm          only that one
  * WITH=vite@6.0.0       other versions than those below, for the ranges in `peerDependencies`; with ONLY
  * NODE_BIN=/…/bin       another Node for all that runs in the projects
@@ -10,7 +10,7 @@
  */
 import { chromium, type Browser } from '@playwright/test'
 import { spawn, spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { folder } from '../core/adapter.ts'
@@ -24,7 +24,7 @@ const list = (name: string) => process.env[name]?.split(',')
 const NEEDED = /^(path|pathext|home|userprofile|appdata|localappdata|programdata|systemroot|systemdrive|windir|comspec|te?mp|tmpdir|lang|https?_proxy|no_proxy|node_extra_ca_certs)$/i
 const env: NodeJS.ProcessEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => NEEDED.test(name)))
 // A machine has only so many watchers for files.
-Object.assign(env, { CI: '1', NO_COLOR: '1', ASTRO_TELEMETRY_DISABLED: '1', CHOKIDAR_USEPOLLING: '1', WATCHPACK_POLLING: '500' })
+Object.assign(env, { CI: '1', NO_COLOR: '1', ASTRO_TELEMETRY_DISABLED: '1', WRANGLER_SEND_METRICS: 'false', CHOKIDAR_USEPOLLING: '1', WATCHPACK_POLLING: '500' })
 if (NODE_BIN) for (const name of Object.keys(env)) if (/^path$/i.test(name)) env[name] = NODE_BIN + delimiter + env[name]
 
 const VITE = 'vite@8.4.5'
@@ -114,11 +114,33 @@ import { Player } from 'bloddie'
 import vite from 'bloddie/vite'
 import { BloddiePlugin } from 'bloddie/rspack'
 import { markup, type BuiltAnimation } from 'bloddie/markup'
+import { createOptimizer, optimize } from 'bloddie/optimize'
 import hero from './hero.json?bloddie'
 const animation: BuiltAnimation = hero
 export const all: [string, object, object, typeof Player] = [markup(animation, { loop: true }), vite({ images: 90 }), new BloddiePlugin({ css: false }), Player]
 // @ts-expect-error
 new BloddiePlugin({ images: 'yes' })
+export const answer: (request: Request) => Promise<Response> = createOptimizer({ allow: ['example.com'] })
+export const small: Promise<{ data: Uint8Array }> = optimize(new Uint8Array(), { format: 'svg' })
+// @ts-expect-error
+createOptimizer({})
+`
+/** Runs the Worker of examples/cloudflare as its tool has packed it, with a host that is not there. */
+const WORKERD = `import { readdirSync, readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+const { convertV4MiniflareOptions, Miniflare, Response } = await import(createRequire(createRequire(import.meta.url).resolve('wrangler')).resolve('miniflare'))
+const worker = new Miniflare(convertV4MiniflareOptions({
+  modulesRoot: 'out', modules: ['index.js', ...readdirSync('out').filter((name) => name.endsWith('.wasm'))].map((name) => ({ type: name.endsWith('.js') ? 'ESModule' : 'CompiledWasm', path: 'out/' + name })),
+  compatibilityDate: '2026-12-01', host: '127.0.0.1', port: 0,
+  outboundService: ({ url }) => (url === 'https://cdn.example.com/hero.json' ? new Response(readFileSync('hero.json')) : new Response('no', { status: 404 })),
+}))
+console.log(String(await worker.ready))
+`
+/** The same in Node, where all of it is one call. */
+const NODE = `import { readFileSync } from 'node:fs'
+import { createOptimizer } from 'bloddie/optimize'
+const answer = await createOptimizer({ load: () => readFileSync('hero.json') })(new Request('http://x/?file=hero.json&format=compiled&v=1'))
+if (answer.headers.get('x-bloddie') !== 'compiled') throw new Error(await answer.text())
 `
 
 function run(cwd: string, command: string, args: string[]) {
@@ -166,7 +188,7 @@ async function look(browser: Browser, url: string, shows: Record<string, string>
           if (it.hasAttribute('data-css')) return [it.id, it.getAnimations({ subtree: true }).some((each) => Number(each.currentTime) > 0) ? 'css' : 'still']
           if (!it.player?.info) return [it.id, 'nothing']
           const moves = await Promise.race([new Promise((done) => { let last: number; it.player.on('frame', (frame: number) => { if (last !== undefined && frame !== last) done(true); last = frame }) }), new Promise((done) => setTimeout(done, 2000))])
-          return [it.id, !moves ? 'stands still' : /\.bin(\?|$)|^data:/.test(it.getAttribute('src')!) ? 'compiled' : 'engine']
+          return [it.id, !moves ? 'stands still' : /\.bin(\?|$)|^data:|[?&]file=/.test(it.getAttribute('src')!) ? 'compiled' : 'engine']
         }))),
       ).catch(() => ({}))
     const wanted = JSON.stringify(shows)
@@ -184,7 +206,7 @@ async function look(browser: Browser, url: string, shows: Record<string, string>
 
 /** A development server, until `use` is done with it. */
 async function develop(at: string, manager: string, command: string[], use: (url: string) => Promise<void>) {
-  const server = spawn(process.platform === 'win32' ? 'npx.cmd' : join(at, 'node_modules/.bin', command[0]!), windows ? command : command.slice(1), { cwd: at, env, shell: windows, detached: !windows })
+  const server = spawn(process.platform === 'win32' && command[0] !== 'node' ? 'npx.cmd' : command[0] === 'node' ? process.execPath : join(at, 'node_modules/.bin', command[0]!), windows && command[0] !== 'node' ? command : command.slice(1), { cwd: at, env, shell: windows, detached: !windows })
   let said = ''
   try {
     const url = await new Promise<string>((done, fail) => {
@@ -255,6 +277,28 @@ try {
         close()
         cdn.close()
       }
+    })
+  if (!wanted || wanted.includes('optimize'))
+    await step('optimize', async () => {
+      const at = join(sites, 'optimize')
+      cpSync(join(root, '../../examples/cloudflare'), at, { recursive: true })
+      copyFileSync(join(root, '../vite/example/hero.json'), join(at, 'hero.json'))
+      install(at, 'npm', ['wrangler@4.177.0'], packed)
+      write(at, { 'node.mjs': NODE, 'workerd.mjs': WORKERD })
+      run(at, 'node', ['node.mjs'])
+      const said = run(at, 'npx', ['bloddie', 'optimize', 'hero.json', '--format', 'compiled'])
+      if (!/hero\.json .*\d% +hero\.bin/.test(said) || !existsSync(join(at, 'hero.bin'))) throw new Error(said)
+      run(at, 'npx', ['wrangler', 'deploy', '--dry-run', '--outdir', 'out'])
+      // The player from one host, and what it plays from another.
+      const cdn = await serve(join(root, 'dist/package'), (_, response) => (response.setHeader('access-control-allow-origin', '*'), false))
+      await develop(at, 'npm', ['node', 'workerd.mjs'], async (worker) => {
+        const src = `${worker}?file=https://cdn.example.com/hero.json`
+        const answer = await fetch(`${src}&format=compiled&v=1`)
+        if (answer.headers.get('x-bloddie') !== 'compiled') throw new Error(`${answer.status} ${answer.headers.get('x-bloddie')} ${await answer.text()}`)
+        write(at, { 'site/index.html': page(`<bloddie-player id="hero" src="${src}" autoplay loop></bloddie-player>\n<script type="module" src="${cdn.url}dist/compiled.js"></script>`) })
+        const { url, close } = await serve(join(at, 'site'))
+        await look(browser, url, { hero: 'compiled' }).finally(close)
+      }).finally(cdn.close)
     })
   for (const [name, project] of Object.entries(projects)) {
     if (wanted && !wanted.includes(name)) continue

@@ -1,8 +1,12 @@
 /** Who may ask for what, what they get, and how long it is kept. The network is made up here. */
 import { expect, test } from '@playwright/test'
+import { createServer, get as request, type IncomingMessage } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { brotliCompressSync, gzipSync } from 'node:zlib'
 import { FORMAT } from '../../tiny/parts.ts'
 import { handler, type OptimizerOptions } from '../src/handler.ts'
-import { createOptimizer, isPublic, optimize } from '../src/optimize.ts'
+import { isPublic, responseOf } from '../src/internet.ts'
+import { createOptimizer, optimize } from '../src/optimize.ts'
 import type { Optimized } from '../src/optimizer.ts'
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'needs no browser')
@@ -38,7 +42,7 @@ test('it has to be told which files it may open', () => {
   expect(() => createOptimizer({} as OptimizerOptions)).toThrow(/allow: \['example\.com'\].*load:/)
   expect(() => (createOptimizer as Function)()).toThrow(/allow/)
   expect(() => createOptimizer({ allow: ['a.com'], load: () => null } as unknown as OptimizerOptions)).toThrow(/only one/)
-  for (const bad of ['*', '*.com:80', 'https://a.com', 'a.com/x', '127.0.0.1', '[::1]', 'localhost', 'db.internal', '**.a.com', '']) expect(() => createOptimizer({ allow: [bad] }), bad).toThrow(/is no host/)
+  for (const bad of ['*', '*.com:80', 'https://a.com', 'a.com/x', '127.0.0.1', '[::1]', 'localhost', 'db.internal', '**.a.com', '']) expect(() => createOptimizer({ allow: [bad] }), bad).toThrow(/is not a host name/)
   // An empty list is a list.
   expect(() => createOptimizer({ allow: [] })).not.toThrow()
 })
@@ -82,7 +86,7 @@ test('a page with another version of the player gets the Lottie file, for now', 
   const { get } = service({ [FILE]: animation })
   const old = await get(`${fileOf(FILE)}&format=compiled&v=${FORMAT + 1}`)
   expect([old.status, old.headers.get('cache-control'), old.headers.get('etag'), await old.text()]).toEqual([200, SHORT, null, animation])
-  expect(old.headers.get('x-bloddie')).toMatch(/^lottie; not compiled: the player is of version/)
+  expect(old.headers.get('x-bloddie')).toMatch(/^lottie; not compiled: the player reads format version/)
 })
 
 test('parameters that it does not know are refused, so that nobody fills a cache with them', async () => {
@@ -133,6 +137,26 @@ test('a name that leads into this network is not connected to', async () => {
   // Names that everybody can look up, for 127.0.0.1. Without a network they do not even exist, which is the same answer.
   const { status } = await createOptimizer({ allow: ['*.localtest.me'] })(new Request(`https://me.com/?${fileOf('https://x.localtest.me/x.json')}`))
   expect(status).toBe(502)
+})
+
+test('answers are unpacked, and odd ones are an error that can be caught', async () => {
+  const text = 'a'.repeat(100_000)
+  const answers: Record<string, [status: number, headers: Record<string, string>, body: string | Buffer]> = {
+    '/plain': [200, {}, text], '/gzip': [200, { 'content-encoding': 'gzip' }, gzipSync(text)], '/br': [200, { 'content-encoding': 'br' }, brotliCompressSync(text)],
+    '/to': [302, { location: '/x', 'set-cookie': 'a=b' }, ''], '/none': [204, {}, ''], '/odd': [999, {}, ''], '/broken': [200, { 'content-encoding': 'gzip' }, 'no gzip'],
+  }
+  const server = createServer(({ url }, response) => { const [status, headers, body] = answers[url!]!; response.writeHead(status, headers).end(body) })
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+  const ask = async (path: string) => responseOf(await new Promise<IncomingMessage>((done) => request({ port: (server.address() as AddressInfo).port, path, agent: false }, done)))
+  try {
+    for (const path of ['/plain', '/gzip', '/br']) expect(await (await ask(path)).text(), path).toBe(text)
+    expect([...(await ask('/to')).headers]).toEqual([['location', '/x']])
+    expect((await ask('/none')).status).toBe(204)
+    await expect(ask('/odd')).rejects.toThrow()
+    await expect((await ask('/broken')).text()).rejects.toThrow()
+  } finally {
+    server.close()
+  }
 })
 
 test('nothing of the visitor goes along', async () => {
@@ -236,7 +260,7 @@ test('results are kept in the store by content, and one that fails is as good as
 
 test('what was only too slow is not kept', async () => {
   const kept: string[] = []
-  const slow = async (): Promise<Optimized> => ({ data: Buffer.from(animation), type: 'application/json', extension: '.json', format: 'lottie', problem: 'not compiled: it takes too long', temporary: true })
+  const slow = async (): Promise<Optimized> => ({ data: Buffer.from(animation), type: 'application/json', extension: '.json', format: 'lottie', problem: 'not compiled: it took too long', temporary: true })
   const { get } = service({ [FILE]: animation }, { allow: ['a.com'], store: { get: () => null, put: (key) => kept.push(key) } }, { optimize: slow })
   const response = await get(`${fileOf(FILE)}&format=compiled&v=${FORMAT}`)
   expect([response.headers.get('cache-control'), response.headers.get('etag'), kept]).toEqual([SHORT, null, []])
@@ -250,6 +274,14 @@ test('words of strangers do not get into headers as they are', async () => {
   const response = await get(`${fileOf(FILE)}&format=compiled&v=${FORMAT}`)
   expect(response.status).toBe(200)
   expect(response.headers.get('x-bloddie')).toMatch(/^lottie; [ -~]+$/)
+})
+
+test('a name that leads out of a folder does not get to load', async () => {
+  const asked: string[] = []
+  const { get } = service({}, { load: (file: string) => (asked.push(file), null) })
+  for (const file of ['../a.json', 'a/../../b.json', '..', 'a\\..\\..\\b.json', '/../x']) expect((await get(`file=${encodeURIComponent(file)}`)).status, file).toBe(400)
+  expect((await get('file=a..b.json')).status).toBe(404)
+  expect(asked).toEqual(['a..b.json'])
 })
 
 test('load gets the request, so that it can say no', async () => {

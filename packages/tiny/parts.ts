@@ -3,7 +3,8 @@ import type { Film } from '../core/src/convert.ts'
 
 /**
  * What compiled files look like. A build makes files and player together, but a service makes files that are kept for a year, for pages with a player of
- * another version. So this has to go up with every change after which an old player cannot play a new file, or a new player an old one: test/format.spec.ts knows.
+ * another version. So this has to go up with every change after which an old player cannot play a new file, or a new player an old one. Then add a file of the new
+ * version to packages/core/test/formats, which service.spec.ts plays.
  */
 export const FORMAT = 1
 

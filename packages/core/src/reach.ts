@@ -22,7 +22,7 @@ const isName = (host: string) => /^([a-z0-9_-]+\.)+[a-z][a-z0-9-]*$/.test(host) 
 export function allowing(list: readonly string[]) {
   const all = list.map((each) => {
     const host = each.toLowerCase()
-    if (!isName(host.replace(/^\*\./, ''))) throw new Error(`bloddie: "${each}" in "allow" is no host. Write "example.com", or "*.example.com" for all that end with that`)
+    if (!isName(host.replace(/^\*\./, ''))) throw new Error(`bloddie: "${each}" in "allow" is not a host name. Use "example.com", or "*.example.com" for all its subdomains`)
     return host
   })
   return (host: string) => isName(host) && all.some((each) => (each[0] === '*' ? host.endsWith(each.slice(1)) : host === each))
@@ -69,25 +69,25 @@ export interface Way {
 export async function reach(from: string, { allowed, fetch }: Way, budget: Budget, signal: AbortSignal): Promise<Uint8Array> {
   let at = from
   for (let hops = 0; hops <= MOST_HOPS; hops++) {
-    if (!URL.canParse(at)) throw new Refusal(400, 'This is no URL')
+    if (!URL.canParse(at)) throw new Refusal(400, '"file" must be a full URL')
     const url = new URL(at)
-    if (url.protocol !== 'https:') throw new Refusal(400, 'Only https: URLs are allowed')
-    if (url.username || url.password) throw new Refusal(400, 'A URL with a password is not allowed')
-    if (url.port || !allowed(url.hostname)) throw new Refusal(403, `${url.host} is not allowed`)
+    if (url.protocol !== 'https:') throw new Refusal(400, 'Only https URLs are allowed')
+    if (url.username || url.password) throw new Refusal(400, 'URLs with a user name or password are not allowed')
+    if (url.port || !allowed(url.hostname)) throw new Refusal(403, `${url.host} is not in the list of allowed hosts`)
     let response: Response
     try {
       response = await fetch(url.href, { redirect: 'manual', headers: { accept: 'application/json, application/zip, */*' }, signal })
     } catch {
-      throw signal.aborted ? new Refusal(504, `${url.host} takes too long`) : new Refusal(502, `${url.host} cannot be reached`)
+      throw signal.aborted ? new Refusal(504, `${url.host} took too long to answer`) : new Refusal(502, `Could not connect to ${url.host}`)
     }
     const next = response.status >= 300 && response.status < 400 && response.headers.get('location')
     if (response.ok || !next) {
-      if (response.ok) return bytesOf(response.body, budget).catch((error) => Promise.reject(error instanceof Refusal ? error : new Refusal(signal.aborted ? 504 : 502, `${url.host} has broken off`)))
+      if (response.ok) return bytesOf(response.body, budget).catch((error) => Promise.reject(error instanceof Refusal ? error : new Refusal(signal.aborted ? 504 : 502, `The download from ${url.host} stopped early`)))
       response.body?.cancel().catch(() => {})
       throw new Refusal(response.status === 404 || response.status === 410 ? 404 : 502, `${url.host} answered ${response.status}`)
     }
     response.body?.cancel().catch(() => {})
     at = URL.canParse(next, url.href) ? new URL(next, url.href).href : next
   }
-  throw new Refusal(502, 'The server sends us around in circles')
+  throw new Refusal(502, 'Too many redirects')
 }

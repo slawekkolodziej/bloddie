@@ -1,0 +1,43 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+
+Globals:
+  Function:
+    Runtime: nodejs24.x
+    CodeUri: .
+    MemorySize: 1769 # One full CPU
+    Timeout: 60
+
+Resources:
+  Animations:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub animations-${AWS::AccountId}
+
+  # Compiles each file once, when you upload it to originals/
+  Uploaded:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: index.uploaded
+      Policies:
+        - S3CrudPolicy: { BucketName: !Sub 'animations-${AWS::AccountId}' }
+      Events:
+        Upload:
+          Type: S3
+          Properties:
+            Bucket: !Ref Animations
+            Events: s3:ObjectCreated:*
+            Filter:
+              S3Key:
+                Rules: [{ Name: prefix, Value: originals/ }]
+
+  # Compiles on request. Put CloudFront in front of it, so that results are cached.
+  Requested:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: index.requested
+      Environment:
+        Variables: { BUCKET: !Sub 'animations-${AWS::AccountId}' }
+      Policies:
+        - S3ReadPolicy: { BucketName: !Sub 'animations-${AWS::AccountId}' }
+      FunctionUrlConfig: { AuthType: NONE }

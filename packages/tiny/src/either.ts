@@ -61,7 +61,7 @@ self.postMessage = (events: FromWorker[], ...rest: []) => {
       told.delete(id)
       // One that was compiled to be kept as a file. A service would have known.
       const { format = FORMAT } = detail as { format?: number }
-      if (format !== FORMAT) say([[id, 'error', `This file is compiled for version ${format} of the player, and this is ${FORMAT}: compile it again`]])
+      if (format !== FORMAT) say([[id, 'error', `This file was compiled for format version ${format}, but this player reads version ${FORMAT}. Compile the file again`]])
     }
     // As in `Engine.load` of engine.ts.
     if (type !== 'error' || !/^This player only plays files/.test(detail)) return true
@@ -80,7 +80,8 @@ function route({ data }: MessageEvent<ToWorker[]>) {
   const here: ToWorker[] = []
   const there: ToWorker[] = []
   for (let message of data) {
-    const [op, id] = message
+    const [op] = message
+    const id = message[1] as number
     if (op === Op.Add) {
       if (message[3]) canvases.set(message[2], message[3])
       message = withCanvas(message)
@@ -90,10 +91,10 @@ function route({ data }: MessageEvent<ToWorker[]>) {
     const both = op === Op.Page || op === Op.Calls || op === Op.Forget
     if (op === Op.Page) page = message
     if (op === Op.Forget) canvases.delete(message[1])
-    if (both ? live : moved.has(id as number)) there.push(message)
-    if (both || !moved.has(id as number)) here.push(message)
+    if (both ? live : moved.has(id)) there.push(message)
+    if (both || !moved.has(id)) here.push(message)
     if (op === Op.Remove) for (const all of [told, moved]) all.delete(message[1])
-    else if (!both) told.get(id as number)?.push(message)
+    else if (!both) told.get(id)?.push(message)
   }
   if (here.length) small(here)
   if (there.length) tell(there)

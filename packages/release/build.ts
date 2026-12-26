@@ -26,11 +26,11 @@ await build({
     vite: '../vite/src/index.ts',
     rspack: '../rspack/src/index.ts', loader: '../rspack/src/loader.ts', app: '../rspack/src/app.ts',
     astro: '../astro/src/index.ts', render: '../astro/src/render.ts', check: '../astro/src/check.ts',
-    markup: '../core/src/markup.ts', optimize: '../core/src/optimize.ts',
+    markup: '../core/src/markup.ts', optimize: '../core/src/optimize.ts', cli: '../core/src/cli.ts',
   },
 })
 // Without files and threads, for Cloudflare. Their tools make modules of the wasm that it imports.
-await build({ absWorkingDir: root, bundle: true, format: 'esm', target: 'es2022', logLevel: 'warning', outdir: dist, external: ['node:*', 'module', '*.wasm'], define, entryPoints: { 'optimize.workerd': '../core/src/workerd.ts' } })
+await build({ absWorkingDir: root, bundle: true, format: 'esm', target: 'es2022', logLevel: 'warning', outdir: dist, external: ['node:*', 'module', '*.wasm'], define, minify: true, entryPoints: { 'optimize.workerd': '../core/src/workerd.ts' } })
 // From a source those files are in dist/ of its package. Here they are next to it.
 for (const name of readdirSync(dist).filter((name) => name.endsWith('.js'))) {
   const code = readFileSync(dist + name, 'utf8').replace(/((?:new URL\(|from)\s*["'`])\.\.\/dist\//g, '$1./')

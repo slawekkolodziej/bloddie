@@ -24,6 +24,7 @@
   "sideEffects": [
     "./dist/element.js",
     "./dist/engine.js",
+    "./dist/compiled.js",
     "./dist/plugins/element.js",
     "./dist/plugins/still.css",
     "./dist/plugins/compiled/page.js",
@@ -81,6 +82,9 @@
     "./images.js": "./dist/images.js",
     "./score.js": "./dist/score.js",
     "./*.wasm": "./dist/*.wasm"
+  },
+  "bin": {
+    "bloddie": "./dist/plugins/cli.js"
   },
   "files": [
     "dist",

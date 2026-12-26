@@ -14,10 +14,10 @@ export function isolate(wasm: Record<string, WebAssembly.Module>): Host {
   return {
     convert: (source, options) =>
       convertHere(source, { ...options, most: MOST }, wasm.precompile!).catch((error) => {
-        throw error instanceof WebAssembly.RuntimeError || error.message === 'out of memory' ? new Error('it needs more memory than there is') : error
+        throw error instanceof WebAssembly.RuntimeError || error.message === 'out of memory' ? new Error('it needs too much memory') : error
       }),
     encode(job, millions) {
-      if (millions > MOST_PIXELS) return Promise.reject(new Error('it is too large'))
+      if (millions > MOST_PIXELS) return Promise.reject(new Error('an image is too large'))
       const run = last.then(() => codecs(wasm)(job))
       last = run.catch(() => {})
       return run

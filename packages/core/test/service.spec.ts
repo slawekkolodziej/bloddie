@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { extname } from 'node:path'
+import { FORMAT } from '../../tiny/parts.ts'
 import { createOptimizer, optimize } from '../src/optimize.ts'
 
 const k = (value: unknown) => ({ a: 0, k: value })
@@ -30,6 +31,7 @@ test.beforeAll(async () => {
       return void response.writeHead(answer.status, Object.fromEntries(answer.headers)).end(Buffer.from(await answer.arrayBuffer()))
     }
     if (pathname === '/red.bin') return send(200, 'application/octet-stream', (await optimize(Buffer.from(files['red.json']!), { format: 'compiled' })).data)
+    if (pathname.startsWith('/formats/')) return send(200, 'application/octet-stream', readFileSync(new URL(`.${pathname}`, import.meta.url)))
     if (files[pathname.slice(1)]) return send(200, 'application/json', files[pathname.slice(1)]!)
     const path = new URL(`../../player${pathname}`, import.meta.url)
     if (pathname.startsWith('/dist/') && existsSync(path)) return send(200, types[extname(pathname)] ?? 'text/plain', readFileSync(path))
@@ -68,7 +70,7 @@ test('it asks for a compiled file, and plays it without the engine', async ({ pa
   const { asked, wrong, engine } = await open(page, tag('a', '/optimize?file=red.json'))
   await shows(page, 'a', 'red')
   await moves(page, 'a')
-  expect(asked.filter((url) => url.startsWith('/optimize'))).toEqual(['/optimize?file=red.json&format=compiled&v=1'])
+  expect(asked.filter((url) => url.startsWith('/optimize'))).toEqual([`/optimize?file=red.json&format=compiled&v=${FORMAT}`])
   expect(asked.filter((url) => url.startsWith('/dist')).sort()).toEqual(['/dist/compiled.js', '/dist/compiled.worker.js', '/dist/plugins/compiled/all-slots.wasm'])
   expect([wrong, engine()]).toEqual([[], false])
 })
@@ -93,6 +95,14 @@ test('a compiled file can also be one of the site, and a URL can say what it wan
   const { asked, wrong } = await open(page, tag('a', '/red.bin') + tag('b', '/optimize?file=red.json&format=lottie'))
   for (const id of ['a', 'b']) await shows(page, id, 'red')
   expect(asked).toContain('/optimize?file=red.json&format=lottie')
+  expect(wrong).toEqual([])
+})
+
+test('files that were compiled long ago still play', async ({ page }) => {
+  // It has shapes, lines, a gradient, a blur, an image and a slot. If this fails, raise FORMAT in packages/tiny/parts.ts.
+  const { wrong } = await open(page, tag('a', `/formats/${FORMAT}.bin`))
+  await shows(page, 'a', 'red')
+  await moves(page, 'a')
   expect(wrong).toEqual([])
 })
 

@@ -1,95 +1,83 @@
-# 0008: Make files smaller on the fly
+# 0008: Optimize files on the fly
 
-Draft of 2026-12-26. For sites without a build, or with animations from a CMS or from users: `<bloddie-player src="https://…/optimize?file=…">`.
-Nothing of it runs anywhere yet.
+Draft of 2026-12-26. Nothing is deployed. How to use it is in [optimize.md](../optimize.md). This page says why it is built this way.
 
-## Three layers, one entry
+It is for sites whose animations are not part of a build. They come from a CMS, a bucket or from users.
 
-`bloddie/optimize` is the same import everywhere. Each layer is useful without the next one.
+## Three layers
 
-```ts
-const { data, type, format, problem } = await optimize(bytes, { format: 'compiled' })
+1. `optimize(bytes, options)` returns the smaller file. It uses no network and no storage. The plugins use the same code.
+2. `createOptimizer({ allow })` or `createOptimizer({ load })` returns a `(Request) => Promise<Response>`.
+3. `store` is optional and keeps results.
 
-export default { fetch: createOptimizer({ allow: ['cdn.example.com'] }) }
-export default { fetch: createOptimizer({ load: (key) => bucket.get(key), store }) }
-```
+Each layer is a few lines on top of the one below, and works without the ones above.
 
-- `optimize` knows no network, storage or platform. It is the code of the plugins: only who runs the codecs and who keeps the results is passed in.
-- `createOptimizer` gives a `(Request) => Promise<Response>`. It wants exactly one of `allow` and `load`, and says so. Limits on size and time, and the check that it is an
-  animation, hold for both.
-- `store` has `get` and `put`, and is optional.
+The package has two builds. The `workerd` condition in `exports` selects the one for Cloudflare, which imports its wasm files as modules. All others get the build for Node.js,
+which reads them from disk. Wrangler and Vercel's build tool both find the right files without any configuration.
 
-The package has two builds behind the condition `workerd` in `exports`: Cloudflare's tools make modules of the wasm that one imports, and Node reads files. Vercel means Node,
-as its Edge functions are deprecated, and too small.
+## What the service returns
 
-## What a request looks like
+- **`lottie` is the default**, because every player can play it.
+- **`compiled` has to be requested.** Our player adds `format=compiled&v=1` to the URL.
+- **We do not choose by the `Accept` header.** Hardly any CDN keeps such answers apart, so a visitor could get the wrong file.
+- **CSS is left out.** It only helps inside the HTML, and scripts cannot control it.
+- **Quality, size and frame rate are left out** until somebody needs them.
+- **Numbers are not rounded.** That would save 0.9% of 87 JSON files.
+- **Images become WebP**, because dotlottie-web cannot read AVIF. This also saves 3.5 MB of code.
 
-| | |
-|---|---|
-| `file` | A URL for `allow`, anything for `load` |
-| `format` | `lottie` (default), `compiled` or `svg` |
-| `v` | With `compiled`: the format that the player reads |
+## The player in the page
 
-Other parameters are refused, since each spelling would be compiled and kept on its own. Quality, size and frame rate are left out until somebody needs them. CSS is
-left out for good: it only pays inside of the HTML, and it takes `play()` away.
+A page without a build does not know which files can be compiled. So `dist/compiled.js` can play both. It starts with the small player. When a file turns out to be Lottie, it
+loads the engine into the same worker, because a canvas cannot move to another worker. The other files for browsers did not change.
 
-- **`lottie`** plays in every player, so it is what a URL gives by itself. Only images get smaller, as WebP (dotlottie-web reads no AVIF). Rounding numbers and dropping
-  whitespace would save 0.9%, so nobody does that.
-- **`svg`** is a still of the first frame, for `<img>`, mails and previews.
-- **`compiled`** is for our player, which adds `format=compiled&v=1` to the URL itself. Files that cannot be compiled come back as `lottie`.
-
-There is no choice by `Accept`: hardly any CDN keeps answers apart by it.
-
-`x-bloddie` says what an answer is, and why: `lottie; not compiled: it has too many parts`.
-
-## The page
-
-A page without a build does not know what comes back, so it needs a player for both. `bloddie/compiled` is `<bloddie-player>` with the small player of the plugins, and the engine is
-downloaded only when an answer turns out to be `lottie`. `render="engine"` on the tag asks for the original.
-
-| First visit, KB gzip | Player | File, median |
+| First visit, gzip | Player | Median animation |
 |---|---|---|
-| The engine and the original | 91 | 100% |
-| `bloddie/compiled` | 74 | 43% |
-| A plugin, which knows the files | 38 to 74 | 43% |
+| Engine, original file | 91 KB | 100% |
+| `dist/compiled.js` with the service | 75 KB | 43% |
+| A plugin | 38 to 74 KB | 43% |
 
-It is not as small as with a plugin: that picks a wasm of 25 to 60 KB for the files it sees, and this always takes the one with everything. The wasm for a file could be named by its
-answer, but then it is downloaded after the file instead of next to it, and a second animation can need another one.
+**It is not as small as a plugin.** A plugin knows all files and picks the smallest wasm file for them. This player always loads the one that can do everything. We could pick it per
+file, which saves up to 35 KB. But then it loads after the animation instead of at the same time, and a second animation can need another one.
 
-## A cache that lives for a year
+## Versions and caching
 
-- Answers have `max-age=86400, s-maxage=31536000`: a day in browsers, a year in the CDN, which can be emptied. **A file that changes needs a new name, or the CDN has to be told.**
-- What another time may be different (too slow, another version, an error) has a minute.
-- `FORMAT` counts the changes after which old players cannot read new files or the other way round. It is in the URL, so pages from before an update go on asking for theirs. A
-  service that has another one answers with `lottie`, for a minute. So order does not matter: pages and service can be updated in any.
-- `ETag`, and the key for `store`, are a hash of version, format, name and content. A file that has not changed is not compiled to say so.
-- Two requests for one file compile once in Node. On Cloudflare one request cannot wait for another; its cache in front of the Worker takes care of that.
+- A CDN keeps results for a year, and browsers for a day. So a changed file needs a new name, or somebody has to clear the CDN cache.
+- Pages can be older than the service, or newer. `FORMAT` in `packages/tiny/parts.ts` is the version of compiled files, and it is part of the URL. If page and service differ, the
+  service returns Lottie, and caches keep that for a minute only.
+- **Somebody has to raise `FORMAT` by hand** when the file format changes. A test plays a stored file of the current version, so it notices a player that can no longer read it. No
+  test notices the opposite, an old player that cannot read new files. That needs a published version to compare with.
+- The `ETag` and the key for `store` come from the content of the file, its name, the format and the version of the compiler.
+- In Node.js, simultaneous requests for one file compile it once. On Cloudflare a request cannot wait for another one. Its cache in front of the Worker has to do that, which we
+  cannot test without an account.
 
-## Limits
+## Time and memory
 
-100 website files from the open corpus, on one thread, first run in a new process, on a busy machine:
+100 website files, one thread, the first file of a new process (`optimize/measure.ts` in the notes):
 
-| | Median | p90 | Worst |
+| | Median | 90% | 99% | Worst |
+|---|---|---|---|---|
+| CPU time | 0.6 s | 2.1 s | 5.0 s | 13.6 s |
+| Memory of the compiler | 9 MB | 21 MB | 43 MB | 79 MB |
+
+97 of the 100 could be compiled.
+
+| Platform | Limits | Files that fit | Code |
 |---|---|---|---|
-| Time, s | 0.7 | 2.6 | 18 |
-| Memory of the compiler, MB | 9 | 21 | 79 |
+| Cloudflare, free plan | 10 ms of CPU | 0 | 1.0 MB gzip |
+| Cloudflare, paid plan | 30 s of CPU, up to 5 min if set; 128 MB | 100 | 1.0 MB gzip |
+| Vercel, Node.js | 60 s in the example | 100 | 2.5 MB |
+| Lambda with 1,769 MB (one CPU) | 60 s in the example | 100 | 3 MB zip |
 
-| Platform | Limit | Files that fit |
-|---|---|---|
-| Cloudflare, free | 10 ms of CPU | none |
-| Cloudflare, paid | 30 s of CPU, 5 min if configured; 128 MB; 64 MB of code | 100 |
-| Vercel and Lambda | minutes, and as much memory as one pays for | 100 |
+The platform limits come from their documentation. Local tools do not enforce them.
 
-The code for Cloudflare is 2.6 MB, 1.0 MB gzip. AVIF is not in it, which would be 3.5 MB more.
+- **Lambda, in the image of AWS:** starting takes 0.1 s. A 960 KB file took 9.6 s with one CPU and 39 s with 512 MB, which has less than a third of one. It used up to 129 MB.
+- **Cloudflare has one thread.** The code there cannot stop a file that takes too long. Cloudflare ends the request and sends its own error page. The compiler gets at most 80 MB,
+  and images above 2 million pixels stay as they are.
+- **Node.js has threads.** After the time limit the visitor gets the original file.
 
-In Node a file is given up after `seconds`, and the answer is the original. A Worker has one thread and its clock stands still while it computes, so only Cloudflare can stop
-it, with an error page. The compiler gets 80 MB there and images may have 2 million pixels, as a Worker that takes more than 128 MB is ended.
+## Security
 
-## Who may ask for what
+The rules are in [optimize.md](../optimize.md#security), and each has a test in `packages/core/test/handler.spec.ts`. In Node.js the address is checked while connecting, so a host name
+cannot point to another address after the check. A Worker has no local network, so there we only check names.
 
-- `https:` only, hosts from the list by name, no ports, no passwords in URLs, no names of local networks. All of it again after each of at most three redirects.
-- In Node the address that a name stands for has to be on the internet, and the connection goes to the one that was checked. A Worker has no local network.
-- 16 MB for a file and what it refers to, 64 MB unpacked.
-- Only what the compiler could read comes out, with a type of ours, `nosniff`, and a policy that runs no scripts.
-- Nothing of a visitor's request goes to where the file is.
-- Whoever may ask can still make it work, by adding `?1`, `?2` to a URL on an allowed host. Rate limits are for the platform.
+Anybody can still make the service compile a file again by adding `?1`, `?2` and so on to its URL. Rate limits are up to the platform.
