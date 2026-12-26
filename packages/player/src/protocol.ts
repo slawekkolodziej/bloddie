@@ -85,6 +85,12 @@ export interface Anchor {
   frame: number
   time: number
   speed: number
+  /** After the frame before `to` comes `from` again, so many times. */
+  from: number
+  to: number
+  left: number
+  /** The picture was there anyway, and only what comes next has changed. */
+  smooth: boolean
 }
 
 /**

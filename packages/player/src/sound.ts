@@ -2,17 +2,53 @@
  * Plays the sounds of animations. Loaded only by pages that have said something about sound.
  *
  * The worker says once what sounds when, and then only where the picture is when that is not where one would expect it.
- * In between, sounds follow the clock of the audio hardware, which is the only one that does not stutter.
+ * In between, sounds follow the clock of the audio hardware, which is the only one that does not stutter. They are planned
+ * some seconds ahead: far enough for a page that is busy, and not so far that thousands of them slow down the hardware.
  */
 import type { Anchor, FromScore, Note } from './protocol.ts'
 import type { PlayerOptions } from './types.ts'
 
-/** What comes too late by less than this, in seconds, still starts from its beginning, which is what one hears most. */
-const LATE = 0.1
+/** Seconds that are planned, and how many are after a change of speed, when the next one may follow at once. */
+const AHEAD = 8
+const BRIEF = 0.5
+/** So many sounds at most at a time, for files with an absurd number. */
+const MOST = 1000
+/** What begins with the picture is not cut off, even if that is so many seconds ago. The output alone can take most of that. */
+const LATE = 0.25
+/** How long before the first frame that one knows of the picture may have begun. */
+const EARLY = 0.035
+/** Seconds that sound and picture may be apart. Beyond the first, sound gains or loses 1% until that is over, and beyond the second it jumps. */
+const APART = 0.015
+const LOST = 0.35
+const GAIN = 0.01
 /** Nothing is cut off, which would click. Seconds. */
 const FADE = 0.03
+/** What is told to the hardware for a moment that is over comes at some other. */
+const SOON = 0.005
 /** Audio hardware that runs costs power. */
 const IDLE_MS = 1000
+
+/** Frames that go by from a time on, by the clock of the context. Those of loops count on: nothing ever goes back. */
+interface Line {
+  frame: number
+  time: number
+  /** Frames of a second. */
+  speed: number
+}
+
+/** Notes that go on with each other, which is one source. */
+interface Playing {
+  clip: Note[]
+  /** Where in time the first frame of the file is, by the count of `Line`: later in each loop. */
+  offset: number
+  source: AudioBufferSourceNode
+  level: GainNode
+  /** By the clock of the context, and the frame at which it ends. */
+  start: number
+  end: number
+  /** The first of its notes that the hardware does not know yet. */
+  next: number
+}
 
 /** One for the page: browsers allow only a few. */
 let context: AudioContext | undefined
@@ -54,6 +90,9 @@ function moment(time: number): number {
   return currentTime + (time - performance.timeOrigin - now) / 1000 - (latency > 0 && latency < 0.5 ? latency : 0)
 }
 
+const frameAt = ({ frame, time, speed }: Line, at: number) => frame + (at - time) * speed
+const timeOf = ({ frame, time, speed }: Line, at: number) => time + (at - frame) / speed
+
 function backwards(buffer: AudioBuffer): AudioBuffer {
   const { numberOfChannels, length, sampleRate } = buffer
   const it = new AudioBuffer({ numberOfChannels, length, sampleRate })
@@ -67,16 +106,24 @@ export class Sound {
   #port: MessagePort | undefined
   #volume: GainNode | undefined
   #on = false
-  /** Notes that go on with each other. */
+  /** By when they begin. */
   #clips: Note[][] = []
   /** Frames of a second in the file. */
   #rate = 0
   #buffers: AudioBuffer[] = []
   #reversed: AudioBuffer[] = []
-  /** Where the picture is, if it moves and is seen. */
+  /** Where the picture is, if it moves and is seen. Its frames are those of the file. */
   #anchor: Anchor | undefined
-  /** What sounds now or is about to. */
-  #take: { fader: GainNode; sources: AudioBufferSourceNode[] } | undefined
+  /** What the first of its loops adds to those. */
+  #offset = 0
+  /** Where the sound is: now, and from when on it has made up for being late. Often both are the same. */
+  #lines!: [Line, Line]
+  /** Goes silent as a whole when the picture jumps. */
+  #fader: GainNode | undefined
+  /** What sounds or is about to, up to a frame. */
+  #all: Playing[] = []
+  #until = 0
+  #timer: ReturnType<typeof setTimeout> | undefined
 
   /** `connect` hands the worker its end. */
   constructor(connect: (port: MessagePort) => void) {
@@ -116,8 +163,9 @@ export class Sound {
 
   #receive(message: FromScore) {
     if ('anchor' in message) {
-      this.#anchor = message.anchor
-      return this.play()
+      const before = this.#anchor
+      const anchor = (this.#anchor = message.anchor)
+      return anchor?.smooth && before && this.#fader ? this.#bend(before, BRIEF) : this.play()
     }
     if ('notes' in message) {
       const { notes, rate } = message
@@ -130,14 +178,19 @@ export class Sound {
         if (note[1]) this.#clips.at(-1)!.push(note)
         else this.#clips.push([note])
       }
+      this.#clips.sort(([a], [b]) => a![2] - b![2])
       return this.play()
     }
     const { file, data } = message
     const buffers = this.#buffers
     context!.decodeAudioData(data).then(
       (buffer) => {
+        if (buffers !== this.#buffers) return
         buffers[file] = buffer
-        if (buffers === this.#buffers) this.#start(file)
+        if (!this.#fader) return
+        // As long as nothing is heard, the first sounds need not miss their beginning.
+        if (this.#all.some(({ start }) => start < context!.currentTime)) this.#plan(this.#now(), file)
+        else this.play()
       },
       (error) => console.warn(`bloddie: Sound was skipped: ${error.message}`),
     )
@@ -145,57 +198,201 @@ export class Sound {
 
   /** Begins again where the picture is now. */
   play() {
-    if (this.#take) {
-      const { fader, sources } = this.#take
+    clearTimeout(this.#timer)
+    if (this.#fader) {
       const { currentTime } = context!
-      fader.gain.setTargetAtTime(0, currentTime, FADE / 5)
-      for (const source of sources) source.stop(currentTime + FADE)
-      this.#take = undefined
+      this.#fader.gain.setTargetAtTime(0, currentTime, FADE / 5)
+      for (const { source } of this.#all) source.stop(currentTime + FADE)
+      this.#fader = undefined
+      this.#all = []
     }
     wake()
     if (!this.wanted || context!.state !== 'running') return
-    const fader = new GainNode(context!)
-    fader.connect(this.#volume!)
-    this.#take = { fader, sources: [] }
-    this.#buffers.forEach((_, file) => this.#start(file))
+    this.#fader = new GainNode(context!)
+    this.#fader.connect(this.#volume!)
+    this.#offset = 0
+    const { frame, from, speed } = this.#anchor!
+    const picture = this.#picture()
+    const time = context!.currentTime + SOON
+    let at = frameAt(picture, time)
+    // What begins with the picture is heard from its beginning, which matters most of a sound.
+    if (at - frame < LATE * picture.speed) {
+      const [first] = this.#clips.find(([note]) => note![2] >= Math.max(from, frame - EARLY * speed * 1000)) ?? []
+      if (first) at = Math.min(at, first[2])
+    }
+    this.#follow(picture, at, time)
+    this.#go(at, AHEAD)
   }
 
-  /** Plans everything there is to hear of a file. */
-  #start(file: number) {
-    if (this.#take) for (const clip of this.#clips) if (clip[0]![0] === file) this.#plan(clip, this.#buffers[file]!)
-  }
-
-  #plan(clip: Note[], buffer: AudioBuffer) {
-    const { frame, time, speed } = this.#anchor!
-    const { fader, sources } = this.#take!
-    const zero = moment(time)
-    const when = (at: number) => zero + (at - frame) / speed / 1000 + shift
-    const soon = context!.currentTime + 0.005
-    const [first] = clip as [Note]
-    let shift = 0
-    let begin = first[2]
-    const late = soon - when(begin)
-    if (late > LATE) begin = frame + (soon - zero) * speed * 1000
-    else if (late > 0) shift = late
-    const rest = clip.filter(([, , , to]) => to > begin)
-    if (!rest.length) return
-    if (first[5] < 0) buffer = this.#reversed[first[0]] ??= backwards(buffer)
-    const source = new AudioBufferSourceNode(context!, { buffer })
-    const level = new GainNode(context!)
-    source.connect(level).connect(fader)
-    sources.push(source)
-    rest.forEach(([, , from, to, at, rate, gain, gainTo], i) => {
-      const start = Math.max(from, begin)
-      const part = (start - from) / (to - from)
-      const pace = (Math.abs(rate) * speed * 1000) / this.#rate
-      const place = at + (rate * (start - from)) / this.#rate
-      const offset = rate < 0 ? buffer.duration - place : place
-      source.playbackRate.setValueAtTime(pace, when(start))
-      level.gain.setValueAtTime(gain + (gainTo - gain) * part, when(start))
-      level.gain.linearRampToValueAtTime(gainTo, when(to))
-      // Backwards, one can start after the end of the sound.
-      if (!i) source.start(when(start) + Math.max(0, -offset / pace), Math.max(0, offset))
-      if (i === rest.length - 1) source.stop(when(to))
+  /** Goes on with what sounds after the picture has changed its speed, or what comes next, but not its place. */
+  #bend(before: Anchor, ahead: number) {
+    const time = context!.currentTime + SOON
+    const at = this.#now()
+    const anchor = this.#anchor!
+    const { from, to } = anchor
+    if (before.left) {
+      // It begins to count anew in the loop that the picture is in now.
+      const length = before.to - before.from
+      this.#offset += Math.round((at - frameAt(this.#picture(), time)) / length) * length
+      // And sound, which is a little late, in the one before.
+      if (at < this.#offset + from && before.from === from && before.to === to) {
+        this.#offset -= length
+        anchor.frame += length
+        anchor.left++
+      }
+    }
+    const picture = this.#picture()
+    if (Math.abs(frameAt(picture, time) - at) > LOST * this.#unit()) return this.play()
+    this.#follow(picture, at, time)
+    const length = anchor.left && to - from
+    this.#all = this.#all.filter((it) => {
+      const { clip, offset, source, level } = it
+      const { gain } = level
+      const lap = length && Math.round((offset - this.#offset) / length)
+      it.end = Math.min(clip.at(-1)![3], lap < anchor.left ? to : Infinity) + offset
+      // The hardware forgets what comes, but not on which way it is.
+      gain.linearRampToValueAtTime(this.#level(it, at), time)
+      gain.cancelScheduledValues(time + 1e-4)
+      source.playbackRate.cancelScheduledValues(time)
+      const goes = it.start <= time && it.end > at && lap >= 0 && lap <= anchor.left && Math.abs(offset - this.#offset - lap * length) < 0.01
+      if (!goes) {
+        gain.setTargetAtTime(0, time, FADE / 5)
+        source.stop(it.start > time ? 0 : time + FADE)
+        return
+      }
+      it.next = clip.findIndex(([, , , to]) => to + offset > at)
+      source.stop(this.#timeOf(it.end))
+      return true
     })
+    this.#go(at, ahead)
+  }
+
+  /** Plans so many seconds from the frame `at` on, and more when half of that is over. */
+  #go(at: number, ahead: number) {
+    const { currentTime } = context!
+    this.#until = this.#frameAt(currentTime + ahead)
+    this.#all.forEach((it) => this.#steer(it, at))
+    this.#plan(at)
+    clearTimeout(this.#timer)
+    this.#timer = setTimeout(() => this.#more(), Math.max(100, (this.#timeOf(this.#until) - currentTime) * 500))
+  }
+
+  #more() {
+    const { currentTime } = context!
+    const until = this.#until
+    // The page was busy for longer than that.
+    if (this.#frameAt(currentTime) > until) return this.play()
+    this.#all = this.#all.filter(({ end }) => this.#timeOf(end) > currentTime)
+    // The two clocks are never quite the same, and that of the hardware may even stop for a moment.
+    if (Math.abs(frameAt(this.#picture(), currentTime) - frameAt(this.#lines[1], currentTime)) > APART * this.#unit()) this.#bend(this.#anchor!, AHEAD)
+    else this.#go(until, AHEAD)
+  }
+
+  /** The anchor by the clock of the context. */
+  #picture(): Line {
+    const { frame, time, speed } = this.#anchor!
+    return { frame: frame + this.#offset, time: moment(time), speed: speed * 1000 }
+  }
+
+  /** From `time` on, when it is at the frame `at`, sound goes with `picture`. */
+  #follow(picture: Line, at: number, time: number) {
+    const { speed } = picture
+    const behind = frameAt(picture, time) - at
+    const now = { frame: at, time, speed }
+    this.#lines = [now, now]
+    if (Math.abs(behind) < APART * this.#unit()) return
+    now.speed *= 1 + Math.sign(behind) * GAIN
+    const meets = time + Math.abs(behind) / speed / GAIN
+    this.#lines[1] = { frame: frameAt(picture, meets), time: meets, speed }
+  }
+
+  /** Frames that count as a second when sound and picture are compared. Nobody hears more just because it is slow. */
+  #unit() {
+    return Math.max(this.#anchor!.speed * 1000, this.#rate)
+  }
+
+  #line(late: boolean) {
+    return this.#lines[+late]!
+  }
+
+  #frameAt(time: number) {
+    return frameAt(this.#line(time >= this.#lines[1].time), time)
+  }
+
+  #timeOf(at: number) {
+    return timeOf(this.#line(at >= this.#lines[1].frame), at)
+  }
+
+  #now() {
+    return this.#frameAt(context!.currentTime + SOON)
+  }
+
+  /** Plans what is to be heard between the frame `at` and `#until`, or of that only one file. */
+  #plan(at: number, only?: number) {
+    const { from, to, left } = this.#anchor!
+    const length = left && to - from
+    for (let lap = length && Math.max(0, Math.floor((at - this.#offset - from) / length)); lap <= left; lap++) {
+      const offset = this.#offset + lap * length
+      if (lap && from + offset >= this.#until) return
+      for (const clip of this.#clips) {
+        // In a loop, what has begun before it is heard from its first frame on.
+        const begins = Math.max(clip[0]![2], lap ? from : -Infinity) + offset
+        const ends = Math.min(clip.at(-1)![3], lap < left ? to : Infinity) + offset
+        if (begins >= this.#until) break
+        if (ends <= at || begins >= ends || (only ?? clip[0]![0]) !== clip[0]![0]) continue
+        if (this.#all.some((it) => it.clip === clip && Math.abs(it.offset - offset) < 0.01)) continue
+        if (this.#all.length >= MOST) return void (this.#until = begins)
+        this.#start(clip, offset, Math.max(begins, at), ends)
+      }
+    }
+  }
+
+  #start(clip: Note[], offset: number, at: number, end: number) {
+    const next = clip.findIndex(([, , , to]) => to + offset > at)
+    const [file, , from, , place, rate] = clip[next]!
+    let buffer = this.#buffers[file]
+    if (!buffer) return
+    if (rate < 0) buffer = this.#reversed[file] ??= backwards(buffer)
+    const playbackRate = this.#pace(rate, at)
+    const source = new AudioBufferSourceNode(context!, { buffer, playbackRate })
+    const level = new GainNode(context!)
+    source.connect(level).connect(this.#fader!)
+    const start = this.#timeOf(at)
+    const there = place + (rate * (at - offset - from)) / this.#rate
+    const skipped = rate < 0 ? buffer.duration - there : there
+    // Backwards, one can start after the end of the sound.
+    source.start(start + Math.max(0, -skipped / playbackRate), Math.max(0, skipped))
+    source.stop(this.#timeOf(end))
+    const it = { clip, offset, source, level, start, end, next }
+    this.#all.push(it)
+    this.#steer(it, at)
+  }
+
+  /** How fast the hardware has to play, at a frame. */
+  #pace(rate: number, at: number) {
+    return (Math.abs(rate) * this.#line(at >= this.#lines[1].frame).speed) / this.#rate
+  }
+
+  #level({ clip, offset }: Playing, at: number) {
+    const [, , from, to, , , gain, gainTo] = clip.find(([, , , to]) => to + offset >= at) ?? clip.at(-1)!
+    return gain + (gainTo - gain) * Math.min(1, Math.max(0, (at - offset - from) / (to - from)))
+  }
+
+  /** Tells the hardware about the notes of a source up to `#until`, from `at` on. */
+  #steer(it: Playing, at: number) {
+    const { clip, offset, source, level, end } = it
+    const { gain } = level
+    const { frame: meets } = this.#lines[1]
+    for (; it.next < clip.length; it.next++) {
+      const [, , from, to, , rate, loud, louder] = clip[it.next]!
+      const begins = Math.max(from + offset, at)
+      const ends = Math.min(to + offset, end)
+      if (begins >= this.#until || begins >= ends) return
+      const loudAt = (at: number) => loud + ((louder - loud) * (at - offset - from)) / (to - from)
+      source.playbackRate.setValueAtTime(this.#pace(rate, begins), this.#timeOf(begins))
+      if (begins < meets && meets < ends) source.playbackRate.setValueAtTime(this.#pace(rate, meets), this.#timeOf(meets))
+      gain.setValueAtTime(loudAt(begins), this.#timeOf(begins))
+      gain.linearRampToValueAtTime(loudAt(ends), this.#timeOf(ends))
+    }
   }
 }

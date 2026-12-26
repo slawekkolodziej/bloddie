@@ -50,7 +50,7 @@ function look(it: Followed, hidden: boolean, time: number) {
     Object.assign(it, { animation: heir, read: false })
   }
   const { animation, anchor } = it
-  const { engine, info, frame, drawn, playing, visible, failed, blends, options } = animation
+  const { engine, info, frame, loops, drawn, playing, visible, failed, blends, options } = animation
   if (engine && !it.read) {
     it.read = true
     read(it, engine).catch(skipped)
@@ -60,15 +60,28 @@ function look(it: Followed, hidden: boolean, time: number) {
   Object.assign(it, { frame, drawn })
   if (!engine || failed || hidden || !visible || !playing || blends) return stop()
   if (!turn) return
-  const { speed = 1, direction = 1, bounce, frameRate } = options
+  const { speed = 1, direction = 1, loop, bounce, segment, frameRate } = options
   const way = bounce ? moved || (anchor?.speed ?? 0) : speed * direction
   const pace = (Math.sign(way) * Math.abs(speed) * info!.frameRate) / 1000
   const wait = 1000 / ((frameRate === 'file' ? info!.frameRate : Number(frameRate)) || Infinity)
   time += performance.timeOrigin
-  if (anchor && anchor.speed === pace && Math.abs(anchor.frame + (time - anchor.time) * pace - frame) <= (SLACK_MS + wait) * pace) return
+  const { firstFrame, lastFrame, markers } = info!
+  const marker = typeof segment === 'string' && markers.find(({ name }) => name === segment)
+  const [start, end] = marker ? [marker.start, marker.start + marker.duration] : ((segment || [0, 0]) as [number, number])
+  const [from, to] = start < end ? [Math.max(start, firstFrame), Math.min(end, lastFrame)] : [firstFrame, lastFrame]
+  const left = bounce ? 0 : Math.max(0, (loop === true ? Infinity : loop || 1) - 1 - loops)
+  let smooth = false
+  if (anchor) {
+    const due = anchor.frame + (time - anchor.time) * anchor.speed - frame
+    const laps = anchor.left && Math.round(due / (anchor.to - anchor.from))
+    // A pad that is hit again soon goes back by less than what can be a hiccup.
+    smooth = Math.abs(due - laps * (anchor.to - anchor.from)) <= (SLACK_MS + wait) * Math.max(pace, anchor.speed) && (moved >= 0 || !!laps)
+    const same = anchor.left - laps === left && (!left || (anchor.from === from && anchor.to === to))
+    if (smooth && same && anchor.speed === pace) return
+  }
   // It waits for an image, or goes backwards.
   if (!moved || pace <= 0) return stop()
-  say(port, { anchor: (it.anchor = { frame, time, speed: pace }) })
+  say(port, { anchor: (it.anchor = { frame, time, speed: pace, from, to, left, smooth }) })
 }
 
 const skipped = (error: Error) => console.warn(`bloddie: Sound was skipped: ${error.message}`)
