@@ -216,7 +216,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
             {made.map(([id, name]) => <tr><th scope="row">{name}</th><td><data value={`${id}.json`}></data></td><td class="ours"><data value={`${id}.tier`}></data></td><td><data value={`${id}.size`}></data><data value={`${id}.star`}></data></td></tr>)}
           </tbody>
         </table>
-        <p class="fine">* Larger than the Lottie file, but the browser plays it without any player. That saves about {player} KB.</p>
+        <p class="fine">* Larger than the Lottie file, but it needs no player. If all animations on a page are like this, that saves about {player} KB. Here it does not, since the others need the player anyway.</p>
         <p class="fine">All sizes are zipped. We tried {websites.all} animations from live websites: {websites.compiled} play without the full engine, and {websites.css} become plain CSS.</p>
         <table class="film" style={`--drop:url("${drop.still}")`}>
           <caption>the same page while it loads, on a slow phone</caption>

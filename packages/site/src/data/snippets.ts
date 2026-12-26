@@ -74,7 +74,7 @@ import hero from './hero.json?bloddie&render=raster'
 <Bloddie src={hero} autoplay loop oncomplete={next} />`,
   },
   js: {
-    name: 'just js',
+    name: 'js api',
     say: 'A canvas, and options you can change while it plays.',
     code: `import { Player } from 'bloddie'
 
