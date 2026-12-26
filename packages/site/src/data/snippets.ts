@@ -20,22 +20,16 @@ export default { plugins: [bloddie()] }
 <!-- index.html -->
 <bloddie-player src="./hero.json" autoplay loop></bloddie-player>`,
   },
-  rsbuild: {
-    name: 'rsbuild',
-    say: 'The same plugin, for Rsbuild.',
-    code: `// rsbuild.config.js
-import { pluginBloddie } from 'bloddie/rsbuild'
-export default { plugins: [pluginBloddie()] }
-
-<!-- the html template -->
-<bloddie-player src="./hero.json" autoplay loop></bloddie-player>`,
-  },
   rspack: {
-    name: 'rspack',
-    say: 'The same plugin, for Rspack. It works in webpack 5, too.',
-    code: `// rspack.config.js
-import { BloddiePlugin } from 'bloddie/rspack'
+    name: 'rspack, rsbuild',
+    say: 'The same plugin, for Rspack and Rsbuild. It works in webpack 5, too.',
+    code: `import { BloddiePlugin } from 'bloddie/rspack'
+
+// rspack.config.js
 export default { plugins: [new BloddiePlugin()] }
+
+// rsbuild.config.js
+export default { tools: { rspack: { plugins: [new BloddiePlugin()] } } }
 
 <!-- the html template -->
 <bloddie-player src="./hero.json" autoplay loop></bloddie-player>`,

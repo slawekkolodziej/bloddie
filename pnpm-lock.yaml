@@ -139,9 +139,6 @@ importers:
 
   packages/player:
     dependencies:
-      '@rsbuild/core':
-        specifier: ^1.4.0 || ^2.0.0
-        version: 2.3.10
       '@rspack/core':
         specifier: ^1.4.0 || ^2.0.0
         version: 2.3.7(@swc/helpers@0.5.24)

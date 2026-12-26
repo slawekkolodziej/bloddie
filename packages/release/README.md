@@ -39,8 +39,8 @@ export default { plugins: [bloddie()] }
 | | |
 |---|---|
 | [Vite](repo:packages/vite) 6, 7, 8 | `import bloddie from 'bloddie/vite'`, `plugins: [bloddie()]` |
-| [Rsbuild](repo:packages/rspack) 1.4 and later, 2 | `import { pluginBloddie } from 'bloddie/rsbuild'`, `plugins: [pluginBloddie()]` |
 | [Rspack](repo:packages/rspack) 1.4 and later, 2, and webpack 5.61 and later | `import { BloddiePlugin } from 'bloddie/rspack'`, `plugins: [new BloddiePlugin()]` |
+| [Rsbuild](repo:packages/rspack) 1.4 and later, 2 | the one for Rspack, `tools: { rspack: { plugins: [new BloddiePlugin()] } }` |
 | [Astro](repo:packages/astro) 7 | `import bloddie from 'bloddie/astro'`, `integrations: [bloddie()]`, and the component `bloddie/astro/Bloddie.astro` |
 
 They need Node NODE, and Astro a later one. Without a plugin, Vite 6 and 7 need `optimizeDeps: { exclude: ['bloddie'] }`.

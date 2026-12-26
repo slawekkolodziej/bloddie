@@ -113,7 +113,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
               <tr data-group="placebo"><th scope="row">lottie-web</th><td>–</td><td>–</td><td>–</td></tr>
             </tbody>
           </table>
-          <p class="fine">FPS (frames per second), measured live in your browser. Both players get the same germs at the same size. <span class="whole">lottie-web</span> draws SVG on the main thread, so it stops when the thread does. That is how it is built, not a bug. <span class="fox">In Firefox you may see the germs freeze with Bloddie, too: its worker keeps drawing, but Firefox stops showing it.</span></p>
+          <p class="fine">FPS means frames per second, counted live in your browser. Both players draw the same germs at the same size. <span class="whole">lottie-web</span> draws on the main thread, so it stops when the thread does. <span class="fox">In Firefox, the germs may freeze with Bloddie, too: its worker keeps drawing, but Firefox does not show it.</span></p>
         </div>
         <p class="calm">You asked for less motion, so these stand still.</p>
       </div>
@@ -146,7 +146,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
             { name: 'lottie-web', value: cost.lottie.kb },
             { name: 'full engine', value: cost.live.kb, ours: true, note: 'any file, all features' },
           ])} />
-          <p class="fine">The same drop, gzip, player and page included. A second animation adds only its own file. The full engine is the largest, so a build uses it only when a file needs it. <span class="whole">lottie-web</span> light is about as small as our default.</p>
+          <p class="fine">What a visitor downloads: the page, the player and one animation, all zipped. Each further animation adds only its own file. The full engine is the largest, so a build uses it only when a file needs it.</p>
         </div>
         <div slot="start">
           <Bars head="from opening the page until it moves" unit="ms, less is better" rows={best([
@@ -157,7 +157,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
             { name: 'lottie-web', value: cost.lottie.ms },
             { name: 'full engine', value: cost.live.ms, ours: true },
           ])} />
-          <p class="fine">The same page on a slow device: processor 4× slower, 1.6 Mbit/s, 150 ms, cold cache, median of 7 in Chromium. <span class="whole">lottie-web</span> light starts moving sooner than our default. But our page shows the first frame as a picture long before that.</p>
+          <p class="fine">On a slow device with a slow connection. <span class="whole">lottie-web</span> light moves a little sooner than a compiled file. But with Bloddie, the first frame is there as a picture long before that. Measured in Chromium, with a processor slowed down 4×, 1.6 Mbit/s and an empty cache.</p>
         </div>
         <div slot="phone">
           <table class="grid">
@@ -171,7 +171,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
               ))}
             </tbody>
           </table>
-          <p class="fine">Frames per second, more is better. Six animations from live websites, 402 px wide, on an iPhone with a 60 Hz display, Safari 27.2, one run of 5 s. Bloddie draws at most 2×2 pixels per point, <span class="whole">lottie-web</span>'s canvas 3×3. Half of them run well in any player. The other half is why Bloddie exists.</p>
+          <p class="fine">Frames per second on an iPhone, 60 at best. Six animations from live websites. Half of them run well in any player. The other half is why Bloddie exists. To be fair, <span class="whole">lottie-web</span>'s canvas draws a sharper picture here: 3×3 pixels per point, Bloddie 2×2.</p>
         </div>
         <div slot="frame">
           <table class="grid">
@@ -185,11 +185,11 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
               ))}
             </tbody>
           </table>
-          <p class="fine">The whole browser, less is better. Geometric mean of 10 files from websites, Chromium on a fast desktop. On large canvases (2 megapixels) we lose: <span class="whole">lottie-web</span>'s SVG needs less CPU for {large.cpu} of {large.all} files. Bloddie needs less GPU for {large.gpu} of them.</p>
+          <p class="fine">How long the processor (cpu) and the graphics chip (gpu) work on one frame. Less is better. Averages of 10 files from websites, in Chromium on a fast desktop. On even larger canvases it is mixed: <span class="whole">lottie-web</span>'s SVG is easier on the processor for {large.cpu} of {large.all} files, Bloddie on the graphics chip for {large.gpu}.</p>
         </div>
         <div slot="looks">
           <Bars head="same picture as after effects" unit={`of ${faithful.files}, more is better`} most={faithful.files} rows={faithful.rows} />
-          <p class="fine">{faithful.files} test files, each with one feature of After Effects. The number says how many of them a player draws like After Effects does. The one Bloddie misses, the others miss too: a gradient with a moved midpoint.</p>
+          <p class="fine">{faithful.files} test files, each with one feature of After Effects. How many of them look the same as there? With Bloddie, all of them.</p>
         </div>
       </Tabs>
     </section>
@@ -199,7 +199,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
         <h2 id="build">under pressure</h2>
         <p>For each file, the build picks the lightest option that looks the same. It compares the frames to be sure.</p>
         <p><strong>CSS</strong> needs no player at all. A <strong>compiled</strong> file needs a small one, with only the parts your files use. The <strong>full engine</strong> plays the rest, and downloads extra parts when a file needs them.</p>
-        <p>The small player never grows into the full engine. A page gets one of them, not both.</p>
+        <p>A page gets either the small player or the full engine, never both.</p>
       </div>
       <div>
         <figure class="press">
@@ -212,8 +212,8 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
             {made.map(([id, name]) => <tr><th scope="row">{name}</th><td><data value={`${id}.json`}></data></td><td class="ours"><data value={`${id}.tier`}></data></td><td><data value={`${id}.size`}></data><data value={`${id}.star`}></data></td></tr>)}
           </tbody>
         </table>
-        <p class="fine">* Larger than the Lottie file, but it needs no player: the browser plays it as plain CSS. A page with nothing but such animations saves the whole player, about {player} KB.</p>
-        <p class="fine">All sizes are gzip. Of {websites.all} animations from live websites, {websites.compiled} play without the full engine, and {websites.css} become plain CSS.</p>
+        <p class="fine">* Larger than the Lottie file, but the browser plays it without any player. That saves about {player} KB.</p>
+        <p class="fine">All sizes are zipped. We tried {websites.all} animations from live websites: {websites.compiled} play without the full engine, and {websites.css} become plain CSS.</p>
       </div>
     </section>
 

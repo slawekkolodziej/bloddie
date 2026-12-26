@@ -31,6 +31,8 @@ Short sentences that somebody understands who has never heard of Bloddie, with c
 - *flow*: the main thread. A heavy script *clogs* it.
 - *medicine* and *placebo*: Bloddie and lottie-web in the trial. The drawings in the dish are *germs*.
 
+Below a chart, in this order: what it shows, what that means for a visitor, and how it was measured. No words that need a second reading, such as *geometric mean* or *median of 7*: those are in `scripts/measure.ts` and the documents.
+
 Blood here is medicine. No vampires, and nothing that goes with them.
 
 ## The trial
