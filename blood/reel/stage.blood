@@ -115,15 +115,24 @@ pub fn Stage.tick(mut s: Stage, now: f64) -> u32 {
 pub fn Stage.render(mut s: Stage, fresh: bool, mut px: [u8], mut rect: [i32]) -> i32 {
     let acts = s.acts()
     if !fresh && !s.dirty && (if acts { !s.acting[0].moved(s.runner) } else { s.frame() == s.drawn }) { return 0 }
-    if rect.len() < 4 || px.len() != s.width.to_u64() * s.height.to_u64() * 4 { return BAD_ARGUMENT }
+    if rect.len() < 4 || (!prog.SHEET && px.len() != s.width.to_u64() * s.height.to_u64() * 4) { return BAD_ARGUMENT }
     s.dirty = false
     s.drawn = s.frame()
     if acts { s.acting[0].shown(s.runner) } else { s.runner.pose(s.program, 0, s.drawn, 1.0) }
     s.runner.run(s.program, s.mat, s.width, s.height, mut s.list)
+    if prog.SHEET { return 1 }
     let d = s.renderer.render(mut s.surface, s.list, mut px, fresh)
     let area = [d.x, d.y, d.w, d.h]
     for i in 0..4u64 { rect[i] = area[i].to_i32() }
     if d.is_empty() { 0 } else { 1 }
+}
+
+/// What there is to draw, if there is room, and how many words that takes.
+pub fn Stage.sheet(mut s: Stage, mut out: [u32]) -> i32 {
+    if !prog.SHEET { return BAD_ARGUMENT }
+    let words = s.runner.sheet.words.view_of()
+    if out.len() >= words.len { for i in 0..words.len { out[i] = words[i] } }
+    words.len.to_i32()
 }
 
 pub fn Stage.names(s: Stage) -> i32 { if states.BUILT && !s.acting.is_empty() { s.acting[0].table.names.len().to_i32() } else { 0 } }

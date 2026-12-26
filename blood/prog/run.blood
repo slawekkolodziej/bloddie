@@ -40,12 +40,14 @@ pub struct Runner {
     /// Where in it the drawing is that is explained, and how far its dashes are shifted.
     priv seat: u32
     priv shift: f32
+    /// For [[SHEET]].
+    pub sheet: Sheet
 }
 
 pub fn Runner.new(p: Program) -> Runner {
     let r = Runner {
         regs: p.regs.clone(), shapes: [], kept: [], joints: [], next: geom.Path.new(), work: geom.Scratch.new(), mats: [], dash: [], open: [], clips: []
-        paint: .Solid { color: dlist.Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 } }, plain: false, makers: Map.new(), code: [], seat: 0, shift: 0.0
+        paint: .Solid { color: dlist.Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 } }, plain: false, makers: Map.new(), code: [], seat: 0, shift: 0.0, sheet: Sheet.new()
     }
     for x in p.paths {
         let path = geom.Path.new()
@@ -81,6 +83,7 @@ pub fn Runner.run(mut r: Runner, p: Program, view: geom.Mat, width: u32, height:
     r.clips.clear()
     r.clips.push(if r.plain { WHOLE } else { geom.Rect { x0: 0.0, y0: 0.0, x1: width.to_f32(), y1: height.to_f32() } })
     r.work.room = ROOM
+    if SHEET { r.sheet.words.clear() }
     let (at, lines) = (0u64, 0u64)
     let end = p.code.len()
     while at < end {
@@ -117,9 +120,9 @@ pub fn Runner.run(mut r: Runner, p: Program, view: geom.Mat, width: u32, height:
             ALONG => { if dlist.built(dlist.LINES) { r.settle(v[1]); let m = seat(r.shapes[v[1]].path, r.f(v[2]), mut r.work); r.set_mat(v[0], m) } }
             SOLID => r.paint = .Solid { color: unpacked(faded(r.regs[v[0]], r.f(v[1]))) }
             LINEAR | RADIAL => { if dlist.built(dlist.RAMPS) { r.ramp(op == RADIAL, v, mut out) } }
-            FILL => r.fill(view, v, mut out)
-            STROKE => { if dlist.built(dlist.LINES) { r.stroke(view, v, lines, mut out); lines += 1 } }
-            CLIP => {
+            FILL => { if SHEET { r.note_fill(view, v, out) } else { r.fill(view, v, mut out) } }
+            STROKE => if SHEET { r.note_line(view, v, out) } else { if dlist.built(dlist.LINES) { r.stroke(view, v, lines, mut out); lines += 1 } }
+            CLIP => if SHEET { r.note_clip(view, v); r.open.push(true); r.clips.push(r.shown()) } else {
                 let m = view.mul(r.mat(v[1]))
                 let from = mark(out)
                 if r.shapes[v[0]].trim is .Some(_) { r.settle(v[0]) }
@@ -129,7 +132,7 @@ pub fn Runner.run(mut r: Runner, p: Program, view: geom.Mat, width: u32, height:
             FRAME => r.frame(view, v, mut out)
             UNCLIP => if !r.open.is_empty() {
                 let _ = r.clips.pop() ?? WHOLE
-                if r.open.pop() ?? false { out.ops.push(.PopClip) }
+                if r.open.pop() ?? false { if SHEET { r.sheet.words.push(NOTE_END) } else { out.ops.push(.PopClip) } }
             }
             SKIP => { if r.regs[v[0]] == 0 { at = std.num.min(at + v[1].to_u64(), end) } }
             _ => {}
@@ -194,7 +197,7 @@ priv fn Runner.cut(mut r: Runner, i: u32, t: Trim) {
 }
 
 /// Does what waits, for whoever wants the path as it is.
-priv fn Runner.settle(mut r: Runner, i: u32) {
+pub fn Runner.settle(mut r: Runner, i: u32) {
     if r.shapes[i].trim is .Some(t) {
         r.cut(i, t)
         std.mem.swap(mut r.shapes[i].path, mut r.next)
@@ -392,6 +395,14 @@ priv fn Runner.frame(mut r: Runner, view: geom.Mat, v: [u32], mut out: dlist.Lis
         rewind(mut out, from)
         r.clips.push(all)
         r.open.push(false)
+        return
+    }
+    if SHEET {
+        rewind(mut out, from)
+        for x in [NOTE_BOX, r.regs[v[0]], r.regs[v[1]]] { r.sheet.words.push(x) }
+        r.sheet.mat(view)
+        r.clips.push(all)
+        r.open.push(true)
         return
     }
     r.clip(from, .NonZero, mut out)

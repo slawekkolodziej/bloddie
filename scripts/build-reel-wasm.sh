@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds blood/reel into FILE with some parts of the rasterizer, as build-tiny-wasm.sh does blood/tiny:
-# build-reel-wasm.sh FILE [live] [acts] [PART...]. With `live` it takes .riv files and translates them itself, and with `acts` it
-# has state machines.
+# build-reel-wasm.sh FILE [sheet] [live] [acts] [PART...]. With `sheet` the browser draws, and nothing here does. With `live` it takes .riv
+# files and translates them itself, and with `acts` it has state machines.
 set -eu
 out=$(realpath -m "$1"); shift
 cd "$(dirname "$0")/.."
@@ -9,6 +9,8 @@ here=$PWD
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/bloddie.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 built=0
+sheet=false
+if [ "${1:-}" = sheet ]; then sheet=true; shift; set -- "$@" LINES RAMPS; fi
 live=
 if [ "${1:-}" = live ]; then live=1; shift; fi
 acts=false
@@ -24,6 +26,7 @@ fi
 sed -i.old "s/^pub const BUILT: u32 = .*/pub const BUILT: u32 = $built/" "$tmp/blood/dlist/dlist.blood"
 grep -qxF "pub const BUILT: u32 = $built" "$tmp/blood/dlist/dlist.blood"
 sed -i.old "s/^pub const BUILT: bool = .*/pub const BUILT: bool = $acts/" "$tmp/blood/states/table.blood"
+sed -i.old "s/^pub const SHEET: bool = .*/pub const SHEET: bool = $sheet/" "$tmp/blood/prog/sheet.blood"
 (cd "$tmp" && BLOOD_CC="$here/scripts/cc-wasm.sh" blood build reel --release --opt z --symbols \
   --target wasm32-unknown-unknown --emit cdylib -o "$tmp/raw.wasm") > "$tmp/log" || { cat "$tmp/log"; exit 1; }
 wasm-opt --mvp-features --enable-simd --enable-bulk-memory --enable-bulk-memory-opt --enable-nontrapping-float-to-int \

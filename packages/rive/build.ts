@@ -21,6 +21,9 @@ for (const [name, parts] of Object.entries(SHAPES)) {
   // With state machines.
   BUILDS[`acts-${name}`] = ['acts', ...parts]
 }
+// Where the browser draws, on a 2D canvas.
+BUILDS['reel-sheet'] = ['sheet']
+BUILDS['acts-sheet'] = ['sheet', 'acts']
 for (const name of ['drawings', 'all']) BUILDS[`live-${name}`] = ['live', 'acts', ...SHAPES[name]!]
 
 const player = here('../player/src')
@@ -44,20 +47,21 @@ const replace = (files: Record<string, string>): Plugin => ({
 
 mkdirSync(here('dist'), { recursive: true })
 for (const name of ['page.js', 'raster.js']) copyFileSync(tiny + name, here(`dist/${name}`))
-const worker = (name: string, engine: string) => build({
+const worker = (name: string, engine: string, animation = 'src/animation.ts') => build({
   ...common, entryPoints: { [name]: `${player}/worker/main.ts` },
-  plugins: [replace({ 'engine.ts': `src/${engine}`, 'load.ts': 'src/load.ts', 'animation.ts': 'src/animation.ts' })],
+  plugins: [replace({ 'engine.ts': `src/${engine}`, 'load.ts': 'src/load.ts', 'animation.ts': animation })],
 })
 await Promise.all([
   worker('acts', 'acting.ts'),
   worker('live', 'engine.ts'),
+  worker('canvas', 'canvas.ts', '../tiny/src/painter.ts'),
   build({
     ...common, entryPoints: { 'page-acts': '../tiny/src/page.ts' }, alias: { 'bloddie/element': `${player}/element.ts` },
     plugins: [replace({ 'index.js': '../player/src/index.ts', 'interact.js': '../player/src/interact.ts', 'download.ts': '../tiny/src/download.ts', 'sound.js': '', 'svg.js': '' })],
   }),
 ])
 if (!process.argv.includes('--js')) await Promise.all(Object.entries(BUILDS).map(([name, parts]) => promisify(execFile)(here('../../scripts/build-reel-wasm.sh'), [here(`dist/${name}.wasm`), ...parts])))
-for (const name of ['page.js', 'raster.js', 'page-acts.js', 'acts.js', 'live.js', ...Object.keys(BUILDS).map((name) => `${name}.wasm`)]) {
+for (const name of ['page.js', 'raster.js', 'page-acts.js', 'acts.js', 'live.js', 'canvas.js', ...Object.keys(BUILDS).map((name) => `${name}.wasm`)]) {
   const data = readFileSync(here(`dist/${name}`))
   console.log(`${name.padEnd(20)} ${data.length} bytes, ${gzipSync(data, { level: 9 }).length} gzip, ${brotliCompressSync(data).length} brotli`)
 }

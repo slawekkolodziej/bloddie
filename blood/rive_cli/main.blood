@@ -113,6 +113,7 @@ priv fn run(argv: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } f
     }
     if command == "still" { return say(still_of(p)?)? }
     if command == "parts" { return say(parts_of(p))? }
+    if command == "facts" { return say(facts_of(p))? }
     if command == "pace" && argv.len() == 5 { return say(pace(p, number(argv[4])?))? }
     if command == "css" { return say(css_of(p, "r")?)? }
     if command == "list" { return say(prog.show(p))? }

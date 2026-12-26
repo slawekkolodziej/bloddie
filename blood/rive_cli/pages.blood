@@ -63,3 +63,31 @@ priv fn parts_of(p: prog.Program) -> str {
     if blends { s.push(" LAYERS FX") }
     s
 }
+
+/// What decides whether the browser's canvas can draw it, as `canvasProblem` in packages/core/src/compiled.ts names it: the most of anything
+/// that one of some pictures has, evenly over the first clip. `area` is how many canvases get painted.
+priv fn facts_of(p: prog.Program) -> str {
+    let (view, w, h) = view_of(p, still.SIDE)
+    let (r, l) = (prog.Runner.new(p), dlist.List.new())
+    let (blend, clip, draw, area) = (0u32, 0u32, 0u32, 0.0f32)
+    for i in 0..9u32 {
+        if !p.clips.is_empty() {
+            let c = p.clips[0]
+            r.pose(p, 0, c.start + (c.end - c.start) * i.to_f32() / 8.0, 1.0)
+        }
+        r.run(p, view, w, h, mut l)
+        let (clips, draws, paint) = (0u32, 0u32, 0.0f32)
+        for op in l.ops.view_of() {
+            if op is .PushClip { .. } { clips += 1 }
+            if op is .Fill { bounds, blend: b, .. } {
+                draws += 1
+                paint += geom.max(bounds.x1 - bounds.x0, 0.0) * geom.max(bounds.y1 - bounds.y0, 0.0)
+                if b != .Normal { blend = 1 }
+            }
+        }
+        clip = std.num.max(clip, clips)
+        draw = std.num.max(draw, draws)
+        area = geom.max(area, paint / (w * h).to_f32())
+    }
+    "{\"blend\":$blend,\"clip\":$clip,\"draw\":$draw,\"area\":$area}"
+}

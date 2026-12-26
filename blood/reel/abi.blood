@@ -44,7 +44,7 @@ pub fn tn_unload(h: u64) {
 @export("tn_image")
 pub fn tn_image(h: u64, index: u32, width: u32, height: u32, rgba: [u8]) -> i32 {
     with_stage(h) { mut s =>
-        s.surface.set_image(index, width, height, rgba)
+        if dlist.built(dlist.PIXELS) { s.surface.set_image(index, width, height, rgba) }
         0
     }
 }
@@ -80,6 +80,10 @@ pub fn tn_tick(h: u64, now_ms: f64, mut out: [f32]) -> i32 {
 /// anything did, or whether anybody else has to draw.
 @export("tn_render")
 pub fn tn_render(h: u64, fresh: u32, mut px: [u8], mut rect: [i32]) -> i32 { with_stage(h) { mut s => s.render(fresh != 0, mut px, mut rect) } }
+
+/// For where the browser draws: what the last picture is made of, as `prog.Sheet` writes it, if there is room. Answers how many words that takes.
+@export("tn_sheet")
+pub fn tn_sheet(h: u64, mut out: [u32]) -> i32 { with_stage(h) { mut s => s.sheet(mut out) } }
 
 /// Its state machine. `op`: 1 starts it over, so that nothing moves by itself if `a` is not 0, and answers which kinds of pointer events it needs, as bits:
 /// down, up, moves, entering and leaving. 2 stops it. 3 sets input `a` to `b`. 4 takes what it has to say, four numbers each, and answers how
