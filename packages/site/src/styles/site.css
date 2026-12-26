@@ -16,6 +16,7 @@ h1, h2, h3 { font: inherit }
 h2 { font-size: 19px; text-transform: uppercase; letter-spacing: .1em; margin-bottom: 14px }
 a { color: var(--red); text-underline-offset: 4px; text-decoration-thickness: 1px; text-decoration-color: var(--dark) }
 a:hover { color: var(--bone); text-decoration-color: var(--red) }
+a.out { white-space: nowrap }
 a.out::after { content: ""; display: inline-block; width: 9px; height: 9px; margin-left: 6px; background: currentColor; clip-path: polygon(18% 0, 100% 0, 100% 82%, 82% 82%, 82% 31%, 13% 100%, 0 87%, 69% 18%, 18% 18%) }
 strong { font-weight: 400; color: var(--bone) }
 em { font-style: normal; font-weight: 600; font-size: 14px; text-transform: uppercase; letter-spacing: .02em; color: var(--ink); background: var(--rough) 0 0 / 100% 100% no-repeat; padding: 2px 8px; white-space: nowrap; position: relative }
