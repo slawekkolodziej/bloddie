@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs"
+import { mkdirSync, statSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -13,6 +13,15 @@ export const OUT = join(PACKAGE, "dist")
 export function ensureDir(dir: string): string {
   mkdirSync(dir, { recursive: true })
   return dir
+}
+
+/** Paths out of animations can be anything: empty, a folder, or a whole picture and too long for a name. */
+export function isFile(path: string): boolean {
+  try {
+    return statSync(path).isFile()
+  } catch {
+    return false
+  }
 }
 
 /** The engine with its modules in one file, which `pnpm build:wasm` makes besides the shipped ones. */

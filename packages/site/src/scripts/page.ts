@@ -99,10 +99,10 @@ async function assign(group: string) {
   if (group === 'placebo') {
     if (placebo) return
     clog.disabled = true
-    clogged.textContent = 'loading lottie-web …'
+    clogged.textContent = 'Loading lottie-web …'
     try {
       placebo = await (await import('./placebo.ts')).give(germs)
-      clogged.textContent = 'now lottie-web draws the germs. clog the main thread again.'
+      clogged.textContent = 'Now lottie-web draws the germs. Clog the main thread again.'
     } catch {
       clogged.textContent = 'lottie-web could not be loaded.'
       return assign('medicine')
@@ -110,7 +110,7 @@ async function assign(group: string) {
   } else {
     placebo?.end()
     placebo = undefined
-    clogged.textContent = 'bloddie draws the germs again.'
+    clogged.textContent = 'Bloddie draws the germs again.'
   }
   dish.classList.toggle('control', !!placebo)
   germs.forEach((germ) => only(germ.player, !placebo))
@@ -133,10 +133,10 @@ clog.onclick = async () => {
   }
   const item = placebo?.items[index], hear = (event: Event) => note((event as CustomEvent<number>).detail)
   const stop = item ? item.addEventListener('enterFrame', ({ currentTime }) => note(currentTime)) : (germ.addEventListener('frame', hear), () => germ.removeEventListener('frame', hear))
-  clogged.textContent = 'taking the pulse first …'
+  clogged.textContent = 'Taking the pulse first …'
   await wait(1000)
   const rate = (drawn.length - 1) / time, begin = time, from = performance.now()
-  clogged.textContent = 'clogged.'
+  clogged.textContent = 'Clogged.'
   // Until that text is there. Firefox often stops the canvases of workers for good if a page gets stuck right after a click.
   await wait(60)
   const start = performance.now(), before = time
@@ -154,7 +154,7 @@ clog.onclick = async () => {
   const longest = Math.max(...gaps, behind > 0.1 ? behind : 0), frames = drawn.filter((it) => it > before + EDGE && it < before + long - EDGE).length
   const group = placebo ? 'placebo' : 'medicine', cells = trial.querySelectorAll(`[data-group=${group}] td`)
   ;[`${Math.round(rate)} fps`, `${Math.round(frames / (long - 2 * EDGE))} fps`, longest < 1 ? `${Math.round(longest * 1000)} ms` : `${longest.toFixed(1)} s`].forEach((text, i) => { cells[i]!.textContent = text })
-  clogged.textContent = `the main thread was clogged for ${long.toFixed(1)} s. in that time, ${placebo ? 'lottie-web' : 'bloddie'} drew ${frames} frames.${placebo ? '' : ' now try the placebo.'}`
+  clogged.textContent = `The main thread was clogged for ${long.toFixed(1)} s. In that time, ${placebo ? 'lottie-web' : 'Bloddie'} drew ${frames} frames.${placebo ? '' : ' Now try the placebo.'}`
   clog.disabled = false
 }
 // Its clock stops with it. That is all it is there for.

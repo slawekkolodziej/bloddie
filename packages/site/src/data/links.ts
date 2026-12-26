@@ -1,5 +1,4 @@
-/** Fill these in on the day it is out: the page changes what it says about installing, and shows the links. */
+/** Fill this in on the day it is public, and the page shows the link. */
 export const repository = ''
-export const published = false
 
 export const blood = 'https://blood-lang.org'

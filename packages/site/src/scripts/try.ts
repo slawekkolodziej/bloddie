@@ -8,7 +8,7 @@ const bed = by('bed'), said = by('said'), frame = by<HTMLInputElement>('frame'),
 
 async function admit(file: File) {
   said.textContent = ''
-  if (file.size > 60e6) return void (said.textContent = 'that is too much blood. up to 60 MB, please.')
+  if (file.size > 60e6) return void (said.textContent = 'That is too much blood. Up to 60 MB, please.')
   by('name').textContent = file.name
   patient.removeAttribute('width')
   patient.removeAttribute('height')
@@ -27,9 +27,12 @@ patient.addEventListener('ready', (event) => {
   const { width, height, duration, frameRate, firstFrame, lastFrame, warnings } = (event as CustomEvent<AnimationInfo>).detail
   by('info').textContent = `${width} × ${height}, ${duration.toFixed(1)} s, ${Math.round(frameRate)} fps`
   Object.assign(frame, { min: firstFrame, max: lastFrame })
-  if (warnings.length) said.textContent = `it plays, but: ${warnings.join(', ')}.`
+  const others = warnings.filter((it) => !/^Image \d+ was skipped/.test(it)), images = warnings.length - others.length
+  // Most often they are files next to it, which this page cannot know.
+  if (images) others.push(`${images === 1 ? 'an image' : `${images} images`} could not be loaded. A .lottie file, or a JSON with images inside, has them all`)
+  if (others.length) said.textContent = `It plays, but: ${others.join(', ')}.`
 })
-patient.addEventListener('error', (event) => { said.textContent = `no luck: ${(event as CustomEvent<Error>).detail.message}` })
+patient.addEventListener('error', (event) => { said.textContent = `No luck: ${(event as CustomEvent<Error>).detail.message}` })
 patient.addEventListener('frame', (event) => { if (document.activeElement !== frame || playing) frame.value = `${(event as CustomEvent<number>).detail}` })
 toggle.onclick = () => play(!playing)
 frame.oninput = () => { play(false); patient.player?.seek(Number(frame.value)) }
