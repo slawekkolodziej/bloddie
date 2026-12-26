@@ -1,6 +1,7 @@
 import { dirname, join } from "node:path"
-import type { CanvasKit as Kit } from "canvaskit-wasm"
+import type { CanvasKit as Kit, Image } from "canvaskit-wasm"
 import canvaskit from "canvaskit-wasm/full"
+import type { Size } from "./corpus.ts"
 import type { EngineImage, ImageWant } from "./engine.ts"
 import { packageFile } from "./oracles.ts"
 
@@ -46,6 +47,34 @@ export async function decodeImage(bytes: Uint8Array, { shown, declared }: ImageW
   const rgba = surface.getCanvas().readPixels(0, 0, straight(k, w, h)) as Uint8Array
   surface.delete()
   return { w, h, rgba }
+}
+
+/**
+ * The picture at a `detail`th of its size, as PNG. Averages colors as they are blended, in sRGB with premultiplied
+ * alpha, so that a pixel gets what the shapes in it cover.
+ */
+export async function averaged(image: Image, { w, h }: Size, detail: number): Promise<Uint8Array> {
+  const k = await skia()
+  const [width, height] = [w * detail, h * detail]
+  if (image.width() !== width || image.height() !== height) throw new Error(`drew ${image.width()}x${image.height()} instead of ${width}x${height}`)
+  const large = image.readPixels(0, 0, { ...straight(k, width, height), alphaType: k.AlphaType.Premul }) as Uint8Array
+  const sums = new Uint32Array(w * h * 4)
+  for (let y = 0, i = 0; y < height; y++) {
+    const row = Math.floor(y / detail) * w * 4
+    for (let x = 0; x < width; x++, i += 4) {
+      const to = row + Math.floor(x / detail) * 4
+      for (let c = 0; c < 4; c++) sums[to + c]! += large[i + c]!
+    }
+  }
+  const rgba = new Uint8Array(sums.length)
+  const full = 255 * detail * detail
+  for (let i = 0; i < sums.length; i += 4) {
+    const alpha = sums[i + 3]!
+    if (!alpha) continue
+    for (let c = 0; c < 3; c++) rgba[i + c] = Math.min(255, Math.round((sums[i + c]! * 255) / alpha))
+    rgba[i + 3] = Math.max(1, Math.round((alpha * 255) / full))
+  }
+  return encodePng(rgba, w, h)
 }
 
 export async function encodePng(rgba: Uint8Array, w: number, h: number): Promise<Uint8Array> {

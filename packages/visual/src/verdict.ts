@@ -1,9 +1,9 @@
 import { join } from "node:path"
 import type { CorpusFile, Shot } from "./corpus.ts"
 import { EXPRESSION, LEGACY_COLORS, PATH_IN_DEPTH, PREPARED } from "./features.ts"
-import { ORACLES, type OracleName, type Renderer, RENDERERS, rendering, type Rendering } from "./oracles.ts"
+import { DETAILED, ORACLES, type OracleName, type Renderer, RENDERERS, rendering, type Rendering } from "./oracles.ts"
 import { CORPUS, ensureDir, OUT } from "./paths.ts"
-import { type ScoreJob, type Scores, scoreAll } from "./score.ts"
+import { type Pair, type ScoreJob, type Scores, scoreAll } from "./score.ts"
 
 /** Up to this two renderings count as the same picture. See README.md for how these were chosen. */
 const LIMIT = { wrong: 1, peak: 60, mean: 2.5 }
@@ -57,6 +57,8 @@ interface Candidate {
 
 const ENGINE = "engine"
 const AE = "after-effects"
+/** After the name of an oracle: its picture drawn large and averaged. */
+const EXACT = " exact"
 
 export async function judgeAll(files: CorpusFile[], engine: Renderer | undefined, processes: number): Promise<FileResult[]> {
   const jobs: { file: number; frame: number; names: string[]; ae: boolean; area: number; job: ScoreJob }[] = []
@@ -77,17 +79,40 @@ export async function judgeAll(files: CorpusFile[], engine: Renderer | undefined
   })
   const scores = await scoreAll(jobs.map((j) => j.job), (i) => jobs[i].area, processes)
   const perFile = files.map((): Scored[] => [])
-  jobs.forEach((j, i) => perFile[j.file].push({ ...j, scores: scores[i] }))
+  jobs.forEach((j, i) => perFile[j.file].push({ ...j, images: Object.fromEntries(j.names.map((n, k) => [n, j.job.images[k]])), ...oncePerOracle(j.names, scores[i]) }))
   return files.map((file, i) => judge(file, engine, perFile[i]))
 }
 
-type Scored = { frame: number; names: string[]; ae: boolean; job: ScoreJob; scores: Scores }
+type Scored = { frame: number; names: string[]; ae: boolean; images: Record<string, string>; job: ScoreJob; scores: Scores }
+
+/**
+ * Counts the two pictures of an oracle as one: a frame is as far from it as from the closer of them. Oracles are
+ * compared like with like.
+ */
+function oncePerOracle(names: string[], { ink, pairs }: Scores): { names: string[]; scores: Scores } {
+  const exact = (i: number) => names[i].endsWith(EXACT)
+  const plain = names.filter((n) => !n.endsWith(EXACT))
+  const base = (i: number) => plain.indexOf(names[i].replace(EXACT, ""))
+  const twofold = (i: number) => names.includes(names[i] + EXACT) || exact(i)
+  const closest = new Map<string, Pair>()
+  for (const pair of pairs) {
+    if (twofold(pair.a) && twofold(pair.b) && exact(pair.a) !== exact(pair.b)) continue
+    const p = { ...pair, a: base(pair.a), b: base(pair.b) }
+    const known = closest.get(`${p.a}/${p.b}`)
+    if (!known || badness(p) < badness(known)) closest.set(`${p.a}/${p.b}`, p)
+  }
+  return { names: plain, scores: { ink: ink.filter((_, i) => !exact(i)), pairs: [...closest.values()] } }
+}
 
 /** Renderings worth comparing. An oracle that threw while drawing left half a picture. */
 function usable(file: CorpusFile, shot: Shot, engine: Renderer | undefined): Candidate[] {
-  const all: [string, Rendering | undefined][] = ORACLES.map((o) => [o, rendering(RENDERERS[o], file, shot.size)])
+  const all: [string, Rendering | undefined][] = ORACLES.flatMap((o) => [
+    [o, rendering(RENDERERS[o], file, shot.size)],
+    [o + EXACT, rendering(DETAILED[o], file, shot.size)],
+  ])
   if (engine) all.unshift([ENGINE, rendering(engine, file, shot.size)])
-  return all.flatMap(([name, r]) => (r?.status === "ok" && !brokeWhileDrawing(r) ? [{ name, image: r.image }] : []))
+  const found = all.flatMap(([name, r]) => (r?.status === "ok" && !brokeWhileDrawing(r) ? [{ name, image: r.image }] : []))
+  return found.filter(({ name }) => !name.endsWith(EXACT) || found.some((c) => c.name + EXACT === name))
 }
 
 const brokeWhileDrawing = (r: Rendering) => r.warnings.some((w) => w.startsWith("renderFrameError"))
@@ -127,7 +152,7 @@ function judge(file: CorpusFile, engine: Renderer | undefined, scored: Scored[])
     size: file.shot.size,
     frames: main.map((s) => ({
       frame: s.frame,
-      images: Object.fromEntries(s.names.map((n, i) => [n, s.job.images[i]])),
+      images: s.images,
       heatmap: s.job.heatmap,
       score: round(Math.min(...s.scores.pairs.filter((p) => s.names[p.a] === ENGINE && judges.includes(s.names[p.b] as OracleName)).map(badness))),
     })),

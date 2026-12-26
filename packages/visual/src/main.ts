@@ -6,7 +6,7 @@ import { parseArgs } from "node:util"
 import { compareToBaseline, updateBaseline } from "./baseline.ts"
 import { listCorpus } from "./corpus.ts"
 import { writeHtml } from "./html.ts"
-import { ORACLES, type Renderer, RENDERERS, renderMissing } from "./oracles.ts"
+import { DETAILED, dropOldVersions, ORACLES, type Renderer, RENDERERS, renderMissing } from "./oracles.ts"
 import { ENGINE_WASM, ensureDir, OUT, ROOT } from "./paths.ts"
 import { buildScorer } from "./score.ts"
 import { printReport, printTotals } from "./table.ts"
@@ -71,7 +71,8 @@ async function main(): Promise<number> {
   const pool = { workers, timeoutMs: 60_000, retry: options.retry }
   buildScorer()
   const engine = options.oracles ? undefined : prepareEngine()
-  for (const oracle of ORACLES) await renderMissing(RENDERERS[oracle], files, pool)
+  for (const oracle of ORACLES) for (const renderer of [RENDERERS[oracle], DETAILED[oracle]]) await renderMissing(renderer, files, pool)
+  dropOldVersions()
   if (engine) await renderMissing(engine, files, { ...pool, timeoutMs: 20_000 })
 
   const results = await judgeAll(files, engine, workers)
