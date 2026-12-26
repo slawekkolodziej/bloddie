@@ -126,6 +126,14 @@ pub fn GlyphBank.supply(mut b: GlyphBank, slot: u32, width: u32, height: u32, co
     if fits { .Some(s.to_u32()) } else { .None }
 }
 
+/// The font and the text of picture `at`, and what makes a length in it one at size 1. Its line, if it is drawn with one, adds the
+/// last number on each side. `.None` if there was a picture of that text before.
+pub fn GlyphBank.about(b: GlyphBank, at: u32) -> Option<(u32, [u8], f32, f32)> {
+    let s = b.shots[at.to_u64()]
+    let e = s.entry.to_u64()
+    if s.next == model.NONE { .Some((b.entries[e].font, b.entries[e].text.view_of(), 1.0 / s.size, s.stroke * 0.5)) } else { .None }
+}
+
 /// The entry for `text`, made if need be. `NONE` when the bank is full.
 priv fn glyph_entry(mut b: GlyphBank, font: u32, text: [u8]) -> u32 {
     let h = mix(font.to_u64(), text.len())

@@ -142,7 +142,7 @@ priv fn place_at(s: parse.Sounds, v: parse.Voice, decibels: bool, frame: f32) ->
 /// them into the sound, which is in decibels: 0 is as loud as it was, and what is less is below it. No percent is.
 priv fn gain_at(comp: model.Comp, level: model.Prop, decibels: bool, t: f32) -> f32 {
     let x = num_at(comp, level, t, 100.0)
-    unit(if decibels { std.f32.exp2(x / 6.0206) } else { x * 0.01 })
+    unit(if decibels { geom.exp2(x / 6.0206) } else { x * 0.01 })
 }
 
 priv fn is_ever_negative(comp: model.Comp, p: model.Prop) -> bool {

@@ -188,3 +188,45 @@ test('states whose segments follow each other sound like one', async ({ stand, p
   const tape = await taped(page)
   expect(steady(tape)).toEqual([])
 })
+
+test('states that are slower and slower keep the place and what sounds', async ({ stand, page }) => {
+  const speeds = [1, 0.85, 0.7, 0.5, 0.35, 0.2]
+  const file = zip({
+    'manifest.json': JSON.stringify({ version: '2', generator: 'x', animations: [{ id: 'a' }], stateMachines: [{ id: 'm' }] }),
+    'a/a.json': JSON.stringify({ ...sounding(tone(20), { op: 1200 }), op: 1200, markers: [{ cm: 'all', tm: 0, dr: 1200 }] }),
+    's/m.json': JSON.stringify({
+      initial: 's0', inputs: [{ type: 'Event', name: 'tired' }],
+      states: speeds.map((speed, i) => ({ type: 'PlaybackState', name: `s${i}`, animation: '', segment: 'all', autoplay: true, loop: true, speed, transitions: speeds[i + 1] ? [{ type: 'Transition', toState: `s${i + 1}`, guards: [{ type: 'Event', inputName: 'tired' }] }] : [] })),
+    }),
+  })
+  await stand.open({ real: true })
+  await page.evaluate((file) => {
+    const canvas = document.body.appendChild(document.createElement('canvas'))
+    canvas.style.cssText = 'width:100px;height:100px'
+    window.players.push(new window.bloddie.Player(canvas, { src: Uint8Array.from(atob(file), (it) => it.charCodeAt(0)), sound: true, stateMachine: true }))
+  }, file.toString('base64'))
+  await record(page)
+  const before = await page.evaluate(() => window.given.all)
+  for (const _ of speeds.slice(1)) {
+    await page.evaluate(() => window.players[0]!.stateMachineFireEvent('tired'))
+    await page.waitForTimeout(250)
+  }
+  await page.waitForTimeout(300)
+  const tape = await taped(page)
+  expect(await page.evaluate(() => window.given.all)).toBe(before)
+  const loud = envelope(tape).map((_, i, all) => Math.max(...all.slice(Math.max(0, i - 4), i + 5)))
+  expect(Math.min(...loud)).toBeGreaterThan(0.45)
+  expect(Math.abs(waves(tape).at(-1)![1] / 88 - 1)).toBeLessThan(0.025)
+})
+
+test('after the last of some loops it is quiet', async ({ stand, page }) => {
+  await play(stand, { ...sounding(tone(1), { op: 60 }), op: 60 }, { loop: 4 })
+  await record(page)
+  await page.waitForTimeout(4500)
+  const tape = await taped(page)
+  const all = envelope(tape)
+  const end = all.findIndex((level) => level < 0.45)
+  expect(end * 0.002).toBeGreaterThan(2)
+  expect(end * 0.002).toBeLessThan(4.1)
+  expect(Math.max(...all.slice(end + 30))).toBeLessThan(0.01)
+})

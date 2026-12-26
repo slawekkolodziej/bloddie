@@ -18,7 +18,7 @@ const LATE = 0.25
 /** How long before the first frame that one knows of the picture may have begun. */
 const EARLY = 0.035
 /** Seconds that sound and picture may be apart. Beyond the first, sound gains or loses 1% until that is over, and beyond the second it jumps. */
-const APART = 0.015
+const APART = 0.008
 const LOST = 0.35
 const GAIN = 0.01
 /** While the speed changes anyway nobody hears it if that is more, for about so many seconds. */
@@ -28,6 +28,8 @@ const HURRY = 4
 const FADE = 0.03
 /** What is told to the hardware for a moment that is over comes at some other. */
 const SOON = 0.01
+/** How many comparisons of the two clocks count: those of the last 4 seconds. */
+const READINGS = 16
 /** Audio hardware that runs costs power. */
 const IDLE_MS = 1000
 
@@ -59,13 +61,16 @@ let context: AudioContext | undefined
 let allowed = false
 let tried = false
 let idle: ReturnType<typeof setTimeout> | undefined
+let reader: ReturnType<typeof setTimeout> | undefined
 const sounds = new Set<Sound>()
 
 function open(): AudioContext {
   const it = new AudioContext()
   it.onstatechange = () => {
+    readings.length = 0
     if (it.state !== 'running') return
     allowed = true
+    watch()
     sounds.forEach((sound) => sound.play())
   }
   for (const type of ['mousedown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(type, wake, { capture: true, passive: true })
@@ -83,14 +88,39 @@ function wake() {
   if (!wanted) idle = setTimeout(() => context!.suspend(), IDLE_MS)
 }
 
-/** When something has to start, by the clock of the context, to be heard at `time`, in milliseconds since 1970. */
-function moment(time: number): number {
+/** What `readings` say: seconds from the clock of the page to that of the context, and how long the output takes. */
+const readings: [number, number][] = []
+
+/**
+ * Compares the clocks. That of the context moves in steps, and is read late but never early, so the largest of some
+ * readings is right within a millisecond, and a single one is up to 20 off. It is one for all players, which keeps them
+ * together even where it is wrong.
+ */
+function read() {
   const { currentTime, outputLatency } = context!
   const now = performance.now()
   // Only Safari has no `outputLatency`, and only there the other is right. WebKit elsewhere answers times to come.
   const { contextTime = 0, performanceTime = 0 } = context!.getOutputTimestamp()
   const latency = outputLatency || (performanceTime < now ? currentTime - contextTime - (now - performanceTime) / 1000 : 0)
-  return currentTime + (time - performance.timeOrigin - now) / 1000 - (latency > 0 && latency < 0.5 ? latency : 0)
+  readings.push([currentTime - now / 1000, latency > 0 && latency < 0.5 ? latency : 0])
+  if (readings.length > READINGS) readings.shift()
+}
+
+/** Reads often at first and then now and then, as the clocks drift, and that of the hardware may even stand still for a moment. */
+function watch() {
+  clearTimeout(reader)
+  if (context!.state !== 'running') return
+  const few = readings.length < READINGS
+  read()
+  if (few && readings.length === READINGS) sounds.forEach((sound) => sound.check())
+  reader = setTimeout(watch, few ? 8 : 250)
+}
+
+/** When something has to start, by the clock of the context, to be heard at `time`, in milliseconds since 1970. */
+function moment(time: number): number {
+  if (!readings.length) read()
+  const latency = readings.reduce((sum, it) => sum + it[1], 0) / readings.length
+  return (time - performance.timeOrigin) / 1000 + Math.max(...readings.map((it) => it[0])) - latency
 }
 
 const frameAt = ({ frame, time, speed }: Line, at: number) => frame + (at - time) * speed
@@ -286,9 +316,16 @@ export class Sound {
     // The page was busy for longer than that.
     if (this.#frameAt(currentTime) > until) return this.play()
     this.#all = this.#all.filter(({ end }) => this.#timeOf(end) > currentTime)
-    // The two clocks are never quite the same, and that of the hardware may even stop for a moment.
-    if (Math.abs(frameAt(this.#picture(), currentTime) - frameAt(this.#lines[1], currentTime)) > APART * this.#unit()) this.#bend(this.#anchor!, AHEAD)
-    else this.#go(until, AHEAD)
+    this.check() || this.#go(until, AHEAD)
+  }
+
+  /** Brings sound and picture together if they are apart, and answers whether they were. */
+  check(): boolean {
+    if (!this.#fader) return false
+    const { currentTime } = context!
+    const apart = Math.abs(frameAt(this.#picture(), currentTime) - frameAt(this.#lines[1], currentTime)) > APART * this.#unit()
+    if (apart) this.#bend(this.#anchor!, AHEAD)
+    return apart
   }
 
   /** The anchor by the clock of the context. */

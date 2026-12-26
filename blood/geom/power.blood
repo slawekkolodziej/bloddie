@@ -12,10 +12,34 @@ pub fn power(x: f32, n: f32) -> f32 {
     let f = (m - 1.0) / (m + 1.0)
     let z = f * f
     let log = e.to_f32() + f * (2.885_390_1 + z * (0.961_796_7 + z * (0.577_078_04 + z * 0.412_198_57)))
-    std.f32.exp2(log * n)
+    exp2(log * n)
+}
+
+/// Two to the power `x`, to about 1e-6 of the result, from 2^-126 to 2^127.
+@overflow(wrap)
+pub fn exp2(x: f32) -> f32 {
+    let x = clamp(x, -126.0, 127.0)
+    let whole = x.floor()
+    let u = x - whole
+    std.f32.from_bits((whole.to_i32() + 127).to_u32() << 23)
+        * (1.0 + u * (0.693_153_1 + u * (0.240_153_61 + u * (0.055_826_318 + u * (0.008_989_34 + u * 0.001_877_576_7)))))
 }
 
 /// The angle in radians whose sine is `x`, for `x` in 0..1, to about 1e-4.
 pub fn arc_sine(x: f32) -> f32 {
     std.f32.PI * 0.5 - max(1.0 - x, 0.0).sqrt() * (1.570_728_8 + x * (-0.212_114_4 + x * (0.074_261 - x * 0.018_729_3)))
+}
+
+/// The sine and cosine of `x` radians, to about 1e-6 up to a thousand turns. Always finite, whatever `x` is.
+@overflow(wrap)
+pub fn sin_cos(x: f32) -> (f32, f32) {
+    let k = (x * (2.0 / std.f32.PI) + 0.5).floor()
+    // A quarter turn in two parts, the first with few digits, so that nothing is lost.
+    let r = clamp(x - k * 1.570_312_5 - k * 4.838_267_9e-4, -0.8, 0.8)
+    let z = r * r
+    let s = r + r * z * (-0.166_666_55 + z * (0.008_332_161 - z * 0.000_195_152_96))
+    let c = 1.0 - z * 0.5 + z * z * (0.041_666_646 + z * (-0.001_388_731_6 + z * 0.000_024_433_157))
+    let q = k.to_i32()
+    if q & 1 != 0 { let t = s; s = c; c = -t }
+    if q & 2 != 0 { (-s, -c) } else { (s, c) }
 }

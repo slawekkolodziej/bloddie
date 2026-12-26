@@ -204,3 +204,33 @@ test "a camera scales 3D layers by depth and leaves 2D ones alone" {
     assert bounds_at(l, 0) == mk_rect(0.0, 0.0, 100.0, 100.0)
     assert bounds_at(l, 1) == mk_rect(25.0, 25.0, 75.0, 75.0)
 }
+
+test "a 3D layer seen at an angle converges away from the camera" {
+    let c = mk_comp()
+    let eye = mk_prop(mut c, [50.0, 50.0, -100.0])
+    let cam = mk_layer(mut c, .Camera { perspective: mk_num(mut c, 100.0) })
+    let cam = model.Layer { transform: mk_tr(mut c, model.Transform { pos: eye, ..mk_transform() }), ..cam }
+    let middle = mk_prop(mut c, [50.0, 50.0, 0.0])
+    let leaning = model.Transform { pos: middle, anchor: middle, rot_y: mk_num(mut c, 30.0), ..mk_transform() }
+    let leaning = model.Layer { three_d: true, transform: mk_tr(mut c, leaning), ..mk_solid(mut c, 100.0, 0) }
+    let _ = mk_list(mut c, [cam, leaning])
+    let l = mk_frame(c, 0.0)
+    assert l.fx.len() == 1 && l.fx[0] is .Warp { kind: .Pin, .. }
+    let bounds = bounds_at(l, l.ops.len() - 1)
+    // The far edge is at 125 and the near one, which is outside the picture, at 75.
+    assert bounds == mk_rect(0.0, 0.0, 85.0, 100.0) || bounds == mk_rect(15.0, 0.0, 100.0, 100.0)
+}
+
+test "a map through perspective and its inverse cancel, and nothing comes from behind the camera" {
+    let h = [2.0f32, 0.5, 10.0, 0.0, 3.0, -4.0, 0.002, 0.001, 1.0]
+    let r = mk_rect(10.0, 20.0, 30.0, 40.0)
+    let there = seen_through(h, mk_rect(10.0, 20.0, 10.0, 20.0), 0.001)
+    let back = seen_through(inverse(h), there, 0.001)
+    assert (back.x0 - 10.0).abs() < 1e-3 && (back.y1 - 20.0).abs() < 1e-3
+    assert !seen_through(h, r, 0.001).is_empty()
+    let behind = [1.0f32, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, -1.0]
+    assert seen_through(behind, r, 0.001).is_empty()
+    let half = [1.0f32, 0.0, 0.0, 0.0, 1.0, 0.0, -0.05, 0.0, 1.0]
+    let part = seen_through(half, r, 0.1)
+    assert part.x0 == 20.0 && part.x1 <= 20.0 / 0.05 && part.y1 <= 40.0 / 0.05
+}
