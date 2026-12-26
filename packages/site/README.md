@@ -16,7 +16,7 @@ Build the player and the plugins first: `pnpm build && pnpm build:plugins` in th
 
 ## Where things are
 
-- `animations/` has the scripts that draw. `lottie.ts` knows the format, and each other file draws one animation. `look.sh` shows frames as a picture.
+- `animations/` has the scripts that draw. `lottie.ts` and `riv.ts` know the formats, and each other file draws one animation. `look.sh` shows frames as a picture.
 - `src/anim/` has what they wrote. A build turns it into CSS or compiled files.
 - `src/data/numbers.ts` gets every number that is not measured by the build itself: from the documents in this repository, or from `measured.json`, which `scripts/measure.ts` writes. The build stops if a document does not say it any more, and a test fails if the players have another size than when they were measured. `scripts/weigh.ts` fills in what the build knows.
 - `src/data/links.ts` is empty until there is a repository and a package. `src/data/snippets.ts` has all examples, written for the one package `bloddie`.
@@ -42,6 +42,18 @@ Blood here is medicine. No vampires, and nothing that goes with them.
 The dish can play its drawings with lottie-web instead, and a button clogs the main thread for two seconds. The page counts both alike, in
 `src/scripts/page.ts`: one of the 37 drawings says which frame it draws, and time that is missing between two of those is a stop.
 `src/scripts/placebo.ts` and lottie-web are loaded when somebody asks for them, and never before.
+
+## The sea
+
+The end of the page is a `.riv` file, drawn by `animations/sea.ts` with `riv.ts`, which knows the format. The build compiles it, and its tag is like all others. Its player loads when the sea is within 300 px of the window: 77 KB with the file. A state machine in it follows the pointer: a shark eats that when somebody clicks, and spits out a new one.
+
+`src/scripts/sea.ts` does what only the page can do, and loads then, too:
+
+- It hides the real pointer between the events `caught` and `landed` of the file. The pointer is back sooner when somebody leaves the water or presses a key, and after 2.8 seconds in any case.
+- It tells the sea what happens on the text over the water, and while a finger scrolls. A click on a link stays a click on a link, and text can be selected.
+- It sets the input `finger` for who has no pointer to lose. They get an old one, which sinks.
+
+The picture is 3840 × 650 and is never drawn smaller than that on a wide window, so that the pointer in it is as large as a real one. The upper 60 are behind the section above, as room for the shark's nose, and the lower 140 are behind the text. For less motion there is only the picture, and `sea.ts` is not loaded, since listening to the sea would wake its player.
 
 ## The name
 

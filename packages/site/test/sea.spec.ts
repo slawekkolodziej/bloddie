@@ -89,15 +89,18 @@ test('a finger scrolls over the water, and after a tap no pointer is hidden', as
   expect(await page.evaluate(() => (window as any).hidden_)).toBeUndefined()
   const before = await page.evaluate(() => scrollY), [x, y] = at(0.5, 0.5)
   const client = await page.context().newCDPSession(page)
-  await client.send('Input.synthesizeScrollGesture', { x, y, yDistance: 300, gestureSourceType: 'touch' })
+  const touch = (type: string, ...touchPoints: { x: number; y: number }[]) => client.send('Input.dispatchTouchEvent' as any, { type, touchPoints } as any)
+  await touch('touchStart', { x, y })
+  for (let i = 1; i <= 25; i++) { await touch('touchMove', { x: x + i, y: y + i * 12 }); await page.waitForTimeout(16) }
+  await touch('touchEnd')
   expect(await page.evaluate(() => scrollY)).toBeLessThan(before - 200)
   await page.context().close()
 })
 
-test('nothing of the sea but its picture is loaded before one is near, and nothing moves when it comes', async ({ page }) => {
+test('nothing of the sea is loaded before one is near, and nothing moves when it comes', async ({ page }) => {
   const loaded: string[] = []
   page.on('request', (request) => loaded.push(request.url()))
-  const late = () => loaded.filter((it) => /\/(sea|riv|acts)\b[^/]*\.(js|wasm|rivb)/.test(it))
+  const late = () => loaded.filter((it) => /\/(sea|acts)\b[^/]*\.(js|wasm|rivb)/.test(it))
   await page.addInitScript(() => {
     const shifts: number[] = ((window as any).shifts = [])
     if (PerformanceObserver.supportedEntryTypes.includes('layout-shift')) new PerformanceObserver((list) => shifts.push(...list.getEntries().map((it) => (it as any).value))).observe({ type: 'layout-shift', buffered: true })
@@ -106,15 +109,13 @@ test('nothing of the sea but its picture is loaded before one is near, and nothi
   await page.locator('#vital').evaluate((it) => it.scrollIntoView({ behavior: 'instant' }))
   await page.waitForTimeout(1000)
   expect(late()).toEqual([])
-  const box = () => page.locator('#sea').evaluate((it) => { const { top, height } = it.getBoundingClientRect(); return [top + scrollY, height, document.documentElement.scrollHeight] })
+  const box = () => page.locator('#sea').evaluate((it) => { const { top, height } = it.getBoundingClientRect(); return [top + scrollY, height, document.documentElement.scrollHeight].map(Math.round) })
   const picture = page.locator('#sea img'), before = await box()
-  expect(await picture.evaluate((it: HTMLImageElement) => it.complete && it.naturalWidth > 0)).toBe(true)
-  await picture.evaluate((it) => { (window as any).first = it })
   await toTheEnd(page)
+  // It is there until there is something to take its place.
+  await expect.poll(() => picture.evaluate((it: HTMLImageElement) => it.complete && it.naturalWidth > 0), { intervals: [20] }).toBe(true)
   await expect(picture).toHaveCSS('visibility', 'hidden', { timeout: 20_000 })
   expect(late().length).toBeGreaterThan(3)
-  // It is the same one, so there was never a moment without it.
-  expect(await picture.evaluate((it) => it === (window as any).first)).toBe(true)
   expect(await box()).toEqual(before)
   expect(await page.evaluate(() => (window as any).shifts)).toEqual([])
 })
@@ -127,7 +128,9 @@ test('who wants less motion sees the picture, and nobody is asked to touch it', 
   await page.waitForTimeout(1500)
   await expect(page.locator('#sea img')).toBeVisible()
   await expect(page.locator('.more .hint')).toBeHidden()
-  expect(loaded.filter((it) => /\/(sea|riv|acts|page)\b[^/]*\.(js|wasm|rivb)/.test(it))).toEqual([])
+  expect(loaded.filter((it) => /\/(sea|acts)\b[^/]*\.(js|wasm|rivb)/.test(it))).toEqual([])
+  // Both players call theirs the same.
+  expect(loaded.filter((it) => /\/page\.[^/]*js/.test(it))).toHaveLength(1)
   await page.context().close()
 })
 

@@ -49,7 +49,9 @@ test('every animation plays', async ({ page, browserName }) => {
   for (const player of players) {
     const it = page.locator(player)
     await scrollTo(it)
-    if (browserName === 'firefox' && !(await it.evaluate((element) => 'css' in (element as HTMLElement).dataset))) await draws(it)
+    // A state machine tells about no frames. What it does is in sea.spec.ts.
+    if (player === '#sea') await expect(it.locator('img')).toHaveCSS('visibility', 'hidden', { timeout: 20_000 })
+    else if (browserName === 'firefox' && !(await it.evaluate((element) => 'css' in (element as HTMLElement).dataset))) await draws(it)
     else expect(await moves(page, it), player).toBe(true)
   }
 })
