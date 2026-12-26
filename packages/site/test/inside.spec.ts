@@ -301,13 +301,19 @@ test('on the way to sleep and back the picture never stands still and never jump
     player.stateMachineStop(); player.setSegment(null); player.pause()
     const W = 80, H = 50, small = Object.assign(document.createElement('canvas'), { width: W, height: H }).getContext('2d', { willReadFrequently: true })!
     const refresh = () => new Promise(requestAnimationFrame)
-    const at = async (frame: number) => {
-      player.seek(frame)
-      for (let i = 0; i < 4; i++) await refresh()
-      small.clearRect(0, 0, W, H); small.drawImage(canvas, 0, 0, W, H)
-      return small.getImageData(0, 0, W, H).data
-    }
     const between = (a: Uint8ClampedArray, b: Uint8ClampedArray) => { let sum = 0; for (let i = 0; i < a.length; i += 4) sum += Math.abs(a[i]! - b[i]!); return sum / (W * H) }
+    let picture = new Uint8ClampedArray(W * H * 4)
+    /** The picture of a frame, which is another than the one before, or it has had time enough for that. */
+    const at = async (frame: number) => {
+      const before = picture
+      player.seek(frame)
+      for (let i = 0; i < 30 && !between(before, picture); i++) {
+        await refresh()
+        small.clearRect(0, 0, W, H); small.drawImage(canvas, 0, 0, W, H)
+        picture = small.getImageData(0, 0, W, H).data as typeof picture
+      }
+      return picture
+    }
     /** How much moves in each thirtieth of a second. */
     const moves = async (from: number, to: number) => { const all: number[] = []; let last = await at(from); for (let t = from + 4; t <= to; t += 4) { const next = await at(t); all.push(between(last, next)); last = next }; return all }
     await at(parts['phrase 1']!.start)
