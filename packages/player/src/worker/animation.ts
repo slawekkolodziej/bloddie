@@ -43,6 +43,8 @@ interface Ahead {
 export interface Surface {
   canvas: OffscreenCanvas
   context: OffscreenCanvasRenderingContext2D | undefined
+  /** It is a CPU canvas because it was small in the beginning. */
+  small?: boolean
 }
 
 export class Animation implements Paced {
@@ -474,7 +476,10 @@ export class Animation implements Paced {
     this.drawnAt = part
     const { fit = 'contain', align = [0.5, 0.5], maxPixelRatio = 2, maxPixels = this.most } = this.options
     const [w, h, ratio] = this.target
-    const scale = Math.min(1, maxPixelRatio / ratio, Math.sqrt(maxPixels / (w * h)))
+    // In Safari a small canvas that is enlarged, as by a card that opens, loses frames with more than 2 megapixels. It has
+    // no more when it stands still either: to tell the two apart would take more code than it is worth.
+    const limit = this.steps && this.surface.small ? LARGE : maxPixels
+    const scale = Math.min(1, maxPixelRatio / ratio, Math.sqrt(Math.min(maxPixels, limit) / (w * h)))
     let width = w && h && (Math.round(w * scale) || 1)
     let height = w && h && (Math.round(h * scale) || 1)
     const all = width
@@ -530,8 +535,8 @@ export class Animation implements Paced {
     if (canvas.width !== width) canvas.width = width
     if (canvas.height !== height) canvas.height = height
     // By the size it has with all its pixels, not by the one it begins with. It stays the same kind for good, and a canvas
-    // can be handed over only once. So in Safari a small one that is enlarged later loses frames if it gets very large.
-    surface.context ??= canvas.getContext('2d', { willReadFrequently: this.#large ? cpuAlways : cpuCanvas })!
+    // can be handed over only once.
+    surface.context ??= canvas.getContext('2d', { willReadFrequently: (surface.small = cpuCanvas && !this.#large) || cpuAlways })!
     const [x, y, right, bottom] = this.#owed
     this.#owed = undefined
     surface.context.putImageData(this.#image, 0, 0, x, y, right - x, bottom - y)

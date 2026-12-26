@@ -98,8 +98,8 @@ repository, with npm and pnpm. `test.ts` there says how to try other versions of
     worker waits, whatever has changed. Of a CPU canvas (`willReadFrequently`), which is the best for small ones, a Mac
     shows only 33 frames a second at 6.5 megapixels, and 74 of the default kind
     ([measured](../packages/visual/README.md#in-safari)). So in Safari those that have more than 2 megapixels with all their
-    pixels get that kind. They keep it when their size changes: a small canvas that is enlarged to more than about 4
-    megapixels loses frames there. WebKit on Linux always gets CPU canvases, since others crash in workers. Giving up pixels for refreshes that are lost was tried as well, and did nothing on that Mac: the page
+    pixels get that kind. They keep it when their size changes. So a small canvas that is enlarged, as by a card that opens, stays at 2
+    megapixels in Safari, also when it stands still. WebKit on Linux always gets CPU canvases, since others crash in workers. Giving up pixels for refreshes that are lost was tried as well, and did nothing on that Mac: the page
     was held up, too, so the worker took its rhythm for that of the display and missed no refresh.
   - *Back*: what more pixels cost only trying can tell. It takes one step back at a time, the first after 4 seconds, and
     after each failure it waits twice as long, up to 2 minutes, or an eighth of that where frames became cheap.
@@ -371,7 +371,7 @@ nothing of it is loaded until an animation has the option `stateMachine`, or a m
 
 ## Size budget (gzip)
 
-Main-thread entry 3.11 KB, worker 8.48 KB, core 76.17 KB. Of those the hooks for state machines are 0.1, 0.2 and 0.25 KB, which pages without one pay, too, but none with compiled files. Modules have their limits next to their names in
+Main-thread entry 3.11 KB, worker 8.5 KB, core 76.17 KB. Of those the hooks for state machines are 0.1, 0.2 and 0.25 KB, which pages without one pay, too, but none with compiled files. Modules have their limits next to their names in
 `scripts/modules.txt`, about 5% above their size: raise one on purpose, or make two of it. Text without
 embedded glyphs loads another 2 KB (`fonts.js`) next to the worker, and files with images
 1.9 KB (`images.js`), and those with a state machine that is used 2.55 KB (`machine.js`). The page loads 0.5 KB (`svg.js`) if there is an SVG among them, and 0.75 KB (`interact.js`) if a machine listens to the pointer. For sound it is 3.1 KB (`sound.js`), and 1.9 KB for the worker (`score.js`). `pnpm build` prints all of them, also with brotli. `std.json` is not used in the engine: its

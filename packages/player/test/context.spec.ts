@@ -43,20 +43,30 @@ for (const [name, , , small, large] of browsers) {
   })
 }
 
-test('the size with all pixels decides, not the one it begins with, and later sizes change nothing', async () => {
+test('the size with all pixels decides, not the one it begins with', async () => {
   const worker = await as('Safari on a Mac')
   const moving = await run(true, 4, one(2200, { autoplay: true }), { worker })
   expect(Number(moving.sizes.at(-1)![0]!.split('x')[0]) ** 2).toBeLessThan(2_100_000)
   expect(moving.cpu).toEqual([[false]])
   expect((await run(true, 4, one(2200, { adaptiveResolution: false }), { worker })).cpu).toEqual([[false]])
   expect((await run(true, 4, one(2200, { maxPixels: 1e6 }), { worker })).cpu).toEqual([[true]])
-  // A card that opens, and one that closes.
-  for (const [from, to, cpu] of [[300, 2560, true], [2560, 300, false]] as const) {
-    const steps = one(from, { autoplay: true })
-    steps.set(10, [(post) => post([Op.Size, 1, to, to, 1])])
-    const seen = await run(true, 80, steps, { worker })
-    expect(seen.cpu).toEqual([[cpu]])
-    expect(seen.sizes.at(-1)).toEqual([`${to}x${to}`])
-    expect(seen.flashes).toBe(0)
+})
+
+test('a canvas keeps its kind when its size changes, and one for the processor stays at 2 megapixels', async () => {
+  // A card that opens and closes again.
+  const card = async (name: string, options: PlayerOptions = {}, small = 300) => {
+    const steps = one(small, { autoplay: true, ...options })
+    for (const [i, size] of [[10, 1100], [12, 1600], [14, 1700], [44, small]] as const) steps.set(i, [(post) => post([Op.Size, 1, size, size, 1])])
+    const { cpu, sizes, flashes } = await run(true, 48, steps, { worker: await as(name), cost: () => 1 })
+    expect(flashes).toBe(0)
+    expect(cpu[0]).toHaveLength(1)
+    expect(sizes.at(-1)).toEqual([`${small}x${small}`])
+    return { cpu: cpu[0]![0], sizes: [...new Set(sizes.slice(10, 42).flat())].map((size) => Number(size.split('x')[0])) }
   }
+  expect(await card('Safari on a Mac')).toEqual({ cpu: true, sizes: [1100, 1440] })
+  expect(await card('Safari on a Mac', { maxPixels: 1e6 })).toEqual({ cpu: true, sizes: [1000] })
+  // This one is to have all pixels, whatever that costs.
+  expect(await card('Safari on a Mac', { adaptiveResolution: false })).toEqual({ cpu: true, sizes: [1100, 1600, 1700] })
+  expect(await card('Safari on a Mac', { adaptiveResolution: false }, 1500)).toMatchObject({ cpu: false })
+  expect(await card('Chrome on Linux')).toEqual({ cpu: false, sizes: [1100, 1600, 1700] })
 })
