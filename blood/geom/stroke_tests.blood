@@ -131,7 +131,7 @@ test "a hairline is nothing but a line, however thin and far from the origin" {
             // A part of the circle that is cut off by a straight line would be much larger.
             assert stroke_area(src, Pen { width, cap: .Round, join: .Round }) < 240.0 * width + 0.5
             assert stroked(src, Pen { width }).pts.len() < 200
-            width *= 0.7
+            width *= 0.3
         }
     }
 }
