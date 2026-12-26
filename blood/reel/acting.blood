@@ -1,0 +1,93 @@
+/// A state machine that plays the program in the place of the clock.
+namespace reel
+
+// Operations of [[tn_machine]]; pointer events have 256 and their kind.
+pub const START: u32 = 1
+pub const STOP: u32 = 2
+pub const SET: u32 = 3
+pub const READ: u32 = 4
+pub const NAMES: u32 = 5
+
+/// Where nothing moves by itself, everything that begins is at its end at once.
+pub const LONG: f32 = 10.0
+
+pub struct Acting {
+    pub table: states.Table
+    pub live: states.Live
+    pub on: bool
+    calm: bool
+    /// The page has stopped it.
+    held: bool
+    speed: f32
+    /// When it was last asked, or 0 if the time since then does not count.
+    last: f64
+    /// Registers that it moves, and what was in them when they were last drawn.
+    moves: Vec<u32>
+    drawn: Vec<u32>
+}
+
+pub fn Acting.new(move t: Option<states.Table>, p: prog.Program, mut r: prog.Runner) -> Acting {
+    let on = t is .Some(_)
+    let table = match move t { .Some(t) => move t, .None => states.Table.new() }
+    let live = states.Live.new(table, p, mut r)
+    let moves = if on { states.moves(table, p) } else { [] }
+    // So that the first picture is what it begins with.
+    if on { live.step(table, p, mut r, 0.0) }
+    Acting { table, live, on, calm: false, held: false, speed: 1.0, last: 0.0, moves, drawn: [] }
+}
+
+pub fn Acting.start(mut a: Acting, calm: bool, p: prog.Program, mut r: prog.Runner) -> i32 {
+    r = prog.Runner.new(p)
+    a.live = states.Live.new(a.table, p, mut r)
+    a.live.step(a.table, p, mut r, 0.0)
+    a.live.awake = true
+    a.on = true
+    a.calm = calm
+    a.held = false
+    a.last = 0.0
+    let all: u32 = 0
+    for x in a.table.targets { for i in x.ears.at..x.ears.at + x.ears.len { all |= a.table.listeners[a.table.ears[i]].hears } }
+    // Whoever hears it when the pointer comes and goes, or moves, needs all of it: what is at the back can come to the front.
+    let near = all & (states.ENTER | states.LEAVE | states.MOVE | states.DRAG) != 0
+    let press = all & (states.DOWN | states.UP | states.CLICK | states.DRAG) != 0
+    (if press { 3 } else { 0 }) | if near { 28 } else { 0 }
+}
+
+pub fn Acting.command(mut a: Acting, cmd: u32, x: f32) {
+    if cmd == playback.PAUSE { a.held = true } else if cmd == 1 { a.held = false } else if cmd == 4 { a.speed = x.abs() }
+    a.last = 0.0
+}
+
+/// Goes on to `now`. Answers whether it wants to go on after that.
+pub fn Acting.tick(mut a: Acting, now: f64, p: prog.Program, mut r: prog.Runner) -> bool {
+    let passed = if a.last == 0.0 { 0.0f64 } else { std.num.min(now - a.last, playback.MAX_GAP_MS) }
+    a.last = now
+    if a.held { return false }
+    a.live.step(a.table, p, mut r, (passed / 1000.0).to_f32() * a.speed)
+    if a.calm {
+        for _ in 0..3u32 { a.live.step(a.table, p, mut r, LONG) }
+        a.live.awake = false
+    }
+    if !a.live.awake { a.last = 0.0 }
+    a.live.awake
+}
+
+pub fn Acting.moved(a: Acting, r: prog.Runner) -> bool {
+    if a.drawn.len() != a.moves.len() { return true }
+    for i in 0..a.moves.len() { if r.regs[a.moves[i]] != a.drawn[i] { return true } }
+    false
+}
+pub fn Acting.shown(mut a: Acting, r: prog.Runner) {
+    a.drawn.clear()
+    for x in a.moves { a.drawn.push(r.regs[x]) }
+}
+
+/// Hands over what it had to say, or as much as there is room for.
+pub fn Acting.read(mut a: Acting, mut out: [u32]) -> i32 {
+    let n = std.num.min(a.live.said.len(), out.len() / 4 * 4)
+    for i in 0..n { out[i] = a.live.said[i] }
+    let rest = a.live.said.len() - n
+    for i in 0..rest { a.live.said[i] = a.live.said[n + i] }
+    a.live.said.truncate(rest)
+    (n / 4).to_i32()
+}

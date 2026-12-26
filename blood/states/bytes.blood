@@ -17,7 +17,7 @@ priv fn put_maybe(mut to: Vec<u8>, x: u32) { put(mut to, if x == NONE { 0 } else
 
 pub fn write(t: Table) -> Vec<u8> {
     let o: Vec<u8> = []
-    for n in [if t.cut { 1u64 } else { 0 }, t.inputs.len(), t.layers.len(), t.states.len(), t.parts.len(), t.links.len(), t.asks.len(), t.acts.len(), t.listeners.len(), t.targets.len(), t.ears.len(), t.calls.len(), t.events.to_u64(), t.names.len()] { put(mut o, n.to_u32()) }
+    for n in [if t.cut { 1u64 } else { 0 }, t.inputs.len(), t.layers.len(), t.states.len(), t.parts.len(), t.links.len(), t.asks.len(), t.acts.len(), t.listeners.len(), t.targets.len(), t.ears.len(), t.calls.len(), t.events.to_u64()] { put(mut o, n.to_u32()) }
     for x in t.inputs { o.push(match x.kind { .Flag => 0, .Number => 1, .Trigger => 2 }); put_float(mut o, x.value) }
     for x in t.layers { span(mut o, x.states); put_maybe(mut o, x.entry); put_maybe(mut o, x.any) }
     for x in t.states {
@@ -35,7 +35,6 @@ pub fn write(t: Table) -> Vec<u8> {
     for x in t.targets { o.push(if x.solid { 1 } else { 0 }); span(mut o, x.ears) }
     for x in t.ears { put(mut o, x) }
     for x in t.calls { put(mut o, x.clip); put_float(mut o, x.t); put(mut o, x.event) }
-    o.append_copy(t.names)
     o
 }
 priv fn span(mut to: Vec<u8>, s: prog.Span) { put(mut to, s.at); put(mut to, s.len) }
@@ -69,13 +68,13 @@ priv fn Reader.float(mut r: Reader, data: [u8]) -> f32 {
 }
 priv fn Reader.span(mut r: Reader, data: [u8]) -> prog.Span { let at = r.num(data); prog.Span { at, len: r.num(data) } }
 
-/// Nothing if it does not go with this program.
+/// Nothing if it does not go with this program. The names are not in there.
 pub fn load(data: [u8], p: prog.Program) -> Option<Table> {
     let r = Reader { at: 0, bad: false }
     let t = Table.new()
     t.cut = r.num(data) != 0
-    let n: [u64; 13] = [0; 13]
-    for i in 0..13u64 { n[i] = r.num(data).to_u64(); if n[i] > MOST && i < 12 { return .None } }
+    let n: [u64; 12] = [0; 12]
+    for i in 0..12u64 { n[i] = r.num(data).to_u64(); if n[i] > MOST { return .None } }
     t.events = n[11].to_u32()
     for _ in 0..n[0] { if r.bad { return .None }; let kind: Kind = match r.byte(data) { 0 => .Flag, 1 => .Number, _ => .Trigger }; t.inputs.push(Input { kind, value: r.float(data) }) }
     for _ in 0..n[1] { if r.bad { return .None }; let states = r.span(data); let entry = r.maybe(data); t.layers.push(Layer { states, entry, any: r.maybe(data) }) }
@@ -112,7 +111,5 @@ pub fn load(data: [u8], p: prog.Program) -> Option<Table> {
     for _ in 0..n[8] { if r.bad { return .None }; let solid = r.byte(data) != 0; t.targets.push(Target { solid, ears: r.span(data) }) }
     for _ in 0..n[9] { if r.bad { return .None }; t.ears.push(r.num(data)) }
     for _ in 0..n[10] { if r.bad { return .None }; let clip = r.num(data); let t0 = r.float(data); t.calls.push(Call { clip, t: t0, event: r.num(data) }) }
-    if r.bad || n[12] > data.len - r.at { return .None }
-    t.names = data[r.at..r.at + n[12]].to_vec()
-    if t.fits(p) { .Some(t) } else { .None }
+    if !r.bad && t.fits(p) { .Some(t) } else { .None }
 }

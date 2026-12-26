@@ -2,6 +2,9 @@ namespace states
 
 pub const NONE: u32 = 0xFFFF_FFFF
 
+/// Whether a player has this at all. Those for files without machines are built without, see `scripts/build-reel-wasm.sh`.
+pub const BUILT: bool = true
+
 /// Numbers, flags as 1 and 0, and triggers, which are 1 until the next step is done.
 @derive(Copy, Eq, Show)
 @repr(u8)

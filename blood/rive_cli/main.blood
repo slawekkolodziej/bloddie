@@ -83,8 +83,13 @@ priv fn run(argv: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } f
     if command == "hot" { return hot(open(argv[1])?)? }
     if command == "table" && argv.len() == 3 {
         let (p, t) = answering(open(argv[1])?)?
-        let out = prog.write(p)
-        out.append_copy(states.write(t))
+        let (out, table) = (prog.write(p), states.write(t))
+        for i in 0..4u32 { out.push(((table.len().to_u32() >> (i * 8)) & 255).to_u8()) }
+        out.append_copy(table)
+        let open = "{\"machine\":"
+        for i in 0..open.len() { out.push(open.byte(i)) }
+        out.append_copy(t.names)
+        out.push('}')
         try { std.sys.Fs.write(argv[2], out)? } catch { std.sys.IoError { .. } => fail Failure { message: "cannot write" } }
         return
     }
@@ -138,7 +143,7 @@ priv fn info(f: rive.File) -> str {
             match (move try rive.make(f, b, [], m, false)) {
                 .Ok((p, t)) => {
                     let words = std.text.from_utf8(t.names) ?? "{}"
-                    s.push(",\"machine\":{\"layers\":${t.layers.len()},\"states\":${t.states.len()},\"links\":${t.links.len()},\"listeners\":${t.listeners.len()},\"targets\":${t.targets.len()},\"clips\":${p.clips.len()},\"fits\":${t.fits(p)},\"bytes\":${states.write(t).len() - t.names.len()},\"names\":$words}")
+                    s.push(",\"machine\":{\"layers\":${t.layers.len()},\"states\":${t.states.len()},\"links\":${t.links.len()},\"listeners\":${t.listeners.len()},\"targets\":${t.targets.len()},\"clips\":${p.clips.len()},\"fits\":${t.fits(p)},\"bytes\":${states.write(t).len()},\"names\":$words}")
                 }
                 .Err(rive.Unfit { reason }) => s.push(",\"machine\":\"$reason\"")
             }

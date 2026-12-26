@@ -83,6 +83,16 @@ pub fn Live.new(t: Table, p: prog.Program, mut r: prog.Runner) -> Live {
     l
 }
 
+/// Registers that a machine can move: those of its clips, and of what the pointer takes along.
+pub fn moves(t: Table, p: prog.Program) -> Vec<u32> {
+    let there = Vec.filled<bool>(p.regs.len(), false)
+    for x in t.parts { let c = p.clips[x.clip].channels; for i in c.at..c.at + c.len { if p.channels[i].mix < 3 { there[p.channels[i].reg] = true } } }
+    for at in prog.find(p, prog.GRIP) { there[p.code[at + 1]] = true; there[p.code[at + 2]] = true }
+    let out: Vec<u32> = []
+    for i in 0..there.len() { if there[i] { out.push(i.to_u32()) } }
+    out
+}
+
 priv fn Live.say(mut l: Live, what: u32, a: u32, b: u32, c: u32) {
     if l.said.len() >= MOST_SAID * 4 { return }
     for x in [what, a, b, c] { l.said.push(x) }

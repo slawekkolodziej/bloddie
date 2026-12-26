@@ -10,6 +10,7 @@ priv fn answering(f: rive.File) -> (prog.Program, states.Table) fails { Failure 
     // Through bytes, as a page would have it.
     let .Some(q) = move prog.load(prog.write(p)) else { fail Failure { message: "what was written cannot be read" } }
     let .Some(u) = move states.load(states.write(t), q) else { fail Failure { message: "the table does not fit" } }
+    u.names = t.names.clone()
     (q, u)
 }
 
