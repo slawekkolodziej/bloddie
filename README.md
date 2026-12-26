@@ -45,6 +45,7 @@ The engine is downloaded when an animation is about to scroll into view. Size th
 | [`bloddie/astro`](packages/astro) | The same for Astro 7, with a component. |
 | [`bloddie/react`, `/vue`, `/svelte`](packages/player#react-vue-and-svelte) | A component for each, with or without a plugin. |
 | [`bloddie/element`](packages/player) | The `<bloddie-player>` tag, for pages without a plugin. |
+| [`bloddie/riv`](packages/rive) | The same tag for `.riv` files. |
 | [`bloddie`](packages/player#from-javascript) | The player for scripts. You bring a canvas, and can seek, change the speed or listen to events. |
 | [`bloddie/markup`](packages/vite#react-vue-svelte-and-other-scripts) | Writes the tag as text, for frameworks without a component here. |
 | [`bloddie/types`](packages/vite#react-vue-svelte-and-other-scripts) | Tells TypeScript what an imported animation is. |
@@ -52,6 +53,8 @@ The engine is downloaded when an animation is about to scroll into view. Size th
 ## What it plays
 
 Most of what After Effects can export to Lottie, with expressions, effects, text and sound. In `.lottie` files, themes and state machines work, too. 3D with cameras is not reliable yet.
+
+Bloddie also plays some [Rive files](packages/rive), the ones that end in `.riv`. About one in three works today, and the build tells you if yours does.
 
 It needs Chrome 103, Firefox 114 or Safari 16.4.
 

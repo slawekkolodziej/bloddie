@@ -44,7 +44,12 @@ budget per canvas, and skipping frames that evaluate to the same display list.
 | `font` | TrueType, CFF, WOFF and WOFF2 files, text | its outline; build time only |
 | `precompile` | Lottie | all of these, checked against the engine, as wasm for Node; build time only |
 | `tiny` | a compiled file + frame | `dlist.List`, and pixels with `raster`; a wasm of its own instead of `engine` |
-| `cli` | a file and a frame | PNG, timings; developer tool, never shipped |
+| `prog` | a program: arithmetic on numbered registers and paths | `dlist.List`; knows no format |
+| `states` | a state machine as a table, inputs, time | which animations play, and how much of each |
+| `rive` | a `.riv` file | a program and a table |
+| `reel` | a program + time | `dlist.List`, and pixels with `raster`; a wasm of its own with the exports of `tiny` |
+| `rive_compile` | a `.riv` file | a program, a compiled file, SVG or CSS, as wasm for Node; build time only |
+| `cli` and `rive_cli` | a file and a frame | PNG, timings; developer tool, never shipped |
 
 Dependencies only point down: `geom <- dlist <- raster`, `model <- {parse, expr}`, `{geom, dlist, model, expr} <- eval`,
 everything `<- engine`. At build time `dlist <- still <- sheets`, `tween <- {sheets, flat}` and
@@ -55,6 +60,13 @@ with them run the same element, `Player`, `Stage`, pacing and clock as all other
 with `engine.ts` replaced by one that calls `blood/tiny`, and for the 2D canvas also `animation.ts`. So a change to the worker reaches them, too. What only the engine can do is behind `ENGINE`, which is `false` there: state machines
 and sound fall out, but for the methods of `Player`, of which `stateMachineStart()` says what to write instead.
 Files with images get a worker that also plays them before all images are there ([0006](decisions/0006-images-while-playing.md)).
+
+**Rive files.** `.riv` files have players of their own, so that pages without such a file download nothing for them ([0008](decisions/0008-rive.md)). The build turns one that only plays an
+animation into CSS or a compiled file, like a Lottie file. One with a state machine becomes a program, and `packages/rive` plays it: the same `Player` and worker again, with `blood/reel` behind them.
+`bloddie/riv` does the translation in the browser instead.
+
+A page can have both kinds. There is one `<bloddie-player>` for them, and `static Player` of its class says who plays. `packages/rive` puts a function there that picks a player by the file (`teach.ts`). Each player has its own worker.
+If a page has another player anyway, only `gate.ts` (1.1 KB) is in its head, and loads the rest when a `.riv` file comes near the viewport. Until then such a tag has `data-css`, which keeps the other player off, and `data-rivb` with the URL.
 
 **Components.** Those for React, Vue and Svelte (`packages/components`, built into the package `bloddie`) only write a `<bloddie-player>`: options are attributes, so the framework itself
 changes just those that differ, and no code of ours runs after a render. What goes into the element is written once, because the player hides the picture in it. They import the engine by way

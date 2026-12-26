@@ -233,6 +233,10 @@ each, with what to write instead.
 What decides about the first frame goes into the query, too: `loop`, `segment=10,60`, `direction=-1`, or a frame itself, `still=42`. The import has `src`, `width`,
 `height`, `still` (a URL), `stillFrame`, and `sound` if there is something to hear. For TypeScript, add `/// <reference types="bloddie/types" />`, and put `render` last.
 
+## Rive files
+
+The plugin also takes some `.riv` files. Use them like a Lottie file. [This page](../rive) says which ones play.
+
 ## The server
 
 The names of all files have a hash in them, so let browsers keep them. Hosts compress JavaScript by themselves but
