@@ -26,7 +26,7 @@ export type OptimizerOptions = Common &
         load?: undefined
       }
     | {
-        /** `file` is whatever this understands, such as a key in a bucket. */
+        /** `file` is whatever this understands, such as a key in a bucket. Answers are kept by caches for everybody: files that only some may see are not for this. */
         load: (file: string, request: Request) => Promise<Uint8Array | ArrayBuffer | null | undefined> | Uint8Array | ArrayBuffer | null | undefined
         allow?: undefined
       }
@@ -113,12 +113,12 @@ export function handler(options: OptimizerOptions, { optimize, fetch, shares }: 
     if (!older && (tags?.includes(etag) || tags?.[0] === '*')) return new Response(null, { status: 304, headers: { ...SAFE, etag, 'cache-control': LONG } })
 
     const make = async () => {
-      const kept = await Promise.resolve(store?.get(key)).catch(() => undefined)
+      // A store that fails only costs time.
+      const kept = await (async () => store?.get(key))().catch(() => undefined)
       const known = kept && unwrap(copy(kept))
       if (known) return known
       const made = await optimize(source, { format: wanted, load: near, seconds: Math.max(1, (end - Date.now()) / 1000) })
-      // A store that fails only costs time.
-      if (store && !made.temporary) await Promise.resolve(store.put(key, wrap(made))).catch(() => {})
+      if (!made.temporary) await (async () => store?.put(key, wrap(made)))().catch(() => {})
       return made
     }
     let making = running.get(key)

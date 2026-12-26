@@ -3,7 +3,7 @@
  * part, a worker for each way to draw, and the builds of blood/tiny. `--js` leaves out the last.
  */
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
@@ -54,6 +54,28 @@ if (!process.argv.includes('--js')) {
   mkdirSync(outdir, { recursive: true })
   await Promise.all(Object.entries(BUILDS).map(([name, parts]) => promisify(execFile)(here('../../scripts/build-tiny-wasm.sh'), [resolve(outdir, `${name}.wasm`), ...parts])))
 }
+
+/**
+ * The player for pages of a service, into the package next to the engine, which it falls back to. Names of files there are written as in the player, whose
+ * worker and wasm it brings others for.
+ */
+const service = here('../player/dist')
+const names: [string, string][] = [['worker.js', 'compiled.worker.js'], ['engine.wasm', 'plugins/compiled/all-slots.wasm']]
+const both = { ...common, outdir: service, define: { ENGINE: 'true' } }
+await Promise.all([
+  build({ ...both, entryPoints: { compiled: 'src/service-element.ts' }, external: ['./svg.js', './interact.js', './sound.js'], plugins: [{ name: 'player', setup: (b) => b.onResolve({ filter: /^\.\/index\.js$/ }, () => ({ path: here('src/service.ts') })) }] }),
+  build({ ...both, define: { ENGINE: 'false' }, entryPoints: { 'compiled.worker': 'src/either.ts' }, plugins: [replace({ 'engine.ts': 'raster-images-slots.ts', 'load.ts': 'load-images.ts' })] }),
+])
+for (const [name, own] of [['compiled.js', names], ['compiled.worker.js', names.slice(1)]] as const) {
+  let code = readFileSync(resolve(service, name), 'utf8')
+  for (const [from, to] of own) {
+    if (!code.includes(`./${from}`)) throw new Error(`${name} knows nothing of ${from}`)
+    code = code.replaceAll(new RegExp(`(["'\`](?:\\./)?)${from}`, 'g'), `$1${to}`)
+  }
+  writeFileSync(resolve(service, name), code)
+  console.log(`${name.padEnd(18)} ${code.length} bytes, ${gzipSync(code, { level: 9 }).length} gzip, ${brotliCompressSync(code).length} brotli`)
+}
+
 for (const name of ['page.js', ...WORKERS.map((name) => `${name}.js`), ...Object.keys(BUILDS).map((name) => `${name}.wasm`)]) {
   if (!existsSync(resolve(outdir, name))) continue
   const data = readFileSync(resolve(outdir, name))

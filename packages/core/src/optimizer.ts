@@ -66,9 +66,9 @@ export const optimizer = (host: Host): Optimize => async (bytes, { format = 'lot
   const asIs = (data: Uint8Array): Optimized => ({ data, format: 'lottie', ...(archive ? { type: 'application/zip', extension: '.lottie' } : { type: 'application/json', extension: '.json' }) })
 
   // Nothing of what is not an animation gets out, whatever fails after that.
-  await convert(source).catch((error) => Promise.reject(new NotAnimation(messageOf(error))))
-  const problems: string[] = []
   const late = () => Date.now() > end - 100
+  await convert(source).catch((error) => Promise.reject(late() ? error : new NotAnimation(messageOf(error))))
+  const problems: string[] = []
   const failed = (what: string, error: unknown) => void problems.push(`${what}: ${late() ? 'it takes too long' : messageOf(error)}`)
 
   const { slim, shrink, paint } = shrinker(QUALITY, { encode: host.encode, lossy: 'lossy-webp', kept: (_, make) => make() })
@@ -77,7 +77,13 @@ export const optimizer = (host: Host): Optimize => async (bytes, { format = 'lot
     if (!near.has(path)) near.set(path, (async () => load!(path))().then((data) => (data ? shrink(Buffer.from(data)) : undefined), () => undefined))
     return near.get(path)!
   }
-  const small = await slim(source).then((it) => it.source, (error) => (failed('images stay as they are', error), source))
+  /** Codecs have no end of their own. What is still running then only costs time. */
+  const inTime = async <T>(work: Promise<T>) => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const over = new Promise<never>((_, fail) => (timer = setTimeout(() => fail(new Error('it takes too long')), end - Date.now())))
+    return Promise.race([work, over]).finally(() => clearTimeout(timer))
+  }
+  const small = await inTime(slim(source)).then((it) => it.source, (error) => (failed('images stay as they are', error), source))
   const finish = (made: Optimized): Optimized => ({ ...made, ...(problems.length && { problem: problems.join('; ') }), ...(problems.length && late() && { temporary: true }) })
 
   if (format === 'svg') {
@@ -96,7 +102,7 @@ export const optimizer = (host: Host): Optimize => async (bytes, { format = 'lot
     }
   }
   if (archive || !load) return finish(asIs(small))
-  const { data, problems: missing } = await whole(small, find, true)
+  const { data, problems: missing } = await inTime(whole(small, find, true)).catch((error) => (failed('files next to it stay there', error), { data: small, problems: [] }))
   problems.push(...missing.map((problem) => `it ${problem}`))
   return finish(asIs(data))
 }
