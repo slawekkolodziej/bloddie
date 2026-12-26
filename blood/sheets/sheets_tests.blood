@@ -47,6 +47,21 @@ test "what turns while it moves turns about the point that is easy to follow" {
     assert !p.css.contains("transform-origin")
 }
 
+test "what blinks is drawn as large as it is when open, although it is wider when it is shut" {
+    let p = made(film(20, { at => [geom.Mat.translate(40.0, 40.0).mul(if at >= 10.0 && at < 12.0 { geom.Mat.scaling(1.05, 0.08) } else { geom.IDENTITY })] }, false), 20.0)?
+    assert p.css.contains("width:10.1%;height:10.1%")
+    assert p.css.contains("scale:1.05 .08")
+}
+
+test "what is never as wide and as high at once as it gets is drawn larger than it ever is" {
+    // Four times as wide and then three times as high.
+    let p = made(film(20, { at => [geom.Mat.translate(30.0, 30.0).mul(if at < 10.0 { geom.Mat.scaling(4.0, 1.0) } else { geom.Mat.scaling(1.0, 3.0) })] }, false), 20.0)?
+    assert p.css.contains("left:29.95%;top:19.85%;width:40.1%;height:30.3%")
+    assert p.html.contains("viewBox=\"1198 1198 1604 404\"")
+    assert p.css.contains("scale:1 .3333")
+    assert p.css.contains("scale:.25 1")
+}
+
 test "things that move alike are one element, others are not" {
     let alike = made(film(10, { at => [geom.Mat.translate(at, 0.0), geom.Mat.translate(at, 30.0)] }, false), 10.0)?
     assert alike.elements == 1
