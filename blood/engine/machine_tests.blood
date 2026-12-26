@@ -18,7 +18,7 @@ priv struct Act { h: u64, id: u32, rig: u64, cues: i32, clock: f64 }
 priv fn put_on(states: str, more: str) -> Act {
     let file = zip_of([
         ("manifest.json", "{\"version\":\"2\",\"animations\":[{\"id\":\"one\"},{\"id\":\"two\"}],\"stateMachines\":[{\"id\":\"m\"}]}"), ("a/one.json", strip("#ff0000")), ("a/two.json", strip("#00ff00"))
-        ("s/m.json", "{\"initial\":\"a\",\"states\":[$states],\"inputs\":[{\"type\":\"Boolean\",\"name\":\"on\",\"value\":false},{\"type\":\"Numeric\",\"name\":\"n\",\"value\":0}]$more}")
+        ("s/m.json", "{\"initial\":\"a\",\"states\":[$states],\"inputs\":[{\"type\":\"Boolean\",\"name\":\"on\",\"value\":false},{\"type\":\"Numeric\",\"name\":\"n\",\"value\":0},{\"type\":\"Event\",\"name\":\"go\"}]$more}")
     ])
     let h = ready()
     let id = load(h, file)
@@ -209,4 +209,34 @@ test "a state with the same segment goes on where the one before it was, only at
     assert near(s.after(17.0), 55.15)
     let _ = s.run(SET_FLAG, 0.0, 0.0, "on")
     assert near(s.after(12.0), 56.35)
+}
+
+test "what an event begins has begun when it was fired, and what goes on does not count that twice" {
+    let go = "{\"type\":\"Transition\",\"toState\":\"b\",\"guards\":[{\"type\":\"Event\",\"inputName\":\"go\"}]}"
+    let s = put_on("${state("a", "rest", "", go)},${state("b", "far", ",\"autoplay\":true", "")}", "")
+    let _ = s.run(START, 0.0, 0.0, "")
+    let _ = s.after(40.0)
+    let _ = s.run(FIRE, 0.0, 0.0, "go")
+    // Without a time it begins with the next tick.
+    assert near(s.after(0.0), 50.0)
+    let late = put_on("${state("a", "rest", "", go)},${state("b", "far", ",\"autoplay\":true", "")}", "")
+    // Within the first second, too.
+    late.clock = 0.0
+    let _ = late.run(START, 0.0, 0.0, "")
+    let _ = late.after(40.0)
+    let _ = late.run(FIRE, 0.0, 25.0, "go")
+    assert near(late.after(0.0), 51.5)
+    // Also where the one before stood on the same frame.
+    let same = put_on("${state("a", "far", "", go)},${state("b", "far", ",\"autoplay\":true", "")}", "")
+    same.clock = 2048.0
+    let _ = same.run(START, 0.0, 0.0, "")
+    let _ = same.after(40.0)
+    let _ = same.run(FIRE, 2.0, 25.0, "go")
+    assert near(same.after(0.0), 51.5)
+    let on = put_on("${state("a", "far", ",\"autoplay\":true", go)},${state("b", "far", ",\"autoplay\":true,\"speed\":0.5", "")}", "")
+    on.clock = 2048.0
+    let _ = on.run(START, 0.0, 0.0, "")
+    let _ = on.after(40.0)
+    let _ = on.run(FIRE, 2.0, 25.0, "go")
+    assert near(on.after(10.0), 54.5)
 }

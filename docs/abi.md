@@ -156,7 +156,7 @@ whether a machine is used is up to the host. A machine works on one animation; `
 | 2 start | From the first state. `a`: bits of a `u32` that makes the random numbers, 0 for those of dotlottie-rs. `b != 0`: states that play for ever stand still. |
 | 3 stop | The animation stays as it is. |
 | 4 number, 5 flag, 6 text | Sets the input `name` to `a`, or to the text `value`. `-5` if there is none of that name and type. |
-| 7 fire | An event. `-5` if there is none of that name. |
+| 7 fire | An event. `-5` if there is none of that name. It happened at `a * 1024 + b`, on the clock of `bl_tick`, which is when a state begins that it leads to; 0 for the next tick. |
 | 8 played | `a`: what `bl_tick` answered, once that is seen. |
 | 9 time | `a` seconds went by. Only for machines that wait for time. |
 | 10 obey | Does what the machine wants. |
