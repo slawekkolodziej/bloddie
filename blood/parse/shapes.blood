@@ -176,14 +176,97 @@ priv fn gradient(mut l: Loader, v: u32) -> u32 {
     let k = get(l, g, 'k')
     let slot = slot_value(mut l, get(l, k, K_SID))
     let given = get(l, slot, 'p')
+    let stops = get(l, g, 'p')
+    if given != 0 { stops = given } else { l.colors = num(l, stops, 0.0).to_u32() }
     let ramp = prop(mut l, k, .Ramp)
-    let color_stops = fit_ramp(l, mut ramp, if given != 0 { given } else { get(l, g, 'p') })
+    let color_stops = fit_ramp(l, mut ramp, stops)
+    if l.colors > 0 { color_stops = std.num.min(l.bent, ramp.dims / 4) }
+    l.colors = 0
     if color_stops == 0 { return model.NONE }
     read(mut l, v, GRADIENT)
     put(mut l.c.gradients, model.Gradient {
         radial: l.n[4] == 2.0, start: l.p[0], end: l.p[1], highlight: l.p[2], highlight_angle: l.p[3], ramp, color_stops
     })
     l.c.gradients.len().to_u32() - 1
+}
+
+/// Between two colors After Effects has a midpoint, where both count half, and bends the way from one to the other so
+/// that it goes through there. Bodymovin writes a stop at each midpoint, which would make a kink of it, so if it is not
+/// in the middle this puts more of them on the curve. Stores the ramp with `n` numbers in `l.x`, and answers where.
+/// The first value of a track, with `dims` 0, decides for all, since they have to be equally long.
+@cold @overflow(wrap)
+priv fn bend(mut l: Loader, n: u32, mut dims: u32) -> u32 {
+    let start = l.c.nums.len().to_u32()
+    let at: u32 = 0
+    // Offset and color, then offset and opacity.
+    let size: u32 = 4
+    let end = std.num.min<u32>(l.colors, n / 4) * 4
+    if dims == 0 { l.bends = 0 }
+    loop {
+        if dims == 0 && has_midpoints(l, at, end, size) { l.bends |= size }
+        for i in at..end {
+            let k = (i - at) % (size * 2)
+            if l.bends & size == 0 || k < size || i - k + size * 2 >= end { push_num(mut l, x_at(l, i)) } else if k == size { put_curve(mut l, i, size) }
+        }
+        if size == 2 { break }
+        l.bent = (l.c.nums.len().to_u32() - start) / 4
+        size = 2
+        at = end
+        end = n
+    }
+    if dims == 0 { dims = l.c.nums.len().to_u32() - start }
+    while l.c.nums.len().to_u32() < start + dims { push_num(mut l, 0.0) }
+    drop_nums(mut l, start + dims)
+    start
+}
+
+@inline(never)
+priv fn x_at(l: Loader, i: u32) -> f32 { l.x[i] }
+
+/// Whether every other stop is a midpoint, and one of them is not in the middle.
+@inline(never) @overflow(wrap)
+priv fn has_midpoints(l: Loader, at: u32, end: u32, size: u32) -> bool {
+    let off = false
+    for i in at + size..end {
+        let k = (i - at) % (size * 2)
+        if k < size { continue }
+        // There is one after the last, or one without an end.
+        if i + size >= end { return false }
+        let gap = ((x_at(l, i - size) + x_at(l, i + size)) * 0.5 - x_at(l, i)).abs()
+        if k == size { off = off || gap > 0.02 } else if gap > 0.002 { return false }
+    }
+    off
+}
+
+/// Eight stops between the ones before and after the midpoint at `i`. Two steps halve what is left to the later color, and always
+/// take the same share of the way that is left, which is the curve `1 - (1 - t)^p`. If the midpoint is late, it
+/// is the same one from the other side.
+@inline(never) @overflow(wrap)
+priv fn put_curve(mut l: Loader, i: u32, size: u32) {
+    let (a, b) = (i - size, i + size)
+    let before = x_at(l, i) - x_at(l, a)
+    let after = x_at(l, b) - x_at(l, i)
+    let late = before > after
+    let step = clamp((if late { before } else { after }) / (before + after), 0.001, 1.0).sqrt()
+    let (way, rest) = (step, 0.707_106_8f32)
+    let half = rest
+    if late {
+        way = step * step
+        way *= way
+        way *= way
+        rest = 0.0625
+        step = 1.0 / step
+        half = 1.414_213_5
+    }
+    for _ in 0..8 {
+        for k in 0..size {
+            let (from, to) = (x_at(l, a + k), x_at(l, b + k))
+            if late { let t = from; from = to; to = t }
+            push_num(mut l, to + (from - to) * if k == 0 { way } else { rest })
+        }
+        way *= step
+        rest *= half
+    }
 }
 
 /// The number of color stops, as `stops` says, that really fit in the ramp, which is cut to whole stops.

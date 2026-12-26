@@ -32,7 +32,7 @@ pub const IDENTITY: Mat = Mat { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: 0.0, ty: 0.0
 /// Clockwise on screen (y points down), like After Effects.
 pub fn Mat.rotation(degrees: f32) -> Mat {
     if degrees == 0.0 { return IDENTITY }
-    let (s, c) = (degrees * (std.f32.PI / 180.0)).sin_cos()
+    let (s, c) = sin_cos(degrees * (std.f32.PI / 180.0))
     Mat { a: c, b: s, c: -s, d: c, tx: 0.0, ty: 0.0 }
 }
 

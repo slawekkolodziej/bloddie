@@ -28,7 +28,7 @@ priv fn skewed(comp: model.Comp, tr: model.Transform, t: f32) -> geom.Mat {
 priv fn skew_by(angle: f32, axis: f32) -> geom.Mat {
     let skew = geom.clamp(angle, -MAX_SKEW, MAX_SKEW)
     if skew == 0.0 { return geom.IDENTITY }
-    let (s, c) = (skew * (std.f32.PI / 180.0)).sin_cos()
+    let (s, c) = geom.sin_cos(skew * (std.f32.PI / 180.0))
     let shear = geom.Mat { c: -s / c, ..geom.IDENTITY }
     geom.Mat.rotation(-axis).mul(shear).mul(geom.Mat.rotation(axis))
 }

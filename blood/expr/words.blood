@@ -30,8 +30,56 @@ priv fn plain_words(mut s: Script, comp: model.Comp, p: model.Prop, t: f64) -> V
 @inline(never)
 priv fn document(comp: model.Comp, p: model.Prop, t: f64) -> u32 { if p.keys.len > 0 { comp.keys[locate(comp, p.keys, t).key].from } else { p.at } }
 
-/// `sourceRectAtTime()`. For texts it takes embedded glyphs, whose outlines are measured; others are guessed. lottie-web
-/// answers a square of 100 for everything else, where solids and images have a size here.
+/// Numbers in `Script.inks`, which is enough for thousands of words.
+priv const MAX_INKS: u64 = 65536
+/// Those before the characters of each piece of text there: how many it takes in all, the font, its advance, and the left, top,
+/// right and bottom of what it paints.
+priv const INK: u64 = 7
+
+/// Tells `s` how large the host draws `text` in font `font`: `advance, left, top, right, bottom` at size 1, from its origin on
+/// the baseline. What was worked out without knowing that does not hold any more. Part of the module `dlist.TEXT`.
+@inline(never) @overflow(wrap)
+pub fn measured(mut s: Script, font: u32, text: [u8], m: [f32; 5]) {
+    if s.inks.len() >= MAX_INKS { return }
+    s.inks.push((INK + text.len()).to_u32())
+    s.inks.push(font)
+    for x in m { s.inks.push(x.to_bits()) }
+    for c in text { s.inks.push(c.to_u32()) }
+    s.root_at = std.f64.NAN
+    for i in 0..s.outs.len() { s.outs[i].still = false }
+}
+
+/// What is known about the text from byte `at` on, and how many bytes that is for: text that stands still is drawn word by
+/// word, other text by characters, the first of which has `one` bytes.
+@overflow(wrap)
+priv fn ink_at(mut s: Script, v: Value, at: u32, one: u32, font: u32) -> Option<([f64; 5], u32)> {
+    spend(mut s, 1 + s.inks.len() / 8)
+    let text = bytes_of(s, v)[at.to_u64()..]
+    let word = one.to_u64()
+    if text[0] > ' ' { while word < text.len() && text[word] > ' ' && text[word - 1] != '-' { word += 1 } }
+    let best: u64 = 0
+    let found: u64 = 0
+    let i: u64 = 0
+    while i < s.inks.len() {
+        let len = s.inks[i].to_u64() - INK
+        if s.inks[i + 1] == font && len > best && (len == word || len == one.to_u64()) {
+            let k: u64 = 0
+            while k < len && s.inks[i + INK + k] == text[k].to_u32() { k += 1 }
+            if k == len {
+                best = len
+                found = i
+            }
+        }
+        i += len + INK
+    }
+    if best == 0 { return .None }
+    let m = [0.0f64; 5]
+    for k in 0u64..5 { m[k] = std.f32.from_bits(s.inks[found + 2 + k]).to_f64() }
+    .Some((m, best.to_u32()))
+}
+
+/// `sourceRectAtTime()`. For texts it takes the outlines of embedded glyphs, or how large the host has drawn others. Before that,
+/// they are guessed. lottie-web answers a square of 100 for everything else, where solids and images have a size here.
 @overflow(wrap)
 priv fn source_rect(mut s: Script, comp: model.Comp, layer: u32) -> Value {
     let l = comp.layers[layer]
@@ -50,62 +98,105 @@ priv fn source_rect(mut s: Script, comp: model.Comp, layer: u32) -> Value {
     out.as_kind(K_RECORD)
 }
 
+/// The box around what a text paints, with its lines where `eval.lay_out` puts them.
 @overflow(wrap)
 priv fn text_rect(mut s: Script, comp: model.Comp, layer: u32, p: model.Prop) -> (f64, f64, f64, f64) {
     let v = node_member(mut s, comp, thing(K_WORDS, layer), N_SOURCE_TEXT)
     if v.kind() != K_TEXT || p.is_absent() { return (0.0, 0.0, 100.0, 100.0) }
     let at = clock(mut s, comp, layer)
     let d = comp.docs[document(comp, p, at)]
-    let family = if d.font == model.NONE { 0 } else { comp.fonts[d.font].family }
-    let k = d.size.to_f64() * 0.01
+    let (family, ascent) = if d.font == model.NONE { (0u32, 75.0f32) } else { (comp.fonts[d.font].family, comp.fonts[d.font].ascent) }
+    let size = d.size.to_f64()
+    let gap = d.tracking.to_f64() * 0.001 * size
+    let step = if d.line_height == 0.0 { size * 1.2 } else { d.line_height.to_f64() }
+    let rise = ascent.to_f64() * 0.01 * size
+    let (box_x, box_y, box_w) = if d.has_box { (d.box_x.to_f64(), d.box_y.to_f64() + rise, d.box_w.to_f64()) } else { (0.0f64, 0.0f64, 0.0f64) }
     // Left, top, right and bottom of the ink so far.
-    let r: [f64; 4] = [std.f64.INFINITY, std.f64.INFINITY, -std.f64.INFINITY, -std.f64.INFINITY]
-    let y = d.baseline.to_f64()
+    let r = no_ink()
+    let y: f64 = 0.0
     let i: u32 = 0
     let end = v.b()
+    let broken = false
     loop {
+        // As in the drawing, a paragraph that starts below the box is hidden.
+        if d.has_box && !broken && y > 0.0 && y > d.box_h.to_f64() - rise { break }
+        let start = i
         let x: f64 = 0.0
-        let ink: [f64; 2] = [std.f64.INFINITY, -std.f64.INFINITY]
+        // Of this line: the ink, and the width without the spaces at its end. `good` is that up to where it may break.
+        let (ink, width) = (no_ink(), 0.0f64)
+        let (good, good_width, good_at) = (ink, width, i)
         let ended = true
+        broken = false
         while i < end && s.fault == .None {
+            let from = i
             let (c, n) = code_at(bytes_of(s, v), i)
             i += n
             if c == '\r' || c == '\n' || c == 3 {
                 ended = false
                 break
             }
+            let space = c <= ' ' || c == 0xA0
+            // Something about as large as letters are, if nothing is known: an advance and a box, at size 1.
+            let m: [f64; 5] = [0.52, 0.0, -0.72, if space { 0.0 } else { 0.52 }, 0.2]
             spend(mut s, 1 + comp.glyphs.len() / 4)
             let outlined = false
             for g in comp.glyphs {
                 if g.ch != c || g.family != family { continue }
                 outlined = true
                 let b = outline_bounds(mut s, comp, g.items)
-                if b[0] < b[2] {
-                    ink[0] = least(ink[0], x + b[0] * k)
-                    ink[1] = -least(-ink[1], -(x + b[2] * k))
-                    r[1] = least(r[1], y + b[1] * k)
-                    r[3] = -least(-r[3], -(y + b[3] * k))
-                }
-                x += g.width.to_f64() * k + d.tracking.to_f64() * 0.001 * d.size.to_f64()
+                m = [g.width.to_f64() * 0.01, b[0] * 0.01, b[1] * 0.01, b[2] * 0.01, b[3] * 0.01]
                 break
             }
-            if !outlined {
-                // Something about as large as letters are, for fonts that only the host knows.
-                ink[0] = least(ink[0], x)
-                x += 52.0 * k
-                ink[1] = -least(-ink[1], -x)
-                r[1] = least(r[1], y - 72.0 * k)
-                r[3] = -least(-r[3], -(y + 20.0 * k))
+            if !outlined && ink_at(mut s, v, from, n, d.font) is .Some((known, len)) {
+                i = from + len
+                m = known
+            }
+            let next = x + m[0] * size
+            if d.has_box && !space && from > start && next > box_w + 0.01 {
+                i = from
+                if good_at > start {
+                    i = good_at
+                    ink = good
+                    width = good_width
+                }
+                broken = true
+                ended = false
+                break
+            }
+            if m[1] < m[3] { ink = around(ink, [x + m[1] * size, y + m[2] * size, x + m[3] * size, y + m[4] * size]) }
+            x = next + gap
+            if !space { width = next }
+            if c <= ' ' || c == 0x200B || c >= 0x2E80 || byte(bytes_of(s, v), i - 1) == '-' {
+                good = ink
+                good_width = width
+                good_at = i
             }
         }
-        let shift = match d.justify { 1 => -x, 2 => -x * 0.5, _ => 0.0 }
-        r[0] = least(r[0], ink[0] + shift)
-        r[2] = -least(-r[2], -(ink[1] + shift))
-        y += d.line_height.to_f64()
+        let room = box_w - width
+        let shift = box_x + match d.justify { 1 | 4 => room, 2 | 5 => room * 0.5, _ => 0.0 }
+        // Lines that are justified are as wide as the box.
+        if d.justify >= 3 && broken {
+            ink[0] += box_x - shift
+            ink[2] += box_x - shift + room
+        }
+        r = around(r, [ink[0] + shift, ink[1], ink[2] + shift, ink[3]])
+        y += step
         if ended || s.fault != .None { break }
     }
-    if r[0] < r[2] { (r[0], r[1], r[2], r[3]) } else { (0.0, 0.0, 0.0, 0.0) }
+    let down = box_y - d.baseline.to_f64()
+    if r[0] < r[2] { (r[0], r[1] + down, r[2], r[3] + down) } else { (0.0, 0.0, 0.0, 0.0) }
 }
+
+// Not a constant, whose bytes would be in the core.
+@inline(never)
+priv fn no_ink() -> [f64; 4] {
+    let r = [std.f64.INFINITY; 4]
+    for i in 2u64..4 { r[i] = -r[i] }
+    r
+}
+
+@inline(never)
+priv fn around(a: [f64; 4], b: [f64; 4]) -> [f64; 4] { [least(a[0], b[0]), least(a[1], b[1]), -least(-a[2], -b[2]), -least(-a[3], -b[3])] }
 
 @inline(never)
 priv fn least(a: f64, b: f64) -> f64 { if b < a { b } else { a } }
@@ -114,7 +205,7 @@ priv fn least(a: f64, b: f64) -> f64 { if b < a { b } else { a } }
 /// turns.
 @overflow(wrap)
 priv fn outline_bounds(mut s: Script, comp: model.Comp, items: model.Span) -> [f64; 4] {
-    let r: [f64; 4] = [std.f64.INFINITY, std.f64.INFINITY, -std.f64.INFINITY, -std.f64.INFINITY]
+    let r = no_ink()
     for at in items.at..items.at + items.len {
         let inner = match comp.shapes[at].kind { .Group { items: own, .. } => own, _ => model.Span { at, len: 1 } }
         for i in inner.at..inner.at + inner.len {
@@ -124,7 +215,7 @@ priv fn outline_bounds(mut s: Script, comp: model.Comp, items: model.Span) -> [f
                 for v in 0..b.len {
                     let x = num(comp, b.at + v * 6)
                     let y = num(comp, b.at + v * 6 + 1)
-                    r = [least(r[0], x), least(r[1], y), -least(-r[2], -x), -least(-r[3], -y)]
+                    r = around(r, [x, y, x, y])
                 }
             }
         }

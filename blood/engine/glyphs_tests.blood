@@ -94,3 +94,32 @@ test "two animations do not share glyphs" {
     let n: [f32; 4] = [0.0; 4]
     assert glyph_want(h, b, 2, mut text, mut n) == 2
 }
+
+priv const LABEL: str = r##"{"v":"5.7.0","fr":60,"ip":0,"op":60,"w":40,"h":40,"fonts":{"list":[{"fName":"F","fFamily":"Lato"}]},"layers":[{"ty":1,"ip":0,"op":60,"st":0,"sw":2,"sh":2,"sc":"#00ff00","ks":{"p":{"a":0,"k":[0,0],"x":"var r = thisComp.layer('T').sourceRectAtTime(); $bm_rt = [r.width, r.top + 14];"}}},{"ty":5,"nm":"T","ip":0,"op":60,"st":0,"ks":{"p":{"a":0,"k":[4,30]}},"t":{"d":{"k":[{"t":0,"s":{"t":"Hi yo","f":"F","s":10,"fc":[1,0,0]}}]}}}]}"##
+
+test "sourceRectAtTime knows the size of a text once the host has drawn it" {
+    let h = ready()
+    let id = load(h, LABEL).to_u32()
+    assert view_size(h, id, 40, 40, 0, 0.5, 0.5, 1.0) == 0
+    let px = std.Vec.zeroed_u8(40 * 40 * 4)
+    assert draw(h, id, mut px) == 1
+    assert spot(px, 17, 11) == 0
+    for i in 0u32..3 { assert give(h, id, i, 1) == 1 }
+    assert draw(h, id, mut px) == 1
+    // Words are 4 wide and 6 apart, as the space is, and 4 high.
+    assert spot(px, 17, 11) == 0xFF00_FF00 && spot(px, 15, 11) == 0 && spot(px, 17, 9) == 0
+}
+
+test "sourceRectAtTime breaks lines in a box where they are drawn broken" {
+    let h = ready()
+    // A box at (-2, 3) that is 8 wide, so that each word has a line; 12 is the line height of size 10, 7.5 the ascent.
+    let text = LABEL.replace(r##""s":10,"##, r##""s":10,"sz":[8,30],"ps":[-2,3],"##).replace("[r.width, r.top + 14]", "[r.left + 20, r.height + 4]")
+    let id = load(h, text).to_u32()
+    assert view_size(h, id, 40, 40, 0, 0.5, 0.5, 1.0) == 0
+    let px = std.Vec.zeroed_u8(40 * 40 * 4)
+    assert draw(h, id, mut px) == 1
+    for i in 0u32..3 { assert give(h, id, i, 1) == 1 }
+    assert draw(h, id, mut px) == 1
+    // From 18 on, and 12 + 4 high.
+    assert spot(px, 18, 20) == 0xFF00_FF00 && spot(px, 17, 20) == 0 && spot(px, 18, 19) == 0
+}
