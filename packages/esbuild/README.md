@@ -1,0 +1,104 @@
+# The plugin for esbuild
+
+This plugin makes your Lottie animations lighter when you build your page. It has the same options as the [Vite plugin](../vite). It needs esbuild 0.17 or later, and Node 20.19 or 22.12 or later.
+
+Do you use Bun? There is [a plugin for Bun](bun), which also finds animations in your HTML.
+
+## Set it up
+
+```sh
+npm install bloddie
+```
+
+```js
+// build.mjs
+import * as esbuild from 'esbuild'
+import bloddie from 'bloddie/esbuild'
+
+await esbuild.build({
+  entryPoints: ['main.js'],
+  bundle: true,
+  format: 'esm',
+  outdir: 'dist',
+  plugins: [bloddie()],
+})
+```
+
+Then import an animation, and put it into the page:
+
+```js
+// main.js
+import { markup } from 'bloddie/markup'
+import hero from './hero.json?bloddie&render=raster'
+
+document.querySelector('#hero').innerHTML = markup(hero, { autoplay: true, loop: true })
+```
+
+The import also loads the player. You don't need another script. The build tells you what became of each animation.
+
+You choose the version with the import:
+
+| Import | What you get |
+|---|---|
+| `./hero.json?bloddie&render=raster` | A compiled file and a small player. Start with this one. |
+| `./hero.json?bloddie&render=canvas` | The same for an even smaller player, which can't play all files. |
+| `./hero.json?bloddie&render=css` | CSS, without a player. Use it if no script controls the animation. |
+| `./hero.json?bloddie` | The full engine. |
+
+If a file can't be compiled, the build stops and tells you why. Remove `render=raster` then.
+
+`.lottie` files work, too. Add `&sound` if visitors should hear the animation, or `&theme=dark` for one of its themes.
+
+## React, Vue and Svelte
+
+Use the component together with the plugin:
+
+```jsx
+// Hero.jsx
+import { Bloddie } from 'bloddie/react'
+import hero from './hero.json?bloddie&render=raster'
+
+export const Hero = () => <Bloddie src={hero} autoplay loop />
+```
+
+For Vue and Svelte, import `Bloddie` from `bloddie/vue` or `bloddie/svelte`. They need their own plugin next to this one. We tested `unplugin-vue/esbuild` and `esbuild-svelte`.
+
+For TypeScript, add `/// <reference types="bloddie/types" />` to one of your source files. Write `render` at the end of the import.
+
+## Animations in HTML
+
+esbuild doesn't read HTML files. So `<bloddie-player src="./hero.json">` in a page stays as it is. Do one of these instead:
+
+- **Put the animation there with a script**, as above.
+- **Write the HTML with a script on your server or in your build.** Then visitors see the first frame before any script runs. Build that script with `platform: 'node'`, and the script for browsers without it. Use the same `publicPath` in both builds. Then both use the same file names:
+
+```js
+// page.js, for the build with platform: 'node'
+import { markup } from 'bloddie/markup'
+import hero from './hero.json?bloddie&render=raster'
+
+export const html = `<!doctype html>
+<style>bloddie-player, bloddie-player > img { display: block; width: 100%; height: auto }</style>
+${markup(hero, { autoplay: true, loop: true })}
+<script type="module" src="/main.js"></script>`
+```
+
+The script for browsers has to import the same animation, because only that import loads the player: `import './hero.json?bloddie&render=raster'`. With `render=css` you don't need it.
+
+## Options
+
+`bloddie()` takes [the options of the Vite plugin](../vite). For example, `bloddie({ images: false })` doesn't make images smaller. The options `css` and `render` have no effect here, because they are for tags in HTML.
+
+## Details
+
+- **One player for each page.** Don't combine `render=raster` or `render=canvas` with imports that need the full engine. The build stops if one entry point has both. CSS works with everything.
+- **All entry points of a build share one compiled player.** It can play all animations of that build. If one page has a rare effect, the others get a slightly larger player, too. To avoid that, build that page on its own.
+- **`splitting: true`** is best if you have several entry points. Without it, each has a copy of the player's script.
+- **File names** follow `assetNames`, and URLs follow `publicPath`. Without `publicPath`, use `format: 'esm'`: then scripts find the files wherever they are. In other formats, the page has to be in the same folder as the files.
+- **Watch and serve** work. The build runs again when you change an animation. Images next to a JSON file are only read again when the JSON file or a script changes.
+- **Other plugins run twice** if an import is compiled. The first time, this plugin reads your whole app to choose the player. It ignores what `onEnd` of the other plugins does then.
+- **Cache:** later builds use `node_modules/.cache/bloddie`. Keep that folder between builds on your CI server.
+
+## Working on the plugin
+
+Run `pnpm build && pnpm build:plugins` in the root. Then run `pnpm test` in this folder. The tests for all plugins are in [packages/core](../core).

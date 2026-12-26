@@ -59,10 +59,10 @@ const component = (packages: string[], name: string, files: Record<string, strin
   files: { 'index.html': page('<div id="app"></div><script type="module" src="./main.js"></script>'), 'vite.config.js': `import bloddie from 'bloddie/vite'\n${plugin}\nexport default { plugins: [bloddie(), ${call}] }\n`, ...files },
 })
 
-/** The example of the README that has `what` in it. */
-const example = (what: string) => {
-  const found = [...readFileSync(join(root, '../../README.md'), 'utf8').matchAll(/```(?:js|html)\n([^]*?)```/g)].find(([, code]) => code!.includes(what))
-  if (!found) throw new Error(`The README has no example with ${what}`)
+/** The example that has `what` in it, of the README of the repository or of a package. */
+const example = (what: string, of = '../..') => {
+  const found = [...readFileSync(join(root, of, 'README.md'), 'utf8').matchAll(/```\w+\n([^]*?)```/g)].find(([, code]) => code!.includes(what))
+  if (!found) throw new Error(`The README in ${of} has no example with ${what}`)
   return found[1]!
 }
 
@@ -105,6 +105,14 @@ const projects: Record<string, Project> = {
     files: { 'index.html': page(TAGS), 'main.js': MAIN, 'webpack.config.cjs': `const Html = require('html-webpack-plugin')\nconst { BloddiePlugin } = require('bloddie/rspack')\nmodule.exports = { mode: 'production', entry: './main.js', plugins: [new Html({ template: './index.html' }), new BloddiePlugin()] }\n` },
   },
   // It has no HTML of its own, so the page is only copied, and has what its script puts there.
+  'readme of esbuild': {
+    packages: [ESBUILD], build: ['node', 'build.mjs'], out: '.', shows: { '': 'compiled' },
+    files: { 'index.html': page('<div id="hero"></div><script type="module" src="./dist/main.js"></script>'), 'main.js': example('// main.js', '../esbuild'), 'build.mjs': example('// build.mjs', '../esbuild') },
+  },
+  'readme of bun': {
+    packages: [BUN], build: ['bun', 'build.mjs'], dev: ['bun', 'serve.mjs'], out: 'dist', shows: { '': 'css' },
+    files: Object.fromEntries([['index.html', page(example('<!-- index.html', '../esbuild/bun'))], ...['build.mjs', 'serve.mjs', 'bloddie.js', 'bunfig.toml'].map((file) => [file, example(file === 'bunfig.toml' ? `# ${file}` : `// ${file}`, '../esbuild/bun').replace('"bloddie/bun"', '"./bloddie.js"')])]),
+  },
   esbuild: {
     packages: [ESBUILD], build: ['node', 'build.mjs'], dev: ['node', 'serve.mjs'], out: 'dist', shows: { script: 'css', hero: 'compiled' },
     files: { 'index.html': page('<script type="module" src="./main.js"></script>'), 'main.js': `${MAIN}${IMPORT}\ndocument.body.insertAdjacentHTML('beforeend', markup(hero, { id: 'hero', autoplay: true, loop: true }))\n`, ...esbuild('main.js') },
@@ -315,7 +323,7 @@ try {
           close()
         }
         // Astro and Bun then play everything with the engine that is not to be CSS, see their READMEs.
-        const shows = name === 'astro' ? { hero: 'engine', orbit: 'engine' } : name.startsWith('bun') ? Object.fromEntries(Object.keys(project.shows).map((id) => [id, id === 'script' ? 'css' : 'engine'])) : project.shows
+        const shows = name === 'astro' ? { hero: 'engine', orbit: 'engine' } : /\bbun/.test(name) ? Object.fromEntries(Object.keys(project.shows).map((id) => [id, id === 'script' ? 'css' : 'engine'])) : project.shows
         if (project.dev) await develop(at, manager, project.dev, (url) => look(browser, url, shows))
       })
     }
