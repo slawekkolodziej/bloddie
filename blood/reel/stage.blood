@@ -1,0 +1,164 @@
+/// An animation on a canvas: when and where, as blood/tiny has it, and the program that draws it.
+namespace reel
+
+/// Bit 1 of what [[Stage.tick]] answers; the others are `playback`'s.
+priv const NEEDS_RENDER: u32 = 1
+/// There is something for operation 4 of [[tn_machine]].
+priv const SAID: u32 = 256
+/// Answers of the exports, as in docs/abi.md.
+priv const BAD_ID: i32 = -1
+priv const BAD_ARGUMENT: i32 = -5
+/// The engine's limits for a canvas.
+priv const MAX_PIXELS: u64 = 1 << 25
+priv const MAX_SIDE: u32 = 16384
+
+pub struct Stage {
+    priv clock: playback.Player
+    priv size: geom.Vec2
+    priv width: u32
+    priv height: u32
+    priv mat: geom.Mat
+    /// Something other than the frame changed.
+    priv dirty: bool
+    /// It has played to its end, and nobody has said anything since.
+    priv done: bool
+    /// The frame on the canvas.
+    priv drawn: f32
+    /// Its machine, if it has one.
+    priv acting: Vec<Acting>
+    priv program: prog.Program
+    priv runner: prog.Runner
+    priv list: dlist.List
+    priv renderer: raster.Renderer
+    priv surface: raster.Surface
+}
+
+/// What a file has: `rive` puts another function in the place of this one, which translates it.
+priv fn opened(data: [u8]) -> Option<(prog.Program, Option<states.Table>)> {
+    let .Some(p) = move prog.load(data) else { return .None }
+    if !states.BUILT { return .Some((move p, .None)) }
+    // Behind the four streams of the program: 0, how long the table is, and the table. What is for JavaScript begins with a brace.
+    let at: u64 = 40
+    for i in 1..5u64 { at += std.bytes.load_u32_le(data, i * 4).to_u64() }
+    if at + 5 > data.len || data[at] != 0 { return .Some((move p, .None)) }
+    at += 5
+    let len = std.bytes.load_u32_le(data, at - 4).to_u64()
+    if at + len > data.len { return .None }
+    let .Some(t) = move states.load(data[at..at + len], p) else { return .None }
+    .Some((move p, .Some(move t)))
+}
+
+pub fn Stage.new(data: [u8]) -> Option<Stage> {
+    let .Some((p, t)) = move opened(data) else { return .None }
+    let c = times(p)
+    let r = prog.Runner.new(p)
+    let acts = acting(move t, p, mut r)
+    .Some(Stage {
+        clock: playback.Player.new(c.1, c.2, c.0), size: geom.vec2(p.width, p.height), width: 0, height: 0, mat: geom.IDENTITY, dirty: true, done: false, drawn: 0.0
+        acting: move acts, runner: move r, program: move p, list: dlist.List.new(), renderer: raster.Renderer.new(), surface: raster.Surface.new()
+    })
+}
+
+/// Whether its machine plays it instead of the clock.
+priv fn Stage.acts(s: Stage) -> bool { states.BUILT && !s.acting.is_empty() && s.acting[0].on }
+
+pub fn Stage.about(s: Stage) -> [f32; 5] { let (fps, first, last) = times(s.program); [s.size.x, s.size.y, fps, first, last] }
+
+priv fn times(p: prog.Program) -> (f32, f32, f32) {
+    if p.clips.is_empty() { return (60.0, 0.0, 1.0) }
+    let c = p.clips[0]
+    (c.fps * geom.max(c.speed.abs(), 0.001), c.start, c.end)
+}
+
+/// The clock stops a frame before the end, as Lottie wants it. Rive stops at the end itself.
+pub fn Stage.frame(s: Stage) -> f32 {
+    let (f, end) = (s.clock.frame(), times(s.program).2)
+    if s.done && f >= end - 1.001 { end } else { f }
+}
+
+pub fn Stage.view(mut s: Stage, width: u32, height: u32, fit: u32, ax: f32, ay: f32, unit: f32) -> bool {
+    let .Some(mode) = geom.Fit.from_code(fit) else { return false }
+    if width > MAX_SIDE || height > MAX_SIDE || width.to_u64() * height.to_u64() > MAX_PIXELS { return false }
+    let mat = geom.fit_matrix(s.size.x, s.size.y, width, height, mode, ax, ay, unit)
+    if width != s.width || height != s.height || mat != s.mat { s.dirty = true }
+    s.width = width
+    s.height = height
+    s.mat = mat
+    true
+}
+
+pub fn Stage.command(mut s: Stage, cmd: u32, a: f32, b: f32) -> bool {
+    if dlist.built(dlist.BACKDROP) && (cmd == playback.LEAVE || cmd == playback.PAUSE) { s.surface.rest() }
+    // To play, stop, seek, or have another segment.
+    if cmd is 1 | 2 | 3 | 6 | 10 { s.done = false }
+    if s.acts() {
+        // Stopped, it stands at its beginning.
+        if cmd == HALT { let calm = s.acting[0].calm; let _ = s.acting[0].start(calm, s.program, mut s.runner) }
+        s.acting[0].command(cmd, a)
+    }
+    s.clock.command(cmd, a, b)
+}
+
+pub fn Stage.tick(mut s: Stage, now: f64) -> u32 {
+    if s.acts() {
+        let goes = s.acting[0].tick(now, s.program, mut s.runner)
+        if !goes && dlist.built(dlist.BACKDROP) { s.surface.rest() }
+        return (if goes { playback.PLAYING } else { 0 }) | (if s.dirty || s.acting[0].moved(s.runner) { NEEDS_RENDER } else { 0 }) | (if s.acting[0].live.said.is_empty() { 0 } else { SAID })
+    }
+    let events = s.clock.tick(now)
+    if events & playback.COMPLETED != 0 { s.done = true }
+    if dlist.built(dlist.BACKDROP) && events & playback.COMPLETED != 0 { s.surface.rest() }
+    if s.dirty || s.frame() != s.drawn { events | NEEDS_RENDER } else { events }
+}
+
+/// Answers 1 if any pixel changed, and within which `x, y, w, h`.
+pub fn Stage.render(mut s: Stage, fresh: bool, mut px: [u8], mut rect: [i32]) -> i32 {
+    let acts = s.acts()
+    if !fresh && !s.dirty && (if acts { !s.acting[0].moved(s.runner) } else { s.frame() == s.drawn }) { return 0 }
+    if rect.len() < 4 || (!prog.SHEET && px.len() != s.width.to_u64() * s.height.to_u64() * 4) { return BAD_ARGUMENT }
+    s.dirty = false
+    s.drawn = s.frame()
+    if acts { s.acting[0].shown(s.runner) } else { s.runner.pose(s.program, 0, s.drawn, 1.0) }
+    s.runner.run(s.program, s.mat, s.width, s.height, mut s.list)
+    if prog.SHEET { return 1 }
+    let d = s.renderer.render(mut s.surface, s.list, mut px, fresh)
+    let area = [d.x, d.y, d.w, d.h]
+    for i in 0..4u64 { rect[i] = area[i].to_i32() }
+    if d.is_empty() { 0 } else { 1 }
+}
+
+/// What there is to draw, if there is room, and how many words that takes.
+pub fn Stage.sheet(mut s: Stage, mut out: [u32]) -> i32 {
+    if !prog.SHEET { return BAD_ARGUMENT }
+    let words = s.runner.sheet.words.view_of()
+    if out.len() >= words.len { for i in 0..words.len { out[i] = words[i] } }
+    words.len.to_i32()
+}
+
+pub fn Stage.names(s: Stage) -> i32 { if states.BUILT && !s.acting.is_empty() { s.acting[0].table.names.len().to_i32() } else { 0 } }
+
+/// For [[tn_machine]].
+pub fn Stage.machine(mut s: Stage, op: u32, a: f32, b: f32, mut out: [u32]) -> i32 {
+    if !states.BUILT || s.acting.is_empty() { return BAD_ARGUMENT }
+    let t = s.acting[0].table
+    if op == READ { return s.acting[0].read(mut out) }
+    if op == NAMES {
+        // Four letters in a number.
+        for x in mut out { x = 0 }
+        for i in 0..std.num.min(t.names.len(), out.len() * 4) { out[i / 4] |= t.names[i].to_u32() << ((i % 4) * 8).to_u32() }
+        return t.names.len().to_i32()
+    }
+    s.dirty = true
+    if op == START { return s.acting[0].start(a != 0.0, s.program, mut s.runner) }
+    if op == STOP { s.acting[0].on = false; s.runner = prog.Runner.new(s.program); return 0 }
+    s.dirty = false
+    if op == SET || op == KIND {
+        if !(a >= 0.0 && a < t.count(states.INPUTS).to_f32()) { return BAD_ARGUMENT }
+        if op == KIND { return match t.input(a.to_u32()).kind { .Flag => 0, .Number => 1, .Trigger => 2 } }
+        s.acting[0].live.set(t, a.to_u32(), b)
+        return 0
+    }
+    let .Some(m) = s.mat.invert() else { return 0 }
+    s.acting[0].live.point(t, s.program, mut s.runner, op & 255, m.apply(geom.vec2(a * s.width.to_f32(), b * s.height.to_f32())))
+    0
+}

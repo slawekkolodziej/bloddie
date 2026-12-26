@@ -1,0 +1,90 @@
+/// Plays a machine by a script and says what happens, for whoever compares that with Rive's runtime. A script is lines of words:
+/// `t SECONDS` goes on, `n INPUT NUMBER` sets an input, `f INPUT` fires one, `down X Y`, `up X Y`, `move X Y` and `exit X Y` are the pointer in
+/// units of the artboard, `shot` takes a picture. After every `t` comes a line with the new states of the layers
+/// that have one, the events from the beginning of the last step to that of this one, and whether it has to go on.
+namespace rive_cli
+
+priv fn answering(f: rive.File) -> (prog.Program, states.Table) fails { Failure } {
+    if f.boards.is_empty() || f.first_machine(0) == NONE { fail Failure { message: "it has no machine" } }
+    let (p, t) = try { rive.make(f, 0, [], f.first_machine(0), false)? } catch { rive.Unfit { reason } => fail Failure { message: reason } }
+    // Through bytes, as a page would have it.
+    let .Some(q) = move prog.load(prog.write(p)) else { fail Failure { message: "what was written cannot be read" } }
+    let .Some(u) = move states.load(states.write(t), q) else { fail Failure { message: "the table does not fit" } }
+    u.names = t.names.clone()
+    (q, u)
+}
+
+/// The program of its machine, and unless `all` of it is wanted, as it is before anything happens.
+priv fn begun(f: rive.File, all: bool) -> prog.Program fails { Failure } {
+    let (p, t) = answering(f)?
+    if all { return p }
+    let r = prog.Runner.new(p)
+    let l = states.Live.new(t, p, mut r)
+    l.step(t, p, mut r, 0.0)
+    p.regs = r.regs.clone()
+    p.clips = [prog.Clip { fps: 60.0, start: 0.0, end: 60.0, speed: 1.0, loops: .Once, steps: false, channels: prog.Span { at: 0, len: 0 } }]
+    p
+}
+
+priv fn real(s: str) -> f32 fails { Failure } { let x = std.num.parse_f64(s) catch { _ => fail Failure { message: "not a number: $s" } }; x.to_f32() }
+
+priv fn act(f: rive.File, script: str, out: str, w: u32, h: u32) needs { std.sys.Fs, std.sys.Stdio } fails { Failure } {
+    let (p, t) = answering(f)?
+    let text = try { std.sys.Fs.read(script)? } catch { std.sys.IoError { .. } => fail Failure { message: "$script: cannot read" } }
+    let text = std.text.from_utf8(text) ?? ""
+    let s = screen(p)
+    let l = states.Live.new(t, p, mut s.r)
+    let view = geom.Mat.scaling(w.to_f32() / p.width, h.to_f32() / p.height)
+    let shots: u32 = 0
+    l.said.clear()
+    for line in text.lines() {
+        let v = line.split_whitespace()
+        if v.is_empty() { continue }
+        if v[0] == "t" {
+            // As Rive's runtime has them: until the next step begins.
+            let events: Vec<u32> = []
+            let i: u64 = 0
+            while i < l.said.len() { if l.said[i] == states.TOLD { events.push(l.said[i + 1]) }; i += 4 }
+            l.said.clear()
+            l.step(t, p, mut s.r, real(v[1])?)
+            s.r.run(p, view, w, h, mut s.list)
+            let now = Vec.filled<u32>(t.count(states.LAYERS).to_u64(), NONE)
+            i = 0
+            while i < l.said.len() { if l.said[i] == states.ENTERED { now[l.said[i + 1]] = l.said[i + 2] }; i += 4 }
+            let moved: Vec<u32> = []
+            for x in now { if x != NONE { moved.push(x) } }
+            say("[$moved,$events,${l.awake}]\n")?
+        } else if v[0] == "n" { l.set(t, number(v[1])?, real(v[2])?) } else if v[0] == "f" { l.set(t, number(v[1])?, 1.0) } else if v[0] == "shot" {
+            let px = std.Vec.zeroed_u8(w.to_u64() * h.to_u64() * 4)
+            let _ = s.renderer.render(mut s.surface, s.list, mut px, true)
+            save("$out-$shots.png", w, h, px)?
+            shots += 1
+        } else {
+            let kind = if v[0] == "down" { states.DOWN } else if v[0] == "up" { states.UP } else if v[0] == "move" { states.MOVE } else { states.LEAVE }
+            l.point(t, p, mut s.r, kind, geom.vec2(real(v[1])?, real(v[2])?))
+        }
+    }
+}
+
+/// What a script can do to it: its inputs, each with the numbers that something depends on, and where its targets are.
+priv fn hot(f: rive.File) needs { std.sys.Stdio } fails { Failure } {
+    let (p, t) = answering(f)?
+    let s = screen(p)
+    let l = states.Live.new(t, p, mut s.r)
+    l.step(t, p, mut s.r, 0.0)
+    s.r.run(p, geom.IDENTITY, 10, 10, mut s.list)
+    let inputs: Vec<str> = []
+    for i in 0..t.count(states.INPUTS) {
+        let near: Vec<f32> = [t.input(i).value]
+        for k in 0..t.count(states.ASKS) { let a = t.ask(k); if a.input == i { near.push(a.value) } }
+        for q in 0..t.count(states.STATES) { let x = t.state(q); if x.input == i { for k in x.parts.at..x.parts.at + x.parts.len { near.push(t.part(k).value) } } }
+        for k in 0..t.count(states.PARTS) { let x = t.part(k); if x.input == i { near.push(0.0); near.push(100.0) } }
+        inputs.push("[\"${t.input(i).kind}\",$near]")
+    }
+    let spots: Vec<str> = []
+    for at in prog.find(p, prog.TOUCH) { let b = s.r.bounds_of(p, at); if !b.is_empty() { spots.push("[${b.x0},${b.y0},${b.x1},${b.y1}]") } }
+    let words = std.text.from_utf8(t.names) ?? "{}"
+    let chance = false
+    for k in 0..t.count(states.STATES) { let x = t.state(k); if x.flags & states.CHANCE != 0 && x.links.len > 1 { chance = true } }
+    say("{\"width\":${p.width},\"height\":${p.height},\"inputs\":[${std.text.join(inputs, ",")}],\"spots\":[${std.text.join(spots, ",")}],\"chance\":$chance,\"names\":$words}\n")?
+}

@@ -1,0 +1,405 @@
+/// A machine at work. Whoever has it gives it inputs, the pointer and time; it writes the registers of the program and says what
+/// happened. Everything it names was checked by [[Table.fits]].
+namespace states
+
+// What happened, four words each: one of these, and up to three more.
+/// Layer, and the states before and after.
+pub const TURNED: u32 = 2
+pub const ENTERED: u32 = 3
+pub const LEFT: u32 = 4
+pub const TOLD: u32 = 5
+/// A layer went in circles.
+pub const ENDLESS: u32 = 6
+/// Input, value before, value now, as the bits of floats. One more for flags.
+pub const CHANGED: u32 = 7
+pub const FIRED: u32 = 10
+
+/// More than that between two frames is not kept for the page.
+priv const MOST_SAID: u64 = 4096
+/// How many links a layer follows in one step, and how often events lead to events.
+priv const MOST_ROUNDS: u32 = 100
+
+/// A state while it plays, or is mixed out. `state` is `NONE` if there is none.
+priv struct Run {
+    state: u32
+    clocks: Vec<Clock>
+    /// How much there is of each part of a blend.
+    much: Vec<f32>
+    /// What a blend that begins afresh begins from: registers and what is in them.
+    base: Vec<(u32, u32)>
+}
+
+priv struct Lane {
+    /// Which of `Live.runs` plays. The other one of the two is what it comes from.
+    now: u64
+    /// The link that led here, how much of it is done, and how much was of the one before.
+    link: u32
+    mix: f32
+    mix_from: f32
+    there: bool
+    /// What it comes from stands still.
+    still: bool
+    /// A link only waits for its time.
+    waits: bool
+    /// A moment of a clip that is shown once more, below everything else.
+    held: Option<(u32, f32)>
+    /// What was in the registers when the link began.
+    saved: Vec<(u32, u32)>
+}
+
+/// What a pointer has to do with a listener. `phase`: 0 nothing, 1 down, 2 just clicked.
+@derive(Copy)
+priv struct Ear { over: bool, was: bool, phase: u32, last: geom.Vec2, done: bool }
+
+pub struct Live {
+    pub values: Vec<f32>
+    /// Triggers that a layer has already followed: by layer and input.
+    priv used: Vec<bool>
+    priv lanes: Vec<Lane>
+    /// Two for each layer.
+    priv runs: Vec<Run>
+    priv ears: Vec<Ear>
+    /// Events that listeners have not heard yet.
+    priv news: Vec<u32>
+    priv passed: Vec<(f32, f32, bool)>
+    /// What the page has not heard yet.
+    pub said: Vec<u32>
+    /// Whether time alone changes anything, or something has to be done.
+    pub awake: bool
+    priv touches: Vec<u32>
+    priv grips: Vec<u32>
+    priv luck: u32
+}
+
+pub fn Live.new(t: Table, p: prog.Program, mut r: prog.Runner) -> Live {
+    let l = Live {
+        values: [], used: Vec.filled<bool>((t.count(LAYERS) * t.count(INPUTS)).to_u64(), false), lanes: [], runs: [], ears: [], news: [], passed: [], said: [], awake: true
+        touches: prog.find(p, prog.TOUCH), grips: prog.find(p, prog.GRIP), luck: 0x9E37_79B9
+    }
+    for i in 0..t.count(INPUTS) { let x = t.input(i); l.values.push(if x.kind == .Trigger { 0.0 } else { x.value }) }
+    for _ in 0..t.count(LISTENERS) { l.ears.push(Ear { over: false, was: false, phase: 0, last: geom.ORIGIN, done: false }) }
+    for i in 0..t.count(LAYERS) {
+        for _ in 0..2 { l.runs.push(Run { state: NONE, clocks: [], much: [], base: [] }) }
+        l.lanes.push(Lane { now: i.to_u64() * 2, link: NONE, mix: 1.0, mix_from: 1.0, there: false, still: false, waits: false, held: .None, saved: [] })
+    }
+    for i in 0..t.count(LAYERS) { let first = t.layer(i).entry; if first != NONE { l.enter(t, p, mut r, i, first) } }
+    l
+}
+
+/// Registers that a machine can move: those of its clips, and of what the pointer takes along.
+pub fn moves(t: Table, p: prog.Program) -> Vec<u32> {
+    let there = Vec.filled<bool>(p.regs.len(), false)
+    for i in 0..t.count(PARTS) { let c = p.clips[t.part(i).clip].channels; for k in c.at..c.at + c.len { if p.channels[k].mix < 3 { there[p.channels[k].reg] = true } } }
+    for at in prog.find(p, prog.GRIP) { there[p.code[at + 1]] = true; there[p.code[at + 2]] = true }
+    let out: Vec<u32> = []
+    for i in 0..there.len() { if there[i] { out.push(i.to_u32()) } }
+    out
+}
+
+priv fn Live.say(mut l: Live, what: u32, a: u32, b: u32, c: u32) {
+    if l.said.len() >= MOST_SAID * 4 { return }
+    for x in [what, a, b, c] { l.said.push(x) }
+}
+
+/// Sets an input, or fires a trigger.
+pub fn Live.set(mut l: Live, t: Table, input: u32, x: f32) {
+    if input >= t.count(INPUTS) || !x.is_finite() { return }
+    let old = l.values[input]
+    let kind = t.input(input).kind
+    let x = match kind { .Number => x, .Trigger => 1.0, .Flag => if x != 0.0 { 1.0 } else { 0.0 } }
+    if x == old { return }
+    l.values[input] = x
+    l.awake = true
+    if kind == .Trigger { l.say(FIRED, input, 0, 0) } else { l.say(if kind == .Flag { CHANGED + 1 } else { CHANGED }, input, old.to_bits(), x.to_bits()) }
+}
+
+pub fn Live.tell(mut l: Live, event: u32) {
+    if l.news.len() < MOST_SAID { l.news.push(event) }
+    l.awake = true
+    l.say(TOLD, event, 0, 0)
+}
+
+/// Goes on by `dt` seconds, and writes how everything is then.
+pub fn Live.step(mut l: Live, t: Table, p: prog.Program, mut r: prog.Runner, dt: f32) {
+    let dt = if dt.is_finite() { geom.clamp(dt, 0.0, 1000.0) } else { 0.0 }
+    l.hear(t, p, mut r)
+    l.awake = false
+    l.advance(t, p, mut r, dt)
+    // A layer can have done something that one before it waits for.
+    for _ in 0..5u32 {
+        let moved = false
+        for i in 0..l.lanes.len().to_u32() { if l.search(t, p, mut r, i) { moved = true } }
+        if !moved { break }
+        l.advance(t, p, mut r, 0.0)
+    }
+    if !l.news.is_empty() { l.awake = true }
+}
+
+/// Events since the last step, and what they lead to.
+priv fn Live.hear(mut l: Live, t: Table, p: prog.Program, mut r: prog.Runner) {
+    for _ in 0..MOST_ROUNDS {
+        if l.news.is_empty() { return }
+        let news: Vec<u32> = []
+        std.mem.swap(mut news, mut l.news)
+        for i in 0..t.count(LISTENERS) { let x = t.listener(i); if x.event != NONE && news.contains(x.event) { l.act(t, p, mut r, x.acts, false, .None) } }
+    }
+    l.news.clear()
+}
+
+priv fn Live.advance(mut l: Live, t: Table, p: prog.Program, mut r: prog.Runner, dt: f32) {
+    for i in 0..l.lanes.len().to_u32() { if l.layer(t, p, mut r, i, dt) { l.awake = true } }
+    for i in 0..t.count(INPUTS) { if t.input(i).kind == .Trigger { l.values[i] = 0.0 } }
+    for i in 0..l.used.len() { l.used[i] = false }
+}
+
+/// Answers whether it has to go on.
+priv fn Live.layer(mut l: Live, t: Table, p: prog.Program, mut r: prog.Runner, i: u32, dt: f32) -> bool {
+    let now = l.lanes[i].now
+    if !(l.lanes[i].mix == 1.0 && sleeps(t, l.runs[now])) { l.play(t, p, now, dt) }
+    l.blend(t, p, mut r, i, dt)
+    if l.lanes[i].mix < 1.0 && !l.lanes[i].still { l.play(t, p, now ^ 1, dt) }
+    l.apply(t, p, mut r, i)
+    let changed = false
+    for round in 0..=MOST_ROUNDS {
+        if !l.search(t, p, mut r, i) { break }
+        changed = true
+        l.apply(t, p, mut r, i)
+        if round == MOST_ROUNDS { l.say(ENDLESS, i, 0, 0); return false }
+    }
+    now = l.lanes[i].now
+    for k in 0..l.runs[now].clocks.len() { l.runs[now].clocks[k].spill = 0.0 }
+    changed || l.lanes[i].mix != 1.0 || l.lanes[i].waits || goes(t, p, l.runs[now])
+}
+
+/// The clip of a part of a state.
+priv fn clip_of(t: Table, s: State, k: u64) -> u32 { t.part(s.parts.at + k.to_u32()).clip }
+
+/// Whether time changes anything about a state. A blend stands still when all its clips do, whatever its input does later.
+priv fn goes(t: Table, p: prog.Program, x: Run) -> bool {
+    if x.state == NONE || sleeps(t, x) { return false }
+    let s = t.state(x.state)
+    for k in 0..x.clocks.len() { if x.clocks[k].goes(p.clips[clip_of(t, s, k)], s.speed) { return true } }
+    false
+}
+
+/// The clock of an `IDLE` state only goes on if it has begun with what was left of the state before.
+priv fn sleeps(t: Table, x: Run) -> bool { x.state != NONE && t.state(x.state).flags & IDLE != 0 && x.clocks.len() == 1 && !x.clocks[0].on }
+
+/// Moves the clocks of a state, and works out how much there is of each part.
+priv fn Live.play(mut l: Live, t: Table, p: prog.Program, at: u64, dt: f32) {
+    if l.runs[at].state == NONE { return }
+    let s = t.state(l.runs[at].state)
+    let single = s.play == .Clip
+    for k in 0..l.runs[at].clocks.len() {
+        let clip = clip_of(t, s, k)
+        let c = p.clips[clip]
+        if !single && !l.runs[at].clocks[k].goes(c, 1.0) { continue }
+        l.runs[at].clocks[k].step(c, if single { dt * s.speed } else { dt }, mut l.passed)
+        for q in 0..l.passed.len() { let (a, b, first) = l.passed[q]; l.pass(t, clip, a * c.fps, b * c.fps, first) }
+    }
+    share(t, s, l.values, mut l.runs[at].much)
+}
+
+/// The events of a clip between two frames, one of which may be before the other.
+priv fn Live.pass(mut l: Live, t: Table, clip: u32, a: f32, b: f32, first: bool) {
+    if a == b { return }
+    for i in 0..t.count(CALLS) {
+        let q = t.call(i)
+        if q.clip != clip { continue }
+        if if a < b { (q.t > a || first && q.t == a) && q.t <= b } else { (q.t < a || first && q.t == a) && q.t >= b } { l.tell(q.event) }
+    }
+}
+
+priv fn share(t: Table, s: State, values: Vec<f32>, mut much: Vec<f32>) {
+    let n = s.parts.len
+    if s.play == .Each {
+        for k in 0..n { let q = t.part(s.parts.at + k); much[k] = geom.clamp((if q.input == NONE { q.value } else { values[q.input] }) / 100.0, 0.0, 1.0) }
+    }
+    if s.play != .Along { return }
+    let v = if s.input == NONE { 0.0 } else { values[s.input] }
+    let to: u32 = 0
+    while to < n && t.part(s.parts.at + to).value < v { to += 1 }
+    let above = if to < n { t.part(s.parts.at + to).value } else { 0.0 }
+    let below = if to > 0 { t.part(s.parts.at + to - 1).value } else { 0.0 }
+    let part: f32 = if to == n || to == 0 || above == below { 1.0 } else { (v - below) / (above - below) }
+    let rest = if to == n || to == 0 || above == below { 1.0 } else { 1.0 - part }
+    // All with the same value count, not only the nearest.
+    for k in 0..n { let q = t.part(s.parts.at + k).value; much[k] = if to < n && q == above { part } else if to > 0 && q == below { rest } else { 0.0 } }
+}
+
+priv fn Live.blend(mut l: Live, t: Table, p: prog.Program, mut r: prog.Runner, i: u32, dt: f32) {
+    let k = l.lanes[i].link
+    if k == NONE { return }
+    let link = t.link(k)
+    let from = l.runs[l.lanes[i].now ^ 1].state
+    // In milliseconds, or in percent of what it comes from.
+    let long = link.long.to_f32() / 1000.0
+    if link.flags & PERCENT != 0 && from != NONE { let s = t.state(from); long = if s.play == .Clip { long * 10.0 * length_of(p.clips[clip_of(t, s, 0)]) } else { 0.0 } }
+    l.lanes[i].mix = if long == 0.0 || from == NONE { 1.0 } else { geom.clamp(l.lanes[i].mix + dt / long, 0.0, 1.0) }
+    if l.lanes[i].mix < 1.0 || l.lanes[i].there { return }
+    l.lanes[i].there = true
+    l.lanes[i].saved.clear()
+    l.act(t, p, mut r, link.acts, true, .None)
+}
+
+/// Writes the registers as this layer wants them, over what those before it did.
+priv fn Live.apply(mut l: Live, t: Table, p: prog.Program, mut r: prog.Runner, i: u32) {
+    let (link, mix, mix_from, now) = (l.lanes[i].link, l.lanes[i].mix, l.lanes[i].mix_from, l.lanes[i].now)
+    for (reg, x) in l.lanes[i].saved { r.regs[reg] = x }
+    if l.lanes[i].held is .Some((clip, time)) { r.pose(p, clip, time * p.clips[clip].fps, mix_from) }
+    l.lanes[i].held = .None
+    let ease = if link == NONE { 1 } else { t.link(link).ease }
+    if mix < 1.0 { show(t, p, mut r, l.runs[now ^ 1], if mix_from == 0.0 { 0.0 } else { prog.eased(p, ease, mix_from) }) }
+    show(t, p, mut r, l.runs[now], prog.eased(p, ease, mix))
+}
+
+priv fn show(t: Table, p: prog.Program, mut r: prog.Runner, x: Run, part: f32) {
+    if x.state == NONE { return }
+    let s = t.state(x.state)
+    if s.play != .Clip && part == 0.0 { return }
+    for (reg, value) in x.base { r.regs[reg] = value }
+    for k in 0..x.clocks.len() {
+        let much = if s.play == .Clip { part } else { part * x.much[k] }
+        if s.play != .Clip && much == 0.0 { continue }
+        let clip = clip_of(t, s, k)
+        r.pose(p, clip, x.clocks[k].time * p.clips[clip].fps, much)
+    }
+}
+
+/// Looks for a link that can be followed, and follows it.
+priv fn Live.search(mut l: Live, t: Table, p: prog.Program, mut r: prog.Runner, i: u32) -> bool {
+    if l.lanes[i].mix < 1.0 && t.link(l.lanes[i].link).flags & EARLY == 0 { return false }
+    l.lanes[i].waits = false
+    let any = t.layer(i).any
+    for state in [any, l.runs[l.lanes[i].now].state] {
+        if state == NONE { continue }
+        let x = l.allowed(t, p, i, state, state == any)
+        if x != NONE { l.follow(t, p, mut r, i, x); return true }
+    }
+    false
+}
+
+@overflow(wrap)
+priv fn Live.chance(mut l: Live) -> f32 {
+    l.luck = l.luck ^ (l.luck << 13)
+    l.luck = l.luck ^ (l.luck >> 17)
+    l.luck = l.luck ^ (l.luck << 5)
+    (l.luck >> 8).to_f32() / 16777216.0
+}
+
+/// The link of a state that can be followed now, or `NONE`.
+priv fn Live.allowed(mut l: Live, t: Table, p: prog.Program, i: u32, state: u32, any: bool) -> u32 {
+    let s = t.state(state)
+    let now = l.runs[l.lanes[i].now].state
+    let (sum, found) = (0.0f32, NONE)
+    for k in s.links.at..s.links.at + s.links.len {
+        let link = t.link(k)
+        if link.to == now || !l.answers(t, i, link) { continue }
+        if link.flags & WAITS != 0 && !any && !l.waited_for(t, p, i, link) { l.lanes[i].waits = true; continue }
+        if s.flags & CHANCE == 0 { found = k; break }
+        // Each of them is taken as often as its weight says, however many there are.
+        let weight = link.weight.to_f32()
+        sum += weight
+        if weight > 0.0 && l.chance() * sum < weight { found = k }
+    }
+    if found != NONE { let asks = t.link(found).asks; for a in asks.at..asks.at + asks.len { l.used[i * t.count(INPUTS) + t.ask(a).input] = true } }
+    found
+}
+
+/// Whether everything is as a link asks for. A trigger is there only once for a layer.
+priv fn Live.answers(l: Live, t: Table, i: u32, link: Link) -> bool {
+    for a in link.asks.at..link.asks.at + link.asks.len {
+        let q = t.ask(a)
+        let v = l.values[q.input]
+        let yes = match q.how {
+            .Same => v == q.value, .Other => v != q.value, .UpTo => v <= q.value, .From => v >= q.value, .Below => v < q.value, .Above => v > q.value
+            .Fired => v != 0.0 && !l.used[i * t.count(INPUTS) + q.input]
+        }
+        if !yes { return false }
+    }
+    true
+}
+
+/// Whether a state has played as long as a link wants.
+priv fn Live.waited_for(l: Live, t: Table, p: prog.Program, i: u32, link: Link) -> bool {
+    let now = l.lanes[i].now
+    let s = t.state(l.runs[now].state)
+    let part = if s.play == .Clip { 0 } else { link.part }
+    if part >= s.parts.len { return true }
+    let (k, c) = (l.runs[now].clocks[part], p.clips[clip_of(t, s, part.to_u64())])
+    let long = length_of(c)
+    let wait = waited(link, c)
+    // It counts anew in every round.
+    if wait <= long && c.loops != .Once && long > 0.0 { wait += (k.last / long).floor() * long }
+    k.total >= wait
+}
+priv fn waited(link: Link, c: prog.Clip) -> f32 { if link.flags & WAIT_PERCENT != 0 { link.wait.to_f32() / 100.0 * length_of(c) } else { link.wait.to_f32() / 1000.0 } }
+
+/// Puts a layer into a state.
+priv fn Live.enter(mut l: Live, t: Table, p: prog.Program, mut r: prog.Runner, i: u32, state: u32) {
+    let s = t.state(state)
+    let now = l.lanes[i].now
+    l.runs[now].state = state
+    l.runs[now].clocks.clear()
+    l.runs[now].much.clear()
+    l.runs[now].base.clear()
+    for k in 0..s.parts.len.to_u64() { l.runs[now].clocks.push(Clock.new(p.clips[clip_of(t, s, k)], if s.play == .Clip { s.speed } else { 1.0 })); l.runs[now].much.push(0.0) }
+    if s.play == .Along && s.flags & AFRESH != 0 {
+        // The first values of the first part, and for whatever only the others move, what it is now.
+        for k in 0..s.parts.len.to_u64() { keep(p, clip_of(t, s, k), r, k == 0, mut l.runs[now].base) }
+    }
+    l.say(ENTERED, i, state, 0)
+    l.act(t, p, mut r, s.acts, false, .None)
+}
+
+/// Adds the registers of a clip that can be mixed, with what is in them, or the clip's `first` values.
+priv fn keep(p: prog.Program, clip: u32, r: prog.Runner, first: bool, mut out: Vec<(u32, u32)>) {
+    let c = p.clips[clip].channels
+    for i in c.at..c.at + c.len {
+        let h = p.channels[i]
+        if h.mix > 1 { continue }
+        let there = false
+        for (x, _) in out { if x == h.reg { there = true } }
+        if !there { out.push((h.reg, if first && h.keys.len > 0 { p.keys[h.keys.at].value } else { r.regs[h.reg] })) }
+    }
+}
+
+priv fn Live.follow(mut l: Live, t: Table, p: prog.Program, mut r: prog.Runner, i: u32, k: u32) {
+    let link = t.link(k)
+    let from = l.lanes[i].now
+    let out = l.runs[from].state
+    l.lanes[i].saved.clear()
+    if out != NONE { l.say(LEFT, i, out, 0); l.act(t, p, mut r, t.state(out).acts, true, .None) }
+    l.say(TURNED, i, out, link.to)
+    // What the state before last had is used again.
+    l.lanes[i].now = from ^ 1
+    l.enter(t, p, mut r, i, link.to)
+    l.lanes[i].link = k
+    l.act(t, p, mut r, link.acts, false, .None)
+    let there = link.long == 0
+    l.lanes[i].there = there
+    if there { l.act(t, p, mut r, link.acts, true, .None) }
+    let clip = NONE
+    for state in [link.to, out] {
+        if state == NONE { continue }
+        let s = t.state(state)
+        clip = if s.play == .Clip { clip_of(t, s, 0) } else { NONE }
+        if !there && clip != NONE { keep(p, clip, r, false, mut l.lanes[i].saved) }
+    }
+    let spill: f32 = 0.0
+    if out != NONE && clip != NONE {
+        let c = p.clips[clip]
+        if link.flags & WAITS != 0 {
+            if link.flags & STILL != 0 { l.runs[from].clocks[0].jump(c, waited(link, c) + if link.flags & WAIT_PERCENT != 0 { from_of(c) } else { 0.0 }) }
+            l.lanes[i].held = .Some((clip, l.runs[from].clocks[0].time))
+        }
+        spill = l.runs[from].clocks[0].spill
+    }
+    let mix = l.lanes[i].mix
+    l.lanes[i].mix_from = if !there && mix < 1.0 { 0.0 } else { mix }
+    if mix != 0.0 { l.lanes[i].still = link.flags & STILL != 0 }
+    l.play(t, p, from ^ 1, spill)
+    l.lanes[i].mix = 0.0
+    l.blend(t, p, mut r, i, 0.0)
+    l.lanes[i].waits = false
+}

@@ -1,0 +1,416 @@
+/// Plays a program: channels write registers, operations work out the others, and those that draw append to a display list.
+namespace prog
+
+/// How far the outline of a line may stray from the exact one, in device pixels.
+priv const TOLERANCE: f32 = 0.1
+/// Below half a step of an 8-bit channel nothing changes on screen.
+priv const FAINT: f32 = 0.002
+/// Bounds that say nothing, for lists that are only looked at.
+priv const FAR: f32 = 1.0e9
+priv const WHOLE: geom.Rect = geom.Rect { x0: -FAR, y0: -FAR, x1: FAR, y1: FAR }
+/// What one picture may take, in points of paths. Whatever comes after that is left out.
+priv const ROOM: u64 = 4_000_000
+
+/// A path while the program runs. `stamp` is another one each time it changes. In a build for compilers a trim or dashes can
+/// wait for the line that they are for.
+priv struct Shape { path: geom.Path, stamp: u32, trim: Option<Trim>, dashes: Vec<f32>, shift: f32 }
+@derive(Copy)
+priv struct Trim { start: f32, end: f32, offset: f32, each: bool }
+
+/// The outline of a line, for as long as nothing about it changes. When others are left out, a line is in the place of another one.
+priv struct Kept { of: u32, stamp: u32, width: f32, tol: f32, path: geom.Path }
+
+pub struct Runner {
+    pub regs: Vec<u32>
+    priv shapes: Vec<Shape>
+    priv kept: Vec<Kept>
+    priv joints: Vec<Joint>
+    priv next: geom.Path
+    priv work: geom.Scratch
+    priv mats: Vec<geom.Mat>
+    priv dash: Vec<f32>
+    /// What still ends, and whether anything has to.
+    priv open: Vec<bool>
+    priv clips: Vec<geom.Rect>
+    priv paint: dlist.Paint
+    /// For [[dlist.PLAIN]]: which operation made a matrix.
+    priv plain: bool
+    priv makers: Map<u32, u32>
+    priv code: Vec<u32>
+    /// Where in it the drawing is that is explained, and how far its dashes are shifted.
+    priv seat: u32
+    priv shift: f32
+    /// For [[SHEET]].
+    pub sheet: Sheet
+}
+
+pub fn Runner.new(p: Program) -> Runner {
+    let r = Runner {
+        regs: p.regs.clone(), shapes: [], kept: [], joints: [], next: geom.Path.new(), work: geom.Scratch.new(), mats: [], dash: [], open: [], clips: []
+        paint: .Solid { color: dlist.Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 } }, plain: false, makers: Map.new(), code: [], seat: 0, shift: 0.0, sheet: Sheet.new()
+    }
+    for x in p.paths {
+        let path = geom.Path.new()
+        path.append_part(cut(p.pool.verbs, x.verbs), cut(p.pool.pts, x.pts), geom.IDENTITY)
+        r.shapes.push(Shape { path, stamp: 1, trim: .None, dashes: [], shift: 0.0 })
+    }
+    r
+}
+
+/// Writes lists as `dlist.PLAIN` says.
+pub fn Runner.explain(mut r: Runner, p: Program) {
+    r.plain = dlist.PENS
+    r.code = p.code.clone()
+    let i: u64 = 0
+    while i < p.code.len() {
+        if p.code[i] & 255 == PLACE { r.makers.insert(p.code[i + 1], i.to_u32()) }
+        i += (p.code[i] >> 8).to_u64() + 1
+    }
+}
+
+@inline pub fn Runner.f(r: Runner, i: u32) -> f32 { f32.from_bits(r.regs[i]) }
+@inline priv fn Runner.set(mut r: Runner, i: u32, x: f32) { r.regs[i] = x.to_bits() }
+priv fn Runner.set_mat(mut r: Runner, at: u32, m: geom.Mat) {
+    let v = [m.a, m.b, m.c, m.d, m.tx, m.ty]
+    for i in 0..6u32 { r.set(at + i, v[i]) }
+}
+@inline pub fn Runner.mat(r: Runner, at: u32) -> geom.Mat { mat_in(r.regs, at) }
+
+/// Goes through the program and writes what is to be seen through `view`.
+pub fn Runner.run(mut r: Runner, p: Program, view: geom.Mat, width: u32, height: u32, mut out: dlist.List) {
+    out.begin(width, height)
+    r.open.clear()
+    r.clips.clear()
+    r.clips.push(if r.plain { WHOLE } else { geom.Rect { x0: 0.0, y0: 0.0, x1: width.to_f32(), y1: height.to_f32() } })
+    r.work.room = ROOM
+    if SHEET { r.sheet.words.clear() }
+    let (at, lines) = (0u64, 0u64)
+    let end = p.code.len()
+    while at < end {
+        let word = p.code[at]
+        let n = (word >> 8).to_u64()
+        let v = p.code.view_of()[at + 1..at + 1 + n]
+        let op = word & 255
+        r.seat = at.to_u32()
+        at += n + 1
+        if op <= LAST_SCALAR { r.regs[v[0]] = scalar(op, r.regs[v[1]], r.regs[v[2]]); continue }
+        match op {
+            PICK => r.regs[v[0]] = if r.regs[v[1]] != 0 { r.regs[v[2]] } else { r.regs[v[3]] }
+            PLACE => { let m = place(r.mat(v[1]), r.f(v[2]), r.f(v[3]), r.f(v[4]), r.f(v[5]), r.f(v[6])); r.set_mat(v[0], m) }
+            TIMES => { let m = r.mat(v[1]).mul(r.mat(v[2])); r.set_mat(v[0], m) }
+            BACK => { let m = r.mat(v[1]).invert() ?? geom.IDENTITY; r.set_mat(v[0], m) }
+            SPLIT => { let all = parts_of(r.mat(v[1])); for i in 0..6u32 { r.set(v[0] + i, all[i]) } }
+            JOIN => {
+                let all: [f32; 6] = [0.0; 6]
+                for i in 0..6u32 { all[i] = r.f(v[i + 1]) }
+                r.set_mat(v[0], whole_of(all))
+            }
+            SEND => { let q = r.mat(v[1]).apply(geom.vec2(r.f(v[2]), r.f(v[3]))); r.set(v[0], q.x); r.set(v[0] + 1, q.y) }
+            WEIGH => r.weigh(v)
+            OUTLINE => {
+                r.joints.clear()
+                joints(r.regs, v[2..], mut r.joints)
+                r.next.clear()
+                trace(r.joints, v[1] != 0, mut r.next)
+                r.keep(v[0])
+            }
+            TAKE => r.take(v)
+            TRIM => { if dlist.built(dlist.LINES) { r.trim(v) } }
+            DASH => { if dlist.built(dlist.LINES) { r.dashes(v) } }
+            ALONG => { if dlist.built(dlist.LINES) { r.settle(v[1]); let m = seat(r.shapes[v[1]].path, r.f(v[2]), mut r.work); r.set_mat(v[0], m) } }
+            SOLID => r.paint = .Solid { color: unpacked(faded(r.regs[v[0]], r.f(v[1]))) }
+            LINEAR | RADIAL => { if dlist.built(dlist.RAMPS) { r.ramp(op == RADIAL, v, mut out) } }
+            FILL => { if SHEET { r.note_fill(view, v, out) } else { r.fill(view, v, mut out) } }
+            STROKE => if SHEET { r.note_line(view, v, out) } else { if dlist.built(dlist.LINES) { r.stroke(view, v, lines, mut out); lines += 1 } }
+            CLIP => if SHEET { r.note_clip(view, v); r.open.push(true); r.clips.push(r.shown()) } else {
+                let m = view.mul(r.mat(v[1]))
+                let from = mark(out)
+                if r.shapes[v[0]].trim is .Some(_) { r.settle(v[0]) }
+                out.path.append(r.shapes[v[0]].path, m)
+                r.clip(from, if v[2] != 0 { .EvenOdd } else { .NonZero }, mut out)
+            }
+            FRAME => r.frame(view, v, mut out)
+            UNCLIP => if !r.open.is_empty() {
+                let _ = r.clips.pop() ?? WHOLE
+                if r.open.pop() ?? false { if SHEET { r.sheet.words.push(NOTE_END) } else { out.ops.push(.PopClip) } }
+            }
+            SKIP => { if r.regs[v[0]] == 0 { at = std.num.min(at + v[1].to_u64(), end) } }
+            _ => {}
+        }
+    }
+}
+
+priv fn Runner.weigh(mut r: Runner, v: [u32]) {
+    let n = v[1].to_u64()
+    r.mats.clear()
+    for i in 0..n { r.mats.push(r.mat(v[2 + i])) }
+    let (at, to) = (2 + n, v[0])
+    while at + 3 < v.len {
+        let q = geom.vec2(r.f(v[at]), r.f(v[at + 1]))
+        let sum = geom.ORIGIN
+        for k in 0..4u32 {
+            let w = (v[at + 3] >> (k * 8)) & 255
+            let i = (v[at + 2] >> (k * 8)) & 255
+            if w == 0 || i.to_u64() >= n { continue }
+            sum = sum.add(r.mats[i].apply(q).scale(w.to_f32() / 255.0))
+        }
+        r.set(to, sum.x)
+        r.set(to + 1, sum.y)
+        to += 2
+        at += 4
+    }
+}
+
+/// `r.next` is what the path is now.
+priv fn Runner.keep(mut r: Runner, i: u32) {
+    if r.shapes[i].path.pts == r.next.pts && r.shapes[i].path.verbs == r.next.verbs { return }
+    r.shapes[i].stamp += 1
+    std.mem.swap(mut r.shapes[i].path, mut r.next)
+}
+
+priv fn Runner.take(mut r: Runner, v: [u32]) {
+    let m = r.mat(v[2])
+    if v[3] & 1 != 0 { r.shapes[v[0]].path.clear(); r.shapes[v[0]].stamp += 1 }
+    // Both are in one list, so the source comes out for a moment.
+    std.mem.swap(mut r.shapes[v[1]].path, mut r.next)
+    if v[3] & 2 != 0 { append_turned(mut r.shapes[v[0]].path, r.next, m) } else { r.shapes[v[0]].path.append(r.next, m) }
+    std.mem.swap(mut r.shapes[v[1]].path, mut r.next)
+}
+
+priv fn Runner.trim(mut r: Runner, v: [u32]) {
+    r.settle(v[1])
+    let t = Trim { start: r.f(v[2]), end: r.f(v[3]), offset: r.f(v[4]), each: v[5] != 0 }
+    if r.plain {
+        r.shapes[v[0]].path = r.shapes[v[1]].path.clone()
+        r.shapes[v[0]].trim = .Some(t)
+        r.shapes[v[0]].dashes = []
+        return
+    }
+    r.cut(v[1], t)
+    r.keep(v[0])
+}
+
+/// Trims path `i` into `r.next`.
+priv fn Runner.cut(mut r: Runner, i: u32, t: Trim) {
+    let all = if t.each { 0.0 } else { r.shapes[i].path.length(mut r.work) }
+    geom.trim_run(r.shapes[i].path, t.start, t.end, t.offset, 0.0, all, mut r.work, mut r.next)
+}
+
+/// Does what waits, for whoever wants the path as it is.
+pub fn Runner.settle(mut r: Runner, i: u32) {
+    if r.shapes[i].trim is .Some(t) {
+        r.cut(i, t)
+        std.mem.swap(mut r.shapes[i].path, mut r.next)
+        r.shapes[i].trim = .None
+    }
+    if r.shapes[i].dashes.len() > 0 {
+        geom.dash(r.shapes[i].path, r.shapes[i].dashes, r.shapes[i].shift, mut r.work, mut r.next)
+        std.mem.swap(mut r.shapes[i].path, mut r.next)
+        r.shapes[i].dashes = []
+    }
+}
+
+/// The place that is a part of the way along a path. Parts beyond the ends go around, and only 0 is the start.
+priv fn seat(p: geom.Path, part: f32, mut s: geom.Scratch) -> geom.Mat {
+    let x = part - part.floor()
+    if x == 0.0 && part != 0.0 { x = 1.0 }
+    let to = p.length(mut s) * x
+    let at = geom.Cursor {}
+    let out = geom.IDENTITY
+    while p.next_contour(mut at, mut s.contour) {
+        let len = s.contour.measure(mut s.lens)
+        if s.contour.segs.is_empty() || !(len > 0.0) { continue }
+        let walk = geom.Walk {}
+        walk.skip(s.contour, s.lens, geom.min(to, len))
+        let c = s.contour.segs[walk.seg].c
+        let (q, d) = (c.at(walk.t), c.dir(walk.t))
+        out = geom.Mat { a: d.x, b: d.y, c: -d.y, d: d.x, tx: q.x, ty: q.y }
+        if to <= len { break }
+        to -= len
+    }
+    out
+}
+
+priv fn Runner.dashes(mut r: Runner, v: [u32]) {
+    r.settle(v[1])
+    let all = r.shapes[v[1]].path.length(mut r.work)
+    r.dash.clear()
+    let i: u64 = 4
+    let total: f32 = 0.0
+    while i + 1 < v.len {
+        let x = r.f(v[i]) * (if v[i + 1] != 0 { all } else { 1.0 })
+        x = geom.clamp(x, 0.0, all)
+        r.dash.push(x)
+        total += x
+        i += 2
+    }
+    // The distance at which the pattern begins, where others say how far it has come at the start.
+    let shift = -r.f(v[2]) * (if v[3] != 0 { all } else { 1.0 })
+    if r.plain {
+        r.shapes[v[0]].path = r.shapes[v[1]].path.clone()
+        r.shapes[v[0]].dashes = if total > 0.0 { r.dash.clone() } else { [] }
+        r.shapes[v[0]].shift = shift
+        return
+    }
+    if total > 0.0 { geom.dash(r.shapes[v[1]].path, r.dash, shift, mut r.work, mut r.next) } else { r.next.clear() }
+    r.keep(v[0])
+}
+
+/// The paint with a gradient, whose matrix still lacks the way to the screen: that comes with what is painted.
+priv fn Runner.ramp(mut r: Runner, radial: bool, v: [u32], mut out: dlist.List) {
+    let from = geom.vec2(r.f(v[0]), r.f(v[1]))
+    let d = geom.vec2(r.f(v[2]), r.f(v[3])).sub(from)
+    let alpha = r.f(v[4])
+    let at = out.stops.len()
+    let i: u64 = 5
+    while i + 1 < v.len {
+        let color = r.regs[v[i + 1]]
+        out.stops.push(dlist.Stop { at: geom.clamp(r.f(v[i]), 0.0, 1.0), color: unpacked(if r.plain { color } else { faded(color, alpha) }) })
+        // They come in the order of the file, and each goes to its place.
+        let k = out.stops.len() - 1
+        while k > at && out.stops[k - 1].at > out.stops[k].at { let x = out.stops[k]; out.stops[k] = out.stops[k - 1]; out.stops[k - 1] = x; k -= 1 }
+        i += 2
+    }
+    let stops = dlist.Span { at: at.to_u32(), len: (out.stops.len() - at).to_u32() }
+    let alpha = if r.plain { alpha } else { 1.0 }
+    let m = geom.Mat { a: d.x, b: d.y, c: -d.y, d: d.x, tx: from.x, ty: from.y }
+    if stops.len == 0 { r.paint = .Solid { color: dlist.Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 } }; return }
+    let last = out.stops[at + stops.len.to_u64() - 1].color
+    if d.x == 0.0 && d.y == 0.0 { r.paint = .Solid { color: dlist.Color { a: last.a * alpha, ..last } }; return }
+    r.paint = if radial { .Radial { inv: m, stops, alpha, focal: 0.0 } } else { .Linear { inv: m, stops, alpha } }
+}
+
+/// The paint for something that goes through `m`, or nothing if nobody would see it.
+pub fn Runner.ink(r: Runner, m: geom.Mat, mut out: dlist.List) -> Option<u32> {
+    let p: dlist.Paint = r.paint
+    if p is .Linear { inv, stops, alpha } {
+        let .Some(way) = m.mul(inv).invert() else { return .None }
+        p = .Linear { inv: way, stops, alpha }
+    } else if p is .Radial { inv, stops, alpha, focal } {
+        let .Some(way) = m.mul(inv).invert() else { return .None }
+        p = .Radial { inv: way, stops, alpha, focal }
+    }
+    if p is .Solid { color } && color.a < FAINT && !r.plain { return .None }
+    .Some(out.add_paint(p))
+}
+
+@derive(Copy)
+priv struct Mark { verbs: u64, pts: u64 }
+priv fn mark(l: dlist.List) -> Mark { Mark { verbs: l.path.verbs.len(), pts: l.path.pts.len() } }
+priv fn since(l: dlist.List, m: Mark) -> dlist.PathRef {
+    dlist.PathRef { verbs: dlist.Span { at: m.verbs.to_u32(), len: (l.path.verbs.len() - m.verbs).to_u32() }, pts: dlist.Span { at: m.pts.to_u32(), len: (l.path.pts.len() - m.pts).to_u32() } }
+}
+priv fn rewind(mut l: dlist.List, m: Mark) { l.path.verbs.truncate(m.verbs); l.path.pts.truncate(m.pts) }
+
+/// The pixels that what was added since then touches, or none if any of it is no number.
+priv fn measure(l: dlist.List, m: Mark) -> geom.Rect {
+    let (r, taint) = (geom.NOWHERE, 0.0f32)
+    for p in l.path.pts.view_of()[m.pts..] {
+        r = r.include(p)
+        taint += (p.x - p.x) + (p.y - p.y)
+    }
+    if taint != 0.0 || r.is_empty() { return geom.NOWHERE }
+    geom.Rect { x0: r.x0.floor(), y0: r.y0.floor(), x1: r.x1.ceil(), y1: r.y1.ceil() }
+}
+
+priv fn Runner.shown(r: Runner) -> geom.Rect { r.clips[r.clips.len() - 1] }
+
+/// Fills what was added since `from`.
+priv fn Runner.put(mut r: Runner, from: Mark, m: geom.Mat, rule: dlist.FillRule, blend: u32, mut out: dlist.List) {
+    let bounds = measure(out, from).intersect(r.shown())
+    if bounds.is_empty() { rewind(mut out, from); return }
+    let .Some(paint) = r.ink(m, mut out) else { rewind(mut out, from); return }
+    out.ops.push(.Fill { path: since(out, from), rule, paint, blend: mode_of(blend), bounds })
+}
+
+priv fn Runner.fill(mut r: Runner, view: geom.Mat, v: [u32], mut out: dlist.List) {
+    let own = r.mat(v[1])
+    let m = view.mul(own)
+    let rule: dlist.FillRule = if v[2] != 0 { .EvenOdd } else { .NonZero }
+    let from = mark(out)
+    if r.plain {
+        r.settle(v[0])
+        out.path.append(r.shapes[v[0]].path, geom.IDENTITY)
+        r.explain_draw(from, rule, v[3], .None, [], v[1], mut out)
+        return
+    }
+    out.path.append(r.shapes[v[0]].path, m)
+    r.put(from, m, rule, v[3], mut out)
+}
+
+priv fn Runner.stroke(mut r: Runner, view: geom.Mat, v: [u32], index: u64, mut out: dlist.List) {
+    let width = r.f(v[2])
+    if !(width > 0.0) && !r.plain { return }
+    let pen = geom.Pen { width: geom.max(width, 0.0), cap: match v[3] { 1 => .Round, 2 => .Square, _ => .Butt }, join: match v[4] { 1 => .Round, 2 => .Bevel, _ => .Miter }, miter: 4.0 }
+    let m = view.mul(r.mat(v[1]))
+    if r.plain { r.explain_line(v, pen, mut out); return }
+    let stretch = geom.clamp(geom.max(geom.vec2(m.a, m.b).len(), geom.vec2(m.c, m.d).len()), 1e-6, 1e6)
+    // In powers of two, so that what grows slowly keeps its outline most of the time.
+    let step: f32 = 1.0
+    while step < stretch { step *= 2.0 }
+    while step * 0.5 >= stretch { step *= 0.5 }
+    let tol = TOLERANCE / step
+    while r.kept.len() <= index { r.kept.push(Kept { of: 0, stamp: 0, width: 0.0, tol: 0.0, path: geom.Path.new() }) }
+    let stamp = r.shapes[v[0]].stamp
+    if r.kept[index].of != v[0] || r.kept[index].stamp != stamp || r.kept[index].width != width || r.kept[index].tol != tol {
+        geom.stroke(r.shapes[v[0]].path, pen, tol, mut r.work, mut r.kept[index].path)
+        r.kept[index].of = v[0]
+        r.kept[index].stamp = stamp
+        r.kept[index].width = width
+        r.kept[index].tol = tol
+    }
+    let from = mark(out)
+    out.path.append(r.kept[index].path, m)
+    r.put(from, m, .NonZero, v[5], mut out)
+}
+
+/// Cuts what follows to the path that was added since `from`.
+priv fn Runner.clip(mut r: Runner, from: Mark, rule: dlist.FillRule, mut out: dlist.List) {
+    let bounds = if r.plain { WHOLE } else { measure(out, from).intersect(r.shown()) }
+    r.clips.push(bounds)
+    r.open.push(true)
+    out.ops.push(.PushClip { path: since(out, from), rule, bounds })
+}
+
+priv fn Runner.frame(mut r: Runner, view: geom.Mat, v: [u32], mut out: dlist.List) {
+    let (w, h) = (r.f(v[0]), r.f(v[1]))
+    if r.plain {
+        let at = out.nums.len().to_u32()
+        for x in [dlist.NOTE_FRAME, w, h, view.a, view.b, view.c, view.d, view.tx, view.ty] { out.nums.push(x) }
+        r.clips.push(WHOLE)
+        r.open.push(true)
+        out.ops.push(note_from(out, at))
+        return
+    }
+    let from = mark(out)
+    out.path.move_to(view.apply(geom.ORIGIN))
+    out.path.line_to(view.apply(geom.vec2(w, 0.0)))
+    out.path.line_to(view.apply(geom.vec2(w, h)))
+    out.path.line_to(view.apply(geom.vec2(0.0, h)))
+    out.path.close()
+    let all = r.shown()
+    let box = out.path.pts.view_of()[from.pts..]
+    // Where the frame holds the whole canvas there is nothing to cut.
+    if box[0].x <= all.x0 && box[0].y <= all.y0 && box[2].x >= all.x1 && box[2].y >= all.y1 && box[1].y == box[0].y {
+        rewind(mut out, from)
+        r.clips.push(all)
+        r.open.push(false)
+        return
+    }
+    if SHEET {
+        rewind(mut out, from)
+        for x in [NOTE_BOX, r.regs[v[0]], r.regs[v[1]]] { r.sheet.words.push(x) }
+        r.sheet.mat(view)
+        r.clips.push(all)
+        r.open.push(true)
+        return
+    }
+    r.clip(from, .NonZero, mut out)
+}
+
+priv fn mode_of(b: u32) -> dlist.Blend {
+    match b {
+        1 => .Multiply, 2 => .Screen, 3 => .Overlay, 4 => .Darken, 5 => .Lighten, 6 => .ColorDodge, 7 => .ColorBurn, 8 => .HardLight, 9 => .SoftLight
+        10 => .Difference, 11 => .Exclusion, 12 => .Hue, 13 => .Saturation, 14 => .Color, 15 => .Luminosity, 16 => .Add, _ => .Normal
+    }
+}

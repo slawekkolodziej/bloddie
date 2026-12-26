@@ -1,0 +1,310 @@
+/// Writes programs. What depends on nothing that moves is worked out here and leaves only its result, and the same operation
+/// on the same registers is there once.
+namespace prog
+
+pub struct Builder {
+    pub p: Program
+    /// Whether anything ever writes to a register, or a path.
+    priv moves: Vec<bool>
+    priv bends: Vec<bool>
+    priv known: Map<u32, u32>
+    priv made: Map<u64, u32>
+    priv solid: Map<u64, u32>
+    /// Leaves places in the program that never move: whoever compiles it further wants to know what they are made of.
+    priv keep: bool
+}
+
+pub fn Builder.new(keep: bool) -> Builder {
+    Builder { p: Program.new(), moves: [], bends: [], known: Map.new(), made: Map.new(), solid: Map.new(), keep }
+}
+
+pub fn Builder.finish(move b: Builder) -> Program { b.p }
+
+/// A register that never changes.
+pub fn Builder.constant(mut b: Builder, bits: u32) -> u32 {
+    if b.known.lookup(bits) is .Some(r) { return r }
+    let r = b.fresh(bits, false)
+    b.known.insert(bits, r)
+    r
+}
+pub fn Builder.number(mut b: Builder, x: f32) -> u32 { b.constant(x.to_bits()) }
+
+/// A register for a channel, or for whoever plays the program.
+pub fn Builder.variable(mut b: Builder, bits: u32) -> u32 { b.fresh(bits, true) }
+
+priv fn Builder.fresh(mut b: Builder, bits: u32, moves: bool) -> u32 {
+    b.p.regs.push(bits)
+    b.moves.push(moves)
+    b.p.regs.len().to_u32() - 1
+}
+
+pub fn Builder.is_fixed(b: Builder, r: u32) -> bool { !b.moves[r] }
+/// A condition that never holds.
+pub fn Builder.is_never(b: Builder, r: u32) -> bool { !b.moves[r] && b.p.regs[r] == 0 }
+pub fn Builder.is_still(b: Builder, m: u32) -> bool {
+    for i in 0..6u32 { if b.moves[m + i] { return false } }
+    true
+}
+pub fn Builder.first(b: Builder, r: u32) -> f32 { f32.from_bits(b.p.regs[r]) }
+pub fn Builder.first_mat(b: Builder, m: u32) -> geom.Mat { mat_in(b.p.regs, m) }
+pub fn Builder.is_bent(b: Builder, path: u32) -> bool { b.bends[path] }
+
+priv fn mat_in(regs: Vec<u32>, m: u32) -> geom.Mat {
+    let v: [f32; 6] = [0.0; 6]
+    for i in 0..6u32 { v[i] = f32.from_bits(regs[m + i]) }
+    geom.Mat { a: v[0], b: v[1], c: v[2], d: v[3], tx: v[4], ty: v[5] }
+}
+
+@overflow(wrap)
+priv fn hash(h: u64, x: u32) -> u64 { let k = (h ^ x.to_u64()) * 0x9E37_79B9_7F4A_7C15; k ^ (k >> 29) }
+
+priv fn Builder.emit(mut b: Builder, op: u32, words: [u32]) {
+    b.p.code.push(op | words.len.to_u32() << 8)
+    for w in words { b.p.code.push(w) }
+}
+
+/// The register that an operation with these words wrote before, or `n` new ones for it.
+priv fn Builder.result(mut b: Builder, op: u32, words: [u32], n: u32) -> (u32, bool) {
+    let h = hash(17, op)
+    for w in words { h = hash(h, w) }
+    if b.made.lookup(h) is .Some(r) { return (r, false) }
+    let r = b.p.regs.len().to_u32()
+    for _ in 0..n { let _ = b.fresh(0, true) }
+    b.made.insert(h, r)
+    (r, true)
+}
+
+/// Six registers that never change.
+pub fn Builder.matrix(mut b: Builder, m: geom.Mat) -> u32 {
+    let h: u64 = 23
+    let v = [m.a, m.b, m.c, m.d, m.tx, m.ty]
+    for x in v { h = hash(h, x.to_bits()) }
+    if b.solid.lookup(h) is .Some(r) { return r }
+    let r = b.p.regs.len().to_u32()
+    for x in v { let _ = b.fresh(x.to_bits(), false) }
+    b.solid.insert(h, r)
+    r
+}
+
+/// Arithmetic with one of the operations up to `FLOOR`.
+pub fn Builder.math(mut b: Builder, op: u32, x: u32, y: u32) -> u32 {
+    if b.is_fixed(x) && b.is_fixed(y) { return b.constant(scalar(op, b.p.regs[x], b.p.regs[y])) }
+    // What changes nothing.
+    let one = 0x3F80_0000u32
+    if op == MUL || op == FADE {
+        if b.is_fixed(y) && b.p.regs[y] == one { return x }
+        if op == MUL && b.is_fixed(x) && b.p.regs[x] == one { return y }
+        if op == MUL && (b.is_never(x) || b.is_never(y)) { return b.constant(0) }
+    }
+    if op == ADD || op == SUB {
+        if b.is_fixed(y) && b.p.regs[y] == 0 { return x }
+        if op == ADD && b.is_fixed(x) && b.p.regs[x] == 0 { return y }
+    }
+    let (r, new) = b.result(op, [x, y], 1)
+    if new { b.emit(op, [r, x, y]) }
+    r
+}
+pub fn Builder.math1(mut b: Builder, op: u32, x: u32) -> u32 { let zero = b.constant(0); b.math(op, x, zero) }
+
+pub fn Builder.pick(mut b: Builder, if_so: u32, x: u32, y: u32) -> u32 {
+    if b.is_fixed(if_so) { return if b.p.regs[if_so] != 0 { x } else { y } }
+    let (r, new) = b.result(PICK, [if_so, x, y], 1)
+    if new { b.emit(PICK, [r, if_so, x, y]) }
+    r
+}
+
+pub fn Builder.place(mut b: Builder, m: u32, x: u32, y: u32, turn: u32, sx: u32, sy: u32) -> u32 {
+    let v = [x, y, turn, sx, sy]
+    let still = b.is_still(m)
+    for r in v { still = still && b.is_fixed(r) }
+    if still && !b.keep { return b.matrix(place(b.first_mat(m), b.first(x), b.first(y), b.first(turn), b.first(sx), b.first(sy))) }
+    let words = [m, x, y, turn, sx, sy]
+    let (r, new) = b.result(PLACE, words, 6)
+    if new { b.emit(PLACE, [r, m, x, y, turn, sx, sy]) }
+    r
+}
+
+pub fn Builder.times(mut b: Builder, m: u32, n: u32) -> u32 {
+    let (a, c) = (b.is_still(m), b.is_still(n))
+    if a && b.first_mat(m) == geom.IDENTITY { return n }
+    if c && b.first_mat(n) == geom.IDENTITY { return m }
+    if a && c { return b.matrix(b.first_mat(m).mul(b.first_mat(n))) }
+    let (r, new) = b.result(TIMES, [m, n], 6)
+    if new { b.emit(TIMES, [r, m, n]) }
+    r
+}
+
+pub fn Builder.back(mut b: Builder, m: u32) -> u32 {
+    if b.is_still(m) { return b.matrix(b.first_mat(m).invert() ?? geom.IDENTITY) }
+    let (r, new) = b.result(BACK, [m], 6)
+    if new { b.emit(BACK, [r, m]) }
+    r
+}
+
+/// The first of six: position, angle, scale, skew.
+pub fn Builder.split(mut b: Builder, m: u32) -> u32 {
+    if b.is_still(m) { let v = parts_of(b.first_mat(m)); return b.matrix(geom.Mat { a: v[0], b: v[1], c: v[2], d: v[3], tx: v[4], ty: v[5] }) }
+    let (r, new) = b.result(SPLIT, [m], 6)
+    if new { b.emit(SPLIT, [r, m]) }
+    r
+}
+pub fn Builder.join(mut b: Builder, parts: [u32]) -> u32 {
+    let still = true
+    for r in parts { still = still && b.is_fixed(r) }
+    if still {
+        let v: [f32; 6] = [0.0; 6]
+        for i in 0..6u32 { v[i] = b.first(parts[i]) }
+        return b.matrix(whole_of(v))
+    }
+    let (r, new) = b.result(JOIN, parts, 6)
+    if new { b.emit(JOIN, [r, parts[0], parts[1], parts[2], parts[3], parts[4], parts[5]]) }
+    r
+}
+
+/// Two registers with a point that went through a matrix.
+pub fn Builder.send(mut b: Builder, m: u32, x: u32, y: u32) -> (u32, u32) {
+    if b.is_still(m) && b.is_fixed(x) && b.is_fixed(y) {
+        let q = b.first_mat(m).apply(geom.vec2(b.first(x), b.first(y)))
+        return (b.number(q.x), b.number(q.y))
+    }
+    let (r, new) = b.result(SEND, [m, x, y], 2)
+    if new { b.emit(SEND, [r, m, x, y]) }
+    (r, r + 1)
+}
+
+/// Points as sums of what matrices make of them. `points`: x, y, which four matrices and with what weights. The first of a
+/// pair of registers for each.
+pub fn Builder.weigh(mut b: Builder, mats: [u32], points: [u32]) -> u32 {
+    let r = b.p.regs.len().to_u32()
+    let all: Vec<u32> = [r, mats.len.to_u32()]
+    for m in mats { all.push(m) }
+    for w in points { all.push(w) }
+    for _ in 0..points.len / 2 { let _ = b.fresh(0, true) }
+    b.emit(WEIGH, all)
+    r
+}
+
+priv fn Builder.slot(mut b: Builder, bends: bool) -> u32 {
+    let none = dlist.Span { at: 0, len: 0 }
+    b.p.paths.push(dlist.PathRef { verbs: none, pts: none })
+    b.bends.push(bends)
+    b.p.paths.len().to_u32() - 1
+}
+
+/// A path that never changes.
+pub fn Builder.shape(mut b: Builder, src: geom.Path) -> u32 {
+    let i = b.slot(false)
+    let (v, p) = (b.p.pool.verbs.len().to_u32(), b.p.pool.pts.len().to_u32())
+    b.p.pool.append(src, geom.IDENTITY)
+    b.p.paths[i] = dlist.PathRef { verbs: dlist.Span { at: v, len: src.verbs.len().to_u32() }, pts: dlist.Span { at: p, len: src.pts.len().to_u32() } }
+    i
+}
+priv fn Builder.add_to(b: Builder, path: u32, m: geom.Mat, turned: bool, mut out: geom.Path) {
+    let r = b.p.paths[path]
+    let part = geom.Path.new()
+    part.append_part(cut(b.p.pool.verbs, r.verbs), cut(b.p.pool.pts, r.pts), geom.IDENTITY)
+    if turned { append_turned(mut out, part, m) } else { out.append(part, m) }
+}
+priv fn cut<T>(all: Vec<T>, s: dlist.Span) -> [T] { all[s.at.to_u64()..s.at.to_u64() + s.len.to_u64()] }
+
+/// Words of `OUTLINE` after whether it is closed.
+pub fn Builder.outline(mut b: Builder, closed: bool, corners: [u32]) -> u32 {
+    let still = true
+    let i: u64 = 0
+    while i < corners.len {
+        let n: u64 = if corners[i] == 0 { 3 } else { 6 }
+        for k in i + 1..=i + n { still = still && b.is_fixed(corners[k]) }
+        i += n + 1
+    }
+    if still {
+        let out = geom.Path.new()
+        let all: Vec<Joint> = []
+        joints(b.p.regs, corners, mut all)
+        trace(all, closed, mut out)
+        return b.shape(out)
+    }
+    let r = b.slot(true)
+    let all: Vec<u32> = [r, if closed { 1 } else { 0 }]
+    for w in corners { all.push(w) }
+    b.emit(OUTLINE, all)
+    r
+}
+
+priv fn joints(regs: Vec<u32>, corners: [u32], mut out: Vec<Joint>) {
+    let i: u64 = 0
+    while i + 3 < corners.len {
+        let v: [f32; 6] = [0.0; 6]
+        let curve = corners[i] != 0
+        let n: u64 = if curve { 6 } else { 3 }
+        if i + n >= corners.len { return }
+        for k in 0..n { v[k] = f32.from_bits(regs[corners[i + 1 + k]]) }
+        let p = geom.vec2(v[0], v[1])
+        out.push(Joint { curve, p, before: geom.vec2(v[2], v[3]), after: geom.vec2(v[4], v[5]), round: if curve { 0.0 } else { v[2] } })
+        i += n + 1
+    }
+}
+
+/// Several paths as one: each with its matrix, whether it is turned around, and when it is part of it.
+@derive(Copy)
+pub struct Part { pub path: u32, pub mat: u32, pub turned: bool, pub on: u32 }
+
+pub fn Builder.gather(mut b: Builder, parts: [Part]) -> u32 {
+    let still = true
+    for q in parts { still = still && !b.bends[q.path] && b.is_still(q.mat) && b.is_fixed(q.on) }
+    if parts.len == 1 && b.is_fixed(parts[0].on) && b.p.regs[parts[0].on] != 0 && !parts[0].turned && b.is_still(parts[0].mat) && b.first_mat(parts[0].mat) == geom.IDENTITY { return parts[0].path }
+    if still {
+        let out = geom.Path.new()
+        for q in parts { if b.p.regs[q.on] != 0 { b.add_to(q.path, b.first_mat(q.mat), q.turned, mut out) } }
+        return b.shape(out)
+    }
+    let r = b.slot(true)
+    // One that is nothing begins it.
+    let empty = b.shape(geom.Path.new())
+    let same = b.matrix(geom.IDENTITY)
+    b.emit(TAKE, [r, empty, same, 1])
+    for q in parts {
+        if b.is_fixed(q.on) { if b.p.regs[q.on] == 0 { continue } } else { b.emit(SKIP, [q.on, 5]) }
+        b.emit(TAKE, [r, q.path, q.mat, if q.turned { 2 } else { 0 }])
+    }
+    r
+}
+
+pub fn Builder.trim(mut b: Builder, path: u32, start: u32, end: u32, offset: u32, each: bool) -> u32 {
+    let r = b.slot(true)
+    b.emit(TRIM, [r, path, start, end, offset, if each { 1 } else { 0 }])
+    r
+}
+
+/// `pattern`: pairs of a register and whether it is a part of the length.
+pub fn Builder.dash(mut b: Builder, path: u32, offset: u32, part: bool, pattern: [u32]) -> u32 {
+    let r = b.slot(true)
+    let all: Vec<u32> = [r, path, offset, if part { 1 } else { 0 }]
+    for w in pattern { all.push(w) }
+    b.emit(DASH, all)
+    r
+}
+
+/// Six registers with a place on a path.
+pub fn Builder.along(mut b: Builder, path: u32, part: u32) -> u32 {
+    if !b.is_bent(path) && b.is_fixed(part) {
+        let p = geom.Path.new()
+        b.add_to(path, geom.IDENTITY, false, mut p)
+        let s = geom.Scratch.new()
+        return b.matrix(seat(p, b.first(part), mut s))
+    }
+    let (r, new) = b.result(ALONG, [path, part], 6)
+    if new { b.emit(ALONG, [r, path, part]) }
+    r
+}
+
+/// Any of the operations from `SOLID` on.
+pub fn Builder.draw(mut b: Builder, op: u32, words: [u32]) { b.emit(op, words) }
+
+/// Leaves out what is written until [[Builder.until]] while a register is 0. Answers what that wants to know, or nothing
+/// if the register never changes.
+pub fn Builder.only_if(mut b: Builder, on: u32) -> u64 {
+    if b.is_fixed(on) { return 0 }
+    b.emit(SKIP, [on, 0])
+    b.p.code.len()
+}
+pub fn Builder.until(mut b: Builder, from: u64) { if from > 0 { b.p.code[from - 1] = (b.p.code.len() - from).to_u32() } }

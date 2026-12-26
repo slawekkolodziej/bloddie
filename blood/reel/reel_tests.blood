@@ -1,0 +1,26 @@
+namespace reel
+
+/// Shows nothing, for the ten frames of a second.
+priv fn quiet() -> Vec<u8> {
+    let p = prog.Program.new()
+    p.width = 10.0
+    p.height = 10.0
+    p.clips = [prog.Clip { fps: 10.0, start: 0.0, end: 10.0, speed: 1.0, loops: .Once, steps: false, channels: prog.Span { at: 0, len: 0 } }]
+    prog.write(p)
+}
+
+test "what plays once stops at its end, and not a frame before" {
+    match move Stage.new(quiet()) {
+        .None => assert false
+        .Some(s) => {
+            let _ = s.command(5, 1.0, 0.0)
+            let _ = s.command(1, 0.0, 0.0)
+            let events = 0u32
+            for i in 0..80 { events |= s.tick(i.to_f64() * 16.0) }
+            assert events & playback.COMPLETED != 0
+            assert s.frame() == 10.0
+            let _ = s.command(3, 9.0, 0.0)
+            assert s.frame() == 9.0
+        }
+    }
+}

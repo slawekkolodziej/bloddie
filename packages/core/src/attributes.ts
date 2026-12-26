@@ -6,10 +6,13 @@ export const TAG = /<bloddie-player((?:\s+[^\s=>"']+(?:\s*=\s*(?:"[^"]*"|'[^']*'
 export const SRC = /\ssrc\s*=\s*("[^"]*"|'[^']*'|[^\s"'>]+)/
 const ATTRIBUTE = /([^\s=>"']+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g
 /** An animation that is imported to be shown. */
-export const QUERY = /\.(json|lottie)\?(.*&)?bloddie(&|$)/
+export const QUERY = /\.(json|lottie|riv)\?(.*&)?bloddie(&|$)/
 
 /** Whether a `src` may be a file of the project. */
-export const isLocal = (src: string | undefined): src is string => !!src && /\.(json|lottie)$/.test(src) && !/^\w+:|^\/\//.test(src)
+export const isLocal = (src: string | undefined): src is string => !!src && /\.(json|lottie|riv)$/.test(src) && !/^\w+:|^\/\//.test(src)
+
+/** Whether a file is played by packages/rive, unless it can be CSS or a compiled file as others. */
+export const isRivFile = (path: string) => /\.riv$/.test(path)
 
 export function attributesOf(text: string) {
   const all: Attributes = {}

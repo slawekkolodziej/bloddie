@@ -48,7 +48,8 @@ for part in $(awk '/^[a-z]/ { name = $1 } /^>/ { print name }' $rules | sort -u)
   wasm-opt $features "$tmp/moved.wat" -o "$file"
 done
 
-rm -f "$out"/*.wasm
+# riv.wasm is from packages/rive.
+find "$out" -maxdepth 1 -name '*.wasm' ! -name riv.wasm -delete
 for part in engine $(awk '/^[a-z]/ && $1 != "core" { print $1 }' $rules); do
   # Worth 0.5 KB in the interpreter, which has no loops over pixels, and nothing in the others.
   [ $part != expr ] || wasm-opt $features --flatten --rereloop -Oz -Oz --low-memory-unused --reorder-locals \

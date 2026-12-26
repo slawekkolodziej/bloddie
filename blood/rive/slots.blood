@@ -1,0 +1,318 @@
+/// Where the numbers of a node are among its values. Types that share a property have it in the same slot, so its number
+/// alone says where it is.
+namespace rive
+
+// Whatever goes to a place.
+pub const OPACITY: u32 = 0
+pub const TURN: u32 = 1
+pub const SCALE_X: u32 = 2
+pub const SCALE_Y: u32 = 3
+pub const X: u32 = 4
+pub const Y: u32 = 5
+/// How long a bone is.
+pub const LENGTH: u32 = 6
+// Shapes and artboards.
+pub const BLEND: u32 = 6
+pub const DRAW_FLAGS: u32 = 7
+pub const ACTIVE: u32 = 6
+pub const CLIPS: u32 = 8
+pub const BOARD_W: u32 = 9
+pub const BOARD_H: u32 = 10
+pub const BOARD_X: u32 = 11
+pub const BOARD_Y: u32 = 12
+// Paths.
+pub const PATH_FLAGS: u32 = 6
+pub const HOLE: u32 = 7
+pub const CLOSED: u32 = 8
+pub const WIDTH: u32 = 8
+pub const HEIGHT: u32 = 9
+pub const ORIGIN_X: u32 = 10
+pub const ORIGIN_Y: u32 = 11
+pub const POINTS: u32 = 12
+/// The first of four for a rectangle, after whether they are all the same.
+pub const RADIUS: u32 = 13
+pub const INNER: u32 = 14
+pub const LINKED: u32 = 12
+// Vertices.
+pub const VX: u32 = 0
+pub const VY: u32 = 1
+pub const CORNER: u32 = 2
+pub const IN_TURN: u32 = 2
+pub const IN_LEN: u32 = 3
+pub const OUT_TURN: u32 = 4
+pub const OUT_LEN: u32 = 5
+// Clips.
+pub const SOURCE: u32 = 0
+pub const CLIP_RULE: u32 = 1
+pub const CLIP_ON: u32 = 2
+// Paints.
+pub const ON: u32 = 0
+pub const PAINT_BLEND: u32 = 1
+pub const RULE: u32 = 2
+pub const THICKNESS: u32 = 2
+pub const CAP: u32 = 3
+pub const JOIN: u32 = 4
+pub const SCALES: u32 = 5
+pub const COLOR: u32 = 0
+pub const AT: u32 = 1
+pub const FROM_X: u32 = 0
+pub const FROM_Y: u32 = 1
+pub const TO_X: u32 = 2
+pub const TO_Y: u32 = 3
+pub const FADE: u32 = 4
+// Trims, dashes and rules.
+pub const START: u32 = 0
+pub const END: u32 = 1
+pub const OFFSET: u32 = 2
+pub const MODE: u32 = 3
+pub const SHIFT: u32 = 0
+pub const SHIFT_PART: u32 = 1
+pub const DRAWABLE: u32 = 0
+pub const PLACEMENT: u32 = 1
+// Curves.
+pub const EASE: u32 = 0
+// Bones.
+pub const BIND: u32 = 0
+pub const BONE: u32 = 6
+pub const WEIGHTS: u32 = 0
+pub const BONES: u32 = 1
+
+// Constraints. Each of them has the first two.
+pub const STRENGTH: u32 = 0
+pub const TARGET: u32 = 1
+/// Whether it counts from what is around the target, around what it holds, and the same for limits.
+pub const FROM_SPACE: u32 = 2
+pub const TO_SPACE: u32 = 3
+/// Whether its own place, angle or size comes on top.
+pub const ON_TOP: u32 = 4
+pub const LIMIT_SPACE: u32 = 5
+// Six for each direction.
+pub const ALONG_X: u32 = 6
+pub const ALONG_Y: u32 = 12
+pub const FACTOR: u32 = 0
+pub const LEAST: u32 = 1
+pub const MOST: u32 = 2
+pub const COPIES: u32 = 3
+pub const HAS_LEAST: u32 = 4
+pub const HAS_MOST: u32 = 5
+// Those that have none of these.
+pub const WAY: u32 = 6
+pub const ORIENTS: u32 = 7
+pub const DISTANCE: u32 = 2
+pub const KEEPS: u32 = 3
+pub const OTHER_WAY: u32 = 2
+pub const CHAIN: u32 = 3
+
+/// `1.0`
+priv const ONE: u32 = 0x3F80_0000
+priv const HALF: u32 = 0x3F00_0000
+
+/// A slot and what is in it when the file says nothing.
+@derive(Copy)
+priv struct Slot { at: u32, value: u32 }
+
+@inline priv fn slot(at: u32, value: u32) -> Option<Slot> { .Some(Slot { at, value }) }
+
+/// Where a property is in the values of a node, by its number in the format.
+priv fn slot_of(class: Class, key: u32) -> Option<Slot> {
+    if is_placed(class) {
+        match key {
+            18 => return slot(OPACITY, ONE)
+            15 => return slot(TURN, 0)
+            16 => return slot(SCALE_X, ONE)
+            17 => return slot(SCALE_Y, ONE)
+            9 | 13 | 90 => return slot(X, 0)
+            10 | 14 | 91 => return slot(Y, 0)
+            _ => {}
+        }
+    }
+    if is_held(class) {
+        if key == 172 { return slot(STRENGTH, ONE) }
+        if key == 173 { return slot(TARGET, NONE) }
+        match (class, key) {
+            (.Reach, 174) => return slot(OTHER_WAY, 0)
+            (.Reach, 175) => return slot(CHAIN, 0)
+            (.Far, 177) => return slot(DISTANCE, 0x42C8_0000)
+            (.Far, 178) => return slot(KEEPS, 0)
+            (.Follow, 363) => return slot(WAY, 0)
+            (.Follow, 364) => return slot(ORIENTS, 1)
+            (.Follow, 365) => return slot(ON_TOP, 0)
+            (.Reach, _) | (.Far, _) => return .None
+            (_, 179) => return slot(FROM_SPACE, 0)
+            (_, 180) => return slot(TO_SPACE, 0)
+            (.Follow, _) | (.Same, _) => return .None
+            (_, 188) => return slot(ON_TOP, 0)
+            (_, 195) => return slot(LIMIT_SPACE, 0)
+            (_, 182) => return slot(ALONG_X + FACTOR, ONE)
+            (_, 183) => return slot(ALONG_X + LEAST, 0)
+            (_, 184) => return slot(ALONG_X + MOST, 0)
+            (_, 189) => return slot(ALONG_X + COPIES, 1)
+            (_, 190) => return slot(ALONG_X + HAS_LEAST, 0)
+            (_, 191) => return slot(ALONG_X + HAS_MOST, 0)
+            (_, 185) => return slot(ALONG_Y + FACTOR, ONE)
+            (_, 186) => return slot(ALONG_Y + LEAST, 0)
+            (_, 187) => return slot(ALONG_Y + MOST, 0)
+            (_, 192) => return slot(ALONG_Y + COPIES, 1)
+            (_, 193) => return slot(ALONG_Y + HAS_LEAST, 0)
+            (_, 194) => return slot(ALONG_Y + HAS_MOST, 0)
+            _ => return .None
+        }
+    }
+    match (class, key) {
+        (.Shape, 23) | (.Artboard, 23) => slot(BLEND, 3)
+        (.Shape, 129) | (.Artboard, 129) => slot(DRAW_FLAGS, 0)
+        (.Artboard, 196) => slot(CLIPS, 1)
+        (.Artboard, 7) => slot(BOARD_W, 0)
+        (.Artboard, 8) => slot(BOARD_H, 0)
+        (.Artboard, 11) => slot(BOARD_X, 0)
+        (.Artboard, 12) => slot(BOARD_Y, 0)
+        (.Solo, 296) => slot(ACTIVE, 0)
+        (.Points, 32) => slot(CLOSED, 0)
+        (.Rect, 164) => slot(LINKED, 1)
+        (.Rect, 31) => slot(RADIUS, 0)
+        (.Rect, 161) => slot(RADIUS + 1, 0)
+        (.Rect, 163) => slot(RADIUS + 2, 0)
+        (.Rect, 162) => slot(RADIUS + 3, 0)
+        (.Polygon, 125) | (.Star, 125) => slot(POINTS, 5)
+        (.Polygon, 126) | (.Star, 126) => slot(RADIUS, 0)
+        (.Star, 127) => slot(INNER, HALF)
+        (.Straight, 26) => slot(CORNER, 0)
+        (.Mirrored, 82) | (.Asymmetric, 79) | (.Detached, 84) => slot(IN_TURN, 0)
+        (.Mirrored, 83) | (.Asymmetric, 80) | (.Detached, 85) => slot(IN_LEN, 0)
+        (.Detached, 86) => slot(OUT_TURN, 0)
+        (.Asymmetric, 81) | (.Detached, 87) => slot(OUT_LEN, 0)
+        (.Clip, 92) => slot(SOURCE, NONE)
+        (.Clip, 93) => slot(CLIP_RULE, 0)
+        (.Clip, 94) => slot(CLIP_ON, 1)
+        (.Fill, 41) | (.Stroke, 41) => slot(ON, 1)
+        (.Fill, 747) | (.Stroke, 747) => slot(PAINT_BLEND, 127)
+        (.Fill, 40) => slot(RULE, 0)
+        (.Stroke, 47) => slot(THICKNESS, ONE)
+        (.Stroke, 48) => slot(CAP, 0)
+        (.Stroke, 49) => slot(JOIN, 0)
+        (.Stroke, 50) => slot(SCALES, 1)
+        (.Solid, 37) => slot(COLOR, 0xFF74_7474)
+        (.Stop, 38) => slot(COLOR, 0xFFFF_FFFF)
+        (.Stop, 39) => slot(AT, 0)
+        (.Linear, 42) | (.Radial, 42) => slot(FROM_X, 0)
+        (.Linear, 33) | (.Radial, 33) => slot(FROM_Y, 0)
+        (.Linear, 34) | (.Radial, 34) => slot(TO_X, 0)
+        (.Linear, 35) | (.Radial, 35) => slot(TO_Y, 0)
+        (.Linear, 46) | (.Radial, 46) => slot(FADE, ONE)
+        (.Trim, 114) => slot(START, 0)
+        (.Trim, 115) => slot(END, 0)
+        (.Trim, 116) => slot(OFFSET, 0)
+        (.Trim, 117) => slot(MODE, 0)
+        (.DashPath, 690) | (.Dash, 692) => slot(SHIFT, 0)
+        (.DashPath, 691) | (.Dash, 693) => slot(SHIFT_PART, 0)
+        (.Rules, 121) => slot(DRAWABLE, NONE)
+        (.Target, 119) => slot(DRAWABLE, NONE)
+        (.Target, 120) => slot(PLACEMENT, 0)
+        (.RootBone, 89) | (.Bone, 89) => slot(LENGTH, 0)
+        (.Skin, 104) | (.Tendon, 96) => slot(BIND, ONE)
+        (.Skin, 105) | (.Tendon, 97) => slot(BIND + 2, 0)
+        (.Skin, 106) | (.Tendon, 98) => slot(BIND + 1, 0)
+        (.Skin, 107) | (.Tendon, 99) => slot(BIND + 3, ONE)
+        (.Skin, 108) | (.Tendon, 100) => slot(BIND + 4, 0)
+        (.Skin, 109) | (.Tendon, 101) => slot(BIND + 5, 0)
+        (.Tendon, 95) => slot(BONE, NONE)
+        (.Weight, 102) | (.CubicWeight, 102) => slot(WEIGHTS, 255)
+        (.Weight, 103) | (.CubicWeight, 103) => slot(BONES, 1)
+        (.CubicWeight, 110) => slot(WEIGHTS + 2, 255)
+        (.CubicWeight, 111) => slot(BONES + 2, 1)
+        (.CubicWeight, 112) => slot(WEIGHTS + 4, 255)
+        (.CubicWeight, 113) => slot(BONES + 4, 1)
+        (.Elastic, 405) => slot(EASE, 1)
+        (.Elastic, 406) => slot(EASE + 1, ONE)
+        (.Elastic, 407) => slot(EASE + 2, ONE)
+        _ => {
+            if is_path(class) {
+                match key {
+                    128 => return slot(PATH_FLAGS, 0)
+                    770 => return slot(HOLE, 0)
+                    _ => {}
+                }
+                if class != .Points {
+                    match key {
+                        20 => return slot(WIDTH, 0)
+                        21 => return slot(HEIGHT, 0)
+                        123 => return slot(ORIGIN_X, HALF)
+                        124 => return slot(ORIGIN_Y, HALF)
+                        _ => {}
+                    }
+                }
+            }
+            if is_vertex(class) {
+                if key == 24 { return slot(VX, 0) }
+                if key == 25 { return slot(VY, 0) }
+            }
+            if class == .Ease || class == .ValueEase {
+                match key {
+                    63 => return slot(EASE, 0x3ED7_0A3D)
+                    64 => return slot(EASE + 1, 0)
+                    65 => return slot(EASE + 2, 0x3F14_7AE1)
+                    66 => return slot(EASE + 3, ONE)
+                    _ => {}
+                }
+            }
+            .None
+        }
+    }
+}
+
+@inline pub fn is_path(c: Class) -> bool { c is .Points | .Rect | .Ellipse | .Triangle | .Polygon | .Star }
+@inline pub fn is_vertex(c: Class) -> bool { c is .Straight | .Mirrored | .Asymmetric | .Detached }
+/// Whether it is a constraint.
+@inline pub fn is_held(c: Class) -> bool { c is .Shift | .Turn | .Size | .Same | .Far | .Follow | .Reach }
+@inline pub fn is_bone(c: Class) -> bool { c is .Bone | .RootBone }
+@inline pub fn is_paint(c: Class) -> bool { c is .Fill | .Stroke }
+/// Whether it has a place that its children share.
+@inline pub fn is_placed(c: Class) -> bool { is_path(c) || c is .Artboard | .Node | .Shape | .Solo | .RootBone | .Bone }
+
+priv fn class_of(type: u32) -> Class {
+    match type {
+        1 => .Artboard
+        2 | 91 | 38 => .Node
+        3 => .Shape
+        16 => .Points
+        7 => .Rect
+        4 => .Ellipse
+        8 => .Triangle
+        51 => .Polygon
+        52 => .Star
+        5 => .Straight
+        35 => .Mirrored
+        34 => .Asymmetric
+        6 => .Detached
+        42 => .Clip
+        20 => .Fill
+        24 => .Stroke
+        18 => .Solid
+        22 => .Linear
+        17 => .Radial
+        19 => .Stop
+        47 => .Trim
+        506 => .DashPath
+        507 => .Dash
+        49 => .Rules
+        48 => .Target
+        147 => .Solo
+        28 => .Ease
+        138 => .ValueEase
+        174 => .Elastic
+        41 => .RootBone
+        40 => .Bone
+        43 => .Skin
+        44 => .Tendon
+        45 => .Weight
+        46 => .CubicWeight
+        87 => .Shift
+        89 => .Turn
+        88 => .Size
+        83 => .Same
+        82 => .Far
+        165 => .Follow
+        81 => .Reach
+        _ => .Other
+    }
+}

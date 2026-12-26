@@ -1,7 +1,7 @@
 /** What the scripts of a page may do to its animations, as far as that can be told from their code. */
 
 import { readFileSync } from 'node:fs'
-import { QUERY } from './attributes.ts'
+import { isRivFile, QUERY } from './attributes.ts'
 import type { Colors } from './convert.ts'
 import type { Backend } from './elements.ts'
 
@@ -24,6 +24,13 @@ export interface Script {
   source?(): string
 }
 
+/** A .riv file, the state machine that somebody wants of it, and what is to draw it. */
+export interface RivImport {
+  path: string
+  machine?: string | false
+  render?: string
+}
+
 /** What the scripts of a page say and bring. */
 export interface Said {
   scripts: Script[]
@@ -33,6 +40,8 @@ export interface Said {
   engine: string[]
   /** Who brings compiled files, and with them their player. */
   compiled: { path: string; backend: Backend; colors: Colors; who: string }[]
+  /** Which .riv files they bring, and with them their own player. */
+  rivs: RivImport[]
 }
 
 /** Windows writes paths with the others, and bundlers there sometimes. */
@@ -55,17 +64,29 @@ const PACKAGE = /^.*[\\/](?=node_modules[\\/])/
 /** An animation that is imported for compiled files, and what is to draw it. `slots` insists on colors that can change, where the build cannot see who does it. */
 export function compiledImport(id: string) {
   const [path, query] = id.split('?') as [string, string?]
-  const all = new URLSearchParams(QUERY.test(id) ? query : '')
+  const all = new URLSearchParams(QUERY.test(id) && !isRivFile(path) ? query : '')
   const [render, theme] = [all.get('render'), all.get('theme')]
   return render === 'raster' || render === 'canvas' ? { path, backend: render as Backend, colors: { ...(theme && { theme }), ...(all.has('slots') && { slots: true }) } as Colors } : undefined
 }
 
 /** Whether an import is for the engine, and brings it: all that ask for nothing else. */
-export const bringsEngine = (id: string) => QUERY.test(id) && !compiledImport(id) && !/[?&]render=css\b/.test(id)
+export const bringsEngine = (id: string) => QUERY.test(id) && !isRivFile(id.split('?')[0]!) && !compiledImport(id) && !/[?&]render=css\b/.test(id)
+
+/** Which state machine of a .riv file attributes ask for: one with a name, or none. */
+export const machineOf = ({ 'state-machine': name }: Record<string, string | undefined>): { machine?: string | false } =>
+  name === 'false' ? { machine: false } : name && name !== 'true' ? { machine: name } : {}
+
+/** Whether an import brings the player for .riv files, and what it wants of it. */
+export function rivImport(id: string): RivImport | undefined {
+  const [path, query] = id.split('?') as [string, string?]
+  if (!QUERY.test(id) || !isRivFile(path)) return
+  const all = Object.fromEntries(new URLSearchParams(query))
+  return all.render === 'css' ? undefined : { path, ...machineOf(all), ...(all.render && { render: all.render }) }
+}
 
 /** Reads some modules, and all that they import. */
 export async function follow<T>(starts: Iterable<T>, { at, read, isOurs, name, isLibrary }: Modules<T>): Promise<Said> {
-  const all: Said = { scripts: [], element: false, engine: [], compiled: [] }
+  const all: Said = { scripts: [], element: false, engine: [], compiled: [], rivs: [] }
   const seen = new Map<T, Script | undefined>()
   const walk = async (it: T, from: string): Promise<Script | undefined> => {
     const id = at(it)
@@ -74,6 +95,8 @@ export async function follow<T>(starts: Iterable<T>, { at, read, isOurs, name, i
     const path = id.split('?')[0]!
     if (QUERY.test(id)) {
       const compiled = compiledImport(id)
+      const riv = rivImport(id)
+      if (riv) all.rivs.push(riv)
       const who = `${from} imports ${name(path)}`
       if (compiled) all.compiled.push({ ...compiled, who: `${who} with "render=${compiled.backend}"` })
       else if (bringsEngine(id)) {

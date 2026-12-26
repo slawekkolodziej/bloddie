@@ -1,5 +1,10 @@
 # WebAssembly ABI
 
+This page is about `engine.wasm`. The other modules have exports of their own:
+
+- `tn_*` play compiled files and `.riv` files. See `blood/tiny/abi.blood` and `blood/reel/abi.blood`.
+- `bc_*` and `rc_*` compile files in the build. See `blood/precompile` and `blood/rive_compile`.
+
 `engine.wasm` has no imports. JavaScript copies bytes into it with `blood_alloc(len, align)` and `blood_free(ptr, len)`.
 
 - A Blood slice parameter is two arguments, `(ptr, count)`.
