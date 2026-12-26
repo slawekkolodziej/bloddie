@@ -14,6 +14,18 @@ priv fn answering(f: rive.File) -> (prog.Program, states.Table) fails { Failure 
     (q, u)
 }
 
+/// The program of its machine, and unless `all` of it is wanted, as it is before anything happens.
+priv fn begun(f: rive.File, all: bool) -> prog.Program fails { Failure } {
+    let (p, t) = answering(f)?
+    if all { return p }
+    let r = prog.Runner.new(p)
+    let l = states.Live.new(t, p, mut r)
+    l.step(t, p, mut r, 0.0)
+    p.regs = r.regs.clone()
+    p.clips = [prog.Clip { fps: 60.0, start: 0.0, end: 60.0, speed: 1.0, loops: .Once, steps: false, channels: prog.Span { at: 0, len: 0 } }]
+    p
+}
+
 priv fn real(s: str) -> f32 fails { Failure } { let x = std.num.parse_f64(s) catch { _ => fail Failure { message: "not a number: $s" } }; x.to_f32() }
 
 priv fn act(f: rive.File, script: str, out: str, w: u32, h: u32) needs { std.sys.Fs, std.sys.Stdio } fails { Failure } {

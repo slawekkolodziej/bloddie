@@ -14,6 +14,7 @@ priv const USAGE: str = """
            rive_cli pack FILE BOARD CLIP OUT            the same as bytes
            rive_cli act FILE SCRIPT OUT WIDTH HEIGHT    plays its machine by a script, see act.blood
            rive_cli hot FILE                            what a script can do to it
+             `machine` as CLIP is what its machine begins with, or for parts all that it can show
            rive_cli table FILE OUT                      program and machine as bytes, for packages/rive
     """
 
@@ -84,6 +85,7 @@ priv fn run(argv: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } f
     if command == "table" && argv.len() == 3 {
         let (p, t) = answering(open(argv[1])?)?
         let (out, table) = (prog.write(p), states.write(t))
+        out.push(0)
         for i in 0..4u32 { out.push(((table.len().to_u32() >> (i * 8)) & 255).to_u8()) }
         out.append_copy(table)
         let open = "{\"machine\":"
@@ -95,7 +97,7 @@ priv fn run(argv: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } f
     }
     if argv.len() < 4 { fail Failure { message: USAGE.clone() } }
     let f = open(argv[1])?
-    let p = made(f, number(argv[2])?, number(argv[3])?, command == "film")?
+    let p = if argv[3] == "machine" { begun(f, command == "parts")? } else { made(f, number(argv[2])?, number(argv[3])?, command == "film")? }
     if command == "film" && argv.len() == 5 {
         let file = film(p)?
         try { std.sys.Fs.write(argv[4], file)? } catch { std.sys.IoError { .. } => fail Failure { message: "cannot write" } }

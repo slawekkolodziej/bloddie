@@ -37,13 +37,14 @@ pub struct Stage {
 priv fn opened(data: [u8]) -> Option<(prog.Program, Option<states.Table>)> {
     let .Some(p) = move prog.load(data) else { return .None }
     if !states.BUILT { return .Some((move p, .None)) }
-    // Behind the four streams of the program: its length and the table, and what is only for JavaScript.
+    // Behind the four streams of the program: 0, how long the table is, and the table. What is for JavaScript begins with a brace.
     let at: u64 = 40
     for i in 1..5u64 { at += std.bytes.load_u32_le(data, i * 4).to_u64() }
-    if at + 4 > data.len { return .Some((move p, .None)) }
-    let len = std.bytes.load_u32_le(data, at).to_u64()
-    if at + 4 + len > data.len { return .None }
-    let .Some(t) = move states.load(data[at + 4..at + 4 + len], p) else { return .None }
+    if at + 5 > data.len || data[at] != 0 { return .Some((move p, .None)) }
+    at += 5
+    let len = std.bytes.load_u32_le(data, at - 4).to_u64()
+    if at + len > data.len { return .None }
+    let .Some(t) = move states.load(data[at..at + len], p) else { return .None }
     .Some((move p, .Some(move t)))
 }
 

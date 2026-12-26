@@ -36,8 +36,27 @@ priv fn harm(data: [u8], times: u32, mut seed: u64) -> (u32, u32) {
             loaded += 1
             play(q)
         }
+        act_out(bad, mut seed)
     }
     (read, loaded)
+}
+
+/// The machine of a damaged file, and what is damaged again after that.
+priv fn act_out(data: [u8], mut seed: u64) {
+    let f = rive.read(data) catch { _ => return }
+    let (p, t) = answering(f) catch { _ => return }
+    let bytes = states.write(t)
+    for i in 0..4 {
+        let u = if i == 0 { t } else { let .Some(u) = move states.load(damaged(bytes, mut seed), p) else { continue }; move u }
+        let s = screen(p)
+        let l = states.Live.new(u, p, mut s.r)
+        for k in 0..12u32 {
+            for x in 0..std.num.min(u.count(states.INPUTS), 20) { if (x + k) % 3 == 0 { l.set(u, x, (k * 17 % 101).to_f32()) } }
+            l.step(u, p, mut s.r, 0.07)
+            s.r.run(p, geom.IDENTITY, 96, 96, mut s.list)
+            l.point(u, p, mut s.r, [states.DOWN, states.UP, states.MOVE, states.LEAVE][k % 4], geom.vec2(p.width * (k % 5).to_f32() * 0.25, p.height * (k % 3).to_f32() * 0.5))
+        }
+    }
 }
 
 priv fn whole(data: [u8]) -> prog.Program fails { Failure } {

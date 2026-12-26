@@ -68,8 +68,10 @@ export class Engine extends Compiled<Acting> {
 
   protected override async read(stream: ReadableStream): Promise<any> {
     const data = new Uint8Array(await new Response(stream).arrayBuffer())
-    const at = headOf(data).streams[4]!
-    const { machine, ...more } = moreOf(data.subarray(at + 4 + new DataView(data.buffer).getUint32(at, true)))
-    return { data, names: machine, more: { ...more, settings: { ...more.settings, stateMachine: true } } }
+    let at = headOf(data).streams[4]!
+    // A table comes before what is for here, which begins with a brace.
+    if (data[at] === 0) at += 5 + new DataView(data.buffer).getUint32(at + 1, true)
+    const { machine, ...more } = moreOf(data.subarray(at))
+    return { data, names: machine, more: { ...more, settings: { ...more.settings, stateMachine: !!machine } } }
   }
 }
