@@ -2,9 +2,9 @@
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import Bloddie from 'bloddie/astro/Bloddie.astro'
+import { picture } from 'bloddie/markup'
 import bat from '../anim/bat.json?bloddie'
 import cells from '../anim/cells.json?bloddie'
-import flood from '../anim/flood.json?bloddie'
 import amoeba from '../anim/germ-amoeba.json?bloddie'
 import blob from '../anim/germ-blob.json?bloddie'
 import chain from '../anim/germ-chain.json?bloddie'
@@ -16,6 +16,7 @@ import drop from '../anim/hop.json?bloddie&still=40'
 import mark from '../anim/mark.json?bloddie'
 import press from '../anim/press.json?bloddie'
 import pulse from '../anim/pulse.json?bloddie'
+import sea from '../anim/sea.riv?bloddie'
 import Bars from '../components/Bars.astro'
 import Code from '../components/Code.astro'
 import Page from '../components/Page.astro'
@@ -46,7 +47,7 @@ const types = [
   { type: 'AB', attributes: ['autoplay', 'bounce', 'loop'], say: 'Starts by itself, there and back.', autoplay: true, loop: true, bounce: true },
   { type: 'O', attributes: [], say: 'Plays once when you click.', autoplay: false, loop: false, bounce: false },
 ]
-const made = [['mark', 'logo'], ['cells', 'lens'], ['pulse', 'runner'], ['germ-virus', 'germ'], ['press', 'press'], ['hop', 'drop'], ['bat', 'bat'], ['flood', 'sea']] as const
+const made = [['mark', 'logo'], ['cells', 'lens'], ['pulse', 'runner'], ['germ-virus', 'germ'], ['press', 'press'], ['hop', 'drop'], ['bat', 'bat']] as const
 /** Moments of a page that loads, in ms. What is there by then has been measured. */
 const film = [200, 400, 600, 800]
 const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
@@ -210,7 +211,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
           <Bloddie src={press} data-name="press" autoplay loop role="img" aria-label="A sheet of JSON rolls under a stamp. What is left is a small drop, which hops away." width={640} height={360} />
         </figure>
         <table class="list">
-          <caption>what the build made of the animations on this page</caption>
+          <caption>what the build made of the Lottie files on this page</caption>
           <thead><tr><th scope="col">file</th><th scope="col">lottie</th><th scope="col">became</th><th scope="col">size</th></tr></thead>
           <tbody>
             {made.map(([id, name]) => <tr><th scope="row">{name}</th><td><data value={`${id}.json`}></data></td><td class="ours"><data value={`${id}.tier`}></data></td><td><data value={`${id}.size`}></data><data value={`${id}.star`}></data></td></tr>)}
@@ -294,14 +295,30 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
         </div>
       </div>
     </section>
+
+    <section aria-labelledby="more" class="more">
+      <div class="about">
+        <h2 id="more">there's one more thing</h2>
+        <p>The sea below is a Rive file. Bloddie plays some of those, too. <span class="hint">Go on, touch the water.</span></p>
+      </div>
+    </section>
   </main>
 
   <footer>
-    <Bloddie src={flood} data-name="flood" autoplay loop fit="cover" align="0.5 1" role="img" aria-label="A drop floats on a red sea in a swim ring. A fin goes by." width={3840} height={340} />
+    <div class="water" role="img" aria-label="A drop floats on a red sea in a swim ring. A fin goes by." set:html={picture(sea, { align: '0.5 1' })} />
     <div class="sea"><div>
       <p>Made with Bloddie, <span class="whole"><a class="out" href={blood}>Blood</a></span> and AI.</p>
       <p>No cookies, no tracking. If you prefer less motion, this page holds still. <span class="hint egg">Do not hold the drop in the logo.</span></p>
     </div></div>
   </footer>
   <script src="../scripts/page.ts"></script>
+  <script>
+    // For itself, as what a script says about state machines counts for all that it knows. For less motion there is only the picture.
+    const near = new IntersectionObserver(([entry]) => {
+      if (!entry!.isIntersecting) return
+      near.disconnect()
+      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) import('../scripts/sea.ts')
+    }, { rootMargin: '300px' })
+    near.observe(document.querySelector('footer')!)
+  </script>
 </Page>

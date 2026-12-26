@@ -174,9 +174,15 @@ thead th { color: var(--grey); font-size: 13px; padding-bottom: 12px }
 .plays .not li::before { background: none; clip-path: none; box-shadow: inset 0 2px var(--grey); top: 12px; height: 2px }
 .bat { width: 230px; margin: 34px 0 0; box-shadow: 0 -3px var(--bone) }
 
-footer { margin-top: 170px; overflow: hidden }
-footer bloddie-player { height: max(340px, 8.86vw); width: 100% }
-.sea { background: var(--red); color: var(--ink); margin-top: -1px }
+.more { grid-template-columns: minmax(0, 1fr) }
+/* The water goes on below the text. Where that needs more room, it is red anyway. */
+footer { overflow: hidden; cursor: default; background: linear-gradient(var(--red), var(--red)) 0 100% / 100% 190px no-repeat; -webkit-tap-highlight-color: transparent }
+/* The shark has the pointer. */
+footer.eaten { cursor: none }
+footer a { cursor: pointer }
+.water { --high: max(590px, 15.365vw); height: var(--high) }
+.water :is(bloddie-player, img) { display: block; width: 100%; height: 100%; object-fit: cover }
+.sea { color: var(--ink); position: relative; --over: max(140px, 3.646vw); margin-top: calc(-1 * var(--over)); min-height: var(--over) }
 .sea > div { max-width: 1360px; margin: auto; padding: 26px 48px 40px; display: flex; flex-wrap: wrap; gap: 6px 60px; justify-content: space-between }
 .sea a { color: inherit; text-decoration-color: currentColor }
 
@@ -209,7 +215,8 @@ footer bloddie-player { height: max(340px, 8.86vw); width: 100% }
   .types { gap: 34px 16px }
   .list td, .list tbody th { padding-right: 12px }
   .sea > div { padding: 20px 20px 30px }
-  footer bloddie-player { height: 250px }
+  .water { --high: 434px }
+  .sea { --over: 103px }
   pre, .box { padding: 16px }
 }
 /* Where the dish and the trial do not fit next to each other: what it is about, the dish, and right below what one presses. */
