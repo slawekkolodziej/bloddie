@@ -188,7 +188,7 @@ for (const name of Object.keys(frameworks)) {
     })
 
     test(`${name}, ${which}: a file that failed before the framework comes is told then, once`, async ({ page }) => {
-      await page.route(/line[^/]*\.(json|bin)$/, (route) => route.fulfill({ status: 404 }))
+      await page.route(/(line|slide)[^/]*\.(json|bin|rivb)$/, (route) => route.fulfill({ status: 404 }))
       await early(page)
       await expect.poll(() => others(page)).toEqual(['error'])
       expect(await all(page)).toEqual([])

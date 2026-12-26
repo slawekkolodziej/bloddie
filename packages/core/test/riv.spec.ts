@@ -37,6 +37,29 @@ for (const name of names) {
         expect(wrong).toEqual([])
       })
 
+      test('far below another one, nothing of it is loaded until somebody gets near', async ({ page }) => {
+        const { asked, wrong } = watch(page)
+        await open(page, 'far')
+        await expect.poll(async () => (await kinds(page))[0]![1]).toMatch(/compiled|engine/)
+        await page.waitForTimeout(400)
+        const theirs = () => asked.map((url) => url.split('/').at(-1)!).filter((name) => /rivb|^(acts|canvas)\b|riv\b/.test(name) && !/^gate/.test(name))
+        if (mode === 'build') expect(theirs()).toEqual([])
+        // A script does not have to wait for it.
+        await page.evaluate(() => {
+          const it = document.querySelector<any>('#door')
+          it.addEventListener('stateMachineStateEntered', ({ detail }: CustomEvent) => ((window as any).entered = detail.state))
+          it.player.stateMachineSetInput('open', true)
+        })
+        await page.locator('#door').scrollIntoViewIfNeeded()
+        await expect.poll(async () => (await kinds(page))[1]).toEqual(['door', 'riv'])
+        await is(page, '#door', GREEN)
+        await expect.poll(() => page.evaluate(() => (window as any).entered)).toBe('Open')
+        await page.locator('#door').click()
+        await is(page, '#door', RED)
+        await expect(page.locator('#door>img')).toHaveCSS('visibility', 'hidden')
+        expect(wrong).toEqual([])
+      })
+
       test('imports of all kinds come one after the other, each with its player', async ({ page }) => {
         const { wrong } = watch(page)
         await open(page, 'arrivals')

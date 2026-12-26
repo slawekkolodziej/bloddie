@@ -57,7 +57,8 @@ export function render({ src, ...props }: Record<string, unknown>, { later, onDe
   const still = other ? '' : picture(it, attributes)
   const early = !later && engine && !compiled && !riv && 'priority' in attributes ? hurry(new Set([engine, it.src]), new Set(), undefined, isRestful(!!still, attributes)) : ''
   return {
-    attributes: { src: it.src, ...size, ...(asked.still && { still: asked.still }), ...(riv && asked['state-machine'] && { 'state-machine': asked['state-machine'] }), ...(later && asksToCompile(asked) && { render: asked.render }), ...own, ...(later && file && { [FILE]: file }) },
+    // Here nobody can say which player comes first, so this one is only for the other.
+    attributes: { ...(riv && !later ? { 'data-css': '', 'data-rivb': it.src } : { src: it.src }), ...size, ...(asked.still && { still: asked.still }), ...(riv && asked['state-machine'] && { 'state-machine': asked['state-machine'] }), ...(later && asksToCompile(asked) && { render: asked.render }), ...own, ...(later && file && { [FILE]: file }) },
     inside: still, player: riv ? 'riv' : compiled ? 'app' : 'engine', early,
   }
 }

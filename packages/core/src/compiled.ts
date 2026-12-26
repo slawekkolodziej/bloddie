@@ -28,7 +28,7 @@ const dist = slashes(fileURLToPath(new URL('../dist/', import.meta.url)))
 export const runtime = (build: string) => ({ page: `${dist}compiled/page.js`, worker: `${dist}compiled/${workerOf(build)}.js`, wasm: `${dist}compiled/${build.replace(/^clock.*/, 'clock')}.wasm` })
 
 /** The same for programs of .riv files: `acts-` or `reel-`, for files with state machines or without, and what draws them. */
-export const rivRuntime = (build: string) => ({ page: `${dist}riv/page.js`, worker: build.endsWith(SHEET) ? `${dist}riv/canvas.js` : /^acts/.test(build) ? `${dist}riv/acts.js` : `${dist}compiled/raster.js`, wasm: `${dist}riv/${build}.wasm` })
+export const rivRuntime = (build: string) => ({ page: `${dist}riv/page.js`, gate: `${dist}riv/gate.js`, worker: build.endsWith(SHEET) ? `${dist}riv/canvas.js` : /^acts/.test(build) ? `${dist}riv/acts.js` : `${dist}compiled/raster.js`, wasm: `${dist}riv/${build}.wasm` })
 /** With everything, for development. */
 export const RIV_FULL = 'acts-all'
 

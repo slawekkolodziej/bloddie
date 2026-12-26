@@ -27,6 +27,7 @@ for (const name of names) {
         test(`${which}: each animation is what it can be, and plays`, async ({ page }) => {
           const { wrong, wasm } = watch(page)
           await open(page, which)
+          if (which === 'far') await page.locator('#door').scrollIntoViewIfNeeded()
           const expected = items.filter(({ becomes }) => name !== 'astro' || becomes !== 'nothing').map(({ file, becomes, attributes }) => [attributes.id, chooses || becomes === attributes.render ? becomes : /riv$/.test(file) ? 'riv' : 'engine'])
           await expect.poll(() => kinds(page)).toEqual(expected)
           if (expected.every(([, kind]) => kind === 'css')) {

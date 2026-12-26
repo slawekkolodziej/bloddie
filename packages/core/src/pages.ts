@@ -81,8 +81,8 @@ const compiledFor = (backend: Backend, it: Prepared, { film, fonts }: Compiled, 
 /** Between the two times that a page is looked at, tags say what plays them, and whether that is to be heard. */
 const COMPILED = /\sdata-compiled="(\w+)\/([\w-]+)(\/open)?"/
 const HEARD = 'data-heard'
-/** The same for .riv files that their own player plays: the build of it, or `none` where nothing can. */
-const RIV = /\sdata-riv="([\w-]+)"/
+/** The same for .riv files that their own player plays: the build of it, or `none` where nothing can. `near`: loaded when one of them comes near. */
+const RIV = /\sdata-riv="([\w-]+)(\/near)?"/
 /** By which packages/rive knows them. */
 export const RIVB = 'rivb'
 /** What the players in a page are, also those that `markup()` has written on a server. A .riv file that the build does not know is for `bloddie/riv`. */
@@ -214,12 +214,14 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
     choices.tell(path, it, no, how, made?.backend === 'engine' ? fonts?.filter(({ path }) => !path) : fonts)
   })
   return htmls.map((html, i) => {
+    // The element is there without theirs, and pages that turn into others would not hear of new ones.
+    const near = !shares && !page.whole && all[i]!.some((tag) => rest.includes(tag)) && !all[i]!.some(({ match, attributes }) => 'priority' in attributes && rivs.some((it) => it.match === match))
     for (const tag of all[i]!.reverse()) {
       const { match, path, it, no } = tag
       if (no === undefined) choices.tell(path, it, no)
       const at = rest.indexOf(tag as (typeof rest)[number])
       const riv = rivs.find((it) => it.match === tag.match)?.riv
-      const mark = no === undefined ? ' data-css' : riv ? ` data-riv="${!riv.program ? 'none' : !page.put ? RIV_FULL : shares ? 'app' : own!.build}"` : player ? ` data-compiled="${player}${colors[at]?.slots ? '/open' : ''}"` : loud[at] ? ` ${HEARD}` : ''
+      const mark = no === undefined ? ' data-css' : riv ? ` data-riv="${!riv.program ? 'none' : !page.put ? RIV_FULL : shares ? 'app' : own!.build}${riv.program && near ? '/near' : ''}"` : player ? ` data-compiled="${player}${colors[at]?.slots ? '/open' : ''}"` : loud[at] ? ` ${HEARD}` : ''
       html = html.slice(0, match.index) + match[0].replace(/\s*>$/, `${mark}>`) + html.slice(match.index + match[0].length)
     }
     return html
@@ -266,20 +268,22 @@ export async function fill(html: string, page: Page, choices: Choices) {
       tag = match[0].replace(SRC, '') + (fresh.length ? `<style>${fresh.join('')}</style>` : '') + write(elements, attributes)
     } else if (RIV.exec(match[0])?.[1] === 'none') tag = match[0].replace(RIV, '').replace(SRC, '')
     else if (RIV.test(match[0])) {
-      const known = RIV.exec(match[0])![1]!
-      const build = known === 'app' ? (choices.rivApp() ?? (await choices.settleRiv())) : known
+      const [, known, near] = RIV.exec(match[0])!
+      const build = known === 'app' ? (choices.rivApp() ?? (await choices.settleRiv())) : known!
       const files = rivRuntime(build)
       const riv = (await choices.compile(path, machineOf(attributes))).riv!
       if (!rivPlays(build, riv)) throw new Error(`${choices.name(path)} needs another .riv player than the imports in the scripts of this page. Import this file in one of these scripts too, with "?bloddie".`)
       const { data } = riv.program!
       const src = page.put?.(`${it.name}.${RIVB}`, data) ?? `data:application/x-${RIVB};base64,${Buffer.from(data).toString('base64')}`
-      startRiv = known === 'app' && page.rivApp ? `<script type="module" src="${page.rivApp}"></script>` : `<script type="module" src="${ours(files.page)}" data-bloddie-riv data-worker-url="${ours(files.worker)}" data-wasm-url="${ours(files.wasm)}"></script>`
+      const urls = `data-worker-url="${ours(files.worker)}" data-wasm-url="${ours(files.wasm)}"`
+      startRiv = near ? `<script type="module" src="${ours(files.gate)}" data-bloddie-gate data-page="${ours(files.page)}" ${urls}></script>` : known === 'app' && page.rivApp ? `<script type="module" src="${page.rivApp}"></script>` : `<script type="module" src="${ours(files.page)}" data-bloddie-riv ${urls}></script>`
       const animation: BuiltAnimation = { src, width: it.width, height: it.height, ...stillFor(it, attributes) }
       if (page.part && 'priority' in attributes) {
         const restful = isRestful(!!it.still, attributes)
         rivUrgent = { worker: ours(files.worker), urls: (rivUrgent?.urls ?? new Set()).add(ours(files.wasm)).add(src), restful: (rivUrgent?.restful ?? true) && restful }
       }
-      tag = written(match[0].replace(RIV, ''), animation, attributes)
+      tag = written(match[0].replace(RIV, near ? ' data-css' : ''), animation, attributes)
+      if (near) tag = tag.replace(' src=', ' data-rivb=')
     } else {
       const [, backend, build, open] = COMPILED.exec(match[0]) ?? []
       const app = backend === 'app' ? choices.app()! : undefined

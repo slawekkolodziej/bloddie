@@ -33,6 +33,8 @@ export const cases: Record<string, Case> = {
   // The player for them minds none of the others.
   neighbors: { items: [item('door.riv', 'riv', { id: 'door' }), item('line', 'compiled', { id: 'line' })] },
   // Theirs comes when the other is there.
+  // Nobody should pay for it who never gets there.
+  far: { items: [item('line', 'compiled', { id: 'line' }), item('door.riv', 'riv', { id: 'door', style: 'width:200px;margin-top:4000px' })] },
   tenants: { items: [item('line', 'engine', { id: 'line', render: 'engine' }), item('door.riv', 'riv', { id: 'door' })] },
   // Each of the three can come first.
   arrivals: {
