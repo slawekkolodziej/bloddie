@@ -76,7 +76,7 @@ pub fn Args.share(a: Args, i: u64, missing: f32) -> f32 { unit(a.or(i, missing) 
 
 /// The sine and cosine of an angle in degrees.
 pub fn Args.turn(a: Args, i: u64, missing: f32) -> geom.Vec2 {
-    let (s, k) = (a.or(i, missing) * (std.f32.PI / 180.0)).sin_cos()
+    let (s, k) = geom.sin_cos(a.or(i, missing) * (std.f32.PI / 180.0))
     geom.vec2(s, k)
 }
 

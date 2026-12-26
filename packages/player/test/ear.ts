@@ -35,3 +35,41 @@ export async function play(stand: Stand, src: object, options: object = {}) {
 }
 
 export const asked = (stand: Stand) => stand.requests.filter((path) => /sound|score/.test(path))
+
+/** What `tape` has recorded. */
+export async function taped(page: Page) {
+  const { wave, rate, start } = await page.evaluate(() => {
+    const { wave, ...rest } = window.taped()
+    let text = ''
+    const bytes = new Uint8Array(wave.buffer)
+    for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+    return { wave: btoa(text), ...rest }
+  })
+  const bytes = Buffer.from(wave, 'base64')
+  return { wave: new Float32Array(new Uint8Array(bytes).buffer), rate, start }
+}
+
+/** The loudest of every 2 ms. */
+export function envelope({ wave, rate }: { wave: Float32Array; rate: number }) {
+  const step = Math.round(rate * 0.002)
+  return Array.from({ length: Math.floor(wave.length / step) }, (_, i) => wave.subarray(i * step, (i + 1) * step).reduce((most, it) => Math.max(most, Math.abs(it)), 0))
+}
+
+/** The pitch of a tone, wave by wave: at which second it goes up through 0, and how many Hz the wave before had. */
+export function waves({ wave, rate }: { wave: Float32Array; rate: number }, highest = 1000) {
+  const ups: number[] = []
+  for (let i = 1; i < wave.length; i++) {
+    if (wave[i - 1]! >= 0 || wave[i]! < 0) continue
+    const at = (i - wave[i]! / (wave[i]! - wave[i - 1]!)) / rate
+    // Where a sound begins or ends, Firefox trembles for half a millisecond.
+    if (!ups.length || at - ups.at(-1)! > 1 / highest) ups.push(at)
+  }
+  return ups.slice(1).map((at, i) => [at, 1 / (at - ups[i]!)] as const)
+}
+
+/** When ticks began, in seconds: silence before, and then at once the loudest. */
+export function ticks({ wave, rate }: { wave: Float32Array; rate: number }) {
+  const found: number[] = []
+  for (let i = 0; i < wave.length; i++) if (Math.abs(wave[i]!) > 0.3 && (!found.length || i / rate - found.at(-1)! > 0.03)) found.push(i / rate)
+  return found
+}

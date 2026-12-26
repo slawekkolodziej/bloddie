@@ -53,6 +53,11 @@ test "remapped time changes the speed, and holds and jumps in it are silence and
     std.test.assert_eq_str("notes", played(audio(",$keys"), "")?, "0: 0.0..15.0 at 0.0 x2.0 vol 1.0..1.0 | +0: 15.0..30.0 at 1.0 x0.5 vol 1.0..1.0 | 0: 45.0..60.0 at 5.0 x-1.0 vol 1.0..1.0")
 }
 
+test "a short sound that is played again and again does not run backwards in between" {
+    let keys = "\"tm\":{\"a\":1,\"k\":[{\"t\":0,\"s\":[0],\"i\":{\"x\":1,\"y\":1},\"o\":{\"x\":0,\"y\":0}},{\"t\":3,\"s\":[0.1],\"h\":1},{\"t\":20,\"s\":[0],\"i\":{\"x\":1,\"y\":1},\"o\":{\"x\":0,\"y\":0}},{\"t\":23,\"s\":[0.1],\"h\":1}]}"
+    std.test.assert_eq_str("notes", played(audio(",$keys"), "")?, "0: 0.0..3.0 at 0.0 x1.0 vol 1.0..1.0 | 0: 20.0..23.0 at 0.0 x1.0 vol 1.0..1.0")
+}
+
 test "an eased remap stays within a few milliseconds of the curve with few notes" {
     let curve = "{\"ty\":6,\"refId\":\"a\",\"ip\":0,\"op\":60,\"st\":0,\"tm\":{\"a\":1,\"k\":[{\"t\":0,\"s\":[0],\"i\":{\"x\":0.5,\"y\":1},\"o\":{\"x\":0.5,\"y\":0}},{\"t\":60,\"s\":[2]}]}}"
     let s = parse.read_sounds("{\"fr\":30,\"ip\":0,\"op\":60,\"layers\":[$curve],\"assets\":[{\"id\":\"a\",\"p\":\"a.mp3\"}]}")?

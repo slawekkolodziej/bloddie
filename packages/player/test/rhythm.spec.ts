@@ -3,7 +3,7 @@ import { learn, pace, type Paced } from '../src/worker/budget.ts'
 import { Clock } from '../src/worker/clock.ts'
 import { expect, file, test } from './helpers.ts'
 
-const paced = (cost = 0): Paced => ({ cost, every: 1, phase: 0, patience: 1, rest: 0, scale: 1, soft: false, level: 0, strain: 0, known: [0, 0] })
+const paced = (cost = 0): Paced => ({ cost, every: 1, phase: 0, patience: 1, rest: 0, scale: 1, steps: 0, level: 0, strain: 0, known: [0, 0] })
 
 /** Plays one animation for `seconds`. `cost` answers what a frame at a refresh takes. */
 function play(hz: number, seconds: number, cost: (refresh: number, animation: Paced) => number) {
@@ -50,6 +50,17 @@ test('what is too dear for every refresh tries again ever less often', () => {
   const { rhythms, fps } = play(60, 120, () => 14)
   expect(rhythms.length).toBeLessThan(20)
   expect(fps).toBeLessThan(33)
+})
+
+test('what becomes dearer just when it tries to draw more often slows down further', () => {
+  // Too dear for every refresh, then cheap until it tries, and from then on too dear for every other.
+  let tried = false
+  const { animation } = play(60, 20, (i, { every }) => {
+    tried ||= i > 300 && every === 1
+    return tried ? 40 : i < 300 ? 20 : 5
+  })
+  expect(tried).toBe(true)
+  expect(animation.every).toBe(3)
 })
 
 test('the dear one is slowed down before the cheap ones', () => {

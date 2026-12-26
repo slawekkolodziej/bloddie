@@ -263,7 +263,7 @@ priv fn pictures_of(j: Job, scene: flat.Scene, tints: Tints) -> Vec<flat.Picture
         if used[i] {
             let index = if i < tints.count.to_u64() { i.to_u32() } else { tints.all[i - tints.count.to_u64()].image }
             for p in j.pictures { if p.index == index { data = p.data.clone() } }
-            if data.is_empty() { fail flat.Unfit { reason: "it has an image that is not part of it" } }
+            if data.is_empty() { fail flat.Unfit { reason: lacking(j, index) } }
             if data[0] == '<' { fail flat.Unfit { reason: "it has an SVG as an image" } }
             // The host puts them in.
             if i >= tints.count.to_u64() { data = [] }

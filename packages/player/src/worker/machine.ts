@@ -160,16 +160,16 @@ export async function run(animation: Animation) {
     if (kind === 11) reach({ url: a, target: b, allowed: current.options.openUrls })
     if (kind === 12) switchTo(a)
     if (kind === 13) reach({ background: a && `#${a.toString(16).padStart(8, '0')}` })
-    if (kind === 14) moves(a, b, c, float(d))
+    if (kind === 14) moves(a, b, c, float(d), float(what[4]), float(what[5]))
   }
 
   /** What the engine did to the clock. */
-  const moves = (how: number, loops: number, bounce: number, speed: number) => {
+  const moves = (how: number, loops: number, bounce: number, speed: number, from: number, to: number) => {
     current.playing = !!how
     current.stills = []
     if (how < 2) {
       // Setting any option sets these as well.
-      Object.assign(current.options, { speed: Math.abs(speed), direction: speed < 0 ? -1 : 1, loop: !loops || loops, bounce: !!bounce })
+      Object.assign(current.options, { speed: Math.abs(speed), direction: speed < 0 ? -1 : 1, loop: !loops || loops, bounce: !!bounce, segment: from < to ? [from, to] : null })
     }
     if (tweening === how > 1) return
     tweening = current.blends = how > 1
@@ -273,8 +273,12 @@ export async function run(animation: Animation) {
 
   /** Takes what the page has sent. */
   function input() {
-    for (const [, , name, value] of current.inputs.splice(0)) {
-      if (value === undefined) tell(Do.Fire, 0, 0, name)
+    for (const [, , name, value, at] of current.inputs.splice(0)) {
+      if (value === undefined) {
+        // What it begins has begun then, so that sounds can be on time. How long the way to here takes varies.
+        const time = Math.max(0, at! - performance.timeOrigin)
+        tell(Do.Fire, Math.floor(time / 1024), time % 1024, name)
+      }
       else if (typeof value === 'string') tell(Do.Text, 0, 0, name, encode(value))
       else tell(typeof value === 'number' ? Do.Number : Do.Flag, +value, 0, name)
     }

@@ -256,9 +256,9 @@ priv fn bend(mut l: Layer, mut s: FxScratch, v: [f32], back: geom.Mat, to: Area)
 @overflow(wrap)
 priv fn bent(style: f32, b: f32, u: geom.Vec2, half: geom.Vec2) -> geom.Vec2 {
     let p = geom.vec2(u.x * half.x, u.y * half.y)
-    let hill = (geom.clamp(u.x, -1.5, 1.5) * std.f32.PI * 0.5).sin_cos()
+    let hill = geom.sin_cos(geom.clamp(u.x, -1.5, 1.5) * std.f32.PI * 0.5)
     let top = (1.0 - u.y) * 0.5
-    let swing = (u.x * std.f32.PI).sin_cos().0
+    let swing = geom.sin_cos(u.x * std.f32.PI).0
     let lift = b * half.y
     match style.to_i32() {
         1 => {
@@ -266,7 +266,7 @@ priv fn bent(style: f32, b: f32, u: geom.Vec2, half: geom.Vec2) -> geom.Vec2 {
             // Along a circle whose arc through the middle is as long as the layer is wide.
             let turn = b * std.f32.PI * 0.5
             let r = half.x / turn
-            let (s, c) = (u.x * turn).sin_cos()
+            let (s, c) = geom.sin_cos(u.x * turn)
             geom.vec2((r - p.y) * s, r - (r - p.y) * c)
         }
         2 => geom.vec2(p.x, p.y + lift * hill.1 * (1.0 - top))
@@ -286,7 +286,7 @@ priv fn bent(style: f32, b: f32, u: geom.Vec2, half: geom.Vec2) -> geom.Vec2 {
         14 => geom.vec2(p.x * (1.0 - b * 0.5 * (1.0 - u.y * u.y)), p.y * (1.0 + b * 0.5 * (1.0 - u.x * u.x)))
         15 => {
             let far = (1.0 - u.len()).max(0.0)
-            let (s, c) = (b * std.f32.PI * far * far).sin_cos()
+            let (s, c) = geom.sin_cos(b * std.f32.PI * far * far)
             geom.vec2(p.x * c - p.y * s, p.x * s + p.y * c)
         }
         _ => p

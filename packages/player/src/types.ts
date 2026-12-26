@@ -53,7 +53,10 @@ export interface PlayerOptions {
   reducedMotion?: 'respect' | 'ignore'
   /** Upper bound for canvas pixels per CSS pixel. Default `2`. */
   maxPixelRatio?: number
-  /** Upper bound for the pixels of the canvas; a larger canvas is scaled up by CSS. Default `2_073_600`. */
+  /**
+   * Upper bound for the pixels of the canvas; a larger canvas is scaled up by CSS. Default `8_294_400`,
+   * which is 4K, or `2_073_600` in a compiled file that the browser's canvas draws.
+   */
   maxPixels?: number
   /**
    * Plays the sounds of the file, in step with the picture and only while it plays forwards and is seen. Browsers allow
@@ -65,7 +68,7 @@ export interface PlayerOptions {
   volume?: number
   /**
    * Draws fewer pixels while the device cannot keep up otherwise, down to 0.7 of each side, before it draws fewer
-   * frames. Whatever stands still is sharp. Default `true`.
+   * frames. A canvas of more than 2 megapixels begins with 2, and gets down to about 1. Whatever stands still is sharp. Default `true`.
    */
   adaptiveResolution?: boolean
   /**
@@ -148,6 +151,6 @@ export interface Stats {
   /** Bytes held by the engine, framebuffers included. */
   memory: number
   framebuffers: number
-  /** How sharp the least sharp animation is at the moment: 1, or 0.7 at the lowest. See `adaptiveResolution`. */
+  /** How sharp the least sharp animation is at the moment: 1, or 0.7 at the lowest, and 0.34 for one of 4K. See `adaptiveResolution`. */
   scale: number
 }

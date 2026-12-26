@@ -57,8 +57,12 @@ expressions that are left keep their keyframes in that frame.
   moves it.
 - An undeclared variable can be assigned, and `thisComp.duration` is known, as in After Effects. In lottie-web both
   throw, so there a file may show its bare keyframes where After Effects and Bloddie move.
-- `sourceRectAtTime` measures embedded glyphs and guesses for other fonts, which only the page has. Solids, images and
-  precompositions answer their size, where lottie-web answers 100 by 100.
+- `sourceRectAtTime` of a text is the box around what its lines paint, broken where they are drawn broken, as in After
+  Effects. In fonts that only the page has it is a guess until the page has drawn the text, which takes one more render.
+  lottie-web answers the height of whole lines there, painted or not. Solids, images and precompositions answer their
+  size, where lottie-web answers 100 by 100.
+- Between two keyframes of a layer's `orientation` it turns the shortest way, as in After Effects, and as eased as the
+  keyframes are. lottie-web turns the same way, but at a steady speed.
 - A number becomes text with at most 15 digits, so `0.1 + 0.2` is `0.3`.
 
 ## Checking it

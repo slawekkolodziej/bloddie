@@ -1,7 +1,7 @@
 /** One animation: its options, its place in the engine and its canvas. */
 import { Cmd, type Op, type Options, type Source, type ToWorker } from '../protocol.ts'
 import type { AnimationInfo, PlayerOptions } from '../types.ts'
-import type { Paced } from './budget.ts'
+import { SMALLER, type Paced } from './budget.ts'
 import { EngineError, Tick, type Engine } from './engine.ts'
 import type { Letterer } from './fonts.ts'
 import { acquire, loadFonts, loadImages, loadMachine, release } from './load.ts'
@@ -62,12 +62,14 @@ export class Animation implements Paced {
   patience = 1
   rest = 0
   scale = 1
-  soft = false
+  steps = 0
   level = 0
   strain = 0
   known: [number, number] = [0, 0]
   /** What it costs is known here, so it shows whether fewer pixels help. */
   measured = true
+  /** The most pixels its canvas gets where the options say nothing. */
+  most = 8_294_400
   /** The scale it is drawn at now. When it stands still that is always 1. */
   drawnAt = 1
   /** The last drawing began with a new size. */
@@ -256,7 +258,7 @@ export class Animation implements Paced {
 
   /** Fewer pixels may help from now on, even if they did not at another size. */
   #allow() {
-    this.soft = this.measured && this.options.adaptiveResolution !== false
+    this.steps = +(this.measured && this.options.adaptiveResolution !== false)
   }
 
   slot(name: string, json: string) {
@@ -335,7 +337,7 @@ export class Animation implements Paced {
     this.dirty = false
     const engine = this.engine!
     // Whoever stands still has time to be sharp.
-    const scale = this.soft && this.playing && performance.now() - this.#moved < STILL_MS ? this.scale : 1
+    const scale = this.steps && this.playing && performance.now() - this.#moved < STILL_MS ? this.scale : 1
     if ((this.resized = this.#resized || scale !== this.drawnAt)) this.fit(engine, scale)
     // What is drawn already may lack something that came with a new module.
     if (this.#modules !== engine.modules) this.evict()
@@ -367,7 +369,8 @@ export class Animation implements Paced {
     if (pose) this.tick(0)
     // The canvas may still show an older frame outside of what a fresh one covers.
     if (fresh || pose) engine.rect.set([0, 0, this.width, this.height])
-    if (changed && !this.resized) this.#moved = performance.now()
+    // A new size changes all of it, moving or not. Until its cost is known that has to count, or it would get a new size with every frame.
+    if (changed && !(this.resized && this.cost)) this.#moved = performance.now()
     if (changed || fresh) {
       const [x, y, w, h] = engine.rect as unknown as [number, number, number, number]
       const [a, b, c, d] = this.#owed ?? [x, y, 0, 0]
@@ -452,12 +455,23 @@ export class Animation implements Paced {
   /** Takes the size of its canvas, or a part of that for a while. */
   fit(engine: Engine, part = 1) {
     this.drawnAt = part
-    const { fit = 'contain', align = [0.5, 0.5], maxPixelRatio = 2, maxPixels = 2_073_600 } = this.options
+    const { fit = 'contain', align = [0.5, 0.5], maxPixelRatio = 2, maxPixels = this.most } = this.options
     const [w, h, ratio] = this.target
     const scale = Math.min(1, maxPixelRatio / ratio, Math.sqrt(maxPixels / (w * h)))
     let width = w && h && (Math.round(w * scale) || 1)
     let height = w && h && (Math.round(h * scale) || 1)
     const all = width
+    if (this.steps) {
+      let more = 0
+      while (width * height * 0.7 ** more > 2_073_600) more++
+      // A larger one gets smaller more often, so that all of them can get down to 1 megapixel.
+      this.steps = more + 2
+      // It begins with 2, which every device can draw soon, and gets the others once it is known what a frame costs.
+      if (this.playing && !this.cost) {
+        this.level = -(this.strain = more)
+        this.drawnAt = this.scale = part = SMALLER ** more
+      }
+    }
     if (part < 1) {
       // Both sides have to be whole. Of some sizes the one that keeps the shape best, or everything would move a little.
       const shape = height / width

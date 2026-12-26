@@ -24,11 +24,54 @@ priv fn depth_at(comp: model.Comp, tr: model.Transform, t: f32) -> f32 {
 
 /// Orientation, then the three rotations, as one turn.
 priv fn turn_at(comp: model.Comp, tr: model.Transform, t: f32) -> Space {
-    let o = vec2_at(comp, tr.orient, t, geom.ORIGIN)
     then(
-        turn(o.x, o.y, z_at(comp, tr.orient, t, 0.0))
+        orientation_at(comp, tr.orient, t)
         turn(num_at(comp, tr.rot_x, t, 0.0), num_at(comp, tr.rot_y, t, 0.0), num_at(comp, tr.rot, t, 0.0))
     )
+}
+
+/// From one keyframe to the next, an orientation turns the shortest way, as in After Effects, where rotations go through every
+/// angle in between.
+@overflow(wrap)
+priv fn orientation_at(comp: model.Comp, p: model.Prop, t: f32) -> Space {
+    if p.keys.len == 0 || p.dims < 3 {
+        let o = vec2_at(comp, p, t, geom.ORIGIN)
+        return turn(o.x, o.y, z_at(comp, p, t, 0.0))
+    }
+    let seg = locate(comp, p.keys, t)
+    let k = comp.keys[seg.key]
+    let a = quaternion(comp, k.from)
+    let b = quaternion(comp, k.to)
+    let u = eased(comp, k, 0, seg.u)
+    let near = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]
+    // Either sign is the same orientation. Half a turn, which is as far both ways, goes the way the numbers do.
+    let sign: f32 = if near < -1e-5 { -1.0 } else { 1.0 }
+    let angle = std.f32.atan2(geom.max(1.0 - near * near, 0.0).sqrt(), near * sign)
+    let (sin, _) = geom.sin_cos(angle)
+    let (from, to) = if sin < 1e-3 { (1.0 - u, u) } else {
+        let (x, _) = geom.sin_cos((1.0 - u) * angle)
+        let (y, _) = geom.sin_cos(u * angle)
+        (x / sin, y / sin)
+    }
+    let q: [f32; 4] = [0.0; 4]
+    for i in 0u64..4 { q[i] = a[i] * from + b[i] * to * sign }
+    let (x, y, z, w) = (q[0], q[1], q[2], q[3])
+    Space {
+        xx: 1.0 - 2.0 * (y * y + z * z), xy: 2.0 * (x * y + w * z), xz: 2.0 * (x * z - w * y)
+        yx: 2.0 * (x * y - w * z), yy: 1.0 - 2.0 * (x * x + z * z), yz: 2.0 * (y * z + w * x)
+        zx: 2.0 * (x * z + w * y), zy: 2.0 * (y * z - w * x), zz: 1.0 - 2.0 * (x * x + y * y)
+        ..FLAT
+    }
+}
+
+/// [[turn]] by the three angles at `at`, as x, y, z and w.
+priv fn quaternion(comp: model.Comp, at: u32) -> [f32; 4] {
+    let i = at.to_u64()
+    let k = std.f32.PI / 360.0
+    let (sx, cx) = geom.sin_cos(comp.nums[i] * k)
+    let (sy, cy) = geom.sin_cos(comp.nums[i + 1] * k)
+    let (sz, cz) = geom.sin_cos(comp.nums[i + 2] * k)
+    [sx * cy * cz + cx * sy * sz, cx * sy * cz - sx * cy * sz, cx * cy * sz + sx * sy * cz, cx * cy * cz - sx * sy * sz]
 }
 
 /// `matrix_at` for a 3D layer.
@@ -68,26 +111,13 @@ priv fn split_heading(comp: model.Comp, tr: model.Transform, t: f32) -> geom.Vec
     ahead.sub(behind)
 }
 
-/// A layer that stands still keeps the direction it arrived in, or if it has not moved yet, the
-/// one it will leave in.
+/// Where the path leads at `t`. After the last key a layer keeps the direction it arrived in, but one that rests between
+/// two keys has none, as in lottie-web and Skottie.
 priv fn path_heading(comp: model.Comp, p: model.Prop, t: f32) -> geom.Vec2 {
     if p.dims < 2 || p.keys.len < 2 { return geom.ORIGIN }
     let seg = locate(comp, p.keys, t)
-    let first = p.keys.at.to_u64()
-    let at = seg.key
-    let u = seg.u
-    let now = tangent(comp, comp.keys[at], u)
-    if now.x != 0.0 || now.y != 0.0 { return now }
-    while at > first {
-        at -= 1
-        let d = tangent(comp, comp.keys[at], 1.0)
-        if d.x != 0.0 || d.y != 0.0 { return d }
-    }
-    for i in seg.key + 1..first + p.keys.len.to_u64() {
-        let d = tangent(comp, comp.keys[i], 0.0)
-        if d.x != 0.0 || d.y != 0.0 { return d }
-    }
-    geom.ORIGIN
+    let last = (p.keys.at + p.keys.len - 1).to_u64()
+    if seg.key == last { tangent(comp, comp.keys[last - 1], 1.0) } else { tangent(comp, comp.keys[seg.key], seg.u) }
 }
 
 priv fn tangent(comp: model.Comp, k: model.Key, u: f32) -> geom.Vec2 {
@@ -109,8 +139,8 @@ priv fn tangent(comp: model.Comp, k: model.Key, u: f32) -> geom.Vec2 {
 /// Rotations in degrees; X is applied last, the order After Effects uses.
 priv fn turn(rx: f32, ry: f32, rz: f32) -> Space {
     let k = std.f32.PI / 180.0
-    let (sx, cx) = (rx * k).sin_cos()
-    let (sy, cy) = (ry * k).sin_cos()
+    let (sx, cx) = geom.sin_cos(rx * k)
+    let (sy, cy) = geom.sin_cos(ry * k)
     let x = Space { yy: cx, yz: sx, zy: -sx, zz: cx, ..FLAT }
     let y = Space { xx: cy, xz: -sy, zx: sy, zz: cy, ..FLAT }
     then(then(x, y), lift(geom.Mat.rotation(rz)))

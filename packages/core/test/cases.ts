@@ -40,6 +40,23 @@ export const cases: Record<string, Case> = {
   compiled: { items: [item('orbit', 'css', { id: 'a' }), item('line', 'compiled', { id: 'line' }), item('blur', 'compiled', { id: 'blur', render: 'raster' })] },
   canvas: { items: [item('line', 'compiled', { id: 'line', render: 'canvas' })] },
   handler: { body: `<button onclick="document.getElementById('held').pause()">x</button>`, items: [item('orbit', 'compiled', { id: 'held' })] },
+  // Another player and a photo of the app get a new `src`, but the animation does not.
+  library: {
+    script: `import { photo } from './shop.js'
+document.querySelector('#hero').title = 'ours'
+document.body.append(photo)
+document.querySelector('button').onclick = () => import('lottie-web').then(({ default: it }) => (document.body.id = typeof it.loadAnimation))`,
+    modules: { shop: `export const photo = new Image()\nphoto.src = 'data:,'` },
+    body: '<button>compare</button>',
+    items: [item('line', 'compiled', { id: 'hero', class: 'type' })],
+  },
+  // Here it does, in a module that has never heard of it.
+  swap: {
+    script: `import { swap } from './change.js'\ndocument.querySelector('button').onclick = () => swap(document.querySelector('#swapped'))`,
+    modules: { change: `// Shows another one.\n\nexport function swap(it) {\n  // It.src = its URL.\n  it.src = './other.json'\n}` },
+    body: '<button>swap</button>',
+    items: [item('line', 'engine', { id: 'swapped' })],
+  },
   photo: { items: [item('photo', 'css', { id: 'css' }), item('photo', 'compiled', { id: 'compiled', render: 'raster' })] },
   // Its images come one after the other.
   album: { items: [item('album', 'compiled', { id: 'album', render: 'raster', priority: '' })] },

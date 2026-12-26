@@ -198,7 +198,8 @@ Caveats:
 
 ## On a desktop
 
-A canvas may have 2 megapixels, and then frames cost up to 10 times as much as at 400 px. A desktop with Chrome 159 and 75 Hz on
+At 2 megapixels frames cost up to 10 times as much as at 400 px. That was the most a canvas could have until 2026-12-26, when it
+became 8.3 (4K), since at 2 what is larger than 1440x1440 is plainly blurred next to lottie-web. A desktop with Chrome 159 and 75 Hz on
 2026-12-25, animations about 2 megapixels large, before frames were drawn row by row and ahead of time:
 
 | File | Bloddie: frames per second | Worker, ms per frame | lottie-web svg: frames per second | lottie-web canvas |
@@ -244,6 +245,38 @@ What is still too much gets fewer pixels for as long as it is ([why and how](../
 megapixels, 12 seconds in headless Chromium at 60 Hz on the development machine, frames per second without and with that:
 `quickbooks.com-Prospects` 43 and 54, `media6degrees` 31 and 37, where 0.7 of each side is not enough and it goes on sharp
 at half the rate. `pnpm bench` always draws all pixels.
+
+### 8 megapixels
+
+A Mac with Chrome 159, 75 Hz, 1x, canvases 2250 pixels wide, `8d1ba6e`, 5 seconds after 6 of warming up. That build could get down
+to 0.7 of each side only, whatever the size:
+
+| File | Limit of 2: frames per second | Even | Worker, ms per frame | Drawn at | Limit of 8 | Even | Worker | Drawn at |
+|---|---|---|---|---|---|---|---|---|
+| `templafy` | 74.5 | 100% | 2.28 | 1440x1440 | 74.6 | 100% | 2.49 | 2250x2250 |
+| `arc` | 74.9 | 100% | 1.97 | 1741x1191 | 74.9 | 100% | 2.00 | 2250x1540 |
+| `elementor` | 74.1 | 99% | 2.79 | 2029x1022 | 74.2 | 99% | 2.83 | 2250x1133 |
+| `truemeds` | 73.5 | 99% | 4.70 | 1809x1146 | 73.4 | 99% | 4.51 | 2250x1425 |
+| `media6degrees` | 37.6 | 98% | 18.81 | 1383x1098 | 25.0 | 93% | 33.60 | 1930x1532 |
+| `quickbooks` | 69.4 | 99% | 4.26 | 1352x765 | 62.8 | 89% | 6.48 | 2250x1273 |
+
+- For most files the pixels are nearly free. `media6degrees` is why a large canvas now gets down to as few as a small one.
+- `quickbooks` stands still twice in those seconds, for 11 and 18 refreshes. Nothing changes in the file then.
+- After 1.5 seconds instead of 6 `media6degrees` was only 47% even: its frames cost four times as much from the third second on, and
+  what they cost was learned too slowly.
+
+Since then what frames cost is learned 1.5 times as fast where it rises, and twice where it falls, a large canvas gets down to 1 megapixel, begins with 2, and is drawn less
+often only after a second look. That was tried on a simulated display with the worker's own code, fed with what each frame of 57
+website files costs, times factors for slower machines, and then on 49 files that had not been looked at. Those 49 at 2 megapixels
+and 60 Hz: frames per second, and in brackets how many of them stood longer or shorter than the one before:
+
+| 90% of the frames take up to | 0.6 of a refresh | 1 | 1.5 | 2.2 | 3.5 | 6 |
+|---|---|---|---|---|---|---|
+| before | 60 (0.3%) | 59 (2.5%) | 50 (6.4%) | 39 (9.1%) | 30 (20.3%) | 24 (31.3%) |
+| now | 60 (0.3%) | 59 (2.5%) | 53 (4.4%) | 40 (8.6%) | 31 (12.7%) | 24 (25.9%) |
+
+With a canvas of 8.3 megapixels, against the old limit of 2, these machines get 86 to 98% of the frames per second. Those that need
+no more than a fifth of a refresh at 2 megapixels have all pixels after 0.5 to 0.7 seconds.
 
 Drawing time at 0.85, 0.7 and 0.5 of each side, 14 files with dear frames: 74%, 54% and 30%. At 0.7 fine text and hard edges
 are a little softer, at 0.5 everything is.

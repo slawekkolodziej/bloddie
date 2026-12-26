@@ -57,6 +57,34 @@ priv fn take_glyph(mut a: Anim, images: bool, slot: u32, w: u32, height: u32, pi
     } else {
         a.surface.set_stencil(at, w, height, pixels)
     }
+    if a.comp.exprs.len() > 0 && a.letters[0].glyphs.about(at) is .Some((font, text, unit, line)) {
+        let box = painted(pixels, w, height, colored)
+        let m = [
+            nums[0] * unit, (nums[1] + box[0]) * unit + line, (nums[2] + box[1]) * unit + line, (nums[1] + box[2]) * unit - line
+            (nums[2] + box[3]) * unit - line
+        ]
+        expr.measured(mut a.script, font, text, m)
+    }
     a.dirty = true
     1
+}
+
+/// Left, top, right and bottom of what is at least half covered.
+@overflow(wrap)
+priv fn painted(pixels: [u8], w: u32, h: u32, colored: bool) -> [f32; 4] {
+    let (x0, y0, x1, y1) = (w, h, 0u32, 0u32)
+    let step: u64 = if colored { 4 } else { 1 }
+    let i = step - 1
+    for y in 0..h {
+        for x in 0..w {
+            if pixels[i] >= 128 {
+                x0 = std.num.min(x0, x)
+                x1 = std.num.max(x1, x + 1)
+                y0 = std.num.min(y0, y)
+                y1 = y + 1
+            }
+            i += step
+        }
+    }
+    [x0.to_f32(), y0.to_f32(), x1.to_f32(), y1.to_f32()]
 }

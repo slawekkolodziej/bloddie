@@ -49,7 +49,8 @@ const defaults: Partial<LiveOptions> = {
   hiddenTab: 'pause',
   reducedMotion: 'respect',
   maxPixelRatio: 2,
-  maxPixels: 2_073_600,
+  // That depends on what plays it.
+  maxPixels: undefined,
   adaptiveResolution: true,
   ...(ENGINE && { sound: false, volume: 1, stateMachine: null, openUrls: false }),
 }
