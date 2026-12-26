@@ -70,7 +70,7 @@ priv fn facts_of(p: prog.Program) -> str {
     let (view, w, h) = view_of(p, still.SIDE)
     let (r, l) = (prog.Runner.new(p), dlist.List.new())
     // In all of the program, for what only shows after something has happened.
-    let blend = if parts_of(p).contains("FX") { 1 } else { 0 }
+    let blend = if parts_of(p).contains("FX") { 1u32 } else { 0u32 }
     let (clip, draw, area) = (0u32, 0u32, 0.0f32)
     for i in 0..9u32 {
         if !p.clips.is_empty() {
