@@ -17,6 +17,7 @@ priv fn invoke(mut s: Script, comp: model.Comp, of: Value, name: u32, at: u64, n
     match of.kind() {
         K_UNDEFINED | K_NULL => if name < N_ABS || name > N_TRUNC { return free(mut s, comp, name, at) }
         K_STYLE => return style_method(mut s, comp, of, name, at)
+        K_MARKERS => return marker_method(mut s, comp, of, name, at)
         K_LIST => return list_method(mut s, comp, of, name, at, n)
         K_TEXT => return text_method(mut s, comp, of, name, at)
         K_COMP => if name == N_LAYER { return layer_named(mut s, comp, of, at) }

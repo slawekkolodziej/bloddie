@@ -131,3 +131,15 @@ test "a stroke has its pattern by name" {
         ("typeof thisComp.layer('box').content('G').content('R').dash", "undefined")
     ])?
 }
+
+test "a composition has the markers of the file, and a layer has none" {
+    let m = "thisComp.marker"
+    check_all([
+        ("$m.numKeys", "3"), ("$m.key(1).time", "0"), ("$m.key(1).duration", "0.5"), ("$m.key(2).time", "3"), ("$m.key(2).comment", "2"), ("$m.key(3).index", "3"), ("$m.key(3).duration", "0")
+        // By comment the first one, also when the comment is a number.
+        ("$m.key('in').index", "1"), ("$m.key('2').index", "2"), ("$m.key('2').parameters.hasOwnProperty('x')", "false"), ("$m.nearestKey(time).index", "1"), ("$m.nearestKey(2).comment", "2"), ("$m.nearestKey(99).time", "4"), ("$m.nearestKey(3.5).index", "2")
+        ("comp('root').marker.numKeys", "3"), ("comp('Inner').marker.numKeys", "0"), ("thisLayer.marker.numKeys", "0"), ("marker.numKeys", "0"), ("typeof $m", "object"), ("(function () { var marker = 4; return marker })()", "4")
+        // Like the key of a property that has no such key.
+        ("$m.key(0)", "hello"), ("$m.key(4)", "hello"), ("$m.key(1.5)", "hello"), ("$m.key('out')", "hello"), ("$m.nearestKey()", "hello"), ("thisLayer.marker.key(1)", "hello"), ("thisLayer.marker.nearestKey(0)", "hello"), ("$m.loopOut()", "hello")
+    ])?
+}
