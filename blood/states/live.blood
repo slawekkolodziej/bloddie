@@ -10,7 +10,7 @@ pub const LEFT: u32 = 4
 pub const TOLD: u32 = 5
 /// A layer went in circles.
 pub const ENDLESS: u32 = 6
-/// Input, value before, value now, as the bits of floats.
+/// Input, value before, value now, as the bits of floats. One more for flags.
 pub const CHANGED: u32 = 7
 pub const FIRED: u32 = 10
 
@@ -110,7 +110,7 @@ pub fn Live.set(mut l: Live, t: Table, input: u32, x: f32) {
     if x == old { return }
     l.values[input] = x
     l.awake = true
-    if kind == .Trigger { l.say(FIRED, input, 0, 0) } else { l.say(CHANGED, input, old.to_bits(), x.to_bits()) }
+    if kind == .Trigger { l.say(FIRED, input, 0, 0) } else { l.say(if kind == .Flag { CHANGED + 1 } else { CHANGED }, input, old.to_bits(), x.to_bits()) }
 }
 
 pub fn Live.tell(mut l: Live, event: u32) {

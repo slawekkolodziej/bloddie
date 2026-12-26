@@ -244,12 +244,23 @@ priv fn event_of(f: File, node: u32, mut o: Vec<u8>) {
         first = false
         quote(mut o, f, x.name)
         o.push(':')
-        match f.nodes[x.node].type { 127 => { let v = f32.from_bits(x.value); put(mut o, "${if v.is_finite() { v } else { 0.0 }}") }, 129 => put(mut o, if x.value != 0 { "true" } else { "false" }), _ => quote(mut o, f, x.text) }
+        match f.nodes[x.node].type { 127 => decimal(mut o, f32.from_bits(x.value)), 129 => put(mut o, if x.value != 0 { "true" } else { "false" }), _ => quote(mut o, f, x.text) }
     }
     put(mut o, if first { "}" } else { "}}" })
 }
 
 priv fn put(mut o: Vec<u8>, s: str) { for i in 0..s.len() { o.push(s.byte(i)) } }
+/// With four digits after the point. What std has for this is 30 KB of tables.
+priv fn decimal(mut o: Vec<u8>, x: f32) {
+    let n = if x.is_finite() { (geom.clamp(x, -1.0e12, 1.0e12).to_f64() * 10000.0).round().to_i64() } else { 0 }
+    if n < 0 { o.push('-') }
+    let n = n.abs()
+    put(mut o, "${n / 10000}")
+    let rest = n % 10000
+    if rest == 0 { return }
+    o.push('.')
+    for by in [1000i64, 100, 10, 1] { if rest > 0 { o.push('0' + (rest / by).to_u8()); rest = rest % by } }
+}
 priv fn quote(mut o: Vec<u8>, f: File, name: Span) {
     o.push('"')
     for i in name.at..name.at + name.len {

@@ -22,14 +22,15 @@ pub fn tn_load(data: [u8]) -> u64 {
     match move std.hot.try_box_new_shared_with_key<Box<Stage>>(Box.new(move s), STAGE) { .Ok(h) => h, .Err(_) => 0 }
 }
 
-/// For files that nobody has compiled, whose head says nothing: width, height, frames per second, first and last frame.
+/// For files that nobody has compiled, whose head says nothing: width, height, frames per second, first and last frame. Answers how many bytes
+/// the names in its state machine have, or 0 if it has none.
 @export("tn_info")
 pub fn tn_info(h: u64, mut out: [f32]) -> i32 {
     with_stage(h) { mut s =>
         if out.len() < 5 { return BAD_ARGUMENT }
         let all = s.about()
         for i in 0..5u64 { out[i] = all[i] }
-        0
+        s.names()
     }
 }
 
@@ -82,6 +83,6 @@ pub fn tn_render(h: u64, fresh: u32, mut px: [u8], mut rect: [i32]) -> i32 { wit
 
 /// Its state machine. `op`: 1 starts it over, so that nothing moves by itself if `a` is not 0, and answers which kinds of pointer events it needs, as bits:
 /// down, up, moves, entering and leaving. 2 stops it. 3 sets input `a` to `b`. 4 takes what it has to say, four numbers each, and answers how
-/// many of these; see `states.Live`. 5 takes what everything in it is called, for files that nobody has compiled. 256 and more are pointer events at `a`, `b`, both from 0 to 1.
+/// many of these; see `states.Live`. 5 takes what everything in it is called, for files that nobody has compiled, and 6 answers what input `a` is: 0 a flag, 1 a number, 2 a trigger. 256 and more are pointer events at `a`, `b`, both from 0 to 1.
 @export("tn_machine")
 pub fn tn_machine(h: u64, op: u32, a: f32, b: f32, mut out: [u32]) -> i32 { with_stage(h) { mut s => s.machine(op, a, b, mut out) } }

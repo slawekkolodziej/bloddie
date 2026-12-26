@@ -3,6 +3,8 @@ namespace reel
 
 /// Bit 1 of what [[Stage.tick]] answers; the others are `playback`'s.
 priv const NEEDS_RENDER: u32 = 1
+/// There is something for operation 4 of [[tn_machine]].
+priv const SAID: u32 = 256
 /// Answers of the exports, as in docs/abi.md.
 priv const BAD_ID: i32 = -1
 priv const BAD_ARGUMENT: i32 = -5
@@ -88,7 +90,11 @@ pub fn Stage.command(mut s: Stage, cmd: u32, a: f32, b: f32) -> bool {
     if dlist.built(dlist.BACKDROP) && (cmd == playback.LEAVE || cmd == playback.PAUSE) { s.surface.rest() }
     // To play, stop, seek, or have another segment.
     if cmd is 1 | 2 | 3 | 6 | 10 { s.done = false }
-    if s.acts() { s.acting[0].command(cmd, a) }
+    if s.acts() {
+        // Stopped, it stands at its beginning.
+        if cmd == HALT { let calm = s.acting[0].calm; let _ = s.acting[0].start(calm, s.program, mut s.runner) }
+        s.acting[0].command(cmd, a)
+    }
     s.clock.command(cmd, a, b)
 }
 
@@ -96,7 +102,7 @@ pub fn Stage.tick(mut s: Stage, now: f64) -> u32 {
     if s.acts() {
         let goes = s.acting[0].tick(now, s.program, mut s.runner)
         if !goes && dlist.built(dlist.BACKDROP) { s.surface.rest() }
-        return (if goes { playback.PLAYING } else { 0 }) | (if s.dirty || s.acting[0].moved(s.runner) { NEEDS_RENDER } else { 0 })
+        return (if goes { playback.PLAYING } else { 0 }) | (if s.dirty || s.acting[0].moved(s.runner) { NEEDS_RENDER } else { 0 }) | (if s.acting[0].live.said.is_empty() { 0 } else { SAID })
     }
     let events = s.clock.tick(now)
     if events & playback.COMPLETED != 0 { s.done = true }
@@ -119,6 +125,8 @@ pub fn Stage.render(mut s: Stage, fresh: bool, mut px: [u8], mut rect: [i32]) ->
     if d.is_empty() { 0 } else { 1 }
 }
 
+pub fn Stage.names(s: Stage) -> i32 { if states.BUILT && !s.acting.is_empty() { s.acting[0].table.names.len().to_i32() } else { 0 } }
+
 /// For [[tn_machine]].
 pub fn Stage.machine(mut s: Stage, op: u32, a: f32, b: f32, mut out: [u32]) -> i32 {
     if !states.BUILT || s.acting.is_empty() { return BAD_ARGUMENT }
@@ -126,6 +134,7 @@ pub fn Stage.machine(mut s: Stage, op: u32, a: f32, b: f32, mut out: [u32]) -> i
     if op == READ { return s.acting[0].read(mut out) }
     if op == NAMES {
         // Four letters in a number.
+        for i in 0..out.len() { out[i] = 0 }
         for i in 0..std.num.min(t.names.len(), out.len() * 4) { out[i / 4] |= t.names[i].to_u32() << ((i % 4) * 8).to_u32() }
         return t.names.len().to_i32()
     }
@@ -133,8 +142,9 @@ pub fn Stage.machine(mut s: Stage, op: u32, a: f32, b: f32, mut out: [u32]) -> i
     if op == START { return s.acting[0].start(a != 0.0, s.program, mut s.runner) }
     if op == STOP { s.acting[0].on = false; s.runner = prog.Runner.new(s.program); return 0 }
     s.dirty = false
-    if op == SET {
+    if op == SET || op == KIND {
         if !(a >= 0.0 && a < t.count(states.INPUTS).to_f32()) { return BAD_ARGUMENT }
+        if op == KIND { return match t.input(a.to_u32()).kind { .Flag => 0, .Number => 1, .Trigger => 2 } }
         s.acting[0].live.set(t, a.to_u32(), b)
         return 0
     }
