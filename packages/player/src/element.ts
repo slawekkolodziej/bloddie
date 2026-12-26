@@ -49,7 +49,7 @@ const defaults: Partial<LiveOptions> = {
   hiddenTab: 'pause',
   reducedMotion: 'respect',
   maxPixelRatio: 2,
-  maxPixels: 2_073_600,
+  maxPixels: 8_294_400,
   adaptiveResolution: true,
   ...(ENGINE && { sound: false, volume: 1, stateMachine: null, openUrls: false }),
 }

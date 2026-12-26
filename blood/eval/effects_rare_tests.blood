@@ -107,6 +107,29 @@ test "an effect that is new here does nothing" {
     assert shape_of(mk_affected(mut c)) == "F"
 }
 
+/// How many of 40 noises that fill the canvas are drawn.
+priv fn noises(side: u32) -> u64 {
+    let c = mk_comp()
+    let ls: Vec<model.Layer> = []
+    for i in 0u32..40 {
+        mk_effect(mut c, "ADBE Fractal Noise", [[1.0], [1.0], [0.0], [100.0]])
+        ls.push(model.Layer { effects: model.Span { at: i, len: 1 }, ..mk_solid_at(mut c, 100.0, 0xFF0000, 0.0, 0.0) })
+    }
+    let _ = mk_list(mut c, ls)
+    let out = dlist.List.new()
+    let ev = Evaluator.new()
+    let k = side.to_f32() / 100.0
+    ev.frame(mut c, 0.0, geom.Mat.scaling(k, k), side, side, mut out)
+    out.fx.len()
+}
+
+test "a larger canvas has room for the same rare effects" {
+    assert noises(400) == 40
+    assert noises(1400) > 25 && noises(1400) < 40
+    let few = noises(1400).to_i64() - noises(2800).to_i64()
+    assert few.abs() <= 1
+}
+
 test "random numbers in rare effects give sound lists" (seed: u64) {
     let t = std.tape.fresh(seed)
     for name in RARE_NAMES {

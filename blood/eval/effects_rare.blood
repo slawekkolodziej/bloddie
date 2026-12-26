@@ -15,10 +15,12 @@ priv fn apply_rare(mut ev: Evaluator, mut c: Chain, i: u64, a: Args, mut comp: m
     // An open layer knows what is in it.
     let r = if c.open { seal(mut out, c.start, true) } else { survey(out, c.start).bounds }
     // They cost up to a hundred times what a plain effect does, so a frame has room for 32 that cover 2 megapixels.
-    // What is too much is left out, but not the layers after it.
+    // What is too much is left out, but not the layers after it. On a larger canvas it has to be the same effects, as its
+    // size can change at any time.
     let on = r.intersect(c.clip)
+    let large = geom.max(out.width.to_f32() * out.height.to_f32() / 2e6, 1.0)
     // The compiler sees everything as endless, and has the time.
-    let cost = if on.is_empty() || is_plain(ev) { 100 } else { (geom.min((on.x1 - on.x0) * (on.y1 - on.y0), 1e9) / 16.0).to_u64() + 100 }
+    let cost = if on.is_empty() || is_plain(ev) { 100 } else { (geom.min((on.x1 - on.x0) * (on.y1 - on.y0), 1e9) / 16.0 / large).to_u64() + 100 }
     let idle = is_idle(key, a) || cost > ev.budget
     if !idle { ev.budget -= cost }
     if idle {
