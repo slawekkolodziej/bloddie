@@ -55,15 +55,19 @@ priv fn write(mut s: Writer, move all: Vec<Node>, frame: geom.Rect, back: Vec<ge
         if s.count > MOST.to_u32() { fail Unfit { reason: "it takes too many elements" } }
         match move n {
             .One { sheet } => {
-                let rule = place(sheet.bounds, frame)
-                s.area += (sheet.bounds.x1 - sheet.bounds.x0) * (sheet.bounds.y1 - sheet.bounds.y0)
+                let b = sheet.bounds
+                // The box is larger than what it shows, and the picture in it as large as the box.
+                let more = stretch(sheet.moves, sheet.fade, b)
+                let less = more.invert() ?? geom.IDENTITY
+                let box = map_box(more, b)
+                let rule = place(box, frame)
+                s.area += (box.x1 - box.x0) * (box.y1 - box.y0)
                 let names: Vec<str> = []
-                motion(mut s, within(back, sheet.moves), sheet.shot, sheet.fade, sheet.bounds, mut rule, mut names)
+                motion(mut s, [m.mul(less) for m in within(back, sheet.moves)], sheet.shot, sheet.fade, box, mut rule, mut names)
                 fading(mut s, sheet.fade, mut rule, mut names)
                 rule.push(named(names))
                 mix(sheet.how, mut rule)
                 html.push("<div class=\"$id\"><svg preserveAspectRatio=\"none\" viewBox=\"")
-                let b = sheet.bounds
                 // Firefox wants something between them, also before a minus sign.
                 still.put_num(mut html, b.x0, 0)
                 for x in [b.y0, b.x1 - b.x0, b.y1 - b.y0] { html.push(" "); still.put_num(mut html, x, 0) }
@@ -77,6 +81,10 @@ priv fn write(mut s: Writer, move all: Vec<Node>, frame: geom.Rect, back: Vec<ge
                 let around = back.clone()
                 if !moves.is_empty() {
                     around = []
+                    let more = stretch(moves, fade, box)
+                    let less = more.invert() ?? geom.IDENTITY
+                    box = map_box(more, box)
+                    for m in mut moves { m = m.mul(less) }
                     for i in 0..moves.len() {
                         let .Some(m) = moves[i].invert() else { fail Unfit { reason: "a mask grows from almost nothing" } }
                         around.push(m)
@@ -143,6 +151,12 @@ priv fn content(mut s: Writer, p: Part, alone: bool) -> str fails { Unfit } {
 
 priv fn near(a: geom.Mat, b: geom.Mat, by: f32) -> bool {
     (a.a - b.a).abs() < by && (a.b - b.b).abs() < by && (a.c - b.c).abs() < by && (a.d - b.d).abs() < by && (a.tx - b.tx).abs() < OFF * 0.5 && (a.ty - b.ty).abs() < OFF * 0.5
+}
+
+/// A box after a map that does not turn it.
+priv fn map_box(m: geom.Mat, b: geom.Rect) -> geom.Rect {
+    let (p, q) = (m.apply(geom.vec2(b.x0, b.y0)), m.apply(geom.vec2(b.x1, b.y1)))
+    geom.Rect { x0: p.x, y0: p.y, x1: q.x, y1: q.y }
 }
 
 priv fn place(b: geom.Rect, frame: geom.Rect) -> str {
