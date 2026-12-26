@@ -73,6 +73,7 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
   let entries: string[] = []
   let deciding: Promise<boolean | undefined> | undefined
   const folders = [dirname(element) + '/', player]
+  /** Astro also has one for a moment before it builds. */
   let developing: ViteDevServer | undefined
 
   /** Decides what plays imports that do not say it, once all other modules are read. None of them waits for this. */
@@ -92,7 +93,7 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
   function mix() {
     if (choices.auto.mixed) return
     choices.auto.mixed = true
-    for (const { moduleGraph, hot } of Object.values(developing!.environments)) {
+    for (const { moduleGraph, hot } of Object.values(developing?.environments ?? {})) {
       const known = [...moduleGraph.idToModuleMap.values()].filter(({ id, transformResult }) => transformResult && autoImport(id ?? ''))
       known.forEach((module) => moduleGraph.invalidateModule(module))
       if (known.length) hot.send({ type: 'full-reload' })
@@ -109,7 +110,7 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
     },
 
     buildStart({ input }) {
-      if (developing || this.environment?.config.consumer === 'server') return
+      if (config.command === 'serve' || this.environment?.config.consumer === 'server') return
       entries = Array.isArray(input) ? input : Object.values(input)
       deciding = undefined
       choices.auto.start()
@@ -157,7 +158,7 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
         return `import { start } from ${JSON.stringify(files.page)}\n${urls}`
       }
       if (!QUERY.test(id)) return
-      if (developing && compiledImport(id)) mix()
+      if (!build && compiledImport(id)) mix()
       if (choices.auto.mixed && choices.auto.free && autoImport(id)) id += `&render=${choices.render}`
       const [path, query] = id.split('?') as [string, string]
       this.addWatchFile(path)
