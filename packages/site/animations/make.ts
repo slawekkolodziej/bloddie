@@ -25,8 +25,8 @@ for (const [name, make] of Object.entries(all)) {
 }
 
 if (!wanted.length || wanted.includes('inside')) {
-  const [door, castle, four, ends, { sample, RATE }] = await Promise.all([import('./inside.ts'), import('./castle.ts'), import('./residents.ts'), import('./inside-sound.ts'), import('./castle-sound.ts')])
-  const { pads } = await import('./castle-score.ts')
+  const [door, vessel, four, ends, { sample, RATE }] = await Promise.all([import('./inside.ts'), import('./vessel.ts'), import('./residents.ts'), import('./inside-sound.ts'), import('./vessel-sound.ts')])
+  const { pads } = await import('./vessel-score.ts')
   // Without the note on how much silence MP3 puts first (`write_xing`): only some browsers go by it, and then they differ.
   const mp3 = (channels: Float32Array[], kbps: number) => {
     const count = channels[0]!.length, data = Buffer.alloc(count * channels.length * 4)
@@ -47,7 +47,7 @@ if (!wanted.length || wanted.includes('inside')) {
     console.log(`${name.padEnd(12)} ${file.length} bytes, of them ${heard} of sound`)
   }
   write('inside', door.inside, door.machine, Object.fromEntries(Object.entries(ends.sounds).map(([name, make]) => [name, mp3([make()], 48)])))
-  write('castle', castle.castle, castle.machine, Object.fromEntries(castle.files.map((name) => [name, made(name)])))
+  write('vessel', vessel.vessel, vessel.machine, Object.fromEntries(vessel.files.map((name) => [name, made(name)])))
   for (const who of ['red', 'white', 'germ', 'drop'] as const) write(who, four.resident(who), four.machine, { [pads[who].sample]: made(pads[who].sample) })
   console.log(`all of the inside has ${all} bytes`)
 }

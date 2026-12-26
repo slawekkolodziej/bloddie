@@ -2,7 +2,7 @@
  * What one hears on the way in and out. All of it is made here from sines, saws and noise. Each part ends in silence. Even
  * phones can play it: no thump is only bass.
  */
-import { RATE } from './castle-sound.ts'
+import { RATE } from './vessel-sound.ts'
 import { FALL, from, type Part, POP, PUMP, SHUT, SMALL, to } from './inside-times.ts'
 import { luck } from './lottie.ts'
 

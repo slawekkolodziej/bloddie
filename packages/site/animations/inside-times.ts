@@ -2,8 +2,8 @@
 
 /** The drop itself, in frames of 1/60 s. */
 const parts = {
-  /** Nobody holds it. */
-  empty: 1,
+  /** Nobody holds it. The page waits until it has seen both of these, as they say that there is a picture. */
+  empty: 2,
   /** Somebody holds the drop, and it fills. */
   charge: 216,
   burst: 180,
@@ -27,12 +27,14 @@ export const POP = 14
 /** Within `leave`: the red has closed, nobody is behind it any more, and the drop has its size again. */
 export const SHUT = 34, GONE = 43, SMALL = 88
 
-/** The castle: a beat awake and one asleep, in frames of 1/120 s. That is 96 and 54 a minute. */
+/** The vessel: a beat awake and one asleep, in frames of 1/120 s. That is 96 and 54 a minute. */
 export const TEMPO = { awake: 75, asleep: 133 }
 /**
  * The song never jumps on a beat but so many frames before one, where no sound begins. So what comes then is planned in time.
  */
 export const UPBEAT = 16
+/** Before the night there is silence anyway, so there it is more, for machines that are busy. */
+export const HUSH = 40
 /** The speeds of the song on its way to sleep, one after the other, like a record that is stopped. */
 export const SLOWER = Array.from({ length: 12 }, (_, i) => Math.round((1 - (i + 0.5) / 12) * 1000) / 1000)
 

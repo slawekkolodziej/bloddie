@@ -1,12 +1,12 @@
 ---
 import Bloddie from 'bloddie/astro/Bloddie.astro'
-import castle from '../anim/castle.lottie?bloddie'
+import vessel from '../anim/vessel.lottie?bloddie'
 import door from '../anim/inside.lottie?bloddie'
 import drop from '../anim/drop.lottie?bloddie'
 import germ from '../anim/germ.lottie?bloddie'
 import red from '../anim/red.lottie?bloddie'
 import white from '../anim/white.lottie?bloddie'
-import { HOME } from '../../animations/castle.ts'
+import { HOME } from '../../animations/vessel.ts'
 import '../styles/inside.css'
 
 // The page opens this in a frame when somebody holds the drop, and it also works alone.
@@ -23,7 +23,7 @@ const four = [['red', red, 'the drum'], ['white', white, 'the bouncer'], ['germ'
   </head>
   <body>
     <div id="stage">
-      <Bloddie src={castle} render="engine" state-machine="castle" sound fit="cover" id="castle" class="all" role="img" aria-label="A blood vessel from the inside. It gets deeper with every beat of the music." width={1600} height={1600} />
+      <Bloddie src={vessel} render="engine" state-machine="vessel" sound fit="cover" id="vessel" class="all" role="img" aria-label="A blood vessel from the inside. It gets deeper with every beat of the music." width={1600} height={1600} />
       {four.map(([name, file, who]) => <Bloddie src={file} render="engine" state-machine={name} sound class="one" role="img" aria-label={who} style={`--at-x:${HOME[name][0] - 800};--at-y:${HOME[name][1] - 800}`} width={340} height={340} />)}
       <Bloddie src={door} render="engine" state-machine="inside" sound fit="cover" id="door" class="all" aria-hidden="true" width={1600} height={1600} />
     </div>

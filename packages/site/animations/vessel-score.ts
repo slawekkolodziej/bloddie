@@ -1,8 +1,8 @@
 /**
- * The song inside of the drop, "the castle at night", as a tracker would have it: which sample when, how loud and how high.
+ * The song inside of the drop, as a tracker would have it: which sample when, how loud and how high.
  * Beats count from 0, four to a bar. Its parts last 4, 8, 12 and 20 bars, so all of them meet again only after 120.
  */
-import { luck } from './castle-sound.ts'
+import { luck } from './vessel-sound.ts'
 
 export type Note = [beat: number, sample: string, gain: number, semitones: number]
 type Put = (sample: string, beat: number, gain: number, semitones?: number) => void
@@ -37,10 +37,10 @@ export const awake = song(BARS, [
   [4, (put) => { for (let i = 0; i < 16; i++) if (i % 4) put('hat', i / 4, (i % 4 === 2 ? 0.17 : 0.08) * (0.8 + any() * 0.4)) }, [[0, 6], [40, 48], [56, 62], [99, 104]]],
   // Arpeggio
   [8, (put, bar) => { const t = 12 + third[bar]!, tones = [0, 7, 12, t, 19, t, 12, 7]; for (let i = 0; i < 16; i++) if ((i * 5 + bar) % 8 !== 3) put('pluck', i / 4, 0.14 * (i % 4 ? 0.75 : 1), root[bar]! + tones[i % 8]!) }, [[0, 8], [24, 40], [56, 64], [84, 96]]],
-  // Somebody who has lived there for some centuries
-  [20, melody([[0, 0], [6, 2, 0.8], [8, -5], [20, 7, 0.8], [24, 5, 0.8], [28, 2], [44, 0], [46, 2, 0.8], [48, 7, 0.9], [60, 12, 0.5], [66, 7, 0.8], [72, 5], [76, 2]], 'ghost', 0.13), [[0, 20], [72, 80]]],
+  // Somebody far away
+  [20, melody([[0, 0], [6, 2, 0.8], [8, -5], [20, 7, 0.8], [24, 5, 0.8], [28, 2], [44, 0], [46, 2, 0.8], [48, 7, 0.9], [60, 12, 0.5], [66, 7, 0.8], [72, 5], [76, 2]], 'voice', 0.13), [[0, 20], [72, 80]]],
   [12, (put, bar) => { if (!bar) put('bell', 0, 0.3) }],
-  [20, (put, bar) => { if (bar === 7) put('bats', 2, 0.12); if (bar === 15) { put('bats', 1, 0.08); put('bats', 3, 0.11, 3) } }],
+  [20, (put, bar) => { if (bar === 7) put('wings', 2, 0.12); if (bar === 15) { put('wings', 1, 0.08); put('wings', 3, 0.11, 3) } }],
 ])
 export const asleep = song(NIGHT, [
   [2, (put) => { for (const b of [0, 2]) { put('lub', b, 0.42); put('dub', b + 0.24, 0.26) } }],
@@ -50,7 +50,7 @@ export const asleep = song(NIGHT, [
   [8, (put, bar) => { if (bar % 2 === 0 || bar === 7) put('bell', 0, 0.12, root[bar]!) }],
   [2, (put, bar) => put('snore', 0.5, bar ? 0.16 : 0.2)],
   [12, (put, bar) => { if (bar % 3 === 1) put('wash', 0, 0.09) }],
-  [20, (put, bar) => { if (bar === 11) put('bats', 2, 0.05) }],
+  [20, (put, bar) => { if (bar === 11) put('wings', 2, 0.05) }],
 ])
 /** So that both are as loud as each other should be. */
 export const LEVEL = { awake: 0.738 * 0.82, asleep: 1.122 * 0.82 }

@@ -28,7 +28,7 @@ const by = <T extends HTMLElement>(id: string) => document.getElementById(id) as
 const { classList } = document.documentElement
 const around = (parent as unknown as { around?: Around }).around
 const alone = parent === window || !around
-const door = by<Element>('door'), castle = by<Element>('castle'), four = [...document.querySelectorAll<Element>('.one')], all = [door, castle, ...four]
+const door = by<Element>('door'), vessel = by<Element>('vessel'), four = [...document.querySelectorAll<Element>('.one')], all = [door, vessel, ...four]
 const said = by('said').firstElementChild as HTMLElement, mute = by('mute'), clear = by('clear')
 /** `begun` as it starts out empty, too. */
 let held = false, begun = false, looper: Looper | undefined
@@ -60,7 +60,7 @@ const does: Record<string, () => void> = {
   inside: () => say('Tap somebody. They remember it.'),
   sleep: () => say('Nobody taps, so they fall asleep.'),
   asleep: () => say('Shh. You can still tap them, softly.'),
-  awake: () => say('Good evening.'),
+  awake: () => say('Everybody is up again.'),
   leaving() { classList.remove('in'); setTimeout(() => classList.add('back'), 700) },
   gone() {
     if (alone) location.assign('./')
@@ -89,12 +89,16 @@ four.forEach((it, who) => {
 const tap = (who: number, time: number) => { when[who] = time; four[who]!.player?.stateMachineFireEvent('tap') }
 
 const loaded = (it: Element) => new Promise<void>((done) => (it.player?.info ? done() : it.addEventListener('ready', () => done(), { once: true })))
-loaded(door).then(() => {
-  // Its first frame is there a moment later.
-  requestAnimationFrame(() => requestAnimationFrame(() => tell('ready')))
-})
-Promise.all([castle, ...four].map(loaded)).then(() => {
-  looper = new Looper(castle.player as Player, four.map((it) => it.player as Player))
+// Its picture is there with the second frame.
+let shown = 0
+const look = () => {
+  if (++shown < 2) return
+  door.removeEventListener('frame', look)
+  requestAnimationFrame(() => tell('ready'))
+}
+door.addEventListener('frame', look)
+Promise.all([vessel, ...four].map(loaded)).then(() => {
+  looper = new Looper(vessel.player as Player, four.map((it) => it.player as Player))
   looper.changed = (count) => (clear.hidden = !count)
 })
 

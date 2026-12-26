@@ -4,7 +4,7 @@
  * be tapped at once. They nod when somebody tells them that there is a beat.
  */
 import { body, pupil, shine, white } from './bloddie.ts'
-import { pads } from './castle-score.ts'
+import { pads } from './vessel-score.ts'
 import { EARLY, LOUD, NOTE, noteOf, TOUCH, TURNS } from './inside-times.ts'
 import { type Asset, BONE, circle, DARK, draw, type Drawing, ease, group, hatch, INK, type Key, layer, type Layer, type Point, RED, scene, smooth, type Voice } from './lottie.ts'
 import { add, crossing, event, flag, go, machine as write, number, over, set, state, tell, wait, waited } from './machine.ts'

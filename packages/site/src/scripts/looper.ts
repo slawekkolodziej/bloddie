@@ -1,14 +1,14 @@
 /**
  * The memory for taps, which a Lottie file cannot have. It knows which of the four was tapped on which sixteenth of two bars,
  * and tells that one again when the song gets there. It plays nothing itself. Where the song is it sees in the frames
- * that the castle shows, so it also follows when that slows down.
+ * that the vessel shows, so it also follows when that slows down.
  */
-import { CALM, EARLY, FAINT, LOUD, noteOf, SLOWER, TEMPO, TOUCH, UPBEAT } from '../../animations/inside-times.ts'
+import { CALM, EARLY, FAINT, HUSH, LOUD, noteOf, SLOWER, TEMPO, TOUCH } from '../../animations/inside-times.ts'
 import type { Player } from 'bloddie'
 
 /** Beats that it lasts, and places in a beat. */
 const PASS = 8, GRID = 4, PLACES = PASS * GRID
-/** The chord of each bar, as in castle-score.ts: E minor, C, A minor, B. */
+/** The chord of each bar, as in vessel-score.ts: E minor, C, A minor, B. */
 const CHORDS = [0, 0, 1, 1, 2, 2, 0, 3]
 /** Who taps while they sleep and is late by less than this, in milliseconds, meant the place before. */
 const LATE = 70
@@ -26,7 +26,7 @@ interface Tap { who: number; place: number; turn: number; /** The beat for which
 export class Looper {
   #taps: Tap[] = []
   #all: One[]
-  #castle: Player
+  #vessel: Player
   #awake = 0
   #asleep = 0
   /** Where the song was when somebody looked last, in beats, -1 while there is none, and how many go by in a millisecond. */
@@ -39,12 +39,12 @@ export class Looper {
   count = 0
   changed = (_: number) => {}
 
-  constructor(castle: Player, four: Player[]) {
-    this.#castle = castle
+  constructor(vessel: Player, four: Player[]) {
+    this.#vessel = vessel
     this.#all = four.map((player) => ({ player, turn: 0, last: -Infinity }))
-    for (const { name, start } of castle.info!.markers) if (name === 'awake') this.#awake = start; else if (name === 'asleep') this.#asleep = start
-    castle.on('frame', (frame) => this.#follow(frame))
-    castle.on('stateMachineStateEntered', ({ state }) => {
+    for (const { name, start } of vessel.info!.markers) if (name === 'awake') this.#awake = start; else if (name === 'asleep') this.#asleep = start
+    vessel.on('frame', (frame) => this.#follow(frame))
+    vessel.on('stateMachineStateEntered', ({ state }) => {
       const slower = state.startsWith('slower') ? SLOWER[Number(state.slice(6))]! : 1
       if (slower !== this.#slower) this.#began = []
       this.#slower = slower
@@ -59,7 +59,7 @@ export class Looper {
   #follow(frame: number) {
     const now = performance.now(), night = frame >= this.#asleep, last = this.#beat
     // It is on its way to a beat from somewhere else.
-    if (frame < this.#awake || (!night && frame >= this.#asleep - UPBEAT)) return
+    if (frame < this.#awake || (!night && frame >= this.#asleep - HUSH)) return
     const beat = night ? (frame - this.#asleep) / TEMPO.asleep : (frame - this.#awake) / TEMPO.awake
     this.#pace = (0.12 * this.#slower) / (night ? TEMPO.asleep : TEMPO.awake)
     const jumped = last < 0 || night !== this.#night || beat < last || beat > last + 1
@@ -105,7 +105,7 @@ export class Looper {
   /** Somebody was tapped at `time`, and has said so. It is playing already, or was only touched, if it sleeps. */
   tapped(who: number, time: number) {
     const one = this.#all[who]!, turn = one.turn++
-    this.#castle.stateMachineSetInput('taps', ++this.count)
+    this.#vessel.stateMachineSetInput('taps', ++this.count)
     one.last = time
     if (this.#beat < 0) return this.#prepare(who)
     const heard = this.#at(time)

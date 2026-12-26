@@ -1,10 +1,10 @@
 /**
- * The castle inside of the drop: a vessel that goes deeper with every beat, and the song that gives the beat. Picture and
+ * The vessel inside of the drop: a vessel that goes deeper with every beat, and the song that gives the beat. Picture and
  * sound are one file, so whatever happens to its speed happens to both. `machine` puts everybody to sleep by slowing it down
  * like a record, when nobody has tapped for a while.
  */
-import { AGAIN, asleep, awake, BARS, LEVEL, NIGHT, type Note } from './castle-score.ts'
-import { FALL, SLOWER, TEMPO, UPBEAT } from './inside-times.ts'
+import { AGAIN, asleep, awake, BARS, LEVEL, NIGHT, type Note } from './vessel-score.ts'
+import { FALL, HUSH, SLOWER, TEMPO, UPBEAT } from './inside-times.ts'
 import { type Asset, BONE, circle, DARK, draw, type Drawing, ease, group, hatch, INK, type Key, layer, luck, type Point, RED, scene, smooth, type Voice } from './lottie.ts'
 import { add, crossing, event, go, machine as write, number, over, set, state, tell, wait, waited } from './machine.ts'
 
@@ -17,7 +17,7 @@ export const HOME = { red: [560, 855], white: [1030, 640], germ: [600, 500], dro
 // When what is. One bar more than the song has: falling asleep takes two beats after its end, and when it begins again it does
 // that in its second bar, so that the last sounds have time to end.
 const beat = TEMPO.awake, slow = TEMPO.asleep
-const FELL = 2, DAY = FELL + 2 * FALL.at(-1)!, DARKNESS = DAY + (BARS + 1) * 4 * beat + UPBEAT, END = DARKNESS + NIGHT * 4 * slow
+const FELL = 2, DAY = FELL + 2 * FALL.at(-1)!, DARKNESS = DAY + (BARS + 1) * 4 * beat + HUSH, END = DARKNESS + NIGHT * 4 * slow
 
 // The vessel: rings, each larger than the next by the same factor, and each turned a little further.
 const RINGS = 8, GROW = 1.6, FIRST = 50, TURN = 47
@@ -85,15 +85,15 @@ function voices(notes: Note[], first: number, last: number, each: number, level:
 /** Frames that a voice waits. After less, the player hears a slow way back in it and counts that as a note, of which it takes 4096. */
 const REST = 12
 /** Seconds. */
-const LONG: Record<string, number> = { lub: 0.81, dub: 0.49, kick: 0.42, snare: 0.62, hat: 0.09, bass: 0.42, strings: 6, box: 1.7, pluck: 0.5, ghost: 3.6, bell: 5, bats: 1.4, wash: 7, snore: 3.5 }
+const LONG: Record<string, number> = { lub: 0.81, dub: 0.49, kick: 0.42, snare: 0.62, hat: 0.09, bass: 0.42, strings: 6, box: 1.7, pluck: 0.5, voice: 3.6, bell: 5, wings: 1.4, wash: 7, snore: 3.5 }
 const more = awake.filter(([beat]) => beat < 4).map(([beat, ...rest]): Note => [beat + BARS * 4, ...rest])
-const song = [...voices([...awake, ...more], DAY, DARKNESS - UPBEAT, beat, LEVEL.awake), ...voices(asleep, DARKNESS, END, slow, LEVEL.asleep)]
+const song = [...voices([...awake, ...more], DAY, DARKNESS - HUSH, beat, LEVEL.awake), ...voices(asleep, DARKNESS, END, slow, LEVEL.asleep)]
 const count = song.reduce((sum, it) => sum + it.notes.length, 0)
 if (count > 4096) throw new Error(`the player would leave out the last ${count - 4096} notes`)
 
 const PHRASE = 8, phrases = Array.from({ length: BARS / PHRASE }, (_, i) => i), nights = Array.from({ length: NIGHT * 4 }, (_, i) => i)
 const barAt = (bar: number) => DAY + bar * 4 * beat - UPBEAT
-export const castle = scene('castle', [SIZE, SIZE], END, [
+export const vessel = scene('vessel', [SIZE, SIZE], END, [
   layer('ground', { from: FELL }, draw(`M0 0H${SIZE}V${SIZE}H0Z`, { fill: depth(RINGS) })),
   layer('walls', { from: FELL, shows: { asset: pulse, time: [[0, 0, 'hold'], ...steps, ...turns(DAY, (BARS + 1) * 4, beat, STEP), ...turns(DARKNESS, NIGHT * 4, slow, STEP)] } }),
   layer('night', { from: DARKNESS, fade: [[DARKNESS, 0, ease.both], [DARKNESS + slow * 3, 58]] }, draw(`M0 0H${SIZE}V${SIZE}H0Z`, { fill: INK })),
@@ -103,7 +103,7 @@ export const castle = scene('castle', [SIZE, SIZE], END, [
   empty: [0, 1], fall: [FELL, DAY - UPBEAT], awake: [DAY, DARKNESS], asleep: [DARKNESS, END],
   ...Object.fromEntries(phrases.map((i) => [`phrase ${i}`, [barAt(i * PHRASE), barAt((i + 1) * PHRASE + (i + 1 < phrases.length ? 0 : 1))]])),
   again: [barAt(1), barAt(PHRASE)],
-  ...Object.fromEntries(nights.map((i) => [`night ${i}`, [DARKNESS - UPBEAT + i * slow, DARKNESS - UPBEAT + (i + 1) * slow]])),
+  ...Object.fromEntries(nights.map((i) => [`night ${i}`, [DARKNESS - (i ? UPBEAT : HUSH) + i * slow, DARKNESS - UPBEAT + (i + 1) * slow]])),
 }, song, FPS)
 
 /** Taps that wake them up, and phrases without any after which they fall asleep. */
@@ -128,7 +128,7 @@ export const machine = write([
   }),
   // The record stops, for as long as a bar lasts.
   ...slower('slower', SLOWER, (4 * beat) / FPS, 'stopped', [tell('sleep')]),
-  state('stopped', '', [go('night 0', waited)], { autoplay: false, entryActions: [...wait(0.35), set('enough', '$taps'), add('enough', WAKES)] }),
+  state('stopped', '', [go('night 0', waited)], { autoplay: false, entryActions: [...wait(0.12), set('enough', '$taps'), add('enough', WAKES)] }),
   // In states of one beat, so that they wake up on the next one.
   ...nights.map((i) => state(`night ${i}`, `night ${i}`, [go('morning', over, number('taps', 'GreaterThanOrEqual', '$enough')), go(`night ${i + 1 < nights.length ? i + 1 : AGAIN * 4}`, over)], i ? {} : { entryActions: [tell('asleep')] })),
   crossing('morning', 'awake', [tell('awake'), set('quiet', 0)], ...[...new Set(MORNING)].map((i) => go(`phrase ${i}`, number('morning', 'Equal', i)))),

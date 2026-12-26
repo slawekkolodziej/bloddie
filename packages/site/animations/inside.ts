@@ -1,9 +1,9 @@
 /**
- * The drop in the name of the page. Hold it, and it fills until it takes you in: to the castle (castle.ts) and to the four who
+ * The drop in the name of the page. Hold it, and it fills until it takes you in: to the vessel (vessel.ts) and to the four who
  * live there (residents.ts). Leave, and it closes behind you. `machine` below says what leads where, inside-sound.ts how it sounds.
  */
 import { body, drop, pupil, shine, white } from './bloddie.ts'
-import { around } from './castle.ts'
+import { around } from './vessel.ts'
 import { MIDDLE, wayFrom } from './inside-way.ts'
 import { END, from, GONE, type Part, POP, PUMP, SHUT, SMALL, to } from './inside-times.ts'
 import { circle, DARK, draw, ease, group, INK, type Key, layer, type Layer, luck, type Point, RED, scene, smooth, type Voice } from './lottie.ts'
@@ -60,7 +60,7 @@ export const inside = scene('inside', [SIZE, SIZE], END, [
 
 const held = (is: boolean) => flag('hold', is)
 export const machine = write([
-  state('empty', 'empty', [go('charge', held(true))], { autoplay: false, entryActions: [tell('empty')] }),
+  state('empty', 'empty', [go('charge', held(true))], { loop: true, entryActions: [tell('empty')] }),
   state('charge', 'charge', [go('burst', over), blend('empty', 0.45, held(false))]),
   state('burst', 'burst', [go('still', over)], { entryActions: [tell('burst'), set('in', true)] }),
   state('still', 'still', [], { autoplay: false, entryActions: [tell('inside')] }),
