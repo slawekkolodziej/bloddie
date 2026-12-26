@@ -44,6 +44,9 @@ const TYPES = {
   Turned: [89, copies],
   Near: [82, { ...held, far: [177, 'real'] }],
   Points: [81, held],
+  Event: [128, { name: [4, 'text'] }],
+  /** What is not inside of the source is not seen of its parent. */
+  Clip: [42, { source: [92, 'whole'] }],
   Curve: [28, { ax: [63, 'real'], ay: [64, 'real'], bx: [65, 'real'], by: [66, 'real'] }],
   Animation: [31, { name: [55, 'text'], fps: [56, 'whole'], frames: [57, 'whole'], speed: [58, 'real'], loop: [59, 'whole'] }],
   Keyed: [25, { object: [51, 'whole'] }],
@@ -68,6 +71,7 @@ const TYPES = {
   SetNumber: [118, { ...listed, value: [229, 'real'] }],
   SetFlag: [117, { ...listed, value: [228, 'whole'] }],
   Fire: [115, listed],
+  Tell: [169, { event: [392, 'whole'] }],
   Align: [126, { target: [240, 'whole'], flags: [980, 'whole'] }],
 } as const satisfies Record<string, readonly [number, Fields]>
 type Types = typeof TYPES
@@ -94,7 +98,7 @@ export type Key<T = number> = [frame: number, value: T, ease?: Ease]
 export type Track = [thing: Thing, property: string, keys: Key<number | string>[] | number | string]
 export type Test = [input: string, is?: '=' | '!' | '<' | '>', value?: number | boolean]
 export interface Link { to: string; when?: Test[]; ms?: number; ease?: Ease; /** Waits until so many milliseconds of the state have gone by, or all of it. */ after?: number | 'end'; /** Can itself be interrupted. */ early?: boolean }
-export type Act = { set: string; to: number | boolean } | { fire: string } | { align: Thing }
+export type Act = { set: string; to: number | boolean } | { fire: string } | { align: Thing } | { /** An event, and only of states. */ tell: Thing<'Event'> }
 export interface State { name: string; animation?: string; speed?: number; acts?: Act[]; links: Link[] }
 
 /** Flags of links, in the format. */
@@ -188,6 +192,7 @@ export class Riv {
     const act = (it: Act, of: 0 | 1 | 2) => {
       const flags = of ? { flags: of << 1 } : {}
       if ('align' in it) { put('Align', { target: it.align, ...flags }); return }
+      if ('tell' in it) { put('Tell', { event: it.tell }); return }
       const input = index(this.inputs, 'set' in it ? it.set : it.fire)
       if ('fire' in it) put('Fire', { input, ...flags }); else if (typeof it.to === 'boolean') put('SetFlag', { input, ...(!it.to && { value: 0 }), ...flags }); else put('SetNumber', { input, ...(it.to && { value: it.to }), ...flags })
     }
