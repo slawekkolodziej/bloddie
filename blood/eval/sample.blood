@@ -59,19 +59,14 @@ priv fn opacity_at(comp: model.Comp, p: model.Prop, t: f32) -> f32 {
 priv fn vec2_at(comp: model.Comp, p: model.Prop, t: f32, missing: geom.Vec2) -> geom.Vec2 {
     if p.dims == 0 { return missing }
     if p.dims == 1 { return geom.vec2(dim_at(comp, p, 0, t), missing.y) }
-    if p.keys.len == 0 {
-        let at = p.at.to_u64()
-        return geom.vec2(comp.nums[at], comp.nums[at + 1])
-    }
+    if p.keys.len == 0 { return point(comp, p.at) }
     let seg = locate(comp, p.keys, t)
     let k = comp.keys[seg.key]
     let from = point(comp, k.from)
     if seg.u <= 0.0 { return from }
     let to = point(comp, k.to)
-    if k.spatial != model.NONE {
-        return motion(comp, k, from, to, arc_param(comp, k, eased(comp, k, 0, seg.u)))
-    }
     let u = eased(comp, k, 0, seg.u)
+    if k.spatial != model.NONE { return motion(comp, k, from, to, arc_param(comp, k, u)) }
     let v = if k.ease_dims > 1 { eased(comp, k, 1, seg.u) } else { u }
     geom.vec2(from.x + (to.x - from.x) * u, from.y + (to.y - from.y) * v)
 }
@@ -87,26 +82,24 @@ priv fn point(comp: model.Comp, at: u32) -> geom.Vec2 {
     geom.vec2(comp.nums[i], comp.nums[i + 1])
 }
 
-/// Curve parameter at `u` of the arc length, from the key's cumulative table. A motion path has a
-/// speed graph, not a value graph, so it cannot overshoot its ends.
+/// Curve parameter at `u` of the arc length, from the key's cumulative table: the parabola through the
+/// three entries around `u`, because the pace changes within a step too. A motion path has a speed
+/// graph, not a value graph, so it cannot overshoot its ends.
+@overflow(wrap)
 priv fn arc_param(comp: model.Comp, k: model.Key, u: f32) -> f32 {
-    if !(u > 0.0) { return 0.0 }
-    if u >= 1.0 { return 1.0 }
-    let table = k.spatial.to_u64() + 4
-    let lo: u64 = 0
-    let hi = model.ARC_STEPS.to_u64()
-    while hi - lo > 1 {
-        let mid = lo + (hi - lo) / 2
-        if comp.nums[table + mid] <= u { lo = mid } else { hi = mid }
-    }
-    let a = comp.nums[table + lo]
-    let b = comp.nums[table + lo + 1]
-    let part = if b > a { (u - a) / (b - a) } else { 0.0 }
-    (lo.to_f32() + part) / model.ARC_STEPS.to_f32()
+    let u = unit(u) * comp.nums[(k.spatial + 4 + model.ARC_STEPS).to_u64()]
+    let i: u32 = 0
+    while i + 2 < model.ARC_STEPS && comp.nums[(k.spatial + 6 + i).to_u64()] <= u { i += 1 }
+    let ends = point(comp, k.spatial + 5 + i)
+    let a = comp.nums[(k.spatial + 4 + i).to_u64()]
+    let bend = (ends.y - ends.x - ends.x + a) * 0.5
+    let pace = ends.x - a - bend
+    let c = u - a
+    // A hair past the end the direction would turn around.
+    unit((i.to_f32() + 2.0 * c / geom.max(pace + (pace * pace + 4.0 * bend * c).abs().sqrt(), 1e-9)) / model.ARC_STEPS.to_f32())
 }
 
 priv fn motion(comp: model.Comp, k: model.Key, from: geom.Vec2, to: geom.Vec2, s: f32) -> geom.Vec2 {
-    if s >= 1.0 { return to }
     let c1 = from.add(point(comp, k.spatial))
     let c2 = to.add(point(comp, k.spatial + 2))
     let r = 1.0 - s

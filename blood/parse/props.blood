@@ -181,6 +181,13 @@ priv fn start_of(l: Loader, i: u64) -> u32 {
     if s != 0 { s } else { get(l, l.keys[if i > 0 { i - 1 } else { 0 }].v, 'e') }
 }
 
+/// Times are kept to this part of a frame. After Effects' exporter writes frame 210 as 210.0000085, which
+/// as a float falls after the frame, so the key would come one frame late.
+priv const TICKS: f32 = 1024.0
+
+@inline(never)
+priv fn ticks(t: f32) -> f32 { (t * TICKS + 0.5).floor() }
+
 /// Collects the keyframe objects of `k` in time order, and in file order at the same time. There is
 /// at least one.
 @overflow(wrap)
@@ -190,18 +197,13 @@ priv fn read_keys(mut l: Loader, k: u32) {
     let v = items(l, k)
     while v != 0 {
         if is_object(l, v) {
-            let b = num(l, get(l, v, 't'), 0.0).to_bits()
-            // As an integer that sorts like the float: flip negative numbers, put positive ones above.
-            let rank = if b >> 31 == 1 { ~b } else { b | 0x8000_0000 }
-            put(mut order, rank.to_u64() << 32 | v.to_u64())
+            let at = ticks(num(l, get(l, v, 't'), 0.0)).to_i32().to_u32() ^ 0x8000_0000
+            put(mut order, at.to_u64() << 32 | v.to_u64())
         }
         v = after(l, k, v)
     }
     sort_u64(mut order)
-    for x in order {
-        let v = x.to_u32()
-        put(mut l.keys, RawKey { t: num(l, get(l, v, 't'), 0.0), v })
-    }
+    for x in order { put(mut l.keys, RawKey { t: ((x >> 32).to_u32() ^ 0x8000_0000).to_i32().to_f32() / TICKS, v: x.to_u32() }) }
 }
 
 /// Heap sort: small, in place and never quadratic.
@@ -346,11 +348,10 @@ priv fn motion_path(mut l: Loader, v: u32, from: u32, to: u32, keep: bool) -> u3
         py = y
         pz = z
     }
-    if !(total > 0.0) || !total.is_finite() {
+    if !total.is_finite() {
         drop_nums(mut l, at)
         return model.NONE
     }
-    for i in at + 5..l.c.nums.len().to_u32() { set_num(mut l, i, num_at(l, i) / total) }
     at
 }
 
