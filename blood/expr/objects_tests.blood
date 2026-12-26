@@ -60,7 +60,7 @@ test "interpolation" {
 
 test "points move between layers and compositions" {
     check_all([
-        ("thisComp.layer('boss').toComp([0, 0])", "100,50,0"), ("thisComp.layer('boss').toComp([10, 0]).map(Math.round)", "hello"), ("thisComp.layer('boss').fromComp([100, 50])", "0,0,0")
+        ("thisComp.layer('boss').toComp([0, 0])", "100,50,0"), ("thisComp.layer('boss').toComp([10, 0]).map(Math.round)", "100,70,0"), ("thisComp.layer('boss').fromComp([100, 50])", "0,0,0")
         ("parent.toComp([10, 5]).map(function (x) { return Math.round(x) })", "90,70,0"), ("thisLayer.fromComp(thisLayer.toComp([3, 4])).map(function (x) { return Math.round(x) })", "3,4,0"), ("parent.toCompVec([1, 0]).map(function (x) { return Math.round(x) })", "0,2,0")
     ])?
 }

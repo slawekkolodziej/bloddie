@@ -5,7 +5,7 @@ namespace expr
 priv fn expression(mut p: Parser) {
     assigned(mut p)
     while take(mut p, ',') {
-        let _ = emit(mut p, O_POP, 0)
+        drop_top(mut p)
         assigned(mut p)
     }
 }
@@ -14,10 +14,10 @@ priv fn expression(mut p: Parser) {
 @inline(never) @overflow(wrap)
 priv fn assigned(mut p: Parser) {
     if deeper(mut p) {
-        if starts_arrow(p) {
-            let f = function(mut p)
+        if starts_arrow(mut p) {
+            let f = function(mut p, F_ARROW)
             let _ = emit(mut p, O_FUNCTION, f)
-        } else {
+        } else if starts_pattern(mut p) { take_apart(mut p, false) } else {
             binary(mut p, 1)
             if take(mut p, '?') { either(mut p) } else if is_assignment(p.lex.token) { assignment(mut p) }
         }
@@ -38,21 +38,20 @@ priv fn either(mut p: Parser) {
 }
 
 /// `(a, b) =>` or `a =>`.
-@overflow(wrap)
-priv fn starts_arrow(p: Parser) -> bool {
+priv fn starts_arrow(mut p: Parser) -> bool {
     let end = p.lex.at
     if is(p, '(') {
-        // Texts with parentheses in them only get here in a list of parameters, where they are wrong.
-        let c = byte(p.lex.src, p.lex.at)
-        while is_word(c) || c <= ' ' && c != 0 || c == ',' {
-            end += 1
-            c = byte(p.lex.src, end)
-        }
-        if c != ')' { return false }
-        end += 1
+        end = closing(mut p)
     } else if !is(p, T_NAME) || p.lex.name <= N_CLASS { return false }
-    let (i, _) = skip_space(p.lex.src, end)
-    byte(p.lex.src, i) == '=' && byte(p.lex.src, i + 1) == '>'
+    behind(p, end) == ARROW
+}
+
+/// Whether the list or record that starts here is a pattern: a single `=` comes after it.
+priv fn starts_pattern(mut p: Parser) -> bool {
+    if !is_pattern(p) { return false }
+    let end = closing(mut p)
+    let two = behind(p, end)
+    two >> 8 == '=' && two != EQ && two != ARROW
 }
 
 /// Takes back the instruction that read the place on the left of an assignment, and answers it.
@@ -151,11 +150,17 @@ priv fn one_unary(mut p: Parser) {
         '-' | DEC => O_NEGATE, '+' | INC => O_PLUS, '!' => O_NOT, '~' => O_INVERT
         _ => if is_name(p, N_TYPEOF) { O_TYPE_OF } else if is_name(p, N_VOID) || is_name(p, N_DELETE) { O_UNDEFINED } else { return postfix(mut p) }
     }
+    let deletes = is_name(p, N_DELETE)
     next(mut p)
     unary(mut p)
+    if deletes && !p.failed && p.place != model.NONE && p.out.code[p.place] & 0xFF != O_LOAD {
+        let place = unread(mut p)
+        if place & 0xFF == O_MEMBER { let _ = emit(mut p, O_TEXT, place >> 8) }
+        let _ = emit(mut p, O_DELETE, 0)
+        return
+    }
     if t == INC || t == DEC { return step(mut p, if t == INC { -1 } else { 1 }) }
-    // `void a` and `delete a` have nothing to do here.
-    if op == O_UNDEFINED { let _ = emit(mut p, O_POP, 0) }
+    if op == O_UNDEFINED { drop_top(mut p) }
     let _ = emit(mut p, op, 0)
 }
 
@@ -172,21 +177,7 @@ priv fn step(mut p: Parser, less: i32) {
 @inline(never)
 priv fn postfix(mut p: Parser) {
     primary(mut p)
-    while !p.failed {
-        if take(mut p, '.') {
-            // Keywords can be members.
-            let name = p.lex.name
-            expect(mut p, T_NAME)
-            if take(mut p, '(') { call(mut p, O_CALL_MEMBER, name) } else { p.place = emit(mut p, O_MEMBER, name) }
-        } else if take(mut p, '[') {
-            expression(mut p)
-            expect(mut p, ']')
-            p.place = emit(mut p, O_INDEX, 0)
-        } else if is(p, '(') {
-            next(mut p)
-            call(mut p, O_CALL, 0)
-        } else { break }
-    }
+    links(mut p, true)
     let t = p.lex.token
     if (t == INC || t == DEC) && !p.lex.fresh {
         next(mut p)
@@ -198,21 +189,54 @@ priv fn postfix(mut p: Parser) {
     }
 }
 
-/// The arguments of a call, after the opening parenthesis.
-@inline(never) @overflow(wrap)
-priv fn call(mut p: Parser, op: u32, name: u32) {
-    let n = values(mut p, ')')
-    if n > 200 || name > 0xFFFF { p.failed = true }
-    let _ = emit(mut p, op, if op == O_CALL { n } else { n << 16 | name })
+/// Members and calls of the value on the stack. What comes after `new` is no call yet.
+@inline(never)
+priv fn links(mut p: Parser, calls: bool) {
+    while !p.failed {
+        if take(mut p, '.') {
+            // Keywords can be members.
+            let name = p.lex.name
+            expect(mut p, T_NAME)
+            if calls && take(mut p, '(') { call(mut p, O_CALL_MEMBER, name) } else { p.place = emit(mut p, O_MEMBER, name) }
+        } else if take(mut p, '[') {
+            expression(mut p)
+            expect(mut p, ']')
+            p.place = emit(mut p, O_INDEX, 0)
+        } else if calls && take(mut p, '(') { call(mut p, O_CALL, 0) } else { break }
+    }
 }
 
-/// Counts the values up to `end`.
+/// The arguments of a call, after the opening parenthesis.
+@inline(never)
+priv fn call(mut p: Parser, op: u32, name: u32) {
+    give_all(mut p, op, name, 0)
+}
+
+/// [[call]] with `n` arguments that are on the stack already.
 @inline(never) @overflow(wrap)
-priv fn values(mut p: Parser, end: u32) -> u32 {
-    let n: u32 = 0
+priv fn give_all(mut p: Parser, op: u32, name: u32, n: u32) {
+    let n = values(mut p, ')', n)
+    if n == model.NONE { n = FROM_LIST } else if n > 200 { p.failed = true }
+    if name > 0xFFFF { p.failed = true }
+    let _ = emit(mut p, op, if op == O_CALL_MEMBER { n << 16 | name } else { n })
+}
+
+/// Counts the values up to `end`, with the `n` before them. From the first `...` on they are in a list, and the answer
+/// is `NONE`.
+@inline(never) @overflow(wrap)
+priv fn values(mut p: Parser, end: u32, n: u32) -> u32 {
+    let n = n
     while !p.failed && !is(p, end) {
-        assigned(mut p)
-        n += 1
+        let all = take(mut p, DOTS)
+        if all && n != model.NONE {
+            let _ = emit(mut p, O_LIST, n)
+            n = model.NONE
+        }
+        if end == ']' && is(p, ',') { let _ = emit(mut p, O_UNDEFINED, 0) } else { assigned(mut p) }
+        if n != model.NONE { n += 1 } else {
+            if !all { let _ = emit(mut p, O_LIST, 1) }
+            let _ = emit(mut p, O_SPREAD, 0)
+        }
         if !take(mut p, ',') { break }
     }
     expect(mut p, end)
@@ -225,6 +249,7 @@ priv fn primary(mut p: Parser) {
     let name = p.lex.name
     if t == T_NAME { return named(mut p, name) }
     if t == '{' { return record(mut p) }
+    if t == '`' { return template(mut p) }
     let x = p.lex.number
     next(mut p)
     match t {
@@ -235,8 +260,8 @@ priv fn primary(mut p: Parser) {
             expect(mut p, ')')
         }
         '[' => {
-            let n = values(mut p, ']')
-            let _ = emit(mut p, O_LIST, n)
+            let n = values(mut p, ']', 0)
+            if n != model.NONE { let _ = emit(mut p, O_LIST, n) }
         }
         _ => { p.failed = true }
     }
@@ -253,7 +278,6 @@ priv fn put_constant(mut p: Parser, x: f64) {
 priv fn named(mut p: Parser, name: u32) {
     if name > N_CLASS {
         next(mut p)
-        if name == N_ARGUMENTS && p.inside > 0 { let _ = declare(mut p, name) }
         return emit_name(mut p, O_LOAD, name)
     }
     next(mut p)
@@ -261,20 +285,24 @@ priv fn named(mut p: Parser, name: u32) {
         N_TRUE => { let _ = emit(mut p, O_TRUE, 0) }
         N_FALSE => { let _ = emit(mut p, O_FALSE, 0) }
         N_NULL => { let _ = emit(mut p, O_NULL, 0) }
-        // What `this` is in the function around an expression has no use.
-        N_THIS => { let _ = emit(mut p, O_UNDEFINED, 0) }
-        // `new Array(3)` is `Array(3)`. The same holds for everything here that can be made.
-        N_NEW => {
-            if !is(p, T_NAME) || p.lex.name <= N_CLASS { p.failed = true } else { emit_name(mut p, O_LOAD, p.lex.name) }
-            next(mut p)
-            if take(mut p, '(') { call(mut p, O_CALL, 0) } else { let _ = emit(mut p, O_CALL, 0) }
+        N_THIS => {
+            emit_name(mut p, O_LOAD, name)
+            p.place = model.NONE
         }
+        N_NEW => {
+            if deeper(mut p) { primary(mut p) }
+            p.nesting -= 1
+            links(mut p, false)
+            if take(mut p, '(') { call(mut p, O_NEW, 0) } else { let _ = emit(mut p, O_NEW, 0) }
+        }
+        N_CLASS => class(mut p)
+        N_SUPER => super_of(mut p)
         N_FUNCTION => {
             // Its own name is only good for calling itself.
             let own = is(p, T_NAME)
             let slot: u32 = 0
             if own { slot = declare(mut p, variable(mut p)) }
-            let f = function(mut p)
+            let f = function(mut p, F_PLAIN)
             let _ = emit(mut p, O_FUNCTION, f)
             if own { let _ = emit(mut p, O_STORE, slot) }
         }
@@ -282,28 +310,46 @@ priv fn named(mut p: Parser, name: u32) {
     }
 }
 
-/// `{a: 1, 'b': 2, c}`.
-@inline(never) @overflow(wrap)
+/// `{a: 1, 'b': 2, c, [d]: 3, ...e, f() {}, get g() {}}`.
+@inline(never)
 priv fn record(mut p: Parser) {
     next(mut p)
-    let n: u32 = 0
+    let _ = emit(mut p, O_RECORD, 0)
     while !p.failed && !is(p, '}') {
-        let name = p.lex.name
-        if is(p, T_NUMBER) {
-            let from = p.out.bytes.len()
-            put_number(mut p.out, p.lex.number)
-            let v = text_since(p.out, from)
-            p.text.clear()
-            for i in v.a()..v.a() + v.b() { let c = p.out.bytes[i]; put(mut p.text, c) }
-            p.out.bytes.truncate(from)
-            name = intern_text(mut p)
-        } else if !is(p, T_NAME) && !is(p, T_TEXT) { p.failed = true }
-        next(mut p)
-        let _ = emit(mut p, O_TEXT, name)
-        if take(mut p, ':') { assigned(mut p) } else { emit_name(mut p, O_LOAD, name) }
-        n += 1
+        if take(mut p, DOTS) {
+            assigned(mut p)
+            let _ = emit(mut p, O_SPREAD, 0)
+        } else {
+            let name = definition(mut p, 0)
+            if name != model.NONE {
+                if take(mut p, ':') { assigned(mut p) } else if name <= N_CLASS { p.failed = true } else { emit_name(mut p, O_LOAD, name) }
+                let _ = emit(mut p, O_DEFINE, 0)
+            }
+        }
         if !take(mut p, ',') { break }
     }
     expect(mut p, '}')
-    let _ = emit(mut p, O_RECORD, n)
+}
+
+/// The name of a member, on the stack and as the answer, which is 0 for one that is only known later.
+@inline(never) @overflow(wrap)
+priv fn member_name(mut p: Parser) -> u32 {
+    if take(mut p, '[') {
+        assigned(mut p)
+        expect(mut p, ']')
+        return 0
+    }
+    let name = p.lex.name
+    if is(p, T_NUMBER) {
+        let from = p.out.bytes.len()
+        put_number(mut p.out, p.lex.number)
+        let v = text_since(p.out, from)
+        p.text.clear()
+        for i in v.a()..v.a() + v.b() { let c = p.out.bytes[i]; put(mut p.text, c) }
+        p.out.bytes.truncate(from)
+        name = intern_text(mut p)
+    } else if !is(p, T_NAME) && !is(p, T_TEXT) { p.failed = true }
+    next(mut p)
+    let _ = emit(mut p, O_TEXT, name)
+    name
 }

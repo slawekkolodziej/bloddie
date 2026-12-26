@@ -1,0 +1,87 @@
+namespace expr
+
+/// The text of layer `me` with expression `x`, and what it says, in the first frame.
+priv fn drawn(x: str) -> (model.TextDoc, str) fails { parse.Error } {
+    let c = mk_comp(scene("$$bm_rt = $x"))?
+    let s = Script.new()
+    compile(mut s, mut c)
+    settle(mut s, mut c, 0, 0.0)
+    let d = c.docs[c.texts[0].doc.at]
+    (d, std.text.from_utf8_lossy(c.names.at(d.text)))
+}
+
+test "a style shows in the text, which stays what it was" {
+    let (d, says) = drawn("text.sourceText.style.setFontSize(20).setFillColor([1, 0.5, 0]).setTracking(50).setLeading(30).setBaselineShift(2).setApplyFill(true)")?
+    assert says == "hello" && d.size == 20.0 && d.fill[0..3] == [1.0, 0.5, 0.0] && d.tracking == 50.0 && d.baseline == 2.0 && d.has_fill && !d.has_stroke
+    let (d, _) = drawn("style.setApplyStroke(true).setStrokeColor([0, 1, 0]).setStrokeWidth(3).setApplyFill(false)")?
+    assert d.has_stroke && d.stroke[0..3] == [0.0, 1.0, 0.0] && d.stroke_width == 3.0 && !d.has_fill
+    let (d, _) = drawn("style.setAllCaps(true).setJustification('alignCenter').setDirection('right-to-left')")?
+    assert d.caps == 1 && d.justify == 2 && d.rtl
+    let (d, _) = drawn("style.setSmallCaps(true).setJustification('justifyFull')")?
+    assert d.caps == 2 && d.justify == 6
+}
+
+test "a style may bring another text" {
+    let (d, says) = drawn("createStyle().setFontSize(40).setText('bye ' + thisLayer.name)")?
+    assert says == "bye me" && d.size == 40.0
+    assert drawn("style.setText(12)")?.1 == "12"
+    assert drawn("style.replaceText('J', 0, 1)")?.1 == "Jello"
+    assert drawn("style.replaceText('p!', 3)")?.1 == "help!"
+    assert drawn("style.setText('a-b').replaceText('+', 1, 1).replaceText('', 0, 1)")?.1 == "+b"
+    assert drawn("text.sourceText")?.1 == "hello"
+}
+
+test "leading follows the size until it is set and no longer found" {
+    assert drawn("style.setFontSize(100)")?.0.line_height == 100.0 * 1.2
+    assert drawn("style.setFontSize(100).setLeading(30)")?.0.line_height == 100.0 * 1.2
+    assert drawn("style.setFontSize(100).setAutoLeading(false).setLeading(30)")?.0.line_height == 30.0
+}
+
+test "styles can be read" {
+    check_all([
+        ("text.sourceText.style.fontSize", "10"), ("style.isAutoLeading", "true"), ("style.font", "F"), ("style.justification", "alignLeft"), ("style.applyStroke", "false"), ("style.fillColor.length", "3"), ("style.direction", "left-to-right")
+        ("style.setFontSize(7).fontSize", "7"), ("'' + createStyle().fontSize", "undefined"), ("text.sourceText.getStyleAt(0, 0).fontSize", "10"), ("text.sourceText.getStyleAt(2).fontSize * 2", "20"), ("'' + style.nonsense", "undefined")
+        ("(a => { a.setFontSize(3); return a.fontSize })(style)", "10"), ("'' + 'x'.style", "undefined"), ("thisLayer.text.sourceText.style.tracking", "0")
+    ])?
+}
+
+test "what cannot be drawn does nothing, nor does what is meant for some characters" {
+    let (d, says) = drawn("style.setFauxBold(true).setLigature(false).setFontSize(20, 0, 2).setTracking(9, 0, 5)")?
+    assert says == "hello" && d.size == 10.0 && d.tracking == 9.0
+    let (d, _) = drawn("style.setFontSize('big').setFillColor(1).setJustification('up').setFont('Nowhere')")?
+    assert d.size == 10.0 && d.justify == 0
+}
+
+test "a font that only an expression names becomes one of the file" {
+    let c = mk_comp(scene("$$bm_rt = style.setFont('Lato-BoldItalic')"))?
+    let s = Script.new()
+    compile(mut s, mut c)
+    settle(mut s, mut c, 0, 0.0)
+    let f = c.fonts[c.docs[c.texts[0].doc.at].font]
+    assert c.names.is(f.name, "Lato-BoldItalic") && c.names.is(f.family, "Lato") && c.names.is(f.style, "BoldItalic") && f.weight == 700
+    let n = c.fonts.len()
+    compile(mut s, mut c)
+    assert c.fonts.len() == n
+}
+
+test "another layer reads the style that an expression gave" {
+    let c = mk_comp(scene("$$bm_rt = style.setFontSize(64)"))?
+    let turned = c.layers[1].transform
+    c.transforms[turned].rot.expr = 1
+    c.exprs.push("$$bm_rt = thisComp.layer('me').text.sourceText.style.fontSize + 1")
+    let s = Script.new()
+    compile(mut s, mut c)
+    settle(mut s, mut c, 0, 0.0)
+    assert s.outs[1].x.v[0] == 65.0
+}
+
+test "a text with a larger style is larger" {
+    let c = mk_comp(scene("$$bm_rt = style.setFontSize(100)"))?
+    let turned = c.layers[1].transform
+    c.transforms[turned].rot.expr = 1
+    c.exprs.push("$$bm_rt = thisComp.layer('me').sourceRectAtTime().height")
+    let s = Script.new()
+    compile(mut s, mut c)
+    settle(mut s, mut c, 0, 0.0)
+    assert s.outs[1].x.v[0] > 80.0
+}

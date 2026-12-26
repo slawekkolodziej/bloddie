@@ -1,0 +1,135 @@
+/// Patterns that take lists and records apart, and texts with values in them.
+///
+/// Values come behind their pattern in the source but have to be there before it, so the parser goes over a pattern,
+/// compiles the value, and then goes back.
+namespace expr
+
+@inline
+priv fn is_pattern(p: Parser) -> bool { is(p, '[') || is(p, '{') }
+
+/// Goes over a pattern, and answers where it starts.
+@inline(never)
+priv fn pass(mut p: Parser) -> u32 {
+    let from = p.lex.start
+    let end = closing(mut p)
+    if end == 0 { p.failed = true } else { go_to(mut p, end) }
+    from
+}
+
+/// Goes on with the token at byte `at`.
+@inline(never)
+priv fn go_to(mut p: Parser, at: u32) {
+    p.lex.at = at
+    next(mut p)
+}
+
+/// `pattern = value`. The value stays on the stack.
+@inline(never)
+priv fn take_apart(mut p: Parser, declares: bool) {
+    let from = pass(mut p)
+    expect(mut p, '=')
+    assigned(mut p)
+    go_back(mut p, from, declares)
+}
+
+/// Compiles the pattern at `from`, and goes on here.
+@inline(never) @overflow(wrap)
+priv fn go_back(mut p: Parser, from: u32, declares: bool) {
+    let (after, fresh) = (p.lex.start, p.lex.fresh)
+    go_to(mut p, from)
+    if deeper(mut p) { pattern(mut p, declares) }
+    p.nesting -= 1
+    go_to(mut p, after)
+    p.lex.fresh = fresh
+}
+
+/// Takes the value from the stack and gives it to what comes next: a variable, a pattern, or, unless it `declares`,
+/// anything else that can be assigned to.
+@inline(never)
+priv fn give(mut p: Parser, declares: bool) {
+    if is_pattern(p) {
+        let from = pass(mut p)
+        or_default(mut p)
+        go_back(mut p, from, declares)
+        return drop_top(mut p)
+    }
+    if declares { return give_name(mut p, variable(mut p), true) }
+    postfix(mut p)
+    give_place(mut p, unread(mut p))
+}
+
+@inline(never) @overflow(wrap)
+priv fn give_name(mut p: Parser, name: u32, declares: bool) {
+    if name <= N_CLASS { p.failed = true }
+    if declares { let _ = declare(mut p, name) }
+    give_place(mut p, O_LOAD | name << 8)
+}
+
+/// What it takes to write to the place is above the value.
+@inline(never)
+priv fn give_place(mut p: Parser, place: u32) {
+    let _ = emit(mut p, O_PICK, match place & 0xFF { O_MEMBER => 1, O_INDEX => 2, _ => 0 })
+    or_default(mut p)
+    write(mut p, place)
+    drop_top(mut p)
+    drop_top(mut p)
+}
+
+/// `= value` for when the one on the stack is undefined.
+@inline(never)
+priv fn or_default(mut p: Parser) {
+    if !take(mut p, '=') { return }
+    let over = emit(mut p, O_KEEP_IF_GIVEN, 0)
+    assigned(mut p)
+    land(mut p, over)
+}
+
+/// `[a, , b = 1, ...c]` or `{a, b: c, [d]: e, ...f}`, for the value on the stack, which stays there.
+@overflow(wrap)
+priv fn pattern(mut p: Parser, declares: bool) {
+    let list = is(p, '[')
+    let end: u32 = if list { ']' } else { '}' }
+    next(mut p)
+    let i: u32 = 0
+    let keys = p.keys.len()
+    while !p.failed && !is(p, end) {
+        if list && take(mut p, ',') {
+            i += 1
+            continue
+        }
+        let _ = emit(mut p, O_DUP, 1)
+        let name: u32 = 0
+        let rest = take(mut p, DOTS)
+        if rest && list { let _ = emit(mut p, O_REST, i) } else if rest {
+            for k in keys..p.keys.len() { let _ = emit(mut p, O_TEXT, p.keys[k]) }
+            let _ = emit(mut p, O_LIST, (p.keys.len() - keys).to_u32())
+            let _ = emit(mut p, O_OMIT, 0)
+        } else if list { item_of(mut p, i) } else {
+            name = member_name(mut p)
+            if name != 0 { put(mut p.keys, name) }
+            let _ = emit(mut p, O_INDEX, 0)
+        }
+        if list || rest || take(mut p, ':') { give(mut p, declares) } else { give_name(mut p, name, declares) }
+        i += 1
+        if !take(mut p, ',') { break }
+    }
+    expect(mut p, end)
+    p.keys.truncate(keys)
+}
+
+/// `` `a${b}c` ``: a text, and then all else added to it.
+@overflow(wrap)
+priv fn template(mut p: Parser) {
+    quoted(mut p, p.lex.at, '`')
+    let _ = emit(mut p, O_TEXT, p.lex.name)
+    while !p.failed && byte(p.lex.src, p.lex.at - 1) == '{' {
+        next(mut p)
+        expression(mut p)
+        if !is(p, '}') { p.failed = true }
+        let _ = emit(mut p, O_BINARY, '+')
+        quoted(mut p, p.lex.at, '`')
+        let _ = emit(mut p, O_TEXT, p.lex.name)
+        let _ = emit(mut p, O_BINARY, '+')
+    }
+    next(mut p)
+}

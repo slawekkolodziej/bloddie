@@ -23,10 +23,10 @@ priv fn global(mut s: Script, comp: model.Comp, name: u32) -> Value {
         N_TEXT_INDEX | N_TEXT_TOTAL | N_SELECTOR_VALUE => return number(if name == N_TEXT_TOTAL { 1.0 } else if name == N_TEXT_INDEX { 1.0 } else { 100.0 })
         _ => {}
     }
-    if name >= OWN_NAMES {
-        // A name nobody declared.
-        return oops(mut s)
-    }
+    if name == N_THIS { return UNDEFINED }
+    // A name nobody declared.
+    if is_unknown(name) { return oops(mut s) }
+    if name == N_STYLE { return own_style(mut s, comp) }
     if name == N_PARENT && comp.layers[s.layer].parent == model.NONE { return UNDEFINED }
     if name == N_CONTENT || name == N_EFFECT || name == N_TEXT || name == N_TRANSFORM || name == N_PARENT || name == N_INDEX || name == N_NAME
         || name == N_HAS_PARENT || name == N_IN_POINT || name == N_OUT_POINT || name == N_START_TIME || name == N_WIDTH || name == N_HEIGHT || name == N_ACTIVE
@@ -58,15 +58,16 @@ priv fn member(mut s: Script, comp: model.Comp, of: Value, name: u32) -> Value {
     if name == N_VALUE && of.kind() != K_UNDEFINED && of.kind() != K_NULL && of.kind() != K_RECORD && of.kind() != K_KEY { return unboxed(mut s, comp, of) }
     match of.kind() {
         K_UNDEFINED | K_NULL => oops(mut s)
-        K_RECORD => { let k = name_text(s, name); field(s, of, k) }
+        K_RECORD | K_FUNCTION => { let k = name_text(s, name); get(mut s, comp, of, k) }
         K_LIST => if name == N_LENGTH { number(len_of(s, of).to_f64()) } else { UNDEFINED }
-        K_TEXT => if name == N_LENGTH { number(count_chars(bytes_of(s, of)).to_f64()) } else if name == N_STYLE { UNDEFINED } else { thing(K_NATIVE, name) }
+        K_TEXT => if name == N_LENGTH { number(count_chars(bytes_of(s, of)).to_f64()) } else if name == N_STYLE { style_at(mut s, comp, of, std.f64.NAN) } else { thing(K_NATIVE, name) }
         K_MATH => constant(name)
         K_COMP => comp_member(mut s, comp, of.a(), name)
         K_LAYER => layer_member(mut s, comp, of.a(), name)
         K_PROP | K_PATH => property_member(mut s, comp, of, name)
         K_KEY => key_member(mut s, comp, of, name)
-        K_NUMBER | K_BOOL | K_FUNCTION | K_NATIVE | K_DRAWN => UNDEFINED
+        K_STYLE => item(s, of.as_kind(K_LIST), style_part(name))
+        K_NUMBER | K_BOOL | K_NATIVE | K_DRAWN => UNDEFINED
         _ => node_member(mut s, comp, of, name)
     }
 }
@@ -366,25 +367,19 @@ priv fn index(mut s: Script, comp: model.Comp, whole: Value, by: Value) -> Value
                 let v = member(mut s, comp, of, N_VALUE)
                 if v.kind() == K_LIST { item(s, v, i.to_u32()) } else if i == 0.0 { v } else { UNDEFINED }
             }
-            K_RECORD => { let k = to_text(mut s, comp, key); field(s, of, k) }
+            K_RECORD | K_FUNCTION => { let k = to_text(mut s, comp, key); get(mut s, comp, of, k) }
             K_UNDEFINED | K_NULL => oops(mut s)
             _ => UNDEFINED
         }
     }
     let text = to_text(mut s, comp, key)
-    if of.kind() == K_RECORD { return field(s, of, text) }
+    if of.kind() == K_RECORD || of.kind() == K_FUNCTION { return get(mut s, comp, of, text) }
     let name = find_name(s, bytes_of(s, text))
     if name == 0 { return if of.kind() == K_UNDEFINED || of.kind() == K_NULL { oops(mut s) } else { UNDEFINED } }
     member(mut s, comp, of, name)
 }
 
-/// The value a record has under text `key`. The last one counts.
-@inline(never) @overflow(wrap)
-priv fn field(s: Script, record: Value, key: Value) -> Value {
-    let i = place_in(s, record, key)
-    if i == model.NONE { UNDEFINED } else { item(s, record, i + 1) }
-}
-
+/// Where a record has text `key`. The last one counts.
 @inline(never) @overflow(wrap)
 priv fn place_in(s: Script, record: Value, key: Value) -> u32 {
     let i = len_of(s, record)
@@ -404,14 +399,18 @@ priv fn assign(mut s: Script, comp: model.Comp, to: Value, by: Value, v: Value) 
         if i >= 0.0 && i < 4e9 && i == i.floor() { set_item(mut s, to, i.to_u32(), v) }
         return
     }
-    if to.kind() != K_RECORD {
+    if to.kind() != K_RECORD && to.kind() != K_FUNCTION {
         if to.kind() == K_UNDEFINED || to.kind() == K_NULL { let _ = oops(mut s) }
         return
     }
-    spend(mut s, len_of(s, to).to_u64())
     let name = to_text(mut s, comp, key)
-    let i = place_in(s, to, name)
-    if i != model.NONE { return set_item(mut s, to, i + 1, v) }
-    append(mut s, to, name)
-    append(mut s, to, v)
+    let r = members_of(mut s, to, true)
+    let old = lookup(mut s, r, name)
+    if old.kind() != K_ACCESSOR { return put_member(mut s, r, name, v) }
+    let f = item(s, old.as_kind(K_LIST), 1)
+    if f.kind() == K_FUNCTION { let _ = call_back(mut s, comp, f, to, [v]) }
 }
+
+/// A name that means nothing where it is not declared.
+@inline(never)
+priv fn is_unknown(name: u32) -> bool { name >= OWN_NAMES || name >= N_OF && name < N_CONTENTS && name != N_CREATE_STYLE && name != N_GET_STYLE_AT || name == N_SUPER }

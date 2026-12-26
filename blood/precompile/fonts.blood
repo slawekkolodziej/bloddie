@@ -86,6 +86,13 @@ priv fn look(mut j: Job) {
             if at == all.len() { all.push(Words { index, texts: [], done: false }) }
             all[at].texts.push(text)
         }
+        // Those that only scripts name.
+        for i in j.anim.comp.fonts.len()..comp.fonts.len() {
+            let f = comp.fonts[i]
+            let at = j.anim.comp.names.len().to_u32()
+            for name in [f.name, f.family, f.style] { j.anim.comp.names.push(comp.names.at(name)) }
+            j.anim.comp.fonts.push(model.Font { name: at, family: at + 1, style: at + 2, ..f })
+        }
     }
     j.words = all
 }

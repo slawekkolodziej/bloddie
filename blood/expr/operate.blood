@@ -9,6 +9,10 @@ priv fn unboxed(mut s: Script, comp: model.Comp, v: Value) -> Value {
         return boxed(mut s, x)
     }
     if v.kind() == K_KEY { return member(mut s, comp, v, N_VALUE) }
+    if v.kind() == K_RECORD { for name in [N_VALUE_OF, N_TO_STRING] {
+        let f = lookup_name(mut s, v, name)
+        if f.kind() == K_FUNCTION { return call_back(mut s, comp, f, v, []) }
+    } }
     v
 }
 
@@ -69,7 +73,7 @@ priv fn put_nested(mut s: Script, comp: model.Comp, of: Value, depth: u32) {
 }
 
 @inline(never)
-priv fn put_name(mut s: Script, name: u32) {
+priv fn put_word(mut s: Script, name: u32) {
     let v = name_text(s, name)
     put_plain(mut s, v)
 }
@@ -83,9 +87,9 @@ priv fn put_plain(mut s: Script, v: Value) {
             spend(mut s, v.b().to_u64() / 8)
             for i in at..at + v.b().to_u64() { put_byte(mut s, s.bytes[i]) }
         }
-        K_BOOL => put_name(mut s, if v.b() != 0 { N_TRUE } else { N_FALSE })
-        K_UNDEFINED => put_name(mut s, N_UNDEFINED)
-        K_NULL => put_name(mut s, N_NULL)
+        K_BOOL => put_word(mut s, if v.b() != 0 { N_TRUE } else { N_FALSE })
+        K_UNDEFINED => put_word(mut s, N_UNDEFINED)
+        K_NULL => put_word(mut s, N_NULL)
         _ => put_bytes(mut s, "[object Object]")
     }
 }
@@ -137,10 +141,10 @@ priv fn operate(mut s: Script, comp: model.Comp, op: u32, left: Value, right: Va
     match op {
         SAME => return boolean(is_same(s, left, right))
         NOT_SAME => return boolean(!is_same(s, left, right))
-        N_INSTANCEOF => return boolean(is_instance(left, right))
+        N_INSTANCEOF => return boolean(if right.kind() == K_FUNCTION { is_made_by(mut s, left, right) } else { is_instance(left, right) })
         N_IN => {
             let name = to_text(mut s, comp, left)
-            return boolean(right.kind() == K_RECORD && field(s, right, name).kind() != K_UNDEFINED || right.kind() == K_LIST && to_number(mut s, comp, left) < len_of(s, right).to_f64())
+            return boolean(right.kind() == K_RECORD && find_member(mut s, right, name).1 != model.NONE || right.kind() == K_LIST && to_number(mut s, comp, left) < len_of(s, right).to_f64())
         }
         _ => {}
     }
