@@ -240,6 +240,14 @@ test('each animation has its own sounds, and none while states blend', async ({ 
   await together(page)
 })
 
+test('`ready` comes before all that a machine says, also when its module is there already', async ({ stand, page }) => {
+  await stand.open({ real: true })
+  for (const index of [0, 1]) {
+    await put(page, lottie(pair()), { stateMachine: true })
+    await expect.poll(() => page.evaluate((index) => window.events.filter(([from]) => from === index).map(([, type]) => type), index)).toEqual(['ready', 'stateMachineStart', 'stateMachineStateEntered'])
+  }
+})
+
 test('time alone can lead on, and only while it is seen', async ({ stand, page }) => {
   const machine = pair()
   machine.states[0]!.transitions = [go('right', [{ type: 'Numeric', inputName: '@elapsedTime', conditionType: 'GreaterThan', compareTo: 0.5 }])]
