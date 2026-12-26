@@ -96,7 +96,9 @@ repository, with npm and pnpm. `test.ts` there says how to try other versions of
     at 2: [what they cost](decisions/0003-flat-files.md#large-canvases) shows too late, and elsewhere.
   - *Back*: what more pixels cost only trying can tell. It takes one step back at a time, the first after 4 seconds, and
     after each failure it waits twice as long, up to 2 minutes, or an eighth of that where frames became cheap.
-  - *Sharp when still*: what is paused, at its end, or has not changed for half a second gets all its pixels at once.
+  - *Sharp when still*: what is paused, at its end, or was drawn for half a second without a change gets all its pixels at
+    once. Time that goes by without a frame does not count: where frames take longer than that, everything would seem to
+    stand still, get more pixels, and take longer yet.
   - *Nothing jumps*: of the sizes near by it takes one that has the same shape in whole pixels. The canvas gets its new
     size and its picture in the same step. Images are not decoded again for it.
   - *Where that is not enough*, or it is not the pixels that take the time, it is sharp again and draws on every other

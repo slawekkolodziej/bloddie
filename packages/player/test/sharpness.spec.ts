@@ -118,7 +118,7 @@ test('whatever stands still has all pixels: paused, at the end, and where nothin
   const { sizes, last, events } = await run(true, seconds(5), paused, { cost: dear(25) })
   expect(sizes[seconds(3) - 2]).toEqual(['140x140'])
   expect(sizes[seconds(3) + 3]).toEqual([FULL])
-  expect(sizes[seconds(4) - 1]).toEqual([FULL])
+  expect(sizes[seconds(4) - 2]).toEqual([FULL])
   // It is known already.
   expect(sizes[seconds(4) + 15]).toEqual(['140x140'])
   expect(events.flat().filter((e) => e[1] === 'error')).toEqual([])
@@ -136,6 +136,14 @@ test('whatever stands still has all pixels: paused, at the end, and where nothin
   const resting = await run(true, seconds(9), one({ loop: true }, moving(500, 250)), { cost: dear(25) })
   expect(resting.sizes[seconds(4.5)]).toEqual(['140x140'])
   expect(resting.sizes[seconds(7)]).toEqual([FULL])
+})
+
+test('what moves does not count as standing still where its frames take longer than that', async () => {
+  // 690 ms with all pixels, which it gets before that is known.
+  const { sizes } = await run(true, seconds(20), new Map([[1, [add(1, moving(), { autoplay: true }, 2200)]]]), { cost: (_, pixels) => pixels / 7000 })
+  const sides = sizes.flat().map((size) => +size.split('x')[0]!)
+  expect(Math.max(...sides)).toBe(2200)
+  expect(sides.at(-1)!).toBeLessThan(1600)
 })
 
 test('every animation gives up sharpness before one draws less often', async () => {

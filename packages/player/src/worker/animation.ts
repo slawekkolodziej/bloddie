@@ -19,7 +19,7 @@ const MAX_ROUNDS = 4
  */
 export const cpuCanvas = /AppleWebKit(?!.*Chrome)/.test(navigator.userAgent)
 
-/** What has not moved for this long can be sharp. */
+/** What was drawn for this long and did not move can be sharp. */
 const STILL_MS = 500
 
 /** A frame that is drawn, but not shown yet. */
@@ -103,7 +103,8 @@ export class Animation implements Paced {
   stills: [Cmd, number][] = []
 
   handle = 0
-  /** When its picture last changed. */
+  /** When it was last drawn, and when that last changed its picture. Not the time now: with slow frames that is long ago. */
+  #seen = 0
   #moved = 0
   /** What is in the framebuffer has another size. */
   #stale = false
@@ -337,7 +338,7 @@ export class Animation implements Paced {
     this.dirty = false
     const engine = this.engine!
     // Whoever stands still has time to be sharp.
-    const scale = this.steps && this.playing && performance.now() - this.#moved < STILL_MS ? this.scale : 1
+    const scale = this.steps && this.playing && this.#seen - this.#moved < STILL_MS ? this.scale : 1
     if ((this.resized = this.#resized || scale !== this.drawnAt)) this.fit(engine, scale)
     // What is drawn already may lack something that came with a new module.
     if (this.#modules !== engine.modules) this.evict()
@@ -369,8 +370,11 @@ export class Animation implements Paced {
     if (pose) this.tick(0)
     // The canvas may still show an older frame outside of what a fresh one covers.
     if (fresh || pose) engine.rect.set([0, 0, this.width, this.height])
-    // A new size changes all of it, moving or not. Until its cost is known that has to count, or it would get a new size with every frame.
-    if (changed && !(this.resized && this.cost)) this.#moved = performance.now()
+    // A new size changes all of it, moving or not, so that says nothing.
+    if (!this.resized) {
+      this.#seen = performance.now()
+      if (changed) this.#moved = this.#seen
+    }
     if (changed || fresh) {
       const [x, y, w, h] = engine.rect as unknown as [number, number, number, number]
       const [a, b, c, d] = this.#owed ?? [x, y, 0, 0]
