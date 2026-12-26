@@ -200,9 +200,11 @@ priv fn group(s: Stage, mut out: Out, part: [u32], here: Here, blend: u8, fx: u3
     // What is in a layer is mixed only with what else is in there. If nothing is, it just covers.
     let mixes = false
     for n in nodes { if blends(n) { mixes = true } }
-    if mixes && !stacked(s, part, here) { nodes = unmix(move nodes); mixes = false }
     let fades = shades(alpha, s.hints[hints])
     let full = fades.is_fixed() && fades.all[0].v[0] > 0.996
+    // In the engine it sees what is below, unless the layer is translucent: see docs/decisions/0003-flat-files.md.
+    if s.literal && full { mixes = false }
+    if mixes && !stacked(s, part, here) { nodes = unmix(move nodes); mixes = false }
     let whole = blend != 0 || fx > 0 || mixes
     for n in nodes { if cuts(n) { whole = true } }
     whole = whole || !full && overlap(s, part, here, alpha)

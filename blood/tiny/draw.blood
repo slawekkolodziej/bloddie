@@ -287,7 +287,12 @@ priv fn layer(mut p: Player, end: u64, m: geom.Mat, alpha: f32, blend: dlist.Ble
         let kind = next_on(mut p)
         let size = two(mut p)
         let s = (size.x + size.y) * 0.5 * k
-        if kind % 3 == 0 { if s > 0.1 { p.list.fx.push(.Blur { sigma_x: s, sigma_y: s, repeat_edge: kind != 0 }) }; continue }
+        if kind % 3 == 0 {
+            // Often only across, or down.
+            let (x, y) = (geom.vec2(m.a * size.x, m.c * size.y).len(), geom.vec2(m.b * size.x, m.d * size.y).len())
+            if s > 0.1 { p.list.fx.push(.Blur { sigma_x: x, sigma_y: y, repeat_edge: kind != 0 }) }
+            continue
+        }
         let by = two(mut p)
         value(mut p)
         let color = dlist.Color { r: num(p, 0), g: num(p, 1), b: num(p, 2), a: num(p, 3) }
@@ -300,7 +305,7 @@ priv fn layer(mut p: Player, end: u64, m: geom.Mat, alpha: f32, blend: dlist.Ble
     let bounds = drawn
     for i in from..to {
         match p.list.fx[i] {
-            .Blur { sigma_x: s, .. } => { bounds = bounds.inflate((s * 3.0).ceil()) }
+            .Blur { sigma_x: x, sigma_y: y, .. } => { bounds = bounds.inflate((geom.max(x, y) * 3.0).ceil()) }
             .Shadow { dx, dy, size: s, .. } => { let r = bounds.inflate((s * 3.0).ceil()); bounds = bounds.union(geom.Rect { x0: r.x0 + dx, y0: r.y0 + dy, x1: r.x1 + dx, y1: r.y1 + dy }) }
             _ => {}
         }
