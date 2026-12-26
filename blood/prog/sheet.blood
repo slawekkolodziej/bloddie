@@ -54,6 +54,8 @@ pub fn Runner.note_paint(mut r: Runner, l: dlist.List) {
         .Solid { color } => { r.sheet.words.push(0); r.sheet.words.push(packed(color)); return }
         _ => { r.sheet.words.push(0); r.sheet.words.push(0); return }
     }
+    // The browser throws for a gradient that is nowhere.
+    if !(m.tx + m.ty + m.a + m.b).is_finite() { r.sheet.words.push(0); r.sheet.words.push(0); return }
     r.sheet.words.push(kind)
     for x in [m.tx, m.ty, m.tx + m.a, m.ty + m.b] { r.sheet.words.push(x.to_bits()) }
     r.sheet.words.push(stops.len)

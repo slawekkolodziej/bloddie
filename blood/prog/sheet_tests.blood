@@ -1,0 +1,36 @@
+namespace prog
+
+/// With one path, a square of 10.
+priv fn square() -> Runner {
+    let r = Runner.new(Program.new())
+    let path = geom.Path.new()
+    path.add_rect(geom.vec2(5.0, 5.0), geom.vec2(10.0, 10.0), 0.0, false)
+    r.shapes.push(Shape { path, stamp: 1, trim: .None, dashes: [], shift: 0.0 })
+    r
+}
+
+test "the browser gets a path once, and again when it is another one" {
+    let r = square()
+    r.hand(0)
+    let len = r.sheet.words.len()
+    assert len > 4 && r.sheet.words[0] == NOTE_PATH
+    r.hand(0)
+    assert r.sheet.words.len() == len
+    r.shapes[0].path.line_to(geom.vec2(7.0, 7.0))
+    r.hand(0)
+    assert r.sheet.words.len() > len * 2
+}
+
+test "a gradient that is nowhere is no gradient" {
+    let r = square()
+    let list = dlist.List.new()
+    list.stops.push(dlist.Stop { at: 0.0, color: unpacked(0xFF00_0000) })
+    let stops = dlist.Span { at: 0, len: 1 }
+    r.paint = .Linear { inv: geom.IDENTITY, stops, alpha: 1.0 }
+    r.note_paint(list)
+    assert r.sheet.words[0] == 1 && r.sheet.words[r.sheet.words.len() - 1] == 0xFF00_0000
+    r.sheet.words.clear()
+    r.paint = .Linear { inv: geom.Mat { tx: std.f32.NAN, ..geom.IDENTITY }, stops, alpha: 1.0 }
+    r.note_paint(list)
+    assert r.sheet.words == [0, 0]
+}
