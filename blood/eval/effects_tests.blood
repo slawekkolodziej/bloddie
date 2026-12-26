@@ -127,6 +127,27 @@ test "a shadow shows even when its layer is off canvas" {
     assert shape_of(l) == "[F]" && bounds_at(l, 2) == mk_rect(0.0, 40.0, 30.0, 60.0)
 }
 
+/// What of a square at `y` shows with a shadow that fades, in a composition inside of one that is as large, in a
+/// picture with room around both.
+priv fn seen_within(opacity: f32, y: f32) -> str {
+    let c = mk_comp()
+    mk_effect(mut c, "ADBE Drop Shadow", [[0.0, 0.0, 0.0], [opacity], [90.0], [0.0], [40.0]])
+    let square = model.Layer { effects: model.Span { at: 0, len: 1 }, ..mk_solid_at(mut c, 20.0, 0xFF0000, 40.0, y) }
+    let pre = mk_layer(mut c, .Precomp { comp: 1, width: 100.0, height: 100.0, remap: model.Prop.absent() })
+    let _ = mk_list(mut c, [pre])
+    let _ = mk_list(mut c, [square])
+    let ev = Evaluator.new()
+    let out = dlist.List.new()
+    ev.frame(mut c, 0.0, geom.Mat.translate(50.0, 50.0), 200, 200, mut out)
+    shape_of(out)
+}
+
+test "what effects draw outside of a composition is cut, also within one as large as the one around it" {
+    assert [seen_within(255.0, y) for y in [40.0f32, 95.0, 110.0, 300.0]] == ["[F]", "([F])", "([F])", ""]
+    // A clear shadow leaves what was drawn for it.
+    assert [seen_within(0.0, y) for y in [40.0f32, 95.0, 110.0, 300.0]] == ["(F)", "(F)", "(F)", ""]
+}
+
 test "a Transform effect moves the content without a layer" {
     let l = mk_one("ADBE Geometry2", [[0.0, 0.0], [10.0, 5.0], [1.0], [50.0], [100.0], [0.0], [0.0], [0.0], [50.0]])
     assert shape_of(l) == "F" && bounds_at(l, 0) == mk_rect(50.0, 45.0, 60.0, 55.0) && color_of(l, 0).a == 0.5

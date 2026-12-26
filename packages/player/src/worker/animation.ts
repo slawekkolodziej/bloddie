@@ -55,7 +55,7 @@ export class Animation implements Paced {
   /** On the way from one state to the next, where frames mean nothing. */
   declare blends: boolean | undefined
   /** For its state machine, once that is there. */
-  inputs: (ToWorker & { 0: Op.Input })[] = []
+  declare inputs: (ToWorker & { 0: Op.Input })[]
   cost = 0
   costs: number[] = []
   every = 1
@@ -134,6 +134,7 @@ export class Animation implements Paced {
     this.source = source
     this.options = options
     this.wake = wake
+    if (ENGINE) this.inputs = []
   }
 
   get framebuffer() {
@@ -247,10 +248,10 @@ export class Animation implements Paced {
   /** Starts the state machine it should have, and ends the one it has. */
   #act() {
     const { machine, options } = this
-    machine?.close(true)
+    if (ENGINE) machine?.close(true)
     if (!options.stateMachine) return
     // Whether something moves is up to its states.
-    options.autoplay = false
+    if (ENGINE) options.autoplay = false
     loadMachine().then(({ run }) => run(this)).catch(console.warn)
   }
 
@@ -427,7 +428,7 @@ export class Animation implements Paced {
 
   /** Forgets the engine without touching it: it is broken and about to be replaced. */
   abandon() {
-    this.machine?.close()
+    if (ENGINE) this.machine?.close()
     this.#letterer?.close()
     this.#letterer = undefined
     this.#lettering = false

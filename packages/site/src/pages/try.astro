@@ -1,0 +1,34 @@
+---
+import Bloddie from '@bloddie/astro/Bloddie.astro'
+import mark from '../anim/mark.json?bloddie'
+import Page from '../components/Page.astro'
+
+const base = import.meta.env.BASE_URL.replace(/\/$/, '')
+---
+<Page title="Try your Lottie file with Bloddie" description="Drop a Lottie file on this page and Bloddie's full engine plays it. The file stays in your browser.">
+  <main id="main" class="ward">
+    <nav aria-label="Pages"><a href={`${base}/`}>back to the front</a></nav>
+    <div class="about">
+      <h1>your file, please</h1>
+      <p>Drop a <code>.json</code>, <code>.lottie</code> or <code>.tgs</code> here. It stays in your browser, nobody else sees it.</p>
+      <p>This page uses the <strong>full engine</strong>. With a build, your file would get smaller.</p>
+      <p><label class="push pick"><input type="file" id="file" accept=".json,.lottie,.tgs,application/json" />Pick a file</label></p>
+      <p id="said" role="status"></p>
+    </div>
+    <div>
+      <div class="bed" id="bed"><Bloddie src={mark} render="engine" id="patient" autoplay loop role="img" aria-label="Your animation" width={700} height={340} /></div>
+      <div class="controls">
+        <button type="button" class="push" id="toggle">pause</button>
+        <input type="range" id="frame" min="0" max="1" step="0.5" value="0" aria-label="frame" />
+        <button type="button" class="push quiet" id="paper">on white</button>
+      </div>
+      <dl>
+        <div><dt>patient</dt><dd id="name">our logo, for practice</dd></div>
+        <div><dt>size, length</dt><dd id="info">–</dd></div>
+        <div><dt>worker, ms per frame</dt><dd id="busy">–</dd></div>
+        <div><dt>new pictures per second</dt><dd id="rate">–</dd></div>
+      </dl>
+    </div>
+  </main>
+  <script src="../scripts/try.ts"></script>
+</Page>

@@ -25,11 +25,13 @@ const live: { [name: string]: (value: string) => Partial<LiveOptions> } = {
   'reduced-motion': (v) => ({ reducedMotion: v as 'respect' }),
   'max-pixel-ratio': (v) => ({ maxPixelRatio: number(v) }),
   'max-pixels': (v) => ({ maxPixels: number(v) }),
-  sound: (v) => ({ sound: flag(v) }),
-  volume: (v) => ({ volume: number(v) }),
   'adaptive-resolution': (v) => ({ adaptiveResolution: flag(v) }),
-  'state-machine': (v) => ({ stateMachine: flag(v) && (v || true) }),
-  'open-urls': (v) => ({ openUrls: flag(v) && (!v || v.split(/[\s,]+/)) }),
+  ...(ENGINE && {
+    sound: (v) => ({ sound: flag(v) }),
+    volume: (v) => ({ volume: number(v) }),
+    'state-machine': (v) => ({ stateMachine: flag(v) && (v || true) }),
+    'open-urls': (v) => ({ openUrls: flag(v) && (!v || v.split(/[\s,]+/)) }),
+  }),
 }
 
 /** What an attribute goes back to when it is removed. */
@@ -48,11 +50,8 @@ const defaults: Partial<LiveOptions> = {
   reducedMotion: 'respect',
   maxPixelRatio: 2,
   maxPixels: 8_294_400,
-  sound: false,
-  volume: 1,
   adaptiveResolution: true,
-  stateMachine: null,
-  openUrls: false,
+  ...(ENGINE && { sound: false, volume: 1, stateMachine: null, openUrls: false }),
 }
 
 function read(name: string, value: string | null): Partial<LiveOptions> {
@@ -153,7 +152,7 @@ export class BloddiePlayer extends Base {
   }
 
   #forward(type: string) {
-    if (/^(frame$|stateM)/.test(type)) this.player?.on(type as 'frame', (detail) => this.#fire(type, detail))
+    if (ENGINE ? /^(frame$|stateM)/.test(type) : type === 'frame') this.player?.on(type as 'frame', (detail) => this.#fire(type, detail))
   }
 
   #fire(type: string, detail?: unknown) {

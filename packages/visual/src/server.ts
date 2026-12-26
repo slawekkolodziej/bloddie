@@ -26,6 +26,15 @@ const ISOLATED = { "cross-origin-opener-policy": "same-origin", "cross-origin-em
  */
 const CONFINED = { "content-security-policy": "default-src 'self' data: blob: 'unsafe-inline' 'unsafe-eval'" }
 
+/** Animations ask for names that are not valid URLs. */
+function decoded(path: string): string {
+  try {
+    return decodeURIComponent(path)
+  } catch {
+    return path
+  }
+}
+
 /**
  * Serves folders, or single files, and in-memory pages on a loopback port of its own. TypeScript goes out as JavaScript.
  * With `gzip` files are compressed like a CDN would, so `sent` holds transfer sizes.
@@ -38,7 +47,7 @@ export async function serveStatic(
   const sent = new Map<string, number>()
   const compressed = new Map<string, Buffer>()
   const server: Server = createServer((request, response) => {
-    const path = decodeURIComponent(new URL(request.url!, "http://x").pathname)
+    const path = decoded(new URL(request.url!, "http://x").pathname)
     if (path in pages) {
       response.writeHead(200, { "content-type": path.endsWith(".json") ? "application/json" : "text/html", ...ISOLATED, ...CONFINED }).end(pages[path])
       return
@@ -46,7 +55,7 @@ export async function serveStatic(
     const mount = Object.keys(mounts).find((m) => path.startsWith(m))
     const file = mount && normalize(join(mounts[mount], path.slice(mount.length)))
     const inside = path === mount || file?.startsWith(join(mounts[mount!], sep))
-    const stat = inside ? statSync(file!, { throwIfNoEntry: false }) : undefined
+    const stat = inside ? lookAt(file!) : undefined
     if (!file || !stat?.isFile()) {
       response.writeHead(404).end()
       return
@@ -64,4 +73,13 @@ export async function serveStatic(
   })
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
   return { origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, sent, close: () => server.close() }
+}
+
+/** Nothing for names that no file can have, such as a whole `data:` URL behind a folder. */
+function lookAt(file: string) {
+  try {
+    return statSync(file, { throwIfNoEntry: false })
+  } catch {
+    return undefined
+  }
 }

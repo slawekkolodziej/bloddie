@@ -55,7 +55,7 @@ test('a file that suddenly becomes dear is slowed down after two looks at it', a
 test('a larger canvas gets down to as few pixels as one of 2 megapixels, and is sharp when it stands still', async () => {
   const large = 2200
   const steps = at(new Map([[1, [add(1, moving(), { autoplay: true }, large)]]]), 1.5, (post) => post([Op.Command, 1, Cmd.Pause]))
-  const { sizes } = await run(true, seconds(1.6), steps, { cost: (_, pixels) => pixels / 6e4 })
+  const { sizes } = await run(true, seconds(1.6), steps, { cost: (_, pixels) => pixels / 7.5e4 })
   const [side] = sizes[seconds(1.5) - 2]![0]!.split('x').map(Number) as [number]
   expect(side ** 2).toBeLessThan(2_073_600 * 0.52)
   expect(side ** 2).toBeGreaterThan(2_073_600 * 0.33)

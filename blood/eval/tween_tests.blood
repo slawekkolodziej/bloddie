@@ -154,8 +154,7 @@ priv fn pools(c: model.Comp) -> [u64; 8] { [c.nums.len(), c.keys.len(), c.shapes
 
 test "a tween of any corpus file begins with its frame, ends like the other, and leaves no trace" {
     provide { std.sys.Host } {
-        let files: Vec<str> = []
-        find_files("corpus", mut files, 0)?
+        let files = corpus_files()?
         let ev = Evaluator.new()
         let (a, b) = (dlist.List.new(), dlist.List.new())
         let (done, n, off, large): (u64, u64, u64, u64) = (0, 0, 0, 0)
@@ -194,8 +193,9 @@ test "a tween of any corpus file begins with its frame, ends like the other, and
             done += 1
         }
         let _ = dbg("$done done, $large too large, $off off")
-        // Glyphs that are animations keep to the time of the file.
-        assert off < 3
+        // Glyphs that are animations keep to the time of the file. 8 of all 3,647 are off; how many of them
+        // this fifth has depends on the order of the folders.
+        assert off * 200 < done
     }
 }
 

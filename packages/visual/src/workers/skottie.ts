@@ -5,13 +5,13 @@ import { fontFiles, preferEmbedded } from "../fonts.ts"
 import type { RenderJob, RenderResult } from "../oracles.ts"
 import { ensureDir } from "../paths.ts"
 import { Fatal, serveJobs } from "../pool.ts"
-import { skia } from "../skia.ts"
+import { averaged, skia } from "../skia.ts"
 
 // Skia's complaints end up in the console. The module binds these when it loads.
 const log: string[] = []
 console.log = console.warn = console.error = (...line: unknown[]) => void log.push(line.join(" "))
 
-serveJobs<RenderJob, RenderResult>(async ({ path, inPoint, size, frames, outDir }) => {
+serveJobs<RenderJob, RenderResult>(async ({ path, inPoint, size, detail, frames, outDir }) => {
   const kit = await skia()
   log.length = 0
   const lottie = readLottie(path)
@@ -24,16 +24,16 @@ serveJobs<RenderJob, RenderResult>(async ({ path, inPoint, size, frames, outDir 
   try {
     const animation = kit.MakeManagedAnimation(JSON.stringify(lottie), assets)
     if (!animation) throw new Error(`Skottie refused the file. ${log.join(" ")}`.trim())
-    const surface = kit.MakeSurface(size.w, size.h)!
+    const surface = kit.MakeSurface(size.w * detail, size.h * detail)!
     const canvas = surface.getCanvas()
     ensureDir(outDir)
     for (const frame of frames) {
       canvas.clear(kit.TRANSPARENT)
       animation.seekFrame(frame - inPoint)
-      animation.render(canvas, kit.LTRBRect(0, 0, size.w, size.h))
+      animation.render(canvas, kit.LTRBRect(0, 0, size.w * detail, size.h * detail))
       surface.flush()
       const image = surface.makeImageSnapshot()
-      writeFileSync(join(outDir, `${frame}.png`), image.encodeToBytes()!)
+      writeFileSync(join(outDir, `${frame}.png`), detail > 1 ? await averaged(image, size, detail) : image.encodeToBytes()!)
       image.delete()
     }
     animation.delete()

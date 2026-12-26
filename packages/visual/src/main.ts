@@ -6,7 +6,7 @@ import { parseArgs } from "node:util"
 import { compareToBaseline, updateBaseline } from "./baseline.ts"
 import { listCorpus } from "./corpus.ts"
 import { writeHtml } from "./html.ts"
-import { ORACLES, type Renderer, RENDERERS, renderMissing } from "./oracles.ts"
+import { DETAILED, dropOldVersions, ORACLES, type Renderer, RENDERERS, renderMissing } from "./oracles.ts"
 import { ENGINE_WASM, ensureDir, OUT, ROOT } from "./paths.ts"
 import { buildScorer } from "./score.ts"
 import { printReport, printTotals } from "./table.ts"
@@ -21,6 +21,7 @@ Which files (see docs/corpus.md); without any of these, the older folders plus t
   --kind K            real or suite
   --category C        website, icon, loader, ...
   --pick P            broad or targeted
+  --batch N           what came to the list in the Nth round; 1 is the oldest
   --holdout           the hold-out files, as totals only
 
   --oracles           compare the oracles with each other, without the engine
@@ -41,6 +42,7 @@ const { values: options, positionals } = parseArgs({
     kind: { type: "string" },
     category: { type: "string" },
     pick: { type: "string" },
+    batch: { type: "string" },
     oracles: { type: "boolean", default: false },
     baseline: { type: "boolean", default: false },
     "update-baseline": { type: "boolean", default: false },
@@ -57,10 +59,10 @@ if (options.help) console.log(USAGE)
 else process.exitCode = await main()
 
 async function main(): Promise<number> {
-  const { quick, all, holdout, kind, category, pick } = options
-  if (holdout && (quick || all || positionals.length)) throw new Error("--holdout takes no filter but --kind, --category and --pick")
+  const { quick, all, holdout, kind, category, pick, batch } = options
+  if (holdout && (quick || all || positionals.length)) throw new Error("--holdout takes no filter but --kind, --category, --pick and --batch")
   const scope = holdout ? "holdout" : quick ? "quick" : all ? "all" : "usual"
-  const { files, unreadable, absent } = listCorpus({ filter: positionals[0], scope, kind, category, pick })
+  const { files, unreadable, absent } = listCorpus({ filter: positionals[0], scope, kind, category, pick, batch })
   if (absent) console.log(`${absent} listed files are not here; scripts/fetch-corpus.sh gets them`)
   if (unreadable.length) console.log(`${unreadable.length} files are not readable${holdout ? "" : `:\n  ${unreadable.join("\n  ")}`}\n`)
   if (!files.length) {
@@ -71,7 +73,8 @@ async function main(): Promise<number> {
   const pool = { workers, timeoutMs: 60_000, retry: options.retry }
   buildScorer()
   const engine = options.oracles ? undefined : prepareEngine()
-  for (const oracle of ORACLES) await renderMissing(RENDERERS[oracle], files, pool)
+  for (const oracle of ORACLES) for (const renderer of [RENDERERS[oracle], DETAILED[oracle]]) await renderMissing(renderer, files, pool)
+  dropOldVersions()
   if (engine) await renderMissing(engine, files, { ...pool, timeoutMs: 20_000 })
 
   const results = await judgeAll(files, engine, workers)
