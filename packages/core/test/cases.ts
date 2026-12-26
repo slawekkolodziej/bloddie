@@ -33,6 +33,15 @@ export const cases: Record<string, Case> = {
   // The player for them minds none of the others.
   neighbors: { items: [item('door.riv', 'riv', { id: 'door' }), item('line', 'compiled', { id: 'line' })] },
   // Theirs comes when the other is there.
+  // What a script does with a state machine says nothing about files that cannot have one.
+  feeding: {
+    script: `const [door, line] = ['door', 'line'].map((id) => document.getElementById(id))
+line.title = 'mine'
+door.addEventListener('stateMachineCustomEvent', ({ detail }) => (line.title = detail.eventName))
+document.querySelector('button').onclick = () => door.player.stateMachineSetInput('open', true)`,
+    body: '<button>open</button>',
+    items: [item('line', 'compiled', { id: 'line' }), item('door.riv', 'riv', { id: 'door' })],
+  },
   // Nobody should pay for it who never gets there.
   far: { items: [item('line', 'compiled', { id: 'line' }), item('door.riv', 'riv', { id: 'door', style: 'width:200px;margin-top:4000px' })] },
   tenants: { items: [item('line', 'engine', { id: 'line', render: 'engine' }), item('door.riv', 'riv', { id: 'door' })] },

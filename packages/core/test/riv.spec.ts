@@ -37,6 +37,16 @@ for (const name of names) {
         expect(wrong).toEqual([])
       })
 
+      test('a script opens it, and hears of that', async ({ page }) => {
+        const { wrong } = watch(page)
+        await open(page, 'feeding')
+        await is(page, '#door', RED)
+        await page.getByRole('button').click()
+        await is(page, '#door', GREEN)
+        await expect(page.locator('#line')).toHaveAttribute('title', 'Opened')
+        expect(wrong).toEqual([])
+      })
+
       test('far below another one, nothing of it is loaded until somebody gets near', async ({ page }) => {
         const { asked, wrong } = watch(page)
         await open(page, 'far')

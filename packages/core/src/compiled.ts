@@ -213,6 +213,8 @@ export function scriptNeeds({ scripts, engine }: Pick<Said, 'scripts' | 'engine'
       for (const [rule, what] of LIVE) {
         for (const { 0: text, index } of it.code.matchAll(rule)) {
           if (what === 'another src' && isAnother(it.code, index, attributes)) continue
+          // Such a file has none, so this is about another animation.
+          if (what === 'a state machine' && attributes.src?.endsWith('.json')) continue
           const whose = /[\w$]*$/.exec(it.code.slice(Math.max(0, index - 100), index))![0]
           return needs(it, `for ${what}`, index - whose.length, whose + text)
         }
