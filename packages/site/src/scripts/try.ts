@@ -8,6 +8,7 @@ const bed = by('bed'), said = by('said'), frame = by<HTMLInputElement>('frame'),
 
 async function admit(file: File) {
   said.textContent = ''
+  if (/\.riv$/i.test(file.name)) return void (said.textContent = 'That is a Rive file. This page only plays Lottie files. The build plugins take both.')
   if (file.size > 60e6) return void (said.textContent = 'That is too much blood. Up to 60 MB, please.')
   by('name').textContent = file.name
   patient.removeAttribute('width')
