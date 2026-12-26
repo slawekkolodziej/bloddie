@@ -27,5 +27,9 @@ for (const name of readdirSync(dist, { recursive: true, encoding: 'utf8' }).filt
   writeFileSync(file, made)
 }
 mkdirSync(target, { recursive: true })
-for (const name of readdirSync(dist)) { rmSync(join(target, name), { recursive: true, force: true }); cpSync(join(dist, name), join(target, name), { recursive: true }) }
+for (const name of readdirSync(dist)) {
+  // Those have a hash in their names. Pages that are open now still load some of the old ones when they need them.
+  if (name !== '_astro') rmSync(join(target, name), { recursive: true, force: true })
+  cpSync(join(dist, name), join(target, name), { recursive: true })
+}
 console.log(`copied to ${target}`)
