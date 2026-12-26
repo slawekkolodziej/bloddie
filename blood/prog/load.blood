@@ -55,8 +55,9 @@ priv fn Reader.reg(mut r: Reader, data: [u8], size: u32, reads: bool) -> u32 {
         for _ in 0..size { let x = if reads { r.next_word(data) } else { 0 }; r.p.regs.push(x) }
         return count
     }
-    if back > count || back < size { r.bad = true; return 0 }
-    count - back
+    let at = if back & 1 != 0 { back >> 1 } else { let far = back >> 1; if far > count { count } else { count - far } }
+    if size > count || at > count - size { r.bad = true; return 0 }
+    at
 }
 priv fn Reader.path(mut r: Reader, data: [u8], reads: bool) -> u32 {
     let (back, count) = (r.num(data, NUMS), r.p.paths.len().to_u32())

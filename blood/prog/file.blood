@@ -1,5 +1,5 @@
 /// A program as bytes. Registers and paths are numbered in the order in which the code names them, so that most of them need
-/// no number: 0 is the next one that was not there yet, and everything else is how far back it is. What is read this way
+/// no number: 0 is the next one that was not there yet, and everything else is there already. What is read this way
 /// cannot name anything that does not exist.
 ///
 /// Ten words as in the files of blood/flat, so that the same players take them: 0, how long the first four streams are, the size, the frames per
@@ -25,6 +25,8 @@ priv struct Writer {
     paths: Vec<u32>
     count: u32
     path_count: u32
+    /// Registers that something writes to.
+    moves: Vec<bool>
     /// Points are whole numbers of these.
     grid: f32
 }
@@ -41,11 +43,12 @@ priv fn folded(x: i32) -> u32 { ((x << 1) ^ (x >> 31)).to_u32() }
 /// With 16 instead of 24 bits, which is a hundredth of a pixel at the edge of a large picture.
 priv fn short(x: u32) -> u32 { let y = (x.to_u64() + 128) & 0xFFFF_FF00; if y > 0xFFFF_FFFF { x } else { y.to_u32() } }
 
-/// Names `size` registers from `r` on. Answers whether that is the first time.
+/// Names `size` registers from `r` on. What moves is so far back, as the same things follow each other, but a constant is always the
+/// same number: that way there is more of the same. Answers whether that is the first time.
 priv fn Writer.name(mut w: Writer, r: u32, size: u32) -> bool {
     // A skin that has lost its points.
     if size == 0 { put(mut w.nums, 0); return true }
-    if w.regs[r] != NONE { put(mut w.nums, w.count - w.regs[r]); return false }
+    if w.regs[r] != NONE { put(mut w.nums, if w.moves[r] { (w.count - w.regs[r]) * 2 } else { w.regs[r] * 2 + 1 }); return false }
     put(mut w.nums, 0)
     for i in 0..size { w.regs[r + i] = w.count + i }
     w.count += size
@@ -90,8 +93,25 @@ priv fn fineness(p: Program) -> u32 {
 }
 priv fn grid_of(n: u32) -> f32 { 1.0 / (1u32 << std.num.min(n, 20)).to_f32() }
 
+priv fn written(p: Program) -> Vec<bool> {
+    let out = Vec.filled<bool>(p.regs.len(), false)
+    for h in p.channels { out[h.reg] = true }
+    let i: u64 = 0
+    while i < p.code.len() {
+        let len = (p.code[i] >> 8).to_u64()
+        let op = p.code[i] & 255
+        if len > 0 {
+            let to = p.code[i + 1].to_u64()
+            let size: u64 = if op == WEIGH { (len - 2 - p.code[i + 2].to_u64()) / 2 } else { match signs(op).byte(0) { 'd' => 1u64, 'D' => 6, 'E' => 2, _ => 0 } }
+            for k in 0..size { out[to + k] = true }
+        }
+        i += len + 1
+    }
+    out
+}
+
 pub fn write(p: Program) -> Vec<u8> {
-    let w = Writer { nums: [], words: [], pts: [], bytes: [], regs: Vec.filled<u32>(p.regs.len(), NONE), paths: Vec.filled<u32>(p.paths.len(), NONE), count: 0, path_count: 0, grid: grid_of(fineness(p)) }
+    let w = Writer { nums: [], words: [], pts: [], bytes: [], regs: Vec.filled<u32>(p.regs.len(), NONE), paths: Vec.filled<u32>(p.paths.len(), NONE), count: 0, path_count: 0, moves: written(p), grid: grid_of(fineness(p)) }
     // How many operations there are up to each word.
     let index = Vec.filled<u32>(p.code.len() + 1, 0)
     let (at, count) = (0u64, 0u32)
