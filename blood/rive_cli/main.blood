@@ -9,13 +9,14 @@ priv const USAGE: str = """
            rive_cli still FILE BOARD CLIP               the first frame as SVG
            rive_cli css FILE BOARD CLIP                 as elements and their styles
            rive_cli parts FILE BOARD CLIP               what of the rasterizer it takes
+           rive_cli pace FILE BOARD CLIP SIDE           how long each step of a frame takes
            rive_cli harm TIMES SEED FILE...             plays damaged ones
            rive_cli pack FILE BOARD CLIP OUT            the same as bytes
     """
 
 pub struct Failure { pub message: str }
 
-pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock } {
     provide { std.sys.Host } {
         let failed = try { run(std.os.args())?; "" } catch { Failure { message } => message }
         if failed.is_empty() { return 0 }
@@ -53,7 +54,7 @@ priv fn made(f: rive.File, board: u32, clip: u32, keep: bool) -> prog.Program fa
     try { rive.translate(f, board, [f.boards[board].anims.at + clip], keep)? } catch { rive.Unfit { reason } => fail Failure { message: reason } }
 }
 
-priv fn run(argv: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Failure } {
+priv fn run(argv: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { Failure } {
     if argv.len() < 2 { fail Failure { message: USAGE.clone() } }
     let command = argv[0].clone()
     if command == "info" {
@@ -91,6 +92,7 @@ priv fn run(argv: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Failure 
     }
     if command == "still" { return say(still_of(p)?)? }
     if command == "parts" { return say(parts_of(p))? }
+    if command == "pace" && argv.len() == 5 { return say(pace(p, number(argv[4])?))? }
     if command == "css" { return say(css_of(p, "r")?)? }
     if command == "list" { return say(prog.show(p))? }
     if command == "sheet" && argv.len() == 6 { return sheet(p, argv[4], number(argv[5])?)? }
