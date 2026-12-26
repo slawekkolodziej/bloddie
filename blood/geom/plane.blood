@@ -52,7 +52,7 @@ pub fn Plane.new() -> Plane {
 const MAX_EDGES: u64 = 60000
 const MAX_CUTS: u64 = 400000
 /// Comparing so many pairs of edges takes as long as making one point.
-const TESTS: u64 = 16
+const TESTS: u64 = 4
 const MAX_ROUNDS: u32 = 12
 
 /// Empties the plane and fits its grid around `box`.
@@ -223,7 +223,8 @@ priv fn Plane.find_cuts(mut g: Plane, mut room: u64) -> bool {
         tests += k - i
         if tests / TESTS > room || g.cuts.len() > MAX_CUTS { break }
     }
-    take(mut room, tests / TESTS) && g.cuts.len() <= MAX_CUTS
+    // Sorting and following the edges takes time as well.
+    take(mut room, tests / TESTS + n + g.cuts.len()) && g.cuts.len() <= MAX_CUTS
 }
 
 @overflow(wrap)
