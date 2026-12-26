@@ -149,3 +149,46 @@ test "layer styles keep every parameter under its key" {
     assert [c.names.at(p.name).clone() for p in c.params] == ["c", "s", "gf"]
     assert c.params[2].kind == 2 && c.params[2].value.dims == 8
 }
+
+/// The number of colors and the ramp of a gradient that says it has `stops`.
+priv fn ramp_of(stops: u32, k: str) -> (u32, Vec<f32>) fails { Error } {
+    let c = with_shapes("{\"ty\":\"gf\",\"g\":{\"p\":$stops,\"k\":{\"k\":$k}}}")?
+    (c.gradients[0].color_stops, value_of(c, c.gradients[0].ramp))
+}
+
+test "colors blend along a curve through a midpoint that is not in the middle" {
+    // After Effects' own pixels of corpus/lottiefiles/shape-style/gradient-linear-midpoint: how much red is left.
+    let (n, early) = ramp_of(3, "[0,1,0,0,0.2,0.5,0,0.5,1,0,0,1]")?
+    assert n == 10
+    for (at, red) in [(0.101f32, 0.714f32), (0.2, 0.5), (0.232, 0.439), (0.493, 0.122), (0.58, 0.067), (0.9, 0.0)] { assert close(red_at(early, 10, at), red, 0.02) }
+    // The same from the other side.
+    let (n, late) = ramp_of(3, "[0,1,0,0,0.8,0.5,0,0.5,1,0,0,1]")?
+    assert n == 10
+    for at in [0.1f32, 0.3, 0.45, 0.7, 0.8, 0.95] { assert close(red_at(late, 10, at), 1.0 - red_at(early, 10, 1.0 - at), 0.001) }
+    for i in 1..10u64 { assert late[i * 4] > late[i * 4 - 4] && early[i * 4] > early[i * 4 - 4] }
+}
+
+priv fn close(a: f32, b: f32, by: f32) -> bool { (a - b).abs() <= by }
+
+priv fn red_at(ramp: Vec<f32>, stops: u64, at: f32) -> f32 {
+    let i: u64 = 1
+    while i + 1 < stops && ramp[i * 4] < at { i += 1 }
+    let u = (at - ramp[i * 4 - 4]) / (ramp[i * 4] - ramp[i * 4 - 4])
+    ramp[i * 4 - 3] + (ramp[i * 4 + 1] - ramp[i * 4 - 3]) * u
+}
+
+test "stops that are no midpoints, or in the middle, stay as they are" {
+    for k in ["[0,1,0,0,0.5,0.5,0,0.5,1,0,0,1]", "[0,1,0,0,0.2,0.6,0,0.4,1,0,0,1]"] { assert ramp_of(3, k)?.1.len() == 12 }
+    assert ramp_of(2, "[0,1,0,0,0.2,0.5,0,0.5]")?.0 == 2
+}
+
+test "opacity has midpoints of its own, and every key as many as the first" {
+    let (n, still) = ramp_of(2, "[0,1,0,0,1,0,0,1,0,1,0.3,0.5,1,0]")?
+    assert n == 2 && still.len() == 8 + 10 * 2
+    let c = with_shapes("{\"ty\":\"gf\",\"g\":{\"p\":3,\"k\":{\"k\":[{\"t\":0,\"s\":[0,1,0,0,0.2,0.5,0,0.5,1,0,0,1]},{\"t\":9,\"s\":[0,1,1,1,0.5,0.5,0.5,0.5,1,0,0,0]}]}}}")?
+    let g = c.gradients[0]
+    assert g.color_stops == 10 && g.ramp.dims == 40 && g.ramp.keys.len == 2
+    // In the middle the curve is a line.
+    let to = c.keys[g.ramp.keys.at].to
+    for i in 0..10u32 { assert close(c.nums[to + i * 4] + c.nums[to + i * 4 + 1], 1.0, 0.001) }
+}

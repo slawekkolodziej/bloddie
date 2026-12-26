@@ -1,0 +1,130 @@
+namespace eval
+
+// Layers that a camera sees at an angle. In the module `dlist.WARP`.
+
+/// How much more a layer is magnified before the warp, so that its near end stays sharp.
+priv const MAX_GROWTH: f32 = 2.0
+
+/// Draws a layer that camera `cam` sees. If one end is nearer than the other, it is drawn flat by `m`, the affine
+/// map closest to the perspective one, and the picture is then warped into perspective.
+@inline(never)
+@overflow(wrap)
+priv fn in_perspective(mut ev: Evaluator, mut c: Chain, mut comp: model.Comp, index: u64, cam: Camera, m: geom.Mat, scene: Scene, mut out: dlist.List) {
+    let l = comp.layers[index]
+    let to_device = lens(cam, world(mut ev, comp, index, scene), scene.view)
+    let back = inverse(to_device)
+    if (to_device[6].abs() + to_device[7].abs()) * 1e6 < cam.zoom || !(back[0].is_finite() && back[4].is_finite() && back[8].is_finite()) {
+        shown(mut ev, mut c, mut comp, l, m, scene, mut out)
+        return
+    }
+    let .Some(inv) = m.invert() else { return }
+    let clip = scene.clip
+    let used = seen_through(after(m, back), clip, 0.1).intersect(clip.inflate(2.0 * geom.max(clip.x1 - clip.x0, clip.y1 - clip.y0)))
+    let size = size_of(comp, l)
+    if !(l.kind is .Shape { .. } || l.kind is .Text { .. }) { used = used.intersect(placed_rect(m, 0.0, 0.0, size.x, size.y)) }
+    if used.is_empty() { return }
+
+    let ahead = before(to_device, inv)
+    let grow = geom.clamp(magnified(ahead, used), 1.0, MAX_GROWTH)
+    let larger = geom.Mat { a: grow, d: grow, ..geom.IDENTITY }
+    let flat = larger.mul(m)
+    let around = pixels(geom.Rect { x0: used.x0 * grow, y0: used.y0 * grow, x1: used.x1 * grow, y1: used.y1 * grow })
+    shown(mut ev, mut c, mut comp, l, flat, Scene { view: larger.mul(scene.view), clip: around, ..scene }, mut out)
+    if out.ops.len() == c.start { return }
+
+    let r = c.settle(mut out)
+    c.clip = clip
+    let to = seen_through(before(to_device, flat.invert().unwrap_or(inv)), r, 0.001)
+    if to.is_empty() {
+        c.vanish(mut out)
+        return
+    }
+    let _ = clipped(mut ev, clip, to)
+    warp(mut c, .Pin, flat, 1.0, before(back, flat), to, mut out)
+}
+
+/// Row-major map from the plane of a layer at `world` to device space, by way of `view`. Dividing by the last row,
+/// which is the depth, makes the perspective.
+priv fn lens(cam: Camera, world: Space, view: geom.Mat) -> [f32; 9] {
+    let m = then(cam.view, world)
+    let to_comp = [
+        cam.zoom * m.xx + cam.cx * m.xz, cam.zoom * m.yx + cam.cx * m.yz, cam.zoom * m.tx + cam.cx * m.tz
+        cam.zoom * m.xy + cam.cy * m.xz, cam.zoom * m.yy + cam.cy * m.yz, cam.zoom * m.ty + cam.cy * m.tz
+        m.xz, m.yz, m.tz
+    ]
+    after(view, to_comp)
+}
+
+/// `h`, then `m`.
+@overflow(wrap)
+priv fn after(m: geom.Mat, h: [f32; 9]) -> [f32; 9] {
+    let r = h
+    for i in 0u64..3 {
+        r[i] = m.a * h[i] + m.c * h[i + 3] + m.tx * h[i + 6]
+        r[i + 3] = m.b * h[i] + m.d * h[i + 3] + m.ty * h[i + 6]
+    }
+    r
+}
+
+/// `m`, then `h`.
+@overflow(wrap)
+priv fn before(h: [f32; 9], m: geom.Mat) -> [f32; 9] {
+    let r = h
+    for i in 0u64..3 {
+        let (x, y) = (h[i * 3], h[i * 3 + 1])
+        r[i * 3] = x * m.a + y * m.b
+        r[i * 3 + 1] = x * m.c + y * m.d
+        r[i * 3 + 2] = x * m.tx + y * m.ty + h[i * 3 + 2]
+    }
+    r
+}
+
+priv fn det_of(h: [f32; 9]) -> f32 {
+    h[0] * (h[4] * h[8] - h[5] * h[7]) + h[1] * (h[5] * h[6] - h[3] * h[8]) + h[2] * (h[3] * h[7] - h[4] * h[6])
+}
+
+/// Not finite when the plane is seen from its edge.
+priv fn inverse(h: [f32; 9]) -> [f32; 9] {
+    let k = 1.0 / det_of(h)
+    [
+        (h[4] * h[8] - h[5] * h[7]) * k, (h[2] * h[7] - h[1] * h[8]) * k, (h[1] * h[5] - h[2] * h[4]) * k
+        (h[5] * h[6] - h[3] * h[8]) * k, (h[0] * h[8] - h[2] * h[6]) * k, (h[2] * h[3] - h[0] * h[5]) * k
+        (h[3] * h[7] - h[4] * h[6]) * k, (h[1] * h[6] - h[0] * h[7]) * k, (h[0] * h[4] - h[1] * h[3]) * k
+    ]
+}
+
+/// The most that `h` magnifies any part of `r`.
+priv fn magnified(h: [f32; 9], r: geom.Rect) -> f32 {
+    let w = geom.min(geom.min(h[6] * r.x0, h[6] * r.x1) + geom.min(h[7] * r.y0, h[7] * r.y1) + h[8], HUGE)
+    if w > 0.0 { (det_of(h).abs() / (w * w * w)).sqrt() } else { HUGE }
+}
+
+/// The box around `r` mapped by `h`, without the part whose last row is below `least` of the largest: close to the
+/// horizon one way, close to the camera the other way.
+@overflow(wrap)
+priv fn seen_through(h: [f32; 9], r: geom.Rect, least: f32) -> geom.Rect {
+    let xs = [r.x0, r.x1, r.x1, r.x0]
+    let ys = [r.y0, r.y0, r.y1, r.y1]
+    let ws = [0.0f32; 4]
+    let most: f32 = 0.0
+    for i in 0u64..4 {
+        ws[i] = h[6] * xs[i] + h[7] * ys[i] + h[8]
+        most = geom.max(most, ws[i])
+    }
+    let cut = most * least
+    let box = geom.NOWHERE
+    if !(cut > 0.0) { return box }
+    for i in 0u64..4 {
+        let j = (i + 1) % 4
+        // Where this side crosses the cut, if it does.
+        let u = if (ws[i] > cut) != (ws[j] > cut) { (cut - ws[i]) / (ws[j] - ws[i]) } else { 0.0 }
+        for k in [0.0f32, u] {
+            let (x, y) = (xs[i] + (xs[j] - xs[i]) * k, ys[i] + (ys[j] - ys[i]) * k)
+            let w = h[6] * x + h[7] * y + h[8]
+            if w < cut * 0.999 { continue }
+            let p = geom.vec2((h[0] * x + h[1] * y + h[2]) / w, (h[3] * x + h[4] * y + h[5]) / w)
+            box = box.union(geom.Rect { x0: p.x, y0: p.y, x1: p.x, y1: p.y })
+        }
+    }
+    box
+}

@@ -15,14 +15,10 @@ priv fn layer(mut ev: Evaluator, mut comp: model.Comp, index: u64, scene: Scene,
     }
     let blend = blend_of(l.blend)
     let c = Chain.start(out)
-    if l.effects.len == 0 && l.styles.len == 0 {
-        c.open = masked(mut ev, mut comp, l, m, scene, mut out)
-        c.fx = out.fx.len()
-        if out.ops.len() == c.start { return }
-    } else {
-        affected(mut ev, mut c, mut comp, l, m, scene, mut out)
-        if out.ops.len() == c.start { return }
-    }
+    if l.three_d && scene.camera is .Some(cam) && has(ev, dlist.WARP) {
+        in_perspective(mut ev, mut c, mut comp, index, cam, m, scene, mut out)
+    } else { shown(mut ev, mut c, mut comp, l, m, scene, mut out) }
+    if out.ops.len() == c.start { return }
     let fx = c.pending(out)
     alpha *= c.alpha
     if l.matte != .None && l.matte_layer != model.NONE {
@@ -40,6 +36,14 @@ priv fn layer(mut ev: Evaluator, mut comp: model.Comp, index: u64, scene: Scene,
         return
     }
     emit(mut out, .Pop { alpha, blend, fx, bounds: clipped(mut ev, scene.clip, r) })
+}
+
+/// Draws the layer's content with its masks, effects and styles.
+priv fn shown(mut ev: Evaluator, mut c: Chain, mut comp: model.Comp, l: model.Layer, m: geom.Mat, scene: Scene, mut out: dlist.List) {
+    if l.effects.len == 0 && l.styles.len == 0 {
+        c.open = masked(mut ev, mut comp, l, m, scene, mut out)
+        c.fx = out.fx.len()
+    } else { affected(mut ev, mut c, mut comp, l, m, scene, mut out) }
 }
 
 /// Makes sure the ops since `start` sit in an open layer, and answers what it draws.

@@ -30,6 +30,9 @@ export const PREPARED = "prepared-by-lottie-web"
 
 export const EXPRESSION = "expression"
 
+/** A 3D layer or camera that moves along a curve. */
+export const PATH_IN_DEPTH = "path-in-depth"
+
 /** What a file exercises, as `kind` or `kind:detail` tags. */
 export function features(lottie: Lottie): string[] {
   const tags = new Set<string>()
@@ -50,6 +53,7 @@ function layerFeatures(layer: any, tags: Set<string>): void {
   if (layer.tp !== undefined) tags.add("matte-parent")
   if (layer.bm) tags.add(`blend:${BLEND[layer.bm] ?? layer.bm}`)
   if (layer.ddd) tags.add("3d")
+  if ((layer.ddd || layer.ty === 13) && isCurved(layer.ks?.p)) tags.add(PATH_IN_DEPTH)
   if (layer.ao) tags.add("auto-orient")
   if (layer.tm) tags.add("time-remap")
   if (layer.sr && layer.sr !== 1) tags.add("time-stretch")
@@ -85,6 +89,20 @@ function olderThan(version: string | undefined, limit: number[]): boolean {
   const at = limit.findIndex((n, i) => (parts?.[i] ?? n) !== n)
   return at >= 0 && parts![at] < limit[at]
 }
+
+/** Whether the tangents of a position lead off the straight lines between its keyframes. */
+function isCurved(position: any): boolean {
+  if (!position?.a || !Array.isArray(position.k)) return false
+  return position.k.some((key: any, i: number) => {
+    const end = key.e ?? position.k[i + 1]?.s
+    if (!key.s || !end || !key.to || !key.ti) return false
+    const way = end.map((x: number, axis: number) => x - key.s[axis])
+    const far = Math.hypot(...way)
+    return [key.to, key.ti].some((t) => (far ? Math.hypot(...cross(way, t)) > 0.01 * far * far : Math.hypot(...t) > 0))
+  })
+}
+
+const cross = ([a, b, c = 0]: number[], [x, y, z = 0]: number[]) => [b * z - c * y, c * x - a * z, a * y - b * x]
 
 function isZero(property: any): boolean {
   return !property.a && (Array.isArray(property.k) ? property.k.every((v: unknown) => v === 0) : !property.k)

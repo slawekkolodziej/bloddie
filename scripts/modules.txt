@@ -41,8 +41,8 @@ text   18.6 eval.text_layer engine.begin_text engine.read_want engine.take_glyph
 zip    6.9  parse.load_packed engine.embedded engine.drop_embedded engine.wear engine.unpack_file
 ? ^PK|\.lottie([?#]|$)
 
-# Rare effects: wipes, strokes along masks, gradients and those that move pixels.
-warp   9.2  eval.apply_mover eval.add_gradients raster.apply_warp raster.move_pixels
+# Rare effects: wipes, strokes along masks, gradients and those that move pixels, and layers in perspective.
+warp   10.2 eval.apply_mover eval.add_gradients eval.in_perspective raster.apply_warp raster.move_pixels
 ? "ty":\s*(8|2[267])\b|"ADBE (Ramp|Str|Lin|Ven|Cor|Tile|Bul)
 
 # After Effects expressions.

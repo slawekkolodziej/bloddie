@@ -10,3 +10,28 @@ test "power and arc_sine follow the exact functions" {
     for i in 0..101 { assert (arc_sine(i.to_f32() / 100.0) - (i.to_f32() / 100.0).asin()).abs() < 1.5e-4 }
     assert power(0.0, 2.0) == 0.0 && power(-1.0, 2.0) == 0.0 && power(std.f32.NAN, 1.0) == 0.0
 }
+
+test "exp2 follows the exact function, and stays finite" {
+    for i in -1200i32..1200 {
+        let x = i.to_f32() * 0.1037
+        let want = std.f32.exp2(x)
+        assert (exp2(x) - want).abs() <= want * 2e-6
+    }
+    assert exp2(0.0) == 1.0 && exp2(3.0) == 8.0 && exp2(1e9).is_finite() && exp2(-1e9) < 1e-30 && exp2(std.f32.NAN) < 1e-30
+}
+
+test "sin_cos follows the exact functions, and is finite for anything" {
+    for i in -4000i32..4000 {
+        let x = i.to_f32() * 0.37
+        let (s, c) = sin_cos(x)
+        assert (s - x.sin()).abs() < 1e-5 && (c - x.cos()).abs() < 1e-5
+    }
+    let (s, c) = sin_cos(0.0)
+    assert s == 0.0 && c == 1.0
+    let (s1, c1) = sin_cos(std.f32.PI * 0.5)
+    assert s1 == 1.0 && c1.abs() < 1e-7
+    for x in [1e9f32, -1e30, std.f32.INFINITY, std.f32.NAN] {
+        let (a, b) = sin_cos(x)
+        assert a.abs() <= 1.0 && b.abs() <= 1.0
+    }
+}

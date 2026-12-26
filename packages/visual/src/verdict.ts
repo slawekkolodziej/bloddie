@@ -1,6 +1,6 @@
 import { join } from "node:path"
 import type { CorpusFile, Shot } from "./corpus.ts"
-import { EXPRESSION, LEGACY_COLORS, PREPARED } from "./features.ts"
+import { EXPRESSION, LEGACY_COLORS, PATH_IN_DEPTH, PREPARED } from "./features.ts"
 import { ORACLES, type OracleName, type Renderer, RENDERERS, rendering, type Rendering } from "./oracles.ts"
 import { CORPUS, ensureDir, OUT } from "./paths.ts"
 import { type ScoreJob, type Scores, scoreAll } from "./score.ts"
@@ -136,9 +136,10 @@ function judge(file: CorpusFile, engine: Renderer | undefined, scored: Scored[])
 
 /**
  * Skottie reads the 0..255 colors of early exporters as 0..1 and draws everything white, adds the tangents of
- * prepared files to their vertices once more, and its web build runs no expressions.
+ * prepared files to their vertices once more, moves 3D layers and cameras in straight lines from key to key, and
+ * its web build runs no expressions.
  */
-const SKOTTIE_LACKS = [LEGACY_COLORS, PREPARED, EXPRESSION]
+const SKOTTIE_LACKS = [LEGACY_COLORS, PREPARED, EXPRESSION, PATH_IN_DEPTH]
 
 /** The oracles that may judge a file. */
 function trusted(file: CorpusFile, ink: Record<string, number>, ae: Record<string, Distance>): OracleName[] {

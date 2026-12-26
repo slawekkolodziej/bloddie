@@ -109,8 +109,8 @@ priv fn tangent(comp: model.Comp, k: model.Key, u: f32) -> geom.Vec2 {
 /// Rotations in degrees; X is applied last, the order After Effects uses.
 priv fn turn(rx: f32, ry: f32, rz: f32) -> Space {
     let k = std.f32.PI / 180.0
-    let (sx, cx) = (rx * k).sin_cos()
-    let (sy, cy) = (ry * k).sin_cos()
+    let (sx, cx) = geom.sin_cos(rx * k)
+    let (sy, cy) = geom.sin_cos(ry * k)
     let x = Space { yy: cx, yz: sx, zy: -sx, zz: cx, ..FLAT }
     let y = Space { xx: cy, xz: -sy, zx: sy, zz: cy, ..FLAT }
     then(then(x, y), lift(geom.Mat.rotation(rz)))
