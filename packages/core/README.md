@@ -29,6 +29,10 @@ If you add a feature, first add a page for it to `test/cases.ts`.
 | `src/early.ts` | The early downloads of `priority`. |
 | `src/element.ts` | `<bloddie-player>` with a still in it, in browsers. |
 | `src/vite.ts` | Imports in Vite, for Vite and Astro. |
+| `src/optimizer.ts` | `optimize()`, which does the same at runtime. `src/node.ts` and `src/isolate.ts` have what it needs in Node.js and on Cloudflare. |
+| `src/css.ts` | Decides if an animation can be CSS, for builds and for `optimize()`. |
+| `src/reach.ts`, `src/internet.ts` | Download files for `optimize()`, and only from allowed hosts. |
+| `src/cli.ts` | `npx bloddie optimize`. |
 
 `build.ts` makes `dist/`, next to `precompile.wasm` and the players of [packages/tiny](../tiny). `packages/release/build.ts` puts `dist/` into the published package once, for all adapters.
 `adapter.ts` writes their types.

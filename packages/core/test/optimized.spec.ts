@@ -144,3 +144,10 @@ test('a second player says what to do', async ({ page }) => {
   await page.waitForLoadState('networkidle')
   expect(first.wrong).toEqual([])
 })
+
+test('it plays with the Content-Security-Policy that the docs name', async ({ page }) => {
+  const policy = `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' data:">`
+  const { wrong } = await open(page, (await tag('a', 'red.json')) + (await tag('b', 'blue.json')), policy + PLAYER)
+  for (const [id, what] of [['a', 'red'], ['b', 'blue']] as const) await moves(page, id).then(() => shows(page, id, what))
+  expect(wrong).toEqual([])
+})

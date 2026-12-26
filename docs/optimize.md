@@ -1,17 +1,159 @@
-# Optimize animations on the fly
+# Optimize animations at runtime
 
-`bloddie/optimize` makes Lottie files smaller. Use it if your animations are not part of a build: they come from a CMS, from a bucket or from your users.
-With a bundler, use the [plugins](../packages/vite/README.md) instead. They do the same at build time.
+`bloddie/optimize` makes a small file of a Lottie animation, and an image of its first frame, the still. Use it if your animations are not part of a build: they come from a CMS, from a
+bucket or from your users. For files in your project, use the [plugins](../packages/vite/README.md) instead. They do the same at build time.
 
-There are three ways to use it:
-
-| You have | Use |
+| You have | Read |
 |---|---|
-| A few files on your computer | [The command line](#command-line) |
-| Files that you upload once, for example to S3 | [`optimize()`](#optimize-files-when-you-upload-them) |
-| Files that can change at any time, or URLs of other sites | [A service](#run-a-service) |
+| Pages that a server makes, for example with Next.js or Astro | [In your server's pages](#in-your-servers-pages) |
+| Files that you or your users upload | [When you upload a file](#when-you-upload-a-file) |
+| Files on your computer | [On the command line](#on-the-command-line) |
+| Pages without a server that makes them | [Build your own endpoint](#build-your-own-endpoint) |
 
-## Command line
+## In your server's pages
+
+Next.js, in a server component:
+
+```jsx
+import { optimize } from 'bloddie/optimize'
+import { Bloddie } from 'bloddie/react'
+
+// Next.js keeps the finished page, and makes it again in the background once an hour
+export const revalidate = 3600
+
+const how = { autoplay: true, loop: true }
+
+export default async function Page() {
+  const hero = await optimize('https://cms.example.com/hero.json', { allow: ['cms.example.com'], attributes: how })
+  return <Bloddie src={hero} {...how} style={{ width: 300 }} />
+}
+```
+
+Astro, with the [integration](../packages/astro/README.md):
+
+```astro
+---
+import Bloddie from 'bloddie/astro/Bloddie.astro'
+import { optimize } from 'bloddie/optimize'
+
+export const prerender = false
+
+const how = { autoplay: true, loop: true }
+const hero = await optimize('https://cms.example.com/hero.json', { allow: ['cms.example.com'], attributes: how })
+Astro.response.headers.set('Cache-Control', 'public, s-maxage=3600, stale-while-revalidate=86400')
+---
+<Bloddie src={hero} {...how} style="width: 300px" />
+```
+
+The still is in the HTML, so your visitors see it before any script runs. The page doesn't move when the animation starts.
+There are complete projects in [examples/nextjs](../examples/nextjs) and [examples/astro](../examples/astro).
+
+**Always cache the result.** Most files take less than a second to optimize, but some take 10 seconds or more. Cache the page, as above, or only the result:
+
+| You use | Cache the result with |
+|---|---|
+| Next.js | `revalidate` for the page, `unstable_cache` or `'use cache'` for the result |
+| Astro | A `Cache-Control` header for your CDN, or the page cache (ISR) of your adapter |
+| Something else | Any cache. The result is plain JSON |
+
+If you update `bloddie`, clear the cache, or make the version a part of its key. A new player may not play old files. It then keeps showing the still.
+
+### Other frameworks
+
+- The components for React, Vue and Svelte take the result as `src`.
+- Without a component, use `markup()`, and load the player in the page:
+
+```js
+import { markup } from 'bloddie/markup'
+
+const html = markup(hero, { autoplay: true, loop: true })
+```
+
+```js
+// In the browser
+import 'bloddie/optimized'
+```
+
+### Options
+
+| Option | What it does |
+|---|---|
+| `allow` | The hosts that files may come from, for example `['cms.example.com']`. Use `*.example.com` for all subdomains. You need it if you pass a URL |
+| `attributes` | How the page plays the animation, for example `{ loop: true }`. Pass the same to the component. Simple animations can then become CSS |
+| `put` | A function that saves a file and returns its URL, see [below](#save-large-files) |
+| `load` | A function that returns the bytes of a file next to the JSON, such as `images/a.png`. With a URL, `optimize()` downloads these files by itself |
+| `seconds` | The time limit. After that, the page gets the original animation. The default is 30 |
+
+You can pass a URL or the bytes of a file.
+
+### What you get
+
+| Field | What it is |
+|---|---|
+| `player` | `css`: the animation is CSS and needs no script. `compiled`: the small player plays it. `engine`: the full engine plays it |
+| `src` | The animation, as a `data:` URL or as the URL of a file |
+| `still`, `css` | The still, and the styles for it |
+| `width`, `height` | The size of the animation |
+| `problem` | Why the animation is not compiled, or what is missing |
+| `temporary` | `true` if there was not enough time. Don't cache this result for long |
+
+You don't have to look at `player`. The components and `bloddie/optimized` load what the animation needs.
+
+### Save large files
+
+Without `put`, everything goes into the HTML. This works for most animations: half of them have less than 3 KB. An animation with more than 40 KB doesn't go into the page:
+
+- If you passed a URL, the page loads the original file from there. The host has to allow this with the CORS header `Access-Control-Allow-Origin`.
+- If you passed bytes, you get an error.
+
+To avoid both, save the files yourself:
+
+```js
+const hero = await optimize(url, {
+  allow: ['cms.example.com'],
+  async put(name, data, type) {
+    await bucket.upload(name, data, { contentType: type, cacheControl: 'public, max-age=31536000, immutable' })
+    return `https://files.example.com/${name}`
+  },
+})
+```
+
+- The name changes with the content, so browsers can keep the file forever.
+- Files with less than 4 KB still go into the page.
+- If the files are on another host than the page, that host needs the CORS header.
+
+### If something goes wrong
+
+`optimize()` fails if it can't download the file, if the file is not an animation, or if `put` fails.
+
+- With `revalidate` in Next.js, visitors keep getting the last good page.
+- To show the original file instead, use `await optimize(url, options).catch(() => url)`.
+
+### Good to know
+
+- Next.js with webpack: the server only works in the folder where you built it. With Turbopack, the default, you can move it, also with `output: 'standalone'`.
+- In Next.js, don't add `bloddie` to `serverExternalPackages`. The React component doesn't work then.
+- With a Content-Security-Policy, allow `data:` in `connect-src` and `img-src`, `'unsafe-inline'` in `style-src`, and `'wasm-unsafe-eval'` in
+  `script-src`.
+- With a plugin for Vite, Rspack or webpack, a page can have imported animations and optimized ones. Then add `import 'bloddie/optimized'` before all other imports of `bloddie`.
+  Astro does this for you if your project calls `optimize()`.
+- An element can't change from a compiled animation to one for the engine, or back. Make a new element for that, in React with another `key`.
+
+## When you upload a file
+
+This is the simplest setup for files that don't change. Each file is optimized once, and your pages only read the result.
+
+```js
+const hero = await optimize(bytes, { put })
+await save('hero.json', JSON.stringify(hero))
+```
+
+Later, pass the parsed JSON to `<Bloddie src={hero} />` or `markup()`.
+In Astro, if such a page also has imported animations, add `<script>import 'bloddie/optimized'</script>` before the first animation.
+
+[examples/lambda](../examples/lambda) does this for every upload to an S3 bucket. It has a time limit of 60 seconds and one full CPU.
+
+## On the command line
 
 ```sh
 npx bloddie optimize hero.json
@@ -30,126 +172,52 @@ You can pass files, folders and URLs.
 | Option | What it does |
 |---|---|
 | `-o`, `--output` | The file or folder for the result. Without it, the new file goes next to the original |
-| `--format` | `lottie`, `compiled` or `svg`, see below |
-| `--serve 3000` | Starts a local server that optimizes the files of a folder on request |
+| `--format lottie` | The default. The same animation with smaller images. Any Lottie player can play it |
+| `--format compiled` | A small binary file. Only the Bloddie player can play it |
+| `--format svg` | The first frame as an image, for example for emails and link previews |
 
-If a file cannot be compiled, the table tells you why, and the exit code is 1.
+- **The large gain is in `compiled`**, which needs our player. In our test, half of the files got at least 57% smaller than the original after gzip.
+- `lottie` is the default because it works everywhere. A file without images stays as it is.
+- To play a compiled file, import `bloddie/optimized` in the page and use the URL of the file as `src` of `<bloddie-player>`. Compile the files again when you update `bloddie`.
+- If a file can't be compiled, the table tells you why, and the exit code is 1.
 
-## Formats
+## Build your own endpoint
 
-| Format | What you get | Who can play it |
-|---|---|---|
-| `lottie` (default) | The same animation with smaller images (WebP) | Any Lottie player |
-| `compiled` | A small binary file | The Bloddie player |
-| `svg` | The first frame as an image | `<img>`, emails, link previews |
-
-- **The large gain is in `compiled`**, which needs our player. In our test the median file got 57% smaller than the original after gzip.
-- `lottie` is the default because it works everywhere. It only makes images smaller. A file without images stays as it is.
-- Some animations cannot be compiled, for example those with a state machine. You get a Lottie file for them, and Bloddie plays it, too.
-
-## Optimize files when you upload them
-
-This is the simplest setup. Each file is compiled once, and you serve static files.
+If no server makes your pages, let a small function optimize the files:
 
 ```js
 import { optimize } from 'bloddie/optimize'
 
-const { data, type, extension, format, problem } = await optimize(bytes, { format: 'compiled' })
+export default {
+  async fetch(request) {
+    try {
+      const file = new URL(request.url).searchParams.get('file') ?? ''
+      const hero = await optimize(file, { allow: ['cms.example.com'], attributes: { autoplay: true, loop: true } })
+      return Response.json(hero, { headers: { 'Cache-Control': hero.temporary ? 'public, max-age=60' : 'public, s-maxage=86400' } })
+    } catch (error) {
+      return new Response(error.message, { status: 422 })
+    }
+  },
+}
 ```
 
-`data` has the new bytes, and `type` is the content type for them. If you asked for `compiled` and got `lottie`, `problem` says why.
+In the page, pass the JSON to `markup()`. [examples/endpoint](../examples/endpoint) has both parts.
 
-| Option | What it does |
+| Platform | What to know |
 |---|---|
-| `format` | `lottie` (default), `compiled` or `svg` |
-| `load` | A function that returns the bytes of a file next to the JSON, such as `images/a.png`. The images then become part of the result |
-| `seconds` | The time limit. After that, you get the original file and `temporary: true`. The default is 60 |
+| Cloudflare Workers | You need a paid plan, as the free one allows 10 ms of CPU time. Turn on the [cache for Workers](https://developers.cloudflare.com/workers/cache/), as in the example |
+| Vercel | It runs as a Node.js function, not at the edge |
+| Others | You need Node.js 20 or newer, or Bun or Deno |
 
-[examples/lambda](../examples/lambda) does this for every upload to an S3 bucket.
+- Anybody can ask your endpoint for any file on the allowed hosts. Add a rate limit on your platform if you need one.
+- Caches keep the answers for everybody. Don't use it for files that only some visitors may see.
+- On Cloudflare, `optimize()` can't stop a file that takes too long. Cloudflare ends the request and sends its own error page. Images with more than 2 million pixels stay as
+  they are.
 
-## Run a service
+## Security
 
-`createOptimizer` returns a function that takes a `Request` and returns a `Response`. This works with Cloudflare Workers, Vercel, Next.js, Hono, Deno and Bun.
-
-```js
-import { createOptimizer } from 'bloddie/optimize'
-
-export default { fetch: createOptimizer({ allow: ['cdn.example.com'] }) }
-```
-
-Then ask for a file:
-
-```
-https://optimize.example.com/?file=https://cdn.example.com/hero.json
-```
-
-Say where files come from. You need exactly one of these two options:
-
-| Option | What it does |
-|---|---|
-| `allow` | A list of hosts. `file` is then a URL on one of them. Use `*.example.com` for all subdomains |
-| `load` | Your own function, `async (file, request) => bytes`. `file` can be any name, for example a key in a bucket. Return `null` if there is no such file |
-| `store` | Optional. An object with `get(key)` and `put(key, value)` that keeps results, for example in a bucket |
-| `seconds` | Optional time limit for a request. Keep it below the limit of your platform. The default is 25 |
-
-Caches keep the answers for everybody. Do not use the service for files that only some visitors may see.
-
-### Play the result
-
-Load the player from a CDN, or copy the `dist` folder of the package to your site:
-
-```html
-<script type="module" src="https://cdn.jsdelivr.net/npm/bloddie/dist/compiled.js"></script>
-
-<bloddie-player src="https://optimize.example.com/?file=https://cdn.example.com/hero.json" autoplay loop></bloddie-player>
-```
-
-This player asks for the compiled file by itself. If the service sends a Lottie file instead, the player loads the full engine and plays that.
-
-- Load `compiled.js` as a file, not with an `import` in your bundle. Bundlers do not know which files belong to it.
-- The page downloads 75 KB for this player, instead of 91 KB for the normal one.
-- For sound or a state machine, add the `sound` or `state-machine` attribute. The player then asks for the Lottie file.
-
-Other players, such as lottie-web, can use the same URL. They get a Lottie file.
-
-### Parameters
-
-| Parameter | Value |
-|---|---|
-| `file` | The file to optimize |
-| `format` | `lottie` (default), `compiled` or `svg` |
-| `v` | The format version of the player. Needed with `compiled`; our player adds it |
-
-The service refuses all other parameters.
-
-### Caching
-
-- Browsers keep an answer for a day. Your CDN keeps it for a year.
-- **If you change a file, give it a new name or clear your CDN cache.** Otherwise visitors get the old one.
-- On Cloudflare Workers, every deployment clears the cache. You can also clear it from your code with
-  [`ctx.cache.purge()`](https://developers.cloudflare.com/workers/cache/purge/).
-- Errors and temporary answers are kept for a minute.
-- You can update the service and your pages in any order. A page with an older player gets Lottie files until both match.
-- The `x-bloddie` header says what you got, for example `compiled` or `lottie; not compiled: it has too many parts`.
-
-### Platforms
-
-| Platform | Example | What to know |
-|---|---|---|
-| Cloudflare Workers | [examples/cloudflare](../examples/cloudflare) | You need a paid plan, as the free one allows 10 ms of CPU time |
-| Vercel | [examples/vercel](../examples/vercel) | Runs as a Node.js function, not at the edge |
-| AWS Lambda | [examples/lambda](../examples/lambda) | Put CloudFront in front, so that results are cached |
-
-Most files take less than a second, and 9 of 10 take less than about 2 seconds. A few large ones take 10 to 20 seconds.
-
-On Cloudflare, `optimize` cannot stop a file that takes too long. Cloudflare stops the request instead and sends its own error page. Images with more than 2 million pixels
-stay as they are there.
-
-### Security
-
-- Only `https` URLs on the hosts from your list are loaded. Each redirect is checked again.
-- Private and local addresses are refused.
+- `optimize()` only loads `https` URLs on the hosts in `allow`. It checks each redirect again.
+- It refuses private and local addresses.
 - A file and its images can have 16 MB together, and 64 MB unpacked.
-- Only real animations are sent on. HTML and other files get an error.
-- Cookies and headers of your visitors are not sent to the host of the file.
-- Anybody can ask your service for any file on the allowed hosts. Add a rate limit on your platform if you need one.
+- HTML and other files that are not animations give an error.
+- Files of strangers can't add scripts to your page.

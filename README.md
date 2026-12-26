@@ -67,6 +67,13 @@ Set the size with CSS, as for an image.
 | [`bloddie/element`](packages/player) | The `<bloddie-player>` tag |
 | [`bloddie`](packages/player#control-an-animation-from-a-script) | The player for scripts, on your own canvas |
 
+**4. For animations from a CMS or from your users:**
+
+| | |
+|---|---|
+| [`bloddie/optimize`](docs/optimize.md) | Optimizes a file on your server, for example in Next.js or Astro |
+| [`npx bloddie optimize`](docs/optimize.md#on-the-command-line) | The same for files on your computer |
+
 ## What it plays
 
 Most of what After Effects can export to Lottie, with expressions, effects, text and sound. In `.lottie` files, themes and state machines work, too. 3D with cameras is not reliable yet.

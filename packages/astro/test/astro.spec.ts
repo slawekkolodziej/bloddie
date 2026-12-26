@@ -343,3 +343,18 @@ test('what optimize() gives plays on pages made on demand and before, next to im
     }
   })
 })
+
+test('results that were stored before play next to imports, when the page brings the player for both first', async ({ page: tab }) => {
+  const { optimize } = await import('bloddie/optimize')
+  const stored = await optimize(readFileSync(join(import.meta.dirname, '../example/src/orbit.json')))
+  const { root } = await built('stored', {
+    index: page(`import line from '../anim/line.json?bloddie'\nexport const prerender = false\nconst stored = ${JSON.stringify(stored)}`, `<script>import 'bloddie/optimized'</script><Bloddie id="line" src={line} ${play} /><Bloddie id="stored" src={stored} ${play} />`),
+  }, { adapter: node({ mode: 'standalone' }) })
+  await running(root, async (url) => {
+    const wrong: string[] = []
+    tab.on('console', (message) => message.type() === 'error' && !/favicon/.test(message.location().url) && wrong.push(message.text()))
+    await tab.goto(url)
+    for (const id of ['line', 'stored']) await tab.locator(`#${id}`).evaluate((it: any) => customElements.whenDefined('bloddie-player').then(() => new Promise((done) => { const seen = new Set(); it.scrollIntoView(); it.player.on('frame', (frame: number) => seen.add(frame).size > 3 && done(true)) })))
+    expect(wrong).toEqual([])
+  })
+})

@@ -174,6 +174,8 @@ const worker = new Miniflare(convertV4MiniflareOptions({
   compatibilityDate: '2026-12-01', host: '127.0.0.1', port: 0,
   outboundService: ({ url }) => (url === 'https://cdn.jsdelivr.net/hero.json' ? new Response(readFileSync('hero.json')) : new Response('no', { status: 404 })),
 }))
+// It would go on without this one.
+process.on('SIGTERM', () => worker.dispose().then(() => process.exit()))
 console.log(String(await worker.ready))
 `
 /** The same in Node. The image takes a codec from a file of its own. */

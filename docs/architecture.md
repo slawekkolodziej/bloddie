@@ -65,6 +65,8 @@ them too.
   sound. The methods of `Player` stay, and `stateMachineStart()` tells the developer what to write instead.
 - Files with images get a worker that also plays them before all images have arrived
   ([0006](decisions/0006-images-while-playing.md)).
+- `bloddie/optimized` has the page's side of the player twice, for compiled files and for the engine. The components without
+  a plugin load it ([0010](decisions/0010-optimize.md)).
 
 ### Components
 
