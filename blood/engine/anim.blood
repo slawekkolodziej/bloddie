@@ -91,9 +91,8 @@ pub fn Anim.evaluate(mut a: Anim, mut s: Shared) {
 @inline(never)
 pub fn Anim.list_at(mut a: Anim, mut s: Shared, frame: f32) {
     std.mem.swap(mut a.script, mut s.evaluator.script)
-    s.evaluator.over = a.surface.over
+    s.list.over = a.surface.over
     s.evaluator.frame(mut a.comp, frame, a.mat, a.width, a.height, mut s.list)
-    a.surface.over = s.evaluator.over
     std.mem.swap(mut a.script, mut s.evaluator.script)
 }
 

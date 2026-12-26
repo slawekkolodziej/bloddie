@@ -242,13 +242,15 @@ priv fn scene_of(all: model.Comp, known: Vec<f32>, care: Care, mut work: f32, mu
     let stage = flat.Stage.new(model.Comp { images: tints.every(), ..comp.clone() })
     stage.finer(care.exact)
     if care.literal { stage.cut_each() }
+    let over: u32 = 0
     let fits = draw_all(mut ev, mut comp, mut tints, times_of(comp, move frames, gap), gap) { t, l =>
         work += 200.0 + (l.path.pts.len() + l.nums.len()).to_f32()
         stage.add(t, l)
+        over |= l.over
         stage.size() <= MOST_BYTES
     }
     if !fits { fail flat.Unfit { reason: "it is too large to compare all frames" } }
-    if ev.over != 0 { fail flat.Unfit { reason: OVER } }
+    if over != 0 { fail flat.Unfit { reason: OVER } }
     if ev.lacking(0) is .Some(_) { fail flat.Unfit { reason: LATE } }
     flat.compile(comp, move stage, comp.out_point)?
 }

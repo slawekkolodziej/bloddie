@@ -10,9 +10,6 @@ pub struct Evaluator {
     priv lent: Vec<u32>
     /// Identifies one visit of one composition's layer list; see [[World]].
     priv visit: u64
-    /// Not 0 once part of a frame was left out, as it would have taken too long. The room for the next is halved so many
-    /// times, until whoever draws something else resets this.
-    pub over: u32
     /// Something drawn since this was last cleared crossed its clip.
     priv spilled: bool
 
@@ -74,7 +71,7 @@ priv const MAX_DEPTH: u32 = 32
 
 pub fn Evaluator.new() -> Evaluator {
     Evaluator {
-        worlds: [], chain: [], lent: [], visit: 0, over: 0, spilled: false
+        worlds: [], chain: [], lent: [], visit: 0, spilled: false
         geo: geom.Path.new(), items: [], draws: [], uses: [], cuts: [], trail: [], trails: []
         src: geom.Path.new(), dst: geom.Path.new(), next: geom.Path.new(), work: geom.Scratch.new()
         memo: new_memo(), ramp: [], pattern: [], modules: dlist.ALL_MODULES, letters: [], script: expr.Script.new()
@@ -84,7 +81,7 @@ pub fn Evaluator.new() -> Evaluator {
 /// Replaces `out` with `comp` at `frame`. `view` maps composition units to device pixels.
 pub fn Evaluator.frame(mut ev: Evaluator, mut comp: model.Comp, frame: f32, view: geom.Mat, width: u32, height: u32, mut out: dlist.List) {
     out.begin(width, height)
-    ev.work.room = BUDGET >> ev.over
+    ev.work.room = BUDGET >> out.over
     ev.spilled = false
     ev.worlds.reserve(comp.layers.len())
     while ev.worlds.len() < comp.layers.len() { ev.worlds.push(World { visit: 0, space: FLAT }) }
@@ -93,7 +90,7 @@ pub fn Evaluator.frame(mut ev: Evaluator, mut comp: model.Comp, frame: f32, view
     let clip = if is_plain(ev) { WHOLE } else if is_beyond(ev) { canvas.inflate(FAR) } else { canvas }
     let scene = Scene { view, clip, t: frame, depth: 0, visit: 0, camera: .None }
     composition(mut ev, mut comp, 0, comp.width, comp.height, scene, mut out)
-    if ev.work.room == 0 { ev.over = geom.STRAIN }
+    if ev.work.room == 0 { out.over = geom.STRAIN }
 }
 
 @inline

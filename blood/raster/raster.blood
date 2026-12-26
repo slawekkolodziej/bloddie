@@ -177,7 +177,7 @@ priv fn draw_parts(mut r: Renderer, mut s: Surface, list: dlist.List, mut px: [u
         let _ = replay(mut r.scratch, list, s.images, from, clip, mut px, canvas, mut touched)
         if base == NO_OP { each_row(mut px, canvas, touched, .Finish) }
     }
-    s.over |= r.scratch.full | if r.scratch.scan.room == 0 { geom.STRAIN } else { 0 }
+    s.over = list.over | r.scratch.full | if r.scratch.scan.room == 0 { geom.STRAIN } else { 0 }
     area
 }
 
