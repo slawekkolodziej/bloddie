@@ -9,62 +9,58 @@ priv fn path_of(mut w: Work, f: File, i: u32) -> u32 fails { Unfit } {
     p
 }
 
-priv fn box(mut w: Work, x: u32, y: u32, wide: u32, high: u32, round: [u32]) -> u32 {
-    let (x1, y1) = (w.b.math(prog.ADD, x, wide), w.b.math(prog.ADD, y, high))
+priv fn box(mut w: Work, x: u32, y: u32, x1: u32, y1: u32, round: [u32]) -> u32 {
     w.b.outline(true, [0, x, y, round[0], 0, x1, y, round[1], 0, x1, y1, round[2], 0, x, y1, round[3]])
 }
 
+/// Along one side of a figure: how long that is, and which part of it is the origin.
+@derive(Copy)
+pub struct Side { pub len: u32, pub origin: u32 }
+/// The place that is a part of the way along it. As origins hardly ever change, that is a single operation.
+priv fn Side.at(s: Side, mut w: Work, part: u32) -> u32 { let k = w.b.math(prog.SUB, part, s.origin); w.b.math(prog.MUL, s.len, k) }
+pub fn Side.to(s: Side, mut w: Work, part: f32) -> u32 { let k = w.b.number(part); s.at(mut w, k) }
+
 /// Rectangles and the like, from their size and where in it their origin is.
 priv fn figure(mut w: Work, f: File, i: u32) -> u32 fails { Unfit } {
-    let (wide, high) = (reg(mut w, f, i, WIDTH), reg(mut w, f, i, HEIGHT))
-    let (ox, oy) = (reg(mut w, f, i, ORIGIN_X), reg(mut w, f, i, ORIGIN_Y))
-    let (dx, dy) = (w.b.math(prog.MUL, ox, wide), w.b.math(prog.MUL, oy, high))
-    let (x, y) = (w.b.math(prog.SUB, w.zero, dx), w.b.math(prog.SUB, w.zero, dy))
-    let half = w.b.number(0.5)
+    let across = Side { len: reg(mut w, f, i, WIDTH), origin: reg(mut w, f, i, ORIGIN_X) }
+    let down = Side { len: reg(mut w, f, i, HEIGHT), origin: reg(mut w, f, i, ORIGIN_Y) }
+    let (x0, x1, y0, y1) = (across.to(mut w, 0.0), across.to(mut w, 1.0), down.to(mut w, 0.0), down.to(mut w, 1.0))
     match f.nodes[i].class {
         .Rect => {
             let linked = set_in(w, f, i, LINKED) != 0
             let round = [reg(mut w, f, i, RADIUS); 4]
             if !linked { for k in 1..4u32 { round[k] = reg(mut w, f, i, RADIUS + k) } }
-            return box(mut w, x, y, wide, high, round)
+            return box(mut w, x0, y0, x1, y1, round)
         }
         .Triangle => {
-            let middle = w.b.math(prog.MUL, wide, half)
-            let (top, x1, y1) = (w.b.math(prog.ADD, x, middle), w.b.math(prog.ADD, x, wide), w.b.math(prog.ADD, y, high))
-            return w.b.outline(true, [0, top, y, w.zero, 0, x1, y1, w.zero, 0, x, y1, w.zero])
+            let top = across.to(mut w, 0.5)
+            return w.b.outline(true, [0, top, y0, w.zero, 0, x1, y1, w.zero, 0, x0, y1, w.zero])
+        }
+        .Ellipse => {
+            let (a, b) = (0.5 - 0.5 * ROUND, 0.5 + 0.5 * ROUND)
+            let (cx, cy, a0, a1, b0, b1) = (across.to(mut w, 0.5), down.to(mut w, 0.5), across.to(mut w, a), across.to(mut w, b), down.to(mut w, a), down.to(mut w, b))
+            return w.b.outline(true, [1, cx, y0, a0, y0, a1, y0, 1, x1, cy, x1, b0, x1, b1, 1, cx, y1, a1, y1, a0, y1, 1, x0, cy, x0, b1, x0, b0])
         }
         _ => {}
-    }
-    let (rx, ry) = (w.b.math(prog.MUL, wide, half), w.b.math(prog.MUL, high, half))
-    let (cx, cy) = (w.b.math(prog.ADD, x, rx), w.b.math(prog.ADD, y, ry))
-    if f.nodes[i].class == .Ellipse {
-        let k = w.b.number(ROUND)
-        let (kx, ky) = (w.b.math(prog.MUL, rx, k), w.b.math(prog.MUL, ry, k))
-        let (x0, x1, y0, y1) = (w.b.math(prog.SUB, cx, rx), w.b.math(prog.ADD, cx, rx), w.b.math(prog.SUB, cy, ry), w.b.math(prog.ADD, cy, ry))
-        let (a0, a1, b0, b1) = (w.b.math(prog.SUB, cx, kx), w.b.math(prog.ADD, cx, kx), w.b.math(prog.SUB, cy, ky), w.b.math(prog.ADD, cy, ky))
-        return w.b.outline(true, [1, cx, y0, a0, y0, a1, y0, 1, x1, cy, x1, b0, x1, b1, 1, cx, y1, a1, y1, a0, y1, 1, x0, cy, x0, b1, x0, b0])
     }
     let .Some(count) = fixed(w, f, i, POINTS) else { fail Unfit { reason: "a polygon gets other corners" } }
     if count.to_f32() > MOST_POINTS { fail Unfit { reason: "a polygon has too many corners" } }
     let round = reg(mut w, f, i, RADIUS)
     let star = f.nodes[i].class == .Star
-    let (ix, iy) = (rx, ry)
-    if star {
-        let inner = reg(mut w, f, i, INNER)
-        ix = w.b.math(prog.MUL, rx, inner)
-        iy = w.b.math(prog.MUL, ry, inner)
-    }
+    let inner = if star { reg(mut w, f, i, INNER) } else { w.one }
+    let half = w.b.number(0.5)
     let all: Vec<u32> = []
     let n = if star { count * 2 } else { count }
     for k in 0..n {
         let angle = std.f32.TAU * k.to_f32() / n.to_f32() - std.f32.HALF_PI
         let (s, c) = angle.sin_cos()
-        let (c, s) = (w.b.number(c), w.b.number(s))
-        let inward = star && k % 2 == 1
-        let (px, py) = (w.b.math(prog.MUL, if inward { ix } else { rx }, c), w.b.math(prog.MUL, if inward { iy } else { ry }, s))
         all.push(0)
-        all.push(w.b.math(prog.ADD, cx, px))
-        all.push(w.b.math(prog.ADD, cy, py))
+        for (side, x) in [(across, c), (down, s)] {
+            let far = w.b.number(x * 0.5)
+            if star && k % 2 == 1 { far = w.b.math(prog.MUL, far, inner) }
+            let part = w.b.math(prog.ADD, half, far)
+            all.push(side.at(mut w, part))
+        }
         all.push(round)
     }
     w.b.outline(true, all)

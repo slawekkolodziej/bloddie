@@ -94,6 +94,7 @@ pub fn Builder.math(mut b: Builder, op: u32, x: u32, y: u32) -> u32 {
     if op == MUL || op == FADE {
         if b.is_fixed(y) && b.p.regs[y] == one { return x }
         if op == MUL && b.is_fixed(x) && b.p.regs[x] == one { return y }
+        if op == MUL && (b.is_never(x) || b.is_never(y)) { return b.constant(0) }
     }
     if op == ADD || op == SUB {
         if b.is_fixed(y) && b.p.regs[y] == 0 { return x }
