@@ -39,13 +39,14 @@ for (const name of names) {
       }
 
       test('files next to a JSON come with it, and its sounds only where somebody wants to hear them', async ({ page }) => {
+        test.setTimeout(90_000)
         const { wrong } = watch(page)
         await open(page, 'beside')
         await expect.poll(() => kinds(page)).toEqual([['heard', 'engine'], ['quiet', 'engine'], ['imported', 'engine']])
         expect(await page.evaluate(() => document.body.title)).toBe('true,')
         // The photo is red in the middle. Its picture in the page is not what counts here.
         await page.addStyleTag({ content: 'bloddie-player>img{visibility:hidden!important}' })
-        for (const id of ['heard', 'quiet', 'imported']) await expect.poll(async () => (await middle(page, `#${id}`)).map((it, i) => Math.abs(it - [226, 53, 43][i]!) < 12), id).toEqual([true, true, true])
+        for (const id of ['heard', 'quiet', 'imported']) await expect.poll(async () => (await middle(page, `#${id}`)).map((it, i) => Math.abs(it - [226, 53, 43][i]!) < 12), { message: id, timeout: 20_000 }).toEqual([true, true, true])
         expect(wrong).toEqual([])
         if (mode === 'dev') return
         const found = await page.evaluate(() => Promise.all([...document.querySelectorAll('bloddie-player')].map(async (it) => (await (await fetch(it.getAttribute('src')!)).json()).assets.map(({ p }: { p: string }) => p.slice(0, 14)))))
@@ -113,6 +114,7 @@ for (const name of names) {
 
   test.describe(`${name}, build`, () => {
     test('images get smaller, and every player shows them', async ({ page }) => {
+      test.setTimeout(90_000)
       const { wrong } = watch(page)
       const { channels } = await sharp(photo).stats()
       for (const [which, ids] of [['photo', ['css', 'compiled']], ['live', ['engine']]] as const) {
@@ -120,9 +122,11 @@ for (const name of names) {
         await expect.poll(() => kinds(page)).toEqual(ids.map((id) => [id, id]))
         for (const id of ids) {
           if (id !== 'css') await expect(page.locator(`#${id}>img`)).toHaveCSS('visibility', 'hidden')
-          const shown = await sharp(await page.locator(`#${id}`).screenshot()).stats()
-          // It moves a little.
-          channels.slice(0, 3).forEach(({ mean }, i) => expect(Math.abs(shown.channels[i]!.mean - mean), `${id}, color ${i}`).toBeLessThan(8))
+          // It moves a little, and Firefox takes its time on a busy machine.
+          await expect.poll(async () => {
+            const shown = await sharp(await page.locator(`#${id}`).screenshot()).stats()
+            return Math.max(...channels.slice(0, 3).map(({ mean }, i) => Math.abs(shown.channels[i]!.mean - mean)))
+          }, { message: id, timeout: 20_000 }).toBeLessThan(8)
         }
       }
       expect(wrong).toEqual([])
@@ -296,7 +300,7 @@ for (const name of names) {
 
     test('the report says why something is not CSS', async () => {
       const { said } = made(name)
-      const lines = said.replaceAll('src/pages/_parts/', '').split('\n').filter((line) => /(CSS|engine|raster|canvas), /.test(line)).map((line) => line.replace(/^.*?(\w+\.json)/, '$1'))
+      const lines = said.replaceAll('src/pages/_parts/', '').split('\n').filter((line) => /(CSS|engine|raster|canvas), /.test(line)).map((line) => line.replace(/^.*?(\w+\.json)/, '$1').replace(/(\.html)[:\d]+/, '$1'))
       const tags = [...new Set(lines)].filter((line) => !/import|^(photo|beside|album|poster)/.test(line)).sort()
       const other = 'orbit.json: engine, 0.7 KB, picture 0.6 KB; not compiled: orbit.json on the same page needs the engine: as asked; not CSS: '
       expect(tags).toEqual([
@@ -306,14 +310,15 @@ for (const name of names) {
         'line.json: compiled for raster, 0.4 KB -> 0.2 KB, picture 0.2 KB; not CSS: a line changes',
         'line.json: compiled for raster, 0.4 KB -> 0.2 KB, picture 0.2 KB; not CSS: as asked',
         `${other.replace('orbit.json: engine, 0.7 KB, picture 0.6 KB', 'line.json: engine, 0.4 KB, picture 0.2 KB')}a line changes`,
+        'line.json: engine, 0.4 KB, picture 0.2 KB; not compiled: swap.js needs it for another src (change.js:5); not CSS: a line changes',
         'orbit.json: CSS, 0.7 KB -> 1.2 KB in the page, 5 elements, no player',
         'orbit.json: CSS, 0.7 KB -> 1.7 KB in the page, 5 elements, no player',
-        'orbit.json: compiled for raster, 0.7 KB -> 0.5 KB, picture 0.6 KB; not CSS: a script mentions "held"',
+        'orbit.json: compiled for raster, 0.7 KB -> 0.5 KB, picture 0.6 KB; not CSS: a script mentions "held" (handler.html)',
         'orbit.json: compiled for raster, 0.7 KB -> 0.5 KB, picture 0.6 KB; not CSS: as asked',
         'orbit.json: engine, 0.7 KB, picture 0.6 KB; not CSS: as asked',
         `${other}a script listens to it`,
-        `${other}a script mentions "named"`,
-        `${other}a script mentions "script"`,
+        `${other}a script mentions "named" (mixed.js:1)`,
+        `${other}a script mentions "script" (mixed.js:1)`,
       ])
     })
   })

@@ -34,6 +34,9 @@ importers:
       bloddie:
         specifier: workspace:*
         version: link:../player
+      lottie-web:
+        specifier: 5.13.0
+        version: 5.13.0
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -215,6 +218,9 @@ importers:
       html-webpack-plugin:
         specifier: 5.6.8
         version: 5.6.8(@rspack/core@2.3.7(@swc/helpers@0.5.24))(webpack@5.114.2(clean-css@5.3.3)(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@6.1.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@24.19.5))(svgo@4.1.0))
+      lottie-web:
+        specifier: 5.13.0
+        version: 5.13.0
       typescript:
         specifier: ^7.1.2
         version: 7.1.2

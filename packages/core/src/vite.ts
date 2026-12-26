@@ -8,7 +8,7 @@ import type { Choices } from './choice.ts'
 import type { BuiltAnimation } from './markup.ts'
 import { FULL, runtime } from './compiled.ts'
 import { imported } from './pages.ts'
-import { bringsEngine, compiledImport, conflict, follow, slashes } from './scripts.ts'
+import { bringsEngine, codeOf, compiledImport, conflict, follow, slashes } from './scripts.ts'
 import type { Backend } from './elements.ts'
 
 export interface Imports {
@@ -127,7 +127,7 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
         const said = await follow([id], graph(this, config.root, folders))
         const problem = conflict(said)
         if (problem) this.error(problem)
-        code.push(said.code)
+        code.push(codeOf(said))
       }
       if (!choices.shared.size) return
       const { backend, build } = await choices.settle(code.join('\n')).catch((error: Error) => this.error(error.message))

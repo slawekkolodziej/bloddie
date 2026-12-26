@@ -13,7 +13,7 @@ import type { Colors, ConvertOptions, Film, Paint } from './convert.ts'
 import type { FontFile, FontUse } from './fonts.ts'
 import { keep } from './images.ts'
 import { asksToCompile, isActed, type Attributes, type Backend, type Render } from './elements.ts'
-import { mention, slashes, type Said } from './scripts.ts'
+import { about, escaped, placeOf, slashes, type About, type Said } from './scripts.ts'
 
 /** A file for them, packed as they read it, or why there is none, and what fonts it needs that did not come with it. */
 export type Compiled = ({ film: Film; problem?: undefined } | { film?: undefined; problem: string }) & { fonts?: FontUse[] }
@@ -67,22 +67,22 @@ export async function compile(source: Uint8Array, cache: string, { load, paint }
   return done
 }
 
-/** What only the live player has. Any of it in the scripts of a page that reach for its animations counts. */
+/** What only the live player has. Any of it in scripts that may be about an animation counts. */
 const LIVE = [
-  [/\bwarnings\b/, 'its warnings'],
-  [/\bstateMachine|\bstate-machine\b/, 'a state machine'],
-  [/\.src\s*=(?!=)|\bsetAttribute\(\s*["'`]src\b/, 'another src'],
+  [/\bwarnings\b/g, 'its warnings'],
+  [/\bstateMachine|\bstate-machine\b/g, 'a state machine'],
+  [/\.src\s*=(?!=)|\.setAttribute\(\s*["'`]src\b/g, 'another src'],
 ] as const
 
-const find = (code: string) => LIVE.find(([rule]) => rule.test(code))?.[1]
+const find = (code: string) => LIVE.find(([rule]) => code.search(rule) >= 0)?.[1]
 
 const handlersOf = (attributes: Attributes) => Object.keys(attributes).filter((name) => /^on/.test(name)).map((name) => attributes[name]).join('\n')
 
 /** What the scripts of a page say that may be about the colors of an animation, and its colors. */
-export function colorsOf({ code }: Pick<Said, 'code'>, attributes: Attributes) {
-  const about = [handlersOf(attributes), mention(code, attributes) ? code : ''].join('\n')
-  const slots = /\b(setSlot|themes?)\b/.test(about)
-  return { about, colors: { ...(attributes.theme && { theme: attributes.theme }), ...(slots && { slots }) } satisfies Colors }
+export function colorsOf({ scripts }: Pick<Said, 'scripts'>, attributes: Attributes) {
+  const all: About[] = [{ name: 'the page', who: 'a handler of its own', code: handlersOf(attributes), imports: [] }, ...about(scripts, attributes)]
+  const slots = all.some(({ code }) => /\b(setSlot|themes?)\b/.test(code))
+  return { about: all, colors: { ...(attributes.theme && { theme: attributes.theme }), ...(slots && { slots }) } satisfies Colors }
 }
 
 /** The first argument of each call of `setSlot()`, if it is written there. */
@@ -108,24 +108,90 @@ export function asksTooMuch(films: Film[], code: string) {
   })
 }
 
+/** Who needs the live player, and which line says so. */
+const needs = (it: About, why: string, at: number, text: string) => `${it.who} needs it ${why} (${placeOf(it, at, text)})`
+
 /** Why scripts need the live player for an animation, by the slots and themes that change more than its colors. */
-export function stiffness({ stiff }: Film, about: string) {
+export function stiffness({ stiff }: Film, about: About[]) {
   if (!stiff) return
-  const names = slotsSet(about)
-  const slot = stiff.slots.find((slot) => names.some((name) => name === undefined || name === slot))
-  if (slot !== undefined) return `a script needs it for setSlot(), as the slot "${slot}" is not only for colors that never change`
-  // Only one that has its name in the script is known to be another.
-  const rest = about.replace(/\btheme["'`]?\s*[,:=]\s*(["'`])((?:(?!\1)[^$\\])*)\1|\bremoveAttribute\(\s*(["'`])theme\3/g, (text, _, name) => (stiff.themes.includes(name) ? text : ''))
-  if (stiff.themes.length && /\bthemes?\b/.test(rest)) return `a script needs it for the theme "${stiff.themes[0]}", which changes more than colors`
+  for (const it of about) {
+    const names = slotsSet(it.code)
+    const slot = stiff.slots.find((slot) => names.some((name) => name === undefined || name === slot))
+    if (slot !== undefined) return needs(it, `for setSlot(), as the slot "${slot}" is not only for colors that never change`, it.code.search(/\bsetSlot\b/), 'setSlot')
+  }
+  for (const it of stiff.themes.length ? about : []) {
+    // Only one that has its name in the script is known to be another.
+    const rest = it.code.replace(/\btheme["'`]?\s*[,:=]\s*(["'`])((?:(?!\1)[^$\\])*)\1|\bremoveAttribute\(\s*(["'`])theme\3/g, (text, _, name) => (stiff.themes.includes(name) ? text : ' '.repeat(text.length)))
+    const found = /\bthemes?\b/.exec(rest)
+    if (found) return needs(it, `for the theme "${stiff.themes[0]}", which changes more than colors`, found.index, found[0])
+  }
 }
 
+/** Something that is evidently no player, by how a script gets it. */
+const MADE = String.raw`(?:[\w$]+\??\.)*(?:new\s+(?:Image|Audio)\b(?:\s*\([^()]*\))?|createElement\(\s*["'\`](?!bloddie-player)[\w-]+["'\`]\s*\)|(?<by>querySelector(?:All)?|closest|getElementById)\(\s*(?<quote>["'\`])(?<what>(?:(?!\k<quote>)[^\\$])*)\k<quote>\s*\))`
+const MADE_BEFORE = new RegExp(`${MADE}[?!]*$`)
+const MADE_AFTER = new RegExp(`^\\s*(?:null\\b|undefined\\b|${MADE})(?!\\s*[.?|&[(])`)
+
+/** Whether a selector is for other elements than this one. What it says about attributes and states is not known here. */
+function isOther({ groups: { by, what } = {} }: RegExpExecArray, { id, class: classes = '' }: Attributes) {
+  if (what === undefined) return true
+  if (by === 'getElementById') return what !== id
+  return what.replace(/\[[^\]]*\]|:[\w-]+(\([^()]*\))?/g, '').split(',').every((selector) => {
+    const last = selector.trim().split(/[\s>+~]+/).at(-1)!
+    const tag = /^[\w-]+/.exec(last)?.[0]
+    return (tag && tag !== 'bloddie-player') || [...last.matchAll(/([.#])([\w-]+)/g)].some(([, kind, name]) => (kind === '#' ? name !== id : !classes.split(/\s+/).includes(name!)))
+  })
+}
+
+/** Whether what is right before `at` in the code is evidently something else than this animation, such as an image. */
+function isAnother(code: string, at: number, attributes: Attributes) {
+  const before = code.slice(Math.max(0, at - 300), at)
+  const made = MADE_BEFORE.exec(before)
+  if (made) return isOther(made, attributes)
+  const name = /([\w$]+)[?!]?$/.exec(before)?.[1]
+  if (!name) return false
+  // An element is `this` in functions that listen to it.
+  if (name === 'this') return /\bconstructor\s*\((?:(?!\bfunction\b)[^])*$/.test(code.slice(0, at))
+  const it = `(?<![\\w$])${escaped(name)}(?![\\w$])`
+  let known = false
+  // for each of some that are others
+  const rest = code.replace(new RegExp(`${MADE}\\]?\\)?\\.(?:forEach|map)\\(\\s*(?:function\\s*)?\\(?\\s*${it}`, 'g'), (...all) => {
+    const other = isOther({ groups: all.at(-1) } as unknown as RegExpExecArray, attributes)
+    known ||= other
+    return other ? '' : all[0]
+  })
+  // As a parameter it can be anything, and so whatever else it is.
+  if (new RegExp(`${it}\\s*=>|(?<!\\b(?:if|for|while|switch)\\s*)\\([^()]*${it}[^()]*\\)\\s*(?:=>|\\{)`).test(rest)) return false
+  for (const { 0: text, index } of rest.matchAll(new RegExp(`${it}(?:\\s*=(?![=>])|\\s*:|\\s+of\\b)`, 'g'))) {
+    const made = MADE_AFTER.exec(rest.slice(index + text.length, index + text.length + 300))
+    if (!made || !isOther(made, attributes)) return false
+    known = true
+  }
+  return known
+}
+
+/** JSX and the templates of Vue are such calls by now. */
+const MAKES = /<bloddie-player|\b(?:\w*(?:createElement\w*|createBlock|createVNode|jsxs?|jsxDEV)|h)\)?\(\s*["'`]bloddie-player["'`]/
+
 /** Why the scripts of a page need the live player for these elements. */
-export function scriptNeeds({ code, engine }: Pick<Said, 'code' | 'engine'>, all: Attributes[]) {
+export function scriptNeeds({ scripts, engine }: Pick<Said, 'scripts' | 'engine'>, all: Attributes[]) {
   // One of the script's own would be a second one on the page.
   if (engine.length) return `a script needs it: ${engine[0]}`
-  if (/<bloddie-player|\bcreateElement\(\s*["'`]bloddie-player/.test(code)) return 'a script needs it: it makes a player'
-  const live = all.some((attributes) => mention(code, attributes)) && find(code)
-  return live ? `a script needs it for ${live}` : undefined
+  for (const it of scripts) {
+    const made = MAKES.exec(it.code)
+    if (made) return needs({ ...it, who: it.name }, 'as it makes a player', made.index, 'bloddie-player')
+  }
+  for (const attributes of all) {
+    for (const it of about(scripts, attributes)) {
+      for (const [rule, what] of LIVE) {
+        for (const { 0: text, index } of it.code.matchAll(rule)) {
+          if (what === 'another src' && isAnother(it.code, index, attributes)) continue
+          const whose = /[\w$]*$/.exec(it.code.slice(Math.max(0, index - 100), index))![0]
+          return needs(it, `for ${what}`, index - whose.length, whose + text)
+        }
+      }
+    }
+  }
 }
 
 /** The same for an element, without a look at the file. */

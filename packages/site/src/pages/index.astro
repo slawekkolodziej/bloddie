@@ -64,10 +64,13 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
         A <em>Lottie player</em> that stays off the <em>main thread</em>.<br />
         One worker draws every animation on a page. <br class="wide" />Nothing is loaded until you are <em class="drips">about to see it</em>.
       </p>
-      <p class="early"><strong>Pre-alpha.</strong> Things still change every week. Do not run a hospital on it. MIT license.</p>
-      <Tabs id="get" label="How to get it" tabs={{ npm: 'npm', blood: 'what is it made of' }}>
+      <p class="early">The whole engine is written in <a class="out" href={blood}>Blood</a> and compiled to WebAssembly.</p>
+      <p class="early"><strong>Pre-alpha.</strong> Things can still break and change. <span class="whole">Do not run a hospital on it.</span></p>
+      <Tabs id="get" label="How to get it" tabs={{ npm: 'npm', pnpm: 'pnpm', yarn: 'yarn', bun: 'bun' }}>
         <div slot="npm"><pre tabindex="0"><code>npm install bloddie</code></pre></div>
-        <div slot="blood"><p class="box">Blood. The whole engine is written in <a class="out" href={blood}>Blood</a> and compiled to WebAssembly.</p></div>
+        <div slot="pnpm"><pre tabindex="0"><code>pnpm add bloddie</code></pre></div>
+        <div slot="yarn"><pre tabindex="0"><code>yarn add bloddie</code></pre></div>
+        <div slot="bun"><pre tabindex="0"><code>bun add bloddie</code></pre></div>
       </Tabs>
     </div>
     <figure class="eyepiece">
@@ -102,7 +105,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
             <button type="button" aria-pressed="false" value="placebo"><b>placebo</b> {control}</button>
           </div>
           <p class="actions"><button type="button" class="push" id="clog">clog the main thread</button><span class="clock" aria-hidden="true">main thread clock: <b id="alive">0.0</b> s</span></p>
-          <p id="clogged" role="status">Press the button to start.</p>
+          <p class="room" data-room="The main thread was clogged for 2.0 s. In that time, Bloddie drew 120 frames. Now try the placebo."><span id="clogged" role="status">Press the button to start.</span></p>
           <table class="list">
             <thead><tr><th scope="col">player</th><th scope="col">before</th><th scope="col">clogged</th><th scope="col">longest freeze</th></tr></thead>
             <tbody>
@@ -132,7 +135,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
             { name: 'lottie-web', value: cost.lottie.busy },
             { name: 'lottie-web light', value: cost.light.busy },
           ])} />
-          <p class="fine">The drop from <a href="#types">blood types</a> on a processor made 4× slower, in Chromium. Somebody still has to draw: the worker, or the browser itself. But it no longer blocks your page.</p>
+          <p class="fine">How long the main thread is busy in each second. With Bloddie, the drawing happens elsewhere, so your page stays free to scroll and answer. Measured in Chromium with the drop from <a href="#types">blood types</a>, on a processor slowed down 4×.</p>
         </div>
         <div slot="size">
           <Bars head="a whole page with one small animation" unit="KB, less is better" digits={1} rows={best([
@@ -238,7 +241,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
             <h3>{type}<sup>+</sup></h3>
             <button type="button" aria-label={`play type ${type}`}><Bloddie src={hop} data-name={type === 'A' ? 'hop' : undefined} class="type" autoplay={autoplay} loop={loop} bounce={bounce} still={56} aria-hidden="true" width={320} height={200} /></button>
             <p>{say}</p>
-            <p class="attributes" data-negative={[...attributes, 'direction="-1"'].join(' ')}><code>{attributes.join(' ') || 'no attributes'}</code></p>
+            <p class="attributes room" data-room={[...attributes, 'direction="-1"'].join(' ')}><code>{attributes.join(' ') || 'no attributes'}</code></p>
           </li>
         ))}
       </ul>
@@ -246,8 +249,8 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
 
     <section aria-labelledby="plays">
       <div class="about">
-        <h2 id="plays">accepted donations</h2>
-        <p>Bloddie plays most of what After Effects can export to Lottie. Rare features are downloaded only when a file needs them.</p>
+        <h2 id="plays">compatibility</h2>
+        <p>Bloddie plays most of what After Effects can export to Lottie. Rare features load by themselves, and only when an animation needs them.</p>
         <Bloddie src={bat} data-name="bat" autoplay loop role="img" aria-label="A bat sleeps upside down. Sometimes it opens one eye." class="bat" width={260} height={260} />
       </div>
       <div class="plays">
@@ -283,7 +286,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
   <footer>
     <Bloddie src={flood} data-name="flood" autoplay loop fit="cover" align="0.5 1" role="img" aria-label="A drop floats on a red sea in a swim ring. A fin goes by." width={3840} height={340} />
     <div class="sea"><div>
-      <p>Made with Bloddie, <a class="out" href={blood}>Blood</a> and no blood.</p>
+      <p>Made with Bloddie, <a class="out" href={blood}>Blood</a>, sweat and tears.</p>
       <p>No cookies, no tracking. If you prefer less motion, this page holds still. <span class="hint egg">Do not hold the drop in the logo.</span></p>
     </div></div>
   </footer>
