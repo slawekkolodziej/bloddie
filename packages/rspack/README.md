@@ -3,7 +3,7 @@
 An Rspack plugin that puts Lottie animations into the page when it is built: as elements that only CSS moves, without any
 script, or compiled into small files for a player without an engine. What allows neither is played by [bloddie](../player). All that has a player has a
 picture of the first frame in the page from the start. It does what [bloddie/vite](../vite) does, whose README has all attributes and options. Also runs in webpack 5, and Rsbuild has
-a plugin of its own.
+a plugin of its own. For Rspack and Rsbuild from 1.4 on, and webpack from 5.61 on.
 
 ```js
 // rspack.config.js
