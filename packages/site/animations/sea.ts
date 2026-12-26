@@ -36,9 +36,9 @@ const everywhere = () => zone(MID, 0, W, 2 * H)
 const aim = node(undefined, { x: MID, y: 100 })
 const felt = follow(sea, 'near', 22, world, everywhere, [MID, 200])
 
-// Where somebody has tapped a ring goes out, on the water also if that was in the sky.
+// Where somebody has tapped a ring goes out, on the water also if that was in the sky or below the picture.
 const tapped = node(world, { x: MID }), rings = node(world)
-add('Moved', rings, { target: tapped, hasLeastY: true, leastY: SKY + 262 })
+add('Moved', rings, { target: tapped, hasLeastY: true, leastY: SKY + 262, hasMostY: true, mostY: SKY + 318 })
 const ripple = node(rings, { alpha: 0 })
 oval(ripple, [60, 11], { stroke: BONE, width: 3 })
 
