@@ -36,7 +36,8 @@ plays them knows no layers, shapes or modifiers.
   the rasterizer.
 - **No file holds up a build.** Files are compiled in up to four threads (`packages/core/src/apart.ts`) that are ended after a minute, with at most 2 GB of memory
   each. Before that, the compiler gives up by itself after so many points and keys, not after so much time, so that a file ends the same on every machine.
-  What fails goes to the engine, and that is cached, too.
+  A few moments tell whether all of them would be far too much: a score of 13,000 frames is refused in a second. What fails goes to the engine, and that is
+  cached, too. After 10 seconds the build says which file it is working on (`packages/core/src/busy.ts`).
 - **Compiled files are cached** in Vite's or Astro's `cacheDir`, or `node_modules/.cache/bloddie` for the others, by their content, that of their images, and the compiler.
 
 ## Measurements

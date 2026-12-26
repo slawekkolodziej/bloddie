@@ -48,6 +48,17 @@ priv fn is_enclosed(j: Job, index: u32) -> bool {
     false
 }
 
+/// Takes away the shapes that have nothing to do with text: a score has 50,000 of them in each of 24,000 frames, and it
+/// took minutes to draw them all only to learn that it says "Piano". Scripts may read them, and what is empty is drawn
+/// without its matte and its effects, which can have text.
+priv fn leave_shapes(mut comp: model.Comp) {
+    if comp.exprs.len() > 0 { return }
+    for i in 0..comp.layers.len() {
+        let l = comp.layers[i]
+        if l.kind is .Shape { .. } && l.matte == .None && l.effects.len == 0 && l.styles.len == 0 { comp.layers[i].kind = .Null }
+    }
+}
+
 /// Finds out what text there is without outlines, in all frames.
 priv fn look(mut j: Job) {
     if j.looked { return }
@@ -56,10 +67,11 @@ priv fn look(mut j: Job) {
     if j.anim.comp.texts.len() > 0 {
         // Scripts write into it.
         let comp = j.anim.comp.clone()
+        leave_shapes(mut comp)
         let ev = eval.Evaluator.new()
         ev.modules |= dlist.PLAIN
         let l = dlist.List.new()
-        let parts = geom.clamp((60.0 / comp.fps - 0.1).ceil(), 1.0, 12.0)
+        let parts = parts_of(comp)
         let i: f32 = 0.0
         while comp.in_point + i / parts < comp.out_point && ev.lacking(MOST_WORDS) is .None {
             ev.frame(mut comp, comp.in_point + i / parts + 0.0003, geom.IDENTITY, 100, 100, mut l)

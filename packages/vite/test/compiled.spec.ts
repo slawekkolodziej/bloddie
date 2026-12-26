@@ -3,6 +3,7 @@ import vue from '@vitejs/plugin-vue'
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { build, createLogger, createServer, preview, type InlineConfig } from 'vite'
 import { convert } from '../../core/src/apart.ts'
+import { busy } from '../../core/src/busy.ts'
 import { asksTooMuch, colorsOf, compile, opens, plan, scriptNeeds, stiffness, type Compiled } from '../../core/src/compiled.ts'
 import type {} from '../../core/src/element.ts'
 import type { Attributes } from '../../core/src/elements.ts'
@@ -457,8 +458,10 @@ Object.assign(HARD, {
 
 test('what is hard to compile looks as in the engine', async ({ browserName }) => {
   test.skip(browserName !== 'chromium', 'no browser takes part')
-  for (const [name, it] of Object.entries(HARD)) {
-    const made = await convert(Buffer.from(JSON.stringify({ w: 100, h: 100, fr: 30, ip: 0, op: 10, ...it })), { film: true })
+  // Each draws a hundred moments twice, which takes about a second.
+  test.slow()
+  const all = await Promise.all(Object.entries(HARD).map(async ([name, it]) => ({ name, made: await convert(Buffer.from(JSON.stringify({ w: 100, h: 100, fr: 30, ip: 0, op: 10, ...it })), { film: true }) })))
+  for (const { name, made } of all) {
     expect.soft(made.filmProblem, name).toBeUndefined()
     expect.soft(made.film?.facts.off, name).toBeLessThanOrEqual(1)
   }
@@ -481,6 +484,23 @@ test('no file holds up a build: what takes too long is given up, and others go o
   clearInterval(beat)
   expect(all.map((it) => (it.status === 'rejected' ? it.reason.message : !!it.value.film))).toEqual(['it takes more than 0.001 s to compile', ...Array(6).fill(true), 'it is not a Lottie file', true])
   expect(turns, 'the process does other things meanwhile').toBeGreaterThan(5)
+})
+
+test('what takes long says what it is doing, less and less often, and what is quick says nothing', async ({ browserName }) => {
+  test.skip(browserName !== 'chromium', 'no browser takes part')
+  const said: string[] = []
+  const during = busy((text) => said.push(text), 40)
+  const work = (name: string, ms: number) => during(name, new Promise((done) => setTimeout(done, ms)))
+  await work('compiling quick.json', 1)
+  await work('compiling quick.json', 1)
+  expect(said).toEqual([])
+  await Promise.all(['a', 'b', 'c', 'd', 'e'].map((name) => work(`compiling ${name}.json`, 400)))
+  expect(said[0]).toBe('Still compiling a.json, compiling b.json, compiling c.json, and 2 more')
+  // At 40, 120 and 280 ms.
+  expect(said.length).toBeLessThanOrEqual(3)
+  const count = said.length
+  await new Promise((done) => setTimeout(done, 400))
+  expect(said).toHaveLength(count)
 })
 
 test('development shows what a build will, and a build says what became of each', async ({ page }, info) => {
