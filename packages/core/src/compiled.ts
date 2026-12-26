@@ -208,8 +208,16 @@ function liveNeed(it: About, attributes?: Attributes) {
   }
 }
 
-/** URLs that may be animations for our components, but not what is imported, also by `import.meta.glob()`, or fetched. */
-const URLS = /(?<!\b(?:from|import|require|fetch|get)\s*\(?\s*)(["'`])(?!(?:(?!\1)[^\\\n])*\?(?:[^"'`]*&)?bloddie\b)(?:(?!\1)[^\\\n])*\.(?:json|lottie)(?:\?[^"'`\n]*)?\1(?!\s*:\s*(?:\(\)|__vite))/
+/** The first URL that may be an animation for our components: not what is imported, also by `import.meta.glob()`, or fetched. */
+function urlIn(code: string) {
+  for (const { 0: end, index } of code.matchAll(/\.(?:json|lottie)(?:\?[^"'`\s\\]{0,200})?["'`]/g)) {
+    const before = code.slice(Math.max(0, index - 300), index)
+    const start = before.lastIndexOf(end.at(-1)!)
+    const text = before.slice(start) + end
+    const imported = /\b(?:from|import|require|fetch|get)\s*\(?\s*$/.test(before.slice(0, Math.max(0, start))) || /^\s*:\s*(?:\(\)|__vite)/.test(code.slice(index + end.length, index + end.length + 30))
+    if (!imported && !/\n|[?&]bloddie\b/.test(text)) return { text, index: index + end.length - text.length }
+  }
+}
 
 /** Why an app needs the live player for what it imports without a word about that. Nobody can tell what its code means, so all of it counts. */
 export function appNeeds(said: Said) {
@@ -217,8 +225,8 @@ export function appNeeds(said: Said) {
   if (why) return why
   for (const script of ownScripts(said)) {
     const it = { ...script, who: script.name }
-    const url = URLS.exec(it.code)
-    const live = url ? needs(it, 'for a URL that may be an animation', url.index, url[0]) : liveNeed(it)
+    const url = urlIn(it.code)
+    const live = url ? needs(it, 'for a URL that may be an animation', url.index, url.text) : liveNeed(it)
     if (live) return live
   }
 }
