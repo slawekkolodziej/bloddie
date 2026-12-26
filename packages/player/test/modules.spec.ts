@@ -135,6 +135,22 @@ test('a failed module is tried again for the next animation', async ({ stand }) 
   expect(wasm(stand, 'broken')).toEqual(['engine', 'shapes', 'shapes'])
 })
 
+test('a module that the server refuses is asked for once, however late the engine comes', async ({ stand, page }) => {
+  let arrive = () => {}
+  const held = new Promise<void>((resolve) => (arrive = resolve))
+  await page.route('**/engine.wasm', (route) => held.then(() => route.continue()))
+  await openWith(stand, 'broken')
+  await stand.add({ src: cut })
+  await stand.add({ src: '/corpus/android/Tests/ill_onb_processing_full.lottie' }, { top: 100 })
+  await expect.poll(() => wasm(stand, 'broken')).toEqual(expect.arrayContaining(['shapes', 'zip']))
+  // Long enough for the worker to hear of it.
+  await page.waitForTimeout(500)
+  arrive()
+  await stand.waitFor('ready', 0)
+  await stand.waitFor('error', 1)
+  expect(wasm(stand, 'broken').sort()).toEqual(['engine', 'shapes', 'zip'])
+})
+
 test('an archive that cannot be unpacked is an error', async ({ stand }) => {
   await openWith(stand, 'broken')
   await stand.add({ src: '/corpus/android/Tests/ill_onb_processing_full.lottie' })

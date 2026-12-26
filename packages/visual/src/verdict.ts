@@ -1,6 +1,6 @@
 import { join } from "node:path"
 import type { CorpusFile, Shot } from "./corpus.ts"
-import { EXPRESSION, LEGACY_COLORS, PATH_IN_DEPTH, PREPARED } from "./features.ts"
+import { DICE, EXPRESSION, LEGACY_COLORS, PATH_IN_DEPTH, PREPARED } from "./features.ts"
 import { DETAILED, ORACLES, type OracleName, type Renderer, RENDERERS, rendering, type Rendering } from "./oracles.ts"
 import { CORPUS, ensureDir, OUT } from "./paths.ts"
 import { type Pair, type ScoreJob, type Scores, scoreAll } from "./score.ts"
@@ -127,7 +127,7 @@ function judge(file: CorpusFile, engine: Renderer | undefined, scored: Scored[])
 
   const drawn = engine && rendering(engine, file, file.shot.size)
   const failed = drawn?.status !== "ok"
-  const facts = { judges, ours, ae, failed }
+  const facts = { judges, ours, ae, failed, dice: file.features.includes(DICE) }
   const [closest, best] = Object.entries(judges.length ? ours : { [AE]: ae[ENGINE] })
     .filter(([, d]) => d)
     .sort((a, b) => badness(a[1]) - badness(b[1]))[0] ?? []
@@ -137,7 +137,7 @@ function judge(file: CorpusFile, engine: Renderer | undefined, scored: Scored[])
   return {
     path: file.path, folder: file.folder, features: file.features,
     verdict,
-    score: engine && failed ? 100 : measured ? round(badness(measured)) : 0,
+    score: engine && failed ? 100 : measured && verdict !== "unjudged" ? round(badness(measured)) : 0,
     contested: verdict === "pass" && between !== undefined && !isClose(between),
     closest,
     error: drawn?.error,
@@ -188,6 +188,8 @@ interface Facts {
   ours: Record<string, Distance>
   ae: Record<string, Distance>
   failed: boolean
+  /** The judges draw another picture of it each time. */
+  dice: boolean
 }
 
 function engineVerdict(f: Facts, frames: Scored[]): Verdict {
@@ -195,6 +197,8 @@ function engineVerdict(f: Facts, frames: Scored[]): Verdict {
   if (Object.values(f.ours).some(isClose)) return "pass"
   // After Effects covers few frames, so it only decides where no oracle matches it.
   if (!f.judges.length) return f.ae[ENGINE] ? (isClose(f.ae[ENGINE]) ? "pass" : "fail") : "unjudged"
+  // Another picture than one that would be another one next time says nothing. The same one does.
+  if (f.dice) return "unjudged"
   return frames.some((frame) => aloneAgainstAll(f.judges, frame)) ? "fail" : "disputed"
 }
 

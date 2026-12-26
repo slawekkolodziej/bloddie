@@ -28,7 +28,7 @@ const FILES = {
 
 for (const player of PLAYERS) test.describe(player, () => {
 const [moving, blurred, downloads] = FILES[player]
-test.use({ baseURL: `http://localhost:${process.env.PORT ?? 4318}/site/${player}/` })
+test.use({ baseURL: `http://localhost:${process.env.SERVER_PORT}/site/${player}/` })
 
 for (const [width, scale] of [[1200, 1], [390, 1], [700, 2]] as const) {
   test(`the picture is where the animation will be, at ${width} px and ${scale}x`, async ({ browser, baseURL }) => {
