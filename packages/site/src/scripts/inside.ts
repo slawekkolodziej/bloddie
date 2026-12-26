@@ -72,12 +72,13 @@ const visit: Visit = {
 const tell = (what: Told) => around?.told(what, visit)
 
 let read = 0
+const hide = () => by('said').classList.add('read')
 /** Only for as long as it takes to read. It stays there for who asks a screen reader. */
 const say = (text: string) => {
   said.textContent = text
   by('said').classList.remove('read')
   clearTimeout(read)
-  read = setTimeout(() => by('said').classList.add('read'), 2000 + text.length * 60) as unknown as number
+  read = setTimeout(hide, 2000 + text.length * 60) as unknown as number
 }
 const WHO = ['Boom.', 'Not on the list.', 'Came anyway.', 'On holiday.']
 const known = new Set<number>()
@@ -94,7 +95,8 @@ const does: Record<string, () => void> = {
   inside: () => say('Tap anyone. Your beat will loop.'),
   sleep: () => say('Falling asleep.'),
   asleep: () => say('Shh. Tap softly.'),
-  awake: () => say('Good morning.'),
+  // One sees and hears that.
+  awake: hide,
   leaving() { classList.remove('in'); classList.add('back') },
   landing: () => tell('landing'),
   gone() {

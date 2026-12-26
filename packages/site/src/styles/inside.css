@@ -30,10 +30,12 @@ button { font: inherit; font-weight: 600; font-size: 14px; text-transform: upper
 #top button { background: var(--ink); color: var(--bone) }
 #top #out { background: var(--bone); color: var(--ink) }
 #tap span { font-size: 14px; text-transform: uppercase; background: var(--ink); padding: 10px 6px 10px 16px }
-#tap button { background: var(--ink); color: var(--bone); padding: 10px; text-decoration: underline; text-underline-offset: 6px; text-decoration-color: var(--red); text-decoration-thickness: 2px }
+#tap button { background: var(--ink); color: var(--bone); padding: 10px }
+#tap u { text-underline-offset: 6px; text-decoration-color: var(--red); text-decoration-thickness: 2px }
 button:hover { color: var(--ink) !important; background: var(--bone) !important }
 button:focus-visible { outline: 2px solid var(--bone); outline-offset: 3px }
-kbd { font: inherit; opacity: .75; margin-left: 4px }
+/* A key. Its line at the bottom is thicker, as one sees it from the front. */
+kbd { display: inline-block; font: inherit; font-size: 12px; line-height: 18px; min-width: 22px; padding: 0 5px; margin-left: 2px; text-align: center; border: 1px solid; border-bottom-width: 3px; border-radius: 5px }
 @media (hover: none) { kbd { display: none } }
 /* Where there is little room, one taps them and not their names, which only keyboards and screen readers find then. */
 @media (max-width: 600px), (max-height: 500px) {
