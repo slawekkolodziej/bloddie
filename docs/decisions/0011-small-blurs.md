@@ -1,4 +1,4 @@
-# 0009: Layers under a wide blur are not drawn small
+# 0011: Layers under a wide blur are not drawn small
 
 Decided 2026-12-27: not built. It makes files with wide blurs a lot faster, but every version made some files without blurs slower.
 
