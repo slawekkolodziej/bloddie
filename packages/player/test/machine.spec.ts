@@ -418,3 +418,32 @@ for (const [name, [machine, input, expected, timeout = 8000]] of Object.entries(
     expect((await page.evaluate(() => window.events)).filter(([, type]) => /error/i.test(type))).toEqual([])
   })
 }
+
+test('what an event begins has begun when it was fired, however long the way to the worker takes', async ({ stand, page }) => {
+  // The first state stands still. The second one counts frames, and what is late in them was lost on the way.
+  const machine = { initial: 'left', inputs: [{ type: 'Event', name: 'go' }], states: [
+    { type: 'PlaybackState', name: 'left', animation: '', autoplay: false, transitions: [{ type: 'Transition', toState: 'right', guards: [{ type: 'Event', inputName: 'go' }] }] },
+    { type: 'PlaybackState', name: 'right', animation: '', autoplay: true, transitions: [] },
+  ] }
+  await page.evaluate(() => {
+    const { postMessage } = Worker.prototype
+    Worker.prototype.postMessage = function (this: Worker, ...args: any[]) {
+      const send = () => (postMessage as any).apply(this, args)
+      if (JSON.stringify(args[0]).includes('"go"')) setTimeout(send, 150)
+      else send()
+    } as any
+  })
+  await put(page, lottie(machine), { stateMachine: 'm' })
+  await isAt(stand, 'left')
+  const lost = await page.evaluate(() => new Promise<number>((done) => {
+    const player = window.players[0]!
+    let least = Infinity, count = 0
+    const began = performance.now()
+    player.on('frame', (frame) => {
+      least = Math.min(least, performance.now() - began - (frame * 1000) / 60)
+      if (++count === 20) done(least)
+    })
+    player.stateMachineFireEvent('go')
+  }))
+  expect(lost).toBeLessThan(60)
+})

@@ -118,7 +118,7 @@ export async function run(animation: Animation) {
   }
 
   /** Whatever happens goes through here: the machine hears it, gets what it wants, and has its say. */
-  const tell = (op: number, a = 0, b = 0, name = '', value?: Uint8Array) =>
+  const tell = (op: number, a = 0, b = 0, name = '', value?: Uint8Array, at?: number) =>
     wake(() => {
       if (cues & TIMED && awake && op > Do.Stop) {
         const now = performance.now()
@@ -126,7 +126,10 @@ export async function run(animation: Animation) {
         since = now
         follow(call(Do.Time, passed))
       }
-      follow(call(op, a, b, name, value), name)
+      const answer = call(op, a, b, name, value)
+      follow(answer, name)
+      // What begins now began when it was asked for, so that sounds can be on time. How long that took to get here varies.
+      if (at && answer & 1 && current.playing) current.tick(at - performance.timeOrigin)
       arm()
     })
 
@@ -273,8 +276,8 @@ export async function run(animation: Animation) {
 
   /** Takes what the page has sent. */
   function input() {
-    for (const [, , name, value] of current.inputs.splice(0)) {
-      if (value === undefined) tell(Do.Fire, 0, 0, name)
+    for (const [, , name, value, at] of current.inputs.splice(0)) {
+      if (value === undefined) tell(Do.Fire, 0, 0, name, undefined, at)
       else if (typeof value === 'string') tell(Do.Text, 0, 0, name, encode(value))
       else tell(typeof value === 'number' ? Do.Number : Do.Flag, +value, 0, name)
     }
