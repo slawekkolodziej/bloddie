@@ -271,6 +271,63 @@ test "a machine made to take long is stopped in time" {
     assert s.runner.said.len() < 3_000_000
 }
 
+/// A score: a state for each of so many notes, which an event leads to from anywhere. The global state is the last one.
+priv fn score(notes: u32) -> str {
+    let (states, ways, inputs) = ("", "", "")
+    for i in 0..notes {
+        states.push("${stop_at("n$i", "")},")
+        ways.push("${if i > 0 { "," } else { "" }}${to("n$i", on_event("e$i"))}")
+        inputs.push(",${event("e$i")}")
+    }
+    "{\"initial\":\"a\",\"states\":[${stop_at("a", "")},$states${global(ways)}],\"inputs\":[${flag_input("x")}$inputs]}"
+}
+
+test "a score has a state and an event for each of its thousands of notes" {
+    let s = begun(score(8000))?
+    assert s.plan.states.len() == 8002 && s.plan.inputs.len() == 8001
+    for n in ["7999", "0", "4321"] {
+        s.fire("e$n")
+        assert s.at() == "n$n"
+    }
+}
+
+test "the pointer can be on 256 layers, and a machine with more says that it was cut" {
+    let some = ""
+    for i in 0..256u32 { some.push("{\"type\":\"${if i % 2 == 0 { "Click" } else { "PointerEnter" }}\",\"layerName\":\"l$i\",\"actions\":[]},") }
+    let again = "{\"type\":\"Click\",\"layerName\":\"l1\",\"actions\":[]},{\"type\":\"Click\",\"actions\":[]}"
+    let s = begun_with(stop_at("a", ""), "$some$again", "")?
+    assert !s.plan.cut && s.runner.asks(s.plan, .Click).len() == 256
+    let more = begun_with(stop_at("a", ""), "$some$again,{\"type\":\"Click\",\"layerName\":\"one\",\"actions\":[]}", "")?
+    assert more.plan.cut && more.plan.interactions.len() == 258
+}
+
+test "a machine with more than 8 MB is refused" {
+    let long = Vec.filled<u8>(8 << 20, ' ')
+    long.push_str(named("one"))
+    let file = zip_of([("manifest.json", "{\"version\":\"2\",\"animations\":[]}"), ("s/one.json", std.text.from_utf8_lossy(long))])
+    assert (try load_machine(file, b"")) is .Err(.Limits)
+}
+
+/// One event after the other in a score with 5,000 notes, as with the music.
+pub fn bench_event_in_a_score(mut b: std.perf.Bencher) -> u64 {
+    let s = begun(score(5000)) catch { _ => return 0 }
+    let i: u32 = 0
+    while b.step() {
+        i = (i + 2477) % 5000
+        s.runner.fire(s.plan, i + 1)
+        s.runner.said.clear()
+        s.runner.orders.clear()
+    }
+    s.runner.state.to_u64()
+}
+
+pub fn bench_reading_a_score(mut b: std.perf.Bencher) -> u64 {
+    let text = score(5000)
+    let n: u64 = 0
+    while b.step() { n += (read_machine(text) catch { _ => return 0 }).states.len() }
+    n
+}
+
 test "interactions with all of the picture do what they say, one action after the other" {
     let states = "${stop_at("a", to("b", when("Numeric", "n", "Equal", "1")))},${stop_at("b", to("c", when("Numeric", "n", "Equal", "2")))},${stop_at("c", "")}"
     for (name, cue) in [("PointerDown", machine.Cue.Down), ("PointerUp", .Up), ("PointerMove", .Move), ("PointerEnter", .Enter), ("PointerExit", .Exit), ("Click", .Click)] {

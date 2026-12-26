@@ -32,6 +32,8 @@ const enum Do {
 /** What `Do.Open` answers: the pointer in all its ways, and time. */
 const POINTER = 63
 const TIMED = 256
+/** Some layers do nothing. */
+const CUT = 512
 
 /** Bits of a tick. */
 const LOOPED = 2
@@ -86,7 +88,6 @@ export async function run(animation: Animation) {
   let since = 0
   let awake = true
   let tweening = false
-  let frames = 0
   let cues = 0
   let asked = 0
 
@@ -171,13 +172,7 @@ export async function run(animation: Animation) {
       // Setting any option sets these as well.
       Object.assign(current.options, { speed: Math.abs(speed), direction: speed < 0 ? -1 : 1, loop: !loops || loops, bounce: !!bounce, segment: from < to ? [from, to] : null })
     }
-    if (tweening === how > 1) return
     tweening = current.blends = how > 1
-    if (tweening) {
-      // Nobody can follow the frames of a tween, so they are none.
-      frames = current.listens & Listen.Frame
-      current.listens &= ~Listen.Frame
-    } else current.listens |= frames
   }
 
   /** What changes the file or the clock needs both as they were before a tween. */
@@ -250,8 +245,9 @@ export async function run(animation: Animation) {
     if (!alive()) return
     if (next && next !== current) {
       const last = current
-      const { visible, listens, target } = last
-      Object.assign(next, { visible, listens, machine, dirty: true, heir: undefined })
+      const { visible, listens, target, frame } = last
+      // The page hears of a frame only if it is not the one it knows.
+      Object.assign(next, { visible, listens, frame, machine, dirty: true, heir: undefined })
       Object.assign(last, { machine: undefined, playing: false, heir: next })
       last.drop()
       last.evict()
@@ -335,10 +331,12 @@ export async function run(animation: Animation) {
     handle = new BigUint64Array(engine.numbers(2).buffer)[0]!
     return answer
   })
+  if (cues === -4) return refuse('The state machine is too large')
   if (cues < 0) return refuse(name ? `There is no state machine "${name}"` : 'This file has no state machine')
   animation.machine = machine
   watch(animation)
   if (cues & POINTER) reach({ cues })
+  if (cues & CUT) postMessage([[animation.id, 'warning', 'The state machine listens to too many layers: some were left out']] satisfies FromWorker[])
   since = performance.now()
   // It may be out of view.
   const calm = wake(undefined, animation) && animation.options.reducedMotion !== 'ignore'

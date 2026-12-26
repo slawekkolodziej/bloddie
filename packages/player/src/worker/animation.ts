@@ -322,7 +322,8 @@ export class Animation implements Paced {
     const engine = this.engine!
     const bits = engine.tick(this.handle, now)
     this.playing = !!(bits & Tick.Playing)
-    this.frame = engine.frame
+    // On the way from one state to the next these are milliseconds.
+    if (!ENGINE || !this.blends) this.frame = engine.frame
     this.loops = engine.loops
     return bits
   }

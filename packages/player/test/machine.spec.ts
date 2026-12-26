@@ -182,10 +182,37 @@ test('a blend goes from where it is to where the state begins, without frame eve
   })
   // Between the two, where neither state ever is.
   await expect.poll(() => stand.pixel(0, 0.45, 0.5), { intervals: [20] }).toEqual(red)
+  // Another listener changes nothing about that.
+  await page.evaluate(() => window.players[0]!.on('loop', () => {}))
   expect(await states(page)).toEqual(['left'])
   await expect.poll(() => states(page)).toEqual(['left', 'right'])
   await isAt(stand, 'right')
-  expect((await page.evaluate(() => (window as any).frames as number[])).filter((it) => it < 50 && it > 0)).toEqual([])
+  // It stands still there, and says so once.
+  await expect.poll(() => page.evaluate(() => (window as any).frames)).toEqual([50])
+})
+
+test('a state that stands still says on which frame, also of another animation', async ({ stand, page }) => {
+  const machine = pair()
+  machine.states[1]!.animation = 'two'
+  machine.states[0]!.animation = 'one'
+  await put(page, lottie(machine), { stateMachine: 'm' })
+  await page.evaluate(() => {
+    const frames: number[] = ((window as any).frames = [])
+    window.players[0]!.on('frame', (frame) => frames.push(frame))
+  })
+  await isAt(stand, 'left')
+  for (const [value, color] of [[true, blue], [false, red], [true, blue]] as const) {
+    await page.evaluate((value) => window.players[0]!.stateMachineSetInput('on', value), value)
+    await isAt(stand, value ? 'right' : 'left', color)
+  }
+  await expect.poll(() => page.evaluate(() => (window as any).frames)).toEqual([50, 0, 50])
+})
+
+test('a machine that listens to more layers than it can says so', async ({ stand, page }) => {
+  const many = Array.from({ length: 300 }, (_, i) => ({ type: 'Click', layerName: `layer ${i}`, actions: [toggle] }))
+  await put(page, lottie(pair({ interactions: many })), { stateMachine: 'm' })
+  await isAt(stand, 'left')
+  await expect.poll(() => page.evaluate(() => window.players[0]!.info!.warnings)).toEqual(['The state machine listens to too many layers: some were left out'])
 })
 
 test('the end of a state leads to the next', async ({ stand, page }) => {

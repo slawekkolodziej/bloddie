@@ -151,7 +151,7 @@ whether a machine is used is up to the host. A machine works on one animation; `
 
 | `op` | Does |
 |---|---|
-| 0 open | Reads the machine called `name` out of the archive `value`; "" is the one the manifest starts with, or the first. Writes its handle into `out`, a `u64`. Answers what to listen to, as bits: 1 down, 2 up, 4 move, 8 enter, 16 exit, 32 click, 64 complete, 128 loop, 256 time. `-5` if there is none. |
+| 0 open | Reads the machine called `name` out of the archive `value`; "" is the one the manifest starts with, or the first. Writes its handle into `out`, a `u64`. Answers what to listen to, as bits: 1 down, 2 up, 4 move, 8 enter, 16 exit, 32 click, 64 complete, 128 loop, 256 time; and 512 if it has more than 256 layers for the pointer, of which the rest does nothing. `-5` if there is none, `-4` if it has more than 8 MB. |
 | 1 free | |
 | 2 start | From the first state. `a`: bits of a `u32` that makes the random numbers, 0 for those of dotlottie-rs. `b != 0`: states that play for ever stand still. |
 | 3 stop | The animation stays as it is. |

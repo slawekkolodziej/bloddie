@@ -27,6 +27,8 @@ priv const POINT: u32 = 16
 
 /// In the answer of `OPEN` next to the cues: time makes a difference.
 priv const TIMED: u32 = 1 << 8
+/// And that it has more layers for the pointer than there may be, so some of them do nothing.
+priv const CUT: u32 = 1 << 9
 /// In all other answers: there is something to do, and something to read.
 priv const DUE: i32 = 1
 priv const SAID: i32 = 2
@@ -103,6 +105,7 @@ priv fn open_rig(name: [u8], archive: [u8], mut out: [u8]) -> i32 {
     let .Some((plan, here)) = move found else { return BAD_ARGUMENT }
     let cues = plan.cues()
     for g in plan.guards { if g.left == .Elapsed || g.right == .Elapsed { cues |= TIMED } }
+    if plan.cut { cues |= CUT }
     let runner = machine.Runner.new(plan)
     let rig = Rig {
         plan: move plan, runner: move runner, here, next: 0, waits: false, ended: false, at: .None, tween: .None, player: .None, target: 0.0

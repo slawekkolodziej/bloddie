@@ -59,7 +59,7 @@ images 11   engine.look_ahead engine.hang engine.take_down engine.read_image_wan
 sound  4    engine.write_score
 
 # State machines of archives: their rules, blending from state to state, and what is under the pointer.
-machine 21.7 +zip bl_machine
+machine 22.7 +zip bl_machine
 
 # Effects that hardly any file has: puppet pins, echoes, glows, noise and what else bends, blurs or recolors. Motion blur.
 rare   22.6 +warp eval.apply_rare eval.in_motion raster.apply_rare

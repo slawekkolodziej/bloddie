@@ -39,8 +39,6 @@ pub const URL: u32 = 11
 priv const MAX_CYCLES: u32 = 20
 /// Guards and actions one call may take. What gets there never ends, or is made to take long.
 priv const MAX_WORK: u32 = 100_000
-/// Layers looked for under the pointer.
-priv const MAX_LAYERS: u64 = 64
 /// Longest text an input may have, and what is kept for the page at most.
 priv const MAX_TEXT: u64 = 1 << 16
 priv const MAX_SAID: u64 = 1 << 20
@@ -69,8 +67,9 @@ pub struct Runner {
     priv inside: Vec<u32>
     priv random: u64
     priv work: u32
-    /// States since the last time one came up again.
-    priv trail: Vec<u32>
+    /// The lap in which each state was seen last. A new one begins when a state comes up again.
+    priv seen: Vec<u64>
+    priv lap: u64
     pub orders: Vec<Order>
     pub words: model.Strings
     /// Messages, with a comma before each.
@@ -80,7 +79,7 @@ pub struct Runner {
 pub fn Runner.new(p: Plan) -> Runner {
     let r = Runner {
         values: [], state: NONE, target: NONE, running: false, shown: NONE, event: NONE, touched: false, elapsed: 0.0
-        inside: [], random: 0, work: 0, trail: [], orders: [], words: model.Strings.new(), said: []
+        inside: [], random: 0, work: 0, seen: Vec.filled(p.states.len(), 0), lap: 0, orders: [], words: model.Strings.new(), said: []
     }
     for i in p.inputs { r.values.push(Value { number: i.number, text: copy(p.names.at(i.text)) }) }
     r
@@ -142,7 +141,7 @@ pub fn Runner.asks(r: Runner, p: Plan, cue: Cue) -> Vec<u32> {
     // Whoever left the picture left all layers.
     if !r.running || cue == .Exit { return names }
     for i in p.interactions {
-        if i.on != 0 && names.len() < MAX_LAYERS && (i.cue == cue || crosses(i.cue)) && !has(names, i.on) { names.push(i.on) }
+        if i.on != 0 && (i.cue == cue || crosses(i.cue)) && !has(names, i.on) { names.push(i.on) }
     }
     names
 }
@@ -246,16 +245,16 @@ priv fn Runner.react(mut r: Runner, p: Plan, due: Vec<u32>) {
 
 /// Takes transitions for as long as there are any.
 priv fn Runner.settle(mut r: Runner, p: Plan) {
-    r.trail.clear()
+    r.lap += 1
     r.touched = false
     let cycles: u32 = 0
     let globally = true
     while r.running && r.target == NONE && r.state != NONE {
-        if has(r.trail, r.state) {
+        if r.seen[r.state] == r.lap {
             cycles += 1
-            r.trail.clear()
+            r.lap += 1
         }
-        r.trail.push(r.state)
+        r.seen[r.state] = r.lap
         if cycles == MAX_CYCLES || r.work == 0 {
             r.stop()
             r.say(ENDLESS)
