@@ -93,9 +93,13 @@ export function teach(it: Element, Own: Kind, taught: boolean, last?: Kind) {
     return it.player
   } as unknown as Kind
   it.Player = Any
-  /** Those that the wrong player has tried start over. A string stays in its attribute. */
+  /** Those that the wrong player has tried start over, and those that waited start. A string stays in its attribute. */
   const again = (ours: boolean) =>
-    document.querySelectorAll<BloddiePlayer>('bloddie-player').forEach((element) => element.src && isOurs(element.src) === ours && (element.src = typeof element.src === 'string' ? null : element.src))
+    document.querySelectorAll<BloddiePlayer>('bloddie-player').forEach((element) => {
+      if (!element.src || isOurs(element.src) !== ours) return
+      if (element.shadowRoot) element.src = typeof element.src === 'string' ? null : element.src
+      else element.connectedCallback()
+    })
   it.player = (one) => {
     const late = one && !other && ready
     other ??= one
