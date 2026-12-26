@@ -78,14 +78,18 @@ function voices(notes: Note[], first: number, last: number, each: number, level:
     let it = all.find((voice) => voice.file === sample && voice.until <= at)
     if (!it) all.push((it = { file: sample, from: first, to: last, notes: [], until: 0 }))
     it.notes.push([at, end, rate, Math.round(gain * level * 1000) / 1000])
-    it.until = end
+    it.until = end + REST
   }
   return all
 }
+/** Frames that a voice waits. After less, the player hears a slow way back in it and counts that as a note, of which it takes 4096. */
+const REST = 12
 /** Seconds. */
 const LONG: Record<string, number> = { lub: 0.81, dub: 0.49, kick: 0.42, snare: 0.62, hat: 0.09, bass: 0.42, strings: 6, box: 1.7, pluck: 0.5, ghost: 3.6, bell: 5, bats: 1.4, wash: 7, snore: 3.5 }
 const more = awake.filter(([beat]) => beat < 4).map(([beat, ...rest]): Note => [beat + BARS * 4, ...rest])
 const song = [...voices([...awake, ...more], DAY, DARKNESS - UPBEAT, beat, LEVEL.awake), ...voices(asleep, DARKNESS, END, slow, LEVEL.asleep)]
+const count = song.reduce((sum, it) => sum + it.notes.length, 0)
+if (count > 4096) throw new Error(`the player would leave out the last ${count - 4096} notes`)
 
 const PHRASE = 8, phrases = Array.from({ length: BARS / PHRASE }, (_, i) => i), nights = Array.from({ length: NIGHT * 4 }, (_, i) => i)
 const barAt = (bar: number) => DAY + bar * 4 * beat - UPBEAT

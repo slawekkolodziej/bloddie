@@ -45,7 +45,7 @@ const visit: Visit = {
 const tell = (what: Told) => around?.told(what, visit)
 
 const say = (text: string) => (said.textContent = text)
-const WHO = ['A drum with feelings.', 'Your name? It is not on the list.', 'It is not on the list either.', 'On holiday. Do not mention the hospital.']
+const WHO = ['A drum with feelings.', 'Your name? It is not on the list.', 'Nobody has invited it. It came anyway.', 'On holiday. Do not mention the hospital.']
 const known = new Set<number>()
 /** What the page has to do with what the files tell. */
 const does: Record<string, () => void> = {

@@ -34,7 +34,7 @@ export const awake = song(BARS, [
   // Drums
   [4, (put, bar) => { put('kick', 0, 0.6); if (bar % 2) put('kick', 1.75, 0.42); put('kick', 2.5, 0.36) }, [[0, 4], [56, 60], [96, 98]]],
   [12, (put, bar) => { put('snare', 2, 0.3); if (bar === 11) { put('snare', 3.5, 0.16); put('snare', 3.75, 0.2) } }, [[0, 4], [40, 44], [56, 60]]],
-  [4, (put) => { for (let i = 0; i < 16; i++) if (i % 4) put('hat', i / 4, (i % 4 === 2 ? 0.17 : 0.08) * (0.8 + any() * 0.4)) }, [[0, 6], [40, 48], [56, 62], [100, 104]]],
+  [4, (put) => { for (let i = 0; i < 16; i++) if (i % 4) put('hat', i / 4, (i % 4 === 2 ? 0.17 : 0.08) * (0.8 + any() * 0.4)) }, [[0, 6], [40, 48], [56, 62], [99, 104]]],
   // Arpeggio
   [8, (put, bar) => { const t = 12 + third[bar]!, tones = [0, 7, 12, t, 19, t, 12, 7]; for (let i = 0; i < 16; i++) if ((i * 5 + bar) % 8 !== 3) put('pluck', i / 4, 0.14 * (i % 4 ? 0.75 : 1), root[bar]! + tones[i % 8]!) }, [[0, 8], [24, 40], [56, 64], [84, 96]]],
   // Somebody who has lived there for some centuries
