@@ -18,7 +18,8 @@ html:not(.deep) :is(#vessel, .one) { opacity: 0 }
 .in #stage .one { cursor: pointer; pointer-events: auto }
 h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
 #said { position: fixed; left: 24px; right: 24px; bottom: 84px; text-align: center; opacity: 0; transition: opacity .4s .5s; pointer-events: none }
-.on:not(.back) #said { opacity: 1 }
+.on:not(.back) #said:not(.read) { opacity: 1 }
+.in #said { transition-delay: 0s }
 .back #said { transition-delay: 0s }
 #said span { background: var(--ink); padding: 5px 12px; box-decoration-break: clone; -webkit-box-decoration-break: clone }
 #top, #tap { position: fixed; visibility: hidden; opacity: 0; transition: opacity .5s; display: flex; flex-wrap: wrap; align-items: center }

@@ -356,7 +356,10 @@ test('it works with the keyboard alone', async ({ page }) => {
   await frame.getByRole('button', { name: 'the drum' }).focus()
   await page.keyboard.press('Enter')
   await been('red: play')
-  await expect(frame.locator('#said')).toHaveText('A drum with feelings.')
+  await expect(frame.locator('#said')).toHaveText('Boom.')
+  // Nobody has to read it twice.
+  await expect(frame.locator('#said')).toHaveCSS('opacity', '1')
+  await expect(frame.locator('#said')).toHaveCSS('opacity', '0', { timeout: 10_000 })
   // And from anywhere.
   await page.keyboard.press('3')
   await been('germ: play')
