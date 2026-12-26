@@ -31,8 +31,10 @@ priv fn chain_of(w: Work, f: File, c: u32) -> Chain {
 /// What holds a node, if that is there.
 priv fn target_in(w: Work, f: File, a: Board, c: u32) -> u32 {
     let t = set_in(w, f, c, TARGET)
-    if t < a.nodes.len && is_placed(f.nodes[a.nodes.at + t].class) { a.nodes.at + t } else { NONE }
+    if t < a.nodes.len && is_placed(f.nodes[a.nodes.at + t].class) && is_reached(f, a, a.nodes.at + t) { a.nodes.at + t } else { NONE }
 }
+/// What is in a circle of its own has no way up.
+priv fn is_reached(f: File, a: Board, i: u32) -> bool { i == a.nodes.at || f.nodes[i].up != NONE }
 
 /// The nodes of an artboard so that each comes after what it depends on.
 priv fn waiting(mut w: Work, f: File, a: Board) -> Vec<u32> fails { Unfit } {
@@ -102,7 +104,7 @@ priv fn needs(w: Work, f: File, a: Board, i: u32) -> Vec<u32> {
             let b = f.nodes[skin].first
             while b != NONE {
                 let bone = if f.nodes[b].class == .Tendon { set_in(w, f, b, BONE) } else { NONE }
-                if bone < a.nodes.len { out.push(w.first + bone) }
+                if bone < a.nodes.len && is_reached(f, a, w.first + bone) { out.push(w.first + bone) }
                 b = f.nodes[b].next
             }
         }

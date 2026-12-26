@@ -1,19 +1,19 @@
 namespace rive
 
 /// A file on its way: only the types and numbers that a test names.
-priv struct Maker { out: Vec<u8> }
+pub struct Maker { out: Vec<u8> }
 
-priv fn Maker.new() -> Maker { Maker { out: ['R', 'I', 'V', 'E', 7, 0, 0, 0] } }
+pub fn Maker.new() -> Maker { Maker { out: ['R', 'I', 'V', 'E', 7, 0, 0, 0] } }
 @overflow(wrap)
-priv fn Maker.num(mut m: Maker, x: u32) {
+pub fn Maker.num(mut m: Maker, x: u32) {
     let x = x
     while x > 127 { m.out.push(((x & 127) | 128).to_u8()); x >>= 7 }
     m.out.push(x.to_u8())
 }
 @overflow(wrap)
-priv fn Maker.word(mut m: Maker, x: u32) { for i in 0..4u32 { m.out.push(((x >> (i * 8)) & 255).to_u8()) } }
+pub fn Maker.word(mut m: Maker, x: u32) { for i in 0..4u32 { m.out.push(((x >> (i * 8)) & 255).to_u8()) } }
 /// An object with whole numbers, floats and colors.
-priv fn Maker.add(mut m: Maker, type: u32, whole: [(u32, u32)], floats: [(u32, f32)], colors: [(u32, u32)]) {
+pub fn Maker.add(mut m: Maker, type: u32, whole: [(u32, u32)], floats: [(u32, f32)], colors: [(u32, u32)]) {
     m.num(type)
     for (key, x) in whole { m.num(key); m.num(x) }
     for (key, x) in floats { m.num(key); m.word(x.to_bits()) }
