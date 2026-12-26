@@ -22,8 +22,8 @@ pub struct Stage {
     priv done: bool
     /// The frame on the canvas.
     priv drawn: f32
-    /// Its machine, and whether that plays it instead of the clock.
-    priv acting: Acting
+    /// Its machine, if it has one.
+    priv acting: Vec<Acting>
     priv program: prog.Program
     priv runner: prog.Runner
     priv list: dlist.List
@@ -49,12 +49,15 @@ pub fn Stage.new(data: [u8]) -> Option<Stage> {
     let .Some((p, t)) = move opened(data) else { return .None }
     let c = times(p)
     let r = prog.Runner.new(p)
-    let acting = Acting.new(move t, p, mut r)
+    let acts = acting(move t, p, mut r)
     .Some(Stage {
         clock: playback.Player.new(c.1, c.2, c.0), size: geom.vec2(p.width, p.height), width: 0, height: 0, mat: geom.IDENTITY, dirty: true, done: false, drawn: 0.0
-        acting: move acting, runner: move r, program: move p, list: dlist.List.new(), renderer: raster.Renderer.new(), surface: raster.Surface.new()
+        acting: move acts, runner: move r, program: move p, list: dlist.List.new(), renderer: raster.Renderer.new(), surface: raster.Surface.new()
     })
 }
+
+/// Whether its machine plays it instead of the clock.
+priv fn Stage.acts(s: Stage) -> bool { states.BUILT && !s.acting.is_empty() && s.acting[0].on }
 
 pub fn Stage.about(s: Stage) -> [f32; 5] { let (fps, first, last) = times(s.program); [s.size.x, s.size.y, fps, first, last] }
 
@@ -85,15 +88,15 @@ pub fn Stage.command(mut s: Stage, cmd: u32, a: f32, b: f32) -> bool {
     if dlist.built(dlist.BACKDROP) && (cmd == playback.LEAVE || cmd == playback.PAUSE) { s.surface.rest() }
     // To play, stop, seek, or have another segment.
     if cmd is 1 | 2 | 3 | 6 | 10 { s.done = false }
-    if states.BUILT { s.acting.command(cmd, a) }
+    if s.acts() { s.acting[0].command(cmd, a) }
     s.clock.command(cmd, a, b)
 }
 
 pub fn Stage.tick(mut s: Stage, now: f64) -> u32 {
-    if states.BUILT && s.acting.on {
-        let goes = s.acting.tick(now, s.program, mut s.runner)
+    if s.acts() {
+        let goes = s.acting[0].tick(now, s.program, mut s.runner)
         if !goes && dlist.built(dlist.BACKDROP) { s.surface.rest() }
-        return (if goes { playback.PLAYING } else { 0 }) | (if s.dirty || s.acting.moved(s.runner) { NEEDS_RENDER } else { 0 })
+        return (if goes { playback.PLAYING } else { 0 }) | (if s.dirty || s.acting[0].moved(s.runner) { NEEDS_RENDER } else { 0 })
     }
     let events = s.clock.tick(now)
     if events & playback.COMPLETED != 0 { s.done = true }
@@ -103,12 +106,12 @@ pub fn Stage.tick(mut s: Stage, now: f64) -> u32 {
 
 /// Answers 1 if any pixel changed, and within which `x, y, w, h`.
 pub fn Stage.render(mut s: Stage, fresh: bool, mut px: [u8], mut rect: [i32]) -> i32 {
-    let acts = states.BUILT && s.acting.on
-    if !fresh && !s.dirty && (if acts { !s.acting.moved(s.runner) } else { s.frame() == s.drawn }) { return 0 }
+    let acts = s.acts()
+    if !fresh && !s.dirty && (if acts { !s.acting[0].moved(s.runner) } else { s.frame() == s.drawn }) { return 0 }
     if rect.len() < 4 || px.len() != s.width.to_u64() * s.height.to_u64() * 4 { return BAD_ARGUMENT }
     s.dirty = false
     s.drawn = s.frame()
-    if acts { s.acting.shown(s.runner) } else { s.runner.pose(s.program, 0, s.drawn, 1.0) }
+    if acts { s.acting[0].shown(s.runner) } else { s.runner.pose(s.program, 0, s.drawn, 1.0) }
     s.runner.run(s.program, s.mat, s.width, s.height, mut s.list)
     let d = s.renderer.render(mut s.surface, s.list, mut px, fresh)
     let area = [d.x, d.y, d.w, d.h]
@@ -118,24 +121,24 @@ pub fn Stage.render(mut s: Stage, fresh: bool, mut px: [u8], mut rect: [i32]) ->
 
 /// For [[tn_machine]].
 pub fn Stage.machine(mut s: Stage, op: u32, a: f32, b: f32, mut out: [u32]) -> i32 {
-    let t = s.acting.table
-    if t.layers.is_empty() { return BAD_ARGUMENT }
-    if op == READ { return s.acting.read(mut out) }
+    if !states.BUILT || s.acting.is_empty() { return BAD_ARGUMENT }
+    let t = s.acting[0].table
+    if op == READ { return s.acting[0].read(mut out) }
     if op == NAMES {
         // Four letters in a number.
         for i in 0..std.num.min(t.names.len(), out.len() * 4) { out[i / 4] |= t.names[i].to_u32() << ((i % 4) * 8).to_u32() }
         return t.names.len().to_i32()
     }
     s.dirty = true
-    if op == START { return s.acting.start(a != 0.0, s.program, mut s.runner) }
-    if op == STOP { s.acting.on = false; s.runner = prog.Runner.new(s.program); return 0 }
+    if op == START { return s.acting[0].start(a != 0.0, s.program, mut s.runner) }
+    if op == STOP { s.acting[0].on = false; s.runner = prog.Runner.new(s.program); return 0 }
     s.dirty = false
     if op == SET {
-        if !(a >= 0.0 && a < t.inputs.len().to_f32()) { return BAD_ARGUMENT }
-        s.acting.live.set(t, a.to_u32(), b)
+        if !(a >= 0.0 && a < t.count(states.INPUTS).to_f32()) { return BAD_ARGUMENT }
+        s.acting[0].live.set(t, a.to_u32(), b)
         return 0
     }
     let .Some(m) = s.mat.invert() else { return 0 }
-    s.acting.live.point(t, s.program, mut s.runner, op & 255, m.apply(geom.vec2(a * s.width.to_f32(), b * s.height.to_f32())))
+    s.acting[0].live.point(t, s.program, mut s.runner, op & 255, m.apply(geom.vec2(a * s.width.to_f32(), b * s.height.to_f32())))
     0
 }

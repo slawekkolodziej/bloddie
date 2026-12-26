@@ -1,8 +1,9 @@
 /// A table as bytes: whole numbers of 7 bits per byte, and floats of four.
 namespace states
 
-/// What a few bytes can make at most.
-priv const MOST: u64 = 1 << 14
+/// More layers or rows are of no use to anybody, and each has something to remember.
+priv const MOST_LAYERS: u32 = 256
+priv const MOST: u32 = 1 << 14
 
 @overflow(wrap)
 priv fn put(mut to: Vec<u8>, x: u32) {
@@ -10,34 +11,29 @@ priv fn put(mut to: Vec<u8>, x: u32) {
     while x > 127 { to.push(((x & 127) | 128).to_u8()); x >>= 7 }
     to.push(x.to_u8())
 }
-@overflow(wrap)
-priv fn put_float(mut to: Vec<u8>, x: f32) { let v = x.to_bits(); for i in 0..4u32 { to.push(((v >> (i * 8)) & 255).to_u8()) } }
-/// `NONE` as 0.
-priv fn put_maybe(mut to: Vec<u8>, x: u32) { put(mut to, if x == NONE { 0 } else { x + 1 }) }
 
+/// Its names are not in there.
+@overflow(wrap)
 pub fn write(t: Table) -> Vec<u8> {
     let o: Vec<u8> = []
-    for n in [if t.cut { 1u64 } else { 0 }, t.inputs.len(), t.layers.len(), t.states.len(), t.parts.len(), t.links.len(), t.asks.len(), t.acts.len(), t.listeners.len(), t.targets.len(), t.ears.len(), t.calls.len(), t.events.to_u64()] { put(mut o, n.to_u32()) }
-    for x in t.inputs { o.push(match x.kind { .Flag => 0, .Number => 1, .Trigger => 2 }); put_float(mut o, x.value) }
-    for x in t.layers { span(mut o, x.states); put_maybe(mut o, x.entry); put_maybe(mut o, x.any) }
-    for x in t.states {
-        o.push(match x.play { .Nothing => 0, .Clip => 1, .Along => 2, .Each => 3 })
-        put(mut o, x.flags)
-        put_float(mut o, x.speed)
-        put_maybe(mut o, x.input)
-        for s in [x.parts, x.links, x.acts] { span(mut o, s) }
+    put(mut o, if t.cut { 1 } else { 0 })
+    for kind in 0..KINDS { put(mut o, t.count(kind)) }
+    put(mut o, t.events)
+    for kind in 0..KINDS {
+        let (s, i) = (SIGNS[kind], 0u64)
+        let v = t.rows[kind]
+        while i < v.len() {
+            for k in 0..s.len() {
+                let c = s.byte(k)
+                if c == '?' { continue }
+                // `NONE` is 0.
+                if c == 'f' { for q in 0..4u32 { o.push(((v[i] >> (q * 8)) & 255).to_u8()) } } else { put(mut o, if k > 0 && s.byte(k - 1) == '?' { v[i] + 1 } else { v[i] }) }
+                i += 1
+            }
+        }
     }
-    for x in t.parts { put(mut o, x.clip); put_float(mut o, x.value); put_maybe(mut o, x.input) }
-    for x in t.links { for n in [x.to, x.flags, x.long, x.wait, x.ease, x.weight] { put(mut o, n) }; put_maybe(mut o, x.part); span(mut o, x.asks); span(mut o, x.acts) }
-    for x in t.asks { put(mut o, x.input); o.push(match x.how { .Same => 0, .Other => 1, .UpTo => 2, .From => 3, .Below => 4, .Above => 5, .Fired => 6 }); put_float(mut o, x.value) }
-    for x in t.acts { o.push(match x.does { .Set => 0, .Flip => 1, .Tell => 2, .Bring => 3, .Drag => 4 } + if x.late { 8 } else { 0 }); put(mut o, x.what); put_float(mut o, x.value) }
-    for x in t.listeners { put(mut o, x.hears); put_maybe(mut o, x.event); span(mut o, x.acts) }
-    for x in t.targets { o.push(if x.solid { 1 } else { 0 }); span(mut o, x.ears) }
-    for x in t.ears { put(mut o, x) }
-    for x in t.calls { put(mut o, x.clip); put_float(mut o, x.t); put(mut o, x.event) }
     o
 }
-priv fn span(mut to: Vec<u8>, s: prog.Span) { put(mut to, s.at); put(mut to, s.len) }
 
 priv struct Reader { at: u64, bad: bool }
 
@@ -54,62 +50,46 @@ priv fn Reader.num(mut r: Reader, data: [u8]) -> u32 {
     r.bad = true
     0
 }
-priv fn Reader.maybe(mut r: Reader, data: [u8]) -> u32 { let x = r.num(data); if x == 0 { NONE } else { x - 1 } }
-priv fn Reader.byte(mut r: Reader, data: [u8]) -> u32 {
-    if r.at >= data.len { r.bad = true; return 0 }
-    r.at += 1
-    data[r.at - 1].to_u32()
-}
-priv fn Reader.float(mut r: Reader, data: [u8]) -> f32 {
-    if data.len - r.at < 4 { r.bad = true; return 0.0 }
+priv fn Reader.float(mut r: Reader, data: [u8]) -> u32 {
+    if data.len - r.at < 4 { r.bad = true; return 0 }
     r.at += 4
-    let x = f32.from_bits(std.bytes.load_u32_le(data, r.at - 4))
-    if x.is_finite() { x } else { 0.0 }
+    let x = std.bytes.load_u32_le(data, r.at - 4)
+    if f32.from_bits(x).is_finite() { x } else { 0 }
 }
-priv fn Reader.span(mut r: Reader, data: [u8]) -> prog.Span { let at = r.num(data); prog.Span { at, len: r.num(data) } }
 
-/// Nothing if it does not go with this program. The names are not in there.
+/// Nothing if it does not go with this program. Everything that a row names is there, and [[Live]] relies on that.
+@overflow(wrap)
 pub fn load(data: [u8], p: prog.Program) -> Option<Table> {
     let r = Reader { at: 0, bad: false }
     let t = Table.new()
     t.cut = r.num(data) != 0
-    let n: [u64; 12] = [0; 12]
-    for i in 0..12u64 { n[i] = r.num(data).to_u64(); if n[i] > MOST { return .None } }
-    t.events = n[11].to_u32()
-    for _ in 0..n[0] { if r.bad { return .None }; let kind: Kind = match r.byte(data) { 0 => .Flag, 1 => .Number, _ => .Trigger }; t.inputs.push(Input { kind, value: r.float(data) }) }
-    for _ in 0..n[1] { if r.bad { return .None }; let states = r.span(data); let entry = r.maybe(data); t.layers.push(Layer { states, entry, any: r.maybe(data) }) }
-    for _ in 0..n[2] {
-        if r.bad { return .None }
-        let play: Play = match r.byte(data) { 0 => .Nothing, 1 => .Clip, 2 => .Along, _ => .Each }
-        let flags = r.num(data)
-        let speed = r.float(data)
-        let input = r.maybe(data)
-        let (parts, links) = (r.span(data), r.span(data))
-        t.states.push(State { play, flags, speed, input, parts, links, acts: r.span(data) })
+    let most: Vec<u32> = []
+    for _ in 0..KINDS + 1 { let n = r.num(data); if n > MOST { return .None }; most.push(n) }
+    t.events = most[EVENTS]
+    most.push(p.clips.len().to_u32())
+    most.push(p.eases.len().to_u32() + 2)
+    if most[LAYERS] > MOST_LAYERS || most[TARGETS] != prog.find(p, prog.TOUCH).len() { return .None }
+    for kind in 0..KINDS {
+        let s = SIGNS[kind]
+        for _ in 0..most[kind] {
+            for k in 0..s.len() {
+                let c = s.byte(k)
+                if c == '?' { continue }
+                let x = if c == 'f' { r.float(data) } else { r.num(data) }
+                let before = if k > 0 { s.byte(k - 1) } else { 'n' }
+                if before == '?' { x -= 1 }
+                // A span is two of them, of which the sign before says so for the first.
+                if c == '(' { t.rows[kind].push(x); continue }
+                if before == '(' {
+                    let from = t.rows[kind][t.rows[kind].len() - 1].to_u64()
+                    if from + x.to_u64() > most[(c - 'a').to_u64()].to_u64() { r.bad = true }
+                } else if !(c == 'f' || c == 'n' || before == '?' && x == NONE) && x >= most[if c == 'v' { EASES } else { (c - 'a').to_u64() }] { r.bad = true }
+                t.rows[kind].push(x)
+            }
+            // One without a clip would have no clock.
+            if kind == STATES { let q = t.state((t.rows[kind].len() / 10 - 1).to_u32()); if q.play == .Clip && q.parts.len != 1 { r.bad = true } }
+            if r.bad { return .None }
+        }
     }
-    for _ in 0..n[3] { if r.bad { return .None }; let clip = r.num(data); let value = r.float(data); t.parts.push(Part { clip, value, input: r.maybe(data) }) }
-    for _ in 0..n[4] {
-        if r.bad { return .None }
-        let (to, flags, long, wait) = (r.num(data), r.num(data), r.num(data), r.num(data))
-        let (ease, weight, part, asks) = (r.num(data), r.num(data), r.maybe(data), r.span(data))
-        t.links.push(Link { to, flags, long, wait, ease, weight, part, asks, acts: r.span(data) })
-    }
-    for _ in 0..n[5] {
-        if r.bad { return .None }
-        let input = r.num(data)
-        let how: Is = match r.byte(data) { 0 => .Same, 1 => .Other, 2 => .UpTo, 3 => .From, 4 => .Below, 5 => .Above, _ => .Fired }
-        t.asks.push(Ask { input, how, value: r.float(data) })
-    }
-    for _ in 0..n[6] {
-        if r.bad { return .None }
-        let b = r.byte(data)
-        let does: Do = match b & 7 { 0 => .Set, 1 => .Flip, 2 => .Tell, 3 => .Bring, _ => .Drag }
-        let what = r.num(data)
-        t.acts.push(Act { does, late: b & 8 != 0, what, value: r.float(data) })
-    }
-    for _ in 0..n[7] { if r.bad { return .None }; let hears = r.num(data); let event = r.maybe(data); t.listeners.push(Listener { hears, event, acts: r.span(data) }) }
-    for _ in 0..n[8] { if r.bad { return .None }; let solid = r.byte(data) != 0; t.targets.push(Target { solid, ears: r.span(data) }) }
-    for _ in 0..n[9] { if r.bad { return .None }; t.ears.push(r.num(data)) }
-    for _ in 0..n[10] { if r.bad { return .None }; let clip = r.num(data); let t0 = r.float(data); t.calls.push(Call { clip, t: t0, event: r.num(data) }) }
-    if !r.bad && t.fits(p) { .Some(t) } else { .None }
+    .Some(t)
 }

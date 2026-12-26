@@ -45,7 +45,7 @@ priv fn answers(mut w: Work, f: File, a: Board, m: Machine, anims: Vec<u32>, mut
     let k = Making { events: [], grips: [] }
     for i in m.inputs.at..m.inputs.at + m.inputs.len {
         let x = f.inputs[i]
-        t.inputs.push(states.Input { kind: match x.type { 56 => .Number, 58 => .Trigger, _ => .Flag }, value: if x.type == 56 { f32.from_bits(x.value) } else if x.type == 59 && x.value != 0 { 1.0 } else { 0.0 } })
+        t.add_input(states.Input { kind: match x.type { 56 => .Number, 58 => .Trigger, _ => .Flag }, value: if x.type == 56 { f32.from_bits(x.value) } else if x.type == 59 && x.value != 0 { 1.0 } else { 0.0 } })
     }
     for l in m.layers.at..m.layers.at + m.layers.len { layer(f, a, m, f.layers[l], anims, mut k, mut t, mut w)? }
     let heard = m.listeners.at
@@ -58,7 +58,7 @@ priv fn answers(mut w: Work, f: File, a: Board, m: Machine, anims: Vec<u32>, mut
             let here = x.target == 0 || x.target >= a.nodes.len || is_event(f, a, x.target)
             if here && is_event(f, a, x.event) { event = index_in(mut k.events, x.event) }
         }
-        t.listeners.push(states.Listener { hears: if x.hears & 32 != 0 { 0 } else { x.hears }, event, acts })
+        t.add(states.LISTENERS, [if x.hears & 32 != 0 { 0 } else { x.hears }, event, acts.at, acts.len])
     }
     touched(mut w, f, a, m, mut t)?
     for i in 0..anims.len() {
@@ -67,7 +67,7 @@ priv fn answers(mut w: Work, f: File, a: Board, m: Machine, anims: Vec<u32>, mut
             let x = f.tracks[q]
             if x.blend != .Call || x.node == NONE || !is_event(f, a, x.node - a.nodes.at) { continue }
             quiet(f, a, x.node - a.nodes.at)?
-            for key in x.keys.at..x.keys.at + x.keys.len { t.calls.push(states.Call { clip: i.to_u32(), t: f.keys[key].t, event: index_in(mut k.events, x.node - a.nodes.at) }) }
+            for key in x.keys.at..x.keys.at + x.keys.len { t.add(states.CALLS, [i.to_u32(), f.keys[key].t.to_bits(), index_in(mut k.events, x.node - a.nodes.at)]) }
         }
     }
     for node in k.grips {
@@ -76,7 +76,6 @@ priv fn answers(mut w: Work, f: File, a: Board, m: Machine, anims: Vec<u32>, mut
         w.b.draw(prog.GRIP, [x, y, w.mats[f.nodes[i].up - w.first]])
     }
     t.events = k.events.len().to_u32()
-    for x in t.links { if x.ease > w.b.p.eases.len().to_u32() + 1 { fail Unfit { reason: "a curve is missing" } } }
     t.names = names_of(f, a, m, k.events)
 }
 
@@ -103,7 +102,7 @@ priv fn is_idle(f: File, x: State) -> bool {
 priv fn clip_of(anims: Vec<u32>, anim: u32) -> u32 { for i in 0..anims.len() { if anims[i] == anim { return i.to_u32() } }; anims.len().to_u32() }
 
 priv fn layer(f: File, a: Board, m: Machine, all: Span, anims: Vec<u32>, mut k: Making, mut t: states.Table, mut w: Work) fails { Unfit } {
-    let first = t.states.len().to_u32()
+    let first = t.count(states.STATES)
     let (entry, any) = (NONE, NONE)
     // Links name states that come later, so all of them get their places first.
     for i in 0..all.len {
@@ -113,45 +112,45 @@ priv fn layer(f: File, a: Board, m: Machine, all: Span, anims: Vec<u32>, mut k: 
     }
     for i in all.at..all.at + all.len {
         let x = f.states[i]
-        let from = t.parts.len().to_u32()
+        let from = t.count(states.PARTS)
         if x.kind == .Anim {
-            t.parts.push(states.Part { clip: clip_of(anims, x.anim), value: 0.0, input: NONE })
+            t.add(states.PARTS, [clip_of(anims, x.anim), (0.0f32).to_bits(), NONE])
         }
         for q in x.parts.at..x.parts.at + x.parts.len {
             let part = f.parts[q]
             if part.input != NONE && !input_of(f, m, part.input, 56) { fail Unfit { reason: "a blend has no input" } }
-            t.parts.push(states.Part { clip: clip_of(anims, part.anim), value: part.value, input: part.input })
+            t.add(states.PARTS, [clip_of(anims, part.anim), (part.value).to_bits(), part.input])
         }
-        let parts = prog.Span { at: from, len: t.parts.len().to_u32() - from }
+        let parts = prog.Span { at: from, len: t.count(states.PARTS) - from }
         let acts = acts_of(f, a, m, x.acts, mut k, mut t)?
-        let links = t.links.len().to_u32()
+        let links = t.count(states.LINKS)
         for q in x.links.at..x.links.at + x.links.len {
             let y = f.links[q]
             // Turned off, or to nowhere.
             if y.flags & 1 != 0 || y.to == NONE { continue }
-            let asks = t.asks.len().to_u32()
+            let asks = t.count(states.ASKS)
             for c in y.asks.at..y.asks.at + y.asks.len {
                 let z = f.asks[c]
                 // One about an input that is not there always holds.
                 if z.input >= m.inputs.len { continue }
                 let how: states.Is = match z.op { 0 => .Same, 1 => .Other, 2 => .UpTo, 3 => .From, 4 => .Below, 5 => .Above, _ => .Fired }
-                t.asks.push(states.Ask { input: z.input, how, value: z.value })
+                t.add_ask(states.Ask { input: z.input, how, value: z.value })
             }
-            let asks = prog.Span { at: asks, len: t.asks.len().to_u32() - asks }
+            let asks = prog.Span { at: asks, len: t.count(states.ASKS) - asks }
             let acts = acts_of(f, a, m, y.acts, mut k, mut t)?
             let ease = ease_of(mut w, f, y.ease)
-            t.links.push(states.Link { to: first + y.to - all.at, flags: y.flags & 62, long: y.ms, wait: y.exit, ease, weight: y.weight, part: y.part, asks, acts })
+            t.add_link(states.Link { to: first + y.to - all.at, flags: y.flags & 62, long: y.ms, wait: y.exit, ease, weight: y.weight, part: y.part, asks, acts })
         }
-        t.states.push(states.State {
+        t.add_state(states.State {
             play: match x.kind { .Anim => .Clip, .Line => .Along, .Each => .Each, _ => .Nothing }, flags: x.flags & 3 | if x.kind == .Anim && is_idle(f, x) { states.IDLE } else { 0 }, speed: x.speed, input: if x.kind == .Line && input_of(f, m, x.input, 56) { x.input } else { NONE }
-            parts, links: prog.Span { at: links, len: t.links.len().to_u32() - links }, acts
+            parts, links: prog.Span { at: links, len: t.count(states.LINKS) - links }, acts
         })
     }
-    t.layers.push(states.Layer { states: prog.Span { at: first, len: all.len }, entry, any })
+    t.add(states.LAYERS, [first, all.len, entry, any])
 }
 
 priv fn acts_of(f: File, a: Board, m: Machine, all: Span, mut k: Making, mut t: states.Table) -> prog.Span fails { Unfit } {
-    let from = t.acts.len().to_u32()
+    let from = t.count(states.ACTS)
     for i in all.at..all.at + all.len {
         let x = f.acts[i]
         let (does, what, value): (states.Do, u32, f32) = match x.type {
@@ -162,9 +161,9 @@ priv fn acts_of(f: File, a: Board, m: Machine, all: Span, mut k: Making, mut t: 
             168 | 169 if is_event(f, a, x.what) => { quiet(f, a, x.what)?; (.Tell, index_in(mut k.events, x.what), 0.0) }
             _ => continue
         }
-        t.acts.push(states.Act { does, late: x.late, what, value })
+        t.add_act(states.Act { does, late: x.late, what, value })
     }
-    prog.Span { at: from, len: t.acts.len().to_u32() - from }
+    prog.Span { at: from, len: t.count(states.ACTS) - from }
 }
 
 /// What can be touched, from the front to the back. The artboard itself comes before everything, though it is behind it.
@@ -174,16 +173,16 @@ priv fn touched(mut w: Work, f: File, a: Board, m: Machine, mut t: states.Table)
     order.push(a.nodes.at)
     order.reverse()
     for s in order {
-        let from = t.ears.len().to_u32()
+        let from = t.count(states.EARS)
         for i in 0..m.listeners.len {
             let x = f.listeners[m.listeners.at + i]
             if x.hears == 0 || x.hears & 32 != 0 || x.target >= a.nodes.len { continue }
             let target = a.nodes.at + x.target
-            if if s == a.nodes.at || target == a.nodes.at { s == target } else { is_in(f, s, target) && within_shape(f, s, target) } { t.ears.push(i) }
+            if if s == a.nodes.at || target == a.nodes.at { s == target } else { is_in(f, s, target) && within_shape(f, s, target) } { t.add(states.EARS, [i]) }
         }
-        let len = t.ears.len().to_u32() - from
+        let len = t.count(states.EARS) - from
         if len == 0 { continue }
-        t.targets.push(states.Target { solid: set_in(w, f, s, DRAW_FLAGS) & 8 != 0, ears: prog.Span { at: from, len } })
+        t.add(states.TARGETS, [if set_in(w, f, s, DRAW_FLAGS) & 8 != 0 { 1 } else { 0 }, from, len])
         let words: Vec<u32> = [0]
         if s == a.nodes.at {
             let (wide, high) = (reg(mut w, f, s, BOARD_W), reg(mut w, f, s, BOARD_H))

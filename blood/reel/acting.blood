@@ -26,14 +26,15 @@ pub struct Acting {
     drawn: Vec<u32>
 }
 
-pub fn Acting.new(move t: Option<states.Table>, p: prog.Program, mut r: prog.Runner) -> Acting {
-    let on = t is .Some(_)
-    let table = match move t { .Some(t) => move t, .None => states.Table.new() }
+/// One, or none for a file without a machine.
+pub fn acting(move t: Option<states.Table>, p: prog.Program, mut r: prog.Runner) -> Vec<Acting> {
+    if !states.BUILT { return [] }
+    let .Some(table) = move t else { return [] }
     let live = states.Live.new(table, p, mut r)
-    let moves = if on { states.moves(table, p) } else { [] }
     // So that the first picture is what it begins with.
-    if on { live.step(table, p, mut r, 0.0) }
-    Acting { table, live, on, calm: false, held: false, speed: 1.0, last: 0.0, moves, drawn: [] }
+    live.step(table, p, mut r, 0.0)
+    let moves = states.moves(table, p)
+    [Acting { table: move table, live: move live, on: true, calm: false, held: false, speed: 1.0, last: 0.0, moves: move moves, drawn: [] }]
 }
 
 pub fn Acting.start(mut a: Acting, calm: bool, p: prog.Program, mut r: prog.Runner) -> i32 {
@@ -46,7 +47,7 @@ pub fn Acting.start(mut a: Acting, calm: bool, p: prog.Program, mut r: prog.Runn
     a.held = false
     a.last = 0.0
     let all: u32 = 0
-    for x in a.table.targets { for i in x.ears.at..x.ears.at + x.ears.len { all |= a.table.listeners[a.table.ears[i]].hears } }
+    for i in 0..a.table.count(states.EARS) { all |= a.table.listener(a.table.ear(i)).hears }
     // Whoever hears it when the pointer comes and goes, or moves, needs all of it: what is at the back can come to the front.
     let near = all & (states.ENTER | states.LEAVE | states.MOVE | states.DRAG) != 0
     let press = all & (states.DOWN | states.UP | states.CLICK | states.DRAG) != 0

@@ -96,7 +96,7 @@ pub fn Clock.step(mut k: Clock, c: prog.Clip, dt: f32, mut passed: Vec<(f32, f32
     k.on = k.goes(c, dt)
 }
 
-priv fn remains(x: f32, range: f32) -> f32 { if range > 0.0 { x % range } else { 0.0 } }
+priv fn remains(x: f32, range: f32) -> f32 { if range > 0.0 { let (a, b) = (x.to_f64(), range.to_f64()); (a - (a / b).floor() * b).to_f32() } else { 0.0 } }
 
 /// Puts it somewhere, as if it had come there at once.
 pub fn Clock.jump(mut k: Clock, c: prog.Clip, time: f32) {

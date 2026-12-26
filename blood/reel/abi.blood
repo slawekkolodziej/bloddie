@@ -84,4 +84,4 @@ pub fn tn_render(h: u64, fresh: u32, mut px: [u8], mut rect: [i32]) -> i32 { wit
 /// down, up, moves, entering and leaving. 2 stops it. 3 sets input `a` to `b`. 4 takes what it has to say, four numbers each, and answers how
 /// many of these; see `states.Live`. 5 takes what everything in it is called, for files that nobody has compiled. 256 and more are pointer events at `a`, `b`, both from 0 to 1.
 @export("tn_machine")
-pub fn tn_machine(h: u64, op: u32, a: f32, b: f32, mut out: [u32]) -> i32 { if !states.BUILT { return BAD_ARGUMENT }; with_stage(h) { mut s => s.machine(op, a, b, mut out) } }
+pub fn tn_machine(h: u64, op: u32, a: f32, b: f32, mut out: [u32]) -> i32 { with_stage(h) { mut s => s.machine(op, a, b, mut out) } }
