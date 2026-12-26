@@ -22,12 +22,16 @@ priv struct FxScratch {
     priv far: Distances
     /// The layer as it was, for effects that move pixels.
     priv copy: Bitmap
+    /// For motion blur, in use up to `open`; see shutter.blood.
+    priv sums: [Sum; 2]
+    priv open: u64
+    priv cells: Vec<u8>
 }
 
 priv fn new_fx_scratch() -> FxScratch {
     FxScratch {
         soft: Soft { now: [], next: [], line: [] }, plane: [], cast: NO_CAST, row: [], base: [], cov: [], line: [], far: new_distances()
-        copy: Bitmap { id: 0, px: [], levels: [] }
+        copy: Bitmap { id: 0, px: [], levels: [] }, sums: [NO_SUM; 2], open: 0, cells: []
     }
 }
 

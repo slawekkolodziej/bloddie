@@ -61,6 +61,6 @@ sound  4    engine.write_score
 # State machines of archives: their rules, blending from state to state, and what is under the pointer.
 machine 21.7 +zip bl_machine
 
-# Effects that hardly any file has: puppet pins, echoes, glows, noise and what else bends, blurs or recolors.
-rare   20.0 +warp eval.apply_rare raster.apply_rare
+# Effects that hardly any file has: puppet pins, echoes, glows, noise and what else bends, blurs or recolors. Motion blur.
+rare   21.0 +warp eval.apply_rare eval.in_motion raster.apply_rare
 # It has no hint, since they are too few for every page to carry one.

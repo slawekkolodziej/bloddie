@@ -3,7 +3,7 @@ namespace raster
 
 /// How many numbers `Warp` and `PopMap` need.
 priv fn warp_nums(kind: dlist.Warp) -> u64 {
-    13 + match kind { .Pin => 9, .Tile => 13, .Bulge => 8, .Map => 7, .Rare => 0 }
+    13 + match kind { .Pin => 9, .Tile => 13, .Bulge => 8, .Map => 7, .Rare | .Sum => 0 }
 }
 
 priv fn mat_at(v: [f32], at: u64) -> geom.Mat {
@@ -47,7 +47,7 @@ priv fn copy_layer(l: Layer, mut b: Bitmap, sources: f32) -> Area {
 @inline(never)
 @overflow(wrap)
 priv fn apply_warp(mut l: Layer, map: Layer, mut s: FxScratch, kind: dlist.Warp, nums: Vec<f32>, m: dlist.Span, bounds: Area) {
-    if kind is .Rare {
+    if kind is .Rare || kind is .Sum {
         // Only a list written with that module there has any.
         apply_rare(mut l, mut s, nums, m, bounds)
         return
@@ -77,7 +77,7 @@ priv fn apply_warp(mut l: Layer, map: Layer, mut s: FxScratch, kind: dlist.Warp,
                     .Pin => pinned(own, p)
                     .Tile => tiled(own, p)
                     .Bulge => bulged(own, p)
-                    .Rare => p
+                    .Rare | .Sum => p
                     .Map => {
                         let t = map.touched
                         let on = x >= t.x0 && x < t.x1 && y >= t.y0 && y < t.y1

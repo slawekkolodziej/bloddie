@@ -12,6 +12,8 @@ pub struct Evaluator {
     priv visit: u64
     /// Something drawn since this was last cleared crossed its clip.
     priv spilled: bool
+    /// Layers whose motion blur is being drawn; see `in_motion`.
+    priv shutters: u32
 
     // The shape layer being drawn; see shape.blood.
     priv geo: geom.Path
@@ -71,7 +73,7 @@ priv const MAX_DEPTH: u32 = 32
 
 pub fn Evaluator.new() -> Evaluator {
     Evaluator {
-        worlds: [], chain: [], lent: [], visit: 0, spilled: false
+        worlds: [], chain: [], lent: [], visit: 0, spilled: false, shutters: 0
         geo: geom.Path.new(), items: [], draws: [], uses: [], cuts: [], trail: [], trails: []
         src: geom.Path.new(), dst: geom.Path.new(), next: geom.Path.new(), work: geom.Scratch.new()
         memo: new_memo(), ramp: [], pattern: [], modules: dlist.ALL_MODULES, letters: [], script: expr.Script.new()

@@ -155,6 +155,7 @@ priv fn each_row(mut px: [u8], canvas: Area, area: Area, job: RowJob) {
 priv fn draw_parts(mut r: Renderer, mut s: Surface, list: dlist.List, mut px: [u8], canvas: Area, kept: u64) -> Area {
     r.scratch.scan.room = (WORK + area_pixels(canvas) * WORK_PER_PIXEL) >> s.over
     r.scratch.scan.over = s.over
+    r.scratch.fx.open = 0
     let area = NO_AREA
     for part in r.parts {
         area = area_union(area, part)

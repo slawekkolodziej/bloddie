@@ -103,7 +103,7 @@ priv fn gen_warp(mut t: std.Tape, mut l: dlist.List, kind: dlist.Warp) -> dlist.
             for i in 1..own.len { own[i] = if t.pick(2) == 0 { unit(mut t) } else { unit(mut t) * size } }
             own
         }
-        .Bulge | .Pin => [size * 0.5, size * 0.4, 9.0, 14.0, 0.8, 1.08, unit(mut t), 1.0, 1.0, 0.0, 0.0, 0.0, 0.0]
+        .Bulge | .Pin | .Sum => [size * 0.5, size * 0.4, 9.0, 14.0, 0.8, 1.08, unit(mut t), 1.0, 1.0, 0.0, 0.0, 0.0, 0.0]
     }
     let m = geom.Mat.rotation(unit(mut t) * 40.0)
     let inv = m.invert() ?? geom.IDENTITY

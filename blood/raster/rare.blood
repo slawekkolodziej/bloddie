@@ -32,7 +32,9 @@ priv fn seen_before(px: Vec<u8>, b: Before, x: [f32], y: [f32]) -> simd<u32, 8> 
 @overflow(wrap)
 priv fn apply_rare(mut l: Layer, mut s: FxScratch, nums: Vec<f32>, m: dlist.Span, bounds: Area) {
     let .Some(v) = nums_at(nums, m, m.len.to_u64()) else { return }
-    if v.len < 14 || area_is_empty(l.touched) { return }
+    if v.len < 14 { return }
+    if v[13] >= dlist.RARE_ADD { return sum_up(mut l, mut s, v) }
+    if area_is_empty(l.touched) { return }
     s.cast = NO_CAST
     let to = area_union(l.touched, area_intersect(bounds, l.area))
     let what = v[13]

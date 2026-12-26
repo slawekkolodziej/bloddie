@@ -4,9 +4,9 @@ namespace parse
 /// Longest chain of parents or mattes, so evaluation can recurse along them.
 priv const MAX_CHAIN: u32 = 128
 
-priv const LAYER: [Row; 13] = [
+priv const LAYER: [Row; 14] = [
     plain(K_IP, ABSENT), plain(K_OP, ABSENT), plain(K_ST, 0.0), plain(K_SR, 1.0), plain(K_HD, 0.0), plain(K_AO, 0.0), plain(K_DDD, 0.0)
-    plain(K_BM, 0.0), plain(K_TT, 0.0), plain(K_TD, 0.0), plain(K_IND, ABSENT), plain(K_TP, ABSENT), plain(K_HAS_MASK, 1.0)
+    plain(K_BM, 0.0), plain(K_TT, 0.0), plain(K_TD, 0.0), plain(K_IND, ABSENT), plain(K_TP, ABSENT), plain(K_HAS_MASK, 1.0), plain(K_MB, 0.0)
 ]
 /// The fields that only some kinds of layer have.
 priv const CONTENT: [Row; 7] = [
@@ -101,13 +101,17 @@ priv fn layer(mut l: Loader, v: u32) {
     // lottie-web marks every layer it has converted, besides the file.
     let file_converted = l.converted
     l.converted = file_converted || flag(l, get(l, v, K_COMPLETED))
+    let keys = l.c.keys.len().to_u32()
     let masks = list(mut l, if n[12] == 0.0 { 0 } else { get(l, v, K_MASKS) }, .Mask)
     if n[10] != ABSENT { put(mut l.inds, ind_key(n[10]) | l.c.layers.len()) }
     // A layer that does not say from when to when is never drawn, as in lottie-web.
     let timed = n[0] != ABSENT && n[1] != ABSENT
     let ks = get(l, v, K_KS)
+    let kind = layer_kind(mut l, v, masks.len)
     let layer = model.Layer {
-        kind: layer_kind(mut l, v, masks.len)
+        kind
+        keys
+        blurs: n[13]
         name: name(mut l, v, K_NM)
         transform: if l.nodes[ks].child == 0 { 0 } else { transform(mut l, ks) }
         // Both stay an `ind` until `link` knows every layer.

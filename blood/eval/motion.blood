@@ -1,0 +1,155 @@
+/// Motion blur, in module RARE: the mean of what a layer shows while the shutter is open. As in After Effects it is
+/// where the layer and its parents are that blurs, its masks, and what moves in a shape or a text, but not what moves in a
+/// precomp, which has switches of its own for that.
+namespace eval
+
+/// The most pictures a layer is drawn from. One more or less can hardly be told apart.
+priv const MOST_SAMPLES: f32 = 64.0
+/// Less movement than this, in pixels, does not count.
+priv const STANDSTILL: f32 = 0.05
+/// Layers with motion blur in each other. Each has pixels to add up.
+priv const MOST_SHUTTERS: u32 = 2
+
+/// A layer to be drawn at other times: number `index` in composition `list`.
+priv struct Subject { index: u64, list: u32, scene: Scene, scripted: bool }
+
+/// Where the layer is at frame `t`, and the scene to draw it in. Expressions stay at that time.
+@inline(never) @overflow(wrap)
+priv fn exposed(mut ev: Evaluator, mut comp: model.Comp, s: Subject, t: f32) -> Option<(geom.Mat, Scene)> {
+    if s.scripted {
+        let before = ev.script.fuel
+        expr.settle(mut ev.script, mut comp, s.list, t)
+        let after = ev.script.fuel
+        let _ = spend(mut ev, (if after > before { expr.FUEL } else { before } - after) * 4)
+    }
+    ev.visit += 1
+    let then = Scene { t, visit: ev.visit, ..s.scene }
+    if s.scene.camera is .Some(cam) { then.camera = camera(mut ev, comp, comp.comps[s.list].layers, cam.cx * 2.0, cam.cy * 2.0, then) }
+    let .Some(m) = placed(mut ev, comp, s.index, then) else { return .None }
+    // The place is known for this visit, so a precomp can show the frame it would.
+    if comp.layers[s.index].kind is .Precomp { .. } { then.t = s.scene.t }
+    .Some((m, then))
+}
+
+/// Draws one picture of the layer, and answers what it covers.
+@inline(never) @overflow(wrap)
+priv fn expose(mut ev: Evaluator, mut comp: model.Comp, s: Subject, t: f32, fx: dlist.Span, mut out: dlist.List) -> geom.Rect {
+    let .Some((m, then)) = exposed(mut ev, mut comp, s, t) else { return geom.NOWHERE }
+    let c = Chain.start(out)
+    c.clip = then.clip
+    let l = comp.layers[s.index]
+    if l.three_d && then.camera is .Some(_) { in_perspective(mut ev, mut c, mut comp, s.index, m, then, mut out) } else { shown(mut ev, mut c, mut comp, l, m, then, mut out) }
+    if out.ops.len() == c.start { return geom.NOWHERE }
+    let r = c.settle(mut out)
+    let shown = clipped(mut ev, then.clip, r)
+    if shown.is_empty() {
+        out.ops.truncate(c.start)
+        return shown
+    }
+    out.ops.push(.Pop { alpha: 1.0, blend: .Normal, fx, bounds: shown })
+    // On a larger canvas it has to be as many, as its size can change at any time.
+    let large = geom.max(out.width.to_f32() * out.height.to_f32() / 2e6, 1.0)
+    let _ = spend(mut ev, ((shown.x1 - shown.x0) * (shown.y1 - shown.y0) / 32.0 / large).to_u64())
+    shown
+}
+
+/// How far the corners of `r`, which is at the first place, go by way of the second to the third.
+@inline(never)
+priv fn travelled(r: geom.Rect, places: [geom.Mat; 3]) -> f32 {
+    let .Some(inv) = places[0].invert() else { return 0.0 }
+    let most: f32 = 0.0
+    for p in [geom.vec2(r.x0, r.y0), geom.vec2(r.x1, r.y0), geom.vec2(r.x1, r.y1), geom.vec2(r.x0, r.y1)] {
+        let own = inv.apply(p)
+        let half = places[1].apply(own)
+        most = geom.max(most, half.sub(p).len() + places[2].apply(own).sub(half).len())
+    }
+    most
+}
+
+/// Draws the layer with motion blur. False if there is nothing to blur, or no time for it; then it has to be drawn as always.
+@inline(never) @overflow(wrap)
+priv fn in_motion(mut ev: Evaluator, mut c: Chain, mut comp: model.Comp, index: u64, scene: Scene, mut out: dlist.List) -> bool {
+    let l = comp.layers[index]
+    let (angle, phase, samples, most) = (comp.shutter[0], comp.shutter[1], comp.shutter[2], comp.shutter[3])
+    let vector = l.kind is .Shape { .. } || l.kind is .Text { .. }
+    // After Effects adapts to the movement only for flat pictures.
+    let limit = geom.min(if vector || l.three_d { samples } else { most }, MOST_SAMPLES).to_u32()
+    if limit < 2 || ev.shutters >= MOST_SHUTTERS { return false }
+    let s = Subject { index, list: 0, scene: Scene { ..scene }, scripted: comp.exprs.len() > 0 && has(ev, dlist.EXPR) }
+    while s.list.to_u64() + 1 < comp.comps.len() && !holds_layer(comp.comps[s.list].layers, index) { s.list += 1 }
+    ev.shutters += 1
+    let open = scene.t + geom.clamp(phase, -360.0, 360.0) / 360.0
+    let blurred = open_shutter(mut ev, mut c, mut comp, s, open, open + geom.min(angle, 720.0) / 360.0, limit, stirs(comp, index) || s.scripted, mut out)
+    ev.shutters -= 1
+    if s.scripted { expr.settle(mut ev.script, mut comp, s.list, scene.t) }
+    if !blurred { out.ops.truncate(c.start) }
+    blurred
+}
+
+/// Whether something may move in the layer itself: it has more keys than its transform.
+@overflow(wrap)
+priv fn stirs(comp: model.Comp, index: u64) -> bool {
+    let l = comp.layers[index]
+    if l.masks.len == 0 && l.kind is .Precomp { .. } { return false }
+    let t = comp.transforms[l.transform.to_u64()]
+    let n = (if index + 1 < comp.layers.len() { comp.layers[index + 1].keys } else { comp.keys.len().to_u32() }) - l.keys
+    for p in [t.anchor, t.pos, t.pos_y, t.pos_z, t.scale, t.rot, t.rot_x, t.rot_y, t.orient, t.opacity, t.skew, t.skew_axis] { n -= p.keys.len }
+    n != 0
+}
+
+@inline @overflow(wrap)
+priv fn holds_layer(s: model.Span, index: u64) -> bool { index >= s.at.to_u64() && index < (s.at + s.len).to_u64() }
+
+/// `stirs`: whether something moves in the layer itself.
+@overflow(wrap)
+priv fn open_shutter(mut ev: Evaluator, mut c: Chain, mut comp: model.Comp, s: Subject, from: f32, to: f32, limit: u32, stirs: bool, mut out: dlist.List) -> bool {
+    let places = [geom.IDENTITY; 3]
+    for i in 0u64..3 {
+        let .Some((m, _)) = exposed(mut ev, mut comp, s, from + (to - from) * i.to_f32() * 0.5) else { return false }
+        places[i] = m
+    }
+    if !stirs && places[0] == places[1] && places[1] == places[2] { return false }
+
+    let nums = out.nums.len()
+    let sum = dlist.Span { at: out.fx.len().to_u32(), len: 1 }
+    push_sum(dlist.RARE_ADD, nums.to_f32(), 0.0, geom.NOWHERE, mut out)
+    out.ops.push(.Push { bounds: geom.NOWHERE })
+    let room = ev.work.room
+    let first = out.path.pts.len()
+    let all = expose(mut ev, mut comp, s, from, sum, mut out)
+    let last = out.path.pts.len()
+    let far = if all.is_empty() { limit.to_f32() } else { travelled(all, places) }
+    let drawn: u32 = 1
+    if stirs {
+        all = all.union(expose(mut ev, mut comp, s, to, sum, mut out))
+        drawn = 2
+        let n = last - first
+        if out.path.pts.len() - last != n { far = limit.to_f32() } else {
+            for i in 0..n { far = geom.max(far, out.path.pts[first + i].sub(out.path.pts[last + i]).len()) }
+        }
+    }
+    if !(far > STANDSTILL) { return false }
+    // All of them, or fewer: a mean without some would be too faint.
+    let left = ev.work.room / 2 / ((room - ev.work.room) / drawn.to_u64() + 1)
+    let n = std.num.min(std.num.min(geom.min(far, 1e3).ceil().to_u32() + 1, limit), std.num.min<u64>(left, 64).to_u32())
+    if n < 2 { return false }
+    for i in 1..(if stirs { n - 1 } else { n }) {
+        all = all.union(expose(mut ev, mut comp, s, from + (to - from) * i.to_f32() / (n - 1).to_f32(), sum, mut out))
+    }
+    if all.is_empty() { return false }
+    let told = [n.to_f32(), all.x0, all.y0, all.x1, all.y1]
+    for i in 0u64..5 { out.nums[nums + 15 + i] = told[i] }
+    c.fx = out.fx.len()
+    push_sum(dlist.RARE_MEAN, nums.to_f32(), n.to_f32(), all, mut out)
+    c.open = true
+    out.ops[c.start] = .Push { bounds: all }
+    true
+}
+
+/// The effect that adds a picture to the sum number `id`, or makes the mean of it.
+@overflow(wrap)
+priv fn push_sum(what: f32, id: f32, n: f32, r: geom.Rect, mut out: dlist.List) {
+    let m = push_nums([0.0f32; 13], mut out)
+    let _ = push_nums([what, id, n, r.x0, r.y0, r.x1, r.y1], mut out)
+    out.fx.push(.Warp { kind: .Sum, m: dlist.Span { len: 20, ..m } })
+}
