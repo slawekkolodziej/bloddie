@@ -49,7 +49,7 @@ test "what makes opacity of colors stays with the engine" {
     let (work, tints) = (0.0f32, Tints.new(comp, []))
     match (move try scene_of(comp, [], Care {}, mut work, mut tints)) {
         .Ok(_) => assert false
-        .Err(flat.Unfit { reason }) => assert reason.contains("makes opacity of colors")
+        .Err(flat.Unfit { reason }) => assert reason.contains("turns colors into transparency")
     }
 }
 

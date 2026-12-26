@@ -585,7 +585,7 @@ test('what is hard to compile looks as in the engine', async ({ browserName }) =
   expect(all.find(({ name }) => name.startsWith('a brush'))!.made.film!.data.length).toBeLessThan(700)
   const noise = shape({}, [square(50, [1, 0, 0])], { ef: [{ ty: 5, mn: 'ADBE Fractal Noise', ef: [{ v: { a: 0, k: 1 } }] }] })
   const { filmProblem } = await convert(Buffer.from(JSON.stringify({ w: 100, h: 100, fr: 30, ip: 0, op: 10, layers: [noise] })), { film: true })
-  expect(filmProblem).toBe('it has a rare effect, which only the engine knows')
+  expect(filmProblem).toBe('it has a rare effect')
 })
 
 test('no file holds up a build: what takes too long is given up, and others go on', async ({ browserName }) => {
