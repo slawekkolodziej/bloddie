@@ -51,7 +51,7 @@ const made = [['mark', 'logo'], ['cells', 'lens'], ['pulse', 'runner'], ['germ-v
 const film = [200, 400, 600, 800]
 const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
 ---
-<Page title="Bloddie: a Lottie player that stays off the main thread" description="A small, fast Lottie player. One worker draws every animation on the page, a build turns files into CSS or a few KB, and the engine is written in Blood.">
+<Page title="Bloddie: a Lottie player that stays off the main thread" description="A small, fast Lottie player. A worker draws the animations, a build turns files into CSS or a few KB, and the engine is written in Blood.">
   <a class="skip" href="#main">skip to the text</a>
   <header class="hero">
     <nav aria-label="Pages">
@@ -65,7 +65,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
       </h1>
       <p class="lead">
         A <em>Lottie player</em> that stays off the <em>main thread</em>.<br />
-        One worker draws every animation on a page. <br class="wide" />Nothing is loaded until you are <em class="drips">about to see it</em>.
+        A worker draws your animations. <br class="wide" />Nothing is loaded until you are <em class="drips">about to see it</em>.
       </p>
       <p class="early">The whole engine is written in <a class="out" href={blood}>Blood</a> and compiled to WebAssembly.</p>
       <p class="early"><strong>Pre-alpha.</strong> Things can still break and change. <span class="phrase">Please don't use it in life support systems.</span></p>
@@ -202,7 +202,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
         <h2 id="build">under pressure</h2>
         <p>For each file, the build picks the lightest option that looks the same. It compares the frames to be sure.</p>
         <p><strong>CSS</strong> needs no player at all. A <strong>compiled</strong> file needs a small one, with only the parts your files use. The <strong>full engine</strong> plays the rest, and downloads extra parts when a file needs them.</p>
-        <p>A page gets either the small player or the full engine, never both.</p>
+        <p>All Lottie files on a page share one player: the small one or the full engine, never both.</p>
         <p>The build also puts the <strong>first frame</strong> into the page, as a picture. Visitors see it before any player has arrived, and even with scripts turned off.</p>
       </div>
       <div>
