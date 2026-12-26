@@ -30,16 +30,18 @@ function dress(element: BloddiePlayer) {
   const canvas = root.querySelector('canvas')!
   const still = element.querySelector<HTMLImageElement>(':scope>img[data-still]')
   if (!still) return
-  // The canvas lies over the picture, which gives both their size.
+  // The canvas lies over the picture, which gives both their size. Its own box can hide it without a word about its style, which belongs to the page.
   const box = document.createElement('div')
+  const veil = document.createElement('div')
   box.style.cssText = 'position:relative;width:100%;height:100%'
-  canvas.style.cssText += ';position:absolute;inset:0'
+  veil.style.cssText = 'position:absolute;inset:0;height:100%'
   canvas.replaceWith(box)
-  box.append(document.createElement('slot'), canvas)
+  box.append(document.createElement('slot'), veil)
+  veil.append(canvas)
   if (!element.player) return
   const motion = matchMedia('(prefers-reduced-motion:reduce)')
   if (motion.matches && element.hasAttribute('autoplay') && element.getAttribute('reduced-motion') !== 'ignore') rest(element, still, canvas, motion)
-  else replace(element, still, canvas)
+  else replace(element, still, veil)
 }
 
 /**
@@ -54,7 +56,7 @@ function rest(element: BloddiePlayer, still: HTMLImageElement, canvas: HTMLCanva
     canvas.style.display = ''
     Object.defineProperty(element, 'player', { ...own, writable: true, value: player })
     Reflect.deleteProperty(element, 'addEventListener')
-    replace(element, still, canvas)
+    replace(element, still, canvas.parentElement!)
   }
   canvas.style.display = 'none'
   // `play()` and the other methods of the element ask for it, too.
@@ -67,19 +69,22 @@ function rest(element: BloddiePlayer, still: HTMLImageElement, canvas: HTMLCanva
 }
 
 /**
- * Hides the picture once the canvas shows the same frame. Both are there for a moment: the canvas comes from another
- * thread, and hiding the picture any earlier could show neither. The animation stands still until then, or the picture
- * would show through behind it.
+ * Hides the picture once the canvas has the same frame, and only then shows that: what is half transparent would be seen
+ * twice as long as both are there, which lasts on a busy page. The canvas comes from another thread, so any earlier there
+ * could be neither. The animation stands still until then, or it would jump. Without opacity the canvas still gets its
+ * frames, and is still in the viewport.
  */
-function replace(element: BloddiePlayer, still: HTMLImageElement, canvas: HTMLCanvasElement) {
+function replace(element: BloddiePlayer, still: HTMLImageElement, veil: HTMLElement) {
   const player = element.player!
   player.seek(Number(still.dataset.still))
   player.set({ speed: ALMOST_STILL })
+  veil.style.opacity = '0'
   let timer: ReturnType<typeof setTimeout>
   const hide = () => {
     off()
     clearTimeout(timer)
     still.style.visibility = 'hidden'
+    veil.style.opacity = ''
     const speed = element.getAttribute('speed')
     if (speed === null) player.set({ speed: player.info!.settings.speed })
     else element.attributeChangedCallback('speed', null, speed)
@@ -92,7 +97,7 @@ function replace(element: BloddiePlayer, still: HTMLImageElement, canvas: HTMLCa
     if (element.player === player) return (timer = setTimeout(shown, 500))
     // Another animation has another first frame, and its own size.
     still.remove()
-    canvas.style.position = 'static'
+    veil.style.cssText = 'height:100%'
   })
 }
 
