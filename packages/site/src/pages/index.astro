@@ -19,7 +19,7 @@ import Bars from '../components/Bars.astro'
 import Code from '../components/Code.astro'
 import Page from '../components/Page.astro'
 import Tabs from '../components/Tabs.astro'
-import { blood, published, repository } from '../data/links.ts'
+import { blood, repository } from '../data/links.ts'
 import { best, cost, faithful, frame, large, over, phone, websites } from '../data/numbers.ts'
 import { how } from '../data/snippets.ts'
 
@@ -64,9 +64,9 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
         a <em>lottie player</em> that stays off the <em>main thread</em>.<br />
         one worker draws every animation on a page. <br class="wide" />nothing is loaded until you are <em class="drips">about to see it</em>.
       </p>
-      <p class="early"><strong>early.</strong> {published ? 'things still change every week.' : 'not on npm yet.'} do not run a hospital on it. MIT license.</p>
+      <p class="early"><strong>pre-alpha.</strong> things still change every week. do not run a hospital on it. MIT license.</p>
       <Tabs id="get" label="How to get it" tabs={{ npm: 'npm', blood: 'what is it made of' }}>
-        <div slot="npm"><pre tabindex="0"><code>{!published && <i># soon. it is not published yet<br /></i>}npm install bloddie</code></pre></div>
+        <div slot="npm"><pre tabindex="0"><code>npm install bloddie</code></pre></div>
         <div slot="blood"><p class="box">blood. the whole engine is written in <a class="out" href={blood}>Blood</a>, a very young programming language, and compiled to webassembly. no rust was harmed.</p></div>
       </Tabs>
     </div>
