@@ -1,14 +1,14 @@
 /** Runs the encoder in threads, as many at a time as their memory allows. */
 import { availableParallelism } from 'node:os'
 import { Worker } from 'node:worker_threads'
-import type { Job } from './encoder.ts'
+import type { Job } from './codecs.ts'
 
 /** Megabytes that all of them may take together, by an estimate. One that needs more runs alone. */
 const MOST = 700
 const THREADS = Math.min(availableParallelism(), 4)
 /** What one takes before it has an image, and for each million pixels: those themselves, and what the codecs need, whose memory never shrinks. */
 const BASE = 25
-const PER_MILLION = { decode: 12, webp: 30, avif: 46, half: 29 }
+const PER_MILLION = { decode: 12, webp: 30, 'lossy-webp': 30, avif: 46, half: 29 }
 /** Threads with an image above this many megabytes end after it, which gives its memory back. */
 const SMALL = 80
 

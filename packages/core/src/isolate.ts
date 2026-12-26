@@ -1,0 +1,26 @@
+/** What `optimize` needs where there is one thread, and a memory that all requests share: Cloudflare Workers. */
+import { codecs } from './codecs.ts'
+import { convertHere } from './convert.ts'
+import type { Host } from './optimize.ts'
+
+/** Megabytes for the compiler. An isolate has 128 for all it does, and is ended when it takes more. */
+const MOST = 80
+/** Millions of pixels that an image may have: a codec takes 40 MB for each. */
+const MOST_PIXELS = 2
+
+export function isolate(wasm: Record<string, WebAssembly.Module>): Host {
+  /** Images are written one after the other, and each time all memory for it is new, since that of a codec never shrinks. */
+  let last: Promise<unknown> = Promise.resolve()
+  return {
+    convert: (source, options) =>
+      convertHere(source, { ...options, most: MOST }, wasm.precompile!).catch((error) => {
+        throw error instanceof WebAssembly.RuntimeError || error.message === 'out of memory' ? new Error('it needs more memory than there is') : error
+      }),
+    encode(job, millions) {
+      if (millions > MOST_PIXELS) return Promise.reject(new Error('it is too large'))
+      const run = last.then(() => codecs(wasm)(job))
+      last = run.catch(() => {})
+      return run
+    },
+  }
+}

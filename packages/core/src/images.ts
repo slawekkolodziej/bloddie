@@ -1,13 +1,9 @@
 /** Makes the images in an animation smaller, once and for all that can become of it. Knows nothing about bundlers. */
 import { createHash } from 'node:crypto'
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { crc32, deflateRawSync, inflateRawSync, inflateSync } from 'node:zlib'
 import type { Images } from './choice.ts'
-import { compiler, type Step } from './convert.ts'
-import { pool } from './pool.ts'
+import type { Job } from './codecs.ts'
+import type { Step } from './convert.ts'
 import type { Sizes } from './prepare.ts'
 
 /** How much smaller one has to get, to be another file than the original. */
@@ -31,15 +27,16 @@ const SIDE = 4000
 /** An image in such a picture: its data, its width, and the start of the matrix that places it. */
 const IMAGE = /<image href="(data:[^"]*)" width="([^"]*)"[^>]*matrix\((-?[\d.]+) ?(-?[\d.]+)/g
 
-const encoders = new URL('../dist/encode/', import.meta.url)
+const hashOf = (data: Uint8Array) => createHash('sha256').update(data).digest('hex')
 
-const hashOf = (...parts: (string | Uint8Array)[]) => parts.reduce((hash, part) => hash.update(part), createHash('sha256')).digest('hex').slice(0, 24)
-
-/** Writes a file that another build may read meanwhile. */
-export function keep(path: string, data: Uint8Array | string) {
-  mkdirSync(dirname(path), { recursive: true })
-  writeFileSync(`${path}.${process.pid}`, data)
-  renameSync(`${path}.${process.pid}`, path)
+/** What it takes besides the rules here: disk.ts has it for builds. */
+export interface Tools {
+  /** Runs a codec. */
+  encode(job: Job, millions: number): Promise<Uint8Array>
+  /** What `make` gives, or did the last time for the same `about`. Nothing is kept of nothing. */
+  kept(about: (string | Uint8Array)[], make: () => Promise<Uint8Array | undefined>): Promise<Uint8Array | undefined>
+  /** What images that may lose something become. Not every player of Lottie files knows AVIF. */
+  lossy: 'avif' | 'lossy-webp'
 }
 
 const isPng = (data: Buffer) => data.length > 32 && data.readUInt32BE(0) === 0x89504e47
@@ -107,21 +104,7 @@ function isTurned(tiff: Buffer) {
   return false
 }
 
-/** Finds the images that `file` only refers to. */
-export const loader = (file: string, shrink: (data: Buffer) => Promise<Buffer>) => (path: string) =>
-  /^https?:/.test(path) ? undefined : readFile(join(dirname(file), path)).then((data) => shrink(data), () => undefined)
-
-/** One for all: what a build may take is for all of its plugins together. */
-let run: ReturnType<typeof pool> | undefined
-const CODECS = ['avif', 'webp', 'unwebp', 'png', 'jpeg']
-const encoder = () => (run ??= pool(new URL('encoder.js', encoders), { precompile: compiler(), ...Object.fromEntries(CODECS.map((name) => [name, new WebAssembly.Module(readFileSync(new URL(`${name}.wasm`, encoders)))])) }))
-let version: string | undefined
-
-/** Another version of the codecs, or of these rules, makes other files. */
-const versionOf = () => hashOf(readFileSync(fileURLToPath(import.meta.url)), ...['encoder.js', '../precompile.wasm', ...CODECS.map((name) => `${name}.wasm`)].map((name) => readFileSync(new URL(name, encoders))))
-
-/** Reads and writes images, and remembers in `cache` what became of each. */
-export function shrinker(usual: Images, { cache }: { cache: string }) {
+export function shrinker(usual: Images, { encode: run, kept, lossy }: Tools) {
   /** By content, as exporters write the same one many times. Nothing for those that stay. */
   const known = new Map<string, Promise<Buffer | undefined>>()
   /** Where those that got smaller come from, by the hash of what they are now. */
@@ -130,37 +113,26 @@ export function shrinker(usual: Images, { cache }: { cache: string }) {
   async function encode(data: Buffer, steps?: Step[], setting = usual): Promise<Uint8Array | undefined> {
     const millions = millionsOf(data)
     if (!millions || millions > MOST) return
-    const write = (to: 'webp' | 'avif') => encoder()({ data, to, quality: setting === 'lossless' ? 100 : (setting as number), half: to === 'avif' && millions > LARGE, ...(steps && { steps }) }, millions)
+    const write = (to: Job['to']) => run({ data, to, quality: setting === 'lossless' ? 100 : (setting as number), half: to === 'avif' && millions > LARGE, ...(steps && { steps }) }, millions)
     if (setting === 'lossless') return isPng(data) || steps ? write('webp') : undefined
-    if (!isPng(data)) return write('avif')
+    if (!isPng(data)) return write(lossy)
     // What is likely to win goes first, as it can spare the other one. Some PNGs are not packed at all.
     const size = deflateRawSync(data, { level: 1 }).length
-    let close = size > millions * FLAT ? await write('avif') : undefined
+    let close = size > millions * FLAT ? await write(lossy) : undefined
     if (close && close.length < size * PHOTO) return close
     const exact = await write('webp')
     if (exact.length < millions * TINY) return exact
-    close ??= await write('avif')
+    close ??= await write(lossy)
     return exact.length <= close.length * NEARLY ? exact : close
   }
 
   async function make(data: Buffer): Promise<Buffer | undefined> {
-    const kept = join(cache, `${hashOf(data, `${usual} ${(version ??= versionOf())}`)}.image`)
-    let made: Uint8Array
-    try {
-      made = readFileSync(kept)
-    } catch {
-      let smaller: Uint8Array | undefined
-      try {
-        smaller = await encode(data)
-      } catch {
-        // It stays as it is, and the next build tries again: there may only have been too little memory.
-        return
-      }
-      // An empty file stands for the original.
-      made = smaller && smaller.length < data.length * WORTH ? smaller : new Uint8Array()
-      keep(kept, made)
-    }
-    if (!made.length) return
+    // An empty file stands for the original. One that fails stays as it is, and the next build tries again: there may only have been too little memory.
+    const made = await kept([data, `${usual}`], async () => {
+      const smaller = await encode(data)
+      return smaller && smaller.length < data.length * WORTH ? smaller : new Uint8Array()
+    }).catch(() => undefined)
+    if (!made?.length) return
     origins.set(hashOf(made), data)
     return Buffer.from(made)
   }
@@ -169,14 +141,7 @@ export function shrinker(usual: Images, { cache }: { cache: string }) {
   async function paint(image: Uint8Array, steps: Step[]): Promise<Uint8Array | undefined> {
     const data = origins.get(hashOf(image)) ?? Buffer.from(image)
     if (!(isPng(data) || isJpeg(data))) return
-    const kept = join(cache, `${hashOf(data, `${usual} ${JSON.stringify(steps)} ${(version ??= versionOf())}`)}.image`)
-    try {
-      return readFileSync(kept)
-    } catch {
-      const made = await encode(data, steps, usual === false ? 'lossless' : usual)
-      if (made) keep(kept, made)
-      return made
-    }
+    return kept([data, `${usual} ${JSON.stringify(steps)}`], () => encode(data, steps, usual === false ? 'lossless' : usual))
   }
 
   /** An image, or what it is already if there is nothing to gain. */
@@ -209,16 +174,11 @@ export function shrinker(usual: Images, { cache }: { cache: string }) {
   }
 
   async function sketch(data: Buffer, width: number): Promise<Buffer | undefined> {
-    const kept = join(cache, `${hashOf(data, `rough ${width} ${(version ??= versionOf())}`)}.image`)
-    try {
-      return readFileSync(kept)
-    } catch {
+    const made = await kept([data, `rough ${width}`], async () => {
       const millions = millionsOf(data)
-      if (!millions || millions > MOST) return
-      const made = await encoder()({ data, to: 'avif', quality: 0, half: false, width }, millions)
-      keep(kept, made)
-      return Buffer.from(made)
-    }
+      return !millions || millions > MOST ? undefined : run({ data, to: 'avif', quality: 0, half: false, width }, millions)
+    })
+    return made && Buffer.from(made)
   }
 
   /** Those that a Lottie file has in itself. */
@@ -246,8 +206,10 @@ export function shrinker(usual: Images, { cache }: { cache: string }) {
     if (usual === false) return { source, sizes }
     if (source.readUInt32BE(0) !== 0x504b0304) return { source: await inJson(source, sizes), sizes }
     // The player says what is wrong with an archive.
+    let left = MAX_SIZE
     const files = entries(source).map(async (file) => {
-      const data = unpack(file)
+      const data = unpack(file, left)
+      left -= data.length
       const made = await (file.name.endsWith('.json') ? inJson(data, sizes) : shrink(data, sizes))
       return made === data ? file : { ...file, ...packed(made) }
     })
@@ -293,7 +255,8 @@ export function entries(b: Buffer): Entry[] {
 }
 const DIRECTORY = 0x02014b50
 
-export const unpack = ({ method, body }: Entry) => (method === 8 ? inflateRawSync(body, { maxOutputLength: MAX_SIZE }) : body)
+/** Fails if it is more than `most` bytes. */
+export const unpack = ({ method, body }: Entry, most = MAX_SIZE) => (method === 8 ? inflateRawSync(body, { maxOutputLength: Math.max(most, 1) }) : body)
 
 /** Images are packed already. */
 export function packed(data: Buffer) {

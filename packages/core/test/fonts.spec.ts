@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { compile } from '../src/compiled.ts'
-import { convertHere } from '../src/convert.ts'
+import { convertHere } from '../src/compiler.ts'
 import { fontFiles, missingFonts, systemFonts, type Letters } from '../src/fonts.ts'
 import { collection, font, sign } from './font.ts'
 

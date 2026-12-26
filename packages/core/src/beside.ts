@@ -2,7 +2,7 @@
  * Puts the files next to a JSON into it, for the engine. A build gives the JSON another name and place, and only the
  * browser would know where that is, so nothing could tell it where they are.
  */
-import type { loader } from './images.ts'
+import type { loader } from './disk.ts'
 
 type Kind = 'image' | 'sound' | 'font'
 

@@ -11,7 +11,7 @@ import { buildFor, BUILDS, hasImages, hasSlots, partsOf, workerOf } from '../../
 import { convert } from './apart.ts'
 import type { Colors, ConvertOptions, Film, Paint } from './convert.ts'
 import type { FontFile, FontUse } from './fonts.ts'
-import { keep } from './images.ts'
+import { keep } from './disk.ts'
 import { asksToCompile, isActed, type Attributes, type Backend, type Render } from './elements.ts'
 import { about, escaped, placeOf, slashes, type About, type Said } from './scripts.ts'
 

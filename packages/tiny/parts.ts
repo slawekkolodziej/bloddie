@@ -1,6 +1,12 @@
 /** Which parts of the rasterizer the builds of blood/tiny have; see `dlist.BUILT`. */
 import type { Film } from '../core/src/convert.ts'
 
+/**
+ * What compiled files look like. A build makes files and player together, but a service makes files that are kept for a year, for pages with a player of
+ * another version. So this has to go up with every change after which an old player cannot play a new file, or a new player an old one: test/format.spec.ts knows.
+ */
+export const FORMAT = 1
+
 export type Part = 'PIXELS' | 'LINES' | 'RAMPS' | 'LAYERS' | 'IMAGES' | 'FX' | 'BACKDROP' | 'SLOTS'
 
 /** How many of the files that are like the corpus pay for the picture of what lies still: 20 in 200 of the larger builds, 1 in 110 of the others. */

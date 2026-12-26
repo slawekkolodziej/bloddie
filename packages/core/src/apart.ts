@@ -1,7 +1,8 @@
 /** `convert` in threads of their own, so that no file can stop a build or a development server: not for long, and not for good. */
 import { availableParallelism } from 'node:os'
 import { Worker } from 'node:worker_threads'
-import { compiler, type Converted, type ConvertOptions, type Step } from './convert.ts'
+import { compiler } from './compiler.ts'
+import type { Converted, ConvertOptions, Step } from './convert.ts'
 
 /** The slowest file of the corpus takes half of that. A slow machine gets some room, and an endless loop an end. */
 const MOST_MS = 60_000

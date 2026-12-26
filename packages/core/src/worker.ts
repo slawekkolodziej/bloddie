@@ -1,7 +1,8 @@
 /** The other side of apart.ts. */
 import { parentPort, workerData } from 'node:worker_threads'
 import type { Job, Reply } from './apart.ts'
-import { convertHere, type Paint } from './convert.ts'
+import { convertHere } from './compiler.ts'
+import type { Paint } from './convert.ts'
 
 const port = parentPort!
 const say = (reply: Reply) => port.postMessage(reply)

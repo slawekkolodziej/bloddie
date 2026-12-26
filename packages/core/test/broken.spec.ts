@@ -2,7 +2,7 @@
 import { expect, test } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
-import { convertHere } from '../src/convert.ts'
+import { convertHere } from '../src/compiler.ts'
 
 const k = (value: unknown) => ({ a: 0, k: value })
 const ease = { i: { x: 0.6, y: 1 }, o: { x: 0.3, y: 0 } }

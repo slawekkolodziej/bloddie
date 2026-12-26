@@ -2,7 +2,7 @@
 import { expect, test } from '@playwright/test'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { whole } from '../src/beside.ts'
-import { loader } from '../src/images.ts'
+import { loader } from '../src/disk.ts'
 import { chirp } from '../../player/test/chirp.ts'
 import { photo } from './adapters.ts'
 import { font } from './font.ts'
