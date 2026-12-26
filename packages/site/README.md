@@ -67,14 +67,22 @@ The state machine in the file follows the pointer. If a visitor clicks, a shark 
 - On `spat left` or `spat right` it draws an arrow that flies from the shark's mouth to the real pointer. The real pointer is back when the arrow arrives, after about 2.6 seconds.
 - It shows the pointer at once if the visitor presses a key, changes the tab, or scrolls until the sea is out of view. After 5 seconds it shows the pointer in any case.
 - It tells the sea what happens on the text over the water, and where a finger is while the page scrolls. Links still work, and visitors can still select the text.
-- It sets the input `finger` for touch, because there is no pointer to hide. The shark then spits out an old pointer, which sinks.
+
+A finger has no pointer to eat. So after a tap the shark bites letters out of the text above the sea or on it. `src/scripts/letters.ts` does that:
+
+- It finds the place to bite: around the finger if there are letters, or else around the nearest letters that the shark can reach. `sea.ts` sends this place to the file, and sets the input `finger`, with which the shark jumps higher. The file knows nothing else about the text.
+- On `caught` it wraps up to 14 letters in `<span class="hole">`. They are transparent, but keep their place. So the layout stays the same, and screen readers and the search still find the text.
+- On `spat left` or `spat right` it draws copies with `aria-hidden`, which fly home one after the other. Then it removes the copies and the spans. The HTML is the same as before.
+- If the page is hidden, the phone is turned, the player fails, or somebody selects text, all letters are back at once. After 5 seconds they are back in any case.
+- A tap on a link follows the link. A finger that scrolls or stays longer than half a second doesn't call the shark.
+- With a mouse, the letters around the pointer go along with it.
 
 If you change the file, keep this in mind:
 
 - One unit is one CSS pixel in windows from 861 to 3840 px. So the drawn pointer is as large as the real one.
-- `sea.ts` has some numbers of the file: how high the shark gets (`REACH`), how wide its mouth is (`WIDE`), where it comes through the water (`SURFACE`) and where the mouth is when it spits (`MOUTH`). It draws the same arrow (`POINTER`). Change both together.
+- `sea.ts` has some numbers of the file: how high the shark gets for a pointer (`REACH`) and for letters (`LETTERS`), how wide its mouth is (`WIDE`), where it comes through the water (`SURFACE`) and where the mouth is when it spits (`MOUTH`). It draws the same arrow (`POINTER`). Change both together.
 - If one event hits several shapes, the shape that was added last hears it last, in our player and in Rive's. The order of the listeners doesn't matter.
-- The upper 60 units are behind the section above, as empty sky. The lower 140 are behind the text.
+- The upper 200 units are behind the section above, as empty sky. The lower 225 are for the text on the sea. Where the text needs less, they are cut off.
 - Visitors who ask for less motion see only the still. Don't load `sea.ts` for them: if a script listens to the events of the sea, its player loads.
 
 ## The name

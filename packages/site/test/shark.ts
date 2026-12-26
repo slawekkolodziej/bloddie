@@ -4,6 +4,13 @@ import type { Page } from '@playwright/test'
 export type Spot = readonly [x: number, y: number]
 export const toTheEnd = (page: Page) => page.evaluate(() => scrollTo({ top: 1e6, behavior: 'instant' }))
 
+/** All that is written above the sea and on it: how, what one reads, where, and how long the page is. */
+export const words = (page: Page) => page.evaluate(() => {
+  const texts = [...document.querySelectorAll('#more, #more ~ p, .sea p')]
+  return { html: texts.map((it) => [it.innerHTML, [...it.childNodes].length]), text: texts.map((it) => it.textContent), high: document.documentElement.scrollHeight,
+    places: texts.map((it) => { const { x, y, width, height } = it.getBoundingClientRect(); return [x, y + scrollY, width, height].map(Math.round) }) }
+})
+
 /** Goes to the end of the page, waits for the player, and writes down what the shark does. */
 export async function dive(page: Page, url = '/') {
   await page.goto(url)
@@ -23,9 +30,9 @@ export async function dive(page: Page, url = '/') {
   })
   const { x, y, width, height } = (await page.locator('#sea').boundingBox())!
   return {
-    /** By parts of the picture. */
-    at: (part: number, down: number): Spot => [x + width * part, y + height * down],
-    unit: height / 650,
+    /** By parts of the picture, without the sky on top that is only for letters, and without what is below the text. */
+    at: (part: number, down: number): Spot => [x + width * part, y + ((140 + 650 * down) * height) / 875],
+    unit: height / 875,
     /** What the shark has done since. */
     states: () => page.evaluate(() => (window as any).states as string[]),
   }

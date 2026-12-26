@@ -1,7 +1,7 @@
 /** The sea at the end of the page: a shark eats the pointer there, and visitors must always get it back. */
-import { expect, test as base, type Page } from '@playwright/test'
+import { expect, test as base, type Browser, type Page } from '@playwright/test'
 import { serve } from '../scripts/serve.ts'
-import { dive, off, toTheEnd, until } from './shark.ts'
+import { dive, off, toTheEnd, until, words } from './shark.ts'
 
 const test = base.extend<{ said: string[] }, { url: string }>({
   url: [async ({}, use) => { const server = await serve(process.env.DIST); await use(server.url); server.close() }, { scope: 'worker' }],
@@ -166,15 +166,18 @@ for (const [name, click, moves, bites] of [
   expect(todo).toEqual([])
 })
 
-test('no shark comes where the text goes on below the picture, as nobody would see it', async ({ page }) => {
+test('a pointer on the last line is eaten with the letters around it, and all of that comes back', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 780 })
-  const { states } = await dive(page)
-  const { x, y, height } = (await page.locator('.sea p').last().boundingBox())!, sea = (await page.locator('#sea').boundingBox())!
-  expect(y + height).toBeGreaterThan(sea.y + sea.height + 10)
-  await page.mouse.move(x + 60, y + height - 8)
-  await page.mouse.click(x + 60, y + height - 8)
-  await page.waitForTimeout(1500)
-  expect(await states()).not.toContain('lurk')
+  await dive(page)
+  const { x, y, height } = (await page.locator('.sea p').last().boundingBox())!, before = await words(page)
+  await page.mouse.move(x + 90, y + height - 8)
+  await page.mouse.click(x + 90, y + height - 8)
+  await expect.poll(() => page.locator('.hole').count(), { timeout: 10_000 }).toBeGreaterThan(3)
+  expect(await cursors(page)).toEqual(GONE)
+  await found(page)
+  await tidy(page)
+  await expect(page.locator('.hole, .air')).toHaveCount(0)
+  expect(await words(page)).toEqual(before)
 })
 
 test('links are links and text can be selected, but a click on the text is one on the water', async ({ page }) => {
@@ -198,20 +201,111 @@ test('links are links and text can be selected, but a click on the text is one o
   expect(await page.evaluate(() => (window as any).followed)).toBe(true)
 })
 
-test('a finger scrolls over the water, and after a tap no pointer is hidden', async ({ browser, browserName, url }) => {
-  test.skip(browserName !== 'chromium', 'only there a test can scroll with a finger')
-  const page = await (await browser.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true, baseURL: url })).newPage()
-  const { at, states } = await dive(page)
-  await page.touchscreen.tap(...at(0.3, 0.6))
-  await expect.poll(states, { timeout: 12_000 }).toContain('relic')
+/** A page on a phone. Firefox has no phones, but fingers. */
+const phone = async (browser: Browser, name: string, url: string, width = 402, height = 874) =>
+  (await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: name !== 'firefox', baseURL: url })).newPage()
+/** Taps on the text over the sea, and waits until the shark has some of it. */
+async function feed(page: Page) {
+  const it = await dive(page), before = await words(page)
+  await page.locator('.more p').tap()
+  await page.waitForSelector('.hole', { state: 'attached', timeout: 10_000 })
+  return { ...it, before }
+}
+
+for (const width of [375, 390, 402, 430]) test(`a finger loses no pointer, but the page some letters, and gets them back, at ${width} px`, async ({ browser, browserName, url }) => {
+  const page = await phone(browser, browserName, url, width), { at, unit, states } = await dive(page), before = await words(page)
+  const middle = async (what: string, down = 0.5) => { const { x, y, width, height } = (await page.locator(what).boundingBox())!; return [x + width / 2, y + height * down] as const }
+  for (const spot of [await middle('#more'), await middle('.more p'), at(0.6, 0.45), at(0.1, 0.62), await middle('.sea p >> nth=0'), await middle('.sea p >> nth=1', 0.8)]) {
+    await page.touchscreen.tap(...spot)
+    await until(page, 'shut')
+    // They are gone where its teeth are, and neither the page nor who reads it aloud knows.
+    const holes = await page.locator('.hole').evaluateAll((all) => all.map((it) => { const { x, y, width, height } = it.getBoundingClientRect(); return [x + width / 2, y + height / 2] as const }))
+    expect(holes.length, `${spot}`).toBeGreaterThan(3)
+    expect(holes.length, `${spot}`).toBeLessThan(15)
+    const now = await words(page)
+    expect([now.text, now.places, now.high]).toEqual([before.text, before.places, before.high])
+    const far = await off(page, [0, 1].map((i) => holes.reduce((sum, it) => sum + it[i]!, 0) / holes.length) as [number, number], unit)
+    if (far !== undefined) expect(far, `${spot}`).toBeLessThan(30)
+    expect(await until(page, 'gulp', 'huh')).toBe('gulp')
+    await page.locator('#sea').evaluate((it: any) => it.play())
+    await page.waitForSelector('.air[aria-hidden=true]', { state: 'attached' })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0)
+    await expect(page.locator('.hole, .air')).toHaveCount(0, { timeout: 5000 })
+    expect(await words(page)).toEqual(before)
+    expect(await cursors(page)).toEqual(THERE)
+    await expect.poll(async () => (await states()).at(-1), { timeout: 10_000 }).not.toMatch(/gulp|yuck|burp/)
+    await page.waitForTimeout(1500)
+  }
   expect(await page.evaluate(() => (window as any).lost)).toBe(false)
-  const before = await page.evaluate(() => scrollY), [x, y] = at(0.5, 0.5)
-  const client = await page.context().newCDPSession(page)
+  await page.context().close()
+})
+
+for (const [why, what] of [
+  ['the page is hidden', () => document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))],
+  ['the player fails', () => document.querySelector('#sea')!.dispatchEvent(new Event('error'))],
+  ['the sea is out of view', () => { (document.querySelector('#sea') as any).pause(); scrollTo({ top: 0, behavior: 'instant' }) }],
+  ['somebody selects some of it', () => getSelection()!.selectAllChildren(document.querySelector('.more p')!)],
+] as [string, () => void][]) test(`the letters are back at once if ${why}`, async ({ browser, browserName, url }) => {
+  const page = await phone(browser, browserName, url), { before } = await feed(page)
+  await page.evaluate(what)
+  await expect(page.locator('.hole, .air')).toHaveCount(0, { timeout: 700 })
+  expect(await words(page)).toEqual(before)
+  await page.context().close()
+})
+
+test('the letters are back at once if the phone is turned', async ({ browser, browserName, url }) => {
+  const page = await phone(browser, browserName, url), { before } = await feed(page)
+  await page.setViewportSize({ width: 874, height: 402 })
+  await expect(page.locator('.hole, .air')).toHaveCount(0, { timeout: 700 })
+  expect((await words(page)).html).toEqual(before.html)
+  await page.context().close()
+})
+
+test('the letters are back after five seconds if the player is stuck', async ({ browser, browserName, url }) => {
+  const page = await phone(browser, browserName, url), { before } = await feed(page)
+  await page.locator('#sea').evaluate((it: any) => it.pause())
+  await page.waitForTimeout(2500)
+  expect(await page.locator('.hole').count()).toBeGreaterThan(3)
+  await expect(page.locator('.hole')).toHaveCount(0, { timeout: 4000 })
+  expect(await words(page)).toEqual(before)
+  await page.context().close()
+})
+
+test('a finger on a link follows that, and one that stays selects text: no shark', async ({ browser, browserName, url }) => {
+  const page = await phone(browser, browserName, url), { states } = await dive(page), before = await words(page)
+  await page.evaluate(() => document.querySelector('.sea a')!.addEventListener('click', (event) => { event.preventDefault(); (window as any).followed = true }))
+  await page.locator('.sea a').tap()
+  await expect.poll(() => page.evaluate(() => (window as any).followed)).toBe(true)
+  // What is above the sea, but in its box, is still there for a finger.
+  expect(await page.locator('main .more').first().evaluate((it) => { const { x, y, width, height } = it.getBoundingClientRect(); return document.elementFromPoint(x + width / 2, y + height / 2)?.closest('a') === it })).toBe(true)
+  await page.waitForTimeout(1500)
+  expect(await states()).not.toContain('lurk')
+  // What is selected when it bites stays.
+  await page.locator('.more p').tap()
+  await until(page, 'lurk')
+  await page.evaluate(() => getSelection()!.selectAllChildren(document.querySelector('.more p')!))
+  expect(await until(page, 'gulp', 'huh')).toBe('huh')
+  expect(await words(page)).toEqual(before)
+  await page.context().close()
+})
+
+test('a finger that scrolls over the water or the text never calls the shark', async ({ browser, browserName, url }) => {
+  test.skip(browserName !== 'chromium', 'only there a test can scroll with a finger')
+  const page = await phone(browser, browserName, url), { at, states } = await dive(page), client = await page.context().newCDPSession(page)
   const touch = (type: string, ...touchPoints: { x: number; y: number }[]) => client.send('Input.dispatchTouchEvent' as any, { type, touchPoints } as any)
-  await touch('touchStart', { x, y })
-  for (let i = 1; i <= 25; i++) { await touch('touchMove', { x: x + i, y: y + i * 12 }); await page.waitForTimeout(16) }
-  await touch('touchEnd')
-  expect(await page.evaluate(() => scrollY)).toBeLessThan(before - 200)
+  const text = (await page.locator('.more p').boundingBox())!
+  for (const [x, y] of [at(0.5, 0.5), [text.x + 60, text.y + 20]] as const) {
+    await toTheEnd(page)
+    const before = await page.evaluate(() => scrollY)
+    await touch('touchStart', { x, y })
+    for (let i = 1; i <= 25; i++) { await touch('touchMove', { x: x + i, y: y + i * 12 }); await page.waitForTimeout(16) }
+    await touch('touchEnd')
+    expect(await page.evaluate(() => scrollY)).toBeLessThan(before - 200)
+    await page.waitForTimeout(600)
+  }
+  await toTheEnd(page)
+  await page.waitForTimeout(1000)
+  expect(await states()).not.toContain('lurk')
   await page.context().close()
 })
 
@@ -239,13 +333,17 @@ test('nothing of the sea is loaded before one is near, and nothing moves when it
 })
 
 test('who wants less motion sees the picture, and nobody is asked to touch it', async ({ browser, url }) => {
-  const page = await (await browser.newContext({ reducedMotion: 'reduce', baseURL: url })).newPage(), loaded: string[] = []
+  const page = await (await browser.newContext({ reducedMotion: 'reduce', hasTouch: true, baseURL: url })).newPage(), loaded: string[] = []
   page.on('request', (request) => loaded.push(request.url()))
   await page.goto('/')
   await toTheEnd(page)
   await page.waitForTimeout(1500)
   await expect(page.locator('#sea img')).toBeVisible()
   await expect(page.locator('.more .hint')).toBeHidden()
+  const before = await words(page)
+  await page.locator('.more p').tap()
+  await page.waitForTimeout(1500)
+  expect(await words(page)).toEqual(before)
   expect(loaded.filter((it) => /\/(sea|acts)\b[^/]*\.(js|wasm|rivb)/.test(it))).toEqual([])
   // Both players call theirs the same.
   expect(loaded.filter((it) => /\/page\.[^/]*js/.test(it))).toHaveLength(1)

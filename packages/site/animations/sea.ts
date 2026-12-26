@@ -21,10 +21,10 @@ const wave = (long: number, high: number, y: number) => {
 const RING = 'M-78 0C-78 13.8 -43 25 0 25C43 25 78 13.8 78 0L61 -4C61 4.3 33.7 11 0 11C-33.7 11 -61 4.3 -61 -4Z', STRIPES = 'M-50 3L-57 17M-20 8L-22.5 25M20 8L22.5 25M50 3L57 17'
 const FIN = 'M-46 60C-40 10 -20 -30 26 -52C14 -20 18 20 40 60Z', SHADE = 'M-14 22L6 -10M-6 34L14 2M4 44L18 22', DIM = '#c9b6aa'
 
-/** More sky, for jumps. */
-export const SKY = 170
+/** More sky, for jumps up to the text there. */
+export const SKY = 310
 /** More water, for the text on it: what one points at there is still in the picture. */
-export const DEEP = 140
+export const DEEP = 225
 export const sea = new Riv('sea', [W, H + SKY + DEEP])
 const MID = W / 2, { linear, soft, out, both, fall, rise } = ease
 const world = sea.add('Node', undefined, { y: SKY })
@@ -56,6 +56,9 @@ const mark = node(world, { x: MID, y: 100 })
 const REACH = 45
 const reach = node(world)
 add('Moved', reach, { target: mark, hasLeastY: true, leastY: SKY + REACH })
+/** A finger does not point at letters, but the page does. For those it jumps out of the water with all it has. */
+const LETTERS = -170
+const jumps = add('Moved', reach, { target: mark, strength: 0, hasLeastY: true, leastY: SKY + LETTERS })
 /** Where it comes through the water: below the pointer, but always on the water in front. */
 const surface = node(world)
 add('Moved', surface, { target: node(reach, { y: 105 }), hasLeastY: true, leastY: SKY + 300 })
@@ -88,11 +91,6 @@ const hide = (up: Thing, d: string) => { const it = add('Shape', up); sea.path(i
 const HINGE = { x: 6, y: 44 }
 const jaw = () => { const it = node(bulk, HINGE); return [it, node(it, { x: -HINGE.x, y: -HINGE.y })] as const }
 // What is on top comes first: the upper jaw with its eyes, then the lower one, then what is in the mouth.
-const relics = node(eater), relic = node(relics, { sx: 0, sy: 0 }), rings = node(relics, { x: -150, alpha: 0 })
-add('Moved', relics, { target: surface })
-// An old pointer, for who has none to lose. The page draws the same one.
-sea.paint(shape(relic, 'M0 0V19.5L4.7 15.2L7.9 22.6L11.4 21.1L8.3 13.9H14.6Z', { fill: BONE }), { stroke: INK, width: 2 })
-oval(rings, [34, 6], { stroke: BONE, width: 3 })
 const [upper, up] = jaw(), [lower, chin] = jaw()
 const sparks = node(bulk, { alpha: 0 })
 shape(sparks, 'M-66 -52L-82 -62L-80 -46L-98 -56M44 -96L40 -114L56 -110L52 -130M88 -40L104 -50L104 -34L122 -44', { stroke: BONE, width: 4 })
@@ -117,7 +115,10 @@ const licks = shape(tongue, 'M-8 12C-18 -20 -22 -50 -14 -66C-6 -78 10 -72 10 -56
 sea.paint(licks, { stroke: INK, width: 3 })
 for (const [it, d] of [[up, 'M-6 -46C-14 -22 -36 16 0 50H30Z'], [chin, 'M-6 -28C20 -22 32 20 12 50H-20Z']] as const) shape(it, d, { fill: DARK })
 shape(bulk, 'M24 78L42 84M21 92L40 98M19 106L38 112', { stroke: DIM, width: 3 })
-hides.push(hide(bulk, 'M-46 60C-46 38 -20 28 8 28C40 28 62 38 64 60C68 170 62 330 46 480H-30C-44 330 -50 170 -46 60Z'))
+hides.push(hide(bulk, 'M-46 60C-46 38 -20 28 8 28C40 28 62 38 64 60C70 160 58 270 27 372H1C-34 270 -52 160 -46 60Z'))
+// One sees that only when all of it is in the air.
+const tail = node(bulk, { x: 14, y: 362 })
+hides.push(hide(tail, 'M-13 -4C-17 24 -46 54 -70 66C-36 72 -8 62 0 44C8 62 36 72 70 66C46 54 17 24 13 -4Z'))
 // The same fin that one has seen all the time, now with what is below it.
 const dorsal = node(bulk, { x: 116, y: 112, turn: 90 })
 shape(dorsal, SHADE, { stroke: DIM, width: 3 })
@@ -329,7 +330,7 @@ const part = (from: number, to: number, tracks: Track[]) => tracks.map(([it, wha
 })
 const bite: Track[] = [deaf, [leaps, 'strength', [[0, 0, [0.3, 0.3, 0.5, 1]], [SHUT, 1, 'hold'], [KNOWS, 1, [0.6, 0, 0.9, 0.7]], [50, 0]]],
   ...scales(pool, [0, 0.4, 0.4, out], [SHUT, 1, 1, 'hold'], [KNOWS, 1, 1, soft], [50, 0.9, 0.9]), ...jaws([0, 0.4, out], [7, 1.1, 'hold'], [SHUT, 1.1, linear], [14, -0.07, soft], [18, 0]), [tongue, 'sy', 0.7],
-  [dip, 'x', 0], [stare, 'x', 0], [dip, 'y', [[0, 0, 'hold'], [SHUT, 0, out], [18, -18, soft], [KNOWS, -10, ease.in], [50, 0]]],
+  [tail, 'turn', [[0, 0, soft], [SHUT, 14, soft], [16, -26, soft], [21, 24, soft], [26, -22, soft], [31, 16, soft], [KNOWS, 0]]], [dip, 'x', 0], [stare, 'x', 0], [dip, 'y', [[0, 0, 'hold'], [SHUT, 0, out], [18, -18, soft], [KNOWS, -10, ease.in], [50, 0]]],
   [tilt, 'turn', [[0, 7, out], [SHUT, -3, soft], [26, 3, soft], [KNOWS, 0, ease.in], [50, -26]]], ...scales(bulk, ...snap, [KNOWS, 1, 1, soft], [48, 0.92, 1.1]), ...plain]
 once('leap', SHUT, ...part(0, SHUT, bite))
 once('shut', KNOWS - SHUT, ...part(SHUT, KNOWS, bite))
@@ -375,7 +376,7 @@ sea.layer('shark', [
   { name: 'turns right', animation: 'gone', acts: hidden, links: [home, { to: 'before', after: 'end', when: [['far'], ['right', '=', false]] }, { to: 'behind', after: 'end' }] },
   { name: 'turns left', animation: 'gone', acts: hidden, links: [home, { to: 'behind', after: 'end', when: [['far'], ['right']] }, { to: 'before', after: 'end' }] },
   { name: 'lurks', animation: 'lurk', acts: [{ tell: aims }, { set: 'busy', to: true }, { set: 'hunting', to: false }], links: [{ to: 'leaps', after: 'end' }] },
-  { name: 'leaps', animation: 'leap', acts: [{ tell: comes }, { set: 'lost', to: false }, { fire: 'splash' }], links: [...([[['high']], [['dodged']], [['here', '=', false], ['finger', '=', false]]] as Test[][]).map((when): Link => ({ to: 'snaps', after: 'end', when })), { to: 'eats', after: 'end' }] },
+  { name: 'leaps', animation: 'leap', acts: [{ tell: comes }, { set: 'lost', to: false }, { fire: 'splash' }], links: [...([[['high'], ['finger', '=', false]], [['dodged']], [['here', '=', false], ['finger', '=', false]]] as Test[][]).map((when): Link => ({ to: 'snaps', after: 'end', when })), { to: 'eats', after: 'end' }] },
   { name: 'eats', animation: 'shut', acts: [{ tell: caught }], links: [{ to: 'stares', after: 'end', when: [['lost']] }, { to: 'gulps', after: 'end' }] },
   { name: 'snaps', animation: 'shut', links: [{ to: 'stares', after: 'end' }] },
   // It tries once more, at the place where the pointer has gone. Then it gives up.
@@ -401,23 +402,27 @@ sea.layer('post', [
 ])
 
 // It looks to where the pointer has gone meanwhile, and turns while nobody sees it.
-once('to left', 60, [flip, 'sx', 1], [relics, 'sx', 1])
-once('to right', 60, [flip, 'sx', -1], [relics, 'sx', -1])
+once('to left', 60, [flip, 'sx', 1])
+once('to right', 60, [flip, 'sx', -1])
 sea.layer('side', [
   { name: 'to left', animation: 'to left', acts: [{ set: 'turned', to: false }], links: [{ to: 'to right', when: [['turn'], ['east']] }] },
   { name: 'to right', animation: 'to right', acts: [{ set: 'turned', to: true }], links: [{ to: 'to left', when: [['turn'], ['east', '=', false]] }] },
 ])
 
 // The way back of the pointer. From here on it is the page's, but the drop looks there.
-once('in the bag', SPIT, [flies, 'strength', 0], [relic, 'sx', 0], [relic, 'sy', 0], [rings, 'alpha', 0])
+once('in the bag', SPIT, [flies, 'strength', 0])
 once('out', 90, [flies, 'strength', [[0, 0, both], [10, 1]]])
-once('relic', 130, ...scales(relic, [0, 0, 0, 'hold'], [SPIT, 1.2, 1.2, out], [36, 2.6, 2.6]), [relic, 'x', [[0, -58, 'hold'], [SPIT, -58, linear], [54, -150]]], [relic, 'y', [[0, -90, 'hold'], [SPIT, -90, rise], [36, -215, fall], [54, 14, out], [64, -16, soft], [78, 2, soft], [92, -6, ease.in], [128, 90]]],
-  [relic, 'turn', [[0, 0, 'hold'], [SPIT, 0, linear], [54, 540, soft], [66, 520, soft], [80, 548, soft], [128, 535]]], [rings, 'alpha', [[0, 0, 'hold'], [54, 1, linear], [92, 0]]], ...scales(rings, [54, 0.2, 0.2, out], [92, 1.6, 1.6]))
 sea.layer('arrow', [
-  { name: 'in the bag', animation: 'in the bag', links: [{ to: 'relic', when: [['spit'], ['finger']] }, { to: 'comes', when: [['spit']] }] },
+  { name: 'in the bag', animation: 'in the bag', links: [{ to: 'comes', when: [['spit']] }] },
   { name: 'comes', animation: 'in the bag', links: [{ to: 'right', after: 'end', when: [['turned']] }, { to: 'left', after: 'end' }] },
   ...([['left', spatLeft], ['right', spatRight]] as const).map(([name, tell]): State => ({ name, animation: 'out', acts: [{ tell }], links: [{ to: 'in the bag', after: 'end' }] })),
-  { name: 'relic', animation: 'relic', links: [{ to: 'in the bag', after: 'end' }] },
+])
+
+once('mouse', 60, [jumps, 'strength', 0])
+once('finger', 60, [jumps, 'strength', 1])
+sea.layer('finger', [
+  { name: 'mouse', animation: 'mouse', links: [{ to: 'finger', when: [['finger']] }] },
+  { name: 'finger', animation: 'finger', links: [{ to: 'mouse', when: [['finger', '=', false]] }] },
 ])
 
 // How it feels
