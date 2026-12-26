@@ -1,0 +1,157 @@
+namespace states
+
+/// A square of 10 whose place is moved by clips that hold it at 0, take it from 0 to 100 in a second, and hold it at 50.
+priv fn square() -> prog.Program {
+    let b = prog.Builder.new(false)
+    let x = b.variable(0)
+    let (zero, one, ten) = (b.number(0.0), b.number(1.0), b.number(10.0))
+    let start = b.matrix(geom.IDENTITY)
+    let m = b.place(start, x, zero, zero, one, one)
+    let path = b.outline(true, [0, zero, zero, zero, 0, ten, zero, zero, 0, ten, ten, zero, 0, zero, ten, zero])
+    b.draw(prog.TOUCH, [0, path, m, one])
+    b.draw(prog.GRIP, [x, zero, start])
+    b.p.width = 200.0
+    b.p.height = 100.0
+    for (from, to, count) in [(0.0f32, 0.0f32, 1u32), (0.0, 100.0, 2), (50.0, 50.0, 1)] {
+        let at = b.p.keys.len().to_u32()
+        for i in 0..count { b.p.keys.push(prog.Key { t: i.to_f32() * 60.0, value: (if i == 0 { from } else { to }).to_bits(), ease: 1 }) }
+        b.p.channels.push(prog.Channel { reg: x, mix: 0, keys: prog.Span { at, len: count } })
+        b.p.clips.push(prog.Clip { fps: 60.0, start: 0.0, end: 60.0, speed: 1.0, loops: .Once, steps: false, channels: prog.Span { at: b.p.channels.len().to_u32() - 1, len: 1 } })
+    }
+    b.finish()
+}
+
+priv const NO: prog.Span = prog.Span { at: 0, len: 0 }
+priv fn some(at: u32, len: u32) -> prog.Span { prog.Span { at, len } }
+priv fn link(to: u32, asks: prog.Span) -> Link { Link { to, flags: 0, long: 0, wait: 0, ease: 1, weight: 1, part: NONE, asks, acts: NO } }
+priv fn clip(part: u32, links: prog.Span) -> State { State { play: .Clip, flags: 0, speed: 1.0, input: NONE, parts: some(part, 1), links, acts: NO } }
+
+/// Begins in a state that holds the square at 0. The `first` link leads on from there, a trigger from the state that moves it to the one that holds
+/// it at 50.
+priv fn table(first: Link) -> Table {
+    let t = Table.new()
+    t.add_input(Input { kind: .Flag, value: 0.0 })
+    t.add_input(Input { kind: .Trigger, value: 0.0 })
+    t.add_input(Input { kind: .Number, value: 0.0 })
+    t.add_state(State { play: .Nothing, flags: 0, speed: 1.0, input: NONE, parts: NO, links: some(0, 1), acts: NO })
+    t.add_state(clip(0, some(1, 1)))
+    t.add_state(clip(1, some(2, 1)))
+    t.add_state(clip(2, NO))
+    for i in 0..3u32 { t.add(PARTS, [i, 0, NONE]) }
+    t.add_ask(Ask { input: 0, how: .Same, value: 1.0 })
+    t.add_ask(Ask { input: 1, how: .Fired, value: 0.0 })
+    t.add_link(link(1, NO))
+    t.add_link(first)
+    t.add_link(link(3, some(1, 1)))
+    t.add(LAYERS, [0, 4, 0, NONE])
+    t.add_act(Act { does: .Flip, late: false, what: 0, value: 0.0 })
+    t.add(LISTENERS, [CLICK, NONE, 0, 1])
+    t.add(EARS, [0])
+    t.add(TARGETS, [0, 0, 1])
+    t
+}
+
+priv struct Scene { p: prog.Program, t: Table, r: prog.Runner, l: Live, list: dlist.List }
+priv fn begin(move t: Table) -> Scene {
+    let p = square()
+    let u = match move load(write(t), p) { .Some(u) => move u, .None => Table.new() }
+    let r = prog.Runner.new(p)
+    let l = Live.new(u, p, mut r)
+    let s = Scene { p: move p, t: move u, r: move r, l: move l, list: dlist.List.new() }
+    s.go(0.0)
+    s
+}
+priv fn Scene.go(mut s: Scene, dt: f32) { s.l.step(s.t, s.p, mut s.r, dt); s.r.run(s.p, geom.IDENTITY, 200, 100, mut s.list) }
+priv fn Scene.x(s: Scene) -> f32 { s.r.f(s.t.reg(s.p)) }
+priv fn Table.reg(t: Table, p: prog.Program) -> u32 { moves(t, p)[0] }
+priv fn near(a: f32, b: f32) -> bool { (a - b).abs() < 0.01 }
+
+test "a flag leads on, and a trigger once" {
+    let s = begin(table(link(2, some(0, 1))))
+    s.go(1.0)
+    s.go(0.1)
+    assert s.x() == 0.0 && !s.l.awake
+    s.l.set(s.t, 0, 1.0)
+    s.go(0.0)
+    s.go(0.5)
+    assert near(s.x(), 50.0) && s.l.awake
+    s.l.set(s.t, 1, 1.0)
+    s.go(0.25)
+    assert s.x() == 50.0 && s.l.values[1] == 0.0
+}
+
+test "a link that takes time mixes from what was there" {
+    let s = begin(table(Link { long: 200, ..link(3, some(0, 1)) }))
+    s.l.set(s.t, 0, 1.0)
+    s.go(0.0)
+    assert s.x() == 0.0
+    s.go(0.1)
+    assert near(s.x(), 25.0)
+    s.go(0.2)
+    assert s.x() == 50.0
+}
+
+test "a link can wait for a part of the clip" {
+    let s = begin(table(Link { flags: WAITS | WAIT_PERCENT, wait: 50, ..link(2, some(0, 1)) }))
+    s.l.set(s.t, 0, 1.0)
+    s.go(0.3)
+    assert s.l.runs[s.l.lanes[0].now].state == 1 && s.l.awake
+    s.go(0.3)
+    assert s.l.runs[s.l.lanes[0].now].state == 2
+}
+
+test "a click is down and up on the same thing, where it was last drawn" {
+    let s = begin(table(link(2, some(0, 1))))
+    let on = geom.vec2(5.0, 5.0)
+    s.l.point(s.t, s.p, mut s.r, DOWN, on)
+    s.l.point(s.t, s.p, mut s.r, UP, geom.vec2(100.0, 50.0))
+    s.l.point(s.t, s.p, mut s.r, UP, on)
+    assert s.l.values[0] == 0.0
+    s.l.point(s.t, s.p, mut s.r, DOWN, on)
+    s.l.point(s.t, s.p, mut s.r, UP, on)
+    assert s.l.values[0] == 1.0
+    s.go(0.0)
+    s.go(1.0)
+    // It has moved to 100.
+    s.l.point(s.t, s.p, mut s.r, DOWN, on)
+    s.l.point(s.t, s.p, mut s.r, UP, on)
+    assert s.l.values[0] == 1.0
+}
+
+test "states that lead to each other without end are stopped, and it says so" {
+    let t = Table.new()
+    for i in 0..2u32 { t.add_state(State { play: .Nothing, flags: 0, speed: 1.0, input: NONE, parts: NO, links: some(i, 1), acts: NO }); t.add_link(link(1 - i, NO)) }
+    t.add(LAYERS, [0, 2, 0, NONE])
+    let p = prog.Program.new()
+    let r = prog.Runner.new(p)
+    let l = Live.new(t, p, mut r)
+    l.step(t, p, mut r, 0.1)
+    let ends = 0u32
+    let i: u64 = 0
+    while i < l.said.len() { if l.said[i] == ENDLESS { ends += 1 }; i += 4 }
+    assert ends > 0 && ends < 10
+}
+
+test "whatever is wrong with a table, it plays or it is refused" (seed: u64) {
+    let p = square()
+    let good = write(table(Link { long: 200, ..link(2, some(0, 1)) }))
+    let x = seed * 7919 + 1
+    for i in 0..good.len() {
+        for bad in [0u8, 1, 2, 127, 128, 255, (x % 251).to_u8()] {
+            let data = good.clone()
+            data[i] = bad
+            x = x % 1_000_003 * 31 + 7
+            let .Some(t) = move load(data, p) else { continue }
+            let r = prog.Runner.new(p)
+            let l = Live.new(t, p, mut r)
+            let list = dlist.List.new()
+            for k in 0..6u32 {
+                l.set(t, k % 3, 1.0)
+                l.step(t, p, mut r, 0.1)
+                r.run(p, geom.IDENTITY, 20, 10, mut list)
+                l.point(t, p, mut r, 1 << (k + 1), geom.vec2(5.0, 5.0))
+            }
+        }
+    }
+    assert load(good[0..good.len() - 1], p) is .None
+}

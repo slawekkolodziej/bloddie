@@ -95,7 +95,7 @@ export class Engine<F extends Film = Film> {
   }
 
   /** What blood/tiny takes, what of the player's `info` is not as usual, and what else the animation gets. */
-  protected async read(stream: ReadableStream): Promise<{ data: Uint8Array<ArrayBuffer>; more: object }> {
+  protected async read(stream: ReadableStream): Promise<{ data: Uint8Array<ArrayBuffer>; more: Partial<AnimationInfo> }> {
     const data = new Uint8Array(await new Response(stream).arrayBuffer())
     return { data, more: moreOf(data.subarray(headOf(data).streams[4])) }
   }

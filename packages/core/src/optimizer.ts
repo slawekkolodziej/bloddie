@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto'
 import { deflateRawSync } from 'node:zlib'
 import { FORMAT, isCompiled } from '../../tiny/format.ts'
-import { momentOf } from './attributes.ts'
+import { isRiv, momentOf } from './attributes.ts'
 import { whole } from './beside.ts'
 import type { Job } from './codecs.ts'
 import type { Converted, ConvertOptions } from './convert.ts'
@@ -80,6 +80,8 @@ export async function open({ convert: run, encode }: Host, source: Buffer, end: 
     const over = new Promise<never>((_, fail) => (timer = setTimeout(() => fail(new Error(SLOW)), Math.max(1, end - Date.now()))))
     return Promise.race([work, over]).finally(() => clearTimeout(timer))
   }
+  // State machines take another player, so half of those files would not play.
+  if (isRiv(source)) throw new Error('This is a .riv file, and optimize() only takes Lottie files so far. For .riv files, use a plugin, or "bloddie/riv" in the page')
   // Nothing of what is not an animation gets into a page, whatever fails after that.
   const about = await convert(source).catch((error) => {
     // Node gives its own errors a code, such as for a file of ours that is not there.

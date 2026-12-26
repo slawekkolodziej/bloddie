@@ -84,6 +84,10 @@ In islands, server islands and pages rendered on demand, the build does **not** 
 
 The [Vite plugin](../vite#react-vue-and-svelte) has more about imports. The [player's README](../player#react-vue-and-svelte) explains props, events and refs.
 
+## Rive files
+
+The integration also plays some Rive files (`.riv`). Import them like a Lottie file. [Rive files](../rive) says which ones play.
+
 ## TypeScript
 
 Add this line to `src/env.d.ts`:

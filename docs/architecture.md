@@ -47,7 +47,12 @@ pixels of each canvas, and skipping frames whose display list is the same as bef
 | `font` | TrueType, CFF, WOFF and WOFF2 files, text | its outline; build time only |
 | `precompile` | Lottie | all of these, checked against the engine, as wasm for Node; build time only |
 | `tiny` | a compiled file + frame | `dlist.List`, and pixels with `raster`; a wasm of its own instead of `engine` |
-| `cli` | a file and a frame | PNG, timings; developer tool, never shipped |
+| `prog` | a program: arithmetic on numbered registers and paths | `dlist.List`; knows no format |
+| `states` | a state machine as a table, inputs, time | which animations play, and how much of each |
+| `rive` | a `.riv` file | a program and a table |
+| `reel` | a program + time | `dlist.List`, and pixels with `raster`; a wasm of its own with the exports of `tiny` |
+| `rive_compile` | a `.riv` file | a program, a compiled file, SVG or CSS, as wasm for Node; build time only |
+| `cli` and `rive_cli` | a file and a frame | PNG, timings; developer tool, never shipped |
 
 Dependencies only point down: `geom <- dlist <- raster`, `model <- {parse, expr}`, `{geom, dlist, model, expr} <- eval`,
 everything `<- engine`. At build time: `dlist <- still <- sheets`, `tween <- {sheets, flat}` and
@@ -67,6 +72,20 @@ them too.
   ([0006](decisions/0006-images-while-playing.md)).
 - `bloddie/optimized` has the page's side of the player twice, for compiled files and for the engine. The components without
   a plugin load it ([0010](decisions/0010-optimize.md)).
+
+### Rive files
+
+`.riv` files have their own players, so pages without such files download nothing for them ([0008](decisions/0008-rive.md)).
+
+- The build turns a file that only plays an animation into CSS or a compiled file, like a Lottie file.
+- A file with a state machine becomes a program. `packages/rive` plays it with the same `Player` and worker, but with `blood/reel` behind them.
+- `bloddie/riv` does this translation in the browser instead.
+
+A page can have both kinds of files. There is one `<bloddie-player>` for both, and `static Player` of its class says who plays. `packages/rive` puts a
+function there that picks a player by the file (`teach.ts`). Each player has its own worker.
+
+If a page has another player anyway, its head only gets `gate.ts` (1.1 KB). It loads the rest when a `.riv` file comes near the viewport. Until then the tag
+has `data-css`, which keeps the other player away, and `data-rivb` with the URL.
 
 ### Components
 
@@ -189,26 +208,33 @@ others get two.
 - **Once the refreshes are known,** calls at other times don't move them. Safari calls the page at other times for seconds after its
   layers were late once. The worker only looks for the refreshes again if this lasts 6 seconds, or if the calls come at another pace.
 
-### A busy page does not slow down the worker
+### A busy page does not change the pace of the worker
 
-The browser can only call a page late, and at most once for each refresh. If it calls the page less than 57 times a second, or only for
-every second refresh of a known display, the page has missed some. The worker then keeps its own pace.
+The browser can only call a page late, and at most once for each refresh. It calls a busy page in pairs, or with any gap between two
+calls. For example, gaps of 35, 5 and 33 ms once looked like a display with 110 refreshes a second. So the worker learns nothing about
+the display from a busy page:
 
-Low Power Mode produces the same times, but the main thread is free then. So the page also reports its longest delay: how late it
-received the question, and how long a timeout took after each of the calls.
+- If it knows the display, it keeps its pace.
+- If it doesn't, it draws 62 frames a second. With exactly 60, all frames could come too late for their refresh, because the worker
+  doesn't know yet when the refreshes are.
+- It asks again every 0.3 seconds. When the page has time again, everything is right within about half a second.
 
-- In WebKit, timeouts run before other tasks. There, only the question shows a delay, and it counts twice.
-- If the delay was at most 12 ms and the calls came evenly, 4 looks in a row, the pace comes from the system. The worker follows it.
-- One look at a busy page takes back half of that count. So a page that is busy now and then still gets there in Low Power Mode.
-- An answer from a busy page is only good for a first guess. The worker asks again every 0.3 seconds. When the page has time again,
-  everything is right within about half a second.
+A page is busy if one of these is true:
+
+- **Something had to wait for more than 12 ms.** The page reports how late it received the question, and how long a timeout took after
+  each of the calls. In WebKit, timeouts run before other tasks. There, only the question shows a delay, and it counts twice.
+- **The calls were uneven.** One of the gaps was more than a fifth longer or shorter than the average.
+- **The pace fits no display.** The calls came less than 57 times a second, but not 30 times.
+
+Low Power Mode calls a page 30 times a second, but the page has time. After 4 such looks in a row, the worker follows. One look at a busy
+page takes back half of that count. So a page that is busy now and then still gets there.
 
 Two cases can't be told apart:
 
 - The browser calls an idle page for every second refresh because the GPU is behind. This looks like Low Power Mode, and the worker
   slows down too.
-- A page that is busy from the beginning hides that a display has more than 60 refreshes. Until the page has time, displays with 120
-  may get 60 frames a second.
+- A page that is busy from the beginning hides that a display has more than 60 refreshes. Until the page has time, such displays get
+  about 60 frames a second.
 
 ### Frames are drawn ahead
 
@@ -483,7 +509,7 @@ Files are untrusted, so there are limits:
 | Always loaded | Size |
 |---|---|
 | Main-thread entry | 3.14 KB |
-| Worker | 8.58 KB |
+| Worker | 8.6 KB |
 | Core | 76.29 KB |
 
 These include 0.1, 0.2 and 0.25 KB of hooks for state machines. Pages without a state machine pay for them too, but pages with only compiled files don't.

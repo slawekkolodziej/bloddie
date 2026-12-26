@@ -30,7 +30,7 @@ export type Backend = 'raster' | 'canvas'
 export type Render = Backend | 'engine'
 export const asksToCompile = ({ render }: Attributes) => render === 'raster' || render === 'canvas'
 
-/** Whether a state machine plays it, by its attributes, or what the file says if they say nothing. */
+/** Whether a state machine controls it, by its attributes, or what the file says if they say nothing. */
 export const isActed = (attributes: Attributes, file = false) => (attributes['state-machine'] === undefined ? file : attributes['state-machine'] !== 'false')
 
 export const ACTS = 'the file starts with a state machine'

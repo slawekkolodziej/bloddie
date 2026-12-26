@@ -1,0 +1,79 @@
+/// Damages files, plays what is left of them, and does the same with the bytes of their programs. Nothing may stop the process.
+namespace rive_cli
+
+@overflow(wrap)
+priv fn rolled(mut seed: u64) -> u64 {
+    seed = seed ^ (seed << 13)
+    seed = seed ^ (seed >> 7)
+    seed = seed ^ (seed << 17)
+    seed
+}
+
+/// A few bytes are others, and now and then the end is gone.
+priv fn damaged(data: [u8], mut seed: u64) -> Vec<u8> {
+    let out = data.to_vec()
+    if out.is_empty() { return out }
+    for _ in 0..rolled(mut seed) % 6 + 1 {
+        let at = rolled(mut seed) % out.len()
+        out[at] = match rolled(mut seed) % 4 { 0 => 0u8, 1 => 255, 2 => out[at] ^ (1u32 << (rolled(mut seed) % 8).to_u32()).to_u8(), _ => (rolled(mut seed) & 255).to_u8() }
+    }
+    if rolled(mut seed) % 8 == 0 { out.truncate(rolled(mut seed) % out.len()) }
+    out
+}
+
+/// How often there was still a program to play.
+priv fn harm(data: [u8], times: u32, mut seed: u64) -> (u32, u32) {
+    let (read, loaded): (u32, u32) = (0, 0)
+    for _ in 0..times {
+        let bad = damaged(data, mut seed)
+        let p = match (move try whole(bad)) { .Ok(p) => move p, .Err(_) => continue }
+        read += 1
+        play(p)
+        let bytes = prog.write(p)
+        for _ in 0..4 {
+            let again = damaged(bytes, mut seed)
+            let .Some(q) = move prog.load(again) else { continue }
+            loaded += 1
+            play(q)
+        }
+        act_out(bad, mut seed)
+    }
+    (read, loaded)
+}
+
+/// The machine of a damaged file, and what is damaged again after that.
+priv fn act_out(data: [u8], mut seed: u64) {
+    let f = rive.read(data) catch { _ => return }
+    let (p, t) = answering(f) catch { _ => return }
+    let bytes = states.write(t)
+    for i in 0..4 {
+        let u = if i == 0 { t } else { let .Some(u) = move states.load(damaged(bytes, mut seed), p) else { continue }; move u }
+        let s = screen(p)
+        let l = states.Live.new(u, p, mut s.r)
+        for k in 0..12u32 {
+            for x in 0..std.num.min(u.count(states.INPUTS), 20) { if (x + k) % 3 == 0 { l.set(u, x, (k * 17 % 101).to_f32()) } }
+            l.step(u, p, mut s.r, 0.07)
+            s.r.run(p, geom.IDENTITY, 96, 96, mut s.list)
+            l.point(u, p, mut s.r, [states.DOWN, states.UP, states.MOVE, states.LEAVE][k % 4], geom.vec2(p.width * (k % 5).to_f32() * 0.25, p.height * (k % 3).to_f32() * 0.5))
+        }
+    }
+}
+
+priv fn whole(data: [u8]) -> prog.Program fails { Failure } {
+    let f = try { rive.read(data)? } catch { _ => fail Failure { message: "" } }
+    if f.boards.is_empty() { fail Failure { message: "" } }
+    made(f, 0, ALL, false)?
+}
+
+priv fn play(p: prog.Program) {
+    let s = screen(p)
+    for clip in 0..std.num.min(p.clips.len().to_u32(), 3) {
+        let c = p.clips[clip]
+        for i in 0..3 {
+            s.r.pose(p, clip, c.start + (c.end - c.start) * i.to_f32() * 0.5, if i == 2 { 0.4 } else { 1.0 })
+            s.r.run(p, geom.Mat { a: 0.2, b: 0.0, c: 0.0, d: 0.2, tx: 1.0, ty: 2.0 }, 96, 96, mut s.list)
+            let px = std.Vec.zeroed_u8(96 * 96 * 4)
+            let _ = s.renderer.render(mut s.surface, s.list, mut px, i == 0)
+        }
+    }
+}

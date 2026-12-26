@@ -12,12 +12,13 @@ const ALMOST_STILL = 0.01
 export const TWO = 'bloddie: A page can only have one player, but this one has compiled animations and others that need the engine. Import all of them with "render=raster", or none.'
 
 export class BloddiePlayer extends Player {
-  /** Whether it plays compiled files, or those as well as all others. */
-  static compiled: boolean | 'all' = false
+  /** Whether it plays compiled files, or those as well as all others. Not known as long as it is that of `bloddie/riv`, and nothing for Lottie files has come. */
+  static compiled: boolean | 'all' | undefined = false
 
   connectedCallback() {
     // In Chromium a shadow root alone makes all animations in the element start again.
-    if (this.hasAttribute('data-css')) return
+    // The player for .riv files adds `rivs` and comes for its own. Until then, another player would take the canvas, and the picture would be gone.
+    if (this.hasAttribute('data-css') || (!(BloddiePlayer as { rivs?: unknown }).rivs && /[.-]rivb\b/.test(this.src as string))) return
     const known = this.shadowRoot
     super.connectedCallback()
     if (!known) dress(this)
@@ -50,17 +51,16 @@ function dress(element: BloddiePlayer) {
  */
 function rest(element: BloddiePlayer, still: HTMLImageElement, canvas: HTMLCanvasElement, motion: MediaQueryList) {
   const { player } = element
-  const own = { configurable: true, enumerable: true }
   const wake = () => {
     if (canvas.style.display !== 'none') return
     canvas.style.display = ''
-    Object.defineProperty(element, 'player', { ...own, writable: true, value: player })
-    Reflect.deleteProperty(element, 'addEventListener')
+    Object.defineProperty(element, 'player', { writable: true, value: player })
+    delete (element as Partial<BloddiePlayer>).addEventListener
     replace(element, still, canvas.parentElement!)
   }
   canvas.style.display = 'none'
-  // `play()` and the other methods of the element ask for it, too.
-  Object.defineProperty(element, 'player', { ...own, get: () => (wake(), player), set: (other) => (wake(), (element.player = other)) })
+  // `play()` and the other methods of the element ask for it, too. The property is there already, so it stays configurable.
+  Object.defineProperty(element, 'player', { get: () => (wake(), player), set: (other) => (wake(), (element.player = other)) })
   element.addEventListener = (...args) => {
     if (args[0] === 'ready') wake()
     BloddiePlayer.prototype.addEventListener.apply(element, args)
@@ -106,4 +106,5 @@ if (typeof customElements === 'object') {
   const known = customElements.get('bloddie-player') as typeof BloddiePlayer | undefined
   if (!known) customElements.define('bloddie-player', BloddiePlayer)
   else if (known.compiled === true) console.error(TWO)
+  else known.player?.(Player.Player)
 }

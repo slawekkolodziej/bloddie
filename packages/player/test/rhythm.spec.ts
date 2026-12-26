@@ -74,6 +74,8 @@ interface Page {
   frame?: () => number
   task?: () => number
   between?: number
+  /** How much later than usual the browser calls it, with time left over. */
+  late?: () => number
   hold?: number
 }
 
@@ -84,7 +86,7 @@ function mainThread(beats: number[], page: (time: number) => Page) {
   let time = 0
   let next = 0
   for (let i = 0; ; ) {
-    const { frame, task, between = 0, hold = 1 } = page(time)
+    const { frame, task, between = 0, late, hold = 1 } = page(time)
     i = Math.ceil(i / hold) * hold
     const beat = beats[i]
     if (beat === undefined) break
@@ -94,7 +96,7 @@ function mainThread(beats: number[], page: (time: number) => Page) {
       next = time + between
       continue
     }
-    const at = Math.max(beat, time) + 0.1
+    const at = Math.max(beat, time) + 0.1 + (late?.() ?? 0)
     called.push(at)
     busy.push([at, (time = at + (frame?.() ?? 0.1))])
     i = beats.findIndex((beat) => beat > at)
@@ -138,6 +140,7 @@ function run(seconds: number, display: Display, pause?: [from: number, to: numbe
   let calls = 0
   let asked = 0
   let timers = 0
+  let fastest = Infinity
   const events: [time: number, run: () => void][] = []
   const frames: { time: number; phase: number }[] = []
   const shown = new Set<number>()
@@ -156,7 +159,10 @@ function run(seconds: number, display: Display, pause?: [from: number, to: numbe
         from = hasty ? Math.max(thread.done(time), time + 0.5) : thread.free(time + 0.5)
         most = Math.max(most, from - time)
       }
-      return void events.push([from + 0.2, () => clock.heard(times.map(see), most)])
+      return void events.push([from + 0.2, () => {
+        clock.heard(times.map(see), most)
+        fastest = Math.min(fastest, clock.refresh)
+      }])
     }
     const i = after(now)
     const times = beats.slice(i, i + count).map((beat) => beat + late(beat))
@@ -201,7 +207,7 @@ function run(seconds: number, display: Display, pause?: [from: number, to: numbe
     for (let i = after(from * 1000); i < after(to * 1000); i++) if (!shown.has(i)) missed++
     return { missed, least: Math.min(...phases), most: Math.max(...phases) }
   }
-  return { between, calls, asked, timers, refresh: clock.refresh }
+  return { between, calls, asked, timers, fastest, refresh: clock.refresh }
 }
 
 /** Every refresh got a frame, and that was done at a safe distance from both ends. */
@@ -305,15 +311,15 @@ const clogs: [name: string, page: (refresh: number) => Page][] = [
 for (const hasty of [false, true]) for (const hz of [60, 75, 120]) {
   const refresh = 1000 / hz
   const where = `at ${hz} Hz${hasty ? ', where timeouts go before tasks' : ''}`
-  // What the timer of WebKit misses, which knows nothing of the display.
-  const timer = Math.max(0, 1 - 1000 / 15 / hz)
+  // A page that never had time does not show that the display is faster than that.
+  const at60 = 1 - 60 / hz
   test(`a page with too much to do does not slow down the worker ${where}`, () => {
     for (const [name, page] of clogs) {
       const { between } = run(12, { hasty, refresh: () => refresh, page: () => page(refresh) })
-      expect(between(2, 12).missed / (10 * hz), name).toBeLessThan(timer + 0.07)
+      expect(between(2, 12).missed / (10 * hz), name).toBeLessThan(at60 + 0.05)
       // It began later, so the display is known.
       const later = run(14, { hasty, refresh: () => refresh, page: (time) => (time > 4000 ? page(refresh) : {}) })
-      expect(later.between(4, 14).missed / (10 * hz), `${name}, later`).toBeLessThan(hz === 120 && (hasty || name.includes('than a refresh')) ? 0.25 : 0.05)
+      expect(later.between(4, 14).missed / (10 * hz), `${name}, later`).toBeLessThan(hz === 120 ? 0.25 : 0.05)
     }
   })
 
@@ -333,10 +339,92 @@ for (const hasty of [false, true]) for (const hz of [60, 75, 120]) {
   })
 }
 
+/** What clocks heard in WebKit from a page with tasks of 30 ms one after another: when, `late`, the first call and the gaps. */
+const recorded: Record<string, number[][]> = {
+  'clogged at once': [
+    [761, 32, 165, 16, 16, 16, 16, 16, 16, 17, 16, 19, 18, 49, 60, 60, 61, 62, 61, 2, 35, 7, 33],
+    [947, 32, 873, 32, 7, 35],
+  ],
+  'clogged for some seconds': [
+    [524, 2, 179, 16, 15, 17, 16, 16, 16, 16, 16, 17, 27, 15, 10, 30, 7, 14, 21, 18, 23, 17, 18],
+    [988, 90, 865, 60, 62, 1],
+    [1380, 24, 1314, 31, 2, 34],
+    [4839, 30, 4697, 64, 39, 37],
+    [5256, 6, 5173, 39, 37, 3],
+    [5742, 34, 5629, 36, 36, 37],
+    [6161, 2, 6053, 36, 33, 35],
+    [6862, 30, 6314, 35, 5, 33, 4, 34, 36, 37, 35, 4, 34, 34, 36, 36, 36, 36, 4, 1, 31, 11, 66],
+    [7234, 6, 7154, 37, 38, 5],
+  ],
+  'just a little slower than any display': [
+    [547, 10, 179, 16, 17, 15, 17, 16, 16, 16, 17, 19, 16, 31, 26, 21, 16, 19, 13, 16, 16, 20, 24],
+    [1108, 110, 893, 65, 60, 60],
+  ],
+  'uneven with time in between': [
+    [786, 3, 398, 17, 25, 6, 17, 16, 17, 16, 16, 16, 23, 10, 16, 30, 19, 24, 8, 17, 42, 8, 28],
+    [1145, 1, 1057, 20, 27, 41],
+    [1524, 1, 1467, 15, 16, 19],
+    [2164, 12, 1653, 16, 23, 20, 30, 21, 31, 21, 5, 18, 28, 27, 29, 28, 23, 77, 17, 16, 28, 41, 10],
+    [2448, 31, 2298, 18, 40, 61],
+  ],
+}
+
+for (const [name, looks] of Object.entries(recorded)) {
+  test(`does not take a page for a faster display that was ${name}`, () => {
+    const real = globalThis.performance
+    let now = 0
+    Object.defineProperty(globalThis, 'performance', { configurable: true, value: { now: () => now } })
+    try {
+      const clock = new Clock(() => {})
+      for (const [at, late, ...gaps] of looks as [number, number, ...number[]][]) {
+        now = at
+        let time = 0
+        clock.heard(gaps.map((gap) => (time += gap)), late)
+        expect(1000 / clock.refresh, `at ${at} ms`).toBeLessThan(63)
+      }
+    } finally {
+      Object.defineProperty(globalThis, 'performance', { configurable: true, value: real })
+    }
+  })
+}
+
+test('expects 60 refreshes a second from a page that never had time, however slow the worker was before', () => {
+  const real = globalThis.performance
+  Object.defineProperty(globalThis, 'performance', { configurable: true, value: { now: () => 900 } })
+  try {
+    const clock = new Clock(() => {})
+    for (let i = 0; i < 200; i++) clock.passed(22)
+    clock.heard(Array.from({ length: 21 }, (_, i) => 100 + i * 36), 30)
+    expect(1000 / clock.refresh).toBeGreaterThan(59)
+    expect(1000 / clock.refresh).toBeLessThan(63)
+  } finally {
+    Object.defineProperty(globalThis, 'performance', { configurable: true, value: real })
+  }
+})
+
+test('never goes faster than the display, whatever keeps the page', () => {
+  const within = (from: number, to: number) => from + random() * (to - from)
+  for (let i = 0; i < 300; i++) {
+    for (const hz of [60, 75, 120]) {
+      const least = within(1, 60)
+      const most = least + within(0, 60)
+      const between = random() < 0.5 ? 0 : within(0, 30)
+      const kind = random()
+      const [from, to] = [random() < 0.4 ? 0 : within(300, 5000), 9000]
+      const busy: Page = {
+        ...(kind < 0.7 && { task: () => within(least, most), between }),
+        ...(kind > 0.4 && { frame: () => within(least / 2, most / 2) }),
+      }
+      const { fastest } = run(11, { hasty: i % 2 > 0, coarse: i % 3 ? 1 : 0.02, refresh: () => 1000 / hz, page: (time) => (time > from && time < to ? busy : {}) })
+      expect(1000 / fastest / hz, `${hz} Hz, tasks and frames of ${least} to ${most} ms, ${between} between, ${kind}`).toBeLessThan(1.05)
+    }
+  }
+})
+
 test('follows a system that calls the page for 30 frames a second only, as in Low Power Mode', () => {
   const frames = (timers: number, seconds: number) => timers / seconds
   const free: Page = { hold: 2 }
-  const pages: Record<string, () => Page> = { free: () => free, 'with work of its own': () => ({ ...free, frame: () => 9 }), 'clogged now and then': () => ({ ...free, task: () => 80 + random() * 40, between: 900 }) }
+  const pages: Record<string, () => Page> = { free: () => free, 'called a little late at times': () => ({ ...free, late: () => (random() < 0.3 ? 2 + random() * 6 : 0) }), 'with work of its own': () => ({ ...free, frame: () => 9 }), 'clogged now and then': () => ({ ...free, task: () => 80 + random() * 40, between: 900 }) }
   for (const [name, page] of Object.entries(pages)) {
     const [short, long] = [5, 45].map((seconds) => run(seconds, { refresh: () => 1000 / 60, page })) as [ReturnType<typeof run>, ReturnType<typeof run>]
     expect(frames(long.timers - short.timers, 40), name).toBeLessThan(33)

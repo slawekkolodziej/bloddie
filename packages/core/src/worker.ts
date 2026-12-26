@@ -3,6 +3,7 @@ import { parentPort, workerData } from 'node:worker_threads'
 import type { Job, Reply } from './apart.ts'
 import { convertHere } from './compiler.ts'
 import type { Paint } from './convert.ts'
+import { convertRiv } from './riv.ts'
 
 const port = parentPort!
 const say = (reply: Reply) => port.postMessage(reply)
@@ -17,6 +18,7 @@ const paint: Paint = (image, steps) => ask({ image, steps })
 port.on('message', async (job: Job) => {
   if ('data' in job) return loaded!(job.data)
   try {
+    if (job.riv) return say({ done: convertRiv(job.source, job.options, job.riv) })
     say({ done: await convertHere(job.source, { ...job.options, ...(job.loads && { load }), ...(job.paints && { paint }) }, (workerData as { precompile: WebAssembly.Module }).precompile) })
   } catch (error) {
     // Of a trap nobody would understand what the browser's word for it is.

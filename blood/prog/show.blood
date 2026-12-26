@@ -1,0 +1,30 @@
+/// A program for people.
+namespace prog
+
+priv fn name_of(op: u32) -> str {
+    match op {
+        ADD => "add", SUB => "sub", MUL => "mul", DIV => "div", MIN => "min", MAX => "max", ATAN2 => "atan2", LESS => "less", SAME => "same", FADE => "fade", REST => "rest"
+        SIN => "sin", COS => "cos", SQRT => "sqrt", ACOS => "acos", FLOOR => "floor", PICK => "pick", PLACE => "place", TIMES => "times", BACK => "back", SPLIT => "split", JOIN => "join"
+        SEND => "send", WEIGH => "weigh", OUTLINE => "outline", TAKE => "take", TRIM => "trim", DASH => "dash", ALONG => "along", SOLID => "solid", LINEAR => "linear", RADIAL => "radial"
+        FILL => "fill", STROKE => "stroke", CLIP => "clip", UNCLIP => "unclip", FRAME => "frame", SKIP => "skip", _ => "?"
+    }
+}
+
+pub fn show(p: Program) -> str {
+    let s = "${p.width} x ${p.height}, ${p.regs.len()} registers, ${p.paths.len()} paths, ${p.pool.pts.len()} points\n"
+    for c in p.clips { s.push("clip ${c.start}..${c.end} at ${c.fps}, ${c.channels.len} channels\n") }
+    for c in p.channels {
+        s.push("  r${c.reg} =")
+        for k in c.keys.at..c.keys.at + c.keys.len { let q = p.keys[k]; s.push(if c.mix == 0 { " ${q.t}:${f32.from_bits(q.value)}/${q.ease}" } else { " ${q.t}:${q.value}/${q.ease}" }) }
+        s.push("\n")
+    }
+    let i: u64 = 0
+    while i < p.code.len() {
+        s.push(name_of(p.code[i] & 255))
+        let n = (p.code[i] >> 8).to_u64()
+        for k in i + 1..=i + n { s.push(" ${p.code[k]}") }
+        s.push("\n")
+        i += n + 1
+    }
+    s
+}

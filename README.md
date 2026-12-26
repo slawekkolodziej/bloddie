@@ -65,6 +65,7 @@ Set the size with CSS, as for an image.
 | | |
 |---|---|
 | [`bloddie/element`](packages/player) | The `<bloddie-player>` tag |
+| [`bloddie/riv`](packages/rive#without-a-build) | The same tag for `.riv` files |
 | [`bloddie`](packages/player#control-an-animation-from-a-script) | The player for scripts, on your own canvas |
 
 **4. For animations from a CMS or from your users:**
@@ -77,6 +78,8 @@ Set the size with CSS, as for an image.
 ## What it plays
 
 Most of what After Effects can export to Lottie, with expressions, effects, text and sound. In `.lottie` files, themes and state machines work, too. 3D with cameras is not reliable yet.
+
+Bloddie also plays some [Rive files](packages/rive) (`.riv`). About one in three works today. The build tells you if yours does.
 
 It needs Chrome 103, Firefox 114 or Safari 16.4.
 

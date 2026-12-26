@@ -10,7 +10,7 @@ const MOST_MS = 60_000
 const MOST_THREADS = Math.max(1, Math.min(4, availableParallelism() - 1))
 
 /** What a thread is asked. */
-export type Job = { source: Uint8Array; options: Omit<ConvertOptions, 'load' | 'paint'>; loads: boolean; paints: boolean } | { data: Uint8Array | undefined }
+export type Job = { source: Uint8Array; options: Omit<ConvertOptions, 'load' | 'paint'>; loads: boolean; paints: boolean; /** The compiler for .riv files, if it is one. */ riv?: WebAssembly.Module } | { data: Uint8Array | undefined }
 /** What it says: that it needs an image, or one with other colors, or how it went. */
 export type Reply = { path: string } | { image: Uint8Array; steps: Step[] } | { done: Converted } | { problem: string }
 
@@ -26,8 +26,8 @@ function start() {
   return worker
 }
 
-/** As `convertHere`, but it also fails after a minute, or if it takes more memory than there is. */
-export async function convert(source: Uint8Array, { load, paint, ...options }: ConvertOptions = {}, most = MOST_MS): Promise<Converted> {
+/** As `convertHere`, but it also fails after a minute, or if it takes more memory than there is. `riv`: the compiler for .riv files, if it is one. */
+export async function convert(source: Uint8Array, { load, paint, ...options }: ConvertOptions = {}, most = MOST_MS, riv?: WebAssembly.Module): Promise<Converted> {
   if (busy >= MOST_THREADS) await new Promise<void>((go) => waiting.push(go))
   else busy++
   const worker = idle.pop() ?? start()
@@ -48,7 +48,7 @@ export async function convert(source: Uint8Array, { load, paint, ...options }: C
         else reject(new Error(reply.problem))
       })
       worker.ref()
-      worker.postMessage({ source, options, loads: !!load, paints: !!paint } satisfies Job)
+      worker.postMessage({ source, options, loads: !!load, paints: !!paint, ...(riv && { riv }) } satisfies Job)
     })
   } finally {
     clearTimeout(timer)

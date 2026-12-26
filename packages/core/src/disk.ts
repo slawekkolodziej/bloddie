@@ -1,14 +1,22 @@
-/** The images of a build: where they are, threads that write them, and what became of them the last time. */
+/** What only builds need of the disk: the compiler for .riv files, and images: where they are, threads that write them, and what became of them the last time. */
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Worker } from 'node:worker_threads'
+import { convert as convertApart } from './apart.ts'
+import { isRiv } from './attributes.ts'
 import type { Images } from './choice.ts'
 import { compiler } from './compiler.ts'
+import type { ConvertOptions } from './convert.ts'
 import { shrinker as shrinkerWith } from './images.ts'
 import { pool } from './pool.ts'
+
+let rivCompiler: WebAssembly.Module | undefined
+/** For Lottie and .riv files. */
+export const convert = (source: Uint8Array, options?: ConvertOptions) =>
+  convertApart(source, options, undefined, isRiv(source) ? (rivCompiler ??= new WebAssembly.Module(readFileSync(new URL('../dist/rive-compile.wasm', import.meta.url)))) : undefined)
 
 const encoders = new URL('../dist/encode/', import.meta.url)
 

@@ -1,0 +1,8 @@
+/// What makes a program answer: layers of states that play its clips, what leads from one to the next, and what a pointer does to
+/// that. A table next to the program, and `Live`, which goes through it. No I/O, no clock, and nothing of any file format.
+Package {
+    name: "states"
+    caps: []
+    deps: [Dep { name: "geom", caps: [] }, Dep { name: "prog", caps: [] }]
+    test_deps: [Dep { name: "dlist", caps: [] }]
+}

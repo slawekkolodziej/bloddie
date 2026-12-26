@@ -1,6 +1,7 @@
 /** From a Lottie file on disk to what a build has to put somewhere. Knows nothing about bundlers. */
 import { basename } from 'node:path'
 import { gzipSync } from 'node:zlib'
+import { isRivFile } from './attributes.ts'
 import type { FontFile, FontUse } from './fonts.ts'
 import type { Converted, ConvertOptions, Moment, Sheets } from './convert.ts'
 
@@ -37,6 +38,8 @@ export interface Prepared {
   elements: (Sheets & { size: number; images: { type: string; data: Buffer }[] }) | undefined
   /** Why there are none. */
   elementsProblem: string | undefined
+  /** For a .riv file: whether a state machine controls it, or why nothing can. */
+  riv?: { acts: boolean; problem?: string }
   /** Its size, as a server sends it. */
   before: number
   report: string
@@ -44,7 +47,7 @@ export interface Prepared {
   images: string
 }
 
-interface More extends Pick<ConvertOptions, 'load' | 'fonts' | 'theme'> {
+interface More extends Pick<ConvertOptions, 'load' | 'fonts' | 'theme' | 'machine'> {
   convert(source: Uint8Array, options: ConvertOptions): Promise<Converted>
   limits: Limits
   /** Also as elements, which takes longer: all frames are compared. */
@@ -64,15 +67,15 @@ const imagesIn = (svg: string) => [...new Set(svg.match(/"data:image[^"]*/g))].r
 export const kb = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`
 const zipped = (data: Uint8Array | string) => gzipSync(data, { level: 9 }).length
 
-export async function prepare(file: string, source: Uint8Array, moment: Moment | undefined, { convert, limits, segment, load, fonts, theme, original, sizes, rough }: More): Promise<Prepared> {
+export async function prepare(file: string, source: Uint8Array, moment: Moment | undefined, { convert, limits, segment, load, fonts, theme, machine, original, sizes, rough }: More): Promise<Prepared> {
   const extension = /\.[^.]*$/.exec(file)![0]
   const name = basename(file, extension)
   const before = extension === '.lottie' ? original.length : zipped(original)
   const images = sizes.after < sizes.before ? `, images ${kb(sizes.before)} -> ${kb(sizes.after)}` : ''
   const it: Prepared = { name, data: source, extension, modules: 0, width: 0, height: 0, still: undefined, fonts: [], slots: false, sounds: false, elements: undefined, elementsProblem: undefined, before, report: kb(before) + images, images }
   try {
-    const { still, stillProblem, elements, elementsProblem, fonts: used, slots, sounds, modules, width, height } = await convert(source, { ...(load && { load }), ...(fonts && { fonts }), ...(theme && { theme }), ...(moment && { still: moment }), ...(segment && { elements: segment }) })
-    Object.assign(it, { fonts: (used ?? []).filter(({ path }) => path), slots, sounds, modules, width, height, elements: elements && apart(elements), elementsProblem })
+    const { still, stillProblem, elements, elementsProblem, fonts: used, slots, sounds, modules, width, height, riv } = await convert(source, { ...(machine !== undefined && { machine }), ...(load && { load }), ...(fonts && { fonts }), ...(theme && { theme }), ...(moment && { still: moment }), ...(segment && { elements: segment }) })
+    Object.assign(it, { fonts: (used ?? []).filter(({ path }) => path), slots, sounds, modules, width, height, elements: elements && apart(elements), elementsProblem, ...(riv && { riv }) })
     if (!moment) return it
     let svg = still?.svg ?? ''
     const small = imagesIn(svg) > MAX_IMAGES
@@ -84,6 +87,7 @@ export async function prepare(file: string, source: Uint8Array, moment: Moment |
   } catch (error) {
     // The player says more about it.
     it.elementsProblem = (error as Error).message
+    if (isRivFile(file)) it.riv = { acts: false, problem: it.elementsProblem }
   }
   return it
 }

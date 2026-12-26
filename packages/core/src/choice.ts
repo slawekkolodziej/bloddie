@@ -2,17 +2,17 @@
 import { readFileSync } from 'node:fs'
 import { relative } from 'node:path'
 import { ask, atEnd, canAsk, isEditable, session, type Offer, type Terminal } from './ask.ts'
-import { convert } from './apart.ts'
 import { CSS, forced, refusal as refused, tooMuch, type CssLimits } from './css.ts'
-import { asksTooMuch, compile, FULL, opens, together } from './compiled.ts'
+import { asksTooMuch, compile, FULL, opens, RIV_FULL, rivPlayer, together } from './compiled.ts'
 import { hasSlots } from '../../tiny/parts.ts'
 import type { Colors, Moment } from './convert.ts'
 import { fontFiles, missingFonts, systemFonts, textIn, type FontFile, type Fonts, type FontUse, type Letters, type Saving } from './fonts.ts'
 import { whole } from './beside.ts'
-import { loader, shrinker } from './disk.ts'
+import { convert, loader, shrinker } from './disk.ts'
 import { segmentOf, type Attributes, type Backend, type Render } from './elements.ts'
 import { kb, prepare, type Limits, type Prepared } from './prepare.ts'
-import { momentOf } from './attributes.ts'
+import { isRivFile, momentOf } from './attributes.ts'
+import { machineOf, type RivImport } from './scripts.ts'
 import { busy } from './busy.ts'
 
 export interface BloddieOptions {
@@ -93,19 +93,21 @@ export function choices(options: BloddieOptions, host: () => Host) {
   let shrinking: ReturnType<typeof shrinker> | undefined
   const images = () => (shrinking ??= shrinker(options.images ?? QUALITY, host()))
   /** What everything else starts from. */
-  const slimmed = kept((file, source) => during(`making the images in ${name(file)} smaller`, images().slim(source)).catch(() => ({ source, sizes: { before: 0, after: 0 } })))
+  const slimmed = kept(async (file, source) => isRivFile(file) ? { source, sizes: { before: 0, after: 0 } } : during(`making the images in ${name(file)} smaller`, images().slim(source)).catch(() => ({ source, sizes: { before: 0, after: 0 } })))
   /** Starts with the images of a file, which other threads can do while this one is busy. */
   const ahead = (file: string) => void slimmed(file)
   const load = (file: string) => loader(file, images().shrink)
   let listed: FontFile[] | undefined
   const fonts = () => (listed ??= fontFiles(options.fonts, host().root))
 
-  const converted = kept(async (file, original, moment: Moment | undefined, segment: readonly number[] | undefined, theme: string | undefined) => {
+  const converted = kept(async (file, original, moment: Moment | undefined, segment: readonly number[] | undefined, theme: string | undefined, machine: string | false | undefined) => {
     const { source, sizes } = await slimmed(file)
-    const made = prepare(file, source, moment, { convert, limits, segment, load: load(file), fonts: fonts(), ...(theme && { theme }), original, sizes, rough: images().rough })
+    const made = prepare(file, source, moment, { convert, limits, segment, load: load(file), fonts: fonts(), ...(theme && { theme }), ...(machine !== undefined && { machine }), original, sizes, rough: images().rough })
     return during(segment ? `checking if CSS can play ${name(file)}` : `drawing the still of ${name(file)}`, made)
   })
-  const get = (file: string, attributes: Attributes) => converted(file, options.still === false ? undefined : momentOf(attributes), refusal(attributes) ? undefined : segmentOf(attributes), attributes.theme)
+  /** A .riv file says itself whether a state machine controls it, and the build knows. */
+  const plain = (file: string, { 'state-machine': name, ...attributes }: Attributes): Attributes => (isRivFile(file) || name === undefined ? attributes : { 'state-machine': name, ...attributes })
+  const get = (file: string, given: Attributes, attributes = plain(file, given)) => converted(file, options.still === false ? undefined : momentOf(attributes), refusal(attributes) ? undefined : segmentOf(attributes), attributes.theme, isRivFile(file) ? machineOf(given).machine : undefined)
 
   const joined = kept(async (file, _, sounds: boolean) => {
     const { source } = await slimmed(file)
@@ -121,7 +123,10 @@ export function choices(options: BloddieOptions, host: () => Host) {
   /** Why it is not CSS, without a look at the file. */
   const refusal = (attributes: Attributes) => (options.css === false && !attributes.render ? 'the option "css" is off' : refused(attributes))
   /** The same with the file, and `left` bytes for the page. */
-  const objection = (attributes: Attributes, it: Prepared, left = css.page) => refusal(attributes) ?? tooMuch(attributes, it, css, left)
+  function objection(given: Attributes, it: Prepared, left = css.page) {
+    const attributes = plain(it.extension, given)
+    return it.riv?.problem ?? refusal(attributes) ?? tooMuch(attributes, it, css, left)
+  }
 
   const name = (file: string) => relative(host().root, file)
 
@@ -133,7 +138,7 @@ export function choices(options: BloddieOptions, host: () => Host) {
   function tell(file: string, it: Prepared, no: string | undefined, how: string | (() => string) = `engine, ${it.report}`, fonts: FontUse[] = [], strict = false) {
     letters.push(...(no === undefined ? it.fonts : fonts).map((use) => ({ ...use, name: name(file), file, ...(strict && { strict }) })))
     const made = it.elements && `CSS, ${kb(it.before)} -> ${kb(it.elements.size)} in the page, ${it.elements.count} elements, no player${it.images}${textIn(it.fonts)}${it.slots ? FIXED : ''}${it.sounds ? SILENT : ''}`
-    reports.push(() => `${name(file)}: ${no === undefined ? made : `${typeof how === 'string' ? how : how()}; not CSS: ${no}`}`)
+    reports.push(() => `${name(file)}: ${no === undefined ? made : `${typeof how === 'string' ? how : how()}${it.riv?.problem ? '' : `; not CSS: ${no}`}`}`)
   }
 
   function warn(file: string, text: string) {
@@ -186,7 +191,7 @@ export function choices(options: BloddieOptions, host: () => Host) {
     const { source } = await slimmed(file)
     return during(`compiling ${name(file)}`, compile(source, host().cache, { load: load(file), paint: images().paint }, fonts(), colors))
   })
-  const compiled = (file: string, { slots, theme }: Colors = {}) => every(file, { ...(slots && { slots }), ...(theme && { theme }) })
+  const compiled = (file: string, { slots, theme, machine }: Colors = {}) => every(file, { ...(slots && { slots }), ...(theme && { theme }), ...(machine !== undefined && { machine }) })
 
   /**
    * An import, with places for its colors. Its file does not wait for what scripts do, which is known much later or, in
@@ -222,8 +227,22 @@ export function choices(options: BloddieOptions, host: () => Host) {
     return (app = { backend, build: full ? FULL[backend] : build })
   }
 
+  /** The same for .riv files, whose programs have a player of their own: what scripts import, and tags on pages with those. */
+  const rivs = new Map<string, RivImport>()
+  let rivApp: string | undefined
+  const shareRiv = (it: RivImport) => void rivs.set(JSON.stringify(it), it)
+  /** Which player that is, once all are known. `full` as for `settle`. */
+  async function settleRiv(full = false) {
+    const all = [...rivs.values()]
+    const made = await Promise.all(all.map(async ({ path, machine }) => (await compiled(path, { ...(machine !== undefined && { machine }) })).riv!))
+    const some = all.flatMap((it, i) => (made[i]!.program ? [{ ...it, riv: made[i]! }] : []))
+    const { build, notes } = rivPlayer(some.map(({ riv }) => riv), some.map(({ render }) => render))
+    notes.forEach((note, i) => note && warn(some[i]!.path, `can't use "canvas" and uses "raster" instead: ${note}`))
+    return (rivApp = full ? RIV_FULL : build)
+  }
+
   /** How to get the fonts that a file lacks. */
   const lacking = (file: string, fonts: FontUse[] = []) => missingFonts(fonts.map((use) => ({ ...use, name: name(file) })), place())
 
-  return { limits, lacking, share, shared, loose, settle, open, isOpen, save, saveAtEnd, app: () => app, page: css.page, render: options.render ?? 'raster', name, forced, ahead, get, live, compile: compiled, objection, tell, warn, report }
+  return { limits, lacking, rivs, shareRiv, settleRiv, rivApp: () => rivApp, share, shared, loose, settle, open, isOpen, save, saveAtEnd, app: () => app, page: css.page, render: options.render ?? 'raster', name, forced, ahead, get, live, compile: compiled, objection, tell, warn, report }
 }

@@ -41,6 +41,10 @@ Then add the tag to your HTML template. You don't need a script:
 
 Use the plugin and the component together. The plugin makes the file small. The component shows it. Imports work [as with the Vite plugin](../vite#react-vue-and-svelte). That page has an example, and explains TypeScript and other frameworks. Only the config is different.
 
+## Rive files
+
+The plugin also plays some Rive files (`.riv`). Use them like a Lottie file. [Rive files](../rive) says which ones play.
+
 ## Options
 
 `new BloddiePlugin()` takes [the options of the Vite plugin](../vite#options-of-the-plugin). For example, `new BloddiePlugin({ images: false })` doesn't make images smaller.

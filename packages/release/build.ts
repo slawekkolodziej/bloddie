@@ -36,4 +36,4 @@ copyFileSync(join(root, '../vite/types.d.ts'), `${dist}types.d.ts`)
 declare(root, dist, { vite: 'vite/src/index', rspack: 'rspack/src/index', astro: 'astro/src/index', markup: 'core/src/markup', optimize: 'core/src/optimize' })
 
 const files = readdirSync(dist, { recursive: true, encoding: 'utf8' }).map((name) => basename(name))
-for (const name of ['precompile.wasm', 'encoder.js', 'page.js', 'still.css', 'worker.js']) if (!files.includes(name)) throw new Error(`${name} is missing: run pnpm build:plugins`)
+for (const name of ['precompile.wasm', 'rive-compile.wasm', 'acts.js', 'encoder.js', 'page.js', 'still.css', 'worker.js']) if (!files.includes(name)) throw new Error(`${name} is missing: run pnpm build:plugins`)
