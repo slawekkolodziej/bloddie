@@ -43,7 +43,7 @@ priv fn usable(s: Scratch, b: dlist.Blend) -> dlist.Blend { if dlist.has(s.modul
 @overflow(wrap)
 priv fn reserve_work(mut s: Scratch, work: u64, bytes: u64) -> bool {
     if s.held + bytes > MAX_HELD {
-        s.scan.over |= 1
+        s.scan.over = geom.STRAIN
         return false
     }
     if !can_work(mut s.scan, work) { return false }
