@@ -89,6 +89,11 @@ export function autos({ render, name, get, open, letter }: Tools) {
       if (this.mixed) return { ...said, auto: [], compiled: [...compiled, ...auto.map((it) => ({ ...it, backend: render as Backend }))] }
       return { ...said, auto: [], element: said.element || auto.length > 0, engine: [...said.engine, ...auto.map(({ who }) => who)] }
     },
+    /** Those of some imports that can be compiled, whatever else is there. */
+    async compiled(all: Auto[]) {
+      const files = await Promise.all(all.map(async (it) => ({ ...it, film: (await open(it.path, it.colors)).film })))
+      return files.flatMap(({ film, ...it }) => (film ? [{ ...it, film }] : []))
+    },
     /** All that are compiled, with the file that each stands for. */
     films: () => (decided && !decided.why ? [...decided.made].map(([key, { film }]) => ({ path: key.split('\n')[0]!, film: film as Film })) : []),
     /** For the report: the compiled file, or why there is none. */

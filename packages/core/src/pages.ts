@@ -7,7 +7,8 @@ import { ACTS, asksToCompile, isActed, wantsSound, write, type Attributes, type 
 import { picture, type BuiltAnimation } from './markup.ts'
 import { base, css } from './styles.ts'
 import { dataUri, kb, type Prepared } from './prepare.ts'
-import { autoImport, compiledImport, conflict, mention, placeOf, type Said } from './scripts.ts'
+import { autoImport, compiledImport, conflict, mention, placeOf, type Auto, type Said } from './scripts.ts'
+import type { Whole } from './beside.ts'
 import { moduleUrls } from '../../player/src/worker/modules.ts'
 import { hurry, isRestful } from './early.ts'
 import { attributesOf, isLocal, SRC, TAG } from './attributes.ts'
@@ -35,6 +36,8 @@ export interface Page {
   app?: string
   /** The page has the styles of the pictures already. */
   styled?: boolean
+  /** Where scripts import what they show: URLs that a server has written into tags for them, if the build chooses what plays these. */
+  known?: Set<string> | undefined
 }
 
 /** In the file already. */
@@ -76,10 +79,10 @@ const compiledFor = (backend: Backend, it: Prepared, { film, fonts }: Compiled, 
 /** Between the two times that a page is looked at, tags say what plays them, and whether that is to be heard. */
 const COMPILED = /\sdata-compiled="(\w+)\/([\w-]+)(\/open)?"/
 const HEARD = 'data-heard'
-/** What the players in a page are, also those that `markup()` has written on a server. */
-const players = (html: string) => (html.match(/<bloddie-player\b[^>]*/g) ?? []).map((tag) => (/\sdata-css(?![\w-])/.test(tag) ? 'css' : COMPILED.test(tag) || /\ssrc="?([^"\s]*\.bin|data:application\/octet-stream)\b/.test(tag) ? 'compiled' : 'engine'))
+/** What the players in a page are, also those that `markup()` has written on a server. Scripts tell more about `known` ones than their text. */
+const players = (html: string, known?: Set<string>) => ((known ? html.replace(/(<script\b[^>]*>)[^]*?<\/script>/gi, '$1') : html).match(/<bloddie-player\b[^>]*/g) ?? []).map((tag) => (/\sdata-css(?![\w-])/.test(tag) ? 'css' : known?.has(attributesOf(tag).src ?? '') ? 'known' : COMPILED.test(tag) || /\ssrc="?([^"\s]*\.bin|data:application\/octet-stream)\b/.test(tag) ? 'compiled' : 'engine'))
 /** Whether something in a page needs the live player. */
-export const needsElement = (html: string) => players(html).includes('engine')
+export const needsElement = (html: string, known?: Set<string>) => players(html, known).includes('engine')
 
 /**
  * Decides what becomes of the animations in some pages, and marks their tags. There is one player for all that is not
@@ -108,7 +111,7 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
   }
 
   const rest = all.flat().filter(({ no }) => no !== undefined)
-  const strangers = htmls.some((html, i) => players(html).filter((it) => it === 'engine').length > all[i]!.length)
+  const strangers = htmls.some((html, i) => players(html, page.known).filter((it) => it === 'engine').length > all[i]!.length)
   const imports = rest.length || strangers ? (await said()).compiled : []
   const problem = imports.length && conflict(await said())
   if (problem) throw new Error(problem)
@@ -256,6 +259,12 @@ export const ASK = 'an import has to ask for it with "&render=css"'
 /** What the report says about an import whose sounds are files of their own. */
 const ASK_SOUND = ', without the sounds next to it, which take "&sound" in the import'
 
+/** What the report says about an import that the engine plays, or whatever the build has chosen. */
+export function played(choices: Choices, it: Prepared, live: Whole, auto?: Pick<Auto, 'path' | 'colors'>) {
+  const { made, note = '' } = auto ? choices.auto.of(auto.path, auto.colors) : {}
+  return made ? compiledFor(choices.app()!.backend, it, made, !!made.film!.facts.slots && choices.isOpen()) : `engine, ${it.report}${live.note}${live.silent ? ASK_SOUND : ''}${note}`
+}
+
 /**
  * `import hero from './hero.json?bloddie'`: what the module exports. `src` is missing where there is nothing to put.
  * With `backend` the module also has to start the player for compiled files; `engine` takes that of the engine instead. `auto`: the
@@ -296,10 +305,7 @@ export async function imported(path: string, query: string, choices: Choices, pu
       const live = await choices.live(path, wantsSound(attributes))
       all.src = put?.(it.name + it.extension, live.data) ?? ''
       if (it.sounds && !live.silent) all.sound = true
-      how = () => {
-        const { made, note = '' } = auto ? choices.auto.of(path, auto.colors) : {}
-        return made ? compiledFor(choices.app()!.backend, it, made, !!made.film!.facts.slots && choices.isOpen()) : `engine, ${it.report}${live.note}${live.silent ? ASK_SOUND : ''}${note}`
-      }
+      how = () => played(choices, it, live, auto)
     } else if (put && !backend) all.src = put(it.name + it.extension, it.data)
     // With a font of the project it is what a compiled file looks like, if that is what plays.
     const still = backend || auto ? it.still : live(it)

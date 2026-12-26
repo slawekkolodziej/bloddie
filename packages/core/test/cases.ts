@@ -135,14 +135,51 @@ export const broken: Record<string, [Case, RegExp]> = {
   'an import that cannot be compiled': [{ script: `import odd from './odd.json?bloddie&render=raster'\nconsole.log(odd)`, items: [] }, /odd\.json cannot be compiled, which its import asks for with "render=raster": \w/],
   'a script that changes more than a color': [{ ...painted, modules: { paint: paint('size', '20') } }, /inked\.json is imported as a compiled file, but a script sets its slot "size", which is not only for colors that never change\. Leave "render=raster" out/],
   'a compiled import, and one for the engine in a later chunk': [
-    { script: `${raster}\nimport('./later.js')`, modules: { later: `import orbit from './orbit.json?bloddie'\nconsole.log(orbit)` }, items: [] },
+    { script: `${raster}\nimport('./later.js')`, modules: { later: `import orbit from './orbit.json?bloddie&render=engine'\nconsole.log(orbit)` }, items: [] },
     /line\.json with "render=raster", but \S*later\.js imports \S*orbit\.json\. .*a page can only have one/,
   ],
   "a compiled import, and the player's own class": [
     { script: `${raster}\nimport('./later.js')`, modules: { later: `import { Player } from 'bloddie'\nconsole.log(new Player(document.createElement('canvas'), { src: '/a.json' }))` }, items: [] },
     /line\.json with "render=raster", but \S*later\.js imports the player\. .*a page can only have one/,
   ],
+  'a compiled import, and one that needs the engine without having said so': [
+    { script: `${raster}\nimport odd from './odd.json?bloddie'\nconsole.log(odd)`, items: [] },
+    /line\.json with "render=raster", but \S*index\.js imports \S*odd\.json, which needs the engine: \w.*a page can only have one/,
+  ],
   'a compiled import, and a tag that needs the engine': [{ script: raster, items: [item('orbit', 'engine', { id: 'tag', render: 'engine' })] }, /line\.json with "render=raster", which brings the player for compiled files, but the animations in the HTML .*: as asked/],
+}
+
+const shows = (id: string, file = id, query = '') => `import { markup } from 'MARKUP'
+import ${id} from './${file}.json?bloddie${query}'
+const div = document.createElement('div')
+div.innerHTML = markup(${id}, { id: '${id}', autoplay: true, loop: true })
+div.style.width = '200px'
+document.body.append(div)
+// Whoever wants the file gets it, whatever plays it here.
+${query ? '' : `fetch(${id}.src).then((it) => it.json()).then(({ layers }) => (div.title = layers.length > 0))`}`
+const beside = [item('line', 'compiled', { id: 'tag' })]
+/** Apps whose imports do not say what plays them, by what makes a difference, and what the report has to say. */
+export const free: Record<string, { app: Case; becomes: 'compiled' | 'engine'; ids: string[]; says: RegExp[] }> = {
+  nothing: {
+    app: { script: `${shows('line')}\nimport('./later.js')`, modules: { later: shows('orbit') }, items: beside }, becomes: 'compiled', ids: ['tag', 'line', 'orbit'],
+    says: [/line\.json: compiled for raster, .*; not CSS: an import has to ask/, /orbit\.json: compiled for raster/],
+  },
+  'an import that asks to be compiled': {
+    app: { script: `${shows('line')}\nimport('./later.js')`, modules: { later: shows('orbit', 'orbit', '&render=raster') }, items: [] }, becomes: 'compiled', ids: ['line', 'orbit'],
+    says: [/line\.json: compiled for raster/, /orbit\.json: compiled for raster/],
+  },
+  "the player's own element in a later chunk": {
+    app: { script: `${shows('line')}\nimport('./later.js')`, modules: { later: `import 'bloddie/element'\n${shows('orbit')}` }, items: beside }, becomes: 'engine', ids: ['tag', 'line', 'orbit'],
+    says: [/line\.json: engine, .*; not compiled: a script needs it: \S*later\.js imports the player; not CSS/],
+  },
+  'a file that cannot be compiled': {
+    app: { script: `${shows('line')}\n${shows('odd').replace(/^.*\n/, '').replaceAll('div', 'other')}`, items: beside }, becomes: 'engine', ids: ['tag', 'line', 'odd'],
+    says: [/odd\.json: engine, .*; not compiled: \w/, /line\.json: engine, .*; not compiled: \S*odd\.json in the same app needs the engine: \w/],
+  },
+  'a tag that needs the engine': {
+    app: { script: shows('line'), items: [item('orbit', 'engine', { id: 'tag', render: 'engine' })] }, becomes: 'engine', ids: ['tag', 'line'],
+    says: [/line\.json: engine, .*; not compiled: \S*orbit\.json on the same page needs the engine: as asked/],
+  },
 }
 
 export const attributesText = (attributes: Record<string, string>) => Object.entries(attributes).map(([name, value]) => (value ? ` ${name}="${value}"` : ` ${name}`)).join('')

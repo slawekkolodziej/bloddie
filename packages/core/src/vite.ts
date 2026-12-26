@@ -8,7 +8,7 @@ import type { Choices } from './choice.ts'
 import type { BuiltAnimation } from './markup.ts'
 import { FULL, runtime } from './compiled.ts'
 import { imported } from './pages.ts'
-import { autoImport, bringsEngine, codeOf, compiledImport, conflict, follow, slashes } from './scripts.ts'
+import { autoImport, bringsEngine, codeOf, compiledImport, conflict, follow, slashes, type Auto } from './scripts.ts'
 import type { Backend } from './elements.ts'
 
 export interface Imports {
@@ -17,7 +17,7 @@ export interface Imports {
   element: string
   /** Where the player is. */
   player: string
-  /** In development, compiled imports get the engine, too. */
+  /** In development, compiled imports get the engine, too. In a build, imports that do not say what plays them bring nothing: finished pages do. */
   plain?: boolean
   /** Hears of each import, and may add code after what it exports as `it`. */
   heard?(path: string, query: string, server: boolean): string
@@ -151,7 +151,7 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       if (id.startsWith(`\0${APP}`)) {
         const backend = (id.split('?')[1] ?? 'raster') as Backend
         const files = runtime(FULL[backend])
-        const films = build && (await decide(this))
+        const films = build && (plain ? choices.auto.free : await decide(this))
         if (films) files.page = files.films
         const urls = build ? `start(${JSON.stringify(LATE)}${films ? `, ${JSON.stringify(LATE_FILMS)}` : ''})` : `import workerUrl from ${JSON.stringify(files.worker + '?url')}\nimport wasmUrl from ${JSON.stringify(files.wasm + '?url')}\nstart({ workerUrl, wasmUrl })`
         return `import { start } from ${JSON.stringify(files.page)}\n${urls}`
@@ -166,7 +166,7 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       // The development server serves the file itself.
       const src = build || all.elements || backend ? '' : `import src from ${at(`${path}?url`)}\n`
       const style = all.still ? `import ${at(join(dirname(element), 'still.css'))}\n` : ''
-      const start = server ? '' : backend ? `import ${at(`\0${APP}${build ? '' : `?${backend}`}`)}\n` : auto && build ? `import ${at(`\0${AUTO}`)}\n` : compiledImport(id) || bringsEngine(id) ? `import ${at(element)}\n` : ''
+      const start = server ? '' : backend ? `import ${at(`\0${APP}${build ? '' : `?${backend}`}`)}\n` : auto && build ? (plain ? '' : `import ${at(`\0${AUTO}`)}\n`) : compiledImport(id) || bringsEngine(id) ? `import ${at(element)}\n` : ''
       return { code: `${src}${style}${start}const it = { ...${JSON.stringify(all)}${src && ', src'} }\n${heard?.(path, query, server) ?? ''}\nexport default it`, moduleType: 'js' as const }
     },
 
@@ -179,20 +179,25 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
         return
       }
       const code: string[] = []
+      const auto: Auto[] = []
       for (const id of ids) {
         if (!this.getModuleInfo(id)?.isEntry) continue
         const said = choices.auto.settled(await follow([id], graph(this, config.root, folders, choices.auto.free)))
         const problem = conflict(said)
         if (problem) this.error(problem)
+        // Left over where only finished pages can tell.
+        auto.push(...said.auto)
         code.push(codeOf(said))
       }
+      const more = ids.includes(`\0${APP}`) ? await choices.auto.compiled(auto) : []
+      for (const { path, colors } of more) choices.share(path, choices.render as Backend, colors, true)
       if (!choices.shared.size) return
       const { backend, build } = await choices.settle(code.join('\n')).catch((error: Error) => this.error(error.message))
       if (!ids.includes(`\0${APP}`)) return
       const { worker, wasm } = runtime(build)
       const put = (name: string, source: Uint8Array) => `__VITE_ASSET__${this.emitFile({ type: 'asset', name, source })}__`
       // The first of the two is there already, under the name that its import has.
-      const films = await Promise.all(choices.auto.films().map(async ({ path, film }) => [put(basename(path), (await choices.live(path, false)).data), put(`${basename(path, extname(path))}.bin`, film.data)]))
+      const films = await Promise.all([...choices.auto.films(), ...more].map(async ({ path, film }) => [put(basename(path), (await choices.live(path, false)).data), put(`${basename(path, extname(path))}.bin`, film.data)]))
       late.set(this.environment ?? config, { [LATE.workerUrl]: put(`${backend}.js`, readFileSync(worker)), [LATE.wasmUrl]: put(`${build}.wasm`, readFileSync(wasm)), [LATE_FILMS]: films.flat().join('|') })
     },
 

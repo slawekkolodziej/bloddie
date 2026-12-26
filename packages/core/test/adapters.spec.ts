@@ -5,7 +5,7 @@ import { expect, test, type Page } from '@playwright/test'
 import sharp from 'sharp'
 import { TWO } from '../src/element.ts'
 import { adapters, photo, poster } from './adapters.ts'
-import { ALBUM, broken, canvas, cases, hot, painted } from './cases.ts'
+import { ALBUM, broken, canvas, cases, free, hot, painted } from './cases.ts'
 import { follow, kinds, look, middle, watch } from './page.ts'
 import { drip, serve } from './serve.ts'
 import type { Made } from './setup.ts'
@@ -252,6 +252,21 @@ for (const name of names) {
         expect(wrong).toEqual([])
         host.close()
       }
+    })
+
+    for (const [i, [what, { app, becomes, ids, says }]] of Object.entries(free).entries()) test(`an import that does not say what plays it gets what works, with ${what}`, async ({ page, browserName }) => {
+      test.skip(browserName !== 'chromium', 'what differs between browsers is tested above')
+      test.setTimeout(60_000)
+      const { folder, said } = await adapters[name]!({ page: app }, `free-${name}-${i}`).build()
+      for (const it of says) expect(said).toMatch(it)
+      const host = await serve(folder)
+      const { wrong, wasm } = watch(page)
+      await page.goto(host.url + path(name, 'page'))
+      await expect.poll(() => kinds(page)).toEqual(ids.map((id) => [id, becomes]))
+      if (becomes === 'compiled') expect(new Set(wasm()).size).toBe(1)
+      await expect(page.locator('div:has(>#line)')).toHaveAttribute('title', 'true')
+      expect(wrong).toEqual([])
+      host.close()
     })
 
     test('an edited animation shows without a reload by hand', async ({ page, browserName }) => {

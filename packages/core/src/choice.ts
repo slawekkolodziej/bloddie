@@ -253,11 +253,22 @@ export function choices(options: BloddieOptions, host: () => Host) {
     return (app = { backend, build: full ? FULL[backend] : build })
   }
 
+  /** For a page with a player of its own: forgets what the others share, until somebody calls the answer. */
+  function aside() {
+    const [all, known] = [[...shared], app]
+    shared.clear()
+    return () => {
+      shared.clear()
+      for (const [key, it] of all) shared.set(key, it)
+      app = known
+    }
+  }
+
   /** How to get the fonts that a file lacks. */
   const lacking = (file: string, fonts: FontUse[] = []) => missingFonts(fonts.map((use) => ({ ...use, name: name(file) })), place())
 
   /** What plays imports that do not say it. */
   const auto = autos({ render: options.render ?? 'raster', name, get, open, letter: (path, fonts) => void letters.push(...fonts.map((use) => ({ ...use, name: name(path), file: path }))) })
 
-  return { auto, limits, lacking, share, shared, loose, settle, open, isOpen, save, saveAtEnd, app: () => app, page: css.page, render: options.render ?? 'raster', name, forced, ahead, get, live, compile: compiled, objection, tell, warn, report }
+  return { auto, aside, limits, lacking, share, shared, loose, settle, open, isOpen, save, saveAtEnd, app: () => app, page: css.page, render: options.render ?? 'raster', name, forced, ahead, get, live, compile: compiled, objection, tell, warn, report }
 }
