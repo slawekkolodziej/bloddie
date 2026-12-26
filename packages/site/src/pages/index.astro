@@ -135,7 +135,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
             { name: 'lottie-web', value: cost.lottie.busy },
             { name: 'lottie-web light', value: cost.light.busy },
           ])} />
-          <p class="fine">The drop from <a href="#types">blood types</a> on a processor made 4× slower, in Chromium. Somebody still has to draw: the worker, or the browser itself. But it no longer blocks your page.</p>
+          <p class="fine">How long the main thread is busy in each second. With Bloddie, the drawing happens elsewhere, so your page stays free to scroll and answer. Measured in Chromium with the drop from <a href="#types">blood types</a>, on a processor slowed down 4×.</p>
         </div>
         <div slot="size">
           <Bars head="a whole page with one small animation" unit="KB, less is better" digits={1} rows={best([
