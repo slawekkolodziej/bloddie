@@ -12,6 +12,7 @@ import { loader, shrinker } from './images.ts'
 import { ACTS, ends, isActed, needsEngine, segmentOf, wantsSound, type Attributes, type Backend, type Render } from './elements.ts'
 import { kb, prepare, type Limits, type Prepared } from './prepare.ts'
 import { momentOf } from './attributes.ts'
+import { busy } from './busy.ts'
 
 export interface BloddieOptions {
   /** `false` leaves out the pictures of first frames. */
@@ -69,6 +70,8 @@ export interface Host {
   /** How the plugin is written in a config, for advice. */
   call: string
   warn(text: string): void
+  /** For what is no problem. It has to show at once, not when the build ends. */
+  say(text: string): void
 }
 
 /** Why it takes the engine to hear a file. */
@@ -101,10 +104,12 @@ export function choices(options: BloddieOptions, host: () => Host) {
   const reports: (() => string)[] = []
   const warned = new Set<string>()
 
+  const during = busy((text) => host().say(text))
+
   let shrinking: ReturnType<typeof shrinker> | undefined
   const images = () => (shrinking ??= shrinker(options.images ?? QUALITY, host()))
   /** What everything else starts from. */
-  const slimmed = kept((file, source) => images().slim(source).catch(() => ({ source, sizes: { before: 0, after: 0 } })))
+  const slimmed = kept((file, source) => during(`making the images in ${name(file)} smaller`, images().slim(source)).catch(() => ({ source, sizes: { before: 0, after: 0 } })))
   /** Starts with the images of a file, which other threads can do while this one is busy. */
   const ahead = (file: string) => void slimmed(file)
   const load = (file: string) => loader(file, images().shrink)
@@ -113,7 +118,8 @@ export function choices(options: BloddieOptions, host: () => Host) {
 
   const converted = kept(async (file, original, moment: Moment | undefined, segment: readonly number[] | undefined, theme: string | undefined) => {
     const { source, sizes } = await slimmed(file)
-    return prepare(file, source, moment, { limits, segment, load: load(file), fonts: fonts(), ...(theme && { theme }), original, sizes, rough: images().rough })
+    const made = prepare(file, source, moment, { limits, segment, load: load(file), fonts: fonts(), ...(theme && { theme }), original, sizes, rough: images().rough })
+    return during(segment ? `looking whether CSS can play ${name(file)}` : `drawing the first picture of ${name(file)}`, made)
   })
   const get = (file: string, attributes: Attributes) => converted(file, options.still === false ? undefined : momentOf(attributes), refusal(attributes) ? undefined : segmentOf(attributes), attributes.theme)
 
@@ -208,7 +214,10 @@ export function choices(options: BloddieOptions, host: () => Host) {
     return fresh
   }
 
-  const every = kept(async (file, _, colors: Colors) => compile((await slimmed(file)).source, host().cache, { load: load(file), paint: images().paint }, fonts(), colors))
+  const every = kept(async (file, _, colors: Colors) => {
+    const { source } = await slimmed(file)
+    return during(`compiling ${name(file)}`, compile(source, host().cache, { load: load(file), paint: images().paint }, fonts(), colors))
+  })
   const compiled = (file: string, { slots, theme }: Colors = {}) => every(file, { ...(slots && { slots }), ...(theme && { theme }) })
 
   /**

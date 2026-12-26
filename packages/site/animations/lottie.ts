@@ -165,11 +165,11 @@ export function hatch(d: string, { light = [-14, -14] as Point, gap = 8, angle =
 
 interface Look { fill?: string | Key<string>[]; stroke?: string; width?: number; cap?: 'round' | 'butt'; trim?: { from?: Moving; to?: Moving; shift?: Moving }; alpha?: number }
 /** `at` with `x` and `y` moves both on their own, as a throw does. */
-interface Place { at?: Moving | { x: Moving; y: Moving }; pivot?: Point; turn?: Moving; size?: Moving; fade?: Moving }
+interface Place { at?: Moving | { x: Moving; y: Moving }; pivot?: Point; turn?: Moving; size?: Moving; fade?: Moving; slots?: { at?: string; size?: string } }
 export type Drawing = Record<string, unknown>
 
 const spread = (v: Moving): Moving => (isKeys(v) ? v.map(([t, x, by]): Key => [t, Array.isArray(x) ? x : [x, x], by]) : Array.isArray(v) ? v : [v, v])
-const transform = ({ at = [0, 0], pivot = [0, 0], turn = 0, size = 100, fade = 100 }: Place) => ({ p: typeof at === 'object' && 'x' in at ? { s: true, x: property(at.x), y: property(at.y) } : property(at), a: property(pivot), s: property(spread(size)), r: property(turn), o: property(fade) })
+const transform = ({ at = [0, 0], pivot = [0, 0], turn = 0, size = 100, fade = 100, slots }: Place) => ({ p: { ...(typeof at === 'object' && 'x' in at ? { s: true, x: property(at.x), y: property(at.y) } : property(at)), ...(slots?.at && { sid: slots.at }) }, a: property(pivot), s: { ...property(spread(size)), ...(slots?.size && { sid: slots.size }) }, r: property(turn), o: property(fade) })
 
 /** `d` is a path, or keys of paths with equally many points. */
 export function draw(d: string | Key<string>[], look: Look, place: Place = {}): Drawing {
@@ -192,32 +192,44 @@ export interface Layer extends Place {
 }
 /** A composition for layers to show. */
 export interface Asset { id: string; size: Point; frames: number; layers: Layer[] }
-/** Sounds that play from one frame to another: `u` and `p` of an asset. */
-export interface Sound { file: string; from: number; to: number }
+/**
+ * Plays one sound again and again, one after the other, as a sampler does: by remapping its time. So a song of thousands of
+ * notes has a few dozen layers. `notes` say when, until when, how fast (which is how high) and how loud, from 0 to 1.
+ */
+export interface Voice { file: string; from: number; to: number; notes: [at: number, end: number, rate: number, gain: number][] }
+/** MP3 begins with silence, and browsers do not agree on cutting it off if the file says how much. Ours does not say. */
+const SILENCE = 1105 / 32_000
 export const layer = (name: string, place: Omit<Layer, 'name' | 'of'>, ...of: Drawing[]): Layer => ({ name, ...place, of })
 
-function layersOf(layers: Layer[], frames: number, who: string) {
+function layersOf(layers: Layer[], frames: number, who: string, fps: number) {
   const all = [...layers].reverse(), index = new Map(all.map((it, i) => [it.name, i + 1]))
   if (index.size < all.length) throw new Error(`${who}: two layers have the same name`)
   return all.map((it, i) => ({
     ddd: 0, ty: it.shows ? 0 : it.of?.length ? 4 : 3, ind: i + 1, nm: it.name, sr: 1, ...(it.in && { parent: index.get(it.in) ?? fail(it.in) }),
     ks: transform(it), ip: it.from ?? 0, op: it.to ?? frames, st: 0, bm: 0, ...(it.of?.length && { shapes: [...it.of].reverse() }),
-    ...(it.shows && { refId: it.shows.asset.id, w: it.shows.asset.size[0], h: it.shows.asset.size[1], tm: property(it.shows.time.map(([t, frame, by]): Key => [t, (frame as number) / 60, by]), 4) }),
+    ...(it.shows && { refId: it.shows.asset.id, w: it.shows.asset.size[0], h: it.shows.asset.size[1], tm: property(it.shows.time.map(([t, frame, by]): Key => [t, (frame as number) / fps, by]), 4) }),
   }))
 }
+function voice({ file, from, to, notes }: Voice, ind: number, fps: number) {
+  const time: Key[] = [], loud: Key[] = []
+  for (const [at, end, rate, gain] of notes) {
+    time.push([at, SILENCE, ease.linear], [end, SILENCE + (rate * (end - at)) / fps, 'hold'])
+    if (gain * 100 !== loud.at(-1)?.[1]) loud.push([at, gain * 100, 'hold'])
+  }
+  return { ty: 6, ind, nm: `${file} ${ind}`, refId: file, sr: 1, ip: from, op: to, st: 0, tm: property(time, 4), au: { lv: property(loud.length > 1 ? loud : (loud[0]?.[1] ?? 0)) } }
+}
 
-export function scene(name: string, [w, h]: Point, frames: number, layers: Layer[], markers: Record<string, [number, number]> = {}, sounds: Sound[] = []) {
-  const shown = new Set(layers.flatMap((it) => it.shows?.asset ?? []))
+export function scene(name: string, [w, h]: Point, frames: number, layers: Layer[], markers: Record<string, [number, number]> = {}, voices: Voice[] = [], fps = 60) {
+  const shown = new Map<string, Asset>()
+  const find = (all: Layer[]) => { for (const { shows } of all) if (shows && !shown.has(shows.asset.id)) { shown.set(shows.asset.id, shows.asset); find(shows.asset.layers) } }
+  find(layers)
   return {
-    v: '5.9.0', fr: 60, ip: 0, op: frames, w, h, nm: name, ddd: 0,
+    v: '5.9.0', fr: fps, ip: 0, op: frames, w, h, nm: name, ddd: 0,
     assets: [
-      ...[...shown].map((it) => ({ id: it.id, layers: layersOf(it.layers, it.frames, it.id) })),
-      ...sounds.map(({ file }) => ({ id: file, u: '/u/', p: file, e: 0 })),
+      ...[...shown.values()].map((it) => ({ id: it.id, layers: layersOf(it.layers, it.frames, it.id, fps) })),
+      ...[...new Set(voices.map((it) => it.file))].map((file) => ({ id: file, u: '/u/', p: `${file}.mp3`, e: 0 })),
     ],
-    layers: [
-      ...layersOf(layers, frames, name),
-      ...sounds.map(({ file, from, to }, i) => ({ ty: 6, ind: 1000 + i, nm: file, refId: file, sr: 1, ip: from, op: to, st: from })),
-    ],
+    layers: [...layersOf(layers, frames, name, fps), ...voices.map((it, i) => voice(it, 1000 + i, fps))],
     ...(Object.keys(markers).length && { markers: Object.entries(markers).map(([cm, [tm, end]]) => ({ cm, tm, dr: end - tm })) }),
   }
 }

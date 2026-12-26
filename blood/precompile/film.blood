@@ -20,6 +20,9 @@ priv const MOST_WORK: f32 = 5e8
 priv const KEY_WORK: f32 = 2500.0
 /// Bytes for all moments together. The largest animation of the corpus takes 160 million.
 priv const MOST_BYTES: u64 = 400_000_000
+/// Points and numbers of all moments together, as a few of them say. With as many it takes several times the minute that
+/// builds wait, and the largest animation of the corpus that fits has 300 million.
+priv const MOST_DRAWN: f32 = 2e9
 
 /// How carefully it looks: how much more often than usual, how much more exactly, whether it cuts as the engine does, see
 /// `flat.Stage.cut_each`, and for how many turns it finds out when they are.
@@ -51,7 +54,17 @@ pub fn listing(h: u64) -> i32 {
     }
 }
 
+/// Whether it is far too large, which would take minutes to find out from all frames.
+priv fn is_endless(comp: model.Comp) -> bool {
+    let few = average(comp, dlist.PLAIN, comp.in_point, comp.out_point) { l => l.path.pts.len() + l.nums.len() }
+    few * (comp.out_point - comp.in_point) * parts_of(comp) > MOST_DRAWN
+}
+
+/// In how many parts it looks at each frame: as often as screens show something new.
+priv fn parts_of(comp: model.Comp) -> f32 { geom.clamp((60.0 / comp.fps - 0.1).ceil(), 1.0, 12.0) }
+
 priv fn film_of(mut j: Job, slots: bool) -> Vec<u8> fails { flat.Unfit } {
+    if is_endless(j.anim.comp) { fail flat.Unfit { reason: TOO_LARGE } }
     let known: Vec<f32> = []
     let (best, idle) = (1e9f32, 0u64)
     let (care, work, tints) = (Care {}, 0.0f32, Tints.new(j.anim.comp, j.pictures))
@@ -213,8 +226,8 @@ priv fn scene_of(all: model.Comp, known: Vec<f32>, care: Care, mut work: f32, mu
     let ev = eval.Evaluator.new()
     ev.modules |= dlist.PLAIN
     let frames: Vec<f32> = []
-    // All whole frames, and what is between them as often as screens show something new.
-    let parts = geom.clamp((60.0 / comp.fps - 0.1).ceil(), 1.0, 12.0) * care.finer
+    // All whole frames, and some moments between them.
+    let parts = parts_of(comp) * care.finer
     let gap = 0.1 / parts
     let i: f32 = 0.0
     while comp.in_point + i / parts < comp.out_point - 0.01 { frames.push(comp.in_point + i / parts); i += 1.0 }
@@ -247,7 +260,7 @@ priv fn scene_of(all: model.Comp, known: Vec<f32>, care: Care, mut work: f32, mu
         stage.add(t, l)
         stage.size() <= MOST_BYTES
     }
-    if !fits { fail flat.Unfit { reason: "it is too large to compare all frames" } }
+    if !fits { fail flat.Unfit { reason: TOO_LARGE } }
     if ev.lacking(0) is .Some(_) { fail flat.Unfit { reason: LATE } }
     flat.compile(comp, move stage, comp.out_point)?
 }
