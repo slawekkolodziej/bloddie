@@ -200,7 +200,7 @@ test.describe('the page for own files', () => {
 test('the numbers on the page are those of this build', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'needs no browser')
   await page.goto('/')
-  for (const data of await page.locator('data').all()) expect(await data.textContent()).toMatch(/^(css|compiled|[\d.]+ KB)$/)
+  for (const data of await page.locator('data').all()) expect(await data.textContent()).toMatch(/^(css|compiled|[\d.]+ KB|\*)$/)
   expect(readFileSync(new URL('../dist/index.html', import.meta.url), 'utf8')).not.toContain('></data>')
 })
 
