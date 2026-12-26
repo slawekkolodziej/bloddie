@@ -12,9 +12,9 @@ import { availableParallelism, loadavg } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
 
-export interface Cost { kb: number; ms: number; busy: number }
+export interface Cost { kb: number; text: number; seen: number; ms: number; busy: number }
 export interface Measured {
-  /** `kb` is the whole page in gzip, `ms` until it moves, `busy` what the main thread works in each second while it plays, in ms. */
+  /** `kb` is the whole page in gzip, `text` the ms until there is text, `seen` until there is the first frame of the animation, `ms` until it moves, `busy` what the main thread works in each second while it plays, in ms. */
   cost: { date: string; commit: string; sizes: Record<string, number>; pages: Record<'none' | 'css' | 'canvas' | 'raster' | 'light' | 'lottie' | 'live', Cost> }
   /** How many of `files` look as in After Effects, and what Bloddie gets wrong. */
   looks: { date: string; commit: string; files: number; same: Record<'engine' | 'lottie-svg' | 'lottie-canvas' | 'skottie', number>; wrong: string[]; alone: string[] }
@@ -38,7 +38,7 @@ function cost(): Measured['cost'] {
   const pages = Object.fromEntries(Object.entries(names).map(([id, name]) => {
     const line = said.split('\n').find((it) => it.trim().startsWith(`${name} `)) ?? ''
     const of = (what: string) => Number(new RegExp(`\\b${what} ([\\d.]+)`).exec(line)?.[1])
-    const it = { kb: of('kb'), ms: of('runs'), busy: of('playing') }
+    const it = { kb: of('kb'), text: of('fcp'), seen: of('seen'), ms: of('runs'), busy: of('playing') }
     if (Object.values(it).some(Number.isNaN)) throw new Error(`page-cost.ts says nothing about ${name}`)
     return [id, it]
   })) as Measured['cost']['pages']
