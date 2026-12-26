@@ -1,6 +1,7 @@
 /** A static host as plain as they come, plus a log of what was asked for. */
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs'
-import { createServer } from 'node:http'
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { crc32, deflateSync } from 'node:zlib'
@@ -229,7 +230,9 @@ export function serve(port: number) {
     }
     if (file.endsWith('worker.js')) return response.end(readFileSync(file) + (agent.includes('Firefox') ? probe : '') + (url.searchParams.has('faults') ? faults : ''))
     createReadStream(file).pipe(response)
-  }).listen(port)
+  }).listen(port, function (this: Server) {
+    console.log(`port ${(this.address() as AddressInfo).port}`)
+  })
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) serve(Number(process.env.PORT ?? 4317))
+if (process.argv[1] === fileURLToPath(import.meta.url)) serve(Number(process.env.PORT ?? 0))

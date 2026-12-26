@@ -16,7 +16,7 @@ import { serve } from '../../core/test/serve.ts'
 import { apart } from './pixels.ts'
 import { PLAYERS } from './players.ts'
 
-const url = (player: string, page: string) => `http://localhost:${process.env.PORT ?? 4318}/site/${player}/${page}.html`
+const url = (player: string, page: string) => `http://localhost:${process.env.SERVER_PORT}/site/${player}/${page}.html`
 const ready = (page: Page) => page.waitForFunction(() => [...document.querySelectorAll('bloddie-player')].every((each) => each.player?.info))
 
 test('a large canvas gets as many pixels as its player can do with, unless the page says how many', async ({ page }) => {
