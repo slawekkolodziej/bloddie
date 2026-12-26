@@ -61,9 +61,14 @@ function runOne<J, R>(child: ChildProcess, job: J, timeoutMs: number): Promise<{
   })
 }
 
+let served = 0
+/** Whether this is the first job of the process, so whatever fails is not for lack of memory. */
+export const isFirstJob = () => served <= 1
+
 /** The other end of `runPool`. Throw `Fatal` when the process can't be trusted with another job. */
 export function serveJobs<J, R>(handle: (job: J) => Promise<R>): void {
   process.on("message", async (job: J) => {
+    served++
     let reply: Reply<R>
     try {
       reply = { ok: await handle(job) }
