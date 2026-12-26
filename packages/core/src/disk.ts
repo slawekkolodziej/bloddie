@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { Worker } from 'node:worker_threads'
 import type { Images } from './choice.ts'
 import { compiler } from './compiler.ts'
 import { shrinker as shrinkerWith } from './images.ts'
@@ -27,7 +28,7 @@ export const loader = (file: string, shrink: (data: Buffer) => Promise<Buffer>) 
 /** One for all: what a build may take is for all of its plugins together. */
 let run: ReturnType<typeof pool> | undefined
 const CODECS = ['avif', 'webp', 'unwebp', 'png', 'jpeg']
-export const encode: ReturnType<typeof pool> = (...job) => (run ??= pool(new URL('encoder.js', encoders), { precompile: compiler(), ...Object.fromEntries(CODECS.map((name) => [name, new WebAssembly.Module(readFileSync(new URL(`${name}.wasm`, encoders)))])) }))(...job)
+export const encode: ReturnType<typeof pool> = (...job) => (run ??= pool((options) => new Worker(new URL('encoder.js', encoders), options), { precompile: compiler(), ...Object.fromEntries(CODECS.map((name) => [name, new WebAssembly.Module(readFileSync(new URL(`${name}.wasm`, encoders)))])) }))(...job)
 let version: string | undefined
 
 /** Another version of the codecs, or of these rules, makes other files. */

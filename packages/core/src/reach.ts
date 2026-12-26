@@ -1,13 +1,4 @@
-/** Downloads what strangers ask for, from hosts that somebody has allowed, and nothing else. */
-
-/** An answer that is an error, with its status. */
-export class Refusal extends Error {
-  readonly status: number
-  constructor(status: number, message: string) {
-    super(message)
-    this.status = status
-  }
-}
+/** Downloads what others name, from hosts that somebody has allowed, and nothing else. */
 
 /** So many times a server may send us elsewhere. */
 const MOST_HOPS = 3
@@ -28,16 +19,19 @@ export function allowing(list: readonly string[]) {
   return (host: string) => isName(host) && all.some((each) => (each[0] === '*' ? host.endsWith(each.slice(1)) : host === each))
 }
 
-/** How many bytes one request may still get, from all files together. */
+/** How many bytes one call may still get, from all files together. */
 export class Budget {
   private left: number
   private readonly most: number
   constructor(most: number) {
     this.left = this.most = most
   }
+  get isOver() {
+    return this.left < 0
+  }
   take(bytes: number) {
     this.left -= bytes
-    if (this.left < 0) throw new Refusal(413, `The file is larger than ${this.most >> 20} MB`)
+    if (this.isOver) throw new Error(`The file is larger than ${this.most >> 20} MB`)
   }
 }
 
@@ -65,29 +59,29 @@ export interface Way {
   fetch: Fetch
 }
 
-/** Downloads a file. Nothing of the visitor goes along, and every place that a server sends us to has to be allowed like the first. */
+/** Downloads a file. Every place that a server sends us to has to be allowed like the first. */
 export async function reach(from: string, { allowed, fetch }: Way, budget: Budget, signal: AbortSignal): Promise<Uint8Array> {
   let at = from
   for (let hops = 0; hops <= MOST_HOPS; hops++) {
-    if (!URL.canParse(at)) throw new Refusal(400, '"file" must be a full URL')
+    if (!URL.canParse(at)) throw new Error(`"${at.slice(0, 100)}" is not a full URL`)
     const url = new URL(at)
-    if (url.protocol !== 'https:') throw new Refusal(400, 'Only https URLs are allowed')
-    if (url.username || url.password) throw new Refusal(400, 'URLs with a user name or password are not allowed')
-    if (url.port || !allowed(url.hostname)) throw new Refusal(403, `${url.host} is not in the list of allowed hosts`)
+    if (url.protocol !== 'https:') throw new Error('Only https URLs are allowed')
+    if (url.username || url.password) throw new Error('URLs with a user name or password are not allowed')
+    if (url.port || !allowed(url.hostname)) throw new Error(`${url.host} is not in "allow"`)
     let response: Response
     try {
       response = await fetch(url.href, { redirect: 'manual', headers: { accept: 'application/json, application/zip, */*' }, signal })
     } catch {
-      throw signal.aborted ? new Refusal(504, `${url.host} took too long to answer`) : new Refusal(502, `Could not connect to ${url.host}`)
+      throw signal.aborted ? new Error(`${url.host} took too long to answer`) : new Error(`Could not connect to ${url.host}`)
     }
     const next = response.status >= 300 && response.status < 400 && response.headers.get('location')
     if (response.ok || !next) {
-      if (response.ok) return bytesOf(response.body, budget).catch((error) => Promise.reject(error instanceof Refusal ? error : new Refusal(signal.aborted ? 504 : 502, `The download from ${url.host} stopped early`)))
+      if (response.ok) return bytesOf(response.body, budget).catch((error) => Promise.reject(budget.isOver ? error : new Error(`The download from ${url.host} stopped early`)))
       response.body?.cancel().catch(() => {})
-      throw new Refusal(response.status === 404 || response.status === 410 ? 404 : 502, `${url.host} answered ${response.status}`)
+      throw new Error(`${url.host} answered ${response.status}`)
     }
     response.body?.cancel().catch(() => {})
     at = URL.canParse(next, url.href) ? new URL(next, url.href).href : next
   }
-  throw new Refusal(502, 'Too many redirects')
+  throw new Error('Too many redirects')
 }

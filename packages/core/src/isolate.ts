@@ -8,7 +8,7 @@ const MOST = 80
 /** Millions of pixels that an image may have: a codec takes 40 MB for each. */
 const MOST_PIXELS = 2
 
-export function isolate(wasm: Record<string, WebAssembly.Module>): Host {
+export function isolate(wasm: Record<string, WebAssembly.Module>): Omit<Host, 'fetch'> {
   /** Images are written one after the other, and each time all memory for it is new, since that of a codec never shrinks. */
   let last: Promise<unknown> = Promise.resolve()
   return {

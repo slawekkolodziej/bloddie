@@ -1,9 +1,8 @@
 /** From a Lottie file on disk to what a build has to put somewhere. Knows nothing about bundlers. */
 import { basename } from 'node:path'
 import { gzipSync } from 'node:zlib'
-import { convert } from './apart.ts'
 import type { FontFile, FontUse } from './fonts.ts'
-import type { ConvertOptions, Moment, Sheets } from './convert.ts'
+import type { Converted, ConvertOptions, Moment, Sheets } from './convert.ts'
 
 export interface Limits {
   /** Pictures up to this many bytes, compressed, go into the page itself. */
@@ -46,6 +45,7 @@ export interface Prepared {
 }
 
 interface More extends Pick<ConvertOptions, 'load' | 'fonts' | 'theme'> {
+  convert(source: Uint8Array, options: ConvertOptions): Promise<Converted>
   limits: Limits
   /** Also as elements, which takes longer: all frames are compared. */
   segment?: readonly number[] | undefined
@@ -64,7 +64,7 @@ const imagesIn = (svg: string) => [...new Set(svg.match(/"data:image[^"]*/g))].r
 export const kb = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`
 const zipped = (data: Uint8Array | string) => gzipSync(data, { level: 9 }).length
 
-export async function prepare(file: string, source: Uint8Array, moment: Moment | undefined, { limits, segment, load, fonts, theme, original, sizes, rough }: More): Promise<Prepared> {
+export async function prepare(file: string, source: Uint8Array, moment: Moment | undefined, { convert, limits, segment, load, fonts, theme, original, sizes, rough }: More): Promise<Prepared> {
   const extension = /\.[^.]*$/.exec(file)![0]
   const name = basename(file, extension)
   const before = extension === '.lottie' ? original.length : zipped(original)

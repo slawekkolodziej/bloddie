@@ -9,11 +9,11 @@ import { BloddiePlayer as Player } from 'bloddie/element'
 const ALMOST_STILL = 0.01
 
 /** Only a browser can know this of pages that a server puts together. */
-export const TWO = 'bloddie: This page has compiled animations and others that need the engine, but only the player for what came first. Import all of them with "render=raster", or none.'
+export const TWO = 'bloddie: This page has compiled animations and others for the engine, but only one player. Import all with "render=raster", or "bloddie/optimized" first.'
 
 export class BloddiePlayer extends Player {
-  /** Whether it plays compiled files. */
-  static compiled = false
+  /** Whether it plays compiled files, or those as well as all others. */
+  static compiled: boolean | 'all' = false
 
   connectedCallback() {
     // In Chromium a shadow root alone makes all animations in the element start again.
@@ -105,5 +105,5 @@ function replace(element: BloddiePlayer, still: HTMLImageElement, veil: HTMLElem
 if (typeof customElements === 'object') {
   const known = customElements.get('bloddie-player') as typeof BloddiePlayer | undefined
   if (!known) customElements.define('bloddie-player', BloddiePlayer)
-  else if (known.compiled) console.error(TWO)
+  else if (known.compiled === true) console.error(TWO)
 }

@@ -1,6 +1,6 @@
 /** Runs the encoder in threads, as many at a time as their memory allows. */
 import { availableParallelism } from 'node:os'
-import { Worker } from 'node:worker_threads'
+import type { Worker, WorkerOptions } from 'node:worker_threads'
 import type { Job } from './codecs.ts'
 
 /** Megabytes that all of them may take together, by an estimate. One that needs more runs alone. */
@@ -19,10 +19,10 @@ interface Task extends Job {
 }
 
 /**
- * `modules`: what each thread gets. They stay here, because V8 of Node 24 can crash if the last thread that has some wasm
+ * `start`: makes a thread, written out where it is, as bundlers look for that. `modules`: what each thread gets. They stay here, because V8 of Node 24 can crash if the last thread that has some wasm
  * ends while another one starts with the same, and because they are compiled only once.
  */
-export function pool(file: URL, modules: Record<string, WebAssembly.Module>) {
+export function pool(start: (options: WorkerOptions) => Worker, modules: Record<string, WebAssembly.Module>) {
   const waiting: Task[] = []
   let running = 0
   let used = 0
@@ -32,7 +32,7 @@ export function pool(file: URL, modules: Record<string, WebAssembly.Module>) {
     const at = running < THREADS ? waiting.findIndex(({ cost }) => used + cost <= MOST || !running) : -1
     if (at < 0) return void worker?.terminate()
     const [task] = waiting.splice(at, 1) as [Task]
-    const thread = worker ?? new Worker(file, { execArgv: [], workerData: modules })
+    const thread = worker ?? start({ execArgv: [], workerData: modules })
     running++
     used += task.cost
     const end = (alive: boolean) => {

@@ -1,12 +1,17 @@
 #!/usr/bin/env node
-/** `npx bloddie optimize`: the function of optimize.ts for files, folders and URLs. */
+/** `npx bloddie optimize`: files, folders and URLs become smaller files. */
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
-import { createServer } from 'node:http'
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
 import { gzipSync } from 'node:zlib'
-import { createOptimizer, optimize, type Format } from './optimize.ts'
-import { FORMATS } from './optimizer.ts'
+import { ACTS } from './elements.ts'
+import { node } from './node.ts'
+import { open } from './optimizer.ts'
+
+const FORMATS = ['lottie', 'compiled', 'svg'] as const
+type Format = (typeof FORMATS)[number]
+/** Nobody waits for a page here, so this is only for files that would never end. */
+const SECONDS = 60
 
 const HELP = `Usage: npx bloddie optimize <file, folder or URL> [options]
 
@@ -14,8 +19,6 @@ const HELP = `Usage: npx bloddie optimize <file, folder or URL> [options]
   --format <format>     lottie    A smaller Lottie file for any player (default)
                         compiled  A small binary file for the Bloddie player
                         svg       The first frame as an image
-  --serve <port>        Do not write files. Optimize the files of a folder on request:
-                        http://localhost:<port>/?file=hero.json
   -h, --help            Show this help
 
 Examples:
@@ -59,14 +62,27 @@ interface Row {
   failed?: boolean
 }
 
+/** One file in another format, with what is missing in it. */
+async function make(source: Buffer, format: Format, load: (path: string) => Promise<Buffer>) {
+  const file = await open(node, source, Date.now() + SECONDS * 1000, load)
+  if (format === 'lottie') return { data: await file.lottie(true), extension: file.extension, problem: file.problems.join('; ') }
+  if (format === 'compiled') {
+    const made = await file.compiled()
+    if (!made.data || made.acts) throw new Error(`not compiled: ${made.data ? ACTS : made.problem}`)
+    return { data: made.data, extension: '.bin', problem: file.problems.join('; ') }
+  }
+  const { still, report } = await file.prepare('still', { loop: '' }, { inline: 0, most: Infinity })
+  if (!still) throw new Error(/no picture: (.*)/.exec(report)?.[1] ?? 'the first frame cannot be drawn')
+  return { data: Buffer.from(still.svg), extension: '.svg', problem: '' }
+}
+
 async function one({ path, name }: { path: string; name: string }, format: Format, output: string | undefined, several: boolean): Promise<Row> {
   let before: number | undefined
   try {
     const source = await read(path)
     before = sizeOf(source)
     const load = (file: string) => read(isUrl(path) ? new URL(file, path).href : join(dirname(path), file))
-    const { data, format: made, extension, problem } = await optimize(source, { format, load })
-    if (made !== format) return { name, before, note: problem!, failed: true }
+    const { data, extension, problem } = await make(source, format, load)
     const same = Buffer.compare(data, source) === 0
     const bare = (file: string) => file.slice(0, file.length - extname(file).length)
     // A new file next to the old one, unless somebody says where. A folder keeps its structure.
@@ -94,31 +110,16 @@ function table(rows: Row[]) {
   return cells.map((row) => row.map((cell, i) => (i === 4 ? cell : i ? cell.padStart(widths[i]!) : cell.padEnd(widths[i]!))).join('  ').replace(/[\0-\x1f\x7f-\x9f]/g, ' ').trimEnd()).join('\n')
 }
 
-/** The service for files of a folder, to try things out. */
-function serve(folder: string, port: number) {
-  const answer = createOptimizer({ load: (file) => readFile(join(folder, file)).catch(() => null) })
-  createServer(async ({ url, method, headers }, response) => {
-    const it = await answer(new Request(new URL(url!, 'http://localhost'), { method: method!, headers: { 'if-none-match': headers['if-none-match'] ?? '' } }))
-    response.writeHead(it.status, Object.fromEntries(it.headers)).end(Buffer.from(await it.arrayBuffer()))
-  })
-    .on('error', (error) => stop(`Could not start: ${error.message}`))
-    .listen(port, 'localhost', () => console.log(`Optimizing the files of ${folder} at http://localhost:${port}/?file=…`))
-}
-
 async function main() {
   let parsed
   try {
-    parsed = parseArgs({ allowPositionals: true, options: { output: { type: 'string', short: 'o' }, format: { type: 'string', default: 'lottie' }, serve: { type: 'string' }, help: { type: 'boolean', short: 'h' } } })
+    parsed = parseArgs({ allowPositionals: true, options: { output: { type: 'string', short: 'o' }, format: { type: 'string', default: 'lottie' }, help: { type: 'boolean', short: 'h' } } })
   } catch (error) {
     stop((error as Error).message)
   }
-  const { values: { output, format, serve: port, help }, positionals: [command, ...paths] } = parsed
+  const { values: { output, format, help }, positionals: [command, ...paths] } = parsed
   if (help || !command) return void console.log(HELP)
   if (command !== 'optimize') stop(`Unknown command "${command}".`)
-  if (port !== undefined) {
-    if (!/^\d+$/.test(port) || Number(port) > 65535) stop('--serve needs a port number, such as 3000.')
-    return serve(paths[0] ?? '.', Number(port))
-  }
   if (!paths.length) stop('Which file should be optimized?')
   if (!FORMATS.includes(format as Format)) stop(`"${format}" is not a format. Use one of: ${FORMATS.join(', ')}.`)
   const files = (await Promise.all(paths.map(list))).flat()

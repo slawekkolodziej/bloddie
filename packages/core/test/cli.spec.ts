@@ -1,6 +1,6 @@
 /** `npx bloddie optimize`, as somebody types it. */
 import { expect, test } from '@playwright/test'
-import { spawn, spawnSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -69,21 +69,4 @@ test('mistakes get an answer that helps', ({}, info) => {
     expect(status).toBe(2)
   }
   for (const args of [['--help'], ['optimize', '-h'], []]) expect(run(at, ...args)).toMatchObject({ status: 0, stdout: expect.stringContaining('npx bloddie optimize hero.json') })
-})
-
-test('it serves a folder to try things out', async ({}, info) => {
-  const at = folder(info.outputPath('in'))
-  writeFileSync(info.outputPath('secret.json'), flat)
-  const port = 20_000 + Math.floor(Math.random() * 20_000)
-  const server = spawn(process.execPath, [cli, 'optimize', '.', '--serve', `${port}`], { cwd: at })
-  try {
-    await new Promise((done) => server.stdout.once('data', done))
-    const get = (query: string) => fetch(`http://localhost:${port}/?${query}`)
-    const answer = await get('file=sub/next.json&format=compiled&v=1')
-    expect([answer.status, answer.headers.get('x-bloddie')]).toEqual([200, 'compiled'])
-    expect((await get('file=../secret.json')).status).toBe(400)
-    expect((await get('file=none.json')).status).toBe(404)
-  } finally {
-    server.kill()
-  }
 })

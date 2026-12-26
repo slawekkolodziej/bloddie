@@ -12,7 +12,7 @@ await build({
   absWorkingDir: root, bundle: true, format: 'esm', target: 'es2022', minify: true, outdir: dist, logLevel: 'warning',
   entryPoints: names.map((name) => `src/${name}.ts`),
   // They stay separate files that import each other, so nothing is shipped twice.
-  external: ['./element.js', './Bloddie.svelte', ...names.map((name) => `./${name}.js`), 'react', 'vue', 'svelte'],
+  external: ['./optimized.js', './Bloddie.svelte', ...names.map((name) => `./${name}.js`), 'react', 'vue', 'svelte'],
 })
 copyFileSync(new URL('src/Bloddie.svelte', import.meta.url), `${dist}Bloddie.svelte`)
 // Frameworks with server components run it in browsers, too.

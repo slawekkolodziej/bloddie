@@ -4,7 +4,7 @@
  */
 import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { basename, resolve } from 'node:path'
+import { basename, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { brotliCompressSync, gzipSync } from 'node:zlib'
@@ -56,25 +56,33 @@ if (!process.argv.includes('--js')) {
 }
 
 /**
- * The player for pages of a service, into the package next to the engine, which it falls back to. Names of files there are written as in the player, whose
- * worker and wasm it brings others for.
+ * The player for what `optimize()` gives, into the package next to the engine, whose files it finds there. `compiled:` before a path is another copy of
+ * that module and all that it imports, for compiled files: with the worker and the wasm for those, and without what only the engine has.
  */
-const service = here('../player/dist')
-const names: [string, string][] = [['worker.js', 'compiled.worker.js'], ['engine.wasm', 'plugins/compiled/all-slots.wasm']]
-const both = { ...common, outdir: service, define: { ENGINE: 'true' } }
-await Promise.all([
-  build({ ...both, entryPoints: { compiled: 'src/service-element.ts' }, external: ['./svg.js', './interact.js', './sound.js'], plugins: [{ name: 'player', setup: (b) => b.onResolve({ filter: /^\.\/index\.js$/ }, () => ({ path: here('src/service.ts') })) }] }),
-  build({ ...both, define: { ENGINE: 'false' }, entryPoints: { 'compiled.worker': 'src/either.ts' }, plugins: [replace({ 'engine.ts': 'raster-images-slots.ts', 'load.ts': 'load-images.ts' })] }),
-])
-for (const [name, own] of [['compiled.js', names], ['compiled.worker.js', names.slice(1)]] as const) {
-  let code = readFileSync(resolve(service, name), 'utf8')
-  for (const [from, to] of own) {
-    if (!code.includes(`./${from}`)) throw new Error(`${name} knows nothing of ${from}`)
-    code = code.replaceAll(new RegExp(`(["'\`](?:\\./)?)${from}`, 'g'), `$1${to}`)
-  }
-  writeFileSync(resolve(service, name), code)
-  console.log(`${name.padEnd(18)} ${code.length} bytes, ${gzipSync(code, { level: 9 }).length} gzip, ${brotliCompressSync(code).length} brotli`)
-}
+const COMPILED: [RegExp, string][] = [[/\bENGINE\b/g, 'false'], [/(['"`]\.\/|['"`])worker\.js/g, '$1plugins/compiled/raster-images-slots.js'], [/\.\/engine\.wasm/g, './plugins/compiled/all-slots.wasm']]
+await build({
+  ...common, outdir: here('../player/dist'), entryPoints: { optimized: 'src/optimized-element.ts' }, external: ['./svg.js', './interact.js', './sound.js'],
+  define: { ENGINE: 'true', 'globalThis.customElements': 'undefined', customElements: 'undefined' }, alias: { 'bloddie/element': `${player}/element.ts` },
+  plugins: [{
+    name: 'both',
+    setup({ onLoad, onResolve }) {
+      onResolve({ filter: /^compiled:/ }, ({ path, resolveDir }) => ({ path: resolve(resolveDir, path.slice(9)), namespace: 'compiled' }))
+      onResolve({ filter: /./, namespace: 'compiled' }, ({ path, resolveDir }) => {
+        // What the player only loads later is for the engine.
+        if (path.endsWith('.js')) return { path, external: true }
+        // tiny/src/download.ts imports the other one.
+        const at = resolve(resolveDir, path)
+        return { path: at === `${player}/download.ts` && resolveDir === player ? here('src/download.ts') : at, namespace: 'compiled' }
+      })
+      onLoad({ filter: /./, namespace: 'compiled' }, ({ path }) => ({ contents: COMPILED.reduce((code, [from, to]) => code.replace(from, to), readFileSync(path, 'utf8')), loader: 'ts', resolveDir: dirname(path) }))
+      onResolve({ filter: /^\.\/index\.js$/ }, () => ({ path: here('src/optimized.ts') }))
+    },
+  }],
+})
+// The same two as in the player, with the same types.
+writeFileSync(here('../player/dist/optimized.d.ts'), "export { BloddiePlayer } from './element.js'\nexport { configure, Player } from './index.js'\n")
+const both = readFileSync(here('../player/dist/optimized.js'))
+console.log(`optimized.js       ${both.length} bytes, ${gzipSync(both, { level: 9 }).length} gzip, ${brotliCompressSync(both).length} brotli`)
 
 for (const name of ['page.js', ...WORKERS.map((name) => `${name}.js`), ...Object.keys(BUILDS).map((name) => `${name}.wasm`)]) {
   if (!existsSync(resolve(outdir, name))) continue

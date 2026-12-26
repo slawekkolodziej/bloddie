@@ -12,6 +12,8 @@ export interface BuiltAnimation {
   stillFrame?: number
   /** Whether there is something to hear in it, for a button that turns on `sound`. Missing if not. */
   sound?: true
+  /** Styles for that picture, only with one, where no build brings them. */
+  css?: string
   /** With `render=css`, if it can be: the animation without any player, and all styles for it. */
   elements?: Elements
 }
@@ -45,13 +47,18 @@ export const attributesFor = ({ src, width, height, elements }: BuiltAnimation, 
 /** What goes into its element. */
 export function content(animation: BuiltAnimation, attributes: Attributes) {
   const { elements } = animation
-  return elements ? `<style>${elements.css}</style>${write(elements, attributes)}` : picture(animation, attributes)
+  const { css } = elements ?? animation
+  return (css ? `<style>${css}</style>` : '') + (elements ? write(elements, attributes) : picture(animation, attributes))
 }
 
+/** Attributes of the element as somebody writes them: `true` for one without a value, and nothing for `false`. */
+export type Given = Record<string, string | number | boolean | undefined>
+export const written = (attributes: Given): Attributes =>
+  Object.fromEntries(Object.entries(attributes).flatMap(([name, value]) => (value === undefined || value === false ? [] : [[name, value === true ? '' : `${value}`]])))
+
 /** A whole `<bloddie-player>`, for templates on a server. Attributes are those of the element. */
-export function markup(animation: BuiltAnimation, attributes: Record<string, string | number | boolean | undefined> = {}) {
-  const given: Attributes = {}
-  for (const [name, value] of Object.entries(attributes)) if (value !== undefined && value !== false) given[name] = value === true ? '' : `${value}`
+export function markup(animation: BuiltAnimation, attributes: Given = {}) {
+  const given = written(attributes)
   const all = attributesFor(animation, given)
   return `${tag(all)}${content(animation, all)}</bloddie-player>`
 }

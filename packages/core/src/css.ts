@@ -1,0 +1,39 @@
+/** Whether an animation may become elements that only CSS moves, by what the page says and by what it costs. For builds and servers. */
+import { ACTS, ends, isActed, needsEngine, wantsSound, type Attributes } from './elements.ts'
+import { kb, type Prepared } from './prepare.ts'
+
+export interface CssLimits {
+  /** Bytes of gzip that one animation may add to a page, and that all of them may. */
+  most: number
+  page: number
+  /** How many elements it may take. */
+  elements: number
+  /** How much they may cover together, in times of the picture. */
+  area: number
+}
+
+/**
+ * The engine takes about 70 KB before the first animation moves, but none of them in the way of the page. So CSS has to
+ * stay far below that. Each element costs a layer, in memory and with every frame, where the engine has one canvas.
+ */
+export const CSS: CssLimits = { most: 10_240, page: 30_720, elements: 25, area: 8 }
+
+/** Why it takes the engine to hear a file. */
+export const SOUND = 'it is to be heard, which takes the engine'
+
+export const forced = ({ render }: Attributes) => render === 'css'
+
+/** Why it is not CSS, without a look at the file. */
+export const refusal = (attributes: Attributes) => (attributes.render && !forced(attributes) ? 'as asked' : needsEngine(attributes))
+
+/** The same with the file, and `left` bytes for the page. Whoever asks for CSS decides what is too much. */
+export function tooMuch(attributes: Attributes, { elements: it, elementsProblem, sounds }: Pick<Prepared, 'elements' | 'elementsProblem' | 'sounds'>, css = CSS, left = css.page) {
+  const no = sounds && wantsSound(attributes) ? SOUND : it ? undefined : elementsProblem
+  if (no || !it || forced(attributes)) return no
+  if (isActed(attributes, it.settings.acts)) return ACTS
+  if (!('priority' in attributes) && ends(attributes, it.settings)) return 'it ends, and not all browsers would wait for it to be seen'
+  if (it.size > css.most) return `it would add ${kb(it.size)} to the page`
+  if (it.size > left) return `the page has ${kb(css.page - left)} of CSS animations already`
+  if (it.count > css.elements) return `it takes ${it.count} elements`
+  if (it.area > css.area) return `its layers cover ${it.area.toFixed(0)} times the picture`
+}

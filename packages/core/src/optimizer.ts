@@ -1,111 +1,186 @@
 /**
- * Makes an animation smaller: bytes in, bytes out. It knows no network, no files and no platform. What those have to bring is in `Host`: optimize.ts has
- * threads, and isolate.ts is for where there is only one.
+ * Everything that a page needs for one animation, and less of it: `optimize()`. It knows no files and no platform. What those have to bring is in `Host`:
+ * node.ts has threads, and isolate.ts is for where there is only one.
  */
+import { createHash } from 'node:crypto'
 import { deflateRawSync } from 'node:zlib'
-import { FORMAT } from '../../tiny/parts.ts'
+import { FORMAT, isCompiled } from '../../tiny/parts.ts'
+import { momentOf } from './attributes.ts'
 import { whole } from './beside.ts'
 import type { Job } from './codecs.ts'
 import type { Converted, ConvertOptions } from './convert.ts'
-import { ACTS } from './elements.ts'
+import { refusal, SOUND, tooMuch } from './css.ts'
+import { ACTS, isActed, segmentOf, wantsSound, type Attributes } from './elements.ts'
 import { shrinker } from './images.ts'
+import { written, type BuiltAnimation, type Given } from './markup.ts'
+import { dataUri, kb, prepare, type Limits } from './prepare.ts'
+import { allowing, Budget, reach, type Fetch } from './reach.ts'
+import { base, css } from './styles.ts'
 
-/**
- * `lottie` is what came in, JSON or an archive, with smaller images: every player takes it. `compiled` is for the players of Bloddie, and is a
- * `lottie` if it cannot be. `svg` is a picture of the first frame.
- */
-export type Format = 'lottie' | 'compiled' | 'svg'
-export const FORMATS: readonly Format[] = ['lottie', 'compiled', 'svg']
+type Bytes = Uint8Array | ArrayBuffer
 
 export interface OptimizeOptions {
-  /** Default `lottie`. */
-  format?: Format
-  /** Finds the images, fonts and sounds that a JSON only refers to, by what it calls them. Without it they stay where they are. */
-  load?: (path: string) => Promise<Uint8Array | null | undefined> | Uint8Array | null | undefined
-  /** After so long the answer is the original. Where there are no threads nothing can stop what has begun, so there it is the platform that has to. Default 60. */
+  /** The hosts that files may come from: `example.com`, or `*.example.com` for all its subdomains. Needed for a URL. */
+  allow?: string[]
+  /** How the page plays it, as for `markup()`. It decides whether CSS can do it, and which frame shows first. */
+  attributes?: Given
+  /** Keeps a file and gives its URL. The name changes with the content, so browsers can keep it for ever. Without it all goes into the page. */
+  put?: (name: string, data: Uint8Array, type: string) => Promise<string> | string
+  /** Finds the images and fonts next to a JSON, by what it calls them. With a URL they come from there. */
+  load?: (path: string) => Promise<Bytes | null | undefined> | Bytes | null | undefined
+  /** After so long the page gets the original. Where there are no threads nothing can stop what has begun, so there the platform has to. Default 30. */
   seconds?: number
 }
 
-export interface Optimized {
-  data: Uint8Array
-  /** For `Content-Type`. */
-  type: string
-  /** For a name, with the dot. */
-  extension: string
-  format: Format
-  /** Why it is not what was asked for, or not all of it. */
+/** For `src` of a component, or for `markup()`. It is plain JSON. */
+export interface Optimized extends BuiltAnimation {
+  /** What plays it: `css` is nothing at all. The others are in `bloddie/optimized`, which only downloads what a page needs. */
+  player: 'css' | 'compiled' | 'engine'
+  /** Why it takes the engine, or what is missing. */
   problem?: string
-  /** Another time that may be different: there was too little time. */
+  /** Another time that may be different, as there was too little time. Do not keep it for long. */
   temporary?: true
 }
+
+export type Optimize = (source: string | URL | Bytes, options?: OptimizeOptions) => Promise<Optimized>
 
 /** What is not the same everywhere. */
 export interface Host {
   /** Fails after `most` milliseconds, if it can. */
   convert(source: Uint8Array, options: ConvertOptions, most: number): Promise<Converted>
   encode(job: Job, millions: number): Promise<Uint8Array>
+  fetch: Fetch
 }
+
+/** Bytes of a file, and of those next to it, together. The largest of 4,247 animations from websites has 15 million. */
+const MOST = 16 << 20
+/** Of WebP. Not every player of Lottie files knows AVIF. */
+const QUALITY = 90
+/** Up to so many bytes go into the page, where they could be files, and where they could not. */
+const INLINE = 4096
+const MOST_INLINE = 40_000
+/** A first picture that is larger than this when packed is not worth it. */
+const STILL = 40_000
 
 /** What says that it was too much for this machine, rather than wrong: threads pass on words alone. */
 const LIMITS = /memory|thread/
+const SLOW = 'it took too long'
 
-/** That these bytes are no animation. All other problems are ours. */
-export class NotAnimation extends Error {}
-
-/** Of WebP. */
-const QUALITY = 90
-
-const isArchive = (data: Uint8Array) => data[0] === 0x50 && data[1] === 0x4b
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : `${error}`)
+const bufferOf = (data: Bytes) => (ArrayBuffer.isView(data) ? Buffer.from(data.buffer, data.byteOffset, data.byteLength) : Buffer.from(data))
 
-export type Optimize = (source: Uint8Array | ArrayBuffer, options?: OptimizeOptions) => Promise<Optimized>
-
-/** Fails with `NotAnimation` for all that is none, and for an `svg` that cannot be. */
-export const optimizer = (host: Host): Optimize => async (bytes, { format = 'lottie', load, seconds = 60 } = {}) => {
-  const source = ArrayBuffer.isView(bytes) ? Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength) : Buffer.from(bytes)
-  const end = Date.now() + seconds * 1000
-  const convert = (data: Uint8Array, options: ConvertOptions = {}) => host.convert(data, options, Math.max(1, end - Date.now()))
-  const archive = isArchive(source)
-  const asIs = (data: Uint8Array): Optimized => ({ data, format: 'lottie', ...(archive ? { type: 'application/zip', extension: '.lottie' } : { type: 'application/json', extension: '.json' }) })
-
-  // Nothing of what is not an animation gets out, whatever fails after that.
+/** A file, and what can be made of it until `end`. Fails if it is no animation. */
+export async function open({ convert: run, encode }: Host, source: Buffer, end: number, load: OptimizeOptions['load']) {
+  const convert = (data: Uint8Array, options: ConvertOptions = {}) => run(data, options, Math.max(1, end - Date.now()))
   const late = () => Date.now() > end - 100
-  await convert(source).catch((error) => Promise.reject(late() || LIMITS.test(messageOf(error)) ? error : new NotAnimation(messageOf(error))))
-  const problems: string[] = []
-  const failed = (what: string, error: unknown) => void problems.push(`${what}: ${late() ? 'it took too long' : messageOf(error)}`)
-
-  const { slim, shrink, paint } = shrinker(QUALITY, { encode: host.encode, lossy: 'lossy-webp', kept: (_, make) => make() })
-  const near = new Map<string, Promise<Buffer | undefined>>()
-  const find = (path: string) => {
-    if (!near.has(path)) near.set(path, (async () => load!(path))().then((data) => (data ? shrink(Buffer.from(data)) : undefined), () => undefined))
-    return near.get(path)!
-  }
+  const why = (error: unknown) => (late() ? SLOW : messageOf(error))
   /** Codecs have no end of their own. What is still running then only costs time. */
   const inTime = async <T>(work: Promise<T>) => {
     let timer: ReturnType<typeof setTimeout> | undefined
-    const over = new Promise<never>((_, fail) => (timer = setTimeout(() => fail(new Error('it took too long')), end - Date.now())))
+    const over = new Promise<never>((_, fail) => (timer = setTimeout(() => fail(new Error(SLOW)), Math.max(1, end - Date.now()))))
     return Promise.race([work, over]).finally(() => clearTimeout(timer))
   }
-  const small = await inTime(slim(source)).then((it) => it.source, (error) => (failed('images not changed', error), source))
-  const finish = (made: Optimized): Optimized => ({ ...made, ...(problems.length && { problem: problems.join('; ') }), ...(problems.length && late() && { temporary: true }) })
+  // Nothing of what is not an animation gets into a page, whatever fails after that.
+  const about = await convert(source).catch((error) => {
+    throw new Error(late() || LIMITS.test(messageOf(error)) ? why(error) : `This is not a Lottie animation: ${messageOf(error)}`)
+  })
 
-  if (format === 'svg') {
-    const { still, stillProblem } = await convert(small, { still: { frame: 'first', loop: true }, ...(load && { load: find }) })
-    if (!still?.svg) throw new Error(stillProblem ?? 'the first frame is empty')
-    return finish({ data: Buffer.from(still.svg), type: 'image/svg+xml', extension: '.svg', format })
+  const problems: string[] = []
+  const { slim, shrink, paint, rough } = shrinker(QUALITY, { encode, lossy: 'lossy-webp', kept: (_, make) => make() })
+  const near = new Map<string, Promise<Buffer | undefined>>()
+  const find = (path: string) => {
+    if (!near.has(path)) near.set(path, (async () => load!(path))().then((data) => (data ? shrink(bufferOf(data)) : undefined), () => undefined))
+    return near.get(path)!
   }
-  if (format === 'compiled') {
-    try {
-      const { film, filmProblem } = await convert(small, { film: true, slots: true, format: FORMAT, paint, ...(load && { load: find }) })
-      const problem = film?.facts.acts ? ACTS : filmProblem
-      if (!problem) return finish({ data: deflateRawSync(film!.data, { level: 9 }), type: 'application/octet-stream', extension: '.bin', format })
-      problems.push(`not compiled: ${problem}`)
-    } catch (error) {
-      failed('not compiled', error)
-    }
+  const { source: small, sizes } = await inTime(slim(source)).catch((error) => (problems.push(`images not changed: ${why(error)}`), { source, sizes: { before: 0, after: 0 } }))
+  const archive = source[0] === 0x50 && source[1] === 0x4b
+  const extension = archive ? '.lottie' : '.json'
+
+  return {
+    about, problems, late, extension,
+    type: archive ? 'application/zip' : 'application/json',
+    /** The first picture, and with a `segment` the elements for CSS. */
+    prepare: (name: string, attributes: Attributes, limits: Limits, segment?: readonly number[]) =>
+      prepare(name + extension, small, momentOf(attributes), { convert, limits, segment, original: source, sizes, rough, ...(load && { load: find }), ...(attributes.theme && { theme: attributes.theme }) }),
+    /** For our own player. */
+    async compiled(theme?: string): Promise<{ data: Buffer; acts: boolean } | { data?: undefined; problem: string }> {
+      try {
+        const { film, filmProblem } = await convert(small, { film: true, slots: true, format: FORMAT, paint, ...(theme && { theme }), ...(load && { load: find }) })
+        return film ? { data: deflateRawSync(film.data, { level: 9 }), acts: !!film.facts.acts } : { problem: filmProblem! }
+      } catch (error) {
+        return { problem: why(error) }
+      }
+    },
+    /** For every player, with the files next to it. */
+    async lottie(sounds: boolean): Promise<Buffer> {
+      if (archive || !load) return small
+      const it = await inTime(whole(small, find, sounds)).catch((error) => (problems.push(`files next to it not included: ${why(error)}`), { data: small, problems: [] }))
+      problems.push(...it.problems.map((problem) => `it ${problem}`))
+      return it.data
+    },
   }
-  if (archive || !load) return finish(asIs(small))
-  const { data, problems: missing } = await inTime(whole(small, find, true)).catch((error) => (failed('files next to it not included', error), { data: small, problems: [] }))
-  problems.push(...missing.map((problem) => `it ${problem}`))
-  return finish(asIs(data))
+}
+
+/** What a file is called. The same content has the same name, whoever has put it there. */
+const nameOf = (name: string, extension: string, data: Uint8Array) => `${name}-${createHash('sha256').update(data).digest('hex').slice(0, 16)}${extension}`
+/** By that the player knows which they are, also from who gives his files names of his own. */
+const marked = (url: string) => (isCompiled(url) ? url : `${url}#.bin`)
+
+export const optimizer = (host: Host): Optimize => async (from, { allow, attributes: given = {}, put, load, seconds = 30 } = {}) => {
+  const end = Date.now() + seconds * 1000
+  let source: Buffer
+  let url: URL | undefined
+  if (typeof from === 'string' || from instanceof URL) {
+    if (!allow) throw new Error('bloddie: optimize() needs "allow" for a URL: a list of the hosts that files may come from, such as { allow: ["cms.example.com"] }')
+    const way = { allowed: allowing(allow), fetch: host.fetch }
+    const [budget, signal] = [new Budget(MOST), AbortSignal.timeout(seconds * 1000)]
+    source = bufferOf(await reach(`${from}`, way, budget, signal))
+    url = new URL(from)
+    load ??= (path) => reach(new URL(path, url).href, way, budget, signal)
+  } else source = bufferOf(from)
+
+  const attributes = written(given)
+  const file = await open(host, source, end, load)
+  const { about, problems } = file
+  const name = url?.pathname.split('/').at(-1)!.replace(/\.\w+$/, '').replace(/[^\w-]+/g, '-').slice(0, 40) || 'animation'
+  const inline = put ? INLINE : MOST_INLINE
+  const upload = async (data: Uint8Array, extension: string, type: string) => {
+    const at = await put!(nameOf(name, extension, data), data, type)
+    if (typeof at !== 'string') throw new Error('bloddie: "put" has to return the URL of the file')
+    return at
+  }
+
+  const segment = refusal(attributes) ? undefined : segmentOf(attributes)
+  const it = await file.prepare(name, attributes, { inline, most: STILL }, segment)
+  const { still, elements } = it
+  const size = { width: it.width || about.width!, height: it.height || about.height! }
+  const finish = (made: Pick<Optimized, 'src' | 'player'> & Partial<Optimized>): Optimized => ({ ...size, ...made, ...(problems.length && { problem: problems.join('; ') }), ...(problems.length && file.late() && { temporary: true }) })
+
+  if (elements && !tooMuch(attributes, it) && (put || elements.images.reduce((sum, { data }) => sum + data.length, 0) <= inline)) {
+    const { html, css, images, size: _, count: __, area: ___, ...rest } = elements
+    const urls = await Promise.all(images.map(({ type, data }) => (put ? upload(data, `.${type}`, `image/${type}`) : `data:image/${type};base64,${data.toString('base64')}`)))
+    return finish({ src: '', player: 'css', elements: { ...rest, html: html.replace(/bloddie:(\d+)/g, (_, i) => urls[i]!), css: base + css } })
+  }
+
+  const picture = still && { css, stillFrame: still.frame, still: put && still.size > inline ? await upload(Buffer.from(still.svg), '.svg', 'image/svg+xml') : dataUri(still.svg) }
+  const loud = !!about.sounds && wantsSound(attributes)
+  const no = attributes.render === 'engine' ? 'as asked' : isActed(attributes) ? 'a state machine plays it' : loud ? SOUND : undefined
+  const film = no === undefined ? await file.compiled(attributes.theme) : { problem: no }
+  if (film.data && !(film.acts && isActed(attributes, true))) {
+    const { data } = film
+    const type = 'application/octet-stream'
+    if (data.length <= inline) return finish({ ...picture, src: `data:${type};base64,${data.toString('base64')}`, player: 'compiled' })
+    if (put) return finish({ ...picture, src: marked(await upload(data, '.bin', type)), player: 'compiled' })
+    problems.push(`not compiled: with ${kb(data.length)} it is too large for the page, and there is no "put" to keep it elsewhere`)
+  } else problems.push(`not compiled: ${film.data ? ACTS : film.problem}`)
+
+  const data = await file.lottie(loud)
+  const engine = (src: string) => finish({ ...picture, src, player: 'engine', ...(loud && { sound: true }) })
+  // As text it compresses better than with base64.
+  const text = file.extension === '.json' ? `data:${file.type},${encodeURIComponent(data.toString())}` : `data:${file.type};base64,${data.toString('base64')}`
+  if (text.length <= inline * 4 / 3) return engine(text)
+  if (put) return engine(await upload(data, file.extension, file.type))
+  if (!url) throw new Error(`bloddie: The animation has ${kb(data.length)}, which is too much to put into the page. Give optimize() a "put" that keeps files${film.data ? '' : `. It is ${problems.at(-1)}`}`)
+  problems.push(`the page loads ${url.href}, so ${url.host} has to allow that with the CORS header "Access-Control-Allow-Origin"`)
+  return engine(url.href)
 }

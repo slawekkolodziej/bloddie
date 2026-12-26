@@ -18,7 +18,7 @@ let busy = 0
 const waiting: (() => void)[] = []
 
 function start() {
-  const worker = new Worker(new URL('../dist/worker.js', import.meta.url), { workerData: compiler(), execArgv: [], stdin: false })
+  const worker = new Worker(new URL('../dist/worker.js', import.meta.url), { workerData: { precompile: compiler() }, execArgv: [], stdin: false })
   // Nothing waits for one that has nothing to do.
   worker.unref()
   return worker

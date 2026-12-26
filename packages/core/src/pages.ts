@@ -11,7 +11,8 @@ import { compiledImport, conflict, mention, placeOf, type Said } from './scripts
 import { moduleUrls } from '../../player/src/worker/modules.ts'
 import { hurry, isRestful } from './early.ts'
 import { attributesOf, isLocal, SRC, TAG } from './attributes.ts'
-import { FIXED, SILENT, SOUND, type Choices } from './choice.ts'
+import { FIXED, SILENT, type Choices } from './choice.ts'
+import { SOUND } from './css.ts'
 import { textIn, type FontUse } from './fonts.ts'
 
 /** Adds a file to the output and tells its URL. */

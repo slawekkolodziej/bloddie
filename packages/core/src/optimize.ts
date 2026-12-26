@@ -1,27 +1,24 @@
-/** `optimize` for Node: in threads, so that a file can be given up, and that others go on meanwhile. */
-import { readFileSync } from 'node:fs'
-import { convert } from './apart.ts'
-import { compiler } from './compiler.ts'
-import { handler, type OptimizerOptions } from './handler.ts'
-import { guardedFetch } from './internet.ts'
-import { optimizer } from './optimizer.ts'
-import { pool } from './pool.ts'
+/** `optimize` for Node. */
+import { node } from './node.ts'
+import { optimizer, type Optimize } from './optimizer.ts'
 
-export type { OptimizerOptions, Store } from './handler.ts'
-export { NotAnimation, type Format, type Optimize, type Optimized, type OptimizeOptions } from './optimizer.ts'
+export type { Optimize, Optimized, OptimizeOptions } from './optimizer.ts'
 
-// Written out, as what packs functions looks for files that way.
-const files = {
-  webp: new URL('../dist/encode/webp.wasm', import.meta.url),
-  unwebp: new URL('../dist/encode/unwebp.wasm', import.meta.url),
-  png: new URL('../dist/encode/png.wasm', import.meta.url),
-  jpeg: new URL('../dist/encode/jpeg.wasm', import.meta.url),
+const make = optimizer(node)
+/** What is being made of a URL right now, by who keeps it and by everything else that was asked. */
+const running = new Map<unknown, Map<string, ReturnType<Optimize>>>()
+
+/** Makes a small file of a Lottie animation, with its first picture, and says what plays it. Fails if it is no animation, or cannot be loaded or kept. */
+export const optimize: Optimize = (source, options = {}) => {
+  const { put, load, ...rest } = options
+  if (!(typeof source === 'string' || source instanceof URL) || load) return make(source, options)
+  const all = running.get(put) ?? new Map<string, ReturnType<Optimize>>()
+  const key = JSON.stringify([source, rest])
+  const known = all.get(key)
+  if (known) return known
+  running.set(put, all.set(key, make(source, options).finally(() => {
+    all.delete(key)
+    if (!all.size) running.delete(put)
+  })))
+  return all.get(key)!
 }
-let run: ReturnType<typeof pool> | undefined
-const encode: ReturnType<typeof pool> = (...job) =>
-  (run ??= pool(new URL('../dist/encode/encoder.js', import.meta.url), { precompile: compiler(), ...Object.fromEntries(Object.entries(files).map(([name, file]) => [name, new WebAssembly.Module(readFileSync(file))])) }))(...job)
-
-export const optimize = optimizer({ convert, encode })
-
-/** Gives a `(Request) => Promise<Response>` that makes animations smaller. */
-export const createOptimizer = (options: OptimizerOptions) => handler(options, { optimize, fetch: guardedFetch, shares: true })
