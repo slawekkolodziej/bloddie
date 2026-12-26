@@ -82,6 +82,7 @@ pub fn Evaluator.new() -> Evaluator {
 pub fn Evaluator.frame(mut ev: Evaluator, mut comp: model.Comp, frame: f32, view: geom.Mat, width: u32, height: u32, mut out: dlist.List) {
     out.begin(width, height)
     ev.work.room = BUDGET >> out.over
+    ev.work.over = false
     ev.spilled = false
     ev.worlds.reserve(comp.layers.len())
     while ev.worlds.len() < comp.layers.len() { ev.worlds.push(World { visit: 0, space: FLAT }) }
@@ -90,7 +91,7 @@ pub fn Evaluator.frame(mut ev: Evaluator, mut comp: model.Comp, frame: f32, view
     let clip = if is_plain(ev) { WHOLE } else if is_beyond(ev) { canvas.inflate(FAR) } else { canvas }
     let scene = Scene { view, clip, t: frame, depth: 0, visit: 0, camera: .None }
     composition(mut ev, mut comp, 0, comp.width, comp.height, scene, mut out)
-    if ev.work.room == 0 { out.over = geom.STRAIN }
+    if ev.work.room == 0 || ev.work.over { out.over = geom.STRAIN }
 }
 
 @inline

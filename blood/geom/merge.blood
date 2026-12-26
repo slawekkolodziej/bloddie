@@ -25,7 +25,7 @@ pub fn merge(a: Path, b: Path, op: MergeOp, tol: f32, mut s: Scratch, mut out: P
     if good_b { out.append(b, IDENTITY) }
 }
 
-/// Lays both outlines out in `s.plane`. False if that takes too long.
+/// Lays both outlines out in `s.plane`. False, and `s.over`, if that takes too long.
 priv fn Scratch.arrange_both(mut s: Scratch, a: Path, b: Path, tol: f32) -> bool {
     let box = a.bounds().union(b.bounds())
     let step = if tol > 1e-6 { tol } else { 1e-6 }
@@ -36,6 +36,7 @@ priv fn Scratch.arrange_both(mut s: Scratch, a: Path, b: Path, tol: f32) -> bool
     s.room -= mine
     let done = s.plane.load(a, false, fine, mut s.contour) && s.plane.load(b, true, fine, mut s.contour) && s.plane.arrange(mut mine)
     s.room += mine
+    s.over = s.over || !done
     done
 }
 

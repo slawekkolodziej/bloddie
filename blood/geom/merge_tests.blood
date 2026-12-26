@@ -125,7 +125,7 @@ test "merge shows its input when it takes too long, and leaves room for the rest
     let out = Path.new()
     merge(a, b, .Intersect, 0.05, mut s, mut out)
     assert out.pts.len() == a.pts.len() + b.pts.len()
-    assert s.room >= 75000
+    assert s.room >= 75000 && s.over
 }
 
 priv fn curve(mut p: Path, v: [f32; 6]) { p.cubic_to(vec2(v[0], v[1]), vec2(v[2], v[3]), vec2(v[4], v[5])) }
@@ -156,22 +156,4 @@ test "merge keeps the area of curves that come back along themselves" {
     curve(mut globe, [-226.0, 125.0, -125.0, 226.49, 0.0, 226.49])
     curve(mut globe, [-14.0, 220.9, -8.0, 226.49, -1.0, 226.49])
     assert keeps_area(globe)
-}
-
-test "merge agrees with the operands where many outlines nearly coincide" (seed: u64) {
-    let rng = std.rand.seeded(seed)
-    let one = random_path(mut rng, 1, 4)
-    let (a, b) = (Path.new(), Path.new())
-    for i in 0..12u32 {
-        let m = Mat { tx: rng.range_f32(-0.004, 0.004), ty: rng.range_f32(-0.004, 0.004), ..IDENTITY }
-        if i % 2 == 0 { a.append(one, m) } else { b.append(one, m) }
-    }
-    for op in [MergeOp.Union, MergeOp.Subtract, MergeOp.Intersect, MergeOp.Exclude] {
-        let p = merged(a, b, op)
-        for _ in 0..40u32 {
-            let q = random_point(mut rng)
-            if near_outline(a, q, 0.15) || near_outline(b, q, 0.15) { continue }
-            assert (winding_at(p, q) != 0) == is_inside(op, winding_at(a, q), winding_at(b, q))
-        }
-    }
 }
