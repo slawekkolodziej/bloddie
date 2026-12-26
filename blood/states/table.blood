@@ -29,6 +29,8 @@ pub enum Play {
 /// Of `State.flags`: which link it takes is up to chance, and what a blend adds to is always the start of its first part.
 pub const CHANCE: u32 = 1
 pub const AFRESH: u32 = 2
+/// Moves nothing, and nobody asks how long it has been there.
+pub const IDLE: u32 = 4
 
 @derive(Copy, Eq, Show)
 pub struct State { pub play: Play, pub flags: u32, pub speed: f32, pub input: u32, pub parts: prog.Span, pub links: prog.Span, pub acts: prog.Span }

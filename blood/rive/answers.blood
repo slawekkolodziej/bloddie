@@ -92,6 +92,13 @@ priv fn quiet(f: File, a: Board, node: u32) fails { Unfit } { if f.nodes[a.nodes
 /// An input that is there and of this type.
 priv fn input_of(f: File, m: Machine, i: u32, type: u32) -> bool { i < m.inputs.len && f.inputs[m.inputs.at + i].type == type }
 
+/// Moves nothing, and no link asks for its time.
+priv fn is_idle(f: File, x: State) -> bool {
+    if x.anim != NONE && f.anims[x.anim].tracks.len > 0 { return false }
+    for k in x.links.at..x.links.at + x.links.len { if f.links[k].flags & (4 | 2) != 0 && f.links[k].flags & 1 == 0 { return false } }
+    true
+}
+
 /// The one after all others is empty.
 priv fn clip_of(anims: Vec<u32>, anim: u32) -> u32 { for i in 0..anims.len() { if anims[i] == anim { return i.to_u32() } }; anims.len().to_u32() }
 
@@ -107,7 +114,9 @@ priv fn layer(f: File, a: Board, m: Machine, all: Span, anims: Vec<u32>, mut k: 
     for i in all.at..all.at + all.len {
         let x = f.states[i]
         let from = t.parts.len().to_u32()
-        if x.kind == .Anim { t.parts.push(states.Part { clip: clip_of(anims, x.anim), value: 0.0, input: NONE }) }
+        if x.kind == .Anim {
+            t.parts.push(states.Part { clip: clip_of(anims, x.anim), value: 0.0, input: NONE })
+        }
         for q in x.parts.at..x.parts.at + x.parts.len {
             let part = f.parts[q]
             if part.input != NONE && !input_of(f, m, part.input, 56) { fail Unfit { reason: "a blend has no input" } }
@@ -134,7 +143,7 @@ priv fn layer(f: File, a: Board, m: Machine, all: Span, anims: Vec<u32>, mut k: 
             t.links.push(states.Link { to: first + y.to - all.at, flags: y.flags & 62, long: y.ms, wait: y.exit, ease, weight: y.weight, part: y.part, asks, acts })
         }
         t.states.push(states.State {
-            play: match x.kind { .Anim => .Clip, .Line => .Along, .Each => .Each, _ => .Nothing }, flags: x.flags & 3, speed: x.speed, input: if x.kind == .Line && input_of(f, m, x.input, 56) { x.input } else { NONE }
+            play: match x.kind { .Anim => .Clip, .Line => .Along, .Each => .Each, _ => .Nothing }, flags: x.flags & 3 | if x.kind == .Anim && is_idle(f, x) { states.IDLE } else { 0 }, speed: x.speed, input: if x.kind == .Line && input_of(f, m, x.input, 56) { x.input } else { NONE }
             parts, links: prog.Span { at: links, len: t.links.len().to_u32() - links }, acts
         })
     }

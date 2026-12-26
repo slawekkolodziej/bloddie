@@ -1,0 +1,13 @@
+namespace states
+
+priv fn clip(end: f32, loops: prog.Loop) -> prog.Clip { prog.Clip { fps: 60.0, start: 0.0, end, speed: 1.0, loops, steps: false, channels: prog.Span { at: 0, len: 0 } } }
+
+test "a clip that plays once stands at its end, and what is left goes to whoever follows" {
+    let c = clip(1.0, .Once)
+    let k = Clock.new(c, 1.0)
+    let passed: Vec<(f32, f32, bool)> = []
+    k.step(c, 0.138, mut passed)
+    assert k.time == 1.0 / 60.0 && k.total == 0.138 && (k.spill - 0.12133).abs() < 0.0001
+    k.step(c, 0.44, mut passed)
+    assert k.time == 1.0 / 60.0 && k.spill == 0.0
+}

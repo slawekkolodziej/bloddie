@@ -90,7 +90,7 @@ pub fn make(f: File, board: u32, anims: [u32], machine: u32, keep: bool) -> (pro
     if machine != NONE { t.cut = clips; answers(mut w, f, a, f.machines[machine], all, mut t)? }
     for i in all { clip(mut w, f, i) }
     let empty = false
-    for x in t.parts { if x.clip == all.len() { empty = true } }
+    for x in t.parts { if x.clip >= all.len() { empty = true } }
     if empty { w.b.p.clips.push(prog.Clip { fps: 60.0, start: 0.0, end: 60.0, speed: 1.0, loops: .Once, steps: false, channels: prog.Span { at: 0, len: 0 } }) }
     let Work { b, .. } = move w
     (b.finish(), t)

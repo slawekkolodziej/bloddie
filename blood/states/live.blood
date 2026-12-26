@@ -141,7 +141,7 @@ priv fn Live.advance(mut l: Live, t: Table, p: prog.Program, mut r: prog.Runner,
 
 /// Answers whether it has to go on.
 priv fn Live.layer(mut l: Live, t: Table, p: prog.Program, mut r: prog.Runner, i: u64, dt: f32) -> bool {
-    l.play(t, p, i, false, dt)
+    if !(l.lanes[i].mix == 1.0 && sleeps(t, l.lanes[i].now)) { l.play(t, p, i, false, dt) }
     l.blend(t, p, mut r, i, dt)
     if l.lanes[i].from.state != NONE && l.lanes[i].mix < 1.0 && !l.lanes[i].still { l.play(t, p, i, true, dt) }
     l.apply(t, p, mut r, i)
@@ -158,11 +158,14 @@ priv fn Live.layer(mut l: Live, t: Table, p: prog.Program, mut r: prog.Runner, i
 
 /// Whether time changes anything about a state. A blend stands still when all its clips do, whatever its input does later.
 priv fn goes(t: Table, p: prog.Program, x: Run) -> bool {
-    if x.state == NONE { return false }
+    if x.state == NONE || sleeps(t, x) { return false }
     let s = t.states[x.state]
     for k in 0..x.clocks.len() { if x.clocks[k].goes(p.clips[t.parts[s.parts.at + k.to_u32()].clip], s.speed) { return true } }
     false
 }
+
+/// The clock of an `IDLE` state only goes on if it has begun with what was left of the state before.
+priv fn sleeps(t: Table, x: Run) -> bool { x.state != NONE && t.states[x.state].flags & IDLE != 0 && !x.clocks[0].on }
 
 /// Moves the clocks of a layer's state, or of the one it comes from, and works out how much there is of each part.
 priv fn Live.play(mut l: Live, t: Table, p: prog.Program, i: u64, from: bool, dt: f32) {
