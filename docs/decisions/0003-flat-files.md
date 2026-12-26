@@ -231,7 +231,10 @@ above it a second shape layer, blue, whose fill is set to Darken while the layer
 ## What it cannot do
 
 Changes to slots that are not for colors, another `src` set by a script, `info.warnings`, and players that scripts make themselves. The build finds these in the scripts of the page
-and takes the engine. What it cannot see gives an error once, with what to write instead. The worker says it, so the page's script is no larger for it.
+and takes the engine. It looks at each module by itself: at those that mention the animation, and at what of the project they import or are imported by, since elements get handed on.
+All code of a page used to count once anything mentioned a player, and lottie-web, loaded on demand for a comparison, brought the engine with the `.src =` of its images. So packages
+only count if they look for the animation by a selector (lottie-web says `'type'`, which was a class on our own page), and what is evidently an image does not count at all. A module that gets an element some other way, such as through a store, is missed.
+What it cannot see gives an error once, with what to write instead. The worker says it, so the page's script is no larger for it.
 
 ## Imports
 

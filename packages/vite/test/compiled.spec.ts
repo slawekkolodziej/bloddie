@@ -7,7 +7,7 @@ import { asksTooMuch, colorsOf, compile, opens, plan, scriptNeeds, stiffness, ty
 import type {} from '../../core/src/element.ts'
 import type { Attributes } from '../../core/src/elements.ts'
 import { archive, loader, packed } from '../../core/src/images.ts'
-import { conflict, follow } from '../../core/src/scripts.ts'
+import { conflict, follow, type Script } from '../../core/src/scripts.ts'
 import { isOurs, served } from '../../core/src/vite.ts'
 import { chirp, listen, sounding } from '../../player/test/chirp.ts'
 import { font, sign } from '../../core/test/font.ts'
@@ -245,9 +245,9 @@ test('one player for a whole page: the smallest that can play all of it', async 
 
 test('scripts that need the live player are found', async () => {
   const hero = [{ id: 'hero', class: 'big' }]
-  const needs = (code: string) => scriptNeeds({ code, engine: [] }, hero)
+  const needs = (code: string) => scriptNeeds({ scripts: [script('a.js', code)], engine: [] }, hero)
   for (const code of [
-    `x.innerHTML = '<bloddie-player src="a.json">'`, `document.createElement("bloddie-player")`,
+    `x.innerHTML = '<bloddie-player src="a.json">'`, `document.createElement("bloddie-player")`, `/*#__PURE__*/ _jsx("bloddie-player", { src })`, `(0, r.jsxs)('bloddie-player', {})`, `_createElementBlock("bloddie-player", _hoisted_1)`,
     `const h = q('.big'); h.src = other`, `q('bloddie-player').setAttribute('src', x)`, `q('#hero').player.info.warnings`,
   ]) expect(needs(code), code).toBeTruthy()
   for (const code of [`q('#hero').play()`, `q('bloddie-player').player.seek(3)`, `image.src = 'a.png'`, `q('#heroes').src = 1`, `q('#hero').src === 'x'`]) expect(needs(code), code).toBeUndefined()
@@ -261,13 +261,55 @@ test('scripts that need the live player are found', async () => {
     'C:\\site\\w.js': ['C:\\site\\node_modules\\bloddie\\dist\\index.js'],
   }
   const said = (...ids: string[]) => follow(ids, { at: (id) => id, isOurs: (id) => isOurs(id, ['/site/node_modules/bloddie/dist/plugins/']), name: (path) => path.replace('/site/', ''), read: async (id) => ({ code: id, imports: modules[id] ?? [] }) })
-  expect(await said('/site/a.js')).toEqual({ code: '/site/a.js\n/site/b.js\n', element: false, engine: ['b.js imports the player'], compiled: [{ path: '/site/x.json', backend: 'raster', colors: {}, who: 'b.js imports x.json with "render=raster"' }] })
+  expect(await said('/site/a.js')).toMatchObject({ scripts: [{ name: 'a.js', imports: [{ name: 'b.js' }] }, { name: 'b.js', imports: [] }], element: false, engine: ['b.js imports the player'], compiled: [{ path: '/site/x.json', backend: 'raster', colors: {}, who: 'b.js imports x.json with "render=raster"' }] })
   expect(await said('/site/c.js')).toMatchObject({ element: true, engine: ['c.js imports z.json'], compiled: [] })
   expect(await said('/site/d.js')).toMatchObject({ element: true, engine: ['d.js imports the player'] })
   expect(await said('C:\\site\\w.js')).toMatchObject({ element: false, engine: [expect.stringMatching(/w\.js imports the player$/)] })
   expect([isOurs('C:/x/dist/a.js', ['C:\\x\\dist\\']), isOurs('C:\\x\\dist\\a.js', ['C:/x/dist/']), served('C:/x/a.js'), served('/x/a.js')]).toEqual([true, true, '@fs/C:/x/a.js', '@fs/x/a.js'])
   expect(conflict(await said('/site/a.js'))).toMatch(/x\.json with "render=raster", but b\.js imports the player/)
   expect([conflict(await said('/site/c.js')), scriptNeeds(await said('/site/c.js'), hero)]).toEqual([undefined, 'a script needs it: c.js imports z.json'])
+})
+
+const script = (name: string, code: string, imports: Script[] = []): Script => ({ name, code, imports, library: name.startsWith('node_modules/') })
+
+test('only what may be an animation counts, and the report has the line', async () => {
+  const needs = (scripts: Script[], attributes: Attributes = { id: 'hero', class: 'big box' }) => scriptNeeds({ scripts, engine: [] }, [attributes])
+  const hero = `const hero = q('#hero')\n`
+  // Something else, by how the script gets it.
+  for (const code of [
+    `const i = new Image(); i.src = a`, `let i; i = document.createElement('img'); i.src = a`, `new Audio().src = a`, `const i = document.querySelector('#photo'); i.src = a`,
+    `document.querySelector('.box img').src = a`, `document.getElementById('photo').setAttribute('src', a)`, `document.querySelectorAll('img[data-src]').forEach((i) => { i.src = i.dataset.src })`,
+    `for (const i of document.querySelectorAll('.photo')) i.src = a`, `class A { constructor(src) { this.src = src } }`, `this.i = new Image; if (a) { this.i.src = a }`,
+    `let i = null\ni = this.root.querySelector('iframe')\ni.src = a`,
+  ]) expect(needs([script('a.js', hero + code)]), code).toBeUndefined()
+  for (const code of [
+    `hero.src = a`, `hero?.setAttribute('src', a)`, `document.querySelector('.big').src = a`, `document.querySelector('.photo, .box').src = a`, `document.querySelector('main > :first-child').src = a`,
+    `document.getElementById('hero').src = a`, `let i = new Image(); i = hero; i.src = a`, `const i = new Image(); const f = (i) => { i.src = a }`, `const i = document.querySelector('#frame').firstChild; i.src = a`,
+    `hero.onclick = function () { this.src = a }`, `for (const i of [hero]) i.src = a`, `const i = document.querySelector('#photo') ?? hero; i.src = a`, `document.querySelectorAll('.box').forEach((i) => { i.src = a })`,
+  ]) expect(needs([script('a.js', hero + code)]), code).toMatch(/^a\.js needs it for another src \(a\.js:2\)$/)
+
+  // Elements go to what a module imports, and to what imports it, but not to a package that does not know them.
+  const swap = script('swap.js', '\n\nexport default (it) => { it.src = a }')
+  const library = script('node_modules/x/x.js', 'x.hero.src = x.box; it.src = a; "type"; q(".svg"); d.getElementById("own")')
+  const main = script('main.js', hero, [script('all.js', '', [swap]), library])
+  expect(needs([main, ...main.imports, swap])).toBe('main.js needs it for another src (swap.js:3)')
+  expect(needs([main, library])).toBeUndefined()
+  expect(needs([main, library], { class: 'type' })).toBeUndefined()
+  for (const it of [{ class: 'svg' }, { id: 'own' }]) expect(needs([main, library], it)).toBe('node_modules/x/x.js needs it for another src (node_modules/x/x.js:1)')
+  const shown = script('shown.js', `export const hero = q('#hero')`)
+  const user = script('user.js', 'hero.src = a', [shown])
+  expect(needs([user, shown])).toBe('shown.js needs it for another src (user.js:1)')
+  const photos = script('photos.js', 'it.src = a')
+  expect(needs([script('main.js', '', [shown, photos]), shown, photos])).toBeUndefined()
+
+  // Nor do comments, which bundlers may leave in the code.
+  const quiet = await follow(['a.js'], { at: (id) => id, isOurs: () => false, name: (path) => path, read: async () => ({ code: `/** hero.src = a */\n${hero}  // hero.src = a\nhero.play()`, imports: [] }) })
+  expect([quiet.scripts[0]!.code.split('\n').length, needs(quiet.scripts)]).toEqual([4, undefined])
+
+  // As it was written, not as it was printed for browsers, and with the column where a line is long.
+  const written = { ...script('a.ts', `const hero = q("#hero");\nhero.src = "a";\nhero.src = "b";`), source: () => `// One\ntype A = 1\nconst hero = q('#hero')\n\nif (0) hero!.src='a'` }
+  expect(needs([written])).toBe('a.ts needs it for another src (a.ts:5)')
+  expect(needs([script('a.js', `${hero.trim()};${' '.repeat(300)}hero.src = a`)])).toBe('a.js needs it for another src (a.js:1:325)')
 })
 
 test('a build takes what an earlier one has compiled, unless something is new', async ({}, info) => {
@@ -539,7 +581,7 @@ test('text in fonts of the project goes where the engine puts it, and slots keep
   await build({ root, configFile: false, customLogger: logger, cacheDir: root + 'cache', build: { rollupOptions: { input: ['text', 'live', 'change'].map((name) => `${root}${name}.html`) } }, plugins })
   const lines = said.join('\n')
   expect(lines).toMatch(/text\.json: compiled for raster, .*, text from sample\.woff2, slots stay as they are in the file/)
-  expect(lines).toMatch(/text\.json: engine, .* not compiled: a script needs it for setSlot\(\)/)
+  expect(lines).toMatch(/text\.json: engine, .* not compiled: \S+ needs it for setSlot\(\)/)
   // Its first picture would have a font that the engine does not have.
   expect(readFileSync(root + 'dist/change.html', 'utf8')).not.toMatch(/<img[^>]*data-still/)
   expect(readFileSync(root + 'dist/live.html', 'utf8')).toMatch(/<img[^>]*data-still/)
@@ -707,7 +749,7 @@ test('a file gets the engine for its state machine only where that plays', async
     unused: ['quiet', 'autoplay loop', '', /^quiet\.lottie: CSS/],
     compiled: ['quiet', 'autoplay loop render="raster"', '', /^quiet\.lottie: compiled for raster/],
     asked: ['quiet', 'state-machine="m" render="raster"', '', /^quiet\.lottie: engine.*not compiled: a state machine plays it/],
-    script: ['quiet', 'id="it" autoplay render="raster"', `<script type="module">document.querySelector('#it').player?.stateMachineStart('m')</script>`, /^quiet\.lottie: engine.*not compiled: a script needs it for a state machine/],
+    script: ['quiet', 'id="it" autoplay render="raster"', `<script type="module">document.querySelector('#it').player?.stateMachineStart('m')</script>`, /^quiet\.lottie: engine.*not compiled: index\.html needs it for a state machine \(index\.html:1:\d+\)/],
     itself: ['eager', 'autoplay loop', '', /^eager\.lottie: engine.*not compiled: the file starts with a state machine; not CSS: the file starts with a state machine/],
     refused: ['eager', 'autoplay loop state-machine="false"', '', /^eager\.lottie: CSS/],
   }
@@ -748,15 +790,18 @@ test('what an app may do to the colors of its imports', () => {
 
 test('scripts get the engine only if they change more than a compiled file can', async () => {
   const hero = { id: 'hero' }
-  expect(colorsOf({ code: `$('#hero').play(); setSlot('a')` }, hero).colors).toEqual({ slots: true })
-  expect(colorsOf({ code: `$('#other').setSlot('a')` }, hero).colors).toEqual({})
-  expect(colorsOf({ code: '' }, { ...hero, theme: 'sun' }).colors).toEqual({ theme: 'sun' })
-  expect(colorsOf({ code: '' }, { onclick: `this.setAttribute('theme', 'sun')` }).colors).toEqual({ slots: true })
+  const says = (code: string) => ({ scripts: [script('a.js', code)] })
+  expect(colorsOf(says(`$('#hero').play(); setSlot('a')`), hero).colors).toEqual({ slots: true })
+  expect(colorsOf(says(`$('#other').setSlot('a')`), hero).colors).toEqual({})
+  expect(colorsOf(says(''), { ...hero, theme: 'sun' }).colors).toEqual({ theme: 'sun' })
+  expect(colorsOf(says(''), { onclick: `this.setAttribute('theme', 'sun')` }).colors).toEqual({ slots: true })
   const it = { data: new Uint8Array(), facts: {}, stiff: { slots: ['width'], themes: ['fat'], colors: ['ink'] } }
-  for (const code of [`p.setSlot('ink', x)`, `p.setSlot( "ink" , x); q('#width')`]) expect(stiffness(it, code), code).toBeUndefined()
-  for (const code of [`p.setSlot('width', x)`, `p.setSlot(name, x)`, 'p.setSlot(`${a}`, x)', `p.setSlot('ink', x); const f = p.setSlot; f('width')`]) expect(stiffness(it, code), code).toMatch(/for setSlot\(\), as the slot "width"/)
-  expect(stiffness(it, `p.set({ theme })`)).toMatch(/theme "fat"/)
-  for (const code of [`it.setAttribute('theme', 'sun'); it.removeAttribute('theme')`, `p.set({ theme: "sun" })`, `it.theme = ''`]) expect(stiffness(it, code), code).toBeUndefined()
-  for (const code of [`it.setAttribute('theme', 'fat')`, `it.setAttribute('theme', name)`, `it.theme = 'sun'; it.theme = name`]) expect(stiffness(it, code), code).toMatch(/theme "fat"/)
-  expect(stiffness({ ...it, stiff: { ...it.stiff, themes: [] } }, `p.set({ theme })`)).toBeUndefined()
+  const about = (code: string) => says(code).scripts.map((it) => ({ ...it, who: it.name }))
+  const stiff = (code: string) => stiffness(it, about(code))
+  for (const code of [`p.setSlot('ink', x)`, `p.setSlot( "ink" , x); q('#width')`]) expect(stiff(code), code).toBeUndefined()
+  for (const code of [`p.setSlot('width', x)`, `p.setSlot(name, x)`, 'p.setSlot(`${a}`, x)', `p.setSlot('ink', x); const f = p.setSlot; f('width')`]) expect(stiff(code), code).toMatch(/for setSlot\(\), as the slot "width"/)
+  expect(stiff(`p.set({ theme })`)).toMatch(/theme "fat"/)
+  for (const code of [`it.setAttribute('theme', 'sun'); it.removeAttribute('theme')`, `p.set({ theme: "sun" })`, `it.theme = ''`]) expect(stiff(code), code).toBeUndefined()
+  for (const code of [`it.setAttribute('theme', 'fat')`, `it.setAttribute('theme', name)`, `it.theme = 'sun'; it.theme = name`]) expect(stiff(code), code).toMatch(/theme "fat"/)
+  expect(stiffness({ ...it, stiff: { ...it.stiff, themes: [] } }, about(`p.set({ theme })`))).toBeUndefined()
 })
