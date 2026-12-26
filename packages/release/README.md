@@ -1,66 +1,10 @@
-# bloddie
+# @bloddie/release
 
-A Lottie player that stays off the main thread. One worker and one small WebAssembly engine draw every animation on the page, and nothing is
-downloaded until one is about to scroll into view.
+`pnpm release` in the root builds everything, packs `bloddie` as npm gets it, and tries that file in projects outside of here. It publishes nothing.
 
-With a plugin for your bundler, most animations don't need the engine: those that only move and fade things become CSS without any script, and most others
-small compiled files. All have a picture of their first frame in the page from the start.
+- `build.ts` puts the plugins into the package of the player.
+- `pack.ts` writes `dist/bloddie-VERSION.tgz`. Its README is [the one of the repository](../../README.md): there is no other. Pictures in it go into the package and get URLs of
+  jsDelivr, which serves what npm has, and links go to the repository. Without a `repository` in `packages/player/package.json` they are left out.
+- `test.ts` installs that file with npm and pnpm, builds a page with each tool, and looks at it in a browser. It also runs the examples of the README.
 
-```sh
-npm install bloddie
-```
-
-## In a page
-
-```html
-<script type="module">
-  import 'bloddie/element'
-</script>
-
-<bloddie-player src="/hello.json" autoplay loop width="400" height="300"></bloddie-player>
-```
-
-## With a plugin
-
-No script is needed: the build puts the smallest thing into the page that looks the same.
-
-```js
-// vite.config.js
-import bloddie from 'bloddie/vite'
-
-export default { plugins: [bloddie()] }
-```
-
-```html
-<!-- index.html -->
-<bloddie-player src="./hero.json" autoplay loop></bloddie-player>
-```
-
-| | |
-|---|---|
-| [Vite](repo:packages/vite) 6, 7, 8 | `import bloddie from 'bloddie/vite'`, `plugins: [bloddie()]` |
-| [Rspack](repo:packages/rspack) 1.4 and later, 2, and webpack 5.61 and later | `import { BloddiePlugin } from 'bloddie/rspack'`, `plugins: [new BloddiePlugin()]` |
-| [Rsbuild](repo:packages/rspack) 1.4 and later, 2 | the one for Rspack, `tools: { rspack: { plugins: [new BloddiePlugin()] } }` |
-| [Astro](repo:packages/astro) 7 | `import bloddie from 'bloddie/astro'`, `integrations: [bloddie()]`, and the component `bloddie/astro/Bloddie.astro` |
-
-They need Node NODE, and Astro a later one. Without a plugin, Vite 6 and 7 need `optimizeDeps: { exclude: ['bloddie'] }`.
-
-## In React, Vue and Svelte
-
-```jsx
-import { Bloddie } from 'bloddie/react' // or bloddie/vue, bloddie/svelte
-import hero from './hero.json?bloddie&render=raster'
-
-<Bloddie src={hero} autoplay loop onComplete={() => next()} />
-```
-
-The import is what a plugin makes of the file, and brings its player. For TypeScript, add `/// <reference types="bloddie/types" />`. `src` can also be a URL; then
-`import 'bloddie/element'` once.
-
-## More
-
-- [All options, methods and events](repo:packages/player), state machines, sound, themes, and `Player` for a canvas of your own
-- [What an animation becomes, and why](repo:packages/vite#css-compiled-or-the-engine), smaller images, fonts
-- [How it works](repo:docs/architecture.md)
-
-Chrome 103, Firefox 114, Safari 16.4 and later. MIT License; what is from others is in `THIRD-PARTY-LICENSES.txt`.
+To publish: raise the version in `packages/player/package.json` and in the README, take out `private`, name the `repository`, and run `pnpm release`.
