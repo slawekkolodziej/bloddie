@@ -296,7 +296,7 @@ for (const name of names) {
 
     test('the report says why something is not CSS', async () => {
       const { said } = made(name)
-      const lines = said.replaceAll('src/pages/_parts/', '').split('\n').filter((line) => /(CSS|engine|raster|canvas), /.test(line)).map((line) => line.replace(/^.*?(\w+\.json)/, '$1'))
+      const lines = said.replaceAll('src/pages/_parts/', '').split('\n').filter((line) => /(CSS|engine|raster|canvas), /.test(line)).map((line) => line.replace(/^.*?(\w+\.json)/, '$1').replace(/(\.html)[:\d]+/, '$1'))
       const tags = [...new Set(lines)].filter((line) => !/import|^(photo|beside|album|poster)/.test(line)).sort()
       const other = 'orbit.json: engine, 0.7 KB, picture 0.6 KB; not compiled: orbit.json on the same page needs the engine: as asked; not CSS: '
       expect(tags).toEqual([
@@ -306,14 +306,15 @@ for (const name of names) {
         'line.json: compiled for raster, 0.4 KB -> 0.2 KB, picture 0.2 KB; not CSS: a line changes',
         'line.json: compiled for raster, 0.4 KB -> 0.2 KB, picture 0.2 KB; not CSS: as asked',
         `${other.replace('orbit.json: engine, 0.7 KB, picture 0.6 KB', 'line.json: engine, 0.4 KB, picture 0.2 KB')}a line changes`,
+        'line.json: engine, 0.4 KB, picture 0.2 KB; not compiled: swap.js needs it for another src (change.js:5); not CSS: a line changes',
         'orbit.json: CSS, 0.7 KB -> 1.2 KB in the page, 5 elements, no player',
         'orbit.json: CSS, 0.7 KB -> 1.7 KB in the page, 5 elements, no player',
-        'orbit.json: compiled for raster, 0.7 KB -> 0.5 KB, picture 0.6 KB; not CSS: a script mentions "held"',
+        'orbit.json: compiled for raster, 0.7 KB -> 0.5 KB, picture 0.6 KB; not CSS: a script mentions "held" (handler.html)',
         'orbit.json: compiled for raster, 0.7 KB -> 0.5 KB, picture 0.6 KB; not CSS: as asked',
         'orbit.json: engine, 0.7 KB, picture 0.6 KB; not CSS: as asked',
         `${other}a script listens to it`,
-        `${other}a script mentions "named"`,
-        `${other}a script mentions "script"`,
+        `${other}a script mentions "named" (mixed.js:1)`,
+        `${other}a script mentions "script" (mixed.js:1)`,
       ])
     })
   })

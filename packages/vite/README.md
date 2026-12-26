@@ -63,9 +63,13 @@ the report says so; where a script changes one of them, or puts on a theme that 
 - a script brings the engine or makes players of its own: it imports `bloddie`, or an animation with `?bloddie` alone, or creates a `<bloddie-player>`;
 - an element has a `src` that is not a file of the project.
 
-Then all animations of the page that are not CSS go to the engine, because two players cost more than one. The plugin looks through
-the scripts of the page for all of this, by `bloddie-player` and the element's id and classes; `bloddie-player#hero` only means
-that one. It cannot see scripts from other hosts, so say `render="engine"` there.
+Then all animations of the page that are not CSS go to the engine, because two players cost more than one. The report says which line it was:
+`line.json: engine, ...; not compiled: main.js needs it for another src (swap.js:12)`.
+
+The plugin finds this in the scripts of the page. A module may be about an animation if it says `bloddie-player` or the element's id or one of its classes
+(`bloddie-player#hero` only means that one), and so may the modules of your project that it imports or that import it, however far away. Packages only count if they say it
+themselves, and a `src` only where it is not evidently that of something else, such as `new Image()` or `document.querySelector('.photo img')`. What the plugin gets wrong there is
+an error in the console once a compiled animation gets a new `src`. It cannot see scripts from other hosts. Say `render="engine"` in both cases.
 
 ### `raster` or `canvas`
 

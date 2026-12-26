@@ -1,8 +1,8 @@
 /** Reads the scripts of a page with all that they import. */
 import { readFile } from 'node:fs/promises'
 import { join, relative } from 'node:path'
-import type { Rolldown, ViteDevServer } from 'vite'
-import { follow, inline } from '../../core/src/scripts.ts'
+import type { ResolvedConfig, Rolldown, ViteDevServer } from 'vite'
+import { follow, inline, withPage } from '../../core/src/scripts.ts'
 
 interface Modules {
   resolve(source: string): Promise<string | undefined>
@@ -32,14 +32,17 @@ export const serving = ({ environments: { client }, config }: ViteDevServer, pag
   },
 })
 
-/** What a page says itself, and its scripts in `public`, which are not bundled. */
-export async function loose(html: string, publicDir: string) {
+/** The scripts of a page in `public`, which are not bundled. */
+async function unbundled(html: string, publicDir: string) {
   const sources = [...html.matchAll(/<script\b[^>]*\ssrc\s*=\s*["']?(\/[^"'\s>]+)/gi)].map(([, source]) => source!)
-  return [inline(html), ...(await Promise.all(sources.map((source) => readFile(join(publicDir, source), 'utf8').catch(() => ''))))].join('\n')
+  return Promise.all(sources.map(async (name) => ({ name, code: await readFile(join(publicDir, name), 'utf8').catch(() => '') })))
 }
 
+/** All that a page says without the bundler. */
+export const loose = async (html: string, publicDir: string) => [inline(html), ...(await unbundled(html, publicDir)).map(({ code }) => code)].join('\n')
+
 /** What the scripts of a page say and bring. */
-export async function saidBy(html: string, root: string, publicDir: string, { resolve, read }: Modules, isOurs: (id: string) => boolean) {
+export async function saidBy(html: string, filename: string, { root, publicDir, cacheDir }: Pick<ResolvedConfig, 'root' | 'publicDir' | 'cacheDir'>, { resolve, read }: Modules, isOurs: (id: string) => boolean) {
   const ids = new Set<string>()
   const start = async (source: string) => {
     const id = await resolve(source)
@@ -50,6 +53,7 @@ export async function saidBy(html: string, root: string, publicDir: string, { re
     if (source) await start(source)
     for (const [, , path] of code!.matchAll(/\b(from|import)\s*\(?\s*["']([^"']+)["']/g)) await start(path!)
   }
-  const said = await follow(ids, { at: (id) => id, read, isOurs, name: (path) => relative(root, path) })
-  return { ...said, code: `${await loose(html, publicDir)}\n${said.code}` }
+  // The development server has packages there.
+  const said = await follow(ids, { at: (id) => id, read, isOurs, name: (path) => relative(root, path), isLibrary: (id) => id.startsWith(`${cacheDir}/`) })
+  return withPage(said, relative(root, filename), html, await unbundled(html, publicDir))
 }

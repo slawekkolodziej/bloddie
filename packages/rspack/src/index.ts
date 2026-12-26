@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import type { Compilation, Compiler, Module, RspackPluginInstance } from '@rspack/core'
 import { choices, type BloddieOptions } from '../../core/src/choice.ts'
 import { fill, intoHead, mark, needsElement, type Page } from '../../core/src/pages.ts'
-import { compiledImport, conflict, follow, inline, type Said } from '../../core/src/scripts.ts'
+import { codeOf, compiledImport, conflict, follow, inline, withPage, type Said } from '../../core/src/scripts.ts'
 import { isOurs, playerFolder } from '../../core/src/vite.ts'
 import { APP, SHOWN } from './app.ts'
 import { nameOf } from './output.ts'
@@ -135,10 +135,7 @@ export class BloddiePlugin implements RspackPluginInstance {
           if (!compilation.getAsset(file)) compilation.emitAsset(file, new compiler.webpack.sources.RawSource(Buffer.from(data as string)), { immutable: true, minimized: true, sourceFilename: name })
           return publicPath + file
         },
-        async said() {
-          const said = await scripts(compilation, settings)
-          return { ...said, code: `${said.code}\n${inline(html)}` }
-        },
+        said: async () => withPage(await scripts(compilation, settings), template ? relative(context, template) : 'the page', html),
         part(name) {
           const is = (path: string | undefined) => !!path && path.replace(/\\/g, '/').endsWith(`/dist/${name}`)
           // The worker is a chunk, as it was bundled once more.
@@ -171,7 +168,7 @@ export class BloddiePlugin implements RspackPluginInstance {
           const problem = conflict(said)
           if (problem) throw new Error(problem)
           compiled.push(...said.compiled)
-          code.push(said.code)
+          code.push(codeOf(said))
         }
       }
       // Some may be gone since the last time.

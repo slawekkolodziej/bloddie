@@ -7,7 +7,7 @@ import { AstroError } from 'astro/errors'
 import { attributesOf, TAG } from '../../core/src/attributes.ts'
 import type { Choices } from '../../core/src/choice.ts'
 import { fill, mark, needsElement, type Page } from '../../core/src/pages.ts'
-import { conflict, inline, type Said } from '../../core/src/scripts.ts'
+import { conflict, withPage, type Said } from '../../core/src/scripts.ts'
 import { instead } from './instead.ts'
 import { lost } from './lost.ts'
 import { FILE } from './source.ts'
@@ -74,15 +74,15 @@ export async function finish({ config, root, folder, player, app, said, choices,
   })
 
   /** With the scripts in files that Astro has not made, but without the one that our component writes. */
-  const saidBy = async (whole: string): Promise<Said> => {
+  const saidBy = async (name: string, whole: string): Promise<Said> => {
     const html = whole.replace(SCRIPT, '')
     const scripts = await said(html)
-    const all = [scripts.code, inline(html)]
+    const files: { name: string; code: string }[] = []
     for (const [, src] of html.matchAll(/<script\b[^>]*\ssrc\s*=\s*["']?(\/[^"'\s>]+)/gi)) {
       const file = join(folder, src!.slice(config.base.replace(/\/$/, '').length).replace(/\?.*$/, ''))
-      if (!file.startsWith(join(folder, assets)) && existsSync(file)) all.push(readFileSync(file, 'utf8'))
+      if (!file.startsWith(join(folder, assets)) && existsSync(file)) files.push({ name: src!, code: readFileSync(file, 'utf8') })
     }
-    return { ...scripts, code: all.join('\n') }
+    return withPage(scripts, name, html, files)
   }
 
   const ours = pages.map(({ name, html, path }) => {
@@ -104,8 +104,8 @@ export async function finish({ config, root, folder, player, app, said, choices,
   // With `<ClientRouter />`, one page turns into another without a new start. So they share their scripts and one player.
   const whole = ours.some((html) => html.includes('astro-view-transitions-enabled'))
   for (const group of whole ? [[...pages.keys()]] : [...pages.keys()].map((i) => [i])) {
-    const all = await Promise.all(group.map((i) => saidBy(pages[i]!.html)))
-    const together: Said = { code: all.map(({ code }) => code).join('\n'), element: all.some(({ element }) => element), engine: all.flatMap(({ engine }) => engine), compiled: all.flatMap(({ compiled }) => compiled) }
+    const all = await Promise.all(group.map((i) => saidBy(pages[i]!.name, pages[i]!.html)))
+    const together: Said = { scripts: all.flatMap(({ scripts }) => scripts), element: all.some(({ element }) => element), engine: all.flatMap(({ engine }) => engine), compiled: all.flatMap(({ compiled }) => compiled) }
     // Also without a tag: islands may write theirs later.
     const problem = conflict(together)
     if (problem) throw new AstroError(`${pages[group[0]!]!.name}: ${problem}`)

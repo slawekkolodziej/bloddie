@@ -1,5 +1,6 @@
 /** What the scripts of a page may do to its animations, as far as that can be told from their code. */
 
+import { readFileSync } from 'node:fs'
 import { QUERY } from './attributes.ts'
 import type { Colors } from './convert.ts'
 import type { Backend } from './elements.ts'
@@ -8,9 +9,24 @@ import type { Backend } from './elements.ts'
 export const inline = (html: string) =>
   [...html.matchAll(/<script\b[^>]*>([^]*?)<\/script>|\son\w+\s*=\s*("[^"]*"|'[^']*')/gi)].map(([, script, handler]) => script ?? handler!.slice(1, -1)).join('\n')
 
+/** Comments on lines of their own say nothing, but keep their place. */
+const silent = (code: string) => code.replace(/^[^\S\n]*(?:\/\/.*|\/\*[^]*?\*\/)/gm, (text) => text.replace(/./g, ' '))
+
+/** A module, or what a page says itself. */
+export interface Script {
+  /** For messages. */
+  name: string
+  code: string
+  /** It comes from a package, so it can only mean an animation of the page that it names. */
+  library?: boolean
+  imports: Script[]
+  /** What somebody wrote, where the code is made from that. */
+  source?(): string
+}
+
 /** What the scripts of a page say and bring. */
 export interface Said {
-  code: string
+  scripts: Script[]
   /** Whether one of them brings `<bloddie-player>` with the engine. */
   element: boolean
   /** Who needs the engine, in words. */
@@ -27,7 +43,11 @@ interface Modules<T> {
   isOurs(id: string): boolean
   /** The name of a file in messages. */
   name(path: string): string
+  /** Packages that a bundler keeps elsewhere. */
+  isLibrary?(id: string): boolean
 }
+
+const PACKAGE = /^.*[\\/](?=node_modules[\\/])/
 
 /** An animation that is imported for compiled files, and what is to draw it. `slots` insists on colors that can change, where the build cannot see who does it. */
 export function compiledImport(id: string) {
@@ -41,13 +61,13 @@ export function compiledImport(id: string) {
 export const bringsEngine = (id: string) => QUERY.test(id) && !compiledImport(id) && !/[?&]render=css\b/.test(id)
 
 /** Reads some modules, and all that they import. */
-export async function follow<T>(starts: Iterable<T>, { at, read, isOurs, name }: Modules<T>): Promise<Said> {
-  const all: Said = { code: '', element: false, engine: [], compiled: [] }
-  const seen = new Set<T>()
-  const walk = async (it: T, from: string) => {
+export async function follow<T>(starts: Iterable<T>, { at, read, isOurs, name, isLibrary }: Modules<T>): Promise<Said> {
+  const all: Said = { scripts: [], element: false, engine: [], compiled: [] }
+  const seen = new Map<T, Script | undefined>()
+  const walk = async (it: T, from: string): Promise<Script | undefined> => {
     const id = at(it)
-    if (seen.has(it) || id[0] === '\0') return
-    seen.add(it)
+    if (seen.has(it) || id[0] === '\0') return seen.get(it)
+    seen.set(it, undefined)
     const path = id.split('?')[0]!
     if (QUERY.test(id)) {
       const compiled = compiledImport(id)
@@ -63,16 +83,33 @@ export async function follow<T>(starts: Iterable<T>, { at, read, isOurs, name }:
     const [, part] = /\/dist\/(element|index)\.js$/.exec(path) ?? []
     if (part && (isOurs(id) || path.includes('/bloddie/'))) {
       all.element ||= part === 'element'
-      return void all.engine.push(`${from} imports the player`)
+      all.engine.push(`${from} imports the player`)
+      return
     }
     if (isOurs(id)) return
     const { code, imports } = await read(it)
-    all.code += `${code ?? ''}\n`
-    for (const next of imports) await walk(next, path ? name(path) : from)
+    const library = PACKAGE.test(path) || !!isLibrary?.(id)
+    const script: Script = { name: path ? (PACKAGE.test(path) ? path.replace(PACKAGE, '') : name(path)) : from, code: silent(code ?? ''), library, imports: [], source: () => readFileSync(path, 'utf8') }
+    seen.set(it, script)
+    all.scripts.push(script)
+    for (const next of imports) {
+      const other = await walk(next, script.name)
+      if (other) script.imports.push(other)
+    }
+    return script
   }
   for (const it of starts) await walk(it, 'the page')
   return all
 }
+
+/** Adds what a page says itself, and its scripts that no bundler reads. Any of these can reach what the others leave in `window`. */
+export function withPage(said: Said, name: string, html: string, files: { name: string; code: string }[] = []): Said {
+  const loose: Script[] = files.map(({ name, code }) => ({ name, code: silent(code), imports: [] }))
+  return { ...said, scripts: [...said.scripts, ...loose, { name, code: silent(inline(html)), imports: [...said.scripts, ...loose], source: () => html }] }
+}
+
+/** The code that may be about compiled imports. Nobody can tell which it means, but packages would have to know the player. */
+export const codeOf = ({ scripts }: Pick<Said, 'scripts'>) => scripts.filter(({ library, code }) => !library || /bloddie/i.test(code)).map(({ code }) => code).join('\n')
 
 /** Why some scripts cannot be on one page. */
 export function conflict({ engine, compiled }: Said) {
@@ -81,8 +118,61 @@ export function conflict({ engine, compiled }: Said) {
     `Compiled imports need no import of the player. If something here needs the engine, leave "render=${compiled[0]!.backend}" out.`
 }
 
-/** What in the code may be about this animation: any player at all (but `bloddie-player#hero` is only that one), or a string or selector with its id or class. */
-export function mention(code: string, { id = '', class: classes = '' }: Record<string, string | undefined>) {
-  if (/\bbloddie-player\b(?![#.][\w-])/.test(code)) return 'bloddie-player'
-  return [id, ...classes.split(/\s+/)].find((name) => name && new RegExp(`["'\`.#]${name.replace(/[^\w-]/g, '\\$&')}(?![\\w-])`).test(code))
+/**
+ * What in a script may be about this animation, and where: any player at all (but `bloddie-player#hero` is only that one),
+ * or a string or selector with its id or class.
+ */
+export function mention({ code, library }: Pick<Script, 'code' | 'library'>, { id = '', class: classes = '' }: Record<string, string | undefined>) {
+  const any = /\bbloddie-player\b(?![#.][\w-])/.exec(code)
+  if (any) return { name: 'bloddie-player', at: any.index, text: any[0] }
+  // `it.hero` is no selector, but may be the element in a page of whoever writes both.
+  const before = library ? '["\'`]|(?:(?<![\\w$)\\]])|\\bbloddie-player)[.#]' : '["\'`.#]'
+  for (const name of [id, ...classes.split(/\s+/)]) {
+    const found = name && new RegExp(`(?:${before})${escaped(name)}(?![\\w-])`).exec(code)
+    if (found) return { name, at: found.index, text: found[0] }
+  }
+}
+
+export const escaped = (text: string) => text.replace(/[^\w-]/g, '\\$&')
+
+/** A script that may be about an animation, and the one that mentions it. */
+export type About = Script & { who: string }
+
+/**
+ * The scripts that may be about an animation: those that mention it, and of the others those that import one of them or
+ * that one of them imports, however far away, since elements are handed on. A package that does not know it is none.
+ */
+export function about(scripts: Script[], attributes: Record<string, string | undefined>): About[] {
+  const who = new Map<Script, string>()
+  for (const script of scripts) if (mention(script, attributes)) who.set(script, script.name)
+  if (!who.size) return []
+  const above = new Map<Script, Script[]>()
+  for (const script of scripts) for (const next of script.imports) above.set(next, [...(above.get(next) ?? []), script])
+  const first = [...who.keys()]
+  for (const next of [(it: Script) => it.imports, (it: Script) => above.get(it) ?? []]) {
+    const all = new Map(first.map((it) => [it, it.name]))
+    // More are added on the way.
+    for (const [it, name] of all) for (const other of next(it)) if (!all.has(other)) all.set(other, name)
+    for (const [it, name] of all) if (!it.library && !who.has(it)) who.set(it, name)
+  }
+  return scripts.flatMap((it) => (who.has(it) ? [{ ...it, who: who.get(it)! }] : []))
+}
+
+/** Which file and line that is. Bundlers print code anew, so its `text` is looked up in what somebody wrote. */
+export function placeOf({ name, code, source }: Script, at: number, text: string) {
+  const words = text.match(/[\w$-]+|\S/g)!.map((word) => (/["'`]/.test(word) ? '["\'`]' : escaped(word)))
+  const rule = new RegExp(words.join('[\\s!]*'), 'g')
+  let whole = code
+  try {
+    whole = source ? silent(source()) : code
+  } catch {
+    // It is no file.
+  }
+  const nth = [...code.slice(0, at).matchAll(rule)].length
+  const all = [...whole.matchAll(rule)]
+  const found = (all[nth] ?? all[0])?.index
+  if (found === undefined) return name
+  const start = whole.lastIndexOf('\n', found) + 1
+  // In minified code the line says nothing.
+  return `${name}:${whole.slice(0, start).split('\n').length}${found - start > 200 ? `:${found - start + 1}` : ''}`
 }
