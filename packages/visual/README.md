@@ -53,9 +53,54 @@ Each file is drawn at five frames, nine if motion is what it tests. The longest 
 largest length at which the other side is a whole number too. With a fraction left over, the engine stretches
 the picture over it while the oracles leave a faint border, and every thin line lands on other pixels.
 
+Earlier versions of an oracle leave the cache on the next run, all but the last one.
+
+### Two pictures of each
+
 Both oracles rasterize with Skia, so they are not independent on antialiasing. Skia draws slanted lines up to
 1.5 px wide about 15% too faint: of 84.3 px of exact coverage, a 1 px line gets 70.0 from CanvasKit and from
-Chromium's canvas, and 84.3 from the engine. Files full of hairlines can fail or be disputed for that alone.
+Chromium's canvas, and 84.3 from the engine. Files full of hairlines used to fail or be disputed for that alone.
+
+So every oracle also draws at 4 times the size, which is averaged down (`skottie exact` in the report). The average is
+over premultiplied sRGB, the space in which browsers and After Effects blend. A frame matches an oracle if it
+matches one of its two pictures, all of it; pixels from both do not add up to a match. Oracles are compared with each
+other plain with plain and exact with exact.
+
+The exact picture does not replace the plain one. Where edges of stacked shapes coincide, whoever covers pixels in part,
+the engine and every player among them, lets the color underneath shine through. At 4 times the size that fringe is gone.
+With exact pictures alone, 10 of 313 files that match would fail, and one more would pass.
+
+What it changed, over the 2,999 files that are not held out:
+
+| | Before | Now |
+|---|---|---|
+| pass | 2,732 | 2,768 |
+| fail | 115 | 105 |
+| disputed | 123 | 97 |
+| unjudged | 29 | 29 |
+
+36 files went to `pass`, 14 of them from `fail`: mostly thin lines and small text. Five went from `disputed`
+to `fail`, since the oracles now agree there, and one the other way. No pass was lost, and none can be, as a second picture can only bring
+an oracle closer. Of the 678 held out, 645 pass (638 before), 22 fail (24) and 5 are disputed (10).
+
+That makes it more lenient, so 400 frames that pass were damaged on purpose. How many were noticed:
+
+| Fault | Plain only | Both |
+|---|---|---|
+| moved by 0.5 px | 92 | 88 |
+| moved by 1 px along one side | 12 | 6 |
+| moved by 2 px | 393 | 393 |
+| 1% larger | 390 | 390 |
+| opacity 85% | 396 | 396 |
+| red off by 10% | 316 | 314 |
+| edges 1 px thicker | 259 | 218 |
+| blurred by 1 px | 143 | 139 |
+
+Is the large picture the same picture? Of the 2,735 to 2,972 files each oracle draws, 95% differ from
+their own plain picture in less than 1% of the content, and 33 to 44 files in more than 5%. Those we looked at have
+random numbers in them (a new picture every time), the fringes above, or noise finer than a pixel. Blurs, strokes and
+dashes are in the file's units and grow along: Skottie draws on a larger surface, lottie-web in a page with a
+`deviceScaleFactor` of 4.
 
 ## Score
 
@@ -63,7 +108,7 @@ Chromium's canvas, and 84.3 from the engine. Files full of hairlines can fail or
 lies outside the range the other image spans in the 3x3 pixels around it, so antialiasing and edges up to
 a pixel off are free, and a lost hairline is not. More than 32 of 255 is *clearly wrong*.
 
-Two renderings match if in every frame
+Two renderings match if in every frame, for an oracle [in one of its two pictures](#two-pictures-of-each),
 
 - at most 1% of the pixels with content are clearly wrong (flat background doesn't count),
 - at most 60 clearly wrong pixels fall in any 32x32 window, which catches a lost word in a busy picture,

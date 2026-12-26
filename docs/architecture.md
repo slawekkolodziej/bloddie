@@ -52,7 +52,8 @@ everything `<- engine`. At build time `dlist <- still <- sheets`, `tween <- {she
 
 **Compiled files.** The Vite plugin turns most animations into files that need no engine ([0003](decisions/0003-flat-files.md)). Pages
 with them run the same element, `Player`, `Stage`, pacing and clock as all others: `packages/tiny/build.ts` bundles the player's worker
-with `engine.ts` replaced by one that calls `blood/tiny`, and for the 2D canvas also `animation.ts`. So a change to the worker reaches them, too.
+with `engine.ts` replaced by one that calls `blood/tiny`, and for the 2D canvas also `animation.ts`. So a change to the worker reaches them, too. What only the engine can do is behind `ENGINE`, which is `false` there: state machines
+and sound fall out, but for the methods of `Player`, of which `stateMachineStart()` says what to write instead.
 Files with images get a worker that also plays them before all images are there ([0006](decisions/0006-images-while-playing.md)).
 
 **Components.** Those for React, Vue and Svelte (`packages/components`, built into the package `bloddie`) only write a `<bloddie-player>`: options are attributes, so the framework itself
@@ -318,7 +319,7 @@ nothing of it is loaded until an animation has the option `stateMachine`, or a m
 
 ## Size budget (gzip)
 
-Main-thread entry 3.05 KB, worker 8.3 KB, core 75.95 KB. Of those the hooks for state machines are 0.1, 0.2 and 0.25 KB, which pages without one pay, too. Modules have their limits next to their names in
+Main-thread entry 3.05 KB, worker 8.3 KB, core 75.95 KB. Of those the hooks for state machines are 0.1, 0.2 and 0.25 KB, which pages without one pay, too, but none with compiled files. Modules have their limits next to their names in
 `scripts/modules.txt`, about 5% above their size: raise one on purpose, or make two of it. Text without
 embedded glyphs loads another 2 KB (`fonts.js`) next to the worker, and files with images
 1.9 KB (`images.js`), and those with a state machine that is used 2.5 KB (`machine.js`). The page loads 0.5 KB (`svg.js`) if there is an SVG among them, and 0.75 KB (`interact.js`) if a machine listens to the pointer. For sound it is 1.75 KB (`sound.js`), and 1.6 KB for the worker (`score.js`). `pnpm build` prints all of them, also with brotli. `std.json` is not used in the engine: its

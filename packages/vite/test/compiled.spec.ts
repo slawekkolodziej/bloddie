@@ -122,6 +122,39 @@ test('what only the engine can do is said once, with what to write', async ({ pa
   }
 })
 
+test('state machines and sound are not there without the engine, and asking for them breaks nothing', async ({ page }) => {
+  for (const player of ['raster', 'canvas']) {
+    const said: string[] = []
+    const hear = async (message: ConsoleMessage) => {
+      if (message.type() === 'warning') said.push(await message.args()[0]!.evaluate((error) => `${error?.message ?? error}`))
+    }
+    const failed: Error[] = []
+    page.on('console', hear)
+    page.on('pageerror', (error) => failed.push(error))
+    await page.goto(url(player, 'fits'))
+    await ready(page)
+    await page.evaluate(async () => {
+      const element = document.querySelector('bloddie-player')!
+      const player = element.player!
+      element.addEventListener('stateMachineStart', () => {})
+      for (const [name, value] of [['sound', ''], ['volume', '0.5'], ['state-machine', ''], ['open-urls', '']] as const) element.setAttribute(name, value)
+      player.set({ sound: true, volume: 0.5, loop: true })
+      player.stateMachineSetInput('on', true)
+      player.stateMachineFireEvent('ping')
+      player.stateMachineStart('any')
+      player.stateMachineStop()
+      player.play()
+      const frames = new Set<number>()
+      // It goes on playing.
+      await new Promise<void>((done) => player.on('frame', (frame) => frames.add(frame).size > 2 && done()))
+    })
+    await expect.poll(() => said.length).toBeGreaterThan(0)
+    expect(said).toEqual([expect.stringMatching(/^This player has no state machines.*write render="engine"/)])
+    expect(failed).toEqual([])
+    page.off('console', hear)
+  }
+})
+
 test('Vue shows a compiled import with v-html, and leaves it alone when it renders again', async ({ page }, info) => {
   const root = info.outputPath('vue') + '/'
   mkdirSync(root, { recursive: true })
