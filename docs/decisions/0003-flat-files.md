@@ -219,7 +219,7 @@ have some for colors, and all of these can change, as can their themes but for t
 - Small things that are shown large. Their place is kept as something that moves would be, not in 16ths.
 - A matte that has faded out left what it hides visible, and content outside of its composition came back when that was blurred.
 - Edges that are cut twice, by a composition's frame or a mask and by the shape itself. The engine softens them twice. The compiler does it once, which looks better, and does
-  as the engine only where a file is off nearly always because of it.
+  as the engine only where a file is off nearly always because of it, or where nothing else has helped.
 
 How often the engine's softer edges show was measured on the 352 website files, each compiled both ways and drawn 400 pixels large: 191 are the same file, 101 more look the same to within 16 of 255,
 and in 29 some pixel is off by more than 48. At real size that is a paler hairline or edge. Two stand out: light seams between stacked images (sprig.com) and outlines around letters that
@@ -227,12 +227,32 @@ cover others of another color (saic.edu). So the engine stays as it is.
 
 Each round of the comparison is more exact than the last where that helps, and it stops when four of them have made nothing better.
 
-What is left is one of a kind, or [the engine's own choice](#blend-modes-in-a-layer).
+28 open website files still looked different when all 4,255 were counted. 22 of them fit now, and each cause was looked for in the smallest file that has it:
+
+- **Stroke effects that reveal** were kept as the outline of the brush at every moment. Now they are a line with a trim, which cuts the layer. Of 25 open files with the effect 17 got smaller, by up to 700 times:
+  2,413 KB became 3.5, 1,822 became 3.0, and 956 became 129. The same players draw them: only one of them had to learn that a brush that has not begun hides everything.
+- **Mattes** that play the composition of what they cut at another time were at that other layer's time.
+- **Blurs** that repeat the edge, or go one way, were blurs like all others. A layer is no larger than its mattes leave of it, as that is the edge which is repeated.
+- **Trims**: one around another that leaves everything, one on a path that is flat, a closed path that is whole and has no ends, and a dot at the very end, which came at the start instead.
+- **Paths** that swing back before they move, and corners so close to each other that they were one. For those the last rounds are 16 times as exact.
+- **The first frame** showed what begins in its first 1/128.
+- **Hairlines** thinner than a float can tell were wrong in the engine, not in the file: a curve was cut off by a straight line.
+
+These six stay with the engine:
+
+| File | Why | Seen? | What it would take |
+|---|---|---|---|
+| wardandgray.com, logo | Its colors change after a brush has revealed it, and here before | Barely, at the edges | An effect on colors in the player |
+| quantinuum.com, animation 3 | A turned image is blurred and repeats its edge, for which the engine divides by a second blur | Soft edges, if the image has any | The same in the player |
+| balanzaselectronicasprecisur.com | Images of 4 rows for a place of 3, and what stands in for images in the comparison has 12 | No | Nothing: images are not known here |
+| rifflecm.com, background lines | 57 trimmed lines are one stroke there, and here one each: where they meet, edges are drawn twice | No | A trim for each contour of a path |
+| globesecret.com, pictogram | The same, for lines that are 2 pixels long just then | No | The same |
+| virgio.com, confetti 3 | Pieces of 1 or 2 pixels are off by a part of one for 0.1 s | No | Nothing that is worth it |
 
 ### Blend modes in a layer
 
-Does a fill or a group with a blend mode reach what is below its layer? The engine lets it, as lottie-web and Skottie do, unless the layer is translucent. The compiler mixes it only with
-what else is in the layer. So four files of the corpus look different and stay with the engine.
+Does a fill or a group with a blend mode reach what is below its layer? The engine lets it, as lottie-web and Skottie do, unless the layer is translucent. The compiler first mixes it only with
+what else is in the layer, and where that looks different it does as the engine, also for a layer that fades in: translucent it is a picture of its own, and then it is not. No player had to know more for it.
 
 After Effects wins over other players, but what it does there is not proven, so the engine stays as it is (2026-12-26):
 
@@ -254,17 +274,17 @@ in its output. The tables above say which files *can* be compiled. This one says
 
 | Files | All | CSS | Compiled | Engine | Without the engine |
 |---|---|---|---|---|---|
-| Website | 4,255 | 1,124 | 2,994 | 137 | 4,118 (96.8%) |
-| Of these, open | 3,191 | 840 | 2,258 | 93 | 3,098 (97.1%) |
-| Of these, holdout | 1,064 | 284 | 736 | 44 | 1,020 (95.9%) |
+| Website | 4,255 | 1,124 | 3,028 | 103 | 4,152 (97.6%) |
+| Of these, open | 3,191 | 840 | 2,280 | 71 | 3,120 (97.8%) |
+| Of these, holdout | 1,064 | 284 | 748 | 32 | 1,032 (97.0%) |
 | The 352 of the tables above | 352 | 73 | 268 | 11 | 341 (96.9%) |
 
-The 352 have the same 73 and 341 that the page quoted before. Of the files that came later more are CSS, 27% instead of 21%: most are from small sites, and simpler. All files can be read and show something, so none is left out.
+A build gives up on a file after 60 s, so on a busy machine a few more need the engine: one holdout file here, with the compiler of before as well. The 352 have the same 73 and 341 that the page quoted before. Of the files that came later more are CSS, 27% instead of 21%: most are from small sites, and simpler. All files can be read and show something, so none is left out.
 None came near the limits of a build either: with 12 builds at a time p50 is 0.5 s, p90 2.2 s and the slowest 45 s, and the most memory for a whole process 2.3 GB.
 
 | Why the open ones need the engine | Files |
 |---|---|
-| It looks different | 28 |
+| It looks different | 6 |
 | An image that is not there | 19 |
 | Text in a font that the build does not have | 19 |
 | An image on another server, which builds do not download | 9 |
@@ -273,7 +293,7 @@ None came near the limits of a build either: with 12 builds at a time p50 is 0.5
 | Too many parts | 2 |
 | One each: a layer style, an effect that moves pixels, one that makes opacity of colors, one that keeps changing the colors of an image, a large image in several colors, an SVG as an image, an image that cannot be read | 7 |
 
-Those that look different have no cause in common: 6 have a blur and 4 a fill or group with a [blend mode](#blend-modes-in-a-layer), which is more than among other files, and 11 have nothing in them that is rare among files that fit.
+What looks different is [listed above](#what-fits-since-then).
 
 ## What it cannot do
 

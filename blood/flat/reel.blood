@@ -188,7 +188,7 @@ priv fn key_of(r: Reel, what: What, inside: [u32]) -> u64 {
         }
         .Layer { blend, fx, .. } => {
             let h = mixed(15, blend.to_u64())
-            for x in piece(r.fx, fx) { h = mixed(h, match x { .Blur { .. } => 1, .Shadow { kind, .. } => match kind { .Under => 10, .Alone => 11, _ => 12 }, .Recolor { .. } => 2, .Warp { .. } => 3 }) }
+            for x in piece(r.fx, fx) { h = mixed(h, match x { .Blur { repeat_edge, .. } => if repeat_edge { 4 } else { 1 }, .Shadow { kind, .. } => match kind { .Under => 10, .Alone => 11, _ => 12 }, .Recolor { .. } => 2, .Warp { .. } => 3 }) }
             h
         }
         .Matte { mode } => mixed(16, mode.to_u64())

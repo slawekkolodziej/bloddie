@@ -50,7 +50,8 @@ priv fn one(s: Stage, mut out: Out, part: [u32], here: Here, depth: u32) -> Vec<
         .Layer { alpha: _, blend, fx } => group(s, mut out, part, here, blend, fx.len, depth)?
         .Matte { mode } => {
             if mode > 1 { fail Unfit { reason: "it has a matte by brightness" } }
-            let nodes = build(s, mut out, part, here, depth + 1)?
+            // What cuts a layer is another layer of the same composition.
+            let nodes = build(s, mut out, part, Here { maps: here.maps.clone(), outer: here.outer, chain: here.outer, spread: here.spread }, depth + 1)?
             // A matte with nothing in it leaves nothing.
             if nodes.is_empty() && mode == 1 { [] } else { [.Matte { mode, inside: move nodes }] }
         }
@@ -199,9 +200,24 @@ priv fn group(s: Stage, mut out: Out, part: [u32], here: Here, blend: u8, fx: u3
     // What is in a layer is mixed only with what else is in there. If nothing is, it just covers.
     let mixes = false
     for n in nodes { if blends(n) { mixes = true } }
-    if mixes && !stacked(s, part, here) { nodes = unmix(move nodes); mixes = false }
     let fades = shades(alpha, s.hints[hints])
     let full = fades.is_fixed() && fades.all[0].v[0] > 0.996
+    // In the engine it sees what is below, unless the layer is translucent: see docs/decisions/0003-flat-files.md.
+    if s.literal && full { mixes = false }
+    if s.literal && mixes && !full && blend == 0 && fx == 0 {
+        let (faded, solid) = (Vec.filled<u32>(part.len(), NONE), Vec.filled<u32>(part.len(), NONE))
+        for i in 0..part.len() {
+            if gone(part[i]) { continue }
+            if s.reel.what(part[i]) is .Layer { alpha: a, .. } && a < 1.0 { faded[i] = part[i] } else { solid[i] = part[i] }
+        }
+        // Once with each, if it fades in or out.
+        if first_of(faded) != first_of(solid) && !gone(faded[first_of(faded)]) && !gone(solid[first_of(solid)]) {
+            let both: Vec<Node> = []
+            for some in [faded, solid] { both.push(.Show { at: shown(s, part, some), inside: group(s, mut out, some, here, blend, fx, depth + 1)? }) }
+            return both
+        }
+    }
+    if mixes && !stacked(s, part, here) { nodes = unmix(move nodes); mixes = false }
     let whole = blend != 0 || fx > 0 || mixes
     for n in nodes { if cuts(n) { whole = true } }
     whole = whole || !full && overlap(s, part, here, alpha)
@@ -319,13 +335,13 @@ priv fn effect(s: Stage, part: [u32], k: u32, hints: [tween.Hint]) -> Fx fails {
     let sizes = tween.Values.new(2, s.tol * 4.0)
     let color = tween.Values.new(4, BYTES)
     let by = tween.Values.new(2, s.tol * 2.0)
-    let (alone, shadow, gain) = (false, false, 1.0f32)
+    let (alone, shadow, edge, gain) = (false, false, false, 1.0f32)
     for i in 0..part.len() {
         if gone(part[i]) { continue }
         let at = s.reel.at[i]
         let .Layer { fx, .. } = s.reel.what(part[i]) else { continue }
         match piece(s.reel.fx, fx)[k] {
-            .Blur { sigma_x, sigma_y, .. } => sizes.put(at, [sigma_x, sigma_y])
+            .Blur { sigma_x, sigma_y, repeat_edge } => { edge = repeat_edge; sizes.put(at, [sigma_x, sigma_y]) }
             .Shadow { kind, color: c, dx, dy, size, gain: g, blend, .. } => {
                 if kind != .Under && kind != .Alone { fail Unfit { reason: "it has a layer style" } }
                 if blend != .Normal { fail Unfit { reason: "it has a shadow with a blend mode" } }
@@ -341,7 +357,7 @@ priv fn effect(s: Stage, part: [u32], k: u32, hints: [tween.Hint]) -> Fx fails {
         }
     }
     let size = tracks(sizes, hints)
-    if !shadow { return .Blur { size } }
+    if !shadow { return .Blur { size, edge } }
     .Shadow { alone, color: shades(color, hints), by: tracks(by, hints), size, gain }
 }
 
@@ -444,6 +460,15 @@ priv fn pen_of(s: Stage, part: [u32], hints: [tween.Hint], room: f32) -> Pen {
         let more = tween.Values.new(3, off)
         for i in 0..all.t.len() { more.put(all.t[i], [all.v[i * 2], all.v[i * 2 + 1], near]) }
         all = more
+    }
+    // A dot that ends where its path does is made longer at its start: rounded, that could be the end of the path, which is
+    // the start of it for players.
+    let least = off * 3.0
+    let dots = true
+    for n in len.v { dots = dots && n > 0.0 && n < least }
+    for i in 0..from.v.len() {
+        let (_, left) = ends_at(from.v[i], len.v[i], all.v[i * all.d], all.v[i * all.d + 1])
+        if dots && left >= 0.0 && left < least { from.v[i] -= least - left }
     }
     let trim: Option<Trim> = if from.t.is_empty() { .None } else { .Some(Trim { from: tracks(from, hints), len: tracks(dotted(len, off), hints), all: tracks(all, hints) }) }
     let none = Tracks { all: [] }

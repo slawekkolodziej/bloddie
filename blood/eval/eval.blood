@@ -12,6 +12,8 @@ pub struct Evaluator {
     priv visit: u64
     /// Something drawn since this was last cleared crossed its clip.
     priv spilled: bool
+    /// A boolean was too much, and left as it was.
+    priv strained: bool
 
     // The shape layer being drawn; see shape.blood.
     priv geo: geom.Path
@@ -71,7 +73,7 @@ priv const MAX_DEPTH: u32 = 32
 
 pub fn Evaluator.new() -> Evaluator {
     Evaluator {
-        worlds: [], chain: [], lent: [], visit: 0, spilled: false
+        worlds: [], chain: [], lent: [], visit: 0, spilled: false, strained: false
         geo: geom.Path.new(), items: [], draws: [], uses: [], cuts: [], trail: [], trails: []
         src: geom.Path.new(), dst: geom.Path.new(), next: geom.Path.new(), work: geom.Scratch.new()
         memo: new_memo(), ramp: [], pattern: [], modules: dlist.ALL_MODULES, letters: [], script: expr.Script.new()
@@ -83,6 +85,7 @@ pub fn Evaluator.frame(mut ev: Evaluator, mut comp: model.Comp, frame: f32, view
     out.begin(width, height)
     ev.work.room = BUDGET >> out.over
     ev.spilled = false
+    ev.strained = false
     ev.worlds.reserve(comp.layers.len())
     while ev.worlds.len() < comp.layers.len() { ev.worlds.push(World { visit: 0, space: FLAT }) }
     let canvas = geom.Rect { x0: 0.0, y0: 0.0, x1: width.to_f32(), y1: height.to_f32() }
@@ -90,7 +93,7 @@ pub fn Evaluator.frame(mut ev: Evaluator, mut comp: model.Comp, frame: f32, view
     let clip = if is_plain(ev) { WHOLE } else if is_beyond(ev) { canvas.inflate(FAR) } else { canvas }
     let scene = Scene { view, clip, t: frame, depth: 0, visit: 0, camera: .None }
     composition(mut ev, mut comp, 0, comp.width, comp.height, scene, mut out)
-    if ev.work.room == 0 { out.over = geom.STRAIN }
+    if ev.work.room == 0 || ev.strained { out.over = geom.STRAIN }
 }
 
 @inline

@@ -69,7 +69,7 @@ priv fn points(a: [u32], b: [u32], x: f32, m: geom.Mat, mut to: Vec<geom.Vec2>) 
     to.reserve(n)
     for i in 0..n {
         let at = geom.vec2(whole(a[i * 2]), whole(a[i * 2 + 1]))
-        if x > 0.0 { at = at.lerp(geom.vec2(whole(b[i * 2]), whole(b[i * 2 + 1])), x) }
+        if x != 0.0 { at = at.lerp(geom.vec2(whole(b[i * 2]), whole(b[i * 2 + 1])), x) }
         to.push(m.apply(at))
     }
 }
@@ -109,7 +109,9 @@ priv fn trace(mut p: Player, id: u32, flags: u32, tol: f32) {
         // It may begin where the next of several contours does.
         if n < all.x * 1e-5 || (!wraps && n < all.x - slack && all.y < all.x - slack && all.y - begin < geom.min(dot, n * 0.5)) { none = true }
         offset = -begin
-        if n < all.x - slack { p.dash.push(n); p.dash.push(if wraps { all.x - n } else { 1e5 }) }
+        let first = if wraps { begin - all.x } else { begin }
+        // Around all of a closed path there are no ends.
+        if n < all.x - slack && !(first <= slack && first + n >= all.y - slack) { p.dash.push(n); p.dash.push(if wraps { all.x - n } else { 1e5 }) }
     }
     if flags & 64 != 0 {
         offset = one(mut p)
@@ -183,6 +185,15 @@ priv fn put(mut p: Player, end: u64, m: geom.Mat, alpha: f32) -> geom.Rect {
     all
 }
 
+/// The same for what is on a layer of its own, whose mattes leave no more than they cover.
+priv fn put_apart(mut p: Player, end: u64, m: geom.Mat) -> geom.Rect {
+    let outer = p.left
+    p.left = geom.Rect { x0: -1e9, y0: -1e9, x1: 1e9, y1: 1e9 }
+    let drawn = put(mut p, end, m, 1.0).intersect(p.left)
+    p.left = outer
+    drawn
+}
+
 priv fn node(mut p: Player, kind: u32, end: u64, m: geom.Mat, alpha: f32) -> geom.Rect {
     match kind {
         1 => {
@@ -212,9 +223,10 @@ priv fn node(mut p: Player, kind: u32, end: u64, m: geom.Mat, alpha: f32) -> geo
             let inverted = next_on(mut p) != 0
             let at = p.list.ops.len()
             p.list.ops.push(.Push { bounds: geom.NOWHERE })
-            let bounds = put(mut p, end, m, 1.0)
+            let bounds = put_apart(mut p, end, m)
             p.list.ops[at] = .Push { bounds }
             p.list.ops.push(.PopMatte { mode: if inverted { .AlphaInverted } else { .Alpha } })
+            if !inverted { p.left = p.left.intersect(bounds) }
             geom.NOWHERE
         }
         7 => draw(mut p, m, alpha)
@@ -253,7 +265,8 @@ priv fn draw(mut p: Player, m: geom.Mat, alpha: f32) -> geom.Rect {
     if a < FAINT || (flags & 16 != 0 && scale < 1e-6) { return geom.NOWHERE }
     let (path, bounds) = if flags & 16 != 0 {
         trace(mut p, id, flags, 0.1 / scale)
-        if p.outline.is_empty() { return geom.NOWHERE }
+        // What cuts away all around it does so without a line too.
+        if p.outline.is_empty() && !(blend is .DstIn) { return geom.NOWHERE }
         let (verbs, pts) = (p.list.path.verbs.len(), p.list.path.pts.len())
         p.list.path.append(p.outline, m)
         ref_from(p.list, verbs, pts)
@@ -275,20 +288,25 @@ priv fn layer(mut p: Player, end: u64, m: geom.Mat, alpha: f32, blend: dlist.Ble
         let kind = next_on(mut p)
         let size = two(mut p)
         let s = (size.x + size.y) * 0.5 * k
-        if kind == 0 { if s > 0.1 { p.list.fx.push(.Blur { sigma_x: s, sigma_y: s, repeat_edge: false }) }; continue }
+        if kind % 3 == 0 {
+            // Often only across, or down.
+            let (x, y) = (geom.vec2(m.a * size.x, m.c * size.y).len(), geom.vec2(m.b * size.x, m.d * size.y).len())
+            if s > 0.1 { p.list.fx.push(.Blur { sigma_x: x, sigma_y: y, repeat_edge: kind != 0 }) }
+            continue
+        }
         let by = two(mut p)
         value(mut p)
         let color = dlist.Color { r: num(p, 0), g: num(p, 1), b: num(p, 2), a: num(p, 3) }
         p.list.fx.push(.Shadow { kind: if kind == 1 { .Alone } else { .Under }, color, dx: m.a * by.x + m.c * by.y, dy: m.b * by.x + m.d * by.y, size: s })
     }
     let to = p.list.fx.len().to_u32()
-    let drawn = put(mut p, end, m, 1.0)
+    let drawn = put_apart(mut p, end, m)
     if p.list.ops.len() == at + 1 { p.list.ops.truncate(at); return geom.NOWHERE }
     p.list.ops[at] = .Push { bounds: drawn }
     let bounds = drawn
     for i in from..to {
         match p.list.fx[i] {
-            .Blur { sigma_x: s, .. } => { bounds = bounds.inflate((s * 3.0).ceil()) }
+            .Blur { sigma_x: x, sigma_y: y, .. } => { bounds = bounds.inflate((geom.max(x, y) * 3.0).ceil()) }
             .Shadow { dx, dy, size: s, .. } => { let r = bounds.inflate((s * 3.0).ceil()); bounds = bounds.union(geom.Rect { x0: r.x0 + dx, y0: r.y0 + dy, x1: r.x1 + dx, y1: r.y1 + dy }) }
             _ => {}
         }

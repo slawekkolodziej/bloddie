@@ -9,6 +9,8 @@ priv fn trim_since(mut ev: Evaluator, comp: model.Comp, start: model.Prop, end: 
         start: percent_at(comp, start, t, 0.0), end: percent_at(comp, end, t, 1.0)
         offset: num_at(comp, offset, t, 0.0) / 360.0
     }
+    // Where it hides nothing at any time it is as if it was not there. At others the plain list has to know.
+    if is_plain(ev) && start.is_static() && end.is_static() && is_whole(window) { return }
     trim_items(mut ev, window, each, first)
 }
 
@@ -16,10 +18,13 @@ priv fn trim_since(mut ev: Evaluator, comp: model.Comp, start: model.Prop, end: 
 @derive(Copy)
 priv struct Trim { start: f32, end: f32, offset: f32 }
 
+@inline
+priv fn is_whole(w: Trim) -> bool { geom.min(w.start, w.end) <= 0.0 && geom.max(w.start, w.end) >= 1.0 }
+
 /// `each`: every path on its own. Otherwise they are one long path, topmost first, measured as they
 /// appear in the modifier's group.
 priv fn trim_items(mut ev: Evaluator, w: Trim, each: bool, first: u64) {
-    if !is_plain(ev) && geom.min(w.start, w.end) <= 0.0 && geom.max(w.start, w.end) >= 1.0 { return }
+    if !is_plain(ev) && is_whole(w) { return }
     if is_plain(ev) {
         plan_cuts(mut ev, w, each, first)
         return

@@ -324,3 +324,32 @@ test "a merge that was too much for one animation is whole in the next" {
         assert out.path.pts == whole.path.pts
     }
 }
+
+test "merges that are too much again and again cost little from the second frame on, and hide nothing" {
+    let c = mk_comp()
+    let kinds: Vec<model.ShapeKind> = []
+    for _ in 0u32..10 {
+        let inner = mk_ramp(mut c, 0.0, 1.0, 60.0, 5.0)
+        let items: Vec<model.ShapeKind> = []
+        for turn in [0.0f32, 0.1] {
+            items.push(.Star {
+                center: mk_vec(mut c, turn * 9.0, 0.0), points: mk_num(mut c, 900.0), rot: mk_num(mut c, turn), outer: mk_num(mut c, 40.0)
+                outer_round: mk_num(mut c, 0.0), inner, inner_round: mk_num(mut c, 0.0), polygon: false, reversed: false
+            })
+        }
+        items.push(.Merge { mode: .Intersect })
+        items.push(mk_fill(mut c, 1.0, 0.0, 0.0))
+        kinds.push(mk_group(mut c, items, mk_transform()))
+    }
+    let _ = mk_shapes(mut c, kinds)
+    let ev = Evaluator.new()
+    let out = dlist.List.new()
+    ev.frame(mut c, 0.0, geom.IDENTITY, 100, 100, mut out)
+    assert out.over == geom.STRAIN && shape_of(out) == "FFFFFFFFFF"
+    let first = BUDGET - ev.work.room
+    for t in 1u32..4 {
+        ev.frame(mut c, t.to_f32(), geom.IDENTITY, 100, 100, mut out)
+        assert out.over == geom.STRAIN && shape_of(out) == "FFFFFFFFFF"
+        assert ((BUDGET >> geom.STRAIN) - ev.work.room) * 4 < first
+    }
+}

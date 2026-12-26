@@ -91,3 +91,11 @@ test "a file with far too much in too many frames is refused before all of them 
     assert !is_endless(parse.load(std.bytes.of_str(score(500000, 1, "")))?.comp)
     assert !is_endless(parse.load(std.bytes.of_str(score(300, 4000, "")))?.comp)
 }
+
+test "what begins right after the first frame is not in the first frame" {
+    let comp = parse.load(std.bytes.of_str(masked(square(50, "[1,0,0]"))))?.comp
+    let all = times_of(comp, [0.0, 0.007, 0.0142, 0.02, 1.0], 0.1)
+    assert all[0] == 0.0
+    // What is written in 64ths of a frame, to the nearest.
+    for i in 1..all.len() { assert all[i] > 0.0079 && all[i] > all[i - 1] }
+}

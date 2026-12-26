@@ -265,7 +265,9 @@ export function read(bytes: Uint8Array<ArrayBuffer>, pictures: Pictures = []): S
           wraps = false
         }
         if (n < every * 1e-5 || (!wraps && n < every - slack && whole < every - slack && whole - begin < Math.min(dot, n / 2))) return false
-        if (n < every - slack) dash = [n, wraps ? every - n : 1e5]
+        const first = wraps ? begin - every : begin
+        // Around all of a closed path there are no ends.
+        if (n < every - slack && !(first <= slack && first + n >= whole - slack)) dash = [n, wraps ? every - n : 1e5]
         // Browsers find curves a little shorter than they are, and then a dot at the very end would never begin.
         c.lineDashOffset = wraps || n > dot ? -begin : -Math.min(begin, whole - Math.min(dot, whole / 400))
       }
@@ -302,7 +304,7 @@ export function read(bytes: Uint8Array<ArrayBuffer>, pictures: Pictures = []): S
       const effects = each(flags >> 1, () => {
         const kind = what()
         const size = numbers()
-        return kind ? { kind, size, by: numbers(), color: numbers() } : { kind, size }
+        return kind % 3 ? { kind, size, by: numbers(), color: numbers() } : { kind, size }
       })
       const f = inside(end)
       return (m, a) => {
@@ -410,6 +412,10 @@ export function read(bytes: Uint8Array<ArrayBuffer>, pictures: Pictures = []): S
       } else if (pen()) {
         c.strokeStyle = ink()
         c.stroke(p())
+      } else if (blend == 'destination-in') {
+        // What cuts away all around it does so without a line too.
+        c.resetTransform()
+        c.clearRect(0, 0, c.canvas.width, c.canvas.height)
       }
     }
   }

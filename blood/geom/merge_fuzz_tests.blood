@@ -1,0 +1,117 @@
+/// Booleans of shapes made to break them, checked point by point against the operands. The suite runs a few seeds;
+/// `blood test -k "made to break" --seeds 1000:300` goes on looking.
+namespace geom
+
+/// Around a step of the grid that [[merge]] works on at the tolerance of [[merged]].
+priv const HAIR: f32 = 0.004
+
+priv fn jitter(mut rng: std.rand.Rng, p: Vec2, by: f32) -> Vec2 { p.add(vec2(rng.range_f32(-by, by), rng.range_f32(-by, by))) }
+
+/// Many copies of one outline, a hair apart.
+priv fn stack(mut rng: std.rand.Rng, one: Path) -> Path {
+    let p = Path.new()
+    for _ in 0..1 + rng.below(12) {
+        let d = jitter(mut rng, ORIGIN, HAIR)
+        p.append(one, Mat { tx: d.x, ty: d.y, ..IDENTITY })
+    }
+    p
+}
+
+/// Curves that go somewhere and come back along themselves.
+priv fn there_and_back(mut rng: std.rand.Rng) -> Path {
+    let p = Path.new()
+    let (from, c1, c2, to) = (random_point(mut rng), random_point(mut rng), random_point(mut rng), random_point(mut rng))
+    p.move_to(from)
+    for _ in 0..1 + rng.below(5) {
+        p.cubic_to(jitter(mut rng, c1, HAIR), jitter(mut rng, c2, HAIR), jitter(mut rng, to, HAIR))
+        p.cubic_to(jitter(mut rng, c2, HAIR), jitter(mut rng, c1, HAIR), jitter(mut rng, from, HAIR))
+    }
+    p.line_to(random_point(mut rng))
+    p.close()
+    p
+}
+
+/// Long lines between two places, all but on top of each other.
+priv fn bundle(mut rng: std.rand.Rng, from: Vec2, to: Vec2) -> Path {
+    let p = Path.new()
+    for _ in 0..1 + rng.below(12) {
+        p.move_to(jitter(mut rng, from, HAIR))
+        for _ in 0..1 + rng.below(4) {
+            p.line_to(jitter(mut rng, to, HAIR * 5.0))
+            p.line_to(jitter(mut rng, from, HAIR * 5.0))
+        }
+        p.close()
+    }
+    p
+}
+
+/// Rays that all start in nearly the same place.
+priv fn fan(mut rng: std.rand.Rng) -> Path {
+    let p = Path.new()
+    let hub = random_point(mut rng)
+    p.move_to(hub)
+    for _ in 0..3 + rng.below(40) {
+        p.line_to(random_point(mut rng))
+        p.line_to(jitter(mut rng, hub, HAIR))
+    }
+    p.close()
+    p
+}
+
+/// Tiles and circles on a grid: shared edges, touching corners, some the other way round.
+priv fn tiles(mut rng: std.rand.Rng) -> Path {
+    let p = Path.new()
+    for _ in 0..1 + rng.below(25) {
+        let at = vec2(rng.below(10).to_f32() * 10.0 + 5.0, rng.below(10).to_f32() * 10.0 + 5.0)
+        let size = vec2((1 + rng.below(3)).to_f32() * 10.0, 10.0)
+        if rng.below(3) == 0 { p.add_ellipse(at, size, rng.below(3) == 0) } else { p.add_rect(at, size, 0.0, rng.below(3) == 0) }
+    }
+    p
+}
+
+/// The outline of a stroke, thin or fat, which overlaps itself in every bend.
+priv fn random_stroke(mut rng: std.rand.Rng) -> Path {
+    let width = [0.05f32, 0.5, 3.0, 20.0][rng.below(4)]
+    stroked(random_path(mut rng, 1, 2 + rng.below(4)), Pen { width, join: if rng.below(2) == 0 { .Round } else { .Miter } })
+}
+
+priv fn nasty(mut rng: std.rand.Rng) -> Path {
+    match rng.below(7) {
+        0 => {
+            let one = random_path(mut rng, 1, 4)
+            stack(mut rng, one)
+        }
+        1 => there_and_back(mut rng)
+        2 => {
+            let (from, to) = (random_point(mut rng), random_point(mut rng))
+            bundle(mut rng, from, to)
+        }
+        3 => fan(mut rng)
+        4 => tiles(mut rng)
+        5 => random_stroke(mut rng)
+        _ => random_path(mut rng, 1 + rng.below(3), 2 + rng.below(8))
+    }
+}
+
+priv fn flat(p: Path) -> Path {
+    let (out, c) = (Path.new(), Contour.new())
+    out.append_flat(p, 0.002, mut c)
+    out
+}
+
+test "merge agrees with its operands on shapes made to break it" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let a = nasty(mut rng)
+    let b = if rng.below(3) == 0 { stack(mut rng, a) } else { nasty(mut rng) }
+    let (flat_a, flat_b) = (flat(a), flat(b))
+    let spots: Vec<(Vec2, i32, i32)> = []
+    for _ in 0..80u32 {
+        let q = random_point(mut rng)
+        if near_outline(flat_a, q, 0.15) || near_outline(flat_b, q, 0.15) { continue }
+        spots.push((q, winding_at(flat_a, q), winding_at(flat_b, q)))
+    }
+    for op in [MergeOp.Union, MergeOp.Subtract, MergeOp.Intersect, MergeOp.Exclude] {
+        let p = flat(merged(a, b, op))
+        for (q, wa, wb) in spots { assert (winding_at(p, q) != 0) == is_inside(op, wa, wb) }
+    }
+}
