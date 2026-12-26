@@ -36,12 +36,21 @@ priv fn stroke_masks(mut ev: Evaluator, mut c: Chain, comp: model.Comp, l: model
     let pen = geom.Pen { width: 2.0 * a.or(4, 2.0), cap: .Round, join: .Round, miter: 4.0 }
     let alpha = unit(a.or(6, 1.0))
     let from = mark(out)
+    // The compiler keeps a brush that goes along one path as a line, so that its outline is not another one all the time.
+    let brush = is_plain(ev) && is_even(m) && (count == 1 || !all)
+    let (part, long) = ((0.0f32, 0.0f32), 0.0f32)
     if pen.width > 0.0 && alpha >= FAINT {
         for i in (if all { 0 } else { one })..(if all { count } else { std.num.min(one + 1, count) }) {
             ev.src.clear()
             path_at(comp, comp.masks[l.masks.at.to_u64() + i].path, t, mut ev.src)
             if !spend(mut ev, ev.src.pts.len()) { break }
             let (start, end) = (geom.min(a.share(7, 0.0), a.share(8, 100.0)), geom.max(a.share(7, 0.0), a.share(8, 100.0)))
+            if brush && end > start && single(ev.src) {
+                part = (start, end)
+                long = ev.src.length(mut ev.work) * m.mean_scale()
+                out.path.append(ev.src, m)
+                break
+            }
             if start > 0.0 || end < 1.0 {
                 geom.trim(ev.src, start, end, 0.0, true, mut ev.work, mut ev.dst)
                 std.mem.swap(mut ev.src, mut ev.dst)
@@ -63,6 +72,7 @@ priv fn stroke_masks(mut ev: Evaluator, mut c: Chain, comp: model.Comp, l: model
     let path = since(out, from)
     let paint = out.add_paint(solid(if reveal { rgb(255) } else { a.color(3) }, alpha))
     out.ops.push(.Fill { path, rule: .NonZero, paint, blend: if reveal { .DstIn } else { .Normal }, bounds: if reveal { r } else { line } })
+    if long > 0.0 { plain_brush(mut ev, geom.Pen { width: pen.width * m.mean_scale(), ..pen }, part, long, mut out) }
     if !reveal { c.drawn(r.union(line), mut out) }
 }
 

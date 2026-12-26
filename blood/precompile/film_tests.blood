@@ -99,3 +99,11 @@ test "motion blur is left to the engine, unless only half of the file asks for i
     let blurred: Option<flat.Scene> = try compiled(layer.replace("\"w\":100,", "\"w\":100,\"mb\":{\"sa\":180,\"sp\":0,\"spf\":16,\"asl\":128},"))
     assert blurred is .None
 }
+
+test "what begins right after the first frame is not in the first frame" {
+    let comp = parse.load(std.bytes.of_str(masked(square(50, "[1,0,0]"))))?.comp
+    let all = times_of(comp, [0.0, 0.007, 0.0142, 0.02, 1.0], 0.1)
+    assert all[0] == 0.0
+    // What is written in 64ths of a frame, to the nearest.
+    for i in 1..all.len() { assert all[i] > 0.0079 && all[i] > all[i - 1] }
+}

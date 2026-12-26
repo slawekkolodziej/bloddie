@@ -12,7 +12,7 @@ priv fn frame(src: Path, other: Path, mut s: Scratch, mut out: Path) {
     twist(src, 40.0, ORIGIN, mut s, mut out)
     offset_path(src, 4.0, .Round, 4.0, 0.1, mut s, mut out)
     offset_path(src, -4.0, .Miter, 4.0, 0.1, mut s, mut out)
-    merge(src, other, .Exclude, 0.1, mut s, mut out)
+    let _ = merge(src, other, .Exclude, 0.1, mut s, mut out)
 }
 
 test "nothing allocates once the buffers are warm" {

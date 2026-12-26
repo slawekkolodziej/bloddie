@@ -89,7 +89,7 @@ priv fn plain_layer(mut ev: Evaluator, mut comp: model.Comp, index: u64, alpha: 
     if l.matte != .None && l.matte_layer != model.NONE {
         let mode = matte_mode(l.matte)
         let at = out.ops.len()
-        layer(mut ev, mut comp, l.matte_layer.to_u64(), Scene { depth: scene.depth + 1, ..scene }, mut out)
+        named_layer(mut ev, mut comp, l.matte_layer.to_u64(), Scene { depth: scene.depth + 1, ..scene }, mut out)
         if out.ops.len() > at {
             wrap(mut out, at, WHOLE)
             emit(mut out, .PopMatte { mode })
@@ -173,6 +173,20 @@ priv fn note_pen(mut out: dlist.List, from: u64, pen: geom.Pen, offset: f32, pat
     close_note(mut out, from, at)
 }
 
+priv fn single(p: geom.Path) -> bool {
+    let n: u32 = 0
+    for v in p.verbs { if v == .Move { n += 1 } }
+    n == 1
+}
+
+/// Makes the fill that was added last a line, of which there is so much of its length `long`.
+priv fn plain_brush(mut ev: Evaluator, pen: geom.Pen, part: (f32, f32), long: f32, mut out: dlist.List) {
+    let at = out.ops.len() - 1
+    ev.pattern.clear()
+    note_pen(mut out, at, pen, 0.0, ev.pattern)
+    note(mut out, at, [dlist.NOTE_TRIM, part.0 * long, (part.1 - part.0) * long, long, long])
+}
+
 priv fn plain_fill(mut ev: Evaluator, comp: model.Comp, d: Draw, own: geom.Mat, t: f32, rule: model.FillRule, p: dlist.Paint, blend: u8, mut out: dlist.List) {
     let from = mark(out)
     let at = d.uses.at.to_u64()
@@ -246,7 +260,8 @@ priv fn plan_cuts(mut ev: Evaluator, w: Trim, each: bool, first: u64) {
     let before: f32 = 0.0
     for i in first..ev.items.len() {
         let scale = ev.items[i].mat.mean_scale()
-        if !(scale > 1e-6) { continue }
+        // As the engine: a path that is flat here is trimmed all the same if it is on its own.
+        if !each && !(scale > 1e-6) { continue }
         ev.items[i].cut = ev.cuts.len().to_u32()
         ev.cuts.push(if each { Cut { window: w, before: 0.0, total: 0.0 } } else { Cut { window: w, before: before / scale, total: total / scale } })
         load_item(mut ev, i)

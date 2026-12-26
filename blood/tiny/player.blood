@@ -10,6 +10,8 @@ pub struct Player {
     priv v: Vec<f32>
     /// The links at this moment.
     priv mats: Vec<geom.Mat>
+    /// What mattes leave of the layer that is being drawn.
+    priv left: geom.Rect
     /// The sizes of the decoded images.
     priv sizes: Vec<geom.Vec2>
     // Buffers that are used again for every frame.
@@ -25,7 +27,7 @@ pub struct Player {
 
 pub fn Player.new(data: [u8]) -> Player {
     Player {
-        tape: if dlist.built(dlist.PIXELS) { unpack(data) } else { [] }, at: 0, t: 0.0, v: [], mats: [], sizes: []
+        tape: if dlist.built(dlist.PIXELS) { unpack(data) } else { [] }, at: 0, t: 0.0, v: [], mats: [], left: geom.NOWHERE, sizes: []
         dash: [], path: geom.Path.new(), line: geom.Path.new(), outline: geom.Path.new(), scratch: geom.Scratch.new()
         list: dlist.List.new(), renderer: raster.Renderer.new(), surface: raster.Surface.new()
     }

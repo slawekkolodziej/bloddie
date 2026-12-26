@@ -55,8 +55,9 @@ priv struct Brush { r: f32, cap: Cap, join: Join, tol: f32, miter_sq: f32, most:
 priv fn Brush.of(pen: Pen, tol: f32) -> Brush {
     let safe = if tol > 1e-6 { tol } else { 1e-6 }
     let r = pen.width * 0.5
-    // A tolerance above the radius would let round shapes collapse.
-    Brush { r, cap: pen.cap, join: pen.join, tol: clamp(safe, r * 1e-6, r * 0.25), miter_sq: pen.miter * pen.miter }
+    // A tolerance above the radius would let round shapes collapse. But for hairlines a part of it would be less than
+    // these numbers can tell, and curves would never be done.
+    Brush { r, cap: pen.cap, join: pen.join, tol: clamp(safe, r * 1e-6, r * 0.25 + 0.0005), miter_sq: pen.miter * pen.miter }
 }
 
 priv fn stroke_contour(c: Contour, b: Brush, mut buf: PenBuf, mut out: Path) {

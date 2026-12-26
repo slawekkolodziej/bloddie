@@ -112,10 +112,11 @@ priv fn survey(mut s: Stage, at: f32, l: dlist.List, with_moves: bool) {
     let up: Vec<Level> = [Level { end: l.ops.len(), outer: 0, chain: 1, at: 0.0, scale: 1.0 }]
     for i in 0..l.ops.len() {
         while up.len() > 1 && up[up.len() - 1].end <= i { let _ = up.pop() ?? break }
-        let .Some(n) = note_of(l.ops[i]) else { continue }
-        let kind = l.nums[n.at]
         let now = up[up.len() - 1]
         let end = ends[i].to_u64()
+        if l.ops[end] is .PopMatte { .. } && end > i { up.push(Level { end, chain: now.outer, ..now }); continue }
+        let .Some(n) = note_of(l.ops[i]) else { continue }
+        let kind = l.nums[n.at]
         if kind == dlist.NOTE_LAYER {
             let t = l.nums[n.at + 2]
             let c = s.clocks.remove(now.chain) ?? Clock { t: [], k: 0.0, c: 0.0, hints: [] }
