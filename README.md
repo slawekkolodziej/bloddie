@@ -1,6 +1,6 @@
 <p><img src="docs/logo/logo-moves.svg" width="420" alt="bloddie"></p>
 
-Bloddie plays Lottie files, the animations that designers export from After Effects, on web pages. A worker draws them, so your page stays free for everything else.
+Bloddie plays Lottie animations on web pages. Designers export these files from After Effects. A worker draws the animations, so your page stays free for everything else.
 
 It comes with plugins for build tools, which turn each file into something lighter that looks the same. About one in four becomes plain CSS.
 
