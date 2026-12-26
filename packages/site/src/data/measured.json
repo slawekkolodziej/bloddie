@@ -1,0 +1,63 @@
+{
+  "cost": {
+    "date": "2026-12-26",
+    "commit": "855db44",
+    "sizes": {
+      "canvas": 17060,
+      "compiled": 39142,
+      "engine": 89295
+    },
+    "pages": {
+      "none": {
+        "kb": 0.6,
+        "ms": 0,
+        "busy": 6
+      },
+      "css": {
+        "kb": 6.4,
+        "ms": 424,
+        "busy": 1
+      },
+      "canvas": {
+        "kb": 24.7,
+        "ms": 769,
+        "busy": 1
+      },
+      "raster": {
+        "kb": 46.4,
+        "ms": 897,
+        "busy": 1
+      },
+      "light": {
+        "kb": 47.8,
+        "ms": 801,
+        "busy": 83
+      },
+      "lottie": {
+        "kb": 77,
+        "ms": 964,
+        "busy": 88
+      },
+      "live": {
+        "kb": 91.2,
+        "ms": 1011,
+        "busy": 1
+      }
+    }
+  },
+  "looks": {
+    "date": "2026-12-26",
+    "commit": "251cf5d",
+    "files": 80,
+    "same": {
+      "engine": 79,
+      "lottie-svg": 78,
+      "lottie-canvas": 76,
+      "skottie": 72
+    },
+    "wrong": [
+      "lottiefiles/shape-style/gradient-linear-midpoint.json"
+    ],
+    "alone": []
+  }
+}
