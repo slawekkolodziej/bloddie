@@ -3,7 +3,6 @@
  * they are measured or explained in this repository, and the build stops if they are not there any more. The others are
  * from scripts/weigh.ts, or counted live in the browser.
  */
-import precompile from '../../../../docs/decisions/0002-precompile.md?raw'
 import flat from '../../../../docs/decisions/0003-flat-files.md?raw'
 import visual from '../../../visual/README.md?raw'
 import effects from '../../../../blood/eval/effects.blood?raw'
@@ -64,10 +63,11 @@ export const frame = ([['compiled', 'Rasterizer'], ['full engine', 'Live engine'
 const pairs = table(visual, 'CPU of the whole browser and GPU, ms per frame on the development machine').map((it) => it.slice(1, 3).map((cell) => cell.split('+').map(Number)))
 export const large = { all: pairs.length, cpu: pairs.filter(([ours, svg]) => svg![0]! < ours![0]!).length, gpu: pairs.filter(([ours, svg]) => ours![1]! < svg![1]!).length }
 
-/** How many of the animations from live websites become CSS (decision 0002), and how many can be compiled (0003, "What fits since then"). */
-const [all, css] = read(precompile, /of (\d+) website files can be CSS, and (\d+) are by default/)
-const [compiled] = read(flat, /\| The engine draws rare effects, without those fonts \| (\d+) \|/)
-export const websites = { all: all!, css: css!, compiled: compiled! }
+/** docs/decisions/0003-flat-files.md, "What websites get by default": how many animations from live websites become CSS, and how many play without the engine, those included. */
+const [all, css, compiled, engine, light] = read(flat, /\| Website \| ([\d,]+) \| ([\d,]+) \| ([\d,]+) \| ([\d,]+) \| ([\d,]+) \(/)
+if (css! + compiled! !== light || light + engine! !== all) throw new Error('src/data/numbers.ts: the numbers of website files do not add up')
+const grouped = (it: number) => it.toLocaleString('en')
+export const websites = { all: grouped(all), css: grouped(css!), light: grouped(light) }
 
 /** The effects that the engine knows by name, but for older versions of the same one and what is only a part of another. */
 const twice = /Easy Levels2|Gaussian Blur"|Fast Blur|Box Blur2|PosPin/

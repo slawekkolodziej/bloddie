@@ -217,7 +217,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
           </tbody>
         </table>
         <p class="fine">* Larger than the Lottie file, but it needs no player. If all animations on a page are like this, that saves about {player} KB. Here it does not, since the others need the player anyway.</p>
-        <p class="fine">All sizes are zipped. We tried {websites.all} animations from live websites: {websites.compiled} play without the full engine, and {websites.css} become plain CSS.</p>
+        <p class="fine">All sizes are zipped. We tried {websites.all} animations from live websites: {websites.light} play without the full engine, and {websites.css} become plain CSS.</p>
         <table class="film" style={`--drop:url("${drop.still}")`}>
           <caption>the same page while it loads, on a slow phone</caption>
           <thead><tr><td></td>{film.map((ms) => <th scope="col">{(ms / 1000).toFixed(1)} s</th>)}</tr></thead>
