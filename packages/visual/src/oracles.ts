@@ -106,6 +106,7 @@ export async function renderMissing(
   options: { workers: number; timeoutMs: number; retry: boolean },
 ): Promise<void> {
   const jobs = new Map<string, RenderJob>()
+  const oracle = (ORACLES as readonly string[]).includes(renderer.name)
   const plan = (file: CorpusFile, { size, frames }: Shot) => {
     const outDir = renderDir(renderer, file, size)
     const record = readRecord(outDir)
@@ -113,7 +114,7 @@ export async function renderMissing(
     const known = record?.status === "ok" ? record.frames : []
     if (frames.every((f) => known.includes(f))) return
     const all = [...new Set([...known, ...frames])].sort((a, b) => a - b)
-    jobs.set(outDir, { renderer: renderer.name, path: file.path, inPoint: file.inPoint, size, detail: renderer.detail ?? 1, frames: all, outDir })
+    jobs.set(outDir, { renderer: renderer.name, path: (oracle && file.expected) || file.path, inPoint: file.inPoint, size, detail: renderer.detail ?? 1, frames: all, outDir })
   }
   for (const file of files) {
     plan(file, file.shot)

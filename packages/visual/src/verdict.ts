@@ -173,7 +173,7 @@ function trusted(file: CorpusFile, ink: Record<string, number>, ae: Record<strin
     if (!(o in ink)) return false
     // One that shows nothing where another one shows something doesn't support the file.
     if (anyInk && !ink[o]) return false
-    if (o === "skottie" && SKOTTIE_LACKS.some((f) => file.features.includes(f))) return false
+    if (o === "skottie" && SKOTTIE_LACKS.some((f) => file.features.includes(f) && !(f === EXPRESSION && file.expected))) return false
     return !file.ae || (ae[o] && isClose(ae[o]))
   })
 }

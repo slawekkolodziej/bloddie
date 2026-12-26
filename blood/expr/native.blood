@@ -482,6 +482,7 @@ priv fn local_number(mut s: Script, comp: model.Comp, x: Value, locale: Value, o
     // Where the currency's sign is in `SIGNS`.
     let (sign, sign_end) = (0u64, 0u64)
     let unit = ""
+    let wide_yen = false
     if options.kind() == K_RECORD {
         let style = lookup_name(mut s, options, N_STYLE)
         if style.kind() == K_TEXT && !same_bytes(bytes_of(s, style), "decimal") {
@@ -497,6 +498,7 @@ priv fn local_number(mut s: Script, comp: model.Comp, x: Value, locale: Value, o
                 sign = (i + 3).to_u64()
                 sign_end = std.num.min<u64>(find(SIGNS, " ", i).0.to_u64(), SIGNS.len())
                 least = if is_among(s, code, "JPY KRW") { 0.0 } else { 2.0 }
+                wide_yen = is_among(s, code, "JPY") && is_among(s, two, "ja")
                 most = least
             }
         }
@@ -525,7 +527,7 @@ priv fn local_number(mut s: Script, comp: model.Comp, x: Value, locale: Value, o
 
     let from = s.bytes.len()
     if first == 1 { put_byte(mut s, '-') }
-    if english { put_bytes(mut s, SIGNS[sign..sign_end]) }
+    if english { put_bytes(mut s, if wide_yen { "￥" } else { SIGNS[sign..sign_end] }) }
     for i in first..end {
         let c = byte(bytes_of(s, plain), i)
         if grouped && i > first && i < point && (point - i) % 3 == 0 {

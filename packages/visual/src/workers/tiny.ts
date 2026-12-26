@@ -6,7 +6,7 @@ import { compile, pack } from "../../../tiny/compile.ts"
 import { runtime, together } from "../../../core/src/compiled.ts"
 import playwright, { type Browser } from "playwright"
 import type { RenderJob, RenderResult } from "../oracles.ts"
-import { CORPUS, ensureDir, ROOT } from "../paths.ts"
+import { ensureDir, fileOf, ROOT } from "../paths.ts"
 import { Fatal, serveJobs } from "../pool.ts"
 import { serveStatic } from "../server.ts"
 
@@ -20,7 +20,7 @@ const server = await serveStatic({ "/dist/": dist, "/file/": tmp }, { "/": "<!do
 let browser: Browser | undefined
 
 serveJobs<RenderJob, RenderResult>(async ({ path, size, frames, outDir }) => {
-  const { data, facts } = await compile(join(CORPUS, path)).catch((e: Error) => { throw new Error(`does not fit: ${e.message}`) })
+  const { data, facts } = await compile(fileOf(path)).catch((e: Error) => { throw new Error(`does not fit: ${e.message}`) })
   const { worker, wasm } = runtime(together([{ data, facts }], [wanted]).build)
   writeFileSync(join(tmp, "a.fl"), pack(data))
   browser ??= await playwright[kind].launch()

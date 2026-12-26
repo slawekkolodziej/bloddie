@@ -5,6 +5,10 @@ import { fileURLToPath } from "node:url"
 export const PACKAGE = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 export const ROOT = resolve(PACKAGE, "../..")
 export const CORPUS = join(ROOT, "corpus")
+/** Animations of our own, which are in the repository. In the list their paths start with `made/`. */
+export const MADE = join(PACKAGE, "made")
+
+export const fileOf = (path: string): string => (path.startsWith("made/") ? join(PACKAGE, path) : join(CORPUS, path))
 /** The oracle cache. Point `BLODDIE_REFS` at one folder to share it between copies of the repository. */
 export const REFS = process.env.BLODDIE_REFS ?? join(CORPUS, ".refs")
 /** Everything this package generates per checkout. Git-ignored. */

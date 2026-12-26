@@ -38,7 +38,7 @@ serveJobs<RenderJob, RenderResult>(async ({ renderer, path, inPoint, size, detai
   })
   // The browser can't open archives. The name stays next to the original, where relative images are.
   const plain = path.endsWith(".json") ? path : `${path}.json`
-  if (plain !== path || alone) pages[`/corpus/${plain}`] = JSON.stringify(lottie)
+  if (plain !== path || alone || path.startsWith("made/")) pages[`/corpus/${plain}`] = JSON.stringify(lottie)
   page.on("pageerror", (e) => warnings.add(e.message))
   page.on("crash", () => process.exit(1))
   try {
