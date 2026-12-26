@@ -116,6 +116,7 @@ for (const name of names) {
     })
 
     for (const calm of [false, true]) test(`a tag that a server wrote waits for its own player, whichever comes first${calm ? ', and with less motion for a script' : ''}`, async ({ page }) => {
+      test.skip(name === 'esbuild', 'it writes no pages, so its script brings both')
       if (calm) await page.emulateMedia({ reducedMotion: 'reduce' })
       const { asked, wasm, wrong } = watch(page)
       let late = ''
@@ -204,7 +205,7 @@ for (const name of names) {
         'idle.riv: CSS, 0.2 KB -> 0.2 KB in the page, 1 elements, no player',
         'idle.riv: compiled for the .riv player with its state machine, 0.2 KB -> 0.2 KB, still 0.2 KB; not CSS: a state machine controls it',
         'slide.riv: CSS, 0.1 KB -> 0.2 KB in the page, 1 elements, no player',
-        'slide.riv: compiled for the .riv player, 0.1 KB -> 0.2 KB, still 0.2 KB; not CSS: add "&render=css" to the import for CSS, or "&render=raster" for a compiled file',
+        'slide.riv: compiled for the .riv player, 0.1 KB -> 0.2 KB, still 0.2 KB; not CSS: add "&render=css" to the import for CSS',
       ])
       expect(lines).toEqual([
         'door.riv: compiled for the .riv player with its state machine, 0.2 KB -> 0.3 KB, still 0.2 KB; not CSS: a state machine controls it',

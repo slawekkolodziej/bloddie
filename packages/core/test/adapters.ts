@@ -336,7 +336,8 @@ await Bun.build({ entrypoints: ${JSON.stringify(names.map((page) => `./${page}.h
   write('bunfig.toml', '[serve.static]\nplugins = ["bloddie/bun"]\n')
   write('serve.mjs', `${names.map((page, i) => `import page${i} from './${page}.html'`).join('\n')}
 console.log(Bun.serve({ hostname: '127.0.0.1', port: 0, development: { hmr: process.argv[2] === 'hot' }, routes: { ${names.map((page, i) => `'/${page}.html': page${i}`)} } }).url.href)`)
-  const run = (...args: string[]) => spawn(bunPath(), args, { cwd: root, env: { ...process.env, NO_COLOR: '1' } })
+  // Another tool in this process may have left its own mode.
+  const run = (mode: string, ...args: string[]) => spawn(bunPath(), args, { cwd: root, env: { ...process.env, NO_COLOR: '1', NODE_ENV: mode } })
   const hear = (it: ChildProcess, heard: (said: string) => void) => {
     let said = ''
     for (const stream of [it.stdout!, it.stderr!]) stream.on('data', (part) => heard((said += part)))
@@ -345,14 +346,14 @@ console.log(Bun.serve({ hostname: '127.0.0.1', port: 0, development: { hmr: proc
     name: 'bun', files: root, path: (page) => `${page}.html`,
     build: () =>
       new Promise((done, fail) => {
-        const it = run('build.mjs')
+        const it = run('production', 'build.mjs')
         let all = ''
         hear(it, (said) => (all = said))
         it.on('close', (code) => (code ? fail(new Error(all)) : done({ folder: `${root}dist/`, said: all })))
       }),
     dev: (hot) =>
       new Promise((done, fail) => {
-        const it = run('serve.mjs', hot ? 'hot' : '')
+        const it = run('development', 'serve.mjs', hot ? 'hot' : '')
         hear(it, (said) => {
           const url = /http:\S+/.exec(said)?.[0]
           if (url) done({ url, close: async () => it.kill() })
