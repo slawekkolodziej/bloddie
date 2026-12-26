@@ -48,6 +48,8 @@ pub struct Rig {
     priv next: u64
     /// It waits for the other animation.
     priv waits: bool
+    /// What is to be done follows from the end of a loop, so it begins right there.
+    priv ended: bool
     /// While it blends: what undoes that, the player to go on with, and where.
     priv tween: Option<eval.Tween>
     priv player: Option<playback.Player>
@@ -101,7 +103,7 @@ priv fn open_rig(name: [u8], archive: [u8], mut out: [u8]) -> i32 {
     for g in plan.guards { if g.left == .Elapsed || g.right == .Elapsed { cues |= TIMED } }
     let runner = machine.Runner.new(plan)
     let rig = Rig {
-        plan: move plan, runner: move runner, here, next: 0, waits: false, tween: .None, player: .None, target: 0.0
+        plan: move plan, runner: move runner, here, next: 0, waits: false, ended: false, tween: .None, player: .None, target: 0.0
         theme: machine.NONE, background: 0, calm: false
     }
     match move std.hot.try_box_new_shared_with_key<Kept>(Kept { rig: .Some(Box.new(move rig)) }, RIG) {
@@ -115,6 +117,7 @@ priv fn open_rig(name: [u8], archive: [u8], mut out: [u8]) -> i32 {
 
 /// Every call but those that make and free one.
 priv fn work(h: u64, id: u32, mut r: Rig, op: u32, a: f32, b: f32, name: [u8], value: [u8], mut out: [u8]) -> i32 {
+    if op != OBEY { r.ended = false }
     match op {
         READ => {
             let n = r.runner.said.len()
@@ -148,7 +151,8 @@ priv fn work(h: u64, id: u32, mut r: Rig, op: u32, a: f32, b: f32, name: [u8], v
                 reset(mut anim[0])
             } else if op == ENDED {
                 let bits = a.to_u32()
-                if r.tween is .None { r.runner.ended(r.plan, bits & playback.LOOPED != 0, bits & playback.COMPLETED != 0) }
+                r.ended = r.tween is .None
+                if r.ended { r.runner.ended(r.plan, bits & playback.LOOPED != 0, bits & playback.COMPLETED != 0) }
                 else if bits & playback.COMPLETED != 0 { r.finish(mut anim[0], true) }
             } else if op == TAKE_OVER {
                 // Whatever is there now is what was asked for, or the machine would ask for it for ever.
@@ -230,6 +234,8 @@ priv fn reset(mut a: Anim) {
 /// Carries out what the machine has ordered.
 priv fn Rig.obey(mut r: Rig, mut a: Anim, modules: u32) {
     a.dirty = true
+    let trace = a.player.trace(r.ended)
+    r.ended = false
     while r.next < r.runner.orders.len() {
         let order = r.runner.orders[r.next]
         match order {
@@ -243,12 +249,11 @@ priv fn Rig.obey(mut r: Rig, mut a: Anim, modules: u32) {
                     return
                 }
                 r.enter(mut a, s)
+                a.player.follow(trace)
             }
             .Blend { transition } => r.blend(mut a, r.plan.transitions[transition], modules)
-            .Frame { x } => { if r.tween is .None { let _ = a.player.command(SEEK, x, 0.0) } }
-            .Progress { x } => {
-                if r.tween is .None { let _ = a.player.command(SEEK, a.comp.in_point + (a.comp.out_point - a.comp.in_point) * x * 0.01, 0.0) }
-            }
+            .Frame { x } => r.seek(mut a, x, trace)
+            .Progress { x } => r.seek(mut a, a.comp.in_point + (a.comp.out_point - a.comp.in_point) * x * 0.01, trace)
             .Theme { word } => {
                 r.theme = word
                 if r.tween is .None { r.dress(mut a) }
@@ -258,6 +263,12 @@ priv fn Rig.obey(mut r: Rig, mut a: Anim, modules: u32) {
     }
     r.runner.orders.clear()
     r.next = 0
+}
+
+priv fn Rig.seek(r: Rig, mut a: Anim, frame: f32, trace: playback.Trace) {
+    if r.tween is .Some(_) { return }
+    let _ = a.player.command(SEEK, frame, 0.0)
+    a.player.follow(trace)
 }
 
 priv fn Rig.tell_number(mut r: Rig, kind: u32, x: u32) {
@@ -325,6 +336,8 @@ priv fn Rig.finish(mut r: Rig, mut a: Anim, enters: bool) {
     // The state's segment may be another one, and keeps a frame that is in it.
     let _ = p.command(6, 0.0, 0.0)
     let _ = p.command(SEEK, r.target, 0.0)
+    // The time since then was not its own.
+    let _ = p.command(playback.PAUSE, 0.0, 0.0)
     a.player = move p
     a.change()
     r.dress(mut a)
