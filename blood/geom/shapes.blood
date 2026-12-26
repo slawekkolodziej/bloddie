@@ -95,7 +95,7 @@ pub fn Path.add_star(mut p: Path, s: Star) {
 @inline
 priv fn Star.vertex(s: Star, angle: f32, outer: bool) -> Vec2 {
     let r = if outer { s.outer } else { s.inner }
-    let (sin, cos) = angle.sin_cos()
+    let (sin, cos) = sin_cos(angle)
     vec2(s.center.x + r * cos, s.center.y + r * sin)
 }
 
@@ -103,6 +103,6 @@ priv fn Star.vertex(s: Star, angle: f32, outer: bool) -> Vec2 {
 @inline
 priv fn Star.handle(s: Star, angle: f32, outer: bool, share: f32) -> Vec2 {
     let k = if outer { s.outer * s.outer_round } else { s.inner * s.inner_round }
-    let (sin, cos) = angle.sin_cos()
+    let (sin, cos) = sin_cos(angle)
     vec2(-sin, cos).scale(k * share)
 }

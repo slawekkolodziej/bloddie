@@ -435,7 +435,7 @@ priv fn ball(mut c: Chain, a: Args, size: geom.Vec2, mut out: dlist.List) {
     let center = a.point(7)
     let side = a.or(8, 1.0)
     let light = geom.clamp(a.num(10) * 0.01, 0.0, 10.0)
-    let z = (geom.clamp(a.num(12) * 0.01, -1.0, 1.0) * std.f32.PI * 0.5).sin_cos().0
+    let z = geom.sin_cos(geom.clamp(a.num(12) * 0.01, -1.0, 1.0) * std.f32.PI * 0.5).0
     let t = a.turn(13, 0.0)
     let k = geom.max(1.0 - z * z, 0.0).sqrt()
     let color = a.color(11)

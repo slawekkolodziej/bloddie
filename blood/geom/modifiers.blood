@@ -126,7 +126,7 @@ priv struct Warp { mid: Vec2, scale: f32, turn: f32, far: f32 }
 priv fn Warp.place(w: Warp, p: Vec2) -> Vec2 {
     let d = p.sub(w.mid).scale(w.scale)
     if w.turn == 0.0 || !(w.far > 0.0) { return w.mid.add(d) }
-    let (sin, cos) = (w.turn * (1.0 - d.len() / w.far)).sin_cos()
+    let (sin, cos) = sin_cos(w.turn * (1.0 - d.len() / w.far))
     w.mid.add(vec2(d.x * cos - d.y * sin, d.x * sin + d.y * cos))
 }
 

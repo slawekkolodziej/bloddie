@@ -20,6 +20,7 @@ pub fn needs(comp: model.Comp) -> u32 {
         m |= blend_needs(l.blend)
         if l.kind is .Text { .. } { m |= dlist.TEXT }
         if is_deep(l) { m |= dlist.SHAPES }
+        if l.kind is .Camera { .. } { m |= dlist.WARP }
         if l.styles.len > 0 { m |= dlist.FX }
     }
     // Of all style parameters only a gradient has a `kind`, and bodymovin leaves its gradients out.

@@ -7,7 +7,7 @@ export const FX = 2
 export const TEXT = 4
 /** Archives and compressed files. */
 export const ZIP = 8
-/** Rare effects: wipes, strokes along masks, gradients and those that move pixels. */
+/** Rare effects: wipes, strokes along masks, gradients and those that move pixels, and layers in perspective. */
 export const WARP = 16
 /** After Effects expressions. */
 export const EXPR = 32

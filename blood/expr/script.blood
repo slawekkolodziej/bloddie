@@ -86,6 +86,8 @@ pub struct Script {
     priv lists_of: Vec<model.Span>
 
     priv outs: Vec<Out>
+    /// What the host has measured; see [[measured]].
+    priv inks: Vec<u32>
     /// Where the result of each expression goes; see show.blood.
     priv spots: Vec<Spot>
     /// The names after these are texts of the frame.
@@ -120,7 +122,7 @@ pub fn Script.new() -> Script {
         stack: [], cells: [], lists: [], bytes: [], scopes: [], frames: [], handlers: [], refs: [], kept_refs: 0
         thrown: number(0.0), fault: .None, fuel: 0, depth: 0
         comp_of: [], home: [], above: [], layer_with: [], owner: [], wanted: [], sites: [], lists_of: []
-        outs: [], spots: [], kept_names: 0, held: []
+        outs: [], inks: [], spots: [], kept_names: 0, held: []
         turn: 0, root_at: 0.0, here: 0, here_at: 0.0, clocks: [], site: 0, layer: 0, time: 0.0, now: 0.0, moves: false, seed: 0, seeded: false
     }
 }
