@@ -5,7 +5,7 @@ namespace machine
 
 pub const NONE: u32 = model.NONE
 
-@derive(Copy, Eq, Show) @repr(u8) pub enum Type { Number, Flag, Text, Event }
+@derive(Copy, Eq, Show, std.EnumTag) @repr(u8) pub enum Type { Number, Flag, Text, Event }
 
 /// `text` indexes `Plan.names`. A flag is 0 or 1 in `number`.
 @derive(Copy, Eq, Show)
@@ -84,12 +84,16 @@ pub struct Plan {
     pub actions: Vec<Action>
     pub inputs: Vec<Input>
     pub interactions: Vec<Interaction>
+    /// Different layers in there.
+    pub layers: u32
+    /// Interactions with more layers than there may be were left out.
+    pub cut: bool
 }
 
 pub fn Plan.new() -> Plan {
     Plan {
         names: model.Strings.new(), initial: NONE, global: NONE
-        states: [], transitions: [], guards: [], actions: [], inputs: [], interactions: []
+        states: [], transitions: [], guards: [], actions: [], inputs: [], interactions: [], layers: 0, cut: false
     }
 }
 

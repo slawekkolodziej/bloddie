@@ -80,6 +80,8 @@ const say = (text: string) => {
   clearTimeout(read)
   read = setTimeout(hide, 2000 + text.length * 60) as unknown as number
 }
+/** Keys and screen readers go on from here. On a button Safari would draw a line around it, also for a finger. */
+const rest = () => by('title').focus({ preventScroll: true })
 const WHO = ['Boom.', 'Not on the list.', 'Came anyway.', 'On holiday.']
 const known = new Set<number>()
 /** What the page has to do with what the files tell. */
@@ -90,7 +92,7 @@ const does: Record<string, () => void> = {
     tell('covered')
     classList.add('on', 'in', 'deep')
     say('You are in.')
-    by('out').focus({ preventScroll: true })
+    rest()
   },
   inside: () => say('Go ahead, tap them. Rhythm is in their blood.'),
   sleep: () => say('Falling asleep.'),
@@ -141,7 +143,7 @@ Promise.all([vessel, ...four].map(loaded)).then(() => {
 
 const leave = () => door.player?.stateMachineFireEvent('leave')
 by('out').onclick = leave
-clear.onclick = () => { looper?.clear(); by('out').focus({ preventScroll: true }); say('Forgotten.') }
+clear.onclick = () => { looper?.clear(); rest(); say('Forgotten.') }
 addEventListener('keydown', ({ key, repeat, timeStamp }) => {
   if (key === 'Escape') leave()
   if (!repeat && key >= '1' && key <= '4') tap(Number(key) - 1, timeStamp)

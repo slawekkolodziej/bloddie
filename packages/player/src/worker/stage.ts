@@ -308,16 +308,16 @@ export class Stage {
 
   #advance(animation: Animation, now: number) {
     const { frame, loops, dirty, listens } = animation
-    const moves = animation.next || (animation.playing && this.#active(animation))
     let bits = 0
     animation.changed = dirty
     if (animation.next) bits = animation.show()
     else {
-      if (moves) bits = animation.tick(now)
+      // What stands still only says where, since that may be another frame.
+      if (!animation.playing || this.#active(animation)) bits = animation.tick(now)
       if (bits & Tick.Draw || dirty) bits = (bits & ~Tick.Draw) | (animation.draw() ? Tick.Draw : 0)
     }
     if (ENGINE && bits & (Tick.Looped | Tick.Completed) && animation.machine) bits = animation.machine.played(bits)
-    if (moves && listens & Listen.Frame && animation.frame !== frame) this.#emit(animation, 'frame', animation.frame)
+    if (listens & Listen.Frame && animation.frame !== frame) this.#emit(animation, 'frame', animation.frame)
     if (listens & Listen.Loop && bits & Tick.Looped && animation.loops !== loops) this.#emit(animation, 'loop', animation.loops)
     if (bits & Tick.Draw) this.#renders++
     if (bits & Tick.Completed) this.#emit(animation, 'complete', undefined)

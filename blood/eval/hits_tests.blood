@@ -1,0 +1,49 @@
+namespace eval
+
+/// Which of the layers 1 to 4 are at `x`, `y`.
+priv fn hit(mut c: model.Comp, x: f32, y: f32) -> str {
+    let ev = Evaluator.new()
+    std.text.join([ "$n" for n in ev.under(mut c, 0.0, geom.IDENTITY, [1, 2, 3, 4], geom.vec2(x, y)) ], " ")
+}
+
+/// Layer `name`, a square of 20 whose corner is at `x`, 0, filled as opaque as `percent` says, or without a fill.
+priv fn mk_place(mut c: model.Comp, name: u32, x: f32, percent: Option<f32>) -> model.Layer {
+    let pos = mk_vec(mut c, x, 0.0)
+    let transform = mk_tr(mut c, model.Transform { pos, ..mk_transform() })
+    let (center, size) = (mk_vec(mut c, 10.0, 10.0), mk_vec(mut c, 20.0, 20.0))
+    let kinds: Vec<model.ShapeKind> = [.Rect { center, size, round: model.Prop.absent(), reversed: false }]
+    if percent is .Some(p) {
+        let (color, opacity) = (mk_vec(mut c, 1.0, 0.0), mk_num(mut c, p))
+        kinds.push(.Fill { color, opacity, rule: .NonZero, blend: 0 })
+    }
+    let at = c.shapes.len().to_u32()
+    for kind in kinds { c.shapes.push(model.Shape { kind, name: 0, hidden: false }) }
+    model.Layer { name, transform, ..mk_layer(mut c, .Shape { items: model.Span { at, len: kinds.len().to_u32() } }) }
+}
+
+test "a shape that nobody sees is a place to click, whether its fill is transparent or missing" {
+    let c = mk_comp()
+    let _ = mk_list(mut c, [mk_place(mut c, 1, 0.0, .Some(100.0)), mk_place(mut c, 2, 30.0, .Some(0.0)), mk_place(mut c, 3, 60.0, .None)])
+    for (x, on) in [(10.0f32, "1"), (25.0, ""), (40.0, "2"), (55.0, ""), (70.0, "3"), (85.0, "")] { assert hit(mut c, x, 10.0) == on }
+    assert hit(mut c, 40.0, 25.0) == ""
+}
+
+test "a layer is no place to click where it is transparent itself, hidden, or not there at that time" {
+    let c = mk_comp()
+    let faded = mk_faded(mut c, mk_place(mut c, 1, 0.0, .Some(100.0)), 0.0)
+    let hidden = model.Layer { hidden: true, ..mk_place(mut c, 2, 0.0, .Some(100.0)) }
+    let late = model.Layer { in_point: 5.0, ..mk_place(mut c, 3, 0.0, .Some(100.0)) }
+    let _ = mk_list(mut c, [faded, hidden, late])
+    assert hit(mut c, 10.0, 10.0) == ""
+}
+
+test "the box of a composition goes around the shapes in it that nobody sees as well, wherever it is" {
+    let c = mk_comp()
+    let (pos, scale) = (mk_vec(mut c, 0.0, 40.0), mk_vec(mut c, 50.0, 50.0))
+    let transform = mk_tr(mut c, model.Transform { pos, scale, ..mk_transform() })
+    let nest = model.Layer { name: 4, transform, ..mk_layer(mut c, .Precomp { comp: 1, width: 100.0, height: 100.0, remap: model.Prop.absent() }) }
+    let _ = mk_list(mut c, [nest])
+    let gone = mk_faded(mut c, mk_place(mut c, 1, 0.0, .Some(100.0)), 0.0)
+    let _ = mk_list(mut c, [gone, mk_place(mut c, 2, 20.0, .Some(0.0)), mk_place(mut c, 3, 60.0, .None)])
+    for (x, on) in [(5.0f32, ""), (15.0, "4 2"), (25.0, "4"), (35.0, "4 3"), (45.0, "")] { assert hit(mut c, x, 45.0) == on }
+}

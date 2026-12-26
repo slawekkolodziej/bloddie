@@ -3,10 +3,11 @@
 /// it is in. So is what refers to something that is not there.
 namespace parse
 
-/// Real ones have a few kilobytes.
-priv const MAX_MACHINE: u64 = 1 << 20
-/// States, and inputs.
-priv const MAX_NAMED: u64 = 1000
+/// The text of one, and with that the memory for it and the time to read it, which grow no faster. A score of music with
+/// a state for each of its 1,100 notes has 350 KB, all others have a few. What one event may take is up to the runner.
+priv const MAX_MACHINE: u64 = 8 << 20
+/// Layers that the pointer can be on, because each is looked for whenever it moves.
+priv const MAX_LAYERS: u32 = 256
 /// Milliseconds; nobody waits longer for a transition.
 priv const MAX_BLEND: f32 = 600_000.0
 
@@ -45,7 +46,7 @@ pub fn read_machine(json: [u8]) -> machine.Plan fails { Error } {
     let p = machine.Plan.new()
     let v = get(l, ROOT, K_INPUTS)
     let i = items(l, v)
-    while i != 0 && p.inputs.len() < MAX_NAMED {
+    while i != 0 {
         input(mut l, mut p, i)
         i = after(l, v, i)
     }
@@ -53,7 +54,7 @@ pub fn read_machine(json: [u8]) -> machine.Plan fails { Error } {
     let nodes: Vec<u32> = []
     let v = get(l, ROOT, K_STATES)
     let i = items(l, v)
-    while i != 0 && nodes.len() < MAX_NAMED {
+    while i != 0 {
         let kind = word(l, get(l, i, K_TYPE))
         if kind == K_PLAYBACK_STATE || kind == K_GLOBAL_STATE {
             state(mut l, mut p, i, kind == K_GLOBAL_STATE)
@@ -73,9 +74,31 @@ pub fn read_machine(json: [u8]) -> machine.Plan fails { Error } {
         interaction(mut l, mut p, i)
         i = after(l, v, i)
     }
-    p.initial = state_named(mut l, p, get(l, ROOT, K_INITIAL))
+    p.initial = state_named(mut l, get(l, ROOT, K_INITIAL))
     std.mem.swap(mut p.names, mut l.c.names)
     p
+}
+
+// What the names stand for is in `Loader.defs`, which nothing else needs here. There are thousands of both in a score, so
+// looking through all of them each time would take seconds.
+/// Entries for each name: the input of each type, the state, and whether the pointer can be on a layer of that name.
+priv const KINDS: u32 = 6
+priv const A_STATE: u32 = 4
+priv const A_LAYER: u32 = 5
+
+/// Remembers what the name stands for. The first one with it counts.
+@cold @overflow(wrap)
+priv fn define(mut l: Loader, name: u32, kind: u32, index: u64) {
+    let at = name * KINDS + kind
+    while l.defs.len() <= at.to_u64() { put(mut l.defs, 0) }
+    if l.defs[at] == 0 { l.defs[at] = index.to_u32() + 1 }
+}
+
+/// Its index, or `NONE`.
+@cold @overflow(wrap)
+priv fn defined(l: Loader, name: u32, kind: u32) -> u32 {
+    let at = name * KINDS + kind
+    if name != 0 && at.to_u64() < l.defs.len() { l.defs[at] - 1 } else { machine.NONE }
 }
 
 @cold
@@ -85,6 +108,7 @@ priv fn input(mut l: Loader, mut p: machine.Plan, v: u32) {
     let value = get(l, v, K_VALUE)
     // The names that start with @ belong to the player.
     if kind is .Some(kind) && name != 0 && l.c.names.at(name)[0] != '@' {
+        define(mut l, name, kind.tag().to_u32(), p.inputs.len())
         put(mut p.inputs, machine.Input { name, type: kind, number: num(l, value, 0.0), text: if kind == .Text { id_name(mut l, value) } else { 0 } })
     }
 }
@@ -101,21 +125,22 @@ priv fn type_of(word: u32) -> Option<machine.Type> {
 
 /// The input with this name and type, or `NONE`; also one with another type than event for `.None`.
 @cold @overflow(wrap)
-priv fn input_named(l: Loader, p: machine.Plan, name: [u8], kind: Option<machine.Type>) -> u32 {
-    for i in 0..p.inputs.len().to_u32() {
-        let own = p.inputs[i]
-        let fits = if kind is .Some(k) { own.type == k } else { own.type != .Event }
-        if fits && l.c.names.is(own.name, name) { return i }
+priv fn input_named(mut l: Loader, name: [u8], kind: Option<machine.Type>) -> u32 {
+    for c in name { put(mut l.c.names.bytes, c) }
+    let name = intern(mut l)
+    if kind is .Some(k) { return defined(l, name, k.tag().to_u32()) }
+    for k in [machine.Type.Number, .Flag, .Text] {
+        let index = defined(l, name, k.tag().to_u32())
+        if index != machine.NONE { return index }
     }
     machine.NONE
 }
 
 /// The state whose name is at `v`, or `NONE`.
-@cold @overflow(wrap)
-priv fn state_named(mut l: Loader, p: machine.Plan, v: u32) -> u32 {
+@cold
+priv fn state_named(mut l: Loader, v: u32) -> u32 {
     let name = id_name(mut l, v)
-    for i in 0..p.states.len().to_u32() { if name != 0 && p.states[i].name == name { return i } }
-    machine.NONE
+    defined(l, name, A_STATE)
 }
 
 /// All of a state but its lists.
@@ -125,8 +150,10 @@ priv fn state(mut l: Loader, mut p: machine.Plan, v: u32, everywhere: bool) {
     let mode = word(l, get(l, v, K_MODE))
     let speed = num(l, get(l, v, K_SPEED), 1.0)
     let none = model.Span { at: 0, len: 0 }
+    let own = name(mut l, v, K_NAME)
+    define(mut l, own, A_STATE, p.states.len())
     put(mut p.states, machine.State {
-        name: name(mut l, v, K_NAME)
+        name: own
         everywhere
         animation: name(mut l, v, K_ANIMATION)
         loops: if flag(l, get(l, v, K_LOOP)) { clamp(num(l, get(l, v, K_LOOP_COUNT), 0.0), 0.0, 1.0e6).to_u32() } else { 1 }
@@ -155,14 +182,14 @@ priv fn transitions(mut l: Loader, mut p: machine.Plan, list: u32) -> model.Span
 @cold @overflow(wrap)
 priv fn transition(mut l: Loader, mut p: machine.Plan, v: u32) {
     let kind = word(l, get(l, v, K_TYPE))
-    let to = state_named(mut l, p, get(l, v, K_TO_STATE))
+    let to = state_named(mut l, get(l, v, K_TO_STATE))
     if kind != K_TRANSITION && kind != K_TWEENED || to == machine.NONE { return }
     let at = p.guards.len()
     let by_event = false
     let list = get(l, v, K_GUARDS)
     let i = items(l, list)
     while i != 0 {
-        let .Some(g) = guard(mut l, p, i) else {
+        let .Some(g) = guard(mut l, i) else {
             p.guards.truncate(at)
             return
         }
@@ -181,9 +208,9 @@ priv fn transition(mut l: Loader, mut p: machine.Plan, v: u32) {
 
 /// `.None` for one that says something unknown.
 @cold
-priv fn guard(mut l: Loader, p: machine.Plan, v: u32) -> Option<machine.Guard> {
+priv fn guard(mut l: Loader, v: u32) -> Option<machine.Guard> {
     let .Some(kind) = type_of(word(l, get(l, v, K_TYPE))) else { return .None }
-    let left = reference(l, p, text(l, get(l, v, K_INPUT_NAME)), kind)
+    let left = reference(mut l, text(l, get(l, v, K_INPUT_NAME)), kind)
     if kind == .Event { return .Some(machine.Guard { type: kind, left, how: .Equal, right: .Missing }) }
     let w = word(l, get(l, v, K_CONDITION_TYPE))
     let how: machine.Compare = if w == K_EQUAL || w == K_EQUALS { .Equal }
@@ -193,26 +220,26 @@ priv fn guard(mut l: Loader, p: machine.Plan, v: u32) -> Option<machine.Guard> {
         else if w == K_LESS { .Less }
         else if w == K_LESS_OR_EQUAL { .LessOrEqual }
         else { return .None }
-    .Some(machine.Guard { type: kind, left, how, right: operand(mut l, p, get(l, v, K_COMPARE_TO), kind) })
+    .Some(machine.Guard { type: kind, left, how, right: operand(mut l, get(l, v, K_COMPARE_TO), kind) })
 }
 
 /// The input of that name, for something of that type.
 @cold
-priv fn reference(l: Loader, p: machine.Plan, name: Vec<u8>, kind: machine.Type) -> machine.Operand {
+priv fn reference(mut l: Loader, name: Vec<u8>, kind: machine.Type) -> machine.Operand {
     if kind == .Number && equal(name, "@elapsedTime") { return .Elapsed }
-    let index = input_named(l, p, name, .Some(kind))
+    let index = input_named(mut l, name, .Some(kind))
     if index == machine.NONE { .Unknown } else { .Input { index } }
 }
 
 /// A value of that type, or `$` and the name of an input that has one.
 @cold
-priv fn operand(mut l: Loader, p: machine.Plan, v: u32, kind: machine.Type) -> machine.Operand {
+priv fn operand(mut l: Loader, v: u32, kind: machine.Type) -> machine.Operand {
     let c = first(l, v)
     if v == 0 || c == 'n' { return .Missing }
     if c == '"' {
         let s = text(l, v)
         let named = !s.is_empty() && s[0] == '$'
-        let found = if named { reference(l, p, copy(s.view_of()[1..]), kind) } else if kind == .Text { machine.Operand.Unknown } else { reference(l, p, s, kind) }
+        let found = if named { reference(mut l, copy(s.view_of()[1..]), kind) } else if kind == .Text { machine.Operand.Unknown } else { reference(mut l, s, kind) }
         return if found == .Unknown && kind == .Text { .Text { text: id_name(mut l, v) } } else { found }
     }
     if kind == .Text || (c == 't' || c == 'f') != (kind == .Flag) { return .Unknown }
@@ -224,14 +251,14 @@ priv fn actions(mut l: Loader, mut p: machine.Plan, list: u32) -> model.Span {
     let at = p.actions.len().to_u32()
     let i = items(l, list)
     while i != 0 {
-        if action(mut l, p, i) is .Some(a) { put(mut p.actions, a) }
+        if action(mut l, i) is .Some(a) { put(mut p.actions, a) }
         i = after(l, list, i)
     }
     model.Span { at, len: p.actions.len().to_u32() - at }
 }
 
 @cold
-priv fn action(mut l: Loader, p: machine.Plan, v: u32) -> Option<machine.Action> {
+priv fn action(mut l: Loader, v: u32) -> Option<machine.Action> {
     let w = word(l, get(l, v, K_TYPE))
     // What it does, to an input of which type if any, and with a value of which type.
     let (kind, on, of): (machine.Do, Option<machine.Type>, machine.Type) =
@@ -255,14 +282,14 @@ priv fn action(mut l: Loader, p: machine.Plan, v: u32) -> Option<machine.Action>
         else { return .None }
     let input: u32 = machine.NONE
     if on is .Some(_) || kind == .Reset {
-        input = input_named(l, p, text(l, get(l, v, K_INPUT_NAME)), on)
+        input = input_named(mut l, text(l, get(l, v, K_INPUT_NAME)), on)
         if input == machine.NONE { return .None }
     }
     let ranged = kind == .Clamp || kind == .Random
     let first = if kind == .OpenUrl { K_URL } else if ranged { K_MIN } else { K_VALUE }
-    let a = if kind == .Tell { machine.Operand.Text { text: id_name(mut l, get(l, v, first)) } } else { operand(mut l, p, get(l, v, first), of) }
+    let a = if kind == .Tell { machine.Operand.Text { text: id_name(mut l, get(l, v, first)) } } else { operand(mut l, get(l, v, first), of) }
     if kind == .Set && a == .Missing { a = if of == .Text { .Text { text: 0 } } else { .Number { x: if of == .Flag { 1.0 } else { 0.0 } } } }
-    let b = operand(mut l, p, get(l, v, if ranged { K_MAX } else { K_TARGET }), of)
+    let b = operand(mut l, get(l, v, if ranged { K_MAX } else { K_TARGET }), of)
     .Some(machine.Action { kind, input, a, b, whole: flag(l, get(l, v, K_INTEGER)) })
 }
 
@@ -278,7 +305,15 @@ priv fn interaction(mut l: Loader, mut p: machine.Plan, v: u32) {
         else if w == K_ON_COMPLETE { .Complete }
         else if w == K_ON_LOOP_COMPLETE { .Loop }
         else { return }
-    let on = if cue == .Complete || cue == .Loop { state_named(mut l, p, get(l, v, K_STATE_NAME)) } else { name(mut l, v, K_LAYER_NAME) }
+    let on = if cue == .Complete || cue == .Loop { state_named(mut l, get(l, v, K_STATE_NAME)) } else { name(mut l, v, K_LAYER_NAME) }
+    if on != 0 && cue != .Complete && cue != .Loop && defined(l, on, A_LAYER) == machine.NONE {
+        if p.layers == MAX_LAYERS {
+            p.cut = true
+            return
+        }
+        p.layers += 1
+        define(mut l, on, A_LAYER, 0)
+    }
     let actions = actions(mut l, mut p, get(l, v, K_ACTIONS))
     if on != machine.NONE { put(mut p.interactions, machine.Interaction { cue, on, actions }) }
 }

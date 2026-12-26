@@ -164,11 +164,14 @@ They have the names and details of dotlottie-web. Without a listener, no message
 - **Again**: a state that is entered while it plays goes on, as in dotlottie-web. For a drum pad, or anything else that has to begin again with every press, let it say where:
   `"entryActions": [{ "type": "SetFrame", "value": 60 }]`, with the first frame of its segment.
 - **On time**: what an event begins has begun when the page fired it, however long the way to the worker took. So a sound that starts a tenth of a second into its state is heard exactly a tenth of a second after `stateMachineFireEvent`, which is how to play in time with something else.
-- **Clicks** and the pointer count on a layer where its box is, turned as the layer is. Masks and holes in it do not matter.
+- **Clicks** and the pointer count on a layer where its box is, turned as the layer is. Masks and holes in it do not matter, nor do shapes without a
+  fill or with a transparent one: those make a place to click. A layer that is hidden or transparent itself, or not on at that time, gets none.
 - **Less motion**: machines run for who wants that, too, but states that loop for ever stand still on their first frame.
 - **Out of sight** nothing happens, and time for the machine stands still.
 - A blend from one state to the next moves points, colors and sizes from where they are to where the next state begins. As the specification
-  has it, nothing else counts until that is over: dotlottie-web follows a change of mind in the middle.
+  has it, nothing else counts until that is over: dotlottie-web follows a change of mind in the middle. Meanwhile it is on no frame, so there are
+  no `frame` events; the next one is where the state begins.
+- A machine may have 8 MB of text, which is enough for tens of thousands of states, and listen to the pointer on 256 layers. With more layers, the rest does nothing and `info.warnings` says so.
 - Exit actions also run where a global state leads on, which the specification has and dotlottie-web leaves out.
 - State machines of dotLottie version 1 are not supported. dotlottie-web has dropped them, too.
 - With a [plugin](../vite), a file whose machine is used gets the engine; the report of the build says so.

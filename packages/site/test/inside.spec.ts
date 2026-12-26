@@ -66,6 +66,8 @@ test('holding the drop leads inside, where everybody can be poked and heard, and
   const { frame, been, level } = await visit(page)
   await page.mouse.up()
   await been('inside: still')
+  // Keys work at once, and yet nobody sees a line around a button without having used Tab.
+  expect(await frame.evaluate(() => [document.activeElement!.id, document.querySelectorAll('button:focus-visible').length])).toEqual(['title', 0])
   // All in one moment, and each one answers by itself.
   for (const who of four) {
     const { x, y, width } = (await frame.locator(`[state-machine=${who}]`).boundingBox())!
@@ -353,7 +355,10 @@ test('it works with the keyboard alone', async ({ page }) => {
   const { frame, been } = await visit(page)
   await been('inside: still')
   await page.keyboard.up('b')
-  await expect(frame.locator('#out')).toBeFocused()
+  await expect(frame.locator('#title')).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(frame.locator('#mute')).toBeFocused()
+  await expect(frame.locator('#mute')).toHaveCSS('outline-style', 'solid')
   await frame.getByRole('button', { name: 'the drum' }).focus()
   await page.keyboard.press('Enter')
   await been('red: play')

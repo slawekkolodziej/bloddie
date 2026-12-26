@@ -105,6 +105,24 @@ test('seek, segments, markers and speed', async ({ stand, page }) => {
   expect(await stand.frame()).toBe(10)
 })
 
+test('what stands still says on which frame it was put', async ({ stand, page }) => {
+  await stand.open()
+  await stand.add({ src: file({ op: 200 }) })
+  await stand.waitFor('ready')
+  await page.evaluate(() => window.players[0]!.on('frame', (frame) => window.events.push([0, 'frame', frame])))
+  const said = async () => (await stand.events('frame')).map(([, , frame]) => frame)
+  await page.evaluate(() => window.players[0]!.seek(77))
+  await expect.poll(said).toEqual([77])
+  await page.evaluate(() => window.players[0]!.setSegment([120, 121]))
+  await expect.poll(said).toEqual([77, 120])
+  // It is there already.
+  await page.evaluate(() => (window.players[0]!.pause(), window.players[0]!.seek(120)))
+  await page.waitForTimeout(200)
+  expect(await said()).toEqual([77, 120])
+  await page.evaluate(() => (window.players[0]!.setSegment(null), window.players[0]!.stop()))
+  await expect.poll(async () => (await said()).at(-1)).toBe(0)
+})
+
 test('frame events cost messages only while somebody listens', async ({ stand, page }) => {
   await stand.open()
   await stand.add({ src: file(), autoplay: true, loop: true })
