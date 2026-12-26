@@ -44,8 +44,9 @@ expressions that are left keep their keyframes in that frame.
   parameters, closures, `this`, all operators, all loops, `switch`, `try`, `throw`, lists, records, getters and setters,
   template strings, destructuring, spread, regular expressions, and classes with fields, static members and `extends`.
   Besides that, the methods of `Math`, `Object`, strings, arrays and numbers that expressions use.
-- **Numbers as text**: `toLocaleString` with decimals, grouping, `percent` and six currencies, in the marks of about 30
-  languages. Without a language it is English, wherever it runs. What it doesn't know (`compact`, other currencies) fails.
+- **Numbers as text**: `toLocaleString` with decimals, grouping, `percent` and six currencies. 22 languages have their
+  own marks; all others get a space and a comma, right for Russian, Czech or Swedish, but not for Arabic or Swiss German.
+  Without a language it is English, wherever it runs. Other currencies fail.
 - **Objects**: what lottie-web's interfaces have (compositions, layers, transforms, effects, masks, texts, shape
   groups and paths), by name, number, match name or member. Besides those: `sourceRectAtTime`, `key`, `nearestKey`,
   `smooth`, `loopIn` and `loopOut` with their durations, `wiggle`, `noise`, `toComp` and its relatives, `createPath`.

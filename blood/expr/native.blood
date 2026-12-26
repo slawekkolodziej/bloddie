@@ -464,44 +464,70 @@ priv fn in_radix(b: [u8], radix: f64) -> f64 {
     if !any { std.f64.NAN } else if minus { -x } else { x }
 }
 
-/// The currencies with a sign of their own.
-priv const SIGNS: str = "USD$$ EUR€ GBP£ JPY¥ KRW₩ INR₹"
+// How a language writes numbers: with a comma and a point, or with a point and a comma. All others have a space and a comma.
+priv const M_ENGLISH: u32 = 1
+priv const M_GERMAN: u32 = 2
+// The space is a narrow one.
+priv const M_NARROW: u32 = 4
+// Four digits are not grouped.
+priv const M_FOUR: u32 = 8
+// No space before `%`.
+priv const M_TIGHT: u32 = 16
+// Its currencies and percents are not known.
+priv const M_PLAIN: u32 = 32
 
-/// `x.toLocaleString(locale, {style, currency, minimumFractionDigits, maximumFractionDigits, useGrouping})`. Of a language
-/// only its marks are known: a comma and a point as in English, a point and a comma as in German, or else a space and a
-/// comma. Without one it is English, wherever it runs. What is not known fails.
+/// By the letters of the language. In code, since texts would go into the module that every page loads.
+@inline(never)
+priv fn marks_of(b: [u8]) -> u32 {
+    match letters(b, 2) {
+        0x656E | 0x6A61 | 0x7A68 | 0x6B6F | 0x7468 | 0x6869 => M_ENGLISH | M_TIGHT // en ja zh ko th hi
+        0x6465 | 0x6461 | 0x6872 | 0x726F => M_GERMAN // de da hr ro
+        0x656C | 0x7669 => M_GERMAN | M_TIGHT // el vi
+        0x6573 => M_GERMAN | M_FOUR // es
+        0x6974 => M_GERMAN | M_FOUR | M_TIGHT // it
+        0x6964 | 0x7472 | 0x6E6C | 0x7074 => M_GERMAN | M_PLAIN // id tr nl pt
+        0x6672 => M_NARROW // fr
+        0x706C | 0x6875 => M_FOUR | M_TIGHT // pl hu
+        0x756B => M_TIGHT // uk
+        _ => 0
+    }
+}
+
+@inline(never) @overflow(wrap)
+priv fn letters(b: [u8], n: u32) -> u32 {
+    let x: u32 = 0
+    for i in 0..n { x = x << 8 | byte(b, i).to_u32() }
+    x
+}
+
+/// `x.toLocaleString(locale, {style, currency, minimumFractionDigits, maximumFractionDigits, useGrouping})`.
+/// Without a language it is English, wherever it runs. Currencies and styles that are not known fail.
 @overflow(wrap)
-priv fn local_number(mut s: Script, comp: model.Comp, x: Value, locale: Value, options: Value) -> Value {
-    let x = to_number(mut s, comp, x)
+priv fn local_number(mut s: Script, comp: model.Comp, of: Value, locale: Value, options: Value) -> Value {
+    let x = to_number(mut s, comp, of)
     let language = to_text(mut s, comp, if locale.kind() == K_LIST { item(s, locale, 0) } else { locale })
-    let two = part(mut s, language, 0, 2)
-    let english = locale.kind() == K_UNDEFINED || is_among(s, two, "en ja zh ko th hi")
-    let german = is_among(s, two, "de es it id da el tr vi nl pt hr ro")
+    let marks = if locale.kind() == K_UNDEFINED { M_ENGLISH | M_TIGHT } else { marks_of(bytes_of(s, language)) }
+    let english = marks & M_ENGLISH != 0
 
     let (least, most, grouped) = (0.0f64, 3.0f64, true)
-    // Where the currency's sign is in `SIGNS`.
-    let (sign, sign_end) = (0u64, 0u64)
-    let unit = ""
-    let wide_yen = false
+    // The sign of the currency, and whether there is a `%`.
+    let (sign, percent) = (0u32, false)
     if options.kind() == K_RECORD {
         let style = lookup_name(mut s, options, N_STYLE)
-        if style.kind() == K_TEXT && !same_bytes(bytes_of(s, style), "decimal") {
-            if !english && is_among(s, two, "id tr nl pt") { return oops(mut s) }
-            if same_bytes(bytes_of(s, style), "percent") {
-                x *= 100.0
-                most = 0.0
-                unit = if english || is_among(s, two, "it id el vi pl uk hu") { "%" } else { "\u{a0}%" }
-            } else {
-                let code = lookup_name(mut s, options, N_CURRENCY)
-                let i = find(SIGNS, bytes_of(s, code), 0).0
-                if !same_bytes(bytes_of(s, style), "currency") || code.b() != 3 || i == model.NONE { return oops(mut s) }
-                sign = (i + 3).to_u64()
-                sign_end = std.num.min<u64>(find(SIGNS, " ", i).0.to_u64(), SIGNS.len())
-                least = if is_among(s, code, "JPY KRW") { 0.0 } else { 2.0 }
-                wide_yen = is_among(s, code, "JPY") && is_among(s, two, "ja")
-                most = least
-            }
-        }
+        let kind = letters(bytes_of(s, style), if style.kind() == K_TEXT { 3 } else { 0 })
+        if kind == 0x706572 {
+            percent = true
+            x *= 100.0
+            most = 0.0
+        } else if kind == 0x637572 {
+            let code = to_text(mut s, comp, lookup_name(mut s, options, N_CURRENCY))
+            sign = match letters(bytes_of(s, code), 3) { 0x555344 => '$', 0x455552 => '€', 0x474250 => '£', 0x4A5059 => '¥', 0x4B5257 => '₩', 0x494E52 => '₹', _ => return oops(mut s) }
+            least = if sign == '¥' || sign == '₩' { 0.0 } else { 2.0 }
+            most = least
+            // Japanese has a wide one.
+            if sign == '¥' && letters(bytes_of(s, language), 2) == 0x6A61 { sign = '￥' }
+        } else if kind != 0 && kind != 0x646563 { return oops(mut s) }
+        if (percent || sign > 0) && marks & M_PLAIN != 0 { return oops(mut s) }
         let v = lookup_name(mut s, options, N_MINIMUM_FRACTION_DIGITS)
         if v.kind() != K_UNDEFINED {
             least = to_number(mut s, comp, v)
@@ -523,25 +549,20 @@ priv fn local_number(mut s: Script, comp: model.Comp, x: Value, locale: Value, o
     if point == model.NONE { point = end }
     while end > point && (byte(bytes_of(s, plain), end - 1) == '0' && (end - point - 1).to_f64() > least || end - 1 == point) { end -= 1 }
     let first: u32 = if byte(bytes_of(s, plain), 0) == '-' { 1 } else { 0 }
-    if point - first == 4 && is_among(s, two, "es it pl hu") { grouped = false }
+    if point - first == 4 && marks & M_FOUR != 0 { grouped = false }
 
-    let from = s.bytes.len()
-    if first == 1 { put_byte(mut s, '-') }
-    if english { put_bytes(mut s, if wide_yen { "￥" } else { SIGNS[sign..sign_end] }) }
+    let between: u32 = if english { ',' } else if marks & M_GERMAN != 0 { '.' } else if marks & M_NARROW != 0 { 0x202F } else { 0xA0 }
+    let out: Vec<u8> = []
+    if first == 1 { out.push('-') }
+    if english && sign > 0 { put_code(mut out, sign) }
     for i in first..end {
         let c = byte(bytes_of(s, plain), i)
-        if grouped && i > first && i < point && (point - i) % 3 == 0 {
-            put_bytes(mut s, if english { "," } else if german { "." } else if is_among(s, two, "fr") { "\u{202f}" } else { "\u{a0}" })
-        }
-        put_byte(mut s, if c == '.' && !english { ',' } else { c })
+        if grouped && i > first && i < point && (point - i) % 3 == 0 { put_code(mut out, between) }
+        out.push(if c == '.' && !english { ',' } else { c })
     }
-    put_bytes(mut s, unit)
-    if !english && sign > 0 {
-        put_bytes(mut s, "\u{a0}")
-        put_bytes(mut s, SIGNS[sign..sign_end])
-    }
+    if percent && marks & M_TIGHT == 0 || sign > 0 && !english { put_code(mut out, 0xA0) }
+    if percent { out.push('%') } else if sign > 0 && !english { put_code(mut out, sign) }
+    let from = s.bytes.len()
+    for c in out { put_byte(mut s, c) }
     text_since(s, from)
 }
-
-@inline(never)
-priv fn is_among(s: Script, word: Value, words: str) -> bool { word.b() > 0 && find(words, bytes_of(s, word), 0).0 != model.NONE }
