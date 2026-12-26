@@ -48,7 +48,7 @@ document.body.append(photo)
 document.querySelector('button').onclick = () => import('lottie-web').then(({ default: it }) => (document.body.id = typeof it.loadAnimation))`,
     modules: { shop: `export const photo = new Image()\nphoto.src = 'data:,'` },
     body: '<button>compare</button>',
-    items: [item('line', 'compiled', { id: 'hero' })],
+    items: [item('line', 'compiled', { id: 'hero', class: 'type' })],
   },
   // Here it does, in a module that has never heard of it.
   swap: {

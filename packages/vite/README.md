@@ -67,8 +67,8 @@ Then all animations of the page that are not CSS go to the engine, because two p
 `line.json: engine, ...; not compiled: main.js needs it for another src (swap.js:12)`.
 
 The plugin finds this in the scripts of the page. A module may be about an animation if it says `bloddie-player` or the element's id or one of its classes
-(`bloddie-player#hero` only means that one), and so may the modules of your project that it imports or that import it, however far away. Packages only count if they say it
-themselves, and a `src` only where it is not evidently that of something else, such as `new Image()` or `document.querySelector('.photo img')`. What the plugin gets wrong there is
+(`bloddie-player#hero` only means that one), and so may the modules of your project that it imports or that import it, however far away. Packages only count if they look for it
+themselves, as with `'.hero'` or `getElementById('hero')`, and a `src` only where it is not evidently that of something else, such as `new Image()` or `document.querySelector('.photo img')`. What the plugin gets wrong there is
 an error in the console once a compiled animation gets a new `src`. It cannot see scripts from other hosts. Say `render="engine"` in both cases.
 
 ### `raster` or `canvas`

@@ -120,13 +120,13 @@ export function conflict({ engine, compiled }: Said) {
 
 /**
  * What in a script may be about this animation, and where: any player at all (but `bloddie-player#hero` is only that one),
- * or a string or selector with its id or class.
+ * or a string or selector with its id or class. A package has to look for it: words such as "type" are in many.
  */
 export function mention({ code, library }: Pick<Script, 'code' | 'library'>, { id = '', class: classes = '' }: Record<string, string | undefined>) {
   const any = /\bbloddie-player\b(?![#.][\w-])/.exec(code)
   if (any) return { name: 'bloddie-player', at: any.index, text: any[0] }
   // `it.hero` is no selector, but may be the element in a page of whoever writes both.
-  const before = library ? '["\'`]|(?:(?<![\\w$)\\]])|\\bbloddie-player)[.#]' : '["\'`.#]'
+  const before = library ? '\\b(?:getElementById|getElementsByClassName)\\(\\s*["\'`]|(?:(?<![\\w$)\\]])|\\bbloddie-player)[.#]' : '["\'`.#]'
   for (const name of [id, ...classes.split(/\s+/)]) {
     const found = name && new RegExp(`(?:${before})${escaped(name)}(?![\\w-])`).exec(code)
     if (found) return { name, at: found.index, text: found[0] }

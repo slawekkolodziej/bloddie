@@ -285,11 +285,12 @@ test('only what may be an animation counts, and the report has the line', async 
 
   // Elements go to what a module imports, and to what imports it, but not to a package that does not know them.
   const swap = script('swap.js', '\n\nexport default (it) => { it.src = a }')
-  const library = script('node_modules/x/x.js', 'x.hero.src = x.box; it.src = a; "svg"')
+  const library = script('node_modules/x/x.js', 'x.hero.src = x.box; it.src = a; "type"; q(".svg"); d.getElementById("own")')
   const main = script('main.js', hero, [script('all.js', '', [swap]), library])
   expect(needs([main, ...main.imports, swap])).toBe('main.js needs it for another src (swap.js:3)')
   expect(needs([main, library])).toBeUndefined()
-  expect(needs([main, library], { id: 'svg' })).toBe('node_modules/x/x.js needs it for another src (node_modules/x/x.js:1)')
+  expect(needs([main, library], { class: 'type' })).toBeUndefined()
+  for (const it of [{ class: 'svg' }, { id: 'own' }]) expect(needs([main, library], it)).toBe('node_modules/x/x.js needs it for another src (node_modules/x/x.js:1)')
   const shown = script('shown.js', `export const hero = q('#hero')`)
   const user = script('user.js', 'hero.src = a', [shown])
   expect(needs([user, shown])).toBe('shown.js needs it for another src (user.js:1)')
