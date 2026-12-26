@@ -1,9 +1,16 @@
 ---
 import Bloddie from 'bloddie/astro/Bloddie.astro'
-import inside from '../anim/inside.lottie?bloddie'
+import castle from '../anim/castle.lottie?bloddie'
+import door from '../anim/inside.lottie?bloddie'
+import drop from '../anim/drop.lottie?bloddie'
+import germ from '../anim/germ.lottie?bloddie'
+import red from '../anim/red.lottie?bloddie'
+import white from '../anim/white.lottie?bloddie'
+import { HOME } from '../../animations/castle.ts'
 import '../styles/inside.css'
 
 // The page opens this in a frame when somebody holds the drop, and it also works alone.
+const four = [['red', red, 'the drum'], ['white', white, 'the bouncer'], ['germ', germ, 'the germ'], ['drop', drop, 'the cousin']] as const
 ---
 <!doctype html>
 <html lang="en">
@@ -15,14 +22,17 @@ import '../styles/inside.css'
     <meta name="color-scheme" content="dark" />
   </head>
   <body>
-    <div id="dusk"></div>
-    <div id="stage"><Bloddie src={inside} render="engine" state-machine="visit" sound volume={0.8} fit="cover" id="vessel" role="img" aria-label="A blood vessel from the inside. A red blood cell, a white one with sunglasses, a germ and a drop in a swim ring float in it." width={1600} height={1600} /></div>
+    <div id="stage">
+      <Bloddie src={castle} render="engine" state-machine="castle" sound fit="cover" id="castle" class="all" role="img" aria-label="A blood vessel from the inside. It gets deeper with every beat of the music." width={1600} height={1600} />
+      {four.map(([name, file, who]) => <Bloddie src={file} render="engine" state-machine={name} sound class="one" role="img" aria-label={who} style={`--at-x:${HOME[name][0] - 800};--at-y:${HOME[name][1] - 800}`} width={340} height={340} />)}
+      <Bloddie src={door} render="engine" state-machine="inside" sound fit="cover" id="door" class="all" aria-hidden="true" width={1600} height={1600} />
+    </div>
     <main>
-      <h1>inside the drop</h1>
-      <p id="said" role="status"><span>keep holding. or let go, and nothing has happened.</span></p>
-      <p id="top"><button type="button" id="mute" aria-pressed="false">mute</button><button type="button" id="out">way out <kbd>esc</kbd></button></p>
-      <p id="poke"><span>poke</span> <button type="button" value="red">the drum</button><button type="button" value="white">the bouncer</button><button type="button" value="germ">the germ</button><button type="button" value="drop">the cousin</button></p>
-      <noscript><p>this one needs a script. <a href={`${import.meta.env.BASE_URL.replace(/\/$/, '')}/`}>go back</a></p></noscript>
+      <h1>Inside the drop</h1>
+      <p id="said" role="status"><span>Keep holding. Or let go, and nothing has happened.</span></p>
+      <p id="top"><button type="button" id="clear" hidden>forget the taps</button><button type="button" id="mute" aria-pressed="false">mute</button><button type="button" id="out">way out <kbd>esc</kbd></button></p>
+      <p id="tap"><span>tap</span> {four.map(([, , who], i) => <button type="button">{who} <kbd>{i + 1}</kbd></button>)}</p>
+      <noscript><p>This one needs a script. <a href={`${import.meta.env.BASE_URL.replace(/\/$/, '')}/`}>Go back</a></p></noscript>
     </main>
     <script src="../scripts/inside.ts"></script>
   </body>

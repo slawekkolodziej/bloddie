@@ -1,8 +1,14 @@
 /**
- * Inside the drop. What happens there, and what one hears, is in the state machine of inside.lottie. This starts it, says
- * whether the drop is held, and puts it where the page around it, if there is one, has its own.
+ * Inside the drop. Everything that one sees and hears is in six Lottie files, and what happens there in their state machines.
+ * This starts them, passes on what one of them tells to all others, keys and buttons to those they are for, and puts into
+ * words what goes on. Its only knowledge of its own is what was tapped: looper.ts.
  */
 import 'bloddie/element'
+import type { Player } from 'bloddie'
+import { wayFrom } from '../../animations/inside-way.ts'
+import { property } from '../../animations/lottie.ts'
+import { NEWS } from '../../animations/machine.ts'
+import { Looper } from './looper.ts'
 
 export interface Visit {
   hold(on: boolean): void
@@ -17,80 +23,97 @@ export interface Around {
   told(what: Told, visit: Visit): void
 }
 
-const vessel = document.querySelector<HTMLElementTagNameMap['bloddie-player']>('#vessel')!
+type Element = HTMLElementTagNameMap['bloddie-player']
 const by = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
-const { classList, style } = document.documentElement
+const { classList } = document.documentElement
 const around = (parent as unknown as { around?: Around }).around
 const alone = parent === window || !around
-const said = by('said').firstElementChild as HTMLElement, mute = by('mute')
+const door = by<Element>('door'), castle = by<Element>('castle'), four = [...document.querySelectorAll<Element>('.one')], all = [door, castle, ...four]
+const said = by('said').firstElementChild as HTMLElement, mute = by('mute'), clear = by('clear')
 /** `begun` as it starts out empty, too. */
-let held = false, begun = false
+let held = false, begun = false, looper: Looper | undefined
 
 const visit: Visit = {
   hold(on) {
     held = on
     begun ||= on
-    vessel.player?.stateMachineSetInput('hold', on)
-    if (classList.contains('in')) return
-    // It has to have been where it begins, or there is no way from there.
-    if (on) by('stage').getBoundingClientRect()
-    classList.add('held')
-    classList.toggle('on', on)
+    door.player?.stateMachineSetInput('hold', on)
+    if (!classList.contains('in')) classList.toggle('on', on)
   },
   touched: () => dispatchEvent(new Event('pointerup')),
 }
 const tell = (what: Told) => around?.told(what, visit)
 
-let last = 'none'
-const says: Record<string, string> = {
-  charge: 'keep holding. or let go, and nothing has happened.',
-  burst: 'oh.',
-  inside: 'poke somebody.',
-  red: 'a drum with feelings.',
-  white: 'your name? it is not on the list.',
-  germ: 'it does this every time.',
-  drop: 'on holiday. do not mention the hospital.',
-  dance: 'now you have met them all.',
-  sleep: 'shh.',
-}
-vessel.addEventListener('stateMachineStateEntered', (event) => {
-  const { state } = (event as CustomEvent<{ state: string }>).detail
-  const poked = document.querySelector(`#poke [value=${last}]`)
-  if (state in says) said.textContent = state === 'inside' && poked ? 'anybody else?' : says[state]!
-  last = state
-  if (state !== 'leave') return
-  classList.remove('in')
-  // The red has to close before the picture may get smaller than the window.
-  setTimeout(() => classList.add('back'), 780)
-})
-vessel.addEventListener('stateMachineCustomEvent', (event) => {
-  const { eventName } = (event as CustomEvent<{ eventName: string }>).detail
-  if (eventName === 'burst') {
+const say = (text: string) => (said.textContent = text)
+const WHO = ['A drum with feelings.', 'Your name? It is not on the list.', 'It is not on the list either.', 'On holiday. Do not mention the hospital.']
+const known = new Set<number>()
+/** What the page has to do with what the files tell. */
+const does: Record<string, () => void> = {
+  empty: () => begun && !held && tell('empty'),
+  burst() {
     classList.add('on', 'in')
+    say('Oh.')
     // The frame first, then what is in it.
     tell('burst')
     by('out').focus({ preventScroll: true })
-  } else if (eventName === 'gone') {
+  },
+  inside: () => say('Tap somebody. They remember it.'),
+  sleep: () => say('Nobody taps, so they fall asleep.'),
+  asleep: () => say('Shh. You can still tap them, softly.'),
+  awake: () => say('Good evening.'),
+  leaving() { classList.remove('in'); setTimeout(() => classList.add('back'), 700) },
+  gone() {
     if (alone) location.assign('./')
     tell('gone')
-  } else if (eventName === 'empty' && begun && !held) tell('empty')
+  },
+}
+for (const it of all) it.addEventListener('stateMachineCustomEvent', (event) => {
+  const { eventName } = (event as CustomEvent<{ eventName: string }>).detail
+  if ((NEWS as readonly string[]).includes(eventName)) for (const other of all) if (other !== it) other.player?.stateMachineFireEvent(eventName)
+  does[eventName]?.()
 })
-vessel.addEventListener('ready', () => {
+
+/** When a finger or a key came down on whom. */
+const when = four.map(() => 0)
+four.forEach((it, who) => {
+  it.addEventListener('pointerdown', ({ timeStamp }) => (when[who] = timeStamp), { capture: true })
+  it.addEventListener('stateMachineCustomEvent', (event) => {
+    if ((event as CustomEvent<{ eventName: string }>).detail.eventName !== 'tapped') return
+    const now = performance.now()
+    looper?.tapped(who, now - when[who]! < 200 ? when[who]! : now)
+    if (known.has(who)) return
+    known.add(who)
+    say(WHO[who]!)
+  })
+})
+const tap = (who: number, time: number) => { when[who] = time; four[who]!.player?.stateMachineFireEvent('tap') }
+
+const loaded = (it: Element) => new Promise<void>((done) => (it.player?.info ? done() : it.addEventListener('ready', () => done(), { once: true })))
+loaded(door).then(() => {
   // Its first frame is there a moment later.
   requestAnimationFrame(() => requestAnimationFrame(() => tell('ready')))
-}, { once: true })
+})
+Promise.all([castle, ...four].map(loaded)).then(() => {
+  looper = new Looper(castle.player as Player, four.map((it) => it.player as Player))
+  looper.changed = (count) => (clear.hidden = !count)
+})
 
-const leave = () => vessel.player?.stateMachineFireEvent('leave')
+const leave = () => door.player?.stateMachineFireEvent('leave')
 by('out').onclick = leave
-addEventListener('keydown', (event) => { if (event.key === 'Escape') leave() })
+clear.onclick = () => { looper?.clear(); by('out').focus({ preventScroll: true }); say('Forgotten.') }
+addEventListener('keydown', ({ key, repeat, timeStamp }) => {
+  if (key === 'Escape') leave()
+  if (!repeat && key >= '1' && key <= '4') tap(Number(key) - 1, timeStamp)
+})
 mute.onclick = () => {
   const silent = mute.getAttribute('aria-pressed') !== 'true'
   mute.setAttribute('aria-pressed', `${silent}`)
-  vessel.toggleAttribute('sound', !silent)
+  for (const it of all) it.toggleAttribute('sound', !silent)
 }
-by('poke').addEventListener('click', ({ target }) => {
-  const who = (target as HTMLElement).closest('button')?.value
-  if (who) vessel.player?.stateMachineFireEvent(who)
+by('tap').querySelectorAll('button').forEach((it, who) => {
+  it.addEventListener('pointerdown', (event) => { if (!event.button) tap(who, event.timeStamp) })
+  // Of a keyboard or a screen reader. A pointer has been there before.
+  it.addEventListener('click', ({ detail, timeStamp }) => { if (!detail) tap(who, timeStamp) })
 })
 // Or the page behind would scroll.
 for (const type of ['wheel', 'touchmove']) addEventListener(type, (event) => event.preventDefault(), { passive: false })
@@ -102,8 +125,10 @@ if (alone) {
   addEventListener('keydown', ({ key, repeat }) => { if (key.toLowerCase() === 'b' && !repeat) visit.hold(true) })
   for (const type of ['pointerup', 'pointercancel', 'keyup', 'blur']) addEventListener(type, () => visit.hold(false))
 } else {
-  const [x, y, r] = around!.place, { innerWidth: w, innerHeight: h } = window
-  style.setProperty('--x', `${x}px`)
-  style.setProperty('--y', `${y}px`)
-  style.setProperty('--from', `translate(${x - w / 2}px, ${y - h / 2}px) scale(${r / ((50 * Math.max(w, h)) / 1600)})`)
+  // The way from the name to the middle is in the file. Where the name is, only the page knows.
+  const [x, y, r] = around!.place, one = Math.max(innerWidth, innerHeight) / 1600
+  const way = wayFrom([800 + (x - innerWidth / 2) / one, 800 + (y - innerHeight / 2) / one], (r / one) * 2)
+  const start = () => { door.player!.setSlot('place', property(way.at)); door.player!.setSlot('size', property(way.size)) }
+  if (door.player) start()
+  else customElements.whenDefined('bloddie-player').then(start)
 }

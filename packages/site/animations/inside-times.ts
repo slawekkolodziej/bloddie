@@ -1,24 +1,15 @@
-/**
- * When what happens inside of the drop, in frames, for both the drawing and the sound. All parts of the vessel begin on a
- * beat, so one can take over from another with the smallest of steps.
- */
-export const BEAT = 60
+/** When what happens inside of the drop, for the drawings, the sounds, and the script that listens to the taps. */
+
+/** The drop itself, in frames of 1/60 s. */
 const parts = {
+  /** Nobody holds it. */
+  empty: 1,
   /** Somebody holds the drop, and it fills. */
   charge: 216,
   burst: 180,
-  /** Two halves, one after the other: sound goes on between neighbours. */
-  inside: 480,
-  further: 480,
-  /** What the residents do when somebody pokes them. */
-  red: 120,
-  drop: 120,
-  white: 120,
-  germ: 300,
-  /** For who has met them all. */
-  dance: 480,
-  sleep: 480,
-  leave: 120,
+  /** Everything is behind it now. */
+  still: 1,
+  leave: 124,
 }
 export type Part = keyof typeof parts
 let at = 0
@@ -33,7 +24,14 @@ export const PUMP = [8, 56, 98, 132, 160, 184, 204]
 export const FALL = [18, 34, 52, 74, 101, 136, 180]
 /** Within `burst`. */
 export const POP = 14
-/** Within `germ`: it runs, it is caught, and that has consequences. */
-export const RUN = 30, GULP = 192, BURP = 246
-/** Within `leave`: the red has closed, and the drop has its size again. */
-export const SHUT = 34, SMALL = 84
+/** Within `leave`: the red has closed, nobody is behind it any more, and the drop has its size again. */
+export const SHUT = 34, GONE = 43, SMALL = 88
+
+/** The castle: a beat awake and one asleep, in frames of 1/120 s. That is 96 and 54 a minute. */
+export const TEMPO = { awake: 75, asleep: 133 }
+
+/** What one of the four plays, in frames of 1/60 s: 48 notes, each with a moment before it. */
+export const NOTE = 60, EARLY = 8
+/** How they can play a note, and for each of these there are three to each of the four chords. */
+export const LOUD = 0, CALM = 1, FAINT = 2, TOUCH = 3, TURNS = 3
+export const noteOf = (how: number, chord: number, turn: number) => (how * 4 + chord) * TURNS + (turn % TURNS)
