@@ -1,0 +1,78 @@
+/// Sums of layers for motion blur, in module RARE. With 16 bits for each channel no picture loses anything, however little
+/// of it is in the mean: added up in 8 bits, 64 pictures would lose all dark colors.
+namespace raster
+
+/// Rows from `at` in `FxScratch.cells`: red and blue of each pixel, then green and alpha, all of 16 bits. Each half has
+/// room for `SLACK` more pixels, so that eight at a time do no harm.
+@derive(Copy)
+priv struct Sum { priv id: f32, priv area: Area, priv at: u64 }
+
+priv const NO_SUM: Sum = Sum { id: 0.0, area: NO_AREA, at: 0 }
+priv const SLACK: u64 = 8
+
+/// Adds the layer to a sum and clears it, or puts the mean of the sum into it, as the numbers in `v` say.
+@overflow(wrap)
+priv fn sum_up(mut l: Layer, mut s: FxScratch, v: [f32]) {
+    if v.len < 20 { return }
+    let i: u64 = 0
+    while i < s.open && s.sums[i].id != v[14] { i += 1 }
+    let ends = v[13] == dlist.RARE_MEAN
+    if i == s.open {
+        if ends || i == s.sums.len { return }
+        let new = Sum { id: v[14], area: area_around(geom.Rect { x0: v[16], y0: v[17], x1: v[18], y1: v[19] }), at: if i == 0 { 0 } else { end_of_sum(s.sums[0]) } }
+        if area_pixels(new.area) > MAX_HELD / 16 { return }
+        s.cells.truncate(new.at)
+        s.cells.resize_u8(end_of_sum(new), 0)
+        s.sums[i] = new
+    }
+    let sum = s.sums[i]
+    // Those in it are done, and so is a finished one.
+    s.open = if ends { i } else { i + 1 }
+    let to = area_intersect(if ends { l.area } else { l.touched }, sum.area)
+    let n = area_width(to) * 4
+    let half = (area_width(sum.area) + SLACK) * 4
+    let k = std.simd.u32x8.splat((65536.0 / v[15] + 0.5).to_u32())
+    for y in to.y0..to.y1 {
+        let at = offset_in(view_of(l.area), to.x0, y)
+        let from = sum.at + (y - sum.area.y0).to_u64() * half * 2 + (to.x0 - sum.area.x0).to_u64() * 4
+        let cells = s.cells.slice_mut(from, from + half + n + SLACK * 4)
+        let px = l.px.slice_mut(at, at + n)
+        if ends { mean_row(mut px, cells, half, k) } else { add_row(px, mut cells, half) }
+    }
+    if !ends { clear_area(mut l, l.touched) }
+    l.touched = if ends { area_union(l.touched, to) } else { NO_AREA }
+}
+
+@inline @overflow(wrap)
+priv fn end_of_sum(s: Sum) -> u64 { s.at + (area_width(s.area) + SLACK) * area_height(s.area) * 8 }
+
+/// Adds a row of pixels.
+@inline(never) @overflow(wrap)
+priv fn add_row(px: [u8], mut cells: [u8], half: u64) {
+    let low = std.simd.u32x8.splat(0xFF00FFu32)
+    let i: u64 = 0
+    while i < px.len {
+        let v = if i + 32 <= px.len { std.simd.u32x8.load(px, i) } else { std.simd.u32x8.load(last_8(px, i), 0) }
+        std.simd.u32x8.store(std.simd.u32x8.load(cells, i) + (v & low), mut cells, i)
+        std.simd.u32x8.store(std.simd.u32x8.load(cells, half + i) + ((v >> std.simd.u32x8.splat(8u32)) & low), mut cells, half + i)
+        i += 32
+    }
+}
+
+/// Each sum times `k`, a part of 65536.
+@inline(never) @overflow(wrap)
+priv fn mean_row(mut px: [u8], cells: [u8], half: u64, k: simd<u32, 8>) {
+    let far = std.simd.u32x8.splat(16u32)
+    let i: u64 = 0
+    while i < px.len {
+        let out = std.simd.u32x8.splat(0u32)
+        for at in [half + i, i] {
+            let v = std.simd.u32x8.load(cells, at)
+            let odd = ((v & std.simd.u32x8.splat(0xFFFFu32)) * k + std.simd.u32x8.splat(32768u32)) >> far
+            let even = ((v >> far) * k + std.simd.u32x8.splat(32768u32)) >> far
+            out = (out << std.simd.u32x8.splat(8u32)) | odd | (even << far)
+        }
+        put_8(mut px, i, out)
+        i += 32
+    }
+}

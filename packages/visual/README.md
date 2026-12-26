@@ -54,7 +54,7 @@ Chromium's own sandbox is off, because this machine does not allow the namespace
 | Name | What |
 |---|---|
 | `lottie-svg`, `lottie-canvas` | lottie-web's two renderers in headless Chromium |
-| `skottie` | Skia's player, from the full build of `canvaskit-wasm`, on its CPU backend in Node |
+| `skottie` | Skia's player, from the full build of `canvaskit-wasm`, on its CPU backend in Node. Files with motion blur are drawn by 0.39.1, the last version that has it, and nobody else judges them, as lottie-web never had any |
 | `after-effects` | the reference PNGs of `corpus/lottiefiles`, at their native 80 px |
 
 Renderings are cached in `corpus/.refs`, or in `$BLODDIE_REFS` to share them between copies of the

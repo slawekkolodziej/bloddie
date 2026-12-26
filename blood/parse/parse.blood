@@ -72,6 +72,9 @@ priv fn load_json(src: [u8], host_from: u32) -> Loaded fails { Error } {
 
 priv const HEADER: [Row; 5] = [plain('w', 0.0), plain('h', 0.0), plain(K_FR, 30.0), plain(K_IP, 0.0), plain(K_OP, 0.0)]
 
+/// The motion blur of the composition.
+priv const SHUTTER: [Row; 4] = [plain(K_SA, 0.0), plain(K_SP, 0.0), plain(K_SPF, 0.0), plain(K_ASL, 0.0)]
+
 /// Reads a whole file.
 @cold
 priv fn map_file(mut l: Loader) fails { Error } {
@@ -97,6 +100,8 @@ priv fn map_file(mut l: Loader) fails { Error } {
     layer_list(mut l, 0, layers)
     let _ = list(mut l, get(l, ROOT, K_CHARS), .Glyph)
     let _ = list(mut l, get(l, ROOT, K_MARKERS), .Marker)
+    read(mut l, get(l, ROOT, K_MB), SHUTTER)
+    l.c.shutter = [l.n[0], l.n[1], l.n[2], l.n[3]]
     check_graph(mut l)
 }
 

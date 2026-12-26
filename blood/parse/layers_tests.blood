@@ -179,3 +179,9 @@ test "names are stored once however many there are" {
 
 /// All of the strings, to compare.
 priv fn lines(s: model.Strings) -> Vec<str> { [std.text.from_utf8_lossy(s.at(i)) for i in 0..s.len().to_u32()] }
+
+test "motion blur is a switch of a layer and numbers of the composition" {
+    let c = with_layers("{\"ty\":3,\"mb\":true},{\"ty\":3,\"mb\":false},{\"ty\":3}", ",\"mb\":{\"sa\":180,\"sp\":-90,\"spf\":16,\"asl\":128}")?.comp
+    assert [l.blurs != 0.0 for l in c.layers] == [true, false, false] && c.shutter == [180.0, -90.0, 16.0, 128.0]
+    assert with_layers("", "")?.comp.shutter == [0.0; 4] && with_layers("", ",\"mb\":true")?.comp.shutter == [0.0; 4]
+}

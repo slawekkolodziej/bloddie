@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync 
 import { createRequire } from "node:module"
 import { join } from "node:path"
 import type { CorpusFile, Shot, Size } from "./corpus.ts"
+import { MOTION_BLUR } from "./features.ts"
 import { ensureDir, REFS } from "./paths.ts"
 import { type Outcome, runPool } from "./pool.ts"
 
@@ -13,6 +14,10 @@ export function packageFile(name: string, file: string): string {
   for (const dir of require.resolve.paths(name)!) if (existsSync(join(dir, name, file))) return join(dir, name, file)
   throw new Error(`${name}/${file} is not installed; run pnpm install`)
 }
+
+/** Later versions of Skottie have none, and lottie-web never had, so this one draws the files that ask for it. */
+export const WITH_MOTION_BLUR = "canvaskit-with-motion-blur"
+const withMotionBlur = version(WITH_MOTION_BLUR)
 
 export interface Renderer {
   name: string
@@ -85,7 +90,8 @@ export interface Rendering {
 }
 
 export function renderDir(renderer: Renderer, file: CorpusFile, size: Size): string {
-  return join(renderer.dir, renderer.key, `${size.w}x${size.h}`, file.hash)
+  const other = renderer.name === "skottie" && file.features.includes(MOTION_BLUR) ? `-${withMotionBlur}` : ""
+  return join(renderer.dir, renderer.key, `${size.w}x${size.h}`, file.hash + other)
 }
 
 export function rendering(renderer: Renderer, file: CorpusFile, size: Size): Rendering | undefined {

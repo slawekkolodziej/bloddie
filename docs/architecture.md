@@ -166,6 +166,12 @@ parallel and shows the first frame when they are there.
   15 ms a frame, a blur along a line, fractal noise and CC Sphere 40 to 65 ms. Skottie draws those three, CC Toner
   and Sharpen, and is what they are compared with. For the others neither Skottie nor lottie-web is a reference, so
   `pnpm visual` counts files with them as wrong when they are right: look at them.
+- **Motion blur is in `rare`, too** (`eval/motion.blood`, `raster/shutter.blood`). A layer gets it if its own switch and that of the composition are on (`mb` in both), as in After
+  Effects. No file from real use has both, and there is no option to turn it on. It is the mean of up to 64 pictures of the layer, from when the shutter opens to when it closes, both
+  included, added up in 16 bits. There are as many as the layer moves by pixels, and no more than the file says; one that stands still is drawn once, as without. Whatever is too much for the
+  frame gets fewer pictures and then none, so it is sharp but not missing. A device that is too slow gets a smaller canvas as always, and on that a movement is fewer pixels and so fewer pictures. A
+  precomposition blurs by where it is, not by what moves in it: the layers in it have switches of their own. Neither CSS nor compiled files can do it, so a build leaves such a file to the engine.
+  Only CanvasKit up to 0.39 has something to compare it with. It draws 16 pictures in 6 ms where one takes 0.7 (a star that fills a canvas of 500 pixels).
 - **Gates, not lazy loading.** The core checks a mask before it calls into a module. Loading at the first
   call would have to be synchronous, which stalls every animation on the page, and a failed download would
   leave a call half done.
@@ -371,7 +377,7 @@ nothing of it is loaded until an animation has the option `stateMachine`, or a m
 
 ## Size budget (gzip)
 
-Main-thread entry 3.11 KB, worker 8.5 KB, core 76.17 KB. Of those the hooks for state machines are 0.1, 0.2 and 0.25 KB, which pages without one pay, too, but none with compiled files. Modules have their limits next to their names in
+Main-thread entry 3.11 KB, worker 8.5 KB, core 76.26 KB. Of those the hooks for state machines are 0.1, 0.2 and 0.25 KB, which pages without one pay, too, but none with compiled files. Modules have their limits next to their names in
 `scripts/modules.txt`, about 5% above their size: raise one on purpose, or make two of it. Text without
 embedded glyphs loads another 2 KB (`fonts.js`) next to the worker, and files with images
 1.9 KB (`images.js`), and those with a state machine that is used 2.55 KB (`machine.js`). The page loads 0.5 KB (`svg.js`) if there is an SVG among them, and 0.75 KB (`interact.js`) if a machine listens to the pointer. For sound it is 3.1 KB (`sound.js`), and 1.9 KB for the worker (`score.js`). `pnpm build` prints all of them, also with brotli. `std.json` is not used in the engine: its

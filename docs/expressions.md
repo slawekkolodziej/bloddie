@@ -49,14 +49,15 @@ expressions that are left keep their keyframes in that frame.
   Without a language it is English, wherever it runs. Other currencies fail.
 - **Objects**: what lottie-web's interfaces have (compositions, layers, transforms, effects, masks, texts, shape
   groups and paths), by name, number, match name or member. Besides those: `sourceRectAtTime`, `key`, `nearestKey`,
-  `smooth`, `loopIn` and `loopOut` with their durations, `wiggle`, `noise`, `toComp` and its relatives, `createPath`.
+  `smooth`, `loopIn` and `loopOut` with their durations, `wiggle`, `noise`, `toComp` and its relatives, `createPath`,
+  and `marker`: a file has the markers of its main composition with their time, comment and duration, and none of layers.
 - **Text styles**: `sourceText.style`, `createStyle` and `getStyleAt`, their setters and what they can be asked. What an
   expression on a text comes to is drawn: size, font, colors, fill and stroke, tracking, leading, baseline, capitals,
   justification and direction. A font that only an expression names (`setFont('Lato-Bold')`) is looked for like any other.
 - **Not supported**: a style for some characters of a text, since a Lottie text has one for all; what Lottie has no place for
   (faux bold, ligatures and the like) does nothing. Functions made in a loop share its variable. `Date`, `JSON`, `Map`, `Set`,
   `Intl`, tagged templates, generators, `async`, labels, looking behind, named groups and backreferences in regular
-  expressions, `eval` of anything but a chain of members, markers, layers in 3D (`toComp` and the like
+  expressions, `eval` of anything but a chain of members, layers in 3D (`toComp` and the like
   ignore depth), and one value per character (`textIndex` is always 1). The colors of a gradient cannot have an
   expression in After Effects either; its points can.
 

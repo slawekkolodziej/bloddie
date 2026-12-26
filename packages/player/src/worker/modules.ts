@@ -17,7 +17,7 @@ export const IMAGES = 64
 export const SOUND = 128
 /** State machines of archives: their rules, blending from state to state, and what is under the pointer. */
 export const MACHINE = 264
-/** Effects that hardly any file has: puppet pins, echoes, glows, noise and what else bends, blurs or recolors. */
+/** Effects that hardly any file has: puppet pins, echoes, glows, noise and what else bends, blurs or recolors. Motion blur. */
 export const RARE = 528
 
 /** In the order of their bits, and written out one by one: bundlers look for exactly this expression. */

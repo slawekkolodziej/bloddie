@@ -53,6 +53,8 @@ priv const K_KEY: u32 = 22
 priv const K_ACCESSOR: u32 = 23
 // How a text looks: list `a`, see style.blood.
 priv const K_STYLE: u32 = 24
+// The markers of the file if `a` is 0, or else none.
+priv const K_MARKERS: u32 = 25
 
 /// The upper bits of kind 0.
 priv const ABOVE: u32 = 0x3FFDF

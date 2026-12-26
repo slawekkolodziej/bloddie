@@ -158,6 +158,7 @@ priv fn draw_parts(mut r: Renderer, mut s: Surface, list: dlist.List, mut px: [u
     let area = NO_AREA
     for part in r.parts {
         area = area_union(area, part)
+        r.scratch.fx.open = 0
         let touched = NO_AREA
         let base = background(list, part)
         let clip = Clip { layer: NO_AREA, ..plain_clip(part) }

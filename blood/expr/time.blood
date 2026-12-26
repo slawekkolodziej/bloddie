@@ -151,14 +151,10 @@ priv fn nearest_key(mut s: Script, comp: model.Comp, of: Value, at: f64) -> Valu
         found = i - keys.at + 1
         time = comp.keys[i].t.to_f64() / fps
     }
-    let out = new_list(mut s, 4)
-    let k = name_text(s, N_INDEX)
-    append(mut s, out, k)
-    append(mut s, out, number(found.to_f64()))
-    let k = name_text(s, N_TIME)
-    append(mut s, out, k)
-    append(mut s, out, number(time))
-    out.as_kind(K_RECORD)
+    let out = new_record(mut s)
+    put_name(mut s, out, N_INDEX, number(found.to_f64()))
+    put_name(mut s, out, N_TIME, number(time))
+    out
 }
 
 @derive(Copy, Eq) @repr(u8)

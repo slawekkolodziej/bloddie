@@ -135,6 +135,9 @@ pub enum Warp {
     Bulge
     /// Anything the module `RARE` does with pixels: which, by the constants below, and then its own numbers.
     Rare
+    /// Not a movement of its own: adds the layer to a sum and clears it, or makes the mean of the sum. Numbers as for
+    /// `Rare`, but `RARE_ADD` or `RARE_MEAN`.
+    Sum
     /// Only in `PopMap`. Layer width, height; farthest move x, y; channel for x, y (0..10: red, green, blue,
     /// alpha, luma, hue, lightness, saturation, one, half, zero); 1 if the layer wraps around.
     Map
@@ -169,6 +172,9 @@ pub const RARE_SMEAR: f32 = 10.0
 pub const RARE_SHARPEN: f32 = 11.0
 /// Gives colors by brightness. How much of it, then r, g, b of five, from the darkest to the lightest.
 pub const RARE_TONES: f32 = 12.0
+/// For motion blur, a sum of layers: a number of its own, how many it is of, then the pixels it covers, x0, y0, x1, y1.
+pub const RARE_ADD: f32 = 13.0
+pub const RARE_MEAN: f32 = 14.0
 /// How many numbers noise takes: a matrix from device space to its cells and one from each octave to the next, the two
 /// planes it lies between and where, how many octaves, how much each counts, how it goes from cell to cell and what is
 /// made of it.

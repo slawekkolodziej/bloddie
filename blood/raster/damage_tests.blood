@@ -103,7 +103,7 @@ priv fn gen_warp(mut t: std.Tape, mut l: dlist.List, kind: dlist.Warp) -> dlist.
             for i in 1..own.len { own[i] = if t.pick(2) == 0 { unit(mut t) } else { unit(mut t) * size } }
             own
         }
-        .Bulge | .Pin => [size * 0.5, size * 0.4, 9.0, 14.0, 0.8, 1.08, unit(mut t), 1.0, 1.0, 0.0, 0.0, 0.0, 0.0]
+        .Bulge | .Pin | .Sum => [size * 0.5, size * 0.4, 9.0, 14.0, 0.8, 1.08, unit(mut t), 1.0, 1.0, 0.0, 0.0, 0.0, 0.0]
     }
     let m = geom.Mat.rotation(unit(mut t) * 40.0)
     let inv = m.invert() ?? geom.IDENTITY
@@ -113,9 +113,17 @@ priv fn gen_warp(mut t: std.Tape, mut l: dlist.List, kind: dlist.Warp) -> dlist.
     dlist.Span { at, len: 26 }
 }
 
+/// Ends a layer that goes into sum `id` of `n`, or that takes the mean of it.
+priv fn add_sum(mut l: dlist.List, what: f32, id: f32, n: f32, r: geom.Rect) {
+    let at = l.nums.len().to_u32()
+    for _ in 0..13 { l.nums.push(0.0) }
+    for x in [what, id, n, r.x0, r.y0, r.x1, r.y1] { l.nums.push(x) }
+    add_pop(mut l, 1.0, .Normal, [.Warp { kind: .Sum, m: dlist.Span { at, len: 20 } }])
+}
+
 priv fn gen_ops(mut t: std.Tape, mut l: dlist.List, size: f32, depth: u64) {
     for _ in 0..t.uint_span(1, 4) {
-        let kind = if depth == 0 { 0 } else { t.pick(6) }
+        let kind = if depth == 0 { 0 } else { t.pick(7) }
         if kind < 3 {
             let paint = gen_paint(mut t, mut l, size)
             add_fill(mut l, gen_path(mut t, size), paint, gen_blend(mut t))
@@ -123,6 +131,16 @@ priv fn gen_ops(mut t: std.Tape, mut l: dlist.List, size: f32, depth: u64) {
             add_clip(mut l, gen_path(mut t, size))
             gen_ops(mut t, mut l, size, depth - 1)
             l.ops.push(.PopClip)
+        } else if kind == 6 {
+            let r = gen_path(mut t, size).bounds()
+            let (id, n) = (l.fx.len().to_f32(), 2 + t.pick(3))
+            add_push(mut l, r)
+            for _ in 0..n {
+                add_push(mut l, r)
+                gen_ops(mut t, mut l, size, depth - 1)
+                add_sum(mut l, dlist.RARE_ADD, id, n.to_f32(), r)
+            }
+            add_sum(mut l, dlist.RARE_MEAN, id, n.to_f32(), r)
         } else {
             add_push(mut l, gen_path(mut t, size).bounds())
             gen_ops(mut t, mut l, size, depth - 1)
@@ -167,7 +185,9 @@ priv fn gen_edit(mut t: std.Tape, l: dlist.List) -> dlist.List {
                 // A scope goes with its content, or just its two ends.
                 let last = if out.ops[at] is .Push(_) || out.ops[at] is .PushClip { .. } { scope_of(out, at, 0).end } else { at }
                 if out.ops[at] is .Pop { .. } || out.ops[at] is .PopMatte(_) || out.ops[at] is .PopMap(_) || out.ops[at] is .PopClip { continue }
-                if last > at && t.pick(2) == 0 {
+                // Nothing but the mean of a sum may end it.
+                let sums = out.ops[last] is .Pop { fx, .. } && fx.len > 0 && out.fx[fx.at.to_u64()] is .Warp { kind: .Sum, .. }
+                if last > at && !sums && t.pick(2) == 0 {
                     let _ = out.ops.remove(last) ?? .PopClip
                     let _ = out.ops.remove(at) ?? .PopClip
                 } else {
