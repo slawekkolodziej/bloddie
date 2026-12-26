@@ -121,16 +121,20 @@ export async function renderMissing(
   }
   if (!jobs.size) return
   let done = 0
+  const spent: string[] = []
   await runPool<RenderJob, RenderResult>(renderer.worker, [...jobs.values()], {
     ...options,
     onDone(job, outcome) {
+      progress(`${renderer.name}${renderer.detail ? ` x${renderer.detail}` : ""} ${++done}/${jobs.size}`, done === jobs.size)
+      if (outcome.status === "spent") return void spent.push(outcome.error)
       const record: Record_ = { status: outcome.status, path: job.path, frames: job.frames }
       if (outcome.status === "ok") record.warnings = outcome.result.warnings
       else record.error = outcome.error
       writeFileSync(join(ensureDir(job.outDir), "record.json"), JSON.stringify(record))
-      progress(`${renderer.name}${renderer.detail ? ` x${renderer.detail}` : ""} ${++done}/${jobs.size}`, done === jobs.size)
     },
   })
+  // Not in the cache, so the next run draws them.
+  if (spent.length) throw new Error(`${renderer.name}: ${spent.length} files could not be drawn, not even in a new process (${spent[0]}). Run it again.`)
 }
 
 export function progress(text: string, last: boolean): void {

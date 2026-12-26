@@ -4,6 +4,7 @@ import canvaskit from "canvaskit-wasm/full"
 import type { Size } from "./corpus.ts"
 import type { EngineImage, ImageWant } from "./engine.ts"
 import { packageFile } from "./oracles.ts"
+import { Spent } from "./pool.ts"
 
 // The package describes its CommonJS export as an ES default.
 const init = canvaskit as unknown as (options: object) => Promise<Kit>
@@ -11,6 +12,18 @@ const bin = dirname(packageFile("canvaskit-wasm", "bin/full/canvaskit.js"))
 
 let kit: Promise<Kit> | undefined
 export const skia = (): Promise<Kit> => (kit ??= init({ locateFile: (file: string) => join(bin, file) }))
+
+/** What Skia makes. Out of memory it answers null, or trips over a null of its own. */
+export function made<T>(make: () => T | null): T {
+  let answer: T | null
+  try {
+    answer = make()
+  } catch (e) {
+    throw new Spent(`Skia: ${(e as Error).message}`)
+  }
+  if (!answer) throw new Spent("Skia gave no picture")
+  return answer
+}
 
 const straight = (k: Kit, w: number, h: number) => ({
   width: w, height: h, colorType: k.ColorType.RGBA_8888, alphaType: k.AlphaType.Unpremul, colorSpace: k.ColorSpace.SRGB,
@@ -57,7 +70,7 @@ export async function averaged(image: Image, { w, h }: Size, detail: number): Pr
   const k = await skia()
   const [width, height] = [w * detail, h * detail]
   if (image.width() !== width || image.height() !== height) throw new Error(`drew ${image.width()}x${image.height()} instead of ${width}x${height}`)
-  const large = image.readPixels(0, 0, { ...straight(k, width, height), alphaType: k.AlphaType.Premul }) as Uint8Array
+  const large = made(() => image.readPixels(0, 0, { ...straight(k, width, height), alphaType: k.AlphaType.Premul })) as Uint8Array
   const sums = new Uint32Array(w * h * 4)
   for (let y = 0, i = 0; y < height; y++) {
     const row = Math.floor(y / detail) * w * 4
@@ -79,8 +92,8 @@ export async function averaged(image: Image, { w, h }: Size, detail: number): Pr
 
 export async function encodePng(rgba: Uint8Array, w: number, h: number): Promise<Uint8Array> {
   const k = await skia()
-  const image = k.MakeImage(straight(k, w, h), rgba, w * 4)!
-  const png = image.encodeToBytes()!
+  const image = made(() => k.MakeImage(straight(k, w, h), rgba, w * 4))
+  const png = made(() => image.encodeToBytes())
   image.delete()
   return png
 }
