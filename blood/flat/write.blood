@@ -347,6 +347,7 @@ priv fn put_node(mut w: Writer, s: Scene, pictures: Vec<Picture>, n: Node) {
             w.number(blend.to_u32())
             for f in fx {
                 match f {
+                    // 0 and 3 are blurs, the second with an edge that repeats; 1 and 2 are shadows.
                     .Blur { size, edge } => { w.number(if edge { 3 } else { 0 }); put_value(mut w, size) }
                     .Shadow { alone, color, by, size, .. } => { w.number(if alone { 1 } else { 2 }); put_value(mut w, size); put_value(mut w, by); put_value(mut w, color) }
                 }

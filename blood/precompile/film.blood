@@ -8,8 +8,10 @@ priv const ROUNDS: u64 = 8
 /// is another shape in every frame gets twice as large by it.
 priv const FEW_TURNS: u64 = 60
 priv const MOST_TURNS: u64 = 400
-/// And not after so many times that made nothing better.
+/// And not after so many times that made nothing better, but for the last ones.
 priv const MOST_IDLE: u64 = 4
+/// Those are for what is rare, and makes files larger: whether it cuts as the engine does, and how exactly.
+priv const LAST: [(bool, f32); 3] = [(true, 2.0), (false, 16.0), (true, 16.0)]
 priv const OTHER: f32 = 1e9
 /// Around how many moments that were off it looks closer in each round.
 priv const MOST_SOUGHT: u64 = 40
@@ -71,9 +73,10 @@ priv fn film_of(mut j: Job, slots: bool) -> Vec<u8> fails { flat.Unfit } {
     let known: Vec<f32> = []
     let (best, idle) = (1e9f32, 0u64)
     let (care, work, tints) = (Care {}, 0.0f32, Tints.new(j.anim.comp, j.pictures))
-    for round in 0..ROUNDS {
+    let last: u64 = 0
+    for round in 0..ROUNDS + LAST.len() {
         // Where looking closer does not help, it is what everything may be off that shows.
-        care.exact = if round < 3 { 1.0 } else if round < 4 { 2.0 } else if round < 5 { 4.0 } else { 16.0 }
+        if last == 0 { care.exact = if round < 3 { 1.0 } else if round < 5 { 2.0 } else { 4.0 } }
         let scene = scene_of(j.anim.comp, known, care, mut work, mut tints)?
         work += flat.keys_of(scene).to_f32() * KEY_WORK
         let pictures = pictures_of(j, scene, tints)?
@@ -103,11 +106,15 @@ priv fn film_of(mut j: Job, slots: bool) -> Vec<u8> fails { flat.Unfit } {
         if off < best * 0.8 { best = off; idle = 0 } else { idle += 1 }
         if tints.rare && idle > 0 { fail flat.Unfit { reason: "it has a rare effect, which only the engine knows" } }
         care.turns = MOST_TURNS
-        // About always, or whenever it looks, so it is not about when something happens.
-        if bad > 30 || idle > 1 { care.literal = !care.literal }
+        // About always, so it is not about when something happens.
+        if bad > 30 { care.literal = !care.literal }
         // Not here and there, but wherever something moves, or here and there every time.
         if (bad > 5 || round % 2 == 1) && care.finer < 4.0 { care.finer *= 2.0 }
-        if round + 1 == ROUNDS || work > MOST_WORK || idle > MOST_IDLE { fail flat.Unfit { reason: "it looks different: $off at $when" } }
+        if last > 0 || round + 1 == ROUNDS || idle > MOST_IDLE {
+            if last < LAST.len() { care.literal = LAST[last].0; care.exact = LAST[last].1 }
+            last += 1
+        }
+        if last > LAST.len() || work > MOST_WORK { fail flat.Unfit { reason: "it looks different: $off at $when" } }
     }
     []
 }
