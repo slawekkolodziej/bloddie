@@ -39,11 +39,20 @@ The dish can play its drawings with lottie-web instead, and a button clogs the m
 `src/scripts/page.ts`: one of the 37 drawings says which frame it draws, and time that is missing between two of those is a stop.
 `src/scripts/placebo.ts` and lottie-web are loaded when somebody asks for them, and never before.
 
+## The name
+
+The drop in it can be pushed, and the key `B` does the same. All it can do is drawn in one file, `mark.json`, which a build compiles: 4.2 KB. `mark-times.ts` says what is where in it, and `src/scripts/mark.ts` which part plays:
+
+- By itself it waits, jumps and lands, every nine seconds. Let go after a push, it jumps, too, and the longer it was held, the higher.
+- Held, it swells and sweats for 3.6 seconds (`strain.ts`). The inside is loaded after the first 0.3. If that takes longer, the last 0.6 seconds go on until it is there.
+- Then it bursts. From here on `inside.lottie` shows it, in the same place and pose, as it draws it with `strain.ts`, too. On the way out it falls into the gap, and the name goes on with the landing.
+- A finger that scrolls lets it go without a jump. For less motion, nothing of this is there.
+
 ## Inside the drop
 
-Who holds the drop in the name gets into six `.lottie` files, about 340 KB, next to the 110 KB of the full player. This is a page for a Lottie player, so all that Lottie can do is in there: every picture, every sound, the song, and state machines for what happens.
+Who holds the drop in the name to the end gets into six `.lottie` files, about 340 KB, next to the 110 KB of the full player. This is a page for a Lottie player, so all that Lottie can do is in there: every picture, every sound, the song, and state machines for what happens.
 
-- `inside.lottie` is in front: the drop that fills and bursts, and the way back. `inside-way.ts` moves it from the name to the middle, by slots, since only the page knows where its name is.
+- `inside.lottie` is in front: the drop that bursts, and the way back. `inside-way.ts` has where that is, by slots, since only the page knows where its name is. Holding is in it for its sound, and for who opens `inside.html` alone.
 - `vessel.lottie` is behind: the vessel, and the song that gives the beat (`vessel-score.ts`). They fall asleep when nobody has tapped for two phrases, 20 to 40 seconds. That is one file at another speed, so the picture slows down with the sound. The eighth tap wakes them, on the next beat.
 - `red.lottie`, `white.lottie`, `germ.lottie` and `drop.lottie` are the four in it (`residents.ts`). Each has a canvas, a machine and a sound of its own, so all of them can be tapped at once. A tap plays a note that fits the chord of the bar.
 

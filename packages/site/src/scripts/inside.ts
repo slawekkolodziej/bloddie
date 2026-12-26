@@ -11,15 +11,18 @@ import { NEWS } from '../../animations/machine.ts'
 import { Looper } from './looper.ts'
 
 export interface Visit {
-  hold(on: boolean): void
+  /** `at` is the frame to begin with, as the name has shown what comes before it. */
+  hold(on: boolean, at?: number): void
   /** After a click or a tap out there, which counts for the sound in here only this way. */
   touched(): void
+  /** The name is somewhere else now, or has another size. */
+  moved(): void
 }
-/** What the page around it wants to know. `ready`: it looks like the drop in the page now, and can take its place. */
-export type Told = 'ready' | 'burst' | 'empty' | 'gone'
+/** What the page around it wants to know. `burst` and `landing`: it looks like the drop in the name now, and takes its place or gives it back. */
+export type Told = 'ready' | 'burst' | 'covered' | 'empty' | 'landing' | 'gone'
 export interface Around {
-  /** Middle and radius of the drop there. */
-  place: [x: number, y: number, r: number]
+  /** Middle and radius of the drop in the name. */
+  place(): [x: number, y: number, r: number]
   told(what: Told, visit: Visit): void
 }
 
@@ -34,13 +37,22 @@ const said = by('said').firstElementChild as HTMLElement, mute = by('mute'), cle
 let held = false, begun = false, looper: Looper | undefined
 
 const visit: Visit = {
-  hold(on) {
+  hold(on, at) {
     held = on
     begun ||= on
+    if (at !== undefined) door.player?.stateMachineSetInput('at', Math.round(at))
     door.player?.stateMachineSetInput('hold', on)
-    if (!classList.contains('in')) classList.toggle('on', on)
+    // In the page one sees by the name how it is going.
+    if (alone && !classList.contains('in')) classList.toggle('on', on)
   },
   touched: () => dispatchEvent(new Event('pointerup')),
+  moved() {
+    // The way back to the name is in the file. Where the name is, only the page knows.
+    const [x, y, r] = around!.place(), one = Math.max(innerWidth, innerHeight) / 1600
+    const way = wayFrom([800 + (x - innerWidth / 2) / one, 800 + (y - innerHeight / 2) / one], (r / one) * 2)
+    door.player!.setSlot('place', property(way.at))
+    door.player!.setSlot('size', property(way.size))
+  },
 }
 const tell = (what: Told) => around?.told(what, visit)
 
@@ -50,18 +62,19 @@ const known = new Set<number>()
 /** What the page has to do with what the files tell. */
 const does: Record<string, () => void> = {
   empty: () => begun && !held && tell('empty'),
-  burst() {
-    classList.add('on', 'in')
+  burst: () => tell('burst'),
+  covered() {
+    tell('covered')
+    classList.add('on', 'in', 'deep')
     say('Oh.')
-    // The frame first, then what is in it.
-    tell('burst')
     by('out').focus({ preventScroll: true })
   },
   inside: () => say('Tap somebody. They remember it.'),
   sleep: () => say('Nobody taps, so they fall asleep.'),
   asleep: () => say('Shh. You can still tap them, softly.'),
   awake: () => say('Everybody is up again.'),
-  leaving() { classList.remove('in'); setTimeout(() => classList.add('back'), 700) },
+  leaving() { classList.remove('in'); classList.add('back') },
+  landing: () => tell('landing'),
   gone() {
     if (alone) location.assign('./')
     tell('gone')
@@ -129,10 +142,7 @@ if (alone) {
   addEventListener('keydown', ({ key, repeat }) => { if (key.toLowerCase() === 'b' && !repeat) visit.hold(true) })
   for (const type of ['pointerup', 'pointercancel', 'keyup', 'blur']) addEventListener(type, () => visit.hold(false))
 } else {
-  // The way from the name to the middle is in the file. Where the name is, only the page knows.
-  const [x, y, r] = around!.place, one = Math.max(innerWidth, innerHeight) / 1600
-  const way = wayFrom([800 + (x - innerWidth / 2) / one, 800 + (y - innerHeight / 2) / one], (r / one) * 2)
-  const start = () => { door.player!.setSlot('place', property(way.at)); door.player!.setSlot('size', property(way.size)) }
-  if (door.player) start()
-  else customElements.whenDefined('bloddie-player').then(start)
+  addEventListener('resize', visit.moved)
+  if (door.player) visit.moved()
+  else customElements.whenDefined('bloddie-player').then(visit.moved)
 }

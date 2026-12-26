@@ -6,6 +6,7 @@ import { zip } from './zip.ts'
 
 const all: Record<string, () => Promise<object>> = {
   mark: async () => (await import('./mark.ts')).mark,
+  logo: async () => (await import('./mark.ts')).logo,
   pulse: async () => (await import('./pulse.ts')).pulse,
   press: async () => (await import('./press.ts')).press,
   cells: async () => (await import('./cells.ts')).cells,

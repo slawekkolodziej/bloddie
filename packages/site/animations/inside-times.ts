@@ -6,10 +6,15 @@ const parts = {
   empty: 2,
   /** Somebody holds the drop, and it fills. */
   charge: 216,
-  burst: 180,
+  /** It bursts, until its red covers everything. */
+  burst: 25,
+  /** Then that opens, and one falls. */
+  fall: 155,
   /** Everything is behind it now. */
   still: 1,
-  leave: 124,
+  leave: 88,
+  /** It is back in the name, which goes on from here. The sound goes on, too. */
+  landing: 36,
 }
 export type Part = keyof typeof parts
 let at = 0
@@ -20,12 +25,12 @@ export const END = at
 
 /** The heart while the drop fills, faster and faster, from the beginning of `charge`. */
 export const PUMP = [8, 56, 98, 132, 160, 184, 204]
-/** When the vessel makes its steps after the burst: as many a second as there is speed left. */
+/** When the vessel makes its steps, from `burst` on: as many a second as there is speed left. */
 export const FALL = [18, 34, 52, 74, 101, 136, 180]
 /** Within `burst`. */
 export const POP = 14
-/** Within `leave`: the red has closed, nobody is behind it any more, and the drop has its size again. */
-export const SHUT = 34, GONE = 43, SMALL = 88
+/** Within `leave`: the red has closed, and nobody is behind it any more. */
+export const SHUT = 34, GONE = 43
 
 /** The vessel: a beat awake and one asleep, in frames of 1/120 s. That is 96 and 54 a minute. */
 export const TEMPO = { awake: 75, asleep: 133 }
