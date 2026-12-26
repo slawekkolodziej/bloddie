@@ -264,10 +264,13 @@ pub struct List {
     pub stops: Vec<Stop>
     pub fx: Vec<Fx>
     pub nums: Vec<f32>
+    /// Not 0 once part of a picture was left out, as it would have taken too long. The room for the next is halved so
+    /// many times, until whoever has another animation drawn resets this.
+    pub over: u32
 }
 
 pub fn List.new() -> List {
-    List { width: 0, height: 0, ops: [], path: geom.Path.new(), paints: [], stops: [], fx: [], nums: [] }
+    List { width: 0, height: 0, ops: [], path: geom.Path.new(), paints: [], stops: [], fx: [], nums: [], over: 0 }
 }
 
 pub fn List.begin(mut l: List, width: u32, height: u32) {

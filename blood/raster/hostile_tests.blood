@@ -87,5 +87,9 @@ test "piles of huge layers and blurs finish" {
     let _ = render_with(mut r, mut s, l)
     let held: u64 = 0
     for px in r.scratch.spare { held += px.len() }
-    assert held <= MAX_HELD * 2
+    assert held <= MAX_HELD * 2 && s.over != 0
+    // Those that were refused leave nothing behind, or every frame would take some more.
+    let buffers = r.scratch.spare.len()
+    let _ = render_with(mut r, mut s, l)
+    assert r.scratch.spare.len() == buffers
 }

@@ -8,31 +8,33 @@ priv fn mk_run(n: u64, x: f32) -> geom.Path {
 }
 
 test "an outline is kept from its second sighting on" {
+    let room = std.u64.MAX
     let m = new_memo()
     let out = geom.Path.new()
     let p = mk_run(5, 1.0)
-    learn(mut m, 7, p)
-    assert !recall(mut m, 7, mut out)
-    learn(mut m, 7, p)
-    assert recall(mut m, 7, mut out) && out.pts == p.pts && out.verbs == p.verbs
+    learn(mut m, room, 7, p)
+    assert !recall(mut m, mut room, 7, mut out)
+    learn(mut m, room, 7, p)
+    assert recall(mut m, mut room, 7, mut out) && out.pts == p.pts && out.verbs == p.verbs
     // Same slot, different outline.
-    assert !recall(mut m, 7 + SLOTS, mut out)
+    assert !recall(mut m, mut room, 7 + SLOTS, mut out)
 }
 
 test "the memo stays within its size and keeps what is in use" {
+    let room = std.u64.MAX
     let m = new_memo()
     let out = geom.Path.new()
     let favourite = mk_run(9, 3.0)
-    store(mut m, 1, favourite)
+    store(mut m, room, 1, favourite)
     for k in 2u64..5000 {
-        store(mut m, k, mk_run(k % 400 + 1, k.to_f32()))
-        assert recall(mut m, 1, mut out) && out.pts == favourite.pts
+        store(mut m, room, k, mk_run(k % 400 + 1, k.to_f32()))
+        assert recall(mut m, mut room, 1, mut out) && out.pts == favourite.pts
         assert m.young.paths.pts.len() <= MAX_POINTS && m.old.paths.pts.len() <= MAX_POINTS
         assert m.young.count <= MAX_ENTRIES
     }
-    assert !recall(mut m, 2, mut out)
-    store(mut m, 9999, mk_run(MAX_POINTS, 0.0))
-    assert !recall(mut m, 9999, mut out)
+    assert !recall(mut m, mut room, 2, mut out)
+    store(mut m, room, 9999, mk_run(MAX_POINTS, 0.0))
+    assert !recall(mut m, mut room, 9999, mut out)
 }
 
 test "paths that differ in any verb or point have different keys" {
@@ -61,6 +63,7 @@ test "paths that differ only in signs have different keys" {
 }
 
 test "outlines that share a slot all get remembered" {
+    let room = std.u64.MAX
     let m = new_memo()
     let p = mk_run(5, 1.0)
     let kept = geom.Path.new()
@@ -68,10 +71,10 @@ test "outlines that share a slot all get remembered" {
     for frame in 0u64..100 {
         for k in 1u64..4 {
             let key = k * SLOTS + 7
-            if !recall(mut m, key, mut kept) { learn(mut m, key, p) }
+            if !recall(mut m, mut room, key, mut kept) { learn(mut m, room, key, p) }
         }
-        learn(mut m, (frame + 10) * SLOTS + 7, p)
+        learn(mut m, room, (frame + 10) * SLOTS + 7, p)
     }
-    for k in 1u64..4 { assert recall(mut m, k * SLOTS + 7, mut kept) }
+    for k in 1u64..4 { assert recall(mut m, mut room, k * SLOTS + 7, mut kept) }
     assert m.young.count == 3
 }

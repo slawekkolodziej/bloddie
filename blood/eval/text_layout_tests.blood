@@ -6,7 +6,7 @@ priv fn laid(text: str, change: fn(model.TextDoc) -> model.TextDoc) -> Typing {
     let d = change(mk_doc(mut c, text))
     mk_font(mut c, true)
     let ev = Evaluator.new()
-    ev.budget = BUDGET
+    ev.work.room = BUDGET
     ev.letters.push(Letters.new())
     let w = new_typing()
     split(mut ev, mut w, c, d, false)
@@ -101,7 +101,7 @@ priv fn pieces(text: str, whole: bool) -> str {
     let d = mk_doc(mut c, text)
     mk_font(mut c, false)
     let ev = Evaluator.new()
-    ev.budget = BUDGET
+    ev.work.room = BUDGET
     let w = new_typing()
     split(mut ev, mut w, c, d, whole)
     let s = ""
@@ -131,7 +131,7 @@ test "a word without end is asked for in pieces" {
     let c = mk_comp()
     let d = mk_doc(mut c, text)
     let ev = Evaluator.new()
-    ev.budget = BUDGET
+    ev.work.room = BUDGET
     let w = new_typing()
     split(mut ev, mut w, c, d, true)
     for u in w.units { assert u.to - u.from <= MAX_WORD }
@@ -178,7 +178,7 @@ test "bytes that are not UTF-8 show as unknown characters, and the text around t
     c.names.push(b"a\xffb\xe2\x82")
     let d = model.TextDoc { text: c.names.len().to_u32() - 1, ..mk_doc(mut c, "") }
     let ev = Evaluator.new()
-    ev.budget = BUDGET
+    ev.work.room = BUDGET
     let w = new_typing()
     split(mut ev, mut w, c, d, false)
     assert w.chars.view_of() == b"a\xef\xbf\xbdb\xef\xbf\xbd\xef\xbf\xbd" && w.units.len() == 5
@@ -193,7 +193,7 @@ priv fn kerned(text: str, whole: bool, i: u64) -> f32 {
     for x in [99.0f32, 5.0, 98.0, -30.0] { c.nums.push(x) }
     for k in 0..c.glyphs.len() { if c.glyphs[k].ch == 'a' { c.glyphs[k].kern = model.Span { at, len: 5 } } }
     let ev = Evaluator.new()
-    ev.budget = BUDGET
+    ev.work.room = BUDGET
     ev.letters.push(Letters.new())
     let w = new_typing()
     split(mut ev, mut w, c, d, whole)

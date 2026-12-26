@@ -50,7 +50,7 @@ priv fn trim_items(mut ev: Evaluator, w: Trim, each: bool, first: u64) {
 @inline
 priv fn load_item(mut ev: Evaluator, i: u64) {
     ev.src.clear()
-    append_run(mut ev.src, ev.geo, ev.items[i].path, geom.IDENTITY)
+    append_run(mut ev.work.room, mut ev.src, ev.geo, ev.items[i].path, geom.IDENTITY)
 }
 
 /// Makes `ev.dst` the path of item `i`.

@@ -113,3 +113,16 @@ test "stroke width adds up and nothing is stroked at zero" {
     c.nums[a.stroke_width.at.to_u64()] = -1.0
     assert mk_frame(c, 0.0).ops.len() == 0
 }
+
+test "characters turn in depth like layers do" {
+    for i in 0u32..40 {
+        let k = i.to_f32()
+        let (x, y, z) = (k * 31.0, k * 17.0 - 90.0, k * 7.0)
+        let l = Look {
+            move_by: geom.ORIGIN, anchor: geom.ORIGIN, rot: z, rot_x: x, rot_y: y, scale: geom.vec2(1.0, 1.0), skew: 0.0, skew_axis: 0.0
+            tracking: 0.0, line_spacing: geom.ORIGIN, blur: geom.ORIGIN, fill: rgb(0), stroke: rgb(0), stroke_width: 0.0, alpha: 1.0
+        }
+        let (m, n) = (look_matrix(l, geom.ORIGIN), flatten(turn(x, y, z)))
+        assert (m.a - n.a).abs() < 1e-5 && (m.b - n.b).abs() < 1e-5 && (m.c - n.c).abs() < 1e-5 && (m.d - n.d).abs() < 1e-5
+    }
+}

@@ -96,7 +96,9 @@ repository, with npm and pnpm. `test.ts` there says how to try other versions of
     at 2: [what they cost](decisions/0003-flat-files.md#large-canvases) shows too late, and elsewhere.
   - *Back*: what more pixels cost only trying can tell. It takes one step back at a time, the first after 4 seconds, and
     after each failure it waits twice as long, up to 2 minutes, or an eighth of that where frames became cheap.
-  - *Sharp when still*: what is paused, at its end, or has not changed for half a second gets all its pixels at once.
+  - *Sharp when still*: what is paused, at its end, or was drawn for half a second without a change gets all its pixels at
+    once. Time that goes by without a frame does not count: where frames take longer than that, everything would seem to
+    stand still, get more pixels, and take longer yet.
   - *Nothing jumps*: of the sizes near by it takes one that has the same shape in whole pixels. The canvas gets its new
     size and its picture in the same step. Images are not decoded again for it.
   - *Where that is not enough*, or it is not the pixels that take the time, it is sharp again and draws on every other
@@ -342,14 +344,41 @@ nothing of it is loaded until an animation has the option `stateMachine`, or a m
 
 ## Size budget (gzip)
 
-Main-thread entry 3.05 KB, worker 8.3 KB, core 75.98 KB. Of those the hooks for state machines are 0.1, 0.2 and 0.25 KB, which pages without one pay, too, but none with compiled files. Modules have their limits next to their names in
+Main-thread entry 3.05 KB, worker 8.42 KB, core 76.17 KB. Of those the hooks for state machines are 0.1, 0.2 and 0.25 KB, which pages without one pay, too, but none with compiled files. Modules have their limits next to their names in
 `scripts/modules.txt`, about 5% above their size: raise one on purpose, or make two of it. Text without
 embedded glyphs loads another 2 KB (`fonts.js`) next to the worker, and files with images
 1.9 KB (`images.js`), and those with a state machine that is used 2.55 KB (`machine.js`). The page loads 0.5 KB (`svg.js`) if there is an SVG among them, and 0.75 KB (`interact.js`) if a machine listens to the pointer. For sound it is 3.1 KB (`sound.js`), and 1.9 KB for the worker (`score.js`). `pnpm build` prints all of them, also with brotli. `std.json` is not used in the engine: its
 exact float tables alone are 33 KB.
 
+## Limits
+
+A file of one KB can ask for hours of drawing, since repeaters, compositions, strokes, dashes and mattes multiply each other. What a frame may take is limited as a whole, not for each
+of them. The limits are far above what files need: the last column is the most of any frame of 8,278 real files (24 frames each, at 2 megapixels), without one test file that is made to be
+too much.
+
+| Limit for a frame | Where | At most | Real files |
+|---|---|---|---|
+| Points that are made, copied and drawn. A layer counts 32, a shape or letter 16, comparing four edges of a boolean 1 | `BUDGET` in `eval` | 4,000,000 | 958,445 |
+| Work of the raster, about a nanosecond each, for each pixel of the canvas (and 20,000,000 on top) | `WORK_PER_PIXEL` in `raster` | 1,500 | 824, 628, 411; all others 222 or less |
+| Bytes of the layers and masks that are open at one time | `MAX_HELD` in `raster` | 256 MB | 130 MB, the next 64 MB |
+| Steps of expressions | `FUEL` in `expr` | 1,048,576 | |
+| Pixels of decoded images, for the page | `engine/pictures.blood` | 12,000,000 | see [Images](#images) |
+
+What goes beyond is left out, never a trap, and `info.warnings` gets "Too much to draw: part of it was left out". From then on that animation has a 16th of the time and points, because it
+would hold up all others again and again; how often it draws is up to the budget of the page as always. The first frame of the worst files takes some tenths of a second at the size of a
+card. A file of megabytes can still be slow without going beyond: one with 100,000 lines from edge to edge takes seconds for a frame.
+
+**Memory** of the engine can grow to 768 MB, the maximum in the declaration of the core (`scripts/build-wasm.sh`). It starts at 1 MB and grows as it is needed. iPhones end a page at about
+1.5 GB, and Safari has the old and the new memory at once while it grows, so a larger maximum would be none. The most a real file has taken is 271 MB.
+
+**The small players** take what the build has made. `packages/tiny/src/draw.ts` refuses a file as soon as something in it leads out of it, so a damaged one is an error and not a loop without
+an end; `blood/tiny` draws whatever is left of it.
+
 ## Failure
 
 A trap ends one call, not the instance. The worker marks that animation failed, reports `error`,
 and the rest keep playing. If the engine itself is unusable it is instantiated again and the healthy
-animations are reloaded.
+animations are reloaded, each at the frame where it was.
+
+When there is no more memory, that animation gets the error "The animation needs too much memory", and the engine is always replaced, since the memory of an instance never shrinks. A trap
+does not say why it came, so with more than 128 MB in use it counts as that.

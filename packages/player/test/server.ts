@@ -28,6 +28,7 @@ const folders: Record<string, string> = {
   mixed: join(root, 'dist'),
   late: join(root, 'dist'),
   shy: join(root, 'dist'),
+  little: join(root, 'dist'),
 }
 
 const SLOW_MS = 1500
@@ -225,6 +226,12 @@ export function serve(port: number) {
       // The last byte belongs to the name of the build: a core that some cache kept from another one.
       const data = readFileSync(file)
       data[data.length - 1]! ^= 1
+      return response.end(data)
+    }
+    if (folder === 'little' && !isModule) {
+      // At most 256 MB of memory instead of 768: these are the maximum in its declaration, 4096 and 12288 pages.
+      const data = readFileSync(file)
+      data[data.indexOf(Buffer.from([1, 17, 0x80, 0x60])) + 3] = 0x20
       return response.end(data)
     }
     if (file.endsWith('worker.js')) return response.end(readFileSync(file) + (agent.includes('Firefox') ? probe : '') + (url.searchParams.has('faults') ? faults : ''))

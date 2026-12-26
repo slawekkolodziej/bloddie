@@ -4,10 +4,10 @@
  * and slots.ts colors that change.
  */
 import type { AnimationInfo } from '../../player/src/types.ts'
-import { check, EngineError, LostError } from '../../player/src/worker/engine.ts'
+import { check, EngineError, FULL, LostError } from '../../player/src/worker/engine.ts'
 import { headOf, moreOf } from './head.ts'
 
-export { EngineError, LostError, Text, Tick } from '../../player/src/worker/engine.ts'
+export { EngineError, FULL, LostError, Text, Tick } from '../../player/src/worker/engine.ts'
 
 /** Those of blood/tiny/abi.blood. */
 export interface Exports {
@@ -63,7 +63,7 @@ export class Engine<F extends Film = Film> {
 
   alloc(size: number): number {
     const ptr = this.x.blood_alloc(size, 16) >>> 0
-    if (!ptr) throw new EngineError('Out of memory')
+    if (!ptr) throw new WebAssembly.RuntimeError(FULL)
     return ptr
   }
 
@@ -90,7 +90,7 @@ export class Engine<F extends Film = Film> {
       settings: { autoplay: false, loop: false, speed: 1, direction: 1, bounce: false, stateMachine: false, ...more.settings },
     }
     const h = this.lend(data, (ptr) => this.x.tn_load(ptr, data.length))
-    if (!h) throw new EngineError('Out of memory')
+    if (!h) throw new WebAssembly.RuntimeError(FULL)
     return this.open({ h, info, said: new Set(), ...film }, data)
   }
 
