@@ -5,7 +5,7 @@ namespace rive
 priv const MOST_TARGETS: u64 = 1000
 
 /// `all` from the bottom to the top.
-priv fn painted(w: Work, f: File, a: Board, all: Vec<u32>) -> Vec<u32> fails { Unfit } {
+priv fn painted(mut w: Work, f: File, a: Board, all: Vec<u32>) -> Vec<u32> fails { Unfit } {
     let targets = targets_of(w, f, a)?
     if targets.is_empty() { let out = all.clone(); out.reverse(); return out }
     // For each target the shapes that go there, in the order of the file.
@@ -19,6 +19,7 @@ priv fn painted(w: Work, f: File, a: Board, all: Vec<u32>) -> Vec<u32> fails { U
     for k in 0..targets.len() {
         let .Some(i) = index_of(out, drawable_of(w, f, a, targets[k])) else { continue }
         let place = if set_in(w, f, targets[k], PLACEMENT) == 0 { i } else { i + 1 }
+        w.spend(sent[k].len() * out.len())?
         for j in 0..sent[k].len() { out.insert(place + j, sent[k][j]) ?? () }
     }
     out.reverse()
@@ -30,16 +31,8 @@ priv fn drawable_of(w: Work, f: File, a: Board, target: u32) -> u32 {
     if at < a.nodes.len { a.nodes.at + at } else { NONE }
 }
 
-/// The nearest rule around a node, if it has any.
-priv fn rules_of(f: File, node: u32) -> u32 {
-    let i = node
-    while i != NONE {
-        let r = child(f, i, .Rules)
-        if r != NONE { return r }
-        i = f.nodes[i].up
-    }
-    NONE
-}
+/// The nearest rule around a node, if it has any. Whatever is in a circle has none.
+priv fn rules_of(w: Work, node: u32) -> u32 { if node == NONE { NONE } else { w.rules[node - w.first] } }
 
 /// Targets in the order in which shapes go there: what leads to a shape that is itself sent has to wait for that. Of those
 /// that do not have to wait the last ones come first, which shows where two of them lead to the same shape.
@@ -54,7 +47,7 @@ priv fn targets_of(w: Work, f: File, a: Board) -> Vec<u32> fails { Unfit } {
     if all.len() > MOST_TARGETS { fail Unfit { reason: "it has too many draw order rules" } }
     // Which rules decide about the shape that each leads to.
     let waits: Vec<u32> = []
-    for t in all { waits.push(rules_of(f, drawable_of(w, f, a, t))) }
+    for t in all { waits.push(rules_of(w, drawable_of(w, f, a, t))) }
     let out: Vec<u32> = []
     let seen = Vec.filled<bool>(all.len(), false)
     let path: Vec<(u64, u64)> = []
@@ -81,7 +74,7 @@ priv fn index_of(all: Vec<u32>, x: u32) -> Option<u64> {
 
 /// Where the nearest rule around a shape sends it.
 priv fn target_of(w: Work, f: File, a: Board, s: u32) -> u32 fails { Unfit } {
-    let r = rules_of(f, s)
+    let r = rules_of(w, s)
     if r == NONE { return NONE }
     let .Some(to) = fixed(w, f, r, DRAWABLE) else { fail Unfit { reason: "an animation changes its draw order rules, which Bloddie can't play yet" } }
     if to < a.nodes.len { a.nodes.at + to } else { NONE }

@@ -6,6 +6,8 @@ namespace states
 /// Whoever listens to what is under the pointer acts at once; what that leads to shows with the next step.
 pub fn Live.point(mut l: Live, t: Table, p: prog.Program, mut r: prog.Runner, kind: u32, q: geom.Vec2) {
     if !q.x.is_finite() || !q.y.is_finite() { return }
+    l.room = ROOM
+    r.rest()
     for i in 0..l.ears.len() {
         l.ears[i].done = false
         l.ears[i].was = l.ears[i].over
@@ -16,6 +18,7 @@ pub fn Live.point(mut l: Live, t: Table, p: prog.Program, mut r: prog.Runner, ki
     let over = Vec.filled<bool>(t.count(TARGETS).to_u64(), false)
     for i in 0..t.count(TARGETS) {
         let x = t.target(i)
+        if !l.may(x.ears.len.to_u64() * 3) { return }
         if !inside || !listens(t, x, kind) || !r.touches(p, l.touches[i], q) { continue }
         over[i] = true
         for k in x.ears.at..x.ears.at + x.ears.len { l.ears[t.ear(k)].over = true }
@@ -58,6 +61,7 @@ priv fn Live.heard(mut l: Live, t: Table, p: prog.Program, mut r: prog.Runner, i
 
 /// `at`: where the pointer is, and where it was.
 pub fn Live.act(mut l: Live, t: Table, p: prog.Program, mut r: prog.Runner, acts: prog.Span, late: bool, at: Option<(geom.Vec2, geom.Vec2)>) {
+    if !l.may(acts.len.to_u64()) { return }
     for i in acts.at..acts.at + acts.len {
         let a = t.act(i)
         if a.late != late { continue }

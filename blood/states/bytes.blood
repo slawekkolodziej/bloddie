@@ -1,9 +1,16 @@
 /// A table as bytes: whole numbers of 7 bits per byte, and floats of four.
 namespace states
 
-/// More layers or rows are of no use to anybody, and each has something to remember.
-priv const MOST_LAYERS: u32 = 256
+/// More layers or rows are of no use to anybody, and each has something to remember: a layer something about every input.
+pub const MOST_LAYERS: u32 = 1 << 12
+priv const MOST_USED: u32 = 1 << 22
 priv const MOST: u32 = 1 << 14
+
+/// Whether [[load]] would take so many rows.
+pub fn Table.is_small(t: Table) -> bool {
+    for kind in 0..KINDS { if t.count(kind) > MOST { return false } }
+    t.count(LAYERS) <= MOST_LAYERS && t.count(LAYERS) * t.count(INPUTS) <= MOST_USED
+}
 
 @overflow(wrap)
 priv fn put(mut to: Vec<u8>, x: u32) {
@@ -68,7 +75,7 @@ pub fn load(data: [u8], p: prog.Program) -> Option<Table> {
     t.events = most[EVENTS]
     most.push(p.clips.len().to_u32())
     most.push(p.eases.len().to_u32() + 2)
-    if most[LAYERS] > MOST_LAYERS || most[TARGETS] != prog.find(p, prog.TOUCH).len() { return .None }
+    if most[LAYERS] > MOST_LAYERS || most[LAYERS] * most[INPUTS] > MOST_USED || most[TARGETS] != prog.find(p, prog.TOUCH).len() { return .None }
     for kind in 0..KINDS {
         let s = SIGNS[kind]
         for _ in 0..most[kind] {

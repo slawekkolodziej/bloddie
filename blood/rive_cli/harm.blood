@@ -1,4 +1,5 @@
-/// Damages files, plays what is left of them, and does the same with the bytes of their programs. Nothing may stop the process.
+/// Damages files, plays what is left of them, and does the same with the bytes of their programs. Nothing may stop the process,
+/// and nothing may take long: what a file says must not decide how much there is to do.
 namespace rive_cli
 
 @overflow(wrap)
@@ -21,10 +22,18 @@ priv fn damaged(data: [u8], mut seed: u64) -> Vec<u8> {
     out
 }
 
-/// How often there was still a program to play.
-priv fn harm(data: [u8], times: u32, mut seed: u64) -> (u32, u32) {
+/// In milliseconds, for one damaged file and all that is played of it.
+priv const PATIENCE: u64 = 10_000
+
+/// How often there was still a program to play, and the milliseconds of the slowest. Ends with the first that takes too long.
+priv fn harm(data: [u8], times: u32, mut seed: u64) -> (u32, u32, u64) needs { std.sys.Clock } {
     let (read, loaded): (u32, u32) = (0, 0)
-    for _ in 0..times {
+    let (slowest, began): (u64, u64) = (0, 0)
+    for i in 0..times + 1 {
+        let now = std.sys.Clock.now()
+        if i > 0 { slowest = std.num.max(slowest, (now - began) / 1_000_000) }
+        if i == times || slowest > PATIENCE { break }
+        began = now
         let bad = damaged(data, mut seed)
         let p = match (move try whole(bad)) { .Ok(p) => move p, .Err(_) => continue }
         read += 1
@@ -38,7 +47,7 @@ priv fn harm(data: [u8], times: u32, mut seed: u64) -> (u32, u32) {
         }
         act_out(bad, mut seed)
     }
-    (read, loaded)
+    (read, loaded, slowest)
 }
 
 /// The machine of a damaged file, and what is damaged again after that.

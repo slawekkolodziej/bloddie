@@ -10,7 +10,7 @@ priv const USAGE: str = """
            rive_cli css FILE BOARD CLIP                 as elements and their styles
            rive_cli parts FILE BOARD CLIP               what of the rasterizer it takes
            rive_cli pace FILE BOARD CLIP SIDE           how long each step of a frame takes
-           rive_cli harm TIMES SEED FILE...             plays damaged ones
+           rive_cli harm TIMES SEED FILE...             plays damaged ones; stops at one that takes over 10 seconds
            rive_cli pack FILE BOARD CLIP OUT            the same as bytes
            rive_cli act FILE SCRIPT OUT WIDTH HEIGHT    plays its machine by a script, see act.blood
            rive_cli hot FILE                            what a script can do to it
@@ -75,8 +75,9 @@ priv fn run(argv: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } f
         for path in argv[3..] {
             let data = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => fail Failure { message: "$path: cannot read" } }
             say("$path ")?
-            let (read, loaded) = harm(data, number(argv[1])?, mut seed)
-            say("$read $loaded\n")?
+            let (read, loaded, slowest) = harm(data, number(argv[1])?, mut seed)
+            say("$read $loaded, at most $slowest ms\n")?
+            if slowest > PATIENCE { fail Failure { message: "$path: it takes too long" } }
         }
         return
     }

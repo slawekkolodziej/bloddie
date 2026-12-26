@@ -19,6 +19,9 @@ priv const MOST_SAID: u64 = 4096
 /// How many links a layer follows in one step, and how often events lead to events.
 priv const MOST_ROUNDS: u32 = 100
 
+/// What one step may take, in rows that it looks at. Whatever a file that goes too far still wants after that does not happen.
+priv const ROOM: u64 = 1 << 24
+
 /// A state while it plays, or is mixed out. `state` is `NONE` if there is none.
 priv struct Run {
     state: u32
@@ -52,6 +55,11 @@ priv struct Lane {
 priv struct Ear { over: bool, was: bool, phase: u32, last: geom.Vec2, done: bool }
 
 pub struct Live {
+    /// Of [[ROOM]].
+    priv room: u64
+    /// Registers that [[Live.keep]] has seen, by when.
+    priv marks: Vec<u32>
+    priv mark: u32
     pub values: Vec<f32>
     /// Triggers that a layer has already followed: by layer and input.
     priv used: Vec<bool>
@@ -73,6 +81,7 @@ pub struct Live {
 
 pub fn Live.new(t: Table, p: prog.Program, mut r: prog.Runner) -> Live {
     let l = Live {
+        room: ROOM, marks: [], mark: 0
         values: [], used: Vec.filled<bool>((t.count(LAYERS) * t.count(INPUTS)).to_u64(), false), lanes: [], runs: [], ears: [], news: [], passed: [], said: [], awake: true
         touches: prog.find(p, prog.TOUCH), grips: prog.find(p, prog.GRIP), luck: 0x9E37_79B9
     }
@@ -122,6 +131,7 @@ pub fn Live.tell(mut l: Live, event: u32) {
 /// Goes on by `dt` seconds, and writes how everything is then.
 pub fn Live.step(mut l: Live, t: Table, p: prog.Program, mut r: prog.Runner, dt: f32) {
     let dt = if dt.is_finite() { geom.clamp(dt, 0.0, 1000.0) } else { 0.0 }
+    l.room = ROOM
     l.hear(t, p, mut r)
     l.awake = false
     l.advance(t, p, mut r, dt)
@@ -141,7 +151,7 @@ priv fn Live.hear(mut l: Live, t: Table, p: prog.Program, mut r: prog.Runner) {
         if l.news.is_empty() { return }
         let news: Vec<u32> = []
         std.mem.swap(mut news, mut l.news)
-        for i in 0..t.count(LISTENERS) { let x = t.listener(i); if x.event != NONE && news.contains(x.event) { l.act(t, p, mut r, x.acts, false, .None) } }
+        for i in 0..t.count(LISTENERS) { let x = t.listener(i); if x.event != NONE && l.may(news.len()) && news.contains(x.event) { l.act(t, p, mut r, x.acts, false, .None) } }
     }
     l.news.clear()
 }
@@ -151,6 +161,8 @@ priv fn Live.advance(mut l: Live, t: Table, p: prog.Program, mut r: prog.Runner,
     for i in 0..t.count(INPUTS) { if t.input(i).kind == .Trigger { l.values[i] = 0.0 } }
     for i in 0..l.used.len() { l.used[i] = false }
 }
+
+@inline pub fn Live.may(mut l: Live, n: u64) -> bool { geom.take(mut l.room, n) }
 
 /// Answers whether it has to go on.
 priv fn Live.layer(mut l: Live, t: Table, p: prog.Program, mut r: prog.Runner, i: u32, dt: f32) -> bool {
@@ -190,6 +202,7 @@ priv fn Live.play(mut l: Live, t: Table, p: prog.Program, at: u64, dt: f32) {
     if l.runs[at].state == NONE { return }
     let s = t.state(l.runs[at].state)
     let single = s.play == .Clip
+    if !l.may(l.runs[at].clocks.len()) { return }
     for k in 0..l.runs[at].clocks.len() {
         let clip = clip_of(t, s, k)
         let c = p.clips[clip]
@@ -202,7 +215,7 @@ priv fn Live.play(mut l: Live, t: Table, p: prog.Program, at: u64, dt: f32) {
 
 /// The events of a clip between two frames, one of which may be before the other.
 priv fn Live.pass(mut l: Live, t: Table, clip: u32, a: f32, b: f32, first: bool) {
-    if a == b { return }
+    if a == b || !l.may(t.count(CALLS).to_u64()) { return }
     for i in 0..t.count(CALLS) {
         let q = t.call(i)
         if q.clip != clip { continue }
@@ -249,11 +262,11 @@ priv fn Live.apply(mut l: Live, t: Table, p: prog.Program, mut r: prog.Runner, i
     if l.lanes[i].held is .Some((clip, time)) { r.pose(p, clip, time * p.clips[clip].fps, mix_from) }
     l.lanes[i].held = .None
     let ease = if link == NONE { 1 } else { t.link(link).ease }
-    if mix < 1.0 { show(t, p, mut r, l.runs[now ^ 1], if mix_from == 0.0 { 0.0 } else { prog.eased(p, ease, mix_from) }) }
-    show(t, p, mut r, l.runs[now], prog.eased(p, ease, mix))
+    if mix < 1.0 { show(t, p, mut r, l.runs[now ^ 1], if mix_from == 0.0 { 0.0 } else { prog.eased(p, ease, mix_from) }, mut l.room) }
+    show(t, p, mut r, l.runs[now], prog.eased(p, ease, mix), mut l.room)
 }
 
-priv fn show(t: Table, p: prog.Program, mut r: prog.Runner, x: Run, part: f32) {
+priv fn show(t: Table, p: prog.Program, mut r: prog.Runner, x: Run, part: f32, mut room: u64) {
     if x.state == NONE { return }
     let s = t.state(x.state)
     if s.play != .Clip && part == 0.0 { return }
@@ -262,6 +275,7 @@ priv fn show(t: Table, p: prog.Program, mut r: prog.Runner, x: Run, part: f32) {
         let much = if s.play == .Clip { part } else { part * x.much[k] }
         if s.play != .Clip && much == 0.0 { continue }
         let clip = clip_of(t, s, k)
+        if !geom.take(mut room, p.clips[clip].channels.len.to_u64() + 1) { return }
         r.pose(p, clip, x.clocks[k].time * p.clips[clip].fps, much)
     }
 }
@@ -294,7 +308,7 @@ priv fn Live.allowed(mut l: Live, t: Table, p: prog.Program, i: u32, state: u32,
     let (sum, found) = (0.0f32, NONE)
     for k in s.links.at..s.links.at + s.links.len {
         let link = t.link(k)
-        if link.to == now || !l.answers(t, i, link) { continue }
+        if link.to == now || !l.may(link.asks.len.to_u64() + 1) || !l.answers(t, i, link) { continue }
         if link.flags & WAITS != 0 && !any && !l.waited_for(t, p, i, link) { l.lanes[i].waits = true; continue }
         if s.flags & CHANCE == 0 { found = k; break }
         // Each of them is taken as often as its weight says, however many there are.
@@ -346,21 +360,27 @@ priv fn Live.enter(mut l: Live, t: Table, p: prog.Program, mut r: prog.Runner, i
     for k in 0..s.parts.len.to_u64() { l.runs[now].clocks.push(Clock.new(p.clips[clip_of(t, s, k)], if s.play == .Clip { s.speed } else { 1.0 })); l.runs[now].much.push(0.0) }
     if s.play == .Along && s.flags & AFRESH != 0 {
         // The first values of the first part, and for whatever only the others move, what it is now.
-        for k in 0..s.parts.len.to_u64() { keep(p, clip_of(t, s, k), r, k == 0, mut l.runs[now].base) }
+        for k in 0..s.parts.len.to_u64() { if k == 0 { l.anew(p) }; keep(p, clip_of(t, s, k), r, k == 0, l.mark, mut l.marks, mut l.runs[now].base) }
     }
     l.say(ENTERED, i, state, 0)
     l.act(t, p, mut r, s.acts, false, .None)
 }
 
+/// Forgets which registers have been kept.
+@overflow(wrap)
+priv fn Live.anew(mut l: Live, p: prog.Program) {
+    if l.marks.is_empty() { l.marks = Vec.filled<u32>(p.regs.len(), 0) }
+    l.mark += 1
+}
+
 /// Adds the registers of a clip that can be mixed, with what is in them, or the clip's `first` values.
-priv fn keep(p: prog.Program, clip: u32, r: prog.Runner, first: bool, mut out: Vec<(u32, u32)>) {
+priv fn keep(p: prog.Program, clip: u32, r: prog.Runner, first: bool, mark: u32, mut marks: Vec<u32>, mut out: Vec<(u32, u32)>) {
     let c = p.clips[clip].channels
     for i in c.at..c.at + c.len {
         let h = p.channels[i]
-        if h.mix > 1 { continue }
-        let there = false
-        for (x, _) in out { if x == h.reg { there = true } }
-        if !there { out.push((h.reg, if first && h.keys.len > 0 { p.keys[h.keys.at].value } else { r.regs[h.reg] })) }
+        if h.mix > 1 || marks[h.reg] == mark { continue }
+        marks[h.reg] = mark
+        out.push((h.reg, if first && h.keys.len > 0 { p.keys[h.keys.at].value } else { r.regs[h.reg] }))
     }
 }
 
@@ -380,11 +400,12 @@ priv fn Live.follow(mut l: Live, t: Table, p: prog.Program, mut r: prog.Runner, 
     l.lanes[i].there = there
     if there { l.act(t, p, mut r, link.acts, true, .None) }
     let clip = NONE
+    l.anew(p)
     for state in [link.to, out] {
         if state == NONE { continue }
         let s = t.state(state)
         clip = if s.play == .Clip { clip_of(t, s, 0) } else { NONE }
-        if !there && clip != NONE { keep(p, clip, r, false, mut l.lanes[i].saved) }
+        if !there && clip != NONE { keep(p, clip, r, false, l.mark, mut l.marks, mut l.lanes[i].saved) }
     }
     let spill: f32 = 0.0
     if out != NONE && clip != NONE {
