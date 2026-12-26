@@ -30,7 +30,7 @@ export const PREPARED = "prepared-by-lottie-web"
 
 export const EXPRESSION = "expression"
 
-/** A 3D layer or camera that moves along a curve. */
+/** A 3D layer or camera that moves along a curve, not along a line that hardly bends. */
 export const PATH_IN_DEPTH = "path-in-depth"
 
 /** What a file exercises, as `kind` or `kind:detail` tags. */
@@ -38,14 +38,14 @@ export function features(lottie: Lottie): string[] {
   const tags = new Set<string>()
   if (lottie.fonts?.list?.length) tags.add(lottie.chars?.length ? "text-glyphs" : "text-fonts")
   for (const layers of [lottie.layers, ...(lottie.assets ?? []).map((a) => a.layers)]) {
-    if (Array.isArray(layers)) for (const layer of layers) layerFeatures(layer, tags)
+    if (Array.isArray(layers)) for (const layer of layers) layerFeatures(layer, tags, Math.max(lottie.w, lottie.h) / 100)
   }
   if (olderThan(lottie.v, [4, 1, 9])) tags.add(LEGACY_COLORS)
   if (hasExpression([lottie.layers, lottie.assets])) tags.add(EXPRESSION)
   return [...tags].filter((t) => !NOISE.has(t)).sort()
 }
 
-function layerFeatures(layer: any, tags: Set<string>): void {
+function layerFeatures(layer: any, tags: Set<string>, bend: number): void {
   if (!layer) return
   tags.add(`layer:${LAYER[layer.ty] ?? layer.ty}`)
   if (layer.completed) tags.add(PREPARED)
@@ -53,7 +53,7 @@ function layerFeatures(layer: any, tags: Set<string>): void {
   if (layer.tp !== undefined) tags.add("matte-parent")
   if (layer.bm) tags.add(`blend:${BLEND[layer.bm] ?? layer.bm}`)
   if (layer.ddd) tags.add("3d")
-  if ((layer.ddd || layer.ty === 13) && isCurved(layer.ks?.p)) tags.add(PATH_IN_DEPTH)
+  if ((layer.ddd || layer.ty === 13) && isCurved(layer.ks?.p, bend)) tags.add(PATH_IN_DEPTH)
   if (layer.ao) tags.add("auto-orient")
   if (layer.tm) tags.add("time-remap")
   if (layer.sr && layer.sr !== 1) tags.add("time-stretch")
@@ -90,15 +90,19 @@ function olderThan(version: string | undefined, limit: number[]): boolean {
   return at >= 0 && parts![at] < limit[at]
 }
 
-/** Whether a tangent of a position ends more than 2 units off the straight line between its keyframes. */
-function isCurved(position: any): boolean {
+/** Whether a position gets further than `bend` from the straight line between two keyframes. */
+function isCurved(position: any, bend: number): boolean {
   if (!position?.a || !Array.isArray(position.k)) return false
   return position.k.some((key: any, i: number) => {
     const end = key.e ?? position.k[i + 1]?.s
     if (!key.s || !end || !key.to || !key.ti) return false
     const way = end.map((x: number, axis: number) => x - key.s[axis])
     const far = Math.hypot(...way)
-    return [key.to, key.ti].some((t) => (far ? Math.hypot(...cross(way, t)) / far : Math.hypot(...t)) > 2)
+    return [0.25, 0.5, 0.75].some((t) => {
+      const [start, stop] = [3 * (1 - t) ** 2 * t, 3 * (1 - t) * t * t]
+      const off = way.map((_: number, axis: number) => start * (key.to[axis] ?? 0) + stop * (key.ti[axis] ?? 0))
+      return (far ? Math.hypot(...cross(way, off)) / far : Math.hypot(...off)) > bend
+    })
   })
 }
 
