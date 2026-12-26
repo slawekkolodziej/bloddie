@@ -274,17 +274,17 @@ in its output. The tables above say which files *can* be compiled. This one says
 
 | Files | All | CSS | Compiled | Engine | Without the engine |
 |---|---|---|---|---|---|
-| Website | 4,255 | 1,124 | 2,994 | 137 | 4,118 (96.8%) |
-| Of these, open | 3,191 | 840 | 2,258 | 93 | 3,098 (97.1%) |
-| Of these, holdout | 1,064 | 284 | 736 | 44 | 1,020 (95.9%) |
+| Website | 4,255 | 1,124 | 3,028 | 103 | 4,152 (97.6%) |
+| Of these, open | 3,191 | 840 | 2,280 | 71 | 3,120 (97.8%) |
+| Of these, holdout | 1,064 | 284 | 748 | 32 | 1,032 (97.0%) |
 | The 352 of the tables above | 352 | 73 | 268 | 11 | 341 (96.9%) |
 
-The 352 have the same 73 and 341 that the page quoted before. Of the files that came later more are CSS, 27% instead of 21%: most are from small sites, and simpler. All files can be read and show something, so none is left out.
+A build gives up on a file after 60 s, so on a busy machine a few more need the engine: one holdout file here, with the compiler of before as well. The 352 have the same 73 and 341 that the page quoted before. Of the files that came later more are CSS, 27% instead of 21%: most are from small sites, and simpler. All files can be read and show something, so none is left out.
 None came near the limits of a build either: with 12 builds at a time p50 is 0.5 s, p90 2.2 s and the slowest 45 s, and the most memory for a whole process 2.3 GB.
 
 | Why the open ones need the engine | Files |
 |---|---|
-| It looks different | 28 |
+| It looks different | 6 |
 | An image that is not there | 19 |
 | Text in a font that the build does not have | 19 |
 | An image on another server, which builds do not download | 9 |
