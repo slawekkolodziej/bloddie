@@ -2,6 +2,7 @@
 import type { Player } from 'bloddie'
 import { name } from './mark.ts'
 import type { Placebo } from './placebo.ts'
+import { voice } from './voice.ts'
 
 type Element = HTMLElement & { player?: Player; play(): void }
 const by = <T extends HTMLElement = Element>(id: string) => document.getElementById(id) as T
@@ -196,7 +197,7 @@ rhesus.onclick = () => {
 
 // The drop in the name can be pushed, and the key B does the same. What is in it is only loaded once somebody keeps holding it.
 if (!still.matches) {
-  const mark = document.querySelector<Element>('.mark')!, WAIT = 280, drop = name(mark)
+  const mark = document.querySelector<Element>('.mark')!, WAIT = 280, drop = name(mark, voice)
   let waiting = 0, egg: typeof import('./egg.ts') | undefined, from: [number, number] | undefined
   const press = () => {
     if (waiting) return
@@ -207,7 +208,7 @@ if (!still.matches) {
       // Who holds B may be looking at something else.
       const { top, height } = mark.getBoundingClientRect()
       if (top + height * 0.5 < 0 || top + height * 0.95 > innerHeight) mark.scrollIntoView({ block: 'center', behavior: 'instant' })
-      egg.hold(mark, drop, mark.dataset.inside!)
+      egg.hold(mark, drop, voice, mark.dataset.inside!)
     }, WAIT) as unknown as number
   }
   const release = (how: 'release' | 'undo') => {
@@ -225,14 +226,19 @@ if (!still.matches) {
     if (event.button || !at(event)) return
     from = [event.clientX, event.clientY]
     mark.setPointerCapture(event.pointerId)
+    voice.wake(event.pointerType === 'mouse', event.pointerType === 'touch')
     press()
   })
   mark.addEventListener('contextmenu', (event) => { if (waiting) event.preventDefault() })
   addEventListener('pointermove', (event) => { if (from && Math.hypot(event.clientX - from[0], event.clientY - from[1]) > 40) release('release') })
+  // What was pushed before does not count for somewhere else.
+  addEventListener('pointerdown', () => (from = undefined), { capture: true })
+  // It has been let go already when the inside opens, as that has the focus then. But only now does a phone allow sound.
+  for (const type of ['pointerup', 'touchend']) addEventListener(type, () => { if (from) voice.wake(true) }, { capture: true })
   for (const type of ['pointerup', 'blur']) addEventListener(type, () => release('release'))
   // A finger that scrolls.
   addEventListener('pointercancel', () => release('undo'))
-  addEventListener('keydown', (event) => { if (event.key === 'b' && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) { from = undefined; press() } })
+  addEventListener('keydown', (event) => { if (event.key === 'b' && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) { from = undefined; voice.wake(true); press() } })
   addEventListener('keyup', ({ key }) => { if (key === 'b') release('release') })
   console.log('%cdo not hold the drop in the name. if you have no mouse, do not hold b.', 'color:#ea2a44')
 }

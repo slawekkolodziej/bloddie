@@ -1,12 +1,13 @@
 /** The drop in the name: all of it is drawn in one file (animations/mark.ts), and this says which part of that plays when. */
 import type { Player } from 'bloddie'
+import type { Voice } from './voice.ts'
 import { AGAIN, CALM, CROUCH, FLAT, GONE, HELD, HIGH, HIGHEST, HIT, HOLD, IDLE, JUMP, PUSHED } from '../../animations/mark-times.ts'
 
 type Part = readonly [from: number, to: number]
 /** Held longer than this many frames, it jumps higher, and then higher than the window. */
 const LONG = 62, LONGER = 130
 
-export function name(mark: HTMLElement & { player?: Player }) {
+export function name(mark: HTMLElement & { player?: Player }, voice: Voice) {
   let pushed = false, gone = false, busy = false, since = 0, next: (() => void) | undefined, soon = 0
   /** `then` is for its end, and without it the part plays again and again. */
   const play = (part: Part, then?: () => void, at = part[0], speed = 1, direction: 1 | -1 = 1) => {
@@ -26,12 +27,14 @@ export function name(mark: HTMLElement & { player?: Player }) {
     const long = held()
     since = 0
     busy = false
+    voice.jump(+(long >= LONG) + +(long >= LONGER))
     if (long < LONG) return idle(CROUCH)
     play(long < LONGER ? HIGH : HIGHEST, () => idle(FLAT))
   }
   const squash = (at: number = HOLD[0]) => {
     since = performance.now() - ((at - HOLD[0]) * 1000) / 60
     play(HOLD, () => play(AGAIN), at)
+    voice.push()
     // Even the shortest tap pushes it all the way down.
     if (!pushed) soon = setTimeout(jump, (PUSHED * 1000) / 60) as unknown as number
   }
@@ -65,6 +68,7 @@ export function name(mark: HTMLElement & { player?: Player }) {
       const long = Math.min(held(), HELD)
       if (gone || long > LONG) return this.release()
       pushed = busy = false
+      voice.stop()
       if (since) { since = 0; play([HOLD[0], HOLD[0] + Math.max(2, Math.round(long))], () => idle(0), HOLD[0] + long, 1.5, -1) }
     },
     /** It is somewhere else, and there is a gap in the name. */

@@ -149,6 +149,129 @@ test('a push makes it jump, and the higher the longer it was held', async ({ pag
   expect(await page.locator('nav a').evaluateAll((all) => all.every((it) => { const { x, y, width, height } = it.getBoundingClientRect(); return document.elementFromPoint(x + width / 2, y + height / 2) === it }))).toBe(true)
 })
 
+/** Writes down the tones that the drop in the name makes: when, how high they end up, and when they stop. A phone only lets a context run once a finger has gone up. */
+const tones = (page: Page, phone = false) => page.addInitScript((phone) => {
+  const all: { asked: number; at: number; hz: number[]; until: number }[] = [], contexts: AudioContext[] = [], notes = new WeakMap<OscillatorNode, (typeof all)[0]>()
+  if (top === window) Object.assign(window, { tones: all, contexts, lifted: -Infinity })
+  const outer = top as unknown as { lifted: number; contexts: AudioContext[] }, open = new WeakSet<AudioContext>(), may = (it: AudioContext) => !phone || open.has(it) || (performance.timeOrigin + performance.now() - outer.lifted < 5000 && !!open.add(it))
+  for (const type of ['pointerup', 'click']) addEventListener(type, () => (outer.lifted = performance.timeOrigin + performance.now()), true)
+  const { resume } = AudioContext.prototype, { start, stop } = OscillatorNode.prototype
+  AudioContext.prototype.resume = function () { return may(this) ? resume.call(this) : new Promise(() => {}) }
+  window.AudioContext = class extends AudioContext { constructor() { super(); outer.contexts.push(this); if (!may(this)) this.suspend() } }
+  OscillatorNode.prototype.start = function (at = 0) { const note = { asked: performance.now(), at: (at || this.context.currentTime) - this.context.currentTime, hz: [] as number[], until: Infinity }; notes.set(this, note); if (this.type === 'triangle') all.push(note); return start.call(this, at) }
+  OscillatorNode.prototype.stop = function (at = 0) { const note = notes.get(this); if (note) note.until = at - this.context.currentTime; return stop.call(this, at) }
+  const { exponentialRampToValueAtTime } = AudioParam.prototype
+  AudioParam.prototype.exponentialRampToValueAtTime = function (value, at) { if (value > 20) (window as any).last = value; return exponentialRampToValueAtTime.call(this, value, at) }
+  const { connect } = AudioNode.prototype
+  AudioNode.prototype.connect = function (this: AudioNode, ...args: any[]) { if (this instanceof OscillatorNode && this.type === 'triangle') { const hz = (window as any).last; queueMicrotask(() => notes.get(this)?.hz.push(hz)) } return (connect as any).apply(this, args) } as any
+}, phone)
+const sounded = (page: Page) => page.evaluate(() => ((window as any).tones as { asked: number; at: number; hz: number[]; until: number }[]).map(({ asked, at, hz, until }) => ({ asked, at, hz: hz[0]!, until })))
+const contexts = (page: Page) => page.evaluate(() => ((window as any).contexts as AudioContext[]).map(({ state }) => state))
+/** What a finger does. Browsers only let a pointer be captured that is there. */
+const finger = async (page: Page, [clientX, clientY]: readonly [number, number]) => {
+  await page.evaluate(() => { Element.prototype.setPointerCapture = () => {} })
+  return (type: string) => page.evaluate(([type, clientX, clientY]) => { const now = performance.now(); document.querySelector('.mark')!.dispatchEvent(new PointerEvent(type, { pointerType: 'touch', pointerId: 1, isPrimary: true, bubbles: true, clientX, clientY })); return now }, [type, clientX, clientY] as const)
+}
+
+test('it squeaks when it is pushed, and bounces the higher the longer that was, and then no hardware runs', async ({ page }) => {
+  await tones(page)
+  const at = await drop(page), { seen, forget } = await watch(page)
+  // What it does by itself is silent.
+  await expect.poll(() => seen([JUMP, HIT]), { timeout: 15_000 }).toBeGreaterThan(5)
+  await expect.poll(() => seen([HIT + 10, IDLE[1]]), { timeout: 10_000 }).toBeGreaterThan(20)
+  expect(await contexts(page)).toEqual([])
+  await page.mouse.move(...at)
+  for (const [long, hz] of [[40, 330], [1400, 392], [2600, 494]] as const) {
+    await forget()
+    const before = (await sounded(page)).length, down = await page.evaluate(() => performance.now())
+    await page.mouse.down()
+    await page.waitForTimeout(long)
+    const up = await page.evaluate(() => performance.now())
+    await page.mouse.up()
+    await expect.poll(async () => (await sounded(page)).length).toBe(before + 2)
+    const [squeak, boing] = (await sounded(page)).slice(before)
+    expect(squeak!.hz).toBe(523)
+    expect(squeak!.asked - down).toBeLessThan(250)
+    expect(boing!.hz).toBe(hz)
+    expect(boing!.asked - up).toBeLessThan(250)
+    expect(boing!.at).toBeLessThan(0.2)
+    await expect.poll(() => contexts(page), { timeout: 5000 }).toEqual(['suspended'])
+    await expect(page.locator('iframe')).toHaveCount(0)
+    await expect.poll(() => seen([HIT + 10, IDLE[1]]), { timeout: 10_000 }).toBeGreaterThan(20)
+  }
+})
+
+test('on a phone the first tap unlocks all sound, and a finger that scrolls makes none', async ({ page }) => {
+  await page.addInitScript(listen)
+  await tones(page, true)
+  const at = await drop(page), touch = await finger(page, at)
+  await touch('pointerdown')
+  await page.waitForTimeout(60)
+  // Nothing it could play with yet.
+  expect(await contexts(page)).toEqual([])
+  await touch('pointerup')
+  await expect.poll(async () => (await sounded(page)).map(({ hz }) => hz)).toEqual([330])
+  await expect.poll(() => contexts(page), { timeout: 5000 }).toEqual(['suspended'])
+  // Now it also sounds when the finger comes down, but only once it may have moved.
+  await touch('pointerdown')
+  await expect.poll(async () => (await sounded(page)).map(({ hz }) => hz)).toEqual([330, 523])
+  expect((await sounded(page))[1]!.at).toBeCloseTo(0.08, 2)
+  await touch('pointercancel')
+  const [, squeak] = await sounded(page)
+  expect(squeak!.until).toBeLessThan(0.1)
+  await expect.poll(() => contexts(page), { timeout: 5000 }).toEqual(['suspended'])
+  expect((await sounded(page)).length).toBe(2)
+  // And who holds it now hears all of the inside with the finger still down.
+  await touch('pointerdown')
+  const { been, level } = await visit(page)
+  await been('vessel: phrase 0')
+  expect(await contexts(page)).toEqual(['running'])
+  await expect.poll(level).toBeGreaterThan(0.01)
+  await touch('pointerup')
+})
+
+test('held on a phone before any tap, the song sets in where it is once the finger goes up', async ({ page }) => {
+  await page.addInitScript(listen)
+  await tones(page, true)
+  await page.addInitScript(() => {
+    const given: { from: number; at: number }[] = ((window as any).given_ = []), { start } = AudioBufferSourceNode.prototype
+    AudioBufferSourceNode.prototype.start = function (at = 0, from = 0) { given.push({ from, at: at - this.context.currentTime }); return start.call(this, at, from) }
+  })
+  const at = await drop(page), touch = await finger(page, at)
+  await touch('pointerdown')
+  const { frame, been, level } = await visit(page)
+  await been('vessel: phrase 0')
+  await page.waitForTimeout(900)
+  expect(await contexts(page)).toEqual(['suspended'])
+  expect(await frame.evaluate(() => (window as any).given_.length)).toBe(0)
+  await touch('pointerup')
+  await expect.poll(() => contexts(page)).toEqual(['running'])
+  await expect.poll(level).toBeGreaterThan(0.01)
+  // What began before goes on from its middle.
+  const now = await frame.evaluate(() => ((window as any).given_ as { from: number; at: number }[]).filter(({ at }) => at < 0.1).map(({ from }) => from))
+  expect(Math.max(...now)).toBeGreaterThan(0.5)
+})
+
+test('muted inside, the drop in the name is silent as well, and stays so', async ({ page }) => {
+  await tones(page)
+  const at = await drop(page)
+  await page.mouse.move(...at)
+  for (const again of [false, true]) {
+    const before = (await sounded(page)).length
+    await page.mouse.down()
+    const { frame, been } = await visit(page)
+    await page.mouse.up()
+    await been('inside: still')
+    await expect(frame.locator('#mute')).toHaveAttribute('aria-pressed', `${again}`)
+    if (!again) await frame.locator('#mute').click()
+    else expect((await sounded(page)).length).toBe(before)
+    await page.keyboard.press('Escape')
+    await expect(page.locator('iframe')).toHaveCount(0, { timeout: 20_000 })
+    await expect.poll(() => contexts(page), { timeout: 5000 }).toEqual(['suspended'])
+    await page.mouse.move(...at)
+  }
+})
+
 test('pushed while it is in the air, it comes down first', async ({ page }) => {
   const at = await drop(page), { seen, forget } = await watch(page)
   await page.mouse.click(...at)

@@ -60,6 +60,7 @@ Who holds the drop in the name to the end gets into six `.lottie` files, about 3
 
 What is not Lottie, and why:
 
+- `src/scripts/voice.ts` is how the drop sounds when it is pushed: a squeak, a tone that rises while it is held, and a bounce of three heights. A Lottie file with sound takes the full player, 110 KB, for somebody who may only have clicked once. These are a few oscillators, 1 KB with everything else in that file. When the inside is there, its own sound of the drop that fills goes on from the same tone.
 - `src/scripts/inside.ts` starts them and passes on what one machine says to the others, as a machine knows only its own file. It also takes keys and buttons, and says in words what goes on, for screen readers.
 - `src/scripts/looper.ts` is the memory: which of the four was tapped on which sixteenth of two bars, as a machine cannot keep a list. It plays nothing. A fifth of a second ahead it fires an event at the one whose turn it is, and tells with it how much of that is left.
 
@@ -69,7 +70,9 @@ What is not Lottie, and why:
 - The song never jumps on a beat, but a moment before one in which nothing begins (`UPBEAT`). So what comes then is on time. A sound that has to go on across that begins before it (`BEFORE`).
 - Falling asleep is drawn, not a state with a lower speed. A machine can only change the speed in steps, which looks like stutter.
 - The notes of one of the four are 8 seconds apart, as the player plans that far ahead and would plan the next one, too.
-- It makes no sound before somebody has clicked, typed or tapped, stops when one leaves, and is not there for who asked for less motion.
+- It makes no sound before somebody has clicked, typed or tapped, stops when one leaves, and is not there for who asked for less motion. `mute` inside also holds for the drop in the name, until the page is loaded again.
+- A phone unlocks sound only when a finger goes up, never when it comes down, and each audio context by itself. So there is one for page and frame, in `voice.ts`, and any tap on the drop unlocks it for good. Who holds the drop without that hears nothing until the finger goes up, and then the song from where it is.
+- The page has to wait for that finger even though the drop has long been let go by then: the frame takes the focus when it opens, and the page hears `blur`.
 
 ## Hosting
 

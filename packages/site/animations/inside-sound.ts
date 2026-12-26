@@ -91,9 +91,9 @@ const take = (part: Part, play: (it: Take) => void, end = to[part]) => { const i
 export const sounds: Record<'charge' | 'burst' | 'leave', () => Float32Array> = {
   charge: () => take('charge', (it) => {
     PUMP.forEach((at, i) => it.heart(s(at), 0.42 + i * 0.1, 0.27 - i * 0.02))
-    // Rubber that would rather not.
+    // Rubber that would rather not. The page has begun with that (voice.ts), and this goes on.
     const length = s(216)
-    it.tone(0, length, 0.1, (t) => 90 * 2 ** ((t / length) ** 2 * 1.6) * (1 + 0.012 * Math.sin(t * 31 * (1 + t / 4))), (t) => (t / length) ** 2, reed, 0.2)
+    it.tone(0, length, 0.1, (t) => 82.4 * 3 ** ((t / length) ** 2) * (1 + 0.012 * Math.sin(t * 31 * (1 + t / 4))), (t) => (t / length) ** 2, reed, 0.2)
     for (const [at, high] of [[1.5, 420], [2.3, 560], [2.95, 690], [3.3, 830]] as const) it.tone(at, 0.24, 0.05, (t) => high * (1 + 1.1 * t) * (1 + 0.05 * Math.sin(t * 190)), swell(0.24, 0.05, 0.12), triangle, 0.4)
   }),
   burst: () => take('burst', (it) => {
