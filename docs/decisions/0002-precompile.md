@@ -85,6 +85,7 @@ rectangle or an ellipse, with round corners or turned, still or moving, is in a 
 **Which files.** 90 of 352 website files can be CSS, and 73 are by default. The others: a shape changes (67), a
 line is drawn or changes (59), effects (35), movement behind a shape that no box has (25), color (16), masks that change
 their shape (15), grow from almost nothing (9) or come and go (17), missing images (9), too many elements (8), other (2).
+Of 4,255 website files on 2026-12-26 it is 1,124 by default: see [0003](0003-flat-files.md#what-websites-get-by-default).
 The 17 that could be and are not are beyond a limit:
 
 | Limit | Why |
