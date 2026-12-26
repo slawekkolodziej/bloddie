@@ -1,16 +1,28 @@
 /**
- * The bottom of the page as a .riv file: the picture of flood.ts, but it knows where the pointer is. The drop looks there, eyes first, and the
+ * The bottom of the page, where all of it ends up, as a .riv file that knows where the pointer is. The drop looks there, eyes first, and the
  * shark swims over and goes around it. What can be blended is kept in things of its own, one inside of the other, so that no two layers of
  * the machine ever write the same number.
  */
 import { DROP } from './bloddie.ts'
-import { DIM, FIN, H, LOOP, RING, SHADE, STRIPES, W, wave } from './flood.ts'
 import { follow } from './follow.ts'
 import { BONE, DARK, ease, hatch, INK, outlines, type Point, RED } from './lottie.ts'
 import { type Act, type Key, type Link, type Props, Riv, type Test, type Thing, type Track, type Type } from './riv.ts'
 
-/** More sky than the picture for lottie-web has, for jumps. */
-export const SKY = 110
+/** As wide as large windows are, or it would have to grow and lose the swimmer's head. The height is that of what always happens. */
+const [W, H] = [3840, 340], LOOP = 480
+/** Wide enough to move by one wave and be the same again. */
+const wave = (long: number, high: number, y: number) => {
+  const n = Math.ceil(W / long) + 2
+  let d = `M${-long} ${y}`
+  for (let i = -1; i < n - 1; i++) d += `C${i * long + long * 0.32} ${y} ${i * long + long * 0.3} ${y - high} ${i * long + long * 0.55} ${y - high}C${i * long + long * 0.78} ${y - high} ${i * long + long * 0.74} ${y} ${(i + 1) * long} ${y}`
+  return `${d}V${H + 30}H${-long}Z`
+}
+/** The half of the ring in front, from the outer edge around to the inner one, and its stripes. */
+const RING = 'M-78 0C-78 13.8 -43 25 0 25C43 25 78 13.8 78 0L61 -4C61 4.3 33.7 11 0 11C-33.7 11 -61 4.3 -61 -4Z', STRIPES = 'M-50 3L-57 17M-20 8L-22.5 25M20 8L22.5 25M50 3L57 17'
+const FIN = 'M-46 60C-40 10 -20 -30 26 -52C14 -20 18 20 40 60Z', SHADE = 'M-14 22L6 -10M-6 34L14 2M4 44L18 22', DIM = '#c9b6aa'
+
+/** More sky, for jumps. */
+export const SKY = 170
 /** More water, for the text on it: what one points at there is still in the picture. */
 export const DEEP = 140
 export const sea = new Riv('sea', [W, H + SKY + DEEP])
@@ -72,7 +84,7 @@ outlined(relic)
 oval(rings, [34, 6], { stroke: BONE, width: 3 })
 const [upper, up] = jaw(), [lower, low] = jaw()
 const sparks = node(bulk, { alpha: 0 })
-shape(sparks, 'M-66 -52L-82 -62L-80 -46L-98 -56M12 -96L6 -114L22 -110L18 -130M88 -40L104 -50L104 -34L122 -44', { stroke: BONE, width: 4 })
+shape(sparks, 'M-66 -52L-82 -62L-80 -46L-98 -56M44 -96L40 -114L56 -110L52 -130M88 -40L104 -50L104 -34L122 -44', { stroke: BONE, width: 4 })
 const air = node(bulk, { y: -76, alpha: 0 })
 shape(air, 'M-52 0C-36 -16 -10 -20 14 -14M-68 -22C-42 -46 0 -52 32 -40', { stroke: BONE, width: 5 })
 const squint = node(up, { alpha: 0 })
@@ -81,22 +93,26 @@ const eyes = node(up, { x: 34, y: -16 }), stare = node(eyes)
 for (const x of [-3, 18]) oval(stare, [4, 4], { fill: INK }, [x, x / -3])
 sea.paint(oval(eyes, [11, 12], { fill: BONE }, [-3, 0]), { stroke: INK, width: 3 })
 const teeth = add('Shape', up)
-sea.path(teeth, 'M-7 -50L-23 -44C-21 -36 -12 -33 -4 -35ZM-3 -28L-19 -22C-17 -14 -8 -11 0 -14Z')
+sea.path(teeth, 'M-9 -55L-28 -44L-5 -38ZM-5 -37L-23 -25L-2 -20ZM-1 -19L-17 -7L2 -2Z')
 sea.paint(teeth, { fill: BONE }); sea.paint(teeth, { stroke: INK, width: 3 })
-shape(up, 'M-6 -56C-2 -24 4 10 6 44', { stroke: INK, width: 4 })
-const hides = [hide(up, 'M-8 -58C8 -78 36 -66 46 -42C58 -14 63 14 64 60L6 62C4 14 -2 -24 -8 -58Z')]
+// The corner of its mouth, and a nostril.
+shape(up, 'M-10 -60C-5 -26 2 10 5 38C6 47 12 50 18 47M17 -82L23 -77', { stroke: INK, width: 4 })
+const hides = [hide(up, 'M-10 -58C-15 -78 -15 -98 -10 -115C-8 -122 0 -123 5 -117C26 -92 47 -58 55 -26C61 0 63 26 64 60L6 62C4 14 -4 -24 -10 -58Z')]
 sea.paint(oval(up, [10, 12], { fill: BONE }, [52, -25]), { stroke: INK, width: 3 })
-hides.push(hide(low, 'M-10 -46C-24 -54 -38 -42 -42 -22C-47 2 -47 30 -46 60H10C4 14 -2 -20 -10 -46Z'))
-shape(low, 'M-8 -40L10 -38C12 -30 6 -24 -4 -24ZM-3 -18L15 -15C16 -7 9 -2 1 -2Z', { fill: BONE })
+hides.push(hide(low, 'M-6 -30C-16 -36 -28 -27 -34 -10C-43 12 -47 34 -46 60H10C6 28 1 -2 -6 -30Z'))
+shape(low, 'M-9 -28L13 -23L-4 -12ZM-4 -11L17 -4L1 5Z', { fill: BONE })
 const bait = node(mark), scared = node(bait, { alpha: 0 })
 outlined(scared)
 const tongue = node(low, { x: -4, y: 20, sy: 0.7 })
 const licks = shape(tongue, 'M-8 12C-18 -20 -22 -50 -14 -66C-6 -78 10 -72 10 -56C10 -30 12 -10 16 12Z', { fill: RED })
 sea.paint(licks, { stroke: INK, width: 3 })
-for (const [it, d] of [[up, 'M-8 -54C-34 -30 -34 20 0 50H30Z'], [low, 'M-10 -44C22 -26 34 20 12 50H-20Z']] as const) shape(it, d, { fill: DARK })
+for (const [it, d] of [[up, 'M-6 -46C-14 -22 -36 16 0 50H30Z'], [low, 'M-6 -28C20 -22 32 20 12 50H-20Z']] as const) shape(it, d, { fill: DARK })
 shape(bulk, 'M24 78L42 84M21 92L40 98M19 106L38 112', { stroke: DIM, width: 3 })
 hides.push(hide(bulk, 'M-46 60C-46 38 -20 28 8 28C40 28 62 38 64 60C68 170 62 330 46 480H-30C-44 330 -50 170 -46 60Z'))
-hides.push(hide(bulk, 'M60 98C88 116 108 146 120 190C98 180 78 184 62 204Z'))
+// The same fin that one has seen all the time, now with what is below it.
+const dorsal = node(bulk, { x: 116, y: 112, turn: 90 })
+shape(dorsal, SHADE, { stroke: DIM, width: 3 })
+hides.push(hide(dorsal, FIN))
 const ripple = node(surface, { alpha: 0 })
 oval(ripple, [92, 15], { stroke: BONE, width: 3 })
 // The water is dark around it, which is what makes it stand in there.

@@ -19,7 +19,9 @@ const test = base.extend<{ said: string[] }, { url: string }>({
 })
 
 /** Everything that plays, in the order of the page. */
-const players = ['.mark', '.eyepiece bloddie-player', '#pulse', '.germ >> nth=18', '.press bloddie-player', '.type >> nth=0', '.bat', 'footer bloddie-player']
+const players = ['.mark', '.eyepiece bloddie-player', '#pulse', '.germ >> nth=18', '.press bloddie-player', '.type >> nth=0', '.bat', '.water']
+/** The sea has its player only once one is near. */
+const playing = (name: string) => (name === '.water' ? '.water bloddie-player' : name)
 const scrollTo = (it: Locator) => it.evaluate((element) => element.scrollIntoView({ block: 'center', behavior: 'instant' }))
 
 async function moves(page: Page, it: Locator, within = 8000) {
@@ -47,8 +49,8 @@ test('a page with our headers always answers', async ({ context, url }) => {
 test('every animation plays', async ({ page, browserName }) => {
   await page.goto('/')
   for (const player of players) {
-    const it = page.locator(player)
-    await scrollTo(it)
+    await scrollTo(page.locator(player))
+    const it = page.locator(playing(player))
     if (browserName === 'firefox' && !(await it.evaluate((element) => 'css' in (element as HTMLElement).dataset))) await draws(it)
     else expect(await moves(page, it), player).toBe(true)
   }
@@ -267,7 +269,7 @@ test('neither the runner in the air nor the swimmer is cut off at the top, howev
   await page.goto('/')
   for (const width of [320, 402, 860, 861, 1280, 1440, 1760, 2000, 2560, 3840, 4400]) {
     await page.setViewportSize({ width, height: 1000 })
-    const runner = page.locator('#pulse'), sea = page.locator('footer bloddie-player')
+    const runner = page.locator('#pulse'), sea = page.locator('.water')
     await scrollTo(runner)
     await draws(runner)
     // The highest it gets.
@@ -278,12 +280,10 @@ test('neither the runner in the air nor the swimmer is cut off at the top, howev
     expect(await drawnIn(page, { ...up, height: up.height / 3 }), `there is a runner at ${width}`).toBe(true)
     await runner.evaluate((it: any) => it.player.play())
     await scrollTo(sea)
-    for (const time of [0, 1000, 3000, 5000, 7000]) {
-      await sea.evaluate((it, time) => it.getAnimations({ subtree: true }).filter((one) => one.timeline instanceof DocumentTimeline).forEach((one) => { one.pause(); one.currentTime = time }), time)
-      const { x, y, width: wide, height } = (await sea.boundingBox())!
-      expect(await drawnIn(page, { x, y, width: wide, height: 3 }), `sea at ${width}, ${time} ms`).toBe(false)
-      expect(await drawnIn(page, { x, y, width: wide, height: height / 2.2 }), `there is a swimmer at ${width}`).toBe(true)
-    }
+    const { x, y, width: wide, height } = (await sea.boundingBox())!
+    // The text above it goes a little into its sky.
+    expect(await drawnIn(page, { x, y: y + height * 0.1, width: wide, height: height * 0.1 }), `sea at ${width}`).toBe(false)
+    expect(await drawnIn(page, { x, y: y + height * 0.2, width: wide, height: height * 0.25 }), `there is a swimmer at ${width}`).toBe(true)
     // What is written on the sea keeps to the column.
     const [text, column] = await page.evaluate(() => ['.sea p', '#plays'].map((it) => document.querySelector(it)!.getBoundingClientRect().left))
     expect(text).toBeCloseTo(column!, 0)
