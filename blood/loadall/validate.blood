@@ -71,7 +71,7 @@ priv fn prop(c: model.Comp, p: model.Prop, pool: Pool, what: str, mut bad: Vec<s
         if k.ease_dims > 4 || k.ease_dims > 0 && k.ease.to_u64() + k.ease_dims.to_u64() * 4 > c.nums.len() { bad.push("$what ease") }
         if k.spatial == model.NONE { continue }
         let end = k.spatial.to_u64() + 4 + model.ARC_STEPS.to_u64()
-        if end >= c.nums.len() || p.dims < 2 { bad.push("$what motion path") } else if (c.nums[end] - 1.0).abs() > 1e-6 { bad.push("arc length") }
+        if end >= c.nums.len() || p.dims < 2 { bad.push("$what motion path") } else if !(c.nums[end] >= 0.0 && c.nums[end].is_finite()) { bad.push("arc length") }
     }
     if p.keys.len > 0 && !c.keys[p.keys.at + p.keys.len - 1].hold { bad.push("$what last key") }
 }

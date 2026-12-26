@@ -113,9 +113,9 @@ priv fn layer(mut l: Loader, v: u32) {
         // Both stay an `ind` until `link` knows every layer.
         parent: num(l, get(l, v, K_PARENT), ABSENT).to_bits()
         matte_layer: n[11].to_bits()
-        in_point: if timed { n[0] } else { 0.0 }
-        out_point: if timed { n[1] } else { 0.0 }
-        start: n[2]
+        in_point: if timed { ticks(n[0]) / TICKS } else { 0.0 }
+        out_point: if timed { ticks(n[1]) / TICKS } else { 0.0 }
+        start: ticks(n[2]) / TICKS
         stretch: if n[3].abs() < 1e-4 { 1.0 } else { n[3] }
         hidden: n[4] != 0.0
         auto_orient: n[5] != 0.0
