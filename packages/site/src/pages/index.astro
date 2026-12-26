@@ -64,10 +64,13 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
         A <em>Lottie player</em> that stays off the <em>main thread</em>.<br />
         One worker draws every animation on a page. <br class="wide" />Nothing is loaded until you are <em class="drips">about to see it</em>.
       </p>
-      <p class="early"><strong>Pre-alpha.</strong> Things still change every week. Do not run a hospital on it. MIT license.</p>
-      <Tabs id="get" label="How to get it" tabs={{ npm: 'npm', blood: 'what is it made of' }}>
+      <p class="early">The whole engine is written in <a class="out" href={blood}>Blood</a> and compiled to WebAssembly.</p>
+      <p class="early"><strong>Pre-alpha.</strong> Things can still break and change. <span class="whole">Do not run a hospital on it.</span></p>
+      <Tabs id="get" label="How to get it" tabs={{ npm: 'npm', pnpm: 'pnpm', yarn: 'yarn', bun: 'bun' }}>
         <div slot="npm"><pre tabindex="0"><code>npm install bloddie</code></pre></div>
-        <div slot="blood"><p class="box">Blood. The whole engine is written in <a class="out" href={blood}>Blood</a> and compiled to WebAssembly.</p></div>
+        <div slot="pnpm"><pre tabindex="0"><code>pnpm add bloddie</code></pre></div>
+        <div slot="yarn"><pre tabindex="0"><code>yarn add bloddie</code></pre></div>
+        <div slot="bun"><pre tabindex="0"><code>bun add bloddie</code></pre></div>
       </Tabs>
     </div>
     <figure class="eyepiece">
