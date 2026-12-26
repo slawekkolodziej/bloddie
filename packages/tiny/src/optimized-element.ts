@@ -2,7 +2,7 @@
 import { BloddiePlayer } from '../../core/src/element.ts'
 
 export { BloddiePlayer }
-export { configure, Player } from './optimized.ts'
+export { configure, Player, stats } from './optimized.ts'
 
 // It gets along with compiled imports and with others, and the plugins only ask for one of both.
 BloddiePlayer.compiled = 'all'

@@ -288,7 +288,7 @@ import line from './anim/line.json?bloddie'
     await tab.goto(`${url}/both`)
     await expect.poll(async () => (await kinds(tab)).map(([, kind]) => kind).sort()).toEqual([expect.stringMatching(/compiled|engine/), 'nothing'])
     await expect.poll(() => wrong.join()).toContain('this one has compiled animations and others that need the engine')
-    expect(await tab.evaluate(() => [...document.querySelectorAll<HTMLElement>('bloddie-player>img')].map((it) => it.style.visibility).sort())).toEqual(['', 'hidden'])
+    await expect.poll(() => tab.evaluate(() => [...document.querySelectorAll<HTMLElement>('bloddie-player>img')].map((it) => it.style.visibility).sort())).toEqual(['', 'hidden'])
   })
 })
 

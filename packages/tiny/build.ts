@@ -80,7 +80,7 @@ await build({
   }],
 })
 // The same two as in the player, with the same types.
-writeFileSync(here('../player/dist/optimized.d.ts'), "export { BloddiePlayer } from './element.js'\nexport { configure, Player } from './index.js'\n")
+writeFileSync(here('../player/dist/optimized.d.ts'), "export { BloddiePlayer } from './element.js'\nexport { configure, Player, stats } from './index.js'\n")
 const both = readFileSync(here('../player/dist/optimized.js'))
 console.log(`optimized.js       ${both.length} bytes, ${gzipSync(both, { level: 9 }).length} gzip, ${brotliCompressSync(both).length} brotli`)
 

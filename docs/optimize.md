@@ -137,7 +137,9 @@ const hero = await optimize(url, {
   `script-src`.
 - With a plugin for Vite, Rspack or webpack, a page can have imported animations and optimized ones. Then add `import 'bloddie/optimized'` before all other imports of `bloddie`.
   Astro does this for you if your project calls `optimize()`.
-- An element can't change from a compiled animation to one for the engine, or back. Make a new element for that, in React with another `key`.
+- An element can't change from a compiled animation to one for the engine, or back. The components make a new element for that. Without them, do it yourself.
+- In a page with `bloddie/optimized`, or with a component and no plugin, also import `configure`, `stats` and `Player` from `bloddie/optimized`. Those from `bloddie` belong to another
+  player, and the page would load both.
 
 ## When you upload a file
 

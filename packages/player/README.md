@@ -295,6 +295,8 @@ import { configure } from 'bloddie'
 configure({ workerUrl: '/static/worker.js', wasmUrl: '/static/engine.wasm' })
 ```
 
+If you use the components for React, Vue or Svelte without a plugin, import `configure` and `stats` from `bloddie/optimized` instead.
+
 ### Content-Security-Policy
 
 You need `script-src 'self' 'wasm-unsafe-eval'` and `worker-src 'self'`. Add the hosts of your animations to `connect-src`.

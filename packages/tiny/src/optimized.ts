@@ -7,7 +7,8 @@ import { configure, Player as Small } from 'compiled:../../player/src/index.ts'
 import type { PlayerOptions } from '../../player/src/types.ts'
 import { FORMAT, isCompiled } from '../format.ts'
 
-export { configure } from '../../player/src/index.ts'
+// Those of 'bloddie' are of another copy, which plays nothing here.
+export { configure, stats } from '../../player/src/index.ts'
 
 // The worker does not know where it is.
 configure({ wasmUrl: new URL('./plugins/compiled/all-slots.wasm', import.meta.url) })
