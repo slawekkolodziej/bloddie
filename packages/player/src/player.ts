@@ -217,6 +217,7 @@ export class Player {
   #receive(type: string, detail: any) {
     if (this.#destroyed) return
     if (type === 'ready') this.info = detail
+    if (ENGINE && type === 'warning') this.info!.warnings.push(detail)
     if (type === 'error') {
       if (!(detail instanceof Error)) detail = new Error(detail)
       if (!this.#handlers.error?.size) console.error('bloddie:', detail)

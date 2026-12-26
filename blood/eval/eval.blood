@@ -117,7 +117,7 @@ priv fn has(ev: Evaluator, module: u32) -> bool { ev.modules & module == module 
 @inline
 priv fn spend(mut ev: Evaluator, n: u64) -> bool { take(mut ev.work.room, n) }
 
-@inline
+@inline(never)
 priv fn take(mut room: u64, n: u64) -> bool {
     if room < n {
         room = 0

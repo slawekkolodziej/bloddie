@@ -126,6 +126,8 @@ export interface WorkerEvents extends MachineEvents {
   complete: undefined
   frame: number
   error: string
+  /** One more for `AnimationInfo.warnings`, which the page has already. */
+  warning: string
   stats: Stats
   /** Asks for the times of so many calls. */
   calls: number

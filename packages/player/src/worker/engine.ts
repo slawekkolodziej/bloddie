@@ -62,6 +62,9 @@ export class EngineError extends Error {}
 /** The engine no longer knows an animation it should know, which happens when it trapped before. */
 export class LostError extends Error {}
 
+/** For when there is no memory left. */
+export const FULL = 'The animation needs too much memory'
+
 /** From -2 down to -5, without -3, which is no longer used; `load` deals with -6 itself. */
 const reasons = ['This is not a Lottie file', , 'This file is too large or too deeply nested', 'Bad argument']
 
@@ -107,7 +110,7 @@ export class Engine {
 
   alloc(size: number): number {
     const ptr = this.#x.blood_alloc(size, 16) >>> 0
-    if (!ptr) throw new WebAssembly.RuntimeError()
+    if (!ptr) throw new WebAssembly.RuntimeError(FULL)
     return ptr
   }
 

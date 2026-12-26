@@ -102,7 +102,7 @@ export interface AnimationInfo {
   settings: Required<Pick<PlayerOptions, 'autoplay' | 'loop' | 'speed' | 'direction' | 'bounce'>> & { stateMachine: boolean }
   /** The CSS color a `.lottie` file wants behind it, for you to put there, or `undefined`. */
   background: string | undefined
-  /** Features in the file that are not supported and were skipped. */
+  /** Features in the file that are not supported and were skipped. A frame that is too much work may add one later. */
   warnings: string[]
 }
 
