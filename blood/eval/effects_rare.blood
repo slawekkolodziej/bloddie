@@ -15,10 +15,12 @@ priv fn apply_rare(mut ev: Evaluator, mut c: Chain, i: u64, a: Args, mut comp: m
     // An open layer knows what is in it.
     let r = if c.open { seal(mut out, c.start, true) } else { survey(out, c.start).bounds }
     // They cost up to a hundred times what a plain effect does, so a frame has room for 32 that cover 2 megapixels.
-    // What is too much is left out, but not the layers after it.
+    // What is too much is left out, but not the layers after it. On a larger canvas it has to be the same effects, as its
+    // size can change at any time.
     let on = r.intersect(c.clip)
+    let large = geom.max(out.width.to_f32() * out.height.to_f32() / 2e6, 1.0)
     // The compiler sees everything as endless, and has the time.
-    let cost = if on.is_empty() || is_plain(ev) { 100 } else { (geom.min((on.x1 - on.x0) * (on.y1 - on.y0), 1e9) / 16.0).to_u64() + 100 }
+    let cost = if on.is_empty() || is_plain(ev) { 100 } else { (geom.min((on.x1 - on.x0) * (on.y1 - on.y0), 1e9) / 16.0 / large).to_u64() + 100 }
     let idle = is_idle(key, a) || cost > ev.budget
     if !idle { ev.budget -= cost }
     if idle {
@@ -433,7 +435,7 @@ priv fn ball(mut c: Chain, a: Args, size: geom.Vec2, mut out: dlist.List) {
     let center = a.point(7)
     let side = a.or(8, 1.0)
     let light = geom.clamp(a.num(10) * 0.01, 0.0, 10.0)
-    let z = (geom.clamp(a.num(12) * 0.01, -1.0, 1.0) * std.f32.PI * 0.5).sin_cos().0
+    let z = geom.sin_cos(geom.clamp(a.num(12) * 0.01, -1.0, 1.0) * std.f32.PI * 0.5).0
     let t = a.turn(13, 0.0)
     let k = geom.max(1.0 - z * z, 0.0).sqrt()
     let color = a.color(11)

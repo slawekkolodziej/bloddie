@@ -7,7 +7,7 @@ import { ACTS, asksToCompile, isActed, wantsSound, write, type Attributes, type 
 import { picture, type BuiltAnimation } from './markup.ts'
 import { base, css } from './styles.ts'
 import { dataUri, kb, type Prepared } from './prepare.ts'
-import { compiledImport, conflict, mention, type Said } from './scripts.ts'
+import { compiledImport, conflict, mention, placeOf, type Said } from './scripts.ts'
 import { moduleUrls } from '../../player/src/worker/modules.ts'
 import { hurry, isRestful } from './early.ts'
 import { attributesOf, isLocal, SRC, TAG } from './attributes.ts'
@@ -94,8 +94,10 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
     for await (const tag of tags(html, page, choices)) {
       const { attributes, it } = tag
       let no = choices.objection(attributes, it, left)
-      const name = no === undefined && !choices.forced(attributes) && mention((await said()).code, attributes)
-      if (name) no = `a script mentions "${name}"`
+      for (const script of no === undefined && !choices.forced(attributes) ? (await said()).scripts : []) {
+        const found = mention(script, attributes)
+        if (found) no ??= `a script mentions "${found.name}" (${placeOf(script, found.at, found.text)})`
+      }
       if (no === undefined) left -= it.elements!.size
       here.push({ ...tag, no })
     }
@@ -111,7 +113,7 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
   const colors: Colors[] = []
   const wanted = imports.length || rest.some(({ attributes }) => choices.render !== 'engine' || asksToCompile(attributes))
   const needs = async () => (strangers ? 'the page has an animation whose file is not known' : scriptNeeds(await said(), rest.map(({ attributes }) => attributes)))
-  const heard = async (attributes: Attributes) => wantsSound(attributes) || /\bsound\b/.test(colorsOf(await said(), attributes).about)
+  const heard = async (attributes: Attributes) => wantsSound(attributes) || colorsOf(await said(), attributes).about.some(({ code }) => /\bsound\b/.test(code))
   const compiled = async (path: string, attributes: Attributes, sounds: boolean): Promise<Compiled> => {
     const it = colorsOf(await said(), attributes)
     if (sounds && (await heard(attributes))) return { problem: SOUND }

@@ -13,9 +13,11 @@
 html { background: var(--ink); scroll-behavior: smooth; -webkit-text-size-adjust: 100% }
 body { color: var(--bone); font: 400 15px/25px Spline, Before, monospace; font-variant-ligatures: none; overflow-x: hidden; min-width: 320px }
 h1, h2, h3 { font: inherit }
+p, li, figcaption, caption { text-wrap: pretty }
 h2 { font-size: 19px; text-transform: uppercase; letter-spacing: .1em; margin-bottom: 14px }
 a { color: var(--red); text-underline-offset: 4px; text-decoration-thickness: 1px; text-decoration-color: var(--dark) }
 a:hover { color: var(--bone); text-decoration-color: var(--red) }
+a.out { white-space: nowrap }
 a.out::after { content: ""; display: inline-block; width: 9px; height: 9px; margin-left: 6px; background: currentColor; clip-path: polygon(18% 0, 100% 0, 100% 82%, 82% 82%, 82% 31%, 13% 100%, 0 87%, 69% 18%, 18% 18%) }
 strong { font-weight: 400; color: var(--bone) }
 em { font-style: normal; font-weight: 600; font-size: 14px; text-transform: uppercase; letter-spacing: .02em; color: var(--ink); background: var(--rough) 0 0 / 100% 100% no-repeat; padding: 2px 8px; white-space: nowrap; position: relative }
@@ -38,7 +40,9 @@ nav { grid-column: 1 / -1; display: flex; gap: 28px; justify-content: flex-end; 
 nav a { text-decoration: none }
 .mark { margin: -34px 0 0 -29px; width: min(700px, 100% + 58px) }
 .lead { margin-top: 26px; line-height: 28px; font-size: 16px }
-.early { margin: 26px 0 30px; color: var(--grey) }
+.early { margin: 26px 0 0; color: var(--grey) }
+.whole { white-space: nowrap }
+.early + .early { margin: 12px 0 30px }
 .early strong { color: var(--red) }
 .eyepiece { align-self: center; justify-self: end; width: min(580px, 100%) }
 .eyepiece figcaption { text-align: center; padding-top: 8px }
@@ -48,7 +52,10 @@ nav a { text-decoration: none }
 [role=tab] { font-size: 14px; letter-spacing: .06em; text-transform: uppercase; color: var(--grey); padding: 3px 0 8px; background: linear-gradient(var(--line), var(--line)) 0 100% / 100% 1px no-repeat }
 [role=tab]:hover { color: var(--bone) }
 [role=tab][aria-selected=true] { color: var(--bone); background: var(--scratch) 0 100% / 100% 5px no-repeat }
-.js .panel.later:not(.on), .js .panel.off { display: none }
+/* All in one place, so that the largest makes the room and nothing below moves. */
+.js .tabs { display: grid; grid-template-columns: minmax(0, 1fr) }
+.js .panel { grid-area: 2 / 1; min-width: 0 }
+.js .panel.later:not(.on), .js .panel.off { visibility: hidden }
 .panel > div > p { margin-bottom: 14px }
 .alone { text-transform: uppercase; letter-spacing: .06em; margin: 18px 0 8px }
 .js .alone { display: none }
@@ -72,7 +79,7 @@ section { max-width: 1360px; margin: 150px auto 0; padding: 0 48px; display: gri
 .about p { margin-bottom: 14px; color: var(--grey) }
 .fine { max-width: 76ch; margin-top: 18px }
 
-.lab { display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 1fr); gap: 48px }
+.lab { display: grid; grid-template-columns: minmax(0, 1fr) minmax(350px, 1fr); gap: 40px }
 .dish { position: relative; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(closest-side, transparent 94.5%, var(--line) 94.6% 95.1%, transparent 95.2%), var(--deep); box-shadow: inset 0 0 0 3px var(--bone); touch-action: manipulation }
 .js .dish { cursor: crosshair }
 .dish bloddie-player { position: absolute; pointer-events: none }
@@ -88,15 +95,22 @@ dd { margin: 0 0 10px; font-size: 26px; line-height: 32px; font-weight: 600; col
 .lab { align-items: start }
 .trial h3 { text-transform: uppercase; letter-spacing: .06em; margin-bottom: 10px }
 .trial p { margin-bottom: 14px }
-.trial .list { font-size: 14px }
+.trial .list { font-size: 14px; table-layout: fixed }
+.trial .list th { vertical-align: bottom }
+.trial .list th:first-child { width: 31% }
+.trial .list :is(th, td) { padding-right: 0 }
+.trial .list :is(td, th + th) { text-align: right }
 .groups { display: flex; margin: 20px 0 18px }
-.groups button { flex: 1; padding: 8px 14px 10px; font-size: 13px; line-height: 20px; color: var(--grey); background: var(--box) }
+.groups button { position: relative; flex: 1; padding: 8px 14px 10px; font-size: 13px; line-height: 20px; color: var(--grey); background: var(--box) }
+/* Only if it takes long enough to wonder. */
+.groups [aria-busy=true]::after { content: ""; position: absolute; top: 12px; right: 12px; width: 9px; height: 9px; border: 2px solid; border-right-color: transparent; border-radius: 50%; animation: turn .8s linear infinite, late .3s step-end }
+@keyframes turn { to { rotate: 1turn } }
+@keyframes late { from { opacity: 0 } }
 .groups b { display: block; font-weight: 600; font-size: 14px; text-transform: uppercase; letter-spacing: .02em }
 .groups [aria-pressed=true] { background: var(--bone); color: var(--ink) }
 .groups button:hover:not([aria-pressed=true]) { color: var(--bone) }
 .clock { font-size: 13px; color: var(--grey); font-variant-numeric: tabular-nums; align-self: center }
 .clock b { color: var(--red); font-weight: 600 }
-#clogged { min-height: 50px }
 .link { color: var(--red); text-decoration: underline; text-decoration-color: var(--dark); text-underline-offset: 4px }
 .link:hover { color: var(--bone) }
 .placebo { position: absolute; aspect-ratio: 1; pointer-events: none }
@@ -130,7 +144,7 @@ thead th { color: var(--grey); font-size: 13px; padding-bottom: 12px }
 .grid tbody th { width: 200px }
 .grid .bar { height: 11px }
 
-.press { margin: -30px 0 30px; max-width: 760px }
+.press { margin: -30px 0 30px }
 .list caption { text-align: left; padding-bottom: 12px }
 .list td, .list tbody th { padding: 5px 20px 5px 0; border-top: 1px solid #231f1d }
 .list td { white-space: nowrap }
@@ -143,10 +157,10 @@ thead th { color: var(--grey); font-size: 13px; padding-bottom: 12px }
 .types sup { font-size: 24px; line-height: 0; vertical-align: 14px }
 .types button { display: block; width: 100%; margin: 6px 0 10px }
 .attributes { font-size: 13px; color: var(--grey) }
-/* As high as with the longer of its two texts, so that nothing below it moves. */
-.attributes { display: grid }
-.attributes > *, .attributes::after { grid-area: 1 / 1 }
-.attributes::after { content: attr(data-negative); visibility: hidden }
+/* As high as with the longest text that it may get, so that nothing below it moves. */
+.room { display: grid }
+.room > *, .room::after { grid-area: 1 / 1 }
+.room::after { content: attr(data-room); visibility: hidden }
 
 .plays { display: grid; grid-template-columns: 1fr 1fr; gap: 28px 56px }
 .plays h3 { margin-bottom: 10px; color: var(--grey) }
@@ -165,11 +179,6 @@ footer bloddie-player { height: max(340px, 8.86vw); width: 100% }
 @media (max-width: 1240px) {
   .hero { grid-template-columns: minmax(0, 1fr) }
   .eyepiece { margin: 60px auto 0; justify-self: center }
-  .lab { grid-template-columns: minmax(0, 600px); gap: 0 }
-  /* What it is about, the dish, and right below what one presses. */
-  .trial { display: contents }
-  .trial :is(h3, .what) { order: -1 }
-  .dish { margin: 10px 0 0 }
   .types { grid-template-columns: 1fr 1fr }
   dl { display: flex; flex-wrap: wrap; gap: 0 40px }
 }
@@ -183,7 +192,6 @@ footer bloddie-player { height: max(340px, 8.86vw); width: 100% }
   .run { margin-top: 20px }
   .run bloddie-player { height: 250px }
   section { grid-template-columns: minmax(0, 1fr); gap: 26px; margin-top: 110px }
-  .dish { margin: 10px -8px 0 }
   .bars td { min-height: 0; padding: 0 0 10px; display: flex }
   .bars tr, .bars tbody, .bars thead, .bars { display: block }
   .bars thead tr { display: flex; justify-content: space-between; gap: 20px }
@@ -193,12 +201,21 @@ footer bloddie-player { height: max(340px, 8.86vw); width: 100% }
   .grid td, .grid tbody th { padding-right: 12px }
   .grid tbody th { width: auto }
   .plays { grid-template-columns: 1fr }
+  .bat { margin-inline: auto }
   .types { gap: 34px 16px }
   .list td, .list tbody th { padding-right: 12px }
   .sea > div { padding: 20px 20px 30px }
   footer bloddie-player { height: 250px }
   pre, .box { padding: 16px }
 }
+/* Where the dish and the trial do not fit next to each other: what it is about, the dish, and right below what one presses. */
+@media (max-width: 779px), (min-width: 861px) and (max-width: 1179px) {
+  .lab { grid-template-columns: minmax(0, 1fr); gap: 0 }
+  .trial { display: contents }
+  .trial :is(h3, .what) { order: -1 }
+  .dish { margin: 10px 0 0; width: 100%; max-width: 600px; justify-self: center }
+}
+@media (max-width: 600px) { .dish { margin: 10px -8px 0; width: auto; justify-self: stretch } }
 /* What happens to who holds the drop */
 .mark { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: pan-y }
 html::after { content: ""; position: fixed; inset: 0; pointer-events: none; background: radial-gradient(circle at var(--x, 50%) var(--y, 50%), transparent 40px, #0b0a0ad0 45vmax); opacity: 0; transition: opacity .5s }
@@ -215,7 +232,7 @@ html::after { content: ""; position: fixed; inset: 0; pointer-events: none; back
 .ward h1 { font-size: 19px; text-transform: uppercase; letter-spacing: .1em; margin-bottom: 14px }
 .ward .home { width: 170px; display: block; margin: 0 0 34px -8px }
 .ward nav { grid-column: 1 / -1 }
-.ward dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0 24px; margin-top: 26px }
+.ward dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(max(270px, 34%), 1fr)); gap: 0 24px; margin-top: 26px }
 .ward dd { font-size: 17px; line-height: 24px }
 .bed { height: min(620px, 70vh); background: var(--box); position: relative }
 .bed.paper { background: var(--bone) }

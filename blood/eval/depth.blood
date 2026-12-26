@@ -68,26 +68,13 @@ priv fn split_heading(comp: model.Comp, tr: model.Transform, t: f32) -> geom.Vec
     ahead.sub(behind)
 }
 
-/// A layer that stands still keeps the direction it arrived in, or if it has not moved yet, the
-/// one it will leave in.
+/// Where the path leads at `t`. After the last key a layer keeps the direction it arrived in, but one that rests between
+/// two keys has none, as in lottie-web and Skottie.
 priv fn path_heading(comp: model.Comp, p: model.Prop, t: f32) -> geom.Vec2 {
     if p.dims < 2 || p.keys.len < 2 { return geom.ORIGIN }
     let seg = locate(comp, p.keys, t)
-    let first = p.keys.at.to_u64()
-    let at = seg.key
-    let u = seg.u
-    let now = tangent(comp, comp.keys[at], u)
-    if now.x != 0.0 || now.y != 0.0 { return now }
-    while at > first {
-        at -= 1
-        let d = tangent(comp, comp.keys[at], 1.0)
-        if d.x != 0.0 || d.y != 0.0 { return d }
-    }
-    for i in seg.key + 1..first + p.keys.len.to_u64() {
-        let d = tangent(comp, comp.keys[i], 0.0)
-        if d.x != 0.0 || d.y != 0.0 { return d }
-    }
-    geom.ORIGIN
+    let last = (p.keys.at + p.keys.len - 1).to_u64()
+    if seg.key == last { tangent(comp, comp.keys[last - 1], 1.0) } else { tangent(comp, comp.keys[seg.key], seg.u) }
 }
 
 priv fn tangent(comp: model.Comp, k: model.Key, u: f32) -> geom.Vec2 {
@@ -109,8 +96,8 @@ priv fn tangent(comp: model.Comp, k: model.Key, u: f32) -> geom.Vec2 {
 /// Rotations in degrees; X is applied last, the order After Effects uses.
 priv fn turn(rx: f32, ry: f32, rz: f32) -> Space {
     let k = std.f32.PI / 180.0
-    let (sx, cx) = (rx * k).sin_cos()
-    let (sy, cy) = (ry * k).sin_cos()
+    let (sx, cx) = geom.sin_cos(rx * k)
+    let (sy, cy) = geom.sin_cos(ry * k)
     let x = Space { yy: cx, yz: sx, zy: -sx, zz: cx, ..FLAT }
     let y = Space { xx: cy, xz: -sy, zx: sy, zz: cy, ..FLAT }
     then(then(x, y), lift(geom.Mat.rotation(rz)))

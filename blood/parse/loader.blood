@@ -44,6 +44,11 @@ priv struct Loader {
     /// Where in the text the id is, for every use of a slot.
     slot_uses: Vec<u32>
     keys: Vec<RawKey>
+    /// Of the ramp being read: its colors in the file, 0 to take them as they are, and how many `bend` made of them.
+    colors: u32
+    bent: u32
+    /// Bit 0 if its colors have midpoints, bit 1 if its opacities do.
+    bends: u32
     shapes: Vec<model.Shape>
     /// The offset entry of the dash pattern read last.
     dash_offset: model.Prop
@@ -67,7 +72,7 @@ priv const ZERO: model.Prop = model.Prop { at: 0, keys: model.Span { at: 0, len:
 priv fn new_loader(src: [u8]) -> Loader fails { Error } {
     let l = Loader {
         src, nodes: parse_tree(src)?, host_from: model.NONE, host_shift: 0, c: model.Comp.new(), p: [ZERO; 16], n: [0.0; 16], x: [0.0; 1200], warned: 0, heads: [0; 4096], chain: [0]
-        defs: [], slots: 0, given: 0, slot_nodes: 0, slot_work: 0, slot_uses: [], keys: [], shapes: [], dash_offset: NOTHING, inds: []
+        defs: [], slots: 0, given: 0, slot_nodes: 0, slot_work: 0, slot_uses: [], keys: [], colors: 0, bent: 0, bends: 0, shapes: [], dash_offset: NOTHING, inds: []
         layer_params: [], version: 0, converted: false
     }
     l.slots = get(l, ROOT, K_SLOTS)

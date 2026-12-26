@@ -98,15 +98,19 @@ async function assign(group: string) {
   groups.forEach((it) => it.setAttribute('aria-pressed', `${it.value === group}`))
   if (group === 'placebo') {
     if (placebo) return
+    const button = groups.find((it) => it.value === group)!
     clog.disabled = true
-    clogged.textContent = 'Loading lottie-web …'
+    button.ariaBusy = 'true'
     try {
       placebo = await (await import('./placebo.ts')).give(germs)
       clogged.textContent = 'Now lottie-web draws the germs. Clog the main thread again.'
     } catch {
       clogged.textContent = 'lottie-web could not be loaded.'
       return assign('medicine')
-    } finally { clog.disabled = false }
+    } finally {
+      clog.disabled = false
+      button.ariaBusy = null
+    }
   } else {
     placebo?.end()
     placebo = undefined
@@ -184,8 +188,8 @@ rhesus.onclick = () => {
     const card = drop.closest('li')!
     card.querySelector('sup')!.textContent = sign
     const line = card.querySelector<HTMLElement>('.attributes')!
-    line.dataset.positive ??= line.textContent!
-    line.querySelector('code')!.textContent = line.dataset[sign === '+' ? 'positive' : 'negative']!
+    line.dataset.plain ??= line.textContent!
+    line.querySelector('code')!.textContent = line.dataset[negative ? 'room' : 'plain']!
   }
 }
 

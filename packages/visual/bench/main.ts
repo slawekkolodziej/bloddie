@@ -46,7 +46,7 @@ buildScorer()
 if (!options["only-frames"]) buildCli()
 const paths = (JSON.parse(readFileSync(join(PACKAGE, options.large ? "bench/large.json" : "bench/files.json"), "utf8")) as string[]).filter((p) => !options.file || options.file.split(",").some((part) => p.includes(part)))
 const every = new Map(listCorpus({ scope: "all" }).files.map((f) => [f.path, f]))
-/** `maxPixels` of the player. */
+/** What `maxPixels` was when the numbers in the README were measured. */
 const LARGE = 2_073_600
 const side = options.large ? "large" : Number(options.size)
 const sizeOf = ({ w, h }: { w: number; h: number }) => fit({ w, h }, side === "large" ? Math.floor(Math.sqrt((LARGE * Math.max(w, h)) / Math.min(w, h))) : side)

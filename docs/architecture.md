@@ -83,22 +83,30 @@ repository, with npm and pnpm. `test.ts` there says how to try other versions of
   once they loop and 3.5% on the first play (up to 4 seconds). It is a few expensive files that gain: 27 by more than
   5%, some of them half. It costs 0.9 KB.
 - **Fewer pixels before fewer frames.** Where frames take too long for 60 a second, or for every refresh of a slower
-  display, the most expensive animations are drawn at 0.85 and then 0.7 of each side, and the browser scales them up.
+  display, the most expensive animations are drawn at 0.84 and then 0.7 of each side, and the browser scales them up.
   That takes a half of the time and shows in fine text and hard edges only
   ([measured](../packages/visual/README.md#on-a-desktop)). It has to be too much twice in a row, about a second, so
   single dear frames change nothing.
+  - *Large canvases* may have 8.3 megapixels, which is 4K. Those with more than 2 get more such steps, up to six, so that
+    all of them can get down to about 1 megapixel: a device that is too slow must not pay for a limit that is there for
+    fast ones. For the same reason what moves begins with 2 megapixels and gets the others after half a second, once it
+    is known what frames cost. So the first frame takes no longer than on a small canvas. At 8.3 megapixels a canvas takes 32 MB in the engine, and layers and the picture of what lies still come
+    on top: the file with the most of them that was looked at takes 250 MB, and 105 at 2 megapixels. Phones stay
+    below 2 megapixels, since they get at most 2 pixels per CSS pixel.
   - *Back*: what more pixels cost only trying can tell. It takes one step back at a time, the first after 4 seconds, and
     after each failure it waits twice as long, up to 2 minutes, or an eighth of that where frames became cheap.
   - *Sharp when still*: what is paused, at its end, or has not changed for half a second gets all its pixels at once.
   - *Nothing jumps*: of the sizes near by it takes one that has the same shape in whole pixels. The canvas gets its new
     size and its picture in the same step. Images are not decoded again for it.
-  - *Where 0.7 is not enough*, or it is not the pixels that take the time, it is sharp again and draws on every other
+  - *Where that is not enough*, or it is not the pixels that take the time, it is sharp again and draws on every other
     refresh, and only gives up pixels if that is too much as well.
   - The small player whose canvas the browser draws has no part in it: what a frame costs there nobody tells it.
 - **An even rhythm before a high rate.** Where that is not enough, as on slow phones,
   the most expensive animations draw on every 2nd, 3rd or 4th one: the fastest that the worker can keep. Displays with
   more than 60 Hz get down to 60 first, before anything loses pixels. Work may take
-  nine tenths of a refresh. A dear frame now and then does not count, and because processors make frames dearer
+  nine tenths of a refresh. What frames cost is a mean that follows what they take, faster up than down. How fast is a compromise: in one file
+  frames cost four times as much from the third second on, and stutter until that is noticed, but whoever believes every
+  dear stretch at once draws others at half the rate they could have. A dear frame now and then does not count, and because processors make frames dearer
   when there are fewer of them, a slowed animation tries the faster rhythm early, but after each failure half as often.
   Tuned on [a real phone](../packages/visual/README.md#on-a-phone).
 - **Frames follow the display.** Chromium and Firefox call `requestAnimationFrame` of a worker for each refresh. WebKit
@@ -144,7 +152,7 @@ parallel and shows the first frame when they are there.
 - **What hardly any file has goes into `rare`**, however little it is worth for the average: nobody else pays for it.
   The core knows only that an effect is none of the common ones (`EffectKind.Rare`); the module looks at the name.
   One that does nothing, such as a glow of strength 0, is dropped there. Each takes from the budget of the frame by the
-  area it covers, so a file full of them loses some instead of blocking the worker. At 2 megapixels most take 1 to
+  area it covers, so a file full of them loses some instead of blocking the worker, and above 2 megapixels the same ones. At 2 megapixels most take 1 to
   15 ms a frame, a blur along a line, fractal noise and CC Sphere 40 to 65 ms. Skottie draws those three, CC Toner
   and Sharpen, and is what they are compared with. For the others neither Skottie nor lottie-web is a reference, so
   `pnpm visual` counts files with them as wrong when they are right: look at them.

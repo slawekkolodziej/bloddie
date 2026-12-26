@@ -18,7 +18,7 @@ priv fn gradient(mut ev: Evaluator, comp: model.Comp, g: model.Gradient, t: f32,
         return .Some(.Linear { inv, stops, alpha })
     }
     let angle = num_at(comp, g.highlight_angle, t, 0.0) * (std.f32.PI / 180.0)
-    let (s, c) = angle.sin_cos()
+    let (s, c) = geom.sin_cos(angle)
     // The x axis runs from the centre through the highlight.
     let x = geom.vec2(d.x * c - d.y * s, d.x * s + d.y * c)
     let .Some(inv) = along(m, start, x) else { return .Some(solid(last, alpha)) }

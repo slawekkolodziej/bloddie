@@ -59,3 +59,14 @@ test "a rare effect is left out, which the comparison notices if anybody could s
     let noise = without("{\"ty\":5,\"mn\":\"ADBE Fractal Noise\",\"ef\":[{\"v\":{\"a\":0,\"k\":1}}]}")?
     assert noise.1 && noise.0 > 1.0
 }
+
+test "where an image is missing, the reason says which one, and what helps if it is on another server" {
+    for (src, reason) in [
+        ("images/a.png", "it has the image images/a.png, and there is no such file")
+        ("https://example.com/a.png", "it has the image https://example.com/a.png on another server, and builds do not download it: saved next to the animation, it would be part of the file")
+    ] {
+        let h = open(std.bytes.of_str("{\"w\":9,\"h\":9,\"fr\":30,\"ip\":0,\"op\":9,\"assets\":[{\"id\":\"a\",\"u\":\"\",\"p\":\"$src\",\"w\":9,\"h\":9}],\"layers\":[{\"ty\":2,\"refId\":\"a\",\"ip\":0,\"op\":9,\"st\":0,\"ks\":{}}]}"))
+        assert film(h, false) < 0
+        with_job(h) { mut j => { assert std.text.from_utf8_lossy(j.out) == reason; 0 } }
+    }
+}
