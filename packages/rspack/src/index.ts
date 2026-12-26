@@ -8,6 +8,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Compilation, Compiler, Module } from '@rspack/core'
 import { choices, type BloddieOptions } from '../../core/src/choice.ts'
+import { writtenFor } from '../../core/src/auto.ts'
 import { fill, intoHead, mark, needsElement, type Page } from '../../core/src/pages.ts'
 import { autoImport, codeOf, compiledImport, conflict, follow, inline, slashes, withPage, type Said } from '../../core/src/scripts.ts'
 import { isOurs, playerFolder } from '../../core/src/vite.ts'
@@ -164,6 +165,11 @@ export class BloddiePlugin {
         const template = templateOf(settings, context)
         return { settings, html: typeof settings.templateContent === 'string' ? settings.templateContent : template && existsSync(template) ? readFileSync(template, 'utf8') : '' }
       })
+    /** Whether tags need the live player, and no script brings it. */
+    const lacksElement = async (compilation: Compilation, marked: string, settings: HtmlOptions) => {
+      const said = all.auto.settled(await scripts(compilation, settings))
+      return needsElement(marked, writtenFor(said)) && !said.element
+    }
     /** Says nothing yet. */
     const quiet = { ...all, tell() {}, warn() {} }
 
@@ -197,7 +203,7 @@ export class BloddiePlugin {
         code.push(inline(html))
         const found = new Set<string>()
         const [marked] = await mark([html], pageOf(compilation, html, settings, '', found), quiet)
-        if (needsElement(marked!) && !all.auto.settled(await scripts(compilation, settings)).element) needed = true
+        if (await lacksElement(compilation, marked!, settings)) needed = true
         const [name] = namesOf(compilation, settings)
         if (found.size && name) shown.set(name, [...(shown.get(name) ?? []), ...found])
       }
@@ -227,7 +233,7 @@ export class BloddiePlugin {
         if (!/<bloddie-player\b/.test(html)) return html
         const page = pageOf(compilation, html, settings, publicPath)
         let [marked = ''] = await mark([html], page, all)
-        if (needsElement(marked) && !all.auto.settled(await scripts(compilation, settings)).element) {
+        if (await lacksElement(compilation, marked, settings)) {
           if (!files().length) {
             compilation.warnings.push(new compiler.webpack.WebpackError(`${NAME}: ${name} has a <bloddie-player> that is not in its template. Add \`import 'bloddie/element'\` to its scripts.`))
           }

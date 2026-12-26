@@ -1,9 +1,12 @@
 import { readdirSync, readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
 import { hear, mounted } from '../src/component.ts'
 import { kinds, watch } from '../../core/test/page.ts'
-import { cases, frameworks } from './apps.ts'
-import type { Made } from './setup.ts'
+import { build } from 'vite'
+import { serve } from '../../core/test/serve.ts'
+import { cases, frameworks, needy } from './apps.ts'
+import { configOf, page as pageOf, write, type Made } from './setup.ts'
 
 type Window = typeof globalThis & {
   heard: [type: string, detail: unknown][]
@@ -198,6 +201,32 @@ for (const name of Object.keys(frameworks)) {
       await set(page, { name: 'second' })
       await expect.poll(() => heard(page, 'ready')).toEqual([400])
       expect(await heard(page, 'error')).toHaveLength(1)
+    })
+  }
+}
+
+for (const [name, { file, app, client }] of Object.entries(frameworks)) {
+  for (const [i, [what, { sources, says }]] of Object.entries(needy).entries()) {
+    test(`${name}: an app with ${what} gets the engine for its imports, and hears why`, async ({ page }) => {
+      const { wrong } = listen(page)
+      const root = fileURLToPath(new URL(`.site/${name}-needy-${i}/`, import.meta.url))
+      write(root, { 'index.html': pageOf(''), [file]: app, 'client.js': client, 'sources.js': sources })
+      const said: string[] = []
+      const hear = (text: string) => void said.push(text)
+      const customLogger = { info: hear, warn: hear, warnOnce: hear, error: hear, clearScreen() {}, hasErrorLogged: () => false, hasWarned: false }
+      const before = process.env.NODE_ENV
+      await build({ ...(await configOf(name, 'free', root)), logLevel: 'info', customLogger })
+      if (before === undefined) delete process.env.NODE_ENV
+      else process.env.NODE_ENV = before
+      expect(said.join('\n')).toMatch(says)
+      const host = await serve(`${root}dist/`)
+      await page.goto(`${host.url}index.html`)
+      await expect.poll(() => kinds(page)).toEqual([['hero', 'engine']])
+      await expect.poll(() => heard(page, 'ready')).toEqual([200])
+      await set(page, { name: 'second' })
+      await expect.poll(() => heard(page, 'ready')).toEqual([200, 400])
+      expect(wrong).toEqual([])
+      host.close()
     })
   }
 }

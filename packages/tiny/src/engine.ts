@@ -28,7 +28,7 @@ const SCRATCH = 32
 const NO_COMMAND = 99
 
 /** What to write for all that only the engine can do. The worker cannot know whether it is a tag or an import, so this says both. */
-export const instead = (what: string) => new EngineError(`${what}. The engine can: write render="engine" on the tag, or import the file with "?bloddie" and without "render"`)
+export const instead = (what: string) => new EngineError(`${what}. The engine can: write render="engine" on the tag, or "?bloddie&render=engine" in the import`)
 
 /** An animation, which the player keeps where it has a number of the engine's. */
 export interface Film {

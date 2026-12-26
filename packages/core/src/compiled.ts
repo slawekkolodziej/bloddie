@@ -206,9 +206,8 @@ function liveNeed(it: About, attributes?: Attributes) {
   }
 }
 
-/** Modules with our components, and the URLs of animations in them, but not what they import. */
-const COMPONENTS = /["'`]bloddie\/(react|vue|svelte|markup)["'`]/
-const URLS = /(?<!\b(?:from|import|require)\s*\(?\s*)(["'`])(?!(?:(?!\1)[^\\\n])*\?(?:[^"'`]*&)?bloddie\b)(?:(?!\1)[^\\\n])*\.(?:json|lottie)(?:\?[^"'`\n]*)?\1/
+/** URLs that may be animations for our components, but not what is imported, also by `import.meta.glob()`, or fetched. */
+const URLS = /(?<!\b(?:from|import|require|fetch|get)\s*\(?\s*)(["'`])(?!(?:(?!\1)[^\\\n])*\?(?:[^"'`]*&)?bloddie\b)(?:(?!\1)[^\\\n])*\.(?:json|lottie)(?:\?[^"'`\n]*)?\1(?!\s*:\s*(?:\(\)|__vite))/
 
 /** Why an app needs the live player for what it imports without a word about that. Nobody can tell what its code means, so all of it counts. */
 export function appNeeds(said: Said) {
@@ -216,8 +215,8 @@ export function appNeeds(said: Said) {
   if (why) return why
   for (const script of ownScripts(said)) {
     const it = { ...script, who: script.name }
-    const url = COMPONENTS.test(it.code) && URLS.exec(it.code)
-    const live = url ? needs(it, 'for a URL', url.index, url[0]) : liveNeed(it)
+    const url = URLS.exec(it.code)
+    const live = url ? needs(it, 'for a URL that may be an animation', url.index, url[0]) : liveNeed(it)
     if (live) return live
   }
 }

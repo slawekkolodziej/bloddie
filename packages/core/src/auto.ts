@@ -3,12 +3,13 @@
  * answer for a whole app, as its chunks share one player. The import itself is the same either way, so a server need not know:
  * its `src` is the real file, and the player for compiled ones knows which of them stands for it (packages/tiny/src/known.ts).
  */
+import { basename, extname } from 'node:path'
 import { appNeeds, stiffness, type Compiled } from './compiled.ts'
 import type { Colors, Film } from './convert.ts'
 import { ACTS, type Attributes, type Backend, type Render } from './elements.ts'
 import type { FontUse } from './fonts.ts'
 import type { Prepared } from './prepare.ts'
-import { codeOf, ownScripts, type Auto, type Said } from './scripts.ts'
+import { codeOf, escaped, ownScripts, type Auto, type Said } from './scripts.ts'
 
 interface Tools {
   render: Render
@@ -23,6 +24,15 @@ interface Tools {
 export const SOUND = 'it is to be heard, which takes the engine'
 /** While somebody works on a site nothing waits for a compiler. The build of a server alone does not know either. */
 const LATER = 'the build for browsers compiles it if it can'
+
+/** Whether a tag that a server has written into a page is for one of these imports. Only names tell, which have a hash in them: its build was another one. */
+export function writtenFor({ auto, settled = [] }: Said, building = true) {
+  const names = [...auto, ...settled].map(({ path }) => {
+    const extension = extname(path)
+    return new RegExp(`(^|/)${escaped(basename(path, extension))}([-.][\\w-]{8,})${building ? '' : '?'}\\${extension}$`)
+  })
+  return names.length ? (src: string) => names.some((name) => name.test(src)) : undefined
+}
 
 export function autos({ render, name, get, open, letter }: Tools) {
   /** What tags on a page with such an import need. */
@@ -79,16 +89,18 @@ export function autos({ render, name, get, open, letter }: Tools) {
     settled(said: Said): Said {
       if (!decided || !said.auto.length) return said
       const { why } = decided
-      if (why) return { ...said, auto: [], element: true, engine: [...said.engine, ...said.auto.map(({ who }) => `${who}, which needs the engine: ${why}`)] }
-      return { ...said, auto: [], compiled: [...said.compiled, ...said.auto.map(({ path, colors, who }) => ({ path, colors, who, backend: render as Backend }))] }
+      if (why) return { ...said, auto: [], settled: said.auto, element: true, engine: [...said.engine, ...said.auto.map(({ who }) => `${who}, which needs the engine: ${why}`)] }
+      return { ...said, auto: [], settled: said.auto, compiled: [...said.compiled, ...said.auto.map(({ path, colors, who }) => ({ path, colors, who, backend: render as Backend }))] }
     },
     /** The same for a page in development, which has the engine for them unless it has compiled files, too. */
     settledHere(said: Said): Said {
       const { compiled, auto } = said
       if (compiled.length && auto.length) this.mix()
-      if (this.mixed) return { ...said, auto: [], compiled: [...compiled, ...auto.map((it) => ({ ...it, backend: render as Backend }))] }
-      return { ...said, auto: [], element: said.element || auto.length > 0, engine: [...said.engine, ...auto.map(({ who }) => who)] }
+      if (this.mixed) return { ...said, auto: [], settled: auto, compiled: [...compiled, ...auto.map((it) => ({ ...it, backend: render as Backend }))] }
+      return { ...said, auto: [], settled: auto, element: said.element || auto.length > 0, engine: [...said.engine, ...auto.map(({ who }) => who)] }
     },
+    /** Whether they play compiled, but this one was not among them. */
+    lacks: (it: Pick<Auto, 'path' | 'colors'>) => !!decided && !decided.why && !decided.made.has(keyOf(it)),
     /** Those of some imports that can be compiled, whatever else is there. */
     async compiled(all: Auto[]) {
       const files = await Promise.all(all.map(async (it) => ({ ...it, film: (await open(it.path, it.colors)).film })))

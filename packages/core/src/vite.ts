@@ -190,6 +190,13 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
         auto.push(...said.auto)
         code.push(codeOf(said))
       }
+      // Some plugins bring modules in ways that nobody can follow.
+      for (const id of ids) {
+        const it = this.getModuleInfo(id)?.importers.length ? autoImport(id) : undefined
+        if (!it || !choices.auto.lacks(it)) continue
+        if (!(await choices.auto.compiled([{ ...it, who: '' }])).length) this.error(`${choices.name(it.path)} cannot be compiled, but the rest of the app is. Write "?bloddie&render=engine" in its import.`)
+        auto.push({ ...it, who: '' })
+      }
       const more = ids.includes(`\0${APP}`) ? await choices.auto.compiled(auto) : []
       for (const { path, colors } of more) choices.share(path, choices.render as Backend, colors, true)
       if (!choices.shared.size) return

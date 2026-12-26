@@ -7,6 +7,7 @@ import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Plugin, ResolvedConfig, Rolldown, ViteDevServer } from 'vite'
 import { choices, type BloddieOptions } from '../../core/src/choice.ts'
+import { writtenFor } from '../../core/src/auto.ts'
 import { fill, mark, needsElement, type Page } from '../../core/src/pages.ts'
 import { session } from '../../core/src/ask.ts'
 import { slashes } from '../../core/src/scripts.ts'
@@ -108,10 +109,11 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
         order: 'pre',
         async handler(html, { filename }) {
           if (!server) all.loose.add(await loose(html, config.publicDir))
-          const [marked] = await mark([html], pageOf(html, filename), all)
+          const page = pageOf(html, filename)
+          const [marked] = await mark([html], page, all)
           // For tags and scripts, so that the page does not get it twice.
           if (marked!.includes('data-compiled="app/')) emit.emitFile({ type: 'chunk', id: APP, name: 'bloddie' })
-          const src = needsElement(marked!) ? ELEMENT : marked!.includes('data-compiled="auto/') ? AUTO : undefined
+          const src = needsElement(marked!, writtenFor(await page.said(), !server)) ? ELEMENT : marked!.includes('data-compiled="auto/') ? AUTO : undefined
           return src ? { html: marked!, tags: [{ tag: 'script', attrs: { type: 'module', src }, injectTo: 'head' }] } : marked
         },
       },

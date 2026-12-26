@@ -12,12 +12,14 @@ import type { Whole } from './beside.ts'
 import { moduleUrls } from '../../player/src/worker/modules.ts'
 import { hurry, isRestful } from './early.ts'
 import { attributesOf, isLocal, SRC, TAG } from './attributes.ts'
-import { SOUND } from './auto.ts'
+import { SOUND, writtenFor } from './auto.ts'
 import { FIXED, SILENT, type Choices } from './choice.ts'
 import { textIn, type FontUse } from './fonts.ts'
 
 /** Adds a file to the output and tells its URL. */
 export type Put = (name: string, data: Uint8Array | string) => string
+
+type Known = (src: string) => boolean
 
 export interface Page {
   /** The file of an animation, by what its tag says. */
@@ -36,8 +38,8 @@ export interface Page {
   app?: string
   /** The page has the styles of the pictures already. */
   styled?: boolean
-  /** Where scripts import what they show: URLs that a server has written into tags for them, if the build chooses what plays these. */
-  known?: Set<string> | undefined
+  /** Where scripts import what they show: whether a server has written the tag with this URL for them. */
+  known?: Known | undefined
 }
 
 /** In the file already. */
@@ -80,9 +82,9 @@ const compiledFor = (backend: Backend, it: Prepared, { film, fonts }: Compiled, 
 const COMPILED = /\sdata-compiled="(\w+)\/([\w-]+)(\/open)?"/
 const HEARD = 'data-heard'
 /** What the players in a page are, also those that `markup()` has written on a server. Scripts tell more about `known` ones than their text. */
-const players = (html: string, known?: Set<string>) => ((known ? html.replace(/(<script\b[^>]*>)[^]*?<\/script>/gi, '$1') : html).match(/<bloddie-player\b[^>]*/g) ?? []).map((tag) => (/\sdata-css(?![\w-])/.test(tag) ? 'css' : known?.has(attributesOf(tag).src ?? '') ? 'known' : COMPILED.test(tag) || /\ssrc="?([^"\s]*\.bin|data:application\/octet-stream)\b/.test(tag) ? 'compiled' : 'engine'))
+const players = (html: string, known?: Known) => ((known ? html.replace(/(<script\b[^>]*>)[^]*?<\/script>/gi, '$1') : html).match(/<bloddie-player\b[^>]*/g) ?? []).map((tag) => (/\sdata-css(?![\w-])/.test(tag) ? 'css' : known?.(attributesOf(tag).src ?? '') ? 'known' : COMPILED.test(tag) || /\ssrc="?([^"\s]*\.bin|data:application\/octet-stream)\b/.test(tag) ? 'compiled' : 'engine'))
 /** Whether something in a page needs the live player. */
-export const needsElement = (html: string, known?: Set<string>) => players(html, known).includes('engine')
+export const needsElement = (html: string, known?: Known) => players(html, known).includes('engine')
 
 /**
  * Decides what becomes of the animations in some pages, and marks their tags. There is one player for all that is not
@@ -111,7 +113,8 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
   }
 
   const rest = all.flat().filter(({ no }) => no !== undefined)
-  const strangers = htmls.some((html, i) => players(html, page.known).filter((it) => it === 'engine').length > all[i]!.length)
+  const mine = page.known ?? (rest.length || players(htmls.join('')).includes('engine') ? writtenFor(await said(), !!page.put) : undefined)
+  const strangers = htmls.some((html, i) => players(html, mine).filter((it) => it === 'engine').length > all[i]!.length)
   const imports = rest.length || strangers ? (await said()).compiled : []
   const problem = imports.length && conflict(await said())
   if (problem) throw new Error(problem)

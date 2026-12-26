@@ -35,6 +35,8 @@ export interface Said {
   compiled: { path: string; backend: Backend; colors: Colors; who: string }[]
   /** Who brings files without a word about what is to play them, where that is up to the build. */
   auto: Auto[]
+  /** The same, once that is decided. */
+  settled?: Auto[]
 }
 
 export interface Auto { path: string; colors: Colors; attributes: Attributes; who: string }
@@ -83,7 +85,9 @@ export async function follow<T>(starts: Iterable<T>, { at, read, isOurs, name, i
   const seen = new Map<T, Script | undefined>()
   const walk = async (it: T, from: string): Promise<Script | undefined> => {
     const id = at(it)
-    if (seen.has(it) || id[0] === '\0') return seen.get(it)
+    // What other plugins make up may bring the whole app.
+    const made = id[0] === '\0'
+    if (seen.has(it) || (made && (!auto || /bloddie[-:]/.test(id)))) return seen.get(it)
     seen.set(it, undefined)
     const path = id.split('?')[0]!
     if (QUERY.test(id)) {
@@ -107,8 +111,8 @@ export async function follow<T>(starts: Iterable<T>, { at, read, isOurs, name, i
     }
     if (isOurs(id)) return
     const { code, imports } = await read(it)
-    const library = PACKAGE.test(path) || !!isLibrary?.(id)
-    const script: Script = { name: path ? slashes(PACKAGE.test(path) ? path.replace(PACKAGE, '') : name(path)) : from, code: silent(code ?? ''), library, imports: [], source: () => readFileSync(path, 'utf8') }
+    const library = made || PACKAGE.test(path) || !!isLibrary?.(id)
+    const script: Script = { name: made ? path.slice(1) : path ? slashes(PACKAGE.test(path) ? path.replace(PACKAGE, '') : name(path)) : from, code: silent(code ?? ''), library, imports: [], source: () => (made ? (code ?? '') : readFileSync(path, 'utf8')) }
     seen.set(it, script)
     all.scripts.push(script)
     for (const next of imports) {

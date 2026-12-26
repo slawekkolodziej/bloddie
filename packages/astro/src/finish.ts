@@ -116,6 +116,7 @@ export async function finish({ config, root, folder, player, app, live, said, ch
     if (!free && !group.some((i) => ours[i]!.includes('<bloddie-player'))) continue
     const lives = new Map(await Promise.all(together.auto.map(async ({ path }) => [path, await choices.live(path, false)] as const)))
     const urls = new Map([...lives].map(([path, { data }]) => [path, put(basename(path), data)]))
+    const known = new Set(urls.values())
     choices.auto.start()
     const page: Page = {
       find: (src) => (src.startsWith(OURS) ? slashes(join(root, src.slice(OURS.length))) : undefined),
@@ -126,7 +127,7 @@ export async function finish({ config, root, folder, player, app, live, said, ch
       ...(!config.security.csp && { part }),
       ...(app && { app: url(basename(app)) }),
       styled: true,
-      known: free || together.compiled.length ? new Set(urls.values()) : undefined,
+      known: free || together.compiled.length ? (src) => known.has(src) : undefined,
     }
     // Without a script that brings a player for all pages, this one gets what is enough for it.
     const own = free && !together.compiled.length
@@ -139,10 +140,10 @@ export async function finish({ config, root, folder, player, app, live, said, ch
       if (problem) throw new AstroError(`${pages[group[0]!]!.name}: ${problem}`)
       if (compiled && own) for (const { path, colors } of together.auto) choices.share(path, choices.render as Backend, colors, true)
       if (compiled && (own || !app)) {
-        const { films, worker, wasm } = runtime((own ? await choices.settle(codeOf(together)) : choices.app()!).build)
+        const { films: page, worker, wasm } = runtime((own ? await choices.settle(codeOf(together)) : choices.app()!).build)
         const ours = (path: string) => put(basename(path), readFileSync(path))
-        const known = choices.auto.films().flatMap(({ path, film }) => [urls.get(path)!, put(`${basename(path, extname(path))}.bin`, film.data)])
-        start = `<script type="module" src="${ours(films)}" data-bloddie data-worker-url="${ours(worker)}" data-wasm-url="${ours(wasm)}" data-films="${known.join('|')}"></script>`
+        const films = choices.auto.films().flatMap(({ path, film }) => [urls.get(path)!, put(`${basename(path, extname(path))}.bin`, film.data)])
+        start = `<script type="module" src="${ours(page)}" data-bloddie data-worker-url="${ours(worker)}" data-wasm-url="${ours(wasm)}" data-films="${films.join('|')}"></script>`
       } else start = `<script type="module" src="${url(basename((compiled ? app : live)!))}"></script>`
       for (const it of together.auto) {
         const made = await choices.get(it.path, { ...it.attributes, render: 'engine' })
