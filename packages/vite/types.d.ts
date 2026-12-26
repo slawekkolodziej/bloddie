@@ -5,6 +5,12 @@ declare module '*?bloddie' {
   export default animation
 }
 
+/** For those that ask for more: `'./door.riv?state-machine=Door&bloddie'`. */
+declare module '*&bloddie' {
+  const animation: import('bloddie/markup').BuiltAnimation
+  export default animation
+}
+
 declare module '*&sound' {
   const animation: import('bloddie/markup').BuiltAnimation
   export default animation

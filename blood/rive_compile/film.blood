@@ -1,21 +1,29 @@
 /// A loop as the file that packages/tiny plays, without anything of Rive or of programs in it. After precompile/film.blood, in a
 /// build with `dlist.PENS`.
-namespace rive_cli
+namespace rive_compile
 
 priv const SIDE: f32 = 400.0
 priv const MOMENTS: u32 = 100
 
-/// `p` keeps its places, see [[prog.Builder.new]].
-priv fn film(p: prog.Program) -> Vec<u8> fails { Failure } {
-    if !dlist.PENS { fail Failure { message: "this needs a build with dlist.PENS" } }
+/// Moments of which it takes a picture, so that no file can take forever.
+priv const MOST_MOMENTS: f32 = 40_000.0
+
+/// A line that says what is in the file, and the file. `p` keeps its places, see [[prog.Builder.new]].
+pub fn film_of(p: prog.Program) -> Vec<u8> fails { Unfit } {
+    if !dlist.PENS { fail Unfit { reason: "this needs a build with dlist.PENS" } }
     let known: Vec<f32> = []
     for round in 0..6u32 {
         let exact: f32 = if round < 2 { 1.0 } else if round < 4 { 2.0 } else { 4.0 }
-        let file = try { filmed(p, known, exact, if round < 1 { 1.0 } else { 2.0 })? } catch { flat.Unfit { reason } => fail Failure { message: reason } }
+        let (file, counts) = try { filmed(p, known, exact, if round < 1 { 1.0 } else { 2.0 })? } catch { flat.Unfit { reason } => fail Unfit { reason: reason } }
         let (off, when) = (0.0f32, 0.0f32)
         for (t, x) in differences(p, file, round) { if x > off { off = x; when = t }; if x > 1.0 { known.push(t) } }
-        if off <= 1.0 { return file }
-        if round == 5 { fail Failure { message: "it looks different: $off at $when" } }
+        if off <= 1.0 {
+            let (area, layers) = effort(p, file)
+            let out = bytes("off=$off rounds=${round + 1} area=$area layers=$layers$counts\n")
+            out.append_copy(file)
+            return out
+        }
+        if round == 5 { fail Unfit { reason: "it looks different: $off at $when" } }
     }
     []
 }
@@ -32,7 +40,7 @@ priv fn hints(p: prog.Program, mut comp: model.Comp) {
     }
 }
 
-priv fn filmed(p: prog.Program, known: Vec<f32>, exact: f32, finer: f32) -> Vec<u8> fails { flat.Unfit } {
+priv fn filmed(p: prog.Program, known: Vec<f32>, exact: f32, finer: f32) -> (Vec<u8>, str) fails { flat.Unfit } {
     let c = p.clips[0]
     let comp = model.Comp.new()
     comp.width = p.width
@@ -42,6 +50,7 @@ priv fn filmed(p: prog.Program, known: Vec<f32>, exact: f32, finer: f32) -> Vec<
     comp.out_point = c.end
     hints(p, mut comp)
     let parts = geom.clamp((60.0 / comp.fps - 0.1).ceil(), 1.0, 12.0) * finer
+    if (c.end - c.start) * parts > MOST_MOMENTS { fail flat.Unfit { reason: TOO_LARGE } }
     let gap = 0.1 / parts
     let whole = known.clone()
     let i: f32 = 0.0
@@ -63,13 +72,20 @@ priv fn filmed(p: prog.Program, known: Vec<f32>, exact: f32, finer: f32) -> Vec<
     let r = prog.Runner.new(p)
     r.explain(p)
     let l = dlist.List.new()
+    let points: u64 = 0
     for t in times {
         r.pose(p, 0, t + 0.0003, 1.0)
         r.run(p, geom.IDENTITY, p.width.ceil().to_u32(), p.height.ceil().to_u32(), mut l)
+        points += l.path.pts.len() + l.nums.len()
+        if points > 200_000_000 { fail flat.Unfit { reason: TOO_LARGE } }
         timed(mut l, t)
         stage.add(t, l)
     }
-    flat.write(flat.compile(comp, move stage, c.end)?, [])
+    let scene = flat.compile(comp, move stage, c.end)?
+    let c = flat.count(scene)
+    let counts = ""
+    for name in c.keys_view() { counts.push(" $name=${c.get_cloned(name) ?? 0}") }
+    (flat.write(scene, []), counts)
 }
 
 /// Everything in one layer, so that the compiler finds the curves of the file.
@@ -88,7 +104,7 @@ priv fn differences(p: prog.Program, file: [u8], round: u32) -> Vec<(f32, f32)> 
     let (w, h) = (geom.max((p.width * k).round(), 1.0), geom.max((p.height * k).round(), 1.0))
     let view = geom.Mat.scaling(w / p.width, h / p.height)
     let (w, h) = (w.to_u32(), h.to_u32())
-    let s = screen(p)
+    let (r, list, renderer, surface) = (prog.Runner.new(p), dlist.List.new(), raster.Renderer.new(), raster.Surface.new())
     let player = tiny.Player.new(file)
     let c = p.clips[0]
     let out: Vec<(f32, f32)> = []
@@ -96,9 +112,9 @@ priv fn differences(p: prog.Program, file: [u8], round: u32) -> Vec<(f32, f32)> 
         let t = if i == 0 { c.start } else if i == 1 { c.end - 0.002 } else { c.start + (c.end - 0.002 - c.start) * ((i - 2).to_f32() + (0.37 + round.to_f32() * 0.236).fract()) / (MOMENTS - 2).to_f32() }
         let n = w.to_u64() * h.to_u64() * 4
         let (a, b) = (std.Vec.zeroed_u8(n), std.Vec.zeroed_u8(n))
-        s.r.pose(p, 0, t, 1.0)
-        s.r.run(p, view, w, h, mut s.list)
-        let _ = s.renderer.render(mut s.surface, s.list, mut a, true)
+        r.pose(p, 0, t, 1.0)
+        r.run(p, view, w, h, mut list)
+        let _ = renderer.render(mut surface, list, mut a, true)
         let _ = player.draw(t, view, w, h, mut b, true)
         out.push((t, apart(w, h, move a, move b)))
     }
@@ -111,4 +127,22 @@ priv fn apart(w: u32, h: u32, move a: Vec<u8>, move b: Vec<u8>) -> f32 {
     let d = score.summarize(a, b, e)
     let ink = geom.max(d.ink.to_f32(), w.to_f32() * h.to_f32() * 0.005)
     geom.max(d.wrong.to_f32() / ink / 0.01, geom.max(d.peak.to_f32() / 60.0, d.error.to_f32() / ink / 255.0 / 0.025))
+}
+
+/// How many canvases a browser that draws it would paint in a frame, and how many layers it takes.
+priv fn effort(p: prog.Program, file: [u8]) -> (f32, f32) {
+    let k = SIDE / geom.max(p.width, p.height)
+    let view = geom.Mat.scaling(k, k)
+    let (w, h) = (geom.max((p.width * k).round(), 1.0).to_u32(), geom.max((p.height * k).round(), 1.0).to_u32())
+    let player = tiny.Player.new(file)
+    let px = std.Vec.zeroed_u8(w.to_u64() * h.to_u64() * 4)
+    let c = p.clips[0]
+    let (area, layers) = (0.0f32, 0.0f32)
+    for i in 0..9u32 {
+        let _ = player.draw(c.start + (c.end - 0.002 - c.start) * i.to_f32() / 8.0, view, w, h, mut px, true)
+        let (a, l) = player.effort()
+        area += a / 9.0
+        layers += l / 9.0
+    }
+    (area, layers)
 }

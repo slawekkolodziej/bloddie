@@ -77,6 +77,8 @@ const Base = globalThis.HTMLElement ?? (class {} as typeof HTMLElement)
  */
 export class BloddiePlayer extends Base {
   static observedAttributes = ['src', 'width', 'height', ...Object.keys(live)]
+  /** What plays. `bloddie/riv` puts one here that also knows .riv files. */
+  static Player = Player
 
   /** The player behind this element, for `seek()` and the rest. Exists while it is in the document. */
   player: Player | undefined
@@ -84,8 +86,8 @@ export class BloddiePlayer extends Base {
   readonly past = new Map<string, unknown>()
   #canvas: HTMLCanvasElement | undefined
   #source: PlayerOptions['src'] | undefined
-  /** Event types somebody listens to here. */
-  #heard = new Set<string>()
+  /** Event types that are for here: these, and what somebody listens to. */
+  #heard = new Set(['ready', 'loop', 'complete'])
 
   /** Like the `src` attribute, but also takes an object or bytes. */
   get src(): PlayerOptions['src'] | null {
@@ -153,7 +155,8 @@ export class BloddiePlayer extends Base {
   }
 
   #forward(type: string) {
-    if (ENGINE ? /^(frame$|stateM)/.test(type) : type === 'frame') this.player?.on(type as 'frame', (detail) => this.#fire(type, detail))
+    // The player knows none of the browser's own, and never calls for them.
+    this.player?.on(type as 'frame', (detail) => this.#fire(type, detail))
   }
 
   #fire(type: string, detail?: unknown) {
@@ -181,16 +184,11 @@ export class BloddiePlayer extends Base {
     if (preload) options.preload = preload
     if (/^(high)?$/.test(this.getAttribute('priority') ?? 'low')) options.priority = 'high'
     for (const name in live) if (this.hasAttribute(name)) Object.assign(options, read(name, this.getAttribute(name)))
-    const player = new Player(this.#canvas, options)
-    this.player = player
-    player.on('ready', (info) => {
-      this.#reserve()
-      this.#fire('ready', info)
-    })
-    player.on('complete', () => this.#fire('complete'))
-    player.on('loop', (loops) => this.#fire('loop', loops))
+    const player = (this.player = new (this.constructor as typeof BloddiePlayer).Player(this.#canvas, options))
+    player.on('ready', () => this.#reserve())
     player.on('error', (error) => {
-      if (!this.#heard.has('error')) console.error('bloddie:', error)
+      if (this.#heard.has('error')) return
+      console.error('bloddie:', error)
       this.#fire('error', error)
     })
     this.#heard.forEach((type) => this.#forward(type))

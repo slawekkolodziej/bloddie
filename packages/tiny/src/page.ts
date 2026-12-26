@@ -1,5 +1,5 @@
 /** The page's side of a compiled animation: `<bloddie-player>` with everything it needs in one file. */
-import { configure } from '../../player/src/index.ts'
+import { configure, Player } from '../../player/src/index.ts'
 import { BloddiePlayer, TWO } from '../../core/src/element.ts'
 
 export { configure, Player, stats } from '../../player/src/index.ts'
@@ -14,11 +14,12 @@ interface Files {
 export function start({ workerUrl, wasmUrl }: Files) {
   const registry = globalThis.window?.customElements
   const known = registry?.get('bloddie-player') as typeof BloddiePlayer | undefined
-  if (known && !known.compiled) console.error(TWO)
-  if (!registry || known) return
-  BloddiePlayer.compiled = true
+  if (known?.compiled === false) console.error(TWO)
+  if (!registry || known?.compiled !== undefined) return
+  ;(known ?? BloddiePlayer).compiled = true
   configure({ workerUrl, wasmUrl })
-  registry.define('bloddie-player', BloddiePlayer)
+  if (known) known.Player = Player
+  else registry.define('bloddie-player', BloddiePlayer)
 }
 
 // A page that the build has written says it on the tag of this script.

@@ -125,6 +125,10 @@ pub struct File {
 }
 pub const PROPERTY: u32 = 100_000
 
+pub fn File.empty() -> File {
+    File { boards: [], nodes: [], orders: [], vals: [], anims: [], tracks: [], keys: [], machines: [], layers: [], states: [], parts: [], links: [], asks: [], acts: [], inputs: [], listeners: [], tags: [], names: [], lacks: [], marked: false }
+}
+
 @inline pub fn File.has(f: File, node: u32, class: Class) -> bool { node < f.nodes.len() && f.nodes[node].class == class }
 
 /// What of an artboard is left out.

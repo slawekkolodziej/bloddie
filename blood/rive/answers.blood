@@ -34,6 +34,33 @@ priv fn is_movable(f: File, a: Board, node: u32) -> bool {
     n.up != NONE && (is_path(n.class) || n.class is .Node | .Shape | .Solo)
 }
 
+/// The animation that is all a machine ever plays, if it is one that nobody can do anything to, as editors put next to each animation.
+pub fn File.only_animation(f: File, machine: u32) -> Option<u32> {
+    let m = f.machines[machine]
+    if m.strange != 0 || m.layers.len != 1 || m.listeners.len > 0 { return .None }
+    let (only, to, all) = (NONE, NONE, f.layers[m.layers.at])
+    for i in all.at..all.at + all.len {
+        let x = f.states[i]
+        if x.acts.len > 0 || x.kind is .Line | .Each { return .None }
+        if x.kind == .Entry {
+            if x.links.len != 1 { return .None }
+            let y = f.links[x.links.at]
+            if y.flags != 0 || y.asks.len > 0 || y.acts.len > 0 || y.ms != 0 { return .None }
+            to = y.to
+        } else if x.links.len > 0 { return .None }
+        if x.kind == .Anim {
+            if only != NONE || x.anim == NONE || x.speed != 1.0 { return .None }
+            only = i
+        }
+    }
+    if only == NONE || to != only { return .None }
+    let anim = f.states[only].anim
+    let tracks = f.anims[anim].tracks
+    // Those have events.
+    for i in tracks.at..tracks.at + tracks.len { if f.tracks[i].blend == .Call { return .None } }
+    .Some(anim)
+}
+
 priv struct Making {
     /// Events by their node, and grips by their target.
     events: Vec<u32>

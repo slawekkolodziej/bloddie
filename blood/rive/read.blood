@@ -112,7 +112,7 @@ pub fn read(data: [u8]) -> File fails { Error } {
     if data.len < 8 || data[0] != 'R' || data[1] != 'I' || data[2] != 'V' || data[3] != 'E' { fail .NotRive }
     let r = Reader {
         at: 4, short: false, kinds: Vec.filled<u8>(MOST_KEYS, 0), keys: [], values: [], spots: []
-        file: File { boards: [], nodes: [], orders: [], vals: [], anims: [], tracks: [], keys: [], machines: [], layers: [], states: [], parts: [], links: [], asks: [], acts: [], inputs: [], listeners: [], tags: [], names: [], lacks: [], marked: false }
+        file: File.empty()
         fresh: [], object: NONE, owner: .None, bytes: 0, manifest: false
     }
     if r.next(data) != VERSION { fail .Newer }

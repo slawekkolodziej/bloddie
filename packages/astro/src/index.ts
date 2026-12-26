@@ -7,8 +7,9 @@ import { fileURLToPath } from 'node:url'
 import type { AstroConfig, AstroIntegration } from 'astro'
 import { choices, type BloddieOptions, type Choices } from '../../core/src/choice.ts'
 import { ASK } from '../../core/src/pages.ts'
-import { compiledImport, follow, slashes, type Said } from '../../core/src/scripts.ts'
-import { APP, appIn, graph, imports, playerFolder } from '../../core/src/vite.ts'
+import { isRivFile } from '../../core/src/attributes.ts'
+import { compiledImport, follow, rivImport, slashes, type Said } from '../../core/src/scripts.ts'
+import { APP, appIn, graph, imports, playerFolder, RIV_APP } from '../../core/src/vite.ts'
 import type { Backend } from '../../core/src/elements.ts'
 import { finish } from './finish.ts'
 import { SOURCE } from './source.ts'
@@ -20,6 +21,8 @@ const own = slashes(fileURLToPath(new URL('.', import.meta.url)))
 const WHERE = 'virtual:bloddie/where'
 /** Starts the player for compiled imports of pages on demand. */
 const COMPONENT = 'virtual:bloddie/component'
+/** The same for .riv files, also in development. */
+const RIV_COMPONENT = 'virtual:bloddie/component-riv'
 
 /** Code as it is before and after Vite has put its last touches on it. */
 const plain = (code: string) => code.replace(/\/\*[^]*?\*\/|\s/g, '')
@@ -40,6 +43,7 @@ export default function bloddie(given: BloddieOptions = {}): AstroIntegration {
   const others = new Set<string>()
   /** Whether one of the pages imports a compiled file, and not only their scripts. */
   let onServer = false
+  let rivOnServer = false
   const told: Parameters<Choices['tell']>[] = []
   const all = choices(options, () => ({ root, cache: fileURLToPath(new URL('bloddie', config.cacheDir)), call: 'bloddie', warn: (text) => warn(text), say: (text) => say(text) }))
 
@@ -63,17 +67,19 @@ export default function bloddie(given: BloddieOptions = {}): AstroIntegration {
                 plain: true,
                 heard(path, query, server) {
                   // Once the pages are finished it is too late to choose a player that can play these, too.
-                  if (server && options.render !== 'engine' && !/(^|&)render=/.test(query)) others.add(path)
+                  if (server && !isRivFile(path) && options.render !== 'engine' && !/(^|&)render=/.test(query)) others.add(path)
                   onServer ||= server && !!compiledImport(`${path}?${query}`)
+                  rivOnServer ||= server && !!rivImport(`${path}?${query}`)
                   return server ? `it[Symbol.for(${JSON.stringify(SOURCE.description)})] = ${JSON.stringify({ file: path.slice(root.length).replace(/^\//, ''), query })}` : ''
                 },
               }),
               {
                 name: 'bloddie:scripts',
-                resolveId: (id) => (id === WHERE || id === COMPONENT ? `\0${id}` : undefined),
+                resolveId: (id) => ([WHERE, COMPONENT, RIV_COMPONENT].includes(id) ? `\0${id}` : undefined),
                 load(id) {
                   if (id === `\0${WHERE}`) return `export const folder = ${JSON.stringify(fileURLToPath(config.publicDir))}, base = ${JSON.stringify(config.base)}, building = ${building}`
                   // Astro builds the script whether a page on demand needs it or not.
+                  if (id === `\0${RIV_COMPONENT}`) return rivOnServer || !building ? `import ${JSON.stringify(RIV_APP)}` : 'export {}'
                   if (id === `\0${COMPONENT}`) return onServer ? `import ${JSON.stringify(APP)}` : 'export {}'
                 },
                 async moduleParsed({ id }) {

@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import type { Compilation, Compiler, Module } from '@rspack/core'
 import { choices, type BloddieOptions } from '../../core/src/choice.ts'
 import { fill, intoHead, mark, needsElement, type Page } from '../../core/src/pages.ts'
-import { codeOf, compiledImport, conflict, follow, inline, slashes, withPage, type Said } from '../../core/src/scripts.ts'
+import { codeOf, compiledImport, conflict, follow, inline, rivImport, slashes, withPage, type Said } from '../../core/src/scripts.ts'
 import { isOurs, playerFolder } from '../../core/src/vite.ts'
 import { APP, SHOWN } from './app.ts'
 import { nameOf } from './output.ts'
@@ -79,7 +79,7 @@ export class BloddiePlugin {
 
     /** The files in the HTML of a page, by its first entry. */
     const shown = new Map<string, string[]>()
-    options.module.rules.push({ test: /\.(json|lottie)$/, resourceQuery: /[?&]bloddie(&|$)/, type: 'javascript/auto', use: [{ loader, options: { choices: all, element } }] })
+    options.module.rules.push({ test: /\.(json|lottie|riv)$/, resourceQuery: /[?&]bloddie(&|$)/, type: 'javascript/auto', use: [{ loader, options: { choices: all, element } }] })
     options.module.rules.push({ resourceQuery: new RegExp(`^\\${APP}$`), type: 'javascript/auto', use: [{ loader: app, options: { choices: all } }] })
     options.module.rules.push({ resourceQuery: new RegExp(`^\\${SHOWN}`), type: 'javascript/auto', use: [{ loader: app, options: { choices: all, shown } }] })
     // Whatever other rules say: inlined, the rarely needed parts of the worker would always be downloaded, a third larger.
@@ -164,19 +164,23 @@ export class BloddiePlugin {
       let needed = false
       shown.clear()
       const compiled: Said['compiled'] = []
+      const rivs: Said['rivs'] = []
       const code: string[] = []
-      if ([...compilation.modules].some((module) => compiledImport((module as { resource?: string }).resource ?? ''))) {
+      if ([...compilation.modules].some((module) => [compiledImport, rivImport].some((is) => is((module as { resource?: string }).resource ?? '')))) {
         // By entry, as Rspack also keeps modules that nobody imports any more.
         for (const name of compilation.entries.keys()) {
           const said = await scripts(compilation, { chunks: [name] })
           const problem = conflict(said)
           if (problem) throw new Error(problem)
           compiled.push(...said.compiled)
+          rivs.push(...said.rivs)
           code.push(codeOf(said))
         }
       }
       // Some may be gone since the last time.
       all.shared.clear()
+      all.rivs.clear()
+      rivs.forEach(all.shareRiv)
       for (const { path, backend, colors } of compiled) all.share(path, backend, colors, true)
       for (const settings of [...pages().map(optionsOf), ...entries(compilation).map(({ settings }) => settings)]) {
         const template = templateOf(settings, context)
@@ -188,11 +192,11 @@ export class BloddiePlugin {
         const [name] = namesOf(compilation, settings)
         if (found.size && name) shown.set(name, [...(shown.get(name) ?? []), ...found])
       }
-      if (compiled.length) {
-        // In development the next edit may bring another one.
-        await all.settle(code.join('\n'), !production)
-        const start = [...compilation.modules].find((module) => (module as { resource?: string }).resource?.endsWith(APP))
-        if (start) await new Promise<void>((done, fail) => compilation.rebuildModule(start, (error) => (error ? fail(error) : done())))
+      // In development the next edit may bring another one.
+      if (compiled.length) await all.settle(code.join('\n'), !production)
+      if (rivs.length) await all.settleRiv(!production)
+      for (const start of compiled.length || rivs.length ? [...compilation.modules].filter((module) => (module as { resource?: string }).resource?.endsWith(APP)) : []) {
+        await new Promise<void>((done, fail) => compilation.rebuildModule(start, (error) => (error ? fail(error) : done())))
       }
       const add = (request: string, name: string) =>
         new Promise<void>((done, fail) => compilation.addEntry(context, compiler.webpack.EntryPlugin.createDependency(request), { name }, (error) => (error ? fail(error) : done())))

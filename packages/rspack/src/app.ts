@@ -1,5 +1,5 @@
 /**
- * Starts the player for compiled imports. Runs for page.js with the query `APP`, and once more when all imports are known: only
+ * Starts the player for compiled imports, or for .riv files. Runs for their page.js with the query `APP`, and once more when all imports are known: only
  * then it is clear which files the player takes.
  */
 import { createHash } from 'node:crypto'
@@ -7,7 +7,8 @@ import { readFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import type { LoaderContext } from '@rspack/core'
 import type { Choices } from '../../core/src/choice.ts'
-import { runtime } from '../../core/src/compiled.ts'
+import { rivRuntime, runtime } from '../../core/src/compiled.ts'
+import { slashes } from '../../core/src/scripts.ts'
 import { nameOf } from './output.ts'
 
 export const APP = '?bloddie-app'
@@ -24,10 +25,12 @@ export default function (this: LoaderContext<{ choices: Choices; shown: Map<stri
     return `void '${hash.digest('hex')}'`
   }
   this.cacheable(false)
-  const app = this.getOptions().choices.app()
+  const { choices } = this.getOptions()
+  const riv = slashes(this.resourcePath) === rivRuntime('').page
+  const files = riv ? choices.rivApp() && rivRuntime(choices.rivApp()!) : choices.app() && runtime(choices.app()!.build)
   const start = `import { start } from ${JSON.stringify(this.resourcePath)}\n`
-  if (!app) return start
-  const { worker, wasm } = runtime(app.build)
+  if (!files) return start
+  const { worker, wasm } = files
   const url = (path: string) => {
     const data = readFileSync(path)
     const file = nameOf(this._compilation, basename(path), data)

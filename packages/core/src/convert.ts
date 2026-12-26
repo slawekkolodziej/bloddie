@@ -58,6 +58,8 @@ export interface ConvertOptions {
   slots?: boolean
   /** The theme that everything has, if not the one that the file starts with. */
   theme?: string
+  /** For a .riv file: the state machine with this name instead of the one that it begins with, or none. */
+  machine?: string | false
   /** With `film`: also the animation itself with the letters that it takes from fonts. */
   letters?: boolean
 }
@@ -66,8 +68,8 @@ export interface ConvertOptions {
 export type Step = [kind: number, ...numbers: number[]]
 export type Paint = (image: Uint8Array, steps: Step[]) => Promise<Uint8Array | undefined>
 
-/** Which colors a compiled file has: those of a theme, if not of the one it starts with, and whether scripts can change them. */
-export type Colors = Pick<ConvertOptions, 'theme' | 'slots'>
+/** Which colors a compiled file has: those of a theme, if not of the one it starts with, and whether scripts can change them. And of a .riv file, which state machine. */
+export type Colors = Pick<ConvertOptions, 'theme' | 'slots' | 'machine'>
 
 /** `loop`: it repeats and does not have to start where it starts. */
 export interface Moment {
@@ -102,6 +104,13 @@ export interface Film {
   stiff?: { slots: string[]; themes: string[]; /** The slots that can change. */ colors: string[] }
 }
 
+/** With `program`, a file for packages/rive. Its facts are those of a film, as far as they matter. */
+export interface Riv {
+  acts: boolean
+  program?: Film
+  problem?: string
+}
+
 export interface Converted {
   still: Still | undefined
   /** Why there is no still, if one was asked for. */
@@ -119,6 +128,8 @@ export interface Converted {
   /** Whether anything in it sounds, which only the engine can play. */
   sounds: boolean
   lettered: Lettered | undefined
+  /** For a .riv file: whether a state machine plays it, and what packages/rive plays of it, if that was asked for, or why it cannot. */
+  riv?: Riv
   /** Bits of the engine's modules that it takes to draw it. */
   modules: number
   width: number
