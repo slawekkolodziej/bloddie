@@ -94,9 +94,12 @@ test('letting go early changes nothing', async ({ page }) => {
   await page.mouse.move(...at)
   await page.mouse.down()
   await visit(page)
+  // There is only one drop.
+  await expect(page.locator('.mark')).toHaveClass(/away/)
   await page.waitForTimeout(900)
   await page.mouse.up()
   await expect(page.locator('iframe')).toHaveCount(0)
+  await expect(page.locator('.mark')).not.toHaveClass(/away/)
   await expect(page.locator('html')).not.toHaveClass(/holding/)
   await expect(page.locator('.egg')).toContainText('Do not hold the drop')
 })
