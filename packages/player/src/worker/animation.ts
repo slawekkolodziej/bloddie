@@ -12,14 +12,21 @@ const fits = ['contain', 'cover', 'fill', 'none', 'scale-down']
 /** Placing glyphs can show that others are missing, but not many times over. */
 const MAX_ROUNDS = 4
 
+/** What every device can draw and show soon. Larger canvases begin with it. */
+const LARGE = 2_073_600
+
 /**
  * Measured with 30 small and 8 large canvases: the default context is the cheapest in Chrome, where a CPU canvas costs
- * 1.7 times as much in total, and makes no difference in Firefox. Safari copies the whole canvas twice after each frame.
- * For a CPU canvas the processor does that: 33 frames a second with 6.5 megapixels on a Mac where the default gets 74.
- * WebKitGTK and WPE are the exception: accelerated canvases of workers crash there. Their user agent may say Macintosh,
- * but not the platform. ImageBitmaps are 3 to 10 times slower.
+ * 1.7 times as much in total, and makes no difference in Firefox. In Safari it depends on the size, as it copies the
+ * whole canvas after each frame: on a Mac, 40 small CPU canvases hold up the worker for half as long as others, but one
+ * of 6.5 megapixels gets 33 frames a second instead of 74. ImageBitmaps are 3 to 10 times slower.
  */
-export const cpuCanvas = /^Linux.*AppleWebKit(?!.*Chrome)/.test(navigator.platform + navigator.userAgent)
+export const cpuCanvas = /AppleWebKit(?!.*Chrome)/.test(navigator.userAgent)
+/**
+ * Whether large ones are the same: in WebKitGTK and WPE others crash in workers. Their user agent may say that it is a
+ * Mac, but not their platform.
+ */
+export const cpuAlways = cpuCanvas && /^Linux/.test(navigator.platform)
 
 /** What was drawn for this long and did not move can be sharp. */
 const STILL_MS = 500
@@ -117,6 +124,7 @@ export class Animation implements Paced {
   #image: ImageData | undefined
   #memory: ArrayBufferLike | undefined
   target: [number, number, number] = [0, 0, 1]
+  #large = false
   #resized = false
   slots = new Map<string, string>()
   /** Commands that arrived before there was an engine to give them to. */
@@ -470,9 +478,10 @@ export class Animation implements Paced {
     let width = w && h && (Math.round(w * scale) || 1)
     let height = w && h && (Math.round(h * scale) || 1)
     const all = width
+    this.#large = width * height > LARGE
     if (this.steps) {
       let more = 0
-      while (width * height * 0.7 ** more > 2_073_600) more++
+      while (width * height * 0.7 ** more > LARGE) more++
       // A larger one gets smaller more often, so that all of them can get down to 1 megapixel.
       this.steps = more + 2
       // It begins with 2, which every device can draw soon, and gets the others once it is known what a frame costs.
@@ -520,7 +529,9 @@ export class Animation implements Paced {
     }
     if (canvas.width !== width) canvas.width = width
     if (canvas.height !== height) canvas.height = height
-    surface.context ??= canvas.getContext('2d', { willReadFrequently: cpuCanvas })!
+    // By the size it has with all its pixels, not by the one it begins with. It stays the same kind for good, and a canvas
+    // can be handed over only once. So in Safari a small one that is enlarged later loses frames if it gets very large.
+    surface.context ??= canvas.getContext('2d', { willReadFrequently: this.#large ? cpuAlways : cpuCanvas })!
     const [x, y, right, bottom] = this.#owed
     this.#owed = undefined
     surface.context.putImageData(this.#image, 0, 0, x, y, right - x, bottom - y)
