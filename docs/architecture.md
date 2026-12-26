@@ -271,7 +271,7 @@ Firefox and WebKit take about as long. An image is drawn once, and again when it
 ## Sound
 
 Of 3757 files in the corpus two have a sound layer, and one of those a sound. So nothing of it is loaded, nor looked for, until a page
-sets `sound`. Then the page loads `sound.ts` (2.7 KB), and the worker `score.ts` (1.9 KB) and the module `sound` (3.6 KB). A page that never
+sets `sound`. Then the page loads `sound.ts` (2.8 KB), and the worker `score.ts` (1.9 KB) and the module `sound` (3.6 KB). A page that never
 does pays 0.2 KB of the core, 0.15 KB of `index.js` and 0.06 KB of the worker.
 
 - **The worker** has the engine write a score, see [abi.md](abi.md#sounds), gets the files and sends both to the page through a `MessagePort`.
@@ -333,7 +333,7 @@ nothing of it is loaded until an animation has the option `stateMachine`, or a m
 Main-thread entry 3.05 KB, worker 8.3 KB, core 75.97 KB. Of those the hooks for state machines are 0.1, 0.2 and 0.25 KB, which pages without one pay, too, but none with compiled files. Modules have their limits next to their names in
 `scripts/modules.txt`, about 5% above their size: raise one on purpose, or make two of it. Text without
 embedded glyphs loads another 2 KB (`fonts.js`) next to the worker, and files with images
-1.9 KB (`images.js`), and those with a state machine that is used 2.5 KB (`machine.js`). The page loads 0.5 KB (`svg.js`) if there is an SVG among them, and 0.75 KB (`interact.js`) if a machine listens to the pointer. For sound it is 2.75 KB (`sound.js`), and 1.9 KB for the worker (`score.js`). `pnpm build` prints all of them, also with brotli. `std.json` is not used in the engine: its
+1.9 KB (`images.js`), and those with a state machine that is used 2.5 KB (`machine.js`). The page loads 0.5 KB (`svg.js`) if there is an SVG among them, and 0.75 KB (`interact.js`) if a machine listens to the pointer. For sound it is 2.9 KB (`sound.js`), and 1.9 KB for the worker (`score.js`). `pnpm build` prints all of them, also with brotli. `std.json` is not used in the engine: its
 exact float tables alone are 33 KB.
 
 ## Failure
