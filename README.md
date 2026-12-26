@@ -4,7 +4,7 @@ Bloddie plays Lottie files, the animations that designers export from After Effe
 
 It comes with plugins for build tools, which turn each file into something lighter that looks the same. About one in four becomes plain CSS.
 
-This is pre-alpha: things can still break and change. Do not run a hospital on it.
+This is pre-alpha: things can still break and change. Please don't use it in life support systems.
 
 ```sh
 npm install bloddie
