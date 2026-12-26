@@ -31,6 +31,19 @@ async function moves(page: Page, it: Locator, within = 8000) {
 /** By what the player says. Firefox often freezes for seconds if a canvas is copied while a worker draws to it. */
 const draws = (it: Locator) => it.evaluate((element) => new Promise<number>((done) => element.addEventListener('frame', (event) => done((event as CustomEvent).detail), { once: true })))
 
+test('a page with our headers always answers', async ({ context, url }) => {
+  // Any file will do, as it is the headers that lost every other page here. See playwright.config.ts.
+  const ask = async () => {
+    for (let i = 0; i < 5; i++) {
+      const page = await context.newPage()
+      await page.goto(`${url}robots.txt`)
+      expect(await Promise.race([page.evaluate(() => 'answer'), new Promise((done) => setTimeout(done, 5000))])).toBe('answer')
+      await page.close()
+    }
+  }
+  await Promise.all([ask(), ask(), ask()])
+})
+
 test('every animation plays', async ({ page, browserName }) => {
   await page.goto('/')
   for (const player of players) {
@@ -178,6 +191,11 @@ test('neither tabs, rhesus nor the result of the trial move what is below', asyn
     const sections = () => page.evaluate(() => ['#pulse', '#build', '#types'].map((it) => Math.round(document.querySelector(it)!.getBoundingClientRect().top + scrollY)))
     const there = await sections()
     for (const tab of await tabs.all()) { await tab.click(); expect(await sections(), `${width} px, ${await tab.textContent()}`).toEqual(there) }
+    const buttons = () => page.evaluate(() => [...document.querySelectorAll('.groups button')].map((it) => { const { width, height } = it.getBoundingClientRect(); return [width, height] }))
+    const idle = await buttons()
+    await page.locator('.groups button').last().evaluate((it) => { it.ariaBusy = 'true' })
+    expect(await buttons(), `${width} px`).toEqual(idle)
+    await page.locator('.groups button').last().evaluate((it) => { it.ariaBusy = null })
     for (const _ of ['negative', 'positive']) { await page.locator('#rhesus').click(); expect(await places(), `${width} px`).toEqual(before) }
   }
 })

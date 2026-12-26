@@ -5,6 +5,12 @@ declare global {
   interface Window {
     /** What comes out of the page now: how loud, and the pitch in Hz. */
     heard(): { level: number; pitch: number }
+    /** All that came out of the page since the last call of `record`, sample by sample, and by the clock of the context when it began. */
+    taped(): { wave: Float32Array; rate: number; start: number }
+    /** Begins to record, and answers once it does. */
+    record(): Promise<void>
+    /** How many sounds the page has given to the hardware, and how many of them are neither over nor stopped. */
+    given: { all: number; open: number }
     /** Where the picture was last, in seconds, and when. */
     shown: { at: number; time: number }
   }
@@ -12,9 +18,11 @@ declare global {
 
 /** Seconds of the sound. Its pitch rises by 400 Hz in each, so that tells where one is in it. */
 const LENGTH = 4
-export function chirp(length = LENGTH) {
+export const chirp = (length = LENGTH) => wave(length, (t) => 0.49 * Math.sin(2 * Math.PI * (400 * t + 200 * t * t)))
+
+function wave(length: number, at: (seconds: number) => number) {
   const rate = 16_000
-  const wav = Buffer.alloc(44 + length * rate * 2)
+  const wav = Buffer.alloc(44 + Math.round(length * rate) * 2)
   wav.write('RIFF')
   wav.writeUInt32LE(wav.length - 8, 4)
   wav.write('WAVEfmt ', 8)
@@ -27,13 +35,15 @@ export function chirp(length = LENGTH) {
   wav.writeUInt16LE(16, 34)
   wav.write('data', 36)
   wav.writeUInt32LE(wav.length - 44, 40)
-  for (let i = 0; i < length * rate; i++) {
-    const t = i / rate
-    wav.writeInt16LE(Math.round(16_000 * Math.sin(2 * Math.PI * (400 * t + 200 * t * t))), 44 + i * 2)
-  }
+  for (let i = 0; i * 2 + 44 < wav.length; i++) wav.writeInt16LE(Math.round(32_000 * at(i / rate)), 44 + i * 2)
   return wav
 }
-export const embedded = 'data:audio/wav;base64,' + chirp().toString('base64')
+const uri = (wav: Buffer) => 'data:audio/wav;base64,' + wav.toString('base64')
+export const embedded = uri(chirp())
+/** A tone that goes on evenly when it begins again after whole seconds, but not where it goes through 0. */
+export const tone = (length: number, hertz = 440) => uri(wave(length, (t) => 0.5 * Math.sin(2 * Math.PI * hertz * t + 1)))
+/** Something as short as a drum, loudest at once. */
+export const tick = () => uri(wave(0.05, (t) => 0.8 * Math.cos(2 * Math.PI * 1000 * t) * Math.exp(-t * 120)))
 
 /** An animation of 4 seconds at 60 fps with these sound layers. */
 export const sounding = (p = embedded, ...layers: object[]) => ({
@@ -95,5 +105,67 @@ export function listen() {
       level: Math.max(...wave.map(Math.abs)),
       pitch: ups.length > 2 ? ((ups.length - 1) * ear.context.sampleRate) / (ups.at(-1)! - ups[0]!) : 0,
     }
+  }
+}
+
+/** Like `listen`, but it hears every sample, also while the page is busy: the recorder runs in the thread of the audio. */
+export function tape() {
+  const { connect } = AudioNode.prototype
+  const { start, stop } = AudioBufferSourceNode.prototype
+  const inputs: AudioNode[] = []
+  let parts: Float32Array[] = []
+  let first = 0
+  let recorder: AudioWorkletNode | undefined
+  let rate = 0
+  AudioNode.prototype.connect = function (this: AudioNode, ...args: any[]) {
+    if (args[0] === this.context.destination) {
+      inputs.push(this)
+      if (recorder) connect.call(this, recorder as any)
+    }
+    return (connect as any).apply(this, args)
+  } as any
+  const alive = new Set<AudioBufferSourceNode>()
+  window.given = { all: 0, get open() { return alive.size } }
+  AudioBufferSourceNode.prototype.start = function (...args) {
+    window.given.all++
+    alive.add(this)
+    this.addEventListener('ended', () => alive.delete(this))
+    return start.apply(this, args)
+  }
+  AudioBufferSourceNode.prototype.stop = function (when) {
+    if (when === 0) alive.delete(this)
+    return stop.call(this, when)
+  }
+  window.record = async () => {
+    const context = inputs[0]!.context as AudioContext
+    rate = context.sampleRate
+    if (!recorder) {
+      const code = `registerProcessor('tape', class extends AudioWorkletProcessor {
+        all = new Float32Array(1024); at = 0
+        process([[input]]) {
+          if (input) this.all.set(input, this.at); else this.all.fill(0, this.at, this.at + 128)
+          this.at += 128
+          if (this.at === 1024) { this.port.postMessage([this.all, currentFrame - 896]); this.at = 0 }
+          return true
+        }
+      })`
+      await context.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })))
+      recorder = new AudioWorkletNode(context, 'tape', { channelCount: 1, channelCountMode: 'explicit' })
+      connect.call(recorder, context.destination as any)
+      for (const input of inputs) connect.call(input, recorder as any)
+    }
+    await new Promise<void>((done) => {
+      parts = []
+      recorder!.port.onmessage = ({ data }) => {
+        if (!parts.length) first = data[1]
+        parts.push(data[0])
+        done()
+      }
+    })
+  }
+  window.taped = () => {
+    const wave = new Float32Array(parts.length * 1024)
+    parts.forEach((part, i) => wave.set(part, i * 1024))
+    return { wave, rate, start: first / rate }
   }
 }

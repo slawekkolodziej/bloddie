@@ -83,22 +83,31 @@ repository, with npm and pnpm. `test.ts` there says how to try other versions of
   once they loop and 3.5% on the first play (up to 4 seconds). It is a few expensive files that gain: 27 by more than
   5%, some of them half. It costs 0.9 KB.
 - **Fewer pixels before fewer frames.** Where frames take too long for 60 a second, or for every refresh of a slower
-  display, the most expensive animations are drawn at 0.85 and then 0.7 of each side, and the browser scales them up.
+  display, the most expensive animations are drawn at 0.84 and then 0.7 of each side, and the browser scales them up.
   That takes a half of the time and shows in fine text and hard edges only
   ([measured](../packages/visual/README.md#on-a-desktop)). It has to be too much twice in a row, about a second, so
   single dear frames change nothing.
+  - *Large canvases* may have 8.3 megapixels, which is 4K. Those with more than 2 get more such steps, up to six, so that
+    all of them can get down to about 1 megapixel: a device that is too slow must not pay for a limit that is there for
+    fast ones. For the same reason what moves begins with 2 megapixels and gets the others after half a second, once it
+    is known what frames cost. So the first frame takes no longer than on a small canvas. At 8.3 megapixels a canvas takes 32 MB in the engine, and layers and the picture of what lies still come
+    on top: the file with the most of them that was looked at takes 250 MB, and 105 at 2 megapixels. Phones stay
+    below 2 megapixels, since they get at most 2 pixels per CSS pixel. Compiled files that the browser's canvas draws stay
+    at 2: [what they cost](decisions/0003-flat-files.md#large-canvases) shows too late, and elsewhere.
   - *Back*: what more pixels cost only trying can tell. It takes one step back at a time, the first after 4 seconds, and
     after each failure it waits twice as long, up to 2 minutes, or an eighth of that where frames became cheap.
   - *Sharp when still*: what is paused, at its end, or has not changed for half a second gets all its pixels at once.
   - *Nothing jumps*: of the sizes near by it takes one that has the same shape in whole pixels. The canvas gets its new
     size and its picture in the same step. Images are not decoded again for it.
-  - *Where 0.7 is not enough*, or it is not the pixels that take the time, it is sharp again and draws on every other
+  - *Where that is not enough*, or it is not the pixels that take the time, it is sharp again and draws on every other
     refresh, and only gives up pixels if that is too much as well.
   - The small player whose canvas the browser draws has no part in it: what a frame costs there nobody tells it.
 - **An even rhythm before a high rate.** Where that is not enough, as on slow phones,
   the most expensive animations draw on every 2nd, 3rd or 4th one: the fastest that the worker can keep. Displays with
   more than 60 Hz get down to 60 first, before anything loses pixels. Work may take
-  nine tenths of a refresh. A dear frame now and then does not count, and because processors make frames dearer
+  nine tenths of a refresh. What frames cost is a mean that follows what they take, faster up than down. How fast is a compromise: in one file
+  frames cost four times as much from the third second on, and stutter until that is noticed, but whoever believes every
+  dear stretch at once draws others at half the rate they could have. A dear frame now and then does not count, and because processors make frames dearer
   when there are fewer of them, a slowed animation tries the faster rhythm early, but after each failure half as often.
   Tuned on [a real phone](../packages/visual/README.md#on-a-phone).
 - **Frames follow the display.** Chromium and Firefox call `requestAnimationFrame` of a worker for each refresh. WebKit
@@ -144,7 +153,7 @@ parallel and shows the first frame when they are there.
 - **What hardly any file has goes into `rare`**, however little it is worth for the average: nobody else pays for it.
   The core knows only that an effect is none of the common ones (`EffectKind.Rare`); the module looks at the name.
   One that does nothing, such as a glow of strength 0, is dropped there. Each takes from the budget of the frame by the
-  area it covers, so a file full of them loses some instead of blocking the worker. At 2 megapixels most take 1 to
+  area it covers, so a file full of them loses some instead of blocking the worker, and above 2 megapixels the same ones. At 2 megapixels most take 1 to
   15 ms a frame, a blur along a line, fractal noise and CC Sphere 40 to 65 ms. Skottie draws those three, CC Toner
   and Sharpen, and is what they are compared with. For the others neither Skottie nor lottie-web is a reference, so
   `pnpm visual` counts files with them as wrong when they are right: look at them.
@@ -271,17 +280,23 @@ Firefox and WebKit take about as long. An image is drawn once, and again when it
 ## Sound
 
 Of 3757 files in the corpus two have a sound layer, and one of those a sound. So nothing of it is loaded, nor looked for, until a page
-sets `sound`. Then the page loads `sound.ts` (1.5 KB), and the worker `score.ts` (1.5 KB) and the module `sound` (3.6 KB). A page that never
+sets `sound`. Then the page loads `sound.ts` (2.8 KB), and the worker `score.ts` (1.9 KB) and the module `sound` (3.6 KB). A page that never
 does pays 0.2 KB of the core, 0.15 KB of `index.js` and 0.06 KB of the worker.
 
 - **The worker** has the engine write a score, see [abi.md](abi.md#sounds), gets the files and sends both to the page through a `MessagePort`.
-  From then on it says where the picture is, `{ frame, time, speed }`, but only when that is not where one would expect it from the last time:
-  after a start, seek, loop or change of speed, or a hiccup of more than 60 ms. While something just plays there are no messages.
-- **The page** plans all notes at once on the clock of the audio hardware, with Web Audio: one source for each run of joined notes. One `AudioContext`
+  From then on it says where the picture is, `{ frame, time, speed }`, and which frames come again how often, but only when that is not what one would
+  expect from the last time: after a start, seek or change of speed, or a hiccup of more than 60 ms. While something just plays, or loops, there are no messages.
+- **The page** plans notes on the clock of the audio hardware, with Web Audio: one source for each run of joined notes. One `AudioContext`
   serves all players, and is suspended after a second of silence.
+- **Ahead**: it plans 8 seconds, across the ends of loops, and goes on when half of that is over, so sound survives a page that is busy for 4 seconds. All at once would be simpler,
+  but with 3500 sources the audio thread of Chromium falls to 36% of real time, and Firefox to 89%. A piece of 4000 notes now has at most 135 open, and takes
+  the main thread 1 ms per second.
+- **A change of speed** goes on with the sources that play: they get another `playbackRate`, and what has not begun is planned anew. A page can call `set({ speed })` for every frame, as
+  for a record that is being stopped. Only half a second is planned then, and the rest when it is over. The same goes for states of a machine whose picture goes on where it was.
+  Anything else that moves the picture fades out what plays, in 30 ms, and begins there.
 - **In step**: the time of the picture is that of the display refresh, and the latency of the audio output is taken off. A sound whose pitch
-  tells the place in it is 25 to 57 ms from the picture in the three browsers, measured before the audio output, whose latency nobody can check from a page. What would start less than 100 ms late starts from its beginning, since a short sound
-  without its attack is not the same sound.
+  tells the place in it is 25 to 57 ms from the picture in the three browsers, measured before the audio output, whose latency nobody can check from a page. What begins with the picture is heard from its beginning, however late that is, since a short sound
+  without its attack is not the same sound. If the two are more than 15 ms apart, sound plays 1% faster or slower until they are not, or 2% after a change of speed. That is also how it makes up for clocks that differ.
 - **Blocked** by the browser until a visitor clicks or types: the picture never waits. The hardware starts with the first such event anywhere on the page,
   and then sound begins where the picture is. For Safari it has to start in the event itself, so `set({ sound: true })` does not wait
   for anything once `sound.js` is there. An explicit `sound: false` loads it ahead.
@@ -327,7 +342,7 @@ nothing of it is loaded until an animation has the option `stateMachine`, or a m
 Main-thread entry 3.05 KB, worker 8.4 KB, core 76.11 KB. Of those the hooks for state machines are 0.1, 0.2 and 0.25 KB, which pages without one pay, too, but none with compiled files. Modules have their limits next to their names in
 `scripts/modules.txt`, about 5% above their size: raise one on purpose, or make two of it. Text without
 embedded glyphs loads another 2 KB (`fonts.js`) next to the worker, and files with images
-1.9 KB (`images.js`), and those with a state machine that is used 2.5 KB (`machine.js`). The page loads 0.5 KB (`svg.js`) if there is an SVG among them, and 0.75 KB (`interact.js`) if a machine listens to the pointer. For sound it is 1.75 KB (`sound.js`), and 1.6 KB for the worker (`score.js`). `pnpm build` prints all of them, also with brotli. `std.json` is not used in the engine: its
+1.9 KB (`images.js`), and those with a state machine that is used 2.55 KB (`machine.js`). The page loads 0.5 KB (`svg.js`) if there is an SVG among them, and 0.75 KB (`interact.js`) if a machine listens to the pointer. For sound it is 2.9 KB (`sound.js`), and 1.9 KB for the worker (`score.js`). `pnpm build` prints all of them, also with brotli. `std.json` is not used in the engine: its
 exact float tables alone are 33 KB.
 
 ## Limits

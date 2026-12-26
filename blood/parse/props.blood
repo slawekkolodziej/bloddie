@@ -112,6 +112,7 @@ priv fn value(mut l: Loader, v: u32, kind: Kind, mut dims: u32) -> u32 {
     }
     let at = l.c.nums.len().to_u32()
     let n = numbers(mut l, v, if dims > 0 { dims } else { max_dims(kind) })
+    if kind == .Ramp && l.colors > 0 { return bend(mut l, n, mut dims) }
     if dims == 0 { dims = std.num.max<u32>(n, min_dims(kind)) }
     for i in 0..dims {
         // One number stands for every dimension; a missing one of several is 0.

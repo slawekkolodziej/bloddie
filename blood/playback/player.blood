@@ -358,6 +358,10 @@ priv fn period(p: Player) -> f64 { if p.bounce { (travel(p) * 2.0).max(1.0) } el
 @inline
 priv fn final_at(p: Player) -> f64 { if p.bounce || p.reverse { period(p) } else { travel(p) } }
 
+/// Where `at` starts. In reverse the first frame is as long as any other.
+@inline
+priv fn first_at(p: Player) -> f64 { if p.reverse && !p.bounce { 1.0 } else { 0.0 } }
+
 /// The current frame relative to `lo`.
 priv fn offset(p: Player) -> f64 {
     let len = period(p)

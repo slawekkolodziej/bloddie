@@ -113,7 +113,7 @@ export class Player {
 
   /** Fires an event of the state machine. */
   stateMachineFireEvent(name: string) {
-    if (ENGINE) this.#send([Op.Input, this.#id, name])
+    if (ENGINE) this.#send([Op.Input, this.#id, name, undefined, performance.timeOrigin + performance.now()])
   }
 
   /** Listens to an event. Returns a function that stops listening. */

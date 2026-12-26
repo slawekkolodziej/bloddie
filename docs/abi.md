@@ -156,7 +156,7 @@ whether a machine is used is up to the host. A machine works on one animation; `
 | 2 start | From the first state. `a`: bits of a `u32` that makes the random numbers, 0 for those of dotlottie-rs. `b != 0`: states that play for ever stand still. |
 | 3 stop | The animation stays as it is. |
 | 4 number, 5 flag, 6 text | Sets the input `name` to `a`, or to the text `value`. `-5` if there is none of that name and type. |
-| 7 fire | An event. `-5` if there is none of that name. |
+| 7 fire | An event. `-5` if there is none of that name. It happened at `a * 1024 + b`, on the clock of `bl_tick`, which is when a state begins that it leads to; 0 for the next tick. |
 | 8 played | `a`: what `bl_tick` answered, once that is seen. |
 | 9 time | `a` seconds went by. Only for machines that wait for time. |
 | 10 obey | Does what the machine wants. |
@@ -183,7 +183,7 @@ What it says are JSON arrays, each with a comma before it: a number, then
 | 11 open a URL | URL and target |
 | 12 other animation | A state shows the animation with this id. Nothing goes on until 13. |
 | 13 background | `0xRRGGBBAA`, or 0 |
-| 14 moves | 0 stands still, 1 plays, each followed by loops (0 for ever), bounce (0 or 1) and the bits of the speed; 2 is on the way from one state to the next. Then the frames that `bl_tick` answers mean nothing. |
+| 14 moves | 0 stands still, 1 plays, each followed by loops (0 for ever), bounce (0 or 1), the bits of the speed, and those of the first frame and the one after the last, or of the same number twice for all; 2 is on the way from one state to the next. Then the frames that `bl_tick` answers mean nothing. |
 
 ## Traps
 

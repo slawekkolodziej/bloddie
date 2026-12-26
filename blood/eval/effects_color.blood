@@ -93,7 +93,7 @@ priv fn brightness(mut c: Chain, a: Args, mut out: dlist.List) {
         return
     }
     if bright.abs() < 0.01 && contrast.abs() < 0.01 { return }
-    let power = std.f32.exp2(geom.clamp(bright, -150.0, 150.0) / 150.0 * 1.8)
+    let power = geom.exp2(geom.clamp(bright, -150.0, 150.0) / 150.0 * 1.8)
     let bend = geom.clamp(contrast, -50.0, 100.0) * 0.01 * std.f32.PI
     let at = c.tables(mut out)
     let values = out.nums.slice_mut(at, at + 768)

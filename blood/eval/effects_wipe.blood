@@ -94,7 +94,7 @@ priv fn radial_wipe(mut c: Chain, r: geom.Rect, done: f32, a: Args, mut out: dli
     let from = mark(out)
     out.path.move_to(center)
     for i in 0u32..9 {
-        let (s, k) = ((start + (1.0 - done) * i.to_f32() / 8.0) * (2.0 * std.f32.PI)).sin_cos()
+        let (s, k) = geom.sin_cos((start + (1.0 - done) * i.to_f32() / 8.0) * (2.0 * std.f32.PI))
         let ray = turned(a.m, geom.vec2(k, s))
         out.path.line_to(center.add(ray.scale(far / geom.max(ray.len(), 1e-6))))
     }
