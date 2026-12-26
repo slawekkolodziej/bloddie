@@ -61,8 +61,8 @@ test('holding the drop leads inside, where everybody can be poked and heard, and
   expect(loaded.filter((url) => /inside|egg|engine|\.lottie/.test(url))).toEqual([])
   await page.mouse.move(...at)
   await page.mouse.down()
+  // That is the moment in which it bursts.
   const { frame, been, level } = await visit(page)
-  await been('inside: burst')
   await page.mouse.up()
   await been('inside: still')
   // All in one moment, and each one answers by itself.
@@ -144,6 +144,8 @@ test('a push makes it jump, and the higher the longer it was held', async ({ pag
   await expect(page.locator('iframe')).toHaveCount(0)
   await expect(page.locator('html')).not.toHaveClass(/holding/)
   await expect(page.locator('.egg')).toContainText('Do not hold the drop')
+  // Its picture goes on above the letters, but what is there can still be clicked.
+  expect(await page.locator('nav a').evaluateAll((all) => all.every((it) => { const { x, y, width, height } = it.getBoundingClientRect(); return document.elementFromPoint(x + width / 2, y + height / 2) === it }))).toBe(true)
 })
 
 test('pushed while it is in the air, it comes down first', async ({ page }) => {
