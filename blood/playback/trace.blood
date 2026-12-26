@@ -1,0 +1,43 @@
+/// Going on in another way without losing time, as one state of a machine after the other does.
+namespace playback
+
+/// Where playback was, for one that goes on from there in another way.
+@derive(Copy)
+pub struct Trace {
+    priv frame: f32
+    /// Up to when it has played, if it did.
+    priv last_ms: Option<f64>
+    /// The end, when that is where it was: how much of the last tick was left when the last frame came, in
+    /// milliseconds, and how long that frame has to be seen.
+    priv over: Option<(f64, f64)>
+}
+
+/// `ended` says that the last tick came to the end of a loop, or of all of them.
+pub fn Player.trace(p: Player, ended: bool) -> Trace {
+    let last_ms: Option<f64> = if (p.playing || ended) && p.last_ms is .Some(last) { .Some(last - p.held_ms) } else { .None }
+    Trace { frame: p.frame(), last_ms, over: if ended { .Some(p.over()) } else { .None } }
+}
+
+priv fn Player.over(p: Player) -> (f64, f64) {
+    let pace = pace(p)
+    if !p.ended { return ((p.at - first_at(p)) / pace, 0.0) }
+    let hold = if p.bounce { 0.0 } else { 1.0 / pace }
+    let .Some(b) = p.before else { return (hold, hold) }
+    let elapsed = b.held_ms
+    if b.last_ms is .Some(from) && p.last_ms is .Some(to) && (to - from <= MAX_GAP_MS || b.away) { elapsed += (to - from).max(0.0) }
+    // Of loops shorter than a tick nothing is left.
+    let rest = if p.loops > b.done + 1 { 0.0 } else { elapsed - (p.at - b.at) / pace }
+    // Nobody wants to see what was missed for so long.
+    (if rest > 0.0 && rest <= MAX_GAP_MS { rest } else { 0.0 }, hold)
+}
+
+/// Goes on from `t` without losing time, if it plays. What was left of the last tick counts for what comes now, and
+/// what comes now waits until the frame before it was seen for long enough. A jump begins with the next tick.
+pub fn Player.follow(mut p: Player, t: Trace) {
+    if !p.playing { return }
+    let stays = (p.frame() - t.frame).abs() < 0.001
+    p.last_ms = if stays || t.over is .Some(_) { t.last_ms } else { .None }
+    let .Some((rest, hold)) = t.over else { return }
+    // Frames before the first look like that one.
+    if !stays { p.at += (rest - hold) * pace(p) } else if hold > 0.0 { p.at += rest * pace(p) }
+}

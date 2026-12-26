@@ -71,6 +71,7 @@ function look(it: Followed, hidden: boolean, time: number) {
   const [from, to] = start < end ? [Math.max(start, firstFrame), Math.min(end, lastFrame)] : [firstFrame, lastFrame]
   const left = bounce ? 0 : Math.max(0, (loop === true ? Infinity : loop || 1) - 1 - loops)
   let smooth = false
+  let place = frame
   if (anchor) {
     const due = anchor.frame + (time - anchor.time) * anchor.speed - frame
     const laps = anchor.left && Math.round(due / (anchor.to - anchor.from))
@@ -78,10 +79,12 @@ function look(it: Followed, hidden: boolean, time: number) {
     smooth = Math.abs(due - laps * (anchor.to - anchor.from)) <= (SLACK_MS + wait) * Math.max(pace, anchor.speed) && (moved >= 0 || !!laps)
     const same = anchor.left - laps === left && (!left || (anchor.from === from && anchor.to === to))
     if (smooth && same && anchor.speed === pace) return
+    // Between two states the last or the first frame stands for a moment, and time goes on.
+    if (smooth && frame <= from) place += due - laps * (anchor.to - anchor.from)
   }
   // It waits for an image, or goes backwards.
-  if (!moved || pace <= 0) return stop()
-  say(port, { anchor: (it.anchor = { frame, time, speed: pace, from, to, left, smooth }) })
+  if ((!moved && !smooth) || pace <= 0) return stop()
+  say(port, { anchor: (it.anchor = { frame: place, time, speed: pace, from, to, left, smooth }) })
 }
 
 const skipped = (error: Error) => console.warn(`bloddie: Sound was skipped: ${error.message}`)

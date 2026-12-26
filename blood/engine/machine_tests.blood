@@ -175,3 +175,38 @@ test "a machine made for time says when to come back" {
     let _ = s.run(PASS, 0.6, 0.0, "")
     assert s.after(0.0) == 50.0
 }
+
+priv fn near(x: f32, y: f32) -> bool { (x - y).abs() < 0.01 }
+
+/// Flips the flag when one of the two states is over.
+priv const TAKING_TURNS: str = ",\"interactions\":[{\"type\":\"OnComplete\",\"stateName\":\"a\",\"actions\":[{\"type\":\"Toggle\",\"inputName\":\"on\"}]},{\"type\":\"OnComplete\",\"stateName\":\"b\",\"actions\":[{\"type\":\"Toggle\",\"inputName\":\"on\"}]},{\"type\":\"OnLoopComplete\",\"stateName\":\"a\",\"actions\":[{\"type\":\"Toggle\",\"inputName\":\"on\"}]}]"
+
+test "no time is lost where a state ends and the next one begins" {
+    // The first takes 100 ms and the second 220, wherever the ticks are.
+    let s = put_on("${state("a", "rest", ",\"autoplay\":true", when("b", "on", "true", ""))},${state("b", "far", ",\"autoplay\":true,\"speed\":0.5", when("a", "on", "false", ""))}", TAKING_TURNS)
+    let _ = s.run(START, 0.0, 0.0, "")
+    let _ = s.after(3.0)
+    assert near(s.after(140.0), 52.15)
+    assert near(s.after(200.0), 2.3)
+    assert near(s.after(100.0), 51.15)
+    // Its first frame can be the one to begin with, but it is no jump to somewhere else.
+    let again = put_on("${state("a", "rest", ",\"autoplay\":true", when("b", "on", "true", ""))},${state("b", "far", ",\"autoplay\":true,\"entryActions\":[{\"type\":\"SetFrame\",\"value\":52}]", "")}", TAKING_TURNS)
+    let _ = again.run(START, 0.0, 0.0, "")
+    let _ = again.after(3.0)
+    assert near(again.after(124.0), 54.7)
+    // The same at the end of a loop.
+    let round = put_on("${state("a", "rest", ",\"autoplay\":true,\"loop\":true", when("b", "on", "true", ""))},${state("b", "far", ",\"autoplay\":true,\"speed\":0.5", "")}", TAKING_TURNS)
+    let _ = round.run(START, 0.0, 0.0, "")
+    let _ = round.after(3.0)
+    assert near(round.after(140.0), 52.15)
+}
+
+test "a state with the same segment goes on where the one before it was, only at its own speed" {
+    let s = put_on("${state("a", "far", ",\"autoplay\":true,\"loop\":true", when("b", "on", "true", ""))},${state("b", "far", ",\"autoplay\":true,\"loop\":true,\"speed\":0.5", when("a", "on", "false", ""))}", "")
+    let _ = s.run(START, 0.0, 0.0, "")
+    assert near(s.after(43.0), 54.3)
+    let _ = s.run(SET_FLAG, 1.0, 0.0, "on")
+    assert near(s.after(17.0), 55.15)
+    let _ = s.run(SET_FLAG, 0.0, 0.0, "on")
+    assert near(s.after(12.0), 56.35)
+}

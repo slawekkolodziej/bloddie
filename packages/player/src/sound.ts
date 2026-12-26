@@ -21,10 +21,13 @@ const EARLY = 0.035
 const APART = 0.015
 const LOST = 0.35
 const GAIN = 0.01
+/** While the speed changes anyway nobody hears it if that is more, for about so many seconds. */
+const MOST_GAIN = 0.02
+const HURRY = 4
 /** Nothing is cut off, which would click. Seconds. */
 const FADE = 0.03
 /** What is told to the hardware for a moment that is over comes at some other. */
-const SOON = 0.005
+const SOON = 0.01
 /** Audio hardware that runs costs power. */
 const IDLE_MS = 1000
 
@@ -243,7 +246,7 @@ export class Sound {
     }
     const picture = this.#picture()
     if (Math.abs(frameAt(picture, time) - at) > LOST * this.#unit()) return this.play()
-    this.#follow(picture, at, time)
+    this.#follow(picture, at, time, before.speed === anchor.speed ? GAIN : MOST_GAIN)
     const length = anchor.left && to - from
     this.#all = this.#all.filter((it) => {
       const { clip, offset, source, level } = it
@@ -295,14 +298,15 @@ export class Sound {
   }
 
   /** From `time` on, when it is at the frame `at`, sound goes with `picture`. */
-  #follow(picture: Line, at: number, time: number) {
+  #follow(picture: Line, at: number, time: number, most = GAIN) {
     const { speed } = picture
     const behind = frameAt(picture, time) - at
     const now = { frame: at, time, speed }
     this.#lines = [now, now]
     if (Math.abs(behind) < APART * this.#unit()) return
-    now.speed *= 1 + Math.sign(behind) * GAIN
-    const meets = time + Math.abs(behind) / speed / GAIN
+    const gain = Math.max(GAIN, Math.min(most, Math.abs(behind) / speed / HURRY))
+    now.speed *= 1 + Math.sign(behind) * gain
+    const meets = time + Math.abs(behind) / speed / gain
     this.#lines[1] = { frame: frameAt(picture, meets), time: meets, speed }
   }
 
