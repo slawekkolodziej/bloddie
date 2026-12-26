@@ -19,6 +19,29 @@ import { PLAYERS } from './players.ts'
 const url = (player: string, page: string) => `http://localhost:${process.env.PORT ?? 4318}/site/${player}/${page}.html`
 const ready = (page: Page) => page.waitForFunction(() => [...document.querySelectorAll('bloddie-player')].every((each) => each.player?.info))
 
+test('a large canvas gets as many pixels as its player can do with, unless the page says how many', async ({ page }) => {
+  // The browser's canvas cannot draw fewer where the device is too slow, so it has the lower limit.
+  for (const [player, most] of [['raster', 8_294_400], ['canvas', 2_073_600]] as const) {
+    await page.goto(url(player, 'api'))
+    await ready(page)
+    const pixels = () => page.evaluate(() => {
+      const { canvas } = document.querySelector('bloddie-player')!.player!
+      return canvas.width * canvas.height
+    })
+    await page.evaluate(() => {
+      const element = document.querySelector('bloddie-player')!
+      // Whoever stands still is sharp.
+      element.pause()
+      element.style.cssText = 'width:3200px;height:3200px'
+    })
+    await expect.poll(async () => Math.abs((await pixels()) / most - 1), player).toBeLessThan(0.01)
+    await page.evaluate(() => document.querySelector('bloddie-player')!.setAttribute('max-pixels', '4000000'))
+    await expect.poll(async () => Math.abs((await pixels()) / 4e6 - 1), player).toBeLessThan(0.01)
+    await page.evaluate(() => document.querySelector('bloddie-player')!.removeAttribute('max-pixels'))
+    await expect.poll(async () => Math.abs((await pixels()) / most - 1), player).toBeLessThan(0.01)
+  }
+})
+
 test('scripts find the same in every player', async ({ page }) => {
   test.setTimeout(60_000)
   const all: Record<string, unknown> = {}

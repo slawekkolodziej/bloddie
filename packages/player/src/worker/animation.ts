@@ -68,6 +68,8 @@ export class Animation implements Paced {
   known: [number, number] = [0, 0]
   /** What it costs is known here, so it shows whether fewer pixels help. */
   measured = true
+  /** The most pixels its canvas gets where the options say nothing. */
+  most = 8_294_400
   /** The scale it is drawn at now. When it stands still that is always 1. */
   drawnAt = 1
   /** The last drawing began with a new size. */
@@ -452,7 +454,7 @@ export class Animation implements Paced {
   /** Takes the size of its canvas, or a part of that for a while. */
   fit(engine: Engine, part = 1) {
     this.drawnAt = part
-    const { fit = 'contain', align = [0.5, 0.5], maxPixelRatio = 2, maxPixels = 8_294_400 } = this.options
+    const { fit = 'contain', align = [0.5, 0.5], maxPixelRatio = 2, maxPixels = this.most } = this.options
     const [w, h, ratio] = this.target
     const scale = Math.min(1, maxPixelRatio / ratio, Math.sqrt(maxPixels / (w * h)))
     let width = w && h && (Math.round(w * scale) || 1)
