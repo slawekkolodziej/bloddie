@@ -143,6 +143,10 @@ thead th { color: var(--grey); font-size: 13px; padding-bottom: 12px }
 .types sup { font-size: 24px; line-height: 0; vertical-align: 14px }
 .types button { display: block; width: 100%; margin: 6px 0 10px }
 .attributes { font-size: 13px; color: var(--grey) }
+/* As high as with the longer of its two texts, so that nothing below it moves. */
+.attributes { display: grid }
+.attributes > *, .attributes::after { grid-area: 1 / 1 }
+.attributes::after { content: attr(data-negative); visibility: hidden }
 
 .plays { display: grid; grid-template-columns: 1fr 1fr; gap: 28px 56px }
 .plays h3 { margin-bottom: 10px; color: var(--grey) }

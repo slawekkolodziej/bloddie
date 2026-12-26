@@ -158,9 +158,21 @@ test('rhesus negative plays backwards, and blood type O waits to be asked', asyn
   expect(await moves(page, o)).toBe(true)
   await page.locator('#rhesus').click()
   await expect(page.locator('#bank code').first()).toHaveText('autoplay loop direction="-1"')
+  await expect(page.locator('#bank code').last()).toHaveText('direction="-1"')
   const order = await a.evaluate((it: any) => new Promise<number[]>((done) => { const seen: number[] = []; it.addEventListener('frame', ({ detail }: CustomEvent) => { seen.push(detail); if (seen.length === 8) done(seen) }) }))
   const steps = order.slice(1).map((frame, i) => frame - order[i]!)
   expect(steps.filter((step) => step < 0).length).toBeGreaterThan(5)
+})
+
+test('rhesus moves nothing out of its place', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'the same layout everywhere')
+  await page.goto('/')
+  for (const width of [320, 402, 700, 861, 1024, 1440, 2560]) {
+    await page.setViewportSize({ width, height: 900 })
+    const places = () => page.evaluate(() => [...document.querySelectorAll('#bank *, #rhesus, #plays')].map((it) => Math.round(it.getBoundingClientRect().top + scrollY)))
+    const before = await places()
+    for (const _ of ['negative', 'positive']) { await page.locator('#rhesus').click(); expect(await places(), `${width} px`).toEqual(before) }
+  }
 })
 
 for (const width of [320, 360, 402, 600, 768, 861, 1024, 1241, 1280, 1760, 1920, 2560, 3840]) {

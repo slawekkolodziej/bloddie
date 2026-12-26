@@ -67,7 +67,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
       <p class="early"><strong>Pre-alpha.</strong> Things still change every week. Do not run a hospital on it. MIT license.</p>
       <Tabs id="get" label="How to get it" tabs={{ npm: 'npm', blood: 'what is it made of' }}>
         <div slot="npm"><pre tabindex="0"><code>npm install bloddie</code></pre></div>
-        <div slot="blood"><p class="box">Blood. The whole engine is written in <a class="out" href={blood}>Blood</a>, a very young programming language, and compiled to WebAssembly. No Rust was harmed.</p></div>
+        <div slot="blood"><p class="box">Blood. The whole engine is written in <a class="out" href={blood}>Blood</a> and compiled to WebAssembly.</p></div>
       </Tabs>
     </div>
     <figure class="eyepiece">
@@ -238,7 +238,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
             <h3>{type}<sup>+</sup></h3>
             <button type="button" aria-label={`play type ${type}`}><Bloddie src={hop} data-name={type === 'A' ? 'hop' : undefined} class="type" autoplay={autoplay} loop={loop} bounce={bounce} still={56} aria-hidden="true" width={320} height={200} /></button>
             <p>{say}</p>
-            <p class="attributes"><code>{attributes.join(' ') || 'no attributes'}</code></p>
+            <p class="attributes" data-negative={[...attributes, 'direction="-1"'].join(' ')}><code>{attributes.join(' ') || 'no attributes'}</code></p>
           </li>
         ))}
       </ul>
