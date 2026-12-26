@@ -12,6 +12,8 @@ Package {
         Dep { name: "flat", caps: [] }
         Dep { name: "tiny", caps: [], allow_ffi: true }
         Dep { name: "score", caps: [] }
+        Dep { name: "still", caps: [] }
+        Dep { name: "sheets", caps: [] }
         Dep { name: "image", source: .Blood }
     ]
 }

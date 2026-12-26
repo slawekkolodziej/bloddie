@@ -1,0 +1,41 @@
+/// What a page can show without a player: the first frame as SVG, and a loop as elements that CSS moves. The packages for that
+/// take display lists, so nothing in them knows of Rive.
+namespace rive_cli
+
+/// `side`: how many units the longest side has.
+priv fn view_of(p: prog.Program, side: f32) -> (geom.Mat, u32, u32) {
+    let k = side / geom.max(p.width, p.height)
+    let (w, h) = (geom.max((p.width * k).round(), 1.0), geom.max((p.height * k).round(), 1.0))
+    (geom.Mat.scaling(w / p.width, h / p.height), w.to_u32(), h.to_u32())
+}
+
+priv fn still_of(p: prog.Program) -> str fails { Failure } {
+    let (view, w, h) = view_of(p, still.SIDE)
+    let (r, l) = (prog.Runner.new(p), dlist.List.new())
+    r.pose(p, 0, p.clips[0].start, 1.0)
+    r.run(p, view, w, h, mut l)
+    try { still.svg(l, [], p.width, p.height)? } catch { still.Unfit { reason } => fail Failure { message: reason } }
+}
+
+/// Two moments of each frame, as blood/precompile takes them.
+priv fn css_of(p: prog.Program, name: str) -> str fails { Failure } {
+    let (view, w, h) = view_of(p, still.SIDE)
+    let (r, l, c) = (prog.Runner.new(p), dlist.List.new(), p.clips[0])
+    let shots: Vec<sheets.Shot> = []
+    let (frame, points) = (c.start, 0u64)
+    while frame < c.end {
+        for part in [0.0f32, 0.95] {
+            let at = if part > 0.0 && frame + 1.0 >= c.end { c.end - 0.002 } else { frame + part }
+            if at <= frame && part > 0.0 { break }
+            r.pose(p, 0, at, 1.0)
+            r.run(p, view, w, h, mut l)
+            points += l.path.pts.len()
+            if points > 100_000_000 { fail Failure { message: "it is too large to compare all frames" } }
+            shots.push(sheets.Shot { at, list: l.clone() })
+        }
+        frame += 1.0
+    }
+    if shots.len() < 4 { fail Failure { message: "it does not move" } }
+    let page = try { sheets.page(move shots, c.end, name, [])? } catch { sheets.Unfit { reason } => fail Failure { message: reason } }
+    "${page.elements} ${page.area}\n${page.html}\n${page.css}"
+}

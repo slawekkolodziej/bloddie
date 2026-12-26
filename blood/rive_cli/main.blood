@@ -6,6 +6,8 @@ priv const USAGE: str = """
            rive_cli frames FILE BOARD CLIP COUNT OUT WIDTH HEIGHT
            rive_cli list FILE BOARD CLIP                the program
            rive_cli film FILE BOARD CLIP OUT            as the file that packages/tiny plays
+           rive_cli still FILE BOARD CLIP               the first frame as SVG
+           rive_cli css FILE BOARD CLIP                 as elements and their styles
            rive_cli harm TIMES SEED FILE...             plays damaged ones
            rive_cli pack FILE BOARD CLIP OUT            the same as bytes
     """
@@ -86,6 +88,8 @@ priv fn run(argv: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Failure 
         try { std.sys.Fs.write(argv[4], prog.write(p))? } catch { std.sys.IoError { .. } => fail Failure { message: "cannot write" } }
         return
     }
+    if command == "still" { return say(still_of(p)?)? }
+    if command == "css" { return say(css_of(p, "r")?)? }
     if command == "list" { return say(prog.show(p))? }
     if command == "sheet" && argv.len() == 6 { return sheet(p, argv[4], number(argv[5])?)? }
     if command == "frames" && argv.len() == 8 { return frames(p, number(argv[4])?, argv[5], number(argv[6])?, number(argv[7])?)? }
