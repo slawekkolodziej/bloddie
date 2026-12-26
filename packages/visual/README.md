@@ -125,12 +125,15 @@ as a multiple of its limit: up to 1 is a match.
 | `pass` | matches at least one judge |
 | `fail` | matches none, or the engine drew nothing |
 | `disputed` | matches none, but in every frame it gets wrong, lottie-web and Skottie don't match each other either |
-| `unjudged` | no oracle is usable |
+| `unjudged` | no oracle is usable, or it matches none and throws dice |
 
 An oracle doesn't judge a file if it threw while drawing, showed nothing where another one shows something,
 missed the After Effects reference where there is one, or is known not to support it: Skottie with the
 0..255 colors of Bodymovin before 4.1.9, with expressions, and with files saved after lottie-web prepared them
 (`"completed": true`).
+
+Files whose expressions use `random`, `gaussRandom`, `seedRandom` or `wiggle` can pass, but not fail: lottie-web starts
+from new random numbers each time it opens one, so another copy of its pictures gives another score. About one file in 200.
 
 **A pass is not proof.** lottie-web ignores many effects, and an engine that ignores them too matches it.
 Passes where the oracles disagree are marked `contested` and counted under the tables.
