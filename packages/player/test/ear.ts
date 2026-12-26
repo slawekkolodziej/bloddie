@@ -56,13 +56,13 @@ export function envelope({ wave, rate }: { wave: Float32Array; rate: number }) {
 }
 
 /** The pitch of a tone, wave by wave: at which second it goes up through 0, and how many Hz the wave before had. */
-export function waves({ wave, rate }: { wave: Float32Array; rate: number }) {
+export function waves({ wave, rate }: { wave: Float32Array; rate: number }, highest = 1000) {
   const ups: number[] = []
   for (let i = 1; i < wave.length; i++) {
     if (wave[i - 1]! >= 0 || wave[i]! < 0) continue
     const at = (i - wave[i]! / (wave[i]! - wave[i - 1]!)) / rate
     // Where a sound begins or ends, Firefox trembles for half a millisecond.
-    if (!ups.length || at - ups.at(-1)! > 0.001) ups.push(at)
+    if (!ups.length || at - ups.at(-1)! > 1 / highest) ups.push(at)
   }
   return ups.slice(1).map((at, i) => [at, 1 / (at - ups[i]!)] as const)
 }

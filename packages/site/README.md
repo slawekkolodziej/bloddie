@@ -3,7 +3,7 @@
 One page about the player, made with it. Static files, built with Astro and [`bloddie/astro`](../astro).
 
 ```sh
-pnpm animations [NAME...]   # draws src/anim/*.json and inside.lottie anew
+pnpm animations [NAME...]   # draws src/anim/ anew
 pnpm build                  # into dist
 pnpm dev
 pnpm test                   # the built page in Chromium, Firefox and WebKit
@@ -41,11 +41,22 @@ The dish can play its drawings with lottie-web instead, and a button clogs the m
 
 ## Inside the drop
 
-`inside.lottie` has the picture, the sounds and the state machine. The page only says `hold`, `leave` and whom somebody pokes.
+Who holds the drop in the name gets into six `.lottie` files, about 340 KB, next to the 110 KB of the full player. This is a page for a Lottie player, so all that Lottie can do is in there: every picture, every sound, the song, and state machines for what happens.
 
-- `inside-times.ts` has the times that the picture and the sounds share, and `inside-sound.ts` makes the sounds from sines and noise. That needs `ffmpeg` with `libmp3lame`.
-- All parts begin with the same pose, and the vessel is a loop of one beat, in which everything moves on to where its neighbour was. So a blend is short, wherever one was.
-- Parts that follow each other on the timeline sound without a gap between them. All others end in silence.
+- `inside.lottie` is in front: the drop that fills and bursts, and the way back. `inside-way.ts` moves it from the name to the middle, by slots, since only the page knows where its name is.
+- `vessel.lottie` is behind: the vessel, and the song that gives the beat (`vessel-score.ts`). They fall asleep when nobody has tapped for two phrases, 20 to 40 seconds. That is one file at another speed, so the picture slows down with the sound. The eighth tap wakes them, on the next beat.
+- `red.lottie`, `white.lottie`, `germ.lottie` and `drop.lottie` are the four in it (`residents.ts`). Each has a canvas, a machine and a sound of its own, so all of them can be tapped at once. A tap plays a note that fits the chord of the bar.
+
+What is not Lottie, and why:
+
+- `src/scripts/inside.ts` starts them and passes on what one machine says to the others, as a machine knows only its own file. It also takes keys and buttons, and says in words what goes on, for screen readers.
+- `src/scripts/looper.ts` is the memory: which of the four was tapped on which sixteenth of two bars, as a machine cannot keep a list. It plays nothing. A fifth of a second ahead it fires an event at the one whose turn it is, and tells with it how much of that is left.
+
+`vessel-sound.ts` and `inside-sound.ts` make all sounds from sines, saws and noise, and `ffmpeg` with `libmp3lame` packs them. Things that are easy to break:
+
+- The player reads 4096 notes of a file and leaves out the rest. The song has nearly as many, and `vessel.ts` stops when there are more.
+- The song never jumps on a beat, but a moment before one in which nothing begins (`UPBEAT`, `HUSH`). So what comes then is on time.
+- The notes of one of the four are 8 seconds apart, as the player plans that far ahead and would plan the next one, too.
 - It makes no sound before somebody has clicked, typed or tapped, stops when one leaves, and is not there for who asked for less motion.
 
 ## Hosting
