@@ -97,8 +97,8 @@ priv const MAX_CODE: u64 = 1 << 20
 @derive(Copy)
 priv struct Func {
     at: u32
-    params: u32
-    slots: u32
+    params: u16
+    slots: u16
     /// The variable `arguments`, or `NONE`.
     all: u32
     /// The variable `this`, or `NONE`.
@@ -323,7 +323,7 @@ priv fn function_body(mut p: Parser, kind: u32, start: u32, params: u32, uses: u
 @inline(never) @overflow(wrap)
 priv fn finish(mut p: Parser, at: u32, params: u32, uses: u64) -> u32 {
     resolve(mut p, uses)
-    put(mut p.out.funcs, Func { at, params, slots: (p.locals.len() - p.scope).to_u32(), all: slot_of(p, N_ARGUMENTS), own: slot_of(p, N_THIS) })
+    put(mut p.out.funcs, Func { at, params: params.to_u16(), slots: (p.locals.len() - p.scope).to_u16(), all: slot_of(p, N_ARGUMENTS), own: slot_of(p, N_THIS) })
     p.out.funcs.len().to_u32() - 1
 }
 

@@ -12,11 +12,11 @@ priv fn new_record(mut s: Script) -> Value {
 }
 
 /// Where the members of `of` are: a record itself, and one beside each function that has any. `make` adds it.
-@inline(never)
+@inline(never) @overflow(wrap)
 priv fn members_of(mut s: Script, of: Value, make: bool) -> Value {
     if of.kind() != K_FUNCTION { return of }
-    let all = val(K_LIST, s.owns, 0)
-    if s.owns != model.NONE {
+    if s.owns != 0 {
+        let all = val(K_LIST, s.owns - 1, 0)
         let n = len_of(s, all)
         spend(mut s, n.to_u64() / 8)
         let i: u32 = 0
@@ -32,14 +32,14 @@ priv fn members_of(mut s: Script, of: Value, make: bool) -> Value {
 }
 
 /// Makes `r` the members of function `f`.
-@inline(never)
+@inline(never) @overflow(wrap)
 priv fn own(mut s: Script, f: Value, r: Value) {
-    if s.owns == model.NONE {
+    if s.owns == 0 {
         let all = new_list(mut s, 8)
-        if all.kind() == K_LIST { s.owns = all.a() }
+        if all.kind() == K_LIST { s.owns = all.a() + 1 }
     }
     if s.fault != .None { return }
-    let all = val(K_LIST, s.owns, 0)
+    let all = val(K_LIST, s.owns - 1, 0)
     append(mut s, all, f)
     append(mut s, all, r)
 }

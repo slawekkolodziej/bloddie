@@ -7,9 +7,9 @@ priv const MAX_FRAMES: u64 = 256
 @derive(Copy)
 priv struct Scope { at: u32, parent: u32 }
 
-/// What a call goes back to. `makes`: it answers the object below its arguments, unless it returns another one.
+/// What a call goes back to. If the highest bit of `base` is set, it answers the object there, unless it returns another one.
 @derive(Copy)
-priv struct Frame { pc: u32, scope: u32, base: u32, makes: bool }
+priv struct Frame { pc: u32, scope: u32, base: u32 }
 
 @derive(Copy)
 priv struct Handler { pc: u32, frames: u32, height: u32, scope: u32 }
@@ -48,7 +48,7 @@ priv fn enter_function(mut s: Script, f: Value, this: Value, at: u64, n: u32) ->
     let scope = new_scope(mut s, g, if f.b() == MAX_B { model.NONE } else { f.b() })
     if s.fault != .None { return 0 }
     let to = s.scopes[scope].at
-    for i in 0..std.num.min<u32>(n, g.params) { set_cell(mut s, to + i, arg(s, at, i.to_u64())) }
+    for i in 0..std.num.min<u32>(n, g.params.to_u32()) { set_cell(mut s, to + i, arg(s, at, i.to_u64())) }
     if g.all != model.NONE {
         let all = list_from(mut s, at, n)
         set_cell(mut s, to + g.all, all)
@@ -134,7 +134,7 @@ priv fn steps(mut s: Script, comp: model.Comp, f: Value, this: Value, at: u64, n
                     }
                     let inner = enter_function(mut s, target, this, args, n)
                     if s.fault != .None { continue }
-                    put(mut s.frames, Frame { pc, scope, base: base.to_u32(), makes: op == O_NEW })
+                    put(mut s.frames, Frame { pc, scope, base: base.to_u32() | (if op == O_NEW { 1 << 31 } else { 0 }) })
                     scope = inner
                     pc = s.funcs[target.a()].at
                 } else {
@@ -149,9 +149,10 @@ priv fn steps(mut s: Script, comp: model.Comp, f: Value, this: Value, at: u64, n
                 while s.handlers.len() > handlers && s.handlers[s.handlers.len() - 1].frames.to_u64() == depth { s.handlers.truncate(s.handlers.len() - 1) }
                 if depth == frames { break v }
                 let back = s.frames[depth - 1]
-                if back.makes && v.kind() < K_LIST && back.base.to_u64() < s.stack.len() { v = s.stack[back.base] }
+                let base = back.base & 0x7FFFFFFF
+                if base != back.base && v.kind() < K_LIST && base.to_u64() < s.stack.len() { v = s.stack[base] }
                 s.frames.truncate(depth - 1)
-                s.stack.truncate(back.base.to_u64())
+                s.stack.truncate(base.to_u64())
                 push(mut s, v)
                 scope = back.scope
                 pc = back.pc
@@ -247,7 +248,7 @@ priv fn keeps(s: Script, op: u32) -> bool {
 @inline(never) @overflow(wrap)
 priv fn new_scope(mut s: Script, f: Func, parent: u32) -> u32 {
     if s.scopes.len() >= MAX_THINGS { halt(mut s) }
-    let at = if s.fault == .Halt { model.NONE } else { room(mut s, f.slots) }
+    let at = if s.fault == .Halt { model.NONE } else { room(mut s, f.slots.to_u32()) }
     // Any scope will do for a script that has just been stopped, but there has to be one.
     if at == model.NONE { return 0 }
     put(mut s.scopes, Scope { at, parent })

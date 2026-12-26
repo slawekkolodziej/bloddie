@@ -60,8 +60,6 @@ pub struct Script {
     priv lists: Vec<List>
     priv bytes: Vec<u8>
     priv scopes: Vec<Scope>
-    /// The list of the functions that have members and those, or `NONE`.
-    priv owns: u32
     priv frames: Vec<Frame>
     priv handlers: Vec<Handler>
     /// The first `kept_refs` are the properties with expressions, in the order of `Comp.exprs`.
@@ -71,6 +69,8 @@ pub struct Script {
     priv fault: Fault
     priv fuel: u64
     priv depth: u32
+    /// One more than the list of the functions that have members and those, or 0.
+    priv owns: u32
 
     // How the composition hangs together.
     /// The list each layer is in, and the first layer that shows each list.
@@ -121,8 +121,8 @@ pub struct Script {
 pub fn Script.new() -> Script {
     Script {
         code: [], consts: [], funcs: [], entry: [], names: [], table: [], kept_bytes: 0
-        stack: [], cells: [], lists: [], bytes: [], scopes: [], owns: model.NONE, frames: [], handlers: [], refs: [], kept_refs: 0
-        thrown: number(0.0), fault: .None, fuel: 0, depth: 0
+        stack: [], cells: [], lists: [], bytes: [], scopes: [], frames: [], handlers: [], refs: [], kept_refs: 0
+        thrown: number(0.0), fault: .None, fuel: 0, depth: 0, owns: 0
         comp_of: [], home: [], above: [], layer_with: [], owner: [], wanted: [], sites: [], lists_of: []
         outs: [], inks: [], spots: [], kept_names: 0, held: []
         turn: 0, root_at: 0.0, here: 0, here_at: 0.0, clocks: [], site: 0, layer: 0, time: 0.0, now: 0.0, moves: false, seed: 0, seeded: false
@@ -247,7 +247,7 @@ priv fn evaluate(mut s: Script, comp: model.Comp, e: u32) {
     s.now = now
     s.time = now / comp.fps.to_f64()
     s.seeded = false
-    s.owns = model.NONE
+    s.owns = 0
     s.moves = false
     s.depth += 1
 
