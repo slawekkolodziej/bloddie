@@ -66,8 +66,10 @@ An `<img>` in the element, and not inline `<svg>`: `object-fit` and `object-posi
   antialiasing.
 - **The swap** is in `packages/core/src/element.ts` (0.6 KB on top of the player's own element) and only uses what the player offers everybody. The canvas
   lies over the picture. The player goes to the same frame and plays at a hundredth of its speed; the first `frame` event says
-  that it has drawn, two animation frames later the picture is hidden, and then the speed is what it should be. Not
-  one of 25 recordings of every frame shows neither or both.
+  that it has drawn, two animation frames later the picture is hidden, and then the speed is what it should be. Until that
+  moment the canvas has no opacity, or a shadow would be seen twice, on a busy page for as long as that is busy. It gets its frames all the
+  same. Not one of 364 recordings of the screen shows neither or both, in Chromium, Firefox and WebKit on Linux, on free and on busy pages.
+  If the animation did not stand still, it would jump by 50 ms, and by 270 ms on a busy page.
 
 - **Less motion.** Who asks for that sees the picture and nothing else is downloaded: no engine, no worker, no file, also
   not with `priority`. The first script that uses the player starts it, and so does turning the setting off. An element

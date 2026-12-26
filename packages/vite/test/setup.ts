@@ -29,12 +29,18 @@ export default async function setup() {
   const hero = JSON.parse(readFileSync(new URL('../example/hero.json', import.meta.url), 'utf8'))
   write('hero.json', JSON.stringify(hero))
   write('frozen.json', JSON.stringify(freeze(hero)))
+  // A shadow, which is darker as soon as it is there twice.
+  const still = (k: unknown) => ({ a: 0, k })
+  const place = { p: still([0, 0]), a: still([0, 0]), s: still([100, 100]), r: still(0), o: still(100) }
+  const shadow = [{ ty: 'el', p: still([150, 100]), s: still([260, 120]) }, { ty: 'fl', c: still([0, 0, 0, 1]), o: still(34) }, { ty: 'tr', ...place }]
+  write('shadow.json', JSON.stringify({ v: '5.7.0', fr: 60, ip: 0, op: 120, w: 300, h: 200, layers: [{ ty: 4, ip: 0, op: 120, st: 0, ks: place, shapes: [{ ty: 'gr', it: shadow }] }] }))
   // A blur takes a module.
   write('blur.json', JSON.stringify({ ...hero, layers: hero.layers.map((layer: object, i: number) => (i ? layer : { ...layer, ef: [{ ty: 29, ef: [{ v: { a: 0, k: 4 } }, { v: { a: 0, k: 1 } }, { v: { a: 0, k: 0 } }] }] })) }))
   write('late.json', JSON.stringify({ ...hero, layers: hero.layers.map((layer: object) => ({ ...layer, ip: 60 })) }))
   const pages: Record<string, string> = {
     fits: page(grid(FITS)),
     frozen: page('<bloddie-player src="./frozen.json" autoplay loop style="width:60%"></bloddie-player><p>below</p>'),
+    shadow: page('<bloddie-player src="./shadow.json" autoplay loop style="width:300px"></bloddie-player><p>below</p>'),
     moving: page('<bloddie-player src="./hero.json" autoplay loop></bloddie-player><p>below</p>'),
     ratio: page('<bloddie-player src="./hero.json" width="3" height="1"></bloddie-player><p>below</p>'),
     below: page('<div style="height:3000px"></div><bloddie-player src="./hero.json" autoplay loop></bloddie-player>'),

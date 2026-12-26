@@ -66,7 +66,7 @@ test('nothing moves on the page, from the first picture to the running animation
   if (browserName === 'chromium') expect(await page.evaluate(() => (window as any).shifts)).toBe(0)
 })
 
-test('no frame on the way from the picture to the animation shows neither or both', async ({ page, browserName }) => {
+for (const name of ['frozen', 'shadow']) test(`no frame on the way from the picture to the animation shows neither or both: ${name}`, async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'only Chromium tells about every frame')
   const session = await page.context().newCDPSession(page)
   const frames: Buffer[] = []
@@ -77,11 +77,11 @@ test('no frame on the way from the picture to the animation shows neither or bot
   // The engine waits until somebody is watching.
   let start = () => {}
   const watching = new Promise<void>((done) => (start = done))
-  await page.route(`**/${moving}-*.wasm`, async (route) => {
+  await page.route('**/*.wasm', async (route) => {
     await watching
     await route.continue()
   })
-  await page.goto('frozen.html', { waitUntil: 'commit' })
+  await page.goto(`${name}.html`, { waitUntil: 'commit' })
   await page.locator('p').waitFor()
   const still = await page.screenshot()
   await session.send('Page.startScreencast', { format: 'png', everyNthFrame: 1 })
@@ -96,6 +96,40 @@ test('no frame on the way from the picture to the animation shows neither or bot
   for (const frame of frames) far.push(await apart(page, still, frame))
   if (process.env.DUMP) [still, ...frames].forEach((frame, i) => writeFileSync(`${process.env.DUMP}/${test.info().repeatEachIndex}-${i}.png`, frame))
   expect(far.filter(({ visible }) => visible > 0.002)).toEqual([])
+})
+
+test('however long the page is busy, the canvas is not seen before the picture is gone, and a style that a script gave it stays', async ({ page }) => {
+  // As long as it is held, the page gets no frames after those of the worker.
+  await page.addInitScript(() => {
+    const frame = requestAnimationFrame
+    const held: FrameRequestCallback[] = []
+    window.requestAnimationFrame = (call) => ((window as any).free ? frame(call) : held.push(call))
+    ;(window as any).release = () => { (window as any).free = true; held.forEach((call) => frame(call)) }
+  })
+  await page.goto('shadow.html', { waitUntil: 'commit' })
+  await page.locator('p').waitFor()
+  const still = await page.screenshot()
+  await page.evaluate(async () => {
+    await customElements.whenDefined('bloddie-player')
+    const element = document.querySelector('bloddie-player')!
+    const [canvas, image] = [element.shadowRoot!.querySelector('canvas')!, element.querySelector('img')!]
+    canvas.style.opacity = '0.99'
+    getComputedStyle(canvas).opacity
+    canvas.style.transition = 'all 9s'
+    // Right after the task in which the picture goes, before anything is painted.
+    new MutationObserver(() => {
+      let seen = 1
+      for (let at: HTMLElement | null = canvas; at; at = at.parentElement) seen *= Number(getComputedStyle(at).opacity)
+      ;(window as any).seen = [getComputedStyle(image).visibility, seen]
+    }).observe(image, { attributes: true })
+    await new Promise<void>((done) => element.player!.on('frame', () => done()))
+  })
+  await page.waitForTimeout(300)
+  expect((await apart(page, still, await page.screenshot())).mean).toBeLessThan(0.1)
+  await page.evaluate(() => (window as any).release())
+  await swapped(page)
+  expect(await page.evaluate(() => (window as any).seen)).toEqual(['hidden', 0.99])
+  expect((await apart(page, still, await page.screenshot())).visible).toBe(0)
 })
 
 test('the animation runs after it has replaced the picture', async ({ page }) => {
