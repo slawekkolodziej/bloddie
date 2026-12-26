@@ -221,7 +221,15 @@ The stronger form is a script in the `<head>`, which needs the exact URLs of the
 
 ## Where the files come from
 
-Vite, webpack and a plain `<script type="module">` need no configuration. If the worker or the engine is
+Vite 8, webpack and a plain `<script type="module">` need no configuration. Vite 6 and 7 lose the worker of packages in development, so they need
+[the plugin](../vite), or this:
+
+```js
+// vite.config.js
+export default { optimizeDeps: { exclude: ['bloddie'] } }
+```
+
+If the worker or the engine is
 served from somewhere unusual, say so before the first animation loads:
 
 ```js
@@ -262,6 +270,7 @@ sharp animation is at the moment, 1 to 0.7.
 
 ```sh
 pnpm build   # in the repository root: engine, bundles, types, size budgets
+pnpm build:plugins # what the bundlers need, into the same package
 pnpm test    # Playwright in Chromium, Firefox and WebKit
 pnpm dev     # the demo
 ```

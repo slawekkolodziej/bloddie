@@ -1,2 +1,2 @@
 /// <reference types="astro/client" />
-/// <reference types="@bloddie/astro/types" />
+/// <reference types="bloddie/types" />

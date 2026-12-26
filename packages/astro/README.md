@@ -1,4 +1,4 @@
-# @bloddie/astro
+# bloddie/astro
 
 Lottie animations in Astro. Those that only move, turn, scale and fade things become a few elements that CSS moves, without
 any script. Most others are compiled into small files that a player without an engine draws, and what is left is played by [bloddie](../player). Both have a
@@ -6,23 +6,23 @@ picture of their first frame in the page from the start.
 
 ```js
 // astro.config.mjs
-import bloddie from '@bloddie/astro'
+import bloddie from 'bloddie/astro'
 
 export default { integrations: [bloddie()] }
 ```
 
 ```astro
 ---
-import Bloddie from '@bloddie/astro/Bloddie.astro'
+import Bloddie from 'bloddie/astro/Bloddie.astro'
 import hero from './hero.json?bloddie'
 ---
 <Bloddie src={hero} autoplay loop />
 ```
 
 It works like `<Image />`: import the file, and give it to the component. All attributes of
-[`<bloddie-player>`](../player) go on the component, and `render`, `still` and `priority` of [@bloddie/vite](../vite), whose README
+[`<bloddie-player>`](../player) go on the component, and `render`, `still` and `priority` of [bloddie/vite](../vite), whose README
 explains them. `bloddie()` takes the options of that plugin. For Astro 7. TypeScript needs
-`/// <reference types="@bloddie/astro/types" />` in `src/env.d.ts`; `astro check` then knows the attributes, but does not run with TypeScript 7 yet, only with 6.
+`/// <reference types="bloddie/types" />` in `src/env.d.ts`; `astro check` then knows the attributes, but does not run with TypeScript 7 yet, only with 6.
 
 `src` can also be the URL of a file in `public/` or on another host, `"/hero.json"` or `"https://…"`: that is played as it is. A path like
 `"./hero.json"` is an error, on the component and on a plain `<bloddie-player>`, as Astro would leave it alone and browsers would find nothing.
@@ -31,7 +31,7 @@ explains them. `bloddie()` takes the options of that plugin. For Astro 7. TypeSc
 
 A build decides when all pages are finished, and says what became of each animation. It becomes CSS if
 
-- the file allows it and it is cheap, as with [@bloddie/vite](../vite#css-compiled-or-the-engine),
+- the file allows it and it is cheap, as with [bloddie/vite](../vite#css-compiled-or-the-engine),
 - it has `autoplay`, and
 - no script of the page mentions `bloddie-player`, its `id` or one of its classes. `bloddie-player#hero` only means that one. Scripts from other hosts cannot
   be seen: say `render="engine"` there.
@@ -41,7 +41,7 @@ All others on the page are compiled, or all get the engine if [one of them or a 
 
 With `<ClientRouter />` one page can run the scripts of another, so all pages of the site count as one.
 
-Development does not know the finished pages, and plays everything but CSS with the engine, also in islands. The build has the last word, and its report says what it did.
+Development does not know the finished pages, and plays everything with the engine that is not imported with `render=css`, also in islands. The build has the last word, and its report says what it did.
 
 Whoever knows that no script needs it asks for CSS in the import, and gets it even if it is large or plays only once:
 
@@ -53,7 +53,7 @@ Without `autoplay` it then is a picture of the first frame.
 
 ## Images
 
-PNG and JPEG images in animations get smaller in the build: see [@bloddie/vite](../vite#images) for what becomes of them,
+PNG and JPEG images in animations get smaller in the build: see [bloddie/vite](../vite#images) for what becomes of them,
 and `bloddie({ images: false })` if they should stay. Files in `public/` stay as they are.
 Text in a font that is not in the animation needs the option [`fonts`](../vite#fonts) to be compiled.
 

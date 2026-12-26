@@ -11,7 +11,7 @@ priv fn square(x: i32, color: str) -> str {
 priv fn compiled(json: str) -> flat.Scene fails { parse.Error, flat.Unfit } {
     let comp = parse.load(std.bytes.of_str(json))?.comp
     let (work, tints) = (0.0f32, Tints.new(comp, []))
-    scene_of(comp, [], 1.0, mut work, mut tints)?
+    scene_of(comp, [], Care {}, mut work, mut tints)?
 }
 
 test "things on top of each other in a round mask are cut once, so that its edge stays soft" {
@@ -40,4 +40,22 @@ test "a file with places for other colors shows the same, and differs from one w
     let comp = parse.load(std.bytes.of_str(masked(square(50, "[1,0,0]"))))?.comp
     let pair = Pair.new(comp, a, [], Tints.new(comp, []))
     for (_, off) in differences(mut pair, 3, 0) { assert off <= 1.0 }
+}
+
+/// How far a square with an effect is off without it, and whether one was left out.
+priv fn without(effect: str) -> (f32, bool) fails { parse.Error, flat.Unfit } {
+    let json = masked(square(50, "[1,0,0]")).replace("\"ks\":{}", "\"ks\":{},\"ef\":[$effect]")
+    let comp = parse.load(std.bytes.of_str(json))?.comp
+    let (work, tints, most) = (0.0f32, Tints.new(comp, []), 0.0f32)
+    let file = flat.write(scene_of(comp, [], Care {}, mut work, mut tints)?, [])
+    let pair = Pair.new(comp, file, [], tints)
+    for (_, off) in differences(mut pair, 3, 0) { most = geom.max(most, off) }
+    (most, tints.rare)
+}
+
+test "a rare effect is left out, which the comparison notices if anybody could see it" {
+    let sharpen = without("{\"ty\":5,\"mn\":\"ADBE Sharpen\",\"ef\":[{\"v\":{\"a\":0,\"k\":40}}]}")?
+    assert sharpen.1 && sharpen.0 <= 1.0
+    let noise = without("{\"ty\":5,\"mn\":\"ADBE Fractal Noise\",\"ef\":[{\"v\":{\"a\":0,\"k\":1}}]}")?
+    assert noise.1 && noise.0 > 1.0
 }

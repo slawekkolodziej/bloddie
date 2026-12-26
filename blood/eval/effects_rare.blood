@@ -19,7 +19,8 @@ priv fn apply_rare(mut ev: Evaluator, mut c: Chain, i: u64, a: Args, mut comp: m
     // size can change at any time.
     let on = r.intersect(c.clip)
     let large = geom.max(out.width.to_f32() * out.height.to_f32() / 2e6, 1.0)
-    let cost = if on.is_empty() { 100 } else { (geom.min((on.x1 - on.x0) * (on.y1 - on.y0), 1e9) / 16.0 / large).to_u64() + 100 }
+    // The compiler sees everything as endless, and has the time.
+    let cost = if on.is_empty() || is_plain(ev) { 100 } else { (geom.min((on.x1 - on.x0) * (on.y1 - on.y0), 1e9) / 16.0 / large).to_u64() + 100 }
     let idle = is_idle(key, a) || cost > ev.budget
     if !idle { ev.budget -= cost }
     if idle {

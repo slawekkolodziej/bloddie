@@ -1,5 +1,5 @@
 /** What the compiler has to know about the built components; `pnpm types` runs it. */
-import type { BuiltAnimation } from '@bloddie/vite/markup'
+import type { BuiltAnimation } from 'bloddie/markup'
 import { createElement, createRef, type ComponentPropsWithRef } from 'react'
 import { Bloddie as ForReact, type BloddiePlayer } from 'bloddie/react'
 import { Bloddie as ForSvelte } from 'bloddie/svelte'

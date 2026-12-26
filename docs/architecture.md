@@ -60,6 +60,11 @@ Files with images get a worker that also plays them before all images are there 
 changes just those that differ, and no code of ours runs after a render. What goes into the element is written once, because the player hides the picture in it. They import the engine by way
 of `engine.js`, a file with nothing else, and the plugins replace it with nothing: there each import brings the player it needs, and the build knows from the imports alone which one that is.
 
+**The package.** npm gets one, `bloddie`, whose `package.json` is that of `packages/player`. The other packages stay private and build into its `dist/`: the components next to the player, and
+all plugins into `dist/plugins/` (`packages/release/build.ts`), in one go so that they share their code and the one copy of `packages/core/dist`. `packages/release` also has the README for npm and
+the notices of others' work. `pnpm release` builds everything, packs it, and tests the packed file: publint, attw, and a page for each bundler and framework in projects outside of the
+repository, with npm and pnpm. `test.ts` there says how to try other versions of a bundler or of Node, which is where the ranges in `peerDependencies` and `engines` come from. It publishes nothing, and `private: true` keeps others from it.
+
 ## Rules that keep it fast
 
 - **No allocation per frame** once warm. Buffers are cleared and reused.

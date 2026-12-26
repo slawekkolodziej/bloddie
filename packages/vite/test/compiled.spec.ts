@@ -8,6 +8,7 @@ import type {} from '../../core/src/element.ts'
 import type { Attributes } from '../../core/src/elements.ts'
 import { archive, loader, packed } from '../../core/src/images.ts'
 import { conflict, follow } from '../../core/src/scripts.ts'
+import { isOurs, served } from '../../core/src/vite.ts'
 import { chirp, listen, sounding } from '../../player/test/chirp.ts'
 import { font, sign } from '../../core/test/font.ts'
 import { kinds, watch } from '../../core/test/page.ts'
@@ -163,13 +164,13 @@ test('Vue shows a compiled import with v-html, and leaves it alone when it rende
   writeFileSync(root + 'main.js', `import { createApp } from 'vue'\nimport App from './App.vue'\ncreateApp(App).mount('#app')`)
   writeFileSync(root + 'App.vue', `<script setup>
 import { ref } from 'vue'
-import { markup } from '@bloddie/vite/markup'
+import { markup } from 'bloddie/markup'
 import hero from './hero.json?bloddie&render=raster'
 const html = markup(hero, { id: 'hero', autoplay: true, loop: true })
 const count = ref(0)
 </script>
 <template><button @click="count++">{{ count }}</button><div v-html="html" :title="count" style="width:200px" /></template>`)
-  const { default: bloddie } = (await import('../dist/index.js' as string)) as typeof import('../src/index.ts')
+  const { default: bloddie } = await import('bloddie/vite')
   const config = { root, configFile: false, base: './', logLevel: 'error', cacheDir: root + 'cache', plugins: [vue(), bloddie()] } satisfies InlineConfig
   await build(config)
   const host = await serve(root + 'dist')
@@ -255,12 +256,16 @@ test('scripts that need the live player are found', async () => {
   const folder = '/site/node_modules/bloddie/dist/'
   const modules: Record<string, string[]> = {
     '/site/a.js': ['/site/b.js'], '/site/b.js': [`${folder}index.js`, '/site/x.json?bloddie&loop&render=raster', '/site/y.json?bloddie&render=css'],
-    '/site/c.js': ['/site/z.json?bloddie&loop', '/site/a.css'], '/site/d.js': ['/site/node_modules/@bloddie/vite/dist/element.js'],
+    '/site/c.js': ['/site/z.json?bloddie&loop', '/site/a.css'], '/site/d.js': ['/site/node_modules/bloddie/dist/plugins/element.js'],
+    // As Rspack has them on Windows.
+    'C:\\site\\w.js': ['C:\\site\\node_modules\\bloddie\\dist\\index.js'],
   }
-  const said = (...ids: string[]) => follow(ids, { at: (id) => id, isOurs: (id) => id.includes('@bloddie/vite/'), name: (path) => path.replace('/site/', ''), read: async (id) => ({ code: id, imports: modules[id] ?? [] }) })
+  const said = (...ids: string[]) => follow(ids, { at: (id) => id, isOurs: (id) => isOurs(id, ['/site/node_modules/bloddie/dist/plugins/']), name: (path) => path.replace('/site/', ''), read: async (id) => ({ code: id, imports: modules[id] ?? [] }) })
   expect(await said('/site/a.js')).toEqual({ code: '/site/a.js\n/site/b.js\n', element: false, engine: ['b.js imports the player'], compiled: [{ path: '/site/x.json', backend: 'raster', colors: {}, who: 'b.js imports x.json with "render=raster"' }] })
   expect(await said('/site/c.js')).toMatchObject({ element: true, engine: ['c.js imports z.json'], compiled: [] })
   expect(await said('/site/d.js')).toMatchObject({ element: true, engine: ['d.js imports the player'] })
+  expect(await said('C:\\site\\w.js')).toMatchObject({ element: false, engine: [expect.stringMatching(/w\.js imports the player$/)] })
+  expect([isOurs('C:/x/dist/a.js', ['C:\\x\\dist\\']), isOurs('C:\\x\\dist\\a.js', ['C:/x/dist/']), served('C:/x/a.js'), served('/x/a.js')]).toEqual([true, true, '@fs/C:/x/a.js', '@fs/x/a.js'])
   expect(conflict(await said('/site/a.js'))).toMatch(/x\.json with "render=raster", but b\.js imports the player/)
   expect([conflict(await said('/site/c.js')), scriptNeeds(await said('/site/c.js'), hero)]).toEqual([undefined, 'a script needs it: c.js imports z.json'])
 })
@@ -361,6 +366,53 @@ Object.assign(HARD, {
   'an edge that moves inward': styled([box(50, 60, [0, 1, 0])], [], { ef: [{ ty: 5, mn: 'ADBE Simple Choker', ef: [{ v: { a: 0, k: 1 } }, { v: { a: 0, k: 7 } }] }] }),
 })
 
+Object.assign(HARD, {
+  'what a matte hides stays hidden when the matte has faded out': {
+    assets: [
+      {
+        id: 'a',
+        layers: [
+          { ...shape({ o: { a: 1, k: [{ t: 2, s: [100], i: { x: [0.8], y: [0.8] }, o: { x: [0.2], y: [0.2] } }, { t: 4, s: [0] }] } }, [square(70, [0, 0, 0])]), td: 1 },
+          { ...shape({}, [square(40, [1, 0, 0])]), tt: 1 },
+          shape({}, [square(10, [0, 0, 1])]),
+        ],
+      },
+    ],
+    // From frame 5 on everything is in a picture of its own, in which there never was a matte.
+    layers: [{ ty: 0, refId: 'a', w: 100, h: 100, ip: 0, op: 10, st: 0, ks: {}, ef: [{ ty: 29, mn: 'ADBE Gaussian Blur 2', ef: [{ v: { a: 1, k: [{ t: 5, s: [0], i: { x: [0.8], y: [0.8] }, o: { x: [0.2], y: [0.2] } }, { t: 9, s: [20] }] } }, { v: { a: 0, k: 1 } }, { v: { a: 0, k: 0 } }] }] }],
+  },
+  'what comes just before the end is there at the end': { layers: [shape({}, [square(80, [1, 0, 0])], { op: 9.99 }), shape({}, [square(50, [0, 1, 0])])] },
+  'edges that are cut twice are as soft as in the engine': {
+    assets: [{ id: 'a', layers: [shape({}, [{ ty: 'gr', it: [{ ty: 'rc', p: { a: 0, k: [50, 2.5] }, s: { a: 0, k: [100, 5] }, r: { a: 0, k: 0 } }, { ty: 'fl', c: { a: 0, k: [1, 0, 0] }, o: { a: 0, k: 100 } }, { ty: 'tr' }] }])] }],
+    layers: Array.from({ length: 14 }, (_, i) => ({ ty: 0, refId: 'a', w: 100, h: 5, ip: 0, op: 10, st: 0, ks: { p: { a: 0, k: [0, i * 5.53 + 7.15] }, s: { a: 0, k: [100, 110.6] } } })),
+  },
+  'something tiny that is made large is in its place': {
+    layers: [shape({ p: { a: 0, k: [50, 50] }, s: { a: 1, k: [{ t: 0, s: [10000, 10000], i: { x: [0.8], y: [0.8] }, o: { x: [0.2], y: [0.2] } }, { t: 9, s: [20000, 20000] }] } }, [{ ty: 'gr', it: [{ ty: 'rc', p: { a: 0, k: [0.027, 0.018] }, s: { a: 0, k: [0.3, 0.3] }, r: { a: 0, k: 0 } }, { ty: 'fl', c: { a: 0, k: [1, 0, 0] }, o: { a: 0, k: 100 } }, { ty: 'tr', p: { a: 0, k: [0.012, -0.041] } }] }])],
+  },
+  'effects of the module for rare ones are there, as far as they are blurs and copies': {
+    layers: [
+      shape({ p: { a: 1, k: [{ t: 0, s: [0, 0], i: { x: [0.8], y: [0.8] }, o: { x: [0.2], y: [0.2] } }, { t: 9, s: [40, 0] }] } }, [square(30, [1, 0, 0])], { ef: [{ ty: 5, mn: 'ADBE Echo', ef: [-0.06, 3, 1, 0.6, 5].map((k) => ({ v: { a: 0, k } })) }] }),
+      shape({}, [square(60, [0, 0, 1])], { ef: [{ ty: 5, mn: 'ADBE Box Blur2', ef: [6, 2, 1, 0].map((k) => ({ v: { a: 0, k } })) }] }),
+    ],
+  },
+  'a rare effect that nobody can see does not matter': { layers: [shape({}, [square(50, [1, 0, 0])], { ef: [{ ty: 5, mn: 'ADBE Sharpen', ef: [{ v: { a: 0, k: 40 } }] }] })] },
+  'a wide line that goes a little over the start of its path is round there': {
+    layers: [
+      shape({}, [
+        {
+          ty: 'gr',
+          it: [
+            { ty: 'sh', ks: { a: 0, k: { c: false, v: [[10, 80], [10, 20], [90, 20], [90, 80]], i: [[0, 0], [0, 0], [0, 0], [0, 0]], o: [[0, 0], [0, 0], [0, 0], [0, 0]] } } },
+            { ty: 'tm', m: 1, o: { a: 0, k: 181 }, s: { a: 0, k: 0 }, e: { a: 0, k: 50 } },
+            { ty: 'st', lc: 2, lj: 2, w: { a: 0, k: 16 }, c: { a: 0, k: [0, 0, 1] }, o: { a: 0, k: 100 } },
+            { ty: 'tr' },
+          ],
+        },
+      ]),
+    ],
+  },
+})
+
 test('what is hard to compile looks as in the engine', async ({ browserName }) => {
   test.skip(browserName !== 'chromium', 'no browser takes part')
   for (const [name, it] of Object.entries(HARD)) {
@@ -368,6 +420,9 @@ test('what is hard to compile looks as in the engine', async ({ browserName }) =
     expect.soft(made.filmProblem, name).toBeUndefined()
     expect.soft(made.film?.facts.off, name).toBeLessThanOrEqual(1)
   }
+  const noise = shape({}, [square(50, [1, 0, 0])], { ef: [{ ty: 5, mn: 'ADBE Fractal Noise', ef: [{ v: { a: 0, k: 1 } }] }] })
+  const { filmProblem } = await convert(Buffer.from(JSON.stringify({ w: 100, h: 100, fr: 30, ip: 0, op: 10, layers: [noise] })), { film: true })
+  expect(filmProblem).toBe('it has a rare effect, which only the engine knows')
 })
 
 test('no file holds up a build: what takes too long is given up, and others go on', async ({ browserName }) => {
@@ -397,7 +452,7 @@ test('development shows what a build will, and a build says what became of each'
   writeFileSync(root + 'script.html', tag('id="hero"') + `<script type="module" src="./script.js"></script>`)
   writeFileSync(root + 'script.js', `document.querySelector('#hero').player.info?.warnings`)
   writeFileSync(root + 'theme.html', tag('render="canvas" theme="dark"'))
-  const { default: bloddie } = (await import('../dist/index.js' as string)) as typeof import('../src/index.ts')
+  const { default: bloddie } = await import('bloddie/vite')
   const server = await createServer({ root, configFile: false, logLevel: 'error', cacheDir: root + 'cache', server: { host: '127.0.0.1', port: 0, watch: null, ws: false, hmr: false }, plugins: [bloddie({ css: false })] })
   try {
     await server.listen()
@@ -439,7 +494,7 @@ test('a file that is to be heard gets the engine, and one that is not says that 
   }
   writeFileSync(root + 'script.js', `addEventListener('click', () => document.querySelector('#it').setAttribute('sound', ''))`)
   for (const name in pages) writeFileSync(`${root}${name}.html`, pages[name]!)
-  const { default: bloddie } = (await import('../dist/index.js' as string)) as typeof import('../src/index.ts')
+  const { default: bloddie } = await import('bloddie/vite')
   const said: string[] = []
   const say = (text: string) => void said.push(text)
   const customLogger = { ...createLogger('silent'), info: say, warn: say, warnOnce: say }
@@ -476,7 +531,7 @@ test('text in fonts of the project goes where the engine puts it, and slots keep
   writeFileSync(root + 'text.html', tag('text'))
   writeFileSync(root + 'live.html', tag('live', 'render="engine"'))
   writeFileSync(root + 'change.html', tag('text', 'id="it"') + `<script type="module">document.querySelector('#it').player.setSlot('size', { k: [1, 0] })</script>`)
-  const { default: bloddie } = (await import('../dist/index.js' as string)) as typeof import('../src/index.ts')
+  const { default: bloddie } = await import('bloddie/vite')
   const said: string[] = []
   const say = (text: string) => void said.push(text)
   const logger = { info: say, warn: say, warnOnce: say, error: () => {}, clearScreen: () => {}, hasErrorLogged: () => false, hasWarned: false }
@@ -554,7 +609,7 @@ test('themes and slots for colors need no engine, and look as with it', async ({
       writeFileSync(file, `<!doctype html><body style="margin:0"><bloddie-player src="./it.lottie" style="width:300px;height:300px" ${attributes} ${more}></bloddie-player>${after}`)
     }
   }
-  const { default: bloddie } = (await import('../dist/index.js' as string)) as typeof import('../src/index.ts')
+  const { default: bloddie } = await import('bloddie/vite')
   await build({ root, configFile: false, logLevel: 'silent', cacheDir: root + 'cache', build: { rollupOptions: { input } }, plugins: [bloddie({ css: false })] })
   const server = await preview({ root, configFile: false, logLevel: 'error', preview: { host: '127.0.0.1', port: 0 } })
   try {
@@ -590,8 +645,8 @@ test('themes and slots for colors need no engine, and look as with it', async ({
 
 test('imports can change colors where the code of the app says so, and nobody has to ask for it', async ({ page }, info) => {
   test.setTimeout(60_000)
-  const { default: bloddie } = (await import('../dist/index.js' as string)) as typeof import('../src/index.ts')
-  const app = (query: string, attributes: string, after = '') => `import { markup } from '@bloddie/vite/markup'\nimport it from './it.lottie?bloddie${query}'\n${query ? '' : `import 'bloddie/element'\n`}document.body.innerHTML = markup(it, { id: 'it', style: 'width:300px;height:300px'${attributes} })\n${after}`
+  const { default: bloddie } = await import('bloddie/vite')
+  const app = (query: string, attributes: string, after = '') => `import { markup } from 'bloddie/markup'\nimport it from './it.lottie?bloddie${query}'\n${query ? '' : `import 'bloddie/element'\n`}document.body.innerHTML = markup(it, { id: 'it', style: 'width:300px;height:300px'${attributes} })\n${after}`
   const ready = `document.querySelector('#it').addEventListener('ready', ({ target }) => target.player`
   const all: Record<string, [script: string, player: RegExp, same: string, html?: string]> = {
     sea: [app('', ''), /^engine/, 'sea'],
@@ -656,7 +711,7 @@ test('a file gets the engine for its state machine only where that plays', async
     itself: ['eager', 'autoplay loop', '', /^eager\.lottie: engine.*not compiled: the file starts with a state machine; not CSS: the file starts with a state machine/],
     refused: ['eager', 'autoplay loop state-machine="false"', '', /^eager\.lottie: CSS/],
   }
-  const { default: bloddie } = (await import('../dist/index.js' as string)) as typeof import('../src/index.ts')
+  const { default: bloddie } = await import('bloddie/vite')
   for (const [name, [file, attributes, after, says]] of Object.entries(pages)) {
     writeFileSync(root + 'index.html', `<!doctype html><body><bloddie-player src="./${file}.lottie" style="width:300px;height:300px" ${attributes}></bloddie-player>${after}`)
     const said: string[] = []

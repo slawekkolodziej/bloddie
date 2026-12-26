@@ -1,3 +1,3 @@
-import bloddie from '../dist/index.js'
+import bloddie from 'bloddie/vite'
 
 export default { base: './', build: { emptyOutDir: true }, plugins: [bloddie()] }
