@@ -1,7 +1,7 @@
 /** What `optimize` needs where there is one thread, and a memory that all requests share: Cloudflare Workers. */
 import { codecs } from './codecs.ts'
 import { convertHere } from './convert.ts'
-import type { Host } from './optimize.ts'
+import type { Host } from './optimizer.ts'
 
 /** Megabytes for the compiler. An isolate has 128 for all it does, and is ended when it takes more. */
 const MOST = 80

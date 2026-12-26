@@ -1,102 +1,61 @@
-/**
- * Makes an animation smaller: bytes in, bytes out. It knows no network, no files and no platform. What those have to bring is in `Host`: node.ts has
- * threads, and isolate.ts is for where there is only one.
- */
-import { deflateRawSync } from 'node:zlib'
-import { FORMAT } from '../../tiny/parts.ts'
-import { whole } from './beside.ts'
-import type { Job } from './codecs.ts'
-import type { Converted, ConvertOptions } from './convert.ts'
-import { ACTS } from './elements.ts'
-import { shrinker } from './images.ts'
+/** `optimize` for Node: in threads, so that a file can be given up, and that others go on meanwhile. */
+import { lookup } from 'node:dns'
+import { readFileSync } from 'node:fs'
+import { get } from 'node:https'
+import { BlockList, isIPv6, type LookupFunction } from 'node:net'
+import { Readable } from 'node:stream'
+import { convert } from './apart.ts'
+import { compiler } from './compiler.ts'
+import { handler, type OptimizerOptions } from './handler.ts'
+import { optimizer } from './optimizer.ts'
+import { pool } from './pool.ts'
 
-/**
- * `lottie` is what came in, JSON or an archive, with smaller images: every player takes it. `compiled` is for the players of Bloddie, and is a
- * `lottie` if it cannot be. `svg` is a picture of the first frame.
- */
-export type Format = 'lottie' | 'compiled' | 'svg'
-export const FORMATS: readonly Format[] = ['lottie', 'compiled', 'svg']
+export type { OptimizerOptions, Store } from './handler.ts'
+export { NotAnimation, type Format, type Optimize, type Optimized, type OptimizeOptions } from './optimizer.ts'
 
-export interface OptimizeOptions {
-  /** Default `lottie`. */
-  format?: Format
-  /** Finds the images, fonts and sounds that a JSON only refers to, by what it calls them. Without it they stay where they are. */
-  load?: (path: string) => Promise<Uint8Array | null | undefined> | Uint8Array | null | undefined
-  /** After so long the answer is the original. Where there are no threads nothing can stop what has begun, so there it is the platform that has to. Default 60. */
-  seconds?: number
+// Written out, as what packs functions looks for files that way.
+const files = {
+  webp: new URL('../dist/encode/webp.wasm', import.meta.url),
+  unwebp: new URL('../dist/encode/unwebp.wasm', import.meta.url),
+  png: new URL('../dist/encode/png.wasm', import.meta.url),
+  jpeg: new URL('../dist/encode/jpeg.wasm', import.meta.url),
 }
+let run: ReturnType<typeof pool> | undefined
+const encode: ReturnType<typeof pool> = (...job) =>
+  (run ??= pool(new URL('../dist/encode/encoder.js', import.meta.url), { precompile: compiler(), ...Object.fromEntries(Object.entries(files).map(([name, file]) => [name, new WebAssembly.Module(readFileSync(file))])) }))(...job)
 
-export interface Optimized {
-  data: Uint8Array
-  /** For `Content-Type`. */
-  type: string
-  /** For a name, with the dot. */
-  extension: string
-  format: Format
-  /** Why it is not what was asked for, or not all of it. */
-  problem?: string
-  /** Another time that may be different: there was too little time. */
-  temporary?: true
-}
+export const optimize = optimizer({ convert, encode })
 
-/** What is not the same everywhere. */
-export interface Host {
-  /** Fails after `most` milliseconds, if it can. */
-  convert(source: Uint8Array, options: ConvertOptions, most: number): Promise<Converted>
-  encode(job: Job, millions: number): Promise<Uint8Array>
-}
+/** Addresses that are not on the internet: IANA's lists of those for special use. */
+const special = new BlockList()
+for (const [net, bits] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.0.2.0', 24], ['192.88.99.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['198.51.100.0', 24], ['203.0.113.0', 24], ['224.0.0.0', 3]] as const) special.addSubnet(net, bits, 'ipv4')
+// All that is on the internet begins with 2 or 3. Of that, some stand for an address of the older kind, or for an example.
+const global = new BlockList()
+global.addSubnet('2000::', 3, 'ipv6')
+for (const [net, bits] of [['2001::', 23], ['2001:db8::', 32], ['2002::', 16], ['3fff::', 20]] as const) special.addSubnet(net, bits, 'ipv6')
 
-/** That these bytes are no animation. All other problems are ours. */
-export class NotAnimation extends Error {}
+export const isPublic = (address: string) => (isIPv6(address) ? global.check(address, 'ipv6') && !special.check(address, 'ipv6') : !special.check(address, 'ipv4'))
 
-/** Of WebP. */
-const QUALITY = 90
+/** Looks up a name, and fails if one of its addresses is not on the internet. The connection then goes to these, so no second answer can be another one. */
+const guarded: LookupFunction = (host, options, done) =>
+  lookup(host, { ...options, all: true }, (error, all) => {
+    const bad = all?.find(({ address }) => !isPublic(address))
+    if (error || bad || !all[0]) return done(error ?? new Error('not on the internet'), '', 0)
+    if (options.all) done(null, all)
+    else done(null, all[0].address, all[0].family)
+  })
 
-const isArchive = (data: Uint8Array) => data[0] === 0x50 && data[1] === 0x4b
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : `${error}`)
+/** As `fetch`, for what reach.ts needs. That of Node cannot be told where to connect. */
+const guardedFetch = (url: string, { headers, signal }: { headers: Record<string, string>; signal: AbortSignal }) =>
+  new Promise<Response>((resolve, reject) => {
+    get(url, { headers: { ...headers, 'accept-encoding': 'gzip, br', 'user-agent': 'bloddie' }, signal, lookup: guarded, agent: false }, (answer) => {
+      const status = answer.statusCode!
+      const pick = (name: string) => [answer.headers[name] ?? []].flat().slice(0, 1).map((value) => [name, value] as [string, string])
+      const coding = { gzip: 'gzip', br: 'brotli' }[`${answer.headers['content-encoding']}`] as 'gzip' | undefined
+      const body = Readable.toWeb(answer) as ReadableStream<Uint8Array<ArrayBuffer>>
+      resolve(new Response([204, 304].includes(status) ? null : coding ? body.pipeThrough(new DecompressionStream(coding)) : body, { status, headers: pick('location') }))
+    }).on('error', reject)
+  })
 
-export type Optimize = (source: Uint8Array | ArrayBuffer, options?: OptimizeOptions) => Promise<Optimized>
-
-/** Fails with `NotAnimation` for all that is none, and for an `svg` that cannot be. */
-export const optimizer = (host: Host): Optimize => async (bytes, { format = 'lottie', load, seconds = 60 } = {}) => {
-  const source = ArrayBuffer.isView(bytes) ? Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength) : Buffer.from(bytes)
-  const end = Date.now() + seconds * 1000
-  const convert = (data: Uint8Array, options: ConvertOptions = {}) => host.convert(data, options, Math.max(1, end - Date.now()))
-  const archive = isArchive(source)
-  const asIs = (data: Uint8Array): Optimized => ({ data, format: 'lottie', ...(archive ? { type: 'application/zip', extension: '.lottie' } : { type: 'application/json', extension: '.json' }) })
-
-  // Nothing of what is not an animation gets out, whatever fails after that.
-  await convert(source).catch((error) => Promise.reject(new NotAnimation(messageOf(error))))
-  const problems: string[] = []
-  const late = () => Date.now() > end - 100
-  const failed = (what: string, error: unknown) => void problems.push(`${what}: ${late() ? 'it takes too long' : messageOf(error)}`)
-
-  const { slim, shrink, paint } = shrinker(QUALITY, { encode: host.encode, lossy: 'lossy-webp', kept: (_, make) => make() })
-  const near = new Map<string, Promise<Buffer | undefined>>()
-  const find = (path: string) => {
-    if (!near.has(path)) near.set(path, (async () => load!(path))().then((data) => (data ? shrink(Buffer.from(data)) : undefined), () => undefined))
-    return near.get(path)!
-  }
-  const small = await slim(source).then((it) => it.source, (error) => (failed('images stay as they are', error), source))
-  const finish = (made: Optimized): Optimized => ({ ...made, ...(problems.length && { problem: problems.join('; ') }), ...(problems.length && late() && { temporary: true }) })
-
-  if (format === 'svg') {
-    const { still, stillProblem } = await convert(small, { still: { frame: 'first', loop: true }, ...(load && { load: find }) })
-    if (!still?.svg) throw new Error(stillProblem ?? 'it starts empty')
-    return finish({ data: Buffer.from(still.svg), type: 'image/svg+xml', extension: '.svg', format })
-  }
-  if (format === 'compiled') {
-    try {
-      const { film, filmProblem } = await convert(small, { film: true, slots: true, format: FORMAT, paint, ...(load && { load: find }) })
-      const problem = film?.facts.acts ? ACTS : filmProblem
-      if (!problem) return finish({ data: deflateRawSync(film!.data, { level: 9 }), type: 'application/octet-stream', extension: '.bin', format })
-      problems.push(`not compiled: ${problem}`)
-    } catch (error) {
-      failed('not compiled', error)
-    }
-  }
-  if (archive || !load) return finish(asIs(small))
-  const { data, problems: missing } = await whole(small, find, true)
-  problems.push(...missing.map((problem) => `it ${problem}`))
-  return finish(asIs(data))
-}
+/** Gives a `(Request) => Promise<Response>` that makes animations smaller. */
+export const createOptimizer = (options: OptimizerOptions) => handler(options, { optimize, fetch: guardedFetch, shares: true })
