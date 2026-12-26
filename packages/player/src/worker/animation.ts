@@ -369,7 +369,8 @@ export class Animation implements Paced {
     if (pose) this.tick(0)
     // The canvas may still show an older frame outside of what a fresh one covers.
     if (fresh || pose) engine.rect.set([0, 0, this.width, this.height])
-    if (changed && !this.resized) this.#moved = performance.now()
+    // A new size changes all of it, moving or not. Until its cost is known that has to count, or it would get a new size with every frame.
+    if (changed && !(this.resized && this.cost)) this.#moved = performance.now()
     if (changed || fresh) {
       const [x, y, w, h] = engine.rect as unknown as [number, number, number, number]
       const [a, b, c, d] = this.#owed ?? [x, y, 0, 0]

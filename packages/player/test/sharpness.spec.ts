@@ -77,6 +77,19 @@ test('a larger canvas begins with 2 megapixels, and has all of them as soon as t
   expect(new Set(still.sizes.slice(3).flat())).toEqual(new Set([`${large}x${large}`]))
 })
 
+test('a larger canvas that comes later begins the same way, and gets smaller where that is too much', async () => {
+  const large = 2200
+  // The worker has been there for a second, as with the second animation of a page or a slow download.
+  const later = () => new Map<number, Step[]>([[seconds(1), [add(1, moving(), { autoplay: true }, large)]]])
+  const side = (sizes: string[][], second: number) => +sizes[seconds(second)]![0]!.split('x')[0]!
+  const fast = await run(true, seconds(3), later(), { cost: (_, pixels) => pixels / 1e6 })
+  const first = +fast.sizes.slice(seconds(1)).flat().find((size) => +size.split('x')[0]! > 1)!.split('x')[0]!
+  expect(first ** 2).toBeLessThan(2_100_000)
+  expect(side(fast.sizes, 2.5)).toBe(large)
+  const slow = await run(true, seconds(6), later(), { cost: (_, pixels) => pixels / 4e4 })
+  expect(side(slow.sizes, 5.9) ** 2).toBeLessThan(1_500_000)
+})
+
 test('keeps all pixels where the device keeps up, for single dear frames, and where it is told to', async () => {
   let n = 0
   for (const [cost, options] of [[dear(12), {}], [() => (++n % 60 ? 5 : 30), {}], [dear(25), { adaptiveResolution: false }]] as const) {
