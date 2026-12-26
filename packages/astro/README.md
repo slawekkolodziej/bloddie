@@ -60,7 +60,7 @@ Do you use React, Vue or Svelte in your islands? Use their component as well. Th
 ```jsx
 // Hero.jsx
 import { Bloddie } from 'bloddie/react' // or bloddie/vue, bloddie/svelte
-import hero from './hero.json?bloddie&render=raster'
+import hero from './hero.json?bloddie'
 
 export const Hero = () => <Bloddie src={hero} autoplay loop />
 ```
@@ -69,17 +69,25 @@ export const Hero = () => <Bloddie src={hero} autoplay loop />
 <Hero client:load />
 ```
 
-In islands, server islands and pages rendered on demand, the build does **not** choose by itself yet. You choose with the import:
+The build compiles the files of your islands by itself. It decides for each page. If something on a page needs the full engine, all islands of that page use the engine, and the report tells you why.
+
+If your site has an adapter, the build doesn't know all pages, so islands and pages on demand use the full engine. Add `&render=raster` there to get compiled files.
+
+The build does not choose CSS for islands. If no script controls the animation, add `&render=css`. It is the smallest choice.
+
+To force what plays an animation, add `render` to the import:
 
 | Import | What you get |
 |---|---|
-| `./hero.json?bloddie&render=raster` | A compiled file. Start with this one. |
-| `./hero.json?bloddie&render=css` | CSS, without a player. Use it if no script controls the animation. |
-| `./hero.json?bloddie` | The full engine. |
+| `./hero.json?bloddie` | A compiled file if possible. If not, the full engine. |
+| `./hero.json?bloddie&render=css` | CSS, without a player. |
+| `./hero.json?bloddie&render=raster` | Always a compiled file. |
+| `./hero.json?bloddie&render=engine` | The full engine. |
 
-- A page can only have one player. If a page has compiled imports and another animation needs the full engine, the build stops and tells you why.
+- If you force CSS or a compiled file and that is not possible, the build stops and tells you why.
+- A page can only have one player. If an import forces a compiled file and another animation on the page needs the full engine, the build stops.
 - On pages rendered on demand, the build can't check this. Look for errors in the browser console.
-- If you use `segment`, `direction` or `still`, also write them into the import: `./hero.json?bloddie&segment=10,60&render=raster`.
+- If you use `segment`, `direction` or `still`, also write them into the import: `./hero.json?bloddie&segment=10,60`.
 - If the sounds of an animation are files next to it, add `&sound` to the import.
 
 The [Vite plugin](../vite#react-vue-and-svelte) has more about imports. The [player's README](../player#react-vue-and-svelte) explains props, events and refs.

@@ -181,7 +181,7 @@ Do you still need a URL as `src`? Then add this line once, in code that runs in 
 import 'bloddie/element'
 ```
 
-Don't combine this line with compiled imports (`?bloddie&render=raster`). A page can only have one player, and the build stops with an error.
+With this line, all imports use the full engine. A page can only have one player. If an import forces a compiled file (`render=raster`), the build stops with an error.
 
 ## Change colors
 

@@ -37,7 +37,7 @@ const SCRIPT = /\.[mc]?[jt]sx?$/
 export type App = Awaited<ReturnType<typeof scan>>
 
 /** `resolves`: how imports of animations are resolved. */
-export async function scan(host: Host, resolves: (build: Build) => void, isOurs: (id: string) => boolean) {
+export async function scan(host: Host, resolves: (build: Build) => void, isOurs: (id: string) => boolean, auto: boolean) {
   const { root } = host
   const code = new Map<string, string>(host.stdin === undefined ? [] : [['<stdin>', text(host.stdin)]])
   const stubs: Plugin = {
@@ -56,7 +56,7 @@ export async function scan(host: Host, resolves: (build: Build) => void, isOurs:
     said: (starts: string[]) =>
       follow(starts, {
         at: (key) => (/^[\w-]{2,}:/.test(key) && !QUERY.test(key) ? key : resolve(root, key.replace(/^bloddie:/, ''))),
-        isOurs,
+        isOurs, auto,
         name: (path) => slashes(relative(root, path)),
         read: async (key) => ({
           code: code.get(key) ?? (SCRIPT.test(key) ? await readFile(resolve(root, key), 'utf8').catch(() => '') : ''),

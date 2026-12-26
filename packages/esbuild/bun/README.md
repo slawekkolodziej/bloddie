@@ -81,14 +81,14 @@ Use the component together with the plugin:
 ```jsx
 // Hero.jsx
 import { Bloddie } from 'bloddie/react'
-import hero from './hero.json?bloddie&render=raster'
+import hero from './hero.json?bloddie'
 
 export const Hero = () => <Bloddie src={hero} autoplay loop />
 ```
 
 For Vue and Svelte, import `Bloddie` from `bloddie/vue` or `bloddie/svelte`. They need their own plugin next to this one. We tested `unplugin-vue/bun` and `bun-plugin-svelte`.
 
-In an import, you choose the version yourself. [The README for esbuild](..#set-it-up) has a list. It also explains TypeScript, and `markup()` for all other frameworks.
+The build also chooses what plays an import. [The README for esbuild](..#set-it-up) says how to choose yourself. It also explains TypeScript, and `markup()` for all other frameworks.
 
 ## Rive files
 

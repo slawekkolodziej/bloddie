@@ -1,22 +1,26 @@
 /** Puts animations into HTML and into modules. What a bundler does differently is in `Page`. */
 import { readFileSync } from 'node:fs'
 import { basename } from 'node:path'
-import { attributesNeed, colorsOf, FULL, plan, plays, RIV_FULL, rivPlayer, rivPlays, rivRuntime, runtime, scriptNeeds, stiffness, type Compiled } from './compiled.ts'
+import { appNeeds, attributesNeed, colorsOf, FULL, OTHER, plan, plays, RIV_FULL, rivPlayer, rivPlays, rivRuntime, runtime, scriptNeeds, stiffness, type Compiled } from './compiled.ts'
 import type { Colors, Riv } from './convert.ts'
 import { ACTS, asksToCompile, isActed, wantsSound, write, type Attributes, type Backend } from './elements.ts'
 import { picture, type BuiltAnimation } from './markup.ts'
 import { base, css } from './styles.ts'
 import { dataUri, kb, type Prepared } from './prepare.ts'
-import { compiledImport, conflict, machineOf, mention, placeOf, rivImport, type Said } from './scripts.ts'
+import { autoImport, compiledImport, conflict, machineOf, mention, placeOf, rivImport, type Auto, type Said } from './scripts.ts'
+import type { Whole } from './beside.ts'
 import { moduleUrls } from '../../player/src/worker/modules.ts'
 import { hurry, isRestful } from './early.ts'
 import { attributesOf, isLocal, isRivFile, SRC, TAG } from './attributes.ts'
+import { writtenFor } from './auto.ts'
 import { FIXED, SILENT, type Choices } from './choice.ts'
 import { SOUND } from './css.ts'
 import { textIn, type FontUse } from './fonts.ts'
 
 /** Adds a file to the output and tells its URL. */
 export type Put = (name: string, data: Uint8Array | string) => string
+
+type Known = (src: string) => boolean
 
 export interface Page {
   /** The file of an animation, by what its tag says. */
@@ -37,6 +41,8 @@ export interface Page {
   rivApp?: string
   /** The page has the styles of the pictures already. */
   styled?: boolean
+  /** Where scripts import what they show: whether a server has written the tag with this URL for them. */
+  known?: Known | undefined
 }
 
 /** In the file already. */
@@ -86,10 +92,19 @@ const HEARD = 'data-heard'
 const RIV = /\sdata-riv="([\w-]+)(\/near)?"/
 /** By which packages/rive knows them. */
 export const RIVB = 'rivb'
-/** What the players in a page are, where those of `optimize()` may be any, also those that `markup()` has written on a server. A .riv file that the build does not know is for `bloddie/riv`. */
-const players = (html: string) => (html.match(/<bloddie-player\b[^>]*/g) ?? []).map((tag) => (/\sdata-css(?![\w-])/.test(tag) ? 'css' : /\sdata-optimized\b/.test(tag) ? 'engine' : RIV.test(tag) || /\ssrc="?([^"\s]*\.rivb?|data:application\/x-rivb)\b/.test(tag) ? 'riv' : COMPILED.test(tag) || /\ssrc="?([^"\s]*\.bin|data:application\/octet-stream)\b/.test(tag) ? 'compiled' : 'engine'))
+/**
+ * What the players in a page are, where those of `optimize()` may be any, also those that `markup()` has written on a server. Scripts tell more about `known` ones than their text.
+ * A .riv file that the build does not know is for `bloddie/riv`.
+ */
+const players = (html: string, known?: Known) =>
+  ((known ? html.replace(/(<script\b[^>]*>)[^]*?<\/script>/gi, '$1') : html).match(/<bloddie-player\b[^>]*/g) ?? []).map((tag) =>
+    /\sdata-css(?![\w-])/.test(tag) ? 'css'
+    : /\sdata-optimized\b/.test(tag) ? 'engine'
+    : RIV.test(tag) || /\ssrc="?([^"\s]*\.rivb?|data:application\/x-rivb)\b/.test(tag) ? 'riv'
+    : known?.(attributesOf(tag).src ?? '') ? 'known'
+    : COMPILED.test(tag) || /\ssrc="?([^"\s]*\.bin|data:application\/octet-stream)\b/.test(tag) ? 'compiled' : 'engine')
 /** Whether something in a page needs the live player. */
-export const needsElement = (html: string) => players(html).includes('engine')
+export const needsElement = (html: string, known?: Known) => players(html, known).includes('engine')
 
 /**
  * Decides what becomes of the animations in some pages, and marks their tags. There is one player for all that is not
@@ -98,6 +113,8 @@ export const needsElement = (html: string) => players(html).includes('engine')
 export async function mark(htmls: string[], page: Page, choices: Choices): Promise<string[]> {
   let known: Said | undefined
   const said = async () => (known ??= await page.said())
+  /** Whether the page has imports that do not say what plays them, and nobody knows yet: its tags get the same. */
+  const open = !!page.put && (await said()).auto.length > 0
   const all: (Tag & { no: string | undefined })[][] = []
   for (const html of htmls) {
     let left = choices.page
@@ -115,7 +132,9 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
     all.push(here)
   }
 
-  const strangers = htmls.some((html, i) => players(html).filter((it) => it === 'engine').length > all[i]!.length)
+  const some = all.flat().filter(({ no }) => no !== undefined)
+  const mine = page.known ?? (some.length || players(htmls.join('')).includes('engine') ? writtenFor(await said(), !!page.put) : undefined)
+  const strangers = htmls.some((html, i) => players(html, mine).filter((it) => it === 'engine').length > all[i]!.length)
   const heard = async (attributes: Attributes) => wantsSound(attributes) || colorsOf(await said(), attributes).about.some(({ code }) => /\bsound\b/.test(code))
   /** What plays some of them together. Scripts can only be known where something is compiled. */
   async function choose(rest: Tag[]) {
@@ -149,7 +168,8 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
     const free = await Promise.all(each.map(async ({ film, attributes }) => !!film && (await ways(attributes))))
     const size = (it: (typeof each)[number], form: 'film' | 'program') => (form === 'film' ? it.film : it.riv.program)?.data.length ?? 0
     const sum = (form: 'film' | 'program') => each.reduce((sum, it) => sum + size(it, form), 0)
-    const compiles = choices.render !== 'engine' && !(await said()).engine.length && !others.some(({ attributes }) => attributes.render === 'engine')
+    // Imports that do not say what plays them may still get the engine, which knows no .riv files.
+    const compiles = choices.render !== 'engine' && !open && !(await said()).engine.length && !others.some(({ attributes }) => attributes.render === 'engine')
     const alone = !others.length && !(await said()).compiled.length
     // With both players there anyway, the smaller file is the better one.
     const films = each.filter((it, i) => free[i] && compiles && (alone ? free.every(Boolean) && sum('film') <= sum('program') + SMALLER : size(it, 'film') <= size(it, 'program')))
@@ -160,12 +180,17 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
     return { rest, rivs: each.filter((it) => !films.includes(it)) }
   }
 
-  const { rest, rivs } = await sorted(all.flat().filter(({ no }) => no !== undefined))
+  const { rest, rivs } = await sorted(some)
   const { imports, colors, needs, made } = await choose(rest)
   const problem = imports.length && conflict(await said())
   if (problem) throw new Error(problem)
   if (imports.length && made?.backend === 'engine') {
     throw new Error(`A page can only have one player. ${imports[0]!.who}, but the animations in the HTML of that page need the engine: ${made.reasons[0] ?? (await needs())}. Remove "render=${imports[0]!.backend}" from the import to use the engine for all.`)
+  }
+
+  if (open) {
+    const why = made?.backend === 'engine' ? ((await needs()) ?? made.reasons.find((why) => why.includes(OTHER)) ?? `${choices.name(rest[0]!.path)}${OTHER}${made.reasons[0]}`) : strangers ? await needs() : appNeeds(await said())
+    if (why) choices.auto.object(why)
   }
 
   // Their player is another one, which does not mind that of the others.
@@ -187,10 +212,10 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
 
   const together = page.whole && choices.shared.size > 0
   let player = made && made.backend !== 'engine' ? `${made.backend}/${made.build}` : undefined
-  if (player && made?.backend !== 'engine' && (imports.length || together)) {
+  if (player && made?.backend !== 'engine' && (open || imports.length || together)) {
     rest.forEach(({ path, attributes }, i) => choices.share(path, asksToCompile(attributes) ? (attributes.render as Backend) : (choices.render as Backend), colors[i]))
     // A development server knows no last import.
-    player = page.put ? 'app/app' : `${made!.backend}/${FULL[made!.backend as Backend]}`
+    player = open ? 'auto/auto' : page.put ? 'app/app' : `${made!.backend}/${FULL[made!.backend as Backend]}`
   }
 
   const loud = await Promise.all(rest.map(async ({ attributes, it }) => !player && it.sounds && (await heard(attributes))))
@@ -198,7 +223,7 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
   const live = await Promise.all(rest.map(({ path }, i) => (player || !page.put ? undefined : choices.live(path, loud[i]!))))
 
   rest.forEach(({ path, it, attributes, no }, i) => {
-    let how: string | undefined
+    let how: string | (() => string) | undefined
     const fonts = made?.compiled[i]?.fonts
     if (made?.backend === 'engine') {
       // Who asks for the engine knows why.
@@ -209,7 +234,11 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
       how = `${compiledFor(backend, it, compiled[i]!)}${notes[i] ? `; not for canvas: ${notes[i]}` : ''}`
       if (notes[i] && attributes.render === 'canvas') choices.warn(path, `can't use "canvas" and uses "raster" instead: ${notes[i]}`)
     }
-    if (live[i]?.note) how = (how ?? `engine, ${it.report}`).replace(it.report, () => it.report + live[i]!.note)
+    if (open && player) {
+      const made = how as string
+      how = () => (choices.auto.why() ? `engine, ${it.report}; not compiled: ${choices.auto.why()}` : made)
+    }
+    if (live[i]?.note) how = ((how as string | undefined) ?? `engine, ${it.report}`).replace(it.report, () => it.report + live[i]!.note)
     if (choices.forced(attributes)) choices.warn(path, `can't become CSS: ${no}`)
     // The engine has none of those that were found.
     choices.tell(path, it, no, how, made?.backend === 'engine' ? fonts?.filter(({ path }) => !path) : fonts)
@@ -286,8 +315,10 @@ export async function fill(html: string, page: Page, choices: Choices) {
       tag = written(match[0].replace(RIV, near ? ' data-css' : ''), animation, attributes)
       if (near) tag = tag.replace(' src=', ' data-rivb=')
     } else {
-      const [, backend, build, open] = COMPILED.exec(match[0]) ?? []
-      const app = backend === 'app' ? choices.app()! : undefined
+      const [, kind, build, open] = COMPILED.exec(match[0]) ?? []
+      // By now it is known.
+      const backend = kind === 'auto' && choices.auto.why() ? undefined : kind
+      const app = backend === 'app' || backend === 'auto' ? choices.app()! : undefined
       const files = backend && runtime(app?.build ?? build!)
       const animation: BuiltAnimation = { src: attributes.src!, width: it.width, height: it.height }
       if (files) {
@@ -296,7 +327,7 @@ export async function fill(html: string, page: Page, choices: Choices) {
         if (app && !plays(app.build, film)) throw new Error(`The player of this page can't play ${choices.name(path)}. The build chose it for the animations that scripts import. Also import this file in a script, with "?bloddie&render=${app.backend}${film.facts.slots ? '&slots' : ''}".`)
         animation.src = page.put?.(it.name + '.bin', data) ?? `data:application/octet-stream;base64,${Buffer.from(data).toString('base64')}`
         // It finds the other two by its own tag; see packages/tiny/src/page.ts.
-        start = app && page.app ? `<script type="module" src="${page.app}"></script>` : `<script type="module" src="${ours(files.page)}" data-bloddie data-worker-url="${ours(files.worker)}" data-wasm-url="${ours(files.wasm)}"></script>`
+        start = backend === 'auto' ? '' : app && page.app ? `<script type="module" src="${page.app}"></script>` : `<script type="module" src="${ours(files.page)}" data-bloddie data-worker-url="${ours(files.worker)}" data-wasm-url="${ours(files.wasm)}"></script>`
       } else if (page.put) animation.src = page.put(it.name + it.extension, (await choices.live(path, HEARD in attributes)).data)
       const still = files ? it.still : live(it)
       Object.assign(animation, stillFor({ ...it, still }, attributes))
@@ -325,7 +356,7 @@ export function intoHead(html: string, what: string) {
 }
 
 /** Why an import without a wish is not CSS. */
-export const ASK = 'add "&render=css" to the import for CSS, or "&render=raster" for a compiled file'
+export const ASK = 'add "&render=css" to the import for CSS'
 
 /** The same where that would not help. */
 const ACTS_RIV = 'a state machine controls it'
@@ -333,19 +364,29 @@ const ACTS_RIV = 'a state machine controls it'
 /** What the report says about an import whose sounds are files of their own. */
 const ASK_SOUND = ', without the sound files next to it (add "&sound" to the import)'
 
+/** What the report says about an import that the engine plays, or whatever the build has chosen. */
+export function played(choices: Choices, it: Prepared, live: Whole, auto?: Pick<Auto, 'path' | 'colors'>) {
+  const { made, note = '' } = auto ? choices.auto.of(auto.path, auto.colors) : {}
+  return made ? compiledFor(choices.app()!.backend, it, made, !!made.film!.facts.slots && choices.isOpen()) : `engine, ${it.report}${live.note}${live.silent ? ASK_SOUND : ''}${note}`
+}
+
 /**
  * `import hero from './hero.json?bloddie'`: what the module exports. `src` is missing where there is nothing to put.
- * With `backend` the module also has to start the player for compiled files; `engine` takes that of the engine instead.
+ * With `backend` the module also has to start the player for compiled files; `engine` takes that of the engine instead. `auto`: the
+ * build decides later which of them it is, see auto.ts, and this module is the same for both.
  */
 export async function imported(path: string, query: string, choices: Choices, put?: Put, engine = false) {
   const attributes: Attributes = Object.fromEntries(new URLSearchParams(query))
   // Who imports it may do anything with it, so CSS has to be asked for. How it plays is up to `markup()`.
   const wanted = choices.forced(attributes)
   const it = await choices.get(path, wanted ? { ...attributes, autoplay: '' } : { ...attributes, render: 'engine' })
+  // Without a player, visitors would only ever see its first picture.
+  if (wanted && !it.elements) throw new Error(`${choices.name(path)} can't become CSS: ${it.elementsProblem}.${it.riv?.problem ? '' : ' Remove "render=css" from its import, and the build chooses what plays it.'}`)
   const all: BuiltAnimation = { src: '', width: it.width, height: it.height }
   let backend: Backend | undefined
   let how: (() => string) | undefined
   let fonts: FontUse[] | undefined
+  const auto = !choices.auto.free || engine ? undefined : autoImport(`${path}?${query}`)
   if (asksToCompile(attributes) && !isRivFile(path)) {
     const { colors } = compiledImport(`${path}?${query}`)!
     const made = await choices.open(path, colors)
@@ -363,11 +404,10 @@ export async function imported(path: string, query: string, choices: Choices, pu
       all.src = put?.(it.name + '.bin', film.data) ?? `data:application/octet-stream;base64,${Buffer.from(film.data).toString('base64')}`
     }
   }
-  const riv = it.elements ? undefined : rivImport(`${path}?${query}`)
-  if (isRivFile(path) && !it.elements) {
+  const riv = rivImport(`${path}?${query}`)
+  if (riv) {
     const { program, ...made } = (await choices.compile(path, machineOf(attributes))).riv ?? { acts: false, problem: it.riv?.problem }
-    const problem = made.problem ?? (riv ? undefined : it.elementsProblem)
-    if (!program || !riv) throw new Error(`${choices.name(path)} can't ${riv ? 'be played' : 'become CSS'}: ${problem}.${riv || !program ? '' : ' Remove "render=css" from the import to use the .riv player.'}`)
+    if (!program) throw new Error(`${choices.name(path)} can't be played: ${made.problem}.`)
     choices.shareRiv(riv)
     how = () => programFor(it, { ...made, program })
     all.src = put?.(`${it.name}.${RIVB}`, program.data) ?? `data:application/x-${RIVB};base64,${Buffer.from(program.data).toString('base64')}`
@@ -380,16 +420,16 @@ export async function imported(path: string, query: string, choices: Choices, pu
       const live = await choices.live(path, wantsSound(attributes))
       all.src = put?.(it.name + it.extension, live.data) ?? ''
       if (it.sounds && !live.silent) all.sound = true
-      how = () => `engine, ${it.report}${live.note}${live.silent ? ASK_SOUND : ''}`
+      how = () => played(choices, it, live, auto)
     } else if (!riv && put && !backend) all.src = put(it.name + it.extension, it.data)
-    const still = backend || riv ? it.still : live(it)
+    // With a font of the project it is what a compiled file looks like, if that is what plays.
+    const still = backend || riv || auto ? it.still : live(it)
     if (still) {
       all.stillFrame = still.frame
       all.still = put && still.size > choices.limits.inline ? put(it.name + '.svg', still.svg) : dataUri(still.svg)
     }
   }
-  const no = wanted ? (it.elements ? undefined : it.elementsProblem) : backend ? `you asked for ${backend}` : riv && it.riv?.acts ? ACTS_RIV : ASK
-  if (wanted && no) choices.warn(path, `can't become CSS: ${no}`)
+  const no = wanted ? undefined : backend ? `you asked for ${backend}` : riv && it.riv?.acts ? ACTS_RIV : ASK
   choices.tell(path, it, no, how, fonts, !!backend)
-  return { all, backend, riv: !!riv }
+  return { all, backend, auto: !!auto, riv: !!riv }
 }

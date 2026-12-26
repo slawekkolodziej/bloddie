@@ -76,7 +76,8 @@ for (const name of names) {
         await expect.poll(() => kinds(page)).toEqual([['door', 'riv']])
         await is(page, '#door', RED)
         await page.getByRole('button').click()
-        await expect.poll(() => kinds(page)).toEqual([['door', 'riv'], ['line', 'engine'], ['slide', 'css'], ['idle', 'riv']])
+        // What plays an import that does not say it is up to all others of the app, or of the page in Astro.
+        await expect.poll(() => kinds(page)).toEqual([['door', 'riv'], ['line', expect.stringMatching(/compiled|engine/)], ['slide', 'css'], ['idle', 'riv']])
         await page.locator('#door').click()
         await is(page, '#door', GREEN)
         expect(wrong).toEqual([])
@@ -204,7 +205,7 @@ for (const name of names) {
         'idle.riv: CSS, 0.2 KB -> 0.2 KB in the page, 1 elements, no player',
         'idle.riv: compiled for the .riv player with its state machine, 0.2 KB -> 0.2 KB, still 0.2 KB; not CSS: a state machine controls it',
         'slide.riv: CSS, 0.1 KB -> 0.2 KB in the page, 1 elements, no player',
-        'slide.riv: compiled for the .riv player, 0.1 KB -> 0.2 KB, still 0.2 KB; not CSS: add "&render=css" to the import for CSS, or "&render=raster" for a compiled file',
+        'slide.riv: compiled for the .riv player, 0.1 KB -> 0.2 KB, still 0.2 KB; not CSS: add "&render=css" to the import for CSS',
       ])
       expect(lines).toEqual([
         'door.riv: compiled for the .riv player with its state machine, 0.2 KB -> 0.3 KB, still 0.2 KB; not CSS: a state machine controls it',

@@ -1,6 +1,7 @@
 /** What can become of an animation, by itself, and what a build says about it. Knows no bundler and no page. */
 import { readFileSync } from 'node:fs'
 import { relative } from 'node:path'
+import { autos } from './auto.ts'
 import { ask, atEnd, canAsk, isEditable, session, type Offer, type Terminal } from './ask.ts'
 import { CSS, forced, refusal as refused, tooMuch, type CssLimits } from './css.ts'
 import { asksTooMuch, compile, FULL, opens, RIV_FULL, rivPlayer, together } from './compiled.ts'
@@ -227,6 +228,17 @@ export function choices(options: BloddieOptions, host: () => Host) {
     return (app = { backend, build: full ? FULL[backend] : build })
   }
 
+  /** For a page with a player of its own: forgets what the others share, until somebody calls the answer. */
+  function aside() {
+    const [all, known] = [[...shared], app]
+    shared.clear()
+    return () => {
+      shared.clear()
+      for (const [key, it] of all) shared.set(key, it)
+      app = known
+    }
+  }
+
   /** The same for .riv files, whose programs have a player of their own: what scripts import, and tags on pages with those. */
   const rivs = new Map<string, RivImport>()
   let rivApp: string | undefined
@@ -244,5 +256,8 @@ export function choices(options: BloddieOptions, host: () => Host) {
   /** How to get the fonts that a file lacks. */
   const lacking = (file: string, fonts: FontUse[] = []) => missingFonts(fonts.map((use) => ({ ...use, name: name(file) })), place())
 
-  return { limits, lacking, rivs, shareRiv, settleRiv, rivApp: () => rivApp, share, shared, loose, settle, open, isOpen, save, saveAtEnd, app: () => app, page: css.page, render: options.render ?? 'raster', name, forced, ahead, get, live, compile: compiled, objection, tell, warn, report }
+  /** What plays imports that do not say it. */
+  const auto = autos({ render: options.render ?? 'raster', name, get, open, letter: (path, fonts) => void letters.push(...fonts.map((use) => ({ ...use, name: name(path), file: path }))) })
+
+  return { auto, aside, limits, lacking, rivs, shareRiv, settleRiv, rivApp: () => rivApp, share, shared, loose, settle, open, isOpen, save, saveAtEnd, app: () => app, page: css.page, render: options.render ?? 'raster', name, forced, ahead, get, live, compile: compiled, objection, tell, warn, report }
 }

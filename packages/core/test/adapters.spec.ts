@@ -6,7 +6,7 @@ import { expect, test, type Page } from '@playwright/test'
 import sharp from 'sharp'
 import { TWO } from '../src/element.ts'
 import { adapters, photo, poster } from './adapters.ts'
-import { ALBUM, broken, canvas, cases, hot, painted } from './cases.ts'
+import { ALBUM, broken, canvas, cases, free, halfBroken, hot, NO_CSS, painted, stray } from './cases.ts'
 import { follow, kinds, look, middle, watch } from './page.ts'
 import { drip, serve } from './serve.ts'
 import type { Made } from './setup.ts'
@@ -72,6 +72,8 @@ for (const name of names) {
       })
 
       test('an import gives scripts the same', async ({ page }) => {
+        // This one has compiled files, but the next brings the engine itself.
+        if (mode === 'dev') await open(page, 'late')
         const { wrong } = watch(page)
         await open(page, 'imports')
         await expect.poll(() => kinds(page)).toEqual([['line', 'engine'], ['orbit', 'css']])
@@ -279,6 +281,91 @@ for (const name of names) {
       }
     })
 
+    for (const [i, [what, { app, becomes, ids, says }]] of Object.entries(free).entries()) test(`an import that does not say what plays it gets what works, with ${what}`, async ({ page, browserName }) => {
+      test.skip(browserName !== 'chromium', 'what differs between browsers is tested above')
+      test.setTimeout(60_000)
+      const { folder, said } = await adapters[name]!({ page: app }, `free-${name}-${i}`).build()
+      for (const it of says) expect(said).toMatch(it)
+      const host = await serve(folder)
+      const { wrong, wasm } = watch(page)
+      await page.goto(host.url + path(name, 'page'))
+      // Next to a player for everything only the files that it asks for tell more.
+      const both = ids.includes('optimized')
+      const expected = ids.map((id) => [id, id === 'door' ? 'riv' : both && id === 'line' ? 'engine' : becomes])
+      await expect.poll(() => kinds(page)).toEqual(expected)
+      if (both) expect(wasm().filter((url) => /engine/.test(url))).toEqual([])
+      else if (becomes === 'compiled') expect(new Set(wasm()).size).toBe(ids.includes('door') ? 2 : 1)
+      await expect(page.locator('div:has(>#line)')).toHaveAttribute('title', 'true')
+      if (ids.includes('door')) {
+        // As a server writes it: the element is there before its player.
+        const src = await page.locator('#line').getAttribute('src')
+        await page.route(page.url(), async (route) => {
+          const response = await route.fetch()
+          return route.fulfill({ response, body: (await response.text()).replace(/(<body[^>]*>)/, `$1<bloddie-player id="written" src="${src}" width="200" height="200" style="width:200px"></bloddie-player>`) })
+        })
+        await page.reload()
+        await expect.poll(() => kinds(page)).toEqual([['written', 'compiled'], ...expected])
+      }
+      expect(wrong).toEqual([])
+      host.close()
+    })
+
+    test('development tells about a URL that a build may not play, and what to add', async ({ browser, browserName }) => {
+      test.skip(browserName !== 'chromium', 'needs no other browser')
+      test.setTimeout(60_000)
+      for (const [i, more] of ['', `import 'bloddie/element'\n`].entries()) {
+        const page = await browser.newPage()
+        const { wrong } = watch(page)
+        const { url, close } = await adapters[name]!({ page: stray(more) }, `stray-${name}-${i}`).dev()
+        try {
+          await page.goto(url + path(name, 'page'))
+          // esbuild knows no development, so there it is as in every build.
+          const same = name === 'esbuild' && !more
+          await expect.poll(() => kinds(page), { timeout: 20_000 }).toEqual([['stray', same ? 'nothing' : 'engine']])
+          await page.waitForTimeout(1500)
+          const told = [same ? expect.stringMatching(/This player only plays compiled files, so it can't play a new src/) : expect.stringMatching(/^bloddie: \S*later plays in development, but may not play in a build\. .* add this line to your app: import 'bloddie\/element'$/)]
+          expect(wrong).toEqual(more ? [] : told)
+        } finally {
+          await page.close()
+          await close()
+        }
+      }
+      const { folder } = made(name)
+      for (const file of readdirSync(folder, { recursive: true, encoding: 'utf8' })) if (file.endsWith('.js')) expect(readFileSync(join(folder, file), 'utf8')).not.toContain('plays in development')
+    })
+
+    if (['vite', 'rspack', 'webpack'].includes(name)) test('a build that watches decides again what plays imports that do not say it', async ({ page, browserName }) => {
+      test.skip(browserName !== 'chromium', 'needs no other browser')
+      test.setTimeout(60_000)
+      const app = free.nothing!.app
+      const adapter = adapters[name]!({ page: app }, `watch-${name}`)
+      const watching = await adapter.watch!()
+      try {
+        await watching.next()
+        const host = await serve(watching.folder)
+        const shows = async (becomes: string) => {
+          await page.goto(host.url + path(name, 'page'))
+          await expect.poll(() => kinds(page)).toEqual([['tag', becomes], ['line', becomes], ['orbit', becomes]])
+        }
+        await shows('compiled')
+        const later = readFileSync(`${adapter.files}later.js`, 'utf8')
+        const edit = async (text: string) => {
+          // Not in the moment in which the last one was read.
+          await page.waitForTimeout(1200)
+          const next = watching.next()
+          writeFileSync(`${adapter.files}later.js`, text)
+          await next
+        }
+        await edit(`import 'bloddie/element'\n${later}`)
+        await shows('engine')
+        await edit(later)
+        await shows('compiled')
+        host.close()
+      } finally {
+        await watching.close()
+      }
+    })
+
     test('an edited animation shows without a reload by hand', async ({ page, browserName }) => {
       test.skip(browserName !== 'chromium', 'Playwright\'s Firefox does not survive the socket')
       test.skip(name === 'bun' && !canWatch(), 'Bun cannot poll, and this machine has no watchers for files left')
@@ -311,6 +398,24 @@ for (const name of names) {
         await expect.poll(async () => (await shown())[0] ?? css, { timeout: 15_000 }).not.toBe(css)
         await expect.poll(() => kinds(page).catch(() => [])).toEqual(all)
         expect(wrong).toEqual([])
+      } finally {
+        await server.close()
+        delete process.env.NODE_ENV
+      }
+    })
+
+    test('in development, an import that cannot be CSS is an error in its module, and the rest plays', async ({ page, browserName }) => {
+      test.skip(browserName !== 'chromium' || name === 'webpack-html', 'as above')
+      test.skip(['esbuild', 'bun'].includes(name), 'there the whole build fails, or the page')
+      test.setTimeout(60_000)
+      process.env.NODE_ENV = 'development'
+      const server = await adapters[name]!({ page: halfBroken }, `half-${name}`).dev(true)
+      try {
+        const { wrong } = watch(page)
+        await page.goto(server.url + path(name, 'page'))
+        await expect.poll(() => kinds(page).catch(() => []), { timeout: 20_000 }).toEqual([['line', 'engine']])
+        // Vite shows it over the page, and the others throw it.
+        await expect.poll(async () => [...wrong, await page.evaluate(() => document.querySelector('vite-error-overlay')?.shadowRoot?.textContent)].join('\n').replace(/\s+/g, ' ')).toMatch(NO_CSS)
       } finally {
         await server.close()
         delete process.env.NODE_ENV

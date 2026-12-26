@@ -29,23 +29,24 @@ Then import an animation, and put it into the page:
 ```js
 // main.js
 import { markup } from 'bloddie/markup'
-import hero from './hero.json?bloddie&render=raster'
+import hero from './hero.json?bloddie'
 
 document.querySelector('#hero').innerHTML = markup(hero, { autoplay: true, loop: true })
 ```
 
 The import also loads the player. You don't need another script. The build tells you what became of each animation.
 
-You choose the version with the import:
+The build chooses the smallest player that surely works. It compiles your animations if nothing in your app needs the full engine. To choose yourself, add `render`:
 
 | Import | What you get |
 |---|---|
-| `./hero.json?bloddie&render=raster` | A compiled file and a small player. Start with this one. |
+| `./hero.json?bloddie` | What the build chooses. Start with this one. |
+| `./hero.json?bloddie&render=raster` | A compiled file and a small player. If that isn't possible, the build stops and tells you why. |
 | `./hero.json?bloddie&render=canvas` | A compiled file for [a smaller player](../vite#save-more-kilobytes-with-canvas). |
 | `./hero.json?bloddie&render=css` | CSS, without a player. Use it if no script controls the animation. |
-| `./hero.json?bloddie` | The full engine. |
+| `./hero.json?bloddie&render=engine` | The full engine. |
 
-If a file can't be compiled, the build stops and tells you why. Remove `render=raster` then.
+If your app also plays URLs that only exist at run time, for example from a CMS, add `import 'bloddie/element'`. Then the full engine plays all of them.
 
 `.lottie` files work, too. Add `&sound` if visitors should hear the animation, or `&theme=dark` for one of its themes. Put them before `render`.
 
@@ -56,7 +57,7 @@ Use the component together with the plugin:
 ```jsx
 // Hero.jsx
 import { Bloddie } from 'bloddie/react'
-import hero from './hero.json?bloddie&render=raster'
+import hero from './hero.json?bloddie'
 
 export const Hero = () => <Bloddie src={hero} autoplay loop />
 ```
@@ -75,7 +76,7 @@ esbuild doesn't read HTML files. So a `<bloddie-player>` tag in a page stays as 
 ```js
 // page.js, for the build with platform: 'node'
 import { markup } from 'bloddie/markup'
-import hero from './hero.json?bloddie&render=raster'
+import hero from './hero.json?bloddie'
 
 export const html = `<!doctype html>
 <style>bloddie-player, bloddie-player > img { display: block; width: 100%; height: auto }</style>
@@ -83,7 +84,7 @@ ${markup(hero, { autoplay: true, loop: true })}
 <script type="module" src="/main.js"></script>`
 ```
 
-The script for browsers has to import the same animation, because only that import loads the player: `import './hero.json?bloddie&render=raster'`. With `render=css` you don't need it.
+The script for browsers has to import the same animation, because only that import loads the player: `import './hero.json?bloddie'`. With `render=css` you don't need it.
 
 ## Rive files
 
@@ -91,12 +92,12 @@ The plugin also plays some Rive files (`.riv`). Import them like a Lottie file: 
 
 ## Options
 
-`bloddie()` takes [the options of the Vite plugin](../vite#options-of-the-plugin). For example, `bloddie({ images: false })` doesn't make images smaller. The options `css` and `render` have no effect here, because they are for tags in HTML.
+`bloddie()` takes [the options of the Vite plugin](../vite#options-of-the-plugin). For example, `bloddie({ images: false })` doesn't make images smaller. The option `css` has no effect here, because it is for tags in HTML.
 
 ## What doesn't work
 
 - **Tags in HTML files** stay as they are. [Do this instead](#animations-in-html).
-- **Your other plugins run twice in each build, if you import a compiled animation or a `.riv` file.** The first time, this plugin reads your whole app to choose the player. This makes the build slower. It also matters if another plugin does more than change your code. For example, a plugin that writes files or counts modules in `onLoad` does so twice. What it does in `onEnd` happens only once.
+- **Your other plugins run twice in each build, if you import an animation.** The first time, this plugin reads your whole app to choose the player. This makes the build slower. It also matters if another plugin does more than change your code. For example, a plugin that writes files or counts modules in `onLoad` does so twice. What it does in `onEnd` happens only once.
 
 ## Details
 

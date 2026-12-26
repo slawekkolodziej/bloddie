@@ -4,7 +4,7 @@ import { dirname, join, relative } from 'node:path'
 import { isRivFile, TAG } from '../../core/src/attributes.ts'
 import type { Choices } from '../../core/src/choice.ts'
 import { fill, intoHead, mark, needsElement, type Page } from '../../core/src/pages.ts'
-import { codeOf, conflict, slashes, withPage, type Said } from '../../core/src/scripts.ts'
+import { codeOf, slashes, withPage, type Said } from '../../core/src/scripts.ts'
 import { rewrite, type Output } from './host.ts'
 import { APP, ELEMENT, RIV_APP, type Pages, type Shared } from './plugin.ts'
 
@@ -42,25 +42,25 @@ export function pages({ host, files, choices, report }: Shared): Pages {
     objection: (attributes, it, left) => (choices.forced(attributes) ? choices.objection(attributes, it, left) : LATER),
   }
   /** With a .riv file, as their player then is that of scripts, which Bun bundles. */
-  const later: Said = { scripts: [], element: false, engine: [LATER], compiled: [], rivs: [{ path: '' }] }
+  const later: Said = { scripts: [], element: false, engine: [LATER], compiled: [], auto: [], rivs: [{ path: '' }] }
 
   return {
     async look(app) {
       known.clear()
-      const code: string[] = []
-      for (const [path, starts] of app.pages) {
+      return Promise.all([...app.pages].map(async ([path, starts]) => {
         const html = readFileSync(path, 'utf8')
         const said = await app.said(starts)
-        const problem = conflict(said)
-        if (problem) throw new Error(problem)
-        for (const { path, backend, colors } of said.compiled) choices.share(path, backend, colors, true)
-        said.rivs.forEach(choices.shareRiv)
-        const page = pageOf(path, html, said)
-        code.push(codeOf(await page.said()))
-        const [marked] = await mark([html], page, choices)
-        known.set(path, { marked: marked!, element: said.element })
-      }
-      return code
+        return {
+          said,
+          ask: () => mark([html], pageOf(path, html, said), { ...choices, tell() {}, warn() {} }),
+          async mark(said) {
+            const page = pageOf(path, html, said)
+            const [marked] = await mark([html], page, choices)
+            known.set(path, { marked: marked!, element: said.element })
+            return codeOf(await page.said())
+          },
+        }
+      }))
     },
 
     setup(build, ready) {

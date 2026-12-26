@@ -23,6 +23,7 @@ If you add a feature, first add a page for it to `test/cases.ts`.
 | `src/elements.ts`, `src/markup.ts` | Write the elements for CSS, and the HTML that a page has before any script has run. They also run on servers. |
 | `src/choice.ts` | Decides what an animation can become by itself, and writes the report. |
 | `src/compiled.ts` | Decides whether the animations of a page can be compiled, and for which player. Has the cache. |
+| `src/auto.ts` | Decides for a whole app whether imports with `?bloddie` alone are compiled or use the engine. |
 | `src/scripts.ts` | Finds out what the scripts of a page may do to its animations, and which players they bring. |
 | `src/pages.ts` | Decides for a page (`mark`), writes into it (`fill`), and writes what an import exports. |
 | `src/styles.ts` | The styles that are the same for all animations. |
@@ -41,4 +42,5 @@ If you add a feature, first add a page for it to `test/cases.ts`.
 
 - Create a `Page`. It says how to find a file, how to add one to the output, what the code of a page's scripts is, and which URLs the files of the player have.
 - Add `bloddie/element` to a page if `needsElement` says so. A compiled animation brings its player by itself.
+- For imports with `?bloddie` alone, call `choices.auto.decide()` with the scripts of all entries. Then `choices.auto.settled()` gives you these scripts with the answer in them.
 - For compiled imports, call `choices.settle()` when all modules are known. Only after that, say where the files of their player are.

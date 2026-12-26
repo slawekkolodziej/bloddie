@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs'
 import { isRivFile, QUERY } from './attributes.ts'
 import type { Colors } from './convert.ts'
-import type { Backend } from './elements.ts'
+import { wantsSound, type Attributes, type Backend } from './elements.ts'
 
 /** What the scripts and handlers in a page say, without those in files. */
 export const inline = (html: string) =>
@@ -40,9 +40,15 @@ export interface Said {
   engine: string[]
   /** Who brings compiled files, and with them their player. */
   compiled: { path: string; backend: Backend; colors: Colors; who: string }[]
+  /** Who brings files without a word about what is to play them, where that is up to the build. */
+  auto: Auto[]
+  /** The same, once that is decided. */
+  settled?: Auto[]
   /** Which .riv files they bring, and with them their own player. */
   rivs: RivImport[]
 }
+
+export interface Auto { path: string; colors: Colors; attributes: Attributes; who: string }
 
 /** Windows writes paths with the others, and bundlers there sometimes. */
 export const slashes = (path: string) => path.replaceAll('\\', '/')
@@ -57,8 +63,12 @@ interface Modules<T> {
   name(path: string): string
   /** Packages that a bundler keeps elsewhere. */
   isLibrary?(id: string): boolean
+  /** Whether imports that do not say what plays them get what is lightest. Else they bring the engine. */
+  auto?: boolean
 }
 
+/** Modules that the plugins of this package make up. */
+const OWN = /^\0(virtual:|\/@)?bloddie[-:/]/
 const PACKAGE = /^.*[\\/](?=node_modules[\\/])/
 
 /** An animation that is imported for compiled files, and what is to draw it. `slots` insists on colors that can change, where the build cannot see who does it. */
@@ -69,7 +79,15 @@ export function compiledImport(id: string) {
   return render === 'raster' || render === 'canvas' ? { path, backend: render as Backend, colors: { ...(theme && { theme }), ...(all.has('slots') && { slots: true }) } as Colors } : undefined
 }
 
-/** Whether an import is for the engine, and brings it: all that ask for nothing else. */
+/** An import that says nothing about what is to play it. Sound takes the engine. */
+export function autoImport(id: string) {
+  const [path, query] = id.split('?') as [string, string?]
+  const all = new URLSearchParams(query)
+  const theme = all.get('theme')
+  return QUERY.test(id) && !isRivFile(path) && !all.has('render') && !wantsSound({ sound: all.get('sound') ?? undefined }) ? { path, colors: (theme ? { theme } : {}) as Colors, attributes: Object.fromEntries(all) as Attributes } : undefined
+}
+
+/** Whether an import is for the engine, and brings it: all that ask for nothing else, unless the build chooses for those that say nothing. */
 export const bringsEngine = (id: string) => QUERY.test(id) && !isRivFile(id.split('?')[0]!) && !compiledImport(id) && !/[?&]render=css\b/.test(id)
 
 /** Which state machine of a .riv file attributes ask for: one with a name, or none. */
@@ -85,12 +103,14 @@ export function rivImport(id: string): RivImport | undefined {
 }
 
 /** Reads some modules, and all that they import. */
-export async function follow<T>(starts: Iterable<T>, { at, read, isOurs, name, isLibrary }: Modules<T>): Promise<Said> {
-  const all: Said = { scripts: [], element: false, engine: [], compiled: [], rivs: [] }
+export async function follow<T>(starts: Iterable<T>, { at, read, isOurs, name, isLibrary, auto }: Modules<T>): Promise<Said> {
+  const all: Said = { scripts: [], element: false, engine: [], compiled: [], auto: [], rivs: [] }
   const seen = new Map<T, Script | undefined>()
   const walk = async (it: T, from: string): Promise<Script | undefined> => {
     const id = at(it)
-    if (seen.has(it) || id[0] === '\0') return seen.get(it)
+    // What other plugins make up may bring the whole app. Our own wait for what is found here.
+    const made = id[0] === '\0'
+    if (seen.has(it) || (made && (!auto || OWN.test(id)))) return seen.get(it)
     seen.set(it, undefined)
     const path = id.split('?')[0]!
     if (QUERY.test(id)) {
@@ -98,7 +118,9 @@ export async function follow<T>(starts: Iterable<T>, { at, read, isOurs, name, i
       const riv = rivImport(id)
       if (riv) all.rivs.push(riv)
       const who = `${from} imports ${name(path)}`
-      if (compiled) all.compiled.push({ ...compiled, who: `${who} with "render=${compiled.backend}"` })
+      const free = auto && autoImport(id)
+      if (free) all.auto.push({ ...free, who })
+      else if (compiled) all.compiled.push({ ...compiled, who: `${who} with "render=${compiled.backend}"` })
       else if (bringsEngine(id)) {
         all.element = true
         all.engine.push(who)
@@ -114,8 +136,8 @@ export async function follow<T>(starts: Iterable<T>, { at, read, isOurs, name, i
     }
     if (isOurs(id)) return
     const { code, imports } = await read(it)
-    const library = PACKAGE.test(path) || !!isLibrary?.(id)
-    const script: Script = { name: path ? slashes(PACKAGE.test(path) ? path.replace(PACKAGE, '') : name(path)) : from, code: silent(code ?? ''), library, imports: [], source: () => readFileSync(path, 'utf8') }
+    const library = made || PACKAGE.test(path) || !!isLibrary?.(id)
+    const script: Script = { name: made ? path.slice(1) : path ? slashes(PACKAGE.test(path) ? path.replace(PACKAGE, '') : name(path)) : from, code: silent(code ?? ''), library, imports: [], source: () => (made ? (code ?? '') : readFileSync(path, 'utf8')) }
     seen.set(it, script)
     all.scripts.push(script)
     for (const next of imports) {
@@ -134,8 +156,11 @@ export function withPage(said: Said, name: string, html: string, files: { name: 
   return { ...said, scripts: [...said.scripts, ...loose, { name: slashes(name), code: silent(inline(html)), imports: [...said.scripts, ...loose], source: () => html }] }
 }
 
-/** The code that may be about compiled imports. Nobody can tell which it means, but packages would have to know the player. */
-export const codeOf = ({ scripts }: Pick<Said, 'scripts'>) => scripts.filter(({ library, code }) => !library || /bloddie/i.test(code)).map(({ code }) => code).join('\n')
+/** A word about the player, and not the name of a folder in a path, as Rollup writes them into packages. */
+const KNOWS = /(?<!\/)bloddie|node_modules\/bloddie/i
+/** The scripts that may be about compiled imports. Nobody can tell which they mean, but packages would have to know the player. */
+export const ownScripts = ({ scripts }: Pick<Said, 'scripts'>) => scripts.filter(({ library, code }) => !library || KNOWS.test(code))
+export const codeOf = (said: Pick<Said, 'scripts'>) => ownScripts(said).map(({ code }) => code).join('\n')
 
 /** Why some scripts cannot be on one page. */
 export function conflict({ engine, compiled }: Said) {

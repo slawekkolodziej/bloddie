@@ -8,10 +8,10 @@ import type { AstroConfig, AstroIntegration } from 'astro'
 import { choices, type BloddieOptions, type Choices } from '../../core/src/choice.ts'
 import { ASK } from '../../core/src/pages.ts'
 import { isRivFile } from '../../core/src/attributes.ts'
-import { compiledImport, follow, rivImport, slashes, type Said } from '../../core/src/scripts.ts'
+import { autoImport, compiledImport, follow, rivImport, slashes } from '../../core/src/scripts.ts'
 import { APP, appIn, ELEMENT, graph, imports, playerFolder, RIV_APP } from '../../core/src/vite.ts'
 import type { Backend } from '../../core/src/elements.ts'
-import { finish } from './finish.ts'
+import { finish, type Site } from './finish.ts'
 import { SOURCE } from './source.ts'
 
 export type { BloddieOptions, CssLimits } from '../../core/src/choice.ts'
@@ -36,9 +36,13 @@ export default function bloddie(given: BloddieOptions = {}): AstroIntegration {
   let warn = console.warn
   let say = console.info
   /** Tells what the scripts of a page say, by its HTML. */
-  let said: (html: string) => Promise<Said> = () => Promise.reject(new Error('The scripts are not built'))
+  let said: Site['said'] = () => {
+    throw new Error('The scripts are not built')
+  }
   /** The script that starts the player for compiled imports, if it is one alone. */
   let app: string | undefined
+  /** The one that starts the engine, for islands. */
+  let live: string | undefined
   let rivApp: string | undefined
   /** Imports that finished pages can have compiled. */
   const others = new Set<string>()
@@ -100,7 +104,10 @@ export default function bloddie(given: BloddieOptions = {}): AstroIntegration {
                   if (id === `\0${COMPONENT}`) return onServer ? `import ${JSON.stringify(optimizes ? 'bloddie/optimized' : APP)}` : 'export {}'
                 },
                 async moduleParsed({ id }) {
-                  if (id !== `\0${APP}` || this.environment.name !== 'client') return
+                  if (this.environment.name !== 'client') return
+                  // Its pages may need the engine, and only they bring it.
+                  if (all.auto.free && autoImport(id)) this.emitFile({ type: 'chunk', id: element, name: 'bloddie-engine' })
+                  if (id !== `\0${APP}`) return
                   // Astro has made the pages' own side by now.
                   for (const path of others) if ((await all.compile(path)).film) all.share(path, all.render as Backend, {}, true)
                   // For components and scripts, so that a page with both does not get it twice.
@@ -109,15 +116,20 @@ export default function bloddie(given: BloddieOptions = {}): AstroIntegration {
                 generateBundle(_, bundle) {
                   if (this.environment.name !== 'client') return
                   app = appIn(bundle)
+                  live = Object.values(bundle).find((it) => it.type === 'chunk' && it.facadeModuleId === element)?.fileName
                   rivApp = appIn(bundle, RIV_APP)
                   // Later nobody knows them any more.
                   const known = new Map([...this.getModuleIds()].map((id) => [id, this.getModuleInfo(id)!]))
-                  const modules = graph({ getModuleInfo: (id) => known.get(id) ?? null }, root, [own, player])
-                  const starts = Object.values(bundle).flatMap((it) => (it.type === 'chunk' ? [{ file: basename(it.fileName), code: plain(it.code), ids: [it.facadeModuleId ?? [], it.moduleIds].flat() }] : []))
+                  const modules = graph({ getModuleInfo: (id) => known.get(id) ?? null }, root, [own, player], all.auto.free)
+                  // Vite takes out what would only bring styles.
+                  const starts = Object.values(bundle).flatMap((it) => (it.type === 'chunk' ? [{ file: basename(it.fileName), code: plain(it.code).replace(/^(import"[^"]*";)+/, ''), ids: [it.facadeModuleId ?? [], it.moduleIds].flat() }] : []))
                   said = (html) => {
                     // Astro writes small ones into the page.
                     const written = plain(html)
-                    return follow(starts.flatMap(({ file, code, ids }) => (html.includes(file) || (code && written.includes(code)) ? ids : [])), modules)
+                    const found = starts.filter(({ file, code }) => html.includes(file) || (code && written.includes(code)))
+                    // Their modules tell more than what is left of them.
+                    const rest = html.replace(/(<script\b[^>]*>)([^]*?)(?=<\/script>)/gi, (whole, tag: string, text: string) => (text && found.some(({ code }) => code === plain(text)) ? tag : whole))
+                    return { scripts: follow(found.flatMap(({ ids }) => ids), modules), rest }
                   }
                 },
               },
@@ -129,6 +141,8 @@ export default function bloddie(given: BloddieOptions = {}): AstroIntegration {
 
       'astro:config:done'({ config: done, logger }) {
         config = done
+        // Only finished pages can tell what they need. With an adapter a server may make some.
+        all.auto.free &&= building && !done.adapter
         root = slashes(fileURLToPath(done.root))
         warn = (text) => logger.warn(text)
         say = (text) => logger.info(text)
@@ -139,7 +153,7 @@ export default function bloddie(given: BloddieOptions = {}): AstroIntegration {
       },
 
       async 'astro:build:done'({ dir, logger }) {
-        const seen = await finish({ config, root, folder: fileURLToPath(dir), player, app, rivApp, said, choices: all, warn })
+        const seen = await finish({ config, root, folder: fileURLToPath(dir), player, app, live, rivApp, said, choices: all, warn })
         for (const [path, it, no, ...more] of told) {
           if (no !== ASK) all.tell(path, it, no, ...more)
           else if (!seen.has(path)) all.tell(path, it, 'no prerendered page uses it. For islands and pages on demand, add "&render=css" to the import')

@@ -182,21 +182,100 @@ export const painted: Case = { script: `${asks('inked', 'raster')}\nimport('./pa
 
 const raster = `import line from './line.json?bloddie&render=raster'\nconsole.log(line)`
 /** Sites that no build may finish, and what it says. */
+const shows = (id: string, file = id, query = '') => `import { markup } from 'MARKUP'
+import ${id} from './${file}.json?bloddie${query}'
+const div = document.createElement('div')
+div.innerHTML = markup(${id}, { id: '${id}', autoplay: true, loop: true })
+div.style.width = '200px'
+document.body.append(div)
+// Whoever wants the file gets it, whatever plays it here.
+${query ? '' : `fetch(${id}.src).then((it) => it.json()).then(({ layers }) => (div.title = layers.length > 0))`}`
+const noCss = `import odd from './odd.json?bloddie&render=css'\nconsole.log(odd)`
+export const NO_CSS = /odd\.json can't become CSS: \w.* Remove "render=css" from its import, and the build chooses/
+/** The same while somebody works on it. The rest of the page has to go on. */
+export const halfBroken: Case = { script: `${shows('line')}\nimport('./later.js')`, modules: { later: noCss }, items: [] }
 export const broken: Record<string, [Case, RegExp]> = {
   'an import that cannot be compiled': [{ script: `import odd from './odd.json?bloddie&render=raster'\nconsole.log(odd)`, items: [] }, /odd\.json can't be compiled: \w.* Remove "render=raster" from its import/],
+  'an import that cannot be CSS': [{ script: noCss, items: [] }, NO_CSS],
   'a .riv file that nothing can play': [{ script: `import words from './words.riv?bloddie'\nconsole.log(words)`, items: [] }, /words\.riv can't be played: it has text, which Bloddie can't play yet\./],
-  'a state machine as CSS': [{ script: `import door from './door.riv?bloddie&render=css'\nconsole.log(door)`, items: [] }, /door\.riv can't become CSS: a state machine controls it\. Remove "render=css" from the import/],
+  'a state machine as CSS': [{ script: `import door from './door.riv?bloddie&render=css'\nconsole.log(door)`, items: [] }, /door\.riv can't become CSS: a state machine controls it\. Remove "render=css" from its import/],
   'a script that changes more than a color': [{ ...painted, modules: { paint: paint('size', '20') } }, /inked\.json is imported as a compiled file, but a script changes its slot "size", and compiled files can only change solid colors that are not animated\. Remove "render=raster" from the import/],
   'a compiled import, and one for the engine in a later chunk': [
-    { script: `${raster}\nimport('./later.js')`, modules: { later: `import orbit from './orbit.json?bloddie'\nconsole.log(orbit)` }, items: [] },
+    { script: `${raster}\nimport('./later.js')`, modules: { later: `import orbit from './orbit.json?bloddie&render=engine'\nconsole.log(orbit)` }, items: [] },
     /A page can only have one player\. .*line\.json with "render=raster", but \S*later\.js imports \S*orbit\.json, which needs the engine/,
   ],
   "a compiled import, and the player's own class": [
     { script: `${raster}\nimport('./later.js')`, modules: { later: `import { Player } from 'bloddie'\nconsole.log(new Player(document.createElement('canvas'), { src: '/a.json' }))` }, items: [] },
     /A page can only have one player\. .*line\.json with "render=raster", but \S*later\.js imports the player, which needs the engine/,
   ],
+  'a compiled import, and one that needs the engine without having said so': [
+    { script: `${raster}\nimport odd from './odd.json?bloddie'\nconsole.log(odd)`, items: [] },
+    /A page can only have one player\. .*line\.json with "render=raster", but \S*index\.js imports \S*odd\.json, which needs the engine: \w/,
+  ],
   'a compiled import, and a tag that needs the engine': [{ script: raster, items: [item('orbit', 'engine', { id: 'tag', render: 'engine' })] }, /A page can only have one player\. .*line\.json with "render=raster", but the animations in the HTML .*: you asked for engine/],
 }
+
+/** What becomes of it is up to the build, also where a script has to import it: see `asks` in adapters.ts. */
+const beside = [item('line', 'engine', { id: 'tag' })]
+/** Apps whose imports do not say what plays them, by what makes a difference, and what the report has to say. */
+export const free: Record<string, { app: Case; becomes: 'compiled' | 'engine'; ids: string[]; says: RegExp[] }> = {
+  nothing: {
+    app: { script: `${shows('line')}\nimport('./later.js')`, modules: { later: shows('orbit') }, items: beside }, becomes: 'compiled', ids: ['tag', 'line', 'orbit'],
+    says: [/line\.json: compiled for raster, .*; not CSS: add "&render=css"/, /orbit\.json: compiled for raster/],
+  },
+  // It has a player of its own, and what a script does with its state machine says nothing about the others.
+  'a .riv file that comes first': {
+    app: {
+      script: `import { markup } from 'MARKUP'
+import door from './door.riv?bloddie'
+const div = document.createElement('div')
+div.innerHTML = markup(door, { id: 'door', autoplay: true })
+document.body.append(div)
+div.firstChild.player.stateMachineSetInput('open', true)
+import('./later.js')`,
+      modules: { later: shows('line') }, items: [],
+    },
+    becomes: 'compiled', ids: ['door', 'line'], says: [/line\.json: compiled for raster/, /door\.riv: /],
+  },
+  'an import that asks to be compiled': {
+    app: { script: `${shows('line')}\nimport('./later.js')`, modules: { later: shows('orbit', 'orbit', '&render=raster') }, items: [] }, becomes: 'compiled', ids: ['line', 'orbit'],
+    says: [/line\.json: compiled for raster/, /orbit\.json: compiled for raster/],
+  },
+  // It brings a player for everything, before or after the one for imports.
+  ...Object.fromEntries(['first', 'later'].map((when) => [`the player for what optimize() gives, which comes ${when}`, {
+    app: {
+      script: `${when === 'first' ? `import 'bloddie/optimized'\n` : ''}${shows('line')}\nimport('./later.js')`,
+      modules: { later: `${when === 'first' ? '' : `import 'bloddie/optimized'\n`}import { markup } from 'MARKUP'
+const div = document.createElement('div')
+div.innerHTML = markup(${JSON.stringify({ src: OPTIMIZED, width: 100, height: 100 })}, { id: 'optimized', autoplay: true, loop: true })
+document.body.append(div)` }, items: [],
+    },
+    becomes: 'compiled' as const, ids: ['line', 'optimized'], says: [/line\.json: compiled for raster/],
+  }])),
+  "the player's own element in a later chunk": {
+    app: { script: `${shows('line')}\nimport('./later.js')`, modules: { later: `import 'bloddie/element'\n${shows('orbit')}` }, items: beside }, becomes: 'engine', ids: ['tag', 'line', 'orbit'],
+    says: [/line\.json: engine, .*; not compiled: a script needs the engine: \S*later\.js imports the player; not CSS/],
+  },
+  'a file that cannot be compiled': {
+    app: { script: `${shows('line')}\n${shows('odd').replace(/^.*\n/, '').replaceAll('div', 'other')}`, items: beside }, becomes: 'engine', ids: ['tag', 'line', 'odd'],
+    says: [/odd\.json: engine, .*; not compiled: \w/, /line\.json: engine, .*; not compiled: \S*odd\.json in the same app needs the engine: \w/],
+  },
+  'a tag that needs the engine': {
+    app: { script: shows('line'), items: [item('orbit', 'engine', { id: 'tag', render: 'engine' })] }, becomes: 'engine', ids: ['tag', 'line'],
+    says: [/line\.json: engine, .*; not compiled: (\S*orbit\.json on the same page needs the engine: you asked for engine|a script needs the engine: \S*page\.js imports orbit\.json)/],
+  },
+}
+
+/** A URL that only exists once the script runs. The engine of a development server plays it, but the player that a build may choose does not know it. */
+export const stray = (more = ''): Case => ({
+  script: `${more}import { markup } from 'MARKUP'
+import line from './line.json?bloddie'
+const at = document.createElement('astro-island')
+const src = line.src + (line.src.includes('?') ? '&' : '?') + 'later'
+at.innerHTML = markup({ src, width: 200, height: 200 }, { id: 'stray', autoplay: true, style: 'width:200px' })
+document.body.append(at)`,
+  items: [],
+})
 
 export const attributesText = (attributes: Record<string, string>) => Object.entries(attributes).map(([name, value]) => (value ? ` ${name}="${value}"` : ` ${name}`)).join('')
 

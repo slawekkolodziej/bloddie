@@ -103,10 +103,18 @@ export interface Case {
 }
 
 const imports = (first: string, second: string) => `import first from './line.json?bloddie${first}'\nimport second from './orbit.json?bloddie${second}'\nexport const sources = { first, second }, size = {}`
+/** What an app may have that only the engine can play, next to imports that do not say what plays them. */
+export const needy: Record<string, { sources: string; says: RegExp }> = {
+  'a URL': { sources: `import first from './line.json?bloddie'\nexport const sources = { first, second: './orbit.json' }, size = { width: 200, height: 200 }`, says: /for a URL that may be an animation \(sources\.js:2/ },
+  'a state machine': { sources: `${imports('', '')}\nexport const more = { stateMachine: 'button' }`, says: /for a state machine/ },
+  'another src': { sources: `${imports('', '')}\nexport const change = (it) => (it.src = second.src)`, says: /for a new src/ },
+}
 /** For the engine, which can tell what it has loaded. */
 const stats = `\nimport { stats } from 'bloddie'\nif (globalThis.window) window.stats = stats`
 
 export const cases: Record<string, Case> = {
+  // The build chooses for these.
+  free: { becomes: 'compiled', sources: imports('', '') },
   compiled: { becomes: 'compiled', sources: imports('&render=raster', '&render=raster') },
   engine: { becomes: 'engine', sources: imports('', '') + stats },
   css: { becomes: 'css', sources: `import first from './orbit.json?bloddie&render=css'\nimport second from './orbit.json?bloddie&render=css&segment=10,40'\nexport const sources = { first, second }, size = {}` },

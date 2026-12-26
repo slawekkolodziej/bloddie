@@ -21,6 +21,8 @@ export interface Adapter {
   build(): Promise<{ folder: string; said: string }>
   /** `hot`: as somebody has it who works on the site. It polls: a machine has only so many watchers. */
   dev(hot?: boolean): Promise<{ url: string; close(): Promise<unknown> }>
+  /** A build that starts again after each edit. `next` is the end of the one that comes, or runs. */
+  watch?(): Promise<{ folder: string; next(): Promise<void>; close(): Promise<unknown> }>
   /** Where its animations are. */
   files: string
 }
@@ -121,6 +123,14 @@ function vite(pages: Pages = cases, folder = 'vite'): Adapter {
       const [, said] = await listen(() => build({ ...config, build: { rollupOptions: { input }, assetsInlineLimit: INLINE } }))
       return { folder: `${root}dist/`, said }
     },
+    async watch() {
+      const { build, config } = await start()
+      const watcher = await build({ ...config, logLevel: 'silent', build: { watch: { chokidar: POLL }, rollupOptions: { input: Object.keys(pages).map((page) => `${root}${page}.html`) }, assetsInlineLimit: INLINE } })
+      return {
+        folder: `${root}dist/`, close: () => watcher.close(),
+        next: () => new Promise<void>((done, fail) => watcher.on('event', (event: { code: string; error?: Error }) => (event.code === 'END' ? done() : event.code === 'ERROR' && fail(event.error)))),
+      }
+    },
     async dev(hot) {
       const { createServer, config } = await start()
       const server = await createServer({ ...config, base: '/', logLevel: 'error', server: hot ? { host: '127.0.0.1', port: 5300 + (process.pid % 90), watch: POLL } : { host: '127.0.0.1', port: 0, watch: null, hmr: false, ws: false } })
@@ -160,6 +170,12 @@ function pack(name: 'rspack' | 'webpack' | 'webpack-html', pages: Pages = cases,
       if (stats.hasErrors()) throw new Error(all)
       return { folder: `${root}dist/`, said: all }
     },
+    async watch() {
+      const compiler = await start('production', true)
+      let told: (error?: Error) => void = () => {}
+      const watching = compiler.watch({ poll: 100 }, (error: Error, stats: any) => told(error ?? (stats.hasErrors() ? new Error(stats.toString({ all: false, errors: true })) : undefined)))
+      return { folder: `${root}dist/`, close: () => new Promise((done) => watching.close(done)), next: () => new Promise<void>((done, fail) => (told = (error) => (error ? fail(error) : done()))) }
+    },
     async dev(hot) {
       const { RspackDevServer } = await load('rspack', '@rspack/dev-server')
       const compiler = await start('development', hot)
@@ -176,12 +192,14 @@ function pack(name: 'rspack' | 'webpack' | 'webpack-html', pages: Pages = cases,
 function rsbuild(pages: Pages = cases, folder = 'rsbuild'): Adapter {
   const { root, write } = site('rspack', folder, '', pages)
   for (const [page, it] of Object.entries(pages)) write(`${page}.html`, html(it))
-  const start = async (hot?: boolean): Promise<any> => {
+  const start = async (mode: 'production' | 'development', hot?: boolean): Promise<any> => {
     const { createRsbuild } = await load('rspack', '@rsbuild/core')
     const { BloddiePlugin } = await import('bloddie/rspack')
     return createRsbuild({
       cwd: root,
       rsbuildConfig: {
+        // Else it follows NODE_ENV, which a build before may have set.
+        mode,
         source: { entry: entries(root, pages) },
         html: { template: ({ entryName }: { entryName: string }) => `./${entryName}.html` },
         output: { dataUriLimit: INLINE }, server: { host: '127.0.0.1', port: 4300 + (process.pid % 90) }, dev: { hmr: !!hot, liveReload: !!hot, watchFiles: [] },
@@ -192,12 +210,12 @@ function rsbuild(pages: Pages = cases, folder = 'rsbuild'): Adapter {
   return {
     name: 'rsbuild', files: root, path: (page) => `${page}.html`,
     async build() {
-      const [, said] = await listen(async () => (await start()).build())
+      const [, said] = await listen(async () => (await start('production')).build())
       return { folder: `${root}dist/`, said }
     },
     async dev(hot) {
       const [{ urls, server }] = await listen(async () => {
-        const it = await start(hot)
+        const it = await start('development', hot)
         // Its server is up before that, and the report would end up in what the next tool says.
         const built = new Promise<void>((done) => it.onAfterDevCompile(() => done()))
         const started = await it.startDevServer()
@@ -251,7 +269,7 @@ function astro(pages: Pages = cases, folder = 'shared'): Adapter {
 }
 
 /** What an import says about a tag that a script writes, where no page is known. */
-const asks = ({ becomes, attributes: { segment, direction, still, sound } }: Item) => `?bloddie${{ css: '&render=css', compiled: '&render=raster', engine: '', riv: '', nothing: '' }[becomes]}${sound === '' ? '&sound' : ''}${segment ? `&segment=${segment}` : ''}${direction ? `&direction=${direction}` : ''}${still ? `&still=${still}` : ''}`
+const asks = ({ becomes, attributes: { render, segment, direction, still, sound } }: Item) => `?bloddie${{ css: '&render=css', compiled: '&render=raster', engine: render === 'engine' ? '&render=engine' : '', riv: '', nothing: '' }[becomes]}${sound === '' ? '&sound' : ''}${segment ? `&segment=${segment}` : ''}${direction ? `&direction=${direction}` : ''}${still ? `&still=${still}` : ''}`
 
 /** esbuild knows no HTML, so here a build for a server writes the pages, and one for browsers has their scripts. */
 function esbuild(all: Pages = cases, folder = 'esbuild'): Adapter {
@@ -318,7 +336,8 @@ await Bun.build({ entrypoints: ${JSON.stringify(names.map((page) => `./${page}.h
   write('bunfig.toml', '[serve.static]\nplugins = ["bloddie/bun"]\n')
   write('serve.mjs', `${names.map((page, i) => `import page${i} from './${page}.html'`).join('\n')}
 console.log(Bun.serve({ hostname: '127.0.0.1', port: 0, development: { hmr: process.argv[2] === 'hot' }, routes: { ${names.map((page, i) => `'/${page}.html': page${i}`)} } }).url.href)`)
-  const run = (...args: string[]) => spawn(bunPath(), args, { cwd: root, env: { ...process.env, NO_COLOR: '1' } })
+  // Another tool in this process may have left its own mode.
+  const run = (mode: string, ...args: string[]) => spawn(bunPath(), args, { cwd: root, env: { ...process.env, NO_COLOR: '1', NODE_ENV: mode } })
   const hear = (it: ChildProcess, heard: (said: string) => void) => {
     let said = ''
     for (const stream of [it.stdout!, it.stderr!]) stream.on('data', (part) => heard((said += part)))
@@ -327,14 +346,14 @@ console.log(Bun.serve({ hostname: '127.0.0.1', port: 0, development: { hmr: proc
     name: 'bun', files: root, path: (page) => `${page}.html`,
     build: () =>
       new Promise((done, fail) => {
-        const it = run('build.mjs')
+        const it = run('production', 'build.mjs')
         let all = ''
         hear(it, (said) => (all = said))
         it.on('close', (code) => (code ? fail(new Error(all)) : done({ folder: `${root}dist/`, said: all })))
       }),
     dev: (hot) =>
       new Promise((done, fail) => {
-        const it = run('serve.mjs', hot ? 'hot' : '')
+        const it = run('development', 'serve.mjs', hot ? 'hot' : '')
         hear(it, (said) => {
           const url = /http:\S+/.exec(said)?.[0]
           if (url) done({ url, close: async () => it.kill() })

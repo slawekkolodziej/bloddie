@@ -79,34 +79,40 @@ export default { plugins: [react(), bloddie()] }
 ```jsx
 // Hero.jsx
 import { Bloddie } from 'bloddie/react'
-import hero from './hero.json?bloddie&render=raster'
+import hero from './hero.json?bloddie'
 
 export const Hero = () => <Bloddie src={hero} autoplay loop />
 ```
 
 For Vue and Svelte, import `Bloddie` from `bloddie/vue` or `bloddie/svelte`. The import of the animation is the same. The [player's README](../player#react-vue-and-svelte) explains props, events and refs.
 
-For imports, the build does **not** choose by itself yet. You choose with the import:
+The build compiles imported files by itself. If your app needs the full engine, all its imports use the engine, and the report tells you why. In development, imports always use the engine.
+
+The build does not choose CSS for imports. If no script controls the animation, add `&render=css`. It is the smallest choice.
+
+To force what plays an animation, add `render` to the import:
 
 | Import | What you get |
 |---|---|
-| `./hero.json?bloddie&render=raster` | A compiled file. Start with this one. |
-| `./hero.json?bloddie&render=canvas` | A compiled file for [a smaller player](#save-more-kilobytes-with-canvas). |
-| `./hero.json?bloddie&render=css` | CSS, without a player. Use it if no script controls the animation. |
-| `./hero.json?bloddie` | The full engine. Also for your own canvas: `new Player(canvas, { src: hero.src })`. |
+| `./hero.json?bloddie` | A compiled file if possible. If not, the full engine. |
+| `./hero.json?bloddie&render=css` | CSS, without a player. |
+| `./hero.json?bloddie&render=raster` | Always a compiled file. |
+| `./hero.json?bloddie&render=canvas` | Always a compiled file, for [a smaller player](#save-more-kilobytes-with-canvas). |
+| `./hero.json?bloddie&render=engine` | The full engine. Also for your own canvas: `new Player(canvas, { src: hero.src })`. |
 
-- If a file can't be compiled, the build stops and tells you why. Remove `render=raster` then.
-- If CSS can't play a file, the build warns you, and visitors only see the still. Use `render=raster` then.
-- **All imports of an app need the same player.** Don't combine compiled imports with `?bloddie` alone, `import 'bloddie'` or `import 'bloddie/element'`. The build stops if you do. CSS works with both.
+- If you force CSS or a compiled file and that is not possible, the build stops and tells you why.
+- **All imports of an app share one player.** One import with `render=engine`, `import 'bloddie'` or `import 'bloddie/element'` is enough, and all imports use the engine. If another import forces a compiled file, the build stops. CSS works with both.
+- These also need the engine: an import with `&sound`, a [state machine](../player#use-a-state-machine), a script that sets a new `src`, and the URL of a `.json` or `.lottie` file in your code.
+- `hero.src` is the URL of the original file. You can also give it to other players or to `fetch()`.
 - In **server components** of React, `&render=css` needs no JavaScript. Import all others in a file with `'use client'`.
 - Without `autoplay`, a CSS animation shows its first frame and never moves.
 - To use a URL as `src`, see [the player's README](../player#with-a-plugin).
 
-If you use `segment`, `direction` or `loop`, also write them into the import. Then the still shows the right frame: `./hero.json?bloddie&segment=10,60&render=raster`.
+If you use `segment`, `direction` or `loop`, also write them into the import. Then the still shows the right frame: `./hero.json?bloddie&segment=10,60`.
 
 ### TypeScript
 
-Add this line to one of your source files. Write `render` at the end of the import.
+Add this line to one of your source files. If you use `render`, write it at the end of the import.
 
 ```ts
 /// <reference types="bloddie/types" />
@@ -118,7 +124,7 @@ Add this line to one of your source files. Write `render` at the end of the impo
 
 ```js
 import { markup } from 'bloddie/markup'
-import hero from './hero.json?bloddie&render=raster'
+import hero from './hero.json?bloddie'
 
 element.innerHTML = markup(hero, { autoplay: true, loop: true, fit: 'cover' })
 ```
@@ -135,7 +141,7 @@ The build can't see scripts from other servers. If such a script controls an ani
 
 ### Change colors
 
-[Changing colors](../player#change-colors) with slots and themes also works in compiled files. The color must be a solid color that is not animated. If a script changes anything else with a slot or a theme, that needs the full engine. For a tag, the build chooses it. For an import with `render`, the build stops and tells you why.
+[Changing colors](../player#change-colors) with slots and themes also works in compiled files. The color must be a solid color that is not animated. If a script changes anything else with a slot or a theme, that needs the full engine. The build then chooses the engine. If the import forces a compiled file, the build stops and tells you why.
 
 If only code on your server changes colors, add `&slots` to the import. To always use one theme, add `&theme=dark`.
 

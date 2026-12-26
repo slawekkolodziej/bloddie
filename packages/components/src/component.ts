@@ -71,8 +71,10 @@ export const hear = (handler: any) => ({ currentTarget, type, detail }: any) => 
 /** For an element that is in the page now, and listened to. */
 export function mounted(element: BloddiePlayer, handlers: Record<string, any>) {
   if (element.hasAttribute('data-css')) return
-  if (!customElements.get('bloddie-player')) console.error(`bloddie: No player for ${element.getAttribute('src')}. For a URL, add import 'bloddie/element'. Import a file in code that runs in the browser.`)
+  const check = () => customElements.get('bloddie-player') || console.error(`bloddie: No player for ${element.getAttribute('src')}. For a URL, add import 'bloddie/element'. Import a file in code that runs in the browser.`)
+  // Another script of the page may bring it, and none of those comes later.
+  document.readyState === 'complete' ? check() : addEventListener('load', check)
   // Where a server wrote the page, the animation did not wait for the framework.
-  else for (const [type, detail] of element.past)
+  for (const [type, detail] of element.past ?? [])
     for (const name in handlers) if (typeOf(name).startsWith(type)) tell(element, type, handlers[name], detail)
 }

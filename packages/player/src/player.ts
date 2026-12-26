@@ -109,11 +109,14 @@ export class Player {
   /** Sets an input of the state machine, which has to be of the type of `value`. */
   stateMachineSetInput(name: string, value: boolean | number | string) {
     if (ENGINE) this.#send([Op.Input, this.#id, name, value])
+    // Whoever plays compiled files says that it cannot.
+    else this.stateMachineStart()
   }
 
   /** Fires an event of the state machine. */
   stateMachineFireEvent(name: string) {
     if (ENGINE) this.#send([Op.Input, this.#id, name, undefined, performance.timeOrigin + performance.now()])
+    else this.stateMachineStart()
   }
 
   /** Listens to an event. Returns a function that stops listening. */

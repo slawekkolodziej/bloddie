@@ -13,7 +13,7 @@ const files = {
   'Hero.jsx': `'use client'
 import { useState } from 'react'
 import { Bloddie } from 'bloddie/react'
-import line from './line.json?bloddie&render=raster'
+import line from './line.json?bloddie'
 export function Hero() {
   const [speed, set] = useState(1)
   return <Bloddie src={line} autoplay loop speed={speed} id="line" style={{ width: 200 }} onClick={() => set(3)} />

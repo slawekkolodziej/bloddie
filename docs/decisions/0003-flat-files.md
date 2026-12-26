@@ -312,7 +312,7 @@ What it cannot see gives an error once, with what to write instead. The worker s
 
 ## Imports
 
-`?bloddie&render=raster` (or `canvas`) brings the player along; without it an import is for the engine, as nobody can know what scripts do with it.
+`?bloddie&render=raster` (or `canvas`) loads the player too. With `?bloddie` alone, the build compiles the file if nothing in the app needs the engine (`packages/core/src/auto.ts`).
 
 - **One player for all chunks.** The build knows all imports before it names its files, and takes the smallest rasterizer that has the parts of all, tags on the same pages included. Vite gets
   the names in `renderChunk`, before it hashes the chunks; Rspack and webpack build the module that starts the player once more in `finishMake`. Astro's finished
@@ -320,6 +320,31 @@ What it cannot see gives an error once, with what to write instead. The worker s
 - **One script for tags and imports.** Vite and Astro make a chunk of what starts the player, and tags use that. Rspack and webpack cannot add a chunk that entries share
   once their modules are known, so there it is loaded twice, 4.5 KB.
 - **Two players stop the build**: each entry and page is followed through all its imports, also those that load later, for the engine and for compiled files.
+- **`?bloddie` alone** used the engine at first, because nobody can know what scripts do with an import. But both players can do almost everything, and the code shows the rest: an import of
+  the player, a tag that a script creates, a state machine, a new `src`, a slot or theme that changes more than colors, and the URL of another `.json` or `.lottie` file. If one of these is
+  anywhere in the app, all such imports use the engine. The same happens if a file can't be compiled, or if a tag on the same page needs the engine. The report gives the reason. A wrong
+  guess only costs bytes: the URL may be for something else.
+- **`src` is always the original file.** The build of a server can't know what the build for browsers decides. This way both write the same HTML, and lottie-web or `fetch()` get the file they
+  expect. The player for compiled files gets a table from original to compiled files (`packages/tiny/src/known.ts`). It costs 0.15 KB, only in such apps. Both files are in the output, and
+  browsers load one of them.
+- **When the build decides.** In Vite, the module that starts the player waits until all other modules are read. So no other module may wait for this one. Rspack and webpack build it a second
+  time. Astro makes its pages last, so there the scripts bring no player, and each finished page gets the one it needs. With an adapter, some pages are unknown, so islands use the engine.
+  Development also uses the engine, because it doesn't wait for the compiler. If one import asks for a compiled file, development compiles the others too.
+- **esbuild and Bun** tell a plugin nothing about the modules of an app before they load them. So the plugin reads the app once by itself first, and decides then. The server of Bun
+  never knows the whole app. It uses the engine for all imports. esbuild has no development mode, so there every build decides, and the console names a URL that the player doesn't know.
+- **`bloddie/optimized`** plays everything that `optimize()` gives, so the app has the engine at hand. The build still compiles imports then, and this player looks them up in the same table. The engine
+  only loads if an animation needs it.
+- **What a compiled file can't do says so.** `stateMachineSetInput()` and `stateMachineFireEvent()` tell the console once that this player has no state machines. `set({ sound: true })` says nothing,
+  because the file no longer knows if it had sounds. The report of the build does.
+- **What the build can't see** is a URL that only exists at run time, for example from a CMS. For that, the app needs `import 'bloddie/element'`. Without it, the animation doesn't play in a
+  build. Development uses the engine, which plays any URL, so there the console says what to add (`packages/core/src/strays.ts`). In Vite, it also says so for a URL that the build would find in
+  the code.
+- **Development compares pages, not modules.** Pages share modules, and one page can bring the engine while another one asks for compiled files. So the HTML of a page says if it has the engine, and
+  the imports follow that.
+- **`.riv` files are not part of this choice.** They are always compiled, for a player of their own that works next to both others. A `.riv` file without a state machine could also play as a compiled
+  Lottie file, and save that player. Tags do this, imports don't: the player would have to be chosen for all imports at once, for a case that is rare.
+- **The build never chooses CSS for an import.** It can't know whether a component gets a handler, a ref or another speed later, and the build of the server would have to come to the same
+  result. If an import asks for CSS and CSS can't play the file, the build stops. Without a player, visitors would only see the first picture.
 - **Pages that a server puts together** can only be checked in the browser. If such a page has two players, the animations of the second one show an error in the console and stay a
   picture. This check doesn't find `new Player()` from `bloddie`, because that player knows nothing about compiled files.
 

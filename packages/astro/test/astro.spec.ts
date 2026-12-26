@@ -173,10 +173,9 @@ test('from page to page without a new start, animations go on where they can', a
   host.close()
 })
 
-/** As the README has it. */
-const component = (file: string, id: string) => `import { useState } from 'react'
+const component = (file: string, id: string, query = '&render=raster') => `import { useState } from 'react'
 import { Bloddie } from 'bloddie/react'
-import animation from './anim/${file}.json?bloddie&render=raster'
+import animation from './anim/${file}.json?bloddie${query}'
 
 export default function Hero() {
   const [count, setCount] = useState(0)
@@ -205,6 +204,48 @@ test('islands of React play compiled files, with the same player as components',
   await expect.poll(() => kinds(tab)).toEqual([['hero', 'compiled']])
   expect(wrong).toEqual([])
   host.close()
+})
+
+test('islands whose imports do not say what plays them get what their page needs', async ({ page: tab }) => {
+  // As the README has it.
+  const plain = { 'src/Hero.jsx': component('orbit', 'hero', ''), 'src/Later.jsx': component('line', 'later', '') }
+  const only = `import Later from '../Later.jsx'`
+  const live = [`import line from '../anim/line.json?bloddie'`, `<Bloddie id="line" src={line} render="engine" ${play} />`]
+  const pages: Record<string, [text: string, becomes: [string, string][]]> = {
+    index: [withIslands, [['line', 'compiled'], ['hero', 'compiled'], ['later', 'compiled']]],
+    only: [page(only, '<Later client:only="react" />'), [['later', 'compiled']]],
+    live: [page(`${live[0]}\n${only}`, `${live[1]}<Later client:only="react" />`), [['line', 'engine'], ['later', 'engine']]],
+  }
+  const { root, said } = await built('plain', Object.fromEntries(Object.entries(pages).map(([name, [text]]) => [name, text])), {}, plain)
+  expect(said).toMatch(/orbit\.json: compiled for raster/)
+  expect(said).toMatch(/line\.json: engine, .*; not compiled: \S*line\.json on the same page needs the engine: you asked for engine/)
+  const open = async (folder: string, name: string, becomes: [string, string][]) => {
+    const host = await serve(folder)
+    const { wrong, wasm } = watch(tab)
+    await tab.goto(`${host.url}${name}.html`)
+    await expect.poll(() => kinds(tab), name).toEqual(becomes)
+    expect(wasm().some((url) => /engine/.test(url)), name).toBe(becomes[0]![1] === 'engine')
+    // The framework has it, too.
+    await tab.getByRole('button').last().click()
+    await expect(tab.getByRole('button').last()).toHaveText('later 1')
+    expect(wrong, name).toEqual([])
+    host.close()
+  }
+  for (const [name, [, becomes]] of Object.entries(pages)) await open(`${root}dist`, name, becomes)
+  // Where one page turns into another, all have the same player.
+  const router = `import { ClientRouter } from 'astro:transitions'`
+  const { root: moving } = await built('plain-router', { only: page(`${router}\n${only}`, '<Later client:only="react" />', '<ClientRouter />'), live: page(`${router}\n${live[0]}`, live[1]!, '<ClientRouter />') }, {}, plain)
+  await open(`${moving}dist`, 'only', [['later', 'engine']])
+})
+
+test('where a server makes pages, islands whose imports do not say what plays them get the engine', async ({ page: tab }) => {
+  const { root } = await built('plain-server', { index: page(`import Later from '../Later.jsx'`, '<Later client:load />') }, { output: 'server', adapter: node({ mode: 'standalone' }) }, { 'src/Later.jsx': component('line', 'later', '') })
+  await running(root, async (url) => {
+    const { wrong } = watch(tab)
+    await tab.goto(url)
+    await expect.poll(() => kinds(tab)).toEqual([['later', 'engine']])
+    expect(wrong).toEqual([])
+  })
 })
 
 test('a component gets all it needs from the player that a script brings', async ({ page: tab }) => {

@@ -1,5 +1,5 @@
 /** The page's side of a compiled animation: `<bloddie-player>` with everything it needs in one file. */
-import { configure, Player } from '../../player/src/index.ts'
+import { configure } from '../../player/src/index.ts'
 import { BloddiePlayer, TWO } from '../../core/src/element.ts'
 
 export { configure, Player, stats } from '../../player/src/index.ts'
@@ -18,7 +18,7 @@ export function start({ workerUrl, wasmUrl }: Files) {
   else if (registry && !known?.compiled) {
     configure({ workerUrl, wasmUrl })
     ;(known ?? BloddiePlayer).compiled = true
-    known ? known.player!(Player) : registry.define('bloddie-player', BloddiePlayer)
+    known ? known.player!(BloddiePlayer.Player) : registry.define('bloddie-player', BloddiePlayer)
   }
 }
 

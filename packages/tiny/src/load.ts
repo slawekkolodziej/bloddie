@@ -14,7 +14,9 @@ export const parts = []
 export const foresee = () => {}
 export const loadFonts = foresee
 export const loadImages: () => unknown = foresee
-export const loadMachine = () => Promise.reject(instead('This player has no state machines'))
+let told = false
+/** Says it once, as pages can call for one with each move of the pointer. */
+export const loadMachine = () => (told ? new Promise<never>(() => {}) : ((told = true), Promise.reject(instead('This player has no state machines'))))
 export const loadScore = foresee
 
 export async function instantiate(wasmUrl: string): Promise<Exports> {

@@ -13,8 +13,8 @@ const shows = (query: string, id = 'here') => `import { markup } from 'bloddie/m
 import line from './line.json?bloddie${query}'
 document.body.insertAdjacentHTML('beforeend', '<div style="width:200px">' + markup(line, { id: '${id}', autoplay: true, loop: true }) + '</div>')`
 const COMPILED = shows('&render=raster')
-const ENGINE = shows('')
-const RIV = ENGINE.replace('line.json', 'door.riv')
+const ENGINE = shows('&render=engine')
+const RIV = shows('').replace('line.json', 'door.riv')
 /** Files that the plugin leaves alone. */
 const WHOLE = `import 'bloddie/riv'\nimport door from './door.riv'\nconst it = document.createElement('bloddie-player')\nit.src = new URL(door, document.baseURI).href\nit.style.width = '200px'\ndocument.body.append(it)`
 
@@ -106,7 +106,7 @@ test.describe('without a browser', () => {
       expect(wasm(await again()).sort()).toEqual(['acts', 'lines'])
       write('main.js', `${COMPILED}\nimport './blur.json?bloddie&render=raster'`)
       expect(wasm(await again())).toEqual(['all'])
-      write('main.js', `${COMPILED}\nimport './blur.json?bloddie'`)
+      write('main.js', `${COMPILED}\nimport './blur.json?bloddie&render=engine'`)
       await expect(again()).rejects.toThrow(/line\.json with "render=raster", but main\.js imports blur\.json/)
       write('main.js', COMPILED)
       expect(wasm(await again())).toEqual(['lines'])

@@ -13,6 +13,7 @@ await build({
   define: { 'globalThis.customElements': 'undefined' },
   plugins: [{ name: 'player', setup: ({ onResolve }) => void onResolve({ filter: /^\.\/index\.js$/ }, () => ({ path: '../index.js', external: true })) }],
 })
+await build({ absWorkingDir: import.meta.dirname, bundle: true, format: 'esm', target: 'es2022', logLevel: 'warning', entryPoints: ['src/strays.ts'], outdir: 'dist' })
 writeFileSync(join(dist, 'still.css'), css)
 await build({ absWorkingDir: import.meta.dirname, bundle: true, format: 'esm', target: 'es2022', platform: 'node', logLevel: 'warning', entryPoints: ['src/worker.ts'], outdir: 'dist' })
 
