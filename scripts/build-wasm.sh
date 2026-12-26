@@ -43,6 +43,8 @@ for part in $(awk '/^[a-z]/ { name = $1 } /^>/ { print name }' $rules | sort -u)
   [ $part != core ] || file=$tmp/engine.wasm
   text_of "$file" > "$tmp/part.wat"
   blood run split.main -- $rules texts "$tmp/engine.wat" "$tmp/part.wat" $part > "$tmp/moved.wat"
+  # More than 768 MB is never right, and an iPhone could not give it: see "Limits" in docs/architecture.md.
+  sed -i 's/^ (memory \(.*\) \([0-9]*\))$/ (memory \1 \2 12288)/' "$tmp/moved.wat"
   wasm-opt $features "$tmp/moved.wat" -o "$file"
 done
 

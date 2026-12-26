@@ -91,6 +91,8 @@ export class Animation implements Paced {
   /** Needs drawing even if the clock does not move. */
   dirty = true
   failed = false
+  /** Whether `Engine.over` was seen, and one more once that is reported. */
+  over = 0
   /** Has shown something since it was loaded. */
   painted = false
   frame = 0
@@ -391,6 +393,7 @@ export class Animation implements Paced {
       if (got === true) changed = engine.render(this.handle, false, this.#px, size) || changed
       else if (got) this.#await(got)
     }
+    if (ENGINE) this.over |= engine.over
     return changed
   }
 
@@ -420,7 +423,7 @@ export class Animation implements Paced {
     this.#stale = false
     if (this.#px) this.engine?.free(this.#px, this.#pxSize)
     this.#px = this.#pxSize = 0
-    this.#image = this.#owed = undefined
+    this.#image = this.#owed = this.#memory = undefined
   }
 
   close() {

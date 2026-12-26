@@ -302,3 +302,25 @@ test "a group with a blend mode blends as one picture" {
     let l = mk_blended(20.0, 1)
     assert shape_of(l) == "FFF" && blend_at(l, 0) == .Normal && blend_at(l, 1) == .Multiply && blend_at(l, 2) == .Multiply
 }
+
+test "a merge that was too much for one animation is whole in the next" {
+    let c = mk_comp()
+    let kinds: Vec<model.ShapeKind> = []
+    for i in 0u32..12 {
+        let center = mk_vec(mut c, i.to_f32() * 3.0 - 18.0, 0.0)
+        kinds.push(.Rect { center, size: mk_vec(mut c, 5.0, 9.0), round: mk_num(mut c, 0.0), reversed: false })
+    }
+    kinds.push(.Merge { mode: .Add })
+    kinds.push(mk_fill(mut c, 1.0, 0.0, 0.0))
+    let whole = mk_shapes(mut c, kinds)
+    // Each time half of the room that it had before, down to none.
+    for over in 8u32..23 {
+        let ev = Evaluator.new()
+        let out = dlist.List.new()
+        out.over = over
+        ev.frame(mut c, 0.0, geom.IDENTITY, 100, 100, mut out)
+        out.over = 0
+        ev.frame(mut c, 0.0, geom.IDENTITY, 100, 100, mut out)
+        assert out.path.pts == whole.path.pts
+    }
+}

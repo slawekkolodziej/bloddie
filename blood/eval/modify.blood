@@ -29,7 +29,7 @@ priv fn modify(mut ev: Evaluator, comp: model.Comp, kind: model.ShapeKind, t: f3
         let scale = ev.items[i].mat.mean_scale()
         // A path squashed flat cannot be seen, and has no size to scale lengths by.
         if !(scale > 1e-6) { continue }
-        if ev.budget == 0 { return }
+        if ev.work.room == 0 { return }
         load_item(mut ev, i)
         match kind {
             .Round { radius } => geom.round_corners(ev.src, num_at(comp, radius, t, 0.0) / scale, mut ev.work, mut ev.dst)
@@ -60,7 +60,7 @@ priv fn combine(mut ev: Evaluator, op: geom.MergeOp, first: u64) {
         h = mix_path(h, ev.next)
     }
     let key = sealed(h)
-    if recall(mut ev.memo, key, mut ev.dst) { return }
+    if recall(mut ev.memo, mut ev.work.room, key, mut ev.dst) { return }
     // Merging pairs, then pairs of results, keeps both sides small; adding one path after another to
     // a growing result would go over it every time. All that is taken away is joined first.
     let rest = if op == .Subtract { first + 1 } else { first }
@@ -78,7 +78,7 @@ priv fn combine(mut ev: Evaluator, op: geom.MergeOp, first: u64) {
         place_item(mut ev, first)
         std.mem.swap(mut ev.dst, mut ev.next)
     }
-    store(mut ev.memo, key, ev.dst)
+    store(mut ev.memo, ev.work.room, key, ev.dst)
 }
 
 /// Writes items `i` and `k` combined to `ev.dst`.
@@ -92,7 +92,7 @@ priv fn merge_pair(mut ev: Evaluator, op: geom.MergeOp, i: u64, k: u64) {
 /// Copies item `i`, in the group's space, into `ev.next`.
 priv fn place_item(mut ev: Evaluator, i: u64) {
     ev.next.clear()
-    append_run(mut ev.next, ev.geo, ev.items[i].path, ev.items[i].mat)
+    append_run(mut ev.work.room, mut ev.next, ev.geo, ev.items[i].path, ev.items[i].mat)
 }
 
 priv fn bool_op(m: model.MergeMode) -> geom.MergeOp {

@@ -62,6 +62,9 @@ export class EngineError extends Error {}
 /** The engine no longer knows an animation it should know, which happens when it trapped before. */
 export class LostError extends Error {}
 
+/** For when there is no memory left. */
+export const FULL = 'The animation needs too much memory'
+
 /** From -2 down to -5, without -3, which is no longer used; `load` deals with -6 itself. */
 const reasons = ['This is not a Lottie file', , 'This file is too large or too deeply nested', 'Bad argument']
 
@@ -81,6 +84,8 @@ export class Engine {
   loops = 0
   /** The last frame was not drawn because an image is not there yet. */
   waits = 0
+  /** Some of what the last render drew had to be left out, now or before: it would have taken too long. */
+  over = 0
   /** Has the images decoded that `render` finds it should have. */
   pump: (() => void) | undefined
   /** Bits of the modules that are there. */
@@ -105,7 +110,7 @@ export class Engine {
 
   alloc(size: number): number {
     const ptr = this.#x.blood_alloc(size, 16) >>> 0
-    if (!ptr) throw new EngineError('Out of memory')
+    if (!ptr) throw new WebAssembly.RuntimeError(FULL)
     return ptr
   }
 
@@ -243,6 +248,7 @@ export class Engine {
     const bits = check(this.#x.bl_render(this.#h, id, +fresh, px, size, this.#scratch, 4))
     this.rect.set(new Int32Array(this.#x.memory.buffer, this.#scratch, 4))
     this.waits = bits & 2
+    this.over = bits & 8
     if (bits & 4) this.pump?.()
     return !!(bits & 1)
   }

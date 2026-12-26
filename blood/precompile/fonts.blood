@@ -12,6 +12,7 @@ priv struct Words { index: u32, texts: Vec<Vec<u8>>, done: bool }
 
 /// More than any animation shows. One that counts very fast has something new in each frame.
 priv const MOST_WORDS: u64 = 5000
+priv const OVER: str = "a frame of it is too much work"
 priv const LATE: str = "it has text that is there for less than a frame"
 
 /// A line for each font that needs a file, with tabs: its number, `in` if the animation brings that along or `at` if not,

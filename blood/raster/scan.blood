@@ -4,13 +4,16 @@
 /// that finds the next change is Blend2D's idea.
 namespace raster
 
-/// Rough nanoseconds one frame may take. Whatever does not fit is left out; only hostile files get
-/// here.
-priv const MAX_WORK: u64 = 3_000_000_000
+/// Rough nanoseconds one frame may take, for each of its pixels and on top of that. What does not fit is left out.
+/// Of 8,278 real files the dearest take 824, 628 and 411 for each pixel, and all others at most 222.
+priv const WORK_PER_PIXEL: u64 = 1500
+priv const WORK: u64 = 20_000_000
 
 priv struct Scanner {
-    /// Spent so far in this frame, on everything and not just scanning.
-    priv work: u64
+    /// The work there is still time for in this frame, on everything and not just scanning.
+    priv room: u64
+    /// See `Surface.over`.
+    priv over: u32
     priv edges: Edges
     /// Edges crossing the current row, copied out so that a row reads memory in order.
     priv active: Vec<Edge>
@@ -29,7 +32,7 @@ priv struct Scanner {
 priv struct Span { priv from: u64, priv to: u64, priv cov: u32 }
 
 priv fn new_scanner() -> Scanner {
-    Scanner { work: 0, edges: new_edges(), active: [], delta: [], touched: [], left: 0, spans: [], count: 0 }
+    Scanner { room: std.u64.MAX, over: 0, edges: new_edges(), active: [], delta: [], touched: [], left: 0, spans: [], count: 0 }
 }
 
 /// Prepares to scan a path inside `area`, or nothing if that would take too long. Rows
@@ -43,9 +46,18 @@ priv fn start_scan(mut s: Scanner, path: geom.Path, at: dlist.PathRef, area: Are
     s.active.clear()
     s.left = 0
     load_path(mut s.edges, path, at, area)
-    s.work += at.verbs.len.to_u64() * 20 + area_height(area)
-    let cost = s.edges.crossings * 8
-    if s.work + cost > MAX_WORK { s.edges.bottom = 0 } else { s.work += cost }
+    if !can_work(mut s, at.verbs.len.to_u64() * 20 + area_height(area) + s.edges.crossings * 8) { s.edges.bottom = 0 }
+}
+
+/// Books work about to be done, or answers false if there is no time for it. What comes after it may still fit.
+@inline(never) @overflow(wrap)
+priv fn can_work(mut s: Scanner, work: u64) -> bool {
+    if s.room < work {
+        s.over = geom.STRAIN
+        return false
+    }
+    s.room -= work
+    true
 }
 
 /// Adds up everything crossing row `y`. Returns the winding entering at the left border.

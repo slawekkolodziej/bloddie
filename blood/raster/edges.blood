@@ -169,6 +169,8 @@ priv fn add_cubic(mut e: Edges, a: geom.Vec2, b: geom.Vec2, c: geom.Vec2, d: geo
     let u = vec_second(a, b, c)
     let v = vec_second(b, c, d)
     let n = (WANG * u.dot(u).max(v.dot(v)).sqrt()).sqrt().ceil().max(1.0).min(MAX_CHORDS)
+    // Most of a curve may lie beside the area, which takes time as well.
+    e.crossings += (n * 0.5).to_u64()
     let step = 1.0 / n
     // Horner form of the cubic.
     let c1 = b.sub(a).scale(3.0)

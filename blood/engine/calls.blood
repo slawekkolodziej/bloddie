@@ -7,9 +7,10 @@ priv const NEEDS_RENDER: u32 = 1
 /// The current frame shows an image that is not there yet.
 priv const WAITS_FOR_IMAGES: u32 = 16
 /// More answers of `render`, next to 1 for a changed picture: it did not draw because of such an image, and
-/// `image_want` has something.
+/// `image_want` has something, and part of a picture was left out, now or before, as it would have taken too long.
 priv const WAITS: i32 = 2
 priv const WANTS: i32 = 4
+priv const OVER: i32 = 8
 
 pub fn engine_new() -> u64 { engine_open() }
 
@@ -140,6 +141,7 @@ priv fn draw_frame(mut a: Anim, mut s: Shared, fresh: bool, mut px: [u8], mut ar
         if answer & WAITS != 0 { return answer }
     }
     if a.paint(mut s, fresh, mut px, mut area) { answer |= 1 }
+    if a.surface.over != 0 { answer |= OVER }
     if images { take_down(mut a, mut s) }
     a.dirty = false
     a.drawn = a.player.frame()

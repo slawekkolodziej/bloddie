@@ -3,13 +3,15 @@ import { Cmd, Listen, Op, type FromWorker, type ToWorker, type WorkerEvents } fr
 import { Animation, type Surface } from './animation.ts'
 import { learn, pace } from './budget.ts'
 import { Clock } from './clock.ts'
-import { Engine, EngineError, LostError, Tick, type Core } from './engine.ts'
+import { Engine, EngineError, FULL, LostError, Tick, type Core } from './engine.ts'
 import { expect, foresee, give, loadScore } from './load.ts'
 
 /** Framebuffers of animations nobody has seen for this long are freed. */
 const EVICT_MS = 5000
 /** Wasm memory never shrinks, so an engine without animations is dropped instead. */
 const DROP_MS = 10_000
+/** With more memory in use than this, a trap most likely means that there was no more, which on a phone comes early. */
+const LARGE = 2 ** 27
 /** Every trap leaks a little of the engine's stack and memory, so it is replaced after this many. */
 const MAX_TRAPS = 5
 
@@ -17,6 +19,8 @@ export class Stage {
   #create: (wasmUrl: string | undefined) => Promise<Core>
   #wasmUrl: string | undefined
   #engine: Promise<Engine> | undefined
+  /** The same once it is there. */
+  #current: Engine | undefined
   #animations = new Map<number, Animation>()
   #surfaces = new Map<number, Surface>()
   #hidden = false
@@ -106,7 +110,7 @@ export class Stage {
   #load(): Promise<Engine> {
     clearTimeout(this.#dropTimer)
     if (this.#engine) return this.#engine
-    const loading = this.#create(this.#wasmUrl).then((core) => new Engine(core))
+    const loading = this.#create(this.#wasmUrl).then((core) => (this.#current = new Engine(core)))
     // A failed download may work for the next animation.
     loading.catch(() => {
       if (this.#engine === loading) this.#engine = undefined
@@ -212,7 +216,7 @@ export class Stage {
     // Releases the backing store; the canvas itself stays for the next player.
     canvas.width = canvas.height = 1
     if (!this.#animations.size) {
-      this.#dropTimer = setTimeout(() => (this.#engine = undefined), DROP_MS)
+      this.#dropTimer = setTimeout(() => (this.#engine = this.#current = undefined), DROP_MS)
     }
   }
 
@@ -270,6 +274,10 @@ export class Stage {
     const each = (animation: Animation, run: () => void) => {
       // A trap in one before may have taken its engine.
       if (animation.engine && !animation.failed) this.#guard(animation, run)
+      if (ENGINE && animation.over === 8) {
+        animation.over++
+        this.#emit(animation, 'warning', 'Too much to draw: part of it was left out')
+      }
       const until = performance.now()
       animation.took += until - from
       from = until
@@ -329,14 +337,16 @@ export class Stage {
   #fail(animation: Animation, error: unknown) {
     animation.failed = true
     animation.playing = false
-    this.#emit(animation, 'error', (error as Error).message)
-    if (error instanceof WebAssembly.RuntimeError || error instanceof LostError) this.#recover(animation, error)
+    const trap = error instanceof WebAssembly.RuntimeError
+    const full = trap && this.#current?.bytes.length! > LARGE
+    this.#emit(animation, 'error', full ? FULL : (error as Error).message)
+    if (trap || error instanceof LostError) this.#recover(animation, error, full)
   }
 
-  /** After a trap: keeps the engine if it still works, otherwise moves the healthy animations to a new one. */
-  #recover(broken: Animation, error: Error) {
+  /** After a trap: keeps the engine if it still works and is not `full`, otherwise moves the healthy animations to a new one. */
+  #recover(broken: Animation, error: Error, full: boolean) {
     const healthy = [...this.#animations.values()].filter((a) => a.engine && !a.failed)
-    if (++this.#traps < MAX_TRAPS && !/bounds/i.test(error.message)) {
+    if (!full && ++this.#traps < MAX_TRAPS && !/bounds/i.test(error.message)) {
       try {
         broken.close()
         healthy[0]?.probe()
@@ -347,7 +357,7 @@ export class Stage {
     }
     broken.abandon()
     this.#traps = 0
-    this.#engine = undefined
+    this.#engine = this.#current = undefined
     const loading = this.#load()
     for (const animation of healthy) {
       animation.abandon()

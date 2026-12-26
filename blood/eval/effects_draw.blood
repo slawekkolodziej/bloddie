@@ -61,7 +61,7 @@ priv fn stroke_masks(mut ev: Evaluator, mut c: Chain, comp: model.Comp, l: model
     let r = c.settle(mut out)
     let reveal = style == 3.0
     let path = since(out, from)
-    let paint = out.add_paint(solid(if reveal { rgb(0) } else { a.color(3) }, alpha))
+    let paint = out.add_paint(solid(if reveal { rgb(255) } else { a.color(3) }, alpha))
     out.ops.push(.Fill { path, rule: .NonZero, paint, blend: if reveal { .DstIn } else { .Normal }, bounds: if reveal { r } else { line } })
     if !reveal { c.drawn(r.union(line), mut out) }
 }

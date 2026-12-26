@@ -33,7 +33,7 @@ priv fn lay_and_draw(mut ev: Evaluator, mut w: Typing, mut comp: model.Comp, l: 
     let follows = layer.path_mask != model.NONE
     let animated = follows || layer.animators.len > 0
     split(mut ev, mut w, comp, doc, !animated && doc.tracking == 0.0)
-    if !spend(mut ev, w.units.len()) || !measure_units(mut ev, mut w, comp, doc, m) { return }
+    if !spend(mut ev, w.units.len() * PER_DRAW) || !measure_units(mut ev, mut w, comp, doc, m) { return }
     let ascent = if doc.font == model.NONE { 75.0 } else { comp.fonts[doc.font.to_u64()].ascent }
     lay_out(mut w, doc, ascent)
     if !animated {

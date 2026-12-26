@@ -16,7 +16,7 @@ priv fn repeat(mut ev: Evaluator, comp: model.Comp, tr: model.Transform, r: Repe
     let draws = ev.draws.len() - first_draw
     let uses: u64 = 0
     for i in first_draw..ev.draws.len() { uses += ev.draws[i].uses.len.to_u64() }
-    if count == 0 || !spend(mut ev, count * (items + draws + uses)) {
+    if count == 0 || !spend(mut ev, count * (items + draws * PER_DRAW + uses)) {
         ev.items.truncate(first_item)
         ev.draws.truncate(first_draw)
         return
