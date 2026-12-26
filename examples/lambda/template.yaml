@@ -40,4 +40,5 @@ Resources:
         Variables: { BUCKET: !Sub 'animations-${AWS::AccountId}' }
       Policies:
         - S3ReadPolicy: { BucketName: !Sub 'animations-${AWS::AccountId}' }
+      # Anybody who knows this URL can call it, without signing in, and you pay for the time it runs
       FunctionUrlConfig: { AuthType: NONE }

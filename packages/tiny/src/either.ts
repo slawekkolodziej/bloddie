@@ -1,5 +1,5 @@
 /**
- * The worker for pages that do not know whether a file is compiled: those of a service, see docs/decisions/0008-optimize.md. The small player has the first
+ * The worker for pages that do not know whether a file is compiled: those of a service, see docs/decisions/0010-optimize.md. The small player has the first
  * try. What it cannot read goes to the engine, which is only downloaded then, and joins it in this worker, because a canvas cannot leave the worker it is in.
  */
 import { insist } from '../../player/src/download.ts'

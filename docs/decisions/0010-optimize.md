@@ -1,4 +1,4 @@
-# 0008: Optimize files on the fly
+# 0010: Optimize files on the fly
 
 Draft of 2026-12-26. Nothing is deployed. How to use it is in [optimize.md](../optimize.md). This page says why it is built this way.
 
@@ -47,8 +47,12 @@ file, which saves up to 35 KB. But then it loads after the animation instead of 
 - **Somebody has to raise `FORMAT` by hand** when the file format changes. A test plays a stored file of the current version, so it notices a player that can no longer read it. No
   test notices the opposite, an old player that cannot read new files. That needs a published version to compare with.
 - The `ETag` and the key for `store` come from the content of the file, its name, the format and the version of the compiler.
-- In Node.js, simultaneous requests for one file compile it once. On Cloudflare a request cannot wait for another one. Its cache in front of the Worker has to do that, which we
-  cannot test without an account.
+- In Node.js, simultaneous requests for one file compile it once.
+- On Cloudflare a request cannot wait for another one, so the example turns on [Workers Cache](https://developers.cloudflare.com/workers/cache/) with
+  `"cache": { "enabled": true }`. It follows our `Cache-Control` header. For simultaneous requests it
+  [runs the Worker once](https://developers.cloudflare.com/workers/cache/#request-collapsing) per data center, and each deployment
+  [starts with an empty cache](https://developers.cloudflare.com/workers/cache/cache-keys/). Wrangler 4.177.0 accepts the setting without a warning. We only read about the
+  rest (docs of 2026-12-26), as it cannot be tested without an account.
 
 ## Time and memory
 
