@@ -1,0 +1,12 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Hello</title>
+<div id="hero" style="width: 300px"></div>
+<script type="module">
+  import 'https://cdn.jsdelivr.net/npm/bloddie/dist/optimized.js'
+  import { markup } from 'https://cdn.jsdelivr.net/npm/bloddie/dist/plugins/markup.js'
+
+  const cat = 'https://cdn.jsdelivr.net/gh/airbnb/lottie-web@v5.12.2/demo/gatin/data.json'
+  const response = await fetch(`/api/lottie?file=${encodeURIComponent(cat)}`)
+  document.querySelector('#hero').innerHTML = markup(await response.json(), { autoplay: true, loop: true })
+</script>

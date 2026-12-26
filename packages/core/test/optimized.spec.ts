@@ -39,6 +39,7 @@ test.beforeAll(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
 })
 test.afterAll(() => server.close())
+test.setTimeout(60_000)
 
 const PLAYER = '<script type="module" src="/dist/optimized.js"></script>'
 /** Opens a page, and keeps what is downloaded, but for what the engine needs for images, and what goes wrong. */
@@ -61,7 +62,8 @@ const color = async (page: Page, id: string) => {
     return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3).join()
   }, image.toString('base64'))
 }
-const shows = (page: Page, id: string, what: string) => expect.poll(() => color(page, id), { message: `${id} is ${what}` }).toBe({ red: '255,0,0', blue: '0,0,255' }[what])
+/** Firefox, on a busy machine and without a graphics card, sometimes stops a page with any of our workers for ten seconds. */
+const shows = (page: Page, id: string, what: string) => expect.poll(() => color(page, id), { message: `${id} is ${what}`, timeout: 20_000 }).toBe({ red: '255,0,0', blue: '0,0,255' }[what])
 const moves = (page: Page, id: string) => page.locator(`#${id}`).evaluate((it: any) => new Promise((done) => { const seen = new Set(); it.player.on('frame', (frame: number) => seen.add(frame).size > 3 && done(true)) }))
 const SMALL = ['optimized.js', 'plugins/compiled/all-slots.wasm', 'plugins/compiled/raster-images-slots.js']
 const ENGINE = ['engine.wasm', 'optimized.js', 'worker.js']

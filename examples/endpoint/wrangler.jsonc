@@ -1,0 +1,13 @@
+{
+  // Only for Cloudflare. Vercel finds the function in api/ by itself.
+  "name": "lottie",
+  "main": "api/lottie.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": { "directory": "public" },
+  // Keeps answers, so that a file is not compiled for every visitor. Needs wrangler 4.69 or newer.
+  // https://developers.cloudflare.com/workers/cache/
+  "cache": { "enabled": true },
+  // Needs a paid plan: the free one allows 10 ms
+  "limits": { "cpu_ms": 30000 }
+}

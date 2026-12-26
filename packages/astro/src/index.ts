@@ -8,7 +8,7 @@ import type { AstroConfig, AstroIntegration } from 'astro'
 import { choices, type BloddieOptions, type Choices } from '../../core/src/choice.ts'
 import { ASK } from '../../core/src/pages.ts'
 import { compiledImport, follow, slashes, type Said } from '../../core/src/scripts.ts'
-import { APP, appIn, graph, imports, playerFolder } from '../../core/src/vite.ts'
+import { APP, appIn, ELEMENT, graph, imports, playerFolder } from '../../core/src/vite.ts'
 import type { Backend } from '../../core/src/elements.ts'
 import { finish } from './finish.ts'
 import { SOURCE } from './source.ts'
@@ -40,6 +40,8 @@ export default function bloddie(given: BloddieOptions = {}): AstroIntegration {
   const others = new Set<string>()
   /** Whether one of the pages imports a compiled file, and not only their scripts. */
   let onServer = false
+  /** Whether pages use `optimize()`: then one player for everything stands for the others, as they can meet on a page. */
+  let optimizes = false
   const told: Parameters<Choices['tell']>[] = []
   const all = choices(options, () => ({ root, cache: fileURLToPath(new URL('bloddie', config.cacheDir)), call: 'bloddie', warn: (text) => warn(text), say: (text) => say(text) }))
 
@@ -56,6 +58,19 @@ export default function bloddie(given: BloddieOptions = {}): AstroIntegration {
             worker: { rollupOptions: { output } },
             ssr: { noExternal: ['bloddie'] },
             plugins: [
+              {
+                name: 'bloddie:optimize',
+                enforce: 'pre',
+                resolveId(id, importer) {
+                  const { consumer, resolve } = this.environment.config
+                  if (id === 'bloddie/optimize' && consumer === 'server') {
+                    optimizes = true
+                    // It finds its files and threads next to it, but Workers have no such place.
+                    return resolve.conditions.includes('workerd') ? undefined : { id, external: true }
+                  }
+                  if (consumer === 'client' && optimizes && (id === element || id === ELEMENT || id === 'bloddie/element' || (id === './element.js' && importer?.startsWith(own)))) return `${player}optimized.js`
+                },
+              },
               imports({
                 // What becomes of most is only known at the end.
                 choices: { ...all, tell: (...it) => told.push(it) }, element, player,
@@ -74,7 +89,7 @@ export default function bloddie(given: BloddieOptions = {}): AstroIntegration {
                 load(id) {
                   if (id === `\0${WHERE}`) return `export const folder = ${JSON.stringify(fileURLToPath(config.publicDir))}, base = ${JSON.stringify(config.base)}, building = ${building}`
                   // Astro builds the script whether a page on demand needs it or not.
-                  if (id === `\0${COMPONENT}`) return onServer ? `import ${JSON.stringify(APP)}` : 'export {}'
+                  if (id === `\0${COMPONENT}`) return onServer ? `import ${JSON.stringify(optimizes ? 'bloddie/optimized' : APP)}` : 'export {}'
                 },
                 async moduleParsed({ id }) {
                   if (id !== `\0${APP}` || this.environment.name !== 'client') return

@@ -1,12 +1,10 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 
-Globals:
-  Function:
-    Runtime: nodejs24.x
-    CodeUri: .
-    MemorySize: 1769 # One full CPU
-    Timeout: 60
+Parameters:
+  Site:
+    Type: String
+    Description: Where browsers find the files of the bucket, for example your CloudFront URL, https://animations.example.com
 
 Resources:
   Animations:
@@ -14,11 +12,17 @@ Resources:
     Properties:
       BucketName: !Sub animations-${AWS::AccountId}
 
-  # Compiles each file once, when you upload it to originals/
+  # Optimizes each file once, when you upload it to originals/
   Uploaded:
     Type: AWS::Serverless::Function
     Properties:
+      Runtime: nodejs24.x
+      CodeUri: .
       Handler: index.uploaded
+      MemorySize: 1769 # One full CPU
+      Timeout: 60
+      Environment:
+        Variables: { SITE: !Ref Site }
       Policies:
         - S3CrudPolicy: { BucketName: !Sub 'animations-${AWS::AccountId}' }
       Events:
@@ -30,15 +34,3 @@ Resources:
             Filter:
               S3Key:
                 Rules: [{ Name: prefix, Value: originals/ }]
-
-  # Compiles on request. Put CloudFront in front of it, so that results are cached.
-  Requested:
-    Type: AWS::Serverless::Function
-    Properties:
-      Handler: index.requested
-      Environment:
-        Variables: { BUCKET: !Sub 'animations-${AWS::AccountId}' }
-      Policies:
-        - S3ReadPolicy: { BucketName: !Sub 'animations-${AWS::AccountId}' }
-      # Anybody who knows this URL can call it, without signing in, and you pay for the time it runs
-      FunctionUrlConfig: { AuthType: NONE }

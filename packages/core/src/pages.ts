@@ -76,8 +76,8 @@ const compiledFor = (backend: Backend, it: Prepared, { film, fonts }: Compiled, 
 /** Between the two times that a page is looked at, tags say what plays them, and whether that is to be heard. */
 const COMPILED = /\sdata-compiled="(\w+)\/([\w-]+)(\/open)?"/
 const HEARD = 'data-heard'
-/** What the players in a page are, also those that `markup()` has written on a server. */
-const players = (html: string) => (html.match(/<bloddie-player\b[^>]*/g) ?? []).map((tag) => (/\sdata-css(?![\w-])/.test(tag) ? 'css' : COMPILED.test(tag) || /\ssrc="?([^"\s]*\.bin|data:application\/octet-stream)\b/.test(tag) ? 'compiled' : 'engine'))
+/** What the players in a page are, where those of `optimize()` may be any, also those that `markup()` has written on a server. */
+const players = (html: string) => (html.match(/<bloddie-player\b[^>]*/g) ?? []).map((tag) => (/\sdata-css(?![\w-])/.test(tag) ? 'css' : /\sdata-optimized\b/.test(tag) ? 'engine' : COMPILED.test(tag) || /\ssrc="?([^"\s]*\.bin|data:application\/octet-stream)\b/.test(tag) ? 'compiled' : 'engine'))
 /** Whether something in a page needs the live player. */
 export const needsElement = (html: string) => players(html).includes('engine')
 
