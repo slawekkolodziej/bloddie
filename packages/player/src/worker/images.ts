@@ -63,7 +63,12 @@ export async function show(animation: Animation, engine: Engine, id: number, cou
   if (!animation.width) {
     // The page has not told the size of the canvas yet, or it has none and nothing is to be seen.
     await download()
-    if (alive()) animation.fit(engine)
+    // Without a size no image would be missing, and it would begin without them.
+    for (let n = 0; alive(); n++) {
+      animation.fit(engine)
+      if (animation.width || animation.options.empty || n > 200) break
+      await sleep(10)
+    }
   }
   while (alive()) {
     const next = new Promise<void>((done) => (host.arrived = done))

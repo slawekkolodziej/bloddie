@@ -306,19 +306,23 @@ priv fn lane(mut l: Loader, v: u32, k: u32, d: u32, default: f32) -> f32 {
     if n == 0 { default } else { l.x[if d < n { d } else { 0 }] }
 }
 
-/// The first two numbers of a list, 0 where there is none.
+/// The first two numbers of a list, 0 where there is none. The third is left in `l.x[2]`.
 @inline(never)
 priv fn pair(mut l: Loader, v: u32) -> (f32, f32) {
-    let n = numbers(mut l, v, 2)
-    (if n > 0 { l.x[0] } else { 0.0 }, if n > 1 { l.x[1] } else { 0.0 })
+    for i in 0u64..3 { l.x[i] = 0.0 }
+    numbers(mut l, v, 3)
+    (l.x[0], l.x[1])
 }
 
 /// Stores tangents and arc lengths of a curved motion, or answers `NONE` when it is straight. With
-/// `keep` one along a line is stored as well, because it can overshoot its ends.
+/// `keep` one along a line is stored as well, because it can overshoot its ends. Lengths count the depth
+/// of the tangents, which a layer keeps when it is made flat, so it still sets the pace.
 @overflow(wrap)
 priv fn motion_path(mut l: Loader, v: u32, from: u32, to: u32, keep: bool) -> u32 {
     let (ax, ay) = pair(mut l, get(l, v, K_TO))
+    let az = l.x[2]
     let (bx, by) = pair(mut l, get(l, v, K_TI))
+    let bz = l.x[2]
     if ax == 0.0 && ay == 0.0 && bx == 0.0 && by == 0.0 { return model.NONE }
     let dx = num_at(l, to) - num_at(l, from)
     let dy = num_at(l, to + 1) - num_at(l, from + 1)
@@ -329,14 +333,17 @@ priv fn motion_path(mut l: Loader, v: u32, from: u32, to: u32, keep: bool) -> u3
     let total: f32 = 0.0
     let px: f32 = 0.0
     let py: f32 = 0.0
+    let pz: f32 = 0.0
     for i in 1..=model.ARC_STEPS {
         let t = i.to_f32() / model.ARC_STEPS.to_f32()
         let x = along(ax, dx + bx, dx, t)
         let y = along(ay, dy + by, dy, t)
-        total += ((x - px) * (x - px) + (y - py) * (y - py)).sqrt()
+        let z = along(az, bz, 0.0, t)
+        total += ((x - px) * (x - px) + (y - py) * (y - py) + (z - pz) * (z - pz)).sqrt()
         push_num(mut l, total)
         px = x
         py = y
+        pz = z
     }
     if !(total > 0.0) || !total.is_finite() {
         drop_nums(mut l, at)

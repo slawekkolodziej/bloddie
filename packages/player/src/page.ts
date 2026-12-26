@@ -1,12 +1,12 @@
 /** Everything players share on the main thread: the worker, the observers and the page listeners. */
-import { compile, get } from './download.ts'
+import { compile, content, get } from './download.ts'
 import { Op, type FromWorker, type Given, type Helper, type ToWorker } from './protocol.ts'
 import type { Stats } from './types.ts'
 
 /** The player side that this module talks to. */
 export interface Client {
   canvas: HTMLCanvasElement
-  seen(margin: string, near: boolean): void
+  seen(margin: string, near: boolean, empty: boolean): void
   resized(width: number, height: number): void
   receive(type: string, detail: unknown): void
 }
@@ -44,7 +44,10 @@ const byCanvas = new Map<Element, Client>()
 const margins = new Map<string, IntersectionObserver>()
 
 /** Written out, so that bundlers find them. */
-const helpers: Record<Helper, () => Promise<{ serve(port: MessagePort): void }>> = { svg: () => import('./svg.js') }
+const helpers: Record<Helper, () => Promise<{ serve(port: MessagePort, canvas?: HTMLCanvasElement): void }>> = {
+  svg: () => import('./svg.js'),
+  interact: () => import('./interact.js') as Promise<any>,
+}
 
 /** Sets the locations of the worker and the engine. Call it before the first animation loads. */
 export function configure(options: Config) {
@@ -93,7 +96,7 @@ export const hurry = () => (urgent = true)
 /** Hands over a download. If it fails, the worker tries for itself and knows what to say. */
 function bring(url: string, what: Promise<Given>) {
   coming.push(url)
-  what.catch(() => undefined).then((data) => send([Op.Given, url, data], data instanceof ArrayBuffer ? data : undefined))
+  what.catch(() => undefined).then((data) => send([Op.Given, url, data], data instanceof WebAssembly.Module ? undefined : data))
 }
 
 /**
@@ -118,7 +121,7 @@ export function prepare(url: string | undefined, priority?: 'high' | 'low') {
     else if ('requestIdleCallback' in window) requestIdleCallback(start, { timeout: 1000 })
     else setTimeout(start, 100)
   }
-  if (url && !coming.includes(url)) bring(url, get(url, early[url], priority).then((response) => response.arrayBuffer()))
+  if (url && !coming.includes(url)) bring(url, get(url, early[url], priority).then(content))
 }
 
 function fail(reason: string) {
@@ -141,7 +144,7 @@ function create() {
     for (const [id, type, detail] of data) {
       if (type === 'stats') statsWaiters.splice(0).forEach((resolve) => resolve(detail))
       else if (type === 'calls') note(detail)
-      else if (type === 'helper') helpers[detail[0]]().then(({ serve }) => serve(detail[1]), (error) => detail[1].postMessage(error))
+      else if (type === 'helper') helpers[detail[0]]().then(({ serve }) => serve(detail[1], clients.get(id)?.canvas), (error) => detail[1].postMessage(error))
       else clients.get(id)?.receive(type, detail)
     }
   }
@@ -191,7 +194,7 @@ export function watch(margin: string, canvas: Element) {
     // scrollMargin does for nested scrollers what rootMargin does for the page.
     const init = { rootMargin: margin, scrollMargin: margin }
     observer = new IntersectionObserver((entries) => {
-      for (const entry of entries) byCanvas.get(entry.target)?.seen(margin, entry.isIntersecting)
+      for (const { target, isIntersecting, boundingClientRect: { width, height } } of entries) byCanvas.get(target)?.seen(margin, isIntersecting, !(width && height))
     }, init)
     margins.set(margin, observer)
   }

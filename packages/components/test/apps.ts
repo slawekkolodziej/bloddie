@@ -14,7 +14,7 @@ export interface Framework {
 
 /** What a test reads: all that the app has heard, and what its ref is. */
 const start = `{ name: 'first', shown: true, title: '0', autoplay: true, loop: true }`
-const heard = `const hear = (type) => (detail) => globalThis.heard?.push([type, type === 'ready' ? detail.width : type === 'frame' ? 'frame' : detail])`
+const heard = `const hear = (type) => (detail) => globalThis.heard?.push([type, type === 'ready' ? detail.width : type === 'frame' ? 'frame' : type === 'error' ? detail.message : detail])`
 
 export const frameworks: Record<string, Framework> = {
   react: {
@@ -28,13 +28,15 @@ function Page() {
   const hero = useRef(null)
   globalThis.window && Object.assign(window, { set: (next) => change((all) => ({ ...all, ...next })), hero: () => hero.current })
   return <main>{shown && <Bloddie src={sources[name]} {...size} {...props} ref={hero} id="hero" className="big" style={{ width: 200 }}
-    onReady={hear('ready')} onLoop={hear('loop')} onComplete={hear('complete')} onFrame={frames && hear('frame')} onClick={() => hear('click')(1)} />}<p>below</p></main>
+    onReady={hear('ready')} onLoop={hear('loop')} onComplete={hear('complete')} onError={hear('error')} onStateMachineError={hear('machine')} onFrame={frames && hear('frame')} onClick={() => hear('click')(1)} />}<p>below</p></main>
 }
 export const App = () => <StrictMode><Page /></StrictMode>`,
     client: `import { createElement } from 'react'
 import { createRoot, hydrateRoot } from 'react-dom/client'
 import { App } from './App.jsx'
 const root = document.querySelector('#app')
+// A test can let the framework come late.
+await globalThis.held
 root.firstChild ? hydrateRoot(root, createElement(App)) : createRoot(root).render(createElement(App))`,
     server: `import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
@@ -55,10 +57,12 @@ const hero = ref()
 globalThis.window && Object.assign(window, { set: (next) => Object.assign(all.value, next), hero: () => hero.value && { player: hero.value.player, element: hero.value.$el } })
 </script>
 <template><main><Bloddie v-if="all.shown" :src="sources[all.name]" v-bind="{ ...size, ...props }" ref="hero" id="hero" class="big" :style="{ width: '200px' }"
-  @ready="hear('ready')($event)" @loop="hear('loop')($event)" @complete="hear('complete')()" v-on="all.frames ? { frame: hear('frame') } : {}" @click="hear('click')(1)" /><p>below</p></main></template>`,
+  @ready="hear('ready')($event)" @loop="hear('loop')($event)" @complete="hear('complete')()" @error="hear('error')($event)" @state-machine-error="hear('machine')($event)" v-on="all.frames ? { frame: hear('frame') } : {}" @click="hear('click')(1)" /><p>below</p></main></template>`,
     client: `import { createApp, createSSRApp } from 'vue'
 import App from './App.vue'
 const root = document.querySelector('#app')
+// A test can let the framework come late.
+await globalThis.held
 ;(root.firstChild ? createSSRApp : createApp)(App).mount(root)`,
     server: `import { createSSRApp } from 'vue'
 import { renderToString } from 'vue/server-renderer'
@@ -78,10 +82,12 @@ const props = $derived.by(() => { const { name, shown, frames, ...rest } = all; 
 globalThis.window && Object.assign(window, { set: (next) => Object.assign(all, next), hero: () => hero })
 </script>
 <main>{#if all.shown}<Bloddie src={sources[all.name]} {...size} {...props} bind:element={hero} id="hero" class="big" style="width:200px"
-  onready={hear('ready')} onloop={hear('loop')} oncomplete={hear('complete')} onframe={all.frames && hear('frame')} onclick={() => hear('click')(1)} />{/if}<p>below</p></main>`,
+  onready={hear('ready')} onloop={hear('loop')} oncomplete={hear('complete')} onerror={hear('error')} onstateMachineError={hear('machine')} onframe={all.frames && hear('frame')} onclick={() => hear('click')(1)} />{/if}<p>below</p></main>`,
     client: `import { hydrate, mount } from 'svelte'
 import App from './App.svelte'
 const target = document.querySelector('#app')
+// A test can let the framework come late.
+await globalThis.held
 target.firstChild ? hydrate(App, { target }) : mount(App, { target })`,
     server: `import { render } from 'svelte/server'
 import App from './App.svelte'

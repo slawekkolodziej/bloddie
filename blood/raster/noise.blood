@@ -1,0 +1,151 @@
+namespace raster
+
+/// Fractal noise as Skottie computes it for After Effects' effect: random numbers at the points of a grid, soft in
+/// between, and finer grids on top. The numbers of a grid are looked up in a table where that has fewer points than there
+/// are pixels.
+@derive(Copy)
+priv struct Noise {
+    /// From device space to the cells of the first octave.
+    priv m: geom.Mat
+    /// From one octave to the next.
+    priv sub: geom.Mat
+    priv plane: geom.Vec2
+    priv between: f32
+    priv octaves: f32
+    priv each: f32
+    /// 1 has no steps between cells, 2 straight ones and 3 smooth ones.
+    priv filter: f32
+    priv kind: f32
+    priv tabled: u64
+    priv tables: [Table; 20]
+}
+
+/// Values from the grid point `x, y` on, as `f32` in `FxScratch.plane`. Without any, `w` is 0.
+@derive(Copy)
+priv struct Table { priv at: u64, priv x: i32, priv y: i32, priv w: i32, priv h: i32 }
+
+/// Values in all tables of one effect.
+priv const MAX_TABLES: u64 = 262_144
+
+@overflow(wrap)
+priv fn new_noise(v: [f32]) -> Noise {
+    let none = Table { at: 0, x: 0, y: 0, w: 0, h: 0 }
+    let n = Noise {
+        m: mat_at(v, 0), sub: mat_at(v, 6), plane: geom.vec2(v[12], v[13]), between: v[14], octaves: v[15].max(1.0).min(20.0), each: v[16], filter: v[17], kind: v[18]
+        tabled: 0, tables: [none; 20]
+    }
+    n
+}
+
+/// Fills the tables for the pixels of `area`.
+priv fn table_noise(mut n: Noise, area: Area, mut out: Vec<u8>) {
+    out.clear()
+    table_more(mut n, area, mut out)
+}
+
+/// The same behind the tables of others.
+@overflow(wrap)
+priv fn table_more(mut n: Noise, area: Area, mut out: Vec<u8>) {
+    let m = n.m
+    let most = std.num.min(MAX_TABLES * 4, out.len() + area_pixels(area))
+    while n.tabled.to_f32() < n.octaves {
+        let r = geom.NOWHERE
+        for (x, y) in [(area.x0, area.y0), (area.x1, area.y0), (area.x0, area.y1), (area.x1, area.y1)] { r = r.include(m.apply(geom.vec2(x.to_f32(), y.to_f32()))) }
+        let t = Table { at: out.len(), x: 0, y: 0, w: 0, h: 0 }
+        if (r.x1 - r.x0 + 4.0) * (r.y1 - r.y0 + 4.0) * 4.0 < (most - std.num.min(most, t.at)).to_f32() && r.x0.abs() + r.y0.abs() < 1e6 {
+            t.x = r.x0.floor().to_i32() - 1
+            t.y = r.y0.floor().to_i32() - 1
+            t.w = r.x1.ceil().to_i32() + 2 - t.x
+            t.h = r.y1.ceil().to_i32() + 2 - t.y
+            out.resize_u8(t.at + (t.w * t.h).to_u64() * 4, 0)
+            let at = t.at
+            for y in t.y..t.y + t.h {
+                for x in t.x..t.x + t.w {
+                    std.bytes.store_u32_le(mut out.items, at, grid_value(n, x.to_f32(), y.to_f32()).to_bits())
+                    at += 4
+                }
+            }
+        }
+        n.tables[n.tabled] = t
+        n.tabled += 1
+        m = n.sub.mul(m)
+    }
+}
+
+/// Between two planes, which is how the noise changes over time.
+@inline
+@overflow(wrap)
+priv fn grid_value(n: Noise, x: f32, y: f32) -> f32 {
+    let a = lattice(x, y, n.plane.x)
+    a + (lattice(x, y, n.plane.y) - a) * n.between
+}
+
+/// 0..1 from three whole numbers, like `hash13` of shadertoy.com/view/4djSRW.
+@inline
+@overflow(wrap)
+priv fn lattice(x: f32, y: f32, z: f32) -> f32 {
+    let (a, b, c) = (fract(x * 0.1031), fract(y * 0.1031), fract(z * 0.1031))
+    let d = a * (c + 31.32) + b * (a + 31.32) + c * (b + 31.32)
+    fract((a + d + b + d) * (c + d))
+}
+
+/// The noise of `count` pixels, up to 64, from `(x, y)` on, 0..1.
+@overflow(wrap)
+priv fn noise_run(n: Noise, tables: Vec<u8>, x: i32, y: i32, count: u64, mut out: [f32; 64]) {
+    for i in 0u64..64 { out[i] = 0.0 }
+    let m = n.m
+    let left = n.octaves
+    let amp: f32 = 1.0
+    let sum: f32 = 0.0
+    for k in 0..n.tabled {
+        let w = amp * left.min(1.0)
+        sum += w
+        let from = m.apply(geom.vec2(x.to_f32() + 0.5, y.to_f32() + 0.5))
+        // Where cells are smaller than a pixel nobody sees how they join.
+        let filter = if m.mean_scale() > 1.0 { 1.0 } else { n.filter }
+        if filter != 1.0 { from = from.sub(geom.vec2(0.5, 0.5)) }
+        let t = n.tables[k]
+        for i in 0..count {
+            let (px, py) = (from.x + m.a * i.to_f32(), from.y + m.b * i.to_f32())
+            let (cx, cy) = (px.floor(), py.floor())
+            let (u, v) = (px - cx, py - cy)
+            let c: [f32; 4] = [0.0f32; 4]
+            if t.w > 0 {
+                let at = t.at + ((cy.to_i32() - t.y) * t.w + cx.to_i32() - t.x).to_u64() * 4
+                let next = at + t.w.to_u64() * 4
+                c[0] = std.f32.from_bits(std.bytes.load_u32_le(tables, at))
+                if filter != 1.0 {
+                    c[1] = std.f32.from_bits(std.bytes.load_u32_le(tables, at + 4))
+                    c[2] = std.f32.from_bits(std.bytes.load_u32_le(tables, next))
+                    c[3] = std.f32.from_bits(std.bytes.load_u32_le(tables, next + 4))
+                }
+            } else {
+                c[0] = grid_value(n, cx, cy)
+                if filter != 1.0 {
+                    c[1] = grid_value(n, cx + 1.0, cy)
+                    c[2] = grid_value(n, cx, cy + 1.0)
+                    c[3] = grid_value(n, cx + 1.0, cy + 1.0)
+                }
+            }
+            let f = c[0]
+            if filter != 1.0 {
+                if filter != 2.0 {
+                    u = u * u * (3.0 - 2.0 * u)
+                    v = v * v * (3.0 - 2.0 * v)
+                }
+                let above = c[0] + (c[1] - c[0]) * u
+                f = above + (c[2] + (c[3] - c[2]) * u - above) * v
+            }
+            if n.kind > 0.0 {
+                f = 2.0 * (0.5 - f).abs()
+                if n.kind == 2.0 { f = f * f }
+                if n.kind == 3.0 { f = f.sqrt() }
+            }
+            out[i] += f * w
+        }
+        left -= 1.0
+        amp *= n.each
+        m = n.sub.mul(m)
+    }
+    if sum > 0.0 { for i in 0..count { out[i] /= sum } }
+}

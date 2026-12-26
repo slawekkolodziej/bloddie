@@ -112,6 +112,25 @@ for (const [what, text] of [
   })
 }
 
+test('nothing begins without its images because the size of the canvas comes late', async ({ stand, page }) => {
+  await page.addInitScript(() => {
+    const Real = ResizeObserver
+    window.ResizeObserver = class extends Real {
+      constructor(run: ResizeObserverCallback) {
+        super((entries, it) => void setTimeout(run, 500, entries, it))
+      }
+    }
+  })
+  await stand.open({ real: true })
+  await stand.add({ src: one(uri('<svg')) })
+  expect((await stand.waitFor('ready')).warnings).toEqual([expect.stringContaining('Image 0 was skipped')])
+  const began = Date.now()
+  await stand.add({ src: one(uri(svg(halves))) }, { size: 0, top: 100 })
+  await stand.waitFor('ready', 1)
+  // One that has none is not waited for.
+  expect(Date.now() - began).toBeLessThan(1500)
+})
+
 test('where the page does not allow such images, the rest plays without', async ({ stand }) => {
   await stand.open({ real: true, path: '/page?strict' })
   await stand.add({ src: one(uri(svg(halves))), autoplay: true })

@@ -5,6 +5,9 @@ export async function get(url: string, early?: Promise<Response>, priority: Requ
   return response
 }
 
+/** What the worker gets of an animation. */
+export const content = (response: Response): Promise<ArrayBuffer | MessagePort> => response.arrayBuffer()
+
 /** Downloads a wasm file. It compiles while it arrives, off the thread that asked for it. */
 export async function compile(url: string, early?: Promise<Response>, priority?: RequestPriority): Promise<WebAssembly.Module> {
   const response = await get(url, early, priority)

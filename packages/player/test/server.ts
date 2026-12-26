@@ -35,7 +35,7 @@ const SLOW_MS = 1500
 /** What was sent from `/once-NAME/…`, a folder that browsers may cache. `/sent-NAME` answers with it. */
 const sent = new Map<string, string[]>()
 
-/** The worker's half of `pixels` in helpers.ts. Never opens a context itself, since the first one decides its settings. */
+/** The worker's half of `pixels` and `middles` in helpers.ts. Never opens a context itself, since the first one decides its settings. */
 const probe = `
 ;{
   const canvases = new Map(), contexts = new Map()
@@ -48,6 +48,19 @@ const probe = `
   addEventListener('message', ({ data }) => {
     for (const [op, , key, canvas] of data) if (op === 2 && canvas) canvases.set(key, canvas)
   })
+  const watched = new Map()
+  const { putImageData } = OffscreenCanvasRenderingContext2D.prototype
+  OffscreenCanvasRenderingContext2D.prototype.putImageData = function (...what) {
+    putImageData.apply(this, what)
+    const { width, height } = this.canvas
+    watched.get(this.canvas)?.add(this.getImageData(width >> 1, height >> 1, 1, 1).data.join())
+  }
+  const middles = new BroadcastChannel('middles')
+  middles.onmessage = ({ data: [key, ask] }) => {
+    const canvas = canvases.get(key)
+    if (ask) middles.postMessage([...watched.get(canvas)])
+    else watched.set(canvas, new Set())
+  }
   const channel = new BroadcastChannel('pixels')
   channel.onmessage = ({ data: key }) => {
     const canvas = canvases.get(key)
@@ -65,7 +78,7 @@ const probe = `
  * But `sleep` is what a phone does to a worker when its screen goes off for a while: time is up for every timer at once,
  * downloads break off, and what is being decoded fails or never comes.
  */
-const faults = `
+export const faults = `
 ;{
   const { searchParams } = new URL(import.meta.url)
   const plan = searchParams.get('faults').split(',')

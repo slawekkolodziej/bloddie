@@ -64,28 +64,17 @@ test('a larger canvas gets a sharper image, and shows the old one until then', a
   await stand.waitFor('ready')
   await expect.poll(() => sizes).toEqual(['100x100'])
   await expect.poll(async () => (await stand.pixel()).slice(1)).toEqual([8, 7, 255])
-  // Watches for a frame without the image.
-  await page.evaluate(() => {
-    const w = window as any
-    const copy = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true })!
-    w.gaps = 0
-    const look = () => {
-      copy.clearRect(0, 0, 1, 1)
-      copy.drawImage(window.players[0]!.canvas, 0, 0, 1, 1)
-      const [, green, , alpha] = copy.getImageData(0, 0, 1, 1).data
-      // Firefox can show a canvas for a moment that was resized but not drawn yet, whatever is on it.
-      if (alpha && green !== 8) w.gaps++
-      requestAnimationFrame(look)
-    }
-    look()
-  })
+  await page.evaluate(() => void ((window as any).seen = window.middles(window.players[0]!.canvas)))
   await resize(page, 103)
   await resize(page, 400)
   // The stand-in may ask for the size in between, if it gets to see it. The real engine waits until a canvas
   // has settled, which its own tests show without a clock.
   await expect.poll(() => sizes.at(-1)).toBe('400x400')
   await page.waitForTimeout(300)
-  expect(await page.evaluate(() => (window as any).gaps)).toBe(0)
+  // The frame number is in red. A frame without the image would be black.
+  const seen: string[] = await page.evaluate(() => (window as any).seen())
+  expect(seen.length).toBeGreaterThan(5)
+  expect(seen.filter((color) => !color.endsWith(',8,7,255'))).toEqual([])
   // Small changes use what is there.
   const { length } = sizes
   await resize(page, 395)

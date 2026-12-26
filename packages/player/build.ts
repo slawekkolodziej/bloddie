@@ -24,18 +24,27 @@ const common: BuildOptions = {
 }
 await Promise.all([
   // The entries stay separate files that import each other, so nothing is shipped twice.
-  build({ ...common, entryPoints: ['src/index.ts'], external: ['./svg.js'] }),
-  // The page loads this for the worker, once an animation has an SVG in it.
-  build({ ...common, entryPoints: ['src/svg.ts'] }),
+  build({ ...common, entryPoints: ['src/index.ts'], external: ['./svg.js', './interact.js', './sound.js'] }),
+  // The page loads these once an animation has an SVG in it, a state machine that listens, or should be heard.
+  build({ ...common, entryPoints: ['src/svg.ts', 'src/interact.ts', 'src/sound.ts'] }),
   build({ ...common, entryPoints: ['src/element.ts'], external: ['./index.js'] }),
   build({ ...common, entryPoints: { worker: 'src/worker/main.ts' } }),
-  // The worker loads these for files with text that needs the browser's fonts, and with images.
-  build({ ...common, entryPoints: { fonts: 'src/worker/fonts.ts', images: 'src/worker/images.ts' } }),
+  // The worker loads these for files with text that needs the browser's fonts, with images, with a state machine, and with sounds.
+  build({ ...common, entryPoints: { fonts: 'src/worker/fonts.ts', images: 'src/worker/images.ts', machine: 'src/worker/machine.ts', score: 'src/worker/score.ts' } }),
 ])
 
 // Minifying removes the comments that keep bundlers from resolving these imports themselves.
 const worker = new URL('worker.js', dist)
 writeFileSync(worker, readFileSync(worker, 'utf8').replace(/\bimport\((?!\.)/g, 'import(/*webpackIgnore:true*//*@vite-ignore*/'))
+
+// Vite makes a data: URL of files under 4096 bytes. All pages would download these with the worker then, and many
+// policies forbid scripts from such URLs. Packed, a long comment takes 20 bytes.
+for (const name of ['fonts.js', 'images.js', 'machine.js', 'score.js']) {
+  const file = new URL(name, dist)
+  const code = readFileSync(file, 'utf8')
+  const missing = 4096 - Buffer.byteLength(code)
+  if (missing > 0) writeFileSync(file, `${code}/*${' '.repeat(missing)}*/`)
+}
 
 const types = spawnSync('node_modules/.bin/tsc', ['-p', 'tsconfig.build.json'], { cwd: root, stdio: 'inherit' })
 if (types.error) throw types.error
@@ -46,7 +55,7 @@ for (const name of readdirSync(dist).filter((name) => name.endsWith('.d.ts'))) {
   writeFileSync(file, readFileSync(file, 'utf8').replace(/(from '\.\/[\w-]+)\.ts'/g, "$1.js'"))
 }
 
-const budgets: Record<string, number> = { 'index.js': 3, 'element.js': 1.5, 'svg.js': 0.5, 'worker.js': 8, 'fonts.js': 2.25, 'images.js': 1.85 }
+const budgets: Record<string, number> = { 'index.js': 3.05, 'element.js': 1.6, 'svg.js': 0.5, 'interact.js': 0.75, 'sound.js': 1.75, 'worker.js': 8.3, 'fonts.js': 2.25, 'images.js': 1.9, 'machine.js': 2.5, 'score.js': 1.6 }
 // The wasm files have theirs in the list of modules.
 const modules = readFileSync(new URL('../../scripts/modules.txt', import.meta.url), 'utf8')
 for (const [, name, limit] of modules.matchAll(/^(\w+) +([\d.]+) /gm)) budgets[name === 'core' ? 'engine.wasm' : `${name}.wasm`] = Number(limit)

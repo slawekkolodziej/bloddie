@@ -9,6 +9,7 @@ looks at them, built and in development, in three browsers. `ONLY=vite,astro` le
 | `src/attributes.ts` | the tag in HTML, and which frame shows first |
 | `src/prepare.ts`, `src/convert.ts` | what `precompile.wasm` makes of a file: a picture, elements for CSS, a compiled file |
 | `src/images.ts` | makes the images in a file smaller, before anything else |
+| `src/beside.ts` | puts the images, sounds and fonts next to a JSON into it, for the engine |
 | `src/pool.ts`, `src/encoder.ts` | the threads for that, within a limit for their memory, and what runs in them: the codecs of jSquash, as wasm |
 | `src/elements.ts`, `src/markup.ts` | elements for CSS, and what a page says before any script has run. Run on servers, too |
 | `src/choice.ts` | what an animation can become by itself, and the report |

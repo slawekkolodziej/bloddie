@@ -7,8 +7,9 @@ import { asksTooMuch, compile, FULL, opens, together } from './compiled.ts'
 import { hasSlots } from '../../tiny/parts.ts'
 import type { Colors, Moment } from './convert.ts'
 import { fontFiles, missingFonts, systemFonts, textIn, type FontFile, type Fonts, type FontUse, type Letters, type Saving } from './fonts.ts'
+import { whole } from './beside.ts'
 import { loader, shrinker } from './images.ts'
-import { ends, needsEngine, segmentOf, type Attributes, type Backend, type Render } from './elements.ts'
+import { ACTS, ends, isActed, needsEngine, segmentOf, wantsSound, type Attributes, type Backend, type Render } from './elements.ts'
 import { kb, prepare, type Limits, type Prepared } from './prepare.ts'
 import { momentOf } from './attributes.ts'
 
@@ -70,6 +71,10 @@ export interface Host {
   warn(text: string): void
 }
 
+/** Why it takes the engine to hear a file. */
+export const SOUND = 'it is to be heard, which takes the engine'
+/** What the report says about a file that plays without the engine. */
+export const SILENT = ', without its sound'
 /** What the report says about slots. */
 export const FIXED = ', slots stay as they are in the file'
 
@@ -108,9 +113,20 @@ export function choices(options: BloddieOptions, host: () => Host) {
 
   const converted = kept(async (file, original, moment: Moment | undefined, segment: readonly number[] | undefined, theme: string | undefined) => {
     const { source, sizes } = await slimmed(file)
-    return prepare(file, source, moment, { limits, segment, load: load(file), fonts: fonts(), ...(theme && { theme }), original, sizes })
+    return prepare(file, source, moment, { limits, segment, load: load(file), fonts: fonts(), ...(theme && { theme }), original, sizes, rough: images().rough })
   })
   const get = (file: string, attributes: Attributes) => converted(file, options.still === false ? undefined : momentOf(attributes), refusal(attributes) ? undefined : segmentOf(attributes), attributes.theme)
+
+  const joined = kept(async (file, _, sounds: boolean) => {
+    const { source } = await slimmed(file)
+    return file.endsWith('.json') ? whole(source, load(file), sounds) : { data: source, note: '', silent: false, problems: [] }
+  })
+  /** What the engine gets: the file with those next to it, and their sounds if somebody wants to hear them. */
+  async function live(file: string, sounds: boolean) {
+    const it = await joined(file, sounds)
+    for (const problem of it.problems) warn(file, problem)
+    return it
+  }
 
   const forced = ({ render }: Attributes) => render === 'css'
 
@@ -122,9 +138,10 @@ export function choices(options: BloddieOptions, host: () => Host) {
   }
 
   /** The same with the file, and `left` bytes for the page. Whoever asks for CSS decides what is too much. */
-  function objection(attributes: Attributes, { elements: it, elementsProblem }: Prepared, left = css.page) {
-    const no = refusal(attributes) ?? (it ? undefined : elementsProblem)
+  function objection(attributes: Attributes, { elements: it, elementsProblem, sounds }: Prepared, left = css.page) {
+    const no = refusal(attributes) ?? (sounds && wantsSound(attributes) ? SOUND : it ? undefined : elementsProblem)
     if (no || !it || forced(attributes)) return no
+    if (isActed(attributes, it.settings.acts)) return ACTS
     if (!('priority' in attributes) && ends(attributes, it.settings)) return 'it ends, and not all browsers would wait for it to be seen'
     if (it.size > css.most) return `it would add ${kb(it.size)} to the page`
     if (it.size > left) return `the page has ${kb(css.page - left)} of CSS animations already`
@@ -141,7 +158,7 @@ export function choices(options: BloddieOptions, host: () => Host) {
   /** Keeps what became of it for the report. `how`: what plays it if it is not CSS, which may only be known then, with `fonts`, which it may only be built with. */
   function tell(file: string, it: Prepared, no: string | undefined, how: string | (() => string) = `engine, ${it.report}`, fonts: FontUse[] = [], strict = false) {
     letters.push(...(no === undefined ? it.fonts : fonts).map((use) => ({ ...use, name: name(file), file, ...(strict && { strict }) })))
-    const made = it.elements && `CSS, ${kb(it.before)} -> ${kb(it.elements.size)} in the page, ${it.elements.count} elements, no player${it.images}${textIn(it.fonts)}${it.slots ? FIXED : ''}`
+    const made = it.elements && `CSS, ${kb(it.before)} -> ${kb(it.elements.size)} in the page, ${it.elements.count} elements, no player${it.images}${textIn(it.fonts)}${it.slots ? FIXED : ''}${it.sounds ? SILENT : ''}`
     reports.push(() => `${name(file)}: ${no === undefined ? made : `${typeof how === 'string' ? how : how()}; not CSS: ${no}`}`)
   }
 
@@ -231,5 +248,5 @@ export function choices(options: BloddieOptions, host: () => Host) {
   /** How to get the fonts that a file lacks. */
   const lacking = (file: string, fonts: FontUse[] = []) => missingFonts(fonts.map((use) => ({ ...use, name: name(file) })), place())
 
-  return { limits, lacking, share, shared, loose, settle, open, isOpen, save, saveAtEnd, app: () => app, page: css.page, render: options.render ?? 'raster', name, forced, ahead, get, compile: compiled, objection, tell, warn, report }
+  return { limits, lacking, share, shared, loose, settle, open, isOpen, save, saveAtEnd, app: () => app, page: css.page, render: options.render ?? 'raster', name, forced, ahead, get, live, compile: compiled, objection, tell, warn, report }
 }

@@ -1,0 +1,177 @@
+namespace engine
+
+/// A square of 40 in the middle of the left side, which goes to the right within 60 frames, named `box`; it has two markers.
+priv fn strip(color: str) -> str {
+    "{\"v\":\"5.7.0\",\"fr\":100,\"ip\":0,\"op\":61,\"w\":100,\"h\":100,\"assets\":[],\"markers\":[{\"cm\":\"rest\",\"tm\":0,\"dr\":10},{\"cm\":\"far\",\"tm\":50,\"dr\":11}],\"layers\":[{\"ty\":1,\"nm\":\"box\",\"ind\":1,\"ip\":0,\"op\":61,\"st\":0,\"sw\":40,\"sh\":40,\"sc\":\"$color\",\"ks\":{\"p\":{\"a\":1,\"k\":[{\"t\":0,\"s\":[20,50,0],\"e\":[80,50,0],\"i\":{\"x\":1,\"y\":1},\"o\":{\"x\":0,\"y\":0}},{\"t\":60,\"s\":[80,50,0]}]},\"a\":{\"a\":0,\"k\":[20,20,0]}}}]}"
+}
+
+priv fn state(name: str, segment: str, more: str, transitions: str) -> str {
+    "{\"type\":\"PlaybackState\",\"name\":\"$name\",\"animation\":\"\",\"segment\":\"$segment\"$more,\"transitions\":[$transitions]}"
+}
+priv fn when(to: str, name: str, value: str, tween: str) -> str {
+    "{\"type\":\"${if tween == "" { "Transition" } else { "Tweened" }}\"$tween,\"toState\":\"$to\",\"guards\":[{\"type\":\"Boolean\",\"inputName\":\"$name\",\"conditionType\":\"Equal\",\"compareTo\":$value}]}"
+}
+
+/// An animation on a canvas of 200 with a machine at work.
+priv struct Act { h: u64, id: u32, rig: u64, cues: i32, clock: f64 }
+
+priv fn put_on(states: str, more: str) -> Act {
+    let file = zip_of([
+        ("manifest.json", "{\"version\":\"2\",\"animations\":[{\"id\":\"one\"},{\"id\":\"two\"}],\"stateMachines\":[{\"id\":\"m\"}]}"), ("a/one.json", strip("#ff0000")), ("a/two.json", strip("#00ff00"))
+        ("s/m.json", "{\"initial\":\"a\",\"states\":[$states],\"inputs\":[{\"type\":\"Boolean\",\"name\":\"on\",\"value\":false},{\"type\":\"Numeric\",\"name\":\"n\",\"value\":0}]$more}")
+    ])
+    let h = ready()
+    let id = load(h, file)
+    assert id == 0 && view_size(h, 0, 200, 200, 0, 0.5, 0.5, 1.0) == 0
+    let out: [u8; 8] = [0; 8]
+    let cues = machine_call(h, 0, 0, OPEN, 0.0, 0.0, b"m", file, mut out)
+    assert cues >= 0
+    let rig: u64 = 0
+    for i in 0..8u64 { rig |= out[i].to_u64() << (i * 8) }
+    Act { h, id: 0, rig, cues, clock: 0.0 }
+}
+
+/// Calls it without anything to read.
+priv fn Act.call(s: Act, op: u32, a: f32, b: f32, name: str) -> i32 {
+    let none: Vec<u8> = []
+    machine_call(s.h, s.id, s.rig, op, a, b, name, b"", mut none)
+}
+
+/// Calls it and does what follows. Answers what it said.
+priv fn Act.run(mut s: Act, op: u32, a: f32, b: f32, name: str) -> str {
+    let answer = s.call(op, a, b, name)
+    assert answer >= 0
+    if answer & DUE != 0 { answer = s.call(OBEY, 0.0, 0.0, "") }
+    if answer & SAID == 0 { return "" }
+    let n = s.call(READ, 0.0, 0.0, "")
+    let room = Vec.filled<u8>(n.to_u64(), 0)
+    assert machine_call(s.h, s.id, s.rig, READ, 0.0, 0.0, b"", b"", mut room) == n
+    std.text.from_utf8_lossy(room)
+}
+
+/// The frame after so many milliseconds, and tells the machine what happened.
+priv fn Act.after(mut s: Act, ms: f64) -> f32 {
+    let out: [f32; 2] = [0.0; 2]
+    let left = ms
+    while left >= 0.0 {
+        let bits = tick(s.h, s.id, s.clock, mut out)
+        if bits & 6 != 0 { let _ = s.run(ENDED, (bits & 6).to_f32(), 0.0, "") }
+        let step = left.min(10.0)
+        s.clock += step
+        left -= if step == 0.0 { 1.0 } else { step }
+    }
+    let bits = tick(s.h, s.id, s.clock, mut out)
+    if bits & 6 != 0 { let _ = s.run(ENDED, (bits & 6).to_f32(), 0.0, "") }
+    let _ = tick(s.h, s.id, s.clock, mut out)
+    out[0]
+}
+
+/// How far to the right the box is on the canvas of 200 now, and how much of it is red.
+priv fn Act.look(s: Act) -> (i32, u8) {
+    let px = Vec.filled<u8>(200 * 200 * 4, 0)
+    let rect: [i32; 4] = [0; 4]
+    assert render(s.h, s.id, 1, mut px, mut rect) == 1
+    let x: u64 = 0
+    while x < 200 && px[(100 * 200 + x) * 4 + 3] == 0 { x += 1 }
+    (x.to_i32(), if x < 200 { px[(100 * 200 + x + 5) * 4] } else { 0 })
+}
+
+test "a machine plays the segments of its states" {
+    let s = put_on("${state("a", "rest", ",\"autoplay\":true,\"loop\":true", when("b", "on", "true", ""))},${state("b", "far", ",\"autoplay\":true", when("a", "on", "false", ""))}", "")
+    let said = s.run(START, 0.0, 0.0, "")
+    assert said == ",[0],[3,\"a\"],[14,1,0,0,${(1.0f32).to_bits()}]"
+    assert s.after(50.0) == 5.0
+    // Around once.
+    assert s.after(80.0) < 5.0
+    let said = s.run(SET_FLAG, 1.0, 0.0, "on")
+    assert said.ends_with("[4,\"a\"],[3,\"b\"],[14,1,1,0,${(1.0f32).to_bits()}]")
+    assert s.after(0.0) == 50.0
+    // It ends on the last frame.
+    assert s.after(300.0) == 60.0
+    let _ = s.run(SET_FLAG, 0.0, 0.0, "on")
+    assert s.after(0.0) == 0.0
+    // A flag is no number.
+    assert s.call(SET_NUMBER, 1.0, 0.0, "on") == BAD_ARGUMENT
+    assert s.call(FREE, 0.0, 0.0, "") == 0
+    assert s.call(START, 0.0, 0.0, "") == BAD_ID
+}
+
+test "a machine blends into a state and goes on from there" {
+    let s = put_on("${state("a", "rest", "", when("b", "on", "true", ",\"duration\":0.2,\"easing\":[0,0,1,1]"))},${state("b", "far", ",\"autoplay\":true", when("a", "on", "false", ""))}", "")
+    let _ = s.run(START, 0.0, 0.0, "")
+    let _ = s.after(20.0)
+    assert s.look() == (0, 255)
+    assert s.run(SET_FLAG, 1.0, 0.0, "on").ends_with("[4,\"a\"],[14,2]")
+    let _ = s.after(100.0)
+    // The box goes 60 units in 60 frames, so 50 on the way to frame 50, and half of that is 50 pixels.
+    let (x, _) = s.look()
+    assert (x - 50).abs() <= 2
+    let _ = s.after(100.0)
+    let (x, _) = s.look()
+    assert x >= 100
+    assert s.after(200.0) == 60.0
+    let (x, _) = s.look()
+    assert x == 120
+}
+
+test "blending can be cut short, and then the state begins at once" {
+    let s = put_on("${state("a", "rest", "", when("b", "on", "true", ",\"duration\":20,\"easing\":[0,0,1,1]"))},${state("b", "far", "", "")}", "")
+    let _ = s.run(START, 0.0, 0.0, "")
+    let _ = s.run(SET_FLAG, 1.0, 0.0, "on")
+    let _ = s.after(100.0)
+    assert s.run(FINISH, 0.0, 0.0, "") == ",[3,\"b\"],[14,0,1,0,${(1.0f32).to_bits()}]"
+    assert s.after(0.0) == 50.0 && s.look() == (100, 255)
+    // And a machine that starts over forgets about it.
+    let _ = s.run(STOP, 0.0, 0.0, "")
+    // The flag is still on.
+    assert s.run(START, 0.0, 0.0, "").ends_with("[4,\"a\"],[14,0,1,0,${(1.0f32).to_bits()}],[14,2]") && s.look() == (0, 255)
+}
+
+test "a click counts for the layer that is there now" {
+    let s = put_on("${state("a", "rest", "", when("b", "on", "true", ""))},${state("b", "far", "", when("a", "on", "false", ""))}", ",\"interactions\":[{\"type\":\"Click\",\"layerName\":\"box\",\"actions\":[{\"type\":\"Toggle\",\"inputName\":\"on\"}]}]")
+    assert s.cues == 32
+    let _ = s.run(START, 0.0, 0.0, "")
+    let click = POINT + 5
+    assert s.run(click, 0.7, 0.5, "") == "" && s.run(click, 0.2, 0.2, "") == ""
+    assert s.run(click, 0.2, 0.5, "") != ""
+    assert s.after(0.0) == 50.0
+    assert s.run(click, 0.2, 0.5, "") == ""
+    assert s.run(click, 0.7, 0.5, "") != ""
+    assert s.after(0.0) == 0.0
+}
+
+test "a state with another animation waits until that is there" {
+    let other = "{\"type\":\"PlaybackState\",\"name\":\"b\",\"animation\":\"two\",\"segment\":\"far\",\"entryActions\":[{\"type\":\"SetFrame\",\"value\":55}],\"transitions\":[]}"
+    let s = put_on("${state("a", "rest", "", when("b", "on", "true", ""))},$other", "")
+    let _ = s.run(START, 0.0, 0.0, "")
+    assert s.run(SET_FLAG, 1.0, 0.0, "on").ends_with("[3,\"b\"],[12,\"two\"]")
+    // Nothing is to be done until then.
+    assert s.run(SET_NUMBER, 3.0, 0.0, "n") != "" && s.after(0.0) == 0.0
+    // The host loads it by its name, which it writes behind the archive.
+    let bytes = zip_of([("a/one.json", strip("#ff0000")), ("a/two.json", strip("#00ff00"))])
+    bytes.push_str("two")
+    s.id = load(s.h, bytes).to_u32()
+    assert s.id == 1 && view_size(s.h, 1, 200, 200, 0, 0.5, 0.5, 1.0) == 0
+    let _ = s.run(TAKE_OVER, 0.0, 0.0, "")
+    assert s.after(0.0) == 55.0
+    let (_, red) = s.look()
+    assert red == 0
+}
+
+test "whoever wants less motion gets no loops" {
+    let s = put_on(state("a", "far", ",\"autoplay\":true,\"loop\":true", ""), "")
+    assert s.run(START, 0.0, 1.0, "") == ",[0],[3,\"a\"],[14,0,0,0,${(1.0f32).to_bits()}]"
+    assert s.after(100.0) == 50.0
+}
+
+test "a machine made for time says when to come back" {
+    let late = "{\"type\":\"Transition\",\"toState\":\"b\",\"guards\":[{\"type\":\"Numeric\",\"inputName\":\"@elapsedTime\",\"conditionType\":\"GreaterThan\",\"compareTo\":1.5}]}"
+    let s = put_on("${state("a", "rest", "", late)},${state("b", "far", "", "")}", "")
+    assert s.cues == 256
+    let _ = s.run(START, 0.0, 0.0, "")
+    assert s.call(WAIT, 0.0, 0.0, "") == 1500
+    let _ = s.run(PASS, 1.0, 0.0, "")
+    assert s.call(WAIT, 0.0, 0.0, "") == 500 && s.after(0.0) == 0.0
+    let _ = s.run(PASS, 0.6, 0.0, "")
+    assert s.after(0.0) == 50.0
+}

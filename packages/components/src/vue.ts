@@ -1,13 +1,13 @@
 import { createStaticVNode, defineComponent, h, onMounted, shallowRef, type DefineSetupFnComponent, type HTMLAttributes, type PublicProps } from 'vue'
 import type { Player } from '../../player/src/player.ts'
 import type { PlayerEvents } from '../../player/src/types.ts'
-import { inside, mounted, sort, type BloddiePlayer, type BuiltAnimation, type Options } from './component.js'
+import { hear, inside, mounted, sort, typeOf, type Acts, type BloddiePlayer, type BuiltAnimation, type Options } from './component.js'
 import './engine.js'
 
 export type { BloddiePlayer, BuiltAnimation }
 
 /** `@ready`, `@loop` and so on. They get what the player says, not an event. */
-export interface Events {
+export interface Events extends Acts {
   onReady?(info: PlayerEvents['ready']): void
   onLoop?(loops: number): void
   onComplete?(): void
@@ -17,8 +17,6 @@ export interface Events {
 }
 
 export interface BloddieProps extends Options, Events, Omit<HTMLAttributes, keyof Options | keyof Events | 'innerHTML'> {}
-
-const tell = (handlers: any) => (...details: unknown[]) => [handlers].flat().forEach((handler) => handler(...details))
 
 /** A Lottie animation. A template ref has the `Player` in `player`, and the `<bloddie-player>` in `$el`. */
 export const Bloddie = defineComponent(
@@ -30,7 +28,7 @@ export const Bloddie = defineComponent(
         return element.value?.player
       },
     })
-    onMounted(() => mounted(element.value!, attrs.onReady ? tell(attrs.onReady) : undefined))
+    onMounted(() => mounted(element.value!, sort(attrs).handlers))
     return () => {
       const { src } = attrs as { src?: BuiltAnimation }
       const { key, attributes, handlers, rest } = sort(attrs)
@@ -39,11 +37,9 @@ export const Bloddie = defineComponent(
         // As something that never changes, Vue leaves it alone when it takes over the page of a server.
         known = { key, content: html ? [createStaticVNode(html, src?.elements ? 2 : 1)] : [] }
       }
-      for (const name in handlers) {
-        const told = tell(handlers[name])
-        handlers[name] = (event: CustomEvent) => told(event.detail)
-      }
-      return h('bloddie-player', { ...rest, ...attributes, ...handlers, key, ref: element }, known.content)
+      // Without the colon Vue would write names of several words with dashes.
+      const heard = Object.fromEntries(Object.entries(handlers).map(([name, handler]) => [`on:${typeOf(name)}`, hear(handler)]))
+      return h('bloddie-player', { ...rest, ...attributes, ...heard, key, ref: element }, known.content)
     }
   },
   { name: 'Bloddie', inheritAttrs: false },

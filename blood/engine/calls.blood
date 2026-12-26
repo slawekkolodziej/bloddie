@@ -17,7 +17,7 @@ pub fn engine_new() -> u64 { engine_open() }
 pub fn have(h: u64, modules: u32) -> i32 { if add_modules(h, modules) is .Some(_) { 0 } else { BAD_ID } }
 
 pub fn load(h: u64, data: [u8]) -> i32 {
-    if parse.is_packed(data) && (add_modules(h, 0) ?? 0) & dlist.ZIP == 0 { return NEEDS_ZIP }
+    if parse.is_packed(data) && !has_module(h, dlist.ZIP) { return NEEDS_ZIP }
     let anim = try { Anim.load(data)? } catch { e => return error_code(e) }
     anim_add(h, move anim)
 }
@@ -50,7 +50,7 @@ pub fn unload(h: u64, id: u32) -> i32 {
 }
 
 /// Whether the module that manages images is there.
-priv fn has_images(h: u64) -> bool { (add_modules(h, 0) ?? 0) & dlist.IMAGES != 0 }
+priv fn has_images(h: u64) -> bool { has_module(h, dlist.IMAGES) }
 
 pub fn info(h: u64, id: u32, mut out: [f32]) -> i32 {
     let .Some(held) = check_out_anim(h, id) else { return BAD_ID }
@@ -62,7 +62,7 @@ pub fn info(h: u64, id: u32, mut out: [f32]) -> i32 {
         c.width, c.height, c.fps, c.in_point, c.out_point
         c.images.len().to_f32(), c.markers.len().to_f32(), c.fonts.len().to_f32(), a.warnings.len().to_f32()
         a.slots.themes.len().to_f32(), if s.autoplay { 1.0 } else { 0.0 }, s.loops.to_f32(), s.speed
-        if s.bounce { 1.0 } else { 0.0 }, std.f32.from_bits(s.background)
+        (if s.bounce { 1.0 } else { 0.0 }) + if s.acts { 2.0 } else { 0.0 }, std.f32.from_bits(s.background)
     ]
     for i in 0..std.num.min(info.len(), out.len()) { out[i] = info[i] }
     0

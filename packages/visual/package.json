@@ -1,6 +1,7 @@
 {
   "name": "@bloddie/visual",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "Dev-only: compares the engine with lottie-web, Skottie and After Effects. Never shipped.",
   "scripts": {

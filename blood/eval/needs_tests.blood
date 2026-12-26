@@ -77,7 +77,12 @@ test "effects that are off, unknown or only controls need nothing" {
     assert effect_needs("ADBE Drop Shadow", true) == dlist.FX
     assert effect_needs("ADBE Drop Shadow", false) == 0
     assert effect_needs("ADBE Slider Control", true) == 0
-    assert effect_needs("ADBE FreePin3", true) == 0
+    assert effect_needs("Pseudo/Elastic", true) == 0
+}
+
+test "rare effects need all modules with effects" {
+    for name in ["ADBE FreePin3", "CC Sphere"] { assert effect_needs(name, true) == dlist.RARE | dlist.FX }
+    assert effect_needs("ADBE Echo", false) == 0
 }
 
 test "rare blend modes need the module with float blending" {

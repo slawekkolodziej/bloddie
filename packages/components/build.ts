@@ -21,7 +21,7 @@ writeFileSync(`${dist}react.js`, `'use client'\n${readFileSync(`${dist}react.js`
 declare(root, dist, ['react', 'vue', 'svelte'], 'tsconfig.build.json')
 
 const size = (...files: string[]) => gzipSync(Buffer.concat(files.map((file) => readFileSync(dist + file))), { level: 9 }).length
-for (const [name, files, limit] of [['react', ['react.js'], 700], ['vue', ['vue.js'], 600], ['svelte', ['Bloddie.svelte'], 600], ['all of them', ['component.js'], 1750]] as const) {
+for (const [name, files, limit] of [['react', ['react.js'], 700], ['vue', ['vue.js'], 600], ['svelte', ['Bloddie.svelte'], 600], ['all of them', ['component.js'], 1850]] as const) {
   console.log(`${name.padEnd(12)} ${size(...files)} bytes gzip of ${limit}`)
   if (size(...files) > limit) process.exit(1)
 }

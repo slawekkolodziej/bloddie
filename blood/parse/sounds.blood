@@ -1,0 +1,176 @@
+/// The sounds of a file, which only a host that wants to play them asks for: loading an animation skips them. So this
+/// reads the JSON once more, for the audio layers and the precomps they are in, and nothing else.
+namespace parse
+
+/// So many can sound over the whole length of a file.
+pub const MAX_VOICES: u64 = 64
+/// Layers looked at. A small file can contain itself very often.
+priv const MAX_LOOKED_AT: u32 = 1 << 17
+
+pub struct Sounds {
+    /// Only its times and its pools of numbers and keys are filled in.
+    pub comp: model.Comp
+    pub files: Vec<SoundFile>
+    pub voices: Vec<Voice>
+    pub steps: Vec<Step>
+}
+
+/// Where the parts of its address are in the JSON, between their quotes and with their escapes: the folder and the name,
+/// which can be a `data:` URI.
+@derive(Copy, Eq, Show)
+pub struct SoundFile { pub folder: model.Span, pub name: model.Span }
+
+/// An audio layer, once for each time that the precomp it is in is used.
+@derive(Copy)
+pub struct Voice {
+    /// In `Sounds.files`.
+    pub file: u32
+    /// The precomps around it from the outside in, and then itself.
+    pub steps: model.Span
+    /// Of the left channel, as in lottie-web, and of the right.
+    pub level: model.Prop
+}
+
+/// The times of a layer. `remap` is in seconds; `dims == 0` when absent.
+@derive(Copy)
+pub struct Step { pub in_point: f32, pub out_point: f32, pub start: f32, pub stretch: f32, pub remap: model.Prop }
+
+priv struct Search {
+    /// The node of each asset, by the index of its id.
+    assets: Vec<u32>
+    /// For the same assets, whether there is sound in it, once that is known.
+    sounding: Vec<Sounding>
+    /// The node of each file found.
+    known: Vec<u32>
+    trail: Vec<Step>
+    looked: u32
+}
+
+@derive(Copy, Eq) @repr(u8)
+priv enum Sounding { Unknown, No, Yes }
+
+/// Finds what sounds in Lottie JSON.
+@inline(never)
+pub fn read_sounds(json: [u8]) -> Sounds fails { Error } {
+    let l = new_loader(json)?
+    read(mut l, ROOT, HEADER)
+    let r = Sounds { comp: model.Comp.new(), files: [], voices: [], steps: [] }
+    l.c.fps = if l.n[2] > 0.0 { l.n[2] } else { 30.0 }
+    l.c.in_point = clamp(l.n[3], -MAX_FRAME, MAX_FRAME)
+    l.c.out_point = clamp(l.n[4], -MAX_FRAME, MAX_FRAME)
+    let s = Search { assets: [], sounding: [], known: [], trail: [], looked: 0 }
+    let assets = get(l, ROOT, K_ASSETS)
+    let i = items(l, assets)
+    while i != 0 {
+        let id = id_name(mut l, get(l, i, K_ID)).to_u64()
+        while s.assets.len() <= id { put(mut s.assets, 0) }
+        if s.assets[id] == 0 { s.assets[id] = i }
+        i = after(l, assets, i)
+    }
+    s.sounding = Vec.filled<Sounding>(s.assets.len(), .Unknown)
+    let layers = get(l, ROOT, K_LAYERS)
+    if sounds_in(mut l, mut s, layers, 0) { find_voices(mut l, mut s, layers, mut r) }
+    std.mem.swap(mut r.comp, mut l.c)
+    r
+}
+
+/// The number of the asset that a layer shows or plays, if there is one.
+priv fn asset_of(mut l: Loader, s: Search, layer: u32) -> Option<u64> {
+    let id = id_name(mut l, get(l, layer, K_REF_ID)).to_u64()
+    if id < s.assets.len() && s.assets[id] != 0 { .Some(id) } else { .None }
+}
+
+/// The next layer that counts at or after `i`, with its type: a precomp or a sound.
+priv fn next_timed(l: Loader, mut s: Search, layers: u32, from: u32) -> (u32, bool) {
+    let i = from
+    while i != 0 && s.looked < MAX_LOOKED_AT {
+        s.looked += 1
+        let ty = num(l, get(l, i, K_TY), ABSENT)
+        if (ty == 0.0 || ty == 6.0) && !flag(l, get(l, i, K_HD)) { return (i, ty == 6.0) }
+        i = after(l, layers, i)
+    }
+    (0, false)
+}
+
+/// Whether there is a sound in a list of layers, however deep.
+priv fn sounds_in(mut l: Loader, mut s: Search, layers: u32, depth: u32) -> bool {
+    let at = next_timed(l, mut s, layers, items(l, layers))
+    while at.0 != 0 {
+        let (i, is_sound) = at
+        if asset_of(mut l, s, i) is .Some(id) {
+            if is_sound { return true }
+            if s.sounding[id] == .Unknown && depth < MAX_NESTING {
+                // Until it is known, for one that contains itself.
+                s.sounding[id] = .No
+                let inside = get(l, s.assets[id], K_LAYERS)
+                if sounds_in(mut l, mut s, inside, depth + 1) { s.sounding[id] = .Yes }
+            }
+            if s.sounding[id] == .Yes { return true }
+        }
+        at = next_timed(l, mut s, layers, after(l, layers, i))
+    }
+    false
+}
+
+/// Goes through all uses of precomps that have sound in them.
+priv fn find_voices(mut l: Loader, mut s: Search, layers: u32, mut r: Sounds) {
+    let at = next_timed(l, mut s, layers, items(l, layers))
+    while at.0 != 0 && r.voices.len() < MAX_VOICES {
+        let (i, is_sound) = at
+        if asset_of(mut l, s, i) is .Some(id) && (is_sound || s.sounding[id] == .Yes) && s.trail.len() < MAX_NESTING.to_u64() {
+            let step = step_of(mut l, i)
+            s.trail.push(step)
+            if is_sound { add_voice(mut l, mut s, i, s.assets[id], mut r) } else {
+                let inside = get(l, s.assets[id], K_LAYERS)
+                find_voices(mut l, mut s, inside, mut r)
+            }
+            s.trail.truncate(s.trail.len() - 1)
+        }
+        at = next_timed(l, mut s, layers, after(l, layers, i))
+    }
+}
+
+priv fn step_of(mut l: Loader, v: u32) -> Step {
+    let stretch = num(l, get(l, v, K_SR), 1.0)
+    Step {
+        in_point: num(l, get(l, v, K_IP), 0.0), out_point: num(l, get(l, v, K_OP), 0.0), start: num(l, get(l, v, K_ST), 0.0)
+        stretch: if stretch.abs() < 1e-4 { 1.0 } else { stretch }, remap: prop(mut l, get(l, v, K_TM), .Scalar)
+    }
+}
+
+priv fn add_voice(mut l: Loader, mut s: Search, layer: u32, asset: u32, mut r: Sounds) {
+    let name = get(l, asset, 'p')
+    if raw(l, name).is_empty() { return }
+    let file = s.known.len()
+    for i in 0..s.known.len() { if s.known[i] == asset { file = i } }
+    if file == s.known.len() {
+        s.known.push(asset)
+        let folder = get(l, asset, 'u')
+        r.files.push(SoundFile { folder: place_of(l, folder), name: place_of(l, name) })
+    }
+    let at = r.steps.len().to_u32()
+    for step in s.trail { r.steps.push(step) }
+    let level = prop(mut l, get(l, get(l, layer, K_AU), K_LV), .Free)
+    r.voices.push(Voice { file: file.to_u32(), steps: model.Span { at, len: s.trail.len().to_u32() }, level })
+}
+
+/// Where a string is in the JSON.
+priv fn place_of(l: Loader, v: u32) -> model.Span {
+    if !is_text(l, v) { return model.Span { at: 0, len: 0 } }
+    model.Span { at: l.nodes[v].at + 1, len: raw(l, v).len().to_u32() }
+}
+
+/// The JSON in an archive or a compressed file, or without its folders the file `name` in an archive.
+@inline(never)
+pub fn unpacked(src: [u8], name: [u8]) -> Vec<u8> fails { Error } {
+    if !is_zip(src) { return gunzip(src)? }
+    let start = directory(src)?
+    if name.is_empty() {
+        let m = new_loader(manifest(src, start))?
+        let active: u32 = 0
+        return unpack(src, choose(src, start, tail(src)?, initial_id(m), mut model.Strings.new(), mut active), MAX_JSON)?
+    }
+    let e = before(start)
+    while walk(src, mut e) { if equal(base_name(path_of(src, e)), base_name(name)) { return unpack(src, e, MAX_ASSET_BYTES)? } }
+    fail .NotLottie
+}

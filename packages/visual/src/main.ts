@@ -93,12 +93,14 @@ async function main(): Promise<number> {
   return regressions.length ? 1 : 0
 }
 
-/** The build's hash is its cache key, so an engine is never judged by another one's frames. */
+/** The build's hash, with what plays the browser for it, is the cache key: an engine is never judged by another one's frames. */
 function prepareEngine(): Renderer {
   if (options.tiny) return prepareTiny()
   if (!options["no-build"]) execFileSync("pnpm", ["-s", "build:wasm"], { cwd: ROOT, stdio: ["ignore", "ignore", "inherit"] })
   const dir = ensureDir(join(OUT, "engine"))
-  const key = createHash("sha256").update(readFileSync(ENGINE_WASM)).digest("hex").slice(0, 12)
+  const hash = createHash("sha256").update(readFileSync(ENGINE_WASM))
+  for (const name of ["glyphs.ts", "skia.ts"]) hash.update(readFileSync(join(import.meta.dirname, name)))
+  const key = hash.digest("hex").slice(0, 12)
   for (const old of readdirSync(dir)) if (old !== key) rmSync(join(dir, old), { recursive: true })
   return { name: "engine", key, worker: "engine.ts", dir }
 }

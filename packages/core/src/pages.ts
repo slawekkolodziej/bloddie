@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import { colorsOf, FULL, plan, plays, runtime, scriptNeeds, stiffness, type Compiled } from './compiled.ts'
 import type { Colors } from './convert.ts'
-import { asksToCompile, write, type Attributes, type Backend } from './elements.ts'
+import { ACTS, asksToCompile, isActed, wantsSound, write, type Attributes, type Backend } from './elements.ts'
 import { picture, type BuiltAnimation } from './markup.ts'
 import { base, css } from './styles.ts'
 import { dataUri, kb, type Prepared } from './prepare.ts'
@@ -11,7 +11,7 @@ import { compiledImport, conflict, mention, type Said } from './scripts.ts'
 import { moduleUrls } from '../../player/src/worker/modules.ts'
 import { hurry, isRestful } from './early.ts'
 import { attributesOf, isLocal, SRC, TAG } from './attributes.ts'
-import { FIXED, type Choices } from './choice.ts'
+import { FIXED, SILENT, SOUND, type Choices } from './choice.ts'
 import { textIn, type FontUse } from './fonts.ts'
 
 /** Adds a file to the output and tells its URL. */
@@ -70,10 +70,11 @@ async function* tags(html: string, page: Page, choices: Choices): AsyncGenerator
 /** The picture for before the engine. It would not have the same font. */
 const live = ({ still, fonts }: Prepared) => (fonts.length ? undefined : still)
 
-const compiledFor = (backend: Backend, it: Prepared, { film, fonts }: Compiled, open = !!film!.facts.slots) => `compiled for ${backend}, ${it.report.replace(/^[^,]*/, (before) => `${before} -> ${kb(film!.data.length)}`)}${textIn(fonts)}${open ? ', colors in slots can change' : it.slots ? FIXED : ''}`
+const compiledFor = (backend: Backend, it: Prepared, { film, fonts }: Compiled, open = !!film!.facts.slots) => `compiled for ${backend}, ${it.report.replace(/^[^,]*/, (before) => `${before} -> ${kb(film!.data.length)}`)}${textIn(fonts)}${open ? ', colors in slots can change' : it.slots ? FIXED : ''}${it.sounds ? SILENT : ''}`
 
-/** Between the two times that a page is looked at, tags say what plays them. */
+/** Between the two times that a page is looked at, tags say what plays them, and whether that is to be heard. */
 const COMPILED = /\sdata-compiled="(\w+)\/([\w-]+)(\/open)?"/
+const HEARD = 'data-heard'
 /** What the players in a page are, also those that `markup()` has written on a server. */
 const players = (html: string) => (html.match(/<bloddie-player\b[^>]*/g) ?? []).map((tag) => (/\sdata-css(?![\w-])/.test(tag) ? 'css' : COMPILED.test(tag) || /\ssrc="?([^"\s]*\.bin|data:application\/octet-stream)\b/.test(tag) ? 'compiled' : 'engine'))
 /** Whether something in a page needs the live player. */
@@ -110,14 +111,16 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
   const colors: Colors[] = []
   const wanted = imports.length || rest.some(({ attributes }) => choices.render !== 'engine' || asksToCompile(attributes))
   const needs = async () => (strangers ? 'the page has an animation whose file is not known' : scriptNeeds(await said(), rest.map(({ attributes }) => attributes)))
-  const compiled = async (path: string, attributes: Attributes): Promise<Compiled> => {
+  const heard = async (attributes: Attributes) => wantsSound(attributes) || /\bsound\b/.test(colorsOf(await said(), attributes).about)
+  const compiled = async (path: string, attributes: Attributes, sounds: boolean): Promise<Compiled> => {
     const it = colorsOf(await said(), attributes)
+    if (sounds && (await heard(attributes))) return { problem: SOUND }
     colors.push(it.colors)
     const { film, ...made } = await choices.compile(path, it.colors)
-    const problem = film ? stiffness(film, it.about) : made.problem
+    const problem = !film ? made.problem : isActed(attributes, !!film.facts.acts) ? ACTS : stiffness(film, it.about)
     return problem ? { ...made, problem } : { ...made, film: film!, problem: undefined }
   }
-  const made = wanted ? await plan(rest.map(({ path, attributes }) => ({ name: choices.name(path), attributes, compile: () => compiled(path, attributes) })), { render: choices.render, needs: await needs() }) : undefined
+  const made = wanted ? await plan(rest.map(({ path, attributes, it }) => ({ name: choices.name(path), attributes, compile: () => compiled(path, attributes, it.sounds) })), { render: choices.render, needs: await needs() }) : undefined
   if (imports.length && made?.backend === 'engine') {
     throw new Error(`${imports[0]!.who}, which brings the player for compiled files, but the animations in the HTML of that page need the engine, and a page can only have one of them: ${made.reasons[0] ?? (await needs())}. Leave "render=${imports[0]!.backend}" out.`)
   }
@@ -128,6 +131,10 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
     // A development server knows no last import.
     player = page.put ? 'app/app' : `${made!.backend}/${FULL[made!.backend as Backend]}`
   }
+
+  const loud = await Promise.all(rest.map(async ({ attributes, it }) => !player && it.sounds && (await heard(attributes))))
+  // A development server has them where they are.
+  const live = await Promise.all(rest.map(({ path }, i) => (player || !page.put ? undefined : choices.live(path, loud[i]!))))
 
   rest.forEach(({ path, it, attributes, no }, i) => {
     let how: string | undefined
@@ -141,6 +148,7 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
       how = `${compiledFor(backend, it, compiled[i]!)}${notes[i] ? `; not for canvas: ${notes[i]}` : ''}`
       if (notes[i] && attributes.render === 'canvas') choices.warn(path, `is not for canvas, and gets the rasterizer: ${notes[i]}`)
     }
+    if (live[i]?.note) how = (how ?? `engine, ${it.report}`).replace(it.report, () => it.report + live[i]!.note)
     if (choices.forced(attributes)) choices.warn(path, `needs a player and is not CSS: ${no}`)
     // The engine has none of those that were found.
     choices.tell(path, it, no, how, made?.backend === 'engine' ? fonts?.filter(({ path }) => !path) : fonts)
@@ -149,7 +157,9 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
     for (const tag of all[i]!.reverse()) {
       const { match, path, it, no } = tag
       if (no === undefined) choices.tell(path, it, no)
-      html = html.slice(0, match.index) + match[0].replace(/\s*>$/, `${no === undefined ? ' data-css' : player ? ` data-compiled="${player}${colors[rest.indexOf(tag as (typeof rest)[number])]?.slots ? '/open' : ''}"` : ''}>`) + html.slice(match.index + match[0].length)
+      const at = rest.indexOf(tag as (typeof rest)[number])
+      const mark = no === undefined ? ' data-css' : player ? ` data-compiled="${player}${colors[at]?.slots ? '/open' : ''}"` : loud[at] ? ` ${HEARD}` : ''
+      html = html.slice(0, match.index) + match[0].replace(/\s*>$/, `${mark}>`) + html.slice(match.index + match[0].length)
     }
     return html
   })
@@ -179,7 +189,7 @@ export async function fill(html: string, page: Page, choices: Choices) {
     } else {
       const [, backend, build, open] = COMPILED.exec(match[0]) ?? []
       const app = backend === 'app' ? choices.app()! : undefined
-      const files = backend && runtime(app?.backend ?? (backend as Backend), app?.build ?? build!)
+      const files = backend && runtime(app?.build ?? build!)
       const animation: BuiltAnimation = { src: attributes.src!, width: it.width, height: it.height }
       if (files) {
         const film = (await choices.compile(path, { slots: !!open, ...(attributes.theme && { theme: attributes.theme }) })).film!
@@ -188,7 +198,7 @@ export async function fill(html: string, page: Page, choices: Choices) {
         animation.src = page.put?.(it.name + '.bin', data) ?? `data:application/octet-stream;base64,${Buffer.from(data).toString('base64')}`
         // It finds the other two by its own tag; see packages/tiny/src/page.ts.
         start = app && page.app ? `<script type="module" src="${page.app}"></script>` : `<script type="module" src="${ours(files.page)}" data-bloddie data-worker-url="${ours(files.worker)}" data-wasm-url="${ours(files.wasm)}"></script>`
-      } else if (page.put) animation.src = page.put(it.name + it.extension, it.data)
+      } else if (page.put) animation.src = page.put(it.name + it.extension, (await choices.live(path, HEARD in attributes)).data)
       const still = files ? it.still : live(it)
       if (still) {
         animation.stillFrame = still.frame
@@ -204,7 +214,7 @@ export async function fill(html: string, page: Page, choices: Choices) {
         urgent.add(files ? ours(files.wasm) : page.part('engine.wasm')).add(animation.src)
         if (!files) for (const name of modulesOf(it)) modules.add(page.part(name))
       }
-      tag = (files && !open ? match[0].replace(THEME, '') : match[0]).replace(COMPILED, '').replace(SRC, () => ` src="${animation.src}"`)
+      tag = (files && !open ? match[0].replace(THEME, '') : match[0]).replace(COMPILED, '').replace(` ${HEARD}`, '').replace(SRC, () => ` src="${animation.src}"`)
       if (!('width' in attributes || 'height' in attributes) && it.width) tag = tag.replace(/\s*>$/, ` width="${it.width}" height="${it.height}">`)
       tag += picture(animation, attributes)
     }
@@ -226,6 +236,9 @@ export function intoHead(html: string, what: string) {
 
 /** Why an import without a wish is not CSS. */
 export const ASK = 'an import has to ask for it with "&render=css", or with "&render=raster" to be compiled'
+
+/** What the report says about an import whose sounds are files of their own. */
+const ASK_SOUND = ', without the sounds next to it, which take "&sound" in the import'
 
 /**
  * `import hero from './hero.json?bloddie'`: what the module exports. `src` is missing where there is nothing to put.
@@ -261,7 +274,12 @@ export async function imported(path: string, query: string, choices: Choices, pu
     const elements = placed(it, put)
     all.elements = { ...elements, css: base + elements.css }
   } else {
-    if (put && !backend) all.src = put(it.name + it.extension, it.data)
+    if (!asksToCompile(attributes)) {
+      const live = await choices.live(path, wantsSound(attributes))
+      all.src = put?.(it.name + it.extension, live.data) ?? ''
+      if (it.sounds && !live.silent) all.sound = true
+      how = () => `engine, ${it.report}${live.note}${live.silent ? ASK_SOUND : ''}`
+    } else if (put && !backend) all.src = put(it.name + it.extension, it.data)
     const still = backend ? it.still : live(it)
     if (still) {
       all.stillFrame = still.frame
