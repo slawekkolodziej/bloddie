@@ -269,6 +269,38 @@ for (const name of names) {
       host.close()
     })
 
+    if (['vite', 'rspack', 'webpack'].includes(name)) test('a build that watches decides again what plays imports that do not say it', async ({ page, browserName }) => {
+      test.skip(browserName !== 'chromium', 'needs no other browser')
+      test.setTimeout(60_000)
+      const app = free.nothing!.app
+      const adapter = adapters[name]!({ page: app }, `watch-${name}`)
+      const watching = await adapter.watch!()
+      try {
+        await watching.next()
+        const host = await serve(watching.folder)
+        const shows = async (becomes: string) => {
+          await page.goto(host.url + path(name, 'page'))
+          await expect.poll(() => kinds(page)).toEqual([['tag', becomes], ['line', becomes], ['orbit', becomes]])
+        }
+        await shows('compiled')
+        const later = readFileSync(`${adapter.files}later.js`, 'utf8')
+        const edit = async (text: string) => {
+          // Not in the moment in which the last one was read.
+          await page.waitForTimeout(1200)
+          const next = watching.next()
+          writeFileSync(`${adapter.files}later.js`, text)
+          await next
+        }
+        await edit(`import 'bloddie/element'\n${later}`)
+        await shows('engine')
+        await edit(later)
+        await shows('compiled')
+        host.close()
+      } finally {
+        await watching.close()
+      }
+    })
+
     test('an edited animation shows without a reload by hand', async ({ page, browserName }) => {
       test.skip(browserName !== 'chromium', 'Playwright\'s Firefox does not survive the socket')
       test.skip(name === 'webpack-html', 'webpack-dev-server cannot build HTML entries, with or without the plugin')

@@ -58,6 +58,8 @@ interface Modules<T> {
   auto?: boolean
 }
 
+/** Modules that the plugins of this package make up. */
+const OWN = /^\0(virtual:|\/@)?bloddie[-:/]/
 const PACKAGE = /^.*[\\/](?=node_modules[\\/])/
 
 /** An animation that is imported for compiled files, and what is to draw it. `slots` insists on colors that can change, where the build cannot see who does it. */
@@ -85,9 +87,9 @@ export async function follow<T>(starts: Iterable<T>, { at, read, isOurs, name, i
   const seen = new Map<T, Script | undefined>()
   const walk = async (it: T, from: string): Promise<Script | undefined> => {
     const id = at(it)
-    // What other plugins make up may bring the whole app.
+    // What other plugins make up may bring the whole app. Our own wait for what is found here.
     const made = id[0] === '\0'
-    if (seen.has(it) || (made && (!auto || /bloddie[-:]/.test(id)))) return seen.get(it)
+    if (seen.has(it) || (made && (!auto || OWN.test(id)))) return seen.get(it)
     seen.set(it, undefined)
     const path = id.split('?')[0]!
     if (QUERY.test(id)) {

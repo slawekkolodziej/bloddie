@@ -19,6 +19,8 @@ export interface Adapter {
   build(): Promise<{ folder: string; said: string }>
   /** `hot`: as somebody has it who works on the site. It polls: a machine has only so many watchers. */
   dev(hot?: boolean): Promise<{ url: string; close(): Promise<unknown> }>
+  /** A build that starts again after each edit. `next` is the end of the one that comes, or runs. */
+  watch?(): Promise<{ folder: string; next(): Promise<void>; close(): Promise<unknown> }>
   /** Where its animations are. */
   files: string
 }
@@ -118,6 +120,14 @@ function vite(pages: Pages = cases, folder = 'vite'): Adapter {
       const [, said] = await listen(() => build({ ...config, build: { rollupOptions: { input }, assetsInlineLimit: INLINE } }))
       return { folder: `${root}dist/`, said }
     },
+    async watch() {
+      const { build, config } = await start()
+      const watcher = await build({ ...config, logLevel: 'silent', build: { watch: { chokidar: POLL }, rollupOptions: { input: Object.keys(pages).map((page) => `${root}${page}.html`) }, assetsInlineLimit: INLINE } })
+      return {
+        folder: `${root}dist/`, close: () => watcher.close(),
+        next: () => new Promise<void>((done, fail) => watcher.on('event', (event: { code: string; error?: Error }) => (event.code === 'END' ? done() : event.code === 'ERROR' && fail(event.error)))),
+      }
+    },
     async dev(hot) {
       const { createServer, config } = await start()
       const server = await createServer({ ...config, base: '/', logLevel: 'error', server: hot ? { host: '127.0.0.1', port: 5300 + (process.pid % 90), watch: POLL } : { host: '127.0.0.1', port: 0, watch: null, hmr: false, ws: false } })
@@ -156,6 +166,12 @@ function pack(name: 'rspack' | 'webpack' | 'webpack-html', pages: Pages = cases,
       const all = said + stats.toString({ all: false, errors: true, warnings: true })
       if (stats.hasErrors()) throw new Error(all)
       return { folder: `${root}dist/`, said: all }
+    },
+    async watch() {
+      const compiler = await start('production', true)
+      let told: (error?: Error) => void = () => {}
+      const watching = compiler.watch({ poll: 100 }, (error: Error, stats: any) => told(error ?? (stats.hasErrors() ? new Error(stats.toString({ all: false, errors: true })) : undefined)))
+      return { folder: `${root}dist/`, close: () => new Promise((done) => watching.close(done)), next: () => new Promise<void>((done, fail) => (told = (error) => (error ? fail(error) : done()))) }
     },
     async dev(hot) {
       const { RspackDevServer } = await load('rspack', '@rspack/dev-server')
