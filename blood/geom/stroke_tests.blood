@@ -123,6 +123,19 @@ test "stroke goes round a cusp and a curve that doubles back" {
     assert winding_at(q, vec2(34.0, 0.1)) != 0 && winding_at(q, vec2(35.5, 0.1)) == 0
 }
 
+test "a hairline is nothing but a line, however thin and far from the origin" {
+    for at in [0.0f32, 36.0, 1500.0] {
+        let src = circle(at, at, 36.0)
+        let width: f32 = 1.0
+        while width > 1e-9 {
+            // A part of the circle that is cut off by a straight line would be much larger.
+            assert stroke_area(src, Pen { width, cap: .Round, join: .Round }) < 240.0 * width + 0.5
+            assert stroked(src, Pen { width }).pts.len() < 200
+            width *= 0.7
+        }
+    }
+}
+
 test "stroke draws dots for contours without length" {
     let p = Path.new()
     p.move_to(vec2(5.0, 5.0))
