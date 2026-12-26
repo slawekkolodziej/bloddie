@@ -61,7 +61,7 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
         }
         return path
       },
-      said: () => saidBy(html, config.root, config.publicDir, server ? serving(server, filename) : building(emit, filename), (id) => isOurs(id, [own, player])),
+      said: () => saidBy(html, filename, config, server ? serving(server, filename) : building(emit, filename), (id) => isOurs(id, [own, player])),
       ...(server ? { at: (path) => config.base + served(path) } : { put: (name, source) => url(emit.getFileName(emit.emitFile({ type: 'asset', name, source }))) }),
       ...(app && { app: url(app) }),
       ...(bundle && {

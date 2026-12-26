@@ -13,9 +13,11 @@
 html { background: var(--ink); scroll-behavior: smooth; -webkit-text-size-adjust: 100% }
 body { color: var(--bone); font: 400 15px/25px Spline, Before, monospace; font-variant-ligatures: none; overflow-x: hidden; min-width: 320px }
 h1, h2, h3 { font: inherit }
+p, li, figcaption, caption { text-wrap: pretty }
 h2 { font-size: 19px; text-transform: uppercase; letter-spacing: .1em; margin-bottom: 14px }
 a { color: var(--red); text-underline-offset: 4px; text-decoration-thickness: 1px; text-decoration-color: var(--dark) }
 a:hover { color: var(--bone); text-decoration-color: var(--red) }
+a.out { white-space: nowrap }
 a.out::after { content: ""; display: inline-block; width: 9px; height: 9px; margin-left: 6px; background: currentColor; clip-path: polygon(18% 0, 100% 0, 100% 82%, 82% 82%, 82% 31%, 13% 100%, 0 87%, 69% 18%, 18% 18%) }
 strong { font-weight: 400; color: var(--bone) }
 em { font-style: normal; font-weight: 600; font-size: 14px; text-transform: uppercase; letter-spacing: .02em; color: var(--ink); background: var(--rough) 0 0 / 100% 100% no-repeat; padding: 2px 8px; white-space: nowrap; position: relative }
@@ -38,7 +40,9 @@ nav { grid-column: 1 / -1; display: flex; gap: 28px; justify-content: flex-end; 
 nav a { text-decoration: none }
 .mark { margin: -34px 0 0 -29px; width: min(700px, 100% + 58px) }
 .lead { margin-top: 26px; line-height: 28px; font-size: 16px }
-.early { margin: 26px 0 30px; color: var(--grey) }
+.early { margin: 26px 0 0; color: var(--grey) }
+.whole { white-space: nowrap }
+.early + .early { margin: 12px 0 30px }
 .early strong { color: var(--red) }
 .eyepiece { align-self: center; justify-self: end; width: min(580px, 100%) }
 .eyepiece figcaption { text-align: center; padding-top: 8px }
@@ -48,7 +52,10 @@ nav a { text-decoration: none }
 [role=tab] { font-size: 14px; letter-spacing: .06em; text-transform: uppercase; color: var(--grey); padding: 3px 0 8px; background: linear-gradient(var(--line), var(--line)) 0 100% / 100% 1px no-repeat }
 [role=tab]:hover { color: var(--bone) }
 [role=tab][aria-selected=true] { color: var(--bone); background: var(--scratch) 0 100% / 100% 5px no-repeat }
-.js .panel.later:not(.on), .js .panel.off { display: none }
+/* All in one place, so that the largest makes the room and nothing below moves. */
+.js .tabs { display: grid; grid-template-columns: minmax(0, 1fr) }
+.js .panel { grid-area: 2 / 1; min-width: 0 }
+.js .panel.later:not(.on), .js .panel.off { visibility: hidden }
 .panel > div > p { margin-bottom: 14px }
 .alone { text-transform: uppercase; letter-spacing: .06em; margin: 18px 0 8px }
 .js .alone { display: none }
@@ -88,9 +95,17 @@ dd { margin: 0 0 10px; font-size: 26px; line-height: 32px; font-weight: 600; col
 .lab { align-items: start }
 .trial h3 { text-transform: uppercase; letter-spacing: .06em; margin-bottom: 10px }
 .trial p { margin-bottom: 14px }
-.trial .list { font-size: 14px }
+.trial .list { font-size: 14px; table-layout: fixed }
+.trial .list th { vertical-align: bottom }
+.trial .list th:first-child { width: 31% }
+.trial .list :is(th, td) { padding-right: 0 }
+.trial .list :is(td, th + th) { text-align: right }
 .groups { display: flex; margin: 20px 0 18px }
-.groups button { flex: 1; padding: 8px 14px 10px; font-size: 13px; line-height: 20px; color: var(--grey); background: var(--box) }
+.groups button { position: relative; flex: 1; padding: 8px 14px 10px; font-size: 13px; line-height: 20px; color: var(--grey); background: var(--box) }
+/* Only if it takes long enough to wonder. */
+.groups [aria-busy=true]::after { content: ""; position: absolute; top: 12px; right: 12px; width: 9px; height: 9px; border: 2px solid; border-right-color: transparent; border-radius: 50%; animation: turn .8s linear infinite, late .3s step-end }
+@keyframes turn { to { rotate: 1turn } }
+@keyframes late { from { opacity: 0 } }
 .groups b { display: block; font-weight: 600; font-size: 14px; text-transform: uppercase; letter-spacing: .02em }
 .groups [aria-pressed=true] { background: var(--bone); color: var(--ink) }
 .groups button:hover:not([aria-pressed=true]) { color: var(--bone) }
@@ -129,7 +144,7 @@ thead th { color: var(--grey); font-size: 13px; padding-bottom: 12px }
 .grid tbody th { width: 200px }
 .grid .bar { height: 11px }
 
-.press { margin: -30px 0 30px; max-width: 760px }
+.press { margin: -30px 0 30px }
 .list caption { text-align: left; padding-bottom: 12px }
 .list td, .list tbody th { padding: 5px 20px 5px 0; border-top: 1px solid #231f1d }
 .list td { white-space: nowrap }
@@ -186,6 +201,7 @@ footer bloddie-player { height: max(340px, 8.86vw); width: 100% }
   .grid td, .grid tbody th { padding-right: 12px }
   .grid tbody th { width: auto }
   .plays { grid-template-columns: 1fr }
+  .bat { margin-inline: auto }
   .types { gap: 34px 16px }
   .list td, .list tbody th { padding-right: 12px }
   .sea > div { padding: 20px 20px 30px }
@@ -216,7 +232,7 @@ html::after { content: ""; position: fixed; inset: 0; pointer-events: none; back
 .ward h1 { font-size: 19px; text-transform: uppercase; letter-spacing: .1em; margin-bottom: 14px }
 .ward .home { width: 170px; display: block; margin: 0 0 34px -8px }
 .ward nav { grid-column: 1 / -1 }
-.ward dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0 24px; margin-top: 26px }
+.ward dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(max(270px, 34%), 1fr)); gap: 0 24px; margin-top: 26px }
 .ward dd { font-size: 17px; line-height: 24px }
 .bed { height: min(620px, 70vh); background: var(--box); position: relative }
 .bed.paper { background: var(--bone) }
