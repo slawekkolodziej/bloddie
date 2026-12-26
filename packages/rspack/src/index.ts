@@ -72,8 +72,10 @@ export class BloddiePlugin {
     // Without a mode it is a build, too.
     const production = (options.mode ?? 'production') === 'production'
     const logger = compiler.getInfrastructureLogger(NAME)
+    // Rsbuild keeps what plugins say to itself, unless it is an error.
+    const say = (text: string) => (options.plugins.some((plugin) => plugin?.constructor?.name.startsWith('Rsbuild')) ? console.log(text) : logger.info(text))
     // All modules are known before any page is written, also in development.
-    const all = choices(this.#options, () => ({ root: context, cache: join(context, 'node_modules/.cache/bloddie'), call: 'new BloddiePlugin', warn: (text) => logger.warn(text) }))
+    const all = choices(this.#options, () => ({ root: context, cache: join(context, 'node_modules/.cache/bloddie'), call: 'new BloddiePlugin', warn: (text) => logger.warn(text), say }))
 
     /** The files in the HTML of a page, by its first entry. */
     const shown = new Map<string, string[]>()
@@ -252,10 +254,7 @@ export class BloddiePlugin {
     compiler.hooks.done.tap(NAME, (stats) => {
       const once = !compiler.watchMode
       const lines = all.report(once ? 'end' : 'build')
-      const text = ['Lottie animations:', ...lines].join('\n  ')
-      // Rsbuild keeps what plugins say to itself, unless it is an error.
-      const rsbuild = options.plugins.some((plugin) => plugin?.constructor?.name.startsWith('Rsbuild'))
-      if (lines.length) rsbuild ? console.log(text) : logger.info(text)
+      if (lines.length) say(['Lottie animations:', ...lines].join('\n  '))
       if (once && !stats.hasErrors()) all.saveAtEnd()
     })
   }

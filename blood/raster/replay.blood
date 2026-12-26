@@ -245,12 +245,12 @@ priv fn copy_area(mut dst: [u8], src: [u8], home: Area, a: Area) {
 
 /// A clear layer, or an empty one if there is no room or time for it.
 priv fn open_layer(mut s: Scratch, area: Area) -> Layer {
-    let area = area
     let size = area_pixels(area) * 4
     // It is closed even without room, so one that is refused takes a buffer too: else there would be one more each time.
     let px = s.spare.pop() ?? []
-    if reserve_work(mut s, size / 4, size) { grow_bytes(mut px, size) } else { area = NO_AREA }
-    Layer { px: move px, area, touched: NO_AREA }
+    let fits = reserve_work(mut s, size / 4, size)
+    if fits { grow_bytes(mut px, size) }
+    Layer { px: move px, area: if fits { area } else { NO_AREA }, touched: NO_AREA }
 }
 
 /// Keeps the layer's buffer for the next one.
