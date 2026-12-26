@@ -23,8 +23,6 @@ priv struct Reader {
     file: File
     /// The numbers that a new node of each class has.
     fresh: Vec<Vec<u32>>
-    /// Whether the last thing that was not a node belongs to an animation or a machine of the artboard.
-    played: bool
     object: u32
 }
 
@@ -91,7 +89,7 @@ pub fn read(data: [u8]) -> File fails { Error } {
     let r = Reader {
         at: 4, short: false, kinds: Vec.filled<u8>(MOST_KEYS, 0), keys: [], values: []
         file: File { boards: [], nodes: [], orders: [], vals: [], anims: [], tracks: [], keys: [], machines: [], layers: [], states: [], links: [], lacks: [] }
-        fresh: [], played: false, object: NONE
+        fresh: [], object: NONE
     }
     if r.next(data) != VERSION { fail .Newer }
     let _ = r.next(data)
@@ -123,22 +121,19 @@ pub fn read(data: [u8]) -> File fails { Error } {
     file
 }
 
-/// Whether an object has a number in its artboard. Of types that are newer than this it is not known, but animations and
-/// machines come last, and what they are made of has none.
-priv fn Reader.is_numbered(r: Reader, type: u32) -> bool {
-    if type < 1152 { (NUMBERED[type / 32] >> (type % 32)) & 1 != 0 } else { !r.played }
-}
+/// Whether an object has a number in its artboard. One of an unknown type has: where that is not so, nothing with a number
+/// follows, as animations and machines come last.
+priv fn is_numbered(type: u32) -> bool { type >= 1152 || (NUMBERED[type / 32] >> (type % 32)) & 1 != 0 }
 
 priv fn Reader.take(mut r: Reader, type: u32) {
     if type == 1 {
         let (n, a, m) = (r.file.nodes.len().to_u32(), r.file.anims.len().to_u32(), r.file.machines.len().to_u32())
         r.file.boards.push(Board { nodes: Span { at: n, len: 0 }, order: Span { at: 0, len: 0 }, anims: Span { at: a, len: 0 }, machines: Span { at: m, len: 0 } })
-        r.played = false
     }
     let count = r.file.boards.len()
     if count == 0 { return }
     let b = count - 1
-    if r.is_numbered(type) {
+    if is_numbered(type) {
         r.node(type, b)
         r.file.boards[b].nodes.len += 1
         return
@@ -155,7 +150,6 @@ priv fn Reader.take(mut r: Reader, type: u32) {
                 speed: r.num(58, 1.0), loops, steps: r.of(376, 0) != 0, tracks: Span { at: r.file.tracks.len().to_u32(), len: 0 }
             })
             r.file.boards[b].anims.len += 1
-            r.played = true
             r.object = NONE
         }
         25 => { r.object = r.of(51, 0) }
@@ -191,7 +185,6 @@ priv fn Reader.machine(mut r: Reader, type: u32, b: u64) {
     if type == 53 {
         r.file.machines.push(Machine { layers: Span { at: layers.to_u32(), len: 0 }, inputs: 0, listeners: 0 })
         r.file.boards[b].machines.len += 1
-        r.played = true
         return
     }
     // What is bound to data can look different from what the file says, before anything happens.
@@ -262,7 +255,7 @@ priv fn fresh_of(class: Class) -> Vec<u32> {
 /// others that are not in this list, and accessibility.
 priv fn is_silent(type: u32) -> bool {
     match type {
-        10 | 11 | 127 | 128 | 129 | 130 | 131 | 163 | 167 | 407 | 420 | 426 | 428 | 432 | 433 | 437 | 441 | 442 | 444 | 449 | 501 | 548 | 565 | 566 | 586 | 587 | 592 | 599 | 613 | 616 | 653 | 668 => true
+        9 | 10 | 11 | 127 | 128 | 129 | 130 | 131 | 163 | 167 | 407 | 420 | 426 | 428 | 432 | 433 | 437 | 441 | 442 | 444 | 449 | 501 | 548 | 565 | 566 | 586 | 587 | 592 | 599 | 613 | 616 | 653 | 668 => true
         _ => false
     }
 }

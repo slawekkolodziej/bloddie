@@ -212,12 +212,14 @@ priv fn parts_of(mut w: Work, f: File, s: u32, clockwise: bool, space: u32, mut 
         let skinned = child(f, i, .Skin) != NONE
         let mat = if space == NONE { if skinned { w.identity } else { w.mats[i - w.first] } } else if skinned { let m = w.mats[s - w.first]; w.b.back(m) } else { within(mut w, f, i, s) }
         let hole = set_in(w, f, i, HOLE) != 0
-        // Which way around it goes, as it is drawn in the editor and as it is placed.
-        let against = f.nodes[i].class == .Points && ((set_in(w, f, i, PATH_FLAGS) & 2 != 0) != (w.b.first_mat(mat).det() < 0.0))
+        // Which way around it goes in its shape. One that is not drawn through the matrix of that has to turn with it.
+        let own = if skinned && space == NONE { let m = w.mats[s - w.first]; w.b.back(m) } else { within(mut w, f, i, s) }
+        let against = f.nodes[i].class == .Points && ((set_in(w, f, i, PATH_FLAGS) & 2 != 0) != (w.b.first_mat(own).det() < 0.0))
+        let turns = space == NONE && { let m = w.mats[s - w.first]; w.b.first_mat(m).det() < 0.0 }
         let path = path_of(mut w, f, i)?
         // One that is not there while its shape is leaves a hole in time.
         let on = if w.there[i - w.first] == w.there[s - w.first] && space != NONE { w.one } else { w.there[i - w.first] }
-        out.push(prog.Part { path, mat, turned: clockwise && against != hole, on })
+        out.push(prog.Part { path, mat, turned: clockwise && (against != hole) != turns, on })
     }
 }
 
@@ -286,7 +288,7 @@ priv fn paints(mut w: Work, f: File, s: u32, paths: [u32]) fails { Unfit } {
         let words = color(mut w, f, ink, w.fades[at], if free { w.mats[at] } else { NONE })
         let width = if line { reg(mut w, f, me, THICKNESS) } else { w.zero }
         let seen = reg(mut w, f, me, ON)
-        if w.b.is_fixed(seen) && set_in(w, f, me, ON) == 0 { continue }
+        if w.b.is_never(seen) || w.b.is_never(w.there[at]) { continue }
         let there = w.b.only_if(w.there[at])
         let on = w.b.only_if(seen)
         w.b.draw(match f.nodes[ink].class { .Solid => prog.SOLID, .Linear => prog.LINEAR, _ => prog.RADIAL }, words)

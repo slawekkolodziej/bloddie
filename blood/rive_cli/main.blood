@@ -87,7 +87,9 @@ priv struct Screen { r: prog.Runner, list: dlist.List, renderer: raster.Renderer
 
 /// A moment of the first clip, `part` of the way through it, on nothing.
 priv fn draw(mut s: Screen, p: prog.Program, frame: f32, w: u32, h: u32) -> Vec<u8> {
-    let view = geom.fit_matrix(p.width, p.height, w, h, .Contain, 0.5, 0.5, 1.0)
+    // Exactly in the middle, as Rive does it: players round this to whole pixels.
+    let k = geom.min(w.to_f32() / p.width, h.to_f32() / p.height)
+    let view = geom.Mat { a: k, b: 0.0, c: 0.0, d: k, tx: (w.to_f32() - p.width * k) * 0.5, ty: (h.to_f32() - p.height * k) * 0.5 }
     s.r.pose(p, 0, frame, 1.0)
     s.r.run(p, view, w, h, mut s.list)
     let px = std.Vec.zeroed_u8(w.to_u64() * h.to_u64() * 4)
@@ -102,7 +104,7 @@ priv fn frames(p: prog.Program, count: u32, out: str, w: u32, h: u32) needs { st
     let s = screen(p)
     let c = p.clips[0]
     for i in 0..count {
-        let px = draw(mut s, p, c.start + (c.end - c.start) * i.to_f32() / count.to_f32(), w, h)
+        let px = draw(mut s, p, c.start + (c.end - c.start) * (i.to_f32() + 0.31) / count.to_f32(), w, h)
         save("$out-$i.png", w, h, px)?
     }
 }

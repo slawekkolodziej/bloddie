@@ -39,6 +39,8 @@ priv fn Builder.fresh(mut b: Builder, bits: u32, moves: bool) -> u32 {
 }
 
 pub fn Builder.is_fixed(b: Builder, r: u32) -> bool { !b.moves[r] }
+/// A condition that never holds.
+pub fn Builder.is_never(b: Builder, r: u32) -> bool { !b.moves[r] && b.p.regs[r] == 0 }
 pub fn Builder.is_still(b: Builder, m: u32) -> bool {
     for i in 0..6u32 { if b.moves[m + i] { return false } }
     true
