@@ -151,8 +151,10 @@ time, and no score is further off than 0.5. The canvas has no worse verdict eith
 | The same with them | 343 | 2,513 | 664 | 3,520 |
 | The engine draws rare effects, without those fonts | 341 | 2,464 | 660 | 3,465 |
 | The same with them | 343 | 2,486 | 661 | 3,490 |
+| Images fetched for 11 more files, without those fonts | 342 | 2,471 | 663 | 3,476 |
+| The same with them | 344 | 2,493 | 664 | 3,501 |
 
-The last two lines are lower because files with puppet pins, noise, glows or spheres only fitted as long as the engine left those effects out as well. Now it draws them, and what they do to pixels
+The lines about rare effects are lower because files with puppet pins, noise, glows or spheres only fitted as long as the engine left those effects out as well. Now it draws them, and what they do to pixels
 no small player knows. Echoes, Fast Blur and Box Blur are copies and blurs, so files with those still fit. The compiler leaves the others out, and the comparison finds out whether anybody
 could see that: sharpening one color does nothing.
 
@@ -165,6 +167,9 @@ of letters differ, less than between Chromium with and without hinting. 390,000 
 
 A font has to have the right name, or family, weight and slant. What stands in for a missing one in a browser is not the author's choice either, but it is the reader's own font, and a
 build has no reader. So nothing stands in, and the engine plays the file. System fonts are only used if the option says so: a build must not depend on the machine without a word.
+
+**Images.** A build puts images into the file that lie where the animation says, next to it. It downloads none: the report names the address, and that the image would be part of the file if it
+were saved next to the animation. 41 files of the corpus lack images that are gone, or that only the scripts of a page or an app put there.
 
 **Imports.** Nobody knows which animation a script means that has an import, so the code of the whole app counts: if it says `setSlot` or theme anywhere, the shared player can change
 colors, 0.5 KB too much at worst. That is only known when all modules are, and a server that is built apart never knows it, but both have to name the same file. So the file of
@@ -186,7 +191,7 @@ have some for colors, and all of these can change, as can their themes but for t
 
 **Text** with its letters in the file becomes paths: 239 of 267 such files fit, and what stops the others has nothing to do with text. 16 more have a font linked or inside.
 
-**What looked different.** Most of it had few causes, and none needed a player to know more:
+**What looked different.** Most of it had few causes, and only trimmed lines needed the players to know more, for up to 21 bytes:
 
 - Things that are there for less than a frame, or change twice within 1/100 of one. The compiler finds when exactly and takes the later of two keys that are as good as one. What
   changes in the last 1/64 of a frame changes a little earlier, as that is the picture that stays.
@@ -197,14 +202,31 @@ have some for colors, and all of these can change, as can their themes but for t
 - Edges that are cut twice, by a composition's frame or a mask and by the shape itself. The engine softens them twice. The compiler does it once, which looks better, and does
   as the engine only where a file is off nearly always because of it.
 
+How often the engine's softer edges show was measured on the 352 website files, each compiled both ways and drawn 400 pixels large: 191 are the same file, 101 more look the same to within 16 of 255,
+and in 29 some pixel is off by more than 48. At real size that is a paler hairline or edge. Two stand out: light seams between stacked images (sprig.com) and outlines around letters that
+cover others of another color (saic.edu). So the engine stays as it is.
+
 Each round of the comparison is more exact than the last where that helps, and it stops when four of them have made nothing better.
 
 What is left is one of a kind, or [the engine's own choice](#blend-modes-in-a-layer).
 
 ### Blend modes in a layer
 
-In After Effects a fill or a group with a blend mode is mixed with what else is in its layer. The engine lets it reach what is below the layer, as lottie-web and Skottie do, unless the
-layer is translucent. The compiler does it as After Effects does, so four files of the corpus stay with the engine.
+Does a fill or a group with a blend mode reach what is below its layer? The engine lets it, as lottie-web and Skottie do, unless the layer is translucent. The compiler mixes it only with
+what else is in the layer. So four files of the corpus look different and stay with the engine.
+
+After Effects wins over other players, but what it does there is not proven, so the engine stays as it is (2026-12-26):
+
+- `corpus/lottiefiles/shape-style/fill-blend-darken` comes with a picture from After Effects. A fill that darkens reaches the fill of another group in the same layer: a blend mode does
+  leave its group. There is only one layer, so the picture says nothing about what is below that.
+- Adobe's help says that the mode of a fill or stroke "determines how it interacts with other paint operations in the same group". The picture shows that this is not to be taken literally,
+  so it cannot settle the question for layers either.
+- 45 files of the corpus have such a blend mode, but only the four where the two ways differ could tell, and none of those has a picture or a project of After Effects in its repository. Nor
+  have the bug reports about blend modes of lottie-web and lottie-android. 256 animated Noto emoji, of which there are other renderings, have no such mode.
+
+That After Effects finishes each layer before it mixes it with those below makes it likely that the compiler is right. To be sure takes one picture: a yellow ellipse in one shape layer, and
+above it a second shape layer, blue, whose fill is set to Darken while the layer stays Normal. If the overlap is blue, blend modes stay in their layer. In the engine it is the last condition of
+`layer` in `blood/eval/layer.blood`, plus a way to tell whether something in the layer blends, since a layer of its own for every shape layer would cost too much. The core has 11 bytes left.
 
 ## What it cannot do
 
