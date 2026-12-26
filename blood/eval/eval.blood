@@ -61,7 +61,7 @@ priv struct Scene {
 
 /// The work of a frame, counted in points: each one that is made, copied or drawn is one. Nested precomps, repeaters,
 /// strokes and dashes multiply, so a tiny file could ask for hours of drawing and more memory than there is. The dearest of
-/// 8,278 real files takes 783,456.
+/// 8,278 real files takes 958,445.
 priv const BUDGET: u64 = 4_000_000
 /// What a layer costs, and each shape in it and letter, however little there is to them.
 priv const PER_LAYER: u64 = 32

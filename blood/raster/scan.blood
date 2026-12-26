@@ -5,7 +5,7 @@
 namespace raster
 
 /// Rough nanoseconds one frame may take, for each of its pixels and on top of that. What does not fit is left out.
-/// The dearest of 8,278 real files takes 745, the one after it 198.
+/// Of 8,278 real files the dearest take 824, 628 and 411 for each pixel, and all others at most 222.
 priv const WORK_PER_PIXEL: u64 = 1500
 priv const WORK: u64 = 20_000_000
 
