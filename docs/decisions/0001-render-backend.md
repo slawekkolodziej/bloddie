@@ -63,10 +63,10 @@ presenting most, and fewer changed pixels help `raster` more than presenting.
 The player presents as cheaply as we know how. From a worker it costs no more than from the page. `putImageData` reads the wasm memory
 directly. Of the options of the context, `desynchronized` changes nothing, `alpha: false` saves 0.14 ms for a million
 pixels and nothing for a tenth of that, `willReadFrequently` costs 0.2 to 0.5 ms more, and handing over an `ImageBitmap`
-0.3 to 1.2 ms more.
+0.3 to 1.2 ms more. In Safari `willReadFrequently` is [cheaper for small canvases, and much dearer for large ones](../../packages/visual/README.md#in-safari).
 
-Measured on [one iPhone](../../packages/visual/README.md#on-a-phone) only as frame rate and script time. Not measured:
-presenting on phones and in Safari, Windows, battery use, and a GPU backend that rasterizes in shaders.
+Measured on [one iPhone](../../packages/visual/README.md#on-a-phone) and in [Safari on one Mac](../../packages/visual/README.md#in-safari) only as
+frame rate and script time. Not measured: what presenting costs there, Windows, battery use, and a GPU backend that rasterizes in shaders.
 
 | Fact | Source |
 |---|---|
