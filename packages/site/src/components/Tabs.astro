@@ -1,0 +1,17 @@
+---
+/** Panels of which one is shown at a time. Without JavaScript all of them are there, one after the other. */
+interface Props { id: string; label: string; tabs: Record<string, string> }
+const { id, label, tabs } = Astro.props
+const all = Object.entries(tabs)
+---
+<div class="tabs" data-tabs>
+  <div class="tablist" role="tablist" aria-label={label}>
+    {all.map(([key, name], i) => <button type="button" role="tab" id={`${id}-${key}-tab`} aria-controls={`${id}-${key}`} aria-selected={i ? 'false' : 'true'} tabindex={i ? -1 : 0}>{name}</button>)}
+  </div>
+  {await Promise.all(all.map(async ([key, name], i) => (
+    <div class:list={['panel', i && 'later']} id={`${id}-${key}`} role="tabpanel" aria-labelledby={`${id}-${key}-tab`} tabindex="0">
+      <p class="alone">{name}</p>
+      <Fragment set:html={await Astro.slots.render(key)} />
+    </div>
+  )))}
+</div>

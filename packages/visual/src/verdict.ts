@@ -219,7 +219,7 @@ function independent(judges: readonly OracleName[], mutual: Record<string, Dista
     .sort((a, b) => badness(a) - badness(b))[0]
 }
 
-const isClose = (d: Distance) => badness(d) <= 1
+export const isClose = (d: Distance) => badness(d) <= 1
 const badness = (d: Omit<Distance, "frame">) => Math.min(100, Math.max(d.wrong / LIMIT.wrong, d.peak / LIMIT.peak, d.mean / LIMIT.mean))
 const round = (x: number) => Math.round(x * 100) / 100
 const distance = (from: Record<string, Distance>, a: string, b: string) => from[`${a}/${b}`] ?? from[`${b}/${a}`]

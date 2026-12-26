@@ -1,0 +1,215 @@
+/** What the page does itself: tabs, and the things that visitors can poke. All of it waits for them. */
+import type { Player } from 'bloddie'
+import type { Placebo } from './placebo.ts'
+
+type Element = HTMLElement & { player?: Player; play(): void }
+const by = <T extends HTMLElement = Element>(id: string) => document.getElementById(id) as T
+const still = matchMedia('(prefers-reduced-motion: reduce)')
+
+for (const tabs of document.querySelectorAll<HTMLElement>('[data-tabs]')) {
+  const all = [...tabs.querySelectorAll<HTMLElement>('[role=tab]')], panels = [...tabs.querySelectorAll<HTMLElement>('[role=tabpanel]')]
+  const show = (to: number) => all.forEach((tab, i) => {
+    tab.setAttribute('aria-selected', `${i === to}`)
+    tab.tabIndex = i === to ? 0 : -1
+    panels[i]!.classList.toggle('on', i === to)
+    panels[i]!.classList.toggle('off', i !== to)
+  })
+  tabs.addEventListener('click', ({ target }) => {
+    const at = all.indexOf((target as HTMLElement).closest<HTMLElement>('[role=tab]')!)
+    if (at >= 0) show(at)
+  })
+  tabs.addEventListener('keydown', (event) => {
+    const at = all.indexOf(event.target as HTMLElement), last = all.length - 1
+    const to = { ArrowRight: at === last ? 0 : at + 1, ArrowLeft: at ? at - 1 : last, Home: 0, End: last }[event.key]
+    if (at < 0 || to === undefined) return
+    event.preventDefault()
+    show(to)
+    all[to]!.focus()
+  })
+}
+
+/** Only while it is on the screen, or little happens for nobody. */
+const seen = (element: HTMLElement, is: (visible: boolean) => void) => new IntersectionObserver(([entry]) => is(entry!.isIntersecting)).observe(element)
+
+// The heart: 60 beats a minute, and more for who scrolls. It calms down slowly.
+const pulse = by('pulse'), rate = by('rate')
+let visible = false, last = scrollY, speed = 1, calming = 0
+seen(pulse, (is) => { visible = is; last = scrollY })
+const beat = () => {
+  pulse.player?.setSpeed(speed)
+  rate.textContent = `${Math.round(speed * 60)} bpm`
+}
+const calm = () => {
+  speed = speed < 1.03 ? 1 : 1 + (speed - 1) * 0.8
+  beat()
+  if (speed === 1) { clearInterval(calming); calming = 0 }
+}
+addEventListener('scroll', () => {
+  const by = Math.abs(scrollY - last)
+  last = scrollY
+  if (!visible || still.matches) return
+  speed = Math.min(3, speed + by / 900)
+  calming ||= setInterval(calm, 250) as unknown as number
+}, { passive: true })
+
+// The dish. Each germ lives up to frame 180; what comes after that is its end, and a new one.
+const dish = by('dish'), germs = [...dish.querySelectorAll<Element>('.germ')], gone = new Set<Element>()
+function squash(germ: Element | undefined) {
+  if (!germ?.player || gone.has(germ)) return
+  // Lottie-web does the same with other words.
+  const other = placebo?.items[germs.indexOf(germ)]
+  if (other) return other.playSegments([[180, 300], [0, 180]], true)
+  gone.add(germ)
+  germ.player.set({ segment: [180, 300], loop: false, speed: 1 })
+  germ.player.seek(180)
+  germ.play()
+  germ.addEventListener('complete', () => {
+    germ.player!.set({ segment: [0, 180], loop: true, speed: Number(germ.getAttribute('speed')) })
+    if (!still.matches) germ.play()
+    gone.delete(germ)
+  }, { once: true })
+}
+dish.addEventListener('pointerdown', ({ clientX, clientY }) => {
+  const { width } = dish.getBoundingClientRect()
+  let best: Element | undefined, least = width * 0.09
+  for (const germ of germs) {
+    const box = germ.getBoundingClientRect(), far = Math.hypot(box.left + box.width / 2 - clientX, box.top + box.height / 2 - clientY)
+    if (far < least) [best, least] = [germ, far]
+  }
+  squash(best)
+})
+by('squash').onclick = () => {
+  const alive = germs.filter((germ) => !gone.has(germ))
+  squash(alive[Math.floor(Math.random() * alive.length)])
+}
+
+// The trial. Both groups are counted alike: one of the germs says which frame it draws, so what lies between two of those
+// is how long nothing new was drawn.
+const trial = by('trial'), clog = by<HTMLButtonElement>('clog'), clogged = by('clogged'), alive = by('alive')
+const groups = [...trial.querySelectorAll<HTMLButtonElement>('.groups button')]
+let placebo: Placebo | undefined, shown = false
+/** A frame has the time of the refresh it is for, so those next to the clog may seem to be in it, in seconds. */
+const LIFE = 180, CLOG = 2000, EDGE = 0.02
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
+const only = (player: Player | undefined, plays: boolean) => { if (plays) player?.play(); else player?.pause() }
+
+/** Plays either group. Nobody pays for the other one: it is gone, or stands still. */
+async function assign(group: string) {
+  groups.forEach((it) => it.setAttribute('aria-pressed', `${it.value === group}`))
+  if (group === 'placebo') {
+    if (placebo) return
+    clog.disabled = true
+    clogged.textContent = 'loading lottie-web …'
+    try {
+      placebo = await (await import('./placebo.ts')).give(germs)
+      clogged.textContent = 'now lottie-web draws the germs. clog the main thread again.'
+    } catch {
+      clogged.textContent = 'lottie-web could not be loaded.'
+      return assign('medicine')
+    } finally { clog.disabled = false }
+  } else {
+    placebo?.end()
+    placebo = undefined
+    clogged.textContent = 'bloddie draws the germs again.'
+  }
+  dish.classList.toggle('control', !!placebo)
+  germs.forEach((germ) => only(germ.player, !placebo))
+}
+trial.querySelector('.groups')!.addEventListener('click', ({ target }) => {
+  const button = (target as HTMLElement).closest('button')
+  if (button && !clog.disabled) assign(button.value)
+})
+
+clog.onclick = async () => {
+  clog.disabled = true
+  const index = germs.findIndex((germ) => !gone.has(germ)), germ = germs[index]!, speed = Number(germ.getAttribute('speed'))
+  /** When frames were drawn, in seconds of the animation. */
+  const drawn: number[] = []
+  let last: number | undefined, time = 0
+  const note = (frame: number) => {
+    if (last !== undefined) time += ((frame - last + LIFE) % LIFE) / (60 * speed)
+    last = frame
+    drawn.push(time)
+  }
+  const item = placebo?.items[index], hear = (event: Event) => note((event as CustomEvent<number>).detail)
+  const stop = item ? item.addEventListener('enterFrame', ({ currentTime }) => note(currentTime)) : (germ.addEventListener('frame', hear), () => germ.removeEventListener('frame', hear))
+  clogged.textContent = 'taking the pulse first …'
+  await wait(1000)
+  const rate = (drawn.length - 1) / time, begin = time, from = performance.now()
+  clogged.textContent = 'clogged.'
+  // Until that text is there. Firefox often stops the canvases of workers for good if a page gets stuck right after a click.
+  await wait(60)
+  const start = performance.now(), before = time
+  while (performance.now() - start < CLOG);
+  const end = performance.now(), long = (end - start) / 1000
+  // After a long stop Bloddie goes on where it was, so its frames alone would not tell: then it is behind for good. But the
+  // page hears of frames late, too, while it still has things to catch up with, and that passes.
+  let behind = Infinity
+  do {
+    await wait(50)
+    behind = Math.min(behind, (performance.now() - from) / 1000 - (time - begin))
+  } while (performance.now() - end < 400 || (behind > 0.1 && performance.now() - end < 4000))
+  stop()
+  const gaps = drawn.map((it, i) => (i && it > before ? it - drawn[i - 1]! : 0))
+  const longest = Math.max(...gaps, behind > 0.1 ? behind : 0), frames = drawn.filter((it) => it > before + EDGE && it < before + long - EDGE).length
+  const group = placebo ? 'placebo' : 'medicine', cells = trial.querySelectorAll(`[data-group=${group}] td`)
+  ;[`${Math.round(rate)} fps`, `${Math.round(frames / (long - 2 * EDGE))} fps`, longest < 1 ? `${Math.round(longest * 1000)} ms` : `${longest.toFixed(1)} s`].forEach((text, i) => { cells[i]!.textContent = text })
+  clogged.textContent = `the main thread was clogged for ${long.toFixed(1)} s. in that time, ${placebo ? 'lottie-web' : 'bloddie'} drew ${frames} frames.${placebo ? '' : ' now try the placebo.'}`
+  clog.disabled = false
+}
+// Its clock stops with it. That is all it is there for.
+let ticking = 0
+const born = performance.now()
+seen(dish, (is) => {
+  clearInterval(ticking)
+  if (still.matches) return
+  if (is) ticking = setInterval(() => { alive.textContent = ((performance.now() - born) / 1000).toFixed(1) }, 100) as unknown as number
+  // The others do that by themselves.
+  if (shown !== is) placebo?.items.forEach((it) => (is ? it.play() : it.pause()))
+  shown = is
+})
+
+// Blood types: a tap plays, and rhesus turns time around.
+const bank = by('bank')
+bank.addEventListener('click', ({ target }) => (target as HTMLElement).closest('button')?.querySelector<Element>('.type')?.play())
+const rhesus = by<HTMLButtonElement>('rhesus')
+rhesus.onclick = () => {
+  const negative = rhesus.getAttribute('aria-pressed') !== 'true', sign = negative ? '−' : '+'
+  rhesus.setAttribute('aria-pressed', `${negative}`)
+  rhesus.querySelector('span')!.textContent = sign
+  for (const drop of bank.querySelectorAll<Element>('.type')) {
+    drop.toggleAttribute('data-negative', negative)
+    if (negative) drop.setAttribute('direction', '-1')
+    else drop.removeAttribute('direction')
+    const card = drop.closest('li')!
+    card.querySelector('sup')!.textContent = sign
+    const code = card.querySelector('code')!
+    code.textContent = code.textContent!.replace(/ ?direction="-1"/, '') + (negative ? ' direction="-1"' : '')
+  }
+}
+
+// What is in the drop of the name? Nothing of it is loaded until somebody holds it, or the key B.
+if (!still.matches) {
+  const mark = document.querySelector<Element>('.mark')!, WAIT = 280
+  let waiting = 0, egg: typeof import('./egg.ts') | undefined, from = [0, 0]
+  const press = () => { waiting ||= setTimeout(async () => { egg ??= await import('./egg.ts'); if (waiting) egg.hold(mark, mark.dataset.inside!) }, WAIT) as unknown as number }
+  const release = () => {
+    if (!waiting) return
+    clearTimeout(waiting)
+    waiting = 0
+    egg?.release()
+  }
+  mark.addEventListener('pointerdown', (event) => {
+    const { left, top, width } = mark.getBoundingClientRect(), one = width / 700, x = (event.clientX - left) / one - 239, y = (event.clientY - top) / one - 235
+    if (event.button || Math.hypot(x / 62, y / 84) > 1) return
+    from = [event.clientX, event.clientY]
+    mark.setPointerCapture(event.pointerId)
+    press()
+  })
+  mark.addEventListener('contextmenu', (event) => { if (waiting) event.preventDefault() })
+  addEventListener('pointermove', (event) => { if (waiting && Math.hypot(event.clientX - from[0]!, event.clientY - from[1]!) > 40 && event.pointerType) release() })
+  for (const type of ['pointerup', 'pointercancel', 'blur']) addEventListener(type, release)
+  addEventListener('keydown', (event) => { if (event.key === 'b' && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) { from = [NaN, 0]; press() } })
+  addEventListener('keyup', ({ key }) => { if (key === 'b') release() })
+  console.log('%cdo not hold the drop in the name. if you have no mouse, do not hold b.', 'color:#ea2a44')
+}
