@@ -1,0 +1,21 @@
+/// What a build tool can do with a .riv file, as WebAssembly: exports named `rc_*`, called by packages/core/src/riv.ts. The counterpart of
+/// `precompile`, and a file of its own, so that nobody else loads it.
+Package {
+    name: "rive_compile"
+    caps: []
+    deps: [
+        Dep { name: "geom", caps: [] }
+        Dep { name: "dlist", caps: [] }
+        Dep { name: "raster", caps: [] }
+        Dep { name: "prog", caps: [] }, Dep { name: "states", caps: [] }
+        Dep { name: "rive", caps: [] }
+        Dep { name: "model", caps: [] }
+        Dep { name: "flat", caps: [] }
+        Dep { name: "tiny", caps: [], allow_ffi: true }
+        Dep { name: "score", caps: [] }
+        Dep { name: "still", caps: [] }
+        Dep { name: "sheets", caps: [] }
+        Dep { name: "image", source: .Blood }
+    ]
+    ffi: Ffi { symbols: ["rc_*"] }
+}

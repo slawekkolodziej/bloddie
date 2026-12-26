@@ -1,67 +1,89 @@
 /**
- * Builds the players for .riv files into dist/, and says how large they are. The page's part and the worker for compiled files
- * are those of packages/tiny as they are. Files with state machines have others, made of the player's own sources with some files in the place of others,
- * and so does `live`, which takes .riv files.
+ * Builds the players for .riv files, and says how large they are. Made of the player's own sources and those of packages/tiny, with some files in the place of
+ * others. `--live` is `bloddie/riv`, which takes the files as they are and goes to the player's package; the others, for compiled files, go to the plugins, into core/dist/riv/.
+ * `--js` leaves out the wasm.
  */
 import { execFile } from 'node:child_process'
-import { copyFileSync, mkdirSync, readFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { brotliCompressSync, gzipSync } from 'node:zlib'
 import { build, type BuildOptions, type Plugin } from 'esbuild'
+import { SHAPES, SHEET } from './parts.ts'
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url))
-const tiny = here('../core/dist/compiled/')
-const rich = ['PIXELS', 'LINES', 'RAMPS', 'LAYERS', 'BACKDROP']
-const SHAPES: Record<string, string[]> = { shapes: ['PIXELS'], lines: ['PIXELS', 'LINES'], drawings: rich, all: [...rich, 'FX'] }
-const BUILDS: Record<string, string[]> = {}
-for (const [name, parts] of Object.entries(SHAPES)) {
-  BUILDS[`reel-${name}`] = parts
-  // With state machines.
-  BUILDS[`acts-${name}`] = ['acts', ...parts]
-}
-// Where the browser draws, on a 2D canvas.
-BUILDS['reel-sheet'] = ['sheet']
-BUILDS['acts-sheet'] = ['sheet', 'acts']
-for (const name of ['drawings', 'all']) BUILDS[`live-${name}`] = ['live', 'acts', ...SHAPES[name]!]
-
+const live = process.argv.includes('--live')
+const outdir = here(live ? '../player/dist' : '../core/dist/riv')
 const player = here('../player/src')
+mkdirSync(outdir, { recursive: true })
+
+/** What the script gets, and what the file may take in KB of gzip. */
+const wasm: Record<string, [string[], number]> = live
+  ? { riv: [['live', 'acts', ...SHAPES.all!], 115] }
+  : {
+      'reel-shapes': [SHAPES.shapes!, 39], 'reel-lines': [SHAPES.lines!, 43.5], 'reel-drawings': [SHAPES.drawings!, 50.5], 'reel-all': [SHAPES.all!, 65.5], [`reel-${SHEET}`]: [['sheet'], 27.5],
+      'acts-shapes': [['acts', ...SHAPES.shapes!], 51.5], 'acts-lines': [['acts', ...SHAPES.lines!], 56], 'acts-drawings': [['acts', ...SHAPES.drawings!], 63], 'acts-all': [['acts', ...SHAPES.all!], 78], [`acts-${SHEET}`]: [['sheet', 'acts'], 40],
+    }
+
 const common = {
-  absWorkingDir: here('.'), bundle: true, format: 'esm', target: 'es2022', minify: true, outdir: here('dist'), logLevel: 'warning',
-  // What needs a page that can do more is in there: of all that, only state machines are left.
-  define: { 'import.meta.url': '""', ENGINE: 'true', 'globalThis.customElements': 'undefined', customElements: 'undefined' },
+  absWorkingDir: here('.'), bundle: true, format: 'esm', target: 'es2022', minify: true, outdir, logLevel: 'warning',
+  define: {
+    ENGINE: 'true', LIVE: `${live}`,
+    // The plugin says where the files are. Bundlers must not look for others.
+    ...(!live && { 'import.meta.url': '""' }),
+    // Those who share a page with another player have a head start of their own.
+    'globalThis.bloddieEarly': 'globalThis.bloddieEarlyRiv',
+    // Only page.ts defines the element.
+    'globalThis.customElements': 'undefined', customElements: 'undefined',
+  },
 } satisfies BuildOptions
+
 /** Puts files in the place of others of the player, by name; `''` for an empty one. */
 const replace = (files: Record<string, string>): Plugin => ({
   name: 'replace',
   setup: (b) => {
     b.onResolve({ filter: /\.[jt]s$/ }, ({ importer, path }) => {
       const file = files[basename(path)]
-      if (file === undefined || !importer.startsWith(player)) return undefined
+      if (file === undefined || !(importer.startsWith(player) || importer.endsWith('/core/src/element.ts'))) return undefined
       return file ? { path: here(file) } : { path, namespace: 'nothing' }
     })
     b.onLoad({ filter: /.*/, namespace: 'nothing' }, () => ({ contents: '' }))
   },
 })
-
-mkdirSync(here('dist'), { recursive: true })
-for (const name of ['page.js', 'raster.js']) copyFileSync(tiny + name, here(`dist/${name}`))
-const worker = (name: string, engine: string, animation = 'src/animation.ts') => build({
-  ...common, entryPoints: { [name]: `${player}/worker/main.ts` },
-  plugins: [replace({ 'engine.ts': `src/${engine}`, 'load.ts': 'src/load.ts', 'animation.ts': animation })],
-})
-await Promise.all([
-  worker('acts', 'acting.ts'),
-  worker('live', 'engine.ts'),
-  worker('canvas', 'canvas.ts', '../tiny/src/painter.ts'),
-  build({
-    ...common, entryPoints: { 'page-acts': '../tiny/src/page.ts' }, alias: { 'bloddie/element': `${player}/element.ts` },
-    plugins: [replace({ 'index.js': '../player/src/index.ts', 'interact.js': '../player/src/interact.ts', 'download.ts': '../tiny/src/download.ts', 'sound.js': '', 'svg.js': '' })],
-  }),
-])
-if (!process.argv.includes('--js')) await Promise.all(Object.entries(BUILDS).map(([name, parts]) => promisify(execFile)(here('../../scripts/build-reel-wasm.sh'), [here(`dist/${name}.wasm`), ...parts])))
-for (const name of ['page.js', 'raster.js', 'page-acts.js', 'acts.js', 'live.js', 'canvas.js', ...Object.keys(BUILDS).map((name) => `${name}.wasm`)]) {
-  const data = readFileSync(here(`dist/${name}`))
-  console.log(`${name.padEnd(20)} ${data.length} bytes, ${gzipSync(data, { level: 9 }).length} gzip, ${brotliCompressSync(data).length} brotli`)
+/** The names of the live files, which bundlers have to find written out. */
+const named: Plugin = {
+  name: 'named',
+  setup: (b) => b.onLoad({ filter: /player\/src\/(page|worker\/load)\.ts$/ }, ({ path }) => ({ loader: 'ts', contents: readFileSync(path, 'utf8').replaceAll('worker.js', 'riv-worker.js').replaceAll('engine.wasm', 'riv.wasm') })),
 }
+const worker = (name: string, files: Record<string, string>) => build({ ...common, entryPoints: { [name]: `${player}/worker/main.ts` }, plugins: [...(live ? [named] : []), replace({ 'load.ts': 'src/load.ts', 'animation.ts': 'src/animation.ts', ...files })] })
+/** What needs a page that can do more is in there: of all that, only state machines are left. */
+const page = { 'index.js': '../player/src/index.ts', 'interact.js': '../player/src/interact.ts', 'sound.js': '', 'svg.js': '' }
+
+await Promise.all(live
+  ? [
+      worker('riv-worker', { 'engine.ts': 'src/engine.ts', 'load.ts': 'src/load-live.ts' }),
+      build({ ...common, entryPoints: { riv: 'src/page.ts' }, alias: { 'bloddie/element': `${player}/element.ts` }, plugins: [named, replace(page)] }),
+    ]
+  : [
+      worker('acts', { 'engine.ts': 'src/acting.ts' }),
+      worker('canvas', { 'engine.ts': 'src/canvas.ts', 'animation.ts': '../tiny/src/painter.ts' }),
+      build({ ...common, entryPoints: { page: 'src/page.ts' }, plugins: [aliased(), replace({ ...page, 'download.ts': '../tiny/src/download.ts' })] }),
+    ])
+/** The element of the plugins, on top of the player's. */
+function aliased(): Plugin {
+  return { name: 'element', setup: (b) => b.onResolve({ filter: /^bloddie\/element$/ }, ({ importer }) => ({ path: importer.endsWith('/core/src/element.ts') ? `${player}/element.ts` : here('../core/src/element.ts') })) }
+}
+if (live) copyFileSync(here('src/riv.d.ts'), `${outdir}/riv.d.ts`)
+if (!process.argv.includes('--js')) await Promise.all(Object.entries(wasm).map(([name, [parts]]) => promisify(execFile)(here('../../scripts/build-reel-wasm.sh'), [`${outdir}/${name}.wasm`, ...parts])))
+
+const limits: Record<string, number> = { ...(live ? { 'riv.js': 5.6, 'riv-worker.js': 9.3 } : { 'page.js': 6.4, 'acts.js': 9.2, 'canvas.js': 10.2 }), ...Object.fromEntries(Object.entries(wasm).map(([name, [, limit]]) => [`${name}.wasm`, limit])) }
+let over = false
+for (const [name, limit] of Object.entries(limits)) {
+  if (!existsSync(`${outdir}/${name}`)) continue
+  const data = readFileSync(`${outdir}/${name}`)
+  const size = gzipSync(data, { level: 9 }).length / 1024
+  over ||= size > limit
+  console.log(`${name.padEnd(20)} ${size.toFixed(2).padStart(7)} KB gzip of ${limit}, ${(brotliCompressSync(data).length / 1024).toFixed(2).padStart(7)} KB brotli ${size > limit ? 'OVER BUDGET' : 'ok'}`)
+}
+if (over) process.exit(1)

@@ -99,7 +99,7 @@ priv fn run(argv: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } f
     let f = open(argv[1])?
     let p = if argv[3] == "machine" { begun(f, command == "parts")? } else { made(f, number(argv[2])?, number(argv[3])?, command == "film")? }
     if command == "film" && argv.len() == 5 {
-        let file = film(p)?
+        let file = std.slice.to_vec(cut(try { rive_compile.film_of(p)? } catch { rive_compile.Unfit { reason } => fail Failure { message: reason } }))
         try { std.sys.Fs.write(argv[4], file)? } catch { std.sys.IoError { .. } => fail Failure { message: "cannot write" } }
         return
     }
@@ -111,15 +111,22 @@ priv fn run(argv: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } f
         try { std.sys.Fs.write(argv[4], prog.write(p))? } catch { std.sys.IoError { .. } => fail Failure { message: "cannot write" } }
         return
     }
-    if command == "still" { return say(still_of(p)?)? }
-    if command == "parts" { return say(parts_of(p))? }
-    if command == "facts" { return say(facts_of(p))? }
+    if command == "still" { return say(try { rive_compile.still_of(p, p.clips[0].start)? } catch { rive_compile.Unfit { reason } => fail Failure { message: reason } })? }
+    if command == "parts" { return say(rive_compile.parts_of(p))? }
+    if command == "facts" { return say(rive_compile.facts_of(p, p))? }
     if command == "pace" && argv.len() == 5 { return say(pace(p, number(argv[4])?))? }
-    if command == "css" { return say(css_of(p, "r")?)? }
+    if command == "css" { return say(try { rive_compile.css_of(p, "r", p.clips[0].start, p.clips[0].end)? } catch { rive_compile.Unfit { reason } => fail Failure { message: reason } })? }
     if command == "list" { return say(prog.show(p))? }
     if command == "sheet" && argv.len() == 6 { return sheet(p, argv[4], number(argv[5])?)? }
     if command == "frames" && argv.len() == 8 { return frames(p, number(argv[4])?, argv[5], number(argv[6])?, number(argv[7])?)? }
     fail Failure { message: USAGE.clone() }
+}
+
+/// Without its first line.
+priv fn cut(all: Vec<u8>) -> [u8] {
+    let i: u64 = 0
+    while i < all.len() && all[i] != 10 { i += 1 }
+    all.view_of()[i + 1..]
 }
 
 priv fn info(f: rive.File) -> str {
@@ -146,6 +153,7 @@ priv fn info(f: rive.File) -> str {
             match (move try rive.make(f, b, [], m, false)) {
                 .Ok((p, t)) => {
                     let words = std.text.from_utf8(t.names) ?? "{}"
+                    if f.only_animation(m) is .Some(_) { s.push(",\"plain\":true") }
                     s.push(",\"machine\":{\"layers\":${t.count(states.LAYERS)},\"states\":${t.count(states.STATES)},\"links\":${t.count(states.LINKS)},\"listeners\":${t.count(states.LISTENERS)},\"targets\":${t.count(states.TARGETS)},\"clips\":${p.clips.len()},\"fits\":${states.load(states.write(t), p) is .Some(_)},\"bytes\":${states.write(t).len()},\"names\":$words}")
                 }
                 .Err(rive.Unfit { reason }) => s.push(",\"machine\":\"$reason\"")

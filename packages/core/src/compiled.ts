@@ -8,15 +8,17 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { deflateRawSync } from 'node:zlib'
 import { buildFor, BUILDS, hasImages, hasSlots, partsOf, workerOf } from '../../tiny/parts.ts'
+import { SHAPES, SHEET } from '../../rive/parts.ts'
 import { convert } from './apart.ts'
-import type { Colors, ConvertOptions, Film, Paint } from './convert.ts'
+import type { Colors, ConvertOptions, Film, Paint, Riv } from './convert.ts'
+import { isRiv } from './riv.ts'
 import type { FontFile, FontUse } from './fonts.ts'
 import { keep } from './images.ts'
 import { asksToCompile, isActed, type Attributes, type Backend, type Render } from './elements.ts'
 import { about, escaped, placeOf, slashes, type About, type Said } from './scripts.ts'
 
 /** A file for them, packed as they read it, or why there is none, and what fonts it needs that did not come with it. */
-export type Compiled = ({ film: Film; problem?: undefined } | { film?: undefined; problem: string }) & { fonts?: FontUse[] }
+export type Compiled = ({ film: Film; problem?: undefined } | { film?: undefined; problem: string }) & { fonts?: FontUse[]; riv?: Riv }
 
 /** What all animations of a page are played with that are not CSS. */
 export type Plan = { backend: Backend; build: string; compiled: Compiled[]; notes: (string | undefined)[] } | { backend: 'engine'; compiled: Compiled[]; reasons: string[] }
@@ -25,19 +27,37 @@ const dist = slashes(fileURLToPath(new URL('../dist/', import.meta.url)))
 /** The page's side of the player and its element, a worker for each backend, and the wasm of each build. */
 export const runtime = (build: string) => ({ page: `${dist}compiled/page.js`, worker: `${dist}compiled/${workerOf(build)}.js`, wasm: `${dist}compiled/${build.replace(/^clock.*/, 'clock')}.wasm` })
 
+/** The same for programs of .riv files: `acts-` or `reel-`, for files with state machines or without, and what draws them. */
+export const rivRuntime = (build: string) => ({ page: `${dist}riv/page.js`, worker: build.endsWith(SHEET) ? `${dist}riv/canvas.js` : /^acts/.test(build) ? `${dist}riv/acts.js` : `${dist}compiled/raster.js`, wasm: `${dist}riv/${build}.wasm` })
+/** With everything, for development. */
+export const RIV_FULL = 'acts-all'
+
+/** One player for some programs. Canvas is for those that ask for it: which of the two is less work depends on the file and on its size in the page. */
+export function rivPlayer(all: Riv[], wanted: (string | undefined)[]) {
+  const facts = all.map(({ program }) => program!.facts)
+  const notes = facts.map((it, i) => (wanted[i] === 'canvas' ? canvasProblem(it) : undefined))
+  const parts = facts.flatMap(partsOf)
+  const drawn = wanted.every((it) => it === 'canvas') && !notes.some(Boolean)
+  const shape = drawn ? SHEET : Object.keys(SHAPES).find((name) => parts.every((part) => SHAPES[name]!.includes(part)))
+  return { build: `${all.some(({ acts }) => acts) ? 'acts' : 'reel'}-${shape}`, notes: notes.map((note, i) => note ?? (wanted[i] === 'canvas' && !drawn ? 'another animation needs the rasterizer' : undefined)) }
+}
+
 let version: string | undefined
+let rivVersion: string | undefined
 const hashOf = (...parts: (string | Uint8Array)[]) => parts.reduce((hash, part) => hash.update(part), createHash('sha256')).digest('hex').slice(0, 16)
 
 /** Compiles a file, or takes what an earlier build has left in `cache`. It can take seconds. */
 export async function compile(source: Uint8Array, cache: string, { load, paint }: { load: NonNullable<ConvertOptions['load']>; paint?: Paint }, files: FontFile[] = [], colors: Colors = {}): Promise<Compiled> {
   version ??= hashOf(readFileSync(`${dist}precompile.wasm`), readFileSync(fileURLToPath(import.meta.url)))
+  const riv = isRiv(source)
+  if (riv) rivVersion ??= hashOf(version, readFileSync(`${dist}rive-compile.wasm`))
   const listed = hashOf(JSON.stringify(files))
-  const kept = join(cache, `${hashOf(source, version, ...(colors.slots || colors.theme ? [JSON.stringify([colors.slots, colors.theme])] : []))}.json`)
+  const kept = join(cache, `${hashOf(source, riv ? rivVersion! : version, ...(riv ? [JSON.stringify([colors.machine])] : colors.slots || colors.theme ? [JSON.stringify([colors.slots, colors.theme])] : []))}.json`)
   try {
-    const { images, data, facts, stiff, problem, fonts, among } = JSON.parse(readFileSync(kept, 'utf8'))
+    const { images, data, facts, stiff, problem, fonts, among, riv } = JSON.parse(readFileSync(kept, 'utf8'))
     // Images in files of their own can change without the animation, and so can fonts.
     if ((among ?? listed) === listed && (await Promise.all(Object.entries(images).map(async ([path, hash]) => hashOf((await load(path)) ?? '') === hash))).every(Boolean)) {
-      return { ...(problem ? { problem } : { film: { data: Buffer.from(data, 'base64'), facts, ...(stiff && { stiff }) } }), ...(fonts && { fonts }) }
+      return { ...(problem ? { problem } : { film: { data: Buffer.from(data, 'base64'), facts, ...(stiff && { stiff }) } }), ...(fonts && { fonts }), ...(riv && { riv: { ...riv, ...(riv.program && { program: { ...riv.program, data: Buffer.from(riv.program.data, 'base64') } }) } }) }
     }
   } catch {
     // The first time.
@@ -47,7 +67,7 @@ export async function compile(source: Uint8Array, cache: string, { load, paint }
   /** For text that needs fonts, all that there were. */
   let among: string | undefined
   try {
-    const { film, filmProblem, fonts } = await convert(source, {
+    const { film, filmProblem, fonts, riv } = await convert(source, {
       film: true,
       fonts: files,
       ...colors,
@@ -59,11 +79,12 @@ export async function compile(source: Uint8Array, cache: string, { load, paint }
       },
     })
     if (fonts) among = listed
-    done = { ...(film ? { film: { ...film, data: deflateRawSync(film.data, { level: 9 }) } } : { problem: filmProblem! }), ...(fonts?.length && { fonts }) }
+    const packed = (film: Film): Film => ({ ...film, data: deflateRawSync(film.data, { level: 9 }) })
+    done = { ...(film ? { film: packed(film) } : { problem: filmProblem! }), ...(fonts?.length && { fonts }), ...(riv && { riv: { ...riv, ...(riv.program && { program: packed(riv.program) }) } }) }
   } catch (error) {
-    done = { problem: (error as Error).message }
+    done = { problem: (error as Error).message, ...(riv && { riv: { acts: false, problem: (error as Error).message } }) }
   }
-  keep(kept, JSON.stringify({ images, among, fonts: done.fonts, ...(done.film ? { data: Buffer.from(done.film.data).toString('base64'), facts: done.film.facts, stiff: done.film.stiff } : { problem: done.problem }) }))
+  keep(kept, JSON.stringify({ images, among, fonts: done.fonts, ...(done.riv && { riv: { ...done.riv, ...(done.riv.program && { program: { ...done.riv.program, data: Buffer.from(done.riv.program.data).toString('base64') } }) } }), ...(done.film ? { data: Buffer.from(done.film.data).toString('base64'), facts: done.film.facts, stiff: done.film.stiff } : { problem: done.problem }) }))
   return done
 }
 
@@ -195,7 +216,7 @@ export function scriptNeeds({ scripts, engine }: Pick<Said, 'scripts' | 'engine'
 }
 
 /** The same for an element, without a look at the file. */
-function attributesNeed(attributes: Attributes) {
+export function attributesNeed(attributes: Attributes) {
   if (attributes.render === 'engine') return 'as asked'
   if (isActed(attributes)) return 'a state machine plays it'
   const live = find(handlersOf(attributes))

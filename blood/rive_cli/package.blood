@@ -7,13 +7,7 @@ Package {
         Dep { name: "dlist", caps: [] }
         Dep { name: "raster", caps: [] }
         Dep { name: "prog", caps: [] }, Dep { name: "states", caps: [] }
-        Dep { name: "rive", caps: [] }
-        Dep { name: "model", caps: [] }
-        Dep { name: "flat", caps: [] }
-        Dep { name: "tiny", caps: [], allow_ffi: true }
-        Dep { name: "score", caps: [] }
-        Dep { name: "still", caps: [] }
-        Dep { name: "sheets", caps: [] }
+        Dep { name: "rive", caps: [] }, Dep { name: "rive_compile", caps: [], allow_ffi: true }
         Dep { name: "image", source: .Blood }
     ]
 }
