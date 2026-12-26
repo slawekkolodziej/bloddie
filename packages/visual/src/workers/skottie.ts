@@ -5,7 +5,7 @@ import { fontFiles, preferEmbedded } from "../fonts.ts"
 import type { RenderJob, RenderResult } from "../oracles.ts"
 import { ensureDir } from "../paths.ts"
 import { Fatal, serveJobs } from "../pool.ts"
-import { averaged, skia } from "../skia.ts"
+import { averaged, made, skia } from "../skia.ts"
 
 // Skia's complaints end up in the console. The module binds these when it loads.
 const log: string[] = []
@@ -24,7 +24,7 @@ serveJobs<RenderJob, RenderResult>(async ({ path, inPoint, size, detail, frames,
   try {
     const animation = kit.MakeManagedAnimation(JSON.stringify(lottie), assets)
     if (!animation) throw new Error(`Skottie refused the file. ${log.join(" ")}`.trim())
-    const surface = kit.MakeSurface(size.w * detail, size.h * detail)!
+    const surface = made(() => kit.MakeSurface(size.w * detail, size.h * detail))
     const canvas = surface.getCanvas()
     ensureDir(outDir)
     for (const frame of frames) {
@@ -33,7 +33,7 @@ serveJobs<RenderJob, RenderResult>(async ({ path, inPoint, size, detail, frames,
       animation.render(canvas, kit.LTRBRect(0, 0, size.w * detail, size.h * detail))
       surface.flush()
       const image = surface.makeImageSnapshot()
-      writeFileSync(join(outDir, `${frame}.png`), detail > 1 ? await averaged(image, size, detail) : image.encodeToBytes()!)
+      writeFileSync(join(outDir, `${frame}.png`), detail > 1 ? await averaged(image, size, detail) : made(() => image.encodeToBytes()))
       image.delete()
     }
     animation.delete()

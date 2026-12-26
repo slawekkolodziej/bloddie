@@ -46,7 +46,8 @@ Chromium's own sandbox is off, because this machine does not allow the namespace
 
 Renderings are cached in `corpus/.refs`, or in `$BLODDIE_REFS` to share them between copies of the
 repository. The key is oracle version, size, and a hash of the file and its images. Crashes and timeouts
-are cached too; `--retry` tries them again. Network access is off. Fonts come from `corpus/android/fonts`,
+are cached too; `--retry` tries them again. A Skia that has run out of memory is no result: that file gets a second try
+in a new process, and if that fails too, the run ends with an error instead of a score. Network access is off. Fonts come from `corpus/android/fonts`,
 else from what fontconfig substitutes on this machine, the same file for both oracles, so results for
 files without embedded glyphs differ between machines.
 
