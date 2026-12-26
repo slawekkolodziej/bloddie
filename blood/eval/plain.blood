@@ -89,7 +89,7 @@ priv fn plain_layer(mut ev: Evaluator, mut comp: model.Comp, index: u64, alpha: 
     if l.matte != .None && l.matte_layer != model.NONE {
         let mode = matte_mode(l.matte)
         let at = out.ops.len()
-        layer(mut ev, mut comp, l.matte_layer.to_u64(), Scene { depth: scene.depth + 1, ..scene }, mut out)
+        named_layer(mut ev, mut comp, l.matte_layer.to_u64(), Scene { depth: scene.depth + 1, ..scene }, mut out)
         if out.ops.len() > at {
             wrap(mut out, at, WHOLE)
             emit(mut out, .PopMatte { mode })

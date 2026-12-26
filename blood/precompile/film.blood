@@ -24,6 +24,9 @@ priv const MOST_BYTES: u64 = 400_000_000
 /// builds wait, and the largest animation of the corpus that fits has 300 million.
 priv const MOST_DRAWN: f32 = 2e9
 
+/// The least that two times in a file can be apart, in frames.
+priv const CLOSEST: f32 = 0.015625
+
 /// How carefully it looks: how much more often than usual, how much more exactly, whether it cuts as the engine does, see
 /// `flat.Stage.cut_each`, and for how many turns it finds out when they are.
 @derive(Copy)
@@ -188,9 +191,8 @@ priv fn draw_all(mut ev: eval.Evaluator, mut comp: model.Comp, mut tints: Tints,
             frame(mut ev, mut comp, mut tints, times[0], mut first)
             if change(first, l) >= 1.0 && times.len() > 1 {
                 if !each(times[0], first) { return false }
-                // The least that two times in a file can be apart.
-                frame(mut ev, mut comp, mut tints, times[0] + 0.015625, mut l)
-                done = times[0] + 0.015625
+                frame(mut ev, mut comp, mut tints, times[0] + CLOSEST, mut l)
+                done = times[0] + CLOSEST
                 if !each(done, l) { return false }
                 continue
             }
@@ -204,7 +206,9 @@ priv fn draw_all(mut ev: eval.Evaluator, mut comp: model.Comp, mut tints: Tints,
 priv fn times_of(comp: model.Comp, move whole: Vec<f32>, gap: f32) -> Vec<f32> {
     whole.sort_by(ordered)
     let out: Vec<f32> = []
-    for t in whole {
+    for x in whole {
+        // Files would have what is closer to the first frame in that frame.
+        let t = if out.len() > 0 && x - out[0] > 0.0005 { geom.max(x, out[0] + CLOSEST) } else { x }
         if out.len() > 0 {
             let before = t - out[out.len() - 1]
             // It draws a little later, so the last of those that are as good as one shows what all of them do.

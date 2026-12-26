@@ -50,7 +50,8 @@ priv fn one(s: Stage, mut out: Out, part: [u32], here: Here, depth: u32) -> Vec<
         .Layer { alpha: _, blend, fx } => group(s, mut out, part, here, blend, fx.len, depth)?
         .Matte { mode } => {
             if mode > 1 { fail Unfit { reason: "it has a matte by brightness" } }
-            let nodes = build(s, mut out, part, here, depth + 1)?
+            // What cuts a layer is another layer of the same composition.
+            let nodes = build(s, mut out, part, Here { maps: here.maps.clone(), outer: here.outer, chain: here.outer, spread: here.spread }, depth + 1)?
             // A matte with nothing in it leaves nothing.
             if nodes.is_empty() && mode == 1 { [] } else { [.Matte { mode, inside: move nodes }] }
         }
