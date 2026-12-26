@@ -399,6 +399,11 @@ priv fn assign(mut s: Script, comp: model.Comp, to: Value, by: Value, v: Value) 
     let key = unboxed(mut s, comp, by)
     if to.kind() == K_LIST {
         let i = to_number(mut s, comp, key)
+        if key.kind() == K_TEXT && same_bytes(bytes_of(s, key), name_bytes(s, N_LENGTH)) {
+            let n = to_number(mut s, comp, v)
+            if n >= 0.0 && n < len_of(s, to).to_f64() { s.lists[to.a()].len = n.to_u32() }
+            return
+        }
         if i >= 0.0 && i < 4e9 && i == i.floor() { set_item(mut s, to, i.to_u32(), v) }
         return
     }

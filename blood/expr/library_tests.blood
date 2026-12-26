@@ -1,0 +1,77 @@
+namespace expr
+
+test "without $$bm_rt the last statement has the value" {
+    let wrong = ""
+    for (x, want) in [
+        ("`$${1 + 1} items`", "2 items"), ("var a = 3; `$${a}`; ", "3"), ("var a = 1; if (a > 0) `up`; else `down`;", "up"), ("var a = 1; a = `b`; var c = 2;", "b"), ("var $$bm_rt; `x`", "x")
+        ("function f() { 5; } `$${typeof f()}`", "undefined"), ("$$bm_rt = 'kept'; `x`", "kept"), ("try { `in` } catch (e) {}", "in"), ("for (var i = 0; i < 3; i++) `$${i}`;", "2")
+    ] {
+        let got = at(x, 5.0)?
+        if got != want { wrong.push("$x is $got, not $want; ") }
+    }
+    if wrong != "" { let _ = dbg(wrong.clone()) }
+    assert wrong == ""
+}
+
+test "a name is a name however bodymovin writes it" {
+    check_programs([
+        ("var p = {name: 'Ann'}; r = p._name", "Ann"), ("var p = {name: 'Ann'}; r = p['_name'] + `$${p.name}`", "AnnAnn"), ("var {name} = {name: 'Bo'}; r = name", "Bo"), ("r = [{name: 'a'}, {name: 'b'}].map(p => p._name)", "a,b")
+        ("class A { constructor(name) { this._name = name; } get hi() { return `hi $${this.name}`; } } r = new A('Bo').hi", "hi Bo"), ("r = thisLayer._name + thisLayer.name", "meme")
+    ])?
+}
+
+test "blocks have variables of their own" {
+    check_programs([
+        ("let x = 1; { let x = 2; { let x = 3; } } r = x", "1"), ("let k = 1; const f = () => k; { let k = 2; k++; } r = f()", "1"), ("let i = 9; for (let i = 0; i < 3; i++) {} r = i", "9"), ("var a = 1; if (true) { var a = 7; const b = 5; } r = a", "7")
+        ("let e = 3; try { throw 4 } catch (e) { e; } r = e", "3"), ("r = ''; for (let i = 0; i < 3; i++) { let t; if (i == 1) t = 'x'; r += t; }", "undefinedxundefined"), ("let t = 0; for (let i = 0; i < 2; i++) for (let i = 0; i < 3; i++) t++; r = t", "6")
+        ("const n = 5, f = n => { const m = n * 2; { const n = 1; } return n + m; }; r = f(2) + n", "11"), ("let v = 1; { const f = () => v; v = 4; r = f(); }", "4"), ("switch (1) { case 1: let q = 4; r = q; }", "4")
+        ("var f; { let a = 1; f = () => a++; } let a = 10; f(); r = f() + a", "12"), ("{ class A { x = 1 } r = new A().x }", "1"), ("let s = 0; for (const {a, b} of [{a: 1, b: 2}, {a: 3, b: 4}]) { const c = a * b; s += c; } r = s", "14")
+    ])?
+}
+
+test "regular expressions" {
+    check_all([
+        ("/^\\d{3}-\\d{2}$$/.test('123-45')", "true"), ("/^\\d{3}$$/.test('1234')", "false"), ("'a1b22'.replace(/\\d+/g, '#')", "a#b#"), ("'a1b22'.replace(/\\d+/, '#')", "a#b22"), ("'1234567'.replace(/\\B(?=(\\d{3})+(?!\\d))/g, ',')", "1,234,567")
+        ("'John Smith'.replace(/(\\w+)\\s(\\w+)/, '$$2, $$1')", "Smith, John"), ("'big red dog'.replace(/\\b\\w/g, c => c.toUpperCase())", "Big Red Dog"), ("'a-b_c d'.split(/[-_ ]/)", "a,b,c,d"), ("'aBc'.match(/[A-Z]/)[0]", "B")
+        ("'abc'.match(/x/) === null", "true"), ("'x12y3'.match(/\\d/g)", "1,2,3"), ("'k=v'.match(/(\\w)=(\\w)/)", "k=v,k,v"), ("'Hello'.search(/l+/)", "2"), ("'aaa'.replace(/a+?/, 'b')", "baa"), ("'aaa'.replace(/a*/, 'b')", "b")
+        ("'cat dog'.replace(/cat|dog/gi, s => s.length)", "3 3"), ("'CAT'.replace(/cat/i, 'x')", "x"), ("'a.b'.split(/\\./)", "a,b"), ("'a\\nb'.replace(/^/gm, '> ')", "> a\n> b"), ("'abab'.replace(/(?:ab){2}/, 'x')", "x"), ("'a]b'.replace(/[\\]]/, '')", "ab")
+        ("'aéb'.replace(/[^a-z]/g, '_')", "a_b"), ("'ab'.replace(/(a)|(b)/g, (m, a, b) => a ? 1 : 2)", "12"), ("'aaa'.lastIndexOf('a')", "2"), ("'a, b,c'.split(/,\\s*/).length", "3"), ("'xay'.replace(/(b)?a/, '[$$1]')", "x[]y"), ("'abc'.split(/(?:)/)", "a,b,c")
+        ("'ab12'.replace(/([a-z]+)(\\d+)/, (m, a, b, at) => b + a + at)", "12ab0"), ("'cost 5'.replace('5', '$$$$5')", "cost $$5"), ("'\\u2014a'.replace(/\\u2014/, '-')", "-a"), ("/\\bcat\\b/.test('concat cat')", "true"), ("'aXbX'.replaceAll('X', '')", "ab")
+    ])?
+}
+
+test "patterns that make no sense or never end only fail" {
+    for x in ["/(/.test('a')", "/)/.test('a')", "/[a/.test('a')", "/*a/", "/a**/.test('a')", "/a{2/.test('aa')", "/(a)\\1/.test('aa')", "/a{5000}{5000}/.test('a')", "/(a*)*b/.test('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')", "/(?<=a)b/.test('ab')", "/\\p{L}/u.test('a')"] {
+        check_nothing("$$bm_rt = '' + $x")?
+    }
+}
+
+test "numbers as people write them" {
+    check_all([
+        ("(1234567.891).toLocaleString()", "1,234,567.891"), ("(-1234.5).toLocaleString('en-US')", "-1,234.5"), ("(0).toLocaleString()", "0"), ("(999.9996).toLocaleString()", "1,000"), ("(1234.5).toLocaleString('de-DE')", "1.234,5")
+        ("(1234567).toLocaleString('fr-FR')", "1\u{202f}234\u{202f}567"), ("(1234.5).toLocaleString('es-ES')", "1234,5"), ("(1234567).toLocaleString('cs-CZ')", "1\u{a0}234\u{a0}567"), ("(5).toLocaleString('en-US', {minimumFractionDigits: 2})", "5.00")
+        ("(1234.56).toLocaleString(undefined, {maximumFractionDigits: 0})", "1,235"), ("(12345).toLocaleString('en-US', {useGrouping: false})", "12345"), ("(-1234.5).toLocaleString('en-US', {style: 'currency', currency: 'USD'})", "-$$1,234.50")
+        ("(1234.5).toLocaleString('en-US', {style: 'currency', currency: 'USD', maximumFractionDigits: 0})", "$$1,235"), ("(1234.5).toLocaleString('de-DE', {style: 'currency', currency: 'EUR'})", "1.234,50\u{a0}€"), ("(1234.5).toLocaleString('en-GB', {style: 'currency', currency: 'GBP'})", "£1,234.50")
+        ("(1234.5).toLocaleString('ja-JP', {style: 'currency', currency: 'JPY'})", "￥1,235"), ("(5).toLocaleString('en', {style: 'currency', currency: 'JPY'})", "¥5"), ("(0.256).toLocaleString('en-US', {style: 'percent'})", "26%"), ("(0.256).toLocaleString('de-DE', {style: 'percent', minimumFractionDigits: 1})", "25,6\u{a0}%")
+        ("parseInt('ff', 16)", "255"), ("parseInt('0x1F', 16)", "31"), ("parseInt('-101', 2)", "-5"), ("parseInt('12px')", "12"), ("parseInt('z', 16)", "NaN"), ("Number.isInteger(3) + ' ' + Number.isInteger(3.5)", "true false"), ("hexToRgb('#ff0000')", "1,0,0,1")
+    ])?
+    check_nothing("$$bm_rt = (5).toLocaleString('en-US', {style: 'currency', currency: 'XYZ'})")?
+}
+
+test "what lists can do" {
+    check_all([
+        ("[1, 2, 3].reduce((a, b) => a + b)", "6"), ("[1, 2, 3].reduce((a, b) => a + b, 10)", "16"), ("[].reduce((a, b) => a + b, 7)", "7"), ("[3, 1, 2].sort()", "1,2,3"), ("[10, 9, 1].sort()", "1,10,9"), ("[10, 9, 1].sort((a, b) => a - b)", "1,9,10")
+        ("[['b', 1], ['a', 1], ['c', 0]].sort((x, y) => x[1] - y[1]).map(x => x[0])", "c,b,a"), ("[5, 6, 7].find(x => x > 5)", "6"), ("'' + [5].find(x => x > 5)", "undefined"), ("[5, 6, 7].findIndex(x => x > 5)", "1"), ("[5].findIndex(x => x > 5)", "-1")
+        ("[1, 2].some(x => x > 1) + ' ' + [1, 2].every(x => x > 1)", "true false"), ("[].some(x => 1) + ' ' + [].every(x => 0)", "false true"), ("new Array(3).fill(0)", "0,0,0"), ("[1, 2, 3, 4].fill(9, 1, 3)", "1,9,9,4"), ("[1, [2, [3]]].flat().length", "3")
+        ("[1, 2, 3].at(-1)", "3"), ("'' + [1, 2, 3].at(-9)", "undefined"), ("(l => l.splice(1, 2) + '|' + l)([1, 2, 3, 4])", "2,3|1,4"), ("(l => l.splice(1, 0, 8, 9) + '|' + l)([1, 2])", "|1,8,9,2"), ("(l => { l.length = 1; return l })([1, 2])", "1")
+        ("Array.from({length: 3}, (_, i) => i * 2)", "0,2,4"), ("Array.from('abc')", "a,b,c"), ("Array.from([1, 2], x => x + 1)", "2,3"), ("[...[7, 8].entries()]", "0,7,1,8"), ("[...[7, 8].keys()]", "0,1")
+    ])?
+}
+
+test "what texts can do" {
+    check_all([
+        ("'7'.padStart(3, '0') + '7'.padEnd(3, '.')", "0077.."), ("'ab'.repeat(3)", "ababab"), ("'ab'.repeat(0)", ""), ("'abc'.startsWith('ab') + ' ' + 'abc'.endsWith('bc') + ' ' + 'c'.endsWith('bc')", "true true false")
+        ("'a'.concat(1, 'b', [2, 3])", "a1b2,3"), ("(() => { try { throw new Error('no') } catch (e) { return e.message } })()", "no")
+    ])?
+    check_nothing("$$bm_rt = 'abcdefgh'.repeat(1e9)")?
+}

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto"
 import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { basename, dirname, join, sep } from "node:path"
 import { features } from "./features.ts"
-import { CORPUS, isFile, ROOT } from "./paths.ts"
+import { CORPUS, fileOf, isFile, MADE, ROOT } from "./paths.ts"
 import { isPacked, parseJson, unpack } from "./unpack.ts"
 
 /** Longest side of a comparison render, in pixels. */
@@ -30,6 +30,8 @@ export interface Shot {
 export interface CorpusFile {
   /** Path relative to the corpus. */
   path: string
+  /** Has the same animation without expressions: what the oracles draw if they cannot run those. */
+  expected?: string
   /** `real/<category>` for listed files, which can sit deeper than that. */
   folder: string
   /** Covers the JSON and the image files it names. */
@@ -61,7 +63,7 @@ export interface Lottie {
 
 /** Unpacks archives, so whoever asks sees plain Lottie with the images inside. */
 export function readLottie(path: string): Lottie {
-  const bytes = readFileSync(join(CORPUS, path))
+  const bytes = readFileSync(fileOf(path))
   const lottie = isPacked(bytes) ? unpack(bytes) : parseJson(bytes)
   for (const key of ["w", "h", "ip", "op"]) if (!Number.isFinite(lottie[key])) throw new Error(`no usable "${key}"`)
   if (!Array.isArray(lottie.layers)) throw new Error("no layers")
@@ -175,12 +177,16 @@ function olderFiles(): string[] {
     .filter((dir) => existsSync(join(CORPUS, dir)))
     .flatMap((dir) => (readdirSync(join(CORPUS, dir), { recursive: true }) as string[]).map((p) => join(dir, p)))
     .filter((p) => /\.(json|lottie|tgs|zip)$/.test(p) && !p.endsWith("-meta.json"))
+    .concat(readdirSync(MADE).filter((p) => p.endsWith(".json") && !p.endsWith(".expected.json")).map((p) => `made/${p}`))
     .sort()
 }
 
 function describe(path: string, folder: string): CorpusFile {
   const lottie = readLottie(path)
-  const hash = createHash("sha256").update(readFileSync(join(CORPUS, path)))
+  const twin = path.replace(/\.json$/, ".expected.json")
+  const expected = folder === "made" && existsSync(fileOf(twin)) ? twin : undefined
+  const hash = createHash("sha256").update(readFileSync(fileOf(path)))
+  if (expected) hash.update(readFileSync(fileOf(expected)))
   const missingAssets: string[] = []
   for (const image of externalImages(path, lottie)) {
     if (image.file) hash.update(readFileSync(image.file))
@@ -190,6 +196,7 @@ function describe(path: string, folder: string): CorpusFile {
   const count = found.some((f) => MOTION_FEATURES.some((m) => f.startsWith(m))) ? FRAMES_ANIMATED : FRAMES
   return {
     path,
+    expected,
     folder,
     hash: hash.digest("hex").slice(0, 16),
     inPoint: lottie.ip,

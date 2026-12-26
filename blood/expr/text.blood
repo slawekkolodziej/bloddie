@@ -61,65 +61,29 @@ priv fn place(x: f64, len: u32, missing: u32) -> u32 {
     limit(if x < 0.0 { x + n } else { x }, 0.0, n).to_u32()
 }
 
-/// Where pattern `p` is found in `b` at or after `from`, and how long it is there. A pattern is a text,
-/// or a regular expression of plain characters, escapes and question marks.
+/// Where text `p` is found in `b` at or after `from`, and how long it is there.
 @inline(never) @overflow(wrap)
 priv fn find(b: [u8], p: [u8], from: u32) -> (u32, u32) {
-    let regex = p.len() > 2 && p[0] == '/'
     let i = from
-    while i.to_u64() <= b.len() {
-        let n = if regex { match_regex(b, p, i) } else { match_plain(b, p, i) }
-        if n != model.NONE { return (i, n) }
+    while i.to_u64() + p.len() <= b.len() {
+        if starts_with(b, p, i) { return (i, p.len().to_u32()) }
         i += 1
     }
     (model.NONE, 0)
 }
 
+/// Whether `b` has `p` at `at`.
 @inline(never) @overflow(wrap)
-priv fn match_plain(b: [u8], p: [u8], at: u32) -> u32 {
-    if at.to_u64() + p.len() > b.len() { return model.NONE }
-    for k in 0..p.len() { if b[at.to_u64() + k] != p[k] { return model.NONE } }
-    p.len().to_u32()
-}
-
-@overflow(wrap)
-priv fn match_regex(b: [u8], p: [u8], at: u32) -> u32 {
-    let i = at
-    let k: u32 = 1
-    while byte(p, k) != '/' {
-        let c = byte(p, k)
-        k += 1
-        if c == '\\' {
-            c = match byte(p, k) { 'n' => '\n', 'r' => '\r', 't' => '\t', _ => byte(p, k) }
-            k += 1
-        }
-        let maybe = byte(p, k) == '?'
-        if maybe { k += 1 }
-        if i.to_u64() < b.len() && byte(b, i) == c { i += 1 } else if !maybe { return model.NONE }
-    }
-    i - at
-}
-
-/// Whether [[match_regex]] can do it.
-@inline(never) @overflow(wrap)
-priv fn is_simple(p: [u8]) -> bool {
-    if p.len() < 3 || p[0] != '/' { return true }
-    for i in 1..p.len() {
-        match p[i] {
-            '[' | '(' | '.' | '*' | '+' | '|' | '^' | '$' | '{' => return false
-            '\\' => { let c = p[i + 1] | 0x20; if c == 'd' || c == 'w' || c == 's' || c == 'b' { return false } }
-            '/' => return p[i - 1] != '/'
-            _ => {}
-        }
-    }
-    true
+priv fn starts_with(b: [u8], p: [u8], at: u32) -> bool {
+    let from = at.to_u64()
+    from + p.len() <= b.len() && same_bytes(b[from..from + p.len()], p)
 }
 
 @inline(never)
 priv fn is_blank(c: u8) -> bool { c == ' ' || c >= 9 && c <= 13 }
 
 @overflow(wrap)
-priv fn text_method(mut s: Script, comp: model.Comp, of: Value, name: u32, at: u64) -> Value {
+priv fn text_method(mut s: Script, comp: model.Comp, of: Value, name: u32, at: u64, n: u32) -> Value {
     let len = count_chars(bytes_of(s, of))
     spend(mut s, len.to_u64() / 8)
     if name == N_CREATE_STYLE { return new_style(mut s) }
@@ -156,7 +120,6 @@ priv fn text_method(mut s: Script, comp: model.Comp, of: Value, name: u32, at: u
     }
 
     let other = to_text(mut s, comp, a)
-    if !is_simple(bytes_of(s, other)) { return oops(mut s) }
     let from = s.bytes.len()
     match name {
         N_TO_UPPER_CASE | N_TO_LOWER_CASE => {
@@ -170,32 +133,52 @@ priv fn text_method(mut s: Script, comp: model.Comp, of: Value, name: u32, at: u
             }
         }
         N_CONCAT => {
-            put_plain(mut s, of)
-            put_plain(mut s, other)
+            let list = new_list(mut s, n + 1)
+            append(mut s, list, of)
+            for i in 0..n.to_u64() { append(mut s, list, to_text(mut s, comp, arg(s, at, i))) }
+            return joined(mut s, comp, list, val(K_TEXT, 0, 0))
         }
-        N_PAD_START => {
+        N_PAD_START | N_PAD_END => {
             let fill = if has_arg(s, at, 1) { to_text(mut s, comp, arg(s, at, 1)) } else { new_text(mut s, " ") }
             from = s.bytes.len()
+            if name == N_PAD_END { put_plain(mut s, of) }
             let i: u32 = 0
             while len + i < limit(x, 0.0, 1e6).to_u32() && fill.b() > 0 && s.fault == .None {
                 put_byte(mut s, s.bytes[fill.a() + i % fill.b()])
                 i += 1
             }
-            put_plain(mut s, of)
+            if name == N_PAD_START { put_plain(mut s, of) }
         }
-        N_INDEX_OF | N_INCLUDES => {
-            spend(mut s, bytes_of(s, of).len() + bytes_of(s, other).len())
-            let (i, _) = find(bytes_of(s, of), bytes_of(s, other), 0)
-            if name == N_INCLUDES { return boolean(i != model.NONE) }
+        N_REPEAT => {
+            for _ in 0..limit(x, 0.0, 1e6).to_u32() {
+                spend(mut s, 1)
+                if s.fault != .None { break }
+                put_plain(mut s, of)
+            }
+        }
+        N_STARTS_WITH => return boolean(starts_with(bytes_of(s, of), bytes_of(s, other), 0))
+        N_ENDS_WITH => return boolean(other.b() <= of.b() && starts_with(bytes_of(s, of), bytes_of(s, other), of.b() - other.b()))
+        N_INDEX_OF | N_LAST_INDEX_OF | N_INCLUDES | N_SEARCH | N_TEST => {
+            let (text, what) = if name == N_TEST { (other, of) } else { (of, other) }
+            if name == N_TEST && !is_regex(s, of) { return oops(mut s) }
+            let r = regex_of(mut s, what)
+            let i = model.NONE
+            let next: u32 = 0
+            while s.fault == .None && next <= text.b() && seek(mut s, mut r, text, next) {
+                i = r.marks[0]
+                if name != N_LAST_INDEX_OF { break }
+                next = i + 1
+            }
+            forget(mut s, r)
+            if name == N_INCLUDES || name == N_TEST { return boolean(i != model.NONE) }
             return number(if i == model.NONE { -1.0 } else { count_chars(bytes_of(s, of)[0..i.to_u64()]).to_f64() })
         }
         N_SPLIT => return split(mut s, of, if a.kind() == K_UNDEFINED { UNDEFINED } else { other })
-        N_REPLACE => {
+        N_MATCH => return matched(mut s, of, other)
+        N_REPLACE | N_REPLACE_ALL => {
             let with = arg(s, at, 1)
-            if with.kind() == K_FUNCTION { return oops(mut s) }
-            let with = to_text(mut s, comp, with)
-            from = s.bytes.len()
-            replace(mut s, of, other, with)
+            if with.kind() != K_FUNCTION && with.kind() != K_NATIVE { with = to_text(mut s, comp, with) }
+            return replace(mut s, comp, of, other, with, name == N_REPLACE_ALL)
         }
         _ => return oops(mut s)
     }
@@ -222,44 +205,28 @@ priv fn split(mut s: Script, of: Value, by: Value) -> Value {
     }
     let end = of.b()
     let from: u32 = 0
-    let at: u32 = 0
+    let r = regex_of(mut s, by)
     while s.fault == .None {
         // An empty separator is found right after every character.
-        let (i, n) = if by.b() == 0 { (from + code_at(bytes_of(s, of), from).1, 0u32) } else { find(bytes_of(s, of), bytes_of(s, by), at) }
-        if i >= end || i == model.NONE { break }
-        spend(mut s, (i - from).to_u64())
+        let (i, n) = (from + code_at(bytes_of(s, of), from).1, 0u32)
+        if by.b() > 0 {
+            if !seek(mut s, mut r, of, from) { break }
+            i = r.marks[0]
+            n = r.marks[1] - i
+            if n == 0 && i == from {
+                if !seek(mut s, mut r, of, past(s, r, of)) { break }
+                i = r.marks[0]
+                n = r.marks[1] - i
+            }
+        }
+        if i > end || i == end && n == 0 { break }
+        spend(mut s, 1 + (i - from).to_u64())
         append(mut s, out, val(K_TEXT, of.a() + from, i - from))
         from = i + n
-        at = from
     }
+    forget(mut s, r)
     if by.b() > 0 || from < end { append(mut s, out, val(K_TEXT, of.a() + from, end - from)) }
     out
-}
-
-/// The first one, or all with a regular expression that has the flag `g`.
-@overflow(wrap)
-priv fn replace(mut s: Script, of: Value, what: Value, with: Value) {
-    let p = bytes_of(s, what)
-    let all = false
-    if p.len() > 2 && p[0] == '/' {
-        let i = p.len()
-        while p[i - 1] != '/' {
-            all = all || p[i - 1] == 'g'
-            i -= 1
-        }
-    }
-    let end = of.b()
-    let from: u32 = 0
-    loop {
-        let (i, n) = find(bytes_of(s, of), bytes_of(s, what), from)
-        if i == model.NONE || s.fault != .None { break }
-        spend(mut s, (i - from).to_u64())
-        put_plain(mut s, val(K_TEXT, of.a() + from, i - from))
-        put_plain(mut s, with)
-        from = i + n
-        if !all || n == 0 { break }
-    }
-    if from < end { put_plain(mut s, val(K_TEXT, of.a() + from, end - from)) }
 }
 
 @overflow(wrap)
@@ -296,14 +263,7 @@ priv fn list_method(mut s: Script, comp: model.Comp, of: Value, name: u32, at: u
         }
         N_JOIN | N_TO_STRING => {
             let by = if name == N_TO_STRING || a.kind() == K_UNDEFINED { new_text(mut s, ",") } else { to_text(mut s, comp, a) }
-            let from = s.bytes.len()
-            for i in 0..len {
-                if i > 0 { put_plain(mut s, by) }
-                let v = item(s, of, i)
-                if v.kind() != K_UNDEFINED && v.kind() != K_NULL { put_value(mut s, comp, v) }
-                if s.fault != .None { return UNDEFINED }
-            }
-            return text_since(s, from)
+            return joined(mut s, comp, of, by)
         }
         N_INDEX_OF | N_INCLUDES => {
             for i in 0..len {
@@ -311,12 +271,64 @@ priv fn list_method(mut s: Script, comp: model.Comp, of: Value, name: u32, at: u
             }
             return if name == N_INCLUDES { boolean(false) } else { number(-1.0) }
         }
-        N_SLICE => {
+        N_AT => {
+            let x = to_number(mut s, comp, a)
+            return item(s, of, if x < 0.0 { if x + len.to_f64() < 0.0 { len } else { (x + len.to_f64()).to_u32() } } else { limit(x, 0.0, 4e9).to_u32() })
+        }
+        N_SLICE | N_SPLICE => {
             let from = place(to_number(mut s, comp, a), len, 0)
-            let to = place(num_arg(mut s, comp, at, 1), len, len)
+            let y = num_arg(mut s, comp, at, 1)
+            let to = place(y, len, len)
+            if name == N_SPLICE { to = if n < 2 { len } else { from + limit(y, 0.0, (len - from).to_f64()).to_u32() } }
             let out = new_list(mut s, if to > from { to - from } else { 0 })
             for i in from..to { append(mut s, out, item(s, of, i)) }
+            if name == N_SPLICE {
+                // What comes after the part, after what goes in its place.
+                let rest = new_list(mut s, len - to)
+                for i in to..len { append(mut s, rest, item(s, of, i)) }
+                if s.fault != .None { return UNDEFINED }
+                s.lists[of.a()].len = from
+                for i in 2..n.to_u64() { append(mut s, of, arg(s, at, i)) }
+                for i in 0..len - to { append(mut s, of, item(s, rest, i)) }
+            }
             return out
+        }
+        N_FILL => {
+            for i in place(num_arg(mut s, comp, at, 1), len, 0)..place(num_arg(mut s, comp, at, 2), len, len) { set_item(mut s, of, i, a) }
+            return of
+        }
+        N_FLAT => {
+            let out = new_list(mut s, len)
+            for i in 0..len {
+                let v = item(s, of, i)
+                if v.kind() != K_LIST { append(mut s, out, v) }
+                for k in 0..(if v.kind() == K_LIST { len_of(s, v) } else { 0 }) { append(mut s, out, item(s, v, k)) }
+            }
+            return out
+        }
+        N_SORT => {
+            sort(mut s, comp, of, a)
+            return of
+        }
+        N_KEYS | N_ENTRIES => {
+            let out = new_list(mut s, len)
+            for i in 0..len {
+                let v = number(i.to_f64())
+                if name == N_ENTRIES {
+                    let both = new_list(mut s, 2)
+                    append(mut s, both, v)
+                    append(mut s, both, item(s, of, i))
+                    v = both
+                }
+                append(mut s, out, v)
+            }
+            return out
+        }
+        N_REDUCE => {
+            let v = if n > 1 { arg(s, at, 1) } else { item(s, of, 0) }
+            if n < 2 && len == 0 { return oops(mut s) }
+            for i in (if n > 1 { 0u32 } else { 1u32 })..len { v = call_back(mut s, comp, a, UNDEFINED, [v, item(s, of, i), number(i.to_f64()), of]) }
+            return v
         }
         N_CONCAT => {
             let out = new_list(mut s, len + n)
@@ -327,17 +339,75 @@ priv fn list_method(mut s: Script, comp: model.Comp, of: Value, name: u32, at: u
             }
             return out
         }
-        N_MAP | N_FOR_EACH | N_FILTER => {
-            let out = new_list(mut s, len)
-            for i in 0..len {
-                let x = item(s, of, i)
-                let v = call_back(mut s, comp, a, UNDEFINED, [x, number(i.to_f64()), of])
-                if s.fault != .None { break }
-                if name == N_MAP { append(mut s, out, v) } else if name == N_FILTER && truthy(v) { append(mut s, out, x) }
-            }
-            return if name == N_FOR_EACH { UNDEFINED } else { out }
-        }
+        N_MAP | N_FOR_EACH | N_FILTER | N_FIND | N_FIND_INDEX | N_SOME | N_EVERY => return each(mut s, comp, of, a, name)
         _ => {}
     }
     oops(mut s)
+}
+
+/// Calls `f` with every item, up to the one that settles it.
+@inline(never)
+priv fn each(mut s: Script, comp: model.Comp, of: Value, f: Value, name: u32) -> Value {
+    let len = len_of(s, of)
+    let out = new_list(mut s, if name == N_MAP { len } else { 0 })
+    for i in 0..len {
+        let x = item(s, of, i)
+        let v = call_back(mut s, comp, f, UNDEFINED, [x, number(i.to_f64()), of])
+        if s.fault != .None { return UNDEFINED }
+        let yes = truthy(v)
+        match name {
+            N_MAP => append(mut s, out, v)
+            N_FILTER => { if yes { append(mut s, out, x) } }
+            N_FIND => { if yes { return x } }
+            N_FIND_INDEX => { if yes { return number(i.to_f64()) } }
+            N_SOME => { if yes { return boolean(true) } }
+            N_EVERY => { if !yes { return boolean(false) } }
+            _ => {}
+        }
+    }
+    match name { N_MAP | N_FILTER => out, N_FIND_INDEX => number(-1.0), N_SOME => boolean(false), N_EVERY => boolean(true), _ => UNDEFINED }
+}
+
+/// Puts each item behind those before it that are not larger. `f` says which of two is; without it their texts do.
+@inline(never) @overflow(wrap)
+priv fn sort(mut s: Script, comp: model.Comp, of: Value, f: Value) {
+    for i in 1..std.num.max<u32>(len_of(s, of), 1) {
+        let x = item(s, of, i)
+        let (from, to) = (0u32, i)
+        while from < to {
+            let mid = (from + to) / 2
+            let y = item(s, of, mid)
+            let larger = if f.kind() == K_UNDEFINED {
+                let a = to_text(mut s, comp, y)
+                let b = to_text(mut s, comp, x)
+                order(bytes_of(s, a), bytes_of(s, b))
+            } else {
+                let v = call_back(mut s, comp, f, UNDEFINED, [y, x])
+                to_number(mut s, comp, v)
+            }
+            spend(mut s, 4)
+            if s.fault != .None { return }
+            if larger > 0.0 { to = mid } else { from = mid + 1 }
+        }
+        spend(mut s, (i - from).to_u64() / 4)
+        let k = i
+        while k > from {
+            set_item(mut s, of, k, item(s, of, k - 1))
+            k -= 1
+        }
+        set_item(mut s, of, from, x)
+    }
+}
+
+/// The items as one text, with `by` in between.
+@inline(never)
+priv fn joined(mut s: Script, comp: model.Comp, list: Value, by: Value) -> Value {
+    let from = s.bytes.len()
+    for i in 0..len_of(s, list) {
+        if i > 0 { put_plain(mut s, by) }
+        let v = item(s, list, i)
+        if v.kind() != K_UNDEFINED && v.kind() != K_NULL { put_value(mut s, comp, v) }
+        if s.fault != .None { return UNDEFINED }
+    }
+    text_since(s, from)
 }
