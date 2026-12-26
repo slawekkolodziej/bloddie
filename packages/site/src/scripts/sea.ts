@@ -1,18 +1,10 @@
 /**
  * The sea at the end of the page. It is a .riv file, and its state machine knows where the pointer is: a shark eats that,
- * and spits out a new one. This file brings a player of its own, so the page loads it only when the sea is near.
+ * and spits out a new one. Not for who wants less motion: whoever listens to the sea wakes its player.
  */
-import { markup } from 'bloddie/markup'
 import type { Player } from 'bloddie'
-import file from '../anim/sea.riv?bloddie'
 
-const footer = document.querySelector('footer')!, water = footer.querySelector('.water')!
-const box = document.createElement('div')
-box.innerHTML = markup(file, { autoplay: true, fit: 'cover', align: '0.5 1' })
-const sea = box.firstElementChild as HTMLElement & { player?: Player }
-// The picture that is there already moves in, so nothing flashes. The player looks for it once it is in the page.
-sea.querySelector('img')!.replaceWith(water.querySelector('img')!)
-water.append(sea)
+const footer = document.querySelector('footer')!, sea = document.querySelector<HTMLElement & { player?: Player }>('#sea')!
 
 /** Events that come from here, not from the visitor. */
 const ours = new WeakSet<Event>()

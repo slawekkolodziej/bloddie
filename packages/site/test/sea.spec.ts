@@ -15,19 +15,18 @@ const test = base.extend<{ said: string[] }, { url: string }>({
 })
 test.describe.configure({ timeout: 90_000 })
 
-const sea = '.water bloddie-player'
 const toTheEnd = (page: Page) => page.evaluate(() => scrollTo({ top: 1e6, behavior: 'instant' }))
 
 /** Goes to the end of the page and waits until the player has taken over from the picture. */
 async function dive(page: Page) {
   await page.goto('/')
   await toTheEnd(page)
-  await expect(page.locator(`${sea} img`)).toHaveCSS('visibility', 'hidden', { timeout: 20_000 })
-  await page.locator(sea).evaluate((it) => {
+  await expect(page.locator('#sea img')).toHaveCSS('visibility', 'hidden', { timeout: 20_000 })
+  await page.locator('#sea').evaluate((it) => {
     const all: string[] = ((window as any).states = [])
     it.addEventListener('stateMachineStateEntered', (event) => all.push((event as CustomEvent).detail.state))
   })
-  const { x, y, width, height } = (await page.locator('.water').boundingBox())!
+  const { x, y, width, height } = (await page.locator('#sea').boundingBox())!
   return {
     at: (part: number, down: number) => [x + width * part, y + height * down] as const,
     /** What the shark has done since. */
@@ -35,7 +34,7 @@ async function dive(page: Page) {
   }
 }
 /** Over the water, on what is written there, and on a link. */
-const cursors = (page: Page) => page.evaluate(() => [document.querySelector('.water bloddie-player')!.shadowRoot!.querySelector('canvas')!, document.querySelector('.sea p')!, document.querySelector('.sea a')!].map((it) => getComputedStyle(it).cursor))
+const cursors = (page: Page) => page.evaluate(() => [document.querySelector('#sea')!.shadowRoot!.querySelector('canvas')!, document.querySelector('.sea p')!, document.querySelector('.sea a')!].map((it) => getComputedStyle(it).cursor))
 const THERE = ['default', 'default', 'pointer'], GONE = ['none', 'none', 'pointer']
 
 test('a click makes the pointer disappear, and it is back by itself', async ({ page }) => {
@@ -45,13 +44,13 @@ test('a click makes the pointer disappear, and it is back by itself', async ({ p
   await page.mouse.click(...at(0.3, 0.5))
   await expect.poll(() => cursors(page), { timeout: 10_000 }).toEqual(GONE)
   await expect.poll(() => cursors(page), { timeout: 5000 }).toEqual(THERE)
-  expect(await states()).toEqual(expect.arrayContaining(['lurks', 'eats', 'chews', 'spits']))
+  expect(await states()).toEqual(expect.arrayContaining(['lurk', 'eat', 'chew', 'yuck']))
 })
 
 for (const [when, act] of [
   ['one leaves the water', async (page: Page) => page.mouse.move(300, 5)],
   ['one presses a key', async (page: Page) => page.keyboard.press('Shift')],
-  ['the shark never says that it is done', async (page: Page) => page.locator(sea).evaluate((it: any) => it.pause())],
+  ['the shark never says that it is done', async (page: Page) => page.locator('#sea').evaluate((it: any) => it.pause())],
 ] as const) test(`the pointer is back when ${when}`, async ({ page }) => {
   const { at } = await dive(page)
   await page.mouse.move(...at(0.3, 0.5))
@@ -75,9 +74,9 @@ test('links are links and text can be selected, but a click on the text is one o
   await page.mouse.up()
   expect((await page.evaluate(() => `${getSelection()}`)).length).toBeGreaterThan(10)
   await page.waitForTimeout(1500)
-  expect(await states()).not.toContain('lurks')
+  expect(await states()).not.toContain('lurk')
   await page.mouse.click(x + 150, y + 12)
-  await expect.poll(states, { timeout: 10_000 }).toContain('eats')
+  await expect.poll(states, { timeout: 10_000 }).toContain('eat')
 })
 
 test('a finger scrolls over the water, and after a tap no pointer is hidden', async ({ browser, browserName, url }) => {
@@ -107,8 +106,8 @@ test('nothing of the sea but its picture is loaded before one is near, and nothi
   await page.locator('#vital').evaluate((it) => it.scrollIntoView({ behavior: 'instant' }))
   await page.waitForTimeout(1000)
   expect(late()).toEqual([])
-  const box = () => page.locator('.water').evaluate((it) => { const { top, height } = it.getBoundingClientRect(); return [top + scrollY, height, document.documentElement.scrollHeight] })
-  const picture = page.locator('.water img'), before = await box()
+  const box = () => page.locator('#sea').evaluate((it) => { const { top, height } = it.getBoundingClientRect(); return [top + scrollY, height, document.documentElement.scrollHeight] })
+  const picture = page.locator('#sea img'), before = await box()
   expect(await picture.evaluate((it: HTMLImageElement) => it.complete && it.naturalWidth > 0)).toBe(true)
   await picture.evaluate((it) => { (window as any).first = it })
   await toTheEnd(page)
@@ -126,17 +125,16 @@ test('who wants less motion sees the picture, and nobody is asked to touch it', 
   await page.goto('/')
   await toTheEnd(page)
   await page.waitForTimeout(1500)
-  await expect(page.locator('.water img')).toBeVisible()
+  await expect(page.locator('#sea img')).toBeVisible()
   await expect(page.locator('.more .hint')).toBeHidden()
-  await expect(page.locator(sea)).toHaveCount(0)
-  expect(loaded.filter((it) => /rivb/.test(it))).toEqual([])
+  expect(loaded.filter((it) => /\/(sea|riv|acts|page)\b[^/]*\.(js|wasm|rivb)/.test(it))).toEqual([])
   await page.context().close()
 })
 
 test('for the keyboard and for screen readers the sea is one picture on the way', async ({ page, browserName }) => {
   await dive(page)
   await expect(page.locator('footer').getByRole('img')).toHaveCount(1)
-  await expect(page.locator('.water')).toHaveAttribute('aria-label', /^A drop floats/)
+  await expect(page.locator('#sea')).toHaveAttribute('aria-label', /^A drop floats/)
   test.skip(browserName === 'webkit', 'Safari leaves out links, unless one asks for them')
   await page.locator('a.more').focus()
   await page.keyboard.press('Tab')

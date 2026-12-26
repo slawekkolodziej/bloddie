@@ -2,7 +2,6 @@
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import Bloddie from 'bloddie/astro/Bloddie.astro'
-import { picture } from 'bloddie/markup'
 import bat from '../anim/bat.json?bloddie'
 import cells from '../anim/cells.json?bloddie'
 import amoeba from '../anim/germ-amoeba.json?bloddie'
@@ -305,20 +304,11 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
   </main>
 
   <footer>
-    <div class="water" role="img" aria-label="A drop floats on a red sea in a swim ring. A fin goes by." set:html={picture(sea, { align: '0.5 1' })} />
+    <Bloddie src={sea} id="sea" loading="lazy" autoplay fit="cover" align="0.5 1" role="img" aria-label="A drop floats on a red sea in a swim ring. A fin goes by." width={3840} height={650} />
     <div class="sea"><div>
       <p>Made with Bloddie, <span class="whole"><a class="out" href={blood}>Blood</a></span> and AI.</p>
       <p>No cookies, no tracking. If you prefer less motion, this page holds still. <span class="hint egg">Do not hold the drop in the logo.</span></p>
     </div></div>
   </footer>
   <script src="../scripts/page.ts"></script>
-  <script>
-    // For itself, as what a script says about state machines counts for all that it knows. For less motion there is only the picture.
-    const near = new IntersectionObserver(([entry]) => {
-      if (!entry!.isIntersecting) return
-      near.disconnect()
-      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) import('../scripts/sea.ts')
-    }, { rootMargin: '300px' })
-    near.observe(document.querySelector('footer')!)
-  </script>
 </Page>

@@ -19,9 +19,7 @@ const test = base.extend<{ said: string[] }, { url: string }>({
 })
 
 /** Everything that plays, in the order of the page. */
-const players = ['.mark', '.eyepiece bloddie-player', '#pulse', '.germ >> nth=18', '.press bloddie-player', '.type >> nth=0', '.bat', '.water']
-/** The sea has its player only once one is near. */
-const playing = (name: string) => (name === '.water' ? '.water bloddie-player' : name)
+const players = ['.mark', '.eyepiece bloddie-player', '#pulse', '.germ >> nth=18', '.press bloddie-player', '.type >> nth=0', '.bat', '#sea']
 const scrollTo = (it: Locator) => it.evaluate((element) => element.scrollIntoView({ block: 'center', behavior: 'instant' }))
 
 async function moves(page: Page, it: Locator, within = 8000) {
@@ -49,8 +47,8 @@ test('a page with our headers always answers', async ({ context, url }) => {
 test('every animation plays', async ({ page, browserName }) => {
   await page.goto('/')
   for (const player of players) {
-    await scrollTo(page.locator(player))
-    const it = page.locator(playing(player))
+    const it = page.locator(player)
+    await scrollTo(it)
     if (browserName === 'firefox' && !(await it.evaluate((element) => 'css' in (element as HTMLElement).dataset))) await draws(it)
     else expect(await moves(page, it), player).toBe(true)
   }
@@ -269,7 +267,7 @@ test('neither the runner in the air nor the swimmer is cut off at the top, howev
   await page.goto('/')
   for (const width of [320, 402, 860, 861, 1280, 1440, 1760, 2000, 2560, 3840, 4400]) {
     await page.setViewportSize({ width, height: 1000 })
-    const runner = page.locator('#pulse'), sea = page.locator('.water')
+    const runner = page.locator('#pulse'), sea = page.locator('#sea')
     await scrollTo(runner)
     await draws(runner)
     // The highest it gets.
