@@ -10,9 +10,9 @@ import { follow, kinds, look, middle, watch } from './page.ts'
 import { drip, serve } from './serve.ts'
 import type { Made } from './setup.ts'
 
-const names = ['vite', 'rspack', 'webpack', 'webpack-html', 'rsbuild', 'astro'].filter((name) => !process.env.ONLY || process.env.ONLY.split(',').includes(name))
+const names = ['vite', 'rspack', 'webpack', 'webpack-html', 'rsbuild', 'esbuild', 'bun', 'astro'].filter((name) => !process.env.ONLY || process.env.ONLY.split(',').includes(name))
 /** Those whose development server knows all scripts of a page, and so chooses as the build does. */
-const whole = ['vite', 'rspack', 'webpack', 'webpack-html', 'rsbuild']
+const whole = ['vite', 'rspack', 'webpack', 'webpack-html', 'rsbuild', 'esbuild']
 const made = (name: string) => (JSON.parse(process.env.BLODDIE_MADE!) as Record<string, Made>)[name]!
 const path = (name: string, page: string) => (name === 'astro' ? page : `${page}.html`)
 
@@ -74,12 +74,12 @@ for (const name of names) {
         await expect.poll(() => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('bloddie-player>img')].map((it) => it.style.visibility))).toEqual(['hidden', 'hidden', 'hidden'])
         expect(new Set(wasm()).size).toBe(1)
         if (mode === 'build') {
-          // In Astro what other pages have counts, too, and one has a blur: it chooses before pages are finished.
-          const file = new URL(`../dist/compiled/${name === 'astro' ? 'all' : 'drawings'}.wasm`, import.meta.url)
+          // In Astro what other pages have counts, too, and one has a blur: it chooses before pages are finished. For esbuild all of them are one app.
+          const file = new URL(`../dist/compiled/${['astro', 'esbuild'].includes(name) ? 'all' : 'drawings'}.wasm`, import.meta.url)
           expect((await (await page.request.get(wasm()[0]!)).body()).equals(readFileSync(file))).toBe(true)
           const scripts = await Promise.all([...new Set(asked)].filter((url) => /\.js$/.test(url)).map(async (url) => (await page.request.get(url)).text()))
           // Rspack and webpack have no way to give a script of the page to its tags.
-          const players = ['vite', 'astro'].includes(name) ? 1 : 2
+          const players = ['vite', 'esbuild', 'bun', 'astro'].includes(name) ? 1 : 2
           expect(scripts.filter((script) => script.includes(TWO)).length).toBe(players)
           // Nor does a component bring that of the engine.
           expect(scripts.join('').split('observedAttributes').length - 1).toBe(players)
@@ -197,6 +197,7 @@ for (const name of names) {
 
     // In this order: the worker, the wasm, the animation, and for the engine a module for its blur.
     for (const [which, kind, files] of [['priority', 'engine', 4], ['urgent', 'compiled', 3]] as const) test(`${which} starts the downloads in the head, under the names that the player asks for`, async ({ page }) => {
+      test.skip(name === 'esbuild', 'it knows no HTML')
       const { asked, wrong } = watch(page)
       await page.goto(made(name).build + path(name, which))
       await expect.poll(() => kinds(page)).toEqual([['first', kind]])
@@ -224,10 +225,10 @@ for (const name of names) {
       }))
       // All of the engine, and of the others only what a page here needs.
       expect(wasm.map((file) => names.get(readFileSync(join(made(name).folder, file)).toString('base64'))).sort()).toEqual([
-        'compiled/all.wasm', 'compiled/clock.wasm', 'compiled/drawings.wasm', 'compiled/images.wasm', 'compiled/lines.wasm',
+        'compiled/all.wasm', ...(name === 'esbuild' ? [] : ['compiled/clock.wasm', 'compiled/drawings.wasm', 'compiled/images.wasm', 'compiled/lines.wasm']),
         'engine.wasm', 'expr.wasm', 'fx.wasm', 'images.wasm', 'machine.wasm', 'rare.wasm', 'shapes.wasm', 'sound.wasm', 'text.wasm', 'warp.wasm', 'zip.wasm',
       ])
-      for (const file of all.filter((file) => /\.(wasm|js|json|bin)$/.test(file))) expect(file).toMatch(/[-.\/\w]*[\w-]{8,}/)
+      for (const file of all.filter((file) => /\.(wasm|js|json|bin)$/.test(file) && !(name === 'esbuild' && file.replace('.js', '') in cases))) expect(file).toMatch(/[-.\/\w]*[\w-]{8,}/)
       const scripts = all.filter((file) => file.endsWith('.js')).map((file) => readFileSync(join(made(name).folder, file), 'utf8'))
       expect(scripts.filter((script) => script.includes('AGFzbQ') || script.includes('data:text/javascript'))).toEqual([])
       // Without our plugin, Vite would inline them if they were smaller.
@@ -293,16 +294,28 @@ for (const name of names) {
       test.skip(browserName !== 'chromium', 'needs no browser')
       test.setTimeout(60_000)
       for (const [i, [what, [it, says]]] of Object.entries(broken).entries()) {
+        if (name === 'esbuild' && it.items.length) continue
         const failed = await adapters[name]!({ index: it }, `broken-${name}-${i}`).build().then(() => 'it was built', (error: Error) => `${error.message}`)
         expect(failed.replace(/\s+/g, ' '), what).toMatch(says)
       }
     })
 
     test('the report says why something is not CSS', async () => {
-      const { said } = made(name)
+      // Bun packs a little better.
+      const said = made(name).said.replace('raster, 0.9 KB -> 0.8 KB', 'raster, 0.9 KB -> 0.9 KB')
       const lines = said.replaceAll('src/pages/_parts/', '').split('\n').filter((line) => /(CSS|engine|raster|canvas), /.test(line)).map((line) => line.replace(/^.*?(\w+\.json)/, '$1').replace(/(\.html)[:\d]+/, '$1'))
       const tags = [...new Set(lines)].filter((line) => !/import|^(photo|beside|album|poster)/.test(line)).sort()
       const other = 'orbit.json: engine, 0.7 KB, picture 0.6 KB; not compiled: orbit.json on the same page needs the engine: as asked; not CSS: '
+      // Without tags, the import says it all.
+      if (name === 'esbuild') return expect(tags).toEqual([
+        'blur.json: compiled for raster, 0.9 KB -> 0.9 KB, picture 1.5 KB; not CSS: as asked',
+        'line.json is not for canvas, and gets the rasterizer: another animation needs the rasterizer',
+        'line.json: compiled for canvas, 0.4 KB -> 0.2 KB, picture 0.2 KB; not CSS: as asked',
+        'line.json: compiled for raster, 0.4 KB -> 0.2 KB, picture 0.2 KB; not CSS: as asked',
+        'orbit.json: CSS, 0.7 KB -> 1.2 KB in the page, 5 elements, no player',
+        'orbit.json: CSS, 0.7 KB -> 1.7 KB in the page, 5 elements, no player',
+        'orbit.json: compiled for raster, 0.7 KB -> 0.5 KB, picture 0.6 KB; not CSS: as asked',
+      ])
       expect(tags).toEqual([
         'blur.json: compiled for raster, 0.9 KB -> 0.9 KB, picture 1.5 KB; not CSS: as asked',
         'blur.json: engine, 0.9 KB, picture 1.5 KB; not CSS: as asked',

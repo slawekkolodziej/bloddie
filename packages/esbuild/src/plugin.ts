@@ -1,0 +1,137 @@
+/** The plugin for esbuild and for Bun, whose plugins are nearly the same: `import hero from './hero.json?bloddie'`. Pages, which only Bun has, are in pages.ts. */
+import { readFileSync } from 'node:fs'
+import { dirname, join, relative, resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { QUERY } from '../../core/src/attributes.ts'
+import { choices, type BloddieOptions, type Choices } from '../../core/src/choice.ts'
+import { FULL, runtime } from '../../core/src/compiled.ts'
+import { imported } from '../../core/src/pages.ts'
+import { bringsEngine, codeOf, compiledImport, conflict, slashes } from '../../core/src/scripts.ts'
+import { inject } from '../../core/src/styles.ts'
+import { isOurs, playerFolder } from '../../core/src/vite.ts'
+import { files, pointed, type Files } from './files.ts'
+import { hostOf, type Build, type Host, type Plugin } from './host.ts'
+import { scan, type App } from './scan.ts'
+
+/** What stands for `bloddie/element`, and what starts the player for compiled files. */
+export const ELEMENT = 'bloddie:element'
+export const APP = 'bloddie:app'
+const NAME = 'bloddie'
+const element = fileURLToPath(new URL('../dist/element.js', import.meta.url))
+const own = dirname(element) + sep
+/** Stands for a URL until it is code. */
+const MARK = 'bloddie:url:'
+
+export interface Shared {
+  host: Host
+  files: Files
+  choices: Choices
+  /** Tells what became of the animations since the last time. */
+  report(failed?: boolean): void
+}
+export interface Pages {
+  /** Before the player is chosen: looks at the pages of an app, and tells what their scripts say. */
+  look(app: App): Promise<string[]>
+  setup(build: Build, ready: () => Promise<unknown>): void
+}
+
+export function plugin(options: BloddieOptions, pagesOf?: (shared: Shared) => Pages): Plugin {
+  const setup = (build: Build) => {
+    const host = hostOf(build)
+    const { root, serves } = host
+    const player = playerFolder()
+    const say = (text: string) => void (host.quiet || console.log(text))
+    const all = choices(options, () => ({ root, cache: join(root, 'node_modules/.cache/bloddie'), call: NAME, warn: (text) => host.quiet || console.warn(`${NAME}: ${text}`), say }))
+    const out = files(player)
+    let builds = 0
+    const report = (failed = false) => {
+      const lines = all.report(builds > 1 || serves ? 'build' : 'end')
+      if (lines.length) say(['Lottie animations:', ...lines].join('\n  '))
+      if (!failed && !serves) all.saveAtEnd()
+    }
+    const pages = pagesOf?.({ host, files: out, choices: all, report })
+    const ours = (id: string) => isOurs(id, [own, player])
+
+    /** Finds animations, and says no more about them. */
+    const resolves = (build: Build) =>
+      build.onResolve({ filter: QUERY }, async (args) => {
+        const at = args.path.indexOf('?')
+        const found = await hostOf(build).find(args, args.path.slice(0, at))
+        // An absolute path would be in the code, which then is another one on every machine.
+        return found && (found.errors?.length ? { path: '', errors: found.errors } : { path: slashes(relative(root, found.path)) + args.path.slice(at), namespace: NAME })
+      })
+
+    /** Reads the app once for each build, and chooses the player that its compiled files share. */
+    async function choose() {
+      all.shared.clear()
+      const app = await scan(host, resolves, ours).catch(() => undefined)
+      // If its code is broken, the build itself has more to say about that.
+      if (!app) return FULL.raster
+      const { entries } = app
+      const code = (await pages?.look(app)) ?? []
+      const server = host.isServer('server')
+      for (const entry of entries) {
+        if (app.pages.has(resolve(root, entry))) continue
+        const said = await app.said([entry])
+        if (server) {
+          // What makes pages hears what they say about their animations.
+          all.loose.add(codeOf(said))
+          continue
+        }
+        const problem = conflict(said)
+        if (problem) throw new Error(problem)
+        for (const { path, backend, colors } of said.compiled) all.share(path, backend, colors, true)
+        code.push(codeOf(said))
+      }
+      return all.shared.size ? (await all.settle(code.join('\n'))).build : FULL.raster
+    }
+    let chosen: Promise<string> | undefined
+    const ready = () => (chosen ??= serves ? Promise.resolve(FULL.raster) : choose())
+
+    build.onStart(async () => {
+      builds++
+      chosen = undefined
+      // Bun has no other build while it loads modules. Who needs the answer hears what went wrong.
+      if (host.bun) await ready().catch(() => {})
+    })
+
+    /** For code in a browser: where a file is, by what an import of it gives. A path of the project's own is for the page. */
+    const base = host.modules && !host.publicPath && !serves ? 'import.meta.url' : 'document.baseURI'
+    const start = (build: string) => {
+      const { page, worker, wasm } = runtime(build)
+      return `import { start } from ${JSON.stringify(page)}\nimport a from ${JSON.stringify(out.addFile(worker))}\nimport b from ${JSON.stringify(out.addFile(wasm))}\nstart({ workerUrl: new URL(a, ${base}).href, wasmUrl: new URL(b, ${base}).href })`
+    }
+
+    resolves(build)
+    out.setup(build)
+    build.onResolve({ filter: /^(bloddie\/element|bloddie:element)$/ }, () => ({ path: element }))
+    build.onResolve({ filter: /^bloddie:app$/ }, () => ({ path: 'app', namespace: NAME }))
+    // Each import brings its player, so the components of the package must not bring the engine to all of them.
+    build.onResolve({ filter: /^\.\/engine\.js$/ }, ({ importer }) => (importer.startsWith(player) ? { path: 'nothing', namespace: NAME } : undefined))
+
+    build.onLoad({ filter: /./, namespace: NAME }, async ({ path: id, side }) => {
+      if (id === 'nothing') return { contents: '', loader: 'js' }
+      if (id === 'app') return { contents: start(await ready()), loader: 'js', resolveDir: root }
+      const [name, query] = id.split('?') as [string, string]
+      const path = resolve(root, name)
+      const server = host.isServer(side)
+      const used: string[] = []
+      const put = (name: string, data: Uint8Array | string) => `${MARK}${used.push(out.add(name, data)) - 1};`
+      const { all: animation, backend } = await imported(path, query, all, put, serves)
+      if (serves) setTimeout(report, 200)
+      const urls = used.map((id, i) => `import file${i} from ${JSON.stringify(id)}\nconst url${i} = ${server || base !== 'import.meta.url' ? `file${i}` : `new URL(file${i}, ${base}).href`}\n`)
+      const brings = server ? undefined : backend ? APP : bringsEngine(`${path}?${query}`) || compiledImport(`${path}?${query}`) ? ELEMENT : undefined
+      const code = JSON.stringify(animation).replace(/bloddie:url:(\d+);/g, '"+url$1+"')
+      return { contents: `${brings ? `import ${JSON.stringify(brings)}\n` : ''}${urls.join('')}${animation.still && !server ? `${inject}\n` : ''}export default ${code}`, loader: 'js', watchFiles: [path], resolveDir: root }
+    })
+
+    build.onLoad({ filter: /[\\/]dist[\\/](index|plugins[\\/]compiled[\\/]page)\.js$/ }, ({ path }) => {
+      const contents = path === `${player}index.js` ? out.engine(path, base) : slashes(path) === runtime('').page ? pointed(readFileSync(path, 'utf8')) : undefined
+      return contents === undefined ? undefined : { contents, loader: 'js', resolveDir: dirname(path) }
+    })
+
+    pages?.setup(build, ready)
+    build.onEnd(({ errors, success }) => report(!!errors?.length || success === false))
+  }
+  return { name: NAME, setup }
+}

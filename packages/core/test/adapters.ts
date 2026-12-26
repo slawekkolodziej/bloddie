@@ -1,11 +1,12 @@
 /** Makes the same site with each adapter, as its users would. */
+import { spawn, type ChildProcess } from 'node:child_process'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import type { AddressInfo } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import sharp from 'sharp'
 import { chirp } from '../../player/test/chirp.ts'
-import { ALBUM, attributesText, cases, html, type Case } from './cases.ts'
+import { ALBUM, attributesText, cases, html, type Case, type Item } from './cases.ts'
 
 /** Whoever wants all files up to this in the scripts still gets those of the player as files. */
 const INLINE = 60_000
@@ -239,6 +240,96 @@ function astro(pages: Pages = cases, folder = 'shared'): Adapter {
   }
 }
 
+/** What an import says about a tag that a script writes, where no page is known. */
+const asks = ({ becomes, attributes: { segment, direction, still, sound } }: Item) => `?bloddie${{ css: '&render=css', compiled: '&render=raster', engine: '' }[becomes]}${sound === '' ? '&sound' : ''}${segment ? `&segment=${segment}` : ''}${direction ? `&direction=${direction}` : ''}${still ? `&still=${still}` : ''}`
+
+/** esbuild knows no HTML, so here a build for a server writes the pages, and one for browsers has their scripts. */
+function esbuild(pages: Pages = cases, folder = 'esbuild'): Adapter {
+  const { root, write } = site('esbuild', folder, '', pages)
+  const queries = (items: Item[]) => items.map((item) => `./${item.file}.json${asks(item.attributes.render === 'canvas' ? { ...item, becomes: 'engine' } : item)}${item.attributes.render === 'canvas' ? '&render=canvas' : ''}`)
+  for (const [page, it] of Object.entries(pages)) {
+    write(`browser/${page}.js`, `${queries(it.items).map((path, i) => `import it${i} from '.${path}'`).join('\n')}\nwindow.shown = [${it.items.map((_, i) => `it${i}`)}]${it.script ? `\nimport '../${page}.js'` : ''}`)
+    const tags = it.items.map(({ attributes: { render: _, ...rest } }, i) => `markup(it${i}, ${JSON.stringify(rest)})`)
+    // As the README says: without a script nothing else gives the first picture its size.
+    const style = '<style>bloddie-player,bloddie-player>img{display:block;width:100%;height:auto}</style>'
+    write(`server/${page}.js`, `import { markup } from 'bloddie/markup'\n${queries(it.items).map((path, i) => `import it${i} from '.${path}'`).join('\n')}
+export default ${JSON.stringify(html({ ...it, items: [] }, `${style}<script type="module" src="./${page}.js"></script>`))}.replace('<body>', () => '<body>' + ${['""', ...tags].join(' + ')})`)
+  }
+  const names = Object.keys(pages)
+  const both = { absWorkingDir: root, bundle: true, format: 'esm', outdir: 'dist', publicPath: '/', write: true, define: { 'process.env.NODE_ENV': '"production"', __VUE_OPTIONS_API__: 'true', __VUE_PROD_DEVTOOLS__: 'false', __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: 'false' } }
+  async function start(hot = false) {
+    const { default: bloddie } = await import('bloddie/esbuild')
+    const found = await load('esbuild', 'esbuild')
+    let times = 0
+    const html = {
+      name: 'html',
+      setup: (build: any) =>
+        build.onEnd(async ({ errors }: { errors: unknown[] }) => {
+          if (errors.length) return
+          await found.build({ ...both, entryPoints: names.map((page) => `server/${page}.js`), outdir: 'made', platform: 'node', plugins: [bloddie()], logLevel: hot ? 'error' : 'info' })
+          times++
+          for (const page of names) write(`dist/${page}.html`, (await import(`${root}made/${page}.js?${times}`)).default)
+        }),
+    }
+    return { found, options: { ...both, entryPoints: names.map((page) => `browser/${page}.js`), entryNames: '[name]', splitting: true, plugins: [bloddie(), html], ...(hot && { banner: { js: `new EventSource('/esbuild').addEventListener('change', () => location.reload())` } }) } }
+  }
+  return {
+    name: 'esbuild', files: root, path: (page) => `${page}.html`,
+    async build() {
+      const { found, options } = await start()
+      const [, said] = await listen(() => found.build(options))
+      return { folder: `${root}dist/`, said }
+    },
+    async dev(hot) {
+      const { found, options } = await start(hot)
+      const context = await found.context({ ...options, logLevel: 'error' })
+      const [{ port }] = await listen(async () => {
+        // It tells of the first time, too.
+        await context.rebuild()
+        if (hot) await context.watch()
+        return context.serve({ host: '127.0.0.1', servedir: `${root}dist` })
+      })
+      return { url: `http://127.0.0.1:${port}/`, close: () => context.dispose() }
+    },
+  }
+}
+
+/** It is a program of its own, not a package for Node. */
+function bun(pages: Pages = cases, folder = 'bun'): Adapter {
+  const { root, write } = site('esbuild', folder, '', pages)
+  const names = Object.keys(pages)
+  for (const [page, it] of Object.entries(pages)) write(`${page}.html`, html(it, it.script && `<script type="module" src="./${page}.js"></script>`))
+  write('build.mjs', `import bloddie from 'bloddie/bun'
+await Bun.build({ entrypoints: ${JSON.stringify(names.map((page) => `./${page}.html`))}, outdir: './dist', splitting: true, plugins: [bloddie()] }).catch((error) => { console.error((error.errors ?? [error]).map(String).join('\\n')); process.exit(1) })`)
+  write('bunfig.toml', '[serve.static]\nplugins = ["bloddie/bun"]\n')
+  write('serve.mjs', `${names.map((page, i) => `import page${i} from './${page}.html'`).join('\n')}
+console.log(Bun.serve({ hostname: '127.0.0.1', port: 0, development: { hmr: process.argv[2] === 'hot' }, routes: { ${names.map((page, i) => `'/${page}.html': page${i}`)} } }).url.href)`)
+  const run = (...args: string[]) => spawn(from('esbuild').resolve('bun/package.json').replace('package.json', 'bin/bun.exe'), args, { cwd: root, env: { ...process.env, NO_COLOR: '1' } })
+  const hear = (it: ChildProcess, heard: (said: string) => void) => {
+    let said = ''
+    for (const stream of [it.stdout!, it.stderr!]) stream.on('data', (part) => heard((said += part)))
+  }
+  return {
+    name: 'bun', files: root, path: (page) => `${page}.html`,
+    build: () =>
+      new Promise((done, fail) => {
+        const it = run('build.mjs')
+        let all = ''
+        hear(it, (said) => (all = said))
+        it.on('close', (code) => (code ? fail(new Error(all)) : done({ folder: `${root}dist/`, said: all })))
+      }),
+    dev: (hot) =>
+      new Promise((done, fail) => {
+        const it = run('serve.mjs', hot ? 'hot' : '')
+        hear(it, (said) => {
+          const url = /http:\S+/.exec(said)?.[0]
+          if (url) done({ url, close: async () => it.kill() })
+        })
+        it.on('exit', () => fail(new Error('Its server has ended')))
+      }),
+  }
+}
+
 const packed = (name: Parameters<typeof pack>[0]) => (pages?: Pages, folder?: string) => pack(name, pages, folder)
 /** `pages` go into `folder`, below `test/.site/` of the adapter. */
-export const adapters: Record<string, (pages?: Pages, folder?: string) => Adapter> = { vite, rspack: packed('rspack'), webpack: packed('webpack'), 'webpack-html': packed('webpack-html'), rsbuild, astro }
+export const adapters: Record<string, (pages?: Pages, folder?: string) => Adapter> = { vite, rspack: packed('rspack'), webpack: packed('webpack'), 'webpack-html': packed('webpack-html'), rsbuild, esbuild, bun, astro }

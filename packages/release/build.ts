@@ -19,6 +19,7 @@ await build({
   entryPoints: {
     vite: '../vite/src/index.ts',
     rspack: '../rspack/src/index.ts', loader: '../rspack/src/loader.ts', app: '../rspack/src/app.ts',
+    esbuild: '../esbuild/src/index.ts', bun: '../esbuild/src/bun.ts',
     astro: '../astro/src/index.ts', render: '../astro/src/render.ts', check: '../astro/src/check.ts',
     markup: '../core/src/markup.ts',
   },
@@ -31,7 +32,7 @@ for (const name of readdirSync(dist).filter((name) => name.endsWith('.js'))) {
 }
 copyFileSync(join(root, '../astro/src/Bloddie.astro'), `${dist}Bloddie.astro`)
 copyFileSync(join(root, '../vite/types.d.ts'), `${dist}types.d.ts`)
-declare(root, dist, { vite: 'vite/src/index', rspack: 'rspack/src/index', astro: 'astro/src/index', markup: 'core/src/markup' })
+declare(root, dist, { vite: 'vite/src/index', rspack: 'rspack/src/index', esbuild: 'esbuild/src/index', bun: 'esbuild/src/bun', astro: 'astro/src/index', markup: 'core/src/markup' })
 
 const files = readdirSync(dist, { recursive: true, encoding: 'utf8' }).map((name) => basename(name))
 for (const name of ['precompile.wasm', 'encoder.js', 'page.js', 'still.css', 'worker.js']) if (!files.includes(name)) throw new Error(`${name} is missing: run pnpm build:plugins`)
