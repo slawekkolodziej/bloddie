@@ -1,0 +1,102 @@
+/** What a .riv file can become: a picture, elements that CSS moves, a file for packages/tiny, or a program for packages/rive. The counterpart of `convertHere`, which knows Lottie files. */
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import type { ConvertOptions, Converted, Film } from './convert.ts'
+
+/** Those of blood/rive_compile. */
+interface Exports {
+  memory: WebAssembly.Memory
+  blood_alloc(len: number, align: number): number
+  rc_open(ptr: number, len: number): bigint
+  rc_problem(h: bigint): number
+  rc_choose(h: bigint, how: number, name: number, nameLen: number): number
+  rc_info(h: bigint, out: number, n: number): number
+  rc_picture(h: bigint, frame: number): number
+  rc_sheets(h: bigint, name: number, nameLen: number, first: number, last: number): number
+  rc_film(h: bigint): number
+  rc_program(h: bigint): number
+  rc_out(h: bigint, ptr: number, len: number): number
+}
+
+/** The first letters of each. */
+export const isRiv = (source: Uint8Array) => source[0] === 0x52 && source[1] === 0x49 && source[2] === 0x56 && source[3] === 0x45
+
+let compiler: WebAssembly.Module | undefined
+/** Read only once there is such a file. */
+export const rivCompiler = () => (compiler ??= new WebAssembly.Module(readFileSync(new URL('../dist/rive-compile.wasm', import.meta.url))))
+
+const problems: Record<string, string> = { '-2': 'it is not a .riv file', '-4': 'it is too large', '-7': 'it uses a newer version of the .riv format' }
+
+/** What is in a file besides its streams, behind a line that says how often it has what. */
+function filmIn(all: Uint8Array, more: object): Film {
+  const start = all.indexOf(10) + 1
+  const facts = Object.fromEntries(new TextDecoder().decode(all.subarray(0, start)).trim().split(' ').map((fact) => [fact.split('=')[0]!, Number(fact.split('=')[1])]))
+  return { data: Buffer.concat([all.subarray(start), Buffer.from(Object.keys(more).length ? JSON.stringify(more) : '')]), facts }
+}
+
+export function convertRiv(source: Uint8Array, { still: moment, elements: segment, film: wanted, machine }: ConvertOptions, module = rivCompiler()): Converted {
+  const x = new WebAssembly.Instance(module).exports as unknown as Exports
+  const put = (data: Uint8Array): [ptr: number, len: number] => {
+    const ptr = x.blood_alloc(data.length || 1, 16) >>> 0
+    if (!ptr) throw new Error('out of memory')
+    new Uint8Array(x.memory.buffer).set(data, ptr)
+    return [ptr, data.length]
+  }
+  const h = x.rc_open(...put(source))
+  const output = () => {
+    const [ptr, length] = put(new Uint8Array(x.rc_out(h, 0, 0)))
+    x.rc_out(h, ptr, length)
+    return new Uint8Array(x.memory.buffer, ptr, length).slice()
+  }
+  const text = () => new TextDecoder().decode(output())
+  const problem = x.rc_problem(h)
+  if (problem) throw new Error(problems[problem] ?? 'it is damaged')
+  const chosen = x.rc_choose(h, machine === false ? 2 : machine ? 1 : 0, ...put(new TextEncoder().encode(machine || '')))
+  if (chosen < 0) throw new Error(text())
+  const acts = chosen === 1
+  const [room] = put(new Uint8Array(32))
+  x.rc_info(h, room, 8)
+  const [width, height, frameRate, firstFrame, lastFrame, loops, speed, bounces] = new Float32Array(x.memory.buffer, room, 8) as unknown as [number, number, number, number, number, number, number, number]
+  const bounce = !!bounces
+  const it: Converted = {
+    still: undefined, stillProblem: undefined, elements: undefined, elementsProblem: undefined, film: undefined, filmProblem: undefined, fonts: undefined, lettered: undefined,
+    slots: false, sounds: false, modules: 0, width, height, frameRate, firstFrame, lastFrame, riv: { acts },
+  }
+
+  if (moment) {
+    const [first, last] = moment.segment ?? [firstFrame, lastFrame]
+    const begin = typeof moment.frame === 'number' ? moment.frame : moment.backwards ? Math.max(first, Math.min(last, lastFrame) - 1) : first
+    // Only what repeats can start anywhere without skipping something.
+    const frames = acts ? [0] : [begin, ...(moment.frame === 'first' && (moment.loop || !loops) ? [0.5, 0.25, 0.75].map((part) => first + (last - first) * part) : [])]
+    for (const frame of frames) {
+      const length = x.rc_picture(h, frame)
+      const svg = text()
+      if (length < 0) it.stillProblem = svg
+      else if (svg || !it.still) it.still = { svg, frame }
+      if (length) break
+    }
+  }
+  if (segment) {
+    const [from, to] = segment.length ? [Math.max(segment[0]!, firstFrame), Math.min(segment[1]!, lastFrame)] : [firstFrame, lastFrame]
+    const name = `b${createHash('sha256').update(source).update(`${from} ${to}`).digest('hex').slice(0, 6)}_`
+    const length = x.rc_sheets(h, ...put(new TextEncoder().encode(name)), from, to)
+    const page = text()
+    if (length < 0) it.elementsProblem = page
+    else {
+      const [head, html, css] = page.split('\n') as [string, string, string]
+      const [count, area, ...rests] = head.split(' ').map(Number)
+      it.elements = { html, css, width, height, seconds: (to - from) / frameRate, rests: rests as [number, number], settings: { loops, speed, bounce }, count: count!, area: area! }
+    }
+  }
+  if (wanted) {
+    // As the file has it, where nobody says anything else. What a machine plays goes by itself.
+    const settings = { ...((!loops || speed < 0 || bounce) && { settings: { autoplay: false, loop: !loops, speed: 1, direction: speed < 0 ? -1 : 1, bounce } }) }
+    if (!acts) {
+      if (x.rc_film(h) < 0) it.filmProblem = text()
+      else it.film = filmIn(output(), settings)
+    } else it.filmProblem = 'a state machine controls it'
+    if (x.rc_program(h) < 0) it.riv!.problem = text()
+    else it.riv!.program = filmIn(output(), acts ? {} : settings)
+  }
+  return it
+}

@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import sharp from 'sharp'
 import { chirp } from '../../player/test/chirp.ts'
+import { door, idle, slide, words } from '../../rive/test/make.ts'
 import { ALBUM, attributesText, cases, html, type Case, type Item } from './cases.ts'
 
 /** Whoever wants all files up to this in the scripts still gets those of the player as files. */
@@ -83,6 +84,7 @@ export function site(name: string, folder: string, inside = '', pages = cases) {
     writeFileSync(at, text)
   }
   for (const [file, data] of Object.entries({ ...files, beside })) write(`${inside}${file}.json`, JSON.stringify(data))
+  for (const [file, make] of Object.entries({ door, idle, slide, words })) write(`${inside}${file}.riv`, (make as () => Buffer)())
   write(`${inside}img/photo.png`, photo)
   write(`${inside}img/chirp.wav`, chirp(1))
   for (const [page, { script = '', modules }] of Object.entries(pages)) {
@@ -207,12 +209,13 @@ function rsbuild(pages: Pages = cases, folder = 'rsbuild'): Adapter {
   }
 }
 
-/** The same page, written as one does it in Astro. */
-export function astroPage(page: string, { items, body = '', script }: Case) {
+/** The same page, written as one does it in Astro, where an import that nothing can play ends the build. */
+export function astroPage(page: string, { items: all, body = '', script }: Case) {
+  const items = all.filter(({ becomes }) => becomes !== 'nothing')
   const queries = items.map(({ attributes: { render, segment } }) => (render === 'css' ? '&render=css' : '') + (segment ? `&segment=${segment}` : ''))
   return `---
 import Bloddie from 'bloddie/astro/Bloddie.astro'
-${items.map(({ file }, i) => `import it${i} from './_parts/${file}.json?bloddie${queries[i]}'`).join('\n')}
+${items.map(({ file }, i) => `import it${i} from './_parts/${/\./.test(file) ? file : `${file}.json`}?bloddie${queries[i]}'`).join('\n')}
 ---
 <html><head><meta charset="utf-8"><title>test</title></head><body>
 ${items.map(({ attributes: { render, ...rest } }, i) => `<Bloddie src={it${i}}${attributesText(render && render !== 'css' ? { render, ...rest } : rest)} />`).join('\n')}
@@ -248,12 +251,14 @@ function astro(pages: Pages = cases, folder = 'shared'): Adapter {
 }
 
 /** What an import says about a tag that a script writes, where no page is known. */
-const asks = ({ becomes, attributes: { segment, direction, still, sound } }: Item) => `?bloddie${{ css: '&render=css', compiled: '&render=raster', engine: '' }[becomes]}${sound === '' ? '&sound' : ''}${segment ? `&segment=${segment}` : ''}${direction ? `&direction=${direction}` : ''}${still ? `&still=${still}` : ''}`
+const asks = ({ becomes, attributes: { segment, direction, still, sound } }: Item) => `?bloddie${{ css: '&render=css', compiled: '&render=raster', engine: '', riv: '', nothing: '' }[becomes]}${sound === '' ? '&sound' : ''}${segment ? `&segment=${segment}` : ''}${direction ? `&direction=${direction}` : ''}${still ? `&still=${still}` : ''}`
 
 /** esbuild knows no HTML, so here a build for a server writes the pages, and one for browsers has their scripts. */
-function esbuild(pages: Pages = cases, folder = 'esbuild'): Adapter {
+function esbuild(all: Pages = cases, folder = 'esbuild'): Adapter {
+  // An import that nothing can play ends the build.
+  const pages = Object.fromEntries(Object.entries(all).map(([page, it]) => [page, { ...it, items: it.items.filter(({ becomes }) => becomes !== 'nothing') }]))
   const { root, write } = site('esbuild', folder, '', pages)
-  const queries = (items: Item[]) => items.map((item) => `./${item.file}.json${asks(item.attributes.render === 'canvas' ? { ...item, becomes: 'engine' } : item)}${item.attributes.render === 'canvas' ? '&render=canvas' : ''}`)
+  const queries = (items: Item[]) => items.map((item) => `./${/\./.test(item.file) ? item.file : `${item.file}.json`}${asks(item.attributes.render === 'canvas' ? { ...item, becomes: 'engine' } : item)}${item.attributes.render === 'canvas' ? '&render=canvas' : ''}`)
   for (const [page, it] of Object.entries(pages)) {
     write(`browser/${page}.js`, `${queries(it.items).map((path, i) => `import it${i} from '.${path}'`).join('\n')}\nwindow.shown = [${it.items.map((_, i) => `it${i}`)}]${it.script ? `\nimport '../${page}.js'` : ''}`)
     const tags = it.items.map(({ attributes: { render: _, ...rest } }, i) => `markup(it${i}, ${JSON.stringify(rest)})`)

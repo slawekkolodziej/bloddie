@@ -85,9 +85,18 @@ ${markup(hero, { autoplay: true, loop: true })}
 
 The script for browsers has to import the same animation, because only that import loads the player: `import './hero.json?bloddie&render=raster'`. With `render=css` you don't need it.
 
+## Rive files
+
+The plugin also plays some Rive files (`.riv`). Import them like a Lottie file: `./toggle.riv?bloddie`. You don't need `render`. [Rive files](../rive) says which ones play.
+
 ## Options
 
 `bloddie()` takes [the options of the Vite plugin](../vite#options-of-the-plugin). For example, `bloddie({ images: false })` doesn't make images smaller. The options `css` and `render` have no effect here, because they are for tags in HTML.
+
+## What doesn't work
+
+- **Tags in HTML files** stay as they are. [Do this instead](#animations-in-html).
+- **Your other plugins run twice in each build, if you import a compiled animation or a `.riv` file.** The first time, this plugin reads your whole app to choose the player. This makes the build slower. It also matters if another plugin does more than change your code. For example, a plugin that writes files or counts modules in `onLoad` does so twice. What it does in `onEnd` happens only once.
 
 ## Details
 
@@ -96,7 +105,6 @@ The script for browsers has to import the same animation, because only that impo
 - **`splitting: true`** is best if you have several entry points. Without it, each has a copy of the player's script.
 - **File names** follow `assetNames`, and URLs follow `publicPath`. Without `publicPath`, use `format: 'esm'`: then scripts find the files wherever they are. In other formats, the page has to be in the same folder as the files.
 - **Watch and serve** work. The build runs again when you change an animation. Images next to a JSON file are only read again when the JSON file or a script changes.
-- **Your other plugins run twice** if an import is compiled. The first time, this plugin reads your whole app to choose the player. `onEnd` of the other plugins only runs once.
 - **Cache:** later builds use `node_modules/.cache/bloddie`. Keep that folder between builds on your CI server.
 
 ## Working on the plugin

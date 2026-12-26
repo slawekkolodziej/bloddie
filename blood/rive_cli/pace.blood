@@ -1,0 +1,32 @@
+/// How long a frame takes in each step, in microseconds, the best of some rounds: channels, operations, and pixels.
+namespace rive_cli
+
+priv const LAP: u32 = 60
+
+priv fn pace(p: prog.Program, side: u32) -> str needs { std.sys.Clock } {
+    let k = side.to_f32() / geom.max(p.width, p.height)
+    let (w, h) = (geom.max((p.width * k).round(), 1.0).to_u32(), geom.max((p.height * k).round(), 1.0).to_u32())
+    let view = geom.Mat.scaling(w.to_f32() / p.width, h.to_f32() / p.height)
+    let s = screen(p)
+    let c = p.clips[0]
+    let px = std.Vec.zeroed_u8(w.to_u64() * h.to_u64() * 4)
+    let best: [f64; 3] = [1e12; 3]
+    for _ in 0..8 {
+        let sum: [f64; 3] = [0.0; 3]
+        for i in 0..LAP {
+            let a = std.sys.Clock.now()
+            s.r.pose(p, 0, c.start + (c.end - c.start) * i.to_f32() / LAP.to_f32(), 1.0)
+            let b = std.sys.Clock.now()
+            s.r.run(p, view, w, h, mut s.list)
+            let d = std.sys.Clock.now()
+            let _ = s.renderer.render(mut s.surface, s.list, mut px, false)
+            let e = std.sys.Clock.now()
+            sum[0] += (b - a).to_f64()
+            sum[1] += (d - b).to_f64()
+            sum[2] += (e - d).to_f64()
+        }
+        for i in 0..3u64 { if sum[i] < best[i] { best[i] = sum[i] } }
+    }
+    let us: Vec<f64> = [(x / LAP.to_f64() / 100.0).round() / 10.0 for x in best]
+    "channels ${us[0]} operations ${us[1]} pixels ${us[2]}"
+}

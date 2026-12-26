@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { folder } from '../core/adapter.ts'
 import { serve } from '../core/test/serve.ts'
+import { door } from '../rive/test/make.ts'
 
 const root = folder(import.meta.url)
 const windows = process.platform === 'win32'
@@ -80,6 +81,7 @@ interface Project {
   shows: Record<string, string>
 }
 
+const DOOR = '<bloddie-player id="door" src="./door.riv" autoplay></bloddie-player>'
 const projects: Record<string, Project> = {
   // Vite 6 and 7 lose the worker of packages that they bundle for development, so there it needs what the README says.
   player: {
@@ -93,6 +95,15 @@ const projects: Record<string, Project> = {
   readme: {
     packages: [VITE], build: ['vite', 'build'], dev: ['vite', '--port', '0', '--host', '127.0.0.1'], out: 'dist', shows: { '': 'css' },
     files: { 'index.html': page(example('<!-- index.html -->')), 'vite.config.js': example('// vite.config.js') },
+  },
+  // One that the build has compiled, next to a Lottie file, and one that is played as it is.
+  riv: {
+    packages: [VITE], build: ['vite', 'build'], dev: ['vite', '--port', '0', '--host', '127.0.0.1'], out: 'dist', shows: { hero: 'compiled', door: 'riv', whole: 'riv' },
+    files: {
+      'index.html': page(`${TAGS.split('\n')[0]}\n${DOOR}\n<bloddie-player id="whole" src="/files/door.riv" autoplay width="200" height="200"></bloddie-player>\n<script type="module" src="./main.js"></script>`),
+      'main.js': `import 'bloddie/riv'\n`,
+      'vite.config.js': `import bloddie from 'bloddie/vite'\nexport default { plugins: [bloddie()] }\n`,
+    },
   },
   'readme of the plugin for vite': {
     ...component(['@vitejs/plugin-react@6', 'react@19', 'react-dom@19'], 'react', {
@@ -152,16 +163,16 @@ const projects: Record<string, Project> = {
     files: Object.fromEntries([['index.html', page(example('<!-- index.html', '../esbuild/bun'))], ...['build.mjs', 'serve.mjs', 'bloddie.js', 'bunfig.toml'].map((file) => [file, example(file === 'bunfig.toml' ? `# ${file}` : `// ${file}`, '../esbuild/bun').replace('"bloddie/bun"', '"./bloddie.js"')])]),
   },
   esbuild: {
-    packages: [ESBUILD], build: ['node', 'build.mjs'], dev: ['node', 'serve.mjs'], out: 'dist', shows: { script: 'css', hero: 'compiled' },
-    files: { 'index.html': page('<script type="module" src="./main.js"></script>'), 'main.js': `${MAIN}${IMPORT}\ndocument.body.insertAdjacentHTML('beforeend', markup(hero, { id: 'hero', autoplay: true, loop: true }))\n`, ...esbuild('main.js') },
+    packages: [ESBUILD], build: ['node', 'build.mjs'], dev: ['node', 'serve.mjs'], out: 'dist', shows: { script: 'css', hero: 'compiled', door: 'riv' },
+    files: { 'index.html': page('<script type="module" src="./main.js"></script>'), 'main.js': `${MAIN}${IMPORT}\nimport door from './door.riv?bloddie'\ndocument.body.insertAdjacentHTML('beforeend', markup(hero, { id: 'hero', autoplay: true, loop: true }) + markup(door, { id: 'door', autoplay: true }))\n`, ...esbuild('main.js') },
   },
   'esbuild-react': {
     packages: [ESBUILD, ...REACT], build: ['node', 'build.mjs'], dev: ['node', 'serve.mjs'], out: 'dist', shows: { hero: 'compiled' },
     files: { 'index.html': page('<div id="app"></div><script type="module" src="./main.js"></script>'), 'main.jsx': JSX, ...esbuild('main.jsx') },
   },
   bun: {
-    packages: [BUN], build: ['bun', 'build.mjs'], dev: ['bun', 'serve.mjs'], out: 'dist', shows: TAGGED,
-    files: { 'index.html': page(`${TAGS}\n<script type="module" src="./main.js"></script>`), 'main.js': MAIN, ...bun },
+    packages: [BUN], build: ['bun', 'build.mjs'], dev: ['bun', 'serve.mjs'], out: 'dist', shows: { ...TAGGED, door: 'riv' },
+    files: { 'index.html': page(`${TAGS}\n${DOOR}\n<script type="module" src="./main.js"></script>`), 'main.js': MAIN, ...bun },
   },
   'bun-react': {
     packages: [BUN, ...REACT], build: ['bun', 'build.mjs'], dev: ['bun', 'serve.mjs'], out: 'dist', shows: { hero: 'compiled' },
@@ -169,8 +180,8 @@ const projects: Record<string, Project> = {
   },
   // A server with its pages in it, built ahead of time.
   'bun-server': {
-    packages: [BUN], build: ['bun', 'build.mjs'], out: 'dist', shows: TAGGED, start: ['bun', 'server.js'],
-    files: { 'index.html': page(`${TAGS}\n<script type="module" src="./main.js"></script>`), 'main.js': MAIN, 'server.js': bun['serve.mjs'], 'build.mjs': bun['build.mjs'].replace('./index.html', './server.js').replace('plugins', `target: 'bun', plugins`) },
+    packages: [BUN], build: ['bun', 'build.mjs'], out: 'dist', shows: { ...TAGGED, door: 'riv' }, start: ['bun', 'server.js'],
+    files: { 'index.html': page(`${TAGS}\n${DOOR}\n<script type="module" src="./main.js"></script>`), 'main.js': MAIN, 'server.js': bun['serve.mjs'], 'build.mjs': bun['build.mjs'].replace('./index.html', './server.js').replace('plugins', `target: 'bun', plugins`) },
   },
   astro: {
     packages: ['astro@7.5.3'], build: ['astro', 'build'], dev: ['astro', 'dev', '--host', '127.0.0.1'], out: 'dist', shows: { hero: 'compiled', orbit: 'css' },
@@ -198,8 +209,10 @@ import esbuild from 'bloddie/esbuild'
 import bun from 'bloddie/bun'
 import { markup, type BuiltAnimation } from 'bloddie/markup'
 import hero from './hero.json?bloddie'
+import door from './door.riv?bloddie'
+import 'bloddie/riv'
 const animation: BuiltAnimation = hero
-export const all: [string, object, object, object, object, typeof Player] = [markup(animation, { loop: true }), vite({ images: 90 }), new BloddiePlugin({ css: false }), esbuild({ images: false }), bun({ render: 'engine' }), Player]
+export const all: [string, object, object, object, object, typeof Player] = [markup(animation, { loop: true }) + markup(door), vite({ images: 90 }), new BloddiePlugin({ css: false }), esbuild({ images: false }), bun({ render: 'engine' }), Player]
 // @ts-expect-error
 new BloddiePlugin({ images: 'yes' })
 `
@@ -248,6 +261,14 @@ async function look(browser: Browser, url: string, shows: Record<string, string>
           await new Promise((done) => setTimeout(done, 100))
           if (it.hasAttribute('data-css')) return [it.id, it.getAnimations({ subtree: true }).some((each) => Number(each.currentTime) > 0) ? 'css' : 'still']
           if (!it.player?.info) return [it.id, 'nothing']
+          if (/\.rivb?(\?|$)|^data:application\/x-rivb/.test(it.getAttribute('src')!)) {
+            const opens = new Promise((done) => (it.addEventListener('stateMachineCustomEvent', () => done('riv'), { once: true }), setTimeout(done, 2000, 'does not open')))
+            for (const open of [false, true]) {
+              it.player.stateMachineSetInput('open', open)
+              await new Promise((done) => setTimeout(done, 100))
+            }
+            return [it.id, await opens]
+          }
           const moves = await Promise.race([new Promise((done) => { let last: number; it.player.on('frame', (frame: number) => { if (last !== undefined && frame !== last) done(true); last = frame }) }), new Promise((done) => setTimeout(done, 2000))])
           return [it.id, !moves ? 'stands still' : /\.bin(\?|$)|^data:application\/octet-stream/.test(it.getAttribute('src')!) ? 'compiled' : 'engine']
         }))),
@@ -315,7 +336,7 @@ if (!wanted || wanted.includes('package'))
     install(at, 'npm', ['publint@0.3.25', '@arethetypeswrong/cli@0.18.5', 'typescript@6.0.3'], packed)
     run(at, 'npx', ['publint', '--strict', packed])
     // Nobody imports files of the engine from a script, attw does not know .astro, and old resolution is not for packages with `exports`.
-    run(at, 'npx', ['attw', packed, '--profile', 'esm-only', '--exclude-entrypoints', 'astro/Bloddie.astro', 'worker.js', 'fonts.js', 'images.js', 'score.js'])
+    run(at, 'npx', ['attw', packed, '--profile', 'esm-only', '--exclude-entrypoints', 'astro/Bloddie.astro', 'worker.js', 'riv-worker.js', 'fonts.js', 'images.js', 'score.js'])
     write(at, { 'check.ts': TYPES, 'hero.json': '{}' })
     for (const how of ['nodenext', 'bundler']) {
       const compilerOptions = { noEmit: true, strict: true, skipLibCheck: true, types: [], target: 'es2022', lib: ['es2023', 'dom', 'dom.iterable'], module: how === 'bundler' ? 'esnext' : how, moduleResolution: how }
@@ -326,20 +347,23 @@ if (!wanted || wanted.includes('package'))
 
 const browser = await chromium.launch()
 try {
-  if (!wanted || wanted.includes('cdn'))
-    await step('cdn', async () => {
-      const at = join(sites, 'cdn'), code = example('cdn.jsdelivr.net')
+  for (const [name, code, shows] of [['cdn', example('cdn.jsdelivr.net'), 'engine'], ['cdn-riv', example('cdn.jsdelivr.net', '../rive'), 'riv']] as const) {
+    if (wanted && !wanted.includes(name)) continue
+    await step(name, async () => {
+      const at = join(sites, name)
       const cdn = await serve(join(root, 'dist/package'), (_, response) => (response.setHeader('access-control-allow-origin', '*'), false))
       write(at, { 'index.html': page(code.replace(/https:\/\/cdn\.jsdelivr\.net\/npm\/bloddie@[^/]*\//, cdn.url)) })
       copyFileSync(join(root, '../vite/example/hero.json'), join(at, 'hello.json'))
+      writeFileSync(join(at, 'toggle.riv'), door())
       const { url, close } = await serve(at)
       try {
-        await look(browser, url, { '': 'engine' })
+        await look(browser, url, { '': shows })
       } finally {
         close()
         cdn.close()
       }
     })
+  }
   for (const [name, project] of Object.entries(projects)) {
     if (wanted && !wanted.includes(name)) continue
     for (const manager of list('MANAGERS') ?? ['npm', 'pnpm']) {
@@ -349,6 +373,7 @@ try {
         mkdirSync(join(at, 'public/files'), { recursive: true })
         for (const each of ['hero', 'orbit']) copyFileSync(join(root, `../vite/example/${each}.json`), join(at, `${each}.json`))
         copyFileSync(join(at, 'hero.json'), join(at, 'public/files/hero.json'))
+        if ('door' in project.shows) for (const each of ['', 'public/files/']) writeFileSync(join(at, each, 'door.riv'), door())
         install(at, manager, project.packages, packed)
         // There is a package of this name, too.
         if (project.build[0] === 'node') run(at, 'node', project.build.slice(1))
@@ -361,7 +386,7 @@ try {
           close()
         }
         // Astro and Bun then play everything with the engine that is not to be CSS, see their READMEs.
-        const shows = name === 'astro' ? { hero: 'engine', orbit: 'engine' } : /\bbun/.test(name) ? Object.fromEntries(Object.keys(project.shows).map((id) => [id, id === 'script' ? 'css' : 'engine'])) : project.shows
+        const shows = name === 'astro' ? { hero: 'engine', orbit: 'engine' } : /\bbun/.test(name) ? Object.fromEntries(Object.keys(project.shows).map((id) => [id, id === 'script' ? 'css' : id === 'door' ? 'riv' : 'engine'])) : project.shows
         if (project.dev) await develop(at, manager, project.dev, (url) => look(browser, url, shows))
       })
     }

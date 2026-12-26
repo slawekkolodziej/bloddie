@@ -1,0 +1,64 @@
+namespace prog
+
+test "what never moves is worked out when the program is written" {
+    let b = Builder.new(false)
+    let (x, y) = (b.number(3.0), b.number(4.0))
+    let sum = b.math(ADD, x, y)
+    assert b.is_fixed(sum) && b.first(sum) == 7.0
+    let one = b.number(1.0)
+    let zero = b.number(0.0)
+    let start = b.matrix(geom.IDENTITY)
+    let m = b.place(start, x, y, zero, one, one)
+    assert b.is_still(m) && b.first_mat(m) == geom.Mat { tx: 3.0, ty: 4.0, ..geom.IDENTITY }
+    assert b.finish().code.is_empty()
+}
+
+test "the same operation on the same registers is there once" {
+    let b = Builder.new(false)
+    let (x, y) = (b.variable(0), b.number(4.0))
+    let (first, again) = (b.math(MUL, x, y), b.math(MUL, x, y))
+    assert first == again && b.finish().code.len() == 4
+}
+
+test "what is worked out is the same after bytes" {
+    let b = Builder.new(false)
+    let x = b.variable((2.0f32).to_bits())
+    let nine = b.number(9.0)
+    let y = b.math(ADD, x, nine)
+    let z = b.math(MUL, y, y)
+    let one = b.number(1.0)
+    let zero = b.number(0.0)
+    let start = b.matrix(geom.IDENTITY)
+    let _ = b.place(start, z, y, zero, one, one)
+    b.p.width = 10.0
+    b.p.height = 10.0
+    let p = b.finish()
+    let q = match move load(write(p)) { .Some(q) => move q, .None => Program.new() }
+    assert write(p) == write(q)
+    let r = Runner.new(q)
+    let list = dlist.List.new()
+    r.run(q, geom.IDENTITY, 10, 10, mut list)
+    // Registers have other numbers, so look for the only one that holds it.
+    let found = 0u32
+    for i in 0..q.regs.len().to_u32() { if r.f(i) == 121.0 { found += 1 } }
+    assert found == 2
+}
+
+/// A clip that takes the first register from 0 to 10 and another that holds it at 20.
+priv fn two() -> Program {
+    let p = Program.new()
+    p.regs = [0]
+    p.keys = [Key { t: 0.0, value: 0, ease: 1 }, Key { t: 10.0, value: (10.0f32).to_bits(), ease: 1 }, Key { t: 0.0, value: (20.0f32).to_bits(), ease: 0 }]
+    p.channels = [Channel { reg: 0, mix: 0, keys: Span { at: 0, len: 2 } }, Channel { reg: 0, mix: 0, keys: Span { at: 2, len: 1 } }]
+    for i in 0..2u32 { p.clips.push(Clip { fps: 10.0, start: 0.0, end: 10.0, speed: 1.0, loops: .Loop, steps: false, channels: Span { at: i, len: 1 } }) }
+    p
+}
+
+test "one clip over another is a part of both" {
+    let p = two()
+    let r = Runner.new(p)
+    r.pose(p, 0, 5.0, 1.0)
+    assert r.f(0) == 5.0
+    r.pose(p, 1, 0.0, 0.2)
+    assert r.f(0) == 8.0
+}

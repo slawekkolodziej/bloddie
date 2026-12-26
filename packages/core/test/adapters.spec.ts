@@ -37,7 +37,13 @@ for (const name of names) {
         test(`${which}: each animation is what it can be, and plays`, async ({ page }) => {
           const { wrong, wasm } = watch(page)
           await open(page, which)
-          const expected = items.map(({ becomes, attributes }) => [attributes.id, chooses || becomes === attributes.render ? becomes : 'engine'])
+          if (which === 'far') await page.locator('#door').scrollIntoViewIfNeeded()
+          const expected = items.filter(({ becomes }) => !['astro', 'esbuild'].includes(name) || becomes !== 'nothing').map(({ file, becomes, attributes }) => {
+            const riv = /riv$/.test(file)
+            // Imports of .riv files are for their own player, and esbuild has nothing but imports.
+            if (name === 'esbuild' && riv && becomes === 'compiled') return [attributes.id, 'riv']
+            return [attributes.id, chooses || becomes === attributes.render || becomes === 'nothing' ? becomes : riv ? 'riv' : 'engine']
+          })
           await expect.poll(() => kinds(page)).toEqual(expected)
           if (expected.every(([, kind]) => kind === 'css')) {
             await page.waitForTimeout(300)
@@ -229,14 +235,14 @@ for (const name of names) {
     test('the player is in files of its own, each of them once and with a hash in its name', async () => {
       const all = readdirSync(made(name).folder, { recursive: true, encoding: 'utf8' })
       const wasm = all.filter((file) => file.endsWith('.wasm'))
-      const names = new Map(['../../player/dist/', '../dist/compiled/'].flatMap((from) => {
+      const names = new Map(['../../player/dist/', '../dist/compiled/', '../dist/riv/'].flatMap((from) => {
         const folder = new URL(from, import.meta.url)
-        return readdirSync(folder).filter((file) => file.endsWith('.wasm')).map((file) => [readFileSync(new URL(file, folder)).toString('base64'), (from.includes('compiled') ? 'compiled/' : '') + file] as const)
+        return readdirSync(folder).filter((file) => file.endsWith('.wasm')).map((file) => [readFileSync(new URL(file, folder)).toString('base64'), (/compiled|riv/.exec(from)?.[0].concat('/') ?? '') + file] as const)
       }))
       // All of the engine, and of the others only what a page here needs.
       expect(wasm.map((file) => names.get(readFileSync(join(made(name).folder, file)).toString('base64'))).sort()).toEqual([
-        'compiled/all.wasm', ...(name === 'esbuild' ? [] : ['compiled/clock.wasm', 'compiled/drawings.wasm', 'compiled/images.wasm', 'compiled/lines.wasm']),
-        'engine.wasm', 'expr.wasm', 'fx.wasm', 'images.wasm', 'machine.wasm', 'rare.wasm', 'shapes.wasm', 'sound.wasm', 'text.wasm', 'warp.wasm', 'zip.wasm',
+        'compiled/all.wasm', ...(name === 'esbuild' ? [] : ['compiled/clock.wasm', 'compiled/drawings.wasm', 'compiled/images.wasm', 'compiled/lines.wasm', 'compiled/shapes.wasm']),
+        'engine.wasm', 'expr.wasm', 'fx.wasm', 'images.wasm', 'machine.wasm', 'rare.wasm', 'riv/acts-shapes.wasm', ...(name === 'esbuild' ? [] : ['riv/acts-sheet.wasm']), 'shapes.wasm', 'sound.wasm', 'text.wasm', 'warp.wasm', 'zip.wasm',
       ])
       for (const file of all.filter((file) => /\.(wasm|js|json|bin)$/.test(file) && !(name === 'esbuild' && file.replace('.js', '') in cases))) expect(file).toMatch(/[-.\/\w]*[\w-]{8,}/)
       const scripts = all.filter((file) => file.endsWith('.js')).map((file) => readFileSync(join(made(name).folder, file), 'utf8'))
@@ -317,7 +323,7 @@ for (const name of names) {
       // Bun packs a little better.
       const said = made(name).said.replace('raster, 0.9 KB -> 0.8 KB', 'raster, 0.9 KB -> 0.9 KB')
       const lines = said.replaceAll('src/pages/_parts/', '').split('\n').filter((line) => /(CSS|engine|raster|canvas), /.test(line)).map((line) => line.replace(/^.*?(\w+\.json)/, '$1').replace(/(\.html)[:\d]+/, '$1'))
-      const tags = [...new Set(lines)].filter((line) => !/import|^(photo|beside|album|poster)/.test(line)).sort()
+      const tags = [...new Set(lines)].filter((line) => !/import|\.riv|^(photo|beside|album|poster)/.test(line)).sort()
       const other = 'orbit.json: engine, 0.7 KB, still 0.6 KB; not compiled: orbit.json on the same page needs the engine: you asked for engine; not CSS: '
       // Without tags, the import says it all.
       if (name === 'esbuild') return expect(tags).toEqual([
@@ -334,6 +340,7 @@ for (const name of names) {
         'line.json: compiled for canvas, 0.4 KB -> 0.2 KB, still 0.2 KB; not CSS: you asked for canvas',
         'line.json: compiled for raster, 0.4 KB -> 0.2 KB, still 0.2 KB; not CSS: a line changes',
         'line.json: compiled for raster, 0.4 KB -> 0.2 KB, still 0.2 KB; not CSS: you asked for raster',
+        'line.json: engine, 0.4 KB, still 0.2 KB; not CSS: you asked for engine',
         `${other.replace('orbit.json: engine, 0.7 KB, still 0.6 KB', 'line.json: engine, 0.4 KB, still 0.2 KB')}a line changes`,
         'line.json: engine, 0.4 KB, still 0.2 KB; not compiled: swap.js needs the engine for a new src (change.js:5); not CSS: a line changes',
         'orbit.json: CSS, 0.7 KB -> 1.2 KB in the page, 5 elements, no player',

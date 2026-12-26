@@ -1,0 +1,86 @@
+/// For where the browser draws: a picture as words that JavaScript reads, see packages/rive/src/sheet.ts. Paths stay in their own space
+/// and are only written when they are other ones than before, so that the browser can keep what it has made of them.
+namespace prog
+
+/// scripts/build-reel-wasm.sh turns this on where nothing else draws.
+pub const SHEET: bool = false
+
+/// A path: its number, how many verbs and points, and these.
+pub const NOTE_PATH: u32 = 1
+/// A path, its rule and blend mode, a matrix and a paint.
+pub const NOTE_FILL: u32 = 2
+/// A path, the line's width, cap and join, a blend mode, a matrix and a paint.
+pub const NOTE_LINE: u32 = 3
+/// A path, its rule and a matrix, until the end that belongs to it.
+pub const NOTE_CLIP: u32 = 4
+/// The same for a box: its width, its height and a matrix.
+pub const NOTE_BOX: u32 = 5
+pub const NOTE_END: u32 = 6
+
+pub struct Sheet {
+    pub words: Vec<u32>
+    /// The paths that JavaScript has.
+    priv sent: Vec<geom.Path>
+}
+
+pub fn Sheet.new() -> Sheet { Sheet { words: [], sent: [] } }
+
+pub fn Sheet.mat(mut s: Sheet, m: geom.Mat) { for x in [m.a, m.b, m.c, m.d, m.tx, m.ty] { s.words.push(x.to_bits()) } }
+
+/// Has path `i` be there.
+pub fn Runner.hand(mut r: Runner, i: u32) {
+    r.settle(i)
+    while r.sheet.sent.len() <= i.to_u64() { r.sheet.sent.push(geom.Path.new()) }
+    let p = r.shapes[i].path
+    if r.sheet.sent[i].pts == p.pts && r.sheet.sent[i].verbs == p.verbs { return }
+    for x in [NOTE_PATH, i, p.verbs.len().to_u32(), p.pts.len().to_u32()] { r.sheet.words.push(x) }
+    for v in p.verbs { r.sheet.words.push(match v { .Move => 0, .Line => 1, .Cubic => 2, .Close => 3 }) }
+    for q in p.pts { r.sheet.words.push(q.x.to_bits()); r.sheet.words.push(q.y.to_bits()) }
+    r.sheet.sent[i].clear()
+    r.sheet.sent[i].append(p, geom.IDENTITY)
+}
+
+priv fn packed(c: dlist.Color) -> u32 {
+    let all: u32 = 0
+    for x in [c.a, c.r, c.g, c.b] { all = (all << 8) | (geom.clamp(x, 0.0, 1.0) * 255.0 + 0.5).to_u32() }
+    all
+}
+
+/// The paint, whose gradient is where the path is.
+pub fn Runner.note_paint(mut r: Runner, l: dlist.List) {
+    let (kind, m, stops) = match r.paint {
+        .Linear { inv, stops, .. } => (1u32, inv, stops)
+        .Radial { inv, stops, .. } => (2u32, inv, stops)
+        .Solid { color } => { r.sheet.words.push(0); r.sheet.words.push(packed(color)); return }
+        _ => { r.sheet.words.push(0); r.sheet.words.push(0); return }
+    }
+    // The browser throws for a gradient that is nowhere.
+    if !(m.tx + m.ty + m.a + m.b).is_finite() { r.sheet.words.push(0); r.sheet.words.push(0); return }
+    r.sheet.words.push(kind)
+    for x in [m.tx, m.ty, m.tx + m.a, m.ty + m.b] { r.sheet.words.push(x.to_bits()) }
+    r.sheet.words.push(stops.len)
+    for i in stops.at..stops.at + stops.len { r.sheet.words.push(l.stops[i].at.to_bits()); r.sheet.words.push(packed(l.stops[i].color)) }
+}
+priv fn Runner.is_faint(r: Runner) -> bool { r.paint is .Solid { color } && color.a < FAINT }
+
+pub fn Runner.note_fill(mut r: Runner, view: geom.Mat, v: [u32], l: dlist.List) {
+    if r.is_faint() { return }
+    r.hand(v[0])
+    for x in [NOTE_FILL, v[0], v[2], v[3]] { r.sheet.words.push(x) }
+    r.sheet.mat(view.mul(r.mat(v[1])))
+    r.note_paint(l)
+}
+
+pub fn Runner.note_line(mut r: Runner, view: geom.Mat, v: [u32], l: dlist.List) {
+    if r.is_faint() || !(r.f(v[2]) > 0.0) { return }
+    r.hand(v[0])
+    for x in [NOTE_LINE, v[0], r.regs[v[2]], v[3], v[4], v[5]] { r.sheet.words.push(x) }
+    r.sheet.mat(view.mul(r.mat(v[1])))
+    r.note_paint(l)
+}
+
+pub fn Runner.note_clip(mut r: Runner, view: geom.Mat, v: [u32]) {
+    r.hand(v[0])
+    for x in [NOTE_CLIP, v[0], v[2]] { r.sheet.words.push(x) }
+    r.sheet.mat(view.mul(r.mat(v[1])))
+}

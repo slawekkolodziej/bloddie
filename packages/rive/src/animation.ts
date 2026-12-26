@@ -1,0 +1,13 @@
+/** Stands in for the player's animation.ts: a state machine cannot say what comes next, as somebody may touch it before that. */
+import { Animation as Any } from '../../player/src/worker/animation.ts'
+import { learn } from '../../player/src/worker/budget.ts'
+
+export type { Surface } from '../../player/src/worker/animation.ts'
+
+export class Animation extends Any {
+  override prepare(time: number) {
+    if (!this.machine) return super.prepare(time)
+    // The stage takes the cost only of those that draw ahead.
+    if (!this.changed && !this.resized) this.cost = learn(this.cost, this.took, 1000 / 60)
+  }
+}

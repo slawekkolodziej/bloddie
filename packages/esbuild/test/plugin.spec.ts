@@ -14,6 +14,9 @@ import line from './line.json?bloddie${query}'
 document.body.insertAdjacentHTML('beforeend', '<div style="width:200px">' + markup(line, { id: '${id}', autoplay: true, loop: true }) + '</div>')`
 const COMPILED = shows('&render=raster')
 const ENGINE = shows('')
+const RIV = ENGINE.replace('line.json', 'door.riv')
+/** Files that the plugin leaves alone. */
+const WHOLE = `import 'bloddie/riv'\nimport door from './door.riv'\nconst it = document.createElement('bloddie-player')\nit.src = new URL(door, document.baseURI).href\nit.style.width = '200px'\ndocument.body.append(it)`
 
 function make(name: string, files: Record<string, string>) {
   const { root, write } = site('esbuild', `${test.info().project.name}-${name}`, '', {})
@@ -42,7 +45,7 @@ async function plays(page: Page, folder: string, script: string | undefined, kin
   host.close()
 }
 
-for (const [kind, script] of [['compiled', COMPILED], ['engine', ENGINE]] as const) {
+for (const [kind, script] of [['compiled', COMPILED], ['engine', ENGINE], ['riv', RIV]] as const) {
   test(`${kind}: finds its files from other folders, from a script that is no module, and from another origin`, async ({ page }) => {
     test.setTimeout(90_000)
     const { root } = make(`places-${kind}`, { 'main.js': `import('./later.js')`, 'later.js': script, 'plain.js': script })
@@ -60,11 +63,19 @@ for (const [kind, script] of [['compiled', COMPILED], ['engine', ENGINE]] as con
   })
 
   test(`${kind}: in Bun, a script without a page finds its files, too`, async ({ page }) => {
-    const { root } = make(`bun-${kind}`, { 'js/main.js': `import('./later.js')`, 'js/later.js': script.replace('./line', '../line'), 'other.js': '' })
+    const { root } = make(`bun-${kind}`, { 'js/main.js': `import('./later.js')`, 'js/later.js': script.replace(/'\.\/(line|door)/, `'../$1`), 'other.js': '' })
     bun(root, `entrypoints: ['./js/main.js', './other.js'], splitting: true, minify: true, naming: { asset: 'files/[ext]/[name].[hash].[ext]', chunk: 'chunks/[hash].[ext]' }`)
     await plays(page, `${root}dist`, 'js/main.js', kind)
   })
 }
+
+test('.riv files that no build has seen play with bloddie/riv, in both', async ({ page }) => {
+  const { root } = make('whole', { 'main.js': WHOLE })
+  await build(root, { loader: { '.riv': 'file' } })
+  await plays(page, `${root}dist`, 'main.js', 'engine')
+  bun(root, `entrypoints: ['./main.js'], outdir: './bun'`)
+  await plays(page, `${root}bun`, 'main.js', 'engine')
+})
 
 test.describe('without a browser', () => {
   test.skip(({ browserName }) => browserName !== 'chromium', 'needs none')
@@ -91,6 +102,8 @@ test.describe('without a browser', () => {
     const again = () => listen(() => context.rebuild()).then(([result]) => result)
     try {
       expect(wasm(await again())).toEqual(['lines'])
+      write('main.js', `${COMPILED}\nimport './door.riv?bloddie'`)
+      expect(wasm(await again()).sort()).toEqual(['acts', 'lines'])
       write('main.js', `${COMPILED}\nimport './blur.json?bloddie&render=raster'`)
       expect(wasm(await again())).toEqual(['all'])
       write('main.js', `${COMPILED}\nimport './blur.json?bloddie'`)

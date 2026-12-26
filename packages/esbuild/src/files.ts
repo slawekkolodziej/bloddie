@@ -7,6 +7,7 @@ import type { Build } from './host.ts'
 /** What starts an import of them, in the code and the pages that the plugin writes. */
 const FILE = 'bloddie:file/'
 const SPACE = 'bloddie-file'
+const WORKER = /^(riv-)?worker\.js$/
 
 export type Files = ReturnType<typeof files>
 
@@ -18,26 +19,27 @@ export function files(player: string) {
     return FILE + id
   }
 
-  /** Neither knows files by `new URL('./fonts.js', import.meta.url)`. So the page tells the worker of the engine where they are, behind the `#` of its URL. */
-  function worker() {
+  /** Neither knows files by `new URL('./fonts.js', import.meta.url)`. So the page tells the worker where they are, behind the `#` of its URL. */
+  function worker(name: string) {
     const names: string[] = []
-    const code = pointed(readFileSync(`${player}worker.js`, 'utf8'), (name) => `new URL(bloddieFiles[${(names.includes(name) ? names.indexOf(name) : names.push(name) - 1)}])`)
+    const code = pointed(readFileSync(`${player}${name}`, 'utf8'), (name) => `new URL(bloddieFiles[${(names.includes(name) ? names.indexOf(name) : names.push(name) - 1)}])`)
     // If the player comes from another origin, only the module knows, and else both.
     return { code: `const bloddieFiles=(self.location.hash||import.meta.url).split("#")[1].split("%20");${code}`, names }
   }
 
   /** A file of the player, as `add`. */
-  const part = (name: string) => (name === 'worker.js' ? add(name, worker().code) : add(name, readFileSync(player + name)))
+  const part = (name: string) => (WORKER.test(name) ? add(name, worker(name).code) : add(name, readFileSync(player + name)))
 
   return {
     add, part,
     addFile: (path: string) => add(basename(path), readFileSync(path)),
-    /** The module of the player with the engine. `base`: what URLs of files in it are relative to. */
-    engine(path: string, base: string) {
-      const used = [part('worker.js'), ...worker().names.map(part)]
+    /** The module of a player that takes files as they are, for Lottie or .riv files. `base`: what URLs of files in it are relative to. */
+    whole(path: string, base: string) {
+      const main = /riv\.js$/.test(path) ? 'riv-worker.js' : 'worker.js'
+      const used = [part(main), ...worker(main).names.map(part)]
       const imports = used.map((id, i) => `import file${i} from ${JSON.stringify(id)}\n`)
       const start = `const bloddieWorker=()=>{const [it,...all]=[${used.map((_, i) => `file${i}`)}].map((file)=>new URL(file,${base}).href),url=it+"#"+all.join(" ");return new URL(url).origin===location.origin?url:URL.createObjectURL(new Blob(["import "+JSON.stringify(url)],{type:"text/javascript"}))}\n`
-      const code = pointed(readFileSync(path, 'utf8'), (name) => (name === 'worker.js' ? 'bloddieWorker()' : `new URL(file${used.indexOf(part(name))},${base})`))
+      const code = pointed(readFileSync(path, 'utf8'), (name) => (name === main ? 'bloddieWorker()' : `new URL(file${used.indexOf(part(name))},${base})`))
       return imports.join('') + start + code
     },
     setup(build: Build) {

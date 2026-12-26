@@ -1,0 +1,9 @@
+{
+  "name": "@bloddie/rive",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Plays .riv files: as they are for bloddie/riv, and compiled for the plugins",
+  "scripts": { "build": "node build.ts", "live": "node build.ts --live" },
+  "devDependencies": { "esbuild": "^0.28.2" }
+}

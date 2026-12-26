@@ -41,7 +41,7 @@ It also adds a **still**: a picture of the first frame. Visitors see it until th
 The build and the development server tell you what they chose, and why:
 
 ```
-Lottie animations:
+Animations:
   logo.json: CSS, 1.5 KB -> 1.2 KB in the page, 6 elements, no player
   hero.json: compiled for raster, 2.4 KB -> 2.7 KB, still 1.8 KB; not CSS: it has an effect
   team.json: engine, 9.1 KB, no still: the first frame is empty; not compiled: it has a layer style; not CSS: it has an effect
@@ -241,6 +241,10 @@ On a slow connection, the animation starts about 350 ms earlier. A photo can com
 - The edges of shapes look slightly different in each browser.
 - Canvases have at most 2 megapixels. You can change that with [`max-pixels`](../player#options).
 - Some files don't work with it: files with blurs, shadows, blend modes, or many shapes and layers. The build then uses `raster` for all animations of the page.
+
+## Rive files
+
+The plugin also plays some Rive files (`.riv`). Use them like a Lottie file. [Rive files](../rive) says which ones play.
 
 ## Prepare your server
 

@@ -1,0 +1,141 @@
+/// The paths of shapes, as corners and curves whose numbers are registers.
+namespace rive
+
+/// The path of a node, in its own space, or in that of the artboard if bones move it.
+priv fn path_of(mut w: Work, f: File, i: u32) -> u32 fails { Unfit } {
+    if w.paths.lookup(i) is .Some(p) { return p }
+    let p = match f.nodes[i].class { .Points => points(mut w, f, i), _ => figure(mut w, f, i)? }
+    w.paths.insert(i, p)
+    p
+}
+
+priv fn box(mut w: Work, x: u32, y: u32, x1: u32, y1: u32, round: [u32]) -> u32 {
+    w.b.outline(true, [0, x, y, round[0], 0, x1, y, round[1], 0, x1, y1, round[2], 0, x, y1, round[3]])
+}
+
+/// Along one side of a figure: how long that is, and which part of it is the origin.
+@derive(Copy)
+pub struct Side { pub len: u32, pub origin: u32 }
+/// The place that is a part of the way along it. As origins hardly ever change, that is a single operation.
+priv fn Side.at(s: Side, mut w: Work, part: u32) -> u32 { let k = w.b.math(prog.SUB, part, s.origin); w.b.math(prog.MUL, s.len, k) }
+pub fn Side.to(s: Side, mut w: Work, part: f32) -> u32 { let k = w.b.number(part); s.at(mut w, k) }
+
+/// Rectangles and the like, from their size and where in it their origin is.
+priv fn figure(mut w: Work, f: File, i: u32) -> u32 fails { Unfit } {
+    let across = Side { len: reg(mut w, f, i, WIDTH), origin: reg(mut w, f, i, ORIGIN_X) }
+    let down = Side { len: reg(mut w, f, i, HEIGHT), origin: reg(mut w, f, i, ORIGIN_Y) }
+    let (x0, x1, y0, y1) = (across.to(mut w, 0.0), across.to(mut w, 1.0), down.to(mut w, 0.0), down.to(mut w, 1.0))
+    match f.nodes[i].class {
+        .Rect => {
+            let linked = set_in(w, f, i, LINKED) != 0
+            let round = [reg(mut w, f, i, RADIUS); 4]
+            if !linked { for k in 1..4u32 { round[k] = reg(mut w, f, i, RADIUS + k) } }
+            return box(mut w, x0, y0, x1, y1, round)
+        }
+        .Triangle => {
+            let top = across.to(mut w, 0.5)
+            return w.b.outline(true, [0, top, y0, w.zero, 0, x1, y1, w.zero, 0, x0, y1, w.zero])
+        }
+        .Ellipse => {
+            let (a, b) = (0.5 - 0.5 * ROUND, 0.5 + 0.5 * ROUND)
+            let (cx, cy, a0, a1, b0, b1) = (across.to(mut w, 0.5), down.to(mut w, 0.5), across.to(mut w, a), across.to(mut w, b), down.to(mut w, a), down.to(mut w, b))
+            return w.b.outline(true, [1, cx, y0, a0, y0, a1, y0, 1, x1, cy, x1, b0, x1, b1, 1, cx, y1, a1, y1, a0, y1, 1, x0, cy, x0, b1, x0, b0])
+        }
+        _ => {}
+    }
+    let .Some(count) = fixed(w, f, i, POINTS) else { fail Unfit { reason: "an animation changes how many corners a polygon has" } }
+    if count.to_f32() > MOST_POINTS { fail Unfit { reason: "it has a polygon with too many corners" } }
+    let round = reg(mut w, f, i, RADIUS)
+    let star = f.nodes[i].class == .Star
+    let inner = if star { reg(mut w, f, i, INNER) } else { w.one }
+    let half = w.b.number(0.5)
+    let all: Vec<u32> = []
+    let n = if star { count * 2 } else { count }
+    for k in 0..n {
+        let angle = std.f32.TAU * k.to_f32() / n.to_f32() - std.f32.HALF_PI
+        let (s, c) = angle.sin_cos()
+        all.push(0)
+        for (side, x) in [(across, c), (down, s)] {
+            let far = w.b.number(x * 0.5)
+            if star && k % 2 == 1 { far = w.b.math(prog.MUL, far, inner) }
+            let part = w.b.math(prog.ADD, half, far)
+            all.push(side.at(mut w, part))
+        }
+        all.push(round)
+    }
+    w.b.outline(true, all)
+}
+
+/// A point so far from another one at an angle, or on the other side of it.
+priv fn aside(mut w: Work, x: u32, y: u32, turn: u32, len: u32, other: bool) -> (u32, u32) {
+    let (c, s) = (w.b.math1(prog.COS, turn), w.b.math1(prog.SIN, turn))
+    let (dx, dy) = (w.b.math(prog.MUL, c, len), w.b.math(prog.MUL, s, len))
+    let op = if other { prog.SUB } else { prog.ADD }
+    (w.b.math(op, x, dx), w.b.math(op, y, dy))
+}
+
+/// A path of its own points. With a skin every one of them, controls too, is a sum of what some bones make of it.
+priv fn points(mut w: Work, f: File, i: u32) -> u32 {
+    let all: Vec<u32> = []
+    // Where in `all` the points are that bones move, and what is known about each: which bones and how much.
+    let (seats, bound): (Vec<u64>, Vec<u32>) = ([], [])
+    let skin = child(f, i, .Skin)
+    let v = f.nodes[i].first
+    while v != NONE {
+        let n = f.nodes[v]
+        let me = v
+        v = n.next
+        if !is_vertex(n.class) { continue }
+        let (x, y) = (reg(mut w, f, me, VX), reg(mut w, f, me, VY))
+        let at = all.len()
+        let from: Vec<u32> = []
+        if n.class == .Straight { from = [x, y, reg(mut w, f, me, CORNER)]; all.push(0) } else {
+            let (turn, len) = (reg(mut w, f, me, IN_TURN), reg(mut w, f, me, IN_LEN))
+            let (bx, by) = aside(mut w, x, y, turn, len, n.class != .Detached)
+            if n.class == .Detached { turn = reg(mut w, f, me, OUT_TURN) }
+            if n.class != .Mirrored { len = reg(mut w, f, me, OUT_LEN) }
+            let (ax, ay) = aside(mut w, x, y, turn, len, false)
+            from = [x, y, bx, by, ax, ay]
+            all.push(1)
+        }
+        for r in from { all.push(r) }
+        if skin == NONE { continue }
+        let c = f.nodes[me].first
+        while c != NONE && !(f.nodes[c].class is .Weight | .CubicWeight) { c = f.nodes[c].next }
+        if c == NONE { continue }
+        let count: u32 = if n.class != .Straight && f.nodes[c].class == .CubicWeight { 3 } else { 1 }
+        for k in 0..count {
+            seats.push(at + 1 + k.to_u64() * 2)
+            bound.push(set_in(w, f, c, BONES + k * 2))
+            bound.push(set_in(w, f, c, WEIGHTS + k * 2))
+        }
+    }
+    if skin != NONE {
+        let bind = w.b.matrix(bind_of(w, f, skin))
+        let mats: Vec<u32> = [w.identity]
+        let t = f.nodes[skin].first
+        while t != NONE {
+            if f.nodes[t].class == .Tendon {
+                let bone = set_in(w, f, t, BONE)
+                // From where the bone was when the skin was bound to where it is now.
+                let was = w.b.matrix(bind_of(w, f, t).invert() ?? geom.IDENTITY)
+                mats.push(if bone.to_u64() < w.mats.len() && is_placed(f.nodes[w.first + bone].class) { w.b.times(w.mats[bone], was) } else { was })
+            }
+            t = f.nodes[t].next
+        }
+        let from: Vec<u32> = []
+        for k in 0..seats.len() {
+            let (x, y) = w.b.send(bind, all[seats[k]], all[seats[k] + 1])
+            for q in [x, y, bound[k * 2], bound[k * 2 + 1]] { from.push(q) }
+        }
+        let to = w.b.weigh(mats, from)
+        for k in 0..seats.len() { all[seats[k]] = to + k.to_u32() * 2; all[seats[k] + 1] = to + k.to_u32() * 2 + 1 }
+    }
+    w.b.outline(set_in(w, f, i, CLOSED) != 0, all)
+}
+
+priv fn bind_of(w: Work, f: File, node: u32) -> geom.Mat {
+    let v: [f32; 6] = [0.0; 6]
+    for i in 0..6u32 { v[i] = f32.from_bits(set_in(w, f, node, BIND + i)) }
+    geom.Mat { a: v[0], b: v[1], c: v[2], d: v[3], tx: v[4], ty: v[5] }
+}

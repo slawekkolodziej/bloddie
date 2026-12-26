@@ -1,0 +1,187 @@
+namespace states
+
+pub const NONE: u32 = 0xFFFF_FFFF
+
+/// Whether a player has this at all. Those for files without machines are built without, see `scripts/build-reel-wasm.sh`.
+pub const BUILT: bool = true
+
+/// Numbers, flags as 1 and 0, and triggers, which are 1 until the next step is done.
+@derive(Copy, Eq, Show)
+@repr(u8)
+pub enum Kind { Flag, Number, Trigger }
+
+@derive(Copy, Eq, Show)
+pub struct Input { pub kind: Kind, pub value: f32 }
+
+/// Its states, and of these the one it begins with and the one whose links count in all the others, or `NONE`.
+@derive(Copy, Eq, Show)
+pub struct Layer { pub states: prog.Span, pub entry: u32, pub any: u32 }
+
+@derive(Copy, Eq, Show)
+@repr(u8)
+pub enum Play {
+    Nothing
+    /// Its only part.
+    Clip
+    /// The parts on both sides of an input, in order of their values.
+    Along
+    /// Each part as much as an input or its value says, in percent.
+    Each
+}
+
+/// Of `State.flags`: which link it takes is up to chance, and what a blend adds to is always the start of its first part.
+pub const CHANCE: u32 = 1
+pub const AFRESH: u32 = 2
+/// Moves nothing, and nobody asks how long it has been there.
+pub const IDLE: u32 = 4
+
+@derive(Copy, Eq, Show)
+pub struct State { pub play: Play, pub flags: u32, pub speed: f32, pub input: u32, pub parts: prog.Span, pub links: prog.Span, pub acts: prog.Span }
+
+@derive(Copy, Eq, Show)
+pub struct Part { pub clip: u32, pub value: f32, pub input: u32 }
+
+// Of `Link.flags`.
+pub const PERCENT: u32 = 2
+/// The state has to have played for a while first.
+pub const WAITS: u32 = 4
+pub const WAIT_PERCENT: u32 = 8
+/// What it comes from stands still.
+pub const STILL: u32 = 16
+/// Another link can take over before it is there.
+pub const EARLY: u32 = 32
+
+/// `long` and `wait` in milliseconds or percent of a clip. `ease` as keys have it. `part`: which of a blend has to have played.
+@derive(Copy, Eq, Show)
+pub struct Link { pub to: u32, pub flags: u32, pub long: u32, pub wait: u32, pub ease: u32, pub weight: u32, pub part: u32, pub asks: prog.Span, pub acts: prog.Span }
+
+@derive(Copy, Eq, Show)
+@repr(u8)
+pub enum Is { Same, Other, UpTo, From, Below, Above, Fired }
+
+@derive(Copy, Eq, Show)
+pub struct Ask { pub input: u32, pub how: Is, pub value: f32 }
+
+@derive(Copy, Eq, Show)
+@repr(u8)
+pub enum Do {
+    /// Sets an input to `value`.
+    Set
+    /// Turns a flag around, or fires a trigger.
+    Flip
+    /// An event: by number.
+    Tell
+    /// Brings a grip to the pointer, or as far as that has moved.
+    Bring, Drag
+}
+/// `late`: at the end of a state or link instead of its start.
+@derive(Copy, Eq, Show)
+pub struct Act { pub does: Do, pub late: bool, pub what: u32, pub value: f32 }
+
+// Of `Listener.hears`: bits.
+pub const ENTER: u32 = 1
+pub const LEAVE: u32 = 2
+pub const DOWN: u32 = 4
+pub const UP: u32 = 8
+pub const MOVE: u32 = 16
+pub const CLICK: u32 = 64
+pub const DRAG: u32 = 4096
+
+/// `event`: what else it hears, or `NONE`.
+@derive(Copy, Eq, Show)
+pub struct Listener { pub hears: u32, pub event: u32, pub acts: prog.Span }
+
+/// Belongs to the `TOUCH` with the same number, from the front to the back. `ears` in `Table.ears`: who listens to it. `solid`: nothing behind it is touched.
+@derive(Copy, Eq, Show)
+pub struct Target { pub solid: bool, pub ears: prog.Span }
+
+/// An event at a frame of a clip.
+@derive(Copy, Eq, Show)
+pub struct Call { pub clip: u32, pub t: f32, pub event: u32 }
+
+// The kinds of rows in a table.
+pub const INPUTS: u64 = 0
+pub const LAYERS: u64 = 1
+pub const STATES: u64 = 2
+pub const PARTS: u64 = 3
+pub const LINKS: u64 = 4
+pub const ASKS: u64 = 5
+pub const ACTS: u64 = 6
+pub const LISTENERS: u64 = 7
+pub const TARGETS: u64 = 8
+pub const EARS: u64 = 9
+pub const CALLS: u64 = 10
+/// These and the next have no rows of their own.
+pub const EVENTS: u64 = 11
+priv const CLIPS: u64 = 12
+priv const EASES: u64 = 13
+priv const KINDS: u64 = 11
+
+/// What the numbers of a row are, for each kind: `n` is any number, `f` a float, and a letter the number of a row of that kind, from `a` for [[INPUTS]] on.
+/// `?` before that says that it can be `NONE`, and `(` that it is a span of them.
+priv const SIGNS: [str; 11] = ["nf", "(c?c?c", "nnf?a(d(e(g", "mf?a", "cnnnvn?n(f(g", "anf", "nnnf", "n?l(g", "n(j", "h", "mfl"]
+
+/// All of it as rows of numbers, for one way to read, to check and to write them.
+pub struct Table {
+    /// Nothing outside of the picture is touched.
+    pub cut: bool
+    pub events: u32
+    priv rows: Vec<Vec<u32>>
+    /// JSON for the page: what all of it is called.
+    pub names: Vec<u8>
+}
+
+pub fn Table.new() -> Table {
+    let rows: Vec<Vec<u32>> = []
+    for _ in 0..KINDS { rows.push([]) }
+    Table { cut: false, events: 0, rows, names: [] }
+}
+
+priv fn width(kind: u64) -> u64 {
+    let (s, n) = (SIGNS[kind], 0u64)
+    for i in 0..s.len() { match s.byte(i) { '?' => {}, '(' => n += 2, _ => if i == 0 || s.byte(i - 1) != '(' { n += 1 } } }
+    n
+}
+
+pub fn Table.input(t: Table, i: u32) -> Input { let at = i.to_u64() * 2; let v = t.rows[INPUTS].view_of()[at..at + 2]; Input { kind: match v[0] { 0 => .Flag, 1 => .Number, _ => .Trigger }, value: f32.from_bits(v[1]) } }
+pub fn Table.layer(t: Table, i: u32) -> Layer { let at = i.to_u64() * 4; let v = t.rows[LAYERS].view_of()[at..at + 4]; Layer { states: span(v, 0), entry: v[2], any: v[3] } }
+@inline(never)
+pub fn Table.state(t: Table, i: u32) -> State {
+    let at = i.to_u64() * 10
+    let v = t.rows[STATES].view_of()[at..at + 10]
+    State { play: match v[0] { 0 => .Nothing, 1 => .Clip, 2 => .Along, _ => .Each }, flags: v[1], speed: f32.from_bits(v[2]), input: v[3], parts: span(v, 4), links: span(v, 6), acts: span(v, 8) }
+}
+pub fn Table.part(t: Table, i: u32) -> Part { let at = i.to_u64() * 3; let v = t.rows[PARTS].view_of()[at..at + 3]; Part { clip: v[0], value: f32.from_bits(v[1]), input: v[2] } }
+@inline(never)
+pub fn Table.link(t: Table, i: u32) -> Link {
+    let at = i.to_u64() * 11
+    let v = t.rows[LINKS].view_of()[at..at + 11]
+    Link { to: v[0], flags: v[1], long: v[2], wait: v[3], ease: v[4], weight: v[5], part: v[6], asks: span(v, 7), acts: span(v, 9) }
+}
+pub fn Table.ask(t: Table, i: u32) -> Ask {
+    let at = i.to_u64() * 3
+    let v = t.rows[ASKS].view_of()[at..at + 3]
+    Ask { input: v[0], how: match v[1] { 0 => .Same, 1 => .Other, 2 => .UpTo, 3 => .From, 4 => .Below, 5 => .Above, _ => .Fired }, value: f32.from_bits(v[2]) }
+}
+pub fn Table.act(t: Table, i: u32) -> Act { let at = i.to_u64() * 4; let v = t.rows[ACTS].view_of()[at..at + 4]; Act { does: match v[0] { 0 => .Set, 1 => .Flip, 2 => .Tell, 3 => .Bring, _ => .Drag }, late: v[1] != 0, what: v[2], value: f32.from_bits(v[3]) } }
+pub fn Table.listener(t: Table, i: u32) -> Listener { let at = i.to_u64() * 4; let v = t.rows[LISTENERS].view_of()[at..at + 4]; Listener { hears: v[0], event: v[1], acts: span(v, 2) } }
+pub fn Table.target(t: Table, i: u32) -> Target { let at = i.to_u64() * 3; let v = t.rows[TARGETS].view_of()[at..at + 3]; Target { solid: v[0] != 0, ears: span(v, 1) } }
+pub fn Table.ear(t: Table, i: u32) -> u32 { t.rows[EARS][i] }
+pub fn Table.call(t: Table, i: u32) -> Call { let at = i.to_u64() * 3; let v = t.rows[CALLS].view_of()[at..at + 3]; Call { clip: v[0], t: f32.from_bits(v[1]), event: v[2] } }
+
+priv fn span(v: [u32], i: u64) -> prog.Span { prog.Span { at: v[i], len: v[i + 1] } }
+
+/// How many rows of a kind there are.
+pub fn Table.count(t: Table, kind: u64) -> u32 { (t.rows[kind].len() / width(kind)).to_u32() }
+
+/// Adds a row of one of the kinds above; those for it know how.
+pub fn Table.add(mut t: Table, kind: u64, row: [u32]) { for x in row { t.rows[kind].push(x) } }
+pub fn Table.add_state(mut t: Table, x: State) {
+    t.add(STATES, [match x.play { .Nothing => 0, .Clip => 1, .Along => 2, .Each => 3 }, x.flags, x.speed.to_bits(), x.input, x.parts.at, x.parts.len, x.links.at, x.links.len, x.acts.at, x.acts.len])
+}
+pub fn Table.add_link(mut t: Table, x: Link) { t.add(LINKS, [x.to, x.flags, x.long, x.wait, x.ease, x.weight, x.part, x.asks.at, x.asks.len, x.acts.at, x.acts.len]) }
+pub fn Table.add_ask(mut t: Table, x: Ask) {
+    t.add(ASKS, [x.input, match x.how { .Same => 0, .Other => 1, .UpTo => 2, .From => 3, .Below => 4, .Above => 5, .Fired => 6 }, x.value.to_bits()])
+}
+pub fn Table.add_act(mut t: Table, x: Act) { t.add(ACTS, [match x.does { .Set => 0, .Flip => 1, .Tell => 2, .Bring => 3, .Drag => 4 }, if x.late { 1 } else { 0 }, x.what, x.value.to_bits()]) }
+pub fn Table.add_input(mut t: Table, x: Input) { t.add(INPUTS, [match x.kind { .Flag => 0, .Number => 1, .Trigger => 2 }, x.value.to_bits()]) }

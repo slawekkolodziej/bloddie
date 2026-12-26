@@ -1,0 +1,109 @@
+/**
+ * The state machines of .riv files, for the page: the names and events of those of .lottie files, see packages/player/src/worker/machine.ts.
+ * blood/states knows the rules, and all that moves is inside of it.
+ */
+import { Listen, type Clicked, type FromWorker, type MachineEvents, type Told } from '../../player/src/protocol.ts'
+import type { Animation } from '../../player/src/worker/animation.ts'
+import { Do, type Acting, type Engine } from './acting.ts'
+
+export type Machine = Awaited<ReturnType<typeof run>>
+
+/** What the pointer does, in the order of `interact.ts`, as blood/states has it. A click is a down and an up there. */
+const kinds = [4, 8, 16, 16, 2]
+
+const float = (bits: number) => new Float32Array(new Uint32Array([bits]).buffer)[0]!
+
+export function run(animation: Animation) {
+  const engine = animation.engine as unknown as Engine
+  const film = animation.handle as unknown as Acting
+  const { stateMachine } = animation.options
+  const { names } = film
+  let port: MessagePort | undefined
+  let page: FromWorker[] = []
+
+  const say = (name: string, detail: object) => {
+    if (!(animation.listens & Listen.Machine)) return
+    if (!page.length) queueMicrotask(() => (postMessage(page), (page = [])))
+    page.push([animation.id, `stateMachine${name}` as 'stateMachineStart', detail as MachineEvents['stateMachineStart']])
+  }
+  const complain = (error: string) => {
+    if (!(animation.listens & Listen.Machine)) console.warn(`bloddie: ${error}`)
+    say('Error', { error })
+  }
+  if (!names || (typeof stateMachine === 'string' && stateMachine !== names.name)) {
+    animation.options.stateMachine = null
+    return void complain(names ? `There is no state machine "${stateMachine}"` : 'This file has no state machine')
+  }
+  const { inputs, states, events } = names
+
+  /** Something happens to it, and it shows what comes of that with the next frame. */
+  const tell = (op: number, a = 0, b = 0) =>
+    animation.wake(() => {
+      engine.act(film, op, a, b)
+      animation.playing = true
+    })
+
+  const reach = (what: Told) => {
+    if (!port) {
+      const { port1, port2 } = new MessageChannel()
+      port = port1
+      port.onmessage = ({ data }: MessageEvent<Clicked | Error>) => {
+        if (data instanceof Error) complain(data.message)
+        else if (animation.machine === machine && !animation.failed && kinds[data[0]]) tell(Do.Pointer + kinds[data[0]]!, data[1], data[2])
+      }
+      postMessage([[animation.id, 'helper', ['interact', port2]]] satisfies FromWorker[], [port2])
+    }
+    port.postMessage(what)
+  }
+
+  film.hear = (said) => {
+    for (let i = 0; i < said.length; i += 4) {
+      const [kind, a, b, c] = said.subarray(i, i + 4) as unknown as [number, number, number, number]
+      if (kind === 2) say('Transition', { fromState: states[b] ?? '', toState: states[c] })
+      if (kind === 3) say('StateEntered', { state: states[b] })
+      if (kind === 4) say('StateExit', { state: states[b] })
+      if (kind === 5) {
+        const { url, target, ...event } = events[a]!
+        say('CustomEvent', event)
+        if (url) reach({ url, target: target!, allowed: animation.options.openUrls })
+      }
+      if (kind === 6) complain('The state machine went in circles and was stopped')
+      if (kind === 7) say('NumericInputValueChange', { inputName: inputs[a], oldValue: float(b), newValue: float(c) })
+      if (kind === 8) say('BooleanInputValueChange', { inputName: inputs[a], oldValue: !!b, newValue: !!c })
+      if (kind === 10) say('InputFired', { inputName: inputs[a] })
+    }
+  }
+
+  const machine = {
+    /** Takes what the page has sent. */
+    input() {
+      for (const [, , name, value] of animation.inputs.splice(0)) {
+        const i = inputs.indexOf(name)
+        const type = value === undefined ? 2 : typeof value === 'number' ? 1 : 0
+        if (i < 0 || typeof value === 'string' || engine.act(film, Do.Kind, i) !== type) complain(`There is no input "${name}" of that type`)
+        else tell(Do.Set, i, +(value ?? 1))
+      }
+    },
+    /** Nothing in it comes to an end that the page should hear of, and time stands still while nobody sees it. */
+    played: () => 0,
+    awaken() {},
+    close(ended?: boolean) {
+      animation.machine = undefined
+      film.hear = undefined
+      port?.postMessage(null)
+      port?.close()
+      if (!ended) return
+      engine.act(film, Do.Stop)
+      say('Stop', {})
+    },
+  }
+  animation.machine = machine as unknown as Animation['machine']
+  const calm = animation.wake(undefined, animation) && animation.options.reducedMotion !== 'ignore'
+  const cues = engine.act(film, Do.Start, +calm)
+  if (cues) reach({ cues })
+  say('Start', {})
+  animation.playing = true
+  animation.wake()
+  machine.input()
+  return machine
+}

@@ -1,0 +1,88 @@
+/// Lists for the compiler of blood/flat: paths in their own space, and notes of what they go through. See `dlist.PLAIN`.
+namespace prog
+
+priv fn note_from(out: dlist.List, at: u32) -> dlist.Op {
+    .PushClip { path: dlist.PathRef { verbs: dlist.Span { at, len: out.nums.len().to_u32() - at }, pts: dlist.Span { at: 0, len: 0 } }, rule: .NonZero, bounds: geom.NOWHERE }
+}
+
+/// The places that make up a matrix, from the outermost, unless there is anything else in it.
+priv fn Runner.chain(r: Runner, p: [u32], m: u32) -> Option<Vec<u32>> {
+    let all: Vec<u32> = []
+    let at = m
+    loop {
+        if r.makers.lookup(at) is .Some(i) { all.push(i); at = p[i + 2]; continue }
+        if r.mat(at) != geom.IDENTITY { return .None }
+        break
+    }
+    all.reverse()
+    .Some(all)
+}
+
+/// A drawing of what was added since `from`, inside of its notes: from the innermost, the line, its trim, and where it is.
+pub fn Runner.explain_draw(mut r: Runner, from: Mark, rule: dlist.FillRule, blend: u32, pen: Option<geom.Pen>, window: [f32], place: u32, mut out: dlist.List) {
+    if !dlist.PENS { return }
+    let path = since(out, from)
+    if path.pts.len == 0 { return }
+    let .Some(paint) = r.ink(geom.IDENTITY, mut out) else { rewind(mut out, from); return }
+    let at = out.nums.len().to_u32()
+    out.nums.push(dlist.NOTE_DRAW)
+    let m = r.mat(place)
+    for x in [m.a, m.b, m.c, m.d, m.tx, m.ty] { out.nums.push(x) }
+    // Which drawing it is, however many of the others there are right now.
+    out.nums.push(r.seat.to_f32())
+    if r.chain(r.code, place) is .Some(all) {
+        for i in all {
+            let v = r.code.view_of()[i.to_u64() + 1..i.to_u64() + 8]
+            for x in [v[0].to_f32(), 0.0, 0.0, r.f(v[2]), r.f(v[3]), r.f(v[5]), r.f(v[6]), r.f(v[4]) * (180.0 / std.f32.PI), 0.0, 0.0] { out.nums.push(x) }
+        }
+    } else { out.nums.push(-1.0) }
+    out.ops.push(note_from(out, at))
+    let depth: u32 = 1
+    if window.len > 0 {
+        let at = out.nums.len().to_u32()
+        for x in window { out.nums.push(x) }
+        out.ops.push(note_from(out, at))
+        depth += 1
+    }
+    if pen is .Some(q) {
+        let at = out.nums.len().to_u32()
+        let cap: f32 = match q.cap { .Butt => 0.0, .Round => 1.0, .Square => 2.0 }
+        let join: f32 = match q.join { .Miter => 0.0, .Round => 1.0, .Bevel => 2.0 }
+        for x in [q.width, cap, join, q.miter, r.shift] { out.nums.push(x) }
+        for x in r.dash { out.nums.push(x) }
+        out.ops.push(note_from(out, at))
+        depth += 1
+    }
+    out.ops.push(.Fill { path, rule, paint, blend: mode_of(blend), bounds: WHOLE })
+    for _ in 0..depth { out.ops.push(.PopClip) }
+}
+
+/// A line, or one for each contour where it is trimmed.
+pub fn Runner.explain_line(mut r: Runner, v: [u32], pen: geom.Pen, mut out: dlist.List) {
+    if !dlist.PENS { return }
+    r.dash = r.shapes[v[0]].dashes.clone()
+    r.shift = r.shapes[v[0]].shift
+    let .Some(t) = r.shapes[v[0]].trim else {
+        let from = mark(out)
+        out.path.append(r.shapes[v[0]].path, geom.IDENTITY)
+        r.explain_draw(from, .NonZero, v[5], .Some(pen), [], v[1], mut out)
+        return
+    }
+    r.dash.clear()
+    r.shift = 0.0
+    let total = if t.each { 0.0 } else { r.shapes[v[0]].path.length(mut r.work) }
+    let base: f32 = 0.0
+    let c = geom.Cursor {}
+    while r.shapes[v[0]].path.next_contour(mut c, mut r.work.contour) {
+        let len: f32 = 0.0
+        for s in r.work.contour.segs { len += s.length() }
+        if !(len > 0.0) { continue }
+        let all = if total > 0.0 { total } else { len }
+        let (s, e) = (geom.clamp(t.start, 0.0, 1.0), geom.clamp(t.end, 0.0, 1.0))
+        let from = mark(out)
+        out.path.push_contour(r.work.contour)
+        let about: [f32; 5] = [dlist.NOTE_TRIM, (geom.min(s, e) + t.offset) * all - base, (e - s).abs() * all, all, len]
+        r.explain_draw(from, .NonZero, v[5], .Some(pen), about, v[1], mut out)
+        if total > 0.0 { base += len }
+    }
+}

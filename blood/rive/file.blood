@@ -1,0 +1,141 @@
+/// A file as flat pools. What the reader promises: indices are valid or `NONE`, every node with a parent can be reached
+/// from its artboard without going around in circles, and the keys of a track are in order.
+namespace rive
+
+pub const NONE: u32 = 0xFFFF_FFFF
+
+@derive(Copy, Eq, Show)
+pub struct Span { pub at: u32, pub len: u32 }
+
+@derive(Copy, Eq, Show)
+pub enum Error {
+    NotRive
+    /// Of a major version that did not exist when this was written.
+    Newer
+    Damaged
+    Limits
+}
+
+/// Types by what the evaluator does with them. `Other` is everything that takes no part in the picture, or not yet.
+@derive(Copy, Eq, Show, std.EnumTag)
+@repr(u8)
+pub enum Class {
+    Other, Artboard, Node, Shape, Points, Rect, Ellipse, Triangle, Polygon, Star, Straight, Mirrored, Asymmetric, Detached, Clip
+    Fill, Stroke, Solid, Linear, Radial, Stop, Trim, DashPath, Dash, Rules, Target, Solo, Ease, ValueEase, Elastic
+    RootBone, Bone, Skin, Tendon, Weight, CubicWeight
+    // Constraints: to a place, an angle, a size, all three, a distance, along a path, and bones that reach for something.
+    Shift, Turn, Size, Same, Far, Follow, Reach
+}
+
+/// `type` is the number in the file. `first` and `next` are its first child and the next one of its parent, in the order of the file.
+@derive(Copy, Eq, Show)
+pub struct Node { pub type: u32, pub class: Class, pub up: u32, pub first: u32, pub next: u32, pub vals: u32 }
+
+/// `order` in `File.orders`: its nodes, parents before children. `start`: the machine that it begins with, counted from its first, or `NONE`.
+@derive(Copy, Eq, Show)
+pub struct Board { pub nodes: Span, pub order: Span, pub anims: Span, pub machines: Span, pub start: u32 }
+
+@derive(Copy, Eq, Show)
+@repr(u8)
+pub enum Loop { Once, Loop, PingPong }
+
+/// `start` and `end` in frames. `name` in `File.names`, as everywhere.
+@derive(Copy, Eq, Show)
+pub struct Anim { pub name: Span, pub fps: f32, pub start: f32, pub end: f32, pub speed: f32, pub loops: Loop, pub steps: bool, pub tracks: Span }
+
+/// Changes one value of a node.
+@derive(Copy, Eq, Show)
+pub struct Track { pub node: u32, pub slot: u32, pub blend: Mix, pub keys: Span }
+
+/// How two values become one. A `Call` has none: it fires its node, which is an event.
+@derive(Copy, Eq, Show)
+@repr(u8)
+pub enum Mix { Number, Color, Swap, Call }
+
+/// `ease` is the node with the curve to the next key, or `NONE`.
+@derive(Copy, Eq, Show)
+pub struct Key { pub t: f32, pub value: u32, pub hold: bool, pub ease: u32 }
+
+@derive(Copy, Eq, Show)
+@repr(u8)
+pub enum StateKind { Entry, Any, Exit, Anim, Line, Each }
+
+/// `anim` of `Anim`, and `input`, the one that a `Line` goes along, counted in the machine.
+@derive(Copy, Eq, Show)
+pub struct State { pub kind: StateKind, pub flags: u32, pub anim: u32, pub speed: f32, pub input: u32, pub parts: Span, pub links: Span, pub acts: Span }
+
+/// An animation of a blend, by `value` or by the input it has.
+@derive(Copy, Eq, Show)
+pub struct Part { pub anim: u32, pub value: f32, pub input: u32 }
+
+/// `ease` is a node, and `part` which one of a blend `exit` is for.
+@derive(Copy, Eq, Show)
+pub struct Link { pub to: u32, pub flags: u32, pub ms: u32, pub exit: u32, pub ease: u32, pub weight: u32, pub part: u32, pub asks: Span, pub acts: Span }
+
+/// `op` as in the file, or `FIRED` for a trigger.
+@derive(Copy, Eq, Show)
+pub struct Ask { pub input: u32, pub op: u32, pub value: f32 }
+pub const FIRED: u32 = 99
+
+/// `type` is the number in the file, `what` an input or a node, `value` as the type has it.
+@derive(Copy, Eq, Show)
+pub struct Act { pub type: u32, pub late: bool, pub what: u32, pub value: u32 }
+
+/// `hears`: a bit for each kind. `event`: a node.
+@derive(Copy, Eq, Show)
+pub struct Listener { pub target: u32, pub hears: u32, pub event: u32, pub acts: Span }
+
+/// `type` is the number in the file, `value` a float or 0 and 1.
+@derive(Copy, Eq, Show)
+pub struct Input { pub name: Span, pub type: u32, pub value: u32 }
+
+/// `strange`: the first type in it that nothing is known about, or 0.
+@derive(Copy, Eq, Show)
+pub struct Machine { pub name: Span, pub layers: Span, pub inputs: Span, pub listeners: Span, pub strange: u32 }
+
+/// Whatever is called something, and what it says: an event, or a property of one.
+@derive(Copy, Eq, Show)
+pub struct Tag { pub node: u32, pub name: Span, pub value: u32, pub text: Span }
+
+pub struct File {
+    pub boards: Vec<Board>
+    pub nodes: Vec<Node>
+    pub orders: Vec<u32>
+    /// What the numbers of each node are before anything moves, by the slots of `slots.blood`; floats as their bits.
+    pub vals: Vec<u32>
+    pub anims: Vec<Anim>
+    pub tracks: Vec<Track>
+    pub keys: Vec<Key>
+    pub machines: Vec<Machine>
+    /// The states of each layer.
+    pub layers: Vec<Span>
+    pub states: Vec<State>
+    pub parts: Vec<Part>
+    pub links: Vec<Link>
+    pub asks: Vec<Ask>
+    pub acts: Vec<Act>
+    pub inputs: Vec<Input>
+    pub listeners: Vec<Listener>
+    pub tags: Vec<Tag>
+    pub names: Vec<u8>
+    /// What the evaluator would leave out: an artboard, and the number of a type, or that of a property above `PROPERTY`.
+    pub lacks: Vec<(u32, u32)>
+    /// Rive's runtime plays a watermark before it.
+    pub marked: bool
+}
+pub const PROPERTY: u32 = 100_000
+
+pub fn File.empty() -> File {
+    File { boards: [], nodes: [], orders: [], vals: [], anims: [], tracks: [], keys: [], machines: [], layers: [], states: [], parts: [], links: [], asks: [], acts: [], inputs: [], listeners: [], tags: [], names: [], lacks: [], marked: false }
+}
+
+@inline pub fn File.has(f: File, node: u32, class: Class) -> bool { node < f.nodes.len() && f.nodes[node].class == class }
+
+/// What of an artboard is left out.
+pub fn File.missing(f: File, board: u32) -> Vec<u32> {
+    let all: Vec<u32> = []
+    for (b, what) in f.lacks { if b == board { all.push(what) } }
+    all.sort()
+    all.dedup()
+    all
+}

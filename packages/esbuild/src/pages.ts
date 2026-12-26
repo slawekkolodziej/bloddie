@@ -1,12 +1,12 @@
 /** `<bloddie-player src="./hero.json">` in the HTML that Bun bundles. */
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
-import { TAG } from '../../core/src/attributes.ts'
+import { isRivFile, TAG } from '../../core/src/attributes.ts'
 import type { Choices } from '../../core/src/choice.ts'
 import { fill, intoHead, mark, needsElement, type Page } from '../../core/src/pages.ts'
 import { codeOf, conflict, slashes, withPage, type Said } from '../../core/src/scripts.ts'
 import { rewrite, type Output } from './host.ts'
-import { APP, ELEMENT, type Pages, type Shared } from './plugin.ts'
+import { APP, ELEMENT, RIV_APP, type Pages, type Shared } from './plugin.ts'
 
 /**
  * Bun gives names to files at the very end, and puts them into images, but not into animations. So a page has a list of
@@ -16,7 +16,7 @@ const PLACE = /https:\/\/bloddie\.invalid\/(\d+);/g
 const LIST = /<template data-bloddie-files>([^]*?)<\/template>/
 const LATER = 'the server of Bun only does that for render="css"'
 
-const TYPES: Record<string, string> = { json: 'application/json', lottie: 'application/zip', svg: 'image/svg+xml', webp: 'image/webp', avif: 'image/avif', png: 'image/png', jpeg: 'image/jpeg' }
+const TYPES: Record<string, string> = { json: 'application/json', lottie: 'application/zip', rivb: 'application/x-rivb', svg: 'image/svg+xml', webp: 'image/webp', avif: 'image/avif', png: 'image/png', jpeg: 'image/jpeg' }
 /** Nobody waits for a download from their own machine. */
 const dataUrl = (name: string, data: Uint8Array | string) => `data:${TYPES[name.split('.').pop()!]};base64,${Buffer.from(data as string).toString('base64')}`
 
@@ -31,16 +31,18 @@ export function pages({ host, files, choices, report }: Shared): Pages {
       find: (src) => [src[0] === '/' ? join(root, src) : join(dirname(path), src), join(root, 'public', src)].find((path) => existsSync(path)),
       put: (name, data) => (serves ? dataUrl(name, data) : used ? put(files.add(name, data)) : ''),
       said: async () => withPage(scripts, slashes(relative(root, path)), html),
+      rivApp: RIV_APP,
       ...(used && { app: APP, part: (name: string) => put(files.part(name)) }),
     }
   }
 
   /** A server never knows all scripts of a page, so there the engine plays all that nobody wants as CSS. */
   const plain: Choices = {
-    ...choices, render: 'engine', warn: () => {}, tell: (path, it, no) => choices.tell(path, it, no),
+    ...choices, render: 'engine', warn: () => {}, tell: (path, it, no, how) => choices.tell(path, it, no, isRivFile(path) ? how : undefined),
     objection: (attributes, it, left) => (choices.forced(attributes) ? choices.objection(attributes, it, left) : LATER),
   }
-  const later: Said = { scripts: [], element: false, engine: [LATER], compiled: [] }
+  /** With a .riv file, as their player then is that of scripts, which Bun bundles. */
+  const later: Said = { scripts: [], element: false, engine: [LATER], compiled: [], rivs: [{ path: '' }] }
 
   return {
     async look(app) {
@@ -52,6 +54,7 @@ export function pages({ host, files, choices, report }: Shared): Pages {
         const problem = conflict(said)
         if (problem) throw new Error(problem)
         for (const { path, backend, colors } of said.compiled) choices.share(path, backend, colors, true)
+        said.rivs.forEach(choices.shareRiv)
         const page = pageOf(path, html, said)
         code.push(codeOf(await page.said()))
         const [marked] = await mark([html], page, choices)

@@ -1,0 +1,219 @@
+namespace rive_cli
+
+priv const USAGE: str = """
+    usage: rive_cli info FILE...                        a line of JSON for each
+           rive_cli sheet FILE BOARD CLIP OUT.png SIDE  16 moments
+           rive_cli frames FILE BOARD CLIP COUNT OUT WIDTH HEIGHT
+           rive_cli list FILE BOARD CLIP                the program
+           rive_cli film FILE BOARD CLIP OUT            as the file that packages/tiny plays
+           rive_cli still FILE BOARD CLIP               the first frame as SVG
+           rive_cli css FILE BOARD CLIP                 as elements and their styles
+           rive_cli parts FILE BOARD CLIP               what of the rasterizer it takes
+           rive_cli pace FILE BOARD CLIP SIDE           how long each step of a frame takes
+           rive_cli harm TIMES SEED FILE...             plays damaged ones
+           rive_cli pack FILE BOARD CLIP OUT            the same as bytes
+           rive_cli act FILE SCRIPT OUT WIDTH HEIGHT    plays its machine by a script, see act.blood
+           rive_cli hot FILE                            what a script can do to it
+             `machine` as CLIP is what its machine begins with, or for parts all that it can show
+           rive_cli table FILE OUT                      program and machine as bytes, for packages/rive
+    """
+
+pub struct Failure { pub message: str }
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock } {
+    provide { std.sys.Host } {
+        let failed = try { run(std.os.args())?; "" } catch { Failure { message } => message }
+        if failed.is_empty() { return 0 }
+        std.sys.Stdio.eprintln(failed)
+        1
+    }
+}
+
+priv fn number(s: str) -> u32 fails { Failure } { let x = std.num.parse_u64(s) catch { _ => fail Failure { message: "not a number: $s" } }; x.to_u32() }
+
+priv fn say(text: str) needs { std.sys.Stdio } fails { Failure } {
+    try { std.sys.Stdio.write_out(text)? } catch { std.sys.IoError { .. } => fail Failure { message: "cannot write" } }
+}
+
+priv fn open(path: str) -> rive.File needs { std.sys.Fs } fails { Failure } {
+    let data = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => fail Failure { message: "$path: cannot read" } }
+    try { rive.read(data)? } catch {
+        rive.Error.NotRive => fail Failure { message: "$path: no Rive file" },
+        rive.Error.Newer => fail Failure { message: "$path: newer" },
+        rive.Error.Damaged => fail Failure { message: "$path: damaged" },
+        rive.Error.Limits => fail Failure { message: "$path: too much" },
+    }
+}
+
+priv const NONE: u32 = 0xFFFF_FFFF
+
+/// Instead of the number of a clip.
+priv const ALL: u32 = 99999
+
+priv fn made(f: rive.File, board: u32, clip: u32, keep: bool) -> prog.Program fails { Failure } {
+    if board < f.boards.len() && clip == ALL {
+        let all: Vec<u32> = []
+        for i in 0..f.boards[board].anims.len { all.push(f.boards[board].anims.at + i) }
+        return try { rive.translate(f, board, all, keep)? } catch { rive.Unfit { reason } => fail Failure { message: reason } }
+    }
+    if board >= f.boards.len() || clip >= f.boards[board].anims.len { fail Failure { message: "no such animation" } }
+    try { rive.translate(f, board, [f.boards[board].anims.at + clip], keep)? } catch { rive.Unfit { reason } => fail Failure { message: reason } }
+}
+
+priv fn run(argv: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { Failure } {
+    if argv.len() < 2 { fail Failure { message: USAGE.clone() } }
+    let command = argv[0].clone()
+    if command == "info" {
+        for path in argv[1..] {
+            let line = try { info(open(path)?) } catch { Failure { message } => "{\"error\":\"$message\"}" }
+            say("$line\n")?
+        }
+        return
+    }
+    if command == "harm" && argv.len() > 3 {
+        let seed = number(argv[2])?.to_u64() + 1
+        for path in argv[3..] {
+            let data = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => fail Failure { message: "$path: cannot read" } }
+            say("$path ")?
+            let (read, loaded) = harm(data, number(argv[1])?, mut seed)
+            say("$read $loaded\n")?
+        }
+        return
+    }
+    if command == "act" && argv.len() == 6 { return act(open(argv[1])?, argv[2], argv[3], number(argv[4])?, number(argv[5])?)? }
+    if command == "hot" { return hot(open(argv[1])?)? }
+    if command == "table" && argv.len() == 3 {
+        let (p, t) = answering(open(argv[1])?)?
+        let (out, table) = (prog.write(p), states.write(t))
+        out.push(0)
+        for i in 0..4u32 { out.push(((table.len().to_u32() >> (i * 8)) & 255).to_u8()) }
+        out.append_copy(table)
+        let open = "{\"machine\":"
+        for i in 0..open.len() { out.push(open.byte(i)) }
+        out.append_copy(t.names)
+        out.push('}')
+        try { std.sys.Fs.write(argv[2], out)? } catch { std.sys.IoError { .. } => fail Failure { message: "cannot write" } }
+        return
+    }
+    if argv.len() < 4 { fail Failure { message: USAGE.clone() } }
+    let f = open(argv[1])?
+    let p = if argv[3] == "machine" { begun(f, command == "parts")? } else { made(f, number(argv[2])?, number(argv[3])?, command == "film")? }
+    if command == "film" && argv.len() == 5 {
+        let file = std.slice.to_vec(cut(try { rive_compile.film_of(p)? } catch { rive_compile.Unfit { reason } => fail Failure { message: reason } }))
+        try { std.sys.Fs.write(argv[4], file)? } catch { std.sys.IoError { .. } => fail Failure { message: "cannot write" } }
+        return
+    }
+    if command != "pack" {
+        let .Some(read) = prog.load(prog.write(p)) else { fail Failure { message: "what was written cannot be read" } }
+        p = move read
+    }
+    if command == "pack" && argv.len() == 5 {
+        try { std.sys.Fs.write(argv[4], prog.write(p))? } catch { std.sys.IoError { .. } => fail Failure { message: "cannot write" } }
+        return
+    }
+    if command == "still" { return say(try { rive_compile.still_of(p, p.clips[0].start)? } catch { rive_compile.Unfit { reason } => fail Failure { message: reason } })? }
+    if command == "parts" { return say(rive_compile.parts_of(p))? }
+    if command == "facts" { return say(rive_compile.facts_of(p, p))? }
+    if command == "pace" && argv.len() == 5 { return say(pace(p, number(argv[4])?))? }
+    if command == "css" { return say(try { rive_compile.css_of(p, "r", p.clips[0].start, p.clips[0].end)? } catch { rive_compile.Unfit { reason } => fail Failure { message: reason } })? }
+    if command == "list" { return say(prog.show(p))? }
+    if command == "sheet" && argv.len() == 6 { return sheet(p, argv[4], number(argv[5])?)? }
+    if command == "frames" && argv.len() == 8 { return frames(p, number(argv[4])?, argv[5], number(argv[6])?, number(argv[7])?)? }
+    fail Failure { message: USAGE.clone() }
+}
+
+/// Without its first line.
+priv fn cut(all: Vec<u8>) -> [u8] {
+    let i: u64 = 0
+    while i < all.len() && all[i] != 10 { i += 1 }
+    all.view_of()[i + 1..]
+}
+
+priv fn info(f: rive.File) -> str {
+    let s = "{\"boards\":["
+    for b in 0..f.boards.len().to_u32() {
+        let x = f.boards[b]
+        if b > 0 { s.push(",") }
+        let missing = f.missing(b)
+        s.push("{\"nodes\":${x.nodes.len},\"anims\":${x.anims.len},\"machines\":${x.machines.len},\"missing\":$missing,\"clips\":[")
+        for a in 0..x.anims.len {
+            if a > 0 { s.push(",") }
+            let t = f.anims[x.anims.at + a]
+            s.push("[${t.fps},${t.start},${t.end},${t.speed},\"${t.loops}\"]")
+        }
+        s.push("],\"program\":")
+        if x.anims.len == 0 { s.push("null") } else {
+            match (move try rive.translate(f, b, [x.anims.at], false)) {
+                .Ok(p) => s.push("{\"code\":${p.code.len()},\"regs\":${p.regs.len()},\"points\":${p.pool.pts.len()},\"channels\":${p.channels.len()},\"keys\":${p.keys.len()},\"width\":${p.width},\"height\":${p.height}}")
+                .Err(rive.Unfit { reason }) => s.push("\"$reason\"")
+            }
+        }
+        let m = f.first_machine(b)
+        if m != NONE {
+            match (move try rive.make(f, b, [], m, false)) {
+                .Ok((p, t)) => {
+                    let words = std.text.from_utf8(t.names) ?? "{}"
+                    if f.only_animation(m) is .Some(_) { s.push(",\"plain\":true") }
+                    s.push(",\"machine\":{\"layers\":${t.count(states.LAYERS)},\"states\":${t.count(states.STATES)},\"links\":${t.count(states.LINKS)},\"listeners\":${t.count(states.LISTENERS)},\"targets\":${t.count(states.TARGETS)},\"clips\":${p.clips.len()},\"fits\":${states.load(states.write(t), p) is .Some(_)},\"bytes\":${states.write(t).len()},\"names\":$words}")
+                }
+                .Err(rive.Unfit { reason }) => s.push(",\"machine\":\"$reason\"")
+            }
+        }
+        s.push("}")
+    }
+    s.push("]}")
+    s
+}
+
+priv struct Screen { r: prog.Runner, list: dlist.List, renderer: raster.Renderer, surface: raster.Surface }
+
+/// A moment of the first clip, `part` of the way through it, on nothing.
+priv fn draw(mut s: Screen, p: prog.Program, frame: f32, w: u32, h: u32) -> Vec<u8> {
+    // Exactly in the middle, as Rive does it: players round this to whole pixels.
+    let k = geom.min(w.to_f32() / p.width, h.to_f32() / p.height)
+    let view = geom.Mat { a: k, b: 0.0, c: 0.0, d: k, tx: (w.to_f32() - p.width * k) * 0.5, ty: (h.to_f32() - p.height * k) * 0.5 }
+    s.r.pose(p, 0, frame, 1.0)
+    s.r.run(p, view, w, h, mut s.list)
+    let px = std.Vec.zeroed_u8(w.to_u64() * h.to_u64() * 4)
+    let _ = s.renderer.render(mut s.surface, s.list, mut px, true)
+    px
+}
+
+priv fn screen(p: prog.Program) -> Screen { Screen { r: prog.Runner.new(p), list: dlist.List.new(), renderer: raster.Renderer.new(), surface: raster.Surface.new() } }
+
+/// `OUT-0.png` and so on, evenly over the clip.
+priv fn frames(p: prog.Program, count: u32, out: str, w: u32, h: u32) needs { std.sys.Fs } fails { Failure } {
+    let s = screen(p)
+    let c = p.clips[0]
+    for i in 0..count {
+        let px = draw(mut s, p, c.start + (c.end - c.start) * (i.to_f32() + 0.31) / count.to_f32(), w, h)
+        save("$out-$i.png", w, h, px)?
+    }
+}
+
+priv fn save(out: str, w: u32, h: u32, move pixels: Vec<u8>) needs { std.sys.Fs } fails { Failure } {
+    let png = image.png_encode(image.Image { w, h, pixels }) catch { e => fail Failure { message: "cannot encode ($e)" } }
+    try { std.sys.Fs.write(out, png)? } catch { std.sys.IoError { .. } => fail Failure { message: "$out: cannot write" } }
+}
+
+priv fn sheet(p: prog.Program, out: str, side: u32) needs { std.sys.Fs } fails { Failure } {
+    let k = side.to_f32() / geom.max(p.width, p.height)
+    let (w, h) = (geom.max((p.width * k).round(), 1.0).to_u32(), geom.max((p.height * k).round(), 1.0).to_u32())
+    let s = screen(p)
+    let c = p.clips[0]
+    let (all_w, all_h) = (w * 4, h * 4)
+    let all = std.Vec.zeroed_u8(all_w.to_u64() * all_h.to_u64() * 4)
+    for i in 0..16u32 {
+        let px = draw(mut s, p, c.start + (c.end - c.start) * i.to_f32() / 16.0, w, h)
+        for y in 0..h {
+            for x in 0..w {
+                let from = (y * w + x).to_u64() * 4
+                let to = ((i / 4 * h + y) * all_w + i % 4 * w + x).to_u64() * 4
+                let a = px[from + 3].to_u32()
+                for c in 0..3u64 { all[to + c] = ((px[from + c].to_u32() * a + 150 * (255 - a)) / 255).to_u8() }
+                all[to + 3] = 255
+            }
+        }
+    }
+    save(out, all_w, all_h, all)?
+}
