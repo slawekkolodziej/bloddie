@@ -13,11 +13,13 @@ const fits = ['contain', 'cover', 'fill', 'none', 'scale-down']
 const MAX_ROUNDS = 4
 
 /**
- * Measured with 30 small and 8 large canvases: the default context is the cheapest in Chrome, where a
- * CPU canvas costs 1.7 times as much in total, and makes no difference in Firefox. WebKit is the
- * exception: accelerated worker canvases crash WebKitGTK. ImageBitmaps are 3 to 10 times slower.
+ * Measured with 30 small and 8 large canvases: the default context is the cheapest in Chrome, where a CPU canvas costs
+ * 1.7 times as much in total, and makes no difference in Firefox. Safari copies the whole canvas twice after each frame.
+ * For a CPU canvas the processor does that: 33 frames a second with 6.5 megapixels on a Mac where the default gets 74.
+ * WebKitGTK and WPE are the exception: accelerated canvases of workers crash there. Their user agent may say Macintosh,
+ * but not the platform. ImageBitmaps are 3 to 10 times slower.
  */
-export const cpuCanvas = /AppleWebKit(?!.*Chrome)/.test(navigator.userAgent)
+export const cpuCanvas = /^Linux.*AppleWebKit(?!.*Chrome)/.test(navigator.platform + navigator.userAgent)
 
 /** What was drawn for this long and did not move can be sharp. */
 const STILL_MS = 500

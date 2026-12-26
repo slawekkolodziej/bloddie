@@ -300,6 +300,28 @@ are a little softer, at 0.5 everything is.
 Looked at and left out, since it would gain 1 to 2% for more than a kilobyte each: the first and last pixel of each row of a layer,
 to skip what is empty (blending layers is 3.7% of all time, clearing them 1.3%), and mattes with one byte per pixel (2.5%).
 
+## In Safari
+
+Safari 27.0.1 on the same Mac, 2026-12-26: 5 seconds of each after the first 2.5, one run. A canvas of `willReadFrequently` as the
+player had it until then, with its limits of 2 and 8.3 megapixels, and the default one. Frames per second, and in brackets how
+many of them stood longer or shorter than the one before. The worker's time is what our code takes, without what the browser
+does afterwards:
+
+| Display | File | Drawn at | `willReadFrequently`, 2 megapixels | All | Worker, ms | Default, all | Worker, ms |
+|---|---|---|---|---|---|---|---|
+| external, 75 Hz | `templafy` | 2560x2560 | 70 (13%) | 33 (49%) | 1.9 | 74 (1%) | 4.8 |
+| | `arc` | 2560x1752 | 73 (6%) | 49 (54%) | 1.7 | 75 (0%) | 4.8 |
+| | `truemeds` | 2560x1621 | 68 (17%) | 63 (35%) | 6.7 | 73 (5%) | 7.6 |
+| built in, 60 Hz | `templafy` | 2880x2880 | 57 (9%) | 55 (17%) | 2.1 | 60 (0%) | 5.9 |
+| | `arc` | 3481x2383 | 57 (10%) | 53 (25%) | 2.9 | 60 (0%) | 6.7 |
+
+- `truemeds` on the built-in display says nothing about the default canvas: a rule that was tried in the same build and is gone had
+  made it smaller.
+- After each frame WebKit copies the canvas twice, in full, and the worker waits (`OffscreenCanvas::commitToPlaceholderCanvas`, version
+  7625). With `willReadFrequently` both canvas and copies are in ordinary memory, and otherwise in memory of the GPU.
+- Nothing else in WebKit's source speaks against the default: no smaller limits for it on iOS, 5000 canvases of a page may be
+  of that kind and the others silently get ordinary memory, and when the GPU process is lost both kinds lose their pixels.
+
 ## On a phone
 
 `packages/demo/phone.ts` puts a page into a folder that measures the players on a real phone. Elsewhere "phone" means a
