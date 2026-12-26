@@ -138,8 +138,10 @@ priv fn composition(mut ev: Evaluator, mut comp: model.Comp, index: u32, width: 
     // between pixels still clips.
     let upright = scene.view.b == 0.0 && scene.view.c == 0.0
     let whole = holds(frame.inflate(SNAP), inner)
-    let needed = out.ops.len() > start && !covers(scene.view, width, height, scene.clip) && (ev.spilled || !upright || !whole)
-    ev.spilled = outer_spilled || (ev.spilled && !holds(scene.clip, pixels(frame)))
+    // One that hides nothing cuts nothing, so whoever is around it has to.
+    let open = covers(scene.view, width, height, scene.clip)
+    let needed = out.ops.len() > start && !open && (ev.spilled || !upright || !whole)
+    ev.spilled = outer_spilled || (ev.spilled && (open || !holds(scene.clip, pixels(frame))))
     if needed { clip_ops(mut out, start, quad, inner) }
 }
 

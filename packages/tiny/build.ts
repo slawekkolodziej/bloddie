@@ -27,7 +27,7 @@ const common = {
   outdir,
   logLevel: 'warning',
   // The plugin says where the files are. Bundlers must not look for those of the live player.
-  define: { 'import.meta.url': '""' },
+  define: { 'import.meta.url': '""', ENGINE: 'false' },
 } satisfies BuildOptions
 
 /** The player's own worker, with some of its files replaced by those here. */
@@ -39,16 +39,6 @@ const replace = (files: Record<string, string>): Plugin => ({
       return name && (importer.startsWith(player) || importer === here('test/draw.ts')) ? { path: here(`src/${name}`) } : undefined
     }),
 })
-/** What the page loads for things that no compiled file has: images are pixels already, and sound takes the engine. */
-const without: Plugin = {
-  name: 'without',
-  setup: (build) => {
-    build.onResolve({ filter: /^\.\/(svg|sound)\.js$/ }, ({ path }) => ({ path, namespace: 'without' }))
-    build.onLoad({ filter: /svg/, namespace: 'without' }, () => ({ contents: '' }))
-    // It may be asked for all the same. The report of the build says which files had some.
-    build.onLoad({ filter: /sound/, namespace: 'without' }, () => ({ contents: 'export class Sound { set() {} close() {} }' }))
-  },
-}
 /** For the pages, and with `test/draw.ts` for whoever wants to see single frames. */
 const worker = (name: string) => {
   const more = name.includes('images') ? '-images' : ''
@@ -57,7 +47,7 @@ const worker = (name: string) => {
 }
 
 await Promise.all([
-  build({ ...common, entryPoints: { page: 'src/page.ts' }, define: { ...common.define, 'globalThis.customElements': 'undefined', customElements: 'undefined' }, alias: { 'bloddie/element': `${player}/element.ts` }, plugins: [{ name: 'one file', setup: (b) => b.onResolve({ filter: /^\.\/index\.js$/ }, () => ({ path: `${player}/index.ts` })) }, without, replace({ 'download.ts': 'download.ts' })] }),
+  build({ ...common, entryPoints: { page: 'src/page.ts' }, define: { ...common.define, 'globalThis.customElements': 'undefined', customElements: 'undefined' }, alias: { 'bloddie/element': `${player}/element.ts` }, plugins: [{ name: 'one file', setup: (b) => b.onResolve({ filter: /^\.\/index\.js$/ }, () => ({ path: `${player}/index.ts` })) }, replace({ 'download.ts': 'download.ts' })] }),
   ...WORKERS.map(worker),
 ])
 if (!process.argv.includes('--js')) {
@@ -69,3 +59,5 @@ for (const name of ['page.js', ...WORKERS.map((name) => `${name}.js`), ...Object
   const data = readFileSync(resolve(outdir, name))
   console.log(`${name.padEnd(18)} ${data.length} bytes, ${gzipSync(data, { level: 9 }).length} gzip, ${brotliCompressSync(data).length} brotli`)
 }
+// Whatever the player learns that needs the engine has to fall out here: see `ENGINE` in packages/player/src/build.d.ts.
+if (gzipSync(readFileSync(resolve(outdir, 'page.js')), { level: 9 }).length > 5000) throw new Error('page.js is larger than 5000 bytes')
