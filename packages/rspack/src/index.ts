@@ -9,9 +9,9 @@ import { fileURLToPath } from 'node:url'
 import type { Compilation, Compiler, Module } from '@rspack/core'
 import { choices, type BloddieOptions } from '../../core/src/choice.ts'
 import { fill, intoHead, mark, needsElement, type Page } from '../../core/src/pages.ts'
-import { codeOf, compiledImport, conflict, follow, inline, slashes, withPage, type Said } from '../../core/src/scripts.ts'
+import { autoImport, codeOf, compiledImport, conflict, follow, inline, slashes, withPage, type Said } from '../../core/src/scripts.ts'
 import { isOurs, playerFolder } from '../../core/src/vite.ts'
-import { APP, SHOWN } from './app.ts'
+import { APP, AUTO, SHOWN } from './app.ts'
 import { nameOf } from './output.ts'
 
 export type { BloddieOptions, CssLimits } from '../../core/src/choice.ts'
@@ -80,7 +80,7 @@ export class BloddiePlugin {
     /** The files in the HTML of a page, by its first entry. */
     const shown = new Map<string, string[]>()
     options.module.rules.push({ test: /\.(json|lottie)$/, resourceQuery: /[?&]bloddie(&|$)/, type: 'javascript/auto', use: [{ loader, options: { choices: all, element } }] })
-    options.module.rules.push({ resourceQuery: new RegExp(`^\\${APP}$`), type: 'javascript/auto', use: [{ loader: app, options: { choices: all } }] })
+    options.module.rules.push({ resourceQuery: new RegExp(`^\\?(${APP.slice(1)}|${AUTO.slice(1)})$`), type: 'javascript/auto', use: [{ loader: app, options: { choices: all, element } }] })
     options.module.rules.push({ resourceQuery: new RegExp(`^\\${SHOWN}`), type: 'javascript/auto', use: [{ loader: app, options: { choices: all, shown } }] })
     // Whatever other rules say: inlined, the rarely needed parts of the worker would always be downloaded, a third larger.
     options.module.rules.push({ include: [player, own], dependency: 'url', type: 'asset/resource' })
@@ -101,6 +101,7 @@ export class BloddiePlugin {
       const { moduleGraph } = compilation
       const starts = names.flatMap((name) => compilation.entries.get(name)!.dependencies.flatMap((dependency) => moduleGraph.getModule(dependency) ?? []))
       const found = cache.get(key) ?? follow<Module>(starts, {
+        auto: all.auto.free,
         at: (module) => (module as { resource?: string }).resource ?? '',
         isOurs: (id) => isOurs(id, [own, player]),
         name: (path) => relative(context, path),
@@ -139,7 +140,7 @@ export class BloddiePlugin {
           if (!compilation.getAsset(file)) compilation.emitAsset(file, new compiler.webpack.sources.RawSource(Buffer.from(data as string)), { immutable: true, minimized: true, sourceFilename: name })
           return publicPath + file
         },
-        said: async () => withPage(await scripts(compilation, settings), template ? relative(context, template) : 'the page', html),
+        said: async () => withPage(all.auto.settled(await scripts(compilation, settings)), template ? relative(context, template) : 'the page', html),
         part(name) {
           const is = (path: string | undefined) => !!path && slashes(path).endsWith(`/dist/${name}`)
           // The worker is a chunk, as it was bundled once more.
@@ -157,6 +158,15 @@ export class BloddiePlugin {
       }
     }
 
+    /** All pages, before they are made. */
+    const sites = (compilation: Compilation) =>
+      [...pages().map(optionsOf), ...entries(compilation).map(({ settings }) => settings)].map((settings) => {
+        const template = templateOf(settings, context)
+        return { settings, html: typeof settings.templateContent === 'string' ? settings.templateContent : template && existsSync(template) ? readFileSync(template, 'utf8') : '' }
+      })
+    /** Says nothing yet. */
+    const quiet = { ...all, tell() {}, warn() {} }
+
     // Once the scripts are known, but in time for one more: the player, if a page needs it and does not bring it.
     // Webpack adds the scripts of HTML entries in this hook, too.
     compiler.hooks.finishMake.tapPromise({ name: NAME, stage: 100 }, async (compilation) => {
@@ -165,10 +175,15 @@ export class BloddiePlugin {
       shown.clear()
       const compiled: Said['compiled'] = []
       const code: string[] = []
-      if ([...compilation.modules].some((module) => compiledImport((module as { resource?: string }).resource ?? ''))) {
+      const bringing = [...compilation.modules].flatMap((module) => (module as { resource?: string }).resource ?? [])
+      all.auto.start()
+      if (bringing.some((it) => compiledImport(it) || autoImport(it))) {
         // By entry, as Rspack also keeps modules that nobody imports any more.
-        for (const name of compilation.entries.keys()) {
-          const said = await scripts(compilation, { chunks: [name] })
+        const saids = await Promise.all([...compilation.entries.keys()].map((name) => scripts(compilation, { chunks: [name] })))
+        // What tags need counts for the imports next to them, too.
+        if (saids.some(({ auto }) => auto.length)) for (const { html, settings } of sites(compilation)) await mark([html], pageOf(compilation, html, settings, ''), quiet)
+        await all.auto.decide(saids, production)
+        for (const said of saids.map(all.auto.settled)) {
           const problem = conflict(said)
           if (problem) throw new Error(problem)
           compiled.push(...said.compiled)
@@ -178,20 +193,22 @@ export class BloddiePlugin {
       // Some may be gone since the last time.
       all.shared.clear()
       for (const { path, backend, colors } of compiled) all.share(path, backend, colors, true)
-      for (const settings of [...pages().map(optionsOf), ...entries(compilation).map(({ settings }) => settings)]) {
-        const template = templateOf(settings, context)
-        const html = typeof settings.templateContent === 'string' ? settings.templateContent : template && existsSync(template) ? readFileSync(template, 'utf8') : ''
+      for (const { html, settings } of sites(compilation)) {
         code.push(inline(html))
         const found = new Set<string>()
-        const [marked] = await mark([html], pageOf(compilation, html, settings, '', found), { ...all, tell() {}, warn() {} })
-        if (needsElement(marked!) && !(await scripts(compilation, settings)).element) needed = true
+        const [marked] = await mark([html], pageOf(compilation, html, settings, '', found), quiet)
+        if (needsElement(marked!) && !all.auto.settled(await scripts(compilation, settings)).element) needed = true
         const [name] = namesOf(compilation, settings)
         if (found.size && name) shown.set(name, [...(shown.get(name) ?? []), ...found])
       }
       if (compiled.length) {
         // In development the next edit may bring another one.
         await all.settle(code.join('\n'), !production)
-        const start = [...compilation.modules].find((module) => (module as { resource?: string }).resource?.endsWith(APP))
+        await again(APP)
+      }
+      await again(AUTO)
+      async function again(query: string) {
+        const start = [...compilation.modules].find((module) => (module as { resource?: string }).resource?.endsWith(query))
         if (start) await new Promise<void>((done, fail) => compilation.rebuildModule(start, (error) => (error ? fail(error) : done())))
       }
       const add = (request: string, name: string) =>
@@ -210,7 +227,7 @@ export class BloddiePlugin {
         if (!/<bloddie-player\b/.test(html)) return html
         const page = pageOf(compilation, html, settings, publicPath)
         let [marked = ''] = await mark([html], page, all)
-        if (needsElement(marked) && !(await scripts(compilation, settings)).element) {
+        if (needsElement(marked) && !all.auto.settled(await scripts(compilation, settings)).element) {
           if (!files().length) {
             compilation.warnings.push(new compiler.webpack.WebpackError(`${NAME}: ${name} has a <bloddie-player> that is not in its template. Add \`import 'bloddie/element'\` to its scripts.`))
           }

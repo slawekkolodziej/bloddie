@@ -72,6 +72,7 @@ export function autos({ render, name, get, open, letter }: Tools) {
       for (const [i, { path }] of all.entries()) letter(path, (files[i]!.fonts ?? []).filter(({ path }) => !made.why || !path))
       return !made.why
     },
+    decided: () => !!decided,
     /** Why the engine plays them, once that is decided. */
     why: () => decided?.why,
     /** The same scripts with the answer in place of the question. */
