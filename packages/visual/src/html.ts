@@ -51,7 +51,7 @@ img { display: block; width: 200px; background: repeating-conic-gradient(#bbb 0 
 <main></main>
 <script>
 const results = [/*DATA*/].flat()
-const COLUMNS = ["engine", "lottie-svg", "lottie-canvas", "skottie"]
+const COLUMNS = ["engine", ...["lottie-svg", "lottie-canvas", "skottie"].flatMap((name) => [name, name + " exact"])]
 const PAGE_SIZE = 100
 const $ = (id) => document.getElementById(id)
 const el = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e }
@@ -84,7 +84,7 @@ function article(r) {
     el("h2", {}, el("span", { className: "verdict " + r.verdict, textContent: r.verdict }), r.path + "  " + r.score + (r.contested ? "  (oracles disagree)" : "")),
     ...lines.map((textContent) => el("div", { className: "meta", textContent })),
     ...($("all").checked ? r.frames : [worst]).filter(Boolean).map((f) => el("div", { className: "row" },
-      ...COLUMNS.filter((c) => f.images[c]).map((c) => figure(c, f.images[c], r.oracles[c]?.judge === false ? "(not a judge)" : "")),
+      ...COLUMNS.filter((c) => f.images[c]).map((c) => figure(c, f.images[c], r.oracles[c.replace(" exact", "")]?.judge === false ? "(not a judge)" : "")),
       ...(f.heatmap ? [figure("difference", f.heatmap, "frame " + f.frame + ", " + f.score)] : [el("span", { className: "meta", textContent: "frame " + f.frame })]))))
 }
 function show(limit = PAGE_SIZE) {

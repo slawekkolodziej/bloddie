@@ -4,7 +4,6 @@ import type { AddressInfo } from "node:net"
 import { stripTypeScriptTypes } from "node:module"
 import { extname, join, normalize, sep } from "node:path"
 import { gzipSync } from "node:zlib"
-import { isFile } from "./paths.ts"
 
 const TYPES: Record<string, string> = {
   ".html": "text/html", ".ts": "text/javascript", ".js": "text/javascript", ".mjs": "text/javascript", ".json": "application/json",
@@ -56,7 +55,8 @@ export async function serveStatic(
     const mount = Object.keys(mounts).find((m) => path.startsWith(m))
     const file = mount && normalize(join(mounts[mount], path.slice(mount.length)))
     const inside = path === mount || file?.startsWith(join(mounts[mount!], sep))
-    if (!file || !inside || !isFile(file)) {
+    const stat = inside ? lookAt(file!) : undefined
+    if (!file || !stat?.isFile()) {
       response.writeHead(404).end()
       return
     }
@@ -73,4 +73,13 @@ export async function serveStatic(
   })
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
   return { origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, sent, close: () => server.close() }
+}
+
+/** Nothing for names that no file can have, such as a whole `data:` URL behind a folder. */
+function lookAt(file: string) {
+  try {
+    return statSync(file, { throwIfNoEntry: false })
+  } catch {
+    return undefined
+  }
 }
