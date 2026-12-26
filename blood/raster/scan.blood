@@ -4,13 +4,19 @@
 /// that finds the next change is Blend2D's idea.
 namespace raster
 
-/// Rough nanoseconds one frame may take. Whatever does not fit is left out; only hostile files get
-/// here.
-priv const MAX_WORK: u64 = 3_000_000_000
+/// Rough nanoseconds one frame may take, for each of its pixels and on top of that. What does not fit is left out.
+/// The dearest of 8,278 real files takes 745, the one after it 198.
+priv const WORK_PER_PIXEL: u64 = 1500
+priv const WORK: u64 = 20_000_000
+/// So many times less from then on, since such a file would hold up all others again and again.
+priv const STRAIN: u32 = 4
 
 priv struct Scanner {
     /// Spent so far in this frame, on everything and not just scanning.
     priv work: u64
+    /// How much it may be, and whether it would have been more.
+    priv most: u64
+    priv over: bool
     priv edges: Edges
     /// Edges crossing the current row, copied out so that a row reads memory in order.
     priv active: Vec<Edge>
@@ -29,7 +35,7 @@ priv struct Scanner {
 priv struct Span { priv from: u64, priv to: u64, priv cov: u32 }
 
 priv fn new_scanner() -> Scanner {
-    Scanner { work: 0, edges: new_edges(), active: [], delta: [], touched: [], left: 0, spans: [], count: 0 }
+    Scanner { work: 0, most: 0, over: false, edges: new_edges(), active: [], delta: [], touched: [], left: 0, spans: [], count: 0 }
 }
 
 /// Prepares to scan a path inside `area`, or nothing if that would take too long. Rows
@@ -44,8 +50,18 @@ priv fn start_scan(mut s: Scanner, path: geom.Path, at: dlist.PathRef, area: Are
     s.left = 0
     load_path(mut s.edges, path, at, area)
     s.work += at.verbs.len.to_u64() * 20 + area_height(area)
-    let cost = s.edges.crossings * 8
-    if s.work + cost > MAX_WORK { s.edges.bottom = 0 } else { s.work += cost }
+    if !can_work(mut s, s.edges.crossings * 8) { s.edges.bottom = 0 }
+}
+
+/// Books work about to be done, or answers false if it would be too much.
+@overflow(wrap)
+priv fn can_work(mut s: Scanner, work: u64) -> bool {
+    if s.work + work > s.most {
+        s.over = true
+        return false
+    }
+    s.work += work
+    true
 }
 
 /// Adds up everything crossing row `y`. Returns the winding entering at the left border.

@@ -263,6 +263,7 @@ priv fn shots_of(mut j: Job, first: f32, last: f32, beyond: u32, mut used: Vec<b
         }
         frame += 1.0
     }
+    if shared.evaluator.over { fail sheets.Unfit { reason: OVER } }
     if shared.evaluator.lacking(0) is .Some(_) { fail sheets.Unfit { reason: LATE } }
     if shots.len() < 4 { fail sheets.Unfit { reason: "it does not move" } }
     shots

@@ -248,6 +248,7 @@ priv fn scene_of(all: model.Comp, known: Vec<f32>, care: Care, mut work: f32, mu
         stage.size() <= MOST_BYTES
     }
     if !fits { fail flat.Unfit { reason: "it is too large to compare all frames" } }
+    if ev.over { fail flat.Unfit { reason: OVER } }
     if ev.lacking(0) is .Some(_) { fail flat.Unfit { reason: LATE } }
     flat.compile(comp, move stage, comp.out_point)?
 }

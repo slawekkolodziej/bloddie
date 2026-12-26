@@ -10,6 +10,9 @@ pub struct Evaluator {
     priv lent: Vec<u32>
     /// Identifies one visit of one composition's layer list; see [[World]].
     priv visit: u64
+    /// Not all of a frame was drawn, since it would have taken too long. The next get less time, until whoever
+    /// draws something else resets this.
+    pub over: bool
     /// Something drawn since this was last cleared crossed its clip.
     priv spilled: bool
 
@@ -60,8 +63,11 @@ priv struct Scene {
 }
 
 /// The work of a frame, counted in points: each one that is made, copied or drawn is one. Nested precomps, repeaters,
-/// strokes and dashes multiply, so a tiny file could ask for hours of drawing and more memory than there is.
+/// strokes and dashes multiply, so a tiny file could ask for hours of drawing and more memory than there is. The dearest of
+/// 8,278 real files takes 783,456.
 priv const BUDGET: u64 = 4_000_000
+/// So many times less once a frame was too much, since such a file would hold up all others again and again.
+priv const STRAIN: u64 = 16
 /// What a layer and what a draw cost, however little is in them.
 priv const PER_LAYER: u64 = 32
 priv const PER_DRAW: u64 = 16
@@ -70,7 +76,7 @@ priv const MAX_DEPTH: u32 = 32
 
 pub fn Evaluator.new() -> Evaluator {
     Evaluator {
-        worlds: [], chain: [], lent: [], visit: 0, spilled: false
+        worlds: [], chain: [], lent: [], visit: 0, over: false, spilled: false
         geo: geom.Path.new(), items: [], draws: [], uses: [], cuts: [], trail: [], trails: []
         src: geom.Path.new(), dst: geom.Path.new(), next: geom.Path.new(), work: geom.Scratch.new()
         memo: new_memo(), ramp: [], pattern: [], modules: dlist.ALL_MODULES, letters: [], script: expr.Script.new()
@@ -80,7 +86,7 @@ pub fn Evaluator.new() -> Evaluator {
 /// Replaces `out` with `comp` at `frame`. `view` maps composition units to device pixels.
 pub fn Evaluator.frame(mut ev: Evaluator, mut comp: model.Comp, frame: f32, view: geom.Mat, width: u32, height: u32, mut out: dlist.List) {
     out.begin(width, height)
-    ev.work.room = BUDGET
+    ev.work.room = if ev.over { BUDGET / STRAIN } else { BUDGET }
     ev.spilled = false
     ev.worlds.reserve(comp.layers.len())
     while ev.worlds.len() < comp.layers.len() { ev.worlds.push(World { visit: 0, space: FLAT }) }
@@ -89,6 +95,7 @@ pub fn Evaluator.frame(mut ev: Evaluator, mut comp: model.Comp, frame: f32, view
     let clip = if is_plain(ev) { WHOLE } else if is_beyond(ev) { canvas.inflate(FAR) } else { canvas }
     let scene = Scene { view, clip, t: frame, depth: 0, visit: 0, camera: .None }
     composition(mut ev, mut comp, 0, comp.width, comp.height, scene, mut out)
+    ev.over = ev.over || ev.work.room == 0
 }
 
 @inline

@@ -19,7 +19,11 @@ priv fn apply_rare(mut ev: Evaluator, mut c: Chain, i: u64, a: Args, mut comp: m
     let on = r.intersect(c.clip)
     // The compiler sees everything as endless, and has the time.
     let cost = if on.is_empty() || is_plain(ev) { 100 } else { (geom.min((on.x1 - on.x0) * (on.y1 - on.y0), 1e9) / 16.0).to_u64() + 100 }
-    let idle = is_idle(key, a) || cost > ev.work.room
+    let idle = is_idle(key, a)
+    if cost > ev.work.room {
+        idle = true
+        ev.over = true
+    }
     if !idle { ev.work.room -= cost }
     if idle {
         // It asked for more than the clip like all of them. What came may have to go again.

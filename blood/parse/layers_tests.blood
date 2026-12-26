@@ -78,6 +78,13 @@ test "solid colors in short and long form" {
     assert hex_color("#1a2") == 0x11AA22 && hex_color("00ff00ff") == 0x00FF00 && hex_color("red") == 0 && hex_color("") == 0
 }
 
+test "solid colors can be transparent" {
+    for c in ["transparent", "#0000", "#00000000"] { assert hex_color(c) == 0xFF00_0000 }
+    assert hex_color("#ffffff00") == 0xFFFF_FFFF && hex_color("#00ffff80") == 0x7F00_FFFF && hex_color("#1a28") == 0x7711_AA22
+    // Black, like everything that is not a color.
+    for c in ["#1980000", "#000000.028f5c3", "#ffffffffff"] { assert hex_color(c) == 0 }
+}
+
 test "masks read their modes, and hasMask can turn them off" {
     let masks = "\"masksProperties\":[{\"mode\":\"s\",\"inv\":true,\"x\":{\"k\":3},\"f\":{\"k\":[1,2]},\"pt\":{\"k\":$SQUARE}},{\"mode\":\"n\"}]"
     let c = with_layers("{\"ty\":3,\"hasMask\":true,$masks},{\"ty\":3,\"hasMask\":false,$masks}", "")?.comp

@@ -32,6 +32,8 @@ pub struct Surface {
     priv height: u32
     priv images: Images
     priv backdrop: Backdrop
+    /// Not all of it was drawn, now or before: it would have taken too long.
+    pub over: bool
 }
 
 /// The rectangle of pixels a render changed. Empty (`w == 0`) when it changed none.
@@ -40,7 +42,7 @@ pub struct Damage { pub x: u32, pub y: u32, pub w: u32, pub h: u32 }
 
 @inline pub fn Damage.is_empty(d: Damage) -> bool { d.w == 0 }
 
-pub fn Surface.new() -> Surface { Surface { marks: [], width: 0, height: 0, images: Images { list: [], stencils: [] }, backdrop: no_backdrop() } }
+pub fn Surface.new() -> Surface { Surface { marks: [], width: 0, height: 0, images: Images { list: [], stencils: [] }, backdrop: no_backdrop(), over: false } }
 
 /// Stores or replaces a decoded image, `width * height` pixels of straight RGBA8, for `Op.Image`
 /// with the same id. The next render redraws everything. Ignored if a side is zero or above 16384
@@ -150,7 +152,10 @@ priv fn each_row(mut px: [u8], canvas: Area, area: Area, job: RowJob) {
 /// Draws anew what lies in `Renderer.parts`, and answers what is around all of them. The host presents that in
 /// one go: in Chrome, a `putImageData` for each part gained nothing, even where it was a third of the area.
 priv fn draw_parts(mut r: Renderer, mut s: Surface, list: dlist.List, mut px: [u8], canvas: Area, kept: u64) -> Area {
+    let most = WORK + area_pixels(canvas) * WORK_PER_PIXEL
+    r.scratch.scan.most = if s.over { most >> STRAIN } else { most }
     r.scratch.scan.work = 0
+    r.scratch.scan.over = s.over
     let area = NO_AREA
     for part in r.parts {
         area = area_union(area, part)
@@ -173,6 +178,7 @@ priv fn draw_parts(mut r: Renderer, mut s: Surface, list: dlist.List, mut px: [u
         let _ = replay(mut r.scratch, list, s.images, from, clip, mut px, canvas, mut touched)
         if base == NO_OP { each_row(mut px, canvas, touched, .Finish) }
     }
+    s.over = r.scratch.scan.over
     area
 }
 

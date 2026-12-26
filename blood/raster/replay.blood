@@ -42,8 +42,11 @@ priv fn usable(s: Scratch, b: dlist.Blend) -> dlist.Blend { if dlist.has(s.modul
 /// Books work about to be done and bytes to be held along with it, or answers false.
 @overflow(wrap)
 priv fn reserve_work(mut s: Scratch, work: u64, bytes: u64) -> bool {
-    if s.scan.work + work > MAX_WORK || s.held + bytes > MAX_HELD { return false }
-    s.scan.work += work
+    if s.held + bytes > MAX_HELD {
+        s.scan.over = true
+        return false
+    }
+    if !can_work(mut s.scan, work) { return false }
     s.held += bytes
     true
 }
@@ -186,7 +189,7 @@ priv fn run_fx(
     let left = fx.len
     for f in run_of(list.fx, fx) {
         left -= 1
-        if !reserve_work(mut s, area_pixels(l.area) * 4, 0) { return false }
+        if !reserve_work(mut s, area_pixels(l.area) * if f is .Warp { kind: .Rare, .. } { 64 } else { 4 }, 0) { return false }
         if f is .Warp { kind, m } {
             if dlist.has(s.modules, dlist.WARP) {
                 apply_warp(mut l, Layer { px: [], area: NO_AREA, touched: NO_AREA }, mut s.fx, kind, list.nums, m, area_spread(bounds, spread))
@@ -257,7 +260,8 @@ priv fn open_layer(mut s: Scratch, area: Area) -> Layer {
 priv fn close_layer(mut s: Scratch, move l: Layer) {
     clear_area(mut l, l.touched)
     let Layer { px, .. } = move l
-    s.spare.push(move px)
+    // One that was refused has none. Kept, it would become another large one.
+    if px.len() > 0 { s.spare.push(move px) }
 }
 
 /// Resolves the paint of a shape inside `bounds`, building its color ramp.

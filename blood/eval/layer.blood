@@ -133,13 +133,13 @@ priv fn picture(mut ev: Evaluator, comp: model.Comp, index: u32, m: geom.Mat, cl
     emit(mut out, .Image { image: index, mat: m, alpha: 1.0, blend: .Normal, bounds })
 }
 
-/// `0xRRGGBB`.
+/// `0xRRGGBB`, or with how transparent it is before that.
 priv fn rgb(c: u32) -> dlist.Color {
     dlist.Color {
         r: ((c >> 16) & 255).to_f32() / 255.0
         g: ((c >> 8) & 255).to_f32() / 255.0
         b: (c & 255).to_f32() / 255.0
-        a: 1.0
+        a: 1.0 - (c >> 24).to_f32() / 255.0
     }
 }
 
