@@ -1,9 +1,9 @@
-# bloddie/rspack and bloddie/rsbuild
+# bloddie/rspack
 
 An Rspack plugin that puts Lottie animations into the page when it is built: as elements that only CSS moves, without any
 script, or compiled into small files for a player without an engine. What allows neither is played by [bloddie](../player). All that has a player has a
-picture of the first frame in the page from the start. It does what [bloddie/vite](../vite) does, whose README has all attributes and options. Also runs in webpack 5, and Rsbuild has
-a plugin of its own. For Rspack and Rsbuild from 1.4 on, and webpack from 5.61 on.
+picture of the first frame in the page from the start. It does what [bloddie/vite](../vite) does, whose README has all attributes and options. Also runs in Rsbuild, which is
+made of Rspack, and in webpack 5. For Rspack and Rsbuild from 1.4 on, and webpack from 5.61 on.
 
 ```js
 // rspack.config.js
@@ -15,9 +15,9 @@ export default { plugins: [new rspack.HtmlRspackPlugin({ template: './index.html
 
 ```js
 // rsbuild.config.js
-import { pluginBloddie } from 'bloddie/rsbuild'
+import { BloddiePlugin } from 'bloddie/rspack'
 
-export default { html: { template: './index.html' }, plugins: [pluginBloddie()] }
+export default { html: { template: './index.html' }, tools: { rspack: { plugins: [new BloddiePlugin()] } } }
 ```
 
 ```html
@@ -43,7 +43,7 @@ A tag that a template only makes when it runs, say with a loop in EJS, is found 
 ## Images
 
 PNG and JPEG images in animations get smaller in the build, mostly by two thirds: see [bloddie/vite](../vite#images), and
-`new BloddiePlugin({ images: false })` or `pluginBloddie({ images: false })` if they should stay.
+`new BloddiePlugin({ images: false })` if they should stay.
 
 ## React, Vue, Svelte and other scripts
 

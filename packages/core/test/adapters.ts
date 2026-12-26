@@ -175,15 +175,14 @@ function rsbuild(pages: Pages = cases, folder = 'rsbuild'): Adapter {
   for (const [page, it] of Object.entries(pages)) write(`${page}.html`, html(it))
   const start = async (hot?: boolean): Promise<any> => {
     const { createRsbuild } = await load('rspack', '@rsbuild/core')
-    const { pluginBloddie } = await import('bloddie/rsbuild')
+    const { BloddiePlugin } = await import('bloddie/rspack')
     return createRsbuild({
       cwd: root,
       rsbuildConfig: {
-        plugins: [pluginBloddie()],
         source: { entry: entries(root, pages) },
         html: { template: ({ entryName }: { entryName: string }) => `./${entryName}.html` },
         output: { dataUriLimit: INLINE }, server: { host: '127.0.0.1', port: 4300 + (process.pid % 90) }, dev: { hmr: !!hot, liveReload: !!hot, watchFiles: [] },
-        tools: { rspack: { watchOptions: hot ? { poll: 100 } : { ignored: /./ } } },
+        tools: { rspack: { plugins: [new BloddiePlugin()], watchOptions: hot ? { poll: 100 } : { ignored: /./ } } },
       },
     })
   }

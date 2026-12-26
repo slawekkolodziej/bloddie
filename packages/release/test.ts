@@ -66,7 +66,7 @@ const projects: Record<string, Project> = {
   },
   rsbuild: {
     packages: ['@rsbuild/core@2.3.10'], build: ['rsbuild', 'build'], dev: ['rsbuild', 'dev', '--host', '127.0.0.1'], out: 'dist', shows: TAGGED,
-    files: { 'index.html': page(TAGS), 'main.js': MAIN, 'rsbuild.config.mjs': `import { pluginBloddie } from 'bloddie/rsbuild'\nexport default { html: { template: './index.html' }, source: { entry: { index: './main.js' } }, plugins: [pluginBloddie()] }\n` },
+    files: { 'index.html': page(TAGS), 'main.js': MAIN, 'rsbuild.config.mjs': `import { BloddiePlugin } from 'bloddie/rspack'\nexport default { html: { template: './index.html' }, source: { entry: { index: './main.js' } }, tools: { rspack: { plugins: [new BloddiePlugin()] } } }\n` },
   },
   rspack: {
     packages: ['@rspack/core@2.3.7', '@rspack/cli@2.3.7'], build: ['rspack', 'build'], out: 'dist', shows: TAGGED,
