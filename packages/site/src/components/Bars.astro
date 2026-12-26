@@ -10,7 +10,7 @@ const most = Astro.props.most ?? Math.max(...rows.map((row) => row.value))
     {rows.map(({ name, value, ours, note }) => (
       <tr class:list={[ours && 'ours']}>
         <th scope="row">{name}{note && <small>{note}</small>}</th>
-        <td><span class="bar" style={`--w:${Math.round((value / most) * 1000) / 10}%`}></span><b>{value.toFixed(digits)}</b></td>
+        <td><span class="bar" style={`--w:${Math.round((value / most) * 1000) / 10}%`}></span><b>{value || digits ? value.toFixed(digits) : '< 1'}</b></td>
       </tr>
     ))}
   </tbody>

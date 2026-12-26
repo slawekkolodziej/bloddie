@@ -122,7 +122,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
     <section aria-labelledby="vital">
       <div class="about">
         <h2 id="vital">vital signs</h2>
-        <p>A small animation keeps the main thread busy for <em>{cost.raster.busy} ms</em> per second. With <span class="whole">lottie-web</span> it is {cost.lottie.busy} ms.</p>
+        <p>A small animation keeps the main thread busy for <em>{cost.raster.busy || 'less than 1'} ms</em> per second. With <span class="whole">lottie-web</span> it is {cost.lottie.busy} ms.</p>
         <p>If CSS can play it, the page is {times(cost.light.kb, css.kb)}× smaller than with <span class="whole">lottie-web</span> light.</p>
         <p>We also show where we lose.</p>
       </div>
