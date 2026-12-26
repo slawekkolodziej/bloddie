@@ -22,6 +22,9 @@ Each result is kept for its frame. An expression that read nothing that moves is
 Values are 8 bytes. Lists, texts and scopes go to the end of shared pools, which are cut back after each
 evaluation, so there is no garbage collector and nothing is allocated once warm.
 
+A class is a function that is called at once. Functions, classes and what `new` makes have their members in records, and a
+record may inherit from another. A text style is a list of its parts, and a method makes another list.
+
 ## Limits
 
 | What | Limit |
@@ -37,14 +40,21 @@ expressions that are left keep their keyframes in that frame.
 
 ## What it knows
 
-- **Language**: `var`, `let`, `const`, functions, arrow functions, closures, all operators, `if`, `for`, `while`, `do`,
-  `switch`, `try`, `throw`, lists, records, and the methods of `Math`, strings, arrays and numbers that expressions use.
+- **Language**: that of After Effects' JavaScript engine: variables, functions and arrow functions with defaults and rest
+  parameters, closures, `this`, all operators, all loops, `switch`, `try`, `throw`, lists, records, getters and setters,
+  template strings, destructuring, spread, and classes with fields, static members and `extends`. Besides that, the methods
+  of `Math`, `Object`, strings, arrays and numbers that expressions use.
 - **Objects**: what lottie-web's interfaces have (compositions, layers, transforms, effects, masks, texts, shape
   groups and paths), by name, number, match name or member. Besides those: `sourceRectAtTime`, `key`, `nearestKey`,
   `smooth`, `loopIn` and `loopOut` with their durations, `wiggle`, `noise`, `toComp` and its relatives, `createPath`.
-- **Not supported**: `for...in`, `for...of`, classes, template strings, destructuring, spread, regular expressions beyond
-  plain characters, `?` and flags, `eval` of anything but a chain of members, text styles, gradient stops, layers in 3D
-  (`toComp` and the like ignore depth), and one value per character (`textIndex` is always 1).
+- **Text styles**: `sourceText.style`, `createStyle` and `getStyleAt`, their setters and what they can be asked. What an
+  expression on a text comes to is drawn: size, font, colors, fill and stroke, tracking, leading, baseline, capitals,
+  justification and direction. A font that only an expression names (`setFont('Lato-Bold')`) is looked for like any other.
+- **Not supported**: a style for some characters of a text, since a Lottie text has one for all; what Lottie has no place for
+  (faux bold, ligatures and the like) does nothing. Tagged templates, generators, `async`, labels, regular expressions beyond
+  plain characters, `?` and flags, `eval` of anything but a chain of members, markers, layers in 3D (`toComp` and the like
+  ignore depth), and one value per character (`textIndex` is always 1). The colors of a gradient cannot have an
+  expression in After Effects either; its points can.
 
 ## Not as in lottie-web
 
@@ -63,6 +73,7 @@ expressions that are left keep their keyframes in that frame.
   size, where lottie-web answers 100 by 100.
 - Between two keyframes of a layer's `orientation` it turns the shortest way, as in After Effects, and as eased as the
   keyframes are. lottie-web turns the same way, but at a steady speed.
+- Of a text style lottie-web only knows `fillColor`. Expressions with more fail there, and it shows the text of the file.
 - A number becomes text with at most 15 digits, so `0.1 + 0.2` is `0.3`.
 
 ## Checking it
