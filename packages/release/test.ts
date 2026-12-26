@@ -1,6 +1,7 @@
 /**
  * Installs the packed file into empty projects outside of the repository, with npm and pnpm, builds a page in each as its users would, with the command of the bundler,
- * and looks at it in a browser. The examples of the README are among them. Before that, publint and attw look at the package. Reads from the npm registry, sends nothing.
+ * and looks at it in a browser. The examples of the README and those in examples/ are among them. Before that, publint and attw look at the package. Reads from the npm registry, and
+ * for the examples an animation from jsDelivr. Sends nothing.
  *
  * ONLY=vite,optimize    only those
  * MANAGERS=npm          only that one
@@ -152,33 +153,34 @@ import { Player } from 'bloddie'
 import vite from 'bloddie/vite'
 import { BloddiePlugin } from 'bloddie/rspack'
 import { markup, type BuiltAnimation } from 'bloddie/markup'
-import { createOptimizer, optimize } from 'bloddie/optimize'
+import { optimize, type Optimized } from 'bloddie/optimize'
+import { BloddiePlayer } from 'bloddie/optimized'
 import hero from './hero.json?bloddie'
 const animation: BuiltAnimation = hero
 export const all: [string, object, object, typeof Player] = [markup(animation, { loop: true }), vite({ images: 90 }), new BloddiePlugin({ css: false }), Player]
 // @ts-expect-error
 new BloddiePlugin({ images: 'yes' })
-export const answer: (request: Request) => Promise<Response> = createOptimizer({ allow: ['example.com'] })
-export const small: Promise<{ data: Uint8Array }> = optimize(new Uint8Array(), { format: 'svg' })
+const optimized: Optimized = await optimize('https://example.com/hero.json', { allow: ['example.com'], attributes: { loop: true }, put: (name) => '/' + name })
+export const late: [string, typeof BloddiePlayer] = [markup(optimized, { loop: true }), BloddiePlayer]
 // @ts-expect-error
-createOptimizer({})
+optimize({})
 `
-/** Runs the Worker of examples/cloudflare as its tool has packed it, with a host that is not there. */
+/** Runs the Worker of examples/endpoint as its tool has packed it, with a host that is not there. */
 const WORKERD = `import { readdirSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 const { convertV4MiniflareOptions, Miniflare, Response } = await import(createRequire(createRequire(import.meta.url).resolve('wrangler')).resolve('miniflare'))
 const worker = new Miniflare(convertV4MiniflareOptions({
-  modulesRoot: 'out', modules: ['index.js', ...readdirSync('out').filter((name) => name.endsWith('.wasm'))].map((name) => ({ type: name.endsWith('.js') ? 'ESModule' : 'CompiledWasm', path: 'out/' + name })),
+  modulesRoot: 'out', modules: ['lottie.js', ...readdirSync('out').filter((name) => name.endsWith('.wasm'))].map((name) => ({ type: name.endsWith('.js') ? 'ESModule' : 'CompiledWasm', path: 'out/' + name })),
   compatibilityDate: '2026-12-01', host: '127.0.0.1', port: 0,
-  outboundService: ({ url }) => (url === 'https://cdn.example.com/hero.json' ? new Response(readFileSync('hero.json')) : new Response('no', { status: 404 })),
+  outboundService: ({ url }) => (url === 'https://cdn.jsdelivr.net/hero.json' ? new Response(readFileSync('hero.json')) : new Response('no', { status: 404 })),
 }))
 console.log(String(await worker.ready))
 `
-/** The same in Node, where all of it is one call. */
+/** The same in Node. The image takes a codec from a file of its own. */
 const NODE = `import { readFileSync } from 'node:fs'
-import { createOptimizer } from 'bloddie/optimize'
-const answer = await createOptimizer({ load: () => readFileSync('hero.json') })(new Request('http://x/?file=hero.json&format=compiled&v=1'))
-if (answer.headers.get('x-bloddie') !== 'compiled') throw new Error(await answer.text())
+import { optimize } from 'bloddie/optimize'
+const hero = await optimize(readFileSync('hero.json'))
+if (hero.player !== 'compiled' || hero.problem) throw new Error(hero.problem)
 `
 
 function run(cwd: string, command: string, args: string[]) {
@@ -226,7 +228,7 @@ async function look(browser: Browser, url: string, shows: Record<string, string>
           if (it.hasAttribute('data-css')) return [it.id, it.getAnimations({ subtree: true }).some((each) => Number(each.currentTime) > 0) ? 'css' : 'still']
           if (!it.player?.info) return [it.id, 'nothing']
           const moves = await Promise.race([new Promise((done) => { let last: number; it.player.on('frame', (frame: number) => { if (last !== undefined && frame !== last) done(true); last = frame }) }), new Promise((done) => setTimeout(done, 2000))])
-          return [it.id, !moves ? 'stands still' : /\.bin(\?|$)|^data:|[?&]file=/.test(it.getAttribute('src')!) ? 'compiled' : 'engine']
+          return [it.id, !moves ? 'stands still' : /\.bin(\?|$)|^data:/.test(it.getAttribute('src')!) ? 'compiled' : 'engine']
         }))),
       ).catch(() => ({}))
     const wanted = JSON.stringify(shows)
@@ -250,7 +252,7 @@ async function develop(at: string, manager: string, command: string[], use: (url
     const url = await new Promise<string>((done, fail) => {
       const listen = (part: Buffer) => {
         said += part
-        const found = /https?:\/\/(?:127\.0\.0\.1|localhost):\d+/.exec(said.replace(/\x1b\[[\d;]*m/g, ''))
+        const found = /https?:\/\/(?:127\.0\.0\.1|localhost):[1-9]\d*/.exec(said.replace(/\x1b\[[\d;]*m/g, ''))
         if (found) done(`${found[0]}/`)
       }
       server.stdout.on('data', listen)
@@ -319,7 +321,7 @@ try {
   if (!wanted || wanted.includes('optimize'))
     await step('optimize', async () => {
       const at = join(sites, 'optimize')
-      cpSync(join(root, '../../examples/cloudflare'), at, { recursive: true })
+      cpSync(join(root, '../../examples/endpoint'), at, { recursive: true })
       copyFileSync(join(root, '../vite/example/hero.json'), join(at, 'hero.json'))
       install(at, 'npm', ['wrangler@4.177.0'], packed)
       write(at, { 'node.mjs': NODE, 'workerd.mjs': WORKERD })
@@ -327,17 +329,33 @@ try {
       const said = run(at, 'npx', ['bloddie', 'optimize', 'hero.json', '--format', 'compiled'])
       if (!/hero\.json .*\d% +hero\.bin/.test(said) || !existsSync(join(at, 'hero.bin'))) throw new Error(said)
       run(at, 'npx', ['wrangler', 'deploy', '--dry-run', '--outdir', 'out'])
-      // The player from one host, and what it plays from another.
+      // The player comes from another host than the page, as in the example.
       const cdn = await serve(join(root, 'dist/package'), (_, response) => (response.setHeader('access-control-allow-origin', '*'), false))
       await develop(at, 'npm', ['node', 'workerd.mjs'], async (worker) => {
-        const src = `${worker}?file=https://cdn.example.com/hero.json`
-        const answer = await fetch(`${src}&format=compiled&v=1`)
-        if (answer.headers.get('x-bloddie') !== 'compiled') throw new Error(`${answer.status} ${answer.headers.get('x-bloddie')} ${await answer.text()}`)
-        write(at, { 'site/index.html': page(`<bloddie-player id="hero" src="${src}" autoplay loop></bloddie-player>\n<script type="module" src="${cdn.url}dist/compiled.js"></script>`) })
+        const answer = await fetch(`${worker}api/lottie?file=https://cdn.jsdelivr.net/hero.json`)
+        const html = readFileSync(join(at, 'public/index.html'), 'utf8').replaceAll('https://cdn.jsdelivr.net/npm/bloddie/', cdn.url).replace('autoplay: true', "id: 'hero', autoplay: true")
+        // `serve` only knows files, and takes this one for /api/lottie.
+        write(at, { 'site/index.html': html, 'site/api/lottie.html': await answer.text() })
         const { url, close } = await serve(join(at, 'site'))
-        await look(browser, url, { hero: 'compiled' }).finally(close)
+        await look(browser, url, { hero: 'css' }).finally(close)
       }).finally(cdn.close)
     })
+  // Servers that make their pages with optimize().
+  for (const [name, packages, build, start] of [
+    ['nextjs', ['next@16.5.3', 'react@19.2.3', 'react-dom@19.2.3'], ['next', 'build'], ['next', 'start', '-p', '0']],
+    ['nextjs, webpack', ['next@16.5.3', 'react@19.2.3', 'react-dom@19.2.3'], ['next', 'build', '--webpack'], ['next', 'start', '-p', '0']],
+    ['astro', ['astro@7.5.3', '@astrojs/node@11.2.2'], ['astro', 'build'], ['node', 'dist/server/entry.mjs']],
+  ] as const) {
+    if (wanted && !wanted.includes('examples')) continue
+    await step(`examples/${name}`, async () => {
+      const at = join(sites, `example-${name.replace(', ', '-')}`)
+      cpSync(join(root, `../../examples/${name.split(',')[0]}`), at, { recursive: true })
+      install(at, 'npm', [...packages], packed)
+      run(at, 'npx', [...build])
+      env.PORT = '0'
+      await develop(at, 'npm', [...start], (url) => look(browser, url, { hero: 'compiled' })).finally(() => delete env.PORT)
+    })
+  }
   for (const [name, project] of Object.entries(projects)) {
     if (wanted && !wanted.includes(name)) continue
     for (const manager of list('MANAGERS') ?? ['npm', 'pnpm']) {
