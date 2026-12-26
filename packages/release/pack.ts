@@ -1,6 +1,8 @@
 /**
  * Packs what the builds have made as npm gets it: `dist/bloddie-VERSION.tgz`. The folder it is made of stays next to it. Publishes nothing, and nobody can by
  * accident, as `private` stays in: take it out of packages/player/package.json to publish, and name the `repository` there, for the links in the README.
+ *
+ * The README is the one of the repository. npm has nothing next to it, so its pictures come from the package itself, by way of a CDN, and its links go to the repository.
  */
 import { spawnSync } from 'node:child_process'
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -28,8 +30,16 @@ export function pack() {
   writeFileSync(join(into, 'THIRD-PARTY-LICENSES.txt'), `${readFileSync(join(root, 'THIRD-PARTY.txt'), 'utf8').trimEnd()}\n\n${line}\n3. plugins/encode\n${line}\n\n${encoders}`)
   const home = (given.repository?.url ?? given.repository)?.replace(/^git\+|\.git$/g, '')
   if (!home) console.warn('No `repository` in packages/player/package.json: the README has no links to the documentation.')
-  const readme = readFileSync(join(root, 'README.md'), 'utf8').replace('Node NODE', `Node ${given.engines.node.replace(/\.0(?= |$)/g, '').replace('^', '').replace(' || >=', ', or ')} and later`)
-  writeFileSync(join(into, 'README.md'), readme.replace(/\[([^\]]*)\]\(repo:([^)]*)\)/g, (_, text, path) => (home ? `[${text}](${home}/blob/main/${path})` : text)))
+  const readme = readFileSync(join(root, '../../README.md'), 'utf8'), cdn = `https://cdn.jsdelivr.net/npm/bloddie@${given.version}/`
+  for (const [url] of readme.matchAll(/https:\/\/cdn\.jsdelivr\.net\/npm\/bloddie[^/]*\//g)) if (url !== cdn) throw new Error(`README.md says ${url} and should say ${cdn}`)
+  const here = (path: string) => { if (!existsSync(join(root, '../..', path.replace(/#.*/, '')))) throw new Error(`README.md names ${path}, which does not exist`) }
+  writeFileSync(join(into, 'README.md'), readme
+    .replace(/(<img src=")(?!https:)([^"]+)/g, (_, before, path) => {
+      here(path)
+      cpSync(join(root, '../..', path), join(into, path))
+      return `${before}${cdn}${path}`
+    })
+    .replace(/\[([^\]]*)\]\((?!https:|#)([^)]+)\)/g, (_, text, path) => (here(path), home ? `[${text}](${home}/blob/main/${path})` : text)))
 
   // Whatever a package says that nobody else can find, or that says too much about this machine.
   const found = (check: (path: string) => boolean) => (readdirSync(into, { recursive: true, encoding: 'utf8' }) as string[]).filter((path) => statSync(join(into, path)).isFile() && check(path))

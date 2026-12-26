@@ -1,6 +1,6 @@
 /**
  * Installs the packed file into empty projects outside of the repository, with npm and pnpm, builds a page in each as its users would, with the command of the bundler,
- * and looks at it in a browser. Before that, publint and attw look at the package. Reads from the npm registry, sends nothing.
+ * and looks at it in a browser. The examples of the README are among them. Before that, publint and attw look at the package. Reads from the npm registry, sends nothing.
  *
  * ONLY=vite,astro       only those
  * MANAGERS=npm          only that one
@@ -45,6 +45,13 @@ const component = (packages: string[], name: string, files: Record<string, strin
   files: { 'index.html': page('<div id="app"></div><script type="module" src="./main.js"></script>'), 'vite.config.js': `import bloddie from 'bloddie/vite'\n${plugin}\nexport default { plugins: [bloddie(), ${call}] }\n`, ...files },
 })
 
+/** The example of the README that has `what` in it. */
+const example = (what: string) => {
+  const found = [...readFileSync(join(root, '../../README.md'), 'utf8').matchAll(/```(?:js|html)\n([^]*?)```/g)].find(([, code]) => code!.includes(what))
+  if (!found) throw new Error(`The README has no example with ${what}`)
+  return found[1]!
+}
+
 interface Project {
   packages: string[]
   files: Record<string, string>
@@ -63,6 +70,10 @@ const projects: Record<string, Project> = {
   vite: {
     packages: [VITE], build: ['vite', 'build'], dev: ['vite', '--port', '0', '--host', '127.0.0.1'], out: 'dist', shows: TAGGED,
     files: { 'index.html': page(`${TAGS}\n<script type="module" src="./main.js"></script>`), 'main.js': MAIN, 'vite.config.js': `import bloddie from 'bloddie/vite'\nexport default { plugins: [bloddie()] }\n` },
+  },
+  readme: {
+    packages: [VITE], build: ['vite', 'build'], dev: ['vite', '--port', '0', '--host', '127.0.0.1'], out: 'dist', shows: { '': 'css' },
+    files: { 'index.html': page(example('<!-- index.html -->')), 'vite.config.js': example('// vite.config.js') },
   },
   rsbuild: {
     packages: ['@rsbuild/core@2.3.10'], build: ['rsbuild', 'build'], dev: ['rsbuild', 'dev', '--host', '127.0.0.1'], out: 'dist', shows: TAGGED,
@@ -231,6 +242,20 @@ if (!wanted || wanted.includes('package'))
 
 const browser = await chromium.launch()
 try {
+  if (!wanted || wanted.includes('cdn'))
+    await step('cdn', async () => {
+      const at = join(sites, 'cdn'), code = example('cdn.jsdelivr.net')
+      const cdn = await serve(join(root, 'dist/package'), (_, response) => (response.setHeader('access-control-allow-origin', '*'), false))
+      write(at, { 'index.html': page(code.replace(/https:\/\/cdn\.jsdelivr\.net\/npm\/bloddie@[^/]*\//, cdn.url)) })
+      copyFileSync(join(root, '../vite/example/hero.json'), join(at, 'hello.json'))
+      const { url, close } = await serve(at)
+      try {
+        await look(browser, url, { '': 'engine' })
+      } finally {
+        close()
+        cdn.close()
+      }
+    })
   for (const [name, project] of Object.entries(projects)) {
     if (wanted && !wanted.includes(name)) continue
     for (const manager of list('MANAGERS') ?? ['npm', 'pnpm']) {

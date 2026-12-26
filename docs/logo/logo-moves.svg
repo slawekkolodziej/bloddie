@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -232 670 236" role="img" aria-label="bloddie">
+  <title>bloddie</title>
+  <!-- logo.svg, and every nine seconds its o jumps. By hand, after packages/site/animations/mark.ts. -->
+  <style>
+    svg { fill: #ea2a44 }
+    .shade { fill: none; stroke: #a3142b; stroke-width: 3; stroke-linecap: round }
+    .letter, .dot, .o, .fly, .eyes { animation: 9s infinite both }
+    .letter { transform-origin: var(--x) 0; animation-name: letter; animation-delay: calc(var(--far) * .05s) }
+    .dot { transform-origin: 510px -111px; animation-name: dot; animation-delay: .2s }
+    .fly { animation-name: fly }
+    .o { transform-origin: 208px 0; animation-name: o }
+    .eyes { transform-origin: 210px -48px; animation-name: eyes }
+    @keyframes fly {
+      0%, 28.2% { transform: none; animation-timing-function: cubic-bezier(.33, .67, .67, 1) }
+      31.9% { transform: translateY(-64px); animation-timing-function: cubic-bezier(.33, 0, .67, .33) }
+      35.6%, 100% { transform: none }
+    }
+    @keyframes o {
+      0%, 20.4% { transform: none }
+      26.7% { transform: scale(1.22, .7) }
+      28.7% { transform: scale(.84, 1.24) }
+      31.9% { transform: scale(1.03, .98) }
+      35.2% { transform: scale(.87, 1.18) }
+      36.3% { transform: scale(1.5, .5) }
+      38.7% { transform: scale(.82, 1.24) }
+      41.3% { transform: scale(1.12, .88) }
+      44.1% { transform: scale(.95, 1.06) }
+      47% { transform: scale(1.02, .98) }
+      50.4%, 100% { transform: none }
+    }
+    @keyframes eyes {
+      0%, 8.9% { transform: none }
+      9.6% { transform: scaleY(.08) }
+      10.9%, 20% { transform: none }
+      23.3% { transform: translateY(-7px) }
+      26.7% { transform: translateY(4px) }
+      28.9% { transform: translateY(-15px) scale(1.12) }
+      34% { transform: none }
+      35.8%, 38.9% { transform: scaleY(.12) }
+      41%, 53.7% { transform: none }
+      54.4% { transform: scaleY(.08) }
+      55.7% { transform: none }
+      56.5% { transform: scaleY(.08) }
+      57.8%, 100% { transform: none }
+    }
+    @keyframes letter {
+      0%, 35.2% { transform: none; animation-timing-function: cubic-bezier(.33, .67, .67, 1) }
+      37% { transform: translateY(var(--high)) rotate(var(--lean)); animation-timing-function: cubic-bezier(.33, 0, .67, .33) }
+      39% { transform: rotate(calc(var(--lean) * -.45)) }
+      40% { transform: rotate(calc(var(--lean) * -.2)) scale(1.04, .94) }
+      42% { transform: scale(.98, 1.03) }
+      44%, 100% { transform: none }
+    }
+    @keyframes dot {
+      0%, 35.2% { transform: none; animation-timing-function: cubic-bezier(.33, .67, .67, 1) }
+      38.6% { transform: translateY(-46px); animation-timing-function: cubic-bezier(.33, 0, .67, .33) }
+      42% { transform: none }
+      43% { transform: scale(1.25, .7) }
+      44.4% { transform: scale(.92, 1.1) }
+      46%, 100% { transform: none }
+    }
+    @media (prefers-reduced-motion: reduce) { * { animation: none !important } }
+  </style>
+  <g class="letter" style="--x: 50px; --far: 2; --lean: -4deg; --high: -17px">
+    <path d="M0-142c0-7 4-11 10-12l24-6v62.6A50 50 0 1 1 50 0H9C3 0 0-3 0-9ZM50-69.4C47-61.6 35-53.8 35-43a15 15 0 0 0 30 0C65-53.8 53-61.6 50-69.4Z"/>
+    <path class="shade" d="M86.8-64.2l3.9-3.9M86.5-52.5l7-7.1M80.5-35.2L95-49.7M63.8-7.3l29-29M50.4-5.2l11.3-11.3M40.2-6.2l4.2-4.3"/>
+  </g>
+  <g class="letter" style="--x: 129px; --far: 1; --lean: -6deg; --high: -24px">
+    <path d="M112-142c0-7 4-11 10-12l24-6V-9c0 6-3 9-9 9h-16c-6 0-9-3-9-9Z"/>
+    <path class="shade" d="M117.3-16.6L141-40.3M118-6l23-22.9M128.6-5.3L141-17.6"/>
+  </g>
+  <g class="letter" style="--x: 318px; --far: 1; --lean: 6deg; --high: -24px">
+    <path d="M334-142c0-7 4-11 10-12l24-6V-9c0 6-3 9-9 9h-41a50 50 0 1 1 16-97.4ZM318-69.4c-3 7.8-15 15.6-15 26.4a15 15 0 0 0 30 0c0-10.8-12-18.6-15-26.4Z"/>
+    <path class="shade" d="M348.5-35.2l8.4-8.5M331.8-7.3l29-29M318.4-5.2l11.3-11.3M308.2-6.2l4.2-4.3"/>
+  </g>
+  <g transform="translate(112)">
+    <g class="letter" style="--x: 318px; --far: 2; --lean: 4deg; --high: -17px">
+      <path d="M334-142c0-7 4-11 10-12l24-6V-9c0 6-3 9-9 9h-41a50 50 0 1 1 16-97.4ZM318-69.4c-3 7.8-15 15.6-15 26.4a15 15 0 0 0 30 0c0-10.8-12-18.6-15-26.4Z"/>
+      <path class="shade" d="M348.5-35.2l8.4-8.5M331.8-7.3l29-29M318.4-5.2l11.3-11.3M308.2-6.2l4.2-4.3"/>
+    </g>
+  </g>
+  <g class="letter" style="--x: 509px; --far: 3; --lean: 3deg; --high: -13px">
+    <path d="M492-82c0-7 4-11 10-12l24-6V-9c0 6-3 9-9 9h-16c-6 0-9-3-9-9Z"/>
+    <path class="shade" d="M497.2-16.5L521-40.2M498-6l23-22.9M508.5-5.3L521-17.6"/>
+  </g>
+  <path class="dot" d="M512.4-162.3C514.4-153.8 527-142.6 527-128a17 17 0 0 1-34 0c0-12.9 13.9-21.1 19.4-34.3Z"/>
+  <g class="letter" style="--x: 588px; --far: 4; --lean: 3deg; --high: -11px">
+    <path d="M637.5-42C638-76 616-100 588-100s-50 22-50 50S560 0 589 0c20 0 35-8 43-21 2-4 1-7-3-9l-19-7c-4-1-6 0-9 3s-7 5-12 5c-9 0-15-5-18-13ZM571-60c3-10 9-15 17-15s14 5 17 15Z"/>
+    <path class="shade" d="M624.8-64.2l3.9-3.9M624.5-52.5l7-7.1M601.8-7.3l12.4-12.3M588.4-5.2l11.3-11.3M578.2-6.2l4.2-4.3"/>
+  </g>
+  <g class="fly"><g class="o">
+    <path d="M215-151c6 25 43 58 43 101a50 50 0 0 1-100 0c0-38 41-62 57-101Z"/>
+    <path class="shade" d="M233.6-98.3l2.9-2.8M236.5-89.8l3.9-3.9M238.9-80.9l5.3-5.3M240.7-71.4l6.7-6.7M241.1-60.4l9.2-9.2M238.2-46.3L252-60.1M222-7.4L250.6-36M208.5-5.3l44.2-44.2M198.3-6.3l9.5-9.6M189.8-9.2l3.9-3.9"/>
+    <g class="eyes">
+      <g fill="#f4ece3"><ellipse cx="193" cy="-48" rx="11" ry="13.8"/><ellipse cx="227" cy="-48" rx="11" ry="13.8"/></g>
+      <g fill="#0b0a0a"><ellipse cx="193" cy="-47" rx="5.5" ry="6.3"/><ellipse cx="227" cy="-47" rx="5.5" ry="6.3"/></g>
+    </g>
+  </g></g>
+</svg>
