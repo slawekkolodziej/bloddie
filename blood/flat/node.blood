@@ -320,13 +320,13 @@ priv fn effect(s: Stage, part: [u32], k: u32, hints: [tween.Hint]) -> Fx fails {
     let sizes = tween.Values.new(2, s.tol * 4.0)
     let color = tween.Values.new(4, BYTES)
     let by = tween.Values.new(2, s.tol * 2.0)
-    let (alone, shadow, gain) = (false, false, 1.0f32)
+    let (alone, shadow, edge, gain) = (false, false, false, 1.0f32)
     for i in 0..part.len() {
         if gone(part[i]) { continue }
         let at = s.reel.at[i]
         let .Layer { fx, .. } = s.reel.what(part[i]) else { continue }
         match piece(s.reel.fx, fx)[k] {
-            .Blur { sigma_x, sigma_y, .. } => sizes.put(at, [sigma_x, sigma_y])
+            .Blur { sigma_x, sigma_y, repeat_edge } => { edge = repeat_edge; sizes.put(at, [sigma_x, sigma_y]) }
             .Shadow { kind, color: c, dx, dy, size, gain: g, blend, .. } => {
                 if kind != .Under && kind != .Alone { fail Unfit { reason: "it has a layer style" } }
                 if blend != .Normal { fail Unfit { reason: "it has a shadow with a blend mode" } }
@@ -342,7 +342,7 @@ priv fn effect(s: Stage, part: [u32], k: u32, hints: [tween.Hint]) -> Fx fails {
         }
     }
     let size = tracks(sizes, hints)
-    if !shadow { return .Blur { size } }
+    if !shadow { return .Blur { size, edge } }
     .Shadow { alone, color: shades(color, hints), by: tracks(by, hints), size, gain }
 }
 

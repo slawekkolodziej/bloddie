@@ -179,7 +179,7 @@ priv fn note_node(mut w: Writer, s: Scene, n: Node) {
             note_all(mut w, alpha)
             for f in fx {
                 match f {
-                    .Blur { size } => note_all(mut w, size)
+                    .Blur { size, .. } => note_all(mut w, size)
                     .Shadow { color, by, size, .. } => { note_all(mut w, color); note_all(mut w, by); note_all(mut w, size) }
                 }
             }
@@ -347,7 +347,7 @@ priv fn put_node(mut w: Writer, s: Scene, pictures: Vec<Picture>, n: Node) {
             w.number(blend.to_u32())
             for f in fx {
                 match f {
-                    .Blur { size } => { w.number(0); put_value(mut w, size) }
+                    .Blur { size, edge } => { w.number(if edge { 3 } else { 0 }); put_value(mut w, size) }
                     .Shadow { alone, color, by, size, .. } => { w.number(if alone { 1 } else { 2 }); put_value(mut w, size); put_value(mut w, by); put_value(mut w, color) }
                 }
             }

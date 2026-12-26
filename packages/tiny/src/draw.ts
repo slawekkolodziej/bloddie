@@ -302,7 +302,7 @@ export function read(bytes: Uint8Array<ArrayBuffer>, pictures: Pictures = []): S
       const effects = each(flags >> 1, () => {
         const kind = what()
         const size = numbers()
-        return kind ? { kind, size, by: numbers(), color: numbers() } : { kind, size }
+        return kind % 3 ? { kind, size, by: numbers(), color: numbers() } : { kind, size }
       })
       const f = inside(end)
       return (m, a) => {
