@@ -88,8 +88,10 @@ priv fn in_motion(mut ev: Evaluator, mut c: Chain, mut comp: model.Comp, index: 
     let s = Subject { index, list: 0, scene: Scene { ..scene }, scripted: comp.exprs.len() > 0 && has(ev, dlist.EXPR), inner: inner_time(comp, l, scene.t) }
     while s.list.to_u64() + 1 < comp.comps.len() && !holds_layer(comp.comps[s.list].layers, index) { s.list += 1 }
     ev.shutters += 1
+    // Only while the layer is there: before and after it nothing counts, or its first frame would be half gone.
+    let (first, last) = (geom.min(l.in_point, l.out_point), geom.max(l.in_point, l.out_point))
     let open = scene.t + geom.clamp(phase, -MOST_ANGLE, MOST_ANGLE) / 360.0
-    let blurred = open_shutter(mut ev, mut c, mut comp, s, open, open + geom.min(angle, MOST_ANGLE) / 360.0, limit, stirs(comp, index) || s.scripted, mut out)
+    let blurred = open_shutter(mut ev, mut c, mut comp, s, geom.clamp(open, first, last), geom.clamp(open + geom.min(angle, MOST_ANGLE) / 360.0, first, last), limit, stirs(comp, index) || s.scripted, mut out)
     ev.shutters -= 1
     comp.layers[index] = l
     if s.scripted { expr.settle(mut ev.script, mut comp, s.list, scene.t) }
@@ -97,14 +99,14 @@ priv fn in_motion(mut ev: Evaluator, mut c: Chain, mut comp: model.Comp, index: 
     blurred
 }
 
-/// Whether something may move in the layer itself: it has more keys than its transform.
+/// Whether something may move in the layer itself: it has more keys than those of its transform that are common.
 @overflow(wrap)
 priv fn stirs(comp: model.Comp, index: u64) -> bool {
     let l = comp.layers[index]
     if l.masks.len == 0 && l.kind is .Precomp { .. } { return false }
     let t = comp.transforms[l.transform.to_u64()]
     let n = (if index + 1 < comp.layers.len() { comp.layers[index + 1].keys } else { comp.keys.len().to_u32() }) - l.keys
-    for p in [t.anchor, t.pos, t.pos_y, t.pos_z, t.scale, t.rot, t.rot_x, t.rot_y, t.orient, t.opacity, t.skew, t.skew_axis] { n -= p.keys.len }
+    for p in [t.anchor, t.pos, t.pos_y, t.scale, t.rot, t.opacity] { n -= p.keys.len }
     n != 0
 }
 

@@ -1,6 +1,6 @@
 import { join } from "node:path"
 import type { CorpusFile, Shot } from "./corpus.ts"
-import { DICE, EXPRESSION, LEGACY_COLORS, PATH_IN_DEPTH, PREPARED } from "./features.ts"
+import { DICE, EXPRESSION, LEGACY_COLORS, MOTION_BLUR, PATH_IN_DEPTH, PREPARED } from "./features.ts"
 import { DETAILED, ORACLES, type OracleName, type Renderer, RENDERERS, rendering, type Rendering } from "./oracles.ts"
 import { CORPUS, ensureDir, OUT } from "./paths.ts"
 import { type Pair, type ScoreJob, type Scores, scoreAll } from "./score.ts"
@@ -173,6 +173,7 @@ function trusted(file: CorpusFile, ink: Record<string, number>, ae: Record<strin
     if (!(o in ink)) return false
     // One that shows nothing where another one shows something doesn't support the file.
     if (anyInk && !ink[o]) return false
+    if (o !== "skottie" && file.features.includes(MOTION_BLUR)) return false
     if (o === "skottie" && SKOTTIE_LACKS.some((f) => file.features.includes(f))) return false
     return !file.ae || (ae[o] && isClose(ae[o]))
   })

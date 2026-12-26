@@ -36,12 +36,15 @@ const THROWS = /\b(random|gaussRandom|seedRandom|wiggle)\s*\(/
 
 /** A 3D layer or camera that moves along a curve, not along a line that hardly bends. */
 export const PATH_IN_DEPTH = "path-in-depth"
+/** Asked for by a layer and its composition, which is what it takes. */
+export const MOTION_BLUR = "motion-blur"
 
 /** What a file exercises, as `kind` or `kind:detail` tags. */
 export function features(lottie: Lottie): string[] {
   const tags = new Set<string>()
   if (lottie.fonts?.list?.length) tags.add(lottie.chars?.length ? "text-glyphs" : "text-fonts")
   for (const layers of [lottie.layers, ...(lottie.assets ?? []).map((a) => a.layers)]) {
+    if (lottie.mb?.sa && Array.isArray(layers) && layers.some((layer) => layer?.mb)) tags.add(MOTION_BLUR)
     if (Array.isArray(layers)) for (const layer of layers) layerFeatures(layer, tags, Math.max(lottie.w, lottie.h) / 100)
   }
   if (olderThan(lottie.v, [4, 1, 9])) tags.add(LEGACY_COLORS)

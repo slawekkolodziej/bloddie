@@ -14,6 +14,7 @@
     "@thorvg/lottie-player": "1.1.4",
     "@types/node": "26.6.12",
     "canvaskit-wasm": "0.42.0",
+    "canvaskit-with-motion-blur": "npm:canvaskit-wasm@0.39.1",
     "lottie-web": "5.13.0",
     "playwright": "1.66.1",
     "typescript": "7.1.2"

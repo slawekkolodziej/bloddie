@@ -68,7 +68,7 @@ serveJobs<RenderJob, RenderResult>(async ({ renderer, path, inPoint, size, detai
 
 async function shrink(png: Uint8Array, size: Size, detail: number): Promise<Uint8Array> {
   const image = (await skia()).MakeImageFromEncoded(png)!
-  const small = await averaged(image, size, detail)
+  const small = await averaged(await skia(), image, size, detail)
   image.delete()
   return small
 }

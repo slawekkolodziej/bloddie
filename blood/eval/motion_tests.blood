@@ -180,3 +180,11 @@ test "on the way to another state everything blurs as fast as it moves there" {
     if t is .Some(t) { t.undo(mut c) }
     assert c.shutter == own
 }
+
+test "the first frame of a layer blurs only what comes after it" {
+    let c = mk_exposed(-90.0)
+    let l = model.Layer { in_point: 5.0, ..mk_racer(mut c, 8.0, 0.0) }
+    let _ = mk_list(mut c, [l])
+    let xs = lefts(mk_frame(c, 5.0))
+    assert xs.len() == 3 && near(xs[0], 40.0, 0.01) && near(xs[2], 42.0, 0.01)
+}

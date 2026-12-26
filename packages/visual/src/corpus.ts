@@ -53,6 +53,7 @@ export interface Lottie {
   ip: number
   op: number
   layers: any[]
+  mb?: { sa?: number }
   assets?: any[]
   fonts?: { list?: any[] }
   chars?: any[]

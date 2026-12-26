@@ -5,9 +5,9 @@ namespace raster
 /// Rows from `at` in `FxScratch.cells`: red and blue of each pixel, then green and alpha, all of 16 bits. Each half has
 /// room for `SLACK` more pixels, so that eight at a time do no harm.
 @derive(Copy)
-priv struct Sum { priv id: f32, priv area: Area, priv touched: Area, priv at: u64 }
+priv struct Sum { priv id: f32, priv area: Area, priv at: u64 }
 
-priv const NO_SUM: Sum = Sum { id: 0.0, area: NO_AREA, touched: NO_AREA, at: 0 }
+priv const NO_SUM: Sum = Sum { id: 0.0, area: NO_AREA, at: 0 }
 priv const SLACK: u64 = 8
 
 /// Adds the layer to a sum and clears it, or puts the mean of the sum into it, as the numbers in `v` say.
@@ -19,7 +19,7 @@ priv fn sum_up(mut l: Layer, mut s: FxScratch, v: [f32]) {
     let ends = v[13] == dlist.RARE_MEAN
     if i == s.open {
         if ends || i == s.sums.len { return }
-        let new = Sum { id: v[14], area: area_around(geom.Rect { x0: v[16], y0: v[17], x1: v[18], y1: v[19] }), touched: NO_AREA, at: if i == 0 { 0 } else { end_of_sum(s.sums[0]) } }
+        let new = Sum { id: v[14], area: area_around(geom.Rect { x0: v[16], y0: v[17], x1: v[18], y1: v[19] }), at: if i == 0 { 0 } else { end_of_sum(s.sums[0]) } }
         if area_pixels(new.area) > MAX_HELD / 16 { return }
         s.cells.truncate(new.at)
         s.cells.resize_u8(end_of_sum(new), 0)
@@ -28,7 +28,7 @@ priv fn sum_up(mut l: Layer, mut s: FxScratch, v: [f32]) {
     let sum = s.sums[i]
     // Those in it are done, and so is a finished one.
     s.open = if ends { i } else { i + 1 }
-    let to = area_intersect(if ends { sum.touched } else { l.touched }, area_intersect(sum.area, l.area))
+    let to = area_intersect(if ends { l.area } else { l.touched }, sum.area)
     let n = area_width(to) * 4
     let half = (area_width(sum.area) + SLACK) * 4
     let k = std.simd.u32x8.splat((65536.0 / v[15] + 0.5).to_u32())
@@ -39,7 +39,6 @@ priv fn sum_up(mut l: Layer, mut s: FxScratch, v: [f32]) {
         let px = l.px.slice_mut(at, at + n)
         if ends { mean_row(mut px, cells, half, k) } else { add_row(mut px, mut cells, half) }
     }
-    if !ends { s.sums[i].touched = area_union(sum.touched, to) }
     l.touched = if ends { area_union(l.touched, to) } else { NO_AREA }
 }
 
