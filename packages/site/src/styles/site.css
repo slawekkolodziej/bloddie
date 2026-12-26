@@ -48,7 +48,10 @@ nav a { text-decoration: none }
 [role=tab] { font-size: 14px; letter-spacing: .06em; text-transform: uppercase; color: var(--grey); padding: 3px 0 8px; background: linear-gradient(var(--line), var(--line)) 0 100% / 100% 1px no-repeat }
 [role=tab]:hover { color: var(--bone) }
 [role=tab][aria-selected=true] { color: var(--bone); background: var(--scratch) 0 100% / 100% 5px no-repeat }
-.js .panel.later:not(.on), .js .panel.off { display: none }
+/* All in one place, so that the largest makes the room and nothing below moves. */
+.js .tabs { display: grid; grid-template-columns: minmax(0, 1fr) }
+.js .panel { grid-area: 2 / 1; min-width: 0 }
+.js .panel.later:not(.on), .js .panel.off { visibility: hidden }
 .panel > div > p { margin-bottom: 14px }
 .alone { text-transform: uppercase; letter-spacing: .06em; margin: 18px 0 8px }
 .js .alone { display: none }
@@ -88,9 +91,17 @@ dd { margin: 0 0 10px; font-size: 26px; line-height: 32px; font-weight: 600; col
 .lab { align-items: start }
 .trial h3 { text-transform: uppercase; letter-spacing: .06em; margin-bottom: 10px }
 .trial p { margin-bottom: 14px }
-.trial .list { font-size: 14px }
+.trial .list { font-size: 14px; table-layout: fixed }
+.trial .list th { vertical-align: bottom }
+.trial .list th:first-child { width: 31% }
+.trial .list :is(th, td) { padding-right: 0 }
+.trial .list :is(td, th + th) { text-align: right }
 .groups { display: flex; margin: 20px 0 18px }
 .groups button { flex: 1; padding: 8px 14px 10px; font-size: 13px; line-height: 20px; color: var(--grey); background: var(--box) }
+/* Only if it takes long enough to wonder. */
+.groups [aria-busy=true]::after { content: ""; display: inline-block; width: 9px; height: 9px; margin-left: 8px; border: 2px solid; border-right-color: transparent; border-radius: 50%; animation: turn .8s linear infinite, late .3s step-end }
+@keyframes turn { to { rotate: 1turn } }
+@keyframes late { from { opacity: 0 } }
 .groups b { display: block; font-weight: 600; font-size: 14px; text-transform: uppercase; letter-spacing: .02em }
 .groups [aria-pressed=true] { background: var(--bone); color: var(--ink) }
 .groups button:hover:not([aria-pressed=true]) { color: var(--bone) }

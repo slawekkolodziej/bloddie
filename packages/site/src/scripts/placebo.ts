@@ -11,13 +11,13 @@ const load = () => new Promise<LottiePlayer>((done, fail) => {
   const script = Object.assign(document.createElement('script'), { src: player, onload: () => done((window as unknown as { lottie: LottiePlayer }).lottie), onerror: fail })
   document.head.append(script)
 })
-let lottie: LottiePlayer | undefined
+let lottie: LottiePlayer | undefined, texts: Map<string, string> | undefined
 
 /** One next to each of `germs`, in the same place and as large, at the same speed. */
 export async function give(germs: HTMLElement[]): Promise<Placebo> {
   lottie ??= await load()
   const { loadAnimation } = lottie
-  const texts = new Map(await Promise.all([...new Set(germs.map((it) => it.dataset.kind!))].map(async (kind) => [kind, await (await fetch(files[`../anim/germ-${kind}.json`]!)).text()] as const)))
+  texts ??= new Map(await Promise.all([...new Set(germs.map((it) => it.dataset.kind!))].map(async (kind) => [kind, await (await fetch(files[`../anim/germ-${kind}.json`]!)).text()] as const)))
   const boxes = germs.map((germ) => {
     const box = document.createElement('div')
     box.className = 'placebo'
@@ -26,7 +26,7 @@ export async function give(germs: HTMLElement[]): Promise<Placebo> {
     return box
   })
   const items = germs.map((germ, i) => {
-    const item = loadAnimation({ container: boxes[i]!, renderer: 'svg', loop: true, autoplay: true, animationData: JSON.parse(texts.get(germ.dataset.kind!)!), initialSegment: [0, 180] })
+    const item = loadAnimation({ container: boxes[i]!, renderer: 'svg', loop: true, autoplay: true, animationData: JSON.parse(texts!.get(germ.dataset.kind!)!), initialSegment: [0, 180] })
     item.setSpeed(Number(germ.getAttribute('speed')))
     return item
   })
