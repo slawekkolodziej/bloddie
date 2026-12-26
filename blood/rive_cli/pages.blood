@@ -39,3 +39,25 @@ priv fn css_of(p: prog.Program, name: str) -> str fails { Failure } {
     let page = try { sheets.page(move shots, c.end, name, [])? } catch { sheets.Unfit { reason } => fail Failure { message: reason } }
     "${page.elements} ${page.area}\n${page.html}\n${page.css}"
 }
+
+/// The parts of the rasterizer that a program takes, as scripts/build-reel-wasm.sh calls them.
+priv fn parts_of(p: prog.Program) -> str {
+    let (lines, ramps, blends) = (false, false, false)
+    let i: u64 = 0
+    while i < p.code.len() {
+        let len = (p.code[i] >> 8).to_u64()
+        match p.code[i] & 255 {
+            prog.STROKE => { lines = true; blends = blends || p.code[i + len] != 0 }
+            prog.FILL => blends = blends || p.code[i + len] != 0
+            prog.LINEAR | prog.RADIAL => ramps = true
+            _ => {}
+        }
+        i += len + 1
+    }
+    let s = "PIXELS"
+    if lines { s.push(" LINES") }
+    if ramps { s.push(" RAMPS") }
+    // Blend modes are in the same part as effects, and those need layers.
+    if blends { s.push(" LAYERS FX") }
+    s
+}
