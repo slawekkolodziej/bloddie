@@ -30,6 +30,7 @@
     "./dist/riv.js",
     "./dist/plugins/element.js",
     "./dist/plugins/still.css",
+    "./dist/plugins/compiled/css.js",
     "./dist/plugins/compiled/page.js",
     "./dist/plugins/riv/page.js",
     "./dist/plugins/Bloddie.astro"

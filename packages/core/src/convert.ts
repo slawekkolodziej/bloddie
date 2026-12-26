@@ -97,6 +97,12 @@ export interface Sheets extends Elements {
   count: number
   /** What they cover together, in times of the picture. Browsers keep the pixels of each. */
   area: number
+  first: number
+  last: number
+  /** Frames in a second. */
+  rate: number
+  /** Slots that are more than plain colors, which a stylesheet cannot change, and those that it can. */
+  stiff?: Film['stiff']
 }
 
 /** A file for packages/tiny. */
@@ -307,9 +313,11 @@ export async function convertHere(source: Uint8Array, { load, paint, fonts, read
     const text = output()
     if (length < 0) elementsProblem = text
     else {
+      x.bc_slots(h)
+      const { stiff } = slotsIn(output())
       const [head, html, css] = text.split('\n') as [string, string, string]
       const [count, area, ...rests] = head.split(' ').map(Number)
-      elements = { html, css, width: width!, height: height!, seconds: (to - from) / frameRate!, rests: rests as [number, number], settings: { loops: loops!, speed: speed!, bounce, ...(acts && { acts }) }, count: count!, area: area! }
+      elements = { html, css, width: width!, height: height!, seconds: (to - from) / frameRate!, rests: rests as [number, number], settings: { loops: loops!, speed: speed!, bounce, ...(acts && { acts }) }, count: count!, area: area!, first: from, last: to, rate: frameRate!, ...(slots && { stiff }) }
     }
   }
   // Only the engine knows what to do then.

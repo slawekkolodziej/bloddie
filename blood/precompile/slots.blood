@@ -1,4 +1,4 @@
-/// Slots in compiled files. One that is only for colors that never change can get another: these are three numbers in
+/// Slots in compiled files, and in elements that CSS moves. One that is only for colors that never change can get another: these are three numbers in
 /// the file. Which ones shows a second file, of the same animation with other colors in its slots: it has to be the same
 /// but for those. All other slots keep their values, and whoever wants to change them needs the engine.
 namespace precompile
@@ -41,14 +41,13 @@ pub fn theme(h: u64, name: [u8]) -> i32 {
     }
 }
 
-/// What became of the slots in the last `film` that was to have them. A line each, with tabs: `slot`, a name, its color
+/// What became of the slots in the last `film` that was to have them, or in the last `sheet`. A line each, with tabs: `slot`, a name, its color
 /// without a theme, and where that is in the file; `other` and the name of a slot that cannot change; `wear`, a theme,
 /// a slot and its color; `theme`, the name of one that can be put on; `lost`, of one that cannot; `initial`, that of the one that is.
 pub fn slots(h: u64) -> i32 { with_job(h) { mut j => let s = j.named; answer(mut j, s) } }
 
-/// The file of `scene`, with places for the colors in slots.
-priv fn opened(mut j: Job, scene: flat.Scene, pictures: Vec<flat.Picture>, known: Vec<f32>, care: Care, mut tints: Tints) -> Vec<u8> {
-    let (file, places) = flat.write_open(scene, pictures)
+/// The slots that are only for colors that never change, and all others.
+priv fn sorted(j: Job) -> (Vec<Vec<u8>>, Vec<Vec<u8>>) {
     let used = inks(j.anim.comp)
     let names: Vec<Vec<u8>> = []
     for p in used { let name = std.slice.to_vec(j.anim.comp.names.at(p.slot)); if !names.contains(name) { names.push(name) } }
@@ -63,7 +62,68 @@ priv fn opened(mut j: Job, scene: flat.Scene, pictures: Vec<flat.Picture>, known
         if n != m || names[k].contains(9) || names[k].contains(10) { others.push(names[k].clone()) }
     }
     names.retain { name => !others.contains(name) }
+    (names, others)
+}
 
+/// What stylesheets call the color of a slot.
+priv fn property(name: [u8]) -> str {
+    let s = "--bloddie-"
+    for c in std.text.from_utf8_lossy(name).chars() {
+        let plain = c < 128 && ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_')
+        s.push(if plain { std.text.from_scalar(c) } else { "-" })
+    }
+    s
+}
+
+/// The elements in `text`, in which a stylesheet can change the colors that have a slot. `again` makes them once more, with
+/// other colors in the slots: they have to be the same but for those. `slots` then says which can change.
+priv fn dyed(mut j: Job, text: str, again: (mut Job) -> Option<str>) -> str {
+    let (names, others) = sorted(j)
+    let s = ""
+    let done = text.clone()
+    // Themes may change more than these.
+    for i in 0..j.anim.slots.themes.len() { s.push("lost\t${one_line(std.text.from_utf8_lossy(j.anim.slots.themes.at(i.to_u32())))}\n") }
+    if !names.is_empty() {
+        let own = j.anim.comp.clone()
+        let ok = true
+        let colors: Vec<Option<[i32; 3]>> = [.None for _ in names]
+        for p in inks(own) {
+            for k in 0..names.len() {
+                if own.names.at(p.slot) != names[k] { continue }
+                let now = bytes_at(own, p)
+                if colors[k] is .Some(before) && before != now { ok = false }
+                colors[k] = .Some(now)
+                let other = strange(k, now)
+                for i in 0..3u64 { j.anim.comp.nums[p.at.to_u64() + i] = other[i].to_f32() / 255.0 }
+            }
+            for k in 1..names.len() { for i in 0..k { if property(names[i]) == property(names[k]) { ok = false } } }
+        }
+        let made = again(mut j) ?? ""
+        j.anim.comp = move own
+        let same = made.clone()
+        for k in 0..names.len() {
+            let .Some(now) = colors[k] else { continue }
+            let (a, b) = (hex_of(now), hex_of(strange(k, now)))
+            // Nobody writes the black of a fill.
+            same = same.replace(" fill=\"$b\"", if a == "#000" { "" } else { " fill=\"$a\"" }).replace(" stroke=\"$b\"", " stroke=\"$a\"")
+            made = made.replace("\"$b\"", "\"var(${property(names[k])},$a)\"")
+        }
+        if ok && same == text {
+            done = move made
+            for k in 0..names.len() { if colors[k] is .Some(c) { s.push("slot\t${std.text.from_utf8_lossy(names[k])}\t${c[0]},${c[1]},${c[2]}\t\n") } }
+        } else { for name in names { others.push(name.clone()) } }
+    }
+    for name in others { s.push("other\t${one_line(std.text.from_utf8_lossy(name))}\n") }
+    j.named = s
+    done
+}
+
+priv fn hex_of(c: [i32; 3]) -> str { still.hex(dlist.Color { r: c[0].to_f32() / 255.0, g: c[1].to_f32() / 255.0, b: c[2].to_f32() / 255.0, a: 1.0 }) }
+
+/// The file of `scene`, with places for the colors in slots.
+priv fn opened(mut j: Job, scene: flat.Scene, pictures: Vec<flat.Picture>, known: Vec<f32>, care: Care, mut tints: Tints) -> Vec<u8> {
+    let (file, places) = flat.write_open(scene, pictures)
+    let (names, others) = sorted(j)
     let s = ""
     let at: Vec<Vec<u64>> = [[] for _ in names]
     if (try found(j, scene, pictures, known, care, names, file, places, mut at, mut tints)).ok() is .Some(true) {

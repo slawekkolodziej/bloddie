@@ -65,6 +65,7 @@ export interface Host {
 export const SILENT = ', without sound'
 /** What the report says about slots. */
 export const FIXED = ', slots can\'t change'
+export const OPEN = ', colors in slots can change'
 
 export type Choices = ReturnType<typeof choices>
 
@@ -108,7 +109,7 @@ export function choices(options: BloddieOptions, host: () => Host) {
   })
   /** A .riv file says itself whether a state machine controls it, and the build knows. */
   const plain = (file: string, { 'state-machine': name, ...attributes }: Attributes): Attributes => (isRivFile(file) || name === undefined ? attributes : { 'state-machine': name, ...attributes })
-  const get = (file: string, given: Attributes, attributes = plain(file, given)) => converted(file, options.still === false ? undefined : momentOf(attributes), refusal(attributes) ? undefined : segmentOf(attributes), attributes.theme, isRivFile(file) ? machineOf(given).machine : undefined)
+  const get = (file: string, given: Attributes, attributes = plain(file, given)) => converted(file, options.still === false ? undefined : momentOf(attributes), refusal(attributes, true) && refusal(attributes) ? undefined : segmentOf(attributes), attributes.theme, isRivFile(file) ? machineOf(given).machine : undefined)
 
   const joined = kept(async (file, _, sounds: boolean) => {
     const { source } = await slimmed(file)
@@ -122,11 +123,11 @@ export function choices(options: BloddieOptions, host: () => Host) {
   }
 
   /** Why it is not CSS, without a look at the file. */
-  const refusal = (attributes: Attributes) => (options.css === false && !attributes.render ? 'the option "css" is off' : refused(attributes))
-  /** The same with the file, and `left` bytes for the page. */
-  function objection(given: Attributes, it: Prepared, left = css.page) {
+  const refusal = (attributes: Attributes, controlled = false) => (options.css === false && !attributes.render ? 'the option "css" is off' : refused(attributes, controlled))
+  /** The same with the file, and `left` bytes for the page. `controlled`: a script moves it. */
+  function objection(given: Attributes, it: Prepared, left = css.page, controlled = false) {
     const attributes = plain(it.extension, given)
-    return it.riv?.problem ?? refusal(attributes) ?? tooMuch(attributes, it, css, left)
+    return it.riv?.problem ?? refusal(attributes, controlled) ?? tooMuch(attributes, it, css, left, controlled)
   }
 
   const name = (file: string) => relative(host().root, file)
@@ -136,11 +137,16 @@ export function choices(options: BloddieOptions, host: () => Host) {
   const place = () => ({ fonts: options.fonts, root: host().root, call: host().call })
 
   /** Keeps what became of it for the report. `how`: what plays it if it is not CSS, which may only be known then, with `fonts`, which it may only be built with. */
-  function tell(file: string, it: Prepared, no: string | undefined, how: string | (() => string) = `engine, ${it.report}`, fonts: FontUse[] = [], strict = false) {
+  function tell(file: string, it: Prepared, no: string | undefined | (() => string | undefined), how: string | (() => string) = `engine, ${it.report}`, fonts: FontUse[] = [], strict = false) {
     letters.push(...(no === undefined ? it.fonts : fonts).map((use) => ({ ...use, name: name(file), file, ...(strict && { strict }) })))
-    const made = it.elements && `CSS, ${kb(it.before)} -> ${kb(it.elements.size)} in the page, ${it.elements.count} elements, no player${it.images}${textIn(it.fonts)}${it.slots ? FIXED : ''}${it.sounds ? SILENT : ''}`
-    reports.push(() => `${name(file)}: ${no === undefined ? made : `${typeof how === 'string' ? how : how()}${it.riv?.problem ? '' : `; not CSS: ${no}`}`}`)
+    reports.push(() => {
+      const why = typeof no === 'function' ? no() : no
+      return `${name(file)}: ${why === undefined ? (typeof how === 'string' ? moved(it) : how()) : `${typeof how === 'string' ? how : how()}${it.riv?.problem ? '' : `; not CSS: ${why}`}`}`
+    })
   }
+  /** The same for one that only CSS moves. */
+  const moved = ({ elements, slots, before, images, fonts, sounds }: Prepared, how = 'no player') =>
+    `CSS, ${kb(before)} -> ${kb(elements!.size)} in the page, ${elements!.count} elements, ${how}${images}${textIn(fonts)}${!slots ? '' : elements!.stiff?.colors.length ? OPEN : FIXED}${sounds ? SILENT : ''}`
 
   function warn(file: string, text: string) {
     const line = `${name(file)} ${text}`
@@ -257,7 +263,7 @@ export function choices(options: BloddieOptions, host: () => Host) {
   const lacking = (file: string, fonts: FontUse[] = []) => missingFonts(fonts.map((use) => ({ ...use, name: name(file) })), place())
 
   /** What plays imports that do not say it. */
-  const auto = autos({ render: options.render ?? 'raster', name, get, open, letter: (path, fonts) => void letters.push(...fonts.map((use) => ({ ...use, name: name(path), file: path }))) })
+  const auto = autos({ render: options.render ?? 'raster', name, get, open, unfit: (attributes, it, used) => objection(attributes, it, css.page - used, true), letter: (path, fonts) => void letters.push(...fonts.map((use) => ({ ...use, name: name(path), file: path }))) })
 
-  return { auto, aside, limits, lacking, rivs, shareRiv, settleRiv, rivApp: () => rivApp, share, shared, loose, settle, open, isOpen, save, saveAtEnd, app: () => app, page: css.page, render: options.render ?? 'raster', name, forced, ahead, get, live, compile: compiled, objection, tell, warn, report }
+  return { auto, aside, limits, lacking, rivs, shareRiv, settleRiv, rivApp: () => rivApp, share, shared, loose, settle, open, isOpen, save, saveAtEnd, app: () => app, page: css.page, render: options.render ?? 'raster', name, forced, ahead, get, live, compile: compiled, objection, moved, tell, warn, report }
 }

@@ -6,7 +6,7 @@ import type { AstroConfig } from 'astro'
 import { AstroError } from 'astro/errors'
 import { attributesOf, TAG } from '../../core/src/attributes.ts'
 import type { Choices } from '../../core/src/choice.ts'
-import { ASK, fill, intoHead, mark, needsElement, played, type Page } from '../../core/src/pages.ts'
+import { fill, intoHead, mark, needsElement, noCss, played, styledFor, type Page } from '../../core/src/pages.ts'
 import { runtime } from '../../core/src/compiled.ts'
 import type { Backend } from '../../core/src/elements.ts'
 import { codeOf, conflict, slashes, withPage, type Said } from '../../core/src/scripts.ts'
@@ -111,7 +111,7 @@ export async function finish({ config, root, folder, player, app, live, rivApp, 
   const whole = ours.some((html) => html.includes('astro-view-transitions-enabled'))
   for (const group of whole ? [[...pages.keys()]] : [...pages.keys()].map((i) => [i])) {
     const all = await Promise.all(group.map((i) => saidBy(pages[i]!.name, pages[i]!.html)))
-    const together: Said = { scripts: all.flatMap(({ scripts }) => scripts), element: all.some(({ element }) => element), engine: all.flatMap(({ engine }) => engine), compiled: all.flatMap(({ compiled }) => compiled), auto: all.flatMap(({ auto }) => auto), rivs: all.flatMap(({ rivs }) => rivs) }
+    const together: Said = { scripts: all.flatMap(({ scripts }) => scripts), element: all.some(({ element }) => element), engine: all.flatMap(({ engine }) => engine), compiled: all.flatMap(({ compiled }) => compiled), auto: all.flatMap(({ auto }) => auto), rivs: all.flatMap(({ rivs }) => rivs), others: all.some(({ others }) => others) }
     // Also without a tag: islands may write theirs later.
     const problem = conflict(together)
     if (problem) throw new AstroError(`${pages[group[0]!]!.name}: ${problem}`)
@@ -148,10 +148,15 @@ export async function finish({ config, root, folder, player, app, live, rivApp, 
         const ours = (path: string) => put(basename(path), readFileSync(path))
         const films = choices.auto.films().flatMap(({ path, film }) => [urls.get(path)!, put(`${basename(path, extname(path))}.bin`, film.data)])
         start = `<script type="module" src="${ours(page)}" data-bloddie data-worker-url="${ours(worker)}" data-wasm-url="${ours(wasm)}" data-films="${films.join('|')}"></script>`
+      } else if (choices.auto.styled()) {
+        const css = put('css.js', readFileSync(runtime('').css))
+        start = `<script type="module" src="${put('animations.js', `import{start}from"./${css.slice(css.lastIndexOf('/') + 1)}";start(${JSON.stringify(await styledFor(choices, put))})`)}"></script>`
       } else start = `<script type="module" src="${url(basename((compiled ? app : live)!))}"></script>`
       for (const it of together.auto) {
         const made = await choices.get(it.path, { ...it.attributes, render: 'engine' })
-        choices.tell(it.path, made, ASK, played(choices, made, lives.get(it.path)!, it))
+        // The next page decides anew.
+        const [why, line] = [noCss(choices, it.path), played(choices, made, lives.get(it.path)!, it)]
+        choices.tell(it.path, made, () => why, () => line)
         seen.add(it.path)
       }
     }

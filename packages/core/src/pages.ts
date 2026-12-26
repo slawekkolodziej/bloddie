@@ -1,9 +1,9 @@
 /** Puts animations into HTML and into modules. What a bundler does differently is in `Page`. */
 import { readFileSync } from 'node:fs'
 import { basename } from 'node:path'
-import { appNeeds, attributesNeed, colorsOf, FULL, OTHER, plan, plays, RIV_FULL, rivPlayer, rivPlays, rivRuntime, runtime, scriptNeeds, stiffness, type Compiled } from './compiled.ts'
+import { appNeeds, attributesNeed, colorsOf, cssNeeds, FULL, OTHER, plan, plays, RIV_FULL, rivPlayer, rivPlays, rivRuntime, runtime, scriptNeeds, stiffness, type Compiled } from './compiled.ts'
 import type { Colors, Riv } from './convert.ts'
-import { ACTS, asksToCompile, isActed, wantsSound, write, type Attributes, type Backend } from './elements.ts'
+import { ACTS, asksToCompile, ends, isActed, wantsSound, write, type Attributes, type Backend } from './elements.ts'
 import { picture, type BuiltAnimation } from './markup.ts'
 import { base, css } from './styles.ts'
 import { dataUri, kb, type Prepared } from './prepare.ts'
@@ -14,6 +14,7 @@ import { hurry, isRestful } from './early.ts'
 import { attributesOf, isLocal, isRivFile, SRC, TAG } from './attributes.ts'
 import { writtenFor } from './auto.ts'
 import { FIXED, SILENT, type Choices } from './choice.ts'
+import { controlled, factsOf } from './sheets.ts'
 import { SOUND } from './css.ts'
 import { textIn, type FontUse } from './fonts.ts'
 
@@ -115,7 +116,7 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
   const said = async () => (known ??= await page.said())
   /** Whether the page has imports that do not say what plays them, and nobody knows yet: its tags get the same. */
   const open = !!page.put && (await said()).auto.length > 0
-  const all: (Tag & { no: string | undefined })[][] = []
+  const all: (Tag & { no: string | undefined; steers?: boolean })[][] = []
   for (const html of htmls) {
     let left = choices.page
     const here: (typeof all)[number] = []
@@ -130,6 +131,27 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
       here.push({ ...tag, no })
     }
     all.push(here)
+  }
+
+  await steer()
+  /** Lets a script control CSS where that is all the page needs then. */
+  async function steer() {
+    const those = all.flat().filter(({ no }) => no !== undefined)
+    if (!those.length || open || htmls.some((html, i) => players(html).filter((it) => it !== 'css').length > all[i]!.length)) return
+    const { element, engine, compiled, auto, rivs, others, settled, scripts } = await said()
+    if (element || engine.length || compiled.length || auto.length || rivs.length || others || settled?.length) return
+    if (scriptNeeds({ scripts, engine }, those.map(({ attributes }) => attributes))) return
+    const why = new Map<Tag, string | undefined>()
+    for (const here of all) {
+      let left = choices.page
+      for (const tag of here) {
+        if (tag.no !== undefined) why.set(tag, attributesNeed(tag.attributes) ?? choices.objection(tag.attributes, tag.it, left, true) ?? (tag.attributes.segment ? 'a script controls it, and it has a segment' : undefined) ?? cssNeeds(colorsOf({ scripts }, tag.attributes).about, tag.it.elements!, tag.attributes.theme))
+        if (why.get(tag) === undefined) left -= tag.it.elements!.size
+      }
+    }
+    // What stands in the way of the control says more than what stands in the way of CSS alone.
+    for (const tag of those) if (why.get(tag) !== undefined && !choices.forced(tag.attributes)) tag.no = why.get(tag)
+    if (![...why.values()].some((it) => it !== undefined)) for (const tag of those) Object.assign(tag, { no: undefined, steers: true })
   }
 
   const some = all.flat().filter(({ no }) => no !== undefined)
@@ -189,6 +211,7 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
   }
 
   if (open) {
+    if (rest.length || rivs.length || strangers) choices.auto.play()
     const why = made?.backend === 'engine' ? ((await needs()) ?? made.reasons.find((why) => why.includes(OTHER)) ?? `${choices.name(rest[0]!.path)}${OTHER}${made.reasons[0]}`) : strangers ? await needs() : appNeeds(await said())
     if (why) choices.auto.object(why)
   }
@@ -248,10 +271,10 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
     const near = !shares && !page.whole && all[i]!.some((tag) => rest.includes(tag)) && !all[i]!.some(({ match, attributes }) => 'priority' in attributes && rivs.some((it) => it.match === match))
     for (const tag of all[i]!.reverse()) {
       const { match, path, it, no } = tag
-      if (no === undefined) choices.tell(path, it, no)
+      if (no === undefined) choices.tell(path, it, no, tag.steers ? () => choices.moved(it, controlled()) : undefined)
       const at = rest.indexOf(tag as (typeof rest)[number])
       const riv = rivs.find((it) => it.match === tag.match)?.riv
-      const mark = no === undefined ? ' data-css' : riv ? ` data-riv="${!riv.program ? 'none' : !page.put ? RIV_FULL : shares ? 'app' : own!.build}${riv.program && near ? '/near' : ''}"` : player ? ` data-compiled="${player}${colors[at]?.slots ? '/open' : ''}"` : loud[at] ? ` ${HEARD}` : ''
+      const mark = no === undefined ? ` data-css${tag.steers ? `="${factsOf(it.elements!)}"` : ''}` : riv ? ` data-riv="${!riv.program ? 'none' : !page.put ? RIV_FULL : shares ? 'app' : own!.build}${riv.program && near ? '/near' : ''}"` : player ? ` data-compiled="${player}${colors[at]?.slots ? '/open' : ''}"` : loud[at] ? ` ${HEARD}` : ''
       html = html.slice(0, match.index) + match[0].replace(/\s*>$/, `${mark}>`) + html.slice(match.index + match[0].length)
     }
     return html
@@ -272,6 +295,7 @@ export async function fill(html: string, page: Page, choices: Choices) {
   let start = ''
   let worker: string | undefined
   let startRiv = ''
+  let startCss = ''
   let rivUrgent: { worker: string; urls: Set<string | undefined>; restful: boolean } | undefined
   /** The picture for before the player. */
   function stillFor({ name, still }: Pick<Prepared, 'name' | 'still'>, attributes: Attributes) {
@@ -295,7 +319,10 @@ export async function fill(html: string, page: Page, choices: Choices) {
       const elements = placed(it, page.put)
       const fresh = [base, elements.css].filter((style) => !styles.has(style))
       fresh.forEach((style) => styles.add(style))
-      tag = match[0].replace(SRC, '') + (fresh.length ? `<style>${fresh.join('')}</style>` : '') + write(elements, attributes)
+      // What ends waits for the script, which starts it when somebody sees it.
+      const waits = !!attributes['data-css'] && ends(attributes, elements.settings)
+      tag = match[0].replace(SRC, '') + (fresh.length ? `<style>${fresh.join('')}</style>` : '') + write(elements, attributes).replace(waits ? '<div style="' : '', (start) => start + (waits ? '--p:paused;' : ''))
+      if (attributes['data-css']) startCss = `<script type="module" src="${ours(runtime('').css)}" data-bloddie-css></script>`
     } else if (RIV.exec(match[0])?.[1] === 'none') tag = match[0].replace(RIV, '').replace(SRC, '')
     else if (RIV.test(match[0])) {
       const [, known, near] = RIV.exec(match[0])!
@@ -343,7 +370,7 @@ export async function fill(html: string, page: Page, choices: Choices) {
     at = match.index + match[0].length
   }
   result += html.slice(at)
-  if (players(result).every((it) => it === 'css')) return result
+  if (players(result).every((it) => it === 'css')) return startCss ? intoHead(result, startCss) : result
   // Before any stylesheet, which scripts wait for.
   const script = (urgent.size ? `<script>${hurry(urgent, modules, worker, restful)}</script>` : '') + (rivUrgent ? `<script>${hurry(rivUrgent.urls, new Set(), rivUrgent.worker, rivUrgent.restful, 'bloddieEarlyRiv')}</script>` : '')
   return intoHead(result, script + (page.styled ? '' : `<style>${css}</style>`) + startRiv + start)
@@ -357,6 +384,8 @@ export function intoHead(html: string, what: string) {
 
 /** Why an import without a wish is not CSS. */
 export const ASK = 'add "&render=css" to the import for CSS'
+/** Whether that is all that is known by now. */
+export const isOpen = (no: Parameters<Choices['tell']>[2]) => no === ASK || typeof no === 'function'
 
 /** The same where that would not help. */
 const ACTS_RIV = 'a state machine controls it'
@@ -364,8 +393,21 @@ const ACTS_RIV = 'a state machine controls it'
 /** What the report says about an import whose sounds are files of their own. */
 const ASK_SOUND = ', without the sound files next to it (add "&sound" to the import)'
 
+/** Why an import is not CSS, or nothing if it is. */
+export const noCss = (choices: Choices, path: string) => (choices.auto.styled() ? undefined : (choices.auto.noCss(path) ?? ASK))
+
+/** What scripts get of the imports that only CSS moves: with the file that each stands for, for `know` in packages/tiny/src/sheet.ts. */
+export const styledFor = (choices: Choices, put: Put) =>
+  Promise.all((choices.auto.styled() ?? []).map(async ({ path, it }) => {
+    const { html, css } = placed(it, put)
+    // A strict policy lets scripts write styles, but not what they write into the page.
+    return { src: put(it.name + it.extension, (await choices.live(path, false)).data), html: html.replaceAll(' style="', ' data-style="'), css, facts: factsOf(it.elements!) }
+  }))
+
 /** What the report says about an import that the engine plays, or whatever the build has chosen. */
 export function played(choices: Choices, it: Prepared, live: Whole, auto?: Pick<Auto, 'path' | 'colors'>) {
+  const styled = auto && choices.auto.styled()?.find(({ path }) => path === auto.path)
+  if (styled) return choices.moved(styled.it, controlled())
   const { made, note = '' } = auto ? choices.auto.of(auto.path, auto.colors) : {}
   return made ? compiledFor(choices.app()!.backend, it, made, !!made.film!.facts.slots && choices.isOpen()) : `engine, ${it.report}${live.note}${live.silent ? ASK_SOUND : ''}${note}`
 }
@@ -429,7 +471,7 @@ export async function imported(path: string, query: string, choices: Choices, pu
       all.still = put && still.size > choices.limits.inline ? put(it.name + '.svg', still.svg) : dataUri(still.svg)
     }
   }
-  const no = wanted ? undefined : backend ? `you asked for ${backend}` : riv && it.riv?.acts ? ACTS_RIV : ASK
+  const no = wanted ? undefined : auto ? () => noCss(choices, path) : backend ? `you asked for ${backend}` : riv && it.riv?.acts ? ACTS_RIV : ASK
   choices.tell(path, it, no, how, fonts, !!backend)
   return { all, backend, auto: !!auto, riv: !!riv }
 }

@@ -79,7 +79,7 @@ document.querySelector('#there').innerHTML = markup(line, { id: 'line', autoplay
   // One that needs the engine takes all others there that are not CSS. Here is none.
   compiled: { items: [item('orbit', 'css', { id: 'a' }), item('line', 'compiled', { id: 'line' }), item('blur', 'compiled', { id: 'blur', render: 'raster' })] },
   canvas: { items: [item('line', 'compiled', { id: 'line', render: 'canvas' })] },
-  handler: { body: `<button onclick="document.getElementById('held').pause()">x</button>`, items: [item('orbit', 'compiled', { id: 'held' })] },
+  handler: { body: `<button onclick="document.getElementById('held').pause()">x</button>`, items: [item('orbit', 'css', { id: 'held' })] },
   // Another player and a photo of the app get a new `src`, but the animation does not.
   library: {
     script: `import { photo } from './shop.js'
@@ -218,10 +218,22 @@ export const broken: Record<string, [Case, RegExp]> = {
 /** What becomes of it is up to the build, also where a script has to import it: see `asks` in adapters.ts. */
 const beside = [item('line', 'engine', { id: 'tag' })]
 /** Apps whose imports do not say what plays them, by what makes a difference, and what the report has to say. */
-export const free: Record<string, { app: Case; becomes: 'compiled' | 'engine'; ids: string[]; says: RegExp[] }> = {
+export const free: Record<string, { app: Case; becomes: 'css' | 'compiled' | 'engine'; ids: string[]; says: RegExp[] }> = {
   nothing: {
     app: { script: `${shows('line')}\nimport('./later.js')`, modules: { later: shows('orbit') }, items: beside }, becomes: 'compiled', ids: ['tag', 'line', 'orbit'],
-    says: [/line\.json: compiled for raster, .*; not CSS: add "&render=css"/, /orbit\.json: compiled for raster/],
+    says: [/line\.json: compiled for raster, .*; not CSS: a (line changes|tag on the page needs a player)/, /orbit\.json: compiled for raster, .*; not CSS: (\S*line\.json: a line changes|a tag on the page needs a player)/],
+  },
+  // The tag plays by itself, and a script controls the others.
+  'only what CSS can show': {
+    app: {
+      script: `${shows('orbit')}\nimport('./later.js')`,
+      modules: { later: `${shows('photo')}\ndocument.querySelector('#photo').addEventListener('ready', ({ target }) => (target.pause(), target.player.seek(30)))` }, items: [item('orbit', 'css', { id: 'tag' })],
+    }, becomes: 'css', ids: ['tag', 'orbit', 'photo'],
+    says: [/orbit\.json: CSS, .* in the page, 5 elements, a script of 4\.\d KB for all of them/, /photo\.json: CSS, .*, a script of/],
+  },
+  'only what CSS can show, and a player for something else': {
+    app: { script: `${shows('orbit')}\nimport door from './door.riv?bloddie'\nconsole.log(door)`, items: [] }, becomes: 'compiled', ids: ['orbit'],
+    says: [/orbit\.json: compiled for raster, .*; not CSS: the app has a player anyway/],
   },
   // It has a player of its own, and what a script does with its state machine says nothing about the others.
   'a .riv file that comes first': {

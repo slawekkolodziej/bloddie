@@ -77,7 +77,7 @@ export function convertRiv(source: Uint8Array, { still: moment, elements: segmen
     else {
       const [head, html, css] = page.split('\n') as [string, string, string]
       const [count, area, ...rests] = head.split(' ').map(Number)
-      it.elements = { html, css, width, height, seconds: (to - from) / frameRate, rests: rests as [number, number], settings: { loops, speed, bounce }, count: count!, area: area! }
+      it.elements = { html, css, width, height, seconds: (to - from) / frameRate, rests: rests as [number, number], settings: { loops, speed, bounce }, count: count!, area: area!, first: from, last: to, rate: frameRate }
     }
   }
   if (wanted) {

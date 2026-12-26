@@ -9,11 +9,14 @@ import { fileURLToPath } from 'node:url'
 import type { LoaderContext } from '@rspack/core'
 import type { Choices } from '../../core/src/choice.ts'
 import { rivRuntime, runtime } from '../../core/src/compiled.ts'
+import { styledFor } from '../../core/src/pages.ts'
 import { slashes } from '../../core/src/scripts.ts'
-import { nameOf } from './output.ts'
+import { codeFor, marked, nameOf } from './output.ts'
 
 export const APP = '?bloddie-app'
 export const AUTO = '?bloddie-auto'
+/** Lets a script control imports that CSS moves. */
+export const CSS_APP = '?bloddie-css'
 /** Before the name of a page, in development: a module that is another one whenever a file in its HTML is. */
 export const SHOWN = '?bloddie-shown='
 
@@ -33,19 +36,21 @@ export default async function (this: LoaderContext<{ choices: Choices; element: 
   const { choices, element } = this.getOptions()
   if (this.resourceQuery === AUTO) {
     const own = this.mode !== 'production' && choices.auto.sure() ? `\nimport { own } from ${JSON.stringify(strays)}\nown()` : ''
-    return !choices.auto.decided() ? 'export {}' : `import ${JSON.stringify(choices.auto.why() ? element : this.resourcePath + APP)}${own}`
+    return !choices.auto.decided() ? 'export {}' : `import ${JSON.stringify(choices.auto.why() ? element : choices.auto.styled() ? runtime('').css + CSS_APP : this.resourcePath + APP)}${own}`
   }
+  const add = (name: string, data: Uint8Array | string) => {
+    const file = nameOf(this._compilation, name, data)
+    this.emitFile(file, Buffer.from(data as string), undefined, { minimized: true, immutable: true })
+    return file
+  }
+  if (this.resourceQuery === CSS_APP) return `import { start } from ${JSON.stringify(this.resourcePath)}\nstart(${codeFor(await styledFor(choices, (name, data) => marked(add(name, data))))})`
   const riv = slashes(this.resourcePath) === rivRuntime('').page
   const files = riv ? choices.rivApp() && rivRuntime(choices.rivApp()!) : choices.app() && runtime(choices.app()!.build)
   const all = riv ? [] : choices.auto.films()
   const start = `import { start } from ${JSON.stringify(all.length ? runtime('').films : this.resourcePath)}\n`
   if (!files) return start
   const { worker, wasm } = files
-  const url = (name: string, data: Uint8Array) => {
-    const file = nameOf(this._compilation, name, data)
-    this.emitFile(file, Buffer.from(data), undefined, { minimized: true, immutable: true })
-    return `__webpack_public_path__ + ${JSON.stringify(file)}`
-  }
+  const url = (name: string, data: Uint8Array) => `__webpack_public_path__ + ${JSON.stringify(add(name, data))}`
   const known = await Promise.all(all.map(async ({ path, film }) => [url(basename(path), (await choices.live(path, false)).data), url(`${basename(path, extname(path))}.bin`, film.data)]))
   return `${start}start({ workerUrl: ${url(basename(worker), readFileSync(worker))}, wasmUrl: ${url(basename(wasm), readFileSync(wasm))} }${known.length ? `, ${known.flat().join(` + '|' + `)}` : ''})`
 }

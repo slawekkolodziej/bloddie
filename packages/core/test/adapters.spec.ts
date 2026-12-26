@@ -48,7 +48,8 @@ for (const name of names) {
           if (expected.every(([, kind]) => kind === 'css')) {
             await page.waitForTimeout(300)
             expect(wasm()).toEqual([])
-            expect(await page.evaluate(() => !!customElements.get('bloddie-player'))).toBe(false)
+            // A button pauses this one. Where the build sees no pages, it is an import that asks for CSS.
+            expect(await page.evaluate(() => !!customElements.get('bloddie-player'))).toBe(which === 'handler' && name !== 'esbuild')
           } else expect(wasm().length).toBeGreaterThan(0)
           expect(wrong).toEqual([])
         })
@@ -251,7 +252,7 @@ for (const name of names) {
       }))
       // All of the engine, and of the others only what a page here needs. The one with slots is for what `optimize()` gives.
       expect(wasm.map((file) => names.get(readFileSync(join(made(name).folder, file)).toString('base64'))).sort()).toEqual([
-        'compiled/all-slots.wasm', 'compiled/all.wasm', ...(name === 'esbuild' ? [] : ['compiled/clock.wasm', 'compiled/drawings.wasm', 'compiled/images.wasm', 'compiled/lines.wasm', 'compiled/shapes.wasm']),
+        'compiled/all-slots.wasm', 'compiled/all.wasm', ...(name === 'esbuild' ? [] : ['compiled/clock.wasm', ...(name === 'astro' ? [] : ['compiled/drawings.wasm']), 'compiled/images.wasm', 'compiled/lines.wasm', 'compiled/shapes.wasm']),
         'engine.wasm', 'expr.wasm', 'fx.wasm', 'images.wasm', 'machine.wasm', 'rare.wasm', 'riv/acts-shapes.wasm', ...(name === 'esbuild' ? [] : ['riv/acts-sheet.wasm']), 'shapes.wasm', 'sound.wasm', 'text.wasm', 'warp.wasm', 'zip.wasm',
       ])
       for (const file of all.filter((file) => /\.(wasm|js|json|bin)$/.test(file) && !(name === 'esbuild' && file.replace('.js', '') in cases))) expect(file).toMatch(/[-.\/\w]*[\w-]{8,}/)
@@ -294,8 +295,12 @@ for (const name of names) {
       const expected = ids.map((id) => [id, id === 'door' ? 'riv' : both && id === 'line' ? 'engine' : becomes])
       await expect.poll(() => kinds(page)).toEqual(expected)
       if (both) expect(wasm().filter((url) => /engine/.test(url))).toEqual([])
-      else if (becomes === 'compiled') expect(new Set(wasm()).size).toBe(ids.includes('door') ? 2 : 1)
-      await expect(page.locator('div:has(>#line)')).toHaveAttribute('title', 'true')
+      else if (becomes === 'css') {
+        expect(wasm()).toEqual([])
+        // A script holds it.
+        expect(await page.locator('#photo').evaluate((it) => it.shadowRoot!.querySelector<HTMLElement>('div>div>div')!.style.animationPlayState)).toBe('paused')
+      } else if (becomes === 'compiled') expect(new Set(wasm()).size).toBe(ids.includes('door') ? 2 : 1)
+      await expect(page.locator(`div:has(>#${ids.includes('line') ? 'line' : 'orbit'})`)).toHaveAttribute('title', 'true')
       if (ids.includes('door')) {
         // As a server writes it: the element is there before its player.
         const src = await page.locator('#line').getAttribute('src')
@@ -452,13 +457,14 @@ for (const name of names) {
         'blur.json: engine, 0.9 KB, still 1.5 KB; not CSS: you asked for engine',
         'line.json: compiled for canvas, 0.4 KB -> 0.2 KB, still 0.2 KB; not CSS: you asked for canvas',
         'line.json: compiled for raster, 0.4 KB -> 0.2 KB, still 0.2 KB; not CSS: a line changes',
+        ...(name === 'astro' ? ['line.json: compiled for raster, 0.4 KB -> 0.2 KB, still 0.2 KB; not CSS: the app has a player anyway'] : []),
         'line.json: compiled for raster, 0.4 KB -> 0.2 KB, still 0.2 KB; not CSS: you asked for raster',
         'line.json: engine, 0.4 KB, still 0.2 KB; not CSS: you asked for engine',
         `${other.replace('orbit.json: engine, 0.7 KB, still 0.6 KB', 'line.json: engine, 0.4 KB, still 0.2 KB')}a line changes`,
         'line.json: engine, 0.4 KB, still 0.2 KB; not compiled: swap.js needs the engine for a new src (change.js:5); not CSS: a line changes',
         'orbit.json: CSS, 0.7 KB -> 1.2 KB in the page, 5 elements, no player',
+        'orbit.json: CSS, 0.7 KB -> 1.7 KB in the page, 5 elements, a script of 4.5 KB for all of them',
         'orbit.json: CSS, 0.7 KB -> 1.7 KB in the page, 5 elements, no player',
-        'orbit.json: compiled for raster, 0.7 KB -> 0.5 KB, still 0.6 KB; not CSS: a script mentions "held" (handler.html)',
         'orbit.json: compiled for raster, 0.7 KB -> 0.5 KB, still 0.6 KB; not CSS: you asked for raster',
         'orbit.json: engine, 0.7 KB, still 0.6 KB; not CSS: you asked for engine',
         `${other}a script mentions "named" (mixed.js:1)`,
