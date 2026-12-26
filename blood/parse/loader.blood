@@ -108,7 +108,7 @@ priv fn warnings(l: Loader) -> model.Strings {
 priv fn warning(w: u32) -> str {
     match w {
         0 => "circular precomp", 1 => "precomps nest too deeply", 2 => "missing precomp", 3 => "missing image"
-        4 => "circular layer references", 5 => "unknown shape type", _ => "too many uses of large slots"
+        4 => "circular layer references", 5 => "unknown shape type", _ => "too many large slots"
     }
 }
 

@@ -56,7 +56,7 @@ test "a slot that is large and used often stops expanding" {
     let s = "{\"slots\":{\"big\":{\"p\":{\"k\":[$big]}}},\"layers\":[{\"ty\":3}"
     for _ in 0..1000u64 { s.push(",{\"ty\":3,\"ks\":{\"r\":{\"sid\":\"big\"}}}") }
     s.push("]}")
-    assert lines(load(s)?.warnings) == ["too many uses of large slots"]
+    assert lines(load(s)?.warnings) == ["too many large slots"]
 }
 
 test "embedded images are found where the host has them, not copied" {

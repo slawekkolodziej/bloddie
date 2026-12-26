@@ -46,9 +46,9 @@ warp   10.2 eval.apply_mover eval.add_gradients eval.in_perspective raster.apply
 ? "ty":\s*(8|2[267])\b|"ADBE (Ramp|Str|Lin|Ven|Cor|Tile|Bul)
 
 # After Effects expressions.
-expr   35.9   expr.settle
+expr   36.6   expr.settle
 ? "x":\s*"[^"]
-> 'var let const' 'position2 object number string boolean'
+> 'var let const' 'boolean dash gap dash2 gap2 dash3 gap3'
 > '0125634....O' 'WWXXYZTO378;<='
 
 # Decoded images: which are needed, how large, and drawing them. Glyphs with colors are images too.

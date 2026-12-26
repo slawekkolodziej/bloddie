@@ -113,3 +113,45 @@ test "auto-orient follows a motion path, keeps its heading at the end and has no
     assert heading_at(c, tr, 0.0) == 0.0
     assert heading_at(c, mk_transform(), 0.0) == 0.0
 }
+
+/// Whether two maps turn everything the same way.
+priv fn same_turn(a: Space, b: Space) -> bool {
+    near(a.xx, b.xx, 2e-4) && near(a.xy, b.xy, 2e-4) && near(a.xz, b.xz, 2e-4) && near(a.yx, b.yx, 2e-4) && near(a.yy, b.yy, 2e-4)
+        && near(a.yz, b.yz, 2e-4) && near(a.zx, b.zx, 2e-4) && near(a.zy, b.zy, 2e-4) && near(a.zz, b.zz, 2e-4)
+}
+
+/// Orientation keyframes at 0 and 10, linear.
+priv fn mk_orient(mut c: model.Comp, a: [f32], b: [f32]) -> model.Prop {
+    let x = mk_nums(mut c, a)
+    let y = mk_nums(mut c, b)
+    mk_keys(mut c, 3, [mk_key(0.0, x, y), mk_key(10.0, y, y)])
+}
+
+test "an orientation turns the shortest way between keyframes, a rotation through every angle" {
+    let c = model.Comp.new()
+    let p = mk_orient(mut c, [0.0, 0.0, 0.0], [0.0, 300.0, 0.0])
+    assert same_turn(orientation_at(c, p, 5.0), turn(0.0, -30.0, 0.0)) && same_turn(orientation_at(c, p, 10.0), turn(0.0, 300.0, 0.0))
+    let r = model.Transform { rot_y: mk_ramp(mut c, 0.0, 0.0, 10.0, 300.0), ..mk_transform() }
+    assert same_turn(turn_at(c, r, 5.0), turn(0.0, 150.0, 0.0))
+    // Past a full turn is no further, half a turn goes up, and nothing is nothing.
+    let p = mk_orient(mut c, [350.0, 0.0, 0.0], [10.0, 0.0, 0.0])
+    assert same_turn(orientation_at(c, p, 5.0), FLAT)
+    let p = mk_orient(mut c, [0.0, 0.0, 0.0], [0.0, 180.0, 0.0])
+    assert same_turn(orientation_at(c, p, 2.5), turn(0.0, 45.0, 0.0))
+    let p = mk_orient(mut c, [20.0, 30.0, 40.0], [20.0, 30.0, 40.0])
+    assert same_turn(orientation_at(c, p, 3.0), turn(20.0, 30.0, 40.0))
+}
+
+test "an orientation about several axes turns about one that stands still" {
+    let c = model.Comp.new()
+    let p = mk_orient(mut c, [10.0, 80.0, -30.0], [200.0, 20.0, 170.0])
+    // Every quarter is the same turn.
+    let first = then(turned_back(orientation_at(c, p, 0.0)), orientation_at(c, p, 2.5))
+    for i in 1u32..4 {
+        let t = i.to_f32() * 2.5
+        assert same_turn(then(turned_back(orientation_at(c, p, t)), orientation_at(c, p, t + 2.5)), first)
+    }
+    assert same_turn(orientation_at(c, p, 10.0), turn(200.0, 20.0, 170.0))
+}
+
+priv fn turned_back(m: Space) -> Space { Space { xy: m.yx, yx: m.xy, xz: m.zx, zx: m.xz, yz: m.zy, zy: m.yz, ..m } }

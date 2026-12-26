@@ -183,8 +183,29 @@ priv fn node_member(mut s: Script, comp: model.Comp, node: Value, name: u32) -> 
             _ => return UNDEFINED
         })
         N_ACTIVE | N_ENABLED => if node.kind() == K_EFFECT { boolean(comp.effects[node.a()].enabled) } else { UNDEFINED }
+        N_DASH => dashes(mut s, comp, node)
         _ => if name < OWN_NAMES { thing(K_NATIVE, name) } else { UNDEFINED }
     }
+}
+
+/// `dash` of a stroke, an object: the lengths of its pattern by name, and the offset.
+@inline(never) @overflow(wrap)
+priv fn dashes(mut s: Script, comp: model.Comp, node: Value) -> Value {
+    if node.kind() != K_SHAPE { return UNDEFINED }
+    let i = match comp.shapes[node.a()].kind { .Stroke { stroke, .. } => stroke, .GradStroke { stroke, .. } => stroke, _ => return UNDEFINED }
+    let k = comp.strokes[i]
+    let out = new_list(mut s, 14)
+    for n in 0..std.num.min<u32>(k.dashes.len, OWN_NAMES - N_DASH) {
+        append(mut s, out, name_text(s, N_DASH + n))
+        let v = mention(mut s, comp, layer_of(node), node, N_PARAMETER, comp.dashes[k.dashes.at + n])
+        append(mut s, out, v)
+    }
+    if !k.dash_offset.is_absent() {
+        append(mut s, out, name_text(s, N_OFFSET))
+        let v = mention(mut s, comp, layer_of(node), node, N_PARAMETER, k.dash_offset)
+        append(mut s, out, v)
+    }
+    out.as_kind(K_RECORD)
 }
 
 @inline
