@@ -133,8 +133,10 @@ export function withPage(said: Said, name: string, html: string, files: { name: 
   return { ...said, scripts: [...said.scripts, ...loose, { name: slashes(name), code: silent(inline(html)), imports: [...said.scripts, ...loose], source: () => html }] }
 }
 
+/** A word about the player, and not the name of a folder in a path, as Rollup writes them into packages. */
+const KNOWS = /(?<!\/)bloddie|node_modules\/bloddie/i
 /** The scripts that may be about compiled imports. Nobody can tell which they mean, but packages would have to know the player. */
-export const ownScripts = ({ scripts }: Pick<Said, 'scripts'>) => scripts.filter(({ library, code }) => !library || /bloddie/i.test(code))
+export const ownScripts = ({ scripts }: Pick<Said, 'scripts'>) => scripts.filter(({ library, code }) => !library || KNOWS.test(code))
 export const codeOf = (said: Pick<Said, 'scripts'>) => ownScripts(said).map(({ code }) => code).join('\n')
 
 /** Why some scripts cannot be on one page. */
