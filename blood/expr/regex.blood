@@ -1,0 +1,475 @@
+/// Regular expressions: what they look like is a text that starts with `REGEX`, and before each use it becomes a program
+/// at the end of `Script.code`. Missing are backreferences, named groups, looking behind and Unicode properties.
+///
+/// Jumps are relative, so that a repeated part can be copied. Places to go back to are on the stack of the script,
+/// and every step counts as work, which is what bounds patterns that try everything.
+namespace expr
+
+priv const REGEX: u8 = 1
+
+// One operation in the low byte, its argument above. The first ones look at a character, and go past it.
+priv const R_CHAR: u32 = 0
+priv const R_ANY: u32 = 1
+// One of a set, whose text starts at the argument.
+priv const R_SET: u32 = 2
+// `\d` and its relatives: the letter.
+priv const R_TYPE: u32 = 3
+priv const R_START: u32 = 4
+priv const R_END: u32 = 5
+// `\b`, and `\B` if the argument is 1.
+priv const R_EDGE: u32 = 6
+priv const R_JUMP: u32 = 7
+priv const R_BACK: u32 = 8
+// Goes on, and if that leads nowhere, jumps. `R_LAZY` jumps first.
+priv const R_SPLIT: u32 = 9
+priv const R_LAZY: u32 = 10
+// Notes the place: where a match starts and ends, then the same for each group.
+priv const R_MARK: u32 = 11
+// What is up to the argument has to match here too, or must not.
+priv const R_AHEAD: u32 = 12
+priv const R_NOT_AHEAD: u32 = 13
+priv const R_DONE: u32 = 14
+
+priv const MAX_GROUPS: u32 = 9
+priv const MAX_REGEX: u64 = 4096
+priv const NO_MARKS: [u32; 20] = [0xFFFF_FFFFu32; 20]
+
+/// Something to look for: a regular expression, or a plain text if `plain`.
+priv struct Regex {
+    source: Value
+    plain: bool
+    /// Where its program starts.
+    code: u32
+    /// Where in the source it is being read, and how deep in groups.
+    at: u32
+    depth: u32
+    groups: u32
+    all: bool
+    any_case: bool
+    lines: bool
+    failed: bool
+    /// The last match.
+    marks: [u32; 20]
+}
+
+@inline(never)
+priv fn is_regex(s: Script, v: Value) -> bool { byte(bytes_of(s, v), 0) == REGEX }
+
+/// Gets ready to look for `v`. [[forget]] has to follow.
+@inline(never) @overflow(wrap)
+priv fn regex_of(mut s: Script, v: Value) -> Regex {
+    let r = Regex { source: v, plain: !is_regex(s, v), code: s.code.len().to_u32(), at: 2, depth: 0, groups: 0, all: false, any_case: false, lines: false, failed: false, marks: NO_MARKS }
+    if r.plain { return r }
+    let i = bytes_of(s, v).len().to_u32()
+    loop {
+        i -= 1
+        let c = byte(bytes_of(s, v), i)
+        if c == '/' { break }
+        if c == 'g' { r.all = true } else if c == 'i' { r.any_case = true } else if c == 'm' { r.lines = true }
+    }
+    alternatives(mut s, mut r)
+    if seen(s, r) != '/' || r.at != i { r.failed = true }
+    rule(mut s, mut r, R_DONE, 0)
+    if r.failed { let _ = oops(mut s) }
+    r
+}
+
+@inline(never)
+priv fn forget(mut s: Script, r: Regex) { s.code.truncate(r.code.to_u64()) }
+
+@inline(never)
+priv fn seen(s: Script, r: Regex) -> u8 { byte(bytes_of(s, r.source), r.at) }
+
+@inline(never)
+priv fn seeing(s: Script, mut r: Regex, c: u8) -> bool {
+    if seen(s, r) != c { return false }
+    r.at += 1
+    true
+}
+
+@inline(never) @overflow(wrap)
+priv fn rule(mut s: Script, mut r: Regex, op: u32, argument: u32) {
+    if s.code.len() - r.code.to_u64() >= MAX_REGEX { r.failed = true } else { put(mut s.code, op | argument << 8) }
+}
+
+/// Makes a hole for one rule at `at`.
+@inline(never) @overflow(wrap)
+priv fn insert(mut s: Script, mut r: Regex, at: u32, op: u32, argument: u32) {
+    rule(mut s, mut r, op, 0)
+    let i = s.code.len().to_u32() - 1
+    while i > at {
+        s.code[i] = s.code[i - 1]
+        i -= 1
+    }
+    s.code[at] = op | argument << 8
+}
+
+/// `a|b|c`, up to what ends it.
+@overflow(wrap)
+priv fn alternatives(mut s: Script, mut r: Regex) {
+    r.depth += 1
+    if r.depth > 40 { r.failed = true }
+    let start = s.code.len().to_u32()
+    loop {
+        let c = seen(s, r)
+        if c == '|' || c == ')' || c == '/' || r.failed { break }
+        repeated(mut s, mut r)
+    }
+    if !r.failed && seeing(s, mut r, '|') {
+        insert(mut s, mut r, start, R_SPLIT, s.code.len().to_u32() - start + 1)
+        let over = s.code.len().to_u32()
+        rule(mut s, mut r, R_JUMP, 0)
+        alternatives(mut s, mut r)
+        if !r.failed { s.code[over] = R_JUMP | (s.code.len().to_u32() - over - 1) << 8 }
+    }
+    r.depth -= 1
+}
+
+/// One thing to match, and how often.
+@overflow(wrap)
+priv fn repeated(mut s: Script, mut r: Regex) {
+    let start = s.code.len().to_u32()
+    single_rule(mut s, mut r)
+    let c = seen(s, r)
+    let (least, most) = (1u32, 1u32)
+    if c == '*' || c == '+' || c == '?' {
+        r.at += 1
+        if c != '+' { least = 0 }
+        if c != '?' { most = model.NONE }
+    } else if c == '{' {
+        r.at += 1
+        least = count(s, mut r)
+        most = if seeing(s, mut r, ',') { if seen(s, r) == '}' { model.NONE } else { count(s, mut r) } } else { least }
+        if !seeing(s, mut r, '}') { r.failed = true }
+    } else { return }
+    let split = if seeing(s, mut r, '?') { R_LAZY } else { R_SPLIT }
+    let n = s.code.len().to_u32() - start
+    // Copies behind the first one, which then goes away.
+    for _ in 0..least { copy_rules(mut s, mut r, start, n) }
+    if most == model.NONE {
+        rule(mut s, mut r, split, n + 1)
+        copy_rules(mut s, mut r, start, n)
+        rule(mut s, mut r, R_BACK, n + 2)
+    } else {
+        for _ in least..most {
+            if r.failed { return }
+            rule(mut s, mut r, split, n)
+            copy_rules(mut s, mut r, start, n)
+        }
+    }
+    let end = s.code.len().to_u32()
+    for i in start..end - n { s.code[i] = s.code[i + n] }
+    s.code.truncate((end - n).to_u64())
+}
+
+@inline(never) @overflow(wrap)
+priv fn copy_rules(mut s: Script, mut r: Regex, from: u32, n: u32) {
+    for i in from..from + n {
+        let x = s.code[i]
+        rule(mut s, mut r, x & 0xFF, x >> 8)
+        if r.failed { return }
+    }
+}
+
+@inline(never) @overflow(wrap)
+priv fn count(s: Script, mut r: Regex) -> u32 {
+    let n: u32 = 0
+    let any = false
+    while is_digit(seen(s, r)) {
+        n = std.num.min<u32>(n * 10 + (seen(s, r) - '0').to_u32(), 5000)
+        any = true
+        r.at += 1
+    }
+    if !any { r.failed = true }
+    n
+}
+
+@overflow(wrap)
+priv fn single_rule(mut s: Script, mut r: Regex) {
+    let c = seen(s, r)
+    match c {
+        '(' => {
+            r.at += 1
+            let start = s.code.len().to_u32()
+            let group: u32 = 0
+            let ahead: u32 = 0
+            if seeing(s, mut r, '?') {
+                ahead = match seen(s, r) { '=' => R_AHEAD, '!' => R_NOT_AHEAD, _ => 0 }
+                if ahead == 0 && seen(s, r) != ':' { r.failed = true }
+                r.at += 1
+                if ahead != 0 { rule(mut s, mut r, ahead, 0) }
+            } else {
+                r.groups += 1
+                group = r.groups
+                if group > MAX_GROUPS { r.failed = true }
+                rule(mut s, mut r, R_MARK, group * 2)
+            }
+            alternatives(mut s, mut r)
+            if !seeing(s, mut r, ')') { r.failed = true }
+            if group != 0 { rule(mut s, mut r, R_MARK, group * 2 + 1) }
+            if ahead != 0 && !r.failed {
+                rule(mut s, mut r, R_DONE, 0)
+                s.code[start] = ahead | (s.code.len().to_u32() - start - 1) << 8
+            }
+        }
+        '[' => {
+            r.at += 1
+            rule(mut s, mut r, R_SET, r.at)
+            let b = bytes_of(s, r.source)
+            while byte(b, r.at) != ']' {
+                if r.at.to_u64() >= b.len() {
+                    r.failed = true
+                    return
+                }
+                r.at += if byte(b, r.at) == '\\' { 2 } else { 1 }
+            }
+            r.at += 1
+        }
+        '.' | '^' | '$' => {
+            r.at += 1
+            rule(mut s, mut r, if c == '.' { R_ANY } else if c == '^' { R_START } else { R_END }, 0)
+        }
+        '*' | '+' | '?' | '{' | 0 => { r.failed = true }
+        _ => {
+            let d = byte(bytes_of(s, r.source), r.at + 1)
+            if c == '\\' && (d | 0x20 == 'b' || d >= '1' && d <= '9' || d == 'k' || d == 'p' || d == 'P') {
+                r.at += 2
+                if d | 0x20 != 'b' { r.failed = true }
+                return rule(mut s, mut r, R_EDGE, if d == 'B' { 1 } else { 0 })
+            }
+            let (kind, x, end) = char_of(bytes_of(s, r.source), r.at)
+            r.at = end
+            rule(mut s, mut r, kind, x)
+        }
+    }
+}
+
+/// The character at `i` of a pattern, or a kind of them such as `\d`, and where it ends.
+@inline(never) @overflow(wrap)
+priv fn char_of(b: [u8], i: u32) -> (u32, u32, u32) {
+    if byte(b, i) != '\\' {
+        let (c, n) = code_at(b, i)
+        return (R_CHAR, c, i + n)
+    }
+    let c = byte(b, i + 1)
+    match c {
+        'd' | 'w' | 's' | 'D' | 'W' | 'S' => (R_TYPE, c.to_u32(), i + 2)
+        'u' | 'x' => {
+            let (x, end) = hex(b, i + 2, if c == 'u' { 4 } else { 2 })
+            (R_CHAR, x, end)
+        }
+        'n' => (R_CHAR, 10, i + 2), 'r' => (R_CHAR, 13, i + 2), 't' => (R_CHAR, 9, i + 2), '0' => (R_CHAR, 0, i + 2)
+        _ => {
+            let (x, n) = code_at(b, i + 1)
+            (R_CHAR, x, i + 1 + n)
+        }
+    }
+}
+
+@inline(never) @overflow(wrap)
+priv fn is_type(letter: u32, c: u32) -> bool {
+    let yes = match letter | 0x20 {
+        'd' => c - '0' < 10
+        'w' => c - '0' < 10 || (c | 0x20) - 'a' < 26 || c == '_'
+        _ => c == ' ' || c - 9 < 5 || c == 0xA0 || c - 0x2000 < 11 || c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x3000 || c == 0xFEFF
+    }
+    yes == (letter & 0x20 != 0)
+}
+
+/// Whether `c` is in the set at `i` of the pattern.
+@inline(never) @overflow(wrap)
+priv fn is_in_set(b: [u8], from: u32, c: u32) -> bool {
+    let i = from
+    let not = byte(b, i) == '^'
+    if not { i += 1 }
+    let found = false
+    while byte(b, i) != ']' {
+        let (kind, x, end) = char_of(b, i)
+        i = end
+        if kind == R_TYPE {
+            found = found || is_type(x, c)
+            continue
+        }
+        let to = x
+        if byte(b, i) == '-' && byte(b, i + 1) != ']' {
+            let (_, last, end) = char_of(b, i + 1)
+            to = last
+            i = end
+        }
+        found = found || c >= x && c <= to
+    }
+    found != not
+}
+
+@inline(never) @overflow(wrap)
+priv fn is_edge(b: [u8], i: u32) -> bool { is_type('w', byte(b, i).to_u32()) != (i > 0 && is_type('w', byte(b, i - 1).to_u32())) }
+
+/// Whether the rules from `start` on match at `at`. Where that ends is in mark 1.
+@overflow(wrap)
+priv fn matches(mut s: Script, mut r: Regex, text: Value, start: u32, at: u32) -> bool {
+    let base = s.stack.len()
+    let (pc, i) = (start, at)
+    let end = text.b()
+    let found = false
+    loop {
+        if s.fuel == 0 { halt(mut s) }
+        if s.fault != .None { break }
+        s.fuel -= 1
+        let x = s.code[pc]
+        let (op, to) = (x & 0xFF, x >> 8)
+        pc += 1
+        let ok = true
+        match op {
+            R_DONE => {
+                r.marks[1] = i
+                found = true
+                break
+            }
+            R_JUMP => { pc += to }
+            R_BACK => { pc -= to }
+            R_SPLIT => come_back(mut s, pc + to, i)
+            R_LAZY => {
+                come_back(mut s, pc, i)
+                pc += to
+            }
+            R_MARK => {
+                // To be put back on the way back.
+                come_back(mut s, 1 << 31 | to, r.marks[to])
+                r.marks[to] = i
+            }
+            R_AHEAD | R_NOT_AHEAD => {
+                ok = matches(mut s, mut r, text, pc, i) == (op == R_AHEAD)
+                pc += to
+            }
+            R_START => { ok = i == 0 || r.lines && byte(bytes_of(s, text), i - 1) == '\n' }
+            R_END => { ok = i == end || r.lines && byte(bytes_of(s, text), i) == '\n' }
+            R_EDGE => { ok = is_edge(bytes_of(s, text), i) == (to == 0) }
+            _ => {
+                let (c, n) = code_at(bytes_of(s, text), i)
+                ok = i < end && (fits(s, r, op, to, c) || r.any_case && (fits(s, r, op, to, cased(c, true)) || fits(s, r, op, to, cased(c, false))))
+                i += n
+            }
+        }
+        while !ok {
+            if s.stack.len() <= base { return false }
+            let back = pop(mut s).bits
+            let place = (back >> 32).to_u32()
+            if place >> 31 == 1 { r.marks[place & 0x7FFF_FFFF] = back.to_u32() } else {
+                pc = place
+                i = back.to_u32()
+                ok = true
+            }
+        }
+    }
+    s.stack.truncate(base)
+    found
+}
+
+@inline(never)
+priv fn fits(s: Script, r: Regex, op: u32, x: u32, c: u32) -> bool {
+    match op { R_CHAR => c == x, R_ANY => c != '\n' && c != '\r', R_TYPE => is_type(x, c), _ => is_in_set(bytes_of(s, r.source), x, c) }
+}
+
+@inline(never)
+priv fn come_back(mut s: Script, place: u32, i: u32) { push(mut s, Value { bits: place.to_u64() << 32 | i.to_u64() }) }
+
+/// Finds `r` in `text` at byte `from` or later, and sets its marks.
+@inline(never) @overflow(wrap)
+priv fn seek(mut s: Script, mut r: Regex, text: Value, from: u32) -> bool {
+    r.marks = NO_MARKS
+    if r.plain {
+        spend(mut s, text.b().to_u64() / 8)
+        let (i, n) = find(bytes_of(s, text), bytes_of(s, r.source), from)
+        r.marks[0] = i
+        r.marks[1] = i + n
+        return i != model.NONE
+    }
+    let i = from
+    while i <= text.b() && s.fault == .None {
+        r.marks[0] = i
+        if matches(mut s, mut r, text, r.code, i) { return true }
+        i += code_at(bytes_of(s, text), i).1
+    }
+    false
+}
+
+/// Group `n` of the last match; 0 is all of it.
+@inline(never) @overflow(wrap)
+priv fn group_of(r: Regex, text: Value, n: u32) -> Value {
+    if n > r.groups || r.marks[n * 2 + 1] == model.NONE { return UNDEFINED }
+    let from = r.marks[n * 2]
+    val(K_TEXT, text.a() + from, r.marks[n * 2 + 1] - from)
+}
+
+/// `text.match(what)`: all matches with the flag `g`, or else the first one with its groups.
+@inline(never) @overflow(wrap)
+priv fn matched(mut s: Script, text: Value, what: Value) -> Value {
+    let r = regex_of(mut s, what)
+    let out = new_list(mut s, 4)
+    let from: u32 = 0
+    let any = false
+    while s.fault == .None && seek(mut s, mut r, text, from) {
+        any = true
+        for n in 0..=(if r.all { 0 } else { r.groups }) { append(mut s, out, group_of(r, text, n)) }
+        if !r.all { break }
+        from = past(s, r, text)
+    }
+    forget(mut s, r)
+    if any { out } else { thing(K_NULL, 0) }
+}
+
+/// Where to look for the next match: a character further if this one was empty.
+@inline(never) @overflow(wrap)
+priv fn past(s: Script, r: Regex, text: Value) -> u32 {
+    let end = r.marks[1]
+    if end > r.marks[0] { end } else { end + code_at(bytes_of(s, text), end).1 }
+}
+
+/// `text` with `with` in the place of what is found: once, or everywhere if `all` or with the flag `g`.
+@overflow(wrap)
+priv fn replace(mut s: Script, comp: model.Comp, text: Value, what: Value, with: Value, all: bool) -> Value {
+    let r = regex_of(mut s, what)
+    let (done, from) = (0u32, 0u32)
+    let parts = new_list(mut s, 4)
+    while s.fault == .None && seek(mut s, mut r, text, from) {
+        append(mut s, parts, val(K_TEXT, text.a() + done, r.marks[0] - done))
+        let part = if with.kind() == K_FUNCTION || with.kind() == K_NATIVE {
+            let args = [group_of(r, text, 0), UNDEFINED, UNDEFINED, UNDEFINED]
+            for n in 1u32..4 { args[n] = group_of(r, text, n) }
+            // Behind the groups comes the place.
+            if r.groups < 3 { args[r.groups + 1] = number(count_chars(bytes_of(s, text)[0..r.marks[0].to_u64()]).to_f64()) }
+            let v = call_back(mut s, comp, with, UNDEFINED, args)
+            to_text(mut s, comp, v)
+        } else { filled_in(mut s, r, text, with) }
+        append(mut s, parts, part)
+        done = r.marks[1]
+        from = past(s, r, text)
+        if !all && !r.all { break }
+    }
+    forget(mut s, r)
+    append(mut s, parts, val(K_TEXT, text.a() + done, text.b() - done))
+    joined(mut s, comp, parts, val(K_TEXT, 0, 0))
+}
+
+/// `with`, where `$1` stands for a group, `$&` for all of the match and `$$` for a `$`.
+@inline(never) @overflow(wrap)
+priv fn filled_in(mut s: Script, r: Regex, text: Value, with: Value) -> Value {
+    if find(bytes_of(s, with), "$", 0).0 == model.NONE { return with }
+    let from = s.bytes.len()
+    let i: u32 = 0
+    while i < with.b() && s.fault == .None {
+        let c = byte(bytes_of(s, with), i)
+        let d = byte(bytes_of(s, with), i + 1)
+        let n = if d == '&' { 0 } else { (d - '0').to_u32() }
+        i += 1
+        if c == '$' && (d == '&' || n - 1 < r.groups) {
+            i += 1
+            let v = group_of(r, text, n)
+            if v.kind() == K_TEXT { put_plain(mut s, v) }
+            continue
+        }
+        if c == '$' && d == '$' { i += 1 }
+        put_byte(mut s, c)
+    }
+    text_since(s, from)
+}

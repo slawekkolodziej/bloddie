@@ -44,6 +44,21 @@ priv fn invoke(mut s: Script, comp: model.Comp, of: Value, name: u32, at: u64, n
                 return arg(s, at, 0)
             }
             N_IS_ARRAY => return boolean(arg(s, at, 0).kind() == K_LIST)
+            N_FROM => {
+                let v = arg(s, at, 0)
+                let list = UNDEFINED
+                if v.kind() == K_RECORD {
+                    // `Array.from({length: 3}, (_, i) => i)`
+                    list = new_list(mut s, 4)
+                    let n = to_number(mut s, comp, lookup_name(mut s, v, N_LENGTH))
+                    if n >= 1.0 { set_item(mut s, list, limit(n, 1.0, 4e9).to_u32() - 1, UNDEFINED) }
+                } else {
+                    let own = iterate(mut s, comp, v)
+                    list = new_list(mut s, len_of(s, own))
+                    for i in 0..len_of(s, own) { append(mut s, list, item(s, own, i)) }
+                }
+                return if has_arg(s, at, 1) { each(mut s, comp, list, arg(s, at, 1), N_MAP) } else { list }
+            }
             _ => {}
         }
         _ => {}
@@ -125,6 +140,20 @@ priv fn free(mut s: Script, comp: model.Comp, name: u32, at: u64) -> Value {
             return l
         }
         N_OBJECT => return new_record(mut s)
+        N_ERROR => {
+            let r = new_record(mut s)
+            let text = if a.kind() == K_UNDEFINED { new_text(mut s, "") } else { to_text(mut s, comp, a) }
+            put_name(mut s, r, N_MESSAGE, text)
+            return r
+        }
+        N_HEX_TO_RGB => {
+            let t = to_text(mut s, comp, a)
+            let skip: u32 = if byte(bytes_of(s, t), 0) == '#' { 1 } else if byte(bytes_of(s, t), 1) == 'x' { 2 } else { 0 }
+            let (x, _) = hex(bytes_of(s, t), skip, 6)
+            let c = Nums { v: [0.0, 0.0, 0.0, 1.0], n: 4 }
+            for i in 0u32..3 { c.v[i] = (x >> 16 - i * 8 & 255).to_f64() / 255.0 }
+            return boxed(mut s, c)
+        }
         N_EVAL => return followed(mut s, comp, a)
         N_COMP => return comp_named(mut s, comp, a)
         N_LENGTH | N_NORMALIZE | N_DOT | N_CROSS | N_LOOK_AT | N_RGB_TO_HSL | N_HSL_TO_RGB => return vectors(mut s, comp, name, a, b)
@@ -156,6 +185,8 @@ priv fn free(mut s: Script, comp: model.Comp, name: u32, at: u64) -> Value {
         N_NUMBER => if a.kind() == K_UNDEFINED && s.stack.len() == at { 0.0 } else { x }
         N_PARSE_INT | N_PARSE_FLOAT => {
             let t = to_text(mut s, comp, a)
+            let radix = to_number(mut s, comp, b)
+            if name == N_PARSE_INT && radix >= 2.0 && radix <= 36.0 && radix != 10.0 { return number(in_radix(bytes_of(s, t), radix)) }
             let y = parse(bytes_of(s, t), true)
             if name == N_PARSE_INT { y.trunc() } else { y }
         }
@@ -393,7 +424,7 @@ priv fn number_method(mut s: Script, comp: model.Comp, of: Value, name: u32, at:
     let from = s.bytes.len()
     if name == N_TO_FIXED { put_fixed(mut s, of.num(), places.to_u32()) } else if name == N_TO_STRING {
         if of.kind() == K_NUMBER && places >= 2.0 && places < 37.0 && places != 10.0 && of.num() >= 0.0 && of.num() < 9e15 { put_radix(mut s, of.num().to_u64(), places.to_u64()) } else { put_plain(mut s, of) }
-    } else if name == N_VALUE_OF { return of } else { return oops(mut s) }
+    } else if name == N_TO_LOCALE_STRING { return local_number(mut s, comp, of, arg(s, at, 0), arg(s, at, 1)) } else if name == N_VALUE_OF { return of } else { return oops(mut s) }
     text_since(s, from)
 }
 
@@ -407,4 +438,63 @@ priv fn put_radix(mut s: Script, x: u64, radix: u64) {
         put_byte(mut s, if d < 10 { '0' + d } else { 'a' - 10 + d })
         unit /= radix
     }
+}
+
+/// `parseInt(text, radix)`.
+@overflow(wrap)
+priv fn in_radix(b: [u8], radix: f64) -> f64 {
+    let i = skip_blank(b, 0)
+    let minus = byte(b, i) == '-'
+    if minus { i += 1 }
+    if radix == 16.0 && byte(b, i) == '0' && byte(b, i + 1) | 0x20 == 'x' { i += 2 }
+    let x: f64 = 0.0
+    let any = false
+    loop {
+        let c = byte(b, i)
+        let d = if is_digit(c) { c - '0' } else if (c | 0x20) - 'a' < 26 { (c | 0x20) - 'a' + 10 } else { 255 }
+        if d.to_f64() >= radix { break }
+        x = x * radix + d.to_f64()
+        any = true
+        i += 1
+    }
+    if !any { std.f64.NAN } else if minus { -x } else { x }
+}
+
+/// `x.toLocaleString(locale, {minimumFractionDigits, maximumFractionDigits, useGrouping})`. Of a language only its marks are
+/// known: a comma and a point as in English, a point and a comma as in German, or else a space and a comma.
+/// Without one it is English, wherever it runs. Currencies and other styles are not here, so an expression with them fails.
+@overflow(wrap)
+priv fn local_number(mut s: Script, comp: model.Comp, x: Value, locale: Value, options: Value) -> Value {
+    let (least, most, grouped) = (-1.0f64, -1.0f64, true)
+    if options.kind() == K_RECORD {
+        if lookup_name(mut s, options, N_STYLE).kind() != K_UNDEFINED { return oops(mut s) }
+        let v = lookup_name(mut s, options, N_MINIMUM_FRACTION_DIGITS)
+        if v.kind() != K_UNDEFINED { least = to_number(mut s, comp, v) }
+        let v = lookup_name(mut s, options, N_MAXIMUM_FRACTION_DIGITS)
+        if v.kind() != K_UNDEFINED { most = to_number(mut s, comp, v) }
+        let v = lookup_name(mut s, options, N_USE_GROUPING)
+        grouped = v.kind() == K_UNDEFINED || truthy(v)
+    }
+    if most < 0.0 { most = if least > 3.0 { least } else { 3.0 } }
+    let from = s.bytes.len()
+    put_fixed(mut s, to_number(mut s, comp, x), limit(most, 0.0, 15.0).to_u32())
+    let plain = text_since(s, from)
+    let end = plain.b()
+    let point = find(bytes_of(s, plain), ".", 0).0
+    if point == model.NONE { point = end }
+    while end > point && (byte(bytes_of(s, plain), end - 1) == '0' && (end - point - 1).to_f64() > least || end - 1 == point) { end -= 1 }
+
+    let language = to_text(mut s, comp, if locale.kind() == K_LIST { item(s, locale, 0) } else { locale })
+    let two = part(mut s, language, 0, 2)
+    let english = locale.kind() == K_UNDEFINED || find("en ja zh ko th he hi", bytes_of(s, two), 0).0 != model.NONE
+    let german = find("de it nl es id tr da pt el hr ro", bytes_of(s, two), 0).0 != model.NONE
+    let from = s.bytes.len()
+    for i in 0..end {
+        let c = byte(bytes_of(s, plain), i)
+        if grouped && i > 0 && i < point && (point - i) % 3 == 0 && byte(bytes_of(s, plain), i - 1) != '-' {
+            if english { put_byte(mut s, ',') } else if german { put_byte(mut s, '.') } else { put_bytes(mut s, "\u{a0}") }
+        }
+        put_byte(mut s, if c == '.' && !english { ',' } else { c })
+    }
+    text_since(s, from)
 }

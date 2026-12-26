@@ -124,7 +124,7 @@ priv fn style_method(mut s: Script, comp: model.Comp, of: Value, name: u32, at: 
         return out
     }
     let word = name_bytes(s, name)
-    if match_plain(word, "set", 0) == model.NONE { return oops(mut s) }
+    if !starts_with(word, "set", 0) { return oops(mut s) }
     if start > 0 || end < len { return out }
     let i = N_FONT_SIZE
     // The first of them, or `strokeWidth` after the last.

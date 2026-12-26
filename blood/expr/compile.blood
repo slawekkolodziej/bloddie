@@ -290,11 +290,11 @@ priv const F_TOP: u32 = 4
 priv fn function_body(mut p: Parser, kind: u32, start: u32, params: u32, uses: u64) -> u32 {
     let hoisted = p.hoisted.len()
     let top = kind == F_TOP
-    let result = if top { declare(mut p, N_BM_RT) } else { 0 }
+    if top { let _ = declare(mut p, N_BM_RT) }
     if top || kind != F_FIELD && take(mut p, '{') {
         while !p.failed && !is(p, T_END) && !is(p, '}') { statement(mut p) }
         if !top { expect(mut p, '}') }
-        let _ = if top { emit(mut p, O_LOAD, result) } else { emit(mut p, O_UNDEFINED, 0) }
+        if top { answer(mut p) } else { let _ = emit(mut p, O_UNDEFINED, 0) }
     } else { assigned(mut p) }
     let _ = emit(mut p, O_RETURN, 0)
 
@@ -317,6 +317,18 @@ priv fn function_body(mut p: Parser, kind: u32, start: u32, params: u32, uses: u
         if name == N_THIS || name == N_ARGUMENTS { let _ = declare(mut p, name) }
     } }
     finish(mut p, at, params, uses)
+}
+
+/// The variable with the value of the last statement. No other one can have this name.
+priv const LAST: u32 = N_RETURN
+
+/// What the expression comes to: `$bm_rt`, or else the last statement.
+@inline(never)
+priv fn answer(mut p: Parser) {
+    let _ = emit(mut p, O_LOAD, slot_of(p, N_BM_RT))
+    let given = emit(mut p, O_KEEP_IF_GIVEN, 0)
+    let _ = emit(mut p, O_LOAD, declare(mut p, LAST))
+    land(mut p, given)
 }
 
 /// Adds the function whose code starts at `at`.

@@ -141,7 +141,8 @@ priv fn intern_text(mut p: Parser) -> u32 {
     let text = std.mem.take(mut p.text)
     let name = intern(mut p.out, text)
     p.text = move text
-    name
+    // Bodymovin writes `_name` for every `.name` and `'name'`, also where it is a member of a record.
+    if name == N_OWN_NAME { N_NAME } else { name }
 }
 
 /// The text from `from` up to a quote, which becomes a name. In a template it may end at `${` instead.
@@ -182,7 +183,7 @@ priv fn quoted(mut p: Parser, from: u32, quote: u8) {
 }
 
 /// Where a division cannot be, a slash starts a regular expression. Its text, with the slashes and
-/// flags, becomes a name.
+/// flags, becomes a name; see regex.blood.
 @inline(never) @overflow(wrap)
 priv fn regex(mut p: Parser) {
     let i = p.lex.start + 1
@@ -201,7 +202,10 @@ priv fn regex(mut p: Parser) {
     while is_word(byte(p.lex.src, i)) { i += 1 }
     p.lex.token = T_REGEX
     p.lex.at = i
-    name_token(mut p, p.lex.start, i)
+    p.text.clear()
+    put(mut p.text, REGEX)
+    for k in p.lex.start..i { let c = byte(p.lex.src, k); put(mut p.text, c) }
+    p.lex.name = intern_text(mut p)
 }
 
 /// Up to `digits` hex digits.

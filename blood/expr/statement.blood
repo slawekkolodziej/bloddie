@@ -59,10 +59,12 @@ priv fn one_statement(mut p: Parser) {
     }
 }
 
-/// An expression for its effects.
+/// An expression for its effects. In the expression itself its value is kept as well: bodymovin assigns the last one to
+/// `$bm_rt`, but not if it is a template, a `new` object, a function or something in a loop.
 @inline(never)
 priv fn simple(mut p: Parser) {
     expression(mut p)
+    if p.inside == 0 { let _ = emit(mut p, O_STORE, declare(mut p, LAST)) }
     drop_top(mut p)
     end_statement(mut p)
 }

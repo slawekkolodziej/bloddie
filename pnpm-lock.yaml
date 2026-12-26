@@ -275,6 +275,9 @@ importers:
       '@types/node':
         specifier: 26.6.12
         version: 26.6.12
+      acorn:
+        specifier: 8.19.2
+        version: 8.19.2
       canvaskit-wasm:
         specifier: 0.42.0
         version: 0.42.0
