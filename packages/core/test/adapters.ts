@@ -191,7 +191,7 @@ function pack(name: 'rspack' | 'webpack' | 'webpack-html', pages: Pages = cases,
 function rsbuild(pages: Pages = cases, folder = 'rsbuild'): Adapter {
   const { root, write } = site('rspack', folder, '', pages)
   for (const [page, it] of Object.entries(pages)) write(`${page}.html`, html(it))
-  const start = async (hot?: boolean): Promise<any> => {
+  const start = async (mode: 'production' | 'development', hot?: boolean): Promise<any> => {
     const { createRsbuild } = await load('rspack', '@rsbuild/core')
     const { BloddiePlugin } = await import('bloddie/rspack')
     return createRsbuild({
