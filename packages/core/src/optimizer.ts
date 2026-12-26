@@ -82,7 +82,8 @@ export async function open({ convert: run, encode }: Host, source: Buffer, end: 
   }
   // Nothing of what is not an animation gets into a page, whatever fails after that.
   const about = await convert(source).catch((error) => {
-    throw new Error(late() || LIMITS.test(messageOf(error)) ? why(error) : `This is not a Lottie animation: ${messageOf(error)}`)
+    // Node gives its own errors a code, such as for a file of ours that is not there.
+    throw new Error(late() || (error as { code?: string }).code || LIMITS.test(messageOf(error)) ? why(error) : `This is not a Lottie animation: ${messageOf(error)}`)
   })
 
   const problems: string[] = []

@@ -1,7 +1,8 @@
 /** `convert` in threads of their own, so that no file can stop a build or a development server: not for long, and not for good. */
 import { availableParallelism } from 'node:os'
+import { join } from 'node:path'
 import { Worker } from 'node:worker_threads'
-import { compiler } from './compiler.ts'
+import { compiler, here } from './compiler.ts'
 import type { Converted, ConvertOptions, Step } from './convert.ts'
 
 /** The slowest file of the corpus takes half of that. A slow machine gets some room, and an endless loop an end. */
@@ -18,7 +19,8 @@ let busy = 0
 const waiting: (() => void)[] = []
 
 function start() {
-  const worker = new Worker(new URL('../dist/worker.js', import.meta.url), { workerData: { precompile: compiler() }, execArgv: [], stdin: false })
+  const options = { workerData: { precompile: compiler() }, execArgv: [], stdin: false }
+  const worker = typeof __webpack_require__ === 'function' ? new Worker(join(here, '../dist/worker.js'), options) : new Worker(new URL('../dist/worker.js', import.meta.url), options)
   // Nothing waits for one that has nothing to do.
   worker.unref()
   return worker
