@@ -24,6 +24,11 @@ for (const [name, make] of Object.entries(all)) {
   writeFileSync(new URL(`${name}.json`, folder), text)
   console.log(`${name.padEnd(12)} ${text.length} bytes, ${gzipSync(text, { level: 9 }).length} gzip`)
 }
+if (!wanted.length || wanted.includes('sea')) {
+  const file = (await import('./sea.ts')).sea.write('sea')
+  writeFileSync(new URL('sea.riv', folder), file)
+  console.log(`${'sea'.padEnd(12)} ${file.length} bytes, ${gzipSync(file, { level: 9 }).length} gzip`)
+}
 
 if (!wanted.length || wanted.includes('inside')) {
   const [door, vessel, four, ends, { sample, RATE }] = await Promise.all([import('./inside.ts'), import('./vessel.ts'), import('./residents.ts'), import('./inside-sound.ts'), import('./vessel-sound.ts')])
