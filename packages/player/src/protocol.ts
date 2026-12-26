@@ -1,3 +1,4 @@
+/// <reference path="./build.d.ts" />
 /** What the page and the worker say to each other. Both ship together, so there is no versioning. */
 import type { AnimationInfo, MachineEvents, PlayerOptions, Stats } from './types.ts'
 

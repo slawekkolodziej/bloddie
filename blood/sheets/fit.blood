@@ -27,10 +27,45 @@ priv fn sums(p: [geom.Vec2], q: [geom.Vec2]) -> Sums {
 }
 
 /// How much there is of it, to find the frame in which it is largest.
-priv fn spread_of(s: Sign) -> f32 {
-    if s.pts.is_empty() { return 0.0 }
+@derive(Copy)
+priv struct Spread {
+    /// Over an area, and 0 if it is as flat as a line. A map changes it as much as the area, whichever way it is turned.
+    wide: f32
+    /// Along whatever it is.
+    long: f32
+}
+
+priv const NOTHING_YET: Spread = Spread { wide: -1.0, long: -1.0 }
+
+priv fn spread_of(s: Sign) -> Spread {
+    if s.pts.is_empty() { return Spread { wide: 0.0, long: 0.0 } }
     let m = sums(s.pts, s.pts)
-    (m.xx + m.yy).sqrt().to_f32()
+    let (size, det) = (m.xx + m.yy, m.xx * m.yy - m.xy * m.xy)
+    Spread { wide: if det > size * size * 1e-6 { (det.sqrt() * 2.0).sqrt().to_f32() } else { 0.0 }, long: size.sqrt().to_f32() }
+}
+
+/// Whether `a` is worth being drawn instead of `b`, which a bit larger is not. Eyes that blink are flat, and wider than
+/// when they are open: what is longer must not cover less for it.
+priv fn is_larger(a: Spread, b: Spread) -> bool {
+    a.wide > b.wide * 1.1 || a.long > b.long * 1.001 + 0.5 && a.wide >= b.wide * 0.998
+}
+
+/// How much more something may be stretched than drawn, which nobody sees.
+priv const STRETCH: f32 = 1.2
+
+/// How much larger than in one shot something has to be drawn in each direction, so that it has as many pixels as where
+/// it is widest and where it is highest, which may be two others.
+priv fn stretch(moves: Vec<geom.Mat>, fade: Vec<f32>, b: geom.Rect) -> geom.Mat {
+    let (x, y) = (1.0f32, 1.0f32)
+    for i in 0..moves.len() {
+        if fade[i] == 0.0 { continue }
+        x = geom.max(x, geom.vec2(moves[i].a, moves[i].b).len())
+        y = geom.max(y, geom.vec2(moves[i].c, moves[i].d).len())
+    }
+    if x < STRETCH { x = 1.0 }
+    if y < STRETCH { y = 1.0 }
+    let c = geom.vec2((b.x0 + b.x1) * 0.5, (b.y0 + b.y1) * 0.5)
+    geom.Mat { a: x, b: 0.0, c: 0.0, d: y, tx: c.x - c.x * x, ty: c.y - c.y * y }
 }
 
 priv fn mat_of(s: Sums, a: f64, b: f64, c: f64, d: f64) -> geom.Mat {
