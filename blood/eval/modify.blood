@@ -29,7 +29,7 @@ priv fn modify(mut ev: Evaluator, comp: model.Comp, kind: model.ShapeKind, t: f3
         let scale = ev.items[i].mat.mean_scale()
         // A path squashed flat cannot be seen, and has no size to scale lengths by.
         if !(scale > 1e-6) { continue }
-        if ev.budget == 0 { return }
+        if ev.work.room == 0 { return }
         load_item(mut ev, i)
         match kind {
             .Round { radius } => geom.round_corners(ev.src, num_at(comp, radius, t, 0.0) / scale, mut ev.work, mut ev.dst)
@@ -92,7 +92,7 @@ priv fn merge_pair(mut ev: Evaluator, op: geom.MergeOp, i: u64, k: u64) {
 /// Copies item `i`, in the group's space, into `ev.next`.
 priv fn place_item(mut ev: Evaluator, i: u64) {
     ev.next.clear()
-    append_run(mut ev.next, ev.geo, ev.items[i].path, ev.items[i].mat)
+    append_run(mut ev.work.room, mut ev.next, ev.geo, ev.items[i].path, ev.items[i].mat)
 }
 
 priv fn bool_op(m: model.MergeMode) -> geom.MergeOp {

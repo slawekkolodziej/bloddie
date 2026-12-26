@@ -13,11 +13,14 @@ pub struct Scratch {
     pub path_b: Path
     pub path_c: Path
     pub plane: Plane
+    /// How many points more there is room for. Whatever would write many more than that stops early, and
+    /// whoever called it has to drop the result.
+    pub room: u64
 }
 
 pub fn Scratch.new() -> Scratch {
     Scratch {
         contour: Contour.new(), lens: [], pen: PenBuf.new(), verts: []
-        path_a: Path.new(), path_b: Path.new(), path_c: Path.new(), plane: Plane.new()
+        path_a: Path.new(), path_b: Path.new(), path_c: Path.new(), plane: Plane.new(), room: std.u64.MAX
     }
 }

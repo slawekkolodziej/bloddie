@@ -51,7 +51,8 @@ pub fn Plane.new() -> Plane {
 /// Limits that no real animation reaches; beyond them [[merge]] gives up instead of stalling.
 const MAX_EDGES: u64 = 60000
 const MAX_CUTS: u64 = 400000
-const MAX_TESTS: u64 = 60000000
+/// Comparing so many pairs of edges takes as long as making one point.
+const TESTS: u64 = 16
 const MAX_ROUNDS: u32 = 12
 
 /// Empties the plane and fits its grid around `box`.
@@ -113,12 +114,11 @@ priv fn edge_between(a: GridPoint, b: GridPoint, wa: i32, wb: i32, src: u32, t0:
 }
 
 /// Cuts edges until none cross. False when a limit was hit.
-pub fn Plane.arrange(mut g: Plane) -> bool {
-    let tests: u64 = 0
+pub fn Plane.arrange(mut g: Plane, mut room: u64) -> bool {
     for _ in 0..MAX_ROUNDS {
         g.unify()
         g.cuts.clear()
-        if !g.find_cuts(mut tests) { return false }
+        if !g.find_cuts(mut room) { return false }
         if g.cuts.len() == 0 { return true }
         g.apply_cuts()
         if g.kept.len() + g.fresh.len() > MAX_EDGES * 4 { return false }
@@ -203,8 +203,9 @@ priv fn side_of(a: GridPoint, b: GridPoint, p: GridPoint) -> i64 {
 }
 
 @overflow(wrap)
-priv fn Plane.find_cuts(mut g: Plane, mut tests: u64) -> bool {
+priv fn Plane.find_cuts(mut g: Plane, mut room: u64) -> bool {
     let n = g.edges.len()
+    let tests: u64 = 0
     for i in 0..n {
         let e = g.edges[i]
         let end = e.b.key >> 32
@@ -220,8 +221,12 @@ priv fn Plane.find_cuts(mut g: Plane, mut tests: u64) -> bool {
             k += 1
         }
         tests += k - i
-        if tests > MAX_TESTS || g.cuts.len() > MAX_CUTS { return false }
+        if tests / TESTS > room || g.cuts.len() > MAX_CUTS {
+            room = 0
+            return false
+        }
     }
+    room -= tests / TESTS
     true
 }
 

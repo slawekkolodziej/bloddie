@@ -11,7 +11,7 @@ priv const OVERALL: geom.Rect = geom.Rect { x0: -FAR, y0: -FAR, x1: FAR, y1: FAR
 pub fn Evaluator.under(mut ev: Evaluator, mut comp: model.Comp, frame: f32, view: geom.Mat, names: Vec<u32>, at: geom.Vec2) -> Vec<u32> {
     let found: Vec<u32> = []
     if names.len() == 0 || comp.comps.len() == 0 { return found }
-    ev.budget = BUDGET
+    ev.work.room = BUDGET
     while ev.worlds.len() < comp.layers.len() { ev.worlds.push(World { visit: 0, space: FLAT }) }
     let scratch = dlist.List.new()
     let scene = Scene { view, clip: OVERALL, t: frame, depth: 0, visit: 0, camera: .None }

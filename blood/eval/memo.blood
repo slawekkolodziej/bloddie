@@ -44,15 +44,21 @@ priv fn recall(mut m: Memo, key: u64, mut out: geom.Path) -> bool {
     let e = m.young.slots[slot_of(m.young, key)]
     if e.key == key {
         out.clear()
-        append_run(mut out, m.young.paths, e.path, geom.IDENTITY)
+        copy_run(mut out, m.young.paths, e.path)
         return true
     }
     let e = m.old.slots[slot_of(m.old, key)]
     if e.key != key { return false }
     out.clear()
-    append_run(mut out, m.old.paths, e.path, geom.IDENTITY)
+    copy_run(mut out, m.old.paths, e.path)
     store(mut m, key, out)
     true
+}
+
+/// Whoever asked pays for it.
+priv fn copy_run(mut out: geom.Path, from: geom.Path, r: dlist.PathRef) {
+    let room = MAX_POINTS
+    append_run(mut room, mut out, from, r, geom.IDENTITY)
 }
 
 /// Offers a freshly computed outline.

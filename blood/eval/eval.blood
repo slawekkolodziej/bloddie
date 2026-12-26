@@ -10,9 +10,6 @@ pub struct Evaluator {
     priv lent: Vec<u32>
     /// Identifies one visit of one composition's layer list; see [[World]].
     priv visit: u64
-    /// Work left this frame. Nested precomps and repeaters multiply, so a tiny file could ask for
-    /// hours of drawing.
-    priv budget: u64
     /// Something drawn since this was last cleared crossed its clip.
     priv spilled: bool
 
@@ -62,14 +59,18 @@ priv struct Scene {
     camera: Option<Camera>
 }
 
-/// Layers, copies and paths per frame; points count in bulk.
+/// The work of a frame, counted in points: each one that is made, copied or drawn is one. Nested precomps, repeaters,
+/// strokes and dashes multiply, so a tiny file could ask for hours of drawing and more memory than there is.
 priv const BUDGET: u64 = 4_000_000
+/// What a layer and what a draw cost, however little is in them.
+priv const PER_LAYER: u64 = 32
+priv const PER_DRAW: u64 = 16
 /// Precomps and mattes within each other.
 priv const MAX_DEPTH: u32 = 32
 
 pub fn Evaluator.new() -> Evaluator {
     Evaluator {
-        worlds: [], chain: [], lent: [], visit: 0, budget: 0, spilled: false
+        worlds: [], chain: [], lent: [], visit: 0, spilled: false
         geo: geom.Path.new(), items: [], draws: [], uses: [], cuts: [], trail: [], trails: []
         src: geom.Path.new(), dst: geom.Path.new(), next: geom.Path.new(), work: geom.Scratch.new()
         memo: new_memo(), ramp: [], pattern: [], modules: dlist.ALL_MODULES, letters: [], script: expr.Script.new()
@@ -79,7 +80,7 @@ pub fn Evaluator.new() -> Evaluator {
 /// Replaces `out` with `comp` at `frame`. `view` maps composition units to device pixels.
 pub fn Evaluator.frame(mut ev: Evaluator, mut comp: model.Comp, frame: f32, view: geom.Mat, width: u32, height: u32, mut out: dlist.List) {
     out.begin(width, height)
-    ev.budget = BUDGET
+    ev.work.room = BUDGET
     ev.spilled = false
     ev.worlds.reserve(comp.layers.len())
     while ev.worlds.len() < comp.layers.len() { ev.worlds.push(World { visit: 0, space: FLAT }) }
@@ -105,14 +106,17 @@ priv fn fills(frame: geom.Rect, out: dlist.List) -> bool {
 @inline
 priv fn has(ev: Evaluator, module: u32) -> bool { ev.modules & module == module }
 
-/// Takes `n` units of work, or answers false when the frame has used its share.
+/// Takes `n` units of work, or answers false when the frame has used its share. Then nothing more fits.
 @inline
-priv fn spend(mut ev: Evaluator, n: u64) -> bool {
-    if ev.budget < n {
-        ev.budget = 0
+priv fn spend(mut ev: Evaluator, n: u64) -> bool { take(mut ev.work.room, n) }
+
+@inline
+priv fn take(mut room: u64, n: u64) -> bool {
+    if room < n {
+        room = 0
         return false
     }
-    ev.budget -= n
+    room -= n
     true
 }
 

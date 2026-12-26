@@ -4,7 +4,7 @@ namespace eval
 /// layer is on now; hidden layers and matte sources are the caller's business.
 priv fn layer(mut ev: Evaluator, mut comp: model.Comp, index: u64, scene: Scene, mut out: dlist.List) {
     let l = comp.layers[index]
-    if !active(l, scene.t) || scene.depth > MAX_DEPTH || !spend(mut ev, 1) { return }
+    if !active(l, scene.t) || scene.depth > MAX_DEPTH || !spend(mut ev, PER_LAYER) { return }
     let alpha = opacity_at(comp, comp.transforms[l.transform.to_u64()].opacity, scene.t)
     if alpha < FAINT && !is_plain(ev) { return }
     let .Some(m) = placed(mut ev, comp, index, scene) else { return }

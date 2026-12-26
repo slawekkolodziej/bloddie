@@ -40,14 +40,14 @@ pub fn stroke(src: Path, pen: Pen, tol: f32, mut s: Scratch, mut out: Path) {
     s.pen.extra.clear()
     let r = pen.width * 0.5
     if !(r > 0.0 && r < 1e9) || !src.is_sane() { return }
-    let brush = Brush.of(pen, tol)
+    let brush = Brush { most: s.room, ..Brush.of(pen, tol) }
     let at = Cursor {}
     while src.next_contour(mut at, mut s.contour) { stroke_contour(s.contour, brush, mut s.pen, mut out) }
     out.append(s.pen.extra, IDENTITY)
 }
 
 @derive(Copy)
-priv struct Brush { r: f32, cap: Cap, join: Join, tol: f32, miter_sq: f32 }
+priv struct Brush { r: f32, cap: Cap, join: Join, tol: f32, miter_sq: f32, most: u64 = std.u64.MAX }
 
 priv fn Brush.of(pen: Pen, tol: f32) -> Brush {
     let safe = if tol > 1e-6 { tol } else { 1e-6 }
@@ -86,6 +86,7 @@ priv fn push_side(pieces: Vec<Piece>, closed: bool, w: f32, b: Brush, mut out: P
     out.move_to(first.c.p0.add(first.d0.perp().scale(w)))
     let n = pieces.len()
     for i in 0..n {
+        if out.pts.len() + extra.pts.len() > b.most { break }
         let p = pieces[i]
         if i > 0 { out.push_join(pieces[i - 1], p, w, b) }
         if p.line { out.line_to(p.c.p3.add(p.d1.perp().scale(w))) } else { offset_curve(p.c, p.d0, p.d1, w, b.tol, mut out, mut extra) }

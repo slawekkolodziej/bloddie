@@ -207,7 +207,8 @@ priv fn mask_outline(mut ev: Evaluator, comp: model.Comp, k: model.Mask, t: f32,
     ev.src.clear()
     path_at(comp, k.path, t, mut ev.src)
     let grow = num_at(comp, k.expand, t, 0.0)
-    if grow == 0.0 || !has(ev, dlist.SHAPES) || !spend(mut ev, ev.src.pts.len()) {
+    if !spend(mut ev, PER_DRAW + ev.src.pts.len()) { return }
+    if grow == 0.0 || !has(ev, dlist.SHAPES) {
         out.path.append(ev.src, m)
         return
     }
@@ -218,5 +219,5 @@ priv fn mask_outline(mut ev: Evaluator, comp: model.Comp, k: model.Mask, t: f32,
 @inline(never)
 priv fn expand(mut ev: Evaluator, grow: f32, m: geom.Mat, mut out: dlist.List) {
     geom.offset_path(ev.src, grow, .Round, 4.0, TOLERANCE / m.mean_scale(), mut ev.work, mut ev.dst)
-    out.path.append(ev.dst, m)
+    if spend(mut ev, ev.dst.pts.len()) { out.path.append(ev.dst, m) }
 }

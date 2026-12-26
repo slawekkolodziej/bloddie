@@ -13,7 +13,7 @@ priv fn line(mut ev: Evaluator, comp: model.Comp, d: Draw, own: geom.Mat, scene:
     let at = d.uses.at.to_u64()
     for i in at..at + d.uses.len.to_u64() {
         let u = ev.uses[i]
-        append_run(mut ev.src, ev.geo, ev.items[u.item.to_u64()].path, u.mat)
+        append_run(mut ev.work.room, mut ev.src, ev.geo, ev.items[u.item.to_u64()].path, u.mat)
     }
     if is_plain(ev) {
         ev.pattern.clear()
@@ -100,13 +100,17 @@ priv fn outline_of(mut ev: Evaluator, pen: geom.Pen, offset: f32, tol: f32) {
     h = mix_pair(h, offset, tol)
     for d in ev.pattern { h = mix_pair(h, d, 0.0) }
     let key = sealed(mix_path(mix(h, ev.pattern.len()), ev.src))
-    if recall(mut ev.memo, key, mut ev.dst) { return }
+    if recall(mut ev.memo, key, mut ev.dst) {
+        if !spend(mut ev, ev.dst.pts.len()) { ev.dst.clear() }
+        return
+    }
     if ev.pattern.len() > 0 {
         geom.dash(ev.src, ev.pattern, offset, mut ev.work, mut ev.dst)
         std.mem.swap(mut ev.src, mut ev.dst)
     }
     geom.stroke(ev.src, pen, tol, mut ev.work, mut ev.dst)
-    learn(mut ev.memo, key, ev.dst)
+    // Out of room it may be only a part.
+    if spend(mut ev, ev.dst.pts.len()) { learn(mut ev.memo, key, ev.dst) } else { ev.dst.clear() }
 }
 
 /// The tolerance for paths drawn `stretch` times larger, in powers of two: a layer that zooms

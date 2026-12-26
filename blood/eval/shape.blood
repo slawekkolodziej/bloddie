@@ -112,7 +112,7 @@ priv fn join(mut ev: Evaluator, first: u64, first_draw: u64) {
     if ev.items.len() == first { return }
     if is_plain(ev) { settle_cuts(mut ev, first) }
     ev.dst.clear()
-    for i in first..ev.items.len() { append_run(mut ev.dst, ev.geo, ev.items[i].path, ev.items[i].mat) }
+    for i in first..ev.items.len() { append_run(mut ev.work.room, mut ev.dst, ev.geo, ev.items[i].path, ev.items[i].mat) }
     collapse(mut ev, first)
 }
 
@@ -159,8 +159,9 @@ priv fn outline(comp: model.Comp, kind: model.ShapeKind, t: f32, mut out: geom.P
     }
 }
 
-/// Appends a run of `src` mapped through `m`.
-priv fn append_run(mut out: geom.Path, src: geom.Path, r: dlist.PathRef, m: geom.Mat) {
+/// Appends a run of `src` mapped through `m`, if there is `room` for it.
+priv fn append_run(mut room: u64, mut out: geom.Path, src: geom.Path, r: dlist.PathRef, m: geom.Mat) {
+    if !take(mut room, r.pts.len.to_u64()) { return }
     let v = r.verbs.at.to_u64()
     let p = r.pts.at.to_u64()
     out.append_part(src.verbs.view_of()[v..v + r.verbs.len.to_u64()], src.pts.view_of()[p..p + r.pts.len.to_u64()], m)
@@ -209,7 +210,7 @@ priv fn fill(mut ev: Evaluator, comp: model.Comp, d: Draw, own: geom.Mat, scene:
     let at = d.uses.at.to_u64()
     for i in at..at + d.uses.len.to_u64() {
         let u = ev.uses[i]
-        append_run(mut out.path, ev.geo, ev.items[u.item.to_u64()].path, own.mul(u.mat))
+        append_run(mut ev.work.room, mut out.path, ev.geo, ev.items[u.item.to_u64()].path, own.mul(u.mat))
     }
     let _ = fill_since(mut ev, scene.clip, from, if rule == .EvenOdd { .EvenOdd } else { .NonZero }, p, blend_of(blend), mut out)
 }

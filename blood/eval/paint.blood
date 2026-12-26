@@ -8,7 +8,7 @@ priv const MAX_FOCAL: f32 = 0.999
 priv fn gradient(mut ev: Evaluator, comp: model.Comp, g: model.Gradient, t: f32, m: geom.Mat, alpha: f32, mut out: dlist.List) -> Option<dlist.Paint> {
     nums_at(comp, g.ramp, t, mut ev.ramp)
     let stops = add_stops(ev.ramp, g.color_stops.to_u64(), mut out.stops)
-    if stops.len == 0 { return .None }
+    if stops.len == 0 || !spend(mut ev, stops.len.to_u64()) { return .None }
     let start = vec2_at(comp, g.start, t, geom.ORIGIN)
     let end = vec2_at(comp, g.end, t, geom.ORIGIN)
     let d = end.sub(start)
