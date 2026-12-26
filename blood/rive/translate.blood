@@ -26,6 +26,8 @@ pub struct Work {
     reached: Set<u32>
     first: u32
     identity: u32
+    /// Where the artboard counts from. The matrices have that in them, the numbers of constraints do not.
+    origin: u32
     one: u32
     zero: u32
 }
@@ -65,7 +67,7 @@ pub fn make(f: File, board: u32, anims: [u32], machine: u32, keep: bool) -> (pro
     let n = a.nodes.len.to_u64()
     let w = Work {
         b: prog.Builder.new(keep), driven: Set.new(), regs: Map.new(), mats: Vec.filled<u32>(n, 0), fades: Vec.filled<u32>(n, 0), there: Vec.filled<u32>(n, 0)
-        paths: Map.new(), reached: Set.new(), first: a.nodes.at, identity: 0, one: 0, zero: 0
+        paths: Map.new(), reached: Set.new(), first: a.nodes.at, identity: 0, origin: 0, one: 0, zero: 0
     }
     let all: Vec<u32> = []
     for i in anims { if i < f.anims.len() { all.push(i) } }
@@ -135,6 +137,7 @@ priv fn places(mut w: Work, f: File, a: Board) fails { Unfit } {
             let (dx, dy) = (w.b.math(prog.MUL, x, wide), w.b.math(prog.MUL, y, high))
             let (turn, sx, sy) = (reg(mut w, f, i, TURN), reg(mut w, f, i, SCALE_X), reg(mut w, f, i, SCALE_Y))
             let all = w.b.place(w.identity, dx, dy, turn, sx, sy)
+            w.origin = w.b.place(w.identity, dx, dy, w.zero, w.one, w.one)
             // The compiler wants to know what a place is made of, but not that it is nothing.
             w.mats[at] = if w.b.first_mat(all) == geom.IDENTITY && w.b.is_still(all) { w.identity } else { all }
             w.fades[at] = reg(mut w, f, i, OPACITY)

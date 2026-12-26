@@ -161,7 +161,7 @@ pub fn Work.between(mut w: Work, from: u32, to: u32) -> u32 {
 /// The space around a node.
 pub fn Work.around(w: Work, f: File, node: u32) -> u32 {
     let up = f.nodes[node].up
-    if up != NONE && is_placed(f.nodes[up].class) { w.mats[up - w.first] } else { w.identity }
+    if up != NONE && is_placed(f.nodes[up].class) { w.mats[up - w.first] } else { w.origin }
 }
 /// A matrix as it is seen from the space around a node.
 pub fn Work.seen_from(mut w: Work, f: File, node: u32, m: u32) -> u32 { let out = w.around(f, node); let back = w.b.back(out); w.b.times(back, m) }
@@ -218,30 +218,42 @@ priv fn is_limited(w: Work, f: File, c: u32) -> bool fails { Unfit } {
     any
 }
 
-/// Where the target is, as a constraint wants to see it.
-priv fn seen(mut w: Work, f: File, c: u32, t: u32, m: u32) -> u32 fails { Unfit } { if flag(w, f, c, FROM_SPACE)? != 0 { w.seen_from(f, t, m) } else { m } }
+/// Where the target is, by the numbers that a constraint counts in.
+priv fn seen(mut w: Work, f: File, c: u32, t: u32, m: u32) -> u32 fails { Unfit } {
+    if flag(w, f, c, FROM_SPACE)? != 0 { return w.seen_from(f, t, m) }
+    let back = w.b.back(w.origin)
+    w.b.times(back, m)
+}
+/// The way back from them, for what is held. If neither goes through another space, the target's matrix is as good as it is.
+priv fn seen_there(mut w: Work, f: File, i: u32, c: u32, t: u32, m: u32) -> u32 fails { Unfit } {
+    let near = flag(w, f, c, TO_SPACE)? != 0
+    if !near && flag(w, f, c, FROM_SPACE)? == 0 { return m }
+    let to = seen(mut w, f, c, t, m)?
+    if near { w.brought(f, i, to) } else { w.b.times(w.origin, to) }
+}
 
 /// Where it is.
 priv fn shift(mut w: Work, f: File, i: u32, c: u32, t: u32, part: u32) -> u32 fails { Unfit } {
     let m = w.mats[i - w.first]
     let (ax, ay) = (m + 4, m + 5)
+    let (ox, oy) = (w.origin + 4, w.origin + 5)
     let (x, y) = (ax, ay)
     if t != NONE {
         let near = flag(w, f, c, TO_SPACE)? != 0
         let from = seen(mut w, f, c, t, w.mats[t - w.first])?
         let (cx, cy) = (flag(w, f, c, ALONG_X + COPIES)? != 0, flag(w, f, c, ALONG_Y + COPIES)? != 0)
-        let (ox, oy) = if flag(w, f, c, ON_TOP)? != 0 { own_place(mut w, f, i) } else { (w.zero, w.zero) }
-        if cx { let k = reg(mut w, f, c, ALONG_X + FACTOR); let far = w.mul(from + 4, k); x = w.add(far, ox) } else if near { x = w.zero }
-        if cy { let k = reg(mut w, f, c, ALONG_Y + FACTOR); let far = w.mul(from + 5, k); y = w.add(far, oy) } else if near { y = w.zero }
+        let (mx, my) = if flag(w, f, c, ON_TOP)? != 0 { own_place(mut w, f, i) } else { (w.zero, w.zero) }
+        if cx { let k = reg(mut w, f, c, ALONG_X + FACTOR); let far = w.mul(from + 4, k); x = w.add(far, mx); if !near { x = w.add(x, ox) } } else if near { x = w.zero }
+        if cy { let k = reg(mut w, f, c, ALONG_Y + FACTOR); let far = w.mul(from + 5, k); y = w.add(far, my); if !near { y = w.add(y, oy) } } else if near { y = w.zero }
         if near { let out = w.around(f, i); let (u, v) = w.b.send(out, x, y); x = u; y = v }
     }
     if is_limited(w, f, c)? {
         let near = flag(w, f, c, LIMIT_SPACE)? != 0
         let out = w.around(f, i)
-        if near { let back = w.b.back(out); let (u, v) = w.b.send(back, x, y); x = u; y = v }
+        if near { let back = w.b.back(out); let (u, v) = w.b.send(back, x, y); x = u; y = v } else { x = w.sub(x, ox); y = w.sub(y, oy) }
         x = limited(mut w, f, c, x, ALONG_X)?
         y = limited(mut w, f, c, y, ALONG_Y)?
-        if near { let (u, v) = w.b.send(out, x, y); x = u; y = v }
+        if near { let (u, v) = w.b.send(out, x, y); x = u; y = v } else { x = w.add(x, ox); y = w.add(y, oy) }
     }
     let (dx, dy) = (w.sub(x, ax), w.sub(y, ay))
     moved_by(mut w, m, dx, dy, part)
@@ -347,8 +359,7 @@ priv fn far(mut w: Work, f: File, i: u32, c: u32, t: u32, part: u32) -> u32 fail
 
 /// All of what the target has.
 priv fn like(mut w: Work, f: File, i: u32, c: u32, t: u32, part: u32) -> u32 fails { Unfit } {
-    let to = seen(mut w, f, c, t, w.mats[t - w.first])?
-    if flag(w, f, c, TO_SPACE)? != 0 { to = w.brought(f, i, to) }
+    let to = seen_there(mut w, f, i, c, t, w.mats[t - w.first])?
     if w.b.is_fixed(part) && w.b.first(part) == 1.0 { return to }
     let (x, y) = (w.b.split(w.mats[i - w.first]), w.b.split(to))
     let all = [x; 6]
@@ -381,8 +392,7 @@ priv fn follow(mut w: Work, f: File, i: u32, c: u32, t: u32, part: u32) -> u32 f
         if flag(w, f, c, ON_TOP)? != 0 { let (ox, oy) = own_place(mut w, f, i); x = w.add(x, ox); y = w.add(y, oy) }
         to = w.b.place(w.identity, x, y, angle, w.one, w.one)
     }
-    to = seen(mut w, f, c, t, to)?
-    if flag(w, f, c, TO_SPACE)? != 0 { to = w.brought(f, i, to) }
+    to = seen_there(mut w, f, i, c, t, to)?
     let was = w.b.split(w.mats[i - w.first])
     let angle = if turns { w.b.split(to) + PART_TURN } else { was + PART_TURN }
     let (x, y) = (w.mix(was, to + 4, part), w.mix(was + 1, to + 5, part))

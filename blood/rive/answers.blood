@@ -189,9 +189,11 @@ priv fn touched(mut w: Work, f: File, a: Board, m: Machine, mut t: states.Table)
             let path = box(mut w, w.zero, w.zero, wide, high, [w.zero, w.zero, w.zero, w.zero])
             words = [1, path, w.identity, w.one]
         } else {
-            let parts: Vec<prog.Part> = []
-            parts_of(mut w, f, s, false, NONE, mut parts)?
-            for q in parts { for x in [q.path, q.mat, q.on] { words.push(x) } }
+            // Hidden ones too: that is what they are for.
+            for i in paths_in(f, s) {
+                let path = path_of(mut w, f, i)?
+                for x in [path, if child(f, i, .Skin) != NONE { w.identity } else { w.mats[i - w.first] }, w.there[i - w.first]] { words.push(x) }
+            }
         }
         w.b.draw(prog.TOUCH, words)
     }

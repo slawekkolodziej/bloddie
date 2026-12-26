@@ -211,6 +211,6 @@ priv fn Reader.clips(mut r: Reader, data: [u8]) {
             }
             r.p.channels.push(Channel { reg: last.to_u32(), mix: n % 3, keys: Span { at: from, len: n / 3 } })
         }
-        r.p.clips.push(Clip { fps: geom.clamp(fps, 0.01, 1000.0), start, end, speed, loops: match how & 3 { 0 => .Once, 1 => .Loop, _ => .PingPong }, steps: how & 4 != 0, channels: Span { at, len: count } })
+        r.p.clips.push(Clip { fps: geom.clamp(fps, 0.01, 1.0e6), start, end, speed, loops: match how & 3 { 0 => .Once, 1 => .Loop, _ => .PingPong }, steps: how & 4 != 0, channels: Span { at, len: count } })
     }
 }
