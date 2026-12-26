@@ -73,7 +73,7 @@ priv fn film_of(mut j: Job, slots: bool) -> Vec<u8> fails { flat.Unfit } {
     let (care, work, tints) = (Care {}, 0.0f32, Tints.new(j.anim.comp, j.pictures))
     for round in 0..ROUNDS {
         // Where looking closer does not help, it is what everything may be off that shows.
-        care.exact = if round < 3 { 1.0 } else if round < 5 { 2.0 } else { 4.0 }
+        care.exact = if round < 3 { 1.0 } else if round < 4 { 2.0 } else if round < 5 { 4.0 } else { 16.0 }
         let scene = scene_of(j.anim.comp, known, care, mut work, mut tints)?
         work += flat.keys_of(scene).to_f32() * KEY_WORK
         let pictures = pictures_of(j, scene, tints)?
