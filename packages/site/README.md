@@ -8,6 +8,7 @@ pnpm build                  # into dist
 pnpm dev
 pnpm test                   # the built page in Chromium, Firefox and WebKit
 pnpm lighthouse [RUNS]      # the built page against a budget: 100 four times, and no layout shift. Needs an idle machine
+node scripts/measure.ts     # what the page says about sizes, times and looks. Needs an idle machine
 node scripts/relative.ts FOLDER   # builds it for any folder, with relative URLs only
 ```
 
@@ -17,7 +18,7 @@ Build the player and the plugins first: `pnpm build && pnpm build:plugins` in th
 
 - `animations/` has the scripts that draw. `lottie.ts` knows the format, and each other file draws one animation. `look.sh` shows frames as a picture.
 - `src/anim/` has what they wrote. A build turns it into CSS or compiled files.
-- `src/data/numbers.ts` has every number that is not measured by the build itself, with its source. `scripts/weigh.ts` fills in the others.
+- `src/data/numbers.ts` gets every number that is not measured by the build itself: from the documents in this repository, or from `measured.json`, which `scripts/measure.ts` writes. The build stops if a document does not say it any more, and a test fails if the players have another size than when they were measured. `scripts/weigh.ts` fills in what the build knows.
 - `src/data/links.ts` is empty until there is a repository and a package. `src/data/snippets.ts` has all examples, written for the one package `bloddie`.
 - `src/pages/try.astro` plays files of visitors, so it is the one with the full engine. Nothing is uploaded.
 - `src/pages/inside.astro` is what happens to who holds the drop in the name. The page loads it into a frame only then, since a page has one kind of player.

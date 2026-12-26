@@ -20,7 +20,7 @@ import Code from '../components/Code.astro'
 import Page from '../components/Page.astro'
 import Tabs from '../components/Tabs.astro'
 import { blood, published, repository } from '../data/links.ts'
-import { cost, faithful, frame, phone, websites } from '../data/numbers.ts'
+import { best, cost, faithful, frame, large, over, phone, websites } from '../data/numbers.ts'
 import { how } from '../data/snippets.ts'
 
 // Its package.json has the version, and nothing else of it is on the page before somebody asks for the comparison.
@@ -125,35 +125,35 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
       </div>
       <Tabs id="numbers" label="Measurements" tabs={{ work: 'work', size: 'size', start: 'start', phone: 'phone', frame: 'frame', looks: 'looks' }}>
         <div slot="work">
-          <Bars head="the main thread, while a small animation plays" unit="ms per second, less is better" rows={[
+          <Bars head="the main thread, while a small animation plays" unit="ms per second, less is better" rows={best([
             { name: 'css', value: cost.css.busy, ours: true },
             { name: 'compiled', value: cost.raster.busy, ours: true },
             { name: 'full engine', value: cost.live.busy, ours: true },
             { name: 'lottie-web', value: cost.lottie.busy },
             { name: 'lottie-web light', value: cost.light.busy },
-          ]} />
+          ])} />
           <p class="fine">the drop from <a href="#types">blood types</a> on a processor made 4× slower, in chromium. the work does not vanish: the worker does it, or the compositor. it is just not in the way of your page any more.</p>
         </div>
         <div slot="size">
-          <Bars head="a whole page with one small animation" unit="KB, less is better" digits={1} rows={[
+          <Bars head="a whole page with one small animation" unit="KB, less is better" digits={1} rows={best([
             { name: 'css', value: cost.css.kb, ours: true, note: 'no script' },
             { name: 'compiled, 2d canvas', value: cost.canvas.kb, ours: true },
             { name: 'compiled', value: cost.raster.kb, ours: true, note: 'the default' },
             { name: 'lottie-web light', value: cost.light.kb },
             { name: 'lottie-web', value: cost.lottie.kb },
             { name: 'full engine', value: cost.live.kb, ours: true, note: 'any file, all features' },
-          ]} />
+          ])} />
           <p class="fine">the same drop, gzip, with player and page. a second animation costs only its own file. the engine is the largest thing here, which is why a build avoids it. lottie-web's light build is as small as our default.</p>
         </div>
         <div slot="start">
-          <Bars head="from opening the page until it moves" unit="ms, less is better" rows={[
+          <Bars head="from opening the page until it moves" unit="ms, less is better" rows={best([
             { name: 'css', value: cost.css.ms, ours: true },
             { name: 'compiled, 2d canvas', value: cost.canvas.ms, ours: true },
             { name: 'lottie-web light', value: cost.light.ms },
             { name: 'compiled', value: cost.raster.ms, ours: true },
             { name: 'lottie-web', value: cost.lottie.ms },
             { name: 'full engine', value: cost.live.ms, ours: true },
-          ]} />
+          ])} />
           <p class="fine">the same page on a slow device: processor 4× slower, 1.6 Mbit/s, 150 ms, cold cache, median of 7 in chromium. lottie-web light starts sooner than our default. but a picture of the first frame is there long before either.</p>
         </div>
         <div slot="phone">
@@ -182,11 +182,11 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
               ))}
             </tbody>
           </table>
-          <p class="fine">the whole browser, less is better. geometric mean of 10 files from websites, chromium on a fast desktop. on canvases of 2 megapixels we lose: there lottie-web's svg needs less cpu for 7 of 12 files. bloddie needs less gpu for 10 of them.</p>
+          <p class="fine">the whole browser, less is better. geometric mean of 10 files from websites, chromium on a fast desktop. on canvases of 2 megapixels we lose: there lottie-web's svg needs less cpu for {large.cpu} of {large.all} files. bloddie needs less gpu for {large.gpu} of them.</p>
         </div>
         <div slot="looks">
-          <Bars head="same picture as after effects" unit="of 80, more is better" most={80} rows={faithful} />
-          <p class="fine">80 files with one feature each, next to what after effects makes of them, at 80 px. the one we miss, everybody misses: a gradient with its midpoint moved.</p>
+          <Bars head="same picture as after effects" unit={`of ${faithful.files}, more is better`} most={faithful.files} rows={faithful.rows} />
+          <p class="fine">{faithful.files} files with one feature each, next to what after effects makes of them, at 80 px. the one we miss, everybody misses: a gradient with its midpoint moved.</p>
         </div>
       </Tabs>
     </section>
@@ -255,19 +255,21 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
             <li>json, <code>.lottie</code> archives, themes, slots</li>
             <li>shapes, trims, repeaters, booleans, gradients, dashes</li>
             <li>masks, mattes, blend modes, layer styles</li>
-            <li>blurs, shadows, tints, wipes, two dozen effects in all</li>
+            <li>blurs, glows, wipes, the puppet tool, fractal noise: over {over} effects</li>
             <li>text, its animators, text on a path</li>
             <li>images, svg ones too, and sound</li>
             <li>expressions, without <code>eval</code></li>
+            <li>state machines: clicks, hovering, your data</li>
             <li>chrome 103, firefox 114, safari 16.4 and later</li>
           </ul>
         </div>
         <div>
           <h3>doesn't</h3>
           <ul class="not">
-            <li>the puppet tool, fractal noise, motion blur</li>
+            <li>motion blur</li>
             <li>3d with cameras, not reliably</li>
             <li>some expressions: classes, template strings, text styles</li>
+            <li>state machines of dotlottie version 1</li>
             <li>garlic</li>
           </ul>
           <p><a class="more" href={`${base}/try${import.meta.env.DEV ? '' : '.html'}`}>try your own file</a></p>

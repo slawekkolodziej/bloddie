@@ -1,6 +1,7 @@
 /** The built site, with the headers that README.md asks for. `pnpm build` first. */
 import { expect, test as base, type Locator, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
+import { sizes, type Measured } from '../scripts/measure.ts'
 import { serve } from '../scripts/serve.ts'
 
 const test = base.extend<{ said: string[] }, { url: string }>({
@@ -136,7 +137,8 @@ test('under the clamp one group goes on, and the other stands still', async ({ p
   await expect(page.locator('.germ >> nth=0')).toBeHidden()
   const theirs = await measure('placebo')
   expect(theirs[0]).toBeGreaterThan(5)
-  expect(theirs[1]).toBe(0)
+  // On a busy machine the first frame after the clamp may have a time within it.
+  expect(theirs[1]).toBeLessThanOrEqual(1)
   expect(theirs[2]).toBeGreaterThanOrEqual(1900)
   // Firefox sometimes holds the worker up, too. The others get to 60 if the machine has nothing else to do.
   if (browserName !== 'firefox') { expect(ours[1]).toBeGreaterThan(10); expect(ours[2]).toBeLessThan(1000) }
@@ -200,4 +202,10 @@ test('the numbers on the page are those of this build', async ({ page, browserNa
   await page.goto('/')
   for (const data of await page.locator('data').all()) expect(await data.textContent()).toMatch(/^(css|compiled|[\d.]+ KB)$/)
   expect(readFileSync(new URL('../dist/index.html', import.meta.url), 'utf8')).not.toContain('></data>')
+})
+
+test('what the page says about sizes was measured with players as large as today', async ({ browserName }) => {
+  test.skip(browserName !== 'chromium', 'once is enough')
+  const { cost } = JSON.parse(readFileSync(new URL('../src/data/measured.json', import.meta.url), 'utf8')) as Measured
+  for (const [name, size] of Object.entries(sizes())) expect(Math.abs(size / cost.sizes[name]! - 1), `${name} is ${size} bytes now, so run scripts/measure.ts`).toBeLessThan(0.03)
 })

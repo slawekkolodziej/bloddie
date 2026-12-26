@@ -1,7 +1,7 @@
 /**
  * Lighthouse against a server that compresses and caches, with its own settings for phones and desktops, and a budget:
  *
- *     pnpm build && pnpm lighthouse [RUNS] [PAGE...]
+ *     pnpm build && pnpm lighthouse [RUNS] [PAGE...]      # DIST=/path/to/another/build
  *
  * Fails if the median of a page is under 100 in one category, or over the budget. Needs an idle machine for its times.
  */
@@ -17,7 +17,7 @@ const runs = Number(process.argv[2] ?? 5), pages = process.argv.length > 3 ? pro
 interface Result { scores: number[]; names: string[]; lost: string[]; hints: string[]; fcp: number; lcp: number; tbt: number; cls: number; si: number; kb: number; main: number }
 
 const median = (all: number[]) => [...all].sort((a, b) => a - b)[all.length >> 1]!
-const server = await serve()
+const server = await serve(process.env.DIST)
 const chrome = await launch({ chromePath: chromium.executablePath(), chromeFlags: ['--headless=new', '--no-sandbox'] })
 let failed = false
 try {

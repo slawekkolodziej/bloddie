@@ -1,47 +1,75 @@
 /**
- * Every number on the page that this build does not measure itself, with its source in this repository. Nothing goes on
- * the page that is not here, in scripts/weigh.ts, or counted live in the browser.
+ * Every number on the page that this build does not measure itself. None is written down here: they are read from where
+ * they are measured or explained in this repository, and the build stops if they are not there any more. The others are
+ * from scripts/weigh.ts, or counted live in the browser.
  */
+import precompile from '../../../../docs/decisions/0002-precompile.md?raw'
+import flat from '../../../../docs/decisions/0003-flat-files.md?raw'
+import visual from '../../../visual/README.md?raw'
+import effects from '../../../../blood/eval/effects.blood?raw'
+import rare from '../../../../blood/eval/effects_rare.blood?raw'
+import measured from './measured.json'
 
-/**
- * `RUNS=7 node test/page-cost.ts hop.json` in packages/vite with src/anim/hop.json, 2026-12-25: a CPU four times slower,
- * 1.6 Mbit/s, 150 ms, cold cache, medians, chromium. `kb` is the whole page in gzip, `ms` until it moves, `busy` what the main
- * thread works in each second while it plays, where the page without an animation has up to 8.
- */
-export const cost = {
-  css: { kb: 6.4, ms: 459, busy: 1 },
-  canvas: { kb: 23.8, ms: 785, busy: 1 },
-  raster: { kb: 45.7, ms: 853, busy: 2 },
-  light: { kb: 47.8, ms: 800, busy: 89 },
-  lottie: { kb: 77.0, ms: 944, busy: 83 },
-  live: { kb: 90.5, ms: 995, busy: 1 },
+/** What `pattern` finds in `text`, as numbers. */
+function read(text: string, pattern: RegExp): number[] {
+  const found = pattern.exec(text)?.slice(1).map((it) => Number(it.replace(',', '')))
+  if (!found || found.some(Number.isNaN)) throw new Error(`src/data/numbers.ts: the documents do not say ${pattern} any more`)
+  return found
+}
+/** The rows of the table after `title`, with their cells. */
+function table(text: string, title: string): string[][] {
+  const at = text.indexOf(title), rows = at < 0 ? undefined : /(?:^\|.*\n)+/m.exec(text.slice(at))?.[0]
+  if (!rows) throw new Error(`src/data/numbers.ts: the documents have no table after "${title}" any more`)
+  return rows.trim().split('\n').slice(2).map((row) => row.split('|').slice(1, -1).map((it) => it.trim()))
+}
+const row = (rows: string[][], name: string) => {
+  const found = rows.find((it) => it[0] === name)?.slice(1).map(Number)
+  if (!found || found.some(Number.isNaN)) throw new Error(`src/data/numbers.ts: no "${name}" in its table any more`)
+  return found
 }
 
-/** packages/visual/README.md, "On a phone": iPhone, Safari 27.2, `7c480d5`, one run of 5 s each. Six files of websites. */
-export const phone = [
-  { file: 'A', bloddie: 60.0, svg: 6.0, canvas: 27.2 },
-  { file: 'B', bloddie: 60.0, svg: 59.8, canvas: 60.0 },
-  { file: 'C', bloddie: 59.8, svg: 60.0, canvas: 60.0 },
-  { file: 'D', bloddie: 60.0, svg: 60.0, canvas: 59.6 },
-  { file: 'E', bloddie: 59.6, svg: 22.2, canvas: 13.2 },
-  { file: 'F', bloddie: 59.8, svg: 5.0, canvas: 49.2 },
-]
+/** scripts/measure.ts, with src/anim/hop.json: a CPU four times slower, 1.6 Mbit/s, 150 ms, cold cache, medians of 7, chromium. */
+export const cost = measured.cost.pages
+// The texts below the bars say so.
+if (cost.light.ms >= cost.raster.ms || Math.abs(cost.light.kb / cost.raster.kb - 1) > 0.1 || cost.live.kb < cost.lottie.kb) throw new Error('src/pages/index.astro says that lottie-web light starts sooner than what is compiled and is as small, and that the engine is the largest')
+/** Bars with the best first. */
+export const best = <T extends { value: number }>(rows: T[]) => rows.sort((a, b) => a.value - b.value)
+
+/** scripts/measure.ts: renderings at 80 px that match the reference picture of After Effects. */
+const { files, same, wrong, alone } = measured.looks
+// The text next to it speaks of this one.
+if (`${wrong}` !== 'lottiefiles/shape-style/gradient-linear-midpoint.json' || alone.length) throw new Error('src/pages/index.astro says that only a gradient is wrong, and for everybody')
+export const faithful = { files, rows: [
+  { name: 'bloddie', value: same.engine, ours: true },
+  { name: 'lottie-web, svg', value: same['lottie-svg'] },
+  { name: 'lottie-web, canvas', value: same['lottie-canvas'] },
+  { name: 'skottie', value: same.skottie },
+] }
+
+/** packages/visual/README.md, "On a phone": an iPhone with Safari 27.2, one run of 5 s each. Three rows a file, frames per second in the third cell. */
+const runs = table(visual, 'An iPhone with Safari 27.2 on 2026-12-25').map((it) => Number(it[2]))
+if (runs.length !== 18 || runs.some(Number.isNaN)) throw new Error('src/data/numbers.ts: the table of the phone has changed')
+export const phone = ['A', 'B', 'C', 'D', 'E', 'F'].map((file, i) => ({ file, bloddie: runs[i * 3]!, svg: runs[i * 3 + 1]!, canvas: runs[i * 3 + 2]! }))
 
 /** docs/decisions/0003-flat-files.md, "Measurements": ms per frame, geometric mean of 10 website files. */
-export const frame = [
-  { name: 'compiled', cpu: 0.7, gpu: 0.86, cpu1000: 1.11, gpu1000: 1.44, ours: true },
-  { name: 'full engine', cpu: 0.74, gpu: 0.76, cpu1000: 1.14, gpu1000: 1.42, ours: true },
-  { name: 'lottie-web, svg', cpu: 1.12, gpu: 1.04, cpu1000: 1.42, gpu1000: 1.69 },
-  { name: 'compiled, 2d canvas', cpu: 1.38, gpu: 2.16, cpu1000: 1.4, gpu1000: 3.88, ours: true },
-]
+const frames = table(flat, 'CPU of the whole browser and GPU, ms per frame, geometric mean of 10 files')
+export const frame = ([['compiled', 'Rasterizer'], ['full engine', 'Live engine'], ['lottie-web, svg', 'lottie-web svg'], ['compiled, 2d canvas', '2D canvas']] as const).map(([name, its]) => {
+  const [cpu, gpu, cpu1000, gpu1000] = row(frames, its)
+  return { name, cpu: cpu!, gpu: gpu!, cpu1000: cpu1000!, gpu1000: gpu1000!, ours: !its.startsWith('lottie-web') }
+})
 
-/** `pnpm visual lottiefiles`, 2026-12-25: renderings at 80 px that match the reference picture of After Effects, of 80 files. */
-export const faithful = [
-  { name: 'bloddie', value: 79, ours: true },
-  { name: 'lottie-web, svg', value: 78 },
-  { name: 'lottie-web, canvas', value: 76 },
-  { name: 'skottie', value: 72 },
-]
+/** packages/visual/README.md, "On a desktop": at 2 megapixels, for how many files lottie-web's svg needs less CPU, and Bloddie less GPU. */
+const pairs = table(visual, 'CPU of the whole browser and GPU, ms per frame on the development machine').map((it) => it.slice(1, 3).map((cell) => cell.split('+').map(Number)))
+export const large = { all: pairs.length, cpu: pairs.filter(([ours, svg]) => svg![0]! < ours![0]!).length, gpu: pairs.filter(([ours, svg]) => ours![1]! < svg![1]!).length }
 
-/** docs/decisions: 0002 says how many of the 352 website files become CSS, 0003 ("What fits since then") how many compile. */
-export const websites = { all: 352, css: 73, compiled: 336 }
+/** How many of the animations from live websites become CSS (decision 0002), and how many can be compiled (0003, "What fits since then"). */
+const [all, css] = read(precompile, /of (\d+) website files can be CSS, and (\d+) are by default/)
+const [compiled] = read(flat, /\| Layer styles, without those fonts \| (\d+) \|/)
+export const websites = { all: all!, css: css!, compiled: compiled! }
+
+/** The effects that the engine knows by name, but for older versions of the same one and what is only a part of another. */
+const twice = /Easy Levels2|Gaussian Blur"|Fast Blur|Box Blur2|PosPin/
+const known = [...`${effects}${rare}`.matchAll(/model\.key\("(?:ADBE|CC) [^\n]*/g)].filter(([it]) => !twice.test(it)).length
+if (known < 40) throw new Error(`src/data/numbers.ts: only ${known} effects found`)
+/** Rounded down to tens. */
+export const over = Math.floor(known / 10) * 10
