@@ -1,0 +1,39 @@
+/// Markers. A Lottie file has those of its main composition, each with a time, a comment and a duration. Those of layers
+/// and of other compositions stay behind in After Effects, so here they have none.
+namespace expr
+
+@inline(never)
+priv fn count_markers(comp: model.Comp, of: Value) -> u32 { if of.a() == 0 { comp.markers.len().to_u32() } else { 0 } }
+
+/// `key(number)`, `key(comment)` and `nearestKey(time)`.
+@inline(never) @overflow(wrap)
+priv fn marker_method(mut s: Script, comp: model.Comp, of: Value, name: u32, at: u64) -> Value {
+    if name != N_KEY && name != N_NEAREST_KEY { return oops(mut s) }
+    let key = arg(s, at, 0)
+    let x = num_arg(mut s, comp, at, 0)
+    let n = count_markers(comp, of)
+    spend(mut s, n.to_u64())
+    let fps = comp.fps.to_f64()
+    let found = model.NONE
+    let least = std.f64.INFINITY
+    for i in 0..n {
+        let m = comp.markers[i]
+        let off = if name == N_NEAREST_KEY { (m.start.to_f64() / fps - x).abs() } else if is_named(s, comp, key, m.name) || key.kind() != K_TEXT && x == (i + 1).to_f64() { 0.0 } else { continue }
+        if off < least {
+            least = off
+            found = i
+        }
+    }
+    if found == model.NONE { return oops(mut s) }
+    let m = comp.markers[found]
+    let out = new_record(mut s)
+    put_name(mut s, out, N_INDEX, number((found + 1).to_f64()))
+    put_name(mut s, out, N_TIME, number(m.start.to_f64() / fps))
+    put_name(mut s, out, N_DURATION, number(m.duration.to_f64() / fps))
+    let comment = new_text(mut s, comp.names.at(m.name))
+    put_name(mut s, out, N_COMMENT, comment)
+    // Scripts ask it for members.
+    let none = new_record(mut s)
+    put_name(mut s, out, N_PARAMETERS, none)
+    out
+}

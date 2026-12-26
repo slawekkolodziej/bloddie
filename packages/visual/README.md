@@ -4,7 +4,7 @@ Development only. Tells file by file how faithful the engine is, and what a fram
 players. Nothing here ships, and the players it compares with are dev dependencies.
 
 ```sh
-pnpm visual                          # the everyday set, 919 files; builds the engine first
+pnpm visual                          # the everyday set, 945 files; builds the engine first
 pnpm visual --quick                  # 210 files in real use, about a minute
 pnpm visual shape:trim               # a feature, or part of a path
 pnpm visual --category website       # all of a category; also --kind, --pick and --all
@@ -26,6 +26,19 @@ came later (`batch` 2 and up) only take part with `--batch N`.
 `--all`, `--kind`, `--category`, `--pick` and filters starting with `real/` or `suites/` search the whole list.
 `docs/corpus.md` explains the columns.
 
+### Animations of our own
+
+`made/` has 26 small animations with modern expressions: counters, charts, themes, springs, text styles. Real files with those
+are rare, so these stand in for them. They belong to the everyday set and are under the license of the repository; the
+letters in them come from Lato (SIL Open Font License). `node packages/visual/made/make.ts` writes them from the sources next to them, and needs Lato installed.
+
+- The expressions are typed as into After Effects. `made/bodymovin.ts` rewrites them the way bodymovin's panel does,
+  written after reading its source. Nobody has exported them from After Effects.
+- 19 are judged by lottie-web, which runs the same expressions.
+- 7 use what lottie-web cannot do, above all text styles. For them the oracles draw `NAME.expected.json` instead: the same
+  animation with keyframes in the place of expressions. Those values are computed in `texts.ts` from what After
+  Effects' documentation says. If we read that wrong, we did so twice.
+
 Hold-out files only run with `--holdout`, which prints totals per category and writes no names, no pictures into
 the report and no baseline entries.
 
@@ -41,7 +54,7 @@ Chromium's own sandbox is off, because this machine does not allow the namespace
 | Name | What |
 |---|---|
 | `lottie-svg`, `lottie-canvas` | lottie-web's two renderers in headless Chromium |
-| `skottie` | Skia's player, from the full build of `canvaskit-wasm`, on its CPU backend in Node |
+| `skottie` | Skia's player, from the full build of `canvaskit-wasm`, on its CPU backend in Node. Files with motion blur are drawn by 0.39.1, the last version that has it, and nobody else judges them, as lottie-web never had any |
 | `after-effects` | the reference PNGs of `corpus/lottiefiles`, at their native 80 px |
 
 Renderings are cached in `corpus/.refs`, or in `$BLODDIE_REFS` to share them between copies of the

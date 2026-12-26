@@ -277,6 +277,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
             <li>shapes, trims, repeaters, booleans, gradients, dashes</li>
             <li>masks, mattes, blend modes, layer styles</li>
             <li>blurs, glows, wipes, the puppet tool, fractal noise: over {over} effects</li>
+            <li>motion blur, where the file asks for it</li>
             <li>text, its animators, text on a path</li>
             <li>images, svg ones too, and sound</li>
             <li>expressions with classes and text styles, without <code>eval</code></li>
@@ -287,7 +288,6 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
         <div>
           <h3>doesn't</h3>
           <ul class="not">
-            <li>motion blur</li>
             <li>3d with cameras, not reliably</li>
           </ul>
           <p><a class="more" href={`${base}/try${import.meta.env.DEV ? '' : '.html'}`}>Try your own file</a></p>

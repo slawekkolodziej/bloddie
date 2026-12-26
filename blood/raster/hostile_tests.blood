@@ -28,7 +28,11 @@ test "random numbers never trap" (seed: u64) {
             let p = l.path.pts.len()
             if p > 0 { l.path.pts[t.pick(p)] = geom.vec2(wild(mut t), wild(mut t)) }
             let n = l.nums.len()
-            if n > 0 { l.nums[t.pick(n)] = wild(mut t) }
+            // Whose sum it is stays: one without a mean would count for the next, which a damaged redraw may skip.
+            let k = t.pick(n + 1)
+            let own = false
+            for f in l.fx { if f is .Warp { kind: .Sum, m } && (k == m.at.to_u64() + 13 || k == m.at.to_u64() + 14) { own = true } }
+            if k < n && !own { l.nums[k] = wild(mut t) }
             let bounds = if t.pick(3) == 0 { EVERYWHERE } else { box_of(wild(mut t), wild(mut t), wild(mut t), wild(mut t)) }
             let at = t.pick(l.ops.len())
             l.ops[at] = match l.ops[at] {
@@ -46,15 +50,14 @@ test "random numbers never trap" (seed: u64) {
             })
         }
         let _ = r.render(mut s, l, mut px.view_of_mut(), round == 0)
-        assert px == render_with_images(l)
+        // Once it was too much, it gets less time for good, and no longer looks like one that starts over.
+        if s.over != 0 { return }
+        let fresh = Surface.new()
+        fresh.set_image(0, 2, 2, Vec.filled<u8>(16, 99))
+        let again = Renderer.new()
+        let want = render_with(mut again, mut fresh, l)
+        assert fresh.over != 0 || px == want
     }
-}
-
-priv fn render_with_images(l: dlist.List) -> Vec<u8> {
-    let r = Renderer.new()
-    let s = Surface.new()
-    s.set_image(0, 2, 2, Vec.filled<u8>(16, 99))
-    render_with(mut r, mut s, l)
 }
 
 @overflow(wrap)

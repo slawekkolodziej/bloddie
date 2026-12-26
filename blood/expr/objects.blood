@@ -29,7 +29,7 @@ priv fn global(mut s: Script, comp: model.Comp, name: u32) -> Value {
     if name == N_STYLE { return own_style(mut s, comp) }
     if name == N_PARENT && comp.layers[s.layer].parent == model.NONE { return UNDEFINED }
     if name == N_CONTENT || name == N_EFFECT || name == N_TEXT || name == N_TRANSFORM || name == N_PARENT || name == N_INDEX || name == N_NAME
-        || name == N_HAS_PARENT || name == N_IN_POINT || name == N_OUT_POINT || name == N_START_TIME || name == N_WIDTH || name == N_HEIGHT || name == N_ACTIVE
+        || name == N_HAS_PARENT || name == N_IN_POINT || name == N_OUT_POINT || name == N_START_TIME || name == N_WIDTH || name == N_HEIGHT || name == N_ACTIVE || name == N_MARKER
         || name >= N_ANCHOR_POINT && name <= N_OPACITY {
         return member(mut s, comp, thing(K_LAYER, s.layer), name)
     }
@@ -67,6 +67,7 @@ priv fn member(mut s: Script, comp: model.Comp, of: Value, name: u32) -> Value {
         K_PROP | K_PATH => property_member(mut s, comp, of, name)
         K_KEY => key_member(mut s, comp, of, name)
         K_STYLE => item(s, of.as_kind(K_LIST), style_part(name))
+        K_MARKERS => if name == N_NUM_KEYS { number(count_markers(comp, of).to_f64()) } else { UNDEFINED }
         K_NUMBER | K_BOOL | K_NATIVE | K_DRAWN => UNDEFINED
         _ => node_member(mut s, comp, of, name)
     }
@@ -90,6 +91,7 @@ priv fn comp_member(mut s: Script, comp: model.Comp, c: u32, name: u32) -> Value
         N_WIDTH => number(size.0)
         N_HEIGHT => number(size.1)
         N_FRAME_DURATION => number(1.0 / comp.fps.to_f64())
+        N_MARKER => thing(K_MARKERS, c)
         N_DISPLAY_START_TIME => number(0.0)
         N_PIXEL_ASPECT => number(1.0)
         N_NUM_LAYERS => number(comp.comps[c].layers.len.to_f64())
@@ -115,6 +117,7 @@ priv fn layer_member(mut s: Script, comp: model.Comp, i: u32, name: u32) -> Valu
     match name {
         N_CONTENT => if l.kind is .Shape { .. } { val(K_CONTENTS, ROOT, i) } else { UNDEFINED }
         N_EFFECT => thing(K_EFFECTS, i)
+        N_MARKER => thing(K_MARKERS, 1)
         N_TRANSFORM => val(K_POSE, l.transform, i)
         N_TEXT => if l.kind is .Text(_) { thing(K_WORDS, i) } else { UNDEFINED }
         N_SOURCE_TEXT => UNDEFINED
@@ -196,7 +199,7 @@ priv fn dashes(mut s: Script, comp: model.Comp, node: Value) -> Value {
     let i = match comp.shapes[node.a()].kind { .Stroke { stroke, .. } => stroke, .GradStroke { stroke, .. } => stroke, _ => return UNDEFINED }
     let k = comp.strokes[i]
     let out = new_list(mut s, 14)
-    for n in 0..std.num.min<u32>(k.dashes.len, OWN_NAMES - N_DASH) {
+    for n in 0..std.num.min<u32>(k.dashes.len, N_MARKER - N_DASH) {
         append(mut s, out, name_text(s, N_DASH + n))
         let v = mention(mut s, comp, layer_of(node), node, N_PARAMETER, comp.dashes[k.dashes.at + n])
         append(mut s, out, v)
@@ -396,6 +399,11 @@ priv fn assign(mut s: Script, comp: model.Comp, to: Value, by: Value, v: Value) 
     let key = unboxed(mut s, comp, by)
     if to.kind() == K_LIST {
         let i = to_number(mut s, comp, key)
+        if key.kind() == K_TEXT && same_bytes(bytes_of(s, key), name_bytes(s, N_LENGTH)) {
+            let n = to_number(mut s, comp, v)
+            if n >= 0.0 && n < len_of(s, to).to_f64() { s.lists[to.a()].len = n.to_u32() }
+            return
+        }
         if i >= 0.0 && i < 4e9 && i == i.floor() { set_item(mut s, to, i.to_u32(), v) }
         return
     }

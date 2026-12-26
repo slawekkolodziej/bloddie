@@ -1,17 +1,25 @@
 import { dirname, join } from "node:path"
 import type { CanvasKit as Kit, Image } from "canvaskit-wasm"
 import canvaskit from "canvaskit-wasm/full"
+import canvaskitWithMotionBlur from "canvaskit-with-motion-blur/full"
 import type { Size } from "./corpus.ts"
 import type { EngineImage, ImageWant } from "./engine.ts"
-import { packageFile } from "./oracles.ts"
+import { packageFile, WITH_MOTION_BLUR } from "./oracles.ts"
 import { Spent } from "./pool.ts"
 
 // The package describes its CommonJS export as an ES default.
-const init = canvaskit as unknown as (options: object) => Promise<Kit>
-const bin = dirname(packageFile("canvaskit-wasm", "bin/full/canvaskit.js"))
+type Init = (options: object) => Promise<Kit>
 
-let kit: Promise<Kit> | undefined
-export const skia = (): Promise<Kit> => (kit ??= init({ locateFile: (file: string) => join(bin, file) }))
+const kits = new Map<string, Promise<Kit>>()
+function start(name: string, init: unknown): Promise<Kit> {
+  const bin = dirname(packageFile(name, "bin/full/canvaskit.js"))
+  if (!kits.has(name)) kits.set(name, (init as Init)({ locateFile: (file: string) => join(bin, file) }))
+  return kits.get(name)!
+}
+
+export const skia = (): Promise<Kit> => start("canvaskit-wasm", canvaskit)
+/** The last version that draws motion blur. */
+export const skiaWithMotionBlur = (): Promise<Kit> => start(WITH_MOTION_BLUR, canvaskitWithMotionBlur)
 
 /** What Skia makes. Out of memory it answers null, or trips over a null of its own. */
 export function made<T>(make: () => T | null): T {
@@ -66,8 +74,7 @@ export async function decodeImage(bytes: Uint8Array, { shown, declared }: ImageW
  * The picture at a `detail`th of its size, as PNG. Averages colors as they are blended, in sRGB with premultiplied
  * alpha, so that a pixel gets what the shapes in it cover.
  */
-export async function averaged(image: Image, { w, h }: Size, detail: number): Promise<Uint8Array> {
-  const k = await skia()
+export async function averaged(k: Kit, image: Image, { w, h }: Size, detail: number): Promise<Uint8Array> {
   const [width, height] = [w * detail, h * detail]
   if (image.width() !== width || image.height() !== height) throw new Error(`drew ${image.width()}x${image.height()} instead of ${width}x${height}`)
   const large = made(() => image.readPixels(0, 0, { ...straight(k, width, height), alphaType: k.AlphaType.Premul })) as Uint8Array

@@ -28,6 +28,8 @@ function nested(depth: number, copies: number, last: Json, more: Json[] = []): J
 
 const around = (at: number, radius: number) => [Math.round(radius * Math.cos(at * 0.105)), Math.round(radius * Math.sin(at * 0.105))]
 const none = Array.from({ length: 60 }, () => [0, 0])
+const spikes = (at: number) => ({ i: none, o: none, v: none.map((_, i) => around(i * 29 + at, 100 + (i & 1) * 300)), c: true })
+const thorns = Array.from({ length: 40 }, (_, i) => ({ ty: 'sh', ks: { a: 1, k: [{ t: 0, s: [spikes(i)], i: { x: 1, y: 1 }, o: { x: 0, y: 0 } }, { t: 60, s: [spikes(i + 7)] }] } }))
 const mask = { inv: false, mode: 'a', pt: k({ i: none, o: none, v: none.map((_, i) => around(i, 400 + (i & 1) * 400)), c: true }), o: k(50), x: k(20), f: k([40, 40]) }
 const stops = Array.from({ length: 300 }, (_, i) => [i / 300, i / 300, 0, 0]).flat()
 const blur = { ty: 29, en: 1, ef: [{ ty: 0, v: k(80) }, { ty: 7, v: k(1) }, { ty: 7, v: k(1) }] }
@@ -37,6 +39,7 @@ export const hostile: Record<string, Json> = {
   'copies of an outline with a million corners': file([shapes([star, offset, repeat(1000), stroke])]),
   'zigzags on copies of copies': file([shapes([ellipse, repeat(1000), zigzag, zigzag, repeat(1000), stroke])]),
   'booleans of copies': file([shapes([ellipse, repeat(1000), { ty: 'mm', mm: 5 }, repeat(1000), { ty: 'mm', mm: 5 }, fill])]),
+  'booleans that move': file(Array.from({ length: 10 }, () => shapes([...thorns, { ty: 'mm', mm: 4 }, fill]))),
   'dashes on copies': file([shapes([ellipse, repeat(1000), { ...stroke, d: [{ n: 'd', v: k(0.01) }, { n: 'g', v: k(0.01) }] }, repeat(1000)])]),
   'gradients on copies': file([shapes([ellipse, { ty: 'gf', o: k(50), t: 1, s: k([0, 0]), e: k([400, 0]), g: { p: 300, k: k(stops) } }, repeat(1000), repeat(1000, 2)])]),
   'curves next to the canvas': file([shapes([{ ty: 'sh', ks: k({ i: none.map(() => [9e5, 9e5]), o: none.map(() => [-9e5, 9e5]), v: none.map((_, i) => [i & 1 ? 9e5 : -9e5, i * 3 - 90]), c: true }) }, repeat(1000), fill, repeat(1000)])]),

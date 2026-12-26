@@ -112,7 +112,7 @@ priv fn bind_layer(mut s: Script, comp: model.Comp, i: u32, l: model.Layer) {
 
 /// `ADBE Slider Control`, `Pseudo/...`.
 priv fn is_control(name: [u8]) -> bool {
-    if match_plain(name, "Pseudo/", 0) != model.NONE { return true }
+    if starts_with(name, "Pseudo/", 0) { return true }
     find(name, " Control", 0).0 != model.NONE
 }
 

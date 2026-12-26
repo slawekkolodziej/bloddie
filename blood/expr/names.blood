@@ -269,71 +269,105 @@ priv const N_FOR_EACH: u32 = 253
 priv const N_FILTER: u32 = 254
 priv const N_PINGPONG: u32 = 255
 priv const N_ARGUMENTS: u32 = 256
+priv const N_ERROR: u32 = 257
+priv const N_HEX_TO_RGB: u32 = 258
 
 // Members of functions and classes, and words that are only special in some places.
-priv const N_OF: u32 = 257
-priv const N_STATIC: u32 = 258
-priv const N_GET: u32 = 259
-priv const N_SET: u32 = 260
-priv const N_CONSTRUCTOR: u32 = 261
-priv const N_PROTOTYPE: u32 = 262
-priv const N_CALL: u32 = 263
-priv const N_APPLY: u32 = 264
-priv const N_KEYS: u32 = 265
-priv const N_VALUES: u32 = 266
-priv const N_ENTRIES: u32 = 267
-priv const N_ASSIGN: u32 = 268
+priv const N_OF: u32 = 259
+priv const N_STATIC: u32 = 260
+priv const N_GET: u32 = 261
+priv const N_SET: u32 = 262
+priv const N_CONSTRUCTOR: u32 = 263
+priv const N_PROTOTYPE: u32 = 264
+priv const N_CALL: u32 = 265
+priv const N_APPLY: u32 = 266
+priv const N_KEYS: u32 = 267
+priv const N_VALUES: u32 = 268
+priv const N_ENTRIES: u32 = 269
+priv const N_ASSIGN: u32 = 270
+priv const N_REDUCE: u32 = 271
+priv const N_FIND: u32 = 272
+priv const N_FIND_INDEX: u32 = 273
+priv const N_SOME: u32 = 274
+priv const N_EVERY: u32 = 275
+priv const N_SORT: u32 = 276
+priv const N_FILL: u32 = 277
+priv const N_FLAT: u32 = 278
+priv const N_SPLICE: u32 = 279
+priv const N_AT: u32 = 280
+priv const N_FROM: u32 = 281
+priv const N_PAD_END: u32 = 282
+priv const N_REPEAT: u32 = 283
+priv const N_STARTS_WITH: u32 = 284
+priv const N_ENDS_WITH: u32 = 285
+priv const N_LAST_INDEX_OF: u32 = 286
+priv const N_REPLACE_ALL: u32 = 287
+priv const N_MATCH: u32 = 288
+priv const N_SEARCH: u32 = 289
+priv const N_TEST: u32 = 290
+priv const N_TO_LOCALE_STRING: u32 = 291
+priv const N_MESSAGE: u32 = 292
+priv const N_MINIMUM_FRACTION_DIGITS: u32 = 293
+priv const N_MAXIMUM_FRACTION_DIGITS: u32 = 294
+priv const N_USE_GROUPING: u32 = 295
+priv const N_CURRENCY: u32 = 296
+priv const N_IS_INTEGER: u32 = 297
 
 // Text styles; see style.blood. From `N_FONT_SIZE` on in the order of its parts, and then what some of them can be.
-priv const N_CREATE_STYLE: u32 = 269
-priv const N_GET_STYLE_AT: u32 = 270
-priv const N_SET_TEXT: u32 = 271
-priv const N_REPLACE_TEXT: u32 = 272
-priv const N_SET_FONT: u32 = 273
-priv const N_FONT_SIZE: u32 = 274
-priv const N_LEADING: u32 = 275
-priv const N_TRACKING: u32 = 276
-priv const N_BASELINE_SHIFT: u32 = 277
-priv const N_FILL_COLOR: u32 = 278
-priv const N_STROKE_COLOR: u32 = 279
-priv const N_APPLY_FILL: u32 = 280
-priv const N_APPLY_STROKE: u32 = 281
-priv const N_IS_ALL_CAPS: u32 = 282
-priv const N_IS_SMALL_CAPS: u32 = 283
-priv const N_IS_AUTO_LEADING: u32 = 284
-priv const N_FONT: u32 = 285
-priv const N_JUSTIFICATION: u32 = 286
-priv const N_DIRECTION: u32 = 287
-priv const N_ALIGN_LEFT: u32 = 288
-priv const N_LEFT_TO_RIGHT: u32 = 295
+priv const N_CREATE_STYLE: u32 = 298
+priv const N_GET_STYLE_AT: u32 = 299
+priv const N_SET_TEXT: u32 = 300
+priv const N_REPLACE_TEXT: u32 = 301
+priv const N_SET_FONT: u32 = 302
+priv const N_FONT_SIZE: u32 = 303
+priv const N_LEADING: u32 = 304
+priv const N_TRACKING: u32 = 305
+priv const N_BASELINE_SHIFT: u32 = 306
+priv const N_FILL_COLOR: u32 = 307
+priv const N_STROKE_COLOR: u32 = 308
+priv const N_APPLY_FILL: u32 = 309
+priv const N_APPLY_STROKE: u32 = 310
+priv const N_IS_ALL_CAPS: u32 = 311
+priv const N_IS_SMALL_CAPS: u32 = 312
+priv const N_IS_AUTO_LEADING: u32 = 313
+priv const N_FONT: u32 = 314
+priv const N_JUSTIFICATION: u32 = 315
+priv const N_DIRECTION: u32 = 316
+priv const N_ALIGN_LEFT: u32 = 317
+priv const N_LEFT_TO_RIGHT: u32 = 324
 
 // What some things are called when they are looked up by name, and what `typeof` answers.
-priv const N_CONTENTS: u32 = 297
-priv const N_VECTORS_GROUP: u32 = 298
-priv const N_EFFECTS: u32 = 299
-priv const N_EFFECT_PARADE: u32 = 300
-priv const N_TRANSFORM_GROUP: u32 = 301
-priv const N_TEXT_PROPERTIES: u32 = 302
-priv const N_TEXT_DOCUMENT: u32 = 303
-priv const N_SHAPE: u32 = 304
-priv const N_ROTATEZ: u32 = 305
-priv const N_ROTATEX: u32 = 306
-priv const N_ROTATEY: u32 = 307
-priv const N_POSITION0: u32 = 308
-priv const N_POSITION1: u32 = 309
-priv const N_POSITION2: u32 = 310
-priv const N_TYPE_OBJECT: u32 = 311
-priv const N_TYPE_NUMBER: u32 = 312
-priv const N_TYPE_STRING: u32 = 313
-priv const N_TYPE_BOOLEAN: u32 = 314
+priv const N_CONTENTS: u32 = 326
+priv const N_VECTORS_GROUP: u32 = 327
+priv const N_EFFECTS: u32 = 328
+priv const N_EFFECT_PARADE: u32 = 329
+priv const N_TRANSFORM_GROUP: u32 = 330
+priv const N_TEXT_PROPERTIES: u32 = 331
+priv const N_TEXT_DOCUMENT: u32 = 332
+priv const N_SHAPE: u32 = 333
+priv const N_ROTATEZ: u32 = 334
+priv const N_ROTATEX: u32 = 335
+priv const N_ROTATEY: u32 = 336
+priv const N_POSITION0: u32 = 337
+priv const N_POSITION1: u32 = 338
+priv const N_POSITION2: u32 = 339
+priv const N_TYPE_OBJECT: u32 = 340
+priv const N_TYPE_NUMBER: u32 = 341
+priv const N_TYPE_STRING: u32 = 342
+priv const N_TYPE_BOOLEAN: u32 = 343
 
 /// What the pattern of a stroke is called, and its first length. The other five follow.
-priv const N_DASH: u32 = 315
+priv const N_DASH: u32 = 344
+
+// Markers; see marker.blood.
+priv const N_MARKER: u32 = 350
+priv const N_COMMENT: u32 = 351
+priv const N_PARAMETERS: u32 = 352
 
 /// Names from here on are an expression's own.
-priv const OWN_NAMES: u32 = 321
+priv const OWN_NAMES: u32 = 353
 
-priv const WORDS: str = "var let const function return if else for while do break continue switch case default try catch finally throw new typeof void delete in instanceof true false null this extends super class anchorPoint position scale rotation opacity skew skewAxis xRotation yRotation zRotation orientation xPosition yPosition zPosition color strokeWidth size roundness start end offset points innerRadius outerRadius innerRoundness outerRoundness copies startPoint endPoint radius amount path maskPath maskOpacity maskFeather maskExpansion sourceText timeRemap parameter content effect transform text layer mask parent hasParent index name _name inPoint outPoint startTime width height active enabled numLayers numProperties frameDuration displayStartTime pixelAspect propertyIndex propertyGroup value velocity speed numKeys key time nearestKey valueAtTime velocityAtTime speedAtTime loopOut loopIn loopOutDuration loopInDuration loop_out loop_in smooth wiggle temporalWiggle inTangents outTangents isClosed pointOnPath tangentOnPath normalOnPath toComp toWorld toWorldVec fromComp fromWorld fromWorldVec fromCompToSurface toCompVec fromCompVec sourceRectAtTime source left top $$bm_rt $$bm_transform thisComp thisLayer thisProperty comp Math textIndex textTotal selectorValue undefined NaN Infinity Array String Number Boolean Object eval isNaN isFinite parseInt parseFloat $$bm_isInstanceOfArray $$bm_sum sum add $$bm_sub sub $$bm_mul mul $$bm_div div $$bm_mod mod $$bm_neg clamp linear ease easeIn easeOut random gaussRandom seedRandom noise posterizeTime framesToTime timeToFrames length normalize dot cross lookAt radiansToDegrees radians_to_degrees degreesToRadians degrees_to_radians rgbToHsl hslToRgb createPath PI E LN2 LN10 SQRT2 SQRT1_2 abs acos asin atan atan2 cbrt ceil cos exp floor hypot log log10 log2 max min pow round sign sin sqrt tan trunc push pop shift unshift slice concat join reverse indexOf split replace substr substring charAt charCodeAt toUpperCase toLowerCase trim toString toFixed includes fromCharCode isArray hasOwnProperty valueOf padStart style duration map forEach filter pingpong arguments of static get set constructor prototype call apply keys values entries assign createStyle getStyleAt setText replaceText setFont fontSize leading tracking baselineShift fillColor strokeColor applyFill applyStroke isAllCaps isSmallCaps isAutoLeading font justification direction alignLeft alignRight alignCenter justifyLastLeft justifyLastRight justifyLastCenter justifyFull left-to-right right-to-left contents vectorsgroup effects effectparade transformgroup textproperties textdocument shape rotatez rotatex rotatey position0 position1 position2 object number string boolean dash gap dash2 gap2 dash3 gap3"
+priv const WORDS: str = "var let const function return if else for while do break continue switch case default try catch finally throw new typeof void delete in instanceof true false null this extends super class anchorPoint position scale rotation opacity skew skewAxis xRotation yRotation zRotation orientation xPosition yPosition zPosition color strokeWidth size roundness start end offset points innerRadius outerRadius innerRoundness outerRoundness copies startPoint endPoint radius amount path maskPath maskOpacity maskFeather maskExpansion sourceText timeRemap parameter content effect transform text layer mask parent hasParent index name _name inPoint outPoint startTime width height active enabled numLayers numProperties frameDuration displayStartTime pixelAspect propertyIndex propertyGroup value velocity speed numKeys key time nearestKey valueAtTime velocityAtTime speedAtTime loopOut loopIn loopOutDuration loopInDuration loop_out loop_in smooth wiggle temporalWiggle inTangents outTangents isClosed pointOnPath tangentOnPath normalOnPath toComp toWorld toWorldVec fromComp fromWorld fromWorldVec fromCompToSurface toCompVec fromCompVec sourceRectAtTime source left top $$bm_rt $$bm_transform thisComp thisLayer thisProperty comp Math textIndex textTotal selectorValue undefined NaN Infinity Array String Number Boolean Object eval isNaN isFinite parseInt parseFloat $$bm_isInstanceOfArray $$bm_sum sum add $$bm_sub sub $$bm_mul mul $$bm_div div $$bm_mod mod $$bm_neg clamp linear ease easeIn easeOut random gaussRandom seedRandom noise posterizeTime framesToTime timeToFrames length normalize dot cross lookAt radiansToDegrees radians_to_degrees degreesToRadians degrees_to_radians rgbToHsl hslToRgb createPath PI E LN2 LN10 SQRT2 SQRT1_2 abs acos asin atan atan2 cbrt ceil cos exp floor hypot log log10 log2 max min pow round sign sin sqrt tan trunc push pop shift unshift slice concat join reverse indexOf split replace substr substring charAt charCodeAt toUpperCase toLowerCase trim toString toFixed includes fromCharCode isArray hasOwnProperty valueOf padStart style duration map forEach filter pingpong arguments Error hexToRgb of static get set constructor prototype call apply keys values entries assign reduce find findIndex some every sort fill flat splice at from padEnd repeat startsWith endsWith lastIndexOf replaceAll match search test toLocaleString message minimumFractionDigits maximumFractionDigits useGrouping currency isInteger createStyle getStyleAt setText replaceText setFont fontSize leading tracking baselineShift fillColor strokeColor applyFill applyStroke isAllCaps isSmallCaps isAutoLeading font justification direction alignLeft alignRight alignCenter justifyLastLeft justifyLastRight justifyLastCenter justifyFull left-to-right right-to-left contents vectorsgroup effects effectparade transformgroup textproperties textdocument shape rotatez rotatex rotatey position0 position1 position2 object number string boolean dash gap dash2 gap2 dash3 gap3 marker comment parameters"
 
 /// Rows of roles, a letter each from `0` for `N_ANCHOR_POINT`, or a dot; see props.blood. A text can move into the
 /// module, unlike a table.

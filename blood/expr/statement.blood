@@ -9,6 +9,7 @@ priv fn statement(mut p: Parser) {
 priv fn one_statement(mut p: Parser) {
     if take(mut p, ';') { return }
     if take(mut p, '{') { return block(mut p) }
+    p.lexical = is_name(p, N_LET) || is_name(p, N_CONST) || is_name(p, N_CLASS)
     if p.lex.token != T_NAME || p.lex.name > N_CLASS { return simple(mut p) }
     match p.lex.name {
         N_VAR | N_LET | N_CONST => {
@@ -59,21 +60,25 @@ priv fn one_statement(mut p: Parser) {
     }
 }
 
-/// An expression for its effects.
+/// An expression for its effects. In the expression itself its value is kept as well: bodymovin assigns the last one to
+/// `$bm_rt`, but not if it is a template, a `new` object, a function or something in a loop.
 @inline(never)
 priv fn simple(mut p: Parser) {
     expression(mut p)
+    if p.inside == 0 { let _ = emit(mut p, O_STORE, declare(mut p, LAST)) }
     drop_top(mut p)
     end_statement(mut p)
 }
 
 @inline(never)
 priv fn block(mut p: Parser) {
+    let b = open_block(mut p)
     while !p.failed && !is(p, '}') { statement(mut p) }
+    close_block(mut p, b)
     expect(mut p, '}')
 }
 
-/// `var a = 1, b`. Variables declared with `let` count for the whole function as well.
+/// `var a = 1, b`.
 @inline(never)
 priv fn declarations(mut p: Parser) {
     next(mut p)
@@ -84,8 +89,10 @@ priv fn declarations(mut p: Parser) {
         } else {
             let name = variable(mut p)
             let _ = declare(mut p, name)
-            if take(mut p, '=') {
-                assigned(mut p)
+            let given = take(mut p, '=')
+            if given || p.lexical {
+                // In a loop it starts from nothing each time.
+                if given { assigned(mut p) } else { let _ = emit(mut p, O_UNDEFINED, 0) }
                 emit_name(mut p, O_STORE, name)
                 drop_top(mut p)
             }
@@ -180,9 +187,16 @@ priv fn leave(mut p: Parser) {
 }
 
 priv fn for_loop(mut p: Parser) {
+    let b = open_block(mut p)
+    any_for(mut p)
+    close_block(mut p, b)
+}
+
+priv fn any_for(mut p: Parser) {
     next(mut p)
     expect(mut p, '(')
     let from = p.lex.start
+    p.lexical = !is_name(p, N_VAR)
     let declares = is_name(p, N_VAR) || is_name(p, N_LET) || is_name(p, N_CONST)
     if declares { next(mut p) }
     let end = if is_pattern(p) { closing(mut p) } else if is(p, T_NAME) { p.lex.at } else { 0 }
@@ -279,6 +293,7 @@ priv fn switch(mut p: Parser) {
     expression(mut p)
     expect(mut p, ')')
     expect(mut p, '{')
+    let b = open_block(mut p)
     let a = enter(mut p, false)
     let default = model.NONE
     let trial = emit(mut p, O_JUMP, 0)
@@ -309,6 +324,7 @@ priv fn switch(mut p: Parser) {
     if default != model.NONE { let _ = emit(mut p, O_JUMP, default) }
     land(mut p, over)
     exit(mut p, a)
+    close_block(mut p, b)
     drop_top(mut p)
 }
 
@@ -325,12 +341,15 @@ priv fn try_statement(mut p: Parser) {
     let over = emit(mut p, O_JUMP, 0)
     land(mut p, handler)
     if take_name(mut p, N_CATCH) {
+        let b = open_block(mut p)
+        p.lexical = true
         if take(mut p, '(') {
             give(mut p, true)
             expect(mut p, ')')
         } else { drop_top(mut p) }
         expect(mut p, '{')
         block(mut p)
+        close_block(mut p, b)
     } else {
         if !is_name(p, N_FINALLY) { p.failed = true }
         let _ = emit(mut p, O_THROW, 0)

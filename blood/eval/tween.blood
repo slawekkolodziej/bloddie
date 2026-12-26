@@ -31,6 +31,7 @@ pub struct Tween {
     priv root: model.CompRef
     priv in_point: f32
     priv out_point: f32
+    priv shutter: [f32; 4]
     priv exprs: model.Strings
 }
 
@@ -63,7 +64,7 @@ pub fn begin_tween(mut script: expr.Script, mut comp: model.Comp, modules: u32, 
         masks: comp.masks.len(), params: comp.params.len(), effects: comp.effects.len(), styles: comp.styles.len()
         layers: comp.layers.len(), comps: comp.comps.len(), docs: comp.docs.len(), texts: comp.texts.len()
         animators: comp.animators.len(), selectors: comp.selectors.len()
-        root: comp.comps[0], in_point: comp.in_point, out_point: comp.out_point, exprs: model.Strings.new()
+        root: comp.comps[0], in_point: comp.in_point, out_point: comp.out_point, shutter: comp.shutter, exprs: model.Strings.new()
     }
     let w = Loom { end: ms, ease: comp.nums.len().to_u32(), left: MAX_WOVEN, due: [], lists: [], turns: modules & dlist.SHAPES != 0 }
     for x in ease { push_num(mut comp, x) }
@@ -101,6 +102,8 @@ pub fn begin_tween(mut script: expr.Script, mut comp: model.Comp, modules: u32, 
     comp.comps[0] = comp.comps[t.comps]
     comp.in_point = 0.0
     comp.out_point = ms + 1.0
+    // A frame of it takes a millisecond.
+    for i in 0u64..2 { comp.shutter[i] *= 1000.0 / comp.fps }
     .Some(move t)
 }
 
@@ -127,6 +130,7 @@ pub fn Tween.undo(mut t: Tween, mut comp: model.Comp) {
     comp.comps[0] = t.root
     comp.in_point = t.in_point
     comp.out_point = t.out_point
+    comp.shutter = t.shutter
     std.mem.swap(mut comp.exprs, mut t.exprs)
 }
 
@@ -163,6 +167,7 @@ priv fn weave_list(mut w: Loom, mut comp: model.Comp, c: Copy) -> u32 {
     }
     for i in 0..old.layers.len {
         let l = comp.layers[at + i]
+        l.keys = comp.keys.len().to_u32()
         let turned: u32 = if l.auto_orient && w.turns { l.transform } else { model.NONE }
         l.transform = weave_transform(mut w, mut comp, l.transform, turned)
         // Its angle is a number now.

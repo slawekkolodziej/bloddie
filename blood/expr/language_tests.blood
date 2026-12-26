@@ -5,7 +5,7 @@ test "the constants for words agree with the list of words" {
     let s = Script.new()
     compile(mut s, mut c)
     assert find_name(s, "class") == N_CLASS && find_name(s, "anchorPoint") == N_ANCHOR_POINT && find_name(s, "parameter") == N_PARAMETER
-    assert find_name(s, "$$bm_rt") == N_BM_RT && find_name(s, "arguments") == N_ARGUMENTS && find_name(s, "dash") == N_DASH && find_name(s, "gap3") + 1 == OWN_NAMES
+    assert find_name(s, "$$bm_rt") == N_BM_RT && find_name(s, "arguments") == N_ARGUMENTS && find_name(s, "dash") == N_DASH && find_name(s, "parameters") + 1 == OWN_NAMES
 }
 
 test "arithmetic converts like JavaScript" {

@@ -2,7 +2,7 @@
 namespace expr
 
 /// Work per frame for all expressions together, about one per operation: some 10 milliseconds.
-priv const FUEL: u64 = 1 << 20
+pub const FUEL: u64 = 1 << 20
 /// Expressions that read each other's properties, and functions called by native ones.
 priv const MAX_DEPTH: u32 = 48
 
@@ -67,7 +67,7 @@ pub struct Script {
     priv kept_refs: u64
     priv thrown: Value
     priv fault: Fault
-    priv fuel: u64
+    pub fuel: u64
     priv depth: u32
     /// One more than the list of the functions that have members and those, or 0.
     priv owns: u32
@@ -145,7 +145,7 @@ pub fn compile(mut s: Script, mut comp: model.Comp) {
     }
     let p = Parser {
         lex: Lexer { src: "", at: 0, start: 0, token: 0, name: 0, number: 0.0, fresh: false }, out: Script.new(), failed: false, nesting: 0, text: []
-        locals: [], scope: 0, uses: [], hoisted: [], exits: [], keys: [], loops: 0, switches: 0, tries: 0, loop_tries: 0, again_tries: 0, inside: 0, fixed: false, ahead: 1 << 24, place: 0
+        locals: [], scope: 0, uses: [], hoisted: [], exits: [], keys: [], lets: [], blocks: 0, lexical: false, loops: 0, switches: 0, tries: 0, loop_tries: 0, again_tries: 0, inside: 0, fixed: false, ahead: 1 << 24, place: 0
     }
     std.mem.swap(mut p.out, mut s)
     // Many properties share one source.

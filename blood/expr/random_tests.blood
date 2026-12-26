@@ -9,17 +9,17 @@ priv const TOKENS: [str; 124] = [
     "...", "`", "$${", "`$${", "class ", "extends ", "super", "static ", "get ", "set ", "constructor", "of ", "instanceof ", "delete ", "const ", "A", "new A", "class A {", "[a, b] = ", "{a, b} = ", "({a: 1})", "`x`", "style", "createStyle()", "for (var a of ", "for (var a in ", "arguments", "??"
 ]
 
-priv const MEMBERS: [str; 88] = [
+priv const MEMBERS: [str; 90] = [
     "length", "value", "valueAtTime", "velocityAtTime", "key", "numKeys", "nearestKey", "wiggle", "loopOut", "loopIn", "smooth", "points", "pointOnPath", "propertyGroup", "layer", "effect", "content", "transform", "parent", "index"
     "push", "pop", "shift", "unshift", "slice", "concat", "join", "reverse", "indexOf", "split", "replace", "substr", "substring", "charAt", "charCodeAt", "toUpperCase", "toLowerCase", "trim", "toString", "toFixed", "padStart", "map", "forEach", "filter"
-    "sin", "pow", "max", "random", "round", "sqrt", "name", "sourceRectAtTime", "toComp", "fromComp", "toWorld", "mask", "hasOwnProperty", "fromCharCode", "isArray", "speed", "width", "startTime", "sourceText", "propertyIndex"
+    "sin", "pow", "max", "random", "round", "sqrt", "name", "sourceRectAtTime", "toComp", "fromComp", "marker", "comment", "toWorld", "mask", "hasOwnProperty", "fromCharCode", "isArray", "speed", "width", "startTime", "sourceText", "propertyIndex"
     "style", "setText", "replaceText", "setFont", "setFontSize", "setFillColor", "setApplyStroke", "setLeading", "setJustification", "getStyleAt", "fontSize", "fillColor", "font", "justification", "call", "apply", "keys", "values", "entries", "assign", "prototype", "constructor", "a", "b"
 ]
 
-priv const FREE: [str; 38] = [
+priv const FREE: [str; 40] = [
     "add", "sub", "mul", "div", "mod", "clamp", "linear", "ease", "random", "gaussRandom", "seedRandom", "noise", "posterizeTime", "length", "normalize", "cross", "lookAt", "rgbToHsl", "hslToRgb", "createPath"
     "wiggle", "loopOut", "valueAtTime", "eval", "comp", "Array", "String", "Number", "parseInt", "key", "smooth", "$$bm_sum"
-    "createStyle", "Object", "Object.keys", "Object.assign", "new Array", "new A"
+    "createStyle", "Object", "thisComp.marker.key", "thisComp.marker.nearestKey", "Object.keys", "Object.assign", "new Array", "new A"
 ]
 
 priv fn any_of(mut r: std.rand.Rng, list: [str]) -> str { list[r.below(list.len())].clone() }

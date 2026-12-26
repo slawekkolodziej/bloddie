@@ -23,7 +23,8 @@ pub struct Trim { pub from: Tracks, pub len: Tracks, pub all: Tracks }
 pub struct Pen { pub width: Tracks, pub cap: u8, pub join: u8, pub miter: f32, pub offset: Tracks, pub dashes: Tracks, pub trim: Option<Trim> }
 
 pub enum Fx {
-    Blur { size: Tracks }
+    /// `edge`: as if the edge of the picture went on forever, and then it ends where it did.
+    Blur { size: Tracks, edge: bool }
     /// Beneath the layer, or `alone` instead of it.
     Shadow { alone: bool, color: Tracks, by: Tracks, size: Tracks, gain: f32 }
 }
