@@ -160,16 +160,16 @@ export async function run(animation: Animation) {
     if (kind === 11) reach({ url: a, target: b, allowed: current.options.openUrls })
     if (kind === 12) switchTo(a)
     if (kind === 13) reach({ background: a && `#${a.toString(16).padStart(8, '0')}` })
-    if (kind === 14) moves(a, b, c, float(d))
+    if (kind === 14) moves(a, b, c, float(d), float(what[4]), float(what[5]))
   }
 
   /** What the engine did to the clock. */
-  const moves = (how: number, loops: number, bounce: number, speed: number) => {
+  const moves = (how: number, loops: number, bounce: number, speed: number, from: number, to: number) => {
     current.playing = !!how
     current.stills = []
     if (how < 2) {
       // Setting any option sets these as well.
-      Object.assign(current.options, { speed: Math.abs(speed), direction: speed < 0 ? -1 : 1, loop: !loops || loops, bounce: !!bounce })
+      Object.assign(current.options, { speed: Math.abs(speed), direction: speed < 0 ? -1 : 1, loop: !loops || loops, bounce: !!bounce, segment: from < to ? [from, to] : null })
     }
     if (tweening === how > 1) return
     tweening = current.blends = how > 1

@@ -79,12 +79,12 @@ priv fn Act.look(s: Act) -> (i32, u8) {
 test "a machine plays the segments of its states" {
     let s = put_on("${state("a", "rest", ",\"autoplay\":true,\"loop\":true", when("b", "on", "true", ""))},${state("b", "far", ",\"autoplay\":true", when("a", "on", "false", ""))}", "")
     let said = s.run(START, 0.0, 0.0, "")
-    assert said == ",[0],[3,\"a\"],[14,1,0,0,${(1.0f32).to_bits()}]"
+    assert said == ",[0],[3,\"a\"],[14,1,0,0,${(1.0f32).to_bits()},${(0.0f32).to_bits()},${(10.0f32).to_bits()}]"
     assert s.after(50.0) == 5.0
     // Around once.
     assert s.after(80.0) < 5.0
     let said = s.run(SET_FLAG, 1.0, 0.0, "on")
-    assert said.ends_with("[4,\"a\"],[3,\"b\"],[14,1,1,0,${(1.0f32).to_bits()}]")
+    assert said.ends_with("[4,\"a\"],[3,\"b\"],[14,1,1,0,${(1.0f32).to_bits()},${(50.0f32).to_bits()},${(61.0f32).to_bits()}]")
     assert s.after(0.0) == 50.0
     // It ends on the last frame.
     assert s.after(300.0) == 60.0
@@ -119,12 +119,12 @@ test "blending can be cut short, and then the state begins at once" {
     let _ = s.run(START, 0.0, 0.0, "")
     let _ = s.run(SET_FLAG, 1.0, 0.0, "on")
     let _ = s.after(100.0)
-    assert s.run(FINISH, 0.0, 0.0, "") == ",[3,\"b\"],[14,0,1,0,${(1.0f32).to_bits()}]"
+    assert s.run(FINISH, 0.0, 0.0, "") == ",[3,\"b\"],[14,0,1,0,${(1.0f32).to_bits()},${(50.0f32).to_bits()},${(61.0f32).to_bits()}]"
     assert s.after(0.0) == 50.0 && s.look() == (100, 255)
     // And a machine that starts over forgets about it.
     let _ = s.run(STOP, 0.0, 0.0, "")
     // The flag is still on.
-    assert s.run(START, 0.0, 0.0, "").ends_with("[4,\"a\"],[14,0,1,0,${(1.0f32).to_bits()}],[14,2]") && s.look() == (0, 255)
+    assert s.run(START, 0.0, 0.0, "").ends_with("[4,\"a\"],[14,0,1,0,${(1.0f32).to_bits()},${(0.0f32).to_bits()},${(10.0f32).to_bits()}],[14,2]") && s.look() == (0, 255)
 }
 
 test "a click counts for the layer that is there now" {
@@ -160,7 +160,7 @@ test "a state with another animation waits until that is there" {
 
 test "whoever wants less motion gets no loops" {
     let s = put_on(state("a", "far", ",\"autoplay\":true,\"loop\":true", ""), "")
-    assert s.run(START, 0.0, 1.0, "") == ",[0],[3,\"a\"],[14,0,0,0,${(1.0f32).to_bits()}]"
+    assert s.run(START, 0.0, 1.0, "") == ",[0],[3,\"a\"],[14,0,0,0,${(1.0f32).to_bits()},${(50.0f32).to_bits()},${(61.0f32).to_bits()}]"
     assert s.after(100.0) == 50.0
 }
 

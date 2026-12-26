@@ -289,7 +289,7 @@ priv fn Rig.enter(mut r: Rig, mut a: Anim, s: machine.State) {
         r.tell_number(BACKGROUND, s.background)
     }
     r.runner.say(MOVES)
-    for x in [if plays { 1u32 } else { 0 }, s.loops, if s.bounce { 1 } else { 0 }, (if s.reverse { -s.speed } else { s.speed }).to_bits()] { r.runner.number(x) }
+    for x in [if plays { 1u32 } else { 0 }, s.loops, if s.bounce { 1 } else { 0 }, (if s.reverse { -s.speed } else { s.speed }).to_bits(), from.to_bits(), to.to_bits()] { r.runner.number(x) }
     r.runner.end()
 }
 

@@ -183,7 +183,7 @@ What it says are JSON arrays, each with a comma before it: a number, then
 | 11 open a URL | URL and target |
 | 12 other animation | A state shows the animation with this id. Nothing goes on until 13. |
 | 13 background | `0xRRGGBBAA`, or 0 |
-| 14 moves | 0 stands still, 1 plays, each followed by loops (0 for ever), bounce (0 or 1) and the bits of the speed; 2 is on the way from one state to the next. Then the frames that `bl_tick` answers mean nothing. |
+| 14 moves | 0 stands still, 1 plays, each followed by loops (0 for ever), bounce (0 or 1), the bits of the speed, and those of the first frame and the one after the last, or of the same number twice for all; 2 is on the way from one state to the next. Then the frames that `bl_tick` answers mean nothing. |
 
 ## Traps
 
