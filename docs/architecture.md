@@ -372,7 +372,7 @@ nothing of it is loaded until an animation has the option `stateMachine`, or a m
 
 - **`blood/machine` has the rules** and knows nothing about animations: states, guards, inputs, time. What it wants done
   is a list of orders. `blood/engine/machine.blood` carries those out on the animation's player, and finds the layers at a point with
-  `Evaluator.under`, which tests the box that a layer draws in, turned with it.
+  `Evaluator.under`, which tests the box around what a layer draws and around all its paths, painted or not, turned with it.
 - **Deciding and obeying are two calls**, because a frame may be drawn ahead: only if there is something to do does the
   worker take that one back.
 - **A blend** (`eval/tween.blood`) writes the composition once more behind itself, with two keys per property: where it is, and
@@ -383,8 +383,10 @@ nothing of it is loaded until an animation has the option `stateMachine`, or a m
   has it take the place of the first. `score.js` follows to the new one's sounds, and there are none during a blend.
 - **`interact.js`** in the page listens to those kinds of pointer events that the machine uses, no others, and sends the kind and two
   numbers. It also has the CSS background and links: off by default, only `http` and `https`, only after a gesture.
-- **Bounds**, since files are untrusted: transitions in a row, names, inputs and text have limits in `blood/machine` and
-  `parse/machine.blood`. A machine that goes in circles is stopped and says so; the animation goes on.
+- **Bounds**, since files are untrusted. Memory: the text of a machine has 8 MB at most, and states, inputs and transitions cannot be more than fit in there;
+  reading takes time in proportion, as names are looked up and not searched for. Time: an event may look at 100,000 guards and actions (`MAX_WORK`),
+  so one in a score with 5,000 states and as many ways out of each takes 7 µs. The pointer can be on 256 layers.
+  A machine that goes in circles is stopped and says so; the animation goes on. What is over a limit becomes a warning or an error, never nothing.
 - An engine that is replaced after a trap starts its machines over.
 
 ## Size budget (gzip)
