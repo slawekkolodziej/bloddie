@@ -69,8 +69,6 @@ const MAX_PIECES: u32 = 128
 /// stretches go to `extra` as closed contours.
 priv fn offset_curve(c: Cubic, d0: Vec2, d1: Vec2, w: f32, tol: f32, mut out: Path, mut extra: Path) {
     let bend = Bend.of(c, d0, d1)
-    // Hairlines ask for more than numbers this large can tell, and would never be done.
-    let tol = max(tol, (c.p0.x.abs() + c.p0.y.abs() + c.reach()) * 5e-7)
     let a = bend.node(0.0)
     let step: f32 = 1.0
     // The last piece ran backwards, so `out` is at its centre of curvature.
