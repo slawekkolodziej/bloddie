@@ -5,7 +5,7 @@ import { expect, test, type Page } from '@playwright/test'
 import sharp from 'sharp'
 import { TWO } from '../src/element.ts'
 import { adapters, photo, poster } from './adapters.ts'
-import { ALBUM, broken, canvas, cases, free, hot, painted } from './cases.ts'
+import { ALBUM, broken, canvas, cases, free, halfBroken, hot, NO_CSS, painted } from './cases.ts'
 import { follow, kinds, look, middle, watch } from './page.ts'
 import { drip, serve } from './serve.ts'
 import type { Made } from './setup.ts'
@@ -298,6 +298,23 @@ for (const name of names) {
         await expect.poll(async () => (await shown())[0] ?? css, { timeout: 15_000 }).not.toBe(css)
         await expect.poll(() => kinds(page).catch(() => [])).toEqual(all)
         expect(wrong).toEqual([])
+      } finally {
+        await server.close()
+        delete process.env.NODE_ENV
+      }
+    })
+
+    test('in development, an import that cannot be CSS is an error in its module, and the rest plays', async ({ page, browserName }) => {
+      test.skip(browserName !== 'chromium' || name === 'webpack-html', 'as above')
+      test.setTimeout(60_000)
+      process.env.NODE_ENV = 'development'
+      const server = await adapters[name]!({ page: halfBroken }, `half-${name}`).dev(true)
+      try {
+        const { wrong } = watch(page)
+        await page.goto(server.url + path(name, 'page'))
+        await expect.poll(() => kinds(page).catch(() => []), { timeout: 20_000 }).toEqual([['line', 'engine']])
+        // Vite shows it over the page, and the others throw it.
+        await expect.poll(async () => [...wrong, await page.evaluate(() => document.querySelector('vite-error-overlay')?.shadowRoot?.textContent)].join('\n').replace(/\s+/g, ' ')).toMatch(NO_CSS)
       } finally {
         await server.close()
         delete process.env.NODE_ENV

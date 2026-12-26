@@ -131,8 +131,21 @@ export const painted: Case = { script: `${asks('inked', 'raster')}\nimport('./pa
 
 const raster = `import line from './line.json?bloddie&render=raster'\nconsole.log(line)`
 /** Sites that no build may finish, and what it says. */
+const shows = (id: string, file = id, query = '') => `import { markup } from 'MARKUP'
+import ${id} from './${file}.json?bloddie${query}'
+const div = document.createElement('div')
+div.innerHTML = markup(${id}, { id: '${id}', autoplay: true, loop: true })
+div.style.width = '200px'
+document.body.append(div)
+// Whoever wants the file gets it, whatever plays it here.
+${query ? '' : `fetch(${id}.src).then((it) => it.json()).then(({ layers }) => (div.title = layers.length > 0))`}`
+const noCss = `import odd from './odd.json?bloddie&render=css'\nconsole.log(odd)`
+export const NO_CSS = /odd\.json cannot be CSS, which its import asks for with "render=css": \w.*Leave that out, and the build chooses/
+/** The same while somebody works on it. The rest of the page has to go on. */
+export const halfBroken: Case = { script: `${shows('line')}\nimport('./later.js')`, modules: { later: noCss }, items: [] }
 export const broken: Record<string, [Case, RegExp]> = {
   'an import that cannot be compiled': [{ script: `import odd from './odd.json?bloddie&render=raster'\nconsole.log(odd)`, items: [] }, /odd\.json cannot be compiled, which its import asks for with "render=raster": \w/],
+  'an import that cannot be CSS': [{ script: noCss, items: [] }, NO_CSS],
   'a script that changes more than a color': [{ ...painted, modules: { paint: paint('size', '20') } }, /inked\.json is imported as a compiled file, but a script sets its slot "size", which is not only for colors that never change\. Leave "render=raster" out/],
   'a compiled import, and one for the engine in a later chunk': [
     { script: `${raster}\nimport('./later.js')`, modules: { later: `import orbit from './orbit.json?bloddie&render=engine'\nconsole.log(orbit)` }, items: [] },
@@ -149,14 +162,6 @@ export const broken: Record<string, [Case, RegExp]> = {
   'a compiled import, and a tag that needs the engine': [{ script: raster, items: [item('orbit', 'engine', { id: 'tag', render: 'engine' })] }, /line\.json with "render=raster", which brings the player for compiled files, but the animations in the HTML .*: as asked/],
 }
 
-const shows = (id: string, file = id, query = '') => `import { markup } from 'MARKUP'
-import ${id} from './${file}.json?bloddie${query}'
-const div = document.createElement('div')
-div.innerHTML = markup(${id}, { id: '${id}', autoplay: true, loop: true })
-div.style.width = '200px'
-document.body.append(div)
-// Whoever wants the file gets it, whatever plays it here.
-${query ? '' : `fetch(${id}.src).then((it) => it.json()).then(({ layers }) => (div.title = layers.length > 0))`}`
 const beside = [item('line', 'compiled', { id: 'tag' })]
 /** Apps whose imports do not say what plays them, by what makes a difference, and what the report has to say. */
 export const free: Record<string, { app: Case; becomes: 'compiled' | 'engine'; ids: string[]; says: RegExp[] }> = {

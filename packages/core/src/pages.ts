@@ -278,6 +278,8 @@ export async function imported(path: string, query: string, choices: Choices, pu
   // Who imports it may do anything with it, so CSS has to be asked for. How it plays is up to `markup()`.
   const wanted = choices.forced(attributes)
   const it = await choices.get(path, wanted ? { ...attributes, autoplay: '' } : { ...attributes, render: 'engine' })
+  // Without a player, visitors would only ever see its first picture.
+  if (wanted && !it.elements) throw new Error(`${choices.name(path)} cannot be CSS, which its import asks for with "render=css": ${it.elementsProblem}. Leave that out, and the build chooses what plays it.`)
   const all: BuiltAnimation = { src: '', width: it.width, height: it.height }
   let backend: Backend | undefined
   let how: (() => string) | undefined
@@ -317,8 +319,7 @@ export async function imported(path: string, query: string, choices: Choices, pu
       all.still = put && still.size > choices.limits.inline ? put(it.name + '.svg', still.svg) : dataUri(still.svg)
     }
   }
-  const no = wanted ? (it.elements ? undefined : it.elementsProblem) : backend ? 'as asked' : ASK
-  if (wanted && no) choices.warn(path, `needs a player and is not CSS: ${no}`)
+  const no = wanted ? undefined : backend ? 'as asked' : ASK
   choices.tell(path, it, no, how, fonts, !!backend)
   return { all, backend, auto: !!auto }
 }
