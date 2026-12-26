@@ -154,7 +154,7 @@ priv fn each_row(mut px: [u8], canvas: Area, area: Area, job: RowJob) {
 /// one go: in Chrome, a `putImageData` for each part gained nothing, even where it was a third of the area.
 priv fn draw_parts(mut r: Renderer, mut s: Surface, list: dlist.List, mut px: [u8], canvas: Area, kept: u64) -> Area {
     r.scratch.scan.room = (WORK + area_pixels(canvas) * WORK_PER_PIXEL) >> s.over
-    r.scratch.full = 0
+    r.scratch.scan.over = s.over
     let area = NO_AREA
     for part in r.parts {
         area = area_union(area, part)
@@ -177,7 +177,7 @@ priv fn draw_parts(mut r: Renderer, mut s: Surface, list: dlist.List, mut px: [u
         let _ = replay(mut r.scratch, list, s.images, from, clip, mut px, canvas, mut touched)
         if base == NO_OP { each_row(mut px, canvas, touched, .Finish) }
     }
-    s.over = list.over | r.scratch.full | if r.scratch.scan.room == 0 { geom.STRAIN } else { 0 }
+    s.over = r.scratch.scan.over
     area
 }
 

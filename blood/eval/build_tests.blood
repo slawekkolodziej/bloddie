@@ -81,8 +81,9 @@ priv fn mk_layer(mut c: model.Comp, kind: model.LayerKind) -> model.Layer {
     }
 }
 
+/// `color` is `0xRRGGBB`.
 priv fn mk_solid(mut c: model.Comp, size: f32, color: u32) -> model.Layer {
-    mk_layer(mut c, .Solid { width: size, height: size, color })
+    mk_layer(mut c, .Solid { width: size, height: size, color: color << 8 | 255 })
 }
 
 /// A solid moved to `x, y`.

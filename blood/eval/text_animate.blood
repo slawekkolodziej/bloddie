@@ -140,10 +140,12 @@ priv fn look_matrix(l: Look, anchor: geom.Vec2) -> geom.Mat {
     if l.skew != 0.0 {
         m = skew_by(l.skew, l.skew_axis).mul(m)
     }
+    if l.rot != 0.0 { m = geom.Mat.rotation(l.rot).mul(m) }
     if l.rot_x != 0.0 || l.rot_y != 0.0 {
-        m = flatten(turn(l.rot_x, l.rot_y, l.rot)).mul(m)
-    } else if l.rot != 0.0 {
-        m = geom.Mat.rotation(l.rot).mul(m)
+        // `turn` without the depth.
+        let (sx, cx) = (l.rot_x * (std.f32.PI / 180.0)).sin_cos()
+        let (sy, cy) = (l.rot_y * (std.f32.PI / 180.0)).sin_cos()
+        m = geom.Mat { a: cy, b: sx * sy, c: 0.0, d: cx, tx: 0.0, ty: 0.0 }.mul(m)
     }
     let o = m.apply(geom.vec2(-anchor.x - l.anchor.x, -anchor.y - l.anchor.y))
     geom.Mat { tx: o.x + anchor.x, ty: o.y + anchor.y, ..m }
