@@ -213,12 +213,14 @@ once('rise', 120, [hunts, 'strength', 1], [orbit, 'x', [[0, 0, 'hold'], [40, 0, 
   [facing, 'sx', [[0, 1, 'hold'], [94, 1, ease.in], [120, 0]]], [facing, 'turn', [[0, 24, 'hold'], [8, 24, soft], [26, -14, soft], [46, 6, soft], [64, 0]]], [near, 'alpha', 1], [far, 'alpha', 0], [wake, 'sx', [[0, 0, 'hold'], [44, 0, both], [70, 1, both], [120, 0]]])
 const bored = { to: 'bored', when: [['guest', '=', false]] as Test[], ms: 200, early: true }, dives = { to: 'under', when: [['splash'], ['over', '=', false]] as Test[], ms: 80 }
 const flees = ['left', 'right'].map((way) => ({ to: `sprints ${way}`, when: [[`off ${way}`]] as Test[], ms: 180, ease: out }))
+// While it is still on its way it takes longer to turn, as it has some way to make up.
+const turning = { after: 700, ms: 500, ease: both }
 const prowls: Act[] = [{ set: 'hunting', to: true }]
 sea.layer('shark', [
   { name: 'cruises', animation: 'cruise', acts: [{ set: 'hunting', to: false }], links: [{ to: 'notices', when: [['guest']], ms: 160, ease: out }] },
   { name: 'notices', animation: 'notice', links: [{ to: 'rushes right', after: 'end', when: [['right']] }, { to: 'rushes left', after: 'end' }] },
-  { name: 'rushes left', animation: 'rush left', acts: prowls, links: [{ to: 'behind', after: 'end' }] },
-  { name: 'rushes right', animation: 'rush right', acts: prowls, links: [{ to: 'before', after: 'end' }] },
+  { name: 'rushes left', animation: 'rush left', acts: prowls, links: [{ ...flees[1]!, ...turning }, { to: 'behind', after: 'end' }] },
+  { name: 'rushes right', animation: 'rush right', acts: prowls, links: [{ ...flees[0]!, ...turning }, { to: 'before', after: 'end' }] },
   { name: 'before', animation: 'before', links: [bored, dives, ...flees, { to: 'behind', after: 'end' }] },
   { name: 'behind', animation: 'behind', links: [bored, dives, ...flees, { to: 'before', after: 'end' }] },
   { name: 'sprints left', animation: 'sprint left', links: [dives, flees[1]!, { to: 'behind', after: 'end' }] },
