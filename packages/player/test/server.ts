@@ -1,6 +1,6 @@
 /** A static host as plain as they come, plus a log of what was asked for. */
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs'
-import { createServer, type Server } from 'node:http'
+import { createServer, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -36,6 +36,18 @@ const SLOW_MS = 1500
 
 /** What was sent from `/once-NAME/…`, a folder that browsers may cache. `/sent-NAME` answers with it. */
 const sent = new Map<string, string[]>()
+
+/**
+ * What goes wrong in a folder named `/once-NAME~FILE~cut~2/…`: the first two answers for that file break off in the middle,
+ * or with `refused` say 503. Animations are there under `corpus/`.
+ */
+function spoil(folder: string, file: string, data: Buffer, response: ServerResponse) {
+  const [, bad, how, times] = folder.split('~')
+  if (!file.endsWith(bad!) || sent.get(folder)!.filter((it) => it === file).length > Number(times)) return false
+  if (how === 'refused') response.writeHead(503, { 'cache-control': 'no-store' }).end()
+  else response.writeHead(200, { 'content-length': data.length }).write(data.subarray(0, data.length >> 1), () => setTimeout(() => response.destroy(), 20))
+  return true
+}
 
 /** The worker's half of `pixels` and `middles` in helpers.ts. Never opens a context itself, since the first one decides its settings. */
 const probe = `
@@ -202,7 +214,7 @@ export function serve(port: number) {
       response.setHeader('cache-control', 'max-age=3600')
     }
     if (folder.startsWith('sent-')) return response.end(JSON.stringify(sent.get(folder.slice(5))))
-    const base = once ? folders.dist : folders[folder]
+    const base = !once ? folders[folder] : rest[0] === 'corpus' ? join(root, '../..') : folders.dist
     const file = base && normalize(join(base, ...rest))
     if (!file || !file.startsWith(base) || !existsSync(file) || !statSync(file).isFile()) {
       response.statusCode = 404
@@ -210,6 +222,7 @@ export function serve(port: number) {
     }
     const type = url.searchParams.get('type') ?? types[extname(file)] ?? 'application/octet-stream'
     response.setHeader('content-type', type)
+    if (once?.includes('~') && spoil(once, rest.join('/'), readFileSync(file), response)) return
     // As a host should do it for names with a hash in them.
     if (folder === 'site' && rest.includes('assets')) response.setHeader('cache-control', 'max-age=31536000')
     const isModule = !file.endsWith('engine.wasm')

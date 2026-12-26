@@ -43,6 +43,36 @@ test('a large canvas gets as many pixels as its player can do with, unless the p
   }
 })
 
+for (const player of PLAYERS) {
+  test(`${player}: what breaks off or is refused is tried again, and the first picture stays if that does not help`, async ({ browser }) => {
+    let [bad, fault, times, asked] = [/^/, '', 0, 0]
+    const host = await serve(new URL('.site/dist', import.meta.url).pathname, (file, response) => {
+      if (!bad.test(file) || ++asked > times) return false
+      const data = readFileSync(file)
+      if (fault === 'refused') response.writeHead(503, { 'cache-control': 'no-store' }).end()
+      else response.write(data.subarray(0, data.length >> 1), () => setTimeout(() => response.destroy(), 20))
+      return true
+    })
+    for (const file of [/\/(worker|raster|canvas)-(?!images)[^/]*\.js$/, /\.wasm$/, /\/marked-[^/]*$/]) {
+      for (const [how, often, end, picture] of [['cut', 1, 'ready', 'hidden'], ['cut', 99, 'error', 'visible'], ['refused', 1, 'ready', 'hidden'], ['refused', 99, 'error', 'visible']] as const) {
+        const says = `${file} ${how} ${often} times`
+        ;[bad, fault, times, asked] = [file, how, often, 0]
+        // With a cache of its own.
+        const page = await browser.newPage()
+        await page.addInitScript(() => addEventListener('DOMContentLoaded', () => {
+          for (const type of ['ready', 'error']) document.querySelector('bloddie-player')!.addEventListener(type, () => (document.title = type))
+        }))
+        await page.goto(`${host.url}${player}/api.html`)
+        await expect(page, says).toHaveTitle(end)
+        await expect(page.locator('bloddie-player img[data-still]'), says).toHaveCSS('visibility', picture)
+        expect(asked, says).toBeGreaterThan(1)
+        await page.close()
+      }
+    }
+    host.close()
+  })
+}
+
 test('scripts find the same in every player', async ({ page }) => {
   test.setTimeout(60_000)
   const all: Record<string, unknown> = {}

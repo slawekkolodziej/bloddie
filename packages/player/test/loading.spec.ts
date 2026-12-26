@@ -145,16 +145,17 @@ test('works when the library comes from another origin', async ({ stand, page })
 })
 
 /** A page with the recipe in docs/architecture.md. */
-const hero = (folder: string, head: boolean, attributes: string) => `<!doctype html><head><meta charset="utf-8">${head ? `<script>
+const hero = (folder: string, head: boolean, attributes: string, src = heart) => `<!doctype html><head><meta charset="utf-8">${head ? `<script>
   bloddieEarly = { worker: fetch('${folder}/worker.js').then((response) => response.arrayBuffer()) }
-  for (const url of ['${folder}/engine.wasm', '${heart}'])
+  for (const url of ['${folder}/engine.wasm', '${src}'])
     bloddieEarly[new URL(url, document.baseURI)] = fetch(url)
 </script>` : ''}<script type="module">
   import '${folder}/element.js'
-  document.querySelector('bloddie-player').addEventListener('ready', () => (document.title = 'ready'))
-</script></head><body><bloddie-player ${attributes} src="${heart}" autoplay loop style="width:100px"></bloddie-player></body>`
+  for (const type of ['ready', 'error']) document.querySelector('bloddie-player').addEventListener(type, () => (document.title = type))
+</script></head><body><bloddie-player ${attributes} src="${src}" autoplay loop style="width:100px"></bloddie-player></body>`
 
 for (const how of ['by itself', 'with priority', 'by the head of the page']) {
+  const start = [how.startsWith('by the'), how === 'with priority' ? 'priority' : ''] as const
   test(`everything is downloaded once, started ${how}`, async ({ playwright, browserName, baseURL }, info) => {
     const name = `${browserName}-${how.replaceAll(' ', '-')}-${info.retry}-${info.repeatEachIndex}`
     // A profile on disk, since without one WebKit keeps no scripts, as in its private windows.
@@ -165,7 +166,7 @@ for (const how of ['by itself', 'with priority', 'by the head of the page']) {
     let files = 0
     page.context().on('request', (request) => void (request.url().endsWith(heart) && files++))
     // Not with page.route, which turns the cache off.
-    await page.goto(`/page?html=${encodeURIComponent(hero(`/once-${name}`, how.startsWith('by the'), how === 'with priority' ? 'priority' : ''))}`)
+    await page.goto(`/page?html=${encodeURIComponent(hero(`/once-${name}`, ...start))}`)
     await expect(page).toHaveTitle('ready')
     const sent: string[] = await (await page.request.get(`/sent-${name}`)).json()
     expect(sent.sort()).toEqual(['element.js', 'engine.wasm', 'index.js', 'worker.js'])
@@ -173,6 +174,27 @@ for (const how of ['by itself', 'with priority', 'by the head of the page']) {
     expect(said).toEqual([])
     await context.close()
   })
+
+  for (const file of ['worker.js', 'engine.wasm', 'ellipse.json']) {
+    test(`${file} may break off or be refused, started ${how}`, async ({ page, browserName }, info) => {
+      const ahead = file !== 'worker.js' || how !== 'by itself'
+      // A worker does not say what went wrong with its script, so that is tried again in any case.
+      const last = file === 'worker.js' ? 2 : 0
+      for (const [fault, bad, title, asked] of [
+        ['cut', 1, 'ready', 2],
+        ['cut', 2, 'ready', 3],
+        ['cut', 99, 'error', ahead ? 4 : 3],
+        ['refused', 1, 'ready', 2],
+        ['refused', 99, 'error', (ahead ? 2 : 1) + last],
+      ] as const) {
+        const name = `${browserName}-${how.replaceAll(' ', '-')}-${info.retry}-${info.repeatEachIndex}~${file}~${fault}~${bad}`
+        await page.goto(`/page?html=${encodeURIComponent(hero(`/once-${name}`, ...start, `/once-${name}${heart}`))}`)
+        await expect(page, `${fault} ${bad} times`).toHaveTitle(title)
+        const sent: string[] = await (await page.request.get(`/sent-${name}`)).json()
+        expect(sent.filter((it) => it.endsWith(file)), `${fault} ${bad} times`).toHaveLength(asked)
+      }
+    })
+  }
 }
 
 for (const [attributes, urgent] of [['', false], ['priority="low"', false], ['priority', true], ['priority="high"', true]] as const) {

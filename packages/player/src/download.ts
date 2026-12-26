@@ -1,3 +1,15 @@
+/**
+ * Two more tries for what breaks off, as downloads do on bad connections and when a phone sleeps. What a server says is
+ * final: only that is a plain Error.
+ */
+export function insist<T>(make: () => Promise<T>): Promise<T> {
+  const again = (error: Error) => {
+    if (error.constructor === Error) throw error
+    return new Promise((done) => setTimeout(done, 500)).then(make)
+  }
+  return make().catch(again).catch(again)
+}
+
 /** By default whatever else the page waits for matters more: before its photos an engine costs more than it gains. */
 export async function get(url: string, early?: Promise<Response>, priority: RequestPriority = 'low'): Promise<Response> {
   const response = await (early ?? fetch(url, { priority }))

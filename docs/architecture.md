@@ -188,6 +188,26 @@ embedded images.
 Each saves a round trip. Of 178 website files that need a module, 149 have all of theirs guessed; the rest
 are archives, whose text cannot be searched before the module that unpacks them is there.
 
+### When a file breaks off or is refused
+
+What breaks off gets two more tries, each after half a second (`insist` in `download.ts`). What a server answers is final.
+If the page was the first to ask, the worker asks once more in both cases. After that the element fires `error`, and keeps
+its first picture if a plugin put one there.
+
+| File | Asked for, if it always breaks off | If it is always refused |
+|---|---|---|
+| `element.js`, `index.js`, `page.js` of the small players | 1 | 1 |
+| Script of the worker | 3, with `priority` or from the head 4 | the same |
+| Engine, or the wasm of a small player | 4 | 2 |
+| Animation | 4, in the small players 3 | 2 |
+
+- **Scripts of the page** are up to the browser, and Chromium, Firefox and WebKit all ask once. Then none of our code runs: no
+  player, no `error` of the element, and the first picture stays. Only the `<script>` gets an `error`. A reload tries again.
+- **A worker does not say what is wrong** with its script, so one that is refused is tried again like one that broke off.
+  It also loses all it was sent, and a canvas can be sent only once. So the page keeps everything until the worker has
+  said its first word. That costs no measurable time, except on a page with one long task after the other, where the
+  first frame can come one task later.
+
 ### An animation that is the first thing to see
 
 By default the rest of the page goes first. With many photos on a page that can take seconds. If an animation at
@@ -344,7 +364,7 @@ nothing of it is loaded until an animation has the option `stateMachine`, or a m
 
 ## Size budget (gzip)
 
-Main-thread entry 3.05 KB, worker 8.45 KB, core 76.17 KB. Of those the hooks for state machines are 0.1, 0.2 and 0.25 KB, which pages without one pay, too, but none with compiled files. Modules have their limits next to their names in
+Main-thread entry 3.11 KB, worker 8.46 KB, core 76.17 KB. Of those the hooks for state machines are 0.1, 0.2 and 0.25 KB, which pages without one pay, too, but none with compiled files. Modules have their limits next to their names in
 `scripts/modules.txt`, about 5% above their size: raise one on purpose, or make two of it. Text without
 embedded glyphs loads another 2 KB (`fonts.js`) next to the worker, and files with images
 1.9 KB (`images.js`), and those with a state machine that is used 2.55 KB (`machine.js`). The page loads 0.5 KB (`svg.js`) if there is an SVG among them, and 0.75 KB (`interact.js`) if a machine listens to the pointer. For sound it is 3.1 KB (`sound.js`), and 1.9 KB for the worker (`score.js`). `pnpm build` prints all of them, also with brotli. `std.json` is not used in the engine: its

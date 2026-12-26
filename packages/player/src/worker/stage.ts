@@ -51,6 +51,8 @@ export class Stage {
       this.#wake()
       this.#flush()
     }
+    // The page waits for a word from it.
+    postMessage([])
   }
 
   #handle(message: ToWorker) {
