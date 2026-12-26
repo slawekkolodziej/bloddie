@@ -43,6 +43,16 @@ test('text without embedded glyphs is drawn in its color with a font of the brow
   expect((await ink(stand)).color).toEqual([255, 0, 0])
 })
 
+test('the style that an expression gives a text is drawn, in a font that nothing else has', async ({ stand }) => {
+  await stand.open({ real: true })
+  const file = sign('.')
+  const x = "class Sign { constructor(n) { this.n = n } get words() { return `${[...'MM'].slice(0, this.n).join('')}` } }\nvar $bm_rt = text.sourceText.style.setText(new Sign(2).words).setFillColor([0, 0, 1]).setFont('monospace-Bold');"
+  Object.assign(file.layers[0]!.t.d, { x })
+  await stand.add({ src: file })
+  await expect.poll(async () => (await ink(stand)).count).toBeGreaterThan(300)
+  expect((await ink(stand)).color).toEqual([0, 0, 255])
+})
+
 test('files without such text do not load the code for it', async ({ stand, browserName }) => {
   test.skip(browserName !== 'chromium', blind)
   await stand.open({ real: true })
