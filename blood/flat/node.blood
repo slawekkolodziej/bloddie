@@ -337,7 +337,7 @@ priv fn effect(s: Stage, part: [u32], k: u32, hints: [tween.Hint]) -> Fx fails {
                 color.put(at, [c.r, c.g, c.b, c.a])
             }
             .Recolor { .. } => fail Unfit { reason: "it has an effect on colors" }
-            .Warp { kind, .. } => fail Unfit { reason: if kind is .Rare { "it has a rare effect, which only the engine knows" } else { "it has an effect that moves pixels" } }
+            .Warp { .. } => fail Unfit { reason: "it has an effect that moves pixels" }
         }
     }
     let size = tracks(sizes, hints)

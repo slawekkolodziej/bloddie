@@ -85,6 +85,7 @@ priv fn film_of(mut j: Job, slots: bool) -> Vec<u8> fails { flat.Unfit } {
         }
         // When neither looking closer nor being more exact has helped, more of it will not.
         if off < best * 0.8 { best = off; idle = 0 } else { idle += 1 }
+        if tints.rare && idle > 0 { fail flat.Unfit { reason: "it has a rare effect, which only the engine knows" } }
         care.turns = MOST_TURNS
         // About always, so it is not about when something happens.
         if bad > 30 { care.literal = !care.literal }
@@ -132,6 +133,7 @@ priv fn halved(mut ev: eval.Evaluator, mut comp: model.Comp, mut tints: Tints, f
 priv fn frame(mut ev: eval.Evaluator, mut comp: model.Comp, mut tints: Tints, t: f32, mut l: dlist.List) {
     ev.frame(mut comp, t, geom.IDENTITY, geom.max(comp.width, 1.0).round().to_u32(), geom.max(comp.height, 1.0).round().to_u32(), mut l)
     crop(mut l, tints.places, tints.sizes)
+    leave_rare(mut l, mut tints)
     recolor(mut l, mut tints)
     by_opacity(mut l)
     restyle(mut l)

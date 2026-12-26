@@ -20,9 +20,10 @@ pub struct Tint { image: u32, steps: Vec<Recoloring> }
 @derive(Eq)
 priv struct Recoloring { kind: dlist.Recolor, v: Vec<f32> }
 /// The images of an animation as they are in a compiled file, and copies of them. The first copy has the number after the last image.
-pub struct Tints { count: u32, all: Vec<Tint>, places: Vec<model.Image>, sizes: Vec<model.Image> }
+/// `rare`: whether a drawing had effects that `leave_rare` has taken out.
+pub struct Tints { count: u32, all: Vec<Tint>, places: Vec<model.Image>, sizes: Vec<model.Image>, rare: bool }
 
-pub fn Tints.new(comp: model.Comp, pictures: Vec<Picture>) -> Tints { Tints { count: comp.images.len().to_u32(), all: [], places: comp.images.clone(), sizes: covering(comp, pictures) } }
+pub fn Tints.new(comp: model.Comp, pictures: Vec<Picture>) -> Tints { Tints { count: comp.images.len().to_u32(), all: [], places: comp.images.clone(), sizes: covering(comp, pictures), rare: false } }
 
 /// The number of a copy of `image`, or nothing if there are too many already.
 priv fn Tints.number(mut t: Tints, image: u32, kind: dlist.Recolor, v: [f32]) -> Option<u32> {
@@ -53,6 +54,20 @@ pub fn Tints.every(t: Tints) -> Vec<model.Image> {
     let all = t.sizes.clone()
     for x in t.all { all.push(t.sizes[x.image]) }
     all
+}
+
+/// Takes out the effects that only the engine knows. Some do nothing that anybody could see, such as sharpening one color,
+/// which the comparison finds out.
+pub fn leave_rare(mut l: dlist.List, mut tints: Tints) {
+    for i in 0..l.ops.len() {
+        let .Pop { alpha, blend, fx, bounds } = l.ops[i] else { continue }
+        let left: Vec<dlist.Fx> = []
+        for k in fx.at..fx.at + fx.len { if !(l.fx[k] is .Warp { kind: .Rare, .. }) { left.push(l.fx[k]) } }
+        if left.len().to_u32() == fx.len { continue }
+        tints.rare = true
+        l.ops[i] = .Pop { alpha, blend, fx: dlist.Span { at: l.fx.len().to_u32(), len: left.len().to_u32() }, bounds }
+        for x in left { l.fx.push(x) }
+    }
 }
 
 /// Takes all effects on colors out of `l`, but for those that look at more than colors.

@@ -149,11 +149,12 @@ time, and no score is further off than 0.5. The canvas has no worse verdict eith
 | The same with them | 337 | 2,481 | 650 | 3,468 |
 | What looked different, without those fonts | 342 | 2,491 | 663 | 3,496 |
 | The same with them | 343 | 2,513 | 664 | 3,520 |
-| The engine draws rare effects, without those fonts | 341 | 2,459 | 659 | 3,459 |
-| The same with them | 343 | 2,481 | 660 | 3,484 |
+| The engine draws rare effects, without those fonts | 341 | 2,464 | 660 | 3,465 |
+| The same with them | 343 | 2,486 | 661 | 3,490 |
 
 The last two lines are lower because files with puppet pins, noise, glows or spheres only fitted as long as the engine left those effects out as well. Now it draws them, and what they do to pixels
-no small player knows. Echoes, Fast Blur and Box Blur are copies and blurs, so files with those still fit.
+no small player knows. Echoes, Fast Blur and Box Blur are copies and blurs, so files with those still fit. The compiler leaves the others out, and the comparison finds out whether anybody
+could see that: sharpening one color does nothing.
 
 Five files of the first line had fitted by mistake: they have only some of their letters, and the others were left out without a word.
 
