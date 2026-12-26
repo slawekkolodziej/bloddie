@@ -23,7 +23,7 @@
 # core needs cannot end up in a module. Those of the core are kernels that have to be fast for every file:
 # the build fails if one of them is found in a module.
 
-core   75.95 raster.scan_row raster.over_row raster.fill_rows raster.unpremultiply_row eval.walk geom.stroke geom.trim_run parse.map_file
+core   76.11 raster.scan_row raster.over_row raster.fill_rows raster.unpremultiply_row eval.walk geom.stroke geom.trim_run parse.map_file
 
 # Path booleans, all modifiers but trims, repeaters, mask expansion, 3D layers, cameras and auto-orient.
 shapes 12.8 eval.heading_at eval.modify eval.expand eval.pose eval.look eval.filmed

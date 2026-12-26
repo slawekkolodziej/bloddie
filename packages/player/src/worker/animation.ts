@@ -381,12 +381,12 @@ export class Animation implements Paced {
   #render(engine: Engine, fresh: boolean): boolean {
     const size = this.width * this.height * 4
     let changed = engine.render(this.handle, fresh, this.#px, size)
-    if (ENGINE) this.over |= engine.over
     for (let i = 0; i < MAX_ROUNDS && !this.#lettering && engine.lacks(this.handle); i++) {
       const got = this.#letterer ? this.#letterer.supply() : this.#hire(engine)
       if (got === true) changed = engine.render(this.handle, false, this.#px, size) || changed
       else if (got) this.#await(got)
     }
+    if (ENGINE) this.over |= engine.over
     return changed
   }
 

@@ -10,8 +10,8 @@ import { expect, foresee, give, loadScore } from './load.ts'
 const EVICT_MS = 5000
 /** Wasm memory never shrinks, so an engine without animations is dropped instead. */
 const DROP_MS = 10_000
-/** With more memory in use than this, which no real file takes, a trap means that there was no more. */
-const LARGE = 2 ** 28 + 2 ** 27
+/** With more memory in use than this, a trap most likely means that there was no more, which on a phone comes early. */
+const LARGE = 2 ** 27
 /** Every trap leaks a little of the engine's stack and memory, so it is replaced after this many. */
 const MAX_TRAPS = 5
 
@@ -338,7 +338,7 @@ export class Stage {
     animation.failed = true
     animation.playing = false
     const trap = error instanceof WebAssembly.RuntimeError
-    const full = trap && this.#current!.bytes.length > LARGE
+    const full = trap && this.#current?.bytes.length! > LARGE
     this.#emit(animation, 'error', full ? FULL : (error as Error).message)
     if (trap || error instanceof LostError) this.#recover(animation, error, full)
   }
