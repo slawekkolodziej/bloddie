@@ -1,5 +1,6 @@
 /** What the page does itself: tabs, and the things that visitors can poke. All of it waits for them. */
 import type { Player } from 'bloddie'
+import { HELD } from '../../animations/mark-times.ts'
 import { name } from './mark.ts'
 import type { Placebo } from './placebo.ts'
 import { voice } from './voice.ts'
@@ -198,13 +199,22 @@ rhesus.onclick = () => {
 // The drop in the name can be pushed, and the key B does the same. What is in it is only loaded once somebody keeps holding it.
 if (!still.matches) {
   const mark = document.querySelector<Element>('.mark')!, WAIT = 280, drop = name(mark, voice)
-  let waiting = 0, egg: typeof import('./egg.ts') | undefined, from: [number, number] | undefined
+  /** `long` is more than a tap. */
+  let waiting = 0, long = false, egg: typeof import('./egg.ts') | undefined, from: [number, number] | undefined
   const press = () => {
     if (waiting) return
     drop.press()
+    long = false
     waiting = setTimeout(async () => {
+      const mine = waiting
+      long = true
+      // A phone allows no sound before the first tap. Until then the drop gets away when it cannot hold it any more.
+      const away = setTimeout(() => { if (waiting === mine) release('release') }, (HELD * 1000) / 60 - WAIT)
+      await voice.ready
+      clearTimeout(away)
+      if (waiting !== mine) return
       egg ??= await import('./egg.ts')
-      if (!waiting) return
+      if (waiting !== mine) return
       // Who holds B may be looking at something else.
       const { top, height } = mark.getBoundingClientRect()
       if (top + height * 0.5 < 0 || top + height * 0.95 > innerHeight) mark.scrollIntoView({ block: 'center', behavior: 'instant' })
@@ -215,6 +225,7 @@ if (!still.matches) {
     if (!waiting) return
     clearTimeout(waiting)
     waiting = 0
+    if (how === 'release' && !long) voice.tapped()
     drop[how]()
     egg?.release()
   }

@@ -49,7 +49,7 @@ The drop in it can be pushed, and the key `B` does the same. All it can do is dr
 
 - By itself it waits, jumps and lands, every nine seconds. Let go after a push, it jumps, too, and the longer it was held, the higher.
 - Held, it swells and sweats for 3.6 seconds (`strain.ts`). The inside is loaded after the first 0.3. If that takes longer, the last 0.6 seconds go on until it is there.
-- Then it bursts. From here on `inside.lottie` shows it, in the same place and pose, as it draws it with `strain.ts`, too. On the way out it falls into the gap, and the name goes on with the landing.
+- Then it bursts, if sound is allowed, or jumps away. From here on `inside.lottie` shows it, in the same place and pose, as it draws it with `strain.ts`, too. On the way out it falls into the gap, and the name goes on with the landing.
 - A finger that scrolls lets it go without a jump. For less motion, nothing of this is there.
 
 ## Inside the drop
@@ -73,8 +73,7 @@ What is not Lottie, and why:
 - Falling asleep is drawn, not a state with a lower speed. A machine can only change the speed in steps, which looks like stutter.
 - The notes of one of the four are 8 seconds apart, as the player plans that far ahead and would plan the next one, too.
 - It makes no sound before somebody has clicked, typed or tapped, stops when one leaves, and is not there for who asked for less motion. `mute` inside also holds for the drop in the name, until the page is loaded again.
-- A phone unlocks sound only when a finger goes up, never when it comes down, and each audio context by itself. So there is one for page and frame, in `voice.ts`, and any tap on the drop unlocks it for good. Who holds the drop without that hears nothing until the finger goes up, and then the song from where it is.
-- The page has to wait for that finger even though the drop has long been let go by then: the frame takes the focus when it opens, and the page hears `blur`.
+- A phone unlocks sound only when a finger goes up, never when it comes down, and each audio context by itself. So there is one for page and frame, in `voice.ts`, and any tap on the drop unlocks it for good. Nobody gets inside before that, as half of it would be missing: held on a phone before the first tap, the drop jumps away in the end (`ready`). With a mouse or a key, holding it is enough.
 
 ## Hosting
 

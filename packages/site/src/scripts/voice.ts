@@ -16,6 +16,9 @@ let context: AudioContext | undefined, quiet = false, inside = false, late = 0, 
 /** What sounds because it is held. */
 let held: { door: GainNode; all: OscillatorNode[] } | undefined
 
+let open: () => void
+const ready = new Promise<void>((done) => (open = done))
+
 const audio = () => (context ??= new AudioContext())
 /** Nothing sounds any more after so many seconds, and hardware that runs costs power. */
 const settle = (seconds: number) => {
@@ -59,6 +62,10 @@ const stop = (seconds: number) => {
 }
 
 export const voice = {
+  /** As soon as sound is allowed, which it stays. Nobody gets in before that, as half of what is in there is to be heard. */
+  ready,
+  /** With this every browser allows it, so who still hears nothing has nothing to hear it with, and gets in all the same. */
+  tapped: () => open(),
   /**
    * Has to run in the event itself. That is one with which browsers allow sound: a mouse or a key that goes down, or a finger
    * that goes up. When that comes down it can only go on with what was allowed before.
@@ -66,7 +73,7 @@ export const voice = {
   wake(counts: boolean, finger = false) {
     late = finger ? FINGER : 0
     if (quiet || !(context || counts)) return
-    audio().resume().catch(() => {})
+    audio().resume().then(() => { if (context!.state === 'running') open() }, () => {})
     settle(1.5)
   },
   /** Somebody squeezes it, and the longer the more it takes. */

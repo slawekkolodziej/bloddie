@@ -230,26 +230,42 @@ test('on a phone the first tap unlocks all sound, and a finger that scrolls make
   await touch('pointerup')
 })
 
-test('held on a phone before any tap, the song sets in where it is once the finger goes up', async ({ page }) => {
+test('held on a phone before any tap, it gets away and opens nothing, and after a tap it leads inside', async ({ page }) => {
   await page.addInitScript(listen)
   await tones(page, true)
-  await page.addInitScript(() => {
-    const given: { from: number; at: number }[] = ((window as any).given_ = []), { start } = AudioBufferSourceNode.prototype
-    AudioBufferSourceNode.prototype.start = function (at = 0, from = 0) { given.push({ from, at: at - this.context.currentTime }); return start.call(this, at, from) }
-  })
-  const at = await drop(page), touch = await finger(page, at)
+  const loaded: string[] = []
+  page.on('request', (request) => loaded.push(request.url()))
+  const at = await drop(page), touch = await finger(page, at), { seen, forget } = await watch(page)
+  // As often as one likes, and with the finger still down.
+  for (let i = 0; i < 2; i++) {
+    await forget()
+    await touch('pointerdown')
+    await expect.poll(() => seen(HIGHEST), { timeout: 15_000 }).toBeGreaterThan(5)
+    await expect.poll(() => seen([HIT + 10, IDLE[1]]), { timeout: 10_000 }).toBeGreaterThan(20)
+    // Lifted after so long, a finger does not count for all phones.
+    await touch('pointercancel')
+  }
+  expect(await contexts(page)).toEqual([])
+  expect(loaded.filter((url) => /inside|egg|engine|\.lottie/.test(url))).toEqual([])
   await touch('pointerdown')
-  const { frame, been, level } = await visit(page)
-  await been('vessel: phrase 0')
-  await page.waitForTimeout(900)
-  expect(await contexts(page)).toEqual(['suspended'])
-  expect(await frame.evaluate(() => (window as any).given_.length)).toBe(0)
+  await page.waitForTimeout(60)
   await touch('pointerup')
-  await expect.poll(() => contexts(page)).toEqual(['running'])
+  // It may still have to come down, and squeaks after that.
+  await expect.poll(async () => (await sounded(page)).map(({ hz }) => hz)).toContain(330)
+  await touch('pointerdown')
+  const { been, level } = await visit(page)
+  await been('vessel: phrase 0')
   await expect.poll(level).toBeGreaterThan(0.01)
-  // What began before goes on from its middle.
-  const now = await frame.evaluate(() => ((window as any).given_ as { from: number; at: number }[]).filter(({ at }) => at < 0.1).map(({ from }) => from))
-  expect(Math.max(...now)).toBeGreaterThan(0.5)
+  await touch('pointerup')
+  expect(await page.locator('iframe').count()).toBe(1)
+})
+
+test('where there is no sound at all, a tap is enough', async ({ page }) => {
+  await page.addInitScript(() => { AudioContext.prototype.resume = () => new Promise(() => {}) })
+  await page.mouse.click(...(await drop(page)))
+  await page.mouse.down()
+  await visit(page)
+  await page.mouse.up()
 })
 
 test('muted inside, the drop in the name is silent as well, and stays so', async ({ page }) => {
