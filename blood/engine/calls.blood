@@ -141,7 +141,7 @@ priv fn draw_frame(mut a: Anim, mut s: Shared, fresh: bool, mut px: [u8], mut ar
         if answer & WAITS != 0 { return answer }
     }
     if a.paint(mut s, fresh, mut px, mut area) { answer |= 1 }
-    if a.surface.over { answer |= OVER }
+    if a.surface.over != 0 { answer |= OVER }
     if images { take_down(mut a, mut s) }
     a.dirty = false
     a.drawn = a.player.frame()

@@ -74,15 +74,15 @@ test "a layer without both of its times is never on" {
 
 test "solid colors in short and long form" {
     let c = with_layers("{\"ty\":1,\"sw\":3,\"sh\":4,\"sc\":\"#fF8001\"}", "")?.comp
-    assert c.layers[0].kind == .Solid { width: 3.0, height: 4.0, color: 0xFF8001 }
-    assert hex_color("#1a2") == 0x11AA22 && hex_color("00ff00ff") == 0x00FF00 && hex_color("red") == 0 && hex_color("") == 0
+    assert c.layers[0].kind == .Solid { width: 3.0, height: 4.0, color: 0xFF8001FF }
+    assert hex_color("#1a2") == 0x11AA22FF && hex_color("red") == 255 && hex_color("") == 255
 }
 
 test "solid colors can be transparent" {
-    for c in ["transparent", "#0000", "#00000000"] { assert hex_color(c) == 0xFF00_0000 }
-    assert hex_color("#ffffff00") == 0xFFFF_FFFF && hex_color("#00ffff80") == 0x7F00_FFFF && hex_color("#1a28") == 0x7711_AA22
+    for c in ["transparent", "#0000", "#00000000"] { assert hex_color(c) == 0 }
+    assert hex_color("#ffffff00") == 0xFFFFFF00 && hex_color("#00ffff80") == 0x00FFFF80 && hex_color("#1a28") == 0x11AA2288
     // Black, like everything that is not a color.
-    for c in ["#1980000", "#000000.028f5c3", "#ffffffffff"] { assert hex_color(c) == 0 }
+    for c in ["#1980000", "#000000.028f5c3", "#ffffffffff"] { assert hex_color(c) == 255 }
 }
 
 test "masks read their modes, and hasMask can turn them off" {

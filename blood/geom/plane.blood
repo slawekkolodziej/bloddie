@@ -221,13 +221,9 @@ priv fn Plane.find_cuts(mut g: Plane, mut room: u64) -> bool {
             k += 1
         }
         tests += k - i
-        if tests / TESTS > room || g.cuts.len() > MAX_CUTS {
-            room = 0
-            return false
-        }
+        if tests / TESTS > room || g.cuts.len() > MAX_CUTS { break }
     }
-    room -= tests / TESTS
-    true
+    take(mut room, tests / TESTS) && g.cuts.len() <= MAX_CUTS
 }
 
 @overflow(wrap)

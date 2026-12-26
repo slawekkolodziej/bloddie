@@ -30,7 +30,7 @@ priv fn linear_wipe(r: geom.Rect, size: geom.Vec2, done: f32, a: Args, mut out: 
     let len = (size.x * dir.x).abs() + (size.y * dir.y).abs()
     let edge = size.scale(0.5).add(dir.scale(done * (len + soft) - len * 0.5 - soft))
     let .Some(inv) = along(a.m, edge, dir.scale(soft)) else { return }
-    let stops = add_two_stops(dlist.Color { a: 0.0, ..rgb(0) }, rgb(0), mut out)
+    let stops = add_two_stops(rgb(0), rgb(255), mut out)
     flood(r, .Linear { inv, stops, alpha: 1.0 }, .DstIn, mut out)
 }
 
@@ -38,7 +38,7 @@ priv fn linear_wipe(r: geom.Rect, size: geom.Vec2, done: f32, a: Args, mut out: 
 @overflow(wrap)
 priv fn keep_inside(mut c: Chain, r: geom.Rect, from: Mark, soft: geom.Vec2, mut out: dlist.List) {
     let path = since(out, from)
-    let paint = out.add_paint(solid(rgb(0), 1.0))
+    let paint = out.add_paint(solid(rgb(255), 1.0))
     if soft.x < NO_BLUR && soft.y < NO_BLUR {
         out.ops.push(.Fill { path, rule: .NonZero, paint, blend: .DstIn, bounds: r })
         return

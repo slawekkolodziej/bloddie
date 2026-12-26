@@ -17,6 +17,10 @@ pub struct Scratch {
     pub room: u64
 }
 
+/// An animation that was too much gets half the room so many times over from then on: it would hold up all others again
+/// and again.
+pub const STRAIN: u32 = 4
+
 /// Takes `n` out of `room`, or answers false if that is more than there is. Then nothing more fits.
 @inline(never)
 pub fn take(mut room: u64, n: u64) -> bool {

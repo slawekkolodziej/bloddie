@@ -3,8 +3,6 @@ namespace raster
 
 /// Bytes that the layers and masks open at one time may take. One that does not fit is left out.
 priv const MAX_HELD: u64 = 256 * 1024 * 1024
-/// More work than there ever is time for.
-priv const NEVER: u64 = 1 << 60
 /// Layers and clips inside each other. The evaluator nests far less, except for a hostile pile of
 /// masks.
 priv const MAX_DEPTH: u32 = 200
@@ -26,6 +24,8 @@ priv struct Scratch {
     /// Outline of the image being drawn.
     priv quad: geom.Path
     priv held: u64
+    /// 1 once something did not fit in there.
+    priv full: u32
     priv depth: u32
     /// Draws no op from this one on. No scope may be open there.
     priv stop: u64
@@ -34,7 +34,7 @@ priv struct Scratch {
 priv fn new_scratch() -> Scratch {
     Scratch {
         scan: new_scanner(), masks: [], masked: 0, spare: [], fx: new_fx_scratch(), modules: dlist.ALL_MODULES, ramp: [0u32; 1024], row: []
-        quad: geom.Path.new(), held: 0, depth: 0, stop: 0
+        quad: geom.Path.new(), held: 0, full: 0, depth: 0, stop: 0
     }
 }
 
@@ -44,7 +44,11 @@ priv fn usable(s: Scratch, b: dlist.Blend) -> dlist.Blend { if dlist.has(s.modul
 /// Books work about to be done and bytes to be held along with it, or answers false.
 @overflow(wrap)
 priv fn reserve_work(mut s: Scratch, work: u64, bytes: u64) -> bool {
-    if !can_work(mut s.scan, if s.held + bytes > MAX_HELD { NEVER } else { work }) { return false }
+    if s.held + bytes > MAX_HELD {
+        s.full = 1
+        return false
+    }
+    if !geom.take(mut s.scan.room, work) { return false }
     s.held += bytes
     true
 }

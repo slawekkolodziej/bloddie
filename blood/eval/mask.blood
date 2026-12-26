@@ -153,7 +153,7 @@ priv fn mask_layer(mut ev: Evaluator, comp: model.Comp, l: model.Layer, m: geom.
 }
 
 /// Fills `area` with solid coverage.
-priv fn cover(area: geom.Rect, alpha: f32, blend: dlist.Blend, mut out: dlist.List) { flood(area, solid(rgb(0), alpha), blend, mut out) }
+priv fn cover(area: geom.Rect, alpha: f32, blend: dlist.Blend, mut out: dlist.List) { flood(area, solid(rgb(255), alpha), blend, mut out) }
 
 priv fn flood(area: geom.Rect, p: dlist.Paint, blend: dlist.Blend, mut out: dlist.List) {
     let at = mark(out)
@@ -178,12 +178,12 @@ priv fn mask_shape(mut ev: Evaluator, comp: model.Comp, k: model.Mask, m: geom.M
     if sx == 0.0 && sy == 0.0 {
         if k.inverted { add_box(area.inflate(1.0), mut out) }
         let path = since(out, from)
-        let paint = out.add_paint(solid(rgb(0), alpha))
+        let paint = out.add_paint(solid(rgb(255), alpha))
         emit(mut out, .Fill { path, rule: if k.inverted { .EvenOdd } else { .NonZero }, paint, blend, bounds })
         return
     }
     let path = since(out, from)
-    let paint = out.add_paint(solid(rgb(0), 1.0))
+    let paint = out.add_paint(solid(rgb(255), 1.0))
     if k.inverted {
         emit(mut out, .Push { bounds })
         cover(area, 1.0, .Normal, mut out)

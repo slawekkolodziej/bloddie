@@ -183,7 +183,7 @@ priv fn gray(mut c: Chain, a: Args, mut out: dlist.List) {
 }
 
 priv fn threshold(mut c: Chain, level: f32, mut out: dlist.List) {
-    c.recolor(two_tone(rgb(0), rgb(0xFFFFFF)), 1.0, mut out)
+    c.recolor(two_tone(rgb(255), rgb(0xFFFFFFFF)), 1.0, mut out)
     // A curve too steep to have a middle.
     bend(mut c, Curve { black: level - 1e-3, white: level, gamma: 1.0, low: 0.0, high: 1.0, first: 0.0, last: 1.0 }, 0, 3, mut out)
 }

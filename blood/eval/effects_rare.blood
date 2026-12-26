@@ -22,7 +22,7 @@ priv fn apply_rare(mut ev: Evaluator, mut c: Chain, i: u64, a: Args, mut comp: m
     let idle = is_idle(key, a)
     if cost > ev.work.room {
         idle = true
-        ev.over = true
+        ev.over = geom.STRAIN
     }
     if !idle { ev.work.room -= cost }
     if idle {
