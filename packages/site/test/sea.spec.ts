@@ -1,6 +1,7 @@
 /** The sea at the end of the page: a shark eats the pointer there, and visitors must always get it back. */
 import { expect, test as base, type Page } from '@playwright/test'
 import { serve } from '../scripts/serve.ts'
+import { dive, mouth, type Spot, toTheEnd, until } from './shark.ts'
 
 const test = base.extend<{ said: string[] }, { url: string }>({
   url: [async ({}, use) => { const server = await serve(process.env.DIST); await use(server.url); server.close() }, { scope: 'worker' }],
@@ -15,24 +16,6 @@ const test = base.extend<{ said: string[] }, { url: string }>({
 })
 test.describe.configure({ timeout: 90_000 })
 
-const toTheEnd = (page: Page) => page.evaluate(() => scrollTo({ top: 1e6, behavior: 'instant' }))
-
-/** Goes to the end of the page and waits until the player has taken over from the picture. */
-async function dive(page: Page) {
-  await page.goto('/')
-  await toTheEnd(page)
-  await expect(page.locator('#sea img')).toHaveCSS('visibility', 'hidden', { timeout: 20_000 })
-  await page.locator('#sea').evaluate((it) => {
-    const all: string[] = ((window as any).states = [])
-    it.addEventListener('stateMachineStateEntered', (event) => all.push((event as CustomEvent).detail.state))
-  })
-  const { x, y, width, height } = (await page.locator('#sea').boundingBox())!
-  return {
-    at: (part: number, down: number) => [x + width * part, y + height * down] as const,
-    /** What the shark has done since. */
-    states: () => page.evaluate(() => (window as any).states as string[]),
-  }
-}
 /** Over the water, on what is written there, on a link, and on a button far away. */
 const cursors = (page: Page) => page.evaluate(() => [document.querySelector('#sea')!.shadowRoot!.querySelector('canvas')!, document.querySelector('.sea p')!, document.querySelector('.sea a')!, document.querySelector('main button')!].map((it) => getComputedStyle(it).cursor))
 const THERE = ['default', 'default', 'pointer', 'pointer'], GONE = ['none', 'none', 'none', 'none']
@@ -82,7 +65,7 @@ test('the shark eats the pointer, and it stays gone on the whole page until it h
   expect(seen[0]![0]).toBeGreaterThan(100)
   expect(seen.at(-1)![0]).toBeLessThan(seen[0]![0]! / 3)
   expect(Math.abs(seen.at(-1)![1]!)).toBeLessThan(60)
-  expect(await states()).toEqual(expect.arrayContaining(['lurk', 'leap', 'eat', 'chew', 'yuck']))
+  expect(await states()).toEqual(expect.arrayContaining(['lurk', 'leap', 'shut', 'gulp', 'chew', 'yuck']))
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
 })
 
@@ -91,7 +74,6 @@ test('a key brings the pointer back at once, also while it flies', async ({ page
   await page.keyboard.press('Shift')
   await tidy(page)
   await page.waitForTimeout(6000)
-  // It misses the second time, and then eats.
   await page.mouse.click(...at(0.3, 0.5))
   await page.waitForFunction(() => document.querySelector('.spat'), undefined, { polling: 'raf', timeout: 20_000 })
   await page.keyboard.press('Shift')
@@ -119,15 +101,81 @@ test('a player that is stuck does not keep the pointer', async ({ page }) => {
 
 for (const [why, [x, y]] of [['is too high', [0.3, 0.2]], ['has left the water', [0.3, -0.2]]] as const) test(`the shark snaps at nothing if the pointer ${why}`, async ({ page }) => {
   const { at, states } = await dive(page)
-  await page.evaluate(() => new MutationObserver(() => ((window as any).lost = true)).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] }))
   await page.mouse.move(...at(0.3, 0.45))
   await page.mouse.click(...at(0.3, 0.45))
   await page.mouse.move(...at(x, y), { steps: 3 })
-  await expect.poll(states, { timeout: 12_000 }).toContain('snap')
+  await expect.poll(states, { timeout: 12_000 }).toContain('huh')
   await page.waitForTimeout(500)
-  expect(await states()).not.toContain('eat')
-  expect(await page.evaluate(() => (window as any).lost)).toBeUndefined()
+  expect(await states()).not.toContain('gulp')
+  expect(await page.evaluate(() => (window as any).lost)).toBe(false)
   await tidy(page)
+})
+
+/** From the tip of the pointer to the middle of its teeth, in units of the picture. The teeth are 27 to each side of that. */
+async function off(page: Page, [x, y]: Spot, unit: number) {
+  const it = await mouth(page, unit)
+  expect(it, 'one sees the shark').toBeDefined()
+  return Math.hypot(it!.x - x, it!.y - y) / unit
+}
+const isLost = (page: Page) => page.evaluate(() => !!document.querySelector('.eaten'))
+
+for (const [width, height] of [[390, 844], [1280, 800], [3840, 1300]] as const) test(`whoever holds still has the tip of the pointer between its teeth, at ${width} px`, async ({ page }) => {
+  await page.setViewportSize({ width, height })
+  const { at, unit } = await dive(page)
+  // It looks to the left first, and later to where it has turned meanwhile. Not at the drop, as that is of the same white.
+  for (const spot of [at(0.12, 0.5), at(0.8, 0.4), at(0.2, 0.7), at(0.9, 0.9), at(0.15, 0.36)]) {
+    await page.mouse.move(...spot)
+    await page.mouse.click(...spot)
+    expect(await until(page, 'gulp', 'huh'), `${spot}`).toBe('gulp')
+    expect(await isLost(page), `${spot}`).toBe(true)
+    expect(await off(page, spot, unit), `${spot}`).toBeLessThan(20)
+    await page.keyboard.press('Shift')
+    await until(page, 'gone')
+    await page.locator('#sea').evaluate((it: any) => it.play())
+    await page.waitForTimeout(300)
+  }
+})
+
+/** A click, where the pointer goes when the shark is so far, and what it has in its mouth each time it bites. */
+type Way = [name: string, click: [number, number], moves: [when: string, to: [number, number]][], bites: ('gulp' | 'huh')[]]
+for (const [name, click, moves, bites] of [
+  // What a visitor did in Safari. The second and the fourth time the shark came up where the pointer had been, and took it from far away.
+  ['holds still', [0.84, 0.36], [], ['gulp']],
+  ['runs to the right while the shark comes up', [0.27, 0.5], [['lurk', [0.29, 0.49]], ['leap', [0.63, 0.5]]], ['huh', 'gulp']],
+  ['wanders while the shark is under water', [0.1, 0.5], [['lurk', [0.26, 0.52]]], ['gulp']],
+  ['runs to the edge while the shark is up', [0.66, 0.5], [['leap', [0.25, 0.5]], ['huh', [0.05, 0.49]]], ['huh', 'gulp']],
+  // It tries once more, and then it gives up.
+  ['is always faster', [0.3, 0.5], [['leap', [0.7, 0.5]], ['huh', [0.72, 0.5]], ['leap', [0.2, 0.6]]], ['huh', 'huh']],
+  ['is only a little beside the mouth', [0.3, 0.5], [['leap', [0.34, 0.5]]], ['huh', 'gulp']],
+  ['is above the reach of the shark', [0.3, 0.5], [['leap', [0.3, 0.2]]], ['huh']],
+] as Way[]) test(`the shark has only what is in its mouth: the pointer ${name}`, async ({ page }) => {
+  const { at, unit } = await dive(page), did: string[] = [], todo = [...moves]
+  let real = at(...click)
+  await page.mouse.move(...real)
+  await page.mouse.click(...real)
+  for (let now = ''; now !== 'gone';) {
+    now = (await until(page, ...(todo.length ? [todo[0]![0]] : []), 'gulp', 'huh', 'gone'))!
+    if (now === 'gulp' || now === 'huh') {
+      did.push(now)
+      expect(await isLost(page), now).toBe(now === 'gulp')
+      if (now === 'gulp') expect(await off(page, real, unit)).toBeLessThan(20)
+      else expect(await cursors(page)).toEqual(THERE)
+    }
+    if (now === todo[0]?.[0]) await page.mouse.move(...(real = at(...todo.shift()![1])))
+  }
+  expect(did).toEqual(bites)
+  expect(todo).toEqual([])
+})
+
+test('no shark comes where the text goes on below the picture, as nobody would see it', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 780 })
+  const { states } = await dive(page)
+  const { x, y, height } = (await page.locator('.sea p').last().boundingBox())!, sea = (await page.locator('#sea').boundingBox())!
+  expect(y + height).toBeGreaterThan(sea.y + sea.height + 10)
+  await page.mouse.move(x + 60, y + height - 8)
+  await page.mouse.click(x + 60, y + height - 8)
+  await page.waitForTimeout(1500)
+  expect(await states()).not.toContain('lurk')
 })
 
 test('links are links and text can be selected, but a click on the text is one on the water', async ({ page }) => {
@@ -144,7 +192,7 @@ test('links are links and text can be selected, but a click on the text is one o
   await page.waitForTimeout(1500)
   expect(await states()).not.toContain('lurk')
   await page.mouse.click(x + 150, y + 12)
-  await expect.poll(states, { timeout: 10_000 }).toContain('eat')
+  await expect.poll(states, { timeout: 10_000 }).toContain('gulp')
   // One does not see the pointer now, but it works.
   await page.evaluate(() => { (window as any).followed = false })
   await page.locator('.sea a').click()
@@ -155,10 +203,9 @@ test('a finger scrolls over the water, and after a tap no pointer is hidden', as
   test.skip(browserName !== 'chromium', 'only there a test can scroll with a finger')
   const page = await (await browser.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true, baseURL: url })).newPage()
   const { at, states } = await dive(page)
-  await page.evaluate(() => new MutationObserver(() => { if (document.querySelector('.eaten')) (window as any).hidden_ = true }).observe(document.documentElement, { attributes: true }))
   await page.touchscreen.tap(...at(0.3, 0.6))
   await expect.poll(states, { timeout: 12_000 }).toContain('relic')
-  expect(await page.evaluate(() => (window as any).hidden_)).toBeUndefined()
+  expect(await page.evaluate(() => (window as any).lost)).toBe(false)
   const before = await page.evaluate(() => scrollY), [x, y] = at(0.5, 0.5)
   const client = await page.context().newCDPSession(page)
   const touch = (type: string, ...touchPoints: { x: number; y: number }[]) => client.send('Input.dispatchTouchEvent' as any, { type, touchPoints } as any)
