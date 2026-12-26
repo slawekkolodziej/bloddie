@@ -357,6 +357,7 @@ Object.assign(HARD, {
       shape({}, [square(60, [0, 0, 1])], { ef: [{ ty: 5, mn: 'ADBE Box Blur2', ef: [6, 2, 1, 0].map((k) => ({ v: { a: 0, k } })) }] }),
     ],
   },
+  'a rare effect that nobody can see does not matter': { layers: [shape({}, [square(50, [1, 0, 0])], { ef: [{ ty: 5, mn: 'ADBE Sharpen', ef: [{ v: { a: 0, k: 40 } }] }] })] },
   'a wide line that goes a little over the start of its path is round there': {
     layers: [
       shape({}, [
@@ -381,6 +382,9 @@ test('what is hard to compile looks as in the engine', async ({ browserName }) =
     expect.soft(made.filmProblem, name).toBeUndefined()
     expect.soft(made.film?.facts.off, name).toBeLessThanOrEqual(1)
   }
+  const noise = shape({}, [square(50, [1, 0, 0])], { ef: [{ ty: 5, mn: 'ADBE Fractal Noise', ef: [{ v: { a: 0, k: 1 } }] }] })
+  const { filmProblem } = await convert(Buffer.from(JSON.stringify({ w: 100, h: 100, fr: 30, ip: 0, op: 10, layers: [noise] })), { film: true })
+  expect(filmProblem).toBe('it has a rare effect, which only the engine knows')
 })
 
 test('no file holds up a build: what takes too long is given up, and others go on', async ({ browserName }) => {
