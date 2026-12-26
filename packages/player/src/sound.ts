@@ -122,8 +122,10 @@ function watch() {
   const few = readings.length < READINGS
   read()
   const [clock, takes] = readings.at(-1)!
-  // Then all of them are read anew, as this one may just have come late.
-  if (!few && Math.abs(clock - (takes || latency) - delay()) > STEP) readings.length = 0
+  const best = delay() + latency
+  const stood = best - clock > STEP
+  // Then all of them are read anew, as this one may just have come late. Of the clock the best is still good, unless it stood still.
+  if (!few && (stood || (takes && Math.abs(takes - latency) > STEP))) readings.splice(0, READINGS, ...(stood ? [] : [[best, 0] as [number, number]]))
   else if (!few || readings.length === READINGS) sounds.forEach((sound) => sound.check(few))
   reader = setTimeout(watch, readings.length < READINGS ? 8 : 250)
 }

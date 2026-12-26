@@ -296,7 +296,7 @@ does pays 0.2 KB of the core, 0.15 KB of `index.js` and 0.06 KB of the worker.
 - **In step**: the time of the picture is that of the display refresh, and the latency of the audio output is taken off. A sound whose pitch
   tells the place in it is 25 to 57 ms from the picture in the three browsers, measured before the audio output, whose latency nobody can check from a page. What begins with the picture is heard from its beginning if that is less than 100 ms late, since a short sound
   without its attack is not the same sound. If the two are more than 8 ms apart, sound plays 1% faster or slower until they are not, or 2% after a change of speed. That is also how it makes up for clocks that differ.
-- **Wireless headphones** take 150 to 300 ms. When that makes a start later than 100 ms, sound begins in its middle, where the picture is. Only what is so short that little would be left of it,
+- **Wireless headphones** often take about 200 ms. When that makes a start later than 100 ms, sound begins in its middle, where the picture is. Only what is so short that little would be left of it,
   such as a drum on a pad, is heard whole and late, and what comes after it in time. More than 120 ms while it plays, as when somebody puts on headphones, is one jump with a fade of 30 ms, within half a second.
   Browsers say 0 while they do not know, Chrome for 100 ms after every pause, so the latency known last is what counts until then.
 - **Blocked** by the browser until a visitor clicks or types: the picture never waits. The hardware starts with the first such event anywhere on the page,

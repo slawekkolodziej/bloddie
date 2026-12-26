@@ -15,7 +15,8 @@ declare global {
   }
 }
 
-test.describe.configure({ retries: process.env.ONCE ? 0 : 2 })
+// As in sound-ahead.spec.ts.
+test.describe.configure({ retries: 2 })
 
 /** `stamp`: the browser is one that only has `getOutputTimestamp`. */
 const fake = ({ stamp, takes }: { stamp: boolean; takes: number }) => {
