@@ -191,4 +191,18 @@ test "the first frame of a layer blurs only what comes after it" {
     assert xs.len() == 3 && near(xs[0], 40.0, 0.01) && near(xs[2], 42.0, 0.01)
 }
 
+/// Two squares, the upper one without motion blur, whose places only expressions know.
+priv const SCRIPTED: str = "{\"w\":100,\"h\":100,\"fr\":10,\"ip\":0,\"op\":60,\"mb\":{\"sa\":180,\"sp\":0,\"spf\":16,\"asl\":64},\"layers\":[{\"ty\":1,\"ind\":1,\"ip\":0,\"op\":60,\"st\":0,\"sw\":20,\"sh\":20,\"sc\":\"#00ff00\",\"ks\":{\"p\":{\"a\":0,\"k\":[0,50],\"x\":\"var $$bm_rt; $$bm_rt = [time * 80, 50];\"}}},{\"ty\":1,\"ind\":2,\"mb\":true,\"ip\":0,\"op\":60,\"st\":0,\"sw\":20,\"sh\":20,\"sc\":\"#ff0000\",\"ks\":{\"p\":{\"a\":0,\"k\":[0,0],\"x\":\"var $$bm_rt; $$bm_rt = [time * 80, 0];\"}}}]}"
+
+test "what only an expression moves blurs, too, and the layers above are where they were" {
+    let c = parse.load(std.bytes.of_str(SCRIPTED))?.comp
+    for (t, x) in [(5.0f32, 40.0f32), (2.0, 16.0)] {
+        // 4 pixels while the shutter is open.
+        let xs = lefts(mk_frame(c, t))
+        assert xs.len() == 6
+        // Both ends come first, to see how far it goes.
+        for (i, far) in [(0u64, 0.0f32), (1, 4.0), (2, 1.0), (3, 2.0), (4, 3.0), (5, 0.0)] { assert near(xs[i], x + far, 0.01) }
+    }
+}
+
 priv fn warp_at(f: dlist.Fx) -> u32 { if f is .Warp { m, .. } { m.at } else { 0 } }
