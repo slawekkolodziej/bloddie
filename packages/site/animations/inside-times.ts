@@ -29,9 +29,15 @@ export const SHUT = 34, GONE = 43, SMALL = 88
 
 /** The castle: a beat awake and one asleep, in frames of 1/120 s. That is 96 and 54 a minute. */
 export const TEMPO = { awake: 75, asleep: 133 }
+/**
+ * The song never jumps on a beat but so many frames before one, where no sound begins. So what comes then is planned in time.
+ */
+export const UPBEAT = 16
+/** The speeds of the song on its way to sleep, one after the other, like a record that is stopped. */
+export const SLOWER = Array.from({ length: 12 }, (_, i) => Math.round((1 - (i + 0.5) / 12) * 1000) / 1000)
 
 /** What one of the four plays, in frames of 1/60 s: 48 notes, each with a moment before it, and so far apart that nobody plans the next. */
-export const NOTE = 480, EARLY = 8
+export const NOTE = 480, EARLY = 14
 /** How they can play a note, and for each of these there are three to each of the four chords. */
 export const LOUD = 0, CALM = 1, FAINT = 2, TOUCH = 3, TURNS = 3
 export const noteOf = (how: number, chord: number, turn: number) => (how * 4 + chord) * TURNS + (turn % TURNS)
