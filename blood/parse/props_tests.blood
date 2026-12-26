@@ -65,6 +65,11 @@ test "keys out of order are sorted and only the last of simultaneous ones lasts"
     assert c.nums[c.keys[p.keys.at + 1].from] == 4.0
 }
 
+test "a key that the exporter wrote a hair after its frame is on the frame" {
+    let c = with_ks("\"o\":{\"k\":[{\"t\":0,\"s\":[1]},{\"t\":210.000008553475,\"s\":[2]},{\"t\":-210.000008553475,\"s\":[3]},{\"t\":450.25,\"s\":[4]}]}")?
+    assert [k.t for k in c.keys] == [-210.0, 0.0, 210.0, 450.25]
+}
+
 test "a track that never changes is static" {
     let c = with_ks("\"r\":{\"k\":[{\"t\":0,\"s\":[7],\"i\":{\"x\":[0.8],\"y\":[1]},\"o\":{\"x\":[0.2],\"y\":[0]}},{\"t\":9,\"s\":[7]}]},\"o\":{\"k\":[{\"t\":3,\"s\":[5]}]}")?
     let t = first_transform(c)
@@ -104,12 +109,12 @@ priv fn moving(rest: str) -> model.Comp fails { Error } {
     with_ks("\"p\":{\"k\":[{\"t\":0,\"s\":[0,0,0],$rest},{\"t\":9,\"s\":[100,0,0]}]}")?
 }
 
-test "curved motion gets a normalised arc length table" {
+test "curved motion gets a table of arc lengths" {
     let c = moving("\"to\":[0,50,0],\"ti\":[0,50,0]")?
     let k = c.keys[0]
     assert k.spatial != model.NONE && nums_at(c, k.spatial, 4) == [0.0, 50.0, 0.0, 50.0]
     let arc = nums_at(c, k.spatial + 4, model.ARC_STEPS + 1)
-    assert arc[0] == 0.0 && arc[32] == 1.0 && (arc[16] - 0.5).abs() < 0.001
+    assert arc[0] == 0.0 && (arc[32] - 139.4).abs() < 0.1 && (arc[16] / arc[32] - 0.5).abs() < 0.001
     for i in 1..arc.len() { assert arc[i] > arc[i - 1] }
 }
 
@@ -117,7 +122,7 @@ test "the depth of the tangents counts for the pace of a motion, but only if the
     // In the plane both halves are as long. The dive at the start makes the first one longer.
     let deep = moving("\"to\":[0,50,900],\"ti\":[0,50,0]")?
     let arc = nums_at(deep, deep.keys[0].spatial + 4, model.ARC_STEPS + 1)
-    assert arc[32] == 1.0 && arc[16] > 0.55
+    assert arc[16] / arc[32] > 0.55
     let flat = moving("\"to\":[0,50],\"ti\":[0,50]")?
     let same = moving("\"to\":[0,50,0],\"ti\":[0,50,0]")?
     assert nums_at(flat, flat.keys[0].spatial, 37) == nums_at(same, same.keys[0].spatial, 37)

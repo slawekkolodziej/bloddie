@@ -38,7 +38,7 @@ pub struct Key {
     pub ease_dims: u32
     pub hold: bool
     /// `NONE`, or in `Comp.nums`: out tangent x, y, then in tangent x, y (relative, 2D), then
-    /// `ARC_STEPS + 1` cumulative arc lengths normalised to 0..1.
+    /// `ARC_STEPS + 1` cumulative arc lengths.
     pub spatial: u32
 }
 pub const ARC_STEPS: u32 = 32

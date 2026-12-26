@@ -63,6 +63,18 @@ test "a motion path runs at constant speed along its arc" {
     assert vec2_at(c, p, 10.0, geom.ORIGIN) == geom.vec2(100.0, 0.0)
 }
 
+test "a long motion path keeps its pace between the entries of its table" {
+    // The digits of a calendar, on a strip 21,700 units long that slows down towards its end.
+    let handles = "\"to\":[4.487,3617.64],\"ti\":[-0.092,-768.649]"
+    let file = "{\"w\":9,\"h\":9,\"op\":100,\"layers\":[{\"ty\":3,\"ip\":0,\"op\":100,\"ks\":{\"p\":{\"k\":[{\"t\":0,\"s\":[59.451,-10153.912],$handles},{\"t\":100,\"s\":[86.374,11551.929]}]}}}]}"
+    let c = parse.load(file)?.comp
+    let p = c.transforms[c.layers[0].transform.to_u64()].pos
+    let known: [(f32, f32); 4] = [(4.6385, -9147.09), (71.6247, 5392.83), (94.4438, 10345.90), (98.7169, 11273.42)]
+    for (t, y) in known {
+        assert (vec2_at(c, p, t, geom.ORIGIN).y - y).abs() < 0.5
+    }
+}
+
 test "colors clamp an overshooting ease" {
     let c = model.Comp.new()
     let a = mk_nums(mut c, [0.0, 1.0, 0.5])

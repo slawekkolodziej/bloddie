@@ -66,6 +66,12 @@ test "a matte is drawn as well unless it says that it is only a matte" {
     assert c.layers[3].matte_layer == 2 && c.layers[2].matte_source
 }
 
+test "layers begin and end on the frame that the exporter wrote a hair later" {
+    let r = with_layers("{\"ty\":3,\"ip\":210.000008553475,\"op\":420.000017106951,\"st\":210.000008553475}", "")?
+    let l = r.comp.layers[0]
+    assert l.in_point == 210.0 && l.out_point == 420.0 && l.start == 210.0
+}
+
 test "a layer without both of its times is never on" {
     let c = with_layers("{\"ty\":3,\"ip\":2,\"op\":9},{\"ty\":3},{\"ty\":3,\"ip\":2},{\"ty\":3,\"op\":9}", "")?.comp
     assert c.layers[0].in_point == 2.0 && c.layers[0].out_point == 9.0
