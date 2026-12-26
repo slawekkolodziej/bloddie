@@ -202,7 +202,7 @@ have some for colors, and all of these can change, as can their themes but for t
 - Edges that are cut twice, by a composition's frame or a mask and by the shape itself. The engine softens them twice. The compiler does it once, which looks better, and does
   as the engine only where a file is off nearly always because of it.
 
-How often the engine's softer edges show was measured on the 352 website files, each compiled both ways and drawn 400 pixels large: 191 are the same file, 83 more look the same to within 16 of 255,
+How often the engine's softer edges show was measured on the 352 website files, each compiled both ways and drawn 400 pixels large: 191 are the same file, 101 more look the same to within 16 of 255,
 and in 29 some pixel is off by more than 48. At real size that is a paler hairline or edge. Two stand out: light seams between stacked images (sprig.com) and outlines around letters that
 cover others of another color (saic.edu). So the engine stays as it is.
 
