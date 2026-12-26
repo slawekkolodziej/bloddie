@@ -44,6 +44,19 @@ test.describe('in files', () => {
     expect(others!.data).not.toEqual(film!.data)
   })
 
+  test('words, looks and fonts that only an expression gives are written, too', async ({}, info) => {
+    const root = info.outputPath('fonts')
+    const by = async (x: string, fName?: string) => {
+      const file = sign('.', { font: fName ? { fName, fFamily: fName } : {} } as Parameters<typeof sign>[1])
+      const { d } = file.layers[0]!.t
+      return saved(json({ ...file, layers: [{ ...file.layers[0], t: { ...file.layers[0]!.t, d: { ...d, x } } }] }), root)
+    }
+    const { data } = await by('var $bm_rt = text.sourceText.style.setText(`A${"x"}`).setFontSize(30);')
+    expect(JSON.parse(Buffer.from(data!).toString()).chars.map(({ ch }: { ch: string }) => ch)).toEqual(['A', 'x'])
+    // A font in no list stays one, but it is looked for and does no harm.
+    expect((await by("var $bm_rt = style.setText('AV').setFont('Sample-Regular');", 'Other')).problem).toBeTruthy()
+  })
+
   test('an archive keeps everything else, and has to have one animation', async ({}, info) => {
     const files = { 'manifest.json': { version: '2', animations: [{ id: 'one' }] }, 'a/one.json': sign('AV'), 't/x.json': { rules: [] } }
     const { data } = await saved(zip(files), info.outputPath('fonts'))

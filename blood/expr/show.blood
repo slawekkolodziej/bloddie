@@ -116,6 +116,7 @@ priv fn show(mut s: Script, mut comp: model.Comp, e: u32, t: f64) {
             d.text = comp.names.len().to_u32()
             for i in 0..len.to_u32() { put(mut comp.names.bytes, held(s, e, i).to_u8()) }
             comp.names.end()
+            if o.closed { dress(s, comp, e, mut d) }
         }
         comp.docs[at] = d
         return

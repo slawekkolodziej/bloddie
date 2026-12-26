@@ -122,6 +122,8 @@ priv fn is_blank(c: u8) -> bool { c == ' ' || c >= 9 && c <= 13 }
 priv fn text_method(mut s: Script, comp: model.Comp, of: Value, name: u32, at: u64) -> Value {
     let len = count_chars(bytes_of(s, of))
     spend(mut s, len.to_u64() / 8)
+    if name == N_CREATE_STYLE { return new_style(mut s) }
+    if name == N_GET_STYLE_AT { return style_at(mut s, comp, of, if has_arg(s, at, 1) { num_arg(mut s, comp, at, 1) * comp.fps.to_f64() } else { std.f64.NAN }) }
     let a = arg(s, at, 0)
     let x = to_number(mut s, comp, a)
     let y = num_arg(mut s, comp, at, 1)
@@ -326,16 +328,13 @@ priv fn list_method(mut s: Script, comp: model.Comp, of: Value, name: u32, at: u
             return out
         }
         N_MAP | N_FOR_EACH | N_FILTER => {
-            if a.kind() != K_FUNCTION || s.depth >= MAX_DEPTH { return oops(mut s) }
             let out = new_list(mut s, len)
-            s.depth += 1
             for i in 0..len {
                 let x = item(s, of, i)
-                let v = run(mut s, comp, a, x, number(i.to_f64()))
+                let v = call_back(mut s, comp, a, UNDEFINED, [x, number(i.to_f64()), of])
                 if s.fault != .None { break }
                 if name == N_MAP { append(mut s, out, v) } else if name == N_FILTER && truthy(v) { append(mut s, out, x) }
             }
-            s.depth -= 1
             return if name == N_FOR_EACH { UNDEFINED } else { out }
         }
         _ => {}

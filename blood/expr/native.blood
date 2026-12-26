@@ -15,8 +15,8 @@ priv fn has_arg(s: Script, at: u64, i: u64) -> bool { arg(s, at, i).kind() != K_
 @inline(never)
 priv fn invoke(mut s: Script, comp: model.Comp, of: Value, name: u32, at: u64, n: u32) -> Value {
     match of.kind() {
-        K_MATH => return maths(mut s, comp, name, at, n)
-        K_UNDEFINED => return free(mut s, comp, name, at)
+        K_UNDEFINED | K_NULL => if name < N_ABS || name > N_TRUNC { return free(mut s, comp, name, at) }
+        K_STYLE => return style_method(mut s, comp, of, name, at)
         K_LIST => return list_method(mut s, comp, of, name, at, n)
         K_TEXT => return text_method(mut s, comp, of, name, at)
         K_COMP => if name == N_LAYER { return layer_named(mut s, comp, of, at) }
@@ -38,11 +38,17 @@ priv fn invoke(mut s: Script, comp: model.Comp, of: Value, name: u32, at: u64, n
                 }
                 return text_since(s, from)
             }
+            N_KEYS | N_VALUES | N_ENTRIES => return listed(mut s, comp, arg(s, at, 0), name)
+            N_ASSIGN => {
+                for i in 1..n.to_u64() { copy_members(mut s, comp, arg(s, at, 0), arg(s, at, i)) }
+                return arg(s, at, 0)
+            }
             N_IS_ARRAY => return boolean(arg(s, at, 0).kind() == K_LIST)
             _ => {}
         }
         _ => {}
     }
+    if of.kind() == K_MATH || of.kind() == K_UNDEFINED || of.kind() == K_NULL { return maths(mut s, comp, name, at, n) }
     if name == N_PROPERTY_GROUP {
         let up = num_arg(mut s, comp, at, 0)
         let to = of
@@ -114,17 +120,17 @@ priv fn free(mut s: Script, comp: model.Comp, name: u32, at: u64) -> Value {
         N_ARRAY => {
             let l = new_list(mut s, 4)
             if a.kind() == K_NUMBER && !has_arg(s, at, 1) {
-                if a.num() > 0.0 { set_item(mut s, l, a.num().to_u32() - 1, UNDEFINED) }
+                if a.num() >= 1.0 { set_item(mut s, l, a.num().to_u32() - 1, UNDEFINED) }
             } else { for i in at..s.stack.len() { append(mut s, l, arg(s, i, 0)) } }
             return l
         }
-        N_OBJECT => { let l = new_list(mut s, 4); return l.as_kind(K_RECORD) }
+        N_OBJECT => return new_record(mut s)
         N_EVAL => return followed(mut s, comp, a)
         N_COMP => return comp_named(mut s, comp, a)
         N_LENGTH | N_NORMALIZE | N_DOT | N_CROSS | N_LOOK_AT | N_RGB_TO_HSL | N_HSL_TO_RGB => return vectors(mut s, comp, name, a, b)
         N_CREATE_PATH => return create_path(mut s, comp, at)
         N_RANDOM | N_GAUSS_RANDOM | N_SEED_RANDOM | N_NOISE => return chances(mut s, comp, name, at)
-        N_SUBSTR | N_SUBSTRING => {
+        N_SUBSTR | N_SUBSTRING | N_CREATE_STYLE | N_GET_STYLE_AT => {
             let v = own_value(mut s, comp)
             return if v.kind() == K_TEXT { text_method(mut s, comp, v, name, at) } else { new_text(mut s, "") }
         }

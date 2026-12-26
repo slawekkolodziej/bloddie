@@ -11,7 +11,7 @@ priv struct Ref {
     layer: u32
     node: Value
     role: u32
-    /// The frame to look at it, if that is not now.
+    /// The frame to look at it, if that is not now. For a text, where it is in `Script.bytes`.
     frame: f64
 }
 
@@ -179,7 +179,13 @@ priv fn mention(mut s: Script, comp: model.Comp, layer: u32, node: Value, role: 
     put(mut s.refs, Ref { p: original(s, p), layer, node, role, frame: std.f64.NAN })
     let a = s.refs.len().to_u32() - 1
     if role == N_PATH || role == N_MASK_PATH { return thing(K_PATH, a) }
-    if role == N_SOURCE_TEXT { return words(mut s, comp, a) }
+    if role == N_SOURCE_TEXT {
+        let v = words(mut s, comp, a)
+        // A text knows by its place what it is the text of, so no other one can have the same.
+        s.refs[a].frame = v.a().to_f64()
+        if v.b() == 0 { put_byte(mut s, 0) }
+        return v
+    }
     thing(K_PROP, a)
 }
 
