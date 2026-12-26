@@ -29,6 +29,8 @@ priv fn signs(op: u32) -> str {
         UNCLIP => ""
         FRAME => "rr"
         SKIP => "rn"
+        TOUCH => "n(pmr)"
+        GRIP => "rrm"
         _ => "drr"
     }
 }

@@ -1,0 +1,90 @@
+/// What a pointer touches, and what it takes along. Both ask for the picture that was last drawn.
+namespace prog
+
+/// How far around the pointer something still counts, in units of the picture.
+priv const NEAR: f32 = 2.0
+
+/// Where in the code all operations of a kind are.
+pub fn find(p: Program, op: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let at: u64 = 0
+    while at < p.code.len() {
+        if p.code[at] & 255 == op { out.push(at.to_u32()) }
+        at += (p.code[at] >> 8).to_u64() + 1
+    }
+    out
+}
+
+/// Around all the points of a `TOUCH`, with those that curves are only drawn to.
+pub fn Runner.bounds_of(r: Runner, p: Program, at: u32) -> geom.Rect {
+    let v = p.code.view_of()[at.to_u64() + 1..at.to_u64() + 1 + (p.code[at] >> 8).to_u64()]
+    let bounds = geom.NOWHERE
+    let i: u64 = 1
+    while i + 2 < v.len {
+        if r.regs[v[i + 2]] != 0 { let m = r.mat(v[i + 1]); for x in r.shapes[v[i]].path.pts { bounds = bounds.include(m.apply(x)) } }
+        i += 3
+    }
+    bounds
+}
+
+/// Whether a point is in the paths of the `TOUCH` at `at`: within their bounds, and any cell of four by four around it is wound
+/// around, holes or not.
+pub fn Runner.touches(r: Runner, p: Program, at: u32, q: geom.Vec2) -> bool {
+    let v = p.code.view_of()[at.to_u64() + 1..at.to_u64() + 1 + (p.code[at] >> 8).to_u64()]
+    let bounds = r.bounds_of(p, at)
+    if !(q.x >= bounds.x0 && q.x <= bounds.x1 && q.y >= bounds.y0 && q.y <= bounds.y1) { return false }
+    if v[0] != 0 { return true }
+    let c = Cells { first: geom.vec2((q.x - NEAR).round() + 0.5, (q.y - NEAR).round() + 0.5), wound: [0; 16] }
+    let i: u64 = 1
+    while i + 2 < v.len {
+        if r.regs[v[i + 2]] != 0 { c.path(r.shapes[v[i]].path, r.mat(v[i + 1])) }
+        i += 3
+    }
+    for x in c.wound { if x != 0 { return true } }
+    false
+}
+
+/// How often a path goes around the middles of sixteen cells, counted along lines to the left of each.
+priv struct Cells { first: geom.Vec2, wound: [i32; 16] }
+
+priv fn Cells.path(mut c: Cells, path: geom.Path, m: geom.Mat) {
+    let (i, from, last) = (0u64, geom.ORIGIN, geom.ORIGIN)
+    for verb in path.verbs {
+        match verb {
+            .Move => { c.line(last, from); from = m.apply(path.pts[i]); last = from; i += 1 }
+            .Line => { let q = m.apply(path.pts[i]); c.line(last, q); last = q; i += 1 }
+            .Cubic => { let q = m.apply(path.pts[i + 2]); c.curve(last, m.apply(path.pts[i]), m.apply(path.pts[i + 1]), q); last = q; i += 3 }
+            .Close => { c.line(last, from); last = from }
+        }
+    }
+    c.line(last, from)
+}
+
+priv fn Cells.line(mut c: Cells, a: geom.Vec2, b: geom.Vec2) {
+    let (top, bottom) = (geom.min(a.y, b.y), geom.max(a.y, b.y))
+    if bottom < c.first.y || top > c.first.y + 3.0 { return }
+    for row in 0..4u32 {
+        let y = c.first.y + row.to_f32()
+        if !(top <= y && y < bottom) { continue }
+        let x = a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y)
+        for k in 0..4u32 { if x <= c.first.x + k.to_f32() { c.wound[row * 4 + k] += if a.y < b.y { 1 } else { -1 } } }
+    }
+}
+
+priv fn Cells.curve(mut c: Cells, a: geom.Vec2, b: geom.Vec2, d: geom.Vec2, e: geom.Vec2) {
+    let (top, bottom) = (geom.min(geom.min(a.y, b.y), geom.min(d.y, e.y)), geom.max(geom.max(a.y, b.y), geom.max(d.y, e.y)))
+    if bottom < c.first.y || top > c.first.y + 3.0 { return }
+    let whole = geom.Cubic { p0: a, p1: b, p2: d, p3: e }
+    let n = whole.chords(0.25, 64)
+    let last = a
+    for i in 1..=n { let q = if i == n { e } else { whole.at(i.to_f32() / n.to_f32()) }; c.line(last, q); last = q }
+}
+
+/// Moves the place of the `GRIP` at `at` to a point of the picture, or as far as from `last` to that.
+pub fn Runner.pull(mut r: Runner, p: Program, at: u32, to: geom.Vec2, last: Option<geom.Vec2>) {
+    let (x, y) = (p.code[at + 1], p.code[at + 2])
+    let .Some(m) = r.mat(p.code[at + 3]).invert() else { return }
+    let q = m.apply(to)
+    if last is .Some(from) { let d = q.sub(m.apply(from)); q = geom.vec2(r.f(x) + d.x, r.f(y) + d.y) }
+    if q.x.is_finite() && q.y.is_finite() { r.regs[x] = q.x.to_bits(); r.regs[y] = q.y.to_bits() }
+}

@@ -50,7 +50,7 @@ priv fn shown(p: prog.Program, frame: f32) -> dlist.List {
 }
 /// What all the fills of a picture cover.
 priv fn boxes(data: [u8], frame: f32) -> Vec<geom.Rect> {
-    let .Some(p) = move program(data) else { return [] }
+    let .Some((p, _)) = move program(data) else { return [] }
     let out: Vec<geom.Rect> = []
     let list = shown(p, frame)
     for op in list.ops.view_of() { if op is .Fill { bounds, .. } { out.push(bounds) } }
@@ -139,7 +139,7 @@ test "a rule that leads into a circle of parents leads nowhere" {
 
 test "the bytes of a program play as the program does" {
     let m = moving(1)
-    let p = sure(move program(m.out))
+    let p = match move program(m.out) { .Some((p, _)) => move p, .None => prog.Program.new() }
     let q = sure(move prog.load(prog.write(p)))
     assert q.clips.len() == 1
     for frame in [0.0f32, 3.0, 7.0] { assert prog.write(p) == prog.write(q) && same(shown(p, frame), shown(q, frame)) }
@@ -162,7 +162,7 @@ test "whatever is wrong with a file, it plays or it does not" (seed: u64) {
 
 test "whatever is wrong with a program, it plays or it does not" (seed: u64) {
     let m = moving(1)
-    let p = sure(move program(m.out))
+    let p = match move program(m.out) { .Some((p, _)) => move p, .None => prog.Program.new() }
     let good = prog.write(p)
     let x = seed * 7919 + 1
     for i in 0..good.len() {

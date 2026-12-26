@@ -2,16 +2,16 @@
 namespace prog
 
 /// Writes what the channels of a clip are at a frame of its own. `part`: how much of that there is, next to what was there
-/// before.
+/// before. What cannot be mixed is there even with a part of 0.
 pub fn Runner.pose(mut r: Runner, p: Program, clip: u32, frame: f32, part: f32) {
-    if clip >= p.clips.len() || !(part > 0.0) { return }
+    if clip >= p.clips.len() || !part.is_finite() { return }
     let c = p.clips[clip]
     let t = if c.steps { frame.floor() } else { frame }
     for i in c.channels.at..c.channels.at + c.channels.len {
         let h = p.channels[i]
         if h.keys.len == 0 { continue }
         let x = value_at(p, h, t)
-        r.regs[h.reg] = if part >= 1.0 { x } else { mixed(h.mix, r.regs[h.reg], x, part) }
+        r.regs[h.reg] = if part == 1.0 { x } else { mixed(h.mix, r.regs[h.reg], x, part) }
     }
 }
 
@@ -44,14 +44,17 @@ priv fn value_at(p: Program, h: Channel, t: f32) -> u32 {
     if lo + 1 == end || a.t == t || a.ease == 0 || h.mix > 1 { return a.value }
     let b = p.keys[lo + 1]
     let x = (t - a.t) / (b.t - a.t)
-    if a.ease > 1 {
-        let e = p.eases[a.ease - 2]
-        if e.way == .Values {
-            if h.mix == 0 { return through(e, f32.from_bits(a.value), f32.from_bits(b.value), x).to_bits() }
-        } else { x = if e.way == .Curve { along(e.b, e.d, seek(e.a, e.c, x)) } else { swung(e, x) } }
-    }
+    if h.mix == 0 && a.ease > 1 && p.eases[a.ease - 2].way == .Values { return through(p.eases[a.ease - 2], f32.from_bits(a.value), f32.from_bits(b.value), x).to_bits() }
+    x = eased(p, a.ease, x)
     if h.mix == 0 { let v = f32.from_bits(a.value); return (v + (f32.from_bits(b.value) - v) * x).to_bits() }
     mixed(h.mix, a.value, b.value, x)
+}
+
+/// How far something is after `x` of its time, with `ease` as keys have it.
+pub fn eased(p: Program, ease: u32, x: f32) -> f32 {
+    if ease < 2 { return x }
+    let e = p.eases[ease - 2]
+    match e.way { .Values => x, .Curve => along(e.b, e.d, seek(e.a, e.c, x)), _ => swung(e, x) }
 }
 
 /// A cubic from 0 to 1 with these controls.

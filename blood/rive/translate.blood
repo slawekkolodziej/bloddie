@@ -28,18 +28,33 @@ priv struct Work {
     zero: u32
 }
 
-/// What a file shows if nobody says anything else: the first animation of its first artboard.
-pub fn program(data: [u8]) -> Option<prog.Program> {
+/// What a file shows if nobody says anything else: the first animation of its first artboard, and next to it the machine that the file begins with, if
+/// that can be had.
+pub fn program(data: [u8]) -> Option<(prog.Program, Option<states.Table>)> {
     let f = read(data) catch { _ => return .None }
     if f.boards.is_empty() { return .None }
     let first = f.boards[0].anims
     let anims: Vec<u32> = if first.len > 0 { [first.at] } else { [] }
+    let m = f.first_machine(0)
+    if m != NONE { match move try make(f, 0, anims, m, false) { .Ok((p, t)) => return .Some((move p, .Some(move t))), .Err(_) => {} } }
     let p = translate(f, 0, anims, false) catch { _ => return .None }
-    .Some(p)
+    .Some((move p, .None))
+}
+
+/// The machine that an artboard begins with, or `NONE`.
+pub fn File.first_machine(f: File, board: u32) -> u32 {
+    let b = f.boards[board]
+    if b.machines.len == 0 { NONE } else { b.machines.at + if b.start < b.machines.len { b.start } else { 0 } }
 }
 
 /// The program for an artboard with some of its animations, which become its clips in that order. `keep`: see [[prog.Builder.new]].
 pub fn translate(f: File, board: u32, anims: [u32], keep: bool) -> prog.Program fails { Unfit } {
+    let (p, _) = make(f, board, anims, NONE, keep)?
+    p
+}
+
+/// The same with a machine of the artboard, whose animations follow those that are asked for.
+pub fn make(f: File, board: u32, anims: [u32], machine: u32, keep: bool) -> (prog.Program, states.Table) fails { Unfit } {
     if board >= f.boards.len() { fail Unfit { reason: "there is no such artboard" } }
     if f.marked { fail Unfit { reason: "it asks for Rive's watermark" } }
     let missing = f.missing(board)
@@ -50,8 +65,10 @@ pub fn translate(f: File, board: u32, anims: [u32], keep: bool) -> prog.Program 
         b: prog.Builder.new(keep), driven: Set.new(), regs: Map.new(), mats: Vec.filled<u32>(n, 0), fades: Vec.filled<u32>(n, 0), there: Vec.filled<u32>(n, 0)
         paths: Map.new(), first: a.nodes.at, identity: 0, one: 0, zero: 0
     }
-    for i in anims {
-        if i >= f.anims.len() { continue }
+    let all: Vec<u32> = []
+    for i in anims { if i < f.anims.len() { all.push(i) } }
+    if machine != NONE { gather(mut w, f, a, f.machines[machine], mut all)? }
+    for i in all {
         let s = f.anims[i].tracks
         for t in s.at..s.at + s.len { if f.tracks[t].slot != NONE { let _ = w.driven.insert(f.nodes[f.tracks[t].node].vals + f.tracks[t].slot) } }
     }
@@ -69,9 +86,14 @@ pub fn translate(f: File, board: u32, anims: [u32], keep: bool) -> prog.Program 
     background(mut w, f, root, wide, high)?
     pictures(mut w, f, a)?
     if clips { w.b.draw(prog.UNCLIP, []) }
-    for i in anims { clip(mut w, f, i) }
+    let t = states.Table.new()
+    if machine != NONE { t.cut = clips; answers(mut w, f, a, f.machines[machine], all, mut t)? }
+    for i in all { clip(mut w, f, i) }
+    let empty = false
+    for x in t.parts { if x.clip == all.len() { empty = true } }
+    if empty { w.b.p.clips.push(prog.Clip { fps: 60.0, start: 0.0, end: 60.0, speed: 1.0, loops: .Once, steps: false, channels: prog.Span { at: 0, len: 0 } }) }
     let Work { b, .. } = move w
-    (move b).finish()
+    (b.finish(), t)
 }
 
 /// What the file says about a number of a node before anything moves.
@@ -355,7 +377,7 @@ priv fn clip(mut w: Work, f: File, i: u32) {
             let ease = if q.hold { 0 } else { ease_of(mut w, f, q.ease) }
             w.b.p.keys.push(prog.Key { t: q.t, value: q.value, ease })
         }
-        w.b.p.channels.push(prog.Channel { reg: r, mix: match x.blend { .Number => 0, .Color => 1, .Swap => 2 }, keys: prog.Span { at, len: x.keys.len } })
+        w.b.p.channels.push(prog.Channel { reg: r, mix: match x.blend { .Number => 0, .Color => 1, .Swap => 2, .Call => 3 }, keys: prog.Span { at, len: x.keys.len } })
     }
     let len = w.b.p.channels.len().to_u32() - from
     w.b.p.clips.push(prog.Clip { fps: a.fps, start: a.start, end: a.end, speed: a.speed, loops: match a.loops { .Once => .Once, .Loop => .Loop, .PingPong => .PingPong }, steps: a.steps, channels: prog.Span { at: from, len } })

@@ -8,6 +8,8 @@ priv const VERSION: u32 = 7
 /// Objects of all kinds. The largest file of the corpus has a tenth of it.
 priv const MOST_OBJECTS: u64 = 1 << 20
 priv const MOST_NODES: u64 = 1 << 18
+/// Of a name.
+priv const MOST_LETTERS: u32 = 1000
 /// Numbers of properties.
 priv const MOST_KEYS: u64 = 1 << 13
 
@@ -20,10 +22,13 @@ priv struct Reader {
     /// The properties of the object that is read: their numbers and values. Bytes are only skipped.
     keys: Vec<u32>
     values: Vec<u32>
+    /// Where the bytes of a property begin.
+    spots: Vec<u32>
     file: File
     /// The numbers that a new node of each class has.
     fresh: Vec<Vec<u32>>
     object: u32
+    owner: Owner
     /// Where the bytes of the contents of an asset begin, and whether it is the manifest.
     bytes: u64
     manifest: bool
@@ -63,21 +68,36 @@ priv fn Reader.num(r: Reader, key: u32, other: f32) -> f32 {
     if x.is_finite() { x } else { other }
 }
 
+/// Keeps a text of the last object.
+priv fn Reader.text(mut r: Reader, data: [u8], key: u32) -> Span {
+    for i in 0..r.keys.len() {
+        if r.keys[i] != key || r.kinds[key] != 1 { continue }
+        let (from, len) = (r.spots[i].to_u64(), std.num.min(r.values[i], MOST_LETTERS))
+        let at = r.file.names.len().to_u32()
+        for i in 0..len.to_u64() { r.file.names.push(data[from + i]) }
+        return Span { at, len }
+    }
+    Span { at: 0, len: 0 }
+}
+
 /// Reads the properties of an object, up to the 0 after them.
 priv fn Reader.object(mut r: Reader, data: [u8]) fails { Error } {
     r.keys.clear()
     r.values.clear()
+    r.spots.clear()
     loop {
         let key = r.next(data)
         if r.short { fail .Damaged }
         if key == 0 { return }
         if key.to_u64() >= MOST_KEYS { fail .Damaged }
+        r.spots.push(0)
         let value: u32 = match r.kinds[key] {
             0 => r.next(data)
             1 => {
                 let n = r.next(data).to_u64()
                 if n > data.len - r.at { fail .Damaged }
                 if key == 212 { r.bytes = r.at }
+                r.spots[r.spots.len() - 1] = r.at.to_u32()
                 r.at += n
                 n.to_u32()
             }
@@ -91,9 +111,9 @@ priv fn Reader.object(mut r: Reader, data: [u8]) fails { Error } {
 pub fn read(data: [u8]) -> File fails { Error } {
     if data.len < 8 || data[0] != 'R' || data[1] != 'I' || data[2] != 'V' || data[3] != 'E' { fail .NotRive }
     let r = Reader {
-        at: 4, short: false, kinds: Vec.filled<u8>(MOST_KEYS, 0), keys: [], values: []
-        file: File { boards: [], nodes: [], orders: [], vals: [], anims: [], tracks: [], keys: [], machines: [], layers: [], states: [], links: [], lacks: [], marked: false }
-        fresh: [], object: NONE, bytes: 0, manifest: false
+        at: 4, short: false, kinds: Vec.filled<u8>(MOST_KEYS, 0), keys: [], values: [], spots: []
+        file: File { boards: [], nodes: [], orders: [], vals: [], anims: [], tracks: [], keys: [], machines: [], layers: [], states: [], parts: [], links: [], asks: [], acts: [], inputs: [], listeners: [], tags: [], names: [], lacks: [], marked: false }
+        fresh: [], object: NONE, owner: .None, bytes: 0, manifest: false
     }
     if r.next(data) != VERSION { fail .Newer }
     let _ = r.next(data)
@@ -123,7 +143,7 @@ pub fn read(data: [u8]) -> File fails { Error } {
             let len = r.of(212, 0).to_u64()
             if len > 0 { r.file.marked = is_marked(data[r.bytes..r.bytes + len]) }
         }
-        r.take(type)
+        r.take(data, type)
     }
     if r.short { fail .Damaged }
     let Reader { file, .. } = move r
@@ -164,15 +184,16 @@ priv fn number_at(data: [u8], mut at: u64) -> u32 {
 /// follows, as animations and machines come last.
 priv fn is_numbered(type: u32) -> bool { type >= 1152 || (NUMBERED[type / 32] >> (type % 32)) & 1 != 0 }
 
-priv fn Reader.take(mut r: Reader, type: u32) {
+priv fn Reader.take(mut r: Reader, data: [u8], type: u32) {
     if type == 1 {
         let (n, a, m) = (r.file.nodes.len().to_u32(), r.file.anims.len().to_u32(), r.file.machines.len().to_u32())
-        r.file.boards.push(Board { nodes: Span { at: n, len: 0 }, order: Span { at: 0, len: 0 }, anims: Span { at: a, len: 0 }, machines: Span { at: m, len: 0 } })
+        r.file.boards.push(Board { nodes: Span { at: n, len: 0 }, order: Span { at: 0, len: 0 }, anims: Span { at: a, len: 0 }, machines: Span { at: m, len: 0 }, start: r.of(236, NONE) })
     }
     let count = r.file.boards.len()
     if count == 0 { return }
     let b = count - 1
     if is_numbered(type) {
+        if is_tag(type) { let (name, text) = (r.text(data, 4), r.text(data, if type == 131 { 248 } else { 246 })); let node = r.file.nodes.len().to_u32(); r.file.tags.push(Tag { node, name, value: r.of(match type { 127 => 243, 129 => 245, _ => 249 }, 0), text }) }
         r.node(type, b)
         r.file.boards[b].nodes.len += 1
         return
@@ -184,7 +205,9 @@ priv fn Reader.take(mut r: Reader, type: u32) {
             let (from, to) = (r.of(60, 0), r.of(61, 0))
             let all = r.of(57, 60)
             let loops: Loop = match r.of(59, 0) { 1 => .Loop, 2 => .PingPong, _ => .Once }
+            let name = r.text(data, 55)
             r.file.anims.push(Anim {
+                name
                 fps: geom.max(r.of(56, 60).to_f32(), 1.0), start: if area { from.to_i32().to_f32() } else { 0.0 }, end: if area { to.to_i32().to_f32() } else { all.to_f32() }
                 speed: r.num(58, 1.0), loops, steps: r.of(376, 0) != 0, tracks: Span { at: r.file.tracks.len().to_u32(), len: 0 }
             })
@@ -199,7 +222,7 @@ priv fn Reader.take(mut r: Reader, type: u32) {
             r.file.anims[i].tracks.len += 1
             r.file.tracks.push(Track { node: if r.object < 1 << 30 { first + r.object } else { NONE }, slot: r.of(53, 0), blend: .Swap, keys: Span { at: r.file.keys.len().to_u32(), len: 0 } })
         }
-        30 | 37 | 50 | 84 | 450 | 142 => {
+        30 | 37 | 50 | 84 | 450 | 142 | 171 => {
             let i = r.file.tracks.len()
             if i == 0 || r.file.boards[b].anims.len == 0 { return }
             let (value, blend): (u32, Mix) = match type {
@@ -208,6 +231,7 @@ priv fn Reader.take(mut r: Reader, type: u32) {
                 50 => (r.of(122, NONE), .Swap)
                 84 => (r.of(181, 0), .Swap)
                 450 => (r.of(631, 0), .Swap)
+                171 => (0, .Call)
                 _ => (0, .Swap)
             }
             let ease = r.of(69, NONE)
@@ -215,42 +239,130 @@ priv fn Reader.take(mut r: Reader, type: u32) {
             r.file.tracks[i - 1].keys.len += 1
             r.file.keys.push(Key { t: r.of(67, 0).to_f32(), value, hold: r.of(68, 0) == 0, ease: if ease < 1 << 30 { first + ease } else { NONE } })
         }
-        _ => r.machine(type, b)
+        _ => r.machine(data, type, b)
     }
 }
 
-priv fn Reader.machine(mut r: Reader, type: u32, b: u64) {
-    let (machines, layers, states, links) = (r.file.machines.len(), r.file.layers.len(), r.file.states.len(), r.file.links.len())
+/// Events, and what they carry.
+priv fn is_tag(type: u32) -> bool { type is 127 | 128 | 129 | 130 | 131 | 407 }
+
+/// Makes a span one longer whose last thing was just added. Nothing is between those of one owner in a sound file.
+priv fn grow(s: Span, count: u64) -> Option<Span> {
+    let at = count.to_u32() - 1
+    if s.len == 0 { .Some(Span { at, len: 1 }) } else if s.at + s.len == at { .Some(Span { at: s.at, len: s.len + 1 }) } else { .None }
+}
+
+priv fn Reader.machine(mut r: Reader, data: [u8], type: u32, b: u64) {
+    let none = Span { at: 0, len: 0 }
     if type == 53 {
-        r.file.machines.push(Machine { layers: Span { at: layers.to_u32(), len: 0 }, inputs: 0, listeners: 0 })
+        let name = r.text(data, 55)
+        r.file.machines.push(Machine { name, layers: none, inputs: none, listeners: none, strange: 0 })
         r.file.boards[b].machines.len += 1
+        r.owner = .None
         return
     }
     // What is bound to data can look different from what the file says, before anything happens.
     if type == 446 || type == 447 { r.lack(b, type) }
     if r.file.boards[b].machines.len == 0 { return }
+    if !r.part(data, type) { let m = r.file.machines.len() - 1; if r.file.machines[m].strange == 0 { r.file.machines[m].strange = type } }
+}
+
+/// Answers whether it has found its place.
+priv fn Reader.part(mut r: Reader, data: [u8], type: u32) -> bool {
+    let none = Span { at: 0, len: 0 }
+    let m = r.file.machines.len() - 1
+    let (layers, states, links, heard) = (r.file.layers.len(), r.file.states.len(), r.file.links.len(), r.file.listeners.len())
     match type {
-        56 | 58 | 59 => r.file.machines[machines - 1].inputs += 1
-        114 | 654 => r.file.machines[machines - 1].listeners += 1
-        57 => {
-            r.file.layers.push(Span { at: states.to_u32(), len: 0 })
-            r.file.machines[machines - 1].layers.len += 1
+        56 | 58 | 59 => {
+            let name = r.text(data, 138)
+            r.file.inputs.push(Input { name, type, value: if type == 56 { r.num(140, 0.0).to_bits() } else { r.of(141, 0) } })
+            let .Some(s) = grow(r.file.machines[m].inputs, r.file.inputs.len()) else { return false }
+            r.file.machines[m].inputs = s
         }
-        61 | 62 | 63 | 64 | 73 | 76 | 527 => {
-            if r.file.machines[machines - 1].layers.len == 0 { return }
-            let kind: StateKind = match type { 63 => .Entry, 62 => .Any, 64 => .Exit, 61 => .Anim, _ => .Blend }
-            r.file.states.push(State { kind, anim: r.of(149, NONE), speed: r.num(292, 1.0), links: Span { at: links.to_u32(), len: 0 } })
+        114 | 654 => {
+            let kind = r.of(225, 0)
+            let strange = r.of(535, 0) != 0 || r.of(1137, 0) != 0 || type == 114 && !is_heard(kind)
+            r.file.listeners.push(Listener { target: r.of(224, NONE), hears: if type == 114 && kind < 32 { 1u32 << kind } else { 0 }, event: r.of(399, NONE), acts: none })
+            let .Some(s) = grow(r.file.machines[m].listeners, heard + 1) else { return false }
+            r.file.machines[m].listeners = s
+            if strange { return false }
+        }
+        658 | 659 | 155 => {
+            let kind = r.of(965, 0)
+            if r.file.machines[m].listeners.len == 0 || !is_heard(kind) || r.of(468, 0) != 0 { return false }
+            r.file.listeners[heard - 1].hears |= 1 << kind
+            if type == 659 { r.file.listeners[heard - 1].event = r.of(962, NONE) }
+        }
+        57 => {
+            r.file.layers.push(none)
+            r.file.layers[layers].at = states.to_u32()
+            if r.file.machines[m].layers.len == 0 { r.file.machines[m].layers.at = layers.to_u32() }
+            r.file.machines[m].layers.len += 1
+            r.owner = .None
+        }
+        61 | 62 | 63 | 64 | 73 | 76 => {
+            if r.file.machines[m].layers.len == 0 { return false }
+            let kind: StateKind = match type { 63 => .Entry, 62 => .Any, 64 => .Exit, 61 => .Anim, 76 => .Line, _ => .Each }
+            r.file.states.push(State { kind, flags: r.of(536, 0), anim: r.of(149, NONE), speed: r.num(292, 1.0), input: r.of(167, NONE), parts: none, links: none, acts: none })
             r.file.layers[layers - 1].len += 1
+            r.owner = .State
+        }
+        75 | 77 => {
+            if r.owner == .None { return false }
+            // 2 is something in the data of the application.
+            if type == 77 && r.of(298, 0) > 1 { return false }
+            let by = type == 77 && r.of(298, 0) == 0
+            r.file.parts.push(Part { anim: r.of(165, NONE), value: if type == 75 { r.num(166, 0.0) } else { r.num(297, 100.0) }, input: if by { r.of(168, NONE) } else { NONE } })
+            let .Some(s) = grow(r.file.states[states - 1].parts, r.file.parts.len()) else { return false }
+            r.file.states[states - 1].parts = s
         }
         65 | 78 => {
-            if r.file.machines[machines - 1].layers.len == 0 || r.file.layers[layers - 1].len == 0 { return }
-            r.file.links.push(Link { to: r.of(151, NONE), flags: r.of(152, 0), ms: r.of(158, 0), exit: r.of(160, 0), asks: 0 })
-            r.file.states[states - 1].links.len += 1
+            if r.owner == .None { return false }
+            r.file.links.push(Link { to: r.of(151, NONE), flags: r.of(152, 0), ms: r.of(158, 0), exit: r.of(160, 0), ease: r.of(350, NONE), weight: r.of(537, 1), part: r.of(171, NONE), asks: none, acts: none })
+            let .Some(s) = grow(r.file.states[states - 1].links, links + 1) else { return false }
+            r.file.states[states - 1].links = s
+            r.owner = .Link
         }
-        68 | 70 | 71 | 476 | 482 | 497 => { if links > 0 { r.file.links[links - 1].asks += 1 } }
-        _ => {}
+        68 | 70 | 71 => {
+            if r.owner != .Link { return false }
+            r.file.asks.push(Ask { input: r.of(155, NONE), op: if type == 68 { FIRED } else { r.of(156, 0) }, value: if type == 70 { r.num(157, 0.0) } else { 1.0 } })
+            let .Some(s) = grow(r.file.links[links - 1].asks, r.file.asks.len()) else { return false }
+            r.file.links[links - 1].asks = s
+        }
+        169 | 115 | 117 | 118 | 126 | 168 => {
+            // Inputs of other artboards.
+            if r.of(400, NONE) != NONE { return false }
+            let own = type != 169 && (r.of(980, 0) >> 1) & 3 == 0
+            let act = Act {
+                type, late: if type == 169 { r.of(393, 0) == 1 } else { !own && r.of(980, 0) & 1 != 0 }
+                what: match type { 169 => r.of(392, NONE), 168 => r.of(389, NONE), 126 => r.of(240, NONE), _ => r.of(227, NONE) }
+                value: match type { 117 => r.of(228, 1), 118 => r.num(229, 0.0).to_bits(), 126 => r.of(541, 0), _ => 0 }
+            }
+            r.file.acts.push(act)
+            let n = r.file.acts.len()
+            if own {
+                if r.file.machines[m].listeners.len == 0 { return false }
+                let .Some(s) = grow(r.file.listeners[heard - 1].acts, n) else { return false }
+                r.file.listeners[heard - 1].acts = s
+                return true
+            }
+            match r.owner {
+                .State => { let .Some(s) = grow(r.file.states[states - 1].acts, n) else { return false }; r.file.states[states - 1].acts = s }
+                .Link => { let .Some(s) = grow(r.file.links[links - 1].acts, n) else { return false }; r.file.links[links - 1].acts = s }
+                .None => return false
+            }
+        }
+        _ => return false
     }
+    true
 }
+
+/// Kinds of listeners that are all there is to them: entering, leaving, down, up, moving, events, clicks and dragging.
+priv fn is_heard(kind: u32) -> bool { kind is 0 | 1 | 2 | 3 | 4 | 5 | 6 | 12 }
+
+/// What the next conditions and actions belong to.
+@derive(Copy, Eq)
+priv enum Owner { None, State, Link }
 
 priv fn Reader.lack(mut r: Reader, b: u64, what: u32) {
     let n = r.file.lacks.len()
@@ -361,9 +473,13 @@ priv fn connect(mut f: File) {
                 for s in f.layers[l].at..f.layers[l].at + f.layers[l].len {
                     let a = f.states[s].anim
                     f.states[s].anim = if a < anims.len { anims.at + a } else { NONE }
+                    let parts = f.states[s].parts
+                    for k in parts.at..parts.at + parts.len { let a = f.parts[k].anim; f.parts[k].anim = if a < anims.len { anims.at + a } else { NONE } }
                     for k in f.states[s].links.at..f.states[s].links.at + f.states[s].links.len {
                         let to = f.links[k].to
                         f.links[k].to = if to < f.layers[l].len { f.layers[l].at + to } else { NONE }
+                        let e = f.links[k].ease
+                        f.links[k].ease = if e < all.len && is_curve(f.nodes[all.at + e]) { all.at + e } else { NONE }
                     }
                 }
             }

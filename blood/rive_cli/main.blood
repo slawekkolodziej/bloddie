@@ -12,6 +12,9 @@ priv const USAGE: str = """
            rive_cli pace FILE BOARD CLIP SIDE           how long each step of a frame takes
            rive_cli harm TIMES SEED FILE...             plays damaged ones
            rive_cli pack FILE BOARD CLIP OUT            the same as bytes
+           rive_cli act FILE SCRIPT OUT WIDTH HEIGHT    plays its machine by a script, see act.blood
+           rive_cli hot FILE                            what a script can do to it
+           rive_cli table FILE OUT                      program and machine as bytes, for packages/rive
     """
 
 pub struct Failure { pub message: str }
@@ -40,6 +43,8 @@ priv fn open(path: str) -> rive.File needs { std.sys.Fs } fails { Failure } {
         rive.Error.Limits => fail Failure { message: "$path: too much" },
     }
 }
+
+priv const NONE: u32 = 0xFFFF_FFFF
 
 /// Instead of the number of a clip.
 priv const ALL: u32 = 99999
@@ -72,6 +77,15 @@ priv fn run(argv: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } f
             let (read, loaded) = harm(data, number(argv[1])?, mut seed)
             say("$read $loaded\n")?
         }
+        return
+    }
+    if command == "act" && argv.len() == 6 { return act(open(argv[1])?, argv[2], argv[3], number(argv[4])?, number(argv[5])?)? }
+    if command == "hot" { return hot(open(argv[1])?)? }
+    if command == "table" && argv.len() == 3 {
+        let (p, t) = answering(open(argv[1])?)?
+        let out = prog.write(p)
+        out.append_copy(states.write(t))
+        try { std.sys.Fs.write(argv[2], out)? } catch { std.sys.IoError { .. } => fail Failure { message: "cannot write" } }
         return
     }
     if argv.len() < 4 { fail Failure { message: USAGE.clone() } }
@@ -117,6 +131,16 @@ priv fn info(f: rive.File) -> str {
             match (move try rive.translate(f, b, [x.anims.at], false)) {
                 .Ok(p) => s.push("{\"code\":${p.code.len()},\"regs\":${p.regs.len()},\"points\":${p.pool.pts.len()},\"channels\":${p.channels.len()},\"keys\":${p.keys.len()},\"width\":${p.width},\"height\":${p.height}}")
                 .Err(rive.Unfit { reason }) => s.push("\"$reason\"")
+            }
+        }
+        let m = f.first_machine(b)
+        if m != NONE {
+            match (move try rive.make(f, b, [], m, false)) {
+                .Ok((p, t)) => {
+                    let words = std.text.from_utf8(t.names) ?? "{}"
+                    s.push(",\"machine\":{\"layers\":${t.layers.len()},\"states\":${t.states.len()},\"links\":${t.links.len()},\"listeners\":${t.listeners.len()},\"targets\":${t.targets.len()},\"clips\":${p.clips.len()},\"fits\":${t.fits(p)},\"bytes\":${states.write(t).len() - t.names.len()},\"names\":$words}")
+                }
+                .Err(rive.Unfit { reason }) => s.push(",\"machine\":\"$reason\"")
             }
         }
         s.push("}")

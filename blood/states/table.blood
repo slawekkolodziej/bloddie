@@ -1,0 +1,147 @@
+namespace states
+
+pub const NONE: u32 = 0xFFFF_FFFF
+
+/// Numbers, flags as 1 and 0, and triggers, which are 1 until the next step is done.
+@derive(Copy, Eq, Show)
+@repr(u8)
+pub enum Kind { Flag, Number, Trigger }
+
+@derive(Copy, Eq, Show)
+pub struct Input { pub kind: Kind, pub value: f32 }
+
+/// Its states, and of these the one it begins with and the one whose links count in all the others, or `NONE`.
+@derive(Copy, Eq, Show)
+pub struct Layer { pub states: prog.Span, pub entry: u32, pub any: u32 }
+
+@derive(Copy, Eq, Show)
+@repr(u8)
+pub enum Play {
+    Nothing
+    /// Its only part.
+    Clip
+    /// The parts on both sides of an input, in order of their values.
+    Along
+    /// Each part as much as an input or its value says, in percent.
+    Each
+}
+
+/// Of `State.flags`: which link it takes is up to chance, and what a blend adds to is always the start of its first part.
+pub const CHANCE: u32 = 1
+pub const AFRESH: u32 = 2
+
+@derive(Copy, Eq, Show)
+pub struct State { pub play: Play, pub flags: u32, pub speed: f32, pub input: u32, pub parts: prog.Span, pub links: prog.Span, pub acts: prog.Span }
+
+@derive(Copy, Eq, Show)
+pub struct Part { pub clip: u32, pub value: f32, pub input: u32 }
+
+// Of `Link.flags`.
+pub const PERCENT: u32 = 2
+/// The state has to have played for a while first.
+pub const WAITS: u32 = 4
+pub const WAIT_PERCENT: u32 = 8
+/// What it comes from stands still.
+pub const STILL: u32 = 16
+/// Another link can take over before it is there.
+pub const EARLY: u32 = 32
+
+/// `long` and `wait` in milliseconds or percent of a clip. `ease` as keys have it. `part`: which of a blend has to have played.
+@derive(Copy, Eq, Show)
+pub struct Link { pub to: u32, pub flags: u32, pub long: u32, pub wait: u32, pub ease: u32, pub weight: u32, pub part: u32, pub asks: prog.Span, pub acts: prog.Span }
+
+@derive(Copy, Eq, Show)
+@repr(u8)
+pub enum Is { Same, Other, UpTo, From, Below, Above, Fired }
+
+@derive(Copy, Eq, Show)
+pub struct Ask { pub input: u32, pub how: Is, pub value: f32 }
+
+@derive(Copy, Eq, Show)
+@repr(u8)
+pub enum Do {
+    /// Sets an input to `value`.
+    Set
+    /// Turns a flag around, or fires a trigger.
+    Flip
+    /// An event: by number.
+    Tell
+    /// Brings a grip to the pointer, or as far as that has moved.
+    Bring, Drag
+}
+/// `late`: at the end of a state or link instead of its start.
+@derive(Copy, Eq, Show)
+pub struct Act { pub does: Do, pub late: bool, pub what: u32, pub value: f32 }
+
+// Of `Listener.hears`: bits.
+pub const ENTER: u32 = 1
+pub const LEAVE: u32 = 2
+pub const DOWN: u32 = 4
+pub const UP: u32 = 8
+pub const MOVE: u32 = 16
+pub const CLICK: u32 = 64
+pub const DRAG: u32 = 4096
+
+/// `event`: what else it hears, or `NONE`.
+@derive(Copy, Eq, Show)
+pub struct Listener { pub hears: u32, pub event: u32, pub acts: prog.Span }
+
+/// Belongs to the `TOUCH` with the same number, from the front to the back. `ears` in `Table.ears`: who listens to it. `solid`: nothing behind it is touched.
+@derive(Copy, Eq, Show)
+pub struct Target { pub solid: bool, pub ears: prog.Span }
+
+/// An event at a frame of a clip.
+@derive(Copy, Eq, Show)
+pub struct Call { pub clip: u32, pub t: f32, pub event: u32 }
+
+pub struct Table {
+    /// Nothing outside of the picture is touched.
+    pub cut: bool
+    pub inputs: Vec<Input>
+    pub layers: Vec<Layer>
+    pub states: Vec<State>
+    pub parts: Vec<Part>
+    pub links: Vec<Link>
+    pub asks: Vec<Ask>
+    pub acts: Vec<Act>
+    pub listeners: Vec<Listener>
+    pub targets: Vec<Target>
+    pub ears: Vec<u32>
+    pub calls: Vec<Call>
+    pub events: u32
+    /// JSON for the page: what all of it is called.
+    pub names: Vec<u8>
+}
+
+pub fn Table.new() -> Table {
+    Table { cut: false, inputs: [], layers: [], states: [], parts: [], links: [], asks: [], acts: [], listeners: [], targets: [], ears: [], calls: [], events: 0, names: [] }
+}
+
+/// More layers or parts are of no use to anybody, and each has something to remember.
+priv const MOST_LAYERS: u64 = 256
+priv const MOST_INPUTS: u64 = 4096
+
+priv fn within(s: prog.Span, n: u64) -> bool { s.at.to_u64() + s.len.to_u64() <= n }
+priv fn known(i: u32, n: u64) -> bool { i == NONE || i < n }
+
+/// Whether everything it names exists, here and in the program. [[Live]] relies on that.
+pub fn Table.fits(t: Table, p: prog.Program) -> bool {
+    let (states, acts, clips) = (t.states.len(), t.acts.len(), p.clips.len())
+    if t.layers.len() > MOST_LAYERS || t.inputs.len() > MOST_INPUTS { return false }
+    let good = t.targets.len() == prog.find(p, prog.TOUCH).len()
+    for x in t.layers { good = good && within(x.states, states) && known(x.entry, states) && known(x.any, states) }
+    for x in t.states {
+        good = good && known(x.input, t.inputs.len()) && within(x.parts, t.parts.len()) && within(x.links, t.links.len()) && within(x.acts, acts)
+        if x.play == .Clip && x.parts.len != 1 { good = false }
+    }
+    for x in t.parts { good = good && x.clip < clips && known(x.input, t.inputs.len()) }
+    for x in t.links { good = good && x.to < states && within(x.asks, t.asks.len()) && within(x.acts, acts) && x.ease.to_u64() < p.eases.len() + 2 }
+    for x in t.asks { good = good && x.input < t.inputs.len() }
+    let grips = prog.find(p, prog.GRIP).len()
+    for x in t.acts { good = good && match x.does { .Set | .Flip => x.what < t.inputs.len(), .Tell => x.what < t.events, _ => x.what < grips } }
+    for x in t.listeners { good = good && within(x.acts, acts) && known(x.event, t.events.to_u64()) }
+    for x in t.targets { good = good && within(x.ears, t.ears.len()) }
+    for x in t.ears { good = good && x < t.listeners.len() }
+    for x in t.calls { good = good && x.clip < clips && x.event < t.events }
+    good
+}

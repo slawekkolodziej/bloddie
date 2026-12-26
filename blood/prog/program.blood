@@ -78,6 +78,12 @@ pub const FRAME: u32 = 47
 /// r, n: leaves out so many words if it is 0.
 pub const SKIP: u32 = 48
 
+// Marks, which do nothing by themselves.
+/// n 1 if only the exact point counts, then for each part p, m, r whether it is there: something that a pointer can touch.
+pub const TOUCH: u32 = 49
+/// r, r, m: a place, and the space that it is in, for whoever moves it.
+pub const GRIP: u32 = 50
+
 /// A value on its way. How two become one is `mix`: 0 as numbers, 1 as colors, 2 not at all.
 @derive(Copy, Eq, Show)
 pub struct Channel { pub reg: u32, pub mix: u32, pub keys: Span }

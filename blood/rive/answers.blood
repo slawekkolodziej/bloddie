@@ -1,0 +1,252 @@
+/// Turns a state machine into a table of `states`.
+namespace rive
+
+/// The animations that a machine plays, and which places it moves.
+priv fn gather(mut w: Work, f: File, a: Board, m: Machine, mut anims: Vec<u32>) fails { Unfit } {
+    if m.strange != 0 { fail Unfit { reason: "its state machine has something that is not supported yet: ${m.strange}" } }
+    for l in m.layers.at..m.layers.at + m.layers.len {
+        for s in f.layers[l].at..f.layers[l].at + f.layers[l].len {
+            let x = f.states[s]
+            if x.kind == .Anim { add(mut anims, x.anim) }
+            for k in x.parts.at..x.parts.at + x.parts.len { add(mut anims, f.parts[k].anim) }
+            grips(mut w, f, a, x.acts)
+            for k in x.links.at..x.links.at + x.links.len { grips(mut w, f, a, f.links[k].acts) }
+        }
+    }
+    for i in m.listeners.at..m.listeners.at + m.listeners.len { grips(mut w, f, a, f.listeners[i].acts) }
+}
+
+priv fn add(mut anims: Vec<u32>, i: u32) { if i != NONE && !anims.contains(i) { anims.push(i) } }
+
+/// Where a pointer can move things, their places change without any animation.
+priv fn grips(mut w: Work, f: File, a: Board, acts: Span) {
+    for i in acts.at..acts.at + acts.len {
+        let x = f.acts[i]
+        if x.type != 126 || !is_movable(f, a, x.what) { continue }
+        let at = f.nodes[a.nodes.at + x.what].vals
+        let _ = w.driven.insert(at + X)
+        let _ = w.driven.insert(at + Y)
+    }
+}
+priv fn is_movable(f: File, a: Board, node: u32) -> bool {
+    if node >= a.nodes.len { return false }
+    let n = f.nodes[a.nodes.at + node]
+    n.up != NONE && (is_path(n.class) || n.class is .Node | .Shape | .Solo)
+}
+
+priv struct Making {
+    /// Events by their node, and grips by their target.
+    events: Vec<u32>
+    grips: Vec<u32>
+}
+
+/// Everything about a machine but its clips. Writes the marks in the program that the table needs.
+priv fn answers(mut w: Work, f: File, a: Board, m: Machine, anims: Vec<u32>, mut t: states.Table) fails { Unfit } {
+    let k = Making { events: [], grips: [] }
+    for i in m.inputs.at..m.inputs.at + m.inputs.len {
+        let x = f.inputs[i]
+        t.inputs.push(states.Input { kind: match x.type { 56 => .Number, 58 => .Trigger, _ => .Flag }, value: if x.type == 56 { f32.from_bits(x.value) } else if x.type == 59 && x.value != 0 { 1.0 } else { 0.0 } })
+    }
+    for l in m.layers.at..m.layers.at + m.layers.len { layer(f, a, m, f.layers[l], anims, mut k, mut t, mut w)? }
+    let heard = m.listeners.at
+    for i in heard..heard + m.listeners.len {
+        let x = f.listeners[i]
+        let acts = acts_of(f, a, m, x.acts, mut k, mut t)?
+        let event = NONE
+        if x.hears & 32 != 0 {
+            // One that is about another artboard has an event of that.
+            let here = x.target == 0 || x.target >= a.nodes.len || is_event(f, a, x.target)
+            if here && is_event(f, a, x.event) { event = index_in(mut k.events, x.event) }
+        }
+        t.listeners.push(states.Listener { hears: if x.hears & 32 != 0 { 0 } else { x.hears }, event, acts })
+    }
+    touched(mut w, f, a, m, mut t)?
+    for i in 0..anims.len() {
+        let tracks = f.anims[anims[i]].tracks
+        for q in tracks.at..tracks.at + tracks.len {
+            let x = f.tracks[q]
+            if x.blend != .Call || x.node == NONE || !is_event(f, a, x.node - a.nodes.at) { continue }
+            quiet(f, a, x.node - a.nodes.at)?
+            for key in x.keys.at..x.keys.at + x.keys.len { t.calls.push(states.Call { clip: i.to_u32(), t: f.keys[key].t, event: index_in(mut k.events, x.node - a.nodes.at) }) }
+        }
+    }
+    for node in k.grips {
+        let i = a.nodes.at + node
+        let (x, y) = (reg(mut w, f, i, X), reg(mut w, f, i, Y))
+        w.b.draw(prog.GRIP, [x, y, w.mats[f.nodes[i].up - w.first]])
+    }
+    t.events = k.events.len().to_u32()
+    for x in t.links { if x.ease > w.b.p.eases.len().to_u32() + 1 { fail Unfit { reason: "a curve is missing" } } }
+    t.names = names_of(f, a, m, k.events)
+}
+
+priv fn index_in(mut all: Vec<u32>, x: u32) -> u32 {
+    for i in 0..all.len() { if all[i] == x { return i.to_u32() } }
+    all.push(x)
+    all.len().to_u32() - 1
+}
+
+priv fn is_event(f: File, a: Board, node: u32) -> bool { node < a.nodes.len && f.nodes[a.nodes.at + node].type is 128 | 131 | 407 }
+priv fn quiet(f: File, a: Board, node: u32) fails { Unfit } { if f.nodes[a.nodes.at + node].type == 407 { fail Unfit { reason: "it plays a sound" } } }
+
+/// An input that is there and of this type.
+priv fn input_of(f: File, m: Machine, i: u32, type: u32) -> bool { i < m.inputs.len && f.inputs[m.inputs.at + i].type == type }
+
+/// The one after all others is empty.
+priv fn clip_of(anims: Vec<u32>, anim: u32) -> u32 { for i in 0..anims.len() { if anims[i] == anim { return i.to_u32() } }; anims.len().to_u32() }
+
+priv fn layer(f: File, a: Board, m: Machine, all: Span, anims: Vec<u32>, mut k: Making, mut t: states.Table, mut w: Work) fails { Unfit } {
+    let first = t.states.len().to_u32()
+    let (entry, any) = (NONE, NONE)
+    // Links name states that come later, so all of them get their places first.
+    for i in 0..all.len {
+        let kind = f.states[all.at + i].kind
+        if kind == .Entry { entry = first + i }
+        if kind == .Any { any = first + i }
+    }
+    for i in all.at..all.at + all.len {
+        let x = f.states[i]
+        let from = t.parts.len().to_u32()
+        if x.kind == .Anim { t.parts.push(states.Part { clip: clip_of(anims, x.anim), value: 0.0, input: NONE }) }
+        for q in x.parts.at..x.parts.at + x.parts.len {
+            let part = f.parts[q]
+            if part.input != NONE && !input_of(f, m, part.input, 56) { fail Unfit { reason: "a blend has no input" } }
+            t.parts.push(states.Part { clip: clip_of(anims, part.anim), value: part.value, input: part.input })
+        }
+        let parts = prog.Span { at: from, len: t.parts.len().to_u32() - from }
+        let acts = acts_of(f, a, m, x.acts, mut k, mut t)?
+        let links = t.links.len().to_u32()
+        for q in x.links.at..x.links.at + x.links.len {
+            let y = f.links[q]
+            // Turned off, or to nowhere.
+            if y.flags & 1 != 0 || y.to == NONE { continue }
+            let asks = t.asks.len().to_u32()
+            for c in y.asks.at..y.asks.at + y.asks.len {
+                let z = f.asks[c]
+                // One about an input that is not there always holds.
+                if z.input >= m.inputs.len { continue }
+                let how: states.Is = match z.op { 0 => .Same, 1 => .Other, 2 => .UpTo, 3 => .From, 4 => .Below, 5 => .Above, _ => .Fired }
+                t.asks.push(states.Ask { input: z.input, how, value: z.value })
+            }
+            let asks = prog.Span { at: asks, len: t.asks.len().to_u32() - asks }
+            let acts = acts_of(f, a, m, y.acts, mut k, mut t)?
+            let ease = ease_of(mut w, f, y.ease)
+            t.links.push(states.Link { to: first + y.to - all.at, flags: y.flags & 62, long: y.ms, wait: y.exit, ease, weight: y.weight, part: y.part, asks, acts })
+        }
+        t.states.push(states.State {
+            play: match x.kind { .Anim => .Clip, .Line => .Along, .Each => .Each, _ => .Nothing }, flags: x.flags & 3, speed: x.speed, input: if x.kind == .Line && input_of(f, m, x.input, 56) { x.input } else { NONE }
+            parts, links: prog.Span { at: links, len: t.links.len().to_u32() - links }, acts
+        })
+    }
+    t.layers.push(states.Layer { states: prog.Span { at: first, len: all.len }, entry, any })
+}
+
+priv fn acts_of(f: File, a: Board, m: Machine, all: Span, mut k: Making, mut t: states.Table) -> prog.Span fails { Unfit } {
+    let from = t.acts.len().to_u32()
+    for i in all.at..all.at + all.len {
+        let x = f.acts[i]
+        let (does, what, value): (states.Do, u32, f32) = match x.type {
+            117 if input_of(f, m, x.what, 59) => (if x.value > 1 { .Flip } else { .Set }, x.what, x.value.to_f32())
+            118 if input_of(f, m, x.what, 56) => (.Set, x.what, f32.from_bits(x.value))
+            115 if input_of(f, m, x.what, 58) => (.Flip, x.what, 0.0)
+            126 if is_movable(f, a, x.what) => (if x.value != 0 { .Drag } else { .Bring }, index_in(mut k.grips, x.what), 0.0)
+            168 | 169 if is_event(f, a, x.what) => { quiet(f, a, x.what)?; (.Tell, index_in(mut k.events, x.what), 0.0) }
+            _ => continue
+        }
+        t.acts.push(states.Act { does, late: x.late, what, value })
+    }
+    prog.Span { at: from, len: t.acts.len().to_u32() - from }
+}
+
+/// What can be touched, from the front to the back. The artboard itself comes before everything, though it is behind it.
+priv fn touched(mut w: Work, f: File, a: Board, m: Machine, mut t: states.Table) fails { Unfit } {
+    let all = nodes_of(f, a) { n => n.class == .Shape }
+    let order = painted(w, f, a, all)?
+    order.push(a.nodes.at)
+    order.reverse()
+    for s in order {
+        let from = t.ears.len().to_u32()
+        for i in 0..m.listeners.len {
+            let x = f.listeners[m.listeners.at + i]
+            if x.hears == 0 || x.hears & 32 != 0 || x.target >= a.nodes.len { continue }
+            let target = a.nodes.at + x.target
+            if if s == a.nodes.at || target == a.nodes.at { s == target } else { is_in(f, s, target) && within_shape(f, s, target) } { t.ears.push(i) }
+        }
+        let len = t.ears.len().to_u32() - from
+        if len == 0 { continue }
+        t.targets.push(states.Target { solid: set_in(w, f, s, DRAW_FLAGS) & 8 != 0, ears: prog.Span { at: from, len } })
+        let words: Vec<u32> = [0]
+        if s == a.nodes.at {
+            let (wide, high) = (reg(mut w, f, s, BOARD_W), reg(mut w, f, s, BOARD_H))
+            let path = box(mut w, w.zero, w.zero, wide, high, [w.zero, w.zero, w.zero, w.zero])
+            words = [1, path, w.identity, w.one]
+        } else {
+            let parts: Vec<prog.Part> = []
+            parts_of(mut w, f, s, false, NONE, mut parts)?
+            for q in parts { for x in [q.path, q.mat, q.on] { words.push(x) } }
+        }
+        w.b.draw(prog.TOUCH, words)
+    }
+}
+/// A shape is one thing: what is in it has no listeners of its own, and neither do shapes in it.
+priv fn within_shape(f: File, s: u32, target: u32) -> bool {
+    let i = s
+    while i != target && i != NONE { i = f.nodes[i].up; if i != target && i != NONE && f.nodes[i].class == .Shape { return false } }
+    f.nodes[target].class != .Shape || s == target
+}
+
+/// All names as JSON, for the page.
+priv fn names_of(f: File, a: Board, m: Machine, events: Vec<u32>) -> Vec<u8> {
+    let o: Vec<u8> = []
+    put(mut o, "{\"name\":")
+    quote(mut o, f, m.name)
+    put(mut o, ",\"inputs\":[")
+    for i in 0..m.inputs.len { if i > 0 { o.push(',') }; quote(mut o, f, f.inputs[m.inputs.at + i].name) }
+    put(mut o, "],\"states\":[")
+    let first = true
+    for l in m.layers.at..m.layers.at + m.layers.len {
+        for s in f.layers[l].at..f.layers[l].at + f.layers[l].len {
+            if !first { o.push(',') }
+            first = false
+            match f.states[s].kind {
+                .Anim => if f.states[s].anim == NONE { put(mut o, "\"\"") } else { quote(mut o, f, f.anims[f.states[s].anim].name) }
+                .Entry => put(mut o, "\"entry\"")
+                .Any => put(mut o, "\"any\"")
+                .Exit => put(mut o, "\"exit\"")
+                _ => put(mut o, "\"blend\"")
+            }
+        }
+    }
+    put(mut o, "],\"events\":[")
+    for i in 0..events.len() {
+        if i > 0 { o.push(',') }
+        event_of(f, a.nodes.at + events[i], mut o)
+    }
+    put(mut o, "]}")
+    o
+}
+
+priv fn event_of(f: File, node: u32, mut o: Vec<u8>) {
+    put(mut o, "{\"eventName\":")
+    for x in f.tags { if x.node == node { quote(mut o, f, x.name); if f.nodes[node].type == 131 { put(mut o, ",\"url\":"); quote(mut o, f, x.text); put(mut o, ",\"target\":\"${match x.value { 1 => "_parent", 2 => "_self", 3 => "_top", _ => "_blank" }}\"") } } }
+    let first = true
+    for x in f.tags {
+        if f.nodes[x.node].up != node { continue }
+        put(mut o, if first { ",\"properties\":{" } else { "," })
+        first = false
+        quote(mut o, f, x.name)
+        o.push(':')
+        match f.nodes[x.node].type { 127 => { let v = f32.from_bits(x.value); put(mut o, "${if v.is_finite() { v } else { 0.0 }}") }, 129 => put(mut o, if x.value != 0 { "true" } else { "false" }), _ => quote(mut o, f, x.text) }
+    }
+    put(mut o, if first { "}" } else { "}}" })
+}
+
+priv fn put(mut o: Vec<u8>, s: str) { for i in 0..s.len() { o.push(s.byte(i)) } }
+priv fn quote(mut o: Vec<u8>, f: File, name: Span) {
+    o.push('"')
+    for i in name.at..name.at + name.len {
+        let c = f.names[i]
+        if c == '"' || c == '\\' { o.push('\\'); o.push(c) } else if c < 32 { o.push(' ') } else { o.push(c) }
+    }
+    o.push('"')
+}
