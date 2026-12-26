@@ -10,7 +10,7 @@ It was to be built if some 20 open files got visibly better, none worse, for at 
 - **Joined**: the outline of a stroke goes through the path booleans (`geom.merge`) in the `shapes` module, and is kept as long as the stroke lies still.
 - **Finer**: strokes are scanned at four times the detail in both directions and averaged. No booleans, so it says what there is to gain without their faults.
 
-Both applied to every stroke, which is the most that any rule for choosing strokes could reach.
+We applied both to every stroke. A rule that chooses only some strokes can't gain more than that.
 
 ## What it brings
 
@@ -26,8 +26,9 @@ better is closer to our own picture drawn up to eight times larger. Three files 
 Together they are 19 different files, most of them small icons and hairlines. The joined ones that get worse are `Echo_symbol-Black-Lottie`, `bridgecrew-perf6-deploy-51-404`
 and `Mobilo/G`, the finer one is `yofi.ai … label-1`, whose cause is unknown.
 
-The three joined ones had one cause in the booleans, fixed since: outlines that run along each other within a step of its grid kept crossing until the rounds ran out,
-and what was left had no clear inside. An edge that passes that near to a corner now goes through it. No file with Merge Paths had it: 316 open and 107 hold-out files look
+The three joined ones had one cause in the booleans, fixed since: some outlines run along each other so closely that they are within one step of the grid. These kept crossing until
+the maximum number of rounds was reached, and the result had no clear inside. Now an edge that passes so close to a corner goes through it. No file with Merge Paths had it: 316
+open and 107 hold-out files look
 the same before and after. (At 400 px `simplybook.it` seemed to lose nearly all of its picture. That was the comparison, which had lost its images.)
 
 ## What it costs

@@ -123,7 +123,7 @@ test.describe('without a browser', () => {
     const errors = (entry: string) => build(root, { entryPoints: [entry] }).then(() => [], ({ cause }: { cause: esbuild.BuildFailure }) => cause.errors.map(({ text, location }) => [text.slice(0, 40), location?.file]))
     expect(await errors('main.js')).toEqual([['Could not resolve "./gone.json"', 'main.js']])
     expect(await errors('broken.js')).toEqual([[expect.stringContaining('end of file'), 'broken.js']])
-    expect(await errors('both.js')).toEqual([['both.js imports line.json with "render=r', expect.any(String)]])
+    expect(await errors('both.js')).toEqual([['A page can only have one player. both.js', expect.any(String)]])
     for (const [entry, says] of [['main.js', /gone\.json/], ['broken.js', /end of file/], ['both.js', /both\.js imports the player/], ['both.html', /both\.js imports the player/]] as const) expect(() => bun(root, `entrypoints: ['./${entry}']`), entry).toThrow(says)
   })
 

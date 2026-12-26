@@ -28,7 +28,7 @@ Run `bun build.mjs`. You don't need a script in your page.
 
 `src` is relative to the page. If it starts with `/`, it is relative to the project or its `public` folder.
 
-The build chooses the lightest version of each animation that looks the same: CSS, a compiled file, or the full engine. It tells you what it chose. Most people don't need any option.
+[The build chooses the lightest version](../../vite#what-the-build-does) of each animation that looks the same: CSS, a compiled file, or the full engine. It tells you what it chose. Most people don't need any option.
 
 ## The development server
 
@@ -92,7 +92,7 @@ In an import, you choose the version yourself. [The README for esbuild](..#set-i
 
 ## Options
 
-`bloddie()` takes [the options of the Vite plugin](../../vite).
+`bloddie()` takes [the options of the Vite plugin](../../vite#options-of-the-plugin).
 
 ## What doesn't work
 
@@ -105,5 +105,5 @@ In an import, you choose the version yourself. [The README for esbuild](..#set-i
 - **One player for each page.** Don't combine `render=raster` or `render=canvas` with something that needs the full engine. The build stops if a page has both. CSS works with everything.
 - **File names** follow `naming`, and URLs follow `publicPath`.
 - **A server and its scripts** use the same file names if both builds have the same `publicPath`.
-- **Other plugins run twice.** The first time, this plugin reads your whole app to choose the player. It ignores what `onEnd` of the other plugins does then.
+- **Your other plugins run twice.** The first time, this plugin reads your whole app to choose the player. `onEnd` of the other plugins only runs once.
 - **Cache:** later builds use `node_modules/.cache/bloddie`. Keep that folder between builds on your CI server.

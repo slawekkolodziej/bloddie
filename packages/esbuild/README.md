@@ -41,13 +41,13 @@ You choose the version with the import:
 | Import | What you get |
 |---|---|
 | `./hero.json?bloddie&render=raster` | A compiled file and a small player. Start with this one. |
-| `./hero.json?bloddie&render=canvas` | The same for an even smaller player, which can't play all files. |
+| `./hero.json?bloddie&render=canvas` | A compiled file for [a smaller player](../vite#save-more-kilobytes-with-canvas). |
 | `./hero.json?bloddie&render=css` | CSS, without a player. Use it if no script controls the animation. |
 | `./hero.json?bloddie` | The full engine. |
 
 If a file can't be compiled, the build stops and tells you why. Remove `render=raster` then.
 
-`.lottie` files work, too. Add `&sound` if visitors should hear the animation, or `&theme=dark` for one of its themes.
+`.lottie` files work, too. Add `&sound` if visitors should hear the animation, or `&theme=dark` for one of its themes. Put them before `render`.
 
 ## React, Vue and Svelte
 
@@ -67,10 +67,10 @@ For TypeScript, add `/// <reference types="bloddie/types" />` to one of your sou
 
 ## Animations in HTML
 
-esbuild doesn't read HTML files. So `<bloddie-player src="./hero.json">` in a page stays as it is. Do one of these instead:
+esbuild doesn't read HTML files. So a `<bloddie-player>` tag in a page stays as it is. Do one of these instead:
 
 - **Put the animation there with a script**, as above.
-- **Write the HTML with a script on your server or in your build.** Then visitors see the first frame before any script runs. Build that script with `platform: 'node'`, and the script for browsers without it. Use the same `publicPath` in both builds. Then both use the same file names:
+- **Write the HTML with a script on your server or in your build.** Then visitors see a still, the picture of the first frame, before any script runs. Build that script with `platform: 'node'`, and the script for browsers without it. Use the same `publicPath` in both builds. Then both use the same file names:
 
 ```js
 // page.js, for the build with platform: 'node'
@@ -87,7 +87,7 @@ The script for browsers has to import the same animation, because only that impo
 
 ## Options
 
-`bloddie()` takes [the options of the Vite plugin](../vite). For example, `bloddie({ images: false })` doesn't make images smaller. The options `css` and `render` have no effect here, because they are for tags in HTML.
+`bloddie()` takes [the options of the Vite plugin](../vite#options-of-the-plugin). For example, `bloddie({ images: false })` doesn't make images smaller. The options `css` and `render` have no effect here, because they are for tags in HTML.
 
 ## Details
 
@@ -96,7 +96,7 @@ The script for browsers has to import the same animation, because only that impo
 - **`splitting: true`** is best if you have several entry points. Without it, each has a copy of the player's script.
 - **File names** follow `assetNames`, and URLs follow `publicPath`. Without `publicPath`, use `format: 'esm'`: then scripts find the files wherever they are. In other formats, the page has to be in the same folder as the files.
 - **Watch and serve** work. The build runs again when you change an animation. Images next to a JSON file are only read again when the JSON file or a script changes.
-- **Other plugins run twice** if an import is compiled. The first time, this plugin reads your whole app to choose the player. It ignores what `onEnd` of the other plugins does then.
+- **Your other plugins run twice** if an import is compiled. The first time, this plugin reads your whole app to choose the player. `onEnd` of the other plugins only runs once.
 - **Cache:** later builds use `node_modules/.cache/bloddie`. Keep that folder between builds on your CI server.
 
 ## Working on the plugin

@@ -52,7 +52,7 @@ export function fontFiles(fonts: Fonts | undefined, root: string): FontFile[] {
   for (const it of [path].flat()) {
     const at = resolve(root, it)
     const found = statSync(at, { throwIfNoEntry: false })
-    if (!found) throw new Error(`bloddie: there is no "${it}", which the option "fonts" names`)
+    if (!found) throw new Error(`bloddie: the option "fonts" names "${it}", but there is no such file or folder`)
     if (found.isDirectory()) walk(at)
     else add(at)
   }
@@ -218,11 +218,11 @@ export function systemFonts(all: Letters[], place: Place, how?: Saving): string 
   const free = all.some(({ system, strict }) => system && !strict)
   const { folder, config } = home(place, true)
   const names = [...new Set(used.flatMap(({ names }) => names))]
-  const ways = how === 'end' ? `let this build save the letters in the animation${names.length < 2 ? '' : 's'}, which it offers when it is done, or ` : how === 'build' ? 'run a build in a terminal, which offers to save the letters in the animation, or ' : ''
+  const ways = how === 'end' ? `let this build save the letters in the animation${names.length < 2 ? '' : 's'} (it asks at the end), or ` : how === 'build' ? 'run a build in a terminal and let it save the letters in the animation, or ' : ''
   return [
     ...(one ? [`${list(used[0]!.names)}: text in the system font "${used[0]!.font}" (${used[0]!.path}).`] : ['System fonts in animations:', ...used.map(({ font, path, names }) => `  "${font}" (${path}) in ${list(names)}`)]),
-    `A machine without ${one ? 'it' : 'one of them'}, CI for example, ${[free && 'gives the pages of such an animation the full engine instead', strict.length && `fails to build ${list(strict)}, because ${strict.length < 2 ? 'its import asks' : 'their imports ask'} for a compiled file`].filter(Boolean).join(', and ')}.`,
-    `To get the same result everywhere, ${ways}put a font file whose license allows it into ${folder}${config ? ' and name that in the config:' : '.'}`,
+    `Other computers, such as your CI server, may not have ${one ? 'this font' : 'these fonts'}. There, ${[free && 'the page gets the engine', strict.length && `the build of ${list(strict)} fails, because the import asks for a compiled file`].filter(Boolean).join(', and ')}.`,
+    `To get the same result everywhere, ${ways}put the font file into ${folder}, if its license allows that${config ? ', and add the folder to your config:' : '.'}`,
     ...(config ? [`  ${config}`] : []),
     ...(how === 'key' ? [`Or press g + enter to save ${one ? 'its' : 'their'} letters in ${list(names)}.`] : []),
   ].join('\n')
@@ -236,14 +236,14 @@ export function missingFonts(all: Letters[], place: Place): string | undefined {
   const { folder, paths, config } = home(place, allowed)
   const places = [paths.length && `in ${list(paths)}`, allowed && 'on this system'].filter(Boolean)
   const them = missing.length < 2 ? 'it' : 'them'
-  const at = (url?: string) => (url ? `, which the animation has at ${url}` : '')
+  const at = (url?: string) => (url ? ` (the animation links to ${url})` : '')
   const where = places.length ? `was found ${places.join(' or ')}` : 'is in or next to the animation'
   return [
     ...(missing.length < 2
-      ? [`${list(missing[0]!.names)}: text in the font "${missing[0]!.font}"${at(missing[0]!.url)}. No file for it ${where}, so only the full engine can show it.`]
-      : [`No file for these fonts ${where}, so only the full engine can show them:`, ...missing.map(({ font, url, names }) => `  "${font}" in ${list(names)}${at(url)}`)]),
-    `To have ${them} compiled, put the font file${missing.length < 2 ? '' : 's'} (TTF, OTF, WOFF or WOFF2) into ${folder}${config ? ' and name that in the config:' : '.'}`,
+      ? [`${list(missing[0]!.names)}: text in the font "${missing[0]!.font}"${at(missing[0]!.url)}. No file for it ${where}, so only the engine can show it.`]
+      : [`No file for these fonts ${where}, so only the engine can show them:`, ...missing.map(({ font, url, names }) => `  "${font}" in ${list(names)}${at(url)}`)]),
+    `To compile the text, put the font file${missing.length < 2 ? '' : 's'} (TTF, OTF, WOFF or WOFF2) into ${folder}${config ? ' and add the folder to your config:' : '.'}`,
     ...(config ? [`  ${config}`] : []),
-    allowed ? `Where the font is installed, a build says which file it is, and offers to save its letters in the animation.` : `Or "allowSystemFonts: true" in the option "fonts" takes ${them} from a system that has ${them}.`,
+    allowed ? `Or run the build on a computer that has the font. It then offers to save the letters in the animation.` : `Or set "allowSystemFonts: true" in the option "fonts" to use fonts that are installed on your computer.`,
   ].join('\n')
 }

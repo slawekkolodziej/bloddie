@@ -249,7 +249,7 @@ priv fn typeset(mut j: Job) -> Option<str> {
     if total > MOST_WORDS { return .Some("it has too much text that changes") }
     for k in 0..words.len() {
         if words[k].done { continue }
-        if words[k].index == model.NONE { return .Some("it has text that does not say in which font") }
+        if words[k].index == model.NONE { return .Some("it has text without the name of a font") }
         let index = words[k].index
         let f = j.anim.comp.fonts[index]
         let label = "it has text in the font \"${label_of(j, f)}\""

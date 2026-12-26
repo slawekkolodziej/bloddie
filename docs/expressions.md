@@ -1,29 +1,26 @@
 # Expressions
 
-After Effects expressions are JavaScript that bodymovin rewrites and puts into the `x` of a property. lottie-web
-runs them with `eval`. Bloddie has its own interpreter, `blood/expr`, in the module `expr.wasm`: a page's
-content security policy does not matter, and a file cannot reach anything but its own composition.
+After Effects expressions are JavaScript. Bodymovin, the plugin that exports Lottie files, rewrites them and puts them into the `x` of a
+property. lottie-web runs them with `eval`. Bloddie has its own interpreter, `blood/expr`, in the module `expr.wasm`. So the content security policy
+of a page doesn't matter, and a file can only reach its own composition.
 
-Only files with expressions load the module. Until it is there, and whenever an expression fails, the property
-keeps the value of its keyframes.
+Only files with expressions load the module. Until it has arrived, and whenever an expression fails, the property keeps the value of its keyframes.
 
 ## How it works
 
-1. `compile` turns each distinct source into bytecode once, on the first frame. Sources that do not compile are
-   left out.
-2. `eval` calls `settle` before it draws a layer list. That evaluates the expressions of the layers that show, and
-   of the parents, mattes and controls they read. Properties read other properties as they need them.
-3. Results go into the composition, in the place of the property's own value, so nothing that draws knows about
-   expressions. The first frame moves the values and keyframes from the file aside, for the expressions to read. A
-   property whose expression fails gets what those say.
+1. `compile` turns each different source into bytecode once, on the first frame. Sources that don't compile are left out.
+2. `eval` calls `settle` before it draws a layer list. This evaluates the expressions of the visible layers, and of the parents, mattes and controls
+   that they read. If a property reads another property, that one is evaluated when it is needed.
+3. Results go into the composition, in the place of the property's own value. So the drawing code knows nothing about expressions. The first frame moves
+   the values and keyframes of the file to another place, where the expressions can read them. A property whose expression fails gets its value from there.
 
 Each result is kept for its frame. An expression that read nothing that moves is never evaluated again.
 
-Values are 8 bytes. Lists, texts and scopes go to the end of shared pools, which are cut back after each
-evaluation, so there is no garbage collector and nothing is allocated once warm.
+Values are 8 bytes. Lists, texts and scopes are added to the end of shared pools. The pools are cut back after each evaluation. So there is no garbage
+collector, and nothing is allocated once the engine is warm.
 
-A class is a function that is called at once. Functions, classes and what `new` makes have their members in records, and a
-record may inherit from another. A text style is a list of its parts, and a method makes another list.
+A class is a function that is called at once. Functions, classes and what `new` creates keep their members in records, and a record can inherit from another
+one. A text style is a list of its parts, and each of its methods makes a new list.
 
 ## Limits
 
@@ -35,78 +32,81 @@ record may inherit from another. A text style is a list of its parts, and a meth
 | Nesting in the source | 100 |
 | Values, bytes of text, and lists in a frame | 64 K, 256 KB, 16 K |
 
-A script that hits one ends as if it had failed, and cannot catch that. When the steps are used up, the
-expressions that are left keep their keyframes in that frame.
+A script that reaches a limit ends as if it had failed, and can't catch this error. When the steps are used up, the remaining expressions keep their keyframes in
+that frame.
 
-## What it knows
+## What it supports
 
-- **Language**: that of After Effects' JavaScript engine: variables, functions and arrow functions with defaults and rest
-  parameters, closures, `this`, all operators, all loops, `switch`, `try`, `throw`, lists, records, getters and setters,
-  template strings, destructuring, spread, regular expressions, and classes with fields, static members and `extends`.
-  Besides that, the methods of `Math`, `Object`, strings, arrays and numbers that expressions use.
-- **Numbers as text**: `toLocaleString` with decimals, grouping, `percent` and six currencies. 22 languages have their
-  own marks; all others get a space and a comma, right for Russian, Czech or Swedish, but not for Arabic or Swiss German.
-  Without a language it is English, wherever it runs. Other currencies fail.
-- **Objects**: what lottie-web's interfaces have (compositions, layers, transforms, effects, masks, texts, shape
-  groups and paths), by name, number, match name or member. Besides those: `sourceRectAtTime`, `key`, `nearestKey`,
-  `smooth`, `loopIn` and `loopOut` with their durations, `wiggle`, `noise`, `toComp` and its relatives, `createPath`,
-  and `marker`: a file has the markers of its main composition with their time, comment and duration, and none of layers.
-- **Text styles**: `sourceText.style`, `createStyle` and `getStyleAt`, their setters and what they can be asked. What an
-  expression on a text comes to is drawn: size, font, colors, fill and stroke, tracking, leading, baseline, capitals,
-  justification and direction. A font that only an expression names (`setFont('Lato-Bold')`) is looked for like any other.
-- **Not supported**: a style for some characters of a text, since a Lottie text has one for all; what Lottie has no place for
-  (faux bold, ligatures and the like) does nothing. Functions made in a loop share its variable. `Date`, `JSON`, `Map`, `Set`,
-  `Intl`, tagged templates, generators, `async`, labels, looking behind, named groups and backreferences in regular
-  expressions, `eval` of anything but a chain of members, layers in 3D (`toComp` and the like
-  ignore depth), and one value per character (`textIndex` is always 1). The colors of a gradient cannot have an
-  expression in After Effects either; its points can.
+- **Language:** the language of After Effects' JavaScript engine:
+  - variables, functions and arrow functions with defaults and rest parameters, closures, `this`,
+  - all operators, all loops, `switch`, `try`, `throw`,
+  - lists, records, getters and setters, template strings, destructuring, spread, regular expressions,
+  - classes with fields, static members and `extends`,
+  - the methods of `Math`, `Object`, strings, arrays and numbers that expressions use.
+- **Numbers as text:** `toLocaleString` with decimals, grouping, `percent` and six currencies. 22 languages have their own marks. All others get a space and a
+  comma. This is right for Russian, Czech or Swedish, but not for Arabic or Swiss German. Without a language it is English, on every computer. Other currencies fail.
+- **Objects:** everything in the interfaces of lottie-web, by name, number, match name or member: compositions, layers, transforms, effects, masks, texts, shape groups
+  and paths. In addition: `sourceRectAtTime`, `key`, `nearestKey`, `smooth`, `loopIn` and `loopOut` with their durations, `wiggle`, `noise`, `toComp` and its
+  relatives, `createPath`, and `marker`. A file has the markers of its main composition with their time, comment and duration. It has no markers of layers.
+- **Text styles:** `sourceText.style`, `createStyle` and `getStyleAt`, their setters and getters. Bloddie draws the result of an expression on a text: size, font, colors, fill
+  and stroke, tracking, leading, baseline, capitals, justification and direction. If only an expression names a font (`setFont('Lato-Bold')`), Bloddie looks for it like for any
+  other.
 
-## What bodymovin writes
+### Not supported
 
-The panel parses expressions with esprima 4 and prints them with escodegen. It translates nothing for older browsers,
-but it rewrites, and not everywhere:
+- A style for some characters of a text, because a Lottie text has one style for all.
+- Styles that Lottie has no place for, such as faux bold and ligatures. They have no effect.
+- A new variable for each round of a loop: functions that are created in a loop share its variable.
+- `Date`, `JSON`, `Map`, `Set`, `Intl`, tagged templates, generators, `async` and labels.
+- In regular expressions: lookbehind, named groups and backreferences.
+- `eval` of anything except a chain of members.
+- Layers in 3D: `toComp` and its relatives ignore depth.
+- One value per character: `textIndex` is always 1.
+- Expressions on the colors of a gradient. After Effects doesn't allow them either. The points of a gradient can have one.
 
-- `a + b` becomes `$bm_sum(a, b)` and so on, but not in the body of a `for...of`, in classes, in arrow functions with a block,
-  in templates or in arguments of calls. `'use javascript'` in the source turns this off.
-- The last statement is assigned to `$bm_rt`, but not if it is a template, a `new` object, an arrow function or a loop.
-  lottie-web throws then. After Effects and Bloddie take the value of the last statement that ran.
-- Every `.name` and `'name'` becomes `_name`, meant for layers, also in `people[0].name`, but not in templates. So the two
-  are the same name here. In lottie-web such records come apart.
-- What is newer than ES2017 (`?.`, `??`, class fields, `{...record}`, `catch` without a name) makes it leave the expression out
-  of the file without a word. No player can show it then.
-- Texts that expressions make are drawn with the glyphs that some layer of the file happens to use.
+## What Bodymovin writes
 
-In 894 public files with expressions on GitHub that we found in 2026-12, seven use `const` or `let`, one arrow functions and
-six text styles, five of which only read them. The rest is ES5. The 813 that were new to us have 12,262 expressions. At eight
-frames of each file, 390 of them differ from lottie-web: random numbers, the differences below, and sliders in a list, which it
-turns into `[object Object]`. 526 have no value, nearly all because they name a layer or an effect that is not in the file.
+The Bodymovin panel parses expressions with esprima 4 and prints them with escodegen. It translates nothing for older browsers. But it rewrites some things, and not
+everywhere:
 
-## Not as in lottie-web
+- `a + b` becomes `$bm_sum(a, b)`, and other operators change in the same way. This doesn't happen in the body of a `for...of`, in classes, in arrow functions with a block, in
+  templates or in arguments of calls. `'use javascript'` in the source turns it off.
+- The last statement is assigned to `$bm_rt`. This doesn't happen if it is a template, a `new` object, an arrow function or a loop. lottie-web throws then. After Effects and Bloddie
+  take the value of the last statement that ran.
+- Every `.name` and `'name'` becomes `_name`. This is meant for layers, but it also happens in `people[0].name`. It doesn't happen in templates. So in Bloddie both names mean the
+  same. In lottie-web, such records don't work, because the two names are different.
+- If an expression has something newer than ES2017 (`?.`, `??`, class fields, `{...record}`, `catch` without a name), the panel leaves it out of the file without a message. Then no
+  player can show it.
+- Texts that expressions create can only use the glyphs that some layer of the file uses.
 
-- **Random values repeat.** `random`, `gaussRandom`, `wiggle` and `noise` depend on the frame, the property and the seed.
-  The same frame always looks the same, whatever was shown before. lottie-web throws the dice at every evaluation.
-- **`wiggle` is that of After Effects**: smooth, as often as asked, and within the amount. lottie-web ignores the
-  frequency and adds up five random steps for each second so far, all new in every frame: a jitter that grows with time.
-- `velocityAtTime`, `pointOnPath` and eased values are exact where lottie-web interpolates in tables.
-- A layer that turns along its path follows the keyframes of its position, as in lottie-web, also when an expression
-  moves it.
-- An undeclared variable can be assigned, and `thisComp.duration` is known, as in After Effects. In lottie-web both
-  throw, so there a file may show its bare keyframes where After Effects and Bloddie move.
-- `sourceRectAtTime` of a text is the box around what its lines paint, broken where they are drawn broken, as in After
-  Effects. In fonts that only the page has it is a guess until the page has drawn the text, which takes one more render.
-  lottie-web answers the height of whole lines there, painted or not. Solids, images and precompositions answer their
-  size, where lottie-web answers 100 by 100.
-- Between two keyframes of a layer's `orientation` it turns the shortest way, as in After Effects, and as eased as the
-  keyframes are. lottie-web turns the same way, but at a steady speed.
-- An expression that comes to the very text in the file shows it. lottie-web then keeps the text of the frame before, or none.
-- `hexToRgb`, `${thisLayer.name}` and `sourceText.style` with more than a color are known here.
-- Of a text style lottie-web only knows `fillColor`. Expressions with more fail there, and it shows the text of the file.
+In 2026-12 we found 894 public files with expressions on GitHub. Seven use `const` or `let`, one uses arrow functions, and six use text styles, five of which only read them. The rest is
+ES5. The 813 files that were new to us have 12,262 expressions. We compared eight frames of each file with lottie-web:
+
+- 390 expressions differ. The reasons are random numbers, the differences below, and sliders in a list, which lottie-web turns into `[object Object]`.
+- 526 have no value. Nearly all of them name a layer or an effect that is not in the file.
+
+## Differences from lottie-web
+
+- **Random values repeat.** `random`, `gaussRandom`, `wiggle` and `noise` depend on the frame, the property and the seed. So the same frame always looks the same, no matter what was shown
+  before. lottie-web takes new random numbers at every evaluation.
+- **`wiggle` works as in After Effects:** it is smooth, has the frequency that you ask for, and stays within the amount. lottie-web ignores the frequency. For each second so far it adds up
+  five random steps, and all of them are new in every frame. The result is a jitter that grows with time.
+- `velocityAtTime`, `pointOnPath` and eased values are exact. lottie-web interpolates them in tables.
+- A layer that turns along its path follows the keyframes of its position, also when an expression moves it. lottie-web does the same.
+- You can assign to an undeclared variable, and `thisComp.duration` has a value, as in After Effects. In lottie-web both throw. There, a file may only show its keyframes where After Effects
+  and Bloddie move.
+- `sourceRectAtTime` of a text is the box around what its lines paint, with the line breaks that are drawn, as in After Effects. For fonts that only the page has, it is a guess until the
+  page has drawn the text. That takes one more render. lottie-web returns the height of whole lines, painted or not. For solids, images and precompositions, Bloddie returns their size, and
+  lottie-web returns 100 by 100.
+- Between two keyframes of a layer's `orientation`, it turns the shortest way, with the easing of the keyframes, as in After Effects. lottie-web turns the same way, but at a constant speed.
+- An expression can return exactly the text that is in the file. Bloddie then shows this text. lottie-web keeps the text of the previous frame, or shows none.
+- Bloddie knows `hexToRgb`, `${thisLayer.name}`, and `sourceText.style` with more than a color.
+- Of a text style, lottie-web only knows `fillColor`. Expressions with more than that fail there, and it shows the text of the file.
 - A number becomes text with at most 15 digits, so `0.1 + 0.2` is `0.3`.
 
 ## Checking it
 
-`cli expressions FILE FRAME` prints what every expression of a file comes to. `blood/expr/random_tests.blood` runs
-programs nobody would write, and `corpus_tests.blood` compiles those of every file in the corpus.
-
-`pnpm visual expression --all` draws them next to lottie-web, their only judge: Skottie ignores expressions. The 26 animations of
-[packages/visual/made](../packages/visual/README.md#animations-of-our-own) are written the way designers write them today.
+- `cli expressions FILE FRAME` prints the result of every expression in a file.
+- `blood/expr/random_tests.blood` runs programs that nobody would write. `corpus_tests.blood` compiles the expressions of every file in the corpus.
+- `pnpm visual expression --all` draws the files next to lottie-web. It is the only judge, because Skottie ignores expressions.
+- The 26 animations of [packages/visual/made](../packages/visual/README.md#animations-of-our-own) are written the way designers write them today.

@@ -14,7 +14,7 @@ import { APP, ELEMENT, type Pages, type Shared } from './plugin.ts'
  */
 const PLACE = /https:\/\/bloddie\.invalid\/(\d+);/g
 const LIST = /<template data-bloddie-files>([^]*?)<\/template>/
-const LATER = 'the server of Bun makes a page before it knows what the scripts say'
+const LATER = 'the server of Bun only does that for render="css"'
 
 const TYPES: Record<string, string> = { json: 'application/json', lottie: 'application/zip', svg: 'image/svg+xml', webp: 'image/webp', avif: 'image/avif', png: 'image/png', jpeg: 'image/jpeg' }
 /** Nobody waits for a download from their own machine. */

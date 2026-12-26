@@ -34,7 +34,7 @@ pub fn letters(h: u64, src: [u8]) -> i32 {
                 least = casts[next].c + 1
             }
         }
-        match move with_chars(src, all) { .Some(json) => { j.out = move json; j.out.len().to_i32() }, .None => unfit(mut j, "its list of letters is not one") }
+        match move with_chars(src, all) { .Some(json) => { j.out = move json; j.out.len().to_i32() }, .None => unfit(mut j, "the letters in it are broken") }
     }
 }
 

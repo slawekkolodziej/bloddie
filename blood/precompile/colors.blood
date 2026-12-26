@@ -98,7 +98,7 @@ pub fn colors_left(l: dlist.List) -> Option<str> {
         let .Pop { fx, .. } = op else { continue }
         for k in fx.at..fx.at + fx.len {
             let .Recolor { kind, m } = l.fx[k] else { continue }
-            return .Some(if fade_of(kind, nums_at(l, m)) < 0.0 { "it has an effect that makes opacity of colors" } else { "it has an effect that keeps changing the colors of an image" })
+            return .Some(if fade_of(kind, nums_at(l, m)) < 0.0 { "it has an effect that turns colors into transparency" } else { "it has an effect that keeps changing the colors of an image" })
         }
     }
     .None
