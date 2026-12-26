@@ -28,7 +28,9 @@ export const INK = '#0b0a0a', RED = '#ea2a44', DARK = '#a3142b', BONE = '#f4ece3
 const round = (n: number) => Math.round(n * 100) / 100 + 0
 const list = (v: Value) => (Array.isArray(v) ? v.map(round) : round(v))
 const many = (v: Value) => (Array.isArray(v) ? v : [v]).map(round)
-const fine = (v: Value) => (Array.isArray(v) ? v : [v]).map((n) => Math.round(n * 1e4) / 1e4)
+const fine = (v: Value) => (Array.isArray(v) ? v : [v]).map((n) => Math.round(n * 1e5) / 1e5)
+/** Seconds have to be rounded, and a moment too early is the end of what comes before. So it is this part of a frame late. */
+const SAFE = 0.002
 const isKeys = (v: Moving | Key<string>[]): v is Key[] => Array.isArray(v) && Array.isArray(v[0])
 const color = (hex: string) => [1, 3, 5].map((i) => Math.round((parseInt(hex.slice(i, i + 2), 16) / 255) * 1000) / 1000)
 
@@ -208,7 +210,7 @@ function layersOf(layers: Layer[], frames: number, who: string, fps: number) {
   return all.map((it, i) => ({
     ddd: 0, ty: it.shows ? 0 : it.of?.length ? 4 : 3, ind: i + 1, nm: it.name, sr: 1, ...(it.in && { parent: index.get(it.in) ?? fail(it.in) }),
     ks: transform(it), ip: it.from ?? 0, op: it.to ?? frames, st: 0, bm: 0, ...(it.of?.length && { shapes: [...it.of].reverse() }),
-    ...(it.shows && { refId: it.shows.asset.id, w: it.shows.asset.size[0], h: it.shows.asset.size[1], tm: property(it.shows.time.map(([t, frame, by]): Key => [t, (frame as number) / fps, by]), 4) }),
+    ...(it.shows && { refId: it.shows.asset.id, w: it.shows.asset.size[0], h: it.shows.asset.size[1], tm: property(it.shows.time.map(([t, frame, by]): Key => [t, ((frame as number) + SAFE) / fps, by]), 4) }),
   }))
 }
 function voice({ file, from, to, notes }: Voice, ind: number, fps: number) {
