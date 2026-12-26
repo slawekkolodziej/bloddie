@@ -35,6 +35,7 @@ async function real(): Promise<Core> {
 /** What a canvas keeps of `putImageData`. */
 class FakeCanvas {
   pixels = new Uint32Array(1)
+  cpu: boolean[] = []
   #width = 1
   #height = 1
   get width() { return this.#width }
@@ -46,7 +47,8 @@ class FakeCanvas {
     this.#height = height
     this.pixels = new Uint32Array(width * height)
   }
-  getContext() {
+  getContext(_type: string, options: { willReadFrequently: boolean }) {
+    this.cpu.push(options.willReadFrequently)
     return {
       putImageData: ({ data, width }: ImageData, _x: number, _y: number, x: number, y: number, w: number, h: number) => {
         const from = new Uint32Array(data.buffer, data.byteOffset, data.length >> 2)
@@ -70,13 +72,15 @@ export interface Seen {
   flashes: number
   /** Frames that were drawn ahead. */
   prepared: number
+  /** For each time that a canvas was asked for a context, whether that was one for the processor. */
+  cpu: boolean[][]
 }
 
 const hash = (pixels: Uint32Array) => pixels.reduce((sum, pixel) => Math.imul(sum ^ pixel, 0x01000193), pixels.length)
 
 /** Runs what `steps` has for a refresh between that and the one before. `cost`: milliseconds of drawing one frame of one. */
-export async function run(ahead: boolean, refreshes: number, steps: Map<number, Step[]>, { create = real, cost = (_id: number, _pixels: number): number => 0 } = {}): Promise<Seen> {
-  const { Animation, Clock, Stage } = parts
+export async function run(ahead: boolean, refreshes: number, steps: Map<number, Step[]>, { create = real, cost = (_id: number, _pixels: number): number => 0, worker = parts } = {}): Promise<Seen> {
+  const { Animation, Clock, Stage } = worker
   const names = ['self', 'postMessage', 'requestAnimationFrame', 'performance', 'ImageData', 'createImageBitmap'] as const
   const before = names.map((name) => Object.getOwnPropertyDescriptor(globalThis, name))
   const { passed } = Clock.prototype
@@ -85,7 +89,7 @@ export async function run(ahead: boolean, refreshes: number, steps: Map<number, 
   let next: ((time: number) => void) | undefined
   let events: FromWorker[] = []
   const canvases: FakeCanvas[] = []
-  const seen: Seen = { canvases: [], last: [], events: [], sizes: [], flashes: 0, prepared: 0 }
+  const seen: Seen = { canvases: [], last: [], events: [], sizes: [], flashes: 0, prepared: 0, cpu: [] }
   const filled = new Set<number>()
   const self: { onmessage?: (event: { data: ToWorker[] }) => void } = {}
   const values = {
@@ -143,6 +147,7 @@ export async function run(ahead: boolean, refreshes: number, steps: Map<number, 
       events = []
     }
     seen.last = canvases.map((it) => it.pixels)
+    seen.cpu = canvases.map((it) => it.cpu)
     return seen
   } finally {
     names.forEach((name, i) => (before[i] ? Object.defineProperty(globalThis, name, before[i]!) : delete (globalThis as any)[name]))

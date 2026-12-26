@@ -301,6 +301,45 @@ are a little softer, at 0.5 everything is.
 Looked at and left out, since it would gain 1 to 2% for more than a kilobyte each: the first and last pixel of each row of a layer,
 to skip what is empty (blending layers is 3.7% of all time, clearing them 1.3%), and mattes with one byte per pixel (2.5%).
 
+## In Safari
+
+Safari 27.0.1 on the same Mac, 2026-12-26. After each frame WebKit copies the whole canvas twice while the worker waits
+(`OffscreenCanvas::commitToPlaceholderCanvas`, version 7625), in ordinary memory if it is a CPU canvas (`willReadFrequently`) and in
+memory of the GPU if it is the default kind. Which is better depends on the size.
+
+Large canvases, 5 seconds of each after the first 2.5, one run: frames per second, and in brackets how many of them stood longer or
+shorter than the one before. The worker's time is what our code takes, without what the browser does afterwards:
+
+| Display | File | Drawn at | CPU canvas, limit of 2 megapixels | CPU canvas, all | Worker, ms | Default canvas, all | Worker, ms |
+|---|---|---|---|---|---|---|---|
+| external, 75 Hz | `templafy` | 2560x2560 | 70 (13%) | 33 (49%) | 1.9 | 74 (1%) | 4.8 |
+| | `arc` | 2560x1752 | 73 (6%) | 49 (54%) | 1.7 | 75 (0%) | 4.8 |
+| | `truemeds` | 2560x1621 | 68 (17%) | 63 (35%) | 6.7 | 73 (5%) | 7.6 |
+| built in, 60 Hz | `templafy` | 2880x2880 | 57 (9%) | 55 (17%) | 2.1 | 60 (0%) | 5.9 |
+| | `arc` | 3481x2383 | 57 (10%) | 53 (25%) | 2.9 | 60 (0%) | 6.7 |
+
+- `truemeds` on the built-in display says nothing about the default kind: a rule that was tried in the same build and is gone had
+  made it smaller.
+- A few percent of difference mean nothing here. The page sorted frames into refreshes at a fixed moment, and where the worker drew
+  close to that, it saw two in one refresh and none in the next.
+
+Small ones, `448494c` against `12ac069`, built-in display at 60 Hz, 3.8 seconds of each, means of two runs. "Held up" is how long the
+worker waits for the browser after its own work, for all canvases together:
+
+| Scene | CPU canvas: worker, ms | held up, ms | Default canvas: worker, ms | held up, ms |
+|---|---|---|---|---|
+| 40 of 120x120 | 3.0 | 6.1 | 2.8 | 13.3 |
+| 40 of 120x120, compiled for the browser's canvas | 0.8 | 9.1 | 1.0 | 16.5 |
+| `templafy`, 1200x1200 | 0.6 | 1.6 | 2.7 | 1.5 |
+| `arc`, 1200x821 | 0.8 | 1.3 | 3.0 | 1.4 |
+
+- With CPU canvases all of them had 60 frames a second. With default ones the 40 compiled ones drew only 25 to 30 in a half second,
+  and the 40 others were close to the end of a refresh.
+- So the default kind is for more than 2 megapixels. Between 1.4 and 4 megapixels the two were not compared.
+- An iPhone does not get beyond 2 megapixels, and was only measured with CPU canvases.
+- WebKit's source has nothing else against the default kind on Apple's systems: no smaller limits on iOS, 5000 canvases of a page
+  may be of that kind and more get ordinary memory, and when the GPU process is lost both kinds lose their pixels.
+
 ## On a phone
 
 `packages/demo/phone.ts` puts a page into a folder that measures the players on a real phone. Elsewhere "phone" means a
