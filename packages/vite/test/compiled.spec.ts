@@ -509,6 +509,50 @@ Object.assign(HARD, {
   },
 })
 
+const ease = { i: { x: [0.7], y: [1] }, o: { x: [0.3], y: [0] } }
+const grows = (from: number, to: number) => ({ a: 1, k: [{ t: 0, s: [from], ...ease }, { t: 9, s: [to] }] })
+const way = (c: boolean, ...v: number[][]) => ({ ty: 'sh', ks: { a: 0, k: { c, v, i: v.map(() => [0, 0]), o: v.map(() => [0, 0]) } } })
+const trim = (s: object, e: object) => ({ ty: 'tm', m: 1, o: { a: 0, k: 0 }, s, e })
+const pen = (w: number, lc = 1, lj = 1) => ({ ty: 'st', lc, lj, ml: 10, w: { a: 0, k: w }, c: { a: 0, k: [0, 0, 1] }, o: { a: 0, k: 100 } })
+const still = (k: unknown) => ({ a: 0, k })
+const inside = (it: object[], tr: object = {}) => ({ ty: 'gr', it: [...it, { ty: 'tr', ...tr }] })
+const effect = (ty: number, mn: string, all: unknown[]) => ({ ef: [{ ty, mn, ef: all.map((k) => ({ v: typeof k === 'object' && 'a' in k! ? k : { a: 0, k } })) }] })
+const moves = { p: { a: 1, k: [{ t: 0, s: [-30, 0], ...ease }, { t: 9, s: [30, 0] }] } }
+const brush = (end: object) => ({
+  ...effect(22, 'ADBE Stroke', [1, 0, 1, [1, 1, 1, 1], 9, 0.75, 1, 0, end, 15, 3]),
+  hasMask: true,
+  masksProperties: [{ mode: 'n', inv: false, o: still(100), pt: { a: 0, k: { c: false, v: [[10, 80], [50, 10], [90, 80]], i: [[0, 0], [-30, 0], [0, 0]], o: [[0, 0], [30, 0], [0, 0]] } } }],
+})
+Object.assign(HARD, {
+  'a matte plays the composition of what it cuts at another time': {
+    assets: [{ id: 'a', layers: [shape(moves, [square(40, [1, 0, 0])], { op: 99 })] }],
+    layers: [
+      { ty: 0, refId: 'a', w: 100, h: 100, ip: 0, op: 10, st: -4, ks: {}, td: 1 },
+      { ty: 0, refId: 'a', w: 100, h: 100, ip: 0, op: 10, st: 0, ks: {}, tt: 1 },
+    ],
+  },
+  'a path that is flat is trimmed too': { layers: [shape({}, [inside([inside([way(false, [10, 10], [90, 90])], { p: still([0, 50]), s: still([100, 0]) }), trim(still(0), grows(10, 60)), pen(12)])])] },
+  'a path swings back before it moves': {
+    layers: [shape({}, [inside([{ ty: 'sh', ks: { a: 1, k: [0, 9].map((t, i) => ({ t, s: [{ c: true, v: [[30, 30], [50 + i * 30, 30], [50 + i * 30, 70], [30, 70]], i: Array(4).fill([0, 0]), o: Array(4).fill([0, 0]) }], i: { x: 0.7, y: 1 }, o: { x: 0.3, y: -0.9 } })) } }, { ty: 'fl', c: still([1, 0, 0]), o: still(100) }])])],
+  },
+  'a trim that leaves everything is around one that does not': { layers: [shape({}, [inside([inside([way(false, [10, 20], [90, 20], [90, 80]), trim(still(0), grows(0, 100))]), trim(still(0), still(100)), pen(9)])])] },
+  'a closed path that a trim leaves whole has all its corners': { layers: [shape({}, [inside([way(true, [50, 20], [80, 75], [20, 75]), trim(still(0), { a: 1, k: [{ t: 0, s: [50], ...ease }, { t: 3, s: [100] }] }), pen(16)])])] },
+  'a dot is at the very end of a line': { layers: [shape({}, [inside([way(false, [20.013, 20.017], [80.029, 70.031]), trim(still(99.99), still(100)), pen(20, 2)])])] },
+  'corners that are next to each other stay two': { layers: [shape(moves, [inside([way(false, [30, 80], [50, 20], [50.002, 20], [70, 80]), pen(12)])])] },
+  'a blur repeats the edge': { layers: [{ ty: 1, ip: 0, op: 10, st: 0, ks: moves, sw: 60, sh: 60, sc: '#00ff00', ...effect(29, 'ADBE Gaussian Blur 2', [20, 1, 1]) }] },
+  'a blur repeats the edge of what a matte leaves': {
+    assets: [{ id: 'a', layers: [{ ...shape({}, [square(40, [0, 0, 0])]), td: 1 }, { ...shape({}, [square(80, [1, 0, 0])]), tt: 1 }] }],
+    layers: [{ ty: 0, refId: 'a', w: 100, h: 100, ip: 0, op: 10, st: 0, ks: moves, ...effect(29, 'ADBE Gaussian Blur 2', [20, 1, 1]) }],
+  },
+  'a blur goes one way': { layers: [shape(moves, [square(40, [1, 0, 0])], effect(29, 'ADBE Gaussian Blur 2', [30, 2, 0]))] },
+  'a color is mixed with what is below its layer': { layers: [shape(moves, [square(60, [0, 1, 0], 1), square(20, [1, 1, 0])]), shape({}, [square(40, [1, 0, 0])])] },
+  'a color is mixed with what is below its layer once that has faded in': {
+    layers: [shape({ o: { a: 1, k: [{ t: 0, s: [0], ...ease }, { t: 4, s: [100] }] } }, [square(60, [0, 1, 0], 1), square(20, [1, 1, 0])]), shape({}, [square(40, [1, 0, 0])])],
+  },
+  'what begins right after the first frame is not in the first frame': { layers: [shape({ o: { a: 1, k: [{ t: 0.007, s: [0], h: 1 }, { t: 0.007, s: [100] }] } }, [square(60, [1, 0, 0])]), shape({}, [square(20, [0, 0, 1])])] },
+  'a brush shows more and more, and nothing before it begins': { layers: [shape({}, [square(90, [1, 0, 0])], brush({ a: 1, k: [{ t: 0.003, s: [0], ...ease }, { t: 9, s: [100] }] })), shape({}, [square(10, [0, 0, 1])])] },
+})
+
 test('what is hard to compile looks as in the engine', async ({ browserName }) => {
   test.skip(browserName !== 'chromium', 'no browser takes part')
   // Each draws a hundred moments twice, which takes about a second.
@@ -518,6 +562,8 @@ test('what is hard to compile looks as in the engine', async ({ browserName }) =
     expect.soft(made.filmProblem, name).toBeUndefined()
     expect.soft(made.film?.facts.off, name).toBeLessThanOrEqual(1)
   }
+  // A line that grows, and not the outline of it at every moment.
+  expect(all.find(({ name }) => name.startsWith('a brush'))!.made.film!.data.length).toBeLessThan(700)
   const noise = shape({}, [square(50, [1, 0, 0])], { ef: [{ ty: 5, mn: 'ADBE Fractal Noise', ef: [{ v: { a: 0, k: 1 } }] }] })
   const { filmProblem } = await convert(Buffer.from(JSON.stringify({ w: 100, h: 100, fr: 30, ip: 0, op: 10, layers: [noise] })), { film: true })
   expect(filmProblem).toBe('it has a rare effect, which only the engine knows')

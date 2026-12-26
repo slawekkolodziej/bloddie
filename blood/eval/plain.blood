@@ -173,6 +173,20 @@ priv fn note_pen(mut out: dlist.List, from: u64, pen: geom.Pen, offset: f32, pat
     close_note(mut out, from, at)
 }
 
+priv fn single(p: geom.Path) -> bool {
+    let n: u32 = 0
+    for v in p.verbs { if v == .Move { n += 1 } }
+    n == 1
+}
+
+/// Makes the fill that was added last a line, of which there is so much of its length `long`.
+priv fn plain_brush(mut ev: Evaluator, pen: geom.Pen, part: (f32, f32), long: f32, mut out: dlist.List) {
+    let at = out.ops.len() - 1
+    ev.pattern.clear()
+    note_pen(mut out, at, pen, 0.0, ev.pattern)
+    note(mut out, at, [dlist.NOTE_TRIM, part.0 * long, (part.1 - part.0) * long, long, long])
+}
+
 priv fn plain_fill(mut ev: Evaluator, comp: model.Comp, d: Draw, own: geom.Mat, t: f32, rule: model.FillRule, p: dlist.Paint, blend: u8, mut out: dlist.List) {
     let from = mark(out)
     let at = d.uses.at.to_u64()

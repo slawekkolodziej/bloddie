@@ -265,7 +265,8 @@ priv fn draw(mut p: Player, m: geom.Mat, alpha: f32) -> geom.Rect {
     if a < FAINT || (flags & 16 != 0 && scale < 1e-6) { return geom.NOWHERE }
     let (path, bounds) = if flags & 16 != 0 {
         trace(mut p, id, flags, 0.1 / scale)
-        if p.outline.is_empty() { return geom.NOWHERE }
+        // What cuts away all around it does so without a line too.
+        if p.outline.is_empty() && !(blend is .DstIn) { return geom.NOWHERE }
         let (verbs, pts) = (p.list.path.verbs.len(), p.list.path.pts.len())
         p.list.path.append(p.outline, m)
         ref_from(p.list, verbs, pts)

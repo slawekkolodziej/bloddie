@@ -410,6 +410,10 @@ export function read(bytes: Uint8Array<ArrayBuffer>, pictures: Pictures = []): S
       } else if (pen()) {
         c.strokeStyle = ink()
         c.stroke(p())
+      } else if (blend == 'destination-in') {
+        // What cuts away all around it does so without a line too.
+        c.resetTransform()
+        c.clearRect(0, 0, c.canvas.width, c.canvas.height)
       }
     }
   }
