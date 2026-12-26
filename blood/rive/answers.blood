@@ -113,7 +113,7 @@ priv fn index_in(mut all: Vec<u32>, x: u32) -> u32 {
 }
 
 priv fn is_event(f: File, a: Board, node: u32) -> bool { node < a.nodes.len && f.nodes[a.nodes.at + node].type is 128 | 131 | 407 }
-priv fn quiet(f: File, a: Board, node: u32) fails { Unfit } { if f.nodes[a.nodes.at + node].type == 407 { fail Unfit { reason: "it plays a sound, which Bloddie cannot do yet" } } }
+priv fn quiet(f: File, a: Board, node: u32) fails { Unfit } { if f.nodes[a.nodes.at + node].type == 407 { fail Unfit { reason: "it plays a sound, which Bloddie can't do yet" } } }
 
 /// An input that is there and of this type.
 priv fn input_of(f: File, m: Machine, i: u32, type: u32) -> bool { i < m.inputs.len && f.inputs[m.inputs.at + i].type == type }

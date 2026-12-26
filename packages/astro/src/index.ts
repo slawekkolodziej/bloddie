@@ -119,7 +119,7 @@ export default function bloddie(given: BloddieOptions = {}): AstroIntegration {
         say = (text) => logger.info(text)
         if (done.security.csp && options.css !== false) {
           options.css = false
-          logger.info('No animation becomes CSS by itself: the Content-Security-Policy of Astro forbids its styles.')
+          logger.info('Animations don\'t become CSS by themselves here, because the Content-Security-Policy of Astro blocks their styles.')
         }
       },
 
@@ -127,7 +127,7 @@ export default function bloddie(given: BloddieOptions = {}): AstroIntegration {
         const seen = await finish({ config, root, folder: fileURLToPath(dir), player, app, rivApp, said, choices: all, warn })
         for (const [path, it, no, ...more] of told) {
           if (no !== ASK) all.tell(path, it, no, ...more)
-          else if (!seen.has(path)) all.tell(path, it, 'no finished page has it. For islands and pages rendered on demand, "&render=css" in the import makes it CSS')
+          else if (!seen.has(path)) all.tell(path, it, 'no prerendered page uses it. For islands and pages on demand, add "&render=css" to the import')
         }
         const lines = all.report('end')
         if (lines.length) logger.info(['Animations:', ...lines].join('\n  '))

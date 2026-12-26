@@ -171,7 +171,7 @@ pub fn Work.brought(mut w: Work, f: File, node: u32, m: u32) -> u32 { let out = 
 
 /// A switch of a constraint, which nothing may change.
 priv fn flag(w: Work, f: File, c: u32, slot: u32) -> u32 fails { Unfit } {
-    let .Some(x) = fixed(w, f, c, slot) else { fail Unfit { reason: "an animation changes a constraint in a way that Bloddie cannot play yet" } }
+    let .Some(x) = fixed(w, f, c, slot) else { fail Unfit { reason: "an animation changes a constraint in a way that Bloddie can't play yet" } }
     x
 }
 

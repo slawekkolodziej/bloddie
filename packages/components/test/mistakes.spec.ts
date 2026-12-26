@@ -9,8 +9,8 @@ import { configOf, page as pageWith, write } from './setup.ts'
 
 const compiled = `import second from './orbit.json?bloddie&render=raster'`
 const mistakes: [what: string, sources: string, says: RegExp][] = [
-  ['a URL where the plugin is, without the engine', `export const sources = { first: '/line.json' }, size = {}`, /nothing here plays \/line\.json\. .*import 'bloddie\/element'/],
-  ['a file whose import lacks the query', `import first from './line.json'\nexport const sources = { first }, size = {}`, /its import lacks "\?bloddie"/],
+  ['a URL where the plugin is, without the engine', `export const sources = { first: '/line.json' }, size = {}`, /No player for \/line\.json\. .*import 'bloddie\/element'/],
+  ['a file whose import lacks the query', `import first from './line.json'\nexport const sources = { first }, size = {}`, /Add "\?bloddie" to its import/],
 ]
 
 for (const [name, { file, app, client }] of Object.entries(frameworks)) {
@@ -32,6 +32,6 @@ for (const [name, { file, app, client }] of Object.entries(frameworks)) {
     }
     // The component itself is no reason to refuse compiled imports, but the engine next to them is.
     const failed = await make('both', `import 'bloddie/element'\n${compiled}\nexport const sources = { first: second }, size = {}`).then(() => 'it was built', (error: Error) => error.message)
-    expect(failed).toMatch(/a page can only have one of them/)
+    expect(failed).toMatch(/A page can only have one player/)
   })
 }

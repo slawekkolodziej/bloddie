@@ -184,7 +184,7 @@ priv fn lacking(j: Job, index: u32) -> str {
     if src.is_empty() || src.starts_with("data:") { return "it has an image that cannot be read" }
     let short = if src.len() > 200 { "an image" } else { "the image $src" }
     if src.starts_with("http:") || src.starts_with("https:") || src.starts_with("//") {
-        return "it has $short on another server, and builds do not download it: saved next to the animation, it would be part of the file"
+        return "it has $short on another server, and the build doesn't download it. Save it next to the animation"
     }
     "it has $short, and there is no such file"
 }

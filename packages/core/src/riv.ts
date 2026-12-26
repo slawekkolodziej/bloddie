@@ -94,7 +94,7 @@ export function convertRiv(source: Uint8Array, { still: moment, elements: segmen
     if (!acts) {
       if (x.rc_film(h) < 0) it.filmProblem = text()
       else it.film = filmIn(output(), settings)
-    } else it.filmProblem = 'a state machine plays it'
+    } else it.filmProblem = 'a state machine controls it'
     if (x.rc_program(h) < 0) it.riv!.problem = text()
     else it.riv!.program = filmIn(output(), acts ? {} : settings)
   }

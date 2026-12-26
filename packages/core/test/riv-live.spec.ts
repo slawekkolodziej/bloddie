@@ -74,7 +74,7 @@ test('bytes, and a canvas of your own', async ({ page }) => {
   await page.goto(`${host.url}bytes.html`)
   await is(page, '#bytes', RED)
   await expect.poll(() => page.evaluate(() => (window as any).player?.info?.lastFrame)).toBe(60)
-  await expect.poll(() => page.evaluate(() => (window as any).other?.info?.warnings)).toEqual(['it plays a sound, which Bloddie cannot do yet, so only its first animation plays'])
+  await expect.poll(() => page.evaluate(() => (window as any).other?.info?.warnings)).toEqual(['it plays a sound, which Bloddie can\'t do yet, so only its first animation plays'])
   expect(wrong).toEqual([])
 })
 
@@ -82,8 +82,8 @@ test('what cannot be played says why, in words', async ({ page }) => {
   await page.goto(`${host.url}odd.html`)
   const said = () => page.evaluate(() => [...document.querySelectorAll('bloddie-player')].map((it) => (it.past.get('error') as Error | undefined)?.message))
   await expect.poll(said).toEqual([
-    'This .riv file cannot be played: it has text, which Bloddie cannot play yet',
-    'This .riv file cannot be played: it is damaged',
-    'This .riv file cannot be played: it is not a .riv file',
+    'This .riv file can\'t be played: it has text, which Bloddie can\'t play yet',
+    'This .riv file can\'t be played: it is damaged',
+    'This .riv file can\'t be played: it is not a .riv file',
   ])
 })

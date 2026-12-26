@@ -1,9 +1,11 @@
 # The page for Bloddie
 
-One page about the player, made with it. Static files, built with Astro and [`bloddie/astro`](../astro).
+This is one page about the player, made with the player. It is static, and built with Astro and [`bloddie/astro`](../astro).
+
+Build the player and the plugins first: `pnpm build && pnpm build:plugins` in the root. Then, in this folder:
 
 ```sh
-pnpm animations [NAME...]   # draws src/anim/ anew
+pnpm animations [NAME...]   # draws src/anim/ again
 pnpm build                  # into dist
 pnpm dev
 pnpm test                   # the built page in Chromium, Firefox and WebKit
@@ -12,80 +14,98 @@ node scripts/measure.ts     # what the page says about sizes, times and looks. N
 node scripts/relative.ts FOLDER   # builds it for any folder, with relative URLs only
 ```
 
-Build the player and the plugins first: `pnpm build && pnpm build:plugins` in the root.
-
 ## Where things are
 
-- `animations/` has the scripts that draw. `lottie.ts` knows the format, and each other file draws one animation. `look.sh` shows frames as a picture.
-- `src/anim/` has what they wrote. A build turns it into CSS or compiled files.
-- `src/data/numbers.ts` gets every number that is not measured by the build itself: from the documents in this repository, or from `measured.json`, which `scripts/measure.ts` writes. The build stops if a document does not say it any more, and a test fails if the players have another size than when they were measured. `scripts/weigh.ts` fills in what the build knows.
-- `src/data/links.ts` is empty until there is a repository and a package. `src/data/snippets.ts` has all examples, written for the one package `bloddie`.
-- `src/pages/try.astro` plays files of visitors, so it is the one with the full engine. Nothing is uploaded.
-- `src/pages/inside.astro` is what happens to who holds the drop in the name. The page loads it into a frame only then, since a page has one kind of player.
+- `animations/` has the scripts that draw. `lottie.ts` knows the format. Each other file draws one animation. `look.sh` shows frames as a picture.
+- `src/anim/` has the animations that these scripts wrote. The build turns them into CSS or compiled files.
+- `src/data/numbers.ts` collects every number that the build doesn't measure itself. The numbers come from the documents in this repository, or from `measured.json`, which
+  `scripts/measure.ts` writes. The build stops if a document doesn't have a number any more. A test fails if the size of the players has changed since the measurement. `scripts/weigh.ts`
+  adds the numbers that the build knows.
+- `src/data/links.ts` is empty until there is a repository and a package. `src/data/snippets.ts` has all examples, written for the package `bloddie`.
+- `src/pages/try.astro` plays files of visitors, so it is the only page with the full engine. Nothing is uploaded.
+- `src/pages/inside.astro` is what visitors see if they hold the drop in the name. The page loads it into a frame only then, because a page can only have one kind of player.
 
-## The words
+## How to write the texts
 
-Short sentences that somebody understands who has never heard of Bloddie, with capitals where they belong. Labels, tabs, tables and lists are not sentences and stay small. A joke may come after the fact, not instead of it. Each picture means one thing everywhere:
+- Write short sentences that somebody understands who has never heard of Bloddie. Use capitals where they belong.
+- Labels, tabs, tables and lists are not sentences. They start with a small letter.
+- A joke may come after the fact, not instead of it.
+- Below a chart, write in this order: what it shows, what that means for a visitor, and how it was measured.
+- Don't use words that people have to read twice, such as *geometric mean* or *median of 7*. Those are in `scripts/measure.ts` and the documents.
+- Blood here is medicine. Don't write about vampires or anything that belongs to them.
+
+Each picture means one thing everywhere:
 
 - *pulse*: an animation that moves, so frames per second.
 - *flow*: the main thread. A heavy script *clogs* it.
 - *medicine* and *placebo*: Bloddie and lottie-web in the trial. The drawings in the dish are *germs*.
 
-Below a chart, in this order: what it shows, what that means for a visitor, and how it was measured. No words that need a second reading, such as *geometric mean* or *median of 7*: those are in `scripts/measure.ts` and the documents.
-
-How early the first frame is seen is measured by itself (`seen` in `src/data/measured.json`), not as FCP or LCP: the text decides about the first, and the second leaves out SVG inside of a page, which is what lottie-web draws. Both would say that there is no difference.
-
-Blood here is medicine. No vampires, and nothing that goes with them.
+We measure ourselves when visitors see the first frame (`seen` in `src/data/measured.json`). FCP and LCP would say that there is no difference between the players. FCP depends on the text, and
+LCP ignores SVG inside a page, which is what lottie-web draws.
 
 ## The trial
 
-The dish can play its drawings with lottie-web instead, and a button clogs the main thread for two seconds. The page counts both alike, in
-`src/scripts/page.ts`: one of the 37 drawings says which frame it draws, and time that is missing between two of those is a stop.
-`src/scripts/placebo.ts` and lottie-web are loaded when somebody asks for them, and never before.
+The dish can also play its drawings with lottie-web, and a button clogs the main thread for two seconds. `src/scripts/page.ts` counts both players in the same way. One of the 37 drawings reports which
+frame it draws. If time is missing between two of these reports, that is a stop. `src/scripts/placebo.ts` and lottie-web are only loaded when a visitor asks for them.
 
 ## The name
 
-The drop in it can be pushed, and the key `B` does the same. All it can do is drawn in one file, `mark.json`, which a build compiles: 4.2 KB. `mark-times.ts` says what is where in it, and `src/scripts/mark.ts` which part plays:
+Visitors can push the drop in the name. The key `B` does the same. Everything the drop can do is drawn in one file, `mark.json`, which the build compiles: 4.2 KB. `mark-times.ts` says what is where in this
+file. `src/scripts/mark.ts` decides which part plays:
 
-- By itself it waits, jumps and lands, every nine seconds. Let go after a push, it jumps, too, and the longer it was held, the higher.
-- Held, it swells and sweats for 3.6 seconds (`strain.ts`). The inside is loaded after the first 0.3. If that takes longer, the last 0.6 seconds go on until it is there.
-- Then it bursts, if sound is allowed, or jumps away. From here on `inside.lottie` shows it, in the same place and pose, as it draws it with `strain.ts`, too. On the way out it falls into the gap, and the name goes on with the landing.
-- A finger that scrolls lets it go without a jump. For less motion, nothing of this is there.
+- **Nobody touches it:** it waits, jumps and lands, every nine seconds.
+- **Somebody lets go after a push:** it jumps too. The longer the push, the higher the jump.
+- **Somebody holds it:** it swells and sweats for 3.6 seconds (`strain.ts`). The inside starts to load after the first 0.3 seconds. If that takes longer, the last 0.6 seconds repeat until it has loaded.
+- **After that** it bursts if sound is allowed. Otherwise it jumps away. From here on, `inside.lottie` shows the drop, in the same place and pose, because it is also drawn with `strain.ts`. On the way out, the
+  drop falls into the gap in the name, and the name continues with the landing.
+- **A finger that scrolls** lets it go without a jump.
+- **For visitors who ask for less motion,** none of this exists.
 
-`docs/logo` has the name and the drop as still SVGs with the same outlines, and `logo-moves.svg` for the README. They are drawn by hand: change them, too, when `bloddie.ts` changes.
+`docs/logo` has the name and the drop as still SVGs with the same outlines, and `logo-moves.svg` for the README. They are drawn by hand. If you change `bloddie.ts`, change them too.
 
 ## Inside the drop
 
-Who holds the drop in the name to the end gets into six `.lottie` files, about 360 KB, next to the 110 KB of the full player. This is a page for a Lottie player, so all that Lottie can do is in there: every picture, every sound, the song, and state machines for what happens.
+Visitors who hold the drop to the end get into six `.lottie` files. These are about 360 KB, and the full player is another 110 KB. This is a page for a Lottie player, so everything that Lottie can do is in
+these files: every picture, every sound, the song, and state machines for what happens.
 
-- `inside.lottie` is in front: the drop that bursts, and the way back. `inside-way.ts` has where that is, by slots, since only the page knows where its name is. Holding is in it for its sound, and for who opens `inside.html` alone.
-- `vessel.lottie` is behind: the vessel, and the song that gives the beat (`vessel-score.ts`). They fall asleep when nobody has tapped for two phrases, 20 to 40 seconds. That is a part of the file in which picture and sound slow down evenly, like a record that somebody stops (`slowed`). The eighth tap wakes them, on the next beat.
-- `red.lottie`, `white.lottie`, `germ.lottie` and `drop.lottie` are the four in it (`residents.ts`). Each has a canvas, a machine and a sound of its own, so all of them can be tapped at once. A tap plays a note that fits the chord of the bar.
+- `inside.lottie` is in front: the drop that bursts, and the way back. `inside-way.ts` has the positions as slots, because only the page knows where its name is. The holding is in this file too, for its sound,
+  and for people who open `inside.html` alone.
+- `vessel.lottie` is behind it: the vessel, and the song that gives the beat (`vessel-score.ts`). They fall asleep if nobody has tapped for two phrases, 20 to 40 seconds. In this part of the file, picture and sound
+  slow down evenly, like a record that somebody stops (`slowed`). The eighth tap wakes them up, on the next beat.
+- `red.lottie`, `white.lottie`, `germ.lottie` and `drop.lottie` are the four residents (`residents.ts`). Each has its own canvas, state machine and sound, so visitors can tap all of them at once. A tap plays a note that
+  fits the chord of the bar.
 
-What is not Lottie, and why:
+Three things are not Lottie:
 
-- `src/scripts/voice.ts` is how the drop sounds when it is pushed: a squeak, a tone that rises while it is held, and a bounce of three heights. A Lottie file with sound takes the full player, 110 KB, for somebody who may only have clicked once. These are a few oscillators, 1 KB with everything else in that file. When the inside is there, its own sound of the drop that fills goes on from the same tone.
-- `src/scripts/inside.ts` starts them and passes on what one machine says to the others, as a machine knows only its own file. It also takes keys and buttons, and says in words what goes on, for screen readers.
-- `src/scripts/looper.ts` is the memory: which of the four was tapped on which sixteenth of two bars, as a machine cannot keep a list. It plays nothing. A fifth of a second ahead it fires an event at the one whose turn it is, and tells with it how much of that is left.
+- `src/scripts/voice.ts` makes the sounds of the drop when somebody pushes it: a squeak, a tone that rises during the hold, and a bounce of three heights. A Lottie file with sound needs the full player, 110 KB. That is too much
+  for somebody who may have clicked only once. These sounds are a few oscillators, 1 KB with everything else in that file. When the inside has loaded, its own sound of the filling drop continues from the same tone.
+- `src/scripts/inside.ts` starts the files and passes on what one state machine says to the others, because a state machine only knows its own file. It also handles keys and buttons, and describes in words what happens, for screen
+  readers.
+- `src/scripts/looper.ts` is the memory. It knows which of the four was tapped on which sixteenth of two bars, because a state machine can't keep a list. It plays nothing. A fifth of a second ahead, it fires an event at the
+  resident whose turn it is, and says how much of this time is left.
 
-`vessel-sound.ts` and `inside-sound.ts` make all sounds from sines, saws and noise, and `ffmpeg` with `libmp3lame` packs them. Things that are easy to break:
+`vessel-sound.ts` and `inside-sound.ts` make all sounds from sines, saws and noise. `ffmpeg` with `libmp3lame` compresses them.
 
-- The player reads 4096 notes of a file and leaves out the rest. The song has nearly as many, and `vessel.ts` stops when there are more.
-- The song never jumps on a beat, but a moment before one in which nothing begins (`UPBEAT`). So what comes then is on time. A sound that has to go on across that begins before it (`BEFORE`).
-- Falling asleep is drawn, not a state with a lower speed. A machine can only change the speed in steps, which looks like stutter.
-- The notes of one of the four are 8 seconds apart, as the player plans that far ahead and would plan the next one, too.
-- It makes no sound before somebody has clicked, typed or tapped, stops when one leaves, and is not there for who asked for less motion. `mute` inside also holds for the drop in the name, until the page is loaded again.
-- A phone unlocks sound only when a finger goes up, never when it comes down, and each audio context by itself. So there is one for page and frame, in `voice.ts`, and any tap on the drop unlocks it for good. Nobody gets inside before that, as half of it would be missing: held on a phone before the first tap, the drop jumps away in the end (`ready`). With a mouse or a key, holding it is enough.
+### Things that are easy to break
+
+- **Number of notes:** the player reads 4096 notes of a file and leaves out the rest. The song has nearly as many. `vessel.ts` stops if there are more.
+- **Jumps in the song:** the song never jumps on a beat. It jumps a moment before one, where nothing starts (`UPBEAT`). So the next beat is on time. A sound that must continue across the jump starts before it (`BEFORE`).
+- **Falling asleep** is drawn. It is not a state with a lower speed, because a state machine can only change the speed in steps. That looks like stutter.
+- **Notes of the residents:** in the file of a resident, the notes are 8 seconds apart. The player plans 8 seconds ahead. If the notes were closer, it would plan the next one too.
+- **When it is silent:** it makes no sound before somebody has clicked, typed or tapped. It stops when they leave. For visitors who ask for less motion it doesn't exist. `mute` inside also mutes the drop in the name, until the page is
+  loaded again.
+- **Sound on phones:** a phone only unlocks sound when a finger goes up, never when it comes down, and each audio context separately. So page and frame share one context, in `voice.ts`, and any tap on the drop unlocks it
+  permanently. Nobody gets inside before that, because half of it would be missing: if somebody holds the drop on a phone before the first tap, it jumps away in the end (`ready`). With a mouse or a key, holding it is enough.
 
 ## Hosting
 
-Any host for static files does. `scripts/serve.ts` is an example with all of this:
+Any host for static files works. `scripts/serve.ts` is an example with all of this:
 
-- Compress HTML, JS, SVG, WebAssembly and `.bin` files, with Brotli if possible. Fonts and `.lottie` are compressed already.
-- `_astro/*` has a hash in every name: `cache-control: public, max-age=31536000, immutable`. All other files: `public, max-age=300`.
-- Leave the old `_astro/*` there for some days when you put up a new version. A page that is open loads parts of the player only when a file needs them.
-- `content-type: application/wasm` for `.wasm`, or browsers compile it later than they could.
-- These headers. The inline scripts and styles are why there is `'unsafe-inline'`; the page takes no input from anybody that it would show.
+- Compress HTML, JS, SVG, WebAssembly and `.bin` files, with Brotli if possible. Fonts and `.lottie` files are already compressed.
+- `_astro/*` has a hash in every name. Use `cache-control: public, max-age=31536000, immutable`. For all other files, use `public, max-age=300`.
+- When you publish a new version, keep the old `_astro/*` files for some days. An open page loads parts of the player only when a file needs them.
+- Send `content-type: application/wasm` for `.wasm`. Otherwise browsers compile it later than they could.
+- Send the headers below. `'unsafe-inline'` is there for the inline scripts and styles. The page shows no input from anybody.
 
 ```
 content-security-policy: default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; media-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'
@@ -96,6 +116,6 @@ cross-origin-opener-policy: same-origin
 permissions-policy: camera=(), microphone=(), geolocation=()
 ```
 
-Set `SITE=https://…` for canonical links, and `BASE=/folder` if it is not in the root.
+Set `SITE=https://…` for canonical links, and `BASE=/folder` if the page is not in the root.
 
-The typeface is Spline Sans Mono (SIL Open Font License), reduced to the letters that the page has.
+The typeface is Spline Sans Mono (SIL Open Font License), reduced to the letters that the page uses.

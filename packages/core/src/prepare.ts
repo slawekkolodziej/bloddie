@@ -39,7 +39,7 @@ export interface Prepared {
   elements: (Sheets & { size: number; images: { type: string; data: Buffer }[] }) | undefined
   /** Why there are none. */
   elementsProblem: string | undefined
-  /** For a .riv file: whether a state machine plays it, or why nothing can. */
+  /** For a .riv file: whether a state machine controls it, or why nothing can. */
   riv?: { acts: boolean; problem?: string }
   /** Its size, as a server sends it. */
   before: number
@@ -81,9 +81,9 @@ export async function prepare(file: string, source: Uint8Array, moment: Moment |
     const small = imagesIn(svg) > MAX_IMAGES
     if (small) svg = await rough(svg)
     const size = svg ? zipped(svg) : 0
-    const problem = stillProblem ?? (!size ? 'it starts empty' : imagesIn(svg) > MAX_IMAGES ? 'its images are too large for it' : size > limits.most ? `it would be ${kb(size)}` : undefined)
+    const problem = stillProblem ?? (!size ? 'the first frame is empty' : imagesIn(svg) > MAX_IMAGES ? 'its images are too large' : size > limits.most ? `it would have ${kb(size)}` : undefined)
     if (!problem) it.still = { frame: still!.frame, svg, size }
-    it.report += problem ? `, no picture: ${problem}` : `, picture ${kb(size)}${small ? ', small' : ''}`
+    it.report += problem ? `, no still: ${problem}` : `, still ${kb(size)}${small ? ', small' : ''}`
   } catch (error) {
     // The player says more about it.
     it.elementsProblem = (error as Error).message

@@ -128,7 +128,7 @@ export interface Converted {
   /** Whether anything in it sounds, which only the engine can play. */
   sounds: boolean
   lettered: Lettered | undefined
-  /** For a .riv file: whether a state machine plays it, and what packages/rive plays of it, if that was asked for, or why it cannot. */
+  /** For a .riv file: whether a state machine controls it, and what packages/rive plays of it, if that was asked for, or why it cannot. */
   riv?: Riv
   /** Bits of the engine's modules that it takes to draw it. */
   modules: number

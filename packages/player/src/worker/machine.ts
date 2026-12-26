@@ -152,7 +152,7 @@ export async function run(animation: Animation) {
 
   const hear = (kind: number, what: any[]) => {
     const [a, b, c, d] = what
-    if (kind === 6) return complain('The state machine went in circles and was stopped')
+    if (kind === 6) return complain('The state machine was stopped: it is an endless loop')
     // Flags and numbers come as bits.
     if (kind === 7) what = [a, !!b, !!c]
     if (kind === 8) what = [a, float(b), float(c)]

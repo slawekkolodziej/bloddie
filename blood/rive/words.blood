@@ -34,7 +34,7 @@ pub fn lacking(what: Vec<u32>) -> str {
     let last = all.len() - 1
     let s = "it has "
     for i in 0..all.len() { if i > 0 { s.push(if i == last { " and " } else { ", " }) }; s.push(all[i]) }
-    s.push(", which Bloddie cannot play yet")
+    s.push(", which Bloddie can't play yet")
     s
 }
 

@@ -1,8 +1,8 @@
 # Architecture
 
-One goal decides everything: **an animation must not cost the page anything it can notice.** The
-main thread only observes and forwards; one worker owns one WebAssembly engine, written in Blood,
-that parses, animates and rasterizes every animation on the page.
+One goal decides everything: **an animation must not cost the page anything it can notice.** The main thread only
+observes and forwards. One worker owns one WebAssembly engine, written in Blood. This engine parses, animates and
+rasterizes every animation on the page.
 
 ```
 main thread                    worker                                 wasm (Blood)
@@ -13,16 +13,19 @@ ResizeObserver                 visible, playing animations only       eval    Co
 transferControlToOffscreen     putImageData(damage rect)        <---  raster  List -> pixels, damage only
 ```
 
+*Damage* is the rectangle of the canvas that changed since the last frame.
+
 ## Why a software rasterizer
 
-- One implementation of masks, mattes, blends, blur and gradients: no per-browser differences, and
-  golden tests run natively without a browser.
-- Browsers cap WebGL contexts at about 16; a page can hold any number of these canvases.
-- Most Lotties are small. SIMD coverage plus damage tracking fits them in well under a millisecond.
-- `dlist` is the seam: a GPU backend can replay the same list later. See [the decision](decisions/0001-render-backend.md).
+- There is one implementation of masks, mattes, blends, blur and gradients. Browsers can't differ, and golden tests
+  run natively without a browser.
+- Browsers allow about 16 WebGL contexts. A page can have any number of these canvases.
+- Most Lotties are small. With SIMD coverage and damage tracking they take well under a millisecond.
+- `dlist`, the display list, is the interface between the engine and the rasterizer. A GPU backend can replay the same
+  list later. See [the decision](decisions/0001-render-backend.md).
 
-Cost grows with pixels. Large canvases are kept affordable by damage rectangles, a device-pixel
-budget per canvas, and skipping frames that evaluate to the same display list.
+The cost grows with the number of pixels. Three things keep large canvases affordable: damage rectangles, a limit for the
+pixels of each canvas, and skipping frames whose display list is the same as before.
 
 ## Packages (`blood/`)
 
@@ -52,210 +55,292 @@ budget per canvas, and skipping frames that evaluate to the same display list.
 | `cli` and `rive_cli` | a file and a frame | PNG, timings; developer tool, never shipped |
 
 Dependencies only point down: `geom <- dlist <- raster`, `model <- {parse, expr}`, `{geom, dlist, model, expr} <- eval`,
-everything `<- engine`. At build time `dlist <- still <- sheets`, `tween <- {sheets, flat}` and
+everything `<- engine`. At build time: `dlist <- still <- sheets`, `tween <- {sheets, flat}` and
 `{engine, still, sheets, flat, tiny} <- precompile`.
 
-**Compiled files.** The Vite plugin turns most animations into files that need no engine ([0003](decisions/0003-flat-files.md)). Pages
-with them run the same element, `Player`, `Stage`, pacing and clock as all others: `packages/tiny/build.ts` bundles the player's worker
-with `engine.ts` replaced by one that calls `blood/tiny`, and for the 2D canvas also `animation.ts`. So a change to the worker reaches them, too. What only the engine can do is behind `ENGINE`, which is `false` there: state machines
-and sound fall out, but for the methods of `Player`, of which `stateMachineStart()` says what to write instead.
-Files with images get a worker that also plays them before all images are there ([0006](decisions/0006-images-while-playing.md)).
+### Compiled files
 
-**Rive files.** `.riv` files have players of their own, so that pages without such a file download nothing for them ([0008](decisions/0008-rive.md)). The build turns one that only plays an
-animation into CSS or a compiled file, like a Lottie file. One with a state machine becomes a program, and `packages/rive` plays it: the same `Player` and worker again, with `blood/reel` behind them.
-`bloddie/riv` does the translation in the browser instead.
+The Vite plugin turns most animations into files that need no engine ([0003](decisions/0003-flat-files.md)). Pages with
+compiled files run the same element, `Player`, `Stage`, pacing and clock as all others. So a change to the worker reaches
+them too.
 
-A page can have both kinds. There is one `<bloddie-player>` for them, and `static Player` of its class says who plays. `packages/rive` puts a function there that picks a player by the file (`teach.ts`). Each player has its own worker.
-If a page has another player anyway, only `gate.ts` (1.1 KB) is in its head, and loads the rest when a `.riv` file comes near the viewport. Until then such a tag has `data-css`, which keeps the other player off, and `data-rivb` with the URL.
+- `packages/tiny/build.ts` bundles the worker of the player, but replaces `engine.ts` with a file that calls `blood/tiny`.
+  For the 2D canvas it also replaces `animation.ts`.
+- Code that only the engine can run is behind `ENGINE`, which is `false` there. The bundler then removes state machines and
+  sound. The methods of `Player` stay, and `stateMachineStart()` tells the developer what to write instead.
+- Files with images get a worker that also plays them before all images have arrived
+  ([0006](decisions/0006-images-while-playing.md)).
 
-**Components.** Those for React, Vue and Svelte (`packages/components`, built into the package `bloddie`) only write a `<bloddie-player>`: options are attributes, so the framework itself
-changes just those that differ, and no code of ours runs after a render. What goes into the element is written once, because the player hides the picture in it. They import the engine by way
-of `engine.js`, a file with nothing else, and the plugins replace it with nothing: there each import brings the player it needs, and the build knows from the imports alone which one that is.
+### Rive files
 
-**The package.** npm gets one, `bloddie`, whose `package.json` is that of `packages/player`. The other packages stay private and build into its `dist/`: the components next to the player, and
-all plugins into `dist/plugins/` (`packages/release/build.ts`), in one go so that they share their code and the one copy of `packages/core/dist`. `packages/release` also has the README for npm and
-the notices of others' work. `pnpm release` builds everything, packs it, and tests the packed file: publint, attw, and a page for each bundler and framework in projects outside of the
-repository, with npm and pnpm. `test.ts` there says how to try other versions of a bundler or of Node, which is where the ranges in `peerDependencies` and `engines` come from. It publishes nothing, and `private: true` keeps others from it.
+`.riv` files have their own players, so pages without such files download nothing for them ([0008](decisions/0008-rive.md)).
+
+- The build turns a file that only plays an animation into CSS or a compiled file, like a Lottie file.
+- A file with a state machine becomes a program. `packages/rive` plays it with the same `Player` and worker, but with `blood/reel` behind them.
+- `bloddie/riv` does this translation in the browser instead.
+
+A page can have both kinds of files. There is one `<bloddie-player>` for both, and `static Player` of its class says who plays. `packages/rive` puts a
+function there that picks a player by the file (`teach.ts`). Each player has its own worker.
+
+If a page has another player anyway, its head only gets `gate.ts` (1.1 KB). It loads the rest when a `.riv` file comes near the viewport. Until then the tag
+has `data-css`, which keeps the other player away, and `data-rivb` with the URL.
+
+### Components
+
+The components for React, Vue and Svelte are in `packages/components` and are built into the package `bloddie`. They only
+write a `<bloddie-player>`.
+
+- Options are attributes. The framework itself changes the ones that differ, and none of our code runs after a render.
+- The content of the element is written only once, because the player hides the still in it.
+- The components import the engine through `engine.js`, a file that contains nothing else. The plugins replace this file with
+  an empty one. With a plugin, each import brings the player it needs, so the build knows from the imports alone which player
+  that is.
+
+### The package
+
+We publish one package to npm, `bloddie`. Its `package.json` is the one in `packages/player`. The other packages stay private
+and build into its `dist/`:
+
+- The components go next to the player.
+- All plugins go into `dist/plugins/` (`packages/release/build.ts`). They are built together, so that they share their code and
+  one copy of `packages/core/dist`.
+
+`packages/release` also has the README for npm and the notices for other people's work. `pnpm release` builds everything, packs
+it and tests the packed file. It runs publint and attw, and builds a page for each bundler and framework, in projects outside
+the repository, with npm and pnpm. `test.ts` in that folder says how to try other versions of a bundler or of Node. The ranges
+in `peerDependencies` and `engines` come from such runs. `pnpm release` publishes nothing, and `private: true` prevents
+publishing by accident.
 
 ## Rules that keep it fast
 
-- **No allocation per frame** once warm. Buffers are cleared and reused.
-- **Same list, no work.** `raster` reduces every op to a hash of all that decides its look, and keeps
-  those of the last frame. Equal lists skip the frame; otherwise only the union of changed op bounds is
-  cleared, redrawn and uploaded.
-- **Layers are the expensive op.** `eval` emits `Push` only when opacity, blend, matte or effects
-  need isolation, and uses `PushClip` for plain masks.
-- **The page pays nothing up front.** The worker and wasm load only when the first animation nears
-  the viewport.
+### Do no work that isn't needed
 
-- **What lies still is drawn once.** Where that saves drawing half a canvas in every frame, the ops at the bottom
-  that do not change are kept as a finished picture and copied. It takes as much memory as the canvas, which is given
-  back on a new size, a pause, at the end, and when nobody looks. No frame draws more than it would without, so it
-  takes about a second until the picture is ready. Over 352 website files at 1000 px that saves 5.1% of all drawing
-  once they loop and 3.5% on the first play (up to 4 seconds). It is a few expensive files that gain: 27 by more than
-  5%, some of them half. It costs 0.9 KB.
-- **Fewer pixels before fewer frames.** Where frames take too long for 60 a second, or for every refresh of a slower
-  display, the most expensive animations are drawn at 0.84 and then 0.7 of each side, and the browser scales them up.
-  That takes a half of the time and shows in fine text and hard edges only
-  ([measured](../packages/visual/README.md#on-a-desktop)). It has to be too much twice in a row, about a second, so
-  single dear frames change nothing.
-  - *Large canvases* may have 8.3 megapixels, which is 4K. Those with more than 2 get more such steps, up to six, so that
-    all of them can get down to about 1 megapixel: a device that is too slow must not pay for a limit that is there for
-    fast ones. For the same reason what moves begins with 2 megapixels and gets the others after half a second, once it
-    is known what frames cost. So the first frame takes no longer than on a small canvas. At 8.3 megapixels a canvas takes 32 MB in the engine, and layers and the picture of what lies still come
-    on top: the file with the most of them that was looked at takes 250 MB, and 105 at 2 megapixels. Phones stay
-    below 2 megapixels, since they get at most 2 pixels per CSS pixel. Compiled files that the browser's canvas draws stay
-    at 2: [what they cost](decisions/0003-flat-files.md#large-canvases) shows too late, and elsewhere.
-  - *What showing them takes* no clock in the worker sees. After each frame Safari copies the whole canvas twice while the
-    worker waits, whatever has changed. Of a CPU canvas (`willReadFrequently`), which is the best for small ones, a Mac
-    shows only 33 frames a second at 6.5 megapixels, and 74 of the default kind
-    ([measured](../packages/visual/README.md#in-safari)). So in Safari those that have more than 2 megapixels with all their
-    pixels get that kind. They keep it when their size changes. So a small canvas that is enlarged, as by a card that opens, stays at 2
-    megapixels in Safari, also when it stands still. WebKit on Linux always gets CPU canvases, since others crash in workers. Giving up pixels for refreshes that are lost was tried as well, and did nothing on that Mac: the page
-    was held up, too, so the worker took its rhythm for that of the display and missed no refresh.
-  - *Back*: what more pixels cost only trying can tell. It takes one step back at a time, the first after 4 seconds, and
-    after each failure it waits twice as long, up to 2 minutes, or an eighth of that where frames became cheap.
-  - *Sharp when still*: what is paused, at its end, or was drawn for half a second without a change gets all its pixels at
-    once. Time that goes by without a frame does not count: where frames take longer than that, everything would seem to
-    stand still, get more pixels, and take longer yet.
-  - *Nothing jumps*: of the sizes near by it takes one that has the same shape in whole pixels. The canvas gets its new
-    size and its picture in the same step. Images are not decoded again for it.
-  - *Where that is not enough*, or it is not the pixels that take the time, it is sharp again and draws on every other
-    refresh, and only gives up pixels if that is too much as well.
-  - The small player whose canvas the browser draws has no part in it: what a frame costs there nobody tells it.
-- **An even rhythm before a high rate.** Where that is not enough, as on slow phones,
-  the most expensive animations draw on every 2nd, 3rd or 4th one: the fastest that the worker can keep. Displays with
-  more than 60 Hz get down to 60 first, before anything loses pixels. Work may take
-  nine tenths of a refresh. What frames cost is a mean that follows what they take, faster up than down. How fast is a compromise: in one file
-  frames cost four times as much from the third second on, and stutter until that is noticed, but whoever believes every
-  dear stretch at once draws others at half the rate they could have. A dear frame now and then does not count, and because processors make frames dearer
-  when there are fewer of them, a slowed animation tries the faster rhythm early, but after each failure half as often.
-  Tuned on [a real phone](../packages/visual/README.md#on-a-phone).
-- **Frames follow the display.** Chromium and Firefox call `requestAnimationFrame` of a worker for each refresh. WebKit
-  has a timer of 15 ms there that knows nothing of the display
-  ([bug 232918](https://bugs.webkit.org/show_bug.cgi?id=232918), open since 2021), so some refreshes get no frame and
-  others two. The worker tells by behaviour: only the timer passes the current time. Sites that aren't cross-origin
-  isolated have clocks with whole milliseconds, where the display can look like that too. So the worker also compares
-  its own calls with those of the page: a timer drifts through them. Once WebKit follows the display there as well,
-  this never starts, or on such sites ends after one look. Where it is a timer, the page notes when `requestAnimationFrame` calls it, 20 times
-  at first and then 4 times every other second, with no work in those calls and none at all while nothing plays or
-  nobody looks. `clock.ts` finds the refreshes from that and sets its own timer, so that frames are done in the middle
-  between two of them: the display takes them shortly before a call, and that is as far from both ends as it gets. It
-  goes with other displays. Once the refreshes are known, a page that is called at another time does not move them: Safari
-  does that for seconds after its layers were late once. Only when it stays so for 6 seconds, or comes at another pace, are
-  they looked for again.
-- **A busy page does not slow down the worker.** A page can only be called late, and at most once for each refresh. So when
-  it is called less than 57 times a second, or for every second refresh of a known display, it has missed some, and the
-  worker goes on. Low Power Mode looks the same from the times, but there the main thread is free. So the page also says how
-  long it was busy at worst: how late it heard the question, and how long a timeout took after each of the calls. In WebKit
-  timeouts go before other tasks, so there only the question shows those; it counts twice. After 4 looks in a row where that
-  was at most 12 ms and the calls came evenly, it is the pace of the system, and the worker follows it. One look at a busy
-  page takes back half of that, so a page that is busy now and then in Low Power Mode still gets there. What a busy page says
-  is only good for a first guess, and is asked again every 0.3 seconds. When it has time again, all is well within about half
-  a second. What cannot be told apart:
-  - A page with nothing to do that the browser calls for every second refresh because the GPU is behind looks like Low
-    Power Mode. The worker goes along.
-  - A page that is busy from the beginning hides how fast a display with more than 60 refreshes is. Until it has time,
-    those with 120 may get 60 frames a second.
-- **Frames are drawn ahead.** At each refresh the worker first shows what it drew the last time, and then draws the next
-  frame. So frames come at the same early moment whatever they cost, and one may take nearly a whole refresh, or longer
-  now and then. It is one frame and no more, and the picture is not later than before: a frame is drawn for the time it
-  is shown at. Whatever changes the animation takes it back (command 11), clock included, and what is drawn then is shown
-  at once. While something changes in every frame, as with scrolling, nothing is drawn ahead. Events come with the frame on
-  screen. It takes no more work and no memory, since the framebuffer is there anyway, and 0.4 KB. `ahead.spec.ts` runs
-  random pages with and without it, and every refresh has to be the same. The small player on the browser's canvas does
-  without: it only gives orders there, in under 1 ms, and the browser carries them out later in either case. A second
-  canvas would cost memory and a copy to save nothing.
-- **A file downloads only what it uses.** See below.
+- **No allocation per frame** once the engine is warm. Buffers are cleared and reused.
+- **Same list, no work.** `raster` reduces every op to a hash of everything that decides how it looks. It keeps the hashes of
+  the last frame. If the lists are equal, it skips the frame. Otherwise it clears, redraws and uploads only the union of the
+  bounds of the changed ops.
+- **Layers are the expensive op.** `eval` only emits `Push` if opacity, a blend mode, a matte or an effect needs isolation. For
+  plain masks it uses `PushClip`.
+- **The page pays nothing at the start.** The worker and the wasm only load when the first animation comes close to the
+  viewport.
+- **A file downloads only what it uses.** See [Modules](#modules).
+- **What stands still is drawn once.** The ops at the bottom of the list that don't change are kept as a finished picture, and
+  copied. This only happens if it saves drawing half a canvas in every frame.
+  - The picture takes as much memory as the canvas. The engine frees it when the size changes, on a pause, at the end, and
+    when nobody sees the animation.
+  - No frame draws more than it would without the picture. That is why it takes about a second until the picture is ready.
+  - Over 352 website files at 1000 px, this saves 5.1% of all drawing once they loop, and 3.5% on the first play (up to 4
+    seconds). A few expensive files gain most: 27 save more than 5%, some of them half.
+  - It costs 0.9 KB.
+
+### Fewer pixels before fewer frames
+
+If frames take too long for 60 a second, or for every refresh of a slower display, the worker draws the most expensive
+animations smaller: first at 0.84 of each side, then at 0.7. The browser scales them up. This takes half of the time, and you
+only see it in fine text and hard edges ([measured](../packages/visual/README.md#on-a-desktop)). Frames must take too long
+twice in a row, about a second, so single expensive frames change nothing.
+
+- **Large canvases** can have 8.3 megapixels, which is 4K.
+  - Canvases with more than 2 megapixels get more of these steps, up to six, so that all of them can go down to about 1
+    megapixel. The high limit is for fast devices, and slow devices must not pay for it.
+  - For the same reason, a moving animation starts with 2 megapixels. It gets the others after half a second, when the worker
+    knows what frames cost. So the first frame takes no longer than on a small canvas.
+  - At 8.3 megapixels, a canvas takes 32 MB in the engine. Layers and the picture of what stands still come on top. Of the
+    files we looked at, the one with the most layers takes 250 MB, and 105 MB at 2 megapixels.
+  - Phones stay below 2 megapixels, because they get at most 2 pixels per CSS pixel.
+  - Compiled files that are drawn by the browser's canvas stay at 2 megapixels. Their [cost](decisions/0003-flat-files.md#large-canvases)
+    shows too late, and in another place.
+- **The clock of the worker doesn't see what presenting costs.** After each frame, Safari copies the whole canvas twice while the
+  worker waits, no matter how much changed.
+  - A CPU canvas (`willReadFrequently`) is best for small canvases. But at 6.5 megapixels a Mac shows only 33 frames a second
+    with it, and 74 with the default kind ([measured](../packages/visual/README.md#in-safari)).
+  - So in Safari, canvases that have more than 2 megapixels at full size get the default kind. They keep it when their size
+    changes.
+  - The kind of a canvas can't change later. So in Safari, a small canvas that is enlarged, for example by a card that opens, stays
+    at 2 megapixels, also when it stands still.
+  - WebKit on Linux always gets CPU canvases, because the others crash in workers there.
+  - We also tried to reduce pixels when refreshes are missed. On that Mac it did nothing. The page was held up too, so the
+    worker took the rhythm of the page for that of the display, and saw no missed refresh.
+- **Back to more pixels:** only trying shows what more pixels cost. The worker goes back one step at a time, the first time after
+  4 seconds. After each failure it waits twice as long, up to 2 minutes. If frames have become cheap, it waits an eighth of that.
+- **Sharp when still:** an animation gets all its pixels at once if it is paused, at its end, or was drawn for half a second
+  without a change. Time without a frame doesn't count. Otherwise an animation whose frames take longer than that would seem to
+  stand still, get more pixels, and take even longer.
+- **Nothing jumps:** of the sizes close to the wanted one, the worker takes one with the same shape in whole pixels. The canvas
+  gets its new size and its new picture in the same step. Images are not decoded again.
+- **If that is not enough,** or if the pixels are not what takes the time, the animation is sharp again and draws on every other
+  refresh. It only gives up pixels again if that is still too much.
+- The small player that draws with the browser's canvas does none of this, because nothing tells it what a frame costs there.
+
+### An even rhythm before a high rate
+
+If fewer pixels are not enough, as on slow phones, the most expensive animations draw on every 2nd, 3rd or 4th refresh. The worker
+takes the fastest rhythm that it can keep.
+
+- Displays with more than 60 Hz go down to 60 first, before anything loses pixels.
+- Work may take nine tenths of a refresh.
+- The cost of a frame is a moving mean that rises faster than it falls. Its speed is a compromise. In one file, frames cost four times
+  as much from the third second on, and stutter until the worker notices. But if it reacted to every expensive stretch at once, other
+  files would run at half the rate they could have.
+- A single expensive frame doesn't count.
+- Processors make frames more expensive when there are fewer of them. So a slowed animation tries the faster rhythm early. After each
+  failure it tries half as often.
+
+We tuned this on [a real phone](../packages/visual/README.md#on-a-phone).
+
+### Frames follow the display
+
+Chromium and Firefox call `requestAnimationFrame` of a worker for each refresh. WebKit uses a timer of 15 ms there, which doesn't
+follow the display ([bug 232918](https://bugs.webkit.org/show_bug.cgi?id=232918), open since 2021). So some refreshes get no frame and
+others get two.
+
+- **How the worker finds out:** only the timer passes the current time to its callback. On sites that aren't cross-origin isolated,
+  clocks have whole milliseconds, and the display can look like that too. So the worker also compares its own calls with those of the
+  page: a timer drifts through them. If WebKit follows the display one day, this code never starts, or it ends after one look on such
+  sites.
+- **What it does with a timer:** the page notes when `requestAnimationFrame` calls it, 20 times at first, then 4 times every other
+  second. It does no work in these calls. There are no calls while nothing plays or nobody looks.
+- `clock.ts` finds the refreshes from these times and sets its own timer. Frames are then done in the middle between two calls of the
+  page. The display takes a frame shortly before a call, so the middle is the safest moment.
+- It also follows a change to another display.
+- **Once the refreshes are known,** calls at other times don't move them. Safari calls the page at other times for seconds after its
+  layers were late once. The worker only looks for the refreshes again if this lasts 6 seconds, or if the calls come at another pace.
+
+### A busy page does not slow down the worker
+
+The browser can only call a page late, and at most once for each refresh. If it calls the page less than 57 times a second, or only for
+every second refresh of a known display, the page has missed some. The worker then keeps its own pace.
+
+Low Power Mode produces the same times, but the main thread is free then. So the page also reports its longest delay: how late it
+received the question, and how long a timeout took after each of the calls.
+
+- In WebKit, timeouts run before other tasks. There, only the question shows a delay, and it counts twice.
+- If the delay was at most 12 ms and the calls came evenly, 4 looks in a row, the pace comes from the system. The worker follows it.
+- One look at a busy page takes back half of that count. So a page that is busy now and then still gets there in Low Power Mode.
+- An answer from a busy page is only good for a first guess. The worker asks again every 0.3 seconds. When the page has time again,
+  everything is right within about half a second.
+
+Two cases can't be told apart:
+
+- The browser calls an idle page for every second refresh because the GPU is behind. This looks like Low Power Mode, and the worker
+  slows down too.
+- A page that is busy from the beginning hides that a display has more than 60 refreshes. Until the page has time, displays with 120
+  may get 60 frames a second.
+
+### Frames are drawn ahead
+
+At each refresh, the worker first shows the frame it drew last time, and then draws the next one. So frames appear at the same early
+moment, whatever they cost. A frame may take nearly a whole refresh, or longer now and then.
+
+- It is one frame ahead, never more. The picture is not later than before, because a frame is drawn for the time when it is shown.
+- Any change to the animation takes the frame back (command 11), including the clock. The worker then draws a new one and shows it at once.
+- While something changes in every frame, for example during scrolling, nothing is drawn ahead.
+- Events are sent with the frame that is on the screen.
+- It takes no more work and no more memory, because the framebuffer exists anyway. It costs 0.4 KB.
+- `ahead.spec.ts` runs random pages with and without it. Every refresh must look the same.
+- The small player on the browser's canvas doesn't do this. It only gives orders, in under 1 ms, and the browser runs them later in
+  both cases. A second canvas would cost memory and a copy, and save nothing.
 
 ## Modules
 
-One Blood build is cut into a core, `engine.wasm`, and modules that only some files need. After loading
-a file the engine answers which ones it takes ([abi.md](abi.md#modules)); the worker downloads them in
-parallel and shows the first frame when they are there.
+One Blood build is cut into a core, `engine.wasm`, and modules that only some files need. After loading a file, the engine says which
+modules the file needs ([abi.md](abi.md#modules)). The worker downloads them in parallel and shows the first frame when they have arrived.
 
-- **[`scripts/modules.txt`](../scripts/modules.txt) has the rules**: per module the functions through
-  which it is entered. `blood/split` walks the call graph and moves everything that only those reach, so
-  shared code stays in the core. The build fails if an entry is gone, or if a function that has to be fast
-  for every file ends up outside of the core.
-- **To add a module**, add a line there and run `scripts/modules.sh`, which generates the bits and URLs
-  for Blood and the worker. Then answer its bit in `eval.needs` and look for it before every call into the
-  module. Under about 2 KB it is not worth the request.
-- **Constants stay in the core**, whoever reads them. A line that starts with `>` moves a long text into the
-  module above it, if nothing else reads that text.
-- **What hardly any file has goes into `rare`**, however little it is worth for the average: nobody else pays for it.
-  The core knows only that an effect is none of the common ones (`EffectKind.Rare`); the module looks at the name.
-  One that does nothing, such as a glow of strength 0, is dropped there. Each takes from the budget of the frame by the
-  area it covers, so a file full of them loses some instead of blocking the worker, and above 2 megapixels the same ones. At 2 megapixels most take 1 to
-  15 ms a frame, a blur along a line, fractal noise and CC Sphere 40 to 65 ms. Skottie draws those three, CC Toner
-  and Sharpen, and is what they are compared with. For the others neither Skottie nor lottie-web is a reference, so
-  `pnpm visual` counts files with them as wrong when they are right: look at them.
-- **Motion blur is in `rare`, too** (`eval/motion.blood`, `raster/shutter.blood`). A layer gets it if its own switch and that of the composition are on (`mb` in both), as in After
-  Effects. No file from real use has both, and there is no option to turn it on. It is the mean of up to 64 pictures of the layer, from when the shutter opens to when it closes, both
-  included, added up in 16 bits. There are as many as the layer moves by pixels, and no more than the file says; one that stands still is drawn once, as without. Whatever is too much for the
-  frame gets fewer pictures and then none, so it is sharp but not missing. A device that is too slow gets a smaller canvas as always, and on that a movement is fewer pixels and so fewer pictures. A
-  precomposition blurs by where it is, not by what moves in it: the layers in it have switches of their own. Neither CSS nor compiled files can do it, so a build leaves such a file to the engine.
-  Only CanvasKit up to 0.39 has something to compare it with. It draws 16 pictures in 6 ms where one takes 0.7 (a star that fills a canvas of 500 pixels).
-- **Gates, not lazy loading.** The core checks a mask before it calls into a module. Loading at the first
-  call would have to be synchronous, which stalls every animation on the page, and a failed download would
-  leave a call half done.
-- A download that fails leaves features out of the animations that wanted them, with one warning. The next
-  animation tries again.
+- **[`scripts/modules.txt`](../scripts/modules.txt) has the rules.** For each module it lists the functions through which the module is
+  entered. `blood/split` walks the call graph and moves everything that only these functions reach. Shared code stays in the core. The
+  build fails if an entry doesn't exist any more, or if a function that must be fast for every file ends up outside the core.
+- **To add a module,** add a line there and run `scripts/modules.sh`. It generates the bits and URLs for Blood and the worker. Then return
+  the module's bit in `eval.needs`, and check this bit before every call into the module. A module under about 2 KB is not worth a request.
+- **Constants stay in the core,** no matter who reads them. A line that starts with `>` moves a long text into the module above it, if
+  nothing else reads that text.
+- **A failed download** leaves features out of the animations that need them, with one warning. The next animation tries again.
+
+**Why the core checks a mask, and doesn't load a module at the first call:** loading at that moment would have to be synchronous. That
+would stall every animation on the page, and a failed download would leave a call half done.
+
+### The module `rare`
+
+Anything that hardly any file has goes into `rare`, even if it helps few files. Nobody else pays for it.
+
+- The core only knows that an effect is not one of the common ones (`EffectKind.Rare`). The module looks at the name.
+- The module drops effects that do nothing, such as a glow of strength 0.
+- Each effect takes from the budget of the frame, by the area it covers. So a file full of them loses some effects instead of blocking the
+  worker. Above 2 megapixels it loses the same ones as at 2.
+- At 2 megapixels most effects take 1 to 15 ms a frame. A blur along a line, fractal noise and CC Sphere take 40 to 65 ms.
+- Skottie draws these three, CC Toner and Sharpen, so we compare them with Skottie. For the others, neither Skottie nor lottie-web is a
+  reference. `pnpm visual` counts files with them as wrong when they are right. Look at them yourself.
+
+**Motion blur** is in `rare` too (`eval/motion.blood`, `raster/shutter.blood`). As in After Effects, a layer gets it if its own switch and the
+switch of the composition are on (`mb` in both). No file from real use has both, and there is no option to turn it on.
+
+- The blur is the mean of up to 64 pictures of the layer, from the moment when the shutter opens to the moment when it closes, both
+  included. They are added up in 16 bits.
+- The number of pictures is the number of pixels that the layer moves, but at most what the file says. A layer that stands still is drawn
+  once, as without motion blur.
+- If it is too much for the frame, a layer gets fewer pictures and then none. It is then sharp, but not missing.
+- A device that is too slow gets a smaller canvas, as always. On a smaller canvas a movement covers fewer pixels, so it needs fewer pictures.
+- A precomposition is blurred by its own movement, not by what moves inside. The layers inside have their own switches.
+- CSS and compiled files can't do it, so a build leaves such a file to the engine.
+- Only CanvasKit up to 0.39 can be compared with it. It draws 16 pictures in 6 ms, where one takes 0.7 ms (a star that fills a canvas of 500
+  pixels).
 
 ## The first animation
 
-On a slow connection the order of downloads matters more than their size. `node test/load-cost.ts` in
-`packages/player` measures it with 4x slower CPUs, 1.6 Mbps and round trips of 150 ms, from creating the
-player to the first frame. For the median file from a website (docs/corpus.md): 0.7 s if it needs only the
-core, of which 0.6 s are the core itself, 0.8 s with a module or as an archive, and 1.8 s with 150 KB of
-embedded images.
+On a slow connection, the order of downloads matters more than their size. `node test/load-cost.ts` in `packages/player` measures this with
+4x slower CPUs, 1.6 Mbps and round trips of 150 ms, from creating the player to the first frame. For the median file from a website
+(see [corpus.md](corpus.md)):
 
-- **The page gets the core and the first animations, the worker its own code, at the same time.** The page only
-  starts the downloads and hands over what arrives; compiling and parsing happen on other threads. If a download
-  fails, the worker tries again. Chromium gets the scripts of workers after everything else, photos included, so
-  nothing else may wait for `worker.js`.
-- **Everything asks to come last** (`priority: 'low'`). On hosts that follow such wishes, a page with a photo has its
-  largest paint 370 ms earlier than with an engine that goes first, and the animation starts no later, since it
-  waits for `worker.js` anyway.
-- **Only the worker waits for idle time**, not the downloads. So a page that is busy delays nothing.
-- **Modules start from a guess.** As soon as the file is there the worker looks for a few words in it, the
-  lines with `?` in `scripts/modules.txt`, while the core is still arriving. The engine has the last word: a
-  module nobody guessed is loaded later, and one guessed wrong is not used.
+| The file | First frame after |
+|---|---|
+| needs only the core | 0.7 s, of which 0.6 s are the core itself |
+| needs a module, or is an archive | 0.8 s |
+| has 150 KB of embedded images | 1.8 s |
 
-Each saves a round trip. Of 178 website files that need a module, 149 have all of theirs guessed; the rest
-are archives, whose text cannot be searched before the module that unpacks them is there.
+- **The page downloads the core and the first animations. At the same time, the worker gets its own code.** The page only starts the downloads
+  and passes on what arrives. Compiling and parsing happen on other threads. If a download fails, the worker tries again. Chromium loads
+  the scripts of workers after everything else, including photos, so nothing else may wait for `worker.js`.
+- **Every download asks to come last** (`priority: 'low'`). On servers that respect this, a page with a photo has its largest paint 370 ms
+  earlier than with an engine that loads first. The animation starts no later, because it waits for `worker.js` anyway.
+- **Only the worker waits for idle time.** The downloads don't, so a busy page doesn't delay them.
+- **Modules start from a guess.** As soon as the file has arrived, the worker looks for a few words in it, while the core is still loading.
+  These are the lines with `?` in `scripts/modules.txt`. The engine decides in the end: it loads a missing module later, and doesn't use a
+  wrong guess.
 
-### When a file breaks off or is refused
+Each of these saves a round trip. Of 178 website files that need a module, the guess finds all modules for 149. The others are archives. Their text
+can't be searched before the module that unpacks them has arrived.
 
-What breaks off gets two more tries, each after half a second (`insist` in `download.ts`). What a server answers is final.
-If the page was the first to ask, the worker asks once more in both cases. After that the element fires `error`, and keeps
-its first picture if a plugin put one there.
+### When a download breaks off or is refused
 
-| File | Asked for, if it always breaks off | If it is always refused |
+A download that breaks off gets two more tries, each after half a second (`insist` in `download.ts`). An answer from the server is final. If the
+page made the first request, the worker asks once more in both cases. After that, the element fires `error`. If a plugin added a still, it stays
+visible.
+
+| File | Requests if it always breaks off | Requests if it is always refused |
 |---|---|---|
 | `element.js`, `index.js`, `page.js` of the small players | 1 | 1 |
 | Script of the worker | 3, with `priority` or from the head 4 | the same |
 | Engine, or the wasm of a small player | 4 | 2 |
 | Animation | 4, in the small players 3 | 2 |
 
-- **Scripts of the page** are up to the browser, and Chromium, Firefox and WebKit all ask once. Then none of our code runs: no
-  player, no `error` of the element, and the first picture stays. Only the `<script>` gets an `error`. A reload tries again.
-- **A worker does not say what is wrong** with its script, so one that is refused is tried again like one that broke off.
-  It also loses all it was sent, and a canvas can be sent only once. So the page keeps everything until the worker has
-  said its first word. That costs no measurable time, except on a page with one long task after the other, where the
-  first frame can come one task later.
+- **Scripts of the page** are loaded by the browser. Chromium, Firefox and WebKit all ask once. If that fails, none of our code runs: there is no
+  player and no `error` from the element, and the still stays. Only the `<script>` gets an `error`. A reload tries again.
+- **A worker doesn't say what is wrong** with its script. So a script that is refused is tried again like one that broke off. The worker also loses
+  everything that was sent to it, and a canvas can be sent only once. So the page keeps everything until the first message from the worker. This
+  costs no measurable time, except on a page with one long task after the other. There, the first frame can come one task later.
 
 ### An animation that is the first thing to see
 
-By default the rest of the page goes first. With many photos on a page that can take seconds. If an animation at
-the top matters as much as they do, give it `priority`: the page then downloads the engine, the animation and
-`worker.js` before the photos, and the worker starts from the HTTP cache. Asking for `worker.js` early is the point
-of it, since browsers download the script of a `new Worker` after all photos. Its URL is known to the bundler
-alone, so `script()` in `page.ts` takes it out of the expression that bundlers rewrite. (Only `worker.js` early and the
-rest late was not worth it: 85 ms sooner after one photo, nothing after seven, where the engine is what waits. A
-`blob:` worker that imports it needs no cache, but Vite's workers find their files with `self.location`.)
+By default the rest of the page loads first. On a page with many photos, that can take seconds. If an animation at the top is as important as the
+photos, give it `priority`. The page then downloads the engine, the animation and `worker.js` before the photos, and the worker starts from the HTTP
+cache.
 
-Stronger still is to start the downloads in the `<head>`, before any stylesheet or script:
+- The early request for `worker.js` is what helps, because browsers download the script of a `new Worker` after all photos.
+- Only the bundler knows the URL of `worker.js`. So `script()` in `page.ts` takes it out of the expression that bundlers rewrite.
+- We tried loading only `worker.js` early. It was not worth it: 85 ms sooner after one photo, and nothing after seven, where the engine is what
+  arrives last.
+- A `blob:` worker that imports `worker.js` would need no cache. But Vite's workers find their files with `self.location`.
+
+It is even faster to start the downloads in the `<head>`, before any stylesheet or script:
 
 ```html
 <script>
@@ -265,14 +350,13 @@ Stronger still is to start the downloads in the `<head>`, before any stylesheet 
 </script>
 ```
 
-The player takes over these responses, so each file is downloaded once in Chromium, Firefox and WebKit. Only
-`worker.js` has to come out of the HTTP cache, so it needs a `Cache-Control` that allows that. A URL that nobody asks
-for later is a wasted download: use the exact ones, and with a bundler those it has made.
+- The player takes over these responses, so Chromium, Firefox and WebKit download each file once.
+- Only `worker.js` must come out of the HTTP cache, so it needs a `Cache-Control` that allows this.
+- Use the exact URLs. With a bundler, use the ones it has made. A URL that nobody asks for later is a wasted download.
+- Don't use `<link rel="preload" as="fetch">`. WebKit doesn't give these downloads to `fetch()`. Safari would download the engine and the file again
+  if they are still loading.
 
-Do not use `<link rel="preload" as="fetch">` for this. WebKit does not give those to `fetch()`, so Safari downloads
-the engine and the file again if they are still on their way.
-
-It is a trade, from navigation, on a page with its own code and one photo or seven, 4x CPU, 1.6 Mbps and 150 ms:
+Both are a trade. Measured from navigation, on a page with its own code and one photo or seven, with 4x CPU, 1.6 Mbps and 150 ms:
 
 | | largest paint | first motion |
 |---|---|---|
@@ -283,50 +367,52 @@ It is a trade, from navigation, on a page with its own code and one photo or sev
 | seven photos, `priority` | 2700 | 1099 |
 | seven photos, with the script | 2692 | 927 |
 
-Those are for hosts that send what is urgent first. Where all downloads share the line evenly, the script makes the
-first paint 180 ms later and gains nothing, unless the page has little else to download: then it gains 175 ms.
-`PRELOAD=1 node test/load-cost.ts` compares both on an empty page.
+These numbers are for servers that send urgent files first. If all downloads share the connection evenly, the script makes the first paint 180 ms
+later and gains nothing. On a page with little else to download, it gains 175 ms. `PRELOAD=1 node test/load-cost.ts` compares both on an empty page.
 
 ## Images
 
-A file says how large an image is, which is often many times what the canvas shows. So images are decoded
-for the canvas, and what is kept for later is their files. The engine plans that, in a module of its own
-(`album.blood`, `pictures.blood`), which also has the code that draws them; the worker (`images.ts`) downloads,
-decodes and hands over. Emoji are drawn as images too, so text with them asks for that module, and without it
-gets them in the color of the text.
+A file says how large an image is. That is often many times what the canvas shows. So images are decoded for the size of the canvas, and we keep their
+files for later.
 
-- **When**: the first frame waits for its own images and no others. After that up to three of the coming frames
-  are evaluated with each one drawn, until all are known, and images are decoded a second before they are seen. If one is late, the
-  clock stands still instead of drawing a frame without it. Only a download does not hold it up.
-- **Size**: the size in the file, halved until it is just enough for the largest it gets on the canvas in the
-  frames known so far. So it has one to two times the pixels a side that are shown, and most changes of the
-  canvas need nothing new. When they do, the old version stays until the sharper one is there; smaller ones
-  wait 5 seconds.
-- **Quality**: these halves are the same that the rasterizer makes of a full image, so nothing looks different.
-  To decode at the exact size saves more, but is blurred again when it is drawn. The browser halves in steps
-  at its default quality, which averages four pixels everywhere; `high` in Firefox and WebKit does not, and in
-  one step WebKit on Linux skips most pixels. What does not have the shape the animation says is cropped to
-  it, as in lottie-web.
-- **Memory**: there is one limit, 12 million pixels for the whole page, so 64 MB with the smaller copies the
-  rasterizer makes. Beyond it, what is needed last goes first, and animations out of sight before all others.
-  If the frames on display alone need more, all their images are decoded smaller, at exact sizes. None is left out.
-- **Sharing**: animations with equal images have their pixels once.
-- **Failures**: a phone that is short of memory, or whose screen goes off, can fail to decode an image that is fine, never
-  answer, or break off a download. So a second try follows at once, or after 2 s of silence. If that fails, too, the
-  animation goes on without the image, and tries again and again, each time after twice as long. Only what a server
-  refuses is final. The file, the engine and its modules get two more tries when a download breaks off, and a
-  module has three times 3 s, since all timers are due at once after a sleep. `faults.spec.ts` injects all of this and puts the worker to sleep.
+The engine plans this in its own module (`album.blood`, `pictures.blood`), which also has the code that draws images. The worker (`images.ts`)
+downloads and decodes them, and gives them to the engine. Emoji are drawn as images too, so text with emoji asks for this module. Without it, emoji get
+the color of the text.
 
-Firefox and Safari need the page's main thread for decoding, so there a busy page delays images.
+- **When:** the first frame only waits for its own images. After that, the engine evaluates up to three of the coming frames with each frame it draws,
+  until it knows all of them. Images are decoded a second before they are visible. If one is late, the clock stands still, so no frame is drawn without
+  it. An image that is still being downloaded doesn't stop the clock.
+- **Size:** the size in the file, halved until it is just enough for the largest size on the canvas in the frames known so far. So an image has one to
+  two times the pixels per side that are shown, and most changes of the canvas need nothing new. If they do, the old version stays until the sharper one
+  arrives. Smaller versions wait 5 seconds.
+- **Quality:** the rasterizer makes the same halves from a full image, so nothing looks different. Decoding at the exact size would save more, but the
+  image is blurred again when it is drawn. The browser halves in steps at its default quality, which averages four pixels in every browser. `high` in
+  Firefox and WebKit does not, and WebKit on Linux skips most pixels if it is done in one step. An image that doesn't have the shape that the animation
+  says is cropped, as in lottie-web.
+- **Memory:** there is one limit for the whole page, 12 million pixels. That is 64 MB with the smaller copies that the rasterizer makes. Above the limit,
+  the images that are needed last go first, and those of animations out of view before all others. If the visible frames alone need more, all their images
+  are decoded smaller, at exact sizes. No image is left out.
+- **Sharing:** animations with equal images have their pixels once.
+- **Failures:** a phone that is short of memory, or whose screen turns off, can fail to decode a good image, never answer, or break off a download.
+  - The worker tries again at once, or after 2 s of silence.
+  - If that fails too, the animation continues without the image. The worker keeps trying, and waits twice as long each time. Only a refusal by the
+    server is final.
+  - The file, the engine and its modules get two more tries when a download breaks off. A module gets 3 s three times, because after a sleep all timers
+    end at once.
+  - `faults.spec.ts` causes all of these failures and puts the worker to sleep.
 
-**SVG images** are drawn by the page, since no browser decodes them in a worker. Of 3757 files in the corpus 1 has any, so
-the page loads the script for it (`svg.ts`, 0.4 KB) only when the worker meets one, see
-[below](#scripts-for-the-page). It draws an `<img>` at the size the engine asks for, up to 4 million pixels, so they are
-sharp at every size, and nothing in them runs or loads anything. It takes a `data:` URL: from a blob, Chromium and Safari let
-nobody read a drawing with HTML in it, and a `Content-Security-Policy` has to allow the URL in `img-src`. Where it does not,
-the image is left out with a warning.
+Firefox and Safari need the main thread of the page for decoding. So a busy page delays images there.
 
-It keeps the main thread busy for so long each time, in Chromium, and with a CPU four times slower:
+**SVG images** are drawn by the page, because no browser decodes them in a worker. Of 3757 files in the corpus, 1 has any. So the page only loads the
+script for it (`svg.ts`, 0.4 KB) when the worker meets one, see [below](#scripts-for-the-page).
+
+- The script draws an `<img>` at the size that the engine asks for, up to 4 million pixels. So SVG images are sharp at every size. Nothing in them runs
+  or loads anything.
+- It uses a `data:` URL. With a blob, Chromium and Safari let nobody read the pixels of an SVG with HTML in it.
+- A `Content-Security-Policy` must allow `data:` in `img-src`. If it doesn't, the image is left out with a warning.
+- An image is drawn once, and again when it is needed at twice the size.
+
+This is how long one drawing keeps the main thread busy in Chromium, and the same with a CPU that is four times slower. Firefox and WebKit take about as long.
 
 | | 400 px a side | 1500 px |
 |---|---|---|
@@ -334,86 +420,109 @@ It keeps the main thread busy for so long each time, in Chromium, and with a CPU
 | 100 shapes | 3, 10 | 13, 50 |
 | 2000 shapes | 23, 94 | 76, 454 |
 
-Firefox and WebKit take about as long. An image is drawn once, and again when it is needed at twice the size.
-
 ## Sound
 
-Of 3757 files in the corpus two have a sound layer, and one of those a sound. So nothing of it is loaded, nor looked for, until a page
-sets `sound`. Then the page loads `sound.ts` (3.1 KB), and the worker `score.ts` (1.9 KB) and the module `sound` (3.6 KB). A page that never
-does pays 0.2 KB of the core, 0.15 KB of `index.js` and 0.06 KB of the worker.
+Of 3757 files in the corpus, two have a sound layer, and one of those has a sound. So nothing for sound is loaded, and nobody looks for sounds, until a page
+sets `sound`. Then the page loads `sound.ts` (3.1 KB), and the worker loads `score.ts` (1.9 KB) and the module `sound` (3.6 KB). A page that never sets it
+pays 0.2 KB of the core, 0.15 KB of `index.js` and 0.06 KB of the worker.
 
-- **The worker** has the engine write a score, see [abi.md](abi.md#sounds), gets the files and sends both to the page through a `MessagePort`.
-  From then on it says where the picture is, `{ frame, time, speed }`, and which frames come again how often, but only when that is not what one would
-  expect from the last time: after a start, seek or change of speed, or a hiccup of more than 60 ms. While something just plays, or loops, there are no messages.
-- **The page** plans notes on the clock of the audio hardware, with Web Audio: one source for each run of joined notes. One `AudioContext`
-  serves all players, and is suspended after a second of silence.
-- **Ahead**: it plans 8 seconds, across the ends of loops, and goes on when half of that is over, so sound survives a page that is busy for 4 seconds. All at once would be simpler,
-  but with 3500 sources the audio thread of Chromium falls to 36% of real time, and Firefox to 89%. A piece of 4000 notes now has at most 135 open, and takes
-  the main thread 1 ms per second.
-- **A change of speed** goes on with the sources that play: they get another `playbackRate`, and what has not begun is planned anew. A page can call `set({ speed })` for every frame, as
-  for a record that is being stopped. Only half a second is planned then, and the rest when it is over. The same goes for states of a machine whose picture goes on where it was.
-  Anything else that moves the picture fades out what plays, in 30 ms, and begins there.
-- **In step**: the time of the picture is that of the display refresh, and the latency of the audio output is taken off. A sound whose pitch
-  tells the place in it is 25 to 57 ms from the picture in the three browsers, measured before the audio output, whose latency nobody can check from a page. What begins with the picture is heard from its beginning if that is less than 100 ms late, since a short sound
-  without its attack is not the same sound. If the two are more than 8 ms apart, sound plays 1% faster or slower until they are not, or 2% after a change of speed. That is also how it makes up for clocks that differ.
-- **Wireless headphones** often take about 200 ms. When that makes a start later than 100 ms, sound begins in its middle, where the picture is. Only what is so short that little would be left of it,
-  such as a drum on a pad, is heard whole and late, and what comes after it in time. More than 120 ms while it plays, as when somebody puts on headphones, is one jump with a fade of 30 ms, within half a second.
-  Browsers say 0 while they do not know, Chrome for 100 ms after every pause, so the latency known last is what counts until then.
-- **Blocked** by the browser until a visitor clicks or types: the picture never waits. The hardware starts with the first such event anywhere on the page,
-  and then sound begins where the picture is. For Safari it has to start in the event itself, so `set({ sound: true })` does not wait
-  for anything once `sound.js` is there. An explicit `sound: false` loads it ahead.
-- **Silent** while the animation is paused, waits for an image, plays backwards, or cannot be seen: out of view and in a hidden tab, whatever `offscreen` and
-  `hiddenTab` say about the clock.
+- **The worker** asks the engine for a score, see [abi.md](abi.md#sounds). It gets the sound files and sends both to the page through a `MessagePort`. After
+  that, it reports where the picture is, `{ frame, time, speed }`, and which frames repeat how often. It only does so if this is not what the page expects
+  from the last report: after a start, a seek, a change of speed, or a delay of more than 60 ms. While an animation plays or loops normally, there are no
+  messages.
+- **The page** plans notes on the clock of the audio hardware, with Web Audio. Each run of joined notes gets one source. One `AudioContext` serves all players.
+  It is suspended after a second of silence.
+- **Ahead:** the page plans 8 seconds, also across the ends of loops. It plans more when half of that is over. So sound survives a page that is busy for 4
+  seconds. Planning everything at once would be simpler, but with 3500 sources the audio thread of Chromium falls to 36% of real time, and Firefox to 89%. A
+  piece of 4000 notes now has at most 135 open sources, and takes the main thread 1 ms per second.
+- **A change of speed** keeps the sources that play and changes their `playbackRate`. Sources that have not started are planned again. A page can call
+  `set({ speed })` for every frame, for example to stop a record slowly. Then only half a second is planned, and the rest when the changes end. The same applies
+  to states of a state machine whose picture continues where it was. Any other change of the position fades out what plays, in 30 ms, and starts there.
+- **In step:** the time of the picture is that of the display refresh. The latency of the audio output is subtracted.
+  - We measured with a sound whose pitch tells the position in it. It is 25 to 57 ms from the picture in the three browsers. This was measured before the audio
+    output, because a page can't check its latency.
+  - A sound that starts with the picture is heard from its beginning if it is less than 100 ms late. A short sound without its attack is not the same sound.
+  - If sound and picture are more than 8 ms apart, the sound plays 1% faster or slower until they are together, or 2% after a change of speed. This also
+    corrects clocks that differ.
+- **Wireless headphones** often add about 200 ms.
+  - If a start would be more than 100 ms late because of that, the sound starts in its middle, where the picture is. Only a sound that is so short that little
+    would be left, such as a drum on a pad, is played whole and late. What comes after it is on time.
+  - If the difference grows to more than 120 ms during playback, for example when somebody puts on headphones, there is one jump with a fade of 30 ms, within half a
+    second.
+  - Browsers report 0 while they don't know the latency. Chrome does so for 100 ms after every pause. Until then, the last known latency counts.
+- **Blocked** by the browser until a visitor clicks or types: the picture never waits. The first such event anywhere on the page starts the audio hardware, and
+  the sound starts where the picture is. Safari must start it in the event itself. So `set({ sound: true })` doesn't wait for anything once `sound.js` has loaded.
+  An explicit `sound: false` loads it ahead.
+- **Silent** while the animation is paused, waits for an image, plays backwards, or isn't visible. That includes a hidden tab. `offscreen` and `hiddenTab` only
+  change the clock, not this.
 - **Speed** changes the pitch, as in After Effects and lottie-web.
 
 ## Scripts for the page
 
-What only the page can do, and few animations need, is in scripts of their own. The worker sends the event `helper`, with the
-name of one and an end of a `MessageChannel`. The page imports it and calls its `serve(port)`, and is out of it from then on.
+Some things only the page can do, and few animations need them. They are in separate scripts. The worker sends the event `helper` with the name of a script and one
+end of a `MessageChannel`. The page imports the script and calls its `serve(port)`. After that, the worker and the script talk directly.
 
-- To add one, export `serve` from a file in `src`, and add its name to `Helper` in `protocol.ts`, its import to `helpers` in
-  `page.ts`, and the file to `build.ts`, with a budget.
-- What is sent before the script is there waits in the channel. If it cannot be loaded, the error comes out of the port.
-  Browsers remember that for as long as the page is open, so there is no point in asking again.
+- To add one, export `serve` from a file in `src`. Then add its name to `Helper` in `protocol.ts`, its import to `helpers` in `page.ts`, and the file to
+  `build.ts`, with a budget.
+- Messages that are sent before the script has arrived wait in the channel. If the script can't be loaded, the error comes out of the port. Browsers remember this
+  for as long as the page is open, so asking again is useless.
 - Firefox loses an `ImageBitmap` in a port between a page and a worker. Send pixels.
 
 ## State machines
 
-What a `.lottie` file says about interaction runs in the engine, in the module `machine`. No file asks for that by itself, and
-nothing of it is loaded until an animation has the option `stateMachine`, or a manifest that starts with one.
+The state machines of a `.lottie` file run in the engine, in the module `machine`. No file asks for this module by itself. It is only loaded when an animation has the
+option `stateMachine`, or a manifest that starts with a state machine.
 
-- **`blood/machine` has the rules** and knows nothing about animations: states, guards, inputs, time. What it wants done
-  is a list of orders. `blood/engine/machine.blood` carries those out on the animation's player, and finds the layers at a point with
-  `Evaluator.under`, which tests the box around what a layer draws and around all its paths, painted or not, turned with it.
-- **Deciding and obeying are two calls**, because a frame may be drawn ahead: only if there is something to do does the
-  worker take that one back.
-- **A blend** (`eval/tween.blood`) writes the composition once more behind itself, with two keys per property: where it is, and
-  where the next state begins. So all that draws knows nothing about blends, and to undo one is to cut the lists off.
-  A file with more than 200,000 values goes there at once.
-- **`machine.js`** in the worker brings the engine what happens, keeps one timer if there are guards on time, and sends events
-  only while somebody listens. If a state shows another animation of the archive, it loads that on the same canvas and
-  has it take the place of the first. `score.js` follows to the new one's sounds, and there are none during a blend.
-- **`interact.js`** in the page listens to those kinds of pointer events that the machine uses, no others, and sends the kind and two
-  numbers. It also has the CSS background and links: off by default, only `http` and `https`, only after a gesture.
-- **Bounds**, since files are untrusted. Memory: the text of a machine has 8 MB at most, and states, inputs and transitions cannot be more than fit in there;
-  reading takes time in proportion, as names are looked up and not searched for. Time: an event may look at 100,000 guards and actions (`MAX_WORK`),
-  so one in a score with 5,000 states and as many ways out of each takes 7 µs. The pointer can be on 256 layers.
-  A machine that goes in circles is stopped and says so; the animation goes on. What is over a limit becomes a warning or an error, never nothing.
-- An engine that is replaced after a trap starts its machines over.
+- **`blood/machine` has the rules** and knows nothing about animations: states, guards, inputs, time. Its result is a list of orders.
+  `blood/engine/machine.blood` carries them out on the player of the animation. It finds the layers at a point with `Evaluator.under`. This tests the box around what a
+  layer draws and around all its paths, painted or not, turned like the layer.
+- **Deciding and carrying out are two calls,** because a frame may be drawn ahead. The worker only takes that frame back if there is something to do.
+- **A blend** (`eval/tween.blood`) writes the composition a second time, behind the first. Each property has two keys: where it is, and where the next state starts. So
+  the drawing code knows nothing about blends, and to undo one, the lists are cut off. A file with more than 200,000 values gets no blend and changes at once.
+- **`machine.js`** in the worker tells the engine what happens. It keeps one timer if there are guards on time, and only sends events while somebody listens. If a state shows
+  another animation of the archive, it loads that on the same canvas and replaces the first one. `score.js` then uses the sounds of the new one. During a blend there are
+  no sounds.
+- **`interact.js`** in the page listens only to the kinds of pointer events that the state machine uses. It sends the kind and two numbers. It also sets the CSS background and
+  opens links. Links are off by default, only work with `http` and `https`, and only after a click or a key press.
+- **An engine that is replaced after a trap** starts its state machines again.
+
+Files are untrusted, so there are limits:
+
+- **Memory:** the text of a state machine can have 8 MB. This also limits the number of states, inputs and transitions. Reading takes time in proportion to the size, because
+  names are looked up directly instead of searching through all of them.
+- **Time:** an event may look at 100,000 guards and actions (`MAX_WORK`). An event in a score with 5,000 states and as many transitions from each takes 7 µs.
+- **Pointer:** it can be on 256 layers.
+- A state machine that runs in an endless loop is stopped and reports it. The animation continues.
+- Anything over a limit causes a warning or an error. It never fails silently.
 
 ## Size budget (gzip)
 
-Main-thread entry 3.14 KB, worker 8.58 KB, core 76.29 KB. Of those the hooks for state machines are 0.1, 0.2 and 0.25 KB, which pages without one pay, too, but none with compiled files. Modules have their limits next to their names in
-`scripts/modules.txt`, about 5% above their size: raise one on purpose, or make two of it. Text without
-embedded glyphs loads another 2 KB (`fonts.js`) next to the worker, and files with images
-1.9 KB (`images.js`), and those with a state machine that is used 2.55 KB (`machine.js`). The page loads 0.5 KB (`svg.js`) if there is an SVG among them, and 0.75 KB (`interact.js`) if a machine listens to the pointer. For sound it is 3.1 KB (`sound.js`), and 1.9 KB for the worker (`score.js`). `pnpm build` prints all of them, also with brotli. `std.json` is not used in the engine: its
-exact float tables alone are 33 KB.
+| Always loaded | Size |
+|---|---|
+| Main-thread entry | 3.14 KB |
+| Worker | 8.58 KB |
+| Core | 76.29 KB |
+
+These include 0.1, 0.2 and 0.25 KB of hooks for state machines. Pages without a state machine pay for them too, but pages with only compiled files don't.
+
+| Loaded on demand | Size | For |
+|---|---|---|
+| `fonts.js` | 2 KB | text without embedded glyphs, in the worker |
+| `images.js` | 1.9 KB | files with images, in the worker |
+| `machine.js` | 2.55 KB | a state machine that is used, in the worker |
+| `score.js` | 1.9 KB | sound, in the worker |
+| `sound.js` | 3.1 KB | sound, in the page |
+| `svg.js` | 0.5 KB | an SVG among the images, in the page |
+| `interact.js` | 0.75 KB | a state machine that listens to the pointer, in the page |
+
+Modules have their limits next to their names in `scripts/modules.txt`, about 5% above their size. Raise a limit on purpose, or split the module in two. `pnpm build` prints all
+sizes, also with brotli. The engine doesn't use `std.json`, because its exact float tables alone are 33 KB.
 
 ## Limits
 
-A file of one KB can ask for hours of drawing, since repeaters, compositions, strokes, dashes and mattes multiply each other. What a frame may take is limited as a whole, not for each
-of them. The limits are far above what files need: the last column is the most of any frame of 8,278 real files (24 frames each, at 2 megapixels), without one test file that is made to be
-too much.
+A file of one KB can ask for hours of drawing, because repeaters, compositions, strokes, dashes and mattes multiply each other. So the limits are for a whole frame, not for each
+of these features. They are far above what files need. The last column is the highest value in any frame of 8,278 real files (24 frames each, at 2 megapixels), without one test
+file that is made to be too much.
 
 | Limit for a frame | Where | At most | Real files |
 |---|---|---|---|
@@ -423,24 +532,23 @@ too much.
 | Steps of expressions | `FUEL` in `expr` | 1,048,576 | |
 | Pixels of decoded images, for the page | `engine/pictures.blood` | 12,000,000 | see [Images](#images) |
 
-What goes beyond is left out, never a trap, and `info.warnings` gets "Too much to draw: part of it was left out". From then on that animation has a 16th of the time and points, because it
-would hold up all others again and again; how often it draws is up to the budget of the page as always. The first frame of the worst files takes some tenths of a second at the size of a
-card. A file of megabytes can still be slow without going beyond: one with 100,000 lines from edge to edge takes seconds for a frame.
+Anything above a limit is left out. It never causes a trap, and `info.warnings` gets "Too much to draw: part of it was left out". From then on, this animation gets a 16th of the time
+and points, because it would block all others again and again. How often it draws depends on the budget of the page, as always. The first frame of the worst files takes some tenths of a second at the
+size of a card. A file of megabytes can still be slow within the limits: one with 100,000 lines from edge to edge takes seconds for a frame.
 
-A boolean gets a quarter of the points that are left, 20 times what any of the real files needs. One that takes more shows its paths as if they were not merged, and what comes after it is
-still drawn. It counts as too much all the same, so the next frames have less time for it.
+A boolean gets a quarter of the points that are left. That is 20 times what any of the real files needs. If it takes more, its paths are drawn as if they were not merged, and what
+comes after it is still drawn. It still counts as too much, so the next frames get less time.
 
-**Memory** of the engine can grow to 768 MB, the maximum in the declaration of the core (`scripts/build-wasm.sh`). It starts at 1 MB and grows as it is needed. iPhones end a page at about
-1.5 GB, and Safari has the old and the new memory at once while it grows, so a larger maximum would be none. The most a real file has taken is 271 MB.
+**Memory** of the engine can grow to 768 MB. This maximum is in the declaration of the core (`scripts/build-wasm.sh`). It starts at 1 MB and grows as needed. iPhones end a page at about
+1.5 GB, and Safari needs the old and the new memory at once while it grows. So a larger maximum would not help. The most a real file has taken is 271 MB.
 
-**The small players** take what the build has made. `packages/tiny/src/draw.ts` refuses a file as soon as something in it leads out of it, so a damaged one is an error and not a loop without
-an end; `blood/tiny` draws whatever is left of it.
+**The small players** play what the build has made. `packages/tiny/src/draw.ts` refuses a file as soon as something in it points outside of it. So a damaged file causes an error, not an
+endless loop. `blood/tiny` draws whatever is left of a damaged file.
 
 ## Failure
 
-A trap ends one call, not the instance. The worker marks that animation failed, reports `error`,
-and the rest keep playing. If the engine itself is unusable it is instantiated again and the healthy
-animations are reloaded, each at the frame where it was.
+A trap ends one call, not the instance. The worker marks that animation as failed and reports `error`. The others keep playing. If the engine itself is unusable, the worker creates a new
+one and reloads the healthy animations, each at the frame where it was.
 
-When there is no more memory, that animation gets the error "The animation needs too much memory", and the engine is always replaced, since the memory of an instance never shrinks. A trap
-does not say why it came, so with more than 128 MB in use it counts as that.
+If there is no more memory, that animation gets the error "The animation needs too much memory". The engine is then always replaced, because the memory of an instance never shrinks. A
+trap doesn't say what caused it. If more than 128 MB are in use, we count it as missing memory.

@@ -25,7 +25,7 @@ export class Engine extends Compiled {
   override async load(data: Uint8Array): Promise<Acting> {
     const x = this.x as Exports
     const h = this.lend(data, (ptr) => x.tn_load(ptr, data.length))
-    if (!h) throw new EngineError(`This .riv file cannot be played: ${this.#why(data)}`)
+    if (!h) throw new EngineError(`This .riv file can't be played: ${this.#why(data)}`)
     const has = check(x.tn_info(h, this.scratch, 5))
     const [width, height, frameRate, firstFrame, lastFrame] = this.numbers(5) as unknown as [number, number, number, number, number]
     const info: AnimationInfo = {

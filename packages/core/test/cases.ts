@@ -167,19 +167,19 @@ export const painted: Case = { script: `${asks('inked', 'raster')}\nimport('./pa
 const raster = `import line from './line.json?bloddie&render=raster'\nconsole.log(line)`
 /** Sites that no build may finish, and what it says. */
 export const broken: Record<string, [Case, RegExp]> = {
-  'an import that cannot be compiled': [{ script: `import odd from './odd.json?bloddie&render=raster'\nconsole.log(odd)`, items: [] }, /odd\.json cannot be compiled, which its import asks for with "render=raster": \w/],
-  'a .riv file that nothing can play': [{ script: `import words from './words.riv?bloddie'\nconsole.log(words)`, items: [] }, /words\.riv cannot be played: it has text, which Bloddie cannot play yet\./],
-  'a state machine as CSS': [{ script: `import door from './door.riv?bloddie&render=css'\nconsole.log(door)`, items: [] }, /door\.riv cannot be CSS: a state machine plays it\. Remove "render=css" from the import/],
-  'a script that changes more than a color': [{ ...painted, modules: { paint: paint('size', '20') } }, /inked\.json is imported as a compiled file, but a script sets its slot "size", which is not only for colors that never change\. Leave "render=raster" out/],
+  'an import that cannot be compiled': [{ script: `import odd from './odd.json?bloddie&render=raster'\nconsole.log(odd)`, items: [] }, /odd\.json can't be compiled: \w.* Remove "render=raster" from its import/],
+  'a .riv file that nothing can play': [{ script: `import words from './words.riv?bloddie'\nconsole.log(words)`, items: [] }, /words\.riv can't be played: it has text, which Bloddie can't play yet\./],
+  'a state machine as CSS': [{ script: `import door from './door.riv?bloddie&render=css'\nconsole.log(door)`, items: [] }, /door\.riv can't become CSS: a state machine controls it\. Remove "render=css" from the import/],
+  'a script that changes more than a color': [{ ...painted, modules: { paint: paint('size', '20') } }, /inked\.json is imported as a compiled file, but a script changes its slot "size", and compiled files can only change solid colors that are not animated\. Remove "render=raster" from the import/],
   'a compiled import, and one for the engine in a later chunk': [
     { script: `${raster}\nimport('./later.js')`, modules: { later: `import orbit from './orbit.json?bloddie'\nconsole.log(orbit)` }, items: [] },
-    /line\.json with "render=raster", but \S*later\.js imports \S*orbit\.json\. .*a page can only have one/,
+    /A page can only have one player\. .*line\.json with "render=raster", but \S*later\.js imports \S*orbit\.json, which needs the engine/,
   ],
   "a compiled import, and the player's own class": [
     { script: `${raster}\nimport('./later.js')`, modules: { later: `import { Player } from 'bloddie'\nconsole.log(new Player(document.createElement('canvas'), { src: '/a.json' }))` }, items: [] },
-    /line\.json with "render=raster", but \S*later\.js imports the player\. .*a page can only have one/,
+    /A page can only have one player\. .*line\.json with "render=raster", but \S*later\.js imports the player, which needs the engine/,
   ],
-  'a compiled import, and a tag that needs the engine': [{ script: raster, items: [item('orbit', 'engine', { id: 'tag', render: 'engine' })] }, /line\.json with "render=raster", which brings the player for compiled files, but the animations in the HTML .*: as asked/],
+  'a compiled import, and a tag that needs the engine': [{ script: raster, items: [item('orbit', 'engine', { id: 'tag', render: 'engine' })] }, /A page can only have one player\. .*line\.json with "render=raster", but the animations in the HTML .*: you asked for engine/],
 }
 
 export const attributesText = (attributes: Record<string, string>) => Object.entries(attributes).map(([name, value]) => (value ? ` ${name}="${value}"` : ` ${name}`)).join('')

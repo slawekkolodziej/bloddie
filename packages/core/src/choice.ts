@@ -76,11 +76,11 @@ export interface Host {
 }
 
 /** Why it takes the engine to hear a file. */
-export const SOUND = 'it is to be heard, which takes the engine'
+export const SOUND = 'sound needs the engine'
 /** What the report says about a file that plays without the engine. */
-export const SILENT = ', without its sound'
+export const SILENT = ', without sound'
 /** What the report says about slots. */
-export const FIXED = ', slots stay as they are in the file'
+export const FIXED = ', slots can\'t change'
 
 export type Choices = ReturnType<typeof choices>
 
@@ -120,9 +120,9 @@ export function choices(options: BloddieOptions, host: () => Host) {
   const converted = kept(async (file, original, moment: Moment | undefined, segment: readonly number[] | undefined, theme: string | undefined, machine: string | false | undefined) => {
     const { source, sizes } = await slimmed(file)
     const made = prepare(file, source, moment, { limits, segment, load: load(file), fonts: fonts(), ...(theme && { theme }), ...(machine !== undefined && { machine }), original, sizes, rough: images().rough })
-    return during(segment ? `looking whether CSS can play ${name(file)}` : `drawing the first picture of ${name(file)}`, made)
+    return during(segment ? `checking if CSS can play ${name(file)}` : `drawing the still of ${name(file)}`, made)
   })
-  /** A .riv file says itself whether a state machine plays it, and the build knows. */
+  /** A .riv file says itself whether a state machine controls it, and the build knows. */
   const plain = (file: string, { 'state-machine': name, ...attributes }: Attributes): Attributes => (isRivFile(file) || name === undefined ? attributes : { 'state-machine': name, ...attributes })
   const get = (file: string, given: Attributes, attributes = plain(file, given)) => converted(file, options.still === false ? undefined : momentOf(attributes), refusal(attributes) ? undefined : segmentOf(attributes), attributes.theme, isRivFile(file) ? machineOf(given).machine : undefined)
 
@@ -141,8 +141,8 @@ export function choices(options: BloddieOptions, host: () => Host) {
 
   /** Why it is not CSS, without a look at the file. */
   function refusal(attributes: Attributes) {
-    if (attributes.render && !forced(attributes)) return 'as asked'
-    if (options.css === false && !forced(attributes)) return 'the option is off'
+    if (attributes.render && !forced(attributes)) return `you asked for ${attributes.render}`
+    if (options.css === false && !forced(attributes)) return 'the option "css" is off'
     return needsEngine(attributes)
   }
 
@@ -152,11 +152,11 @@ export function choices(options: BloddieOptions, host: () => Host) {
     const no = riv?.problem ?? refusal(attributes) ?? (sounds && wantsSound(attributes) ? SOUND : it ? undefined : elementsProblem)
     if (no || !it || forced(attributes)) return no
     if (isActed(attributes, it.settings.acts)) return ACTS
-    if (!('priority' in attributes) && ends(attributes, it.settings)) return 'it ends, and not all browsers would wait for it to be seen'
+    if (!('priority' in attributes) && ends(attributes, it.settings)) return 'it plays only once, and some browsers would start it before it is visible'
     if (it.size > css.most) return `it would add ${kb(it.size)} to the page`
-    if (it.size > left) return `the page has ${kb(css.page - left)} of CSS animations already`
+    if (it.size > left) return `the page already has ${kb(css.page - left)} of CSS animations`
     if (it.count > css.elements) return `it takes ${it.count} elements`
-    if (it.area > css.area) return `its layers cover ${it.area.toFixed(0)} times the picture`
+    if (it.area > css.area) return `its layers cover ${it.area.toFixed(0)} times its size`
   }
 
   const name = (file: string) => relative(host().root, file)
@@ -248,13 +248,13 @@ export function choices(options: BloddieOptions, host: () => Host) {
     const free = both.filter(({ free }) => free)
     for (const [i, { problem, warning }] of asksTooMuch(free.map(({ film }) => film), code).entries()) {
       const { path, backend } = free[i]!
-      if (problem) throw new Error(`${name(path)} is imported as a compiled file, but ${problem}. Leave "render=${backend}" out of the import, and the engine plays it.`)
+      if (problem) throw new Error(`${name(path)} is imported as a compiled file, but ${problem}. Remove "render=${backend}" from the import to use the engine.`)
       if (warning) warn(path, warning)
     }
     // Without a word about colors, a player that cannot change them plays the same file.
     const plain = ({ film, free, colors }: (typeof both)[number]) => (free && !opens(code, colors) ? { ...film, facts: { ...film.facts, slots: 0 } } : film)
     const { backend, build, notes } = together(both.map(plain), both.map(({ backend }) => backend))
-    notes.forEach((note, i) => note && warn(both[i]!.path, `is not for canvas, and gets the rasterizer: ${note}`))
+    notes.forEach((note, i) => note && warn(both[i]!.path, `can't use "canvas" and uses "raster" instead: ${note}`))
     return (app = { backend, build: full ? FULL[backend] : build })
   }
 
@@ -268,7 +268,7 @@ export function choices(options: BloddieOptions, host: () => Host) {
     const made = await Promise.all(all.map(async ({ path, machine }) => (await compiled(path, { ...(machine !== undefined && { machine }) })).riv!))
     const some = all.flatMap((it, i) => (made[i]!.program ? [{ ...it, riv: made[i]! }] : []))
     const { build, notes } = rivPlayer(some.map(({ riv }) => riv), some.map(({ render }) => render))
-    notes.forEach((note, i) => note && warn(some[i]!.path, `cannot use render="canvas", so the rasterizer draws it: ${note}`))
+    notes.forEach((note, i) => note && warn(some[i]!.path, `can't use "canvas" and uses "raster" instead: ${note}`))
     return (rivApp = full ? RIV_FULL : build)
   }
 

@@ -1,8 +1,12 @@
-# bloddie/astro
+# The Astro integration
 
-Lottie animations in Astro. Those that only move, turn, scale and fade things become a few elements that CSS moves, without
-any script. Most others are compiled into small files that a player without an engine draws, and what is left is played by [bloddie](../player). Both have a
-picture of their first frame in the page from the start.
+This integration makes your Lottie animations lighter when you build your site. It works like the [Vite plugin](../vite) and has the same options. It needs Astro 7.
+
+## Set it up
+
+```sh
+npm install bloddie
+```
 
 ```js
 // astro.config.mjs
@@ -10,6 +14,8 @@ import bloddie from 'bloddie/astro'
 
 export default { integrations: [bloddie()] }
 ```
+
+Import the file and give it to the component, as with `<Image />`:
 
 ```astro
 ---
@@ -19,88 +25,89 @@ import hero from './hero.json?bloddie'
 <Bloddie src={hero} autoplay loop />
 ```
 
-It works like `<Image />`: import the file, and give it to the component. All attributes of
-[`<bloddie-player>`](../player) go on the component, and `render`, `still` and `priority` of [bloddie/vite](../vite), whose README
-explains them. `bloddie()` takes the options of that plugin. For Astro 7. TypeScript needs
-`/// <reference types="bloddie/types" />` in `src/env.d.ts`; `astro check` then knows the attributes, but does not run with TypeScript 7 yet, only with 6.
+The component takes [the options of the player](../player#options) as attributes, and also `render`, `still` and `priority`.
 
-`src` can also be the URL of a file in `public/` or on another host, `"/hero.json"` or `"https://…"`: that is played as it is. A path like
-`"./hero.json"` is an error, on the component and on a plain `<bloddie-player>`, as Astro would leave it alone and browsers would find nothing.
+[The build chooses the lightest version](../vite#what-the-build-does) of each animation that looks the same: CSS, a compiled file, or the full engine. It tells you what it chose. Most people don't need any option.
 
-## CSS, compiled or the engine
+The development server uses the full engine for everything. Look at the report of the build to see what your visitors get.
 
-A build decides when all pages are finished, and says what became of each animation. It becomes CSS if
+## Force a version
 
-- the file allows it and it is cheap, as with [bloddie/vite](../vite#css-compiled-or-the-engine),
-- it has `autoplay`, and
-- no script of the page mentions `bloddie-player`, its `id` or one of its classes. `bloddie-player#hero` only means that one. Scripts from other hosts cannot
-  be seen: say `render="engine"` there.
+Add `render="raster"`, `render="canvas"` or `render="engine"` to the component. [The Vite plugin](../vite#force-a-version) explains them.
 
-All others on the page are compiled, or all get the engine if [one of them or a script needs it](../vite#css-compiled-or-the-engine). `render="raster"` and
-`render="canvas"` on the component ask for one way to draw them. Files in `public/` always get the engine. A page loads a player only if something on it needs it.
-
-With `<ClientRouter />` one page can run the scripts of another, so all pages of the site count as one.
-
-Development does not know the finished pages, and plays everything with the engine that is not imported with `render=css`, also in islands. The build has the last word, and its report says what it did.
-
-Whoever knows that no script needs it asks for CSS in the import, and gets it even if it is large or plays only once:
+To force CSS, write it into the import:
 
 ```js
 import hero from './hero.json?bloddie&render=css'
 ```
 
-Without `autoplay` it then is a picture of the first frame.
+You then get CSS even if the file is large or plays only once. Without `autoplay` you get a picture of the first frame. If CSS can't play the file, the build warns you and chooses another version.
 
-## Images
+## Animations in public/ or on another server
 
-PNG and JPEG images in animations get smaller in the build: see [bloddie/vite](../vite#images) for what becomes of them,
-and `bloddie({ images: false })` if they should stay. Files in `public/` stay as they are.
-Text in a font that is not in the animation needs the option [`fonts`](../vite#fonts) to be compiled.
+Give the component the URL. The full engine plays the file as it is.
 
-## Rive files
+```astro
+<Bloddie src="/hero.json" autoplay loop width={400} height={300} />
+```
 
-Some `.riv` files play, too. Import them like a Lottie file. [This page](../rive) says which ones play.
+A path such as `"./hero.json"` is an error. Import the file instead.
 
-## Islands, and pages on demand
+## Islands and pages on demand
 
-No build can decide there, so the import says what it is to become: `render=raster` or `render=canvas` for a compiled file, `render=css` for CSS, and the engine
-without either.
+Do you use React, Vue or Svelte in your islands? Use their component as well. The integration makes the file small, and the component shows it:
 
 ```jsx
 // Hero.jsx
 import { Bloddie } from 'bloddie/react' // or bloddie/vue, bloddie/svelte
 import hero from './hero.json?bloddie&render=raster'
 
-export const Hero = () => <Bloddie src={hero} autoplay loop fit="cover" />
+export const Hero = () => <Bloddie src={hero} autoplay loop />
 ```
 
 ```astro
 <Hero client:load />
 ```
 
-[Its README](../player/README.md#react-vue-and-svelte) has the props, events and refs. On pages rendered on demand and in server islands, `<Bloddie src={hero} />`
-takes the same import.
+In islands, server islands and pages rendered on demand, the build does **not** choose by itself yet. You choose with the import:
 
-Islands and components on a page share one player, the smallest that can play all of them. Where a finished page would need the engine as well, the build stops and says
-why. A page rendered on demand is only put together by the server: there the console of the browser has the error, what came second stays its first picture, and
-if a script of such a page uses `Player` of `bloddie`, nobody notices that it is a second one.
+| Import | What you get |
+|---|---|
+| `./hero.json?bloddie&render=raster` | A compiled file. Start with this one. |
+| `./hero.json?bloddie&render=css` | CSS, without a player. Use it if no script controls the animation. |
+| `./hero.json?bloddie` | The full engine. |
 
-Sounds that are files next to the JSON take `./hero.json?bloddie&sound` there.
+- A page can only have one player. If a page has compiled imports and another animation needs the full engine, the build stops and tells you why.
+- On pages rendered on demand, the build can't check this. Look for errors in the browser console.
+- If you use `segment`, `direction` or `still`, also write them into the import: `./hero.json?bloddie&segment=10,60&render=raster`.
+- If the sounds of an animation are files next to it, add `&sound` to the import.
 
-What decides about the first frame belongs into the import there, and to see the picture in development:
-`'./hero.json?bloddie&segment=10,60'`, `&direction=-1` or `&still=42`. If the component says something else, there is no picture.
+The [Vite plugin](../vite#react-vue-and-svelte) has more about imports. The [player's README](../player#react-vue-and-svelte) explains props, events and refs.
 
-## `<ClientRouter />`
+## Rive files
 
-Works. There is one player for the whole site, and it stays loaded from page to page. `transition:persist` keeps an animation of the player running; one of CSS starts again
-if it is moved, as browsers do that.
+The integration also plays some Rive files (`.riv`). Import them like a Lottie file. [Rive files](../rive) says which ones play.
 
-## Content-Security-Policy
+## TypeScript
 
-With `security.csp`, nothing becomes CSS by itself: that takes styles which Astro's policy forbids. `priority` then starts no downloads
-early, and pictures in the page need `img-src data:`, or `bloddie({ still: { inline: 0 } })`.
+Add this line to `src/env.d.ts`:
 
-## Working on it
+```ts
+/// <reference types="bloddie/types" />
+```
 
-`pnpm build && pnpm build:plugins`, then in this folder `pnpm test` for what only Astro has, and `pnpm example`. What it has in common with the other adapters is
-tested in [packages/core](../core).
+`astro check` then knows the attributes. It needs TypeScript 6. It doesn't run with TypeScript 7 yet.
+
+## Options
+
+`bloddie()` takes [the options of the Vite plugin](../vite#options-of-the-plugin). For example, set [`fonts`](../vite#use-your-own-fonts) if an animation has text in a font that is not in the file. Files in `public/` always stay as they are.
+
+## Details
+
+- **Scripts:** an animation doesn't become CSS if a script of the page mentions `bloddie-player`, or the `id` or a class of the component. `bloddie-player#hero` only means that one. The build can't see scripts from other servers. Add `render="engine"` for them.
+- **`<ClientRouter />`** works. All pages of the site share one player, so one page can decide which player the others get. `transition:persist` keeps an animation running. A CSS animation starts again when the browser moves it.
+- **Content-Security-Policy:** with `security.csp`, animations only become CSS if you force it. `priority` doesn't start downloads early. Stills need `img-src data:`, or set `bloddie({ still: { inline: 0 } })`.
+
+## Working on the integration
+
+Run `pnpm build && pnpm build:plugins` in the root. Then run `pnpm test` or `pnpm example` in this folder. Tests for all plugins are in [packages/core](../core).

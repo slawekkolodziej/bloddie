@@ -20,7 +20,7 @@ import toggle from './toggle.riv?bloddie'
 <Bloddie src={toggle} autoplay loop />
 ```
 
-The build turns the file into something smaller and adds a picture of its first frame. If Bloddie can't play the file, the build tells you why:
+The build turns the file into something smaller and adds a still: a picture of its first frame. If Bloddie can't play the file, the build tells you why:
 
 - A tag gets a warning. Visitors see nothing in its place.
 - An import stops the build. In Astro, every animation is an import.
@@ -39,7 +39,7 @@ With a bundler, write `import 'bloddie/riv'` instead. If you also have Lottie fi
 
 ## State machines
 
-If the file has a state machine, it runs. It hears clicks and the pointer by itself. Your script can set its inputs and listen to its events, [as with Lottie files](../player/README.md#state-machines):
+If the file has a state machine, it starts by itself. It also reacts to clicks and the pointer by itself. Your script can set its inputs and listen to its events, [as with Lottie files](../player#use-a-state-machine):
 
 ```js
 const toggle = document.querySelector('bloddie-player')
@@ -56,7 +56,7 @@ toggle.addEventListener('stateMachineCustomEvent', ({ detail }) => console.log(d
 
 In imports, write it into the import: `./toggle.riv?bloddie&state-machine=Name`.
 
-Visitors who prefer less motion see the picture. Nothing else is downloaded until your script uses the player. Listening to an event of the state machine counts as using it.
+Visitors who ask for less motion only see the still. Nothing else is downloaded until your script uses the player. Listening to an event of the state machine counts as using it.
 
 ## What plays
 

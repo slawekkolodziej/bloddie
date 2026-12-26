@@ -29,7 +29,7 @@ export function render({ src, ...props }: Record<string, unknown>, { later, onDe
   }
   const it = src as Imported | undefined
   if (typeof it?.src !== 'string') {
-    throw new AstroError(...instead(`<Bloddie> on the page ${page} without an animation as its \`src\``, './hero.json', it && 'layers' in it ? 'What it got is the content of the file: the import lacks "?bloddie".' : undefined))
+    throw new AstroError(...instead(`<Bloddie> on the page ${page} without an animation as its \`src\``, './hero.json', it && 'layers' in it ? 'You gave it the content of the file. Add "?bloddie" to the import.' : undefined))
   }
 
   const { file, query = '' } = it[SOURCE] ?? {}
@@ -42,11 +42,11 @@ export function render({ src, ...props }: Record<string, unknown>, { later, onDe
   if (it.elements) {
     // Without autoplay it is a picture, and nothing has to start it.
     const no = needsEngine({ autoplay: '', ...attributes }) ?? (wantsSound(attributes) ? 'sound needs the engine' : undefined)
-    if (no) throw new AstroError(`<Bloddie> on the page ${page}: ${file} is imported as CSS with "render=css", but ${no}.`, 'Leave "&render=css" out of the import.')
+    if (no) throw new AstroError(`<Bloddie> on the page ${page}: ${file} is imported as CSS with "render=css", but ${no}.`, 'Remove "&render=css" from the import.')
     if (other === 'segment') throw new AstroError(...add(`&render=css&segment=${attributes.segment}`))
     return { attributes: { ...size, ...own, 'data-css': '' }, inside: content(it, attributes), player: '', early: '' }
   }
-  if (asksToCompile(asked) && wantsSound(attributes)) throw new AstroError(`<Bloddie> on the page ${page}: ${file} is imported as a compiled file with "render=${asked.render}", but sound needs the engine.`, `Leave "&render=${asked.render}" out of the import, or \`sound\` out of the tag.`)
+  if (asksToCompile(asked) && wantsSound(attributes)) throw new AstroError(`<Bloddie> on the page ${page}: ${file} is imported as a compiled file with "render=${asked.render}", but sound needs the engine.`, `Remove "&render=${asked.render}" from the import, or \`sound\` from the tag.`)
   const riv = !!file && isRivFile(file)
   // One way for all modes: on demand it would be too late to ask for it here.
   if (riv && attributes['state-machine'] !== undefined && attributes['state-machine'] !== asked['state-machine']) throw new AstroError(...add(`&state-machine=${attributes['state-machine'] || 'true'}`))

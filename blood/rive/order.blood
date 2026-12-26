@@ -83,6 +83,6 @@ priv fn index_of(all: Vec<u32>, x: u32) -> Option<u64> {
 priv fn target_of(w: Work, f: File, a: Board, s: u32) -> u32 fails { Unfit } {
     let r = rules_of(f, s)
     if r == NONE { return NONE }
-    let .Some(to) = fixed(w, f, r, DRAWABLE) else { fail Unfit { reason: "an animation changes its draw order rules, which Bloddie cannot play yet" } }
+    let .Some(to) = fixed(w, f, r, DRAWABLE) else { fail Unfit { reason: "an animation changes its draw order rules, which Bloddie can't play yet" } }
     if to < a.nodes.len { a.nodes.at + to } else { NONE }
 }

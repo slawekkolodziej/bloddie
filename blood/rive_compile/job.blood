@@ -185,7 +185,7 @@ priv fn programmed(j: Job) -> Vec<u8> fails { Unfit } {
     out
 }
 
-priv const ACTS: str = "a state machine plays it"
+priv const ACTS: str = "a state machine controls it"
 
 pub fn packed(part: Part) -> Vec<u8> fails { Unfit } {
     let out = prog.write(part.program)

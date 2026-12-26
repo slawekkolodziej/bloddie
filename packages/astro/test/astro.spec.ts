@@ -59,10 +59,10 @@ async function running(root: string, run: (url: string) => Promise<void>) {
 const wrong: Record<string, [front: string, body: string, says: RegExp[]]> = {
   'a plain tag with a path': ['', `<bloddie-player src="../anim/orbit.json" autoplay loop></bloddie-player>`, [/index/, /<bloddie-player src="..\/anim\/orbit.json"/, /import orbit from '..\/anim\/orbit.json\?bloddie'/, /<Bloddie src=\{orbit\} autoplay loop \/>/]],
   'a component with a path': ['', `<Bloddie src="../anim/orbit.json" autoplay loop />`, [/<Bloddie src="..\/anim\/orbit.json"> on the page \/:/, /import orbit from '..\/anim\/orbit.json\?bloddie'/, /<Bloddie src=\{orbit\} autoplay loop \/>/]],
-  'an import without its query': [`import orbit from '../anim/orbit.json'`, `<Bloddie src={orbit} />`, [/lacks "\?bloddie"/]],
+  'an import without its query': [`import orbit from '../anim/orbit.json'`, `<Bloddie src={orbit} />`, [/Add "\?bloddie" to the import/]],
   'a segment that the CSS does not have': [`import orbit from '../anim/orbit.json?bloddie&render=css'`, `<Bloddie src={orbit} autoplay loop segment="3,9" />`, [/import orbit from '\/src\/anim\/orbit.json\?bloddie&render=css&segment=3,9'/]],
   'CSS on the component': [`import orbit from '../anim/orbit.json?bloddie'`, `<Bloddie src={orbit} autoplay loop render="css" />`, [/import orbit from '\/src\/anim\/orbit.json\?bloddie&render=css'/]],
-  'CSS that a script listens to': [`import orbit from '../anim/orbit.json?bloddie&render=css'`, `<Bloddie src={orbit} loop onclick="go()" />`, [/a script listens to it/]],
+  'CSS that a script listens to': [`import orbit from '../anim/orbit.json?bloddie&render=css'`, `<Bloddie src={orbit} loop onclick="go()" />`, [/it has an event handler/]],
 }
 for (const [what, [front, body, says]] of Object.entries(wrong)) {
   test(`${what} stops the build and the page in development, and says what to write`, async ({ browserName }) => {
@@ -232,7 +232,7 @@ test('in development the engine plays islands, too', async ({ page: tab }) => {
 test('a page whose component needs the engine and whose island does not is not built', async ({ browserName }) => {
   test.skip(browserName !== 'chromium', 'needs no browser')
   const { config } = await make('react-both', { index: withIslands.replace('id="line"', 'id="line" theme="dark"') }, {}, islands)
-  await expect(listen(() => build(config))).rejects.toThrow(/with "render=raster", which brings the player for compiled files, but the animations in the HTML .*: it has no theme "dark"/)
+  await expect(listen(() => build(config))).rejects.toThrow(/A page can only have one player\. .*with "render=raster", but the animations in the HTML .*: it has no theme "dark"/)
 })
 
 test('a page made on demand that changes colors gets a player for it', async ({ page: tab }) => {
@@ -264,7 +264,7 @@ import Bloddie from 'bloddie/astro/Bloddie.astro'
 import line from './anim/line.json?bloddie'
 ---
 <Bloddie id="later" src={line} ${play} />` })
-  expect(said).toMatch(/line.json: engine.*not CSS: no finished page has it/)
+  expect(said).toMatch(/line.json: engine.*not CSS: no prerendered page uses it/)
   expect(files.filter((file) => /client.*engine/.test(file))).toHaveLength(1)
   await running(root, async (url) => {
     const { wrong, wasm } = watch(tab)
@@ -287,14 +287,14 @@ import line from './anim/line.json?bloddie'
     // One of them has to stay a picture, and the console says why.
     await tab.goto(`${url}/both`)
     await expect.poll(async () => (await kinds(tab)).map(([, kind]) => kind).sort()).toEqual([expect.stringMatching(/compiled|engine/), 'nothing'])
-    await expect.poll(() => wrong.join()).toContain('This page has compiled animations and others')
+    await expect.poll(() => wrong.join()).toContain('this one has compiled animations and others that need the engine')
     expect(await tab.evaluate(() => [...document.querySelectorAll<HTMLElement>('bloddie-player>img')].map((it) => it.style.visibility).sort())).toEqual(['', 'hidden'])
   })
 })
 
 test('with a Content-Security-Policy of Astro everything plays, with a player', async ({ page: tab }) => {
   const { root, said } = await built('policy', { index: page(`import orbit from '../anim/orbit.json?bloddie'`, `<Bloddie id="orbit" src={orbit} priority autoplay loop width={200} height={200} />`) }, { security: { csp: { scriptDirective: { resources: ["'self'", "'wasm-unsafe-eval'"] } } } })
-  expect(said).toContain('the Content-Security-Policy of Astro forbids its styles')
+  expect(said).toContain('the Content-Security-Policy of Astro blocks their styles')
   const host = await serve(`${root}dist`)
   const { wrong } = watch(tab)
   await tab.goto(host.url)

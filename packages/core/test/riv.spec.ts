@@ -140,16 +140,16 @@ for (const name of names) {
       const said = made(name).said.replaceAll('src/pages/_parts/', '')
       const lines = [...new Set(said.split('\n').filter((line) => /\.riv: /.test(line)).map((line) => line.replace(/^.*?(\w+\.riv)/, '$1')))].sort()
       // Astro does not build with that one. Another bundler may say so meanwhile.
-      if (name === 'astro' && !lines.some((line) => /^words/.test(line))) lines.push('words.riv: cannot be played: it has text, which Bloddie cannot play yet')
+      if (name === 'astro' && !lines.some((line) => /^words/.test(line))) lines.push('words.riv: can\'t be played: it has text, which Bloddie can\'t play yet')
       expect(lines).toEqual([
-        'door.riv: compiled for the .riv player with its state machine, 0.2 KB -> 0.3 KB, picture 0.2 KB; not CSS: a state machine plays it',
-        'door.riv: compiled for the .riv player with its state machine, 0.2 KB -> 0.3 KB, picture 0.2 KB; not CSS: as asked',
+        'door.riv: compiled for the .riv player with its state machine, 0.2 KB -> 0.3 KB, still 0.2 KB; not CSS: a state machine controls it',
+        'door.riv: compiled for the .riv player with its state machine, 0.2 KB -> 0.3 KB, still 0.2 KB; not CSS: you asked for canvas',
         'idle.riv: CSS, 0.2 KB -> 0.2 KB in the page, 1 elements, no player',
-        'idle.riv: compiled for the .riv player with its state machine, 0.2 KB -> 0.2 KB, picture 0.2 KB; not CSS: a state machine plays it',
+        'idle.riv: compiled for the .riv player with its state machine, 0.2 KB -> 0.2 KB, still 0.2 KB; not CSS: a state machine controls it',
         'slide.riv: CSS, 0.1 KB -> 0.2 KB in the page, 1 elements, no player',
-        'slide.riv: compiled for raster, 0.1 KB -> 0.2 KB, picture 0.2 KB; not CSS: as asked',
-        'slide.riv: compiled for the .riv player, 0.1 KB -> 0.2 KB, picture 0.2 KB; not CSS: as asked',
-        'words.riv: cannot be played: it has text, which Bloddie cannot play yet',
+        'slide.riv: compiled for raster, 0.1 KB -> 0.2 KB, still 0.2 KB; not CSS: you asked for raster',
+        'slide.riv: compiled for the .riv player, 0.1 KB -> 0.2 KB, still 0.2 KB; not CSS: you asked for raster',
+        'words.riv: can\'t be played: it has text, which Bloddie can\'t play yet',
       ])
     })
 

@@ -104,7 +104,7 @@ priv fn film_of(mut j: Job, slots: bool) -> Vec<u8> fails { flat.Unfit } {
         }
         // When neither looking closer nor being more exact has helped, more of it will not.
         if off < best * 0.8 { best = off; idle = 0 } else { idle += 1 }
-        if tints.rare && idle > 0 { fail flat.Unfit { reason: "it has a rare effect, which only the engine knows" } }
+        if tints.rare && idle > 0 { fail flat.Unfit { reason: "it has a rare effect" } }
         care.turns = MOST_TURNS
         // About always, so it is not about when something happens.
         if bad > 30 { care.literal = !care.literal }

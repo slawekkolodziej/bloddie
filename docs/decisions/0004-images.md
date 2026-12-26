@@ -14,8 +14,8 @@ Decided 2026-12-25. Of the websites' files with images, most of what a visitor d
 
 ## Why AVIF
 
-863 images of websites, 26.1 MB, as they are in the files. SSIM is of squares of 8 pixels, on black and on white, each by the worst of brightness and
-the two colors: the mean of an image, and its worst 1% of squares.
+863 images of websites, 26.1 MB, as they are in the files. SSIM is measured in squares of 8 pixels, on black and on white. Each square has three values, one for brightness and two
+for color, and the worst one counts. The table has the mean of an image, and its worst 1% of squares.
 
 | | MB | SSIM, median | worst squares, median | worst squares, lowest tenth |
 |---|---|---|---|---|
@@ -60,7 +60,8 @@ It adds 4.2 MB to the plugin, 1.4 packed, nearly all of it libaom. The licenses 
 
 A wasm memory never shrinks, and an encoder needs 46 MB for a million pixels, besides 12 for the pixels. So:
 
-- An estimate for each image goes against 700 MB for all together, and one that is larger runs alone. At most four run at a time: eight were not faster, but took more.
+- We estimate the memory for each image. All images that run at the same time may take 700 MB together. An image that needs more runs alone. At most four run at a time: eight were
+  not faster, but took more.
 - A thread ends after an image of a million pixels or more, and with the last one.
 - Images over 10 million pixels keep only half the size for colors, which takes a third less. Those over 24 million stay as they are.
 - Most images need only one of the two codecs: PNGs with many bytes for a pixel try AVIF first, and all others WebP.
@@ -115,5 +116,5 @@ GIF and SVG are never touched. Nor are images next to a file that the engine pla
 | over 1.5 times | 207 | 44 | 19.7 | 15.4 |
 | over 2 times | 120 | 28 | 10.1 | 17.6 |
 
-The last column is with WebP 90. It is worth it for few files, but much for those, and saves memory while they play. A rule needs the size of
-an asset to be apart from that of its image in the engine, which crops to it now, and has to know every place that shows an image.
+The last column is with WebP 90. It is worth it for few files, but much for those, and saves memory while they play. For such a rule, the engine would have to keep two sizes: the
+size of an asset, and the size of its image. Now it crops the image to the size of the asset. The rule would also have to know every place that shows an image.

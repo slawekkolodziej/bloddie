@@ -212,7 +212,7 @@ priv fn pictures(mut w: Work, f: File, a: Board) fails { Unfit } {
         while open.len() > keep { let _ = open.pop() ?? 0; w.b.draw(prog.UNCLIP, []) }
         for c in mine {
             if open.contains(c) { continue }
-            let .Some(on) = fixed(w, f, c, CLIP_ON) else { fail Unfit { reason: "an animation turns clipping on and off, which Bloddie cannot play yet" } }
+            let .Some(on) = fixed(w, f, c, CLIP_ON) else { fail Unfit { reason: "an animation turns clipping on and off, which Bloddie can't play yet" } }
             if on == 0 { continue }
             clip_to(mut w, f, a, c)?
             open.push(c)

@@ -143,7 +143,7 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
     if (!some.length) return { rest: all, rivs: [] }
     const others = all.filter(({ path }) => !isRivFile(path))
     const made = await Promise.all(some.map(async (tag) => ({ ...tag, film: undefined, ...(await choices.compile(tag.path, machineOf(tag.attributes))) })))
-    const each = made.map((tag) => ({ ...tag, riv: tag.riv ?? ({ acts: false, problem: tag.problem ?? 'it cannot be read' } satisfies Riv) }))
+    const each = made.map((tag) => ({ ...tag, riv: tag.riv ?? ({ acts: false, problem: tag.problem ?? 'it can\'t be read' } satisfies Riv) }))
     const ways = async (attributes: Attributes) => attributes['state-machine'] === undefined && !attributesNeed(attributes) && !scriptNeeds({ ...(await said()), engine: [] }, [attributes])
     const free = await Promise.all(each.map(async ({ film, attributes }) => !!film && (await ways(attributes))))
     const size = (it: (typeof each)[number], form: 'film' | 'program') => (form === 'film' ? it.film : it.riv.program)?.data.length ?? 0
@@ -164,7 +164,7 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
   const problem = imports.length && conflict(await said())
   if (problem) throw new Error(problem)
   if (imports.length && made?.backend === 'engine') {
-    throw new Error(`${imports[0]!.who}, which brings the player for compiled files, but the animations in the HTML of that page need the engine, and a page can only have one of them: ${made.reasons[0] ?? (await needs())}. Leave "render=${imports[0]!.backend}" out.`)
+    throw new Error(`A page can only have one player. ${imports[0]!.who}, but the animations in the HTML of that page need the engine: ${made.reasons[0] ?? (await needs())}. Remove "render=${imports[0]!.backend}" from the import to use the engine for all.`)
   }
 
   // Their player is another one, which does not mind that of the others.
@@ -175,12 +175,12 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
   if (shares) for (const { path, attributes } of ready) choices.shareRiv({ path, ...machineOf(attributes), ...(attributes.render && { render: attributes.render }) })
   rivs.forEach(({ path, it, attributes, no, riv }) => {
     if (!riv.program) {
-      choices.warn(path, `cannot be played: ${riv.problem}`)
-      return choices.tell(path, it, no, `cannot be played: ${riv.problem}`)
+      choices.warn(path, `can't be played: ${riv.problem}`)
+      return choices.tell(path, it, no, `can't be played: ${riv.problem}`)
     }
     const note = own!.notes[ready.findIndex((other) => other.riv === riv)]
-    if (note && attributes.render === 'canvas') choices.warn(path, `cannot use render="canvas", so the rasterizer draws it: ${note}`)
-    if (choices.forced(attributes)) choices.warn(path, `cannot be CSS, so a player plays it: ${no}`)
+    if (note && attributes.render === 'canvas') choices.warn(path, `can't use "canvas" and uses "raster" instead: ${note}`)
+    if (choices.forced(attributes)) choices.warn(path, `can't become CSS: ${no}`)
     choices.tell(path, it, no, `${programFor(it, riv)}${note ? `; not for canvas: ${note}` : ''}`)
   })
 
@@ -206,10 +206,10 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
     } else if (made) {
       const { compiled, notes, backend } = made
       how = `${compiledFor(backend, it, compiled[i]!)}${notes[i] ? `; not for canvas: ${notes[i]}` : ''}`
-      if (notes[i] && attributes.render === 'canvas') choices.warn(path, `is not for canvas, and gets the rasterizer: ${notes[i]}`)
+      if (notes[i] && attributes.render === 'canvas') choices.warn(path, `can't use "canvas" and uses "raster" instead: ${notes[i]}`)
     }
     if (live[i]?.note) how = (how ?? `engine, ${it.report}`).replace(it.report, () => it.report + live[i]!.note)
-    if (choices.forced(attributes)) choices.warn(path, `needs a player and is not CSS: ${no}`)
+    if (choices.forced(attributes)) choices.warn(path, `can't become CSS: ${no}`)
     // The engine has none of those that were found.
     choices.tell(path, it, no, how, made?.backend === 'engine' ? fonts?.filter(({ path }) => !path) : fonts)
   })
@@ -292,7 +292,7 @@ export async function fill(html: string, page: Page, choices: Choices) {
       if (files) {
         const film = (await choices.compile(path, { slots: !!open, ...(attributes.theme && { theme: attributes.theme }) })).film!
         const { data } = film
-        if (app && !plays(app.build, film)) throw new Error(`${choices.name(path)} came too late: the player of the page was chosen before, for what its scripts import. Import it in one of them with "?bloddie&render=${app.backend}${film.facts.slots ? '&slots' : ''}", too.`)
+        if (app && !plays(app.build, film)) throw new Error(`The player of this page can't play ${choices.name(path)}. The build chose it for the animations that scripts import. Also import this file in a script, with "?bloddie&render=${app.backend}${film.facts.slots ? '&slots' : ''}".`)
         animation.src = page.put?.(it.name + '.bin', data) ?? `data:application/octet-stream;base64,${Buffer.from(data).toString('base64')}`
         // It finds the other two by its own tag; see packages/tiny/src/page.ts.
         start = app && page.app ? `<script type="module" src="${page.app}"></script>` : `<script type="module" src="${ours(files.page)}" data-bloddie data-worker-url="${ours(files.worker)}" data-wasm-url="${ours(files.wasm)}"></script>`
@@ -324,13 +324,13 @@ export function intoHead(html: string, what: string) {
 }
 
 /** Why an import without a wish is not CSS. */
-export const ASK = 'an import has to ask for it with "&render=css", or with "&render=raster" to be compiled'
+export const ASK = 'add "&render=css" to the import for CSS, or "&render=raster" for a compiled file'
 
 /** The same where that would not help. */
-const ACTS_RIV = 'a state machine plays it'
+const ACTS_RIV = 'a state machine controls it'
 
 /** What the report says about an import whose sounds are files of their own. */
-const ASK_SOUND = ', without the sounds next to it, which take "&sound" in the import'
+const ASK_SOUND = ', without the sound files next to it (add "&sound" to the import)'
 
 /**
  * `import hero from './hero.json?bloddie'`: what the module exports. `src` is missing where there is nothing to put.
@@ -352,7 +352,7 @@ export async function imported(path: string, query: string, choices: Choices, pu
     // The page would need the engine for this one, and may have the other player for the next.
     if (!film) {
       const advice = choices.lacking(path, made.fonts)
-      throw new Error(`${choices.name(path)} cannot be compiled, which its import asks for with "render=${attributes.render}": ${problem}. Leave that out, and the engine plays it.${advice ? `\n${advice}` : ''}`)
+      throw new Error(`${choices.name(path)} can't be compiled: ${problem}. Remove "render=${attributes.render}" from its import to use the engine.${advice ? `\n${advice}` : ''}`)
     }
     if (!engine) {
       backend = attributes.render as Backend
@@ -366,7 +366,7 @@ export async function imported(path: string, query: string, choices: Choices, pu
   if (isRivFile(path) && !it.elements) {
     const { program, ...made } = (await choices.compile(path, machineOf(attributes))).riv ?? { acts: false, problem: it.riv?.problem }
     const problem = made.problem ?? (riv ? undefined : it.elementsProblem)
-    if (!program || !riv) throw new Error(`${choices.name(path)} cannot be ${riv ? 'played' : 'CSS'}: ${problem}.${riv || !program ? '' : ' Remove "render=css" from the import, and the .riv player plays it.'}`)
+    if (!program || !riv) throw new Error(`${choices.name(path)} can't ${riv ? 'be played' : 'become CSS'}: ${problem}.${riv || !program ? '' : ' Remove "render=css" from the import to use the .riv player.'}`)
     choices.shareRiv(riv)
     how = () => programFor(it, { ...made, program })
     all.src = put?.(`${it.name}.${RIVB}`, program.data) ?? `data:application/x-${RIVB};base64,${Buffer.from(program.data).toString('base64')}`
@@ -387,8 +387,8 @@ export async function imported(path: string, query: string, choices: Choices, pu
       all.still = put && still.size > choices.limits.inline ? put(it.name + '.svg', still.svg) : dataUri(still.svg)
     }
   }
-  const no = wanted ? (it.elements ? undefined : it.elementsProblem) : backend ? 'as asked' : riv && it.riv?.acts ? ACTS_RIV : ASK
-  if (wanted && no) choices.warn(path, `needs a player and is not CSS: ${no}`)
+  const no = wanted ? (it.elements ? undefined : it.elementsProblem) : backend ? `you asked for ${backend}` : riv && it.riv?.acts ? ACTS_RIV : ASK
+  if (wanted && no) choices.warn(path, `can't become CSS: ${no}`)
   choices.tell(path, it, no, how, fonts, !!backend)
   return { all, backend, riv: !!riv }
 }
