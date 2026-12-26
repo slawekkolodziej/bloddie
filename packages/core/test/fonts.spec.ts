@@ -51,7 +51,7 @@ test('a file has to be of the very font, or the report says what is missing', as
   // What one file lacks can be in another of the same font, as for the alphabets of the web.
   writeFileSync(join(root, 'regular-2.woff2'), font({ letters: { B: [[0, 0], [0, 500], [500, 0]] } }, 'woff2'))
   expect(await why(sign('AB'))).toBeUndefined()
-  expect(() => fontFiles('nowhere', root)).toThrow('there is no "nowhere", which the option "fonts" names')
+  expect(() => fontFiles('nowhere', root)).toThrow('the option "fonts" names "nowhere", but there is no such file or folder')
 })
 
 test('what comes with the animation is first', async ({}, info) => {
@@ -143,31 +143,31 @@ test.describe('the advice about fonts', () => {
     mkdirSync(join(root, 'src'), { recursive: true })
     const one = [letters('/usr/share/fonts/inter/Inter-SemiBold.otf')]
     const start = `hero.json: text in the system font "Inter SemiBold" (/usr/share/fonts/inter/Inter-SemiBold.otf).
-A machine without it, CI for example, gives the pages of such an animation the full engine instead.
+Other computers, such as your CI server, may not have this font. There, the page gets the engine.
 To get the same result everywhere, `
-    const end = `put a font file whose license allows it into src/fonts and name that in the config:
+    const end = `put the font file into src/fonts, if its license allows that, and add the folder to your config:
   bloddie({ fonts: { path: 'src/fonts', allowSystemFonts: true } })`
     expect(systemFonts(one, place(root))).toBe(start + end)
-    expect(systemFonts(one, place(root), 'end')).toBe(`${start}let this build save the letters in the animation, which it offers when it is done, or ${end}`)
-    expect(systemFonts(one, place(root), 'build')).toBe(`${start}run a build in a terminal, which offers to save the letters in the animation, or ${end}`)
+    expect(systemFonts(one, place(root), 'end')).toBe(`${start}let this build save the letters in the animation (it asks at the end), or ${end}`)
+    expect(systemFonts(one, place(root), 'build')).toBe(`${start}run a build in a terminal and let it save the letters in the animation, or ${end}`)
     expect(systemFonts(one, place(root), 'key')).toBe(`${start}${end}\nOr press g + enter to save its letters in hero.json.`)
     expect(systemFonts([letters('/a.otf', { system: undefined }), letters()], place(root))).toBeUndefined()
 
     mkdirSync(join(root, 'my fonts'))
     const text = systemFonts([letters('/a.otf', { font: 'A' }), letters('/b.otf', { font: 'B', name: 'b.json', strict: true })], place(root, { fonts: { path: './my fonts', allowSystemFonts: true } }), 'key')!
     expect(text).toContain('  "A" (/a.otf) in hero.json\n  "B" (/b.otf) in b.json\n')
-    expect(text).toContain('and fails to build b.json, because its import asks for a compiled file.')
-    expect(text).toContain('allows it into ./my fonts.\nOr press g + enter to save their letters in hero.json and b.json.')
+    expect(text).toContain('and the build of b.json fails, because the import asks for a compiled file.')
+    expect(text).toContain('put the font file into ./my fonts, if its license allows that.\nOr press g + enter to save their letters in hero.json and b.json.')
   })
 
   test('no file for a font', ({}, info) => {
     const root = info.outputPath('project')
     mkdirSync(join(root, 'type'), { recursive: true })
-    expect(missingFonts([letters()], place(root, { fonts: { path: 'type', allowSystemFonts: true } }))).toBe(`hero.json: text in the font "Inter SemiBold". No file for it was found in type or on this system, so only the full engine can show it.
-To have it compiled, put the font file (TTF, OTF, WOFF or WOFF2) into type.
-Where the font is installed, a build says which file it is, and offers to save its letters in the animation.`)
+    expect(missingFonts([letters()], place(root, { fonts: { path: 'type', allowSystemFonts: true } }))).toBe(`hero.json: text in the font "Inter SemiBold". No file for it was found in type or on this system, so only the engine can show it.
+To compile the text, put the font file (TTF, OTF, WOFF or WOFF2) into type.
+Or run the build on a computer that has the font. It then offers to save the letters in the animation.`)
     const text = missingFonts([letters(), letters(undefined, { font: 'B', url: 'https://example.com/b.ttf' })], place(root, { fonts: undefined, call: 'new BloddiePlugin' }))
-    expect(text).toContain('No file for these fonts is in or next to the animation, so only the full engine can show them:\n  "Inter SemiBold" in hero.json\n  "B" in hero.json, which the animation has at https://example.com/b.ttf\n')
+    expect(text).toContain('No file for these fonts is in or next to the animation, so only the engine can show them:\n  "Inter SemiBold" in hero.json\n  "B" in hero.json (the animation links to https://example.com/b.ttf)\n')
     expect(text).toContain("  new BloddiePlugin({ fonts: 'fonts' })\n")
     expect(text).toContain('"allowSystemFonts: true"')
   })

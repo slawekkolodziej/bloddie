@@ -182,7 +182,7 @@ Save the letters of "Inter SemiBold" in a.json? The build won't need the font an
     await asked
     io.input.write('y\n')
     await done
-    expect(io.text()).toContain('a.json has changed meanwhile, so it stays as it is.')
+    expect(io.text()).toContain('The letters were not saved, because a.json has changed in the meantime.')
     expect(readFileSync(join(at, 'a.json'), 'utf8')).toBe('edited')
     expect(readFileSync(join(at, 'b.json'), 'utf8')).toBe('b.json+')
     expect(readdirSync(at, { withFileTypes: true }).filter((it) => it.isSymbolicLink())).toHaveLength(1)
@@ -192,14 +192,14 @@ Save the letters of "Inter SemiBold" in a.json? The build won't need the font an
   test('what cannot be done is said and not asked', async ({}, info) => {
     const io = terminal()
     await ask(files(root(info), 'a.json'), async () => ({ problem: 'it would look different', terms }), io, 5)
-    expect(io.text()).toBe('\na.json cannot have the letters of "Inter SemiBold": it would look different.\n')
+    expect(io.text()).toBe('\nThe letters of "Inter SemiBold" can\'t be saved in a.json: it would look different.\n')
   })
 
   test('fonts only say what they say, and nothing that a terminal would obey', () => {
     expect(clean('\x1b]0;evil\x07\x1b[2Jred\u202Eder\u2028\u0085\t\n  x\u200B')).toBe(']0;evil [2Jred der x')
     expect(clean('ä'.repeat(300), 10)).toBe(`${'ä'.repeat(9)}…`)
-    expect(facts({ name: 'A', copyright: '', license: '', url: '', embedding: 2 })).toBe(`  "A"\n  License: the font does not name any\n  Embedding in documents: restricted, which means only with the permission of its owner`)
-    expect(facts({ name: 'A', copyright: '', license: 'See https://a.b', url: 'https://a.b' })).toContain('License: See https://a.b\n  Embedding in documents: the font says nothing')
+    expect(facts({ name: 'A', copyright: '', license: '', url: '', embedding: 2 })).toBe(`  "A"\n  License: the font doesn't name one\n  Embedding in documents: restricted, you need the permission of the owner`)
+    expect(facts({ name: 'A', copyright: '', license: 'See https://a.b', url: 'https://a.b' })).toContain('License: See https://a.b\n  Embedding in documents: the font doesn\'t say')
     expect([0, 2, 4, 8, 6, 0x104, 0x200].map(embedding)).toEqual(['installable', expect.stringMatching(/^restricted/), 'preview and print', 'editable', 'preview and print', 'preview and print, no subsetting', 'installable, bitmaps only'])
   })
 

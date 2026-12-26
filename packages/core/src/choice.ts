@@ -61,9 +61,9 @@ export interface Host {
 }
 
 /** What the report says about a file that plays without the engine. */
-export const SILENT = ', without its sound'
+export const SILENT = ', without sound'
 /** What the report says about slots. */
-export const FIXED = ', slots stay as they are in the file'
+export const FIXED = ', slots can\'t change'
 
 export type Choices = ReturnType<typeof choices>
 
@@ -103,7 +103,7 @@ export function choices(options: BloddieOptions, host: () => Host) {
   const converted = kept(async (file, original, moment: Moment | undefined, segment: readonly number[] | undefined, theme: string | undefined) => {
     const { source, sizes } = await slimmed(file)
     const made = prepare(file, source, moment, { convert, limits, segment, load: load(file), fonts: fonts(), ...(theme && { theme }), original, sizes, rough: images().rough })
-    return during(segment ? `looking whether CSS can play ${name(file)}` : `drawing the first picture of ${name(file)}`, made)
+    return during(segment ? `checking if CSS can play ${name(file)}` : `drawing the still of ${name(file)}`, made)
   })
   const get = (file: string, attributes: Attributes) => converted(file, options.still === false ? undefined : momentOf(attributes), refusal(attributes) ? undefined : segmentOf(attributes), attributes.theme)
 
@@ -119,7 +119,7 @@ export function choices(options: BloddieOptions, host: () => Host) {
   }
 
   /** Why it is not CSS, without a look at the file. */
-  const refusal = (attributes: Attributes) => (options.css === false && !attributes.render ? 'the option is off' : refused(attributes))
+  const refusal = (attributes: Attributes) => (options.css === false && !attributes.render ? 'the option "css" is off' : refused(attributes))
   /** The same with the file, and `left` bytes for the page. */
   const objection = (attributes: Attributes, it: Prepared, left = css.page) => refusal(attributes) ?? tooMuch(attributes, it, css, left)
 
@@ -212,13 +212,13 @@ export function choices(options: BloddieOptions, host: () => Host) {
     const free = both.filter(({ free }) => free)
     for (const [i, { problem, warning }] of asksTooMuch(free.map(({ film }) => film), code).entries()) {
       const { path, backend } = free[i]!
-      if (problem) throw new Error(`${name(path)} is imported as a compiled file, but ${problem}. Leave "render=${backend}" out of the import, and the engine plays it.`)
+      if (problem) throw new Error(`${name(path)} is imported as a compiled file, but ${problem}. Remove "render=${backend}" from the import to use the engine.`)
       if (warning) warn(path, warning)
     }
     // Without a word about colors, a player that cannot change them plays the same file.
     const plain = ({ film, free, colors }: (typeof both)[number]) => (free && !opens(code, colors) ? { ...film, facts: { ...film.facts, slots: 0 } } : film)
     const { backend, build, notes } = together(both.map(plain), both.map(({ backend }) => backend))
-    notes.forEach((note, i) => note && warn(both[i]!.path, `is not for canvas, and gets the rasterizer: ${note}`))
+    notes.forEach((note, i) => note && warn(both[i]!.path, `can't use "canvas" and uses "raster" instead: ${note}`))
     return (app = { backend, build: full ? FULL[backend] : build })
   }
 

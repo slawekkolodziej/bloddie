@@ -173,8 +173,8 @@ test('what only the engine can do is said once, with what to write', async ({ pa
     })
     await expect.poll(() => said.length).toBe(3)
     await page.waitForTimeout(300)
-    expect(said.map((text) => /no setSlot|no themes|another src/.exec(text)?.[0]).sort()).toEqual(['another src', 'no setSlot', 'no themes'])
-    for (const text of said) expect(text).toMatch(/write render="engine" on the tag, or import the file with "\?bloddie" and without "render"/)
+    expect(said.map((text) => /no setSlot|no themes|a new src/.exec(text)?.[0]).sort()).toEqual(['a new src', 'no setSlot', 'no themes'])
+    for (const text of said) expect(text).toMatch(/add render="engine" to the tag, or import the file with "\?bloddie" and without "render"/)
     page.off('console', hear)
   }
 })
@@ -206,7 +206,7 @@ test('state machines and sound are not there without the engine, and asking for 
       await new Promise<void>((done) => player.on('frame', (frame) => frames.add(frame).size > 2 && done()))
     })
     await expect.poll(() => said.length).toBeGreaterThan(0)
-    expect(said).toEqual([expect.stringMatching(/^This player has no state machines.*write render="engine"/)])
+    expect(said).toEqual([expect.stringMatching(/^This player has no state machines.*add render="engine"/)])
     expect(failed).toEqual([])
     page.off('console', hear)
   }
@@ -323,7 +323,7 @@ test('scripts that need the live player are found', async () => {
   expect(await said('C:\\site\\w.js')).toMatchObject({ element: false, engine: [expect.stringMatching(/w\.js imports the player$/)] })
   expect([isOurs('C:/x/dist/a.js', ['C:\\x\\dist\\']), isOurs('C:\\x\\dist\\a.js', ['C:/x/dist/']), served('C:/x/a.js'), served('/x/a.js')]).toEqual([true, true, '@fs/C:/x/a.js', '@fs/x/a.js'])
   expect(conflict(await said('/site/a.js'))).toMatch(/x\.json with "render=raster", but b\.js imports the player/)
-  expect([conflict(await said('/site/c.js')), scriptNeeds(await said('/site/c.js'), hero)]).toEqual([undefined, 'a script needs it: c.js imports z.json'])
+  expect([conflict(await said('/site/c.js')), scriptNeeds(await said('/site/c.js'), hero)]).toEqual([undefined, 'a script needs the engine: c.js imports z.json'])
 })
 
 const script = (name: string, code: string, imports: Script[] = []): Script => ({ name, code, imports, library: name.startsWith('node_modules/') })
@@ -342,19 +342,19 @@ test('only what may be an animation counts, and the report has the line', async 
     `hero.src = a`, `hero?.setAttribute('src', a)`, `document.querySelector('.big').src = a`, `document.querySelector('.photo, .box').src = a`, `document.querySelector('main > :first-child').src = a`,
     `document.getElementById('hero').src = a`, `let i = new Image(); i = hero; i.src = a`, `const i = new Image(); const f = (i) => { i.src = a }`, `const i = document.querySelector('#frame').firstChild; i.src = a`,
     `hero.onclick = function () { this.src = a }`, `for (const i of [hero]) i.src = a`, `const i = document.querySelector('#photo') ?? hero; i.src = a`, `document.querySelectorAll('.box').forEach((i) => { i.src = a })`,
-  ]) expect(needs([script('a.js', hero + code)]), code).toMatch(/^a\.js needs it for another src \(a\.js:2\)$/)
+  ]) expect(needs([script('a.js', hero + code)]), code).toMatch(/^a\.js needs the engine for a new src \(a\.js:2\)$/)
 
   // Elements go to what a module imports, and to what imports it, but not to a package that does not know them.
   const swap = script('swap.js', '\n\nexport default (it) => { it.src = a }')
   const library = script('node_modules/x/x.js', 'x.hero.src = x.box; it.src = a; "type"; q(".svg"); d.getElementById("own")')
   const main = script('main.js', hero, [script('all.js', '', [swap]), library])
-  expect(needs([main, ...main.imports, swap])).toBe('main.js needs it for another src (swap.js:3)')
+  expect(needs([main, ...main.imports, swap])).toBe('main.js needs the engine for a new src (swap.js:3)')
   expect(needs([main, library])).toBeUndefined()
   expect(needs([main, library], { class: 'type' })).toBeUndefined()
-  for (const it of [{ class: 'svg' }, { id: 'own' }]) expect(needs([main, library], it)).toBe('node_modules/x/x.js needs it for another src (node_modules/x/x.js:1)')
+  for (const it of [{ class: 'svg' }, { id: 'own' }]) expect(needs([main, library], it)).toBe('node_modules/x/x.js needs the engine for a new src (node_modules/x/x.js:1)')
   const shown = script('shown.js', `export const hero = q('#hero')`)
   const user = script('user.js', 'hero.src = a', [shown])
-  expect(needs([user, shown])).toBe('shown.js needs it for another src (user.js:1)')
+  expect(needs([user, shown])).toBe('shown.js needs the engine for a new src (user.js:1)')
   const photos = script('photos.js', 'it.src = a')
   expect(needs([script('main.js', '', [shown, photos]), shown, photos])).toBeUndefined()
 
@@ -364,8 +364,8 @@ test('only what may be an animation counts, and the report has the line', async 
 
   // As it was written, not as it was printed for browsers, and with the column where a line is long.
   const written = { ...script('a.ts', `const hero = q("#hero");\nhero.src = "a";\nhero.src = "b";`), source: () => `// One\ntype A = 1\nconst hero = q('#hero')\n\nif (0) hero!.src='a'` }
-  expect(needs([written])).toBe('a.ts needs it for another src (a.ts:5)')
-  expect(needs([script('a.js', `${hero.trim()};${' '.repeat(300)}hero.src = a`)])).toBe('a.js needs it for another src (a.js:1:325)')
+  expect(needs([written])).toBe('a.ts needs the engine for a new src (a.ts:5)')
+  expect(needs([script('a.js', `${hero.trim()};${' '.repeat(300)}hero.src = a`)])).toBe('a.js needs the engine for a new src (a.js:1:325)')
 })
 
 test('a build takes what an earlier one has compiled, unless something is new', async ({}, info) => {
@@ -586,7 +586,7 @@ test('what is hard to compile looks as in the engine', async ({ browserName }) =
   expect(all.find(({ name }) => name.startsWith('a brush'))!.made.film!.data.length).toBeLessThan(700)
   const noise = shape({}, [square(50, [1, 0, 0])], { ef: [{ ty: 5, mn: 'ADBE Fractal Noise', ef: [{ v: { a: 0, k: 1 } }] }] })
   const { filmProblem } = await convert(Buffer.from(JSON.stringify({ w: 100, h: 100, fr: 30, ip: 0, op: 10, layers: [noise] })), { film: true })
-  expect(filmProblem).toBe('it has a rare effect, which only the engine knows')
+  expect(filmProblem).toBe('it has a rare effect')
 })
 
 test('no file holds up a build: what takes too long is given up, and others go on', async ({ browserName }) => {
@@ -663,7 +663,7 @@ test('development shows what a build will, and a build says what became of each'
   const logger = { info: say, warn: say, warnOnce: say, error: () => {}, clearScreen: () => {}, hasErrorLogged: () => false, hasWarned: false }
   await build({ root, configFile: false, customLogger: logger, cacheDir: root + 'cache', build: { rollupOptions: { input: ['asked', 'other', 'theme'].map((name) => `${root}${name}.html`) } }, plugins: [bloddie({ css: false, render: 'canvas' })] })
   const text = said.join('\n')
-  expect(text).toMatch(/hero\.json: compiled for raster, [\d.]+ KB -> [\d.]+ KB, picture/)
+  expect(text).toMatch(/hero\.json: compiled for raster, [\d.]+ KB -> [\d.]+ KB, still/)
   expect(text).toMatch(/hero\.json: compiled for canvas/)
   expect(text).toMatch(/hero\.json is not compiled: it has no theme "dark"/)
   rmSync(root, { recursive: true })
@@ -691,10 +691,10 @@ test('a file that is to be heard gets the engine, and one that is not says that 
   const customLogger = { ...createLogger('silent'), info: say, warn: say, warnOnce: say }
   await build({ root, base: './', configFile: false, customLogger, cacheDir: root + 'cache', build: { rollupOptions: { input: Object.keys(pages).map((name) => `${root}${name}.html`) } }, plugins: [bloddie()] })
   const text = said.join('\n')
-  expect(text).toMatch(/loud\.json: engine, .*not compiled: it is to be heard, which takes the engine; not CSS: it is to be heard/)
-  expect(text).toMatch(/loud\.json needs a player and is not CSS: it is to be heard/)
-  expect(text).toMatch(/loud\.json: CSS, .*, without its sound/)
-  expect(text).toMatch(/loud\.json: compiled for raster, .*, without its sound/)
+  expect(text).toMatch(/loud\.json: engine, .*not compiled: sound needs the engine; not CSS: sound needs the engine/)
+  expect(text).toMatch(/loud\.json can't become CSS: sound needs the engine/)
+  expect(text).toMatch(/loud\.json: CSS, .*, without sound/)
+  expect(text).toMatch(/loud\.json: compiled for raster, .*, without sound/)
   expect(text).not.toMatch(/still\.json.*(sound|heard)/)
   await page.addInitScript(listen)
   const host = await serve(root + 'dist')
@@ -729,8 +729,8 @@ test('text in fonts of the project goes where the engine puts it, and slots keep
   const plugins = [bloddie({ css: false, fonts: './fonts' })]
   await build({ root, configFile: false, customLogger: logger, cacheDir: root + 'cache', build: { rollupOptions: { input: ['text', 'live', 'change'].map((name) => `${root}${name}.html`) } }, plugins })
   const lines = said.join('\n')
-  expect(lines).toMatch(/text\.json: compiled for raster, .*, text from sample\.woff2, slots stay as they are in the file/)
-  expect(lines).toMatch(/text\.json: engine, .* not compiled: \S+ needs it for setSlot\(\)/)
+  expect(lines).toMatch(/text\.json: compiled for raster, .*, text from sample\.woff2, slots can't change/)
+  expect(lines).toMatch(/text\.json: engine, .* not compiled: \S+ needs the engine for setSlot\(\)/)
   // Its first picture would have a font that the engine does not have.
   expect(readFileSync(root + 'dist/change.html', 'utf8')).not.toMatch(/<img[^>]*data-still/)
   expect(readFileSync(root + 'dist/live.html', 'utf8')).toMatch(/<img[^>]*data-still/)
@@ -897,8 +897,8 @@ test('a file gets the engine for its state machine only where that plays', async
   const pages: Record<string, [file: string, attributes: string, after: string, says: RegExp]> = {
     unused: ['quiet', 'autoplay loop', '', /^quiet\.lottie: CSS/],
     compiled: ['quiet', 'autoplay loop render="raster"', '', /^quiet\.lottie: compiled for raster/],
-    asked: ['quiet', 'state-machine="m" render="raster"', '', /^quiet\.lottie: engine.*not compiled: a state machine plays it/],
-    script: ['quiet', 'id="it" autoplay render="raster"', `<script type="module">document.querySelector('#it').player?.stateMachineStart('m')</script>`, /^quiet\.lottie: engine.*not compiled: index\.html needs it for a state machine \(index\.html:1:\d+\)/],
+    asked: ['quiet', 'state-machine="m" render="raster"', '', /^quiet\.lottie: engine.*not compiled: a state machine controls it/],
+    script: ['quiet', 'id="it" autoplay render="raster"', `<script type="module">document.querySelector('#it').player?.stateMachineStart('m')</script>`, /^quiet\.lottie: engine.*not compiled: index\.html needs the engine for a state machine \(index\.html:1:\d+\)/],
     itself: ['eager', 'autoplay loop', '', /^eager\.lottie: engine.*not compiled: the file starts with a state machine; not CSS: the file starts with a state machine/],
     refused: ['eager', 'autoplay loop state-machine="false"', '', /^eager\.lottie: CSS/],
   }
@@ -930,7 +930,7 @@ test('what an app may do to the colors of its imports', () => {
   expect([opens(`{ theme: 'dark' }`, { theme: 'sun' }), opens('x.setSlot(a)', { theme: 'sun' })]).toEqual([false, true])
   const one = film(['width'], ['ink'])
   expect(asksTooMuch([one], `x.setSlot('ink', a)`)).toEqual([{}])
-  expect(asksTooMuch([{ ...one, facts: { acts: 1 } }], '')).toEqual([{ warning: expect.stringMatching(/without the state machine/) }])
+  expect(asksTooMuch([{ ...one, facts: { acts: 1 } }], '')).toEqual([{ warning: expect.stringMatching(/starts with a state machine/) }])
   expect(asksTooMuch([one], `x.setSlot('width', a)`)).toEqual([{ problem: expect.stringMatching(/"width"/) }])
   // It may be about the other one, or about nothing that is not a color.
   expect(asksTooMuch([one, film([], ['width'])], `x.setSlot('width', a)`)).toEqual([{ warning: expect.stringMatching(/"width"/) }, {}])
@@ -948,7 +948,7 @@ test('scripts get the engine only if they change more than a compiled file can',
   const about = (code: string) => says(code).scripts.map((it) => ({ ...it, who: it.name }))
   const stiff = (code: string) => stiffness(it, about(code))
   for (const code of [`p.setSlot('ink', x)`, `p.setSlot( "ink" , x); q('#width')`]) expect(stiff(code), code).toBeUndefined()
-  for (const code of [`p.setSlot('width', x)`, `p.setSlot(name, x)`, 'p.setSlot(`${a}`, x)', `p.setSlot('ink', x); const f = p.setSlot; f('width')`]) expect(stiff(code), code).toMatch(/for setSlot\(\), as the slot "width"/)
+  for (const code of [`p.setSlot('width', x)`, `p.setSlot(name, x)`, 'p.setSlot(`${a}`, x)', `p.setSlot('ink', x); const f = p.setSlot; f('width')`]) expect(stiff(code), code).toMatch(/for setSlot\(\): the slot "width"/)
   expect(stiff(`p.set({ theme })`)).toMatch(/theme "fat"/)
   for (const code of [`it.setAttribute('theme', 'sun'); it.removeAttribute('theme')`, `p.set({ theme: "sun" })`, `it.theme = ''`]) expect(stiff(code), code).toBeUndefined()
   for (const code of [`it.setAttribute('theme', 'fat')`, `it.setAttribute('theme', name)`, `it.theme = 'sun'; it.theme = name`]) expect(stiff(code), code).toMatch(/theme "fat"/)

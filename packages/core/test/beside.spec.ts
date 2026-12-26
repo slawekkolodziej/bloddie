@@ -43,7 +43,7 @@ test('images, sounds and fonts come with it, and nothing else', async ({}, info)
 
   const lost = await run({ layers: [{ ty: 2, refId: 'a' }, { ty: 6, refId: 'b' }, { ty: 6, refId: 'c' }, { ty: 6, refId: 'd' }], assets: [['a', 'secret.png'], ['b', '../secret.mp3'], ['c', 'gone.mp3'], ['d', 'x/large.mp3']].map(([id, p]) => ({ id, p })) })
   expect(lost.same).toBe(true)
-  expect(lost.problems.sort()).toEqual(['refers to ../secret.mp3, which is no sound that a build can put into it', 'refers to gone.mp3, which is not there', 'refers to secret.png, which is no image that a build can put into it', 'refers to x/large.mp3, which is larger than the 16 MB that the player takes'])
+  expect(lost.problems.sort()).toEqual(["uses ../secret.mp3, but the build can't read it as a sound", 'uses gone.mp3, but there is no such file', "uses secret.png, but the build can't read it as an image", 'uses x/large.mp3, but a sound can only have 16 MB'])
 
   for (const odd of ['', 'null', '7', '[1]', '{"assets":[null,3,{"id":"a","p":7}],"layers":[null,{"ty":2,"refId":"a"}],"slots":[null,{"p":null}],"fonts":{"list":{}}}', '{"assets":{},"layers":7,"slots":null,"fonts":null}']) expect(await run(odd), odd).toMatchObject({ same: true, problems: [] })
 })

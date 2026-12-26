@@ -19,21 +19,21 @@ export interface CssLimits {
 export const CSS: CssLimits = { most: 10_240, page: 30_720, elements: 25, area: 8 }
 
 /** Why it takes the engine to hear a file. */
-export const SOUND = 'it is to be heard, which takes the engine'
+export const SOUND = 'sound needs the engine'
 
 export const forced = ({ render }: Attributes) => render === 'css'
 
 /** Why it is not CSS, without a look at the file. */
-export const refusal = (attributes: Attributes) => (attributes.render && !forced(attributes) ? 'as asked' : needsEngine(attributes))
+export const refusal = (attributes: Attributes) => (attributes.render && !forced(attributes) ? `you asked for ${attributes.render}` : needsEngine(attributes))
 
 /** The same with the file, and `left` bytes for the page. Whoever asks for CSS decides what is too much. */
 export function tooMuch(attributes: Attributes, { elements: it, elementsProblem, sounds }: Pick<Prepared, 'elements' | 'elementsProblem' | 'sounds'>, css = CSS, left = css.page) {
   const no = sounds && wantsSound(attributes) ? SOUND : it ? undefined : elementsProblem
   if (no || !it || forced(attributes)) return no
   if (isActed(attributes, it.settings.acts)) return ACTS
-  if (!('priority' in attributes) && ends(attributes, it.settings)) return 'it ends, and not all browsers would wait for it to be seen'
+  if (!('priority' in attributes) && ends(attributes, it.settings)) return 'it plays only once, and some browsers would start it before it is visible'
   if (it.size > css.most) return `it would add ${kb(it.size)} to the page`
-  if (it.size > left) return `the page has ${kb(css.page - left)} of CSS animations already`
+  if (it.size > left) return `the page already has ${kb(css.page - left)} of CSS animations`
   if (it.count > css.elements) return `it takes ${it.count} elements`
-  if (it.area > css.area) return `its layers cover ${it.area.toFixed(0)} times the picture`
+  if (it.area > css.area) return `its layers cover ${it.area.toFixed(0)} times its size`
 }

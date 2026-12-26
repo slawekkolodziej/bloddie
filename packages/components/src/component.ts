@@ -42,7 +42,7 @@ export function sort({ src, ...props }: Record<string, any>) {
     // For all others `false` is not the same as nothing: a .lottie can have a wish of its own.
     else if (value != null && !(value === false && name === 'autoplay')) given[name.replace(/[A-Z]/g, '-$&').toLowerCase()] = value === true ? '' : `${value}`
   }
-  if (src && typeof src !== 'string' && src.src === undefined) throw new Error('bloddie: "src" is the content of a file: its import lacks "?bloddie"')
+  if (src && typeof src !== 'string' && src.src === undefined) throw new Error('bloddie: "src" is the content of a file. Add "?bloddie" to its import')
   const attributes = src?.width ? attributesFor(src, given) : { ...(src && { src }), ...given }
   return {
     /** Another one takes another element. With CSS that is so whenever it plays differently, as no player is there to change it. */
@@ -71,7 +71,7 @@ export const hear = (handler: any) => ({ currentTarget, type, detail }: any) => 
 /** For an element that is in the page now, and listened to. */
 export function mounted(element: BloddiePlayer, handlers: Record<string, any>) {
   if (element.hasAttribute('data-css')) return
-  if (!customElements.get('bloddie-player')) console.error(`bloddie: nothing here plays ${element.getAttribute('src')}. With a plugin, URLs need import 'bloddie/element', and files an import in code for browsers.`)
+  if (!customElements.get('bloddie-player')) console.error(`bloddie: No player for ${element.getAttribute('src')}. For a URL, add import 'bloddie/element'. Import a file in code that runs in the browser.`)
   // Where a server wrote the page, the animation did not wait for the framework.
   else for (const [type, detail] of element.past)
     for (const name in handlers) if (typeOf(name).startsWith(type)) tell(element, type, handlers[name], detail)

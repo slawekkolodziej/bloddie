@@ -55,13 +55,13 @@ export function segmentOf({ segment }: Attributes): readonly number[] | undefine
 
 /** Why a player with these attributes needs the engine, whatever is in the file. */
 export function needsEngine(attributes: Attributes) {
-  if (isActed(attributes)) return 'a state machine plays it'
-  if (attributes.autoplay === undefined) return 'without autoplay a script has to start it'
-  if (Object.keys(attributes).some((name) => /^on/.test(name))) return 'a script listens to it'
+  if (isActed(attributes)) return 'a state machine controls it'
+  if (attributes.autoplay === undefined) return 'it has no autoplay'
+  if (Object.keys(attributes).some((name) => /^on/.test(name))) return 'it has an event handler'
   if (attributes.fit === 'fill') return 'fit="fill" stretches it'
-  if (!segmentOf(attributes)) return 'its segment is a marker'
-  if (!/^(display)?$/.test(attributes['frame-rate'] ?? '')) return 'it has a frame rate of its own'
-  if (attributes.speed && !(+attributes.speed > 0)) return 'its speed is not above 0'
+  if (!segmentOf(attributes)) return 'its segment is the name of a marker'
+  if (!/^(display)?$/.test(attributes['frame-rate'] ?? '')) return 'it has a frame-rate'
+  if (attributes.speed && !(+attributes.speed > 0)) return 'its speed is not more than 0'
 }
 
 /** Whether its sounds should be heard, if it has any. */

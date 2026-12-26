@@ -59,12 +59,12 @@ export async function whole(source: Buffer, load: ReturnType<typeof loader>, sou
     if (!isBeside(path)) return
     if (kind === 'sound' && !sounds) return void (made.silent = true)
     const data = await load(path)
-    if (!data) return void made.problems.push(`refers to ${path}, which is not there`)
+    if (!data) return void made.problems.push(`uses ${path}, but there is no such file`)
     const head = data.toString('latin1', 0, 4096)
     const [type] = starts[kind].find(([, start]) => start.test(head)) ?? []
     // A font can also be a stylesheet.
-    if (!type) return void made.problems.push(`refers to ${path}, which is no ${kind} that a build can put into it`)
-    if (kind === 'sound' && data.length > MOST) return void made.problems.push(`refers to ${path}, which is larger than the 16 MB that the player takes`)
+    if (!type) return void made.problems.push(`uses ${path}, but the build can't read it as ${kind === 'image' ? 'an' : 'a'} ${kind}`)
+    if (kind === 'sound' && data.length > MOST) return void made.problems.push(`uses ${path}, but a sound can only have 16 MB`)
     put(`data:${type};base64,${data.toString('base64')}`)
     bytes += data.length
   }))

@@ -9,7 +9,7 @@ import { BloddiePlayer as Player } from 'bloddie/element'
 const ALMOST_STILL = 0.01
 
 /** Only a browser can know this of pages that a server puts together. */
-export const TWO = 'bloddie: This page has compiled animations and others for the engine, but only one player. Import all with "render=raster", or "bloddie/optimized" first.'
+export const TWO = 'bloddie: A page can only have one player, but this one has compiled animations and others that need the engine. Import all of them with "render=raster", or none.'
 
 export class BloddiePlayer extends Player {
   /** Whether it plays compiled files, or those as well as all others. */

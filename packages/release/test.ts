@@ -45,12 +45,15 @@ const component = (packages: string[], name: string, files: Record<string, strin
   files: { 'index.html': page('<div id="app"></div><script type="module" src="./main.js"></script>'), 'vite.config.js': `import bloddie from 'bloddie/vite'\n${plugin}\nexport default { plugins: [bloddie(), ${call}] }\n`, ...files },
 })
 
-/** The example of the README that has `what` in it. */
-const example = (what: string) => {
-  const found = [...readFileSync(join(root, '../../README.md'), 'utf8').matchAll(/```(?:js|html)\n([^]*?)```/g)].find(([, code]) => code!.includes(what))
-  if (!found) throw new Error(`The README has no example with ${what}`)
+/** The example that has `what` in it, of the README of the repository or of a package. */
+const example = (what: string, of = '../..') => {
+  const found = [...readFileSync(join(root, of, 'README.md'), 'utf8').matchAll(/```\w+\n([^]*?)```/g)].find(([, code]) => code!.includes(what))
+  if (!found) throw new Error(`The README in ${of} has no example with ${what}`)
   return found[1]!
 }
+const HERO = readFileSync(join(root, '../vite/example/hero.json'), 'utf8')
+/** They ask for `/hello.json`. */
+const HELLO = { 'public/hello.json': HERO }
 
 interface Project {
   packages: string[]
@@ -75,6 +78,41 @@ const projects: Record<string, Project> = {
     packages: [VITE], build: ['vite', 'build'], dev: ['vite', '--port', '0', '--host', '127.0.0.1'], out: 'dist', shows: { '': 'css' },
     files: { 'index.html': page(example('<!-- index.html -->')), 'vite.config.js': example('// vite.config.js') },
   },
+  'readme of the plugin for vite': {
+    ...component(['@vitejs/plugin-react@6', 'react@19', 'react-dom@19'], 'react', {
+      'main.js': `import './main.jsx'\n`,
+      'main.jsx': `import { createRoot } from 'react-dom/client'\nimport { Hero } from './Hero.jsx'\ncreateRoot(document.getElementById('app')).render(<Hero />)\n`,
+      'Hero.jsx': example('// Hero.jsx', '../vite'), 'vite.config.js': example('@vitejs/plugin-react', '../vite'),
+    }),
+    shows: { '': 'compiled' },
+  },
+  'readme of the plugin for rspack': {
+    packages: ['@rspack/core@2.3.7', '@rspack/cli@2.3.7'], build: ['rspack', 'build'], out: 'dist', shows: { '': 'css' },
+    files: { 'index.html': page(example('<bloddie-player', '../rspack')), 'src/index.js': '', 'rspack.config.mjs': example('// rspack.config.js', '../rspack') },
+  },
+  'readme of the plugin for rsbuild': {
+    packages: ['@rsbuild/core@2.3.10'], build: ['rsbuild', 'build'], out: 'dist', shows: { '': 'css' },
+    files: { 'index.html': page(example('<bloddie-player', '../rspack')), 'src/index.js': '', 'rsbuild.config.mjs': example('// rsbuild.config.js', '../rspack') },
+  },
+  'readme of astro': {
+    packages: ['astro@7.5.3'], build: ['astro', 'build'], out: 'dist', shows: { '': 'css' },
+    files: { 'astro.config.mjs': example('// astro.config.mjs', '../astro'), 'src/pages/index.astro': example('<Bloddie src={hero}', '../astro'), 'src/pages/hero.json': HERO },
+  },
+  'readme of the player': {
+    packages: [VITE], build: ['vite', 'build'], out: 'dist', shows: { hero: 'engine' },
+    files: { ...HELLO, 'index.html': page(example("getElementById('hero')", '../player').replace('src="hello', 'src="/hello')) },
+  },
+  'readme for react': { ...component(['@vitejs/plugin-react@6', 'react@19', 'react-dom@19'], 'react', {
+    ...HELLO, 'vite.config.js': `import react from '@vitejs/plugin-react'\nexport default { plugins: [react()] }\n`, 'main.js': `import './main.jsx'\n`, 'Hero.jsx': example("from 'bloddie/react'", '../player'),
+    'main.jsx': `import { createRoot } from 'react-dom/client'\nimport { Hero } from './Hero.jsx'\ncreateRoot(document.getElementById('app')).render(<Hero />)\n`,
+  }), shows: { '': 'engine' } },
+  'readme for vue': { ...component(['@vitejs/plugin-vue@6', 'vue@3'], 'vue', {
+    ...HELLO, 'vite.config.js': `import vue from '@vitejs/plugin-vue'\nexport default { plugins: [vue()] }\n`, 'main.js': `import { createApp } from 'vue'\nimport App from './App.vue'\ncreateApp(App).mount('#app')\n`, 'App.vue': example("from 'bloddie/vue'", '../player'),
+  }), shows: { '': 'engine' } },
+  'readme for svelte': { ...component(['@sveltejs/vite-plugin-svelte@7', 'svelte@5'], 'svelte', {
+    ...HELLO, 'main.js': `import { mount } from 'svelte'\nimport App from './App.svelte'\nmount(App, { target: document.getElementById('app') })\n`, 'App.svelte': example("from 'bloddie/svelte'", '../player'),
+    'vite.config.js': `import { svelte } from '@sveltejs/vite-plugin-svelte'\nexport default { plugins: [svelte()] }\n`,
+  }), shows: { '': 'engine' } },
   rsbuild: {
     packages: ['@rsbuild/core@2.3.10'], build: ['rsbuild', 'build'], dev: ['rsbuild', 'dev', '--host', '127.0.0.1'], out: 'dist', shows: TAGGED,
     files: { 'index.html': page(TAGS), 'main.js': MAIN, 'rsbuild.config.mjs': `import { BloddiePlugin } from 'bloddie/rspack'\nexport default { html: { template: './index.html' }, source: { entry: { index: './main.js' } }, tools: { rspack: { plugins: [new BloddiePlugin()] } } }\n` },

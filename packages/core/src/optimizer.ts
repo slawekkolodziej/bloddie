@@ -165,7 +165,7 @@ export const optimizer = (host: Host): Optimize => async (from, { allow, attribu
 
   const picture = still && { css, stillFrame: still.frame, still: put && still.size > inline ? await upload(Buffer.from(still.svg), '.svg', 'image/svg+xml') : dataUri(still.svg) }
   const loud = !!about.sounds && wantsSound(attributes)
-  const no = attributes.render === 'engine' ? 'as asked' : isActed(attributes) ? 'a state machine plays it' : loud ? SOUND : undefined
+  const no = attributes.render === 'engine' ? 'you asked for engine' : isActed(attributes) ? 'a state machine plays it' : loud ? SOUND : undefined
   const film = no === undefined ? await file.compiled(attributes.theme) : { problem: no }
   if (film.data && !(film.acts && isActed(attributes, true))) {
     const { data } = film

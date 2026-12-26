@@ -113,7 +113,7 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
   /** Scripts can only be known where something is compiled. */
   const colors: Colors[] = []
   const wanted = imports.length || rest.some(({ attributes }) => choices.render !== 'engine' || asksToCompile(attributes))
-  const needs = async () => (strangers ? 'the page has an animation whose file is not known' : scriptNeeds(await said(), rest.map(({ attributes }) => attributes)))
+  const needs = async () => (strangers ? 'the page has an animation that is not a file of the project' : scriptNeeds(await said(), rest.map(({ attributes }) => attributes)))
   const heard = async (attributes: Attributes) => wantsSound(attributes) || colorsOf(await said(), attributes).about.some(({ code }) => /\bsound\b/.test(code))
   const compiled = async (path: string, attributes: Attributes, sounds: boolean): Promise<Compiled> => {
     const it = colorsOf(await said(), attributes)
@@ -125,7 +125,7 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
   }
   const made = wanted ? await plan(rest.map(({ path, attributes, it }) => ({ name: choices.name(path), attributes, compile: () => compiled(path, attributes, it.sounds) })), { render: choices.render, needs: await needs() }) : undefined
   if (imports.length && made?.backend === 'engine') {
-    throw new Error(`${imports[0]!.who}, which brings the player for compiled files, but the animations in the HTML of that page need the engine, and a page can only have one of them: ${made.reasons[0] ?? (await needs())}. Leave "render=${imports[0]!.backend}" out.`)
+    throw new Error(`A page can only have one player. ${imports[0]!.who}, but the animations in the HTML of that page need the engine: ${made.reasons[0] ?? (await needs())}. Remove "render=${imports[0]!.backend}" from the import to use the engine for all.`)
   }
 
   let player = made && made.backend !== 'engine' ? `${made.backend}/${made.build}` : undefined
@@ -149,10 +149,10 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
     } else if (made) {
       const { compiled, notes, backend } = made
       how = `${compiledFor(backend, it, compiled[i]!)}${notes[i] ? `; not for canvas: ${notes[i]}` : ''}`
-      if (notes[i] && attributes.render === 'canvas') choices.warn(path, `is not for canvas, and gets the rasterizer: ${notes[i]}`)
+      if (notes[i] && attributes.render === 'canvas') choices.warn(path, `can't use "canvas" and uses "raster" instead: ${notes[i]}`)
     }
     if (live[i]?.note) how = (how ?? `engine, ${it.report}`).replace(it.report, () => it.report + live[i]!.note)
-    if (choices.forced(attributes)) choices.warn(path, `needs a player and is not CSS: ${no}`)
+    if (choices.forced(attributes)) choices.warn(path, `can't become CSS: ${no}`)
     // The engine has none of those that were found.
     choices.tell(path, it, no, how, made?.backend === 'engine' ? fonts?.filter(({ path }) => !path) : fonts)
   })
@@ -197,7 +197,7 @@ export async function fill(html: string, page: Page, choices: Choices) {
       if (files) {
         const film = (await choices.compile(path, { slots: !!open, ...(attributes.theme && { theme: attributes.theme }) })).film!
         const { data } = film
-        if (app && !plays(app.build, film)) throw new Error(`${choices.name(path)} came too late: the player of the page was chosen before, for what its scripts import. Import it in one of them with "?bloddie&render=${app.backend}${film.facts.slots ? '&slots' : ''}", too.`)
+        if (app && !plays(app.build, film)) throw new Error(`The player of this page can't play ${choices.name(path)}. The build chose it for the animations that scripts import. Also import this file in a script, with "?bloddie&render=${app.backend}${film.facts.slots ? '&slots' : ''}".`)
         animation.src = page.put?.(it.name + '.bin', data) ?? `data:application/octet-stream;base64,${Buffer.from(data).toString('base64')}`
         // It finds the other two by its own tag; see packages/tiny/src/page.ts.
         start = app && page.app ? `<script type="module" src="${page.app}"></script>` : `<script type="module" src="${ours(files.page)}" data-bloddie data-worker-url="${ours(files.worker)}" data-wasm-url="${ours(files.wasm)}"></script>`
@@ -238,10 +238,10 @@ export function intoHead(html: string, what: string) {
 }
 
 /** Why an import without a wish is not CSS. */
-export const ASK = 'an import has to ask for it with "&render=css", or with "&render=raster" to be compiled'
+export const ASK = 'add "&render=css" to the import for CSS, or "&render=raster" for a compiled file'
 
 /** What the report says about an import whose sounds are files of their own. */
-const ASK_SOUND = ', without the sounds next to it, which take "&sound" in the import'
+const ASK_SOUND = ', without the sound files next to it (add "&sound" to the import)'
 
 /**
  * `import hero from './hero.json?bloddie'`: what the module exports. `src` is missing where there is nothing to put.
@@ -263,7 +263,7 @@ export async function imported(path: string, query: string, choices: Choices, pu
     // The page would need the engine for this one, and may have the other player for the next.
     if (!film) {
       const advice = choices.lacking(path, made.fonts)
-      throw new Error(`${choices.name(path)} cannot be compiled, which its import asks for with "render=${attributes.render}": ${problem}. Leave that out, and the engine plays it.${advice ? `\n${advice}` : ''}`)
+      throw new Error(`${choices.name(path)} can't be compiled: ${problem}. Remove "render=${attributes.render}" from its import to use the engine.${advice ? `\n${advice}` : ''}`)
     }
     if (!engine) {
       backend = attributes.render as Backend
@@ -289,8 +289,8 @@ export async function imported(path: string, query: string, choices: Choices, pu
       all.still = put && still.size > choices.limits.inline ? put(it.name + '.svg', still.svg) : dataUri(still.svg)
     }
   }
-  const no = wanted ? (it.elements ? undefined : it.elementsProblem) : backend ? 'as asked' : ASK
-  if (wanted && no) choices.warn(path, `needs a player and is not CSS: ${no}`)
+  const no = wanted ? (it.elements ? undefined : it.elementsProblem) : backend ? `you asked for ${backend}` : ASK
+  if (wanted && no) choices.warn(path, `can't become CSS: ${no}`)
   choices.tell(path, it, no, how, fonts, !!backend)
   return { all, backend }
 }

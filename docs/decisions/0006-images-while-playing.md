@@ -42,13 +42,14 @@ Of 439 files of websites that can be compiled, holdout included, 170 have images
 | Worker, rasterizer | 7.69 | 7.56, with images 8.80 |
 | Worker, 2D canvas | 10.87 | 10.83, with images 12.06 |
 
-1.1 KB for files with images is more than the few hundred bytes that were the plan. A quarter of a KB of it is for downloads and images that get lost, see below. All of it takes 6 ms on the slow connection.
+1.1 KB for files with images is more than the few hundred bytes that were the plan. A quarter of a KB of it is for downloads and images that get lost, see below. All of it takes 6
+ms on the slow connection.
 
 ## When to begin
 
-Beginning with the first complete frame would be earlier still, but 22 to 26 of 129 files with more than one image would stop on the way, on lines whose speed changes by up
-to half every half second. The rule above leaves at most one, and they begin 10 to 20% later, still in half the time that all of it takes. The first packets come at once
-and say nothing about the others, so a download counts as 100 ms longer than it was.
+It would be even earlier to begin with the first complete frame. But then 22 to 26 of 129 files with more than one image would stop in the middle, on connections whose speed
+changes by up to half every half second. The rule above leaves at most one, and they begin 10 to 20% later, still in half the time that all of it takes. The first packets come all
+at once, so they say nothing about the speed of the others. To correct that, a download counts as 100 ms longer than it was.
 
 ## When a phone goes to sleep
 

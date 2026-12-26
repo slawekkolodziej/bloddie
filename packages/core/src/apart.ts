@@ -37,7 +37,7 @@ export async function convert(source: Uint8Array, { load, paint, ...options }: C
     return await new Promise<Converted>((resolve, reject) => {
       timer = setTimeout(() => reject(new Error(`it takes more than ${most / 1000} s to compile`)), most)
       worker.on('error', reject)
-      worker.on('exit', () => reject(new Error('its thread has ended')))
+      worker.on('exit', () => reject(new Error('its thread stopped')))
       worker.on('message', async (reply: Reply) => {
         if ('path' in reply || 'image' in reply) {
           const wanted = 'path' in reply ? load!(reply.path) : paint!(reply.image, reply.steps)
