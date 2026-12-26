@@ -4,7 +4,7 @@
  */
 import { createHash } from 'node:crypto'
 import { deflateRawSync } from 'node:zlib'
-import { FORMAT, isCompiled } from '../../tiny/parts.ts'
+import { FORMAT, isCompiled } from '../../tiny/format.ts'
 import { momentOf } from './attributes.ts'
 import { whole } from './beside.ts'
 import type { Job } from './codecs.ts'

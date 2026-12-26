@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { extname } from 'node:path'
-import { FORMAT } from '../../tiny/parts.ts'
+import { FORMAT } from '../../tiny/format.ts'
 import { markup } from '../src/markup.ts'
 import { optimize, type OptimizeOptions } from '../src/optimize.ts'
 
@@ -117,7 +117,7 @@ test('the first picture is there before any script, and nothing moves when the p
 })
 
 test('files that were compiled long ago still play', async ({ page }) => {
-  // It has shapes, lines, a gradient, a blur, an image and a slot. If this fails, raise FORMAT in packages/tiny/parts.ts.
+  // It has shapes, lines, a gradient, a blur, an image and a slot. If this fails, raise FORMAT in packages/tiny/format.ts.
   const { wrong } = await open(page, `<bloddie-player id="a" src="/formats/${FORMAT}.bin" autoplay loop></bloddie-player>`)
   await shows(page, 'a', 'red')
   await moves(page, 'a')

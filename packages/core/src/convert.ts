@@ -59,7 +59,7 @@ export interface ConvertOptions {
   film?: boolean | 'listing'
   /** Colors in slots can change in that file. */
   slots?: boolean
-  /** A number that the file has to have for a player to take it, see `FORMAT` in packages/tiny/parts.ts. Files of a build come with their player. */
+  /** A number that the file has to have for a player to take it, see `FORMAT` in packages/tiny/format.ts. Files of a build come with their player. */
   format?: number
   /** The theme that everything has, if not the one that the file starts with. */
   theme?: string

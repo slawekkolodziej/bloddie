@@ -5,7 +5,7 @@
 import { Player as Engine } from '../../player/src/index.ts'
 import { configure, Player as Small } from 'compiled:../../player/src/index.ts'
 import type { PlayerOptions } from '../../player/src/types.ts'
-import { FORMAT, isCompiled } from '../parts.ts'
+import { FORMAT, isCompiled } from '../format.ts'
 
 export { configure } from '../../player/src/index.ts'
 

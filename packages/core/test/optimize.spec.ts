@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { inflateRawSync } from 'node:zlib'
 import sharp from 'sharp'
-import { FORMAT, isCompiled } from '../../tiny/parts.ts'
+import { FORMAT, isCompiled } from '../../tiny/format.ts'
 import { headOf, moreOf } from '../../tiny/src/head.ts'
 import { archive, entries, packed, unpack } from '../src/images.ts'
 import { isolate } from '../src/isolate.ts'
@@ -83,7 +83,7 @@ test('what cannot be compiled is for the engine, with the reason', async () => {
   expect(made.temporary).toBeUndefined()
   expect(bytesOf(made.src).equals(lacking)).toBe(true)
   expect(await optimize(simple, { attributes: { 'state-machine': true } })).toMatchObject({ player: 'engine', problem: 'not compiled: a state machine plays it' })
-  expect(await optimize(simple, { attributes: { render: 'engine' } })).toMatchObject({ player: 'engine', problem: 'not compiled: as asked' })
+  expect(await optimize(simple, { attributes: { render: 'engine' } })).toMatchObject({ player: 'engine', problem: 'not compiled: you asked for engine' })
 })
 
 test('files go to `put`, with names that change with the content', async () => {
