@@ -3,7 +3,7 @@ import type { Paint, TypefaceFontProvider } from "canvaskit-wasm"
 import type { Lottie } from "./corpus.ts"
 import type { Animation, GlyphPicture, GlyphWant } from "./engine.ts"
 import { fontFiles } from "./fonts.ts"
-import { skia } from "./skia.ts"
+import { made, skia } from "./skia.ts"
 
 /** Frames can need glyphs that only show once others have been placed, and images that only show with them. */
 const MAX_ROUNDS = 4
@@ -67,13 +67,13 @@ export async function glyphPainter(lottie: Lottie, families: string[]): Promise<
     const pad = Math.ceil(size * 0.4 + stroke * 2)
     const [w, h] = [Math.ceil(advance) + pad * 2, Math.ceil(paragraph.getHeight()) + pad * 2]
     const zoom = Math.max(1, Math.ceil(TRUE_SIZE / size))
-    const surface = kit.MakeSurface(w * zoom, h * zoom)!
+    const surface = made(() => kit.MakeSurface(w * zoom, h * zoom))
     surface.getCanvas().scale(zoom, zoom)
     surface.getCanvas().drawParagraph(paragraph, pad, pad)
     surface.flush()
     const info = { width: w * zoom, height: h * zoom, colorType: kit.ColorType.RGBA_8888, alphaType: kit.AlphaType.Premul, colorSpace: kit.ColorSpace.SRGB }
     const image = surface.makeImageSnapshot()
-    const rgba = image.readPixels(0, 0, info)!
+    const rgba = made(() => image.readPixels(0, 0, info))
     const sums = new Uint32Array(w * h)
     for (let y = 0; y < h * zoom; y++) {
       const row = Math.floor(y / zoom) * w
