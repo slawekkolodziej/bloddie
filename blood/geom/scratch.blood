@@ -15,8 +15,6 @@ pub struct Scratch {
     pub plane: Plane
     /// How many points more there is room for. Strokes and booleans, which can make many of a few, take theirs.
     pub room: u64
-    /// A boolean was too much, and left as it was. Whoever fills up `room` resets this.
-    pub over: bool
 }
 
 /// An animation that was too much gets half the room so many times over from then on: it would hold up all others again
@@ -37,6 +35,6 @@ pub fn take(mut room: u64, n: u64) -> bool {
 pub fn Scratch.new() -> Scratch {
     Scratch {
         contour: Contour.new(), lens: [], pen: PenBuf.new(), verts: []
-        path_a: Path.new(), path_b: Path.new(), path_c: Path.new(), plane: Plane.new(), room: std.u64.MAX, over: false
+        path_a: Path.new(), path_b: Path.new(), path_c: Path.new(), plane: Plane.new(), room: std.u64.MAX
     }
 }

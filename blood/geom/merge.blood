@@ -12,20 +12,21 @@ priv struct Half { from: GridPoint, to: GridPoint, src: u32, t0: f32, t1: f32, u
 /// outlines cross are approximate, by at most `tol`. Outer contours of the result run clockwise and holes
 /// counterclockwise, so either fill rule shows it. Input too intricate to resolve in reasonable
 /// time (tens of thousands of crossings) comes back as it is, one path after the other, and a path
-/// with numbers nobody can draw is left out.
-pub fn merge(a: Path, b: Path, op: MergeOp, tol: f32, mut s: Scratch, mut out: Path) {
+/// with numbers nobody can draw is left out. False for both.
+pub fn merge(a: Path, b: Path, op: MergeOp, tol: f32, mut s: Scratch, mut out: Path) -> bool {
     out.clear()
     let (good_a, good_b) = (a.is_sane(), b.is_sane())
     if good_a && good_b && s.arrange_both(a, b, tol) {
         s.plane.find_boundary(op)
         s.plane.trace(mut out)
-        return
+        return true
     }
     if good_a { out.append(a, IDENTITY) }
     if good_b { out.append(b, IDENTITY) }
+    false
 }
 
-/// Lays both outlines out in `s.plane`. False, and `s.over`, if that takes too long.
+/// Lays both outlines out in `s.plane`. False if that takes too long.
 priv fn Scratch.arrange_both(mut s: Scratch, a: Path, b: Path, tol: f32) -> bool {
     let box = a.bounds().union(b.bounds())
     let step = if tol > 1e-6 { tol } else { 1e-6 }
@@ -36,7 +37,6 @@ priv fn Scratch.arrange_both(mut s: Scratch, a: Path, b: Path, tol: f32) -> bool
     s.room -= mine
     let done = s.plane.load(a, false, fine, mut s.contour) && s.plane.load(b, true, fine, mut s.contour) && s.plane.arrange(mut mine)
     s.room += mine
-    s.over = s.over || !done
     done
 }
 

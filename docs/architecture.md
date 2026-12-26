@@ -395,8 +395,8 @@ What goes beyond is left out, never a trap, and `info.warnings` gets "Too much t
 would hold up all others again and again; how often it draws is up to the budget of the page as always. The first frame of the worst files takes some tenths of a second at the size of a
 card. A file of megabytes can still be slow without going beyond: one with 100,000 lines from edge to edge takes seconds for a frame.
 
-A boolean gets a quarter of the points that are left, 20 times what any of the real files needs. One that takes more shows its paths as if they were not merged, and does not count as too
-much: what comes after it is drawn, and it may take as long again in the next frame.
+A boolean gets a quarter of the points that are left, 20 times what any of the real files needs. One that takes more shows its paths as if they were not merged, and what comes after it is
+still drawn. It counts as too much all the same, so the next frames have less time for it.
 
 **Memory** of the engine can grow to 768 MB, the maximum in the declaration of the core (`scripts/build-wasm.sh`). It starts at 1 MB and grows as it is needed. iPhones end a page at about
 1.5 GB, and Safari has the old and the new memory at once while it grows, so a larger maximum would be none. The most a real file has taken is 271 MB.

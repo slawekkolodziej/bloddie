@@ -3,7 +3,7 @@ namespace geom
 priv fn merged(a: Path, b: Path, op: MergeOp) -> Path {
     let s = Scratch.new()
     let out = Path.new()
-    merge(a, b, op, 0.05, mut s, mut out)
+    let _ = merge(a, b, op, 0.05, mut s, mut out)
     out
 }
 
@@ -123,9 +123,9 @@ test "merge shows its input when it takes too long, and leaves room for the rest
     let s = Scratch.new()
     s.room = 100000
     let out = Path.new()
-    merge(a, b, .Intersect, 0.05, mut s, mut out)
+    assert !merge(a, b, .Intersect, 0.05, mut s, mut out)
     assert out.pts.len() == a.pts.len() + b.pts.len()
-    assert s.room >= 75000 && s.over
+    assert s.room >= 75000
 }
 
 priv fn curve(mut p: Path, v: [f32; 6]) { p.cubic_to(vec2(v[0], v[1]), vec2(v[2], v[3]), vec2(v[4], v[5])) }
