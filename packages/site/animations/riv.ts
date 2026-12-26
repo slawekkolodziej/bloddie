@@ -187,7 +187,7 @@ export class Riv {
     /** `of`: 0 for a listener, 1 for a link, 2 for a state. */
     const act = (it: Act, of: 0 | 1 | 2) => {
       const flags = of ? { flags: of << 1 } : {}
-      if ('align' in it) return put('Align', { target: it.align, ...flags })
+      if ('align' in it) { put('Align', { target: it.align, ...flags }); return }
       const input = index(this.inputs, 'set' in it ? it.set : it.fire)
       if ('fire' in it) put('Fire', { input, ...flags }); else if (typeof it.to === 'boolean') put('SetFlag', { input, ...(!it.to && { value: 0 }), ...flags }); else put('SetNumber', { input, ...(it.to && { value: it.to }), ...flags })
     }
