@@ -222,17 +222,21 @@ A page is busy if one of these is true:
 - **Something had to wait for more than 12 ms.** The page reports how late it received the question, and how long a timeout took after
   each of the calls. In WebKit, timeouts run before other tasks. There, only the question shows a delay, and it counts twice.
 - **The calls were uneven.** One of the gaps was more than a fifth longer or shorter than the average.
-- **The pace fits no display.** The calls came less than 57 times a second, but not 30 times.
 
-Low Power Mode calls a page 30 times a second, but the page has time. After 4 such looks in a row, the worker follows. One look at a busy
-page takes back half of that count. So a page that is busy now and then still gets there.
+A page that is busy from the beginning hides that a display has more than 60 refreshes. Until the page has time, such displays get about
+60 frames a second.
 
-Two cases can't be told apart:
+#### Low Power Mode does not slow down the worker
 
-- The browser calls an idle page for every second refresh because the GPU is behind. This looks like Low Power Mode, and the worker
-  slows down too.
-- A page that is busy from the beginning hides that a display has more than 60 refreshes. Until the page has time, such displays get
-  about 60 frames a second.
+In Low Power Mode, Safari calls the page less often. The worker still draws 60 frames a second, for these reasons:
+
+- **Safari only slows down the page.** Frames of a worker's canvas reach the screen without the page. On an iPhone in Low Power Mode, two
+  balls moved side by side, drawn 60 and 30 times a second by a worker. The one with 60 looked smoother.
+- **The worker can't know the mode.** It could only guess it from the calls. The source of WebKit says 30 a second, but the iPhone (Safari 27.2)
+  called the page 24 times, every 41.7 ms. We once followed 30 calls a second, and the frame rate changed between 30 and 60 at random.
+
+This costs battery: the worker draws twice as many frames as with 30. So few calls still show *when* the display has a refresh, and the worker
+uses that. They don't show *how many* refreshes there are. A display with only 30 refreshes a second looks the same, and also gets 60 frames.
 
 ### Frames are drawn ahead
 
@@ -507,7 +511,7 @@ Files are untrusted, so there are limits:
 | Always loaded | Size |
 |---|---|
 | Main-thread entry | 3.14 KB |
-| Worker | 8.6 KB |
+| Worker | 8.54 KB |
 | Core | 76.29 KB |
 
 These include 0.1, 0.2 and 0.25 KB of hooks for state machines. Pages without a state machine pay for them too, but pages with only compiled files don't.

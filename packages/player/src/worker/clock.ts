@@ -41,8 +41,6 @@ export class Clock {
   #again = 0
   #calls = MANY
   #pause = 0
-  /** Looks at a page that had time and was called more slowly than the display goes, or half of them after one at a busy page. */
-  #slow = 0
 
   constructor(ask: (calls: number) => void) {
     this.#ask = ask
@@ -99,11 +97,9 @@ export class Clock {
     const a = times[0]!
     const space = (times[times.length - 1]! - a) / (times.length - 1)
     const first = times.length >= FEW
-    // The page's own work keeps other things waiting, too, or comes unevenly. A system that calls it less often does
-    // neither, as in Low Power Mode, and does it 30 times a second.
+    // The page's own work keeps other things waiting, too, or comes unevenly.
     const held =
       busy > BUSY ||
-      (space > LONGEST && Math.abs(space - 33) > 2) ||
       times.some((time, i) => i && Math.abs(time - times[i - 1]! - space) > space / 5)
     const middle = (values: number[]) => values.sort((a, b) => a - b)[values.length >> 1]!
     /** How long after a refresh the calls came, if there is one at `beat` and one every `refresh`. */
@@ -115,8 +111,9 @@ export class Clock {
       this.#beat = a
       this.#pause = 125
     }
-    // Each display has at least 60 refreshes a second. With fewer calls it is not the display that shows.
-    if (first && !held && space < LONGEST) {
+    // Each display has at least 60 refreshes a second. With fewer calls, as in Low Power Mode, only their moments count.
+    const slow = space > LONGEST
+    if (first && !held && !slow) {
       let least = Infinity
       for (let refresh = space * 0.92; refresh < space * 1.08; refresh += space / 1000) {
         // With the right one, most calls are about as early as the earliest.
@@ -139,21 +136,11 @@ export class Clock {
         return
       }
     }
-    let each = Math.round(space / this.refresh) || 1
-    if (held) {
-      if ((this.#slow /= 2) < 1) this.refresh /= Math.ceil(this.refresh / LONGEST)
-      if (!first) return void (this.#again = now + 300)
-    } else {
-      this.#slow = each > 1 || space > LONGEST ? this.#slow + 1 : 0
-      // Several in a row: Low Power Mode, or a slower display. Otherwise the page misses refreshes, and the worker need not.
-      if (this.#slow > 3) {
-        this.refresh *= each
-        each = 1
-      }
-    }
+    if (held && !first) return void (this.#again = now + 300)
     const { refresh } = this
     const count = Math.round((a - this.#beat) / refresh)
-    const late = Math.min(...lates(this.#beat, refresh))
+    // Calls that come every two and a half refreshes are half of one off each other time.
+    const late = Math.min(...lates(this.#beat, refresh).filter((late) => late > refresh / -4))
     // Clocks of ordinary sites are off by up to 1 ms.
     const agrees = first || Math.abs(late) < Math.max(refresh * 0.12, 1.5)
     if (agrees) {
@@ -168,10 +155,10 @@ export class Clock {
     // refresh, that can last for seconds. What is not known well yet gets no such trust.
     const lost =
       !first &&
-      (Math.abs(space / refresh - each) > 0.08 ||
+      ((!slow && Math.abs(space / refresh - 1) > 0.08) ||
         count > 500 ||
         (!agrees && (this.#pause < SELDOM || now - this.#sure > STUBBORN)))
     this.#calls = lost ? MANY : FEW
-    this.#again = now + (!lost && agrees && each < 2 ? this.#pause : 100)
+    this.#again = now + (!lost && agrees && !held ? this.#pause : 100)
   }
 }
