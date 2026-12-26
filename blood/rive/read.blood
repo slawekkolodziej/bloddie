@@ -320,7 +320,8 @@ priv fn connect(mut f: File) {
             f.nodes[up].first = i
         }
         f.nodes[all.at].up = NONE
-        // What is in a circle is never reached, and so nobody ever sees it.
+        // What is in a circle is never reached, and so nobody ever sees it. Rules can still name it, so its way up ends.
+        let lone = Vec.filled<bool>(all.len.to_u64(), true)
         queue.clear()
         queue.push(all.at)
         let k: u64 = 0
@@ -330,7 +331,8 @@ priv fn connect(mut f: File) {
             k += 1
         }
         f.boards[b].order = Span { at: f.orders.len().to_u32(), len: queue.len().to_u32() }
-        for i in queue { f.orders.push(i) }
+        for i in queue { f.orders.push(i); lone[i - all.at] = false }
+        for i in 0..all.len { if lone[i] { f.nodes[all.at + i].up = NONE } }
         let anims = f.boards[b].anims
         for a in anims.at..anims.at + anims.len {
             let tracks = f.anims[a].tracks

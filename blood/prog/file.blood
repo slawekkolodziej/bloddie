@@ -43,6 +43,8 @@ priv fn short(x: u32) -> u32 { let y = (x.to_u64() + 128) & 0xFFFF_FF00; if y > 
 
 /// Names `size` registers from `r` on. Answers whether that is the first time.
 priv fn Writer.name(mut w: Writer, r: u32, size: u32) -> bool {
+    // A skin that has lost its points.
+    if size == 0 { put(mut w.nums, 0); return true }
     if w.regs[r] != NONE { put(mut w.nums, w.count - w.regs[r]); return false }
     put(mut w.nums, 0)
     for i in 0..size { w.regs[r + i] = w.count + i }

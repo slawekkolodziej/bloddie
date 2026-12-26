@@ -120,6 +120,23 @@ test "parents that go around in circles are no parents" {
     assert boxes(n.out, 0.0).is_empty()
 }
 
+test "a rule that leads into a circle of parents leads nowhere" {
+    let n = Maker.new()
+    n.add(23, [], [], [])
+    n.add(1, [], [(7, 100.0), (8, 50.0)], [])
+    n.add(3, [(5, 0)], [(13, 20.0), (14, 25.0)], [])
+    n.add(7, [(5, 1)], [(20, 10.0), (21, 10.0)], [])
+    n.add(20, [(5, 1)], [], [])
+    n.add(18, [(5, 3)], [], [(37, RED)])
+    n.add(49, [(5, 1), (121, 6)], [], [])
+    n.add(48, [(5, 5), (119, 7)], [], [])
+    n.add(3, [(5, 8)], [], [])
+    n.add(2, [(5, 7)], [], [])
+    n.add(31, [], [], [])
+    // What goes behind something that is not there is not there either.
+    assert boxes(n.out, 0.0).is_empty()
+}
+
 test "the bytes of a program play as the program does" {
     let m = moving(1)
     let p = sure(move program(m.out))
