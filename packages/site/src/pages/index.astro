@@ -78,7 +78,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
 
   <main id="main">
     <figure class="run">
-      <Bloddie src={pulse} data-name="pulse" id="pulse" autoplay loop fit="cover" align="0.31 1" role="img" aria-label="A heart with a sweatband jogs along its own cardiogram and jumps over every beat." width={1440} height={384} />
+      <Bloddie src={pulse} data-name="pulse" id="pulse" autoplay loop fit="cover" align="0.31 1" role="img" aria-label="A heart with a sweatband jogs along its own cardiogram and jumps over every beat." width={3840} height={384} />
       <figcaption><span id="rate">60 bpm</span><span class="hint"> · scroll faster, it can take it</span></figcaption>
     </figure>
 
@@ -96,21 +96,21 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
         </div>
         <div class="trial" id="trial">
           <h3>a small clinical trial</h3>
-          <p class="what">pages get stuck: one heavy script is enough. the clamp does that to this page. it keeps the main thread busy for <strong>two seconds</strong>, in which nothing here scrolls or answers you, and then lets go. who draws in the dish meanwhile?</p>
+          <p class="what">every page has one main thread, and a heavy script blocks it: until that is done, nothing scrolls and nothing answers. this button is such a script. it clogs the main thread of this page for <strong>two seconds</strong>, then the flow is back. who draws in the dish meanwhile?</p>
           <div class="groups" role="group" aria-label="Who plays the drawings in the dish">
-            <button type="button" aria-pressed="true" value="treatment"><b>treatment</b> bloddie</button>
+            <button type="button" aria-pressed="true" value="medicine"><b>medicine</b> bloddie</button>
             <button type="button" aria-pressed="false" value="placebo"><b>placebo</b> {control}</button>
           </div>
-          <p class="actions"><button type="button" class="push" id="clamp">clamp the main thread</button><span class="clock" aria-hidden="true">main thread, alive for <b id="alive">0.0</b> s</span></p>
-          <p id="clamped" role="status">no patients yet.</p>
+          <p class="actions"><button type="button" class="push" id="clog">clog the main thread</button><span class="clock" aria-hidden="true">main thread, alive for <b id="alive">0.0</b> s</span></p>
+          <p id="clogged" role="status">no patients yet.</p>
           <table class="list">
-            <thead><tr><th scope="col">group</th><th scope="col">before</th><th scope="col">clamped</th><th scope="col">longest stop</th></tr></thead>
+            <thead><tr><th scope="col">group</th><th scope="col">before</th><th scope="col">clogged</th><th scope="col">longest stop</th></tr></thead>
             <tbody>
-              <tr class="ours" data-group="treatment"><th scope="row">bloddie</th><td>–</td><td>–</td><td>–</td></tr>
+              <tr class="ours" data-group="medicine"><th scope="row">bloddie</th><td>–</td><td>–</td><td>–</td></tr>
               <tr data-group="placebo"><th scope="row">lottie-web</th><td>–</td><td>–</td><td>–</td></tr>
             </tbody>
           </table>
-          <p class="fine">frames a second, counted in your browser when you press. the same files, sizes and speeds, and each player as it comes. lottie-web draws svg on the main thread. that is its design, not a mistake: it is why its drawings are part of the page. <span class="fox">firefox stops showing what a worker draws after a moment, though the worker goes on.</span></p>
+          <p class="fine">fps are frames a second, counted in your browser when you press. the same files, sizes and speeds, and each player as it comes. lottie-web draws svg on the main thread. that is its design, not a mistake: it is why its drawings are part of the page. <span class="fox">firefox stops showing what a worker draws after a moment, though the worker goes on.</span></p>
         </div>
         <p class="calm">you asked for less motion, so these stand still.</p>
       </div>
@@ -279,11 +279,11 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
   </main>
 
   <footer>
-    <Bloddie src={flood} data-name="flood" autoplay loop fit="cover" align="0.5 1" role="img" aria-label="A drop floats on a red sea in a swim ring. A fin goes by." width={1440} height={340} />
-    <div class="sea">
+    <Bloddie src={flood} data-name="flood" autoplay loop fit="cover" align="0.5 1" role="img" aria-label="A drop floats on a red sea in a swim ring. A fin goes by." width={3840} height={340} />
+    <div class="sea"><div>
       <p>made with bloddie, <a class="out" href={blood}>Blood</a> and no blood.</p>
       <p>this page asks for less motion if you do. it has no cookies, no tracking and no pulse. <span class="hint egg">the drop in the name does not like to be held.</span></p>
-    </div>
+    </div></div>
   </footer>
   <script src="../scripts/page.ts"></script>
 </Page>

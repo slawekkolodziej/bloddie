@@ -64,7 +64,7 @@ test('without JavaScript there are pictures, all texts and no dead buttons', asy
     await expect(it).toBeVisible()
   }
   for (const panel of await page.locator('[role=tabpanel]').all()) await expect(panel).toBeVisible()
-  for (const button of ['#clamp', '#squash', '.trial', '#rhesus', '[role=tab] >> nth=0']) await expect(page.locator(button)).toBeHidden()
+  for (const button of ['#clog', '#squash', '.trial', '#rhesus', '[role=tab] >> nth=0']) await expect(page.locator(button)).toBeHidden()
   const pictures = await page.locator('bloddie-player img').count()
   expect(pictures).toBeGreaterThan(40)
   await page.context().close()
@@ -117,19 +117,19 @@ test('a squashed germ grows back', async ({ page }) => {
   await expect.poll(() => frames.evaluate((all) => all.at(-1)! < 180 && all.some((frame) => frame > 290)), { timeout: 10_000 }).toBe(true)
 })
 
-test('under the clamp one group goes on, and the other stands still', async ({ page, browserName }) => {
+test('with a clogged main thread one group goes on, and the other stands still', async ({ page, browserName }) => {
   const loaded: string[] = []
   page.on('request', (request) => loaded.push(request.url()))
   await page.goto('/')
   await scrollTo(page.locator('#dish'))
   await draws(page.locator('.germ >> nth=0'))
   const measure = async (group: string) => {
-    await page.locator('#clamp').click()
+    await page.locator('#clog').click()
     const row = page.locator(`[data-group=${group}] td`)
     await expect(row.last()).toHaveText(/s$/, { timeout: 15_000 })
     return (await row.allTextContents()).map((text) => (text.endsWith(' s') ? 1000 : 1) * parseFloat(text)) as [number, number, number]
   }
-  const ours = await measure('treatment')
+  const ours = await measure('medicine')
   expect(loaded.filter((it) => /lottie\.|placebo/.test(it))).toEqual([])
   await page.getByRole('button', { name: 'placebo' }).click()
   await expect(page.locator('.placebo svg')).toHaveCount(37)
@@ -137,12 +137,12 @@ test('under the clamp one group goes on, and the other stands still', async ({ p
   await expect(page.locator('.germ >> nth=0')).toBeHidden()
   const theirs = await measure('placebo')
   expect(theirs[0]).toBeGreaterThan(5)
-  // On a busy machine the first frame after the clamp may have a time within it.
+  // On a busy machine the first frame after it may have a time within it.
   expect(theirs[1]).toBeLessThanOrEqual(1)
   expect(theirs[2]).toBeGreaterThanOrEqual(1900)
   // Firefox sometimes holds the worker up, too. The others get to 60 if the machine has nothing else to do.
   if (browserName !== 'firefox') { expect(ours[1]).toBeGreaterThan(10); expect(ours[2]).toBeLessThan(1000) }
-  await page.getByRole('button', { name: 'treatment' }).click()
+  await page.getByRole('button', { name: 'medicine' }).click()
   await expect(page.locator('.placebo')).toHaveCount(0)
   await draws(page.locator('.germ >> nth=0'))
 })
@@ -163,7 +163,7 @@ test('rhesus negative plays backwards, and blood type O waits to be asked', asyn
   expect(steps.filter((step) => step < 0).length).toBeGreaterThan(5)
 })
 
-for (const width of [320, 360, 402, 600, 768, 861, 1024, 1241, 1280, 1920]) {
+for (const width of [320, 360, 402, 600, 768, 861, 1024, 1241, 1280, 1760, 1920, 2560, 3840]) {
   test(`${width} px are enough`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 })
     for (const path of ['/', '/try.html']) {
@@ -208,4 +208,54 @@ test('what the page says about sizes was measured with players as large as today
   test.skip(browserName !== 'chromium', 'once is enough')
   const { cost } = JSON.parse(readFileSync(new URL('../src/data/measured.json', import.meta.url), 'utf8')) as Measured
   for (const [name, size] of Object.entries(sizes())) expect(Math.abs(size / cost.sizes[name]! - 1), `${name} is ${size} bytes now, so run scripts/measure.ts`).toBeLessThan(0.03)
+})
+
+/** Whether something is drawn in these pixels, other than one color. */
+const drawnIn = async (page: Page, clip: { x: number; y: number; width: number; height: number }) => {
+  const png = (await page.screenshot({ clip })).toString('base64')
+  return page.evaluate(async (png) => {
+    const image = new Image()
+    image.src = `data:image/png;base64,${png}`
+    await image.decode()
+    const context = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height }).getContext('2d')!
+    context.drawImage(image, 0, 0)
+    const { data } = context.getImageData(0, 0, image.width, image.height)
+    return data.some((value, i) => Math.abs(value - data[i % 4]!) > 12)
+  }, png)
+}
+
+test('neither the runner in the air nor the swimmer is cut off at the top, however wide the window is', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'the same layout everywhere, and only pictures tell')
+  test.setTimeout(120_000)
+  await page.goto('/')
+  for (const width of [320, 402, 860, 861, 1280, 1440, 1760, 2000, 2560, 3840, 4400]) {
+    await page.setViewportSize({ width, height: 1000 })
+    const runner = page.locator('#pulse'), sea = page.locator('footer bloddie-player')
+    await scrollTo(runner)
+    await draws(runner)
+    // The highest it gets.
+    await runner.evaluate((it: any) => { it.player.pause(); it.player.seek(60) })
+    await page.waitForTimeout(250)
+    const up = (await runner.boundingBox())!
+    expect(await drawnIn(page, { ...up, height: 3 }), `runner at ${width}`).toBe(false)
+    expect(await drawnIn(page, { ...up, height: up.height / 3 }), `there is a runner at ${width}`).toBe(true)
+    await runner.evaluate((it: any) => it.player.play())
+    await scrollTo(sea)
+    for (const time of [0, 1000, 3000, 5000, 7000]) {
+      await sea.evaluate((it, time) => it.getAnimations({ subtree: true }).filter((one) => one.timeline instanceof DocumentTimeline).forEach((one) => { one.pause(); one.currentTime = time }), time)
+      const { x, y, width: wide, height } = (await sea.boundingBox())!
+      expect(await drawnIn(page, { x, y, width: wide, height: 3 }), `sea at ${width}, ${time} ms`).toBe(false)
+      expect(await drawnIn(page, { x, y, width: wide, height: height / 2.2 }), `there is a swimmer at ${width}`).toBe(true)
+    }
+    // What is written on the sea keeps to the column.
+    const [text, column] = await page.evaluate(() => ['.sea p', '#plays'].map((it) => document.querySelector(it)!.getBoundingClientRect().left))
+    expect(text).toBeCloseTo(column!, 0)
+  }
+})
+
+test('the button for the background says what it would do', async ({ page }) => {
+  await page.goto('/try.html')
+  const paper = page.locator('#paper')
+  for (const now of ['on white', 'on black', 'on white']) { await expect(paper).toHaveText(now); await paper.click() }
+  await expect(paper).not.toHaveAttribute('aria-pressed', /./)
 })

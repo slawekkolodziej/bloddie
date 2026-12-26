@@ -33,7 +33,8 @@ patient.addEventListener('error', (event) => { said.textContent = `no luck: ${(e
 patient.addEventListener('frame', (event) => { if (document.activeElement !== frame || playing) frame.value = `${(event as CustomEvent<number>).detail}` })
 toggle.onclick = () => play(!playing)
 frame.oninput = () => { play(false); patient.player?.seek(Number(frame.value)) }
-paper.onclick = () => paper.setAttribute('aria-pressed', `${bed.classList.toggle('paper')}`)
+// It says what it would do.
+paper.onclick = () => { paper.textContent = bed.classList.toggle('paper') ? 'on black' : 'on white' }
 
 by<HTMLInputElement>('file').onchange = ({ target }) => { const file = (target as HTMLInputElement).files?.[0]; if (file) admit(file) }
 addEventListener('dragover', (event) => { event.preventDefault(); bed.classList.add('over') })

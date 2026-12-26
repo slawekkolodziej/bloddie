@@ -1,15 +1,17 @@
 /** A heart goes for a run along its own cardiogram, and has to jump over every beat. */
 import { BONE, circle, DARK, draw, ease, group, hatch, INK, type Key, layer, type Point, RED, scene, smooth } from './lottie.ts'
 
-const GROUND = 326, HEART = 470, BEAT = 480, LOOP = 120
+/** As wide as large windows are: a picture that has to grow to fill one loses its top, and with it the heart in the air. */
+const WIDE = 3840
+const GROUND = 326, HEART = 1214, BEAT = 480, LOOP = 120
 /** When it leaves the ground, is highest, and is back. The peak passes below at the middle one. */
 const [UP, TOP, DOWN] = [33, 60, 87]
 const HIGH = 122
 
 // The line is as wide as the picture and one beat more, so that it can move by one beat and be the same again.
 const beat = (x: number) => `H${x + 96}C${x + 108} ${GROUND} ${x + 112} ${GROUND - 20} ${x + 128} ${GROUND - 20}C${x + 144} ${GROUND - 20} ${x + 148} ${GROUND} ${x + 160} ${GROUND}H${x + 190}L${x + 202} ${GROUND + 16}L${x + 224} ${GROUND - 112}L${x + 246} ${GROUND + 34}L${x + 258} ${GROUND}H${x + 292}C${x + 310} ${GROUND} ${x + 316} ${GROUND - 30} ${x + 338} ${GROUND - 30}C${x + 360} ${GROUND - 30} ${x + 366} ${GROUND} ${x + 384} ${GROUND}`
-const first = HEART + BEAT / 2 - 224 - BEAT * 2
-const line = `M${first} ${GROUND}` + Array.from({ length: 6 }, (_, i) => beat(first + i * BEAT)).join('')
+const first = HEART + BEAT / 2 - 224 - BEAT * 3
+const line = `M${first} ${GROUND}` + Array.from({ length: Math.ceil((WIDE - first) / BEAT) + 1 }, (_, i) => beat(first + i * BEAT)).join('')
 
 const HEARTSHAPE = 'M4 58C-34 34 -66 6 -66 -28C-66 -52 -49 -66 -31 -66C-15 -66 -4 -58 2 -44C9 -59 21 -67 37 -66C56 -65 69 -50 68 -28C67 6 38 36 4 58Z'
 
@@ -67,7 +69,7 @@ const body: Key[] = times.map((t): Key => [t, [HEART, HIP - 46 - height(t % LOOP
 const feet: Key[] = times.map((t): Key => [t, [HEART, HIP - height(t % LOOP)], ease.linear])
 const lub = (at: number): Key[] => [[at, [100, 100], ease.out], [at + 4, [109, 108], ease.soft], [at + 10, [100, 100], ease.out], [at + 14, [105, 105], ease.soft], [at + 21, [100, 100]]]
 
-export const pulse = scene('pulse', [1440, 384], LOOP, [
+export const pulse = scene('pulse', [WIDE, 384], LOOP, [
   layer('line', { at: [[0, [0, 0], ease.linear], [LOOP, [-BEAT, 0]]] }, draw(line, { stroke: RED, width: 3 })),
   layer('back leg', { at: feet }, ...leg(1, DARK)),
   layer('front leg', { at: feet }, ...leg(0, RED)),

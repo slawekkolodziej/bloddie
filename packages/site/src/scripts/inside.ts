@@ -31,7 +31,11 @@ const visit: Visit = {
     held = on
     begun ||= on
     vessel.player?.stateMachineSetInput('hold', on)
-    if (!classList.contains('in')) classList.toggle('on', on)
+    if (classList.contains('in')) return
+    // It has to have been where it begins, or there is no way from there.
+    if (on) by('stage').getBoundingClientRect()
+    classList.add('held')
+    classList.toggle('on', on)
   },
   touched: () => dispatchEvent(new Event('pointerup')),
 }

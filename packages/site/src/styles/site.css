@@ -62,7 +62,8 @@ pre b { font-weight: 400; color: #d8b9a4 }
 
 /* The runner */
 .run { margin: 40px 0 0; position: relative }
-.run bloddie-player { height: 384px; width: 100% }
+/* The picture is 3840 wide. In a wider window it has to grow, and then its box does, too: what jumps must never be cut. */
+.run bloddie-player { height: max(384px, 10vw); width: 100% }
 .run figcaption { max-width: 1360px; margin: auto; padding: 6px 48px 0 }
 #rate { color: var(--red) }
 
@@ -95,7 +96,7 @@ dd { margin: 0 0 10px; font-size: 26px; line-height: 32px; font-weight: 600; col
 .groups button:hover:not([aria-pressed=true]) { color: var(--bone) }
 .clock { font-size: 13px; color: var(--grey); font-variant-numeric: tabular-nums; align-self: center }
 .clock b { color: var(--red); font-weight: 600 }
-#clamped { min-height: 50px }
+#clogged { min-height: 50px }
 .link { color: var(--red); text-decoration: underline; text-decoration-color: var(--dark); text-underline-offset: 4px }
 .link:hover { color: var(--bone) }
 .placebo { position: absolute; aspect-ratio: 1; pointer-events: none }
@@ -150,8 +151,9 @@ thead th { color: var(--grey); font-size: 13px; padding-bottom: 12px }
 .bat { width: 230px; margin: 34px 0 0; box-shadow: 0 -3px var(--bone) }
 
 footer { margin-top: 170px; overflow: hidden }
-footer bloddie-player { height: 340px; width: 100% }
-.sea { background: var(--red); color: var(--ink); padding: 26px 48px 40px; margin-top: -1px; display: flex; flex-wrap: wrap; gap: 6px 60px; justify-content: space-between }
+footer bloddie-player { height: max(340px, 8.86vw); width: 100% }
+.sea { background: var(--red); color: var(--ink); margin-top: -1px }
+.sea > div { max-width: 1360px; margin: auto; padding: 26px 48px 40px; display: flex; flex-wrap: wrap; gap: 6px 60px; justify-content: space-between }
 .sea a { color: inherit; text-decoration-color: currentColor }
 
 @media (max-width: 1240px) {
@@ -187,7 +189,7 @@ footer bloddie-player { height: 340px; width: 100% }
   .plays { grid-template-columns: 1fr }
   .types { gap: 34px 16px }
   .list td, .list tbody th { padding-right: 12px }
-  .sea { padding: 20px 20px 30px }
+  .sea > div { padding: 20px 20px 30px }
   footer bloddie-player { height: 250px }
   pre, .box { padding: 16px }
 }

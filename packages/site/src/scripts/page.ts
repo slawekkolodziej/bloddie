@@ -85,11 +85,11 @@ by('squash').onclick = () => {
 
 // The trial. Both groups are counted alike: one of the germs says which frame it draws, so what lies between two of those
 // is how long nothing new was drawn.
-const trial = by('trial'), clamp = by<HTMLButtonElement>('clamp'), clamped = by('clamped'), alive = by('alive')
+const trial = by('trial'), clog = by<HTMLButtonElement>('clog'), clogged = by('clogged'), alive = by('alive')
 const groups = [...trial.querySelectorAll<HTMLButtonElement>('.groups button')]
 let placebo: Placebo | undefined, shown = false
-/** A frame has the time of the refresh it is for, so those next to the clamp may seem to be in it, in seconds. */
-const LIFE = 180, CLAMP = 2000, EDGE = 0.02
+/** A frame has the time of the refresh it is for, so those next to the clog may seem to be in it, in seconds. */
+const LIFE = 180, CLOG = 2000, EDGE = 0.02
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
 const only = (player: Player | undefined, plays: boolean) => { if (plays) player?.play(); else player?.pause() }
 
@@ -98,30 +98,30 @@ async function assign(group: string) {
   groups.forEach((it) => it.setAttribute('aria-pressed', `${it.value === group}`))
   if (group === 'placebo') {
     if (placebo) return
-    clamp.disabled = true
-    clamped.textContent = 'getting lottie-web. until now this page had not loaded it.'
+    clog.disabled = true
+    clogged.textContent = 'getting lottie-web. until now this page had not loaded it.'
     try {
       placebo = await (await import('./placebo.ts')).give(germs)
-      clamped.textContent = 'now lottie-web plays them. can you tell? clamp it.'
+      clogged.textContent = 'now lottie-web plays them. can you tell? clog it.'
     } catch {
-      clamped.textContent = 'lottie-web did not arrive.'
-      return assign('treatment')
-    } finally { clamp.disabled = false }
+      clogged.textContent = 'lottie-web did not arrive.'
+      return assign('medicine')
+    } finally { clog.disabled = false }
   } else {
     placebo?.end()
     placebo = undefined
-    clamped.textContent = 'back to bloddie.'
+    clogged.textContent = 'back to bloddie.'
   }
   dish.classList.toggle('control', !!placebo)
   germs.forEach((germ) => only(germ.player, !placebo))
 }
 trial.querySelector('.groups')!.addEventListener('click', ({ target }) => {
   const button = (target as HTMLElement).closest('button')
-  if (button && !clamp.disabled) assign(button.value)
+  if (button && !clog.disabled) assign(button.value)
 })
 
-clamp.onclick = async () => {
-  clamp.disabled = true
+clog.onclick = async () => {
+  clog.disabled = true
   const index = germs.findIndex((germ) => !gone.has(germ)), germ = germs[index]!, speed = Number(germ.getAttribute('speed'))
   /** When frames were drawn, in seconds of the animation. */
   const drawn: number[] = []
@@ -133,25 +133,29 @@ clamp.onclick = async () => {
   }
   const item = placebo?.items[index], hear = (event: Event) => note((event as CustomEvent<number>).detail)
   const stop = item ? item.addEventListener('enterFrame', ({ currentTime }) => note(currentTime)) : (germ.addEventListener('frame', hear), () => germ.removeEventListener('frame', hear))
-  clamped.textContent = 'taking the pulse first.'
+  clogged.textContent = 'taking the pulse first.'
   await wait(1000)
   const rate = (drawn.length - 1) / time, begin = time, from = performance.now()
-  clamped.textContent = 'clamped.'
+  clogged.textContent = 'clogged.'
   // Until that text is there. Firefox often stops the canvases of workers for good if a page gets stuck right after a click.
   await wait(60)
   const start = performance.now(), before = time
-  while (performance.now() - start < CLAMP);
-  const long = (performance.now() - start) / 1000
-  await wait(400)
+  while (performance.now() - start < CLOG);
+  const end = performance.now(), long = (end - start) / 1000
+  // After a long stop Bloddie goes on where it was, so its frames alone would not tell: then it is behind for good. But the
+  // page hears of frames late, too, while it still has things to catch up with, and that passes.
+  let behind = Infinity
+  do {
+    await wait(50)
+    behind = Math.min(behind, (performance.now() - from) / 1000 - (time - begin))
+  } while (performance.now() - end < 400 || (behind > 0.1 && performance.now() - end < 4000))
   stop()
   const gaps = drawn.map((it, i) => (i && it > before ? it - drawn[i - 1]! : 0))
-  // After a long stop Bloddie goes on where it was, so its frames alone would not tell.
-  const missing = (performance.now() - from) / 1000 - (time - begin)
-  const longest = Math.max(...gaps, missing > 0.1 ? missing : 0), frames = drawn.filter((it) => it > before + EDGE && it < before + long - EDGE).length
-  const group = placebo ? 'placebo' : 'treatment', cells = trial.querySelectorAll(`[data-group=${group}] td`)
-  ;[`${Math.round(rate)}`, `${Math.round(frames / (long - 2 * EDGE))}`, longest < 1 ? `${Math.round(longest * 1000)} ms` : `${longest.toFixed(1)} s`].forEach((text, i) => { cells[i]!.textContent = text })
-  clamped.textContent = `the main thread stood still for ${long.toFixed(1)} s, and ${placebo ? 'lottie-web' : 'bloddie'} drew ${frames} frames meanwhile. ${placebo ? '' : 'now give them the placebo.'}`
-  clamp.disabled = false
+  const longest = Math.max(...gaps, behind > 0.1 ? behind : 0), frames = drawn.filter((it) => it > before + EDGE && it < before + long - EDGE).length
+  const group = placebo ? 'placebo' : 'medicine', cells = trial.querySelectorAll(`[data-group=${group}] td`)
+  ;[`${Math.round(rate)} fps`, `${Math.round(frames / (long - 2 * EDGE))} fps`, longest < 1 ? `${Math.round(longest * 1000)} ms` : `${longest.toFixed(1)} s`].forEach((text, i) => { cells[i]!.textContent = text })
+  clogged.textContent = `the main thread was clogged for ${long.toFixed(1)} s, and ${placebo ? 'lottie-web' : 'bloddie'} drew ${frames} frames meanwhile. ${placebo ? '' : 'now give them the placebo.'}`
+  clog.disabled = false
 }
 // Its clock stops with it. That is all it is there for.
 let ticking = 0

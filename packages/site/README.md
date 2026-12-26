@@ -25,7 +25,7 @@ Build the player and the plugins first: `pnpm build && pnpm build:plugins` in th
 
 ## The trial
 
-The dish can play its drawings with lottie-web instead, and the clamp keeps the main thread busy for two seconds. The page counts both alike, in
+The dish can play its drawings with lottie-web instead, and a button clogs the main thread for two seconds. The page counts both alike, in
 `src/scripts/page.ts`: one of the 37 drawings says which frame it draws, and time that is missing between two of those is a stop.
 `src/scripts/placebo.ts` and lottie-web are loaded when somebody asks for them, and never before.
 

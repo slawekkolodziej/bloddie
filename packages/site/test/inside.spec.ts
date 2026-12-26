@@ -68,6 +68,27 @@ test('holding the drop leads inside, where everybody can be poked and heard, and
   await expect(page.locator('.egg')).toContainText('you have been inside')
 })
 
+test('the drop leaves from where it is in the name, however fast it arrives', async ({ page }) => {
+  const at = await drop(page)
+  for (const late of [0, 300]) {
+    if (late) await page.route(/inside|engine|machine/, async (route) => { await new Promise((done) => setTimeout(done, late)); await route.continue() })
+    // Where it is as soon as its frame can be seen.
+    const first = page.evaluate(() => new Promise<[number, number]>((done) => new MutationObserver((_, it) => {
+      const frame = document.querySelector<HTMLIFrameElement>('iframe.open')
+      if (!frame) return
+      it.disconnect()
+      const { e, f } = new DOMMatrix(frame.contentWindow!.getComputedStyle(frame.contentDocument!.querySelector('#stage')!).transform)
+      done([innerWidth / 2 + e, innerHeight / 2 + f])
+    }).observe(document.body, { subtree: true, childList: true, attributeFilter: ['class'] })))
+    await page.mouse.move(...at)
+    await page.mouse.down()
+    const [x, y] = await first
+    expect(Math.hypot(x - at[0], y - at[1])).toBeLessThan(6)
+    await page.mouse.up()
+    await expect(page.locator('iframe')).toHaveCount(0, { timeout: 20_000 })
+  }
+})
+
 test('letting go early changes nothing', async ({ page }) => {
   const at = await drop(page)
   await page.mouse.move(...at)
