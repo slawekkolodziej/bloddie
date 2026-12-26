@@ -115,6 +115,58 @@ for (const name of names) {
       expect(wrong).toEqual([])
     })
 
+    for (const calm of [false, true]) test(`a tag that a server wrote waits for its own player, whichever comes first${calm ? ', and with less motion for a script' : ''}`, async ({ page }) => {
+      if (calm) await page.emulateMedia({ reducedMotion: 'reduce' })
+      const { asked, wasm, wrong } = watch(page)
+      let late = ''
+      await page.route(made(name).build + path(name, 'neighbors'), async (route) => {
+        const response = await route.fetch()
+        const body = (await response.text())
+          // A build that has the page writes this instead of the URL.
+          .replace(/<bloddie-player\b[^>]* data-rivb=[^>]*>/, (tag) => tag.replace(/ data-css(="")?/, '').replace(' data-rivb=', ' src='))
+          .replace(/<script\b[^>]*data-bloddie-gate[^>]*><\/script>/, (tag) => ((late = tag), ''))
+        expect(body).toMatch(/<bloddie-player[^>]* src="?([^ ">]*\.rivb|data:application\/x-rivb)/)
+        expect(body).not.toMatch(/ data-(css|rivb)/)
+        expect(late).not.toBe('')
+        await route.fulfill({ response, body })
+      })
+      await page.goto(made(name).build + path(name, 'neighbors'))
+      await page.waitForFunction(() => customElements.get('bloddie-player'))
+      await page.waitForTimeout(300)
+      const still = page.locator('#door>img')
+      await expect(still).toHaveCSS('visibility', 'visible')
+      await is(page, '#door', RED)
+      // The other one plays, and so does a file of that with nearly such a name.
+      if (!calm) {
+        await expect.poll(async () => (await kinds(page))[1]).toEqual(['line', 'compiled'])
+        expect(await page.evaluate(() => {
+          const line = document.createElement('bloddie-player')
+          line.setAttribute('src', 'my-rivbox.json')
+          document.body.append(line)
+          return !!line.player && (line.remove(), true)
+        })).toBe(true)
+      }
+      await page.evaluate((tag) => {
+        const from = new DOMParser().parseFromString(tag, 'text/html').querySelector('script')!
+        const script = document.createElement('script')
+        for (const { name, value } of from.attributes) script.setAttribute(name, value)
+        document.head.append(script)
+      }, late)
+      if (calm) {
+        await page.waitForTimeout(500)
+        await expect(still).toHaveCSS('visibility', 'visible')
+        await is(page, '#door', RED)
+        expect(wasm()).toEqual([])
+        expect(asked.filter((url) => /\.rivb$/.test(url))).toEqual([])
+        await page.locator('#door').evaluate((it: any) => it.play())
+      }
+      await expect.poll(async () => (await kinds(page))[0]).toEqual(['door', 'riv'])
+      await expect(still).toHaveCSS('visibility', 'hidden')
+      await page.locator('#door').click()
+      await is(page, '#door', GREEN)
+      expect(wrong).toEqual([])
+    })
+
     test('their first picture is there without any script', async ({ browser }) => {
       const context = await browser.newContext({ javaScriptEnabled: false })
       const page = await context.newPage()

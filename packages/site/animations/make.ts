@@ -12,7 +12,6 @@ const all: Record<string, () => Promise<object>> = {
   cells: async () => (await import('./cells.ts')).cells,
   hop: async () => (await import('./hop.ts')).hop,
   bat: async () => (await import('./bat.ts')).bat,
-  flood: async () => (await import('./flood.ts')).flood,
 }
 for (const name of ['blob', 'rod', 'virus', 'chain', 'amoeba', 'twins'] as const) all[`germ-${name}`] = async () => (await import('./germs.ts')).germs[name]
 const wanted = process.argv.slice(2)
@@ -23,6 +22,11 @@ for (const [name, make] of Object.entries(all)) {
   const text = JSON.stringify(await make())
   writeFileSync(new URL(`${name}.json`, folder), text)
   console.log(`${name.padEnd(12)} ${text.length} bytes, ${gzipSync(text, { level: 9 }).length} gzip`)
+}
+if (!wanted.length || wanted.includes('sea')) {
+  const file = (await import('./sea.ts')).sea.write('sea')
+  writeFileSync(new URL('sea.riv', folder), file)
+  console.log(`${'sea'.padEnd(12)} ${file.length} bytes, ${gzipSync(file, { level: 9 }).length} gzip`)
 }
 
 if (!wanted.length || wanted.includes('inside')) {

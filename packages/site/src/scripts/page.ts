@@ -253,3 +253,11 @@ if (!still.matches) {
   addEventListener('keyup', ({ key }) => { if (key === 'b') release('release') })
   console.log('%cdo not hold the drop in the name. if you have no mouse, do not hold b.', 'color:#ea2a44')
 }
+
+// The sea has the pointer, and gives it back. Its player loads itself when it is as near.
+const shore = new IntersectionObserver(([entry]) => {
+  if (!entry!.isIntersecting) return
+  shore.disconnect()
+  if (!still.matches) import('./sea.ts').then(({ begin }) => begin(by('sea')))
+}, { rootMargin: '300px' })
+shore.observe(by('sea'))
