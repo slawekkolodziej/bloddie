@@ -25,7 +25,7 @@ Build the player and the plugins first: `pnpm build && pnpm build:plugins` in th
 
 ## The words
 
-Short sentences that somebody understands who has never heard of Bloddie. A joke may come after the fact, not instead of it. Each picture means one thing everywhere:
+Short sentences that somebody understands who has never heard of Bloddie, with capitals where they belong. Labels, tabs, tables and lists are not sentences and stay small. A joke may come after the fact, not instead of it. Each picture means one thing everywhere:
 
 - *pulse*: an animation that moves, so frames per second.
 - *flow*: the main thread. A heavy script *clogs* it.
