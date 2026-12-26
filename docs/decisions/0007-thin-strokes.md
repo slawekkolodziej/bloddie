@@ -26,8 +26,9 @@ better is closer to our own picture drawn up to eight times larger. Three files 
 Together they are 19 different files, most of them small icons and hairlines. The joined ones that get worse are `Echo_symbol-Black-Lottie`, `bridgecrew-perf6-deploy-51-404`
 and `Mobilo/G`, the finer one is `yofi.ai … label-1`, whose cause is unknown.
 
-In the first two the booleans return a wrong outline: a gap between spokes comes out filled, a curved line loses part of its width. At 400 px, `simplybook.it` loses nearly
-all of its picture. Shapes merged by a file itself go through the same code, so that is worth a look of its own; none was seen to go wrong here.
+The three joined ones had one cause in the booleans, fixed since: outlines that run along each other within a step of its grid kept crossing until the rounds ran out,
+and what was left had no clear inside. An edge that passes that near to a corner now goes through it. No file with Merge Paths had it: 316 open and 107 hold-out files look
+the same before and after. (At 400 px `simplybook.it` seemed to lose nearly all of its picture. That was the comparison, which had lost its images.)
 
 ## What it costs
 
