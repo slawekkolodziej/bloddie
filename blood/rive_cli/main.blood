@@ -5,6 +5,7 @@ priv const USAGE: str = """
            rive_cli sheet FILE BOARD CLIP OUT.png SIDE  16 moments
            rive_cli frames FILE BOARD CLIP COUNT OUT WIDTH HEIGHT
            rive_cli list FILE BOARD CLIP                the program
+           rive_cli film FILE BOARD CLIP OUT            as the file that packages/tiny plays
            rive_cli pack FILE BOARD CLIP OUT            the same as bytes
     """
 
@@ -38,14 +39,14 @@ priv fn open(path: str) -> rive.File needs { std.sys.Fs } fails { Failure } {
 /// Instead of the number of a clip.
 priv const ALL: u32 = 99999
 
-priv fn made(f: rive.File, board: u32, clip: u32) -> prog.Program fails { Failure } {
+priv fn made(f: rive.File, board: u32, clip: u32, keep: bool) -> prog.Program fails { Failure } {
     if board < f.boards.len() && clip == ALL {
         let all: Vec<u32> = []
         for i in 0..f.boards[board].anims.len { all.push(f.boards[board].anims.at + i) }
-        return try { rive.translate(f, board, all, false)? } catch { rive.Unfit { reason } => fail Failure { message: reason } }
+        return try { rive.translate(f, board, all, keep)? } catch { rive.Unfit { reason } => fail Failure { message: reason } }
     }
     if board >= f.boards.len() || clip >= f.boards[board].anims.len { fail Failure { message: "no such animation" } }
-    try { rive.translate(f, board, [f.boards[board].anims.at + clip], false)? } catch { rive.Unfit { reason } => fail Failure { message: reason } }
+    try { rive.translate(f, board, [f.boards[board].anims.at + clip], keep)? } catch { rive.Unfit { reason } => fail Failure { message: reason } }
 }
 
 priv fn run(argv: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Failure } {
@@ -60,7 +61,12 @@ priv fn run(argv: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Failure 
     }
     if argv.len() < 4 { fail Failure { message: USAGE.clone() } }
     let f = open(argv[1])?
-    let p = made(f, number(argv[2])?, number(argv[3])?)?
+    let p = made(f, number(argv[2])?, number(argv[3])?, command == "film")?
+    if command == "film" && argv.len() == 5 {
+        let file = film(p)?
+        try { std.sys.Fs.write(argv[4], file)? } catch { std.sys.IoError { .. } => fail Failure { message: "cannot write" } }
+        return
+    }
     if command != "pack" {
         let .Some(read) = prog.load(prog.write(p)) else { fail Failure { message: "what was written cannot be read" } }
         p = move read
