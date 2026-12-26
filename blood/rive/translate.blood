@@ -31,13 +31,13 @@ priv struct Work {
 /// What a file shows if nobody says anything else: the first animation of its first artboard, and next to it the machine that the file begins with, if
 /// that can be had.
 pub fn program(data: [u8]) -> Option<(prog.Program, Option<states.Table>)> {
-    let f = read(data) catch { _ => return .None }
+    let f = read(data) catch { Error.NotRive | Error.Newer | Error.Damaged | Error.Limits => return .None }
     if f.boards.is_empty() { return .None }
     let first = f.boards[0].anims
     let anims: Vec<u32> = if first.len > 0 { [first.at] } else { [] }
     let m = f.first_machine(0)
     if m != NONE { match move try make(f, 0, anims, m, false) { .Ok((p, t)) => return .Some((move p, .Some(move t))), .Err(_) => {} } }
-    let p = translate(f, 0, anims, false) catch { _ => return .None }
+    let p = translate(f, 0, anims, false) catch { Unfit { .. } => return .None }
     .Some((move p, .None))
 }
 

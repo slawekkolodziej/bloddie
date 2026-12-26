@@ -135,7 +135,7 @@ pub fn Stage.machine(mut s: Stage, op: u32, a: f32, b: f32, mut out: [u32]) -> i
     if op == READ { return s.acting[0].read(mut out) }
     if op == NAMES {
         // Four letters in a number.
-        for i in 0..out.len() { out[i] = 0 }
+        for x in mut out { x = 0 }
         for i in 0..std.num.min(t.names.len(), out.len() * 4) { out[i / 4] |= t.names[i].to_u32() << ((i % 4) * 8).to_u32() }
         return t.names.len().to_i32()
     }
