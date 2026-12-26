@@ -69,7 +69,9 @@ priv fn parts_of(p: prog.Program) -> str {
 priv fn facts_of(p: prog.Program) -> str {
     let (view, w, h) = view_of(p, still.SIDE)
     let (r, l) = (prog.Runner.new(p), dlist.List.new())
-    let (blend, clip, draw, area) = (0u32, 0u32, 0u32, 0.0f32)
+    // In all of the program, for what only shows after something has happened.
+    let blend = if parts_of(p).contains("FX") { 1 } else { 0 }
+    let (clip, draw, area) = (0u32, 0u32, 0.0f32)
     for i in 0..9u32 {
         if !p.clips.is_empty() {
             let c = p.clips[0]
@@ -79,10 +81,9 @@ priv fn facts_of(p: prog.Program) -> str {
         let (clips, draws, paint) = (0u32, 0u32, 0.0f32)
         for op in l.ops.view_of() {
             if op is .PushClip { .. } { clips += 1 }
-            if op is .Fill { bounds, blend: b, .. } {
+            if op is .Fill { bounds, .. } {
                 draws += 1
                 paint += geom.max(bounds.x1 - bounds.x0, 0.0) * geom.max(bounds.y1 - bounds.y0, 0.0)
-                if b != .Normal { blend = 1 }
             }
         }
         clip = std.num.max(clip, clips)
