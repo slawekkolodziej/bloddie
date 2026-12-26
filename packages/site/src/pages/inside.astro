@@ -1,0 +1,29 @@
+---
+import Bloddie from '@bloddie/astro/Bloddie.astro'
+import inside from '../anim/inside.lottie?bloddie'
+import '../styles/inside.css'
+
+// The page opens this in a frame when somebody holds the drop, and it also works alone.
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Inside the drop</title>
+    <meta name="robots" content="noindex" />
+    <meta name="color-scheme" content="dark" />
+  </head>
+  <body>
+    <div id="dusk"></div>
+    <div id="stage"><Bloddie src={inside} render="engine" state-machine="visit" sound volume={0.8} fit="cover" id="vessel" role="img" aria-label="A blood vessel from the inside. A red blood cell, a white one with sunglasses, a germ and a drop in a swim ring float in it." width={1600} height={1600} /></div>
+    <main>
+      <h1>inside the drop</h1>
+      <p id="said" role="status"><span>keep holding. or let go, and nothing has happened.</span></p>
+      <p id="top"><button type="button" id="mute" aria-pressed="false">mute</button><button type="button" id="out">way out <kbd>esc</kbd></button></p>
+      <p id="poke"><span>poke</span> <button type="button" value="red">the drum</button><button type="button" value="white">the bouncer</button><button type="button" value="germ">the germ</button><button type="button" value="drop">the cousin</button></p>
+      <noscript><p>this one needs a script. <a href={`${import.meta.env.BASE_URL.replace(/\/$/, '')}/`}>go back</a></p></noscript>
+    </main>
+    <script src="../scripts/inside.ts"></script>
+  </body>
+</html>
