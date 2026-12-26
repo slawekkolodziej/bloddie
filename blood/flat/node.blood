@@ -14,11 +14,11 @@ priv fn one(s: Stage, mut out: Out, part: [u32], here: Here, depth: u32) -> Vec<
             let n = s.reel.note(part[f])
             let kind = n[0]
             if kind == dlist.NOTE_LAYER {
-                return build(s, mut out, part, Here { maps: here.maps.clone(), outer: here.chain, chain: mixed(here.chain, n[1].to_u64()) }, depth + 1)?
+                return build(s, mut out, part, Here { maps: here.maps.clone(), outer: here.chain, chain: mixed(here.chain, n[1].to_u64()), spread: here.spread }, depth + 1)?
             }
             if kind == dlist.NOTE_PLACE {
                 let (steps, maps) = steps_of(s, mut out, part, 1, 7, here)
-                let nodes = build(s, mut out, part, Here { maps: move maps, outer: here.outer, chain: here.chain }, depth + 1)?
+                let nodes = build(s, mut out, part, Here { maps: move maps, outer: here.outer, chain: here.chain, spread: here.spread }, depth + 1)?
                 return placed(move steps, move nodes)
             }
             if kind == dlist.NOTE_FRAME { return framed(s, mut out, part, here, depth)? }
@@ -51,7 +51,8 @@ priv fn one(s: Stage, mut out: Out, part: [u32], here: Here, depth: u32) -> Vec<
         .Matte { mode } => {
             if mode > 1 { fail Unfit { reason: "it has a matte by brightness" } }
             let nodes = build(s, mut out, part, here, depth + 1)?
-            if nodes.is_empty() { [] } else { [.Matte { mode, inside: move nodes }] }
+            // A matte with nothing in it leaves nothing.
+            if nodes.is_empty() && mode == 1 { [] } else { [.Matte { mode, inside: move nodes }] }
         }
         .Other => fail Unfit { reason: "it moves pixels by the colors of another layer" }
     }
@@ -89,7 +90,8 @@ priv fn join(mut all: Vec<Step>, x: Step) {
 
 /// The frame of a composition cuts what is in it, unless all of the picture is in there.
 priv fn framed(s: Stage, mut out: Out, part: [u32], here: Here, depth: u32) -> Vec<Node> fails { Unfit } {
-    let (needed, box) = (false, geom.ORIGIN)
+    // Where all of it spreads, what is outside of the frame would come back into it.
+    let (needed, box) = (here.spread, geom.ORIGIN)
     let mats: Vec<geom.Mat> = []
     for i in 0..part.len() {
         if gone(part[i]) { mats.push(geom.IDENTITY); continue }
@@ -111,7 +113,7 @@ priv fn framed(s: Stage, mut out: Out, part: [u32], here: Here, depth: u32) -> V
     for n in nodes { if blends(n) { mixes = true } }
     if mixes { nodes = [.Group { alpha: Tracks { all: [Track.fixed([1.0], BYTE)] }, blend: 0, whole: true, fx: [], inside: move nodes }] }
     if !needed || nodes.is_empty() { return nodes }
-    if holds_all(s, part, here, mats, box) { return nodes }
+    if !s.literal && holds_all(s, part, here, mats, box) { return nodes }
     let steps: Vec<Step> = []
     join(mut steps, step_of(s, mut out, part, mats, here))
     let v = [0.0f32, 0.0, box.x, 0.0, box.x, box.y, 0.0, box.y]
@@ -182,8 +184,9 @@ priv fn overlap(s: Stage, part: [u32], here: Here, alpha: tween.Values) -> bool 
 }
 
 priv fn group(s: Stage, mut out: Out, part: [u32], here: Here, blend: u8, fx: u32, depth: u32) -> Vec<Node> fails { Unfit } {
-    let nodes = build(s, mut out, part, here, depth + 1)?
+    let nodes = build(s, mut out, part, Here { maps: here.maps.clone(), outer: here.outer, chain: here.chain, spread: here.spread || fx > 0 }, depth + 1)?
     if nodes.is_empty() { return [] }
+    for n in nodes { if n is .Matte { inside, .. } && inside.is_empty() { return [] } }
     let hints = clock_of(s, here.outer)
     let alpha = tween.Values.new(1, BYTES)
     for i in 0..part.len() {
@@ -248,7 +251,7 @@ priv fn blends(n: Node) -> bool {
 /// A matte that is one solid shape is a clip.
 priv fn as_clip(s: Stage, out: Out, part: [u32], here: Here, move nodes: Vec<Node>) -> Vec<Node> {
     let last = nodes.len() - 1
-    if last == 0 || !(nodes[last] is .Matte { .. }) { return nodes }
+    if s.literal || last == 0 || !(nodes[last] is .Matte { .. }) { return nodes }
     for i in 0..last { if cuts(nodes[i]) { return nodes } }
     let found: Option<(Vec<Step>, u32, bool)> = .None
     if nodes[last] is .Matte { mode: 0, inside } { found = solid_of(inside) }
@@ -261,7 +264,7 @@ priv fn as_clip(s: Stage, out: Out, part: [u32], here: Here, move nodes: Vec<Nod
 /// edge gets hard. Then they are one picture first.
 priv fn cut(s: Stage, out: Out, part: [u32], here: Here, move steps: Vec<Step>, path: u32, even_odd: bool, move nodes: Vec<Node>) -> Vec<Node> {
     for n in nodes { if blends(n) || cuts(n) { return [.Clip { steps, path, even_odd, inside: nodes }] } }
-    if is_upright(out, here, steps, path) || !stacked(s, part, here) { return [.Clip { steps, path, even_odd, inside: nodes }] }
+    if s.literal || is_upright(out, here, steps, path) || !stacked(s, part, here) { return [.Clip { steps, path, even_odd, inside: nodes }] }
     let full = Tracks { all: [Track.fixed([1.0], BYTE)] }
     let shape: Node = .Draw { path, even_odd, blend: 0, paint: .Solid { color: Tracks { all: [Track.fixed([1.0, 1.0, 1.0], BYTE)] } }, alpha: full.clone(), pen: .None }
     nodes.push(.Matte { mode: 0, inside: placed(move steps, [shape]) })
@@ -437,9 +440,47 @@ priv fn pen_of(s: Stage, part: [u32], hints: [tween.Hint], room: f32) -> Pen {
             all.put(at, [n[3], n[4]])
         }
     }
+    if from.t.len() == width.t.len() && brushes(from, len, all, width, off * 4.0) is .Some(near) {
+        let more = tween.Values.new(3, off)
+        for i in 0..all.t.len() { more.put(all.t[i], [all.v[i * 2], all.v[i * 2 + 1], near]) }
+        all = more
+    }
     let trim: Option<Trim> = if from.t.is_empty() { .None } else { .Some(Trim { from: tracks(from, hints), len: tracks(dotted(len, off), hints), all: tracks(all, hints) }) }
     let none = Tracks { all: [] }
     Pen { width: tracks(width, hints), cap, join, miter, offset: tracks(offset, hints), dashes: if dashes.d == 0 { none } else { tracks(dashes, hints) }, trim: move trim }
+}
+
+/// How little of a trimmed line at the start or at the end of its path players may take for what is off, if there is ever
+/// less than an eighth of its width, which they drop otherwise. `least` is what the numbers may be off.
+priv fn brushes(from: tween.Values, len: tween.Values, all: tween.Values, width: tween.Values, least: f32) -> Option<f32> {
+    let count = from.t.len()
+    let near = least
+    // Where a line ends right where its path does, its start and its length have to add up, and both are as late or early
+    // as the times of keys are rounded.
+    for i in 0..count {
+        let (a, b) = (if i > 0 { i - 1 } else { 0 }, std.num.min(i + 1, count - 1))
+        let time = from.t[b] - from.t[a]
+        if !(time > 0.0) { continue }
+        let off = least + ((from.v[b] - from.v[a]).abs() + (len.v[b] - len.v[a]).abs()) / time * 0.5 / TICKS
+        let (over, left) = ends_at(from.v[i], len.v[i], all.v[i * 2], all.v[i * 2 + 1])
+        if over.abs() <= off || left.abs() <= off { near = geom.max(near, off) }
+    }
+    for i in 0..count {
+        let (n, total, own, most) = (len.v[i], all.v[i * 2], all.v[i * 2 + 1], width.v[i] * 0.125)
+        // A line that is wider than its path is long belongs to something that is made very small just then.
+        if !(n > near && total > width.v[i]) { continue }
+        let (over, left) = ends_at(from.v[i], n, total, own)
+        if over > near && over <= most && n < total - near { return .Some(near) }
+        if over <= near && own < total - near && left > near && left < geom.min(most, n * 0.5) { return .Some(near) }
+    }
+    .None
+}
+
+/// How much of a trimmed line is past the end of all paths, and how much of its own path is after its start.
+priv fn ends_at(from: f32, n: f32, total: f32, own: f32) -> (f32, f32) {
+    if !(total > 0.0) { return (-1e9, 1e9) }
+    let begin = from - (from / total).floor() * total
+    (begin + n - total, own - begin)
 }
 
 /// The length of a trimmed line so that it is there exactly when it is longer than nothing: with round ends the least

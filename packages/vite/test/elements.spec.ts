@@ -227,6 +227,27 @@ test('round windows, still and moving, and colors that mix look as the engine dr
   }
 })
 
+test('eyes that blink are round while they are open, although they are widest when shut', async ({ page }) => {
+  const at = (t: number, s: number[]) => ({ t, s, h: 1 })
+  const disc = (x: number) => ({ ty: 'el', p: { a: 0, k: [x, 0] }, s: { a: 0, k: [30, 40] } })
+  const eyes = {
+    ty: 4, ip: 0, op: 60, st: 0,
+    ks: { p: { a: 0, k: [70, 40] }, s: { a: 1, k: [at(0, [100, 100]), at(30, [110, 8]), at(36, [100, 100])] } },
+    shapes: [{ ty: 'gr', it: [disc(-40), disc(40), { ty: 'fl', c: { a: 0, k: [0, 0, 0] }, o: { a: 0, k: 100 } }, { ty: 'tr' }] }],
+  }
+  const file = Buffer.from(JSON.stringify({ w: 1000, h: 1000, fr: 60, ip: 0, op: 60, layers: [eyes] }))
+  const { elements } = await convert(file, { elements: [] })
+  const show = (inside: string) => page.setContent(`<!doctype html><style>body{margin:0;width:2000px;height:160px;overflow:hidden}img{display:block;width:2000px}${base}${elements!.css}</style>${inside}`)
+  await page.setViewportSize({ width: 280, height: 160 })
+  await show(`<bloddie-player data-css>${write(elements!, { loop: '' })}</bloddie-player>`)
+  await page.waitForFunction(() => document.getAnimations().some((a) => (a as CSSAnimation).animationName !== 'bloddie-seen'))
+  await stop(page, 100)
+  await page.waitForTimeout(100)
+  const moving = await page.screenshot()
+  await show(`<img src="${dataUri((await convert(file, { still: { frame: 6 } })).still!.svg)}">`)
+  expect((await apart(page, moving, await page.screenshot())).visible).toBeLessThan(0.002)
+})
+
 test('what the engine is needed for', () => {
   const file = { loops: 1, speed: 1, bounce: false }
   const loop = { autoplay: '', loop: '' }
