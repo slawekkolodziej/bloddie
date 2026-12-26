@@ -92,7 +92,7 @@ const does: Record<string, () => void> = {
     say('You are in.')
     by('out').focus({ preventScroll: true })
   },
-  inside: () => say('Tap anyone. Your beat will loop.'),
+  inside: () => say('Go ahead, tap them. Rhythm is in their blood.'),
   sleep: () => say('Falling asleep.'),
   asleep: () => say('Shh. Tap softly.'),
   // One sees and hears that.

@@ -310,6 +310,7 @@ test('muted inside, the drop in the name is silent as well, and stays so', async
     await page.mouse.up()
     await been('inside: still')
     await expect(frame.locator('#mute')).toHaveAttribute('aria-pressed', `${again}`)
+    await expect(frame.locator('#mute .slash').last()).toBeVisible({ visible: again })
     if (!again) await frame.locator('#mute').click()
     else expect((await sounded(page)).length).toBe(before)
     await page.keyboard.press('Escape')
