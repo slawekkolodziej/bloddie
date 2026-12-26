@@ -204,6 +204,19 @@ priv fn group(s: Stage, mut out: Out, part: [u32], here: Here, blend: u8, fx: u3
     let full = fades.is_fixed() && fades.all[0].v[0] > 0.996
     // In the engine it sees what is below, unless the layer is translucent: see docs/decisions/0003-flat-files.md.
     if s.literal && full { mixes = false }
+    if s.literal && mixes && !full && blend == 0 && fx == 0 {
+        let (faded, solid) = (Vec.filled<u32>(part.len(), NONE), Vec.filled<u32>(part.len(), NONE))
+        for i in 0..part.len() {
+            if gone(part[i]) { continue }
+            if s.reel.what(part[i]) is .Layer { alpha: a, .. } && a < 1.0 { faded[i] = part[i] } else { solid[i] = part[i] }
+        }
+        // Once with each, if it fades in or out.
+        if first_of(faded) != first_of(solid) && !gone(faded[first_of(faded)]) && !gone(solid[first_of(solid)]) {
+            let both: Vec<Node> = []
+            for some in [faded, solid] { both.push(.Show { at: shown(s, part, some), inside: group(s, mut out, some, here, blend, fx, depth + 1)? }) }
+            return both
+        }
+    }
     if mixes && !stacked(s, part, here) { nodes = unmix(move nodes); mixes = false }
     let whole = blend != 0 || fx > 0 || mixes
     for n in nodes { if cuts(n) { whole = true } }
