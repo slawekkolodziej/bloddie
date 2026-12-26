@@ -15,6 +15,9 @@ pub fn find(p: Program, op: u32) -> Vec<u32> {
     out
 }
 
+/// Gives it as much room as it has for a picture.
+pub fn Runner.rest(mut r: Runner) { r.work.room = ROOM }
+
 /// Around all the points of a `TOUCH`, with those that curves are only drawn to.
 pub fn Runner.bounds_of(r: Runner, p: Program, at: u32) -> geom.Rect {
     let v = p.code.view_of()[at.to_u64() + 1..at.to_u64() + 1 + (p.code[at] >> 8).to_u64()]
@@ -29,8 +32,11 @@ pub fn Runner.bounds_of(r: Runner, p: Program, at: u32) -> geom.Rect {
 
 /// Whether a point is in the paths of the `TOUCH` at `at`: within their bounds, and any cell of four by four around it is wound
 /// around, holes or not.
-pub fn Runner.touches(r: Runner, p: Program, at: u32, q: geom.Vec2) -> bool {
+pub fn Runner.touches(mut r: Runner, p: Program, at: u32, q: geom.Vec2) -> bool {
     let v = p.code.view_of()[at.to_u64() + 1..at.to_u64() + 1 + (p.code[at] >> 8).to_u64()]
+    let (all, k): (u64, u64) = (0, 1)
+    while k + 2 < v.len { all += r.shapes[v[k]].path.pts.len() + 1; k += 3 }
+    if !geom.take(mut r.work.room, all) { return false }
     let bounds = r.bounds_of(p, at)
     if !(q.x >= bounds.x0 && q.x <= bounds.x1 && q.y >= bounds.y0 && q.y <= bounds.y1) { return false }
     if v[0] != 0 { return true }

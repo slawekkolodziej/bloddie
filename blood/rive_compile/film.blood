@@ -76,7 +76,7 @@ priv fn filmed(p: prog.Program, known: Vec<f32>, exact: f32, finer: f32) -> (Vec
     for t in times {
         r.pose(p, 0, t + 0.0003, 1.0)
         r.run(p, geom.IDENTITY, p.width.ceil().to_u32(), p.height.ceil().to_u32(), mut l)
-        points += l.path.pts.len() + l.nums.len()
+        points += l.path.pts.len() + l.nums.len() + p.code.len() / 8
         if points > 200_000_000 { fail flat.Unfit { reason: TOO_LARGE } }
         timed(mut l, t)
         stage.add(t, l)

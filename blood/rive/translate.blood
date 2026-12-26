@@ -11,7 +11,24 @@ priv const MOST_POINTS: f32 = 4096.0
 /// Where the controls of a quarter of a circle are.
 priv const ROUND: f32 = 0.5522848
 
+/// How much work a file may be, about as many steps as a second has time for, and how many words may come of it. Without that, a small file with
+/// many clips around many shapes could take days.
+priv const MOST_WORK: u64 = 1 << 28
+priv const MOST_WORDS: u64 = 1 << 22
+pub const TOO_LARGE: str = "it is too large"
+
 pub struct Work {
+    /// What is left of [[MOST_WORK]].
+    left: u64
+    /// Of each node, from the first of the artboard on: how many it is in, how many are in it, whether one of those holds it, and the draw order rules that it
+    /// follows, or `NONE`.
+    deep: Vec<u32>
+    under: Vec<u32>
+    held: Vec<bool>
+    rules: Vec<u32>
+    /// Which clip an animation has become, and which ease a node.
+    clips: Map<u32, u32>
+    eases: Map<u32, u32>
     b: prog.Builder
     /// By the place in `File.vals`: whether a channel writes that, and the register for it once somebody has asked.
     driven: Set<u32>
@@ -30,6 +47,33 @@ pub struct Work {
     origin: u32
     one: u32
     zero: u32
+}
+
+/// Has to come before whatever goes through as many things as the file likes.
+pub fn Work.spend(mut w: Work, n: u64) fails { Unfit } {
+    if n > w.left || w.b.p.code.len() + w.b.p.regs.len() + w.b.p.pool.pts.len() + w.b.p.keys.len() > MOST_WORDS { fail Unfit { reason: TOO_LARGE } }
+    w.left -= n
+}
+
+/// What everybody asks about the way up from a node, once for all of them.
+priv fn Work.look(mut w: Work, f: File, a: Board) {
+    let all = f.orders.view_of()[a.order.at.to_u64()..a.order.at.to_u64() + a.order.len.to_u64()]
+    for i in all {
+        let (n, at) = (f.nodes[i], i - w.first)
+        if n.up == NONE { continue }
+        let up = n.up - w.first
+        w.deep[at] = w.deep[up] + 1
+        if is_held(n.class) { w.held[up] = true }
+        if n.class == .Rules && w.rules[up] == NONE { w.rules[up] = i }
+    }
+    for i in all {
+        let (n, at) = (f.nodes[i], i - w.first)
+        if n.up != NONE && n.class != .Artboard && w.rules[at] == NONE { w.rules[at] = w.rules[n.up - w.first] }
+    }
+    for k in 1..=all.len {
+        let i = all[all.len - k]
+        if f.nodes[i].up != NONE { w.under[f.nodes[i].up - w.first] += w.under[i - w.first] }
+    }
 }
 
 /// What a file shows if nobody says anything else: the first animation of its first artboard, and next to it the machine that the file begins with, if
@@ -66,11 +110,13 @@ pub fn make(f: File, board: u32, anims: [u32], machine: u32, keep: bool) -> (pro
     let a = f.boards[board]
     let n = a.nodes.len.to_u64()
     let w = Work {
+        left: MOST_WORK, deep: Vec.filled<u32>(n, 0), under: Vec.filled<u32>(n, 1), held: Vec.filled<bool>(n, false), rules: Vec.filled<u32>(n, NONE), clips: Map.new(), eases: Map.new()
         b: prog.Builder.new(keep), driven: Set.new(), regs: Map.new(), mats: Vec.filled<u32>(n, 0), fades: Vec.filled<u32>(n, 0), there: Vec.filled<u32>(n, 0)
         paths: Map.new(), reached: Set.new(), first: a.nodes.at, identity: 0, origin: 0, one: 0, zero: 0
     }
+    w.look(f, a)
     let all: Vec<u32> = []
-    for i in anims { if i < f.anims.len() { all.push(i) } }
+    for i in anims { if i < f.anims.len() { if w.clips.lookup(i) is .None { w.clips.insert(i, all.len().to_u32()) }; all.push(i) } }
     if machine != NONE { gather(mut w, f, a, f.machines[machine], mut all)? }
     for i in all {
         let s = f.anims[i].tracks
@@ -92,7 +138,7 @@ pub fn make(f: File, board: u32, anims: [u32], machine: u32, keep: bool) -> (pro
     if clips { w.b.draw(prog.UNCLIP, []) }
     let t = states.Table.new()
     if machine != NONE { t.cut = clips; answers(mut w, f, a, f.machines[machine], all, mut t)? }
-    for i in all { clip(mut w, f, i) }
+    for i in all { clip(mut w, f, i)? }
     let empty = false
     for i in 0..t.count(states.PARTS) { if t.part(i).clip == all.len() { empty = true } }
     if empty { w.b.p.clips.push(prog.Clip { fps: 60.0, start: 0.0, end: 60.0, speed: 1.0, loops: .Once, steps: false, channels: prog.Span { at: 0, len: 0 } }) }
@@ -155,6 +201,7 @@ priv fn places(mut w: Work, f: File, a: Board) fails { Unfit } {
             w.there[at] = w.b.math(prog.MUL, w.there[up], on)
         }
         if !is_placed(n.class) { continue }
+        w.spend(1)?
         let (x, y) = own_place(mut w, f, i)
         let (turn, sx, sy) = (reg(mut w, f, i, TURN), reg(mut w, f, i, SCALE_X), reg(mut w, f, i, SCALE_Y))
         w.mats[at] = w.b.place(w.mats[up], x, y, turn, sx, sy)
@@ -169,7 +216,7 @@ priv fn within(mut w: Work, f: File, node: u32, outer: u32) -> u32 {
     let up: Vec<u32> = []
     let i = node
     let free = true
-    while i != outer && i != NONE { up.push(i); free = free && is_free(w, f, i); i = f.nodes[i].up }
+    while i != outer && i != NONE { up.push(i); free = free && is_free(w, i); i = f.nodes[i].up }
     if !free { let back = w.b.back(w.mats[outer - w.first]); return w.b.times(back, w.mats[node - w.first]) }
     let m = w.identity
     up.reverse()
@@ -200,13 +247,15 @@ priv fn is_in(f: File, node: u32, outer: u32) -> bool {
 priv fn pictures(mut w: Work, f: File, a: Board) fails { Unfit } {
     let all = nodes_of(f, a) { n => n.class == .Shape }
     let clips = nodes_of(f, a) { n => n.class == .Clip && n.up != NONE }
-    let order = painted(w, f, a, all)?
+    let order = painted(mut w, f, a, all)?
     // The clips that are open, which those that follow share as far as they have the same.
     let open: Vec<u32> = []
     for s in order {
         if set_in(w, f, s, DRAW_FLAGS) & 1 != 0 { continue }
+        w.spend(clips.len() * w.deep[s - w.first].to_u64() + 1)?
         let mine: Vec<u32> = []
         for c in clips { if is_in(f, s, f.nodes[c].up) { mine.push(c) } }
+        w.spend(mine.len() * (mine.len() + open.len()))?
         let keep: u64 = 0
         while keep < open.len() && mine.contains(open[keep]) { keep += 1 }
         while open.len() > keep { let _ = open.pop() ?? 0; w.b.draw(prog.UNCLIP, []) }
@@ -229,7 +278,8 @@ priv fn clip_to(mut w: Work, f: File, a: Board, c: u32) fails { Unfit } {
     let parts: Vec<prog.Part> = []
     if source < a.nodes.len {
         let from = w.first + source
-        for s in nodes_of(f, a, { n => n.class == .Shape }) { if is_in(f, s, from) { parts_of(mut w, f, s, rule == 2, NONE, mut parts)? } }
+        w.spend(a.nodes.len.to_u64())?
+        for s in nodes_of(f, a, { n => n.class == .Shape }) { w.spend(w.deep[s - w.first].to_u64())?; if is_in(f, s, from) { parts_of(mut w, f, s, rule == 2, NONE, mut parts)? } }
     }
     let path = w.b.gather(parts)
     w.b.draw(prog.CLIP, [path, w.identity, if rule == 1 { 1 } else { 0 }])
@@ -237,7 +287,9 @@ priv fn clip_to(mut w: Work, f: File, a: Board, c: u32) fails { Unfit } {
 
 /// The paths of a shape, in its space, or in that of the artboard if that is `NONE`.
 priv fn parts_of(mut w: Work, f: File, s: u32, clockwise: bool, space: u32, mut out: Vec<prog.Part>) fails { Unfit } {
+    w.spend(w.under[s - w.first].to_u64())?
     for i in paths_in(f, s) {
+        w.spend(w.deep[i - w.first].to_u64())?
         if set_in(w, f, i, PATH_FLAGS) & 1 != 0 { continue }
         let skinned = child(f, i, .Skin) != NONE
         let mat = if space == NONE { if skinned { w.identity } else { w.mats[i - w.first] } } else if skinned { let m = w.mats[s - w.first]; w.b.back(m) } else { within(mut w, f, i, s) }
@@ -358,17 +410,18 @@ priv fn mode_of(x: u32) -> u32 {
 }
 
 /// Puts the channels of an animation in that write something the program reads.
-priv fn clip(mut w: Work, f: File, i: u32) {
+priv fn clip(mut w: Work, f: File, i: u32) fails { Unfit } {
     let a = f.anims[i]
     let from = w.b.p.channels.len().to_u32()
     for t in a.tracks.at..a.tracks.at + a.tracks.len {
         let x = f.tracks[t]
         if x.slot == NONE || x.keys.len == 0 { continue }
         let .Some(r) = w.regs.lookup(f.nodes[x.node].vals + x.slot) else { continue }
+        w.spend(x.keys.len.to_u64())?
         let at = w.b.p.keys.len().to_u32()
         for k in x.keys.at..x.keys.at + x.keys.len {
             let q = f.keys[k]
-            let ease = if q.hold { 0 } else { ease_of(mut w, f, q.ease) }
+            let ease = if q.hold { 0 } else { ease_of(mut w, f, q.ease)? }
             w.b.p.keys.push(prog.Key { t: q.t, value: q.value, ease })
         }
         w.b.p.channels.push(prog.Channel { reg: r, mix: match x.blend { .Number => 0, .Color => 1, .Swap => 2, .Call => 3 }, keys: prog.Span { at, len: x.keys.len } })
@@ -377,8 +430,9 @@ priv fn clip(mut w: Work, f: File, i: u32) {
     w.b.p.clips.push(prog.Clip { fps: a.fps, start: a.start, end: a.end, speed: a.speed, loops: match a.loops { .Once => .Once, .Loop => .Loop, .PingPong => .PingPong }, steps: a.steps, channels: prog.Span { at: from, len } })
 }
 
-priv fn ease_of(mut w: Work, f: File, node: u32) -> u32 {
+priv fn ease_of(mut w: Work, f: File, node: u32) -> u32 fails { Unfit } {
     if node == NONE { return 1 }
+    if w.eases.lookup(node) is .Some(x) { return x }
     let class = f.nodes[node].class
     if !(class is .Ease | .ValueEase | .Elastic) { return 1 }
     let v: [f32; 4] = [0.0; 4]
@@ -393,7 +447,10 @@ priv fn ease_of(mut w: Work, f: File, node: u32) -> u32 {
         if class == .ValueEase { way = .Values }
     }
     let e = prog.Ease { way, a: v[0], b: v[1], c: v[2], d: v[3] }
-    for i in 0..w.b.p.eases.len() { if w.b.p.eases[i] == e { return i.to_u32() + 2 } }
-    w.b.p.eases.push(e)
-    w.b.p.eases.len().to_u32() + 1
+    w.spend(w.b.p.eases.len())?
+    let k: u64 = 0
+    while k < w.b.p.eases.len() && w.b.p.eases[k] != e { k += 1 }
+    if k == w.b.p.eases.len() { w.b.p.eases.push(e) }
+    w.eases.insert(node, k.to_u32() + 2)
+    k.to_u32() + 2
 }

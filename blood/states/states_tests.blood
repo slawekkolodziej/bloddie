@@ -132,6 +132,37 @@ test "states that lead to each other without end are stopped, and it says so" {
     assert ends > 0 && ends < 10
 }
 
+test "events that lead to each other are heard a hundred times and no more" {
+    let t = Table.new()
+    t.events = 2
+    for i in 0..2u32 { t.add_act(Act { does: .Tell, late: false, what: 1 - i, value: 0.0 }); t.add(LISTENERS, [0, i, i, 1]) }
+    let p = prog.Program.new()
+    let r = prog.Runner.new(p)
+    let l = Live.new(t, p, mut r)
+    l.tell(0)
+    l.step(t, p, mut r, 0.1)
+    assert l.said.len() / 4 == MOST_ROUNDS.to_u64() + 1
+}
+
+test "a step that looks at too many rows is cut short" {
+    let t = Table.new()
+    // Two states that lead to each other, each with as many links as there may be, and each of those with all questions.
+    let many: u32 = 5000
+    t.add_input(Input { kind: .Flag, value: 0.0 })
+    for i in 0..2u32 { t.add_state(State { play: .Nothing, flags: 0, speed: 1.0, input: NONE, parts: NO, links: some(i * (many + 1), many + 1), acts: NO }) }
+    for _ in 1..many { t.add_ask(Ask { input: 0, how: .Same, value: 0.0 }) }
+    t.add_ask(Ask { input: 0, how: .Same, value: 1.0 })
+    for i in 0..2u32 { for _ in 0..many { t.add_link(link(1 - i, some(0, many))) }; t.add_link(link(1 - i, NO)) }
+    for _ in 0..200 { t.add(LAYERS, [0, 2, 0, NONE]) }
+    let p = prog.Program.new()
+    let u = match move load(write(t), p) { .Some(u) => move u, .None => Table.new() }
+    assert u.count(LINKS) == t.count(LINKS)
+    let r = prog.Runner.new(p)
+    let l = Live.new(u, p, mut r)
+    for _ in 0..10 { l.step(u, p, mut r, 0.1) }
+    assert l.room < ROOM
+}
+
 test "whatever is wrong with a table, it plays or it is refused" (seed: u64) {
     let p = square()
     let good = write(table(Link { long: 200, ..link(2, some(0, 1)) }))

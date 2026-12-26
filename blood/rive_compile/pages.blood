@@ -33,18 +33,19 @@ pub fn css_of(p: prog.Program, name: str, first: f32, last: f32) -> str fails { 
     let (r, l) = (prog.Runner.new(p), dlist.List.new())
     if !(last - first <= LONGEST) { fail Unfit { reason: TOO_LARGE } }
     let shots: Vec<sheets.Shot> = []
-    let (frame, points) = (first, 0u64)
-    while frame < last {
+    let points: u64 = 0
+    // Far from the start, the next frame can be the same number.
+    for k in 0..(last - first).ceil().to_u32() {
+        let frame = first + k.to_f32()
         for part in [0.0f32, 0.95] {
             let at = if part > 0.0 && frame + 1.0 >= last { last - 0.002 } else { frame + part }
             if at <= frame && part > 0.0 { break }
             r.pose(p, 0, at, 1.0)
             r.run(p, view, w, h, mut l)
-            points += l.path.pts.len() + l.ops.len()
+            points += l.path.pts.len() + l.ops.len() + p.code.len() / 8
             if points > 100_000_000 { fail Unfit { reason: TOO_LARGE } }
             shots.push(sheets.Shot { at, list: l.clone() })
         }
-        frame += 1.0
     }
     if shots.len() < 4 { fail Unfit { reason: "it does not move" } }
     let rests = "${rest(shots, [0.5, 0.25, 0.75, 0.0])} ${rest(shots, [1.0, 0.5, 0.75, 0.0])}"

@@ -8,8 +8,10 @@ priv const FAINT: f32 = 0.002
 /// Bounds that say nothing, for lists that are only looked at.
 priv const FAR: f32 = 1.0e9
 priv const WHOLE: geom.Rect = geom.Rect { x0: -FAR, y0: -FAR, x1: FAR, y1: FAR }
-/// What one picture may take, in points of paths. Whatever comes after that is left out.
-priv const ROOM: u64 = 4_000_000
+/// What one picture may take, in points of paths, whether they are copied, cut or painted. Whatever comes after that is left out.
+priv const ROOM: u64 = 8_000_000
+/// More dashes, or stops of a gradient, than any real file has.
+priv const MOST_PARTS: u64 = 1000
 
 /// A path while the program runs. `stamp` is another one each time it changes. In a build for compilers a trim or dashes can
 /// wait for the line that they are for.
@@ -82,7 +84,7 @@ pub fn Runner.run(mut r: Runner, p: Program, view: geom.Mat, width: u32, height:
     r.open.clear()
     r.clips.clear()
     r.clips.push(if r.plain { WHOLE } else { geom.Rect { x0: 0.0, y0: 0.0, x1: width.to_f32(), y1: height.to_f32() } })
-    r.work.room = ROOM
+    r.rest()
     if SHEET { r.sheet.words.clear() }
     let (at, lines) = (0u64, 0u64)
     let end = p.code.len()
@@ -117,16 +119,16 @@ pub fn Runner.run(mut r: Runner, p: Program, view: geom.Mat, width: u32, height:
             TAKE => r.take(v)
             TRIM => { if dlist.built(dlist.LINES) { r.trim(v) } }
             DASH => { if dlist.built(dlist.LINES) { r.dashes(v) } }
-            ALONG => { if dlist.built(dlist.LINES) { r.settle(v[1]); let m = seat(r.shapes[v[1]].path, r.f(v[2]), mut r.work); r.set_mat(v[0], m) } }
+            ALONG => { if dlist.built(dlist.LINES) && r.has_room(v[1]) { r.settle(v[1]); let m = seat(r.shapes[v[1]].path, r.f(v[2]), mut r.work); r.set_mat(v[0], m) } }
             SOLID => r.paint = .Solid { color: unpacked(faded(r.regs[v[0]], r.f(v[1]))) }
             LINEAR | RADIAL => { if dlist.built(dlist.RAMPS) { r.ramp(op == RADIAL, v, mut out) } }
-            FILL => { if SHEET { r.note_fill(view, v, out) } else { r.fill(view, v, mut out) } }
+            FILL => { if SHEET { r.note_fill(view, v, out) } else if r.has_room(v[0]) { r.fill(view, v, mut out) } }
             STROKE => if SHEET { r.note_line(view, v, out) } else { if dlist.built(dlist.LINES) { r.stroke(view, v, lines, mut out); lines += 1 } }
             CLIP => if SHEET { r.note_clip(view, v); r.open.push(true); r.clips.push(r.shown()) } else {
                 let m = view.mul(r.mat(v[1]))
                 let from = mark(out)
                 if r.shapes[v[0]].trim is .Some(_) { r.settle(v[0]) }
-                out.path.append(r.shapes[v[0]].path, m)
+                if r.has_room(v[0]) { out.path.append(r.shapes[v[0]].path, m) }
                 r.clip(from, if v[2] != 0 { .EvenOdd } else { .NonZero }, mut out)
             }
             FRAME => r.frame(view, v, mut out)
@@ -161,6 +163,9 @@ priv fn Runner.weigh(mut r: Runner, v: [u32]) {
     }
 }
 
+/// Takes what a path has from the room for the picture.
+priv fn Runner.has_room(mut r: Runner, i: u32) -> bool { geom.take(mut r.work.room, r.shapes[i].path.pts.len()) }
+
 /// `r.next` is what the path is now.
 priv fn Runner.keep(mut r: Runner, i: u32) {
     if r.shapes[i].path.pts == r.next.pts && r.shapes[i].path.verbs == r.next.verbs { return }
@@ -171,6 +176,7 @@ priv fn Runner.keep(mut r: Runner, i: u32) {
 priv fn Runner.take(mut r: Runner, v: [u32]) {
     let m = r.mat(v[2])
     if v[3] & 1 != 0 { r.shapes[v[0]].path.clear(); r.shapes[v[0]].stamp += 1 }
+    if !r.has_room(v[1]) { return }
     // Both are in one list, so the source comes out for a moment.
     std.mem.swap(mut r.shapes[v[1]].path, mut r.next)
     if v[3] & 2 != 0 { append_turned(mut r.shapes[v[0]].path, r.next, m) } else { r.shapes[v[0]].path.append(r.next, m) }
@@ -178,6 +184,7 @@ priv fn Runner.take(mut r: Runner, v: [u32]) {
 }
 
 priv fn Runner.trim(mut r: Runner, v: [u32]) {
+    if !r.has_room(v[1]) { return }
     r.settle(v[1])
     let t = Trim { start: r.f(v[2]), end: r.f(v[3]), offset: r.f(v[4]), each: v[5] != 0 }
     if r.plain {
@@ -232,12 +239,13 @@ priv fn seat(p: geom.Path, part: f32, mut s: geom.Scratch) -> geom.Mat {
 }
 
 priv fn Runner.dashes(mut r: Runner, v: [u32]) {
+    if !r.has_room(v[1]) { return }
     r.settle(v[1])
     let all = r.shapes[v[1]].path.length(mut r.work)
     r.dash.clear()
     let i: u64 = 4
     let total: f32 = 0.0
-    while i + 1 < v.len {
+    while i + 1 < v.len && r.dash.len() < MOST_PARTS {
         let x = r.f(v[i]) * (if v[i + 1] != 0 { all } else { 1.0 })
         x = geom.clamp(x, 0.0, all)
         r.dash.push(x)
@@ -253,6 +261,7 @@ priv fn Runner.dashes(mut r: Runner, v: [u32]) {
         return
     }
     if total > 0.0 { geom.dash(r.shapes[v[1]].path, r.dash, shift, mut r.work, mut r.next) } else { r.next.clear() }
+    if !geom.take(mut r.work.room, r.next.pts.len()) { r.next.clear() }
     r.keep(v[0])
 }
 
@@ -263,7 +272,7 @@ priv fn Runner.ramp(mut r: Runner, radial: bool, v: [u32], mut out: dlist.List) 
     let alpha = r.f(v[4])
     let at = out.stops.len()
     let i: u64 = 5
-    while i + 1 < v.len {
+    while i + 1 < v.len && out.stops.len() - at < MOST_PARTS {
         let color = r.regs[v[i + 1]]
         out.stops.push(dlist.Stop { at: geom.clamp(r.f(v[i]), 0.0, 1.0), color: unpacked(if r.plain { color } else { faded(color, alpha) }) })
         // They come in the order of the file, and each goes to its place.
@@ -359,6 +368,7 @@ priv fn Runner.stroke(mut r: Runner, view: geom.Mat, v: [u32], index: u64, mut o
         r.kept[index].width = width
         r.kept[index].tol = tol
     }
+    if !geom.take(mut r.work.room, r.kept[index].path.pts.len()) { return }
     let from = mark(out)
     out.path.append(r.kept[index].path, m)
     r.put(from, m, .NonZero, v[5], mut out)

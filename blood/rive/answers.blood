@@ -4,11 +4,12 @@ namespace rive
 /// The animations that a machine plays, and which places it moves.
 priv fn gather(mut w: Work, f: File, a: Board, m: Machine, mut anims: Vec<u32>) fails { Unfit } {
     if m.strange != 0 { fail Unfit { reason: lacking([m.strange]) } }
+    if m.layers.len > states.MOST_LAYERS { fail Unfit { reason: TOO_LARGE } }
     for l in m.layers.at..m.layers.at + m.layers.len {
         for s in f.layers[l].at..f.layers[l].at + f.layers[l].len {
             let x = f.states[s]
-            if x.kind == .Anim { add(mut anims, x.anim) }
-            for k in x.parts.at..x.parts.at + x.parts.len { add(mut anims, f.parts[k].anim) }
+            if x.kind == .Anim { w.plays(x.anim, mut anims) }
+            for k in x.parts.at..x.parts.at + x.parts.len { w.plays(f.parts[k].anim, mut anims) }
             grips(mut w, f, a, x.acts)
             for k in x.links.at..x.links.at + x.links.len { grips(mut w, f, a, f.links[k].acts) }
         }
@@ -16,7 +17,8 @@ priv fn gather(mut w: Work, f: File, a: Board, m: Machine, mut anims: Vec<u32>) 
     for i in m.listeners.at..m.listeners.at + m.listeners.len { grips(mut w, f, a, f.listeners[i].acts) }
 }
 
-priv fn add(mut anims: Vec<u32>, i: u32) { if i != NONE && !anims.contains(i) { anims.push(i) } }
+/// Makes an animation one of the clips, if it is not yet.
+pub fn Work.plays(mut w: Work, i: u32, mut anims: Vec<u32>) { if i != NONE && w.clips.lookup(i) is .None { w.clips.insert(i, anims.len().to_u32()); anims.push(i) } }
 
 /// Where a pointer can move things, their places change without any animation.
 priv fn grips(mut w: Work, f: File, a: Board, acts: Span) {
@@ -77,6 +79,7 @@ priv fn answers(mut w: Work, f: File, a: Board, m: Machine, anims: Vec<u32>, mut
     for l in m.layers.at..m.layers.at + m.layers.len { layer(f, a, m, f.layers[l], anims, mut k, mut t, mut w)? }
     let heard = m.listeners.at
     for i in heard..heard + m.listeners.len {
+        fits(t)?
         let x = f.listeners[i]
         let acts = acts_of(f, a, m, x.acts, mut k, mut t)?
         let event = NONE
@@ -92,7 +95,9 @@ priv fn answers(mut w: Work, f: File, a: Board, m: Machine, anims: Vec<u32>, mut
         let tracks = f.anims[anims[i]].tracks
         for q in tracks.at..tracks.at + tracks.len {
             let x = f.tracks[q]
-            if x.blend != .Call || x.node == NONE || !is_event(f, a, x.node - a.nodes.at) { continue }
+            if x.blend != .Call || x.node == NONE { continue }
+            w.spend(x.keys.len.to_u64() + 1)?
+            if !is_event(f, a, x.node - a.nodes.at) { continue }
             quiet(f, a, x.node - a.nodes.at)?
             for key in x.keys.at..x.keys.at + x.keys.len { t.add(states.CALLS, [i.to_u32(), f.keys[key].t.to_bits(), index_in(mut k.events, x.node - a.nodes.at)]) }
         }
@@ -103,6 +108,8 @@ priv fn answers(mut w: Work, f: File, a: Board, m: Machine, anims: Vec<u32>, mut
         w.b.draw(prog.GRIP, [x, y, w.mats[f.nodes[i].up - w.first]])
     }
     t.events = k.events.len().to_u32()
+    fits(t)?
+    w.spend(k.events.len() * f.tags.len())?
     t.names = names_of(f, a, m, k.events)
 }
 
@@ -126,7 +133,10 @@ priv fn is_idle(f: File, x: State) -> bool {
 }
 
 /// The one after all others is empty.
-priv fn clip_of(anims: Vec<u32>, anim: u32) -> u32 { for i in 0..anims.len() { if anims[i] == anim { return i.to_u32() } }; anims.len().to_u32() }
+priv fn clip_of(w: Work, anims: Vec<u32>, anim: u32) -> u32 { w.clips.lookup(anim) ?? anims.len().to_u32() }
+
+/// Those who read the table want no more.
+priv fn fits(t: states.Table) fails { Unfit } { if !t.is_small() { fail Unfit { reason: TOO_LARGE } } }
 
 priv fn layer(f: File, a: Board, m: Machine, all: Span, anims: Vec<u32>, mut k: Making, mut t: states.Table, mut w: Work) fails { Unfit } {
     let first = t.count(states.STATES)
@@ -138,15 +148,16 @@ priv fn layer(f: File, a: Board, m: Machine, all: Span, anims: Vec<u32>, mut k: 
         if kind == .Any { any = first + i }
     }
     for i in all.at..all.at + all.len {
+        fits(t)?
         let x = f.states[i]
         let from = t.count(states.PARTS)
         if x.kind == .Anim {
-            t.add(states.PARTS, [clip_of(anims, x.anim), (0.0f32).to_bits(), NONE])
+            t.add(states.PARTS, [clip_of(w, anims, x.anim), (0.0f32).to_bits(), NONE])
         }
         for q in x.parts.at..x.parts.at + x.parts.len {
             let part = f.parts[q]
             if part.input != NONE && !input_of(f, m, part.input, 56) { fail Unfit { reason: "one of its blend states has no input" } }
-            t.add(states.PARTS, [clip_of(anims, part.anim), (part.value).to_bits(), part.input])
+            t.add(states.PARTS, [clip_of(w, anims, part.anim), (part.value).to_bits(), part.input])
         }
         let parts = prog.Span { at: from, len: t.count(states.PARTS) - from }
         let acts = acts_of(f, a, m, x.acts, mut k, mut t)?
@@ -155,6 +166,7 @@ priv fn layer(f: File, a: Board, m: Machine, all: Span, anims: Vec<u32>, mut k: 
             let y = f.links[q]
             // Turned off, or to nowhere.
             if y.flags & 1 != 0 || y.to == NONE { continue }
+            fits(t)?
             let asks = t.count(states.ASKS)
             for c in y.asks.at..y.asks.at + y.asks.len {
                 let z = f.asks[c]
@@ -165,7 +177,7 @@ priv fn layer(f: File, a: Board, m: Machine, all: Span, anims: Vec<u32>, mut k: 
             }
             let asks = prog.Span { at: asks, len: t.count(states.ASKS) - asks }
             let acts = acts_of(f, a, m, y.acts, mut k, mut t)?
-            let ease = ease_of(mut w, f, y.ease)
+            let ease = ease_of(mut w, f, y.ease)?
             t.add_link(states.Link { to: first + y.to - all.at, flags: y.flags & 62, long: y.ms, wait: y.exit, ease, weight: y.weight, part: y.part, asks, acts })
         }
         t.add_state(states.State {
@@ -179,6 +191,7 @@ priv fn layer(f: File, a: Board, m: Machine, all: Span, anims: Vec<u32>, mut k: 
 priv fn acts_of(f: File, a: Board, m: Machine, all: Span, mut k: Making, mut t: states.Table) -> prog.Span fails { Unfit } {
     let from = t.count(states.ACTS)
     for i in all.at..all.at + all.len {
+        if (i - all.at) % 1000 == 999 { fits(t)? }
         let x = f.acts[i]
         let (does, what, value): (states.Do, u32, f32) = match x.type {
             117 if input_of(f, m, x.what, 59) => (if x.value > 1 { .Flip } else { .Set }, x.what, x.value.to_f32())
@@ -196,10 +209,11 @@ priv fn acts_of(f: File, a: Board, m: Machine, all: Span, mut k: Making, mut t: 
 /// What can be touched, from the front to the back. The artboard itself comes before everything, though it is behind it.
 priv fn touched(mut w: Work, f: File, a: Board, m: Machine, mut t: states.Table) fails { Unfit } {
     let all = nodes_of(f, a) { n => n.class == .Shape }
-    let order = painted(w, f, a, all)?
+    let order = painted(mut w, f, a, all)?
     order.push(a.nodes.at)
     order.reverse()
     for s in order {
+        w.spend(m.listeners.len.to_u64() * (w.deep[s - w.first] + 1).to_u64())?
         let from = t.count(states.EARS)
         for i in 0..m.listeners.len {
             let x = f.listeners[m.listeners.at + i]
