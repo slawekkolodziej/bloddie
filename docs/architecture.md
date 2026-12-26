@@ -19,10 +19,10 @@ transferControlToOffscreen     putImageData(damage rect)        <---  raster  Li
 
 - There is one implementation of masks, mattes, blends, blur and gradients. Browsers can't differ, and golden tests
   run natively without a browser.
-- Browsers allow about 16 WebGL contexts. A page can have any number of these canvases.
+- Chromium allows 16 WebGL contexts on a page, and only 4 in a worker. A page can have any number of these canvases.
 - Most Lotties are small. With SIMD coverage and damage tracking they take well under a millisecond.
 - `dlist`, the display list, is the interface between the engine and the rasterizer. A GPU backend can replay the same
-  list later. See [the decision](decisions/0001-render-backend.md).
+  list later. See [the decision](decisions/0001-render-backend.md), and [what a GPU would gain](decisions/0009-gpu-fill.md).
 
 The cost grows with the number of pixels. Three things keep large canvases affordable: damage rectangles, a limit for the
 pixels of each canvas, and skipping frames whose display list is the same as before.
