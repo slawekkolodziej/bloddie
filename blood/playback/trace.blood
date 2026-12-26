@@ -32,11 +32,11 @@ priv fn Player.over(p: Player) -> (f64, f64) {
 }
 
 /// Goes on from `t` without losing time, if it plays. What was left of the last tick counts for what comes now, and
-/// what comes now waits until the frame before it was seen for long enough. A jump begins with the next tick.
-pub fn Player.follow(mut p: Player, t: Trace) {
+/// what comes now waits until the frame before it was seen for long enough. What did not play before, or jumps, begins at `at`, or with the next tick.
+pub fn Player.follow(mut p: Player, t: Trace, at: Option<f64>) {
     if !p.playing { return }
     let stays = (p.frame() - t.frame).abs() < 0.001
-    p.last_ms = if stays || t.over is .Some(_) { t.last_ms } else { .None }
+    p.last_ms = if (stays || t.over is .Some(_)) && t.last_ms is .Some(_) { t.last_ms } else { at }
     let .Some((rest, hold)) = t.over else { return }
     // Frames before the first look like that one.
     if !stays { p.at += (rest - hold) * pace(p) } else if hold > 0.0 { p.at += rest * pace(p) }

@@ -50,6 +50,8 @@ pub struct Rig {
     priv waits: bool
     /// What is to be done follows from the end of a loop, so it begins right there.
     priv ended: bool
+    /// When what is to be done was asked for, on the clock of `bl_tick`.
+    priv at: Option<f64>
     /// While it blends: what undoes that, the player to go on with, and where.
     priv tween: Option<eval.Tween>
     priv player: Option<playback.Player>
@@ -103,7 +105,7 @@ priv fn open_rig(name: [u8], archive: [u8], mut out: [u8]) -> i32 {
     for g in plan.guards { if g.left == .Elapsed || g.right == .Elapsed { cues |= TIMED } }
     let runner = machine.Runner.new(plan)
     let rig = Rig {
-        plan: move plan, runner: move runner, here, next: 0, waits: false, ended: false, tween: .None, player: .None, target: 0.0
+        plan: move plan, runner: move runner, here, next: 0, waits: false, ended: false, at: .None, tween: .None, player: .None, target: 0.0
         theme: machine.NONE, background: 0, calm: false
     }
     match move std.hot.try_box_new_shared_with_key<Kept>(Kept { rig: .Some(Box.new(move rig)) }, RIG) {
@@ -117,7 +119,10 @@ priv fn open_rig(name: [u8], archive: [u8], mut out: [u8]) -> i32 {
 
 /// Every call but those that make and free one.
 priv fn work(h: u64, id: u32, mut r: Rig, op: u32, a: f32, b: f32, name: [u8], value: [u8], mut out: [u8]) -> i32 {
-    if op != OBEY { r.ended = false }
+    if op != OBEY {
+        r.ended = false
+        r.at = .None
+    }
     match op {
         READ => {
             let n = r.runner.said.len()
@@ -132,7 +137,11 @@ priv fn work(h: u64, id: u32, mut r: Rig, op: u32, a: f32, b: f32, name: [u8], v
             let i = r.plan.input(name)
             let kind: machine.Type = if op == SET_NUMBER { .Number } else if op == SET_FLAG { .Flag } else if op == SET_TEXT { .Text } else { .Event }
             if i == machine.NONE || r.plan.inputs[i].type != kind { return BAD_ARGUMENT }
-            if op == FIRE { r.runner.fire(r.plan, i) }
+            if op == FIRE {
+                // One `f32` is too coarse for it.
+                if a + b > 0.0 { r.at = .Some(a.to_f64() * 1024.0 + b.to_f64()) }
+                r.runner.fire(r.plan, i)
+            }
             else if op == SET_TEXT { r.runner.set_text(r.plan, i, value) }
             else { r.runner.set_number(r.plan, i, a) }
         },
@@ -249,7 +258,7 @@ priv fn Rig.obey(mut r: Rig, mut a: Anim, modules: u32) {
                     return
                 }
                 r.enter(mut a, s)
-                a.player.follow(trace)
+                a.player.follow(trace, r.at)
             }
             .Blend { transition } => r.blend(mut a, r.plan.transitions[transition], modules)
             .Frame { x } => r.seek(mut a, x, trace)
@@ -268,7 +277,7 @@ priv fn Rig.obey(mut r: Rig, mut a: Anim, modules: u32) {
 priv fn Rig.seek(r: Rig, mut a: Anim, frame: f32, trace: playback.Trace) {
     if r.tween is .Some(_) { return }
     let _ = a.player.command(SEEK, frame, 0.0)
-    a.player.follow(trace)
+    a.player.follow(trace, r.at)
 }
 
 priv fn Rig.tell_number(mut r: Rig, kind: u32, x: u32) {

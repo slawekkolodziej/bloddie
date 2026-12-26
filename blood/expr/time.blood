@@ -7,7 +7,7 @@ priv fn keyed(mut s: Script, comp: model.Comp, i: u32, t: f64) -> Nums {
     let r = s.refs[i]
     if r.p.is_absent() { return missing(r.role) }
     if r.p.keys.len > 0 { s.moves = true }
-    let x = sample(comp, r.p, t)
+    let x = sample_as(r.role, comp, r.p, t)
     // The parser drops a third dimension that does nothing.
     if x.n == 2 && r.node.kind() == K_POSE && s.owner[r.node.a()] == model.NONE {
         x.v[2] = if r.role == N_SCALE { 100.0 } else { 0.0 }

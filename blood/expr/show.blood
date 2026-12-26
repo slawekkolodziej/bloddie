@@ -120,7 +120,7 @@ priv fn show(mut s: Script, mut comp: model.Comp, e: u32, t: f64) {
         comp.docs[at] = d
         return
     }
-    let x = sample(comp, p, t)
+    let x = sample_as(role, comp, p, t)
     for i in 0..x.n {
         if o.kind == .Numbers && i < o.x.n && o.x.v[i] == o.x.v[i] { x.v[i] = o.x.v[i] }
         set_num(mut comp, at + i, x.v[i])
