@@ -11,20 +11,20 @@ plays them knows no layers, shapes or modifiers.
   two players on a page.
 - **What it gains is loading**, not playing.
 - **The page cannot tell the players apart.** They run the live player's own element, `Player`, worker loop, pacing and clock, bundled with
-  other files in place of `engine.ts`. That costs more than the small players of their own did that were here before: 34 instead of 23 KB for the
-  smallest rasterizer, 19 instead of 5 for the canvas. It buys the same behavior by construction: a test compares what scripts see in all three.
+  other files in place of `engine.ts`. This costs more than the small, separate players that we had before: 34 instead of 23 KB for the smallest rasterizer, 19 instead of 5 for
+  the canvas. In return, the behavior is the same because the code is the same: a test compares what scripts see in all three.
 
 ## How it works
 
 - The evaluator runs with `dlist.PLAIN` and gives lists with paths as they are in the file, transforms next to them,
   lines instead of outlines. `flat` samples them at least 60 times a second and puts keyframes back in, those of the file where they fit.
-- `blood/tween` finds the keyframes, for `sheets` as well. What stands still has to do so in the file too: a value that creeps
-  on unseen makes the player draw its area again for every frame, up to three times what the live engine does.
+- `blood/tween` finds the keyframes, for `sheets` as well. Something that stands still must also stand still in the file. If a value keeps changing by an amount that nobody can
+  see, the player draws its area again for every frame, up to three times as much as the live engine.
 - **The check** (`precompile/check.blood`) draws the engine's lists and the written file with the same rasterizer, compares
   them as `pnpm visual` does at 100 moments, and samples again where they differ, up to four times. Each round looks at other
   moments. What still differs is refused, with the reason.
-- **It all runs in `precompile.wasm`**, which grows from 692 to 1,120 KB; browsers never load it. What moments have in common is
-  in memory once: 228 MB of wasm memory for the worst file, where the prototype took 2.7 GB. A file whose samples need more
+- **It all runs in `precompile.wasm`**, which grows from 692 to 1,120 KB; browsers never load it. Data that several moments have in common is in memory only once: 228 MB of wasm
+  memory for the worst file, where the prototype took 2.7 GB. A file whose samples need more
   than 400 MB is refused.
 - **The file is a tape of numbers** (`flat/write.blood` describes it) that the player walks along for every frame, without trees
   or types of its own. Whatever bytes are damaged, it draws something: 12,780 damaged files gave no trap.
@@ -35,8 +35,8 @@ plays them knows no layers, shapes or modifiers.
   out of others, more than 60 clips, 12 layers or 1,500 drawings, or five canvases of paint in a frame. 75 of 321 files have one of these and get
   the rasterizer.
 - **No file holds up a build.** Files are compiled in up to four threads (`packages/core/src/apart.ts`) that are ended after a minute, with at most 2 GB of memory
-  each. Before that, the compiler gives up by itself after so many points and keys, not after so much time, so that a file ends the same on every machine.
-  A few moments tell whether all of them would be far too much: a score of 13,000 frames is refused in a second. What fails goes to the engine, and that is
+  each. Before that, the compiler gives up by itself. Its limit is a number of points and keys, not a time, so a file has the same result on every machine. It first looks at a few
+  moments, to see if all of them would be far too much: a score of 13,000 frames is refused in a second. What fails goes to the engine, and that is
   cached, too. After 10 seconds the build says which file it is working on (`packages/core/src/busy.ts`).
 - **Compiled files are cached** in Vite's or Astro's `cacheDir`, or `node_modules/.cache/bloddie` for the others, by their content, that of their images, and the compiler.
 
@@ -63,8 +63,8 @@ plays them knows no layers, shapes or modifiers.
 | KB | 24.6 | 29.1 | 30.8 | 37.8 | 42.0 | 55.6 |
 | Files | 25 | 28 | 63 | 92 | 63 | 50 |
 
-The last three keep what lies still as a finished picture, as the engine does. That is 1 KB, and pays for 20 of their 200 files, but only
-for 1 in 110 of the others. A page with several files needs the build that has the parts of all.
+The last three keep what stands still as a finished picture, as the engine does. That costs 1 KB. It is worth it for 20 of their 200 files, but only for 1 in 110 of the others. A
+page with several files needs the build that has the parts of all.
 
 | Player and file | p25 | p50 | p75 | p90 |
 |---|---|---|---|---|
@@ -104,8 +104,8 @@ wasm one after the other. No variant of ours blocked the page or moved its layou
 
 ### Large canvases
 
-The live player and the rasterizer may draw 8.3 megapixels since 2026-12-26, and draw fewer where a device is too slow. The browser's canvas keeps its 2,073,600: the
-worker is done in a moment, and what the browser then does with the paths happens in another process, which nobody can ask about it. 12 website files, 8 of them with much
+The live player and the rasterizer may draw 8.3 megapixels since 2026-12-26, and draw fewer where a device is too slow. The browser's canvas keeps its 2,073,600: the worker is done
+in a moment, and then the browser draws the paths in another process. No script can find out how long that takes. 12 website files, 8 of them with much
 to paint and 4 light ones, as large as they fit on the screen, Chromium 149, 5 seconds each, means of all 12:
 
 | | Limit of 2: frames per second | Steps unlike the one before | Memory of page and GPU processes | Limit of 8.3 | Steps | Memory |
@@ -118,7 +118,7 @@ to paint and 4 light ones, as large as they fit on the screen, Chromium 149, 5 s
 | No GPU, 1728x1117 at 2x, 5 times slower | 13.9 | 70% | 0.3 GB | 7.2 | 71% | 0.3 GB |
 
 At normal speed 7 of the 12 lose nothing at 3840x2160 with a GPU, but `sprig` gets 24 instead of 47, and so does everything else on its page, and `saic` and `elementor` take over 4 GB
-with the slower processor. A limit that follows what the device can do would need the browser to say what painting takes, and the memory would be needed to find out.
+with the slower processor. For a limit that depends on the device, the browser would have to say how long painting takes, and it doesn't. To find out by trying, we would already need the memory.
 
 ## The whole corpus
 
@@ -173,7 +173,8 @@ time, and no score is further off than 0.5. The canvas has no worse verdict eith
 | Images fetched for 11 more files, without those fonts | 342 | 2,471 | 663 | 3,476 |
 | The same with them | 344 | 2,493 | 664 | 3,501 |
 
-The lines about rare effects are lower because files with puppet pins, noise, glows or spheres only fitted as long as the engine left those effects out as well. Now it draws them, and what they do to pixels
+The lines about rare effects are lower because files with puppet pins, noise, glows or spheres only fitted as long as the engine left those effects out as well. Now it draws them,
+and what they do to pixels
 no small player knows. Echoes, Fast Blur and Box Blur are copies and blurs, so files with those still fit. The compiler leaves the others out, and the comparison finds out whether anybody
 could see that: sharpening one color does nothing.
 
@@ -190,9 +191,9 @@ build has no reader. So nothing stands in, and the engine plays the file. System
 **Images.** A build puts images into the file that lie where the animation says, next to it. It downloads none: the report names the address, and that the image would be part of the file if it
 were saved next to the animation. 41 files of the corpus lack images that are gone, or that only the scripts of a page or an app put there.
 
-**Imports.** Nobody knows which animation a script means that has an import, so the code of the whole app counts: if it says `setSlot` or theme anywhere, the shared player can change
-colors, 0.5 KB too much at worst. That is only known when all modules are, and a server that is built apart never knows it, but both have to name the same file. So the file of
-an import always has the places of its colors, about 0.1 KB for the few files with slots, and only the player is chosen late.
+**Imports.** If a script imports animations, nobody knows which of them it changes. So the code of the whole app counts. If it mentions `setSlot` or theme anywhere, the shared
+player can change colors. At worst, this is 0.5 KB too much. The build only knows this when it knows all modules, and a separate build for the server never knows it. But both
+builds must use the same name for the file. So the file of an import always has the places of its colors, about 0.1 KB for the few files with slots. Only the player is chosen late.
 
 **Letters in the file.** Instead of copying a font into a project, which many licenses forbid, a build offers to write the outlines of the letters that an animation shows into its `chars`
 (`blood/precompile/letters.blood`). Other players know that list from After Effects. It has one width for each letter and no place for pairs, and 13 of 23 files with text in free fonts have
@@ -216,7 +217,7 @@ have some for colors, and all of these can change, as can their themes but for t
   changes in the last 1/64 of a frame changes a little earlier, as that is the picture that stays.
 - Trimmed lines with very little at an end. Players drop up to an eighth of the width there, since numbers are rounded and a round end makes a dot of nothing. Where there really is
   so little, the file has a third number in the trim's `all`: how little may be dropped. It depends on how fast the line moves, because times are rounded as well. No other file changes.
-- Small things that are shown large. Their place is kept as something that moves would be, not in 16ths.
+- Small things that are shown large. Their position is now stored as exactly as that of something that moves, not in 16ths.
 - A matte that has faded out left what it hides visible, and content outside of its composition came back when that was blurred.
 - Edges that are cut twice, by a composition's frame or a mask and by the shape itself. The engine softens them twice. The compiler does it once, which looks better, and does
   as the engine only where a file is off nearly always because of it, or where nothing else has helped.
@@ -229,9 +230,10 @@ Each round of the comparison is more exact than the last where that helps, and i
 
 28 open website files still looked different when all 4,255 were counted. 22 of them fit now, and each cause was looked for in the smallest file that has it:
 
-- **Stroke effects that reveal** were kept as the outline of the brush at every moment. Now they are a line with a trim, which cuts the layer. Of 25 open files with the effect 17 got smaller, by up to 700 times:
+- **Stroke effects that reveal** were kept as the outline of the brush at every moment. Now they are a line with a trim, which cuts the layer. Of 25 open files with the effect 17
+  got smaller, by up to 700 times:
   2,413 KB became 3.5, 1,822 became 3.0, and 956 became 129. The same players draw them: only one of them had to learn that a brush that has not begun hides everything.
-- **Mattes** that play the composition of what they cut at another time were at that other layer's time.
+- **Mattes** can play the same composition as the layer that they cut, but at another time. They were drawn at the time of that layer.
 - **Blurs** that repeat the edge, or go one way, were blurs like all others. A layer is no larger than its mattes leave of it, as that is the edge which is repeated.
 - **Trims**: one around another that leaves everything, one on a path that is flat, a closed path that is whole and has no ends, and a dot at the very end, which came at the start instead.
 - **Paths** that swing back before they move, and corners so close to each other that they were one. For those the last rounds are 16 times as exact.
@@ -251,8 +253,9 @@ These six stay with the engine:
 
 ### Blend modes in a layer
 
-Does a fill or a group with a blend mode reach what is below its layer? The engine lets it, as lottie-web and Skottie do, unless the layer is translucent. The compiler first mixes it only with
-what else is in the layer, and where that looks different it does as the engine, also for a layer that fades in: translucent it is a picture of its own, and then it is not. No player had to know more for it.
+Does a fill or a group with a blend mode reach what is below its layer? The engine lets it, as lottie-web and Skottie do, unless the layer is translucent. The compiler first mixes
+it only with the rest of the layer. If that looks different, it does the same as the engine. This also works for a layer that fades in: while it is translucent, it is mixed as a
+picture of its own, and afterwards it is not. The players needed no change for this.
 
 After Effects wins over other players, but what it does there is not proven, so the engine stays as it is (2026-12-26):
 
@@ -279,7 +282,9 @@ in its output. The tables above say which files *can* be compiled. This one says
 | Of these, holdout | 1,064 | 284 | 748 | 32 | 1,032 (97.0%) |
 | The 352 of the tables above | 352 | 73 | 268 | 11 | 341 (96.9%) |
 
-A build gives up on a file after 60 s, so on a busy machine a few more need the engine: one holdout file here, with the compiler of before as well. The 352 have the same 73 and 341 that the page quoted before. Of the files that came later more are CSS, 27% instead of 21%: most are from small sites, and simpler. All files can be read and show something, so none is left out.
+A build gives up on a file after 60 s, so on a busy machine a few more need the engine: one holdout file here, with the compiler of before as well. The 352 have the same 73 and 341
+that the page quoted before. Of the files that came later more are CSS, 27% instead of 21%: most are from small sites, and simpler. All files can be read and show something, so
+none is left out.
 None came near the limits of a build either: with 12 builds at a time p50 is 0.5 s, p90 2.2 s and the slowest 45 s, and the most memory for a whole process 2.3 GB.
 
 | Why the open ones need the engine | Files |
@@ -291,7 +296,7 @@ None came near the limits of a build either: with 12 builds at a time p50 is 0.5
 | A rare effect | 6 |
 | Too large to compare all frames | 3 |
 | Too many parts | 2 |
-| One each: a layer style, an effect that moves pixels, one that makes opacity of colors, one that keeps changing the colors of an image, a large image in several colors, an SVG as an image, an image that cannot be read | 7 |
+| One each: a layer style, an effect that moves pixels, one that turns colors into transparency, one that keeps changing the colors of an image, a large image in several colors, an SVG as an image, an image that cannot be read | 7 |
 
 What looks different is [listed above](#what-fits-since-then).
 
@@ -299,8 +304,10 @@ What looks different is [listed above](#what-fits-since-then).
 
 Changes to slots that are not for colors, another `src` set by a script, `info.warnings`, and players that scripts make themselves. The build finds these in the scripts of the page
 and takes the engine. It looks at each module by itself: at those that mention the animation, and at what of the project they import or are imported by, since elements get handed on.
-All code of a page used to count once anything mentioned a player, and lottie-web, loaded on demand for a comparison, brought the engine with the `.src =` of its images. So packages
-only count if they look for the animation by a selector (lottie-web says `'type'`, which was a class on our own page), and what is evidently an image does not count at all. A module that gets an element some other way, such as through a store, is missed.
+Before, all code of a page counted as soon as anything mentioned a player. On our own page, lottie-web is loaded on demand for a comparison. The build saw the `.src =` of its
+images, and took the engine. So packages now only count if they look for the animation by a selector, because lottie-web says `'type'`, which was a class on our page. A `src` that
+clearly belongs to an image doesn't count at all. A
+module that gets an element some other way, such as through a store, is missed.
 What it cannot see gives an error once, with what to write instead. The worker says it, so the page's script is no larger for it.
 
 ## Imports
@@ -313,25 +320,26 @@ What it cannot see gives an error once, with what to write instead. The worker s
 - **One script for tags and imports.** Vite and Astro make a chunk of what starts the player, and tags use that. Rspack and webpack cannot add a chunk that entries share
   once their modules are known, so there it is loaded twice, 4.5 KB.
 - **Two players stop the build**: each entry and page is followed through all its imports, also those that load later, for the engine and for compiled files.
-- **What a server puts together** only the browser sees. The second of two gives an error in the console and stays a picture. It does not see `new Player()` from
-  `bloddie`, as the player itself knows nothing of compiled files.
+- **Pages that a server puts together** can only be checked in the browser. If such a page has two players, the animations of the second one show an error in the console and stay a
+  picture. This check doesn't find `new Player()` from `bloddie`, because that player knows nothing about compiled files.
 
-A canvas softens a clip's edge again with every drawing in it, which shows. Drawing such clips on a layer repairs that, and
-made `sutd` cost 16.5 ms GPU at 1000 px, where the rasterizer needs 1.6. So it is one of the files that the guard keeps from it.
+In the browser's canvas, every drawing inside a clip softens the edge of the clip once more, and one can see that. Drawing such clips on a separate layer repairs it.
+But then `sutd` costs 16.5 ms GPU at 1000 px, and the rasterizer needs 1.6. So the guard keeps this file away from the canvas.
 
 **Effects on colors.** Tints, fills, levels, hue and the like (`blood/precompile/colors.blood`) become the colors that they make: each fill, each stop of a gradient and each shadow before
 the effect gets its new color at every moment, before anything else looks at them. A gradient gets five more stops where the effect bends it, at the places that matter if it has an edge.
 Where translucent shapes of one layer overlap, the engine changes the mixed color and a player mixes changed ones: that is only the same if the effect is linear, and the comparison refuses
 the rest. An image gets a copy with other pixels, made from the original by the encoder of the build with the same formulas, or is a matte over one color if that is what the effect
-leaves. A copy next to the original costs its bytes twice, so with more than 40 KB of that, or colors that move, the engine plays it. The same goes for effects that make opacity of
-colors. Of 31 files that had such an effect as their reason, 17 fit.
+leaves. A copy next to the original costs its bytes twice, so with more than 40 KB of that, or colors that move, the engine plays it. The same goes for effects that turn colors
+into transparency. Of 31 files that had such an effect as their reason, 17 fit.
 
 **Images of another shape.** The engine crops an image whose file has another shape than the animation says. Compiled files squeezed it in, which nobody had noticed, as the comparison has no
-pixels of images. Now the build reads the size in each file and puts a clip around those that need it (`crop.blood`, 8 files of the corpus, at most 40 bytes each), and what stands in for an
-image in the comparison has the shape of the file, on the side of the engine cropped as the player does it.
+pixels of images. Now the build reads the size in each file and puts a clip around the images that need it (`crop.blood`, 8 files of the corpus, at most 40 bytes each). The
+comparison uses a placeholder for each image. It now has the shape of the image file, and on the engine's side it is cropped as the player does it.
 
-**Mattes by brightness.** What is in such a matte becomes as opaque as it is bright, in white (`blood/precompile/bright.blood`), so it is a matte by opacity. One color on another takes away
-what is below it with its own opacity and then adds its part, which is exactly the brightness of what the engine would have there. A layer with a gradient over it, the usual way to a soft
+**Mattes by brightness.** What is in such a matte becomes as opaque as it is bright, in white (`blood/precompile/bright.blood`), so it is a matte by opacity. A color that is drawn
+over another one first reduces what is below by its own opacity, and then adds its own part. The result is exactly the brightness that the engine would have there. A layer with a
+gradient over it, the usual way to a soft
 matte, keeps its shape and gets the brightness of the gradient. What casts a shadow, has a blend mode or is an image stays with the engine, unless all of it is white. 11 of 12 files fit; the other
 has a line that is a dot for a moment.
 
