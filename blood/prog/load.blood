@@ -1,0 +1,213 @@
+/// Reads what `file.blood` writes. Every number that names something is checked here, so that [[Runner]] does not have to.
+namespace prog
+
+priv struct Reader {
+    /// Where each stream goes on, and where it ends.
+    at: [u64; 4]
+    end: [u64; 4]
+    word: u64
+    words: u64
+    bad: bool
+    p: Program
+}
+
+priv const NUMS: u64 = 0
+priv const PTS: u64 = 2
+priv const BYTES: u64 = 3
+
+@inline(never)
+@overflow(wrap)
+priv fn Reader.num(mut r: Reader, data: [u8], from: u64) -> u32 {
+    let x: u32 = 0
+    let shift: u32 = 0
+    while r.at[from] < r.end[from] && shift < 35 {
+        let b = data[r.at[from]].to_u32()
+        r.at[from] += 1
+        x |= (b & 127) << shift
+        shift += 7
+        if b < 128 { return x }
+    }
+    r.bad = true
+    0
+}
+priv fn Reader.byte(mut r: Reader, data: [u8]) -> u32 {
+    if r.at[BYTES] >= r.end[BYTES] { r.bad = true; return 0 }
+    r.at[BYTES] += 1
+    data[r.at[BYTES] - 1].to_u32()
+}
+@overflow(wrap)
+priv fn Reader.next_word(mut r: Reader, data: [u8]) -> u32 {
+    if r.word >= r.words { r.bad = true; return 0 }
+    let x: u32 = 0
+    for k in 0..4u64 { x = x << 8 | data[r.at[1] + r.words * k + r.word].to_u32() }
+    r.word += 1
+    x
+}
+/// A number that is no nonsense.
+priv fn Reader.float(mut r: Reader, data: [u8]) -> f32 { let x = f32.from_bits(r.next_word(data)); if x.is_finite() { x } else { 0.0 } }
+
+/// A register that has `size - 1` others after it. `reads`: what it is at first comes along if it is new.
+priv fn Reader.reg(mut r: Reader, data: [u8], size: u32, reads: bool) -> u32 {
+    let (back, count) = (r.num(data, NUMS), r.p.regs.len().to_u32())
+    if back == 0 {
+        if (count + size).to_u64() > MOST_WORDS { r.bad = true; return 0 }
+        for _ in 0..size { let x = if reads { r.next_word(data) } else { 0 }; r.p.regs.push(x) }
+        return count
+    }
+    if back > count || back < size { r.bad = true; return 0 }
+    count - back
+}
+priv fn Reader.path(mut r: Reader, data: [u8], reads: bool) -> u32 {
+    let (back, count) = (r.num(data, NUMS), r.p.paths.len().to_u32())
+    if back != 0 { if back > count { r.bad = true; return 0 }; return count - back }
+    let (v, q) = (r.p.pool.verbs.len(), r.p.pool.pts.len())
+    let need: u64 = 0
+    while reads && !r.bad {
+        let run = r.num(data, NUMS)
+        let n = (run >> 2).to_u64()
+        if n == 0 { break }
+        if v + n > MOST_WORDS || r.p.pool.verbs.len() + n > MOST_WORDS { r.bad = true; break }
+        let (verb, pts): (geom.Verb, u64) = match run & 3 { 0 => (.Move, 1), 1 => (.Line, 1), 2 => (.Cubic, 3), _ => (.Close, 0) }
+        for _ in 0..n { r.p.pool.verbs.push(verb) }
+        need += n * pts
+    }
+    let last: [i32; 2] = [0, 0]
+    for _ in 0..need {
+        if r.bad { break }
+        for k in 0..2u64 { last[k] = moved(last[k], r.num(data, PTS)) }
+        r.p.pool.pts.push(geom.vec2(last[0].to_f32() * GRID, last[1].to_f32() * GRID))
+    }
+    r.p.paths.push(dlist.PathRef { verbs: from_to(v, r.p.pool.verbs.len()), pts: from_to(q, r.p.pool.pts.len()) })
+    count
+}
+priv fn from_to(from: u64, to: u64) -> dlist.Span { dlist.Span { at: from.to_u32(), len: (to - from).to_u32() } }
+@overflow(wrap)
+priv fn moved(x: i32, by: u32) -> i32 { x + ((by >> 1) ^ (0 - (by & 1))).to_i32() }
+
+priv fn Reader.one(mut r: Reader, data: [u8], sign: u8) -> u32 {
+    match sign {
+        'd' => r.reg(data, 1, false)
+        'D' => r.reg(data, 6, false)
+        'E' => r.reg(data, 2, false)
+        'r' | 'c' => r.reg(data, 1, true)
+        'm' => r.reg(data, 6, true)
+        'P' => r.path(data, false)
+        'p' => r.path(data, true)
+        _ => r.num(data, NUMS)
+    }
+}
+
+priv fn size_at(data: [u8], i: u64) -> u64 { std.bytes.load_u32_le(data, i * 4).to_u64() }
+priv fn head(data: [u8], i: u64) -> f32 { f32.from_bits(std.bytes.load_u32_le(data, i * 4)) }
+
+pub fn load(data: [u8]) -> Option<Program> {
+    if data.len < HEAD { return .None }
+    let r = Reader { at: [HEAD; 4], end: [HEAD; 4], word: 0, words: size_at(data, 2) / 4, bad: false, p: Program.new() }
+    for i in 0..4u64 {
+        if i > 0 { r.at[i] = r.end[i - 1] }
+        r.end[i] = r.at[i] + size_at(data, i + 1)
+    }
+    if r.end[3] > data.len { return .None }
+    r.p.width = head(data, 5)
+    r.p.height = head(data, 6)
+    if !(r.p.width > 0.0 && r.p.height > 0.0 && r.p.width < 1e6 && r.p.height < 1e6) { return .None }
+    r.ops(data)
+    r.clips(data)
+    let Reader { bad, p, .. } = move r
+    if bad { .None } else { .Some(p) }
+}
+
+priv fn Reader.ops(mut r: Reader, data: [u8]) {
+    let count = r.num(data, NUMS)
+    // Where each operation begins, and which of them still have to know how far they skip.
+    let (starts, skips): (Vec<u32>, Vec<(u32, u32)>) = ([], [])
+    for i in 0..count {
+        if r.bad || r.p.code.len() > MOST_WORDS { r.bad = true; return }
+        let op = r.byte(data)
+        let at = r.p.code.len()
+        starts.push(at.to_u32())
+        r.p.code.push(op)
+        if op == OUTLINE { r.outline(data) } else if op == WEIGH { r.weigh(data) } else {
+            let s = signs(op)
+            for k in 0..s.len() {
+                let sign = s.byte(k)
+                if sign != '(' { let x = r.one(data, sign); r.p.code.push(x); continue }
+                let n = r.num(data, NUMS)
+                for _ in 0..n { if r.bad { return }; for q in k + 1..s.len() - 1 { let x = r.one(data, s.byte(q)); r.p.code.push(x) } }
+                break
+            }
+        }
+        if op == SKIP { let n = r.p.code.len(); skips.push((n.to_u32() - 1, i + 1)) }
+        r.p.code[at] = op | (r.p.code.len() - at - 1).to_u32() << 8
+    }
+    starts.push(r.p.code.len().to_u32())
+    for (at, next) in skips {
+        let to = next.to_u64() + r.p.code[at].to_u64()
+        r.p.code[at] = starts[std.num.min(to, count.to_u64())] - starts[next]
+    }
+}
+
+priv fn Reader.outline(mut r: Reader, data: [u8]) {
+    let path = r.path(data, false)
+    let n = r.num(data, NUMS)
+    r.p.code.push(path)
+    r.p.code.push(n & 1)
+    for _ in 0..n >> 1 {
+        if r.bad { return }
+        let curve = r.byte(data)
+        r.p.code.push(curve)
+        for _ in 0..if curve == 0 { 3u32 } else { 6 } { let x = r.reg(data, 1, true); r.p.code.push(x) }
+    }
+}
+
+priv fn Reader.weigh(mut r: Reader, data: [u8]) {
+    let (count, n) = (r.num(data, NUMS), r.num(data, NUMS))
+    if count.to_u64() > MOST_WORDS || n.to_u64() > MOST_WORDS { r.bad = true; return }
+    let to = r.reg(data, count * 2, false)
+    r.p.code.push(to)
+    r.p.code.push(n)
+    for _ in 0..n { if r.bad { return }; let m = r.reg(data, 6, true); r.p.code.push(m) }
+    for _ in 0..count {
+        if r.bad { return }
+        let (x, y) = (r.reg(data, 1, true), r.reg(data, 1, true))
+        let (which, much) = (0u32, 0u32)
+        for k in 0..std.num.min(r.byte(data), 4) { which |= r.byte(data) << (k * 8); much |= r.byte(data) << (k * 8) }
+        for w in [x, y, which, much] { r.p.code.push(w) }
+    }
+}
+
+priv fn Reader.clips(mut r: Reader, data: [u8]) {
+    let eases = r.num(data, NUMS)
+    for _ in 0..eases {
+        if r.bad { return }
+        let way: Way = match r.byte(data) { 0 => .Curve, 1 => .Values, 2 => .SwingIn, 3 => .SwingOut, _ => .SwingBoth }
+        let (a, b, c, d) = (r.float(data), r.float(data), r.float(data), r.float(data))
+        r.p.eases.push(Ease { way, a, b, c, d })
+    }
+    for _ in 0..r.num(data, NUMS) {
+        if r.bad { return }
+        let (fps, start, end, speed) = (r.float(data), r.float(data), r.float(data), r.float(data))
+        let how = r.byte(data)
+        let count = r.num(data, NUMS)
+        let at = r.p.channels.len().to_u32()
+        let last: i32 = 0
+        for _ in 0..count {
+            if r.bad { return }
+            last = moved(last, r.num(data, NUMS))
+            if last < 0 || last.to_u64() >= r.p.regs.len() { r.bad = true; return }
+            let n = r.num(data, NUMS)
+            let from = r.p.keys.len().to_u32()
+            let t: f32 = 0.0
+            for _ in 0..n / 3 {
+                if r.bad { return }
+                t += r.num(data, NUMS).to_f32()
+                let ease = r.num(data, NUMS)
+                if ease >= eases + 2 { r.bad = true; return }
+                let value = r.next_word(data)
+                r.p.keys.push(Key { t, value, ease })
+            }
+            r.p.channels.push(Channel { reg: last.to_u32(), mix: n % 3, keys: Span { at: from, len: n / 3 } })
+        }
+        r.p.clips.push(Clip { fps: geom.clamp(fps, 0.01, 1000.0), start, end, speed, loops: match how & 3 { 0 => .Once, 1 => .Loop, _ => .PingPong }, steps: how & 4 != 0, channels: Span { at, len: count } })
+    }
+}

@@ -5,6 +5,7 @@ priv const USAGE: str = """
            rive_cli sheet FILE BOARD CLIP OUT.png SIDE  16 moments
            rive_cli frames FILE BOARD CLIP COUNT OUT WIDTH HEIGHT
            rive_cli list FILE BOARD CLIP                the program
+           rive_cli pack FILE BOARD CLIP OUT            the same as bytes
     """
 
 pub struct Failure { pub message: str }
@@ -52,6 +53,14 @@ priv fn run(argv: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Failure 
     if argv.len() < 4 { fail Failure { message: USAGE.clone() } }
     let f = open(argv[1])?
     let p = made(f, number(argv[2])?, number(argv[3])?)?
+    if command != "pack" {
+        let .Some(read) = prog.load(prog.write(p)) else { fail Failure { message: "what was written cannot be read" } }
+        p = move read
+    }
+    if command == "pack" && argv.len() == 5 {
+        try { std.sys.Fs.write(argv[4], prog.write(p))? } catch { std.sys.IoError { .. } => fail Failure { message: "cannot write" } }
+        return
+    }
     if command == "list" { return say(prog.show(p))? }
     if command == "sheet" && argv.len() == 6 { return sheet(p, argv[4], number(argv[5])?)? }
     if command == "frames" && argv.len() == 8 { return frames(p, number(argv[4])?, argv[5], number(argv[6])?, number(argv[7])?)? }
