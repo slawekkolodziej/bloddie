@@ -22,6 +22,17 @@ pub fn tn_load(data: [u8]) -> u64 {
     match move std.hot.try_box_new_shared_with_key<Box<Stage>>(Box.new(move s), STAGE) { .Ok(h) => h, .Err(_) => 0 }
 }
 
+/// For files that nobody has compiled, whose head says nothing: width, height, frames per second, first and last frame.
+@export("tn_info")
+pub fn tn_info(h: u64, mut out: [f32]) -> i32 {
+    with_stage(h) { mut s =>
+        if out.len() < 5 { return BAD_ARGUMENT }
+        let all = s.about()
+        for i in 0..5u64 { out[i] = all[i] }
+        0
+    }
+}
+
 @export("tn_unload")
 pub fn tn_unload(h: u64) {
     let .Claimed(ticket) = std.hot.try_box_ticket<Box<Stage>>(h, STAGE) else { return }

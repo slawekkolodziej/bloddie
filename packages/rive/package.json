@@ -1,0 +1,9 @@
+{
+  "name": "@bloddie/rive",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "An experiment: plays .riv files, compiled or as they are, with the page and the worker of the compiled animations",
+  "scripts": { "build": "node build.ts" },
+  "devDependencies": { "esbuild": "^0.28.2" }
+}

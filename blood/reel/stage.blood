@@ -30,11 +30,19 @@ pub struct Stage {
 /// The program that a file has: `rive` puts another function in the place of this one, which translates it.
 pub fn Stage.new(data: [u8]) -> Option<Stage> {
     let .Some(p) = move prog.load(data) else { return .None }
-    let c = if p.clips.is_empty() { (60.0f32, 0.0f32, 1.0f32) } else { (p.clips[0].fps * geom.max(p.clips[0].speed.abs(), 0.001), p.clips[0].start, p.clips[0].end) }
+    let c = times(p)
     .Some(Stage {
         clock: playback.Player.new(c.1, c.2, c.0), size: geom.vec2(p.width, p.height), width: 0, height: 0, mat: geom.IDENTITY, dirty: true, drawn: 0.0
         runner: prog.Runner.new(p), program: move p, list: dlist.List.new(), renderer: raster.Renderer.new(), surface: raster.Surface.new()
     })
+}
+
+pub fn Stage.about(s: Stage) -> [f32; 5] { let (fps, first, last) = times(s.program); [s.size.x, s.size.y, fps, first, last] }
+
+priv fn times(p: prog.Program) -> (f32, f32, f32) {
+    if p.clips.is_empty() { return (60.0, 0.0, 1.0) }
+    let c = p.clips[0]
+    (c.fps * geom.max(c.speed.abs(), 0.001), c.start, c.end)
 }
 
 pub fn Stage.view(mut s: Stage, width: u32, height: u32, fit: u32, ax: f32, ay: f32, unit: f32) -> bool {
