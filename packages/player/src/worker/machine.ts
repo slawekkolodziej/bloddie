@@ -323,7 +323,7 @@ export async function run(animation: Animation) {
   }
 
   // Meanwhile it can have got another one, or none.
-  if (animation.engine !== engine || animation.options.stateMachine !== stateMachine || animation.machine) return
+  if (!stateMachine || animation.engine !== engine || animation.options.stateMachine !== stateMachine || animation.machine) return
   const refuse = (error: string) => {
     animation.options.stateMachine = null
     complain(error)

@@ -106,6 +106,17 @@ test('inputs lead from state to state, and events tell', async ({ stand, page })
   await isAt(stand, 'left')
 })
 
+test('a machine that is stopped while it still loads never starts', async ({ stand, page }) => {
+  await put(page, lottie(pair()), { stateMachine: 'm' })
+  await page.evaluate(() => window.players[0]!.on('ready', () => window.players[0]!.stateMachineStop()))
+  await stand.waitFor('ready')
+  await expect.poll(() => stand.requests.filter((url) => /machine/.test(url)).length).toBeGreaterThan(0)
+  await page.waitForTimeout(400)
+  expect(await said(page)).toEqual([])
+  await page.evaluate(() => window.players[0]!.seek(60))
+  await isAt(stand, 'right')
+})
+
 test('inputs that are set at once wait for the machine', async ({ stand, page }) => {
   await put(page, lottie(pair()), { stateMachine: true })
   await page.evaluate(() => window.players[0]!.stateMachineSetInput('on', true))
