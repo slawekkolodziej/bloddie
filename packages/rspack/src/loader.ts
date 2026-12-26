@@ -3,16 +3,13 @@ import type { LoaderContext } from '@rspack/core'
 import type { Choices } from '../../core/src/choice.ts'
 import { imported } from '../../core/src/pages.ts'
 import { bringsEngine } from '../../core/src/scripts.ts'
-import { css } from '../../core/src/styles.ts'
+import { inject } from '../../core/src/styles.ts'
 import { rivRuntime, runtime } from '../../core/src/compiled.ts'
 import { APP, AUTO, strays } from './app.ts'
 import { nameOf } from './output.ts'
 
 /** Stands for a URL until it is code: how those start is only known in the browser. */
 const MARK = 'bloddie:url:'
-
-/** Not every project has a rule for stylesheets. */
-const style = `if(globalThis.document&&!document.getElementById('bloddie-still')){const s=document.createElement('style');s.id='bloddie-still';s.textContent=${JSON.stringify(css)};document.head.prepend(s)}`
 
 export default async function (this: LoaderContext<{ choices: Choices; element: string }>) {
   const done = this.async()
@@ -27,7 +24,7 @@ export default async function (this: LoaderContext<{ choices: Choices; element: 
     const code = JSON.stringify(all).replace(/bloddie:url:([^"\\]*)\\"/g, '"+__webpack_public_path__+"$1')
     const player = riv ? rivRuntime('').page + APP : auto ? runtime('').page + AUTO : backend ? runtime('').page + APP : bringsEngine(this.resourcePath + this.resourceQuery) && this.getOptions().element
     const watched = auto && this.mode !== 'production'
-    done(null, `${player ? `import ${JSON.stringify(player)}\n` : ''}${all.still ? style + '\n' : ''}${watched ? `import { imported } from ${JSON.stringify(strays)}\nconst it = ${code}\nif (globalThis.document) imported(it.src)\nexport default it` : `export default ${code}`}`)
+    done(null, `${player ? `import ${JSON.stringify(player)}\n` : ''}${all.still ? inject + '\n' : ''}${watched ? `import { imported } from ${JSON.stringify(strays)}\nconst it = ${code}\nif (globalThis.document) imported(it.src)\nexport default it` : `export default ${code}`}`)
   } catch (error) {
     done(error as Error)
   }

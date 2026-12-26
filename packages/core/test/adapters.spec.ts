@@ -1,5 +1,6 @@
 /** The same for all adapters, so that none of them can go its own way. */
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { readdirSync, readFileSync, watch as watchFolder, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import sharp from 'sharp'
@@ -10,11 +11,20 @@ import { follow, kinds, look, middle, watch } from './page.ts'
 import { drip, serve } from './serve.ts'
 import type { Made } from './setup.ts'
 
-const names = ['vite', 'rspack', 'webpack', 'webpack-html', 'rsbuild', 'astro'].filter((name) => !process.env.ONLY || process.env.ONLY.split(',').includes(name))
+const names = ['vite', 'rspack', 'webpack', 'webpack-html', 'rsbuild', 'esbuild', 'bun', 'astro'].filter((name) => !process.env.ONLY || process.env.ONLY.split(',').includes(name))
 /** Those whose development server knows all scripts of a page, and so chooses as the build does. */
-const whole = ['vite', 'rspack', 'webpack', 'webpack-html', 'rsbuild']
+const whole = ['vite', 'rspack', 'webpack', 'webpack-html', 'rsbuild', 'esbuild']
 const made = (name: string) => (JSON.parse(process.env.BLODDIE_MADE!) as Record<string, Made>)[name]!
 const path = (name: string, page: string) => (name === 'astro' ? page : `${page}.html`)
+
+function canWatch() {
+  try {
+    watchFolder(tmpdir()).close()
+    return true
+  } catch {
+    return false
+  }
+}
 
 for (const name of names) {
   for (const mode of ['build', 'dev'] as const) {
@@ -28,7 +38,12 @@ for (const name of names) {
           const { wrong, wasm } = watch(page)
           await open(page, which)
           if (which === 'far') await page.locator('#door').scrollIntoViewIfNeeded()
-          const expected = items.filter(({ becomes }) => name !== 'astro' || becomes !== 'nothing').map(({ file, becomes, attributes }) => [attributes.id, chooses || becomes === attributes.render ? becomes : /riv$/.test(file) ? 'riv' : 'engine'])
+          const expected = items.filter(({ becomes }) => !['astro', 'esbuild'].includes(name) || becomes !== 'nothing').map(({ file, becomes, attributes }) => {
+            const riv = /riv$/.test(file)
+            // Imports of .riv files are for their own player, and esbuild has nothing but imports.
+            if (name === 'esbuild' && riv && becomes === 'compiled') return [attributes.id, 'riv']
+            return [attributes.id, chooses || becomes === attributes.render || becomes === 'nothing' ? becomes : riv ? 'riv' : 'engine']
+          })
           await expect.poll(() => kinds(page)).toEqual(expected)
           if (expected.every(([, kind]) => kind === 'css')) {
             await page.waitForTimeout(300)
@@ -66,6 +81,14 @@ for (const name of names) {
         expect(wrong).toEqual([])
       })
 
+      test('what optimize() gives plays next to imports, with one player', async ({ page }) => {
+        const { wrong } = watch(page)
+        page.on('console', (message) => /player/.test(message.text()) && wrong.push(message.text()))
+        await open(page, 'optimized')
+        await expect.poll(() => kinds(page)).toEqual([['line', chooses ? 'compiled' : 'engine'], ['door', 'riv'], ['compiled', 'compiled'], ['engine', 'engine']])
+        expect(wrong).toEqual([])
+      })
+
       test('compiled imports, those of chunks that load later and tags share one player', async ({ page }) => {
         const { wrong, wasm, asked } = watch(page)
         await open(page, 'late')
@@ -77,12 +100,12 @@ for (const name of names) {
         await expect.poll(() => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('bloddie-player>img')].map((it) => it.style.visibility))).toEqual(['hidden', 'hidden', 'hidden'])
         expect(new Set(wasm()).size).toBe(1)
         if (mode === 'build') {
-          // In Astro what other pages have counts, too, and one has a blur: it chooses before pages are finished.
-          const file = new URL(`../dist/compiled/${name === 'astro' ? 'all' : 'drawings'}.wasm`, import.meta.url)
+          // In Astro what other pages have counts, too, and one has a blur: it chooses before pages are finished. For esbuild all of them are one app.
+          const file = new URL(`../dist/compiled/${['astro', 'esbuild'].includes(name) ? 'all' : 'drawings'}.wasm`, import.meta.url)
           expect((await (await page.request.get(wasm()[0]!)).body()).equals(readFileSync(file))).toBe(true)
           const scripts = await Promise.all([...new Set(asked)].filter((url) => /\.js$/.test(url)).map(async (url) => (await page.request.get(url)).text()))
           // Rspack and webpack have no way to give a script of the page to its tags.
-          const players = ['vite', 'astro'].includes(name) ? 1 : 2
+          const players = ['vite', 'esbuild', 'bun', 'astro'].includes(name) ? 1 : 2
           expect(scripts.filter((script) => script.includes(TWO)).length).toBe(players)
           // Nor does a component bring that of the engine.
           expect(scripts.join('').split('observedAttributes').length - 1).toBe(players)
@@ -200,6 +223,7 @@ for (const name of names) {
 
     // In this order: the worker, the wasm, the animation, and for the engine a module for its blur.
     for (const [which, kind, files] of [['priority', 'engine', 4], ['urgent', 'compiled', 3]] as const) test(`${which} starts the downloads in the head, under the names that the player asks for`, async ({ page }) => {
+      test.skip(name === 'esbuild', 'it knows no HTML')
       const { asked, wrong } = watch(page)
       await page.goto(made(name).build + path(name, which))
       await expect.poll(() => kinds(page)).toEqual([['first', kind]])
@@ -225,12 +249,12 @@ for (const name of names) {
         const folder = new URL(from, import.meta.url)
         return readdirSync(folder).filter((file) => file.endsWith('.wasm')).map((file) => [readFileSync(new URL(file, folder)).toString('base64'), (/compiled|riv/.exec(from)?.[0].concat('/') ?? '') + file] as const)
       }))
-      // All of the engine, and of the others only what a page here needs.
+      // All of the engine, and of the others only what a page here needs. The one with slots is for what `optimize()` gives.
       expect(wasm.map((file) => names.get(readFileSync(join(made(name).folder, file)).toString('base64'))).sort()).toEqual([
-        'compiled/all.wasm', 'compiled/clock.wasm', 'compiled/drawings.wasm', 'compiled/images.wasm', 'compiled/lines.wasm', 'compiled/shapes.wasm',
-        'engine.wasm', 'expr.wasm', 'fx.wasm', 'images.wasm', 'machine.wasm', 'rare.wasm', 'riv/acts-shapes.wasm', 'riv/acts-sheet.wasm', 'shapes.wasm', 'sound.wasm', 'text.wasm', 'warp.wasm', 'zip.wasm',
+        'compiled/all-slots.wasm', 'compiled/all.wasm', ...(name === 'esbuild' ? [] : ['compiled/clock.wasm', 'compiled/drawings.wasm', 'compiled/images.wasm', 'compiled/lines.wasm', 'compiled/shapes.wasm']),
+        'engine.wasm', 'expr.wasm', 'fx.wasm', 'images.wasm', 'machine.wasm', 'rare.wasm', 'riv/acts-shapes.wasm', ...(name === 'esbuild' ? [] : ['riv/acts-sheet.wasm']), 'shapes.wasm', 'sound.wasm', 'text.wasm', 'warp.wasm', 'zip.wasm',
       ])
-      for (const file of all.filter((file) => /\.(wasm|js|json|bin)$/.test(file))) expect(file).toMatch(/[-.\/\w]*[\w-]{8,}/)
+      for (const file of all.filter((file) => /\.(wasm|js|json|bin)$/.test(file) && !(name === 'esbuild' && file.replace('.js', '') in cases))) expect(file).toMatch(/[-.\/\w]*[\w-]{8,}/)
       const scripts = all.filter((file) => file.endsWith('.js')).map((file) => readFileSync(join(made(name).folder, file), 'utf8'))
       expect(scripts.filter((script) => script.includes('AGFzbQ') || script.includes('data:text/javascript'))).toEqual([])
       // Without our plugin, Vite would inline them if they were smaller.
@@ -265,9 +289,12 @@ for (const name of names) {
       const host = await serve(folder)
       const { wrong, wasm } = watch(page)
       await page.goto(host.url + path(name, 'page'))
-      const expected = ids.map((id) => [id, id === 'door' ? 'riv' : becomes])
+      // Next to a player for everything only the files that it asks for tell more.
+      const both = ids.includes('optimized')
+      const expected = ids.map((id) => [id, id === 'door' ? 'riv' : both && id === 'line' ? 'engine' : becomes])
       await expect.poll(() => kinds(page)).toEqual(expected)
-      if (becomes === 'compiled') expect(new Set(wasm()).size).toBe(ids.includes('door') ? 2 : 1)
+      if (both) expect(wasm().filter((url) => /engine/.test(url))).toEqual([])
+      else if (becomes === 'compiled') expect(new Set(wasm()).size).toBe(ids.includes('door') ? 2 : 1)
       await expect(page.locator('div:has(>#line)')).toHaveAttribute('title', 'true')
       if (ids.includes('door')) {
         // As a server writes it: the element is there before its player.
@@ -292,9 +319,11 @@ for (const name of names) {
         const { url, close } = await adapters[name]!({ page: stray(more) }, `stray-${name}-${i}`).dev()
         try {
           await page.goto(url + path(name, 'page'))
-          await expect.poll(() => kinds(page), { timeout: 20_000 }).toEqual([['stray', 'engine']])
+          // esbuild knows no development, so there it is as in every build.
+          const same = name === 'esbuild' && !more
+          await expect.poll(() => kinds(page), { timeout: 20_000 }).toEqual([['stray', same ? 'nothing' : 'engine']])
           await page.waitForTimeout(1500)
-          const told = [expect.stringMatching(/^bloddie: \S*later plays in development, but may not play in a build\. .* add this line to your app: import 'bloddie\/element'$/)]
+          const told = [same ? expect.stringMatching(/This player only plays compiled files, so it can't play a new src/) : expect.stringMatching(/^bloddie: \S*later plays in development, but may not play in a build\. .* add this line to your app: import 'bloddie\/element'$/)]
           expect(wrong).toEqual(more ? [] : told)
         } finally {
           await page.close()
@@ -339,6 +368,7 @@ for (const name of names) {
 
     test('an edited animation shows without a reload by hand', async ({ page, browserName }) => {
       test.skip(browserName !== 'chromium', 'Playwright\'s Firefox does not survive the socket')
+      test.skip(name === 'bun' && !canWatch(), 'Bun cannot poll, and this machine has no watchers for files left')
       test.skip(name === 'webpack-html', 'webpack-dev-server cannot build HTML entries, with or without the plugin')
       test.setTimeout(60_000)
       // As their own commands say. A build in the same process has left another.
@@ -358,9 +388,11 @@ for (const name of names) {
         // Not in the moment in which the server has read it.
         await page.waitForTimeout(1500)
         edit('line')
-        await expect.poll(shown, { timeout: 15_000 }).toEqual([css, '160', '160'])
+        // Bun does not make its HTML again until that is edited.
+        await expect.poll(shown, { timeout: 15_000 }).toEqual([css, name === 'bun' ? '200' : '160', '160'])
         await expect.poll(() => kinds(page)).toEqual(all)
         expect(before).toEqual(['200', '200'])
+        if (name === 'bun') return
         await page.waitForTimeout(1500)
         edit('orbit')
         await expect.poll(async () => (await shown())[0] ?? css, { timeout: 15_000 }).not.toBe(css)
@@ -374,6 +406,7 @@ for (const name of names) {
 
     test('in development, an import that cannot be CSS is an error in its module, and the rest plays', async ({ page, browserName }) => {
       test.skip(browserName !== 'chromium' || name === 'webpack-html', 'as above')
+      test.skip(['esbuild', 'bun'].includes(name), 'there the whole build fails, or the page')
       test.setTimeout(60_000)
       process.env.NODE_ENV = 'development'
       const server = await adapters[name]!({ page: halfBroken }, `half-${name}`).dev(true)
@@ -393,16 +426,27 @@ for (const name of names) {
       test.skip(browserName !== 'chromium', 'needs no browser')
       test.setTimeout(60_000)
       for (const [i, [what, [it, says]]] of Object.entries(broken).entries()) {
+        if (name === 'esbuild' && it.items.length) continue
         const failed = await adapters[name]!({ index: it }, `broken-${name}-${i}`).build().then(() => 'it was built', (error: Error) => `${error.message}`)
         expect(failed.replace(/\s+/g, ' '), what).toMatch(says)
       }
     })
 
     test('the report says why something is not CSS', async () => {
-      const { said } = made(name)
+      // Bun packs a little better.
+      const said = made(name).said.replace('raster, 0.9 KB -> 0.8 KB', 'raster, 0.9 KB -> 0.9 KB')
       const lines = said.replaceAll('src/pages/_parts/', '').split('\n').filter((line) => /(CSS|engine|raster|canvas), /.test(line)).map((line) => line.replace(/^.*?(\w+\.json)/, '$1').replace(/(\.html)[:\d]+/, '$1'))
       const tags = [...new Set(lines)].filter((line) => !/import|\.riv|^(photo|beside|album|poster)/.test(line)).sort()
       const other = 'orbit.json: engine, 0.7 KB, still 0.6 KB; not compiled: orbit.json on the same page needs the engine: you asked for engine; not CSS: '
+      // Without tags, the import says it all.
+      if (name === 'esbuild') return expect(tags).toEqual([
+        'blur.json: compiled for raster, 0.9 KB -> 0.9 KB, still 1.5 KB; not CSS: you asked for raster',
+        'line.json: compiled for canvas, 0.4 KB -> 0.2 KB, still 0.2 KB; not CSS: you asked for canvas',
+        'line.json: compiled for raster, 0.4 KB -> 0.2 KB, still 0.2 KB; not CSS: you asked for raster',
+        'orbit.json: CSS, 0.7 KB -> 1.2 KB in the page, 5 elements, no player',
+        'orbit.json: CSS, 0.7 KB -> 1.7 KB in the page, 5 elements, no player',
+        'orbit.json: compiled for raster, 0.7 KB -> 0.5 KB, still 0.6 KB; not CSS: you asked for raster',
+      ])
       expect(tags).toEqual([
         'blur.json: compiled for raster, 0.9 KB -> 0.9 KB, still 1.5 KB; not CSS: you asked for raster',
         'blur.json: engine, 0.9 KB, still 1.5 KB; not CSS: you asked for engine',

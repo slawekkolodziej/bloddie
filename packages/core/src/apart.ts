@@ -1,8 +1,9 @@
 /** `convert` in threads of their own, so that no file can stop a build or a development server: not for long, and not for good. */
 import { availableParallelism } from 'node:os'
+import { join } from 'node:path'
 import { Worker } from 'node:worker_threads'
-import { compiler, type Converted, type ConvertOptions, type Step } from './convert.ts'
-import { isRiv, rivCompiler } from './riv.ts'
+import { compiler, here } from './compiler.ts'
+import type { Converted, ConvertOptions, Step } from './convert.ts'
 
 /** The slowest file of the corpus takes half of that. A slow machine gets some room, and an endless loop an end. */
 const MOST_MS = 60_000
@@ -18,14 +19,15 @@ let busy = 0
 const waiting: (() => void)[] = []
 
 function start() {
-  const worker = new Worker(new URL('../dist/worker.js', import.meta.url), { workerData: compiler(), execArgv: [], stdin: false })
+  const options = { workerData: { precompile: compiler() }, execArgv: [], stdin: false }
+  const worker = typeof __webpack_require__ === 'function' ? new Worker(join(here, '../dist/worker.js'), options) : new Worker(new URL('../dist/worker.js', import.meta.url), options)
   // Nothing waits for one that has nothing to do.
   worker.unref()
   return worker
 }
 
-/** As `convertHere`, but it also fails after a minute, or if it takes more memory than there is. */
-export async function convert(source: Uint8Array, { load, paint, ...options }: ConvertOptions = {}, most = MOST_MS): Promise<Converted> {
+/** As `convertHere`, but it also fails after a minute, or if it takes more memory than there is. `riv`: the compiler for .riv files, if it is one. */
+export async function convert(source: Uint8Array, { load, paint, ...options }: ConvertOptions = {}, most = MOST_MS, riv?: WebAssembly.Module): Promise<Converted> {
   if (busy >= MOST_THREADS) await new Promise<void>((go) => waiting.push(go))
   else busy++
   const worker = idle.pop() ?? start()
@@ -46,7 +48,7 @@ export async function convert(source: Uint8Array, { load, paint, ...options }: C
         else reject(new Error(reply.problem))
       })
       worker.ref()
-      worker.postMessage({ source, options, loads: !!load, paints: !!paint, ...(isRiv(source) && { riv: rivCompiler() }) } satisfies Job)
+      worker.postMessage({ source, options, loads: !!load, paints: !!paint, ...(riv && { riv }) } satisfies Job)
     })
   } finally {
     clearTimeout(timer)

@@ -24,7 +24,7 @@ export async function middle(page: Page, what: string) {
 
 /** What became of each animation. What imports bring keeps the name of its file, so there the player tells. */
 export const kinds = (page: Page) =>
-  page.evaluate(() => [...document.querySelectorAll('bloddie-player')].map((it) => [it.id, it.hasAttribute('data-css') ? (it.getAnimations({ subtree: true }).length ? 'css' : 'still') : !it.player?.info ? 'nothing' : /\.rivb$|^data:application\/x-rivb/.test(it.getAttribute('src')!) ? 'riv' : /\.bin$|^data:/.test(it.getAttribute('src')!) || (customElements.get('bloddie-player') as { compiled?: boolean }).compiled ? 'compiled' : 'engine']))
+  page.evaluate(() => [...document.querySelectorAll('bloddie-player')].map((it) => [it.id, it.hasAttribute('data-css') ? (it.getAnimations({ subtree: true }).length ? 'css' : 'still') : !it.player?.info ? 'nothing' : /\.rivb$|^data:application\/x-rivb/.test(it.getAttribute('src')!) ? 'riv' : /\.bin$|^data:application\/octet-stream/.test(it.getAttribute('src')!) || (customElements.get('bloddie-player') as { compiled?: unknown }).compiled === true ? 'compiled' : 'engine']))
 
 /**
  * Which image of the album is on the canvas, again and again since the first one: `-1` for none, or for another. It is the

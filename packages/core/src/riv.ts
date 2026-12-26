@@ -1,6 +1,5 @@
 /** What a .riv file can become: a picture, elements that CSS moves, a file for packages/tiny, or a program for packages/rive. The counterpart of `convertHere`, which knows Lottie files. */
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
 import type { ConvertOptions, Converted, Film } from './convert.ts'
 
 /** Those of blood/rive_compile. */
@@ -18,13 +17,6 @@ interface Exports {
   rc_out(h: bigint, ptr: number, len: number): number
 }
 
-/** The first letters of each. */
-export const isRiv = (source: Uint8Array) => source[0] === 0x52 && source[1] === 0x49 && source[2] === 0x56 && source[3] === 0x45
-
-let compiler: WebAssembly.Module | undefined
-/** Read only once there is such a file. */
-export const rivCompiler = () => (compiler ??= new WebAssembly.Module(readFileSync(new URL('../dist/rive-compile.wasm', import.meta.url))))
-
 const problems: Record<string, string> = { '-2': 'it is not a .riv file', '-4': 'it is too large', '-7': 'it uses a newer version of the .riv format' }
 
 /** What is in a file besides its streams, behind a line that says how often it has what. */
@@ -34,7 +26,7 @@ function filmIn(all: Uint8Array, more: object): Film {
   return { data: Buffer.concat([all.subarray(start), Buffer.from(Object.keys(more).length ? JSON.stringify(more) : '')]), facts }
 }
 
-export function convertRiv(source: Uint8Array, { still: moment, elements: segment, film: wanted, machine }: ConvertOptions, module = rivCompiler()): Converted {
+export function convertRiv(source: Uint8Array, { still: moment, elements: segment, film: wanted, machine }: ConvertOptions, module: WebAssembly.Module): Converted {
   const x = new WebAssembly.Instance(module).exports as unknown as Exports
   const put = (data: Uint8Array): [ptr: number, len: number] => {
     const ptr = x.blood_alloc(data.length || 1, 16) >>> 0

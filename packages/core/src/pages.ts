@@ -12,8 +12,9 @@ import type { Whole } from './beside.ts'
 import { moduleUrls } from '../../player/src/worker/modules.ts'
 import { hurry, isRestful } from './early.ts'
 import { attributesOf, isLocal, isRivFile, SRC, TAG } from './attributes.ts'
-import { SOUND, writtenFor } from './auto.ts'
+import { writtenFor } from './auto.ts'
 import { FIXED, SILENT, type Choices } from './choice.ts'
+import { SOUND } from './css.ts'
 import { textIn, type FontUse } from './fonts.ts'
 
 /** Adds a file to the output and tells its URL. */
@@ -92,12 +93,13 @@ const RIV = /\sdata-riv="([\w-]+)(\/near)?"/
 /** By which packages/rive knows them. */
 export const RIVB = 'rivb'
 /**
- * What the players in a page are, also those that `markup()` has written on a server. Scripts tell more about `known` ones than their text.
+ * What the players in a page are, where those of `optimize()` may be any, also those that `markup()` has written on a server. Scripts tell more about `known` ones than their text.
  * A .riv file that the build does not know is for `bloddie/riv`.
  */
 const players = (html: string, known?: Known) =>
   ((known ? html.replace(/(<script\b[^>]*>)[^]*?<\/script>/gi, '$1') : html).match(/<bloddie-player\b[^>]*/g) ?? []).map((tag) =>
     /\sdata-css(?![\w-])/.test(tag) ? 'css'
+    : /\sdata-optimized\b/.test(tag) ? 'engine'
     : RIV.test(tag) || /\ssrc="?([^"\s]*\.rivb?|data:application\/x-rivb)\b/.test(tag) ? 'riv'
     : known?.(attributesOf(tag).src ?? '') ? 'known'
     : COMPILED.test(tag) || /\ssrc="?([^"\s]*\.bin|data:application\/octet-stream)\b/.test(tag) ? 'compiled' : 'engine')
@@ -349,7 +351,7 @@ export async function fill(html: string, page: Page, choices: Choices) {
 
 /** Early, so that every style of the page wins, but the charset has to be within the first kilobyte. */
 export function intoHead(html: string, what: string) {
-  const place = [/<meta\s+charset[^>]*>/i, /<head[^>]*>/i, /<html[^>]*>/i, /^/].find((place) => place.test(html))!
+  const place = [/<meta\s+charset[^>]*>/i, /<head[^>]*>/i, /<html[^>]*>/i, /<!doctype[^>]*>/i, /^/].find((place) => place.test(html))!
   return html.replace(place, (before) => before + what)
 }
 

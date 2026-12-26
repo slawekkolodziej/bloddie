@@ -329,7 +329,7 @@ import line from './anim/line.json?bloddie'
     await tab.goto(`${url}/both`)
     await expect.poll(async () => (await kinds(tab)).map(([, kind]) => kind).sort()).toEqual([expect.stringMatching(/compiled|engine/), 'nothing'])
     await expect.poll(() => wrong.join()).toContain('this one has compiled animations and others that need the engine')
-    expect(await tab.evaluate(() => [...document.querySelectorAll<HTMLElement>('bloddie-player>img')].map((it) => it.style.visibility).sort())).toEqual(['', 'hidden'])
+    await expect.poll(() => tab.evaluate(() => [...document.querySelectorAll<HTMLElement>('bloddie-player>img')].map((it) => it.style.visibility).sort())).toEqual(['', 'hidden'])
   })
 })
 
@@ -342,4 +342,60 @@ test('with a Content-Security-Policy of Astro everything plays, with a player', 
   await expect.poll(() => kinds(tab)).toEqual([['orbit', 'compiled']])
   expect(wrong).toEqual([])
   host.close()
+})
+
+/** A page whose files come from somewhere else. The first has an image that is not there, so that it needs the engine. */
+const LATE = `import { optimize } from 'bloddie/optimize'
+import { readFileSync } from 'node:fs'
+const how = { autoplay: true, loop: true }
+const source = readFileSync(process.env.LATE_FILE!)
+const lacking = JSON.parse(source.toString())
+lacking.assets = [...(lacking.assets ?? []), { id: 'gone', w: 1, h: 1, u: '', p: 'gone.png' }]
+lacking.layers.push({ ty: 2, refId: 'gone', ip: 0, op: 999, st: 0, ks: {} })
+const engine = await optimize(Buffer.from(JSON.stringify(lacking)))
+const compiled = await optimize(source)
+const css = await optimize(source, { attributes: how })`
+const LATE_BODY = `<Bloddie id="engine" src={engine} ${play} /><Bloddie id="compiled" src={compiled} ${play} /><Bloddie id="css" src={css} ${play} />`
+
+test('what optimize() gives plays on pages made on demand and before, next to imports, with one player', async ({ page: tab }) => {
+  process.env.LATE_FILE = join(import.meta.dirname, '../example/src/orbit.json')
+  const imports = `import line from '../anim/line.json?bloddie'\nimport poster from '../anim/poster.json?bloddie&render=raster'\n`
+  const others = `<Bloddie id="line" src={line} ${play} /><Bloddie id="poster" src={poster} ${play} />`
+  const { root } = await built('optimized', {
+    late: page(`export const prerender = false\n${LATE}`, LATE_BODY),
+    // Those that a build knows come first, and bring their player first.
+    mixed: page(`${imports}export const prerender = false\n${LATE}`, others + LATE_BODY),
+    before: page(`${imports}${LATE}`, others + LATE_BODY),
+    css: page(`export const prerender = false\n${LATE}`, `<Bloddie id="css" src={css} ${play} />`),
+  }, { adapter: node({ mode: 'standalone' }) })
+  await running(root, async (url) => {
+    for (const [name, ids] of [['late', ['engine', 'compiled']], ['mixed', ['engine', 'compiled', 'line', 'poster']], ['before', ['engine', 'compiled', 'line', 'poster']], ['css', []]] as const) {
+      const html = await (await fetch(`${url}/${name}`)).text()
+      if (name === 'late') expect(html).toMatch(/<bloddie-player src="data:[^>]*id="compiled"[^>]*><style>[^<]*<\/style><img data-still/)
+      const wrong: string[] = []
+      const hear = (message: { type(): string; text(): string; location(): { url: string } }) => message.type() === 'error' && !/gone\.png|favicon/.test(message.location().url + message.text()) && wrong.push(message.text())
+      tab.on('console', hear)
+      await tab.goto(`${url}/${name}`)
+      for (const id of ids) await tab.locator(`#${id}`).evaluate((it: any) => customElements.whenDefined('bloddie-player').then(() => new Promise((done) => { const seen = new Set(); it.scrollIntoView(); it.player.on('frame', (frame: number) => seen.add(frame).size > 3 && done(true)) })))
+      if (name !== 'before') expect(await tab.locator('#css').evaluate((it) => it.getAnimations({ subtree: true }).length), name).toBeGreaterThan(0)
+      expect(wrong, name).toEqual([])
+      if (name === 'css') expect(await tab.evaluate(() => performance.getEntriesByType('resource').filter(({ name }) => /\.(js|wasm)$/.test(name)).length)).toBe(0)
+      tab.off('console', hear)
+    }
+  })
+})
+
+test('results that were stored before play next to imports, when the page brings the player for both first', async ({ page: tab }) => {
+  const { optimize } = await import('bloddie/optimize')
+  const stored = await optimize(readFileSync(join(import.meta.dirname, '../example/src/orbit.json')))
+  const { root } = await built('stored', {
+    index: page(`import line from '../anim/line.json?bloddie'\nexport const prerender = false\nconst stored = ${JSON.stringify(stored)}`, `<script>import 'bloddie/optimized'</script><Bloddie id="line" src={line} ${play} /><Bloddie id="stored" src={stored} ${play} />`),
+  }, { adapter: node({ mode: 'standalone' }) })
+  await running(root, async (url) => {
+    const wrong: string[] = []
+    tab.on('console', (message) => message.type() === 'error' && !/favicon/.test(message.location().url) && wrong.push(message.text()))
+    await tab.goto(url)
+    for (const id of ['line', 'stored']) await tab.locator(`#${id}`).evaluate((it: any) => customElements.whenDefined('bloddie-player').then(() => new Promise((done) => { const seen = new Set(); it.scrollIntoView(); it.player.on('frame', (frame: number) => seen.add(frame).size > 3 && done(true)) })))
+    expect(wrong).toEqual([])
+  })
 })

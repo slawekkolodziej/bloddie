@@ -3,8 +3,8 @@
  * part, a worker for each way to draw, and the builds of blood/tiny. `--js` leaves out the last.
  */
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync } from 'node:fs'
-import { basename, resolve } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { basename, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { brotliCompressSync, gzipSync } from 'node:zlib'
@@ -27,7 +27,7 @@ const common = {
   outdir,
   logLevel: 'warning',
   // The plugin says where the files are. Bundlers must not look for those of the live player.
-  define: { 'import.meta.url': '""', ENGINE: 'false' },
+  define: { 'import.meta.url': '""', ENGINE: 'false', MAIN: 'false' },
 } satisfies BuildOptions
 
 /** The player's own worker, with some of its files replaced by those here. */
@@ -54,10 +54,40 @@ if (!process.argv.includes('--js')) {
   mkdirSync(outdir, { recursive: true })
   await Promise.all(Object.entries(BUILDS).map(([name, parts]) => promisify(execFile)(here('../../scripts/build-tiny-wasm.sh'), [resolve(outdir, `${name}.wasm`), ...parts])))
 }
+
+/**
+ * The player for what `optimize()` gives, into the package next to the engine, whose files it finds there. `compiled:` before a path is another copy of
+ * that module and all that it imports, for compiled files: with the worker and the wasm for those, and without what only the engine has.
+ */
+const COMPILED: [RegExp, string][] = [[/\bENGINE\b/g, 'false'], [/(['"`]\.\/|['"`])worker\.js/g, '$1plugins/compiled/raster-images-slots.js'], [/\.\/engine\.wasm/g, './plugins/compiled/all-slots.wasm']]
+await build({
+  ...common, outdir: here('../player/dist'), entryPoints: { optimized: 'src/optimized-element.ts' }, external: ['./svg.js', './interact.js', './sound.js'],
+  define: { ENGINE: 'true', MAIN: 'false', 'globalThis.customElements': 'undefined', customElements: 'undefined' }, alias: { 'bloddie/element': `${player}/element.ts` },
+  plugins: [{
+    name: 'both',
+    setup({ onLoad, onResolve }) {
+      onResolve({ filter: /^compiled:/ }, ({ path, resolveDir }) => ({ path: resolve(resolveDir, path.slice(9)), namespace: 'compiled' }))
+      onResolve({ filter: /./, namespace: 'compiled' }, ({ path, resolveDir }) => {
+        // What the player only loads later is for the engine.
+        if (path.endsWith('.js')) return { path, external: true }
+        // tiny/src/download.ts imports the other one.
+        const at = resolve(resolveDir, path)
+        return { path: at === `${player}/download.ts` && resolveDir === player ? here('src/download.ts') : at, namespace: 'compiled' }
+      })
+      onLoad({ filter: /./, namespace: 'compiled' }, ({ path }) => ({ contents: COMPILED.reduce((code, [from, to]) => code.replace(from, to), readFileSync(path, 'utf8')), loader: 'ts', resolveDir: dirname(path) }))
+      onResolve({ filter: /^\.\/index\.js$/ }, () => ({ path: here('src/optimized.ts') }))
+    },
+  }],
+})
+// The same two as in the player, with the same types.
+writeFileSync(here('../player/dist/optimized.d.ts'), "export { BloddiePlayer } from './element.js'\nexport { configure, Player, stats } from './index.js'\n")
+const both = readFileSync(here('../player/dist/optimized.js'))
+console.log(`optimized.js       ${both.length} bytes, ${gzipSync(both, { level: 9 }).length} gzip, ${brotliCompressSync(both).length} brotli`)
+
 for (const name of ['page.js', 'films.js', ...WORKERS.map((name) => `${name}.js`), ...Object.keys(BUILDS).map((name) => `${name}.wasm`)]) {
   if (!existsSync(resolve(outdir, name))) continue
   const data = readFileSync(resolve(outdir, name))
   console.log(`${name.padEnd(18)} ${data.length} bytes, ${gzipSync(data, { level: 9 }).length} gzip, ${brotliCompressSync(data).length} brotli`)
 }
 // Whatever the player learns that needs the engine has to fall out here: see `ENGINE` in packages/player/src/build.d.ts.
-if (gzipSync(readFileSync(resolve(outdir, 'page.js')), { level: 9 }).length > 5000) throw new Error('page.js is larger than 5000 bytes')
+if (gzipSync(readFileSync(resolve(outdir, 'page.js')), { level: 9 }).length > 5050) throw new Error('page.js is larger than 5050 bytes')

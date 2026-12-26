@@ -1,10 +1,9 @@
 /** What a Lottie file can become without the engine: a picture, elements that CSS moves, or a file for packages/tiny. Knows nothing about bundlers. */
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
 import type { Elements } from './elements.ts'
 import type { Named } from '../../tiny/parts.ts'
 import { lettered, type Lettered } from './letters.ts'
-import { letter, type FontFile, type FontUse } from './fonts.ts'
+import { letter, type FontFile, type FontUse } from './letter.ts'
 
 /** Those of blood/precompile. */
 export interface Exports {
@@ -41,6 +40,10 @@ export interface Exports {
 export interface ConvertOptions {
   /** Font files to choose from for text without outlines; see fonts.ts. */
   fonts?: FontFile[]
+  /** Reads those. */
+  read?: (path: string) => Uint8Array
+  /** Megabytes that the compiler may take. A file that needs more fails. */
+  most?: number
   /** Finds the images and fonts that the file only refers to. */
   load?: (path: string) => Promise<Uint8Array | undefined> | Uint8Array | undefined
   /** Makes a copy of an image with other colors, for effects on it. Without it such a file is not compiled. */
@@ -56,6 +59,8 @@ export interface ConvertOptions {
   film?: boolean | 'listing'
   /** Colors in slots can change in that file. */
   slots?: boolean
+  /** A number that the file has to have for a player to take it, see `FORMAT` in packages/tiny/format.ts. Files of a build come with their player. */
+  format?: number
   /** The theme that everything has, if not the one that the file starts with. */
   theme?: string
   /** For a .riv file: the state machine with this name instead of the one that it begins with, or none. */
@@ -141,12 +146,14 @@ export interface Converted {
 
 const problems: Record<string, string> = { '-2': 'it is not a Lottie file', '-4': 'it is too large or too deeply nested' }
 
-let precompile: WebAssembly.Module | undefined
-export const compiler = () => (precompile ??= new WebAssembly.Module(readFileSync(new URL('../dist/precompile.wasm', import.meta.url))))
+/** More than any file of the corpus needs. Without a limit a build could take all of the memory, and be killed. */
+const MOST = 2048
+const PAGES = 16
 
 /** A compiler of its own, which leaves nothing behind when it traps, and whose memory is freed as a whole. */
-export function start(precompile: WebAssembly.Module) {
-  const x = new WebAssembly.Instance(precompile).exports as unknown as Exports
+export function start(precompile: WebAssembly.Module, most = MOST) {
+  const memory = new WebAssembly.Memory({ initial: 2 * PAGES, maximum: most * PAGES })
+  const x = new WebAssembly.Instance(precompile, { env: { memory } }).exports as unknown as Exports
   const put = (data: Uint8Array): [ptr: number, len: number] => {
     const ptr = x.blood_alloc(data.length || 1, 16) >>> 0
     if (!ptr) throw new Error('out of memory')
@@ -217,8 +224,8 @@ async function finished({ x, bytes, text }: ReturnType<typeof start>, h: bigint,
  * Fails if it is no Lottie file, or one that the player would not take either. Nothing else runs meanwhile, which can
  * be seconds: builds use `convert` of apart.ts.
  */
-export async function convertHere(source: Uint8Array, { load, paint, fonts, still: moment, elements: segment, film: wanted, slots: open, theme, letters }: ConvertOptions = {}, precompile = compiler()): Promise<Converted> {
-  const own = start(precompile)
+export async function convertHere(source: Uint8Array, { load, paint, fonts, read, most, still: moment, elements: segment, film: wanted, slots: open, format, theme, letters }: ConvertOptions, precompile: WebAssembly.Module): Promise<Converted> {
+  const own = start(precompile, most)
   const { x, put } = own
   const h = x.bc_open(...put(source))
   const bytes = () => own.bytes(h)
@@ -234,7 +241,7 @@ export async function convertHere(source: Uint8Array, { load, paint, fonts, stil
       if (data) x.bc_image(h, Number(index), ...put(data))
     }
   }
-  const used = moment || segment || wanted ? await letter(own, h, precompile, load, fonts) : undefined
+  const used = moment || segment || wanted ? await letter(own, h, precompile, load, fonts, read) : undefined
   const [info] = put(new Uint8Array(52))
   x.bc_info(h, info, 13)
   const [width, height, frameRate, firstFrame, lastFrame, modules, loops, speed, ways, autoplay, , slots, sounds] = new Float32Array(x.memory.buffer, info, 13)
@@ -259,6 +266,7 @@ export async function convertHere(source: Uint8Array, { load, paint, fonts, stil
     const { named, themes, stiff } = open && length >= 0 ? (x.bc_slots(h), slotsIn(output())) : {}
     /** What of the player's `info` is not as for most files, and what packages/tiny/src/slots.ts needs. */
     const more = {
+      ...(format && { format }),
       ...(markers.length && { markers }),
       ...((loops !== 1 || speed !== 1 || bounce || autoplay) && { settings: { autoplay: !!autoplay, loop: loops! > 1 ? loops! : !loops, speed: Math.abs(speed!), direction: speed! < 0 ? -1 : 1, bounce } }),
       ...(named && { named }),

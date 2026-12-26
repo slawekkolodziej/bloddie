@@ -19,6 +19,12 @@ declare global {
   var bloddieEarly: Record<string, Promise<any>> | undefined
 }
 
+declare global {
+  /** Who uses this player. `bloddie/optimized` brings another one, and warns about that. */
+  var bloddieUsed: { push(one: number): unknown } | undefined
+}
+const used = () => (globalThis.bloddieUsed ??= [] as number[]).push(1)
+
 export interface Config {
   /** Where `worker.js` is served from. Needed only when a bundler or CDN moved it. */
   workerUrl?: string | URL
@@ -54,6 +60,7 @@ const helpers: Record<Helper, () => Promise<{ serve(port: MessagePort, canvas?: 
 
 /** Sets the locations of the worker and the engine. Call it before the first animation loads. */
 export function configure(options: Config) {
+  if (MAIN) used()
   config = options
 }
 
@@ -254,6 +261,7 @@ function watchRatio() {
 export function join(client: Client): number {
   if (byCanvas.has(client.canvas)) throw new Error('This canvas already has a player; destroy() it first')
   listen()
+  if (MAIN) used()
   byCanvas.set(client.canvas, client)
   clients.set(++lastId, client)
   return lastId
@@ -270,6 +278,7 @@ export const workerFailure = () => failure
 
 /** Counters of the shared worker, or `undefined` while no animation has needed it. */
 export function stats(): Promise<Stats | undefined> {
+  if (MAIN) used()
   return new Promise((resolve) => {
     if (!starting) return resolve(undefined)
     statsWaiters.push(resolve)

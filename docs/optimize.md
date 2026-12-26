@@ -1,0 +1,226 @@
+# Optimize animations at runtime
+
+`bloddie/optimize` makes a small file of a Lottie animation, and an image of its first frame, the still. Use it if your animations are not part of a build: they come from a CMS, from a
+bucket or from your users. For files in your project, use the [plugins](../packages/vite/README.md) instead. They do the same at build time.
+
+It takes `.json` and `.lottie` files. It doesn't take `.riv` files yet: use a plugin for them, or [`bloddie/riv`](../packages/rive#without-a-build) in the page.
+
+| You have | Read |
+|---|---|
+| Pages that a server makes, for example with Next.js or Astro | [In your server's pages](#in-your-servers-pages) |
+| Files that you or your users upload | [When you upload a file](#when-you-upload-a-file) |
+| Files on your computer | [On the command line](#on-the-command-line) |
+| Pages without a server that makes them | [Build your own endpoint](#build-your-own-endpoint) |
+
+## In your server's pages
+
+Next.js, in a server component:
+
+```jsx
+import { optimize } from 'bloddie/optimize'
+import { Bloddie } from 'bloddie/react'
+
+// Next.js keeps the finished page, and makes it again in the background once an hour
+export const revalidate = 3600
+
+const how = { autoplay: true, loop: true }
+
+export default async function Page() {
+  const hero = await optimize('https://cms.example.com/hero.json', { allow: ['cms.example.com'], attributes: how })
+  return <Bloddie src={hero} {...how} style={{ width: 300 }} />
+}
+```
+
+Astro, with the [integration](../packages/astro/README.md):
+
+```astro
+---
+import Bloddie from 'bloddie/astro/Bloddie.astro'
+import { optimize } from 'bloddie/optimize'
+
+export const prerender = false
+
+const how = { autoplay: true, loop: true }
+const hero = await optimize('https://cms.example.com/hero.json', { allow: ['cms.example.com'], attributes: how })
+Astro.response.headers.set('Cache-Control', 'public, s-maxage=3600, stale-while-revalidate=86400')
+---
+<Bloddie src={hero} {...how} style="width: 300px" />
+```
+
+The still is in the HTML, so your visitors see it before any script runs. The page doesn't move when the animation starts.
+There are complete projects in [examples/nextjs](../examples/nextjs) and [examples/astro](../examples/astro).
+
+**Always cache the result.** Most files take less than a second to optimize, but some take 10 seconds or more. Cache the page, as above, or only the result:
+
+| You use | Cache the result with |
+|---|---|
+| Next.js | `revalidate` for the page, `unstable_cache` or `'use cache'` for the result |
+| Astro | A `Cache-Control` header for your CDN, or the page cache (ISR) of your adapter |
+| Something else | Any cache. The result is plain JSON |
+
+If you update `bloddie`, clear the cache, or make the version a part of its key. A new player may not play old files. It then keeps showing the still.
+
+### Other frameworks
+
+- The components for React, Vue and Svelte take the result as `src`.
+- Without a component, use `markup()`, and load the player in the page:
+
+```js
+import { markup } from 'bloddie/markup'
+
+const html = markup(hero, { autoplay: true, loop: true })
+```
+
+```js
+// In the browser
+import 'bloddie/optimized'
+```
+
+### Options
+
+| Option | What it does |
+|---|---|
+| `allow` | The hosts that files may come from, for example `['cms.example.com']`. Use `*.example.com` for all subdomains. You need it if you pass a URL |
+| `attributes` | How the page plays the animation, for example `{ loop: true }`. Pass the same to the component. Simple animations can then become CSS |
+| `put` | A function that saves a file and returns its URL, see [below](#save-large-files) |
+| `load` | A function that returns the bytes of a file next to the JSON, such as `images/a.png`. With a URL, `optimize()` downloads these files by itself |
+| `seconds` | The time limit. After that, the page gets the original animation. The default is 30 |
+
+You can pass a URL or the bytes of a file.
+
+### What you get
+
+| Field | What it is |
+|---|---|
+| `player` | `css`: the animation is CSS and needs no script. `compiled`: the small player plays it. `engine`: the full engine plays it |
+| `src` | The animation, as a `data:` URL or as the URL of a file |
+| `still`, `css` | The still, and the styles for it |
+| `width`, `height` | The size of the animation |
+| `problem` | Why the animation is not compiled, or what is missing |
+| `temporary` | `true` if there was not enough time. Don't cache this result for long |
+
+You don't have to look at `player`. The components and `bloddie/optimized` load what the animation needs.
+
+### Save large files
+
+Without `put`, everything goes into the HTML. This works for most animations: half of them have less than 3 KB. An animation with more than 40 KB doesn't go into the page:
+
+- If you passed a URL, the page loads the original file from there. The host has to allow this with the CORS header `Access-Control-Allow-Origin`.
+- If you passed bytes, you get an error.
+
+To avoid both, save the files yourself:
+
+```js
+const hero = await optimize(url, {
+  allow: ['cms.example.com'],
+  async put(name, data, type) {
+    await bucket.upload(name, data, { contentType: type, cacheControl: 'public, max-age=31536000, immutable' })
+    return `https://files.example.com/${name}`
+  },
+})
+```
+
+- The name changes with the content, so browsers can keep the file forever.
+- Files with less than 4 KB still go into the page.
+- If the files are on another host than the page, that host needs the CORS header.
+
+### If something goes wrong
+
+`optimize()` fails if it can't download the file, if the file is not an animation, or if `put` fails.
+
+- With `revalidate` in Next.js, visitors keep getting the last good page.
+- To show the original file instead, use `await optimize(url, options).catch(() => url)`.
+
+### Good to know
+
+- Next.js with webpack: the server only works in the folder where you built it. With Turbopack, the default, you can move it, also with `output: 'standalone'`.
+- In Next.js, don't add `bloddie` to `serverExternalPackages`. The React component doesn't work then.
+- With a Content-Security-Policy, allow `data:` in `connect-src` and `img-src`, `'unsafe-inline'` in `style-src`, and `'wasm-unsafe-eval'` in
+  `script-src`.
+- With a plugin, a page can have imported animations and optimized ones. Then add `import 'bloddie/optimized'` to a script of that page. Astro does this for you if your project calls
+  `optimize()`.
+- In a page with `bloddie/optimized`, or with a component and no plugin, also import `configure`, `stats` and `Player` from `bloddie/optimized`. Those from `bloddie` belong to another
+  player, and the page would load both. The console warns you about this.
+
+## When you upload a file
+
+This is the simplest setup for files that don't change. Each file is optimized once, and your pages only read the result.
+
+```js
+const hero = await optimize(bytes, { put })
+await save('hero.json', JSON.stringify(hero))
+```
+
+Later, pass the parsed JSON to `<Bloddie src={hero} />` or `markup()`.
+In Astro, if such a page also has imported animations, add `<script>import 'bloddie/optimized'</script>` to it.
+
+[examples/lambda](../examples/lambda) does this for every upload to an S3 bucket. It has a time limit of 60 seconds and one full CPU.
+
+## On the command line
+
+```sh
+npx bloddie optimize hero.json
+npx bloddie optimize animations -o public --format compiled
+```
+
+```
+File            Before     After  Saved
+a.json        101.0 KB   67.4 KB    33%  public/a.bin
+b.lottie      119.8 KB   35.1 KB    71%  public/b.bin
+Total of 2    220.8 KB  102.6 KB    54%
+```
+
+You can pass files, folders and URLs.
+
+| Option | What it does |
+|---|---|
+| `-o`, `--output` | The file or folder for the result. Without it, the new file goes next to the original |
+| `--format lottie` | The default. The same animation with smaller images. Any Lottie player can play it |
+| `--format compiled` | A small binary file. Only the Bloddie player can play it |
+| `--format svg` | The first frame as an image, for example for emails and link previews |
+
+- **The large gain is in `compiled`**, which needs our player. In our test, half of the files got at least 57% smaller than the original after gzip.
+- `lottie` is the default because it works everywhere. A file without images stays as it is.
+- To play a compiled file, import `bloddie/optimized` in the page and use the URL of the file as `src` of `<bloddie-player>`. Compile the files again when you update `bloddie`.
+- If a file can't be compiled, the table tells you why, and the exit code is 1.
+
+## Build your own endpoint
+
+If no server makes your pages, let a small function optimize the files:
+
+```js
+import { optimize } from 'bloddie/optimize'
+
+export default {
+  async fetch(request) {
+    try {
+      const file = new URL(request.url).searchParams.get('file') ?? ''
+      const hero = await optimize(file, { allow: ['cms.example.com'], attributes: { autoplay: true, loop: true } })
+      return Response.json(hero, { headers: { 'Cache-Control': hero.temporary ? 'public, max-age=60' : 'public, s-maxage=86400' } })
+    } catch (error) {
+      return new Response(error.message, { status: 422 })
+    }
+  },
+}
+```
+
+In the page, pass the JSON to `markup()`. [examples/endpoint](../examples/endpoint) has both parts.
+
+| Platform | What to know |
+|---|---|
+| Cloudflare Workers | You need a paid plan, as the free one allows 10 ms of CPU time. Turn on the [cache for Workers](https://developers.cloudflare.com/workers/cache/), as in the example |
+| Vercel | It runs as a Node.js function, not at the edge |
+| Others | You need Node.js 20 or newer, or Bun or Deno |
+
+- Anybody can ask your endpoint for any file on the allowed hosts. Add a rate limit on your platform if you need one.
+- Caches keep the answers for everybody. Don't use it for files that only some visitors may see.
+- On Cloudflare, `optimize()` can't stop a file that takes too long. Cloudflare ends the request and sends its own error page. Images with more than 2 million pixels stay as
+  they are.
+
+## Security
+
+- `optimize()` only loads `https` URLs on the hosts in `allow`. It checks each redirect again.
+- It refuses private and local addresses.
+- A file and its images can have 16 MB together, and 64 MB unpacked.
+- HTML and other files that are not animations give an error.
+- Files of strangers can't add scripts to your page.

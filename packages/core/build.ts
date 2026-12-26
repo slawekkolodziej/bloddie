@@ -17,10 +17,10 @@ await build({ absWorkingDir: import.meta.dirname, bundle: true, format: 'esm', t
 writeFileSync(join(dist, 'still.css'), css)
 await build({ absWorkingDir: import.meta.dirname, bundle: true, format: 'esm', target: 'es2022', platform: 'node', logLevel: 'warning', entryPoints: ['src/worker.ts'], outdir: 'dist' })
 
-// The thread that writes images, with the codecs of jSquash as they are.
+// The thread that writes images, with the codecs of jSquash as they are. They get their wasm from us, so the URLs in them lead nowhere: webpack would look for the files.
 const encode = join(dist, 'encode')
 mkdirSync(encode, { recursive: true })
-await build({ absWorkingDir: import.meta.dirname, bundle: true, format: 'esm', target: 'es2022', platform: 'node', logLevel: 'warning', minify: true, entryPoints: ['src/encoder.ts'], outdir: encode })
+await build({ absWorkingDir: import.meta.dirname, bundle: true, format: 'esm', target: 'es2022', platform: 'node', logLevel: 'warning', minify: true, entryPoints: ['src/encoder.ts'], outdir: encode, define: { 'import.meta.url': '"file:///"' } })
 const { resolve } = createRequire(import.meta.url)
 for (const [name, path] of [['avif', 'avif/codec/enc/avif_enc'], ['webp', 'webp/codec/enc/webp_enc_simd'], ['unwebp', 'webp/codec/dec/webp_dec'], ['png', 'png/codec/pkg/squoosh_png_bg'], ['jpeg', 'jpeg/codec/dec/mozjpeg_dec']])
   copyFileSync(resolve(`@jsquash/${path}.wasm`), join(encode, `${name}.wasm`))

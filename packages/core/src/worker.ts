@@ -1,7 +1,8 @@
 /** The other side of apart.ts. */
 import { parentPort, workerData } from 'node:worker_threads'
 import type { Job, Reply } from './apart.ts'
-import { convertHere, type Paint } from './convert.ts'
+import { convertHere } from './compiler.ts'
+import type { Paint } from './convert.ts'
 import { convertRiv } from './riv.ts'
 
 const port = parentPort!
@@ -18,7 +19,7 @@ port.on('message', async (job: Job) => {
   if ('data' in job) return loaded!(job.data)
   try {
     if (job.riv) return say({ done: convertRiv(job.source, job.options, job.riv) })
-    say({ done: await convertHere(job.source, { ...job.options, ...(job.loads && { load }), ...(job.paints && { paint }) }, workerData as WebAssembly.Module) })
+    say({ done: await convertHere(job.source, { ...job.options, ...(job.loads && { load }), ...(job.paints && { paint }) }, (workerData as { precompile: WebAssembly.Module }).precompile) })
   } catch (error) {
     // Of a trap nobody would understand what the browser's word for it is.
     say({ problem: error instanceof WebAssembly.RuntimeError ? `the compiler has failed: ${error.message}` : (error as Error).message })

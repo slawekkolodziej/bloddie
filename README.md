@@ -48,6 +48,8 @@ Set the size with CSS, as for an image.
 |---|---|
 | [`bloddie/vite`](packages/vite) | Vite 6 to 8 |
 | [`bloddie/rspack`](packages/rspack) | Rspack, Rsbuild and webpack 5 |
+| [`bloddie/esbuild`](packages/esbuild) | esbuild 0.17 or later |
+| [`bloddie/bun`](packages/esbuild/bun) | Bun 1.4 or later |
 | [`bloddie/astro`](packages/astro) | Astro 7 |
 
 **2. For your framework.** Use it together with the plugin:
@@ -67,6 +69,13 @@ Set the size with CSS, as for an image.
 | [`bloddie/element`](packages/player) | The `<bloddie-player>` tag |
 | [`bloddie/riv`](packages/rive#without-a-build) | The same tag for `.riv` files |
 | [`bloddie`](packages/player#control-an-animation-from-a-script) | The player for scripts, on your own canvas |
+
+**4. For animations from a CMS or from your users:**
+
+| | |
+|---|---|
+| [`bloddie/optimize`](docs/optimize.md) | Optimizes a file on your server, for example in Next.js or Astro |
+| [`npx bloddie optimize`](docs/optimize.md#on-the-command-line) | The same for files on your computer |
 
 ## What it plays
 

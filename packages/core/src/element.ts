@@ -12,8 +12,8 @@ const ALMOST_STILL = 0.01
 export const TWO = 'bloddie: A page can only have one player, but this one has compiled animations and others that need the engine. Import all of them with "render=raster", or none.'
 
 export class BloddiePlayer extends Player {
-  /** Whether it plays compiled files. Not known as long as it is that of `bloddie/riv`, and nothing for Lottie files has come. */
-  static compiled: boolean | undefined = false
+  /** Whether it plays compiled files, or those as well as all others. Not known as long as it is that of `bloddie/riv`, and nothing for Lottie files has come. */
+  static compiled: boolean | 'all' | undefined = false
 
   connectedCallback() {
     // In Chromium a shadow root alone makes all animations in the element start again.
@@ -105,6 +105,6 @@ function replace(element: BloddiePlayer, still: HTMLImageElement, veil: HTMLElem
 if (typeof customElements === 'object') {
   const known = customElements.get('bloddie-player') as typeof BloddiePlayer | undefined
   if (!known) customElements.define('bloddie-player', BloddiePlayer)
-  else if (known.compiled) console.error(TWO)
+  else if (known.compiled === true) console.error(TWO)
   else known.player?.(Player.Player)
 }

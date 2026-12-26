@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { accessSync, chmodSync, constants, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, relative, sep } from 'node:path'
 import type { Lettered, Terms } from './letters.ts'
+import { clean } from './words.ts'
 
 /** Seconds that a question waits for. */
 const PATIENCE = 30
@@ -33,12 +34,6 @@ export function isEditable(path: string, root: string) {
   } catch {
     return true
   }
-}
-
-/** Names and licenses are what strangers write: no control characters, nothing that turns text around, and not too much. */
-export function clean(text: string, most = 200) {
-  const all = [...text.replace(/[\p{C}\p{Zl}\p{Zp}\s]+/gu, ' ').trim()]
-  return all.length > most ? `${all.slice(0, most - 1).join('').trimEnd()}…` : all.join('')
 }
 
 /** `fsType` in words. Without any of the first bits a font can be installed, and of several the friendliest counts. */

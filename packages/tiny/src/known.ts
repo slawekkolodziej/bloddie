@@ -8,7 +8,7 @@ import { BloddiePlayer } from '../../core/src/element.ts'
 const films = new Map<string, string>()
 const absolute = (url: string) => new URL(url, document.baseURI).href
 
-/** The same player, which looks its file up. An element of `bloddie/riv` may have waited for it, so it is too late to change that. */
+/** The same player, which looks its file up. */
 const knowing = (Player: typeof BloddiePlayer.Player) =>
   function (canvas: HTMLCanvasElement, options: PlayerOptions) {
     const { src } = options
@@ -20,10 +20,12 @@ const knowing = (Player: typeof BloddiePlayer.Player) =>
 export function know(all: string) {
   const urls = all.split('|')
   for (let i = 0; i < urls.length; i += 2) films.set(absolute(urls[i]!), urls[i + 1]!)
-  // A tag may have brought a player of its own before. build.ts takes `customElements` out.
-  const known = window.customElements.get('bloddie-player') as typeof BloddiePlayer | undefined
-  const it = known?.compiled ? known : BloddiePlayer
-  it.Player = knowing(it.Player)
+  // An element of `bloddie/riv` may have waited for this player.
+  BloddiePlayer.Player = knowing(BloddiePlayer.Player)
+  // A tag, `bloddie/riv` or `bloddie/optimized` may have brought the element, and the last may still put its own player there. build.ts takes `customElements` out.
+  const it = (window.customElements.get('bloddie-player') as typeof BloddiePlayer | undefined) ?? BloddiePlayer
+  let Player = it.Player
+  Object.defineProperty(it, 'Player', { get: () => knowing(Player), set: (other) => (Player = other) })
 }
 
 const { films: given } = globalThis.document?.querySelector<HTMLScriptElement>('script[data-films]')?.dataset ?? {}

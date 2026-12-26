@@ -2,7 +2,7 @@
 
 This plugin makes your Lottie animations lighter when you build your page. It needs Vite 6 or later, and Node 20.19 or 22.12 or later.
 
-There is the same plugin for [Rspack, Rsbuild and webpack](../rspack) and for [Astro](../astro).
+There is the same plugin for [Rspack, Rsbuild and webpack](../rspack), [esbuild](../esbuild), [Bun](../esbuild/bun) and [Astro](../astro).
 
 ## Set it up
 

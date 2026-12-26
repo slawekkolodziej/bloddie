@@ -1,4 +1,5 @@
 /** The pages that all adapters have to make the same of. */
+import { readFileSync } from 'node:fs'
 
 export interface Item {
   /** A .json, unless it says something else. */
@@ -23,6 +24,10 @@ const { loop: _, ...once } = item('orbit', 'css', { id: 'once', render: 'css' })
 
 /** The colors of the four images of album.json. */
 export const ALBUM = [[210, 60, 50], [60, 170, 70], [60, 90, 210], [220, 180, 40]]
+
+/** A compiled file, and one for the engine. */
+const OPTIMIZED = `data:application/octet-stream;base64,${readFileSync(new URL('formats/1.bin', import.meta.url)).toString('base64')}`
+const PLAIN = JSON.stringify({ v: '5.9.0', fr: 60, ip: 0, op: 120, w: 100, h: 100, layers: [{ ty: 1, ip: 0, op: 120, st: 0, sw: 100, sh: 100, sc: '#00ff00', ks: { r: { a: 1, k: [{ t: 0, s: [0] }, { t: 120, s: [90] }] } } }] })
 
 export const cases: Record<string, Case> = {
   // Without a state machine, .riv files are as others.
@@ -110,6 +115,17 @@ document.body.title = [loud.sound, other.sound].join()
 document.querySelector('#here').innerHTML = markup(loud, { id: 'imported', autoplay: true, loop: true })`,
     body: '<div id="here" style="width:200px"></div>',
     items: [item('beside', 'engine', { id: 'heard', sound: '' }), item('beside', 'engine', { id: 'quiet', render: 'engine' })],
+  },
+  // What `optimize()` gives on a server is not in the build. `bloddie/optimized` then plays the imports, too.
+  optimized: {
+    script: `import { markup } from 'MARKUP'
+import line from './line.json?bloddie&render=raster'
+import door from './door.riv?bloddie'
+import 'bloddie/optimized'
+const how = { autoplay: true, loop: true }
+document.querySelector('#here').innerHTML = markup(line, { id: 'line', ...how }) + markup(door, { id: 'door' }) + markup(${JSON.stringify({ src: OPTIMIZED, width: 100, height: 100 })}, { id: 'compiled', ...how }) + markup(${JSON.stringify({ src: `data:application/json,${encodeURIComponent(PLAIN)}`, width: 100, height: 100 })}, { id: 'engine', ...how })`,
+    body: '<div id="here" style="width:200px"></div>',
+    items: [],
   },
   forced: { items: [{ file: 'orbit', becomes: 'css', attributes: once }] },
   segment: { items: [item('line', 'compiled', { id: 'part', segment: '12,30' })] },
@@ -199,7 +215,8 @@ export const broken: Record<string, [Case, RegExp]> = {
   'a compiled import, and a tag that needs the engine': [{ script: raster, items: [item('orbit', 'engine', { id: 'tag', render: 'engine' })] }, /A page can only have one player\. .*line\.json with "render=raster", but the animations in the HTML .*: you asked for engine/],
 }
 
-const beside = [item('line', 'compiled', { id: 'tag' })]
+/** What becomes of it is up to the build, also where a script has to import it: see `asks` in adapters.ts. */
+const beside = [item('line', 'engine', { id: 'tag' })]
 /** Apps whose imports do not say what plays them, by what makes a difference, and what the report has to say. */
 export const free: Record<string, { app: Case; becomes: 'compiled' | 'engine'; ids: string[]; says: RegExp[] }> = {
   nothing: {
@@ -224,6 +241,17 @@ import('./later.js')`,
     app: { script: `${shows('line')}\nimport('./later.js')`, modules: { later: shows('orbit', 'orbit', '&render=raster') }, items: [] }, becomes: 'compiled', ids: ['line', 'orbit'],
     says: [/line\.json: compiled for raster/, /orbit\.json: compiled for raster/],
   },
+  // It brings a player for everything, before or after the one for imports.
+  ...Object.fromEntries(['first', 'later'].map((when) => [`the player for what optimize() gives, which comes ${when}`, {
+    app: {
+      script: `${when === 'first' ? `import 'bloddie/optimized'\n` : ''}${shows('line')}\nimport('./later.js')`,
+      modules: { later: `${when === 'first' ? '' : `import 'bloddie/optimized'\n`}import { markup } from 'MARKUP'
+const div = document.createElement('div')
+div.innerHTML = markup(${JSON.stringify({ src: OPTIMIZED, width: 100, height: 100 })}, { id: 'optimized', autoplay: true, loop: true })
+document.body.append(div)` }, items: [],
+    },
+    becomes: 'compiled' as const, ids: ['line', 'optimized'], says: [/line\.json: compiled for raster/],
+  }])),
   "the player's own element in a later chunk": {
     app: { script: `${shows('line')}\nimport('./later.js')`, modules: { later: `import 'bloddie/element'\n${shows('orbit')}` }, items: beside }, becomes: 'engine', ids: ['tag', 'line', 'orbit'],
     says: [/line\.json: engine, .*; not compiled: a script needs the engine: \S*later\.js imports the player; not CSS/],
@@ -234,7 +262,7 @@ import('./later.js')`,
   },
   'a tag that needs the engine': {
     app: { script: shows('line'), items: [item('orbit', 'engine', { id: 'tag', render: 'engine' })] }, becomes: 'engine', ids: ['tag', 'line'],
-    says: [/line\.json: engine, .*; not compiled: \S*orbit\.json on the same page needs the engine: you asked for engine/],
+    says: [/line\.json: engine, .*; not compiled: (\S*orbit\.json on the same page needs the engine: you asked for engine|a script needs the engine: \S*page\.js imports orbit\.json)/],
   },
 }
 

@@ -6,6 +6,7 @@
 import { basename, extname } from 'node:path'
 import { appNeeds, stiffness, type Compiled } from './compiled.ts'
 import type { Colors, Film } from './convert.ts'
+import { SOUND } from './css.ts'
 import { ACTS, type Attributes, type Backend, type Render } from './elements.ts'
 import type { FontUse } from './fonts.ts'
 import type { Prepared } from './prepare.ts'
@@ -20,8 +21,6 @@ interface Tools {
   letter(path: string, fonts: FontUse[]): void
 }
 
-/** Why it takes the engine to hear a file. */
-export const SOUND = 'sound needs the engine'
 /** While somebody works on a site nothing waits for a compiler. The build of a server alone does not know either. */
 const LATER = 'the build for browsers compiles it if possible'
 

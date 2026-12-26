@@ -1,4 +1,4 @@
 {
   "extends": "../vite/tsconfig.json",
-  "include": ["*.ts", "../vite/src", "../rspack/src", "../astro/src", "../vite/types.d.ts"]
+  "include": ["*.ts", "../vite/src", "../rspack/src", "../esbuild/src", "../astro/src", "../core/src/optimize.ts", "../vite/types.d.ts"]
 }

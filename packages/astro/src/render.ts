@@ -2,7 +2,8 @@
 import { AstroError } from 'astro/errors'
 import { hurry, isRestful } from '../../core/src/early.ts'
 import { asksToCompile, needsEngine, wantsSound, type Attributes } from '../../core/src/elements.ts'
-import { content, picture, type BuiltAnimation } from '../../core/src/markup.ts'
+import { attributesFor, content, picture, type BuiltAnimation } from '../../core/src/markup.ts'
+import type { Optimized } from '../../core/src/optimizer.ts'
 import { isRivFile } from '../../core/src/attributes.ts'
 import { FILE, isFile, SOURCE, type Source } from './source.ts'
 import { instead } from './instead.ts'
@@ -31,6 +32,10 @@ export function render({ src, ...props }: Record<string, unknown>, { later, onDe
   if (typeof it?.src !== 'string') {
     throw new AstroError(...instead(`<Bloddie> on the page ${page} without an animation as its \`src\``, './hero.json', it && 'layers' in it ? 'You gave it the content of the file. Add "?bloddie" to the import.' : undefined))
   }
+
+  // Nobody knew this file when the site was built, and the end of a build has to know that.
+  const { player } = it as Partial<Optimized>
+  if (player) return { attributes: { ...attributesFor(it, own as Attributes), ...(later && player !== 'css' && { 'data-optimized': '' }) }, inside: content(it, attributes), player: player === 'css' ? '' : 'optimized', early: '' }
 
   const { file, query = '' } = it[SOURCE] ?? {}
   const asked = Object.fromEntries(new URLSearchParams(query)) as Attributes

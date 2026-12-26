@@ -1,0 +1,36 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+
+Parameters:
+  Site:
+    Type: String
+    Description: Where browsers find the files of the bucket, for example your CloudFront URL, https://animations.example.com
+
+Resources:
+  Animations:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub animations-${AWS::AccountId}
+
+  # Optimizes each file once, when you upload it to originals/
+  Uploaded:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: nodejs24.x
+      CodeUri: .
+      Handler: index.uploaded
+      MemorySize: 1769 # One full CPU
+      Timeout: 60
+      Environment:
+        Variables: { SITE: !Ref Site }
+      Policies:
+        - S3CrudPolicy: { BucketName: !Sub 'animations-${AWS::AccountId}' }
+      Events:
+        Upload:
+          Type: S3
+          Properties:
+            Bucket: !Ref Animations
+            Events: s3:ObjectCreated:*
+            Filter:
+              S3Key:
+                Rules: [{ Name: prefix, Value: originals/ }]

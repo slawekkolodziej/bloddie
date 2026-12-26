@@ -14,6 +14,9 @@ export const isLocal = (src: string | undefined): src is string => !!src && /\.(
 /** Whether a file is played by packages/rive, unless it can be CSS or a compiled file as others. */
 export const isRivFile = (path: string) => /\.riv$/.test(path)
 
+/** The same by what is in it: the first letters of each. */
+export const isRiv = (source: Uint8Array) => source[0] === 0x52 && source[1] === 0x49 && source[2] === 0x56 && source[3] === 0x45
+
 export function attributesOf(text: string) {
   const all: Attributes = {}
   for (const [, name, a, b, c] of text.matchAll(ATTRIBUTE)) all[name!] = (a ?? b ?? c ?? '').replace(/&quot;/g, '"').replace(/&amp;/g, '&')

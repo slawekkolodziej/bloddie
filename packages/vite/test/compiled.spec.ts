@@ -7,7 +7,8 @@ import { busy } from '../../core/src/busy.ts'
 import { asksTooMuch, colorsOf, compile, opens, plan, scriptNeeds, stiffness, type Compiled } from '../../core/src/compiled.ts'
 import type {} from '../../core/src/element.ts'
 import type { Attributes } from '../../core/src/elements.ts'
-import { archive, loader, packed } from '../../core/src/images.ts'
+import { loader } from '../../core/src/disk.ts'
+import { archive, packed } from '../../core/src/images.ts'
 import { conflict, follow, type Script } from '../../core/src/scripts.ts'
 import { isOurs, served } from '../../core/src/vite.ts'
 import { chirp, listen, sounding } from '../../player/test/chirp.ts'
@@ -189,14 +190,18 @@ test('state machines and sound are not there without the engine, and asking for 
     page.on('pageerror', (error) => failed.push(error))
     await page.goto(url(player, 'fits'))
     await ready(page)
+    await page.evaluate(() => {
+      const { player } = document.querySelector('bloddie-player')!
+      player!.stateMachineSetInput('on', true)
+      player!.stateMachineFireEvent('ping')
+    })
+    await expect.poll(() => said.length).toBeGreaterThan(0)
     await page.evaluate(async () => {
       const element = document.querySelector('bloddie-player')!
       const player = element.player!
       element.addEventListener('stateMachineStart', () => {})
       for (const [name, value] of [['sound', ''], ['volume', '0.5'], ['state-machine', ''], ['open-urls', '']] as const) element.setAttribute(name, value)
       player.set({ sound: true, volume: 0.5, loop: true })
-      player.stateMachineSetInput('on', true)
-      player.stateMachineFireEvent('ping')
       player.stateMachineStart('any')
       player.stateMachineStop()
       player.play()
@@ -204,7 +209,6 @@ test('state machines and sound are not there without the engine, and asking for 
       // It goes on playing.
       await new Promise<void>((done) => player.on('frame', (frame) => frames.add(frame).size > 2 && done()))
     })
-    await expect.poll(() => said.length).toBeGreaterThan(0)
     expect(said).toEqual([expect.stringMatching(/^This player has no state machines.*add render="engine"/)])
     expect(failed).toEqual([])
     page.off('console', hear)

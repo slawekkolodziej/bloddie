@@ -1,16 +1,16 @@
 /** What can become of an animation, by itself, and what a build says about it. Knows no bundler and no page. */
 import { readFileSync } from 'node:fs'
 import { relative } from 'node:path'
-import { autos, SOUND } from './auto.ts'
+import { autos } from './auto.ts'
 import { ask, atEnd, canAsk, isEditable, session, type Offer, type Terminal } from './ask.ts'
-import { convert } from './apart.ts'
+import { CSS, forced, refusal as refused, tooMuch, type CssLimits } from './css.ts'
 import { asksTooMuch, compile, FULL, opens, RIV_FULL, rivPlayer, together } from './compiled.ts'
 import { hasSlots } from '../../tiny/parts.ts'
 import type { Colors, Moment } from './convert.ts'
 import { fontFiles, missingFonts, systemFonts, textIn, type FontFile, type Fonts, type FontUse, type Letters, type Saving } from './fonts.ts'
 import { whole } from './beside.ts'
-import { loader, shrinker } from './images.ts'
-import { ACTS, ends, isActed, needsEngine, segmentOf, wantsSound, type Attributes, type Backend, type Render } from './elements.ts'
+import { convert, loader, shrinker } from './disk.ts'
+import { segmentOf, type Attributes, type Backend, type Render } from './elements.ts'
 import { kb, prepare, type Limits, type Prepared } from './prepare.ts'
 import { isRivFile, momentOf } from './attributes.ts'
 import { machineOf, type RivImport } from './scripts.ts'
@@ -40,28 +40,13 @@ export interface BloddieOptions {
   fonts?: Fonts
 }
 
+export type { CssLimits } from './css.ts'
 export type { Fonts } from './fonts.ts'
 
 /** The quality of those that may lose something, only without any loss, or none at all. */
 export type Images = number | 'lossless' | false
 
-export interface CssLimits {
-  /** Bytes of gzip that one animation may add to a page, and that all of them may. */
-  most: number
-  page: number
-  /** How many elements it may take. */
-  elements: number
-  /** How much they may cover together, in times of the picture. */
-  area: number
-}
-
 const STILL: Limits = { inline: 4096, most: 40_000 }
-/**
- * The engine takes about 70 KB before the first animation moves, but none of them in the way of the page. So CSS has to
- * stay far below that. Each element costs a layer, in memory and with every frame, where the engine has one canvas.
- */
-const CSS: CssLimits = { most: 10_240, page: 30_720, elements: 25, area: 8 }
-
 const QUALITY = 80
 
 export interface Host {
@@ -118,7 +103,7 @@ export function choices(options: BloddieOptions, host: () => Host) {
 
   const converted = kept(async (file, original, moment: Moment | undefined, segment: readonly number[] | undefined, theme: string | undefined, machine: string | false | undefined) => {
     const { source, sizes } = await slimmed(file)
-    const made = prepare(file, source, moment, { limits, segment, load: load(file), fonts: fonts(), ...(theme && { theme }), ...(machine !== undefined && { machine }), original, sizes, rough: images().rough })
+    const made = prepare(file, source, moment, { convert, limits, segment, load: load(file), fonts: fonts(), ...(theme && { theme }), ...(machine !== undefined && { machine }), original, sizes, rough: images().rough })
     return during(segment ? `checking if CSS can play ${name(file)}` : `drawing the still of ${name(file)}`, made)
   })
   /** A .riv file says itself whether a state machine controls it, and the build knows. */
@@ -136,26 +121,12 @@ export function choices(options: BloddieOptions, host: () => Host) {
     return it
   }
 
-  const forced = ({ render }: Attributes) => render === 'css'
-
   /** Why it is not CSS, without a look at the file. */
-  function refusal(attributes: Attributes) {
-    if (attributes.render && !forced(attributes)) return `you asked for ${attributes.render}`
-    if (options.css === false && !forced(attributes)) return 'the option "css" is off'
-    return needsEngine(attributes)
-  }
-
-  /** The same with the file, and `left` bytes for the page. Whoever asks for CSS decides what is too much. */
-  function objection(given: Attributes, { elements: it, elementsProblem, sounds, extension, riv }: Prepared, left = css.page) {
-    const attributes = plain(extension, given)
-    const no = riv?.problem ?? refusal(attributes) ?? (sounds && wantsSound(attributes) ? SOUND : it ? undefined : elementsProblem)
-    if (no || !it || forced(attributes)) return no
-    if (isActed(attributes, it.settings.acts)) return ACTS
-    if (!('priority' in attributes) && ends(attributes, it.settings)) return 'it plays only once, and some browsers would start it before it is visible'
-    if (it.size > css.most) return `it would add ${kb(it.size)} to the page`
-    if (it.size > left) return `the page already has ${kb(css.page - left)} of CSS animations`
-    if (it.count > css.elements) return `it takes ${it.count} elements`
-    if (it.area > css.area) return `its layers cover ${it.area.toFixed(0)} times its size`
+  const refusal = (attributes: Attributes) => (options.css === false && !attributes.render ? 'the option "css" is off' : refused(attributes))
+  /** The same with the file, and `left` bytes for the page. */
+  function objection(given: Attributes, it: Prepared, left = css.page) {
+    const attributes = plain(it.extension, given)
+    return it.riv?.problem ?? refusal(attributes) ?? tooMuch(attributes, it, css, left)
   }
 
   const name = (file: string) => relative(host().root, file)
