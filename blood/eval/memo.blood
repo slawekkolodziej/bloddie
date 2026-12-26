@@ -41,17 +41,18 @@ priv fn slot_of(g: Generation, key: u64) -> u64 {
 
 /// Replaces `out` with the outline stored for `key`, if there is `room` for it.
 priv fn recall(mut m: Memo, mut room: u64, key: u64, mut out: geom.Path) -> bool {
-    let e = m.young.slots[slot_of(m.young, key)]
-    if e.key == key {
-        out.clear()
-        append_run(mut room, mut out, m.young.paths, e.path, geom.IDENTITY)
-        return true
-    }
-    let e = m.old.slots[slot_of(m.old, key)]
+    if copy_from(m.young, mut room, key, mut out) { return true }
+    if !copy_from(m.old, mut room, key, mut out) { return false }
+    store(mut m, room, key, out)
+    true
+}
+
+@inline(never)
+priv fn copy_from(g: Generation, mut room: u64, key: u64, mut out: geom.Path) -> bool {
+    let e = g.slots[slot_of(g, key)]
     if e.key != key { return false }
     out.clear()
-    append_run(mut room, mut out, m.old.paths, e.path, geom.IDENTITY)
-    store(mut m, room, key, out)
+    append_run(mut room, mut out, g.paths, e.path, geom.IDENTITY)
     true
 }
 

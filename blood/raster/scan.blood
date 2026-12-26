@@ -50,7 +50,7 @@ priv fn start_scan(mut s: Scanner, path: geom.Path, at: dlist.PathRef, area: Are
 }
 
 /// Books work about to be done, or answers false if there is no time for it. What comes after it may still fit.
-@overflow(wrap)
+@inline(never) @overflow(wrap)
 priv fn can_work(mut s: Scanner, work: u64) -> bool {
     if s.room < work {
         s.over = geom.STRAIN
