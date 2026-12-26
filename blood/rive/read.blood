@@ -24,6 +24,9 @@ priv struct Reader {
     /// The numbers that a new node of each class has.
     fresh: Vec<Vec<u32>>
     object: u32
+    /// Where the bytes of the contents of an asset begin, and whether it is the manifest.
+    bytes: u64
+    manifest: bool
 }
 
 @inline(never)
@@ -74,6 +77,7 @@ priv fn Reader.object(mut r: Reader, data: [u8]) fails { Error } {
             1 => {
                 let n = r.next(data).to_u64()
                 if n > data.len - r.at { fail .Damaged }
+                if key == 212 { r.bytes = r.at }
                 r.at += n
                 n.to_u32()
             }
@@ -88,8 +92,8 @@ pub fn read(data: [u8]) -> File fails { Error } {
     if data.len < 8 || data[0] != 'R' || data[1] != 'I' || data[2] != 'V' || data[3] != 'E' { fail .NotRive }
     let r = Reader {
         at: 4, short: false, kinds: Vec.filled<u8>(MOST_KEYS, 0), keys: [], values: []
-        file: File { boards: [], nodes: [], orders: [], vals: [], anims: [], tracks: [], keys: [], machines: [], layers: [], states: [], links: [], lacks: [] }
-        fresh: [], object: NONE
+        file: File { boards: [], nodes: [], orders: [], vals: [], anims: [], tracks: [], keys: [], machines: [], layers: [], states: [], links: [], lacks: [], marked: false }
+        fresh: [], object: NONE, bytes: 0, manifest: false
     }
     if r.next(data) != VERSION { fail .Newer }
     let _ = r.next(data)
@@ -113,12 +117,47 @@ pub fn read(data: [u8]) -> File fails { Error } {
         r.object(data)?
         count += 1
         if count > MOST_OBJECTS || r.file.nodes.len() > MOST_NODES { fail .Limits }
+        if type == 642 { r.manifest = true }
+        if type == 106 && r.manifest {
+            r.manifest = false
+            let len = r.of(212, 0).to_u64()
+            if len > 0 { r.file.marked = is_marked(data[r.bytes..r.bytes + len]) }
+        }
         r.take(type)
     }
     if r.short { fail .Damaged }
     let Reader { file, .. } = move r
     connect(mut file)
     file
+}
+
+/// Whether a manifest asks for Rive's own animation before the file's: parts with a number, how long they are, and the third of
+/// them has a version and a bit for that.
+priv fn is_marked(data: [u8]) -> bool {
+    let at: u64 = 0
+    while at < data.len {
+        let part = number_at(data, mut at)
+        let len = number_at(data, mut at).to_u64()
+        if part == 2 {
+            let from = at
+            return number_at(data, mut from) != 1 || number_at(data, mut from) & 1 != 0
+        }
+        if len > data.len - at { break }
+        at += len
+    }
+    false
+}
+@overflow(wrap)
+priv fn number_at(data: [u8], mut at: u64) -> u32 {
+    let (x, shift) = (0u32, 0u32)
+    while at < data.len {
+        let b = data[at].to_u32()
+        at += 1
+        if shift < 32 { x |= (b & 127) << shift }
+        shift += 7
+        if b < 128 { break }
+    }
+    x
 }
 
 /// Whether an object has a number in its artboard. One of an unknown type has: where that is not so, nothing with a number

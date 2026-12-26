@@ -41,6 +41,7 @@ pub fn program(data: [u8]) -> Option<prog.Program> {
 /// The program for an artboard with some of its animations, which become its clips in that order. `keep`: see [[prog.Builder.new]].
 pub fn translate(f: File, board: u32, anims: [u32], keep: bool) -> prog.Program fails { Unfit } {
     if board >= f.boards.len() { fail Unfit { reason: "there is no such artboard" } }
+    if f.marked { fail Unfit { reason: "it asks for Rive's watermark" } }
     let missing = f.missing(board)
     if !missing.is_empty() { fail Unfit { reason: "it has something that is not supported yet: ${missing[0]}" } }
     let a = f.boards[board]

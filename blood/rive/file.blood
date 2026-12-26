@@ -84,6 +84,8 @@ pub struct File {
     pub links: Vec<Link>
     /// What the evaluator would leave out: an artboard, and the number of a type, or that of a property above `PROPERTY`.
     pub lacks: Vec<(u32, u32)>
+    /// Rive's runtime plays a watermark before it.
+    pub marked: bool
 }
 pub const PROPERTY: u32 = 100_000
 

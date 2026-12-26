@@ -157,3 +157,25 @@ test "whatever is wrong with a program, it plays or it does not" (seed: u64) {
         assert prog.load(good[0..i]) is .None
     }
 }
+
+/// The square from above with a manifest before it that has these bytes.
+priv fn with_manifest(parts: [u8]) -> Vec<u8> {
+    let m = Maker.new()
+    m.add(23, [], [], [])
+    m.add(642, [], [], [])
+    m.num(106)
+    m.num(212)
+    m.num(parts.len.to_u32())
+    for x in parts { m.out.push(x) }
+    m.num(0)
+    let square = moving(1)
+    // After the header and its first object.
+    for x in square.out.view_of()[10..] { m.out.push(x) }
+    move m.out
+}
+
+test "a file that asks for a watermark is not played without one" {
+    assert boxes(with_manifest([0, 1, 0]), 0.0) == square(20.0)
+    assert boxes(with_manifest([0, 1, 0, 2, 3, 1, 0, 0]), 0.0) == square(20.0)
+    assert boxes(with_manifest([0, 1, 0, 2, 3, 1, 1, 0]), 0.0).is_empty()
+}
