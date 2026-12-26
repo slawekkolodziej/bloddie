@@ -73,9 +73,12 @@ export class Player {
   }
 
   /** Changes any of the options that can change while playing. */
-  set({ sound = this.#options.sound, volume = this.#options.volume, ...options }: Partial<LiveOptions>) {
-    this.#options = { ...this.#options, sound, volume }
-    this.#hear()
+  set(options: Partial<LiveOptions>) {
+    if (ENGINE) {
+      const { sound = this.#options.sound, volume = this.#options.volume } = options
+      this.#options = { ...this.#options, sound, volume }
+      this.#hear()
+    }
     this.#send([Op.Set, this.#id, options])
   }
 
@@ -105,12 +108,12 @@ export class Player {
 
   /** Sets an input of the state machine, which has to be of the type of `value`. */
   stateMachineSetInput(name: string, value: boolean | number | string) {
-    this.#send([Op.Input, this.#id, name, value])
+    if (ENGINE) this.#send([Op.Input, this.#id, name, value])
   }
 
   /** Fires an event of the state machine. */
   stateMachineFireEvent(name: string) {
-    this.#send([Op.Input, this.#id, name])
+    if (ENGINE) this.#send([Op.Input, this.#id, name])
   }
 
   /** Listens to an event. Returns a function that stops listening. */
@@ -129,7 +132,7 @@ export class Player {
     if (this.#destroyed) return
     this.#send([Op.Remove, this.#id])
     this.#destroyed = true
-    this.#sound?.close()
+    if (ENGINE) this.#sound?.close()
     leave(this.#id, this.canvas)
   }
 
@@ -141,16 +144,17 @@ export class Player {
 
   /** Loads what plays sounds, once the page has said whether it wants any. After that it does not wait, for the sake of clicks. */
   #hear() {
-    if (this.#options.sound === undefined || this.#waiting || this.#destroyed) return
-    if (sounds) (this.#sound ??= new sounds.Sound((port) => this.#send([Op.Sound, this.#id, port], port))).set(this.#options)
-    else
-      import('./sound.js').then(
-        (it) => {
-          sounds = it
-          this.#hear()
-        },
-        (error) => console.warn(`bloddie: sound.js could not be loaded: ${error.message}`),
-      )
+    if (ENGINE && this.#options.sound !== undefined && !this.#waiting && !this.#destroyed) {
+      if (sounds) (this.#sound ??= new sounds.Sound((port) => this.#send([Op.Sound, this.#id, port], port))).set(this.#options)
+      else
+        import('./sound.js').then(
+          (it) => {
+            sounds = it
+            this.#hear()
+          },
+          (error) => console.warn(`bloddie: sound.js could not be loaded: ${error.message}`),
+        )
+    }
   }
 
   #command(cmd: Cmd, a?: number) {
@@ -160,7 +164,7 @@ export class Player {
   #listen() {
     let mask = 0
     for (const type in this.#handlers) {
-      if (this.#handlers[type as 'loop']!.size) mask |= { frame: Listen.Frame, loop: Listen.Loop }[type] ?? (type[5] === 'M' ? Listen.Machine : 0)
+      if (this.#handlers[type as 'loop']!.size) mask |= { frame: Listen.Frame, loop: Listen.Loop }[type] ?? (ENGINE && type[5] === 'M' ? Listen.Machine : 0)
     }
     this.#send([Op.Listen, this.#id, mask])
   }
