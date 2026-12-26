@@ -99,7 +99,7 @@ test "aim points depth at the target and keeps the horizon level" {
     assert aim(0.0, 0.0, 0.0) == FLAT
 }
 
-test "auto-orient follows a motion path and holds its heading at rest" {
+test "auto-orient follows a motion path, keeps its heading at the end and has none at rest" {
     let c = model.Comp.new()
     let a = mk_nums(mut c, [0.0, 0.0])
     let b = mk_nums(mut c, [100.0, 100.0])
@@ -110,6 +110,6 @@ test "auto-orient follows a motion path and holds its heading at rest" {
     assert near(heading_at(c, tr, 5.0), 90.0, 0.01)
     assert near(heading_at(c, tr, 10.0), 45.0, 0.01)
     assert near(heading_at(c, tr, 99.0), 0.0, 0.01)
-    assert near(heading_at(c, tr, 0.0), 90.0, 0.01)
+    assert heading_at(c, tr, 0.0) == 0.0
     assert heading_at(c, mk_transform(), 0.0) == 0.0
 }

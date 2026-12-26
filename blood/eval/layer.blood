@@ -15,8 +15,8 @@ priv fn layer(mut ev: Evaluator, mut comp: model.Comp, index: u64, scene: Scene,
     }
     let blend = blend_of(l.blend)
     let c = Chain.start(out)
-    if l.three_d && scene.camera is .Some(cam) && has(ev, dlist.WARP) {
-        in_perspective(mut ev, mut c, mut comp, index, cam, m, scene, mut out)
+    if l.three_d && scene.camera is .Some(_) && has(ev, dlist.WARP) {
+        in_perspective(mut ev, mut c, mut comp, index, m, scene, mut out)
     } else { shown(mut ev, mut c, mut comp, l, m, scene, mut out) }
     if out.ops.len() == c.start { return }
     let fx = c.pending(out)

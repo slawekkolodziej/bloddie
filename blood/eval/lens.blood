@@ -5,11 +5,12 @@ namespace eval
 /// How much more a layer is magnified before the warp, so that its near end stays sharp.
 priv const MAX_GROWTH: f32 = 2.0
 
-/// Draws a layer that camera `cam` sees. If one end is nearer than the other, it is drawn flat by `m`, the affine
+/// Draws a layer that the camera sees. If one end is nearer than the other, it is drawn flat by `m`, the affine
 /// map closest to the perspective one, and the picture is then warped into perspective.
 @inline(never)
 @overflow(wrap)
-priv fn in_perspective(mut ev: Evaluator, mut c: Chain, mut comp: model.Comp, index: u64, cam: Camera, m: geom.Mat, scene: Scene, mut out: dlist.List) {
+priv fn in_perspective(mut ev: Evaluator, mut c: Chain, mut comp: model.Comp, index: u64, m: geom.Mat, scene: Scene, mut out: dlist.List) {
+    let .Some(cam) = scene.camera else { return }
     let l = comp.layers[index]
     let to_device = lens(cam, world(mut ev, comp, index, scene), scene.view)
     let back = inverse(to_device)

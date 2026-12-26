@@ -90,7 +90,7 @@ function olderThan(version: string | undefined, limit: number[]): boolean {
   return at >= 0 && parts![at] < limit[at]
 }
 
-/** Whether the tangents of a position lead off the straight lines between its keyframes. */
+/** Whether a tangent of a position ends more than 2 units off the straight line between its keyframes. */
 function isCurved(position: any): boolean {
   if (!position?.a || !Array.isArray(position.k)) return false
   return position.k.some((key: any, i: number) => {
@@ -98,7 +98,7 @@ function isCurved(position: any): boolean {
     if (!key.s || !end || !key.to || !key.ti) return false
     const way = end.map((x: number, axis: number) => x - key.s[axis])
     const far = Math.hypot(...way)
-    return [key.to, key.ti].some((t) => (far ? Math.hypot(...cross(way, t)) > 0.01 * far * far : Math.hypot(...t) > 0))
+    return [key.to, key.ti].some((t) => (far ? Math.hypot(...cross(way, t)) / far : Math.hypot(...t)) > 2)
   })
 }
 
