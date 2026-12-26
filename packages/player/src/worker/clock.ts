@@ -23,6 +23,9 @@ const STUBBORN = SELDOM + 4000
 const LONGEST = 17.5
 const BUSY = 12
 
+/** Milliseconds between two frames as long as nobody knows anything better. */
+const GUESS = 16
+
 export class Clock {
   /** Milliseconds between two refreshes. */
   refresh = 1000 / 60
@@ -93,22 +96,29 @@ export class Clock {
    */
   heard([, ...times]: number[], busy: number) {
     const now = performance.now()
-    const [a, b, c] = times as [number, number, number]
-    const space = (c - a) / 2
+    const a = times[0]!
+    const space = (times[times.length - 1]! - a) / (times.length - 1)
     const first = times.length >= FEW
-    // The page's own work keeps other things waiting, too, or comes unevenly. A system that calls it less often does neither.
-    const held = busy > BUSY || Math.abs(b - a - space) > 2
+    // The page's own work keeps other things waiting, too, or comes unevenly. A system that calls it less often does
+    // neither, as in Low Power Mode, and does it 30 times a second.
+    const held =
+      busy > BUSY ||
+      (space > LONGEST && Math.abs(space - 33) > 2) ||
+      times.some((time, i) => i && Math.abs(time - times[i - 1]! - space) > space / 5)
     const middle = (values: number[]) => values.sort((a, b) => a - b)[values.length >> 1]!
     /** How long after a refresh the calls came, if there is one at `beat` and one every `refresh`. */
     const lates = (beat: number, refresh: number) => times.map((time) => time - beat - Math.round((time - beat) / refresh) * refresh)
-    if (first) {
+    if (first || (this.refresh === GUESS && !held)) {
+      // A busy page does not show how fast the display is: it is called in pairs, or with any gap at all. With 60 a second at
+      // a moment nobody knows, all frames could be late. With a few more, some are in time, until the page has time.
+      if (!this.#beat || Math.abs(this.refresh - GUESS) < 1) this.refresh = held ? GUESS : 1000 / 60
       this.#beat = a
       this.#pause = 125
-      const all = middle(times.slice(1).map((time, i) => time - times[i]!))
-      // Displays have at least 60 refreshes a second. With fewer calls, the page misses some.
-      const gap = all / Math.ceil(all / LONGEST)
+    }
+    // Each display has at least 60 refreshes a second. With fewer calls it is not the display that shows.
+    if (first && !held && space < LONGEST) {
       let least = Infinity
-      for (let refresh = gap * 0.92; refresh < gap * 1.08; refresh += gap / 1000) {
+      for (let refresh = space * 0.92; refresh < space * 1.08; refresh += space / 1000) {
         // With the right one, most calls are about as early as the earliest.
         const late = lates(a, refresh)
         const spread = middle(late) - Math.min(...late)
@@ -117,27 +127,30 @@ export class Clock {
           this.refresh = refresh
         }
       }
-      // A timer drifts through the refreshes. If the worker was always called at the same moment, it is by the display. What
-      // a busy page says about that may fit the timer by chance.
+      // A timer drifts through the refreshes. If the worker was always called at the same moment, it is by the display.
       const own = this.#own.map((time) => {
         const turns = (time - this.#own[0]!) / this.refresh
         return Math.abs(turns - Math.round(turns))
       })
       this.#own = []
-      if (own.length > VOTES && middle(own) < 0.12 && !held) {
+      if (own.length > VOTES && middle(own) < 0.12) {
         this.#votes = TRUST
         this.#beat = this.#again = 0
         return
       }
     }
-    let each = Math.max(1, Math.round(space / this.refresh))
-    this.#slow = held ? this.#slow / 2 : each > 1 || space > LONGEST ? this.#slow + 1 : 0
-    // Several in a row: Low Power Mode, or a slower display. Otherwise the page misses refreshes, and the worker need not.
-    if (this.#slow > 3) {
-      this.refresh *= each
-      each = 1
-    } else if (this.#slow < 1) this.refresh /= Math.ceil(this.refresh / LONGEST)
-    if (held && !first) return void (this.#again = now + 300)
+    let each = Math.round(space / this.refresh) || 1
+    if (held) {
+      if ((this.#slow /= 2) < 1) this.refresh /= Math.ceil(this.refresh / LONGEST)
+      if (!first) return void (this.#again = now + 300)
+    } else {
+      this.#slow = each > 1 || space > LONGEST ? this.#slow + 1 : 0
+      // Several in a row: Low Power Mode, or a slower display. Otherwise the page misses refreshes, and the worker need not.
+      if (this.#slow > 3) {
+        this.refresh *= each
+        each = 1
+      }
+    }
     const { refresh } = this
     const count = Math.round((a - this.#beat) / refresh)
     const late = Math.min(...lates(this.#beat, refresh))

@@ -187,26 +187,33 @@ others get two.
 - **Once the refreshes are known,** calls at other times don't move them. Safari calls the page at other times for seconds after its
   layers were late once. The worker only looks for the refreshes again if this lasts 6 seconds, or if the calls come at another pace.
 
-### A busy page does not slow down the worker
+### A busy page does not change the pace of the worker
 
-The browser can only call a page late, and at most once for each refresh. If it calls the page less than 57 times a second, or only for
-every second refresh of a known display, the page has missed some. The worker then keeps its own pace.
+The browser can only call a page late, and at most once for each refresh. It calls a busy page in pairs, or with any gap between two
+calls. For example, gaps of 35, 5 and 33 ms once looked like a display with 110 refreshes a second. So the worker learns nothing about
+the display from a busy page:
 
-Low Power Mode produces the same times, but the main thread is free then. So the page also reports its longest delay: how late it
-received the question, and how long a timeout took after each of the calls.
+- If it knows the display, it keeps its pace.
+- If it doesn't, it draws 62 frames a second. With exactly 60, all frames could come too late for their refresh, because the worker
+  doesn't know yet when the refreshes are.
+- It asks again every 0.3 seconds. When the page has time again, everything is right within about half a second.
 
-- In WebKit, timeouts run before other tasks. There, only the question shows a delay, and it counts twice.
-- If the delay was at most 12 ms and the calls came evenly, 4 looks in a row, the pace comes from the system. The worker follows it.
-- One look at a busy page takes back half of that count. So a page that is busy now and then still gets there in Low Power Mode.
-- An answer from a busy page is only good for a first guess. The worker asks again every 0.3 seconds. When the page has time again,
-  everything is right within about half a second.
+A page is busy if one of these is true:
+
+- **Something had to wait for more than 12 ms.** The page reports how late it received the question, and how long a timeout took after
+  each of the calls. In WebKit, timeouts run before other tasks. There, only the question shows a delay, and it counts twice.
+- **The calls were uneven.** One of the gaps was more than a fifth longer or shorter than the average.
+- **The pace fits no display.** The calls came less than 57 times a second, but not 30 times.
+
+Low Power Mode calls a page 30 times a second, but the page has time. After 4 such looks in a row, the worker follows. One look at a busy
+page takes back half of that count. So a page that is busy now and then still gets there.
 
 Two cases can't be told apart:
 
 - The browser calls an idle page for every second refresh because the GPU is behind. This looks like Low Power Mode, and the worker
   slows down too.
-- A page that is busy from the beginning hides that a display has more than 60 refreshes. Until the page has time, displays with 120
-  may get 60 frames a second.
+- A page that is busy from the beginning hides that a display has more than 60 refreshes. Until the page has time, such displays get
+  about 60 frames a second.
 
 ### Frames are drawn ahead
 
@@ -481,7 +488,7 @@ Files are untrusted, so there are limits:
 | Always loaded | Size |
 |---|---|
 | Main-thread entry | 3.14 KB |
-| Worker | 8.58 KB |
+| Worker | 8.6 KB |
 | Core | 76.29 KB |
 
 These include 0.1, 0.2 and 0.25 KB of hooks for state machines. Pages without a state machine pay for them too, but pages with only compiled files don't.
