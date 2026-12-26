@@ -247,9 +247,9 @@ for (const name of names) {
         const folder = new URL(from, import.meta.url)
         return readdirSync(folder).filter((file) => file.endsWith('.wasm')).map((file) => [readFileSync(new URL(file, folder)).toString('base64'), (/compiled|riv/.exec(from)?.[0].concat('/') ?? '') + file] as const)
       }))
-      // All of the engine, and of the others only what a page here needs. Astro's component may get what `optimize()` gives, and only knows that when it is asked for a page.
+      // All of the engine, and of the others only what a page here needs. `all-slots.wasm` is for what `optimize()` gives.
       expect(wasm.map((file) => names.get(readFileSync(join(made(name).folder, file)).toString('base64'))).sort()).toEqual([
-        ...(name.startsWith('astro') ? ['compiled/all-slots.wasm'] : []), 'compiled/all.wasm', ...(name === 'esbuild' ? [] : ['compiled/clock.wasm', 'compiled/drawings.wasm', 'compiled/images.wasm', 'compiled/lines.wasm', 'compiled/shapes.wasm']),
+        'compiled/all-slots.wasm', 'compiled/all.wasm', ...(name === 'esbuild' ? [] : ['compiled/clock.wasm', 'compiled/drawings.wasm', 'compiled/images.wasm', 'compiled/lines.wasm', 'compiled/shapes.wasm']),
         'engine.wasm', 'expr.wasm', 'fx.wasm', 'images.wasm', 'machine.wasm', 'rare.wasm', 'riv/acts-shapes.wasm', ...(name === 'esbuild' ? [] : ['riv/acts-sheet.wasm']), 'shapes.wasm', 'sound.wasm', 'text.wasm', 'warp.wasm', 'zip.wasm',
       ])
       for (const file of all.filter((file) => /\.(wasm|js|json|bin)$/.test(file) && !(name === 'esbuild' && file.replace('.js', '') in cases))) expect(file).toMatch(/[-.\/\w]*[\w-]{8,}/)

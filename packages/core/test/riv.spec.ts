@@ -115,6 +115,7 @@ for (const name of names) {
     })
 
     for (const calm of [false, true]) test(`a tag that a server wrote waits for its own player, whichever comes first${calm ? ', and with less motion for a script' : ''}`, async ({ page }) => {
+      test.skip(name === 'esbuild', 'it never sees the page, so both players are in one script')
       if (calm) await page.emulateMedia({ reducedMotion: 'reduce' })
       const { asked, wasm, wrong } = watch(page)
       let late = ''
