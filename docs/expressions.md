@@ -51,8 +51,9 @@ expressions that are left keep their keyframes in that frame.
   expression on a text comes to is drawn: size, font, colors, fill and stroke, tracking, leading, baseline, capitals,
   justification and direction. A font that only an expression names (`setFont('Lato-Bold')`) is looked for like any other.
 - **Not supported**: a style for some characters of a text, since a Lottie text has one for all; what Lottie has no place for
-  (faux bold, ligatures and the like) does nothing. Tagged templates, generators, `async`, labels, regular expressions beyond
-  plain characters, `?` and flags, `eval` of anything but a chain of members, markers, layers in 3D (`toComp` and the like
+  (faux bold, ligatures and the like) does nothing. Blocks have no variables of their own: `let` and `const` hold for the
+  whole function, and functions made in a loop share its variable. Tagged templates, generators, `async`, labels, regular
+  expressions beyond plain characters, `?` and flags, `eval` of anything but a chain of members, markers, layers in 3D (`toComp` and the like
   ignore depth), and one value per character (`textIndex` is always 1). The colors of a gradient cannot have an
   expression in After Effects either; its points can.
 

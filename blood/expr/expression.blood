@@ -38,7 +38,6 @@ priv fn either(mut p: Parser) {
 }
 
 /// `(a, b) =>` or `a =>`.
-@overflow(wrap)
 priv fn starts_arrow(mut p: Parser) -> bool {
     let end = p.lex.at
     if is(p, '(') {
@@ -208,7 +207,7 @@ priv fn links(mut p: Parser, calls: bool) {
 }
 
 /// The arguments of a call, after the opening parenthesis.
-@inline(never) @overflow(wrap)
+@inline(never)
 priv fn call(mut p: Parser, op: u32, name: u32) {
     give_all(mut p, op, name, 0)
 }

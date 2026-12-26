@@ -66,7 +66,7 @@ priv fn give_name(mut p: Parser, name: u32, declares: bool) {
 }
 
 /// What it takes to write to the place is above the value.
-@inline(never) @overflow(wrap)
+@inline(never)
 priv fn give_place(mut p: Parser, place: u32) {
     let _ = emit(mut p, O_PICK, match place & 0xFF { O_MEMBER => 1, O_INDEX => 2, _ => 0 })
     or_default(mut p)
