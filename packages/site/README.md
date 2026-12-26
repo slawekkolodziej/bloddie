@@ -23,6 +23,14 @@ Build the player and the plugins first: `pnpm build && pnpm build:plugins` in th
 - `src/pages/try.astro` plays files of visitors, so it is the one with the full engine. Nothing is uploaded.
 - `src/pages/inside.astro` is what happens to who holds the drop in the name. The page loads it into a frame only then, since a page has one kind of player.
 
+## The words
+
+Short sentences that somebody understands who has never heard of Bloddie. A joke may come after the fact, not instead of it. Each picture means one thing everywhere:
+
+- *pulse*: an animation that moves, so frames per second.
+- *flow*: the main thread. A heavy script *clogs* it.
+- *medicine* and *placebo*: Bloddie and lottie-web in the trial. The drawings in the dish are *germs*.
+
 ## The trial
 
 The dish can play its drawings with lottie-web instead, and a button clogs the main thread for two seconds. The page counts both alike, in

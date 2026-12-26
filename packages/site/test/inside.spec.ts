@@ -98,7 +98,7 @@ test('letting go early changes nothing', async ({ page }) => {
   await page.mouse.up()
   await expect(page.locator('iframe')).toHaveCount(0)
   await expect(page.locator('html')).not.toHaveClass(/holding/)
-  await expect(page.locator('.egg')).toContainText('does not like to be held')
+  await expect(page.locator('.egg')).toContainText('do not hold the drop')
 })
 
 test('it works with the keyboard alone', async ({ page }) => {

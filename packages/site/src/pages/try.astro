@@ -10,8 +10,8 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '')
     <nav aria-label="Pages"><a href={`${base}/`}>back to the front</a></nav>
     <div class="about">
       <h1>your file, please</h1>
-      <p>drop a <code>.json</code>, <code>.lottie</code> or <code>.tgs</code> here. it stays in your browser: nobody else gets to see it.</p>
-      <p>this page has the <strong>full engine</strong>, which plays files nobody has prepared. a build would make them smaller.</p>
+      <p>drop a <code>.json</code>, <code>.lottie</code> or <code>.tgs</code> here. it stays in your browser, nobody else sees it.</p>
+      <p>this page uses the <strong>full engine</strong>. with a build, your file would get smaller.</p>
       <p><label class="push pick"><input type="file" id="file" accept=".json,.lottie,.tgs,application/json" />pick a file</label></p>
       <p id="said" role="status"></p>
     </div>
@@ -23,10 +23,10 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '')
         <button type="button" class="push quiet" id="paper">on white</button>
       </div>
       <dl>
-        <div><dt>patient</dt><dd id="name">the one we use for practice</dd></div>
+        <div><dt>patient</dt><dd id="name">our logo, for practice</dd></div>
         <div><dt>size, length</dt><dd id="info">–</dd></div>
         <div><dt>worker, ms per frame</dt><dd id="busy">–</dd></div>
-        <div><dt>frames a second</dt><dd id="rate">–</dd></div>
+        <div><dt>frames per second</dt><dd id="rate">–</dd></div>
       </dl>
     </div>
   </main>
