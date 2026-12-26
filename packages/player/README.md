@@ -96,7 +96,7 @@ player.on('error', (error) => showPlaceholder(error))
 | `offscreen` | `'pause'` | `'continue'` lets time pass without drawing, `'render'` keeps drawing |
 | `hiddenTab` | `'pause'` | or `'continue'` |
 | `reducedMotion` | `'respect'` | shows a still instead of autoplaying; or `'ignore'` |
-| `maxPixelRatio`, `maxPixels` | `2`, `8294400` | limits of the canvas resolution, which is what drawing costs |
+| `maxPixelRatio`, `maxPixels` | `2`, `8294400` | limits of the canvas resolution, which is what drawing costs. Compiled files with `render="canvas"` have `2073600` |
 | `adaptiveResolution` | `true` | while the device cannot keep up otherwise, draws down to 0.7 of the pixels on each side before it draws fewer frames, and canvases of more than 2 megapixels down to about 1. Those begin with 2 until it is known what a frame costs. Whatever stands still is sharp. `false` always draws all of them; as an attribute, `adaptive-resolution="false"` |
 | `stateMachine` | what the file says | the name of a [state machine](#state-machines) of a `.lottie` file, `true` for its first one, or `null` for none |
 | `openUrls` | `false` | whether a state machine may open web pages: `true`, or a list of hosts |
@@ -185,8 +185,9 @@ button.onclick = () => player.set({ sound: true })
 - Browsers allow sound only after a click, a tap or a key, anywhere on the page. Until then the picture plays alone, and then the sound joins it in the right place.
 - In an `<iframe>` only what is clicked inside of it counts. From a page of the same origin you can pass a click on: `frame.contentWindow.dispatchEvent(new Event('pointerup'))`.
   In a frame from elsewhere the user has to click; `allow="autoplay"` spares that only in some browsers.
-- Say `sound: false` if a button will turn it on: that loads 2.8 KB ahead, so that the first click is enough in Safari, too. Leave `sound` out if the page never uses it.
+- Say `sound: false` if a button will turn it on: that loads 3.1 KB ahead, so that the first click is enough in Safari, too. Leave `sound` out if the page never uses it.
 - It is heard only while the animation plays forwards and can be seen, also with `offscreen: 'continue'` and `hiddenTab: 'continue'`. Another speed changes the pitch.
+- With wireless headphones, sound is ahead by what they take, so it fits the picture. Only what starts at a click cannot be: a short sound comes that much later, and of a long one the beginning is missing.
 - Sounds can be in the JSON, in the archive, or in files next to the JSON, up to 16 MB each, in any format that the browser knows. MP3 works everywhere. One that cannot be
   loaded is left out, with a warning in the console.
 - With a build plugin, an animation with `sound` gets the engine; compiled files and CSS are silent. The report says so. Sounds that are

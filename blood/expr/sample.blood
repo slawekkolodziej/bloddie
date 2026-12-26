@@ -134,14 +134,18 @@ priv fn quaternion(comp: model.Comp, at: u32) -> [f64; 4] {
     [sx * cy * cz + cx * sy * sz, cx * sy * cz - sx * cy * sz, cx * cy * sz + sx * sy * cz, cx * cy * cz - sx * sy * sz]
 }
 
-/// Where on a motion path `u` of its length is.
+/// Where on a motion path `u` of its length is. As `arc_param` of `blood/eval`.
 @overflow(wrap)
 priv fn along(comp: model.Comp, k: model.Key, u: f64) -> f64 {
-    if u >= 1.0 { return 1.0 }
+    let table = k.spatial + 4
+    let u = limit(u, 0.0, 1.0) * num(comp, table + model.ARC_STEPS)
     let i: u32 = 0
-    while i + 1 < model.ARC_STEPS && num(comp, k.spatial + 5 + i) <= u { i += 1 }
-    let a = num(comp, k.spatial + 4 + i)
-    let b = num(comp, k.spatial + 5 + i)
-    let part = if b > a { limit((u - a) / (b - a), 0.0, 1.0) } else { 0.0 }
-    (i.to_f64() + part) / model.ARC_STEPS.to_f64()
+    while i + 2 < model.ARC_STEPS && num(comp, table + 2 + i) <= u { i += 1 }
+    let a = num(comp, table + i)
+    let mid = num(comp, table + 1 + i)
+    let bend = (num(comp, table + 2 + i) - mid - mid + a) * 0.5
+    let pace = mid - a - bend
+    let c = u - a
+    let d = pace + (pace * pace + 4.0 * bend * c).abs().sqrt()
+    limit((i.to_f64() + (if d > 1e-9 { 2.0 * c / d } else { 0.0 })) / model.ARC_STEPS.to_f64(), 0.0, 1.0)
 }

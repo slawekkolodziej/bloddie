@@ -101,6 +101,24 @@ in brackets KB for the whole page. The second half has a stylesheet, a script an
 Without `priority`, lottie-web light starts sooner than the rasterizer for the two small files, because it is one script and we load page, worker and
 wasm one after the other. No variant of ours blocked the page or moved its layout.
 
+### Large canvases
+
+The live player and the rasterizer may draw 8.3 megapixels since 2026-12-26, and draw fewer where a device is too slow. The browser's canvas keeps its 2,073,600: the
+worker is done in a moment, and what the browser then does with the paths happens in another process, which nobody can ask about it. 12 website files, 8 of them with much
+to paint and 4 light ones, as large as they fit on the screen, Chromium 149, 5 seconds each, means of all 12:
+
+| | Limit of 2: frames per second | Steps unlike the one before | Memory of page and GPU processes | Limit of 8.3 | Steps | Memory |
+|---|---|---|---|---|---|---|
+| GPU, 3840x2160 | 56.1 | 11% | 1.0 GB | 50.2 | 25% | 2.1 GB |
+| GPU, 1728x1117 at 2x | 57.7 | 6% | 0.8 GB | 51.7 | 22% | 1.7 GB |
+| GPU, 3840x2160, processor 5 times slower | 27.0 | 75% | 1.1 GB | 24.8 | 82% | 2.4 GB |
+| GPU, 1728x1117 at 2x, 5 times slower | 39.0 | 41% | 0.9 GB | 36.6 | 49% | 2.0 GB |
+| No GPU, 3840x2160 | 34.4 | 41% | 0.3 GB | 27.8 | 42% | 0.3 GB |
+| No GPU, 1728x1117 at 2x, 5 times slower | 13.9 | 70% | 0.3 GB | 7.2 | 71% | 0.3 GB |
+
+At normal speed 7 of the 12 lose nothing at 3840x2160 with a GPU, but `sprig` gets 24 instead of 47, and so does everything else on its page, and `saic` and `elementor` take over 4 GB
+with the slower processor. A limit that follows what the device can do would need the browser to say what painting takes, and the memory would be needed to find out.
+
 ## The whole corpus
 
 All 3,677 files, with the compiler of 2026-12-25; holdout files were only counted. 3,359 fit (91 %), of the holdout 636 of 678 (94 %).

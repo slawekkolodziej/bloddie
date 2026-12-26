@@ -13,23 +13,28 @@ const AHEAD = 8
 const BRIEF = 0.5
 /** So many sounds at most at a time, for files with an absurd number. */
 const MOST = 1000
-/** What begins with the picture is not cut off, even if that is so many seconds ago. The output alone can take most of that. */
-const LATE = 0.25
+/** What begins with the picture is not cut off, but may be so many seconds late for a while. Nobody notices that. */
+const LATE = 0.1
+/** Beyond this it goes where it belongs at once. */
+const JUMP = 0.12
 /** How long before the first frame that one knows of the picture may have begun. */
 const EARLY = 0.035
-/** Seconds that sound and picture may be apart. Beyond the first, sound gains or loses 1% until that is over, and beyond the second it jumps. */
+/** Seconds that sound and picture may be apart. Beyond this, sound gains or loses 1% until that is over. */
 const APART = 0.008
-const LOST = 0.35
+/** And beyond this it is not even worth a try. */
+const LOST = 0.5
 const GAIN = 0.01
 /** While the speed changes anyway nobody hears it if that is more, for about so many seconds. */
 const MOST_GAIN = 0.02
 const HURRY = 4
-/** Nothing is cut off, which would click. Seconds. */
+/** Nothing is cut off, which would click. Seconds. What begins in its middle takes a third of that. */
 const FADE = 0.03
 /** What is told to the hardware for a moment that is over comes at some other. */
 const SOON = 0.01
 /** How many comparisons of the two clocks count: those of the last 4 seconds. */
 const READINGS = 16
+/** If one differs from the others by so many seconds, somebody may have put on headphones. */
+const STEP = 0.05
 /** Audio hardware that runs costs power. */
 const IDLE_MS = 1000
 
@@ -46,6 +51,8 @@ interface Playing {
   clip: Note[]
   /** Where in time the first frame of the file is, by the count of `Line`: later in each loop. */
   offset: number
+  /** How much of that is because it came too late, in frames. */
+  late: number
   source: AudioBufferSourceNode
   level: GainNode
   /** By the clock of the context, and the frame at which it ends. */
@@ -88,8 +95,10 @@ function wake() {
   if (!wanted) idle = setTimeout(() => context!.suspend(), IDLE_MS)
 }
 
-/** What `readings` say: seconds from the clock of the page to that of the context, and how long the output takes. */
+/** Seconds from the clock of the page to that of the context, and how long the output takes, or 0 if nobody knows. */
 const readings: [number, number][] = []
+/** That, as far as it was ever known. Chrome has forgotten it for a moment after every pause. */
+let latency = 0
 
 /**
  * Compares the clocks. That of the context moves in steps, and is read late but never early, so the largest of some
@@ -101,8 +110,8 @@ function read() {
   const now = performance.now()
   // Only Safari has no `outputLatency`, and only there the other is right. WebKit elsewhere answers times to come.
   const { contextTime = 0, performanceTime = 0 } = context!.getOutputTimestamp()
-  const latency = outputLatency || (performanceTime < now ? currentTime - contextTime - (now - performanceTime) / 1000 : 0)
-  readings.push([currentTime - now / 1000, latency > 0 && latency < 0.5 ? latency : 0])
+  const takes = outputLatency || (performanceTime < now ? currentTime - contextTime - (now - performanceTime) / 1000 : 0)
+  readings.push([currentTime - now / 1000, takes > 0 && takes < 0.5 ? takes : 0])
   if (readings.length > READINGS) readings.shift()
 }
 
@@ -112,15 +121,26 @@ function watch() {
   if (context!.state !== 'running') return
   const few = readings.length < READINGS
   read()
-  if (few && readings.length === READINGS) sounds.forEach((sound) => sound.check())
-  reader = setTimeout(watch, few ? 8 : 250)
+  const [clock, takes] = readings.at(-1)!
+  const best = delay() + latency
+  const stood = best - clock > STEP
+  // Then all of them are read anew, as this one may just have come late. Of the clock the best is still good, unless it stood still.
+  if (!few && (stood || (takes && Math.abs(takes - latency) > STEP))) readings.splice(0, READINGS, ...(stood ? [] : [[best, 0] as [number, number]]))
+  else if (!few || readings.length === READINGS) sounds.forEach((sound) => sound.check(few))
+  reader = setTimeout(watch, readings.length < READINGS ? 8 : 250)
+}
+
+/** What to add to the clock of the page to get the time by that of the context at which something has to start to be heard then. */
+function delay(): number {
+  const known = readings.filter(([, takes]) => takes)
+  if (known.length) latency = known.reduce((sum, [, takes]) => sum + takes, 0) / known.length
+  return Math.max(...readings.map(([clock]) => clock)) - latency
 }
 
 /** When something has to start, by the clock of the context, to be heard at `time`, in milliseconds since 1970. */
 function moment(time: number): number {
   if (!readings.length) read()
-  const latency = readings.reduce((sum, it) => sum + it[1], 0) / readings.length
-  return (time - performance.timeOrigin) / 1000 + Math.max(...readings.map((it) => it[0])) - latency
+  return (time - performance.timeOrigin) / 1000 + delay()
 }
 
 const frameAt = ({ frame, time, speed }: Line, at: number) => frame + (at - time) * speed
@@ -229,8 +249,8 @@ export class Sound {
     )
   }
 
-  /** Begins again where the picture is now. */
-  play() {
+  /** Begins again where the picture is now, or goes there from where it is. */
+  play(goes = false) {
     clearTimeout(this.#timer)
     if (this.#fader) {
       const { currentTime } = context!
@@ -244,16 +264,26 @@ export class Sound {
     this.#fader = new GainNode(context!)
     this.#fader.connect(this.#volume!)
     this.#offset = 0
-    const { frame, from, speed } = this.#anchor!
+    const { frame, from } = this.#anchor!
     const picture = this.#picture()
+    const { speed } = picture
     const time = context!.currentTime + SOON
     let at = frameAt(picture, time)
     // What begins with the picture is heard from its beginning, which matters most of a sound.
-    if (at - frame < LATE * picture.speed) {
-      const [first] = this.#clips.find(([note]) => note![2] >= Math.max(from, frame - EARLY * speed * 1000)) ?? []
-      if (first) at = Math.min(at, first[2])
+    const missed = goes || at - frame > LOST * speed ? [] : this.#clips.filter(([note]) => note![2] >= Math.max(from, frame - EARLY * speed) && note![2] < at)
+    if (missed[0] && at - frame < LATE * speed) at = missed[0][0]![2]
+    else {
+      this.#fader.gain.setValueAtTime(0, time)
+      this.#fader.gain.linearRampToValueAtTime(1, time + FADE / 3)
     }
     this.#follow(picture, at, time)
+    // If that is too late for all, it still is for one that is so short that little would be left of it, such as a drum.
+    const open = at + (FADE / 3) * speed
+    for (const clip of missed) {
+      const [file, , begins, , place, rate] = clip[0]!
+      const length = Math.min(clip.at(-1)![3] - begins, ((this.#buffers[file]?.duration ?? 0) - place) * this.#rate / Math.abs(rate))
+      if (length < (at - begins) * 4) this.#start(clip, 0, open, open + length, open - begins)
+    }
     this.#go(at, AHEAD)
   }
 
@@ -279,15 +309,15 @@ export class Sound {
     this.#follow(picture, at, time, before.speed === anchor.speed ? GAIN : MOST_GAIN)
     const length = anchor.left && to - from
     this.#all = this.#all.filter((it) => {
-      const { clip, offset, source, level } = it
+      const { clip, offset, late, source, level } = it
       const { gain } = level
-      const lap = length && Math.round((offset - this.#offset) / length)
+      const lap = length && Math.round((offset - late - this.#offset) / length)
       it.end = Math.min(clip.at(-1)![3], lap < anchor.left ? to : Infinity) + offset
       // The hardware forgets what comes, but not on which way it is.
       gain.linearRampToValueAtTime(this.#level(it, at), time)
       gain.cancelScheduledValues(time + 1e-4)
       source.playbackRate.cancelScheduledValues(time)
-      const goes = it.start <= time && it.end > at && lap >= 0 && lap <= anchor.left && Math.abs(offset - this.#offset - lap * length) < 0.01
+      const goes = it.start <= time && it.end > at && lap >= 0 && lap <= anchor.left && Math.abs(offset - late - this.#offset - lap * length) < 0.01
       if (!goes) {
         gain.setTargetAtTime(0, time, FADE / 5)
         source.stop(it.start > time ? 0 : time + FADE)
@@ -319,13 +349,16 @@ export class Sound {
     this.check() || this.#go(until, AHEAD)
   }
 
-  /** Brings sound and picture together if they are apart, and answers whether they were. */
-  check(): boolean {
+  /** Brings sound and picture together if they are apart, and answers whether they were. If only a little, that is some work and can wait. */
+  check(precise = true): boolean {
     if (!this.#fader) return false
     const { currentTime } = context!
-    const apart = Math.abs(frameAt(this.#picture(), currentTime) - frameAt(this.#lines[1], currentTime)) > APART * this.#unit()
-    if (apart) this.#bend(this.#anchor!, AHEAD)
-    return apart
+    const picture = frameAt(this.#picture(), currentTime)
+    const apart = (frame: number, most: number) => Math.abs(picture - frame) > most * this.#unit()
+    if (apart(this.#frameAt(currentTime), JUMP)) this.play(true)
+    else if (precise && apart(frameAt(this.#lines[1], currentTime), APART)) this.#bend(this.#anchor!, AHEAD)
+    else return false
+    return true
   }
 
   /** The anchor by the clock of the context. */
@@ -381,14 +414,15 @@ export class Sound {
         const ends = Math.min(clip.at(-1)![3], lap < left ? to : Infinity) + offset
         if (begins >= this.#until) break
         if (ends <= at || begins >= ends || (only ?? clip[0]![0]) !== clip[0]![0]) continue
-        if (this.#all.some((it) => it.clip === clip && Math.abs(it.offset - offset) < 0.01)) continue
+        if (this.#all.some((it) => it.clip === clip && Math.abs(it.offset - it.late - offset) < 0.01)) continue
         if (this.#all.length >= MOST) return void (this.#until = begins)
         this.#start(clip, offset, Math.max(begins, at), ends)
       }
     }
   }
 
-  #start(clip: Note[], offset: number, at: number, end: number) {
+  #start(clip: Note[], offset: number, at: number, end: number, late = 0) {
+    offset += late
     const next = clip.findIndex(([, , , to]) => to + offset > at)
     const [file, , from, , place, rate] = clip[next]!
     let buffer = this.#buffers[file]
@@ -404,7 +438,7 @@ export class Sound {
     // Backwards, one can start after the end of the sound.
     source.start(start + Math.max(0, -skipped / playbackRate), Math.max(0, skipped))
     source.stop(this.#timeOf(end))
-    const it = { clip, offset, source, level, start, end, next }
+    const it = { clip, offset, late, source, level, start, end, next }
     this.#all.push(it)
     this.#steer(it, at)
   }
