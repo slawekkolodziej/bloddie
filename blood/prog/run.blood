@@ -17,8 +17,8 @@ priv struct Shape { path: geom.Path, stamp: u32, trim: Option<Trim>, dashes: Vec
 @derive(Copy)
 priv struct Trim { start: f32, end: f32, offset: f32, each: bool }
 
-/// The outline of a line, for as long as nothing about it changes.
-priv struct Kept { stamp: u32, width: f32, tol: f32, path: geom.Path }
+/// The outline of a line, for as long as nothing about it changes. When others are left out, a line is in the place of another one.
+priv struct Kept { of: u32, stamp: u32, width: f32, tol: f32, path: geom.Path }
 
 pub struct Runner {
     pub regs: Vec<u32>
@@ -322,10 +322,11 @@ priv fn Runner.stroke(mut r: Runner, view: geom.Mat, v: [u32], index: u64, mut o
     while step < stretch { step *= 2.0 }
     while step * 0.5 >= stretch { step *= 0.5 }
     let tol = TOLERANCE / step
-    while r.kept.len() <= index { r.kept.push(Kept { stamp: 0, width: 0.0, tol: 0.0, path: geom.Path.new() }) }
+    while r.kept.len() <= index { r.kept.push(Kept { of: 0, stamp: 0, width: 0.0, tol: 0.0, path: geom.Path.new() }) }
     let stamp = r.shapes[v[0]].stamp
-    if r.kept[index].stamp != stamp || r.kept[index].width != width || r.kept[index].tol != tol {
+    if r.kept[index].of != v[0] || r.kept[index].stamp != stamp || r.kept[index].width != width || r.kept[index].tol != tol {
         geom.stroke(r.shapes[v[0]].path, pen, tol, mut r.work, mut r.kept[index].path)
+        r.kept[index].of = v[0]
         r.kept[index].stamp = stamp
         r.kept[index].width = width
         r.kept[index].tol = tol
