@@ -18,6 +18,8 @@ pub struct Stage {
     priv mat: geom.Mat
     /// Something other than the frame changed.
     priv dirty: bool
+    /// It has played to its end, and nobody has said anything since.
+    priv done: bool
     /// The frame on the canvas.
     priv drawn: f32
     priv program: prog.Program
@@ -32,7 +34,7 @@ pub fn Stage.new(data: [u8]) -> Option<Stage> {
     let .Some(p) = move prog.load(data) else { return .None }
     let c = times(p)
     .Some(Stage {
-        clock: playback.Player.new(c.1, c.2, c.0), size: geom.vec2(p.width, p.height), width: 0, height: 0, mat: geom.IDENTITY, dirty: true, drawn: 0.0
+        clock: playback.Player.new(c.1, c.2, c.0), size: geom.vec2(p.width, p.height), width: 0, height: 0, mat: geom.IDENTITY, dirty: true, done: false, drawn: 0.0
         runner: prog.Runner.new(p), program: move p, list: dlist.List.new(), renderer: raster.Renderer.new(), surface: raster.Surface.new()
     })
 }
@@ -43,6 +45,12 @@ priv fn times(p: prog.Program) -> (f32, f32, f32) {
     if p.clips.is_empty() { return (60.0, 0.0, 1.0) }
     let c = p.clips[0]
     (c.fps * geom.max(c.speed.abs(), 0.001), c.start, c.end)
+}
+
+/// The clock stops a frame before the end, as Lottie wants it. Rive stops at the end itself.
+pub fn Stage.frame(s: Stage) -> f32 {
+    let (f, end) = (s.clock.frame(), times(s.program).2)
+    if s.done && f >= end - 1.001 { end } else { f }
 }
 
 pub fn Stage.view(mut s: Stage, width: u32, height: u32, fit: u32, ax: f32, ay: f32, unit: f32) -> bool {
@@ -58,21 +66,24 @@ pub fn Stage.view(mut s: Stage, width: u32, height: u32, fit: u32, ax: f32, ay: 
 
 pub fn Stage.command(mut s: Stage, cmd: u32, a: f32, b: f32) -> bool {
     if dlist.built(dlist.BACKDROP) && (cmd == playback.LEAVE || cmd == playback.PAUSE) { s.surface.rest() }
+    // To play, stop, seek, or have another segment.
+    if cmd is 1 | 2 | 3 | 6 | 10 { s.done = false }
     s.clock.command(cmd, a, b)
 }
 
 pub fn Stage.tick(mut s: Stage, now: f64) -> u32 {
     let events = s.clock.tick(now)
+    if events & playback.COMPLETED != 0 { s.done = true }
     if dlist.built(dlist.BACKDROP) && events & playback.COMPLETED != 0 { s.surface.rest() }
-    if s.dirty || s.clock.frame() != s.drawn { events | NEEDS_RENDER } else { events }
+    if s.dirty || s.frame() != s.drawn { events | NEEDS_RENDER } else { events }
 }
 
 /// Answers 1 if any pixel changed, and within which `x, y, w, h`.
 pub fn Stage.render(mut s: Stage, fresh: bool, mut px: [u8], mut rect: [i32]) -> i32 {
-    if !fresh && !s.dirty && s.clock.frame() == s.drawn { return 0 }
+    if !fresh && !s.dirty && s.frame() == s.drawn { return 0 }
     if rect.len() < 4 || px.len() != s.width.to_u64() * s.height.to_u64() * 4 { return BAD_ARGUMENT }
     s.dirty = false
-    s.drawn = s.clock.frame()
+    s.drawn = s.frame()
     s.runner.pose(s.program, 0, s.drawn, 1.0)
     s.runner.run(s.program, s.mat, s.width, s.height, mut s.list)
     let d = s.renderer.render(mut s.surface, s.list, mut px, fresh)

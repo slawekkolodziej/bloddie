@@ -68,7 +68,7 @@ pub fn tn_tick(h: u64, now_ms: f64, mut out: [f32]) -> i32 {
     with_stage(h) { mut s =>
         let events = s.tick(now_ms)
         if out.len() >= 2 {
-            out[0] = s.clock.frame()
+            out[0] = s.frame()
             out[1] = s.clock.loops_done().to_f32()
         }
         events.to_i32()
