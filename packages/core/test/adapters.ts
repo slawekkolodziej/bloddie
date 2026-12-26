@@ -295,6 +295,8 @@ export default ${JSON.stringify(html({ ...it, items: [] }, `${style}<script type
 }
 
 /** It is a program of its own, not a package for Node. BUN=/…/bun takes another one. */
+export const bunPath = () => process.env.BUN ?? from('esbuild').resolve('bun/package.json').replace('package.json', 'bin/bun.exe')
+
 function bun(pages: Pages = cases, folder = 'bun'): Adapter {
   const { root, write } = site('esbuild', folder, '', pages)
   const names = Object.keys(pages)
@@ -304,7 +306,7 @@ await Bun.build({ entrypoints: ${JSON.stringify(names.map((page) => `./${page}.h
   write('bunfig.toml', '[serve.static]\nplugins = ["bloddie/bun"]\n')
   write('serve.mjs', `${names.map((page, i) => `import page${i} from './${page}.html'`).join('\n')}
 console.log(Bun.serve({ hostname: '127.0.0.1', port: 0, development: { hmr: process.argv[2] === 'hot' }, routes: { ${names.map((page, i) => `'/${page}.html': page${i}`)} } }).url.href)`)
-  const run = (...args: string[]) => spawn(process.env.BUN ?? from('esbuild').resolve('bun/package.json').replace('package.json', 'bin/bun.exe'), args, { cwd: root, env: { ...process.env, NO_COLOR: '1' } })
+  const run = (...args: string[]) => spawn(bunPath(), args, { cwd: root, env: { ...process.env, NO_COLOR: '1' } })
   const hear = (it: ChildProcess, heard: (said: string) => void) => {
     let said = ''
     for (const stream of [it.stdout!, it.stderr!]) stream.on('data', (part) => heard((said += part)))

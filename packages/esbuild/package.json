@@ -6,9 +6,11 @@
   "type": "module",
   "description": "Bloddie's plugin for esbuild and Bun: animations as CSS or small compiled files, and first frames that are there before any script",
   "scripts": {
-    "types": "tsc --noEmit"
+    "types": "tsc --noEmit",
+    "test": "playwright test"
   },
   "devDependencies": {
+    "@playwright/test": "1.61.1",
     "@types/node": "^24.19.5",
     "bloddie": "workspace:*",
     "bun": "1.5.0",

@@ -15,7 +15,7 @@ export interface Load {
   /** For which side Bun bundles a module, as it makes a server and its pages at once. */
   side?: 'server' | 'client'
 }
-type Loaded = { contents?: string | Uint8Array; loader?: string; resolveDir?: string; watchFiles?: string[] } | undefined
+export type Loaded = { errors?: { text: string }[]; contents?: string | Uint8Array; loader?: string; resolveDir?: string; watchFiles?: string[] } | undefined
 type Later<T> = T | Promise<T>
 export interface Filter {
   filter: RegExp
@@ -94,6 +94,8 @@ export interface Host {
   stdin: string | Uint8Array | undefined
   isServer(side: Load['side']): boolean
   find(args: Resolve, path: string): Promise<{ path: string; errors?: unknown[] } | undefined>
+  /** What a module gives instead of `error`: esbuild would show where in our code it comes from. */
+  fail(error: unknown): { errors: { text: string }[] }
   /** Reads all of the app again, with other plugins, and writes nothing. */
   read(plugins: Plugin[]): Promise<Metafile>
 }
@@ -105,7 +107,7 @@ export function hostOf(build: Build): Host {
     const { plugins = [], format, publicPath, target } = config
     return {
       bun: true, serves: !config.entrypoints, root: process.cwd(), publicPath: publicPath || undefined, modules: !format || format === 'esm', quiet: false, others: plugins.filter(mine), stdin: undefined,
-      isServer: (side) => side === 'server' && target !== 'browser',
+      isServer: (side) => side === 'server' && /^(bun|node)$/.test(target ?? ''),
       async find({ importer, resolveDir, kind, namespace }, path) {
         const from = resolveDir || dirname(importer)
         try {
@@ -114,6 +116,9 @@ export function hostOf(build: Build): Host {
           // Before 1.5 it is there, but only throws.
           return { path: Bun.resolveSync(path, from) }
         }
+      },
+      fail(error) {
+        throw error
       },
       async read(plugins) {
         const { outdir: _, compile: __, ...rest } = config as Config & { compile?: unknown }
@@ -130,6 +135,7 @@ export function hostOf(build: Build): Host {
       const found = await build.resolve(path, { importer, resolveDir, kind, namespace })
       return found.external ? undefined : found
     },
+    fail: (error) => ({ errors: [{ text: (error as Error).message }] }),
     read: async (plugins) => (await build.esbuild.build({ ...options, plugins, write: false, metafile: true, logLevel: 'silent', splitting: false, minify: false, sourcemap: false })).metafile!,
   }
 }

@@ -10,7 +10,7 @@ import { bringsEngine, codeOf, compiledImport, conflict, slashes } from '../../c
 import { inject } from '../../core/src/styles.ts'
 import { isOurs, playerFolder } from '../../core/src/vite.ts'
 import { files, pointed, type Files } from './files.ts'
-import { hostOf, type Build, type Host, type Load, type Plugin } from './host.ts'
+import { hostOf, type Build, type Host, type Load, type Loaded, type Plugin } from './host.ts'
 import { scan, type App } from './scan.ts'
 import { stands } from './stands.ts'
 
@@ -28,7 +28,7 @@ export interface Shared {
   files: Files
   choices: Choices
   /** Tells what became of the animations since the last time. */
-  report(failed?: boolean): void
+  report(): void
 }
 export interface Pages {
   /** Before the player is chosen: looks at the pages of an app, and tells what their scripts say. */
@@ -46,10 +46,10 @@ export function plugin(options: BloddieOptions, pagesOf?: (shared: Shared) => Pa
     const out = files(player)
     const standing = stands()
     let builds = 0
-    const report = (failed = false) => {
+    const report = () => {
       const lines = all.report(builds > 1 || serves ? 'build' : 'end')
       if (lines.length) say(['Lottie animations:', ...lines].join('\n  '))
-      if (!failed && !serves) all.saveAtEnd()
+      if (!serves) all.saveAtEnd()
     }
     const pages = pagesOf?.({ host, files: out, choices: all, report })
     const ours = (id: string) => isOurs(id, [own, player])
@@ -116,11 +116,11 @@ export function plugin(options: BloddieOptions, pagesOf?: (shared: Shared) => Pa
     build.onLoad({ filter: /./, namespace: NAME }, async ({ path, side }) => {
       if (path === 'nothing') return { contents: '', loader: 'js' }
       if (path === 'element') return { contents: `import ${JSON.stringify(element)}`, loader: 'js', resolveDir: root }
-      if (path === 'app') return { contents: start(await ready()), loader: 'js', resolveDir: root }
-      return animation(path, side)
+      const code = path === 'app' ? ready().then((build): Loaded => ({ contents: start(build), loader: 'js', resolveDir: root })) : animation(path, side)
+      return code.catch(host.fail)
     })
     if (serves) build.onLoad({ filter: /[\\/]bloddie-\w+[\\/]\d+[\\/][^\\/]+\.js$/ }, async ({ path, side }) => (standing.of(path) ? animation(standing.of(path)!, side) : undefined))
-    async function animation(id: string, side: Load['side']) {
+    async function animation(id: string, side: Load['side']): Promise<Loaded> {
       const [name, query] = id.split('?') as [string, string]
       const path = resolve(root, name)
       const server = host.isServer(side)
@@ -140,7 +140,9 @@ export function plugin(options: BloddieOptions, pagesOf?: (shared: Shared) => Pa
     })
 
     pages?.setup(build, ready)
-    build.onEnd(({ errors, success }) => report(!!errors?.length || success === false))
+    build.onEnd(({ errors, success }) => {
+      if (!errors?.length && success !== false) report()
+    })
   }
   return { name: NAME, setup }
 }
