@@ -107,9 +107,13 @@ export function hostOf(build: Build): Host {
       bun: true, serves: !config.entrypoints, root: process.cwd(), publicPath: publicPath || undefined, modules: !format || format === 'esm', quiet: false, others: plugins.filter(mine), stdin: undefined,
       isServer: (side) => side === 'server' && target !== 'browser',
       async find({ importer, resolveDir, kind, namespace }, path) {
-        // Before 1.5 it is there, but only throws.
         const from = resolveDir || dirname(importer)
-        return build.resolve(path, { importer, resolveDir: from, kind, namespace }).catch(() => ({ path: Bun.resolveSync(path, from) }))
+        try {
+          return await build.resolve(path, { importer, resolveDir: from, kind, namespace })
+        } catch {
+          // Before 1.5 it is there, but only throws.
+          return { path: Bun.resolveSync(path, from) }
+        }
       },
       async read(plugins) {
         const { outdir: _, compile: __, ...rest } = config as Config & { compile?: unknown }

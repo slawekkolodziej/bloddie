@@ -40,6 +40,20 @@ document.body.append(div)
 `
 const TAGGED = { hero: 'compiled', orbit: 'css', script: 'css' }
 const IMPORT = `import hero from './hero.json?bloddie&render=raster'`
+const REACT = ['react@19', 'react-dom@19']
+const JSX = `import { createRoot } from 'react-dom/client'\nimport { Bloddie } from 'bloddie/react'\n${IMPORT}\ncreateRoot(document.getElementById('app')).render(<Bloddie id="hero" src={hero} autoplay loop />)\n`
+const ESBUILD = 'esbuild@0.28.2'
+const esbuild = (entry: string) => ({
+  'options.mjs': `import bloddie from 'bloddie/esbuild'\nexport default { entryPoints: ['${entry}', 'index.html'], bundle: true, format: 'esm', splitting: true, outdir: 'dist', jsx: 'automatic', loader: { '.html': 'copy' }, logLevel: 'info', plugins: [bloddie()] }\n`,
+  'build.mjs': `import * as esbuild from 'esbuild'\nimport options from './options.mjs'\nawait esbuild.build({ ...options, minify: true })\n`,
+  'serve.mjs': `import * as esbuild from 'esbuild'\nimport options from './options.mjs'\nconst context = await esbuild.context(options)\nawait context.serve({ host: '127.0.0.1', port: 0 })\n`,
+})
+const BUN = 'bun@1.5.0'
+const bun = {
+  'build.mjs': `import bloddie from 'bloddie/bun'\nawait Bun.build({ entrypoints: ['./index.html'], outdir: './dist', minify: true, splitting: true, plugins: [bloddie()] })\n`,
+  'bunfig.toml': '[serve.static]\nplugins = ["bloddie/bun"]\n',
+  'serve.mjs': `import page from './index.html'\nconst server = Bun.serve({ hostname: '127.0.0.1', port: 0, development: process.env.NODE_ENV !== 'production', routes: { '/': page } })\nconsole.log(server.url.href)\n`,
+}
 const component = (packages: string[], name: string, files: Record<string, string>, plugin = `import ${name} from '${packages[0]!.replace(/(.)@.*/, '$1')}'`, call = `${name}()`): Project => ({
   packages: [VITE, ...packages], build: ['vite', 'build'], dev: ['vite', '--port', '0', '--host', '127.0.0.1'], out: 'dist', shows: { hero: 'compiled' },
   files: { 'index.html': page('<div id="app"></div><script type="module" src="./main.js"></script>'), 'vite.config.js': `import bloddie from 'bloddie/vite'\n${plugin}\nexport default { plugins: [bloddie(), ${call}] }\n`, ...files },
@@ -57,6 +71,8 @@ interface Project {
   files: Record<string, string>
   build: string[]
   dev?: string[]
+  /** What serves the build, if it is a server itself. */
+  start?: string[]
   out: string
   shows: Record<string, string>
 }
@@ -88,6 +104,28 @@ const projects: Record<string, Project> = {
     packages: ['webpack@5.114.2', 'webpack-cli@6.0.1', 'html-webpack-plugin@5.6.8'], build: ['webpack'], out: 'dist', shows: TAGGED,
     files: { 'index.html': page(TAGS), 'main.js': MAIN, 'webpack.config.cjs': `const Html = require('html-webpack-plugin')\nconst { BloddiePlugin } = require('bloddie/rspack')\nmodule.exports = { mode: 'production', entry: './main.js', plugins: [new Html({ template: './index.html' }), new BloddiePlugin()] }\n` },
   },
+  // It has no HTML of its own, so the page is only copied, and has what its script puts there.
+  esbuild: {
+    packages: [ESBUILD], build: ['node', 'build.mjs'], dev: ['node', 'serve.mjs'], out: 'dist', shows: { script: 'css', hero: 'compiled' },
+    files: { 'index.html': page('<script type="module" src="./main.js"></script>'), 'main.js': `${MAIN}${IMPORT}\ndocument.body.insertAdjacentHTML('beforeend', markup(hero, { id: 'hero', autoplay: true, loop: true }))\n`, ...esbuild('main.js') },
+  },
+  'esbuild-react': {
+    packages: [ESBUILD, ...REACT], build: ['node', 'build.mjs'], dev: ['node', 'serve.mjs'], out: 'dist', shows: { hero: 'compiled' },
+    files: { 'index.html': page('<div id="app"></div><script type="module" src="./main.js"></script>'), 'main.jsx': JSX, ...esbuild('main.jsx') },
+  },
+  bun: {
+    packages: [BUN], build: ['bun', 'build.mjs'], dev: ['bun', 'serve.mjs'], out: 'dist', shows: TAGGED,
+    files: { 'index.html': page(`${TAGS}\n<script type="module" src="./main.js"></script>`), 'main.js': MAIN, ...bun },
+  },
+  'bun-react': {
+    packages: [BUN, ...REACT], build: ['bun', 'build.mjs'], dev: ['bun', 'serve.mjs'], out: 'dist', shows: { hero: 'compiled' },
+    files: { 'index.html': page('<div id="app"></div><script type="module" src="./main.jsx"></script>'), 'main.jsx': JSX, ...bun },
+  },
+  // A server with its pages in it, built ahead of time.
+  'bun-server': {
+    packages: [BUN], build: ['bun', 'build.mjs'], out: 'dist', shows: TAGGED, start: ['bun', 'server.js'],
+    files: { 'index.html': page(`${TAGS}\n<script type="module" src="./main.js"></script>`), 'main.js': MAIN, 'server.js': bun['serve.mjs'], 'build.mjs': bun['build.mjs'].replace('./index.html', './server.js').replace('plugins', `target: 'bun', plugins`) },
+  },
   astro: {
     packages: ['astro@7.5.3'], build: ['astro', 'build'], dev: ['astro', 'dev', '--host', '127.0.0.1'], out: 'dist', shows: { hero: 'compiled', orbit: 'css' },
     files: {
@@ -95,10 +133,7 @@ const projects: Record<string, Project> = {
       'src/pages/index.astro': `---\nimport Bloddie from 'bloddie/astro/Bloddie.astro'\nimport hero from '../../hero.json?bloddie'\nimport orbit from '../../orbit.json?bloddie'\n---\n${page('<Bloddie id="hero" src={hero} render="raster" autoplay loop />\n<Bloddie id="orbit" src={orbit} autoplay loop />')}`,
     },
   },
-  react: component(['@vitejs/plugin-react@6', 'react@19', 'react-dom@19'], 'react', {
-    'main.js': `import './main.jsx'\n`,
-    'main.jsx': `import { createRoot } from 'react-dom/client'\nimport { Bloddie } from 'bloddie/react'\n${IMPORT}\ncreateRoot(document.getElementById('app')).render(<Bloddie id="hero" src={hero} autoplay loop />)\n`,
-  }),
+  react: component(['@vitejs/plugin-react@6', ...REACT], 'react', { 'main.js': `import './main.jsx'\n`, 'main.jsx': JSX }),
   vue: component(['@vitejs/plugin-vue@6', 'vue@3'], 'vue', {
     'main.js': `import { createApp } from 'vue'\nimport App from './App.vue'\ncreateApp(App).mount('#app')\n`,
     'App.vue': `<script setup>\nimport { Bloddie } from 'bloddie/vue'\n${IMPORT}\n</script>\n<template><Bloddie id="hero" :src="hero" autoplay loop /></template>\n`,
@@ -113,10 +148,12 @@ const TYPES = `/// <reference types="bloddie/types" />
 import { Player } from 'bloddie'
 import vite from 'bloddie/vite'
 import { BloddiePlugin } from 'bloddie/rspack'
+import esbuild from 'bloddie/esbuild'
+import bun from 'bloddie/bun'
 import { markup, type BuiltAnimation } from 'bloddie/markup'
 import hero from './hero.json?bloddie'
 const animation: BuiltAnimation = hero
-export const all: [string, object, object, typeof Player] = [markup(animation, { loop: true }), vite({ images: 90 }), new BloddiePlugin({ css: false }), Player]
+export const all: [string, object, object, object, object, typeof Player] = [markup(animation, { loop: true }), vite({ images: 90 }), new BloddiePlugin({ css: false }), esbuild({ images: false }), bun({ render: 'engine' }), Player]
 // @ts-expect-error
 new BloddiePlugin({ images: 'yes' })
 `
@@ -137,7 +174,7 @@ function write(at: string, files: Record<string, string>) {
 function install(at: string, manager: string, packages: string[], file: string) {
   const instead = list('WITH') ?? []
   const dependencies = Object.fromEntries([...packages, ...instead].map((each) => [each.replace(/(.)@.*/, '$1'), each.replace(/.+@/, '')]))
-  write(at, { 'package.json': JSON.stringify({ name: 'site', private: true, type: 'module', dependencies: { ...dependencies, bloddie: `file:${file}` } }), 'pnpm-workspace.yaml': 'strictDepBuilds: false\npackageImportMethod: auto\n' })
+  write(at, { 'package.json': JSON.stringify({ name: 'site', private: true, type: 'module', dependencies: { ...dependencies, bloddie: `file:${file}` } }), 'pnpm-workspace.yaml': 'strictDepBuilds: false\npackageImportMethod: auto\nallowBuilds:\n  bun: true\n' })
   run(at, manager, manager === 'npm' ? ['install', '--no-audit', '--no-fund'] : ['install', '--no-frozen-lockfile'])
   if (!realpathSync(join(at, 'node_modules/bloddie')).startsWith(realpathSync(at))) throw new Error(`${at} has another bloddie`)
 }
@@ -166,7 +203,7 @@ async function look(browser: Browser, url: string, shows: Record<string, string>
           if (it.hasAttribute('data-css')) return [it.id, it.getAnimations({ subtree: true }).some((each) => Number(each.currentTime) > 0) ? 'css' : 'still']
           if (!it.player?.info) return [it.id, 'nothing']
           const moves = await Promise.race([new Promise((done) => { let last: number; it.player.on('frame', (frame: number) => { if (last !== undefined && frame !== last) done(true); last = frame }) }), new Promise((done) => setTimeout(done, 2000))])
-          return [it.id, !moves ? 'stands still' : /\.bin(\?|$)|^data:/.test(it.getAttribute('src')!) ? 'compiled' : 'engine']
+          return [it.id, !moves ? 'stands still' : /\.bin(\?|$)|^data:application\/octet-stream/.test(it.getAttribute('src')!) ? 'compiled' : 'engine']
         }))),
       ).catch(() => ({}))
     const wanted = JSON.stringify(shows)
@@ -183,8 +220,9 @@ async function look(browser: Browser, url: string, shows: Record<string, string>
 }
 
 /** A development server, until `use` is done with it. */
-async function develop(at: string, manager: string, command: string[], use: (url: string) => Promise<void>) {
-  const server = spawn(process.platform === 'win32' ? 'npx.cmd' : join(at, 'node_modules/.bin', command[0]!), windows ? command : command.slice(1), { cwd: at, env, shell: windows, detached: !windows })
+async function develop(at: string, manager: string, command: string[], use: (url: string) => Promise<void>, packages = at) {
+  const own = command[0] === 'node'
+  const server = spawn(own ? 'node' : windows ? 'npx.cmd' : join(packages, 'node_modules/.bin', command[0]!), windows && !own ? command : command.slice(1), { cwd: at, env, shell: windows, detached: !windows })
   let said = ''
   try {
     const url = await new Promise<string>((done, fail) => {
@@ -266,15 +304,18 @@ try {
         for (const each of ['hero', 'orbit']) copyFileSync(join(root, `../vite/example/${each}.json`), join(at, `${each}.json`))
         copyFileSync(join(at, 'hero.json'), join(at, 'public/files/hero.json'))
         install(at, manager, project.packages, packed)
-        run(at, manager === 'npm' ? 'npx' : 'pnpm', manager === 'npm' ? project.build : ['exec', ...project.build])
+        // There is a package of this name, too.
+        if (project.build[0] === 'node') run(at, 'node', project.build.slice(1))
+        else run(at, manager === 'npm' ? 'npx' : 'pnpm', manager === 'npm' ? project.build : ['exec', ...project.build])
+        if (project.start) return develop(join(at, project.out), manager, project.start, (url) => look(browser, url, project.shows), at)
         const { url, close } = await serve(join(at, project.out))
         try {
           await look(browser, url, project.shows)
         } finally {
           close()
         }
-        // Astro then plays everything with the engine that is not imported as CSS, see its README.
-        const shows = name === 'astro' ? { hero: 'engine', orbit: 'engine' } : project.shows
+        // Astro and Bun then play everything with the engine that is not to be CSS, see their READMEs.
+        const shows = name === 'astro' ? { hero: 'engine', orbit: 'engine' } : name.startsWith('bun') ? Object.fromEntries(Object.keys(project.shows).map((id) => [id, id === 'script' ? 'css' : 'engine'])) : project.shows
         if (project.dev) await develop(at, manager, project.dev, (url) => look(browser, url, shows))
       })
     }

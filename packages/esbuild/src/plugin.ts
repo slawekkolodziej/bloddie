@@ -10,8 +10,9 @@ import { bringsEngine, codeOf, compiledImport, conflict, slashes } from '../../c
 import { inject } from '../../core/src/styles.ts'
 import { isOurs, playerFolder } from '../../core/src/vite.ts'
 import { files, pointed, type Files } from './files.ts'
-import { hostOf, type Build, type Host, type Plugin } from './host.ts'
+import { hostOf, type Build, type Host, type Load, type Plugin } from './host.ts'
 import { scan, type App } from './scan.ts'
+import { stands } from './stands.ts'
 
 /** What stands for `bloddie/element`, and what starts the player for compiled files. */
 export const ELEMENT = 'bloddie:element'
@@ -43,6 +44,7 @@ export function plugin(options: BloddieOptions, pagesOf?: (shared: Shared) => Pa
     const say = (text: string) => void (host.quiet || console.log(text))
     const all = choices(options, () => ({ root, cache: join(root, 'node_modules/.cache/bloddie'), call: NAME, warn: (text) => host.quiet || console.warn(`${NAME}: ${text}`), say }))
     const out = files(player)
+    const standing = stands()
     let builds = 0
     const report = (failed = false) => {
       const lines = all.report(builds > 1 || serves ? 'build' : 'end')
@@ -57,6 +59,7 @@ export function plugin(options: BloddieOptions, pagesOf?: (shared: Shared) => Pa
       build.onResolve({ filter: QUERY }, async (args) => {
         const at = args.path.indexOf('?')
         const found = await hostOf(build).find(args, args.path.slice(0, at))
+        if (found && serves) return { path: standing.for(found.path + args.path.slice(at)) }
         // An absolute path would be in the code, which then is another one on every machine.
         return found && (found.errors?.length ? { path: '', errors: found.errors } : { path: slashes(relative(root, found.path)) + args.path.slice(at), namespace: NAME })
       })
@@ -104,26 +107,32 @@ export function plugin(options: BloddieOptions, pagesOf?: (shared: Shared) => Pa
 
     resolves(build)
     out.setup(build)
-    build.onResolve({ filter: /^(bloddie\/element|bloddie:element)$/ }, () => ({ path: element }))
-    build.onResolve({ filter: /^bloddie:app$/ }, () => ({ path: 'app', namespace: NAME }))
+    build.onResolve({ filter: /^bloddie\/element$/ }, () => ({ path: element }))
+    // In a page, the server of Bun before 1.5 only finds modules that are called as the page calls them.
+    build.onResolve({ filter: /^bloddie:(app|element)$/ }, ({ path }) => ({ path: path.slice(NAME.length + 1), namespace: NAME }))
     // Each import brings its player, so the components of the package must not bring the engine to all of them.
     build.onResolve({ filter: /^\.\/engine\.js$/ }, ({ importer }) => (importer.startsWith(player) ? { path: 'nothing', namespace: NAME } : undefined))
 
-    build.onLoad({ filter: /./, namespace: NAME }, async ({ path: id, side }) => {
-      if (id === 'nothing') return { contents: '', loader: 'js' }
-      if (id === 'app') return { contents: start(await ready()), loader: 'js', resolveDir: root }
+    build.onLoad({ filter: /./, namespace: NAME }, async ({ path, side }) => {
+      if (path === 'nothing') return { contents: '', loader: 'js' }
+      if (path === 'element') return { contents: `import ${JSON.stringify(element)}`, loader: 'js', resolveDir: root }
+      if (path === 'app') return { contents: start(await ready()), loader: 'js', resolveDir: root }
+      return animation(path, side)
+    })
+    if (serves) build.onLoad({ filter: /[\\/]bloddie-\w+[\\/]\d+[\\/][^\\/]+\.js$/ }, async ({ path, side }) => (standing.of(path) ? animation(standing.of(path)!, side) : undefined))
+    async function animation(id: string, side: Load['side']) {
       const [name, query] = id.split('?') as [string, string]
       const path = resolve(root, name)
       const server = host.isServer(side)
       const used: string[] = []
       const put = (name: string, data: Uint8Array | string) => `${MARK}${used.push(out.add(name, data)) - 1};`
-      const { all: animation, backend } = await imported(path, query, all, put, serves)
+      const { all: it, backend } = await imported(path, query, all, put, serves)
       if (serves) setTimeout(report, 200)
       const urls = used.map((id, i) => `import file${i} from ${JSON.stringify(id)}\nconst url${i} = ${server || base !== 'import.meta.url' ? `file${i}` : `new URL(file${i}, ${base}).href`}\n`)
       const brings = server ? undefined : backend ? APP : bringsEngine(`${path}?${query}`) || compiledImport(`${path}?${query}`) ? ELEMENT : undefined
-      const code = JSON.stringify(animation).replace(/bloddie:url:(\d+);/g, '"+url$1+"')
-      return { contents: `${brings ? `import ${JSON.stringify(brings)}\n` : ''}${urls.join('')}${animation.still && !server ? `${inject}\n` : ''}export default ${code}`, loader: 'js', watchFiles: [path], resolveDir: root }
-    })
+      const code = JSON.stringify(it).replace(/bloddie:url:(\d+);/g, '"+url$1+"')
+      return { contents: `${brings ? `import ${JSON.stringify(brings)}\n` : ''}${urls.join('')}${it.still && !server ? `${inject}\n` : ''}export default ${code}`, loader: 'js', watchFiles: [path], resolveDir: root }
+    }
 
     build.onLoad({ filter: /[\\/]dist[\\/](index|plugins[\\/]compiled[\\/]page)\.js$/ }, ({ path }) => {
       const contents = path === `${player}index.js` ? out.engine(path, base) : slashes(path) === runtime('').page ? pointed(readFileSync(path, 'utf8')) : undefined

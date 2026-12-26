@@ -38,7 +38,7 @@ export function pages({ host, files, choices, report }: Shared): Pages {
 
   /** A server never knows all scripts of a page, so there the engine plays all that nobody wants as CSS. */
   const plain: Choices = {
-    ...choices, render: 'engine', warn: () => {},
+    ...choices, render: 'engine', warn: () => {}, tell: (path, it, no) => choices.tell(path, it, no),
     objection: (attributes, it, left) => (choices.forced(attributes) ? choices.objection(attributes, it, left) : LATER),
   }
   const later: Said = { scripts: [], element: false, engine: [LATER], compiled: [] }
