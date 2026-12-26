@@ -104,7 +104,7 @@ priv fn text_rect(mut s: Script, comp: model.Comp, layer: u32, p: model.Prop) ->
     let v = node_member(mut s, comp, thing(K_WORDS, layer), N_SOURCE_TEXT)
     if v.kind() != K_TEXT || p.is_absent() { return (0.0, 0.0, 100.0, 100.0) }
     let at = clock(mut s, comp, layer)
-    let d = comp.docs[document(comp, p, at)]
+    let d = dressed(s, comp, p, at)
     let (family, ascent) = if d.font == model.NONE { (0u32, 75.0f32) } else { (comp.fonts[d.font].family, comp.fonts[d.font].ascent) }
     let size = d.size.to_f64()
     let gap = d.tracking.to_f64() * 0.001 * size

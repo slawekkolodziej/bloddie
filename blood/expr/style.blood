@@ -1,0 +1,220 @@
+/// How a text looks, as a value: `text.sourceText.style` and what `createStyle` makes. Such a value never changes, since
+/// each of its methods answers another one.
+///
+/// It is a list with a place for each part, undefined where the style says nothing. An expression on a text that comes to
+/// a style changes just the other parts of the text. The file has one look for all of a text, so what is meant for some
+/// of its characters only does nothing.
+namespace expr
+
+// Places in the list: the new text, the one that `replaceText` starts from, the parts from `N_FONT_SIZE` on, and the
+// width of the stroke, whose name was taken.
+priv const NEW_WORDS: u32 = 0
+priv const OLD_WORDS: u32 = 1
+priv const PARTS: u32 = 2
+priv const LAST_PART: u32 = PARTS + N_DIRECTION - N_FONT_SIZE + 1
+
+/// The place for `name`, or one past the end.
+@inline(never) @overflow(wrap)
+priv fn style_part(name: u32) -> u32 {
+    if name == N_STROKE_WIDTH { LAST_PART } else if name >= N_FONT_SIZE && name <= N_DIRECTION { PARTS + name - N_FONT_SIZE } else { LAST_PART + 1 }
+}
+
+@inline(never)
+priv fn new_style(mut s: Script) -> Value {
+    let l = new_list(mut s, LAST_PART + 1)
+    set_item(mut s, l, LAST_PART, UNDEFINED)
+    if s.fault == .None { l.as_kind(K_STYLE) } else { UNDEFINED }
+}
+
+@inline(never)
+priv fn set_part(mut s: Script, style: Value, name: u32, v: Value) { set_item(mut s, style.as_kind(K_LIST), style_part(name), v) }
+
+/// The look of `text`, which has to be that of a layer, at frame `t` before expressions, or now if that is not a number.
+@inline(never)
+priv fn style_at(mut s: Script, comp: model.Comp, text: Value, t: f64) -> Value {
+    let i = s.refs.len()
+    while i > 0 {
+        i -= 1
+        let r = s.refs[i]
+        if r.role == N_SOURCE_TEXT && r.frame == text.a().to_f64() && !r.p.is_absent() {
+            if r.p.keys.len > 0 || r.p.expr != model.NONE { s.moves = true }
+            let d = if t == t { comp.docs[document(comp, r.p, t)] } else {
+                let now = clock(mut s, comp, r.layer)
+                dressed(s, comp, r.p, now)
+            }
+            return style_of(mut s, comp, d, text)
+        }
+    }
+    UNDEFINED
+}
+
+/// `style` by itself: that of the text the expression is on.
+priv fn own_style(mut s: Script, comp: model.Comp) -> Value {
+    let r = s.refs[s.site]
+    if r.role != N_SOURCE_TEXT { return oops(mut s) }
+    let text = own_value(mut s, comp)
+    style_of(mut s, comp, comp.docs[document(comp, r.p, s.now)], text)
+}
+
+/// The document of text property `p` at frame `t`, as it is after an expression that has run.
+@inline(never)
+priv fn dressed(s: Script, comp: model.Comp, p: model.Prop, t: f64) -> model.TextDoc {
+    let d = comp.docs[document(comp, p, t)]
+    if p.expr.to_u64() < s.kept_refs && s.outs[p.expr].kind == .Text && s.outs[p.expr].closed { dress(s, comp, p.expr, mut d) }
+    d
+}
+
+/// After Effects has no line height of its own for a text that is set to find it: 1.2 times the size.
+@inline
+priv fn has_auto_leading(d: model.TextDoc) -> bool { (d.line_height - d.size * 1.2).abs() < 0.01 }
+
+@overflow(wrap)
+priv fn style_of(mut s: Script, comp: model.Comp, d: model.TextDoc, text: Value) -> Value {
+    let v = new_style(mut s)
+    if v.kind() != K_STYLE { return v }
+    set_item(mut s, v.as_kind(K_LIST), OLD_WORDS, text)
+    for (name, x) in [
+        (N_FONT_SIZE, d.size), (N_LEADING, d.line_height), (N_TRACKING, d.tracking), (N_BASELINE_SHIFT, d.baseline), (N_STROKE_WIDTH, d.stroke_width)
+    ] { set_part(mut s, v, name, number(x.to_f64())) }
+    for (name, x) in [
+        (N_APPLY_FILL, d.has_fill), (N_APPLY_STROKE, d.has_stroke), (N_IS_ALL_CAPS, d.caps == 1), (N_IS_SMALL_CAPS, d.caps == 2), (N_IS_AUTO_LEADING, has_auto_leading(d))
+    ] { set_part(mut s, v, name, boolean(x)) }
+    for (name, c) in [(N_FILL_COLOR, d.fill), (N_STROKE_COLOR, d.stroke)] {
+        let color = boxed(mut s, Nums { v: [c[0].to_f64(), c[1].to_f64(), c[2].to_f64(), 0.0], n: 3 })
+        set_part(mut s, v, name, color)
+    }
+    let word = name_text(s, N_ALIGN_LEFT + d.justify)
+    set_part(mut s, v, N_JUSTIFICATION, word)
+    let word = name_text(s, N_LEFT_TO_RIGHT + (if d.rtl { 1 } else { 0 }))
+    set_part(mut s, v, N_DIRECTION, word)
+    if d.font != model.NONE {
+        let name = new_text(mut s, comp.names.at(comp.fonts[d.font].name))
+        set_part(mut s, v, N_FONT, name)
+    }
+    v
+}
+
+/// `setFontSize(20)` and the like, by the name of the part, so those that nothing here can draw do nothing.
+@overflow(wrap)
+priv fn style_method(mut s: Script, comp: model.Comp, of: Value, name: u32, at: u64) -> Value {
+    let from = of.as_kind(K_LIST)
+    let out = new_style(mut s)
+    if out.kind() != K_STYLE { return out }
+    let to = out.as_kind(K_LIST)
+    for i in 0..=LAST_PART { set_item(mut s, to, i, item(s, from, i)) }
+    let v = arg(s, at, 0)
+    if name == N_SET_TEXT {
+        let text = to_text(mut s, comp, v)
+        set_item(mut s, to, NEW_WORDS, text)
+        return out
+    }
+    let old = item(s, from, NEW_WORDS)
+    if old.kind() != K_TEXT { old = item(s, from, OLD_WORDS) }
+    if old.kind() != K_TEXT { old = own_value(mut s, comp) }
+    let len = count_chars(bytes_of(s, old))
+    let start = place(num_arg(mut s, comp, at, 1), len, 0)
+    let rest = len - start
+    let end = start + limit(if has_arg(s, at, 2) { num_arg(mut s, comp, at, 2) } else { rest.to_f64() }, 0.0, rest.to_f64()).to_u32()
+    if name == N_REPLACE_TEXT {
+        let with = to_text(mut s, comp, v)
+        let (a, b) = (part(mut s, old, 0, start), part(mut s, old, end, len))
+        let here = s.bytes.len()
+        for x in [a, with, b] { put_plain(mut s, x) }
+        set_item(mut s, to, NEW_WORDS, text_since(s, here))
+        return out
+    }
+    let word = name_bytes(s, name)
+    if match_plain(word, "set", 0) == model.NONE { return oops(mut s) }
+    if start > 0 || end < len { return out }
+    let i = N_FONT_SIZE
+    // The first of them, or `strokeWidth` after the last.
+    loop {
+        let own = name_bytes(s, i)
+        let skip: u64 = if own[0] == 'i' { 2 } else { 0 }
+        if ends_alike(word[3..], own[skip..]) { break }
+        if i == N_STROKE_WIDTH { return out }
+        i = if i == N_DIRECTION { N_STROKE_WIDTH } else { i + 1 }
+    }
+    let v = unboxed(mut s, comp, v)
+    set_part(mut s, out, i, v)
+    out
+}
+
+/// What comes to style `v` for expression `e`: a text, and three numbers for each part behind it, NaN where it says nothing.
+priv fn styled(mut s: Script, comp: model.Comp, e: u32, v: Value) -> Out {
+    let list = v.as_kind(K_LIST)
+    let text = item(s, list, NEW_WORDS)
+    if text.kind() != K_TEXT { text = own_value(mut s, comp) }
+    let at = hold(mut s, e, text.b() + (LAST_PART + 1) * 3)
+    for i in 0..text.b() { s.held[at + i] = byte(bytes_of(s, text), i).to_u32() }
+    s.spots[e].len = text.b()
+    for i in PARTS..=LAST_PART {
+        let part = item(s, list, i)
+        let x = NO_NUMS
+        x.v[0] = std.f64.NAN
+        if part.kind() == K_TEXT {
+            let word = find_name(s, bytes_of(s, part))
+            if i == style_part(N_FONT) {
+                for f in 0..comp.fonts.len() { if is_named(s, comp, part, comp.fonts[f].name) { x.v[0] = f.to_f64() } }
+            } else if word >= N_LEFT_TO_RIGHT && word < N_CONTENTS { x.v[0] = (word - N_LEFT_TO_RIGHT).to_f64() } else if word >= N_ALIGN_LEFT && word < N_LEFT_TO_RIGHT { x.v[0] = (word - N_ALIGN_LEFT).to_f64() }
+        } else if part.kind() != K_UNDEFINED { x = nums_of(mut s, comp, part) }
+        for k in 0..3u32 { s.held[at + text.b() + i * 3 + k] = x.v[k].to_f32().to_bits() }
+    }
+    Out { kind: .Text, closed: true, ..NO_OUT }
+}
+
+/// Puts the look that expression `e` came to into `d`.
+@inline(never) @overflow(wrap)
+priv fn dress(s: Script, comp: model.Comp, e: u32, mut d: model.TextDoc) {
+    let auto = truth(s, e, N_IS_AUTO_LEADING, has_auto_leading(d))
+    d.size = worn(s, e, N_FONT_SIZE, 0, d.size)
+    d.line_height = if auto { d.size * 1.2 } else { worn(s, e, N_LEADING, 0, d.line_height) }
+    d.tracking = worn(s, e, N_TRACKING, 0, d.tracking)
+    d.baseline = worn(s, e, N_BASELINE_SHIFT, 0, d.baseline)
+    d.stroke_width = worn(s, e, N_STROKE_WIDTH, 0, d.stroke_width)
+    d.has_fill = truth(s, e, N_APPLY_FILL, d.has_fill)
+    d.has_stroke = truth(s, e, N_APPLY_STROKE, d.has_stroke)
+    d.rtl = truth(s, e, N_DIRECTION, d.rtl)
+    let small = truth(s, e, N_IS_SMALL_CAPS, d.caps == 2)
+    d.caps = if truth(s, e, N_IS_ALL_CAPS, d.caps == 1) { 1 } else if small { 2 } else { 0 }
+    for k in 0..3u32 {
+        d.fill[k] = worn(s, e, N_FILL_COLOR, k, d.fill[k])
+        d.stroke[k] = worn(s, e, N_STROKE_COLOR, k, d.stroke[k])
+    }
+    d.justify = std.num.min<u32>(worn(s, e, N_JUSTIFICATION, 0, d.justify.to_f32()).to_u32(), 6)
+    let font = worn(s, e, N_FONT, 0, -1.0)
+    if font >= 0.0 && font.to_u64() < comp.fonts.len() { d.font = font.to_u32() }
+}
+
+/// Number `k` of a part, or `other` if the style says nothing about it.
+@inline(never) @overflow(wrap)
+priv fn worn(s: Script, e: u32, name: u32, k: u32, other: f32) -> f32 {
+    let at = s.spots[e].len + style_part(name) * 3
+    let x = std.f32.from_bits(held(s, e, at + k))
+    // With a number instead of a color there is no color.
+    if x.is_finite() && std.f32.from_bits(held(s, e, at)).is_finite() { x } else { other }
+}
+
+@inline(never)
+priv fn truth(s: Script, e: u32, name: u32, other: bool) -> bool { worn(s, e, name, 0, if other { 1.0 } else { 0.0 }) != 0.0 }
+
+/// Fonts that no text of the file has but `setFont('Lato-Bold')` names. The host asks for all fonts once, so they have to
+/// be there before anything is drawn.
+@overflow(wrap)
+priv fn add_fonts(s: Script, mut comp: model.Comp) {
+    for i in 1..s.code.len() {
+        let call = s.code[i]
+        if call & 0xFF != O_CALL_MEMBER || call >> 8 & 0xFFFF != N_SET_FONT || s.code[i - 1] & 0xFF != O_TEXT { continue }
+        let name = name_bytes(s, s.code[i - 1] >> 8)
+        let known = comp.fonts.len() >= 256
+        for f in comp.fonts { known = known || comp.names.is(f.name, name) }
+        if known { continue }
+        let dash = std.num.min<u32>(find(name, "-", 0).0, name.len().to_u32()).to_u64()
+        let at = comp.names.len().to_u32()
+        comp.names.push(name)
+        comp.names.push(name[0..dash])
+        comp.names.push(name[std.num.min<u64>(dash + 1, name.len())..])
+        let bold = find(name, "Bold", 0).0 != model.NONE
+        comp.fonts.push(model.Font { name: at, family: at + 1, style: at + 2, src: 0, ascent: 75.0, weight: if bold { 700 } else { 400 } })
+    }
+}

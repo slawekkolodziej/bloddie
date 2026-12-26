@@ -60,6 +60,7 @@ pub struct Script {
     priv lists: Vec<List>
     priv bytes: Vec<u8>
     priv scopes: Vec<Scope>
+    priv owns: Vec<Own>
     priv frames: Vec<Frame>
     priv handlers: Vec<Handler>
     /// The first `kept_refs` are the properties with expressions, in the order of `Comp.exprs`.
@@ -119,7 +120,7 @@ pub struct Script {
 pub fn Script.new() -> Script {
     Script {
         code: [], consts: [], funcs: [], entry: [], names: [], table: [], kept_bytes: 0
-        stack: [], cells: [], lists: [], bytes: [], scopes: [], frames: [], handlers: [], refs: [], kept_refs: 0
+        stack: [], cells: [], lists: [], bytes: [], scopes: [], owns: [], frames: [], handlers: [], refs: [], kept_refs: 0
         thrown: number(0.0), fault: .None, fuel: 0, depth: 0
         comp_of: [], home: [], above: [], layer_with: [], owner: [], wanted: [], sites: [], lists_of: []
         outs: [], inks: [], spots: [], kept_names: 0, held: []
@@ -143,7 +144,7 @@ pub fn compile(mut s: Script, mut comp: model.Comp) {
     }
     let p = Parser {
         lex: Lexer { src: "", at: 0, start: 0, token: 0, name: 0, number: 0.0, fresh: false }, out: Script.new(), failed: false, nesting: 0, text: []
-        locals: [], scope: 0, uses: [], hoisted: [], exits: [], loops: 0, switches: 0, tries: 0, loop_tries: 0, again_tries: 0, inside: 0, place: 0
+        locals: [], scope: 0, uses: [], hoisted: [], exits: [], keys: [], loops: 0, switches: 0, tries: 0, loop_tries: 0, again_tries: 0, inside: 0, fixed: false, ahead: 1 << 24, place: 0
     }
     std.mem.swap(mut p.out, mut s)
     // Many properties share one source.
@@ -162,6 +163,7 @@ pub fn compile(mut s: Script, mut comp: model.Comp) {
     std.mem.swap(mut p.out, mut s)
     s.kept_bytes = s.bytes.len()
     bind(mut s, comp)
+    add_fonts(s, mut comp)
     s.kept_names = comp.names.len()
     for i in 0..s.sites.len() { claim(mut s, mut comp, s.sites[i].expr) }
 }
@@ -238,7 +240,7 @@ priv fn evaluate(mut s: Script, comp: model.Comp, e: u32) {
 
     s.outs[e] = Out { busy: true, ..NO_OUT }
     let (site, layer, time, was, seed, seeded) = (s.site, s.layer, s.time, s.now, s.seed, s.seeded)
-    let (cells, lists, bytes, scopes, refs) = (s.cells.len(), s.lists.len(), s.bytes.len(), s.scopes.len(), s.refs.len())
+    let (cells, lists, bytes, scopes, refs, owns) = (s.cells.len(), s.lists.len(), s.bytes.len(), s.scopes.len(), s.refs.len(), s.owns.len())
     s.site = e
     s.layer = r.layer
     s.now = now
@@ -247,7 +249,7 @@ priv fn evaluate(mut s: Script, comp: model.Comp, e: u32) {
     s.moves = false
     s.depth += 1
 
-    let v = run(mut s, comp, val(K_FUNCTION, s.entry[e], MAX_B), UNDEFINED, UNDEFINED)
+    let v = run(mut s, comp, val(K_FUNCTION, s.entry[e], MAX_B), UNDEFINED, 0)
     let out = if s.fault == .None { outcome(mut s, comp, e, v) } else { NO_OUT }
     if s.fault != .None {
         out = NO_OUT
@@ -268,6 +270,7 @@ priv fn evaluate(mut s: Script, comp: model.Comp, e: u32) {
     s.lists.truncate(lists)
     s.bytes.truncate(bytes)
     s.scopes.truncate(scopes)
+    s.owns.truncate(owns)
     s.refs.truncate(refs)
     s.moves = moves || !s.outs[e].still
 }
@@ -285,6 +288,7 @@ priv fn outcome(mut s: Script, comp: model.Comp, e: u32, v: Value) -> Out {
     }
     if v.kind() == K_UNDEFINED || v.kind() == K_NULL { return NO_OUT }
     if r.role == N_SOURCE_TEXT {
+        if v.kind() == K_STYLE { return styled(mut s, comp, e, v) }
         let t = to_text(mut s, comp, v)
         let at = hold(mut s, e, t.b())
         for i in 0..t.b() { s.held[at + i] = byte(bytes_of(s, t), i).to_u32() }

@@ -1,0 +1,285 @@
+/// What scripts make: records with what they inherit, functions with members, and going through all of these.
+namespace expr
+
+/// The members that function `f` got.
+@derive(Copy)
+priv struct Own { f: Value, list: u32 }
+
+@inline(never)
+priv fn record_at(list: u32) -> Value { val(K_RECORD, list, 1) }
+
+/// Undefined if there is no room for it.
+@inline(never)
+priv fn new_record(mut s: Script) -> Value {
+    let l = new_list(mut s, 4)
+    if l.kind() == K_LIST { record_at(l.a()) } else { l }
+}
+
+/// Where the members of `of` are: a record itself, and one beside each function that has any. `make` adds it.
+@inline(never)
+priv fn members_of(mut s: Script, of: Value, make: bool) -> Value {
+    if of.kind() != K_FUNCTION { return of }
+    spend(mut s, s.owns.len() / 8)
+    for o in s.owns { if o.f == of { return record_at(o.list) } }
+    if !make { return UNDEFINED }
+    let r = new_record(mut s)
+    if r.kind() == K_RECORD { put(mut s.owns, Own { f: of, list: r.a() }) }
+    r
+}
+
+/// The member `key` of a record or of what it inherits from, as it is.
+@inline(never)
+priv fn lookup(mut s: Script, record: Value, key: Value) -> Value {
+    let r = record
+    while r.kind() == K_RECORD && s.fault == .None {
+        spend(mut s, 1 + len_of(s, r).to_u64() / 4)
+        let i = place_in(s, r, key)
+        if i != model.NONE { return item(s, r, i + 1) }
+        let up = s.lists[r.a()].up
+        if up == model.NONE { break }
+        r = record_at(up)
+    }
+    UNDEFINED
+}
+
+/// The same by the number of a name.
+@inline(never)
+priv fn lookup_name(mut s: Script, record: Value, name: u32) -> Value {
+    let key = name_text(s, name)
+    lookup(mut s, record, key)
+}
+
+/// `of[key]` for a record or function, which may have a getter for it.
+@inline(never)
+priv fn get(mut s: Script, comp: model.Comp, of: Value, key: Value) -> Value {
+    let r = members_of(mut s, of, false)
+    let v = lookup(mut s, r, key)
+    if v.kind() == K_ACCESSOR {
+        let f = item(s, v.as_kind(K_LIST), 0)
+        return if f.kind() == K_FUNCTION { call_back(mut s, comp, f, of, []) } else { UNDEFINED }
+    }
+    if v.kind() == K_UNDEFINED && of.kind() == K_FUNCTION && same_bytes(bytes_of(s, key), name_bytes(s, N_PROTOTYPE)) { return prototype(mut s, of) }
+    v
+}
+
+/// `of[key] = v`, for a member that `of` has or gets itself.
+@inline(never) @overflow(wrap)
+priv fn put_member(mut s: Script, record: Value, key: Value, v: Value) {
+    if record.kind() != K_RECORD { return }
+    spend(mut s, len_of(s, record).to_u64())
+    let i = place_in(s, record, key)
+    if i != model.NONE { return set_item(mut s, record, i + 1, v) }
+    append(mut s, record, key)
+    append(mut s, record, v)
+}
+
+@inline(never)
+priv fn put_name(mut s: Script, record: Value, name: u32, v: Value) {
+    let key = name_text(s, name)
+    put_member(mut s, record, key, v)
+}
+
+/// What the objects inherit from that `new f` makes.
+@inline(never)
+priv fn prototype(mut s: Script, f: Value) -> Value {
+    let own = members_of(mut s, f, true)
+    if own.kind() != K_RECORD { return UNDEFINED }
+    let key = name_text(s, N_PROTOTYPE)
+    let i = place_in(s, own, key)
+    if i != model.NONE { return item(s, own, i + 1) }
+    let p = new_record(mut s)
+    put_name(mut s, p, N_CONSTRUCTOR, f)
+    put_member(mut s, own, key, p)
+    p
+}
+
+/// An object for the constructor `f` to fill.
+@inline(never)
+priv fn instance(mut s: Script, f: Value) -> Value {
+    let p = prototype(mut s, f)
+    let r = new_record(mut s)
+    inherit(mut s, r, p)
+    r
+}
+
+@inline(never)
+priv fn inherit(mut s: Script, record: Value, from: Value) {
+    if record.kind() == K_RECORD && from.kind() == K_RECORD { s.lists[record.a()].up = from.a() }
+}
+
+/// Whether `new f` made `v`, or a class that extends `f`.
+@inline(never)
+priv fn is_made_by(mut s: Script, v: Value, f: Value) -> bool {
+    let p = prototype(mut s, f)
+    let r = v
+    while r.kind() == K_RECORD && p.kind() == K_RECORD && s.fault == .None {
+        spend(mut s, 1)
+        let up = s.lists[r.a()].up
+        if up == p.a() { return true }
+        if up == model.NONE { break }
+        r = record_at(up)
+    }
+    false
+}
+
+/// The operations that make objects and go through them.
+@inline(never) @overflow(wrap)
+priv fn make(mut s: Script, comp: model.Comp, op: u32, x: u32) {
+    if op == O_PICK {
+        let v = if x.to_u64() < s.stack.len() { s.stack[s.stack.len() - 1 - x.to_u64()] } else { UNDEFINED }
+        return push(mut s, v)
+    }
+    if op == O_RECORD {
+        let r = new_record(mut s)
+        return push(mut s, r)
+    }
+    if op == O_CLASS && x == 0 {
+        let r = new_record(mut s)
+        for name in [N_PROTOTYPE, N_THIS, N_STATIC] {
+            let part = new_record(mut s)
+            put_name(mut s, r, name, part)
+        }
+        return push(mut s, r)
+    }
+    let v = pop(mut s)
+    match op {
+        O_SPREAD => {
+            let to = top(s)
+            if to.kind() == K_RECORD { return copy_members(mut s, comp, to, v) }
+            let from = iterate(mut s, comp, v)
+            for i in 0..len_of(s, from) {
+                if s.fault != .None { return }
+                append(mut s, to, item(s, from, i))
+            }
+        }
+        O_ITERATE => {
+            let l = if x == 1 { listed(mut s, comp, v, N_KEYS) } else { iterate(mut s, comp, v) }
+            push(mut s, l)
+        }
+        O_REST => {
+            let from = iterate(mut s, comp, v)
+            let out = new_list(mut s, 4)
+            for i in x..len_of(s, from) {
+                if s.fault != .None { break }
+                append(mut s, out, item(s, from, i))
+            }
+            push(mut s, out)
+        }
+        O_OMIT => {
+            let of = pop(mut s)
+            let out = new_record(mut s)
+            copy_members(mut s, comp, out, of)
+            for i in 0..len_of(s, v) { drop_member(mut s, out, item(s, v, i)) }
+            push(mut s, out)
+        }
+        O_DELETE => {
+            let of = pop(mut s)
+            let key = to_text(mut s, comp, v)
+            let r = members_of(mut s, of, false)
+            drop_member(mut s, r, key)
+            push(mut s, boolean(true))
+        }
+        O_DEFINE => {
+            let key = to_text(mut s, comp, pop(mut s))
+            let to = top(s)
+            if x & D_FIELD != 0 { to = lookup_name(mut s, to, if x & D_OWN != 0 { N_THIS } else { N_STATIC }) } else if x & D_OWN != 0 { to = lookup_name(mut s, to, N_PROTOTYPE) }
+            if x & 3 == 0 || to.kind() != K_RECORD { return put_member(mut s, to, key, v) }
+            let i = place_in(s, to, key)
+            let both = if i == model.NONE { UNDEFINED } else { item(s, to, i + 1) }
+            if both.kind() != K_ACCESSOR { both = new_list(mut s, 2).as_kind(K_ACCESSOR) }
+            if s.fault != .None { return }
+            set_item(mut s, both.as_kind(K_LIST), (x & 3) - 1, v)
+            put_member(mut s, to, key, both)
+        }
+        O_CLASS => {
+            let f = pop(mut s)
+            let r = pop(mut s)
+            if r.kind() != K_RECORD || s.fault != .None { return }
+            put(mut s.owns, Own { f, list: r.a() })
+            let p = prototype(mut s, f)
+            put_name(mut s, p, N_CONSTRUCTOR, f)
+            if v.kind() == K_FUNCTION {
+                let above = members_of(mut s, v, true)
+                inherit(mut s, r, above)
+                let above = prototype(mut s, v)
+                inherit(mut s, p, above)
+            }
+            push(mut s, f)
+        }
+        // `Fields`.
+        _ => {
+            let of = top(s)
+            let own = members_of(mut s, v, false)
+            let list = lookup_name(mut s, own, if x == 1 { N_STATIC } else { N_THIS })
+            let to = members_of(mut s, of, true)
+            let i: u32 = 0
+            while list.kind() == K_RECORD && i < len_of(s, list) && s.fault == .None {
+                let f = item(s, list, i + 1)
+                let v = if f.kind() == K_FUNCTION { call_back(mut s, comp, f, of, []) } else { UNDEFINED }
+                put_member(mut s, to, item(s, list, i), v)
+                i += 2
+            }
+        }
+    }
+}
+
+/// Puts the list on the stack there value by value, and answers how many those are.
+@inline(never)
+priv fn unroll(mut s: Script) -> u32 {
+    let l = pop(mut s)
+    let n = len_of(s, l)
+    for i in 0..n { push(mut s, item(s, l, i)) }
+    n
+}
+
+/// The values that a loop over `of` gets.
+@inline(never)
+priv fn iterate(mut s: Script, comp: model.Comp, of: Value) -> Value {
+    let v = unboxed(mut s, comp, of)
+    match v.kind() { K_LIST => v, K_TEXT => split(mut s, v, val(K_TEXT, 0, 0)), _ => oops(mut s) }
+}
+
+/// The names in a record or list, its values, or both as pairs.
+@inline(never) @overflow(wrap)
+priv fn listed(mut s: Script, comp: model.Comp, of: Value, what: u32) -> Value {
+    let r = if of.kind() == K_PROP { unboxed(mut s, comp, of) } else { members_of(mut s, of, false) }
+    let out = new_list(mut s, 4)
+    let pairs = r.kind() == K_RECORD
+    let i: u32 = 0
+    while (pairs || r.kind() == K_LIST) && i < len_of(s, r) && s.fault == .None {
+        let key = if pairs { item(s, r, i) } else { to_text(mut s, comp, number(i.to_f64())) }
+        let v = if what == N_KEYS { key } else if pairs { get(mut s, comp, of, key) } else { item(s, r, i) }
+        if what == N_ENTRIES {
+            let both = new_list(mut s, 2)
+            append(mut s, both, key)
+            append(mut s, both, v)
+            v = both
+        }
+        append(mut s, out, v)
+        i += if pairs { 2 } else { 1 }
+    }
+    out
+}
+
+/// Copies what `from` has itself. What is no record has nothing.
+@inline(never) @overflow(wrap)
+priv fn copy_members(mut s: Script, comp: model.Comp, to: Value, from: Value) {
+    let i: u32 = 0
+    while from.kind() == K_RECORD && i < len_of(s, from) && s.fault == .None {
+        let key = item(s, from, i)
+        let v = get(mut s, comp, from, key)
+        put_member(mut s, to, key, v)
+        i += 2
+    }
+}
+
+@inline(never) @overflow(wrap)
+priv fn drop_member(mut s: Script, record: Value, key: Value) {
+    if record.kind() != K_RECORD { return }
+    let n = len_of(s, record)
+    spend(mut s, n.to_u64())
+    let i = place_in(s, record, key)
+    if i == model.NONE { return }
+    for k in i + 2..n { set_item(mut s, record, k - 2, item(s, record, k)) }
+    s.lists[record.a()].len = n - 2
+}

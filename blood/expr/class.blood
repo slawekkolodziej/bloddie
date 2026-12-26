@@ -1,0 +1,142 @@
+/// Classes.
+///
+/// A class is a function that is called at once. Its variables are `super`, what the class extends, and `class`, the
+/// class itself, which is its constructor: a function like any other, with members. Neither can be the name of a
+/// variable, and methods find them like all variables of the functions around them. So is `this` a variable of
+/// each function that is not an arrow.
+namespace expr
+
+/// Compiles a class from its name on, if it has one, and leaves it on the stack.
+@inline(never) @overflow(wrap)
+priv fn class(mut p: Parser) {
+    let name = if is(p, T_NAME) && p.lex.name > N_CLASS { variable(mut p) } else { N_CLASS }
+    let fixed = p.fixed
+    let o = open(mut p)
+    let start = here(p)
+    for n in [N_SUPER, N_CLASS, name] { let _ = declare(mut p, n) }
+    let extends = take_name(mut p, N_EXTENDS)
+    if extends {
+        postfix(mut p)
+        emit_name(mut p, O_STORE, N_SUPER)
+        drop_top(mut p)
+    }
+    let _ = emit(mut p, O_CLASS, 0)
+    if !is(p, '{') { p.failed = true }
+    let maker = model.NONE
+    if deeper(mut p) { maker = members(mut p, extends) }
+    p.nesting -= 1
+    p.fixed = fixed
+    if maker == model.NONE { maker = implied(mut p, extends) }
+    if p.failed { maker = 0 }
+    let _ = emit(mut p, O_FUNCTION, maker)
+    emit_name(mut p, O_LOAD, N_SUPER)
+    let _ = emit(mut p, O_CLASS, 1)
+    emit_name(mut p, O_STORE, N_CLASS)
+    emit_name(mut p, O_STORE, name)
+    let _ = emit(mut p, O_DUP, 1)
+    let _ = emit(mut p, O_FIELDS, 1)
+    let _ = emit(mut p, O_RETURN, 0)
+    let f = finish(mut p, start, 0, o.uses)
+    close(mut p, o)
+    let _ = emit(mut p, O_FUNCTION, f)
+    let _ = emit(mut p, O_CALL, 0)
+}
+
+/// The constructor of a class without one: `constructor(...a) { super(...a) }`, or one that does nothing.
+@inline(never)
+priv fn implied(mut p: Parser, extends: bool) -> u32 {
+    let o = open(mut p)
+    let start = here(p)
+    if extends {
+        emit_name(mut p, O_LOAD, N_SUPER)
+        emit_name(mut p, O_LOAD, N_THIS)
+        let _ = emit(mut p, O_LIST, 1)
+        emit_name(mut p, O_LOAD, N_ARGUMENTS)
+        let _ = declare(mut p, N_ARGUMENTS)
+        let _ = emit(mut p, O_SPREAD, 0)
+        let _ = emit(mut p, O_CALL_MEMBER, FROM_LIST << 16 | N_CALL)
+        drop_top(mut p)
+    }
+    let _ = declare(mut p, N_THIS)
+    own_fields(mut p)
+    let _ = emit(mut p, O_UNDEFINED, 0)
+    let _ = emit(mut p, O_RETURN, 0)
+    let f = finish(mut p, start, 0, o.uses)
+    close(mut p, o)
+    f
+}
+
+/// What is between the braces. Answers the constructor, or `NONE`.
+priv fn members(mut p: Parser, extends: bool) -> u32 {
+    let maker = model.NONE
+    next(mut p)
+    while !p.failed && !is(p, '}') {
+        if take(mut p, ';') { continue }
+        p.fixed = says(mut p, N_STATIC)
+        if !p.fixed && is_name(p, N_CONSTRUCTOR) {
+            next(mut p)
+            maker = function(mut p, if extends { F_PLAIN } else { F_MAKER })
+            continue
+        }
+        let whose = if p.fixed { 0 } else { D_OWN }
+        if definition(mut p, whose) == model.NONE { continue }
+        if take(mut p, '=') {
+            let f = function(mut p, F_FIELD)
+            let _ = emit(mut p, O_FUNCTION, f)
+        } else { let _ = emit(mut p, O_UNDEFINED, 0) }
+        let _ = emit(mut p, O_DEFINE, whose | D_FIELD)
+        end_statement(mut p)
+    }
+    expect(mut p, '}')
+    maker
+}
+
+/// The name of a member and, if it is a method, that, which goes to the class or record on the stack. Answers `NONE`
+/// for one, or else the name, whose value comes next.
+@inline(never)
+priv fn definition(mut p: Parser, whose: u32) -> u32 {
+    let how = if says(mut p, N_GET) { D_GET } else if says(mut p, N_SET) { D_SET } else { 0 }
+    let name = member_name(mut p)
+    if how == 0 && !is(p, '(') { return name }
+    let f = function(mut p, F_PLAIN)
+    let _ = emit(mut p, O_FUNCTION, f)
+    let _ = emit(mut p, O_DEFINE, whose | how)
+    model.NONE
+}
+
+/// Skips `static`, `get` or `set`, unless that is the name of a member.
+@inline(never)
+priv fn says(mut p: Parser, word: u32) -> bool {
+    if !is_name(p, word) { return false }
+    match behind(p, p.lex.at) >> 8 { '(' | '=' | ';' | '}' | ',' | ':' => return false, _ => {} }
+    next(mut p)
+    true
+}
+
+/// `super(a)`, `super.b(a)` or `super.b`: another function for the same `this`.
+priv fn super_of(mut p: Parser) {
+    emit_name(mut p, O_LOAD, N_SUPER)
+    let makes = is(p, '(')
+    if !makes {
+        expect(mut p, '.')
+        if !p.fixed { let _ = emit(mut p, O_MEMBER, N_PROTOTYPE) }
+        let _ = emit(mut p, O_MEMBER, p.lex.name)
+        expect(mut p, T_NAME)
+    }
+    if !take(mut p, '(') { return }
+    emit_name(mut p, O_LOAD, N_THIS)
+    give_all(mut p, O_CALL_MEMBER, N_CALL, 1)
+    if makes {
+        drop_top(mut p)
+        own_fields(mut p)
+    }
+}
+
+/// Gives `this` the fields of the class, and leaves it on the stack.
+@inline(never)
+priv fn own_fields(mut p: Parser) {
+    emit_name(mut p, O_LOAD, N_THIS)
+    emit_name(mut p, O_LOAD, N_CLASS)
+    let _ = emit(mut p, O_FIELDS, 0)
+    p.place = model.NONE
+}

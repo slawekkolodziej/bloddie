@@ -49,6 +49,10 @@ priv const K_PATH: u32 = 20
 priv const K_DRAWN: u32 = 21
 // Keyframe `b`, counted from 0, of `Script.refs[a]`.
 priv const K_KEY: u32 = 22
+// A getter and a setter: list `a`. Only ever found in records.
+priv const K_ACCESSOR: u32 = 23
+// How a text looks: list `a`, see style.blood.
+priv const K_STYLE: u32 = 24
 
 /// The upper bits of kind 0.
 priv const ABOVE: u32 = 0x3FFDF
@@ -96,7 +100,13 @@ priv struct Nums { v: [f64; 4], n: u32 }
 priv const NO_NUMS: Nums = Nums { v: [0.0f64; 4], n: 0 }
 
 @derive(Copy)
-priv struct List { at: u32, len: u32, cap: u32 }
+priv struct List {
+    at: u32
+    len: u32
+    cap: u32
+    /// The record it inherits from, or `NONE`.
+    up: u32
+}
 
 /// Why a script stops: `Thrown` can be caught by the script, `Halt` is a limit and cannot.
 @derive(Copy, Eq) @repr(u8)
@@ -172,7 +182,7 @@ priv fn new_list(mut s: Script, cap: u32) -> Value {
     if s.lists.len() >= MAX_THINGS { halt(mut s) }
     let at = if s.fault == .Halt { model.NONE } else { room(mut s, cap) }
     if at == model.NONE { return UNDEFINED }
-    put(mut s.lists, List { at, len: 0, cap })
+    put(mut s.lists, List { at, len: 0, cap, up: model.NONE })
     val(K_LIST, s.lists.len().to_u32() - 1, 1)
 }
 

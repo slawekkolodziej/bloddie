@@ -18,7 +18,7 @@ priv fn one_statement(mut p: Parser) {
         N_FUNCTION => {
             next(mut p)
             let slot = declare(mut p, variable(mut p))
-            let func = function(mut p)
+            let func = function(mut p, F_PLAIN)
             put(mut p.hoisted, Hoisted { slot, func })
         }
         N_RETURN => {
@@ -27,7 +27,7 @@ priv fn one_statement(mut p: Parser) {
             if valued { expression(mut p) }
             if p.inside == 0 {
                 // Out of the expression itself: `$bm_rt` is the answer whatever is returned.
-                if valued { let _ = emit(mut p, O_POP, 0) }
+                if valued { drop_top(mut p) }
                 let _ = emit(mut p, O_LOAD, slot_of(p, N_BM_RT))
             } else if !valued { let _ = emit(mut p, O_UNDEFINED, 0) }
             let _ = emit(mut p, O_RETURN, 0)
@@ -40,6 +40,15 @@ priv fn one_statement(mut p: Parser) {
         N_SWITCH => switch(mut p)
         N_TRY => try_statement(mut p)
         N_BREAK | N_CONTINUE => leave(mut p)
+        N_CLASS => {
+            next(mut p)
+            let name = p.lex.name
+            if !is(p, T_NAME) { p.failed = true }
+            class(mut p)
+            let _ = declare(mut p, name)
+            emit_name(mut p, O_STORE, name)
+            drop_top(mut p)
+        }
         N_THROW => {
             next(mut p)
             expression(mut p)
@@ -54,7 +63,7 @@ priv fn one_statement(mut p: Parser) {
 @inline(never)
 priv fn simple(mut p: Parser) {
     expression(mut p)
-    let _ = emit(mut p, O_POP, 0)
+    drop_top(mut p)
     end_statement(mut p)
 }
 
@@ -69,12 +78,17 @@ priv fn block(mut p: Parser) {
 priv fn declarations(mut p: Parser) {
     next(mut p)
     loop {
-        let name = variable(mut p)
-        let _ = declare(mut p, name)
-        if take(mut p, '=') {
-            assigned(mut p)
-            emit_name(mut p, O_STORE, name)
-            let _ = emit(mut p, O_POP, 0)
+        if is_pattern(p) {
+            take_apart(mut p, true)
+            drop_top(mut p)
+        } else {
+            let name = variable(mut p)
+            let _ = declare(mut p, name)
+            if take(mut p, '=') {
+                assigned(mut p)
+                emit_name(mut p, O_STORE, name)
+                drop_top(mut p)
+            }
         }
         if p.failed || !take(mut p, ',') { return }
     }
@@ -159,7 +173,7 @@ priv fn leave(mut p: Parser) {
     if p.loops == 0 || (again && p.loops == p.switches) { p.failed = true }
     for _ in (if again { p.again_tries } else { p.loop_tries })..p.tries { let _ = emit(mut p, O_END_TRY, 0) }
     // The values that the switches in between keep on the stack.
-    if again { for _ in 0..p.switches { let _ = emit(mut p, O_POP, 0) } }
+    if again { for _ in 0..p.switches { drop_top(mut p) } }
     let at = emit(mut p, O_JUMP, 0)
     put(mut p.exits, Exit { at, again })
     end_statement(mut p)
@@ -168,11 +182,17 @@ priv fn leave(mut p: Parser) {
 priv fn for_loop(mut p: Parser) {
     next(mut p)
     expect(mut p, '(')
-    if is_name(p, N_VAR) || is_name(p, N_LET) || is_name(p, N_CONST) { declarations(mut p) } else if !is(p, ';') {
+    let from = p.lex.start
+    let declares = is_name(p, N_VAR) || is_name(p, N_LET) || is_name(p, N_CONST)
+    if declares { next(mut p) }
+    let end = if is_pattern(p) { closing(mut p) } else if is(p, T_NAME) { p.lex.at } else { 0 }
+    let word = behind(p, end)
+    if word == 0x6F66 || word == 0x696E { return for_each(mut p, declares, word == 0x696E) }
+    go_to(mut p, from)
+    if declares { declarations(mut p) } else if !is(p, ';') {
         expression(mut p)
-        let _ = emit(mut p, O_POP, 0)
+        drop_top(mut p)
     }
-    // Loops over the members of something fail here.
     expect(mut p, ';')
     let trial = here(p)
     let done = model.NONE
@@ -185,7 +205,7 @@ priv fn for_loop(mut p: Parser) {
     let step = here(p)
     if !is(p, ')') {
         expression(mut p)
-        let _ = emit(mut p, O_POP, 0)
+        drop_top(mut p)
     }
     let _ = emit(mut p, O_JUMP, trial)
     expect(mut p, ')')
@@ -196,6 +216,33 @@ priv fn for_loop(mut p: Parser) {
     let _ = emit(mut p, O_JUMP, step)
     land(mut p, done)
     exit(mut p, a)
+}
+
+/// `for (a of list)` and `for (a in record)`, from what gets the values on. The list and a number stay on the stack
+/// until the end.
+priv fn for_each(mut p: Parser, declares: bool, names: bool) {
+    let from = p.lex.start
+    if is_pattern(p) { let _ = pass(mut p) } else { next(mut p) }
+    // `of` or `in`.
+    next(mut p)
+    expression(mut p)
+    let _ = emit(mut p, O_ITERATE, if names { 1 } else { 0 })
+    emit_int(mut p, 0)
+    let step = here(p)
+    let done = emit(mut p, O_NEXT, 0)
+    let after = p.lex.start
+    go_to(mut p, from)
+    give(mut p, declares)
+    go_to(mut p, after)
+    expect(mut p, ')')
+    let a = enter(mut p, true)
+    statement(mut p)
+    again(mut p, a)
+    let _ = emit(mut p, O_JUMP, step)
+    land(mut p, done)
+    exit(mut p, a)
+    drop_top(mut p)
+    drop_top(mut p)
 }
 
 priv fn while_loop(mut p: Parser) {
@@ -262,7 +309,7 @@ priv fn switch(mut p: Parser) {
     if default != model.NONE { let _ = emit(mut p, O_JUMP, default) }
     land(mut p, over)
     exit(mut p, a)
-    let _ = emit(mut p, O_POP, 0)
+    drop_top(mut p)
 }
 
 /// `finally` runs unless something is thrown out of the statement.
@@ -279,12 +326,9 @@ priv fn try_statement(mut p: Parser) {
     land(mut p, handler)
     if take_name(mut p, N_CATCH) {
         if take(mut p, '(') {
-            let name = variable(mut p)
-            let _ = declare(mut p, name)
-            emit_name(mut p, O_STORE, name)
+            give(mut p, true)
             expect(mut p, ')')
-        }
-        let _ = emit(mut p, O_POP, 0)
+        } else { drop_top(mut p) }
         expect(mut p, '{')
         block(mut p)
     } else {

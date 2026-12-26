@@ -1,0 +1,129 @@
+namespace expr
+
+/// Checks pairs of a program and what it leaves in `r`.
+priv fn check_programs(pairs: [(str, str)]) fails { parse.Error } {
+    let wrong = ""
+    for (x, want) in pairs {
+        let got = at("var r; $x\n$$bm_rt = r;", 5.0)?
+        if got != want { wrong.push("$x is $got, not $want; ") }
+    }
+    if wrong != "" { let _ = dbg(wrong.clone()) }
+    assert wrong == ""
+}
+
+/// The program must leave the text as it is in the file.
+priv fn check_nothing(x: str) fails { parse.Error } {
+    let got = at(x, 0.0)?
+    if got != "hello" { let _ = dbg("$x is $got") }
+    assert got == "hello"
+}
+
+test "templates hold values, more templates and lines" {
+    check_all([
+        ("`a`", "a"), ("``", ""), ("`a$${1 + 1}b`", "a2b"), ("`$${1}$${2}`", "12"), ("`$${[1, 2]}`", "1,2"), ("`$${undefined} $${null} $${true}`", "undefined null true")
+        ("`a$${`b$${'c'}d`}e`", "abcde"), ("`$${{a: {b: 1}}.a.b}`", "1"), ("`\\`$$ \\$${1}`", "`$$ $${1}"), ("`a\nb`.length", "3"), ("`x$${'}'}y`", "x}y"), ("`$${(() => { return `q` })()}`", "q")
+        ("`$${3}` + 4", "34"), ("`abc`[1]", "b"), ("typeof `$${1}`", "string"), ("`opacity $${Math.round(transform.opacity)}%`", "opacity 50%"), ("`$${1, 2}`", "2")
+    ])?
+}
+
+test "lists and records come apart in declarations" {
+    check_programs([
+        ("var [a, b] = [1, 2]; r = [b, a]", "2,1"), ("let [a, , b] = [1, 2, 3]; r = a + b", "4"), ("const [, a] = 'xy'; r = a", "y"), ("let [a, ...b] = [1, 2, 3]; r = b.length + '' + b", "22,3")
+        ("let {a, b: c} = {a: 1, b: 2}; r = [a, c]", "1,2"), ("let {a = 5, b = 6} = {a: 1}; r = [a, b]", "1,6"), ("let {a: {b: [c]}} = {a: {b: [7]}}; r = c", "7"), ("let {a, ...b} = {a: 1, b: 2, c: 3}; r = Object.keys(b)", "b,c")
+        ("let k = 'z', {[k]: a} = {z: 4}; r = a", "4"), ("let [x, y] = transform.position; r = x + y", "30"), ("let [a = 1, b = a + 1] = []; r = b", "2"), ("let [a] = [null], [b = 3] = [undefined]; r = [a === null, b]", "true,3")
+        ("let {length} = 'four'; r = length", "4"), ("let {a: {b} = {b: 2}} = {}; r = b", "2"), ("let [[a], {b}] = [[1], {b: 2}], c = 3\nr = a + b + c", "6"), ("let {'a b': c, 1: d} = {'a b': 1, 1: 2}; r = c + d", "3")
+    ])?
+}
+
+test "assignments take apart as well" {
+    check_programs([
+        ("var a = 1, b = 2; [a, b] = [b, a]; r = [a, b]", "2,1"), ("var o = {}; [o.x, o['y']] = [1, 2]; r = o.x + o.y * 10", "21"), ("var a; ({a} = {a: 3}); r = a", "3"), ("var l = [0, 0], i = 1; [l[i], l[0] = 9] = [5]; r = l", "9,5")
+        ("var a, b; a = [b] = [4, 5]; r = a.length + b", "6"), ("r = [1, 2] == '1,2' ? 1 : 2", "2"), ("var a; ({a: {b: a = 8}} = {a: {}}); r = a", "8"), ("var a, b; ({a, ...b} = {a: 1, c: 2}); r = b.c", "2")
+    ])?
+}
+
+test "values are spread over lists, records and calls" {
+    check_programs([
+        ("r = [0, ...[1, 2], 3, ...'ab']", "0,1,2,3,a,b"), ("r = Math.max(...[1, 5, 3])", "5"), ("r = Math.max(9, ...[1, 5], 2)", "9"), ("r = [...transform.position].length", "3"), ("function f(a, b, c) { return [c, b, a] } r = f(1, ...[2, 3])", "3,2,1")
+        ("var a = {x: 1, y: 2}, b = {...a, y: 3, z: 4}; r = [b.x, b.y, b.z, a.y]", "1,3,4,2"), ("r = Object.keys({...null, ...{a: 1}})", "a"), ("var o = {f(...a) { return a.length }}; r = o.f(...[1, 2], ...[])", "2"), ("var a = [1], b = [...a]; b.push(2); r = a.length", "1")
+        ("r = new Array(...[1, 2, 3]).length", "3"), ("r = [, 1].length", "2"), ("r = [1, ].length", "1")
+    ])?
+}
+
+test "parameters with defaults, patterns and the rest" {
+    check_programs([
+        ("function f(a, b = a * 2) { return a + b } r = [f(1), f(1, 1), f(1, undefined)]", "3,2,3"), ("var f = (a = 1, ...b) => a + b.length; r = [f(), f(2, 3, 4)]", "1,4"), ("var f = ({x, y = 2}) => x + y; r = f({x: 1})", "3")
+        ("var f = ([a, b], c) => a + b + c; r = f([1, 2], 3)", "6"), ("r = [[1, 2], [3, 4]].map(([a, b]) => a * b)", "2,12"), ("function f(a, {b}, [c], d) { return [a, b, c, d, arguments.length] } r = f(1, {b: 2}, [3], 4)", "1,2,3,4,4")
+        ("var f = (a, b = ')') => a + b; r = f('(')", "()"), ("var f = (a = [1, 2], b = {c: (3)}) => a.length + b.c; r = f()", "5"), ("var f = () => ({a: 1}); r = f().a", "1"), ("var f = async => async; r = f(1)", "1")
+        ("function f(...a) { return a } r = f(1, 2)", "1,2"), ("function f() { return (() => arguments[0])() } r = f(6)", "6"), ("r = [3, 4].map((x, i, l) => l.length + i)", "2,3"), ("r = ['1', '2'].map(Number).concat([1.4, 1.6].map(Math.round))", "1,2,1,2")
+    ])?
+}
+
+test "loops over values and names" {
+    check_programs([
+        ("r = ''; for (const x of [1, 2, 3]) r += x", "123"), ("r = ''; for (var x of 'héy') { if (x == 'é') continue; r += x + '.' }", "h.y."), ("r = 0; for (let [k, v] of Object.entries({a: 1, b: 2})) { r += v }", "3"), ("r = ''; for (const k in {a: 1, b: 2}) r += k", "ab")
+        ("r = ''; for (var i in [7, 8]) r += i", "01"), ("var x; for (x of [1, 2, 3]) if (x == 2) break; r = x", "2"), ("r = ''; for (const a of [1, 2]) for (const b of [3, 4]) r += a * b + ' '", "3 4 6 8 "), ("r = 0; for (let {n} of [{n: 1}, {n: 5}]) r += n", "6")
+        ("function f(l) { for (const x of l) { try { if (x > 1) return x } catch (e) {} } } r = f([1, 2, 3])", "2"), ("r = 0; for (const x of [1, 2, 3]) { switch (x) { case 2: continue; default: r += x } }", "4"), ("r = 0; for (const x of transform.position) r += x", "30")
+        ("var of = [1], o = {}; for (o.k = 0; o.k < 3; o.k++) {} r = o.k", "3"), ("r = 0; for (const x of []) r = 1", "0"), ("r = 0; for (var i = 0, n = 2; i < n; i++) r += i", "1"), ("r = 1; for (const k in undefined) r = 2", "1"), ("var l = [1, 2, 3], n = 0; for (const x of l) { if (n++ < 2) l.push(x) } r = l.length", "5")
+    ])?
+    assert at("for (const x of {a: 1}) {}", 0.0)? == "hello"
+}
+
+test "a function called on something knows it as this" {
+    check_programs([
+        ("var o = {n: 2, f: function (a) { return this.n * a }}; r = o.f(4)", "8"), ("var o = {n: 2, f() { return [1, 2].map(x => x * this.n) }}; r = o.f()", "2,4"), ("function f(a) { return this.n + a } r = f.call({n: 1}, 2) + f.apply({n: 3}, [4])", "10")
+        ("function f() { return this } r = f() === undefined", "true"), ("r = Math.max.apply(null, [1, 4, 2])", "4"), ("r = Math.max.call(Math, 1, 4)", "4"), ("var o = {get a() { return this.b * 2 }, set a(x) { this.b = x }, b: 1}; o.a = 5; r = o.a", "10")
+        ("var o = {a: 1, b: 2}; delete o.a; delete o['c']; r = [Object.keys(o), 'a' in o]", "b,false"), ("var o = {get: 1, set: 2, static: 3, of: 4}; r = o.get + o.set + o.static + o.of", "10"), ("var o = {toString() { return 'me' }}; r = `$${o}!` + o", "me!me")
+        ("r = Object.values({a: 1, b: 2}) + ';' + Object.entries({c: 3}) + ';' + Object.keys(Object.assign({}, {d: 4}, {e: 5}))", "1,2;c,3;d,e")
+    ])?
+}
+
+test "classes make objects with methods and fields" {
+    check_programs([
+        ("class A { constructor(x) { this.x = x } get() { return this.x } } r = new A(3).get()", "3"), ("class A { x = 1; y = this.x + 1; z } var a = new A; r = [a.x, a.y, a.z === undefined, 'z' in a]", "1,2,true,false"), ("class A { constructor() { this.y = this.x } x = 4 } r = new A().y", "4")
+        ("class A { get d() { return this.v * 2 } set d(x) { this.v = x } } var a = new A(); a.d = 4; r = a.d + a.v", "12"), ("class A { static n = 1; static m() { return ++this.n } } A.m(); r = A.m() + A.n", "6"), ("class A { static of(x) { return new this(x) } constructor(x) { this.x = x } } r = A.of(5).x", "5")
+        ("class A { static a = 2\nstatic b = A.a * 2\n} r = A.b", "4"), ("var B = class { f() { return 1 } }; r = new B().f() + typeof B", "1function"), ("class A { ['a' + 1]() { return 1 } 'b c'() { return 2 } 3() { return 3 } } var a = new A(); r = a.a1() + a['b c']() + a[3]()", "6")
+        ("class A {} var a = new A(); r = [a instanceof A, a instanceof Object, {} instanceof A, a.constructor === A]", "true,true,false,true"), ("class A { #n = 1; up() { return ++this.#n } } var a = new A(); a.up(); r = a.up()", "3"), ("class A { f = () => this.x; x = 9 } var {f} = new A(); r = f()", "9")
+        ("class A { get() { return 1 } set() { return 2 } static() { return 3 } } var a = new A(); r = a.get() + a.set() + a.static()", "6"), ("var a = new class { x = 1 }(); r = a.x", "1"), ("class A { constructor() { return {x: 7} } } r = new A().x", "7"), ("class A { constructor() { this.x = 1; return 5 } } r = new A().x", "1")
+        ("class A { x = 1 } var a = new A(), b = new A(); a.x = 2; r = b.x", "1"), ("class A { f() { return 1 } } var a = new A(); r = [Object.keys(a).length, 'f' in a]", "0,true"), ("class V { constructor(x, y) { Object.assign(this, {x, y}) } plus({x, y}) { return new V(this.x + x, this.y + y) } toString() { return `$${this.x}/$${this.y}` } } r = '' + new V(1, 2).plus(new V(3, 4))", "4/6")
+    ])?
+}
+
+test "classes extend classes" {
+    check_programs([
+        ("class A { constructor(x) { this.x = x } f() { return this.x } } class B extends A { constructor(x) { super(x * 2); this.y = 1 } f() { return super.f() + this.y } } r = new B(3).f()", "7"), ("class A { constructor(...a) { this.n = a.length } } class B extends A {} class C extends B { z = this.n } r = new C(1, 2, 3).z", "3")
+        ("class A { static f() { return 1 } } class B extends A { static f() { return super.f() + 1 } } class C extends B {} r = C.f()", "2"), ("class A {} class B extends A {} var b = new B(); r = [b instanceof A, b instanceof B, new A() instanceof B]", "true,true,false")
+        ("class A { x = 1 } class B extends A { x = this.x + 1 } r = new B().x", "2"), ("class A { get v() { return this.n } } class B extends A { n = 6 } r = new B().v", "6"), ("class A { f() { return 'a' } } class B extends A { f() { return [1].map(() => super.f())[0] + 'b' } } r = new B().f()", "ab")
+        ("const M = B => class extends B { m() { return 'm' + this.k() } }; class A { k() { return 'k' } } r = new (M(A))().m()", "mk"), ("class A { constructor(a) { this.a = a } } class B extends A { constructor(...a) { super(...a) } } r = new B(8).a", "8")
+        ("function P(x) { this.x = x } P.prototype.f = function () { return this.x }; class Q extends P {} r = new Q(2).f() + new P(3).f()", "5"), ("function P() {} P.prototype = {a: 1}; P.s = 2; r = new P().a + P.s", "3"), ("class A { set v(x) { this.w = x } } class B extends A {} var b = new B(); b.v = 3; r = b.w", "3")
+    ])?
+}
+
+test "what is wrong with a class or pattern leaves the property alone" {
+    for x in [
+        "class { }", "class A { constructor( }", "class A { x = }", "class A extends { }", "new", "new 5", "var {a} = undefined", "var [a] = null", "var {a}", "var [a", "[a, b] =", "for (var x of", "`a", "`a$${", "`a$${1", "`a$${1`", "({a = 1})", "f(...)", "[...]", "var {...a, b} = 1 +"
+        "class A { constructor(x) { this.x = x } } A(1)", "super.x", "super()", "class A { f() { return super.g() } } new A().f()", "var a = {}; a.f()", "undefined.x = 1", "class A extends 5 { constructor() { super() } } new A()", "this.x = 1", "...a", "var a = 1..", "x.y"
+    ] { check_nothing("$$bm_rt = 'made'; $x")? }
+}
+
+test "limits hold for classes, getters, templates and lists that grow" {
+    for x in [
+        "class A { constructor() { new A() } } new A()", "var o = {get a() { return this.a }}; o.a", "var o = {set a(x) { this.a = x }}; o.a = 1", "class A { x = new A() } new A()", "var s = 'x'; while (true) s = `$${s}$${s}`", "var l = [1]; while (true) l = [...l, ...l]"
+        "var l = [1]; for (const x of l) l.push(x)", "var o = {toString() { return `$${this}` }}; `$${o}`", "var C = class {}; while (true) C = class extends C {}", "var o = {}, i = 0; while (true) o[i++] = {...o}", "function f(...a) { f(...a, ...a) } f(1)", "while (true) { let f = () => 1; f.x = 1 }"
+        "try { while (true) new (class { a = 1 })() } catch (e) { $$bm_rt = 1 }"
+    ] { check_nothing(x)? }
+    for (open, shut) in [("`$${", "}`"), ("[", "]"), ("new ", ""), ("{a:", "}"), ("class{a=", "}"), ("(", ")")] {
+        let deep = ""
+        for _ in 0..3000u32 { deep.push(open) }
+        deep.push("1")
+        for _ in 0..3000u32 { deep.push(shut) }
+        assert at("$$bm_rt = ($deep)", 0.0)? == "hello"
+    }
+}
+
+test "looking ahead is limited" {
+    // Each parenthesis is looked for up to the end, since a bracket in a regular expression counts as one.
+    let x = ""
+    for _ in 0..15000u32 { x.push("(/[(]/);") }
+    assert at(x, 0.0)? == "hello"
+}

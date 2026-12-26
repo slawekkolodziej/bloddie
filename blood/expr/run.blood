@@ -7,33 +7,61 @@ priv const MAX_FRAMES: u64 = 256
 @derive(Copy)
 priv struct Scope { at: u32, parent: u32 }
 
-/// What a call goes back to.
+/// What a call goes back to. `makes`: it answers the object below its arguments, unless it returns another one.
 @derive(Copy)
-priv struct Frame { pc: u32, scope: u32, base: u32 }
+priv struct Frame { pc: u32, scope: u32, base: u32, makes: bool }
 
 @derive(Copy)
 priv struct Handler { pc: u32, frames: u32, height: u32, scope: u32 }
 
-/// Runs function `f` of the bytecode with two arguments and answers what it returns. Evaluations nest,
-/// so everything here goes on top of what is already there.
-@inline(never)
-priv fn run(mut s: Script, comp: model.Comp, f: Value, a: Value, b: Value) -> Value {
-    let (frames, handlers, base) = (s.frames.len(), s.handlers.len(), s.stack.len())
-    let v = steps(mut s, comp, f, a, b, frames, handlers)
+/// Runs function `f` of the bytecode on `this`, with the last `n` values on the stack, and answers what it returns.
+/// Evaluations nest, so everything here goes on top of what is already there.
+@inline(never) @overflow(wrap)
+priv fn run(mut s: Script, comp: model.Comp, f: Value, this: Value, n: u32) -> Value {
+    let (frames, handlers, base) = (s.frames.len(), s.handlers.len(), s.stack.len() - n.to_u64())
+    let v = steps(mut s, comp, f, this, base, n, frames, handlers)
     s.frames.truncate(frames)
     s.handlers.truncate(handlers)
     s.stack.truncate(base)
     v
 }
 
+/// Calls a function of the script, or one of ours, from native code.
+@inline(never)
+priv fn call_back(mut s: Script, comp: model.Comp, f: Value, this: Value, args: [Value]) -> Value {
+    let at = s.stack.len()
+    for v in args { push(mut s, v) }
+    let v = UNDEFINED
+    if s.fault != .None || f.kind() != K_FUNCTION && f.kind() != K_NATIVE || s.depth >= MAX_DEPTH { v = oops(mut s) } else {
+        s.depth += 1
+        v = if f.kind() == K_FUNCTION { run(mut s, comp, f, this, args.len().to_u32()) } else { invoke(mut s, comp, this, f.a(), at, args.len().to_u32()) }
+        s.depth -= 1
+    }
+    s.stack.truncate(at)
+    v
+}
+
+/// The variables of function `f`, called on `this` with the `n` values from `at`.
+@inline(never) @overflow(wrap)
+priv fn enter_function(mut s: Script, f: Value, this: Value, at: u64, n: u32) -> u32 {
+    let g = s.funcs[f.a()]
+    let scope = new_scope(mut s, g, if f.b() == MAX_B { model.NONE } else { f.b() })
+    if s.fault != .None { return 0 }
+    let to = s.scopes[scope].at
+    for i in 0..std.num.min<u32>(n, g.params) { set_cell(mut s, to + i, arg(s, at, i.to_u64())) }
+    if g.all != model.NONE {
+        let all = list_from(mut s, at, n)
+        set_cell(mut s, to + g.all, all)
+    }
+    if g.own != model.NONE { set_cell(mut s, to + g.own, this) }
+    scope
+}
+
 @overflow(wrap)
-priv fn steps(mut s: Script, comp: model.Comp, f: Value, a: Value, b: Value, frames: u64, handlers: u64) -> Value {
-    let main = s.funcs[f.a()]
-    let scope = new_scope(mut s, main, if f.b() == MAX_B { model.NONE } else { f.b() })
-    let pc = main.at
+priv fn steps(mut s: Script, comp: model.Comp, f: Value, this: Value, at: u64, n: u32, frames: u64, handlers: u64) -> Value {
+    let scope = enter_function(mut s, f, this, at, n)
+    let pc = s.funcs[f.a()].at
     if s.fault != .None { return UNDEFINED }
-    if main.params > 0 { set_cell(mut s, s.scopes[scope].at, a) }
-    if main.params > 1 { set_cell(mut s, s.scopes[scope].at + 1, b) }
     loop {
         if s.fault != .None {
             if s.fault == .Halt || s.handlers.len() == handlers { break UNDEFINED }
@@ -68,30 +96,50 @@ priv fn steps(mut s: Script, comp: model.Comp, f: Value, a: Value, b: Value, fra
             }
             O_JUMP => { pc = x }
             O_JUMP_UNLESS => { if !truthy(pop(mut s)) { pc = x } }
-            O_KEEP_IF_FALSE | O_KEEP_IF_TRUE | O_KEEP_UNLESS_NULL => { if keeps(s, op) { pc = x } else { let _ = pop(mut s) } }
-            O_CALL | O_CALL_MEMBER => {
-                let n = if op == O_CALL { x } else { x >> 16 }
+            O_KEEP_IF_FALSE | O_KEEP_IF_TRUE | O_KEEP_UNLESS_NULL | O_KEEP_IF_GIVEN => { if keeps(s, op) { pc = x } else { let _ = pop(mut s) } }
+            O_NEXT => {
+                let i = pop(mut s).num().to_u32()
+                let list = top(s)
+                push(mut s, number((i + 1).to_f64()))
+                if i < len_of(s, list) { push(mut s, item(s, list, i)) } else { pc = x }
+            }
+            O_CALL | O_CALL_MEMBER | O_NEW => {
+                let n = if op == O_CALL_MEMBER { x >> 16 } else { x }
+                if n == FROM_LIST { n = unroll(mut s) }
                 let args = s.stack.len() - std.num.min<u64>(n.to_u64(), s.stack.len())
-                let callee = if args > 0 { s.stack[args - 1] } else { UNDEFINED }
-                let target = if op == O_CALL { callee } else { method_of(mut s, comp, callee, x & 0xFFFF) }
+                let base = args - std.num.min<u64>(args, 1)
+                let callee = if args > 0 { s.stack[base] } else { UNDEFINED }
+                let target = callee
+                let this = UNDEFINED
+                if op == O_CALL_MEMBER {
+                    target = method_of(mut s, comp, callee, x & 0xFFFF)
+                    this = callee
+                    if (callee.kind() == K_FUNCTION || callee.kind() == K_NATIVE) && (target == thing(K_NATIVE, N_CALL) || target == thing(K_NATIVE, N_APPLY)) {
+                        if target.a() == N_APPLY && n == 2 { n = 1 + unroll(mut s) }
+                        target = callee
+                        this = arg(s, args, 0)
+                        args += 1
+                        n -= std.num.min<u32>(n, 1)
+                    }
+                }
+                if op == O_NEW && target.kind() == K_FUNCTION && args > 0 {
+                    this = instance(mut s, target)
+                    s.stack[base] = this
+                }
+                if s.fault != .None { continue }
                 if target.kind() == K_FUNCTION {
                     if s.frames.len() >= frames + MAX_FRAMES {
                         halt(mut s)
                         continue
                     }
-                    let g = s.funcs[target.a()]
-                    let inner = new_scope(mut s, g, target.b())
+                    let inner = enter_function(mut s, target, this, args, n)
                     if s.fault != .None { continue }
-                    for i in 0..std.num.min<u32>(n, g.params) { set_cell(mut s, s.scopes[inner].at + i, s.stack[args + i.to_u64()]) }
-                    if g.all != model.NONE { set_cell(mut s, s.scopes[inner].at + g.all, list_from(mut s, args, n)) }
-                    put(mut s.frames, Frame { pc, scope, base: args.to_u32() - 1 })
+                    put(mut s.frames, Frame { pc, scope, base: base.to_u32(), makes: op == O_NEW })
                     scope = inner
-                    pc = g.at
+                    pc = s.funcs[target.a()].at
                 } else {
-                    let v = if target.kind() == K_NATIVE {
-                        invoke(mut s, comp, if op == O_CALL { UNDEFINED } else { callee }, target.a(), args, n)
-                    } else { pick(mut s, comp, target, arg(s, args, 0)) }
-                    s.stack.truncate(args - std.num.min<u64>(args, 1))
+                    let v = if target.kind() == K_NATIVE { invoke(mut s, comp, this, target.a(), args, n) } else { pick(mut s, comp, target, arg(s, args, 0)) }
+                    s.stack.truncate(base)
                     push(mut s, v)
                 }
             }
@@ -101,6 +149,7 @@ priv fn steps(mut s: Script, comp: model.Comp, f: Value, a: Value, b: Value, fra
                 while s.handlers.len() > handlers && s.handlers[s.handlers.len() - 1].frames.to_u64() == depth { s.handlers.truncate(s.handlers.len() - 1) }
                 if depth == frames { break v }
                 let back = s.frames[depth - 1]
+                if back.makes && v.kind() < K_LIST && back.base.to_u64() < s.stack.len() { v = s.stack[back.base] }
                 s.frames.truncate(depth - 1)
                 s.stack.truncate(back.base.to_u64())
                 push(mut s, v)
@@ -161,18 +210,17 @@ priv fn plain(mut s: Script, comp: model.Comp, op: u32, x: u32) {
             let v = single(mut s, comp, op, v)
             push(mut s, v)
         }
-        O_LIST | O_RECORD => {
-            let n = if op == O_LIST { x } else { x * 2 }
-            let at = s.stack.len() - std.num.min<u64>(n.to_u64(), s.stack.len())
-            let l = list_from(mut s, at, n)
+        O_LIST => {
+            let at = s.stack.len() - std.num.min<u64>(x.to_u64(), s.stack.len())
+            let l = list_from(mut s, at, x)
             s.stack.truncate(at)
-            push(mut s, if op == O_LIST { l } else { l.as_kind(K_RECORD) })
+            push(mut s, l)
         }
-        // `Throw`.
-        _ => {
+        O_THROW => {
             s.thrown = pop(mut s)
             let _ = oops(mut s)
         }
+        _ => make(mut s, comp, op, x)
     }
 }
 
@@ -191,6 +239,7 @@ priv fn top(s: Script) -> Value { if s.stack.len() > 0 { s.stack[s.stack.len() -
 @inline(never)
 priv fn keeps(s: Script, op: u32) -> bool {
     let v = top(s)
+    if op == O_KEEP_IF_GIVEN { return v.kind() != K_UNDEFINED }
     if op == O_KEEP_UNLESS_NULL { return v.kind() != K_UNDEFINED && v.kind() != K_NULL }
     truthy(v) == (op == O_KEEP_IF_TRUE)
 }
@@ -221,8 +270,8 @@ priv fn cell_of(s: Script, scope: u32, place: u32) -> u32 {
 @inline(never)
 priv fn method_of(mut s: Script, comp: model.Comp, of: Value, name: u32) -> Value {
     if of.kind() == K_UNDEFINED || of.kind() == K_NULL { return oops(mut s) }
-    if of.kind() == K_RECORD {
-        let v = field(s, of, name_text(s, name))
+    if of.kind() == K_RECORD || of.kind() == K_FUNCTION {
+        let v = member(mut s, comp, of, name)
         if v.kind() != K_UNDEFINED { return v }
     }
     // `layer.effect('name')`, `shape.content('name')`: things that are called themselves.

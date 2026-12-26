@@ -25,11 +25,12 @@ priv const SHL: u32 = 0x3C3C
 priv const SHR: u32 = 0x3E3E
 priv const USHR: u32 = 0x3E3E3E
 priv const MAYBE: u32 = 0x3F2E
+priv const DOTS: u32 = 0x2E2E2E
 
 /// Whether these characters are one operator. All longer ones start with a shorter one.
 priv fn is_operator(t: u32) -> bool {
     match t {
-        EQ | NE | LE | GE | SAME | NOT_SAME | AND | OR | ELSE | INC | DEC | ARROW | POWER | SHL | SHR | USHR | MAYBE => true
+        EQ | NE | LE | GE | SAME | NOT_SAME | AND | OR | ELSE | INC | DEC | ARROW | POWER | SHL | SHR | USHR | MAYBE | 0x2E2E | DOTS => true
         // += -= *= /= %= &= |= ^= and **= <<= >>= >>>= ??=
         0x2B3D | 0x2D3D | 0x2A3D | 0x2F3D | 0x253D | 0x263D | 0x7C3D | 0x5E3D => true
         0x2A2A3D | 0x3C3C3D | 0x3E3E3D | 0x3E3E3E3D | 0x3F3F3D => true
@@ -60,7 +61,7 @@ priv struct Lexer {
 priv fn byte(b: [u8], i: u32) -> u8 { if i.to_u64() < b.len() { b[i] } else { 0 } }
 
 @inline(never) @overflow(wrap)
-priv fn is_word(c: u8) -> bool { is_digit(c) || (c | 0x20) - 'a' < 26 || c == '_' || c == '$' || c >= 0x80 }
+priv fn is_word(c: u8) -> bool { is_digit(c) || (c | 0x20) - 'a' < 26 || c == '_' || c == '$' || c == '#' || c >= 0x80 }
 @inline @overflow(wrap)
 priv fn is_digit(c: u8) -> bool { c - '0' < 10 }
 
@@ -115,7 +116,7 @@ priv fn next(mut p: Parser) {
         if p.lex.name == 0 { p.failed = true }
         return
     }
-    if c == '"' || c == '\'' { return quoted(mut p, c) }
+    if c == '"' || c == '\'' { return quoted(mut p, i + 1, c) }
     let t = c.to_u32()
     let end = i + 1
     while is_operator(t << 8 | byte(p.lex.src, end).to_u32()) {
@@ -143,10 +144,10 @@ priv fn intern_text(mut p: Parser) -> u32 {
     name
 }
 
-/// A text between quotes, which becomes a name.
+/// The text from `from` up to a quote, which becomes a name. In a template it may end at `${` instead.
 @inline(never) @overflow(wrap)
-priv fn quoted(mut p: Parser, quote: u8) {
-    let i = p.lex.start + 1
+priv fn quoted(mut p: Parser, from: u32, quote: u8) {
+    let i = from
     p.text.clear()
     loop {
         let c = byte(p.lex.src, i)
@@ -156,6 +157,10 @@ priv fn quoted(mut p: Parser, quote: u8) {
         }
         i += 1
         if c == quote { break }
+        if c == '$' && quote == '`' && byte(p.lex.src, i) == '{' {
+            i += 1
+            break
+        }
         if c == '\\' {
             c = byte(p.lex.src, i)
             i += 1
@@ -224,4 +229,49 @@ priv fn put_code(mut out: Vec<u8>, c: u32) {
         put(mut out, (0x80 | c >> 6 & 63).to_u8())
         put(mut out, (0x80 | c & 63).to_u8())
     }
+}
+
+/// Where the bracket that starts at the token is closed: right behind it, or 0 if it never is.
+@inline(never) @overflow(wrap)
+priv fn closing(mut p: Parser) -> u32 {
+    let i = p.lex.start
+    let depth: u32 = 0
+    loop {
+        if p.ahead == 0 { p.failed = true }
+        if p.failed || i.to_u64() >= p.lex.src.len() { return 0 }
+        p.ahead -= 1
+        let c = byte(p.lex.src, i)
+        i += 1
+        match c {
+            '(' | '[' | '{' => { depth += 1 }
+            ')' | ']' | '}' => {
+                depth -= 1
+                if depth == 0 { return i }
+            }
+            '/' => {
+                let (to, _) = skip_space(p.lex.src, i - 1)
+                if to > i { i = to }
+            }
+            '\\' => { i += 1 }
+            '"' | '\'' | '`' => {
+                let start = i
+                loop {
+                    let d = byte(p.lex.src, i)
+                    if d == 0 || d == '\n' && c != '`' { break }
+                    i += if d == '\\' { 2 } else { 1 }
+                    if d == c { break }
+                }
+                p.ahead -= std.num.min<u32>(i - start, p.ahead)
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The two characters behind `end`, spaces aside, or 0 when there is no end.
+@inline(never) @overflow(wrap)
+priv fn behind(p: Parser, end: u32) -> u32 {
+    if end == 0 { return 0 }
+    let (i, _) = skip_space(p.lex.src, end)
+    byte(p.lex.src, i).to_u32() << 8 | byte(p.lex.src, i + 1).to_u32()
 }
