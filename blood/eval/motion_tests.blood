@@ -145,12 +145,14 @@ test "a hundred large layers with motion blur stay within what a frame may take"
     let ev = Evaluator.new()
     let out = dlist.List.new()
     ev.frame(mut c, 2.0, geom.IDENTITY, 1000, 1000, mut out)
-    let (sums, adds) = (0u32, 0u32)
-    for f in out.fx { if f is .Warp { kind: .Sum, m } { if out.nums[(m.at + 13).to_u64()] == dlist.RARE_ADD { adds += 1 } else { sums += 1 } } }
-    // Each million pixels costs 31,250 of 4 million.
-    let pictures: u32 = 0
-    for op in out.ops { if op is .Pop { .. } { pictures += 1 } }
-    assert sums > 0 && pictures < 200
+    // What sums do, by the ends of the layers that are drawn, and how many are drawn in all.
+    let (sums, adds, shown) = (0u32, 0u32, 0u32)
+    for op in out.ops {
+        if op is .Fill { .. } { shown += 1 }
+        if op is .Pop { fx, .. } && fx.len > 0 { if out.nums[(warp_at(out.fx[fx.at.to_u64()]) + 13).to_u64()] == dlist.RARE_ADD { adds += 1 } else { sums += 1 } }
+    }
+    // The first gets all it asks for. Whoever comes too late is drawn once, not left out.
+    assert adds > 64 && adds < 200 && sums > 1 && sums < 20 && shown - adds + sums == 100 && out.over == 0
 }
 
 test "what a composition shows from one frame on is there in that frame, with motion blur as well" {
@@ -188,3 +190,5 @@ test "the first frame of a layer blurs only what comes after it" {
     let xs = lefts(mk_frame(c, 5.0))
     assert xs.len() == 3 && near(xs[0], 40.0, 0.01) && near(xs[2], 42.0, 0.01)
 }
+
+priv fn warp_at(f: dlist.Fx) -> u32 { if f is .Warp { m, .. } { m.at } else { 0 } }

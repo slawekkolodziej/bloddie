@@ -37,17 +37,18 @@ priv fn sum_up(mut l: Layer, mut s: FxScratch, v: [f32]) {
         let from = sum.at + (y - sum.area.y0).to_u64() * half * 2 + (to.x0 - sum.area.x0).to_u64() * 4
         let cells = s.cells.slice_mut(from, from + half + n + SLACK * 4)
         let px = l.px.slice_mut(at, at + n)
-        if ends { mean_row(mut px, cells, half, k) } else { add_row(mut px, mut cells, half) }
+        if ends { mean_row(mut px, cells, half, k) } else { add_row(px, mut cells, half) }
     }
+    if !ends { clear_area(mut l, l.touched) }
     l.touched = if ends { area_union(l.touched, to) } else { NO_AREA }
 }
 
 @inline @overflow(wrap)
 priv fn end_of_sum(s: Sum) -> u64 { s.at + (area_width(s.area) + SLACK) * area_height(s.area) * 8 }
 
-/// Adds a row of pixels and clears it.
+/// Adds a row of pixels.
 @inline(never) @overflow(wrap)
-priv fn add_row(mut px: [u8], mut cells: [u8], half: u64) {
+priv fn add_row(px: [u8], mut cells: [u8], half: u64) {
     let low = std.simd.u32x8.splat(0xFF00FFu32)
     let i: u64 = 0
     while i < px.len {
@@ -56,7 +57,6 @@ priv fn add_row(mut px: [u8], mut cells: [u8], half: u64) {
         std.simd.u32x8.store(std.simd.u32x8.load(cells, half + i) + ((v >> std.simd.u32x8.splat(8u32)) & low), mut cells, half + i)
         i += 32
     }
-    fill_row(mut px, 0)
 }
 
 /// Each sum times `k`, a part of 65536.

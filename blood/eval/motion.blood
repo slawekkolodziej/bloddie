@@ -7,6 +7,8 @@ namespace eval
 priv const MOST_SAMPLES: f32 = 64.0
 /// Less movement than this, in pixels, does not count.
 priv const STANDSTILL: f32 = 0.05
+/// What a picture as large as the canvas costs of `BUDGET`: with 128 of them the raster has about enough, too.
+priv const CANVAS: f32 = 31250.0
 /// Of the shutter. After Effects knows 720, but on the way between two states of a machine frames are shorter.
 priv const MOST_ANGLE: f32 = 1e6
 /// Layers with motion blur in each other. Each has pixels to add up.
@@ -57,9 +59,6 @@ priv fn expose(mut ev: Evaluator, mut comp: model.Comp, s: Subject, t: f32, fx: 
         return shown
     }
     out.ops.push(.Pop { alpha: 1.0, blend: .Normal, fx, bounds: shown })
-    // On a larger canvas it has to be as many, as its size can change at any time.
-    let large = geom.max(out.width.to_f32() * out.height.to_f32() / 2e6, 1.0)
-    let _ = spend(mut ev, ((shown.x1 - shown.x0) * (shown.y1 - shown.y0) / 32.0 / large).to_u64())
     shown
 }
 
@@ -142,10 +141,14 @@ priv fn open_shutter(mut ev: Evaluator, mut c: Chain, mut comp: model.Comp, s: S
         }
     }
     if !(far > STANDSTILL) { return false }
-    // All of them, or fewer: a mean without some would be too faint.
-    let left = ev.work.room / 2 / ((room - ev.work.room) / drawn.to_u64() + 1)
+    // By its part of the canvas, as for the raster, and so that a canvas of another size shows the same.
+    let part = geom.max(all.x1 - all.x0, 0.0) * geom.max(all.y1 - all.y0, 0.0) / geom.max(out.width.to_f32() * out.height.to_f32(), 1.0)
+    let pixels = (part * CANVAS).to_u64() + 1
+    // All of them or fewer, as a mean without some would be too faint. Half of the time is for what comes after.
+    let left = ev.work.room / 2 / ((room - ev.work.room) / drawn.to_u64() + pixels)
     let n = std.num.min(std.num.min(geom.min(far, 1e3).ceil().to_u32() + 1, limit), std.num.min<u64>(left, 64).to_u32())
     if n < 2 { return false }
+    let _ = spend(mut ev, pixels * n.to_u64())
     for i in 1..(if stirs { n - 1 } else { n }) {
         all = all.union(expose(mut ev, mut comp, s, from + (to - from) * i.to_f32() / (n - 1).to_f32(), sum, mut out))
     }
