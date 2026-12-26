@@ -21,7 +21,8 @@ Needs `pnpm exec playwright install chromium`; the benchmark's `--mode xvfb` als
 ## Files
 
 The everyday set is the older corpus folders plus the `--quick` files: 40 from websites, 20 from other players'
-test suites and 10 from every other category of `scripts/corpus.tsv`, always the ones with the lowest hashes.
+test suites and 10 from every other category of `scripts/corpus.tsv`, always the ones with the lowest hashes. Files that
+came later (`batch` 2 and up) only take part with `--batch N`.
 `--all`, `--kind`, `--category`, `--pick` and filters starting with `real/` or `suites/` search the whole list.
 `docs/corpus.md` explains the columns.
 
