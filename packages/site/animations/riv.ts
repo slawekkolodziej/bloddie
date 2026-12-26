@@ -40,7 +40,7 @@ const TYPES = {
   Weight: [45, { much: [102, 'whole'], which: [103, 'whole'] }],
   CurveWeight: [46, { much: [102, 'whole'], which: [103, 'whole'], backMuch: [110, 'whole'], backWhich: [111, 'whole'], aheadMuch: [112, 'whole'], aheadWhich: [113, 'whole'] }],
   /** Constraints: to where something else is, how it is turned, how far it is at most, and a bone that points to it. */
-  Moved: [87, { ...copies, byY: [185, 'real'], copyY: [192, 'yes'] }],
+  Moved: [87, { ...copies, byY: [185, 'real'], copyY: [192, 'yes'], hasLeastY: [193, 'yes'], leastY: [186, 'real'] }],
   Turned: [89, copies],
   Near: [82, { ...held, far: [177, 'real'] }],
   Points: [81, held],
