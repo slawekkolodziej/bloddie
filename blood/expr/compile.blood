@@ -131,6 +131,11 @@ priv struct Parser {
     exits: Vec<Exit>
     /// The names that a pattern has taken out of a record so far.
     keys: Vec<u32>
+    /// The variables that end with a block around, by their places in the function.
+    lets: Vec<u32>
+    /// Blocks around in the function, and whether what is declared now belongs to the innermost.
+    blocks: u32
+    lexical: bool
     /// Loops and switches around, and `try` blocks in all and up to the innermost of them.
     loops: u32
     /// Switches since the innermost loop.
@@ -165,6 +170,8 @@ priv fn compile_one(mut p: Parser, src: [u8]) -> u32 {
     p.inside = 0
     p.fixed = false
     p.keys.clear()
+    p.lets.clear()
+    p.blocks = 0
     next(mut p)
     let code = p.out.code.len()
     let f = function_body(mut p, F_TOP, code.to_u32(), 0, 0)
@@ -254,24 +261,61 @@ priv fn emit_name(mut p: Parser, op: u32, name: u32) {
     if op == O_LOAD { p.place = at }
 }
 
-/// The place of variable `name` in the innermost function; `NONE` if it has none.
+/// The place of variable `name` in the innermost function and block; `NONE` if it has none.
 @inline(never) @overflow(wrap)
 priv fn slot_of(p: Parser, name: u32) -> u32 {
-    let i = p.scope
-    while i < p.locals.len() {
+    let i = p.locals.len()
+    while i > p.scope {
+        i -= 1
         if p.locals[i] == name { return (i - p.scope).to_u32() }
-        i += 1
     }
     model.NONE
 }
 
 @inline(never)
 priv fn declare(mut p: Parser, name: u32) -> u32 {
+    let own = p.lexical && p.blocks > 0
     let known = slot_of(p, name)
-    if known != model.NONE { return known }
+    if known != model.NONE && !own { return known }
     if p.locals.len() - p.scope >= MAX_LOCALS { p.failed = true } else { put(mut p.locals, name) }
-    slot_of(p, name)
+    let slot = slot_of(p, name)
+    if own { put(mut p.lets, slot) }
+    slot
 }
+
+/// Where a block began.
+@derive(Copy)
+priv struct Block { uses: u64, lets: u64 }
+
+@inline(never) @overflow(wrap)
+priv fn open_block(mut p: Parser) -> Block {
+    p.blocks += 1
+    Block { uses: p.uses.len(), lets: p.lets.len() }
+}
+
+/// Settles what the block says about its own variables, which nothing after it can see.
+@inline(never) @overflow(wrap)
+priv fn close_block(mut p: Parser, b: Block) {
+    p.blocks -= 1
+    for i in b.lets..p.lets.len() {
+        let slot = p.lets[i]
+        let name = p.locals[p.scope + slot.to_u64()]
+        let kept = b.uses
+        for k in b.uses..p.uses.len() {
+            let u = p.uses[k]
+            if u.name == name { settle_use(mut p, u, slot) } else {
+                p.uses[kept] = u
+                kept += 1
+            }
+        }
+        p.uses.truncate(kept)
+        p.locals[p.scope + slot.to_u64()] = 0
+    }
+    p.lets.truncate(b.lets)
+}
+
+@inline(never)
+priv fn settle_use(mut p: Parser, u: Use, slot: u32) { p.out.code[u.at] = p.out.code[u.at] & 0xFF | (u.up << 16 | slot) << 8 }
 
 // Functions.
 
@@ -358,8 +402,7 @@ priv fn resolve(mut p: Parser, from: u64) {
     for i in from..p.uses.len() {
         let u = p.uses[i]
         let slot = slot_of(p, u.name)
-        let op = p.out.code[u.at] & 0xFF
-        if slot != model.NONE { p.out.code[u.at] = op | (u.up << 16 | slot) << 8 } else if p.inside > 0 {
+        if slot != model.NONE { settle_use(mut p, u, slot) } else if p.inside > 0 {
             p.uses[kept] = Use { up: u.up + 1, ..u }
             kept += 1
         } else { p.out.code[u.at] = O_GLOBAL | u.name << 8 }
@@ -369,16 +412,17 @@ priv fn resolve(mut p: Parser, from: u64) {
 
 /// What a function has to put back when it ends.
 @derive(Copy)
-priv struct Outside { over: u32, scope: u64, uses: u64, loops: u32, switches: u32, tries: u32 }
+priv struct Outside { over: u32, scope: u64, uses: u64, loops: u32, switches: u32, tries: u32, blocks: u32, lexical: bool }
 
 /// Starts the code of a function, in the middle of that of the one around.
 @inline(never) @overflow(wrap)
 priv fn open(mut p: Parser) -> Outside {
-    let o = Outside { over: emit(mut p, O_JUMP, 0), scope: p.scope, uses: p.uses.len(), loops: p.loops, switches: p.switches, tries: p.tries }
+    let o = Outside { over: emit(mut p, O_JUMP, 0), scope: p.scope, uses: p.uses.len(), loops: p.loops, switches: p.switches, tries: p.tries, blocks: p.blocks, lexical: p.lexical }
     p.scope = p.locals.len()
     p.loops = 0
     p.switches = 0
     p.tries = 0
+    p.blocks = 0
     p.inside += 1
     o
 }
@@ -392,6 +436,8 @@ priv fn close(mut p: Parser, o: Outside) {
     p.loops = o.loops
     p.switches = o.switches
     p.tries = o.tries
+    p.blocks = o.blocks
+    p.lexical = o.lexical
 }
 
 /// A function whose parameters come next: in parentheses, or the single name before an arrow.

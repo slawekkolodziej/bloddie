@@ -83,7 +83,7 @@ priv fn starts_with(b: [u8], p: [u8], at: u32) -> bool {
 priv fn is_blank(c: u8) -> bool { c == ' ' || c >= 9 && c <= 13 }
 
 @overflow(wrap)
-priv fn text_method(mut s: Script, comp: model.Comp, of: Value, name: u32, at: u64) -> Value {
+priv fn text_method(mut s: Script, comp: model.Comp, of: Value, name: u32, at: u64, n: u32) -> Value {
     let len = count_chars(bytes_of(s, of))
     spend(mut s, len.to_u64() / 8)
     if name == N_CREATE_STYLE { return new_style(mut s) }
@@ -133,8 +133,10 @@ priv fn text_method(mut s: Script, comp: model.Comp, of: Value, name: u32, at: u
             }
         }
         N_CONCAT => {
-            put_plain(mut s, of)
-            put_plain(mut s, other)
+            let list = new_list(mut s, n + 1)
+            append(mut s, list, of)
+            for i in 0..n.to_u64() { append(mut s, list, to_text(mut s, comp, arg(s, at, i))) }
+            return joined(mut s, comp, list, val(K_TEXT, 0, 0))
         }
         N_PAD_START | N_PAD_END => {
             let fill = if has_arg(s, at, 1) { to_text(mut s, comp, arg(s, at, 1)) } else { new_text(mut s, " ") }

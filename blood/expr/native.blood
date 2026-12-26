@@ -18,7 +18,7 @@ priv fn invoke(mut s: Script, comp: model.Comp, of: Value, name: u32, at: u64, n
         K_UNDEFINED | K_NULL => if name < N_ABS || name > N_TRUNC { return free(mut s, comp, name, at) }
         K_STYLE => return style_method(mut s, comp, of, name, at)
         K_LIST => return list_method(mut s, comp, of, name, at, n)
-        K_TEXT => return text_method(mut s, comp, of, name, at)
+        K_TEXT => return text_method(mut s, comp, of, name, at, n)
         K_COMP => if name == N_LAYER { return layer_named(mut s, comp, of, at) }
         K_LAYER => return layer_method(mut s, comp, of, name, at)
         K_PROP => if name >= N_PUSH {
@@ -44,6 +44,10 @@ priv fn invoke(mut s: Script, comp: model.Comp, of: Value, name: u32, at: u64, n
                 return arg(s, at, 0)
             }
             N_IS_ARRAY => return boolean(arg(s, at, 0).kind() == K_LIST)
+            N_IS_INTEGER => {
+                let v = arg(s, at, 0)
+                return boolean(v.kind() == K_NUMBER && v.num().trunc() == v.num())
+            }
             N_FROM => {
                 let v = arg(s, at, 0)
                 let list = UNDEFINED
@@ -161,7 +165,7 @@ priv fn free(mut s: Script, comp: model.Comp, name: u32, at: u64) -> Value {
         N_RANDOM | N_GAUSS_RANDOM | N_SEED_RANDOM | N_NOISE => return chances(mut s, comp, name, at)
         N_SUBSTR | N_SUBSTRING | N_CREATE_STYLE | N_GET_STYLE_AT => {
             let v = own_value(mut s, comp)
-            return if v.kind() == K_TEXT { text_method(mut s, comp, v, name, at) } else { new_text(mut s, "") }
+            return if v.kind() == K_TEXT { text_method(mut s, comp, v, name, at, 0) } else { new_text(mut s, "") }
         }
         N_POSTERIZE_TIME => {
             let rate = to_number(mut s, comp, a)
@@ -460,41 +464,82 @@ priv fn in_radix(b: [u8], radix: f64) -> f64 {
     if !any { std.f64.NAN } else if minus { -x } else { x }
 }
 
-/// `x.toLocaleString(locale, {minimumFractionDigits, maximumFractionDigits, useGrouping})`. Of a language only its marks are
-/// known: a comma and a point as in English, a point and a comma as in German, or else a space and a comma.
-/// Without one it is English, wherever it runs. Currencies and other styles are not here, so an expression with them fails.
+/// The currencies with a sign of their own.
+priv const SIGNS: str = "USD$$ EUR€ GBP£ JPY¥ KRW₩ INR₹"
+
+/// `x.toLocaleString(locale, {style, currency, minimumFractionDigits, maximumFractionDigits, useGrouping})`. Of a language
+/// only its marks are known: a comma and a point as in English, a point and a comma as in German, or else a space and a
+/// comma. Without one it is English, wherever it runs. What is not known fails.
 @overflow(wrap)
 priv fn local_number(mut s: Script, comp: model.Comp, x: Value, locale: Value, options: Value) -> Value {
-    let (least, most, grouped) = (-1.0f64, -1.0f64, true)
+    let x = to_number(mut s, comp, x)
+    let language = to_text(mut s, comp, if locale.kind() == K_LIST { item(s, locale, 0) } else { locale })
+    let two = part(mut s, language, 0, 2)
+    let english = locale.kind() == K_UNDEFINED || is_among(s, two, "en ja zh ko th hi")
+    let german = is_among(s, two, "de es it id da el tr vi nl pt hr ro")
+
+    let (least, most, grouped) = (0.0f64, 3.0f64, true)
+    // Where the currency's sign is in `SIGNS`.
+    let (sign, sign_end) = (0u64, 0u64)
+    let unit = ""
     if options.kind() == K_RECORD {
-        if lookup_name(mut s, options, N_STYLE).kind() != K_UNDEFINED { return oops(mut s) }
+        let style = lookup_name(mut s, options, N_STYLE)
+        if style.kind() == K_TEXT && !same_bytes(bytes_of(s, style), "decimal") {
+            if !english && is_among(s, two, "id tr nl pt") { return oops(mut s) }
+            if same_bytes(bytes_of(s, style), "percent") {
+                x *= 100.0
+                most = 0.0
+                unit = if english || is_among(s, two, "it id el vi pl uk hu") { "%" } else { "\u{a0}%" }
+            } else {
+                let code = lookup_name(mut s, options, N_CURRENCY)
+                let i = find(SIGNS, bytes_of(s, code), 0).0
+                if !same_bytes(bytes_of(s, style), "currency") || code.b() != 3 || i == model.NONE { return oops(mut s) }
+                sign = (i + 3).to_u64()
+                sign_end = std.num.min<u64>(find(SIGNS, " ", i).0.to_u64(), SIGNS.len())
+                least = if is_among(s, code, "JPY KRW") { 0.0 } else { 2.0 }
+                most = least
+            }
+        }
         let v = lookup_name(mut s, options, N_MINIMUM_FRACTION_DIGITS)
-        if v.kind() != K_UNDEFINED { least = to_number(mut s, comp, v) }
+        if v.kind() != K_UNDEFINED {
+            least = to_number(mut s, comp, v)
+            most = most.max(least)
+        }
         let v = lookup_name(mut s, options, N_MAXIMUM_FRACTION_DIGITS)
-        if v.kind() != K_UNDEFINED { most = to_number(mut s, comp, v) }
+        if v.kind() != K_UNDEFINED {
+            most = to_number(mut s, comp, v)
+            least = least.min(most)
+        }
         let v = lookup_name(mut s, options, N_USE_GROUPING)
         grouped = v.kind() == K_UNDEFINED || truthy(v)
     }
-    if most < 0.0 { most = if least > 3.0 { least } else { 3.0 } }
     let from = s.bytes.len()
-    put_fixed(mut s, to_number(mut s, comp, x), limit(most, 0.0, 15.0).to_u32())
+    put_fixed(mut s, x, limit(most, 0.0, 15.0).to_u32())
     let plain = text_since(s, from)
     let end = plain.b()
     let point = find(bytes_of(s, plain), ".", 0).0
     if point == model.NONE { point = end }
     while end > point && (byte(bytes_of(s, plain), end - 1) == '0' && (end - point - 1).to_f64() > least || end - 1 == point) { end -= 1 }
+    let first: u32 = if byte(bytes_of(s, plain), 0) == '-' { 1 } else { 0 }
+    if point - first == 4 && is_among(s, two, "es it pl hu") { grouped = false }
 
-    let language = to_text(mut s, comp, if locale.kind() == K_LIST { item(s, locale, 0) } else { locale })
-    let two = part(mut s, language, 0, 2)
-    let english = locale.kind() == K_UNDEFINED || find("en ja zh ko th he hi", bytes_of(s, two), 0).0 != model.NONE
-    let german = find("de it nl es id tr da pt el hr ro", bytes_of(s, two), 0).0 != model.NONE
     let from = s.bytes.len()
-    for i in 0..end {
+    if first == 1 { put_byte(mut s, '-') }
+    if english { put_bytes(mut s, SIGNS[sign..sign_end]) }
+    for i in first..end {
         let c = byte(bytes_of(s, plain), i)
-        if grouped && i > 0 && i < point && (point - i) % 3 == 0 && byte(bytes_of(s, plain), i - 1) != '-' {
-            if english { put_byte(mut s, ',') } else if german { put_byte(mut s, '.') } else { put_bytes(mut s, "\u{a0}") }
+        if grouped && i > first && i < point && (point - i) % 3 == 0 {
+            put_bytes(mut s, if english { "," } else if german { "." } else if is_among(s, two, "fr") { "\u{202f}" } else { "\u{a0}" })
         }
         put_byte(mut s, if c == '.' && !english { ',' } else { c })
     }
+    put_bytes(mut s, unit)
+    if !english && sign > 0 {
+        put_bytes(mut s, "\u{a0}")
+        put_bytes(mut s, SIGNS[sign..sign_end])
+    }
     text_since(s, from)
 }
+
+@inline(never)
+priv fn is_among(s: Script, word: Value, words: str) -> bool { word.b() > 0 && find(words, bytes_of(s, word), 0).0 != model.NONE }
