@@ -53,6 +53,14 @@ priv fn start_scan(mut s: Scanner, path: geom.Path, at: dlist.PathRef, area: Are
     if !can_work(mut s, s.edges.crossings * 8) { s.edges.bottom = 0 }
 }
 
+/// Begins a frame. `over`: an earlier one was too much.
+@overflow(wrap)
+priv fn allow_work(mut s: Scanner, pixels: u64, over: bool) {
+    s.work = 0
+    s.over = over
+    s.most = (WORK + pixels * WORK_PER_PIXEL) >> if over { STRAIN } else { 0u32 }
+}
+
 /// Books work about to be done, or answers false if it would be too much.
 @overflow(wrap)
 priv fn can_work(mut s: Scanner, work: u64) -> bool {

@@ -60,7 +60,7 @@ priv fn combine(mut ev: Evaluator, op: geom.MergeOp, first: u64) {
         h = mix_path(h, ev.next)
     }
     let key = sealed(h)
-    if recall(mut ev.memo, key, mut ev.dst) { return }
+    if recall(mut ev.memo, mut ev.work.room, key, mut ev.dst) { return }
     // Merging pairs, then pairs of results, keeps both sides small; adding one path after another to
     // a growing result would go over it every time. All that is taken away is joined first.
     let rest = if op == .Subtract { first + 1 } else { first }

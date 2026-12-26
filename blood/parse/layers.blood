@@ -162,17 +162,19 @@ priv fn layer_kind(mut l: Loader, v: u32, masks: u32) -> model.LayerKind {
 @cold @overflow(wrap)
 priv fn hex_color(b: [u8]) -> u32 {
     if b.len() > 0 && b[0] == 't' { return 0xFF00_0000 }
-    let short = b.len() < 6
     let v: u32 = 0
     let n: u32 = 0
     for c in b {
         if c == '#' { continue }
         let d = hex_digit(c)
         if d > 15 || n == 8 { return 0 }
-        v = if short { v << 8 | d * 17 } else { v << 4 | d }
-        n += if short { 2 } else { 1 }
+        for _ in 0..if b.len() < 6 { 2u32 } else { 1 } {
+            v = v << 4 | d
+            n += 1
+        }
     }
-    if n == 6 { v } else if n == 8 { v >> 8 | (v ^ 255) << 24 } else { 0 }
+    if n == 6 { return v }
+    if n == 8 { v >> 8 | (v ^ 255) << 24 } else { 0 }
 }
 
 priv fn mask(mut l: Loader, v: u32) {

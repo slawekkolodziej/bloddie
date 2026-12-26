@@ -68,7 +68,7 @@ priv struct Scene {
 priv const BUDGET: u64 = 4_000_000
 /// So many times less once a frame was too much, since such a file would hold up all others again and again.
 priv const STRAIN: u64 = 16
-/// What a layer and what a draw cost, however little is in them.
+/// What a layer costs, and each shape in it and letter, however little there is to them.
 priv const PER_LAYER: u64 = 32
 priv const PER_DRAW: u64 = 16
 /// Precomps and mattes within each other.
@@ -115,17 +115,7 @@ priv fn has(ev: Evaluator, module: u32) -> bool { ev.modules & module == module 
 
 /// Takes `n` units of work, or answers false when the frame has used its share. Then nothing more fits.
 @inline
-priv fn spend(mut ev: Evaluator, n: u64) -> bool { take(mut ev.work.room, n) }
-
-@inline(never)
-priv fn take(mut room: u64, n: u64) -> bool {
-    if room < n {
-        room = 0
-        return false
-    }
-    room -= n
-    true
-}
+priv fn spend(mut ev: Evaluator, n: u64) -> bool { geom.take(mut ev.work.room, n) }
 
 /// Draws layer list `index` cut to its size. `scene` carries the place and time.
 priv fn composition(mut ev: Evaluator, mut comp: model.Comp, index: u32, width: f32, height: f32, scene: Scene, mut out: dlist.List) {

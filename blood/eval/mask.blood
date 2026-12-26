@@ -219,5 +219,5 @@ priv fn mask_outline(mut ev: Evaluator, comp: model.Comp, k: model.Mask, t: f32,
 @inline(never)
 priv fn expand(mut ev: Evaluator, grow: f32, m: geom.Mat, mut out: dlist.List) {
     geom.offset_path(ev.src, grow, .Round, 4.0, TOLERANCE / m.mean_scale(), mut ev.work, mut ev.dst)
-    if spend(mut ev, ev.dst.pts.len()) { out.path.append(ev.dst, m) }
+    out.path.append(ev.dst, m)
 }

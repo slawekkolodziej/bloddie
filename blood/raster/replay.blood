@@ -3,6 +3,8 @@ namespace raster
 
 /// Bytes that the layers and masks open at one time may take. One that does not fit is left out.
 priv const MAX_HELD: u64 = 256 * 1024 * 1024
+/// More work than there ever is time for.
+priv const NEVER: u64 = 1 << 60
 /// Layers and clips inside each other. The evaluator nests far less, except for a hostile pile of
 /// masks.
 priv const MAX_DEPTH: u32 = 200
@@ -42,11 +44,7 @@ priv fn usable(s: Scratch, b: dlist.Blend) -> dlist.Blend { if dlist.has(s.modul
 /// Books work about to be done and bytes to be held along with it, or answers false.
 @overflow(wrap)
 priv fn reserve_work(mut s: Scratch, work: u64, bytes: u64) -> bool {
-    if s.held + bytes > MAX_HELD {
-        s.scan.over = true
-        return false
-    }
-    if !can_work(mut s.scan, work) { return false }
+    if !can_work(mut s.scan, if s.held + bytes > MAX_HELD { NEVER } else { work }) { return false }
     s.held += bytes
     true
 }
@@ -249,10 +247,11 @@ priv fn copy_area(mut dst: [u8], src: [u8], home: Area, a: Area) {
 
 /// A clear layer, or an empty one if there is no room or time for it.
 priv fn open_layer(mut s: Scratch, area: Area) -> Layer {
+    let area = area
     let size = area_pixels(area) * 4
-    if !reserve_work(mut s, size / 4, size) { return Layer { px: [], area: NO_AREA, touched: NO_AREA } }
+    // It is closed even without room, so one that is refused takes a buffer too: else there would be one more each time.
     let px = s.spare.pop() ?? []
-    grow_bytes(mut px, size)
+    if reserve_work(mut s, size / 4, size) { grow_bytes(mut px, size) } else { area = NO_AREA }
     Layer { px: move px, area, touched: NO_AREA }
 }
 
@@ -260,8 +259,7 @@ priv fn open_layer(mut s: Scratch, area: Area) -> Layer {
 priv fn close_layer(mut s: Scratch, move l: Layer) {
     clear_area(mut l, l.touched)
     let Layer { px, .. } = move l
-    // One that was refused has none. Kept, it would become another large one.
-    if px.len() > 0 { s.spare.push(move px) }
+    s.spare.push(move px)
 }
 
 /// Resolves the paint of a shape inside `bounds`, building its color ramp.

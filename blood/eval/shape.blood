@@ -61,7 +61,7 @@ priv fn walk(mut ev: Evaluator, comp: model.Comp, list: model.Span, t: f32, dept
     for i in at..at + list.len.to_u64() {
         let s = comp.shapes[i]
         if s.hidden { continue }
-        if !spend(mut ev, 1) { return }
+        if !spend(mut ev, PER_DRAW) { return }
         match s.kind {
             .Group { items, transform, blend } => {
                 let item = ev.items.len()
@@ -161,7 +161,7 @@ priv fn outline(comp: model.Comp, kind: model.ShapeKind, t: f32, mut out: geom.P
 
 /// Appends a run of `src` mapped through `m`, if there is `room` for it.
 priv fn append_run(mut room: u64, mut out: geom.Path, src: geom.Path, r: dlist.PathRef, m: geom.Mat) {
-    if !take(mut room, r.pts.len.to_u64()) { return }
+    if !geom.take(mut room, r.pts.len.to_u64()) { return }
     let v = r.verbs.at.to_u64()
     let p = r.pts.at.to_u64()
     out.append_part(src.verbs.view_of()[v..v + r.verbs.len.to_u64()], src.pts.view_of()[p..p + r.pts.len.to_u64()], m)

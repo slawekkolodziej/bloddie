@@ -6,9 +6,8 @@ priv const MAX_FOCAL: f32 = 0.999
 /// The paint for gradient `g`, whose own space `m` maps to device space. `.None` when it has no
 /// colors or no extent to be mapped to.
 priv fn gradient(mut ev: Evaluator, comp: model.Comp, g: model.Gradient, t: f32, m: geom.Mat, alpha: f32, mut out: dlist.List) -> Option<dlist.Paint> {
-    if !spend(mut ev, PER_DRAW) { return .None }
+    if !spend(mut ev, g.ramp.dims.to_u64()) { return .None }
     nums_at(comp, g.ramp, t, mut ev.ramp)
-    if !spend(mut ev, ev.ramp.len()) { return .None }
     let stops = add_stops(ev.ramp, g.color_stops.to_u64(), mut out.stops)
     if stops.len == 0 { return .None }
     let start = vec2_at(comp, g.start, t, geom.ORIGIN)

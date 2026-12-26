@@ -152,10 +152,7 @@ priv fn each_row(mut px: [u8], canvas: Area, area: Area, job: RowJob) {
 /// Draws anew what lies in `Renderer.parts`, and answers what is around all of them. The host presents that in
 /// one go: in Chrome, a `putImageData` for each part gained nothing, even where it was a third of the area.
 priv fn draw_parts(mut r: Renderer, mut s: Surface, list: dlist.List, mut px: [u8], canvas: Area, kept: u64) -> Area {
-    let most = WORK + area_pixels(canvas) * WORK_PER_PIXEL
-    r.scratch.scan.most = if s.over { most >> STRAIN } else { most }
-    r.scratch.scan.work = 0
-    r.scratch.scan.over = s.over
+    allow_work(mut r.scratch.scan, area_pixels(canvas), s.over)
     let area = NO_AREA
     for part in r.parts {
         area = area_union(area, part)

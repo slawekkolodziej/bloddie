@@ -33,7 +33,8 @@ pub struct PenBuf {
 pub fn PenBuf.new() -> PenBuf { PenBuf { pieces: [], back: Path.new(), extra: Path.new() } }
 
 /// Writes the outline of `src` drawn with `pen`, for a nonzero fill, replacing `out`. Curves stay
-/// within `tol` of the exact outline. All contours wind the same way, so overlaps never cancel.
+/// within `tol` of the exact outline. All contours wind the same way, so overlaps never cancel. Without
+/// enough `Scratch.room` the outline is empty.
 /// Works in the space of `src`: transform the result, and scale `tol` down by the same factor.
 pub fn stroke(src: Path, pen: Pen, tol: f32, mut s: Scratch, mut out: Path) {
     out.clear()
@@ -44,6 +45,8 @@ pub fn stroke(src: Path, pen: Pen, tol: f32, mut s: Scratch, mut out: Path) {
     let at = Cursor {}
     while src.next_contour(mut at, mut s.contour) { stroke_contour(s.contour, brush, mut s.pen, mut out) }
     out.append(s.pen.extra, IDENTITY)
+    // It may be only a part of it.
+    if !take(mut s.room, out.pts.len()) { out.clear() }
 }
 
 @derive(Copy)

@@ -13,9 +13,19 @@ pub struct Scratch {
     pub path_b: Path
     pub path_c: Path
     pub plane: Plane
-    /// How many points more there is room for. Whatever would write many more than that stops early, and
-    /// whoever called it has to drop the result.
+    /// How many points more there is room for. Strokes and booleans, which can make many of a few, take theirs.
     pub room: u64
+}
+
+/// Takes `n` out of `room`, or answers false if that is more than there is. Then nothing more fits.
+@inline(never)
+pub fn take(mut room: u64, n: u64) -> bool {
+    if room < n {
+        room = 0
+        return false
+    }
+    room -= n
+    true
 }
 
 pub fn Scratch.new() -> Scratch {

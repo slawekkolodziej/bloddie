@@ -69,7 +69,7 @@ priv fn clipped(mut ev: Evaluator, clip: geom.Rect, r: geom.Rect) -> geom.Rect {
 priv fn fill_since(mut ev: Evaluator, clip: geom.Rect, m: Mark, rule: dlist.FillRule, paint: dlist.Paint, blend: dlist.Blend, mut out: dlist.List) -> bool {
     let r = measure(out, m)
     // An area with no width or no height covers nothing.
-    if r.is_empty() || !spend(mut ev, PER_DRAW) {
+    if r.is_empty() {
         rewind(mut out, m)
         return false
     }
