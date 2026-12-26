@@ -160,7 +160,9 @@ They have the names and details of dotlottie-web. Without a listener, no message
 
 - **Links** stay closed until you allow them: `openUrls: ['example.com']`, or `open-urls="example.com"`. Then only `http` and `https`, and
   only right after the user has clicked or pressed a key.
-- **Sound**: with `sound`, each state is heard as it plays, and a blend is silent.
+- **Sound**: with `sound`, each state is heard as it plays, and a blend is silent. Where a state goes on with the next frame, or with the same one at another speed, the sound goes on, too.
+- **Again**: a state that is entered while it plays goes on, as in dotlottie-web. For a drum pad, or anything else that has to begin again with every press, let it say where:
+  `"entryActions": [{ "type": "SetFrame", "value": 60 }]`, with the first frame of its segment.
 - **Clicks** and the pointer count on a layer where its box is, turned as the layer is. Masks and holes in it do not matter.
 - **Less motion**: machines run for who wants that, too, but states that loop for ever stand still on their first frame.
 - **Out of sight** nothing happens, and time for the machine stands still.
@@ -182,7 +184,7 @@ button.onclick = () => player.set({ sound: true })
 - Browsers allow sound only after a click, a tap or a key, anywhere on the page. Until then the picture plays alone, and then the sound joins it in the right place.
 - In an `<iframe>` only what is clicked inside of it counts. From a page of the same origin you can pass a click on: `frame.contentWindow.dispatchEvent(new Event('pointerup'))`.
   In a frame from elsewhere the user has to click; `allow="autoplay"` spares that only in some browsers.
-- Say `sound: false` if a button will turn it on: that loads 1.5 KB ahead, so that the first click is enough in Safari, too. Leave `sound` out if the page never uses it.
+- Say `sound: false` if a button will turn it on: that loads 2.7 KB ahead, so that the first click is enough in Safari, too. Leave `sound` out if the page never uses it.
 - It is heard only while the animation plays forwards and can be seen, also with `offscreen: 'continue'` and `hiddenTab: 'continue'`. Another speed changes the pitch.
 - Sounds can be in the JSON, in the archive, or in files next to the JSON, up to 16 MB each, in any format that the browser knows. MP3 works everywhere. One that cannot be
   loaded is left out, with a warning in the console.
