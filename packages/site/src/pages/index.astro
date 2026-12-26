@@ -1,0 +1,289 @@
+---
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import Bloddie from '@bloddie/astro/Bloddie.astro'
+import bat from '../anim/bat.json?bloddie'
+import cells from '../anim/cells.json?bloddie'
+import flood from '../anim/flood.json?bloddie'
+import amoeba from '../anim/germ-amoeba.json?bloddie'
+import blob from '../anim/germ-blob.json?bloddie'
+import chain from '../anim/germ-chain.json?bloddie'
+import rod from '../anim/germ-rod.json?bloddie'
+import twins from '../anim/germ-twins.json?bloddie'
+import virus from '../anim/germ-virus.json?bloddie'
+import hop from '../anim/hop.json?bloddie'
+import mark from '../anim/mark.json?bloddie'
+import press from '../anim/press.json?bloddie'
+import pulse from '../anim/pulse.json?bloddie'
+import Bars from '../components/Bars.astro'
+import Code from '../components/Code.astro'
+import Page from '../components/Page.astro'
+import Tabs from '../components/Tabs.astro'
+import { blood, published, repository } from '../data/links.ts'
+import { best, cost, faithful, frame, large, over, phone, websites } from '../data/numbers.ts'
+import { how } from '../data/snippets.ts'
+
+// Its package.json has the version, and nothing else of it is on the page before somebody asks for the comparison.
+const control = `lottie-web ${JSON.parse(readFileSync(createRequire(import.meta.url).resolve('lottie-web/package.json'), 'utf8')).version}`
+const base = import.meta.env.BASE_URL.replace(/\/$/, '')
+
+// The dish: rings of 1, 6, 12 and 18, each a little out of place.
+const kinds = { blob, rod, virus, chain, amoeba, twins }
+const names = Object.keys(kinds) as (keyof typeof kinds)[]
+const order = [0, 2, 1, 4, 3, 5, 1, 0, 3, 5, 2, 4, 0, 1, 5, 3, 2, 0, 4, 3, 0, 5, 1, 2, 4, 0, 3, 1, 5, 0, 2, 3, 4, 1, 0, 5, 2]
+const luck = (i: number) => ((i * 7919) % 97) / 97 - 0.5
+const germs = [0, 1, 2, 3].flatMap((ring) => Array.from({ length: ring * 6 || 1 }, (_, i) => ({ ring, a: (Math.PI * 2 * i) / (ring * 6 || 1) + ring * 0.5 }))).map(({ ring, a }, i) => {
+  const far = [0, 13.6, 26, 38.4][ring]! + luck(i) * 2, size = 14.2 + luck(i + 40) * 3
+  return { name: names[order[i]!]!, left: 50 + Math.cos(a) * far - size / 2, top: 50 + Math.sin(a) * far - size / 2, size, speed: 0.8 + ((i * 31) % 7) * 0.07, turn: Math.round(luck(i + 11) * 60) }
+})
+const said = new Set<string>()
+const once = (name: string) => (said.has(name) ? undefined : (said.add(name), `germ-${name}`))
+
+const types = [
+  { type: 'A', attributes: ['autoplay', 'loop'], say: 'starts by itself, again and again.', autoplay: true, loop: true, bounce: false },
+  { type: 'B', attributes: ['bounce', 'loop'], say: 'there and back, once you click.', autoplay: false, loop: true, bounce: true },
+  { type: 'AB', attributes: ['autoplay', 'bounce', 'loop'], say: 'starts by itself, there and back.', autoplay: true, loop: true, bounce: true },
+  { type: 'O', attributes: [], say: 'plays once when you click.', autoplay: false, loop: false, bounce: false },
+]
+const made = [['mark', 'the logo'], ['cells', 'the microscope'], ['pulse', 'the running heart'], ['germ-virus', 'a germ'], ['press', 'the press'], ['hop', 'the hopping drop'], ['bat', 'the bat'], ['flood', 'the sea']] as const
+const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
+---
+<Page title="Bloddie: a Lottie player that stays off the main thread" description="A small, fast Lottie player. One worker draws every animation on the page, a build turns files into CSS or a few KB, and the engine is written in Blood.">
+  <a class="skip" href="#main">skip to the text</a>
+  <header class="hero">
+    <nav aria-label="Pages">
+      <a href={`${base}/try${import.meta.env.DEV ? '' : '.html'}`}>try your file</a>
+      {repository && <a class="out" href={repository}>source</a>}
+      <a class="out" href={blood}>blood</a>
+    </nav>
+    <div class="intro">
+      <h1>
+        <Bloddie src={mark} data-name="mark" data-inside={`${base}/inside${import.meta.env.DEV ? '' : '.html'}`} autoplay loop role="img" aria-label="bloddie" class="mark" width={700} height={340} />
+      </h1>
+      <p class="lead">
+        a <em>lottie player</em> that stays off the <em>main thread</em>.<br />
+        one worker draws every animation on a page. <br class="wide" />nothing is loaded until you are <em class="drips">about to see it</em>.
+      </p>
+      <p class="early"><strong>early.</strong> {published ? 'things still change every week.' : 'not on npm yet.'} do not run a hospital on it. MIT license.</p>
+      <Tabs id="get" label="How to get it" tabs={{ npm: 'npm', blood: 'what is it made of' }}>
+        <div slot="npm"><pre tabindex="0"><code>{!published && <i># soon. it is not published yet<br /></i>}npm install bloddie</code></pre></div>
+        <div slot="blood"><p class="box">blood. the whole engine is written in <a class="out" href={blood}>Blood</a>, a very young programming language, and compiled to webassembly. no rust was harmed.</p></div>
+      </Tabs>
+    </div>
+    <figure class="eyepiece">
+      <Bloddie src={cells} data-name="cells" autoplay loop role="img" aria-label="Under a microscope: red blood cells drift by while a stern white one follows a germ." width={640} height={640} />
+      <figcaption>sample 01 · <data value="cells.tier"></data>, <data value="cells.size"></data> · enlarged about 4,000 times</figcaption>
+    </figure>
+  </header>
+
+  <main id="main">
+    <figure class="run">
+      <Bloddie src={pulse} data-name="pulse" id="pulse" autoplay loop fit="cover" align="0.31 1" role="img" aria-label="A heart with a sweatband jogs along its own cardiogram and jumps over every beat." width={3840} height={384} />
+      <figcaption><span id="rate">60 bpm</span><span class="hint"> · scroll to raise the pulse</span></figcaption>
+    </figure>
+
+    <section aria-labelledby="idle">
+      <div class="about">
+        <h2 id="idle">a steady pulse</h2>
+        <p>every germ in this dish is an animation. one worker draws all <strong>37</strong> of them, so the main thread stays free for your page.</p>
+        <p><span class="hint">click a germ to <button type="button" class="link" id="squash">squash it</button>. it grows back.</span></p>
+      </div>
+      <div class="lab">
+        <div class="dish" id="dish">
+          {germs.map(({ name, left, top, size, speed, turn }) => (
+            <Bloddie src={kinds[name]} data-name={once(name)} class="germ" data-kind={name} autoplay loop segment="0,180" speed={speed} aria-hidden="true" style={`left:${left.toFixed(1)}%;top:${top.toFixed(1)}%;width:${size.toFixed(1)}%;rotate:${turn}deg`} width={120} height={120} />
+          ))}
+        </div>
+        <div class="trial" id="trial">
+          <h3>a small clinical trial</h3>
+          <p class="what">every page has one main thread, and a heavy script can block it. when this happens, nothing scrolls, nothing answers. this button is such a script. it clogs the main thread of this page for <strong>two seconds</strong>, then the flow is back. watch the germs: do they keep moving?</p>
+          <div class="groups" role="group" aria-label="Which player draws the germs">
+            <button type="button" aria-pressed="true" value="medicine"><b>medicine</b> bloddie</button>
+            <button type="button" aria-pressed="false" value="placebo"><b>placebo</b> {control}</button>
+          </div>
+          <p class="actions"><button type="button" class="push" id="clog">clog the main thread</button><span class="clock" aria-hidden="true">main thread clock: <b id="alive">0.0</b> s</span></p>
+          <p id="clogged" role="status">press the button to start.</p>
+          <table class="list">
+            <thead><tr><th scope="col">player</th><th scope="col">before</th><th scope="col">clogged</th><th scope="col">longest freeze</th></tr></thead>
+            <tbody>
+              <tr class="ours" data-group="medicine"><th scope="row">bloddie</th><td>–</td><td>–</td><td>–</td></tr>
+              <tr data-group="placebo"><th scope="row">lottie-web</th><td>–</td><td>–</td><td>–</td></tr>
+            </tbody>
+          </table>
+          <p class="fine">fps (frames per second), measured live in your browser. both players get the same germs at the same size. lottie-web draws svg on the main thread, so it stops when the thread does. that is how it is built, not a bug. <span class="fox">in firefox you may see the germs freeze with bloddie, too: its worker keeps drawing, but firefox stops showing it.</span></p>
+        </div>
+        <p class="calm">you asked for less motion, so these stand still.</p>
+      </div>
+    </section>
+
+    <section aria-labelledby="vital">
+      <div class="about">
+        <h2 id="vital">vital signs</h2>
+        <p>a small animation keeps the main thread busy for <em>{cost.raster.busy} ms</em> per second. with lottie-web it is {cost.lottie.busy} ms.</p>
+        <p>if css can play it, the page is {times(cost.light.kb, css.kb)}× smaller than with lottie-web light.</p>
+        <p>we also show where we lose.</p>
+      </div>
+      <Tabs id="numbers" label="Measurements" tabs={{ work: 'work', size: 'size', start: 'start', phone: 'phone', frame: 'frame', looks: 'looks' }}>
+        <div slot="work">
+          <Bars head="the main thread, while a small animation plays" unit="ms per second, less is better" rows={best([
+            { name: 'css', value: cost.css.busy, ours: true },
+            { name: 'compiled', value: cost.raster.busy, ours: true },
+            { name: 'full engine', value: cost.live.busy, ours: true },
+            { name: 'lottie-web', value: cost.lottie.busy },
+            { name: 'lottie-web light', value: cost.light.busy },
+          ])} />
+          <p class="fine">the drop from <a href="#types">blood types</a> on a processor made 4× slower, in chromium. somebody still has to draw: the worker, or the browser itself. but it no longer blocks your page.</p>
+        </div>
+        <div slot="size">
+          <Bars head="a whole page with one small animation" unit="KB, less is better" digits={1} rows={best([
+            { name: 'css', value: cost.css.kb, ours: true, note: 'no script' },
+            { name: 'compiled, 2d canvas', value: cost.canvas.kb, ours: true },
+            { name: 'compiled', value: cost.raster.kb, ours: true, note: 'the default' },
+            { name: 'lottie-web light', value: cost.light.kb },
+            { name: 'lottie-web', value: cost.lottie.kb },
+            { name: 'full engine', value: cost.live.kb, ours: true, note: 'any file, all features' },
+          ])} />
+          <p class="fine">the same drop, gzip, player and page included. a second animation adds only its own file. the full engine is the largest, so a build uses it only when a file needs it. lottie-web light is about as small as our default.</p>
+        </div>
+        <div slot="start">
+          <Bars head="from opening the page until it moves" unit="ms, less is better" rows={best([
+            { name: 'css', value: cost.css.ms, ours: true },
+            { name: 'compiled, 2d canvas', value: cost.canvas.ms, ours: true },
+            { name: 'lottie-web light', value: cost.light.ms },
+            { name: 'compiled', value: cost.raster.ms, ours: true },
+            { name: 'lottie-web', value: cost.lottie.ms },
+            { name: 'full engine', value: cost.live.ms, ours: true },
+          ])} />
+          <p class="fine">the same page on a slow device: processor 4× slower, 1.6 Mbit/s, 150 ms, cold cache, median of 7 in chromium. lottie-web light starts moving sooner than our default. but our page shows the first frame as a picture long before that.</p>
+        </div>
+        <div slot="phone">
+          <table class="grid">
+            <thead><tr><th scope="col">file</th><th scope="col">bloddie</th><th scope="col">lottie-web svg</th><th scope="col">lottie-web canvas</th></tr></thead>
+            <tbody>
+              {phone.map((row) => (
+                <tr>
+                  <th scope="row">{row.file}</th>
+                  {(['bloddie', 'svg', 'canvas'] as const).map((who) => <td class:list={[who === 'bloddie' && 'ours']}><b>{row[who].toFixed(1)}</b><span class="bar" style={`--w:${Math.round((row[who] / 60) * 100)}%`}></span></td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p class="fine">frames per second, more is better. six animations from live websites, 402 px wide, on an iPhone with a 60 Hz display, safari 27.2, one run of 5 s. bloddie draws at most 2×2 pixels per point, lottie-web's canvas 3×3. half of them run well in any player. the other half is why bloddie exists.</p>
+        </div>
+        <div slot="frame">
+          <table class="grid">
+            <thead><tr><th scope="col">ms per frame</th><th scope="col">cpu + gpu, 400 px</th><th scope="col">cpu + gpu, 1000 px</th></tr></thead>
+            <tbody>
+              {frame.map((row) => (
+                <tr>
+                  <th scope="row">{row.name}</th>
+                  {([[row.cpu, row.gpu], [row.cpu1000, row.gpu1000]] as const).map(([cpu, gpu]) => <td class:list={[row.ours && 'ours']}><b>{cpu.toFixed(2)} + {gpu.toFixed(2)}</b><span class="bar two" style={`--w:${Math.round((cpu / 5.3) * 100)}%;--v:${Math.round((gpu / 5.3) * 100)}%`}></span></td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p class="fine">the whole browser, less is better. geometric mean of 10 files from websites, chromium on a fast desktop. on large canvases (2 megapixels) we lose: lottie-web's svg needs less cpu for {large.cpu} of {large.all} files. bloddie needs less gpu for {large.gpu} of them.</p>
+        </div>
+        <div slot="looks">
+          <Bars head="same picture as after effects" unit={`of ${faithful.files}, more is better`} most={faithful.files} rows={faithful.rows} />
+          <p class="fine">{faithful.files} files with one feature each, compared with after effects at 80 px. the one bloddie misses, the others miss too: a gradient with a moved midpoint.</p>
+        </div>
+      </Tabs>
+    </section>
+
+    <section aria-labelledby="build">
+      <div class="about">
+        <h2 id="build">under pressure</h2>
+        <p>for each file, the build picks the smallest version that looks the same: <strong>css</strong>, a <strong>compiled</strong> file with a small player, or the original with the <strong>full engine</strong>.</p>
+        <p>it compares the frames to be sure.</p>
+      </div>
+      <div>
+        <figure class="press">
+          <Bloddie src={press} data-name="press" autoplay loop role="img" aria-label="A sheet of JSON rolls under a stamp. What is left is a small drop, which hops away." width={640} height={360} />
+        </figure>
+        <table class="list">
+          <caption>what the build made of the animations on this page</caption>
+          <thead><tr><th scope="col">file</th><th scope="col">lottie</th><th scope="col">became</th><th scope="col">size</th></tr></thead>
+          <tbody>
+            {made.map(([id, name]) => <tr><th scope="row">{name}</th><td><data value={`${id}.json`}></data></td><td class="ours"><data value={`${id}.tier`}></data></td><td><data value={`${id}.size`}></data></td></tr>)}
+          </tbody>
+        </table>
+        <p class="fine">sizes are gzip. css is part of the html. it can be larger than the lottie file and still win, because it needs no player. of {websites.all} animations from live websites, {websites.css} become css, {websites.compiled} can be compiled, and the full engine plays the rest.</p>
+      </div>
+    </section>
+
+    <section aria-labelledby="use">
+      <div class="about">
+        <h2 id="use">how to use</h2>
+        <p>one element. size it with css, like an image.</p>
+        <p>with a build, each page gets the smallest player its files need. never two.</p>
+      </div>
+      <Tabs id="how" label="How to use it" tabs={Object.fromEntries(Object.entries(how).map(([key, { name }]) => [key, name]))}>
+        {Object.entries(how).map(([key, { say, code }]) => <div slot={key}><p>{say}</p><Code code={code} /></div>)}
+      </Tabs>
+    </section>
+
+    <section aria-labelledby="types">
+      <div class="about">
+        <h2 id="types">blood types</h2>
+        <p>attributes decide how an animation plays. these are the four types. click one to play it.</p>
+        <p><button type="button" class="push" id="rhesus" aria-pressed="false">rhesus <span>+</span></button></p>
+        <p class="fine">rhesus negative plays backwards.</p>
+      </div>
+      <ul class="types" id="bank">
+        {types.map(({ type, attributes, say, autoplay, loop, bounce }) => (
+          <li>
+            <h3>{type}<sup>+</sup></h3>
+            <button type="button" aria-label={`play type ${type}`}><Bloddie src={hop} data-name={type === 'A' ? 'hop' : undefined} class="type" autoplay={autoplay} loop={loop} bounce={bounce} still={56} aria-hidden="true" width={320} height={200} /></button>
+            <p>{say}</p>
+            <p class="attributes"><code>{attributes.join(' ') || 'no attributes'}</code></p>
+          </li>
+        ))}
+      </ul>
+    </section>
+
+    <section aria-labelledby="plays">
+      <div class="about">
+        <h2 id="plays">accepted donations</h2>
+        <p>bloddie plays most of what after effects can export to lottie. rare features are downloaded only when a file needs them.</p>
+        <Bloddie src={bat} data-name="bat" autoplay loop role="img" aria-label="A bat sleeps upside down. Sometimes it opens one eye." class="bat" width={260} height={260} />
+      </div>
+      <div class="plays">
+        <div>
+          <h3>plays</h3>
+          <ul>
+            <li>json, <code>.lottie</code> archives, themes, slots</li>
+            <li>shapes, trims, repeaters, booleans, gradients, dashes</li>
+            <li>masks, mattes, blend modes, layer styles</li>
+            <li>blurs, glows, wipes, the puppet tool, fractal noise: over {over} effects</li>
+            <li>text, its animators, text on a path</li>
+            <li>images, svg ones too, and sound</li>
+            <li>expressions, without <code>eval</code></li>
+            <li>state machines: clicks, hovering, your data</li>
+            <li>chrome 103, firefox 114, safari 16.4 and later</li>
+          </ul>
+        </div>
+        <div>
+          <h3>doesn't</h3>
+          <ul class="not">
+            <li>motion blur</li>
+            <li>3d with cameras, not reliably</li>
+            <li>some expressions: classes, template strings, text styles</li>
+            <li>state machines of dotlottie version 1</li>
+            <li>garlic</li>
+          </ul>
+          <p><a class="more" href={`${base}/try${import.meta.env.DEV ? '' : '.html'}`}>try your own file</a></p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <Bloddie src={flood} data-name="flood" autoplay loop fit="cover" align="0.5 1" role="img" aria-label="A drop floats on a red sea in a swim ring. A fin goes by." width={3840} height={340} />
+    <div class="sea"><div>
+      <p>made with bloddie, <a class="out" href={blood}>Blood</a> and no blood.</p>
+      <p>no cookies, no tracking. if you prefer less motion, this page holds still. <span class="hint egg">do not hold the drop in the logo.</span></p>
+    </div></div>
+  </footer>
+  <script src="../scripts/page.ts"></script>
+</Page>

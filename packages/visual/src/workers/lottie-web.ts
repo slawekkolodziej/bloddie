@@ -1,12 +1,13 @@
 import { writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { type Browser, chromium } from "playwright"
-import { readLottie } from "../corpus.ts"
+import { readLottie, type Size } from "../corpus.ts"
 import { fontFiles } from "../fonts.ts"
 import { packageFile, type RenderJob, type RenderResult } from "../oracles.ts"
 import { CORPUS, ensureDir } from "../paths.ts"
 import { Fatal, serveJobs } from "../pool.ts"
 import { serveStatic } from "../server.ts"
+import { averaged, skia } from "../skia.ts"
 
 const PAGE = `<!doctype html><meta charset="utf-8">
 <style>html,body{margin:0;background:transparent}#stage{overflow:hidden}#stage>*{display:block;font-synthesis:none}</style>
@@ -19,11 +20,11 @@ const mounts: Record<string, string> = { "/lottie/": dirname(packageFile("lottie
 const pages: Record<string, string> = { "/": PAGE }
 const server = await serveStatic(mounts, pages)
 
-serveJobs<RenderJob, RenderResult>(async ({ renderer, path, inPoint, size, frames, outDir }) => {
+serveJobs<RenderJob, RenderResult>(async ({ renderer, path, inPoint, size, detail, frames, outDir }) => {
   // Files name fonts and images on the web. Results must not depend on the network.
   browser ??= await chromium.launch({ args: ["--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1"] })
   const kind = renderer === "lottie-svg" ? "svg" : "canvas"
-  const page = await browser.newPage({ viewport: { width: size.w, height: size.h }, deviceScaleFactor: 1 })
+  const page = await browser.newPage({ viewport: { width: size.w, height: size.h }, deviceScaleFactor: detail })
   const warnings = new Set<string>()
   const lottie = readLottie(path)
   const files = fontFiles(lottie)
@@ -51,10 +52,8 @@ serveJobs<RenderJob, RenderResult>(async ({ renderer, path, inPoint, size, frame
     ensureDir(outDir)
     for (const frame of frames) {
       const png = await page.evaluate(drawFrame, frame - Math.round(inPoint))
-      writeFileSync(
-        join(outDir, `${frame}.png`),
-        png ? Buffer.from(png, "base64") : await page.screenshot({ omitBackground: true, timeout: 20_000 }),
-      )
+      const bytes = png ? Buffer.from(png, "base64") : await page.screenshot({ omitBackground: true, timeout: 20_000 })
+      writeFileSync(join(outDir, `${frame}.png`), detail > 1 ? await shrink(bytes, size, detail) : bytes)
     }
     for (const e of await page.evaluate(() => (window as any).problems as string[])) warnings.add(e)
   } catch (e) {
@@ -66,6 +65,13 @@ serveJobs<RenderJob, RenderResult>(async ({ renderer, path, inPoint, size, frame
   }
   return { warnings: [...warnings] }
 })
+
+async function shrink(png: Uint8Array, size: Size, detail: number): Promise<Uint8Array> {
+  const image = (await skia()).MakeImageFromEncoded(png)!
+  const small = await averaged(image, size, detail)
+  image.delete()
+  return small
+}
 
 interface Load {
   kind: "svg" | "canvas"

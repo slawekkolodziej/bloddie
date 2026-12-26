@@ -1,0 +1,29 @@
+---
+import regular from '../fonts/spline-400.woff2?url'
+import bold from '../fonts/spline-600.woff2?url'
+import '../styles/site.css'
+interface Props { title: string; description: string }
+const { title, description } = Astro.props
+const base = import.meta.env.BASE_URL.replace(/\/$/, '')
+const fonts = `@font-face{font-family:Spline;src:url(${regular}) format("woff2");font-weight:400;font-display:swap}@font-face{font-family:Spline;src:url(${bold}) format("woff2");font-weight:600;font-display:swap}`
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta name="theme-color" content="#0b0a0a" />
+    <meta name="color-scheme" content="dark" />
+    {Astro.site && <link rel="canonical" href={new URL(Astro.url.pathname.replace(/(index)?\.html$/, ''), Astro.site)} />}
+    <link rel="icon" href={`${base}/icon.svg`} type="image/svg+xml" />
+    <link rel="preload" href={regular} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={bold} as="font" type="font/woff2" crossorigin />
+    <style is:inline set:html={fonts}></style>
+    <script is:inline>document.documentElement.classList.add('js')</script>
+  </head>
+  <body>
+    <slot />
+  </body>
+</html>
