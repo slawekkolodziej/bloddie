@@ -31,7 +31,8 @@ test('a large canvas gets as many pixels as its player can do with, unless the p
     })
     await page.evaluate(() => {
       const element = document.querySelector('bloddie-player')!
-      // Whoever stands still is sharp.
+      // Whoever stands still is sharp. In Safari a canvas that was small before is only with this.
+      element.setAttribute('adaptive-resolution', 'false')
       element.pause()
       element.style.cssText = 'width:3200px;height:3200px'
     })
