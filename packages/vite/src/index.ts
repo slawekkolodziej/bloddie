@@ -10,7 +10,7 @@ import { choices, type BloddieOptions } from '../../core/src/choice.ts'
 import { fill, mark, needsElement, type Page } from '../../core/src/pages.ts'
 import { session } from '../../core/src/ask.ts'
 import { slashes } from '../../core/src/scripts.ts'
-import { APP, appIn, ELEMENT, imports, isOurs, playerFolder, served } from '../../core/src/vite.ts'
+import { APP, appIn, AUTO, ELEMENT, imports, isOurs, playerFolder, served } from '../../core/src/vite.ts'
 import { building, loose, saidBy, serving } from './scripts.ts'
 
 export type { BloddieOptions, CssLimits } from '../../core/src/choice.ts'
@@ -61,7 +61,10 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
         }
         return path
       },
-      said: () => saidBy(html, filename, config, server ? serving(server, filename) : building(emit, filename), (id) => isOurs(id, [own, player])),
+      async said() {
+        const said = await saidBy(html, filename, config, server ? serving(server, filename) : building(emit, filename), (id) => isOurs(id, [own, player]), all.auto.free)
+        return server ? all.auto.settledHere(said) : said
+      },
       ...(server ? { at: (path) => config.base + served(path) } : { put: (name, source) => url(emit.getFileName(emit.emitFile({ type: 'asset', name, source }))) }),
       ...(app && { app: url(app) }),
       ...(bundle && {
@@ -108,7 +111,8 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
           const [marked] = await mark([html], pageOf(html, filename), all)
           // For tags and scripts, so that the page does not get it twice.
           if (marked!.includes('data-compiled="app/')) emit.emitFile({ type: 'chunk', id: APP, name: 'bloddie' })
-          return needsElement(marked!) ? { html: marked!, tags: [{ tag: 'script', attrs: { type: 'module', src: ELEMENT }, injectTo: 'head' }] } : marked
+          const src = needsElement(marked!) ? ELEMENT : marked!.includes('data-compiled="auto/') ? AUTO : undefined
+          return src ? { html: marked!, tags: [{ tag: 'script', attrs: { type: 'module', src }, injectTo: 'head' }] } : marked
         },
       },
       closeBundle: (error?: unknown) => say(error),

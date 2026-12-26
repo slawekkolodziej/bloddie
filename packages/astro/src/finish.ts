@@ -105,7 +105,7 @@ export async function finish({ config, root, folder, player, app, said, choices,
   const whole = ours.some((html) => html.includes('astro-view-transitions-enabled'))
   for (const group of whole ? [[...pages.keys()]] : [...pages.keys()].map((i) => [i])) {
     const all = await Promise.all(group.map((i) => saidBy(pages[i]!.name, pages[i]!.html)))
-    const together: Said = { scripts: all.flatMap(({ scripts }) => scripts), element: all.some(({ element }) => element), engine: all.flatMap(({ engine }) => engine), compiled: all.flatMap(({ compiled }) => compiled) }
+    const together: Said = { scripts: all.flatMap(({ scripts }) => scripts), element: all.some(({ element }) => element), engine: all.flatMap(({ engine }) => engine), compiled: all.flatMap(({ compiled }) => compiled), auto: all.flatMap(({ auto }) => auto) }
     // Also without a tag: islands may write theirs later.
     const problem = conflict(together)
     if (problem) throw new AstroError(`${pages[group[0]!]!.name}: ${problem}`)

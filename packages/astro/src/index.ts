@@ -43,6 +43,8 @@ export default function bloddie(given: BloddieOptions = {}): AstroIntegration {
   const told: Parameters<Choices['tell']>[] = []
   const all = choices(options, () => ({ root, cache: fileURLToPath(new URL('bloddie', config.cacheDir)), call: 'bloddie', warn: (text) => warn(text), say: (text) => say(text) }))
 
+  all.auto.free = false
+
   return {
     name: 'bloddie',
     hooks: {

@@ -1,14 +1,14 @@
 /** `import hero from './hero.json?bloddie'` in Vite, and the files of the player: for the plugin, and for Astro. */
 import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { basename, dirname, extname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { Plugin, ResolvedConfig, Rolldown } from 'vite'
+import type { Plugin, ResolvedConfig, Rolldown, ViteDevServer } from 'vite'
 import { QUERY } from './attributes.ts'
 import type { Choices } from './choice.ts'
 import type { BuiltAnimation } from './markup.ts'
 import { FULL, runtime } from './compiled.ts'
 import { imported } from './pages.ts'
-import { bringsEngine, codeOf, compiledImport, conflict, follow, slashes } from './scripts.ts'
+import { autoImport, bringsEngine, codeOf, compiledImport, conflict, follow, slashes } from './scripts.ts'
 import type { Backend } from './elements.ts'
 
 export interface Imports {
@@ -30,6 +30,8 @@ export const isOurs = (id: string, folders: string[]) => folders.some((folder) =
 
 /** Starts the player for compiled imports. In development the backend follows. */
 export const APP = 'virtual:bloddie/app'
+/** Starts what plays imports that do not say it. */
+export const AUTO = '/@bloddie-auto'
 const NOTHING = '\0bloddie:nothing'
 /** What stands for `bloddie/element` in a page, where only a URL can. */
 export const ELEMENT = '/@bloddie-element'
@@ -37,14 +39,22 @@ export const ELEMENT = '/@bloddie-element'
 export const served = (path: string) => `@fs${path[0] === '/' ? '' : '/'}${path}`
 /** Stand for URLs until all modules are known. */
 const LATE = { workerUrl: 'bloddie:late:worker', wasmUrl: 'bloddie:late:wasm' }
+const LATE_FILMS = 'bloddie:late:films'
 
 /** The file that starts the player, if the bundler has made one of it alone. */
 export const appIn = (bundle: Rolldown.OutputBundle) =>
-  Object.values(bundle).find((it) => it.type === 'chunk' && it.moduleIds.includes(`\0${APP}`) && it.moduleIds.every((id) => id[0] === '\0' || id.endsWith('/compiled/page.js')))?.fileName
+  Object.values(bundle).find((it) => it.type === 'chunk' && it.moduleIds.includes(`\0${APP}`) && it.moduleIds.every((id) => id[0] === '\0' || /\/compiled\/(page|films)\.js$/.test(id)))?.fileName
+
+/** Reads a module as soon as it is there. Else its imports are missing if it is just being loaded, and with Rollup always. */
+export async function read(context: Pick<Rolldown.PluginContext, 'load'>, id: string) {
+  const { code, importedIds, dynamicallyImportedIds } = await context.load({ id, resolveDependencies: true })
+  return { code, imports: [...importedIds, ...dynamicallyImportedIds] }
+}
 
 /** For `follow`, in a build whose modules are all there. */
-export function graph(context: Pick<Rolldown.PluginContext, 'getModuleInfo'>, root: string, folders: string[]) {
+export function graph(context: Pick<Rolldown.PluginContext, 'getModuleInfo'>, root: string, folders: string[], auto = false) {
   return {
+    auto,
     at: (id: string) => id,
     isOurs: (id: string) => isOurs(id, folders),
     name: (path: string) => nameOf(root, path),
@@ -59,9 +69,51 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
   let config: ResolvedConfig
   /** What stands in for `LATE`, for each bundle that is made. */
   const late = new WeakMap<object, Record<string, string>>()
+  /** Where the build for browsers starts. */
+  let entries: string[] = []
+  let deciding: Promise<boolean | undefined> | undefined
+  const folders = [dirname(element) + '/', player]
+  let developing: ViteDevServer | undefined
+
+  /** Decides what plays imports that do not say it, once all other modules are read. None of them waits for this. */
+  const decide = (context: Rolldown.PluginContext) =>
+    (deciding ??= (async () => {
+      const found = await Promise.all(entries.map(async (entry) => (await context.resolve(entry, undefined, { isEntry: true }))?.id ?? []))
+      const starts = new Set([...found.flat(), ...[...context.getModuleIds()].filter((id) => context.getModuleInfo(id)?.isEntry)])
+      // Whoever has an error in it says so.
+      const load = (id: string) => read(context, id).catch(() => ({ code: '', imports: [] }))
+      const saids = await Promise.all([...starts].map((id) => follow([id], { ...graph(context, config.root, folders, choices.auto.free), read: load })))
+      const compiled = await choices.auto.decide(saids)
+      if (compiled) for (const { path, colors } of saids.flatMap(({ auto }) => auto)) choices.share(path, choices.render as Backend, colors, true)
+      return compiled
+    })())
+
+  /** In development all imports have the engine until one asks for a compiled file. Then these get them, too, and pages that have the engine by now start again. */
+  function mix() {
+    if (choices.auto.mixed) return
+    choices.auto.mixed = true
+    for (const { moduleGraph, hot } of Object.values(developing!.environments)) {
+      const known = [...moduleGraph.idToModuleMap.values()].filter(({ id, transformResult }) => transformResult && autoImport(id ?? ''))
+      known.forEach((module) => moduleGraph.invalidateModule(module))
+      if (known.length) hot.send({ type: 'full-reload' })
+    }
+  }
+
   return {
     name: 'bloddie',
     enforce: 'pre',
+
+    configureServer(started) {
+      developing = started
+      choices.auto.mix = mix
+    },
+
+    buildStart({ input }) {
+      if (developing || this.environment?.config.consumer === 'server') return
+      entries = Array.isArray(input) ? input : Object.values(input)
+      deciding = undefined
+      choices.auto.start()
+    },
 
     // The last to say so, and before Vite copies its settings for the bundle of the worker.
     config: {
@@ -81,6 +133,7 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       if (id === './engine.js' && importer?.startsWith(player)) return NOTHING
       if (id.replace('\0', '').startsWith(APP)) return `\0${id.replace('\0', '')}`
       if (id === 'bloddie/element' || id === ELEMENT) return element
+      if (id.replace('\0', '') === AUTO) return `\0${AUTO}`
       if (!QUERY.test(id)) return
       const [path, query] = id.split('?')
       const found = await this.resolve(path!, importer, { skipSelf: true })
@@ -94,28 +147,32 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       const server = this.environment?.config.consumer === 'server'
       // Vite does not look for imports in modules that are called .json, so in development browsers get these as they are.
       const at = (path: string) => JSON.stringify(build || server ? path : `${config.base}${path[0] === '\0' ? `@id/__x00__${path.slice(1)}` : served(path)}`)
+      if (id === `\0${AUTO}`) return `import ${JSON.stringify((await decide(this)) ? APP : element)}`
       if (id.startsWith(`\0${APP}`)) {
         const backend = (id.split('?')[1] ?? 'raster') as Backend
         const files = runtime(FULL[backend])
-        const urls = build ? `start(${JSON.stringify(LATE)})` : `import workerUrl from ${JSON.stringify(files.worker + '?url')}\nimport wasmUrl from ${JSON.stringify(files.wasm + '?url')}\nstart({ workerUrl, wasmUrl })`
+        const films = build && (await decide(this))
+        if (films) files.page = files.films
+        const urls = build ? `start(${JSON.stringify(LATE)}${films ? `, ${JSON.stringify(LATE_FILMS)}` : ''})` : `import workerUrl from ${JSON.stringify(files.worker + '?url')}\nimport wasmUrl from ${JSON.stringify(files.wasm + '?url')}\nstart({ workerUrl, wasmUrl })`
         return `import { start } from ${JSON.stringify(files.page)}\n${urls}`
       }
       if (!QUERY.test(id)) return
+      if (developing && compiledImport(id)) mix()
+      if (choices.auto.mixed && choices.auto.free && autoImport(id)) id += `&render=${choices.render}`
       const [path, query] = id.split('?') as [string, string]
       this.addWatchFile(path)
       const put = (name: string, source: Uint8Array | string) => `__VITE_ASSET__${this.emitFile({ type: 'asset', name, source })}__`
-      const { all, backend } = await imported(path, query, choices, build ? put : undefined, plain && !build)
+      const { all, backend, auto } = await imported(path, query, choices, build ? put : undefined, plain && !build)
       // The development server serves the file itself.
       const src = build || all.elements || backend ? '' : `import src from ${at(`${path}?url`)}\n`
       const style = all.still ? `import ${at(join(dirname(element), 'still.css'))}\n` : ''
-      const start = server ? '' : backend ? `import ${at(`\0${APP}${build ? '' : `?${backend}`}`)}\n` : compiledImport(id) || bringsEngine(id) ? `import ${at(element)}\n` : ''
+      const start = server ? '' : backend ? `import ${at(`\0${APP}${build ? '' : `?${backend}`}`)}\n` : auto && build ? `import ${at(`\0${AUTO}`)}\n` : compiledImport(id) || bringsEngine(id) ? `import ${at(element)}\n` : ''
       return { code: `${src}${style}${start}const it = { ...${JSON.stringify(all)}${src && ', src'} }\n${heard?.(path, query, server) ?? ''}\nexport default it`, moduleType: 'js' as const }
     },
 
     // Now all imports are known, and the names of the chunks are not made yet.
     async renderStart() {
       const ids = [...this.getModuleIds()]
-      const folders = [dirname(element) + '/', player]
       if (this.environment?.config.consumer === 'server') {
         // In one process with the browser's side, that hears what pages say about their animations.
         for (const id of ids) if (!isOurs(id, folders) && !id.includes('/node_modules/')) choices.loose.add(this.getModuleInfo(id)?.code ?? '')
@@ -124,7 +181,7 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       const code: string[] = []
       for (const id of ids) {
         if (!this.getModuleInfo(id)?.isEntry) continue
-        const said = await follow([id], graph(this, config.root, folders))
+        const said = choices.auto.settled(await follow([id], graph(this, config.root, folders, choices.auto.free)))
         const problem = conflict(said)
         if (problem) this.error(problem)
         code.push(codeOf(said))
@@ -133,8 +190,10 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       const { backend, build } = await choices.settle(code.join('\n')).catch((error: Error) => this.error(error.message))
       if (!ids.includes(`\0${APP}`)) return
       const { worker, wasm } = runtime(build)
-      const put = (name: string, path: string) => `__VITE_ASSET__${this.emitFile({ type: 'asset', name, source: readFileSync(path) })}__`
-      late.set(this.environment ?? config, { [LATE.workerUrl]: put(`${backend}.js`, worker), [LATE.wasmUrl]: put(`${build}.wasm`, wasm) })
+      const put = (name: string, source: Uint8Array) => `__VITE_ASSET__${this.emitFile({ type: 'asset', name, source })}__`
+      // The first of the two is there already, under the name that its import has.
+      const films = await Promise.all(choices.auto.films().map(async ({ path, film }) => [put(basename(path), (await choices.live(path, false)).data), put(`${basename(path, extname(path))}.bin`, film.data)]))
+      late.set(this.environment ?? config, { [LATE.workerUrl]: put(`${backend}.js`, readFileSync(worker)), [LATE.wasmUrl]: put(`${build}.wasm`, readFileSync(wasm)), [LATE_FILMS]: films.flat().join('|') })
     },
 
     renderChunk(code) {

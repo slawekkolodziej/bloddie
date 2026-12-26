@@ -1,6 +1,7 @@
 /** What can become of an animation, by itself, and what a build says about it. Knows no bundler and no page. */
 import { readFileSync } from 'node:fs'
 import { relative } from 'node:path'
+import { autos, SOUND } from './auto.ts'
 import { ask, atEnd, canAsk, isEditable, session, type Offer, type Terminal } from './ask.ts'
 import { convert } from './apart.ts'
 import { asksTooMuch, compile, FULL, opens, together } from './compiled.ts'
@@ -74,8 +75,6 @@ export interface Host {
   say(text: string): void
 }
 
-/** Why it takes the engine to hear a file. */
-export const SOUND = 'it is to be heard, which takes the engine'
 /** What the report says about a file that plays without the engine. */
 export const SILENT = ', without its sound'
 /** What the report says about slots. */
@@ -257,5 +256,8 @@ export function choices(options: BloddieOptions, host: () => Host) {
   /** How to get the fonts that a file lacks. */
   const lacking = (file: string, fonts: FontUse[] = []) => missingFonts(fonts.map((use) => ({ ...use, name: name(file) })), place())
 
-  return { limits, lacking, share, shared, loose, settle, open, isOpen, save, saveAtEnd, app: () => app, page: css.page, render: options.render ?? 'raster', name, forced, ahead, get, live, compile: compiled, objection, tell, warn, report }
+  /** What plays imports that do not say it. */
+  const auto = autos({ render: options.render ?? 'raster', name, get, open, letter: (path, fonts) => void letters.push(...fonts.map((use) => ({ ...use, name: name(path), file: path }))) })
+
+  return { auto, limits, lacking, share, shared, loose, settle, open, isOpen, save, saveAtEnd, app: () => app, page: css.page, render: options.render ?? 'raster', name, forced, ahead, get, live, compile: compiled, objection, tell, warn, report }
 }

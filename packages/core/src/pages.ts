@@ -1,17 +1,18 @@
 /** Puts animations into HTML and into modules. What a bundler does differently is in `Page`. */
 import { readFileSync } from 'node:fs'
 import { basename } from 'node:path'
-import { colorsOf, FULL, plan, plays, runtime, scriptNeeds, stiffness, type Compiled } from './compiled.ts'
+import { appNeeds, colorsOf, FULL, OTHER, plan, plays, runtime, scriptNeeds, stiffness, type Compiled } from './compiled.ts'
 import type { Colors } from './convert.ts'
 import { ACTS, asksToCompile, isActed, wantsSound, write, type Attributes, type Backend } from './elements.ts'
 import { picture, type BuiltAnimation } from './markup.ts'
 import { base, css } from './styles.ts'
 import { dataUri, kb, type Prepared } from './prepare.ts'
-import { compiledImport, conflict, mention, placeOf, type Said } from './scripts.ts'
+import { autoImport, compiledImport, conflict, mention, placeOf, type Said } from './scripts.ts'
 import { moduleUrls } from '../../player/src/worker/modules.ts'
 import { hurry, isRestful } from './early.ts'
 import { attributesOf, isLocal, SRC, TAG } from './attributes.ts'
-import { FIXED, SILENT, SOUND, type Choices } from './choice.ts'
+import { SOUND } from './auto.ts'
+import { FIXED, SILENT, type Choices } from './choice.ts'
 import { textIn, type FontUse } from './fonts.ts'
 
 /** Adds a file to the output and tells its URL. */
@@ -87,6 +88,8 @@ export const needsElement = (html: string) => players(html).includes('engine')
 export async function mark(htmls: string[], page: Page, choices: Choices): Promise<string[]> {
   let known: Said | undefined
   const said = async () => (known ??= await page.said())
+  /** Whether the page has imports that do not say what plays them, and nobody knows yet: its tags get the same. */
+  const open = !!page.put && (await said()).auto.length > 0
   const all: (Tag & { no: string | undefined })[][] = []
   for (const html of htmls) {
     let left = choices.page
@@ -127,11 +130,16 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
     throw new Error(`${imports[0]!.who}, which brings the player for compiled files, but the animations in the HTML of that page need the engine, and a page can only have one of them: ${made.reasons[0] ?? (await needs())}. Leave "render=${imports[0]!.backend}" out.`)
   }
 
+  if (open) {
+    const why = made?.backend === 'engine' ? ((await needs()) ?? made.reasons.find((why) => why.includes(OTHER)) ?? `${choices.name(rest[0]!.path)}${OTHER}${made.reasons[0]}`) : strangers ? await needs() : appNeeds(await said())
+    if (why) choices.auto.object(why)
+  }
+
   let player = made && made.backend !== 'engine' ? `${made.backend}/${made.build}` : undefined
-  if (player && made?.backend !== 'engine' && (imports.length || page.shares)) {
+  if (player && made?.backend !== 'engine' && (open || imports.length || page.shares)) {
     rest.forEach(({ path, attributes }, i) => choices.share(path, asksToCompile(attributes) ? (attributes.render as Backend) : (choices.render as Backend), colors[i]))
     // A development server knows no last import.
-    player = page.put ? 'app/app' : `${made!.backend}/${FULL[made!.backend as Backend]}`
+    player = open ? 'auto/auto' : page.put ? 'app/app' : `${made!.backend}/${FULL[made!.backend as Backend]}`
   }
 
   const loud = await Promise.all(rest.map(async ({ attributes, it }) => !player && it.sounds && (await heard(attributes))))
@@ -139,7 +147,7 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
   const live = await Promise.all(rest.map(({ path }, i) => (player || !page.put ? undefined : choices.live(path, loud[i]!))))
 
   rest.forEach(({ path, it, attributes, no }, i) => {
-    let how: string | undefined
+    let how: string | (() => string) | undefined
     const fonts = made?.compiled[i]?.fonts
     if (made?.backend === 'engine') {
       // Who asks for the engine knows why.
@@ -150,7 +158,11 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
       how = `${compiledFor(backend, it, compiled[i]!)}${notes[i] ? `; not for canvas: ${notes[i]}` : ''}`
       if (notes[i] && attributes.render === 'canvas') choices.warn(path, `is not for canvas, and gets the rasterizer: ${notes[i]}`)
     }
-    if (live[i]?.note) how = (how ?? `engine, ${it.report}`).replace(it.report, () => it.report + live[i]!.note)
+    if (open && player) {
+      const made = how as string
+      how = () => (choices.auto.why() ? `engine, ${it.report}; not compiled: ${choices.auto.why()}` : made)
+    }
+    if (live[i]?.note) how = ((how as string | undefined) ?? `engine, ${it.report}`).replace(it.report, () => it.report + live[i]!.note)
     if (choices.forced(attributes)) choices.warn(path, `needs a player and is not CSS: ${no}`)
     // The engine has none of those that were found.
     choices.tell(path, it, no, how, made?.backend === 'engine' ? fonts?.filter(({ path }) => !path) : fonts)
@@ -189,8 +201,10 @@ export async function fill(html: string, page: Page, choices: Choices) {
       fresh.forEach((style) => styles.add(style))
       tag = match[0].replace(SRC, '') + (fresh.length ? `<style>${fresh.join('')}</style>` : '') + write(elements, attributes)
     } else {
-      const [, backend, build, open] = COMPILED.exec(match[0]) ?? []
-      const app = backend === 'app' ? choices.app()! : undefined
+      const [, kind, build, open] = COMPILED.exec(match[0]) ?? []
+      // By now it is known.
+      const backend = kind === 'auto' && choices.auto.why() ? undefined : kind
+      const app = backend === 'app' || backend === 'auto' ? choices.app()! : undefined
       const files = backend && runtime(app?.build ?? build!)
       const animation: BuiltAnimation = { src: attributes.src!, width: it.width, height: it.height }
       if (files) {
@@ -199,7 +213,7 @@ export async function fill(html: string, page: Page, choices: Choices) {
         if (app && !plays(app.build, film)) throw new Error(`${choices.name(path)} came too late: the player of the page was chosen before, for what its scripts import. Import it in one of them with "?bloddie&render=${app.backend}${film.facts.slots ? '&slots' : ''}", too.`)
         animation.src = page.put?.(it.name + '.bin', data) ?? `data:application/octet-stream;base64,${Buffer.from(data).toString('base64')}`
         // It finds the other two by its own tag; see packages/tiny/src/page.ts.
-        start = app && page.app ? `<script type="module" src="${page.app}"></script>` : `<script type="module" src="${ours(files.page)}" data-bloddie data-worker-url="${ours(files.worker)}" data-wasm-url="${ours(files.wasm)}"></script>`
+        start = backend === 'auto' ? '' : app && page.app ? `<script type="module" src="${page.app}"></script>` : `<script type="module" src="${ours(files.page)}" data-bloddie data-worker-url="${ours(files.worker)}" data-wasm-url="${ours(files.wasm)}"></script>`
       } else if (page.put) animation.src = page.put(it.name + it.extension, (await choices.live(path, HEARD in attributes)).data)
       const still = files ? it.still : live(it)
       if (still) {
@@ -237,14 +251,15 @@ export function intoHead(html: string, what: string) {
 }
 
 /** Why an import without a wish is not CSS. */
-export const ASK = 'an import has to ask for it with "&render=css", or with "&render=raster" to be compiled'
+export const ASK = 'an import has to ask for it with "&render=css"'
 
 /** What the report says about an import whose sounds are files of their own. */
 const ASK_SOUND = ', without the sounds next to it, which take "&sound" in the import'
 
 /**
  * `import hero from './hero.json?bloddie'`: what the module exports. `src` is missing where there is nothing to put.
- * With `backend` the module also has to start the player for compiled files; `engine` takes that of the engine instead.
+ * With `backend` the module also has to start the player for compiled files; `engine` takes that of the engine instead. `auto`: the
+ * build decides later which of them it is, see auto.ts, and this module is the same for both.
  */
 export async function imported(path: string, query: string, choices: Choices, put?: Put, engine = false) {
   const attributes: Attributes = Object.fromEntries(new URLSearchParams(query))
@@ -255,6 +270,7 @@ export async function imported(path: string, query: string, choices: Choices, pu
   let backend: Backend | undefined
   let how: (() => string) | undefined
   let fonts: FontUse[] | undefined
+  const auto = !choices.auto.free || engine ? undefined : autoImport(`${path}?${query}`)
   if (asksToCompile(attributes)) {
     const { colors } = compiledImport(`${path}?${query}`)!
     const made = await choices.open(path, colors)
@@ -280,9 +296,13 @@ export async function imported(path: string, query: string, choices: Choices, pu
       const live = await choices.live(path, wantsSound(attributes))
       all.src = put?.(it.name + it.extension, live.data) ?? ''
       if (it.sounds && !live.silent) all.sound = true
-      how = () => `engine, ${it.report}${live.note}${live.silent ? ASK_SOUND : ''}`
+      how = () => {
+        const { made, note = '' } = auto ? choices.auto.of(path, auto.colors) : {}
+        return made ? compiledFor(choices.app()!.backend, it, made, !!made.film!.facts.slots && choices.isOpen()) : `engine, ${it.report}${live.note}${live.silent ? ASK_SOUND : ''}${note}`
+      }
     } else if (put && !backend) all.src = put(it.name + it.extension, it.data)
-    const still = backend ? it.still : live(it)
+    // With a font of the project it is what a compiled file looks like, if that is what plays.
+    const still = backend || auto ? it.still : live(it)
     if (still) {
       all.stillFrame = still.frame
       all.still = put && still.size > choices.limits.inline ? put(it.name + '.svg', still.svg) : dataUri(still.svg)
@@ -291,5 +311,5 @@ export async function imported(path: string, query: string, choices: Choices, pu
   const no = wanted ? (it.elements ? undefined : it.elementsProblem) : backend ? 'as asked' : ASK
   if (wanted && no) choices.warn(path, `needs a player and is not CSS: ${no}`)
   choices.tell(path, it, no, how, fonts, !!backend)
-  return { all, backend }
+  return { all, backend, auto: !!auto }
 }

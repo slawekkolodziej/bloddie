@@ -13,17 +13,20 @@ import type { Colors, ConvertOptions, Film, Paint } from './convert.ts'
 import type { FontFile, FontUse } from './fonts.ts'
 import { keep } from './images.ts'
 import { asksToCompile, isActed, type Attributes, type Backend, type Render } from './elements.ts'
-import { about, escaped, placeOf, slashes, type About, type Said } from './scripts.ts'
+import { about, escaped, ownScripts, placeOf, slashes, type About, type Said } from './scripts.ts'
 
 /** A file for them, packed as they read it, or why there is none, and what fonts it needs that did not come with it. */
 export type Compiled = ({ film: Film; problem?: undefined } | { film?: undefined; problem: string }) & { fonts?: FontUse[] }
+
+/** Between the name of a file and its reason, for all others there. */
+export const OTHER = ' on the same page needs the engine: '
 
 /** What all animations of a page are played with that are not CSS. */
 export type Plan = { backend: Backend; build: string; compiled: Compiled[]; notes: (string | undefined)[] } | { backend: 'engine'; compiled: Compiled[]; reasons: string[] }
 
 const dist = slashes(fileURLToPath(new URL('../dist/', import.meta.url)))
-/** The page's side of the player and its element, a worker for each backend, and the wasm of each build. */
-export const runtime = (build: string) => ({ page: `${dist}compiled/page.js`, worker: `${dist}compiled/${workerOf(build)}.js`, wasm: `${dist}compiled/${build.replace(/^clock.*/, 'clock')}.wasm` })
+/** The page's side of the player and its element, also with a place for what auto.ts decides, a worker for each backend, and the wasm of each build. */
+export const runtime = (build: string) => ({ page: `${dist}compiled/page.js`, films: `${dist}compiled/films.js`, worker: `${dist}compiled/${workerOf(build)}.js`, wasm: `${dist}compiled/${build.replace(/^clock.*/, 'clock')}.wasm` })
 
 let version: string | undefined
 const hashOf = (...parts: (string | Uint8Array)[]) => parts.reduce((hash, part) => hash.update(part), createHash('sha256')).digest('hex').slice(0, 16)
@@ -111,15 +114,15 @@ export function asksTooMuch(films: Film[], code: string) {
 /** Who needs the live player, and which line says so. */
 const needs = (it: About, why: string, at: number, text: string) => `${it.who} needs it ${why} (${placeOf(it, at, text)})`
 
-/** Why scripts need the live player for an animation, by the slots and themes that change more than its colors. */
-export function stiffness({ stiff }: Film, about: About[]) {
+/** Why scripts need the live player for an animation, by the slots and themes that change more than its colors. `stays`: its theme does. */
+export function stiffness({ stiff }: Film, about: About[], stays?: string) {
   if (!stiff) return
   for (const it of about) {
     const names = slotsSet(it.code)
     const slot = stiff.slots.find((slot) => names.some((name) => name === undefined || name === slot))
     if (slot !== undefined) return needs(it, `for setSlot(), as the slot "${slot}" is not only for colors that never change`, it.code.search(/\bsetSlot\b/), 'setSlot')
   }
-  for (const it of stiff.themes.length ? about : []) {
+  for (const it of stiff.themes.length && !stays ? about : []) {
     // Only one that has its name in the script is known to be another.
     const rest = it.code.replace(/\btheme["'`]?\s*[,:=]\s*(["'`])((?:(?!\1)[^$\\])*)\1|\bremoveAttribute\(\s*(["'`])theme\3/g, (text, _, name) => (stiff.themes.includes(name) ? text : ' '.repeat(text.length)))
     const found = /\bthemes?\b/.exec(rest)
@@ -132,19 +135,20 @@ const MADE = String.raw`(?:[\w$]+\??\.)*(?:new\s+(?:Image|Audio)\b(?:\s*\([^()]*
 const MADE_BEFORE = new RegExp(`${MADE}[?!]*$`)
 const MADE_AFTER = new RegExp(`^\\s*(?:null\\b|undefined\\b|${MADE})(?!\\s*[.?|&[(])`)
 
-/** Whether a selector is for other elements than this one. What it says about attributes and states is not known here. */
-function isOther({ groups: { by, what } = {} }: RegExpExecArray, { id, class: classes = '' }: Attributes) {
+/** Whether a selector is for other elements than this one, or than any player. What it says about attributes and states is not known here. */
+function isOther({ groups: { by, what } = {} }: RegExpExecArray, attributes?: Attributes) {
   if (what === undefined) return true
-  if (by === 'getElementById') return what !== id
+  const { id, class: classes = '' } = attributes ?? {}
+  if (by === 'getElementById') return !!attributes && what !== id
   return what.replace(/\[[^\]]*\]|:[\w-]+(\([^()]*\))?/g, '').split(',').every((selector) => {
     const last = selector.trim().split(/[\s>+~]+/).at(-1)!
     const tag = /^[\w-]+/.exec(last)?.[0]
-    return (tag && tag !== 'bloddie-player') || [...last.matchAll(/([.#])([\w-]+)/g)].some(([, kind, name]) => (kind === '#' ? name !== id : !classes.split(/\s+/).includes(name!)))
+    return (tag && tag !== 'bloddie-player') || (!!attributes && [...last.matchAll(/([.#])([\w-]+)/g)].some(([, kind, name]) => (kind === '#' ? name !== id : !classes.split(/\s+/).includes(name!))))
   })
 }
 
 /** Whether what is right before `at` in the code is evidently something else than this animation, such as an image. */
-function isAnother(code: string, at: number, attributes: Attributes) {
+function isAnother(code: string, at: number, attributes?: Attributes) {
   const before = code.slice(Math.max(0, at - 300), at)
   const made = MADE_BEFORE.exec(before)
   if (made) return isOther(made, attributes)
@@ -183,14 +187,38 @@ export function scriptNeeds({ scripts, engine }: Pick<Said, 'scripts' | 'engine'
   }
   for (const attributes of all) {
     for (const it of about(scripts, attributes)) {
-      for (const [rule, what] of LIVE) {
-        for (const { 0: text, index } of it.code.matchAll(rule)) {
-          if (what === 'another src' && isAnother(it.code, index, attributes)) continue
-          const whose = /[\w$]*$/.exec(it.code.slice(Math.max(0, index - 100), index))![0]
-          return needs(it, `for ${what}`, index - whose.length, whose + text)
-        }
-      }
+      const why = liveNeed(it, attributes)
+      if (why) return why
     }
+  }
+}
+
+/** Why a script needs the live player for an animation, or for any if there are no attributes to tell. */
+function liveNeed(it: About, attributes?: Attributes) {
+  for (const [rule, what] of LIVE) {
+    // For what is compiled there are none to read.
+    if (!attributes && what === 'its warnings') continue
+    for (const { 0: text, index } of it.code.matchAll(rule)) {
+      if (what === 'another src' && isAnother(it.code, index, attributes)) continue
+      const whose = /[\w$]*$/.exec(it.code.slice(Math.max(0, index - 100), index))![0]
+      return needs(it, `for ${what}`, index - whose.length, whose + text)
+    }
+  }
+}
+
+/** Modules with our components, and the URLs of animations in them, but not what they import. */
+const COMPONENTS = /["'`]bloddie\/(react|vue|svelte|markup)["'`]/
+const URLS = /(?<!\b(?:from|import|require)\s*\(?\s*)(["'`])(?!(?:(?!\1)[^\\\n])*\?(?:[^"'`]*&)?bloddie\b)(?:(?!\1)[^\\\n])*\.(?:json|lottie)(?:\?[^"'`\n]*)?\1/
+
+/** Why an app needs the live player for what it imports without a word about that. Nobody can tell what its code means, so all of it counts. */
+export function appNeeds(said: Said) {
+  const why = scriptNeeds(said, [])
+  if (why) return why
+  for (const script of ownScripts(said)) {
+    const it = { ...script, who: script.name }
+    const url = COMPONENTS.test(it.code) && URLS.exec(it.code)
+    const live = url ? needs(it, 'for a URL', url.index, url[0]) : liveNeed(it)
+    if (live) return live
   }
 }
 
@@ -215,7 +243,7 @@ interface Page {
  */
 export async function plan(all: { name: string; attributes: Attributes; compile(): Promise<Compiled> }[], { render, needs }: Page): Promise<Plan> {
   const compiled: Compiled[] = []
-  const engine = (who: number, why: string): Plan => ({ backend: 'engine', compiled, reasons: all.map((_, i) => (i === who || who < 0 ? why : `${all[who]!.name} on the same page needs the engine: ${why}`)) })
+  const engine = (who: number, why: string): Plan => ({ backend: 'engine', compiled, reasons: all.map((_, i) => (i === who || who < 0 ? why : `${all[who]!.name}${OTHER}${why}`)) })
   if (needs) return engine(-1, needs)
   // All that is quick first.
   for (const [i, { attributes }] of all.entries()) {
