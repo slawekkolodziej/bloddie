@@ -163,6 +163,7 @@ They have the names and details of dotlottie-web. Without a listener, no message
 - **Sound**: with `sound`, each state is heard as it plays, and a blend is silent. Where a state goes on with the next frame, or with the same one at another speed, the sound goes on, too.
 - **Again**: a state that is entered while it plays goes on, as in dotlottie-web. For a drum pad, or anything else that has to begin again with every press, let it say where:
   `"entryActions": [{ "type": "SetFrame", "value": 60 }]`, with the first frame of its segment.
+- **On time**: what an event begins has begun when the page fired it, however long the way to the worker took. So a sound that starts a tenth of a second into its state is heard exactly a tenth of a second after `stateMachineFireEvent`, which is how to play in time with something else.
 - **Clicks** and the pointer count on a layer where its box is, turned as the layer is. Masks and holes in it do not matter.
 - **Less motion**: machines run for who wants that, too, but states that loop for ever stand still on their first frame.
 - **Out of sight** nothing happens, and time for the machine stands still.
