@@ -53,7 +53,7 @@ const MAX_EDGES: u64 = 60000
 const MAX_CUTS: u64 = 400000
 /// Comparing so many pairs of edges takes as long as making one point.
 const TESTS: u64 = 4
-const MAX_ROUNDS: u32 = 12
+const MAX_ROUNDS: u32 = 24
 
 /// Empties the plane and fits its grid around `box`.
 pub fn Plane.begin(mut g: Plane, box: Rect, unit: f32) {
@@ -123,9 +123,8 @@ pub fn Plane.arrange(mut g: Plane, mut room: u64) -> bool {
         g.apply_cuts()
         if g.kept.len() + g.fresh.len() > MAX_EDGES * 4 { return false }
     }
-    // Rounding can keep moving edges across each other by one grid step; that is invisible.
-    g.unify()
-    true
+    // Edges that still cross have no clear inside, and following them could lead anywhere.
+    false
 }
 
 /// In-place heap sort for the three arrangement lists.
@@ -231,11 +230,18 @@ priv fn Plane.find_cuts(mut g: Plane, mut room: u64) -> bool {
 priv fn cross_edges(e: Edge, f: Edge, i: u32, k: u32, mut cuts: Vec<Cut>) {
     let fa = side_of(e.a, e.b, f.a)
     let fb = side_of(e.a, e.b, f.b)
-    if (fa > 0 && fb > 0) || (fa < 0 && fb < 0) { return }
+    let wide = reach_of(e)
+    if (fa >= wide && fb >= wide) || (fa <= -wide && fb <= -wide) { return }
     let ea = side_of(f.a, f.b, e.a)
     let eb = side_of(f.a, f.b, e.b)
-    if (ea > 0 && eb > 0) || (ea < 0 && eb < 0) { return }
-    if ((fa > 0 && fb < 0) || (fa < 0 && fb > 0)) && ((ea > 0 && eb < 0) || (ea < 0 && eb > 0)) {
+    let far = reach_of(f)
+    if (ea >= far && eb >= far) || (ea <= -far && eb <= -far) { return }
+    let before = cuts.len()
+    if fa.abs() < wide { cut_at(e, i, f.a, mut cuts) }
+    if fb.abs() < wide { cut_at(e, i, f.b, mut cuts) }
+    if ea.abs() < far { cut_at(f, k, e.a, mut cuts) }
+    if eb.abs() < far { cut_at(f, k, e.b, mut cuts) }
+    if cuts.len() == before && ((fa > 0 && fb < 0) || (fa < 0 && fb > 0)) && ((ea > 0 && eb < 0) || (ea < 0 && eb > 0)) {
         let t = ea.to_f64() / (ea - eb).to_f64()
         let at = GridPoint.of(
             e.a.x() + ((e.b.x() - e.a.x()).to_f64() * t).round().to_i64()
@@ -243,23 +249,19 @@ priv fn cross_edges(e: Edge, f: Edge, i: u32, k: u32, mut cuts: Vec<Cut>) {
         )
         cut_at(e, i, at, mut cuts)
         cut_at(f, k, at, mut cuts)
-        return
     }
-    // An end of one on the inside of the other; twice for each when they overlap.
-    if fa == 0 && within(e, f.a) { cut_at(e, i, f.a, mut cuts) }
-    if fb == 0 && within(e, f.b) { cut_at(e, i, f.b, mut cuts) }
-    if ea == 0 && within(f, e.a) { cut_at(f, k, e.a, mut cuts) }
-    if eb == 0 && within(f, e.b) { cut_at(f, k, e.b, mut cuts) }
 }
 
-/// For a point on the edge's line. Keys sort along the line.
-@inline priv fn within(e: Edge, p: GridPoint) -> bool { p.key > e.a.key && p.key < e.b.key }
-
+/// What [[side_of]] says half a grid step away from the edge, across or down. A corner nearer than that is taken for one
+/// on the edge: outlines that run along each other would otherwise cross again one step further on, and again.
 @inline @overflow(wrap)
+priv fn reach_of(e: Edge) -> i64 { (std.num.max(e.b.x() - e.a.x(), (e.b.y() - e.a.y()).abs()) + 1) / 2 }
+
+@overflow(wrap)
 priv fn cut_at(e: Edge, edge: u32, at: GridPoint, mut cuts: Vec<Cut>) {
-    if at == e.a || at == e.b { return }
-    let along = (at.x() - e.a.x()) * (e.b.x() - e.a.x()) + (at.y() - e.a.y()) * (e.b.y() - e.a.y())
-    cuts.push(Cut { edge, along, at })
+    let (dx, dy) = (e.b.x() - e.a.x(), e.b.y() - e.a.y())
+    let along = (at.x() - e.a.x()) * dx + (at.y() - e.a.y()) * dy
+    if along > 0 && along < dx * dx + dy * dy { cuts.push(Cut { edge, along, at }) }
 }
 
 priv fn Plane.apply_cuts(mut g: Plane) {
