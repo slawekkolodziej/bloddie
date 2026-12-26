@@ -154,7 +154,7 @@ priv fn one_unary(mut p: Parser) {
     let deletes = is_name(p, N_DELETE)
     next(mut p)
     unary(mut p)
-    if deletes && p.place != model.NONE && p.out.code[p.place] & 0xFF != O_LOAD {
+    if deletes && !p.failed && p.place != model.NONE && p.out.code[p.place] & 0xFF != O_LOAD {
         let place = unread(mut p)
         if place & 0xFF == O_MEMBER { let _ = emit(mut p, O_TEXT, place >> 8) }
         let _ = emit(mut p, O_DELETE, 0)

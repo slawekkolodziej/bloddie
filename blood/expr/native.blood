@@ -120,7 +120,7 @@ priv fn free(mut s: Script, comp: model.Comp, name: u32, at: u64) -> Value {
         N_ARRAY => {
             let l = new_list(mut s, 4)
             if a.kind() == K_NUMBER && !has_arg(s, at, 1) {
-                if a.num() > 0.0 { set_item(mut s, l, a.num().to_u32() - 1, UNDEFINED) }
+                if a.num() >= 1.0 { set_item(mut s, l, a.num().to_u32() - 1, UNDEFINED) }
             } else { for i in at..s.stack.len() { append(mut s, l, arg(s, i, 0)) } }
             return l
         }

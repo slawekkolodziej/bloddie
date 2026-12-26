@@ -125,7 +125,10 @@ priv fn put<T>(mut pool: Vec<T>, move x: T) { pool.push(move x) }
 /// Ends the evaluation as if the script had thrown.
 @inline(never)
 priv fn oops(mut s: Script) -> Value {
-    if s.fault == .None { s.fault = .Thrown }
+    if s.fault == .None {
+        s.fault = .Thrown
+        s.thrown = UNDEFINED
+    }
     UNDEFINED
 }
 

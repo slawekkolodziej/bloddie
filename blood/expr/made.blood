@@ -47,16 +47,23 @@ priv fn own(mut s: Script, f: Value, r: Value) {
 /// The member `key` of a record or of what it inherits from, as it is.
 @inline(never)
 priv fn lookup(mut s: Script, record: Value, key: Value) -> Value {
+    let (r, i) = find_member(mut s, record, key)
+    if i == model.NONE { UNDEFINED } else { item(s, r, i + 1) }
+}
+
+/// The record that has member `key`, and where, or `NONE`.
+@inline(never)
+priv fn find_member(mut s: Script, record: Value, key: Value) -> (Value, u32) {
     let r = record
     while r.kind() == K_RECORD && s.fault == .None {
         spend(mut s, 1 + len_of(s, r).to_u64() / 4)
         let i = place_in(s, r, key)
-        if i != model.NONE { return item(s, r, i + 1) }
+        if i != model.NONE { return (r, i) }
         let up = s.lists[r.a()].up
         if up == model.NONE { break }
         r = record_at(up)
     }
-    UNDEFINED
+    (r, model.NONE)
 }
 
 /// The same by the number of a name.

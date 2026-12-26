@@ -71,7 +71,6 @@ priv fn steps(mut s: Script, comp: model.Comp, f: Value, this: Value, at: u64, n
             s.stack.truncate(h.height.to_u64())
             s.fault = .None
             push(mut s, s.thrown)
-            s.thrown = UNDEFINED
             scope = h.scope
             pc = h.pc
         }
@@ -218,8 +217,9 @@ priv fn plain(mut s: Script, comp: model.Comp, op: u32, x: u32) {
             push(mut s, l)
         }
         O_THROW => {
-            s.thrown = pop(mut s)
+            let v = pop(mut s)
             let _ = oops(mut s)
+            s.thrown = v
         }
         _ => make(mut s, comp, op, x)
     }

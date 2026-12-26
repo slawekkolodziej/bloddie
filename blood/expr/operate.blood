@@ -144,7 +144,7 @@ priv fn operate(mut s: Script, comp: model.Comp, op: u32, left: Value, right: Va
         N_INSTANCEOF => return boolean(if right.kind() == K_FUNCTION { is_made_by(mut s, left, right) } else { is_instance(left, right) })
         N_IN => {
             let name = to_text(mut s, comp, left)
-            return boolean(right.kind() == K_RECORD && lookup(mut s, right, name).kind() != K_UNDEFINED || right.kind() == K_LIST && to_number(mut s, comp, left) < len_of(s, right).to_f64())
+            return boolean(right.kind() == K_RECORD && find_member(mut s, right, name).1 != model.NONE || right.kind() == K_LIST && to_number(mut s, comp, left) < len_of(s, right).to_f64())
         }
         _ => {}
     }
