@@ -24,7 +24,10 @@ better is closer to our own picture drawn up to eight times larger. Three files 
 | Hold-out (2,431), visibly different at 1x / 2x | 7 / 4 | 5 / 2 |
 
 Together they are 19 different files, most of them small icons and hairlines. The joined ones that get worse are `Echo_symbol-Black-Lottie`, `bridgecrew-perf6-deploy-51-404`
-and `Mobilo/G`, the finer one is `yofi.ai … label-1`. Why was not followed up.
+and `Mobilo/G`, the finer one is `yofi.ai … label-1`, whose cause is unknown.
+
+In the first two the booleans return a wrong outline: a gap between spokes comes out filled, a curved line loses part of its width. At 400 px, `simplybook.it` loses nearly
+all of its picture. Shapes merged by a file itself go through the same code, so that is worth a look of its own; none was seen to go wrong here.
 
 ## What it costs
 
