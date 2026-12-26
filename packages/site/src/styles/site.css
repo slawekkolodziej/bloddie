@@ -137,6 +137,7 @@ thead th { color: var(--grey); font-size: 13px; padding-bottom: 12px }
 .bars thead th:last-child { text-align: right }
 .bars td { display: flex; align-items: center; gap: 20px; padding: 9px 0; min-height: 60px }
 .bars td b { width: 56px; text-align: right; font-weight: 400 }
+.bars td .both { width: 92px; white-space: nowrap }
 .ours b { color: var(--red); font-weight: 600 }
 .grid td, .grid tbody th { padding: 9px 24px 9px 0 }
 .grid td { font-variant-numeric: tabular-nums }
@@ -246,3 +247,12 @@ html::after { content: ""; position: fixed; inset: 0; pointer-events: none; back
 .pick:focus-within { outline: 2px solid var(--bone); outline-offset: 4px }
 .ward [role=status] { color: var(--red); min-height: 50px; overflow-wrap: anywhere }
 @media (max-width: 860px) { .ward { grid-template-columns: minmax(0, 1fr); padding: 0 20px; margin-top: 0; gap: 24px } .bed { height: 60vh } }
+
+/* A page that loads: its text as lines, and the drop as soon as it is seen. */
+.film { table-layout: fixed; margin-top: 40px }
+.film caption { text-align: left; padding-bottom: 12px }
+.film th:first-child, .film td:first-child { width: 30% }
+.film th, .film td { padding: 6px 12px 6px 0; text-align: left }
+.film td span { display: block; aspect-ratio: 1; max-width: 110px; border: 1px solid #3a3330; background: no-repeat }
+.film .text { background-image: linear-gradient(#8b827c, #8b827c), linear-gradient(#57504c, #57504c), linear-gradient(#57504c, #57504c); background-size: 46% 5%, 78% 3%, 64% 3%; background-position: 20% 10%, 50% 22%, 31% 30% }
+.film .seen { background-image: linear-gradient(#8b827c, #8b827c), linear-gradient(#57504c, #57504c), linear-gradient(#57504c, #57504c), var(--drop); background-size: 46% 5%, 78% 3%, 64% 3%, auto 62%; background-position: 20% 10%, 50% 22%, 31% 30%, 50% 92% }

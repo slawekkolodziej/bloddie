@@ -1,16 +1,17 @@
 ---
-/** Horizontal bars in a table, so that whoever cannot see the bars still has the numbers. */
-interface Props { head: string; unit: string; most?: number; digits?: number; rows: { name: string; value: number; of?: number; ours?: boolean; note?: string }[] }
+/** Horizontal bars in a table, so that whoever cannot see the bars still has the numbers. `then` is a second value that the bar goes on to. */
+interface Props { head: string; unit: string; most?: number; digits?: number; rows: { name: string; value: number; then?: number; ours?: boolean; note?: string }[] }
 const { head, unit, rows, digits = 0 } = Astro.props
-const most = Astro.props.most ?? Math.max(...rows.map((row) => row.value))
+const most = Astro.props.most ?? Math.max(...rows.map((row) => row.then ?? row.value))
+const share = (value: number) => `${Math.round((value / most) * 1000) / 10}%`
 ---
 <table class="bars">
   <thead><tr><th scope="col"><span>{head}</span></th><th scope="col">{unit}</th></tr></thead>
   <tbody>
-    {rows.map(({ name, value, ours, note }) => (
+    {rows.map(({ name, value, then, ours, note }) => (
       <tr class:list={[ours && 'ours']}>
         <th scope="row">{name}{note && <small>{note}</small>}</th>
-        <td><span class="bar" style={`--w:${Math.round((value / most) * 1000) / 10}%`}></span><b>{value || digits ? value.toFixed(digits) : '< 1'}</b></td>
+        <td><span class:list={['bar', then && then > value && 'two']} style={`--w:${share(value)}` + (then && then > value ? `;--v:${share(then - value)}` : '')}></span><b class:list={[then && 'both']}>{value || digits ? value.toFixed(digits) : '< 1'}{then && then > value && ` / ${then}`}</b></td>
       </tr>
     ))}
   </tbody>

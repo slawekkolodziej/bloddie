@@ -33,6 +33,8 @@ Short sentences that somebody understands who has never heard of Bloddie, with c
 
 Below a chart, in this order: what it shows, what that means for a visitor, and how it was measured. No words that need a second reading, such as *geometric mean* or *median of 7*: those are in `scripts/measure.ts` and the documents.
 
+How early the first frame is seen is measured by itself (`seen` in `src/data/measured.json`), not as FCP or LCP: the text decides about the first, and the second leaves out SVG inside of a page, which is what lottie-web draws. Both would say that there is no difference.
+
 Blood here is medicine. No vampires, and nothing that goes with them.
 
 ## The trial

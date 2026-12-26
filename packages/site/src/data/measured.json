@@ -1,47 +1,61 @@
 {
   "cost": {
     "date": "2026-12-26",
-    "commit": "3866896",
+    "commit": "12ac069",
     "sizes": {
-      "canvas": 15870,
-      "compiled": 37425,
-      "engine": 89377
+      "canvas": 16098,
+      "compiled": 37692,
+      "engine": 89820
     },
     "pages": {
       "none": {
         "kb": 0.6,
+        "text": 340,
+        "seen": 0,
         "ms": 0,
-        "busy": 2
+        "busy": 1
       },
       "css": {
         "kb": 6.9,
-        "ms": 395,
+        "text": 384,
+        "seen": 404,
+        "ms": 404,
         "busy": 0
       },
       "canvas": {
-        "kb": 23.5,
-        "ms": 715,
+        "kb": 23.8,
+        "text": 352,
+        "seen": 353,
+        "ms": 733,
         "busy": 1
       },
       "raster": {
-        "kb": 44.8,
-        "ms": 789,
-        "busy": 0
+        "kb": 45.1,
+        "text": 356,
+        "seen": 357,
+        "ms": 812,
+        "busy": 1
       },
       "light": {
         "kb": 47.8,
-        "ms": 750,
-        "busy": 41
+        "text": 356,
+        "seen": 742,
+        "ms": 742,
+        "busy": 45
       },
       "lottie": {
         "kb": 77,
-        "ms": 920,
-        "busy": 27
+        "text": 364,
+        "seen": 867,
+        "ms": 867,
+        "busy": 29
       },
       "live": {
-        "kb": 91.2,
-        "ms": 979,
-        "busy": 0
+        "kb": 91.7,
+        "text": 344,
+        "seen": 953,
+        "ms": 953,
+        "busy": 1
       }
     }
   },

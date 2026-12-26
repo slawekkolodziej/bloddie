@@ -12,6 +12,7 @@ import rod from '../anim/germ-rod.json?bloddie'
 import twins from '../anim/germ-twins.json?bloddie'
 import virus from '../anim/germ-virus.json?bloddie'
 import hop from '../anim/hop.json?bloddie'
+import drop from '../anim/hop.json?bloddie&still=40'
 import mark from '../anim/mark.json?bloddie'
 import press from '../anim/press.json?bloddie'
 import pulse from '../anim/pulse.json?bloddie'
@@ -46,6 +47,8 @@ const types = [
   { type: 'O', attributes: [], say: 'Plays once when you click.', autoplay: false, loop: false, bounce: false },
 ]
 const made = [['mark', 'logo'], ['cells', 'lens'], ['pulse', 'runner'], ['germ-virus', 'germ'], ['press', 'press'], ['hop', 'drop'], ['bat', 'bat'], ['flood', 'sea']] as const
+/** Moments of a page that loads, in ms. What is there by then has been measured. */
+const film = [200, 400, 600, 800]
 const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
 ---
 <Page title="Bloddie: a Lottie player that stays off the main thread" description="A small, fast Lottie player. One worker draws every animation on the page, a build turns files into CSS or a few KB, and the engine is written in Blood.">
@@ -149,15 +152,15 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
           <p class="fine">What a visitor downloads: the page, the player and one animation, all zipped. Each further animation adds only its own file. The full engine is the largest, so a build uses it only when a file needs it.</p>
         </div>
         <div slot="start">
-          <Bars head="from opening the page until it moves" unit="ms, less is better" rows={best([
-            { name: 'css', value: cost.css.ms, ours: true },
-            { name: 'compiled, 2d canvas', value: cost.canvas.ms, ours: true },
-            { name: 'lottie-web light', value: cost.light.ms },
-            { name: 'compiled', value: cost.raster.ms, ours: true },
-            { name: 'lottie-web', value: cost.lottie.ms },
-            { name: 'full engine', value: cost.live.ms, ours: true },
+          <Bars head="until you see it, then until it moves" unit="ms, less is better" rows={best([
+            { name: 'css', value: cost.css.seen, then: cost.css.ms, ours: true },
+            { name: 'compiled, 2d canvas', value: cost.canvas.seen, then: cost.canvas.ms, ours: true },
+            { name: 'lottie-web light', value: cost.light.seen, then: cost.light.ms },
+            { name: 'compiled', value: cost.raster.seen, then: cost.raster.ms, ours: true },
+            { name: 'lottie-web', value: cost.lottie.seen, then: cost.lottie.ms },
+            { name: 'full engine', value: cost.live.seen, then: cost.live.ms, ours: true, note: 'without a build' },
           ])} />
-          <p class="fine">On a slow device with a slow connection. <span class="whole">lottie-web</span> light moves a little sooner than a compiled file. But with Bloddie, the first frame is there as a picture long before that. Measured in Chromium, with a processor slowed down 4×, 1.6 Mbit/s and an empty cache.</p>
+          <p class="fine">On a slow device with a slow connection. A build puts the first frame into the page as a picture, so you see it together with the text. Then it starts to move. To be fair, <span class="whole">lottie-web</span> light moves a little sooner than a compiled file. Measured in Chromium, with a processor slowed down 4×, 1.6 Mbit/s and an empty cache.</p>
         </div>
         <div slot="phone">
           <table class="grid">
@@ -200,6 +203,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
         <p>For each file, the build picks the lightest option that looks the same. It compares the frames to be sure.</p>
         <p><strong>CSS</strong> needs no player at all. A <strong>compiled</strong> file needs a small one, with only the parts your files use. The <strong>full engine</strong> plays the rest, and downloads extra parts when a file needs them.</p>
         <p>A page gets either the small player or the full engine, never both.</p>
+        <p>The build also puts the <strong>first frame</strong> into the page, as a picture. Visitors see it before any player has arrived, and even with scripts turned off.</p>
       </div>
       <div>
         <figure class="press">
@@ -214,6 +218,18 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
         </table>
         <p class="fine">* Larger than the Lottie file, but the browser plays it without any player. That saves about {player} KB.</p>
         <p class="fine">All sizes are zipped. We tried {websites.all} animations from live websites: {websites.compiled} play without the full engine, and {websites.css} become plain CSS.</p>
+        <table class="film" style={`--drop:url("${drop.still}")`}>
+          <caption>the same page while it loads, on a slow phone</caption>
+          <thead><tr><td></td>{film.map((ms) => <th scope="col">{(ms / 1000).toFixed(1)} s</th>)}</tr></thead>
+          <tbody>
+            {([['bloddie', cost.raster], ['lottie-web light', cost.light]] as const).map(([name, it]) => (
+              <tr class:list={[name === 'bloddie' && 'ours']}>
+                <th scope="row">{name.split(' ').map((word) => <><span class="whole">{word}</span> </>)}</th>
+                {film.map((ms) => <td><span role="img" aria-label={ms < it.text ? 'nothing yet' : ms < it.seen ? 'text, no animation' : 'text and animation'} class:list={[ms >= it.text && 'text', ms >= it.seen && 'seen']}></span></td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
     </section>
 
