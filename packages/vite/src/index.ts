@@ -9,19 +9,20 @@ import type { Plugin, ResolvedConfig, Rolldown, ViteDevServer } from 'vite'
 import { choices, type BloddieOptions } from '../../core/src/choice.ts'
 import { fill, mark, needsElement, type Page } from '../../core/src/pages.ts'
 import { session } from '../../core/src/ask.ts'
-import { APP, appIn, imports, isOurs, playerFolder } from '../../core/src/vite.ts'
+import { slashes } from '../../core/src/scripts.ts'
+import { APP, appIn, ELEMENT, imports, isOurs, playerFolder, served } from '../../core/src/vite.ts'
 import { building, loose, saidBy, serving } from './scripts.ts'
 
 export type { BloddieOptions, CssLimits } from '../../core/src/choice.ts'
 export type { BuiltAnimation } from '../../core/src/markup.ts'
 
-const own = fileURLToPath(new URL('../dist/', import.meta.url))
+const own = slashes(fileURLToPath(new URL('../dist/', import.meta.url)))
 
 /** What our key does for each project whose server has it. */
 const keys = session('keys', () => new Map<string, () => Promise<void>>())
 
 export default function bloddie(options: BloddieOptions = {}): Plugin[] {
-  const player = playerFolder()
+  const player = slashes(playerFolder())
   let config: ResolvedConfig
   let server: ViteDevServer | undefined
   let emit: Rolldown.PluginContext
@@ -50,10 +51,10 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
 
   function pageOf(html: string, filename: string, bundle?: Rolldown.OutputBundle): Page {
     const app = bundle && appIn(bundle)
-    const url = (name: string) => (config.base === './' || !config.base ? relative(dirname(relative(config.root, filename)), name) || name : config.base + name)
+    const url = (name: string) => (config.base === './' || !config.base ? slashes(relative(dirname(relative(config.root, filename)), name)) || name : config.base + name)
     return {
       find(src) {
-        const path = [src[0] === '/' ? join(config.root, src) : join(dirname(filename), src), join(config.publicDir, src)].find((path) => existsSync(path))
+        const path = [src[0] === '/' ? join(config.root, src) : join(dirname(filename), src), join(config.publicDir, src)].map(slashes).find((path) => existsSync(path))
         if (path && server) {
           shown.add(path)
           server.watcher.add(path)
@@ -61,7 +62,7 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
         return path
       },
       said: () => saidBy(html, config.root, config.publicDir, server ? serving(server, filename) : building(emit, filename), (id) => isOurs(id, [own, player])),
-      ...(server ? { at: (path) => `${config.base}@fs${path}` } : { put: (name, source) => url(emit.getFileName(emit.emitFile({ type: 'asset', name, source }))) }),
+      ...(server ? { at: (path) => config.base + served(path) } : { put: (name, source) => url(emit.getFileName(emit.emitFile({ type: 'asset', name, source }))) }),
       ...(app && { app: url(app) }),
       ...(bundle && {
         /** Vite has given it another name. */
@@ -107,7 +108,7 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
           const [marked] = await mark([html], pageOf(html, filename), all)
           // For tags and scripts, so that the page does not get it twice.
           if (marked!.includes('data-compiled="app/')) emit.emitFile({ type: 'chunk', id: APP, name: 'bloddie' })
-          return needsElement(marked!) ? { html: marked!, tags: [{ tag: 'script', attrs: { type: 'module', src: '/@bloddie/element' }, injectTo: 'head' }] } : marked
+          return needsElement(marked!) ? { html: marked!, tags: [{ tag: 'script', attrs: { type: 'module', src: ELEMENT }, injectTo: 'head' }] } : marked
         },
       },
       closeBundle: (error?: unknown) => say(error),

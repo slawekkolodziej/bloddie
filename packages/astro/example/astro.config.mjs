@@ -1,3 +1,3 @@
-import bloddie from '../dist/index.js'
+import bloddie from 'bloddie/astro'
 
 export default { integrations: [bloddie()] }

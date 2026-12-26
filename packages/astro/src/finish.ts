@@ -7,7 +7,7 @@ import { AstroError } from 'astro/errors'
 import { attributesOf, TAG } from '../../core/src/attributes.ts'
 import type { Choices } from '../../core/src/choice.ts'
 import { fill, mark, needsElement, type Page } from '../../core/src/pages.ts'
-import { conflict, inline, type Said } from '../../core/src/scripts.ts'
+import { conflict, inline, slashes, type Said } from '../../core/src/scripts.ts'
 import { instead } from './instead.ts'
 import { lost } from './lost.ts'
 import { FILE } from './source.ts'
@@ -27,7 +27,7 @@ export interface Site {
 }
 
 /** Stands for the animation of a component, until its file gets a URL. */
-const OURS = '/@bloddie/'
+const OURS = '/@bloddie-file/'
 const SCRIPT = /<!--bloddie-->([^]*?)<!--\/bloddie-->/g
 
 /** Tells which files it has found in pages. */
@@ -95,7 +95,7 @@ export async function finish({ config, root, folder, player, app, said, choices,
     return html.replace(new RegExp(`${TAG.source}[^]*?</bloddie-player>`, 'g'), (whole, text: string) => {
       const { [FILE]: file } = attributesOf(text)
       if (!file) return whole
-      seen.add(join(root, file))
+      seen.add(slashes(join(root, file)))
       const tag = whole.slice(0, whole.indexOf(text) + text.length)
       return `${tag.replace(/\ssrc="[^"]*"/, ` src="${OURS}${file.replace(/"/g, '&quot;')}"`).replace(new RegExp(`\\s${FILE}="[^"]*"`), '')}></bloddie-player>`
     })
@@ -111,7 +111,7 @@ export async function finish({ config, root, folder, player, app, said, choices,
     if (problem) throw new AstroError(`${pages[group[0]!]!.name}: ${problem}`)
     if (!group.some((i) => ours[i]!.includes('<bloddie-player'))) continue
     const page: Page = {
-      find: (src) => (src.startsWith(OURS) ? join(root, src.slice(OURS.length)) : undefined),
+      find: (src) => (src.startsWith(OURS) ? slashes(join(root, src.slice(OURS.length))) : undefined),
       put,
       said: async () => together,
       // Pages on demand are not among these.

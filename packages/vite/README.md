@@ -1,6 +1,6 @@
-# @bloddie/vite
+# bloddie/vite
 
-A Vite plugin that puts Lottie animations into the page when it is built. Those that only move, turn, scale and fade
+`npm install bloddie`: a Vite plugin that puts Lottie animations into the page when it is built. Those that only move, turn, scale and fade
 things, also in round windows, become a few elements that CSS moves, without any script. Most others are compiled into small
 files that a player without an engine draws. What is left is played by [bloddie](../player) as it is. Both have a
 picture of their first frame in the page from the start. How and why, with numbers:
@@ -9,7 +9,7 @@ picture of their first frame in the page from the start. How and why, with numbe
 
 ```js
 // vite.config.js
-import bloddie from '@bloddie/vite'
+import bloddie from 'bloddie/vite'
 
 export default { plugins: [bloddie()] }
 ```
@@ -197,7 +197,7 @@ never reaches the browser.
 Without a framework, or in another one, `markup()` writes the same as text:
 
 ```js
-import { markup } from '@bloddie/vite/markup'
+import { markup } from 'bloddie/markup'
 import hero from './hero.json?bloddie&render=raster'
 
 element.innerHTML = markup(hero, { autoplay: true, loop: true, fit: 'cover' })
@@ -226,7 +226,7 @@ Another `src`, and what a compiled import has no slot for, does nothing, and no 
 each, with what to write instead.
 
 What decides about the first frame goes into the query, too: `loop`, `segment=10,60`, `direction=-1`, or a frame itself, `still=42`. The import has `src`, `width`,
-`height`, `still` (a URL), `stillFrame`, and `sound` if there is something to hear. For TypeScript, add `/// <reference types="@bloddie/vite/types" />`, and put `render` last.
+`height`, `still` (a URL), `stillFrame`, and `sound` if there is something to hear. For TypeScript, add `/// <reference types="bloddie/types" />`, and put `render` last.
 
 ## The server
 

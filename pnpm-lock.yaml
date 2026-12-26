@@ -16,9 +16,6 @@ importers:
       '@astrojs/react':
         specifier: ^7.1.11
         version: 7.1.11(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(astro@7.5.3(@types/node@24.19.5)(esbuild@0.28.2)(terser@5.51.4)(yaml@2.9.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vite@8.4.5(@types/node@24.19.5)(esbuild@0.28.2)(terser@5.51.4)(yaml@2.9.1))
-      '@bloddie/vite':
-        specifier: workspace:*
-        version: link:../vite
       '@playwright/test':
         specifier: 1.61.1
         version: 1.61.1
@@ -37,9 +34,6 @@ importers:
       bloddie:
         specifier: workspace:*
         version: link:../player
-      esbuild:
-        specifier: ^0.28.2
-        version: 0.28.2
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -52,9 +46,6 @@ importers:
 
   packages/components:
     devDependencies:
-      '@bloddie/vite':
-        specifier: workspace:*
-        version: link:../vite
       '@playwright/test':
         specifier: 1.61.1
         version: 1.61.1
@@ -144,6 +135,22 @@ importers:
         version: link:../player
 
   packages/player:
+    dependencies:
+      '@rsbuild/core':
+        specifier: ^1.4.0 || ^2.0.0
+        version: 2.3.10
+      '@rspack/core':
+        specifier: ^1.4.0 || ^2.0.0
+        version: 2.3.7(@swc/helpers@0.5.24)
+      astro:
+        specifier: ^7.0.0
+        version: 7.5.3(@types/node@24.19.5)(esbuild@0.28.2)(terser@5.51.4)(yaml@2.9.1)
+      vite:
+        specifier: ^6.0.0 || ^7.0.0 || ^8.0.0
+        version: 8.4.5(@types/node@24.19.5)(esbuild@0.28.2)(terser@5.51.4)(yaml@2.9.1)
+      webpack:
+        specifier: ^5.61.0
+        version: 5.114.2(clean-css@5.3.3)(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@6.1.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@24.19.5))(svgo@4.1.0)
     devDependencies:
       '@playwright/test':
         specifier: 1.61.1
@@ -170,11 +177,23 @@ importers:
         specifier: ^3.5.48
         version: 3.5.48(typescript@7.1.2)
 
+  packages/release:
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.61.1
+        version: 1.61.1
+      '@types/node':
+        specifier: ^24.19.5
+        version: 24.19.5
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+
   packages/rspack:
     devDependencies:
-      '@bloddie/vite':
-        specifier: workspace:*
-        version: link:../vite
       '@playwright/test':
         specifier: 1.61.1
         version: 1.61.1
@@ -193,9 +212,6 @@ importers:
       bloddie:
         specifier: workspace:*
         version: link:../player
-      esbuild:
-        specifier: ^0.28.2
-        version: 0.28.2
       html-webpack-plugin:
         specifier: 5.6.8
         version: 5.6.8(@rspack/core@2.3.7(@swc/helpers@0.5.24))(webpack@5.114.2(clean-css@5.3.3)(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@6.1.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@24.19.5))(svgo@4.1.0))
@@ -250,9 +266,6 @@ importers:
       bloddie:
         specifier: workspace:*
         version: link:../player
-      esbuild:
-        specifier: ^0.28.2
-        version: 0.28.2
       lottie-web:
         specifier: 5.13.0
         version: 5.13.0

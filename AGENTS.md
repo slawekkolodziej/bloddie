@@ -30,8 +30,8 @@ blood test              # inner loop; only affected tests run
 blood check && blood lint
 blood bench -k NAME     # hot-path numbers
 pnpm build              # wasm + TypeScript + components (packages/components) into packages/player/dist
-pnpm build:plugins      # packages/core and what is made of it for Vite, Rspack, webpack and Astro, after pnpm build; pnpm --filter @bloddie/core test
-pnpm build:plugins      # and those for Rspack and Astro; pnpm --filter @bloddie/core test holds all of them to the same
+pnpm build:plugins      # packages/core and the plugins for Vite, Rspack, webpack, Rsbuild and Astro into packages/player/dist/plugins, after pnpm build; pnpm --filter @bloddie/core test holds all of them to the same
+pnpm release            # builds all, packs `bloddie` as npm gets it, and tests that file in projects outside of here (packages/release)
 pnpm test               # browser tests
 pnpm visual [FILTER]    # corpus files against lottie-web, Skottie and After Effects (packages/visual); --quick for 210
 pnpm bench              # frame cost and page load next to other players

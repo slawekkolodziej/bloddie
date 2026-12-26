@@ -13,7 +13,7 @@ import type { Colors, ConvertOptions, Film, Paint } from './convert.ts'
 import type { FontFile, FontUse } from './fonts.ts'
 import { keep } from './images.ts'
 import { asksToCompile, isActed, type Attributes, type Backend, type Render } from './elements.ts'
-import { mention, type Said } from './scripts.ts'
+import { mention, slashes, type Said } from './scripts.ts'
 
 /** A file for them, packed as they read it, or why there is none, and what fonts it needs that did not come with it. */
 export type Compiled = ({ film: Film; problem?: undefined } | { film?: undefined; problem: string }) & { fonts?: FontUse[] }
@@ -21,7 +21,7 @@ export type Compiled = ({ film: Film; problem?: undefined } | { film?: undefined
 /** What all animations of a page are played with that are not CSS. */
 export type Plan = { backend: Backend; build: string; compiled: Compiled[]; notes: (string | undefined)[] } | { backend: 'engine'; compiled: Compiled[]; reasons: string[] }
 
-const dist = fileURLToPath(new URL('../dist/', import.meta.url))
+const dist = slashes(fileURLToPath(new URL('../dist/', import.meta.url)))
 /** The page's side of the player and its element, a worker for each backend, and the wasm of each build. */
 export const runtime = (build: string) => ({ page: `${dist}compiled/page.js`, worker: `${dist}compiled/${workerOf(build)}.js`, wasm: `${dist}compiled/${build.replace(/^clock.*/, 'clock')}.wasm` })
 

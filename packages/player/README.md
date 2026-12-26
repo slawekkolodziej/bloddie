@@ -259,6 +259,7 @@ sharp animation is at the moment, 1 to 0.7.
 
 ```sh
 pnpm build   # in the repository root: engine, bundles, types, size budgets
+pnpm build:plugins # what the bundlers need, into the same package
 pnpm test    # Playwright in Chromium, Firefox and WebKit
 pnpm dev     # the demo
 ```

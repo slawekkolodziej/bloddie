@@ -1,26 +1,33 @@
 /// <reference types="bloddie/element" />
-/** `/// <reference types="@bloddie/vite/types" />` in a source file, or `types` in tsconfig.json. */
+/** `/// <reference types="bloddie/types" />` in a source file, or `types` in tsconfig.json. */
 declare module '*?bloddie' {
-  const animation: import('@bloddie/vite/markup').BuiltAnimation
+  const animation: import('bloddie/markup').BuiltAnimation
   export default animation
 }
 
 declare module '*&sound' {
-  const animation: import('@bloddie/vite/markup').BuiltAnimation
+  const animation: import('bloddie/markup').BuiltAnimation
   export default animation
 }
 
 declare module '*&render=css' {
-  const animation: import('@bloddie/vite/markup').BuiltAnimation
+  const animation: import('bloddie/markup').BuiltAnimation
   export default animation
 }
 
 declare module '*&render=raster' {
-  const animation: import('@bloddie/vite/markup').BuiltAnimation
+  const animation: import('bloddie/markup').BuiltAnimation
   export default animation
 }
 
 declare module '*&render=canvas' {
-  const animation: import('@bloddie/vite/markup').BuiltAnimation
+  const animation: import('bloddie/markup').BuiltAnimation
   export default animation
+}
+
+/** For the component of Astro. */
+declare module 'virtual:bloddie/where' {
+  export const folder: string
+  export const base: string
+  export const building: boolean
 }

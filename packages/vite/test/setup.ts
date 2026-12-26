@@ -47,7 +47,7 @@ export default async function setup() {
   // With names for some of its frames.
   write('marked.json', JSON.stringify({ ...hero, op: 60, markers: [{ cm: 'middle "part"', tm: 20, dr: 10 }] }))
   write('script.js', `import 'bloddie/element'
-import { markup } from '@bloddie/vite/markup'
+import { markup } from 'bloddie/markup'
 import hero from './hero.json?bloddie'
 document.querySelector('#here').innerHTML = markup(hero, { autoplay: true, fit: 'cover' })`)
   // The same without any choice but the default, in a folder of its own.
@@ -74,16 +74,16 @@ document.querySelector('#here').innerHTML = markup(hero, { autoplay: true, fit: 
   write('css/crossing.json', JSON.stringify(crossing))
   write('css/line.json', readFileSync(new URL('../example/check.json', import.meta.url), 'utf8'))
   write('css/reach.js', `document.querySelector('#script')?.pause?.()`)
-  write('css/css.js', `import { markup } from '@bloddie/vite/markup'
+  write('css/css.js', `import { markup } from 'bloddie/markup'
 import crossing from './crossing.json?bloddie&render=css'
 document.querySelector('#here').innerHTML = markup(crossing, { autoplay: true, loop: true })`)
-  write('css/stands.js', `import { markup } from '@bloddie/vite/markup'
+  write('css/stands.js', `import { markup } from 'bloddie/markup'
 import css from './crossing.json?bloddie&render=css'
 import engine from './crossing.json?bloddie&still=none'
 document.querySelector('#here').innerHTML = [{}, { direction: -1 }, { loop: 2, bounce: true, direction: -1 }].map((options) => markup(css, { ...options, autoplay: false }) + markup(engine, options)).join('')`)
   for (const [name, html] of Object.entries(pages)) write(`${name}.html`, html)
   for (const [name, html] of Object.entries(cssPages)) write(`css/${name}.html`, html)
-  const { default: bloddie } = (await import('../dist/index.js' as string)) as typeof import('../src/index.ts')
+  const { default: bloddie } = await import('bloddie/vite')
   const make = (root: URL, outDir: string, names: string[], options?: Parameters<typeof bloddie>[0]) =>
     build({
       root: fileURLToPath(root),

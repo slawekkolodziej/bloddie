@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { join, relative } from 'node:path'
 import type { Rolldown, ViteDevServer } from 'vite'
 import { follow, inline } from '../../core/src/scripts.ts'
+import { served } from '../../core/src/vite.ts'
 
 interface Modules {
   resolve(source: string): Promise<string | undefined>
@@ -25,7 +26,7 @@ export const building = (context: Rolldown.PluginContext, page: string): Modules
 export const serving = ({ environments: { client }, config }: ViteDevServer, page: string): Modules => ({
   resolve: async (source) => (await client.pluginContainer.resolveId(source, page))?.id,
   async read(id) {
-    const url = client.moduleGraph.getModuleById(id)?.url ?? (id.startsWith(`${config.root}/`) ? id.slice(config.root.length) : `/@fs${id}`)
+    const url = client.moduleGraph.getModuleById(id)?.url ?? (id.startsWith(`${config.root}/`) ? id.slice(config.root.length) : `/${served(id)}`)
     // Browsers say more about an error in it.
     const made = await client.transformRequest(url).catch(() => null)
     return { code: made?.code, imports: [...(client.moduleGraph.getModuleById(id)?.importedModules ?? [])].flatMap((module) => module.id ?? []) }
