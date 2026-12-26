@@ -47,7 +47,7 @@ const TRIED = 9
 /**
  * What frames cost, after one more. Falls slowly, so that the rhythm does not change with every easy stretch, and a
  * single dear frame does not count for much. At two thirds of these rates files that become dear stutter until it is
- * noticed. At twice the rates the few dear frames of others slow them down for long.
+ * noticed. At twice the rates the few dear ones of others slow them down for long.
  */
 export const learn = (cost: number, took: number, refresh: number) =>
   cost + (took > cost ? Math.min(took - cost, refresh / 3) * 0.15 : (took - cost) * 0.04)
