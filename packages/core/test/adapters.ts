@@ -194,7 +194,14 @@ function rsbuild(pages: Pages = cases, folder = 'rsbuild'): Adapter {
       return { folder: `${root}dist/`, said }
     },
     async dev(hot) {
-      const [{ urls, server }] = await listen(async () => (await start(hot)).startDevServer())
+      const [{ urls, server }] = await listen(async () => {
+        const it = await start(hot)
+        // Its server is up before that, and the report would end up in what the next tool says.
+        const built = new Promise<void>((done) => it.onAfterDevCompile(() => done()))
+        const started = await it.startDevServer()
+        await built
+        return started
+      })
       return { url: `${urls[0].replace(/\/$/, '')}/`, close: () => server.close() }
     },
   }
