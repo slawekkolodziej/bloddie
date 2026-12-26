@@ -47,7 +47,7 @@ players taking turns, best of three. The alternatives were throwaway prototypes 
 | The same, all of it every frame | 1.61 | 2.20 | 11.5 | 2.46 |
 
 - **WebGL2** costs about as much as `putImageData`: 5% less CPU, within the noise. It adds shaders, a context that can
-  be lost, and the browser's limit of 16 contexts per page, for nothing one could see.
+  be lost, and the browser's limit of 16 contexts per page, and nobody would see a difference.
 - **WebGPU**, our pixels as a texture, was slower on 7 of 8 files: 1.92 ms of CPU against 1.32. Chromium composites with
   OpenGL here and WebGPU runs on Vulkan, which may cost it something that it doesn't on other systems.
 - **Canvas 2D** saves 12% of the CPU on a typical file and nothing on average: it wins on small, simple files, by up to

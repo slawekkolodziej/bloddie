@@ -14,8 +14,8 @@ For each animation the plugin does one of two things:
 
 `blood/still` writes a frame as SVG, `blood/sheets` finds what moves as one piece, and `blood/precompile` is both with the
 parser and the evaluator as wasm for Node. There is one interpretation of a Lottie file: that of the engine. Two switches
-in the evaluator (`dlist.PENS` and `dlist.BEYOND`) keep lines as lines and what leaves the picture whole; they are off,
-and leave no trace, in the engine.
+in the evaluator are for this. `dlist.PENS` keeps lines as lines. `dlist.BEYOND` keeps paths that reach out of the picture whole, instead of removing the parts that nobody can see.
+Both are off in the engine, and leave no trace there.
 
 ## What a page gets
 
@@ -66,9 +66,9 @@ An `<img>` in the element, and not inline `<svg>`: `object-fit` and `object-posi
   antialiasing.
 - **The swap** is in `packages/core/src/element.ts` (0.6 KB on top of the player's own element) and only uses what the player offers everybody. The canvas
   lies over the picture. The player goes to the same frame and plays at a hundredth of its speed; the first `frame` event says
-  that it has drawn, two animation frames later the picture is hidden, and then the speed is what it should be. Until that
-  moment the canvas has no opacity, or a shadow would be seen twice, on a busy page for as long as that is busy. It gets its frames all the
-  same. Not one of 364 recordings of the screen shows neither or both, in Chromium, Firefox and WebKit on Linux, on free and on busy pages.
+  that it has drawn, two animation frames later the picture is hidden, and then the speed is what it should be. Until that moment the canvas has opacity 0. Otherwise a shadow
+  would be visible twice, on a busy page for as long as it is busy. The canvas still gets its frames. In 364 recordings of the screen, there is always exactly one of the two, never
+  neither or both, in Chromium, Firefox and WebKit on Linux, on free and on busy pages.
   If the animation did not stand still, it would jump by 50 ms, and by 270 ms on a busy page.
 
 - **Less motion.** Who asks for that sees the picture and nothing else is downloaded: no engine, no worker, no file, also
@@ -77,8 +77,8 @@ An `<img>` in the element, and not inline `<svg>`: `object-fit` and `object-posi
 
 ## CSS
 
-`blood/sheets` compares the display lists of all frames, two for each, and finds what keeps its look under a map and an
-opacity. Each such thing is a `<div>` with a still `<svg>` in it, moved by `translate`, `rotate`, `scale` and `opacity`
+`blood/sheets` compares the display lists of all frames, two for each. It finds the parts whose look never changes, apart from their position, rotation, scale and opacity. Each
+such part is a `<div>` with a still `<svg>` in it, moved by `translate`, `rotate`, `scale` and `opacity`
 with as few keyframes and curves as stay within a quarter pixel at 1000. How the file makes things move does not
 matter, so parents, nested compositions and expressions are covered. Movement behind a clip, a mask or a matte that is a
 rectangle or an ellipse, with round corners or turned, still or moving, is in a box with `overflow: hidden` and
@@ -92,7 +92,7 @@ The 17 that could be and are not are beyond a limit:
 
 | Limit | Why |
 |---|---|
-| 10 KB gzip for one, 30 KB for a page | It is in the HTML, in the way of everything, where the 80 KB of the engine are not |
+| 10 KB gzip for one, 30 KB for a page | It is in the HTML, so everything else on the page waits for it. Nothing waits for the 80 KB of the engine |
 | 25 elements | Up to 22 elements CSS took less CPU than the engine in all 6 files measured, from 23 on in some (Chromium, no GPU) |
 | 8 times the area of the picture | Each element is a layer in memory; a canvas is one |
 
@@ -135,13 +135,13 @@ show. The rest takes the engine, and the plugin says so: starting without `autop
 
 - Chrome 115 and Safari 26 pause it where it is, with a view timeline. Under a parent with `overflow: hidden` or in a
   sideways scroller that timeline does not run, and the next line applies.
-- Elsewhere, Firefox included, nothing is drawn but the time goes on. So what plays only once would be over before anybody
-  gets there, and stays with the engine, unless `priority` says that it is visible at once.
+- Elsewhere, Firefox included, nothing is drawn but the time goes on. So an animation that plays only once would be over before anybody scrolls to it. It stays with the engine,
+  unless `priority` says that it is visible at once.
 - In a hidden tab the time goes on as well.
 - Scripts from other hosts, and those that find the element by anything but its name, id or class, go unnoticed.
 
-Next to animations that need the engine, the element of a CSS one is defined as well, but gets no shadow root: in Chromium that
-alone starts all animations in it again, however soon a slot follows.
+If a page has CSS animations and others that need the engine, `<bloddie-player>` is defined for all of them. The element of a CSS animation then gets no shadow root. In Chromium, a
+shadow root alone starts all animations in the element again, no matter how soon a slot follows.
 
 Three surprises worth keeping: WebKit takes percentages in `translate` from a box rounded to whole pixels, so moves are
 in `cqw`; Firefox wants a space before a minus sign in `viewBox`; and a `<div>` with `contain-intrinsic-size` cannot get
