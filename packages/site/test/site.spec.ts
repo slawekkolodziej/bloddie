@@ -233,6 +233,8 @@ test.describe('the page for own files', () => {
     await expect(page.locator('#info')).toHaveText(/700/)
     await page.locator('#file').setInputFiles({ name: 'song.txt', mimeType: 'text/plain', buffer: Buffer.from('la la la') })
     await expect(page.locator('#said')).toContainText('No luck')
+    await page.locator('#file').setInputFiles({ name: 'toggle.riv', mimeType: 'application/octet-stream', buffer: Buffer.from('RIVE') })
+    await expect(page.locator('#said')).toContainText('Rive file')
   })
 })
 
