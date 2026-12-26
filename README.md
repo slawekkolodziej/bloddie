@@ -10,7 +10,9 @@ This is pre-alpha: things can still break and change. Please don't use it in lif
 npm install bloddie
 ```
 
-## With Vite
+## Set it up
+
+Use the plugin for your build tool. It makes the files smaller and picks the player. With Vite:
 
 ```js
 // vite.config.js
@@ -24,9 +26,11 @@ export default { plugins: [bloddie()] }
 <bloddie-player src="./hero.json" autoplay loop></bloddie-player>
 ```
 
-There is no script to add. The first frame is in the page as a picture, so visitors see it before any player has arrived.
+You don't need a script. The build also adds a picture of the first frame, so visitors see something at once.
 
-## Without a build
+**Do you use React, Vue or Svelte?** Add the component as well. [Here is a complete example](packages/vite#react-vue-and-svelte).
+
+**No build tool?** Load the player from a CDN. Everything works, but each animation gets the full engine:
 
 ```html
 <script type="module" src="https://cdn.jsdelivr.net/npm/bloddie@0.0.0/dist/element.js"></script>
@@ -34,20 +38,34 @@ There is no script to add. The first frame is in the page as a picture, so visit
 <bloddie-player src="hello.json" width="400" height="300" autoplay loop></bloddie-player>
 ```
 
-The engine is downloaded when an animation is about to scroll into view. Size the element with CSS, like an image.
+Set the size with CSS, as for an image.
 
 ## What's inside
 
-| Import | What it is |
+**1. For your build tool.** Pick one:
+
+| | |
 |---|---|
-| [`bloddie/vite`](packages/vite) | The plugin for Vite 6 to 8. |
-| [`bloddie/rspack`](packages/rspack) | The same for Rspack, Rsbuild and webpack 5. |
-| [`bloddie/astro`](packages/astro) | The same for Astro 7, with a component. |
-| [`bloddie/react`, `/vue`, `/svelte`](packages/player#react-vue-and-svelte) | A component for each, with or without a plugin. |
-| [`bloddie/element`](packages/player) | The `<bloddie-player>` tag, for pages without a plugin. |
-| [`bloddie`](packages/player#from-javascript) | The player for scripts. You bring a canvas, and can seek, change the speed or listen to events. |
-| [`bloddie/markup`](packages/vite#react-vue-svelte-and-other-scripts) | Writes the tag as text, for frameworks without a component here. |
-| [`bloddie/types`](packages/vite#react-vue-svelte-and-other-scripts) | Tells TypeScript what an imported animation is. |
+| [`bloddie/vite`](packages/vite) | Vite 6 to 8 |
+| [`bloddie/rspack`](packages/rspack) | Rspack, Rsbuild and webpack 5 |
+| [`bloddie/astro`](packages/astro) | Astro 7 |
+
+**2. For your framework.** Use it together with the plugin:
+
+| | |
+|---|---|
+| [`bloddie/react`](packages/vite#react-vue-and-svelte) | React 18 and 19 |
+| [`bloddie/vue`](packages/vite#react-vue-and-svelte) | Vue 3.5 |
+| [`bloddie/svelte`](packages/vite#react-vue-and-svelte) | Svelte 5 |
+| [`bloddie/markup`](packages/vite#other-frameworks) | Writes the tag as text, for all others |
+| [`bloddie/types`](packages/vite#typescript) | Types for imported animations |
+
+**3. Without a build tool:**
+
+| | |
+|---|---|
+| [`bloddie/element`](packages/player) | The `<bloddie-player>` tag |
+| [`bloddie`](packages/player#control-an-animation-from-a-script) | The player for scripts, on your own canvas |
 
 ## What it plays
 
