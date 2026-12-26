@@ -545,8 +545,8 @@ priv fn local_number(mut s: Script, comp: model.Comp, of: Value, locale: Value, 
     put_fixed(mut s, x, limit(most, 0.0, 15.0).to_u32())
     let plain = text_since(s, from)
     let end = plain.b()
-    let point = find(bytes_of(s, plain), ".", 0).0
-    if point == model.NONE { point = end }
+    let point: u32 = 0
+    while point < end && byte(bytes_of(s, plain), point) != '.' { point += 1 }
     while end > point && (byte(bytes_of(s, plain), end - 1) == '0' && (end - point - 1).to_f64() > least || end - 1 == point) { end -= 1 }
     let first: u32 = if byte(bytes_of(s, plain), 0) == '-' { 1 } else { 0 }
     if point - first == 4 && marks & M_FOUR != 0 { grouped = false }

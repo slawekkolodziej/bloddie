@@ -454,7 +454,6 @@ priv fn replace(mut s: Script, comp: model.Comp, text: Value, what: Value, with:
 /// `with`, where `$1` stands for a group, `$&` for all of the match and `$$` for a `$`.
 @inline(never) @overflow(wrap)
 priv fn filled_in(mut s: Script, r: Regex, text: Value, with: Value) -> Value {
-    if find(bytes_of(s, with), "$", 0).0 == model.NONE { return with }
     let from = s.bytes.len()
     let i: u32 = 0
     while i < with.b() && s.fault == .None {
