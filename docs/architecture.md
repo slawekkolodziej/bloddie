@@ -92,7 +92,8 @@ repository, with npm and pnpm. `test.ts` there says how to try other versions of
     fast ones. For the same reason what moves begins with 2 megapixels and gets the others after half a second, once it
     is known what frames cost. So the first frame takes no longer than on a small canvas. At 8.3 megapixels a canvas takes 32 MB in the engine, and layers and the picture of what lies still come
     on top: the file with the most of them that was looked at takes 250 MB, and 105 at 2 megapixels. Phones stay
-    below 2 megapixels, since they get at most 2 pixels per CSS pixel.
+    below 2 megapixels, since they get at most 2 pixels per CSS pixel. Compiled files that the browser's canvas draws stay
+    at 2: [what they cost](decisions/0003-flat-files.md#large-canvases) shows too late, and elsewhere.
   - *Back*: what more pixels cost only trying can tell. It takes one step back at a time, the first after 4 seconds, and
     after each failure it waits twice as long, up to 2 minutes, or an eighth of that where frames became cheap.
   - *Sharp when still*: what is paused, at its end, or has not changed for half a second gets all its pixels at once.
@@ -279,17 +280,23 @@ Firefox and WebKit take about as long. An image is drawn once, and again when it
 ## Sound
 
 Of 3757 files in the corpus two have a sound layer, and one of those a sound. So nothing of it is loaded, nor looked for, until a page
-sets `sound`. Then the page loads `sound.ts` (1.5 KB), and the worker `score.ts` (1.5 KB) and the module `sound` (3.6 KB). A page that never
+sets `sound`. Then the page loads `sound.ts` (2.8 KB), and the worker `score.ts` (1.9 KB) and the module `sound` (3.6 KB). A page that never
 does pays 0.2 KB of the core, 0.15 KB of `index.js` and 0.06 KB of the worker.
 
 - **The worker** has the engine write a score, see [abi.md](abi.md#sounds), gets the files and sends both to the page through a `MessagePort`.
-  From then on it says where the picture is, `{ frame, time, speed }`, but only when that is not where one would expect it from the last time:
-  after a start, seek, loop or change of speed, or a hiccup of more than 60 ms. While something just plays there are no messages.
-- **The page** plans all notes at once on the clock of the audio hardware, with Web Audio: one source for each run of joined notes. One `AudioContext`
+  From then on it says where the picture is, `{ frame, time, speed }`, and which frames come again how often, but only when that is not what one would
+  expect from the last time: after a start, seek or change of speed, or a hiccup of more than 60 ms. While something just plays, or loops, there are no messages.
+- **The page** plans notes on the clock of the audio hardware, with Web Audio: one source for each run of joined notes. One `AudioContext`
   serves all players, and is suspended after a second of silence.
+- **Ahead**: it plans 8 seconds, across the ends of loops, and goes on when half of that is over, so sound survives a page that is busy for 4 seconds. All at once would be simpler,
+  but with 3500 sources the audio thread of Chromium falls to 36% of real time, and Firefox to 89%. A piece of 4000 notes now has at most 135 open, and takes
+  the main thread 1 ms per second.
+- **A change of speed** goes on with the sources that play: they get another `playbackRate`, and what has not begun is planned anew. A page can call `set({ speed })` for every frame, as
+  for a record that is being stopped. Only half a second is planned then, and the rest when it is over. The same goes for states of a machine whose picture goes on where it was.
+  Anything else that moves the picture fades out what plays, in 30 ms, and begins there.
 - **In step**: the time of the picture is that of the display refresh, and the latency of the audio output is taken off. A sound whose pitch
-  tells the place in it is 25 to 57 ms from the picture in the three browsers, measured before the audio output, whose latency nobody can check from a page. What would start less than 100 ms late starts from its beginning, since a short sound
-  without its attack is not the same sound.
+  tells the place in it is 25 to 57 ms from the picture in the three browsers, measured before the audio output, whose latency nobody can check from a page. What begins with the picture is heard from its beginning, however late that is, since a short sound
+  without its attack is not the same sound. If the two are more than 15 ms apart, sound plays 1% faster or slower until they are not, or 2% after a change of speed. That is also how it makes up for clocks that differ.
 - **Blocked** by the browser until a visitor clicks or types: the picture never waits. The hardware starts with the first such event anywhere on the page,
   and then sound begins where the picture is. For Safari it has to start in the event itself, so `set({ sound: true })` does not wait
   for anything once `sound.js` is there. An explicit `sound: false` loads it ahead.
@@ -332,10 +339,10 @@ nothing of it is loaded until an animation has the option `stateMachine`, or a m
 
 ## Size budget (gzip)
 
-Main-thread entry 3.05 KB, worker 8.3 KB, core 75.95 KB. Of those the hooks for state machines are 0.1, 0.2 and 0.25 KB, which pages without one pay, too, but none with compiled files. Modules have their limits next to their names in
+Main-thread entry 3.05 KB, worker 8.3 KB, core 75.98 KB. Of those the hooks for state machines are 0.1, 0.2 and 0.25 KB, which pages without one pay, too, but none with compiled files. Modules have their limits next to their names in
 `scripts/modules.txt`, about 5% above their size: raise one on purpose, or make two of it. Text without
 embedded glyphs loads another 2 KB (`fonts.js`) next to the worker, and files with images
-1.9 KB (`images.js`), and those with a state machine that is used 2.5 KB (`machine.js`). The page loads 0.5 KB (`svg.js`) if there is an SVG among them, and 0.75 KB (`interact.js`) if a machine listens to the pointer. For sound it is 1.75 KB (`sound.js`), and 1.6 KB for the worker (`score.js`). `pnpm build` prints all of them, also with brotli. `std.json` is not used in the engine: its
+1.9 KB (`images.js`), and those with a state machine that is used 2.55 KB (`machine.js`). The page loads 0.5 KB (`svg.js`) if there is an SVG among them, and 0.75 KB (`interact.js`) if a machine listens to the pointer. For sound it is 2.9 KB (`sound.js`), and 1.9 KB for the worker (`score.js`). `pnpm build` prints all of them, also with brotli. `std.json` is not used in the engine: its
 exact float tables alone are 33 KB.
 
 ## Failure

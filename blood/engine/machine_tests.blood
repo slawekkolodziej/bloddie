@@ -18,7 +18,7 @@ priv struct Act { h: u64, id: u32, rig: u64, cues: i32, clock: f64 }
 priv fn put_on(states: str, more: str) -> Act {
     let file = zip_of([
         ("manifest.json", "{\"version\":\"2\",\"animations\":[{\"id\":\"one\"},{\"id\":\"two\"}],\"stateMachines\":[{\"id\":\"m\"}]}"), ("a/one.json", strip("#ff0000")), ("a/two.json", strip("#00ff00"))
-        ("s/m.json", "{\"initial\":\"a\",\"states\":[$states],\"inputs\":[{\"type\":\"Boolean\",\"name\":\"on\",\"value\":false},{\"type\":\"Numeric\",\"name\":\"n\",\"value\":0}]$more}")
+        ("s/m.json", "{\"initial\":\"a\",\"states\":[$states],\"inputs\":[{\"type\":\"Boolean\",\"name\":\"on\",\"value\":false},{\"type\":\"Numeric\",\"name\":\"n\",\"value\":0},{\"type\":\"Event\",\"name\":\"go\"}]$more}")
     ])
     let h = ready()
     let id = load(h, file)
@@ -79,12 +79,12 @@ priv fn Act.look(s: Act) -> (i32, u8) {
 test "a machine plays the segments of its states" {
     let s = put_on("${state("a", "rest", ",\"autoplay\":true,\"loop\":true", when("b", "on", "true", ""))},${state("b", "far", ",\"autoplay\":true", when("a", "on", "false", ""))}", "")
     let said = s.run(START, 0.0, 0.0, "")
-    assert said == ",[0],[3,\"a\"],[14,1,0,0,${(1.0f32).to_bits()}]"
+    assert said == ",[0],[3,\"a\"],[14,1,0,0,${(1.0f32).to_bits()},${(0.0f32).to_bits()},${(10.0f32).to_bits()}]"
     assert s.after(50.0) == 5.0
     // Around once.
     assert s.after(80.0) < 5.0
     let said = s.run(SET_FLAG, 1.0, 0.0, "on")
-    assert said.ends_with("[4,\"a\"],[3,\"b\"],[14,1,1,0,${(1.0f32).to_bits()}]")
+    assert said.ends_with("[4,\"a\"],[3,\"b\"],[14,1,1,0,${(1.0f32).to_bits()},${(50.0f32).to_bits()},${(61.0f32).to_bits()}]")
     assert s.after(0.0) == 50.0
     // It ends on the last frame.
     assert s.after(300.0) == 60.0
@@ -119,12 +119,12 @@ test "blending can be cut short, and then the state begins at once" {
     let _ = s.run(START, 0.0, 0.0, "")
     let _ = s.run(SET_FLAG, 1.0, 0.0, "on")
     let _ = s.after(100.0)
-    assert s.run(FINISH, 0.0, 0.0, "") == ",[3,\"b\"],[14,0,1,0,${(1.0f32).to_bits()}]"
+    assert s.run(FINISH, 0.0, 0.0, "") == ",[3,\"b\"],[14,0,1,0,${(1.0f32).to_bits()},${(50.0f32).to_bits()},${(61.0f32).to_bits()}]"
     assert s.after(0.0) == 50.0 && s.look() == (100, 255)
     // And a machine that starts over forgets about it.
     let _ = s.run(STOP, 0.0, 0.0, "")
     // The flag is still on.
-    assert s.run(START, 0.0, 0.0, "").ends_with("[4,\"a\"],[14,0,1,0,${(1.0f32).to_bits()}],[14,2]") && s.look() == (0, 255)
+    assert s.run(START, 0.0, 0.0, "").ends_with("[4,\"a\"],[14,0,1,0,${(1.0f32).to_bits()},${(0.0f32).to_bits()},${(10.0f32).to_bits()}],[14,2]") && s.look() == (0, 255)
 }
 
 test "a click counts for the layer that is there now" {
@@ -160,7 +160,7 @@ test "a state with another animation waits until that is there" {
 
 test "whoever wants less motion gets no loops" {
     let s = put_on(state("a", "far", ",\"autoplay\":true,\"loop\":true", ""), "")
-    assert s.run(START, 0.0, 1.0, "") == ",[0],[3,\"a\"],[14,0,0,0,${(1.0f32).to_bits()}]"
+    assert s.run(START, 0.0, 1.0, "") == ",[0],[3,\"a\"],[14,0,0,0,${(1.0f32).to_bits()},${(50.0f32).to_bits()},${(61.0f32).to_bits()}]"
     assert s.after(100.0) == 50.0
 }
 
@@ -174,4 +174,69 @@ test "a machine made for time says when to come back" {
     assert s.call(WAIT, 0.0, 0.0, "") == 500 && s.after(0.0) == 0.0
     let _ = s.run(PASS, 0.6, 0.0, "")
     assert s.after(0.0) == 50.0
+}
+
+priv fn near(x: f32, y: f32) -> bool { (x - y).abs() < 0.01 }
+
+/// Flips the flag when one of the two states is over.
+priv const TAKING_TURNS: str = ",\"interactions\":[{\"type\":\"OnComplete\",\"stateName\":\"a\",\"actions\":[{\"type\":\"Toggle\",\"inputName\":\"on\"}]},{\"type\":\"OnComplete\",\"stateName\":\"b\",\"actions\":[{\"type\":\"Toggle\",\"inputName\":\"on\"}]},{\"type\":\"OnLoopComplete\",\"stateName\":\"a\",\"actions\":[{\"type\":\"Toggle\",\"inputName\":\"on\"}]}]"
+
+test "no time is lost where a state ends and the next one begins" {
+    // The first takes 100 ms and the second 220, wherever the ticks are.
+    let s = put_on("${state("a", "rest", ",\"autoplay\":true", when("b", "on", "true", ""))},${state("b", "far", ",\"autoplay\":true,\"speed\":0.5", when("a", "on", "false", ""))}", TAKING_TURNS)
+    let _ = s.run(START, 0.0, 0.0, "")
+    let _ = s.after(3.0)
+    assert near(s.after(140.0), 52.15)
+    assert near(s.after(200.0), 2.3)
+    assert near(s.after(100.0), 51.15)
+    // Its first frame can be the one to begin with, but it is no jump to somewhere else.
+    let again = put_on("${state("a", "rest", ",\"autoplay\":true", when("b", "on", "true", ""))},${state("b", "far", ",\"autoplay\":true,\"entryActions\":[{\"type\":\"SetFrame\",\"value\":52}]", "")}", TAKING_TURNS)
+    let _ = again.run(START, 0.0, 0.0, "")
+    let _ = again.after(3.0)
+    assert near(again.after(124.0), 54.7)
+    // The same at the end of a loop.
+    let round = put_on("${state("a", "rest", ",\"autoplay\":true,\"loop\":true", when("b", "on", "true", ""))},${state("b", "far", ",\"autoplay\":true,\"speed\":0.5", "")}", TAKING_TURNS)
+    let _ = round.run(START, 0.0, 0.0, "")
+    let _ = round.after(3.0)
+    assert near(round.after(140.0), 52.15)
+}
+
+test "a state with the same segment goes on where the one before it was, only at its own speed" {
+    let s = put_on("${state("a", "far", ",\"autoplay\":true,\"loop\":true", when("b", "on", "true", ""))},${state("b", "far", ",\"autoplay\":true,\"loop\":true,\"speed\":0.5", when("a", "on", "false", ""))}", "")
+    let _ = s.run(START, 0.0, 0.0, "")
+    assert near(s.after(43.0), 54.3)
+    let _ = s.run(SET_FLAG, 1.0, 0.0, "on")
+    assert near(s.after(17.0), 55.15)
+    let _ = s.run(SET_FLAG, 0.0, 0.0, "on")
+    assert near(s.after(12.0), 56.35)
+}
+
+test "what an event begins has begun when it was fired, and what goes on does not count that twice" {
+    let go = "{\"type\":\"Transition\",\"toState\":\"b\",\"guards\":[{\"type\":\"Event\",\"inputName\":\"go\"}]}"
+    let s = put_on("${state("a", "rest", "", go)},${state("b", "far", ",\"autoplay\":true", "")}", "")
+    let _ = s.run(START, 0.0, 0.0, "")
+    let _ = s.after(40.0)
+    let _ = s.run(FIRE, 0.0, 0.0, "go")
+    // Without a time it begins with the next tick.
+    assert near(s.after(0.0), 50.0)
+    let late = put_on("${state("a", "rest", "", go)},${state("b", "far", ",\"autoplay\":true", "")}", "")
+    // Within the first second, too.
+    late.clock = 0.0
+    let _ = late.run(START, 0.0, 0.0, "")
+    let _ = late.after(40.0)
+    let _ = late.run(FIRE, 0.0, 25.0, "go")
+    assert near(late.after(0.0), 51.5)
+    // Also where the one before stood on the same frame.
+    let same = put_on("${state("a", "far", "", go)},${state("b", "far", ",\"autoplay\":true", "")}", "")
+    same.clock = 2048.0
+    let _ = same.run(START, 0.0, 0.0, "")
+    let _ = same.after(40.0)
+    let _ = same.run(FIRE, 2.0, 25.0, "go")
+    assert near(same.after(0.0), 51.5)
+    let on = put_on("${state("a", "far", ",\"autoplay\":true", go)},${state("b", "far", ",\"autoplay\":true,\"speed\":0.5", "")}", "")
+    on.clock = 2048.0
+    let _ = on.run(START, 0.0, 0.0, "")
+    let _ = on.after(40.0)
+    let _ = on.run(FIRE, 2.0, 25.0, "go")
+    assert near(on.after(10.0), 54.5)
 }

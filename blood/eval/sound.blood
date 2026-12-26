@@ -105,6 +105,12 @@ priv fn add_note(mut notes: Vec<Note>, file: u32, l: Line, frame: f32, fps: f32,
     let end = Place { frame, at: l.start.at + speed * frames, gain: unit(l.start.gain + growth * frames) }
     let rate = speed * fps
     let plays = rate.abs() >= MIN_RATE && rate.abs() <= MAX_RATE && notes.len() < MAX_NOTES
+    let count = notes.len()
+    if before * rate < 0.0 && count > 0 {
+        // A short sound that stood still and jumps to its start: nobody wants to hear the way back.
+        let last = notes[count - 1]
+        if !last.joined && last.to - last.from <= 1.0 && last.to == l.start.frame { notes.truncate(count - 1) }
+    }
     if plays && frames > 0.0 {
         notes.push(Note { file, joined: before * rate > 0.0, from: l.start.frame, to: frame, at: l.start.at, rate, gain: l.start.gain, gain_to: end.gain })
     }

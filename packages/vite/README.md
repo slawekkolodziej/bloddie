@@ -83,6 +83,7 @@ an error in the console once a compiled animation gets a new `src`. It cannot se
 | Until it plays, on a slow connection and device | 0.08 to 0.1 s sooner |
 | GPU, per frame | twice the time: 1.7 instead of 0.8 ms at 400 px, 2.9 instead of 1.4 ms at 1000 px |
 | Looks | small differences between browsers, at the edges of shapes |
+| Large canvases | at most 2 megapixels, instead of 8.3 for devices that can; [`max-pixels`](../player#from-javascript) changes that |
 
 Files that browsers draw wrong or too slowly that way get the rasterizer and a message, and so do all others on their page: those with blurs, shadows or
 blend modes, with very many shapes, clips or layers, and those that paint large areas several times.

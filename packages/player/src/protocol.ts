@@ -64,8 +64,8 @@ export type ToWorker =
   | [Op.Set, id: number, options: Partial<PlayerOptions>]
   | [Op.Command, id: number, cmd: Cmd, a?: number]
   | [Op.Slot, id: number, name: string, json: string]
-  /** For its state machine. Without a value it is an event. */
-  | [Op.Input, id: number, name: string, value?: boolean | number | string]
+  /** For its state machine. Without a value it is an event, which happens `at` milliseconds since 1970. */
+  | [Op.Input, id: number, name: string, value?: boolean | number | string, at?: number]
   | [Op.Visible, id: number, visible: boolean]
   /** Device pixels, not CSS pixels. */
   | [Op.Size, id: number, width: number, height: number, ratio: number]
@@ -85,6 +85,12 @@ export interface Anchor {
   frame: number
   time: number
   speed: number
+  /** After the frame before `to` comes `from` again, so many times. */
+  from: number
+  to: number
+  left: number
+  /** The picture was there anyway, and only what comes next has changed. */
+  smooth: boolean
 }
 
 /**
