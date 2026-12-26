@@ -72,9 +72,9 @@ export async function compile(source: Uint8Array, cache: string, { load, paint }
 
 /** What only the live player has. Any of it in scripts that may be about an animation counts. */
 const LIVE = [
-  [/\bwarnings\b/g, 'its warnings'],
+  [/\bwarnings\b/g, 'info.warnings'],
   [/\bstateMachine|\bstate-machine\b/g, 'a state machine'],
-  [/\.src\s*=(?!=)|\.setAttribute\(\s*["'`]src\b/g, 'another src'],
+  [/\.src\s*=(?!=)|\.setAttribute\(\s*["'`]src\b/g, 'a new src'],
 ] as const
 
 const find = (code: string) => LIVE.find(([rule]) => code.search(rule) >= 0)?.[1]
@@ -97,22 +97,24 @@ const slotsSet = (code: string) => [...code.matchAll(/\bsetSlot\b(?:\s*\(\s*(["'
  */
 export const opens = (code: string, { slots, theme }: Colors) => !!slots || (theme ? /\bsetSlot\b/ : /\b(setSlot|themes?)\b/).test(code)
 
+const COLORS = 'compiled files can only change solid colors that are not animated'
+
 /** What an app wants of its compiled imports that only the engine can do: `problem` if it is sure, and what may not work as a warning. */
 export function asksTooMuch(films: Film[], code: string) {
   const names = slotsSet(code)
   return films.map(({ stiff, facts }) => {
-    if (facts.acts) return { warning: 'plays without the state machine that it starts with' }
+    if (facts.acts) return { warning: 'starts with a state machine, but compiled files can\'t use one' }
     if (!stiff) return {}
     // Another animation may have one for colors with that name.
     const slot = stiff.slots.find((slot) => names.includes(slot) && !films.some((it) => it.stiff?.colors.includes(slot)))
-    if (slot !== undefined) return { problem: `a script sets its slot "${slot}", which is not only for colors that never change` }
+    if (slot !== undefined) return { problem: `a script changes its slot "${slot}", and ${COLORS}` }
     const maybe = names.includes(undefined) ? stiff.slots[0] : stiff.slots.find((slot) => names.includes(slot))
-    return maybe === undefined ? {} : { warning: `keeps its slot "${maybe}" as it is, whatever setSlot() says: it is not only for colors that never change` }
+    return maybe === undefined ? {} : { warning: `can't change its slot "${maybe}" with setSlot(): ${COLORS}` }
   })
 }
 
 /** Who needs the live player, and which line says so. */
-const needs = (it: About, why: string, at: number, text: string) => `${it.who} needs it ${why} (${placeOf(it, at, text)})`
+const needs = (it: About, why: string, at: number, text: string) => `${it.who} needs the engine ${why} (${placeOf(it, at, text)})`
 
 /** Why scripts need the live player for an animation, by the slots and themes that change more than its colors. `stays`: its theme does. */
 export function stiffness({ stiff }: Film, about: About[], stays?: string) {
@@ -120,7 +122,7 @@ export function stiffness({ stiff }: Film, about: About[], stays?: string) {
   for (const it of about) {
     const names = slotsSet(it.code)
     const slot = stiff.slots.find((slot) => names.some((name) => name === undefined || name === slot))
-    if (slot !== undefined) return needs(it, `for setSlot(), as the slot "${slot}" is not only for colors that never change`, it.code.search(/\bsetSlot\b/), 'setSlot')
+    if (slot !== undefined) return needs(it, `for setSlot(): the slot "${slot}" is not only for solid colors`, it.code.search(/\bsetSlot\b/), 'setSlot')
   }
   for (const it of stiff.themes.length && !stays ? about : []) {
     // Only one that has its name in the script is known to be another.
@@ -180,10 +182,10 @@ const MAKES = /<bloddie-player|\b(?:\w*(?:createElement\w*|createBlock|createVNo
 /** Why the scripts of a page need the live player for these elements. */
 export function scriptNeeds({ scripts, engine }: Pick<Said, 'scripts' | 'engine'>, all: Attributes[]) {
   // One of the script's own would be a second one on the page.
-  if (engine.length) return `a script needs it: ${engine[0]}`
+  if (engine.length) return `a script needs the engine: ${engine[0]}`
   for (const it of scripts) {
     const made = MAKES.exec(it.code)
-    if (made) return needs({ ...it, who: it.name }, 'as it makes a player', made.index, 'bloddie-player')
+    if (made) return needs({ ...it, who: it.name }, 'because it creates a <bloddie-player>', made.index, 'bloddie-player')
   }
   for (const attributes of all) {
     for (const it of about(scripts, attributes)) {
@@ -197,9 +199,9 @@ export function scriptNeeds({ scripts, engine }: Pick<Said, 'scripts' | 'engine'
 function liveNeed(it: About, attributes?: Attributes) {
   for (const [rule, what] of LIVE) {
     // For what is compiled there are none to read.
-    if (!attributes && what === 'its warnings') continue
+    if (!attributes && what === 'info.warnings') continue
     for (const { 0: text, index } of it.code.matchAll(rule)) {
-      if (what === 'another src' && isAnother(it.code, index, attributes)) continue
+      if (what === 'a new src' && isAnother(it.code, index, attributes)) continue
       const whose = /[\w$]*$/.exec(it.code.slice(Math.max(0, index - 100), index))![0]
       return needs(it, `for ${what}`, index - whose.length, whose + text)
     }
@@ -223,10 +225,10 @@ export function appNeeds(said: Said) {
 
 /** The same for an element, without a look at the file. */
 function attributesNeed(attributes: Attributes) {
-  if (attributes.render === 'engine') return 'as asked'
-  if (isActed(attributes)) return 'a state machine plays it'
+  if (attributes.render === 'engine') return 'you asked for engine'
+  if (isActed(attributes)) return 'a state machine controls it'
   const live = find(handlersOf(attributes))
-  return live && `its handlers need it for ${live}`
+  return live && `its event handlers need the engine for ${live}`
 }
 
 interface Page {
@@ -246,7 +248,7 @@ export async function plan(all: { name: string; attributes: Attributes; compile(
   if (needs) return engine(-1, needs)
   // All that is quick first.
   for (const [i, { attributes }] of all.entries()) {
-    const why = attributesNeed(attributes) ?? (render === 'engine' && !asksToCompile(attributes) ? 'the option says so' : undefined)
+    const why = attributesNeed(attributes) ?? (render === 'engine' && !asksToCompile(attributes) ? 'the option "render" is "engine"' : undefined)
     if (why) return engine(i, why)
   }
   for (const [i, { compile }] of all.entries()) {
@@ -261,7 +263,7 @@ export async function plan(all: { name: string; attributes: Attributes; compile(
 export function together(films: Film[], wanted: Backend[]) {
   const notes = films.map(({ facts }, i) => (wanted[i] === 'canvas' ? canvasProblem(facts) : undefined))
   if (wanted.every((backend) => backend === 'canvas') && !notes.some(Boolean)) return { backend: 'canvas' as Backend, build: `clock${films.some(({ facts }) => facts.image) ? '-images' : ''}${films.some(({ facts }) => facts.slots) ? '-slots' : ''}`, notes }
-  return { backend: 'raster' as Backend, build: buildFor(...films.map(({ facts }) => facts)), notes: notes.map((note, i) => note ?? (wanted[i] === 'canvas' ? 'another animation needs the rasterizer' : undefined)) }
+  return { backend: 'raster' as Backend, build: buildFor(...films.map(({ facts }) => facts)), notes: notes.map((note, i) => note ?? (wanted[i] === 'canvas' ? 'another animation on the page needs "raster"' : undefined)) }
 }
 
 /** The builds with everything, for development. */
@@ -280,7 +282,7 @@ const CANVAS: Record<string, [number, string]> = {
   shadow: [0, 'it has shadows, which Safari draws differently'],
   clip: [60, 'it has too many clips'],
   layers: [12, 'it has too many layers with an opacity or a matte'],
-  area: [5, 'it paints too much'],
+  area: [5, 'it paints a very large area'],
   draw: [1500, 'it has too many shapes'],
 }
 

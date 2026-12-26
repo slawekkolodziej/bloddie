@@ -138,8 +138,8 @@ export const codeOf = (said: Pick<Said, 'scripts'>) => ownScripts(said).map(({ c
 /** Why some scripts cannot be on one page. */
 export function conflict({ engine, compiled }: Said) {
   if (!engine.length || !compiled.length) return
-  return `${compiled[0]!.who}, but ${engine[0]}. The first brings the player for compiled files and the second needs the engine, and a page can only have one of them. ` +
-    `Compiled imports need no import of the player. If something here needs the engine, leave "render=${compiled[0]!.backend}" out.`
+  return `A page can only have one player. ${compiled[0]!.who}, but ${engine[0]}, which needs the engine. ` +
+    `Compiled imports load their player by themselves, so remove imports of the player. If you need the engine, remove "render=${compiled[0]!.backend}" instead.`
 }
 
 /**

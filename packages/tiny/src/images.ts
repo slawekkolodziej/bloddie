@@ -164,7 +164,7 @@ export async function show(animation: Animation, engine: InstanceType<ReturnType
           missing.delete(image)
           break
         }
-        if (ms === PATIENCE_MS * 4) console.warn(`bloddie: image ${image.index} cannot be decoded so far`)
+        if (ms === PATIENCE_MS * 4) console.warn(`bloddie: image ${image.index} can't be decoded yet`)
       }
       look()
     }

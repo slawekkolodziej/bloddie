@@ -51,7 +51,7 @@ for (const name of names) {
         if (mode === 'dev') return
         const found = await page.evaluate(() => Promise.all([...document.querySelectorAll('bloddie-player')].map(async (it) => (await (await fetch(it.getAttribute('src')!)).json()).assets.map(({ p }: { p: string }) => p.slice(0, 14)))))
         expect(found).toEqual([['data:image/avi', 'data:audio/wav'], ['data:image/avi', 'chirp.wav'], ['data:image/avi', 'data:audio/wav']])
-        if (name !== 'astro') expect(made(name).said).toContain('without the sounds next to it, which take "&sound" in the import')
+        if (name !== 'astro') expect(made(name).said).toContain('without the sound files next to it (add "&sound" to the import)')
         expect(made(name).said).toMatch(/beside\.json: engine, .*, files next to it 5\d\.\d KB/)
       })
 
@@ -191,7 +191,7 @@ for (const name of names) {
         const shown = await sharp(await picture.screenshot()).stats()
         channels.slice(0, 3).forEach(({ mean }, i) => expect(Math.abs(shown.channels[i]!.mean - mean), `${id}, color ${i}`).toBeLessThan(4))
       }
-      expect(made(name).said).toMatch(/poster\.json: engine, [\d.]+ KB, images [\d.]+ KB -> [\d.]+ KB, picture [\d.]+ KB, small/)
+      expect(made(name).said).toMatch(/poster\.json: engine, [\d.]+ KB, images [\d.]+ KB -> [\d.]+ KB, still [\d.]+ KB, small/)
       await context.close()
     })
 
@@ -334,23 +334,23 @@ for (const name of names) {
       const { said } = made(name)
       const lines = said.replaceAll('src/pages/_parts/', '').split('\n').filter((line) => /(CSS|engine|raster|canvas), /.test(line)).map((line) => line.replace(/^.*?(\w+\.json)/, '$1').replace(/(\.html)[:\d]+/, '$1'))
       const tags = [...new Set(lines)].filter((line) => !/import|^(photo|beside|album|poster)/.test(line)).sort()
-      const other = 'orbit.json: engine, 0.7 KB, picture 0.6 KB; not compiled: orbit.json on the same page needs the engine: as asked; not CSS: '
+      const other = 'orbit.json: engine, 0.7 KB, still 0.6 KB; not compiled: orbit.json on the same page needs the engine: you asked for engine; not CSS: '
       expect(tags).toEqual([
-        'blur.json: compiled for raster, 0.9 KB -> 0.9 KB, picture 1.5 KB; not CSS: as asked',
-        'blur.json: engine, 0.9 KB, picture 1.5 KB; not CSS: as asked',
-        'line.json: compiled for canvas, 0.4 KB -> 0.2 KB, picture 0.2 KB; not CSS: as asked',
-        'line.json: compiled for raster, 0.4 KB -> 0.2 KB, picture 0.2 KB; not CSS: a line changes',
-        'line.json: compiled for raster, 0.4 KB -> 0.2 KB, picture 0.2 KB; not CSS: as asked',
-        `${other.replace('orbit.json: engine, 0.7 KB, picture 0.6 KB', 'line.json: engine, 0.4 KB, picture 0.2 KB')}a line changes`,
-        'line.json: engine, 0.4 KB, picture 0.2 KB; not compiled: swap.js needs it for another src (change.js:5); not CSS: a line changes',
+        'blur.json: compiled for raster, 0.9 KB -> 0.9 KB, still 1.5 KB; not CSS: you asked for raster',
+        'blur.json: engine, 0.9 KB, still 1.5 KB; not CSS: you asked for engine',
+        'line.json: compiled for canvas, 0.4 KB -> 0.2 KB, still 0.2 KB; not CSS: you asked for canvas',
+        'line.json: compiled for raster, 0.4 KB -> 0.2 KB, still 0.2 KB; not CSS: a line changes',
+        'line.json: compiled for raster, 0.4 KB -> 0.2 KB, still 0.2 KB; not CSS: you asked for raster',
+        `${other.replace('orbit.json: engine, 0.7 KB, still 0.6 KB', 'line.json: engine, 0.4 KB, still 0.2 KB')}a line changes`,
+        'line.json: engine, 0.4 KB, still 0.2 KB; not compiled: swap.js needs the engine for a new src (change.js:5); not CSS: a line changes',
         'orbit.json: CSS, 0.7 KB -> 1.2 KB in the page, 5 elements, no player',
         'orbit.json: CSS, 0.7 KB -> 1.7 KB in the page, 5 elements, no player',
-        'orbit.json: compiled for raster, 0.7 KB -> 0.5 KB, picture 0.6 KB; not CSS: a script mentions "held" (handler.html)',
-        'orbit.json: compiled for raster, 0.7 KB -> 0.5 KB, picture 0.6 KB; not CSS: as asked',
-        'orbit.json: engine, 0.7 KB, picture 0.6 KB; not CSS: as asked',
-        `${other}a script listens to it`,
+        'orbit.json: compiled for raster, 0.7 KB -> 0.5 KB, still 0.6 KB; not CSS: a script mentions "held" (handler.html)',
+        'orbit.json: compiled for raster, 0.7 KB -> 0.5 KB, still 0.6 KB; not CSS: you asked for raster',
+        'orbit.json: engine, 0.7 KB, still 0.6 KB; not CSS: you asked for engine',
         `${other}a script mentions "named" (mixed.js:1)`,
         `${other}a script mentions "script" (mixed.js:1)`,
+        `${other}it has an event handler`,
       ])
     })
   })

@@ -1,9 +1,14 @@
-# bloddie/rspack
+# The plugin for Rspack, Rsbuild and webpack
 
-An Rspack plugin that puts Lottie animations into the page when it is built: as elements that only CSS moves, without any
-script, or compiled into small files for a player without an engine. What allows neither is played by [bloddie](../player). All that has a player has a
-picture of the first frame in the page from the start. It does what [bloddie/vite](../vite) does, whose README has all attributes and options. Also runs in Rsbuild, which is
-made of Rspack, and in webpack 5. For Rspack and Rsbuild from 1.4 on, and webpack from 5.61 on.
+This plugin makes your Lottie animations lighter when you build your page. It works like the [Vite plugin](../vite) and has the same options. It needs Rspack or Rsbuild 1.4 or later, or webpack 5.61 or later.
+
+## Set it up
+
+```sh
+npm install bloddie
+```
+
+Rspack, and webpack with `html-webpack-plugin`:
 
 ```js
 // rspack.config.js
@@ -13,6 +18,8 @@ import { BloddiePlugin } from 'bloddie/rspack'
 export default { plugins: [new rspack.HtmlRspackPlugin({ template: './index.html' }), new BloddiePlugin()] }
 ```
 
+Rsbuild:
+
 ```js
 // rsbuild.config.js
 import { BloddiePlugin } from 'bloddie/rspack'
@@ -20,51 +27,33 @@ import { BloddiePlugin } from 'bloddie/rspack'
 export default { html: { template: './index.html' }, tools: { rspack: { plugins: [new BloddiePlugin()] } } }
 ```
 
+Then add the tag to your HTML template. You don't need a script:
+
 ```html
-<bloddie-player src="./hero.json" autoplay loop fit="cover"></bloddie-player>
+<bloddie-player src="./hero.json" autoplay loop></bloddie-player>
 ```
 
-That is all: the page needs no script. The build says what became of each animation, and the development server does the same.
+`src` is relative to the template. If it starts with `/`, it is relative to the project or its `public` folder.
 
-Compiling a file for the first time takes half a second for most. Later builds take it from `node_modules/.cache/bloddie`, which is worth keeping between
-builds on a server.
+[The build chooses the lightest version](../vite#what-the-build-does) of each animation that looks the same: CSS, a compiled file, or the full engine. It tells you what it chose. Most people don't need any option.
 
-`src` is relative to the template, or with a `/` at its start to the project or its `public` folder. Tags are found in:
+## React, Vue and Svelte
 
-| | |
-|---|---|
-| Rspack | templates of `HtmlRspackPlugin` |
-| webpack | templates of `html-webpack-plugin`, and HTML files as entries (`entry: './index.html'`, tested with 5.114) |
-| Rsbuild | its `html.template` |
+Use the plugin and the component together. The plugin makes the file small. The component shows it. Imports work [as with the Vite plugin](../vite#react-vue-and-svelte). That page has an example, and explains TypeScript and other frameworks. Only the config is different.
 
-A tag that a template only makes when it runs, say with a loop in EJS, is found as well. But then the page has to bring the player itself, with
-`import 'bloddie/element'`; a warning says so.
+## Options
 
-## Images
+`new BloddiePlugin()` takes [the options of the Vite plugin](../vite#options-of-the-plugin). For example, `new BloddiePlugin({ images: false })` doesn't make images smaller.
 
-PNG and JPEG images in animations get smaller in the build, mostly by two thirds: see [bloddie/vite](../vite#images), and
-`new BloddiePlugin({ images: false })` if they should stay.
+## Details
 
-## React, Vue, Svelte and other scripts
+- **Where the plugin finds tags:** in the templates of `HtmlRspackPlugin`, `html-webpack-plugin` and Rsbuild's `html.template`. In webpack also in HTML files as entries (`entry: './index.html'`).
+- **Tags from a loop:** if your template creates a tag with code, for example a loop in EJS, add `import 'bloddie/element'` to your script. The build warns you if it is missing.
+- **Cache:** the first build takes longer. Later builds use `node_modules/.cache/bloddie`. Keep that folder between builds on your CI server.
+- **File names** of imported animations follow `output.assetModuleFilename`.
+- **Tags and imports on the same page** load one script of 4.5 KB twice.
+- **Development:** the page reloads when you change an animation. With HTML files as entries, `webpack-dev-server` 5.2 fails unless `hot` and `client` are `false`. This also happens without Bloddie.
 
-```jsx
-import { Bloddie } from 'bloddie/react' // or bloddie/vue, bloddie/svelte
-import hero from './hero.json?bloddie&render=raster'
+## Working on the plugin
 
-<Bloddie src={hero} autoplay loop fit="cover" />
-```
-
-That is all: the import brings the player. [bloddie/vite](../vite#react-vue-svelte-and-other-scripts) has the rest, which is the same here: what else an import can become, other
-frameworks (`markup` is in `bloddie/markup`), and why a page can only have one player. Add `/// <reference types="bloddie/types" />` for TypeScript. Files are named by
-`output.assetModuleFilename`. A page with compiled animations in its HTML and in its scripts loads one script of the player twice, 4.5 KB, as
-these bundlers have no way to share it.
-
-## Hot reload
-
-A page loads again when one of its animations is edited, also if only its HTML has it. With HTML files as entries,
-`webpack-dev-server` 5.2 fails unless `hot` and `client` are `false`, with or without this plugin.
-
-## Working on it
-
-`pnpm build && pnpm build:plugins`, then in this folder `pnpm example`. The tests are those of all adapters: `pnpm test` in
-[packages/core](../core).
+Run `pnpm build && pnpm build:plugins` in the root. Then run `pnpm example` in this folder. The tests are in [packages/core](../core).

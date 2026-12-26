@@ -107,7 +107,7 @@ const imports = (first: string, second: string) => `import first from './line.js
 export const needy: Record<string, { sources: string; says: RegExp }> = {
   'a URL': { sources: `import first from './line.json?bloddie'\nexport const sources = { first, second: './orbit.json' }, size = { width: 200, height: 200 }`, says: /for a URL that may be an animation \(sources\.js:2/ },
   'a state machine': { sources: `${imports('', '')}\nexport const more = { stateMachine: 'button' }`, says: /for a state machine/ },
-  'another src': { sources: `${imports('', '')}\nexport const change = (it) => (it.src = second.src)`, says: /for another src/ },
+  'another src': { sources: `${imports('', '')}\nexport const change = (it) => (it.src = second.src)`, says: /for a new src/ },
 }
 /** For the engine, which can tell what it has loaded. */
 const stats = `\nimport { stats } from 'bloddie'\nif (globalThis.window) window.stats = stats`

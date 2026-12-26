@@ -194,7 +194,7 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       for (const id of ids) {
         const it = this.getModuleInfo(id)?.importers.length ? autoImport(id) : undefined
         if (!it || !choices.auto.lacks(it)) continue
-        if (!(await choices.auto.compiled([{ ...it, who: '' }])).length) this.error(`${choices.name(it.path)} cannot be compiled, but the rest of the app is. Write "?bloddie&render=engine" in its import.`)
+        if (!(await choices.auto.compiled([{ ...it, who: '' }])).length) this.error(`A page can only have one player. ${choices.name(it.path)} needs the engine, but the build found its import too late and compiled all others. Add \`import 'bloddie/element'\` to a script of your app to use the engine for all.`)
         auto.push({ ...it, who: '' })
       }
       const more = ids.includes(`\0${APP}`) ? await choices.auto.compiled(auto) : []

@@ -38,7 +38,7 @@ function open({ url, target, allowed }: Told) {
       why = 'nobody clicked'
     }
   } catch {
-    why = 'it is no URL'
+    why = 'it is not a URL'
   }
   console.warn(`bloddie: ${url} was not opened: ${why}`)
 }

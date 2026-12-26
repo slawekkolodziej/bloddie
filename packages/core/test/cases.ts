@@ -140,26 +140,26 @@ document.body.append(div)
 // Whoever wants the file gets it, whatever plays it here.
 ${query ? '' : `fetch(${id}.src).then((it) => it.json()).then(({ layers }) => (div.title = layers.length > 0))`}`
 const noCss = `import odd from './odd.json?bloddie&render=css'\nconsole.log(odd)`
-export const NO_CSS = /odd\.json cannot be CSS, which its import asks for with "render=css": \w.*Leave that out, and the build chooses/
+export const NO_CSS = /odd\.json can't become CSS: \w.* Remove "render=css" from its import, and the build chooses/
 /** The same while somebody works on it. The rest of the page has to go on. */
 export const halfBroken: Case = { script: `${shows('line')}\nimport('./later.js')`, modules: { later: noCss }, items: [] }
 export const broken: Record<string, [Case, RegExp]> = {
-  'an import that cannot be compiled': [{ script: `import odd from './odd.json?bloddie&render=raster'\nconsole.log(odd)`, items: [] }, /odd\.json cannot be compiled, which its import asks for with "render=raster": \w/],
+  'an import that cannot be compiled': [{ script: `import odd from './odd.json?bloddie&render=raster'\nconsole.log(odd)`, items: [] }, /odd\.json can't be compiled: \w.* Remove "render=raster" from its import/],
   'an import that cannot be CSS': [{ script: noCss, items: [] }, NO_CSS],
-  'a script that changes more than a color': [{ ...painted, modules: { paint: paint('size', '20') } }, /inked\.json is imported as a compiled file, but a script sets its slot "size", which is not only for colors that never change\. Leave "render=raster" out/],
+  'a script that changes more than a color': [{ ...painted, modules: { paint: paint('size', '20') } }, /inked\.json is imported as a compiled file, but a script changes its slot "size", and compiled files can only change solid colors that are not animated\. Remove "render=raster" from the import/],
   'a compiled import, and one for the engine in a later chunk': [
     { script: `${raster}\nimport('./later.js')`, modules: { later: `import orbit from './orbit.json?bloddie&render=engine'\nconsole.log(orbit)` }, items: [] },
-    /line\.json with "render=raster", but \S*later\.js imports \S*orbit\.json\. .*a page can only have one/,
+    /A page can only have one player\. .*line\.json with "render=raster", but \S*later\.js imports \S*orbit\.json, which needs the engine/,
   ],
   "a compiled import, and the player's own class": [
     { script: `${raster}\nimport('./later.js')`, modules: { later: `import { Player } from 'bloddie'\nconsole.log(new Player(document.createElement('canvas'), { src: '/a.json' }))` }, items: [] },
-    /line\.json with "render=raster", but \S*later\.js imports the player\. .*a page can only have one/,
+    /A page can only have one player\. .*line\.json with "render=raster", but \S*later\.js imports the player, which needs the engine/,
   ],
   'a compiled import, and one that needs the engine without having said so': [
     { script: `${raster}\nimport odd from './odd.json?bloddie'\nconsole.log(odd)`, items: [] },
-    /line\.json with "render=raster", but \S*index\.js imports \S*odd\.json, which needs the engine: \w.*a page can only have one/,
+    /A page can only have one player\. .*line\.json with "render=raster", but \S*index\.js imports \S*odd\.json, which needs the engine: \w/,
   ],
-  'a compiled import, and a tag that needs the engine': [{ script: raster, items: [item('orbit', 'engine', { id: 'tag', render: 'engine' })] }, /line\.json with "render=raster", which brings the player for compiled files, but the animations in the HTML .*: as asked/],
+  'a compiled import, and a tag that needs the engine': [{ script: raster, items: [item('orbit', 'engine', { id: 'tag', render: 'engine' })] }, /A page can only have one player\. .*line\.json with "render=raster", but the animations in the HTML .*: you asked for engine/],
 }
 
 const beside = [item('line', 'compiled', { id: 'tag' })]
@@ -167,7 +167,7 @@ const beside = [item('line', 'compiled', { id: 'tag' })]
 export const free: Record<string, { app: Case; becomes: 'compiled' | 'engine'; ids: string[]; says: RegExp[] }> = {
   nothing: {
     app: { script: `${shows('line')}\nimport('./later.js')`, modules: { later: shows('orbit') }, items: beside }, becomes: 'compiled', ids: ['tag', 'line', 'orbit'],
-    says: [/line\.json: compiled for raster, .*; not CSS: an import has to ask/, /orbit\.json: compiled for raster/],
+    says: [/line\.json: compiled for raster, .*; not CSS: add "&render=css"/, /orbit\.json: compiled for raster/],
   },
   'an import that asks to be compiled': {
     app: { script: `${shows('line')}\nimport('./later.js')`, modules: { later: shows('orbit', 'orbit', '&render=raster') }, items: [] }, becomes: 'compiled', ids: ['line', 'orbit'],
@@ -175,7 +175,7 @@ export const free: Record<string, { app: Case; becomes: 'compiled' | 'engine'; i
   },
   "the player's own element in a later chunk": {
     app: { script: `${shows('line')}\nimport('./later.js')`, modules: { later: `import 'bloddie/element'\n${shows('orbit')}` }, items: beside }, becomes: 'engine', ids: ['tag', 'line', 'orbit'],
-    says: [/line\.json: engine, .*; not compiled: a script needs it: \S*later\.js imports the player; not CSS/],
+    says: [/line\.json: engine, .*; not compiled: a script needs the engine: \S*later\.js imports the player; not CSS/],
   },
   'a file that cannot be compiled': {
     app: { script: `${shows('line')}\n${shows('odd').replace(/^.*\n/, '').replaceAll('div', 'other')}`, items: beside }, becomes: 'engine', ids: ['tag', 'line', 'odd'],
@@ -183,7 +183,7 @@ export const free: Record<string, { app: Case; becomes: 'compiled' | 'engine'; i
   },
   'a tag that needs the engine': {
     app: { script: shows('line'), items: [item('orbit', 'engine', { id: 'tag', render: 'engine' })] }, becomes: 'engine', ids: ['tag', 'line'],
-    says: [/line\.json: engine, .*; not compiled: \S*orbit\.json on the same page needs the engine: as asked/],
+    says: [/line\.json: engine, .*; not compiled: \S*orbit\.json on the same page needs the engine: you asked for engine/],
   },
 }
 

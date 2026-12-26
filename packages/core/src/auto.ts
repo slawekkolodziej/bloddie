@@ -21,9 +21,9 @@ interface Tools {
 }
 
 /** Why it takes the engine to hear a file. */
-export const SOUND = 'it is to be heard, which takes the engine'
+export const SOUND = 'sound needs the engine'
 /** While somebody works on a site nothing waits for a compiler. The build of a server alone does not know either. */
-const LATER = 'the build for browsers compiles it if it can'
+const LATER = 'the build for browsers compiles it if possible'
 
 /** Whether a tag that a server has written into a page is for one of these imports. Only names tell, which have a hash in them: its build was another one. */
 export function writtenFor({ auto, settled = [] }: Said, building = true) {

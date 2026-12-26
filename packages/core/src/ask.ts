@@ -43,8 +43,8 @@ export function clean(text: string, most = 200) {
 
 /** `fsType` in words. Without any of the first bits a font can be installed, and of several the friendliest counts. */
 export function embedding(bits: number | undefined) {
-  if (bits === undefined) return 'the font says nothing'
-  const how = bits & 8 ? 'editable' : bits & 4 ? 'preview and print' : bits & 2 ? 'restricted, which means only with the permission of its owner' : 'installable'
+  if (bits === undefined) return 'the font doesn\'t say'
+  const how = bits & 8 ? 'editable' : bits & 4 ? 'preview and print' : bits & 2 ? 'restricted, you need the permission of the owner' : 'installable'
   return [how, ...(bits & 0x100 ? ['no subsetting'] : []), ...(bits & 0x200 ? ['bitmaps only'] : [])].join(', ')
 }
 
@@ -53,7 +53,7 @@ export function facts({ name, copyright, license, url, embedding: bits }: Terms)
   const [text, at] = [clean(license), clean(url)]
   return [
     `  "${clean(name, 80)}"${copyright && `: ${clean(copyright)}`}`,
-    `  License: ${text ? `${text}${at && !text.includes(at) ? ` (${at})` : ''}` : at || 'the font does not name any'}`,
+    `  License: ${text ? `${text}${at && !text.includes(at) ? ` (${at})` : ''}` : at || 'the font doesn\'t name one'}`,
     `  Embedding in documents: ${embedding(bits)}`,
   ].join('\n')
 }
@@ -115,16 +115,16 @@ export function ask(offers: Offer[], letters: (path: string, source: Buffer) => 
         const source = readFileSync(path)
         const { data, problem, terms } = await letters(path, source)
         if (!data) {
-          say(`\n${name} cannot have the letters of ${list(fonts.map((font) => `"${font}"`))}: ${problem}.\n`)
+          say(`\nThe letters of ${list(fonts.map((font) => `"${font}"`))} can't be saved in ${name}: ${problem}.\n`)
           continue
         }
         say(`\n${terms.map(facts).join('\n')}\nSave the letters of ${list(fonts.map((font) => `"${font}"`))} in ${name}? The build won't need the font${fonts.length < 2 ? '' : 's'} any more. [y/N] `)
         const answer = await line(terminal, seconds)
         if (answer === undefined) return void say('\n')
         if (!/^y(es)?$/i.test(answer)) continue
-        say(replace(path, source, data) ? `The letters are in ${name} now.\n` : `${name} has changed meanwhile, so it stays as it is.\n`)
+        say(replace(path, source, data) ? `The letters are in ${name} now.\n` : `The letters were not saved, because ${name} has changed in the meantime.\n`)
       } catch (error) {
-        say(`\n${name} stays as it is: ${clean((error as Error).message)}\n`)
+        say(`\nThe letters were not saved in ${name}: ${clean((error as Error).message)}\n`)
       }
     }
   }

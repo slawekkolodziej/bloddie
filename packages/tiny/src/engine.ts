@@ -28,7 +28,7 @@ const SCRATCH = 32
 const NO_COMMAND = 99
 
 /** What to write for all that only the engine can do. The worker cannot know whether it is a tag or an import, so this says both. */
-export const instead = (what: string) => new EngineError(`${what}. The engine can: write render="engine" on the tag, or "?bloddie&render=engine" in the import`)
+export const instead = (what: string) => new EngineError(`${what}. Use the engine: add render="engine" to the tag, or import the file with "?bloddie&render=engine"`)
 
 /** An animation, which the player keeps where it has a number of the engine's. */
 export interface Film {
@@ -73,7 +73,7 @@ export class Engine<F extends Film = Film> {
 
   async load(packed: Uint8Array): Promise<F> {
     const stream = new Response(packed as BlobPart as BodyInit).body!.pipeThrough(new DecompressionStream('deflate-raw'))
-    const { data, more, ...film } = await this.read(stream).catch(() => Promise.reject(instead('This player only plays files that the build has compiled, so it cannot take another src')))
+    const { data, more, ...film } = await this.read(stream).catch(() => Promise.reject(instead('This player only plays compiled files, so it can\'t play a new src')))
     const { width, height, fps: frameRate, first: firstFrame, last: lastFrame } = headOf(data)
     const info: AnimationInfo = {
       width,
