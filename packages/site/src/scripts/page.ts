@@ -183,8 +183,9 @@ rhesus.onclick = () => {
     else drop.removeAttribute('direction')
     const card = drop.closest('li')!
     card.querySelector('sup')!.textContent = sign
-    const code = card.querySelector('code')!
-    code.textContent = code.textContent!.replace(/ ?direction="-1"/, '') + (negative ? ' direction="-1"' : '')
+    const line = card.querySelector<HTMLElement>('.attributes')!
+    line.dataset.positive ??= line.textContent!
+    line.querySelector('code')!.textContent = line.dataset[sign === '+' ? 'positive' : 'negative']!
   }
 }
 

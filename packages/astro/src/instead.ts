@@ -4,6 +4,6 @@ export function instead(what: string, path: string, why = 'Astro leaves such a p
   if (query) why = 'The import has to ask for that, as the file is converted there.'
   return [
     `${what}: ${why} Write instead:\n\n  import ${name} from '${path}?bloddie${query}'\n  <Bloddie src={${name}} autoplay loop />\n`,
-    "With `import Bloddie from '@bloddie/astro/Bloddie.astro'`. A file in `public/` or on another host needs no import, but its whole URL: \"/hero.json\".",
+    "With `import Bloddie from 'bloddie/astro/Bloddie.astro'`. A file in `public/` or on another host needs no import, but its whole URL: \"/hero.json\".",
   ]
 }

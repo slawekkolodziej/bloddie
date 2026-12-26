@@ -35,6 +35,9 @@ export interface Said {
   compiled: { path: string; backend: Backend; colors: Colors; who: string }[]
 }
 
+/** Windows writes paths with the others, and bundlers there sometimes. */
+export const slashes = (path: string) => path.replaceAll('\\', '/')
+
 interface Modules<T> {
   /** The path and query of a module. */
   at(it: T): string
@@ -80,8 +83,8 @@ export async function follow<T>(starts: Iterable<T>, { at, read, isOurs, name, i
       return
     }
     // In whatever copy, also without the element: `Player` alone is the engine, too.
-    const [, part] = /\/dist\/(element|index)\.js$/.exec(path) ?? []
-    if (part && (isOurs(id) || path.includes('/bloddie/'))) {
+    const [, part] = /\/dist\/(?:plugins\/)?(element|index)\.js$/.exec(slashes(path)) ?? []
+    if (part && (isOurs(id) || slashes(path).includes('/bloddie/'))) {
       all.element ||= part === 'element'
       all.engine.push(`${from} imports the player`)
       return
@@ -89,7 +92,7 @@ export async function follow<T>(starts: Iterable<T>, { at, read, isOurs, name, i
     if (isOurs(id)) return
     const { code, imports } = await read(it)
     const library = PACKAGE.test(path) || !!isLibrary?.(id)
-    const script: Script = { name: path ? (PACKAGE.test(path) ? path.replace(PACKAGE, '') : name(path)) : from, code: silent(code ?? ''), library, imports: [], source: () => readFileSync(path, 'utf8') }
+    const script: Script = { name: path ? slashes(PACKAGE.test(path) ? path.replace(PACKAGE, '') : name(path)) : from, code: silent(code ?? ''), library, imports: [], source: () => readFileSync(path, 'utf8') }
     seen.set(it, script)
     all.scripts.push(script)
     for (const next of imports) {
@@ -105,7 +108,7 @@ export async function follow<T>(starts: Iterable<T>, { at, read, isOurs, name, i
 /** Adds what a page says itself, and its scripts that no bundler reads. Any of these can reach what the others leave in `window`. */
 export function withPage(said: Said, name: string, html: string, files: { name: string; code: string }[] = []): Said {
   const loose: Script[] = files.map(({ name, code }) => ({ name, code: silent(code), imports: [] }))
-  return { ...said, scripts: [...said.scripts, ...loose, { name, code: silent(inline(html)), imports: [...said.scripts, ...loose], source: () => html }] }
+  return { ...said, scripts: [...said.scripts, ...loose, { name: slashes(name), code: silent(inline(html)), imports: [...said.scripts, ...loose], source: () => html }] }
 }
 
 /** The code that may be about compiled imports. Nobody can tell which it means, but packages would have to know the player. */

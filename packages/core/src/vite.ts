@@ -8,7 +8,7 @@ import type { Choices } from './choice.ts'
 import type { BuiltAnimation } from './markup.ts'
 import { FULL, runtime } from './compiled.ts'
 import { imported } from './pages.ts'
-import { bringsEngine, codeOf, compiledImport, conflict, follow } from './scripts.ts'
+import { bringsEngine, codeOf, compiledImport, conflict, follow, slashes } from './scripts.ts'
 import type { Backend } from './elements.ts'
 
 export interface Imports {
@@ -26,11 +26,15 @@ export interface Imports {
 const STYLE = /\.(css|s[ac]ss|less|styl|stylus|pcss|postcss)(\?|$)|[?&]type=style\b/
 
 /** Whether what a module says is not about the animations of a page. */
-export const isOurs = (id: string, folders: string[]) => folders.some((folder) => id.startsWith(folder)) || QUERY.test(id) || STYLE.test(id)
+export const isOurs = (id: string, folders: string[]) => folders.some((folder) => slashes(id).startsWith(slashes(folder))) || QUERY.test(id) || STYLE.test(id)
 
 /** Starts the player for compiled imports. In development the backend follows. */
 export const APP = 'virtual:bloddie/app'
 const NOTHING = '\0bloddie:nothing'
+/** What stands for `bloddie/element` in a page, where only a URL can. */
+export const ELEMENT = '/@bloddie-element'
+/** How the development server serves a file from anywhere. */
+export const served = (path: string) => `@fs${path[0] === '/' ? '' : '/'}${path}`
 /** Stand for URLs until all modules are known. */
 const LATE = { workerUrl: 'bloddie:late:worker', wasmUrl: 'bloddie:late:wasm' }
 
@@ -66,7 +70,7 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
         // Inlined, the rarely needed parts of the worker would always be downloaded, a third larger.
         const assetsInlineLimit = (path: string, content: Buffer) =>
           path.startsWith(player) || path.startsWith(dirname(element)) ? false : typeof usual === 'function' ? usual(path, content) : content.length < usual
-        return { build: { assetsInlineLimit }, optimizeDeps: { exclude: ['bloddie', '@bloddie/vite', '@bloddie/astro'] } }
+        return { build: { assetsInlineLimit }, optimizeDeps: { exclude: ['bloddie'] } }
       },
     },
 
@@ -76,7 +80,7 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       // Each import brings its player, so the components of the package must not bring the engine to all of them.
       if (id === './engine.js' && importer?.startsWith(player)) return NOTHING
       if (id.replace('\0', '').startsWith(APP)) return `\0${id.replace('\0', '')}`
-      if (id === 'bloddie/element' || id === '/@bloddie/element') return element
+      if (id === 'bloddie/element' || id === ELEMENT) return element
       if (!QUERY.test(id)) return
       const [path, query] = id.split('?')
       const found = await this.resolve(path!, importer, { skipSelf: true })
@@ -89,7 +93,7 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       const build = config.command === 'build'
       const server = this.environment?.config.consumer === 'server'
       // Vite does not look for imports in modules that are called .json, so in development browsers get these as they are.
-      const at = (path: string) => JSON.stringify(build || server ? path : `${config.base}${path[0] === '\0' ? `@id/__x00__${path.slice(1)}` : `@fs${path}`}`)
+      const at = (path: string) => JSON.stringify(build || server ? path : `${config.base}${path[0] === '\0' ? `@id/__x00__${path.slice(1)}` : served(path)}`)
       if (id.startsWith(`\0${APP}`)) {
         const backend = (id.split('?')[1] ?? 'raster') as Backend
         const files = runtime(FULL[backend])
@@ -144,5 +148,5 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
 /** The name of a file in messages. */
 const nameOf = (root: string, path: string) => (path.startsWith(root) ? path.slice(root.length).replace(/^\//, '') : path)
 
-/** The folder of the player, as a bundler sees it. */
+/** The folder of the player, as Node sees it. Vite has slashes in all paths. */
 export const playerFolder = () => fileURLToPath(new URL('.', import.meta.resolve('bloddie')))

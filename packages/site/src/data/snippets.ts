@@ -1,8 +1,4 @@
-/**
- * What to write once everything is one package, `bloddie`, with subpaths. Until the packages are joined, what is here as
- * `bloddie/vite`, `bloddie/rsbuild`, `bloddie/rspack` and `bloddie/astro` is `@bloddie/vite`, `@bloddie/rspack` (twice) and
- * `@bloddie/astro` in this repository. Check these examples then: nothing else on the page names a package.
- */
+/** How to use it with each tool. packages/release tests the same imports with the packed package: change both together. Nothing else on the page names a package. */
 export const how = {
   html: {
     name: 'html',
@@ -28,8 +24,8 @@ export default { plugins: [bloddie()] }
     name: 'rsbuild',
     say: 'The same plugin, for Rsbuild.',
     code: `// rsbuild.config.js
-import { BloddiePlugin } from 'bloddie/rsbuild'
-export default { tools: { rspack: { plugins: [new BloddiePlugin()] } } }
+import { pluginBloddie } from 'bloddie/rsbuild'
+export default { plugins: [pluginBloddie()] }
 
 <!-- the html template -->
 <bloddie-player src="./hero.json" autoplay loop></bloddie-player>`,

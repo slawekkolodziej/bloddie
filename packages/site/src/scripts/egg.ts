@@ -21,6 +21,7 @@ export function hold(mark: HTMLElement & { player?: { pause(): void; seek(frame:
   root.classList.add('holding')
   const close = () => {
     root.classList.remove('holding')
+    mark.classList.remove('away')
     for (const it of document.body.children) (it as HTMLElement).inert = false
     const old = frame
     frame = visit = undefined
@@ -39,6 +40,7 @@ export function hold(mark: HTMLElement & { player?: { pause(): void; seek(frame:
       if (what === 'ready') {
         if (!held) return close()
         frame!.classList.add('open')
+        mark.classList.add('away')
         it.hold(true)
       } else if (what === 'burst') {
         inside = true

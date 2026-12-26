@@ -1,6 +1,6 @@
 # The page for Bloddie
 
-One page about the player, made with it. Static files, built with Astro and [`@bloddie/astro`](../astro).
+One page about the player, made with it. Static files, built with Astro and [`bloddie/astro`](../astro).
 
 ```sh
 pnpm animations [NAME...]   # draws src/anim/*.json and inside.lottie anew

@@ -12,7 +12,6 @@
     "lighthouse": "node scripts/lighthouse.ts"
   },
   "devDependencies": {
-    "@bloddie/astro": "workspace:*",
     "@fontsource/spline-sans-mono": "^5.3.1",
     "@playwright/test": "1.61.1",
     "@types/node": "^24.19.5",

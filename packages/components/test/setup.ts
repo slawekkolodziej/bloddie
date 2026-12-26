@@ -22,7 +22,7 @@ export function write(root: string, all: Record<string, string>) {
 }
 
 export async function configOf(name: string, which: string, root: string): Promise<InlineConfig> {
-  const { default: bloddie } = await import('../../vite/dist/index.js' as string)
+  const { default: bloddie } = await import('bloddie/vite')
   return { root, configFile: false, logLevel: 'error', cacheDir: `${root}cache`, plugins: [await frameworks[name]!.plugin?.(), !cases[which]!.bare && bloddie()] }
 }
 

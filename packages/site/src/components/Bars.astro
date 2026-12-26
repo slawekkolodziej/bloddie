@@ -5,7 +5,7 @@ const { head, unit, rows, digits = 0 } = Astro.props
 const most = Astro.props.most ?? Math.max(...rows.map((row) => row.value))
 ---
 <table class="bars">
-  <thead><tr><th scope="col">{head}</th><th scope="col">{unit}</th></tr></thead>
+  <thead><tr><th scope="col"><span>{head}</span></th><th scope="col">{unit}</th></tr></thead>
   <tbody>
     {rows.map(({ name, value, ours, note }) => (
       <tr class:list={[ours && 'ours']}>

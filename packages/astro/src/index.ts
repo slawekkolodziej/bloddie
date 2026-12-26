@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import type { AstroConfig, AstroIntegration } from 'astro'
 import { choices, type BloddieOptions, type Choices } from '../../core/src/choice.ts'
 import { ASK } from '../../core/src/pages.ts'
-import { compiledImport, follow, type Said } from '../../core/src/scripts.ts'
+import { compiledImport, follow, slashes, type Said } from '../../core/src/scripts.ts'
 import { APP, appIn, graph, imports, playerFolder } from '../../core/src/vite.ts'
 import type { Backend } from '../../core/src/elements.ts'
 import { finish } from './finish.ts'
@@ -15,8 +15,8 @@ import { SOURCE } from './source.ts'
 
 export type { BloddieOptions, CssLimits } from '../../core/src/choice.ts'
 
-const element = fileURLToPath(new URL('./element.js', import.meta.url))
-const own = fileURLToPath(new URL('.', import.meta.url))
+const element = slashes(fileURLToPath(new URL('./element.js', import.meta.url)))
+const own = slashes(fileURLToPath(new URL('.', import.meta.url)))
 const WHERE = 'virtual:bloddie/where'
 /** Starts the player for compiled imports of pages on demand. */
 const COMPONENT = 'virtual:bloddie/component'
@@ -26,7 +26,7 @@ const plain = (code: string) => code.replace(/\/\*[^]*?\*\/|\s/g, '')
 
 export default function bloddie(given: BloddieOptions = {}): AstroIntegration {
   const options = { ...given }
-  const player = playerFolder()
+  const player = slashes(playerFolder())
   let config: AstroConfig
   let building = false
   let root = ''
@@ -43,7 +43,7 @@ export default function bloddie(given: BloddieOptions = {}): AstroIntegration {
   const all = choices(options, () => ({ root, cache: fileURLToPath(new URL('bloddie', config.cacheDir)), call: 'bloddie', warn: (text) => warn(text) }))
 
   return {
-    name: '@bloddie/astro',
+    name: 'bloddie',
     hooks: {
       'astro:config:setup'({ command, updateConfig, addMiddleware, config: { build } }) {
         // `import.meta.env.PROD` also follows NODE_ENV.
@@ -53,7 +53,7 @@ export default function bloddie(given: BloddieOptions = {}): AstroIntegration {
         updateConfig({
           vite: {
             worker: { rollupOptions: { output } },
-            ssr: { noExternal: ['@bloddie/astro'] },
+            ssr: { noExternal: ['bloddie'] },
             plugins: [
               imports({
                 // What becomes of most is only known at the end.
@@ -104,7 +104,7 @@ export default function bloddie(given: BloddieOptions = {}): AstroIntegration {
 
       'astro:config:done'({ config: done, logger }) {
         config = done
-        root = fileURLToPath(done.root)
+        root = slashes(fileURLToPath(done.root))
         warn = (text) => logger.warn(text)
         if (done.security.csp && options.css !== false) {
           options.css = false

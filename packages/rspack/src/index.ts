@@ -4,12 +4,12 @@
  * './hero.json?bloddie'`, become what the core makes of them.
  */
 import { existsSync, readFileSync } from 'node:fs'
-import { dirname, join, relative, resolve } from 'node:path'
+import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { Compilation, Compiler, Module, RspackPluginInstance } from '@rspack/core'
+import type { Compilation, Compiler, Module } from '@rspack/core'
 import { choices, type BloddieOptions } from '../../core/src/choice.ts'
 import { fill, intoHead, mark, needsElement, type Page } from '../../core/src/pages.ts'
-import { codeOf, compiledImport, conflict, follow, inline, withPage, type Said } from '../../core/src/scripts.ts'
+import { codeOf, compiledImport, conflict, follow, inline, slashes, withPage, type Said } from '../../core/src/scripts.ts'
 import { isOurs, playerFolder } from '../../core/src/vite.ts'
 import { APP, SHOWN } from './app.ts'
 import { nameOf } from './output.ts'
@@ -21,7 +21,7 @@ const NAME = 'bloddie'
 const element = fileURLToPath(new URL('./element.js', import.meta.url))
 const loader = fileURLToPath(new URL('./loader.js', import.meta.url))
 const app = fileURLToPath(new URL('./app.js', import.meta.url))
-const own = dirname(element) + '/'
+const own = dirname(element) + sep
 
 /** HtmlRspackPlugin or html-webpack-plugin, one for each page. */
 interface HtmlPlugin {
@@ -57,14 +57,16 @@ const templateOf = (options: HtmlOptions, context: string) => (options.template 
 const namesOf = (compilation: Compilation, { chunks, excludeChunks = [] }: HtmlOptions) =>
   [...compilation.entries.keys()].filter((name) => name !== NAME && (Array.isArray(chunks) ? chunks.includes(name) : !excludeChunks.includes(name)))
 
-export class BloddiePlugin implements RspackPluginInstance {
+/** For the `plugins` of Rspack or webpack. Its types need neither, as nobody has both. */
+export class BloddiePlugin {
   readonly #options: BloddieOptions
 
   constructor(options: BloddieOptions = {}) {
     this.#options = options
   }
 
-  apply(compiler: Compiler) {
+  apply(given: object) {
+    const compiler = given as Compiler
     const { context, options } = compiler
     const player = playerFolder()
     // Without a mode it is a build, too.
@@ -137,7 +139,7 @@ export class BloddiePlugin implements RspackPluginInstance {
         },
         said: async () => withPage(await scripts(compilation, settings), template ? relative(context, template) : 'the page', html),
         part(name) {
-          const is = (path: string | undefined) => !!path && path.replace(/\\/g, '/').endsWith(`/dist/${name}`)
+          const is = (path: string | undefined) => !!path && slashes(path).endsWith(`/dist/${name}`)
           // The worker is a chunk, as it was bundled once more.
           if (name.endsWith('.js')) {
             for (const chunk of compilation.chunks) {
@@ -223,7 +225,7 @@ export class BloddiePlugin implements RspackPluginInstance {
           const made = [...(compilation.entrypoints.get(name)?.getEntrypointChunk().auxiliaryFiles ?? [])].find((file) => /\.html?$/.test(file))
           if (!made) continue
           const { publicPath: path } = compilation.outputOptions
-          const publicPath = typeof path === 'string' && path !== 'auto' ? path : relative(dirname(made), '').replace(/(.)$/, '$1/')
+          const publicPath = typeof path === 'string' && path !== 'auto' ? path : slashes(relative(dirname(made), '')).replace(/(.)$/, '$1/')
           const html = await finish(compilation.getAsset(made)!.source.source().toString(), made, settings, publicPath)
           compilation.updateAsset(made, new compiler.webpack.sources.RawSource(html))
         }

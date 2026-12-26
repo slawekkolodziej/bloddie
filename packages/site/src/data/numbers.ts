@@ -30,6 +30,8 @@ const row = (rows: string[][], name: string) => {
 
 /** scripts/measure.ts, with src/anim/hop.json: a CPU four times slower, 1.6 Mbit/s, 150 ms, cold cache, medians of 7, chromium. */
 export const cost = measured.cost.pages
+/** KB of the player for compiled files. */
+export const player = Math.round(measured.cost.sizes.compiled / 1024)
 // The texts below the bars say so.
 if (cost.light.ms >= cost.raster.ms || Math.abs(cost.light.kb / cost.raster.kb - 1) > 0.1 || cost.live.kb < cost.lottie.kb) throw new Error('src/pages/index.astro says that lottie-web light starts sooner than what is compiled and is as small, and that the engine is the largest')
 /** Bars with the best first. */
@@ -64,7 +66,7 @@ export const large = { all: pairs.length, cpu: pairs.filter(([ours, svg]) => svg
 
 /** How many of the animations from live websites become CSS (decision 0002), and how many can be compiled (0003, "What fits since then"). */
 const [all, css] = read(precompile, /of (\d+) website files can be CSS, and (\d+) are by default/)
-const [compiled] = read(flat, /\| Layer styles, without those fonts \| (\d+) \|/)
+const [compiled] = read(flat, /\| The engine draws rare effects, without those fonts \| (\d+) \|/)
 export const websites = { all: all!, css: css!, compiled: compiled! }
 
 /** The effects that the engine knows by name, but for older versions of the same one and what is only a part of another. */
