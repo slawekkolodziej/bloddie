@@ -42,7 +42,7 @@ pnpm bench              # frame cost and page load next to other players
 - Always write `pub` or `priv`; bare items are currently public by accident.
 - Tests go in a sibling `*_tests.blood`, titled as the behaviour they prove.
 - Float literals need a decimal point (`1.0`). Hot integer code uses `@overflow(wrap)`.
-- Engine packages have `caps: []`. Only what JavaScript calls (`blood/engine`, `precompile`, `tiny`) has `ffi`. No `std.Unsafe`.
+- Engine packages have `caps: []`. Only what JavaScript calls (`blood/engine`, `precompile`, `tiny`, `reel`, `rive_compile`) has `ffi`. No `std.Unsafe`.
 - Don't use `std.json` in anything `engine` reaches (33 KB of float tables).
 - Input files are untrusted: bad JSON must give an error or a skipped feature, never a trap, and
   sizes and recursion are bounded.

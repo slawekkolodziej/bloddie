@@ -1,5 +1,8 @@
 # WebAssembly ABI
 
+This page is about `engine.wasm`. The exports `tn_*` of compiled files are in `blood/tiny/abi.blood`, and `blood/reel/abi.blood` has the same for `.riv` files. The exports of the compilers, `bc_*` and `rc_*`, are in
+`blood/precompile` and `blood/rive_compile`.
+
 `engine.wasm` has no imports. JS copies bytes in through `blood_alloc(len, align)` /
 `blood_free(ptr, len)`. A Blood slice parameter is two arguments, `(ptr, count)`. `h` is the engine
 handle (`u64`, a `BigInt` in JS); `id` is an animation. Re-create typed array views after any call

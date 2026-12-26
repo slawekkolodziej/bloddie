@@ -60,9 +60,9 @@ pub fn translate(f: File, board: u32, anims: [u32], keep: bool) -> prog.Program 
 /// The same with a machine of the artboard, whose animations follow those that are asked for.
 pub fn make(f: File, board: u32, anims: [u32], machine: u32, keep: bool) -> (prog.Program, states.Table) fails { Unfit } {
     if board >= f.boards.len() { fail Unfit { reason: "there is no such artboard" } }
-    if f.marked { fail Unfit { reason: "it asks for Rive's watermark" } }
+    if f.marked { fail Unfit { reason: "it needs Rive's watermark, and only Rive's own runtime shows that" } }
     let missing = f.missing(board)
-    if !missing.is_empty() { fail Unfit { reason: "it has something that is not supported yet: ${missing[0]}" } }
+    if !missing.is_empty() { fail Unfit { reason: lacking(missing) } }
     let a = f.boards[board]
     let n = a.nodes.len.to_u64()
     let w = Work {
@@ -83,7 +83,7 @@ pub fn make(f: File, board: u32, anims: [u32], machine: u32, keep: bool) -> (pro
     let (wide, high) = (reg(mut w, f, root, BOARD_W), reg(mut w, f, root, BOARD_H))
     w.b.p.width = w.b.first(wide)
     w.b.p.height = w.b.first(high)
-    if !(w.b.p.width > 0.0 && w.b.p.height > 0.0) { fail Unfit { reason: "it has no size" } }
+    if !(w.b.p.width > 0.0 && w.b.p.height > 0.0) { fail Unfit { reason: "its artboard has no size" } }
     places(mut w, f, a)?
     let clips = set_in(w, f, root, CLIPS) != 0
     if clips { w.b.draw(prog.FRAME, [wide, high]) }
@@ -212,7 +212,7 @@ priv fn pictures(mut w: Work, f: File, a: Board) fails { Unfit } {
         while open.len() > keep { let _ = open.pop() ?? 0; w.b.draw(prog.UNCLIP, []) }
         for c in mine {
             if open.contains(c) { continue }
-            let .Some(on) = fixed(w, f, c, CLIP_ON) else { fail Unfit { reason: "a clip is turned on and off" } }
+            let .Some(on) = fixed(w, f, c, CLIP_ON) else { fail Unfit { reason: "an animation turns clipping on and off, which Bloddie cannot play yet" } }
             if on == 0 { continue }
             clip_to(mut w, f, a, c)?
             open.push(c)

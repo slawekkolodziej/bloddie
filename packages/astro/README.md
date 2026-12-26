@@ -57,6 +57,10 @@ PNG and JPEG images in animations get smaller in the build: see [bloddie/vite](.
 and `bloddie({ images: false })` if they should stay. Files in `public/` stay as they are.
 Text in a font that is not in the animation needs the option [`fonts`](../vite#fonts) to be compiled.
 
+## Rive files
+
+Some `.riv` files play, too. Import them like a Lottie file. [This page](../rive) says which ones play.
+
 ## Islands, and pages on demand
 
 No build can decide there, so the import says what it is to become: `render=raster` or `render=canvas` for a compiled file, `render=css` for CSS, and the engine

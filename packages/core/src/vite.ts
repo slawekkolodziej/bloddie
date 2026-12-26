@@ -1,6 +1,6 @@
 /** `import hero from './hero.json?bloddie'` in Vite, and the files of the player: for the plugin, and for Astro. */
 import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Plugin, ResolvedConfig, Rolldown } from 'vite'
 import { QUERY } from './attributes.ts'
@@ -42,8 +42,8 @@ const LATE = { workerUrl: 'bloddie:late:worker', wasmUrl: 'bloddie:late:wasm' }
 const LATE_RIV = { workerUrl: 'bloddie:late:rivworker', wasmUrl: 'bloddie:late:rivwasm' }
 
 /** The file that starts the player, if the bundler has made one of it alone. */
-export const appIn = (bundle: Rolldown.OutputBundle) =>
-  Object.values(bundle).find((it) => it.type === 'chunk' && it.moduleIds.includes(`\0${APP}`) && it.moduleIds.every((id) => id[0] === '\0' || id.endsWith('/compiled/page.js')))?.fileName
+export const appIn = (bundle: Rolldown.OutputBundle, app = APP) =>
+  Object.values(bundle).find((it) => it.type === 'chunk' && it.moduleIds.includes(`\0${app}`) && it.moduleIds.every((id) => id[0] === '\0' || id.endsWith(app === APP ? '/compiled/page.js' : '/riv/page.js')))?.fileName
 
 /** For `follow`, in a build whose modules are all there. */
 export function graph(context: Pick<Rolldown.PluginContext, 'getModuleInfo'>, root: string, folders: string[]) {
@@ -82,7 +82,9 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
     async resolveId(id, importer) {
       // Each import brings its player, so the components of the package must not bring the engine to all of them.
       if (id === './engine.js' && importer?.startsWith(player)) return NOTHING
-      if ([APP, RIV_APP].some((it) => id.replace('\0', '').startsWith(it))) return `\0${id.replace('\0', '')}`
+      // In modules that are not called .json, Vite resolves what is written for browsers.
+      const plain = id.replace(/^(\0|.*\/@id\/__x00__)/, '')
+      if ([APP, RIV_APP].some((it) => plain.startsWith(it))) return `\0${plain}`
       if (id === 'bloddie/element' || id === ELEMENT) return element
       if (!QUERY.test(id)) return
       const [path, query] = id.split('?')
@@ -136,7 +138,7 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       const put = (name: string, path: string) => `__VITE_ASSET__${this.emitFile({ type: 'asset', name, source: readFileSync(path) })}__`
       if (ids.includes(`\0${RIV_APP}`)) {
         const { worker, wasm } = rivRuntime(await choices.settleRiv())
-        late.set(this.environment ?? config, { [LATE_RIV.workerUrl]: put('riv.js', worker), [LATE_RIV.wasmUrl]: put('riv.wasm', wasm) })
+        late.set(this.environment ?? config, { [LATE_RIV.workerUrl]: put(basename(worker), worker), [LATE_RIV.wasmUrl]: put(basename(wasm), wasm) })
       }
       if (!choices.shared.size) return
       const { backend, build } = await choices.settle(code.join('\n')).catch((error: Error) => this.error(error.message))

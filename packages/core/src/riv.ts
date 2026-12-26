@@ -25,7 +25,7 @@ let compiler: WebAssembly.Module | undefined
 /** Read only once there is such a file. */
 export const rivCompiler = () => (compiler ??= new WebAssembly.Module(readFileSync(new URL('../dist/rive-compile.wasm', import.meta.url))))
 
-const problems: Record<string, string> = { '-2': 'it is no .riv file', '-4': 'it is too large', '-7': 'it is of a newer version of the format' }
+const problems: Record<string, string> = { '-2': 'it is not a .riv file', '-4': 'it is too large', '-7': 'it uses a newer version of the .riv format' }
 
 /** What is in a file besides its streams, behind a line that says how often it has what. */
 function filmIn(all: Uint8Array, more: object): Film {

@@ -82,10 +82,7 @@ pub fn choose(h: u64, how: u32, machine: [u8]) -> i32 {
 }
 
 pub fn part_of(f: rive.File, how: u32, machine: [u8]) -> Part fails { Unfit } {
-    if f.boards.is_empty() { fail Unfit { reason: "it is empty" } }
-    if f.marked { fail Unfit { reason: "it asks for Rive's watermark, which only Rive's own runtime shows" } }
-    let missing = f.missing(0)
-    if !missing.is_empty() { fail Unfit { reason: lacking(missing) } }
+    if f.boards.is_empty() { fail Unfit { reason: "it has no artboard" } }
     let b = f.boards[0]
     let m = NONE
     if how == 0 { m = f.first_machine(0) }
@@ -98,14 +95,23 @@ pub fn part_of(f: rive.File, how: u32, machine: [u8]) -> Part fails { Unfit } {
     }
     let only: Option<u32> = if m == NONE { if b.anims.len > 0 { .Some(b.anims.at) } else { .None } } else if how == 0 { f.only_animation(m) } else { .None }
     if only is .Some(anim) { return Part { program: translated(f, anim, false)?, table: states.Table.new(), anim: .Some(anim) } }
-    if m == NONE { fail Unfit { reason: "nothing in it moves" } }
-    let strange = f.machines[m].strange
-    if strange != 0 { fail Unfit { reason: "its state machine: ${lacking([strange])}$OTHERWISE" } }
-    let (p, t) = try { rive.make(f, 0, [], m, false)? } catch { rive.Unfit { reason } => fail Unfit { reason: "its state machine: $reason$OTHERWISE" } }
+    if m == NONE { fail Unfit { reason: "it has no animation" } }
+    let (p, t) = try { rive.make(f, 0, [], m, false)? } catch { rive.Unfit { reason } => {
+        // Without its machine it can still have something else that nobody can play.
+        if translates(f) { fail Unfit { reason: "its state machine: $reason$OTHERWISE" } }
+        fail Unfit { reason }
+    } }
     Part { program: move p, table: move t, anim: .None }
 }
 
-priv const OTHERWISE: str = ". With state-machine=\"false\" it would play only its first animation"
+priv const OTHERWISE: str = ". Add state-machine=\"false\" to play only the first animation"
+
+priv fn translates(f: rive.File) -> bool {
+    let first = f.boards[0].anims
+    if first.len == 0 { return false }
+    let it = move try translated(f, first.at, false)
+    it is .Ok(_)
+}
 
 /// `keep`: see [[prog.Builder.new]].
 priv fn translated(f: rive.File, anim: u32, keep: bool) -> prog.Program fails { Unfit } { try { rive.translate(f, 0, [anim], keep)? } catch { rive.Unfit { reason } => fail Unfit { reason } } }
@@ -183,10 +189,10 @@ priv const ACTS: str = "a state machine plays it"
 
 pub fn packed(part: Part) -> Vec<u8> fails { Unfit } {
     let out = prog.write(part.program)
-    let .Some(q) = move prog.load(out) else { fail Unfit { reason: "what was written of it cannot be read" } }
+    let .Some(q) = move prog.load(out) else { fail Unfit { reason: "the compiled file is not valid" } }
     if part.anim is .None {
         let table = states.write(part.table)
-        if !(states.load(table, q) is .Some(_)) { fail Unfit { reason: "its state machine does not fit to its picture" } }
+        if !(states.load(table, q) is .Some(_)) { fail Unfit { reason: "its state machine does not match its artboard" } }
         // For blood/reel: a 0, how long the table is, and the table. What is for JavaScript begins with a brace.
         out.push(0)
         for i in 0..4u32 { out.push(((table.len().to_u32() >> (i * 8)) & 255).to_u8()) }

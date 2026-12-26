@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import sharp from 'sharp'
 import { chirp } from '../../player/test/chirp.ts'
+import { door, idle, slide, words } from '../../rive/test/make.ts'
 import { ALBUM, attributesText, cases, html, type Case } from './cases.ts'
 
 /** Whoever wants all files up to this in the scripts still gets those of the player as files. */
@@ -82,6 +83,7 @@ export function site(name: string, folder: string, inside = '', pages = cases) {
     writeFileSync(at, text)
   }
   for (const [file, data] of Object.entries({ ...files, beside })) write(`${inside}${file}.json`, JSON.stringify(data))
+  for (const [file, make] of Object.entries({ door, idle, slide, words })) write(`${inside}${file}.riv`, (make as () => Buffer)())
   write(`${inside}img/photo.png`, photo)
   write(`${inside}img/chirp.wav`, chirp(1))
   for (const [page, { script = '', modules }] of Object.entries(pages)) {
@@ -199,12 +201,13 @@ function rsbuild(pages: Pages = cases, folder = 'rsbuild'): Adapter {
   }
 }
 
-/** The same page, written as one does it in Astro. */
-export function astroPage(page: string, { items, body = '', script }: Case) {
+/** The same page, written as one does it in Astro, where an import that nothing can play ends the build. */
+export function astroPage(page: string, { items: all, body = '', script }: Case) {
+  const items = all.filter(({ becomes }) => becomes !== 'nothing')
   const queries = items.map(({ attributes: { render, segment } }) => (render === 'css' ? '&render=css' : '') + (segment ? `&segment=${segment}` : ''))
   return `---
 import Bloddie from 'bloddie/astro/Bloddie.astro'
-${items.map(({ file }, i) => `import it${i} from './_parts/${file}.json?bloddie${queries[i]}'`).join('\n')}
+${items.map(({ file }, i) => `import it${i} from './_parts/${/\./.test(file) ? file : `${file}.json`}?bloddie${queries[i]}'`).join('\n')}
 ---
 <html><head><meta charset="utf-8"><title>test</title></head><body>
 ${items.map(({ attributes: { render, ...rest } }, i) => `<Bloddie src={it${i}}${attributesText(render && render !== 'css' ? { render, ...rest } : rest)} />`).join('\n')}

@@ -1,0 +1,162 @@
+/** Pages with .riv files, for all adapters: their player is one of its own, whatever else is there. */
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { expect, test, type Page } from '@playwright/test'
+import { GREEN, RED } from '../../rive/test/make.ts'
+import { kinds, middle, watch } from './page.ts'
+import type { Made } from './setup.ts'
+
+const names = ['vite', 'rspack', 'webpack', 'webpack-html', 'rsbuild', 'astro'].filter((name) => !process.env.ONLY || process.env.ONLY.split(',').includes(name))
+const made = (name: string) => (JSON.parse(process.env.BLODDIE_MADE!) as Record<string, Made>)[name]!
+const path = (name: string, page: string) => (name === 'astro' ? page : `${page}.html`)
+const close = (color: number[]) => (shown: number[]) => shown.every((x, i) => Math.abs(x - color[i]!) < 4)
+const is = (page: Page, what: string, color: number[]) => expect.poll(async () => close(color)(await middle(page, what)), { message: `${what} is ${color}`, timeout: 15_000 }).toBe(true)
+const riv = new URL('../dist/riv/', import.meta.url)
+
+for (const name of names) {
+  for (const mode of ['build', 'dev'] as const) {
+    test.describe(`${name}, ${mode}`, () => {
+      const open = (page: Page, which: string) => page.goto(made(name)[mode] + path(name, which))
+
+      for (const which of ['door', 'doorway', 'neighbors', 'tenants']) test(`${which}: a click opens it, and the page hears of that and can close it`, async ({ page }) => {
+        const { wrong } = watch(page)
+        await open(page, which)
+        await expect.poll(async () => (await kinds(page)).find(([id]) => id === 'door')).toEqual(['door', 'riv'])
+        await is(page, '#door', RED)
+        await page.evaluate(() => {
+          const heard: unknown[] = ((window as any).heard = [])
+          for (const type of ['stateMachineCustomEvent', 'stateMachineStateEntered', 'stateMachineBooleanInputValueChange']) document.querySelector('#door')!.addEventListener(type, (event) => heard.push((event as CustomEvent).detail))
+        })
+        // The worker has to hear that somebody listens.
+        await page.waitForTimeout(100)
+        await page.locator('#door').click()
+        await is(page, '#door', GREEN)
+        await expect.poll(() => page.evaluate(() => (window as any).heard)).toEqual(expect.arrayContaining([{ inputName: 'open', oldValue: false, newValue: true }, { state: 'Open' }, { eventName: 'Opened' }]))
+        await page.evaluate(() => document.querySelector<any>('#door')!.player.stateMachineSetInput('open', false))
+        await is(page, '#door', RED)
+        expect(wrong).toEqual([])
+      })
+
+      test('a script opens it, and hears of that', async ({ page }) => {
+        const { wrong } = watch(page)
+        await open(page, 'feeding')
+        await is(page, '#door', RED)
+        await page.getByRole('button').click()
+        await is(page, '#door', GREEN)
+        await expect(page.locator('#line')).toHaveAttribute('title', 'Opened')
+        expect(wrong).toEqual([])
+      })
+
+      test('far below another one, nothing of it is loaded until somebody gets near', async ({ page }) => {
+        const { asked, wrong } = watch(page)
+        await open(page, 'far')
+        await expect.poll(async () => (await kinds(page))[0]![1]).toMatch(/compiled|engine/)
+        await page.waitForTimeout(400)
+        const theirs = () => asked.map((url) => url.split('/').at(-1)!).filter((name) => /rivb|^(acts|canvas)\b|riv\b/.test(name) && !/^gate/.test(name))
+        if (mode === 'build') expect(theirs()).toEqual([])
+        // A script does not have to wait for it.
+        await page.evaluate(() => {
+          const it = document.querySelector<any>('#door')
+          it.addEventListener('stateMachineStateEntered', ({ detail }: CustomEvent) => ((window as any).entered = detail.state))
+          it.player.stateMachineSetInput('open', true)
+        })
+        await page.locator('#door').scrollIntoViewIfNeeded()
+        await expect.poll(async () => (await kinds(page))[1]).toEqual(['door', 'riv'])
+        await is(page, '#door', GREEN)
+        await expect.poll(() => page.evaluate(() => (window as any).entered)).toBe('Open')
+        await page.locator('#door').click()
+        await is(page, '#door', RED)
+        await expect(page.locator('#door>img')).toHaveCSS('visibility', 'hidden')
+        expect(wrong).toEqual([])
+      })
+
+      test('imports of all kinds come one after the other, each with its player', async ({ page }) => {
+        const { wrong } = watch(page)
+        await open(page, 'arrivals')
+        await expect.poll(() => kinds(page)).toEqual([['door', 'riv']])
+        await is(page, '#door', RED)
+        await page.getByRole('button').click()
+        await expect.poll(() => kinds(page)).toEqual([['door', 'riv'], ['line', 'engine'], ['slide', 'css'], ['idle', 'riv']])
+        await page.locator('#door').click()
+        await is(page, '#door', GREEN)
+        expect(wrong).toEqual([])
+      })
+    })
+  }
+
+  test.describe(`${name}, build`, () => {
+    test('an element can go from one kind to the other and back', async ({ page }) => {
+      const { wrong } = watch(page)
+      await page.goto(made(name).build + path(name, 'tenants'))
+      await is(page, '#door', RED)
+      const [line, door] = await page.evaluate(() => ['line', 'door'].map((id) => document.getElementById(id)!.getAttribute('src')!))
+      const show = (src: string) => page.evaluate((src) => document.getElementById('door')!.setAttribute('src', src), src)
+      await show(line!)
+      await expect.poll(async () => close(RED)(await middle(page, '#door'))).toBe(false)
+      await expect.poll(async () => (await kinds(page))[1]).toEqual(['door', 'engine'])
+      await show(door!)
+      await is(page, '#door', RED)
+      await page.locator('#door').click()
+      await is(page, '#door', GREEN)
+      expect(wrong).toEqual([])
+    })
+
+    test('for who wants less motion the picture stays, and nothing is loaded until a script plays it', async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: 'reduce' })
+      const { wasm, wrong } = watch(page)
+      await page.goto(made(name).build + path(name, 'neighbors'))
+      await page.waitForTimeout(500)
+      expect(wasm()).toEqual([])
+      await page.evaluate(() => document.querySelector<any>('#line')!.play())
+      await expect.poll(async () => (await kinds(page))[1]).toEqual(['line', 'compiled'])
+      await page.locator('#door').evaluate((it: any) => it.play())
+      await expect.poll(async () => (await kinds(page))[0]).toEqual(['door', 'riv'])
+      expect(wrong).toEqual([])
+    })
+
+    test('their first picture is there without any script', async ({ browser }) => {
+      const context = await browser.newContext({ javaScriptEnabled: false })
+      const page = await context.newPage()
+      await page.goto(made(name).build + path(name, 'neighbors'))
+      const picture = page.locator('#door>img')
+      expect(await picture.boundingBox()).toEqual(await page.locator('#door').boundingBox())
+      await is(page, '#door', RED)
+      await context.close()
+    })
+
+    test('a page loads what its files need, and none of it where it has none', async ({ page }) => {
+      const wasms = new Map(readdirSync(riv).filter((file) => file.endsWith('.wasm')).map((file) => [readFileSync(new URL(file, riv)).toString('base64'), file]))
+      for (const [which, expected] of Object.entries({ door: ['acts-shapes.wasm'], doorway: ['acts-sheet.wasm'], neighbors: ['acts-shapes.wasm'], slides: [], slide: [], compiled: [] })) {
+        const { asked } = watch(page)
+        await page.goto(made(name).build + path(name, which))
+        await page.waitForTimeout(500)
+        const files = await Promise.all([...new Set(asked)].filter((url) => /\.wasm$/.test(url)).map(async (url) => (await (await page.request.get(url)).body()).toString('base64')))
+        expect(files.flatMap((file) => wasms.get(file) ?? []), which).toEqual(expected)
+        if (!expected.length) expect(asked.filter((url) => /riv/.test(url.split('/').at(-1)!))).toEqual([])
+      }
+    })
+
+    test('the report says what plays them, and why nothing can', async () => {
+      const said = made(name).said.replaceAll('src/pages/_parts/', '')
+      const lines = [...new Set(said.split('\n').filter((line) => /\.riv: /.test(line)).map((line) => line.replace(/^.*?(\w+\.riv)/, '$1')))].sort()
+      // Astro does not build with that one. Another bundler may say so meanwhile.
+      if (name === 'astro' && !lines.some((line) => /^words/.test(line))) lines.push('words.riv: cannot be played: it has text, which Bloddie cannot play yet')
+      expect(lines).toEqual([
+        'door.riv: compiled for the .riv player with its state machine, 0.2 KB -> 0.3 KB, picture 0.2 KB; not CSS: a state machine plays it',
+        'door.riv: compiled for the .riv player with its state machine, 0.2 KB -> 0.3 KB, picture 0.2 KB; not CSS: as asked',
+        'idle.riv: CSS, 0.2 KB -> 0.2 KB in the page, 1 elements, no player',
+        'idle.riv: compiled for the .riv player with its state machine, 0.2 KB -> 0.2 KB, picture 0.2 KB; not CSS: a state machine plays it',
+        'slide.riv: CSS, 0.1 KB -> 0.2 KB in the page, 1 elements, no player',
+        'slide.riv: compiled for raster, 0.1 KB -> 0.2 KB, picture 0.2 KB; not CSS: as asked',
+        'slide.riv: compiled for the .riv player, 0.1 KB -> 0.2 KB, picture 0.2 KB; not CSS: as asked',
+        'words.riv: cannot be played: it has text, which Bloddie cannot play yet',
+      ])
+    })
+
+    test('nothing of theirs is written twice', async () => {
+      const folder = made(name).folder
+      const all = readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter((file) => /\.wasm$/.test(file)).map((file) => readFileSync(join(folder, file)).toString('base64'))
+      expect(new Set(all).size).toBe(all.length)
+    })
+  })
+}

@@ -59,6 +59,10 @@ frameworks (`markup` is in `bloddie/markup`), and why a page can only have one p
 `output.assetModuleFilename`. A page with compiled animations in its HTML and in its scripts loads one script of the player twice, 4.5 KB, as
 these bundlers have no way to share it.
 
+## Rive files
+
+Some `.riv` files play, too. Use them like a Lottie file. [This page](../rive) says which ones play.
+
 ## Hot reload
 
 A page loads again when one of its animations is edited, also if only its HTML has it. With HTML files as entries,

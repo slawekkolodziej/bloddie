@@ -287,7 +287,7 @@ import line from './anim/line.json?bloddie'
     // One of them has to stay a picture, and the console says why.
     await tab.goto(`${url}/both`)
     await expect.poll(async () => (await kinds(tab)).map(([, kind]) => kind).sort()).toEqual([expect.stringMatching(/compiled|engine/), 'nothing'])
-    await expect.poll(() => wrong.join()).toContain('This page has compiled animations and others that need the engine')
+    await expect.poll(() => wrong.join()).toContain('This page has compiled animations and others')
     expect(await tab.evaluate(() => [...document.querySelectorAll<HTMLElement>('bloddie-player>img')].map((it) => it.style.visibility).sort())).toEqual(['', 'hidden'])
   })
 })

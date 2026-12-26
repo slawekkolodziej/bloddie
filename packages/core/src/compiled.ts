@@ -28,7 +28,7 @@ const dist = slashes(fileURLToPath(new URL('../dist/', import.meta.url)))
 export const runtime = (build: string) => ({ page: `${dist}compiled/page.js`, worker: `${dist}compiled/${workerOf(build)}.js`, wasm: `${dist}compiled/${build.replace(/^clock.*/, 'clock')}.wasm` })
 
 /** The same for programs of .riv files: `acts-` or `reel-`, for files with state machines or without, and what draws them. */
-export const rivRuntime = (build: string) => ({ page: `${dist}riv/page.js`, worker: build.endsWith(SHEET) ? `${dist}riv/canvas.js` : /^acts/.test(build) ? `${dist}riv/acts.js` : `${dist}compiled/raster.js`, wasm: `${dist}riv/${build}.wasm` })
+export const rivRuntime = (build: string) => ({ page: `${dist}riv/page.js`, gate: `${dist}riv/gate.js`, worker: build.endsWith(SHEET) ? `${dist}riv/canvas.js` : /^acts/.test(build) ? `${dist}riv/acts.js` : `${dist}compiled/raster.js`, wasm: `${dist}riv/${build}.wasm` })
 /** With everything, for development. */
 export const RIV_FULL = 'acts-all'
 
@@ -40,6 +40,12 @@ export function rivPlayer(all: Riv[], wanted: (string | undefined)[]) {
   const drawn = wanted.every((it) => it === 'canvas') && !notes.some(Boolean)
   const shape = drawn ? SHEET : Object.keys(SHAPES).find((name) => parts.every((part) => SHAPES[name]!.includes(part)))
   return { build: `${all.some(({ acts }) => acts) ? 'acts' : 'reel'}-${shape}`, notes: notes.map((note, i) => note ?? (wanted[i] === 'canvas' && !drawn ? 'another animation needs the rasterizer' : undefined)) }
+}
+
+/** Whether such a player can take a program that it was not chosen for. */
+export function rivPlays(build: string, { acts, program }: Riv) {
+  const [kind, name] = build.split('-') as [string, string]
+  return (!acts || kind === 'acts') && (name === SHEET ? !canvasProblem(program!.facts) : partsOf(program!.facts).every((part) => SHAPES[name]!.includes(part)))
 }
 
 let version: string | undefined
@@ -207,6 +213,8 @@ export function scriptNeeds({ scripts, engine }: Pick<Said, 'scripts' | 'engine'
       for (const [rule, what] of LIVE) {
         for (const { 0: text, index } of it.code.matchAll(rule)) {
           if (what === 'another src' && isAnother(it.code, index, attributes)) continue
+          // Such a file has none, so this is about another animation.
+          if (what === 'a state machine' && attributes.src?.endsWith('.json')) continue
           const whose = /[\w$]*$/.exec(it.code.slice(Math.max(0, index - 100), index))![0]
           return needs(it, `for ${what}`, index - whose.length, whose + text)
         }

@@ -3,7 +3,7 @@ namespace rive
 
 /// The animations that a machine plays, and which places it moves.
 priv fn gather(mut w: Work, f: File, a: Board, m: Machine, mut anims: Vec<u32>) fails { Unfit } {
-    if m.strange != 0 { fail Unfit { reason: "its state machine has something that is not supported yet: ${m.strange}" } }
+    if m.strange != 0 { fail Unfit { reason: lacking([m.strange]) } }
     for l in m.layers.at..m.layers.at + m.layers.len {
         for s in f.layers[l].at..f.layers[l].at + f.layers[l].len {
             let x = f.states[s]
@@ -113,7 +113,7 @@ priv fn index_in(mut all: Vec<u32>, x: u32) -> u32 {
 }
 
 priv fn is_event(f: File, a: Board, node: u32) -> bool { node < a.nodes.len && f.nodes[a.nodes.at + node].type is 128 | 131 | 407 }
-priv fn quiet(f: File, a: Board, node: u32) fails { Unfit } { if f.nodes[a.nodes.at + node].type == 407 { fail Unfit { reason: "it plays a sound" } } }
+priv fn quiet(f: File, a: Board, node: u32) fails { Unfit } { if f.nodes[a.nodes.at + node].type == 407 { fail Unfit { reason: "it plays a sound, which Bloddie cannot do yet" } } }
 
 /// An input that is there and of this type.
 priv fn input_of(f: File, m: Machine, i: u32, type: u32) -> bool { i < m.inputs.len && f.inputs[m.inputs.at + i].type == type }
@@ -145,7 +145,7 @@ priv fn layer(f: File, a: Board, m: Machine, all: Span, anims: Vec<u32>, mut k: 
         }
         for q in x.parts.at..x.parts.at + x.parts.len {
             let part = f.parts[q]
-            if part.input != NONE && !input_of(f, m, part.input, 56) { fail Unfit { reason: "a blend has no input" } }
+            if part.input != NONE && !input_of(f, m, part.input, 56) { fail Unfit { reason: "one of its blend states has no input" } }
             t.add(states.PARTS, [clip_of(anims, part.anim), (part.value).to_bits(), part.input])
         }
         let parts = prog.Span { at: from, len: t.count(states.PARTS) - from }

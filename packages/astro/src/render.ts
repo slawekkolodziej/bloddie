@@ -51,13 +51,14 @@ export function render({ src, ...props }: Record<string, unknown>, { later, onDe
   // One way for all modes: on demand it would be too late to ask for it here.
   if (riv && attributes['state-machine'] !== undefined && attributes['state-machine'] !== asked['state-machine']) throw new AstroError(...add(`&state-machine=${attributes['state-machine'] || 'true'}`))
   if (attributes.render === 'css' && asked.render !== 'css') throw new AstroError(...add('&render=css'))
-  if (onDemand && asksToCompile(attributes) && !asksToCompile(asked)) throw new AstroError(...add(`&render=${attributes.render}`))
+  if (onDemand && !riv && asksToCompile(attributes) && !asksToCompile(asked)) throw new AstroError(...add(`&render=${attributes.render}`))
   // In development the engine plays these, too.
   const compiled = !later && !!engine && !riv && asksToCompile(asked)
   const still = other ? '' : picture(it, attributes)
   const early = !later && engine && !compiled && !riv && 'priority' in attributes ? hurry(new Set([engine, it.src]), new Set(), undefined, isRestful(!!still, attributes)) : ''
   return {
-    attributes: { src: it.src, ...size, ...(asked.still && { still: asked.still }), ...(riv && asked['state-machine'] && { 'state-machine': asked['state-machine'] }), ...(later && asksToCompile(asked) && { render: asked.render }), ...own, ...(later && file && { [FILE]: file }) },
+    // Here nobody can say which player comes first, so this one is only for the other.
+    attributes: { ...(riv && !later ? { 'data-css': '', 'data-rivb': it.src } : { src: it.src }), ...size, ...(asked.still && { still: asked.still }), ...(riv && asked['state-machine'] && { 'state-machine': asked['state-machine'] }), ...(later && asksToCompile(asked) && { render: asked.render }), ...own, ...(later && file && { [FILE]: file }) },
     inside: still, player: riv ? 'riv' : compiled ? 'app' : 'engine', early,
   }
 }

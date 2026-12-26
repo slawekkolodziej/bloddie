@@ -169,7 +169,7 @@ export function choices(options: BloddieOptions, host: () => Host) {
   function tell(file: string, it: Prepared, no: string | undefined, how: string | (() => string) = `engine, ${it.report}`, fonts: FontUse[] = [], strict = false) {
     letters.push(...(no === undefined ? it.fonts : fonts).map((use) => ({ ...use, name: name(file), file, ...(strict && { strict }) })))
     const made = it.elements && `CSS, ${kb(it.before)} -> ${kb(it.elements.size)} in the page, ${it.elements.count} elements, no player${it.images}${textIn(it.fonts)}${it.slots ? FIXED : ''}${it.sounds ? SILENT : ''}`
-    reports.push(() => `${name(file)}: ${no === undefined ? made : `${typeof how === 'string' ? how : how()}; not CSS: ${no}`}`)
+    reports.push(() => `${name(file)}: ${no === undefined ? made : `${typeof how === 'string' ? how : how()}${it.riv?.problem ? '' : `; not CSS: ${no}`}`}`)
   }
 
   function warn(file: string, text: string) {
@@ -268,7 +268,7 @@ export function choices(options: BloddieOptions, host: () => Host) {
     const made = await Promise.all(all.map(async ({ path, machine }) => (await compiled(path, { ...(machine !== undefined && { machine }) })).riv!))
     const some = all.flatMap((it, i) => (made[i]!.program ? [{ ...it, riv: made[i]! }] : []))
     const { build, notes } = rivPlayer(some.map(({ riv }) => riv), some.map(({ render }) => render))
-    notes.forEach((note, i) => note && warn(some[i]!.path, `is not for canvas, and gets the rasterizer: ${note}`))
+    notes.forEach((note, i) => note && warn(some[i]!.path, `cannot use render="canvas", so the rasterizer draws it: ${note}`))
     return (rivApp = full ? RIV_FULL : build)
   }
 

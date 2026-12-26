@@ -258,7 +258,7 @@ export class BloddiePlugin {
     compiler.hooks.done.tap(NAME, (stats) => {
       const once = !compiler.watchMode
       const lines = all.report(once ? 'end' : 'build')
-      if (lines.length) say(['Lottie animations:', ...lines].join('\n  '))
+      if (lines.length) say(['Animations:', ...lines].join('\n  '))
       if (once && !stats.hasErrors()) all.saveAtEnd()
     })
   }

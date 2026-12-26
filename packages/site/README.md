@@ -52,6 +52,8 @@ The drop in it can be pushed, and the key `B` does the same. All it can do is dr
 - Then it bursts, if sound is allowed, or jumps away. From here on `inside.lottie` shows it, in the same place and pose, as it draws it with `strain.ts`, too. On the way out it falls into the gap, and the name goes on with the landing.
 - A finger that scrolls lets it go without a jump. For less motion, nothing of this is there.
 
+`docs/logo` has the name and the drop as still SVGs with the same outlines, and `logo-moves.svg` for the README. They are drawn by hand: change them, too, when `bloddie.ts` changes.
+
 ## Inside the drop
 
 Who holds the drop in the name to the end gets into six `.lottie` files, about 360 KB, next to the 110 KB of the full player. This is a page for a Lottie player, so all that Lottie can do is in there: every picture, every sound, the song, and state machines for what happens.

@@ -3,6 +3,7 @@ import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { build, type InlineConfig } from 'vite'
 import { serve } from '../../core/test/serve.ts'
+import { slide } from '../../rive/test/make.ts'
 import { cases, frameworks } from './apps.ts'
 
 export interface Made {
@@ -19,6 +20,8 @@ export function write(root: string, all: Record<string, string>) {
   mkdirSync(`${root}public`, { recursive: true })
   for (const [name, text] of Object.entries(all)) writeFileSync(root + name, text)
   for (const [name, from] of [['line', 'check'], ['orbit', 'orbit']]) for (const folder of ['', 'public/']) cpSync(new URL(`${from}.json`, files), `${root}${folder}${name}.json`)
+  writeFileSync(`${root}slide.riv`, slide())
+  writeFileSync(`${root}wide.riv`, slide(400))
 }
 
 export async function configOf(name: string, which: string, root: string): Promise<InlineConfig> {

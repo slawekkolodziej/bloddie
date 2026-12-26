@@ -79,6 +79,8 @@ export class BloddiePlayer extends Base {
   static observedAttributes = ['src', 'width', 'height', ...Object.keys(live)]
   /** What plays. `bloddie/riv` puts one here that also knows .riv files. */
   static Player = Player
+  /** Only `bloddie/riv` has it, if it came first: it takes the player for Lottie files. */
+  declare static player?: (one: typeof Player) => void
 
   /** The player behind this element, for `seek()` and the rest. Exists while it is in the document. */
   player: Player | undefined
@@ -195,7 +197,11 @@ export class BloddiePlayer extends Base {
   }
 }
 
-if (globalThis.customElements && !customElements.get('bloddie-player')) customElements.define('bloddie-player', BloddiePlayer)
+const registry = globalThis.customElements
+const known = registry?.get('bloddie-player') as typeof BloddiePlayer | undefined
+// That of `bloddie/riv` waits for this one.
+if (known) known.player?.(Player)
+else registry?.define('bloddie-player', BloddiePlayer)
 
 declare global {
   interface HTMLElementTagNameMap {
