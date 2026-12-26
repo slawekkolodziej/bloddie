@@ -38,10 +38,13 @@ export const TEMPO = { awake: 75, asleep: 133 }
  * The song never jumps on a beat but so many frames before one, where no sound begins. So what comes then is planned in time.
  */
 export const UPBEAT = 16
-/** Before the night there is silence anyway, so there it is more, for machines that are busy. */
-export const HUSH = 40
-/** The speeds of the song on its way to sleep, one after the other, like a record that is stopped. */
-export const SLOWER = Array.from({ length: 12 }, (_, i) => Math.round((1 - (i + 0.5) / 12) * 1000) / 1000)
+/**
+ * On its way to sleep the song is a record that somebody stops: from full speed to none in `STOP` frames, evenly. How far it
+ * has come after so many of them, in frames from the beat that comes next, and after how many it has come so far.
+ */
+export const STOP = 300
+export const slowed = (t: number) => Math.min(t, STOP) - Math.min(t, STOP) ** 2 / (2 * STOP) - UPBEAT
+export const slowedAt = (far: number) => (far + UPBEAT > STOP / 2 ? Infinity : STOP * (1 - Math.sqrt(1 - (2 * (far + UPBEAT)) / STOP)))
 
 /** What one of the four plays, in frames of 1/60 s: 48 notes, each with a moment before it, and so far apart that nobody plans the next. */
 export const NOTE = 480, EARLY = 14

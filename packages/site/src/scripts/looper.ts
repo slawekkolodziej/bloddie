@@ -3,7 +3,7 @@
  * and tells that one again when the song gets there. It plays nothing itself. Where the song is it sees in the frames
  * that the vessel shows, so it also follows when that slows down.
  */
-import { CALM, EARLY, FAINT, HUSH, LOUD, noteOf, SLOWER, TEMPO, TOUCH } from '../../animations/inside-times.ts'
+import { CALM, EARLY, FAINT, LOUD, noteOf, slowed, slowedAt, STOP, TEMPO, TOUCH, UPBEAT } from '../../animations/inside-times.ts'
 import type { Player } from 'bloddie'
 
 /** Beats that it lasts, and places in a beat. */
@@ -23,18 +23,21 @@ const LOOKS = 60
 interface One { player: Player; turn: number; /** When it sounded last. */ last: number }
 interface Tap { who: number; place: number; turn: number; /** The beat for which it was last told to play. */ told: number }
 
+/** A part of the song: how many frames of it have gone by at a beat, and the other way around. */
+interface Part { from: number; night: boolean; frames(beat: number): number; beat(frames: number): number }
+const evenly = (from: number, first: number, tempo: number, night = false): Part => ({ from, night, frames: (beat) => (beat - first) * tempo, beat: (frames) => first + frames / tempo })
+
 export class Looper {
   #taps: Tap[] = []
   #all: One[]
   #vessel: Player
-  #awake = 0
-  #asleep = 0
-  /** Where the song was when somebody looked last, in beats, -1 while there is none, and how many go by in a millisecond. */
+  /** From the last one to the first, and which of them slows down. */
+  #parts: Part[]
+  #slowing: Part
+  /** Where the song was when somebody looked last, and in beats, -1 while there is none. */
+  #part: Part | undefined
   #beat = -1
-  #pace = 0
-  #slower = 1
-  #night = false
-  /** When its beginning was, as each look has it: they come late, never early. */
+  /** When that part began, as each look has it: they come late, never early. */
   #began: number[] = []
   count = 0
   changed = (_: number) => {}
@@ -42,33 +45,41 @@ export class Looper {
   constructor(vessel: Player, four: Player[]) {
     this.#vessel = vessel
     this.#all = four.map((player) => ({ player, turn: 0, last: -Infinity }))
-    for (const { name, start } of vessel.info!.markers) if (name === 'awake') this.#awake = start; else if (name === 'asleep') this.#asleep = start
+    const from = Object.fromEntries(vessel.info!.markers.map(({ name, start }) => [name, start])) as Record<'awake' | 'slowing' | 'asleep' | 'dawn', number>, { awake, asleep } = TEMPO
+    this.#slowing = { from: from.slowing, night: false, frames: (beat) => slowedAt((beat - this.#bend) * awake), beat: (frames) => this.#bend + slowed(frames) / awake }
+    this.#parts = [
+      // One beat before a phrase, and that four times, for each beat of a bar in which one can wake up.
+      ...[3, 2, 1, 0].map((i) => evenly(from.dawn + i * awake - UPBEAT, PASS - 1 - UPBEAT / awake, awake)),
+      evenly(from.asleep, 0, asleep, true),
+      this.#slowing,
+      evenly(from.awake, 0, awake),
+    ]
     vessel.on('frame', (frame) => this.#follow(frame))
-    vessel.on('stateMachineStateEntered', ({ state }) => {
-      const slower = state.startsWith('slower') ? SLOWER[Number(state.slice(6))]! : 1
-      if (slower !== this.#slower) this.#began = []
-      this.#slower = slower
-    })
   }
 
   get size() { return this.#taps.length }
   clear() { this.#taps = []; this.changed(0) }
 
-  /** Where the song is at a time. */
-  #at(time: number) { return (time - Math.min(...this.#began)) * this.#pace }
+  /** The beat after which it slows down. */
+  #bend = 0
+  get #night() { return !!this.#part?.night }
+  /** Where the song is at a time, and when it is at a beat, in milliseconds. */
+  #at(time: number) { return this.#part!.beat(((time - Math.min(...this.#began)) * 120) / 1000) }
+  #when(beat: number) { return Math.min(...this.#began) + (this.#part!.frames(beat) * 1000) / 120 }
   #follow(frame: number) {
-    const now = performance.now(), night = frame >= this.#asleep, last = this.#beat
-    // It is on its way to a beat from somewhere else.
-    if (frame < this.#awake || (!night && frame >= this.#asleep - HUSH)) return
-    const beat = night ? (frame - this.#asleep) / TEMPO.asleep : (frame - this.#awake) / TEMPO.awake
-    this.#pace = (0.12 * this.#slower) / (night ? TEMPO.asleep : TEMPO.awake)
-    const jumped = last < 0 || night !== this.#night || beat < last || beat > last + 1
-    if (jumped) this.#began = []
-    this.#began.push(now - beat / this.#pace)
+    const now = performance.now(), last = this.#beat, part = this.#parts.find(({ from }) => frame >= from)
+    // There is no song yet, or no more until the night begins.
+    if (!part || (part === this.#slowing && frame >= part.from + STOP)) return
+    const other = part !== this.#part
+    if (other && part === this.#slowing) this.#bend = Math.round(last / 4) * 4
+    const beat = part.beat(frame - part.from), jumped = beat < last || beat > last + 1
+    if (other || jumped) this.#began = []
+    this.#part = part
+    this.#began.push(now - ((frame - part.from) * 1000) / 120)
     if (this.#began.length > LOOKS) this.#began.shift()
     this.#beat = beat
-    this.#night = night
-    if (Math.floor(beat) !== Math.floor(last)) for (const { player } of this.#all) player.stateMachineFireEvent('beat')
+    // It goes on a moment before a beat, which would be two.
+    if (!jumped && Math.floor(beat) !== Math.floor(last)) for (const { player } of this.#all) player.stateMachineFireEvent('beat')
     if (jumped) for (const tap of this.#taps) tap.told = -1
     if (jumped || this.#bar(beat) !== this.#bar(last)) this.#all.forEach((_, who) => this.#prepare(who))
     this.#remind(now)
@@ -88,7 +99,7 @@ export class Looper {
     for (const tap of this.#taps) {
       const place = from + ((((tap.place - from) % PLACES) + PLACES) % PLACES), beat = place / GRID
       if (Math.abs(tap.told - beat) < 0.01) continue
-      const wait = (beat - here) / this.#pace
+      const wait = this.#when(beat) - now
       if (wait <= Math.min(MOST, Math.max(LEAST, now + wait - this.#all[tap.who]!.last - RINGS))) this.#play(tap, beat, wait, now)
     }
   }
@@ -108,14 +119,13 @@ export class Looper {
     this.#vessel.stateMachineSetInput('taps', ++this.count)
     one.last = time
     if (this.#beat < 0) return this.#prepare(who)
-    const heard = this.#at(time)
-    const place = this.#night ? Math.ceil((heard - LATE * this.#pace) * GRID) : Math.round(heard * GRID)
+    const place = this.#night ? Math.ceil(this.#at(time - LATE) * GRID) : Math.round(this.#at(time) * GRID)
     const tap: Tap = { who, place: ((place % PLACES) + PLACES) % PLACES, turn, told: place / GRID }
     // One of a kind in each place, so that it can never become a mush.
     this.#taps = [...this.#taps.filter((it) => it.who !== who || it.place !== tap.place), tap]
     if (this.#night) {
       // Until now it was only touched. If its place is still to come, it is reminded of it like of all others.
-      const now = performance.now(), wait = (place / GRID - this.#at(now)) / this.#pace
+      const now = performance.now(), wait = this.#when(place / GRID) - now
       if (wait > LEAST) tap.told = -1
       else this.#play(tap, place / GRID, Math.max(0, wait), now)
     }

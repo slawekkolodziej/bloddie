@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { expect, test as base, type Page } from '@playwright/test'
 import { listen } from '../../player/test/chirp.ts'
+import { slowedAt, TEMPO } from '../animations/inside-times.ts'
 import { AGAIN, GONE, HIGH, HIGHEST, HIT, HOLD, IDLE, JUMP } from '../animations/mark-times.ts'
 import { pads } from '../animations/vessel-score.ts'
 import { serve } from '../scripts/serve.ts'
@@ -246,16 +247,19 @@ test('what somebody taps comes back in every loop and in time, awake, on the way
   await been('night 0')
   await page.waitForTimeout(10_000)
   for (let i = 0; i < 8; i++) { await page.keyboard.press('4'); await page.waitForTimeout(300) }
-  await been('morning')
-  await page.waitForTimeout(6000)
+  await page.waitForFunction(() => ((window as any).seen as string[]).some((state) => state.startsWith('morning')), null, { timeout: 60_000 })
+  await page.waitForTimeout(7000)
 
-  const given = (await page.evaluate(() => (window as any).given as { file: number; from: number; at: number; until: number }[])).filter(({ at, until, from }) => until > at + 0.002 && from < 0.04)
+  const told = await page.evaluate(() => (window as any).given as { file: number; from: number; at: number; until: number }[])
+  const given = told.filter(({ at, until, from }) => until > at + 0.002 && from < 0.04)
   const times = (file: string, sound: string) => { const bytes = bytesOf(file, sound); return given.filter((it) => it.file === bytes).map((it) => it.at).sort((a, b) => a - b) }
-  // The bass plays all eighths of the day, and the music box every beat of the night.
+  // The bass plays all eighths of the day, and the music box every beat of the night. In between there is a record that stops.
   const bass = times('vessel', 'bass'), box = times('vessel', 'box'), dusk = box[0]!, dawn = box.at(-1)! + 1
   const parts = (list: number[], count: number, most: number) => list.flatMap((at, i) => (list[i + 1]! - at < most ? Array.from({ length: count }, (_, k) => at + ((list[i + 1]! - at) * k) / count) : [at]))
-  const grid = [...parts(bass, 2, 2), ...parts(box, 4, 1.3)]
-  const stops = bass.filter((at) => at < dusk).at(-1)!, slow = dusk - 3.6
+  // It goes on from its middle. In front it has the silence of all MP3s and two frames.
+  const record = told.find((it) => it.file === bytesOf('vessel', 'stop'))!, slow = record.at - record.from + 1105 / 32_000 + 2 / 120
+  const slowing = Array.from({ length: 8 }, (_, i) => slow + slowedAt((i / 4) * TEMPO.awake) / 120).filter(Number.isFinite), stops = slowing.at(-1)! + 0.1
+  const grid = [...parts(bass, 2, 2), ...slowing, ...parts(box, 4, 1.3)]
   const off: Record<string, number[]> = { day: [], falling: [], night: [], morning: [] }
   for (const who of ['red', 'white', 'germ'] as const) {
     // The bass begins when the loop comes around for the first time, so what is before that was by hand.
@@ -275,4 +279,35 @@ test('what somebody taps comes back in every loop and in time, awake, on the way
   const middle = Object.values(off).flat().sort((a, b) => a - b)
   expect(middle[middle.length >> 1], JSON.stringify(off)).toBeLessThan(0.04)
   for (const [when, list] of Object.entries(off)) expect(Math.min(...list), `${when}: ${list}`).toBeLessThan(0.08)
+})
+
+test('on the way to sleep and back the picture never stands still and never jumps', async ({ page }) => {
+  test.setTimeout(90_000)
+  await page.goto('/inside')
+  await page.waitForFunction(() => document.querySelector<HTMLElementTagNameMap['bloddie-player']>('#vessel')!.player?.info)
+  const { way, day, seams } = await page.evaluate(async () => {
+    const it = document.querySelector('#vessel') as HTMLElementTagNameMap['bloddie-player'], player = it.player!, canvas = (it.shadowRoot ?? it).querySelector('canvas')!
+    const parts = Object.fromEntries(player.info!.markers.map(({ name, start, duration }) => [name, { start, end: start + duration }]))
+    player.stateMachineStop(); player.setSegment(null); player.pause()
+    const W = 80, H = 50, small = Object.assign(document.createElement('canvas'), { width: W, height: H }).getContext('2d', { willReadFrequently: true })!
+    const refresh = () => new Promise(requestAnimationFrame)
+    const at = async (frame: number) => {
+      player.seek(frame)
+      for (let i = 0; i < 4; i++) await refresh()
+      small.clearRect(0, 0, W, H); small.drawImage(canvas, 0, 0, W, H)
+      return small.getImageData(0, 0, W, H).data
+    }
+    const between = (a: Uint8ClampedArray, b: Uint8ClampedArray) => { let sum = 0; for (let i = 0; i < a.length; i += 4) sum += Math.abs(a[i]! - b[i]!); return sum / (W * H) }
+    /** How much moves in each thirtieth of a second. */
+    const moves = async (from: number, to: number) => { const all: number[] = []; let last = await at(from); for (let t = from + 4; t <= to; t += 4) { const next = await at(t); all.push(between(last, next)); last = next }; return all }
+    await at(parts['phrase 1']!.start)
+    const day = await moves(parts['phrase 1']!.start, parts['phrase 1']!.start + 75), way = await moves(parts.slowing!.start, parts['night 1']!.end)
+    const seams: Record<string, number> = {}
+    for (const [a, b] of [['phrase 1', 'slowing'], ['slowing', 'night 0'], ['night 4', 'morning 0'], ['night 7', 'morning 3'], ['morning 0', 'phrase 1'], ['morning 3', 'phrase 8']] as const) seams[`${a}, ${b}`] = between(await at(parts[a]!.end - 1), await at(parts[b]!.start))
+    return { way, day, seams }
+  })
+  const list = way.map((it) => it.toFixed(1)).join(' '), most = Math.max(...day)
+  expect(Math.min(...way), list).toBeGreaterThan(0.4)
+  expect(Math.max(...way), list).toBeLessThan(most * 1.2)
+  for (const [where, it] of Object.entries(seams)) expect(it, where).toBeLessThan(most / 2)
 })

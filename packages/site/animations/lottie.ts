@@ -163,7 +163,7 @@ export function hatch(d: string, { light = [-14, -14] as Point, gap = 8, angle =
 
 // Drawings
 
-interface Look { fill?: string | Key<string>[]; stroke?: string; width?: number; cap?: 'round' | 'butt'; trim?: { from?: Moving; to?: Moving; shift?: Moving }; alpha?: number }
+interface Look { fill?: string | Key<string>[]; stroke?: string | Key<string>[]; width?: number; cap?: 'round' | 'butt'; trim?: { from?: Moving; to?: Moving; shift?: Moving }; alpha?: number }
 /** `at` with `x` and `y` moves both on their own, as a throw does. */
 interface Place { at?: Moving | { x: Moving; y: Moving }; pivot?: Point; turn?: Moving; size?: Moving; fade?: Moving; slots?: { at?: string; size?: string } }
 export type Drawing = Record<string, unknown>
@@ -176,9 +176,10 @@ export function draw(d: string | Key<string>[], look: Look, place: Place = {}): 
   const shapes = typeof d === 'string'
     ? outlines(d).map((line) => ({ ty: 'sh', ks: { a: 0, k: written(line) } }))
     : outlines(d[0]![1]).map((_, n) => ({ ty: 'sh', ks: keyed(d, (path) => [written(outlines(path)[n]!)]) }))
+  const colored = (it: string | Key<string>[]) => (typeof it === 'string' ? { a: 0, k: color(it) } : keyed(it, color))
   const paint = look.fill
-    ? { ty: 'fl', c: typeof look.fill === 'string' ? { a: 0, k: color(look.fill) } : keyed(look.fill, color), o: { a: 0, k: look.alpha ?? 100 }, r: 1 }
-    : { ty: 'st', c: { a: 0, k: color(look.stroke!) }, o: { a: 0, k: look.alpha ?? 100 }, w: { a: 0, k: look.width ?? 3 }, lc: look.cap === 'butt' ? 1 : 2, lj: 2 }
+    ? { ty: 'fl', c: colored(look.fill), o: { a: 0, k: look.alpha ?? 100 }, r: 1 }
+    : { ty: 'st', c: colored(look.stroke!), o: { a: 0, k: look.alpha ?? 100 }, w: { a: 0, k: look.width ?? 3 }, lc: look.cap === 'butt' ? 1 : 2, lj: 2 }
   const trim = look.trim && { ty: 'tm', s: property(look.trim.from ?? 0), e: property(look.trim.to ?? 100), o: property(look.trim.shift ?? 0), m: 1 }
   return { ty: 'gr', it: [...shapes, ...(trim ? [trim] : []), paint, { ty: 'tr', ...transform(place) }] }
 }

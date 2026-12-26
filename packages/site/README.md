@@ -50,10 +50,10 @@ The drop in it can be pushed, and the key `B` does the same. All it can do is dr
 
 ## Inside the drop
 
-Who holds the drop in the name to the end gets into six `.lottie` files, about 340 KB, next to the 110 KB of the full player. This is a page for a Lottie player, so all that Lottie can do is in there: every picture, every sound, the song, and state machines for what happens.
+Who holds the drop in the name to the end gets into six `.lottie` files, about 360 KB, next to the 110 KB of the full player. This is a page for a Lottie player, so all that Lottie can do is in there: every picture, every sound, the song, and state machines for what happens.
 
 - `inside.lottie` is in front: the drop that bursts, and the way back. `inside-way.ts` has where that is, by slots, since only the page knows where its name is. Holding is in it for its sound, and for who opens `inside.html` alone.
-- `vessel.lottie` is behind: the vessel, and the song that gives the beat (`vessel-score.ts`). They fall asleep when nobody has tapped for two phrases, 20 to 40 seconds. That is one file at another speed, so the picture slows down with the sound. The eighth tap wakes them, on the next beat.
+- `vessel.lottie` is behind: the vessel, and the song that gives the beat (`vessel-score.ts`). They fall asleep when nobody has tapped for two phrases, 20 to 40 seconds. That is a part of the file in which picture and sound slow down evenly, like a record that somebody stops (`slowed`). The eighth tap wakes them, on the next beat.
 - `red.lottie`, `white.lottie`, `germ.lottie` and `drop.lottie` are the four in it (`residents.ts`). Each has a canvas, a machine and a sound of its own, so all of them can be tapped at once. A tap plays a note that fits the chord of the bar.
 
 What is not Lottie, and why:
@@ -64,7 +64,8 @@ What is not Lottie, and why:
 `vessel-sound.ts` and `inside-sound.ts` make all sounds from sines, saws and noise, and `ffmpeg` with `libmp3lame` packs them. Things that are easy to break:
 
 - The player reads 4096 notes of a file and leaves out the rest. The song has nearly as many, and `vessel.ts` stops when there are more.
-- The song never jumps on a beat, but a moment before one in which nothing begins (`UPBEAT`, `HUSH`). So what comes then is on time.
+- The song never jumps on a beat, but a moment before one in which nothing begins (`UPBEAT`). So what comes then is on time. A sound that has to go on across that begins before it (`BEFORE`).
+- Falling asleep is drawn, not a state with a lower speed. A machine can only change the speed in steps, which looks like stutter.
 - The notes of one of the four are 8 seconds apart, as the player plans that far ahead and would plan the next one, too.
 - It makes no sound before somebody has clicked, typed or tapped, stops when one leaves, and is not there for who asked for less motion.
 

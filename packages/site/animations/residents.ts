@@ -157,7 +157,7 @@ export const machine = write([
   // They stay on their last frame until there is another beat.
   ...(['left', 'right', 'blink', 'breathe'] as const).map((name) => state(name, name, [])),
   state('doze', 'doze', [go('lie', over)], { entryActions: [set('busy', true), set('night', true)] }),
-  crossing('up', 'stand', [set('busy', false), set('night', false)], go('nod')),
+  crossing('up', 'stand', [set('night', false)], go('stand')),
   state('leave', 'leave', [], { entryActions: [set('here', false)] }),
   crossing('tapped', 'stand', [tell('tapped'), set('note', '$next'), set('early', 0)], go('struck')),
   crossing('struck', 'stand', [set('busy', true), set('frame', '$note'), { type: 'Multiply', inputName: 'frame', value: NOTE }, add('frame', NOTES + EARLY), { type: 'Decrement', inputName: 'frame', value: '$early' }], go('play')),

@@ -80,4 +80,22 @@ export const samples: Record<string, [kbps: number, make: () => Float32Array | F
   'pad-germ': [48, () => room((() => { const a = sine(), b = sine(), f = hz(76); return make(0.42, (t) => { const p = f * (t < 0.07 ? 0.55 + 0.45 * Math.sin((t / 0.07) * Math.PI / 2) : 1 + 0.03 * Math.sin(TAU * 17 * t)); return (a(p + 40 * b(p * 0.5)) + 0.25 * b(p * 2)) * Math.min(1, t / 0.002) * (t < 0.1 ? 1 : 2 ** (-(t - 0.1) / 0.05)) }) })(), { wet: 0.35, dark: 0.3, half: 0.22, long: 0.75 })[0]],
   'pad-drop': [48, () => room((() => { const a = sine(), b = sine(), c = sine(), f = hz(76); return make(0.8, (t) => { const p = f * (1 - 0.22 * 2 ** (-t / 0.012)); return a(p) * hit(0.002, 0.12)(t) + 0.22 * b(p * 3.98) * hit(0.001, 0.12 * 0.25)(t) + 0.12 * c(p * 2) * hit(0.002, 0.12 * 0.6)(t) }) })(), { wet: 0.35, dark: 0.3, half: 0.3, long: 1 })[0]],
 }
+/**
+ * Several of them as one, `beat` frames of 1/`fps` s to a beat, whose time goes as `time` says: after so many frames, where. That
+ * is a record, so what goes slower is lower. Also says how loud that is, as all samples are made equally loud.
+ */
+export function record(notes: [beat: number, sample: string, gain: number, semitones: number][], frames: number, beat: number, fps: number, time: (frame: number) => number) {
+  const channels = [0, 1].map(() => new Float32Array(Math.round((frames / fps) * RATE)))
+  for (const [at, name, gain, high] of notes) {
+    const from = sample(name).channels, rate = 2 ** (high / 12)
+    channels.forEach((out, c) => {
+      const x = from[c] ?? from[0]!
+      for (let i = 0; i < out.length; i++) {
+        const place = ((time((i / RATE) * fps) - at * beat) / fps) * rate * RATE, k = Math.floor(place)
+        if (k >= 0 && k < x.length - 1) out[i]! += (x[k]! + (x[k + 1]! - x[k]!) * (place - k)) * gain
+      }
+    })
+  }
+  return { channels, loud: Math.max(...channels.map((x) => x.reduce((most, y) => Math.max(most, Math.abs(y)), 0))) / 0.9 }
+}
 export const sample = (name: string) => { const [kbps, make] = samples[name]!, it = make(); return { kbps, channels: finish(Array.isArray(it) ? it : [it]) } }
