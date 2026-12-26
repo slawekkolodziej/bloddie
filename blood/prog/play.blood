@@ -41,7 +41,7 @@ priv fn value_at(p: Program, h: Channel, t: f32) -> u32 {
     // The last key that is not after `t`.
     while hi - lo > 1 { let mid = (lo + hi) / 2; if p.keys[mid].t <= t { lo = mid } else { hi = mid } }
     let a = p.keys[lo]
-    if lo + 1 == end || a.t == t || a.ease == 0 { return a.value }
+    if lo + 1 == end || a.t == t || a.ease == 0 || h.mix > 1 { return a.value }
     let b = p.keys[lo + 1]
     let x = (t - a.t) / (b.t - a.t)
     if a.ease > 1 {

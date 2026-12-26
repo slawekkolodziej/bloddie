@@ -109,7 +109,10 @@ priv fn places(mut w: Work, f: File, a: Board) {
             let (x, y) = (reg(mut w, f, i, BOARD_X), reg(mut w, f, i, BOARD_Y))
             let (wide, high) = (reg(mut w, f, i, BOARD_W), reg(mut w, f, i, BOARD_H))
             let (dx, dy) = (w.b.math(prog.MUL, x, wide), w.b.math(prog.MUL, y, high))
-            w.mats[at] = if w.b.is_fixed(dx) && w.b.is_fixed(dy) && w.b.first(dx) == 0.0 && w.b.first(dy) == 0.0 { w.identity } else { w.b.place(w.identity, dx, dy, w.zero, w.one, w.one) }
+let (turn, sx, sy) = (reg(mut w, f, i, TURN), reg(mut w, f, i, SCALE_X), reg(mut w, f, i, SCALE_Y))
+            let all = w.b.place(w.identity, dx, dy, turn, sx, sy)
+            // The compiler wants to know what a place is made of, but not that it is nothing.
+            w.mats[at] = if w.b.first_mat(all) == geom.IDENTITY && w.b.is_still(all) { w.identity } else { all }
             w.fades[at] = reg(mut w, f, i, OPACITY)
             w.there[at] = w.one
             continue
@@ -218,7 +221,7 @@ priv fn parts_of(mut w: Work, f: File, s: u32, clockwise: bool, space: u32, mut 
     }
     all.sort()
     for i in all {
-        if set_in(w, f, i, PATH_FLAGS) & 1 != 0 && f.nodes[i].class != .Points { continue }
+        if set_in(w, f, i, PATH_FLAGS) & 1 != 0 { continue }
         let skinned = child(f, i, .Skin) != NONE
         let mat = if space == NONE { if skinned { w.identity } else { w.mats[i - w.first] } } else if skinned { let m = w.mats[s - w.first]; w.b.back(m) } else { within(mut w, f, i, s) }
         let hole = set_in(w, f, i, HOLE) != 0
