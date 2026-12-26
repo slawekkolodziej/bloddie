@@ -30,8 +30,8 @@ export const SHUT = 34, GONE = 43, SMALL = 88
 /** The castle: a beat awake and one asleep, in frames of 1/120 s. That is 96 and 54 a minute. */
 export const TEMPO = { awake: 75, asleep: 133 }
 
-/** What one of the four plays, in frames of 1/60 s: 48 notes, each with a moment before it. */
-export const NOTE = 60, EARLY = 8
+/** What one of the four plays, in frames of 1/60 s: 48 notes, each with a moment before it, and so far apart that nobody plans the next. */
+export const NOTE = 480, EARLY = 8
 /** How they can play a note, and for each of these there are three to each of the four chords. */
 export const LOUD = 0, CALM = 1, FAINT = 2, TOUCH = 3, TURNS = 3
 export const noteOf = (how: number, chord: number, turn: number) => (how * 4 + chord) * TURNS + (turn % TURNS)

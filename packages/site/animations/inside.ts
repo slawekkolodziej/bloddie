@@ -41,7 +41,7 @@ const grown: Layer[] = [
   layer('cheeks', { in: 'held', at: [2, 24], size: [[0, 0, 'hold'], [84, 0, ease.out], [104, 100, ease.soft], [212, [122, 100], 'hold'], [B, 0]] }, draw('M-9 0C-5 4 5 4 9 0', { stroke: INK, width: 4 }), draw('M-15 -5C-19 -1 -19 4 -15 8M15 -5C19 -1 19 4 15 8', { stroke: DARK, width: 3 })),
 ]
 const iris: Layer[] = [
-  layer('iris', { at: [C, C], fade: [[0, 0, 'hold'], [B + 25, 100, 'hold'], [B + 86, 0, 'hold'], [L, 100, 'hold'], [L + SHUT, 0, 'hold']] },
+  layer('iris', { at: [C, C], fade: [[0, 0, 'hold'], [B + 25, 100, 'hold'], [B + 25, 0, 'hold'], [L, 100, 'hold'], [L + SHUT, 0, 'hold']] },
     draw(opens.map(([t, r, a, by]): Key<string> => [t, holeAt(r, a), by]), { fill: RED }), draw(opens.map(([t, r, a, by]): Key<string> => [t, edgeAt(r, a), by]), { stroke: DARK, width: 22 })),
 ]
 const spray = Array.from({ length: 18 }, (_, i) => {
@@ -50,7 +50,7 @@ const spray = Array.from({ length: 18 }, (_, i) => {
 })
 
 /** What is on the page behind it. */
-const dusk: Key[] = [[0, 0, 'hold'], [A, 0, ease.soft], [A + 84, 90, 'hold'], [B + 86, 0, 'hold'], [L + SHUT - 1, 90, 'hold'], [L + SMALL - 24, 90, ease.soft], [L + SMALL + 22, 0]]
+const dusk: Key[] = [[0, 0, 'hold'], [A, 0, ease.soft], [A + 84, 90, 'hold'], [B + 25, 0, 'hold'], [L + SHUT - 1, 90, 'hold'], [L + SMALL - 24, 90, ease.soft], [L + SMALL + 22, 0]]
 const sounds: Voice[] = (['charge', 'burst', 'leave'] as const).map((file) => ({ file, from: from[file], to: to[file], notes: [[from[file], to[file], 1, 0.8]] }))
 export const inside = scene('inside', [SIZE, SIZE], END, [
   layer('dusk', { fade: dusk }, draw(`M0 0H${SIZE}V${SIZE}H0Z`, { fill: INK })),

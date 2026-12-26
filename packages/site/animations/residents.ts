@@ -133,8 +133,8 @@ export const resident = (who: Who) => {
   for (let how = LOUD; how <= TOUCH; how++) for (let chord = 0; chord < 4; chord++) for (let turn = 0; turn < TURNS; turn++) {
     const first = NOTES + noteOf(how, chord, turn) * NOTE, on = first + EARLY, rate = 2 ** (notes[chord]![turn]! / 12)
     const part = how === LOUD ? 'hit' : how === TOUCH ? 'peek' : 'stir'
-    time.push([first, how === LOUD ? at.left + 35 : at.breathe + 65, 'hold'], [on, at[part], ease.linear], [first + NOTE - 0.01, at[part] + parts[part] - 0.01, 'hold'])
-    played.push([on, first + NOTE, rate, gain * LOUDNESS[how]!])
+    time.push([first, how === LOUD ? at.left + 35 : at.breathe + 65, 'hold'], [on, at[part], ease.linear], [on + parts[part] - 0.01, at[part] + parts[part] - 0.01, 'hold'])
+    played.push([on, on + 60, rate, gain * LOUDNESS[how]!])
   }
   return scene(who, [BOX, BOX], END, [layer('act', { shows: { asset: act, time } })], {
     // Until it arrives there is nothing of it.
