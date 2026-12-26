@@ -37,7 +37,7 @@ export function writtenFor({ auto, settled = [] }: Said, building = true) {
 export function autos({ render, name, get, open, letter }: Tools) {
   /** What tags on a page with such an import need. */
   let against: string | undefined
-  let decided: { why?: string; /** Whose reason that is, if it is one of the files. */ who?: string; made: Map<string, Compiled> } | undefined
+  let decided: { why?: string; /** Whether the app itself says so. */ sure?: boolean; /** Whose reason that is, if it is one of the files. */ who?: string; made: Map<string, Compiled> } | undefined
   const keyOf = ({ path, colors }: Pick<Auto, 'path' | 'colors'>) => `${path}\n${colors.theme ?? ''}`
 
   /** Why the engine has to play a file, by what is in it and what the app does. */
@@ -69,9 +69,11 @@ export function autos({ render, name, get, open, letter }: Tools) {
       const all = [...new Map(mine.flatMap(({ auto }) => auto).map((it) => [keyOf(it), it])).values()]
       const made: typeof decided & {} = (decided = { made: new Map() })
       // While somebody works on a site it only matters that all have the same player.
-      const why = building || saids.some(({ compiled }) => compiled.length) ? (against ?? mine.map(appNeeds).find(Boolean)) : LATER
+      const need = against ?? mine.map(appNeeds).find(Boolean)
+      made.sure = !!need
+      const why = building || saids.some(({ compiled }) => compiled.length) ? need : LATER
       if (why) return !(made.why = why)
-      const both: Said = { scripts: [...new Set(mine.flatMap(({ scripts }) => scripts))], element: false, engine: [], compiled: [], auto: [] }
+      const both: Said = { scripts: [...new Set(mine.flatMap(({ scripts }) => scripts))], element: false, engine: [], compiled: [], auto: [], rivs: [] }
       const files = await Promise.all(all.map(({ path, colors }) => open(path, colors)))
       for (const [i, it] of all.entries()) {
         made.made.set(keyOf(it), files[i]!)
@@ -83,6 +85,8 @@ export function autos({ render, name, get, open, letter }: Tools) {
       return !made.why
     },
     decided: () => !!decided,
+    /** In development: whether a build would take the engine for what the app does. */
+    sure: () => !!decided?.sure,
     /** Why the engine plays them, once that is decided. */
     why: () => decided?.why,
     /** The same scripts with the answer in place of the question. */
@@ -92,11 +96,11 @@ export function autos({ render, name, get, open, letter }: Tools) {
       if (why) return { ...said, auto: [], settled: said.auto, element: true, engine: [...said.engine, ...said.auto.map(({ who }) => `${who}, which needs the engine: ${why}`)] }
       return { ...said, auto: [], settled: said.auto, compiled: [...said.compiled, ...said.auto.map(({ path, colors, who }) => ({ path, colors, who, backend: render as Backend }))] }
     },
-    /** The same for a page in development, which has the engine for them unless it has compiled files, too. */
+    /** The same for a page in development, which has the engine for them if it brings that itself, or until some page has compiled files. */
     settledHere(said: Said): Said {
       const { compiled, auto } = said
       if (compiled.length && auto.length) this.mix()
-      if (this.mixed) return { ...said, auto: [], settled: auto, compiled: [...compiled, ...auto.map((it) => ({ ...it, backend: render as Backend }))] }
+      if (this.mixed && !said.engine.length) return { ...said, auto: [], settled: auto, compiled: [...compiled, ...auto.map((it) => ({ ...it, backend: render as Backend }))] }
       return { ...said, auto: [], settled: auto, element: said.element || auto.length > 0, engine: [...said.engine, ...auto.map(({ who }) => who)] }
     },
     /** Whether they play compiled, but this one was not among them. */

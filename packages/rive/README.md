@@ -1,0 +1,81 @@
+# Rive files
+
+Bloddie also plays `.riv` files, the format of the [Rive](https://rive.app) editor. It can't play all of them yet: about one in three works today. The build tells you if yours does.
+
+## With a plugin
+
+Use a `.riv` file like a Lottie file. You need no other setup:
+
+```html
+<bloddie-player src="./toggle.riv" autoplay loop></bloddie-player>
+```
+
+This works with [Vite](../vite), [Rspack, Rsbuild and webpack](../rspack). In [Astro](../astro), import the file:
+
+```astro
+---
+import Bloddie from 'bloddie/astro/Bloddie.astro'
+import toggle from './toggle.riv?bloddie'
+---
+<Bloddie src={toggle} autoplay loop />
+```
+
+The build turns the file into something smaller and adds a still: a picture of its first frame. If Bloddie can't play the file, the build tells you why:
+
+- A tag gets a warning. Visitors see nothing in its place.
+- An import stops the build. In Astro, every animation is an import.
+
+Lottie and `.riv` files can be on the same page. Each kind then loads a player of its own, when one of its files comes near the viewport.
+
+## Without a build
+
+```html
+<script type="module" src="https://cdn.jsdelivr.net/npm/bloddie@0.0.0/dist/riv.js"></script>
+
+<bloddie-player src="toggle.riv" width="400" height="300" autoplay loop></bloddie-player>
+```
+
+With a bundler, write `import 'bloddie/riv'` instead. If you also have Lottie files on the page, add `bloddie/element` as well.
+
+## State machines
+
+If the file has a state machine, it starts by itself. It also reacts to clicks and the pointer by itself. Your script can set its inputs and listen to its events, [as with Lottie files](../player#use-a-state-machine):
+
+```js
+const toggle = document.querySelector('bloddie-player')
+toggle.player.stateMachineSetInput('on', true)
+toggle.player.stateMachineFireEvent('reset') // a trigger
+toggle.addEventListener('stateMachineCustomEvent', ({ detail }) => console.log(detail.eventName))
+```
+
+| Attribute | What you get |
+|---|---|
+| none | The state machine that the file starts with. |
+| `state-machine="Name"` | Another one. |
+| `state-machine="false"` | No state machine. The first animation plays. |
+
+In imports, write it into the import: `./toggle.riv?bloddie&state-machine=Name`.
+
+Visitors who ask for less motion only see the still. Nothing else is downloaded until your script uses the player. Listening to an event of the state machine counts as using it.
+
+## What plays
+
+- Shapes, strokes, gradients, dashes, trimmed paths and clipping.
+- Bones, constraints and draw order.
+- State machines with inputs, blend states, listeners and events.
+
+## What doesn't play yet
+
+- Images and meshes.
+- Text.
+- Nested artboards.
+- Data binding and view models.
+- Layouts, feathered edges, joysticks and sounds.
+- Artboards other than the first one.
+
+## What won't play
+
+- Files with scripts, 3D or games. They need Rive's own player.
+- Files that ask for Rive's watermark. Only Rive's own player shows it.
+
+Rive is a trademark of Rive, Inc. Bloddie is not made by them.

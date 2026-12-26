@@ -1,0 +1,1 @@
+{ "extends": "../player/tsconfig.json", "compilerOptions": { "types": ["node"], "typeRoots": ["../player/node_modules/@types"] }, "include": ["src", "build.ts", "../player/src/build.d.ts"] }

@@ -1,0 +1,213 @@
+/// One .riv file, and what a build can make of it: a picture, elements that CSS moves, the file that packages/tiny plays, or a program
+/// with its state machine. The host uses a fresh instance for each, so that one that traps takes nothing with it.
+namespace rive_compile
+
+priv const NOT_RIVE: i32 = -2
+/// It cannot be played. The output says why.
+priv const UNFIT: i32 = -3
+priv const TOO_BIG: i32 = -4
+priv const DAMAGED: i32 = -6
+priv const NEWER: i32 = -7
+
+priv const NONE: u32 = 0xFFFF_FFFF
+
+/// Why something cannot be had, for people.
+@derive(Eq, Show)
+pub struct Unfit { pub reason: str }
+
+/// What of a file is played: its program, and how. `anim`: a loop, which is all that `program` has. Otherwise it is the machine of `table`.
+pub struct Part {
+    pub program: prog.Program
+    pub table: states.Table
+    pub anim: Option<u32>
+}
+
+priv struct Job {
+    file: rive.File
+    problem: i32
+    part: Option<Part>
+    /// The answer of the last call that has one.
+    out: Vec<u8>
+}
+
+priv const JOB: std.hot.BoxKey<Job> = std.hot.box_key<Job>()
+
+priv fn with_job(h: u64, f: (mut Job) -> i32) -> i32 {
+    match move std.hot.try_box_ticket<Job>(h, JOB) {
+        .Claimed(ticket) => {
+            let (lease, job) = std.hot.box_open<Job>(move ticket)
+            let answer = f(mut job)
+            std.hot.box_restore<Job>(move lease, move job)
+            answer
+        },
+        .Busy => -1,
+        .Invalid => -1,
+    }
+}
+
+pub fn open(data: [u8]) -> u64 {
+    let (file, problem) = match (move try rive.read(data)) {
+        .Ok(f) => (move f, 0i32)
+        .Err(e) => (rive.File.empty(), match e { .NotRive => NOT_RIVE, .Newer => NEWER, .Damaged => DAMAGED, .Limits => TOO_BIG })
+    }
+    match move std.hot.try_box_new_shared_with_key<Job>(Job { file, problem, part: .None, out: [] }, JOB) { .Ok(h) => h, .Err(_) => 0 }
+}
+
+/// 0, or why the file could not be read.
+pub fn problem(h: u64) -> i32 { with_job(h) { mut j => j.problem } }
+
+priv fn answer(mut j: Job, move bytes: Vec<u8>) -> i32 {
+    j.out = move bytes
+    j.out.len().to_i32()
+}
+
+priv fn unfit(mut j: Job, reason: str) -> i32 {
+    j.out = bytes(reason)
+    UNFIT
+}
+
+/// Decides what is played, which all others need: 0 is what the file begins with, 1 its machine with this name, and 2 its first animation, without
+/// any machine. Answers 0 for a loop and 1 for a machine.
+pub fn choose(h: u64, how: u32, machine: [u8]) -> i32 {
+    with_job(h) { mut j =>
+        match (move try part_of(j.file, how, machine)) {
+            .Ok(part) => {
+                let acts = part.anim is .None
+                j.part = .Some(move part)
+                if acts { 1 } else { 0 }
+            }
+            .Err(Unfit { reason }) => unfit(mut j, reason)
+        }
+    }
+}
+
+pub fn part_of(f: rive.File, how: u32, machine: [u8]) -> Part fails { Unfit } {
+    if f.boards.is_empty() { fail Unfit { reason: "it has no artboard" } }
+    let b = f.boards[0]
+    let m = NONE
+    if how == 0 { m = f.first_machine(0) }
+    if how == 1 {
+        for i in b.machines.at..b.machines.at + b.machines.len {
+            let n = f.machines[i].name
+            if f.names.view_of()[n.at.to_u64()..n.at.to_u64() + n.len.to_u64()] == machine { m = i }
+        }
+        if m == NONE { fail Unfit { reason: "it has no state machine \"${std.text.from_utf8_lossy(machine)}\"" } }
+    }
+    let only: Option<u32> = if m == NONE { if b.anims.len > 0 { .Some(b.anims.at) } else { .None } } else if how == 0 { f.only_animation(m) } else { .None }
+    if only is .Some(anim) { return Part { program: translated(f, anim, false)?, table: states.Table.new(), anim: .Some(anim) } }
+    if m == NONE { fail Unfit { reason: "it has no animation" } }
+    let (p, t) = try { rive.make(f, 0, [], m, false)? } catch { rive.Unfit { reason } => {
+        // Without its machine it can still have something else that nobody can play.
+        if translates(f) { fail Unfit { reason: "its state machine: $reason$OTHERWISE" } }
+        fail Unfit { reason }
+    } }
+    Part { program: move p, table: move t, anim: .None }
+}
+
+priv const OTHERWISE: str = ". Add state-machine=\"false\" to play only the first animation"
+
+priv fn translates(f: rive.File) -> bool {
+    let first = f.boards[0].anims
+    if first.len == 0 { return false }
+    let it = move try translated(f, first.at, false)
+    it is .Ok(_)
+}
+
+/// `keep`: see [[prog.Builder.new]].
+priv fn translated(f: rive.File, anim: u32, keep: bool) -> prog.Program fails { Unfit } { try { rive.translate(f, 0, [anim], keep)? } catch { rive.Unfit { reason } => fail Unfit { reason } } }
+
+/// The program of a machine as it is before anything happens.
+pub fn begun(part: Part) -> prog.Program {
+    if part.anim is .Some(_) { return part.program.clone() }
+    let p = part.program.clone()
+    let r = prog.Runner.new(p)
+    let l = states.Live.new(part.table, p, mut r)
+    l.step(part.table, p, mut r, 0.0)
+    p.regs = r.regs.clone()
+    p.clips = [prog.Clip { fps: 60.0, start: 0.0, end: 60.0, speed: 1.0, loops: .Once, steps: false, channels: prog.Span { at: 0, len: 0 } }]
+    p
+}
+
+/// Width, height, frame rate, first and last frame, and how it is played: 0 for over and over, how fast, and whether there and back.
+pub fn info(h: u64, mut out: [f32]) -> i32 {
+    with_job(h) { mut j =>
+        let .Some(part) = j.part else { return -1 }
+        let p = part.program
+        let c = if part.anim is .None { prog.Clip { fps: 60.0, start: 0.0, end: 1.0, speed: 1.0, loops: .Once, steps: false, channels: prog.Span { at: 0, len: 0 } } } else { p.clips[0] }
+        let all = [p.width, p.height, c.fps * geom.max(c.speed.abs(), 0.001), c.start, c.end, if c.loops == .Once { 1.0 } else { 0.0 }, if c.speed < 0.0 { -1.0 } else { 1.0 }, if c.loops == .PingPong { 1.0 } else { 0.0 }]
+        for i in 0..std.num.min(all.len(), out.len()) { out[i] = all[i] }
+        0
+    }
+}
+
+priv fn told(mut j: Job, move made: Result<Vec<u8>, Unfit>) -> i32 { match move made { .Ok(bytes) => answer(mut j, move bytes), .Err(Unfit { reason }) => unfit(mut j, reason) } }
+priv fn part(j: Job) -> Part fails { Unfit } { let .Some(it) = j.part.clone() else { fail Unfit { reason: "nobody has chosen what is played" } }; it }
+priv fn bytes(s: str) -> Vec<u8> { std.slice.to_vec(std.bytes.of_str(s)) }
+
+/// The picture of a frame as SVG, or of a machine as it is before anything happens. 0 when it is empty.
+pub fn picture(h: u64, frame: f32) -> i32 { with_job(h) { mut j => let made = move try drawn(j, frame); told(mut j, move made) } }
+
+priv fn drawn(j: Job, frame: f32) -> Vec<u8> fails { Unfit } {
+    let p = begun(part(j)?)
+    let c = p.clips[0]
+    bytes(still_of(p, if frame.is_finite() { geom.clamp(frame, geom.min(c.start, c.end), geom.max(c.start, c.end)) } else { c.start })?)
+}
+
+/// The frames of a loop from `from` to `to`, or all if those are the same, as elements and their CSS, all of whose names start with `name`. The first line has how many elements there are, how many times the picture they cover, and
+/// where a loop and what plays once stand still for somebody who wants less motion. The elements are the second line.
+pub fn sheet(h: u64, name: [u8], from: f32, to: f32) -> i32 {
+    let name = std.text.from_utf8_lossy(name)
+    with_job(h) { mut j => let made = move try sheet_of(j, name, from, to); told(mut j, move made) }
+}
+priv fn sheet_of(j: Job, name: str, from: f32, to: f32) -> Vec<u8> fails { Unfit } {
+    let part = part(j)?
+    if part.anim is .None { fail Unfit { reason: ACTS } }
+    let c = part.program.clips[0]
+    let (first, last) = if to > from { (geom.max(from, c.start), geom.min(to, c.end)) } else { (c.start, c.end) }
+    bytes(css_of(part.program, name, first, last)?)
+}
+
+/// A loop as the file that packages/tiny plays, behind a line that says what is in it.
+pub fn film(h: u64) -> i32 {
+    with_job(h) { mut j => let made = move try filmed_of(j); told(mut j, move made) }
+}
+priv fn filmed_of(j: Job) -> Vec<u8> fails { Unfit } {
+    let .Some(anim) = part(j)?.anim else { fail Unfit { reason: ACTS } }
+    film_of(translated(j.file, anim, true)?)?
+}
+
+/// The program, with its machine if it has one, behind a line that says what it takes. It is the file for packages/rive but for the settings at its end.
+pub fn program(h: u64) -> i32 { with_job(h) { mut j => let made = move try programmed(j); told(mut j, move made) } }
+priv fn programmed(j: Job) -> Vec<u8> fails { Unfit } {
+    let part = part(j)?
+    let out = bytes("${facts_of(part.program, begun(part))}\n")
+    out.append_copy(packed(part)?)
+    out
+}
+
+priv const ACTS: str = "a state machine controls it"
+
+pub fn packed(part: Part) -> Vec<u8> fails { Unfit } {
+    let out = prog.write(part.program)
+    let .Some(q) = move prog.load(out) else { fail Unfit { reason: "the compiled file is not valid" } }
+    if part.anim is .None {
+        let table = states.write(part.table)
+        if !(states.load(table, q) is .Some(_)) { fail Unfit { reason: "its state machine does not match its artboard" } }
+        // For blood/reel: a 0, how long the table is, and the table. What is for JavaScript begins with a brace.
+        out.push(0)
+        for i in 0..4u32 { out.push(((table.len().to_u32() >> (i * 8)) & 255).to_u8()) }
+        out.append_copy(table)
+        out.append_copy(b"{\"machine\":")
+        out.append_copy(part.table.names)
+        out.push('}')
+    }
+    out
+}
+
+/// The length of the output, which is copied if it fits.
+pub fn copy_out(h: u64, mut out: [u8]) -> i32 {
+    with_job(h) { mut j =>
+        if j.out.len() <= out.len() { let _ = std.slice.copy_bytes(mut out[0..j.out.len()], j.out) }
+        j.out.len().to_i32()
+    }
+}

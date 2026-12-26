@@ -5,7 +5,7 @@ import { expect, test, type Page } from '@playwright/test'
 import sharp from 'sharp'
 import { TWO } from '../src/element.ts'
 import { adapters, photo, poster } from './adapters.ts'
-import { ALBUM, broken, canvas, cases, free, halfBroken, hot, NO_CSS, painted } from './cases.ts'
+import { ALBUM, broken, canvas, cases, free, halfBroken, hot, NO_CSS, painted, stray } from './cases.ts'
 import { follow, kinds, look, middle, watch } from './page.ts'
 import { drip, serve } from './serve.ts'
 import type { Made } from './setup.ts'
@@ -27,7 +27,8 @@ for (const name of names) {
         test(`${which}: each animation is what it can be, and plays`, async ({ page }) => {
           const { wrong, wasm } = watch(page)
           await open(page, which)
-          const expected = items.map(({ becomes, attributes }) => [attributes.id, chooses || becomes === attributes.render ? becomes : 'engine'])
+          if (which === 'far') await page.locator('#door').scrollIntoViewIfNeeded()
+          const expected = items.filter(({ becomes }) => name !== 'astro' || becomes !== 'nothing').map(({ file, becomes, attributes }) => [attributes.id, chooses || becomes === attributes.render ? becomes : /riv$/.test(file) ? 'riv' : 'engine'])
           await expect.poll(() => kinds(page)).toEqual(expected)
           if (expected.every(([, kind]) => kind === 'css')) {
             await page.waitForTimeout(300)
@@ -56,6 +57,8 @@ for (const name of names) {
       })
 
       test('an import gives scripts the same', async ({ page }) => {
+        // This one has compiled files, but the next brings the engine itself.
+        if (mode === 'dev') await open(page, 'late')
         const { wrong } = watch(page)
         await open(page, 'imports')
         await expect.poll(() => kinds(page)).toEqual([['line', 'engine'], ['orbit', 'css']])
@@ -218,14 +221,14 @@ for (const name of names) {
     test('the player is in files of its own, each of them once and with a hash in its name', async () => {
       const all = readdirSync(made(name).folder, { recursive: true, encoding: 'utf8' })
       const wasm = all.filter((file) => file.endsWith('.wasm'))
-      const names = new Map(['../../player/dist/', '../dist/compiled/'].flatMap((from) => {
+      const names = new Map(['../../player/dist/', '../dist/compiled/', '../dist/riv/'].flatMap((from) => {
         const folder = new URL(from, import.meta.url)
-        return readdirSync(folder).filter((file) => file.endsWith('.wasm')).map((file) => [readFileSync(new URL(file, folder)).toString('base64'), (from.includes('compiled') ? 'compiled/' : '') + file] as const)
+        return readdirSync(folder).filter((file) => file.endsWith('.wasm')).map((file) => [readFileSync(new URL(file, folder)).toString('base64'), (/compiled|riv/.exec(from)?.[0].concat('/') ?? '') + file] as const)
       }))
       // All of the engine, and of the others only what a page here needs.
       expect(wasm.map((file) => names.get(readFileSync(join(made(name).folder, file)).toString('base64'))).sort()).toEqual([
-        'compiled/all.wasm', 'compiled/clock.wasm', 'compiled/drawings.wasm', 'compiled/images.wasm', 'compiled/lines.wasm',
-        'engine.wasm', 'expr.wasm', 'fx.wasm', 'images.wasm', 'machine.wasm', 'rare.wasm', 'shapes.wasm', 'sound.wasm', 'text.wasm', 'warp.wasm', 'zip.wasm',
+        'compiled/all.wasm', 'compiled/clock.wasm', 'compiled/drawings.wasm', 'compiled/images.wasm', 'compiled/lines.wasm', 'compiled/shapes.wasm',
+        'engine.wasm', 'expr.wasm', 'fx.wasm', 'images.wasm', 'machine.wasm', 'rare.wasm', 'riv/acts-shapes.wasm', 'riv/acts-sheet.wasm', 'shapes.wasm', 'sound.wasm', 'text.wasm', 'warp.wasm', 'zip.wasm',
       ])
       for (const file of all.filter((file) => /\.(wasm|js|json|bin)$/.test(file))) expect(file).toMatch(/[-.\/\w]*[\w-]{8,}/)
       const scripts = all.filter((file) => file.endsWith('.js')).map((file) => readFileSync(join(made(name).folder, file), 'utf8'))
@@ -262,11 +265,44 @@ for (const name of names) {
       const host = await serve(folder)
       const { wrong, wasm } = watch(page)
       await page.goto(host.url + path(name, 'page'))
-      await expect.poll(() => kinds(page)).toEqual(ids.map((id) => [id, becomes]))
-      if (becomes === 'compiled') expect(new Set(wasm()).size).toBe(1)
+      const expected = ids.map((id) => [id, id === 'door' ? 'riv' : becomes])
+      await expect.poll(() => kinds(page)).toEqual(expected)
+      if (becomes === 'compiled') expect(new Set(wasm()).size).toBe(ids.includes('door') ? 2 : 1)
       await expect(page.locator('div:has(>#line)')).toHaveAttribute('title', 'true')
+      if (ids.includes('door')) {
+        // As a server writes it: the element is there before its player.
+        const src = await page.locator('#line').getAttribute('src')
+        await page.route(page.url(), async (route) => {
+          const response = await route.fetch()
+          return route.fulfill({ response, body: (await response.text()).replace(/(<body[^>]*>)/, `$1<bloddie-player id="written" src="${src}" width="200" height="200" style="width:200px"></bloddie-player>`) })
+        })
+        await page.reload()
+        await expect.poll(() => kinds(page)).toEqual([['written', 'compiled'], ...expected])
+      }
       expect(wrong).toEqual([])
       host.close()
+    })
+
+    test('development tells about a URL that a build may not play, and what to add', async ({ browser, browserName }) => {
+      test.skip(browserName !== 'chromium', 'needs no other browser')
+      test.setTimeout(60_000)
+      for (const [i, more] of ['', `import 'bloddie/element'\n`].entries()) {
+        const page = await browser.newPage()
+        const { wrong } = watch(page)
+        const { url, close } = await adapters[name]!({ page: stray(more) }, `stray-${name}-${i}`).dev()
+        try {
+          await page.goto(url + path(name, 'page'))
+          await expect.poll(() => kinds(page), { timeout: 20_000 }).toEqual([['stray', 'engine']])
+          await page.waitForTimeout(1500)
+          const told = [expect.stringMatching(/^bloddie: \S*later plays in development, but may not play in a build\. .* add this line to your app: import 'bloddie\/element'$/)]
+          expect(wrong).toEqual(more ? [] : told)
+        } finally {
+          await page.close()
+          await close()
+        }
+      }
+      const { folder } = made(name)
+      for (const file of readdirSync(folder, { recursive: true, encoding: 'utf8' })) if (file.endsWith('.js')) expect(readFileSync(join(folder, file), 'utf8')).not.toContain('plays in development')
     })
 
     if (['vite', 'rspack', 'webpack'].includes(name)) test('a build that watches decides again what plays imports that do not say it', async ({ page, browserName }) => {
@@ -365,7 +401,7 @@ for (const name of names) {
     test('the report says why something is not CSS', async () => {
       const { said } = made(name)
       const lines = said.replaceAll('src/pages/_parts/', '').split('\n').filter((line) => /(CSS|engine|raster|canvas), /.test(line)).map((line) => line.replace(/^.*?(\w+\.json)/, '$1').replace(/(\.html)[:\d]+/, '$1'))
-      const tags = [...new Set(lines)].filter((line) => !/import|^(photo|beside|album|poster)/.test(line)).sort()
+      const tags = [...new Set(lines)].filter((line) => !/import|\.riv|^(photo|beside|album|poster)/.test(line)).sort()
       const other = 'orbit.json: engine, 0.7 KB, still 0.6 KB; not compiled: orbit.json on the same page needs the engine: you asked for engine; not CSS: '
       expect(tags).toEqual([
         'blur.json: compiled for raster, 0.9 KB -> 0.9 KB, still 1.5 KB; not CSS: you asked for raster',
@@ -373,6 +409,7 @@ for (const name of names) {
         'line.json: compiled for canvas, 0.4 KB -> 0.2 KB, still 0.2 KB; not CSS: you asked for canvas',
         'line.json: compiled for raster, 0.4 KB -> 0.2 KB, still 0.2 KB; not CSS: a line changes',
         'line.json: compiled for raster, 0.4 KB -> 0.2 KB, still 0.2 KB; not CSS: you asked for raster',
+        'line.json: engine, 0.4 KB, still 0.2 KB; not CSS: you asked for engine',
         `${other.replace('orbit.json: engine, 0.7 KB, still 0.6 KB', 'line.json: engine, 0.4 KB, still 0.2 KB')}a line changes`,
         'line.json: engine, 0.4 KB, still 0.2 KB; not compiled: swap.js needs the engine for a new src (change.js:5); not CSS: a line changes',
         'orbit.json: CSS, 0.7 KB -> 1.2 KB in the page, 5 elements, no player',

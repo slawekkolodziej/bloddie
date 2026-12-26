@@ -330,8 +330,13 @@ What it cannot see gives an error once, with what to write instead. The worker s
 - **When the build decides.** In Vite, the module that starts the player waits until all other modules are read. So no other module may wait for this one. Rspack and webpack build it a second
   time. Astro makes its pages last, so there the scripts bring no player, and each finished page gets the one it needs. With an adapter, some pages are unknown, so islands use the engine.
   Development also uses the engine, because it doesn't wait for the compiler. If one import asks for a compiled file, development compiles the others too.
-- **What the build can't see** is a URL that only exists at run time, for example from a CMS. For that, the app needs `import 'bloddie/element'`. Without it, the animation doesn't play and the
-  console says what to write. Development doesn't show this mistake.
+- **What the build can't see** is a URL that only exists at run time, for example from a CMS. For that, the app needs `import 'bloddie/element'`. Without it, the animation doesn't play in a
+  build. Development uses the engine, which plays any URL, so there the console says what to add (`packages/core/src/strays.ts`). In Vite, it also says so for a URL that the build would find in
+  the code.
+- **Development compares pages, not modules.** Pages share modules, and one page can bring the engine while another one asks for compiled files. So the HTML of a page says if it has the engine, and
+  the imports follow that.
+- **`.riv` files are not part of this choice.** They are always compiled, for a player of their own that works next to both others. A `.riv` file without a state machine could also play as a compiled
+  Lottie file, and save that player. Tags do this, imports don't: the player would have to be chosen for all imports at once, for a case that is rare.
 - **The build never chooses CSS for an import.** It can't know whether a component gets a handler, a ref or another speed later, and the build of the server would have to come to the same
   result. If an import asks for CSS and CSS can't play the file, the build stops. Without a player, visitors would only see the first picture.
 - **Pages that a server puts together** can only be checked in the browser. If such a page has two players, the animations of the second one show an error in the console and stay a

@@ -1,0 +1,29 @@
+/// The exports, one line each; see job.blood.
+namespace rive_compile
+
+@export("rc_open")
+pub fn rc_open(data: [u8]) -> u64 { open(data) }
+
+@export("rc_problem")
+pub fn rc_problem(h: u64) -> i32 { problem(h) }
+
+@export("rc_choose")
+pub fn rc_choose(h: u64, how: u32, machine: [u8]) -> i32 { choose(h, how, machine) }
+
+@export("rc_info")
+pub fn rc_info(h: u64, mut out: [f32]) -> i32 { info(h, mut out) }
+
+@export("rc_picture")
+pub fn rc_picture(h: u64, frame: f32) -> i32 { picture(h, frame) }
+
+@export("rc_sheets")
+pub fn rc_sheets(h: u64, name: [u8], first: f32, last: f32) -> i32 { sheet(h, name, first, last) }
+
+@export("rc_film")
+pub fn rc_film(h: u64) -> i32 { film(h) }
+
+@export("rc_program")
+pub fn rc_program(h: u64) -> i32 { program(h) }
+
+@export("rc_out")
+pub fn rc_out(h: u64, mut out: [u8]) -> i32 { copy_out(h, mut out) }

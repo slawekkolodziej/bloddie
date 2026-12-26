@@ -13,7 +13,7 @@ import { folder } from '../core/adapter.ts'
 const root = folder(import.meta.url)
 const player = join(root, '../player/')
 /** Bytes, packed and unpacked. What is larger has something in it that should not be. */
-const LIMITS = [3_000_000, 8_000_000] as const
+const LIMITS = [4_200_000, 11_000_000] as const
 
 export function pack() {
   const dist = join(root, 'dist/')

@@ -57,7 +57,7 @@ for (const name of Object.keys(frameworks)) {
         }
         const files = readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter((file) => file.endsWith('.wasm'))
         expect(files.some((file) => readFileSync(folder + file).equals(engine))).toBe(becomes === 'engine')
-        if (becomes === 'compiled') expect(files).toHaveLength(1)
+        if (becomes === 'compiled' || becomes === 'riv') expect(files).toHaveLength(1)
 
         // Another render with the same options changes nothing.
         const picture = await page.evaluate(() => {
@@ -191,7 +191,7 @@ for (const name of Object.keys(frameworks)) {
     })
 
     test(`${name}, ${which}: a file that failed before the framework comes is told then, once`, async ({ page }) => {
-      await page.route(/line[^/]*\.(json|bin)$/, (route) => route.fulfill({ status: 404 }))
+      await page.route(/(line|slide)[^/]*\.(json|bin|rivb)$/, (route) => route.fulfill({ status: 404 }))
       await early(page)
       await expect.poll(() => others(page)).toEqual(['error'])
       expect(await all(page)).toEqual([])

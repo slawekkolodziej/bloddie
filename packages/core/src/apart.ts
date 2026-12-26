@@ -2,13 +2,14 @@
 import { availableParallelism } from 'node:os'
 import { Worker } from 'node:worker_threads'
 import { compiler, type Converted, type ConvertOptions, type Step } from './convert.ts'
+import { isRiv, rivCompiler } from './riv.ts'
 
 /** The slowest file of the corpus takes half of that. A slow machine gets some room, and an endless loop an end. */
 const MOST_MS = 60_000
 const MOST_THREADS = Math.max(1, Math.min(4, availableParallelism() - 1))
 
 /** What a thread is asked. */
-export type Job = { source: Uint8Array; options: Omit<ConvertOptions, 'load' | 'paint'>; loads: boolean; paints: boolean } | { data: Uint8Array | undefined }
+export type Job = { source: Uint8Array; options: Omit<ConvertOptions, 'load' | 'paint'>; loads: boolean; paints: boolean; /** The compiler for .riv files, if it is one. */ riv?: WebAssembly.Module } | { data: Uint8Array | undefined }
 /** What it says: that it needs an image, or one with other colors, or how it went. */
 export type Reply = { path: string } | { image: Uint8Array; steps: Step[] } | { done: Converted } | { problem: string }
 
@@ -45,7 +46,7 @@ export async function convert(source: Uint8Array, { load, paint, ...options }: C
         else reject(new Error(reply.problem))
       })
       worker.ref()
-      worker.postMessage({ source, options, loads: !!load, paints: !!paint } satisfies Job)
+      worker.postMessage({ source, options, loads: !!load, paints: !!paint, ...(isRiv(source) && { riv: rivCompiler() }) } satisfies Job)
     })
   } finally {
     clearTimeout(timer)

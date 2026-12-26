@@ -14,11 +14,12 @@ interface Files {
 export function start({ workerUrl, wasmUrl }: Files) {
   const registry = globalThis.window?.customElements
   const known = registry?.get('bloddie-player') as typeof BloddiePlayer | undefined
-  if (known && !known.compiled) console.error(TWO)
-  if (!registry || known) return
-  BloddiePlayer.compiled = true
-  configure({ workerUrl, wasmUrl })
-  registry.define('bloddie-player', BloddiePlayer)
+  if (known?.compiled === false) console.error(TWO)
+  else if (registry && !known?.compiled) {
+    configure({ workerUrl, wasmUrl })
+    ;(known ?? BloddiePlayer).compiled = true
+    known ? known.player!(BloddiePlayer.Player) : registry.define('bloddie-player', BloddiePlayer)
+  }
 }
 
 // A page that the build has written says it on the tag of this script.

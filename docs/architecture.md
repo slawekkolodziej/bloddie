@@ -47,7 +47,12 @@ pixels of each canvas, and skipping frames whose display list is the same as bef
 | `font` | TrueType, CFF, WOFF and WOFF2 files, text | its outline; build time only |
 | `precompile` | Lottie | all of these, checked against the engine, as wasm for Node; build time only |
 | `tiny` | a compiled file + frame | `dlist.List`, and pixels with `raster`; a wasm of its own instead of `engine` |
-| `cli` | a file and a frame | PNG, timings; developer tool, never shipped |
+| `prog` | a program: arithmetic on numbered registers and paths | `dlist.List`; knows no format |
+| `states` | a state machine as a table, inputs, time | which animations play, and how much of each |
+| `rive` | a `.riv` file | a program and a table |
+| `reel` | a program + time | `dlist.List`, and pixels with `raster`; a wasm of its own with the exports of `tiny` |
+| `rive_compile` | a `.riv` file | a program, a compiled file, SVG or CSS, as wasm for Node; build time only |
+| `cli` and `rive_cli` | a file and a frame | PNG, timings; developer tool, never shipped |
 
 Dependencies only point down: `geom <- dlist <- raster`, `model <- {parse, expr}`, `{geom, dlist, model, expr} <- eval`,
 everything `<- engine`. At build time: `dlist <- still <- sheets`, `tween <- {sheets, flat}` and
@@ -65,6 +70,20 @@ them too.
   sound. The methods of `Player` stay, and `stateMachineStart()` tells the developer what to write instead.
 - Files with images get a worker that also plays them before all images have arrived
   ([0006](decisions/0006-images-while-playing.md)).
+
+### Rive files
+
+`.riv` files have their own players, so pages without such files download nothing for them ([0008](decisions/0008-rive.md)).
+
+- The build turns a file that only plays an animation into CSS or a compiled file, like a Lottie file.
+- A file with a state machine becomes a program. `packages/rive` plays it with the same `Player` and worker, but with `blood/reel` behind them.
+- `bloddie/riv` does this translation in the browser instead.
+
+A page can have both kinds of files. There is one `<bloddie-player>` for both, and `static Player` of its class says who plays. `packages/rive` puts a
+function there that picks a player by the file (`teach.ts`). Each player has its own worker.
+
+If a page has another player anyway, its head only gets `gate.ts` (1.1 KB). It loads the rest when a `.riv` file comes near the viewport. Until then the tag
+has `data-css`, which keeps the other player away, and `data-rivb` with the URL.
 
 ### Components
 

@@ -7,7 +7,7 @@ import { render } from './render.js'
 import './still.css'
 
 export interface Props extends Omit<HTMLAttributes<'div'>, 'autoplay' | 'loop' | 'width' | 'height'> {
-  /** `import hero from './hero.json?bloddie'`, or the URL of a file in `public/` or on another host. */
+  /** `import hero from './hero.json?bloddie'`, also of a `.lottie` or `.riv`, or the URL of a file in `public/` or on another host. */
   src: BuiltAnimation | `/${string}` | `http${string}`
   autoplay?: boolean
   loop?: boolean | number
@@ -36,4 +36,4 @@ export interface Props extends Omit<HTMLAttributes<'div'>, 'autoplay' | 'loop' |
 const later = building && Astro.isPrerendered
 const { attributes, inside, player, early } = render(Astro.props, { later, onDemand: !Astro.isPrerendered, engine: building ? engine : '', page: Astro.routePattern })
 ---
-{early && <script is:inline set:html={early} />}<bloddie-player {...attributes} set:html={inside} />{later && player && <Fragment set:html="<!--bloddie-->" />}{player === 'engine' && <script>import './element.js'</script>}{player === 'app' && <script>import 'virtual:bloddie/component'</script>}{later && player && <Fragment set:html="<!--/bloddie-->" />}
+{early && <script is:inline set:html={early} />}<bloddie-player {...attributes} set:html={inside} />{later && player && <Fragment set:html={player === 'riv' ? '<!--bloddie-riv-->' : '<!--bloddie-->'} />}{player === 'engine' && <script>import './element.js'</script>}{player === 'app' && <script>import 'virtual:bloddie/component'</script>}{player === 'riv' && <script>import 'virtual:bloddie/component-riv'</script>}{later && player && <Fragment set:html="<!--/bloddie-->" />}

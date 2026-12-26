@@ -1,0 +1,86 @@
+/// Paths from points and corners.
+namespace prog
+
+/// A corner that is `round`, or a point of a curve with the controls before and after it.
+@derive(Copy, Eq, Show)
+priv struct Joint { curve: bool, p: geom.Vec2, before: geom.Vec2, after: geom.Vec2, round: f32 }
+
+/// Where a round corner begins, its two controls and where it ends.
+priv fn corner(p: geom.Vec2, from: geom.Vec2, to: geom.Vec2, round: f32) -> [geom.Vec2; 4] {
+    let (a, b) = (from.sub(p), to.sub(p))
+    let (la, lb) = (a.len(), b.len())
+    let (u, v) = (if la > 0.0 { a.scale(1.0 / la) } else { a }, if lb > 0.0 { b.scale(1.0 / lb) } else { b })
+    let r = geom.min(geom.min(la, lb) * 0.5, round.abs())
+    let angle = u.cross(v).atan2(u.dot(v)).abs()
+    // The arc as a cubic, a little flatter where the corner is sharp, as the format wants it.
+    let bend = 4.0 / 3.0 * (angle * 0.25).tan() * (if angle < std.f32.HALF_PI { 1.0 + angle.cos() } else { 2.0 - angle.sin() })
+    let k = r - geom.min(r, bend * r)
+    let q = [p.add(u.scale(r)), p.add(u.scale(k)), p.add(v.scale(k)), p.add(v.scale(r))]
+    if round < 0.0 {
+        // Inward: the controls on the other side of the line between the ends.
+        let d = q[3].sub(q[0])
+        let n = d.dot(d)
+        if n > 0.0 {
+            for i in 1..3u64 {
+                let w = q[i].sub(q[0])
+                q[i] = q[0].add(d.scale(2.0 * w.dot(d) / n)).sub(w)
+            }
+        }
+    }
+    q
+}
+
+/// Appends the contour through `all`.
+priv fn trace(all: [Joint], closed: bool, mut out: geom.Path) {
+    let n = all.len
+    if n < 2 { return }
+    let (start, arrive, leave) = (geom.ORIGIN, geom.ORIGIN, geom.ORIGIN)
+    // Whether the piece from here on has a control of its own.
+    let (bent, bent_start) = (false, false)
+    for i in 0..n {
+        let j = all[i]
+        let q = [j.p; 4]
+        let turned = !j.curve && j.round != 0.0
+        if turned {
+            let (b, a) = (all[if i == 0 { n - 1 } else { i - 1 }], all[if i + 1 == n { 0 } else { i + 1 }])
+            q = corner(j.p, if b.curve { b.after } else { b.p }, if a.curve { a.before } else { a.p }, j.round)
+        }
+        let into = if j.curve { j.before } else { q[0] }
+        if i == 0 {
+            out.move_to(q[0])
+            start = q[0]
+            arrive = into
+            bent_start = j.curve
+        } else if j.curve || bent { out.cubic_to(leave, into, q[0]) } else { out.line_to(q[0]) }
+        if turned { out.cubic_to(q[1], q[2], q[3]) }
+        leave = if j.curve { j.after } else { q[3] }
+        bent = j.curve
+    }
+    if !closed { return }
+    if bent || bent_start { out.cubic_to(leave, arrive, start) } else { out.line_to(start) }
+    out.close()
+}
+
+/// Appends `src`, which is one contour, from its end to its start, through `m`.
+priv fn append_turned(mut out: geom.Path, src: geom.Path, m: geom.Mat) {
+    let k = src.pts.len()
+    if k == 0 { return }
+    out.move_to(m.apply(src.pts[k - 1]))
+    k -= 1
+    let i = src.verbs.len()
+    let closed = false
+    while i > 0 {
+        i -= 1
+        match src.verbs[i] {
+            .Close => closed = true
+            .Line => { if k == 0 { break }; k -= 1; out.line_to(m.apply(src.pts[k])) }
+            .Cubic => {
+                if k < 3 { break }
+                k -= 3
+                out.cubic_to(m.apply(src.pts[k + 2]), m.apply(src.pts[k + 1]), m.apply(src.pts[k]))
+            }
+            .Move => {}
+        }
+    }
+    if closed { out.close() }
+}

@@ -24,6 +24,8 @@ export interface Site {
   app: string | undefined
   /** The one that starts the engine for imports that do not say what plays them. */
   live: string | undefined
+  /** The same as `app` for .riv files. */
+  rivApp: string | undefined
   /** What the scripts of a page say, by its HTML, and that without those which are written into it. */
   said(html: string): { scripts: Promise<Said>; rest: string }
   choices: Choices
@@ -32,10 +34,11 @@ export interface Site {
 
 /** Stands for the animation of a component, until its file gets a URL. */
 const OURS = '/@bloddie-file/'
-const SCRIPT = /<!--bloddie-->([^]*?)<!--\/bloddie-->/g
+/** With `-riv` for those that a player of their own plays. */
+const SCRIPT = /<!--bloddie(-riv)?-->([^]*?)<!--\/bloddie-->/g
 
 /** Tells which files it has found in pages. */
-export async function finish({ config, root, folder, player, app, live, said, choices, warn }: Site) {
+export async function finish({ config, root, folder, player, app, live, rivApp, said, choices, warn }: Site) {
   const { assets, assetsPrefix } = config.build
   const seen = new Set<string>()
   const names = new Map<string, string>()
@@ -108,7 +111,7 @@ export async function finish({ config, root, folder, player, app, live, said, ch
   const whole = ours.some((html) => html.includes('astro-view-transitions-enabled'))
   for (const group of whole ? [[...pages.keys()]] : [...pages.keys()].map((i) => [i])) {
     const all = await Promise.all(group.map((i) => saidBy(pages[i]!.name, pages[i]!.html)))
-    const together: Said = { scripts: all.flatMap(({ scripts }) => scripts), element: all.some(({ element }) => element), engine: all.flatMap(({ engine }) => engine), compiled: all.flatMap(({ compiled }) => compiled), auto: all.flatMap(({ auto }) => auto) }
+    const together: Said = { scripts: all.flatMap(({ scripts }) => scripts), element: all.some(({ element }) => element), engine: all.flatMap(({ engine }) => engine), compiled: all.flatMap(({ compiled }) => compiled), auto: all.flatMap(({ auto }) => auto), rivs: all.flatMap(({ rivs }) => rivs) }
     // Also without a tag: islands may write theirs later.
     const problem = conflict(together)
     if (problem) throw new AstroError(`${pages[group[0]!]!.name}: ${problem}`)
@@ -123,9 +126,10 @@ export async function finish({ config, root, folder, player, app, live, said, ch
       put,
       said: async () => together,
       // Pages on demand are not among these.
-      shares: whole && choices.shared.size > 0,
+      whole,
       ...(!config.security.csp && { part }),
       ...(app && { app: url(basename(app)) }),
+      ...(rivApp && { rivApp: url(basename(rivApp)) }),
       styled: true,
       known: free || together.compiled.length ? (src) => known.has(src) : undefined,
     }
@@ -154,8 +158,8 @@ export async function finish({ config, root, folder, player, app, live, said, ch
     for (const [at, i] of group.entries()) {
       const { name, html } = pages[i]!
       const live = needsElement(marked[at]!, page.known)
-      if (live && html.search(SCRIPT) < 0 && !together.element) warn(`${name} has a <bloddie-player> but no script that starts it. Write <Bloddie src="..."> instead, or add <script>import 'bloddie/element'</script>.`)
-      const done = (await fill(marked[at]!, page, choices)).replace(SCRIPT, live ? '$1' : '')
+      if (live && !html.includes('<!--bloddie-->') && !together.element) warn(`${name} has a <bloddie-player> but no script that starts it. Write <Bloddie src="..."> instead, or add <script>import 'bloddie/element'</script>.`)
+      const done = (await fill(marked[at]!, page, choices)).replace(SCRIPT, (_, riv, script) => (live && !riv ? script : ''))
       const plays = start && (all[at]!.auto.length || /<bloddie-player\b(?![^>]*\sdata-css[\s>=])/.test(done))
       writeFileSync(join(folder, name), plays ? intoHead(done, start) : done)
     }

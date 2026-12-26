@@ -92,6 +92,10 @@ To force what plays an animation, add `render` to the import:
 
 The [Vite plugin](../vite#react-vue-and-svelte) has more about imports. The [player's README](../player#react-vue-and-svelte) explains props, events and refs.
 
+## Rive files
+
+The integration also plays some Rive files (`.riv`). Import them like a Lottie file. [Rive files](../rive) says which ones play.
+
 ## TypeScript
 
 Add this line to `src/env.d.ts`:

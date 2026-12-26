@@ -1,0 +1,239 @@
+/// A program as bytes. Registers and paths are numbered in the order in which the code names them, so that most of them need
+/// no number: 0 is the next one that was not there yet, and everything else is there already. What is read this way
+/// cannot name anything that does not exist.
+///
+/// Ten words as in the files of blood/flat, so that the same players take them: 0, how long the first four streams are, the size, the frames per
+/// second, and the first and last frame of the first clip. Then five streams: numbers of 7 bits per byte, words as four planes of
+/// their bytes, points, single bytes, and what players want to know that is not about pictures.
+namespace prog
+
+priv const HEAD: u64 = 40
+/// What a file may make of a few bytes.
+priv const MOST_WORDS: u64 = 1 << 22
+
+@derive(Eq, Show)
+pub struct Broken { pub what: str }
+
+priv struct Writer {
+    /// Numbers, words, points as numbers, and bytes.
+    nums: Vec<u8>
+    words: Vec<u32>
+    pts: Vec<u8>
+    bytes: Vec<u8>
+    /// The new numbers of registers and paths.
+    regs: Vec<u32>
+    paths: Vec<u32>
+    count: u32
+    path_count: u32
+    /// Registers that something writes to.
+    moves: Vec<bool>
+    /// Points are whole numbers of these.
+    grid: f32
+}
+
+@overflow(wrap)
+priv fn put(mut to: Vec<u8>, x: u32) {
+    let x = x
+    while x > 127 { to.push(((x & 127) | 128).to_u8()); x >>= 7 }
+    to.push(x.to_u8())
+}
+@overflow(wrap)
+priv fn folded(x: i32) -> u32 { ((x << 1) ^ (x >> 31)).to_u32() }
+
+/// With 16 instead of 24 bits, which is a hundredth of a pixel at the edge of a large picture.
+priv fn short(x: u32) -> u32 { let y = (x.to_u64() + 128) & 0xFFFF_FF00; if y > 0xFFFF_FFFF { x } else { y.to_u32() } }
+
+/// Names `size` registers from `r` on. What moves is so far back, as the same things follow each other, but a constant is always the
+/// same number: that way there is more of the same. Answers whether that is the first time.
+priv fn Writer.name(mut w: Writer, r: u32, size: u32) -> bool {
+    // A skin that has lost its points.
+    if size == 0 { put(mut w.nums, 0); return true }
+    if w.regs[r] != NONE { put(mut w.nums, if w.moves[r] { (w.count - w.regs[r]) * 2 } else { w.regs[r] * 2 + 1 }); return false }
+    put(mut w.nums, 0)
+    for i in 0..size { w.regs[r + i] = w.count + i }
+    w.count += size
+    true
+}
+/// The same for something that is read: what it is at first goes along with it.
+priv fn Writer.read(mut w: Writer, p: Program, r: u32, size: u32, float: bool) {
+    if !w.name(r, size) { return }
+    for i in 0..size { w.words.push(if float { short(p.regs[r + i]) } else { p.regs[r + i] }) }
+}
+@overflow(wrap)
+priv fn Writer.path(mut w: Writer, p: Program, i: u32, reads: bool) {
+    if w.paths[i] != NONE { put(mut w.nums, w.path_count - w.paths[i]); return }
+    put(mut w.nums, 0)
+    w.paths[i] = w.path_count
+    w.path_count += 1
+    if !reads { return }
+    let x = p.paths[i]
+    let verbs = cut(p.pool.verbs, x.verbs)
+    // Runs of the same.
+    let at: u64 = 0
+    while at < verbs.len() {
+        let n: u64 = 1
+        while at + n < verbs.len() && verbs[at + n] == verbs[at] { n += 1 }
+        let v: u32 = match verbs[at] { .Move => 0, .Line => 1, .Cubic => 2, .Close => 3 }
+        put(mut w.nums, n.to_u32() * 4 + v)
+        at += n
+    }
+    put(mut w.nums, 0)
+    let last: [i32; 2] = [0, 0]
+    for q in cut(p.pool.pts, x.pts) {
+        let to = [(q.x / w.grid).round().to_i32_sat(), (q.y / w.grid).round().to_i32_sat()]
+        for k in 0..2u64 { put(mut w.pts, folded(to[k] - last[k])); last[k] = to[k] }
+    }
+}
+
+/// Points lie on a grid of a 16,000th of the picture or less: this is how often a pixel is halved for that.
+priv fn fineness(p: Program) -> u32 {
+    let (n, size) = (0u32, geom.max(p.width, p.height))
+    while n < 20 && grid_of(n) > size / 16384.0 { n += 1 }
+    n
+}
+priv fn grid_of(n: u32) -> f32 { 1.0 / (1u32 << std.num.min(n, 20)).to_f32() }
+
+priv fn written(p: Program) -> Vec<bool> {
+    let out = Vec.filled<bool>(p.regs.len(), false)
+    for h in p.channels { out[h.reg] = true }
+    let i: u64 = 0
+    while i < p.code.len() {
+        let len = (p.code[i] >> 8).to_u64()
+        let op = p.code[i] & 255
+        if len > 0 {
+            let to = p.code[i + 1].to_u64()
+            let size: u64 = if op == WEIGH { (len - 2 - p.code[i + 2].to_u64()) / 2 } else { match signs(op).byte(0) { 'd' => 1u64, 'D' => 6, 'E' => 2, _ => 0 } }
+            for k in 0..size { out[to + k] = true }
+        }
+        i += len + 1
+    }
+    out
+}
+
+pub fn write(p: Program) -> Vec<u8> {
+    let w = Writer { nums: [], words: [], pts: [], bytes: [], regs: Vec.filled<u32>(p.regs.len(), NONE), paths: Vec.filled<u32>(p.paths.len(), NONE), count: 0, path_count: 0, moves: written(p), grid: grid_of(fineness(p)) }
+    // How many operations there are up to each word.
+    let index = Vec.filled<u32>(p.code.len() + 1, 0)
+    let (at, count) = (0u64, 0u32)
+    while at < p.code.len() { index[at] = count; count += 1; at += (p.code[at] >> 8).to_u64() + 1 }
+    index[at] = count
+    put(mut w.nums, fineness(p))
+    put(mut w.nums, count)
+    at = 0
+    while at < p.code.len() {
+        let op = p.code[at] & 255
+        let v = p.code.view_of()[at + 1..at + 1 + (p.code[at] >> 8).to_u64()]
+        w.bytes.push(op.to_u8())
+        at += v.len + 1
+        if op == SKIP { w.read(p, v[0], 1, true); put(mut w.nums, index[at + v[1].to_u64()] - index[at]); continue }
+        if op == OUTLINE { outline_out(mut w, p, v); continue }
+        if op == WEIGH { weigh_out(mut w, p, v); continue }
+        let s = signs(op)
+        let (i, back): (u64, u64) = (0, 0)
+        for x in 0..v.len {
+            // From the end of what repeats to its start, and how often that is.
+            if i < s.len() && s.byte(i) == '(' { put(mut w.nums, ((v.len - x) / (s.len() - i - 2)).to_u32()); i += 1; back = i }
+            if s.byte(i) == ')' { i = back }
+            one_out(mut w, p, s.byte(i), v[x])
+            i += 1
+        }
+        if i < s.len() && s.byte(i) == '(' { put(mut w.nums, 0) }
+    }
+    clips_out(mut w, p)
+    pack(w, p)
+}
+
+priv fn one_out(mut w: Writer, p: Program, sign: u8, x: u32) {
+    match sign {
+        'd' => { let _ = w.name(x, 1) }
+        'D' => { let _ = w.name(x, 6) }
+        'E' => { let _ = w.name(x, 2) }
+        'r' => w.read(p, x, 1, true)
+        'c' => w.read(p, x, 1, false)
+        'm' => w.read(p, x, 6, true)
+        'P' => w.path(p, x, false)
+        'p' => w.path(p, x, true)
+        _ => put(mut w.nums, x)
+    }
+}
+
+priv fn outline_out(mut w: Writer, p: Program, v: [u32]) {
+    w.path(p, v[0], false)
+    let n: u32 = 0
+    let i: u64 = 2
+    while i < v.len { n += 1; i += if v[i] == 0 { 4u64 } else { 7 } }
+    put(mut w.nums, n * 2 + v[1])
+    i = 2
+    while i < v.len {
+        w.bytes.push(v[i].to_u8())
+        let size: u64 = if v[i] == 0 { 3 } else { 6 }
+        for k in 1..=size { w.read(p, v[i + k], 1, true) }
+        i += size + 1
+    }
+}
+
+priv fn weigh_out(mut w: Writer, p: Program, v: [u32]) {
+    let (n, count) = (v[1].to_u64(), (v.len - 2 - v[1].to_u64()) / 4)
+    put(mut w.nums, count.to_u32())
+    put(mut w.nums, n.to_u32())
+    let _ = w.name(v[0], count.to_u32() * 2)
+    for i in 0..n { w.read(p, v[2 + i], 6, true) }
+    for i in 0..count {
+        let q = v[2 + n + i * 4..][0..4]
+        w.read(p, q[0], 1, true)
+        w.read(p, q[1], 1, true)
+        // Only the bones that pull: how many, and each with its weight.
+        let used: u32 = 0
+        for k in 0..4u32 { if (q[3] >> (k * 8)) & 255 != 0 { used += 1 } }
+        w.bytes.push(used.to_u8())
+        for k in 0..4u32 { if (q[3] >> (k * 8)) & 255 != 0 { w.bytes.push(((q[2] >> (k * 8)) & 255).to_u8()); w.bytes.push(((q[3] >> (k * 8)) & 255).to_u8()) } }
+    }
+}
+
+priv fn clips_out(mut w: Writer, p: Program) {
+    put(mut w.nums, p.eases.len().to_u32())
+    for e in p.eases {
+        w.bytes.push(match e.way { .Curve => 0, .Values => 1, .SwingIn => 2, .SwingOut => 3, .SwingBoth => 4 })
+        for x in [e.a, e.b, e.c, e.d] { w.words.push(short(x.to_bits())) }
+    }
+    put(mut w.nums, p.clips.len().to_u32())
+    for c in p.clips {
+        for x in [c.fps, c.start, c.end, c.speed] { w.words.push(x.to_bits()) }
+        w.bytes.push(match c.loops { .Once => 0, .Loop => 1, .PingPong => 2 } + if c.steps { 4 } else { 0 })
+        let count: u32 = 0
+        for i in c.channels.at..c.channels.at + c.channels.len { if w.regs[p.channels[i].reg] != NONE { count += 1 } }
+        put(mut w.nums, count)
+        let last: u32 = 0
+        for i in c.channels.at..c.channels.at + c.channels.len {
+            let h = p.channels[i]
+            if w.regs[h.reg] == NONE { continue }
+            let r = w.regs[h.reg]
+            put(mut w.nums, folded(r.to_i32() - last.to_i32()))
+            last = r
+            put(mut w.nums, h.keys.len * 3 + h.mix)
+            let t: f32 = 0.0
+            for k in h.keys.at..h.keys.at + h.keys.len {
+                let q = p.keys[k]
+                put(mut w.nums, geom.max(q.t - t, 0.0).to_u32())
+                t = q.t
+                put(mut w.nums, q.ease)
+                w.words.push(if h.mix == 0 { short(q.value) } else { q.value })
+            }
+        }
+    }
+}
+
+priv fn word(x: u32, mut to: Vec<u8>) { for i in 0..4u32 { to.push(((x >> (i * 8)) & 255).to_u8()) } }
+
+priv fn pack(w: Writer, p: Program) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let head = [0u32, w.nums.len().to_u32(), w.words.len().to_u32() * 4, w.pts.len().to_u32(), w.bytes.len().to_u32()]
+    for x in head { word(x, mut out) }
+    let c = if p.clips.is_empty() { Clip { fps: 60.0, start: 0.0, end: 1.0, speed: 1.0, loops: .Loop, steps: false, channels: Span { at: 0, len: 0 } } } else { p.clips[0] }
+    for x in [p.width, p.height, c.fps * geom.max(c.speed.abs(), 0.001), c.start, c.end] { word(x.to_bits(), mut out) }
+    out.append_copy(w.nums)
+    for plane in 0..4u32 { for x in w.words { out.push(((x >> (24 - plane * 8)) & 255).to_u8()) } }
+    out.append_copy(w.pts)
+    out.append_copy(w.bytes)
+    out
+}

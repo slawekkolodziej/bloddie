@@ -11,7 +11,7 @@ import { writtenFor } from '../../core/src/auto.ts'
 import { fill, mark, needsElement, type Page } from '../../core/src/pages.ts'
 import { session } from '../../core/src/ask.ts'
 import { slashes } from '../../core/src/scripts.ts'
-import { APP, appIn, AUTO, ELEMENT, imports, isOurs, playerFolder, served } from '../../core/src/vite.ts'
+import { APP, appIn, AUTO, ELEMENT, imports, isOurs, OWN_ENGINE, playerFolder, RIV_APP, served } from '../../core/src/vite.ts'
 import { building, loose, saidBy, serving } from './scripts.ts'
 
 export type { BloddieOptions, CssLimits } from '../../core/src/choice.ts'
@@ -33,7 +33,7 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
 
   function say(error?: unknown) {
     const lines = all.report(server ? (keys.has(config.root) ? 'key' : 'build') : config.build.watch ? 'build' : 'end')
-    if (lines.length) config.logger.info(['Lottie animations:', ...lines].join('\n  '))
+    if (lines.length) config.logger.info(['Animations:', ...lines].join('\n  '))
     if (!server && !config.build.watch && !error) all.saveAtEnd()
   }
 
@@ -52,6 +52,7 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
 
   function pageOf(html: string, filename: string, bundle?: Rolldown.OutputBundle): Page {
     const app = bundle && appIn(bundle)
+    const rivApp = bundle && appIn(bundle, RIV_APP)
     const url = (name: string) => (config.base === './' || !config.base ? slashes(relative(dirname(relative(config.root, filename)), name)) || name : config.base + name)
     return {
       find(src) {
@@ -68,6 +69,7 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
       },
       ...(server ? { at: (path) => config.base + served(path) } : { put: (name, source) => url(emit.getFileName(emit.emitFile({ type: 'asset', name, source }))) }),
       ...(app && { app: url(app) }),
+      ...(rivApp && { rivApp: url(rivApp) }),
       ...(bundle && {
         /** Vite has given it another name. */
         part(name) {
@@ -113,8 +115,11 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
           const [marked] = await mark([html], page, all)
           // For tags and scripts, so that the page does not get it twice.
           if (marked!.includes('data-compiled="app/')) emit.emitFile({ type: 'chunk', id: APP, name: 'bloddie' })
-          const src = needsElement(marked!, writtenFor(await page.said(), !server)) ? ELEMENT : marked!.includes('data-compiled="auto/') ? AUTO : undefined
-          return src ? { html: marked!, tags: [{ tag: 'script', attrs: { type: 'module', src }, injectTo: 'head' }] } : marked
+          if (marked!.includes('data-riv="app"')) emit.emitFile({ type: 'chunk', id: RIV_APP, name: 'bloddie-riv' })
+          const said = await page.said()
+          const src = needsElement(marked!, writtenFor(said, !server)) ? ELEMENT : marked!.includes('data-compiled="auto/') ? AUTO : undefined
+          const own = server && said.settled?.length && (said.element || src === ELEMENT)
+          return { html: marked!, tags: [...(src ? [{ tag: 'script', attrs: { type: 'module', src }, injectTo: 'head' as const }] : []), ...(own ? [OWN_ENGINE] : [])] }
         },
       },
       closeBundle: (error?: unknown) => say(error),

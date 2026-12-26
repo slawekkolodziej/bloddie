@@ -9,8 +9,8 @@
     "visual": "pnpm --filter @bloddie/visual -s visual",
     "bench": "pnpm --filter @bloddie/visual -s bench",
     "build:precompile": "scripts/build-precompile.sh",
-    "build": "pnpm build:wasm && pnpm --filter bloddie build && pnpm --filter @bloddie/components build",
-    "build:plugins": "pnpm build:precompile && pnpm --filter @bloddie/tiny build && pnpm --filter @bloddie/core build && pnpm --filter @bloddie/release build",
+    "build": "pnpm build:wasm && pnpm --filter bloddie build && pnpm --filter @bloddie/components build && pnpm --filter @bloddie/rive live",
+    "build:plugins": "pnpm build:precompile && pnpm --filter @bloddie/tiny build && pnpm --filter @bloddie/core build && pnpm --filter @bloddie/rive build && pnpm --filter @bloddie/release build",
     "release": "pnpm build && pnpm build:plugins && pnpm --filter @bloddie/release release",
     "test": "pnpm --filter bloddie types && pnpm --filter bloddie test",
     "dev": "pnpm --filter bloddie-demo dev"

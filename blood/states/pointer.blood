@@ -1,0 +1,72 @@
+/// What the pointer does, in units of the picture.
+namespace states
+
+// As bits of `Listener.hears`: [[DOWN]], [[UP]], [[MOVE]] and [[LEAVE]].
+
+/// Whoever listens to what is under the pointer acts at once; what that leads to shows with the next step.
+pub fn Live.point(mut l: Live, t: Table, p: prog.Program, mut r: prog.Runner, kind: u32, q: geom.Vec2) {
+    if !q.x.is_finite() || !q.y.is_finite() { return }
+    for i in 0..l.ears.len() {
+        l.ears[i].done = false
+        l.ears[i].was = l.ears[i].over
+        l.ears[i].over = false
+        if l.ears[i].phase == 2 { l.ears[i].phase = 0 }
+    }
+    let inside = kind != LEAVE && (!t.cut || q.x >= 0.0 && q.y >= 0.0 && q.x <= p.width && q.y <= p.height)
+    let over = Vec.filled<bool>(t.count(TARGETS).to_u64(), false)
+    for i in 0..t.count(TARGETS) {
+        let x = t.target(i)
+        if !inside || !listens(t, x, kind) || !r.touches(p, l.touches[i], q) { continue }
+        over[i] = true
+        for k in x.ears.at..x.ears.at + x.ears.len { l.ears[t.ear(k)].over = true }
+    }
+    let free = true
+    for i in 0..t.count(TARGETS) {
+        let x = t.target(i)
+        if !listens(t, x, kind) { continue }
+        for k in x.ears.at..x.ears.at + x.ears.len { let e = t.ear(k); if !l.ears[e].done { l.heard(t, p, mut r, e, kind, q, free) } }
+        if over[i] && x.solid { free = false }
+    }
+    if kind == LEAVE { for i in 0..l.ears.len() { l.ears[i] = Ear { over: false, was: false, phase: 0, last: geom.ORIGIN, done: false } } }
+}
+
+/// Whether anybody at a target wants to know: where the pointer is matters only to some.
+priv fn listens(t: Table, x: Target, kind: u32) -> bool {
+    if x.solid { return true }
+    let all: u32 = 0
+    for k in x.ears.at..x.ears.at + x.ears.len { all |= t.listener(t.ear(k)).hears }
+    if all & (ENTER | LEAVE | MOVE | DRAG) != 0 { return true }
+    kind == DOWN && all & (DOWN | CLICK) != 0 || kind == UP && all & (UP | CLICK) != 0
+}
+
+priv fn Live.heard(mut l: Live, t: Table, p: prog.Program, mut r: prog.Runner, i: u32, kind: u32, q: geom.Vec2, free: bool) {
+    let hears = t.listener(i).hears
+    if !free { l.ears[i].over = false }
+    let e = l.ears[i]
+    let turned = e.was != e.over
+    if turned && e.over { e.last = q }
+    if e.over {
+        if kind == DOWN { e.phase = 1 } else if kind == UP && e.phase == 1 { e.phase = 2 }
+    } else if kind == DOWN || kind == UP { e.phase = 0 }
+    let acts = turned && hears & (if e.over { ENTER } else { LEAVE }) != 0 || e.phase == 2 && hears & CLICK != 0
+        || e.over && hears & kind != 0 || e.phase == 1 && kind == MOVE && hears & DRAG != 0
+    l.ears[i] = Ear { last: q, done: acts, ..e }
+    if !acts { return }
+    l.awake = true
+    l.act(t, p, mut r, t.listener(i).acts, false, .Some((q, e.last)))
+}
+
+/// `at`: where the pointer is, and where it was.
+pub fn Live.act(mut l: Live, t: Table, p: prog.Program, mut r: prog.Runner, acts: prog.Span, late: bool, at: Option<(geom.Vec2, geom.Vec2)>) {
+    for i in acts.at..acts.at + acts.len {
+        let a = t.act(i)
+        if a.late != late { continue }
+        let (now, last) = at ?? (geom.ORIGIN, geom.ORIGIN)
+        match a.does {
+            .Set => l.set(t, a.what, a.value)
+            .Flip => if a.what < l.values.len() { l.set(t, a.what, 1.0 - l.values[a.what]) }
+            .Tell => l.tell(a.what)
+            _ => if a.what < l.grips.len() { r.pull(p, l.grips[a.what], now, if a.does == .Drag { .Some(last) } else { .None }) }
+        }
+    }
+}

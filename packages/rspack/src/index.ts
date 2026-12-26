@@ -10,7 +10,7 @@ import type { Compilation, Compiler, Module } from '@rspack/core'
 import { choices, type BloddieOptions } from '../../core/src/choice.ts'
 import { writtenFor } from '../../core/src/auto.ts'
 import { fill, intoHead, mark, needsElement, type Page } from '../../core/src/pages.ts'
-import { autoImport, codeOf, compiledImport, conflict, follow, inline, slashes, withPage, type Said } from '../../core/src/scripts.ts'
+import { autoImport, codeOf, compiledImport, conflict, follow, inline, rivImport, slashes, withPage, type Said } from '../../core/src/scripts.ts'
 import { isOurs, playerFolder } from '../../core/src/vite.ts'
 import { APP, AUTO, SHOWN } from './app.ts'
 import { nameOf } from './output.ts'
@@ -80,7 +80,7 @@ export class BloddiePlugin {
 
     /** The files in the HTML of a page, by its first entry. */
     const shown = new Map<string, string[]>()
-    options.module.rules.push({ test: /\.(json|lottie)$/, resourceQuery: /[?&]bloddie(&|$)/, type: 'javascript/auto', use: [{ loader, options: { choices: all, element } }] })
+    options.module.rules.push({ test: /\.(json|lottie|riv)$/, resourceQuery: /[?&]bloddie(&|$)/, type: 'javascript/auto', use: [{ loader, options: { choices: all, element } }] })
     options.module.rules.push({ resourceQuery: new RegExp(`^\\?(${APP.slice(1)}|${AUTO.slice(1)})$`), type: 'javascript/auto', use: [{ loader: app, options: { choices: all, element } }] })
     options.module.rules.push({ resourceQuery: new RegExp(`^\\${SHOWN}`), type: 'javascript/auto', use: [{ loader: app, options: { choices: all, shown } }] })
     // Whatever other rules say: inlined, the rarely needed parts of the worker would always be downloaded, a third larger.
@@ -180,10 +180,11 @@ export class BloddiePlugin {
       let needed = false
       shown.clear()
       const compiled: Said['compiled'] = []
+      const rivs: Said['rivs'] = []
       const code: string[] = []
       const bringing = [...compilation.modules].flatMap((module) => (module as { resource?: string }).resource ?? [])
       all.auto.start()
-      if (bringing.some((it) => compiledImport(it) || autoImport(it))) {
+      if (bringing.some((it) => compiledImport(it) || autoImport(it) || rivImport(it))) {
         // By entry, as Rspack also keeps modules that nobody imports any more.
         const saids = await Promise.all([...compilation.entries.keys()].map((name) => scripts(compilation, { chunks: [name] })))
         // What tags need counts for the imports next to them, too.
@@ -193,11 +194,14 @@ export class BloddiePlugin {
           const problem = conflict(said)
           if (problem) throw new Error(problem)
           compiled.push(...said.compiled)
+          rivs.push(...said.rivs)
           code.push(codeOf(said))
         }
       }
       // Some may be gone since the last time.
       all.shared.clear()
+      all.rivs.clear()
+      rivs.forEach(all.shareRiv)
       for (const { path, backend, colors } of compiled) all.share(path, backend, colors, true)
       for (const { html, settings } of sites(compilation)) {
         code.push(inline(html))
@@ -207,15 +211,13 @@ export class BloddiePlugin {
         const [name] = namesOf(compilation, settings)
         if (found.size && name) shown.set(name, [...(shown.get(name) ?? []), ...found])
       }
-      if (compiled.length) {
-        // In development the next edit may bring another one.
-        await all.settle(code.join('\n'), !production)
-        await again(APP)
-      }
-      await again(AUTO)
-      async function again(query: string) {
-        const start = [...compilation.modules].find((module) => (module as { resource?: string }).resource?.endsWith(query))
-        if (start) await new Promise<void>((done, fail) => compilation.rebuildModule(start, (error) => (error ? fail(error) : done())))
+      // In development the next edit may bring another one.
+      if (compiled.length) await all.settle(code.join('\n'), !production)
+      if (rivs.length) await all.settleRiv(!production)
+      for (const query of [APP, AUTO]) {
+        for (const start of [...compilation.modules].filter((module) => (module as { resource?: string }).resource?.endsWith(query))) {
+          await new Promise<void>((done, fail) => compilation.rebuildModule(start, (error) => (error ? fail(error) : done())))
+        }
       }
       const add = (request: string, name: string) =>
         new Promise<void>((done, fail) => compilation.addEntry(context, compiler.webpack.EntryPlugin.createDependency(request), { name }, (error) => (error ? fail(error) : done())))
@@ -277,7 +279,7 @@ export class BloddiePlugin {
     compiler.hooks.done.tap(NAME, (stats) => {
       const once = !compiler.watchMode
       const lines = all.report(once ? 'end' : 'build')
-      if (lines.length) say(['Lottie animations:', ...lines].join('\n  '))
+      if (lines.length) say(['Animations:', ...lines].join('\n  '))
       if (once && !stats.hasErrors()) all.saveAtEnd()
     })
   }

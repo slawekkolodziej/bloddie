@@ -1,0 +1,109 @@
+namespace states
+
+/// Where a clip is, in its own seconds.
+@derive(Copy, Eq, Show)
+pub struct Clock {
+    time: f32
+    /// How much of it has gone by in all, now and before the last step.
+    total: f32
+    last: f32
+    /// What was left of the last step when the clip had come to its end.
+    spill: f32
+    /// -1 while a clip that goes back and forth goes back.
+    way: f32
+    /// The state plays it backward.
+    back: bool
+    /// The last step did something and left more to do.
+    on: bool
+}
+
+/// How often a clip can turn around in one step.
+priv const MOST_TURNS: u32 = 1000
+
+priv fn from_of(c: prog.Clip) -> f32 { c.start / c.fps }
+priv fn end_of(c: prog.Clip) -> f32 { c.end / c.fps }
+priv fn length_of(c: prog.Clip) -> f32 { ((c.end - c.start) / c.fps).abs() }
+
+/// `speed`: that of the state, of which only the sign matters here.
+pub fn Clock.new(c: prog.Clip, speed: f32) -> Clock {
+    let back = speed < 0.0
+    Clock { time: if (c.speed < 0.0) != back { end_of(c) } else { from_of(c) }, total: 0.0, last: 0.0, spill: 0.0, way: 1.0, back, on: false }
+}
+
+/// Whether it still moves if it goes on like this.
+pub fn Clock.goes(k: Clock, c: prog.Clip, dt: f32) -> bool {
+    let speed = c.speed * k.way * dt
+    c.loops != .Once || (speed > 0.0 && k.time < end_of(c)) || (speed < 0.0 && k.time > from_of(c))
+}
+
+/// Goes on by `dt` and writes the stretches it passes, for the events on the way: from, to, and whether what is at the very
+/// start of that counts.
+pub fn Clock.step(mut k: Clock, c: prog.Clip, dt: f32, mut passed: Vec<(f32, f32, bool)>) {
+    passed.clear()
+    k.spill = 0.0
+    k.on = false
+    let d = dt * c.speed * k.way
+    if d == 0.0 || !d.is_finite() { return }
+    k.last = k.total
+    k.total += d.abs()
+    let goes = k.goes(c, dt)
+    let (start, end) = (from_of(c), end_of(c))
+    let first = if (c.speed < 0.0) != k.back { end } else { start }
+    let was = k.time
+    k.time += d
+    passed.push((was, k.time, was == first))
+    // In frames, for the same rounding as in Rive's runtime: with a short loop, that decides what is left over.
+    let (frames, step) = (k.time * c.fps, (d * c.fps).abs())
+    let range = c.end - c.start
+    match c.loops {
+        .Once => {
+            let over = if d > 0.0 { frames - c.end } else { c.start - frames }
+            if over > 0.0 { k.spill = over / step * dt; k.time = if d > 0.0 { end } else { start } }
+        }
+        .Loop => {
+            if d > 0.0 && frames >= c.end {
+                let rest = remains(frames - c.start, range)
+                k.spill = rest / step * dt
+                k.time = (c.start + rest) / c.fps
+                passed.push((0.0, k.time, first == 0.0))
+            } else if d < 0.0 && frames <= c.start {
+                let rest = remains(c.start - frames, range)
+                k.spill = rest / step * dt
+                k.time = (c.end - rest) / c.fps
+                passed.push((end, k.time, first == end))
+            }
+        }
+        .PingPong => {
+            if range <= 0.0 { k.time = end } else {
+                let on = d > 0.0
+                let quiet = true
+                for turn in 0..MOST_TURNS {
+                    let edge = if on { c.end } else { c.start }
+                    if on && frames < edge || !on && frames >= edge { break }
+                    k.spill = (frames - edge).abs() / c.fps
+                    frames = if turn + 1 == MOST_TURNS { edge } else { edge * 2.0 - frames }
+                    k.time = frames / c.fps
+                    k.way = -k.way
+                    on = !on
+                    // What is at the edge itself has just been there.
+                    if edge / c.fps != first || !quiet { passed.push((edge / c.fps, k.time, edge / c.fps == first)) }
+                    quiet = !quiet
+                }
+            }
+        }
+    }
+    if !goes { k.spill = 0.0 }
+    k.on = k.goes(c, dt)
+}
+
+priv fn remains(x: f32, range: f32) -> f32 { if range > 0.0 { let (a, b) = (x.to_f64(), range.to_f64()); (a - (a / b).floor() * b).to_f32() } else { 0.0 } }
+
+/// Puts it somewhere, as if it had come there at once.
+pub fn Clock.jump(mut k: Clock, c: prog.Clip, time: f32) {
+    if k.time == time { return }
+    let step = k.total - k.last
+    k.time = time
+    k.total = time - c.start * c.fps
+    k.last = k.total - step
+    k.way = 1.0
+}
