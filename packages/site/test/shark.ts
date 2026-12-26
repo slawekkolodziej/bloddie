@@ -14,7 +14,10 @@ export async function dive(page: Page, url = '/') {
     const sea = document.querySelector('#sea') as any
     sea.addEventListener('stateMachineStateEntered', ({ detail }: CustomEvent) => {
       it.states.push(detail.state)
-      if (it.stops.includes(detail.state)) { sea.pause(); it.stops = []; it.stopped = detail.state }
+      if (!it.stops.includes(detail.state)) return
+      it.stops = []
+      // Its jaws need a moment to be shut. Then it holds still for a quarter of a second.
+      setTimeout(() => { sea.pause(); it.stopped = detail.state }, detail.state === 'shut' ? 130 : 0)
     })
     new MutationObserver(() => { if (document.querySelector('.eaten')) it.lost = true }).observe(document.documentElement, { attributes: true })
   })
@@ -28,7 +31,7 @@ export async function dive(page: Page, url = '/') {
   }
 }
 
-/** Goes on until the shark is so far, and freezes it there: so nothing depends on how fast the machine is. `gulp`: it has something. `huh`: it has not. */
+/** Goes on until the shark is so far, and freezes it there: so nothing depends on how fast the machine is. `shut`: its jaws are. `gulp`: it has something. `huh`: it has not. */
 export async function until(page: Page, ...states: string[]) {
   await page.evaluate((states) => {
     Object.assign(window, { stops: states, stopped: undefined })
@@ -37,8 +40,16 @@ export async function until(page: Page, ...states: string[]) {
   return (await page.waitForFunction(() => (window as any).stopped as string | undefined, undefined, { polling: 'raf', timeout: 15_000 })).jsonValue()
 }
 
+/** From the tip of the pointer to the middle of its teeth, in units of the picture, while it is frozen at `shut`. Nothing if a busy machine has frozen it too late. */
+export async function off(page: Page, [x, y]: Spot, unit: number) {
+  await page.waitForTimeout(150)
+  if (await page.evaluate(() => ((window as any).states as string[]).findLast((it) => /^(shut|gulp|huh)$/.test(it)) !== 'shut')) return
+  const it = await mouth(page, unit)
+  return it ? Math.hypot(it.x - x, it.y - y) / unit : Infinity
+}
+
 /** Where the mouth is in a picture of the page: the largest piece of the shark's color is the shark, and its nose is its highest point. */
-export async function mouth(page: Page, unit: number) {
+async function mouth(page: Page, unit: number) {
   const shot = (await page.screenshot()).toString('base64')
   return page.evaluate(async ({ shot, unit }) => {
     const image = await createImageBitmap(new Blob([Uint8Array.from(atob(shot), (c) => c.charCodeAt(0))])), { width: w, height: h } = image

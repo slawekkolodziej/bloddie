@@ -1,7 +1,7 @@
 /** The sea at the end of the page: a shark eats the pointer there, and visitors must always get it back. */
 import { expect, test as base, type Page } from '@playwright/test'
 import { serve } from '../scripts/serve.ts'
-import { dive, mouth, type Spot, toTheEnd, until } from './shark.ts'
+import { dive, off, toTheEnd, until } from './shark.ts'
 
 const test = base.extend<{ said: string[] }, { url: string }>({
   url: [async ({}, use) => { const server = await serve(process.env.DIST); await use(server.url); server.close() }, { scope: 'worker' }],
@@ -111,24 +111,22 @@ for (const [why, [x, y]] of [['is too high', [0.3, 0.2]], ['has left the water',
   await tidy(page)
 })
 
-/** From the tip of the pointer to the middle of its teeth, in units of the picture. The teeth are 27 to each side of that. */
-async function off(page: Page, [x, y]: Spot, unit: number) {
-  const it = await mouth(page, unit)
-  expect(it, 'one sees the shark').toBeDefined()
-  return Math.hypot(it!.x - x, it!.y - y) / unit
-}
 const isLost = (page: Page) => page.evaluate(() => !!document.querySelector('.eaten'))
 
 for (const [width, height] of [[390, 844], [1280, 800], [3840, 1300]] as const) test(`whoever holds still has the tip of the pointer between its teeth, at ${width} px`, async ({ page }) => {
   await page.setViewportSize({ width, height })
   const { at, unit } = await dive(page)
   // It looks to the left first, and later to where it has turned meanwhile. Not at the drop, as that is of the same white.
-  for (const spot of [at(0.12, 0.5), at(0.8, 0.4), at(0.2, 0.7), at(0.9, 0.9), at(0.15, 0.36)]) {
+  for (const todo = [at(0.12, 0.5), at(0.8, 0.4), at(0.2, 0.7), at(0.9, 0.9), at(0.15, 0.36)]; todo.length;) {
+    const spot = todo[0]!
     await page.mouse.move(...spot)
     await page.mouse.click(...spot)
+    await until(page, 'shut')
+    const far = await off(page, spot, unit)
+    // The teeth are 27 to each side of their middle.
+    if (far !== undefined) { expect(far, `${spot}`).toBeLessThan(20); todo.shift() }
     expect(await until(page, 'gulp', 'huh'), `${spot}`).toBe('gulp')
     expect(await isLost(page), `${spot}`).toBe(true)
-    expect(await off(page, spot, unit), `${spot}`).toBeLessThan(20)
     await page.keyboard.press('Shift')
     await until(page, 'gone')
     await page.locator('#sea').evaluate((it: any) => it.play())
@@ -150,16 +148,17 @@ for (const [name, click, moves, bites] of [
   ['is above the reach of the shark', [0.3, 0.5], [['leap', [0.3, 0.2]]], ['huh']],
 ] as Way[]) test(`the shark has only what is in its mouth: the pointer ${name}`, async ({ page }) => {
   const { at, unit } = await dive(page), did: string[] = [], todo = [...moves]
-  let real = at(...click)
+  let real = at(...click), far: number | undefined
   await page.mouse.move(...real)
   await page.mouse.click(...real)
   for (let now = ''; now !== 'gone';) {
-    now = (await until(page, ...(todo.length ? [todo[0]![0]] : []), 'gulp', 'huh', 'gone'))!
+    now = (await until(page, ...(todo.length ? [todo[0]![0]] : []), 'shut', 'gulp', 'huh', 'gone'))!
+    if (now === 'shut') far = await off(page, real, unit)
     if (now === 'gulp' || now === 'huh') {
       did.push(now)
       expect(await isLost(page), now).toBe(now === 'gulp')
-      if (now === 'gulp') expect(await off(page, real, unit)).toBeLessThan(20)
-      else expect(await cursors(page)).toEqual(THERE)
+      if (far !== undefined) now === 'gulp' ? expect(far).toBeLessThan(20) : expect(far).toBeGreaterThan(20)
+      if (now === 'huh') expect(await cursors(page)).toEqual(THERE)
     }
     if (now === todo[0]?.[0]) await page.mouse.move(...(real = at(...todo.shift()![1])))
   }
