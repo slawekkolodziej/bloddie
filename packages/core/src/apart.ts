@@ -3,7 +3,7 @@ import { availableParallelism } from 'node:os'
 import { Worker } from 'node:worker_threads'
 import { compiler, type Converted, type ConvertOptions, type Step } from './convert.ts'
 
-/** The slowest file of the corpus takes a quarter of that. A slow machine gets some room, and an endless loop an end. */
+/** The slowest file of the corpus takes half of that. A slow machine gets some room, and an endless loop an end. */
 const MOST_MS = 60_000
 const MOST_THREADS = Math.max(1, Math.min(4, availableParallelism() - 1))
 

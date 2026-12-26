@@ -31,6 +31,7 @@ export default function bloddie(given: BloddieOptions = {}): AstroIntegration {
   let building = false
   let root = ''
   let warn = console.warn
+  let say = console.info
   /** Tells what the scripts of a page say, by its HTML. */
   let said: (html: string) => Promise<Said> = () => Promise.reject(new Error('The scripts are not built'))
   /** The script that starts the player for compiled imports, if it is one alone. */
@@ -40,7 +41,7 @@ export default function bloddie(given: BloddieOptions = {}): AstroIntegration {
   /** Whether one of the pages imports a compiled file, and not only their scripts. */
   let onServer = false
   const told: Parameters<Choices['tell']>[] = []
-  const all = choices(options, () => ({ root, cache: fileURLToPath(new URL('bloddie', config.cacheDir)), call: 'bloddie', warn: (text) => warn(text) }))
+  const all = choices(options, () => ({ root, cache: fileURLToPath(new URL('bloddie', config.cacheDir)), call: 'bloddie', warn: (text) => warn(text), say: (text) => say(text) }))
 
   return {
     name: 'bloddie',
@@ -106,6 +107,7 @@ export default function bloddie(given: BloddieOptions = {}): AstroIntegration {
         config = done
         root = slashes(fileURLToPath(done.root))
         warn = (text) => logger.warn(text)
+        say = (text) => logger.info(text)
         if (done.security.csp && options.css !== false) {
           options.css = false
           logger.info('No animation becomes CSS by itself: the Content-Security-Policy of Astro forbids its styles.')
