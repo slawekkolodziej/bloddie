@@ -34,6 +34,7 @@ pnpm build:plugins      # packages/core and the plugins for Vite, Rspack, webpac
 pnpm release            # builds all, packs `bloddie` as npm gets it, and tests that file in projects outside of here (packages/release)
 pnpm test               # browser tests
 pnpm visual [FILTER]    # corpus files against lottie-web, Skottie and After Effects (packages/visual); --quick for 210
+node scripts/check-links.ts # links and headings between the Markdown files, and from code to them
 pnpm bench              # frame cost and page load next to other players
 ```
 
@@ -47,6 +48,18 @@ pnpm bench              # frame cost and page load next to other players
 - Input files are untrusted: bad JSON must give an error or a skipped feature, never a trap, and
   sizes and recursion are bounded.
 - Per-frame code doesn't allocate once warm.
+
+## How we write docs
+
+This also applies to the texts that our tools print. Readers are web developers, and most aren't native speakers.
+
+- Write "you" and the imperative. Say who does what. One idea per sentence, mostly under 20 words, common words.
+- First the task and an example, then options in a table, then exceptions as a list. Headings say what one can do.
+- Say first what happens by itself. Then: "To force ...".
+- Explain a term once, then always use the same word: CSS, compiled, engine, still.
+- Inner workings, measurements and reasons go into `docs/`. No jokes, no marketing, no "simply" or "just".
+- Before: "Whoever knows that no script needs it asks for CSS in the import, and gets it even if it is large or plays only once."
+- After: "The build chooses CSS by itself where it fits. To force CSS, add `render=css`. You then get it even if the file is large or plays only once."
 
 ## Parallel work
 
