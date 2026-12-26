@@ -41,14 +41,13 @@ priv fn spread_of(s: Sign) -> Spread {
     if s.pts.is_empty() { return Spread { wide: 0.0, long: 0.0 } }
     let m = sums(s.pts, s.pts)
     let (size, det) = (m.xx + m.yy, m.xx * m.yy - m.xy * m.xy)
-    // Both are the same for what is as wide as it is high.
     Spread { wide: if det > size * size * 1e-6 { (det.sqrt() * 2.0).sqrt().to_f32() } else { 0.0 }, long: size.sqrt().to_f32() }
 }
 
-/// Whether `a` is worth being drawn instead of `b`, which a bit larger is not. An eye that blinks is flat, and wider than
-/// when it is open.
+/// Whether `a` is worth being drawn instead of `b`, which a bit larger is not. Eyes that blink are flat, and wider than
+/// when they are open: what is longer must not cover less for it.
 priv fn is_larger(a: Spread, b: Spread) -> bool {
-    if a.wide > 0.0 || b.wide > 0.0 { a.wide > b.wide * 1.001 + 0.5 } else { a.long > b.long * 1.001 + 0.5 }
+    a.wide > b.wide * 1.1 || a.long > b.long * 1.001 + 0.5 && a.wide >= b.wide * 0.998
 }
 
 /// How much more something may be stretched than drawn, which nobody sees.
