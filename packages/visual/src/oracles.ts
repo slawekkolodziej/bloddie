@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { join } from "node:path"
 import type { CorpusFile, Shot, Size } from "./corpus.ts"
@@ -20,6 +20,8 @@ export interface Renderer {
   key: string
   worker: string
   dir: string
+  /** Draws this many times larger along each side, and averages. 1 if missing. */
+  detail?: number
 }
 
 export const ORACLES = ["lottie-svg", "lottie-canvas", "skottie"] as const
@@ -32,11 +34,32 @@ export const RENDERERS: Record<OracleName, Renderer> = {
   skottie: { name: "skottie", key: `skottie@${version("canvaskit-wasm")}-4`, worker: "skottie.ts", dir: REFS },
 }
 
+/** The same oracles, large and averaged: what their pictures would be with exact edges. See README.md. */
+const DETAIL = 4
+export const DETAILED = Object.fromEntries(
+  ORACLES.map((o) => [o, { ...RENDERERS[o], key: `${RENDERERS[o].key}x${DETAIL}`, detail: DETAIL }]),
+) as Record<OracleName, Renderer>
+
+/**
+ * Deletes what earlier versions of the oracles drew, but for the last one, which another copy of the repository may
+ * still use.
+ */
+export function dropOldVersions(): void {
+  const large = new RegExp(`x${DETAIL}$`)
+  for (const oracle of ORACLES) {
+    const old = readdirSync(ensureDir(REFS)).filter((name) => name.startsWith(`${oracle}@`) && name.replace(large, "") !== RENDERERS[oracle].key)
+    const age = (name: string) => statSync(join(REFS, name)).mtimeMs
+    const last = old.sort((a, b) => age(b) - age(a))[0]?.replace(large, "")
+    for (const name of old) if (name.replace(large, "") !== last) rmSync(join(REFS, name), { recursive: true })
+  }
+}
+
 export interface RenderJob {
   renderer: string
   path: string
   inPoint: number
   size: Size
+  detail: number
   frames: number[]
   outDir: string
 }
@@ -90,7 +113,7 @@ export async function renderMissing(
     const known = record?.status === "ok" ? record.frames : []
     if (frames.every((f) => known.includes(f))) return
     const all = [...new Set([...known, ...frames])].sort((a, b) => a - b)
-    jobs.set(outDir, { renderer: renderer.name, path: file.path, inPoint: file.inPoint, size, frames: all, outDir })
+    jobs.set(outDir, { renderer: renderer.name, path: file.path, inPoint: file.inPoint, size, detail: renderer.detail ?? 1, frames: all, outDir })
   }
   for (const file of files) {
     plan(file, file.shot)
@@ -105,7 +128,7 @@ export async function renderMissing(
       if (outcome.status === "ok") record.warnings = outcome.result.warnings
       else record.error = outcome.error
       writeFileSync(join(ensureDir(job.outDir), "record.json"), JSON.stringify(record))
-      progress(`${renderer.name} ${++done}/${jobs.size}`, done === jobs.size)
+      progress(`${renderer.name}${renderer.detail ? ` x${renderer.detail}` : ""} ${++done}/${jobs.size}`, done === jobs.size)
     },
   })
 }
