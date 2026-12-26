@@ -221,8 +221,8 @@ After Effects wins over other players, but what it does there is not proven, so 
   leave its group. There is only one layer, so the picture says nothing about what is below that.
 - Adobe's help says that the mode of a fill or stroke "determines how it interacts with other paint operations in the same group". The picture shows that this is not to be taken literally,
   so it cannot settle the question for layers either.
-- 45 files of the corpus have such a blend mode. None comes with a picture of the original, nor do the bug reports of lottie-web, lottie-android and ThorVG have one. 256 animated Noto emoji,
-  of which there are other renderings, have no such mode.
+- 45 files of the corpus have such a blend mode, but only the four where the two ways differ could tell, and none of those has a picture or a project of After Effects in its repository. Nor
+  have the bug reports about blend modes of lottie-web and lottie-android. 256 animated Noto emoji, of which there are other renderings, have no such mode.
 
 That After Effects finishes each layer before it mixes it with those below makes it likely that the compiler is right. To be sure takes one picture: a yellow ellipse in one shape layer, and
 above it a second shape layer, blue, whose fill is set to Darken while the layer stays Normal. If the overlap is blue, blend modes stay in their layer. In the engine it is the last condition of
