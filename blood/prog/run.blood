@@ -112,12 +112,12 @@ pub fn Runner.run(mut r: Runner, p: Program, view: geom.Mat, width: u32, height:
                 r.keep(v[0])
             }
             TAKE => r.take(v)
-            TRIM => r.trim(v)
-            DASH => r.dashes(v)
+            TRIM => { if dlist.built(dlist.LINES) { r.trim(v) } }
+            DASH => { if dlist.built(dlist.LINES) { r.dashes(v) } }
             SOLID => r.paint = .Solid { color: unpacked(faded(r.regs[v[0]], r.f(v[1]))) }
-            LINEAR | RADIAL => r.ramp(op == RADIAL, v, mut out)
+            LINEAR | RADIAL => { if dlist.built(dlist.RAMPS) { r.ramp(op == RADIAL, v, mut out) } }
             FILL => r.fill(view, v, mut out)
-            STROKE => { r.stroke(view, v, lines, mut out); lines += 1 }
+            STROKE => { if dlist.built(dlist.LINES) { r.stroke(view, v, lines, mut out); lines += 1 } }
             CLIP => {
                 let m = view.mul(r.mat(v[1]))
                 let from = mark(out)

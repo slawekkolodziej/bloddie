@@ -8,8 +8,6 @@
 namespace prog
 
 priv const HEAD: u64 = 40
-/// Points are whole numbers of these.
-priv const GRID: f32 = 0.03125
 /// What a file may make of a few bytes.
 priv const MOST_WORDS: u64 = 1 << 22
 
@@ -27,6 +25,8 @@ priv struct Writer {
     paths: Vec<u32>
     count: u32
     path_count: u32
+    /// Points are whole numbers of these.
+    grid: f32
 }
 
 @overflow(wrap)
@@ -74,18 +74,27 @@ priv fn Writer.path(mut w: Writer, p: Program, i: u32, reads: bool) {
     put(mut w.nums, 0)
     let last: [i32; 2] = [0, 0]
     for q in cut(p.pool.pts, x.pts) {
-        let to = [(q.x / GRID).round().to_i32(), (q.y / GRID).round().to_i32()]
+        let to = [(q.x / w.grid).round().to_i32(), (q.y / w.grid).round().to_i32()]
         for k in 0..2u64 { put(mut w.pts, folded(to[k] - last[k])); last[k] = to[k] }
     }
 }
 
+/// Points lie on a grid of a 16,000th of the picture or less: this is how often a pixel is halved for that.
+priv fn fineness(p: Program) -> u32 {
+    let (n, size) = (0u32, geom.max(p.width, p.height))
+    while n < 20 && grid_of(n) > size / 16384.0 { n += 1 }
+    n
+}
+priv fn grid_of(n: u32) -> f32 { 1.0 / (1u32 << std.num.min(n, 20)).to_f32() }
+
 pub fn write(p: Program) -> Vec<u8> {
-    let w = Writer { nums: [], words: [], pts: [], bytes: [], regs: Vec.filled<u32>(p.regs.len(), NONE), paths: Vec.filled<u32>(p.paths.len(), NONE), count: 0, path_count: 0 }
+    let w = Writer { nums: [], words: [], pts: [], bytes: [], regs: Vec.filled<u32>(p.regs.len(), NONE), paths: Vec.filled<u32>(p.paths.len(), NONE), count: 0, path_count: 0, grid: grid_of(fineness(p)) }
     // How many operations there are up to each word.
     let index = Vec.filled<u32>(p.code.len() + 1, 0)
     let (at, count) = (0u64, 0u32)
     while at < p.code.len() { index[at] = count; count += 1; at += (p.code[at] >> 8).to_u64() + 1 }
     index[at] = count
+    put(mut w.nums, fineness(p))
     put(mut w.nums, count)
     at = 0
     while at < p.code.len() {

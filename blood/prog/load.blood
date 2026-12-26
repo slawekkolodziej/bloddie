@@ -8,6 +8,7 @@ priv struct Reader {
     word: u64
     words: u64
     bad: bool
+    grid: f32
     p: Program
 }
 
@@ -75,7 +76,7 @@ priv fn Reader.path(mut r: Reader, data: [u8], reads: bool) -> u32 {
     for _ in 0..need {
         if r.bad { break }
         for k in 0..2u64 { last[k] = moved(last[k], r.num(data, PTS)) }
-        r.p.pool.pts.push(geom.vec2(last[0].to_f32() * GRID, last[1].to_f32() * GRID))
+        r.p.pool.pts.push(geom.vec2(last[0].to_f32() * r.grid, last[1].to_f32() * r.grid))
     }
     r.p.paths.push(dlist.PathRef { verbs: from_to(v, r.p.pool.verbs.len()), pts: from_to(q, r.p.pool.pts.len()) })
     count
@@ -102,7 +103,7 @@ priv fn head(data: [u8], i: u64) -> f32 { f32.from_bits(std.bytes.load_u32_le(da
 
 pub fn load(data: [u8]) -> Option<Program> {
     if data.len < HEAD { return .None }
-    let r = Reader { at: [HEAD; 4], end: [HEAD; 4], word: 0, words: size_at(data, 2) / 4, bad: false, p: Program.new() }
+    let r = Reader { at: [HEAD; 4], end: [HEAD; 4], word: 0, words: size_at(data, 2) / 4, bad: false, grid: 1.0, p: Program.new() }
     for i in 0..4u64 {
         if i > 0 { r.at[i] = r.end[i - 1] }
         r.end[i] = r.at[i] + size_at(data, i + 1)
@@ -118,6 +119,7 @@ pub fn load(data: [u8]) -> Option<Program> {
 }
 
 priv fn Reader.ops(mut r: Reader, data: [u8]) {
+    r.grid = grid_of(r.num(data, NUMS))
     let count = r.num(data, NUMS)
     // Where each operation begins, and which of them still have to know how far they skip.
     let (starts, skips): (Vec<u32>, Vec<(u32, u32)>) = ([], [])

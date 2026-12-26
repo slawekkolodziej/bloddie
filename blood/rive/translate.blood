@@ -28,6 +28,16 @@ priv struct Work {
     zero: u32
 }
 
+/// What a file shows if nobody says anything else: the first animation of its first artboard.
+pub fn program(data: [u8]) -> Option<prog.Program> {
+    let f = read(data) catch { _ => return .None }
+    if f.boards.is_empty() { return .None }
+    let first = f.boards[0].anims
+    let anims: Vec<u32> = if first.len > 0 { [first.at] } else { [] }
+    let p = translate(f, 0, anims, false) catch { _ => return .None }
+    .Some(p)
+}
+
 /// The program for an artboard with some of its animations, which become its clips in that order. `keep`: see [[prog.Builder.new]].
 pub fn translate(f: File, board: u32, anims: [u32], keep: bool) -> prog.Program fails { Unfit } {
     if board >= f.boards.len() { fail Unfit { reason: "there is no such artboard" } }

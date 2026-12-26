@@ -35,7 +35,15 @@ priv fn open(path: str) -> rive.File needs { std.sys.Fs } fails { Failure } {
     }
 }
 
+/// Instead of the number of a clip.
+priv const ALL: u32 = 99999
+
 priv fn made(f: rive.File, board: u32, clip: u32) -> prog.Program fails { Failure } {
+    if board < f.boards.len() && clip == ALL {
+        let all: Vec<u32> = []
+        for i in 0..f.boards[board].anims.len { all.push(f.boards[board].anims.at + i) }
+        return try { rive.translate(f, board, all, false)? } catch { rive.Unfit { reason } => fail Failure { message: reason } }
+    }
     if board >= f.boards.len() || clip >= f.boards[board].anims.len { fail Failure { message: "no such animation" } }
     try { rive.translate(f, board, [f.boards[board].anims.at + clip], false)? } catch { rive.Unfit { reason } => fail Failure { message: reason } }
 }
