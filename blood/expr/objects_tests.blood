@@ -106,3 +106,28 @@ test "a value that changes is not taken for a constant because it also reads one
         assert said(s) != first
     }
 }
+
+/// A layer that turns by 300 degrees and back within 20 frames.
+priv const WING: str = r##"{"ty":3,"ind":9,"nm":"wing","ddd":1,"ip":0,"op":100,"ks":{"or":{"k":[{"t":0,"s":[0,0,0]},{"t":10,"s":[0,300,0]},{"t":20,"s":[0,0,0]}]}}}"##
+
+test "an orientation turns the shortest way for expressions as well" {
+    for (x, t, want) in [
+        ("orientation", 5.0f32, "-30"), ("orientation", 12.5, "-45"), ("orientation", 10.0, "300"), ("orientation.valueAtTime(0.25)", 0.0, "-15")
+        ("orientation.loopOut()", 25.0, "-30"), ("orientation.loopOut()", 32.5, "-45")
+    ] {
+        let text = scene("var $$bm_rt = '' + Math.round(thisComp.layer('wing').transform.$x[1] * 100) / 100;")
+        let c = mk_comp(text.replace("$BOSS,", "$BOSS,$WING,"))?
+        let s = Script.new()
+        compile(mut s, mut c)
+        settle(mut s, mut c, 0, t)
+        assert said(s) == want
+    }
+}
+
+test "a stroke has its pattern by name" {
+    let of = "thisComp.layer('box').content('G').content('S').dash"
+    check_all([
+        ("$of.dash", "50"), ("$of.gap + 0", "4"), ("$of.offset", "7"), ("typeof $of.dash2", "undefined"), ("$of.dash.valueAtTime(0.2)", "20")
+        ("typeof thisComp.layer('box').content('G').content('R').dash", "undefined")
+    ])?
+}

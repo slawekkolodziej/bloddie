@@ -61,6 +61,8 @@ expressions that are left keep their keyframes in that frame.
   Effects. In fonts that only the page has it is a guess until the page has drawn the text, which takes one more render.
   lottie-web answers the height of whole lines there, painted or not. Solids, images and precompositions answer their
   size, where lottie-web answers 100 by 100.
+- Between two keyframes of a layer's `orientation` it turns the shortest way, as in After Effects, and as eased as the
+  keyframes are. lottie-web turns the same way, but at a steady speed.
 - A number becomes text with at most 15 digits, so `0.1 + 0.2` is `0.3`.
 
 ## Checking it
