@@ -29,7 +29,7 @@ const wasm: Record<string, [string[], number]> = live
 const common = {
   absWorkingDir: here('.'), bundle: true, format: 'esm', target: 'es2022', minify: true, outdir, logLevel: 'warning',
   define: {
-    ENGINE: 'true', LIVE: `${live}`,
+    ENGINE: 'true', MAIN: 'false', LIVE: `${live}`,
     // The plugin says where the files are. Bundlers must not look for others.
     ...(!live && { 'import.meta.url': '""' }),
     // Those who share a page with another player have a head start of their own.
@@ -78,7 +78,7 @@ function aliased(): Plugin {
 if (live) copyFileSync(here('src/riv.d.ts'), `${outdir}/riv.d.ts`)
 if (!process.argv.includes('--js')) await Promise.all(Object.entries(wasm).map(([name, [parts]]) => promisify(execFile)(here('../../scripts/build-reel-wasm.sh'), [`${outdir}/${name}.wasm`, ...parts])))
 
-const limits: Record<string, number> = { ...(live ? { 'riv.js': 6, 'riv-worker.js': 9.5 } : { 'page.js': 6.5, 'gate.js': 1.4, 'acts.js': 9.2, 'canvas.js': 10.2 }), ...Object.fromEntries(Object.entries(wasm).map(([name, [, limit]]) => [`${name}.wasm`, limit])) }
+const limits: Record<string, number> = { ...(live ? { 'riv.js': 6, 'riv-worker.js': 9.5 } : { 'page.js': 6.6, 'gate.js': 1.4, 'acts.js': 9.2, 'canvas.js': 10.2 }), ...Object.fromEntries(Object.entries(wasm).map(([name, [, limit]]) => [`${name}.wasm`, limit])) }
 let over = false
 for (const [name, limit] of Object.entries(limits)) {
   if (!existsSync(`${outdir}/${name}`)) continue

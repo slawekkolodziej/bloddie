@@ -10,7 +10,7 @@ Use a `.riv` file like a Lottie file. You need no other setup:
 <bloddie-player src="./toggle.riv" autoplay loop></bloddie-player>
 ```
 
-This works with [Vite](../vite), [Rspack, Rsbuild and webpack](../rspack). In [Astro](../astro), import the file:
+This works with [Vite](../vite), [Rspack, Rsbuild and webpack](../rspack), and [Bun](../esbuild/bun). With [esbuild](../esbuild), import the file, as it doesn't read HTML. In [Astro](../astro), import it, too:
 
 ```astro
 ---

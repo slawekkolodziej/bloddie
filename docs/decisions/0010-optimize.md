@@ -34,7 +34,11 @@ worker and wasm. A page only downloads what its animations need. Gzip:
 
 - **It is not as small as a plugin.** A plugin knows all files and picks the smallest wasm file for them. This player always loads the one that can do everything.
 - **The components without a plugin use it, too.** This adds 1.4 KB to them. Without it, every app would have to import the right player itself.
-- **An element can't change from one kind to the other.** A canvas can't move to another worker. The player says so.
+- **It joins any player that the page already has**, or that comes later. Bundlers decide which script runs first. An element then gets one canvas for each kind of file, as a canvas
+  can't move to another worker.
+- **`Player` from `bloddie` is a second player in such a page.** The console says what to import instead. This costs 24 bytes in `bloddie`.
+- **`.riv` files give an error.** `optimize()` could compile those that only loop. State machines need another player, so half of the files would stand still. The compiler for them has
+  1 MB, which no server function has to carry now.
 - **Astro always builds this player,** also if no page needs it. The build can't know what a page gets later. Visitors don't download it.
 
 ## Versions

@@ -320,7 +320,7 @@ export async function fill(html: string, page: Page, choices: Choices) {
 
 /** Early, so that every style of the page wins, but the charset has to be within the first kilobyte. */
 export function intoHead(html: string, what: string) {
-  const place = [/<meta\s+charset[^>]*>/i, /<head[^>]*>/i, /<html[^>]*>/i, /^/].find((place) => place.test(html))!
+  const place = [/<meta\s+charset[^>]*>/i, /<head[^>]*>/i, /<html[^>]*>/i, /<!doctype[^>]*>/i, /^/].find((place) => place.test(html))!
   return html.replace(place, (before) => before + what)
 }
 

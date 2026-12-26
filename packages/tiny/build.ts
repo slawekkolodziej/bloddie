@@ -27,7 +27,7 @@ const common = {
   outdir,
   logLevel: 'warning',
   // The plugin says where the files are. Bundlers must not look for those of the live player.
-  define: { 'import.meta.url': '""', ENGINE: 'false' },
+  define: { 'import.meta.url': '""', ENGINE: 'false', MAIN: 'false' },
 } satisfies BuildOptions
 
 /** The player's own worker, with some of its files replaced by those here. */
@@ -62,7 +62,7 @@ if (!process.argv.includes('--js')) {
 const COMPILED: [RegExp, string][] = [[/\bENGINE\b/g, 'false'], [/(['"`]\.\/|['"`])worker\.js/g, '$1plugins/compiled/raster-images-slots.js'], [/\.\/engine\.wasm/g, './plugins/compiled/all-slots.wasm']]
 await build({
   ...common, outdir: here('../player/dist'), entryPoints: { optimized: 'src/optimized-element.ts' }, external: ['./svg.js', './interact.js', './sound.js'],
-  define: { ENGINE: 'true', 'globalThis.customElements': 'undefined', customElements: 'undefined' }, alias: { 'bloddie/element': `${player}/element.ts` },
+  define: { ENGINE: 'true', MAIN: 'false', 'globalThis.customElements': 'undefined', customElements: 'undefined' }, alias: { 'bloddie/element': `${player}/element.ts` },
   plugins: [{
     name: 'both',
     setup({ onLoad, onResolve }) {

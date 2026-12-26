@@ -2,7 +2,7 @@
 
 This page explains the `<bloddie-player>` tag, its options, and how to control an animation from a script.
 
-**Do you have a build tool?** Use the plugin for [Vite](../vite), [Rspack, Rsbuild, webpack](../rspack) or [Astro](../astro). It makes the files smaller and picks the player. Without it everything works, but each animation gets the full engine. The options on this page are the same with and without a plugin.
+**Do you have a build tool?** Use the plugin for [Vite](../vite), [Rspack, Rsbuild, webpack](../rspack), [esbuild](../esbuild), [Bun](../esbuild/bun) or [Astro](../astro). It makes the files smaller and picks the player. Without it everything works, but each animation gets the full engine. The options on this page are the same with and without a plugin.
 
 ## Play an animation, once or in a loop
 

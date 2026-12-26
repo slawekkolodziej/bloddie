@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { inflateRawSync } from 'node:zlib'
 import sharp from 'sharp'
+import { door } from '../../rive/test/make.ts'
 import { FORMAT, isCompiled } from '../../tiny/format.ts'
 import { headOf, moreOf } from '../../tiny/src/head.ts'
 import { archive, entries, packed, unpack } from '../src/images.ts'
@@ -164,6 +165,10 @@ test('what is no animation is refused, whatever was asked for', async () => {
   const zip = archive([{ name: 'secret.txt', flags: 0, time: 0, ...packed(Buffer.from('secret')) }])
   for (const source of ['', '{', '[]', '{"secret":1}', '<html></html>', 'a,b\n1,2'].map((it) => Buffer.from(it)).concat(zip, photo))
     for (const options of [{}, { attributes: how }, { put: () => 'https://x.com/x' }]) await expect(optimize(source, options), `${source.toString('latin1', 0, 20)}`).rejects.toThrow(/^This is not a Lottie animation/)
+})
+
+test('a .riv file is refused, with what to use instead', async () => {
+  await expect(optimize(door())).rejects.toThrow('This is a .riv file, and optimize() only takes Lottie files so far. For .riv files, use a plugin, or "bloddie/riv" in the page')
 })
 
 test('a file from a stranger cannot write into the page', async () => {

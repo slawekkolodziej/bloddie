@@ -6,7 +6,7 @@ Each build tool has an *adapter*, a small package that connects it to this code.
 
 ## Test all plugins
 
-`pnpm test` builds the pages of `test/cases.ts` with Vite, Rspack, webpack (with html-webpack-plugin and with HTML entries), Rsbuild and Astro. It checks them, built and in development, in
+`pnpm test` builds the pages of `test/cases.ts` with Vite, Rspack, webpack (with html-webpack-plugin and with HTML entries), Rsbuild, esbuild, Bun and Astro. It checks them, built and in development, in
 three browsers. All plugins must give the same result. `ONLY=vite,astro` only tests these two.
 
 If you add a feature, first add a page for it to `test/cases.ts`.

@@ -3,6 +3,8 @@
 `bloddie/optimize` makes a small file of a Lottie animation, and an image of its first frame, the still. Use it if your animations are not part of a build: they come from a CMS, from a
 bucket or from your users. For files in your project, use the [plugins](../packages/vite/README.md) instead. They do the same at build time.
 
+It takes `.json` and `.lottie` files. It doesn't take `.riv` files yet: use a plugin for them, or [`bloddie/riv`](../packages/rive#without-a-build) in the page.
+
 | You have | Read |
 |---|---|
 | Pages that a server makes, for example with Next.js or Astro | [In your server's pages](#in-your-servers-pages) |
@@ -135,11 +137,10 @@ const hero = await optimize(url, {
 - In Next.js, don't add `bloddie` to `serverExternalPackages`. The React component doesn't work then.
 - With a Content-Security-Policy, allow `data:` in `connect-src` and `img-src`, `'unsafe-inline'` in `style-src`, and `'wasm-unsafe-eval'` in
   `script-src`.
-- With a plugin for Vite, Rspack or webpack, a page can have imported animations and optimized ones. Then add `import 'bloddie/optimized'` before all other imports of `bloddie`.
-  Astro does this for you if your project calls `optimize()`.
-- An element can't change from a compiled animation to one for the engine, or back. The components make a new element for that. Without them, do it yourself.
+- With a plugin, a page can have imported animations and optimized ones. Then add `import 'bloddie/optimized'` to a script of that page. Astro does this for you if your project calls
+  `optimize()`.
 - In a page with `bloddie/optimized`, or with a component and no plugin, also import `configure`, `stats` and `Player` from `bloddie/optimized`. Those from `bloddie` belong to another
-  player, and the page would load both.
+  player, and the page would load both. The console warns you about this.
 
 ## When you upload a file
 
@@ -151,7 +152,7 @@ await save('hero.json', JSON.stringify(hero))
 ```
 
 Later, pass the parsed JSON to `<Bloddie src={hero} />` or `markup()`.
-In Astro, if such a page also has imported animations, add `<script>import 'bloddie/optimized'</script>` before the first animation.
+In Astro, if such a page also has imported animations, add `<script>import 'bloddie/optimized'</script>` to it.
 
 [examples/lambda](../examples/lambda) does this for every upload to an S3 bucket. It has a time limit of 60 seconds and one full CPU.
 

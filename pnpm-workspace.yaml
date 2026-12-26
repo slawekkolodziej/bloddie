@@ -1,4 +1,5 @@
 packages:
   - "packages/*"
 allowBuilds:
+  bun: true # its postinstall puts the binary in place, which it does not work without
   esbuild: false # its postinstall only swaps in the native binary; the optional dependency already works

@@ -48,6 +48,8 @@ Set the size with CSS, as for an image.
 |---|---|
 | [`bloddie/vite`](packages/vite) | Vite 6 to 8 |
 | [`bloddie/rspack`](packages/rspack) | Rspack, Rsbuild and webpack 5 |
+| [`bloddie/esbuild`](packages/esbuild) | esbuild 0.17 or later |
+| [`bloddie/bun`](packages/esbuild/bun) | Bun 1.4 or later |
 | [`bloddie/astro`](packages/astro) | Astro 7 |
 
 **2. For your framework.** Use it together with the plugin:

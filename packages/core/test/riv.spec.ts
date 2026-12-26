@@ -6,7 +6,7 @@ import { GREEN, RED } from '../../rive/test/make.ts'
 import { kinds, middle, watch } from './page.ts'
 import type { Made } from './setup.ts'
 
-const names = ['vite', 'rspack', 'webpack', 'webpack-html', 'rsbuild', 'astro'].filter((name) => !process.env.ONLY || process.env.ONLY.split(',').includes(name))
+const names = ['vite', 'rspack', 'webpack', 'webpack-html', 'rsbuild', 'esbuild', 'bun', 'astro'].filter((name) => !process.env.ONLY || process.env.ONLY.split(',').includes(name))
 const made = (name: string) => (JSON.parse(process.env.BLODDIE_MADE!) as Record<string, Made>)[name]!
 const path = (name: string, page: string) => (name === 'astro' ? page : `${page}.html`)
 const close = (color: number[]) => (shown: number[]) => shown.every((x, i) => Math.abs(x - color[i]!) < 4)
@@ -178,7 +178,11 @@ for (const name of names) {
 
     test('a page loads what its files need, and none of it where it has none', async ({ page }) => {
       const wasms = new Map(readdirSync(riv).filter((file) => file.endsWith('.wasm')).map((file) => [readFileSync(new URL(file, riv)).toString('base64'), file]))
-      for (const [which, expected] of Object.entries({ door: ['acts-shapes.wasm'], doorway: ['acts-sheet.wasm'], neighbors: ['acts-shapes.wasm'], slides: [], slide: [], compiled: [] })) {
+      for (const [which, expected] of Object.entries({
+        door: ['acts-shapes.wasm'], doorway: ['acts-sheet.wasm'], neighbors: ['acts-shapes.wasm'], slides: [], slide: [], compiled: [],
+        // Imports of all entries share a player, and those of .riv files have no other.
+        ...(name === 'esbuild' && { doorway: ['acts-shapes.wasm'], slide: ['acts-shapes.wasm'] }),
+      })) {
         const { asked } = watch(page)
         await page.goto(made(name).build + path(name, which))
         await page.waitForTimeout(500)
@@ -193,6 +197,14 @@ for (const name of names) {
       const lines = [...new Set(said.split('\n').filter((line) => /\.riv: /.test(line)).map((line) => line.replace(/^.*?(\w+\.riv)/, '$1')))].sort()
       // Astro does not build with that one. Another bundler may say so meanwhile.
       if (name === 'astro' && !lines.some((line) => /^words/.test(line))) lines.push('words.riv: can\'t be played: it has text, which Bloddie can\'t play yet')
+      // It has only imports. What one of them cannot play ends the build.
+      if (name === 'esbuild') return expect(lines).toEqual([
+        'door.riv: compiled for the .riv player with its state machine, 0.2 KB -> 0.3 KB, still 0.2 KB; not CSS: a state machine controls it',
+        'idle.riv: CSS, 0.2 KB -> 0.2 KB in the page, 1 elements, no player',
+        'idle.riv: compiled for the .riv player with its state machine, 0.2 KB -> 0.2 KB, still 0.2 KB; not CSS: a state machine controls it',
+        'slide.riv: CSS, 0.1 KB -> 0.2 KB in the page, 1 elements, no player',
+        'slide.riv: compiled for the .riv player, 0.1 KB -> 0.2 KB, still 0.2 KB; not CSS: add "&render=css" to the import for CSS, or "&render=raster" for a compiled file',
+      ])
       expect(lines).toEqual([
         'door.riv: compiled for the .riv player with its state machine, 0.2 KB -> 0.3 KB, still 0.2 KB; not CSS: a state machine controls it',
         'door.riv: compiled for the .riv player with its state machine, 0.2 KB -> 0.3 KB, still 0.2 KB; not CSS: you asked for canvas',

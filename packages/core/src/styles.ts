@@ -6,6 +6,9 @@ export const css =
   'bloddie-player>img[data-still]{display:block;width:100%;height:100%;max-width:none;object-fit:contain}' +
   ['cover', 'fill', 'none', 'scale-down'].map((fit) => `bloddie-player[fit=${fit}]>img[data-still]{object-fit:${fit}}`).join('')
 
+/** The same as code, for projects without a rule for stylesheets. */
+export const inject = `if(globalThis.document&&!document.getElementById('bloddie-still')){const s=document.createElement('style');s.id='bloddie-still';s.textContent=${JSON.stringify(css)};document.head.prepend(s)}`
+
 const outer = 'bloddie-player[data-css]>div'
 const box = `${outer}>div`
 const stage = `${box}>div`

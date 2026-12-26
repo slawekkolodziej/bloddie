@@ -1,10 +1,12 @@
 /** How `<bloddie-player>` learns .riv files, for page.ts and gate.ts. */
 import type { BloddiePlayer } from '../../player/src/element.ts'
+import type { BloddiePlayer as Dressed } from '../../core/src/element.ts'
 import type { PlayerOptions } from '../../player/src/types.ts'
+import { canvasFor, type Kind } from './canvases.ts'
 
-export type Kind = new (canvas: HTMLCanvasElement, options: PlayerOptions) => object
+export type { Kind }
 /** The class of the element. `rivs`: the players for .riv files, as they are or compiled, each with a test for its own. */
-export type Element = Omit<typeof BloddiePlayer, 'Player' | 'player'> & { Player: Kind; player?: (one?: Kind) => void; compiled?: boolean | undefined; rivs?: [is: (src: PlayerOptions['src']) => boolean, player: Kind][] }
+export type Element = Omit<typeof BloddiePlayer, 'Player' | 'player'> & { Player: Kind; player?: (one?: Kind, instead?: boolean) => void; compiled?: typeof Dressed.compiled; rivs?: [is: (src: PlayerOptions['src']) => boolean, player: Kind][] }
 
 /** Compiled files are called .rivb, and data in a page has a type. */
 export function isOurs(src: PlayerOptions['src']) {
@@ -42,30 +44,6 @@ export function later() {
   }
 }
 
-/** Those of an element, by player: once a canvas belongs to the worker of one, no other can have it. */
-const canvases = new WeakMap<HTMLCanvasElement, Map<Kind | undefined, HTMLCanvasElement>>()
-function canvasFor(player: Kind, canvas: HTMLCanvasElement, other: Kind | undefined) {
-  let all = canvases.get(canvas)
-  if (!all) {
-    let first = player
-    try {
-      canvas.width = canvas.width
-    } catch {
-      first = other!
-    }
-    canvases.set(canvas, (all = new Map([[first, canvas]])))
-  }
-  let own = all.get(player)
-  if (!own) {
-    const fresh = (own = canvas.cloneNode() as HTMLCanvasElement)
-    all.set(player, fresh)
-    // The element only knows its first one.
-    new MutationObserver(() => (fresh.style.cssText = canvas.style.cssText)).observe(canvas, { attributeFilter: ['style'] })
-  }
-  if (!own.parentNode) for (const it of all.values()) it.replaceWith(own)
-  return own
-}
-
 /** Puts something in the place of the class's own player that picks one by the file. `last`: takes what nobody else knows, from when the page is there. */
 export function teach(it: Element, Own: Kind, taught: boolean, last?: Kind) {
   if (it.rivs) {
@@ -100,9 +78,10 @@ export function teach(it: Element, Own: Kind, taught: boolean, last?: Kind) {
       if (element.shadowRoot) element.src = typeof element.src === 'string' ? null : element.src
       else element.connectedCallback()
     })
-  it.player = (one) => {
+  // `instead`: of any that is there, for `bloddie/optimized`, which plays all that those do.
+  it.player = (one, instead) => {
     const late = one && !other && ready
-    other ??= one
+    other = instead ? one : (other ?? one)
     waiting = waiting.filter((waits) => waits())
     if (late) again(false)
   }

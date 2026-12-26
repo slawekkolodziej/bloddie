@@ -1,4 +1,5 @@
 /** The pages that all adapters have to make the same of. */
+import { readFileSync } from 'node:fs'
 
 export interface Item {
   /** A .json, unless it says something else. */
@@ -23,6 +24,10 @@ const { loop: _, ...once } = item('orbit', 'css', { id: 'once', render: 'css' })
 
 /** The colors of the four images of album.json. */
 export const ALBUM = [[210, 60, 50], [60, 170, 70], [60, 90, 210], [220, 180, 40]]
+
+/** A compiled file, and one for the engine. */
+const OPTIMIZED = `data:application/octet-stream;base64,${readFileSync(new URL('formats/1.bin', import.meta.url)).toString('base64')}`
+const PLAIN = JSON.stringify({ v: '5.9.0', fr: 60, ip: 0, op: 120, w: 100, h: 100, layers: [{ ty: 1, ip: 0, op: 120, st: 0, sw: 100, sh: 100, sc: '#00ff00', ks: { r: { a: 1, k: [{ t: 0, s: [0] }, { t: 120, s: [90] }] } } }] })
 
 export const cases: Record<string, Case> = {
   // Without a state machine, .riv files are as others.
@@ -110,6 +115,17 @@ document.body.title = [loud.sound, other.sound].join()
 document.querySelector('#here').innerHTML = markup(loud, { id: 'imported', autoplay: true, loop: true })`,
     body: '<div id="here" style="width:200px"></div>',
     items: [item('beside', 'engine', { id: 'heard', sound: '' }), item('beside', 'engine', { id: 'quiet', render: 'engine' })],
+  },
+  // What `optimize()` gives on a server is not in the build. `bloddie/optimized` then plays the imports, too.
+  optimized: {
+    script: `import { markup } from 'MARKUP'
+import line from './line.json?bloddie&render=raster'
+import door from './door.riv?bloddie'
+import 'bloddie/optimized'
+const how = { autoplay: true, loop: true }
+document.querySelector('#here').innerHTML = markup(line, { id: 'line', ...how }) + markup(door, { id: 'door' }) + markup(${JSON.stringify({ src: OPTIMIZED, width: 100, height: 100 })}, { id: 'compiled', ...how }) + markup(${JSON.stringify({ src: `data:application/json,${encodeURIComponent(PLAIN)}`, width: 100, height: 100 })}, { id: 'engine', ...how })`,
+    body: '<div id="here" style="width:200px"></div>',
+    items: [],
   },
   forced: { items: [{ file: 'orbit', becomes: 'css', attributes: once }] },
   segment: { items: [item('line', 'compiled', { id: 'part', segment: '12,30' })] },

@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { extname } from 'node:path'
+import { door } from '../../rive/test/make.ts'
 import { FORMAT } from '../../tiny/format.ts'
 import { markup } from '../src/markup.ts'
 import { optimize, type OptimizeOptions } from '../src/optimize.ts'
@@ -13,7 +14,7 @@ const rect = (color: number[]) => ({ ty: 4, ip: 0, op: 120, st: 0, ks: {}, shape
 const file = (color: number[], more: object[] = [], assets: object[] = []) => JSON.stringify({ v: '5.9.0', fr: 60, ip: 0, op: 120, w: 100, h: 100, assets, layers: [rect(color), ...more] })
 /** An image that is not there cannot be compiled. */
 const lacking = [[{ ty: 2, ip: 0, op: 120, st: 0, refId: 'gone', ks: {} }], [{ id: 'gone', w: 9, h: 9, u: '', p: 'gone.png' }]] as const
-const files: Record<string, string> = { 'red.json': file([1, 0, 0]), 'blue.json': file([0, 0, 1], ...(lacking as unknown as [object[], object[]])) }
+const files: Record<string, string | Uint8Array> = { 'door.riv': door(), 'red.json': file([1, 0, 0]), 'blue.json': file([0, 0, 1], ...(lacking as unknown as [object[], object[]])) }
 const how = { autoplay: true, loop: true }
 const get = (name: string, options?: OptimizeOptions) => optimize(Buffer.from(files[name]!), options)
 /** The same in a page. */
@@ -124,30 +125,61 @@ test('files that were compiled long ago still play', async ({ page }) => {
   expect(wrong).toEqual([])
 })
 
-test('an element cannot change from one player to the other, and says so', async ({ page }) => {
+test('an element can change from a compiled file to one for the engine, and back', async ({ page }) => {
   const { wrong } = await open(page, await tag('a', 'red.json'))
-  await moves(page, 'a')
-  const { src } = await get('blue.json')
-  await page.locator('#a').evaluate((it, src) => it.setAttribute('src', src), src)
-  await expect.poll(() => wrong.join()).toContain('Make a new <bloddie-player>')
-  // Another one of its kind is fine.
-  await open(page, await tag('a', 'red.json'))
-  await moves(page, 'a')
-  await page.locator('#a').evaluate((it, src) => it.setAttribute('src', src), (await optimize(Buffer.from(file([0, 0, 1])))).src)
-  await shows(page, 'a', 'blue')
+  await shows(page, 'a', 'red')
+  const change = async (json: string) => {
+    const { src } = await optimize(Buffer.from(json))
+    await page.locator('#a').evaluate((it, src) => it.setAttribute('src', src), src)
+  }
+  for (const [next, what] of [[files['blue.json'] as string, 'blue'], [file([1, 0, 0]), 'red'], [file([0, 0, 1]), 'blue']] as const) {
+    await change(next)
+    await shows(page, 'a', what)
+    await moves(page, 'a')
+  }
+  expect(wrong).toEqual([])
+  expect(await page.locator('#a').evaluate((it) => it.shadowRoot!.querySelectorAll('canvas').length)).toBe(1)
 })
 
-test('a second player says what to do', async ({ page }) => {
-  const { wrong } = await open(page, '', '<script type="module" src="/dist/element.js"></script>' + PLAYER)
-  await expect.poll(() => wrong).toEqual(['bloddie: This page has two players. Import "bloddie/optimized" first, as it plays everything.'])
-  const first = await open(page, '', PLAYER + '<script type="module" src="/dist/plugins/element.js"></script>')
-  await page.waitForLoadState('networkidle')
-  expect(first.wrong).toEqual([])
-})
+const RIV = '<script type="module" src="/dist/riv.js"></script>'
+for (const [name, other] of [['bloddie/element', '<script type="module" src="/dist/element.js"></script>'], ['bloddie/riv', RIV], ['the element of a plugin', '<script type="module" src="/dist/plugins/element.js"></script>']])
+  for (const first of [true, false])
+    test(`it joins ${name} that comes ${first ? 'first' : 'later'}`, async ({ page }) => {
+      const rivs = other === RIV
+      const { wrong, dist } = await open(page, `${await tag('a', 'red.json')}${await tag('b', 'blue.json')}<bloddie-player id="c" src="/blue.json" autoplay loop></bloddie-player>${rivs ? '<bloddie-player id="door" src="/door.riv" width="100" height="100"></bloddie-player>' : ''}`, first ? other + PLAYER : PLAYER + other)
+      for (const [id, what] of [['a', 'red'], ['b', 'blue'], ['c', 'blue']] as const) await moves(page, id).then(() => shows(page, id, what))
+      if (rivs) await expect.poll(() => page.locator('#door').evaluate((it: any) => !!it.player.info)).toBe(true)
+      expect(wrong).toEqual([])
+      expect(dist()).toEqual(expect.arrayContaining(SMALL))
+      if (!rivs) return
+      // Each has a canvas to itself, whatever came before.
+      const { src } = await get('red.json')
+      for (const [next, what] of [[src, 'red'], ['/blue.json', 'blue'], ['/door.riv', ''], [src, 'red']] as const) {
+        await page.locator('#c').evaluate((it, src) => it.setAttribute('src', src), next)
+        if (what) await shows(page, 'c', what)
+        else await expect.poll(() => page.locator('#c').evaluate((it: any) => !!it.player.info)).toBe(true)
+      }
+      expect(wrong).toEqual([])
+    })
 
 test('it plays with the Content-Security-Policy that the docs name', async ({ page }) => {
   const policy = `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' data:">`
   const { wrong } = await open(page, (await tag('a', 'red.json')) + (await tag('b', 'blue.json')), policy + PLAYER)
   for (const [id, what] of [['a', 'red'], ['b', 'blue']] as const) await moves(page, id).then(() => shows(page, id, what))
   expect(wrong).toEqual([])
+})
+
+test('whoever takes another player from "bloddie" hears what to import, once', async ({ page }) => {
+  const said: string[] = []
+  page.on('console', (message) => message.type() === 'warning' && /bloddie/.test(message.text()) && said.push(message.text()))
+  const TELLS = 'bloddie: This page has a second player. Import Player, configure and stats from "bloddie/optimized", not from "bloddie".'
+  const use = (what: string) => `<script type="module">import { Player, configure } from '/dist/index.js'\n${what}</script>`
+  const PLAYS = `document.querySelectorAll('canvas').forEach((it) => new Player(it, { src: '/blue.json' }))`
+  for (const [scripts, times] of [[PLAYER + use(PLAYS), 1], [use('configure({})') + PLAYER, 1], [PLAYER + use(''), 0], [use(PLAYS), 0]] as const) {
+    said.length = 0
+    await open(page, `<canvas></canvas><canvas></canvas>${await tag('a', 'red.json')}`, scripts)
+    if (scripts.includes(PLAYER)) await moves(page, 'a')
+    await page.waitForTimeout(100)
+    expect(said).toEqual(Array(times).fill(TELLS))
+  }
 })
