@@ -2,15 +2,18 @@ namespace eval
 
 // Effects that move pixels. They need all of the layer at once, so each gets a layer of its own.
 
-/// Applies one effect of the WARP module to a layer whose content is at `place`.
+/// Applies the effect `i` of a layer, one of the WARP module.
 @inline(never)
-priv fn apply_mover(mut ev: Evaluator, mut c: Chain, kind: EffectKind, a: Args, mut comp: model.Comp, l: model.Layer, place: geom.Mat, scene: Scene, mut out: dlist.List) {
+priv fn apply_mover(mut ev: Evaluator, mut c: Chain, kind: EffectKind, i: u64, a: Args, mut comp: model.Comp, l: model.Layer, m: geom.Mat, base: geom.Mat, scene: Scene, mut out: dlist.List) {
+    // These bring the picture in from anywhere, but only what the rest can use matters now.
+    if kind is .Pin || kind is .Tile { c.clip_next(clip_before(has(ev, dlist.FX), comp, l, i + 1, base, scene), mut out) }
     match kind {
         .Pin => corner_pin(mut c, comp, l, a, mut out)
         .Tile => motion_tile(mut c, comp, l, a, mut out)
         .Bulge => bulge(mut c, a, mut out)
         .Ramp => ramp(mut c, a, mut out)
-        .Stroke => stroke_masks(mut ev, mut c, comp, l, a, place, scene.t, mut out)
+        .Stroke => stroke_masks(mut ev, mut c, comp, l, a, carried(m, base, a.m), scene.t, mut out)
+        .Rare => apply_rare(mut ev, mut c, i, a, mut comp, l, m, base, scene, mut out)
         .Displace => displacement(mut ev, mut c, mut comp, l, a, scene, mut out)
         _ => wipe(mut c, kind, comp, l, a, mut out)
     }

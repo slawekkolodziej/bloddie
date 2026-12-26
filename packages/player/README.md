@@ -227,7 +227,7 @@ configure({ workerUrl: '/static/worker.js', wasmUrl: '/static/engine.wasm' })
 ```
 
 Keep the files of the package together. Next to `engine.wasm` are its modules (`shapes.wasm`, `fx.wasm`,
-`warp.wasm`, `text.wasm`, `zip.wasm`, `images.wasm`, `expr.wasm`, `sound.wasm`, `machine.wasm`), next to `worker.js` are `fonts.js`, `images.js`, `score.js` and
+`warp.wasm`, `rare.wasm`, `text.wasm`, `zip.wasm`, `images.wasm`, `expr.wasm`, `sound.wasm`, `machine.wasm`), next to `worker.js` are `fonts.js`, `images.js`, `score.js` and
 `machine.js`, and next to `index.js` are `svg.js`, `sound.js` and `interact.js`. Each is
 downloaded only when an animation needs it. If one is missing, the animation plays without that feature
 and says so in the `warnings` of `ready`.

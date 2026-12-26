@@ -1,0 +1,132 @@
+namespace eval
+
+priv const RARE_NAMES: [str; 21] = [
+    "ADBE Fast Blur", "ADBE Box Blur2", "ADBE FreePin3", "ADBE Echo", "CC Composite", "ADBE Glo2", "ADBE Change To Color", "ADBE Fractal Noise"
+    "ADBE Turbulent Displace", "ADBE Roughen Edges", "ADBE Wave Warp", "ADBE WRPMESH", "ADBE Motion Blur", "ADBE Noise2", "ADBE 4ColorGradient"
+    "ADBE Sharpen", "CC Sphere", "CC Toner", "ADBE Basic 3D", "ADBE Circle", "ADBE Nobody Knows"
+]
+
+/// The first number of the only effect on pixels, which says what module RARE is to do.
+priv fn task_of(l: dlist.List) -> f32 {
+    for f in l.fx { if f is .Warp { kind: .Rare, m } { return l.nums[m.at.to_u64() + 13] } }
+    -1.0
+}
+
+/// The number `i` after that one.
+priv fn task_num(l: dlist.List, i: u64) -> f32 {
+    for f in l.fx { if f is .Warp { kind: .Rare, m } { return l.nums[m.at.to_u64() + 14 + i] } }
+    0.0
+}
+
+test "old blurs are Gaussian ones of their size" {
+    let l = mk_one("ADBE Fast Blur", [[20.0], [2.0], [0.0]])
+    assert l.fx[0] is .Blur { sigma_x, sigma_y, .. } && sigma_x > 5.0 && sigma_y == 0.0
+    // Three boxes of 21 pixels.
+    let l = mk_one("ADBE Box Blur2", [[10.0], [3.0], [1.0], [0.0]])
+    let .Blur { sigma_x, .. } = l.fx[0] else {
+        assert false
+        return
+    }
+    assert shape_of(l) == "[F]" && near(sigma_x, 10.49, 0.01)
+}
+
+priv fn phase(t: f32) -> f32 {
+    let c = mk_comp()
+    mk_effect(mut c, "ADBE Wave Warp", [[1.0], [20.0], [50.0], [90.0], [2.0], [1.0], [0.0]])
+    let l = model.Layer { effects: model.Span { at: 0, len: 1 }, ..mk_solid_at(mut c, 20.0, 0xFF0000, 40.0, 40.0) }
+    let _ = mk_list(mut c, [l])
+    let out = mk_frame(c, t)
+    assert task_of(out) == dlist.RARE_WAVE && near(task_num(out, 2), 10.0, 1e-4) && near(task_num(out, 3), 0.02, 1e-6)
+    task_num(out, 4)
+}
+
+test "a wave travels by itself" {
+    assert phase(0.0) == 0.0 && phase(3.0) > 0.0
+}
+
+/// Pins at (2, 2), which goes to (8, 2) in ten frames, and wherever `still` is.
+priv fn mk_pinned(still: geom.Vec2, t: f32) -> dlist.List {
+    let c = mk_comp()
+    let from = mk_nums(mut c, [2.0, 2.0])
+    let to = mk_nums(mut c, [8.0, 2.0])
+    let moving = mk_keys(mut c, 2, [mk_key(0.0, from, to), mk_key(10.0, to, to)])
+    let params = mk_params(mut c, [("", mk_num(mut c, 2.0)), ("", moving), ("", mk_vec(mut c, still.x, still.y))])
+    c.names.push("ADBE FreePin3 PosPin Position")
+    for i in 1u64..3 { c.params[params.at.to_u64() + i].match_name = c.names.len().to_u32() - 1 }
+    c.names.push("ADBE FreePin3")
+    c.effects.push(model.Effect { ty: 34, name: 0, match_name: c.names.len().to_u32() - 1, enabled: true, params })
+    let l = model.Layer { effects: model.Span { at: 0, len: 1 }, ..mk_solid_at(mut c, 20.0, 0xFF0000, 40.0, 40.0) }
+    let _ = mk_list(mut c, [l])
+    mk_frame(c, t)
+}
+
+test "puppet pins take effect once they have moved" {
+    assert task_of(mk_pinned(geom.vec2(9.0, 9.0), 0.0)) < 0.0
+    let l = mk_pinned(geom.vec2(9.0, 9.0), 5.0)
+    assert task_of(l) == dlist.RARE_PINS && [task_num(l, i) for i in 0u64..9] == [2.0, 2.0, 2.0, 5.0, 2.0, 9.0, 9.0, 9.0, 9.0]
+    // The layer is at (40, 40).
+    assert l.nums[4] == -40.0
+}
+
+test "pins outside of their layer are where the composition has them" {
+    assert mk_pinned(geom.vec2(45.0, 45.0), 5.0).nums[4] == 0.0
+}
+
+priv fn echoes(from: f32, t: f32) -> str {
+    let c = mk_comp()
+    mk_effect(mut c, "ADBE Echo", [[-2.0 / c.fps], [3.0], [1.0], [0.5], [2.0]])
+    let l = model.Layer { effects: model.Span { at: 0, len: 1 }, in_point: from, ..mk_solid_at(mut c, 20.0, 0xFF0000, 40.0, 40.0) }
+    let _ = mk_list(mut c, [l])
+    shape_of(mk_frame(c, t))
+}
+
+test "echoes draw the layer from other times, and none from before it began" {
+    assert echoes(0.0, 10.0) == "[FFFF]" && echoes(8.0, 10.0) == "[FF]"
+}
+
+test "a glow leaves the layer as it is and adds light" {
+    let l = mk_one("ADBE Glo2", [[2.0], [0.0], [10.0], [1.0], [1.0], [3.0], [1.0]])
+    assert shape_of(l) == "[F[F]]"
+    assert l.ops[4] is .Pop { blend: .Add, .. } && l.ops[1] == l.ops[3]
+    // Nothing is brighter than white.
+    assert !shape_of(mk_one("ADBE Glo2", [[2.0], [255.0], [10.0], [1.0], [1.0], [3.0], [1.0]])).contains("[F[")
+}
+
+test "CC Composite brings the layer back" {
+    let c = mk_comp()
+    mk_effect(mut c, "ADBE Box Blur2", [[30.0], [3.0], [1.0], [1.0]])
+    mk_effect(mut c, "CC Composite", [[100.0], [1.0], [1.0]])
+    let l = mk_affected(mut c)
+    assert shape_of(l) == "[F]" && bounds_at(l, 1) == mk_rect(40.0, 40.0, 60.0, 60.0)
+    assert l.ops[2] is .Pop { fx: dlist.Span { len: 0, .. }, .. }
+}
+
+test "an effect that is new here does nothing" {
+    let c = mk_comp()
+    for name in ["ADBE Nobody Knows", "CC Nobody Either"] { mk_effect(mut c, name, [[1.0], [50.0]]) }
+    assert shape_of(mk_affected(mut c)) == "F"
+}
+
+test "random numbers in rare effects give sound lists" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    for name in RARE_NAMES {
+        let c = mk_comp()
+        for own in [name.clone(), RARE_NAMES[t.pick(RARE_NAMES.len())].clone()] {
+            let ps: Vec<(str, model.Prop)> = []
+            for _ in 0u64..t.pick(32) {
+                let x = [0.0f32; 4]
+                for i in 0u64..4 {
+                    x[i] = match t.pick(6) {
+                        0 => std.f32.from_bits(t.uint_span(0, 0xFFFF_FFFF).to_u32())
+                        1 | 2 => t.pick(8).to_f32()
+                        3 => t.pick(1000).to_f32() * 0.001
+                        _ => t.pick(4000).to_f32() * 0.1 - 100.0
+                    }
+                }
+                ps.push(("", mk_prop(mut c, x[0..t.pick(4) + 1])))
+            }
+            mk_named(mut c, own, ps)
+        }
+        check_list(mk_affected(mut c), mk_rect(0.0, 0.0, 100.0, 100.0))
+    }
+}

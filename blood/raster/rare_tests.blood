@@ -1,0 +1,131 @@
+namespace raster
+
+/// Red on the left and green on the right, `size` wide, from 16 to 16 less than the end, changed by module RARE.
+priv fn rarely(size: u32, m: geom.Mat, what: f32, rest: [f32]) -> (dlist.List, Vec<u8>) {
+    let l = new_list(size, size)
+    let inv = m.invert() ?? geom.IDENTITY
+    for x in [inv.a, inv.b, inv.c, inv.d, inv.tx, inv.ty, m.a, m.b, m.c, m.d, m.tx, m.ty, 1.0, what] { l.nums.push(x) }
+    for x in rest { l.nums.push(x) }
+    let s = size.to_f32()
+    add_push(mut l, box_of(0.0, 0.0, s, s))
+    add_solid(mut l, rect(16.0, 16.0, s * 0.5, s - 16.0), RED)
+    add_solid(mut l, rect(s * 0.5, 16.0, s - 16.0, s - 16.0), GREEN)
+    add_pop(mut l, 1.0, .Normal, [.Warp { kind: .Rare, m: dlist.Span { at: 0, len: l.nums.len().to_u32() } }])
+    (l, render_once(l))
+}
+
+priv fn row_of(px: Vec<u8>, l: dlist.List, y: u64, xs: [u64]) -> Vec<u32> { [pixel(px, l, x, y) for x in xs] }
+
+/// The first row, or column, that shows something.
+priv fn first_below(px: Vec<u8>, l: dlist.List, x: u64) -> u64 {
+    let y: u64 = 0
+    while y < l.height.to_u64() - 1 && pixel(px, l, x, y) >> 24u32 < 128 { y += 1 }
+    y
+}
+
+priv fn first_across(px: Vec<u8>, l: dlist.List, y: u64) -> u64 {
+    let x: u64 = 0
+    while x < l.width.to_u64() - 1 && pixel(px, l, x, y) >> 24u32 < 128 { x += 1 }
+    x
+}
+
+test "pins that all move alike carry the layer, and one that turns them turns it" {
+    let (l, px) = rarely(96, geom.IDENTITY, dlist.RARE_PINS, [2.0, 30.0, 30.0, 40.0, 30.0, 60.0, 60.0, 70.0, 60.0])
+    assert row_of(px, l, 48, [20, 28, 56, 60, 88, 92]) == [0, RED_PX, RED_PX, GREEN_PX, GREEN_PX, 0]
+    // Two pins turned about the middle by 90 degrees: red from the left goes to the top.
+    let (l, px) = rarely(96, geom.IDENTITY, dlist.RARE_PINS, [2.0, 28.0, 48.0, 48.0, 28.0, 68.0, 48.0, 48.0, 68.0])
+    assert pixel(px, l, 48, 24) == RED_PX && pixel(px, l, 48, 72) == GREEN_PX
+}
+
+test "a pin moves what is near more than what another one holds" {
+    let (l, px) = rarely(96, geom.IDENTITY, dlist.RARE_PINS, [3.0, 24.0, 24.0, 24.0, 24.0, 24.0, 72.0, 24.0, 72.0, 72.0, 48.0, 84.0, 48.0])
+    assert pixel(px, l, 86, 48) == GREEN_PX && pixel(px, l, 17, 24) == RED_PX && pixel(px, l, 17, 72) == RED_PX
+}
+
+test "a net without a bend shows the layer as it was" {
+    let (l, px) = rarely(96, geom.IDENTITY, dlist.RARE_BEND, [96.0, 96.0, 1.0, 0.0, 0.0, 0.0, 0.0])
+    let (_, plain) = rarely(96, geom.IDENTITY, dlist.RARE_SHARPEN, [0.0])
+    assert px == plain
+    // An arc lifts the middle over the ends.
+    let (_, px) = rarely(96, geom.IDENTITY, dlist.RARE_BEND, [96.0, 96.0, 1.0, 0.0, 0.5, 0.0, 0.0])
+    assert first_below(px, l, 46) + 2 < first_below(px, l, 26) && first_below(px, l, 50) + 2 < first_below(px, l, 70)
+}
+
+test "a wave shifts rows by half its height at most" {
+    // Travels down, so it moves across.
+    let (l, px) = rarely(96, geom.IDENTITY, dlist.RARE_WAVE, [0.0, 1.0, 8.0, 1.0 / 32.0, 0.0, 1.0])
+    let edges = [first_across(px, l, y) for y in 20u64..76]
+    let (low, high) = (99u64, 0u64)
+    for x in edges {
+        low = std.num.min(low, x)
+        high = std.num.max(high, x)
+    }
+    assert low == 8 && high == 24
+    for y in 0u64..20 { assert edges[y] == edges[y + 32] }
+}
+
+test "noise moves pixels no further than asked, and always the same way" {
+    let rest: [f32; 23] = [6.0, 6.0, 0.0, 0.0, 0.05, 0.0, 0.0, 0.05, 0.0, 0.0, 2.0, 0.0, 0.0, 2.0, 7.0, 3.0, 0.0, 1.0, 0.0, 2.0, 0.5, 3.0, 0.0]
+    let (l, px) = rarely(96, geom.IDENTITY, dlist.RARE_STIR, rest)
+    let (_, again) = rarely(96, geom.IDENTITY, dlist.RARE_STIR, rest)
+    assert px == again
+    for i in 0u64..96 {
+        assert pixel(px, l, i, 9) == 0 && pixel(px, l, 9, i) == 0
+        if i > 23 && i < 41 { assert pixel(px, l, i, 48) == RED_PX }
+    }
+    let odd: u64 = 0
+    for y in 24u64..72 { if pixel(px, l, 16, y) == 0 || pixel(px, l, 15, y) != 0 { odd += 1 } }
+    assert odd > 10
+}
+
+test "noise from tables is noise without them" {
+    let v: [f32; 19] = [0.03, 0.01, -0.01, 0.03, 0.4, 0.7, 2.0, 0.0, 0.0, 2.0, 3.0, 1.0, 4.0, 5.0, 0.3, 4.5, 0.6, 3.0, 0.0]
+    let fast = new_noise(v)
+    let tables: Vec<u8> = []
+    table_noise(mut fast, Area { x0: -70, y0: 0, x1: 128, y1: 100 }, mut tables)
+    assert fast.tables[0].w > 0
+    let slow = fast
+    for i in 0..slow.tables.len { slow.tables[i].w = 0 }
+    // The last run ends in the corner of the area, where the tables do.
+    for (x, y, n) in [(-70i32, 0i32, 64u64), (0, 50, 64), (125, 99, 3)] {
+        let (a, b) = ([0.0f32; 64], [0.0f32; 64])
+        noise_run(fast, tables, x, y, n, mut a)
+        noise_run(slow, tables, x, y, n, mut b)
+        assert a == b
+        for k in a { assert k >= 0.0 && k <= 1.0 }
+    }
+}
+
+test "a ball shows the layer once around, and nothing outside" {
+    let (l, px) = rarely(96, geom.IDENTITY, dlist.RARE_BALL, [
+        48.0, 48.0, 30.0, 96.0, 96.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0
+    ])
+    assert row_of(px, l, 48, [10, 16, 38, 58, 80, 90]) == [0, 0, RED_PX, GREEN_PX, 0, 0]
+}
+
+test "one color becomes another, and others stay" {
+    let (l, px) = rarely(96, geom.IDENTITY, dlist.RARE_SWAP, [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.05, 0.5, 0.5, 0.1])
+    assert row_of(px, l, 48, [10, 30, 60]) == [0, BLUE_PX, GREEN_PX]
+}
+
+test "a smear blurs along its line only, and keeps what there is" {
+    let (l, px) = rarely(96, geom.IDENTITY, dlist.RARE_SMEAR, [4.0, 0.0])
+    // Halfway at the edge, and sharp at the top.
+    assert near_byte(pixel(px, l, 15, 48) >> 24u32, 122, 8) && near_byte(pixel(px, l, 16, 48) >> 24u32, 133, 8)
+    assert pixel(px, l, 48, 15) == 0 && pixel(px, l, 48, 16) >> 24u32 > 250
+}
+
+priv fn near_byte(a: u32, b: u32, off: u32) -> bool { a <= b + off && b <= a + off }
+
+test "random numbers do no harm" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    for what in 0u32..13 {
+        let rest: Vec<f32> = []
+        for _ in 0u32..t.pick(40).to_u32() + 1 {
+            let x = std.f32.from_bits(t.uint_span(0, 0xFFFF_FFFF).to_u32())
+            rest.push(if t.pick(3) == 0 { x } else { unit(mut t) * 60.0 - 12.0 })
+        }
+        let m = geom.Mat { a: unit(mut t) * 4.0 - 2.0, b: unit(mut t), c: unit(mut t), d: unit(mut t) * 2.0, tx: unit(mut t) * 50.0, ty: 0.0 }
+        let _ = rarely(45, m, what.to_f32(), rest)
+    }
+}
