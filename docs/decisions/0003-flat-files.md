@@ -151,8 +151,10 @@ time, and no score is further off than 0.5. The canvas has no worse verdict eith
 | The same with them | 343 | 2,513 | 664 | 3,520 |
 | The engine draws rare effects, without those fonts | 341 | 2,464 | 660 | 3,465 |
 | The same with them | 343 | 2,486 | 661 | 3,490 |
+| Images fetched for 11 more files, without those fonts | 342 | 2,471 | 663 | 3,476 |
+| The same with them | 344 | 2,493 | 664 | 3,501 |
 
-The last two lines are lower because files with puppet pins, noise, glows or spheres only fitted as long as the engine left those effects out as well. Now it draws them, and what they do to pixels
+The lines about rare effects are lower because files with puppet pins, noise, glows or spheres only fitted as long as the engine left those effects out as well. Now it draws them, and what they do to pixels
 no small player knows. Echoes, Fast Blur and Box Blur are copies and blurs, so files with those still fit. The compiler leaves the others out, and the comparison finds out whether anybody
 could see that: sharpening one color does nothing.
 
@@ -165,6 +167,9 @@ of letters differ, less than between Chromium with and without hinting. 390,000 
 
 A font has to have the right name, or family, weight and slant. What stands in for a missing one in a browser is not the author's choice either, but it is the reader's own font, and a
 build has no reader. So nothing stands in, and the engine plays the file. System fonts are only used if the option says so: a build must not depend on the machine without a word.
+
+**Images.** A build puts images into the file that lie where the animation says, next to it. It downloads none: the report names the address, and that the image would be part of the file if it
+were saved next to the animation. 41 files of the corpus lack images that are gone, or that only the scripts of a page or an app put there.
 
 **Imports.** Nobody knows which animation a script means that has an import, so the code of the whole app counts: if it says `setSlot` or theme anywhere, the shared player can change
 colors, 0.5 KB too much at worst. That is only known when all modules are, and a server that is built apart never knows it, but both have to name the same file. So the file of
