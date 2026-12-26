@@ -3,7 +3,7 @@ namespace geom
 priv fn merged(a: Path, b: Path, op: MergeOp) -> Path {
     let s = Scratch.new()
     let out = Path.new()
-    merge(a, b, op, 0.05, mut s, mut out)
+    let _ = merge(a, b, op, 0.05, mut s, mut out)
     out
 }
 
@@ -105,7 +105,55 @@ test "merge gives up on absurd input without stalling" {
     for _ in 0..3000u32 { p.line_to(random_point(mut rng)) }
     p.close()
     assert !merged(p, square(0.0, 0.0, 50.0), .Union).is_empty()
-    let nan: f32 = 0.0 / 0.0
-    assert merged(row(nan), square(0.0, 0.0, 1.0), .Union).is_empty()
     assert merged(Path.new(), Path.new(), .Exclude).is_empty()
+}
+
+test "merge leaves out a path with numbers nobody can draw, but not the other" {
+    let nan: f32 = 0.0 / 0.0
+    let good = square(0.0, 0.0, 1.0)
+    for op in [MergeOp.Union, MergeOp.Subtract, MergeOp.Intersect, MergeOp.Exclude] {
+        assert merged(row(nan), good, op).pts.len() == good.pts.len()
+        assert merged(good, row(nan), op).pts.len() == good.pts.len()
+    }
+}
+
+test "merge shows its input when it takes too long, and leaves room for the rest of the frame" {
+    let rng = std.rand.seeded(5)
+    let (a, b) = (random_path(mut rng, 1, 300), random_path(mut rng, 1, 300))
+    let s = Scratch.new()
+    s.room = 100000
+    let out = Path.new()
+    assert !merge(a, b, .Intersect, 0.05, mut s, mut out)
+    assert out.pts.len() == a.pts.len() + b.pts.len()
+    assert s.room >= 75000
+}
+
+priv fn curve(mut p: Path, v: [f32; 6]) { p.cubic_to(vec2(v[0], v[1]), vec2(v[2], v[3]), vec2(v[4], v[5])) }
+
+/// Whether the union of `p` with nothing covers what `p` does.
+priv fn keeps_area(p: Path) -> bool {
+    let (is, was) = (merged_area(p, Path.new(), .Union), filled_area(p, 1500, false))
+    close_to(is, was, was * 0.01)
+}
+
+// Outlines of thin strokes, cut down to what still went wrong: a curve that comes back a hair beside itself.
+test "merge keeps the area of curves that come back along themselves" {
+    let spokes = Path.new()
+    spokes.move_to(vec2(-1.0, -10.0))
+    spokes.line_to(vec2(28.0, -28.0))
+    curve(mut spokes, [34.2, -20.0, 38.5, -10.6, 38.5, 0.0])
+    spokes.line_to(vec2(27.0, -27.0))
+    curve(mut spokes, [34.25, -20.0, 38.5, -10.56, 38.5, 0.0])
+    spokes.line_to(vec2(27.0, -27.0))
+    curve(mut spokes, [38.6, -16.0, 41.3, 1.0, 35.6, 15.0])
+    assert keeps_area(spokes)
+
+    let globe = Path.new()
+    globe.move_to(vec2(0.0, 202.0))
+    globe.line_to(vec2(-227.0, 0.0))
+    curve(mut globe, [-227.0, 124.8, -125.1, 226.49, 0.0, 226.49])
+    globe.line_to(vec2(-226.0, 0.0))
+    curve(mut globe, [-226.0, 125.0, -125.0, 226.49, 0.0, 226.49])
+    curve(mut globe, [-14.0, 220.9, -8.0, 226.49, -1.0, 226.49])
+    assert keeps_area(globe)
 }

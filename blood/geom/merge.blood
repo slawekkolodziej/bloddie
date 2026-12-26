@@ -11,21 +11,33 @@ priv struct Half { from: GridPoint, to: GridPoint, src: u32, t0: f32, t1: f32, u
 /// Combines the areas of `a` and `b`, replacing `out`. Curves stay curves; only the points where
 /// outlines cross are approximate, by at most `tol`. Outer contours of the result run clockwise and holes
 /// counterclockwise, so either fill rule shows it. Input too intricate to resolve in reasonable
-/// time (tens of thousands of crossings) comes back as it is, one path after the other.
-pub fn merge(a: Path, b: Path, op: MergeOp, tol: f32, mut s: Scratch, mut out: Path) {
+/// time (tens of thousands of crossings) comes back as it is, one path after the other, and a path
+/// with numbers nobody can draw is left out. False for both.
+pub fn merge(a: Path, b: Path, op: MergeOp, tol: f32, mut s: Scratch, mut out: Path) -> bool {
     out.clear()
-    if !a.is_sane() || !b.is_sane() { return }
+    let (good_a, good_b) = (a.is_sane(), b.is_sane())
+    if good_a && good_b && s.arrange_both(a, b, tol) {
+        s.plane.find_boundary(op)
+        s.plane.trace(mut out)
+        return true
+    }
+    if good_a { out.append(a, IDENTITY) }
+    if good_b { out.append(b, IDENTITY) }
+    false
+}
+
+/// Lays both outlines out in `s.plane`. False if that takes too long.
+priv fn Scratch.arrange_both(mut s: Scratch, a: Path, b: Path, tol: f32) -> bool {
     let box = a.bounds().union(b.bounds())
     let step = if tol > 1e-6 { tol } else { 1e-6 }
     let fine = max(step, max(box.x1 - box.x0, box.y1 - box.y0) * 1e-6)
     s.plane.begin(box, fine / 16.0)
-    if s.plane.load(a, false, fine, mut s.contour) && s.plane.load(b, true, fine, mut s.contour) && s.plane.arrange(mut s.room) {
-        s.plane.find_boundary(op)
-        s.plane.trace(mut out)
-    } else {
-        out.append(a, IDENTITY)
-        out.append(b, IDENTITY)
-    }
+    // A quarter of the room is 20 times what real files need, and one merge must not take the rest of the picture with it.
+    let mine = s.room / 4
+    s.room -= mine
+    let done = s.plane.load(a, false, fine, mut s.contour) && s.plane.load(b, true, fine, mut s.contour) && s.plane.arrange(mut mine)
+    s.room += mine
+    done
 }
 
 @inline

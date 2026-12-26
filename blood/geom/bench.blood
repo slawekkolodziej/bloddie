@@ -55,7 +55,7 @@ pub fn bench_merge(mut b: std.perf.Bencher) -> u64 {
     let two = wavy(31.0)
     let s = Scratch.new()
     let out = Path.new()
-    while b.step() { merge(one, two, .Union, BENCH_TOL, mut s, mut out) }
+    while b.step() { let _ = merge(one, two, .Union, BENCH_TOL, mut s, mut out) }
     out.pts.len()
 }
 
