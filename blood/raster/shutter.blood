@@ -20,6 +20,7 @@ priv fn sum_up(mut l: Layer, mut s: FxScratch, v: [f32]) {
     if i == s.open {
         if ends || i == s.sums.len { return }
         let new = Sum { id: v[14], area: area_around(geom.Rect { x0: v[16], y0: v[17], x1: v[18], y1: v[19] }), touched: NO_AREA, at: if i == 0 { 0 } else { end_of_sum(s.sums[0]) } }
+        if area_pixels(new.area) > MAX_HELD / 16 { return }
         s.cells.truncate(new.at)
         s.cells.resize_u8(end_of_sum(new), 0)
         s.sums[i] = new
@@ -39,7 +40,7 @@ priv fn sum_up(mut l: Layer, mut s: FxScratch, v: [f32]) {
         if ends { mean_row(mut px, cells, half, k) } else { add_row(mut px, mut cells, half) }
     }
     if !ends { s.sums[i].touched = area_union(sum.touched, to) }
-    l.touched = if ends { to } else { NO_AREA }
+    l.touched = if ends { area_union(l.touched, to) } else { NO_AREA }
 }
 
 @inline @overflow(wrap)

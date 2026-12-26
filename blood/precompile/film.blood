@@ -221,6 +221,7 @@ priv fn times_of(comp: model.Comp, move whole: Vec<f32>, gap: f32) -> Vec<f32> {
 
 /// `known` are moments to look at besides those that are found. `work` goes up by what there was to do.
 priv fn scene_of(all: model.Comp, known: Vec<f32>, care: Care, mut work: f32, mut tints: Tints) -> flat.Scene fails { flat.Unfit } {
+    for l in all.layers { if l.blurs != 0.0 && all.shutter[0] > 0.0 { fail flat.Unfit { reason: "it has motion blur, which only the engine draws" } } }
     // Scripts write into it, and stop for good where they fail. So everybody who draws starts with one that is new.
     let comp = all.clone()
     let ev = eval.Evaluator.new()

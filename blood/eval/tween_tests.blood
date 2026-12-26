@@ -165,6 +165,8 @@ test "a tween of any corpus file begins with its frame, ends like the other, and
             let data = std.sys.Fs.read(f)?
             let .Ok(l) = try parse.load(data) else { continue }
             let c = l.comp
+            // On the way everything moves in another way than in the file.
+            c.shutter[0] = 0.0
             let (w, h) = (c.width.max(1.0).min(2000.0).to_u32(), c.height.max(1.0).min(2000.0).to_u32())
             let (from, to) = (c.in_point + (c.out_point - c.in_point) * 0.3, c.in_point + (c.out_point - c.in_point) * 0.8)
             ev.script = expr.Script.new()

@@ -1,0 +1,182 @@
+namespace eval
+
+/// A solid of 20 by 20 that goes right by `speed` pixels in each frame, at `y`.
+priv fn mk_racer(mut c: model.Comp, speed: f32, y: f32) -> model.Layer {
+    let from = mk_nums(mut c, [0.0, y])
+    let to = mk_nums(mut c, [60.0 * speed, y])
+    let pos = mk_keys(mut c, 2, [mk_key(0.0, from, to), mk_key(60.0, to, to)])
+    let transform = mk_tr(mut c, model.Transform { pos, ..mk_transform() })
+    model.Layer { transform, blurs: 1.0, keys: 0, ..mk_solid(mut c, 20.0, 0xFF0000) }
+}
+
+/// The shutter is open for half a frame, from the frame on.
+priv fn mk_exposed(phase: f32) -> model.Comp {
+    let c = mk_comp()
+    c.shutter = [180.0, phase, 16.0, 40.0]
+    c
+}
+
+priv fn lefts(l: dlist.List) -> Vec<f32> {
+    let xs: Vec<f32> = []
+    for op in l.ops { if op is .Fill { bounds, .. } { xs.push(bounds.x0) } }
+    xs
+}
+
+test "motion blur draws a layer from where it is when the shutter opens to where it is when it closes" {
+    for (phase, first) in [(0.0f32, 40.0f32), (-90.0, 38.0), (180.0, 44.0), (-720.0, 24.0)] {
+        let c = mk_exposed(phase)
+        let l = mk_racer(mut c, 8.0, 0.0)
+        let _ = mk_list(mut c, [l])
+        let out = mk_frame(c, 5.0)
+        // One picture for each pixel, and one more.
+        assert shape_of(out) == "[[F][F][F][F][F]]"
+        let xs = lefts(out)
+        for i in 0u64..5 { assert near(xs[i], first + i.to_f32(), 0.01) }
+        let all = bounds_at(out, 0)
+        assert all.x0 <= first && all.x1 >= first + 24.0
+    }
+}
+
+test "a file that asks for motion blur only in the layer or only in the composition gets none" {
+    for (angle, on) in [(180.0f32, 0.0f32), (0.0, 1.0), (-180.0, 1.0)] {
+        let c = mk_exposed(0.0)
+        c.shutter[0] = angle
+        let l = mk_racer(mut c, 8.0, 0.0)
+        l.blurs = on
+        let _ = mk_list(mut c, [l])
+        assert shape_of(mk_frame(c, 5.0)) == "F"
+        assert (needs(c) != 0) == (angle > 0.0)
+    }
+}
+
+test "what stands still while the shutter is open is drawn once" {
+    let c = mk_exposed(0.0)
+    let l = mk_racer(mut c, 8.0, 0.0)
+    l.out_point = 100.0
+    c.nums[2] = 40.0
+    let _ = mk_list(mut c, [l])
+    assert shape_of(mk_frame(c, 30.0)) == "[[F][F]]"
+    // Past the last key.
+    let out = mk_frame(c, 60.0)
+    assert shape_of(out) == "F" && out.nums.len() == 0 && out.fx.len() == 0
+}
+
+test "motion blur needs its module" {
+    let c = mk_exposed(0.0)
+    let l = mk_racer(mut c, 8.0, 0.0)
+    let _ = mk_list(mut c, [l])
+    assert needs(c) & dlist.RARE == dlist.RARE
+    let ev = Evaluator.new()
+    ev.modules = 0
+    let out = dlist.List.new()
+    ev.frame(mut c, 5.0, geom.IDENTITY, 100, 100, mut out)
+    assert shape_of(out) == "F"
+}
+
+test "fast movement takes as many pictures as the file allows: a fixed number for shapes, more for flat pictures" {
+    let c = mk_exposed(0.0)
+    let l = mk_racer(mut c, 200.0, 0.0)
+    l.in_point = -10.0
+    let _ = mk_list(mut c, [l])
+    assert lefts(mk_frame(c, 0.0)).len() <= 40 && lefts(mk_frame(c, 0.0)).len() > 16
+    c.layers[0].three_d = true
+    assert lefts(mk_frame(c, 0.0)).len() <= 16
+}
+
+test "a layer blurs with its parent" {
+    let c = mk_exposed(0.0)
+    let above = mk_racer(mut c, 8.0, 0.0)
+    let l = mk_solid(mut c, 20.0, 0xFF0000)
+    l.parent = 1
+    l.blurs = 1.0
+    l.keys = c.keys.len().to_u32()
+    above.keys = c.keys.len().to_u32()
+    above.hidden = true
+    let _ = mk_list(mut c, [l, above])
+    assert shape_of(mk_frame(c, 5.0)) == "[[F][F][F][F][F]]"
+}
+
+test "what moves in a composition does not blur because that does, but masks do" {
+    let c = mk_exposed(0.0)
+    let inner = mk_racer(mut c, 8.0, 0.0)
+    inner.blurs = 0.0
+    let outer = mk_layer(mut c, .Precomp { comp: 1, width: 100.0, height: 100.0, remap: model.Prop.absent() })
+    outer.blurs = 1.0
+    outer.keys = c.keys.len().to_u32()
+    let _ = mk_list(mut c, [outer])
+    let _ = mk_list(mut c, [inner])
+    assert !shape_of(mk_frame(c, 5.0)).contains("[")
+    let a = mk_poly(mut c, [0.0, 0.0, 60.0, 0.0, 60.0, 90.0, 0.0, 90.0], true)
+    let b = mk_poly(mut c, [0.0, 0.0, 90.0, 0.0, 90.0, 90.0, 0.0, 90.0], true)
+    let m = mk_mask(mut c, .Add, 0.0, 50.0)
+    c.layers[0].keys = c.keys.len().to_u32()
+    m.path = mk_keys(mut c, 1, [mk_key(0.0, a, b), mk_key(6.0, b, b)])
+    c.layers[0].masks = mk_masks(mut c, [m])
+    c.layers[1].keys = c.keys.len().to_u32()
+    let out = mk_frame(c, 5.0)
+    let xs = lefts(out)
+    // The mask goes 2.5 pixels while the shutter is open, and its content waits.
+    assert xs.len() == 4 && xs[0] == xs[3]
+}
+
+test "motion blur within motion blur is only so deep" {
+    let c = mk_exposed(0.0)
+    let last = mk_racer(mut c, 4.0, 0.0)
+    let deep = model.Layer { kind: .Precomp { comp: 3, width: 100.0, height: 100.0, remap: model.Prop.absent() }, ..last }
+    let mid = model.Layer { kind: .Precomp { comp: 2, width: 100.0, height: 100.0, remap: model.Prop.absent() }, ..last }
+    let top = model.Layer { kind: .Precomp { comp: 1, width: 100.0, height: 100.0, remap: model.Prop.absent() }, ..last }
+    for l in [top, mid, deep, last] { let _ = mk_list(mut c, [l]) }
+    let most: u64 = 0
+    let now: u64 = 0
+    for op in mk_frame(c, 2.0).ops {
+        if op is .Push { .. } { now += 1 } else if op is .Pop { .. } { now -= 1 }
+        most = std.num.max(most, now)
+    }
+    assert most == 4
+}
+
+test "a hundred large layers with motion blur stay within what a frame may take" {
+    let c = mk_exposed(0.0)
+    c.shutter = [720.0, 0.0, 1e9, 1e9]
+    c.width = 1000.0
+    c.height = 1000.0
+    let l = mk_racer(mut c, 30.0, 0.0)
+    let _ = mk_list(mut c, [model.Layer { kind: .Solid { width: 5000.0, height: 5000.0, color: 255 }, ..l }; 100])
+    let ev = Evaluator.new()
+    let out = dlist.List.new()
+    ev.frame(mut c, 2.0, geom.IDENTITY, 1000, 1000, mut out)
+    let (sums, adds) = (0u32, 0u32)
+    for f in out.fx { if f is .Warp { kind: .Sum, m } { if out.nums[(m.at + 13).to_u64()] == dlist.RARE_ADD { adds += 1 } else { sums += 1 } } }
+    // Each million pixels costs 31,250 of 4 million.
+    let pictures: u32 = 0
+    for op in out.ops { if op is .Pop { .. } { pictures += 1 } }
+    assert sums > 0 && pictures < 200
+}
+
+test "what a composition shows from one frame on is there in that frame, with motion blur as well" {
+    let c = mk_exposed(-90.0)
+    let outer = model.Layer { kind: .Precomp { comp: 1, width: 100.0, height: 100.0, remap: model.Prop.absent() }, start: 3.0, ..mk_racer(mut c, 1.0, 0.0) }
+    let inner = model.Layer { in_point: 7.0, ..mk_solid(mut c, 20.0, 0xFF0000) }
+    let _ = mk_list(mut c, [outer])
+    let _ = mk_list(mut c, [inner])
+    for from in [0.0f32, 7.0, 7.25, 0.125] {
+        c.layers[1].in_point = from
+        assert lefts(mk_frame(c, 3.0 + from)).len() >= 2 && lefts(mk_frame(c, 2.9 + from)).len() == 0
+    }
+}
+
+test "on the way to another state everything blurs as fast as it moves there" {
+    let c = mk_exposed(0.0)
+    let l = mk_racer(mut c, 1.0, 0.0)
+    let _ = mk_list(mut c, [l])
+    c.fps = 50.0
+    let own = c.shutter
+    let script = expr.Script.new()
+    // 40 pixels in 200 ms: 2 while the shutter is open, which is 10 ms.
+    let t = begin_tween(mut script, mut c, dlist.ALL_MODULES, 10.0, 50.0, 200.0, [0.0, 0.0, 1.0, 1.0])
+    let out = mk_frame(c, 100.0)
+    let xs = lefts(out)
+    assert xs.len() == 3 && near(xs[2] - xs[0], 2.0, 0.05)
+    if t is .Some(t) { t.undo(mut c) }
+    assert c.shutter == own
+}

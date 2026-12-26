@@ -7,11 +7,16 @@ namespace eval
 priv const MOST_SAMPLES: f32 = 64.0
 /// Less movement than this, in pixels, does not count.
 priv const STANDSTILL: f32 = 0.05
+/// Of the shutter. After Effects knows 720, but on the way between two states of a machine frames are shorter.
+priv const MOST_ANGLE: f32 = 1e6
 /// Layers with motion blur in each other. Each has pixels to add up.
 priv const MOST_SHUTTERS: u32 = 2
 
-/// A layer to be drawn at other times: number `index` in composition `list`.
-priv struct Subject { index: u64, list: u32, scene: Scene, scripted: bool }
+/// As a stretch it stops time inside a layer: next to it `t` is nothing, and as a power of two it rounds nothing.
+priv const STILL: f32 = 1152921504606846976.0
+
+/// A layer to be drawn at other times: number `index` in composition `list`. `inner` is the time inside it.
+priv struct Subject { index: u64, list: u32, scene: Scene, scripted: bool, inner: f32 }
 
 /// Where the layer is at frame `t`, and the scene to draw it in. Expressions stay at that time.
 @inline(never) @overflow(wrap)
@@ -26,8 +31,6 @@ priv fn exposed(mut ev: Evaluator, mut comp: model.Comp, s: Subject, t: f32) -> 
     let then = Scene { t, visit: ev.visit, ..s.scene }
     if s.scene.camera is .Some(cam) { then.camera = camera(mut ev, comp, comp.comps[s.list].layers, cam.cx * 2.0, cam.cy * 2.0, then) }
     let .Some(m) = placed(mut ev, comp, s.index, then) else { return .None }
-    // The place is known for this visit, so a precomp can show the frame it would.
-    if comp.layers[s.index].kind is .Precomp { .. } { then.t = s.scene.t }
     .Some((m, then))
 }
 
@@ -38,6 +41,13 @@ priv fn expose(mut ev: Evaluator, mut comp: model.Comp, s: Subject, t: f32, fx: 
     let c = Chain.start(out)
     c.clip = then.clip
     let l = comp.layers[s.index]
+    if l.kind is .Precomp { comp: inner, width, height, .. } {
+        // It shows the frame it would.
+        l.kind = .Precomp { comp: inner, width, height, remap: model.Prop.absent() }
+        l.stretch = STILL
+        l.start = t - s.inner * STILL
+        comp.layers[s.index] = l
+    }
     if l.three_d && then.camera is .Some(_) { in_perspective(mut ev, mut c, mut comp, s.index, m, then, mut out) } else { shown(mut ev, mut c, mut comp, l, m, then, mut out) }
     if out.ops.len() == c.start { return geom.NOWHERE }
     let r = c.settle(mut out)
@@ -74,13 +84,14 @@ priv fn in_motion(mut ev: Evaluator, mut c: Chain, mut comp: model.Comp, index: 
     let vector = l.kind is .Shape { .. } || l.kind is .Text { .. }
     // After Effects adapts to the movement only for flat pictures.
     let limit = geom.min(if vector || l.three_d { samples } else { most }, MOST_SAMPLES).to_u32()
-    if limit < 2 || ev.shutters >= MOST_SHUTTERS { return false }
-    let s = Subject { index, list: 0, scene: Scene { ..scene }, scripted: comp.exprs.len() > 0 && has(ev, dlist.EXPR) }
+    if !(angle > 0.0) || limit < 2 || ev.shutters >= MOST_SHUTTERS { return false }
+    let s = Subject { index, list: 0, scene: Scene { ..scene }, scripted: comp.exprs.len() > 0 && has(ev, dlist.EXPR), inner: inner_time(comp, l, scene.t) }
     while s.list.to_u64() + 1 < comp.comps.len() && !holds_layer(comp.comps[s.list].layers, index) { s.list += 1 }
     ev.shutters += 1
-    let open = scene.t + geom.clamp(phase, -360.0, 360.0) / 360.0
-    let blurred = open_shutter(mut ev, mut c, mut comp, s, open, open + geom.min(angle, 720.0) / 360.0, limit, stirs(comp, index) || s.scripted, mut out)
+    let open = scene.t + geom.clamp(phase, -MOST_ANGLE, MOST_ANGLE) / 360.0
+    let blurred = open_shutter(mut ev, mut c, mut comp, s, open, open + geom.min(angle, MOST_ANGLE) / 360.0, limit, stirs(comp, index) || s.scripted, mut out)
     ev.shutters -= 1
+    comp.layers[index] = l
     if s.scripted { expr.settle(mut ev.script, mut comp, s.list, scene.t) }
     if !blurred { out.ops.truncate(c.start) }
     blurred

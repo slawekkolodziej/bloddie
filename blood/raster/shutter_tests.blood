@@ -1,0 +1,57 @@
+namespace raster
+
+/// The mean of what `draw` adds, `n` times.
+priv fn mean_of(size: u32, n: u32, draw: (mut dlist.List, u32) -> ()) -> (dlist.List, Vec<u8>) {
+    let l = new_list(size, size)
+    let r = box_of(0.0, 0.0, size.to_f32(), size.to_f32())
+    add_push(mut l, r)
+    for i in 0..n {
+        add_push(mut l, r)
+        draw(mut l, i)
+        add_sum(mut l, dlist.RARE_ADD, 0.0, n.to_f32(), r)
+    }
+    add_sum(mut l, dlist.RARE_MEAN, 0.0, n.to_f32(), r)
+    (l, render_once(l))
+}
+
+test "the mean of equal pictures is that picture, however faint it is" {
+    for alpha in [1.0f32, 0.5, 0.1, 0.01, 0.004] {
+        let color = dlist.Color { r: 0.9, g: 0.3, b: 0.02, a: alpha }
+        for size in [7u32, 40, 65] {
+            let once = new_list(size, size)
+            let shape = circle(size.to_f32() * 0.5, size.to_f32() * 0.5, size.to_f32() * 0.4)
+            add_push(mut once, box_of(0.0, 0.0, size.to_f32(), size.to_f32()))
+            add_solid(mut once, shape, color)
+            add_pop(mut once, 1.0, .Normal, [])
+            for n in [2u32, 3, 16, 61, 64] {
+                assert mean_of(size, n) { mut l, _i => add_solid(mut l, shape, color) }.1 == render_once(once)
+            }
+        }
+    }
+}
+
+test "something faint that moves far fades evenly, without steps" {
+    // A tenth of black. In 8 bits each of the 64 would have added nothing.
+    let (l, px) = mean_of(200, 64) { mut l, i => add_solid(mut l, rect(i.to_f32(), 20.0, i.to_f32() + 64.0, 100.0), dlist.Color { r: 0.0, g: 0.0, b: 0.0, a: 0.5 }) }
+    for x in 0u64..63 {
+        let a = pixel(px, l, x, 60) >> 24u32
+        let want = (x.to_f32() + 1.0) * 128.0 / 64.0
+        assert (a.to_f32() - want).abs() <= 1.0
+    }
+}
+
+test "a picture in which nothing shows counts, too" {
+    let (l, px) = mean_of(32, 4) { mut l, i => if i == 1 { add_solid(mut l, rect(4.0, 4.0, 20.0, 20.0), RED) } }
+    assert pixel(px, l, 10, 10) >> 24u32 == 64
+}
+
+test "a sum that nobody has taken is gone with the next frame" {
+    let r = Renderer.new()
+    let s = Surface.new()
+    let (whole, want) = mean_of(32, 2) { mut l, _i => add_solid(mut l, rect(4.0, 4.0, 20.0, 20.0), RED) }
+    let cut = whole.clone()
+    let _ = cut.ops.pop() ?? .PopClip
+    add_pop(mut cut, 1.0, .Normal, [])
+    let _ = render_with(mut r, mut s, cut)
+    assert render_with(mut r, mut s, whole) == want
+}
