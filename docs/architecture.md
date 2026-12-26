@@ -92,7 +92,8 @@ repository, with npm and pnpm. `test.ts` there says how to try other versions of
     fast ones. For the same reason what moves begins with 2 megapixels and gets the others after half a second, once it
     is known what frames cost. So the first frame takes no longer than on a small canvas. At 8.3 megapixels a canvas takes 32 MB in the engine, and layers and the picture of what lies still come
     on top: the file with the most of them that was looked at takes 250 MB, and 105 at 2 megapixels. Phones stay
-    below 2 megapixels, since they get at most 2 pixels per CSS pixel.
+    below 2 megapixels, since they get at most 2 pixels per CSS pixel. Compiled files that the browser's canvas draws stay
+    at 2: [what they cost](decisions/0003-flat-files.md#large-canvases) shows too late, and elsewhere.
   - *Back*: what more pixels cost only trying can tell. It takes one step back at a time, the first after 4 seconds, and
     after each failure it waits twice as long, up to 2 minutes, or an eighth of that where frames became cheap.
   - *Sharp when still*: what is paused, at its end, or has not changed for half a second gets all its pixels at once.
