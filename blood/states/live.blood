@@ -183,7 +183,7 @@ priv fn goes(t: Table, p: prog.Program, x: Run) -> bool {
 }
 
 /// The clock of an `IDLE` state only goes on if it has begun with what was left of the state before.
-priv fn sleeps(t: Table, x: Run) -> bool { x.state != NONE && t.state(x.state).flags & IDLE != 0 && !x.clocks[0].on }
+priv fn sleeps(t: Table, x: Run) -> bool { x.state != NONE && t.state(x.state).flags & IDLE != 0 && x.clocks.len() == 1 && !x.clocks[0].on }
 
 /// Moves the clocks of a state, and works out how much there is of each part.
 priv fn Live.play(mut l: Live, t: Table, p: prog.Program, at: u64, dt: f32) {
