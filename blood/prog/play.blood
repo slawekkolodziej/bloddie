@@ -1,0 +1,89 @@
+/// Channels: what they are at a time, and how that gets into the registers.
+namespace prog
+
+/// Writes what the channels of a clip are at a frame of its own. `part`: how much of that there is, next to what was there
+/// before.
+pub fn Runner.pose(mut r: Runner, p: Program, clip: u32, frame: f32, part: f32) {
+    if clip >= p.clips.len() || !(part > 0.0) { return }
+    let c = p.clips[clip]
+    let t = if c.steps { frame.floor() } else { frame }
+    for i in c.channels.at..c.channels.at + c.channels.len {
+        let h = p.channels[i]
+        if h.keys.len == 0 { continue }
+        let x = value_at(p, h, t)
+        r.regs[h.reg] = if part >= 1.0 { x } else { mixed(h.mix, r.regs[h.reg], x, part) }
+    }
+}
+
+priv fn mixed(how: u32, a: u32, b: u32, k: f32) -> u32 {
+    match how {
+        0 => (f32.from_bits(a) * (1.0 - k) + f32.from_bits(b) * k).to_bits()
+        1 => blended(a, b, k)
+        _ => b
+    }
+}
+
+/// Between two colors, each channel on its own and in whole steps.
+@overflow(wrap)
+priv fn blended(a: u32, b: u32, k: f32) -> u32 {
+    let out: u32 = 0
+    for i in 0..4u32 {
+        let (x, y) = (((a >> (i * 8)) & 255).to_f32(), ((b >> (i * 8)) & 255).to_f32())
+        out |= (geom.clamp(x * (1.0 - k) + y * k, 0.0, 255.0) + 0.5).floor().to_u32() << (i * 8)
+    }
+    out
+}
+
+priv fn value_at(p: Program, h: Channel, t: f32) -> u32 {
+    let (lo, hi) = (h.keys.at, h.keys.at + h.keys.len)
+    if t <= p.keys[lo].t { return p.keys[lo].value }
+    let end = hi
+    // The last key that is not after `t`.
+    while hi - lo > 1 { let mid = (lo + hi) / 2; if p.keys[mid].t <= t { lo = mid } else { hi = mid } }
+    let a = p.keys[lo]
+    if lo + 1 == end || a.t == t || a.ease == 0 { return a.value }
+    let b = p.keys[lo + 1]
+    let x = (t - a.t) / (b.t - a.t)
+    if a.ease > 1 {
+        let e = p.eases[a.ease - 2]
+        if e.way == .Values {
+            if h.mix == 0 { return through(e, f32.from_bits(a.value), f32.from_bits(b.value), x).to_bits() }
+        } else { x = if e.way == .Curve { along(e.b, e.d, seek(e.a, e.c, x)) } else { swung(e, x) } }
+    }
+    if h.mix == 0 { let v = f32.from_bits(a.value); return (v + (f32.from_bits(b.value) - v) * x).to_bits() }
+    mixed(h.mix, a.value, b.value, x)
+}
+
+/// A cubic from 0 to 1 with these controls.
+@inline
+priv fn along(a: f32, b: f32, s: f32) -> f32 { ((1.0 + 3.0 * (a - b)) * s + (3.0 * b - 6.0 * a)) * s * s + 3.0 * a * s }
+
+/// Where on the curve `x` is.
+priv fn seek(a: f32, b: f32, x: f32) -> f32 {
+    // Halves first, which never go wrong, and then a few of Newton's steps for the rest.
+    let (s, k): (f32, f32) = (0.5, 0.25)
+    for _ in 0..6 { s += if along(a, b, s) < x { k } else { -k }; k *= 0.5 }
+    for _ in 0..3 {
+        let slope = (3.0 * (1.0 + 3.0 * (a - b)) * s + 2.0 * (3.0 * b - 6.0 * a)) * s + 3.0 * a
+        if slope.abs() < 1e-4 { break }
+        s = geom.clamp(s - (along(a, b, s) - x) / slope, 0.0, 1.0)
+    }
+    s
+}
+
+priv fn through(e: Ease, from: f32, to: f32, x: f32) -> f32 {
+    let s = seek(e.a, e.c, x)
+    let u = 1.0 - s
+    from * u * u * u + 3.0 * (e.b * u * u * s + e.d * u * s * s) + to * s * s * s
+}
+
+/// Around the end the swing dies away from 1, around the start it is that backward.
+priv fn swung(e: Ease, x: f32) -> f32 {
+    let turn = std.f32.TAU / e.b
+    let shift = if e.a < 1.0 { e.b * 0.25 } else { (1.0 / e.a).asin() / turn }
+    let t = match e.way { .SwingIn => x - 1.0, .SwingOut => x, _ => x * 2.0 - 1.0 }
+    let near = t.abs() / shift
+    let most = if e.a < 1.0 && near < 1.0 { e.a * near + 1.0 - near } else { e.a }
+    let v = most * (-10.0 * t.abs()).exp2() * ((t.abs() - shift) * turn).sin()
+    match e.way { .SwingIn => -v, .SwingOut => v + 1.0, _ => if t < 0.0 { v * -0.5 } else { v * 0.5 + 1.0 } }
+}

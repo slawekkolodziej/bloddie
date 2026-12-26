@@ -1,0 +1,331 @@
+/// Reads the format, https://rive.app/docs/runtimes/advanced-topic/format: a header, which properties the file has and how
+/// they are stored, and then objects, each with its type and properties. Which object belongs to which comes from their
+/// order. Nothing is recursive, and no pool gets more than one entry for each object.
+namespace rive
+
+/// The major version that this is for.
+priv const VERSION: u32 = 7
+/// Objects of all kinds. The largest file of the corpus has a tenth of it.
+priv const MOST_OBJECTS: u64 = 1 << 20
+priv const MOST_NODES: u64 = 1 << 18
+/// Numbers of properties.
+priv const MOST_KEYS: u64 = 1 << 13
+
+/// A file on its way.
+priv struct Reader {
+    at: u64
+    /// It ended in the middle of something.
+    short: bool
+    kinds: Vec<u8>
+    /// The properties of the object that is read: their numbers and values. Bytes are only skipped.
+    keys: Vec<u32>
+    values: Vec<u32>
+    file: File
+    /// The numbers that a new node of each class has.
+    fresh: Vec<Vec<u32>>
+    /// Whether the last thing that was not a node belongs to an animation or a machine of the artboard.
+    played: bool
+    object: u32
+}
+
+@inline(never)
+@overflow(wrap)
+priv fn Reader.next(mut r: Reader, data: [u8]) -> u32 {
+    let x: u32 = 0
+    let shift: u32 = 0
+    while r.at < data.len {
+        let b = data[r.at].to_u32()
+        r.at += 1
+        if shift < 32 { x |= (b & 127) << shift }
+        shift += 7
+        if b < 128 { return x }
+        if shift > 70 { break }
+    }
+    r.short = true
+    0
+}
+
+@inline(never)
+priv fn Reader.word(mut r: Reader, data: [u8]) -> u32 {
+    if data.len - r.at < 4 { r.short = true; return 0 }
+    r.at += 4
+    std.bytes.load_u32_le(data, r.at - 4)
+}
+
+/// What the last object says about a property, or `other`.
+priv fn Reader.of(r: Reader, key: u32, other: u32) -> u32 {
+    for i in 0..r.keys.len() { if r.keys[i] == key { return r.values[i] } }
+    other
+}
+priv fn Reader.num(r: Reader, key: u32, other: f32) -> f32 {
+    let x = f32.from_bits(r.of(key, other.to_bits()))
+    if x.is_finite() { x } else { other }
+}
+
+/// Reads the properties of an object, up to the 0 after them.
+priv fn Reader.object(mut r: Reader, data: [u8]) fails { Error } {
+    r.keys.clear()
+    r.values.clear()
+    loop {
+        let key = r.next(data)
+        if r.short { fail .Damaged }
+        if key == 0 { return }
+        if key.to_u64() >= MOST_KEYS { fail .Damaged }
+        let value: u32 = match r.kinds[key] {
+            0 => r.next(data)
+            1 => {
+                let n = r.next(data).to_u64()
+                if n > data.len - r.at { fail .Damaged }
+                r.at += n
+                n.to_u32()
+            }
+            _ => r.word(data)
+        }
+        r.keys.push(key)
+        r.values.push(value)
+    }
+}
+
+pub fn read(data: [u8]) -> File fails { Error } {
+    if data.len < 8 || data[0] != 'R' || data[1] != 'I' || data[2] != 'V' || data[3] != 'E' { fail .NotRive }
+    let r = Reader {
+        at: 4, short: false, kinds: Vec.filled<u8>(MOST_KEYS, 0), keys: [], values: []
+        file: File { boards: [], nodes: [], orders: [], vals: [], anims: [], tracks: [], keys: [], machines: [], layers: [], states: [], links: [], lacks: [] }
+        fresh: [], played: false, object: NONE
+    }
+    if r.next(data) != VERSION { fail .Newer }
+    let _ = r.next(data)
+    let _ = r.next(data)
+    for i in 0..KINDS.len() * 16 { r.kinds[i] = ((KINDS[i / 16] >> (i % 16 * 2).to_u32()) & 3).to_u8() }
+    let named: Vec<u32> = []
+    loop {
+        let key = r.next(data)
+        if r.short { fail .Damaged }
+        if key == 0 { break }
+        named.push(key)
+    }
+    let word: u32 = 0
+    for i in 0..named.len() {
+        if i % 4 == 0 { word = r.word(data) }
+        if named[i].to_u64() < MOST_KEYS { r.kinds[named[i]] = ((word >> (i % 4 * 2).to_u32()) & 3).to_u8() }
+    }
+    let count: u64 = 0
+    while r.at < data.len {
+        let type = r.next(data)
+        r.object(data)?
+        count += 1
+        if count > MOST_OBJECTS || r.file.nodes.len() > MOST_NODES { fail .Limits }
+        r.take(type)
+    }
+    if r.short { fail .Damaged }
+    let Reader { file, .. } = move r
+    connect(mut file)
+    file
+}
+
+/// Whether an object has a number in its artboard. Of types that are newer than this it is not known, but animations and
+/// machines come last, and what they are made of has none.
+priv fn Reader.is_numbered(r: Reader, type: u32) -> bool {
+    if type < 1152 { (NUMBERED[type / 32] >> (type % 32)) & 1 != 0 } else { !r.played }
+}
+
+priv fn Reader.take(mut r: Reader, type: u32) {
+    if type == 1 {
+        let (n, a, m) = (r.file.nodes.len().to_u32(), r.file.anims.len().to_u32(), r.file.machines.len().to_u32())
+        r.file.boards.push(Board { nodes: Span { at: n, len: 0 }, order: Span { at: 0, len: 0 }, anims: Span { at: a, len: 0 }, machines: Span { at: m, len: 0 } })
+        r.played = false
+    }
+    let count = r.file.boards.len()
+    if count == 0 { return }
+    let b = count - 1
+    if r.is_numbered(type) {
+        r.node(type, b)
+        r.file.boards[b].nodes.len += 1
+        return
+    }
+    let first = r.file.boards[b].nodes.at
+    match type {
+        31 => {
+            let area = r.of(62, 0) != 0
+            let (from, to) = (r.of(60, 0), r.of(61, 0))
+            let all = r.of(57, 60)
+            let loops: Loop = match r.of(59, 0) { 1 => .Loop, 2 => .PingPong, _ => .Once }
+            r.file.anims.push(Anim {
+                fps: geom.max(r.of(56, 60).to_f32(), 1.0), start: if area { from.to_i32().to_f32() } else { 0.0 }, end: if area { to.to_i32().to_f32() } else { all.to_f32() }
+                speed: r.num(58, 1.0), loops, steps: r.of(376, 0) != 0, tracks: Span { at: r.file.tracks.len().to_u32(), len: 0 }
+            })
+            r.file.boards[b].anims.len += 1
+            r.played = true
+            r.object = NONE
+        }
+        25 => { r.object = r.of(51, 0) }
+        26 => {
+            // `connect` finds out where that is.
+            if r.file.boards[b].anims.len == 0 { return }
+            let i = r.file.anims.len() - 1
+            r.file.anims[i].tracks.len += 1
+            r.file.tracks.push(Track { node: if r.object < 1 << 30 { first + r.object } else { NONE }, slot: r.of(53, 0), blend: .Swap, keys: Span { at: r.file.keys.len().to_u32(), len: 0 } })
+        }
+        30 | 37 | 50 | 84 | 450 | 142 => {
+            let i = r.file.tracks.len()
+            if i == 0 || r.file.boards[b].anims.len == 0 { return }
+            let (value, blend): (u32, Mix) = match type {
+                30 => (r.num(70, 0.0).to_bits(), .Number)
+                37 => (r.of(88, 0), .Color)
+                50 => (r.of(122, NONE), .Swap)
+                84 => (r.of(181, 0), .Swap)
+                450 => (r.of(631, 0), .Swap)
+                _ => (0, .Swap)
+            }
+            let ease = r.of(69, NONE)
+            r.file.tracks[i - 1].blend = blend
+            r.file.tracks[i - 1].keys.len += 1
+            r.file.keys.push(Key { t: r.of(67, 0).to_f32(), value, hold: r.of(68, 0) == 0, ease: if ease < 1 << 30 { first + ease } else { NONE } })
+        }
+        _ => r.machine(type, b)
+    }
+}
+
+priv fn Reader.machine(mut r: Reader, type: u32, b: u64) {
+    let (machines, layers, states, links) = (r.file.machines.len(), r.file.layers.len(), r.file.states.len(), r.file.links.len())
+    if type == 53 {
+        r.file.machines.push(Machine { layers: Span { at: layers.to_u32(), len: 0 }, inputs: 0, listeners: 0 })
+        r.file.boards[b].machines.len += 1
+        r.played = true
+        return
+    }
+    // What is bound to data can look different from what the file says, before anything happens.
+    if type == 446 || type == 447 { r.lack(b, type) }
+    if r.file.boards[b].machines.len == 0 { return }
+    match type {
+        56 | 58 | 59 => r.file.machines[machines - 1].inputs += 1
+        114 | 654 => r.file.machines[machines - 1].listeners += 1
+        57 => {
+            r.file.layers.push(Span { at: states.to_u32(), len: 0 })
+            r.file.machines[machines - 1].layers.len += 1
+        }
+        61 | 62 | 63 | 64 | 73 | 76 | 527 => {
+            if r.file.machines[machines - 1].layers.len == 0 { return }
+            let kind: StateKind = match type { 63 => .Entry, 62 => .Any, 64 => .Exit, 61 => .Anim, _ => .Blend }
+            r.file.states.push(State { kind, anim: r.of(149, NONE), speed: r.num(292, 1.0), links: Span { at: links.to_u32(), len: 0 } })
+            r.file.layers[layers - 1].len += 1
+        }
+        65 | 78 => {
+            if r.file.machines[machines - 1].layers.len == 0 || r.file.layers[layers - 1].len == 0 { return }
+            r.file.links.push(Link { to: r.of(151, NONE), flags: r.of(152, 0), ms: r.of(158, 0), exit: r.of(160, 0), asks: 0 })
+            r.file.states[states - 1].links.len += 1
+        }
+        68 | 70 | 71 | 476 | 482 | 497 => { if links > 0 { r.file.links[links - 1].asks += 1 } }
+        _ => {}
+    }
+}
+
+priv fn Reader.lack(mut r: Reader, b: u64, what: u32) {
+    let n = r.file.lacks.len()
+    if n == 0 || r.file.lacks[n - 1] != (b.to_u32(), what) { r.file.lacks.push((b.to_u32(), what)) }
+}
+
+priv fn Reader.node(mut r: Reader, type: u32, b: u64) {
+    let class = class_of(type)
+    let at = r.file.vals.len().to_u32()
+    let up = r.of(5, 0)
+    let first = r.file.boards[b].nodes.at
+    r.file.nodes.push(Node { type, class, up: if up < 1 << 30 { first + up } else { NONE }, first: NONE, next: NONE, vals: at })
+    if class == .Other {
+        if !is_silent(type) { r.lack(b, type) }
+        return
+    }
+    let k = class_index(class)
+    while r.fresh.len() <= k { r.fresh.push([]) }
+    if r.fresh[k].is_empty() { r.fresh[k] = fresh_of(class) }
+    for x in r.fresh[k] { r.file.vals.push(x) }
+    for i in 0..r.keys.len() {
+        if slot_of(class, r.keys[i]) is .Some(s) { r.file.vals[at + s.at] = r.values[i] } else if !is_harmless(r.keys[i]) { r.lack(b, PROPERTY + r.keys[i]) }
+    }
+}
+
+priv fn class_index(c: Class) -> u64 { c.tag() }
+
+/// The numbers of a new node.
+priv fn fresh_of(class: Class) -> Vec<u32> {
+    let all: Vec<u32> = []
+    for key in 1..MOST_KEYS.to_u32() / 8 {
+        let .Some(s) = slot_of(class, key) else { continue }
+        while all.len() <= s.at { all.push(0) }
+        all[s.at] = s.value
+    }
+    if all.is_empty() { all.push(0) }
+    all
+}
+
+/// Types that show nothing themselves: what applications ask about, sounds, parts of layouts that have an effect only with
+/// others that are not in this list, and accessibility.
+priv fn is_silent(type: u32) -> bool {
+    match type {
+        10 | 11 | 127 | 128 | 129 | 130 | 131 | 163 | 167 | 407 | 420 | 426 | 428 | 432 | 433 | 437 | 441 | 442 | 444 | 449 | 501 | 548 | 565 | 566 | 586 | 587 | 592 | 599 | 613 | 616 | 653 | 668 => true
+        _ => false
+    }
+}
+
+/// Names, parents and what only editors and applications want to know.
+priv fn is_harmless(key: u32) -> bool { key is 3 | 4 | 5 | 236 | 494 | 583 | 706 | 707 | 1148 }
+
+/// Finds the children of every node and the slots of every track.
+priv fn connect(mut f: File) {
+    let queue: Vec<u32> = []
+    for b in 0..f.boards.len() {
+        let all = f.boards[b].nodes
+        let end = all.at + all.len
+        // From the last to the first, so that children end up in the order of the file.
+        for back in 1..all.len {
+            let i = end - back
+            let up = f.nodes[i].up
+            if up >= end || up == i { f.nodes[i].up = NONE; continue }
+            f.nodes[i].next = f.nodes[up].first
+            f.nodes[up].first = i
+        }
+        f.nodes[all.at].up = NONE
+        // What is in a circle is never reached, and so nobody ever sees it.
+        queue.clear()
+        queue.push(all.at)
+        let k: u64 = 0
+        while k < queue.len() {
+            let i = f.nodes[queue[k]].first
+            while i != NONE { queue.push(i); i = f.nodes[i].next }
+            k += 1
+        }
+        f.boards[b].order = Span { at: f.orders.len().to_u32(), len: queue.len().to_u32() }
+        for i in queue { f.orders.push(i) }
+        let anims = f.boards[b].anims
+        for a in anims.at..anims.at + anims.len {
+            let tracks = f.anims[a].tracks
+            for t in tracks.at..tracks.at + tracks.len {
+                let x = f.tracks[t]
+                let last: f32 = 0.0
+                for k in x.keys.at..x.keys.at + x.keys.len {
+                    last = geom.max(last, f.keys[k].t)
+                    f.keys[k].t = last
+                    if f.keys[k].ease != NONE && f.keys[k].ease >= end { f.keys[k].ease = NONE }
+                }
+                let (key, node) = (x.slot, x.node)
+                f.tracks[t].slot = NONE
+                if node >= end { continue }
+                let class = f.nodes[node].class
+                if slot_of(class, key) is .Some(s) { f.tracks[t].slot = s.at } else if class != .Other && !is_harmless(key) { f.lacks.push((b.to_u32(), PROPERTY + key)) }
+            }
+        }
+        let machines = f.boards[b].machines
+        for m in machines.at..machines.at + machines.len {
+            for l in f.machines[m].layers.at..f.machines[m].layers.at + f.machines[m].layers.len {
+                for s in f.layers[l].at..f.layers[l].at + f.layers[l].len {
+                    let a = f.states[s].anim
+                    f.states[s].anim = if a < anims.len { anims.at + a } else { NONE }
+                    for k in f.states[s].links.at..f.states[s].links.at + f.states[s].links.len {
+                        let to = f.links[k].to
+                        f.links[k].to = if to < f.layers[l].len { f.layers[l].at + to } else { NONE }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,184 @@
+namespace prog
+
+pub const NONE: u32 = 0xFFFF_FFFF
+
+@derive(Copy, Eq, Show)
+pub struct Span { pub at: u32, pub len: u32 }
+
+// An operation is a word with its number in the low byte and how many words follow it above that. In their descriptions `r` is
+// a register, `m` the first of six that are a matrix, `p` a path, and `n` a number that never changes. What it
+// writes comes first.
+
+// Arithmetic: r = r, r.
+pub const ADD: u32 = 1
+pub const SUB: u32 = 2
+pub const MUL: u32 = 3
+/// 0 if it cannot be divided.
+pub const DIV: u32 = 4
+pub const MIN: u32 = 5
+pub const MAX: u32 = 6
+/// Of y and x.
+pub const ATAN2: u32 = 7
+pub const LESS: u32 = 8
+/// Whether all bits are the same.
+pub const SAME: u32 = 9
+/// A color with its opacity times a number, in 255ths.
+pub const FADE: u32 = 10
+/// The rest of a division, with the sign of what is divided.
+pub const REST: u32 = 11
+// Of the first alone.
+pub const SIN: u32 = 12
+pub const COS: u32 = 13
+pub const SQRT: u32 = 14
+pub const ACOS: u32 = 15
+pub const FLOOR: u32 = 16
+priv const LAST_SCALAR: u32 = 16
+
+/// r = r != 0 ? r : r
+pub const PICK: u32 = 20
+/// m = m, r x, r y, r angle in radians, r scale x, r scale y: a place in another one.
+pub const PLACE: u32 = 21
+/// m = m, m
+pub const TIMES: u32 = 22
+/// m = m: the way back, or the identity if there is none.
+pub const BACK: u32 = 23
+/// Six r = m: x, y, angle, scale x, scale y, skew.
+pub const SPLIT: u32 = 24
+/// m = the same six.
+pub const JOIN: u32 = 25
+/// Two r = m, r, r: a point through a matrix.
+pub const SEND: u32 = 26
+/// Pairs of r = n count of matrices, that many m, then for every point r, r, n four numbers of matrices and n four weights, a byte each.
+pub const WEIGH: u32 = 27
+
+/// p = n 1 if closed, then for every corner n 0, r, r, r how round; or for every point of a curve n 1, r, r, and its two controls, r, r, r, r.
+pub const OUTLINE: u32 = 30
+/// p = p, m, n: 1 to begin a new path, 2 to turn it around.
+pub const TAKE: u32 = 31
+/// p = p, r start, r end, r offset, n 1 if every contour is on its own.
+pub const TRIM: u32 = 32
+/// p = p, r offset, n 1 if that is a part of the length, then for each dash and gap r, n the same.
+pub const DASH: u32 = 33
+
+/// r a color.
+pub const SOLID: u32 = 40
+/// r, r, r, r from and to, then for each stop r where, r a color.
+pub const LINEAR: u32 = 41
+/// The same from a center to a point on the edge.
+pub const RADIAL: u32 = 42
+/// p, m, n 1 for even-odd, n blend mode.
+pub const FILL: u32 = 43
+/// p, m, r width, n cap, n join, n blend mode.
+pub const STROKE: u32 = 44
+/// p, m, n 1 for even-odd. Until `UNCLIP`.
+pub const CLIP: u32 = 45
+pub const UNCLIP: u32 = 46
+/// r, r width and height of what is shown. Until `UNCLIP`.
+pub const FRAME: u32 = 47
+/// r, n: leaves out so many words if it is 0.
+pub const SKIP: u32 = 48
+
+/// A value on its way. How two become one is `mix`: 0 as numbers, 1 as colors, 2 not at all.
+@derive(Copy, Eq, Show)
+pub struct Channel { pub reg: u32, pub mix: u32, pub keys: Span }
+
+/// `ease`: 0 stays until the next key, 1 is straight, and 2 is the first of `Program.eases`.
+@derive(Copy, Eq, Show)
+pub struct Key { pub t: f32, pub value: u32, pub ease: u32 }
+
+@derive(Copy, Eq, Show)
+@repr(u8)
+pub enum Way {
+    /// A cubic from 0 to 1 with the controls `(a, b)` and `(c, d)`.
+    Curve
+    /// The same, but `b` and `d` are values themselves. Only numbers have these.
+    Values
+    /// Swings by `a` in the period `b`: around the start, the end, or both.
+    SwingIn, SwingOut, SwingBoth
+}
+@derive(Copy, Eq, Show)
+pub struct Ease { pub way: Way, pub a: f32, pub b: f32, pub c: f32, pub d: f32 }
+
+@derive(Copy, Eq, Show)
+@repr(u8)
+pub enum Loop { Once, Loop, PingPong }
+
+/// `start` and `end` in frames.
+@derive(Copy, Eq, Show)
+pub struct Clip { pub fps: f32, pub start: f32, pub end: f32, pub speed: f32, pub loops: Loop, pub steps: bool, pub channels: Span }
+
+pub struct Program {
+    pub width: f32
+    pub height: f32
+    /// What the registers hold at first. Those that no operation and no channel writes are the constants.
+    pub regs: Vec<u32>
+    pub code: Vec<u32>
+    /// The same for paths, in `pool`.
+    pub paths: Vec<dlist.PathRef>
+    pub pool: geom.Path
+    pub clips: Vec<Clip>
+    pub channels: Vec<Channel>
+    pub keys: Vec<Key>
+    pub eases: Vec<Ease>
+}
+
+pub fn Program.new() -> Program {
+    Program { width: 0.0, height: 0.0, regs: [], code: [], paths: [], pool: geom.Path.new(), clips: [], channels: [], keys: [], eases: [] }
+}
+
+/// What the arithmetic comes to.
+@inline(never)
+pub fn scalar(op: u32, x: u32, y: u32) -> u32 {
+    if op == SAME { return if x == y { 0x3F80_0000 } else { 0 } }
+    let b = f32.from_bits(y)
+    if op == FADE { return faded(x, b) }
+    let a = f32.from_bits(x)
+    let v: f32 = match op {
+        ADD => a + b
+        SUB => a - b
+        MUL => a * b
+        DIV => if b == 0.0 { 0.0 } else { a / b }
+        MIN => geom.min(a, b)
+        MAX => geom.max(a, b)
+        ATAN2 => a.atan2(b)
+        LESS => if a < b { 1.0 } else { 0.0 }
+        REST => if b == 0.0 { 0.0 } else { a - (a / b).trunc() * b }
+        SIN => a.sin()
+        COS => a.cos()
+        SQRT => geom.max(a, 0.0).sqrt()
+        ACOS => geom.clamp(a, -1.0, 1.0).acos()
+        FLOOR => a.floor()
+        _ => 0.0
+    }
+    v.to_bits()
+}
+
+/// A color, `0xAARRGGBB`, with its opacity times `k`.
+@overflow(wrap)
+priv fn faded(color: u32, k: f32) -> u32 {
+    let a = geom.clamp((color >> 24).to_f32() / 255.0 * k, 0.0, 1.0)
+    (a * 255.0 + 0.5).floor().to_u32() << 24 | color & 0xFF_FFFF
+}
+
+@inline
+priv fn unpacked(c: u32) -> dlist.Color {
+    let k: f32 = 1.0 / 255.0
+    dlist.Color { r: ((c >> 16) & 255).to_f32() * k, g: ((c >> 8) & 255).to_f32() * k, b: (c & 255).to_f32() * k, a: (c >> 24).to_f32() * k }
+}
+
+pub fn place(m: geom.Mat, x: f32, y: f32, turn: f32, sx: f32, sy: f32) -> geom.Mat {
+    let (s, c) = if turn == 0.0 { (0.0f32, 1.0f32) } else { turn.sin_cos() }
+    m.mul(geom.Mat { a: c * sx, b: s * sx, c: -s * sy, d: c * sy, tx: x, ty: y })
+}
+
+/// Position, angle, scale and skew of a matrix.
+priv fn parts_of(m: geom.Mat) -> [f32; 6] {
+    let size = m.a * m.a + m.b * m.b
+    let x = size.sqrt()
+    [m.tx, m.ty, m.b.atan2(m.a), x, if x == 0.0 { 0.0 } else { m.det() / x }, (m.a * m.c + m.b * m.d).atan2(size)]
+}
+
+priv fn whole_of(v: [f32]) -> geom.Mat {
+    let m = place(geom.IDENTITY, v[0], v[1], v[2], v[3], v[4])
+    geom.Mat { c: m.a * v[5] + m.c, d: m.b * v[5] + m.d, ..m }
+}

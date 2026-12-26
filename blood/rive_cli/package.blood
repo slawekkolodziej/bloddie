@@ -1,0 +1,13 @@
+/// Developer tool for Rive files: what is in one, what its program looks like, and pictures. Never shipped.
+Package {
+    name: "rive_cli"
+    entry: "rive_cli.main"
+    deps: [
+        Dep { name: "geom", caps: [] }
+        Dep { name: "dlist", caps: [] }
+        Dep { name: "raster", caps: [] }
+        Dep { name: "prog", caps: [] }
+        Dep { name: "rive", caps: [] }
+        Dep { name: "image", source: .Blood }
+    ]
+}

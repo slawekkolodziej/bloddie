@@ -1,0 +1,54 @@
+/// Which shape is painted when: the last one of the file first, unless a rule sends it to somewhere else.
+namespace rive
+
+/// `all` from the bottom to the top.
+priv fn painted(w: Work, f: File, a: Board, all: Vec<u32>) -> Vec<u32> fails { Unfit } {
+    // For each target the shapes that go there, in the order of the file.
+    let targets: Vec<u32> = nodes_of(f, a) { n => n.class == .Target }
+    if targets.is_empty() { let out = all.clone(); out.reverse(); return out }
+    let sent: Vec<Vec<u32>> = [[] for _ in targets]
+    // From the top to the bottom.
+    let out: Vec<u32> = []
+    for s in all {
+        let t = target_of(w, f, a, s)?
+        let k = targets.find_index({ x => x == t }) ?? targets.len()
+        if k < targets.len() { sent[k].push(s) } else { out.push(s) }
+    }
+    // One that leads to a shape that is itself sent has to wait for that.
+    let left = targets.len()
+    let done = Vec.filled<bool>(targets.len(), false)
+    for _ in 0..targets.len() {
+        for k in 0..targets.len() {
+            if done[k] { continue }
+            let at = set_in(w, f, targets[k], DRAWABLE)
+            let to = if at < a.nodes.len { a.nodes.at + at } else { NONE }
+            let .Some(i) = index_of(out, to) else { continue }
+            done[k] = true
+            left -= 1
+            let place = if set_in(w, f, targets[k], PLACEMENT) == 0 { i } else { i + 1 }
+            for j in 0..sent[k].len() { out.insert(place + j, sent[k][j]) ?? () }
+        }
+        if left == 0 { break }
+    }
+    out.reverse()
+    out
+}
+
+priv fn index_of(all: Vec<u32>, x: u32) -> Option<u64> {
+    for i in 0..all.len() { if all[i] == x { return .Some(i) } }
+    .None
+}
+
+/// Where the nearest rule around a shape sends it.
+priv fn target_of(w: Work, f: File, a: Board, s: u32) -> u32 fails { Unfit } {
+    let i = s
+    while i != NONE {
+        let r = child(f, i, .Rules)
+        if r != NONE {
+            let .Some(to) = fixed(w, f, r, DRAWABLE) else { fail Unfit { reason: "the order of its shapes changes" } }
+            return if to < a.nodes.len { a.nodes.at + to } else { NONE }
+        }
+        i = f.nodes[i].up
+    }
+    NONE
+}

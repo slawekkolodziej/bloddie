@@ -1,0 +1,99 @@
+/// A file as flat pools. What the reader promises: indices are valid or `NONE`, every node with a parent can be reached
+/// from its artboard without going around in circles, and the keys of a track are in order.
+namespace rive
+
+pub const NONE: u32 = 0xFFFF_FFFF
+
+@derive(Copy, Eq, Show)
+pub struct Span { pub at: u32, pub len: u32 }
+
+@derive(Copy, Eq, Show)
+pub enum Error {
+    NotRive
+    /// Of a major version that did not exist when this was written.
+    Newer
+    Damaged
+    Limits
+}
+
+/// Types by what the evaluator does with them. `Other` is everything that takes no part in the picture, or not yet.
+@derive(Copy, Eq, Show, std.EnumTag)
+@repr(u8)
+pub enum Class {
+    Other, Artboard, Node, Shape, Points, Rect, Ellipse, Triangle, Polygon, Star, Straight, Mirrored, Asymmetric, Detached, Clip
+    Fill, Stroke, Solid, Linear, Radial, Stop, Trim, DashPath, Dash, Rules, Target, Solo, Ease, ValueEase, Elastic
+    RootBone, Bone, Skin, Tendon, Weight, CubicWeight
+}
+
+/// `type` is the number in the file. `first` and `next` are its first child and the next one of its parent, in the order of the file.
+@derive(Copy, Eq, Show)
+pub struct Node { pub type: u32, pub class: Class, pub up: u32, pub first: u32, pub next: u32, pub vals: u32 }
+
+/// `order` in `File.orders`: its nodes, parents before children.
+@derive(Copy, Eq, Show)
+pub struct Board { pub nodes: Span, pub order: Span, pub anims: Span, pub machines: Span }
+
+@derive(Copy, Eq, Show)
+@repr(u8)
+pub enum Loop { Once, Loop, PingPong }
+
+/// `start` and `end` in frames.
+@derive(Copy, Eq, Show)
+pub struct Anim { pub fps: f32, pub start: f32, pub end: f32, pub speed: f32, pub loops: Loop, pub steps: bool, pub tracks: Span }
+
+/// Changes one value of a node.
+@derive(Copy, Eq, Show)
+pub struct Track { pub node: u32, pub slot: u32, pub blend: Mix, pub keys: Span }
+
+/// How two values become one.
+@derive(Copy, Eq, Show)
+@repr(u8)
+pub enum Mix { Number, Color, Swap }
+
+/// `ease` is the node with the curve to the next key, or `NONE`.
+@derive(Copy, Eq, Show)
+pub struct Key { pub t: f32, pub value: u32, pub hold: bool, pub ease: u32 }
+
+@derive(Copy, Eq, Show)
+@repr(u8)
+pub enum StateKind { Entry, Any, Exit, Anim, Blend }
+
+@derive(Copy, Eq, Show)
+pub struct State { pub kind: StateKind, pub anim: u32, pub speed: f32, pub links: Span }
+
+/// `asks`: how many conditions it has. They are only counted yet.
+@derive(Copy, Eq, Show)
+pub struct Link { pub to: u32, pub flags: u32, pub ms: u32, pub exit: u32, pub asks: u32 }
+
+@derive(Copy, Eq, Show)
+pub struct Machine { pub layers: Span, pub inputs: u32, pub listeners: u32 }
+
+pub struct File {
+    pub boards: Vec<Board>
+    pub nodes: Vec<Node>
+    pub orders: Vec<u32>
+    /// What the numbers of each node are before anything moves, by the slots of `slots.blood`; floats as their bits.
+    pub vals: Vec<u32>
+    pub anims: Vec<Anim>
+    pub tracks: Vec<Track>
+    pub keys: Vec<Key>
+    pub machines: Vec<Machine>
+    /// The states of each layer.
+    pub layers: Vec<Span>
+    pub states: Vec<State>
+    pub links: Vec<Link>
+    /// What the evaluator would leave out: an artboard, and the number of a type, or that of a property above `PROPERTY`.
+    pub lacks: Vec<(u32, u32)>
+}
+pub const PROPERTY: u32 = 100_000
+
+@inline pub fn File.has(f: File, node: u32, class: Class) -> bool { node < f.nodes.len() && f.nodes[node].class == class }
+
+/// What of an artboard is left out.
+pub fn File.missing(f: File, board: u32) -> Vec<u32> {
+    let all: Vec<u32> = []
+    for (b, what) in f.lacks { if b == board { all.push(what) } }
+    all.sort()
+    all.dedup()
+    all
+}

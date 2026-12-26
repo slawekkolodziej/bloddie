@@ -1,0 +1,6 @@
+/// Rive files: the reader, and what turns an artboard into a program for blood/prog.
+Package {
+    name: "rive"
+    caps: []
+    deps: [Dep { name: "geom", caps: [] }, Dep { name: "prog", caps: [] }]
+}

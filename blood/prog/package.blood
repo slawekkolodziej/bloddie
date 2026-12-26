@@ -1,0 +1,8 @@
+/// Animations as programs: operations on numbered registers and paths in the order in which they depend on each other. They know
+/// no layers, shapes or bones; whoever writes a program for a format has turned those into arithmetic. `Builder` writes one and
+/// works out what never changes, `Runner` turns it into display lists.
+Package {
+    name: "prog"
+    caps: []
+    deps: [Dep { name: "geom", caps: [] }, Dep { name: "dlist", caps: [] }]
+}

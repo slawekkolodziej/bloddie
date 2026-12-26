@@ -1,0 +1,129 @@
+namespace rive_cli
+
+priv const USAGE: str = """
+    usage: rive_cli info FILE...                        a line of JSON for each
+           rive_cli sheet FILE BOARD CLIP OUT.png SIDE  16 moments
+           rive_cli frames FILE BOARD CLIP COUNT OUT.rgba WIDTH HEIGHT
+           rive_cli list FILE BOARD CLIP                the program
+    """
+
+pub struct Failure { pub message: str }
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
+    provide { std.sys.Host } {
+        let failed = try { run(std.os.args())?; "" } catch { Failure { message } => message }
+        if failed.is_empty() { return 0 }
+        std.sys.Stdio.eprintln(failed)
+        1
+    }
+}
+
+priv fn number(s: str) -> u32 fails { Failure } { let x = std.num.parse_u64(s) catch { _ => fail Failure { message: "not a number: $s" } }; x.to_u32() }
+
+priv fn say(text: str) needs { std.sys.Stdio } fails { Failure } {
+    try { std.sys.Stdio.write_out(text)? } catch { std.sys.IoError { .. } => fail Failure { message: "cannot write" } }
+}
+
+priv fn open(path: str) -> rive.File needs { std.sys.Fs } fails { Failure } {
+    let data = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => fail Failure { message: "$path: cannot read" } }
+    try { rive.read(data)? } catch {
+        rive.Error.NotRive => fail Failure { message: "$path: no Rive file" },
+        rive.Error.Newer => fail Failure { message: "$path: newer" },
+        rive.Error.Damaged => fail Failure { message: "$path: damaged" },
+        rive.Error.Limits => fail Failure { message: "$path: too much" },
+    }
+}
+
+priv fn made(f: rive.File, board: u32, clip: u32) -> prog.Program fails { Failure } {
+    if board >= f.boards.len() || clip >= f.boards[board].anims.len { fail Failure { message: "no such animation" } }
+    try { rive.translate(f, board, [f.boards[board].anims.at + clip], false)? } catch { rive.Unfit { reason } => fail Failure { message: reason } }
+}
+
+priv fn run(argv: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Failure } {
+    if argv.len() < 2 { fail Failure { message: USAGE.clone() } }
+    let command = argv[0].clone()
+    if command == "info" {
+        for path in argv[1..] {
+            let line = try { info(open(path)?) } catch { Failure { message } => "{\"error\":\"$message\"}" }
+            say("$line\n")?
+        }
+        return
+    }
+    if argv.len() < 4 { fail Failure { message: USAGE.clone() } }
+    let f = open(argv[1])?
+    let p = made(f, number(argv[2])?, number(argv[3])?)?
+    if command == "list" { return say(prog.show(p))? }
+    if command == "sheet" && argv.len() == 6 { return sheet(p, argv[4], number(argv[5])?)? }
+    if command == "frames" && argv.len() == 8 { return frames(p, number(argv[4])?, argv[5], number(argv[6])?, number(argv[7])?)? }
+    fail Failure { message: USAGE.clone() }
+}
+
+priv fn info(f: rive.File) -> str {
+    let s = "{\"boards\":["
+    for b in 0..f.boards.len().to_u32() {
+        let x = f.boards[b]
+        if b > 0 { s.push(",") }
+        let missing = f.missing(b)
+        s.push("{\"nodes\":${x.nodes.len},\"anims\":${x.anims.len},\"machines\":${x.machines.len},\"missing\":$missing,\"clips\":[")
+        for a in 0..x.anims.len {
+            if a > 0 { s.push(",") }
+            let t = f.anims[x.anims.at + a]
+            s.push("[${t.fps},${t.start},${t.end},${t.speed},\"${t.loops}\"]")
+        }
+        s.push("],\"program\":")
+        if x.anims.len == 0 { s.push("null") } else {
+            match (move try rive.translate(f, b, [x.anims.at], false)) {
+                .Ok(p) => s.push("{\"code\":${p.code.len()},\"regs\":${p.regs.len()},\"points\":${p.pool.pts.len()},\"channels\":${p.channels.len()},\"keys\":${p.keys.len()},\"width\":${p.width},\"height\":${p.height}}")
+                .Err(rive.Unfit { reason }) => s.push("\"$reason\"")
+            }
+        }
+        s.push("}")
+    }
+    s.push("]}")
+    s
+}
+
+priv struct Screen { r: prog.Runner, list: dlist.List, renderer: raster.Renderer, surface: raster.Surface }
+
+/// A moment of the first clip, `part` of the way through it, on nothing.
+priv fn draw(mut s: Screen, p: prog.Program, frame: f32, w: u32, h: u32) -> Vec<u8> {
+    let view = geom.fit_matrix(p.width, p.height, w, h, .Contain, 0.5, 0.5, 1.0)
+    s.r.pose(p, 0, frame, 1.0)
+    s.r.run(p, view, w, h, mut s.list)
+    let px = std.Vec.zeroed_u8(w.to_u64() * h.to_u64() * 4)
+    let _ = s.renderer.render(mut s.surface, s.list, mut px, true)
+    px
+}
+
+priv fn screen(p: prog.Program) -> Screen { Screen { r: prog.Runner.new(p), list: dlist.List.new(), renderer: raster.Renderer.new(), surface: raster.Surface.new() } }
+
+priv fn frames(p: prog.Program, count: u32, out: str, w: u32, h: u32) needs { std.sys.Fs } fails { Failure } {
+    let s = screen(p)
+    let all: Vec<u8> = []
+    let c = p.clips[0]
+    for i in 0..count { all.append_copy(draw(mut s, p, c.start + (c.end - c.start) * i.to_f32() / count.to_f32(), w, h)) }
+    try { std.sys.Fs.write(out, all)? } catch { std.sys.IoError { .. } => fail Failure { message: "$out: cannot write" } }
+}
+
+priv fn sheet(p: prog.Program, out: str, side: u32) needs { std.sys.Fs } fails { Failure } {
+    let k = side.to_f32() / geom.max(p.width, p.height)
+    let (w, h) = (geom.max((p.width * k).round(), 1.0).to_u32(), geom.max((p.height * k).round(), 1.0).to_u32())
+    let s = screen(p)
+    let c = p.clips[0]
+    let (all_w, all_h) = (w * 4, h * 4)
+    let all = std.Vec.zeroed_u8(all_w.to_u64() * all_h.to_u64() * 4)
+    for i in 0..16u32 {
+        let px = draw(mut s, p, c.start + (c.end - c.start) * i.to_f32() / 16.0, w, h)
+        for y in 0..h {
+            for x in 0..w {
+                let from = (y * w + x).to_u64() * 4
+                let to = ((i / 4 * h + y) * all_w + i % 4 * w + x).to_u64() * 4
+                let a = px[from + 3].to_u32()
+                for c in 0..3u64 { all[to + c] = ((px[from + c].to_u32() * a + 150 * (255 - a)) / 255).to_u8() }
+                all[to + 3] = 255
+            }
+        }
+    }
+    let png = image.png_encode(image.Image { w: all_w, h: all_h, pixels: move all }) catch { e => fail Failure { message: "cannot encode ($e)" } }
+    try { std.sys.Fs.write(out, png)? } catch { std.sys.IoError { .. } => fail Failure { message: "$out: cannot write" } }
+}
