@@ -1,0 +1,11 @@
+namespace rive_compile
+
+test "a loop that begins so late that frames have no numbers of their own has an end" {
+    let b = prog.Builder.new(false)
+    b.p.width = 10.0
+    b.p.height = 10.0
+    let p = b.finish()
+    let first: f32 = 1.0e9
+    assert (try css_of(p, "x", first, first + 1000.0)) is .Ok(_)
+    assert (try css_of(p, "x", 0.0, 1.0e9)) is .Err(_)
+}

@@ -62,3 +62,35 @@ test "one clip over another is a part of both" {
     r.pose(p, 1, 0.0, 0.2)
     assert r.f(0) == 8.0
 }
+
+test "a path that is made of itself twice, over and over, has an end" {
+    let b = Builder.new(false)
+    let (zero, one, on) = (b.number(0.0), b.number(1.0), b.variable((1.0f32).to_bits()))
+    let same = b.matrix(geom.IDENTITY)
+    let path = b.outline(true, [0, zero, zero, zero, 0, one, zero, zero, 0, one, one, zero])
+    for _ in 0..60 { path = b.gather([Part { path, mat: same, turned: false, on }, Part { path, mat: same, turned: false, on }]) }
+    b.draw(FILL, [path, same, 0, 0])
+    let p = b.finish()
+    let (r, list) = (Runner.new(p), dlist.List.new())
+    for _ in 0..3 { r.run(p, geom.IDENTITY, 10, 10, mut list) }
+    assert list.path.pts.len() <= 8_000_000
+}
+
+test "dashes and stops without end are cut short" {
+    let b = Builder.new(false)
+    let (zero, one, ten, solid) = (b.number(0.0), b.number(1.0), b.number(10.0), b.constant(0xFF00_0000))
+    let same = b.matrix(geom.IDENTITY)
+    let many = geom.Path.new()
+    for i in 0..30_000u32 { many.move_to(geom.vec2(0.0, i.to_f32() * 0.0001)); many.line_to(geom.vec2(1.0, 0.0)) }
+    let path = b.shape(many)
+    // Each contour begins with the whole pattern.
+    let (pattern, stops): (Vec<u32>, Vec<u32>) = ([], [zero, zero, ten, zero, one])
+    for i in 0..200_000u32 { pattern.push(if i == 199_999 { ten } else { zero }); pattern.push(0); stops.push(zero); stops.push(solid) }
+    let cut = b.dash(path, zero, false, pattern)
+    b.draw(LINEAR, stops)
+    b.draw(STROKE, [cut, same, one, 0, 0, 0])
+    let p = b.finish()
+    let (r, list) = (Runner.new(p), dlist.List.new())
+    r.run(p, geom.IDENTITY, 10, 10, mut list)
+    assert list.stops.len() <= 1000
+}

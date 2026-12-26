@@ -6,9 +6,8 @@
 /// of a chain, and is not of that chain, waits for the last.
 namespace rive
 
-/// More bones in a chain, and more to wait for, than any real file has.
+/// More bones in a chain than any real file has.
 priv const MOST_CHAIN: u64 = 100
-priv const MOST_WAITS: u64 = 1 << 20
 priv const TOO_MANY: str = "it has too many constraints"
 
 /// A chain of bones from the first to the last, which has the constraint.
@@ -16,7 +15,7 @@ priv struct Chain { bones: Vec<u32> }
 
 priv fn chain_of(w: Work, f: File, c: u32) -> Chain {
     let bones: Vec<u32> = []
-    let (i, more) = (f.nodes[c].up, set_in(w, f, c, CHAIN))
+    let (i, more) = (f.nodes[c].up, std.num.min(set_in(w, f, c, CHAIN), MOST_CHAIN.to_u32()))
     if !is_bone(f.nodes[i].class) { return Chain { bones } }
     bones.push(i)
     while more > 0 && is_bone(f.nodes[f.nodes[i].up].class) && f.nodes[i].class == .Bone {
@@ -50,7 +49,7 @@ priv fn waiting(mut w: Work, f: File, a: Board) -> Vec<u32> fails { Unfit } {
         if c.bones.len() > MOST_CHAIN { fail Unfit { reason: TOO_MANY } }
         for k in 0..c.bones.len() - std.num.min(c.bones.len(), 1) {
             let known: Vec<u32> = []
-            if ends.lookup(c.bones[k]) is .Some(before) { for e in before { known.push(e) } }
+            if ends.lookup(c.bones[k]) is .Some(before) { w.spend(before.len())?; for e in before { known.push(e) } }
             known.push(c.bones[c.bones.len() - 1])
             ends.insert(c.bones[k], known)
             let _ = w.reached.insert(c.bones[k])
@@ -61,7 +60,6 @@ priv fn waiting(mut w: Work, f: File, a: Board) -> Vec<u32> fails { Unfit } {
     let state = Vec.filled<u8>(n, 0)
     let out: Vec<u32> = []
     let open: Vec<(u32, bool)> = []
-    let steps: u64 = 0
     for first in all {
         open.push((first, false))
         while !open.is_empty() {
@@ -72,12 +70,11 @@ priv fn waiting(mut w: Work, f: File, a: Board) -> Vec<u32> fails { Unfit } {
             if state[at] == 1 { fail Unfit { reason: "its constraints form a circle" } }
             state[at] = 1
             open.push((i, true))
-            let from = needs(w, f, a, i)
+            let from = needs(mut w, f, a, i)?
             for k in 0..from.len() {
-                if ends.lookup(from[k]) is .Some(last) { for e in last { if !is_in(f, e, i) { from.push(e) } } }
+                if ends.lookup(from[k]) is .Some(last) { for e in last { w.spend(w.deep[e - w.first].to_u64())?; if !is_in(f, e, i) { from.push(e) } } }
             }
-            steps += from.len()
-            if steps > MOST_WAITS { fail Unfit { reason: TOO_MANY } }
+            w.spend(from.len())?
             for x in from { if state[x - w.first] != 2 { open.push((x, false)) } }
         }
     }
@@ -85,7 +82,7 @@ priv fn waiting(mut w: Work, f: File, a: Board) -> Vec<u32> fails { Unfit } {
 }
 
 /// What a node directly depends on.
-priv fn needs(w: Work, f: File, a: Board, i: u32) -> Vec<u32> {
+priv fn needs(mut w: Work, f: File, a: Board, i: u32) -> Vec<u32> fails { Unfit } {
     let out: Vec<u32> = []
     if f.nodes[i].up != NONE { out.push(f.nodes[i].up) }
     let c = f.nodes[i].first
@@ -97,6 +94,7 @@ priv fn needs(w: Work, f: File, a: Board, i: u32) -> Vec<u32> {
         if t == NONE { continue }
         out.push(t)
         if f.nodes[me].class != .Follow { continue }
+        w.spend(w.under[t - w.first].to_u64())?
         for p in paths_in(f, t) {
             out.push(p)
             let skin = child(f, p, .Skin)
@@ -132,12 +130,7 @@ priv fn paths_in(f: File, s: u32) -> Vec<u32> {
 }
 
 /// Whether anything but its own numbers decides where a node is.
-priv fn is_free(w: Work, f: File, node: u32) -> bool {
-    if w.reached.contains(node) { return false }
-    let c = f.nodes[node].first
-    while c != NONE { if is_held(f.nodes[c].class) { return false }; c = f.nodes[c].next }
-    true
-}
+priv fn is_free(w: Work, node: u32) -> bool { !w.held[node - w.first] && !w.reached.contains(node) }
 
 /// Arithmetic that reads like it.
 pub fn Work.add(mut w: Work, x: u32, y: u32) -> u32 { w.b.math(prog.ADD, x, y) }
@@ -191,6 +184,7 @@ priv fn hold(mut w: Work, f: File, a: Board, i: u32) fails { Unfit } {
         c = f.nodes[c].next
         let class = f.nodes[me].class
         if !is_held(class) { continue }
+        w.spend(1)?
         let t = target_in(w, f, a, me)
         if t == NONE && !(class is .Shift | .Turn | .Size) { continue }
         // What is not there holds nobody.
@@ -377,6 +371,7 @@ priv fn follow(mut w: Work, f: File, i: u32, c: u32, t: u32, part: u32) -> u32 f
     let to = w.mats[t - w.first]
     if is_path(f.nodes[t].class) || f.nodes[t].class == .Shape {
         if turns && !w.b.is_fixed(w.there[t - w.first]) { fail Unfit { reason: "a shape follows a path that is shown and hidden" } }
+        w.spend(w.under[t - w.first].to_u64())?
         let parts: Vec<prog.Part> = []
         for p in paths_in(f, t) { parts.push(prog.Part { path: path_of(mut w, f, p)?, mat: if child(f, p, .Skin) != NONE { w.identity } else { w.mats[p - w.first] }, turned: false, on: w.one }) }
         let path = w.b.gather(parts)

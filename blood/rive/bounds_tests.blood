@@ -1,0 +1,88 @@
+/// Small files that would take hours or all memory if nobody counted. Each of these is done in a moment, or the test runs out of time.
+namespace rive
+
+/// Artboards of 100 by 50. Whatever follows is in the last one.
+priv fn boarded() -> Maker { let m = Maker.new(); m.add(23, [], [], []); m.board(); m }
+pub fn Maker.board(mut m: Maker) { m.add(1, [], [(7, 100.0), (8, 50.0)], []) }
+
+/// Why the first artboard cannot be played with its machine, or an empty text.
+priv fn refused(data: [u8]) -> str {
+    let f = read(data) catch { Error.NotRive | Error.Newer | Error.Damaged | Error.Limits => return "unread" }
+    let m = f.first_machine(0)
+    let anims: Vec<u32> = if m == NONE && f.boards[0].anims.len > 0 { [f.boards[0].anims.at] } else { [] }
+    match move try make(f, 0, anims, m, false) { .Ok(_) => "", .Err(Unfit { reason }) => reason }
+}
+
+test "many clips around many shapes, deep inside" {
+    let m = boarded()
+    let (deep, many): (u32, u32) = (3000, 3000)
+    for i in 0..deep { m.add(2, [(5, i)], [], []) }
+    // Each cuts to all shapes, so what would come of it is as large as what it would take.
+    for _ in 0..many { m.add(42, [(5, 1), (92, 0)], [], []) }
+    for i in 0..many {
+        m.add(3, [(5, deep)], [], [])
+        m.add(7, [(5, deep + many + 1 + i * 2)], [(20, 10.0), (21, 10.0)], [])
+    }
+    assert refused(m.out) == TOO_LARGE
+}
+
+test "a long chain of parents, where each asks for all above it" {
+    let m = boarded()
+    for i in 0..60_000u32 { m.add(3, [(5, i)], [], []) }
+    m.add(31, [], [], [])
+    assert refused(m.out) == "" || refused(m.out) == TOO_LARGE
+}
+
+test "many constraints on one long chain of bones" {
+    let m = boarded()
+    m.add(41, [(5, 0)], [(89, 10.0)], [])
+    for i in 1..90u32 { m.add(40, [(5, i)], [(89, 10.0)], []) }
+    m.add(2, [(5, 0)], [], [])
+    for _ in 0..20_000u32 { m.add(81, [(5, 90), (173, 91), (175, 1000)], [], []) }
+    assert refused(m.out) == TOO_LARGE
+}
+
+test "many polygons with many corners" {
+    let m = boarded()
+    m.add(3, [(5, 0)], [], [])
+    for _ in 0..20_000u32 { m.add(51, [(5, 1), (125, 4096)], [(20, 10.0), (21, 10.0)], []) }
+    m.add(20, [(5, 1)], [], [])
+    m.add(18, [(5, 20_002)], [], [])
+    assert refused(m.out) == TOO_LARGE
+}
+
+/// A machine with a layer that has `count` states, each with an animation of its own that moves the node 1.
+priv fn busy(mut m: Maker, count: u32) {
+    for i in 0..count {
+        m.add(31, [], [], [])
+        m.add(25, [(51, 1)], [], [])
+        m.add(26, [(53, 13)], [], [])
+        m.add(30, [(67, 0), (68, 1), (69, i % 1000)], [(70, 1.0)], [])
+    }
+    m.add(53, [], [], [])
+    m.add(57, [], [], [])
+    m.add(63, [], [], [])
+    for i in 0..count { m.add(61, [(149, i)], [], []) }
+}
+
+test "a machine with very many states and animations" {
+    let m = boarded()
+    m.add(2, [(5, 0)], [], [])
+    busy(mut m, 100_000)
+    assert refused(m.out) == TOO_LARGE
+}
+
+test "keys with very many curves that are all different" {
+    let m = boarded()
+    let many: u32 = 60_000
+    m.add(3, [(5, 0)], [], [])
+    m.add(7, [(5, 1)], [(20, 10.0), (21, 10.0)], [])
+    m.add(20, [(5, 1)], [], [])
+    m.add(18, [(5, 3)], [], [])
+    for i in 0..many { m.add(28, [(5, 0)], [(63, i.to_f32() / 60_000.0)], []) }
+    m.add(31, [], [], [])
+    m.add(25, [(51, 1)], [], [])
+    m.add(26, [(53, 13)], [], [])
+    for i in 0..many { m.add(30, [(67, i), (68, 1), (69, i + 5)], [(70, i.to_f32())], []) }
+    assert refused(m.out) == TOO_LARGE
+}

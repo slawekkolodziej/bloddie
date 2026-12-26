@@ -4,6 +4,7 @@ namespace rive
 /// The path of a node, in its own space, or in that of the artboard if bones move it.
 priv fn path_of(mut w: Work, f: File, i: u32) -> u32 fails { Unfit } {
     if w.paths.lookup(i) is .Some(p) { return p }
+    w.spend(w.under[i - w.first].to_u64())?
     let p = match f.nodes[i].class { .Points => points(mut w, f, i), _ => figure(mut w, f, i)? }
     w.paths.insert(i, p)
     p
@@ -45,6 +46,7 @@ priv fn figure(mut w: Work, f: File, i: u32) -> u32 fails { Unfit } {
     }
     let .Some(count) = fixed(w, f, i, POINTS) else { fail Unfit { reason: "an animation changes how many corners a polygon has" } }
     if count.to_f32() > MOST_POINTS { fail Unfit { reason: "it has a polygon with too many corners" } }
+    w.spend(count.to_u64() * 20)?
     let round = reg(mut w, f, i, RADIUS)
     let star = f.nodes[i].class == .Star
     let inner = if star { reg(mut w, f, i, INNER) } else { w.one }

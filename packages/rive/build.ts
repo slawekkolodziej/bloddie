@@ -20,7 +20,7 @@ mkdirSync(outdir, { recursive: true })
 
 /** What the script gets, and what the file may take in KB of gzip. */
 const wasm: Record<string, [string[], number]> = live
-  ? { riv: [['live', 'acts', ...SHAPES.all!], 117.5] }
+  ? { riv: [['live', 'acts', ...SHAPES.all!], 119.5] }
   : {
       'reel-shapes': [SHAPES.shapes!, 39], 'reel-lines': [SHAPES.lines!, 43.5], 'reel-drawings': [SHAPES.drawings!, 50.5], 'reel-all': [SHAPES.all!, 65.5], [`reel-${SHEET}`]: [['sheet'], 27.5],
       'acts-shapes': [['acts', ...SHAPES.shapes!], 51.5], 'acts-lines': [['acts', ...SHAPES.lines!], 56], 'acts-drawings': [['acts', ...SHAPES.drawings!], 63], 'acts-all': [['acts', ...SHAPES.all!], 78], [`acts-${SHEET}`]: [['sheet', 'acts'], 40],
