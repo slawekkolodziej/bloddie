@@ -42,7 +42,7 @@ export const SMALLER = 0.8366
 const CHEAPER = 0.74
 /** Trying costs two dear frames and shows, so it is done less often than for the rhythm. */
 const RELUCTANT = 4
-/** So many times too much in a row, 1 to 2 seconds, before anything gets less sharp. */
+/** So many times too much in a row, about a second, before anything gets less sharp, or draws less often once it did. */
 const SUSTAINED = 2
 /** `strain` of whoever has just taken a step back. If that was too early, it does not take long to say so. */
 const TRIED = 9
@@ -99,14 +99,15 @@ export function pace(animations: Paced[], refreshMs: number, spare = 0.25) {
   animations.forEach((a, i) => {
     const was = before[i]!
     let known = 0
-    if (a.steps && a.level >= free && was.level < free && ++a.strain < SUSTAINED) a.level = was.level
+    const slower = was.level < free || step(a, a.level, free)[1] > was.steps[1]
+    if (a.steps && a.level >= free && slower && ++a.strain < SUSTAINED) a.level = was.level
     else if (a.level > was.level) {
       // Giving up less was too much: back to what worked before, and the next try has to wait twice as long.
       if (a.strain >= TRIED) {
         ;[a.level, known] = a.known
-        // Once only. If that is too much now as well, it was not the try.
-        a.strain = 0
       }
+      // If that is too much now as well, it was not the try.
+      a.strain = 0
       a.patience = Math.min(PATIENT, a.patience * 2)
       a.rest = a.patience * (step(a, a.level, free)[0] ? RELUCTANT : 1)
     } else if (a.level < was.level) {
