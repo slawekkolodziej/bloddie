@@ -48,7 +48,7 @@ unpacked, only read.
 - **Popular sites** (1,434 files, 572 sites): pages of a random sample of the Tranco list, within robots.txt, at most five
   animations per site. The first round (470 files) read home pages and what their HTML names. The later ones took other
   domains, and also inner pages and what scripts load. 9,000 of these domains are from Arabic-speaking countries, Iran, Israel
-  and Pakistan.
+  and Pakistan; 6,023 answered.
 - **Any site** (2,821 files, 1,792 sites): pages in random archives of Common Crawl, about 23,000 pages each. Only the
   animations were asked for, not the pages. Most of these sites are small.
 - **GitHub** (5,476): code search over size ranges, folders and names; at most four files per repository. For
@@ -117,7 +117,8 @@ that also draw at 4 times the size.
 - **No overfitting to see.** Files that nobody had seen pass as often as those we worked with, from sites and from repositories.
   With the older judges popular sites had seemed 3 points worse.
 - `targeted` files do worse because they were chosen for what is rare. Many can only be read by Skottie.
-- **Nothing trapped or hung**, natively or in the shipped wasm.
+- **Nothing trapped or hung** in the shipped wasm. Natively one hold-out file ran into the limit of 8 GB: our command line tool
+  unpacks all images at full size, which the player does not do.
 - **Memory of the shipped wasm** at 1000 px, over all files and the older folders: more than 100 MB for 19 of 8,278 open files and
   4 of 2,431 hold-out files, at most 271 MB. It is images each time. Files made for the purpose need much more.
 - **The build-time compiler** turns 96.2% of batch 2 into one file, 94.5% of batch 3 and 96.0% of batch 4, against 93.7% of
@@ -135,6 +136,6 @@ that also draw at 4 times the size.
 - The repository numbers lean towards small and unfinished projects, towards file names we searched for,
   and towards JSON under 384 KB.
 - Counting every file once says how many *designs* need a feature, not how many page views do.
-- Still thin: right-to-left text (4 files, for all the pages read for it: sites there draw their words as shapes or
-  images), cameras (4), exports of Canva, Haiku and Rive, ads behind ad servers, anything inside closed apps, and
+- Still thin: right-to-left text (4 files, for all the pages read for it; sites there probably draw their words as
+  shapes or images), cameras (4), exports of Canva, Haiku and Rive, ads behind ad servers, anything inside closed apps, and
   marketplaces, which we left alone on purpose. Non-Latin text (71), state machines (49) and sound (27) are covered a little.
