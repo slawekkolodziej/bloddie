@@ -509,6 +509,16 @@ test('no file holds up a build: what takes too long is given up, and others go o
   expect(turns, 'the process does other things meanwhile').toBeGreaterThan(5)
 })
 
+test('a script that writes a text for a while does not stop who looks at the file again', async ({ browserName }) => {
+  test.skip(browserName !== 'chromium', 'no browser takes part')
+  const words = { ty: 5, ind: 1, ip: 0, op: 5, st: 0, ks: { p: { a: 0, k: [10, 50] } }, t: { d: { k: [{ t: 0, s: { s: 20, f: 'A', t: 'ab', j: 0, lh: 24, fc: [0, 0, 0] } }], x: 'var $bm_rt; $bm_rt = text.sourceText.slice(0, 1);' }, p: {}, m: { g: 1, a: { a: 0, k: [0, 0] } }, a: [] } }
+  const line = shape({}, [{ ty: 'gr', it: [square(50, [1, 0, 0]).it[0], { ty: 'st', lc: 1, lj: 1, w: { a: 1, k: [{ t: 0, s: [1], i: { x: [0.7], y: [1] }, o: { x: [0.3], y: [0] } }, { t: 9, s: [9] }] }, c: { a: 0, k: [1, 0, 0] }, o: { a: 0, k: 100 } }, { ty: 'tr' }] }])
+  const file = { w: 100, h: 100, fr: 30, ip: 0, op: 10, fonts: { list: [{ fName: 'A', fFamily: 'A', fStyle: 'Regular' }] }, chars: ['a', 'b'].map((ch) => ({ ch, fFamily: 'A', style: 'Regular', size: 50, w: 60, data: { shapes: [square(20, [0, 0, 0])] } })), layers: [words, line] }
+  const made = await convert(Buffer.from(JSON.stringify(file)), { still: { frame: 'first' }, elements: [] })
+  expect(made.still?.svg).toBeTruthy()
+  expect(made.elementsProblem).toBe('a line changes')
+})
+
 test('what takes long says what it is doing, less and less often, and what is quick says nothing', async ({ browserName }) => {
   test.skip(browserName !== 'chromium', 'no browser takes part')
   const said: string[] = []

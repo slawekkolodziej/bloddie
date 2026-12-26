@@ -230,7 +230,7 @@ priv const SURELY: f32 = 3.0
 priv const TOO_LARGE: str = "it is too large to compare all frames"
 
 /// How much there is to draw in a frame, on average, as a few moments say. They are spread evenly, so that one scene cannot
-/// speak for all. Scripts write into what is drawn, so it draws a copy.
+/// speak for all. Scripts write into what is drawn, so it draws a copy, which nobody may have drawn before if it has any.
 priv fn average(all: model.Comp, modules: u32, first: f32, last: f32, size: |dlist.List| -> u64) -> f32 {
     let (comp, ev, l, sum) = (all.clone(), eval.Evaluator.new(), dlist.List.new(), 0.0f32)
     ev.modules |= modules
@@ -259,8 +259,11 @@ priv fn rest(j: Job, shots: Vec<sheets.Shot>, last: f32, parts: [f32]) -> f32 {
 priv fn shots_of(mut j: Job, first: f32, last: f32, beyond: u32, mut used: Vec<bool>) -> Vec<sheets.Shot> fails { sheets.Unfit } {
     let shared = engine.Shared.new()
     shared.evaluator.modules |= beyond
-    let few = average(j.anim.comp, beyond, first, last) { l => l.path.pts.len() + l.ops.len() }
-    if few * (last - first) * 2.0 > MOST_POINTS.to_f32() * SURELY { fail sheets.Unfit { reason: TOO_LARGE } }
+    // Scripts that have run once go on only with what they remember, and somebody may have drawn it before.
+    if j.anim.comp.exprs.len() == 0 {
+        let few = average(j.anim.comp, beyond, first, last) { l => l.path.pts.len() + l.ops.len() }
+        if few * (last - first) * 2.0 > MOST_POINTS.to_f32() * SURELY { fail sheets.Unfit { reason: TOO_LARGE } }
+    }
     let shots: Vec<sheets.Shot> = []
     let points: u64 = 0
     let frame = first
