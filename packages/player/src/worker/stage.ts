@@ -1,7 +1,7 @@
 /** Owns the engine and all animations: takes the page's messages, runs the one frame loop, answers with events. */
 import { Cmd, Listen, Op, type FromWorker, type ToWorker, type WorkerEvents } from '../protocol.ts'
 import { Animation, type Surface } from './animation.ts'
-import { learn, pace } from './budget.ts'
+import { pace } from './budget.ts'
 import { Clock } from './clock.ts'
 import { Engine, EngineError, LostError, Tick, type Core } from './engine.ts'
 import { expect, foresee, give, loadScore } from './load.ts'
@@ -282,12 +282,13 @@ export class Stage {
       // First frames and new sizes are like no others, and what had none waiting draws two.
       animation.usual = !dirty && !animation.resized && (!!next || !Animation.ahead)
     }
-    if (from - began > 0.1) this.#cost = learn(this.#cost, from - began, refresh)
+    // Falls slowly, and a single dear one does not count for much.
+    const more = from - began - this.#cost
+    if (from - began > 0.1) this.#cost += more > 0 ? Math.min(more, refresh / 3) * 0.1 : more * 0.02
     for (const animation of due) {
-      const { every } = animation
       // While something changes it all the time, what was drawn ahead would never be shown.
       if (Animation.ahead && animation.playing && this.#active(animation) && !animation.changed) {
-        each(animation, () => animation.prepare(now + every * refresh))
+        each(animation, () => animation.prepare(now + animation.every * refresh))
         animation.usual &&= !animation.resized
       }
       if (animation.usual) animation.costs.push(animation.took)

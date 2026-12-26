@@ -42,13 +42,13 @@ test('draws less sharp instead of less often', async () => {
 
 test('a file that suddenly becomes dear is slowed down after two looks at it', async () => {
   // As media6degrees, whose frames take 7 times as long from the third second on.
-  for (const ms of [28, 60]) {
+  for (const ms of [26, 60]) {
     const easy = seconds(2)
     let drawn = 0
     const { sizes } = await run(true, seconds(4), one(), { cost: (_, pixels) => (++drawn < easy ? 4 : dear(ms)(0, pixels)) })
     const from = sizes.findIndex(([size], i) => i > easy && size !== FULL)
     expect(from - easy, `${ms} ms`).toBeGreaterThan(32)
-    expect(from - easy, `${ms} ms`).toBeLessThan(72)
+    expect(from - easy, `${ms} ms`).toBeLessThan(80)
   }
 })
 

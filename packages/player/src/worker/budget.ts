@@ -46,10 +46,6 @@ const RELUCTANT = 4
 const SUSTAINED = 2
 /** `strain` of whoever has just taken a step back. If that was too early, it does not take long to say so. */
 const TRIED = 9
-/** A cost after one more frame. It falls slowly, and a single dear one does not count for much. */
-export const learn = (cost: number, took: number, refresh: number) =>
-  cost + (took > cost ? Math.min(took - cost, refresh / 3) * 0.1 : (took - cost) * 0.02)
-
 /** How many times it is made smaller and the rhythm at a level. `free`: refreshes that can go before it is less than 60 a second. */
 function step({ steps }: Paced, level: number, free: number): [less: number, every: number] {
   const n = level - free + 1
@@ -61,23 +57,22 @@ export function pace(animations: Paced[], refreshMs: number, spare = 0.25) {
   // 60 Hz is never measured exactly.
   const free = Math.max(1, Math.floor(17 / refreshMs))
   const before = animations.map((a) => {
-    const { level, every, costs } = a
     // Rises at once: a file can become ten times as dear from one frame to the next, and until that is noticed it
     // stutters. A few frames that are dearer than the others do not count. Falls slowly, or the rhythm would change with
     // every easy stretch.
-    const dear = costs.sort((a, b) => a - b)[Math.floor((costs.length * 2) / 3)]
-    if (dear !== undefined) a.cost = Math.max(dear, (a.cost + dear) / 2)
+    const dear = a.costs.sort((a, b) => a - b)[Math.floor((a.costs.length * 2) / 3)]!
+    if (dear >= 0) a.cost = Math.max(dear, (a.cost + dear) / 2)
     a.costs = []
-    return { level, every, less: step(a, level, free)[0] }
+    return { level: a.level, steps: step(a, a.level, free) }
   })
   /** What one frame should cost at another level. */
   const expect = (a: Paced, i: number) => {
     const was = before[i]!
     const [less, every] = step(a, a.level, free)
-    const by = CHEAPER ** (less - was.less)
+    const by = CHEAPER ** (less - was.steps[0])
     if (a.level >= was.level) return a.cost * by
     // What it costs to give up less only trying can tell, so this is on the low side.
-    return a.cost * (by > 1 ? (1 + by) / 2 : by) * (every < was.every ? LESS : 1)
+    return a.cost * (by > 1 ? (1 + by) / 2 : by) * (every < was.steps[1] ? LESS : 1)
   }
   let total: number
   for (const a of animations) a.level = 0
