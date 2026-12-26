@@ -241,7 +241,7 @@ priv fn background(mut w: Work, f: File, root: u32, wide: u32, high: u32) fails 
     let (dx, dy) = (w.b.math(prog.MUL, x, wide), w.b.math(prog.MUL, y, high))
     let (x0, y0) = (w.b.math(prog.SUB, w.zero, dx), w.b.math(prog.SUB, w.zero, dy))
     let path = box(mut w, x0, y0, wide, high, [w.zero, w.zero, w.zero, w.zero])
-    paints(mut w, f, root, [path, path, path])?
+    paints(mut w, f, root, [path, path, path])
 }
 
 priv fn shape(mut w: Work, f: File, s: u32) fails { Unfit } {
@@ -260,11 +260,11 @@ priv fn shape(mut w: Work, f: File, s: u32) fails { Unfit } {
         parts_of(mut w, f, s, k == 1, if k == 2 { NONE } else { s }, mut parts)?
         paths[k] = w.b.gather(parts)
     }
-    paints(mut w, f, s, paths)?
+    paints(mut w, f, s, paths)
 }
 
 /// Fills and lines of something. `paths`: its own, the same turned around as they should be, and that in the space of the artboard.
-priv fn paints(mut w: Work, f: File, s: u32, paths: [u32]) fails { Unfit } {
+priv fn paints(mut w: Work, f: File, s: u32, paths: [u32]) {
     let at = s - w.first
     let i = f.nodes[s].first
     while i != NONE {

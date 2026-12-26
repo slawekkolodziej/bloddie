@@ -1,0 +1,159 @@
+namespace rive
+
+/// A file on its way: only the types and numbers that a test names.
+priv struct Maker { out: Vec<u8> }
+
+priv fn Maker.new() -> Maker { Maker { out: ['R', 'I', 'V', 'E', 7, 0, 0, 0] } }
+@overflow(wrap)
+priv fn Maker.num(mut m: Maker, x: u32) {
+    let x = x
+    while x > 127 { m.out.push(((x & 127) | 128).to_u8()); x >>= 7 }
+    m.out.push(x.to_u8())
+}
+@overflow(wrap)
+priv fn Maker.word(mut m: Maker, x: u32) { for i in 0..4u32 { m.out.push(((x >> (i * 8)) & 255).to_u8()) } }
+/// An object with whole numbers, floats and colors.
+priv fn Maker.add(mut m: Maker, type: u32, whole: [(u32, u32)], floats: [(u32, f32)], colors: [(u32, u32)]) {
+    m.num(type)
+    for (key, x) in whole { m.num(key); m.num(x) }
+    for (key, x) in floats { m.num(key); m.word(x.to_bits()) }
+    for (key, x) in colors { m.num(key); m.word(x) }
+    m.num(0)
+}
+
+priv const RED: u32 = 0xFFFF_0000
+
+/// A board of 100 by 50 with a red square of 10 whose center goes from 20 to 60 within ten frames, and back up to `more` other things.
+priv fn moving(ease: u32) -> Maker {
+    let m = Maker.new()
+    m.add(23, [], [], [])
+    m.add(1, [], [(7, 100.0), (8, 50.0)], [])
+    m.add(3, [(5, 0)], [(13, 20.0), (14, 25.0)], [])
+    m.add(7, [(5, 1)], [(20, 10.0), (21, 10.0)], [])
+    m.add(20, [(5, 1)], [], [])
+    m.add(18, [(5, 3)], [], [(37, RED)])
+    m.add(31, [(56, 10), (57, 10), (59, 1)], [], [])
+    m.add(25, [(51, 1)], [], [])
+    m.add(26, [(53, 13)], [], [])
+    m.add(30, [(67, 0), (68, ease)], [(70, 20.0)], [])
+    m.add(30, [(67, 10)], [(70, 60.0)], [])
+    m
+}
+
+/// The pictures of a program at some frames of its first clip.
+priv fn shown(p: prog.Program, frame: f32) -> dlist.List {
+    let r = prog.Runner.new(p)
+    let list = dlist.List.new()
+    r.pose(p, 0, frame, 1.0)
+    r.run(p, geom.IDENTITY, 100, 50, mut list)
+    list
+}
+/// What all the fills of a picture cover.
+priv fn boxes(data: [u8], frame: f32) -> Vec<geom.Rect> {
+    let .Some(p) = move program(data) else { return [] }
+    let out: Vec<geom.Rect> = []
+    let list = shown(p, frame)
+    for op in list.ops.view_of() { if op is .Fill { bounds, .. } { out.push(bounds) } }
+    out
+}
+priv fn square(x: f32) -> Vec<geom.Rect> { [geom.Rect { x0: x - 5.0, y0: 20.0, x1: x + 5.0, y1: 30.0 }] }
+
+test "a shape is where its keys say" {
+    let m = moving(1)
+    assert boxes(m.out, 0.0) == square(20.0)
+    assert boxes(m.out, 5.0) == square(40.0)
+    assert boxes(m.out, 10.0) == square(60.0)
+}
+
+test "a key that holds stays until the next one" {
+    let m = moving(0)
+    assert boxes(m.out, 9.0) == square(20.0)
+    assert boxes(m.out, 10.0) == square(60.0)
+}
+
+test "what was painted last in the file is behind" {
+    let m = moving(1)
+    let n = Maker.new()
+    n.add(23, [], [], [])
+    n.add(1, [], [(7, 100.0), (8, 50.0)], [])
+    for x in [30.0f32, 70.0] {
+        let at = if x == 30.0 { 1u32 } else { 5 }
+        n.add(3, [(5, 0)], [(13, x), (14, 25.0)], [])
+        n.add(7, [(5, at)], [(20, 10.0), (21, 10.0)], [])
+        n.add(20, [(5, at)], [], [])
+        n.add(18, [(5, at + 2)], [], [(37, RED)])
+    }
+    n.add(31, [], [], [])
+    assert boxes(n.out, 0.0) == [square(70.0)[0], square(30.0)[0]]
+    assert boxes(m.out, 0.0).len() == 1
+}
+
+test "a type that nobody knows says so and does not get in the way" {
+    let m = moving(1)
+    let f = read(m.out)?
+    assert f.missing(0).is_empty()
+    let n = Maker.new()
+    n.add(23, [], [], [])
+    n.add(1, [], [(7, 100.0), (8, 50.0)], [])
+    n.add(134, [(5, 0)], [], [])
+    n.add(31, [], [], [])
+    let g = read(n.out)?
+    assert g.missing(0) == [134]
+    assert program(n.out) is .None
+}
+
+test "files of another kind and of another version are told apart" {
+    assert (try read(['P', 'K', 3, 4, 0, 0, 0, 0, 0, 0])) is .Err(.NotRive)
+    let m = moving(1)
+    m.out[4] = 8
+    assert (try read(m.out)) is .Err(.Newer)
+}
+
+test "parents that go around in circles are no parents" {
+    let n = Maker.new()
+    n.add(23, [], [], [])
+    n.add(1, [], [(7, 100.0), (8, 50.0)], [])
+    n.add(2, [(5, 2)], [(13, 20.0)], [])
+    n.add(2, [(5, 1)], [(13, 20.0)], [])
+    n.add(3, [(5, 1)], [], [])
+    n.add(31, [], [], [])
+    assert boxes(n.out, 0.0).is_empty()
+}
+
+test "the bytes of a program play as the program does" {
+    let m = moving(1)
+    let p = sure(move program(m.out))
+    let q = sure(move prog.load(prog.write(p)))
+    assert q.clips.len() == 1
+    for frame in [0.0f32, 3.0, 7.0] { assert prog.write(p) == prog.write(q) && same(shown(p, frame), shown(q, frame)) }
+}
+priv fn same(a: dlist.List, b: dlist.List) -> bool { a.ops == b.ops && a.path.pts == b.path.pts }
+priv fn sure(move p: Option<prog.Program>) -> prog.Program { match move p { .Some(p) => move p, .None => prog.Program.new() } }
+
+test "whatever is wrong with a file, it plays or it does not" (seed: u64) {
+    let m = moving(1)
+    let x = seed * 7919 + 1
+    for i in 8..m.out.len() {
+        for bad in [0u8, 1, 127, 128, 255, (x % 251).to_u8()] {
+            let data = m.out.clone()
+            data[i] = bad
+            assert boxes(data, 5.0).len() <= 1
+        }
+        assert boxes(m.out[0..i], 5.0).len() <= 1
+    }
+}
+
+test "whatever is wrong with a program, it plays or it does not" (seed: u64) {
+    let m = moving(1)
+    let p = sure(move program(m.out))
+    let good = prog.write(p)
+    let x = seed * 7919 + 1
+    for i in 0..good.len() {
+        for bad in [0u8, 1, 127, 128, 255, (x % 251).to_u8()] {
+            let data = good.clone()
+            data[i] = bad
+            if prog.load(data) is .Some(q) { let _ = shown(q, 5.0) }
+        }
+        assert prog.load(good[0..i]) is .None
+    }
+}

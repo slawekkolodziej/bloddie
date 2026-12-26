@@ -6,6 +6,7 @@ priv const USAGE: str = """
            rive_cli frames FILE BOARD CLIP COUNT OUT WIDTH HEIGHT
            rive_cli list FILE BOARD CLIP                the program
            rive_cli film FILE BOARD CLIP OUT            as the file that packages/tiny plays
+           rive_cli harm TIMES SEED FILE...             plays damaged ones
            rive_cli pack FILE BOARD CLIP OUT            the same as bytes
     """
 
@@ -56,6 +57,16 @@ priv fn run(argv: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Failure 
         for path in argv[1..] {
             let line = try { info(open(path)?) } catch { Failure { message } => "{\"error\":\"$message\"}" }
             say("$line\n")?
+        }
+        return
+    }
+    if command == "harm" && argv.len() > 3 {
+        let seed = number(argv[2])?.to_u64() + 1
+        for path in argv[3..] {
+            let data = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => fail Failure { message: "$path: cannot read" } }
+            say("$path ")?
+            let (read, loaded) = harm(data, number(argv[1])?, mut seed)
+            say("$read $loaded\n")?
         }
         return
     }

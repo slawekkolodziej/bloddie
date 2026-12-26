@@ -54,6 +54,7 @@ priv fn Writer.read(mut w: Writer, p: Program, r: u32, size: u32, float: bool) {
     if !w.name(r, size) { return }
     for i in 0..size { w.words.push(if float { short(p.regs[r + i]) } else { p.regs[r + i] }) }
 }
+@overflow(wrap)
 priv fn Writer.path(mut w: Writer, p: Program, i: u32, reads: bool) {
     if w.paths[i] != NONE { put(mut w.nums, w.path_count - w.paths[i]); return }
     put(mut w.nums, 0)
@@ -74,7 +75,7 @@ priv fn Writer.path(mut w: Writer, p: Program, i: u32, reads: bool) {
     put(mut w.nums, 0)
     let last: [i32; 2] = [0, 0]
     for q in cut(p.pool.pts, x.pts) {
-        let to = [(q.x / w.grid).round().to_i32(), (q.y / w.grid).round().to_i32()]
+        let to = [(q.x / w.grid).round().to_i32_sat(), (q.y / w.grid).round().to_i32_sat()]
         for k in 0..2u64 { put(mut w.pts, folded(to[k] - last[k])); last[k] = to[k] }
     }
 }
