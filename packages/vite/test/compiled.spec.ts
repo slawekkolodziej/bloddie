@@ -133,7 +133,7 @@ test('state machines and sound are not there without the engine, and asking for 
     page.on('pageerror', (error) => failed.push(error))
     await page.goto(url(player, 'fits'))
     await ready(page)
-    const moved = await page.evaluate(async () => {
+    await page.evaluate(async () => {
       const element = document.querySelector('bloddie-player')!
       const player = element.player!
       element.addEventListener('stateMachineStart', () => {})
@@ -145,11 +145,10 @@ test('state machines and sound are not there without the engine, and asking for 
       player.stateMachineStop()
       player.play()
       const frames = new Set<number>()
-      player.on('frame', (frame) => frames.add(frame))
-      await new Promise((done) => setTimeout(done, 400))
-      return frames.size
+      // It goes on playing.
+      await new Promise<void>((done) => player.on('frame', (frame) => frames.add(frame).size > 2 && done()))
     })
-    expect(moved).toBeGreaterThan(2)
+    await expect.poll(() => said.length).toBeGreaterThan(0)
     expect(said).toEqual([expect.stringMatching(/^This player has no state machines.*write render="engine"/)])
     expect(failed).toEqual([])
     page.off('console', hear)
