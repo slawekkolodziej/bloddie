@@ -32,6 +32,8 @@ export class Stage {
   #previous = 0
   /** Refreshes that went by, with those that were missed. */
   #ticks = 0
+  /** The one at which to look at what frames cost. */
+  #look = 32
   /** Milliseconds of work in the last callback, or infinite if it was the last for now. */
   #worked = Infinity
   /** How much of that comes before frames are shown. */
@@ -249,8 +251,9 @@ export class Stage {
     const late = this.#wakeups & 1 ? step : 1
     this.#ticks += step
     this.#previous = now
-    // About twice a second.
-    if (!(this.#wakeups & 31)) {
+    // About twice a second, also where most refreshes get no frame.
+    if (this.#ticks >= this.#look) {
+      this.#look = this.#ticks + 32
       pace([...this.#animations.values()].filter((a) => a.playing && this.#active(a)), refresh, Animation.ahead ? 0.1 : 0.25)
     }
     const due: Animation[] = []
@@ -281,13 +284,13 @@ export class Stage {
     }
     if (from - began > 0.1) this.#cost = learn(this.#cost, from - began, refresh)
     for (const animation of due) {
-      const { cost, every } = animation
+      const { every } = animation
       // While something changes it all the time, what was drawn ahead would never be shown.
       if (Animation.ahead && animation.playing && this.#active(animation) && !animation.changed) {
         each(animation, () => animation.prepare(now + every * refresh))
         animation.usual &&= !animation.resized
       }
-      if (animation.usual) animation.cost = learn(cost, animation.took, refresh)
+      if (animation.usual) animation.costs.push(animation.took)
     }
     this.#busy += this.#worked = from - began
     this.#wake()

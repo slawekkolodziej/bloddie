@@ -40,6 +40,28 @@ test('draws less sharp instead of less often', async () => {
   expect(late.filter((it, i) => it !== late[i - 1]).length / late.length).toBeGreaterThan(0.93)
 })
 
+test('a file that suddenly becomes dear is slowed down after two looks at it', async () => {
+  // As media6degrees, whose frames take 7 times as long from the third second on.
+  for (const ms of [28, 60]) {
+    const easy = seconds(2)
+    let drawn = 0
+    const { sizes } = await run(true, seconds(4), one(), { cost: (_, pixels) => (++drawn < easy ? 4 : dear(ms)(0, pixels)) })
+    const from = sizes.findIndex(([size], i) => i > easy && size !== FULL)
+    expect(from - easy, `${ms} ms`).toBeGreaterThan(32)
+    expect(from - easy, `${ms} ms`).toBeLessThan(72)
+  }
+})
+
+test('a larger canvas gets down to as few pixels as one of 2 megapixels, and is sharp when it stands still', async () => {
+  const large = 2880
+  const steps = at(new Map([[1, [add(1, moving(), { autoplay: true }, large)]]]), 1.8, (post) => post([Op.Command, 1, Cmd.Pause]))
+  const { sizes } = await run(true, seconds(2), steps, { cost: (_, pixels) => pixels / 1e5 })
+  const [side] = sizes[seconds(1.8) - 2]![0]!.split('x').map(Number) as [number]
+  expect(side ** 2).toBeLessThan(2_073_600 * 0.52)
+  expect(side ** 2).toBeGreaterThan(2_073_600 * 0.33)
+  expect(sizes.at(-1)).toEqual([`${large}x${large}`])
+})
+
 test('keeps all pixels where the device keeps up, for single dear frames, and where it is told to', async () => {
   let n = 0
   for (const [cost, options] of [[dear(12), {}], [() => (++n % 60 ? 5 : 30), {}], [dear(25), { adaptiveResolution: false }]] as const) {
@@ -63,14 +85,14 @@ test('gets all pixels back when the device can keep up again, and tries ever les
 })
 
 test('whatever stands still has all pixels: paused, at the end, and where nothing moves', async () => {
-  const paused = at(one(), 6, (post) => post([Op.Command, 1, Cmd.Pause]))
-  at(paused, 8, (post) => post([Op.Command, 1, Cmd.Play]))
-  const { sizes, last, events } = await run(true, seconds(9), paused, { cost: dear(25) })
-  expect(sizes[seconds(6) - 2]).toEqual(['140x140'])
-  expect(sizes[seconds(6) + 3]).toEqual([FULL])
-  expect(sizes[seconds(8) - 1]).toEqual([FULL])
+  const paused = at(one(), 3, (post) => post([Op.Command, 1, Cmd.Pause]))
+  at(paused, 4, (post) => post([Op.Command, 1, Cmd.Play]))
+  const { sizes, last, events } = await run(true, seconds(5), paused, { cost: dear(25) })
+  expect(sizes[seconds(3) - 2]).toEqual(['140x140'])
+  expect(sizes[seconds(3) + 3]).toEqual([FULL])
+  expect(sizes[seconds(4) - 1]).toEqual([FULL])
   // It is known already.
-  expect(sizes[seconds(8) + 15]).toEqual(['140x140'])
+  expect(sizes[seconds(4) + 15]).toEqual(['140x140'])
   expect(events.flat().filter((e) => e[1] === 'error')).toEqual([])
   expect(last[0]!.some(Boolean)).toBe(true)
 

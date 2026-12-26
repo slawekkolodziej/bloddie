@@ -96,7 +96,7 @@ player.on('error', (error) => showPlaceholder(error))
 | `offscreen` | `'pause'` | `'continue'` lets time pass without drawing, `'render'` keeps drawing |
 | `hiddenTab` | `'pause'` | or `'continue'` |
 | `reducedMotion` | `'respect'` | shows a still instead of autoplaying; or `'ignore'` |
-| `maxPixelRatio`, `maxPixels` | `2`, `2073600` | limits of the canvas resolution, which is what drawing costs |
+| `maxPixelRatio`, `maxPixels` | `2`, `8294400` | limits of the canvas resolution, which is what drawing costs |
 | `adaptiveResolution` | `true` | while the device cannot keep up otherwise, draws down to 0.7 of the pixels on each side before it draws fewer frames. Whatever stands still is sharp. `false` always draws all of them; as an attribute, `adaptive-resolution="false"` |
 | `stateMachine` | what the file says | the name of a [state machine](#state-machines) of a `.lottie` file, `true` for its first one, or `null` for none |
 | `openUrls` | `false` | whether a state machine may open web pages: `true`, or a list of hosts |

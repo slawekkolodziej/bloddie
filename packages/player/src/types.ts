@@ -53,7 +53,7 @@ export interface PlayerOptions {
   reducedMotion?: 'respect' | 'ignore'
   /** Upper bound for canvas pixels per CSS pixel. Default `2`. */
   maxPixelRatio?: number
-  /** Upper bound for the pixels of the canvas; a larger canvas is scaled up by CSS. Default `2_073_600`. */
+  /** Upper bound for the pixels of the canvas; a larger canvas is scaled up by CSS. Default `8_294_400`, which is 4K. */
   maxPixels?: number
   /**
    * Plays the sounds of the file, in step with the picture and only while it plays forwards and is seen. Browsers allow
