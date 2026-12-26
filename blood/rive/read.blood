@@ -263,6 +263,9 @@ priv fn is_silent(type: u32) -> bool {
 /// Names, parents and what only editors and applications want to know.
 priv fn is_harmless(key: u32) -> bool { key is 3 | 4 | 5 | 236 | 494 | 583 | 706 | 707 | 1148 }
 
+/// Those that are not known yet are among what is missing already.
+priv fn is_curve(n: Node) -> bool { n.class is .Ease | .ValueEase | .Elastic || n.type == 972 }
+
 /// Finds the children of every node and the slots of every track.
 priv fn connect(mut f: File) {
     let queue: Vec<u32> = []
@@ -292,13 +295,16 @@ priv fn connect(mut f: File) {
         let anims = f.boards[b].anims
         for a in anims.at..anims.at + anims.len {
             let tracks = f.anims[a].tracks
+            let lost: Set<u32> = Set.new()
             for t in tracks.at..tracks.at + tracks.len {
                 let x = f.tracks[t]
                 let last: f32 = 0.0
                 for k in x.keys.at..x.keys.at + x.keys.len {
                     last = geom.max(last, f.keys[k].t)
                     f.keys[k].t = last
-                    if f.keys[k].ease != NONE && f.keys[k].ease >= end { f.keys[k].ease = NONE }
+                    let e = f.keys[k].ease
+                    // Rive leaves an object where it is if any of its keys leads to something that is no curve.
+                    if e != NONE && (e >= end || !is_curve(f.nodes[e])) { let _ = lost.insert(x.node); f.keys[k].ease = NONE }
                 }
                 let (key, node) = (x.slot, x.node)
                 f.tracks[t].slot = NONE
@@ -306,6 +312,7 @@ priv fn connect(mut f: File) {
                 let class = f.nodes[node].class
                 if slot_of(class, key) is .Some(s) { f.tracks[t].slot = s.at } else if class != .Other && !is_harmless(key) { f.lacks.push((b.to_u32(), PROPERTY + key)) }
             }
+            for t in tracks.at..tracks.at + tracks.len { if lost.contains(f.tracks[t].node) { f.tracks[t].slot = NONE } }
         }
         let machines = f.boards[b].machines
         for m in machines.at..machines.at + machines.len {

@@ -103,7 +103,7 @@ priv fn slot_of(class: Class, key: u32) -> Option<Slot> {
     match (class, key) {
         (.Shape, 23) | (.Artboard, 23) => slot(BLEND, 3)
         (.Shape, 129) | (.Artboard, 129) => slot(DRAW_FLAGS, 0)
-        (.Artboard, 196) => slot(CLIPS, 0)
+        (.Artboard, 196) => slot(CLIPS, 1)
         (.Artboard, 7) => slot(BOARD_W, 0)
         (.Artboard, 8) => slot(BOARD_H, 0)
         (.Artboard, 11) => slot(BOARD_X, 0)
