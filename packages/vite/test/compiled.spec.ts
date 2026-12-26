@@ -351,6 +351,12 @@ Object.assign(HARD, {
   'something tiny that is made large is in its place': {
     layers: [shape({ p: { a: 0, k: [50, 50] }, s: { a: 1, k: [{ t: 0, s: [10000, 10000], i: { x: [0.8], y: [0.8] }, o: { x: [0.2], y: [0.2] } }, { t: 9, s: [20000, 20000] }] } }, [{ ty: 'gr', it: [{ ty: 'rc', p: { a: 0, k: [0.027, 0.018] }, s: { a: 0, k: [0.3, 0.3] }, r: { a: 0, k: 0 } }, { ty: 'fl', c: { a: 0, k: [1, 0, 0] }, o: { a: 0, k: 100 } }, { ty: 'tr', p: { a: 0, k: [0.012, -0.041] } }] }])],
   },
+  'effects of the module for rare ones are there, as far as they are blurs and copies': {
+    layers: [
+      shape({ p: { a: 1, k: [{ t: 0, s: [0, 0], i: { x: [0.8], y: [0.8] }, o: { x: [0.2], y: [0.2] } }, { t: 9, s: [40, 0] }] } }, [square(30, [1, 0, 0])], { ef: [{ ty: 5, mn: 'ADBE Echo', ef: [-0.06, 3, 1, 0.6, 5].map((k) => ({ v: { a: 0, k } })) }] }),
+      shape({}, [square(60, [0, 0, 1])], { ef: [{ ty: 5, mn: 'ADBE Box Blur2', ef: [6, 2, 1, 0].map((k) => ({ v: { a: 0, k } })) }] }),
+    ],
+  },
   'a wide line that goes a little over the start of its path is round there': {
     layers: [
       shape({}, [
