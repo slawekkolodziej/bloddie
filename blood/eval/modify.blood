@@ -78,7 +78,7 @@ priv fn combine(mut ev: Evaluator, op: geom.MergeOp, first: u64) {
         place_item(mut ev, first)
         std.mem.swap(mut ev.dst, mut ev.next)
     }
-    store(mut ev.memo, key, ev.dst)
+    store(mut ev.memo, ev.work.room, key, ev.dst)
 }
 
 /// Writes items `i` and `k` combined to `ev.dst`.

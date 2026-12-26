@@ -51,15 +51,15 @@ priv fn recall(mut m: Memo, mut room: u64, key: u64, mut out: geom.Path) -> bool
     if e.key != key { return false }
     out.clear()
     append_run(mut room, mut out, m.old.paths, e.path, geom.IDENTITY)
-    if room > 0 { store(mut m, key, out) }
+    store(mut m, room, key, out)
     true
 }
 
 /// Offers a freshly computed outline.
-priv fn learn(mut m: Memo, key: u64, p: geom.Path) {
+priv fn learn(mut m: Memo, room: u64, key: u64, p: geom.Path) {
     let i = key & (SLOTS - 1)
     if m.met[i] == key {
-        store(mut m, key, p)
+        store(mut m, room, key, p)
         return
     }
     // Outlines that share a slot would push each other out for ever if each took it every time.
@@ -67,9 +67,10 @@ priv fn learn(mut m: Memo, key: u64, p: geom.Path) {
     if m.met[i] == 0 || m.dice & 1 == 0 { m.met[i] = key }
 }
 
-priv fn store(mut m: Memo, key: u64, p: geom.Path) {
+/// Without any `room` left the outline may be only a part of it.
+priv fn store(mut m: Memo, room: u64, key: u64, p: geom.Path) {
     // One giant outline must not push out everything else.
-    if p.pts.len() > MAX_POINTS / 4 { return }
+    if room == 0 || p.pts.len() > MAX_POINTS / 4 { return }
     if m.young.count >= MAX_ENTRIES || m.young.paths.pts.len() + p.pts.len() > MAX_POINTS {
         std.mem.swap(mut m.young, mut m.old)
         m.young.paths.clear()

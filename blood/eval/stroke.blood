@@ -106,7 +106,7 @@ priv fn outline_of(mut ev: Evaluator, pen: geom.Pen, offset: f32, tol: f32) {
         std.mem.swap(mut ev.src, mut ev.dst)
     }
     geom.stroke(ev.src, pen, tol, mut ev.work, mut ev.dst)
-    if ev.work.room > 0 { learn(mut ev.memo, key, ev.dst) }
+    learn(mut ev.memo, ev.work.room, key, ev.dst)
 }
 
 /// The tolerance for paths drawn `stretch` times larger, in powers of two: a layer that zooms
