@@ -35,7 +35,8 @@ function listen(page: Page) {
 }
 
 for (const name of Object.keys(frameworks)) {
-  for (const [which, { becomes }] of Object.entries(cases)) {
+  for (const [which, { becomes, controlled }] of Object.entries(cases)) {
+    const still = becomes === 'css' && !controlled
     for (const from of ['scripts', 'server']) {
       test(`${name}, ${which}, from ${from}: plays, changes, and leaves nothing behind`, async ({ page }) => {
         const { wrong, wasm } = listen(page)
@@ -48,12 +49,13 @@ for (const name of Object.keys(frameworks)) {
         await hero.click()
         expect(await heard(page, 'click')).toEqual([1])
 
-        if (becomes === 'css') {
-          expect(wasm()).toEqual([])
+        if (becomes === 'css') expect(wasm()).toEqual([])
+        if (still) {
           expect(await page.evaluate(() => !!customElements.get('bloddie-player'))).toBe(false)
         } else {
           await expect.poll(() => heard(page, 'ready')).toEqual([200])
-          if (which !== 'url') await expect(page.locator('#hero>img')).toHaveCSS('visibility', 'hidden')
+          if (controlled) await expect(page.locator('#hero>img')).not.toBeVisible()
+          else if (which !== 'url') await expect(page.locator('#hero>img')).toHaveCSS('visibility', 'hidden')
         }
         const files = readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter((file) => file.endsWith('.wasm'))
         expect(files.some((file) => readFileSync(folder + file).equals(engine))).toBe(becomes === 'engine')
@@ -83,10 +85,11 @@ for (const name of Object.keys(frameworks)) {
         expect(await page.evaluate(() => (window as unknown as Window).changes)).toEqual([])
 
         // Other options reach the player that is there.
-        await set(page, { speed: 4, segment: [0, 30], align: [0, 1], frameRate: 'file' })
-        if (becomes === 'css') await expect.poll(() => page.locator('#hero>div>div>div').getAttribute('style')).toContain('--x:0;--y:1')
+        const next = controlled ? { speed: 4, align: [0, 1] } : { speed: 4, segment: [0, 30], align: [0, 1], frameRate: 'file' }
+        await set(page, next)
+        if (still) await expect.poll(() => page.locator('#hero>div>div>div').getAttribute('style')).toContain('--x:0;--y:1')
         else {
-          await expect.poll(() => page.evaluate(() => Object.assign({}, ...(window as unknown as Window).changes))).toEqual({ speed: 4, segment: [0, 30], align: [0, 1], frameRate: 'file' })
+          await expect.poll(() => page.evaluate(() => Object.assign({}, ...(window as unknown as Window).changes))).toEqual(next)
           expect(await same()).toBe(true)
           await expect.poll(() => heard(page, 'loop').then((all) => all.length)).toBeGreaterThan(1)
           expect(await heard(page, 'frame')).toEqual([])
@@ -112,7 +115,7 @@ for (const name of Object.keys(frameworks)) {
         await set(page, { name: 'second', segment: undefined, loop: true })
         await expect.poll(() => kinds(page)).toEqual([['hero', becomes]])
         expect(await page.evaluate(() => (window as unknown as Window).before.isConnected || !!(window as unknown as Window).before.player)).toBe(false)
-        if (becomes !== 'css') await expect.poll(() => heard(page, 'ready').then((all) => all.at(-1))).toBe(400)
+        if (!still) await expect.poll(() => heard(page, 'ready').then((all) => all.at(-1))).toBe(400)
         const loaded = () => page.evaluate(async () => (await (window as unknown as Window).stats()).loaded)
         if (becomes === 'engine') await expect.poll(loaded).toBe(1)
 
@@ -132,14 +135,14 @@ for (const name of Object.keys(frameworks)) {
       await plain.goto(url)
       const before = await box(plain)
       expect(before[0]).toMatchObject({ width: 200, height: 200 })
-      expect(await plain.locator(which === 'css' ? '#hero>div>div' : which === 'url' ? '#hero>svg' : '#hero>img[data-still]').count()).toBe(1)
+      expect(await plain.locator(still ? '#hero>div>div' : which === 'url' ? '#hero>svg' : '#hero>img[data-still]').count()).toBe(1)
       await context.close()
       await page.goto(url)
       await expect.poll(() => kinds(page)).toEqual([['hero', becomes]])
       expect(await box(page)).toEqual(before)
     })
 
-    if (becomes === 'css') {
+    if (still) {
       test(`${name}: CSS without autoplay stands still, until it has it`, async ({ page }) => {
         await page.goto(made(`${name} css server`).url)
         const moves = () => page.evaluate(() => [...new Set(document.querySelector('bloddie-player')!.getAnimations({ subtree: true }).filter((it) => (it as CSSAnimation).animationName !== 'bloddie-seen').map((it) => it.playState))])
@@ -191,6 +194,7 @@ for (const name of Object.keys(frameworks)) {
     })
 
     test(`${name}, ${which}: a file that failed before the framework comes is told then, once`, async ({ page }) => {
+      test.skip(!!controlled, 'its script brings all there is')
       await page.route(/(line|slide)[^/]*\.(json|bin|rivb)$/, (route) => route.fulfill({ status: 404 }))
       await early(page)
       await expect.poll(() => others(page)).toEqual(['error'])

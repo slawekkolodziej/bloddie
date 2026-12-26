@@ -1,5 +1,5 @@
 /** Builds each app twice: for a server that writes the page, with all warnings of the framework, and as a page that only has scripts. */
-import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { build, type InlineConfig } from 'vite'
 import { serve } from '../../core/test/serve.ts'
@@ -20,6 +20,7 @@ export function write(root: string, all: Record<string, string>) {
   mkdirSync(`${root}public`, { recursive: true })
   for (const [name, text] of Object.entries(all)) writeFileSync(root + name, text)
   for (const [name, from] of [['line', 'check'], ['orbit', 'orbit']]) for (const folder of ['', 'public/']) cpSync(new URL(`${from}.json`, files), `${root}${folder}${name}.json`)
+  writeFileSync(`${root}small.json`, JSON.stringify({ ...JSON.parse(readFileSync(new URL('orbit.json', files), 'utf8')), w: 200, h: 200 }))
   writeFileSync(`${root}slide.riv`, slide())
   writeFileSync(`${root}wide.riv`, slide(400))
 }
