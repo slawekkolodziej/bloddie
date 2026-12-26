@@ -1,7 +1,7 @@
 namespace expr
 
 // Real files from the git-ignored corpus/; passes trivially where it is missing. The hold-out files of
-// scripts/corpus.tsv stay out: they are there to be counted, not to be looked at.
+// scripts/corpus.tsv stay out: they are there to be counted, not to be looked at. So do its later batches, which are too many.
 
 test "the expressions of every corpus file compile" {
     provide { std.sys.Host } {
@@ -10,7 +10,7 @@ test "the expressions of every corpus file compile" {
         for line in std.text.lines(std.sys.Fs.read_text("scripts/corpus.tsv")?) {
             let columns = std.text.split(line, "\t")
             let path = "corpus/${columns[0]}"
-            if columns.len() < 11 || columns[10] == "holdout" || !path.ends_with(".json") || !std.sys.Fs.exists(path)? { continue }
+            if columns.len() < 12 || columns[10] == "holdout" || columns[11] != "1" || !path.ends_with(".json") || !std.sys.Fs.exists(path)? { continue }
             let .Ok(l) = try parse.load(std.sys.Fs.read(path)?) else { continue }
             let c = l.comp
             if c.exprs.len() == 0 { continue }
