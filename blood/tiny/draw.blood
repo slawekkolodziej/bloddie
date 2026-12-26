@@ -69,7 +69,7 @@ priv fn points(a: [u32], b: [u32], x: f32, m: geom.Mat, mut to: Vec<geom.Vec2>) 
     to.reserve(n)
     for i in 0..n {
         let at = geom.vec2(whole(a[i * 2]), whole(a[i * 2 + 1]))
-        if x > 0.0 { at = at.lerp(geom.vec2(whole(b[i * 2]), whole(b[i * 2 + 1])), x) }
+        if x != 0.0 { at = at.lerp(geom.vec2(whole(b[i * 2]), whole(b[i * 2 + 1])), x) }
         to.push(m.apply(at))
     }
 }
@@ -109,7 +109,9 @@ priv fn trace(mut p: Player, id: u32, flags: u32, tol: f32) {
         // It may begin where the next of several contours does.
         if n < all.x * 1e-5 || (!wraps && n < all.x - slack && all.y < all.x - slack && all.y - begin < geom.min(dot, n * 0.5)) { none = true }
         offset = -begin
-        if n < all.x - slack { p.dash.push(n); p.dash.push(if wraps { all.x - n } else { 1e5 }) }
+        let first = if wraps { begin - all.x } else { begin }
+        // Around all of a closed path there are no ends.
+        if n < all.x - slack && !(first <= slack && first + n >= all.y - slack) { p.dash.push(n); p.dash.push(if wraps { all.x - n } else { 1e5 }) }
     }
     if flags & 64 != 0 {
         offset = one(mut p)

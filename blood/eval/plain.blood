@@ -246,7 +246,8 @@ priv fn plan_cuts(mut ev: Evaluator, w: Trim, each: bool, first: u64) {
     let before: f32 = 0.0
     for i in first..ev.items.len() {
         let scale = ev.items[i].mat.mean_scale()
-        if !(scale > 1e-6) { continue }
+        // As the engine: a path that is flat here is trimmed all the same if it is on its own.
+        if !each && !(scale > 1e-6) { continue }
         ev.items[i].cut = ev.cuts.len().to_u32()
         ev.cuts.push(if each { Cut { window: w, before: 0.0, total: 0.0 } } else { Cut { window: w, before: before / scale, total: total / scale } })
         load_item(mut ev, i)
