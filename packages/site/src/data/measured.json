@@ -47,17 +47,15 @@
   },
   "looks": {
     "date": "2026-12-26",
-    "commit": "251cf5d",
+    "commit": "f32bee3",
     "files": 80,
     "same": {
-      "engine": 79,
+      "engine": 80,
       "lottie-svg": 78,
       "lottie-canvas": 76,
       "skottie": 72
     },
-    "wrong": [
-      "lottiefiles/shape-style/gradient-linear-midpoint.json"
-    ],
+    "wrong": [],
     "alone": []
   }
 }
