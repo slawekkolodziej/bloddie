@@ -8,7 +8,12 @@ const corpus = new URL('../../../corpus/', import.meta.url)
 const FRAMES = 7
 const SIDE = 160
 
-const corpusFiles = () => readdirSync(corpus, { recursive: true, encoding: 'utf8' }).filter((name) => /\.(json|lottie)$/.test(name))
+/** Without what came to the list after its first batch, which is too much for tests that run all the time, and without caches. */
+function corpusFiles() {
+  const rows = readFileSync(new URL('../../../scripts/corpus.tsv', import.meta.url), 'utf8').split('\n').slice(1).map((row) => row.split('\t'))
+  const later = new Set(rows.filter((columns) => columns.length > 11 && columns[11] !== '1').map(([path]) => path))
+  return readdirSync(corpus, { recursive: true, encoding: 'utf8' }).filter((name) => /\.(json|lottie)$/.test(name) && !name.startsWith('.') && !later.has(name))
+}
 const compile = (name: string) => new WebAssembly.Module(readFileSync(new URL(`../dist/${name}.wasm`, import.meta.url)))
 
 function split(core: WebAssembly.Module, parts: Record<Part, WebAssembly.Module>, added: Part[]) {

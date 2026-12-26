@@ -166,10 +166,10 @@ priv fn cut_node(move clip: Round, move moves: Vec<geom.Mat>, how: Mix, move fad
 
 /// The largest of them, whose edges are the finest.
 priv fn largest(shapes: Vec<Sign>) -> u64 {
-    let (at, most) = (0u64, -1.0f32)
+    let (at, most) = (0u64, NOTHING_YET)
     for i in 0..shapes.len() {
         let size = spread_of(shapes[i])
-        if size > most * 1.001 + 0.5 { at = i; most = size }
+        if is_larger(size, most) { at = i; most = size }
     }
     at
 }
@@ -234,7 +234,7 @@ priv fn why(shots: Vec<Shot>, runs: Vec<Run>) -> str {
 
 /// `runs` as one sheet. Fails without a reason if it is not one thing.
 priv fn piece(shots: Vec<Shot>, runs: Vec<Run>, groups: Vec<f32>, alone: bool) -> Sheet fails { Unfit } {
-    let (shot, most) = (0u64, -1.0f32)
+    let (shot, most) = (0u64, NOTHING_YET)
     let hash: u64 = 0
     let blend: dlist.Blend = .Normal
     for i in 0..shots.len() {
@@ -249,8 +249,7 @@ priv fn piece(shots: Vec<Shot>, runs: Vec<Run>, groups: Vec<f32>, alone: bool) -
         }
         if hash == 0 { hash = s.hash } else if hash != s.hash { fail Unfit { reason: "" } }
         let size = spread_of(s)
-        // A bit larger is not worth being another one.
-        if size > most * 1.001 + 0.5 { shot = i; most = size }
+        if is_larger(size, most) { shot = i; most = size }
     }
     piece_from(shots, runs, groups, shot, Mix { blend: if alone { .Normal } else { blend }, alone })?
 }

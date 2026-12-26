@@ -8,14 +8,14 @@ pub const MOST_PARTS: u64 = 6000
 priv struct Out { links: Vec<Link>, made: Map<u64, u32>, paths: Vec<Shape>, known: Map<u64, Vec<u32>>, nodes: u64 }
 
 /// Where a run is: from there to the picture, at each moment.
-priv struct Here { maps: Vec<geom.Mat>, outer: u64, chain: u64 }
+priv struct Here { maps: Vec<geom.Mat>, outer: u64, chain: u64, spread: bool }
 
 pub fn compile(comp: model.Comp, move s: Stage, last: f32) -> Scene fails { Unfit } {
     if s.reel.at.is_empty() { fail Unfit { reason: "it does not move" } }
     let first = s.reel.at[0]
     s.settle(comp)
     let out = Out { links: [], made: Map.new(), paths: [], known: Map.new(), nodes: 0 }
-    let nodes = build(s, mut out, s.reel.roots, Here { maps: Vec.filled<geom.Mat>(s.reel.at.len(), geom.IDENTITY), outer: 0, chain: 1 }, 0)?
+    let nodes = build(s, mut out, s.reel.roots, Here { maps: Vec.filled<geom.Mat>(s.reel.at.len(), geom.IDENTITY), outer: 0, chain: 1, spread: false }, 0)?
     let Out { links, paths, .. } = move out
     Scene { width: comp.width, height: comp.height, fps: comp.fps, first, last, links: move links, paths: move paths, nodes: move nodes }
 }
@@ -62,6 +62,9 @@ priv fn build(s: Stage, mut out: Out, things: [u32], here: Here, depth: u32) -> 
         let made = one(s, mut out, part, here, depth)?
         if made.is_empty() { continue }
         let at = shown(s, things, part)
+        // What comes just before the end is what stays there, so not later than anybody looks.
+        let end = (s.reel.at[s.reel.at.len() - 1] * TICKS).floor() / TICKS
+        for i in 0..at.len() { if at[i] < 1e8 { at[i] = geom.min(at[i], end) } }
         if at.is_empty() { for n in move made { put(mut nodes, move n) } } else { nodes.push(.Show { at, inside: move made }) }
     }
     nodes

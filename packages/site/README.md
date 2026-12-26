@@ -23,6 +23,14 @@ Build the player and the plugins first: `pnpm build && pnpm build:plugins` in th
 - `src/pages/try.astro` plays files of visitors, so it is the one with the full engine. Nothing is uploaded.
 - `src/pages/inside.astro` is what happens to who holds the drop in the name. The page loads it into a frame only then, since a page has one kind of player.
 
+## The words
+
+Short sentences that somebody understands who has never heard of Bloddie, with capitals where they belong. Labels, tabs, tables and lists are not sentences and stay small. A joke may come after the fact, not instead of it. Each picture means one thing everywhere:
+
+- *pulse*: an animation that moves, so frames per second.
+- *flow*: the main thread. A heavy script *clogs* it.
+- *medicine* and *placebo*: Bloddie and lottie-web in the trial. The drawings in the dish are *germs*.
+
 ## The trial
 
 The dish can play its drawings with lottie-web instead, and a button clogs the main thread for two seconds. The page counts both alike, in
@@ -44,6 +52,7 @@ Any host for static files does. `scripts/serve.ts` is an example with all of thi
 
 - Compress HTML, JS, SVG, WebAssembly and `.bin` files, with Brotli if possible. Fonts and `.lottie` are compressed already.
 - `_astro/*` has a hash in every name: `cache-control: public, max-age=31536000, immutable`. All other files: `public, max-age=300`.
+- Leave the old `_astro/*` there for some days when you put up a new version. A page that is open loads parts of the player only when a file needs them.
 - `content-type: application/wasm` for `.wasm`, or browsers compile it later than they could.
 - These headers. The inline scripts and styles are why there is `'unsafe-inline'`; the page takes no input from anybody that it would show.
 

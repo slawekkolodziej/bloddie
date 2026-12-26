@@ -65,7 +65,7 @@ test('holding the drop leads inside, where everybody can be poked and heard, and
   // It takes two seconds, and more where the processor has to draw all of the window.
   await expect(page.locator('iframe')).toHaveCount(0, { timeout: 20_000 })
   await expect(page.locator('[inert]')).toHaveCount(0)
-  await expect(page.locator('.egg')).toContainText('you have been inside')
+  await expect(page.locator('.egg')).toContainText('You have been inside')
 })
 
 test('the drop leaves from where it is in the name, however fast it arrives', async ({ page }) => {
@@ -98,7 +98,7 @@ test('letting go early changes nothing', async ({ page }) => {
   await page.mouse.up()
   await expect(page.locator('iframe')).toHaveCount(0)
   await expect(page.locator('html')).not.toHaveClass(/holding/)
-  await expect(page.locator('.egg')).toContainText('does not like to be held')
+  await expect(page.locator('.egg')).toContainText('Do not hold the drop')
 })
 
 test('it works with the keyboard alone', async ({ page }) => {

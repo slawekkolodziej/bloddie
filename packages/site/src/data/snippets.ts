@@ -6,7 +6,7 @@
 export const how = {
   html: {
     name: 'html',
-    say: 'an element and one line of script. the full engine comes when the first animation is near.',
+    say: 'One element and one line of script. The full engine loads when an animation is about to be visible.',
     code: `<script type="module">
   import 'bloddie/element'
 </script>
@@ -16,7 +16,7 @@ export const how = {
   },
   vite: {
     name: 'vite',
-    say: 'a plugin, and no script at all. it turns each file into the smallest thing that looks the same.',
+    say: 'A plugin, and no script to add. It turns each file into the smallest version that looks the same.',
     code: `// vite.config.js
 import bloddie from 'bloddie/vite'
 export default { plugins: [bloddie()] }
@@ -26,7 +26,7 @@ export default { plugins: [bloddie()] }
   },
   rsbuild: {
     name: 'rsbuild',
-    say: 'does what the one for vite does.',
+    say: 'The same plugin, for Rsbuild.',
     code: `// rsbuild.config.js
 import { BloddiePlugin } from 'bloddie/rsbuild'
 export default { tools: { rspack: { plugins: [new BloddiePlugin()] } } }
@@ -36,7 +36,7 @@ export default { tools: { rspack: { plugins: [new BloddiePlugin()] } } }
   },
   rspack: {
     name: 'rspack',
-    say: 'the same again. it works in webpack 5, too.',
+    say: 'The same plugin, for Rspack. It works in webpack 5, too.',
     code: `// rspack.config.js
 import { BloddiePlugin } from 'bloddie/rspack'
 export default { plugins: [new BloddiePlugin()] }
@@ -46,7 +46,7 @@ export default { plugins: [new BloddiePlugin()] }
   },
   astro: {
     name: 'astro',
-    say: 'works like an image. this page is made with it.',
+    say: 'Works like an image. This page is made with it.',
     code: `---
 import Bloddie from 'bloddie/astro/Bloddie.astro'
 import hero from './hero.json?bloddie'
@@ -55,7 +55,7 @@ import hero from './hero.json?bloddie'
   },
   react: {
     name: 'react',
-    say: '18 and 19, server components too. the import brings the player that the file needs.',
+    say: '18 and 19, server components too. The import brings the player that the file needs.',
     code: `import { Bloddie } from 'bloddie/react'
 import hero from './hero.json?bloddie&render=raster'
 
@@ -85,7 +85,7 @@ import hero from './hero.json?bloddie&render=raster'
   },
   js: {
     name: 'just js',
-    say: 'a canvas, and options you can change while it plays.',
+    say: 'A canvas, and options you can change while it plays.',
     code: `import { Player } from 'bloddie'
 
 const player = new Player(canvas, { src: 'hello.lottie', autoplay: true })

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto"
 import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { basename, dirname, join, sep } from "node:path"
 import { features } from "./features.ts"
-import { CORPUS, ROOT } from "./paths.ts"
+import { CORPUS, isFile, ROOT } from "./paths.ts"
 import { isPacked, parseJson, unpack } from "./unpack.ts"
 
 /** Longest side of a comparison render, in pixels. */
@@ -85,7 +85,7 @@ export function externalImages(path: string, lottie: Lottie): ExternalImage[] {
 export function findImage(path: string, source: string): { path: string; file?: string } {
   const relative = join(dirname(path), source)
   const file = join(CORPUS, relative)
-  return { path: relative, file: file.startsWith(CORPUS + sep) && existsSync(file) ? file : undefined }
+  return { path: relative, file: file.startsWith(CORPUS + sep) && isFile(file) ? file : undefined }
 }
 
 /** A row of scripts/corpus.tsv: a file found in use, or from another player's tests. */
@@ -96,6 +96,8 @@ interface Row {
   category: string
   pick: string
   holdout: string
+  /** When it came to the list: 1 for the first files. */
+  batch: string
 }
 
 export interface Selection {
@@ -106,6 +108,7 @@ export interface Selection {
   kind?: string
   category?: string
   pick?: string
+  batch?: string
 }
 
 export interface Corpus {
@@ -135,7 +138,7 @@ export function listCorpus(selection: Selection = { scope: "usual" }): Corpus {
 }
 
 const folderOf = (r: Row) => (r.kind === "suite" ? "suites" : `real/${r.category}`)
-const narrowed = ({ kind, category, pick }: Selection) => Boolean(kind || category || pick)
+const narrowed = ({ kind, category, pick, batch }: Selection) => Boolean(kind || category || pick || batch)
 
 function readRows(): Row[] {
   const [head, ...lines] = readFileSync(join(ROOT, "scripts/corpus.tsv"), "utf8").trimEnd().split("\n")
@@ -145,19 +148,23 @@ function readRows(): Row[] {
     .filter((r) => r.kind !== "image")
 }
 
-function selectRows(rows: Row[], { scope, kind, category, pick, filter }: Selection): Row[] {
+function selectRows(rows: Row[], { scope, kind, category, pick, batch, filter }: Selection): Row[] {
   const open = rows.filter((r) => Boolean(r.holdout) === (scope === "holdout"))
   // Asking for a kind, a category or a path in there means all of it, not what the subset has of it.
-  const subset = scope === "quick" || (scope === "usual" && !narrowed({ scope, kind, category, pick }) && !/^(real|suites)\//.test(filter ?? ""))
+  const subset = scope === "quick" || (scope === "usual" && !narrowed({ scope, kind, category, pick, batch }) && !/^(real|suites)\//.test(filter ?? ""))
   return (subset ? quickRows(open) : open)
-    .filter((r) => (!kind || r.kind === kind) && (!category || r.category === category) && (!pick || r.pick === pick))
+    .filter((r) => (!kind || r.kind === kind) && (!category || r.category === category) && (!pick || r.pick === pick) && (!batch || r.batch === batch))
     .sort((a, b) => (a.path < b.path ? -1 : 1))
 }
 
-/** Lowest hashes first: arbitrary, but the same everywhere, and a row more or less changes at most one file. */
+/**
+ * Lowest hashes first: arbitrary, but the same everywhere, and a row more or less changes at most one file.
+ * Only from the first batch, so the everyday runs and their baseline stay what they were when the list grows.
+ */
 function quickRows(rows: Row[]): Row[] {
   const taken: Record<string, number> = {}
   return rows
+    .filter((r) => r.batch === "1")
     .toSorted((a, b) => (a.sha256 < b.sha256 ? -1 : 1))
     .filter(({ category }) => (taken[category] = (taken[category] ?? 0) + 1) <= (QUICK[category] ?? QUICK_OTHERS))
 }

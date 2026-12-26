@@ -47,7 +47,7 @@ export function hold(mark: HTMLElement & { player?: { pause(): void; seek(frame:
         root.classList.remove('holding')
         for (const other of document.body.children) (other as HTMLElement).inert = other !== frame
         frame!.focus()
-        for (const hint of document.querySelectorAll('.egg')) hint.textContent = 'you have been inside. we do not talk about it.'
+        for (const hint of document.querySelectorAll('.egg')) hint.textContent = 'You have been inside. We do not talk about it.'
       } else close()
     },
   }
