@@ -184,8 +184,8 @@ rhesus.onclick = () => {
     const card = drop.closest('li')!
     card.querySelector('sup')!.textContent = sign
     const line = card.querySelector<HTMLElement>('.attributes')!
-    line.dataset.positive ??= line.textContent!
-    line.querySelector('code')!.textContent = line.dataset[sign === '+' ? 'positive' : 'negative']!
+    line.dataset.plain ??= line.textContent!
+    line.querySelector('code')!.textContent = line.dataset[negative ? 'room' : 'plain']!
   }
 }
 

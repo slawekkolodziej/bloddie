@@ -164,13 +164,16 @@ test('rhesus negative plays backwards, and blood type O waits to be asked', asyn
   expect(steps.filter((step) => step < 0).length).toBeGreaterThan(5)
 })
 
-test('rhesus moves nothing out of its place', async ({ page, browserName }) => {
+test('neither rhesus nor the result of the trial moves what is below', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'the same layout everywhere')
   await page.goto('/')
-  for (const width of [320, 402, 700, 861, 1024, 1440, 2560]) {
+  for (const width of [320, 402, 700, 848, 861, 1024, 1200, 1440, 2560]) {
     await page.setViewportSize({ width, height: 900 })
     const places = () => page.evaluate(() => [...document.querySelectorAll('#bank *, #rhesus, #plays')].map((it) => Math.round(it.getBoundingClientRect().top + scrollY)))
     const before = await places()
+    await page.locator('#clogged').evaluate((it) => { it.dataset.was = it.textContent!; it.textContent = 'The main thread was clogged for 2.0 s. In that time, Bloddie drew 147 frames. Now try the placebo.' })
+    expect(await places(), `${width} px`).toEqual(before)
+    await page.locator('#clogged').evaluate((it) => { it.textContent = it.dataset.was! })
     for (const _ of ['negative', 'positive']) { await page.locator('#rhesus').click(); expect(await places(), `${width} px`).toEqual(before) }
   }
 })

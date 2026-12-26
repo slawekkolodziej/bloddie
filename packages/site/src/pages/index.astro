@@ -102,7 +102,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
             <button type="button" aria-pressed="false" value="placebo"><b>placebo</b> {control}</button>
           </div>
           <p class="actions"><button type="button" class="push" id="clog">clog the main thread</button><span class="clock" aria-hidden="true">main thread clock: <b id="alive">0.0</b> s</span></p>
-          <p id="clogged" role="status">Press the button to start.</p>
+          <p class="room" data-room="The main thread was clogged for 2.0 s. In that time, Bloddie drew 120 frames. Now try the placebo."><span id="clogged" role="status">Press the button to start.</span></p>
           <table class="list">
             <thead><tr><th scope="col">player</th><th scope="col">before</th><th scope="col">clogged</th><th scope="col">longest freeze</th></tr></thead>
             <tbody>
@@ -238,7 +238,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
             <h3>{type}<sup>+</sup></h3>
             <button type="button" aria-label={`play type ${type}`}><Bloddie src={hop} data-name={type === 'A' ? 'hop' : undefined} class="type" autoplay={autoplay} loop={loop} bounce={bounce} still={56} aria-hidden="true" width={320} height={200} /></button>
             <p>{say}</p>
-            <p class="attributes" data-negative={[...attributes, 'direction="-1"'].join(' ')}><code>{attributes.join(' ') || 'no attributes'}</code></p>
+            <p class="attributes room" data-room={[...attributes, 'direction="-1"'].join(' ')}><code>{attributes.join(' ') || 'no attributes'}</code></p>
           </li>
         ))}
       </ul>
@@ -246,8 +246,8 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
 
     <section aria-labelledby="plays">
       <div class="about">
-        <h2 id="plays">accepted donations</h2>
-        <p>Bloddie plays most of what After Effects can export to Lottie. Rare features are downloaded only when a file needs them.</p>
+        <h2 id="plays">compatibility</h2>
+        <p>Bloddie plays most of what After Effects can export to Lottie. Rare features load by themselves, and only when an animation needs them.</p>
         <Bloddie src={bat} data-name="bat" autoplay loop role="img" aria-label="A bat sleeps upside down. Sometimes it opens one eye." class="bat" width={260} height={260} />
       </div>
       <div class="plays">
