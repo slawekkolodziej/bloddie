@@ -232,8 +232,9 @@ for (const [name, { file, app, client }] of Object.entries(frameworks)) {
 }
 
 test('an event between listening and mounting is told once, and mounting again tells nothing', () => {
-  const scope = globalThis as { customElements?: unknown }
+  const scope = globalThis as { customElements?: unknown; document?: unknown }
   scope.customElements = { get: () => true }
+  scope.document = { readyState: 'complete' }
   try {
     const past = new Map<string, unknown>()
     const element = Object.assign(new EventTarget(), { past, hasAttribute: () => false })
@@ -249,5 +250,6 @@ test('an event between listening and mounting is told once, and mounting again t
     expect(said).toEqual([['error', 2], ['one', 1], ['two', 1], ['three', 1]])
   } finally {
     delete scope.customElements
+    delete scope.document
   }
 })

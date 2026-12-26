@@ -330,6 +330,12 @@ What it cannot see gives an error once, with what to write instead. The worker s
 - **When the build decides.** In Vite, the module that starts the player waits until all other modules are read. So no other module may wait for this one. Rspack and webpack build it a second
   time. Astro makes its pages last, so there the scripts bring no player, and each finished page gets the one it needs. With an adapter, some pages are unknown, so islands use the engine.
   Development also uses the engine, because it doesn't wait for the compiler. If one import asks for a compiled file, development compiles the others too.
+- **esbuild and Bun** tell a plugin nothing about the modules of an app before they load them. So the plugin reads the app once by itself first, and decides then. The server of Bun
+  never knows the whole app. It uses the engine for all imports. esbuild has no development mode, so there every build decides, and the console names a URL that the player doesn't know.
+- **`bloddie/optimized`** plays everything that `optimize()` gives, so the app has the engine at hand. The build still compiles imports then, and this player looks them up in the same table. The engine
+  only loads if an animation needs it.
+- **What a compiled file can't do says so.** `stateMachineSetInput()` and `stateMachineFireEvent()` tell the console once that this player has no state machines. `set({ sound: true })` says nothing,
+  because the file no longer knows if it had sounds. The report of the build does.
 - **What the build can't see** is a URL that only exists at run time, for example from a CMS. For that, the app needs `import 'bloddie/element'`. Without it, the animation doesn't play in a
   build. Development uses the engine, which plays any URL, so there the console says what to add (`packages/core/src/strays.ts`). In Vite, it also says so for a URL that the build would find in
   the code.
