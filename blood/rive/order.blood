@@ -1,34 +1,74 @@
 /// Which shape is painted when: the last one of the file first, unless a rule sends it to somewhere else.
 namespace rive
 
+/// More places to send shapes to than any real file has.
+priv const MOST_TARGETS: u64 = 1000
+
 /// `all` from the bottom to the top.
 priv fn painted(w: Work, f: File, a: Board, all: Vec<u32>) -> Vec<u32> fails { Unfit } {
-    // For each target the shapes that go there, in the order of the file.
-    let targets: Vec<u32> = nodes_of(f, a) { n => n.class == .Target }
+    let targets = targets_of(w, f, a)?
     if targets.is_empty() { let out = all.clone(); out.reverse(); return out }
+    // For each target the shapes that go there, in the order of the file.
     let sent: Vec<Vec<u32>> = [[] for _ in targets]
     // From the top to the bottom.
     let out: Vec<u32> = []
     for s in all {
         let t = target_of(w, f, a, s)?
-        let k = targets.find_index({ x => x == t }) ?? targets.len()
-        if k < targets.len() { sent[k].push(s) } else { out.push(s) }
+        if index_of(targets, t) is .Some(k) { sent[k].push(s) } else { out.push(s) }
     }
-    // One that leads to a shape that is itself sent has to wait for that.
-    let left = targets.len()
-    let done = Vec.filled<bool>(targets.len(), false)
-    for _ in 0..targets.len() {
-        for k in 0..targets.len() {
-            if done[k] { continue }
-            let at = set_in(w, f, targets[k], DRAWABLE)
-            let to = if at < a.nodes.len { a.nodes.at + at } else { NONE }
-            let .Some(i) = index_of(out, to) else { continue }
-            done[k] = true
-            left -= 1
-            let place = if set_in(w, f, targets[k], PLACEMENT) == 0 { i } else { i + 1 }
-            for j in 0..sent[k].len() { out.insert(place + j, sent[k][j]) ?? () }
+    for k in 0..targets.len() {
+        let .Some(i) = index_of(out, drawable_of(w, f, a, targets[k])) else { continue }
+        let place = if set_in(w, f, targets[k], PLACEMENT) == 0 { i } else { i + 1 }
+        for j in 0..sent[k].len() { out.insert(place + j, sent[k][j]) ?? () }
+    }
+    out.reverse()
+    out
+}
+
+priv fn drawable_of(w: Work, f: File, a: Board, target: u32) -> u32 {
+    let at = set_in(w, f, target, DRAWABLE)
+    if at < a.nodes.len { a.nodes.at + at } else { NONE }
+}
+
+/// The nearest rule around a node, if it has any.
+priv fn rules_of(f: File, node: u32) -> u32 {
+    let i = node
+    while i != NONE {
+        let r = child(f, i, .Rules)
+        if r != NONE { return r }
+        i = f.nodes[i].up
+    }
+    NONE
+}
+
+/// Targets in the order in which shapes go there: what leads to a shape that is itself sent has to wait for that. Of those
+/// that do not have to wait the last ones come first, which shows where two of them lead to the same shape.
+priv fn targets_of(w: Work, f: File, a: Board) -> Vec<u32> fails { Unfit } {
+    let all: Vec<u32> = []
+    for o in nodes_of(f, a, { n => n.first != NONE }) {
+        let r = child(f, o, .Rules)
+        if r == NONE { continue }
+        let t = f.nodes[r].first
+        while t != NONE { if f.nodes[t].class == .Target { all.push(t) }; t = f.nodes[t].next }
+    }
+    if all.len() > MOST_TARGETS { fail Unfit { reason: "too many rules for the order" } }
+    // Which rules decide about the shape that each leads to.
+    let waits: Vec<u32> = []
+    for t in all { waits.push(rules_of(f, drawable_of(w, f, a, t))) }
+    let out: Vec<u32> = []
+    let seen = Vec.filled<bool>(all.len(), false)
+    let path: Vec<(u64, u64)> = []
+    for first in 0..all.len() {
+        if seen[first] { continue }
+        seen[first] = true
+        path.push((first, 0))
+        while !path.is_empty() {
+            let top = path.len() - 1
+            let (t, k) = path[top]
+            if k == all.len() { let _ = path.pop() ?? (0, 0); out.push(all[t]); continue }
+            path[top].1 = k + 1
+            if waits[k] == f.nodes[all[t]].up && !seen[k] { seen[k] = true; path.push((k, 0)) }
         }
-        if left == 0 { break }
     }
     out.reverse()
     out
@@ -41,14 +81,8 @@ priv fn index_of(all: Vec<u32>, x: u32) -> Option<u64> {
 
 /// Where the nearest rule around a shape sends it.
 priv fn target_of(w: Work, f: File, a: Board, s: u32) -> u32 fails { Unfit } {
-    let i = s
-    while i != NONE {
-        let r = child(f, i, .Rules)
-        if r != NONE {
-            let .Some(to) = fixed(w, f, r, DRAWABLE) else { fail Unfit { reason: "the order of its shapes changes" } }
-            return if to < a.nodes.len { a.nodes.at + to } else { NONE }
-        }
-        i = f.nodes[i].up
-    }
-    NONE
+    let r = rules_of(f, s)
+    if r == NONE { return NONE }
+    let .Some(to) = fixed(w, f, r, DRAWABLE) else { fail Unfit { reason: "the order of its shapes changes" } }
+    if to < a.nodes.len { a.nodes.at + to } else { NONE }
 }
