@@ -178,6 +178,11 @@ test('neither tabs, rhesus nor the result of the trial move what is below', asyn
     const sections = () => page.evaluate(() => ['#pulse', '#build', '#types'].map((it) => Math.round(document.querySelector(it)!.getBoundingClientRect().top + scrollY)))
     const there = await sections()
     for (const tab of await tabs.all()) { await tab.click(); expect(await sections(), `${width} px, ${await tab.textContent()}`).toEqual(there) }
+    const buttons = () => page.evaluate(() => [...document.querySelectorAll('.groups button')].map((it) => { const { width, height } = it.getBoundingClientRect(); return [width, height] }))
+    const idle = await buttons()
+    await page.locator('.groups button').last().evaluate((it) => { it.ariaBusy = 'true' })
+    expect(await buttons(), `${width} px`).toEqual(idle)
+    await page.locator('.groups button').last().evaluate((it) => { it.ariaBusy = null })
     for (const _ of ['negative', 'positive']) { await page.locator('#rhesus').click(); expect(await places(), `${width} px`).toEqual(before) }
   }
 })

@@ -31,6 +31,8 @@ Short sentences that somebody understands who has never heard of Bloddie, with c
 - *flow*: the main thread. A heavy script *clogs* it.
 - *medicine* and *placebo*: Bloddie and lottie-web in the trial. The drawings in the dish are *germs*.
 
+Blood here is medicine. No vampires, and nothing that goes with them.
+
 ## The trial
 
 The dish can play its drawings with lottie-web instead, and a button clogs the main thread for two seconds. The page counts both alike, in
