@@ -1,56 +1,64 @@
-/** Opens the drop in the name, for who holds it long enough to have asked for this. */
+/** The inside of the drop in the name, for who holds that long enough to have asked for this. It is there when the drop bursts. */
+import { from } from '../../animations/inside-times.ts'
 import type { Around, Visit } from './inside.ts'
+import type { Name } from './mark.ts'
 
 const root = document.documentElement
+/** Of the sound of holding it, so much is left at least, however late it is there. */
+const LAST = 66, HELD = from.burst - from.charge
 let frame: HTMLIFrameElement | undefined, visit: Visit | undefined
 let held = false, inside = false, focused: HTMLElement | null
 
-/** `mark` is the name, whose o is the drop. */
-export function hold(mark: HTMLElement & { player?: { pause(): void; seek(frame: number): void; play(): void } }, src: string) {
+const begin = (it: Visit, name: Name) => it.hold(true, from.charge + Math.min(name.held(), HELD - LAST))
+
+/** `mark` is where the drop is, and `name` what it does. */
+export function hold(mark: HTMLElement, name: Name, src: string) {
   held = true
-  if (frame) return visit?.hold(true)
+  if (frame) return visit && !inside && begin(visit, name)
   focused = document.activeElement as HTMLElement
-  const { left, top, width } = mark.getBoundingClientRect(), one = width / 700
-  const seen = top + 340 * one > 60 && top < innerHeight - 60
-  // It is where the name begins and ends, so the two drops are one.
-  mark.player?.seek(0)
-  mark.player?.pause()
-  const place: Around['place'] = seen ? [left + 239 * one, top + 260 * one, 50 * one] : [innerWidth / 2, innerHeight / 2, 0.5]
-  root.style.setProperty('--x', `${place[0]}px`)
-  root.style.setProperty('--y', `${place[1]}px`)
+  const place: Around['place'] = () => { const { left, top, width } = mark.getBoundingClientRect(), one = width / 700; return [left + 239 * one, top + 340 * one, 50 * one] }
+  const moved = () => {
+    const [x, y] = place()
+    root.style.setProperty('--x', `${x}px`)
+    root.style.setProperty('--y', `${y}px`)
+    visit?.moved()
+  }
+  moved()
+  addEventListener('scroll', moved)
   root.classList.add('holding')
   const close = () => {
     root.classList.remove('holding')
-    mark.classList.remove('away')
-    for (const it of document.body.children) (it as HTMLElement).inert = false
-    const old = frame
+    removeEventListener('scroll', moved)
+    frame?.remove()
     frame = visit = undefined
+    held = false
     delete (window as { around?: Around }).around
-    if (!old) return
-    old.classList.remove('open')
-    setTimeout(() => old.remove(), 200)
-    mark.player?.play()
-    if (inside) focused?.focus({ preventScroll: true })
-    inside = false
   }
   const around: Around = {
     place,
     told(what, it) {
       visit = it
       if (what === 'ready') {
-        if (!held) return close()
-        frame!.classList.add('open')
-        mark.classList.add('away')
-        it.hold(true)
-      } else if (what === 'burst') {
+        if (held) begin(it, name)
+        else close()
+      } else if (what === 'empty') close()
+      else if (what === 'burst') {
         inside = true
-        frame!.classList.add('taken')
-        // It covers everything now, and lets go of the page by itself.
-        root.classList.remove('holding')
+        frame!.classList.add('open')
+        name.burst()
         for (const other of document.body.children) (other as HTMLElement).inert = other !== frame
         frame!.focus()
         for (const hint of document.querySelectorAll('.egg')) hint.textContent = 'You have been inside. We do not talk about it.'
-      } else close()
+      } else if (what === 'covered') root.classList.remove('holding')
+      else if (what === 'landing') {
+        name.land()
+        frame!.classList.add('done')
+        for (const it of document.body.children) (it as HTMLElement).inert = false
+        focused?.focus({ preventScroll: true })
+      } else {
+        inside = false
+        close()
+      }
     },
   }
   ;(window as { around?: Around }).around = around
@@ -65,6 +73,6 @@ export function release() {
   held = false
   visit?.touched()
   if (inside) return
-  if (visit) visit.hold(false)
-  else root.classList.remove('holding')
+  root.classList.remove('holding')
+  visit?.hold(false)
 }

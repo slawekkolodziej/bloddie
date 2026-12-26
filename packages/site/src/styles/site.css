@@ -38,7 +38,8 @@ html:not(.js) :is(.trial, .tablist, #rhesus) { display: none }
 .hero { max-width: 1360px; margin: auto; padding: 0 48px; display: grid; grid-template-columns: minmax(0, 660px) minmax(0, 1fr); column-gap: 24px; position: relative; overflow-x: clip }
 nav { grid-column: 1 / -1; display: flex; gap: 28px; justify-content: flex-end; padding: 22px 0; z-index: 2 }
 nav a { text-decoration: none }
-.mark { margin: -34px 0 0 -29px; width: min(700px, 100% + 58px) }
+/* It has 80 of its 700 above the letters, for jumps. */
+.mark { --wide: min(700px, 100% + 58px); margin: calc(-34px - 80 / 700 * var(--wide)) 0 0 -29px; width: var(--wide) }
 .lead { margin-top: 26px; line-height: 28px; font-size: 16px }
 .early { margin: 26px 0 0; color: var(--grey) }
 .whole { white-space: nowrap }
@@ -185,7 +186,7 @@ footer bloddie-player { height: max(340px, 8.86vw); width: 100% }
 @media (max-width: 860px) {
   .hero, section, .run figcaption { padding-left: 20px; padding-right: 20px }
   nav { gap: 22px; padding: 14px 0 }
-  .mark { margin: -10px -14px 0; width: calc(100% + 28px) }
+  .mark { --wide: calc(100% + 28px); margin: calc(-10px - 80 / 700 * var(--wide)) -14px 0 }
   .lead { margin-top: 18px; font-size: 15px }
   .wide { display: none }
   .eyepiece { margin-top: 44px }
@@ -220,11 +221,9 @@ footer bloddie-player { height: max(340px, 8.86vw); width: 100% }
 .mark { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: pan-y }
 html::after { content: ""; position: fixed; inset: 0; pointer-events: none; background: radial-gradient(circle at var(--x, 50%) var(--y, 50%), transparent 40px, #0b0a0ad0 45vmax); opacity: 0; transition: opacity .5s }
 .holding::after { opacity: 1; transition-duration: 1.2s }
-.visit { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; z-index: 10; opacity: 0; transition: opacity .15s; color-scheme: dark; pointer-events: none }
+.visit { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; z-index: 10; opacity: 0; color-scheme: dark; pointer-events: none }
 .visit.open { opacity: 1 }
-/* The name without its o, as soon as the drop in the frame covers it. */
-.mark.away { clip-path: polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, 26.1% 0, 26.1% 100%, 42% 100%, 42% 0, 26.1% 0); transition: clip-path 0s .15s }
-.visit.taken { pointer-events: auto }
+.visit.open:not(.done) { pointer-events: auto }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto } .js .egg, .js .trial, .js .about .hint { display: none } .calm { display: block } }
 
 /* The other page */

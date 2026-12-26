@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { expect, test as base, type Page } from '@playwright/test'
 import { listen } from '../../player/test/chirp.ts'
+import { AGAIN, GONE, HIGH, HIGHEST, HIT, HOLD, IDLE, JUMP } from '../animations/mark-times.ts'
 import { pads } from '../animations/vessel-score.ts'
 import { serve } from '../scripts/serve.ts'
 
@@ -28,7 +29,17 @@ async function drop(page: Page) {
   const mark = page.locator('.mark')
   await mark.evaluate((it) => new Promise((done) => it.addEventListener('frame', done, { once: true })))
   const { x, y, width } = (await mark.boundingBox())!
-  return [x + (239 * width) / 700, y + (262 * width) / 700] as const
+  return [x + (239 * width) / 700, y + (340 * width) / 700] as const
+}
+/** Writes down which frames of the name have been seen, one after the other. */
+async function watch(page: Page) {
+  const mark = page.locator('.mark')
+  await mark.evaluate((it) => { const all: number[] = ((window as any).frames_ = []); it.addEventListener('frame', (event) => all.push((event as CustomEvent<number>).detail)) })
+  return {
+    /** In this part of the file, how many. */
+    seen: ([from, to]: readonly [number, number]) => page.evaluate(([from, to]) => ((window as any).frames_ as number[]).filter((it) => it >= from! && it < to!).length, [from, to]),
+    forget: () => page.evaluate(() => void ((window as any).frames_.length = 0)),
+  }
 }
 /** The page in the frame. It writes down where the machines have been, as `vessel: phrase 0`. */
 async function visit(page: Page) {
@@ -71,13 +82,14 @@ test('holding the drop leads inside, where everybody can be poked and heard, and
   await expect(page.locator('.egg')).toContainText('You have been inside')
 })
 
-test('the drop leaves from where it is in the name, however fast it arrives', async ({ page, browserName }) => {
+test('the drop bursts where it is in the name, however late the rest is there, and lands there', async ({ page, browserName }) => {
   test.skip(browserName === 'firefox', 'It freezes for ten seconds when a canvas is copied while a worker draws to it.')
-  const at = await drop(page)
-  for (const late of [0, 300]) {
+  const at = await drop(page), one = (await page.locator('.mark').boundingBox())!.width / 700
+  const { seen, forget } = await watch(page)
+  for (const late of [0, 1600]) {
     if (late) await page.route(/inside|engine|machine/, async (route) => { await new Promise((done) => setTimeout(done, late)); await route.continue() })
-    // As soon as its frame can be seen, and before it moves: the middle of what is red there.
-    const first = page.evaluate(() => new Promise<[number, number]>((done) => new MutationObserver((_, it) => {
+    // As soon as its frame can be seen: what is red there.
+    const first = page.evaluate(() => new Promise<[left: number, right: number, bottom: number]>((done) => new MutationObserver((_, it) => {
       const opened = document.querySelector<HTMLIFrameElement>('iframe.open')
       if (!opened) return
       it.disconnect()
@@ -86,36 +98,83 @@ test('the drop leaves from where it is in the name, however fast it arrives', as
       const { data } = to.getImageData(0, 0, width, height), ratio = innerWidth / width
       let left = Infinity, right = 0, bottom = 0
       for (let i = 0; i < data.length; i += 4) if (data[i + 3]! > 200 && data[i]! > 200 && data[i + 1]! < 80) { const x = (i / 4) % width; left = Math.min(left, x); right = Math.max(right, x); bottom = Math.max(bottom, Math.floor(i / 4 / width)) }
-      done([((left + right) / 2) * ratio, (bottom - (right - left) / 2) * ratio])
+      done([left * ratio, right * ratio, bottom * ratio])
     }).observe(document.body, { subtree: true, childList: true, attributeFilter: ['class'] })))
     await page.mouse.move(...at)
     await page.mouse.down()
-    const [x, y] = await first
-    expect(Math.hypot(x - at[0], y - at[1])).toBeLessThan(8)
+    const [left, right, bottom] = await first
+    // As wide as it has become there, and on its feet.
+    expect(Math.abs((left + right) / 2 - at[0])).toBeLessThan(8)
+    expect(Math.abs(bottom - at[1] - 50 * one)).toBeLessThan(6)
+    expect((right - left) / one).toBeGreaterThan(100)
+    // Who has to wait sees it sweat for longer.
+    if (late) expect(await seen(AGAIN)).toBeGreaterThan(20)
     await page.mouse.up()
+    const { been } = await visit(page)
+    await been('inside: still')
+    // The name has a gap then.
+    await expect.poll(() => seen(GONE)).toBeGreaterThan(5)
+    await forget()
+    await page.keyboard.press('Escape')
     await expect(page.locator('iframe')).toHaveCount(0, { timeout: 20_000 })
+    expect(await seen([HIT, IDLE[1]])).toBeGreaterThan(5)
+    expect(await seen([IDLE[0], HIT])).toBe(0)
+    await forget()
   }
 })
 
-test('letting go early changes nothing', async ({ page }) => {
-  const at = await drop(page)
+test('a push makes it jump, and the higher the longer it was held', async ({ page }) => {
+  const loaded: string[] = []
+  page.on('request', (request) => loaded.push(request.url()))
+  const at = await drop(page), { seen, forget } = await watch(page)
   await page.mouse.move(...at)
-  await page.mouse.down()
-  await visit(page)
-  // There is only one drop.
-  await expect(page.locator('.mark')).toHaveClass(/away/)
-  await page.waitForTimeout(900)
-  await page.mouse.up()
+  const all = [[JUMP, HIT], HIGH, HIGHEST] as const
+  for (const [i, long] of [0, 1500, 2700].entries()) {
+    await forget()
+    await page.mouse.down()
+    if (long) await expect.poll(() => seen(HOLD)).toBeGreaterThan(3)
+    await page.waitForTimeout(long)
+    await page.mouse.up()
+    // Up, and down again, and then it is as before.
+    await expect.poll(() => seen(all[i]!), { timeout: 10_000 }).toBeGreaterThan(5)
+    await expect.poll(() => seen([HIT + 10, IDLE[1]]), { timeout: 10_000 }).toBeGreaterThan(20)
+    for (const other of all) if (other !== all[i]) expect(await seen(other)).toBe(0)
+    if (!long) expect(loaded.filter((url) => /inside|egg|engine|\.lottie/.test(url))).toEqual([])
+  }
   await expect(page.locator('iframe')).toHaveCount(0)
-  await expect(page.locator('.mark')).not.toHaveClass(/away/)
   await expect(page.locator('html')).not.toHaveClass(/holding/)
   await expect(page.locator('.egg')).toContainText('Do not hold the drop')
+})
+
+test('pushed while it is in the air, it comes down first', async ({ page }) => {
+  const at = await drop(page), { seen, forget } = await watch(page)
+  await page.mouse.click(...at)
+  await expect.poll(() => seen([JUMP, HIT])).toBeGreaterThan(3)
+  await forget()
+  await page.mouse.move(...at)
+  await page.mouse.down()
+  await expect.poll(() => seen([HOLD[0] + 20, HOLD[1]])).toBeGreaterThan(3)
+  await page.mouse.up()
+  await expect.poll(() => seen([JUMP, HIT])).toBeGreaterThan(3)
+})
+
+test('a finger that scrolls does not make it jump, and opens nothing', async ({ page }) => {
+  const [clientX, clientY] = await drop(page), { seen, forget } = await watch(page), finger = { pointerType: 'touch', pointerId: 1, isPrimary: true, bubbles: true, clientX, clientY }
+  // Browsers only let a pointer be captured that is there.
+  await page.evaluate(() => { Element.prototype.setPointerCapture = () => {} })
+  await forget()
+  await page.locator('.mark').dispatchEvent('pointerdown', finger)
+  await page.waitForTimeout(120)
+  await page.locator('.mark').dispatchEvent('pointercancel', finger)
+  await expect.poll(() => seen([IDLE[0], 60])).toBeGreaterThan(10)
+  expect(await seen([JUMP, HIT])).toBe(0)
+  await page.waitForTimeout(500)
+  await expect(page.locator('iframe')).toHaveCount(0)
 })
 
 test('it works with the keyboard alone', async ({ page }) => {
   await drop(page)
   await page.locator('#rhesus').evaluate((it) => { it.scrollIntoView({ behavior: 'instant' }); it.focus({ preventScroll: true }) })
-  const top = await page.evaluate(() => scrollY)
   await page.keyboard.down('b')
   const { frame, been } = await visit(page)
   await been('inside: still')
@@ -131,8 +190,8 @@ test('it works with the keyboard alone', async ({ page }) => {
   await page.keyboard.press('Escape')
   await expect(page.locator('iframe')).toHaveCount(0, { timeout: 20_000 })
   await expect(page.locator('#rhesus')).toBeFocused()
-  // Firefox rounds.
-  expect(Math.abs((await page.evaluate(() => scrollY)) - top)).toBeLessThanOrEqual(1)
+  // One was brought to where it happens, and stays there.
+  await expect(page.locator('.mark')).toBeInViewport({ ratio: 0.7 })
 })
 
 test('a click, a drag and who wants less motion do not open it', async ({ page, browser, url }) => {

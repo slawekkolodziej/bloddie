@@ -8,6 +8,8 @@ body { height: 100%; font: 400 15px/24px Menlo, "Roboto Mono", "DejaVu Sans Mono
 #stage { position: fixed; inset: 0; overflow: hidden; --one: calc(max(100vw, 100vh) / 1600) }
 #stage bloddie-player { position: absolute }
 #stage .all { inset: 0; width: 100%; height: 100% }
+/* Nobody sees them before the drop has burst over everything. */
+html:not(.deep) :is(#vessel, .one) { opacity: 0 }
 /* It is in front of everybody, and is made of holes. */
 #door { pointer-events: none }
 /* Nobody hides behind the buttons or somebody else, however low the window is. `--box` is a whole one with the room to hop. */
@@ -17,6 +19,7 @@ body { height: 100%; font: 400 15px/24px Menlo, "Roboto Mono", "DejaVu Sans Mono
 h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
 #said { position: fixed; left: 24px; right: 24px; bottom: 84px; text-align: center; opacity: 0; transition: opacity .4s .5s; pointer-events: none }
 .on:not(.back) #said { opacity: 1 }
+.back #said { transition-delay: 0s }
 #said span { background: var(--ink); padding: 5px 12px; box-decoration-break: clone; -webkit-box-decoration-break: clone }
 #top, #tap { position: fixed; visibility: hidden; opacity: 0; transition: opacity .5s; display: flex; flex-wrap: wrap; align-items: center }
 #top { top: max(16px, env(safe-area-inset-top)); right: 20px; gap: 12px }

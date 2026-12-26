@@ -3,7 +3,7 @@
  * phones can play it: no thump is only bass.
  */
 import { RATE } from './vessel-sound.ts'
-import { FALL, from, type Part, POP, PUMP, SHUT, SMALL, to } from './inside-times.ts'
+import { FALL, from, type Part, POP, PUMP, SHUT, to } from './inside-times.ts'
 import { luck } from './lottie.ts'
 
 const FPS = 60, TAU = Math.PI * 2
@@ -84,8 +84,9 @@ class Take {
 }
 
 const s = (frames: number) => frames / FPS
-const take = (part: Part, play: (it: Take) => void) => { const it = new Take(to[part] - from[part]); play(it); return it.done() }
-
+/** Within `leave`: it has landed. */
+const SMALL = to.leave - from.leave
+const take = (part: Part, play: (it: Take) => void, end = to[part]) => { const it = new Take(end - from[part]); play(it); return it.done() }
 
 export const sounds: Record<'charge' | 'burst' | 'leave', () => Float32Array> = {
   charge: () => take('charge', (it) => {
@@ -104,12 +105,12 @@ export const sounds: Record<'charge' | 'burst' | 'leave', () => Float32Array> = 
     it.tone(s(POP) + 0.05, 2.1, 0.13, (t) => 880 * 2 ** (-t * 1.45) * (1 + 0.02 * Math.sin(t * 34)), swell(2.1, 0.08, 1.3), triangle, 0.7)
     FALL.slice(0, -1).forEach((at, i) => it.hiss(s(at), 0.22, 0.3, slide(900 - i * 90, 220, 0.2), 2, hit(0.03, 0.05), 0.6))
     it.bubble(2.35, 7, 0.2); it.bubble(2.47, 12, 0.18); it.bubble(2.56, 19, 0.12)
-  }),
+  }, to.fall),
   leave: () => take('leave', (it) => {
     it.hiss(0, 0.62, 0.4, (t) => 240 * 2 ** (t * 4.6), 2.4, (t) => Math.min(1, t / 0.5) ** 2, 0.4)
     it.tone(0, s(SHUT), 0.14, slide(150, 900, s(SHUT)), (t) => (t / s(SHUT)) ** 2, triangle, 0.5)
     it.tone(s(SHUT), 0.5, 0.5, slide(210, 60, 0.12), hit(0.003, 0.08), sine, 0.4)
     it.tone(s(SHUT) + 0.06, s(SMALL - SHUT), 0.07, slide(520, 170, 0.8), swell(s(SMALL - SHUT), 0.05, 0.3), triangle, 0.4)
     it.bubble(s(SMALL), 12, 0.2); it.bubble(s(SMALL) + 0.12, 24, 0.13)
-  }),
+  }, to.landing),
 }
