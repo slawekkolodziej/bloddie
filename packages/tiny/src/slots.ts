@@ -28,7 +28,7 @@ export const withSlots = <T extends new (...all: any[]) => Engine<any>>(Base: T)
     override slot(film: Open, name: string, json: string) {
       const { k, a } = JSON.parse(json || '{}')
       const fits = !json || (!a && k?.length > 2 && k.every(Number.isFinite))
-      if (!film.named.slots[name] || !fits) return json && refuse(film, name, `Only colors that do not move can change in a compiled animation, and only in slots that it has for nothing else: not "${name}" to ${json}`)
+      if (!film.named.slots[name] || !fits) return json && refuse(film, name, `A compiled animation can only change solid colors that are not animated, so it can't set "${name}" to ${json}`)
       film.given[name] = json ? k.map((x: number) => Math.round(Math.min(Math.max(x, 0), 1) * 255)) : undefined
       this.#paint(film)
     }
