@@ -258,6 +258,6 @@ if (!still.matches) {
 const shore = new IntersectionObserver(([entry]) => {
   if (!entry!.isIntersecting) return
   shore.disconnect()
-  if (!still.matches) import('./sea.ts')
+  if (!still.matches) import('./sea.ts').then(({ begin }) => begin(by('sea')))
 }, { rootMargin: '300px' })
 shore.observe(by('sea'))

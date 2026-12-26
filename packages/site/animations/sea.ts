@@ -6,7 +6,7 @@
 import { DROP } from './bloddie.ts'
 import { follow } from './follow.ts'
 import { BONE, DARK, ease, hatch, INK, outlines, type Point, RED } from './lottie.ts'
-import { type Act, type Key, type Link, type Props, Riv, type Test, type Thing, type Track, type Type } from './riv.ts'
+import { type Act, type Key, type Link, type Props, Riv, type State, type Test, type Thing, type Track, type Type } from './riv.ts'
 
 /** As wide as large windows are, or it would have to grow and lose the swimmer's head. The height is that of what always happens. */
 const [W, H] = [3840, 340], LOOP = 480
@@ -51,19 +51,20 @@ const aim = node(undefined, { x: MID, y: 100 })
 const felt = follow(sea, 'near', 22, world, everywhere, [MID, 200])
 
 // The shark, when it comes out of the water to bite. It points up, and its middle is the middle of what it bites.
-const mark = node(world, { x: MID, y: 100 }), wrong = node(mark), middle = node(wrong, { x: 7, y: 11 })
+const mark = node(world, { x: MID, y: 100 })
+/** As high as its mouth gets. Above that it would be a tower, and its head would be cut off. */
+const REACH = 80
+const reach = node(world)
+add('Moved', reach, { target: mark, hasLeastY: true, leastY: SKY + REACH })
+const wrong = node(reach), middle = node(wrong, { x: 7, y: 11 })
 /** Where it comes through the water: below the pointer, but always on the water in front. */
 const surface = node(world)
 add('Moved', surface, { target: node(wrong, { y: 105 }), hasLeastY: true, leastY: SKY + 300 })
 
 const hearing = everywhere()
 
-// The pointer, while the real one is hidden. Its tip is what points, and at its size of 1 it is as large as a real one.
-const POINTER = 'M0 0V19.5L4.7 15.2L7.9 22.6L11.4 21.1L8.3 13.9H14.6Z'
-const arrow = (up: Thing) => shape(up, POINTER, { fill: BONE })
-const outlined = (up: Thing) => { const it = arrow(up); sea.paint(it, { stroke: INK, width: 2 }); return it }
-const flyer = node(world), flight = node(flyer, { sx: 0, sy: 0 })
-outlined(flight)
+/** What the drop looks at while the shark is there: that, and then the pointer that flies back. The page draws that one, as it goes further than this picture. */
+const flyer = node(world)
 
 const bubbles = node(surface)
 const bubble = [[-16, 5], [13, 8], [-2, 4]].map(([x, r]) => { const it = node(bubbles, { x, sx: 0, sy: 0 }); oval(it, [r!, r!], { stroke: BONE, width: 3 }); return it })
@@ -80,7 +81,8 @@ const jaw = () => { const it = node(bulk, HINGE); return [it, node(it, { x: -HIN
 // What is on top comes first: the upper jaw with its eyes, then the lower one, then what is in the mouth.
 const relics = node(eater), relic = node(relics, { sx: 0, sy: 0 }), rings = node(relics, { x: -150, alpha: 0 })
 add('Moved', relics, { target: surface })
-outlined(relic)
+// An old pointer, for who has none to lose. The page draws the same one.
+sea.paint(shape(relic, 'M0 0V19.5L4.7 15.2L7.9 22.6L11.4 21.1L8.3 13.9H14.6Z', { fill: BONE }), { stroke: INK, width: 2 })
 oval(rings, [34, 6], { stroke: BONE, width: 3 })
 const [upper, up] = jaw(), [lower, low] = jaw()
 const sparks = node(bulk, { alpha: 0 })
@@ -101,8 +103,6 @@ const hides = [hide(up, 'M-10 -58C-15 -78 -15 -98 -10 -115C-8 -122 0 -123 5 -117
 sea.paint(oval(up, [10, 12], { fill: BONE }, [52, -25]), { stroke: INK, width: 3 })
 hides.push(hide(low, 'M-6 -30C-16 -36 -28 -27 -34 -10C-43 12 -47 34 -46 60H10C6 28 1 -2 -6 -30Z'))
 shape(low, 'M-9 -28L13 -23L-4 -12ZM-4 -11L17 -4L1 5Z', { fill: BONE })
-const bait = node(mark), scared = node(bait, { alpha: 0 })
-outlined(scared)
 const tongue = node(low, { x: -4, y: 20, sy: 0.7 })
 const licks = shape(tongue, 'M-8 12C-18 -20 -22 -50 -14 -66C-6 -78 10 -72 10 -56C10 -30 12 -10 16 12Z', { fill: RED })
 sea.paint(licks, { stroke: INK, width: 3 })
@@ -244,13 +244,14 @@ sea.input('here', false)
 // A quick tap can be over before the machine looks again.
 sea.input('came', 'trigger')
 // `hungry`: a tap has to wait while one state goes over into another, so it is kept.
-for (const name of ['guest', 'hunting', 'close', 'busy', 'news', 'under', 'far', 'right', 'east', 'finger', 'hungry']) sea.input(name, false)
+// `high` and `dodged`: where its mouth does not get, and gone from there. `turned`: it looks to the right.
+for (const name of ['guest', 'hunting', 'close', 'busy', 'news', 'under', 'far', 'right', 'east', 'finger', 'hungry', 'high', 'dodged', 'turned']) sea.input(name, false)
 sea.input('turn', 'trigger')
 sea.input('spit', 'trigger')
 sea.input('splash', 'trigger')
 sea.input('bites', 0)
-// What the page is told: that the pointer is gone, and that it is back.
-const caught = sea.add('Event', undefined, { name: 'caught' }), landed = sea.add('Event', undefined, { name: 'landed' })
+// What the page is told: that the pointer is gone, and to which side it comes out again.
+const [caught, spatLeft, spatRight] = ['caught', 'spat left', 'spat right'].map((name) => sea.add('Event', undefined, { name })) as [Thing<'Event'>, Thing<'Event'>, Thing<'Event'>]
 
 // Whoever was here is not forgotten at once.
 once('nothing', 60)
@@ -295,7 +296,7 @@ pass('before', 1, 212, 1.12)
 pass('behind', -1, 186, 0.82)
 once('sink', 60, [orbit, 'y', GONE], [wake, 'sx', 0])
 
-// How it eats. All of it is told in the frames after the pointer is caught, and that is back after 2.5 seconds of them.
+// How it eats. All of it is told in frames. It spits 1.8 seconds after the pointer is caught, and that needs up to 0.9 to fly back.
 const { over } = ease, SHY = 1e5, listening: Track = [hearing, 'x', MID], deaf: Track = [hearing, 'x', SHY]
 type By = Key['2']
 const jaws = (...keys: [frame: number, open: number, by?: By][]): Track[] => [[upper, 'turn', keys.map(([t, x, by]): Key => [t, x * 30, by])], [lower, 'turn', keys.map(([t, x, by]): Key => [t, x * -46, by])]]
@@ -308,16 +309,28 @@ once('lurk', 62, ...scales(pool, [0, 0, 0]), [orbit, 'y', GONE], [wake, 'sx', 0]
   ...bubble.flatMap((it, i) => { const t = 26 + i * 8; return [...scales(it, [0, 0, 0, 'hold'], [t, 0, 0, out], [t + 9, 1, 1, 'hold'], [t + 14, 1, 1, out], [t + 16, 1.5, 1.5, 'hold'], [t + 17, 0, 0]), [it, 'y', [[t, 8, soft], [t + 14, -5]]] as Track] }))
 // Up in a sixth of a second, and shut. Then it hangs there and is content.
 const snap = [[0, 0.9, 1.16, 'hold'], [11, 0.9, 1.16, linear], [15, 1.22, 0.8, soft], [22, 0.95, 1.07, soft], [30, 1.03, 0.98, soft]] as [number, number, number, By][]
-const bite = (name: string, long: number, down: [from: number, by: By, to: number], rest: number, ...tracks: Track[]) => once(name, long, deaf,
-  [leaps, 'strength', [[0, 0, [0.3, 0.3, 0.5, 1]], [11, 1, 'hold'], [down[0], 1, down[1]], [down[2], 0]]],
-  ...scales(pool, [0, 0.4, 0.4, out], [12, 1, 1, 'hold'], [long - 16, 1, 1, soft], [long, rest, rest]), ...jaws([0, 0.4, out], [7, 1.1, 'hold'], [11, 1.1, linear], [14, -0.07, soft], [18, 0]), [tongue, 'sy', 0.7], ...tracks)
-bite('eat', 50, [36, [0.6, 0, 0.9, 0.7], 50], 0.9, [dip, 'x', 0], [wrong, 'x', 0], [stare, 'x', 0], [dip, 'y', [[0, 0, 'hold'], [10, 0, out], [18, -18, soft], [36, -10, ease.in], [50, 0]]],
-  [tilt, 'turn', [[0, 7, out], [14, -4, soft], [26, 3, soft], [36, 0, ease.in], [50, -26]]], ...scales(bulk, ...snap, [38, 1, 1, soft], [48, 0.92, 1.1]),
-  ...plain, [scared, 'alpha', [[0, 1, 'hold'], [14, 0]]], [scared, 'x', [...shaking(0, 10, 0, 1.6), [10, 0]]])
-// The same, next to it. It takes a while to find that out.
-bite('miss', 130, [84, soft, 124], 0, [wrong, 'x', -112], [dip, 'y', [[0, 0, 'hold'], [10, 0, out], [18, -18, soft], [36, -8]]],
-  [tilt, 'turn', [[0, 7, out], [14, -4, soft], [26, 2, soft], [84, 0]]], ...scales(bulk, ...snap, [38, 1, 1]),
+/** Its jaws are about to shut. That is when it turns out whether there is something in between, and until then it looks the same. */
+const SHUT = 11
+const until = (tracks: Track[]) => tracks.map(([it, what, keys]): Track => [it, what, Array.isArray(keys) ? keys.filter(([t]) => t <= SHUT) : keys])
+const since = (tracks: Track[]) => tracks.map(([it, what, keys]): Track => {
+  if (!Array.isArray(keys)) return [it, what, keys]
+  const i = keys.findLastIndex(([t]) => t <= SHUT), [t, x, by] = keys[i]!
+  if (t !== SHUT && by !== 'hold' && i < keys.length - 1) throw new Error(`${what} is on its way when the jaws shut`)
+  return [it, what, [[0, x, by], ...keys.slice(i + 1).map(([t, x, by]): Key<number | string> => [t - SHUT, x, by])]]
+})
+const bite = (long: number, down: [from: number, by: By, to: number], rest: number, ...tracks: Track[]): Track[] => [deaf,
+  [leaps, 'strength', [[0, 0, [0.3, 0.3, 0.5, 1]], [SHUT, 1, 'hold'], [down[0], 1, down[1]], [down[2], 0]]],
+  ...scales(pool, [0, 0.4, 0.4, out], [SHUT, 1, 1, 'hold'], [long - 16, 1, 1, soft], [long, rest, rest]), ...jaws([0, 0.4, out], [7, 1.1, 'hold'], [SHUT, 1.1, linear], [14, -0.07, soft], [18, 0]), [tongue, 'sy', 0.7], ...tracks]
+const eats = bite(50, [36, [0.6, 0, 0.9, 0.7], 50], 0.9, [dip, 'x', 0], [wrong, 'x', 0], [stare, 'x', 0], [dip, 'y', [[0, 0, 'hold'], [SHUT, 0, out], [18, -18, soft], [36, -10, ease.in], [50, 0]]],
+  [tilt, 'turn', [[0, 7, out], [SHUT, -3, soft], [26, 3, soft], [36, 0, ease.in], [50, -26]]], ...scales(bulk, ...snap, [38, 1, 1, soft], [48, 0.92, 1.1]), ...plain)
+once('leap', SHUT, ...until(eats))
+once('eat', 50 - SHUT, ...since(eats))
+// Next to it, or too late, or too low. It takes a while to find that out.
+const misses = (x: number) => bite(130, [84, soft, 124], 0, [wrong, 'x', x], [dip, 'y', [[0, 0, 'hold'], [SHUT, 0, out], [18, -18, soft], [36, -8]]],
+  [tilt, 'turn', [[0, 7, out], [SHUT, -3, soft], [26, 2, soft], [84, 0]]], ...scales(bulk, ...snap, [38, 1, 1]),
   [squint, 'alpha', 0], [sparks, 'alpha', 0], [eyes, 'alpha', 1], [stare, 'x', [[0, -4, 'hold'], [42, -4, out], [48, 4]]], ...scales(eyes, [0, 1, 1, 'hold'], [40, 1, 1, out], [43, 1.1, 0.1, out], [50, 1.15, 1.2, 'hold'], [66, 1.15, 1.2, out], [69, 1.1, 0.1, out], [74, 1, 0.75]))
+once('miss', 130, ...misses(-112))
+once('snap', 130 - SHUT, ...since(misses(0)))
 const POSE = -55, HIGH = -214
 once('chew', 46, ...scales(pool, [0, 0.9, 0.9, out], [16, 1, 1]), [leaps, 'strength', 0], [tilt, 'turn', [[0, POSE + 30, 'hold'], [8, POSE + 30, out], [18, POSE - 6, soft], [26, POSE]]],
   [dip, 'y', [[0, 0, 'hold'], [8, 0, out], [17, HIGH - 14, soft], [24, HIGH, soft], ...[27, 31, 36, 40, 45].map((t, i): Key => [t, HIGH + (i % 2 ? -3 : 6), soft])]],
@@ -355,9 +368,11 @@ sea.layer('shark', [
   { name: 'behind', animation: 'behind', acts: starts, links: [bored, away, { to: 'turns left', after: 'end' }] },
   { name: 'turns right', animation: 'gone', acts: hidden, links: [home, { to: 'before', after: 'end', when: [['far'], ['right', '=', false]] }, { to: 'behind', after: 'end' }] },
   { name: 'turns left', animation: 'gone', acts: hidden, links: [home, { to: 'behind', after: 'end', when: [['far'], ['right']] }, { to: 'before', after: 'end' }] },
-  { name: 'lurks', animation: 'lurk', acts: [{ set: 'busy', to: true }, { set: 'hunting', to: false }], links: [{ to: 'misses', after: 'end', when: [['bites', '=', 1]] }, { to: 'eats', after: 'end' }] },
+  { name: 'lurks', animation: 'lurk', acts: [{ set: 'busy', to: true }, { set: 'hunting', to: false }], links: [{ to: 'misses', after: 'end', when: [['bites', '=', 1], ['high', '=', false]] }, { to: 'leaps', after: 'end' }] },
   { name: 'misses', animation: 'miss', acts: [{ set: 'bites', to: 2 }, { fire: 'splash' }, { set: 'east', to: false }, { fire: 'turn' }], links: [{ to: 'lurks', after: 'end' }] },
-  { name: 'eats', animation: 'eat', acts: [{ tell: caught }, { fire: 'splash' }], links: [{ to: 'chews', after: 'end' }] },
+  { name: 'leaps', animation: 'leap', acts: [{ set: 'dodged', to: false }, { fire: 'splash' }], links: [...([[['high']], [['dodged']], [['here', '=', false], ['finger', '=', false]]] as Test[][]).map((when): Link => ({ to: 'snaps', after: 'end', when })), { to: 'eats', after: 'end' }] },
+  { name: 'snaps', animation: 'snap', links: [{ to: 'gone', after: 'end' }] },
+  { name: 'eats', animation: 'eat', acts: [{ tell: caught }], links: [{ to: 'chews', after: 'end' }] },
   { name: 'chews', animation: 'chew', acts: [{ fire: 'turn' }, { fire: 'splash' }], links: [{ to: 'burps', after: 'end', when: [['bites', '=', 2]] }, { to: 'spits', after: 'end' }] },
   { name: 'spits', animation: 'yuck', acts: [{ set: 'bites', to: 1 }, { fire: 'spit' }], links: [{ to: 'gone', after: 'end' }] },
   { name: 'burps', animation: 'burp', acts: [{ set: 'bites', to: 0 }, { fire: 'spit' }], links: [{ to: 'gone', after: 'end' }] },
@@ -380,29 +395,20 @@ sea.layer('post', [
 once('to left', 60, [flip, 'sx', 1], [relics, 'sx', 1])
 once('to right', 60, [flip, 'sx', -1], [relics, 'sx', -1])
 sea.layer('side', [
-  { name: 'to left', animation: 'to left', links: [{ to: 'to right', when: [['turn'], ['east']] }] },
-  { name: 'to right', animation: 'to right', links: [{ to: 'to left', when: [['turn'], ['east', '=', false]] }] },
+  { name: 'to left', animation: 'to left', acts: [{ set: 'turned', to: false }], links: [{ to: 'to right', when: [['turn'], ['east']] }] },
+  { name: 'to right', animation: 'to right', acts: [{ set: 'turned', to: true }], links: [{ to: 'to left', when: [['turn'], ['east', '=', false]] }] },
 ])
 
-// The way back of the pointer: from its mouth to wherever the real one is by then.
-const BACK = SPIT + 26
-once('in the bag', 60, [flight, 'sx', 0], [flight, 'sy', 0], [flies, 'strength', 0], [relic, 'sx', 0], [relic, 'sy', 0], [rings, 'alpha', 0])
-once('flight', BACK + 7, [flies, 'strength', [[0, 0, 'hold'], [SPIT, 0, [0.4, 0.2, 0.6, 0.9]], [BACK, 1]]], [flight, 'y', [[0, 0, 'hold'], [SPIT, 0, rise], [SPIT + 14, -150, fall], [BACK, 0]]],
-  [flight, 'turn', [[0, -300, 'hold'], [SPIT, -300, linear], [BACK, 360]]], ...scales(flight, [0, 0, 0, 'hold'], [SPIT, 0.7, 0.7, out], [SPIT + 13, 2.3, 2.3, soft], [BACK, 1, 1, out], [BACK + 2, 1.35, 0.6, soft], [BACK + 5, 0.9, 1.12, soft], [BACK + 7, 1, 1]))
-once('there', 4)
+// The way back of the pointer. From here on it is the page's, but the drop looks there.
+once('in the bag', SPIT, [flies, 'strength', 0], [relic, 'sx', 0], [relic, 'sy', 0], [rings, 'alpha', 0])
+once('out', 90, [flies, 'strength', [[0, 0, both], [10, 1]]])
 once('relic', 130, ...scales(relic, [0, 0, 0, 'hold'], [SPIT, 1.2, 1.2, out], [36, 2.6, 2.6]), [relic, 'x', [[0, -58, 'hold'], [SPIT, -58, linear], [54, -150]]], [relic, 'y', [[0, -90, 'hold'], [SPIT, -90, rise], [36, -215, fall], [54, 14, out], [64, -16, soft], [78, 2, soft], [92, -6, ease.in], [128, 90]]],
   [relic, 'turn', [[0, 0, 'hold'], [SPIT, 0, linear], [54, 540, soft], [66, 520, soft], [80, 548, soft], [128, 535]]], [rings, 'alpha', [[0, 0, 'hold'], [54, 1, linear], [92, 0]]], ...scales(rings, [54, 0.2, 0.2, out], [92, 1.6, 1.6]))
 sea.layer('arrow', [
-  { name: 'in the bag', animation: 'in the bag', links: [{ to: 'relic', when: [['spit'], ['finger']] }, { to: 'flies', when: [['spit']] }] },
-  { name: 'flies', animation: 'flight', links: [{ to: 'there', after: 'end' }] },
-  { name: 'there', animation: 'there', acts: [{ tell: landed }], links: [{ to: 'in the bag', after: 'end' }] },
+  { name: 'in the bag', animation: 'in the bag', links: [{ to: 'relic', when: [['spit'], ['finger']] }, { to: 'comes', when: [['spit']] }] },
+  { name: 'comes', animation: 'in the bag', links: [{ to: 'right', after: 'end', when: [['turned']] }, { to: 'left', after: 'end' }] },
+  ...([['left', spatLeft], ['right', spatRight]] as const).map(([name, tell]): State => ({ name, animation: 'out', acts: [{ tell }], links: [{ to: 'in the bag', after: 'end' }] })),
   { name: 'relic', animation: 'relic', links: [{ to: 'in the bag', after: 'end' }] },
-])
-once('mouse', 60, [bait, 'alpha', 1])
-once('finger', 60, [bait, 'alpha', 0])
-sea.layer('finger', [
-  { name: 'mouse', animation: 'mouse', links: [{ to: 'finger', when: [['finger']] }] },
-  { name: 'finger', animation: 'finger', links: [{ to: 'mouse', when: [['finger', '=', false]] }] },
 ])
 
 // How it feels
@@ -439,3 +445,9 @@ for (const [way, side] of sides) {
   sea.listen(zone(MID + side * 1000, 0, 2000, TALL), ['down'], { set: 'east', to: way === 'left' })
   sea.listen(zone(side * 2012, 0, 4000, 2 * TALL, mark), ['move'], { set: 'east', to: way === 'right' })
 }
+// What it can eat: its mouth is this far around the pointer, which is more than one sees of it.
+const [WIDE, ABOVE, BELOW] = [58, 60, 70]
+sea.listen(zone(MID, REACH - ABOVE - 1000, W, 2000), [...heard], { set: 'high', to: true })
+sea.listen(zone(MID, REACH - ABOVE + 1000, W, 2000), [...heard], { set: 'high', to: false })
+sea.listen(zone(0, (BELOW - ABOVE) / 2, WIDE * 2, ABOVE + BELOW, reach), ['move'], { set: 'dodged', to: false })
+for (const [x, y, width] of [[-WIDE - 2000, 0, 4000], [WIDE + 2000, 0, 4000], [0, -ABOVE - 1000, WIDE * 2], [0, BELOW + 1000, WIDE * 2]] as const) sea.listen(zone(x, y, width, 2000, reach), ['move'], { set: 'dodged', to: true })

@@ -53,16 +53,20 @@ frame it draws. If time is missing between two of these reports, that is a stop.
 The sea at the end of the page is a `.riv` file. `animations/sea.ts` draws it, and the build compiles it. Its tag looks like all the others. The player for it loads when the sea is 300 px below the window. Player
 and file are 77 KB together.
 
-The state machine in the file follows the pointer. If a visitor clicks, a shark eats the pointer and spits out a new one. `src/scripts/sea.ts` does what the file can't do:
+The state machine in the file follows the pointer. If a visitor clicks, a shark jumps at the pointer. It eats the pointer only if that is still in its mouth when the jaws shut. If the visitor was faster, or the pointer is too high, the shark
+snaps at nothing. `src/scripts/sea.ts` does what the file can't do:
 
-- It hides the real pointer when the file sends the event `caught`, and shows it again on `landed`. It shows the pointer earlier if the visitor leaves the water or presses a key, and always after 2.8 seconds.
+- It hides the real pointer on the whole page when the file sends the event `caught`.
+- On `spat left` or `spat right` it draws an arrow that flies from the shark's mouth to the real pointer. The real pointer is back when the arrow arrives, after about 2.6 seconds.
+- It shows the pointer at once if the visitor presses a key, changes the tab, or scrolls until the sea is out of view. After 5 seconds it shows the pointer in any case.
 - It tells the sea what happens on the text over the water, and where a finger is while the page scrolls. Links still work, and visitors can still select the text.
 - It sets the input `finger` for touch, because there is no pointer to hide. The shark then spits out an old pointer, which sinks.
 
 If you change the file, keep this in mind:
 
 - One unit is one CSS pixel in windows from 861 to 3840 px. So the drawn pointer is as large as the real one.
-- The upper 60 units are behind the section above, so that the shark's nose has room. The lower 140 are behind the text.
+- `sea.ts` knows from the file where the mouth is when the shark spits (`MOUTH`), and draws the same arrow (`POINTER`). Change both together.
+- The upper 60 units are behind the section above, as empty sky. The lower 140 are behind the text.
 - Visitors who ask for less motion see only the still. Don't load `sea.ts` for them: if a script listens to the events of the sea, its player loads.
 
 ## The name
