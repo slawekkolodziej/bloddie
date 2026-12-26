@@ -19,6 +19,10 @@ const SELDOM = 2000
 /** After so many without the page being called when it should be, the display is looked for again. */
 const STUBBORN = SELDOM + 4000
 
+/** Milliseconds between two refreshes of the slowest display, and those that a page has to be busy to miss one. */
+const LONGEST = 17.5
+const BUSY = 12
+
 export class Clock {
   /** Milliseconds between two refreshes. */
   refresh = 1000 / 60
@@ -34,8 +38,8 @@ export class Clock {
   #again = 0
   #calls = MANY
   #pause = 0
-  /** Looks that found something else than the one before, lately. */
-  #doubts = 0
+  /** Looks at a page that had time and was called more slowly than the display goes, or half of them after one at a busy page. */
+  #slow = 0
 
   constructor(ask: (calls: number) => void) {
     this.#ask = ask
@@ -83,18 +87,26 @@ export class Clock {
     if (!this.#beat) this.refresh += (passed - this.refresh) * (passed < this.refresh ? 0.1 : 0.02)
   }
 
-  /** Takes the times at which the page was called. A busy page is called late, and never early. */
-  heard([, ...times]: number[]) {
+  /**
+   * Takes the times at which the page was called, and after how long it had time for something else, at worst. A busy page
+   * is called late, and never early.
+   */
+  heard([, ...times]: number[], busy: number) {
     const now = performance.now()
     const [a, b, c] = times as [number, number, number]
+    const space = (c - a) / 2
     const first = times.length >= FEW
+    // The page's own work keeps other things waiting, too, or comes unevenly. A system that calls it less often does neither.
+    const held = busy > BUSY || Math.abs(b - a - space) > 2
     const middle = (values: number[]) => values.sort((a, b) => a - b)[values.length >> 1]!
     /** How long after a refresh the calls came, if there is one at `beat` and one every `refresh`. */
     const lates = (beat: number, refresh: number) => times.map((time) => time - beat - Math.round((time - beat) / refresh) * refresh)
     if (first) {
       this.#beat = a
       this.#pause = 125
-      const gap = middle(times.slice(1).map((time, i) => time - times[i]!))
+      const all = middle(times.slice(1).map((time, i) => time - times[i]!))
+      // Displays have at least 60 refreshes a second. With fewer calls, the page misses some.
+      const gap = all / Math.ceil(all / LONGEST)
       let least = Infinity
       for (let refresh = gap * 0.92; refresh < gap * 1.08; refresh += gap / 1000) {
         // With the right one, most calls are about as early as the earliest.
@@ -105,18 +117,27 @@ export class Clock {
           this.refresh = refresh
         }
       }
-      // A timer drifts through the refreshes. If the worker was always called at the same moment, it is by the display.
+      // A timer drifts through the refreshes. If the worker was always called at the same moment, it is by the display. What
+      // a busy page says about that may fit the timer by chance.
       const own = this.#own.map((time) => {
         const turns = (time - this.#own[0]!) / this.refresh
         return Math.abs(turns - Math.round(turns))
       })
       this.#own = []
-      if (own.length > VOTES && middle(own) < 0.12) {
+      if (own.length > VOTES && middle(own) < 0.12 && !held) {
         this.#votes = TRUST
         this.#beat = this.#again = 0
         return
       }
     }
+    let each = Math.max(1, Math.round(space / this.refresh))
+    this.#slow = held ? this.#slow / 2 : each > 1 || space > LONGEST ? this.#slow + 1 : 0
+    // Several in a row: Low Power Mode, or a slower display. Otherwise the page misses refreshes, and the worker need not.
+    if (this.#slow > 3) {
+      this.refresh *= each
+      each = 1
+    } else if (this.#slow < 1) this.refresh /= Math.ceil(this.refresh / LONGEST)
+    if (held && !first) return void (this.#again = now + 300)
     const { refresh } = this
     const count = Math.round((a - this.#beat) / refresh)
     const late = Math.min(...lates(this.#beat, refresh))
@@ -129,18 +150,15 @@ export class Clock {
       this.#beat += count * refresh + late
       if (count) this.refresh += late / count / 2
     }
-    // Another display or Low Power Mode, or so long ago that nobody knows any more which refresh is which. Otherwise the
+    // Another display, or so long ago that nobody knows any more which refresh is which. Otherwise the
     // display goes on as it did, and it is the page that is called at another time: once its layers were late for a
     // refresh, that can last for seconds. What is not known well yet gets no such trust.
     const lost =
       !first &&
-      ([b - a, c - b, (c - a) / 2].every((gap) => Math.abs(gap / refresh - 1) > 0.25) ||
+      (Math.abs(space / refresh - each) > 0.08 ||
         count > 500 ||
         (!agrees && (this.#pause < SELDOM || now - this.#sure > STUBBORN)))
     this.#calls = lost ? MANY : FEW
-    // A busy page is called late, and every look finds something else. To ask it ever more would make that worse.
-    const wait = 250 * 2 ** Math.max(0, this.#doubts - 1)
-    this.#again = now + (agrees ? Math.max(this.#pause, wait / 2) : lost ? wait - 250 : wait)
-    if (!first) this.#doubts = Math.min(4, Math.max(0, this.#doubts + (agrees ? -1 : 1)))
+    this.#again = now + (!lost && agrees && each < 2 ? this.#pause : 100)
   }
 }

@@ -75,8 +75,11 @@ export type ToWorker =
   | [Op.Stats]
   /** One of those, or nothing if the page could not get it. */
   | [Op.Given, url: string, what: Given | undefined]
-  /** When `requestAnimationFrame` called the page, in milliseconds since 1970: clocks of workers start later. */
-  | [Op.Calls, times: number[]]
+  /**
+   * When `requestAnimationFrame` called the page, in milliseconds since 1970: clocks of workers start later. `late` is how
+   * many milliseconds other things waited for the page meanwhile, at worst.
+   */
+  | [Op.Calls, times: number[], late: number]
   /** Asks for the sounds of an animation. From then on the worker talks as in `FromScore`, until it gets any answer. */
   | [Op.Sound, id: number, port: MessagePort]
 
@@ -135,8 +138,8 @@ export interface WorkerEvents extends MachineEvents {
   /** One more for `AnimationInfo.warnings`, which the page has already. */
   warning: string
   stats: Stats
-  /** Asks for the times of so many calls. */
-  calls: number
+  /** Asks for the times of so many calls, and says when: in milliseconds since 1970. */
+  calls: [count: number, asked: number]
   /** Wants the page to load one of its scripts, and to give it this end of a channel. */
   helper: [name: Helper, port: MessagePort]
 }

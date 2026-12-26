@@ -129,10 +129,22 @@ repository, with npm and pnpm. `test.ts` there says how to try other versions of
   at first and then 4 times every other second, with no work in those calls and none at all while nothing plays or
   nobody looks. `clock.ts` finds the refreshes from that and sets its own timer, so that frames are done in the middle
   between two of them: the display takes them shortly before a call, and that is as far from both ends as it gets. It
-  goes with Low Power Mode and other displays. Once the refreshes are known, a page that is called at another time does
-  not move them: Safari does that for seconds after its layers were late once. Only when it stays so for 6 seconds, or
-  comes at another pace, are they looked for again. On a busy page, where each look finds something else, they
-  get rarer: it must not be asked more because it is called late.
+  goes with other displays. Once the refreshes are known, a page that is called at another time does not move them: Safari
+  does that for seconds after its layers were late once. Only when it stays so for 6 seconds, or comes at another pace, are
+  they looked for again.
+- **A busy page does not slow down the worker.** A page can only be called late, and at most once for each refresh. So when
+  it is called less than 57 times a second, or for every second refresh of a known display, it has missed some, and the
+  worker goes on. Low Power Mode looks the same from the times, but there the main thread is free. So the page also says how
+  long it was busy at worst: how late it heard the question, and how long a timeout took after each of the calls. In WebKit
+  timeouts go before other tasks, so there only the question shows those; it counts twice. After 4 looks in a row where that
+  was at most 12 ms and the calls came evenly, it is the pace of the system, and the worker follows it. One look at a busy
+  page takes back half of that, so a page that is busy now and then in Low Power Mode still gets there. What a busy page says
+  is only good for a first guess, and is asked again every 0.3 seconds. When it has time again, all is well within about half
+  a second. What cannot be told apart:
+  - A page with nothing to do that the browser calls for every second refresh because the GPU is behind looks like Low
+    Power Mode. The worker goes along.
+  - A page that is busy from the beginning hides how fast a display with more than 60 refreshes is. Until it has time,
+    those with 120 may get 60 frames a second.
 - **Frames are drawn ahead.** At each refresh the worker first shows what it drew the last time, and then draws the next
   frame. So frames come at the same early moment whatever they cost, and one may take nearly a whole refresh, or longer
   now and then. It is one frame and no more, and the picture is not later than before: a frame is drawn for the time it
@@ -377,7 +389,7 @@ nothing of it is loaded until an animation has the option `stateMachine`, or a m
 
 ## Size budget (gzip)
 
-Main-thread entry 3.11 KB, worker 8.5 KB, core 76.26 KB. Of those the hooks for state machines are 0.1, 0.2 and 0.25 KB, which pages without one pay, too, but none with compiled files. Modules have their limits next to their names in
+Main-thread entry 3.14 KB, worker 8.58 KB, core 76.26 KB. Of those the hooks for state machines are 0.1, 0.2 and 0.25 KB, which pages without one pay, too, but none with compiled files. Modules have their limits next to their names in
 `scripts/modules.txt`, about 5% above their size: raise one on purpose, or make two of it. Text without
 embedded glyphs loads another 2 KB (`fonts.js`) next to the worker, and files with images
 1.9 KB (`images.js`), and those with a state machine that is used 2.55 KB (`machine.js`). The page loads 0.5 KB (`svg.js`) if there is an SVG among them, and 0.75 KB (`interact.js`) if a machine listens to the pointer. For sound it is 3.1 KB (`sound.js`), and 1.9 KB for the worker (`score.js`). `pnpm build` prints all of them, also with brotli. `std.json` is not used in the engine: its

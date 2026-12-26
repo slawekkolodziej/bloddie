@@ -145,7 +145,7 @@ const attempt = () =>
       done()
       for (const [id, type, detail] of data) {
         if (type === 'stats') statsWaiters.splice(0).forEach((resolve) => resolve(detail))
-        else if (type === 'calls') note(detail)
+        else if (type === 'calls') note(...detail)
         else if (ENGINE && type === 'helper') helpers[detail[0]]().then(({ serve }) => serve(detail[1], clients.get(id)?.canvas), (error) => detail[1].postMessage(error))
         else clients.get(id)?.receive(type, detail)
       }
@@ -158,13 +158,21 @@ const create = () =>
     flush()
   }, fail))
 
-/** Tells the worker when the page is called for a refresh, which its own browser may not. */
-function note(count: number) {
+/**
+ * Tells the worker when the page is called for a refresh, which its own browser may not, and how busy it is: how long it
+ * took to hear this question from `asked`, or to have time after a call. In WebKit timeouts go before other tasks, so only
+ * the question notices those. It is one try against several, and counts twice.
+ */
+function note(count: number, asked: number) {
   const times: number[] = []
+  let late = (performance.timeOrigin + performance.now() - asked) * 2
   const call = (now: number) => {
     times.push(performance.timeOrigin + now)
-    if (times.length < count) requestAnimationFrame(call)
-    else send([Op.Calls, times])
+    setTimeout(() => {
+      late = Math.max(late, performance.now() - now)
+      if (times.length < count) requestAnimationFrame(call)
+      else send([Op.Calls, times, late])
+    })
   }
   requestAnimationFrame(call)
 }
