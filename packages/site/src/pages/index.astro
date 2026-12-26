@@ -45,7 +45,7 @@ const types = [
   { type: 'AB', attributes: ['autoplay', 'bounce', 'loop'], say: 'starts by itself, there and back.', autoplay: true, loop: true, bounce: true },
   { type: 'O', attributes: [], say: 'plays once when you click.', autoplay: false, loop: false, bounce: false },
 ]
-const made = [['mark', 'the logo'], ['cells', 'the microscope'], ['pulse', 'the runner'], ['germ-virus', 'a germ'], ['press', 'the press'], ['hop', 'the hopping drop'], ['bat', 'the bat'], ['flood', 'the sea']] as const
+const made = [['mark', 'logo'], ['cells', 'lens'], ['pulse', 'runner'], ['germ-virus', 'germ'], ['press', 'press'], ['hop', 'drop'], ['bat', 'bat'], ['flood', 'sea']] as const
 const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
 ---
 <Page title="Bloddie: a Lottie player that stays off the main thread" description="A small, fast Lottie player. One worker draws every animation on the page, a build turns files into CSS or a few KB, and the engine is written in Blood.">
