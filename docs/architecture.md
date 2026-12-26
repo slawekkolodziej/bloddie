@@ -89,7 +89,8 @@ repository, with npm and pnpm. `test.ts` there says how to try other versions of
   single dear frames change nothing.
   - *Large canvases* may have 8.3 megapixels, which is 4K. Those with more than 2 get more such steps, up to six, so that
     all of them can get down to about 1 megapixel: a device that is too slow must not pay for a limit that is there for
-    fast ones. At 8.3 megapixels a canvas takes 32 MB in the engine, and layers and the picture of what lies still come
+    fast ones. For the same reason what moves begins with 2 megapixels and gets the others after half a second, once it
+    is known what frames cost. So the first frame takes no longer than on a small canvas. At 8.3 megapixels a canvas takes 32 MB in the engine, and layers and the picture of what lies still come
     on top: the file with the most of them that was looked at takes 250 MB, and 105 at 2 megapixels. Phones stay
     below 2 megapixels, since they get at most 2 pixels per CSS pixel.
   - *Back*: what more pixels cost only trying can tell. It takes one step back at a time, the first after 4 seconds, and
@@ -103,9 +104,9 @@ repository, with npm and pnpm. `test.ts` there says how to try other versions of
 - **An even rhythm before a high rate.** Where that is not enough, as on slow phones,
   the most expensive animations draw on every 2nd, 3rd or 4th one: the fastest that the worker can keep. Displays with
   more than 60 Hz get down to 60 first, before anything loses pixels. Work may take
-  nine tenths of a refresh. What frames cost is looked at twice a second: what two thirds of them stay below counts, at once if it is
-  more than before, and only by and by if it is less. Files change: in one frames cost four times as much from the third second on, and
-  a mean that follows slowly lets it stutter meanwhile. A dear frame now and then does not count, and because processors make frames dearer
+  nine tenths of a refresh. What frames cost is a mean that follows what they take, faster up than down. How fast is a compromise: in one file
+  frames cost four times as much from the third second on, and stutter until that is noticed, but whoever believes every
+  dear stretch at once draws others at half the rate they could have. A dear frame now and then does not count, and because processors make frames dearer
   when there are fewer of them, a slowed animation tries the faster rhythm early, but after each failure half as often.
   Tuned on [a real phone](../packages/visual/README.md#on-a-phone).
 - **Frames follow the display.** Chromium and Firefox call `requestAnimationFrame` of a worker for each refresh. WebKit

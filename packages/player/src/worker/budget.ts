@@ -6,15 +6,13 @@
 export interface Paced {
   /** Milliseconds one frame costs: rather one of the dear ones than the average. */
   cost: number
-  /** What those since the last look at it took. */
-  costs: number[]
   /** Draw on one of this many refreshes. */
   every: number
   phase: number
   /** How much smaller than it should be it is drawn, on each side, and how many times it may be made smaller. */
   scale: number
   steps: number
-  /** How many steps it has given up. */
+  /** How many steps it has given up. Below 0 until it is looked at for the first time: so many times smaller it began. */
   level: number
   /** Its level before the last try to give up less, and what a frame cost there. */
   known: [level: number, cost: number]
@@ -46,29 +44,30 @@ const RELUCTANT = 4
 const SUSTAINED = 2
 /** `strain` of whoever has just taken a step back. If that was too early, it does not take long to say so. */
 const TRIED = 9
+/**
+ * What frames cost, after one more. Falls slowly, so that the rhythm does not change with every easy stretch, and a
+ * single dear frame does not count for much. At two thirds of these rates files that become dear stutter until it is
+ * noticed. At twice the rates the few dear frames of others slow them down for long.
+ */
+export const learn = (cost: number, took: number, refresh: number) =>
+  cost + (took > cost ? Math.min(took - cost, refresh / 3) * 0.15 : (took - cost) * 0.04)
+
 /** How many times it is made smaller and the rhythm at a level. `free`: refreshes that can go before it is less than 60 a second. */
 function step({ steps }: Paced, level: number, free: number): [less: number, every: number] {
   const n = level - free + 1
-  return n > 0 ? [n % (steps + 1), free + Math.floor(n / (steps + 1))] : [0, level + 1]
+  return n > 0 ? [n % (steps + 1), free + Math.floor(n / (steps + 1))] : [Math.max(0, -level), level + 1]
 }
 
 /** Called about twice a second. `spare`: how much of a refresh stays free. With turns of several it is still that of one. */
 export function pace(animations: Paced[], refreshMs: number, spare = 0.25) {
   // 60 Hz is never measured exactly.
   const free = Math.max(1, Math.floor(17 / refreshMs))
-  const before = animations.map((a) => {
-    // Rises at once: a file can become ten times as dear from one frame to the next, and until that is noticed it
-    // stutters. A few frames that are dearer than the others do not count. Falls slowly, or the rhythm would change with
-    // every easy stretch.
-    const dear = a.costs.sort((a, b) => a - b)[Math.floor((a.costs.length * 2) / 3)]!
-    if (dear >= 0) a.cost = Math.max(dear, (a.cost + dear) / 2)
-    a.costs = []
-    return { level: a.level, steps: step(a, a.level, free) }
-  })
+  const at = (a: Paced) => step(a, a.level, free)
+  const before = animations.map((a) => ({ level: a.level, steps: at(a) }))
   /** What one frame should cost at another level. */
   const expect = (a: Paced, i: number) => {
     const was = before[i]!
-    const [less, every] = step(a, a.level, free)
+    const [less, every] = at(a)
     const by = CHEAPER ** (less - was.steps[0])
     if (a.level >= was.level) return a.cost * by
     // What it costs to give up less only trying can tell, so this is on the low side.
@@ -76,21 +75,20 @@ export function pace(animations: Paced[], refreshMs: number, spare = 0.25) {
   }
   let total: number
   for (const a of animations) a.level = 0
-  for (;;) {
+  while (animations.length) {
     // Slowing down whoever costs the most per refresh evens the load out, and spares the cheap ones.
     total = 0
     let most = 0
-    let worst: Paced | undefined
+    let worst!: Paced
     animations.forEach((a, i) => {
-      const share = expect(a, i) / step(a, a.level, free)[1]
+      const share = expect(a, i) / at(a)[1]
       total += share
       if (share >= most) {
         most = share
         worst = a
       }
     })
-    if (!worst) break
-    const [less, every] = step(worst, worst.level, free)
+    const [less, every] = at(worst)
     if (total <= refreshMs * (1 - spare / every) || (every * refreshMs > SLOWEST_MS && less === worst.steps)) break
     worst.level++
   }
@@ -99,7 +97,7 @@ export function pace(animations: Paced[], refreshMs: number, spare = 0.25) {
   animations.forEach((a, i) => {
     const was = before[i]!
     let known = 0
-    const slower = was.level < free || step(a, a.level, free)[1] > was.steps[1]
+    const slower = was.level < free || at(a)[1] > was.steps[1]
     if (a.steps && a.level >= free && slower && ++a.strain < SUSTAINED) a.level = was.level
     else if (a.level > was.level) {
       // Giving up less was too much: back to what worked before, and the next try has to wait twice as long.
@@ -109,24 +107,22 @@ export function pace(animations: Paced[], refreshMs: number, spare = 0.25) {
       // If that is too much now as well, it was not the try.
       a.strain = 0
       a.patience = Math.min(PATIENT, a.patience * 2)
-      a.rest = a.patience * (step(a, a.level, free)[0] ? RELUCTANT : 1)
+      a.rest = a.patience * (at(a)[0] ? RELUCTANT : 1)
     } else if (a.level < was.level) {
       // Where frames became cheap there is less to be afraid of.
       a.rest -= total < refreshMs * 0.4 ? 8 : 1
       if (a.rest < 0) {
         a.strain = TRIED
         a.known = [was.level, a.cost]
-        // One step at a time, as what fails says nothing about the ones before. Unless the next is too much as it is.
-        const least = a.level
+        // One step at a time, as what fails says nothing about the ones before.
         a.level = was.level - 1
-        if (expect(a, i) > refreshMs * (step(a, a.level, free)[1] - spare)) a.level = least
       } else a.level = was.level
     } else {
       a.strain = 0
       if (!a.level) a.patience = Math.max(1, a.patience * 0.97)
     }
     a.cost = known || expect(a, i)
-    const [less, every] = step(a, a.level, free)
+    const [less, every] = at(a)
     a.every = every
     a.scale = SMALLER ** less
     if (every > 1) a.phase = turn++

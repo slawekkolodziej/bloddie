@@ -265,14 +265,18 @@ to 0.7 of each side only, whatever the size:
 - After 1.5 seconds instead of 6 `media6degrees` was only 47% even: its frames cost four times as much from the third second on, and
   what they cost was learned too slowly.
 
-What was changed for that was tried on a simulated display with the worker's own code, fed with what each frame of 57 website
-files costs, times six factors for slower machines, and then on 49 files that had not been looked at. Those 49 at 60 Hz: frames per second,
-and in brackets how many of them stood longer or shorter than the one before:
+Since then what frames cost is learned twice as fast, a large canvas gets down to 1 megapixel, begins with 2, and is drawn less
+often only after a second look. That was tried on a simulated display with the worker's own code, fed with what each frame of 57
+website files costs, times factors for slower machines, and then on 49 files that had not been looked at. Those 49 at 2 megapixels
+and 60 Hz: frames per second, and in brackets how many of them stood longer or shorter than the one before:
 
 | 90% of the frames take up to | 0.6 of a refresh | 1 | 1.5 | 2.2 | 3.5 | 6 |
 |---|---|---|---|---|---|---|
 | before | 60 (0.3%) | 59 (2.5%) | 50 (6.4%) | 39 (9.1%) | 30 (20.3%) | 24 (31.3%) |
-| now | 60 (0.3%) | 59 (2.3%) | 51 (3.5%) | 35 (5.6%) | 23 (10.0%) | 15 (24.8%) |
+| now | 60 (0.3%) | 59 (2.5%) | 53 (4.4%) | 40 (8.6%) | 31 (12.7%) | 24 (25.9%) |
+
+With a canvas of 8.3 megapixels, against the old limit of 2, these machines get 86 to 98% of the frames per second. Those that need
+less than a fifth of a refresh have all pixels after half a second.
 
 Drawing time at 0.85, 0.7 and 0.5 of each side, 14 files with dear frames: 74%, 54% and 30%. At 0.7 fine text and hard edges
 are a little softer, at 0.5 everything is.

@@ -40,7 +40,7 @@ test('draws less sharp instead of less often', async () => {
   expect(late.filter((it, i) => it !== late[i - 1]).length / late.length).toBeGreaterThan(0.93)
 })
 
-test('a file that suddenly becomes dear is slowed down after two looks at it', async () => {
+test('a file that suddenly becomes dear is slowed down soon, but not for a moment', async () => {
   // As media6degrees, whose frames take 7 times as long from the third second on.
   for (const ms of [26, 60]) {
     const easy = seconds(2)
@@ -48,7 +48,7 @@ test('a file that suddenly becomes dear is slowed down after two looks at it', a
     const { sizes } = await run(true, seconds(4), one(), { cost: (_, pixels) => (++drawn < easy ? 4 : dear(ms)(0, pixels)) })
     const from = sizes.findIndex(([size], i) => i > easy && size !== FULL)
     expect(from - easy, `${ms} ms`).toBeGreaterThan(32)
-    expect(from - easy, `${ms} ms`).toBeLessThan(80)
+    expect(from - easy, `${ms} ms`).toBeLessThan(120)
   }
 })
 
@@ -60,6 +60,21 @@ test('a larger canvas gets down to as few pixels as one of 2 megapixels, and is 
   expect(side ** 2).toBeLessThan(2_073_600 * 0.52)
   expect(side ** 2).toBeGreaterThan(2_073_600 * 0.33)
   expect(sizes.at(-1)).toEqual([`${large}x${large}`])
+})
+
+test('a larger canvas begins with 2 megapixels, and has all of them as soon as the device proves fast enough', async () => {
+  const large = 2200
+  const add2 = (options: PlayerOptions) => new Map<number, Step[]>([[1, [add(1, moving(), options, large)]]])
+  const { sizes, flashes } = await run(true, seconds(1.5), add2({ autoplay: true }), { cost: (_, pixels) => pixels / 1e6 })
+  const side = (i: number) => +sizes[i]![0]!.split('x')[0]!
+  const first = sizes.findIndex(([size]) => size && size !== `${large}x${large}`)
+  expect(side(first) ** 2).toBeLessThan(2_100_000)
+  expect(side(first) ** 2).toBeGreaterThan(1_400_000)
+  expect(sizes.slice(seconds(1)).flat().every((size) => size === `${large}x${large}`)).toBe(true)
+  expect(flashes).toBe(0)
+  // Whoever does not move is sharp from the beginning.
+  const still = await run(true, seconds(0.5), add2({}), { cost: (_, pixels) => pixels / 1e6 })
+  expect(new Set(still.sizes.slice(3).flat())).toEqual(new Set([`${large}x${large}`]))
 })
 
 test('keeps all pixels where the device keeps up, for single dear frames, and where it is told to', async () => {

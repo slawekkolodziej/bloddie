@@ -65,7 +65,7 @@ export interface PlayerOptions {
   volume?: number
   /**
    * Draws fewer pixels while the device cannot keep up otherwise, down to 0.7 of each side, before it draws fewer
-   * frames. A canvas of more than 2 megapixels gets down to about 1. Whatever stands still is sharp. Default `true`.
+   * frames. A canvas of more than 2 megapixels begins with 2, and gets down to about 1. Whatever stands still is sharp. Default `true`.
    */
   adaptiveResolution?: boolean
   /**

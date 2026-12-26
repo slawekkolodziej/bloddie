@@ -97,7 +97,7 @@ player.on('error', (error) => showPlaceholder(error))
 | `hiddenTab` | `'pause'` | or `'continue'` |
 | `reducedMotion` | `'respect'` | shows a still instead of autoplaying; or `'ignore'` |
 | `maxPixelRatio`, `maxPixels` | `2`, `8294400` | limits of the canvas resolution, which is what drawing costs |
-| `adaptiveResolution` | `true` | while the device cannot keep up otherwise, draws down to 0.7 of the pixels on each side before it draws fewer frames, and canvases of more than 2 megapixels down to about 1. Whatever stands still is sharp. `false` always draws all of them; as an attribute, `adaptive-resolution="false"` |
+| `adaptiveResolution` | `true` | while the device cannot keep up otherwise, draws down to 0.7 of the pixels on each side before it draws fewer frames, and canvases of more than 2 megapixels down to about 1. Those begin with 2 until it is known what a frame costs. Whatever stands still is sharp. `false` always draws all of them; as an attribute, `adaptive-resolution="false"` |
 | `stateMachine` | what the file says | the name of a [state machine](#state-machines) of a `.lottie` file, `true` for its first one, or `null` for none |
 | `openUrls` | `false` | whether a state machine may open web pages: `true`, or a list of hosts |
 | `sound`, `volume` | `false`, `1` | plays the sounds in the file, [see below](#sound); `volume` is `0` to `1` |

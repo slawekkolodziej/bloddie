@@ -1,9 +1,9 @@
 /** When frames are drawn, and how many: the rules by themselves, with a pretended display. */
-import { pace, type Paced } from '../src/worker/budget.ts'
+import { learn, pace, type Paced } from '../src/worker/budget.ts'
 import { Clock } from '../src/worker/clock.ts'
 import { expect, file, test } from './helpers.ts'
 
-const paced = (cost = 0): Paced => ({ cost, costs: [], every: 1, phase: 0, patience: 1, rest: 0, scale: 1, steps: 0, level: 0, strain: 0, known: [0, 0] })
+const paced = (cost = 0): Paced => ({ cost, every: 1, phase: 0, patience: 1, rest: 0, scale: 1, steps: 0, level: 0, strain: 0, known: [0, 0] })
 
 /** Plays one animation for `seconds`. `cost` answers what a frame at a refresh takes. */
 function play(hz: number, seconds: number, cost: (refresh: number, animation: Paced) => number) {
@@ -15,7 +15,7 @@ function play(hz: number, seconds: number, cost: (refresh: number, animation: Pa
     if (!(i & 31)) pace([animation], refresh)
     if (rhythms.at(-1) !== animation.every) rhythms.push(animation.every)
     if (i % animation.every) continue
-    animation.costs.push(cost(i, animation))
+    animation.cost = learn(animation.cost, cost(i, animation), refresh)
     frames++
   }
   return { fps: frames / seconds, rhythms, animation }

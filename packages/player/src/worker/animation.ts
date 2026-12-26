@@ -57,7 +57,6 @@ export class Animation implements Paced {
   /** For its state machine, once that is there. */
   declare inputs: (ToWorker & { 0: Op.Input })[]
   cost = 0
-  costs: number[] = []
   every = 1
   phase = 0
   patience = 1
@@ -460,9 +459,15 @@ export class Animation implements Paced {
     let height = w && h && (Math.round(h * scale) || 1)
     const all = width
     if (this.steps) {
-      this.steps = 2
+      let more = 0
+      while (width * height * 0.7 ** more > 2_073_600) more++
       // A larger one gets smaller more often, so that all of them can get down to 1 megapixel.
-      for (let pixels = width * height; pixels > 2_073_600; pixels *= SMALLER ** 2) this.steps++
+      this.steps = more + 2
+      // It begins with 2, which every device can draw soon, and gets the others once it is known what a frame costs.
+      if (this.playing && !this.cost) {
+        this.level = -(this.strain = more)
+        this.drawnAt = this.scale = part = SMALLER ** more
+      }
     }
     if (part < 1) {
       // Both sides have to be whole. Of some sizes the one that keeps the shape best, or everything would move a little.
