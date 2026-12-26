@@ -143,11 +143,19 @@ pub fn Builder.back(mut b: Builder, m: u32) -> u32 {
 
 /// The first of six: position, angle, scale, skew.
 pub fn Builder.split(mut b: Builder, m: u32) -> u32 {
+    if b.is_still(m) { let v = parts_of(b.first_mat(m)); return b.matrix(geom.Mat { a: v[0], b: v[1], c: v[2], d: v[3], tx: v[4], ty: v[5] }) }
     let (r, new) = b.result(SPLIT, [m], 6)
     if new { b.emit(SPLIT, [r, m]) }
     r
 }
 pub fn Builder.join(mut b: Builder, parts: [u32]) -> u32 {
+    let still = true
+    for r in parts { still = still && b.is_fixed(r) }
+    if still {
+        let v: [f32; 6] = [0.0; 6]
+        for i in 0..6u32 { v[i] = b.first(parts[i]) }
+        return b.matrix(whole_of(v))
+    }
     let (r, new) = b.result(JOIN, parts, 6)
     if new { b.emit(JOIN, [r, parts[0], parts[1], parts[2], parts[3], parts[4], parts[5]]) }
     r
@@ -273,6 +281,19 @@ pub fn Builder.dash(mut b: Builder, path: u32, offset: u32, part: bool, pattern:
     let all: Vec<u32> = [r, path, offset, if part { 1 } else { 0 }]
     for w in pattern { all.push(w) }
     b.emit(DASH, all)
+    r
+}
+
+/// Six registers with a place on a path.
+pub fn Builder.along(mut b: Builder, path: u32, part: u32) -> u32 {
+    if !b.is_bent(path) && b.is_fixed(part) {
+        let p = geom.Path.new()
+        b.add_to(path, geom.IDENTITY, false, mut p)
+        let s = geom.Scratch.new()
+        return b.matrix(seat(p, b.first(part), mut s))
+    }
+    let (r, new) = b.result(ALONG, [path, part], 6)
+    if new { b.emit(ALONG, [r, path, part]) }
     r
 }
 

@@ -114,6 +114,7 @@ pub fn Runner.run(mut r: Runner, p: Program, view: geom.Mat, width: u32, height:
             TAKE => r.take(v)
             TRIM => { if dlist.built(dlist.LINES) { r.trim(v) } }
             DASH => { if dlist.built(dlist.LINES) { r.dashes(v) } }
+            ALONG => { if dlist.built(dlist.LINES) { r.settle(v[1]); let m = seat(r.shapes[v[1]].path, r.f(v[2]), mut r.work); r.set_mat(v[0], m) } }
             SOLID => r.paint = .Solid { color: unpacked(faded(r.regs[v[0]], r.f(v[1]))) }
             LINEAR | RADIAL => { if dlist.built(dlist.RAMPS) { r.ramp(op == RADIAL, v, mut out) } }
             FILL => r.fill(view, v, mut out)
@@ -204,6 +205,27 @@ priv fn Runner.settle(mut r: Runner, i: u32) {
         std.mem.swap(mut r.shapes[i].path, mut r.next)
         r.shapes[i].dashes = []
     }
+}
+
+/// The place that is a part of the way along a path. Parts beyond the ends go around, and only 0 is the start.
+priv fn seat(p: geom.Path, part: f32, mut s: geom.Scratch) -> geom.Mat {
+    let x = part - part.floor()
+    if x == 0.0 && part != 0.0 { x = 1.0 }
+    let to = p.length(mut s) * x
+    let at = geom.Cursor {}
+    let out = geom.IDENTITY
+    while p.next_contour(mut at, mut s.contour) {
+        let len = s.contour.measure(mut s.lens)
+        if s.contour.segs.is_empty() || !(len > 0.0) { continue }
+        let walk = geom.Walk {}
+        walk.skip(s.contour, s.lens, geom.min(to, len))
+        let c = s.contour.segs[walk.seg].c
+        let (q, d) = (c.at(walk.t), c.dir(walk.t))
+        out = geom.Mat { a: d.x, b: d.y, c: -d.y, d: d.x, tx: q.x, ty: q.y }
+        if to <= len { break }
+        to -= len
+    }
+    out
 }
 
 priv fn Runner.dashes(mut r: Runner, v: [u32]) {

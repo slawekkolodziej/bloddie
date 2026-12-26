@@ -11,7 +11,7 @@ priv const MOST_POINTS: f32 = 4096.0
 /// Where the controls of a quarter of a circle are.
 priv const ROUND: f32 = 0.5522848
 
-priv struct Work {
+pub struct Work {
     b: prog.Builder
     /// By the place in `File.vals`: whether a channel writes that, and the register for it once somebody has asked.
     driven: Set<u32>
@@ -22,6 +22,8 @@ priv struct Work {
     there: Vec<u32>
     /// The paths that have been made: a node's own, and the shapes' in their own space and turned the same way.
     paths: Map<u32, u32>
+    /// Bones that move with the end of their chain.
+    reached: Set<u32>
     first: u32
     identity: u32
     one: u32
@@ -63,7 +65,7 @@ pub fn make(f: File, board: u32, anims: [u32], machine: u32, keep: bool) -> (pro
     let n = a.nodes.len.to_u64()
     let w = Work {
         b: prog.Builder.new(keep), driven: Set.new(), regs: Map.new(), mats: Vec.filled<u32>(n, 0), fades: Vec.filled<u32>(n, 0), there: Vec.filled<u32>(n, 0)
-        paths: Map.new(), first: a.nodes.at, identity: 0, one: 0, zero: 0
+        paths: Map.new(), reached: Set.new(), first: a.nodes.at, identity: 0, one: 0, zero: 0
     }
     let all: Vec<u32> = []
     for i in anims { if i < f.anims.len() { all.push(i) } }
@@ -80,7 +82,7 @@ pub fn make(f: File, board: u32, anims: [u32], machine: u32, keep: bool) -> (pro
     w.b.p.width = w.b.first(wide)
     w.b.p.height = w.b.first(high)
     if !(w.b.p.width > 0.0 && w.b.p.height > 0.0) { fail Unfit { reason: "it has no size" } }
-    places(mut w, f, a)
+    places(mut w, f, a)?
     let clips = set_in(w, f, root, CLIPS) != 0
     if clips { w.b.draw(prog.FRAME, [wide, high]) }
     background(mut w, f, root, wide, high)?
@@ -122,17 +124,16 @@ priv fn child(f: File, node: u32, class: Class) -> u32 {
 }
 
 /// Where everything is, parents first.
-priv fn places(mut w: Work, f: File, a: Board) {
-    for k in a.order.at..a.order.at + a.order.len {
-        let i = f.orders[k]
+priv fn places(mut w: Work, f: File, a: Board) fails { Unfit } {
+    for i in waiting(mut w, f, a)? {
         let n = f.nodes[i]
         let at = i - w.first
-        if k == a.order.at {
+        if i == w.first {
             // What artboards have as their own place is only where they are in the editor.
             let (x, y) = (reg(mut w, f, i, BOARD_X), reg(mut w, f, i, BOARD_Y))
             let (wide, high) = (reg(mut w, f, i, BOARD_W), reg(mut w, f, i, BOARD_H))
             let (dx, dy) = (w.b.math(prog.MUL, x, wide), w.b.math(prog.MUL, y, high))
-let (turn, sx, sy) = (reg(mut w, f, i, TURN), reg(mut w, f, i, SCALE_X), reg(mut w, f, i, SCALE_Y))
+            let (turn, sx, sy) = (reg(mut w, f, i, TURN), reg(mut w, f, i, SCALE_X), reg(mut w, f, i, SCALE_Y))
             let all = w.b.place(w.identity, dx, dy, turn, sx, sy)
             // The compiler wants to know what a place is made of, but not that it is nothing.
             w.mats[at] = if w.b.first_mat(all) == geom.IDENTITY && w.b.is_still(all) { w.identity } else { all }
@@ -144,19 +145,19 @@ let (turn, sx, sy) = (reg(mut w, f, i, TURN), reg(mut w, f, i, SCALE_X), reg(mut
         w.mats[at] = w.mats[up]
         w.fades[at] = w.fades[up]
         w.there[at] = w.there[up]
-        if f.nodes[n.up].class == .Solo && n.class != .Clip {
+        if f.nodes[n.up].class == .Solo && n.class != .Clip && !is_held(n.class) {
             let active = reg(mut w, f, n.up, ACTIVE)
             let me = w.b.constant(at)
             let on = w.b.math(prog.SAME, active, me)
             w.there[at] = w.b.math(prog.MUL, w.there[up], on)
         }
         if !is_placed(n.class) { continue }
-        let x = if n.class == .Bone { if f.nodes[n.up].class is .Bone | .RootBone { reg(mut w, f, n.up, LENGTH) } else { w.zero } } else { reg(mut w, f, i, X) }
-        let y = if n.class == .Bone { w.zero } else { reg(mut w, f, i, Y) }
+        let (x, y) = own_place(mut w, f, i)
         let (turn, sx, sy) = (reg(mut w, f, i, TURN), reg(mut w, f, i, SCALE_X), reg(mut w, f, i, SCALE_Y))
         w.mats[at] = w.b.place(w.mats[up], x, y, turn, sx, sy)
         let own = reg(mut w, f, i, OPACITY)
         w.fades[at] = w.b.math(prog.MUL, w.fades[up], own)
+        hold(mut w, f, a, i)?
     }
 }
 
@@ -164,7 +165,9 @@ let (turn, sx, sy) = (reg(mut w, f, i, TURN), reg(mut w, f, i, SCALE_X), reg(mut
 priv fn within(mut w: Work, f: File, node: u32, outer: u32) -> u32 {
     let up: Vec<u32> = []
     let i = node
-    while i != outer && i != NONE { up.push(i); i = f.nodes[i].up }
+    let free = true
+    while i != outer && i != NONE { up.push(i); free = free && is_free(w, f, i); i = f.nodes[i].up }
+    if !free { let back = w.b.back(w.mats[outer - w.first]); return w.b.times(back, w.mats[node - w.first]) }
     let m = w.identity
     up.reverse()
     for i in up {
@@ -231,19 +234,7 @@ priv fn clip_to(mut w: Work, f: File, a: Board, c: u32) fails { Unfit } {
 
 /// The paths of a shape, in its space, or in that of the artboard if that is `NONE`.
 priv fn parts_of(mut w: Work, f: File, s: u32, clockwise: bool, space: u32, mut out: Vec<prog.Part>) fails { Unfit } {
-    let below: Vec<u32> = [f.nodes[s].first]
-    let all: Vec<u32> = []
-    while !below.is_empty() {
-        let i = below.pop() ?? NONE
-        while i != NONE {
-            let n = f.nodes[i]
-            if is_path(n.class) { all.push(i) }
-            if n.class != .Shape { below.push(n.first) }
-            i = n.next
-        }
-    }
-    all.sort()
-    for i in all {
+    for i in paths_in(f, s) {
         if set_in(w, f, i, PATH_FLAGS) & 1 != 0 { continue }
         let skinned = child(f, i, .Skin) != NONE
         let mat = if space == NONE { if skinned { w.identity } else { w.mats[i - w.first] } } else if skinned { let m = w.mats[s - w.first]; w.b.back(m) } else { within(mut w, f, i, s) }

@@ -1,0 +1,477 @@
+/// Constraints: nodes that are held to where another one is, or how far from it, how large, or how turned. All of it is arithmetic on
+/// registers, so whatever stands still is worked out here and leaves nothing.
+///
+/// A node is placed once all it depends on is: what it is in, what holds it, and for a path that it follows the bones of that. Bones that
+/// reach for something are the one case where a place changes again, as the last bone of a chain moves all of them. Whatever hangs on a bone
+/// of a chain, and is not of that chain, waits for the last.
+namespace rive
+
+/// More bones in a chain, and more to wait for, than any real file has.
+priv const MOST_CHAIN: u64 = 100
+priv const MOST_WAITS: u64 = 1 << 20
+priv const TOO_MANY: str = "it has too many constraints"
+
+/// A chain of bones from the first to the last, which has the constraint.
+priv struct Chain { bones: Vec<u32> }
+
+priv fn chain_of(w: Work, f: File, c: u32) -> Chain {
+    let bones: Vec<u32> = []
+    let (i, more) = (f.nodes[c].up, set_in(w, f, c, CHAIN))
+    if !is_bone(f.nodes[i].class) { return Chain { bones } }
+    bones.push(i)
+    while more > 0 && is_bone(f.nodes[f.nodes[i].up].class) && f.nodes[i].class == .Bone {
+        i = f.nodes[i].up
+        bones.push(i)
+        more -= 1
+    }
+    bones.reverse()
+    Chain { bones }
+}
+
+/// What holds a node, if that is there.
+priv fn target_in(w: Work, f: File, a: Board, c: u32) -> u32 {
+    let t = set_in(w, f, c, TARGET)
+    if t < a.nodes.len && is_placed(f.nodes[a.nodes.at + t].class) { a.nodes.at + t } else { NONE }
+}
+
+/// The nodes of an artboard so that each comes after what it depends on.
+priv fn waiting(mut w: Work, f: File, a: Board) -> Vec<u32> fails { Unfit } {
+    let all: Vec<u32> = []
+    let any = false
+    for k in a.order.at..a.order.at + a.order.len { all.push(f.orders[k]); any = any || is_held(f.nodes[f.orders[k]].class) }
+    if !any { return all }
+    // For the bones of chains, all but the last of each, those last ones.
+    let ends: Map<u32, Vec<u32>> = Map.new()
+    for i in all {
+        if f.nodes[i].class != .Reach || target_in(w, f, a, i) == NONE { continue }
+        let c = chain_of(w, f, i)
+        if c.bones.len() > MOST_CHAIN { fail Unfit { reason: TOO_MANY } }
+        for k in 0..c.bones.len() - std.num.min(c.bones.len(), 1) {
+            let known: Vec<u32> = []
+            if ends.lookup(c.bones[k]) is .Some(before) { for e in before { known.push(e) } }
+            known.push(c.bones[c.bones.len() - 1])
+            ends.insert(c.bones[k], known)
+            let _ = w.reached.insert(c.bones[k])
+        }
+    }
+    let n = a.nodes.len.to_u64()
+    // 0 nobody has asked for it, 1 it waits, 2 it is there.
+    let state = Vec.filled<u8>(n, 0)
+    let out: Vec<u32> = []
+    let open: Vec<(u32, bool)> = []
+    let steps: u64 = 0
+    for first in all {
+        open.push((first, false))
+        while !open.is_empty() {
+            let (i, done) = open.pop() ?? (first, true)
+            let at = i - w.first
+            if done { state[at] = 2; out.push(i); continue }
+            if state[at] == 2 { continue }
+            if state[at] == 1 { fail Unfit { reason: "what holds its parts goes around in a circle" } }
+            state[at] = 1
+            open.push((i, true))
+            let from = needs(w, f, a, i)
+            for k in 0..from.len() {
+                if ends.lookup(from[k]) is .Some(last) { for e in last { if !is_in(f, e, i) { from.push(e) } } }
+            }
+            steps += from.len()
+            if steps > MOST_WAITS { fail Unfit { reason: TOO_MANY } }
+            for x in from { if state[x - w.first] != 2 { open.push((x, false)) } }
+        }
+    }
+    out
+}
+
+/// What a node directly depends on.
+priv fn needs(w: Work, f: File, a: Board, i: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    if f.nodes[i].up != NONE { out.push(f.nodes[i].up) }
+    let c = f.nodes[i].first
+    while c != NONE {
+        let me = c
+        c = f.nodes[c].next
+        if !is_held(f.nodes[me].class) { continue }
+        let t = target_in(w, f, a, me)
+        if t == NONE { continue }
+        out.push(t)
+        if f.nodes[me].class != .Follow { continue }
+        for p in paths_in(f, t) {
+            out.push(p)
+            let skin = child(f, p, .Skin)
+            if skin == NONE { continue }
+            let b = f.nodes[skin].first
+            while b != NONE {
+                let bone = if f.nodes[b].class == .Tendon { set_in(w, f, b, BONE) } else { NONE }
+                if bone < a.nodes.len { out.push(w.first + bone) }
+                b = f.nodes[b].next
+            }
+        }
+    }
+    out
+}
+
+/// The paths of a shape, or the one that it is itself.
+priv fn paths_in(f: File, s: u32) -> Vec<u32> {
+    if is_path(f.nodes[s].class) { return [s] }
+    let all: Vec<u32> = []
+    if f.nodes[s].class != .Shape { return all }
+    let below: Vec<u32> = [f.nodes[s].first]
+    while !below.is_empty() {
+        let i = below.pop() ?? NONE
+        while i != NONE {
+            let n = f.nodes[i]
+            if is_path(n.class) { all.push(i) }
+            if n.class != .Shape { below.push(n.first) }
+            i = n.next
+        }
+    }
+    all.sort()
+    all
+}
+
+/// Whether anything but its own numbers decides where a node is.
+priv fn is_free(w: Work, f: File, node: u32) -> bool {
+    if w.reached.contains(node) { return false }
+    let c = f.nodes[node].first
+    while c != NONE { if is_held(f.nodes[c].class) { return false }; c = f.nodes[c].next }
+    true
+}
+
+/// Arithmetic that reads like it.
+pub fn Work.add(mut w: Work, x: u32, y: u32) -> u32 { w.b.math(prog.ADD, x, y) }
+pub fn Work.sub(mut w: Work, x: u32, y: u32) -> u32 { w.b.math(prog.SUB, x, y) }
+pub fn Work.mul(mut w: Work, x: u32, y: u32) -> u32 { w.b.math(prog.MUL, x, y) }
+pub fn Work.div(mut w: Work, x: u32, y: u32) -> u32 { w.b.math(prog.DIV, x, y) }
+/// From `x` to `y`.
+pub fn Work.mix(mut w: Work, x: u32, y: u32, part: u32) -> u32 {
+    let rest = w.sub(w.one, part)
+    let (a, b) = (w.mul(x, rest), w.mul(y, part))
+    w.add(a, b)
+}
+/// The shorter way from an angle to another one.
+pub fn Work.between(mut w: Work, from: u32, to: u32) -> u32 {
+    let (tau, half, back) = (w.b.number(std.f32.TAU), w.b.number(std.f32.PI), w.b.number(-std.f32.PI))
+    let (a, b) = (w.b.math(prog.REST, from, tau), w.b.math(prog.REST, to, tau))
+    let d = w.sub(b, a)
+    let (over, under) = (w.b.math(prog.LESS, half, d), w.b.math(prog.LESS, d, back))
+    let turns = w.sub(under, over)
+    let more = w.mul(turns, tau)
+    w.add(d, more)
+}
+/// The space around a node.
+pub fn Work.around(w: Work, f: File, node: u32) -> u32 {
+    let up = f.nodes[node].up
+    if up != NONE && is_placed(f.nodes[up].class) { w.mats[up - w.first] } else { w.identity }
+}
+/// A matrix as it is seen from the space around a node.
+pub fn Work.seen_from(mut w: Work, f: File, node: u32, m: u32) -> u32 { let out = w.around(f, node); let back = w.b.back(out); w.b.times(back, m) }
+pub fn Work.brought(mut w: Work, f: File, node: u32, m: u32) -> u32 { let out = w.around(f, node); w.b.times(out, m) }
+
+/// A switch of a constraint, which nothing may change.
+priv fn flag(w: Work, f: File, c: u32, slot: u32) -> u32 fails { Unfit } {
+    let .Some(x) = fixed(w, f, c, slot) else { fail Unfit { reason: "a constraint is set in another way" } }
+    x
+}
+
+/// Its own place, before anything holds it.
+priv fn own_place(mut w: Work, f: File, i: u32) -> (u32, u32) {
+    let n = f.nodes[i]
+    if n.class != .Bone { return (reg(mut w, f, i, X), reg(mut w, f, i, Y)) }
+    (if is_bone(f.nodes[n.up].class) { reg(mut w, f, n.up, LENGTH) } else { w.zero }, w.zero)
+}
+
+/// Does what the constraints of a node say, in the order of the file.
+priv fn hold(mut w: Work, f: File, a: Board, i: u32) fails { Unfit } {
+    let at = i - w.first
+    let c = f.nodes[i].first
+    while c != NONE {
+        let me = c
+        c = f.nodes[c].next
+        let class = f.nodes[me].class
+        if !is_held(class) { continue }
+        let t = target_in(w, f, a, me)
+        if t == NONE && !(class is .Shift | .Turn | .Size) { continue }
+        // What is not there holds nobody.
+        let part = reg(mut w, f, me, STRENGTH)
+        if t != NONE { part = w.mul(part, w.there[t - w.first]) }
+        w.mats[at] = match class {
+            .Shift => shift(mut w, f, i, me, t, part)?
+            .Turn | .Size => turn(mut w, f, i, me, t, part)?
+            .Far => far(mut w, f, i, me, t, part)?
+            .Same => like(mut w, f, i, me, t, part)?
+            .Follow => follow(mut w, f, i, me, t, part)?
+            _ => { reach(mut w, f, me, t, part)?; w.mats[at] }
+        }
+    }
+}
+
+/// Between two numbers, if there are such limits.
+priv fn limited(mut w: Work, f: File, c: u32, x: u32, from: u32) -> u32 fails { Unfit } {
+    let y = x
+    if flag(w, f, c, from + HAS_MOST)? != 0 { let most = reg(mut w, f, c, from + MOST); y = w.b.math(prog.MIN, y, most) }
+    if flag(w, f, c, from + HAS_LEAST)? != 0 { let least = reg(mut w, f, c, from + LEAST); y = w.b.math(prog.MAX, y, least) }
+    y
+}
+priv fn is_limited(w: Work, f: File, c: u32) -> bool fails { Unfit } {
+    let any = false
+    for side in [ALONG_X, ALONG_Y] { any = any || flag(w, f, c, side + HAS_MOST)? != 0 || flag(w, f, c, side + HAS_LEAST)? != 0 }
+    any
+}
+
+/// Where the target is, as a constraint wants to see it.
+priv fn seen(mut w: Work, f: File, c: u32, t: u32, m: u32) -> u32 fails { Unfit } { if flag(w, f, c, FROM_SPACE)? != 0 { w.seen_from(f, t, m) } else { m } }
+
+/// Where it is.
+priv fn shift(mut w: Work, f: File, i: u32, c: u32, t: u32, part: u32) -> u32 fails { Unfit } {
+    let m = w.mats[i - w.first]
+    let (ax, ay) = (m + 4, m + 5)
+    let (x, y) = (ax, ay)
+    if t != NONE {
+        let near = flag(w, f, c, TO_SPACE)? != 0
+        let from = seen(mut w, f, c, t, w.mats[t - w.first])?
+        let (cx, cy) = (flag(w, f, c, ALONG_X + COPIES)? != 0, flag(w, f, c, ALONG_Y + COPIES)? != 0)
+        let (ox, oy) = if flag(w, f, c, ON_TOP)? != 0 { own_place(mut w, f, i) } else { (w.zero, w.zero) }
+        if cx { let k = reg(mut w, f, c, ALONG_X + FACTOR); let far = w.mul(from + 4, k); x = w.add(far, ox) } else if near { x = w.zero }
+        if cy { let k = reg(mut w, f, c, ALONG_Y + FACTOR); let far = w.mul(from + 5, k); y = w.add(far, oy) } else if near { y = w.zero }
+        if near { let out = w.around(f, i); let (u, v) = w.b.send(out, x, y); x = u; y = v }
+    }
+    if is_limited(w, f, c)? {
+        let near = flag(w, f, c, LIMIT_SPACE)? != 0
+        let out = w.around(f, i)
+        if near { let back = w.b.back(out); let (u, v) = w.b.send(back, x, y); x = u; y = v }
+        x = limited(mut w, f, c, x, ALONG_X)?
+        y = limited(mut w, f, c, y, ALONG_Y)?
+        if near { let (u, v) = w.b.send(out, x, y); x = u; y = v }
+    }
+    let (dx, dy) = (w.sub(x, ax), w.sub(y, ay))
+    moved_by(mut w, m, dx, dy, part)
+}
+
+priv fn moved_by(mut w: Work, m: u32, dx: u32, dy: u32, part: u32) -> u32 {
+    let (x, y) = (w.mul(dx, part), w.mul(dy, part))
+    let way = w.b.place(w.identity, x, y, w.zero, w.one, w.one)
+    w.b.times(way, m)
+}
+
+/// Six registers in the order of `prog.SPLIT`.
+priv const PART_TURN: u32 = 2
+priv const PART_W: u32 = 3
+priv const PART_H: u32 = 4
+priv const PART_SKEW: u32 = 5
+
+/// How it is turned, or how large it is.
+priv fn turn(mut w: Work, f: File, i: u32, c: u32, t: u32, part: u32) -> u32 fails { Unfit } {
+    let size = f.nodes[c].class == .Size
+    let was = w.b.split(w.mats[i - w.first])
+    let all = [was, was + 1, was + PART_TURN, was + PART_W, was + PART_H, was + PART_SKEW]
+    let to = all
+    if t != NONE {
+        let near = flag(w, f, c, TO_SPACE)? != 0
+        let from = seen(mut w, f, c, t, w.mats[t - w.first])?
+        let of = w.b.split(from)
+        for k in 0..6u32 { to[k] = of + k }
+        let on_top = flag(w, f, c, ON_TOP)? != 0
+        if size {
+            for (k, side, own) in [(PART_W, ALONG_X, SCALE_X), (PART_H, ALONG_Y, SCALE_Y)] {
+                if flag(w, f, c, side + COPIES)? == 0 { to[k] = if near { w.one } else { was + k }; continue }
+                let by = reg(mut w, f, c, side + FACTOR)
+                to[k] = w.mul(of + k, by)
+                if on_top { let mine = reg(mut w, f, i, own); to[k] = w.mul(to[k], mine) }
+            }
+        } else if flag(w, f, c, ALONG_X + COPIES)? == 0 { to[PART_TURN] = if near { w.zero } else { was + PART_TURN } } else {
+            let by = reg(mut w, f, c, ALONG_X + FACTOR)
+            to[PART_TURN] = w.mul(of + PART_TURN, by)
+            if on_top { let mine = reg(mut w, f, i, TURN); to[PART_TURN] = w.add(to[PART_TURN], mine) }
+        }
+        if near { to = through(mut w, w.around(f, i), to) }
+    }
+    if is_limited(w, f, c)? {
+        let near = flag(w, f, c, LIMIT_SPACE)? != 0
+        let out = w.around(f, i)
+        if near { let back = w.b.back(out); to = through(mut w, back, to) }
+        if size {
+            to[PART_W] = limited(mut w, f, c, to[PART_W], ALONG_X)?
+            to[PART_H] = limited(mut w, f, c, to[PART_H], ALONG_Y)?
+        } else { to[PART_TURN] = turned_within(mut w, f, c, to[PART_TURN])? }
+        if near { to = through(mut w, out, to) }
+    }
+    if size {
+        for k in [PART_W, PART_H] { all[k] = w.mix(all[k], to[k], part) }
+    } else {
+        let way = w.between(all[PART_TURN], to[PART_TURN])
+        let some = w.mul(way, part)
+        all[PART_TURN] = w.add(all[PART_TURN], some)
+    }
+    w.b.join(all)
+}
+
+/// The parts of a matrix after it went through another one.
+priv fn through(mut w: Work, m: u32, parts: [u32; 6]) -> [u32; 6] {
+    let own = w.b.join(parts)
+    let at = { let all = w.b.times(m, own); w.b.split(all) }
+    [at, at + 1, at + 2, at + 3, at + 4, at + 5]
+}
+
+/// An angle within limits, of all that look like it the one nearest to their middle.
+priv fn turned_within(mut w: Work, f: File, c: u32, x: u32) -> u32 fails { Unfit } {
+    let (least, most) = (flag(w, f, c, ALONG_X + HAS_LEAST)? != 0, flag(w, f, c, ALONG_X + HAS_MOST)? != 0)
+    if !least && !most { return x }
+    let (low, high) = (reg(mut w, f, c, ALONG_X + LEAST), reg(mut w, f, c, ALONG_X + MOST))
+    let half = w.b.number(0.5)
+    let middle = if least && most { let sum = w.add(low, high); w.mul(sum, half) } else if most { high } else { low }
+    let (tau, pi) = (w.b.number(std.f32.TAU), w.b.number(std.f32.PI))
+    let off = w.sub(x, middle)
+    let from = w.add(off, pi)
+    let turns = w.div(from, tau)
+    let whole = w.b.math1(prog.FLOOR, turns)
+    let over = w.mul(whole, tau)
+    let near = w.sub(off, over)
+    let y = w.add(near, middle)
+    limited(mut w, f, c, y, ALONG_X)?
+}
+
+/// How far from the target it may be, or has to be.
+priv fn far(mut w: Work, f: File, i: u32, c: u32, t: u32, part: u32) -> u32 fails { Unfit } {
+    let (m, from) = (w.mats[i - w.first], w.mats[t - w.first])
+    let (dx, dy) = (w.sub(m + 4, from + 4), w.sub(m + 5, from + 5))
+    let (xx, yy) = (w.mul(dx, dx), w.mul(dy, dy))
+    let sum = w.add(xx, yy)
+    let is = w.b.math1(prog.SQRT, sum)
+    let wanted = reg(mut w, f, c, DISTANCE)
+    let k = w.div(wanted, is)
+    k = match flag(w, f, c, KEEPS)? { 0 => w.b.math(prog.MIN, k, w.one), 1 => w.b.math(prog.MAX, k, w.one), _ => k }
+    let more = w.sub(k, w.one)
+    let (x, y) = (w.mul(dx, more), w.mul(dy, more))
+    moved_by(mut w, m, x, y, part)
+}
+
+/// All of what the target has.
+priv fn like(mut w: Work, f: File, i: u32, c: u32, t: u32, part: u32) -> u32 fails { Unfit } {
+    let to = seen(mut w, f, c, t, w.mats[t - w.first])?
+    if flag(w, f, c, TO_SPACE)? != 0 { to = w.brought(f, i, to) }
+    if w.b.is_fixed(part) && w.b.first(part) == 1.0 { return to }
+    let (x, y) = (w.b.split(w.mats[i - w.first]), w.b.split(to))
+    let all = [x; 6]
+    for k in 0..6u32 {
+        if k == PART_TURN { let way = w.between(x + k, y + k); let some = w.mul(way, part); all[k] = w.add(x + k, some) } else { all[k] = w.mix(x + k, y + k, part) }
+    }
+    w.b.join(all)
+}
+
+/// A place along a path, and which way that goes there.
+priv fn follow(mut w: Work, f: File, i: u32, c: u32, t: u32, part: u32) -> u32 fails { Unfit } {
+    let turns = flag(w, f, c, ORIENTS)? != 0
+    let to = w.mats[t - w.first]
+    if is_path(f.nodes[t].class) || f.nodes[t].class == .Shape {
+        if turns && !w.b.is_fixed(w.there[t - w.first]) { fail Unfit { reason: "a path that something follows comes and goes" } }
+        let parts: Vec<prog.Part> = []
+        for p in paths_in(f, t) { parts.push(prog.Part { path: path_of(mut w, f, p)?, mat: if child(f, p, .Skin) != NONE { w.identity } else { w.mats[p - w.first] }, turned: false, on: w.one }) }
+        let path = w.b.gather(parts)
+        let along = reg(mut w, f, c, WAY)
+        let at = w.b.along(path, along)
+        let angle = w.zero
+        if turns {
+            let own = w.b.split(to) + PART_TURN
+            let goes = w.b.math(prog.ATAN2, at + 1, at)
+            let way = w.between(own, goes)
+            let some = w.mul(way, part)
+            angle = w.add(own, some)
+        }
+        let (x, y) = (at + 4, at + 5)
+        if flag(w, f, c, ON_TOP)? != 0 { let (ox, oy) = own_place(mut w, f, i); x = w.add(x, ox); y = w.add(y, oy) }
+        to = w.b.place(w.identity, x, y, angle, w.one, w.one)
+    }
+    to = seen(mut w, f, c, t, to)?
+    if flag(w, f, c, TO_SPACE)? != 0 { to = w.brought(f, i, to) }
+    let was = w.b.split(w.mats[i - w.first])
+    let angle = if turns { w.b.split(to) + PART_TURN } else { was + PART_TURN }
+    let (x, y) = (w.mix(was, to + 4, part), w.mix(was + 1, to + 5, part))
+    w.b.join([x, y, angle, was + PART_W, was + PART_H, was + PART_SKEW])
+}
+
+/// A bone while its chain reaches for something: the way into the space around it, what it is made of, and the angle that it gets.
+@derive(Copy)
+priv struct Joint { node: u32, back: u32, parts: u32, angle: u32 }
+
+pub fn Work.point(mut w: Work, m: u32, at: u32) -> (u32, u32) { w.b.send(m, at + 4, at + 5) }
+/// The end of a bone, as registers.
+pub fn Work.end_of(mut w: Work, f: File, bone: u32) -> (u32, u32) { let len = reg(mut w, f, bone, LENGTH); w.b.send(w.mats[bone - w.first], len, w.zero) }
+pub fn Work.len_of(mut w: Work, x: u32, y: u32) -> u32 { let (a, b) = (w.mul(x, x), w.mul(y, y)); let sum = w.add(a, b); w.b.math1(prog.SQRT, sum) }
+
+/// Turns a bone, and with it the way to what comes next.
+pub fn Work.bend(mut w: Work, f: File, j: Joint, angle: u32) {
+    let p = j.parts
+    let own = w.b.join([p, p + 1, angle, p + PART_W, p + PART_H, p + PART_SKEW])
+    w.mats[j.node - w.first] = w.brought(f, j.node, own)
+}
+
+/// Turns the bones of a chain so that its end comes to the target, or as near as it can. Two at a time: one and the end of all that follow it.
+priv fn reach(mut w: Work, f: File, c: u32, t: u32, part: u32) fails { Unfit } {
+    let all: Vec<Joint> = []
+    for b in chain_of(w, f, c).bones {
+        let back = { let out = w.around(f, b); w.b.back(out) }
+        let parts = { let own = w.b.times(back, w.mats[b - w.first]); w.b.split(own) }
+        all.push(Joint { node: b, back, parts, angle: parts + PART_TURN })
+    }
+    if all.is_empty() { return }
+    let to = w.mats[t - w.first]
+    let last = all.len() - 1
+    let other = flag(w, f, c, OTHER_WAY)? != 0
+    let pi = w.b.number(std.f32.PI)
+    if last == 0 {
+        let (x, y) = w.point(all[0].back, to)
+        let (px, py) = w.point(all[0].back, w.mats[all[0].node - w.first])
+        let (dx, dy) = (w.sub(x, px), w.sub(y, py))
+        all[0].angle = w.b.math(prog.ATAN2, dy, dx)
+        w.bend(f, all[0], all[0].angle)
+    }
+    for i in 0..last {
+        let way = all[i].back
+        let next = w.mats[all[i + 1].node - w.first]
+        let end = all[last].node
+        let (ax, ay) = w.point(way, w.mats[all[i].node - w.first])
+        let (cx, cy) = w.point(way, next)
+        let (ex, ey) = w.end_of(f, end)
+        let (bx, by) = w.b.send(way, ex, ey)
+        let (tx, ty) = w.point(way, to)
+        let (ux, uy, vx, vy, gx, gy) = (w.sub(bx, cx), w.sub(by, cy), w.sub(cx, ax), w.sub(cy, ay), w.sub(tx, ax), w.sub(ty, ay))
+        let (a, b, g) = (w.len_of(ux, uy), w.len_of(vx, vy), w.len_of(gx, gy))
+        let (aa, bb, gg) = (w.mul(a, a), w.mul(b, b), w.mul(g, g))
+        // By the law of cosines.
+        let near = w.corner(bb, gg, aa, b, g)
+        let far = w.corner(aa, bb, gg, a, b)
+        let goes = w.b.math(prog.ATAN2, gy, gx)
+        all[i].angle = if other { w.sub(goes, near) } else { w.add(near, goes) }
+        let bent = if other { w.sub(pi, far) } else { w.sub(far, pi) }
+        if i + 1 < last {
+            // The end is not that of the next bone, but in another direction from it.
+            let back = all[i + 2].back
+            let ((x0, y0), (x1, y1)) = (w.point(back, next), w.b.send(back, ex, ey))
+            let (dx, dy) = (w.sub(x1, x0), w.sub(y1, y0))
+            let off = w.b.math(prog.ATAN2, dy, dx)
+            bent = w.sub(bent, off)
+        }
+        all[i + 1].angle = bent
+        w.bend(f, all[i], all[i].angle)
+        w.bend(f, all[i + 1], bent)
+        if i + 1 < last { w.bend(f, all[last], all[last].parts + PART_TURN) }
+        for k in i + 1..last { let out = w.around(f, all[k].node); all[k].back = w.b.back(out) }
+    }
+    if w.b.is_fixed(part) && w.b.first(part) == 1.0 { return }
+    for j in all {
+        let way = w.between(j.parts + PART_TURN, j.angle)
+        let some = w.mul(way, part)
+        let angle = w.add(j.parts + PART_TURN, some)
+        w.bend(f, j, angle)
+    }
+}
+/// The angle between sides with the squares `x` and `y`, across from one with `z`.
+pub fn Work.corner(mut w: Work, x: u32, y: u32, z: u32, a: u32, b: u32) -> u32 {
+    let sum = w.add(x, y)
+    let up = w.sub(sum, z)
+    let ab = w.mul(a, b)
+    let two = w.b.number(2.0)
+    let down = w.mul(ab, two)
+    let k = w.div(up, down)
+    w.b.math1(prog.ACOS, k)
+}

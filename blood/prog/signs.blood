@@ -21,6 +21,7 @@ priv fn signs(op: u32) -> str {
         TAKE => "Ppmn"
         TRIM => "Pprrrn"
         DASH => "Pprn(rn)"
+        ALONG => "Dpr"
         SOLID => "cr"
         LINEAR | RADIAL => "rrrrr(rc)"
         FILL => "pmnn"

@@ -60,6 +60,9 @@ pub const TRIM: u32 = 32
 /// p = p, r offset, n 1 if that is a part of the length, then for each dash and gap r, n the same.
 pub const DASH: u32 = 33
 
+/// m = p, r a part of its length: the place there, with x in the direction of the path.
+pub const ALONG: u32 = 34
+
 /// r a color.
 pub const SOLID: u32 = 40
 /// r, r, r, r from and to, then for each stop r where, r a color.

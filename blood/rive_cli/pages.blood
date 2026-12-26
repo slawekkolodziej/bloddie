@@ -49,6 +49,8 @@ priv fn parts_of(p: prog.Program) -> str {
         match p.code[i] & 255 {
             prog.STROKE => { lines = true; blends = blends || p.code[i + len] != 0 }
             prog.FILL => blends = blends || p.code[i + len] != 0
+            // What measures paths is in the same part.
+            prog.ALONG | prog.TRIM | prog.DASH => lines = true
             prog.LINEAR | prog.RADIAL => ramps = true
             _ => {}
         }
