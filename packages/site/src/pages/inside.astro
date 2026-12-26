@@ -29,9 +29,9 @@ const four = [['red', red, 'the drum'], ['white', white, 'the bouncer'], ['germ'
     </div>
     <main>
       <h1>Inside the drop</h1>
-      <p id="said" role="status"><span>Keep holding. Or let go, and nothing has happened.</span></p>
-      <p id="top"><button type="button" id="clear" hidden>forget taps</button><button type="button" id="mute" aria-pressed="false">mute</button><button type="button" id="out">way out <kbd>esc</kbd></button></p>
-      <p id="tap"><span>tap</span> {four.map(([, , who], i) => <button type="button">{who} <kbd>{i + 1}</kbd></button>)}</p>
+      <p id="said" role="status"><span>Keep holding.</span></p>
+      <p id="top"><button type="button" id="clear" aria-label="forget taps" title="forget taps" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5V10H10M5.4 10A7.5 7.5 0 1 1 4.6 14" /></svg></button><button type="button" id="mute" aria-label="mute" title="mute" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="body" d="M3.500 9.500H7L12 5V19L7 14.500H3.500Z" /><path class="waves" d="M15.500 9.200A4 4 0 0 1 15.500 14.800M18.300 6.400A8 8 0 0 1 18.300 17.600" /><path class="slash gap" d="M4 3L20.500 21" /><path class="slash" d="M4 3L20.500 21" /></svg></button><button type="button" id="out">way out <kbd>esc</kbd></button></p>
+      <p id="tap"><span>tap</span> {four.map(([, , who], i) => <button type="button"><u>{who}</u> <kbd>{i + 1}</kbd></button>)}</p>
       <noscript><p>This one needs a script. <a href={`${import.meta.env.BASE_URL.replace(/\/$/, '')}/`}>Go back</a></p></noscript>
     </main>
     <script src="../scripts/inside.ts"></script>

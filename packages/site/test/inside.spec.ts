@@ -83,6 +83,37 @@ test('holding the drop leads inside, where everybody can be poked and heard, and
   await expect(page.locator('.egg')).toContainText('You have been inside')
 })
 
+test('nobody vanishes when tapped, not even for one frame', async ({ page, browserName }) => {
+  test.skip(browserName === 'firefox', 'It freezes for ten seconds when a canvas is copied while a worker draws to it.')
+  const at = await drop(page)
+  await page.mouse.move(...at)
+  await page.mouse.down()
+  const { frame, been } = await visit(page)
+  await page.mouse.up()
+  await been('vessel: phrase 0')
+  // How much of each canvas is painted, in every frame.
+  await frame.evaluate((four) => {
+    const least: Record<string, number> = ((window as any).least = {})
+    for (const who of four) {
+      const it = document.querySelector(`[state-machine=${who}]`)!, canvas = (it.shadowRoot ?? it).querySelector('canvas')!, small = new OffscreenCanvas(32, 32).getContext('2d', { willReadFrequently: true })!
+      const look = () => {
+        small.clearRect(0, 0, 32, 32)
+        small.drawImage(canvas, 0, 0, 32, 32)
+        least[who] = Math.min(least[who] ?? Infinity, small.getImageData(0, 0, 32, 32).data.filter((alpha, i) => i % 4 === 3 && alpha > 100).length)
+        requestAnimationFrame(look)
+      }
+      look()
+    }
+  }, four)
+  for (let i = 0; i < 3; i++) for (const who of four) {
+    const { x, y, width } = (await frame.locator(`[state-machine=${who}]`).boundingBox())!
+    await page.mouse.click(x + width / 2, y + width * 0.55)
+    await page.waitForTimeout(200)
+  }
+  const least = await frame.evaluate(() => (window as any).least as Record<string, number>)
+  for (const who of four) expect(least[who], who).toBeGreaterThan(60)
+})
+
 test('the drop bursts where it is in the name, however late the rest is there, and lands there', async ({ page, browserName }) => {
   test.skip(browserName === 'firefox', 'It freezes for ten seconds when a canvas is copied while a worker draws to it.')
   const at = await drop(page), one = (await page.locator('.mark').boundingBox())!.width / 700
@@ -279,6 +310,7 @@ test('muted inside, the drop in the name is silent as well, and stays so', async
     await page.mouse.up()
     await been('inside: still')
     await expect(frame.locator('#mute')).toHaveAttribute('aria-pressed', `${again}`)
+    await expect(frame.locator('#mute .slash').last()).toBeVisible({ visible: again })
     if (!again) await frame.locator('#mute').click()
     else expect((await sounded(page)).length).toBe(before)
     await page.keyboard.press('Escape')
@@ -325,7 +357,10 @@ test('it works with the keyboard alone', async ({ page }) => {
   await frame.getByRole('button', { name: 'the drum' }).focus()
   await page.keyboard.press('Enter')
   await been('red: play')
-  await expect(frame.locator('#said')).toHaveText('A drum with feelings.')
+  await expect(frame.locator('#said')).toHaveText('Boom.')
+  // Nobody has to read it twice.
+  await expect(frame.locator('#said')).toHaveCSS('opacity', '1')
+  await expect(frame.locator('#said')).toHaveCSS('opacity', '0', { timeout: 10_000 })
   // And from anywhere.
   await page.keyboard.press('3')
   await been('germ: play')

@@ -18,7 +18,8 @@ html:not(.deep) :is(#vessel, .one) { opacity: 0 }
 .in #stage .one { cursor: pointer; pointer-events: auto }
 h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
 #said { position: fixed; left: 24px; right: 24px; bottom: 84px; text-align: center; opacity: 0; transition: opacity .4s .5s; pointer-events: none }
-.on:not(.back) #said { opacity: 1 }
+.on:not(.back) #said:not(.read) { opacity: 1 }
+.in #said { transition-delay: 0s }
 .back #said { transition-delay: 0s }
 #said span { background: var(--ink); padding: 5px 12px; box-decoration-break: clone; -webkit-box-decoration-break: clone }
 #top, #tap { position: fixed; visibility: hidden; opacity: 0; transition: opacity .5s; display: flex; flex-wrap: wrap; align-items: center }
@@ -28,11 +29,18 @@ h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: i
 button { font: inherit; font-weight: 600; font-size: 14px; text-transform: uppercase; letter-spacing: .02em; border: 0; cursor: pointer; padding: 10px 14px; min-height: 44px }
 #top button { background: var(--ink); color: var(--bone) }
 #top #out { background: var(--bone); color: var(--ink) }
+#top svg { display: block; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round }
+#top .body { fill: currentColor }
+#top .gap { stroke: var(--behind, var(--ink)); stroke-width: 7 }
+#mute .slash, #mute[aria-pressed=true] .waves { display: none }
+#mute[aria-pressed=true] .slash { display: inline }
 #tap span { font-size: 14px; text-transform: uppercase; background: var(--ink); padding: 10px 6px 10px 16px }
-#tap button { background: var(--ink); color: var(--bone); padding: 10px; text-decoration: underline; text-underline-offset: 6px; text-decoration-color: var(--red); text-decoration-thickness: 2px }
-button:hover { color: var(--ink) !important; background: var(--bone) !important }
+#tap button { background: var(--ink); color: var(--bone); padding: 10px }
+#tap u { text-underline-offset: 6px; text-decoration-color: var(--red); text-decoration-thickness: 2px }
+button:hover { --behind: var(--bone); color: var(--ink) !important; background: var(--bone) !important }
 button:focus-visible { outline: 2px solid var(--bone); outline-offset: 3px }
-kbd { font: inherit; opacity: .75; margin-left: 4px }
+/* A key. Its line at the bottom is thicker, as one sees it from the front. */
+kbd { display: inline-block; font: inherit; font-size: 12px; line-height: 18px; min-width: 22px; padding: 0 5px; margin-left: 2px; text-align: center; border: 1px solid; border-bottom-width: 3px; border-radius: 5px }
 @media (hover: none) { kbd { display: none } }
 /* Where there is little room, one taps them and not their names, which only keyboards and screen readers find then. */
 @media (max-width: 600px), (max-height: 500px) {

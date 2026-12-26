@@ -71,8 +71,16 @@ const visit: Visit = {
 }
 const tell = (what: Told) => around?.told(what, visit)
 
-const say = (text: string) => (said.textContent = text)
-const WHO = ['A drum with feelings.', 'Your name? It is not on the list.', 'Nobody has invited it. It came anyway.', 'On holiday. Do not mention the hospital.']
+let read = 0
+const hide = () => by('said').classList.add('read')
+/** Only for as long as it takes to read. It stays there for who asks a screen reader. */
+const say = (text: string) => {
+  said.textContent = text
+  by('said').classList.remove('read')
+  clearTimeout(read)
+  read = setTimeout(hide, 2000 + text.length * 60) as unknown as number
+}
+const WHO = ['Boom.', 'Not on the list.', 'Came anyway.', 'On holiday.']
 const known = new Set<number>()
 /** What the page has to do with what the files tell. */
 const does: Record<string, () => void> = {
@@ -81,13 +89,14 @@ const does: Record<string, () => void> = {
   covered() {
     tell('covered')
     classList.add('on', 'in', 'deep')
-    say('Oh.')
+    say('You are in.')
     by('out').focus({ preventScroll: true })
   },
-  inside: () => say('Tap somebody. They remember it.'),
-  sleep: () => say('Nobody taps, so they fall asleep.'),
-  asleep: () => say('Shh. You can still tap them, softly.'),
-  awake: () => say('Everybody is up again.'),
+  inside: () => say('Go ahead, tap them. Rhythm is in their blood.'),
+  sleep: () => say('Falling asleep.'),
+  asleep: () => say('Shh. Tap softly.'),
+  // One sees and hears that.
+  awake: hide,
   leaving() { classList.remove('in'); classList.add('back') },
   landing: () => tell('landing'),
   gone() {
