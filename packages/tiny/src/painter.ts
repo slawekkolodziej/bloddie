@@ -6,6 +6,11 @@ export class Animation extends Base {
   static override ahead = false
   /** The browser draws later and elsewhere. */
   override measured = false
+  /**
+   * So nothing tells it to draw fewer, and what the browser paints for it slows down the whole page: with four times as
+   * many, 5 of 12 files lose frames on a fast desktop, and some take 4 GB. See docs/decisions/0003-flat-files.md.
+   */
+  override most = 2_073_600
 
   override draw(): boolean {
     this.dirty = false
