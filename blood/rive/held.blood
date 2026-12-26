@@ -69,7 +69,7 @@ priv fn waiting(mut w: Work, f: File, a: Board) -> Vec<u32> fails { Unfit } {
             let at = i - w.first
             if done { state[at] = 2; out.push(i); continue }
             if state[at] == 2 { continue }
-            if state[at] == 1 { fail Unfit { reason: "what holds its parts goes around in a circle" } }
+            if state[at] == 1 { fail Unfit { reason: "its constraints form a circle" } }
             state[at] = 1
             open.push((i, true))
             let from = needs(w, f, a, i)
@@ -171,7 +171,7 @@ pub fn Work.brought(mut w: Work, f: File, node: u32, m: u32) -> u32 { let out = 
 
 /// A switch of a constraint, which nothing may change.
 priv fn flag(w: Work, f: File, c: u32, slot: u32) -> u32 fails { Unfit } {
-    let .Some(x) = fixed(w, f, c, slot) else { fail Unfit { reason: "a constraint is set in another way" } }
+    let .Some(x) = fixed(w, f, c, slot) else { fail Unfit { reason: "an animation changes a constraint in a way that Bloddie cannot play yet" } }
     x
 }
 
@@ -376,7 +376,7 @@ priv fn follow(mut w: Work, f: File, i: u32, c: u32, t: u32, part: u32) -> u32 f
     let turns = flag(w, f, c, ORIENTS)? != 0
     let to = w.mats[t - w.first]
     if is_path(f.nodes[t].class) || f.nodes[t].class == .Shape {
-        if turns && !w.b.is_fixed(w.there[t - w.first]) { fail Unfit { reason: "a path that something follows comes and goes" } }
+        if turns && !w.b.is_fixed(w.there[t - w.first]) { fail Unfit { reason: "a shape follows a path that is shown and hidden" } }
         let parts: Vec<prog.Part> = []
         for p in paths_in(f, t) { parts.push(prog.Part { path: path_of(mut w, f, p)?, mat: if child(f, p, .Skin) != NONE { w.identity } else { w.mats[p - w.first] }, turned: false, on: w.one }) }
         let path = w.b.gather(parts)

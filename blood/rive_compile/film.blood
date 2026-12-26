@@ -23,7 +23,7 @@ pub fn film_of(p: prog.Program) -> Vec<u8> fails { Unfit } {
             out.append_copy(file)
             return out
         }
-        if round == 5 { fail Unfit { reason: "it looks different: $off at $when" } }
+        if round == 5 { fail Unfit { reason: "the compiled file looks different: $off at frame $when" } }
     }
     []
 }

@@ -15,11 +15,11 @@ export function start({ workerUrl, wasmUrl }: Files) {
   const registry = globalThis.window?.customElements
   const known = registry?.get('bloddie-player') as typeof BloddiePlayer | undefined
   if (known?.compiled === false) console.error(TWO)
-  if (!registry || known?.compiled !== undefined) return
-  ;(known ?? BloddiePlayer).compiled = true
-  configure({ workerUrl, wasmUrl })
-  if (known) known.Player = Player
-  else registry.define('bloddie-player', BloddiePlayer)
+  else if (registry && !known?.compiled) {
+    configure({ workerUrl, wasmUrl })
+    ;(known ?? BloddiePlayer).compiled = true
+    known ? known.player!(Player) : registry.define('bloddie-player', BloddiePlayer)
+  }
 }
 
 // A page that the build has written says it on the tag of this script.

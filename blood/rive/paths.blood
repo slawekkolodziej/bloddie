@@ -43,8 +43,8 @@ priv fn figure(mut w: Work, f: File, i: u32) -> u32 fails { Unfit } {
         }
         _ => {}
     }
-    let .Some(count) = fixed(w, f, i, POINTS) else { fail Unfit { reason: "a polygon gets other corners" } }
-    if count.to_f32() > MOST_POINTS { fail Unfit { reason: "a polygon has too many corners" } }
+    let .Some(count) = fixed(w, f, i, POINTS) else { fail Unfit { reason: "an animation changes how many corners a polygon has" } }
+    if count.to_f32() > MOST_POINTS { fail Unfit { reason: "it has a polygon with too many corners" } }
     let round = reg(mut w, f, i, RADIUS)
     let star = f.nodes[i].class == .Star
     let inner = if star { reg(mut w, f, i, INNER) } else { w.one }

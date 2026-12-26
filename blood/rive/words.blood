@@ -1,5 +1,5 @@
 /// Why a file cannot be played, for people.
-namespace rive_compile
+namespace rive
 
 priv const SCRIPTS: str = "scripts, which only Rive's own runtime can run"
 
@@ -30,10 +30,29 @@ pub fn lacking(what: Vec<u32>) -> str {
     }
     if scripts { return "it has $SCRIPTS" }
     // Most of these come with something that has a name.
-    if all.is_empty() { all.push(if rest[0] >= rive.PROPERTY { "something new (property ${rest[0] - rive.PROPERTY})" } else { "something new (type ${rest[0]})" }) }
+    if all.is_empty() { all.push(if rest[0] >= PROPERTY { "something new (property ${rest[0] - PROPERTY})" } else { "something new (type ${rest[0]})" }) }
     let last = all.len() - 1
     let s = "it has "
     for i in 0..all.len() { if i > 0 { s.push(if i == last { " and " } else { ", " }) }; s.push(all[i]) }
     s.push(", which Bloddie cannot play yet")
     s
+}
+
+/// Why [[program]] has nothing for a file, or leaves out its machine. Empty if it plays as it should.
+pub fn why(data: [u8]) -> str {
+    let f = read(data) catch {
+        Error.NotRive => return "it is not a .riv file"
+        Error.Newer => return "it uses a newer version of the .riv format"
+        Error.Limits => return "it is too large"
+        Error.Damaged => return "it is damaged"
+    }
+    if f.boards.is_empty() { return "it has no artboard" }
+    let m = f.first_machine(0)
+    let first = f.boards[0].anims
+    match move try make(f, 0, [], m, false) { .Ok(_) => return if m == NONE && first.len == 0 { "it has no animation" } else { "" }, .Err(Unfit { reason }) => {
+        let anims: Vec<u32> = if first.len > 0 { [first.at] } else { [] }
+        let rest = move try translate(f, 0, anims, false)
+        if m != NONE && rest is .Ok(_) { return "$reason, so only its first animation plays" }
+        reason
+    } }
 }

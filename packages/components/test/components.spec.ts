@@ -54,7 +54,7 @@ for (const name of Object.keys(frameworks)) {
         }
         const files = readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter((file) => file.endsWith('.wasm'))
         expect(files.some((file) => readFileSync(folder + file).equals(engine))).toBe(becomes === 'engine')
-        if (becomes === 'compiled') expect(files).toHaveLength(1)
+        if (becomes === 'compiled' || becomes === 'riv') expect(files).toHaveLength(1)
 
         // Another render with the same options changes nothing.
         const picture = await page.evaluate(() => {

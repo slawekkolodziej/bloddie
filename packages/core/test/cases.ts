@@ -1,10 +1,11 @@
 /** The pages that all adapters have to make the same of. */
 
 export interface Item {
+  /** A .json, unless it says something else. */
   file: string
   attributes: Record<string, string>
   /** In a build, and in development where that knows all scripts of a page. */
-  becomes: 'css' | 'compiled' | 'engine'
+  becomes: 'css' | 'compiled' | 'engine' | 'riv' | 'nothing'
 }
 
 export interface Case {
@@ -24,6 +25,29 @@ const { loop: _, ...once } = item('orbit', 'css', { id: 'once', render: 'css' })
 export const ALBUM = [[210, 60, 50], [60, 170, 70], [60, 90, 210], [220, 180, 40]]
 
 export const cases: Record<string, Case> = {
+  // Without a state machine, .riv files are as others.
+  slides: { items: [item('slide.riv', 'css', { id: 'slide' }), item('idle.riv', 'css', { id: 'idle' })] },
+  slide: { items: [item('slide.riv', 'compiled', { id: 'slide', render: 'raster' })] },
+  door: { items: [item('door.riv', 'riv', { id: 'door' }), item('slide.riv', 'riv', { id: 'beside', render: 'raster' }), item('words.riv', 'nothing', { id: 'words' })] },
+  doorway: { items: [item('door.riv', 'riv', { id: 'door', render: 'canvas', priority: '' })] },
+  // The player for them minds none of the others.
+  neighbors: { items: [item('door.riv', 'riv', { id: 'door' }), item('line', 'compiled', { id: 'line' })] },
+  // Theirs comes when the other is there.
+  tenants: { items: [item('line', 'engine', { id: 'line', render: 'engine' }), item('door.riv', 'riv', { id: 'door' })] },
+  // Each of the three can come first.
+  arrivals: {
+    script: `import { markup } from 'MARKUP'
+import door from './door.riv?bloddie'
+document.querySelector('#here').innerHTML = markup(door, { id: 'door', autoplay: true })
+document.querySelector('button').onclick = () => import('./next.js')`,
+    modules: { next: `import { markup } from 'MARKUP'
+import line from './line.json?bloddie'
+import slide from './slide.riv?bloddie&render=css'
+import idle from './idle.riv?state-machine=State%20Machine%201&bloddie'
+document.querySelector('#there').innerHTML = markup(line, { id: 'line', autoplay: true, loop: true }) + markup(slide, { id: 'slide', autoplay: true, loop: true }) + markup(idle, { id: 'idle' })` },
+    body: '<button>next</button><div id="here" style="width:200px"></div><div id="there" style="width:200px"></div>',
+    items: [],
+  },
   css: { items: [item('orbit', 'css', { id: 'a' }), item('orbit', 'css', { id: 'b', fit: 'cover', align: '0 1', segment: '10,40' })] },
   mixed: {
     script: `document.querySelector('#script')?.pause?.(); document.querySelector('.named')?.pause?.(); document.querySelector('bloddie-player#script')`,
@@ -133,6 +157,8 @@ const raster = `import line from './line.json?bloddie&render=raster'\nconsole.lo
 /** Sites that no build may finish, and what it says. */
 export const broken: Record<string, [Case, RegExp]> = {
   'an import that cannot be compiled': [{ script: `import odd from './odd.json?bloddie&render=raster'\nconsole.log(odd)`, items: [] }, /odd\.json cannot be compiled, which its import asks for with "render=raster": \w/],
+  'a .riv file that nothing can play': [{ script: `import words from './words.riv?bloddie'\nconsole.log(words)`, items: [] }, /words\.riv cannot be played: it has text, which Bloddie cannot play yet\./],
+  'a state machine as CSS': [{ script: `import door from './door.riv?bloddie&render=css'\nconsole.log(door)`, items: [] }, /door\.riv cannot be CSS: a state machine plays it\. Remove "render=css" from the import/],
   'a script that changes more than a color': [{ ...painted, modules: { paint: paint('size', '20') } }, /inked\.json is imported as a compiled file, but a script sets its slot "size", which is not only for colors that never change\. Leave "render=raster" out/],
   'a compiled import, and one for the engine in a later chunk': [
     { script: `${raster}\nimport('./later.js')`, modules: { later: `import orbit from './orbit.json?bloddie'\nconsole.log(orbit)` }, items: [] },
@@ -147,7 +173,7 @@ export const broken: Record<string, [Case, RegExp]> = {
 
 export const attributesText = (attributes: Record<string, string>) => Object.entries(attributes).map(([name, value]) => (value ? ` ${name}="${value}"` : ` ${name}`)).join('')
 
-export const tag = ({ file, attributes }: Item) => `<bloddie-player src="./${file}.json"${attributesText(attributes)}></bloddie-player>`
+export const tag = ({ file, attributes }: Item) => `<bloddie-player src="./${/\./.test(file) ? file : `${file}.json`}"${attributesText(attributes)}></bloddie-player>`
 
 /** `script`: how the bundler gets it. */
 export const html = ({ items, body = '' }: Case, script = '') =>

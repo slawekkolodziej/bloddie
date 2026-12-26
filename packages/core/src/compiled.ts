@@ -42,6 +42,12 @@ export function rivPlayer(all: Riv[], wanted: (string | undefined)[]) {
   return { build: `${all.some(({ acts }) => acts) ? 'acts' : 'reel'}-${shape}`, notes: notes.map((note, i) => note ?? (wanted[i] === 'canvas' && !drawn ? 'another animation needs the rasterizer' : undefined)) }
 }
 
+/** Whether such a player can take a program that it was not chosen for. */
+export function rivPlays(build: string, { acts, program }: Riv) {
+  const [kind, name] = build.split('-') as [string, string]
+  return (!acts || kind === 'acts') && (name === SHEET ? !canvasProblem(program!.facts) : partsOf(program!.facts).every((part) => SHAPES[name]!.includes(part)))
+}
+
 let version: string | undefined
 let rivVersion: string | undefined
 const hashOf = (...parts: (string | Uint8Array)[]) => parts.reduce((hash, part) => hash.update(part), createHash('sha256')).digest('hex').slice(0, 16)

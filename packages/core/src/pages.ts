@@ -1,7 +1,7 @@
 /** Puts animations into HTML and into modules. What a bundler does differently is in `Page`. */
 import { readFileSync } from 'node:fs'
 import { basename } from 'node:path'
-import { attributesNeed, colorsOf, FULL, plan, plays, RIV_FULL, rivPlayer, rivRuntime, runtime, scriptNeeds, stiffness, type Compiled } from './compiled.ts'
+import { attributesNeed, colorsOf, FULL, plan, plays, RIV_FULL, rivPlayer, rivPlays, rivRuntime, runtime, scriptNeeds, stiffness, type Compiled } from './compiled.ts'
 import type { Colors, Riv } from './convert.ts'
 import { ACTS, asksToCompile, isActed, wantsSound, write, type Attributes, type Backend } from './elements.ts'
 import { picture, type BuiltAnimation } from './markup.ts'
@@ -26,12 +26,14 @@ export interface Page {
   at?(path: string): string
   /** What all scripts of the page say and bring. */
   said(): Promise<Said>
-  /** Another page with compiled imports can take its place without a new start. */
-  shares?: boolean
+  /** Other pages can take its place without a new start, so what they import counts here, too. */
+  whole?: boolean
   /** The URL that a file of the player has got, for `priority`. */
   part?(name: string): string | undefined
   /** The script that starts the player for compiled imports, if it is a file of its own. Else tags bring theirs. */
   app?: string
+  /** The same for .riv files. */
+  rivApp?: string
   /** The page has the styles of the pictures already. */
   styled?: boolean
 }
@@ -83,8 +85,8 @@ const HEARD = 'data-heard'
 const RIV = /\sdata-riv="([\w-]+)"/
 /** By which packages/rive knows them. */
 export const RIVB = 'rivb'
-/** What the players in a page are, also those that `markup()` has written on a server. */
-const players = (html: string) => (html.match(/<bloddie-player\b[^>]*/g) ?? []).map((tag) => (/\sdata-css(?![\w-])/.test(tag) ? 'css' : RIV.test(tag) || /\ssrc="?([^"\s]*\.rivb|data:application\/x-rivb)\b/.test(tag) ? 'riv' : COMPILED.test(tag) || /\ssrc="?([^"\s]*\.bin|data:application\/octet-stream)\b/.test(tag) ? 'compiled' : 'engine'))
+/** What the players in a page are, also those that `markup()` has written on a server. A .riv file that the build does not know is for `bloddie/riv`. */
+const players = (html: string) => (html.match(/<bloddie-player\b[^>]*/g) ?? []).map((tag) => (/\sdata-css(?![\w-])/.test(tag) ? 'css' : RIV.test(tag) || /\ssrc="?([^"\s]*\.rivb?|data:application\/x-rivb)\b/.test(tag) ? 'riv' : COMPILED.test(tag) || /\ssrc="?([^"\s]*\.bin|data:application\/octet-stream)\b/.test(tag) ? 'compiled' : 'engine'))
 /** Whether something in a page needs the live player. */
 export const needsElement = (html: string) => players(html).includes('engine')
 
@@ -169,7 +171,7 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
   const ready = rivs.filter(({ riv }) => riv.program)
   const own = ready.length ? rivPlayer(ready.map(({ riv }) => riv), ready.map(({ attributes }) => attributes.render ?? choices.render)) : undefined
   // Whichever script comes first starts it, so all of them have to bring the same.
-  const shares = own && (page.shares || (await said()).rivs.length > 0)
+  const shares = own && ((page.whole && choices.rivs.size > 0) || (await said()).rivs.length > 0)
   if (shares) for (const { path, attributes } of ready) choices.shareRiv({ path, ...machineOf(attributes), ...(attributes.render && { render: attributes.render }) })
   rivs.forEach(({ path, it, attributes, no, riv }) => {
     if (!riv.program) {
@@ -177,13 +179,14 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
       return choices.tell(path, it, no, `cannot be played: ${riv.problem}`)
     }
     const note = own!.notes[ready.findIndex((other) => other.riv === riv)]
-    if (note && attributes.render === 'canvas') choices.warn(path, `is not for canvas, and gets the rasterizer: ${note}`)
-    if (choices.forced(attributes)) choices.warn(path, `needs a player and is not CSS: ${no}`)
+    if (note && attributes.render === 'canvas') choices.warn(path, `cannot use render="canvas", so the rasterizer draws it: ${note}`)
+    if (choices.forced(attributes)) choices.warn(path, `cannot be CSS, so a player plays it: ${no}`)
     choices.tell(path, it, no, `${programFor(it, riv)}${note ? `; not for canvas: ${note}` : ''}`)
   })
 
+  const together = page.whole && choices.shared.size > 0
   let player = made && made.backend !== 'engine' ? `${made.backend}/${made.build}` : undefined
-  if (player && made?.backend !== 'engine' && (imports.length || page.shares)) {
+  if (player && made?.backend !== 'engine' && (imports.length || together)) {
     rest.forEach(({ path, attributes }, i) => choices.share(path, asksToCompile(attributes) ? (attributes.render as Backend) : (choices.render as Backend), colors[i]))
     // A development server knows no last import.
     player = page.put ? 'app/app' : `${made!.backend}/${FULL[made!.backend as Backend]}`
@@ -264,10 +267,13 @@ export async function fill(html: string, page: Page, choices: Choices) {
     } else if (RIV.exec(match[0])?.[1] === 'none') tag = match[0].replace(RIV, '').replace(SRC, '')
     else if (RIV.test(match[0])) {
       const known = RIV.exec(match[0])![1]!
-      const files = rivRuntime(known === 'app' ? await choices.settleRiv() : known)
-      const { data } = (await choices.compile(path, machineOf(attributes))).riv!.program!
+      const build = known === 'app' ? (choices.rivApp() ?? (await choices.settleRiv())) : known
+      const files = rivRuntime(build)
+      const riv = (await choices.compile(path, machineOf(attributes))).riv!
+      if (!rivPlays(build, riv)) throw new Error(`${choices.name(path)} needs another .riv player than the imports in the scripts of this page. Import this file in one of these scripts too, with "?bloddie".`)
+      const { data } = riv.program!
       const src = page.put?.(`${it.name}.${RIVB}`, data) ?? `data:application/x-${RIVB};base64,${Buffer.from(data).toString('base64')}`
-      startRiv = `<script type="module" src="${ours(files.page)}" data-bloddie-riv data-worker-url="${ours(files.worker)}" data-wasm-url="${ours(files.wasm)}"></script>`
+      startRiv = known === 'app' && page.rivApp ? `<script type="module" src="${page.rivApp}"></script>` : `<script type="module" src="${ours(files.page)}" data-bloddie-riv data-worker-url="${ours(files.worker)}" data-wasm-url="${ours(files.wasm)}"></script>`
       const animation: BuiltAnimation = { src, width: it.width, height: it.height, ...stillFor(it, attributes) }
       if (page.part && 'priority' in attributes) {
         const restful = isRestful(!!it.still, attributes)
@@ -304,7 +310,7 @@ export async function fill(html: string, page: Page, choices: Choices) {
   if (players(result).every((it) => it === 'css')) return result
   // Before any stylesheet, which scripts wait for.
   const script = (urgent.size ? `<script>${hurry(urgent, modules, worker, restful)}</script>` : '') + (rivUrgent ? `<script>${hurry(rivUrgent.urls, new Set(), rivUrgent.worker, rivUrgent.restful, 'bloddieEarlyRiv')}</script>` : '')
-  return intoHead(result, script + (page.styled ? '' : `<style>${css}</style>`) + start + startRiv)
+  return intoHead(result, script + (page.styled ? '' : `<style>${css}</style>`) + startRiv + start)
 }
 
 /** Early, so that every style of the page wins, but the charset has to be within the first kilobyte. */
@@ -356,7 +362,7 @@ export async function imported(path: string, query: string, choices: Choices, pu
   if (isRivFile(path) && !it.elements) {
     const { program, ...made } = (await choices.compile(path, machineOf(attributes))).riv ?? { acts: false, problem: it.riv?.problem }
     const problem = made.problem ?? (riv ? undefined : it.elementsProblem)
-    if (!program || !riv) throw new Error(`${choices.name(path)} cannot be ${riv ? 'played' : 'CSS, which its import asks for'}: ${problem}.${riv || !program ? '' : ' Leave "render=css" out, and its player plays it.'}`)
+    if (!program || !riv) throw new Error(`${choices.name(path)} cannot be ${riv ? 'played' : 'CSS'}: ${problem}.${riv || !program ? '' : ' Remove "render=css" from the import, and the .riv player plays it.'}`)
     choices.shareRiv(riv)
     how = () => programFor(it, { ...made, program })
     all.src = put?.(`${it.name}.${RIVB}`, program.data) ?? `data:application/x-${RIVB};base64,${Buffer.from(program.data).toString('base64')}`

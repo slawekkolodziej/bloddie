@@ -39,10 +39,12 @@ export default function bloddie(given: BloddieOptions = {}): AstroIntegration {
   let said: (html: string) => Promise<Said> = () => Promise.reject(new Error('The scripts are not built'))
   /** The script that starts the player for compiled imports, if it is one alone. */
   let app: string | undefined
+  let rivApp: string | undefined
   /** Imports that finished pages can have compiled. */
   const others = new Set<string>()
   /** Whether one of the pages imports a compiled file, and not only their scripts. */
   let onServer = false
+  /** The same for .riv files. */
   let rivOnServer = false
   const told: Parameters<Choices['tell']>[] = []
   const all = choices(options, () => ({ root, cache: fileURLToPath(new URL('bloddie', config.cacheDir)), call: 'bloddie', warn: (text) => warn(text), say: (text) => say(text) }))
@@ -92,6 +94,7 @@ export default function bloddie(given: BloddieOptions = {}): AstroIntegration {
                 generateBundle(_, bundle) {
                   if (this.environment.name !== 'client') return
                   app = appIn(bundle)
+                  rivApp = appIn(bundle, RIV_APP)
                   // Later nobody knows them any more.
                   const known = new Map([...this.getModuleIds()].map((id) => [id, this.getModuleInfo(id)!]))
                   const modules = graph({ getModuleInfo: (id) => known.get(id) ?? null }, root, [own, player])
@@ -121,13 +124,13 @@ export default function bloddie(given: BloddieOptions = {}): AstroIntegration {
       },
 
       async 'astro:build:done'({ dir, logger }) {
-        const seen = await finish({ config, root, folder: fileURLToPath(dir), player, app, said, choices: all, warn })
+        const seen = await finish({ config, root, folder: fileURLToPath(dir), player, app, rivApp, said, choices: all, warn })
         for (const [path, it, no, ...more] of told) {
           if (no !== ASK) all.tell(path, it, no, ...more)
           else if (!seen.has(path)) all.tell(path, it, 'no finished page has it. For islands and pages rendered on demand, "&render=css" in the import makes it CSS')
         }
         const lines = all.report('end')
-        if (lines.length) logger.info(['Lottie animations:', ...lines].join('\n  '))
+        if (lines.length) logger.info(['Animations:', ...lines].join('\n  '))
         // Astro ends the process when it is done, so there is no later.
         await all.save()
       },

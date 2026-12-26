@@ -51,7 +51,7 @@ export function render({ src, ...props }: Record<string, unknown>, { later, onDe
   // One way for all modes: on demand it would be too late to ask for it here.
   if (riv && attributes['state-machine'] !== undefined && attributes['state-machine'] !== asked['state-machine']) throw new AstroError(...add(`&state-machine=${attributes['state-machine'] || 'true'}`))
   if (attributes.render === 'css' && asked.render !== 'css') throw new AstroError(...add('&render=css'))
-  if (onDemand && asksToCompile(attributes) && !asksToCompile(asked)) throw new AstroError(...add(`&render=${attributes.render}`))
+  if (onDemand && !riv && asksToCompile(attributes) && !asksToCompile(asked)) throw new AstroError(...add(`&render=${attributes.render}`))
   // In development the engine plays these, too.
   const compiled = !later && !!engine && !riv && asksToCompile(asked)
   const still = other ? '' : picture(it, attributes)

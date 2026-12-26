@@ -22,7 +22,7 @@ That is all: the page needs no script. For Vite 6 and later; there is the same f
 [Astro](../astro). Development shows what a build will, also after an edit, and both say what became of each:
 
 ```
-Lottie animations:
+Animations:
   logo.json: CSS, 1.5 KB -> 1.2 KB in the page, 6 elements, no player
   hero.json: compiled for raster, 2.4 KB -> 2.7 KB, picture 1.8 KB; not CSS: it has an effect
   team.json: engine, 9.1 KB, no picture; not compiled: it has a layer style; not CSS: it has an effect

@@ -20,7 +20,7 @@ mkdirSync(outdir, { recursive: true })
 
 /** What the script gets, and what the file may take in KB of gzip. */
 const wasm: Record<string, [string[], number]> = live
-  ? { riv: [['live', 'acts', ...SHAPES.all!], 115] }
+  ? { riv: [['live', 'acts', ...SHAPES.all!], 117.5] }
   : {
       'reel-shapes': [SHAPES.shapes!, 39], 'reel-lines': [SHAPES.lines!, 43.5], 'reel-drawings': [SHAPES.drawings!, 50.5], 'reel-all': [SHAPES.all!, 65.5], [`reel-${SHEET}`]: [['sheet'], 27.5],
       'acts-shapes': [['acts', ...SHAPES.shapes!], 51.5], 'acts-lines': [['acts', ...SHAPES.lines!], 56], 'acts-drawings': [['acts', ...SHAPES.drawings!], 63], 'acts-all': [['acts', ...SHAPES.all!], 78], [`acts-${SHEET}`]: [['sheet', 'acts'], 40],
@@ -77,7 +77,7 @@ function aliased(): Plugin {
 if (live) copyFileSync(here('src/riv.d.ts'), `${outdir}/riv.d.ts`)
 if (!process.argv.includes('--js')) await Promise.all(Object.entries(wasm).map(([name, [parts]]) => promisify(execFile)(here('../../scripts/build-reel-wasm.sh'), [`${outdir}/${name}.wasm`, ...parts])))
 
-const limits: Record<string, number> = { ...(live ? { 'riv.js': 5.6, 'riv-worker.js': 9.3 } : { 'page.js': 6.4, 'acts.js': 9.2, 'canvas.js': 10.2 }), ...Object.fromEntries(Object.entries(wasm).map(([name, [, limit]]) => [`${name}.wasm`, limit])) }
+const limits: Record<string, number> = { ...(live ? { 'riv.js': 5.9, 'riv-worker.js': 9.5 } : { 'page.js': 6.4, 'acts.js': 9.2, 'canvas.js': 10.2 }), ...Object.fromEntries(Object.entries(wasm).map(([name, [, limit]]) => [`${name}.wasm`, limit])) }
 let over = false
 for (const [name, limit] of Object.entries(limits)) {
   if (!existsSync(`${outdir}/${name}`)) continue
