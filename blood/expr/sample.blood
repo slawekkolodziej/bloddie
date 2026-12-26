@@ -95,6 +95,45 @@ priv fn sample(comp: model.Comp, p: model.Prop, t: f64) -> Nums {
     out
 }
 
+/// [[sample]] for property `role`. Between two orientations a layer turns the shortest way, as in `eval.orientation_at`.
+@inline(never) @overflow(wrap)
+priv fn sample_as(role: u32, comp: model.Comp, p: model.Prop, t: f64) -> Nums {
+    let out = sample(comp, p, t)
+    if role != N_ORIENTATION || p.keys.len == 0 || p.dims != 3 { return out }
+    let seg = locate(comp, p.keys, t)
+    let k = comp.keys[seg.key]
+    if seg.u <= 0.0 { return out }
+    let a = quaternion(comp, k.from)
+    let b = quaternion(comp, k.to)
+    let u = eased(comp, k, 0, seg.u)
+    let near = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]
+    let sign = if near < -1e-5 { -1.0 } else { 1.0 }
+    let far = angle(limit(1.0 - near * near, 0.0, 1.0).sqrt(), near * sign)
+    let (whole, _) = wave(far)
+    let (before, _) = wave((1.0 - u) * far)
+    let (after, _) = wave(u * far)
+    let (from, to) = if whole < 1e-6 { (1.0 - u, u) } else { (before / whole, after / whole) }
+    let q: [f64; 4] = [0.0; 4]
+    for i in 0u64..4 { q[i] = a[i] * from + b[i] * to * sign }
+    let (x, y, z, w) = (q[0], q[1], q[2], q[3])
+    let up = limit(2.0 * (x * z + w * y), -1.0, 1.0)
+    out.v = [
+        angle(2.0 * (w * x - y * z), 1.0 - 2.0 * (x * x + y * y)), angle(up, (1.0 - up * up).sqrt())
+        angle(2.0 * (w * z - x * y), 1.0 - 2.0 * (y * y + z * z)), 0.0
+    ]
+    for i in 0u64..3 { out.v[i] = out.v[i] * (180.0 / std.f64.PI) }
+    out
+}
+
+/// The turn by the three angles at `at`, in degrees and X applied last, as x, y, z and w.
+@inline(never) @overflow(wrap)
+priv fn quaternion(comp: model.Comp, at: u32) -> [f64; 4] {
+    let (sx, cx) = wave(num(comp, at) * (std.f64.PI / 360.0))
+    let (sy, cy) = wave(num(comp, at + 1) * (std.f64.PI / 360.0))
+    let (sz, cz) = wave(num(comp, at + 2) * (std.f64.PI / 360.0))
+    [sx * cy * cz + cx * sy * sz, cx * sy * cz - sx * cy * sz, cx * cy * sz + sx * sy * cz, cx * cy * cz - sx * sy * sz]
+}
+
 /// Where on a motion path `u` of its length is.
 @overflow(wrap)
 priv fn along(comp: model.Comp, k: model.Key, u: f64) -> f64 {
