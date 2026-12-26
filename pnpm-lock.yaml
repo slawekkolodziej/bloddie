@@ -224,9 +224,6 @@ importers:
 
   packages/site:
     devDependencies:
-      '@bloddie/astro':
-        specifier: workspace:*
-        version: link:../astro
       '@fontsource/spline-sans-mono':
         specifier: ^5.3.1
         version: 5.3.1

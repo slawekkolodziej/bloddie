@@ -1,4 +1,4 @@
-import bloddie from '@bloddie/astro'
+import bloddie from 'bloddie/astro'
 import { defineConfig } from 'astro/config'
 import { weigh } from './scripts/weigh.ts'
 
